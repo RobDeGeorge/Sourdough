@@ -29,7 +29,12 @@ area and drives the web build in a real browser. Look at the pictures in
 | `src/state.rs` | Loading, Building, Playing; whether a panel is open |
 | `src/messages.rs` | everything the game and the interface say to each other |
 | `src/area.rs` | loads an area, and travels between them |
-| `src/world/` | scene, collision, lights, sky, water |
+| `src/world/painted.rs` | how every surface is lit and what it is made of (`painted.wesl`) |
+| `src/world/air.rs` | sky colour, haze and lamp glow, shared by all shaders (`air.wesl`) |
+| `src/world/water.rs`, `ripples.rs` | the sea; a wave simulation around the player |
+| `src/world/smoke.rs`, `fire.rs`, `wind.rs` | smoke, sparks, spray, flames, and the wind that moves them |
+| `src/world/stones.rs`, `footprints.rs` | things the player does to the place |
+| `src/world/` | also scene, collision, lights, sky, grass |
 | `src/player/input.rs` | keys and mouse into `PlayerIntent` |
 | `src/player/motion.rs` | how a body moves through solid things, with tests |
 | `src/player/camera.rs` | the view |
@@ -44,7 +49,11 @@ area and drives the web build in a real browser. Look at the pictures in
 - Anything new in a scene is solid unless tagged otherwise in Blender: `docs/areas.md`.
 - Everything spawned for an area needs `InArea` (or a parent with it), or it stays
   behind when the player leaves.
-- The sky colours are in `sky.rs`; `ocean.wesl` has a copy of the formula. Change both.
+- Colours and air are settings: `Look` in `src/area.rs`, changed per area by `look` in `area.json`.
+- A Rust struct sent to a shader and its WESL twin must match field for field.
+- Anything timed in both Rust and a shader uses `elapsed_secs_wrapped`, or they drift apart.
+- In a shader, guard every `normalize` that could get zero: one bad pixel turns the whole view black through bloom.
+- `scripts/mt photo` says nothing if a shader breaks; look for "failed to process" and missing things.
 - Sky and glow meshes need `NotShadowCaster`, or they put the world in shadow.
 - The browser is WebGL2: one directional light, one shadow cascade, no compute.
   Extra lights vanish with only a warning. See `FULL_LIGHTING` in `lights.rs`.
@@ -54,11 +63,12 @@ area and drives the web build in a real browser. Look at the pictures in
   `scripts/mt export <id>`. Never edit `layout.json` or `scene.glb`.
 - `blender/legacy/` is how the cove was first made. Do not run it: it would
   overwrite the master.
-- Prefer scenery of our own (`blender/lib/mindtide.py`) over more downloaded models.
+- Ground, sea and plants come from `blender/land/<id>.py`: `docs/land.md`. `scripts/mt land <id>` replaces them, so never sculpt `Ground` by hand.
+- Build new things from photographs in `reference/`, by our own hand: `docs/art.md`. No more downloaded models.
 
 ## Next
 
 Phase 4: load areas as you walk, distant detail, compressed downloads.
-Phase 5: the look of an area in one live-reloading file.
-Also: our own way of making terrain. Known blemishes are in `docs/blemishes.md`.
+Phase 5: `look` reloading while you play.
+Known blemishes are in `docs/blemishes.md`.
 The desktop version is on hold; only the tests use that build.

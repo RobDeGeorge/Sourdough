@@ -4,8 +4,9 @@ An area is one place in the world, such as Twinmoon Cove.
 
 | file | made by |
 |---|---|
-| `blender/areas/<id>.blend` | you, in Blender. The master. |
-| `assets/areas/<id>/area.json` | you: name, water level (`null` for no sea), how far from the edge to stop the player, moons |
+| `blender/areas/<id>.blend` | you, in Blender. The master for what is built. |
+| `blender/land/<id>.py` | you: the recipe for its ground, sea and plants. See `land.md`. |
+| `assets/areas/<id>/area.json` | you: name, water level (`null` for no sea), how far from the edge to stop the player, moons, and `look`: any colour or air setting in `Look` (`src/area.rs`) you want different from the usual dusk |
 | `assets/areas/<id>/lore.json` | you: what people and things say |
 | `assets/areas/<id>/scene.glb`, `layout.json` | `scripts/mt export <id>`. Do not edit. |
 
@@ -35,14 +36,30 @@ Only meshes in the `World` collection are exported. Tags are custom properties
 
 `ground = true` on the terrain sets the edges of the area.
 
+`sit = <metres>` keeps an object that high above the ground when the land is rebuilt.
+
 **What things are**, as `kind`:
 
 | `kind` | put it on | other properties |
 |---|---|---|
 | `spawn` | an empty, green arrow facing the way the player looks | `id`; every area needs `start` |
-| `light` | a point light | `embers` (number of sparks), `flicker` (0 steady, 1 flame) |
+| `light` | a point light | `embers` (above 0 makes it a fire: flames, smoke, and this much sparking), `flicker` (0 steady, 1 flame) |
 | `beacon` | anything, at the lamp | |
 | `interact` | an empty | `id` (its entry in `lore.json`), `radius` in metres |
 | `door` | an empty | `id`, `radius`, `to` (area), `at` (spawn there, usually `start`) |
 
 A browser view has room for 17 lights, and a beacon counts as two.
+
+## Materials that mean something
+
+The game paints these itself, by Blender material name; everything else keeps
+its Blender colours and gets our light. See `src/world/painted.rs`.
+
+| name | becomes |
+|---|---|
+| `Land`, `Sea` | made by the land tool |
+| `Rock` | granite, mossy on top |
+| `Leaf...` | sways in the wind, by the alpha of its vertex colours |
+| `PBR_LighthouseStucco` | whitewashed stone |
+| `PBR_StoneSlates` | laid stone |
+| `PBR_DockPlanks`, `PBR_DarkTimber` | weathered boards |

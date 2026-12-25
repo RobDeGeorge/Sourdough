@@ -94,7 +94,7 @@ try {
   const after = await seen('hud');
   const walked = Math.hypot(after.pos[0] - start[0], after.pos[2] - start[2]);
   check('W walks forward', walked > 1.0, `${walked.toFixed(1)} m`);
-  check('feet stay on the dock', after.grounded && Math.abs(after.pos[1] - start[1]) < 0.3);
+  check('feet stay on the dock', after.grounded && Math.abs(after.pos[1] - start[1]) < 0.3, JSON.stringify([start, after.pos, after.grounded]));
 
   const speed = await run(`new Promise((done) => {
     let frames = 0; const from = performance.now();
