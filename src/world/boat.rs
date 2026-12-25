@@ -104,7 +104,7 @@ struct Oar {
 
 /// Something set down in a boat. It rides there until it is picked up.
 #[derive(Component)]
-struct Cargo {
+pub struct Cargo {
     boat: Entity,
     place: usize,
     at: Transform,

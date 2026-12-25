@@ -128,7 +128,7 @@ t_web() {
   rm -rf dist.new; mkdir dist.new
   bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-name mindtide --out-dir dist.new \
     target/wasm32-unknown-unknown/web/mindtide.wasm
-  cp web/index.html web/sound.js dist.new/
+  cp web/index.html web/sound.js web/console.js dist.new/
   squeeze dist.new
   rm -rf dist; mv dist.new dist
   ls -lh dist

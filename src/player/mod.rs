@@ -115,7 +115,7 @@ fn move_player(
         MoveMode::Row | MoveMode::Sit => {}
         MoveMode::Fly => {
             let speed = if intent.sprint { FLY_FAST_SPEED } else { FLY_SPEED };
-            let wish = intent.fly_direction() * speed;
+            let wish = intent.fly_direction() * speed * intent.pace;
             motion.pos += wish * time.delta_secs();
             motion.pos.y = motion.pos.y.clamp(sea - 0.5, 75.0);
             motion.vel = Vec3::ZERO;
@@ -125,7 +125,7 @@ fn move_player(
             let filter = SpatialQueryFilter::from_excluded_entities([entity]).with_mask(!motion::LOOSE);
             let solids = Solids { query: &query, shape, filter: &filter };
             let speed = if intent.sprint { SPRINT_SPEED } else { WALK_SPEED };
-            let wish = intent.walk_direction() * speed;
+            let wish = intent.walk_direction() * speed * intent.pace;
             motion::advance(&mut motion, &solids, wish, jump, time.delta());
 
             // The sea floor is solid, but walking stops at the waist.
@@ -167,11 +167,14 @@ fn obey_interface(
     for request in requests.read() {
         match request {
             ToGame::ToggleMode => toggle = !toggle,
-            ToGame::Teleport { pos, target } => {
+            // Out of a boat you step with E, or fly.
+            ToGame::Mode { fly: false } if *mode == MoveMode::Row => {}
+            ToGame::Mode { fly } => *mode = if *fly { MoveMode::Fly } else { MoveMode::Walk },
+            ToGame::Teleport { pos, target, walk } => {
                 // A bookmark stores where the eye was.
                 let eye = Vec3::from(*pos);
                 *motion = Motion::standing_at(eye - Vec3::Y * camera::EYE_HEIGHT);
-                *mode = MoveMode::Fly;
+                *mode = if *walk { MoveMode::Walk } else { MoveMode::Fly };
                 intent.look_towards(eye, (*target).into());
                 player.previous = motion.pos;
             }

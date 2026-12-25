@@ -151,7 +151,7 @@ fn take_photos(
         return;
     };
     if step == 0 {
-        requests.write(crate::messages::ToGame::Teleport { pos: view.pos, target: view.target });
+        requests.write(crate::messages::ToGame::Teleport { pos: view.pos, target: view.target, walk: false });
         requests.write(crate::messages::ToGame::Clock { hour: Some(view.hour.unwrap_or(19.0)), minutes: None });
         requests.write(crate::messages::ToGame::Ease { level: view.ease });
         if let Some((lantern, mut at, mut speed)) = lanterns.iter_mut().next() {

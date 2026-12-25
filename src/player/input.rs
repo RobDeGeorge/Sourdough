@@ -33,6 +33,8 @@ pub struct PlayerIntent {
     /// True for the one frame the key went down.
     pub grab: bool,
     pub sensitivity: f32,
+    /// Times the usual speed, on foot and flying.
+    pub pace: f32,
 }
 
 impl Default for PlayerIntent {
@@ -49,6 +51,7 @@ impl Default for PlayerIntent {
             throw: false,
             grab: false,
             sensitivity: 1.0,
+            pace: 1.0,
         }
     }
 }
@@ -167,6 +170,7 @@ fn apply_settings(
             ToGame::Settings { sensitivity: Some(s), .. } => {
                 intent.sensitivity = s.clamp(0.2, 3.3);
             }
+            ToGame::Pace { times } if times.is_finite() => intent.pace = times.clamp(0.1, 10.0),
             _ => {}
         }
     }

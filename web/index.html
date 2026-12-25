@@ -197,6 +197,22 @@
     .mini-btn:hover { background: rgba(255, 205, 117, 0.25); }
     .mini-btn.subtle { color: var(--pearl); border-color: rgba(255,255,255,0.2); background: rgba(255,255,255,0.06); }
 
+    /* Console (T) */
+    #console {
+      position: fixed; left: 24px; bottom: 24px; z-index: 44;
+      width: min(680px, calc(100vw - 48px)); max-height: 46vh;
+      display: none; flex-direction: column; gap: 8px; padding: 12px 14px;
+      background: rgba(12, 10, 18, 0.80); border: 1px solid var(--border); border-radius: 12px;
+      font: 13px/1.5 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+      box-shadow: 0 12px 40px rgba(0,0,0,0.45);
+    }
+    #console-log { overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; position: relative; scrollbar-width: thin; scrollbar-color: rgba(255,205,117,0.35) transparent; }
+    #console-log .asked { color: var(--muted); }
+    #console-log .wrong { color: #ff9c8a; }
+    #console-entry { display: flex; gap: 8px; color: var(--gold); border-top: 1px solid rgba(255,255,255,0.10); padding-top: 8px; }
+    #console-line { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--pearl); font: inherit; user-select: text; }
+    #console-hint { color: var(--muted); font-size: 12px; min-height: 18px; }
+
     /* Lightbox */
     #lightbox {
       position: fixed; inset: 0; background: rgba(7, 5, 12, 0.94);
@@ -318,6 +334,7 @@
           <b>Mouse</b><span>Look around</span>
           <b>E</b><span>Talk / Interact</span>
           <b>Tab</b><span>Toggle Walk / Free-Fly Scout</span>
+          <b>T</b><span>Console: type help for the commands</span>
           <b>C</b><span>Bookmark camera for Blender Cycles</span>
           <b>Esc</b><span>Pause Menu</span>
         </div>
@@ -366,6 +383,12 @@
     </div>
   </div>
 
+  <div id="console">
+    <div id="console-log" role="log"></div>
+    <div id="console-entry"><span>&gt;</span><input id="console-line" type="text" aria-label="Command" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" /></div>
+    <div id="console-hint"></div>
+  </div>
+
   <div id="toast"></div>
 
   <div id="loader">
@@ -376,6 +399,7 @@
 
   <script type="module">
     import * as sound from './sound.js';
+    import { makeConsole } from './console.js';
     const caveLink = document.getElementById('cave-link');
     caveLink.href = `${location.protocol}//${location.hostname}:8888/`;
 
@@ -491,6 +515,7 @@
 
     // The other end of src/messages.rs. The page sends `ToGame`, the game sends `ToUi`.
     let game = null;
+    let lastHud = null;
     let modalOpen = false;
     const unsent = [];
 
@@ -507,7 +532,8 @@
       arriving: (e) => arriveAt(e.area),
       ready: (e) => { tellEase(); enterArea(e); },
       failed: (e) => showFailure(e.message),
-      hud: (e) => updateHud(e),
+      hud: (e) => { lastHud = e; updateHud(e); },
+      answer: (e) => terminal.say(e.text, e.ok ? '' : 'wrong'),
       hands: (e) => { held.hands = e.state; showHands(); },
       boat: (e) => { held.boat = e.state; showHands(); },
       seat: (e) => { held.seat = e.state; showHands(); },
@@ -609,15 +635,51 @@
     showHour();
     sendCmd({ type: 'clock', hour, minutes: parseFloat(optDay.value) });
 
+    function setDay(minutes) {
+      const value = String(minutes);
+      if (![...optDay.options].some((o) => o.value === value)) optDay.add(new Option(`${value} minutes`, value));
+      optDay.value = value;
+      optDay.dispatchEvent(new Event('change'));
+    }
+
+    const setting = (input) => [() => parseFloat(input.value), (n) => { input.step = 'any'; input.value = n; applySettings(); }];
+    const terminal = makeConsole({
+      send: sendCmd,
+      close: closeConsole,
+      hud: () => lastHud,
+      hour: () => heading ?? hour,
+      goToHour,
+      day: () => parseFloat(optDay.value),
+      setDay,
+      places: () => loreData?.places ?? {},
+      areas: () => areas,
+      setting: (name) => setting({ fov: optFov, sens: optSens, volume: optVolume }[name]),
+    });
+    function closeConsole() {
+      terminal.hide();
+      lockPointer();
+    }
+    // Tab flies. Left to itself the browser would also move on to the next
+    // button, and the game would hear no more keys.
+    window.addEventListener('keydown', (e) => { if (e.key === 'Tab' && engineReady && !modalOpen) e.preventDefault(); }, true);
+    document.addEventListener('keydown', (e) => {
+      if (e.code !== 'KeyT' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || modalOpen || !engineReady) return;
+      e.preventDefault(); // or the t would be typed into it
+      terminal.show();
+      syncModalFlag();
+    });
+
     function syncModalFlag() {
       const open = pauseOverlay.style.display === 'flex'
         || enterOverlay.style.display === 'flex'
         || dialogueEl.style.display === 'block'
         || drawer.style.display === 'flex'
-        || lightbox.style.display === 'flex';
+        || lightbox.style.display === 'flex'
+        || terminal.isOpen();
       if (open !== modalOpen) sendCmd({ type: 'panel', open });
       modalOpen = open;
-      sound.hush(open);
+      // The world can still be heard from the console.
+      sound.hush(open && !terminal.isOpen());
       if (open) {
         interactPrompt.style.display = 'none';
         if (document.pointerLockElement) {
@@ -708,6 +770,7 @@
 
     // Click canvas to lock mouse look cleanly
     canvas.addEventListener('click', () => {
+      if (terminal.isOpen()) { closeConsole(); return; }
       if (engineReady && !modalOpen && document.pointerLockElement !== canvas) {
         lockPointer();
       }
@@ -728,6 +791,7 @@
       .then((r) => r.json()).then((list) => { areas = list; }).catch(() => {});
 
     async function arriveAt(id) {
+      terminal.hide();
       areaId = id;
       loreData = null;
       engineReady = false;

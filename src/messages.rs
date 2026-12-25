@@ -13,7 +13,13 @@ use serde::{Deserialize, Serialize};
 pub enum ToGame {
     /// A panel opened or closed.
     Panel { open: bool },
-    Teleport { pos: [f32; 3], target: [f32; 3] },
+    /// `pos` is where the eye goes. Flying there, unless `walk`.
+    Teleport {
+        pos: [f32; 3],
+        target: [f32; 3],
+        #[serde(default)]
+        walk: bool,
+    },
     ReturnToSpawn,
     /// Go to another area, or back to the start of this one.
     Travel {
@@ -22,6 +28,14 @@ pub enum ToGame {
         spawn: Option<String>,
     },
     ToggleMode,
+    /// Fly, or walk.
+    Mode { fly: bool },
+    /// How many times faster than usual to walk and fly.
+    Pace { times: f32 },
+    /// Put the nearest loose thing of this name in front of the player.
+    Bring { what: String },
+    /// Every loose thing back where it began.
+    TidyUp,
     /// Leave out dear things, 0 to 3: see `Ease` in `state.rs`.
     Ease { level: u8 },
     Bookmark,
@@ -71,6 +85,8 @@ pub enum ToUi {
     /// The hour, 0 to 24. Sent twice a second.
     Clock { hour: f32 },
     Bookmark { pos: [f32; 3], target: [f32; 3] },
+    /// What came of something asked in the console.
+    Answer { text: String, ok: bool },
 }
 
 pub struct MessagesPlugin;

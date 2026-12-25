@@ -57,7 +57,7 @@ try {
     writeFileSync(join(shots, `${name}.png`), Buffer.from(data, 'base64'));
   };
   const key = async (code, ms) => {
-    const k = { code, key: code.replace('Key', '').toLowerCase() };
+    const k = { code, key: code.startsWith('Key') ? code.slice(3).toLowerCase() : code };
     await send('Input.dispatchKeyEvent', { type: 'keyDown', ...k });
     await sleep(ms);
     await send('Input.dispatchKeyEvent', { type: 'keyUp', ...k });
@@ -161,6 +161,69 @@ try {
   await sleep(800);
   const back = await seen('hud');
   check('returns to the start', back.mode === 'Walk' && Math.abs(back.pos[2] - start[2]) < 0.5);
+
+  // The console: T, a few lines, and out again.
+  const type = async (text) => {
+    await send('Input.insertText', { text });
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'Enter', key: 'Enter' });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'Enter', key: 'Enter' });
+    await sleep(700);
+    return run(`document.getElementById('console-log').lastElementChild.textContent`);
+  };
+  const consoleShown = () => run(`document.getElementById('console').style.display === 'flex'`);
+  await key('KeyT', 60);
+  await sleep(300);
+  check('T opens the console, empty', await consoleShown() && (await run(`document.getElementById('console-line').value`)) === '');
+  check('it lists its commands', (await type('help')).includes('time ['));
+  await picture('11-console');
+  check('it says no politely', (await type('dance <b>x</b>')).startsWith('There is no command called dance'));
+  await type('time stop');
+  const said = await type('time 9pm');
+  await sleep(4000);
+  check('time 9pm', said.includes('21:00') && Math.abs((await seen('clock')).hour - 21) < 0.1, (await seen('clock')).hour.toFixed(2));
+  for (const place of JSON.parse(await run(`fetch('/assets/areas/twinmoon_cove/lore.json').then((r) => r.json()).then((l) => JSON.stringify(Object.entries(l.places)))`))) {
+    await type(`tp ${place[0]}`);
+    await sleep(1500);
+    const there = await seen('hud');
+    const off = Math.hypot(there.pos[0] - place[1].pos[0], there.pos[2] - place[1].pos[2]);
+    check(`tp ${place[0]} lands on its feet`, there.mode === 'Walk' && there.grounded && off < 0.6, `${off.toFixed(2)} m off, dropped ${(place[1].pos[1] - there.pos[1]).toFixed(2)} m`);
+  }
+  await type('time noon');
+  await type('tp beach');
+  await sleep(4000);
+  for (const what of ['barrel', 'crate', 'float']) check(`bring ${what}`, (await type(`bring ${what}`)) === `Here is a ${what}.`);
+  await sleep(1500);
+  await run(`document.getElementById('console').style.opacity = 0`);
+  await picture('12-brought');
+  await run(`document.getElementById('console').style.opacity = 1`);
+  const put = await type('tidy');
+  check('tidy finds what was brought', parseInt(/^Put (\d+) things/.exec(put)?.[1] ?? 0, 10) >= 3, put);
+
+  await type('fly');
+  check('fly', (await seen('hud')).mode === 'Free-Fly', (await seen('hud')).mode);
+  await type('walk');
+  check('walk', (await seen('hud')).mode === 'Walk', (await seen('hud')).mode);
+  await type('spawn');
+  await type('speed 2');
+  const quick = (await seen('hud')).pos;
+  // Letters typed there must not move the player.
+  await send('Input.insertText', { text: 'www' });
+  await key('Escape', 60);
+  await sleep(900);
+  check('Esc closes it and gives the mouse back', !(await consoleShown()) && await run(`document.pointerLockElement?.id === 'mindtide-canvas'`));
+  await key('KeyW', 1000);
+  await sleep(300);
+  const ran = (await seen('hud')).pos;
+  const run2 = Math.hypot(ran[0] - quick[0], ran[2] - quick[2]);
+  check('speed 2 doubles the walk', run2 > 6.5 && run2 < 12, `${run2.toFixed(1)} m in a second`);
+  await key('KeyT', 60);
+  await sleep(200);
+  await type('speed 1');
+  await type('spawn');
+  await type('time dusk');
+  await type('day 48');
+  await key('Escape', 60);
+  await sleep(4000);
 
   // Turn the clock to noon with the slider, then on an hour with a key.
   const dusk = (await seen('clock'))?.hour;
