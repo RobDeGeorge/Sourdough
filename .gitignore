@@ -1,0 +1,11 @@
+# build output
+/target/
+/dist/
+# downloaded originals: scripts/fetch_assets.py gets them again
+/assets_src/polyhaven/hdris/
+/assets_src/polyhaven/models/
+/assets_src/polyhaven/textures/
+# Blender's automatic previous-save copies
+*.blend1
+__pycache__/
+*.bak-*

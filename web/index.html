@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mindtide — Twinmoon Cove</title>
+  <style>
+    :root {
+      --bg: #0c0a12;
+      --panel: rgba(16, 13, 24, 0.90);
+      --border: rgba(255, 205, 117, 0.24);
+      --gold: #ffcd75;
+      --pearl: #eceaf6;
+      --muted: #a29bb8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--pearl);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      user-select: none;
+    }
+    #stage { position: fixed; inset: 0; width: 100vw; height: 100vh; }
+    #mindtide-canvas { width: 100%; height: 100%; display: block; outline: none; cursor: crosshair; }
+
+    /* Minimal crosshair dot (togglable in Pause -> Settings) */
+    #crosshair {
+      position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      width: 4px; height: 4px; border-radius: 50%;
+      background: rgba(255, 234, 194, 0.65);
+      box-shadow: 0 0 6px rgba(255, 205, 117, 0.55);
+      pointer-events: none; z-index: 15;
+    }
+
+    /* Contextual interact prompt (only appears near Mara or landmarks) */
+    #interact-prompt {
+      position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%);
+      background: rgba(15, 12, 22, 0.82); border: 1px solid rgba(255, 205, 117, 0.55);
+      border-radius: 999px; padding: 8px 18px; font-size: 14px;
+      display: none; align-items: center; gap: 10px; z-index: 25;
+      backdrop-filter: blur(10px); box-shadow: 0 8px 28px rgba(0,0,0,0.45);
+      cursor: pointer;
+    }
+    .keycap {
+      display: inline-block; padding: 1px 7px; border-radius: 5px;
+      background: rgba(255, 205, 117, 0.16); border: 1px solid var(--gold);
+      color: var(--gold); font-weight: 700; font-size: 12px;
+    }
+
+    /* Shared button style */
+    .btn {
+      background: rgba(28, 22, 42, 0.85); border: 1px solid var(--border);
+      color: var(--pearl); border-radius: 10px; padding: 10px 14px;
+      font-size: 14px; text-decoration: none; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      transition: border-color .15s, background .15s;
+    }
+    .btn:hover { border-color: var(--gold); background: rgba(42, 32, 62, 0.95); }
+    .btn.primary {
+      background: rgba(255, 205, 117, 0.14); border-color: var(--gold);
+      color: var(--gold); font-weight: 600;
+    }
+    .btn.primary:hover { background: rgba(255, 205, 117, 0.24); }
+
+    /* Subtle click-to-enter overlay so Pointer Lock engages cleanly on first click */
+    #enter-overlay {
+      position: fixed; inset: 0; z-index: 38;
+      background: rgba(8, 6, 14, 0.28);
+      display: none; align-items: center; justify-content: center;
+      cursor: pointer;
+    }
+    .enter-pill {
+      background: rgba(16, 13, 24, 0.86); border: 1px solid var(--gold);
+      border-radius: 999px; padding: 12px 26px; font-size: 15px;
+      color: var(--pearl); backdrop-filter: blur(10px);
+      box-shadow: 0 12px 40px rgba(0,0,0,0.55); letter-spacing: 0.04em;
+    }
+    .enter-pill b { color: var(--gold); }
+
+    /* Pause Menu (Esc) */
+    #pause-overlay {
+      position: fixed; inset: 0; z-index: 42;
+      background: rgba(8, 6, 14, 0.64);
+      backdrop-filter: blur(10px);
+      display: none; align-items: center; justify-content: center;
+      padding: 20px;
+    }
+    .pause-card {
+      width: min(440px, 94vw);
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 18px; padding: 26px 26px 22px;
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.7);
+      display: flex; flex-direction: column; gap: 18px;
+    }
+    .pause-header { text-align: center; }
+    .pause-header h2 {
+      color: var(--gold); font-size: 22px; letter-spacing: 0.14em; font-weight: 600;
+    }
+    .pause-header p { color: var(--muted); font-size: 12px; margin-top: 4px; }
+    .pause-tabs { display: flex; gap: 6px; justify-content: center; }
+    .tab-btn {
+      flex: 1; padding: 7px 10px; border-radius: 8px; font-size: 13px;
+      background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1);
+      color: var(--muted); cursor: pointer;
+    }
+    .tab-btn.active {
+      background: rgba(255, 205, 117, 0.14); border-color: var(--gold); color: var(--gold);
+    }
+    .pause-pane { display: none; flex-direction: column; gap: 10px; }
+    .pause-pane.active { display: flex; }
+
+    .setting-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 9px 12px; border-radius: 10px;
+      background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(255,255,255,0.06);
+      font-size: 13px;
+    }
+    .setting-row label { color: var(--pearl); }
+    .setting-row input[type="range"] { width: 145px; accent-color: var(--gold); }
+    .setting-val { color: var(--gold); font-size: 12px; min-width: 40px; text-align: right; }
+
+    .ctrl-list {
+      display: grid; grid-template-columns: auto 1fr; gap: 8px 14px;
+      font-size: 13px; color: var(--muted); padding: 6px 4px;
+    }
+    .ctrl-list b { color: var(--gold); font-weight: 600; }
+
+    .pause-footer {
+      display: flex; justify-content: space-between; align-items: center;
+      padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.08);
+      font-size: 12px; color: var(--muted);
+    }
+
+    /* Dialogue panel */
+    #dialogue {
+      position: fixed; left: 50%; bottom: 48px; transform: translateX(-50%);
+      width: min(640px, 92vw);
+      background: rgba(16, 12, 24, 0.94); border: 1px solid var(--gold);
+      border-radius: 16px; padding: 20px 24px; z-index: 40;
+      display: none; backdrop-filter: blur(12px);
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.65);
+    }
+    #dialogue-speaker {
+      color: var(--gold); font-size: 13px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 8px;
+    }
+    #dialogue-text { font-size: 16px; line-height: 1.6; color: #f6f2ff; margin-bottom: 16px; }
+    .dialogue-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+
+    /* Cycles Studio Drawer */
+    #drawer {
+      position: fixed; top: 24px; right: 24px; bottom: 24px;
+      width: min(460px, 94vw);
+      background: rgba(15, 12, 23, 0.96); border: 1px solid var(--border);
+      border-radius: 16px; z-index: 46; display: none; flex-direction: column;
+      backdrop-filter: blur(14px); box-shadow: 0 20px 60px rgba(0,0,0,0.7);
+      overflow: hidden;
+    }
+    .drawer-head {
+      padding: 14px 16px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .drawer-tabs { display: flex; gap: 6px; }
+    .drawer-body {
+      flex: 1; overflow-y: auto; padding: 14px 16px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .card {
+      background: rgba(28, 22, 42, 0.72); border: 1px solid rgba(255,205,117,0.18);
+      border-radius: 10px; padding: 11px 12px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .card img {
+      width: 100%; border-radius: 7px; display: block; cursor: pointer;
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+    .card-meta {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; color: var(--muted); gap: 8px;
+    }
+    .card-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .mini-btn {
+      background: rgba(255, 205, 117, 0.14); border: 1px solid rgba(255, 205, 117, 0.4);
+      color: var(--gold); border-radius: 7px; padding: 5px 10px;
+      font-size: 12px; cursor: pointer;
+    }
+    .mini-btn:hover { background: rgba(255, 205, 117, 0.25); }
+    .mini-btn.subtle { color: var(--pearl); border-color: rgba(255,255,255,0.2); background: rgba(255,255,255,0.06); }
+
+    /* Lightbox */
+    #lightbox {
+      position: fixed; inset: 0; background: rgba(7, 5, 12, 0.94);
+      z-index: 60; display: none; align-items: center; justify-content: center;
+      flex-direction: column; gap: 12px; padding: 24px;
+    }
+    #lightbox img { max-width: 92vw; max-height: 82vh; border-radius: 10px; border: 1px solid var(--gold); }
+
+    /* Loading overlay */
+    #loader {
+      position: fixed; inset: 0; z-index: 50;
+      background: radial-gradient(circle at 50% 35%, #231833 0%, #0c0a12 72%);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 14px; text-align: center; padding: 24px;
+      transition: opacity 0.45s ease;
+    }
+    #loader h1 { color: var(--gold); font-size: 32px; letter-spacing: 0.16em; font-weight: 500; }
+    #loader p { color: var(--muted); max-width: 420px; line-height: 1.5; font-size: 14px; }
+    #loader-status { color: var(--pearl); font-size: 13px; opacity: 0.9; }
+
+    /* Subtle toast notification */
+    #toast {
+      position: fixed; top: 24px; left: 50%; transform: translateX(-50%);
+      background: rgba(20, 16, 30, 0.94); border: 1px solid var(--gold);
+      color: var(--pearl); border-radius: 10px; padding: 10px 16px;
+      font-size: 13px; z-index: 55; display: none; align-items: center; gap: 10px;
+      box-shadow: 0 10px 32px rgba(0,0,0,0.5);
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="mindtide-canvas"></canvas>
+  </div>
+
+  <div id="crosshair"></div>
+
+  <div id="interact-prompt">
+    <span class="keycap">E</span>
+    <span id="interact-label">Interact</span>
+  </div>
+
+  <div id="enter-overlay">
+    <div class="enter-pill">Click anywhere to enter <b>Twinmoon Cove</b></div>
+  </div>
+
+  <!-- Atmospheric Esc Pause Menu -->
+  <div id="pause-overlay">
+    <div class="pause-card">
+      <div class="pause-header">
+        <h2>MINDTIDE</h2>
+        <p>Twinmoon Cove · Beneath Luma &amp; Vesper</p>
+      </div>
+
+      <div class="pause-tabs">
+        <button class="tab-btn active" data-ptab="main">Menu</button>
+        <button class="tab-btn" data-ptab="settings">Settings</button>
+        <button class="tab-btn" data-ptab="controls">Controls</button>
+      </div>
+
+      <div class="pause-pane active" id="pane-main">
+        <button class="btn primary" id="btn-resume">Resume</button>
+        <button class="btn" id="btn-gallery">Cycles Studio &amp; Renders</button>
+        <button class="btn" id="btn-bookmark">Bookmark Current View (C)</button>
+        <button class="btn" id="btn-reset">Return to Lantern Dock</button>
+        <a class="btn" id="cave-link" href="#">◄ Back to Bigfoot's Cave</a>
+      </div>
+
+      <div class="pause-pane" id="pane-settings">
+        <div class="setting-row">
+          <label for="opt-sens">Mouse Sensitivity</label>
+          <input id="opt-sens" type="range" min="0.3" max="2.5" step="0.1" value="1.0" />
+          <span class="setting-val" id="val-sens">1.0x</span>
+        </div>
+        <div class="setting-row">
+          <label for="opt-fov">Field of View</label>
+          <input id="opt-fov" type="range" min="48" max="88" step="2" value="60" />
+          <span class="setting-val" id="val-fov">60°</span>
+        </div>
+        <div class="setting-row">
+          <label>Camera Mode</label>
+          <button class="mini-btn" id="btn-mode">Walk</button>
+        </div>
+        <div class="setting-row">
+          <label for="opt-crosshair">Center Dot</label>
+          <input id="opt-crosshair" type="checkbox" checked />
+        </div>
+      </div>
+
+      <div class="pause-pane" id="pane-controls">
+        <div class="ctrl-list">
+          <b>W A S D</b><span>Move</span>
+          <b>Space</b><span>Jump (Ascend in Free-Fly)</span>
+          <b>Shift</b><span>Sprint</span>
+          <b>Mouse</b><span>Look around</span>
+          <b>E</b><span>Talk / Interact</span>
+          <b>Tab</b><span>Toggle Walk / Free-Fly Scout</span>
+          <b>C</b><span>Bookmark camera for Blender Cycles</span>
+          <b>Esc</b><span>Pause Menu</span>
+        </div>
+      </div>
+
+      <div class="pause-footer">
+        <span id="pause-coords">Twinmoon Cove</span>
+        <span>Press Esc to resume</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dialogue Box -->
+  <div id="dialogue">
+    <div id="dialogue-speaker">Mara</div>
+    <div id="dialogue-text">...</div>
+    <div class="dialogue-actions">
+      <span style="font-size:12px;color:var(--muted)" id="dialogue-progress">1 / 4</span>
+      <div style="display:flex;gap:8px;">
+        <button class="btn" id="btn-dlg-close">Close</button>
+        <button class="btn primary" id="btn-dlg-next">Next →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cycles Studio Drawer -->
+  <div id="drawer">
+    <div class="drawer-head">
+      <div class="drawer-tabs">
+        <button class="mini-btn" id="tab-renders">Cycles Renders</button>
+        <button class="mini-btn subtle" id="tab-bookmarks">Camera Bookmarks</button>
+      </div>
+      <button class="mini-btn subtle" id="btn-drawer-close">✕</button>
+    </div>
+    <div class="drawer-body" id="drawer-body"></div>
+  </div>
+
+  <!-- Full-Res Render Lightbox -->
+  <div id="lightbox">
+    <img id="lightbox-img" alt="Blender Cycles Render" />
+    <div style="display:flex;gap:12px;align-items:center;">
+      <span id="lightbox-caption" style="color:var(--muted);font-size:13px;"></span>
+      <button class="btn" id="btn-lightbox-close">Close</button>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <div id="loader">
+    <h1>MINDTIDE</h1>
+    <p>Arriving at Twinmoon Cove beneath Luma &amp; Vesper…</p>
+    <div id="loader-status">Loading biome &amp; Rust/Bevy engine…</div>
+  </div>
+
+  <script type="module">
+    const caveLink = document.getElementById('cave-link');
+    caveLink.href = `${location.protocol}//${location.hostname}:8888/`;
+
+    const loader = document.getElementById('loader');
+    const loaderStatus = document.getElementById('loader-status');
+    const canvas = document.getElementById('mindtide-canvas');
+    const crosshair = document.getElementById('crosshair');
+    const pauseOverlay = document.getElementById('pause-overlay');
+    const enterOverlay = document.getElementById('enter-overlay');
+    const pauseCoords = document.getElementById('pause-coords');
+    const btnMode = document.getElementById('btn-mode');
+    const interactPrompt = document.getElementById('interact-prompt');
+    const interactLabel = document.getElementById('interact-label');
+    const dialogueEl = document.getElementById('dialogue');
+    const dlgSpeaker = document.getElementById('dialogue-speaker');
+    const dlgText = document.getElementById('dialogue-text');
+    const dlgProg = document.getElementById('dialogue-progress');
+    const drawer = document.getElementById('drawer');
+    const drawerBody = document.getElementById('drawer-body');
+    const lightbox = document.getElementById('lightbox');
+    const toast = document.getElementById('toast');
+
+    let loreData = null;
+    let activeDialogue = null;
+    let dlgIndex = 0;
+    let currentTab = 'renders';
+    let currentNearbyId = null;
+    let engineReady = false;
+    let suppressNextUnlockPause = false;
+
+    window.__MINDTIDE_MODAL_OPEN__ = false;
+    window.__MINDTIDE_CMD__ = null;
+    window.__MINDTIDE_LOOK_DX__ = 0;
+    window.__MINDTIDE_LOOK_DY__ = 0;
+
+    // Accumulate pure hardware mouse deltas ONLY while pointer-locked to center of screen
+    window.addEventListener('mousemove', (e) => {
+      if (document.pointerLockElement === canvas && !window.__MINDTIDE_MODAL_OPEN__) {
+        const dx = e.movementX || 0;
+        const dy = e.movementY || 0;
+        // Guard against single-frame browser pointer-lock jump artifacts
+        if (Math.abs(dx) < 300 && Math.abs(dy) < 300) {
+          window.__MINDTIDE_LOOK_DX__ += dx;
+          window.__MINDTIDE_LOOK_DY__ += dy;
+        }
+      }
+    });
+
+    // Persist user settings cleanly in localStorage
+    const saved = (() => {
+      try { return JSON.parse(localStorage.getItem('mindtide_settings') || '{}'); }
+      catch (_) { return {}; }
+    })();
+    const optSens = document.getElementById('opt-sens');
+    const optFov = document.getElementById('opt-fov');
+    const optCrosshair = document.getElementById('opt-crosshair');
+    const valSens = document.getElementById('val-sens');
+    const valFov = document.getElementById('val-fov');
+
+    if (saved.sensitivity) optSens.value = saved.sensitivity;
+    if (saved.fov) optFov.value = saved.fov;
+    if (typeof saved.crosshair === 'boolean') optCrosshair.checked = saved.crosshair;
+
+    function applySettings() {
+      const sensitivity = parseFloat(optSens.value);
+      const fov_deg = parseFloat(optFov.value);
+      const showDot = optCrosshair.checked;
+      valSens.textContent = `${sensitivity.toFixed(1)}x`;
+      valFov.textContent = `${fov_deg.toFixed(0)}°`;
+      crosshair.style.display = showDot ? 'block' : 'none';
+      try {
+        localStorage.setItem('mindtide_settings', JSON.stringify({ sensitivity, fov: fov_deg, crosshair: showDot }));
+      } catch (_) {}
+      sendCmd({ type: 'settings', sensitivity, fov_deg });
+    }
+    optSens.addEventListener('input', applySettings);
+    optFov.addEventListener('input', applySettings);
+    optCrosshair.addEventListener('change', applySettings);
+
+    function sendCmd(obj) {
+      window.__MINDTIDE_CMD__ = JSON.stringify(obj);
+    }
+
+    function syncModalFlag() {
+      const open = pauseOverlay.style.display === 'flex'
+        || enterOverlay.style.display === 'flex'
+        || dialogueEl.style.display === 'block'
+        || drawer.style.display === 'flex'
+        || lightbox.style.display === 'flex';
+      window.__MINDTIDE_MODAL_OPEN__ = open;
+      if (open) {
+        window.__MINDTIDE_LOOK_DX__ = 0;
+        window.__MINDTIDE_LOOK_DY__ = 0;
+        interactPrompt.style.display = 'none';
+        if (document.pointerLockElement) {
+          suppressNextUnlockPause = true;
+          document.exitPointerLock();
+        }
+      }
+    }
+
+    function lockPointer() {
+      enterOverlay.style.display = 'none';
+      pauseOverlay.style.display = 'none';
+      syncModalFlag();
+      try {
+        const res = canvas.requestPointerLock?.({ unadjustedMovement: true }) || canvas.requestPointerLock?.();
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => canvas.requestPointerLock?.());
+        }
+      } catch (_) {
+        try { canvas.requestPointerLock?.(); } catch (_) {}
+      }
+    }
+
+    function openPause() {
+      enterOverlay.style.display = 'none';
+      pauseOverlay.style.display = 'flex';
+      syncModalFlag();
+    }
+    function closePause(shouldLock = true) {
+      pauseOverlay.style.display = 'none';
+      syncModalFlag();
+      if (shouldLock && !window.__MINDTIDE_MODAL_OPEN__) {
+        lockPointer();
+      }
+    }
+
+    enterOverlay.addEventListener('click', lockPointer);
+
+    // Pause tabs
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const t = btn.dataset.ptab;
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.ptab === t));
+        document.querySelectorAll('.pause-pane').forEach(p => p.classList.toggle('active', p.id === `pane-${t}`));
+      });
+    });
+
+    // Browser Pointer Lock exit (pressing Esc while locked) automatically opens Pause Menu!
+    document.addEventListener('pointerlockchange', () => {
+      if (!engineReady) return;
+      if (!document.pointerLockElement) {
+        if (suppressNextUnlockPause) {
+          suppressNextUnlockPause = false;
+          return;
+        }
+        if (!window.__MINDTIDE_MODAL_OPEN__) {
+          openPause();
+        }
+      }
+    });
+
+    // Escape key handling when pointer lock is not active (or closing modals)
+    window.addEventListener('keydown', (e) => {
+      if (!engineReady) return;
+      if (e.key === 'Escape') {
+        if (lightbox.style.display === 'flex') {
+          lightbox.style.display = 'none';
+          syncModalFlag();
+        } else if (drawer.style.display === 'flex') {
+          closeDrawer();
+        } else if (dialogueEl.style.display === 'block') {
+          closeDialogue();
+        } else if (pauseOverlay.style.display === 'flex') {
+          closePause(true);
+        } else if (!document.pointerLockElement) {
+          openPause();
+        }
+      }
+    });
+
+    // Click canvas to lock mouse look cleanly
+    canvas.addEventListener('click', () => {
+      if (engineReady && !window.__MINDTIDE_MODAL_OPEN__ && document.pointerLockElement !== canvas) {
+        lockPointer();
+      }
+    });
+
+    let toastTimer = null;
+    function showToast(html, ms = 4200) {
+      toast.innerHTML = html;
+      toast.style.display = 'flex';
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { toast.style.display = 'none'; }, ms);
+    }
+
+    function hideLoader() {
+      if (loader.dataset.hidden === '1') return;
+      loader.dataset.hidden = '1';
+      engineReady = true;
+      applySettings();
+      loader.style.opacity = '0';
+      setTimeout(() => {
+        loader.style.display = 'none';
+        if (document.pointerLockElement !== canvas) {
+          enterOverlay.style.display = 'flex';
+          syncModalFlag();
+        }
+      }, 450);
+    }
+
+    // Bevy -> JS HUD telemetry
+    window.__mindtideHud = (jsonStr) => {
+      hideLoader();
+      try {
+        const d = JSON.parse(jsonStr);
+        btnMode.textContent = d.mode;
+        pauseCoords.textContent = `pos ${d.pos[0].toFixed(1)}, ${d.pos[1].toFixed(1)}, ${d.pos[2].toFixed(1)} · ${d.mode}`;
+        currentNearbyId = d.nearby_id || null;
+        if (d.nearby_id && !window.__MINDTIDE_MODAL_OPEN__) {
+          const lore = loreData?.interactables?.[d.nearby_id];
+          interactLabel.textContent = lore?.prompt || `Interact with ${d.nearby_name || d.nearby_id}`;
+          interactPrompt.style.display = 'flex';
+        } else {
+          interactPrompt.style.display = 'none';
+        }
+      } catch (_) {}
+    };
+
+    window.__mindtideInteract = (id) => {
+      const entry = loreData?.interactables?.[id];
+      if (!entry) return;
+      if (entry.action === 'open_gallery') {
+        openDrawer('renders');
+        return;
+      }
+      activeDialogue = entry;
+      dlgIndex = 0;
+      renderDialogue();
+    };
+
+    interactPrompt.addEventListener('click', () => {
+      if (currentNearbyId) window.__mindtideInteract(currentNearbyId);
+    });
+
+    function renderDialogue() {
+      if (!activeDialogue) return;
+      const lines = activeDialogue.lines || [];
+      dlgSpeaker.textContent = activeDialogue.speaker || 'Twinmoon Cove';
+      dlgText.textContent = lines[dlgIndex] || '';
+      dlgProg.textContent = `${dlgIndex + 1} / ${lines.length}`;
+      document.getElementById('btn-dlg-next').textContent =
+        dlgIndex + 1 < lines.length ? 'Next →' : 'Done';
+      dialogueEl.style.display = 'block';
+      syncModalFlag();
+    }
+
+    function closeDialogue() {
+      activeDialogue = null;
+      dialogueEl.style.display = 'none';
+      syncModalFlag();
+    }
+
+    document.getElementById('btn-dlg-next').addEventListener('click', () => {
+      if (!activeDialogue) return;
+      if (dlgIndex + 1 < activeDialogue.lines.length) {
+        dlgIndex++;
+        renderDialogue();
+      } else {
+        closeDialogue();
+      }
+    });
+    document.getElementById('btn-dlg-close').addEventListener('click', closeDialogue);
+
+    // Bookmark camera (C key or Pause menu)
+    window.__mindtideBookmark = async (jsonStr) => {
+      try {
+        const data = JSON.parse(jsonStr);
+        const name = `Cove Shot ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+        const res = await fetch('/api/bookmarks', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, biome: 'twinmoon_cove', pos: data.pos, target: data.target }),
+        });
+        const out = await res.json();
+        if (out.ok) {
+          showToast(
+            `Saved <b>${name}</b> <button class="mini-btn" id="toast-render-btn">Render in Cycles</button>`,
+            6000
+          );
+          document.getElementById('toast-render-btn')?.addEventListener('click', () => {
+            triggerCyclesRender(data.pos, data.target, name);
+          });
+          if (drawer.style.display === 'flex' && currentTab === 'bookmarks') refreshDrawer();
+        }
+      } catch (err) {
+        showToast(`Could not save bookmark: ${err.message}`);
+      }
+    };
+
+    async function triggerCyclesRender(pos, target, name) {
+      showToast('Starting Blender 5.3.1 Cycles render on kora…', 4500);
+      try {
+        const res = await fetch('/api/render', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pos, target, name, samples: 48, width: 1280, height: 720 }),
+        });
+        const out = await res.json();
+        if (!res.ok) {
+          showToast(out.error || 'Render already running on kora');
+          return;
+        }
+        openDrawer('renders');
+        pollUntilRenderDone();
+      } catch (err) {
+        showToast(`Render trigger failed: ${err.message}`);
+      }
+    }
+
+    async function pollUntilRenderDone() {
+      for (let i = 0; i < 60; i++) {
+        await new Promise(r => setTimeout(r, 2500));
+        const res = await fetch('/api/renders');
+        const data = await res.json();
+        if (drawer.style.display === 'flex' && currentTab === 'renders') renderRendersList(data);
+        if (!data.render_busy) {
+          showToast('Blender Cycles render finished!', 4000);
+          return;
+        }
+      }
+    }
+
+    function openDrawer(tab) {
+      pauseOverlay.style.display = 'none';
+      currentTab = tab;
+      drawer.style.display = 'flex';
+      syncModalFlag();
+      refreshDrawer();
+    }
+    function closeDrawer() {
+      drawer.style.display = 'none';
+      syncModalFlag();
+    }
+
+    async function refreshDrawer() {
+      document.getElementById('tab-renders').className = currentTab === 'renders' ? 'mini-btn' : 'mini-btn subtle';
+      document.getElementById('tab-bookmarks').className = currentTab === 'bookmarks' ? 'mini-btn' : 'mini-btn subtle';
+      drawerBody.innerHTML = '<div style="color:var(--muted);font-size:13px;">Loading…</div>';
+      if (currentTab === 'renders') {
+        const res = await fetch('/api/renders');
+        renderRendersList(await res.json());
+      } else {
+        const res = await fetch('/api/bookmarks');
+        renderBookmarksList((await res.json()).bookmarks || []);
+      }
+    }
+
+    function renderRendersList(data) {
+      drawerBody.innerHTML = '';
+      if (data.render_busy) {
+        const banner = document.createElement('div');
+        banner.className = 'card';
+        banner.innerHTML = `<b style="color:var(--gold)">Cycles Render in progress on kora…</b><span style="font-size:12px;color:var(--muted)">This gallery refreshes automatically when finished.</span>`;
+        drawerBody.appendChild(banner);
+      }
+      const renders = data.renders || [];
+      if (renders.length === 0) {
+        drawerBody.innerHTML += '<div style="color:var(--muted);font-size:13px;">No renders yet. Press <b>C</b> at any angle to bookmark and render it in Cycles.</div>';
+        return;
+      }
+      for (const r of renders) {
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML = `
+          <img src="${r.url}?t=${encodeURIComponent(r.mtime_iso)}" alt="${r.name}" />
+          <div class="card-meta"><span>${r.name}</span><span>${(r.bytes / 1024).toFixed(0)} KB</span></div>
+        `;
+        card.querySelector('img').addEventListener('click', () => {
+          document.getElementById('lightbox-img').src = `${r.url}?t=${encodeURIComponent(r.mtime_iso)}`;
+          document.getElementById('lightbox-caption').textContent = `${r.name} · Blender 5.3.1 Cycles`;
+          lightbox.style.display = 'flex';
+          syncModalFlag();
+        });
+        drawerBody.appendChild(card);
+      }
+    }
+
+    function renderBookmarksList(bookmarks) {
+      drawerBody.innerHTML = '';
+      if (bookmarks.length === 0) {
+        drawerBody.innerHTML = '<div style="color:var(--muted);font-size:13px;">No camera bookmarks yet. Walk or Free-Fly anywhere and press <b>C</b> to save a shot for Blender Cycles.</div>';
+        return;
+      }
+      for (const bm of [...bookmarks].reverse()) {
+        const card = document.createElement('div');
+        card.className = 'card';
+        const p = bm.pos.map(n => Number(n).toFixed(1)).join(', ');
+        card.innerHTML = `
+          <div style="font-weight:600;color:var(--gold);font-size:14px;">${bm.name}</div>
+          <div class="card-meta"><span>pos: (${p})</span><span>${bm.biome || 'twinmoon_cove'}</span></div>
+          <div class="card-actions">
+            <button class="mini-btn subtle" data-act="go">Jump Camera Here</button>
+            <button class="mini-btn" data-act="render">Render in Cycles</button>
+          </div>
+        `;
+        card.querySelector('[data-act="go"]').addEventListener('click', () => {
+          sendCmd({ type: 'teleport', pos: bm.pos, target: bm.target });
+          closeDrawer();
+        });
+        card.querySelector('[data-act="render"]').addEventListener('click', () => {
+          triggerCyclesRender(bm.pos, bm.target, bm.name);
+        });
+        drawerBody.appendChild(card);
+      }
+    }
+
+    // Pause menu & drawer button bindings
+    document.getElementById('btn-resume').addEventListener('click', () => closePause(true));
+    document.getElementById('btn-mode').addEventListener('click', () => sendCmd({ type: 'toggle_mode' }));
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      sendCmd({ type: 'reset_dock' });
+      closePause(true);
+    });
+    document.getElementById('btn-bookmark').addEventListener('click', () => {
+      closePause(false);
+      sendCmd({ type: 'bookmark' });
+    });
+    document.getElementById('btn-gallery').addEventListener('click', () => openDrawer('renders'));
+    document.getElementById('tab-renders').addEventListener('click', () => { currentTab = 'renders'; refreshDrawer(); });
+    document.getElementById('tab-bookmarks').addEventListener('click', () => { currentTab = 'bookmarks'; refreshDrawer(); });
+    document.getElementById('btn-drawer-close').addEventListener('click', closeDrawer);
+    document.getElementById('btn-lightbox-close').addEventListener('click', () => {
+      lightbox.style.display = 'none';
+      syncModalFlag();
+    });
+
+    async function boot() {
+      try {
+        loaderStatus.textContent = 'Loading Twinmoon Cove heightmap & lore…';
+        const [metaRes, loreRes] = await Promise.all([
+          fetch('/assets/biomes/twinmoon_cove_meta.json', { cache: 'no-cache' }),
+          fetch('/assets/lore/twinmoon_cove.json', { cache: 'no-cache' }),
+        ]);
+        if (metaRes.ok) window.__MINDTIDE_META_JSON__ = await metaRes.text();
+        if (loreRes.ok) loreData = await loreRes.json();
+
+        loaderStatus.textContent = 'Initializing Rust / Bevy engine…';
+        const mod = await import('./mindtide.js');
+        await mod.default({ module_or_path: './mindtide_bg.wasm' });
+        setTimeout(hideLoader, 900);
+      } catch (err) {
+        if (err && String(err).includes('Using exceptions for control flow')) {
+          setTimeout(hideLoader, 900);
+          return;
+        }
+        loaderStatus.textContent = `Startup notice: ${err}`;
+        console.error(err);
+      }
+    }
+
+    boot();
+  </script>
+</body>
+</html>
