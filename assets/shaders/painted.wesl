@@ -6,7 +6,7 @@ import bevy_pbr::render::mesh_view_bindings::{view, globals};
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
-import super::air::{air, sky_light, sky_at, through_air, hash2, noise2, fbm2};
+import super::air::{air, sky_light, sky_at, through_air, hash2, noise2, fbm2, walls2};
 
 struct Surface {
     kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards. y: sway in metres. z: water level
@@ -65,6 +65,7 @@ struct Ground {
     color: vec3<f32>,
     rough: f32,
     rocky: f32,
+    wet: f32,
     relief: f32, // height of small bumps, in metres
 }
 
@@ -107,7 +108,7 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
     let tide = surface.kind.z + 0.34 + mid * 0.16 + broad * 0.10 + sin(globals.time * 0.32) * 0.06;
     let wet = 1.0 - smoothstep(-0.05, 0.10, p.y - tide);
     c = mix(c, mix(surface.wet.rgb, c * 0.45, rocky), wet);
-    rough = mix(rough, 0.46, wet);
+    rough = mix(rough, 0.72, wet);
 
     // Up close: grain, wind ripples, cracks and footprints.
     let dist = distance(p, view.world_position.xyz);
@@ -152,16 +153,26 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
             // A heel and a sole, narrower between, with a pushed-up rim.
             let sole = length(vec2<f32>((along - 0.055) * 0.9, across * 1.75)) - 0.085;
             let heel = length(vec2<f32>(along + 0.095, across * 1.45)) - 0.048;
-            let foot = min(sole, heel);
-            let hollow = 1.0 - smoothstep(-0.018, 0.012, foot);
-            let rim = smoothstep(-0.005, 0.015, foot) * (1.0 - smoothstep(0.015, 0.05, foot));
+            // Sole and heel run together through the arch; dry sand slumps soft.
+            let k = clamp(0.5 + 0.5 * (heel - sole) / 0.06, 0.0, 1.0);
+            let foot = mix(heel, sole, k) - 0.06 * k * (1.0 - k) + noise2(p.xz * 34.0) * 0.006;
+            let hollow = 1.0 - smoothstep(-0.050, 0.016, foot);
+            let rim = smoothstep(-0.010, 0.022, foot) * (1.0 - smoothstep(0.022, 0.075, foot));
             // The tide smooths over whatever it reaches.
             let kept = sandy * (1.0 - wet * 0.65);
-            relief += kept * (rim * 0.007 - hollow * 0.016);
-            c *= 1.0 - kept * hollow * 0.24;
+            relief += kept * (rim * 0.0035 - hollow * 0.017);
+            c *= 1.0 - kept * hollow * 0.30;
         }
     }
-    return Ground(c, rough, rocky, relief);
+    // Light bent by the waves dances over whatever lies under shallow water.
+    let under = surface.kind.z - p.y;
+    if under > 0.0 && under < 3.0 {
+        let t = globals.time;
+        let w = p.xz * 1.9 + vec2<f32>(noise2(p.xz * 0.9 + t * 0.21), noise2(p.xz * 0.9 - t * 0.17 + 9.0)) * 0.9;
+        let net = pow(1.0 - smoothstep(0.0, 0.42, walls2(w * 0.8 + t * 0.10)), 2.0) + pow(1.0 - smoothstep(0.0, 0.5, walls2(w * 1.1 - t * 0.13)), 2.0) * 0.5;
+        c *= 1.0 + net * 1.3 * smoothstep(0.0, 0.25, under) * (1.0 - smoothstep(1.0, 3.0, under));
+    }
+    return Ground(c, rough, rocky, wet, relief);
 }
 
 // Layered rock, as at reference/cliff. Returns how deep in a gap this is, the
@@ -242,8 +253,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let g = ground_at(amounts, p, up);
             pbr.material.base_color = vec4<f32>(g.color, 1.0);
             pbr.material.perceptual_roughness = g.rough;
-            pbr.material.reflectance = vec3<f32>(mix(0.15, 0.32, step(g.rough, 0.6)));
-            wet_shine = 1.0 - smoothstep(0.32, 0.8, g.rough);
+            pbr.material.reflectance = vec3<f32>(0.15);
+            wet_shine = g.wet * 0.75;
             // Stone keeps its cut faces; everything else is soft.
             pbr.N = bumped(normalize(mix(pbr.N, up, g.rocky * 0.45)), p, g.relief);
             open = vec3<f32>(in.color.a);
@@ -276,7 +287,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let coat = fbm2(q * 1.3);
         let streak = smoothstep(0.05, 0.6, noise2(vec2<f32>(turn * 3.5, p.y * 0.35))) ;
         let seen = 1.0 - smoothstep(20.0, 60.0, dist);
-        var c = vec3<f32>(0.62, 0.575, 0.52) * (1.0 + coat * 0.13 + (b.y - 0.5) * 0.10);
+        var c = vec3<f32>(0.62, 0.575, 0.52) * (1.0 + coat * 0.13 + (b.y - 0.5) * 0.03);
         c = mix(c, vec3<f32>(0.36, 0.30, 0.25), streak * 0.30);
         c *= 1.0 - b.x * 0.22 * seen;
         // Paint lost here and there, down to the stone.
@@ -286,7 +297,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr.material.perceptual_roughness = 0.9;
         pbr.material.reflectance = vec3<f32>(0.25);
         let near = 1.0 - smoothstep(8.0, 30.0, dist);
-        pbr.N = bumped(pbr.N, p, near * (b.z * 0.010 - b.x * 0.012 - worn * 0.004 + noise2(q * 9.0) * 0.0022));
+        pbr.N = bumped(pbr.N, p, near * (-b.x * 0.012 - worn * 0.004 + noise2(q * 9.0) * 0.0022));
     } else if surface.kind.x == 6.0 {
         let dist = distance(p, view.world_position.xyz);
         let near = 1.0 - smoothstep(6.0, 24.0, dist);

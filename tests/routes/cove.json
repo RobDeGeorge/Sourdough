@@ -1,18 +1,215 @@
 {
-  "area": "twinmoon_cove",
-  "legs": [
-    {"name": "down the dock", "to": [-2.0, -1.0], "expect": "reach", "height": 1.05, "look": [14, 10, 14]},
-    {"name": "onto the sand", "to": [0.3, 2.0], "expect": "reach"},
-    {"name": "lower slope", "to": [3.0, 5.2], "expect": "reach"},
-    {"name": "hearth terrace", "to": [4.2, 9.0], "expect": "reach", "look": [5.4, 3.5, 7.2]},
-    {"name": "hillside curve", "to": [5.2, 11.8], "expect": "reach"},
-    {"name": "cliff turn", "to": [7.6, 14.8], "expect": "reach"},
-    {"name": "plateau", "to": [9.3, 12.6], "expect": "reach"},
-    {"name": "lighthouse porch", "to": [10.6, 10.9], "expect": "reach", "height": 6.55, "look": [11.4, 7.9, 11.6]},
-    {"name": "into the lighthouse wall", "to": [14.0, 14.0], "expect": "blocked", "height": 6.55},
-    {"name": "through Mara", "from": [10.2, 6.7, 11.6], "to": [12.6, 11.6], "expect": "blocked"},
-    {"name": "through a pine trunk", "from": [18.2, 9.0, 10.8], "to": [21.4, 10.8], "expect": "blocked"},
-    {"name": "off the end of the dock", "from": [-2.0, 1.2, -14.0], "to": [-2.0, -24.0], "expect": "rescued"},
-    {"name": "wade out to sea", "from": [-6.0, 1.5, 2.0], "to": [-6.0, -20.0], "expect": "blocked", "height": -0.8, "look": [30, 12, -60]}
-  ]
+ "area": "twinmoon_cove",
+ "legs": [
+  {
+   "name": "skim a stone",
+   "from": [
+    -2.0,
+    1.2,
+    -12.0
+   ],
+   "to": [
+    -2.0,
+    -13.0
+   ],
+   "expect": "reach",
+   "height": 1.05,
+   "look": [
+    -9,
+    1.9,
+    -22
+   ],
+   "throw": true
+  },
+  {
+   "name": "down the dock",
+   "to": [
+    -2.0,
+    -1.0
+   ],
+   "expect": "reach",
+   "height": 1.05,
+   "look": [
+    14,
+    10,
+    14
+   ]
+  },
+  {
+   "name": "footprints",
+   "from": [
+    -1.0,
+    1.6,
+    2.5
+   ],
+   "to": [
+    -9.0,
+    3.5
+   ],
+   "expect": "reach",
+   "look": [
+    -4.5,
+    0.9,
+    2.6
+   ]
+  },
+  {
+   "name": "lower path",
+   "from": [
+    -1.2,
+    1.6,
+    0.6
+   ],
+   "to": [
+    0.3,
+    2.0
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "lower slope",
+   "to": [
+    3.0,
+    5.2
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "hearth terrace",
+   "to": [
+    4.2,
+    9.0
+   ],
+   "expect": "reach",
+   "look": [
+    5.4,
+    3.5,
+    7.2
+   ]
+  },
+  {
+   "name": "hillside curve",
+   "to": [
+    5.2,
+    11.8
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "cliff turn",
+   "to": [
+    7.6,
+    14.8
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "round the top bend",
+   "to": [
+    8.9,
+    14.3
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "plateau",
+   "to": [
+    9.3,
+    12.6
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "lighthouse porch",
+   "to": [
+    10.6,
+    10.9
+   ],
+   "expect": "reach",
+   "height": 6.55,
+   "look": [
+    11.4,
+    7.9,
+    11.6
+   ]
+  },
+  {
+   "name": "into the lighthouse wall",
+   "to": [
+    14.0,
+    14.0
+   ],
+   "expect": "blocked",
+   "height": 6.55
+  },
+  {
+   "name": "through Mara",
+   "from": [
+    10.2,
+    6.7,
+    11.6
+   ],
+   "to": [
+    12.6,
+    11.6
+   ],
+   "expect": "blocked"
+  },
+  {
+   "name": "through a pine trunk",
+   "expect": "blocked",
+   "at": "pine_"
+  },
+  {
+   "name": "off the end of the dock",
+   "from": [
+    -2.0,
+    1.2,
+    -14.0
+   ],
+   "to": [
+    -2.0,
+    -24.0
+   ],
+   "expect": "rescued"
+  },
+  {
+   "name": "wade out to sea",
+   "from": [
+    -6.0,
+    1.5,
+    2.0
+   ],
+   "to": [
+    -6.0,
+    -20.0
+   ],
+   "expect": "blocked",
+   "height": -0.8,
+   "look": [
+    -6,
+    0,
+    -6
+   ]
+  },
+  {
+   "name": "a stone up close",
+   "from": [
+    -6.0,
+    1.2,
+    2.0
+   ],
+   "to": [
+    -6.0,
+    0.5
+   ],
+   "expect": "reach",
+   "look": [
+    -5.0,
+    -0.6,
+    -4.0
+   ],
+   "throw": true
+  }
+ ]
 }

@@ -22,7 +22,12 @@ struct Route {
 struct Leg {
     name: String,
     /// Walk towards this x, z.
+    #[serde(default)]
     to: [f32; 2],
+    /// Instead of `from` and `to`: walk at the first object whose name starts
+    /// with this, from 2.5 m to its left. Keeps working when the land moves.
+    #[serde(default)]
+    at: Option<String>,
     expect: Expect,
     /// Feet height wanted at the end, within 0.35 m.
     #[serde(default)]
@@ -36,6 +41,9 @@ struct Leg {
     /// On arrival press E, and expect to be taken to this area.
     #[serde(default)]
     door_to: Option<String>,
+    /// Before the screenshot, throw a stone the way we are looking.
+    #[serde(default)]
+    throw: bool,
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -106,6 +114,8 @@ fn take_photos(
 const ARRIVED: f32 = 0.45;
 const TIME_LIMIT: f32 = 9.0;
 const SETTLE_FRAMES: u32 = 45;
+/// Time for a stone to land and its rings to spread before the picture.
+const THROW_FRAME: u32 = 75;
 
 pub struct AutotestPlugin;
 
@@ -166,17 +176,31 @@ fn drive(
     panel: Res<PanelOpen>,
     area: Res<CurrentArea>,
     player: Single<&mut Motion>,
+    things: Query<(&Name, &GlobalTransform)>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let mut motion = player.into_inner();
     let run = &mut *run;
     intent.travel = Vec3::ZERO;
 
-    let Some(leg) = run.legs.get(run.index).cloned() else {
+    let Some(mut leg) = run.legs.get(run.index).cloned() else {
         println!("{} legs, {} failed", run.legs.len(), run.failures);
         exit.write(if run.failures == 0 { AppExit::Success } else { AppExit::error() });
         return;
     };
+
+    if let Some(what) = &leg.at {
+        let found = things.iter().filter(|(n, _)| n.starts_with(what.as_str())).min_by_key(|(n, _)| n.as_str());
+        let Some((_, there)) = found else {
+            println!("FAIL  {}: nothing here is called {what}", leg.name);
+            run.failures += 1;
+            run.index += 1;
+            return;
+        };
+        let p = there.translation();
+        leg.from = Some([p.x - 2.5, p.y + 0.9, p.z]);
+        leg.to = [p.x + 2.5, p.z];
+    }
 
     if let Some(frames) = &mut run.settling {
         if let Some(there) = &leg.door_to {
@@ -200,6 +224,7 @@ fn drive(
         if let Some(look) = leg.look {
             intent.look_towards(motion.pos + Vec3::Y * 0.75, look.into());
         }
+        intent.throw = leg.throw && *frames == THROW_FRAME;
         *frames -= 1;
         if *frames == 15
             && let Some(dir) = &run.shots
@@ -256,5 +281,5 @@ fn drive(
         leg.name, leg.expect, feet.x, feet.y, feet.z, run.furthest, left, run.elapsed
     );
     run.elapsed = 0.0;
-    run.settling = Some(SETTLE_FRAMES);
+    run.settling = Some(if leg.throw { THROW_FRAME + 1 } else { SETTLE_FRAMES });
 }

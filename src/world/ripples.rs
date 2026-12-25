@@ -14,7 +14,7 @@ use crate::player::Player;
 use crate::state::AppState;
 
 /// Points along each side, and how far apart they are in metres.
-const N: usize = 128;
+const N: usize = 160;
 const CELL: f32 = 0.16;
 /// How fast ripples travel. Must stay under CELL / STEP / 1.42.
 const SPEED: f32 = 1.7;
@@ -82,9 +82,9 @@ impl Pool {
                 let i = y * N + x;
                 // Waves leave by the edges rather than bouncing off them.
                 let rim = x.min(y).min(N - 1 - x).min(N - 1 - y) as f32;
-                let keep = 0.988 - 0.10 * (1.0 - rim / 12.0).max(0.0);
+                let keep = 0.9955 - 0.10 * (1.0 - rim / 12.0).max(0.0);
                 self.speed[i] *= keep;
-                self.height[i] = (self.height[i] + self.speed[i] * STEP) * 0.9985;
+                self.height[i] = (self.height[i] + self.speed[i] * STEP) * 0.9990;
                 most = most.max(self.height[i].abs()).max(self.speed[i].abs() * 0.1);
             }
         }
@@ -186,12 +186,12 @@ fn disturb(
         // Two legs, taking turns.
         let stride = (time.elapsed_secs() * 7.0).sin();
         let foot = at.xz() + way.perp() * 0.14 * stride.signum();
-        let strength = pace.min(6.0) * 3.4 * dt * (0.5 + 0.5 * stride.abs());
+        let strength = pace.min(6.0) * 13.0 * dt * (0.5 + 0.5 * stride.abs());
         pool.push(foot, 0.42, |off| off.dot(way) * strength);
     }
     for hit in splashes.read() {
         let s = hit.strength;
-        pool.push(hit.at.xz(), 0.25 + 0.15 * s.min(2.0), |_| -0.75 * s);
+        pool.push(hit.at.xz(), 0.25 + 0.15 * s.min(2.0), |_| -2.6 * s);
     }
 }
 

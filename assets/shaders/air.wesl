@@ -36,6 +36,24 @@ fn fbm2(p: vec2<f32>) -> f32 {
     return noise2(p) * 0.55 + noise2(p * 2.03 + 17.1) * 0.28 + noise2(p * 4.1 + 5.7) * 0.17;
 }
 
+// Distance to the walls between scattered cells, 0 on a wall. Foam and the
+// light under waves both draw themselves in nets like this.
+fn walls2(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    var first = 9.0;
+    var second = 9.0;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let c = i + vec2<f32>(f32(x), f32(y));
+            let h = hash2(c);
+            let at = c + vec2<f32>(h, fract(h * 57.31)) - p;
+            let d = dot(at, at);
+            if d < first { second = first; first = d; } else if d < second { second = d; }
+        }
+    }
+    return sqrt(second) - sqrt(first);
+}
+
 // The clear sky in a direction. The sun went down towards -z.
 fn sky_at(dir: vec3<f32>) -> vec3<f32> {
     let h = clamp(asin(clamp(dir.y, -1.0, 1.0)) / 1.5708, 0.0, 1.0);

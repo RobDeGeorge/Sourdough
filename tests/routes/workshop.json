@@ -1,8 +1,36 @@
 {
-  "area": "workshop",
-  "legs": [
-    { "name": "across the floor", "to": [0.0, 0.0], "expect": "reach", "height": 0.0, "look": [2.5, 1.5, 0.0] },
-    { "name": "through the door to the cove", "to": [0.0, 7.6], "expect": "reach", "door_to": "twinmoon_cove" },
-    { "name": "along the dock on arrival", "to": [-2.0, -3.0], "expect": "reach", "height": 1.05 }
-  ]
+ "area": "workshop",
+ "legs": [
+  {
+   "name": "over the sand",
+   "to": [
+    0.0,
+    2.0
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "through the door to the cove",
+   "from": [
+    0.0,
+    4.5,
+    11.0
+   ],
+   "to": [
+    0.0,
+    13.4
+   ],
+   "expect": "reach",
+   "door_to": "twinmoon_cove"
+  },
+  {
+   "name": "along the dock on arrival",
+   "to": [
+    -2.0,
+    -3.0
+   ],
+   "expect": "reach",
+   "height": 1.05
+  }
+ ]
 }

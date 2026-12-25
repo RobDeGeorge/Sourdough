@@ -4,7 +4,7 @@ import bevy_pbr::render::forward_io::{Vertex, VertexOutput, decompress_vertex};
 import bevy_pbr::render::mesh_functions;
 import bevy_pbr::render::view_transformations::position_world_to_clip;
 import bevy_pbr::render::mesh_view_bindings::{view, globals};
-import super::air::{air, sky_at, through_air, noise2, fbm2};
+import super::air::{air, sky_at, through_air, noise2, fbm2, walls2};
 
 struct Ocean {
     deep: vec4<f32>,
@@ -78,6 +78,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let body = mix(ocean.shallow.rgb, ocean.deep.rgb, smoothstep(0.1, 3.5, depth));
     var color = mix(body, mirror, fresnel);
 
+    // Each ripple has a side towards the bright horizon and a side away from it.
+    color *= 1.0 + clamp(stirred.y * 3.2 - stirred.x * 0.8, -0.55, 1.6);
+
     // A road of moonlight, broken by the ripples into flakes.
     let road_n = normalize(vec3<f32>(-grad.x * 0.30, 1.0, -grad.y * 0.30));
     let luma = pow(max(dot(road_n, normalize(air.moon.xyz + V)), 0.0), 420.0);
@@ -85,7 +88,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     color += air.moon_color.rgb * smoothstep(0.12, 0.55, luma) * 0.85 + vec3<f32>(0.55, 0.72, 1.0) * smoothstep(0.2, 0.6, vesper) * 0.35;
 
     // Steep little crests catch the light and froth.
-    let froth = smoothstep(0.16, 0.42, length(stirred));
+    let froth = smoothstep(0.11, 0.34, length(stirred));
 
     // Lamps draw long wavering streaks towards you.
     for (var i = 0; i < 16; i++) {
@@ -98,20 +101,32 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         color += tint.rgb * air.lamps[i].w * (streak * 6.0 / (d2 * 0.12 + 14.0) + 0.10 / (d2 + 6.0));
     }
 
-    // Foam: bands that run in, thin out and break up, then a bright lip.
-    let ragged = fbm2(p.xz * 0.8 + vec2<f32>(t * 0.05, 0.0)) * 1.3 + noise2(p.xz * 3.3) * 0.25;
+    // Foam: thin lines that run in, tear into lace and are gone, then the
+    // bright edge of the water itself. See reference/shore.
+    let ragged = fbm2(p.xz * 0.55 + vec2<f32>(t * 0.05, 0.0)) * 1.5 + noise2(p.xz * 2.1) * 0.22;
     let run = shore + ragged;
-    let wave = fract(run / 5.5 + t * 0.085);
-    let band = smoothstep(0.80, 0.97, wave) * (1.0 - smoothstep(0.97, 1.0, wave));
-    let near = 1.0 - smoothstep(2.0, 13.0, shore);
-    let lace = smoothstep(-0.25, 0.35, noise2(p.xz * 2.4 + t * 0.12) + noise2(p.xz * 6.1) * 0.5);
-    let lip = 1.0 - smoothstep(0.15, 0.75, run * 0.5 + sin(t * 0.32) * 0.35 + 0.35);
-    let foam = clamp(band * near * lace * 0.75 + lip * 0.8 + froth * 0.55, 0.0, 1.0);
+    let wave = fract(run / 5.0 + t * 0.085);
+    let front = smoothstep(0.90, 0.985, wave) * (1.0 - smoothstep(0.985, 1.0, wave));
+    let trail = smoothstep(0.35, 0.95, wave) * (1.0 - smoothstep(0.985, 1.0, wave));
+    let warp = vec2<f32>(noise2(p.xz * 1.3 + t * 0.07), noise2(p.xz * 1.3 + 7.0 - t * 0.06)) * 0.7
+        + vec2<f32>(noise2(p.xz * 5.3 + 3.0), noise2(p.xz * 5.3 - 11.0)) * 0.16;
+    var web = 0.0;
+    if (shore < 11.0 && dist < 70.0) || froth > 0.01 {
+        // Bubbles gather in nets, big holes among small, torn where they thin.
+        let torn = noise2(p.xz * 0.9 - t * 0.04) * 0.5 + 0.5;
+        web = max(1.0 - smoothstep(0.02, 0.05 + 0.17 * torn, walls2(p.xz * 2.1 + warp)),
+            (1.0 - smoothstep(0.02, 0.24 * torn + 0.03, walls2(p.xz * 6.5 - warp * 2.0))) * 0.75);
+    }
+    let near = 1.0 - smoothstep(1.5, 9.0, shore);
+    let lip = 1.0 - smoothstep(0.02, 0.28, abs(run * 0.5 + sin(t * 0.32) * 0.35 + 0.15));
+    let foam = clamp((front * 0.8 + trail * web * 0.55) * near + lip * (0.55 + 0.4 * web) + froth * (0.35 + 0.5 * web), 0.0, 1.0);
     let foam_light = ocean.foam.rgb * (air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04);
-    color = mix(color, foam_light, foam);
+    // Foam is white; the evening only tints it.
+    let white = mix(foam_light, vec3<f32>(dot(foam_light, vec3<f32>(0.33))) * vec3<f32>(1.06, 0.99, 1.0), 0.6);
+    color = mix(color, white, foam * 0.88);
 
     color = through_air(color, p, eye);
     // Clear at the very edge, so the sand shows through.
-    let alpha = clamp(smoothstep(-0.02, 0.5, depth) * 0.75 + 0.22 + fresnel * 0.5 + foam, 0.0, 1.0) * smoothstep(-0.8, 0.1, shore + ragged * 0.4);
+    let alpha = clamp(1.0 - exp(-max(depth, 0.0) * 1.15) + 0.06 + fresnel * 0.9 + foam, 0.0, 1.0) * smoothstep(-0.8, 0.1, shore + ragged * 0.4);
     return vec4<f32>(color, alpha);
 }
