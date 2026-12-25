@@ -6,6 +6,7 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
+use super::boat;
 use super::loose::{self, Aabb3};
 use super::collision;
 use crate::area::{AreaHandles, CurrentArea, InArea, SolidDef};
@@ -84,9 +85,9 @@ fn make_solid(
             _ => {
                 let whole = shells.iter().fold(shells[0].2, |a, s| Aabb3 { min: a.min.min(s.2.min), max: a.max.max(s.2.max) });
                 for (part, shape, _) in shells {
-                    commands.entity(part).insert(shape);
+                    commands.entity(part).insert((shape, CollisionLayers::new(boat::BOAT, LayerMask::ALL)));
                 }
-                loose::moor(&mut commands, object, at, whole);
+                boat::moor(&mut commands, object, at, whole);
             }
         }
     }

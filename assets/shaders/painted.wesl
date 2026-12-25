@@ -317,6 +317,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.material.perceptual_roughness = 0.95;
             pbr.material.reflectance = vec3<f32>(0.1);
             open = vec3<f32>(0.55 + 0.45 * in.color.r);
+        } else if surface.kind.x != 9.0 {
+            // Baked by blender/lib/shade.py: how much sky a built thing sees here.
+            open = open * in.color.a;
         }
     }
 
@@ -401,7 +404,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 let line = noise2(vec2<f32>(u * 0.8 + 9.0, v * 34.0 + own * 3.0));
                 let crack = (1.0 - smoothstep(0.0, 0.055, abs(line - 0.05))) * smoothstep(0.05, 0.40, noise2(vec2<f32>(u * 1.1, v * 6.0 + own)));
                 c *= 1.0 - crack * 0.62 * mid;
-                h = rings * 0.0005 * mid + fibre * 0.0004 * fine - crack * 0.003 * mid;
+                h = rings * 0.0005 * mid + fibre * 0.0004 * fine - crack * 0.003 * (1.0 - smoothstep(0.0008, 0.0028, foot));
             }
             // Sun and salt turn boards silver, most where they face the sky.
             let grey = dot(c, vec3<f32>(0.35, 0.45, 0.20));

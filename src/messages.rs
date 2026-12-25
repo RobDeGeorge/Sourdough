@@ -54,6 +54,8 @@ pub enum ToUi {
     Air { sea: f32, sea_pan: f32, fire: f32, fire_pan: f32, wind: f32, grass: f32 },
     /// `within_reach`, `carrying`, or nothing to pick up.
     Hands { state: Option<&'static str> },
+    /// `near` a boat, rowing `afloat`, rowing beside a `landing`, or none.
+    Boat { state: Option<&'static str> },
     Bookmark { pos: [f32; 3], target: [f32; 3] },
 }
 

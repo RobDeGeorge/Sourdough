@@ -82,7 +82,7 @@ fn hear_game(
                 info!("bookmark: pos {pos:?} target {target:?}");
             }
             ToUi::Arriving { .. } => *panel = Panel::None,
-            ToUi::Ready { .. } | ToUi::Hud { .. } | ToUi::Hands { .. } | ToUi::Sound { .. } | ToUi::Air { .. } => {}
+            ToUi::Ready { .. } | ToUi::Hud { .. } | ToUi::Hands { .. } | ToUi::Boat { .. } | ToUi::Sound { .. } | ToUi::Air { .. } => {}
         }
     }
 }

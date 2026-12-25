@@ -33,7 +33,7 @@ Only meshes in the `World` collection are exported. Tags are custom properties
 | `none` | walk through it: grass, lanterns |
 | `hull` | a smooth shell around it: boulders, barrels |
 | `loose` | falls, rolls, floats, can be pushed and carried; see `things.md` |
-| `boat` | moored: rides the swell |
+| `boat` | rides the swell, and can be rowed |
 | `trunk` | only a post is solid, sized by `trunk_radius` and `trunk_height`: trees |
 
 `ground = true` on the terrain sets the edges of the area.

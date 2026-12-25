@@ -225,6 +225,13 @@ const makes = {
     ring(to, { from: 190, till: 70, length: 0.16, gain: 0.4 * loud });
     bubbles(to, 4 + Math.round(loud * 5), 0.16);
   },
+  oar: (to) => {
+    // Leather and wood working in the lock.
+    const f = rand(240, 330);
+    ring(to, { from: f, till: f * 1.22, length: 0.16, gain: 0.05 });
+    burst(to, { type: 'bandpass', from: f * 3, till: f * 3.8, q: 6, length: 0.18, gain: 0.16, attack: 0.05 });
+    ring(to, { from: 118, till: 96, length: 0.09, gain: 0.28, delay: 0.02 });
+  },
   gull: (to) => {
     // One long call that breaks upward, or the laughing run down.
     const laugh = Math.random() < 0.45, pitch = rand(0.92, 1.1);

@@ -8,9 +8,9 @@ use bevy::image::{ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
-use super::Splash;
+use super::{Splash, Stir};
 use crate::area::CurrentArea;
-use crate::player::Player;
+use crate::player::{MoveMode, Player};
 use crate::state::AppState;
 
 /// Points along each side, and how far apart they are in metres.
@@ -144,7 +144,7 @@ fn follow(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, s
     }
     let old = (pool.height.clone(), pool.speed.clone(), pool.solid.clone());
     let probe = Collider::sphere(CELL * 0.55);
-    let filter = SpatialQueryFilter::from_mask(!(crate::player::motion::LOOSE | crate::player::motion::MOVABLE));
+    let filter = SpatialQueryFilter::from_mask(!(crate::player::motion::LOOSE | crate::player::motion::MOVABLE | super::boat::BOAT));
     let all_new = pool.fresh || shift.abs().max_element() >= N as i32;
     for y in 0..N as i32 {
         for x in 0..N as i32 {
@@ -170,10 +170,11 @@ fn follow(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, s
 fn disturb(
     pool: Option<ResMut<Pool>>,
     time: Res<Time>,
-    player: Query<&Transform, With<Player>>,
+    player: Query<(&Transform, &MoveMode), With<Player>>,
     mut splashes: MessageReader<Splash>,
+    mut stirs: MessageReader<Stir>,
 ) {
-    let (Some(mut pool), Ok(player)) = (pool, player.single()) else { return };
+    let (Some(mut pool), Ok((player, mode))) = (pool, player.single()) else { return };
     let dt = time.delta_secs().clamp(0.001, 0.05);
     let at = player.translation;
     let moved = at - pool.last_player;
@@ -181,13 +182,17 @@ fn disturb(
     let deep = pool.level - (at.y - FEET_BELOW_CENTRE);
     let pace = moved.xz().length() / dt;
     // Wading: water heaps up in front of the legs and drops away behind.
-    if deep > 0.0 && deep < 2.0 && pace > 0.2 && pace < 15.0 {
+    if *mode == MoveMode::Walk && deep > 0.0 && deep < 2.0 && pace > 0.2 && pace < 15.0 {
         let way = moved.xz().normalize();
         // Two legs, taking turns.
         let stride = (time.elapsed_secs() * 7.0).sin();
         let foot = at.xz() + way.perp() * 0.14 * stride.signum();
         let strength = pace.min(6.0) * 13.0 * dt * (0.5 + 0.5 * stride.abs());
         pool.push(foot, 0.42, |off| off.dot(way) * strength);
+    }
+    for stir in stirs.read() {
+        let push = stir.push.xz();
+        pool.push(stir.at.xz(), stir.radius, |off| off.dot(push));
     }
     for hit in splashes.read() {
         let s = hit.strength;

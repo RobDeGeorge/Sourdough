@@ -18,6 +18,7 @@ from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 from grain import grain
+from shade import shade
 from mindtide import finish, material
 
 WOOD = {"PBR_DockPlanks", "PBR_DarkTimber"}
@@ -285,6 +286,87 @@ def add_floor(boat):
     boat["bilge"] = True
 
 
+def oar():
+    """Pivot at the origin, blade along +X: loom, leather, a slim blade."""
+    bm = bmesh.new()
+    rings = []
+    shape = [(-0.60, 0.017, 0.017), (-0.595, 0.020, 0.020), (-0.47, 0.018, 0.018), (-0.45, 0.026, 0.026), (0.16, 0.026, 0.026),
+             (0.85, 0.020, 0.021), (1.02, 0.017, 0.026), (1.14, 0.012, 0.052), (1.30, 0.009, 0.072), (1.58, 0.007, 0.078), (1.655, 0.006, 0.070), (1.67, 0.004, 0.058)]
+    for x, thick, tall in shape:
+        rings.append([bm.verts.new((x, math.cos(a) * thick, math.sin(a) * tall)) for a in np.linspace(0, math.tau, 12, endpoint=False)])
+    for a, b in zip(rings, rings[1:]):
+        for k in range(12):
+            bm.faces.new((a[k], b[k], b[(k + 1) % 12], a[(k + 1) % 12]))
+    bm.faces.new(rings[0])
+    bm.faces.new(rings[-1][::-1])
+    first = len(bm.faces)
+    leather = [[bm.verts.new((x, math.cos(a) * r, math.sin(a) * r)) for a in np.linspace(0, math.tau, 12, endpoint=False)]
+               for x, r in ((-0.11, 0.026), (-0.108, 0.031), (0.10, 0.031), (0.102, 0.026))]
+    for a, b in zip(leather, leather[1:]):
+        for k in range(12):
+            bm.faces.new((a[k], b[k], b[(k + 1) % 12], a[(k + 1) % 12]))
+    bm.faces.ensure_lookup_table()
+    for f in bm.faces:
+        f.smooth = True
+        f.material_index = int(f.index >= first or f.index < 0)
+    for i, f in enumerate(bm.faces):
+        f.material_index = int(i >= first)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return finish("Own_Oar", bm, [wood("PBR_DockPlanks"), material("Oar_Leather", (0.10, 0.045, 0.02), 0.8)], 40)
+
+
+def oars(boat):
+    """Take out the oars modelled into the hull; lay a loose pair on the seats."""
+    bm = bmesh.new()
+    bm.from_mesh(boat.data)
+    seen, gone = set(), []
+    for v in bm.verts:
+        if v in seen:
+            continue
+        island, stack = [], [v]
+        seen.add(v)
+        while stack:
+            u = stack.pop()
+            island.append(u)
+            for e in u.link_edges:
+                w = e.other_vert(u)
+                if w not in seen:
+                    seen.add(w)
+                    stack.append(w)
+        P = np.array([u.co for u in island])
+        lo, hi = P.min(0), P.max(0)
+        if lo[2] > 0.17 and hi[2] < 0.42 and hi[1] - lo[1] > 0.3 and hi[0] - lo[0] < 0.4 and max(abs(lo[0]), abs(hi[0])) < 0.5:
+            print("oar piece out:", lo.round(2), hi.round(2))
+            gone += island
+    bmesh.ops.delete(bm, geom=gone, context="VERTS")
+    bm.to_mesh(boat.data)
+    bm.free()
+    # Bow to the open sea, ready to go.
+    if "oared" not in boat:
+        boat.rotation_euler.z = -0.09
+        boat["oared"] = True
+    made = oar()
+    bpy.context.view_layer.update()
+    for name, side in (("Oar_L", -1), ("Oar_R", 1)):
+        old = bpy.data.objects.get(name)
+        if old:
+            bpy.data.objects.remove(old)
+        o = bpy.data.objects.new(name, made)
+        bpy.data.collections["World"].objects.link(o)
+        lie = Matrix.Translation((side * 0.27, -0.72, 0.300)) @ Matrix.Rotation(math.pi / 2 + side * 0.05, 4, "Z") @ Matrix.Rotation(math.pi / 2, 4, "X")
+        o.matrix_world = boat.matrix_world @ lie
+        o["solid"] = "none"
+    # A lid the game draws unseen, to keep the sea out of the hull.
+    old = bpy.data.objects.get("Dry_Boat")
+    if old:
+        bpy.data.objects.remove(old)
+    lid = bpy.data.objects.new("Dry_Boat", bilge(boat.data, 0.36))
+    lid.data.name = "Own_Dry"
+    bpy.data.collections["World"].objects.link(lid)
+    lid.matrix_world = boat.matrix_world
+    lid["solid"] = "none"
+
+
 def ground(x, y):
     """Height of the land, or of whatever is built over it."""
     bpy.context.view_layer.update()
@@ -304,7 +386,7 @@ def main():
     world = bpy.data.collections["World"]
     for o in [o for o in bpy.data.objects if o.name.startswith("Prop_")]:
         bpy.data.objects.remove(o)
-    for me in [m for m in bpy.data.meshes if m.name.startswith(("Own_Crate", "Own_Float", "Own_Bucket", "Own_Floorboards", "Own_Bilge"))]:
+    for me in [m for m in bpy.data.meshes if m.name.startswith(("Own_Crate", "Own_Float", "Own_Bucket", "Own_Floorboards", "Own_Bilge", "Own_Dry", "Own_Oar"))]:
         bpy.data.meshes.remove(me)
     renew_lanterns()
     if "LanternDock_Structure" in bpy.data.objects:
@@ -322,18 +404,23 @@ def main():
         o["solid"] = "loose"
         o["density"] = DENSITY[what.rstrip("123")]
         world.objects.link(o)
-    for o in bpy.data.objects:
+    # The boat used to be only something to read about.
+    if "Use_rowboat" in bpy.data.objects:
+        bpy.data.objects.remove(bpy.data.objects["Use_rowboat"])
+    for o in [o for o in bpy.data.objects if not o.name.startswith(("Oar_", "Dry_"))]:
         if "Barrel" in o.name:
             o["solid"], o["density"] = "loose", 210
         elif "Rowboat" in o.name and o.type == "MESH":
             o["solid"] = "boat"
             if "bilge" not in o:
                 add_floor(o)
+            oars(o)
         elif o.name.startswith("stick_"):
             o["solid"], o["density"] = "loose", 500
     boards = 0
     for me in {o.data for o in bpy.data.objects if o.type == "MESH"}:
         boards += grain(me, WOOD)
+    print(f"shaded {shade(list(bpy.data.objects))} shapes")
     print(f"created {len(PLACES.get(area, []))} props, grain on {boards} boards")
     bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_mainfile(compress=True)

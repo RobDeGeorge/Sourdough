@@ -54,3 +54,17 @@ strong windows and halos are.
 `gulls` in an area's `area.json`: how many, what they circle over, and rough
 places to perch (they stand on whatever is just below). Their shape is a table
 of rings in `src/world/birds.rs`; there is no Blender file.
+
+## The boat
+
+`src/world/boat.rs`. E takes the oars, W A S D rows, E steps out where there is
+ground or dock beside it. `blender/props.py` finds the object whose name holds
+`Rowboat`, lays `Oar_L` and `Oar_R` in it, and covers the hull with `Dry_Boat`:
+a lid nobody sees, drawn before the sea so that no wave shows through the floor.
+Mind the bow: it is the +Y end in Blender.
+
+## Shade
+
+Every built thing carries how much sky each corner sees, in the alpha of its
+vertex colours. `blender/lib/shade.py` works it out whenever `props.py` runs, so
+run that after building or moving anything. Lamps and the moon ignore it.

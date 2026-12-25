@@ -1,0 +1,494 @@
+//! A boat to row. Tagged `solid = "boat"` in Blender. It rides the swell, dips
+//! when somebody steps in, and goes where its oars push it. Its bow points along
+//! +Y in Blender. Oars are objects named `Oar_L` and `Oar_R`, made in
+//! `blender/props.py` with their pivot at the origin and the blade along +X.
+
+use avian3d::prelude::*;
+use bevy::light::NotShadowCaster;
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
+use bevy::prelude::*;
+use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError};
+use bevy::shader::ShaderRef;
+
+use super::loose::{Aabb3, Hands};
+use super::water::Sea;
+use super::{Splash, Stir};
+use crate::area::CurrentArea;
+use crate::messages::{ToGame, ToUi};
+use crate::player::motion::{BODY_HEIGHT, BODY_RADIUS, HALF_HEIGHT, Motion};
+use crate::player::{EYE_HEIGHT, MoveMode, MoveSystems, Player, PlayerCamera, PlayerIntent};
+use crate::state::AppState;
+
+/// Boats are solid to people but not to water, rays into the sea, or themselves.
+pub const BOAT: LayerMask = LayerMask(1 << 3);
+
+/// Eyes of somebody sitting on the middle seat, in the boat's own space.
+const SEATED_EYE: Vec3 = Vec3::new(0.0, 1.06, 0.34);
+/// Where the oars turn: out, up and forward from the boat's middle.
+const LOCK: Vec3 = Vec3::new(0.70, 0.50, -0.06);
+/// From the lock to the middle of the blade.
+const BLADE: f32 = 1.42;
+/// Seconds for one stroke, and how hard it pushes.
+const STROKE: f32 = 1.9;
+const PUSH: f32 = 1.75;
+const TWIST: f32 = 1.25;
+/// How soon water stops the hull: lengthwise, sideways, and turning.
+const GLIDE: f32 = 0.55;
+const SLIP: f32 = 2.6;
+const SPIN: f32 = 1.2;
+const REACH: f32 = 2.7;
+
+#[derive(Component)]
+pub struct Boat {
+    /// Where it was built.
+    berth: Transform,
+    /// Where it is on the water, before the swell moves it.
+    place: Vec3,
+    heading: f32,
+    vel: Vec3,
+    spin: f32,
+    half: Vec3,
+    /// Height, pitch and roll away from rest, and how fast each is changing.
+    lean: Vec3,
+    pace: Vec3,
+    /// How far through a stroke, and what each arm is doing: left, right.
+    stroke: f32,
+    arms: Vec2,
+    /// 0 when the oars lie inside, 1 when they are in the locks.
+    ready: f32,
+}
+
+/// An unseen lid over the inside of a hull (`Dry_Boat` in Blender). It is drawn
+/// before the sea, so no wave shows through the floor.
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+struct DryMaterial {
+    #[uniform(0)]
+    unused: Vec4,
+}
+
+impl Material for DryMaterial {
+    fn fragment_shader() -> ShaderRef {
+        "shaders/dry.wesl".into()
+    }
+
+    fn alpha_mode(&self) -> AlphaMode {
+        AlphaMode::Add
+    }
+
+    /// Before the sea: see `OceanMaterial`.
+    fn depth_bias(&self) -> f32 {
+        -20_000.0
+    }
+
+    fn specialize(
+        _: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        _: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        descriptor.primitive.cull_mode = None;
+        if let Some(depth) = &mut descriptor.depth_stencil {
+            depth.depth_write_enabled = Some(true);
+            depth.bias = default();
+        }
+        Ok(())
+    }
+}
+
+#[derive(Component)]
+struct Oar {
+    side: f32,
+    stowed: Transform,
+}
+
+/// The boat being rowed, if any.
+#[derive(Resource, Default)]
+struct Aboard(Option<Entity>);
+
+pub struct BoatPlugin;
+
+impl Plugin for BoatPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(MaterialPlugin::<DryMaterial>::default())
+            .init_resource::<Aboard>()
+            .add_systems(OnEnter(AppState::Building), |mut aboard: ResMut<Aboard>| aboard.0 = None)
+            .add_systems(OnEnter(AppState::Playing), ship_oars)
+            .add_systems(Update, (climb, work_oars).run_if(in_state(AppState::Playing)))
+            .add_systems(FixedUpdate, (row, ride).chain().after(MoveSystems).run_if(in_state(AppState::Playing)));
+    }
+}
+
+pub fn moor(commands: &mut Commands, object: Entity, at: Transform, bounds: Aabb3) {
+    let ahead = at.rotation * Vec3::NEG_Z;
+    commands.entity(object).insert((
+        Boat {
+            berth: at,
+            place: at.translation,
+            heading: (-ahead.x).atan2(-ahead.z),
+            vel: Vec3::ZERO,
+            spin: 0.0,
+            half: (bounds.max - bounds.min) * 0.5,
+            lean: Vec3::ZERO,
+            pace: Vec3::ZERO,
+            stroke: 0.0,
+            arms: Vec2::ZERO,
+            ready: 0.0,
+        },
+        RigidBody::Kinematic,
+        TransformInterpolation,
+    ));
+}
+
+/// Give the nearest boat its oars and its lid.
+fn ship_oars(
+    mut commands: Commands,
+    oars: Query<(Entity, &Name, &Transform), Without<Boat>>,
+    boats: Query<(Entity, &Boat)>,
+    children: Query<&Children>,
+    meshes: Query<(), With<Mesh3d>>,
+    mut dry: ResMut<Assets<DryMaterial>>,
+) {
+    for (oar, name, at) in &oars {
+        let side = match name.as_str() {
+            "Oar_L" => -1.0,
+            "Oar_R" => 1.0,
+            "Dry_Boat" => 0.0,
+            _ => continue,
+        };
+        let Some((boat, b)) = boats
+            .iter()
+            .min_by(|a, b| a.1.place.distance(at.translation).total_cmp(&b.1.place.distance(at.translation)))
+        else {
+            return;
+        };
+        let stowed = Transform::from_matrix(b.berth.to_matrix().inverse() * at.to_matrix());
+        if side == 0.0 {
+            commands.entity(oar).insert((stowed, ChildOf(boat)));
+            for part in children.iter_descendants(oar).filter(|p| meshes.contains(*p)) {
+                commands
+                    .entity(part)
+                    .remove::<(MeshMaterial3d<StandardMaterial>, MeshMaterial3d<super::painted::Painted>)>()
+                    .insert((MeshMaterial3d(dry.add(DryMaterial { unused: Vec4::ZERO })), NotShadowCaster));
+            }
+            continue;
+        }
+        commands.entity(oar).insert((Oar { side, stowed }, stowed, ChildOf(boat)));
+    }
+}
+
+fn turned(heading: f32) -> Quat {
+    Quat::from_rotation_y(heading)
+}
+
+/// How wide the hull is at a distance along it, -1 at the bow to 1 at the stern.
+fn beam(along: f32) -> f32 {
+    if along < 0.0 { 1.0 - along.abs().powf(2.4) * 0.8 } else { 1.0 - along * along * 0.25 }
+}
+
+/// Getting in and out.
+fn climb(
+    mut commands: Commands,
+    intent: ResMut<PlayerIntent>,
+    hands: Res<Hands>,
+    mut aboard: ResMut<Aboard>,
+    mut requests: MessageReader<ToGame>,
+    camera: Single<&Transform, (With<PlayerCamera>, Without<Boat>)>,
+    player: Single<(Entity, &mut Motion, &mut MoveMode)>,
+    mut boats: Query<(Entity, &mut Boat, &Transform)>,
+    space: SpatialQuery,
+    sea: Sea,
+    mut ui: MessageWriter<ToUi>,
+    mut told: Local<Option<&'static str>>,
+) {
+    let intent = intent.into_inner();
+    let (me, mut motion, mut mode) = player.into_inner();
+    if requests.read().any(|r| matches!(r, ToGame::ReturnToSpawn)) {
+        for (_, mut boat, _) in &mut boats {
+            boat.place = boat.berth.translation;
+            let ahead = boat.berth.rotation * Vec3::NEG_Z;
+            boat.heading = (-ahead.x).atan2(-ahead.z);
+            (boat.vel, boat.spin) = (Vec3::ZERO, 0.0);
+        }
+    }
+    // Flying off, or being sent home, also counts as getting out.
+    if *mode != MoveMode::Row {
+        aboard.0 = None;
+    }
+    let now = if let Some((_, boat, _)) = aboard.0.and_then(|b| boats.get(b).ok()) {
+        let ashore = landing(&space, me, boat, sea.level().unwrap_or(0.0), camera.forward().as_vec3());
+        if intent.interact
+            && let Some(feet) = ashore
+        {
+            aboard.0 = None;
+            *mode = MoveMode::Walk;
+            *motion = Motion::standing_at(feet + Vec3::Y * 0.03);
+        }
+        Some(if ashore.is_some() { "landing" } else { "afloat" })
+    } else if *mode == MoveMode::Walk && hands.0.is_none() {
+        let near = boats
+            .iter()
+            .map(|(e, _, at)| (at.translation.distance(motion.feet() + Vec3::Y * 0.4), e))
+            .filter(|(far, _)| *far < REACH)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let (true, Some((_, entity))) = (intent.interact, near)
+            && let Ok((_, boat, _)) = boats.get(entity)
+        {
+            aboard.0 = Some(entity);
+            *mode = MoveMode::Row;
+            motion.vel = Vec3::ZERO;
+            motion.ground = None;
+            intent.yaw = boat.heading;
+            intent.pitch = -0.16;
+            commands.entity(entity).remove::<Sleeping>();
+        }
+        near.map(|_| "near")
+    } else {
+        None
+    };
+    if *told != now {
+        *told = now;
+        ui.write(ToUi::Boat { state: now });
+    }
+}
+
+/// Somewhere to stand beside the boat: nearest first, and best the way we look.
+fn landing(space: &SpatialQuery, me: Entity, boat: &Boat, level: f32, look: Vec3) -> Option<Vec3> {
+    let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(LayerMask::DEFAULT);
+    let body = Collider::capsule(BODY_RADIUS * 0.9, BODY_HEIGHT - 2.0 * BODY_RADIUS);
+    let way = turned(boat.heading);
+    let mut best: Option<(f32, Vec3)> = None;
+    for i in 0..16 {
+        let angle = i as f32 * std::f32::consts::TAU / 16.0;
+        let out = way * Vec3::new(angle.sin(), 0.0, -angle.cos());
+        // The hull is longer than it is wide.
+        let rim = 1.0 / ((angle.sin() / 0.85).powi(2) + (angle.cos() / 2.0).powi(2)).sqrt();
+        for more in [0.35, 0.9, 1.4] {
+            let from = boat.place.with_y(level + 2.0) + out * (rim + more);
+            let Some(hit) = space.cast_ray(from, Dir3::NEG_Y, 2.35, true, &filter) else { continue };
+            let feet = from - Vec3::Y * hit.distance;
+            if hit.normal.y < 0.75 || feet.y > level + 1.45 {
+                continue;
+            }
+            let cost = more - 0.8 * out.dot(look) + if feet.y < level { 0.6 } else { 0.0 };
+            if best.is_some_and(|(c, _)| c <= cost)
+                || !space.shape_intersections(&body, feet + Vec3::Y * (HALF_HEIGHT + 0.12), Quat::IDENTITY, &filter).is_empty()
+            {
+                continue;
+            }
+            best = Some((cost, feet));
+        }
+    }
+    best.map(|(_, feet)| feet)
+}
+
+/// Oars push, water drags, and anything solid pushes back.
+fn row(
+    time: Res<Time>,
+    area: Res<CurrentArea>,
+    aboard: Res<Aboard>,
+    mut intent: ResMut<PlayerIntent>,
+    space: SpatialQuery,
+    sea: Sea,
+    rower: Single<Entity, With<Player>>,
+    mut boats: Query<(Entity, &mut Boat)>,
+    mut stirs: MessageWriter<Stir>,
+    mut splashes: MessageWriter<Splash>,
+    mut ui: MessageWriter<ToUi>,
+) {
+    let dt = time.delta_secs();
+    let Some(level) = sea.level() else { return };
+    let filter = SpatialQueryFilter::from_excluded_entities([*rower]).with_mask(LayerMask::DEFAULT);
+    for (entity, mut boat) in &mut boats {
+        let boat = &mut *boat;
+        let mine = aboard.0 == Some(entity);
+        let (ahead, turn) = if mine { (intent.travel.z, intent.travel.x) } else { (0.0, 0.0) };
+        let hard = mine && intent.sprint;
+        let want = Vec2::new((ahead + turn).clamp(-1.0, 1.0), (ahead - turn).clamp(-1.0, 1.0));
+        boat.arms = boat.arms.lerp(want, 1.0 - (-5.0 * dt).exp());
+        boat.ready = boat.ready.move_towards(mine as u8 as f32, dt * 1.6);
+        let working = boat.arms.abs().max_element();
+
+        let before = boat.stroke;
+        if working > 0.04 {
+            boat.stroke = (boat.stroke + dt / STROKE * if hard { 1.4 } else { 1.0 }).fract();
+        }
+        let bite = (boat.stroke * std::f32::consts::TAU).sin().max(0.0);
+        let strength = if hard { 1.45 } else { 1.0 };
+        let fore = turned(boat.heading) * Vec3::NEG_Z;
+        let across = turned(boat.heading) * Vec3::X;
+        boat.vel += fore * (boat.arms.x + boat.arms.y) * bite * PUSH * strength * dt;
+        boat.spin += (boat.arms.y - boat.arms.x) * (0.12 + 0.62 * bite) * TWIST * dt;
+
+        let (along, aside) = (boat.vel.dot(fore), boat.vel.dot(across));
+        boat.vel = fore * along * (-GLIDE * dt).exp() + across * aside * (-SLIP * dt).exp();
+        boat.spin *= (-SPIN * dt).exp();
+        if !mine && boat.vel.length() < 0.02 && boat.spin.abs() < 0.01 {
+            continue;
+        }
+        boat.place += boat.vel * dt;
+        let was = boat.heading;
+        boat.heading += boat.spin * dt;
+
+        // Feel outwards from the keel all round the hull.
+        let feeler = 0.12;
+        let mut bump = 0.0f32;
+        let mut feel = |boat: &mut Boat, from: Vec3, way: Vec3, reach: f32| {
+            let high = from.y;
+            let from = from.with_y(0.0);
+            let r = turned(boat.heading);
+            let (arm, way) = (r * from, r * way);
+            let origin = (boat.place + arm).with_y(level + feeler + 0.02 + high);
+            let how = ShapeCastConfig { max_distance: reach - feeler, ignore_origin_penetration: false, ..default() };
+            let Ok(dir) = Dir3::new(way) else { return };
+            let Some(hit) = space.cast_shape(&Collider::sphere(feeler), origin, Quat::IDENTITY, dir, &how, &filter) else { return };
+            let deep = (reach - feeler - hit.distance).max(0.0);
+            let arm = arm + way * (reach - deep);
+            boat.place -= way * deep * 0.25;
+            boat.heading -= arm.cross(way).y * deep * 0.06;
+            let into = (boat.vel + Vec3::Y.cross(arm) * boat.spin).dot(way);
+            if into > 0.0 {
+                bump = bump.max(into);
+                boat.vel -= way * into * 0.7;
+                boat.spin -= arm.cross(way).y * into * 0.18;
+            }
+        };
+        let (wide, long) = (boat.half.x, boat.half.z);
+        for i in -3..=3 {
+            let t = i as f32 / 3.4;
+            for side in [-1.0, 1.0] {
+                feel(boat, Vec3::Z * long * t, Vec3::X * side, wide * beam(t));
+            }
+        }
+        for end in [-1.0, 1.0] {
+            feel(boat, Vec3::Z * end * long * 0.5, Vec3::Z * end, long * 0.5);
+        }
+        if mine {
+            // Mind your head under the dock.
+            for way in [Vec3::NEG_Z, Vec3::Z, Vec3::X, Vec3::NEG_X] {
+                feel(boat, SEATED_EYE - Vec3::Y * 0.2, way, 0.5);
+            }
+        }
+        if bump > 0.45 {
+            ui.write(ToUi::Sound { what: "knock_heavy", gain: (bump * 0.5).min(0.9), pan: 0.0 });
+        }
+
+        let (b, edge) = (area.layout.bounds, area.def.edge_margin);
+        let kept = Vec3::new(boat.place.x.clamp(b.min_x + edge, b.max_x - edge), boat.place.y, boat.place.z.clamp(b.min_z + edge, b.max_z - edge));
+        if kept != boat.place {
+            boat.vel *= 0.95;
+            boat.place = kept;
+        }
+        if mine {
+            intent.yaw += boat.heading - was;
+        }
+
+        // What the water sees of it: a bow wave, and each dip of the oars.
+        let pace = boat.vel.length();
+        if pace > 0.15 {
+            let nose = boat.place + fore * long * 0.55 * along.signum();
+            stirs.write(Stir { at: nose, radius: 0.85, push: boat.vel * 3.6 * dt });
+        }
+        if working > 0.2 {
+            let dips = before > boat.stroke;
+            let leaves = before < 0.5 && boat.stroke >= 0.5;
+            for (side, arm) in [(-1.0, boat.arms.x), (1.0, boat.arms.y)] {
+                if arm.abs() < 0.2 {
+                    continue;
+                }
+                let tip = boat.place + turned(boat.heading) * (reach_of(side, sweep(boat.stroke, arm)) * BLADE + LOCK * Vec3::new(side, 0.0, 1.0));
+                stirs.write(Stir { at: tip, radius: 0.4, push: -fore * arm * bite * 9.0 * dt });
+                if dips {
+                    splashes.write(Splash { at: tip.with_y(level), strength: 0.22 });
+                }
+            }
+            if dips || leaves {
+                ui.write(ToUi::Sound { what: "oar", gain: if dips { 0.5 } else { 0.32 }, pan: if dips { -0.2 } else { 0.2 } });
+            }
+        }
+    }
+}
+
+/// How far ahead a blade is, in radians.
+fn sweep(stroke: f32, arm: f32) -> f32 {
+    0.04 + 0.56 * arm * (stroke * std::f32::consts::TAU).cos()
+}
+
+/// Which way an oar points when swept that far ahead.
+fn reach_of(side: f32, sweep: f32) -> Vec3 {
+    Vec3::new(side * sweep.cos(), 0.0, -sweep.sin())
+}
+
+/// The boat follows the water under it, and the weight in it.
+fn ride(
+    time: Res<Time>,
+    sea: Sea,
+    aboard: Res<Aboard>,
+    player: Single<&mut Motion>,
+    mut boats: Query<(Entity, &mut Boat, &mut Transform)>,
+) {
+    let mut player = player.into_inner();
+    let (t, dt) = (time.elapsed_secs(), time.delta_secs());
+    for (entity, mut boat, mut at) in &mut boats {
+        let boat = &mut *boat;
+        let mine = aboard.0 == Some(entity);
+        let way = turned(boat.heading);
+        let rest = sea.level().unwrap_or(0.0);
+        let level = |local: Vec3| sea.surface(boat.place + way * local).unwrap_or(0.0) - rest;
+        let (x, z) = (boat.half.x, boat.half.z);
+        let (bow, stern) = (level(Vec3::NEG_Z * z), level(Vec3::Z * z));
+        let (right, left) = (level(Vec3::X * x), level(Vec3::NEG_X * x));
+        // Height, pitch, roll. Little waves are felt more in the roll.
+        let mut want = Vec3::new(
+            (bow + stern) * 0.5,
+            (bow - stern) / (2.0 * z) * 1.3 + (t * 1.1).sin() * 0.008,
+            (right - left) / (2.0 * x) + (t * 1.7 + 0.6).sin() * 0.022,
+        );
+        if mine {
+            // Each pull lifts the bow a little, and turning leans her over.
+            let pull = (boat.stroke * std::f32::consts::TAU).sin().max(0.0) * (boat.arms.x + boat.arms.y);
+            want += Vec3::new(-0.05, 0.012 * pull, 0.03 * boat.spin);
+        } else {
+            let feet = at.compute_affine().inverse().transform_point3(player.feet());
+            if player.ground.is_some() && feet.x.abs() < x && feet.z.abs() < z && feet.y > -0.3 && feet.y < boat.half.y * 2.0 + 0.1 {
+                want += Vec3::new(-0.06, feet.z / z * 0.05, -feet.x / x * 0.11);
+            }
+        }
+        // Springs: how quickly it answers, and how soon it stops rocking.
+        let stiff = Vec3::new(14.0, 9.0, 12.0);
+        boat.pace += ((want - boat.lean) * stiff - boat.pace * Vec3::new(2.4, 1.4, 1.1)) * dt;
+        boat.lean += boat.pace * dt;
+        // Left alone, it drifts about on its rope.
+        let slack = 1.0 - boat.ready;
+        let sway = Vec3::new((t * 0.31).sin() * 0.05, 0.0, (t * 0.23 + 1.0).sin() * 0.06) * slack;
+        at.translation = boat.place + sway + Vec3::Y * boat.lean.x;
+        at.rotation = way * Quat::from_euler(EulerRot::YXZ, (t * 0.19).sin() * 0.03 * slack, boat.lean.y, boat.lean.z);
+        if mine {
+            player.pos = at.transform_point(SEATED_EYE) - Vec3::Y * (EYE_HEIGHT - HALF_HEIGHT);
+            player.vel = Vec3::ZERO;
+        }
+    }
+}
+
+/// Lay the oars where the arms have them.
+fn work_oars(boats: Query<&Boat>, mut oars: Query<(&Oar, &ChildOf, &mut Transform)>) {
+    for (oar, parent, mut at) in &mut oars {
+        let Ok(boat) = boats.get(parent.parent()) else { continue };
+        let arm = if oar.side < 0.0 { boat.arms.x } else { boat.arms.y };
+        let ahead = sweep(boat.stroke, arm);
+        let bite = ((boat.stroke * std::f32::consts::TAU).sin() * 2.2 + 0.35).clamp(0.0, 1.0);
+        let bite = bite * bite * (3.0 - 2.0 * bite) * arm.abs().min(1.0);
+        let dip = 0.27 + 0.13 * bite;
+        let turn = if oar.side < 0.0 { std::f32::consts::PI - ahead } else { ahead };
+        // Blades lie flat on the way back, and stand up to pull.
+        let feather = (1.0 - bite) * 1.2 * oar.side;
+        let working = Transform {
+            translation: LOCK * Vec3::new(oar.side, 1.0, 1.0),
+            rotation: Quat::from_rotation_y(turn) * Quat::from_rotation_z(-dip) * Quat::from_rotation_x(feather),
+            scale: Vec3::ONE,
+        };
+        let k = boat.ready * boat.ready * (3.0 - 2.0 * boat.ready);
+        at.translation = oar.stowed.translation.lerp(working.translation, k) + Vec3::Y * 0.35 * (k * (1.0 - k)) * 4.0;
+        at.rotation = oar.stowed.rotation.slerp(working.rotation, k);
+    }
+}

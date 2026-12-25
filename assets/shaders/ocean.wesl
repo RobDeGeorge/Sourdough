@@ -100,7 +100,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     color += air.moon_color.rgb * smoothstep(0.12, 0.55, luma) * 0.85 + vec3<f32>(0.55, 0.72, 1.0) * smoothstep(0.2, 0.6, vesper) * 0.35;
 
     // Steep little crests catch the light and froth.
-    let froth = smoothstep(0.11, 0.34, length(stirred));
+    let froth = smoothstep(0.17, 0.42, length(stirred));
 
     // Lamps draw long wavering streaks towards you.
     for (var i = 0; i < 16; i++) {

@@ -8,7 +8,7 @@ pub mod motion;
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
-pub use camera::PlayerCamera;
+pub use camera::{EYE_HEIGHT, PlayerCamera};
 #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
 pub use input::IntentSystems;
 pub use input::PlayerIntent;
@@ -33,6 +33,8 @@ const LOST_DEPTH: f32 = 1.6;
 pub enum MoveMode {
     Walk,
     Fly,
+    /// Sitting in a boat, which decides where the body is: `world/boat.rs`.
+    Row,
 }
 
 impl MoveMode {
@@ -40,6 +42,7 @@ impl MoveMode {
         match self {
             Self::Walk => "Walk",
             Self::Fly => "Free-Fly",
+            Self::Row => "Row",
         }
     }
 }
@@ -51,6 +54,10 @@ pub struct Player {
     /// Feet position of the last safe, dry, solid footing.
     safe_feet: Vec3,
 }
+
+/// Moves the body, once per fixed tick.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MoveSystems;
 
 pub struct PlayerPlugin;
 
@@ -64,7 +71,7 @@ impl Plugin for PlayerPlugin {
                     .run_if(in_state(AppState::Playing))
                     .before(camera::CameraSystems),
             )
-            .add_systems(FixedUpdate, move_player.run_if(in_state(AppState::Playing)));
+            .add_systems(FixedUpdate, move_player.in_set(MoveSystems).run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -102,6 +109,7 @@ fn move_player(
     player.previous = before.pos;
 
     match mode {
+        MoveMode::Row => {}
         MoveMode::Fly => {
             let speed = if intent.sprint { FLY_FAST_SPEED } else { FLY_SPEED };
             let wish = intent.fly_direction() * speed;
@@ -175,7 +183,7 @@ fn obey_interface(
     }
     if toggle {
         *mode = match *mode {
-            MoveMode::Walk => MoveMode::Fly,
+            MoveMode::Walk | MoveMode::Row => MoveMode::Fly,
             MoveMode::Fly => MoveMode::Walk,
         };
     }

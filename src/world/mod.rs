@@ -2,6 +2,7 @@
 
 mod air;
 mod beam;
+mod boat;
 mod collision;
 mod fire;
 mod footprints;
@@ -27,7 +28,7 @@ pub struct WorldPlugin;
 
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Splash>().add_plugins((
+        app.add_message::<Splash>().add_message::<Stir>().add_plugins((
             beam::BeamPlugin,
             fire::FirePlugin,
             footprints::FootprintsPlugin,
@@ -43,7 +44,7 @@ impl Plugin for WorldPlugin {
             stones::StonesPlugin,
             water::WaterPlugin,
         ));
-        app.add_plugins((birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin));
+        app.add_plugins((birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin));
     }
 }
 
@@ -52,6 +53,14 @@ impl Plugin for WorldPlugin {
 pub struct Splash {
     pub at: Vec3,
     pub strength: f32,
+}
+
+/// Something moving through the water shoves it along.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct Stir {
+    pub at: Vec3,
+    pub radius: f32,
+    pub push: Vec3,
 }
 
 /// Repeatable scatter in 0..1.

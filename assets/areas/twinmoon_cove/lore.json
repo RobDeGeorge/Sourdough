@@ -22,14 +22,6 @@
         "A quiet stillness settles in—the kind that only exists in a place built entirely for you."
       ]
     },
-    "rowboat": {
-      "speaker": "Tethered Rowboat",
-      "prompt": "Inspect the rowboat",
-      "lines": [
-        "A sturdy cedar skiff rocking gently against the Lantern Dock pilings. Two wooden oars rest neatly inside.",
-        "Out beyond the amber cliffs, the sea fades into silver-warm mist—waiting patiently for whatever new biome you decide to imagine across the Mindtide."
-      ]
-    },
     "lighthouse_logbook": {
       "speaker": "Mara's Visitor Logbook",
       "prompt": "Read the Visitor Logbook",

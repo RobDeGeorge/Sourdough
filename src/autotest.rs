@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 use crate::area::CurrentArea;
 use crate::player::motion::Motion;
-use crate::player::{IntentSystems, PlayerIntent};
+use crate::player::{IntentSystems, MoveMode, PlayerIntent};
 use crate::state::{AppState, PanelOpen};
 
 #[derive(Deserialize)]
@@ -50,6 +50,9 @@ struct Leg {
     /// By the end, the object with this name must have moved half a metre.
     #[serde(default)]
     moves: Option<String>,
+    /// On arrival, take the oars, row through these x, z points and step out.
+    #[serde(default)]
+    row: Vec<[f32; 2]>,
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -79,6 +82,9 @@ struct Run {
     shots: Option<String>,
     /// Counts down after the walk so the picture settles before it is taken.
     settling: Option<u32>,
+    /// Seconds spent in the boat, and how many points are behind us.
+    rowing: f32,
+    passed: usize,
 }
 
 /// A place to take a picture from: eye and target.
@@ -159,6 +165,8 @@ impl Plugin for AutotestPlugin {
             failures: 0,
             shots: std::env::var("MINDTIDE_SHOTS").ok(),
             settling: None,
+ rowing: 0.0,
+ passed: 0,
         })
         .add_systems(
             PreUpdate,
@@ -187,11 +195,11 @@ fn drive(
     mut intent: ResMut<PlayerIntent>,
     panel: Res<PanelOpen>,
     area: Res<CurrentArea>,
-    player: Single<&mut Motion>,
+    player: Single<(&mut Motion, &MoveMode)>,
     things: Query<(&Name, &GlobalTransform)>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let mut motion = player.into_inner();
+    let (mut motion, mode) = player.into_inner();
     let run = &mut *run;
     intent.travel = Vec3::ZERO;
 
@@ -215,6 +223,54 @@ fn drive(
     }
 
     let thing = leg.moves.as_ref().and_then(|w| things.iter().find(|(n, _)| n.as_str() == w)).map(|(_, t)| t.translation());
+    if run.settling.is_some() && !leg.row.is_empty() {
+        let before = run.rowing;
+        run.rowing += time.delta_secs();
+        let every = |s: f32| (before / s).floor() != (run.rowing / s).floor();
+        let done = if run.rowing > 60.0 {
+            Some(false)
+        } else if run.passed < leg.row.len() {
+            if *mode != MoveMode::Row {
+                intent.interact = every(0.5);
+                (run.rowing > 5.0).then_some(false)
+            } else {
+                let boat = things.iter().find(|(n, _)| n.contains("Rowboat")).map(|(_, t)| *t).unwrap_or_default();
+                let goal = Vec3::new(leg.row[run.passed][0], 0.0, leg.row[run.passed][1]);
+                let way = (goal - boat.translation()).with_y(0.0);
+                let off = boat.right().dot(way.normalize_or_zero());
+                let ahead = boat.forward().dot(way) > 0.0;
+                intent.travel.x = if ahead { (off * 2.5).clamp(-1.0, 1.0) } else { off.signum() };
+                intent.travel.z = if ahead && off.abs() < 0.5 { 1.0 } else { 0.0 };
+                if every(2.5) {
+                    println!("      {:5.1} s  at {:6.1?}  bow {:5.2?}  off {off:.2}", run.rowing, boat.translation(), boat.forward().as_vec3());
+                }
+                if every(2.5) && let Some(dir) = &run.shots {
+                    let file = format!("{dir}/{:02}-row-{:02}.png", run.index, run.rowing as u32);
+                    commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file));
+                }
+                if way.length() < 2.0 {
+                    println!("      rowed to {:.1?} in {:.1} s", boat.translation(), run.rowing);
+                    run.passed += 1;
+                }
+                None
+            }
+        } else if *mode == MoveMode::Row {
+            // Still gliding in: keep asking to be let off.
+            intent.travel.z = 0.6;
+            intent.interact = every(0.5);
+            None
+        } else {
+            motion.ground.is_some().then_some(true)
+        };
+        if let Some(ok) = done {
+            let feet = motion.feet();
+            println!("{}  rowed {} of {} points in {:.1} s and stood at {feet:.2?}", if ok { "ok  " } else { "FAIL" }, run.passed, leg.row.len(), run.rowing);
+            run.failures += !ok as u32;
+            (run.settling, run.rowing, run.passed) = (None, 0.0, 0);
+            run.index += 1;
+        }
+        return;
+    }
     if let Some(frames) = &mut run.settling {
         if let Some(there) = &leg.door_to {
             if area.id == *there {

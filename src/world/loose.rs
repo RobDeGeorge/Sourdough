@@ -1,6 +1,5 @@
 //! Things that are not fixed down. Tagged `solid = "loose"` in Blender, they
-//! fall, roll, float, and can be pushed, picked up and thrown. A `"boat"` is
-//! moored: it rides the swell and dips when somebody steps in.
+//! fall, roll, float, and can be pushed, picked up and thrown.
 
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -38,15 +37,6 @@ pub struct Loose {
     home: Transform,
 }
 
-#[derive(Component)]
-struct Boat {
-    home: Transform,
-    half: Vec3,
-    /// Height, pitch and roll away from rest, and how fast each is changing.
-    lean: Vec3,
-    pace: Vec3,
-}
-
 /// What is being carried.
 #[derive(Resource, Default)]
 pub struct Hands(pub Option<Entity>);
@@ -58,7 +48,7 @@ impl Plugin for LoosePlugin {
         app.init_resource::<Hands>()
             .add_systems(OnEnter(AppState::Building), |mut hands: ResMut<Hands>| hands.0 = None)
             .add_systems(Update, reach_out.after(super::stones::throw).run_if(in_state(AppState::Playing)))
-            .add_systems(FixedUpdate, (float, shove, carry, ride_swell, bring_back).run_if(in_state(AppState::Playing)));
+            .add_systems(FixedUpdate, (float, shove, carry, bring_back).run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -129,14 +119,6 @@ impl Aabb3 {
             max: b.max.max(Vec3::from(*p)),
         })
     }
-}
-
-pub fn moor(commands: &mut Commands, object: Entity, at: Transform, bounds: Aabb3) {
-    commands.entity(object).insert((
-        Boat { home: at, half: (bounds.max - bounds.min) * 0.5, lean: Vec3::ZERO, pace: Vec3::ZERO },
-        RigidBody::Kinematic,
-        TransformInterpolation,
-    ));
 }
 
 /// Water holds things up by what they push aside, and drags at them.
@@ -301,41 +283,6 @@ fn carry(
     *forces.linear_velocity_mut() = now.lerp(want, ease) + Vec3::Y * G * time.delta_secs();
     let spin = forces.angular_velocity();
     *forces.angular_velocity_mut() = spin * (1.0 - ease * 0.7);
-}
-
-/// A moored boat follows the water under it, and the weight in it.
-fn ride_swell(
-    time: Res<Time>,
-    sea: Sea,
-    player: Single<&Motion>,
-    mut boats: Query<(&mut Boat, &mut Transform)>,
-) {
-    let (t, dt) = (time.elapsed_secs(), time.delta_secs());
-    for (mut boat, mut at) in &mut boats {
-        let boat = &mut *boat;
-        let level = |local: Vec3| sea.surface(boat.home.transform_point(local)).unwrap_or(0.0) - sea.level().unwrap_or(0.0);
-        let (x, z) = (boat.half.x, boat.half.z);
-        let (bow, stern) = (level(Vec3::Z * z), level(-Vec3::Z * z));
-        let (right, left) = (level(Vec3::X * x), level(-Vec3::X * x));
-        // Height, pitch, roll. Little waves are felt more in the roll.
-        let mut want = Vec3::new(
-            (bow + stern) * 0.5,
-            (stern - bow) / (2.0 * z) * 1.3 + (t * 1.1).sin() * 0.008,
-            (right - left) / (2.0 * x) + (t * 1.7 + 0.6).sin() * 0.022,
-        );
-        let feet = at.compute_affine().inverse().transform_point3(player.feet());
-        if player.ground.is_some() && feet.x.abs() < x && feet.z.abs() < z && feet.y > -0.3 && feet.y < boat.half.y * 2.0 + 0.1 {
-            want += Vec3::new(-0.06, feet.z / z * 0.05, -feet.x / x * 0.11);
-        }
-        // Springs: how quickly it answers, and how soon it stops rocking.
-        let stiff = Vec3::new(14.0, 9.0, 12.0);
-        boat.pace += ((want - boat.lean) * stiff - boat.pace * Vec3::new(2.4, 1.4, 1.1)) * dt;
-        boat.lean += boat.pace * dt;
-        let sway = Vec3::new((t * 0.31).sin() * 0.05, boat.lean.x, (t * 0.23 + 1.0).sin() * 0.06);
-        at.translation = boat.home.translation + sway;
-        at.rotation = boat.home.rotation
-            * Quat::from_euler(EulerRot::YXZ, (t * 0.19).sin() * 0.03, boat.lean.y, boat.lean.z);
-    }
 }
 
 /// Anything lost over the edge turns up again where it began.

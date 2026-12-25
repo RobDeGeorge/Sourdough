@@ -33,7 +33,8 @@ area and drives the web build in a real browser. Look at the pictures in
 | `src/world/air.rs` | sky colour, haze and lamp glow, shared by all shaders (`air.wesl`) |
 | `src/world/water.rs`, `ripples.rs` | the sea; a wave simulation around the player |
 | `src/world/smoke.rs`, `fire.rs`, `wind.rs` | smoke, sparks, spray, flames, and the wind that moves them |
-| `src/world/loose.rs` | things to push, carry, throw and float; the moored boat |
+| `src/world/loose.rs` | things to push, carry, throw and float |
+| `src/world/boat.rs` | the boat you can row |
 | `src/world/stones.rs`, `footprints.rs` | things the player does to the place |
 | `src/world/hearing.rs` | what can be heard here; `web/sound.js` makes the sounds |
 | `src/world/people.rs`, `birds.rs` | people breathing, blinking, looking at you; gulls |
@@ -70,6 +71,7 @@ area and drives the web build in a real browser. Look at the pictures in
 - `blender/legacy/` is how the cove was first made. Do not run it: it would
   overwrite the master.
 - Ground, sea and plants come from `blender/land/<id>.py`: `docs/land.md`. `scripts/mt land <id>` replaces them, so never sculpt `Ground` by hand.
+- After changing anything built in Blender, run `blender/props.py` on the area: it redoes wood grain and baked shade.
 - Build new things from photographs in `reference/`, by our own hand: `docs/art.md`, `docs/things.md`. No more downloaded models.
 
 ## Next
