@@ -1,0 +1,47 @@
+//! The light and mist an area sits in, shared by every surface in it.
+
+use bevy::prelude::*;
+use bevy::render::render_resource::ShaderType;
+
+use crate::area::CurrentArea;
+
+pub const MAX_LAMPS: usize = 16;
+
+/// Matches `Air` in assets/shaders/air.wesl.
+#[derive(Clone, Copy, Debug, ShaderType)]
+pub struct Air {
+    pub sky: [Vec4; 5],
+    pub moon: Vec4,
+    pub moon_color: Vec4,
+    pub ground: Vec4,
+    pub haze: Vec4,
+    pub lamps: [Vec4; MAX_LAMPS],
+    pub lamp_colors: [Vec4; MAX_LAMPS],
+}
+
+fn rgb([r, g, b]: [f32; 3]) -> Vec4 {
+    Vec4::new(r, g, b, 1.0)
+}
+
+impl Air {
+    pub fn of(area: &CurrentArea) -> Self {
+        let look = &area.def.look;
+        let mut lamps = [Vec4::ZERO; MAX_LAMPS];
+        let mut lamp_colors = [Vec4::ZERO; MAX_LAMPS];
+        let beacons = area.layout.beacons.iter().map(|b| (b.pos, [1.0, 0.78, 0.45], 520.0));
+        let lights = area.layout.lights.iter().map(|l| (l.pos, l.color, l.watts));
+        for (i, (pos, color, watts)) in beacons.chain(lights).take(MAX_LAMPS).enumerate() {
+            lamps[i] = Vec3::from(pos).extend(watts / 100.0);
+            lamp_colors[i] = Vec3::from(color).extend(1.0);
+        }
+        Self {
+            sky: [look.horizon, look.low_sky, look.mid_sky, look.zenith, look.sunset].map(rgb),
+            moon: Vec3::from(area.def.moons.luma_dir).normalize_or(Vec3::Y).extend(0.0),
+            moon_color: rgb(look.moonlight),
+            ground: rgb(look.bounce).truncate().extend(look.sky_light),
+            haze: Vec4::new(look.haze, look.sea_mist, look.sea_mist_height, look.lamp_glow),
+            lamps,
+            lamp_colors,
+        }
+    }
+}

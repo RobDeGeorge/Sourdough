@@ -65,6 +65,44 @@ struct Run {
     settling: Option<u32>,
 }
 
+/// A place to take a picture from: eye and target.
+#[derive(Deserialize)]
+struct View {
+    name: String,
+    pos: [f32; 3],
+    target: [f32; 3],
+}
+
+#[derive(Resource)]
+struct Photos {
+    views: Vec<View>,
+    frame: usize,
+}
+
+const PHOTO_FRAMES: usize = 40;
+
+fn take_photos(
+    mut commands: Commands,
+    mut photos: ResMut<Photos>,
+    mut requests: MessageWriter<crate::messages::ToGame>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let (index, step) = (photos.frame / PHOTO_FRAMES, photos.frame % PHOTO_FRAMES);
+    photos.frame += 1;
+    let Some(view) = photos.views.get(index) else {
+        exit.write(AppExit::Success);
+        return;
+    };
+    if step == 0 {
+        requests.write(crate::messages::ToGame::Teleport { pos: view.pos, target: view.target });
+    } else if step == PHOTO_FRAMES - 12 {
+        let dir = std::env::var("MINDTIDE_SHOTS").unwrap_or_default();
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(format!("{dir}/{}.png", view.name)));
+    }
+}
+
 const ARRIVED: f32 = 0.45;
 const TIME_LIMIT: f32 = 9.0;
 const SETTLE_FRAMES: u32 = 45;
@@ -73,6 +111,18 @@ pub struct AutotestPlugin;
 
 impl Plugin for AutotestPlugin {
     fn build(&self, app: &mut App) {
+        if let Ok(path) = std::env::var("MINDTIDE_PHOTOS") {
+            let text = std::fs::read_to_string(&path).expect("MINDTIDE_PHOTOS should be readable");
+            let views: Vec<View> = serde_json::from_str(&text).expect("views should be valid");
+            app.insert_resource(Photos { views, frame: 0 }).add_systems(
+                Update,
+                (
+                    take_photos.run_if(in_state(AppState::Playing)),
+                    give_up.run_if(not(in_state(AppState::Playing))),
+                ),
+            );
+            return;
+        }
         let Ok(path) = std::env::var("MINDTIDE_ROUTE") else { return };
         let text = std::fs::read_to_string(&path).expect("MINDTIDE_ROUTE should be readable");
         let route: Route = serde_json::from_str(&text).expect("route should be valid");

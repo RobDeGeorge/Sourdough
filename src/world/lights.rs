@@ -10,7 +10,7 @@ use crate::state::AppState;
 
 /// WebGL2 allows one directional light and one shadow cascade. Asking for more
 /// is not an error there: the extras silently disappear. So ask for less.
-const FULL_LIGHTING: bool = cfg!(not(target_arch = "wasm32"));
+const FULL_LIGHTING: bool = false;
 
 /// Blender lamp watts to Bevy lumens, matched by eye against the Cycles renders.
 const WATTS_TO_LUMENS: f32 = 310.0;
@@ -48,11 +48,7 @@ impl Plugin for LightsPlugin {
 }
 
 fn setup_sky_light(mut commands: Commands, area: Res<CurrentArea>) {
-    commands.insert_resource(GlobalAmbientLight {
-        color: Color::srgb(0.56, 0.54, 0.72),
-        brightness: 460.0,
-        ..default()
-    });
+    commands.insert_resource(GlobalAmbientLight { brightness: 0.0, ..default() });
 
     let moonlight = Vec3::from(area.def.moons.luma_dir).normalize_or(Vec3::Y);
     let shadows = if FULL_LIGHTING {
@@ -72,12 +68,13 @@ fn setup_sky_light(mut commands: Commands, area: Res<CurrentArea>) {
             ..default()
         }
     };
+    let [r, g, b] = area.def.look.moonlight;
     commands.spawn((
         InArea,
         Name::new("Moonlight"),
         DirectionalLight {
-            color: Color::srgb(0.94, 0.89, 0.86),
-            illuminance: 3400.0,
+            color: Color::linear_rgb(r, g, b),
+            illuminance: area.def.look.moon_lux,
             shadow_maps_enabled: true,
             ..default()
         },

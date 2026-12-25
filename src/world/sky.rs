@@ -5,7 +5,10 @@ use bevy::light::NotShadowCaster;
 use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use bevy::render::render_resource::AsBindGroup;
+use bevy::shader::ShaderRef;
 
+use super::air::Air;
 use super::beam::BeamMaterial;
 use super::pseudo_rand;
 use crate::area::{CurrentArea, InArea};
@@ -21,11 +24,36 @@ struct StardustRing {
 #[derive(Component)]
 struct SkyFollower;
 
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+struct SkyMaterial {
+    #[uniform(0)]
+    clouds: Vec4,
+    #[uniform(100)]
+    air: Air,
+}
+
+impl Material for SkyMaterial {
+    fn fragment_shader() -> ShaderRef {
+        "shaders/sky.wesl".into()
+    }
+
+    fn specialize(
+        _: &bevy::pbr::MaterialPipeline,
+        descriptor: &mut bevy::render::render_resource::RenderPipelineDescriptor,
+        _: &bevy::mesh::MeshVertexBufferLayoutRef,
+        _: bevy::pbr::MaterialPipelineKey<Self>,
+    ) -> Result<(), bevy::render::render_resource::SpecializedMeshPipelineError> {
+        descriptor.primitive.cull_mode = None;
+        Ok(())
+    }
+}
+
 pub struct SkyPlugin;
 
 impl Plugin for SkyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(AppState::Building), setup_sky)
+        app.add_plugins(MaterialPlugin::<SkyMaterial>::default())
+            .add_systems(OnEnter(AppState::Building), setup_sky)
             .add_systems(PostUpdate, follow_camera.before(TransformSystems::Propagate))
             .add_systems(Update, turn_stardust);
     }
@@ -36,21 +64,18 @@ fn setup_sky(
     asset_server: Res<AssetServer>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut domes: ResMut<Assets<SkyMaterial>>,
     mut halos: ResMut<Assets<BeamMaterial>>,
     area: Res<CurrentArea>,
 ) {
     // 1. Realistic twilight atmospheric sky dome (warm sunset amber-apricot over open sea -> dusk violet -> midnight blue)
-    let sky_mesh = build_twilight_dome(340.0, 56, 32);
     commands.spawn((
         InArea,
         NotShadowCaster,
-        Mesh3d(meshes.add(sky_mesh)),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            fog_enabled: false,
-            base_color: Color::WHITE,
-            unlit: true,
-            cull_mode: None,
-            ..default()
+        Mesh3d(meshes.add(Sphere::new(340.0).mesh().uv(48, 24).scaled_by(Vec3::splat(-1.0)))),
+        MeshMaterial3d(domes.add(SkyMaterial {
+            clouds: Vec4::new(area.def.look.clouds, 0.0025, 0.0, 0.0),
+            air: Air::of(&area),
         })),
         Transform::default(),
         SkyFollower,
@@ -92,7 +117,7 @@ fn setup_sky(
         base_color: Color::srgb(0.96, 0.92, 0.85),
         base_color_texture: Some(luma_albedo.clone()),
         normal_map_texture: Some(luma_normal),
-        emissive: LinearRgba::new(0.75, 0.68, 0.58, 1.0),
+        emissive: LinearRgba::new(3.2, 2.9, 2.5, 1.0),
         emissive_texture: Some(luma_albedo),
         perceptual_roughness: 0.95,
         metallic: 0.0,
@@ -106,7 +131,7 @@ fn setup_sky(
         base_color: Color::srgb(0.88, 0.92, 1.0),
         base_color_texture: Some(vesper_albedo.clone()),
         normal_map_texture: Some(vesper_normal),
-        emissive: LinearRgba::new(0.62, 0.70, 0.88, 1.0),
+        emissive: LinearRgba::new(1.7, 2.1, 2.9, 1.0),
         emissive_texture: Some(vesper_albedo),
         perceptual_roughness: 0.95,
         metallic: 0.0,
@@ -267,78 +292,4 @@ fn build_stardust_ribbon(rx: f32, rz: f32, half_width: f32, segs: usize) -> Mesh
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
     mesh.insert_indices(Indices::U32(indices));
     mesh
-}
-
-fn build_twilight_dome(radius: f32, sectors: usize, stacks: usize) -> Mesh {
-    let mut positions: Vec<[f32; 3]> = Vec::new();
-    let mut normals: Vec<[f32; 3]> = Vec::new();
-    let mut colors: Vec<[f32; 4]> = Vec::new();
-    let mut indices: Vec<u32> = Vec::new();
-
-    for i in 0..=stacks {
-        let v = i as f32 / stacks as f32;
-        let elev = -0.15 + v * (std::f32::consts::FRAC_PI_2 + 0.15);
-        let y = elev.sin() * radius;
-        let r = elev.cos() * radius;
-        let h_norm = ((elev + 0.03) / std::f32::consts::FRAC_PI_2).clamp(0.0, 1.0);
-
-        for j in 0..=sectors {
-            let u = j as f32 / sectors as f32;
-            let az = u * std::f32::consts::TAU;
-            let x = az.cos() * r;
-            let z = az.sin() * r;
-
-            // Natural golden sunset afterglow toward the open sea (-Z)
-            let north_warmth = ((-z / radius).clamp(0.0, 1.0)).powf(1.8) * (1.0 - h_norm).powf(3.0);
-
-            let col = twilight_gradient(h_norm, north_warmth);
-            positions.push([x, y, z]);
-            let n = Vec3::new(-x, -y, -z).normalize_or(Vec3::Y);
-            normals.push(n.to_array());
-            colors.push(col);
-        }
-    }
-
-    let stride = (sectors + 1) as u32;
-    for i in 0..stacks as u32 {
-        for j in 0..sectors as u32 {
-            let a = i * stride + j;
-            let b = a + 1;
-            let c = (i + 1) * stride + j;
-            let d = c + 1;
-            indices.extend_from_slice(&[a, c, b, b, c, d]);
-        }
-    }
-
-    let mut mesh = Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
-    );
-    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
-    mesh.insert_indices(Indices::U32(indices));
-    mesh
-}
-
-/// Colours from the horizon up, and the glow where the sun went down. The sea
-/// reflects these same values: see `ocean.wesl`.
-pub const DUSK: [Vec3; 4] = [
-    Vec3::new(0.54, 0.28, 0.19),   // amber horizon
-    Vec3::new(0.24, 0.15, 0.23),   // mauve
-    Vec3::new(0.06, 0.08, 0.17),   // blue hour
-    Vec3::new(0.018, 0.026, 0.075), // zenith
-];
-pub const SUNSET_GLOW: Vec3 = Vec3::new(0.28, 0.14, 0.05);
-
-fn twilight_gradient(h: f32, north_warmth: f32) -> [f32; 4] {
-    let [c0, c1, c2, c3] = DUSK;
-    let base = if h < 0.11 {
-        c0.lerp(c1, h / 0.11)
-    } else if h < 0.38 {
-        c1.lerp(c2, (h - 0.11) / 0.27)
-    } else {
-        c2.lerp(c3, (h - 0.38) / 0.62)
-    };
-    (base + SUNSET_GLOW * north_warmth).min(Vec3::ONE).extend(1.0).to_array()
 }

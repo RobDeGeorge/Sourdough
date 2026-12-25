@@ -16,6 +16,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "lib"))
+import scenery
 from land import Land, noise, smooth
 
 FAR = 330  # how far the distant land reaches
@@ -66,7 +67,34 @@ def mesh(name, land, keep=None, rough=True):
     color = np.concatenate([w[..., :3], land.openness()[..., None]], -1).reshape(-1, 4)[used]
     layer = me.color_attributes.new("Ground", "FLOAT_COLOR", "POINT")
     layer.data.foreach_set("color", color.astype(np.float32).ravel())
-    me.color_attributes.active_color = layer
+    me.color_attributes.active_color_index = 0
+    me.color_attributes.render_color_index = 0
+    return me
+
+
+def sea_mesh(name, land, keep=None):
+    """The water's surface, knowing how deep it is and how far the shore is."""
+    n, m = land.x.shape
+    depth = land.water - land.z
+    gy, gx = np.gradient(land.z, land.y[:, 0], land.x[0])
+    shore = np.clip(depth / np.maximum(np.hypot(gx, gy), 0.06), -20, 40)
+    idx = np.arange(n * m).reshape(n, m)
+    q = np.stack([idx[:-1, :-1], idx[:-1, 1:], idx[1:, 1:], idx[1:, :-1]], -1)
+    corners = [np.s_[:-1, :-1], np.s_[:-1, 1:], np.s_[1:, 1:], np.s_[1:, :-1]]
+    wet = np.max([depth[c] for c in corners], 0) > -0.5
+    if keep is not None:
+        wet &= np.any([keep[c] for c in corners], 0)
+    used, faces = np.unique(q[wet].reshape(-1, 4), return_inverse=True)
+    P = np.stack([land.x, land.y, np.full_like(land.x, land.water)], -1).reshape(-1, 3)[used]
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(P.tolist(), [], faces.reshape(-1, 4).tolist())
+    me.shade_smooth()
+    # Red: depth over 8 m. Green: metres to the shore over 40, offset so land is below 0.25.
+    color = np.stack([np.clip(depth / 8, 0, 1), np.clip(shore / 40 + 0.25, 0, 1), depth * 0, depth * 0 + 1], -1).reshape(-1, 4)[used]
+    layer = me.color_attributes.new("Sea", "FLOAT_COLOR", "POINT")
+    layer.data.foreach_set("color", color.astype(np.float32).ravel())
+    me.color_attributes.active_color_index = 0
+    me.color_attributes.render_color_index = 0
     return me
 
 
@@ -76,7 +104,8 @@ def place(name, me, col, **tags):
         bpy.data.objects.remove(old)
     o = bpy.data.objects.new(name, me)
     o.data.name = name
-    m = bpy.data.materials.get("Land") or bpy.data.materials.new("Land")
+    kind = tags.pop("material", "Land")
+    m = bpy.data.materials.get(kind) or bpy.data.materials.new(kind)
     me.materials.append(m)
     for k, v in tags.items():
         o[k] = v
@@ -110,6 +139,11 @@ def main():
     far.z -= 1.2 * (1 - smooth(half, half + 14, reach))
     place("Ground_Far", mesh("Ground_Far", far, keep=reach > half - 2, rough=False), col, solid="none")
 
+    if near.water is not None:
+        place("Sea", sea_mesh("Sea", near), col, solid="none", material="Sea")
+        place("Sea_Far", sea_mesh("Sea_Far", far, keep=reach > half - 2), col, solid="none", material="Sea")
+    count = scenery.plant(near.things)
+
     bpy.context.view_layer.update()
     for o in bpy.context.scene.objects:
         if "sit" in o:
@@ -121,7 +155,7 @@ def main():
     bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_mainfile(compress=True)
     print(f"created ground for {area}: {len(ground.data.polygons)} triangles, "
-          f"height {near.z.min():.1f} to {near.z.max():.1f} m")
+          f"{count} things on it, height {near.z.min():.1f} to {near.z.max():.1f} m")
 
 
 try:

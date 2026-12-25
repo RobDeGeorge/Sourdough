@@ -1,0 +1,8 @@
+[
+  {"name": "1-arrive", "pos": [0, 2.8, 5], "target": [24, 7, 4]},
+  {"name": "2-sea", "pos": [6, 3.6, 12], "target": [2, 3, -40]},
+  {"name": "3-path", "pos": [2, 3.2, 7], "target": [20, 7, 34]},
+  {"name": "4-clifftop", "pos": [33, 13.6, 2], "target": [-20, 3, -8]},
+  {"name": "5-inland", "pos": [-4, 3.4, 4], "target": [-8, 10, 80]},
+  {"name": "6-along-shore", "pos": [-14, 2.0, -2], "target": [30, 5, -14]}
+]

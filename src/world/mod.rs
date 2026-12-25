@@ -1,9 +1,12 @@
 //! Everything in an area that is not the player.
 
+mod air;
 mod beam;
 mod collision;
 mod geometry;
+mod grass;
 mod lights;
+mod painted;
 mod sky;
 mod water;
 
@@ -16,7 +19,9 @@ impl Plugin for WorldPlugin {
         app.add_plugins((
             beam::BeamPlugin,
             geometry::GeometryPlugin,
+            grass::GrassPlugin,
             lights::LightsPlugin,
+            painted::PaintedPlugin,
             sky::SkyPlugin,
             water::WaterPlugin,
         ));

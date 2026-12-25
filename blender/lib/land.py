@@ -69,6 +69,8 @@ class Land:
         self.z = np.zeros_like(x)
         self.path_weight = np.zeros_like(x)
         self.sand_top = 1.7
+        self.water = None  # height of the sea, if there is one
+        self.things = []
 
     # --- measuring
 
@@ -91,6 +93,10 @@ class Land:
             for k in range(extra.shape[-1]):
                 extra[..., k] = np.where(near, mix(a[2 + k], b[2 + k], t), extra[..., k])
         return best, side, extra
+
+    def along_xy(self, x, y):
+        """Distance to a spot."""
+        return np.hypot(self.x - x, self.y - y)
 
     def inland(self, coast, wobble=2.0, size=14):
         """Metres from the waterline, negative at sea. The coast runs west to east."""
@@ -173,13 +179,16 @@ class Land:
             height = float(self.z.flat[np.argmin(d)])
         self.z = mix(height, self.z, smooth(radius, radius + soft, d + self.noise(4, 2, 77) * 0.3))
 
-    def path(self, points, width=1.5, shoulder=2.6):
-        """A trodden way through [(x, y, height), ...], cut in or banked up."""
+    def path(self, points, width=1.5, shoulder=2.6, fade=6.0):
+        """A trodden way through [(x, y, height), ...], cut in or banked up. It
+        wears in over the first `fade` metres instead of starting all at once."""
         dist, _, extra = self.along(curve(points, 16))
+        start = np.hypot(self.x - points[0][0], self.y - points[0][1])
+        worn = smooth(0.0, fade, start + self.noise(1.6, 2, 56) * 2.0) if fade else 1.0
         dist = dist + self.noise(2.2, 2, 55) * 0.22
         cut = 1 - smooth(width * 0.5, width * 0.5 + shoulder, dist)
         self.z = mix(self.z, extra[..., 0], cut)
-        self.path_weight = np.maximum(self.path_weight, 1 - smooth(width * 0.35, width * 0.62, dist))
+        self.path_weight = np.maximum(self.path_weight, np.clip(1 - dist / width, 0, 1) * worn)
 
     # --- what the ground is made of
 
@@ -193,8 +202,8 @@ class Land:
         steep = self.slope()
         patchy = self.noise(5, 3, 91)
         rock = smooth(0.85, 1.25, steep + patchy * 0.25)
-        sand = 1 - smooth(self.sand_top - 0.25, self.sand_top + 0.45, self.z + patchy * 0.45)
-        path = self.path_weight * (1 - rock)
+        sand = 1 - smooth(self.sand_top - 0.6, self.sand_top + 0.6, self.z + patchy * 0.45)
+        path = smooth(0.15, 0.85, self.path_weight) * (1 - rock)
         sand = sand * (1 - rock) * (1 - path)
         grass = np.clip(1 - rock - sand - path, 0, 1)
         return np.stack([sand, grass, rock, path], -1)
@@ -214,3 +223,43 @@ def _blur(z, r):
             pad = [(r, r) if a == axis else (0, 0) for a in (0, 1)]
             z = np.apply_along_axis(np.convolve, axis, np.pad(z, pad, mode="edge"), k, "valid")
     return z
+
+
+class Scatter:
+    """Where to put things: `land.scatter(...)` collects these for make_land."""
+
+    def __init__(self, kind, spots):
+        self.kind, self.spots = kind, spots
+
+
+def _sample(land, field, x, y):
+    j = np.clip(((x - land.x[0, 0]) / (land.x[0, 1] - land.x[0, 0])).round().astype(int), 0, land.x.shape[1] - 1)
+    i = np.clip(((y - land.y[0, 0]) / (land.y[1, 0] - land.y[0, 0])).round().astype(int), 0, land.x.shape[0] - 1)
+    return field[i, j]
+
+
+def scatter(land, kind, count, where, size=(0.8, 1.3), apart=1.0, sink=0.0, seed=0, clump=0.0):
+    """Drop up to `count` things where the 0..1 field `where` allows, `apart` metres
+    from each other. `clump` gathers them into groups. Returns [(x, y, z, turn, size)]."""
+    if not land.near:
+        return
+    rng = np.random.default_rng(land.seed * 977 + seed)
+    n = count * 40
+    x = rng.uniform(land.x.min() + 1, land.x.max() - 1, n)
+    y = rng.uniform(land.y.min() + 1, land.y.max() - 1, n)
+    chance = _sample(land, np.broadcast_to(where, land.x.shape), x, y)
+    if clump:
+        chance = chance * smooth(clump - 0.25, clump + 0.1, fbm(x, y, 9, 2, seed + 500) * 0.5 + 0.5)
+    ok = rng.uniform(0, 1, n) < chance
+    kept = []
+    for px, py in zip(x[ok], y[ok]):
+        if len(kept) >= count:
+            break
+        if all((px - k[0]) ** 2 + (py - k[1]) ** 2 > apart**2 for k in kept):
+            s = rng.uniform(*size)
+            z = float(_sample(land, land.z, np.array(px), np.array(py)))
+            kept.append((px, py, z - sink * s, rng.uniform(0, 2 * np.pi), s))
+    land.things.append(Scatter(kind, kept))
+
+
+Land.scatter = scatter

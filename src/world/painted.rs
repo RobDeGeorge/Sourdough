@@ -1,0 +1,135 @@
+//! Our own lighting on everything in a scene. Blender materials keep their
+//! colours and textures; this decides how light and air fall on them.
+//!
+//! A material named "Land" is coloured from the amounts the land tool painted.
+//! Names starting "Leaf" move in the wind.
+
+use bevy::gltf::GltfMaterialName;
+use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::platform::collections::HashMap;
+use bevy::prelude::*;
+use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::shader::ShaderRef;
+use bevy::world_serialization::WorldInstanceReady;
+
+use super::air::Air;
+use crate::area::CurrentArea;
+
+pub type Painted = ExtendedMaterial<StandardMaterial, PaintedLight>;
+
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+pub struct PaintedLight {
+    #[uniform(100)]
+    air: Air,
+    #[uniform(101)]
+    surface: Surface,
+}
+
+/// Matches `Surface` in assets/shaders/painted.wesl.
+#[derive(Clone, Copy, Debug, ShaderType)]
+struct Surface {
+    kind: Vec4,
+    sand: Vec4,
+    wet: Vec4,
+    grass: Vec4,
+    grass_dry: Vec4,
+    rock: Vec4,
+    rock_dark: Vec4,
+    path: Vec4,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Kind {
+    Plain,
+    Land,
+    Leaf,
+    Grass,
+    Rock,
+}
+
+impl PaintedLight {
+    pub fn new(area: &CurrentArea, kind: Kind) -> Self {
+        let look = &area.def.look;
+        let (code, sway) = match kind {
+            Kind::Plain => (0.0, 0.0),
+            Kind::Land => (1.0, 0.0),
+            Kind::Leaf => (2.0, look.wind),
+            Kind::Grass => (3.0, look.wind),
+            Kind::Rock => (4.0, 0.0),
+        };
+        let c = |v: [f32; 3]| Vec3::from(v).extend(1.0);
+        Self {
+            air: Air::of(area),
+            surface: Surface {
+                kind: Vec4::new(code, sway, area.def.water_level_y.unwrap_or(-1000.0), 0.0),
+                sand: c(look.sand),
+                wet: c(look.wet_sand),
+                grass: c(look.grass),
+                grass_dry: c(look.grass_dry),
+                rock: c(look.rock),
+                rock_dark: c(look.rock_dark),
+                path: c(look.path),
+            },
+        }
+    }
+}
+
+impl MaterialExtension for PaintedLight {
+    fn vertex_shader() -> ShaderRef {
+        "shaders/painted.wesl".into()
+    }
+
+    fn fragment_shader() -> ShaderRef {
+        "shaders/painted.wesl".into()
+    }
+}
+
+pub struct PaintedPlugin;
+
+impl Plugin for PaintedPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(MaterialPlugin::<Painted>::default()).add_observer(paint_scene);
+    }
+}
+
+fn paint_scene(
+    ready: On<WorldInstanceReady>,
+    mut commands: Commands,
+    children: Query<&Children>,
+    parts: Query<(&MeshMaterial3d<StandardMaterial>, Option<&GltfMaterialName>)>,
+    standard: Res<Assets<StandardMaterial>>,
+    mut painted: ResMut<Assets<Painted>>,
+    area: Res<CurrentArea>,
+) {
+    let mut done: HashMap<AssetId<StandardMaterial>, Handle<Painted>> = HashMap::default();
+    for part in children.iter_descendants(ready.entity) {
+        let Ok((material, name)) = parts.get(part) else { continue };
+        if name.is_some_and(|n| n.0 == "Sea") {
+            continue;
+        }
+        let handle = done.entry(material.0.id()).or_insert_with(|| {
+            let mut base = standard.get(&material.0).cloned().unwrap_or_default();
+            base.fog_enabled = false;
+            let kind = match name.map_or("", |n| n.0.as_str()) {
+                "Land" => Kind::Land,
+                "Rock" => Kind::Rock,
+                n if n.starts_with("Leaf") => Kind::Leaf,
+                _ => Kind::Plain,
+            };
+            if kind != Kind::Plain {
+                // Coloured by the shader or the vertices, not by Blender's default.
+                base.base_color = Color::WHITE;
+                base.perceptual_roughness = 0.92;
+                base.alpha_mode = AlphaMode::Opaque;
+            }
+            if kind == Kind::Leaf {
+                base.cull_mode = None;
+            }
+            painted.add(Painted { base, extension: PaintedLight::new(&area, kind) })
+        });
+        commands
+            .entity(part)
+            .remove::<MeshMaterial3d<StandardMaterial>>()
+            .insert(MeshMaterial3d(handle.clone()));
+    }
+}

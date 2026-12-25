@@ -2,7 +2,6 @@
 
 use bevy::camera::Hdr;
 use bevy::core_pipeline::tonemapping::Tonemapping;
-use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::light::cluster::{ClusterConfig, ClusterZConfig};
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
@@ -79,12 +78,6 @@ fn spawn_camera(mut commands: Commands) {
             far: 650.0,
             ..default()
         }),
-        DistanceFog {
-            color: Color::srgba(0.18, 0.13, 0.20, 1.0),
-            directional_light_color: Color::srgba(0.95, 0.68, 0.44, 0.35),
-            directional_light_exponent: 10.0,
-            falloff: FogFalloff::ExponentialSquared { density: 0.0054 },
-        },
     )).id();
     commands.entity(camera).insert(light_grid());
 }

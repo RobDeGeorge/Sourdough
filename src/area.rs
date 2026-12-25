@@ -26,10 +26,82 @@ pub struct AreaDef {
     #[serde(default = "default_edge_margin")]
     pub edge_margin: f32,
     pub moons: MoonsDef,
+    #[serde(default)]
+    pub look: Look,
 }
 
 fn default_edge_margin() -> f32 {
     2.0
+}
+
+/// The colours and air of a place. Anything left out of `area.json` is the
+/// usual painted dusk. Colours are linear, 0 to 1.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Look {
+    pub horizon: [f32; 3],
+    pub low_sky: [f32; 3],
+    pub mid_sky: [f32; 3],
+    pub zenith: [f32; 3],
+    /// Added low in the sky where the sun went down.
+    pub sunset: [f32; 3],
+    pub clouds: f32,
+    pub moonlight: [f32; 3],
+    /// Strength of the moon as a light, in lux.
+    pub moon_lux: f32,
+    /// How much the sky itself lights things: what keeps shadows from going black.
+    pub sky_light: f32,
+    /// Light thrown back up by the ground.
+    pub bounce: [f32; 3],
+    pub haze: f32,
+    pub sea_mist: f32,
+    pub sea_mist_height: f32,
+    /// How strongly lamps light the air around them.
+    pub lamp_glow: f32,
+    /// How far leaves are pushed, in metres.
+    pub wind: f32,
+    pub sand: [f32; 3],
+    pub wet_sand: [f32; 3],
+    pub grass: [f32; 3],
+    pub grass_dry: [f32; 3],
+    pub rock: [f32; 3],
+    pub rock_dark: [f32; 3],
+    pub path: [f32; 3],
+    pub deep_water: [f32; 3],
+    pub shallow_water: [f32; 3],
+    pub foam: [f32; 3],
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self {
+            horizon: [0.62, 0.27, 0.17],
+            low_sky: [0.25, 0.125, 0.21],
+            mid_sky: [0.060, 0.070, 0.165],
+            zenith: [0.016, 0.026, 0.080],
+            sunset: [0.40, 0.14, 0.035],
+            clouds: 1.0,
+            moonlight: [1.0, 0.90, 0.80],
+            moon_lux: 3600.0,
+            sky_light: 1.15,
+            bounce: [0.075, 0.055, 0.075],
+            haze: 0.0030,
+            sea_mist: 0.0035,
+            sea_mist_height: 5.0,
+            lamp_glow: 0.011,
+            wind: 0.16,
+            sand: [0.44, 0.31, 0.215],
+            wet_sand: [0.12, 0.085, 0.08],
+            grass: [0.062, 0.100, 0.058],
+            grass_dry: [0.165, 0.145, 0.062],
+            rock: [0.235, 0.20, 0.215],
+            rock_dark: [0.085, 0.075, 0.105],
+            path: [0.30, 0.205, 0.145],
+            deep_water: [0.010, 0.030, 0.060],
+            shallow_water: [0.030, 0.085, 0.095],
+            foam: [0.95, 0.88, 0.86],
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
