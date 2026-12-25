@@ -364,7 +364,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let tone = turf(fbm2(p.xz * 0.11), fbm2(p.xz * 0.55 + 31.0));
             // Long blades are the dry, tawny ones.
             let straw = mix(tone, vec3<f32>(0.255, 0.200, 0.095), smoothstep(0.42, 0.85, in.color.b) * 0.8);
-            let c = straw * mix(0.80, 1.75, in.color.r * in.color.r) * (0.75 + in.color.g * 0.5);
+            let c = straw * mix(0.80, 1.75, in.color.r * in.color.r) * (0.75 + in.color.g * 0.5)
+                // Sheathed and shaded where it leaves the ground.
+                * mix(0.38, 1.0, smoothstep(0.02, 0.24, in.color.r));
             pbr.material.base_color = vec4<f32>(c, 1.0);
             pbr.material.perceptual_roughness = 0.95;
             pbr.material.reflectance = vec3<f32>(0.1);
@@ -424,7 +426,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let luck = hash2(vec2<f32>(own * 1.7 + 3.0, 5.3));
             let luck2 = hash2(vec2<f32>(own * 2.9 + 1.0, 9.1));
             let at_end = in.uv.x > 400.0;
-            let v = in.uv.y - own * 8.0;
+            // The exporter turns v into 1 - v.
+            let v = 1.0 - (in.uv.y - own * 8.0);
             var c = pbr.material.base_color.rgb * (0.74 + 0.52 * luck);
             var h = 0.0;
             // How much of the fine detail this pixel can hold.
@@ -435,7 +438,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 // Sawn ends show the rings of the tree.
                 let q = vec2<f32>(in.uv.x - 500.0, v) + vec2<f32>(luck - 0.5, luck2 + 0.05) * 0.16;
                 let ring = sin(length(q) * 620.0 + noise2(q * 30.0) * 2.0);
-                c *= 0.80 + 0.13 * ring * fine;
+                let out = length(q);
+                // Good years and bad, a darker heart, and splits from drying.
+                let years = noise2(vec2<f32>(out * 90.0 + noise2(q * 14.0) * 0.5, own));
+                let ray = atan2(q.y, q.x) * 2.2 + luck * 6.0;
+                let split = (1.0 - smoothstep(0.02, 0.10, abs(fract(ray) - 0.5) * (0.3 + out * 9.0))) * step(0.45, hash2(vec2<f32>(floor(ray), own))) * smoothstep(0.0, 0.03, out);
+                c *= (0.80 + 0.13 * ring * fine) * (1.0 + years * 0.30 * mid) * (1.0 - 0.30 * exp(-out * 28.0) - split * 0.6 * mid);
                 h = ring * 0.0004 * fine;
             } else {
                 let u = in.uv.x + luck * 40.0;

@@ -37,13 +37,16 @@ struct Patch {
 impl Patch {
     /// A few curved blades from one root. Colour: red is height up the blade,
     /// green its shade, blue its length in metres, alpha how far wind moves it.
-    fn tuft(&mut self, root: Vec3, normal: Vec3, seed: u32, tall: f32) {
+    fn tuft(&mut self, root: Vec3, slope: Vec3, normal: Vec3, seed: u32, tall: f32) {
         let r = |i: u32| pseudo_rand(seed.wrapping_mul(31).wrapping_add(i));
         for blade in 0..3 {
             let b = blade * 7;
             let turn = r(b) * std::f32::consts::TAU;
             let across = Vec3::new(turn.cos(), 0.0, turn.sin());
-            let foot = root + Vec3::new(r(b + 1) - 0.5, 0.0, r(b + 2) - 0.5) * 0.22;
+            // Tall grass stands in tight clumps; every foot is on the slope.
+            let mut foot = Vec3::new(r(b + 1) - 0.5, 0.0, r(b + 2) - 0.5) * if tall > 0.34 { 0.11 } else { 0.22 };
+            foot.y = -(foot.x * slope.x + foot.z * slope.z) / slope.y.max(0.3);
+            let foot = root + foot;
             let height = tall * (0.65 + 0.7 * r(b + 3));
             // Everything here leans away from the sea wind.
             let lean = Vec3::new(0.30 + r(b + 4) * 0.35, 0.0, (r(b + 5) - 0.35) * 0.5) * height;
@@ -52,12 +55,12 @@ impl Patch {
             let first = self.positions.len() as u32;
             // Long blades need more joints to bend smoothly.
             let joints: &[(f32, f32)] = if height > 0.34 {
-                &[(0.0, 1.0), (0.3, 0.95), (0.6, 0.72), (0.85, 0.36), (1.0, 0.0)]
+                &[(0.0, 0.5), (0.3, 1.0), (0.6, 0.72), (0.85, 0.36), (1.0, 0.0)]
             } else {
-                &[(0.0, 1.0), (0.5, 0.75), (1.0, 0.0)]
+                &[(0.0, 0.7), (0.5, 0.75), (1.0, 0.0)]
             };
             for &(t, w) in joints {
-                let spine = foot + Vec3::Y * (height * t - 0.03) + lean * t * t;
+                let spine = foot + Vec3::Y * (height * t - 0.045) + lean * t * t;
                 let sides: &[f32] = if w > 0.0 { &[-1.0, 1.0] } else { &[0.0] };
                 for side in sides {
                     self.positions.push((spine + across * wide * w * *side).to_array());
@@ -162,6 +165,8 @@ fn grow_on(mesh: &Mesh) -> HashMap<(i32, i32), Patch> {
                 (u, v) = (1.0 - u, 1.0 - v);
             }
             let spot = a + (b - a) * u + (c - a) * v;
+            let slope = (b - a).cross(c - a).normalize_or(Vec3::Y);
+            let slope = slope * slope.y.signum();
             let normal = Vec3::from(normals[tri[0]]).lerp(Vec3::Y, 0.4).normalize_or(Vec3::Y);
             // Long at the back of the beach, shorter in the meadow.
             let drift = ((spot.x * 0.23).sin() + (spot.z * 0.31 + spot.x * 0.1).sin()) * 0.25 + 0.5;
@@ -171,7 +176,7 @@ fn grow_on(mesh: &Mesh) -> HashMap<(i32, i32), Patch> {
             let tall = 0.15 + 0.20 * drift + edge * (0.18 + 0.42 * tussock);
             let key = ((spot.x / PATCH).floor() as i32, (spot.z / PATCH).floor() as i32);
             let middle = Vec3::new(key.0 as f32 + 0.5, 0.0, key.1 as f32 + 0.5) * PATCH;
-            patches.entry(key).or_default().tuft(spot - middle, normal, s, tall);
+            patches.entry(key).or_default().tuft(spot - middle, slope, normal, s, tall);
         }
     }
     patches

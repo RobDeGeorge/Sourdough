@@ -301,6 +301,39 @@ SEATS = {
 }
 
 
+def round_tower(cuts=2):
+    """The tower came in with 32 sides, which show against the sky."""
+    o = bpy.data.objects.get("Cove_Lighthouse_Tower")
+    if o is None or o.get("rounded"):
+        return
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    old = set(bm.verts)
+    middle = (Vector([min(v.co[i] for v in old) for i in range(3)]) + Vector([max(v.co[i] for v in old) for i in range(3)])) / 2
+    out = lambda v: math.hypot(v.co.x - middle.x, v.co.y - middle.y)
+    # Edges that run round it: level, and as far out at both ends.
+    level = [e for e in bm.edges if abs(e.verts[0].co.z - e.verts[1].co.z) < 0.002
+             and abs(out(e.verts[0]) - out(e.verts[1])) < 0.01 and e.calc_length() < 1.2]
+    radius = sorted({(round(e.verts[0].co.z, 3), round(out(e.verts[0]), 3)) for e in level})
+    bmesh.ops.subdivide_edges(bm, edges=level, cuts=cuts, use_grid_fill=True)
+    moved = 0
+    for v in bm.verts:
+        if v in old:
+            continue
+        here = out(v)
+        # A chord dips at most this far inside its circle.
+        fits = [r for z, r in radius if abs(z - v.co.z) < 0.003 and -0.001 < r - here < 0.03]
+        if fits:
+            grow = min(fits, key=lambda r: r - here) / here
+            v.co.x = middle.x + (v.co.x - middle.x) * grow
+            v.co.y = middle.y + (v.co.y - middle.y) * grow
+            moved += 1
+    print("tower rounded:", len(level), "edges,", moved, "points moved of", len(bm.verts) - len(old))
+    bm.to_mesh(o.data)
+    bm.free()
+    o["rounded"] = True
+
+
 def smooth_copper():
     """The dome came in with every band of it sharp."""
     for o in bpy.data.objects:
@@ -658,6 +691,7 @@ def main():
     log_seats(world)
     lay_fire(world)
     smooth_copper()
+    round_tower()
     if "LanternDock_Structure" in bpy.data.objects:
         brackets(bpy.data.objects["LanternDock_Structure"])
     made = {
