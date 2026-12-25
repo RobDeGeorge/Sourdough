@@ -34,6 +34,7 @@ def build(land):
                (5.1, -11.7, 3.95), (5.7, -13.3, 4.45), (7.2, -14.7, 5.0), (8.6, -14.5, 5.6), (9.6, -13.3, 6.1), (10.5, -11.8, 6.45)]
     land.path(way, width=1.4, shoulder=2.3, fade=3.0)
     land.bare((10.2, -12.2), 2.1)
+    land.bare((11.3, -10.4), 1.9)  # under the porch
 
     if not land.near:
         slope = land.slope()

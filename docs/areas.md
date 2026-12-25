@@ -66,4 +66,4 @@ its Blender colours and gets our light. See `src/world/painted.rs`.
 | `PBR_StoneSlates` | laid stone |
 | `PBR_DockPlanks`, `PBR_DarkTimber` | weathered boards, grain from `blender/props.py` |
 | `Bark` | plated bark |
-| `Emissive_WindowInterior` | a lamplit room seen through the pane |
+| `Emissive_WindowInterior` | a lamplit room seen through the pane. Each pane also lights the ground outside, by itself; the six largest count |

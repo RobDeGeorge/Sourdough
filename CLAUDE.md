@@ -36,6 +36,7 @@ area and drives the web build in a real browser. Look at the pictures in
 | `src/world/loose.rs` | things to push, carry, throw and float; the moored boat |
 | `src/world/stones.rs`, `footprints.rs` | things the player does to the place |
 | `src/world/hearing.rs` | what can be heard here; `web/sound.js` makes the sounds |
+| `src/world/people.rs` | breathing, blinking, looking at you |
 | `src/world/` | also scene, collision, lights, sky, grass |
 | `src/player/input.rs` | keys and mouse into `PlayerIntent` |
 | `src/player/motion.rs` | how a body moves through solid things, with tests |

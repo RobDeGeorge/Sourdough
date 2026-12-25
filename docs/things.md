@@ -34,3 +34,17 @@ origin is the waterline. Put a floor above that, or the sea shows inside.
 
 `web/sound.js` makes them from noise and tones; `src/world/hearing.rs` decides
 when. A new sound is one entry in `makes` and one `ToUi::Sound`.
+
+## People
+
+Three objects: `X_Keeper` (the body), `X_Head`, whose origin is the neck, and
+`X_Lids`, closed eyes. `src/world/people.rs` makes them breathe, blink and look
+at whoever comes near.
+
+## Light
+
+Lamps are Blender point lights with `kind = "light"`. A lamp with `embers` is a
+fire; the first one casts shadows from what stands within 9 m, and only while
+somebody is near, because that is the costliest light there is. Lamp colours
+are set in Blender; `window_light` and `lamp_glow` in an area's `look` set how
+strong windows and halos are.

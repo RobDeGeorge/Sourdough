@@ -2,8 +2,7 @@
 
 Worst first. Take one off the list when a picture shows it is gone.
 
-1. The west bluff hangs in folds like a curtain, seen from the lighthouse.
-3. From underneath, the dark hearts of the pine clumps show as flat facets.
-4. Smoke does not fade out where it passes through the ground or a wall.
-5. Lanterns light through walls: only the moon casts shadows.
-6. A stack of crates can settle and drop its top thing in the sea before anyone sees it.
+1. Lanterns light through walls: only the moon and the first fire cast shadows.
+2. Close up, the edge of grass against sand or path is a soft blur.
+3. Far trees are plain lumps if you stand at the edge of the near land.
+4. The window light passes through people and tables.
