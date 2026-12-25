@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""The work board, shared by every agent. Run it bare to read the board.
+
+  scripts/board                               read it
+  scripts/board start 7 --as NAME             take task 7 from Next (or Ideas)
+  scripts/board start "words" --as NAME       start something not listed yet
+        --holds THING                         nobody else may touch THING meanwhile
+  scripts/board note 7 "words" --as NAME      how far it is; do this often
+  scripts/board done 7 "words" --as NAME      finished and live
+  scripts/board release 7 "words" --as NAME   stop; the words say what is left
+  scripts/board take 7 --as NAME              take over from an agent gone quiet
+  scripts/board add next|ideas|owner|decided "words" --as NAME
+  scripts/board strike 7 "why" --as NAME      take a line off that no longer holds
+
+NAME is yours for the whole session: claude, codex, gemini, claude-2. Instead of
+--as you can set AGENT=NAME. Every change is kept: git -C ~/mindtide-board log
+"""
+import argparse, datetime, fcntl, os, re, subprocess, sys, tempfile
+
+HOME = os.environ.get("MINDTIDE_BOARD_DIR", "/home/kora/mindtide-board")
+FILE = os.path.join(HOME, "BOARD.md")
+QUIET_HOURS = 3
+LEFT, DOING, NEXT, IDEAS, OWNER, DECIDED, DONE = (
+    "Where I left off", "Doing now", "Next", "Ideas", "Needs the owner", "Decided", "Done")
+LISTS = {"next": NEXT, "ideas": IDEAS, "owner": OWNER, "decided": DECIDED}
+NOTHING = "- Nothing right now."
+
+
+def fail(text):
+    sys.exit("board: " + text)
+
+
+def git(*args):
+    return subprocess.run(["git", "-C", HOME, *args], capture_output=True, text=True)
+
+
+def read():
+    """[title, [items]] per section; an item is a list of lines. What comes before them is `top`."""
+    with open(FILE, encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    top, parts = [], []
+    for line in lines:
+        if line.startswith("## "):
+            parts.append([line[3:].strip(), []])
+        elif not parts:
+            top.append(line)
+        elif re.match(r"(-|\d+\.) ", line):
+            parts[-1][1].append([line])
+        elif line.strip():
+            if parts[-1][1]:
+                parts[-1][1][-1].append(line)
+            else:
+                parts[-1][1].append([line])
+    return top, parts
+
+
+def write(top, parts):
+    out = "\n".join(top).rstrip() + "\n"
+    for title, items in parts:
+        out += f"\n## {title}\n\n" + "".join("\n".join(i) + "\n" for i in items)
+    fd, name = tempfile.mkstemp(dir=HOME)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(out)
+    os.chmod(name, 0o644)
+    os.replace(name, FILE)
+
+
+def section(parts, title):
+    for name, items in parts:
+        if name == title:
+            return items
+    fail(f'the board has lost its "{title}" section; put it back by hand')
+
+
+def number(item):
+    m = re.match(r"- `#(\d+)` ", item[0])
+    return int(m[1]) if m else None
+
+
+def find(parts, n, where):
+    for title in where:
+        items = section(parts, title)
+        for item in items:
+            if number(item) == n:
+                return title, items, item
+    return None
+
+
+def words(item):
+    """The task alone, without its number and who has it."""
+    text = " ".join(line.strip() for line in item if not line.startswith("  Latest"))
+    return re.sub(r"^- `#\d+` ", "", text).split(" [", 1)[0]
+
+
+def holder(item):
+    m = re.search(r" \[(\S+), since ([^,\]]+), last heard ([^,\]]+)(?:, holds ([^\]]+))?\]$", item[0])
+    return m and dict(who=m[1], since=m[2], heard=m[3], holds=m[4].split(" + ") if m[4] else [])
+
+
+def claim(n, text, who, since, now, holds, latest=None):
+    tail = f", holds {' + '.join(holds)}" if holds else ""
+    lines = [f"- `#{n}` {text} [{who}, since {since}, last heard {now}{tail}]"]
+    return lines + ([f"  Latest: {latest}"] if latest else [])
+
+
+def main():
+    p = argparse.ArgumentParser(add_help=False)
+    p.add_argument("do", nargs="?", default="show")
+    p.add_argument("args", nargs="*")
+    p.add_argument("--as", dest="who", default=os.environ.get("AGENT"))
+    p.add_argument("--holds", action="append", default=[])
+    p.add_argument("--owner-said-so", action="store_true")
+    p.add_argument("-h", "--help", action="store_true")
+    a = p.parse_args()
+    if a.help:
+        return print(__doc__)
+    if a.do == "show":
+        return print(open(FILE, encoding="utf-8").read(), end="")
+    need = {"start": 1, "note": 2, "done": 2, "release": 2, "take": 1, "add": 2, "strike": 2}
+    if a.do not in need or len(a.args) != need[a.do]:
+        fail("did not understand that.\n\n" + __doc__)
+    if not re.fullmatch(r"[a-z][a-z0-9-]{1,23}", a.who or ""):
+        fail("say who you are, in small letters: --as codex")
+    # One line each: a line break or a bracket would confuse the next reader.
+    said = [re.sub(r"\s+", " ", x).strip().replace("[", "(").replace("]", ")") for x in a.args]
+    holds = [re.sub(r"[\[\]+,\s]+", " ", h).strip() for h in a.holds]
+    if not all(said) or not all(holds):
+        fail("empty words")
+
+    with open(os.path.join(HOME, ".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if git("status", "--porcelain", "BOARD.md").stdout:
+            git("commit", "-qm", "edited by hand", "BOARD.md")
+        top, parts = read()
+        moment = datetime.datetime.now()
+        now, day = moment.strftime("%Y-%m-%d %H:%M"), moment.strftime("%Y-%m-%d")
+        doing = section(parts, DOING)
+        doing[:] = [i for i in doing if number(i)]
+        last = max([int(n) for n in re.findall(r"`#(\d+)`", open(FILE, encoding="utf-8").read())] + [0])
+        used = git("log", "--format=%s").stdout
+        last = max([last] + [int(n) for n in re.findall(r"#(\d+)", used)])
+
+        def at(where):
+            if not re.fullmatch(r"#?\d+", said[0]):
+                fail(f"which number? got {said[0]!r}")
+            n = int(said[0].lstrip("#"))
+            hit = find(parts, n, where)
+            if not hit:
+                fail(f"no #{n} under {' or '.join(where)}; run scripts/board to see it as it is now")
+            return n, *hit
+
+        def mine():
+            n, _, items, item = at([DOING])
+            h = holder(item) or fail(f"#{n} does not say who has it; fix the line by hand")
+            if h["who"] != a.who:
+                fail(f"#{n} belongs to {h['who']}, last heard {h['heard']}")
+            return n, items, item, h
+
+        def free(things, but=None):
+            for item in doing:
+                h = holder(item)
+                for t in things:
+                    if h and number(item) != but and t in h["holds"]:
+                        fail(f"{h['who']} holds {t} for #{number(item)}; pick something else or wait")
+
+        def left(text):
+            items = section(parts, LEFT)
+            items.insert(0, [f"- {now}, {a.who}: {text}"])
+            del items[5:]
+
+        if a.do == "start":
+            if re.fullmatch(r"#?\d+", said[0]):
+                n = int(said[0].lstrip("#"))
+                taken = find(parts, n, [DOING])
+                if taken:
+                    fail(f"#{n} is taken: {taken[2][0][2:]}")
+                n, _, items, item = at([NEXT, IDEAS])
+                text = words(item)
+                items.remove(item)
+            else:
+                n, text = last + 1, said[0]
+            free(holds)
+            doing.append(claim(n, text, a.who, now, now, holds))
+            told = f"#{n} {a.who} starts: {text}"
+        elif a.do == "note":
+            n, items, item, h = mine()
+            free(holds, n)
+            both = h["holds"] + [t for t in holds if t not in h["holds"]]
+            items[items.index(item)] = claim(n, words(item), a.who, h["since"], now, both, said[1])
+            told = f"#{n} {a.who}: {said[1]}"
+        elif a.do == "done":
+            n, items, item, h = mine()
+            items.remove(item)
+            done = section(parts, DONE)
+            done.insert(0, [f"- {day}: {said[1]} (`#{n}`, {a.who})"])
+            del done[20:]
+            left(f"finished #{n}. {said[1]}")
+            told = f"#{n} {a.who} done: {said[1]}"
+        elif a.do == "release":
+            n, items, item, h = mine()
+            items.remove(item)
+            section(parts, NEXT).insert(0, [f"- `#{n}` {words(item)}", f"  Latest: {said[1]} ({a.who}, {now})"])
+            left(f"stopped #{n}. {said[1]}")
+            told = f"#{n} {a.who} releases: {said[1]}"
+        elif a.do == "take":
+            n, _, items, item = at([DOING])
+            h = holder(item) or fail(f"#{n} does not say who has it; fix the line by hand")
+            quiet = moment - datetime.datetime.strptime(h["heard"], "%Y-%m-%d %H:%M")
+            if h["who"] != a.who and quiet < datetime.timedelta(hours=QUIET_HOURS) and not a.owner_said_so:
+                fail(f"{h['who']} was heard {h['heard']}. After {QUIET_HOURS} quiet hours you may take it, "
+                     "or with --owner-said-so if the owner told you to")
+            old = next((x.strip()[8:] for x in item if x.startswith("  Latest: ")), "nothing written down")
+            items[items.index(item)] = claim(n, words(item), a.who, now, now, h["holds"], f"taken over from {h['who']}, who had got to: {old}")
+            told = f"#{n} {a.who} takes over from {h['who']}"
+        elif a.do == "add":
+            if said[0] not in LISTS:
+                fail("add to one of: " + ", ".join(LISTS))
+            n = last + 1
+            tag = "" if said[0] == "decided" else f"`#{n}` "
+            section(parts, LISTS[said[0]]).append([f"- {tag}{said[1]}"])
+            told = f"{'#%d ' % n if tag else ''}{a.who} adds to {said[0]}: {said[1]}"
+        else:
+            n, title, items, item = at([NEXT, IDEAS, OWNER])
+            items.remove(item)
+            told = f"#{n} {a.who} strikes from {title}: {words(item)} ({said[1]})"
+        if not doing:
+            doing.append([NOTHING])
+        write(top, parts)
+        git("add", "BOARD.md")
+        saved = git("commit", "-qm", told)
+        if saved.returncode:
+            print("board: changed, but its history was not saved: " + saved.stderr.strip(), file=sys.stderr)
+        print(told)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,6 +1,6 @@
 #!/bin/bash
 # shoot.sh <area> <view numbers...>: native photos, then a sheet of the chosen ones
-mkdir -p ~/mindtide-dev/target/night; cd ~/mindtide-dev; area=$1; shift
+cd "$(dirname "$(readlink -f "$0")")/../.."; mkdir -p target/night; area=$1; shift
 source ~/.cargo/env; cargo build --features autotest 2>&1 | grep -E '^(warning|error)|-->'
 rm -f target/shots/photo-$area/*.png target/shots/photo-$area/few.jpg
 scripts/mt photo $area $SET > target/night/photo.log 2>&1

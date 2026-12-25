@@ -1,0 +1,176 @@
+# Mindtide: read this first, whichever agent you are
+
+A world to walk around in, made for one person, who is called the owner here:
+Rust and Bevy 0.20, Avian physics, scenes from Blender. It runs in the browser
+at http://192.168.0.165:8800. For now it is a sandbox: no quests, combat,
+inventory or multiplayer.
+
+This file is the only rulebook. `CLAUDE.md` and `GEMINI.md` just point here; put
+nothing in them.
+
+## Start of every session
+
+Do these in order, before you change anything.
+
+1. **Read the board:** `scripts/board`. It says what is live, who is doing what,
+   what comes next and what the owner has decided. What is under "Decided" is
+   settled: do not reopen it.
+2. **Choose your name** for the session and keep it: `claude`, `codex`, `gemini`.
+   If that name is already under "Doing now" and it is not you, add a number:
+   `claude-2`. Then `export AGENT=yourname`, or give `--as yourname` each time.
+3. **Find your folder.** `git worktree list` shows them all.
+   - Nobody under "Doing now": use `/home/kora/mindtide-dev`. Bring it up to date
+     with `git merge --ff-only main`. If `git status` shows changes that are not
+     yours, leave them alone and take a folder of your own.
+   - Somebody is: `scripts/mt workspace yourname` makes
+     `/home/kora/mindtide-work/yourname`, on your own branch. Work only there.
+4. **Take a task:** `scripts/board start 7`, or `scripts/board start "words"` if
+   the owner asked for something not listed. If it is refused, somebody was
+   first: choose another. What the owner asks you for goes before the list.
+
+## While you work
+
+- `scripts/board note 7 "what works now, what is left"` after every step that
+  works, before every long check, and before you stop to ask something. Your
+  session can end without warning; the next agent has only this and your commits.
+- Commit each step that works, in your own folder.
+- **`.blend` files cannot be merged.** Claim one before you change it, by hand or
+  with `scripts/mt land`: `scripts/board note 7 "..." --holds twinmoon_cove.blend`.
+  `scene.glb` and `layout.json` are made from it and belong to the same claim.
+- About to rework a file others may need, such as `painted.wesl`? Hold it too.
+- The owner decides or asks something: `scripts/board add decided "..."` or
+  `add next "..."` at once. A question only they can answer: `add owner "..."`.
+- Write on the board in plain words. The owner reads it.
+
+## Finishing
+
+1. Look at pictures of what you changed, beside the photograph it is meant to
+   resemble. If it does not look better than before, it is not finished.
+2. Commit. Then `scripts/mt check`: about ten minutes, so run it in the background
+   writing to a file, and change nothing in your folder until it ends. It waits
+   its turn if another agent is testing. It must say `ALL CHECKS PASSED`.
+3. `scripts/mt deploy`. If somebody went live first it tells you to
+   `git rebase main`, and then you check again. Never get round its refusals.
+4. `scripts/board done 7 "what the owner will notice"`.
+5. Made your own folder? `scripts/mt tidy yourname`.
+
+Stopping before it is finished: commit, then
+`scripts/board release 7 "what works, what is left, which branch"`.
+
+## Never
+
+- Edit in `/home/kora/mindtide`. That is the live copy; only `deploy` writes there.
+- Touch another agent's folder, branch, task or running programs. One that has
+  been quiet for three hours may be taken over: `scripts/board take 7`. Its folder
+  is still there; read its commits and its uncommitted changes, and lose neither.
+- Edit `BOARD.md` by hand. It is one file shared by every folder, and
+  `scripts/board` keeps two agents from writing over each other.
+- `git push`, `git stash`, `git reset --hard` on a branch you share, or rewriting
+  `main`. The stash is shared by all folders, so yours would mix with others'.
+- Put stock assets in the world, or start a new biome or a desktop version,
+  unless the owner asks.
+- Send the owner's photographs, name or anything else of theirs to a website.
+- Write that something works when you have not seen it work. Say what you did not test.
+
+If something here is wrong or in your way, tell the owner; do not work round it.
+
+## Where things are
+
+| | |
+|---|---|
+| `~/mindtide` | the live copy, branch `main`, served by `mindtide.service` on port 8800 |
+| `~/mindtide-dev` | the usual working folder, branch `foundation` |
+| `~/mindtide-work/<name>` | working folders for agents working at the same time |
+| `~/mindtide-board` | the board, with its own history: `git -C ~/mindtide-board log` |
+| `~/mindtide-backups` | full copies, including files git leaves out |
+| `reference/mine/` | the owner's own photographs. Build from these first |
+| `docs/` | `areas.md` tags in Blender, `land.md` the land tool, `art.md` how to make things look right, `things.md` things to use, `blemishes.md` known faults |
+| git tag `handover-20261224` | the project before the rebuild |
+
+The web server is `/home/kora/Dropbox/Oasis/_MyServer/_Mindtide/server.py`. It is
+part of the home server, which has rules of its own: read `CLAUDE.md` in that
+folder and the one above it before you change the server, a port, a path or a
+service. They ask for a backup first and for the wiki to be updated with it.
+
+## Commands
+
+`scripts/mt` is the only build tool; run it bare for the list. To see and measure:
+
+| | |
+|---|---|
+| `scripts/mt photo twinmoon_cove herbs` | pictures from `tests/views/twinmoon_cove_herbs.json` |
+| `SET=herbs scripts/look/shoot.sh twinmoon_cove a b` | the same, with just those beginning a and b on one sheet |
+| `scripts/mt web`, then `RUNS="A=1 SLOW=4" scripts/look/fps.sh` | speed in the browser, at full speed and with the processor slowed four times |
+| `scripts/look/rebuild.sh twinmoon_cove` | land, then wood grain and baked shade, then export |
+
+Build before you measure, or you measure the old version. A test cannot tell that
+the world looks wrong: look at `target/shots/`.
+
+## How the code is laid out
+
+| file | job |
+|---|---|
+| `src/state.rs` | Loading, Building, Playing; whether a panel is open |
+| `src/messages.rs` | everything the game and the interface say to each other |
+| `src/area.rs` | loads an area, and travels between them |
+| `src/world/painted.rs` | how every surface is lit and what it is made of (`painted.wesl`) |
+| `src/world/air.rs` | sky colour, haze and lamp glow, shared by all shaders (`air.wesl`) |
+| `src/world/water.rs`, `ripples.rs` | the sea; a wave simulation around the player |
+| `src/world/smoke.rs`, `fire.rs`, `wind.rs` | smoke, sparks, spray, flames, and the wind that moves them |
+| `src/world/day.rs` | the clock: what every hour looks like, sun, moons, when lamps burn |
+| `src/world/grass.rs`, `herbs.rs` | grass, mallow, chickweed and straw, grown on the ground when an area is built |
+| `src/world/merge.rs` | small fixed things drawn as one |
+| `src/world/lights.rs` | moon, camp fire, beacon; lamps that stay put are lit in `painted.wesl` |
+| `src/world/loose.rs` | things to push, carry, throw and float |
+| `src/world/boat.rs` | the boat you can row |
+| `src/world/burning.rs` | wood on the camp fire: catches, flares, crumbles |
+| `src/world/hand_lamp.rs` | the lantern you can carry |
+| `src/world/seats.rs` | places to sit |
+| `src/world/contact.rs` | shade where loose things touch the ground |
+| `src/world/stones.rs`, `footprints.rs` | things the player does to the place |
+| `src/world/hearing.rs` | what can be heard here; `web/sound.js` makes the sounds |
+| `src/world/people.rs`, `birds.rs` | people breathing, blinking, looking at you; gulls |
+| `src/world/hanging.rs` | lanterns that swing in the wind |
+| `src/world/` | also scene, collision, lights, sky |
+| `src/player/input.rs` | keys and mouse into `PlayerIntent` |
+| `src/player/motion.rs` | how a body moves through solid things, with tests |
+| `src/player/camera.rs` | the view |
+| `src/ui/` | `web.rs` talks to `web/index.html`; `desktop.rs` is a plain stand-in |
+| `src/autotest.rs` | walks `tests/routes/*.json` (feature `autotest`) |
+
+## Rules for the code
+
+- Plugins meet through `AppState`, `PlayerIntent` and `messages.rs`. Do not
+  reach from one into another.
+- Change `messages.rs` and `web/index.html` together: they are two ends of one thing.
+- Anything new in a scene is solid unless tagged otherwise in Blender: `docs/areas.md`.
+- Everything spawned for an area needs `InArea` (or a parent with it), or it stays
+  behind when the player leaves.
+- Things that change with the hour read `Now` (`day.rs`). `Now::at` lists the colours of the day; the one at 19:00 is the area's own `look`. Tests and photos stand still at 19:00; a view in `tests/views/` can say `"hour"`, and the page takes `?hour=12`.
+- `CurrentArea` is gone while travelling: a system that needs it outside `Playing` must say so in its `run_if`, or the game stops.
+- Telling every surface the hour is dear, so they take turns (`paint_the_air`).
+- Colours and air are settings: `Look` in `src/area.rs`, changed per area by `look` in `area.json`.
+- A Rust struct sent to a shader and its WESL twin must match field for field.
+- Anything timed in both Rust and a shader uses `elapsed_secs_wrapped`, or they drift apart.
+- `swell` in `water.rs` and in `ocean.wesl` are the same sum, so boats ride what is drawn.
+- In a shader, guard every `normalize` that could get zero: one bad pixel turns the whole view black through bloom.
+- `scripts/mt photo` says nothing if a shader breaks; look for "failed to process" and missing things.
+- Sky and glow meshes need `NotShadowCaster`, or they put the world in shadow.
+- The browser is WebGL2: one directional light, one shadow cascade, no compute.
+  Extra lights vanish with only a warning. See `FULL_LIGHTING` in `lights.rs`.
+- Lamps that stay put have their shadows worked out at export (`blender/lib/reach.py`). Move a lamp or a wall, export again.
+- When frames run late the page draws less sharply, or leaves out shadows (`Ease` in `src/state.rs`). `?sharp=0.6` and `?ease=2` set them by hand.
+- Export rounds the numbers in `scene.glb` (`blender/lib/slim.py`), and `scripts/mt` puts a `.gz` beside big files for the server to send.
+- The page asks again for files the server fails to send: `window.fetch` in `web/index.html`.
+- Sounds were shaped by comparing pictures of them with real recordings. Nobody has judged them by ear yet.
+- 16 lamps to an area: `MAX_LAMPS` in `air.rs`.
+- Changed where you can walk? Add or update a leg in `tests/routes/`.
+- `blender/areas/<id>.blend` is the master for an area. Edit it by hand, then
+  `scripts/mt export <id>`. Never edit `layout.json` or `scene.glb`.
+- `blender/legacy/` is how the cove was first made. Do not run it: it would
+  overwrite the master.
+- Ground, sea and plants come from `blender/land/<id>.py`: `docs/land.md`. `scripts/mt land <id>` replaces them, so never sculpt `Ground` by hand.
+- After changing anything built in Blender, run `blender/props.py` on the area: it redoes wood grain and baked shade.
+- Build new things from photographs in `reference/`, by our own hand: `docs/art.md`, `docs/things.md`. No more downloaded models.
+
+Known blemishes are in `docs/blemishes.md`.

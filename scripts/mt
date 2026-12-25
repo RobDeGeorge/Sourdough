@@ -8,6 +8,18 @@ LIVE=/home/kora/mindtide
 SERVER=/home/kora/Dropbox/Oasis/_MyServer/_Mindtide/server.py
 TEST_PORT=${TEST_PORT:-8801}
 SHOTS=target/shots
+WORK=/home/kora/mindtide-work
+# One agent tests or deploys at a time: they share a port, a graphics card and
+# the live copy. The others wait here.
+LOCK=/home/kora/mindtide-board/.testing
+alone() {
+  [ -z "${MT_ALONE:-}" ] || return 0
+  if ! flock -n "$LOCK" true; then echo "waiting for another agent's test or deploy to finish"; fi
+  MT_ALONE=1 exec flock -o "$LOCK" "$PWD/scripts/mt" "$@"
+}
+
+# What a check vouches for. Notes and helpers are not in it.
+vouched() { git rev-parse HEAD:src HEAD:assets HEAD:web HEAD:tests HEAD:Cargo.toml HEAD:Cargo.lock | sha256sum | cut -d' ' -f1; }
 
 usage() {
   cat <<'H'
@@ -24,6 +36,8 @@ scripts/mt <command>
   webtest   start that build in a real browser, press keys, take pictures
   check     all of the above except run: do this before deploying
   deploy    put this checkout's committed, checked work live on the Cave
+  workspace make a working copy of your own: scripts/mt workspace <your-name>
+  tidy      remove that copy once its work is live: scripts/mt tidy <your-name>
 H
 }
 
@@ -131,9 +145,28 @@ t_webtest() {
   node tests/web.mjs "http://127.0.0.1:$TEST_PORT/" "$SHOTS/web"
 }
 
+t_check() {
+  local before=""
+  [ -n "$(git status --porcelain)" ] || before=$(vouched)
+  rm -f target/checked
+  t_test; t_walk; t_web; t_webtest
+  if [ -n "$before" ] && [ -z "$(git status --porcelain)" ] && [ "$before" = "$(vouched)" ]; then
+    echo "$before" >target/checked
+    echo "ALL CHECKS PASSED"
+  else
+    echo "ALL CHECKS PASSED, but not on committed work: commit, then check again before you deploy"
+  fi
+}
+
 t_deploy() {
   [ -z "$(git status --porcelain)" ] || { echo "commit your work first"; exit 1; }
   if [ "$PWD" != "$LIVE" ]; then
+    if ! git merge-base --is-ancestor main HEAD; then
+      echo "somebody went live since you began: git rebase main, scripts/mt check, then deploy"; exit 1
+    fi
+    if [ "$(cat target/checked 2>/dev/null)" != "$(vouched)" ]; then
+      echo "this work has not passed scripts/mt check"; exit 1
+    fi
     git -C "$LIVE" merge --ff-only "$(git rev-parse HEAD)"
     rm -rf "$LIVE/dist.new"; cp -a dist "$LIVE/dist.new"
     rm -rf "$LIVE/dist.old"; [ -d "$LIVE/dist" ] && mv "$LIVE/dist" "$LIVE/dist.old"
@@ -143,9 +176,35 @@ t_deploy() {
   curl -fsS http://127.0.0.1:8800/api/status | grep -E 'wasm_ready|glb_ready'
 }
 
+t_workspace() {
+  [[ "${1:-}" =~ ^[a-z][a-z0-9-]+$ ]] || { echo "scripts/mt workspace <your-name> (a-z 0-9 -)"; exit 1; }
+  local to="$WORK/$1"
+  [ ! -e "$to" ] || { echo "$to is already there"; exit 1; }
+  mkdir -p "$WORK"
+  git worktree add -q -b "work/$1" "$to" main
+  # Built parts come along, or the first build would take many minutes.
+  if [ -d target ]; then
+    mkdir "$to/target"
+    find target -mindepth 1 -maxdepth 1 ! -name shots ! -name night ! -name checked -exec cp -a --reflink=auto {} "$to/target/" \;
+  fi
+  echo "$to is yours, on branch work/$1, starting from what is live"
+}
+
+t_tidy() {
+  local at="$WORK/${1:?scripts/mt tidy <your-name>}"
+  [ -d "$at" ] || { echo "no $at"; exit 1; }
+  [ -z "$(git -C "$at" status --porcelain)" ] || { echo "$at has work that is not committed"; exit 1; }
+  git merge-base --is-ancestor "work/$1" main || { echo "work/$1 has commits that are not live"; exit 1; }
+  git worktree remove "$at"
+  git branch -q -d "work/$1" 2>/dev/null || git branch -q -D "work/$1"
+  echo "removed $at; all of it is live"
+}
+
 case "${1:-}" in
-  export|land|photo|new-area|test|walk|web|webtest|deploy) cmd=$1; shift; "t_$cmd" "$@" ;;
+  check|webtest|deploy|workspace) alone "$@" ;;
+esac
+case "${1:-}" in
+  export|land|photo|new-area|test|walk|web|webtest|check|deploy|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
   run) cargo run ;;
-  check) t_test; t_walk; t_web; t_webtest; echo "ALL CHECKS PASSED" ;;
   *) usage ;;
 esac
