@@ -44,6 +44,12 @@ struct Leg {
     /// Before the screenshot, throw a stone the way we are looking.
     #[serde(default)]
     throw: bool,
+    /// Before that, pick up what we are looking at.
+    #[serde(default)]
+    grab: bool,
+    /// By the end, the object with this name must have moved half a metre.
+    #[serde(default)]
+    moves: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -67,6 +73,8 @@ struct Run {
     last: Vec3,
     furthest: f32,
     rescued: bool,
+    /// Where the thing that should move was.
+    thing_was: Option<Vec3>,
     failures: u32,
     shots: Option<String>,
     /// Counts down after the walk so the picture settles before it is taken.
@@ -117,6 +125,9 @@ const SETTLE_FRAMES: u32 = 45;
 /// Time for a stone to land and its rings to spread before the picture.
 const THROW_FRAME: u32 = 75;
 
+/// How long a thing is carried before it is thrown.
+const GRAB_TIME: u32 = 60;
+
 pub struct AutotestPlugin;
 
 impl Plugin for AutotestPlugin {
@@ -144,6 +155,7 @@ impl Plugin for AutotestPlugin {
             last: Vec3::ZERO,
             furthest: 0.0,
             rescued: false,
+            thing_was: None,
             failures: 0,
             shots: std::env::var("MINDTIDE_SHOTS").ok(),
             settling: None,
@@ -202,6 +214,7 @@ fn drive(
         leg.to = [p.x + 2.5, p.z];
     }
 
+    let thing = leg.moves.as_ref().and_then(|w| things.iter().find(|(n, _)| n.as_str() == w)).map(|(_, t)| t.translation());
     if let Some(frames) = &mut run.settling {
         if let Some(there) = &leg.door_to {
             if area.id == *there {
@@ -222,8 +235,12 @@ fn drive(
             return;
         }
         if let Some(look) = leg.look {
-            intent.look_towards(motion.pos + Vec3::Y * 0.75, look.into());
+            // Eyes on the thing until it is in our hands.
+            let first = thing.filter(|_| leg.grab && *frames > THROW_FRAME + GRAB_TIME - 3);
+            intent.look_towards(motion.pos + Vec3::Y * 0.75, first.map_or(look.into(), |t| t + Vec3::Y * 0.1));
         }
+        let start = if leg.grab { THROW_FRAME + GRAB_TIME } else { THROW_FRAME };
+        intent.grab = leg.grab && *frames == start - 2;
         intent.throw = leg.throw && *frames == THROW_FRAME;
         *frames -= 1;
         if *frames == 15
@@ -233,6 +250,11 @@ fn drive(
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file));
         }
         if *frames == 0 {
+            if let Some(what) = &leg.moves {
+                let far = thing.zip(run.thing_was).map_or(0.0, |(now, was)| now.distance(was));
+                println!("{}  {what} moved {far:.2} m, to {:.2?}", if far > 0.5 { "ok  " } else { "FAIL" }, thing.unwrap_or_default());
+                run.failures += (far <= 0.5) as u32;
+            }
             run.settling = None;
             run.index += 1;
         }
@@ -247,6 +269,7 @@ fn drive(
         run.last = motion.pos;
         run.furthest = 0.0;
         run.rescued = false;
+        run.thing_was = thing;
     }
     run.elapsed += time.delta_secs();
     run.furthest = run.furthest.max((motion.pos - run.start).with_y(0.0).length());
@@ -281,5 +304,5 @@ fn drive(
         leg.name, leg.expect, feet.x, feet.y, feet.z, run.furthest, left, run.elapsed
     );
     run.elapsed = 0.0;
-    run.settling = Some(if leg.throw { THROW_FRAME + 1 } else { SETTLE_FRAMES });
+    run.settling = Some(if leg.grab { THROW_FRAME + GRAB_TIME } else if leg.throw || leg.moves.is_some() { THROW_FRAME + 1 } else { SETTLE_FRAMES });
 }

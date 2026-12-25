@@ -174,6 +174,10 @@ pub enum SolidDef {
     Hull,
     /// Only an upright post at its origin is solid.
     Trunk { radius: f32, height: f32 },
+    /// Not fixed down. Below 1000 kg per cubic metre it floats.
+    Loose { density: f32 },
+    /// Moored: rides the swell where it is.
+    Boat,
 }
 
 /// `lore.json`: what people and things say. The browser page reads it too.

@@ -19,7 +19,8 @@ from mathutils import Vector
 ROOT = Path(__file__).resolve().parent.parent
 AREAS = ROOT / "assets" / "areas"
 KINDS = {"spawn", "light", "beacon", "interact", "door"}
-SHAPES = {"mesh", "hull", "trunk", "none"}
+SHAPES = {"mesh", "hull", "trunk", "none", "loose", "boat"}
+PAINTED = {"PBR_DockPlanks", "PBR_DarkTimber", "PBR_LighthouseStucco", "PBR_StoneSlates"}
 MAX_BROWSER_LIGHTS = 17
 
 problems = []
@@ -58,6 +59,10 @@ def read_solids(meshes):
                 "radius": round(float(o.get("trunk_radius", 0.25)), 3),
                 "height": round(float(o.get("trunk_height", 3.0)), 3),
             }
+        elif shape == "loose":
+            if o.parent:
+                problems.append(f'"{o.name}" is loose, so it cannot have a parent')
+            solids[o.name] = {"shape": "loose", "density": round(float(o.get("density", 350)), 1)}
         elif shape != "mesh":
             solids[o.name] = {"shape": shape}
     return solids
@@ -167,6 +172,12 @@ def main():
             print(f"PROBLEM: {p}")
         sys.stdout.flush()
         os._exit(1)
+
+    # The game draws these itself, so their pictures need not be downloaded.
+    for m in bpy.data.materials:
+        if m.name in PAINTED and m.node_tree:
+            for node in [n for n in m.node_tree.nodes if n.type in {"TEX_IMAGE", "NORMAL_MAP"}]:
+                m.node_tree.nodes.remove(node)
 
     folder = AREAS / area_id
     for o in bpy.context.view_layer.objects:

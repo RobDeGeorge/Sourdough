@@ -48,6 +48,8 @@ pub enum ToUi {
         nearby_id: Option<String>,
     },
     Interact { id: String },
+    /// `within_reach`, `carrying`, or nothing to pick up.
+    Hands { state: Option<&'static str> },
     Bookmark { pos: [f32; 3], target: [f32; 3] },
 }
 

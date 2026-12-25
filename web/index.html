@@ -41,6 +41,11 @@
       backdrop-filter: blur(10px); box-shadow: 0 8px 28px rgba(0,0,0,0.45);
       cursor: pointer;
     }
+    #hands-hint {
+      position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); display: none; z-index: 24;
+      color: var(--pearl); font-size: 13px; text-shadow: 0 1px 4px #000; pointer-events: none;
+    }
+    #hands-hint b { color: var(--gold); }
     .keycap {
       display: inline-block; padding: 1px 7px; border-radius: 5px;
       background: rgba(255, 205, 117, 0.16); border: 1px solid var(--gold);
@@ -280,7 +285,8 @@
         <div class="ctrl-list">
           <b>W A S D</b><span>Move</span>
           <b>Space</b><span>Jump (Ascend in Free-Fly)</span>
-          <b>F</b><span>Throw a stone (flat and fast skips it)</span>
+          <b>F</b><span>Throw a stone (flat and fast skips it), or what you carry</span>
+          <b>G</b><span>Pick up / put down</span>
           <b>Shift</b><span>Sprint</span>
           <b>Mouse</b><span>Look around</span>
           <b>E</b><span>Talk / Interact</span>
@@ -296,6 +302,8 @@
       </div>
     </div>
   </div>
+
+  <div id="hands-hint"></div>
 
   <!-- Dialogue Box -->
   <div id="dialogue">
@@ -385,6 +393,7 @@
       ready: (e) => enterArea(e),
       failed: (e) => showFailure(e.message),
       hud: (e) => updateHud(e),
+      hands: (e) => showHands(e.state),
       interact: (e) => interactWith(e.id),
       bookmark: (e) => saveBookmark(e),
     };
@@ -614,6 +623,13 @@
       } else {
         interactPrompt.style.display = 'none';
       }
+    }
+
+    const handsHint = document.getElementById('hands-hint');
+    function showHands(state) {
+      const hints = { within_reach: '<b>G</b> Pick up', carrying: '<b>F</b> Throw &nbsp; <b>G</b> Put down' };
+      handsHint.innerHTML = hints[state] || '';
+      handsHint.style.display = state ? 'block' : 'none';
     }
 
     function interactWith(id) {

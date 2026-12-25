@@ -18,9 +18,18 @@ struct Ocean {
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var slopes: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var slopes_sampler: sampler;
 
+// `swell` in water.rs is the same sum, so that boats ride what is drawn.
 fn swell(p: vec2<f32>, t: f32) -> f32 {
     return sin(p.y * 0.21 + t * 0.55 + p.x * 0.05) * 0.5 + sin(p.x * 0.13 - p.y * 0.11 + t * 0.41) * 0.3
         + sin(p.x * 0.33 + p.y * 0.27 + t * 0.8) * 0.2;
+}
+
+// The sheet of water that slides up the beach and drains away.
+fn swash(p: vec2<f32>, depth: f32) -> f32 {
+    let beat = globals.time * 0.8 + noise2(p * 0.07) * 5.0;
+    // Up quickly, back slowly.
+    let run = sin(beat - 0.45 * sin(beat));
+    return (0.055 + 0.075 * run + 0.03 * noise2(p * 0.45)) * (1.0 - smoothstep(0.15, 1.2, depth));
 }
 
 @vertex
@@ -33,7 +42,7 @@ fn vertex(raw: Vertex) -> VertexOutput {
     out.color = v.color;
     let p = out.world_position.xz;
     // Swell dies away in the shallows.
-    out.world_position.y += swell(p, globals.time) * 0.10 * smoothstep(0.0, 0.5, v.color.r) - 0.01;
+    out.world_position.y += swell(p, globals.time) * 0.14 * smoothstep(0.0, 4.0, v.color.r * 9.0 - 1.0) - 0.01 + swash(p, v.color.r * 9.0 - 1.0);
     out.position = position_world_to_clip(out.world_position.xyz);
     @if(VERTEX_UVS_A)
     out.uv = v.uv;
@@ -73,7 +82,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let R = reflect(-V, N);
     let mirror = sky_at(normalize(vec3<f32>(R.x, abs(R.y) + 0.02, R.z)));
 
-    let depth = in.color.r * 8.0;
+    // How much water is really over the sand here, swash and all.
+    let still = in.color.r * 9.0 - 1.0;
+    let sheet = still + swash(p.xz, still) - 0.012 * (noise2(p.xz * 1.6) + 1.0) - 0.007 * (noise2(p.xz * 5.0) + 1.0);
+    let depth = max(sheet, 0.0);
     let shore = (in.color.g - 0.25) * 40.0;
     let body = mix(ocean.shallow.rgb, ocean.deep.rgb, smoothstep(0.1, 3.5, depth));
     var color = mix(body, mirror, fresnel);
@@ -118,7 +130,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             (1.0 - smoothstep(0.02, 0.24 * torn + 0.03, walls2(p.xz * 6.5 - warp * 2.0))) * 0.75);
     }
     let near = 1.0 - smoothstep(1.5, 9.0, shore);
-    let lip = 1.0 - smoothstep(0.02, 0.28, abs(run * 0.5 + sin(t * 0.32) * 0.35 + 0.15));
+    // The edge of the sheet carries a thin bright line of bubbles.
+    let edge = sheet + noise2(p.xz * 3.0) * 0.006;
+    let lip = smoothstep(0.0, 0.006, edge) * (1.0 - smoothstep(0.008, 0.040 + 0.02 * noise2(p.xz * 1.1), edge));
     let foam = clamp((front * 0.8 + trail * web * 0.55) * near + lip * (0.55 + 0.4 * web) + froth * (0.35 + 0.5 * web), 0.0, 1.0);
     let foam_light = ocean.foam.rgb * (air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04);
     // Foam is white; the evening only tints it.
@@ -127,6 +141,6 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
 
     color = through_air(color, p, eye);
     // Clear at the very edge, so the sand shows through.
-    let alpha = clamp(1.0 - exp(-max(depth, 0.0) * 1.15) + 0.06 + fresnel * 0.9 + foam, 0.0, 1.0) * smoothstep(-0.8, 0.1, shore + ragged * 0.4);
+    let alpha = clamp(1.0 - exp(-max(depth, 0.0) * 1.15) + 0.06 + fresnel * 0.9 + foam, 0.0, 1.0) * smoothstep(0.0, 0.022, sheet);
     return vec4<f32>(color, alpha);
 }

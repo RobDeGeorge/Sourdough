@@ -8,6 +8,7 @@ mod footprints;
 mod geometry;
 mod grass;
 mod lights;
+mod loose;
 mod painted;
 mod ripples;
 mod sky;
@@ -29,6 +30,7 @@ impl Plugin for WorldPlugin {
             geometry::GeometryPlugin,
             grass::GrassPlugin,
             lights::LightsPlugin,
+            loose::LoosePlugin,
             painted::PaintedPlugin,
             ripples::RipplesPlugin,
             sky::SkyPlugin,

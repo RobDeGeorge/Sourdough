@@ -144,7 +144,7 @@ fn follow(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, s
     }
     let old = (pool.height.clone(), pool.speed.clone(), pool.solid.clone());
     let probe = Collider::sphere(CELL * 0.55);
-    let filter = SpatialQueryFilter::from_mask(!crate::player::motion::LOOSE);
+    let filter = SpatialQueryFilter::from_mask(!(crate::player::motion::LOOSE | crate::player::motion::MOVABLE));
     let all_new = pool.fresh || shift.abs().max_element() >= N as i32;
     for y in 0..N as i32 {
         for x in 0..N as i32 {

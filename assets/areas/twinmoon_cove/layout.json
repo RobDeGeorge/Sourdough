@@ -311,10 +311,15 @@
    "shape": "none"
   },
   "Dock_Barrel_1": {
-   "shape": "hull"
+   "shape": "loose",
+   "density": 210.0
   },
   "Dock_Barrel_2": {
-   "shape": "hull"
+   "shape": "loose",
+   "density": 210.0
+  },
+  "Moored_Rowboat": {
+   "shape": "boat"
   },
   "Path_Lantern_1": {
    "shape": "none"
@@ -362,7 +367,8 @@
    "shape": "none"
   },
   "Porch_Barrel": {
-   "shape": "hull"
+   "shape": "loose",
+   "density": 210.0
   },
   "Porch_HangingLantern": {
    "shape": "none"
@@ -380,6 +386,50 @@
    "shape": "trunk",
    "radius": 0.3,
    "height": 1.7
+  },
+  "Prop_crate1_0": {
+   "shape": "loose",
+   "density": 190.0
+  },
+  "Prop_crate2_1": {
+   "shape": "loose",
+   "density": 190.0
+  },
+  "Prop_crate3_2": {
+   "shape": "loose",
+   "density": 190.0
+  },
+  "Prop_green_3": {
+   "shape": "loose",
+   "density": 190.0
+  },
+  "Prop_amber_4": {
+   "shape": "loose",
+   "density": 190.0
+  },
+  "Prop_blue_5": {
+   "shape": "loose",
+   "density": 190.0
+  },
+  "Prop_green_6": {
+   "shape": "loose",
+   "density": 190.0
+  },
+  "Prop_crate1_7": {
+   "shape": "loose",
+   "density": 190.0
+  },
+  "Prop_bucket_8": {
+   "shape": "loose",
+   "density": 260.0
+  },
+  "Prop_bucket_9": {
+   "shape": "loose",
+   "density": 260.0
+  },
+  "Prop_crate2_10": {
+   "shape": "loose",
+   "density": 190.0
   },
   "Ground_Far": {
    "shape": "none"
@@ -1661,145 +1711,192 @@
    "shape": "hull"
   },
   "stick_1_402": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_2_403": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_3_404": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_4_405": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_5_406": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_6_407": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_1_408": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_2_409": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_3_410": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_4_411": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_5_412": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_6_413": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_1_414": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_2_415": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_3_416": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_4_417": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_5_418": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_6_419": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_1_420": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_2_421": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_3_422": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_4_423": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_5_424": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_6_425": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_1_426": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_2_427": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_3_428": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_4_429": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_5_430": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_6_431": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_1_432": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_2_433": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_3_434": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_4_435": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_5_436": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_6_437": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_1_438": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_2_439": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_3_440": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_4_441": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_5_442": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_6_443": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_1_444": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_2_445": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_3_446": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_4_447": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   },
   "stick_5_448": {
-   "shape": "none"
+   "shape": "loose",
+   "density": 500.0
   }
  }
 }

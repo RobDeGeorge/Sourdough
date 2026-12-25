@@ -210,6 +210,65 @@
     -4.0
    ],
    "throw": true
+  },
+  {
+   "name": "push the barrel along the dock",
+   "from": [
+    -3.02,
+    1.2,
+    -2.9
+   ],
+   "to": [
+    -3.02,
+    -5.0
+   ],
+   "expect": "reach",
+   "moves": "Dock_Barrel_1",
+   "look": [
+    -3.2,
+    1.2,
+    -9
+   ]
+  },
+  {
+   "name": "pick up a glass float and throw it in the sea",
+   "from": [
+    3.4,
+    1.6,
+    -0.9
+   ],
+   "to": [
+    4.2,
+    -1.4
+   ],
+   "expect": "reach",
+   "moves": "Prop_amber_4",
+   "look": [
+    5.0,
+    2.6,
+    -8.0
+   ],
+   "grab": true,
+   "throw": true
+  },
+  {
+   "name": "step into the boat",
+   "from": [
+    -0.6,
+    1.2,
+    -11.0
+   ],
+   "to": [
+    0.45,
+    -13.4
+   ],
+   "expect": "reach",
+   "height": 0.13,
+   "look": [
+    0.7,
+    0.4,
+    -16.0
+   ]
   }
  ]
 }

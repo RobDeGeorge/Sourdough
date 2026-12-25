@@ -16,13 +16,13 @@ const THROW_SPEED: f32 = 13.0;
 const MOST: usize = 24;
 
 #[derive(Component)]
-struct Stone {
+pub struct Stone {
     thrown: u32,
     under: bool,
 }
 
 #[derive(Resource)]
-struct Pebbles {
+pub struct Pebbles {
     mesh: Handle<Mesh>,
     look: Handle<Painted>,
     thrown: u32,
@@ -60,14 +60,15 @@ fn gather(
     });
 }
 
-fn throw(
+pub fn throw(
     mut commands: Commands,
     intent: Res<PlayerIntent>,
+    hands: Res<super::loose::Hands>,
     camera: Query<&Transform, With<PlayerCamera>>,
     pebbles: Option<ResMut<Pebbles>>,
     stones: Query<(Entity, &Stone)>,
 ) {
-    if !intent.throw {
+    if !intent.throw || hands.0.is_some() {
         return;
     }
     let (Some(mut pebbles), Ok(view)) = (pebbles, camera.single()) else { return };

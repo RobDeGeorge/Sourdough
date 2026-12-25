@@ -52,6 +52,34 @@
   "max_z": 50.0
  },
  "solids": {
+  "Prop_crate1_0": {
+   "shape": "loose",
+   "density": 190.0
+  },
+  "Prop_crate2_1": {
+   "shape": "loose",
+   "density": 190.0
+  },
+  "Prop_crate3_2": {
+   "shape": "loose",
+   "density": 190.0
+  },
+  "Prop_green_3": {
+   "shape": "loose",
+   "density": 190.0
+  },
+  "Prop_amber_4": {
+   "shape": "loose",
+   "density": 190.0
+  },
+  "Prop_blue_5": {
+   "shape": "loose",
+   "density": 190.0
+  },
+  "Prop_bucket_6": {
+   "shape": "loose",
+   "density": 260.0
+  },
   "Ground_Far": {
    "shape": "none"
   },

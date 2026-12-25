@@ -2,9 +2,11 @@
 
 use avian3d::prelude::*;
 use bevy::ecs::relationship::Relationship;
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
+use super::loose::{self, Aabb3};
 use super::collision;
 use crate::area::{AreaHandles, CurrentArea, InArea, SolidDef};
 use crate::messages::ToUi;
@@ -41,6 +43,7 @@ fn make_solid(
     children: Query<&Children>,
     parents: Query<&ChildOf>,
     names: Query<&Name>,
+    places: Query<&Transform>,
     parts: Query<&Mesh3d>,
     meshes: Res<Assets<Mesh>>,
     area: Res<CurrentArea>,
@@ -50,6 +53,7 @@ fn make_solid(
         return;
     }
     let mut solid = 0;
+    let mut loose: HashMap<Entity, Vec<(Entity, Collider, Aabb3)>> = default();
     let mut trunks = bevy::platform::collections::HashSet::new();
     for part in children.iter_descendants(ready.entity) {
         let Some(mesh) = parts.get(part).ok().and_then(|m| meshes.get(&m.0)) else {
@@ -64,8 +68,26 @@ fn make_solid(
             continue;
         }
         if let Some(collider) = collision::collider(shape, mesh) {
+            if matches!(shape, Some(SolidDef::Loose { .. } | SolidDef::Boat)) {
+                loose.entry(object).or_default().push((part, collider, Aabb3::of(mesh)));
+                continue;
+            }
             commands.entity(part).insert((RigidBody::Static, collider));
             solid += 1;
+        }
+    }
+    for (object, shells) in loose {
+        let at = places.get(object).copied().unwrap_or_default();
+        let name = names.get(object).map_or("", |n| n.as_str());
+        match area.layout.solids.get(name) {
+            Some(SolidDef::Loose { density }) => loose::let_go(&mut commands, object, at, shells, *density),
+            _ => {
+                let whole = shells.iter().fold(shells[0].2, |a, s| Aabb3 { min: a.min.min(s.2.min), max: a.max.max(s.2.max) });
+                for (part, shape, _) in shells {
+                    commands.entity(part).insert(shape);
+                }
+                loose::moor(&mut commands, object, at, whole);
+            }
         }
     }
     info!("area built: {solid} solid parts");

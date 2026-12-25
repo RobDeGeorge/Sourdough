@@ -151,6 +151,16 @@ fn paint_scene(
             if kind == Kind::Leaf {
                 base.cull_mode = None;
             }
+            if kind == Kind::Wood {
+                let dark = name.is_some_and(|n| n.0 == "PBR_DarkTimber");
+                let [r, g, b] = if dark { [0.115, 0.080, 0.056] } else { [0.225, 0.170, 0.122] };
+                base.base_color = Color::linear_rgb(r, g, b);
+                base.base_color_texture = None;
+                base.normal_map_texture = None;
+                base.metallic_roughness_texture = None;
+                base.metallic = 0.0;
+                base.perceptual_roughness = 0.88;
+            }
             let paint = painted.add(Painted { base, extension: PaintedLight::new(&area, kind) });
             if kind == Kind::Land {
                 land = Some(paint.clone());

@@ -1,0 +1,250 @@
+"""Things to pick up, push, throw and float, and the grain on every board.
+Adds to the open .blend, or replaces what an earlier run added.
+
+    blender --background blender/areas/<id>.blend --python blender/props.py
+"""
+
+import math
+import os
+import random
+import sys
+import traceback
+from pathlib import Path
+
+import bmesh
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from grain import grain
+from mindtide import finish, material
+
+WOOD = {"PBR_DockPlanks", "PBR_DarkTimber"}
+
+
+def board(bm, size, at, turn=None, bevel=0.004, mat=0, wear=None):
+    """One board. `wear` nudges its corners so no two are alike."""
+    r = wear or random
+    made = bmesh.ops.create_cube(bm, size=1.0)["verts"]
+    for v in made:
+        v.co = Vector(v.co[i] * size[i] + r.uniform(-1, 1) * 0.0018 for i in range(3))
+    edges = list({e for v in made for e in v.link_edges})
+    out = bmesh.ops.bevel(bm, geom=edges, offset=bevel, segments=1, affect="EDGES")
+    verts = {v for f in out["faces"] for v in f.verts} | {v for v in made if v.is_valid}
+    m = Matrix.Translation(at) @ (turn or Matrix())
+    for v in verts:
+        v.co = m @ v.co
+    for f in {f for v in verts for f in v.link_faces}:
+        f.material_index = mat
+
+
+def wood(name):
+    return bpy.data.materials.get(name) or material(name, (0.2, 0.15, 0.1))
+
+
+def crate(seed=1, size=(0.62, 0.44, 0.36)):
+    """A slatted fish crate: gaps between the boards, battens inside the ends."""
+    r = random.Random(seed)
+    bm = bmesh.new()
+    x, y, z = size
+    t = 0.016
+    for side in (-1, 1):
+        for i in range(3):  # long sides
+            h = z / 3 - 0.018
+            board(bm, (x, t, h), (0, side * (y - t) / 2, z * (i + 0.5) / 3 + r.uniform(-1, 1) * 0.003),
+                  Matrix.Rotation(r.uniform(-1, 1) * 0.008, 4, "Y"), wear=r)
+        for i in range(3):  # ends
+            h = z / 3 - 0.012
+            board(bm, (t, y - 2 * t - 0.002, h), (side * (x / 2 - t / 2 - 0.022), 0, z * (i + 0.5) / 3), wear=r)
+        for e in (-1, 1):
+            board(bm, (0.030, 0.030, z - 0.012), (side * (x / 2 - 0.055), e * (y / 2 - t - 0.016), z / 2 + 0.004), mat=1, wear=r)
+    for i in range(4):  # floor
+        w = (y - 2 * t) / 4
+        board(bm, (x - 0.08, w - 0.012, t), (0, -y / 2 + t + w * (i + 0.5), 0.022), wear=r)
+    me = finish(f"Own_Crate_{seed}", bm, [wood("PBR_DockPlanks"), wood("PBR_DarkTimber")], 25)
+    return me
+
+
+def tube(bm, points, radius, mat, sides=6, closed=False):
+    """A rope or wire along some points."""
+    rings = []
+    n = len(points)
+    for i, p in enumerate(points):
+        a = points[(i - 1) % n] if closed or i else p
+        b = points[(i + 1) % n] if closed or i < n - 1 else p
+        way = (Vector(b) - Vector(a)).normalized()
+        u = way.cross(Vector((0.13, 0.27, 0.95))).normalized()
+        v = way.cross(u)
+        rings.append([bm.verts.new(Vector(p) + (u * math.cos(k * math.tau / sides) + v * math.sin(k * math.tau / sides)) * radius) for k in range(sides)])
+    for i in range(n if closed else n - 1):
+        a, b = rings[i], rings[(i + 1) % n]
+        for k in range(sides):
+            f = bm.faces.new((a[k], a[(k + 1) % sides], b[(k + 1) % sides], b[k]))
+            f.material_index = mat
+            f.smooth = True
+
+
+def floorboards(boat):
+    """Loose boards laid over the ribs, above the bilge."""
+    r = random.Random(9)
+    bm = bmesh.new()
+    for i in range(-3, 4):
+        long = 3.0 - abs(i) * 0.30
+        board(bm, (0.125, long, 0.016), (i * 0.134, 0.12 - abs(i) * 0.03, 0.118 + abs(i) * 0.005), wear=r)
+    return finish("Own_Floorboards", bm, [wood("PBR_DockPlanks")], 25)
+
+
+def glass_float(name, color, radius):
+    """A blown glass net float in its rope net: slightly squashed, with a seal."""
+    glass = material(f"Glass_{name}", color, 0.08)
+    rope = material("Rope_Net", (0.23, 0.165, 0.095), 0.95)
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=28, v_segments=18, radius=radius)
+    for v in bm.verts:
+        v.co.z *= 0.965
+        v.co *= 1 + 0.012 * math.sin(v.co.x * 41 + v.co.y * 23)
+    for f in bm.faces:
+        f.smooth = True
+    out = radius * 1.03
+    on = lambda a, z: (math.cos(a) * math.sqrt(max(1 - z * z, 0)) * out, math.sin(a) * math.sqrt(max(1 - z * z, 0)) * out, z * out * 0.97)
+    turns = 7
+    for i in range(turns):  # two families of slanting cords make the diamonds
+        for way in (-1, 1):
+            line = [on(i * math.tau / turns + way * s * 1.35, -math.cos(math.pi * (0.06 + 0.88 * (s + 1) / 2))) for s in np.linspace(-1, 1, 19)]
+            tube(bm, line, radius * 0.028, 1, 5)
+    for z, thick in ((0.965, 0.055), (-0.965, 0.045)):
+        tube(bm, [on(a, z) for a in np.linspace(0, math.tau, 10, endpoint=False)], radius * thick, 1, 6, closed=True)
+    tube(bm, [(radius * 0.28 * math.cos(a), 0, out * 0.95 + radius * 0.30 * math.sin(a)) for a in np.linspace(0, math.pi, 9)], radius * 0.05, 1, 6)
+    bm.verts.ensure_lookup_table()
+    return finish(f"Own_Float_{name}", bm, [glass, rope], 180)
+
+
+def bucket():
+    """Staves, two hoops and a rope handle."""
+    r = random.Random(5)
+    bm = bmesh.new()
+    n, h = 13, 0.27
+    for i in range(n):
+        a = i * math.tau / n
+        turn = Matrix.Rotation(a, 4, "Z") @ Matrix.Rotation(0.13, 4, "Y")
+        at = Vector((math.cos(a) * 0.135, math.sin(a) * 0.135, h / 2))
+        board(bm, (0.014, math.tau * 0.150 / n - 0.0015, h + r.uniform(-0.004, 0.004)), at, turn, 0.003, wear=r)
+    bmesh.ops.create_circle(bm, cap_ends=True, segments=20, radius=0.122, matrix=Matrix.Translation((0, 0, 0.035)))
+    for z, rad in ((0.055, 0.1335), (0.205, 0.153)):
+        rings = [[bm.verts.new((math.cos(a) * (rad + o), math.sin(a) * (rad + o), z + d)) for a in np.linspace(0, math.tau, 26, endpoint=False)]
+                 for o, d in ((0.0, -0.012), (0.004, -0.012), (0.007, 0.012), (0.002, 0.012))]
+        for a, b in zip(rings, rings[1:]):
+            for k in range(26):
+                bm.faces.new((a[k], a[(k + 1) % 26], b[(k + 1) % 26], b[k])).material_index = 1
+    tube(bm, [(0.155 * math.cos(a), 0.01, h - 0.02 + 0.15 * math.sin(a)) for a in np.linspace(0, math.pi, 13)], 0.008, 2)
+    return finish("Own_Bucket", bm, [wood("PBR_DockPlanks"), material("Iron_Forged", (0.02, 0.02, 0.022), 0.6, 0.8), material("Rope_Net", (0.23, 0.165, 0.095), 0.95)], 30)
+
+
+# What goes where: kind, x, y, height above whatever is below, turn.
+PLACES = {
+    "twinmoon_cove": [
+        ("crate1", -2.95, 5.35, 1.07, 0.25), ("crate2", -3.05, 6.05, 1.07, -0.12), ("crate3", -2.98, 5.62, 1.45, 0.6),
+        ("green", -2.98, 5.62, 1.62, 0.4), ("amber", 5.2, 1.6, None, 0.0), ("blue", 0.9, 3.4, None, 2.0), ("green", -6.4, 1.2, None, 1.0),
+        ("crate1", 3.4, 0.9, None, 1.1), ("bucket", -0.95, 12.75, 1.07, 0.3), ("bucket", 8.4, -5.9, None, 1.0),
+        ("crate2", 9.05, -14.1, 6.57, 0.2),
+    ],
+    "workshop": [
+        ("crate1", 2.2, 1.0, None, 0.2), ("crate2", 2.9, 1.1, None, -0.3), ("crate3", 2.5, 1.0, 0.40, 0.1),
+        ("green", 1.4, 0.4, None, 0.0), ("amber", 3.6, 0.2, None, 0.0), ("blue", 1.0, 1.8, None, 0.0), ("bucket", -2.2, 0.8, None, 0.0),
+    ],
+}
+DENSITY = {"crate": 190, "bucket": 260, "green": 190, "amber": 190, "blue": 190}
+
+
+def bilge(boat, z=0.105):
+    """A dark skin just above the waterline, cut to the inside of the hull, so
+    the sea outside is not seen inside."""
+    P = np.array([v.co for v in boat.vertices])
+    P = P[np.abs(P[:, 2] - z) < 0.10]
+    bm = bmesh.new()
+    rows = []
+    ends = P[:, 1].min(), P[:, 1].max()
+    for y in np.linspace(ends[0] + 0.01, ends[1] - 0.10, 24):
+        near = P[np.abs(P[:, 1] - y) < 0.16]
+        half = max(np.abs(near[:, 0]).max() - 0.035, 0.02) if len(near) else rows[-1][1].co.x
+        rows.append([bm.verts.new((s * half, y, z)) for s in (-1, 1)])
+    for a, b in zip(rows, rows[1:]):
+        bm.faces.new((a[0], a[1], b[1], b[0]))
+    return finish("Own_Bilge", bm, [wood("PBR_DarkTimber")], 25)
+
+
+def add_floor(boat):
+    bm = bmesh.new()
+    bm.from_mesh(boat.data)
+    extra = floorboards(boat)
+    bm.from_mesh(extra)
+    first = len(bm.faces)
+    bm.from_mesh(bilge(boat.data))
+    bm.faces.ensure_lookup_table()
+    dark = [m.name for m in boat.data.materials].index("PBR_DarkTimber")
+    for f in bm.faces[first:]:
+        f.material_index = dark
+    bm.to_mesh(boat.data)
+    bm.free()
+    boat["bilge"] = True
+
+
+def ground(x, y):
+    """Height of the land, or of whatever is built over it."""
+    bpy.context.view_layer.update()
+    dep = bpy.context.evaluated_depsgraph_get()
+    top = Vector((x, y, 60))
+    while True:
+        hit, where, _, _, o, _ = bpy.context.scene.ray_cast(dep, top, Vector((0, 0, -1)))
+        if not hit:
+            return 0.0
+        if not o.name.startswith(("Sea", "pine", "bush", "Grass", "Prop_")):
+            return where.z
+        top = where - Vector((0, 0, 0.01))
+
+
+def main():
+    area = Path(bpy.data.filepath).stem
+    world = bpy.data.collections["World"]
+    for o in [o for o in bpy.data.objects if o.name.startswith("Prop_")]:
+        bpy.data.objects.remove(o)
+    for me in [m for m in bpy.data.meshes if m.name.startswith(("Own_Crate", "Own_Float", "Own_Bucket", "Own_Floorboards", "Own_Bilge"))]:
+        bpy.data.meshes.remove(me)
+    made = {
+        "crate1": crate(1), "crate2": crate(2, (0.56, 0.42, 0.33)), "crate3": crate(3, (0.60, 0.40, 0.17)), "bucket": bucket(),
+        "green": glass_float("Green", (0.035, 0.17, 0.12), 0.17), "amber": glass_float("Amber", (0.34, 0.115, 0.018), 0.13),
+        "blue": glass_float("Blue", (0.035, 0.115, 0.21), 0.21),
+    }
+    for i, (what, x, y, z, turn) in enumerate(PLACES.get(area, [])):
+        o = bpy.data.objects.new(f"Prop_{what}_{i}", made[what])
+        lift = -min(v.co.z for v in made[what].vertices)
+        o.location = (x, y, (ground(x, y) if z is None else z) + lift + 0.01)
+        o.rotation_euler = (0, 0, turn)
+        o["solid"] = "loose"
+        o["density"] = DENSITY[what.rstrip("123")]
+        world.objects.link(o)
+    for o in bpy.data.objects:
+        if "Barrel" in o.name:
+            o["solid"], o["density"] = "loose", 210
+        elif "Rowboat" in o.name and o.type == "MESH":
+            o["solid"] = "boat"
+            if "bilge" not in o:
+                add_floor(o)
+        elif o.name.startswith("stick_"):
+            o["solid"], o["density"] = "loose", 500
+    boards = 0
+    for me in {o.data for o in bpy.data.objects if o.type == "MESH"}:
+        boards += grain(me, WOOD)
+    print(f"created {len(PLACES.get(area, []))} props, grain on {boards} boards")
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.ops.wm.save_mainfile(compress=True)
+
+
+try:
+    main()
+except Exception:
+    traceback.print_exc()
+    print("PROBLEM: the props were not finished, and nothing was saved")
+    sys.stdout.flush()
+    os._exit(1)

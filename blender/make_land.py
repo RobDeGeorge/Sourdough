@@ -81,7 +81,7 @@ def sea_mesh(name, land, keep=None):
     idx = np.arange(n * m).reshape(n, m)
     q = np.stack([idx[:-1, :-1], idx[:-1, 1:], idx[1:, 1:], idx[1:, :-1]], -1)
     corners = [np.s_[:-1, :-1], np.s_[:-1, 1:], np.s_[1:, 1:], np.s_[1:, :-1]]
-    wet = np.max([depth[c] for c in corners], 0) > -0.5
+    wet = np.max([depth[c] for c in corners], 0) > -1.4
     if keep is not None:
         wet &= np.any([keep[c] for c in corners], 0)
     used, faces = np.unique(q[wet].reshape(-1, 4), return_inverse=True)
@@ -89,8 +89,8 @@ def sea_mesh(name, land, keep=None):
     me = bpy.data.meshes.new(name)
     me.from_pydata(P.tolist(), [], faces.reshape(-1, 4).tolist())
     me.shade_smooth()
-    # Red: depth over 8 m. Green: metres to the shore over 40, offset so land is below 0.25.
-    color = np.stack([np.clip(depth / 8, 0, 1), np.clip(shore / 40 + 0.25, 0, 1), depth * 0, depth * 0 + 1], -1).reshape(-1, 4)[used]
+    # Red: depth over 9 m, with the water's edge at 1/9 so the land side is known too. Green: metres to the shore over 40, offset so land is below 0.25.
+    color = np.stack([np.clip((depth + 1) / 9, 0, 1), np.clip(shore / 40 + 0.25, 0, 1), depth * 0, depth * 0 + 1], -1).reshape(-1, 4)[used]
     layer = me.color_attributes.new("Sea", "FLOAT_COLOR", "POINT")
     layer.data.foreach_set("color", color.astype(np.float32).ravel())
     me.color_attributes.active_color_index = 0

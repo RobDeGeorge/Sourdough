@@ -11,9 +11,9 @@ use crate::area::SolidDef;
 /// Build the collider, or `None` if there is nothing to walk into.
 pub fn collider(solid: Option<SolidDef>, mesh: &Mesh) -> Option<Collider> {
     match solid {
-        None => Collider::trimesh_from_mesh(mesh),
+        None | Some(SolidDef::Boat) => Collider::trimesh_from_mesh(mesh),
         Some(SolidDef::None) => None,
-        Some(SolidDef::Hull) => {
+        Some(SolidDef::Hull | SolidDef::Loose { .. }) => {
             Collider::convex_hull_from_mesh(mesh).or_else(|| Collider::trimesh_from_mesh(mesh))
         }
         Some(SolidDef::Trunk { radius, height }) => Some(Collider::capsule_endpoints(

@@ -105,7 +105,7 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
     rough = mix(rough, 0.9, rocky);
 
     // The tide leaves everything near it dark and shining.
-    let tide = surface.kind.z + 0.34 + mid * 0.16 + broad * 0.10 + sin(globals.time * 0.32) * 0.06;
+    let tide = surface.kind.z + 0.24 + mid * 0.10 + broad * 0.08;
     let wet = 1.0 - smoothstep(-0.05, 0.10, p.y - tide);
     c = mix(c, mix(surface.wet.rgb, c * 0.45, rocky), wet);
     rough = mix(rough, 0.72, wet);
@@ -316,12 +316,58 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr.material.reflectance = vec3<f32>(0.25);
         pbr.N = bumped(pbr.N, p, near * (b.z * 0.012 - b.x * 0.020 + grit * 0.0012));
     } else if surface.kind.x == 7.0 {
-        // Sun and salt turn boards silver, most where they face the sky.
-        let c = pbr.material.base_color.rgb;
-        let grey = dot(c, vec3<f32>(0.35, 0.45, 0.20));
-        let aged = clamp(0.35 + pbr.N.y * 0.35 + fbm2(p.xz * 1.1) * 0.35, 0.0, 0.85);
-        pbr.material.base_color = vec4<f32>(mix(c, vec3<f32>(1.06, 1.0, 0.95) * (grey * 1.12 + 0.012), aged), pbr.material.base_color.a);
-        pbr.material.perceptual_roughness = max(pbr.material.perceptual_roughness, 0.7);
+        @if(VERTEX_UVS_A) {
+            // UVs are metres along and across the sawn board: blender/lib/grain.py.
+            let dist = distance(p, view.world_position.xyz);
+            let own = floor(in.uv.y / 8.0 + 0.5);
+            let luck = hash2(vec2<f32>(own * 1.7 + 3.0, 5.3));
+            let luck2 = hash2(vec2<f32>(own * 2.9 + 1.0, 9.1));
+            let at_end = in.uv.x > 400.0;
+            let v = in.uv.y - own * 8.0;
+            var c = pbr.material.base_color.rgb * (0.74 + 0.52 * luck);
+            var h = 0.0;
+            // How much of the fine detail this pixel can hold.
+            let foot = max(length(dpdx(in.uv)), length(dpdy(in.uv)));
+            let fine = 1.0 - smoothstep(0.0012, 0.005, foot);
+            let mid = 1.0 - smoothstep(0.006, 0.03, foot);
+            if at_end {
+                // Sawn ends show the rings of the tree.
+                let q = vec2<f32>(in.uv.x - 500.0, v) + vec2<f32>(luck - 0.5, luck2 + 0.05) * 0.16;
+                let ring = sin(length(q) * 620.0 + noise2(q * 30.0) * 2.0);
+                c *= 0.80 + 0.13 * ring * fine;
+                h = ring * 0.0004 * fine;
+            } else {
+                let u = in.uv.x + luck * 40.0;
+                // Rings cut lengthwise make long tongues; knots push them aside.
+                let cell = floor(u / 0.9);
+                let knot_at = vec2<f32>((cell + 0.2 + 0.6 * hash2(vec2<f32>(cell, own + 2.0))) * 0.9, (hash2(vec2<f32>(cell + 7.0, own)) - 0.5) * 0.16);
+                let to_knot = (vec2<f32>(u, v) - knot_at) * vec2<f32>(0.45, 1.0);
+                let has = step(0.55, hash2(vec2<f32>(cell * 3.0, own * 1.3)));
+                let near_knot = has * exp(-dot(to_knot, to_knot) * 1400.0);
+                let sway = noise2(vec2<f32>(u * 0.9, v * 3.0 + own)) * 0.030 + noise2(vec2<f32>(u * 3.0, v * 9.0)) * 0.006;
+                // Wet years and dry years: no two rings are as wide.
+                let years = (v + sway + near_knot * 0.030 * sign(to_knot.y)) * (55.0 + 75.0 * luck2);
+                let rings = noise2(vec2<f32>(years, own * 3.7 + u * 0.12)) * 1.1 + noise2(vec2<f32>(years * 2.7, own + u * 0.2)) * 0.7;
+                let fibre = noise2(vec2<f32>(u * 5.0, v * 230.0 + own)) + noise2(vec2<f32>(u * 9.0, v * 510.0)) * 0.6;
+                c *= 1.0 + rings * 0.24 * mid + fibre * 0.16 * fine;
+                c = mix(c, c * vec3<f32>(0.42, 0.34, 0.30), smoothstep(0.35, 0.85, near_knot));
+                // Weather opens long cracks along the grain.
+                let line = noise2(vec2<f32>(u * 0.8 + 9.0, v * 34.0 + own * 3.0));
+                let crack = (1.0 - smoothstep(0.0, 0.055, abs(line - 0.05))) * smoothstep(0.05, 0.40, noise2(vec2<f32>(u * 1.1, v * 6.0 + own)));
+                c *= 1.0 - crack * 0.62 * mid;
+                h = rings * 0.0005 * mid + fibre * 0.0004 * fine - crack * 0.003 * mid;
+            }
+            // Sun and salt turn boards silver, most where they face the sky.
+            let grey = dot(c, vec3<f32>(0.35, 0.45, 0.20));
+            let aged = clamp(0.30 + pbr.N.y * 0.35 + (luck2 - 0.5) * 0.5, 0.0, 0.9);
+            c = mix(c, vec3<f32>(1.05, 1.0, 0.95) * (grey * 1.15 + 0.010), aged);
+            // Whatever stands in the sea is dark and green below the tide mark.
+            let tide = 1.0 - smoothstep(0.10, 0.42, p.y - surface.kind.z + noise2(p.xz * 5.0) * 0.08);
+            c = mix(c, vec3<f32>(0.030, 0.038, 0.024) * (0.7 + luck * 0.6), tide * 0.8);
+            wet_shine = tide * 0.4;
+            pbr.material.base_color = vec4<f32>(c, 1.0);
+            pbr.N = bumped(pbr.N, p, h * (1.0 - smoothstep(4.0, 16.0, dist)));
+        }
     }
 
     var out: FragmentOutput;

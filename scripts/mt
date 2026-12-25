@@ -15,7 +15,7 @@ scripts/mt <command>
 
   export    turn area .blend files into game files: scripts/mt export [id ...]
   land      rebuild an area's ground from its recipe: scripts/mt land <id>
-  photo     quick pictures from tests/views/<id>.json: scripts/mt photo <id>
+  photo     quick pictures from tests/views/<id>.json: scripts/mt photo <id> [set]
   new-area  start a new place: scripts/mt new-area <id> "<Name>"
   test      movement and world rules, no graphics (seconds)
   walk      walk every route in tests/routes through the real area
@@ -68,7 +68,7 @@ t_photo() {
   local out="$SHOTS/photo-$1"
   cargo build -q --features autotest
   rm -rf "$out"; mkdir -p "$out"
-  MINDTIDE_AREA=$1 MINDTIDE_PHOTOS=tests/views/$1.json MINDTIDE_SHOTS=$out RUST_LOG=${RUST_LOG:-warn} \
+  MINDTIDE_AREA=$1 MINDTIDE_PHOTOS=tests/views/$1${2:+_$2}.json MINDTIDE_SHOTS=$out RUST_LOG=${RUST_LOG:-warn} \
     timeout 200 xvfb-run -a -s '-screen 0 1280x720x24' cargo run -q --features autotest
   magick montage "$out"/*.png -tile 2x -geometry 960x540+4+4 "$out/sheet.jpg"
   echo "$PWD/$out/sheet.jpg"

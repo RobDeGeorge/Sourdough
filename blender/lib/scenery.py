@@ -247,7 +247,7 @@ SOLID = {
     "pine": {"solid": "trunk", "trunk_radius": 0.24, "trunk_height": 4.0},
     "bush": {"solid": "none"},
     "driftwood": {"solid": "hull"},
-    "stick": {"solid": "none"},
+    "stick": {"solid": "loose", "density": 500},
     "slab": {"solid": "hull"},
 }
 

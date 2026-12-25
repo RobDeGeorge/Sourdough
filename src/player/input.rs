@@ -30,6 +30,8 @@ pub struct PlayerIntent {
     pub bookmark: bool,
     /// True for the one frame the key went down.
     pub throw: bool,
+    /// True for the one frame the key went down.
+    pub grab: bool,
     pub sensitivity: f32,
 }
 
@@ -45,6 +47,7 @@ impl Default for PlayerIntent {
             interact: false,
             bookmark: false,
             throw: false,
+            grab: false,
             sensitivity: 1.0,
         }
     }
@@ -105,6 +108,7 @@ fn read_input(
     intent.interact = false;
     intent.bookmark = false;
     intent.throw = false;
+    intent.grab = false;
     if panel.0 {
         intent.travel = Vec3::ZERO;
         intent.sprint = false;
@@ -137,6 +141,7 @@ fn read_input(
     intent.interact = keys.just_pressed(KeyE);
     intent.bookmark = keys.just_pressed(KeyC);
     intent.throw = keys.just_pressed(KeyF);
+    intent.grab = keys.just_pressed(KeyG);
 }
 
 impl PlayerIntent {

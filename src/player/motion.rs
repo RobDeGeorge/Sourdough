@@ -28,6 +28,9 @@ const GROUND_REACH: f32 = 0.06;
 /// Collision layer for things too light to stand in anybody's way.
 pub const LOOSE: LayerMask = LayerMask(1 << 1);
 
+/// Things that stand in the way but give when pushed.
+pub const MOVABLE: LayerMask = LayerMask(1 << 2);
+
 pub fn body_collider() -> Collider {
     Collider::capsule(BODY_RADIUS, BODY_HEIGHT - 2.0 * BODY_RADIUS)
 }
@@ -101,6 +104,15 @@ impl Solids<'_, '_, '_> {
         walkable(ray.normal).then_some((hit.distance, ray.normal))
     }
 
+    /// Is what is underfoot here something to push rather than to climb? It can
+    /// still be jumped on.
+    fn gives_way(&self, from: Vec3, reach: f32) -> bool {
+        let filter = self.filter.clone().with_mask(MOVABLE);
+        self.query
+            .cast_move(self.shape, from.real(), Quat::IDENTITY, Vec3::NEG_Y * reach, SKIN, &filter)
+            .is_some()
+    }
+
     /// Slide along whatever is in the way. With `wall_steep`, slopes too steep
     /// to walk act as upright walls, so pushing at one does not climb it.
     fn slide(&self, from: Vec3, vel: Vec3, dt: Duration, wall_steep: bool) -> (Vec3, Vec3) {
@@ -159,6 +171,7 @@ fn walk(m: &mut Motion, solids: &Solids, flat: Vec3, up: Vec3, dt: Duration) {
         let (over, over_vel) = solids.slide(start + Vec3::Y * lift, flat, dt, true);
         if progress(over) > progress(pos) + wanted * 0.05
             && let Some((drop, _)) = solids.ground_below(over, lift + GROUND_REACH)
+            && !solids.gives_way(over, drop + 0.02)
         {
             pos = over - Vec3::Y * drop;
             vel = over_vel;
