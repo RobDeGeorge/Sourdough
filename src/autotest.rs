@@ -424,6 +424,11 @@ fn drive(
     let goal = Vec3::new(leg.to[0], motion.pos.y, leg.to[1]);
     let left = goal.distance(motion.pos);
     let arrived = left < ARRIVED;
+    // A step down into something afloat is longer at low water: land first.
+    if arrived && leg.afloat && motion.ground.is_none() && run.elapsed < TIME_LIMIT {
+        intent.travel = Vec3::ZERO;
+        return;
+    }
     if !arrived && !run.rescued && run.elapsed < TIME_LIMIT {
         let from = motion.pos;
         intent.look_towards(from, goal);
