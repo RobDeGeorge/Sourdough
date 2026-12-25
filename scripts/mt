@@ -188,6 +188,7 @@ t_workspace() {
     find target -mindepth 1 -maxdepth 1 ! -name shots ! -name night ! -name checked -exec cp -a --reflink=auto {} "$to/target/" \;
   fi
   echo "$to is yours, on branch work/$1, starting from what is live"
+  echo "now: cd $to"
 }
 
 t_tidy() {

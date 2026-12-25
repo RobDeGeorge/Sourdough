@@ -17,51 +17,59 @@ Do these in order, before you change anything.
    settled: do not reopen it.
 2. **Choose your name** for the session and keep it: `claude`, `codex`, `gemini`.
    If that name is already under "Doing now" and it is not you, add a number:
-   `claude-2`. Then `export AGENT=yourname`, or give `--as yourname` each time.
+   `claude-2`. Every `scripts/board` command that changes something ends in
+   `--as yourname`; without it, it is refused.
 3. **Find your folder.** `git worktree list` shows them all.
    - Nobody under "Doing now": use `/home/kora/mindtide-dev`. Bring it up to date
      with `git merge --ff-only main`. If `git status` shows changes that are not
      yours, leave them alone and take a folder of your own.
    - Somebody is: `scripts/mt workspace yourname` makes
-     `/home/kora/mindtide-work/yourname`, on your own branch. Work only there.
-4. **Take a task:** `scripts/board start 7`, or `scripts/board start "words"` if
+     `/home/kora/mindtide-work/yourname`, on your own branch, starting from what is
+     live. `cd` there and work only there. A folder is its namesake's, even if the
+     board does not mention it.
+4. **Take a task:** `scripts/board start 7 --as yourname`, or
+   `scripts/board start "words" --as yourname` if
    the owner asked for something not listed. If it is refused, somebody was
    first: choose another. What the owner asks you for goes before the list.
 
 ## While you work
 
-- `scripts/board note 7 "what works now, what is left"` after every step that
+- `scripts/board note 7 "what works now, what is left" --as yourname` after every step that
   works, before every long check, and before you stop to ask something. Your
   session can end without warning; the next agent has only this and your commits.
 - Commit each step that works, in your own folder.
 - **`.blend` files cannot be merged.** Claim one before you change it, by hand or
-  with `scripts/mt land`: `scripts/board note 7 "..." --holds twinmoon_cove.blend`.
+  with `scripts/mt land`: `scripts/board note 7 "..." --holds twinmoon_cove.blend --as yourname`.
   `scene.glb` and `layout.json` are made from it and belong to the same claim.
 - About to rework a file others may need, such as `painted.wesl`? Hold it too.
-- The owner decides or asks something: `scripts/board add decided "..."` or
-  `add next "..."` at once. A question only they can answer: `add owner "..."`.
+- The owner decides or asks something: `scripts/board add decided "..." --as yourname`
+  at once, or `add next "..."`. A question only they can answer: `add owner "..."`.
 - Write on the board in plain words. The owner reads it.
 
 ## Finishing
 
 1. Look at pictures of what you changed, beside the photograph it is meant to
    resemble. If it does not look better than before, it is not finished.
-2. Commit. Then `scripts/mt check`: about ten minutes, so run it in the background
-   writing to a file, and change nothing in your folder until it ends. It waits
-   its turn if another agent is testing. It must say `ALL CHECKS PASSED`.
+2. Commit. Then check, which takes about ten minutes, in the background:
+   `mkdir -p target/night; scripts/mt check > target/night/check.log 2>&1 &`
+   Change nothing in your folder until it ends. If another agent is testing it
+   waits its turn first. The last line of the log must be `ALL CHECKS PASSED`.
 3. `scripts/mt deploy`. If somebody went live first it tells you to
-   `git rebase main`, and then you check again. Never get round its refusals.
-4. `scripts/board done 7 "what the owner will notice"`.
-5. Made your own folder? `scripts/mt tidy yourname`.
+   `git rebase main`, and then you check again. It puts live everything your branch
+   has that `main` does not: look with `git log main..HEAD`. Changes to notes or
+   helper scripts alone need no new check. Never get round its refusals.
+4. `scripts/board done 7 "what the owner will notice" --as yourname`.
+5. Made your own folder? leave it, then `/home/kora/mindtide-dev/scripts/mt tidy yourname`.
+   It deletes the folder and branch, and refuses if anything in them is not live.
 
 Stopping before it is finished: commit, then
-`scripts/board release 7 "what works, what is left, which branch"`.
+`scripts/board release 7 "what works, what is left, which branch" --as yourname`.
 
 ## Never
 
 - Edit in `/home/kora/mindtide`. That is the live copy; only `deploy` writes there.
 - Touch another agent's folder, branch, task or running programs. One that has
-  been quiet for three hours may be taken over: `scripts/board take 7`. Its folder
+  been quiet for three hours may be taken over: `scripts/board take 7 --as yourname`. Its folder
   is still there; read its commits and its uncommitted changes, and lose neither.
 - Edit `BOARD.md` by hand. It is one file shared by every folder, and
   `scripts/board` keeps two agents from writing over each other.
@@ -99,7 +107,7 @@ service. They ask for a backup first and for the wiki to be updated with it.
 | | |
 |---|---|
 | `scripts/mt photo twinmoon_cove herbs` | pictures from `tests/views/twinmoon_cove_herbs.json` |
-| `SET=herbs scripts/look/shoot.sh twinmoon_cove a b` | the same, with just those beginning a and b on one sheet |
+| `SET=herbs scripts/look/shoot.sh twinmoon_cove a b` | the same, then the views whose names begin with a and b, large, in `target/shots/photo-twinmoon_cove/few.jpg` |
 | `scripts/mt web`, then `RUNS="A=1 SLOW=4" scripts/look/fps.sh` | speed in the browser, at full speed and with the processor slowed four times |
 | `scripts/look/rebuild.sh twinmoon_cove` | land, then wood grain and baked shade, then export |
 
