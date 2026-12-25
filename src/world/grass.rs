@@ -9,14 +9,27 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
+use super::herbs::{Bed, Footing, Herbs};
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
 use crate::area::{CurrentArea, InArea};
 
 /// Tufts per square metre of full grass.
 const DENSITY: f32 = 20.0;
+/// Of each, to a square metre where they grow thickest.
+const MALLOWS: f32 = 7.0;
+const CHICKWEEDS: f32 = 330.0;
+const STRAWS: f32 = 190.0;
 /// Blades are gathered into patches this wide, so unseen ones are skipped.
 const PATCH: f32 = 12.5;
+
+/// Straw and chickweed go in smaller ones: they are only drawn close by. Much
+/// smaller, and a slow processor spends its time asking for them one by one.
+const PLOT: f32 = 9.0;
+
+fn plot(small: bool) -> f32 {
+    if small { PLOT } else { PATCH }
+}
 
 pub struct GrassPlugin;
 
@@ -106,7 +119,7 @@ fn grow(
     let Some(mesh) = ground.and_then(|g| parts.get(g).ok()).and_then(|m| meshes.get(&m.0)) else {
         return;
     };
-    let patches = grow_on(mesh);
+    let (patches, beds) = grow_on(mesh);
     let material = painted.add(Painted {
         base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, ..default() },
         extension: PaintedLight::new(&area, Kind::Grass),
@@ -123,10 +136,35 @@ fn grow(
             VisibilityRange::abrupt(0.0, 62.0),
         ));
     }
+    let material = painted.add(Painted {
+        base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, ..default() },
+        extension: PaintedLight::new(&area, Kind::Herb),
+    });
+    for ((x, z, small), bed) in beds.into_iter().filter(|(_, bed)| !bed.is_empty()) {
+        commands.spawn((
+            InArea,
+            NotShadowCaster,
+            Mesh3d(meshes.add(bed.mesh())),
+            MeshMaterial3d(material.clone()),
+            Transform::from_translation(Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5) * plot(small)),
+            // They have sunk into the ground by then: `vertex` in painted.wesl.
+            VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, if small { 19.5 } else { 36.0 }) },
+        ));
+    }
 }
 
-fn grow_on(mesh: &Mesh) -> HashMap<(i32, i32), Patch> {
-    let mut patches: HashMap<(i32, i32), Patch> = HashMap::default();
+/// Nothing falls where nothing grew.
+fn smooth_in(cover: f32) -> f32 {
+    ((cover - 0.35) / 0.25).clamp(0.0, 1.0)
+}
+
+type Patches<T> = HashMap<(i32, i32), T>;
+/// Low plants, by plot and by whether they are the small sort.
+type Plots = HashMap<(i32, i32, bool), Herbs>;
+
+fn grow_on(mesh: &Mesh) -> (Patches<Patch>, Plots) {
+    let mut patches: Patches<Patch> = HashMap::default();
+    let mut beds: Plots = HashMap::default();
     let (
         Some(VertexAttributeValues::Float32x3(at)),
         Some(VertexAttributeValues::Float32x3(normals)),
@@ -140,13 +178,20 @@ fn grow_on(mesh: &Mesh) -> HashMap<(i32, i32), Patch> {
     )
     else {
         warn!("the ground has no paint to grow grass from");
-        return patches;
+        return (patches, beds);
     };
     let grass: Vec<f32> = match color {
         VertexAttributeValues::Float32x4(c) => c.iter().map(|c| c[1]).collect(),
         VertexAttributeValues::Unorm8x4(c) => c.iter().map(|c| c[1] as f32 / 255.0).collect(),
         VertexAttributeValues::Unorm16x4(c) => c.iter().map(|c| c[1] as f32 / 65535.0).collect(),
-        _ => return patches,
+        _ => return (patches, beds),
+    };
+    // Rock and trodden path, which is whatever the paint leaves over.
+    let hard: Vec<f32> = match color {
+        VertexAttributeValues::Float32x4(c) => c.iter().map(|c| 1.0 - c[0] - c[1]).collect(),
+        VertexAttributeValues::Unorm8x4(c) => c.iter().map(|c| 1.0 - (c[0] as f32 + c[1] as f32) / 255.0).collect(),
+        VertexAttributeValues::Unorm16x4(c) => c.iter().map(|c| 1.0 - (c[0] as f32 + c[1] as f32) / 65535.0).collect(),
+        _ => return (patches, beds),
     };
     let corners: Vec<usize> = indices.iter().collect();
     for (n, tri) in corners.chunks_exact(3).enumerate() {
@@ -157,7 +202,32 @@ fn grow_on(mesh: &Mesh) -> HashMap<(i32, i32), Patch> {
         }
         let size = (b - a).cross(c - a).length() * 0.5;
         let seed = n as u32 * 64;
-        let want = size * DENSITY * cover + pseudo_rand(seed);
+        let slope = (b - a).cross(c - a).normalize_or(Vec3::Y);
+        let slope = slope * slope.y.signum();
+        let heart = (a + b + c) / 3.0;
+        let bed = Bed::at(heart.x, heart.z, (hard[tri[0]] + hard[tri[1]] + hard[tri[2]]) / 3.0);
+        if slope.y > 0.72 {
+            let mut sow = |each: f32, salt: u32, small: bool, plant: fn(&mut Herbs, Footing, u32)| {
+                let salt = (n as u32).wrapping_mul(512).wrapping_add(salt << 27);
+                for k in 0..(size * each + pseudo_rand(salt)) as u32 {
+                    let s = salt.wrapping_add(k * 3 + 1);
+                    let (mut u, mut v) = (pseudo_rand(s), pseudo_rand(s.wrapping_add(1)));
+                    if u + v > 1.0 {
+                        (u, v) = (1.0 - u, 1.0 - v);
+                    }
+                    let spot = a + (b - a) * u + (c - a) * v;
+                    let key = ((spot.x / plot(small)).floor() as i32, (spot.z / plot(small)).floor() as i32, small);
+                    let middle = Vec3::new(key.0 as f32 + 0.5, 0.0, key.1 as f32 + 0.5) * plot(small);
+                    plant(beds.entry(key).or_default(), Footing { at: spot - middle, up: slope }, s);
+                }
+            };
+            sow(MALLOWS * bed.mallow * cover, 1, false, Herbs::mallow);
+            sow(CHICKWEEDS * bed.chickweed * cover, 2, true, Herbs::chickweed);
+            // Last year's blades: under the tussocks, and between the mallows.
+            let fallen = ((1.0 - cover) * 0.5).max(bed.mallow).max(bed.chickweed * 0.25) + 0.03;
+            sow(STRAWS * fallen * smooth_in(cover), 3, true, Herbs::straw);
+        }
+        let want = size * DENSITY * cover * bed.room() + pseudo_rand(seed);
         for k in 0..want as u32 {
             let s = seed + k * 3 + 1;
             let (mut u, mut v) = (pseudo_rand(s), pseudo_rand(s + 1));
@@ -165,8 +235,6 @@ fn grow_on(mesh: &Mesh) -> HashMap<(i32, i32), Patch> {
                 (u, v) = (1.0 - u, 1.0 - v);
             }
             let spot = a + (b - a) * u + (c - a) * v;
-            let slope = (b - a).cross(c - a).normalize_or(Vec3::Y);
-            let slope = slope * slope.y.signum();
             let normal = Vec3::from(normals[tri[0]]).lerp(Vec3::Y, 0.4).normalize_or(Vec3::Y);
             // Long at the back of the beach, shorter in the meadow.
             let drift = ((spot.x * 0.23).sin() + (spot.z * 0.31 + spot.x * 0.1).sin()) * 0.25 + 0.5;
@@ -176,8 +244,8 @@ fn grow_on(mesh: &Mesh) -> HashMap<(i32, i32), Patch> {
             let tall = 0.15 + 0.20 * drift + edge * (0.18 + 0.42 * tussock);
             let key = ((spot.x / PATCH).floor() as i32, (spot.z / PATCH).floor() as i32);
             let middle = Vec3::new(key.0 as f32 + 0.5, 0.0, key.1 as f32 + 0.5) * PATCH;
-            patches.entry(key).or_default().tuft(spot - middle, slope, normal, s, tall);
+            patches.entry(key).or_default().tuft(spot - middle, slope, normal, s, tall * (0.55 + 0.45 * bed.room()));
         }
     }
-    patches
+    (patches, beds)
 }

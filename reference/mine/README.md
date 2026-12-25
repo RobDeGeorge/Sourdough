@@ -18,5 +18,7 @@ Low winter sun on a frosty morning. Plant names are read off the photographs.
 | `03-mallow-patch.jpg` | mallow leaves close together, cropped close | every leaf tips its own way; lit ones yellow-green, shaded ones blue-green |
 | `04-mallow-frost.jpg` | the same patch, sharpest of the four | light through the leaf; frost thick on rims and ridges, thin in the folds; snapped straw stubs |
 
-For the cove: low leafy plants between the grass and along the path, dead straw
-lying at the foot of the dune grass, and frost or dew at dawn now that there is one.
+Built from these: mallow, chickweed, straw (`src/world/herbs.rs`) and the frost
+that lies from about four until the sun has been up a while (`frosted` in
+`painted.wesl`). Pictures to hold beside them: `scripts/mt photo twinmoon_cove herbs`.
+Not built yet: the long toothed leaves, yellowing leaves, snapped stubs of straw.

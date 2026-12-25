@@ -293,6 +293,11 @@ impl Now {
     }
 
     /// Whether creatures that keep to the dark are about, 0 to 1.
+    /// Frost settles in the small hours, and is gone soon after the sun is up.
+    pub fn frost(&self) -> f32 {
+        between(self.hour, 3.6, 8.1, 1.5)
+    }
+
     pub fn dark(&self) -> f32 {
         between(self.hour, 18.6, 6.0, 0.7)
     }

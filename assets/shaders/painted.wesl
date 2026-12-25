@@ -9,7 +9,7 @@ import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
 import super::air::{air, sky_light, window_light, sky_at, through_air, unsteady, hash2, noise2, fbm2, walls2};
 
 struct Surface {
-    kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark, 10 burning wood, 11 coals, 12 driftwood. y: sway in metres. z: water level. w: 1 for the glass of lamps lit at dusk
+    kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark, 10 burning wood, 11 coals, 12 driftwood, 13 low plants. y: sway in metres. z: water level. w: 1 for the glass of lamps lit at dusk
     sand: vec4<f32>,
     wet: vec4<f32>,
     grass: vec4<f32>,
@@ -117,6 +117,11 @@ fn vertex(raw: Vertex) -> VertexOutput {
                 // Blades shrink into the ground before the eye can miss them.
                 let far = distance(p.xz, view.world_position.xz);
                 out.world_position.y -= v.color.b * smoothstep(30.0, 52.0, far);
+            }
+            if surface.kind.x == 13.0 {
+                let far = distance(out.world_position.xyz, view.world_position.xyz);
+                let gone = select(vec2<f32>(9.0, 13.0), vec2<f32>(20.0, 27.0), v.color.b < 0.4);
+                out.world_position.y -= 0.16 * smoothstep(gone.x, gone.y, far);
             }
             out.world_position.x += push;
             out.world_position.z += push * 0.35;
@@ -404,6 +409,20 @@ fn hash_step(x: f32) -> f32 {
     return mix(a, b, smoothstep(0.82, 1.0, fract(x)));
 }
 
+// Frost lies on what looks up at the sky, in grains when seen from close by.
+// Sunlit sides lose it first.
+fn frosted(c: vec3<f32>, p: vec3<f32>, n: vec3<f32>, thick: f32) -> vec3<f32> {
+    let cold = air.moon_color.w;
+    if cold <= 0.0 { return c; }
+    let near = 1.0 - smoothstep(0.8, 3.5, distance(p, view.world_position.xyz));
+    let lie = p.xz + p.y * vec2<f32>(0.6, -0.8);
+    let grains = 0.35 + 0.65 * smoothstep(-0.10, 0.22, noise2(lie * 620.0) + noise2(lie * 270.0) * 0.6 + noise2(lie * 45.0) * 0.5 + thick * 0.18 - 0.1);
+    let sun = smoothstep(0.02, 0.12, air.sun.y) * max(dot(n, air.sun.xyz), 0.0);
+    let left = clamp(cold * 1.3 - sun * 0.9 - 0.15, 0.0, 1.0);
+    let patches = 0.75 + 0.5 * noise2(p.xz * 1.3);
+    return mix(c, vec3<f32>(0.60, 0.68, 0.78), clamp(left * thick * patches * mix(0.62, grains, near), 0.0, 0.85));
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr = pbr_input_from_standard_material(in, is_front);
@@ -422,7 +441,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 amounts = vec4<f32>(0.0, moss, 1.0 - moss, 1.0);
             }
             let g = ground_at(amounts, p, up);
-            pbr.material.base_color = vec4<f32>(g.color, 1.0);
+            pbr.material.base_color = vec4<f32>(frosted(g.color, p, up, amounts.g * 0.30 * (1.0 - g.wet)), 1.0);
             pbr.material.perceptual_roughness = g.rough;
             pbr.material.reflectance = vec3<f32>(0.15);
             wet_shine = g.wet * 0.75;
@@ -440,10 +459,38 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let c = straw * mix(0.80, 1.75, in.color.r * in.color.r) * (0.75 + in.color.g * 0.5)
                 // Sheathed and shaded where it leaves the ground.
                 * mix(0.38, 1.0, smoothstep(0.02, 0.24, in.color.r));
-            pbr.material.base_color = vec4<f32>(c, 1.0);
+            pbr.material.base_color = vec4<f32>(frosted(c, p, pbr.N, 0.25 + 0.6 * in.color.r), 1.0);
             pbr.material.perceptual_roughness = 0.95;
             pbr.material.reflectance = vec3<f32>(0.1);
             open = vec3<f32>(0.55 + 0.45 * in.color.r);
+        } else if surface.kind.x == 13.0 {
+            var c = vec3<f32>(0.0);
+            var rime = 0.5;
+            let own = in.color.g;
+            @if(VERTEX_UVS_A) {
+                let vein = 1.0 - smoothstep(0.03, 0.11, in.uv.x);
+                if in.color.b < 0.12 {
+                    // Mallow: blue-green, yellower where it is young, veins pale.
+                    c = mix(vec3<f32>(0.026, 0.066, 0.036), vec3<f32>(0.085, 0.135, 0.030), smoothstep(0.62, 1.0, own));
+                    c *= 0.80 + 0.35 * smoothstep(0.0, 0.7, in.uv.x) + 0.3 * noise2(p.xz * 60.0);
+                    c = mix(c, vec3<f32>(0.090, 0.125, 0.055), vein * 0.5);
+                    // The stalk's purple bleeds a little way into the leaf.
+                    c = mix(c, vec3<f32>(0.085, 0.040, 0.050), 1.0 - smoothstep(0.02, 0.12, in.uv.y));
+                    rime = 0.35 + 0.75 * smoothstep(0.74, 0.98, in.uv.y) + 0.35 * smoothstep(0.35, 0.8, in.uv.x) - vein * 0.4;
+                } else if in.color.b < 0.4 {
+                    c = mix(vec3<f32>(0.095, 0.045, 0.055), vec3<f32>(0.085, 0.095, 0.045), 0.25 + in.uv.y * 0.6);
+                } else if in.color.b < 0.8 {
+                    c = mix(vec3<f32>(0.048, 0.115, 0.038), vec3<f32>(0.095, 0.165, 0.050), own) * (1.0 - 0.22 * vein);
+                    rime = 0.25 + 0.7 * smoothstep(0.55, 1.0, in.uv.x);
+                } else {
+                    c = mix(vec3<f32>(0.20, 0.160, 0.085), vec3<f32>(0.50, 0.43, 0.275), own) * (0.45 + 0.55 * in.color.r);
+                    rime = 0.45;
+                }
+            }
+            pbr.material.base_color = vec4<f32>(frosted(c, p, pbr.N, rime), 1.0);
+            pbr.material.perceptual_roughness = 0.6;
+            pbr.material.reflectance = vec3<f32>(0.3);
+            open = vec3<f32>(0.35 + 0.65 * in.color.r);
         } else if surface.kind.x != 9.0 {
             // Baked by blender/lib/shade.py: how much sky a built thing sees here.
             open = open * in.color.a;
@@ -672,7 +719,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         out.color = pbr.material.base_color;
     } else {
         var left = 1.0;
-        if surface.near[0].w > 0.0 && surface.kind.x != 2.0 && surface.kind.x != 3.0 && distance(p, view.world_position.xyz) < 17.0 {
+        if surface.near[0].w > 0.0 && surface.kind.x != 2.0 && surface.kind.x != 3.0 && surface.kind.x != 13.0 && distance(p, view.world_position.xyz) < 17.0 {
             left = beside_things(p, pbr.N);
         }
         open *= left;
@@ -688,6 +735,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // Light comes through leaves from behind.
             let through = pow(max(dot(-pbr.V, air.moon.xyz), 0.0), 3.0);
             fill += air.moon_color.rgb * through * 0.35;
+        }
+        @if(VERTEX_COLORS) {
+            if surface.kind.x == 13.0 && in.color.b < 0.8 {
+                // Lit from the far side, a leaf glows yellow-green.
+                let far_side = max(-dot(pbr.N, air.moon.xyz) * sign(dot(pbr.N, pbr.V)), 0.0);
+                fill += air.moon_color.rgb * vec3<f32>(1.5, 1.25, 0.35) * far_side * 0.45 * in.color.r;
+            }
         }
         out.color = vec4<f32>(out.color.rgb + body * fill * open, out.color.a);
         // A thin bright outline where a surface turns away towards the sky.

@@ -34,7 +34,8 @@ of each there is, 0 to 1. Multiply those to say where things may go:
 
 Kinds: `boulder pebble slab pine bush driftwood stick`, all made in
 `blender/lib/scenery.py`. Grass is not scattered: the game grows it wherever
-the ground is grass.
+the ground is grass, with beds of mallow and chickweed in it and straw under it
+(`src/world/herbs.rs`). They like the edges of paths and rock.
 
 `land.forest(700, where, clump=0.45, outside=60)` covers the far hills, which
 nobody can walk to, with rough trees in one mesh. Call it when `land.near` is false.

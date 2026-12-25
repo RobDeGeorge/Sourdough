@@ -34,6 +34,7 @@ area and drives the web build in a real browser. Look at the pictures in
 | `src/world/water.rs`, `ripples.rs` | the sea; a wave simulation around the player |
 | `src/world/smoke.rs`, `fire.rs`, `wind.rs` | smoke, sparks, spray, flames, and the wind that moves them |
 | `src/world/day.rs` | the clock: what every hour looks like, sun, moons, when lamps burn |
+| `src/world/grass.rs`, `herbs.rs` | grass, mallow, chickweed and straw, grown on the ground when an area is built |
 | `src/world/merge.rs` | small fixed things drawn as one |
 | `src/world/lights.rs` | moon, camp fire, beacon; lamps that stay put are lit in `painted.wesl` |
 | `src/world/loose.rs` | things to push, carry, throw and float |
@@ -46,7 +47,7 @@ area and drives the web build in a real browser. Look at the pictures in
 | `src/world/hearing.rs` | what can be heard here; `web/sound.js` makes the sounds |
 | `src/world/people.rs`, `birds.rs` | people breathing, blinking, looking at you; gulls |
 | `src/world/hanging.rs` | lanterns that swing in the wind |
-| `src/world/` | also scene, collision, lights, sky, grass |
+| `src/world/` | also scene, collision, lights, sky |
 | `src/player/input.rs` | keys and mouse into `PlayerIntent` |
 | `src/player/motion.rs` | how a body moves through solid things, with tests |
 | `src/player/camera.rs` | the view |

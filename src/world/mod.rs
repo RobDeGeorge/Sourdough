@@ -11,6 +11,7 @@ mod fire;
 mod footprints;
 mod geometry;
 mod grass;
+mod herbs;
 mod hearing;
 mod lights;
 mod loose;

@@ -1,0 +1,276 @@
+//! Low plants under and between the grass, from the owner's photographs in
+//! `reference/mine/frosty-yard`: mallow lying flat on its stalks, mats of
+//! chickweed, and dead straw. Grown like the grass, so nothing to download.
+//!
+//! Every point says what it is in its colour. Red: how high it stands in the
+//! plant. Green: this leaf's own shade. Blue: 0 mallow, 0.25 stalk, 0.5
+//! chickweed, 1 straw. Alpha: how far wind moves it. Its uv is how far out from
+//! the nearest vein, and how far out along the leaf.
+
+use std::f32::consts::TAU;
+
+use bevy::asset::RenderAssetUsages;
+use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::prelude::*;
+
+use super::pseudo_rand;
+
+const STALK: f32 = 0.25;
+const CHICKWEED: f32 = 0.5;
+const STRAW: f32 = 1.0;
+
+/// Veins in a mallow leaf, and steps round the rim from one to the next.
+const VEINS: usize = 7;
+const STEPS: usize = 6;
+
+/// Smooth noise from 0 to 1, the same every time.
+fn patchy(x: f32, z: f32, seed: u32) -> f32 {
+    let (fx, fz) = (x.floor(), z.floor());
+    let at = |i: f32, j: f32| {
+        pseudo_rand((i as i32 as u32).wrapping_mul(73_856_093) ^ (j as i32 as u32).wrapping_mul(19_349_663) ^ seed)
+    };
+    let ease = |t: f32| t * t * (3.0 - 2.0 * t);
+    let (u, v) = (ease(x - fx), ease(z - fz));
+    let near = at(fx, fz).lerp(at(fx + 1.0, fz), u);
+    let far = at(fx, fz + 1.0).lerp(at(fx + 1.0, fz + 1.0), u);
+    near.lerp(far, v)
+}
+
+fn rise(from: f32, to: f32, x: f32) -> f32 {
+    ((x - from) / (to - from)).clamp(0.0, 1.0)
+}
+
+/// What grows low at a place, 0 to 1 each.
+#[derive(Clone, Copy, Default)]
+pub struct Bed {
+    pub mallow: f32,
+    pub chickweed: f32,
+}
+
+impl Bed {
+    /// `beside` is how much path or rock there is: mallow likes trodden edges.
+    pub fn at(x: f32, z: f32, beside: f32) -> Self {
+        let edge = rise(0.02, 0.2, beside) * 0.16;
+        Self {
+            mallow: rise(0.69, 0.82, patchy(x / 2.9, z / 2.9, 11) + edge),
+            chickweed: rise(0.73, 0.82, patchy(x / 2.2 + 40.0, z / 2.2, 23) + edge * 0.6),
+        }
+    }
+
+    /// How much of the grass still finds room.
+    pub fn room(self) -> f32 {
+        1.0 - 0.85 * self.mallow.max(self.chickweed)
+    }
+}
+
+/// The ground under a plant: lay things on it, not on a level plane.
+#[derive(Clone, Copy)]
+pub struct Footing {
+    pub at: Vec3,
+    pub up: Vec3,
+}
+
+impl Footing {
+    fn on(&self, x: f32, z: f32, above: f32) -> Vec3 {
+        self.at + Vec3::new(x, above - (x * self.up.x + z * self.up.z) / self.up.y.max(0.3), z)
+    }
+}
+
+#[derive(Default)]
+pub struct Herbs {
+    positions: Vec<[f32; 3]>,
+    normals: Vec<[f32; 3]>,
+    colors: Vec<[f32; 4]>,
+    uvs: Vec<[f32; 2]>,
+    indices: Vec<u32>,
+}
+
+impl Herbs {
+    pub fn is_empty(&self) -> bool {
+        self.indices.is_empty()
+    }
+
+    fn point(&mut self, at: Vec3, color: [f32; 4], uv: [f32; 2]) {
+        self.positions.push(at.to_array());
+        self.normals.push([0.0; 3]);
+        self.colors.push(color);
+        self.uvs.push(uv);
+    }
+
+    fn face(&mut self, corners: [u32; 3]) {
+        let [a, b, c] = corners.map(|i| Vec3::from(self.positions[i as usize]));
+        let mut n = (b - a).cross(c - a);
+        let mut corners = corners;
+        if n.y < 0.0 {
+            n = -n;
+            corners.swap(1, 2);
+        }
+        for i in corners {
+            let sum = &mut self.normals[i as usize];
+            *sum = (Vec3::from(*sum) + n).to_array();
+        }
+        self.indices.extend(corners);
+    }
+
+    /// Stalks run out flat from one middle, each holding up a round leaf
+    /// pleated like a fan, and every leaf is tipped its own way.
+    pub fn mallow(&mut self, foot: Footing, seed: u32) {
+        let r = |i: u32| pseudo_rand(seed.wrapping_mul(131).wrapping_add(i));
+        let leaves = 7 + (r(0) * 7.0) as u32;
+        let size = 0.75 + 0.5 * r(1);
+        for leaf in 0..leaves {
+            let k = 10 + leaf * 8;
+            let out = leaf as f32 / leaves as f32;
+            // Young ones stand up in the middle, old ones lie furthest out.
+            let turn = leaf as f32 * 2.4 + r(k) * 0.8;
+            let reach = size * (0.04 + 0.23 * out.sqrt() * (0.75 + 0.5 * r(k + 1)));
+            let wide = size * (0.040 + 0.052 * out * (0.6 + 0.8 * r(k + 2)));
+            let above = size * (0.085 - 0.045 * out + 0.03 * r(k + 3));
+            let way = Vec3::new(turn.cos(), 0.0, turn.sin());
+            let middle = foot.on(way.x * reach, way.z * reach, above);
+            let tip = Vec3::new(r(k + 4) - 0.5, 0.0, r(k + 5) - 0.5) * 0.75 + way * 0.2;
+            let up = (foot.up.lerp(Vec3::Y, 0.3) + tip).normalize_or(Vec3::Y);
+            self.stalk(foot.on(0.0, 0.0, 0.012), middle, r(k + 6));
+            self.fan(middle, up, way, wide, r(k + 6), 0.35 + 0.65 * above / 0.115);
+        }
+    }
+
+    fn stalk(&mut self, from: Vec3, to: Vec3, shade: f32) {
+        let across = (to - from).cross(Vec3::Y).normalize_or(Vec3::X) * 0.0024;
+        let bend = (from + to) * 0.5 - Vec3::Y * (to.y - from.y) * 0.22;
+        let first = self.positions.len() as u32;
+        for (at, t) in [(from, 0.0), (bend, 0.5), (to, 1.0)] {
+            for side in [-1.0, 1.0] {
+                self.point(at + across * side, [t, shade, STALK, 0.0], [side.abs(), t]);
+            }
+        }
+        for i in [0, 2] {
+            self.face([first + i, first + i + 1, first + i + 2]);
+            self.face([first + i + 1, first + i + 3, first + i + 2]);
+        }
+    }
+
+    fn fan(&mut self, middle: Vec3, up: Vec3, way: Vec3, wide: f32, shade: f32, high: f32) {
+        let ahead = (way - up * way.dot(up)).normalize_or(Vec3::X);
+        let across = up.cross(ahead);
+        let first = self.positions.len() as u32;
+        let wind = 0.012;
+        self.point(middle, [high, shade, 0.0, 0.0], [0.0, 0.0]);
+        let steps = VEINS * STEPS;
+        for i in 0..=steps {
+            // The notch where the stalk comes in stays open.
+            let angle = (i as f32 / steps as f32 - 0.5) * (TAU - 0.5);
+            let beat = (i % STEPS) as f32 / STEPS as f32;
+            // 1 on a vein, 0 in the fold between two.
+            let vein = (beat * 2.0 - 1.0).abs();
+            let tooth = if i % 2 == 1 { 0.93 } else { 1.0 };
+            let long = wide * tooth * (0.90 + 0.10 * (1.0 - (1.0 - vein).powi(2)));
+            // Between the veins the leaf stands up, and the rim turns down.
+            let lift = wide * (0.17 * (1.0 - vein) - 0.05 + 0.09 * (angle * 1.5 + shade * 9.0).sin());
+            let at = middle + (ahead * angle.cos() + across * angle.sin()) * long + up * lift;
+            self.point(at, [high, shade, 0.0, wind], [1.0 - vein, 1.0]);
+            if i > 0 {
+                self.face([first, first + i as u32, first + i as u32 + 1]);
+            }
+        }
+    }
+
+    /// One sprig: pairs of small pointed leaves, each pair across the last.
+    pub fn chickweed(&mut self, foot: Footing, seed: u32) {
+        let r = |i: u32| pseudo_rand(seed.wrapping_mul(97).wrapping_add(i));
+        let high = 0.022 + 0.045 * r(0);
+        let turn = r(1) * TAU;
+        for pair in 0..2 {
+            let small = 1.0 - 0.35 * pair as f32;
+            for side in 0..2 {
+                let k = 4 + pair * 8 + side * 4;
+                let angle = turn + pair as f32 * TAU / 4.0 + side as f32 * TAU / 2.0 + (r(k) - 0.5) * 0.5;
+                let way = Vec3::new(angle.cos(), 0.0, angle.sin());
+                let across = Vec3::new(-way.z, 0.0, way.x);
+                let long = (0.025 + 0.017 * r(k + 1)) * small;
+                let wide = long * 0.40;
+                let from = foot.on(way.x * 0.003, way.z * 0.003, high + pair as f32 * 0.008);
+                let climb = Vec3::Y * long * (0.35 + 0.35 * pair as f32 - 0.7 * r(k + 2));
+                let tone = [0.3 + 0.7 * (high / 0.067), r(k + 3), CHICKWEED, 0.006];
+                let first = self.positions.len() as u32;
+                self.point(from, tone, [0.0, 0.0]);
+                let waist = from + way * long * 0.45 + climb * 0.6;
+                self.point(waist + across * wide + Vec3::Y * wide * 0.45, tone, [1.0, 0.45]);
+                self.point(waist - across * wide + Vec3::Y * wide * 0.45, tone, [1.0, 0.45]);
+                self.point(from + way * long + climb * 0.7, tone, [0.0, 1.0]);
+                self.face([first, first + 1, first + 3]);
+                self.face([first, first + 3, first + 2]);
+            }
+        }
+    }
+
+    /// A dead blade lying on the ground, any way it fell.
+    pub fn straw(&mut self, foot: Footing, seed: u32) {
+        let r = |i: u32| pseudo_rand(seed.wrapping_mul(61).wrapping_add(i));
+        let turn = r(0) * TAU;
+        let long = 0.10 + 0.20 * r(1);
+        let curl = (r(2) - 0.5) * 2.4;
+        let first = self.positions.len() as u32;
+        let mut at = Vec2::ZERO;
+        for joint in 0..4 {
+            let t = joint as f32 / 3.0;
+            let angle = turn + curl * t;
+            let way = Vec2::from_angle(angle);
+            if joint > 0 {
+                at += way * long / 3.0;
+            }
+            let above = 0.006 + 0.045 * r(3) * (t * 3.0 + r(4) * 6.0).sin().abs();
+            let wide = (0.0017 + 0.0019 * r(5)) * if joint == 3 { 0.3 } else { 1.0 };
+            for side in [-1.0, 1.0] {
+                let edge = at + way.perp() * wide * side;
+                self.point(foot.on(edge.x, edge.y, above), [0.3 + 0.7 * r(3), r(6), STRAW, 0.0], [1.0, t]);
+            }
+            if joint > 0 {
+                let i = first + (joint - 1) * 2;
+                self.face([i, i + 1, i + 2]);
+                self.face([i + 1, i + 3, i + 2]);
+            }
+        }
+    }
+
+    pub fn mesh(self) -> Mesh {
+        let normals: Vec<[f32; 3]> =
+            self.normals.iter().map(|n| Vec3::from(*n).normalize_or(Vec3::Y).to_array()).collect();
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs)
+            .with_inserted_indices(Indices::U32(self.indices))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plants_are_whole_and_lie_low() {
+        for seed in 0..60 {
+            let foot = Footing { at: Vec3::new(1.0, 2.0, 3.0), up: Vec3::new(0.3, 0.9, 0.1).normalize() };
+            let mut herbs = Herbs::default();
+            herbs.mallow(foot, seed);
+            herbs.chickweed(foot, seed);
+            herbs.straw(foot, seed);
+            let points = herbs.positions.len();
+            assert!(herbs.indices.iter().all(|i| (*i as usize) < points));
+            for (p, n) in herbs.positions.iter().zip(&herbs.normals) {
+                let from = Vec3::from(*p) - foot.at;
+                assert!(from.is_finite() && Vec3::from(*n).is_finite());
+                assert!(from.dot(foot.up) < 0.35 && from.length() < 0.7, "{from}");
+            }
+        }
+    }
+
+    #[test]
+    fn beds_leave_most_ground_to_the_grass() {
+        let spots = (0..10_000).map(|i| Bed::at((i % 100) as f32 * 0.7, (i / 100) as f32 * 0.7, 0.0));
+        let taken = spots.filter(|b| b.mallow.max(b.chickweed) > 0.3).count();
+        assert!((400..3500).contains(&taken), "{taken} of 10000");
+    }
+}

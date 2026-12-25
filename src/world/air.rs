@@ -17,6 +17,7 @@ pub struct Air {
     pub sky: [Vec4; 5],
     /// Towards the sun, or by night the bigger moon: whichever lights the world.
     pub moon: Vec4,
+    /// Its colour, then how much frost lies about.
     pub moon_color: Vec4,
     /// Towards the sun, then how lopsided it makes the sky.
     pub sun: Vec4,
@@ -105,7 +106,7 @@ impl Air {
         Self {
             sky: [sky.horizon, sky.low, sky.mid, sky.zenith, sky.sunset].map(|c| c.extend(1.0)),
             moon: now.light.extend(0.0),
-            moon_color: (sky.light * now.lux / look.moon_lux).extend(1.0),
+            moon_color: (sky.light * now.lux / look.moon_lux).extend(now.frost()),
             sun: now.sun.extend(sky.lopsided),
             hour: Vec4::new(if now.hour < 12.0 { -1.0 } else { 1.0 }, sky.sea, lit, now.sun_disc()),
             ground: sky.bounce.extend(sky.sky_light),

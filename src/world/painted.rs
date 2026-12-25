@@ -78,6 +78,8 @@ pub enum Kind {
     Coals,
     /// Wood the sea has had: grey, split along the grain.
     Drift,
+    /// Low plants and straw: `herbs.rs`.
+    Herb,
 }
 
 impl PaintedLight {
@@ -97,6 +99,7 @@ impl PaintedLight {
             Kind::Char => (10.0, 0.0),
             Kind::Coals => (11.0, 0.0),
             Kind::Drift => (12.0, 0.0),
+            Kind::Herb => (13.0, look.wind),
         };
         let c = |v: [f32; 3]| Vec3::from(v).extend(1.0);
         Self {
