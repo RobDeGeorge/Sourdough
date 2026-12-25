@@ -226,3 +226,45 @@ def rowboat_mesh(planks, timber, iron, length=3.7, beam=1.42, depth=0.56, strake
         lock = hull(0.52, 1)
         bar((lock.x * side, lock.y, lock.z), (lock.x * side, lock.y, lock.z + 0.10), 0.03, 0.03, 2, up=Vector((0, 1, 0)))
     return finish(name, bm, [planks, timber, iron], 40)
+
+
+def log_seat_mesh(bark, wood, length=1.7, radius=0.23):
+    """Half a log, flat side up, on two short rounds."""
+    name = "Own_LogSeat"
+    if name in bpy.data.meshes:
+        return bpy.data.meshes[name]
+    bm = bmesh.new()
+
+    def round_log(a, b, r, flat=None, sides=14):
+        a, b = Vector(a), Vector(b)
+        way = (b - a).normalized()
+        side = way.cross(Vector((0, 0, 1)) if abs(way.z) < 0.9 else Vector((1, 0, 0))).normalized()
+        top = side.cross(way)
+        rings = []
+        for i in range(5):
+            p = a.lerp(b, i / 4)
+            ring = []
+            for k in range(sides):
+                t = 2 * math.pi * k / sides
+                rr = r * (1 + 0.05 * math.sin(k * 2.3 + i * 1.7))
+                x, z = math.cos(t) * rr, math.sin(t) * rr
+                if flat is not None:
+                    z = min(z, flat * r)
+                ring.append(bm.verts.new(p + side * x + top * z))
+            rings.append(ring)
+        for i, (r0, r1) in enumerate(zip(rings, rings[1:])):
+            for k in range(sides):
+                n = (k + 1) % sides
+                f = bm.faces.new((r0[k], r0[n], r1[n], r1[k]))
+                cut = flat is not None and abs((r0[k].co - a).dot(top) - flat * r) < 0.004 and abs((r0[n].co - a).dot(top) - flat * r) < 0.004
+                f.material_index = 1 if cut else 0
+                _uv(bm, f, ((k * 0.09, i * 0.25), (k * 0.09 + 0.09, i * 0.25), (k * 0.09 + 0.09, i * 0.25 + 0.25), (k * 0.09, i * 0.25 + 0.25)))
+        for ring in (rings[0], rings[-1]):
+            f = bm.faces.new(ring)
+            f.material_index = 1
+            _uv(bm, f, [((v.co - a).dot(side), (v.co - a).dot(top)) for v in ring])
+
+    round_log((-length / 2, 0, 0.36), (length / 2, 0, 0.36), radius, flat=0.35)
+    for x in (-length * 0.30, length * 0.30):
+        round_log((x, -0.26, 0.09), (x, 0.26, 0.09), 0.13)
+    return finish(name, bm, [bark, wood], 40)

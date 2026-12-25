@@ -130,7 +130,7 @@
    "name": "path_lantern_1",
    "pos": [
     -2.0478,
-    1.7131,
+    1.7188,
     0.9619
    ],
    "color": [
@@ -146,7 +146,7 @@
    "name": "path_lantern_2",
    "pos": [
     2.3899,
-    2.2628,
+    2.2815,
     2.6452
    ],
    "color": [
@@ -162,7 +162,7 @@
    "name": "path_lantern_3",
    "pos": [
     3.3716,
-    3.573,
+    3.5681,
     7.0911
    ],
    "color": [
@@ -178,7 +178,7 @@
    "name": "path_lantern_4",
    "pos": [
     6.6359,
-    3.9557,
+    4.0026,
     10.6666
    ],
    "color": [
@@ -194,7 +194,7 @@
    "name": "path_lantern_5",
    "pos": [
     6.1188,
-    5.0782,
+    5.2775,
     15.3168
    ],
    "color": [
@@ -352,10 +352,10 @@
   "Path_Lantern_6_Bulb": {
    "shape": "none"
   },
-  "Hearth_WoodenBench_1": {
+  "Hearth_LogSeat_1": {
    "shape": "hull"
   },
-  "Hearth_WoodenBench_2": {
+  "Hearth_LogSeat_2": {
    "shape": "hull"
   },
   "Porch_VisitorLogbook": {

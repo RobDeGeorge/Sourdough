@@ -190,6 +190,11 @@ class Land:
         self.z = mix(self.z, extra[..., 0], cut)
         self.path_weight = np.maximum(self.path_weight, np.clip(1 - dist / width, 0, 1) * worn)
 
+    def bare(self, at, radius):
+        """Trodden earth: no grass comes up through steps and floors."""
+        d = self.along_xy(*at) + self.noise(2.0, 2, 57) * 0.3
+        self.path_weight = np.maximum(self.path_weight, 1 - smooth(radius * 0.8, radius * 1.15, d))
+
     # --- what the ground is made of
 
     def slope(self):

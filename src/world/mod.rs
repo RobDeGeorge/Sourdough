@@ -3,6 +3,7 @@
 mod air;
 mod beam;
 mod collision;
+mod fire;
 mod geometry;
 mod grass;
 mod lights;
@@ -18,6 +19,7 @@ impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             beam::BeamPlugin,
+            fire::FirePlugin,
             geometry::GeometryPlugin,
             grass::GrassPlugin,
             lights::LightsPlugin,
