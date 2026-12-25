@@ -75,7 +75,8 @@ fn sky_at(dir: vec3<f32>) -> vec3<f32> {
 // Light a surface gets from everywhere but the lamps and the moon.
 fn sky_light(n: vec3<f32>) -> vec3<f32> {
     let up = n.y * 0.5 + 0.5;
-    let above = mix(air.sky[1].rgb, air.sky[2].rgb, 0.5) * 1.25;
+    // Whatever the moon does not reach still has the whole blue dome over it.
+    let above = mix(air.sky[1].rgb, air.sky[2].rgb, 0.5) * 1.25 + air.sky[2].rgb * 1.5;
     var c = mix(air.ground.rgb, above, up);
     // The bright horizon out to sea reaches whatever faces it.
     c += air.sky[0].rgb * 0.55 * pow(clamp(-n.z * 0.6 + 0.4, 0.0, 1.0), 2.0) * (1.0 - abs(n.y) * 0.5);

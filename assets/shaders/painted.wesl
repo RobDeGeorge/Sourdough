@@ -200,8 +200,18 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
         let mid_far = 1.0 - smoothstep(18.0, 45.0, dist);
         let lumps = noise2(q * 1.9) * 0.5 + noise2(q2 * 3.7) * 0.3;
         let grit = noise2(q * 14.0) + noise2(q2 * 23.0) * 0.6;
+        let closer_rock = 1.0 - smoothstep(2.5, 9.0, dist);
         relief += rocky * mid_far * lumps * 0.05 + rocky * close * grit * 0.006;
         c *= 1.0 + rocky * (lumps * 0.20 * mid_far + grit * 0.10 * close);
+        if closer_rock > 0.0 {
+            // Within a few steps: crystals, pits, and hairlines that never opened.
+            let speck = noise2(q * 52.0) + noise2(q2 * 91.0) * 0.7;
+            let pit = smoothstep(0.45, 0.8, noise2(q2 * 31.0 + 5.0));
+            let w = q * 1.7 + vec2<f32>(noise2(q * 3.1), noise2(q2 * 3.7)) * 0.38;
+            let hair = (1.0 - smoothstep(0.006, 0.030, walls2(w))) * smoothstep(-0.05, 0.35, noise2(q * 1.1 + 7.0));
+            c *= 1.0 + rocky * closer_rock * (speck * 0.13 - pit * 0.22 - hair * 0.42);
+            relief += rocky * closer_rock * (speck * 0.0007 - pit * 0.0025 - hair * 0.004);
+        }
         if surface.kind.x == 1.0 {
             // A cliff is a stack of beds, each split into blocks.
             let b = blocks(p, facet, lumps * 0.05 + noise2(q * 6.0) * 0.012);

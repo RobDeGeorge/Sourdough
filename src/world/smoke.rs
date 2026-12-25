@@ -37,6 +37,7 @@ enum Kind {
     Smoke,
     Spark,
     Drop,
+    Fly,
 }
 
 #[derive(Clone, Copy)]
@@ -52,6 +53,26 @@ struct Bit {
     seed: u32,
 }
 
+/// A firefly. Dark most of the time; every few seconds it climbs and glows.
+struct Fly {
+    at: Vec3,
+    vel: Vec3,
+    /// The middle of its patch, and how far it strays.
+    home: Vec3,
+    stray: f32,
+    ground: f32,
+    /// Seconds into its round, and how long a round is.
+    beat: f32,
+    round: f32,
+    seed: u32,
+}
+
+/// How brightly it glows, by seconds into the round.
+fn glow(beat: f32) -> f32 {
+    let up = (beat / 0.35).clamp(0.0, 1.0);
+    up * up * (1.0 - ((beat - 0.45) / 1.1).clamp(0.0, 1.0)).powi(2)
+}
+
 struct Fire {
     at: Vec3,
     sparks: f32,
@@ -63,6 +84,7 @@ struct Fire {
 struct Airborne {
     bits: Vec<Bit>,
     fires: Vec<Fire>,
+    flies: Vec<Fly>,
     mesh: Handle<Mesh>,
     count: u32,
     frame: u32,
@@ -79,7 +101,7 @@ impl Plugin for SmokePlugin {
         app.init_resource::<Airborne>()
             .add_plugins(MaterialPlugin::<SmokeMaterial>::default())
             .add_systems(OnEnter(AppState::Building), clear_air)
-            .add_systems(Update, (splash, shower, drift, deflect, draw).chain());
+            .add_systems(Update, (splash, shower, drift, deflect, flit, draw).chain());
     }
 }
 
@@ -98,6 +120,26 @@ fn clear_air(
         .filter(|l| l.embers > 0)
         .map(|l| Fire { at: l.pos.into(), sparks: l.embers as f32 * 0.35, next_smoke: 0.0, next_spark: 0.0 })
         .collect();
+    air.flies.clear();
+    if let Some(def) = area.def.fireflies.as_ref().filter(|d| !d.around.is_empty()) {
+        for i in 0..def.count as u32 {
+            let r = |k: u32| pseudo_rand(i * 31 + k + 5000);
+            let [x, z, stray] = def.around[i as usize % def.around.len()];
+            let turn = r(0) * std::f32::consts::TAU;
+            let home = Vec3::new(x, 0.0, z);
+            let round = 4.5 + 3.0 * r(2);
+            air.flies.push(Fly {
+                at: home + Vec3::new(turn.cos(), 0.0, turn.sin()) * stray * r(1).sqrt(),
+                vel: Vec3::ZERO,
+                home,
+                stray,
+                ground: f32::NAN,
+                beat: r(3) * round,
+                round,
+                seed: i * 53 + 7,
+            });
+        }
+    }
     let look = &area.def.look;
     let dusk = Vec3::from(look.low_sky) * 0.6 + Vec3::from(look.mid_sky) * 0.4 + Vec3::from(look.horizon) * 0.12;
     // Wood smoke is grey; it only borrows the colour of the evening.
@@ -211,7 +253,7 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, mut air: ResMut<Airborne>) {
         let (lift, drag, cooling) = match b.kind {
             Kind::Smoke => (1.9 * b.heat, 1.1 / (1.0 + b.size), 0.42),
             Kind::Spark => (3.4 * b.heat - 0.9, 1.5, 0.55),
-            Kind::Drop => (-9.8, 0.25, 0.0),
+            Kind::Drop | Kind::Fly => (-9.8, 0.25, 0.0),
         };
         b.vel.y += lift * dt;
         b.vel += (around - b.vel) * (1.0 - (-drag * dt).exp());
@@ -252,6 +294,48 @@ fn deflect(mut air: ResMut<Airborne>, space: SpatialQuery) {
     }
 }
 
+fn flit(
+    time: Res<Time>,
+    mut air: ResMut<Airborne>,
+    space: SpatialQuery,
+    eye: Query<&Transform, With<PlayerCamera>>,
+    state: Res<State<AppState>>,
+) {
+    if *state.get() != AppState::Playing {
+        return;
+    }
+    let Ok(eye) = eye.single() else { return };
+    let (dt, t) = (time.delta_secs().min(0.05), time.elapsed_secs_wrapped());
+    let frame = air.frame;
+    let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
+    for (i, f) in air.flies.iter_mut().enumerate() {
+        // Mind the ground, a few of them each frame.
+        if f.ground.is_nan() || (frame as usize + i).is_multiple_of(40) {
+            let from = f.at.with_y(if f.ground.is_nan() { 40.0 } else { f.at.y + 1.0 });
+            f.ground = space.cast_ray(from, Dir3::NEG_Y, 80.0, true, &filter).map_or(f.at.y - 1.0, |h| from.y - h.distance);
+            if f.at.y < f.ground {
+                f.at.y = f.ground + 0.4 + pseudo_rand(f.seed);
+            }
+        }
+        f.beat += dt;
+        if f.beat > f.round {
+            f.beat -= f.round;
+        }
+        let s = f.seed as f32;
+        let wander = Vec3::new((t * 0.71 + s).sin() + (t * 0.29 + s * 1.7).sin(), 0.0, (t * 0.63 + s * 2.3).cos() + (t * 0.37 + s * 0.9).sin()) * 0.35;
+        let off = f.at - f.home;
+        let back = -off.with_y(0.0) * (off.xz().length() / f.stray - 0.9).max(0.0) * 0.5;
+        // Sinks between flashes; climbs through each one, so it draws a hook.
+        let high = f.at.y - f.ground;
+        let rise = if f.beat < 1.4 { 0.75 } else { (0.75 - high).clamp(-0.45, 0.45) };
+        let from_you = f.at - eye.translation;
+        let shy = from_you.normalize_or_zero().with_y(0.1) * (1.6 - from_you.length()).max(0.0) * 1.6;
+        let want = wander + back + shy + Vec3::Y * rise + wind_at(f.at, t) * 0.10;
+        f.vel = f.vel.lerp(want, 1.0 - (-2.2 * dt).exp());
+        f.at += f.vel * dt;
+    }
+}
+
 fn draw(
     mut air: ResMut<Airborne>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -260,6 +344,14 @@ fn draw(
     let Ok(camera) = camera.single() else { return };
     let eye = camera.translation;
     let ahead = camera.forward().as_vec3();
+    let lit: Vec<Bit> = air
+        .flies
+        .iter()
+        .filter(|f| glow(f.beat) > 0.01 && !f.ground.is_nan() && f.at.distance_squared(eye) < 3600.0)
+        // Never smaller than a pixel or two, however far.
+        .map(|f| Bit { kind: Kind::Fly, pos: f.at, vel: f.vel, heat: glow(f.beat), age: 0.0, life: 1.0, size: 0.075 + 0.0035 * f.at.distance(eye), seed: f.seed })
+        .collect();
+    air.bits.extend(lit);
     // Far puffs first, so near ones lie over them.
     air.bits.sort_by(|a, b| (b.pos - eye).dot(ahead).total_cmp(&(a.pos - eye).dot(ahead)));
     let fires: Vec<Vec3> = air.fires.iter().map(|f| f.at).collect();
@@ -267,10 +359,11 @@ fn draw(
     if let Some(mut mesh) = meshes.get_mut(&air.mesh) {
         *mesh = built;
     }
+    air.bits.retain(|b| b.kind != Kind::Fly);
 }
 
 /// A card for every bit. UV: the corner, plus twice a number of its own in U
-/// to vary the puff, and in V what it is: 0 smoke, 2 spark, 4 drop.
+/// to vary the puff, and in V what it is: 0 smoke, 2 spark, 4 drop, 6 firefly.
 fn sheet(bits: &[Bit], right: Vec3, up: Vec3, sky: Vec3, fires: &[Vec3]) -> Mesh {
     let n = bits.len().max(1);
     let (mut at, mut uvs, mut colors, mut indices) =
@@ -301,6 +394,7 @@ fn sheet(bits: &[Bit], right: Vec3, up: Vec3, sky: Vec3, fires: &[Vec3]) -> Mesh
                 let c = Vec3::new(5.0, 1.6 * heat + 0.35, 0.35 * heat) * (0.25 + heat);
                 (c.extend(1.0), across, way, 2.0)
             }
+            Kind::Fly => ((Vec3::new(1.5, 2.3, 0.28) * b.heat).extend(1.0), right * b.size, up * b.size, 6.0),
             Kind::Drop => {
                 let way = (b.vel * 0.012).clamp_length_max(0.05) + up * b.size;
                 let across = way.cross(right.cross(up)).normalize_or(right) * b.size;

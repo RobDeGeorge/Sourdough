@@ -37,5 +37,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     let dot_shape = smoothstep(1.0, 0.2, r);
     if what < 1.5 { return vec4<f32>(color.rgb * dot_shape, 0.0); }
+    if what > 2.5 {
+        // A firefly: a hot point in a soft halo.
+        let halo = max(1.0 - r, 0.0);
+        return vec4<f32>(color.rgb * (halo * halo * 0.35 + 5.0 * smoothstep(0.26, 0.08, r)), 0.0);
+    }
     return vec4<f32>(color.rgb * dot_shape * color.a, dot_shape * color.a * 0.6);
 }

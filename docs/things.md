@@ -55,6 +55,11 @@ strong windows and halos are.
 places to perch (they stand on whatever is just below). Their shape is a table
 of rings in `src/world/birds.rs`; there is no Blender file.
 
+## Fireflies
+
+`fireflies` in `area.json`: how many, and the patches they keep to (x, z, radius).
+They live with the smoke and sparks in `src/world/smoke.rs`, and shy away from you.
+
 ## The boat
 
 `src/world/boat.rs`. E takes the oars, W A S D rows, E steps out where there is

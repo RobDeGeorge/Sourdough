@@ -29,6 +29,8 @@ pub struct AreaDef {
     #[serde(default)]
     pub look: Look,
     pub gulls: Option<GullsDef>,
+    #[serde(default)]
+    pub fireflies: Option<FirefliesDef>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -38,6 +40,13 @@ pub struct GullsDef {
     pub over: [f32; 3],
     /// Roughly where they settle; they stand on whatever is just below.
     pub perches: Vec<[f32; 3]>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct FirefliesDef {
+    pub count: usize,
+    /// Patches they keep to: x, z and how far out.
+    pub around: Vec<[f32; 3]>,
 }
 
 fn default_edge_margin() -> f32 {
