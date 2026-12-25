@@ -18,7 +18,7 @@ use crate::area::{CurrentArea, InArea};
 const DENSITY: f32 = 20.0;
 /// Of each, to a square metre where they grow thickest.
 const MALLOWS: f32 = 7.0;
-const CHICKWEEDS: f32 = 330.0;
+const CHICKWEEDS: f32 = 560.0;
 const STRAWS: f32 = 190.0;
 /// Blades are gathered into patches this wide, so unseen ones are skipped.
 const PATCH: f32 = 12.5;
@@ -211,7 +211,11 @@ fn grow_on(mesh: &Mesh) -> (Patches<Patch>, Plots) {
                 let salt = (n as u32).wrapping_mul(512).wrapping_add(salt << 27);
                 for k in 0..(size * each + pseudo_rand(salt)) as u32 {
                     let s = salt.wrapping_add(k * 3 + 1);
-                    let (mut u, mut v) = (pseudo_rand(s), pseudo_rand(s.wrapping_add(1)));
+                    // Spread evenly, never quite in rows: chance alone leaves holes.
+                    let (mut u, mut v) = (
+                        (pseudo_rand(salt ^ 1) + k as f32 * 0.754_877_7).fract(),
+                        (pseudo_rand(salt ^ 2) + k as f32 * 0.569_840_3).fract(),
+                    );
                     if u + v > 1.0 {
                         (u, v) = (1.0 - u, 1.0 - v);
                     }

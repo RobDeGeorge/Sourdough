@@ -48,6 +48,7 @@ pub struct Bed {
 }
 
 impl Bed {
+    /// `chickweed_at` in painted.wesl is the same sum, to darken the ground there.
     /// `beside` is how much path or rock there is: mallow likes trodden edges.
     pub fn at(x: f32, z: f32, beside: f32) -> Self {
         let edge = rise(0.02, 0.2, beside) * 0.16;
@@ -175,32 +176,45 @@ impl Herbs {
         }
     }
 
-    /// One sprig: pairs of small pointed leaves, each pair across the last.
+    /// One sprig: three pairs of broad pointed leaves up a stem, each pair
+    /// across the last. The low ones are wide and lie in shade, the top ones
+    /// are young and still half shut.
     pub fn chickweed(&mut self, foot: Footing, seed: u32) {
         let r = |i: u32| pseudo_rand(seed.wrapping_mul(97).wrapping_add(i));
-        let high = 0.022 + 0.045 * r(0);
+        let high = 0.030 + 0.045 * r(0);
         let turn = r(1) * TAU;
-        for pair in 0..2 {
-            let small = 1.0 - 0.35 * pair as f32;
+        let lean = Vec2::new(r(2) - 0.5, r(3) - 0.5) * 0.03;
+        for (pair, (level, size, open)) in [(0.40, 1.0, 0.10), (0.80, 0.86, 0.30), (1.0, 0.45, 0.95)].into_iter().enumerate() {
+            let stem = foot.on(lean.x * level, lean.y * level, high * level);
             for side in 0..2 {
-                let k = 4 + pair * 8 + side * 4;
-                let angle = turn + pair as f32 * TAU / 4.0 + side as f32 * TAU / 2.0 + (r(k) - 0.5) * 0.5;
-                let way = Vec3::new(angle.cos(), 0.0, angle.sin());
-                let across = Vec3::new(-way.z, 0.0, way.x);
-                let long = (0.025 + 0.017 * r(k + 1)) * small;
-                let wide = long * 0.40;
-                let from = foot.on(way.x * 0.003, way.z * 0.003, high + pair as f32 * 0.008);
-                let climb = Vec3::Y * long * (0.35 + 0.35 * pair as f32 - 0.7 * r(k + 2));
-                let tone = [0.3 + 0.7 * (high / 0.067), r(k + 3), CHICKWEED, 0.006];
-                let first = self.positions.len() as u32;
-                self.point(from, tone, [0.0, 0.0]);
-                let waist = from + way * long * 0.45 + climb * 0.6;
-                self.point(waist + across * wide + Vec3::Y * wide * 0.45, tone, [1.0, 0.45]);
-                self.point(waist - across * wide + Vec3::Y * wide * 0.45, tone, [1.0, 0.45]);
-                self.point(from + way * long + climb * 0.7, tone, [0.0, 1.0]);
-                self.face([first, first + 1, first + 3]);
-                self.face([first, first + 3, first + 2]);
+                let k = 4 + (pair as u32 * 2 + side) * 4;
+                let angle = turn + pair as f32 * TAU / 4.0 + side as f32 * TAU / 2.0 + (r(k) - 0.5) * 0.7;
+                let flat = Vec3::new(angle.cos(), 0.0, angle.sin());
+                let climb = open + (r(k + 1) - 0.5) * 0.6;
+                let way = (flat + Vec3::Y * climb).normalize_or(flat);
+                let long = (0.029 + 0.015 * r(k + 2)) * size;
+                let tone = [0.12 + 0.88 * (high * level / 0.075), r(k + 3), CHICKWEED, 0.006];
+                self.ovate(stem, way, long, tone);
             }
+        }
+    }
+
+    /// A small leaf, broad below and pointed, folded a little along its rib.
+    fn ovate(&mut self, from: Vec3, way: Vec3, long: f32, tone: [f32; 4]) {
+        let across = way.cross(Vec3::Y).normalize_or(Vec3::X);
+        let up = across.cross(way);
+        let first = self.positions.len() as u32;
+        self.point(from, tone, [0.0, 0.0]);
+        self.point(from + way * long - up * long * 0.12, tone, [0.0, 1.0]);
+        for side in [-1.0, 1.0] {
+            for (t, w) in [(0.28, 0.36), (0.62, 0.32)] {
+                let at = from + way * long * t + across * side * long * w + up * long * 0.13;
+                self.point(at, tone, [1.0, t]);
+            }
+        }
+        for low in [first + 2, first + 4] {
+            self.face([first, low, low + 1]);
+            self.face([first, low + 1, first + 1]);
         }
     }
 

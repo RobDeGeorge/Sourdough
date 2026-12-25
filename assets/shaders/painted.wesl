@@ -198,6 +198,40 @@ fn straws(p: vec2<f32>) -> f32 {
     return (1.0 - smoothstep(wide * 0.4, wide + 0.05, abs(across))) * (1.0 - smoothstep(0.38, 0.49, length(off))) * (hash2(cell + 8.3) * 2.4 - 0.9);
 }
 
+// `pseudo_rand` in src/world/mod.rs.
+fn pseudo_rand(seed: u32) -> f32 {
+    var x = seed * 747796405u + 2891336453u;
+    x = ((x >> ((x >> 28u) + 4u)) ^ x) * 277803737u;
+    x = (x >> 22u) ^ x;
+    return f32(x) / 4294967295.0;
+}
+
+// Where chickweed grows, 0..1: the same sum as `Bed::at` in src/world/herbs.rs.
+fn chickweed_at(at: vec2<f32>, beside: f32) -> f32 {
+    let p = at / 2.2 + vec2<f32>(40.0, 0.0);
+    let i = floor(p);
+    let f = p - i;
+    let u = f * f * (3.0 - 2.0 * f);
+    let x = vec2<u32>(vec2<i32>(i32(i.x), i32(i.x) + 1)) * 73856093u;
+    let z = vec2<u32>(vec2<i32>(i32(i.y), i32(i.y) + 1)) * 19349663u;
+    let near = mix(pseudo_rand(x.x ^ z.x ^ 23u), pseudo_rand(x.y ^ z.x ^ 23u), u.x);
+    let far = mix(pseudo_rand(x.x ^ z.y ^ 23u), pseudo_rand(x.y ^ z.y ^ 23u), u.x);
+    let edge = clamp((beside - 0.02) / 0.18, 0.0, 1.0) * 0.16;
+    return clamp((mix(near, far, u.y) + edge * 0.6 - 0.73) / 0.09, 0.0, 1.0);
+}
+
+// Small leaves seen from above, one to a cell: 0 between them, up to 1.
+fn leaflets(p: vec2<f32>) -> f32 {
+    let cell = floor(p);
+    let own = hash2(cell + 1.3);
+    let off = p - cell - 0.5 - (vec2<f32>(own, hash2(cell + 6.1)) - 0.5) * 0.3;
+    let turn = hash2(cell + 3.9) * 6.2832;
+    let along = off.x * cos(turn) + off.y * sin(turn);
+    let across = off.y * cos(turn) - off.x * sin(turn);
+    let leaf = 1.0 - smoothstep(0.75, 1.0, length(vec2<f32>(along / 0.46, across / (0.30 - along * 0.22))));
+    return leaf * (0.45 + 0.55 * own);
+}
+
 // Turns the four amounts painted by the land tool into colour, with crisp,
 // hand-cut edges between them however coarse the mesh is.
 fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
@@ -223,6 +257,19 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
             + straws(vec2<f32>(p.x * 0.5 + p.z * 0.87, p.z * 0.5 - p.x * 0.87) * 22.0 + 11.9) + noise2(p.xz * 9.0) * 0.5 - 0.2;
     }
     c *= 1.0 + thatch * 0.17 * beside;
+    // Under a mat of chickweed: deep shade with lower leaves in it. Past where
+    // the plants are drawn (`vertex` above) the ground stands in for the mat.
+    // Nothing is planted on steep faces: `grow_on` in grass.rs.
+    if weights.g > 0.3 && from_eye < 60.0 && facet.y > 0.66 {
+        let mat = smoothstep(0.08, 0.85, chickweed_at(p.xz, 1.0 - weights.r - weights.g) * weights.g + fringe) * smoothstep(0.66, 0.78, facet.y);
+        if mat > 0.0 {
+            let under = max(leaflets(p.xz * 27.0), leaflets(vec2<f32>(p.x * 0.8 - p.z * 0.6, p.x * 0.6 + p.z * 0.8) * 31.0 + 4.7) * 0.8);
+            let shade = mix(vec3<f32>(0.010, 0.020, 0.010), vec3<f32>(0.030, 0.062, 0.028), under);
+            let top = mix(vec3<f32>(0.046, 0.090, 0.038), c, 0.45) * (1.0 + 0.45 * noise2(p.xz * 13.0) * here + 0.25 * fine);
+            let away = smoothstep(8.0, 13.0, from_eye);
+            c = mix(c, mix(shade, top, away), mat * (1.0 - smoothstep(35.0, 60.0, from_eye)));
+        }
+    }
     var rough = 0.97;
 
     let near = 1.0 - smoothstep(6.0, 22.0, distance(p, view.world_position.xyz));
@@ -480,8 +527,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 } else if in.color.b < 0.4 {
                     c = mix(vec3<f32>(0.095, 0.045, 0.055), vec3<f32>(0.085, 0.095, 0.045), 0.25 + in.uv.y * 0.6);
                 } else if in.color.b < 0.8 {
-                    c = mix(vec3<f32>(0.048, 0.115, 0.038), vec3<f32>(0.095, 0.165, 0.050), own) * (1.0 - 0.22 * vein);
-                    rime = 0.25 + 0.7 * smoothstep(0.55, 1.0, in.uv.x);
+                    // Young tops are yellow-green; what they cover is dark.
+                    c = mix(vec3<f32>(0.036, 0.084, 0.040), vec3<f32>(0.092, 0.146, 0.056), own * 0.6 + in.color.r * 0.4);
+                    c *= (0.42 + 0.68 * in.color.r) * (1.0 - 0.20 * vein) * (0.92 + 0.3 * noise2(p.xz * 130.0));
+                    let rim = max(smoothstep(0.72, 1.0, in.uv.x), smoothstep(0.86, 1.0, in.uv.y));
+                    rime = (0.62 + 0.85 * rim) * (0.40 + 0.60 * in.color.r);
                 } else {
                     c = mix(vec3<f32>(0.20, 0.160, 0.085), vec3<f32>(0.50, 0.43, 0.275), own) * (0.45 + 0.55 * in.color.r);
                     rime = 0.45;
