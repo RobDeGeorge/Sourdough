@@ -208,7 +208,10 @@ fn flicker(
     let t = time.elapsed_secs_wrapped();
     for (mut light, mut at, f) in &mut lights {
         light.intensity = f.base_intensity * unsteady(f.lamp, f.amount, t);
-        let near = f.casts && eye.distance(f.home) < SHADOWS_WITHIN + if light.shadow_maps_enabled { 1.5 } else { 0.0 };
+        if !f.casts {
+            continue;
+        }
+        let near = eye.distance(f.home) < SHADOWS_WITHIN + if light.shadow_maps_enabled { 1.5 } else { 0.0 };
         if light.shadow_maps_enabled != near {
             light.shadow_maps_enabled = near;
         }
@@ -223,9 +226,12 @@ fn flicker(
     }
 }
 
+/// The layer of things that throw shadows from a lantern in the hand.
+pub const LAMPLIT: usize = 2;
+
 /// What a fire's shadows are made of: things this near it, on a layer of their
 /// own. The land itself is left out: it is large, and hides nothing from a fire.
-const FIRELIT: RenderLayers = RenderLayers::layer(1);
+pub const FIRELIT: RenderLayers = RenderLayers::layer(1);
 const ROUND_THE_FIRE: f32 = 9.0;
 
 fn gather_round(
@@ -237,7 +243,7 @@ fn gather_round(
     let Some((fire, f)) = fires.iter().find(|(_, f)| f.casts) else { return };
     commands.entity(fire).insert(FIRELIT);
     for eye in &camera {
-        commands.entity(eye).insert(FIRELIT.with(0));
+        commands.entity(eye).insert(FIRELIT.with(0).with(LAMPLIT));
     }
     for (thing, at, bounds) in &things {
         let middle = at.transform_point(bounds.center.into());

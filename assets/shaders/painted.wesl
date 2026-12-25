@@ -308,7 +308,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.material.reflectance = vec3<f32>(0.15);
             wet_shine = g.wet * 0.75;
             // Stone keeps its cut faces; everything else is soft.
-            pbr.N = bumped(normalize(mix(pbr.N, up, g.rocky * 0.45) + g.lean), p, g.relief);
+            pbr.N = bumped(normalize(mix(pbr.N, up, g.rocky * 0.22) + g.lean), p, g.relief);
             open = vec3<f32>(in.color.a);
         } else if surface.kind.x == 2.0 {
             // Leaves carry their shading in the colour, and alpha is for the wind.

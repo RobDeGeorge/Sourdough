@@ -25,11 +25,11 @@ struct StardustRing {
 struct SkyFollower;
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-struct SkyMaterial {
+pub struct SkyMaterial {
     #[uniform(0)]
     clouds: Vec4,
     #[uniform(100)]
-    air: Air,
+    pub air: Air,
 }
 
 impl Material for SkyMaterial {

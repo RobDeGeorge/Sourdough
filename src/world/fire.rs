@@ -85,7 +85,7 @@ fn light_wicks(
 ) {
     let card = meshes.add(Rectangle::new(1.0, 1.0));
     for (i, light) in area.layout.lights.iter().enumerate().filter(|(_, l)| l.embers == 0) {
-        let size = WICK * (light.watts / 100.0).clamp(0.3, 2.0).powf(0.35);
+        let size = WICK * (light.watts / 100.0).clamp(0.3, 1.0).powf(0.35);
         commands.spawn((
             InArea,
             OfLamp(light.pos.into()),

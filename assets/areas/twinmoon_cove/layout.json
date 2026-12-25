@@ -79,6 +79,22 @@
    "flicker": 1.0
   },
   {
+   "name": "hand_lantern_1",
+   "pos": [
+    -2.95,
+    1.1632,
+    -10.55
+   ],
+   "color": [
+    1.0,
+    0.68,
+    0.28
+   ],
+   "watts": 230.0,
+   "embers": 0,
+   "flicker": 1.0
+  },
+  {
    "name": "hearth_campfire",
    "pos": [
     5.45,
@@ -391,6 +407,10 @@
   "Prop_crate2_10": {
    "shape": "loose",
    "density": 190.0
+  },
+  "Prop_lantern_0": {
+   "shape": "loose",
+   "density": 230.0
   },
   "Oar_L": {
    "shape": "none"

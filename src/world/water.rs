@@ -24,7 +24,7 @@ struct Ocean {
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-struct OceanMaterial {
+pub struct OceanMaterial {
     #[uniform(0)]
     ocean: Ocean,
     /// Where the simulated water is, and the slopes of its surface.
@@ -34,7 +34,7 @@ struct OceanMaterial {
     #[sampler(3)]
     slopes: Option<Handle<Image>>,
     #[uniform(100)]
-    air: Air,
+    pub air: Air,
 }
 
 impl Material for OceanMaterial {

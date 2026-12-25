@@ -13,6 +13,7 @@ mod lights;
 mod loose;
 mod painted;
 mod birds;
+mod hand_lamp;
 mod hanging;
 mod people;
 mod ripples;
@@ -44,7 +45,7 @@ impl Plugin for WorldPlugin {
             stones::StonesPlugin,
             water::WaterPlugin,
         ));
-        app.add_plugins((birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin));
+        app.add_plugins((birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin));
     }
 }
 

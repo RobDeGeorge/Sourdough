@@ -225,6 +225,13 @@ const makes = {
     ring(to, { from: 190, till: 70, length: 0.16, gain: 0.4 * loud });
     bubbles(to, 4 + Math.round(loud * 5), 0.16);
   },
+  hiss: (to) => {
+    burst(to, { type: 'highpass', from: 2600, till: 5200, length: 0.7, gain: 0.35, attack: 0.01 });
+    bubbles(to, 4, 0.08);
+  },
+  catch: (to) => {
+    burst(to, { type: 'bandpass', from: 500, till: 1400, q: 0.6, length: 0.35, gain: 0.35, attack: 0.09 });
+  },
   oar: (to) => {
     // Leather and wood working in the lock.
     const f = rand(240, 330);

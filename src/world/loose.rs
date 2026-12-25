@@ -281,8 +281,10 @@ fn carry(
     let ease = 1.0 - (-18.0 * time.delta_secs()).exp();
     let now = forces.linear_velocity();
     *forces.linear_velocity_mut() = now.lerp(want, ease) + Vec3::Y * G * time.delta_secs();
-    let spin = forces.angular_velocity();
-    *forces.angular_velocity_mut() = spin * (1.0 - ease * 0.7);
+    // Hands also keep it the right way up.
+    let spin = forces.angular_velocity() * (1.0 - ease * 0.7);
+    let upright = (forces.rotation() * Vec3::Y).cross(Vec3::Y);
+    *forces.angular_velocity_mut() = spin + upright * ease * 2.2;
 }
 
 /// Anything lost over the edge turns up again where it began.

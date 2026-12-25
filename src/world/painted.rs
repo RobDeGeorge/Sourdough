@@ -20,7 +20,7 @@ pub type Painted = ExtendedMaterial<StandardMaterial, PaintedLight>;
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 pub struct PaintedLight {
     #[uniform(100)]
-    air: Air,
+    pub air: Air,
     #[uniform(101)]
     pub surface: Surface,
 }

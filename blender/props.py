@@ -286,6 +286,29 @@ def add_floor(boat):
     boat["bilge"] = True
 
 
+# Lanterns to carry: x, y, height above whatever is below, turn.
+HAND_LAMPS = {"twinmoon_cove": [(-2.95, 10.55, 1.07, 0.7)]}
+
+
+def hand_lamps(world, places):
+    """Each brings a point light of its own, which goes where it goes."""
+    for o in [o for o in bpy.data.objects if o.name.startswith("hand_lantern")]:
+        bpy.data.objects.remove(o)
+    mesh = next((o.data for o in bpy.data.objects if o.name.startswith("Path_Lantern")), None)
+    for i, (x, y, z, turn) in enumerate(places):
+        tall = -min(v.co.z for v in mesh.vertices)
+        o = bpy.data.objects.new(f"Prop_lantern_{i}", mesh)
+        o.location = (x, y, z + tall + 0.01)
+        o.rotation_euler.z = turn
+        o["solid"], o["density"] = "loose", 230
+        world.objects.link(o)
+        light = bpy.data.objects.new(f"hand_lantern_{i + 1}", bpy.data.lights.new(f"hand_lantern_{i + 1}", "POINT"))
+        light.data.color, light.data.energy = (1.0, 0.68, 0.28), 230
+        light.location = (x, y, o.location.z - tall * 0.70)
+        light["kind"] = "light"
+        world.objects.link(light)
+
+
 def oar():
     """Pivot at the origin, blade along +X: loom, leather, a slim blade."""
     bm = bmesh.new()
@@ -404,6 +427,7 @@ def main():
         o["solid"] = "loose"
         o["density"] = DENSITY[what.rstrip("123")]
         world.objects.link(o)
+    hand_lamps(world, HAND_LAMPS.get(area, []))
     # The boat used to be only something to read about.
     if "Use_rowboat" in bpy.data.objects:
         bpy.data.objects.remove(bpy.data.objects["Use_rowboat"])
