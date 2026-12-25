@@ -9,7 +9,7 @@ import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
 import super::air::{air, sky_light, window_light, sky_at, through_air, hash2, noise2, fbm2, walls2};
 
 struct Surface {
-    kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark, 10 burning wood, 11 coals. y: sway in metres. z: water level
+    kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark, 10 burning wood, 11 coals, 12 driftwood. y: sway in metres. z: water level
     sand: vec4<f32>,
     wet: vec4<f32>,
     grass: vec4<f32>,
@@ -150,10 +150,11 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
     let near = 1.0 - smoothstep(6.0, 22.0, distance(p, view.world_position.xyz));
     let ripples = noise2(vec2<f32>(p.x * 1.1 + mid * 1.5, p.z * 3.6 + broad * 4.0));
     let sand = surface.sand.rgb * (1.0 + 0.09 * near * smoothstep(-0.1, 0.3, ripples) + 0.16 * broad + 0.05 * mid);
-    let bare = smoothstep(0.50 - soft, 0.50 + soft, weights.r + edge);
+    // Judged against what the path leaves, or turf would show along it on the beach.
+    let bare = smoothstep(0.50 - soft, 0.50 + soft, weights.r / max(1.0 - path, 0.05) + edge);
     c = mix(c, sand, bare);
     // The mat of turf stands a little proud, and shades the sand along it.
-    c *= 1.0 - 0.38 * here * bare * (1.0 - smoothstep(0.50, 0.60, weights.r + edge)) * smoothstep(0.02, 0.2, weights.g);
+    c *= 1.0 - 0.38 * here * bare * (1.0 - smoothstep(0.50, 0.60, weights.r / max(1.0 - path, 0.05) + edge)) * smoothstep(0.02, 0.2, weights.g);
 
     let trod = surface.path.rgb * (1.0 + 0.12 * mid + 0.07 * smoothstep(0.2, 0.4, fine));
     let worn = smoothstep(0.475 - soft * 1.2, 0.475 + soft * 1.2, path + edge * 0.8);
@@ -470,7 +471,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
     }
 
-    if surface.kind.x >= 10.0 {
+    if surface.kind.x == 10.0 || surface.kind.x == 11.0 {
         // Wood in a fire: charred into scales, with embers breathing between.
         // Laid on from whichever side the face looks, so it never smears.
         let side = abs(pbr.N);
@@ -495,6 +496,30 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr.material.reflectance = vec3<f32>(0.1);
     }
 
+    @if(VERTEX_COLORS) {
+        if surface.kind.x == 12.0 {
+            // Colour says where across and along the limb this is: scenery.py.
+            let dist = distance(p, view.world_position.xyz);
+            let near = 1.0 - smoothstep(3.0, 14.0, dist);
+            let mid = 1.0 - smoothstep(12.0, 40.0, dist);
+            let g = vec3<f32>(in.color.rg - 0.5, in.color.b * 8.0);
+            let sway = noise2(vec2<f32>(g.z * 1.6, g.x * 6.0)) * 0.022;
+            let u = g.xy + sway;
+            // Grain in two directions across, so every side shows some.
+            let wide = noise2(vec2<f32>(u.x * 34.0, g.z * 1.1)) + noise2(vec2<f32>(u.y * 34.0 + 9.0, g.z * 1.1));
+            let fine = noise2(vec2<f32>(u.x * 150.0, g.z * 3.0)) + noise2(vec2<f32>(u.y * 150.0 + 5.0, g.z * 3.0));
+            let line = noise2(vec2<f32>(u.x * 21.0 + 3.0, g.z * 0.7)) + noise2(vec2<f32>(u.y * 21.0, g.z * 0.7 + 4.0));
+            let split = (1.0 - smoothstep(0.0, 0.10, abs(line - 0.1))) * smoothstep(-0.1, 0.4, noise2(vec2<f32>(g.z * 2.2, u.x * 9.0 + u.y * 7.0)));
+            let old = smoothstep(0.1, 0.7, noise2(vec2<f32>(g.z * 1.3 + 7.0, u.x * 5.0 - u.y * 5.0)));
+            var c = mix(vec3<f32>(0.40, 0.355, 0.32), vec3<f32>(0.27, 0.205, 0.155), old * 0.75);
+            c *= 1.0 + wide * 0.15 * mid + fine * 0.11 * near;
+            c = mix(c, vec3<f32>(0.045, 0.032, 0.028), split * 0.85 * mid);
+            pbr.material.base_color = vec4<f32>(c, 1.0);
+            pbr.material.perceptual_roughness = 0.92;
+            pbr.material.reflectance = vec3<f32>(0.2);
+            pbr.N = bumped(pbr.N, p, near * (wide * 0.0016 + fine * 0.0006 - split * 0.006));
+        }
+    }
     if surface.kind.x == 9.0 {
         // Pine bark: tall plates with dark furrows between, redder higher up.
         // UVs are metres round the limb and along it.

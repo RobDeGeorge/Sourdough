@@ -12,7 +12,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector, noise
 
-from sculpt import Clay, melt
+from sculpt import Clay, cut, melt, noise3
 
 SHAPES = {"boulder": 7, "pebble": 3, "pine": 7, "bush": 5, "driftwood": 3, "stick": 6, "slab": 6}
 
@@ -251,34 +251,84 @@ def bush(name, rng):
     return _finish(name, bm, "Leaf_Bush", True)
 
 
+def _drift(me, limbs, open_at):
+    """What painted.wesl needs to draw weathered grain: where each point lies
+    across its limb (red, green) and along it (blue). Alpha: open to the sky."""
+    n = len(me.vertices)
+    P = np.empty(n * 3)
+    me.vertices.foreach_get("co", P)
+    P = P.reshape(-1, 3)
+    best, out = np.full(n, 1e9), np.zeros((n, 3))
+    up = np.array((0.13, 0.31, 0.94))
+    for k, (points, radii) in enumerate(limbs):
+        gone = (k * 1.37) % 5
+        for a, b, ra, rb in zip(points, points[1:], radii, radii[1:]):
+            a, d = np.array(a, float), np.array(b, float) - np.array(a, float)
+            long = max(np.linalg.norm(d), 1e-6)
+            w = d / long
+            t = np.clip((P - a) @ w / long, 0, 1)
+            off = P - a - np.outer(t, d)
+            far = np.linalg.norm(off, axis=1) - (ra + (rb - ra) * t)
+            u = np.cross(up, w)
+            u /= max(np.linalg.norm(u), 1e-6)
+            v = np.cross(w, u)
+            here = far < best
+            best[here] = far[here]
+            out[here] = np.stack([off @ u + 0.5, off @ v + 0.5, (gone + t * long) / 8], -1)[here]
+            gone += long
+    c = np.concatenate([np.clip(out, 0, 1), open_at(P)[:, None]], 1).astype(np.float32)
+    layer = me.color_attributes.get("Color") or me.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
+    layer.data.foreach_set("color", c.ravel())
+    me.color_attributes.active_color_index = me.color_attributes.render_color_index = 0
+    me.materials.clear()
+    me.materials.append(bpy.data.materials.get("Drift") or bpy.data.materials.new("Drift"))
+    return me
+
+
 def driftwood(name, rng):
-    """A bleached trunk that came ashore with its roots still on."""
-    bm = bmesh.new()
-    paint = bm.verts.layers.float_color.new("Color")
-    grey = (0.46, 0.40, 0.37)
-    long = rng.uniform(2.6, 4.2)
-    still = lambda p: 0.0
-    n = 12
-    pts = [Vector((long * (i / n - 0.5), 0.14 * math.sin(i * 0.7 + long), 0.13 + 0.10 * math.sin(i * 0.45))) for i in range(n + 1)]
-    radii = [0.06 + 0.13 * (i / n) + 0.012 * math.sin(i * 2.6) for i in range(n + 1)]
-    _tube(bm, paint, pts, radii, 10, grey, still)
-    for i in (3, 5, 7, 8):
-        s = rng.choice((-1, 1))
-        way = Vector((-rng.uniform(0.2, 0.5), s * rng.uniform(0.25, 0.5), rng.uniform(0.1, 0.45)))
-        a = pts[i]
-        _tube(bm, paint, [a, a + way * 0.6, a + way], [0.05, 0.035, 0.018], 5, grey, still)
-    # The root ball: a fan of twisted, tapering arms.
-    hub = pts[-1]
-    for k in range(17):
-        t = 2 * math.pi * k / 17 + rng.uniform(-0.15, 0.15)
-        reach = rng.uniform(0.45, 0.85)
-        out = Vector((rng.uniform(0.25, 0.9), math.cos(t), math.sin(t) * 0.85 + 0.12)).normalized()
-        bend = Vector((rng.gauss(0, 0.12), rng.gauss(0, 0.12), rng.gauss(0, 0.12)))
-        arm = [hub + Vector((-0.12, 0, 0)), hub + out * reach * 0.4, hub + out * reach * 0.75 + bend, hub + out * reach + bend * 2]
-        for p in arm:
-            p.z = max(p.z, 0.0)
-        _tube(bm, paint, arm, [0.10, 0.075, 0.042, 0.010], 6, grey, still)
-    return _finish(name, bm, "Leaf_Wood", True)
+    """A bleached trunk that came ashore with its roots still on: reference/driftwood."""
+    long = rng.uniform(2.6, 3.8)
+    n = 9
+    s = Clay((-long / 2 - 0.25, -0.95, -0.12), (long / 2 + 1.05, 0.95, 1.25), 0.026)
+    pts = [(long * (i / n - 0.5), 0.14 * math.sin(i * 0.9 + long), 0.11 + 0.10 * (i / n) + 0.05 * math.sin(i * 0.8)) for i in range(n + 1)]
+    radii = [0.055 + 0.125 * (i / n) ** 1.3 + 0.012 * math.sin(i * 2.6) for i in range(n + 1)]
+    limbs = [(pts, radii)]
+    wood = s.limb(pts, radii)
+    # Stubs where boughs broke off, all pointing the way it grew.
+    for i in (2, 3, 4, 6, 7):
+        a = Vector(pts[i])
+        turn = rng.uniform(-0.3, math.pi + 0.3)
+        reach = rng.uniform(0.16, 0.42)
+        way = Vector((-0.55, math.cos(turn) * 0.8, max(0.15, math.sin(turn)))).normalized() * reach
+        line = [tuple(a), tuple(a + way * 0.6), tuple(a + way + Vector((0, 0, 0.02)))]
+        r = [radii[i] * 0.62, radii[i] * 0.42, radii[i] * 0.22]
+        limbs.append((line, r))
+        wood = melt(wood, s.limb(line, r), 0.05)
+    # The root plate: thick arms that fork, flatten and fray.
+    hub = Vector(pts[-1])
+    for k in range(9):
+        t = 2 * math.pi * k / 9 + rng.uniform(-0.2, 0.2)
+        reach = rng.uniform(0.45, 0.80)
+        out = Vector((rng.uniform(0.45, 1.1), math.cos(t), math.sin(t) * 0.9 + 0.25)).normalized()
+        bend = Vector((rng.gauss(0.05, 0.08), rng.gauss(0, 0.10), rng.gauss(0.04, 0.10)))
+        line = [hub - out * 0.05, hub + out * reach * 0.4, hub + out * reach * 0.75 + bend, hub + out * reach + bend * 2.2]
+        for p in line:
+            p.z = max(p.z, 0.03)
+        r = [0.105, 0.075, 0.046, 0.020]
+        limbs.append(([tuple(p) for p in line], r))
+        wood = melt(wood, s.limb(line, r), 0.07)
+        if k % 2:
+            side = [line[1], line[1].lerp(line[2], 0.8) + Vector((0.10, rng.uniform(-0.2, 0.2), 0.12)), line[2] + Vector((0.16, rng.uniform(-0.25, 0.25), 0.22))]
+            r = [0.06, 0.036, 0.014]
+            limbs.append(([tuple(p) for p in side], r))
+            wood = melt(wood, s.limb(side, r), 0.04)
+    seed = rng.randint(0, 9999)
+    # Fluted along the grain, and hollowed where the heart rotted out.
+    wood = wood + noise3(s.x / 1.1, s.y / 0.075, s.z / 0.075, seed) * 0.015 + s.noise(0.35, seed + 1) * 0.018
+    rot = s.ball((pts[6][0], pts[6][1] - 0.15, pts[6][2] + 0.10), (0.34, 0.07, 0.05))
+    wood = cut(wood, rot, 0.03)
+    me = s.mesh(name, wood, lambda p, n: np.full((len(p), 3), 0.5), "Drift", faces=5200)
+    return _drift(me, limbs, lambda P: np.clip(0.40 + P[:, 2] * 1.5, 0.3, 1.0))
 
 
 def stick(name, rng):
@@ -287,11 +337,14 @@ def stick(name, rng):
     paint = bm.verts.layers.float_color.new("Color")
     grey = (0.36, 0.31, 0.285)
     long = rng.uniform(0.35, 1.0)
-    pts = [Vector((long * (i / 5 - 0.5), 0.05 * math.sin(i * 1.4 + long * 9), 0.018 + 0.02 * (i % 2))) for i in range(6)]
-    _tube(bm, paint, pts, [0.010, 0.018, 0.021, 0.018, 0.013, 0.005], 5, grey, lambda p: 0.0)
-    a = pts[3]
-    _tube(bm, paint, [a, a + Vector((0.09, 0.10, 0.03)), a + Vector((0.2, 0.15, 0.03))], [0.012, 0.009, 0.004], 4, grey, lambda p: 0.0)
-    return _finish(name, bm, "Leaf_Wood", True)
+    pts = [Vector((long * (i / 7 - 0.5), 0.05 * math.sin(i * 1.0 + long * 9), 0.018 + 0.012 * math.sin(i * 2.1))) for i in range(8)]
+    radii = [0.008, 0.016, 0.020, 0.022, 0.019, 0.018, 0.012, 0.005]
+    _tube(bm, paint, pts, radii, 7, grey, lambda p: 0.0)
+    a = pts[5]
+    twig = [a, a + Vector((0.09, 0.08, 0.03)), a + Vector((0.2, 0.15, 0.03))]
+    _tube(bm, paint, twig, [0.012, 0.009, 0.004], 5, grey, lambda p: 0.0)
+    me = _finish(name, bm, "Drift", True)
+    return _drift(me, [(pts, radii), (twig, [0.012, 0.009, 0.004])], lambda P: np.full(len(P), 0.9))
 
 
 def slab(name, rng):

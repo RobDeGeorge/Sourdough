@@ -301,6 +301,27 @@ SEATS = {
 }
 
 
+def smooth_copper():
+    """The dome came in with every band of it sharp."""
+    for o in bpy.data.objects:
+        if o.type != "MESH" or "Copper_Patina" not in [m.name for m in o.data.materials if m]:
+            continue
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        slot = [m.name if m else "" for m in o.data.materials].index("Copper_Patina")
+        old = bm.loops.layers.float_vector.get("custom_normal") or bm.loops.layers.int.get("custom_normal")
+        for e in bm.edges:
+            if e.link_faces and all(f.material_index == slot for f in e.link_faces):
+                e.smooth = len(e.link_faces) == 2 and e.calc_face_angle(0) < math.radians(35)
+        copper = [v for v in bm.verts if v.link_faces and all(f.material_index == slot for f in v.link_faces)]
+        bmesh.ops.remove_doubles(bm, verts=copper, dist=0.0005)
+        print("copper", len(copper), "points", "custom normals" if old else "")
+        bm.to_mesh(o.data)
+        bm.free()
+        if o.data.has_custom_normals:
+            o.data.normals_split_custom_set([(0, 0, 0)] * len(o.data.loops))
+
+
 def lay_fire(world):
     """Split logs crossed over a bed of coals, after reference/campfire/02."""
     for o in [o for o in bpy.data.objects if o.name.startswith("Fire_")]:
@@ -636,6 +657,7 @@ def main():
     renew_lanterns()
     log_seats(world)
     lay_fire(world)
+    smooth_copper()
     if "LanternDock_Structure" in bpy.data.objects:
         brackets(bpy.data.objects["LanternDock_Structure"])
     made = {
