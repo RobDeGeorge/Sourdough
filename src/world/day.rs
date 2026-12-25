@@ -305,7 +305,11 @@ impl Plugin for DayPlugin {
         app.init_resource::<Clock>()
             // The page says the hour before there is any world to say it to.
             .add_systems(PreUpdate, (set_clock, run_clock.run_if(resource_exists::<CurrentArea>)).chain())
-            .add_systems(Update, paint_the_air.run_if(resource_exists::<Now>));
+            // Between two areas there is an hour but no area.
+            .add_systems(
+                Update,
+                paint_the_air.run_if(resource_exists::<Now>.and_then(resource_exists::<CurrentArea>)),
+            );
     }
 }
 

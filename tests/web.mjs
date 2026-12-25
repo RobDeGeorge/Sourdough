@@ -174,7 +174,7 @@ try {
   await sleep(3000);
   const on = (await seen('clock'))?.hour;
   check('] is an hour on', Math.abs(on - 13) < 0.2, on?.toFixed(2));
-  await run(`(() => { document.getElementById('pause-overlay').style.display = 'flex'; document.querySelector('[data-pane="settings"], [data-tab="settings"]')?.click(); })()`);
+  await run(`(() => { document.getElementById('pause-overlay').style.display = 'flex'; document.querySelector('[data-ptab="settings"]')?.click(); })()`);
   await sleep(400);
   await picture('10-settings');
   await run(`document.getElementById('pause-overlay').style.display = 'none'`);

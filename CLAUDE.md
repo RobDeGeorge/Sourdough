@@ -62,6 +62,7 @@ area and drives the web build in a real browser. Look at the pictures in
 - Everything spawned for an area needs `InArea` (or a parent with it), or it stays
   behind when the player leaves.
 - Things that change with the hour read `Now` (`day.rs`). `Now::at` lists the colours of the day; the one at 19:00 is the area's own `look`. Tests and photos stand still at 19:00; a view in `tests/views/` can say `"hour"`, and the page takes `?hour=12`.
+- `CurrentArea` is gone while travelling: a system that needs it outside `Playing` must say so in its `run_if`, or the game stops.
 - Telling every surface the hour is dear, so they take turns (`paint_the_air`).
 - Colours and air are settings: `Look` in `src/area.rs`, changed per area by `look` in `area.json`.
 - A Rust struct sent to a shader and its WESL twin must match field for field.

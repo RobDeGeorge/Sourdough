@@ -1,0 +1,22 @@
+# The owner's own photographs
+
+Taken by the owner of Mindtide, for inspiration. Theirs alone: not from the web,
+nothing to credit. One folder per outing. New copies go in without hidden data
+(`jpegtran -copy none`), since a phone may write where it was.
+
+These come first: where one of these shows a thing, build from it before
+looking for photographs elsewhere.
+
+## frosty-yard (December 2026)
+
+Low winter sun on a frosty morning. Plant names are read off the photographs.
+
+| file | shows | worth taking |
+|---|---|---|
+| `01-chickweed.jpg` | a mat of chickweed, a few long toothed leaves, bark, a crumb of soil | small pointed leaves in fours, so thick no ground shows; the odd big leaf breaks it up |
+| `02-mallow-in-straw.jpg` | one mallow lying flat in dead grass | stalks spread from one purple middle; round leaves pleated like a fan; pale straw lies every way, not upright |
+| `03-mallow-patch.jpg` | mallow leaves close together, cropped close | every leaf tips its own way; lit ones yellow-green, shaded ones blue-green |
+| `04-mallow-frost.jpg` | the same patch, sharpest of the four | light through the leaf; frost thick on rims and ridges, thin in the folds; snapped straw stubs |
+
+For the cove: low leafy plants between the grass and along the path, dead straw
+lying at the foot of the dune grass, and frost or dew at dawn now that there is one.

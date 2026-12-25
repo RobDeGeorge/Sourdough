@@ -16,7 +16,7 @@ bold shapes, depth made from layers of colour, few good trees rather than many).
 
 ## Making something new
 
-1. Find three or four good photographs of the real thing: `reference/collect.py`
+1. Look in `reference/mine/` first: the owner's own photographs. Then find three or four good photographs of the real thing: `reference/collect.py`
    reads Wikimedia Commons' judged picture categories and keeps the credits.
 2. Say what makes it look like itself. A cliff is stacked beds with upright
    joints; a campfire is wide, low and ragged; driftwood is pale with a root ball.

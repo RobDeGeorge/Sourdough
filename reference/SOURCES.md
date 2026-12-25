@@ -1,6 +1,7 @@
 # Reference photographs
 
-For looking at, not for use in the world.
+For looking at, not for use in the world. The owner's own photographs are in
+`mine/`, described in `mine/README.md`.
 
 | file | title | by | licence |
 |---|---|---|---|
