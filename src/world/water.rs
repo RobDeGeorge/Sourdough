@@ -6,7 +6,8 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
 
-use crate::area::CurrentArea;
+use super::sky::{DUSK, SUNSET_GLOW};
+use crate::area::{CurrentArea, InArea};
 use crate::state::AppState;
 
 /// Matches `OceanUniforms` in assets/shaders/ocean.wesl.
@@ -14,8 +15,8 @@ use crate::state::AppState;
 struct OceanUniforms {
     deep_color: Vec4,
     shallow_color: Vec4,
-    sky_horizon: Vec4,
-    sky_zenith: Vec4,
+    /// Horizon to zenith, then the glow.
+    sky: [Vec4; 5],
     luma_dir: Vec4,
     vesper_dir: Vec4,
     /// x = ripple scale, y = speed, z = ripple strength, w = shore radius
@@ -62,16 +63,17 @@ impl Plugin for WaterPlugin {
 
 /// The lights that glitter on the sea: the beacon, then the lanterns nearest
 /// the waterline. Taken from the area, so moving a lantern moves its glint.
-fn glints(area: &CurrentArea) -> [Vec4; MAX_GLINTS] {
+fn glints(area: &CurrentArea, level: f32) -> [Vec4; MAX_GLINTS] {
     let mut near_water: Vec<_> = area
-        .lanterns
+        .layout
+        .lights
         .iter()
-        .map(|l| Vec3::from(l.pos).extend(l.intensity * 0.35))
-        .filter(|l| l.y < area.water_level_y + 5.0)
+        .map(|l| Vec3::from(l.pos).extend(l.watts * 0.22))
+        .filter(|l| l.y < level + 5.0)
         .collect();
     near_water.sort_by(|a, b| a.y.total_cmp(&b.y));
 
-    let beacon = area.lighthouse_beacon.iter().map(|b| Vec3::from(b.pos).extend(120.0));
+    let beacon = area.layout.beacons.iter().map(|b| Vec3::from(b.pos).extend(120.0));
     let mut out = [Vec4::ZERO; MAX_GLINTS];
     for (slot, light) in out.iter_mut().zip(beacon.chain(near_water)) {
         *slot = light;
@@ -87,6 +89,7 @@ fn setup_ocean(
     mut ocean_materials: ResMut<Assets<OceanMaterial>>,
     area: Res<CurrentArea>,
 ) {
+    let Some(level) = area.def.water_level_y else { return };
     // 3. Realistic Animated WGSL Fresnel Ocean Surface
     let water_normal: Handle<Image> = asset_server
         .load_builder()
@@ -104,23 +107,23 @@ fn setup_ocean(
         uniforms: OceanUniforms {
             deep_color: Vec4::new(0.008, 0.018, 0.042, 1.0),
             shallow_color: Vec4::new(0.018, 0.042, 0.065, 1.0),
-            sky_horizon: Vec4::new(0.56, 0.31, 0.25, 1.0),
-            sky_zenith: Vec4::new(0.03, 0.05, 0.13, 1.0),
-            luma_dir: direction(area.moons.luma_dir),
-            vesper_dir: direction(area.moons.vesper_dir),
+            sky: [DUSK[0], DUSK[1], DUSK[2], DUSK[3], SUNSET_GLOW].map(|c| c.extend(1.0)),
+            luma_dir: direction(area.def.moons.luma_dir),
+            vesper_dir: direction(area.def.moons.vesper_dir),
             params: Vec4::new(1.25, 1.0, 0.72, 34.0),
-            glints: glints(&area),
+            glints: glints(&area, level),
         },
         normal_texture: water_normal,
     });
 
     let water_mesh = meshes.add(Plane3d::default().mesh().size(760.0, 760.0).subdivisions(24));
     commands.spawn((
+        InArea,
         NotShadowCaster,
         Mesh3d(water_mesh),
         MeshMaterial3d(ocean_mat),
-        Transform::from_xyz(0.0, area.water_level_y, 0.0),
-        OceanSurface { level: area.water_level_y },
+        Transform::from_xyz(0.0, level, 0.0),
+        OceanSurface { level },
     ));
 
     // Dark seabed under shallow cove water
@@ -131,10 +134,11 @@ fn setup_ocean(
         ..default()
     });
     commands.spawn((
+        InArea,
         NotShadowCaster,
         Mesh3d(seabed_mesh),
         MeshMaterial3d(seabed_mat),
-        Transform::from_xyz(0.0, area.water_level_y - 4.5, 0.0),
+        Transform::from_xyz(0.0, level - 4.5, 0.0),
     ));
 }
 

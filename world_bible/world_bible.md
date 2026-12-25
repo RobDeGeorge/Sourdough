@@ -55,7 +55,7 @@ Hanging low and luminous above the perpetual warm dusk are **Luma & Vesper**—t
 We are building **Twinmoon Cove first** so you can walk the dock, climb the amber cliff path, sit at the Hearthside Nook, and feel the atmosphere before choosing your first story or cutscene.
 
 - **Built-in Camera Scouting (`C` key in Bevy):** Whenever you spot a view you love while walking around, press `C` to save the exact camera position & framing to `cinematics/camera_bookmarks.json`.
-- **Blender Cinematic Studio (`blender/twinmoon_cove.blend`):** Every asset you walk through in Bevy lives natively in Blender 5.3.1, ready for high-fidelity EEVEE / Cycles cinematic renders whenever you decide on Cutscene #1.
+- **Blender Cinematic Studio (`blender/areas/twinmoon_cove.blend`):** Every asset you walk through in Bevy lives natively in Blender 5.3.1, ready for high-fidelity EEVEE / Cycles cinematic renders whenever you decide on Cutscene #1.
 
 ---
 
@@ -63,7 +63,7 @@ We are building **Twinmoon Cove first** so you can walk the dock, climb the ambe
 
 ```mermaid
 flowchart LR
-    B["Blender 5.3.1 (.blend)"] -->|"Export .glb (meshes, lights, cameras)"| G["Assets (/assets/biomes/twinmoon_cove)"]
+    B["Blender 5.3.1 (.blend)"] -->|"Export .glb (meshes, lights, cameras)"| G["Assets (/assets/areas/twinmoon_cove)"]
     B -->|"EEVEE / Cycles Render"| C["Cinematics (/cinematics/cutscene_01.mp4)"]
     G --> E["Bevy Engine (Rust + WGSL Dual-Moon Sky)"]
     D["Lore & Dialogue (.ron / .json)"] --> E

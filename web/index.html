@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mindtide — Twinmoon Cove</title>
+  <title>Mindtide</title>
   <style>
     :root {
       --bg: #0c0a12;
@@ -229,7 +229,7 @@
   </div>
 
   <div id="enter-overlay">
-    <div class="enter-pill">Click anywhere to enter <b>Twinmoon Cove</b></div>
+    <div class="enter-pill">Click anywhere to enter <b class="area-name">Mindtide</b></div>
   </div>
 
   <!-- Atmospheric Esc Pause Menu -->
@@ -237,7 +237,7 @@
     <div class="pause-card">
       <div class="pause-header">
         <h2>MINDTIDE</h2>
-        <p>Twinmoon Cove · Beneath Luma &amp; Vesper</p>
+        <p class="area-name"></p>
       </div>
 
       <div class="pause-tabs">
@@ -250,7 +250,8 @@
         <button class="btn primary" id="btn-resume">Resume</button>
         <button class="btn" id="btn-gallery">Cycles Studio &amp; Renders</button>
         <button class="btn" id="btn-bookmark">Bookmark Current View (C)</button>
-        <button class="btn" id="btn-reset">Return to Lantern Dock</button>
+        <button class="btn" id="btn-reset">Return to Where You Arrived</button>
+        <div id="travel-list" style="display:flex;flex-direction:column;gap:10px"></div>
         <a class="btn" id="cave-link" href="#">◄ Back to Bigfoot's Cave</a>
       </div>
 
@@ -289,7 +290,7 @@
       </div>
 
       <div class="pause-footer">
-        <span id="pause-coords">Twinmoon Cove</span>
+        <span id="pause-coords"></span>
         <span>Press Esc to resume</span>
       </div>
     </div>
@@ -333,8 +334,8 @@
 
   <div id="loader">
     <h1>MINDTIDE</h1>
-    <p>Arriving at Twinmoon Cove beneath Luma &amp; Vesper…</p>
-    <div id="loader-status">Loading biome &amp; Rust/Bevy engine…</div>
+    <p>Arriving beneath Luma &amp; Vesper…</p>
+    <div id="loader-status">Loading…</div>
   </div>
 
   <script type="module">
@@ -379,7 +380,8 @@
     }
 
     const onGameEvent = {
-      ready: () => hideLoader(),
+      arriving: (e) => arriveAt(e.area),
+      ready: (e) => enterArea(e),
       failed: (e) => showFailure(e.message),
       hud: (e) => updateHud(e),
       interact: (e) => interactWith(e.id),
@@ -543,6 +545,44 @@
       toastTimer = setTimeout(() => { toast.style.display = 'none'; }, ms);
     }
 
+    let areaId = '';
+    let areaName = 'Mindtide';
+    let areas = {};
+    const loadAreas = fetch('/assets/areas/index.json', { cache: 'no-cache' })
+      .then((r) => r.json()).then((list) => { areas = list; }).catch(() => {});
+
+    async function arriveAt(id) {
+      areaId = id;
+      loreData = null;
+      engineReady = false;
+      interactPrompt.style.display = 'none';
+      loader.style.display = 'flex';
+      loader.style.opacity = '1';
+      loader.dataset.hidden = '';
+      loaderStatus.textContent = 'Building the world…';
+      const lore = await fetch(`/assets/areas/${id}/lore.json`, { cache: 'no-cache' }).catch(() => null);
+      if (lore?.ok && areaId === id) loreData = await lore.json();
+    }
+
+    async function enterArea({ area, name }) {
+      areaName = name;
+      document.title = `Mindtide — ${name}`;
+      document.querySelectorAll('.area-name').forEach((el) => { el.textContent = name; });
+      hideLoader();
+      await loadAreas;
+      const list = document.getElementById('travel-list');
+      list.replaceChildren(...Object.entries(areas).filter(([id]) => id !== area).map(([id, label]) => {
+        const button = document.createElement('button');
+        button.className = 'btn';
+        button.textContent = `Travel to ${label}`;
+        button.addEventListener('click', () => {
+          closePause(true);
+          sendCmd({ type: 'travel', area: id });
+        });
+        return button;
+      }));
+    }
+
     function hideLoader() {
       if (loader.dataset.hidden === '1') return;
       loader.dataset.hidden = '1';
@@ -568,7 +608,7 @@
       currentNearbyId = d.nearby_id || null;
       if (d.nearby_id && !modalOpen) {
         const lore = loreData?.interactables?.[d.nearby_id];
-        interactLabel.textContent = lore?.prompt || `Interact with ${d.nearby_name || d.nearby_id}`;
+        interactLabel.textContent = lore?.prompt || `Interact with ${d.nearby_id}`;
         interactPrompt.style.display = 'flex';
       } else {
         interactPrompt.style.display = 'none';
@@ -594,7 +634,7 @@
     function renderDialogue() {
       if (!activeDialogue) return;
       const lines = activeDialogue.lines || [];
-      dlgSpeaker.textContent = activeDialogue.speaker || 'Twinmoon Cove';
+      dlgSpeaker.textContent = activeDialogue.speaker || areaName;
       dlgText.textContent = lines[dlgIndex] || '';
       dlgProg.textContent = `${dlgIndex + 1} / ${lines.length}`;
       document.getElementById('btn-dlg-next').textContent =
@@ -627,7 +667,7 @@
         const res = await fetch('/api/bookmarks', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, biome: 'twinmoon_cove', pos: data.pos, target: data.target }),
+          body: JSON.stringify({ name, biome: areaId, pos: data.pos, target: data.target }),
         });
         const out = await res.json();
         if (out.ok) {
@@ -651,7 +691,7 @@
         const res = await fetch('/api/render', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pos, target, name, samples: 48, width: 1280, height: 720 }),
+          body: JSON.stringify({ pos, target, name, biome: areaId, samples: 48, width: 1280, height: 720 }),
         });
         const out = await res.json();
         if (!res.ok) {
@@ -745,7 +785,7 @@
         const p = bm.pos.map(n => Number(n).toFixed(1)).join(', ');
         card.innerHTML = `
           <div style="font-weight:600;color:var(--gold);font-size:14px;">${bm.name}</div>
-          <div class="card-meta"><span>pos: (${p})</span><span>${bm.biome || 'twinmoon_cove'}</span></div>
+          <div class="card-meta"><span>pos: (${p})</span><span>${areas[bm.biome] || bm.biome || ''}</span></div>
           <div class="card-actions">
             <button class="mini-btn subtle" data-act="go">Jump Camera Here</button>
             <button class="mini-btn" data-act="render">Render in Cycles</button>
@@ -784,9 +824,6 @@
 
     async function boot() {
       try {
-        const lore = await fetch('/assets/lore/twinmoon_cove.json', { cache: 'no-cache' });
-        if (lore.ok) loreData = await lore.json();
-
         loaderStatus.textContent = 'Starting the engine…';
         const engine = await import('./mindtide.js');
         game = engine;
@@ -795,7 +832,6 @@
           if (!String(err).includes('Using exceptions for control flow')) throw err;
         });
         unsent.splice(0).forEach(sendCmd);
-        loaderStatus.textContent = 'Building Twinmoon Cove…';
       } catch (err) {
         game = null;
         showFailure(`Mindtide could not start: ${err.message || err}`);

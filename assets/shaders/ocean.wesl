@@ -5,8 +5,7 @@ import bevy_pbr::render::mesh_view_bindings::{view, globals};
 struct OceanUniforms {
     deep_color: vec4<f32>,
     shallow_color: vec4<f32>,
-    sky_horizon: vec4<f32>,
-    sky_zenith: vec4<f32>,
+    sky: array<vec4<f32>, 5>, // horizon to zenith, then the sunset glow
     luma_dir: vec4<f32>,
     vesper_dir: vec4<f32>,
     params: vec4<f32>, // x=wave_scale, y=speed, z=normal_strength, w=shore_radius
@@ -33,6 +32,16 @@ fn sample_wave_normal(world_xz: vec2<f32>, t: f32) -> vec3<f32> {
         (n1.y * 0.55 + n2.y * 0.45 + n3.y * 0.35) * ocean.params.z
     );
     return normalize(blend);
+}
+
+// The same sky as `twilight_gradient` in src/world/sky.rs.
+fn sky_at(dir: vec3<f32>) -> vec3<f32> {
+    let h = clamp((asin(clamp(dir.y, -1.0, 1.0)) + 0.03) / 1.5708, 0.0, 1.0);
+    var base = mix(ocean.sky[0].rgb, ocean.sky[1].rgb, clamp(h / 0.11, 0.0, 1.0));
+    base = mix(base, ocean.sky[2].rgb, clamp((h - 0.11) / 0.27, 0.0, 1.0));
+    base = mix(base, ocean.sky[3].rgb, clamp((h - 0.38) / 0.62, 0.0, 1.0));
+    let warmth = pow(clamp(-dir.z, 0.0, 1.0), 1.8) * pow(1.0 - h, 3.0);
+    return base + ocean.sky[4].rgb * warmth;
 }
 
 fn lantern_water_glint(world_pos: vec3<f32>, light_pos: vec3<f32>, N: vec3<f32>, V: vec3<f32>, power: f32) -> f32 {
@@ -63,10 +72,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let ndotv = clamp(dot(N, V), 0.0, 1.0);
     let fresnel = 0.03 + 0.97 * pow(1.0 - ndotv, 4.6);
 
-    // Reflected dark twilight sky gradient
+    // What the ripple mirrors. A ripple tipped past level still sees sky.
     let R = reflect(-V, N);
-    let sky_h = clamp(R.y * 1.9, 0.0, 1.0);
-    let refl_sky = mix(ocean.sky_horizon.rgb * 0.52, ocean.sky_zenith.rgb * 0.85, pow(sky_h, 0.6));
+    let refl_sky = sky_at(normalize(vec3<f32>(R.x, abs(R.y), R.z))) * 0.85;
 
     // Cove depth tint (rich marine dark teal -> midnight navy)
     let cove_dist = length(world_pos.xz - vec2<f32>(0.0, 2.0));
@@ -93,9 +101,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     color += vec3<f32>(1.0, 0.66, 0.26) * warm_glint;
 
-    // Distant twilight coastal mist blend
-    let fog_f = 1.0 - exp(-pow(dist * 0.0050, 2.0));
-    color = mix(color, ocean.sky_horizon.rgb * 0.56, clamp(fog_f, 0.0, 0.92));
+    // Far water melts into the sky behind it, so there is no seam.
+    let haze = sky_at(normalize(vec3<f32>(-V.x, 0.0, -V.z)));
+    let far = 1.0 - exp(-pow(dist * 0.0050, 2.0));
+    color = mix(color, haze, clamp(far, 0.0, 1.0));
 
     return vec4<f32>(color, 0.96);
 }

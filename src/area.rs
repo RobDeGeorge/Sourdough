@@ -1,5 +1,8 @@
-//! An area is one place in the world. This loads its description, and later
-//! systems spawn what the description asks for.
+//! An area is one place in the world: a folder in `assets/areas`.
+//!
+//! `area.json` and `lore.json` are written by hand; `layout.json` and
+//! `scene.glb` come out of Blender. docs/areas.md is the guide. This module
+//! loads all four and moves the player from one area to another.
 
 use bevy::asset::{AssetLoader, LoadContext, io::Reader};
 use bevy::prelude::*;
@@ -7,28 +10,44 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::marker::PhantomData;
 
-use crate::messages::ToUi;
+use crate::messages::{ToGame, ToUi};
 use crate::state::AppState;
 
-/// The one area that exists so far.
-const START_AREA: &str = "twinmoon_cove";
+const FIRST_AREA: &str = "twinmoon_cove";
+pub const FIRST_SPAWN: &str = "start";
 
+/// `area.json`: what the place is called and how it feels.
 #[derive(Asset, TypePath, Debug, Clone, Deserialize)]
 pub struct AreaDef {
     pub name: String,
-    #[serde(default)]
-    pub water_level_y: f32,
-    /// Only the extent is used: ground height comes from the real geometry.
-    #[serde(rename = "heightmap")]
-    pub bounds: Bounds,
-    pub spawn: SpawnDef,
-    #[serde(default)]
-    pub lanterns: Vec<LanternDef>,
-    #[serde(default)]
-    pub lighthouse_beacon: Option<BeaconDef>,
-    #[serde(default)]
-    pub interactables: Vec<InteractableDef>,
+    /// `null` for a place with no sea.
+    pub water_level_y: Option<f32>,
+    /// How far short of the edge of the ground the player is stopped.
+    #[serde(default = "default_edge_margin")]
+    pub edge_margin: f32,
     pub moons: MoonsDef,
+}
+
+fn default_edge_margin() -> f32 {
+    2.0
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct MoonsDef {
+    pub luma_dir: [f32; 3],
+    pub vesper_dir: [f32; 3],
+}
+
+/// `layout.json`: where things are, exported from Blender.
+#[derive(Asset, TypePath, Debug, Clone, Deserialize)]
+pub struct Layout {
+    pub bounds: Bounds,
+    pub spawns: HashMap<String, SpawnDef>,
+    pub lights: Vec<LightDef>,
+    pub beacons: Vec<BeaconDef>,
+    pub interactables: Vec<InteractableDef>,
+    /// Objects that are not simply solid as drawn, by name.
+    pub solids: HashMap<String, SolidDef>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -39,19 +58,22 @@ pub struct Bounds {
     pub max_z: f32,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Copy, Deserialize)]
 pub struct SpawnDef {
     pub pos: [f32; 3],
-    pub look_at: [f32; 3],
+    pub facing: [f32; 3],
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct LanternDef {
+pub struct LightDef {
     pub name: String,
     pub pos: [f32; 3],
     pub color: [f32; 3],
-    /// Blender watts.
-    pub intensity: f32,
+    pub watts: f32,
+    /// Sparks rising from it.
+    pub embers: u32,
+    /// 0 is steady, 1 is a lantern flame.
+    pub flicker: f32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -62,22 +84,30 @@ pub struct BeaconDef {
 #[derive(Debug, Clone, Deserialize)]
 pub struct InteractableDef {
     pub id: String,
-    pub name: String,
     pub pos: [f32; 3],
     pub radius: f32,
+    /// A door: the area it leads to, and the spawn there.
+    #[serde(default)]
+    pub to: Option<String>,
+    #[serde(default)]
+    pub at: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub struct MoonsDef {
-    pub luma_dir: [f32; 3],
-    pub vesper_dir: [f32; 3],
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(tag = "shape", rename_all = "snake_case")]
+pub enum SolidDef {
+    /// Walk straight through it.
+    None,
+    /// A smooth shell around it: cheaper, and nothing to snag on.
+    Hull,
+    /// Only an upright post at its origin is solid.
+    Trunk { radius: f32, height: f32 },
 }
 
-/// What people and things in an area say. The browser page reads the same file.
+/// `lore.json`: what people and things say. The browser page reads it too.
 #[derive(Asset, TypePath, Debug, Clone, Deserialize)]
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub struct Lore {
-    #[serde(default)]
     pub interactables: HashMap<String, LoreEntry>,
 }
 
@@ -90,43 +120,121 @@ pub struct LoreEntry {
     pub lines: Vec<String>,
 }
 
-/// The loaded description of the area the player is in.
-#[derive(Resource, Deref)]
-pub struct CurrentArea(pub AreaDef);
+/// Where the player is, or is on the way to.
+#[derive(Resource, Debug, Clone)]
+pub struct Destination {
+    pub area: String,
+    pub spawn: String,
+}
+
+/// The loaded area.
+#[derive(Resource)]
+pub struct CurrentArea {
+    pub id: String,
+    pub def: AreaDef,
+    pub layout: Layout,
+    pub spawn: SpawnDef,
+}
 
 #[derive(Resource)]
 pub struct AreaHandles {
-    pub def: Handle<AreaDef>,
+    def: Handle<AreaDef>,
+    layout: Handle<Layout>,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub lore: Handle<Lore>,
     pub scene: Handle<WorldAsset>,
 }
+
+/// On everything that belongs to one area and goes when the player leaves it.
+/// Children go with their parent, so only top-level entities need it.
+#[derive(Component)]
+pub struct InArea;
 
 pub struct AreaPlugin;
 
 impl Plugin for AreaPlugin {
     fn build(&self, app: &mut App) {
         app.init_asset::<AreaDef>()
+            .init_asset::<Layout>()
             .init_asset::<Lore>()
             .register_asset_loader(JsonLoader::<AreaDef>::default())
+            .register_asset_loader(JsonLoader::<Layout>::default())
             .register_asset_loader(JsonLoader::<Lore>::default())
-            .add_systems(Startup, request_area)
+            .insert_resource(Destination {
+                area: first_area(),
+                spawn: FIRST_SPAWN.into(),
+            })
+            .add_systems(OnEnter(AppState::Loading), (clear_area, request_area).chain())
             .add_systems(
                 Update,
                 (
                     begin_area.run_if(in_state(AppState::Loading)),
                     report_failure.run_if(not(in_state(AppState::Playing))),
+                    travel,
                 ),
             );
     }
 }
 
-fn request_area(mut commands: Commands, assets: Res<AssetServer>) {
+/// `?area=workshop` in the address, or `MINDTIDE_AREA` on the desktop.
+fn first_area() -> String {
+    #[cfg(target_arch = "wasm32")]
+    let asked = web_sys::window()
+        .and_then(|w| w.location().search().ok())
+        .and_then(|q| web_sys::UrlSearchParams::new_with_str(&q).ok())
+        .and_then(|q| q.get("area"));
+    #[cfg(not(target_arch = "wasm32"))]
+    let asked = std::env::var("MINDTIDE_AREA").ok();
+    asked.filter(|a| is_area_id(a)).unwrap_or_else(|| FIRST_AREA.into())
+}
+
+/// Area names become file paths, so keep them plain.
+fn is_area_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+fn travel(
+    mut requests: MessageReader<ToGame>,
+    mut destination: ResMut<Destination>,
+    state: Res<State<AppState>>,
+    mut next: ResMut<NextState<AppState>>,
+) {
+    for request in requests.read() {
+        let ToGame::Travel { area, spawn } = request else { continue };
+        if !is_area_id(area) || *state.get() == AppState::Building {
+            warn!("cannot travel to {area:?} right now");
+            continue;
+        }
+        *destination = Destination {
+            area: area.clone(),
+            spawn: spawn.clone().unwrap_or_else(|| FIRST_SPAWN.into()),
+        };
+        next.set(AppState::Loading);
+    }
+}
+
+fn clear_area(mut commands: Commands, old: Query<Entity, With<InArea>>) {
+    for entity in &old {
+        commands.entity(entity).despawn();
+    }
+    commands.remove_resource::<CurrentArea>();
+}
+
+fn request_area(
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+    to: Res<Destination>,
+    mut ui: MessageWriter<ToUi>,
+) {
+    ui.write(ToUi::Arriving { area: to.area.clone() });
+    let file = |name: &str| format!("areas/{}/{name}", to.area);
     commands.insert_resource(AreaHandles {
-        def: assets.load(format!("biomes/{START_AREA}_meta.json")),
-        lore: assets.load(format!("lore/{START_AREA}.json")),
-        scene: assets
-            .load(GltfAssetLabel::Scene(0).from_asset(format!("biomes/{START_AREA}.glb"))),
+        def: assets.load(file("area.json")),
+        layout: assets.load(file("layout.json")),
+        lore: assets.load(file("lore.json")),
+        scene: assets.load(GltfAssetLabel::Scene(0).from_asset(file("scene.glb"))),
     });
 }
 
@@ -134,33 +242,49 @@ fn begin_area(
     mut commands: Commands,
     handles: Res<AreaHandles>,
     defs: Res<Assets<AreaDef>>,
+    layouts: Res<Assets<Layout>>,
+    to: Res<Destination>,
     mut next: ResMut<NextState<AppState>>,
 ) {
-    if let Some(def) = defs.get(&handles.def) {
-        info!("entering {}", def.name);
-        commands.insert_resource(CurrentArea(def.clone()));
-        next.set(AppState::Building);
-    }
+    let (Some(def), Some(layout)) = (defs.get(&handles.def), layouts.get(&handles.layout)) else {
+        return;
+    };
+    let spawn = layout.spawns.get(&to.spawn).or_else(|| {
+        warn!("{} has no spawn {:?}; using the usual one", to.area, to.spawn);
+        layout.spawns.get(FIRST_SPAWN)
+    });
+    let Some(&spawn) = spawn else {
+        error!("{} has no spawn at all", to.area);
+        return;
+    };
+    info!("entering {}", def.name);
+    commands.insert_resource(CurrentArea {
+        id: to.area.clone(),
+        def: def.clone(),
+        layout: layout.clone(),
+        spawn,
+    });
+    next.set(AppState::Building);
 }
 
 /// A file that will not load would otherwise look like loading forever.
 fn report_failure(
-    handles: Res<AreaHandles>,
+    handles: Option<Res<AreaHandles>>,
     assets: Res<AssetServer>,
     mut ui: MessageWriter<ToUi>,
-    mut reported: Local<bool>,
+    mut reported: Local<Option<AssetId<Layout>>>,
 ) {
+    let Some(handles) = handles else { return };
     let states = [
-        ("area description", assets.load_state(&handles.def)),
-        ("area geometry", assets.load_state(&handles.scene)),
+        ("description", assets.load_state(&handles.def)),
+        ("layout", assets.load_state(&handles.layout)),
+        ("scenery", assets.load_state(&handles.scene)),
     ];
     for (what, state) in states {
-        if state.is_failed() && !*reported {
-            *reported = true;
+        if state.is_failed() && *reported != Some(handles.layout.id()) {
+            *reported = Some(handles.layout.id());
             error!("the {what} failed to load: {state:?}");
-            ui.write(ToUi::Failed {
-                message: format!("The {what} could not be loaded."),
-            });
+            ui.write(ToUi::Failed { message: format!("This place's {what} could not be loaded.") });
         }
     }
 }

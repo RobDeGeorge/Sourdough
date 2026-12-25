@@ -1,0 +1,22 @@
+// Light hanging in the air: beams and halos. Used by src/world/beam.rs.
+import bevy_pbr::render::forward_io::VertexOutput;
+import bevy_pbr::render::mesh_view_bindings::view;
+
+struct Glow {
+    color: vec4<f32>,
+    // x: how sharply it fades towards the outline. y: 1 fades along V, 0 does not.
+    shape: vec4<f32>,
+}
+
+@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> glow: Glow;
+
+@fragment
+fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+    let to_eye = normalize(view.world_position.xyz - in.world_position.xyz);
+    // Thickest where we look through the middle, nothing at the outline.
+    let through = pow(abs(dot(normalize(in.world_normal), to_eye)), glow.shape.x);
+    let fade = pow(1.0 - clamp(in.uv.y, 0.0, 1.0), 1.7) * smoothstep(0.0, 0.03, in.uv.y);
+    let along = mix(1.0, fade, glow.shape.y);
+    // Zero alpha adds to what is behind; anything more would darken it.
+    return vec4<f32>(glow.color.rgb * glow.color.a * through * along, 0.0);
+}

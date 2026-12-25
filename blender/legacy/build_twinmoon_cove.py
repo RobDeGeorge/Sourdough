@@ -15,6 +15,14 @@ Generates:
   - /home/kora/mindtide/cinematics/twinmoon_cove_porch_cycles.png
 """
 
+import sys
+
+if "--i-know-this-replaces-everything" not in sys.argv:
+    sys.exit(
+        "Retired. The cove is now edited in blender/areas/twinmoon_cove.blend.\n"
+        "This script builds the old scene from nothing and would not include any later work."
+    )
+
 import json
 import math
 import os

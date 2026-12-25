@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 use crate::area::{CurrentArea, InteractableDef};
-use crate::messages::ToUi;
+use crate::messages::{ToGame, ToUi};
 use crate::player::{PlayerCamera, PlayerIntent};
 use crate::state::AppState;
 
@@ -15,7 +15,9 @@ pub struct InteractionPlugin;
 
 impl Plugin for InteractionPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Nearby>().add_systems(
+        app.init_resource::<Nearby>()
+            .add_systems(OnExit(AppState::Playing), |mut near: ResMut<Nearby>| near.0 = None)
+            .add_systems(
             Update,
             (find_nearby, interact).chain().run_if(in_state(AppState::Playing)),
         );
@@ -29,6 +31,7 @@ fn find_nearby(
 ) {
     let eye = camera.translation;
     nearby.0 = area
+        .layout
         .interactables
         .iter()
         .map(|i| (eye.distance(i.pos.into()), i))
@@ -37,8 +40,19 @@ fn find_nearby(
         .map(|(_, i)| i.clone());
 }
 
-fn interact(intent: Res<PlayerIntent>, nearby: Res<Nearby>, mut ui: MessageWriter<ToUi>) {
-    if let (true, Some(target)) = (intent.interact, &nearby.0) {
-        ui.write(ToUi::Interact { id: target.id.clone() });
+fn interact(
+    intent: Res<PlayerIntent>,
+    nearby: Res<Nearby>,
+    mut ui: MessageWriter<ToUi>,
+    mut requests: MessageWriter<ToGame>,
+) {
+    let (true, Some(target)) = (intent.interact, &nearby.0) else { return };
+    match &target.to {
+        Some(area) => {
+            requests.write(ToGame::Travel { area: area.clone(), spawn: target.at.clone() });
+        }
+        None => {
+            ui.write(ToUi::Interact { id: target.id.clone() });
+        }
     }
 }

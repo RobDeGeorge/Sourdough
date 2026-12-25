@@ -13,6 +13,8 @@ usage() {
   cat <<'H'
 scripts/mt <command>
 
+  export    turn area .blend files into game files: scripts/mt export [id ...]
+  new-area  start a new place: scripts/mt new-area <id> "<Name>"
   test      movement and world rules, no graphics (seconds)
   walk      walk every route in tests/routes through the real area
   run       play the desktop version
@@ -34,6 +36,32 @@ bindgen() {
   "$bin" "$@"
 }
 
+# Blender buries its own exit code and chatter; show only what matters.
+blend() {
+  local log; log=$(mktemp)
+  local status=0
+  blender --background "$@" >"$log" 2>&1 || status=$?
+  grep -E '^(note|PROBLEM|exported|created|Traceback|  File|[A-Za-z]*Error)' "$log" || true
+  rm -f "$log"
+  return $status
+}
+
+t_export() {
+  local ids=("$@") id failed=0
+  [ ${#ids[@]} -gt 0 ] || mapfile -t ids < <(basename -s .blend -a blender/areas/*.blend)
+  for id in "${ids[@]}"; do
+    [ -f "blender/areas/$id.blend" ] || { echo "no blender/areas/$id.blend"; exit 1; }
+    blend "blender/areas/$id.blend" --python-exit-code 1 --python blender/export_area.py || failed=1
+  done
+  return $failed
+}
+
+t_new-area() {
+  [ $# -eq 2 ] && [[ "$1" =~ ^[a-z0-9_]+$ ]] || { echo 'scripts/mt new-area <id> "<Name>" (id: a-z 0-9 _)'; exit 1; }
+  blend --python-exit-code 1 --python blender/new_area.py -- "$1" "$2"
+  t_export "$1"
+}
+
 t_test() { cargo test --quiet --features autotest; }
 
 t_walk() {
@@ -43,6 +71,7 @@ t_walk() {
     local out="$SHOTS/$(basename "$route" .json)"
     rm -rf "$out"; mkdir -p "$out"
     echo "== $route"
+    MINDTIDE_AREA=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["area"])' "$route") \
     MINDTIDE_ROUTE=$route MINDTIDE_SHOTS=$out RUST_LOG=${RUST_LOG:-error} \
       timeout 300 xvfb-run -a -s '-screen 0 1280x720x24' \
       cargo run -q --features autotest || failed=1
@@ -82,7 +111,7 @@ t_deploy() {
 }
 
 case "${1:-}" in
-  test|walk|web|webtest|deploy) "t_$1" ;;
+  export|new-area|test|walk|web|webtest|deploy) cmd=$1; shift; "t_$cmd" "$@" ;;
   run) cargo run ;;
   check) t_test; t_walk; t_web; t_webtest; echo "ALL CHECKS PASSED" ;;
   *) usage ;;

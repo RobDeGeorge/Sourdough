@@ -9,6 +9,7 @@ use bevy::prelude::*;
 
 use super::motion::{HALF_HEIGHT, Motion};
 use super::{MoveMode, Player, PlayerIntent};
+use crate::area::InArea;
 use crate::messages::ToGame;
 use crate::state::AppState;
 
@@ -59,6 +60,7 @@ fn light_grid() -> ClusterConfig {
 
 fn spawn_camera(mut commands: Commands) {
     let camera = commands.spawn((
+        InArea,
         PlayerCamera::default(),
         Camera3d::default(),
         Hdr,

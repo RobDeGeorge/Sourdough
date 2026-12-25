@@ -1,0 +1,55 @@
+{
+ "spawns": {
+  "start": {
+   "pos": [
+    0.0,
+    0.0,
+    6.0
+   ],
+   "facing": [
+    0.0,
+    -0.02,
+    -0.9998
+   ]
+  }
+ },
+ "lights": [
+  {
+   "name": "Lamp",
+   "pos": [
+    2.5,
+    2.6,
+    -0.0
+   ],
+   "color": [
+    1.0,
+    0.72,
+    0.4
+   ],
+   "watts": 90.0,
+   "embers": 0,
+   "flicker": 1.0
+  }
+ ],
+ "beacons": [],
+ "interactables": [
+  {
+   "id": "way_back",
+   "pos": [
+    0.0,
+    1.0,
+    9.0
+   ],
+   "radius": 2.0,
+   "to": "twinmoon_cove",
+   "at": "start"
+  }
+ ],
+ "bounds": {
+  "min_x": -20.0,
+  "max_x": 20.0,
+  "min_z": -20.0,
+  "max_z": 20.0
+ },
+ "solids": {}
+}

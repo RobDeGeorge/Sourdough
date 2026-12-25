@@ -1,0 +1,17 @@
+{
+  "name": "The Workshop",
+  "water_level_y": null,
+  "edge_margin": 7.0,
+  "moons": {
+    "luma_dir": [
+      0.38008,
+      0.34007,
+      -0.86017
+    ],
+    "vesper_dir": [
+      0.26077,
+      0.47139,
+      -0.84249
+    ]
+  }
+}

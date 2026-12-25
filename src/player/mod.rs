@@ -13,7 +13,7 @@ pub use camera::PlayerCamera;
 pub use input::IntentSystems;
 pub use input::PlayerIntent;
 
-use crate::area::CurrentArea;
+use crate::area::{CurrentArea, InArea};
 use crate::messages::ToGame;
 use crate::state::AppState;
 use motion::{Motion, Solids};
@@ -24,6 +24,8 @@ const FLY_SPEED: f32 = 10.5;
 const FLY_FAST_SPEED: f32 = 22.0;
 /// Wade in to about the waist and no further.
 const WADE_DEPTH: f32 = 0.85;
+/// Stands in for the water level where there is none.
+const NO_SEA: f32 = -200.0;
 /// Deeper than this, the tide brings you back to where you last stood dry.
 const LOST_DEPTH: f32 = 1.6;
 
@@ -69,8 +71,9 @@ impl Plugin for PlayerPlugin {
 fn spawn_player(mut commands: Commands, area: Res<CurrentArea>, mut intent: ResMut<PlayerIntent>) {
     let feet = Vec3::from(area.spawn.pos) + Vec3::Y * 0.1;
     let motion = Motion::standing_at(feet);
-    intent.look_towards(motion.pos, area.spawn.look_at.into());
+    intent.look_along(area.spawn.facing.into());
     commands.spawn((
+        InArea,
         Name::new("Player"),
         Player { previous: motion.pos, safe_feet: feet },
         MoveMode::Walk,
@@ -92,6 +95,8 @@ fn move_player(
     player: Single<(Entity, &Collider, &MoveMode, &mut Player, &mut Motion, &mut Transform)>,
 ) {
     let (entity, shape, mode, mut player, mut motion, mut transform) = player.into_inner();
+    // With no sea, only a fall out of the world counts as lost.
+    let sea = area.def.water_level_y.unwrap_or(NO_SEA);
     let before = *motion;
     let jump = std::mem::take(&mut intent.jump);
     player.previous = before.pos;
@@ -101,7 +106,7 @@ fn move_player(
             let speed = if intent.sprint { FLY_FAST_SPEED } else { FLY_SPEED };
             let wish = intent.fly_direction() * speed;
             motion.pos += wish * time.delta_secs();
-            motion.pos.y = motion.pos.y.clamp(area.water_level_y - 0.5, 75.0);
+            motion.pos.y = motion.pos.y.clamp(sea - 0.5, 75.0);
             motion.vel = Vec3::ZERO;
             motion.ground = None;
         }
@@ -113,7 +118,7 @@ fn move_player(
             motion::advance(&mut motion, &solids, wish, jump, time.delta());
 
             // The sea floor is solid, but walking stops at the waist.
-            let shallowest = area.water_level_y - WADE_DEPTH;
+            let shallowest = sea - WADE_DEPTH;
             if before.ground.is_some()
                 && motion.feet().y < shallowest
                 && motion.feet().y < before.feet().y
@@ -122,15 +127,16 @@ fn move_player(
                 motion.vel = Vec3::ZERO;
             }
 
-            let b = area.bounds;
-            motion.pos.x = motion.pos.x.clamp(b.min_x + 2.0, b.max_x - 2.0);
-            motion.pos.z = motion.pos.z.clamp(b.min_z + 2.0, b.max_z - 2.0);
+            let b = area.layout.bounds;
+            let edge = area.def.edge_margin;
+            motion.pos.x = motion.pos.x.clamp(b.min_x + edge, b.max_x - edge);
+            motion.pos.z = motion.pos.z.clamp(b.min_z + edge, b.max_z - edge);
 
             let feet = motion.feet();
-            if feet.y < area.water_level_y - LOST_DEPTH {
+            if feet.y < sea - LOST_DEPTH {
                 *motion = Motion::standing_at(player.safe_feet + Vec3::Y * 0.05);
                 player.previous = motion.pos;
-            } else if motion.ground.is_some() && feet.y > area.water_level_y {
+            } else if motion.ground.is_some() && feet.y > sea {
                 player.safe_feet = feet;
             }
         }
@@ -161,7 +167,7 @@ fn obey_interface(
             ToGame::ReturnToSpawn => {
                 *motion = Motion::standing_at(Vec3::from(area.spawn.pos) + Vec3::Y * 0.1);
                 *mode = MoveMode::Walk;
-                intent.look_towards(motion.pos, area.spawn.look_at.into());
+                intent.look_along(area.spawn.facing.into());
                 player.previous = motion.pos;
             }
             _ => {}

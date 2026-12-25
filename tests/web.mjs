@@ -106,7 +106,7 @@ try {
     { type: 'teleport', pos: [9.6, 8.3, 10.6], target: [11.4, 7.9, 11.6] })))`);
   await sleep(1500);
   const porch = await seen('hud');
-  check('notices Mara', !!porch.nearby_id, porch.nearby_name ?? 'nobody nearby');
+  check('notices Mara', !!porch.nearby_id, porch.nearby_id ?? 'nobody nearby');
   await picture('2-porch');
   await key('KeyE', 80);
   await sleep(400);
@@ -142,6 +142,18 @@ try {
   await sleep(800);
   const back = await seen('hud');
   check('returns to the start', back.mode === 'Walk' && Math.abs(back.pos[2] - start[2]) < 0.5);
+
+  // Through the pause menu to the other area, and back.
+  for (const [area, name] of [['workshop', '5-workshop'], ['twinmoon_cove', '6-back-in-the-cove']]) {
+    await run(`window.__seen.ready = null`);
+    await run(`import('./mindtide.js').then((g) => g.mindtide_send('${JSON.stringify({ type: 'travel', area })}'))`);
+    const from = Date.now();
+    while ((await seen('ready'))?.area !== area && Date.now() - from < 30000) await sleep(100);
+    const took = ((Date.now() - from) / 1000).toFixed(1);
+    check(`travels to ${area}`, (await seen('ready'))?.area === area, `${took} s`);
+    await sleep(1500);
+    await picture(name);
+  }
 
   check('no errors or warnings', problems.length === 0, problems.slice(0, 4).join('\n      '));
   ws.close();

@@ -3,7 +3,7 @@
 Mindtide — Camera Bookmark Cycles Renderer (Blender 5.3.1)
 
 Usage:
-  blender --background /home/kora/mindtide/blender/twinmoon_cove.blend \
+  blender --background /home/kora/mindtide/blender/areas/twinmoon_cove.blend \
     --python /home/kora/mindtide/blender/render_bookmark.py -- \
     --pos X Y Z --target TX TY TZ --out /path/to/out.png \
     [--samples 64] [--width 1280] [--height 720] [--lens 35.0] [--fstop 2.8]

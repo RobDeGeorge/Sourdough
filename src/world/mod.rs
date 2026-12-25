@@ -1,5 +1,6 @@
 //! Everything in an area that is not the player.
 
+mod beam;
 mod collision;
 mod geometry;
 mod lights;
@@ -13,6 +14,7 @@ pub struct WorldPlugin;
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
+            beam::BeamPlugin,
             geometry::GeometryPlugin,
             lights::LightsPlugin,
             sky::SkyPlugin,

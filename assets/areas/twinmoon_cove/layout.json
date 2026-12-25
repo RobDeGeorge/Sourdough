@@ -1,0 +1,606 @@
+{
+ "spawns": {
+  "start": {
+   "pos": [
+    -2.0,
+    1.05,
+    -13.5
+   ],
+   "facing": [
+    0.378,
+    0.1404,
+    0.9151
+   ]
+  }
+ },
+ "lights": [
+  {
+   "name": "dock_lantern_1",
+   "pos": [
+    -2.66,
+    2.9908,
+    -3.6
+   ],
+   "color": [
+    1.0,
+    0.68,
+    0.28
+   ],
+   "watts": 85.25,
+   "embers": 0,
+   "flicker": 1.0
+  },
+  {
+   "name": "dock_lantern_2",
+   "pos": [
+    -1.34,
+    2.9908,
+    -7.8
+   ],
+   "color": [
+    1.0,
+    0.68,
+    0.28
+   ],
+   "watts": 85.25,
+   "embers": 0,
+   "flicker": 1.0
+  },
+  {
+   "name": "dock_lantern_3",
+   "pos": [
+    -2.66,
+    2.9908,
+    -11.8
+   ],
+   "color": [
+    1.0,
+    0.68,
+    0.28
+   ],
+   "watts": 85.25,
+   "embers": 0,
+   "flicker": 1.0
+  },
+  {
+   "name": "dock_lantern_4",
+   "pos": [
+    -1.34,
+    2.9908,
+    -15.6
+   ],
+   "color": [
+    1.0,
+    0.68,
+    0.28
+   ],
+   "watts": 85.25,
+   "embers": 0,
+   "flicker": 1.0
+  },
+  {
+   "name": "hearth_campfire",
+   "pos": [
+    5.45,
+    3.62,
+    7.25
+   ],
+   "color": [
+    1.0,
+    0.44,
+    0.14
+   ],
+   "watts": 209.25,
+   "embers": 10,
+   "flicker": 1.0
+  },
+  {
+   "name": "lighthouse_door_lantern",
+   "pos": [
+    10.4638,
+    8.5485,
+    13.5717
+   ],
+   "color": [
+    1.0,
+    0.68,
+    0.3
+   ],
+   "watts": 65.1,
+   "embers": 0,
+   "flicker": 1.0
+  },
+  {
+   "name": "lighthouse_porch_lantern",
+   "pos": [
+    10.7394,
+    8.8197,
+    11.2433
+   ],
+   "color": [
+    1.0,
+    0.72,
+    0.34
+   ],
+   "watts": 105.4,
+   "embers": 0,
+   "flicker": 1.0
+  },
+  {
+   "name": "path_lantern_1",
+   "pos": [
+    -2.0478,
+    1.6921,
+    0.9619
+   ],
+   "color": [
+    1.0,
+    0.65,
+    0.25
+   ],
+   "watts": 40.3,
+   "embers": 0,
+   "flicker": 1.0
+  },
+  {
+   "name": "path_lantern_2",
+   "pos": [
+    2.3899,
+    2.3667,
+    2.6452
+   ],
+   "color": [
+    1.0,
+    0.65,
+    0.25
+   ],
+   "watts": 40.3,
+   "embers": 0,
+   "flicker": 1.0
+  },
+  {
+   "name": "path_lantern_3",
+   "pos": [
+    3.3716,
+    3.489,
+    7.0911
+   ],
+   "color": [
+    1.0,
+    0.65,
+    0.25
+   ],
+   "watts": 40.3,
+   "embers": 0,
+   "flicker": 1.0
+  },
+  {
+   "name": "path_lantern_4",
+   "pos": [
+    6.6359,
+    4.2436,
+    10.6666
+   ],
+   "color": [
+    1.0,
+    0.65,
+    0.25
+   ],
+   "watts": 40.3,
+   "embers": 0,
+   "flicker": 1.0
+  },
+  {
+   "name": "path_lantern_5",
+   "pos": [
+    6.1188,
+    5.2282,
+    15.3168
+   ],
+   "color": [
+    1.0,
+    0.65,
+    0.25
+   ],
+   "watts": 40.3,
+   "embers": 0,
+   "flicker": 1.0
+  },
+  {
+   "name": "path_lantern_6",
+   "pos": [
+    8.7797,
+    6.5091,
+    11.9917
+   ],
+   "color": [
+    1.0,
+    0.65,
+    0.25
+   ],
+   "watts": 40.3,
+   "embers": 0,
+   "flicker": 1.0
+  }
+ ],
+ "beacons": [
+  {
+   "pos": [
+    14.0,
+    19.41,
+    14.0
+   ]
+  }
+ ],
+ "interactables": [
+  {
+   "id": "hearth_nook",
+   "pos": [
+    5.45,
+    3.7,
+    7.25
+   ],
+   "radius": 3.4
+  },
+  {
+   "id": "lighthouse_door",
+   "pos": [
+    10.9335,
+    7.68,
+    12.8039
+   ],
+   "radius": 2.8
+  },
+  {
+   "id": "lighthouse_logbook",
+   "pos": [
+    11.7023,
+    7.53,
+    10.9532
+   ],
+   "radius": 2.6
+  },
+  {
+   "id": "mara",
+   "pos": [
+    11.4,
+    7.65,
+    11.6
+   ],
+   "radius": 3.5
+  },
+  {
+   "id": "rowboat",
+   "pos": [
+    0.55,
+    0.8,
+    -13.6
+   ],
+   "radius": 3.2
+  }
+ ],
+ "bounds": {
+  "min_x": -50.0,
+  "max_x": 50.0,
+  "min_z": -50.0,
+  "max_z": 50.0
+ },
+ "solids": {
+  "Dock_Lantern_1": {
+   "shape": "none"
+  },
+  "Dock_Lantern_1_Bulb": {
+   "shape": "none"
+  },
+  "Dock_Lantern_2": {
+   "shape": "none"
+  },
+  "Dock_Lantern_2_Bulb": {
+   "shape": "none"
+  },
+  "Dock_Lantern_3": {
+   "shape": "none"
+  },
+  "Dock_Lantern_3_Bulb": {
+   "shape": "none"
+  },
+  "Dock_Lantern_4": {
+   "shape": "none"
+  },
+  "Dock_Lantern_4_Bulb": {
+   "shape": "none"
+  },
+  "Dock_Barrel_1": {
+   "shape": "hull"
+  },
+  "Dock_Barrel_2": {
+   "shape": "hull"
+  },
+  "Path_Lantern_1": {
+   "shape": "none"
+  },
+  "Path_Lantern_1_Bulb": {
+   "shape": "none"
+  },
+  "Path_Lantern_2": {
+   "shape": "none"
+  },
+  "Path_Lantern_2_Bulb": {
+   "shape": "none"
+  },
+  "Path_Lantern_3": {
+   "shape": "none"
+  },
+  "Path_Lantern_3_Bulb": {
+   "shape": "none"
+  },
+  "Path_Lantern_4": {
+   "shape": "none"
+  },
+  "Path_Lantern_4_Bulb": {
+   "shape": "none"
+  },
+  "Path_Lantern_5": {
+   "shape": "none"
+  },
+  "Path_Lantern_5_Bulb": {
+   "shape": "none"
+  },
+  "Path_Lantern_6": {
+   "shape": "none"
+  },
+  "Path_Lantern_6_Bulb": {
+   "shape": "none"
+  },
+  "Hearth_WoodenBench_1": {
+   "shape": "hull"
+  },
+  "Hearth_WoodenBench_2": {
+   "shape": "hull"
+  },
+  "Porch_VisitorLogbook": {
+   "shape": "none"
+  },
+  "Porch_Barrel": {
+   "shape": "hull"
+  },
+  "Porch_HangingLantern": {
+   "shape": "none"
+  },
+  "Porch_HangingLantern_Bulb": {
+   "shape": "none"
+  },
+  "Door_WallLantern": {
+   "shape": "none"
+  },
+  "Door_WallLantern_Bulb": {
+   "shape": "none"
+  },
+  "Mara_Keeper": {
+   "shape": "trunk",
+   "radius": 0.3,
+   "height": 1.7
+  },
+  "CoastalBoulder_1": {
+   "shape": "hull"
+  },
+  "CoastalBoulder_2": {
+   "shape": "hull"
+  },
+  "CoastalBoulder_3": {
+   "shape": "hull"
+  },
+  "CoastalBoulder_4": {
+   "shape": "hull"
+  },
+  "CoastalBoulder_5": {
+   "shape": "hull"
+  },
+  "CoastalBoulder_6": {
+   "shape": "hull"
+  },
+  "CoastalBoulder_7": {
+   "shape": "hull"
+  },
+  "CoastalBoulder_8": {
+   "shape": "hull"
+  },
+  "CoastalBoulder_9": {
+   "shape": "hull"
+  },
+  "CoastalBoulder_10": {
+   "shape": "hull"
+  },
+  "CoastalBoulder_11": {
+   "shape": "hull"
+  },
+  "CoastalBoulder_12": {
+   "shape": "hull"
+  },
+  "CoastalPine_1": {
+   "shape": "trunk",
+   "radius": 0.22,
+   "height": 4.0
+  },
+  "CoastalPine_2": {
+   "shape": "trunk",
+   "radius": 0.22,
+   "height": 4.0
+  },
+  "CoastalPine_3": {
+   "shape": "trunk",
+   "radius": 0.22,
+   "height": 4.0
+  },
+  "CoastalPine_4": {
+   "shape": "trunk",
+   "radius": 0.22,
+   "height": 4.0
+  },
+  "CoastalPine_5": {
+   "shape": "trunk",
+   "radius": 0.22,
+   "height": 4.0
+  },
+  "CoastalPine_6": {
+   "shape": "trunk",
+   "radius": 0.22,
+   "height": 4.0
+  },
+  "CoastalPine_7": {
+   "shape": "trunk",
+   "radius": 0.22,
+   "height": 4.0
+  },
+  "CoastalPine_8": {
+   "shape": "trunk",
+   "radius": 0.22,
+   "height": 4.0
+  },
+  "CoastalPine_9": {
+   "shape": "trunk",
+   "radius": 0.22,
+   "height": 4.0
+  },
+  "CoastalPine_10": {
+   "shape": "trunk",
+   "radius": 0.22,
+   "height": 4.0
+  },
+  "CoastalFern_1": {
+   "shape": "none"
+  },
+  "CoastalFern_2": {
+   "shape": "none"
+  },
+  "CoastalFern_3": {
+   "shape": "none"
+  },
+  "CoastalFern_4": {
+   "shape": "none"
+  },
+  "CoastalFern_5": {
+   "shape": "none"
+  },
+  "CoastalFern_6": {
+   "shape": "none"
+  },
+  "CoastalFern_7": {
+   "shape": "none"
+  },
+  "CoastalFern_8": {
+   "shape": "none"
+  },
+  "CoastalFern_10": {
+   "shape": "none"
+  },
+  "CoastalFern_11": {
+   "shape": "none"
+  },
+  "CoastalFern_12": {
+   "shape": "none"
+  },
+  "CoastalFern_13": {
+   "shape": "none"
+  },
+  "CoastalFern_14": {
+   "shape": "none"
+  },
+  "CoastalFern_15": {
+   "shape": "none"
+  },
+  "CoastalFern_16": {
+   "shape": "none"
+  },
+  "CoastalGrass_1": {
+   "shape": "none"
+  },
+  "CoastalGrass_2": {
+   "shape": "none"
+  },
+  "CoastalGrass_3": {
+   "shape": "none"
+  },
+  "CoastalGrass_4": {
+   "shape": "none"
+  },
+  "CoastalGrass_5": {
+   "shape": "none"
+  },
+  "CoastalGrass_6": {
+   "shape": "none"
+  },
+  "CoastalGrass_7": {
+   "shape": "none"
+  },
+  "CoastalGrass_8": {
+   "shape": "none"
+  },
+  "CoastalGrass_9": {
+   "shape": "none"
+  },
+  "CoastalGrass_10": {
+   "shape": "none"
+  },
+  "CoastalGrass_11": {
+   "shape": "none"
+  },
+  "CoastalGrass_12": {
+   "shape": "none"
+  },
+  "CoastalGrass_13": {
+   "shape": "none"
+  },
+  "CoastalGrass_14": {
+   "shape": "none"
+  },
+  "CoastalGrass_15": {
+   "shape": "none"
+  },
+  "CoastalGrass_16": {
+   "shape": "none"
+  },
+  "CoastalGrass_17": {
+   "shape": "none"
+  },
+  "CoastalGrass_18": {
+   "shape": "none"
+  },
+  "CoastalGrass_19": {
+   "shape": "none"
+  },
+  "CoastalGrass_20": {
+   "shape": "none"
+  },
+  "CoastalGrass_21": {
+   "shape": "none"
+  },
+  "CoastalGrass_22": {
+   "shape": "none"
+  },
+  "CoastalGrass_23": {
+   "shape": "none"
+  },
+  "CoastalGrass_24": {
+   "shape": "none"
+  },
+  "CoastalGrass_25": {
+   "shape": "none"
+  },
+  "CoastalGrass_26": {
+   "shape": "none"
+  },
+  "CoastalGrass_27": {
+   "shape": "none"
+  },
+  "CoastalGrass_28": {
+   "shape": "none"
+  },
+  "CoastalGrass_29": {
+   "shape": "none"
+  },
+  "CoastalGrass_30": {
+   "shape": "none"
+  }
+ }
+}

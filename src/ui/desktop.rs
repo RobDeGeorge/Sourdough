@@ -81,7 +81,8 @@ fn hear_game(
             ToUi::Bookmark { pos, target } => {
                 info!("bookmark: pos {pos:?} target {target:?}");
             }
-            ToUi::Ready | ToUi::Hud { .. } => {}
+            ToUi::Arriving { .. } => *panel = Panel::None,
+            ToUi::Ready { .. } | ToUi::Hud { .. } => {}
         }
     }
 }
@@ -177,7 +178,7 @@ fn show(
                 .as_ref()
                 .and_then(|h| lore.get(&h.lore))
                 .and_then(|l| l.interactables.get(&thing.id))
-                .map_or(thing.name.as_str(), |e| e.prompt.as_str());
+                .map_or(thing.id.as_str(), |e| e.prompt.as_str());
             format!("[E] {said}")
         }
         _ => String::new(),

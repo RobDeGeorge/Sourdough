@@ -53,7 +53,11 @@ impl PlayerIntent {
     }
 
     pub fn look_towards(&mut self, from: Vec3, to: Vec3) {
-        let dir = (to - from).normalize_or(Vec3::NEG_Z);
+        self.look_along(to - from);
+    }
+
+    pub fn look_along(&mut self, dir: Vec3) {
+        let dir = dir.normalize_or(Vec3::NEG_Z);
         self.yaw = (-dir.x).atan2(-dir.z);
         self.pitch = dir.y.clamp(-0.98, 0.98).asin();
     }

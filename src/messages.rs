@@ -15,6 +15,12 @@ pub enum ToGame {
     Panel { open: bool },
     Teleport { pos: [f32; 3], target: [f32; 3] },
     ReturnToSpawn,
+    /// Go to another area, or back to the start of this one.
+    Travel {
+        area: String,
+        #[serde(default)]
+        spawn: Option<String>,
+    },
     ToggleMode,
     Bookmark,
     Settings {
@@ -27,8 +33,10 @@ pub enum ToGame {
 #[derive(Message, Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ToUi {
+    /// Leaving wherever this was and loading `area`.
+    Arriving { area: String },
     /// The world is ready to walk in.
-    Ready,
+    Ready { area: String, name: String },
     /// Loading cannot continue.
     Failed { message: String },
     /// Sent about ten times a second.
@@ -38,7 +46,6 @@ pub enum ToUi {
         target: [f32; 3],
         grounded: bool,
         nearby_id: Option<String>,
-        nearby_name: Option<String>,
     },
     Interact { id: String },
     Bookmark { pos: [f32; 3], target: [f32; 3] },

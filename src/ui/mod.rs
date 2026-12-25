@@ -46,6 +46,5 @@ fn report_hud(
         target: (camera.translation + camera.forward() * 12.0).into(),
         grounded: motion.ground.is_some(),
         nearby_id: nearby.0.as_ref().map(|n| n.id.clone()),
-        nearby_name: nearby.0.as_ref().map(|n| n.name.clone()),
     });
 }

@@ -1,7 +1,7 @@
 # Mindtide
 
 A world to walk around in: Rust and Bevy 0.20, Avian physics, scenes from
-Blender. It runs on the desktop and in the browser from the same code. For now
+Blender. It runs in the browser; a desktop build exists for testing. For now
 it is a sandbox: no quests, combat, inventory or multiplayer.
 
 ## Where things are
@@ -28,7 +28,7 @@ area and drives the web build in a real browser. Look at the pictures in
 |---|---|
 | `src/state.rs` | Loading, Building, Playing; whether a panel is open |
 | `src/messages.rs` | everything the game and the interface say to each other |
-| `src/area.rs` | loads an area's description and lore |
+| `src/area.rs` | loads an area, and travels between them |
 | `src/world/` | scene, collision, lights, sky, water |
 | `src/player/input.rs` | keys and mouse into `PlayerIntent` |
 | `src/player/motion.rs` | how a body moves through solid things, with tests |
@@ -41,19 +41,24 @@ area and drives the web build in a real browser. Look at the pictures in
 - Plugins meet through `AppState`, `PlayerIntent` and `messages.rs`. Do not
   reach from one into another.
 - Change `messages.rs` and `web/index.html` together: they are two ends of one thing.
-- Anything new in a scene is solid unless `world/collision.rs` says otherwise.
+- Anything new in a scene is solid unless tagged otherwise in Blender: `docs/areas.md`.
+- Everything spawned for an area needs `InArea` (or a parent with it), or it stays
+  behind when the player leaves.
+- The sky colours are in `sky.rs`; `ocean.wesl` has a copy of the formula. Change both.
 - Sky and glow meshes need `NotShadowCaster`, or they put the world in shadow.
 - The browser is WebGL2: one directional light, one shadow cascade, no compute.
   Extra lights vanish with only a warning. See `FULL_LIGHTING` in `lights.rs`.
 - The browser has room for 17 lights in view: see `light_grid` in `camera.rs`.
 - Changed where you can walk? Add or update a leg in `tests/routes/`.
-- `blender/build_twinmoon_cove.py` wipes and rebuilds the `.blend`, and writes
-  into `~/mindtide`. Anything moved by hand in Blender is lost if it runs.
+- `blender/areas/<id>.blend` is the master for an area. Edit it by hand, then
+  `scripts/mt export <id>`. Never edit `layout.json` or `scene.glb`.
+- `blender/legacy/` is how the cove was first made. Do not run it: it would
+  overwrite the master.
+- Prefer scenery of our own (`blender/lib/mindtide.py`) over more downloaded models.
 
 ## Next
 
-Phase 3: a folder and Blender file per area, with objects tagged in Blender for
-collision, lights, doors and spawns. "Twinmoon Cove" is still fixed in `area.rs`,
-`web/index.html`, the name rules in `collision.rs` and the generator script.
 Phase 4: load areas as you walk, distant detail, compressed downloads.
 Phase 5: the look of an area in one live-reloading file.
+Also: our own way of making terrain. Known blemishes are in `docs/blemishes.md`.
+The desktop version is on hold; only the tests use that build.

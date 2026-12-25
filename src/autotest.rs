@@ -8,6 +8,7 @@ use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use serde::Deserialize;
 
+use crate::area::CurrentArea;
 use crate::player::motion::Motion;
 use crate::player::{IntentSystems, PlayerIntent};
 use crate::state::{AppState, PanelOpen};
@@ -32,6 +33,9 @@ struct Leg {
     /// Before the screenshot, look at this.
     #[serde(default)]
     look: Option<[f32; 3]>,
+    /// On arrival press E, and expect to be taken to this area.
+    #[serde(default)]
+    door_to: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -92,8 +96,13 @@ impl Plugin for AutotestPlugin {
     }
 }
 
-fn give_up(time: Res<Time<Real>>, mut exit: MessageWriter<AppExit>) {
-    if time.elapsed_secs() > 90.0 {
+fn give_up(
+    time: Res<Time<Real>>,
+    mut waited: Local<f32>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    *waited += time.delta_secs();
+    if *waited > 180.0 {
         println!("FAIL  the area never finished loading");
         exit.write(AppExit::error());
     }
@@ -105,6 +114,7 @@ fn drive(
     mut run: ResMut<Run>,
     mut intent: ResMut<PlayerIntent>,
     panel: Res<PanelOpen>,
+    area: Res<CurrentArea>,
     player: Single<&mut Motion>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -119,6 +129,24 @@ fn drive(
     };
 
     if let Some(frames) = &mut run.settling {
+        if let Some(there) = &leg.door_to {
+            if area.id == *there {
+                println!("ok    the door led to {there}");
+                run.settling = None;
+                run.index += 1;
+                return;
+            }
+            // Give the interaction a moment to notice the door, then press E once.
+            intent.interact = *frames == 20;
+            *frames -= 1;
+            if *frames == 0 {
+                println!("FAIL  the door did not lead to {there}");
+                run.failures += 1;
+                run.settling = None;
+                run.index += 1;
+            }
+            return;
+        }
         if let Some(look) = leg.look {
             intent.look_towards(motion.pos + Vec3::Y * 0.75, look.into());
         }

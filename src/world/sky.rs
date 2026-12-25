@@ -6,8 +6,9 @@ use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamp
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 
+use super::beam::BeamMaterial;
 use super::pseudo_rand;
-use crate::area::CurrentArea;
+use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
 use crate::state::AppState;
 
@@ -35,14 +36,17 @@ fn setup_sky(
     asset_server: Res<AssetServer>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut halos: ResMut<Assets<BeamMaterial>>,
     area: Res<CurrentArea>,
 ) {
     // 1. Realistic twilight atmospheric sky dome (warm sunset amber-apricot over open sea -> dusk violet -> midnight blue)
     let sky_mesh = build_twilight_dome(340.0, 56, 32);
     commands.spawn((
+        InArea,
         NotShadowCaster,
         Mesh3d(meshes.add(sky_mesh)),
         MeshMaterial3d(materials.add(StandardMaterial {
+            fog_enabled: false,
             base_color: Color::WHITE,
             unlit: true,
             cull_mode: None,
@@ -53,8 +57,8 @@ fn setup_sky(
     ));
 
     // 2. Photorealistic Cratered Luma & Vesper + Wispy Translucent Stardust Veil
-    let luma_dir = Vec3::from_array(area.moons.luma_dir).normalize_or(Vec3::new(0.38, 0.34, -0.86));
-    let vesper_dir = Vec3::from_array(area.moons.vesper_dir).normalize_or(Vec3::new(0.26, 0.47, -0.84));
+    let luma_dir = Vec3::from_array(area.def.moons.luma_dir).normalize_or(Vec3::new(0.38, 0.34, -0.86));
+    let vesper_dir = Vec3::from_array(area.def.moons.vesper_dir).normalize_or(Vec3::new(0.26, 0.47, -0.84));
 
     let moon_dist = 240.0;
     let luma_pos = luma_dir * moon_dist;
@@ -63,7 +67,7 @@ fn setup_sky(
     let sep = luma_pos.distance(vesper_pos);
 
     let sky_anchor = commands
-        .spawn((Transform::default(), Visibility::default(), SkyFollower))
+        .spawn((InArea, Transform::default(), Visibility::default(), SkyFollower))
         .id();
 
     let moon_sphere = meshes.add(Sphere::new(1.0).mesh().uv(48, 32));
@@ -84,6 +88,7 @@ fn setup_sky(
 
     // Cratered Luma (lit with realistic oblique twilight sun so craters & maria pop, subtle soft pearl emission)
     let luma_mat = materials.add(StandardMaterial {
+        fog_enabled: false,
         base_color: Color::srgb(0.96, 0.92, 0.85),
         base_color_texture: Some(luma_albedo.clone()),
         normal_map_texture: Some(luma_normal),
@@ -93,17 +98,11 @@ fn setup_sky(
         metallic: 0.0,
         ..default()
     });
-    let luma_halo = materials.add(StandardMaterial {
-        base_color: Color::srgba(1.0, 0.90, 0.76, 0.055),
-        emissive: LinearRgba::new(0.45, 0.38, 0.28, 1.0),
-        alpha_mode: AlphaMode::Add,
-        unlit: true,
-        cull_mode: None,
-        ..default()
-    });
+    let luma_halo = halos.add(BeamMaterial::halo(LinearRgba::new(1.0, 0.88, 0.70, 0.34)));
 
     // Cratered Vesper (cool pale silver-pearl with crisp crater normal map)
     let vesper_mat = materials.add(StandardMaterial {
+        fog_enabled: false,
         base_color: Color::srgb(0.88, 0.92, 1.0),
         base_color_texture: Some(vesper_albedo.clone()),
         normal_map_texture: Some(vesper_normal),
@@ -113,14 +112,7 @@ fn setup_sky(
         metallic: 0.0,
         ..default()
     });
-    let vesper_halo = materials.add(StandardMaterial {
-        base_color: Color::srgba(0.78, 0.88, 1.0, 0.05),
-        emissive: LinearRgba::new(0.32, 0.42, 0.62, 1.0),
-        alpha_mode: AlphaMode::Add,
-        unlit: true,
-        cull_mode: None,
-        ..default()
-    });
+    let vesper_halo = halos.add(BeamMaterial::halo(LinearRgba::new(0.66, 0.80, 1.0, 0.30)));
 
     commands.entity(sky_anchor).with_children(|parent| {
         // Luma & delicate atmospheric limb glow
@@ -136,7 +128,7 @@ fn setup_sky(
             NotShadowCaster,
             Mesh3d(moon_sphere.clone()),
             MeshMaterial3d(luma_halo),
-            Transform::from_translation(luma_pos).with_scale(Vec3::splat(17.5)),
+            Transform::from_translation(luma_pos).with_scale(Vec3::splat(30.0)),
         ));
 
         // Vesper & delicate atmospheric limb glow
@@ -152,19 +144,20 @@ fn setup_sky(
             NotShadowCaster,
             Mesh3d(moon_sphere.clone()),
             MeshMaterial3d(vesper_halo),
-            Transform::from_translation(vesper_pos).with_scale(Vec3::splat(11.0)),
+            Transform::from_translation(vesper_pos).with_scale(Vec3::splat(19.0)),
         ));
 
         // Wispy translucent cosmic stardust ribbon wrapping gracefully around Luma & Vesper
         let axis_dir = (vesper_pos - luma_pos).normalize_or(Vec3::X);
         let to_viewer = (-mid_pos).normalize_or(Vec3::Z);
         let ring_normal = axis_dir.cross(to_viewer).normalize_or(Vec3::Y);
-        let ring_rot = Quat::from_rotation_arc(Vec3::Y, (ring_normal + to_viewer * 0.22).normalize());
+        let ring_rot = Quat::from_rotation_arc(Vec3::Y, (ring_normal + to_viewer * 0.75).normalize());
 
         let major_a = (sep * 0.72).max(24.0);
         let major_b = major_a * 0.42;
         let ribbon_mesh = meshes.add(build_stardust_ribbon(major_a, major_b, 8.5, 96));
         let ribbon_mat = materials.add(StandardMaterial {
+            fog_enabled: false,
             base_color: Color::srgba(0.92, 0.91, 0.96, 0.62),
             base_color_texture: Some(stardust_tex.clone()),
             emissive: LinearRgba::new(0.85, 0.82, 0.92, 1.0),
@@ -186,7 +179,8 @@ fn setup_sky(
         // Crisp, subtle pinpoint twilight stars in upper sky (much finer than V1)
         let star_mesh = meshes.add(Sphere::new(0.24).mesh().ico(0).unwrap());
         let star_mat = materials.add(StandardMaterial {
-            base_color: Color::srgba(0.95, 0.96, 1.0, 0.65),
+            fog_enabled: false,
+            base_color: Color::linear_rgba(1.9, 1.95, 2.2, 0.65),
             emissive: LinearRgba::new(1.15, 1.2, 1.38, 1.0),
             alpha_mode: AlphaMode::Add,
             unlit: true,
@@ -201,7 +195,7 @@ fn setup_sky(
                 elev.sin() * dist,
                 theta.sin() * elev.cos() * dist,
             );
-            let s = 0.35 + pseudo_rand(i * 97 + 13) * 0.75;
+            let s = 0.6 + pseudo_rand(i * 97 + 13) * 1.3;
             parent.spawn((
                 NotShadowCaster,
                 Mesh3d(star_mesh.clone()),
@@ -327,13 +321,18 @@ fn build_twilight_dome(radius: f32, sectors: usize, stacks: usize) -> Mesh {
     mesh
 }
 
-fn twilight_gradient(h: f32, north_warmth: f32) -> [f32; 4] {
-    // Grounded, realistic post-sunset twilight palette matching aarfontein_dusk
-    let c0 = Vec3::new(0.54, 0.28, 0.19); // low amber-terracotta dusk horizon
-    let c1 = Vec3::new(0.24, 0.15, 0.23); // soft twilight mauve
-    let c2 = Vec3::new(0.06, 0.08, 0.17); // deep marine blue hour
-    let c3 = Vec3::new(0.018, 0.026, 0.075); // crisp starry zenith
+/// Colours from the horizon up, and the glow where the sun went down. The sea
+/// reflects these same values: see `ocean.wesl`.
+pub const DUSK: [Vec3; 4] = [
+    Vec3::new(0.54, 0.28, 0.19),   // amber horizon
+    Vec3::new(0.24, 0.15, 0.23),   // mauve
+    Vec3::new(0.06, 0.08, 0.17),   // blue hour
+    Vec3::new(0.018, 0.026, 0.075), // zenith
+];
+pub const SUNSET_GLOW: Vec3 = Vec3::new(0.28, 0.14, 0.05);
 
+fn twilight_gradient(h: f32, north_warmth: f32) -> [f32; 4] {
+    let [c0, c1, c2, c3] = DUSK;
     let base = if h < 0.11 {
         c0.lerp(c1, h / 0.11)
     } else if h < 0.38 {
@@ -341,6 +340,5 @@ fn twilight_gradient(h: f32, north_warmth: f32) -> [f32; 4] {
     } else {
         c2.lerp(c3, (h - 0.38) / 0.62)
     };
-    let warm = base + Vec3::new(0.28, 0.14, 0.05) * north_warmth;
-    [warm.x.min(1.0), warm.y.min(1.0), warm.z.min(1.0), 1.0]
+    (base + SUNSET_GLOW * north_warmth).min(Vec3::ONE).extend(1.0).to_array()
 }

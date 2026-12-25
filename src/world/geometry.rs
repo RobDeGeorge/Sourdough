@@ -5,8 +5,8 @@ use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
-use super::collision::{self, Shape};
-use crate::area::AreaHandles;
+use super::collision;
+use crate::area::{AreaHandles, CurrentArea, InArea, SolidDef};
 use crate::messages::ToUi;
 use crate::state::AppState;
 
@@ -31,7 +31,7 @@ impl Plugin for GeometryPlugin {
 }
 
 fn spawn_scene(mut commands: Commands, handles: Res<AreaHandles>) {
-    commands.spawn((Name::new("Area"), AreaRoot, WorldAssetRoot(handles.scene.clone())));
+    commands.spawn((InArea, Name::new("Area"), AreaRoot, WorldAssetRoot(handles.scene.clone())));
 }
 
 fn make_solid(
@@ -43,6 +43,7 @@ fn make_solid(
     names: Query<&Name>,
     parts: Query<&Mesh3d>,
     meshes: Res<Assets<Mesh>>,
+    area: Res<CurrentArea>,
     mut settling: ResMut<Settling>,
 ) {
     if !roots.contains(ready.entity) {
@@ -57,9 +58,9 @@ fn make_solid(
         // Mesh parts hang under the object they belong to.
         let Ok(object) = parents.get(part).map(|p| p.get()) else { continue };
         let name = names.get(object).map_or("", |n| n.as_str());
-        let shape = collision::shape_for(name);
+        let shape = area.layout.solids.get(name).copied();
         // One trunk per object, however many materials it is split into.
-        if matches!(shape, Shape::Trunk { .. }) && !trunks.insert(object) {
+        if matches!(shape, Some(SolidDef::Trunk { .. })) && !trunks.insert(object) {
             continue;
         }
         if let Some(collider) = collision::collider(shape, mesh) {
@@ -72,6 +73,7 @@ fn make_solid(
 }
 
 fn settle(
+    area: Res<CurrentArea>,
     mut settling: ResMut<Settling>,
     mut next: ResMut<NextState<AppState>>,
     mut ui: MessageWriter<ToUi>,
@@ -80,7 +82,7 @@ fn settle(
         Some(0) => {
             settling.0 = None;
             next.set(AppState::Playing);
-            ui.write(ToUi::Ready);
+            ui.write(ToUi::Ready { area: area.id.clone(), name: area.def.name.clone() });
         }
         Some(ticks) => *ticks -= 1,
         None => {}
