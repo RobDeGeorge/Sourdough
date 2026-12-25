@@ -297,7 +297,32 @@ def scatter(land, kind, count, where, size=(0.8, 1.3), apart=1.0, sink=0.0, seed
     land.things.append(Scatter(kind, kept))
 
 
+def family(land, of, kind, each, size=(0.2, 0.45), seed=0, where=1.0, least=0.0):
+    """Small ones round the feet of big ones: up to `each` `kind` beside every
+    `of` already scattered that is at least `least` in size."""
+    if not land.near:
+        return
+    rng = np.random.default_rng(land.seed * 557 + seed)
+    kept = []
+    for group in [g for g in land.things if g.kind == of]:
+        for x, y, z, turn, big in group.spots:
+            if big < least:
+                continue
+            lean = rng.uniform(0, 2 * np.pi)
+            for _ in range(rng.integers(0, each + 1)):
+                # Mostly on one side, where the sea left them.
+                a = lean + rng.normal(0, 0.9)
+                r = big * rng.uniform(0.95, 1.7)
+                px, py = np.array(x + r * np.cos(a)), np.array(y + r * np.sin(a))
+                if rng.uniform() > float(_sample(land, np.broadcast_to(where, land.x.shape), px, py)):
+                    continue
+                s = big * rng.uniform(*size)
+                kept.append((float(px), float(py), float(_sample(land, land.z, px, py)) - 0.22 * s, rng.uniform(0, 2 * np.pi), s))
+    land.things.append(Scatter(kind, kept))
+
+
 Land.scatter = scatter
+Land.family = family
 
 
 def forest(land, count, where, size=(5.0, 9.0), seed=0, clump=0.0, outside=60.0):

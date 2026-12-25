@@ -9,9 +9,12 @@ import random
 
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector, noise
 
-SHAPES = {"boulder": 5, "pebble": 3, "pine": 7, "bush": 5, "driftwood": 3, "stick": 6, "slab": 6}
+from sculpt import Clay, melt
+
+SHAPES = {"boulder": 7, "pebble": 3, "pine": 7, "bush": 5, "driftwood": 3, "stick": 6, "slab": 6}
 
 
 def _finish(name, bm, material, smooth):
@@ -49,7 +52,35 @@ def _rock(name, rng, cuts, squash, detail):
 
 
 def boulder(name, rng):
-    return _rock(name, rng, 15, (rng.uniform(0.9, 1.3), rng.uniform(0.7, 1.0), rng.uniform(0.6, 0.95)), 4)
+    """Sea-worn: a few lumps run together, faces rubbed soft, split by a crack."""
+    s = Clay((-1.5, -1.4, -0.95), (1.5, 1.4, 1.15), 0.05)
+    long, deep, tall = rng.uniform(0.85, 1.2), rng.uniform(0.65, 0.9), rng.uniform(0.55, 0.85)
+    rock = s.ball((0, 0, 0), (long, deep, tall))
+    for _ in range(rng.randint(1, 3)):
+        a = rng.uniform(0, 2 * math.pi)
+        r = rng.uniform(0.38, 0.6)
+        rock = melt(rock, s.ball((math.cos(a) * long * 0.62, math.sin(a) * deep * 0.6, rng.uniform(-0.3, 0.15)), (r * 1.15, r, r * 0.85)), 0.16)
+    # Old breaks, their edges long since rounded off.
+    for k in range(rng.randint(5, 7)):
+        n = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0.2, 0.6))).normalized()
+        reach = math.sqrt((n.x * long) ** 2 + (n.y * deep) ** 2 + (n.z * tall) ** 2)
+        plane = s.x * n.x + s.y * n.y + s.z * n.z - reach * rng.uniform(0.66, 0.88)
+        rock = -melt(-rock, -plane, rng.uniform(0.07, 0.16))
+    seed = rng.randint(0, 9999)
+    rock = rock + s.noise(0.62, seed) * 0.075 + s.noise(0.24, seed + 1) * 0.026 + s.noise(0.11, seed + 2) * 0.010
+    for _ in range(rng.randint(1, 2)):
+        n = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 0.35))).normalized()
+        seam = s.x * n.x + s.y * n.y + s.z * n.z - rng.uniform(-0.25, 0.25) + s.noise(0.5, seed + 5) * 0.12
+        rock = rock + 0.085 * np.exp(-((seam / 0.045) ** 2))
+    me = s.mesh(name, rock, lambda p, n: np.full((len(p), 3), 0.5), "Rock", faces=1300)
+    # Alpha is how open to the sky: darker down where it meets the ground.
+    c = np.empty(len(me.vertices) * 4, np.float32)
+    at = np.empty(len(me.vertices) * 3, np.float32)
+    me.color_attributes[0].data.foreach_get("color", c)
+    me.vertices.foreach_get("co", at)
+    c[3::4] = np.clip(0.62 + at[2::3] * 0.75, 0.35, 1)
+    me.color_attributes[0].data.foreach_set("color", c)
+    return me
 
 
 def pebble(name, rng):
