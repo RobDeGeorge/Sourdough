@@ -4,12 +4,17 @@ mod air;
 mod beam;
 mod collision;
 mod fire;
+mod footprints;
 mod geometry;
 mod grass;
 mod lights;
 mod painted;
+mod ripples;
 mod sky;
+mod smoke;
+mod stones;
 mod water;
+mod wind;
 
 use bevy::prelude::*;
 
@@ -17,17 +22,28 @@ pub struct WorldPlugin;
 
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
+        app.add_message::<Splash>().add_plugins((
             beam::BeamPlugin,
             fire::FirePlugin,
+            footprints::FootprintsPlugin,
             geometry::GeometryPlugin,
             grass::GrassPlugin,
             lights::LightsPlugin,
             painted::PaintedPlugin,
+            ripples::RipplesPlugin,
             sky::SkyPlugin,
+            smoke::SmokePlugin,
+            stones::StonesPlugin,
             water::WaterPlugin,
         ));
     }
+}
+
+/// Something hit the water. 1 is a stone thrown in.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct Splash {
+    pub at: Vec3,
+    pub strength: f32,
 }
 
 /// Repeatable scatter in 0..1.

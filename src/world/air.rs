@@ -19,6 +19,14 @@ pub struct Air {
     pub lamp_colors: [Vec4; MAX_LAMPS],
 }
 
+/// How bright an unsteady flame is at a moment, around 1. `unsteady` in
+/// air.wesl is the same sum, so the air and the ground flicker together.
+pub fn unsteady(lamp: usize, amount: f32, t: f32) -> f32 {
+    let own = lamp as f32 * 1.73;
+    let wave = (t * 3.1 + own).sin() * 0.055 + (t * 7.3 + own * 1.9).sin() * 0.05 + (t * 13.7 + own * 2.7).sin() * 0.03;
+    1.0 + wave * amount
+}
+
 fn rgb([r, g, b]: [f32; 3]) -> Vec4 {
     Vec4::new(r, g, b, 1.0)
 }
@@ -28,11 +36,11 @@ impl Air {
         let look = &area.def.look;
         let mut lamps = [Vec4::ZERO; MAX_LAMPS];
         let mut lamp_colors = [Vec4::ZERO; MAX_LAMPS];
-        let beacons = area.layout.beacons.iter().map(|b| (b.pos, [1.0, 0.78, 0.45], 520.0));
-        let lights = area.layout.lights.iter().map(|l| (l.pos, l.color, l.watts));
-        for (i, (pos, color, watts)) in beacons.chain(lights).take(MAX_LAMPS).enumerate() {
+        let beacons = area.layout.beacons.iter().map(|b| (b.pos, [1.0, 0.78, 0.45], 520.0, 0.0));
+        let lights = area.layout.lights.iter().map(|l| (l.pos, l.color, l.watts, l.flicker));
+        for (i, (pos, color, watts, flicker)) in beacons.chain(lights).take(MAX_LAMPS).enumerate() {
             lamps[i] = Vec3::from(pos).extend(watts / 100.0);
-            lamp_colors[i] = Vec3::from(color).extend(1.0);
+            lamp_colors[i] = Vec3::from(color).extend(1.0 + flicker);
         }
         Self {
             sky: [look.horizon, look.low_sky, look.mid_sky, look.zenith, look.sunset].map(rgb),

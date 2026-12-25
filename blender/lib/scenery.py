@@ -11,7 +11,7 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector, noise
 
-SHAPES = {"boulder": 5, "pebble": 3, "pine": 4, "driftwood": 3}
+SHAPES = {"boulder": 5, "pebble": 3, "pine": 4, "driftwood": 3, "stick": 6, "slab": 6}
 
 
 def _finish(name, bm, material, smooth):
@@ -49,7 +49,7 @@ def _rock(name, rng, cuts, squash, detail):
 
 
 def boulder(name, rng):
-    return _rock(name, rng, 15, (rng.uniform(0.9, 1.3), rng.uniform(0.7, 1.0), rng.uniform(0.6, 0.95)), 3)
+    return _rock(name, rng, 15, (rng.uniform(0.9, 1.3), rng.uniform(0.7, 1.0), rng.uniform(0.6, 0.95)), 4)
 
 
 def pebble(name, rng):
@@ -138,24 +138,83 @@ def pine(name, rng):
 
 
 def driftwood(name, rng):
+    """A bleached trunk that came ashore with its roots still on."""
     bm = bmesh.new()
     paint = bm.verts.layers.float_color.new("Color")
-    grey = (0.33, 0.27, 0.25)
-    long = rng.uniform(1.6, 2.8)
-    pts = [Vector((long * (t - 0.5), 0.18 * math.sin(t * 4 + long), 0.10 + 0.16 * t * t)) for t in (0, 0.2, 0.4, 0.6, 0.8, 1.0)]
-    _tube(bm, paint, pts, [0.05, 0.11, 0.13, 0.12, 0.09, 0.03], 7, grey, lambda p: 0.0)
-    for t, s in ((2, 1), (3, -1), (4, 1)):
-        a = pts[t]
-        way = Vector((rng.uniform(0.2, 0.5), s * rng.uniform(0.3, 0.6), rng.uniform(0.15, 0.5)))
-        _tube(bm, paint, [a, a + way * 0.6, a + way + Vector((0, 0, 0.12))], [0.055, 0.035, 0.01], 5, grey, lambda p: 0.0)
+    grey = (0.46, 0.40, 0.37)
+    long = rng.uniform(2.6, 4.2)
+    still = lambda p: 0.0
+    n = 12
+    pts = [Vector((long * (i / n - 0.5), 0.14 * math.sin(i * 0.7 + long), 0.13 + 0.10 * math.sin(i * 0.45))) for i in range(n + 1)]
+    radii = [0.06 + 0.13 * (i / n) + 0.012 * math.sin(i * 2.6) for i in range(n + 1)]
+    _tube(bm, paint, pts, radii, 10, grey, still)
+    for i in (3, 5, 7, 8):
+        s = rng.choice((-1, 1))
+        way = Vector((-rng.uniform(0.2, 0.5), s * rng.uniform(0.25, 0.5), rng.uniform(0.1, 0.45)))
+        a = pts[i]
+        _tube(bm, paint, [a, a + way * 0.6, a + way], [0.05, 0.035, 0.018], 5, grey, still)
+    # The root ball: a fan of twisted, tapering arms.
+    hub = pts[-1]
+    for k in range(17):
+        t = 2 * math.pi * k / 17 + rng.uniform(-0.15, 0.15)
+        reach = rng.uniform(0.45, 0.85)
+        out = Vector((rng.uniform(0.25, 0.9), math.cos(t), math.sin(t) * 0.85 + 0.12)).normalized()
+        bend = Vector((rng.gauss(0, 0.12), rng.gauss(0, 0.12), rng.gauss(0, 0.12)))
+        arm = [hub + Vector((-0.12, 0, 0)), hub + out * reach * 0.4, hub + out * reach * 0.75 + bend, hub + out * reach + bend * 2]
+        for p in arm:
+            p.z = max(p.z, 0.0)
+        _tube(bm, paint, arm, [0.10, 0.075, 0.042, 0.010], 6, grey, still)
     return _finish(name, bm, "Leaf_Wood", True)
+
+
+def stick(name, rng):
+    """What the tide leaves in lines along the beach."""
+    bm = bmesh.new()
+    paint = bm.verts.layers.float_color.new("Color")
+    grey = (0.36, 0.31, 0.285)
+    long = rng.uniform(0.35, 1.0)
+    pts = [Vector((long * (i / 5 - 0.5), 0.05 * math.sin(i * 1.4 + long * 9), 0.018 + 0.02 * (i % 2))) for i in range(6)]
+    _tube(bm, paint, pts, [0.010, 0.018, 0.021, 0.018, 0.013, 0.005], 5, grey, lambda p: 0.0)
+    a = pts[3]
+    _tube(bm, paint, [a, a + Vector((0.09, 0.10, 0.03)), a + Vector((0.2, 0.15, 0.03))], [0.012, 0.009, 0.004], 4, grey, lambda p: 0.0)
+    return _finish(name, bm, "Leaf_Wood", True)
+
+
+def slab(name, rng):
+    """A flat paving stone with an uneven outline and worn edges."""
+    bm = bmesh.new()
+    paint = bm.verts.layers.float_color.new("Color")
+    sides = rng.randint(7, 9)
+    turn = rng.uniform(0, 6)
+    line = [(turn + 2 * math.pi * (k + rng.uniform(-0.28, 0.28)) / sides, rng.uniform(0.84, 1.0)) for k in range(sides)]
+    rings = []
+    # Down from the middle of the top, over a worn edge, to below the ground.
+    for shrink, z, light in ((0.45, 0.047, 1.0), (0.80, 0.045, 1.0), (0.94, 0.034, 1.0), (1.0, 0.008, 0.8), (0.98, -0.16, 0.4)):
+        ring = []
+        for (t0, r0), (t1, r1) in zip(line, line[1:] + [(line[0][0] + 2 * math.pi, line[0][1])]):
+            for j in range(3):
+                a = Vector((math.cos(t0) * r0, math.sin(t0) * r0))
+                b = Vector((math.cos(t1) * r1, math.sin(t1) * r1))
+                q = a.lerp(b, (j + 0.15) / 3.0)
+                v = bm.verts.new((q.x * 0.42 * shrink, q.y * 0.33 * shrink, z + 0.006 * noise.noise(Vector((q.x * 2, q.y * 2, turn)))))
+                v[paint] = (0.5, 0.5, 0.5, light)
+                ring.append(v)
+        rings.append(ring)
+    for r0, r1 in zip(rings, rings[1:]):
+        for k in range(len(r0)):
+            n = (k + 1) % len(r0)
+            bm.faces.new((r0[k], r1[k], r1[n], r0[n]))
+    bm.faces.new(rings[0])
+    return _finish(name, bm, "Rock", True)
 
 
 SOLID = {
     "boulder": {"solid": "hull"},
     "pebble": {"solid": "none"},
     "pine": {"solid": "trunk", "trunk_radius": 0.24, "trunk_height": 4.0},
-    "driftwood": {"solid": "none"},
+    "driftwood": {"solid": "hull"},
+    "stick": {"solid": "none"},
+    "slab": {"solid": "hull"},
 }
 
 
@@ -167,7 +226,7 @@ def plant(things):
         bpy.data.collections["World"].children.link(col)
     for o in list(col.objects):
         bpy.data.objects.remove(o)
-    makers = {"boulder": boulder, "pebble": pebble, "pine": pine, "driftwood": driftwood}
+    makers = {"boulder": boulder, "pebble": pebble, "pine": pine, "driftwood": driftwood, "stick": stick, "slab": slab}
     count = 0
     shapes = {}
     for group in things:
@@ -182,7 +241,7 @@ def plant(things):
             o = bpy.data.objects.new(f"{key}_{count:03d}", shapes[key])
             # Trees keep to the wind; stones lie any way up they like.
             spin = (turn - math.pi) * 0.13 if group.kind == "pine" else turn
-            tip = 0.0 if group.kind in ("pine", "driftwood") else (turn % 0.5) - 0.25
+            tip = 0.0 if group.kind in ("pine", "driftwood", "stick", "slab") else (turn % 0.5) - 0.25
             o.matrix_world = Matrix.LocRotScale(Vector((x, y, z)), Matrix.Rotation(spin, 3, "Z") @ Matrix.Rotation(tip, 3, "X"), Vector((size,) * 3))
             for k, v in SOLID[group.kind].items():
                 o[k] = v

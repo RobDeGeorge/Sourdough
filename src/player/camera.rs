@@ -1,5 +1,6 @@
 //! The view from the player's eyes.
 
+use bevy::anti_alias::fxaa::Fxaa;
 use bevy::camera::Hdr;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::cluster::{ClusterConfig, ClusterZConfig};
@@ -64,6 +65,7 @@ fn spawn_camera(mut commands: Commands) {
         Camera3d::default(),
         Hdr,
         Msaa::Off,
+        Fxaa::default(),
         Tonemapping::AcesFitted,
         Bloom {
             intensity: 0.15,

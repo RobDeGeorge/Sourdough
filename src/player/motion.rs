@@ -25,6 +25,9 @@ const SKIN: f32 = 0.015;
 /// How close below the soles counts as standing on it.
 const GROUND_REACH: f32 = 0.06;
 
+/// Collision layer for things too light to stand in anybody's way.
+pub const LOOSE: LayerMask = LayerMask(1 << 1);
+
 pub fn body_collider() -> Collider {
     Collider::capsule(BODY_RADIUS, BODY_HEIGHT - 2.0 * BODY_RADIUS)
 }

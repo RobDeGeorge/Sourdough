@@ -3,7 +3,7 @@
 use bevy::light::{CascadeShadowConfigBuilder, GlobalAmbientLight, NotShadowCaster};
 use bevy::prelude::*;
 
-use super::pseudo_rand;
+use super::air::unsteady;
 use super::beam::{BeamMaterial, beam_mesh};
 use crate::area::{CurrentArea, InArea};
 use crate::state::AppState;
@@ -18,21 +18,13 @@ const WATTS_TO_LUMENS: f32 = 310.0;
 #[derive(Component)]
 struct Flicker {
     base_intensity: f32,
-    phase: f32,
+    lamp: usize,
     amount: f32,
 }
 
 #[derive(Component)]
 struct LighthouseBeacon {
     speed: f32,
-}
-
-#[derive(Component)]
-struct FloatingEmber {
-    origin: Vec3,
-    phase: f32,
-    radius: f32,
-    height: f32,
 }
 
 pub struct LightsPlugin;
@@ -43,7 +35,7 @@ impl Plugin for LightsPlugin {
             OnEnter(AppState::Building),
             (setup_sky_light, setup_lanterns, setup_beacon),
         )
-        .add_systems(Update, (flicker, turn_beacon, float_embers));
+        .add_systems(Update, (flicker, turn_beacon));
     }
 }
 
@@ -99,16 +91,8 @@ fn setup_sky_light(mut commands: Commands, area: Res<CurrentArea>) {
 
 fn setup_lanterns(
     mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
     area: Res<CurrentArea>,
 ) {
-    let spark = meshes.add(Sphere::new(0.011).mesh().ico(1).unwrap());
-    let glow = materials.add(StandardMaterial {
-        base_color: Color::linear_rgb(5.0, 1.9, 0.45),
-        unlit: true,
-        ..default()
-    });
     for (idx, lamp) in area.layout.lights.iter().enumerate() {
         let origin = Vec3::from(lamp.pos);
         let intensity = lamp.watts * WATTS_TO_LUMENS;
@@ -125,24 +109,8 @@ fn setup_lanterns(
                 ..default()
             },
             Transform::from_translation(origin),
-            Flicker { base_intensity: intensity, phase: idx as f32 * 1.73, amount: lamp.flicker },
+            Flicker { base_intensity: intensity, lamp: area.layout.beacons.len() + idx, amount: lamp.flicker },
         ));
-        for j in 0..lamp.embers {
-            let seed = (idx as u32) * 131 + j * 29 + 1;
-            commands.spawn((
-                InArea,
-                NotShadowCaster,
-                Mesh3d(spark.clone()),
-                MeshMaterial3d(glow.clone()),
-                Transform::from_translation(origin),
-                FloatingEmber {
-                    origin,
-                    phase: pseudo_rand(seed) * std::f32::consts::TAU,
-                    radius: 0.05 + pseudo_rand(seed + 5) * 0.22,
-                    height: 0.8 + pseudo_rand(seed + 9) * 1.3,
-                },
-            ));
-        }
     }
 }
 
@@ -156,8 +124,10 @@ fn setup_beacon(
     for beacon in &area.layout.beacons {
         let beacon_pos = Vec3::from_array(beacon.pos);
         let aim = Vec3::new(0.0, -5.0, -30.0);
-        let cone_mesh = meshes.add(beam_mesh(aim, 34.0, 0.45, 4.6));
-        let cone_mat = beams.add(BeamMaterial::beam(LinearRgba::new(1.0, 0.80, 0.50, 0.16)));
+        // The beam in the air runs level, far out over the sea; the pool of light
+        // it drags across the land comes from the spot lamp below.
+        let cone_mesh = meshes.add(beam_mesh(Vec3::new(0.0, -1.6, -30.0), 150.0, 0.55, 6.5));
+        let cone_mat = beams.add(BeamMaterial::beam(LinearRgba::new(1.0, 0.80, 0.50, 0.42)));
 
         commands
             .spawn((
@@ -203,27 +173,14 @@ fn setup_beacon(
 }
 
 fn flicker(time: Res<Time>, mut lights: Query<(&mut PointLight, &Flicker)>) {
-    let t = time.elapsed_secs();
+    let t = time.elapsed_secs_wrapped();
     for (mut light, f) in &mut lights {
-        let wave = (t * 3.1 + f.phase).sin() * 0.055 + (t * 7.3 + f.phase * 1.9).sin() * 0.03;
-        light.intensity = f.base_intensity * (1.0 + wave * f.amount);
+        light.intensity = f.base_intensity * unsteady(f.lamp, f.amount, t);
     }
 }
 
 fn turn_beacon(time: Res<Time>, mut beacons: Query<(&mut Transform, &LighthouseBeacon)>) {
     for (mut transform, beacon) in &mut beacons {
         transform.rotate_y(beacon.speed * time.delta_secs());
-    }
-}
-
-fn float_embers(time: Res<Time>, mut embers: Query<(&mut Transform, &FloatingEmber)>) {
-    let t = time.elapsed_secs();
-    for (mut transform, ember) in &mut embers {
-        let a = t * 0.55 + ember.phase;
-        let lift = ((t * 0.26 + ember.phase * 0.3) % 1.0) * ember.height;
-        transform.translation =
-            ember.origin + Vec3::new(a.cos() * ember.radius, lift - 0.08, a.sin() * ember.radius);
-        let fade = (lift / ember.height * std::f32::consts::PI).sin().max(0.12);
-        transform.scale = Vec3::splat(fade);
     }
 }

@@ -190,6 +190,24 @@ class Land:
         self.z = mix(self.z, extra[..., 0], cut)
         self.path_weight = np.maximum(self.path_weight, np.clip(1 - dist / width, 0, 1) * worn)
 
+    def paving(self, points, every=0.74, width=0.16, size=(0.85, 1.15), seed=0):
+        """Flat stones to walk on along [(x, y), ...], one a stride."""
+        if not self.near:
+            return
+        rng = np.random.default_rng(self.seed * 31 + seed)
+        p = curve([q[:2] for q in points], 24)
+        gone = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
+        spots = []
+        for i, s in enumerate(np.arange(0.2, gone[-1], every)):
+            x, y = np.interp(s, gone, p[:, 0]), np.interp(s, gone, p[:, 1])
+            ahead = np.interp(s + 0.1, gone, p[:, 0]) - x, np.interp(s + 0.1, gone, p[:, 1]) - y
+            turn = np.arctan2(ahead[1], ahead[0])
+            off = width * (1 if i % 2 else -1) + rng.uniform(-0.05, 0.05)
+            x, y = x - np.sin(turn) * off, y + np.cos(turn) * off
+            z = _between(self, self.z, x, y)
+            spots.append((x, y, z, turn + np.pi / 2 + rng.uniform(-0.3, 0.3), rng.uniform(*size)))
+        self.things.append(Scatter("slab", spots))
+
     def bare(self, at, radius):
         """Trodden earth: no grass comes up through steps and floors."""
         d = self.along_xy(*at) + self.noise(2.0, 2, 57) * 0.3
@@ -241,6 +259,15 @@ def _sample(land, field, x, y):
     j = np.clip(((x - land.x[0, 0]) / (land.x[0, 1] - land.x[0, 0])).round().astype(int), 0, land.x.shape[1] - 1)
     i = np.clip(((y - land.y[0, 0]) / (land.y[1, 0] - land.y[0, 0])).round().astype(int), 0, land.x.shape[0] - 1)
     return field[i, j]
+
+
+def _between(land, field, x, y):
+    """A field's value at a spot between the points."""
+    step = land.x[0, 1] - land.x[0, 0]
+    u, v = (x - land.x[0, 0]) / step, (y - land.y[0, 0]) / step
+    j, i = int(u), int(v)
+    fu, fv = u - j, v - i
+    return float(mix(mix(field[i, j], field[i, j + 1], fu), mix(field[i + 1, j], field[i + 1, j + 1], fu), fv))
 
 
 def scatter(land, kind, count, where, size=(0.8, 1.3), apart=1.0, sink=0.0, seed=0, clump=0.0):

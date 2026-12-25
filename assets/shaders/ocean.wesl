@@ -14,6 +14,9 @@ struct Ocean {
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> ocean: Ocean;
+@group(constants::MATERIAL_BIND_GROUP) @binding(1) var<uniform> pool: vec4<f32>; // corner x and z, width, in use
+@group(constants::MATERIAL_BIND_GROUP) @binding(2) var slopes: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(3) var slopes_sampler: sampler;
 
 fn swell(p: vec2<f32>, t: f32) -> f32 {
     return sin(p.y * 0.21 + t * 0.55 + p.x * 0.05) * 0.5 + sin(p.x * 0.13 - p.y * 0.11 + t * 0.41) * 0.3
@@ -59,7 +62,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let h0 = height(p.xz, t);
     let grad = vec2<f32>(height(p.xz + vec2<f32>(e, 0.0), t) - h0, height(p.xz + vec2<f32>(0.0, e), t) - h0) / e;
     let rough = 0.17 / (1.0 + dist * 0.022);
-    let N = normalize(vec3<f32>(-grad.x * rough, 1.0, -grad.y * rough));
+    // The simulated water around the player, laid over the open sea.
+    let in_pool = (p.xz - pool.xy) / max(pool.z, 0.001);
+    let rim = min(min(in_pool.x, in_pool.y), min(1.0 - in_pool.x, 1.0 - in_pool.y));
+    let stirred = textureSampleLevel(slopes, slopes_sampler, in_pool, 0.0).xy * pool.w * smoothstep(0.0, 0.06, rim);
+    let lean = vec2<f32>(grad.x, grad.y) * rough + stirred * 1.6;
+    let N = normalize(vec3<f32>(-lean.x, 1.0, -lean.y));
 
     let fresnel = 0.03 + 0.97 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
     let R = reflect(-V, N);
@@ -75,6 +83,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let luma = pow(max(dot(road_n, normalize(air.moon.xyz + V)), 0.0), 420.0);
     let vesper = pow(max(dot(road_n, normalize(ocean.vesper.xyz + V)), 0.0), 500.0);
     color += air.moon_color.rgb * smoothstep(0.12, 0.55, luma) * 0.85 + vec3<f32>(0.55, 0.72, 1.0) * smoothstep(0.2, 0.6, vesper) * 0.35;
+
+    // Steep little crests catch the light and froth.
+    let froth = smoothstep(0.16, 0.42, length(stirred));
 
     // Lamps draw long wavering streaks towards you.
     for (var i = 0; i < 16; i++) {
@@ -95,7 +106,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let near = 1.0 - smoothstep(2.0, 13.0, shore);
     let lace = smoothstep(-0.25, 0.35, noise2(p.xz * 2.4 + t * 0.12) + noise2(p.xz * 6.1) * 0.5);
     let lip = 1.0 - smoothstep(0.15, 0.75, run * 0.5 + sin(t * 0.32) * 0.35 + 0.35);
-    let foam = clamp(band * near * lace * 0.75 + lip * 0.8, 0.0, 1.0);
+    let foam = clamp(band * near * lace * 0.75 + lip * 0.8 + froth * 0.55, 0.0, 1.0);
     let foam_light = ocean.foam.rgb * (air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04);
     color = mix(color, foam_light, foam);
 

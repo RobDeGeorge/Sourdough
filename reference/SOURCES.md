@@ -1,0 +1,36 @@
+# Reference photographs
+
+For looking at, not for use in the world.
+
+| file | title | by | licence |
+|---|---|---|---|
+| `boulders/01.jpg` | [Boulders Beach, Cape Town (3).jpg](https://commons.wikimedia.org/wiki/File:Boulders_Beach,_Cape_Town_(3).jpg) | Liridon | CC BY-SA 4.0 |
+| `boulders/02.jpg` | [Simon’s Town (ZA), Boulders Beach, Penguin Colony -- 20](https://commons.wikimedia.org/wiki/File:Simon%E2%80%99s_Town_(ZA),_Boulders_Beach,_Penguin_Colony_--_2024_--_3408.jpg) | Dietmar Rabich | CC BY-SA 4.0 |
+| `boulders/03.jpg` | [Simon’s Town (ZA), Boulders Beach, Penguin Colony -- 20](https://commons.wikimedia.org/wiki/File:Simon%E2%80%99s_Town_(ZA),_Boulders_Beach,_Penguin_Colony_--_2024_--_3410.jpg) | Dietmar Rabich | CC BY-SA 4.0 |
+| `boulders/04.jpg` | [Penguins at Boulders Beach 04.jpg](https://commons.wikimedia.org/wiki/File:Penguins_at_Boulders_Beach_04.jpg) | Satdeep Gill | CC BY-SA 4.0 |
+| `lighthouse/01.jpg` | [2019-07-20-Dingle Lighthouse-0673.jpg](https://commons.wikimedia.org/wiki/File:2019-07-20-Dingle_Lighthouse-0673.jpg) | Superbass | CC BY-SA 4.0 |
+| `lighthouse/02.jpg` | [Belle Tout lighthouse March 2017.jpg](https://commons.wikimedia.org/wiki/File:Belle_Tout_lighthouse_March_2017.jpg) | Arild Vågen | CC BY-SA 4.0 |
+| `lighthouse/03.jpg` | [Landsort lighthouse 2012b.jpg](https://commons.wikimedia.org/wiki/File:Landsort_lighthouse_2012b.jpg) | ArildV | CC BY-SA 3.0 |
+| `lighthouse/04.jpg` | [Torre de Hércules, La Coruña, España, 2015-09-25, DD 35-37 H](https://commons.wikimedia.org/wiki/File:Torre_de_H%C3%A9rcules,_La_Coru%C3%B1a,_Espa%C3%B1a,_2015-09-25,_DD_35-37_HDR.jpg) | Diego Delso | CC BY-SA 4.0 |
+| `cliff/01.jpg` | [Carmelo Formation at Point Lobos.jpg](https://commons.wikimedia.org/wiki/File:Carmelo_Formation_at_Point_Lobos.jpg) | Brocken Inaglory | CC BY-SA 3.0 |
+| `cliff/02.jpg` | [Cliff at Dams Bay, Rhoose.jpg](https://commons.wikimedia.org/wiki/File:Cliff_at_Dams_Bay,_Rhoose.jpg) | Dominic Nelson | CC BY-SA 4.0 |
+| `cliff/03.jpg` | [Cliffs at Rhoose Point (1).jpg](https://commons.wikimedia.org/wiki/File:Cliffs_at_Rhoose_Point_(1).jpg) | Dominic Nelson | CC BY-SA 4.0 |
+| `cliff/04.jpg` | [Second Beach Olympic June 2018 008.jpg](https://commons.wikimedia.org/wiki/File:Second_Beach_Olympic_June_2018_008.jpg) | King of Hearts | CC BY-SA 4.0 |
+| `campfire/01.jpg` | [2009 Lagerfeuer.JPG](https://commons.wikimedia.org/wiki/File:2009_Lagerfeuer.JPG) | Michael Hoelzl | Public domain |
+| `campfire/02.jpg` | [A simple campfire.jpg](https://commons.wikimedia.org/wiki/File:A_simple_campfire.jpg) | Leon Bovenkerk | CC BY-SA 2.0 |
+| `campfire/03.jpg` | [Arosa - campfire.jpg](https://commons.wikimedia.org/wiki/File:Arosa_-_campfire.jpg) | Tiia Monto | CC BY-SA 3.0 |
+| `campfire/04.jpg` | [Atardecer Con Fogata En El Rio.jpg](https://commons.wikimedia.org/wiki/File:Atardecer_Con_Fogata_En_El_Rio.jpg) | Choluzo | CC BY-SA 4.0 |
+| `shore/01.jpg` | [Black sand beach north of Kaikoura, Canterbury, New Zealand.](https://commons.wikimedia.org/wiki/File:Black_sand_beach_north_of_Kaikoura,_Canterbury,_New_Zealand.jpg) | Michal Klajban | CC BY-SA 4.0 |
+| `shore/02.jpg` | [Caneel Bay Sunset at Scott Beach 2.jpg](https://commons.wikimedia.org/wiki/File:Caneel_Bay_Sunset_at_Scott_Beach_2.jpg) | Fred Hsu ( Wikipedia:User:Fred Hsu on en.wikipedia ) | CC BY-SA 3.0 |
+| `shore/03.jpg` | [Mystic Beach, Vancouver Island, Canada 10.jpg](https://commons.wikimedia.org/wiki/File:Mystic_Beach,_Vancouver_Island,_Canada_10.jpg) | Michal Klajban | CC BY-SA 4.0 |
+| `shore/04.jpg` | [Sunset, Kuta, Bali, Indonesia, 20220825 1755 0879.jpg](https://commons.wikimedia.org/wiki/File:Sunset,_Kuta,_Bali,_Indonesia,_20220825_1755_0879.jpg) | Jakub Hałun | CC BY-SA 4.0 |
+| `driftwood/01.jpg` | [Bois flotté, Île aux Moines, Morbihan, France.jpg](https://commons.wikimedia.org/wiki/File:Bois_flott%C3%A9,_%C3%8Ele_aux_Moines,_Morbihan,_France.jpg) | Jebulon | CC0 |
+| `driftwood/02.jpg` | [Driftwood on the beach north of Kaikoura, Canterbury, New Ze](https://commons.wikimedia.org/wiki/File:Driftwood_on_the_beach_north_of_Kaikoura,_Canterbury,_New_Zealand_02.jpg) | Michal Klajban | CC BY-SA 4.0 |
+| `dock/01.jpg` | [A pier on Lake Kaniere, West Coast, New Zealand 01.jpg](https://commons.wikimedia.org/wiki/File:A_pier_on_Lake_Kaniere,_West_Coast,_New_Zealand_01.jpg) | Michal Klajban | CC BY-SA 4.0 |
+| `dock/02.jpg` | [Detail of a pier in Akaroa, Canterbury, New Zealand.jpg](https://commons.wikimedia.org/wiki/File:Detail_of_a_pier_in_Akaroa,_Canterbury,_New_Zealand.jpg) | Michal Klajban | CC BY-SA 4.0 |
+| `dock/03.jpg` | [Full moon over Gullmarn fjord at Holma Marina 1.jpg](https://commons.wikimedia.org/wiki/File:Full_moon_over_Gullmarn_fjord_at_Holma_Marina_1.jpg) | W.carter | CC BY-SA 4.0 |
+| `dune-grass/01.jpg` | [Bamburgh MMB 17.jpg](https://commons.wikimedia.org/wiki/File:Bamburgh_MMB_17.jpg) | mattbuck ( category ) | CC BY-SA 4.0 |
+| `dune-grass/02.jpg` | [Borkum, Dünenlandschaft -- 2020 -- 2743.jpg](https://commons.wikimedia.org/wiki/File:Borkum,_D%C3%BCnenlandschaft_--_2020_--_2743.jpg) | Dietmar Rabich | CC BY-SA 4.0 |
+| `paving/01.jpg` | [Stepping Stones on the Green Ribbon Trail.jpg](https://commons.wikimedia.org/wiki/File:Stepping_Stones_on_the_Green_Ribbon_Trail.jpg) | Natecation | CC BY-SA 4.0 |
+| `paving/02.jpg` | [Stone steps in the woods.JPG](https://commons.wikimedia.org/wiki/File:Stone_steps_in_the_woods.JPG) | No machine-readable author provided. DarkPhiber assumed (based on copyright clai | CC BY 2.5 |
+| `paving/03.jpg` | [Tea garden (Green Gulch farm).jpg](https://commons.wikimedia.org/wiki/File:Tea_garden_(Green_Gulch_farm).jpg) | kafka4prez from the United States | CC BY-SA 2.0 |

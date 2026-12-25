@@ -1,4 +1,5 @@
-// A flame on a flat card that turns to face you. Used by src/world/fire.rs.
+// Flames on a flat card that turns to face you. Used by src/world/fire.rs.
+// Made to match reference/campfire: ragged tongues that tear off at the top.
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::globals;
 
@@ -20,26 +21,25 @@ fn noise(p: vec2<f32>) -> f32 {
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
-    let t = globals.time * 1.15 + fire.x;
+    let t = globals.time + fire.x;
     let up = 1.0 - in.uv.y;
     var x = (in.uv.x - 0.5) * 2.0;
-    // Tongues climb, swaying more the higher they get, blown a little downwind.
-    x += (noise(vec2<f32>(up * 2.2 - t * 1.6, t * 0.4)) - 0.5) * 0.9 * up - up * up * 0.16;
-    let lick = noise(vec2<f32>(x * 2.6 + fire.x, up * 2.4 - t * 2.3)) * 0.65
-        + noise(vec2<f32>(x * 5.5, up * 5.0 - t * 3.7)) * 0.35;
-    // Broad at the root, drawn to points above.
-    let body = (1.0 - abs(x) * (1.05 + up * 1.5)) * smoothstep(0.0, 0.10, up + 0.05);
-    let heat = body - up * 0.80 + (lick - 0.45) * (0.45 + up * 1.15);
+    // Hot gas curls as it climbs, and leans a little downwind.
+    let curl = noise(vec2<f32>(x * 1.7 + fire.x, up * 2.3 - t * 1.9)) - 0.5;
+    x += curl * 0.75 * up - up * up * 0.12;
+    let y = up + (noise(vec2<f32>(x * 3.1 - fire.x, up * 2.0 - t * 1.4)) - 0.5) * 0.22;
 
-    // Three flat tones, like cut paper: ember red, orange, pale heart.
-    let outer = smoothstep(0.02, 0.07, heat);
-    let middle = smoothstep(0.24, 0.29, heat);
-    let heart = smoothstep(0.50, 0.55, heat);
-    var c = vec3<f32>(1.30, 0.20, 0.035);
-    c = mix(c, vec3<f32>(2.30, 0.72, 0.10), middle);
-    c = mix(c, vec3<f32>(3.00, 1.75, 0.62), heart);
-    let a = outer * (0.60 + 0.35 * middle);
+    let n = noise(vec2<f32>(x * 2.7 + fire.x * 3.0, y * 1.7 - t * 2.1)) * 0.56
+        + noise(vec2<f32>(x * 6.1 - fire.x, y * 3.6 - t * 3.9)) * 0.30
+        + noise(vec2<f32>(x * 13.0, y * 7.5 - t * 6.3)) * 0.14;
+    // Fuel runs out upwards and towards the sides.
+    let heat = n * 1.55 + 0.16 - pow(max(up, 0.0), 0.8) * 1.18 - x * x * (0.75 + up * 0.9);
+    let edge = smoothstep(0.0, 0.10, in.uv.x) * smoothstep(1.0, 0.90, in.uv.x) * smoothstep(1.0, 0.86, up)
+        * smoothstep(0.0, 0.10, up - x * x * 0.22 + 0.02);
+    let a = smoothstep(0.02, 0.30, heat) * edge;
     if a < 0.004 { discard; }
-    // Mostly laid over, partly added: it glows but is never see-through grey.
-    return vec4<f32>(c * fire.y * a, a * 0.55);
+    var c = mix(vec3<f32>(0.95, 0.10, 0.012), vec3<f32>(2.2, 0.62, 0.07), smoothstep(0.05, 0.34, heat));
+    c = mix(c, vec3<f32>(3.1, 1.75, 0.55), smoothstep(0.36, 0.78, heat));
+    // Burning gas mostly adds light; only the thick heart hides what is behind.
+    return vec4<f32>(c * fire.y * a, a * 0.35);
 }

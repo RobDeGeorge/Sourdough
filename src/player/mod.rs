@@ -111,7 +111,7 @@ fn move_player(
             motion.ground = None;
         }
         MoveMode::Walk => {
-            let filter = SpatialQueryFilter::from_excluded_entities([entity]);
+            let filter = SpatialQueryFilter::from_excluded_entities([entity]).with_mask(!motion::LOOSE);
             let solids = Solids { query: &query, shape, filter: &filter };
             let speed = if intent.sprint { SPRINT_SPEED } else { WALK_SPEED };
             let wish = intent.walk_direction() * speed;

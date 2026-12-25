@@ -2,6 +2,8 @@
 // this, so they all agree. `Air` matches the struct in src/world/air.rs, and
 // sits at binding 100 of every material that imports this file.
 
+import bevy_pbr::render::mesh_view_bindings::globals;
+
 struct Air {
     sky: array<vec4<f32>, 5>,  // horizon, low, middle, zenith, then the sunset glow
     moon: vec4<f32>,           // xyz towards it
@@ -9,7 +11,7 @@ struct Air {
     ground: vec4<f32>,         // light bounced up off the land; w = strength of sky light
     haze: vec4<f32>,           // x thickness, y extra near the sea, z how high that reaches, w lamp glow
     lamps: array<vec4<f32>, 16>,       // xyz, w brightness
-    lamp_colors: array<vec4<f32>, 16>, // w: 1 if used
+    lamp_colors: array<vec4<f32>, 16>, // w: 0 if unused, else 1 + how unsteady its flame is
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> air: Air;
@@ -60,6 +62,14 @@ fn sky_light(n: vec3<f32>) -> vec3<f32> {
     return c * air.ground.w;
 }
 
+// The same sum as `unsteady` in src/world/air.rs.
+fn unsteady(i: i32) -> f32 {
+    let own = f32(i) * 1.73;
+    let t = globals.time;
+    let wave = sin(t * 3.1 + own) * 0.055 + sin(t * 7.3 + own * 1.9) * 0.05 + sin(t * 13.7 + own * 2.7) * 0.03;
+    return 1.0 + wave * (air.lamp_colors[i].w - 1.0);
+}
+
 // How much every lamp lights the mist along a line of sight: the exact answer
 // for a point light in even fog, so halos stop at whatever stands in front.
 fn lamp_glow(eye: vec3<f32>, dir: vec3<f32>, reach: f32) -> vec3<f32> {
@@ -71,7 +81,7 @@ fn lamp_glow(eye: vec3<f32>, dir: vec3<f32>, reach: f32) -> vec3<f32> {
         let b = dot(to_lamp, dir);
         let off = sqrt(max(dot(to_lamp, to_lamp) - b * b, 0.0) + 0.05);
         let lit = (atan((reach - b) / off) + atan(b / off)) / off;
-        c += tint.rgb * (lit * air.lamps[i].w);
+        c += tint.rgb * (lit * air.lamps[i].w * unsteady(i));
     }
     return c * air.haze.w;
 }

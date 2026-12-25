@@ -1,0 +1,280 @@
+//! Smoke and sparks. Hot air rises, cools and spreads, and the wind has its
+//! way with it. Everything airborne is one mesh, rebuilt each frame.
+
+use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::NoFrustumCulling;
+use bevy::light::NotShadowCaster;
+use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::prelude::*;
+use bevy::render::render_resource::AsBindGroup;
+use bevy::shader::ShaderRef;
+
+use super::wind::wind_at;
+use super::{Splash, pseudo_rand};
+use crate::area::{CurrentArea, InArea};
+use crate::player::PlayerCamera;
+use crate::state::AppState;
+
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+struct SmokeMaterial {
+    #[uniform(0)]
+    unused: Vec4,
+}
+
+impl Material for SmokeMaterial {
+    fn fragment_shader() -> ShaderRef {
+        "shaders/smoke.wesl".into()
+    }
+
+    fn alpha_mode(&self) -> AlphaMode {
+        AlphaMode::Premultiplied
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Smoke,
+    Spark,
+    Drop,
+}
+
+#[derive(Clone, Copy)]
+struct Bit {
+    kind: Kind,
+    pos: Vec3,
+    vel: Vec3,
+    /// Degrees above the air around it, more or less.
+    heat: f32,
+    age: f32,
+    life: f32,
+    size: f32,
+    seed: u32,
+}
+
+struct Fire {
+    at: Vec3,
+    sparks: f32,
+    next_smoke: f32,
+    next_spark: f32,
+}
+
+#[derive(Resource, Default)]
+struct Airborne {
+    bits: Vec<Bit>,
+    fires: Vec<Fire>,
+    mesh: Handle<Mesh>,
+    count: u32,
+    sky: Vec3,
+    floor: f32,
+}
+
+const MOST: usize = 420;
+
+pub struct SmokePlugin;
+
+impl Plugin for SmokePlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Airborne>()
+            .add_plugins(MaterialPlugin::<SmokeMaterial>::default())
+            .add_systems(OnEnter(AppState::Building), clear_air)
+            .add_systems(Update, (splash, drift, draw).chain());
+    }
+}
+
+fn clear_air(
+    mut commands: Commands,
+    mut air: ResMut<Airborne>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<SmokeMaterial>>,
+    area: Res<CurrentArea>,
+) {
+    air.bits.clear();
+    air.fires = area
+        .layout
+        .lights
+        .iter()
+        .filter(|l| l.embers > 0)
+        .map(|l| Fire { at: l.pos.into(), sparks: l.embers as f32 * 0.35, next_smoke: 0.0, next_spark: 0.0 })
+        .collect();
+    let look = &area.def.look;
+    air.sky = (Vec3::from(look.low_sky) + Vec3::from(look.mid_sky)) * 0.5 * look.sky_light;
+    air.floor = area.def.water_level_y.unwrap_or(-1000.0);
+    air.mesh = meshes.add(sheet(&[], Vec3::X, Vec3::Y, Vec3::ZERO, &[]));
+    commands.spawn((
+        InArea,
+        NotShadowCaster,
+        NoFrustumCulling,
+        Mesh3d(air.mesh.clone()),
+        MeshMaterial3d(materials.add(SmokeMaterial { unused: Vec4::ZERO })),
+        Transform::default(),
+    ));
+}
+
+fn splash(mut splashes: MessageReader<Splash>, mut air: ResMut<Airborne>) {
+    for hit in splashes.read() {
+        let drops = (hit.strength * 26.0).min(40.0) as u32;
+        for _ in 0..drops {
+            air.count = air.count.wrapping_add(1);
+            let seed = air.count.wrapping_mul(97);
+            let r = |i: u32| pseudo_rand(seed.wrapping_add(i));
+            let turn = r(0) * std::f32::consts::TAU;
+            let out = (0.25 + r(1)) * hit.strength;
+            air.bits.push(Bit {
+                kind: Kind::Drop,
+                pos: hit.at,
+                vel: Vec3::new(turn.cos() * out, (1.4 + r(2) * 2.4) * hit.strength.sqrt(), turn.sin() * out),
+                heat: 0.0,
+                age: 0.0,
+                life: 1.6,
+                size: 0.010 + 0.022 * r(3) * r(3),
+                seed,
+            });
+        }
+    }
+}
+
+fn drift(time: Res<Time>, mut air: ResMut<Airborne>) {
+    // A long pause between frames must not throw everything out of the world.
+    let dt = time.delta_secs().min(0.05);
+    let t = time.elapsed_secs_wrapped();
+    let air = &mut *air;
+
+    for fire in &mut air.fires {
+        fire.next_smoke -= dt;
+        fire.next_spark -= dt;
+        while fire.next_smoke <= 0.0 {
+            air.count = air.count.wrapping_add(1);
+            let seed = air.count.wrapping_mul(97);
+            let r = |i: u32| pseudo_rand(seed.wrapping_add(i));
+            fire.next_smoke += 0.085 + 0.05 * r(0);
+            air.bits.push(Bit {
+                kind: Kind::Smoke,
+                pos: fire.at + Vec3::new(r(1) - 0.5, 0.0, r(2) - 0.5) * 0.35 + Vec3::Y * 0.55,
+                vel: Vec3::Y * (0.9 + 0.4 * r(3)),
+                heat: 1.0,
+                age: 0.0,
+                life: 7.0 + 4.0 * r(4),
+                size: 0.16 + 0.08 * r(5),
+                seed,
+            });
+        }
+        while fire.next_spark <= 0.0 && fire.sparks > 0.0 {
+            air.count = air.count.wrapping_add(1);
+            let seed = air.count.wrapping_mul(97);
+            let r = |i: u32| pseudo_rand(seed.wrapping_add(i));
+            // Fires spit: mostly one at a time, now and then a burst.
+            fire.next_spark += if r(0) < 0.35 { 0.02 } else { (0.3 + 1.2 * r(6)) / fire.sparks.max(0.5) };
+            air.bits.push(Bit {
+                kind: Kind::Spark,
+                pos: fire.at + Vec3::new(r(1) - 0.5, 0.0, r(2) - 0.5) * 0.3,
+                vel: Vec3::new(r(3) - 0.5, 1.6 + 1.8 * r(4), r(5) - 0.5),
+                heat: 1.0,
+                age: 0.0,
+                life: 0.9 + 2.2 * r(7) * r(7),
+                size: 0.006 + 0.006 * r(8),
+                seed,
+            });
+        }
+    }
+
+    for b in &mut air.bits {
+        b.age += dt;
+        let around = wind_at(b.pos, t);
+        // Heat lifts; the air drags towards its own speed; big puffs drag least.
+        let (lift, drag, cooling) = match b.kind {
+            Kind::Smoke => (1.9 * b.heat, 1.1 / (1.0 + b.size), 0.42),
+            Kind::Spark => (3.4 * b.heat - 0.9, 1.5, 0.55),
+            Kind::Drop => (-9.8, 0.25, 0.0),
+        };
+        b.vel.y += lift * dt;
+        b.vel += (around - b.vel) * (1.0 - (-drag * dt).exp());
+        b.heat *= (-cooling * dt).exp();
+        b.pos += b.vel * dt;
+        if b.kind == Kind::Smoke {
+            // Mixing with clean air spreads it, fast at first.
+            b.size += (0.30 * b.heat + 0.10) * dt;
+        }
+    }
+    let floor = air.floor;
+    air.bits.retain(|b| b.age < b.life && (b.kind != Kind::Drop || b.pos.y > floor - 0.02 || b.vel.y > 0.0));
+    let extra = air.bits.len().saturating_sub(MOST);
+    air.bits.drain(..extra);
+}
+
+fn draw(
+    mut air: ResMut<Airborne>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    camera: Query<&Transform, With<PlayerCamera>>,
+) {
+    let Ok(camera) = camera.single() else { return };
+    let eye = camera.translation;
+    let ahead = camera.forward().as_vec3();
+    // Far puffs first, so near ones lie over them.
+    air.bits.sort_by(|a, b| (b.pos - eye).dot(ahead).total_cmp(&(a.pos - eye).dot(ahead)));
+    let fires: Vec<Vec3> = air.fires.iter().map(|f| f.at).collect();
+    let built = sheet(&air.bits, camera.right().as_vec3(), camera.up().as_vec3(), air.sky, &fires);
+    if let Some(mut mesh) = meshes.get_mut(&air.mesh) {
+        *mesh = built;
+    }
+}
+
+/// A card for every bit. UV: the corner, plus twice a number of its own in U
+/// to vary the puff, and in V what it is: 0 smoke, 2 spark, 4 drop.
+fn sheet(bits: &[Bit], right: Vec3, up: Vec3, sky: Vec3, fires: &[Vec3]) -> Mesh {
+    let n = bits.len().max(1);
+    let (mut at, mut uvs, mut colors, mut indices) =
+        (Vec::with_capacity(n * 4), Vec::with_capacity(n * 4), Vec::with_capacity(n * 4), Vec::with_capacity(n * 6));
+    let normals = vec![[0.0, 1.0, 0.0]; n * 4];
+    for b in bits {
+        let young = b.age / b.life;
+        let (color, x, y, what) = match b.kind {
+            Kind::Smoke => {
+                let shown = (young * 9.0).min(1.0) * (1.0 - young).powf(1.6);
+                // The fire lights the underside of its own smoke.
+                let glow: Vec3 = fires
+                    .iter()
+                    .map(|f| Vec3::new(1.0, 0.36, 0.10) * (1.1 / (0.5 + f.distance_squared(b.pos))))
+                    .sum();
+                let c = sky * 1.9 + glow * 0.75;
+                let turn = b.seed as f32 * 0.7 + b.age * (pseudo_rand(b.seed) - 0.5) * 0.9;
+                let (s, k) = turn.sin_cos();
+                let x = (right * k + up * s) * b.size;
+                let y = (up * k - right * s) * b.size;
+                (c.extend(0.30 * shown), x, y, 0.0)
+            }
+            Kind::Spark => {
+                // Drawn out along the way it is going.
+                let way = (b.vel * 0.022).clamp_length_max(0.07) + up * b.size;
+                let across = way.cross(right.cross(up)).normalize_or(right) * b.size;
+                let heat = (1.0 - young).powi(2);
+                let c = Vec3::new(5.0, 1.6 * heat + 0.35, 0.35 * heat) * (0.25 + heat);
+                (c.extend(1.0), across, way, 2.0)
+            }
+            Kind::Drop => {
+                let way = (b.vel * 0.012).clamp_length_max(0.05) + up * b.size;
+                let across = way.cross(right.cross(up)).normalize_or(right) * b.size;
+                ((sky * 3.2 + Vec3::splat(0.06)).extend(0.75), across, way, 4.0)
+            }
+        };
+        let first = at.len() as u32;
+        let own = (b.seed % 64) as f32 * 2.0;
+        for (u, v) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            at.push((b.pos + x * u + y * v).to_array());
+            uvs.push([own + (u + 1.0) * 0.5, what + (v + 1.0) * 0.5]);
+            colors.push(color.to_array());
+        }
+        indices.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
+    }
+    if bits.is_empty() {
+        at = vec![[0.0, -500.0, 0.0]; 4];
+        uvs = vec![[0.0; 2]; 4];
+        colors = vec![[0.0; 4]; 4];
+        indices = vec![0, 1, 2];
+    }
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+        .with_inserted_indices(Indices::U32(indices))
+}

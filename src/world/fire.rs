@@ -51,11 +51,13 @@ fn light_fires(
     let card = meshes.add(Rectangle::new(1.0, 1.0));
     for light in area.layout.lights.iter().filter(|l| l.embers > 0) {
         let root = Vec3::from(light.pos) - Vec3::Y * BELOW_LIGHT;
-        // One tall flame and two small ones around it, each on its own beat.
+        // Tongues all round the logs, low and wide, each on its own beat.
         for (at, wide, tall, beat, bright) in [
-            (Vec3::ZERO, 0.95, 1.25, 0.0, 1.0),
-            (Vec3::new(0.17, 0.0, 0.10), 0.62, 0.78, 7.3, 0.85),
-            (Vec3::new(-0.16, 0.0, 0.08), 0.58, 0.70, 13.1, 0.85),
+            (Vec3::new(0.0, 0.05, 0.0), 0.95, 1.15, 0.0, 0.95),
+            (Vec3::new(0.24, 0.0, 0.10), 0.62, 0.72, 7.3, 0.80),
+            (Vec3::new(-0.25, 0.0, 0.06), 0.66, 0.66, 13.1, 0.80),
+            (Vec3::new(0.05, 0.0, -0.25), 0.72, 0.80, 21.7, 0.75),
+            (Vec3::new(-0.06, -0.02, 0.27), 0.60, 0.48, 31.9, 0.80),
         ] {
             commands.spawn((
                 InArea,

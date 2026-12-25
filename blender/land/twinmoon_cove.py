@@ -29,14 +29,15 @@ def build(land):
 
     land.erode(50000)
     land.level((5.6, -7.6), 2.4, 3.17, 2.6)
-    land.path([(-2, 0.6, 1.0), (-0.7, -1.0, 1.22), (1.2, -2.8, 1.62), (2.5, -5.0, 2.25), (4.0, -6.6, 2.95), (5.5, -9.2, 3.25),
-               (5.1, -11.7, 3.95), (5.7, -13.3, 4.45), (7.2, -14.7, 5.0), (8.6, -14.5, 5.45), (9.6, -13.3, 5.85), (10.5, -11.8, 6.25)],
-              width=1.4, shoulder=2.3, fade=3.0)
+    way = [(-2, 0.6, 1.0), (-0.7, -1.0, 1.22), (1.2, -2.8, 1.62), (2.5, -5.0, 2.25), (4.0, -6.6, 2.95), (5.5, -9.2, 3.25),
+               (5.1, -11.7, 3.95), (5.7, -13.3, 4.45), (7.2, -14.7, 5.0), (8.6, -14.5, 5.45), (9.6, -13.3, 5.85), (10.5, -11.8, 6.25)]
+    land.path(way, width=1.4, shoulder=2.3, fade=3.0)
     land.bare((10.2, -12.2), 2.1)
     land.level((14, -14), 4.6, 6.5, 2.2)
 
     if not land.near:
         return
+    land.paving(way[2:], every=0.78)
     sand, grass, rock, path = land.materials().transpose(2, 0, 1)
     at, slope = land.z, land.slope()
     clear = (path < 0.03) * smooth(4.8, 7, land.along_xy(14, -14)) * smooth(3.4, 4.6, land.along_xy(5.6, -7.6)) \
@@ -50,4 +51,5 @@ def build(land):
     woods = clear * (grass > 0.85) * (slope < 0.6)
     land.scatter("pine", 16, woods * (land.x < -15), (0.8, 1.35), 3.6, 0.1, 4, clump=0.4)
     land.scatter("pine", 26, woods * open_sky * (land.x > -16), (0.75, 1.3), 4.5, 0.1, 5, clump=0.5)
-    land.scatter("driftwood", 7, clear * sand * (at > 0.45) * (at < 1.2), (0.7, 1.2), 5.0, 0.0, 6)
+    land.scatter("driftwood", 7, clear * sand * (at > 0.45) * (at < 1.2), (0.7, 1.15), 9.0, 0.05, 6)
+    land.scatter("stick", 70, clear * sand * (at > 0.45) * (at < 1.0), (0.6, 1.4), 0.35, 0.0, 7, clump=0.5)

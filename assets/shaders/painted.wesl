@@ -6,10 +6,10 @@ import bevy_pbr::render::mesh_view_bindings::{view, globals};
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
-import super::air::{air, sky_light, sky_at, through_air, noise2, fbm2};
+import super::air::{air, sky_light, sky_at, through_air, hash2, noise2, fbm2};
 
 struct Surface {
-    kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock. y: sway in metres. z: water level
+    kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards. y: sway in metres. z: water level
     sand: vec4<f32>,
     wet: vec4<f32>,
     grass: vec4<f32>,
@@ -17,6 +17,7 @@ struct Surface {
     rock: vec4<f32>,
     rock_dark: vec4<f32>,
     path: vec4<f32>,
+    prints: array<vec4<f32>, 24>, // footprints: x, z, and which way the foot pointed
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var<uniform> surface: Surface;
@@ -64,6 +65,7 @@ struct Ground {
     color: vec3<f32>,
     rough: f32,
     rocky: f32,
+    relief: f32, // height of small bumps, in metres
 }
 
 // Two greens in broad drifts, shared by the ground and the blades on it.
@@ -106,7 +108,93 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
     let wet = 1.0 - smoothstep(-0.05, 0.10, p.y - tide);
     c = mix(c, mix(surface.wet.rgb, c * 0.45, rocky), wet);
     rough = mix(rough, 0.46, wet);
-    return Ground(c, rough, rocky);
+
+    // Up close: grain, wind ripples, cracks and footprints.
+    let dist = distance(p, view.world_position.xyz);
+    let close = 1.0 - smoothstep(5.0, 16.0, dist);
+    let closer = 1.0 - smoothstep(2.0, 7.0, dist);
+    let sandy = smoothstep(0.44, 0.56, weights.r + edge) * (1.0 - rocky);
+    var relief = 0.0;
+    if rocky > 0.01 && dist < 70.0 {
+        // Two slanted slices through the rock, so no face is ever smeared.
+        let q = vec2<f32>(p.x + p.z * 0.7, p.y * 1.5 + p.z * 0.35);
+        let q2 = vec2<f32>(p.z - p.x * 0.6, p.y * 1.4 - p.x * 0.3);
+        let mid_far = 1.0 - smoothstep(18.0, 45.0, dist);
+        let lumps = noise2(q * 1.9) * 0.5 + noise2(q2 * 3.7) * 0.3;
+        let grit = noise2(q * 14.0) + noise2(q2 * 23.0) * 0.6;
+        relief += rocky * mid_far * lumps * 0.05 + rocky * close * grit * 0.006;
+        c *= 1.0 + rocky * (lumps * 0.20 * mid_far + grit * 0.10 * close);
+        if surface.kind.x == 1.0 {
+            // A cliff is a stack of beds, each split into blocks.
+            let b = blocks(p, facet, lumps * 0.05 + noise2(q * 6.0) * 0.012);
+            let face = rocky * (1.0 - smoothstep(0.62, 0.85, facet.y));
+            c *= 1.0 + face * ((b.y - 0.5) * 0.42 - b.x * 0.62 * (1.0 - smoothstep(30.0, 70.0, dist)));
+            relief += face * mid_far * (b.z * 0.07 - b.x * 0.06);
+        }
+        // Lichen and salt in pale blots.
+        let blot = smoothstep(0.32, 0.5, noise2(q * 2.7 + 40.0)) * smoothstep(0.2, 0.8, facet.y + 0.3);
+        c = mix(c, vec3<f32>(0.27, 0.255, 0.20), blot * rocky * mid_far * 0.35);
+    }
+    if sandy > 0.01 && dist < 16.0 {
+        let dry = 1.0 - wet;
+        // Wind draws the sand up in long wandering ridges.
+        let ridge = sin((p.x * 0.35 + p.z) * 21.0 + noise2(p.xz * 0.9) * 5.0 + noise2(p.xz * 2.6) * 1.6);
+        relief += sandy * dry * close * ridge * 0.0035 * smoothstep(-0.3, 0.3, broad + 0.15);
+        let grain = noise2(p.xz * 95.0) + noise2(p.xz * 41.0);
+        c *= 1.0 + sandy * closer * grain * 0.075;
+        relief += sandy * closer * grain * 0.0006;
+        for (var i = 0; i < 24; i++) {
+            let print = surface.prints[i];
+            let off = p.xz - print.xy;
+            if dot(off, off) > 0.09 || dot(print.zw, print.zw) < 0.5 { continue; }
+            let along = dot(off, print.zw);
+            let across = dot(off, vec2<f32>(-print.w, print.z));
+            // A heel and a sole, narrower between, with a pushed-up rim.
+            let sole = length(vec2<f32>((along - 0.055) * 0.9, across * 1.75)) - 0.085;
+            let heel = length(vec2<f32>(along + 0.095, across * 1.45)) - 0.048;
+            let foot = min(sole, heel);
+            let hollow = 1.0 - smoothstep(-0.018, 0.012, foot);
+            let rim = smoothstep(-0.005, 0.015, foot) * (1.0 - smoothstep(0.015, 0.05, foot));
+            // The tide smooths over whatever it reaches.
+            let kept = sandy * (1.0 - wet * 0.65);
+            relief += kept * (rim * 0.007 - hollow * 0.016);
+            c *= 1.0 - kept * hollow * 0.24;
+        }
+    }
+    return Ground(c, rough, rocky, relief);
+}
+
+// Layered rock, as at reference/cliff. Returns how deep in a gap this is, the
+// block's own shade, and how far it stands out; the last two 0..1.
+fn blocks(p: vec3<f32>, facet: vec3<f32>, ragged: f32) -> vec3<f32> {
+    let level = (p.y + p.x * 0.07 - p.z * 0.05 + noise2(p.xz * 0.13) * 0.45 + ragged) / 0.40;
+    // Beds of uneven thickness.
+    let y = level + 0.38 * sin(level * 2.1) + 0.2 * sin(level * 0.73 + 2.0);
+    let row = floor(y);
+    // Joints run across whichever way the face looks.
+    let across = vec2<f32>(0.8, 0.6);
+    let side = normalize(facet.xz + vec2<f32>(0.0001, 0.0));
+    let u = select(dot(p.xz, across), dot(p.xz, vec2<f32>(-0.6, 0.8)), abs(dot(side, across)) > 0.72);
+    let x0 = (u + ragged) / 0.95 + hash2(vec2<f32>(row, 3.7)) * 9.0;
+    let x = x0 + 0.40 * sin(x0 * 2.2 + row);
+    let col = floor(x);
+    let fy = fract(y);
+    let fx = fract(x);
+    let gap = min(min(fy, 1.0 - fy) * 0.40, min(fx, 1.0 - fx) * 1.15);
+    let own = hash2(vec2<f32>(row * 1.7 + 0.3, col * 3.1 + 0.9));
+    let own2 = hash2(vec2<f32>(col * 2.3 + 5.1, row * 1.3 + 7.7));
+    return vec3<f32>(1.0 - smoothstep(0.004, 0.05, gap), own, own2);
+}
+
+// Tilt a surface as if it rose and fell by `h` metres (Mikkelsen's method).
+fn bumped(n: vec3<f32>, p: vec3<f32>, h: f32) -> vec3<f32> {
+    let px = dpdx(p);
+    let py = dpdy(p);
+    let rx = cross(py, n);
+    let ry = cross(n, px);
+    let det = dot(px, rx);
+    let slope = sign(det) * (dpdx(h) * rx + dpdy(h) * ry);
+    return normalize(abs(det) * n - slope);
 }
 
 fn hash_step(x: f32) -> f32 {
@@ -139,7 +227,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.material.reflectance = vec3<f32>(mix(0.15, 0.32, step(g.rough, 0.6)));
             wet_shine = 1.0 - smoothstep(0.32, 0.8, g.rough);
             // Stone keeps its cut faces; everything else is soft.
-            pbr.N = normalize(mix(pbr.N, up, g.rocky * 0.85));
+            pbr.N = bumped(normalize(mix(pbr.N, up, g.rocky * 0.45)), p, g.relief);
             open = vec3<f32>(in.color.a);
         } else if surface.kind.x == 2.0 {
             // Leaves carry their shading in the colour, and alpha is for the wind.
@@ -153,6 +241,53 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.material.reflectance = vec3<f32>(0.1);
             open = vec3<f32>(0.55 + 0.45 * in.color.r);
         }
+    }
+
+    if surface.kind.x == 5.0 {
+        // Lime wash, coat on coat, over courses of stone; rain draws stains down it.
+        let dist = distance(p, view.world_position.xyz);
+        let turn = atan2(pbr.N.x, pbr.N.z) * 3.1;
+        let wall = vec3<f32>(turn * 0.8, p.y * 1.05, turn * 0.6);
+        let b = blocks(vec3<f32>(wall.x, wall.y - wall.x * 0.07 + wall.z * 0.05, wall.z), vec3<f32>(0.6, 0.0, -0.8), 0.0);
+        let q = vec2<f32>(turn, p.y);
+        let coat = fbm2(q * 1.3);
+        let streak = smoothstep(0.05, 0.6, noise2(vec2<f32>(turn * 3.5, p.y * 0.35))) ;
+        let seen = 1.0 - smoothstep(20.0, 60.0, dist);
+        var c = vec3<f32>(0.62, 0.575, 0.52) * (1.0 + coat * 0.13 + (b.y - 0.5) * 0.10);
+        c = mix(c, vec3<f32>(0.36, 0.30, 0.25), streak * 0.30);
+        c *= 1.0 - b.x * 0.22 * seen;
+        // Paint lost here and there, down to the stone.
+        let worn = smoothstep(0.34, 0.42, noise2(q * 1.9 + 11.0) + noise2(q * 7.0) * 0.28) * seen;
+        c = mix(c, vec3<f32>(0.27, 0.235, 0.21) * (0.8 + b.y * 0.4), worn * 0.7);
+        pbr.material.base_color = vec4<f32>(c, 1.0);
+        pbr.material.perceptual_roughness = 0.9;
+        pbr.material.reflectance = vec3<f32>(0.25);
+        let near = 1.0 - smoothstep(8.0, 30.0, dist);
+        pbr.N = bumped(pbr.N, p, near * (b.z * 0.010 - b.x * 0.012 - worn * 0.004 + noise2(q * 9.0) * 0.0022));
+    } else if surface.kind.x == 6.0 {
+        let dist = distance(p, view.world_position.xyz);
+        let near = 1.0 - smoothstep(6.0, 24.0, dist);
+        let facet = normalize(cross(dpdy(p), dpdx(p)));
+        // Lie the courses down on flat tops.
+        let up = abs(facet.y) > 0.8;
+        let s = 2.3;
+        let at = select(p, vec3<f32>(p.x, p.z * 0.7, p.x * 0.2), up) * s;
+        let b = blocks(at, select(facet, vec3<f32>(0.6, 0.0, -0.8), up), noise2(at.xz * 3.0 + at.y * 2.0) * 0.03);
+        let grit = noise2(vec2<f32>(p.x + p.z * 0.7, p.y + p.z * 0.4) * 38.0);
+        var c = mix(surface.rock_dark.rgb * 1.5, surface.rock.rgb * 1.25, clamp(b.y * 0.9 + 0.1, 0.0, 1.0));
+        c = mix(c, vec3<f32>(0.25, 0.185, 0.135), smoothstep(0.55, 0.9, b.z) * 0.6);
+        c *= (1.0 + grit * 0.12 * near) * (1.0 - b.x * 0.62);
+        pbr.material.base_color = vec4<f32>(c, 1.0);
+        pbr.material.perceptual_roughness = 0.88;
+        pbr.material.reflectance = vec3<f32>(0.25);
+        pbr.N = bumped(pbr.N, p, near * (b.z * 0.012 - b.x * 0.020 + grit * 0.0012));
+    } else if surface.kind.x == 7.0 {
+        // Sun and salt turn boards silver, most where they face the sky.
+        let c = pbr.material.base_color.rgb;
+        let grey = dot(c, vec3<f32>(0.35, 0.45, 0.20));
+        let aged = clamp(0.35 + pbr.N.y * 0.35 + fbm2(p.xz * 1.1) * 0.35, 0.0, 0.85);
+        pbr.material.base_color = vec4<f32>(mix(c, vec3<f32>(1.06, 1.0, 0.95) * (grey * 1.12 + 0.012), aged), pbr.material.base_color.a);
+        pbr.material.perceptual_roughness = max(pbr.material.perceptual_roughness, 0.7);
     }
 
     var out: FragmentOutput;

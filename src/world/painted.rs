@@ -22,12 +22,19 @@ pub struct PaintedLight {
     #[uniform(100)]
     air: Air,
     #[uniform(101)]
-    surface: Surface,
+    pub surface: Surface,
 }
+
+/// Footprints the ground can show at once.
+pub const PRINTS: usize = 24;
+
+/// What the ground of this area is painted with.
+#[derive(Resource)]
+pub struct LandPaint(pub Handle<Painted>);
 
 /// Matches `Surface` in assets/shaders/painted.wesl.
 #[derive(Clone, Copy, Debug, ShaderType)]
-struct Surface {
+pub struct Surface {
     kind: Vec4,
     sand: Vec4,
     wet: Vec4,
@@ -36,6 +43,8 @@ struct Surface {
     rock: Vec4,
     rock_dark: Vec4,
     path: Vec4,
+    /// x and z, then which way the foot pointed.
+    pub prints: [Vec4; PRINTS],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -45,6 +54,12 @@ pub enum Kind {
     Leaf,
     Grass,
     Rock,
+    /// Whitewashed walls: big courses under many coats of paint.
+    Whitewash,
+    /// Small laid stones: trim, steps, plinths, the fire ring.
+    Laid,
+    /// Weathered boards.
+    Wood,
 }
 
 impl PaintedLight {
@@ -56,6 +71,9 @@ impl PaintedLight {
             Kind::Leaf => (2.0, look.wind),
             Kind::Grass => (3.0, look.wind),
             Kind::Rock => (4.0, 0.0),
+            Kind::Whitewash => (5.0, 0.0),
+            Kind::Laid => (6.0, 0.0),
+            Kind::Wood => (7.0, 0.0),
         };
         let c = |v: [f32; 3]| Vec3::from(v).extend(1.0);
         Self {
@@ -69,6 +87,7 @@ impl PaintedLight {
                 rock: c(look.rock),
                 rock_dark: c(look.rock_dark),
                 path: c(look.path),
+                prints: [Vec4::ZERO; PRINTS],
             },
         }
     }
@@ -102,6 +121,7 @@ fn paint_scene(
     area: Res<CurrentArea>,
 ) {
     let mut done: HashMap<AssetId<StandardMaterial>, Handle<Painted>> = HashMap::default();
+    let mut land = None;
     for part in children.iter_descendants(ready.entity) {
         let Ok((material, name)) = parts.get(part) else { continue };
         if name.is_some_and(|n| n.0 == "Sea") {
@@ -114,22 +134,35 @@ fn paint_scene(
                 "Land" => Kind::Land,
                 "Rock" => Kind::Rock,
                 n if n.starts_with("Leaf") => Kind::Leaf,
+                "PBR_LighthouseStucco" => Kind::Whitewash,
+                "PBR_StoneSlates" => Kind::Laid,
+                "PBR_DockPlanks" | "PBR_DarkTimber" => Kind::Wood,
                 _ => Kind::Plain,
             };
-            if kind != Kind::Plain {
+            if kind != Kind::Plain && kind != Kind::Wood {
                 // Coloured by the shader or the vertices, not by Blender's default.
                 base.base_color = Color::WHITE;
+                base.base_color_texture = None;
+                base.normal_map_texture = None;
+                base.metallic_roughness_texture = None;
                 base.perceptual_roughness = 0.92;
                 base.alpha_mode = AlphaMode::Opaque;
             }
             if kind == Kind::Leaf {
                 base.cull_mode = None;
             }
-            painted.add(Painted { base, extension: PaintedLight::new(&area, kind) })
+            let paint = painted.add(Painted { base, extension: PaintedLight::new(&area, kind) });
+            if kind == Kind::Land {
+                land = Some(paint.clone());
+            }
+            paint
         });
         commands
             .entity(part)
             .remove::<MeshMaterial3d<StandardMaterial>>()
             .insert(MeshMaterial3d(handle.clone()));
+    }
+    if let Some(land) = land {
+        commands.insert_resource(LandPaint(land));
     }
 }
