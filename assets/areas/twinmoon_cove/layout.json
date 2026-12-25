@@ -289,25 +289,13 @@
   "Dock_Lantern_1": {
    "shape": "none"
   },
-  "Dock_Lantern_1_Bulb": {
-   "shape": "none"
-  },
   "Dock_Lantern_2": {
-   "shape": "none"
-  },
-  "Dock_Lantern_2_Bulb": {
    "shape": "none"
   },
   "Dock_Lantern_3": {
    "shape": "none"
   },
-  "Dock_Lantern_3_Bulb": {
-   "shape": "none"
-  },
   "Dock_Lantern_4": {
-   "shape": "none"
-  },
-  "Dock_Lantern_4_Bulb": {
    "shape": "none"
   },
   "Dock_Barrel_1": {
@@ -324,37 +312,19 @@
   "Path_Lantern_1": {
    "shape": "none"
   },
-  "Path_Lantern_1_Bulb": {
-   "shape": "none"
-  },
   "Path_Lantern_2": {
-   "shape": "none"
-  },
-  "Path_Lantern_2_Bulb": {
    "shape": "none"
   },
   "Path_Lantern_3": {
    "shape": "none"
   },
-  "Path_Lantern_3_Bulb": {
-   "shape": "none"
-  },
   "Path_Lantern_4": {
-   "shape": "none"
-  },
-  "Path_Lantern_4_Bulb": {
    "shape": "none"
   },
   "Path_Lantern_5": {
    "shape": "none"
   },
-  "Path_Lantern_5_Bulb": {
-   "shape": "none"
-  },
   "Path_Lantern_6": {
-   "shape": "none"
-  },
-  "Path_Lantern_6_Bulb": {
    "shape": "none"
   },
   "Hearth_LogSeat_1": {
@@ -373,13 +343,7 @@
   "Porch_HangingLantern": {
    "shape": "none"
   },
-  "Porch_HangingLantern_Bulb": {
-   "shape": "none"
-  },
   "Door_WallLantern": {
-   "shape": "none"
-  },
-  "Door_WallLantern_Bulb": {
    "shape": "none"
   },
   "Mara_Keeper": {

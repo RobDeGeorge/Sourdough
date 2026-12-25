@@ -60,6 +60,8 @@ pub enum Kind {
     Laid,
     /// Weathered boards.
     Wood,
+    /// A lamplit room seen through a window.
+    Room,
 }
 
 impl PaintedLight {
@@ -74,6 +76,7 @@ impl PaintedLight {
             Kind::Whitewash => (5.0, 0.0),
             Kind::Laid => (6.0, 0.0),
             Kind::Wood => (7.0, 0.0),
+            Kind::Room => (8.0, 0.0),
         };
         let c = |v: [f32; 3]| Vec3::from(v).extend(1.0);
         Self {
@@ -137,6 +140,7 @@ fn paint_scene(
                 "PBR_LighthouseStucco" => Kind::Whitewash,
                 "PBR_StoneSlates" => Kind::Laid,
                 "PBR_DockPlanks" | "PBR_DarkTimber" => Kind::Wood,
+                "Emissive_WindowInterior" => Kind::Room,
                 _ => Kind::Plain,
             };
             if kind != Kind::Plain && kind != Kind::Wood {

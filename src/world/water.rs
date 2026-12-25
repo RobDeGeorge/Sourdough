@@ -49,6 +49,12 @@ impl Material for OceanMaterial {
     fn alpha_mode(&self) -> AlphaMode {
         AlphaMode::Blend
     }
+
+    /// Draw the sea before anything else you can see through. It is one huge
+    /// mesh, so sorting by distance would put it over flames and glass.
+    fn depth_bias(&self) -> f32 {
+        -10_000.0
+    }
 }
 
 /// Where the sea's surface is. The twin of `swell` in ocean.wesl.

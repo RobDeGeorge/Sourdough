@@ -9,7 +9,7 @@ import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
 import super::air::{air, sky_light, sky_at, through_air, hash2, noise2, fbm2, walls2};
 
 struct Surface {
-    kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards. y: sway in metres. z: water level
+    kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room. y: sway in metres. z: water level
     sand: vec4<f32>,
     wet: vec4<f32>,
     grass: vec4<f32>,
@@ -80,7 +80,7 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
     let broad = fbm2(p.xz * 0.11);
     let mid = fbm2(p.xz * 0.55 + 31.0);
     let fine = noise2(p.xz * 3.1);
-    let edge = mid * 0.30 + fine * 0.10;
+    let edge = mid * 0.30 + fine * 0.10 + noise2(p.xz * 12.0) * 0.09 * (1.0 - smoothstep(4.0, 18.0, distance(p, view.world_position.xyz)));
     let path = clamp(1.0 - weights.r - weights.g - weights.b, 0.0, 1.0);
 
     // Brush strokes run along the slope in two tones.
@@ -368,6 +368,46 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.material.base_color = vec4<f32>(c, 1.0);
             pbr.N = bumped(pbr.N, p, h * (1.0 - smoothstep(4.0, 16.0, dist)));
         }
+    }
+
+    if surface.kind.x == 8.0 {
+        // Follow the line of sight through the pane to a wall that is not there.
+        var pane = facet_of(p, pbr.N);
+        pane = select(pane, -pane, dot(pane, pbr.V) < 0.0);
+        let n = normalize(pane.xz + vec2<f32>(0.0001, 0.0));
+        let right = vec3<f32>(n.y, 0.0, -n.x);
+        let ray = -pbr.V;
+        let into = max(-dot(ray.xz, n), 0.2);
+        let deep = 1.7;
+        let hit = p + ray * (deep / into);
+        let u = dot(hit, right);
+        let v = hit.y;
+        // Shelves of books, and bare boards between them.
+        let shelf = v / 0.44;
+        let row = floor(shelf);
+        let up = fract(shelf);
+        let bay = floor(u / 1.15 + hash2(vec2<f32>(row, 1.0)) * 0.3);
+        let filled = step(0.5, hash2(vec2<f32>(bay, row + 3.0)));
+        let book = floor(u / 0.075 + sin(u * 7.0) * 0.35);
+        let luck = hash2(vec2<f32>(book, row));
+        let tall = 0.42 + luck * 0.40;
+        let spine = mix(vec3<f32>(0.20, 0.075, 0.035), vec3<f32>(0.085, 0.085, 0.055), hash2(vec2<f32>(book + 9.0, row))) * (0.45 + luck * 0.9);
+        var c = vec3<f32>(0.36, 0.23, 0.12) * (0.85 + 0.15 * sin(u * 34.0));
+        c = mix(c, spine, filled * step(up, tall) * step(0.10, up));
+        c = mix(c, vec3<f32>(0.16, 0.085, 0.04), step(up, 0.10));
+        // One lamp somewhere in the room, breathing as flames do.
+        let lamp = vec2<f32>(floor(u / 2.6) * 2.6 + 1.3, floor((v + 0.4) / 2.6) * 2.6 + 1.25);
+        let d = length(vec2<f32>(u, v) - lamp);
+        let breath = 1.0 + 0.05 * sin(globals.time * 7.1) * sin(globals.time * 2.3);
+        let lit = c * vec3<f32>(1.0, 0.64, 0.30) * (4.2 / (0.55 + d * d * 1.3)) * breath;
+        let bulb = vec3<f32>(2.6, 1.7, 0.7) * exp(-d * d * 26.0);
+        // Old panes ripple, and hold a little of the evening sky.
+        let old = noise2(vec2<f32>(dot(p, right) * 7.0, p.y * 5.0)) * 0.05;
+        let sky = sky_at(reflect(ray, normalize(pbr.N + vec3<f32>(old)))) * (0.05 + 0.6 * pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0));
+        var room: FragmentOutput;
+        room.color = vec4<f32>(through_air(lit + bulb + sky, p, view.world_position.xyz), 1.0);
+        room.color = main_pass_post_lighting_processing(pbr, room.color);
+        return room;
     }
 
     var out: FragmentOutput;

@@ -1,4 +1,5 @@
-//! Flames, for every light in an area that throws embers.
+//! Flames: a fire for every light in an area that throws embers, and a small
+//! steady one on the wick of every other lamp.
 
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -34,7 +35,7 @@ pub struct FirePlugin;
 impl Plugin for FirePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<FireMaterial>::default())
-            .add_systems(OnEnter(AppState::Building), light_fires)
+            .add_systems(OnEnter(AppState::Building), (light_fires, light_wicks))
             .add_systems(PostUpdate, face_viewer.before(TransformSystems::Propagate));
     }
 }
@@ -69,6 +70,29 @@ fn light_fires(
                     .with_scale(Vec3::new(wide, tall, 1.0)),
             ));
         }
+    }
+}
+
+/// A lamp flame is this big for a lamp of a hundred watts.
+const WICK: Vec2 = Vec2::new(0.085, 0.135);
+
+fn light_wicks(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut fires: ResMut<Assets<FireMaterial>>,
+    area: Res<CurrentArea>,
+) {
+    let card = meshes.add(Rectangle::new(1.0, 1.0));
+    for (i, light) in area.layout.lights.iter().enumerate().filter(|(_, l)| l.embers == 0) {
+        let size = WICK * (light.watts / 100.0).clamp(0.3, 2.0).powf(0.35);
+        commands.spawn((
+            InArea,
+            FacesYou,
+            NotShadowCaster,
+            Mesh3d(card.clone()),
+            MeshMaterial3d(fires.add(FireMaterial { fire: Vec4::new(i as f32 * 3.7, 1.0, 1.0, 0.0) })),
+            Transform::from_translation(light.pos.into()).with_scale(size.extend(1.0)),
+        ));
     }
 }
 

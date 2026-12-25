@@ -3,7 +3,7 @@
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::globals;
 
-@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> fire: vec4<f32>; // x: its own beat, y: brightness
+@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> fire: vec4<f32>; // x: its own beat, y: brightness, z: 1 for a lamp wick
 
 fn hash(p: vec2<f32>) -> f32 {
     var q = fract(vec3<f32>(p.xyx) * 0.1031);
@@ -24,6 +24,20 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let t = globals.time + fire.x;
     let up = 1.0 - in.uv.y;
     var x = (in.uv.x - 0.5) * 2.0;
+    if fire.z > 0.5 {
+        // A lamp flame hardly moves: a bright leaf over a dark wick, blue at the root.
+        let sway = (noise(vec2<f32>(t * 1.3, fire.x)) - 0.5) * 0.30 * up;
+        let tall = 0.90 + (noise(vec2<f32>(t * 2.7, fire.x + 9.0)) - 0.5) * 0.12;
+        let h = up / tall;
+        let wide = 0.62 * pow(max(h, 0.0), 0.42) * pow(max(1.0 - h, 0.0), 0.72) * 1.45;
+        let d = abs(x + sway) / max(wide, 0.001);
+        let a = (1.0 - smoothstep(0.72, 1.0, d)) * step(h, 1.0);
+        if a < 0.004 { discard; }
+        let core = 1.0 - smoothstep(0.0, 0.9, d);
+        var c = mix(vec3<f32>(3.2, 1.05, 0.16), vec3<f32>(5.6, 3.9, 1.7), core * smoothstep(0.10, 0.40, h));
+        c = mix(vec3<f32>(0.25, 0.35, 1.1), c, smoothstep(0.04, 0.24, h));
+        return vec4<f32>(c * a, a * 0.8);
+    }
     // Hot gas curls as it climbs, and leans a little downwind.
     let curl = noise(vec2<f32>(x * 1.7 + fire.x, up * 2.3 - t * 1.9)) - 0.5;
     x += curl * 0.75 * up - up * up * 0.12;

@@ -174,6 +174,55 @@ def bilge(boat, z=0.105):
     return finish("Own_Bilge", bm, [wood("PBR_DarkTimber")], 25)
 
 
+def lathe(bm, profile, mat, sides=28):
+    """Turn (radius, height) pairs about the upright axis."""
+    rings = [[bm.verts.new((math.cos(a) * r, math.sin(a) * r, z)) for a in np.linspace(0, math.tau, sides, endpoint=False)] for r, z in profile]
+    for a, b in zip(rings, rings[1:]):
+        for k in range(sides):
+            f = bm.faces.new((a[k], a[(k + 1) % sides], b[(k + 1) % sides], b[k]))
+            f.material_index = mat
+            f.smooth = True
+
+
+def lantern(height):
+    """A storm lantern: tank, burner, blown globe, wire guard, chimney, two air
+    tubes and a bail. Hangs from its origin; the flame is 0.70 of the way down."""
+    tin = material("Lantern_Tin", (0.085, 0.080, 0.070), 0.42, 0.75)
+    brass = material("Lantern_Brass", (0.42, 0.25, 0.075), 0.34, 0.9)
+    glass = material("Lantern_Glass", (0.95, 0.80, 0.55), 0.06)
+    b = next(n for n in glass.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    b.inputs["Alpha"].default_value = 0.045
+    glass.surface_render_method = "BLENDED"
+    bm = bmesh.new()
+    lathe(bm, [(0.001, -1.0), (0.150, -1.0), (0.158, -0.992), (0.158, -0.965), (0.150, -0.955), (0.150, -0.875), (0.142, -0.855), (0.085, -0.835), (0.078, -0.825)], 0)
+    lathe(bm, [(0.078, -0.832), (0.098, -0.826), (0.098, -0.806), (0.060, -0.800), (0.040, -0.775), (0.018, -0.765), (0.001, -0.765)], 1)
+    lathe(bm, [(0.088, -0.806), (0.112, -0.775), (0.130, -0.725), (0.133, -0.680), (0.122, -0.620), (0.100, -0.560), (0.082, -0.505), (0.080, -0.485)], 2, 32)
+    lathe(bm, [(0.078, -0.500), (0.096, -0.496), (0.098, -0.470), (0.085, -0.462), (0.085, -0.425), (0.128, -0.418), (0.130, -0.408), (0.100, -0.375), (0.062, -0.350), (0.055, -0.325), (0.030, -0.310), (0.001, -0.308)], 0)
+    for x in (-1, 1):
+        tube(bm, [(x * 0.120, 0, -0.900), (x * 0.172, 0, -0.880), (x * 0.192, 0, -0.830), (x * 0.192, 0, -0.460), (x * 0.180, 0, -0.400), (x * 0.140, 0, -0.360), (x * 0.060, 0, -0.350)], 0.0165, 0, 8)
+        tube(bm, [(x * 0.092, 0.092, -0.80), (x * 0.107, 0.107, -0.72), (x * 0.107, 0.107, -0.66), (x * 0.075, 0.075, -0.50)], 0.0045, 0, 5)
+        tube(bm, [(x * 0.092, -0.092, -0.80), (x * 0.107, -0.107, -0.72), (x * 0.107, -0.107, -0.66), (x * 0.075, -0.075, -0.50)], 0.0045, 0, 5)
+        tube(bm, [(x * 0.192, y, -0.44) for y in (-0.012, 0.012)], 0.020, 1, 8)
+    tube(bm, [(math.cos(a) * 0.150, math.sin(a) * 0.150, -0.690) for a in np.linspace(0, math.tau, 28, endpoint=False)], 0.0045, 0, 5, closed=True)
+    tube(bm, [(0.205 * math.cos(a) * (1 - 0.25 * math.sin(a) ** 4), 0, -0.44 + 0.43 * math.sin(a)) for a in np.linspace(0, math.pi, 21)], 0.0065, 0, 6)
+    tube(bm, [(0.150, 0.0, -0.915), (0.180, 0.0, -0.915)], 0.022, 1, 8)
+    for v in bm.verts:
+        v.co *= height
+    return finish("Own_Lantern", bm, [tin, brass, glass], 40)
+
+
+def renew_lanterns():
+    old = [o for o in bpy.data.objects if o.type == "MESH" and o.name.endswith(("Lantern", *(f"Lantern_{i}" for i in range(1, 9))))]
+    if not old:
+        return
+    tall = -min(v.co.z for v in old[0].data.vertices)
+    new = lantern(tall)
+    for o in old:
+        o.data = new
+    for o in [o for o in bpy.data.objects if o.name.endswith("_Bulb")]:
+        bpy.data.objects.remove(o)
+
+
 def add_floor(boat):
     bm = bmesh.new()
     bm.from_mesh(boat.data)
@@ -211,6 +260,7 @@ def main():
         bpy.data.objects.remove(o)
     for me in [m for m in bpy.data.meshes if m.name.startswith(("Own_Crate", "Own_Float", "Own_Bucket", "Own_Floorboards", "Own_Bilge"))]:
         bpy.data.meshes.remove(me)
+    renew_lanterns()
     made = {
         "crate1": crate(1), "crate2": crate(2, (0.56, 0.42, 0.33)), "crate3": crate(3, (0.60, 0.40, 0.17)), "bucket": bucket(),
         "green": glass_float("Green", (0.035, 0.17, 0.12), 0.17), "amber": glass_float("Amber", (0.34, 0.115, 0.018), 0.13),
