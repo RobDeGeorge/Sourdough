@@ -223,6 +223,51 @@ def renew_lanterns():
         bpy.data.objects.remove(o)
 
 
+def brackets(dock):
+    """Forged arms for the dock lamps: a swan neck, two bands and a scroll."""
+    iron = next(i for i, m in enumerate(dock.data.materials) if m.name.startswith("Iron_Forged"))
+    bm = bmesh.new()
+    bm.from_mesh(dock.data)
+    bm.transform(dock.matrix_world)
+    todo, posts = {f for f in bm.faces if f.material_index == iron}, []
+    while todo:
+        part = [todo.pop()]
+        for f in part:
+            for g in {g for e in f.edges for g in e.link_faces} & todo:
+                todo.remove(g)
+                part.append(g)
+        spots = {v for f in part for v in f.verts}
+        low, high = min(v.co.z for v in spots), max(v.co.z for v in spots)
+        if 3.55 < low and high > 3.75:  # the cap on a post
+            posts.append(sum((v.co for v in spots), Vector()) / len(spots))
+        elif low > 2.6:
+            bmesh.ops.delete(bm, geom=list(spots), context="VERTS")
+    for post in posts:
+        out = 1 if post.x < -2 else -1  # over the boards
+        at = lambda a, z: Vector((post.x + out * a, post.y, z))
+        def curve(knots, n=26):
+            """A smooth line through (out, height) points."""
+            line, k = [], [knots[0], *knots, knots[-1]]
+            for j in range(1, len(k) - 2):
+                for t in [i * (len(knots) - 1) / n for i in range(int(n / (len(knots) - 1)))]:
+                    a, b, c, d = k[j - 1], k[j], k[j + 1], k[j + 2]
+                    line.append(tuple(0.5 * (2 * b[i] + (c[i] - a[i]) * t + (2 * a[i] - 5 * b[i] + 4 * c[i] - d[i]) * t * t
+                                             + (3 * b[i] - a[i] - 3 * c[i] + d[i]) * t**3) for i in (0, 1)))
+            return [at(*q) for q in line] + [at(*knots[-1])]
+        # Up from the post, over, and down to the hook the lantern hangs on.
+        tube(bm, curve([(0.055, 3.20), (0.10, 3.44), (0.28, 3.66), (0.52, 3.72), (0.71, 3.65), (0.775, 3.52), (0.78, 3.415)], 42), 0.017, iron, 8)
+        # The scroll: curls at the post, meets the arm from below.
+        curl = [(0.150 + 0.050 * (1 - i / 14) * math.cos(2.6 + i * 0.42), 3.105 + 0.050 * (1 - i / 14) * math.sin(2.6 + i * 0.42)) for i in range(12, -1, -1)]
+        tube(bm, [at(*q) for q in curl] + curve([curl[-1], (0.085, 3.20), (0.20, 3.40), (0.40, 3.60), (0.52, 3.705)], 24)[1:], 0.011, iron, 7)
+        for z in (3.02, 3.26):
+            ring = [Vector((post.x + 0.088 * math.cos(k * math.tau / 20), post.y + 0.088 * math.sin(k * math.tau / 20), z)) for k in range(20)]
+            for dz in (-0.014, 0.0, 0.014):
+                tube(bm, [r + Vector((0, 0, dz)) for r in ring], 0.011, iron, 6, True)
+    bm.transform(dock.matrix_world.inverted())
+    bm.to_mesh(dock.data)
+    bm.free()
+
+
 def add_floor(boat):
     bm = bmesh.new()
     bm.from_mesh(boat.data)
@@ -261,6 +306,8 @@ def main():
     for me in [m for m in bpy.data.meshes if m.name.startswith(("Own_Crate", "Own_Float", "Own_Bucket", "Own_Floorboards", "Own_Bilge"))]:
         bpy.data.meshes.remove(me)
     renew_lanterns()
+    if "LanternDock_Structure" in bpy.data.objects:
+        brackets(bpy.data.objects["LanternDock_Structure"])
     made = {
         "crate1": crate(1), "crate2": crate(2, (0.56, 0.42, 0.33)), "crate3": crate(3, (0.60, 0.40, 0.17)), "bucket": bucket(),
         "green": glass_float("Green", (0.035, 0.17, 0.12), 0.17), "amber": glass_float("Amber", (0.34, 0.115, 0.018), 0.13),
