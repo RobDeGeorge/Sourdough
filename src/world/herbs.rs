@@ -192,29 +192,32 @@ impl Herbs {
                 let flat = Vec3::new(angle.cos(), 0.0, angle.sin());
                 let climb = open + (r(k + 1) - 0.5) * 0.6;
                 let way = (flat + Vec3::Y * climb).normalize_or(flat);
-                let long = (0.029 + 0.015 * r(k + 2)) * size;
+                let long = (0.033 + 0.017 * r(k + 2)) * size;
                 let tone = [0.12 + 0.88 * (high * level / 0.075), r(k + 3), CHICKWEED, 0.006];
-                self.ovate(stem, way, long, tone);
+                self.ovate(stem, way, long, tone, pair == 1);
             }
         }
     }
 
     /// A small leaf, broad below and pointed, folded a little along its rib.
-    fn ovate(&mut self, from: Vec3, way: Vec3, long: f32, tone: [f32; 4]) {
+    /// `round` costs twice as much: for the ones that are looked at.
+    fn ovate(&mut self, from: Vec3, way: Vec3, long: f32, tone: [f32; 4], round: bool) {
         let across = way.cross(Vec3::Y).normalize_or(Vec3::X);
         let up = across.cross(way);
         let first = self.positions.len() as u32;
         self.point(from, tone, [0.0, 0.0]);
         self.point(from + way * long - up * long * 0.12, tone, [0.0, 1.0]);
         for side in [-1.0, 1.0] {
-            for (t, w) in [(0.28, 0.36), (0.62, 0.32)] {
+            let rim: &[(f32, f32)] = if round { &[(0.28, 0.36), (0.62, 0.32)] } else { &[(0.42, 0.40)] };
+            let from_here = self.positions.len() as u32;
+            for &(t, w) in rim {
                 let at = from + way * long * t + across * side * long * w + up * long * 0.13;
                 self.point(at, tone, [1.0, t]);
             }
-        }
-        for low in [first + 2, first + 4] {
-            self.face([first, low, low + 1]);
-            self.face([first, low + 1, first + 1]);
+            if round {
+                self.face([first, from_here, from_here + 1]);
+            }
+            self.face([first, self.positions.len() as u32 - 1, first + 1]);
         }
     }
 

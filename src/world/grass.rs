@@ -18,7 +18,7 @@ use crate::area::{CurrentArea, InArea};
 const DENSITY: f32 = 20.0;
 /// Of each, to a square metre where they grow thickest.
 const MALLOWS: f32 = 7.0;
-const CHICKWEEDS: f32 = 560.0;
+const CHICKWEEDS: f32 = 430.0;
 const STRAWS: f32 = 190.0;
 /// Blades are gathered into patches this wide, so unseen ones are skipped.
 const PATCH: f32 = 12.5;
@@ -148,7 +148,7 @@ fn grow(
             MeshMaterial3d(material.clone()),
             Transform::from_translation(Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5) * plot(small)),
             // They have sunk into the ground by then: `vertex` in painted.wesl.
-            VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, if small { 19.5 } else { 36.0 }) },
+            VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, if small { 17.5 } else { 36.0 }) },
         ));
     }
 }

@@ -120,7 +120,7 @@ fn vertex(raw: Vertex) -> VertexOutput {
             }
             if surface.kind.x == 13.0 {
                 let far = distance(out.world_position.xyz, view.world_position.xyz);
-                let gone = select(vec2<f32>(9.0, 13.0), vec2<f32>(20.0, 27.0), v.color.b < 0.4);
+                let gone = select(vec2<f32>(7.5, 11.0), vec2<f32>(20.0, 27.0), v.color.b < 0.4);
                 out.world_position.y -= 0.16 * smoothstep(gone.x, gone.y, far);
             }
             out.world_position.x += push;
@@ -266,7 +266,7 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
             let under = max(leaflets(p.xz * 27.0), leaflets(vec2<f32>(p.x * 0.8 - p.z * 0.6, p.x * 0.6 + p.z * 0.8) * 31.0 + 4.7) * 0.8);
             let shade = mix(vec3<f32>(0.010, 0.020, 0.010), vec3<f32>(0.030, 0.062, 0.028), under);
             let top = mix(vec3<f32>(0.046, 0.090, 0.038), c, 0.45) * (1.0 + 0.45 * noise2(p.xz * 13.0) * here + 0.25 * fine);
-            let away = smoothstep(8.0, 13.0, from_eye);
+            let away = smoothstep(6.5, 11.0, from_eye);
             c = mix(c, mix(shade, top, away), mat * (1.0 - smoothstep(35.0, 60.0, from_eye)));
         }
     }

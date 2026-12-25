@@ -21,4 +21,6 @@ Low winter sun on a frosty morning. Plant names are read off the photographs.
 Built from these: mallow, chickweed, straw (`src/world/herbs.rs`) and the frost
 that lies from about four until the sun has been up a while (`frosted` in
 `painted.wesl`). Pictures to hold beside them: `scripts/mt photo twinmoon_cove herbs`.
+Under the chickweed the ground itself is painted dark with lower leaves
+(`chickweed_at` in `painted.wesl`), so no turf shows through the mat.
 Not built yet: the long toothed leaves, yellowing leaves, snapped stubs of straw.
