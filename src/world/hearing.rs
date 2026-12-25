@@ -75,7 +75,7 @@ fn survey(
 }
 
 /// How loud something is here, and which ear it is nearer: -1 left, 1 right.
-fn heard(ear: &Transform, at: Vec3, reach: f32) -> (f32, f32) {
+pub(super) fn heard(ear: &Transform, at: Vec3, reach: f32) -> (f32, f32) {
     let off = at - ear.translation;
     let far = off.length();
     (1.0 / (1.0 + (far / reach).powi(2)), off.normalize_or_zero().dot(*ear.right()) * (far / 2.0).min(1.0))

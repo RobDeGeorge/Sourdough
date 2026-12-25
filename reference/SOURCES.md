@@ -37,3 +37,7 @@ For looking at, not for use in the world.
 | `pine/02.jpg` | [John 207--Jogoshima Pine--1971—DxO (33113452885).jpg](https://commons.wikimedia.org/wiki/File:John_207--Jogoshima_Pine--1971%E2%80%94DxO_(33113452885).jpg) | John Rusk from Berkeley, CA, United States of America | CC BY 2.0 |
 | `pine/03.jpg` | [Miho no Matsubara 05.jpg](https://commons.wikimedia.org/wiki/File:Miho_no_Matsubara_05.jpg) | Σ64 | CC BY 3.0 |
 | `pine/04.jpg` | [Pinheiro-manso da Bordeira (55079504544).jpg](https://commons.wikimedia.org/wiki/File:Pinheiro-manso_da_Bordeira_(55079504544).jpg) | Pedro from Lisboa, Portugal | CC BY 4.0 |
+| `gull/01.jpg` | [2016-07-27 Seagull in Zandvoort aan Zee (freddy2001).jpg](https://commons.wikimedia.org/wiki/File:2016-07-27_Seagull_in_Zandvoort_aan_Zee_(freddy2001).jpg) | Freddy2001 | CC BY-SA 3.0 |
+| `gull/02.jpg` | [European herring gull (Larus argentatus). Saint-Malo, France](https://commons.wikimedia.org/wiki/File:European_herring_gull_(Larus_argentatus)._Saint-Malo,_France.jpg) | Ввласенко | CC BY-SA 3.0 |
+| `gull/03.jpg` | [Gaviota argéntea (Larus argentatus), Svolvær, Lofoten, Norue](https://commons.wikimedia.org/wiki/File:Gaviota_arg%C3%A9ntea_(Larus_argentatus),_Svolv%C3%A6r,_Lofoten,_Noruega,_2019-09-05,_DD_59.jpg) | Diego Delso | CC BY-SA 4.0 |
+| `gull/04.jpg` | [Silbermöwe auf der Jagd nach fliegenden Ameisen 03.jpg](https://commons.wikimedia.org/wiki/File:Silberm%C3%B6we_auf_der_Jagd_nach_fliegenden_Ameisen_03.jpg) | Stephan Sprinz | CC BY 4.0 |

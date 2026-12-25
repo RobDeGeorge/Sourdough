@@ -170,6 +170,27 @@ function ring(to, { from, till = from, length, gain: g, delay = 0 }) {
   o.stop(t + length + 0.02);
 }
 
+// A throat: a buzzy tone that leaps up, holds and falls, through a beak.
+function cry(to, f, long, g, delay) {
+  const t = ctx.currentTime + delay;
+  const o = ctx.createOscillator(), shake = ctx.createOscillator(), depth = gain(f * 0.02);
+  const v = gain(0), beak = filter('bandpass', f * 1.9, 1.1);
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(f * 0.62, t);
+  o.frequency.exponentialRampToValueAtTime(f, t + long * 0.22);
+  o.frequency.setValueAtTime(f, t + long * 0.45);
+  o.frequency.exponentialRampToValueAtTime(f * 0.66, t + long);
+  shake.frequency.value = rand(26, 38);
+  chain(shake, depth, o.frequency);
+  v.gain.setValueAtTime(0, t);
+  v.gain.linearRampToValueAtTime(g, t + long * 0.15);
+  v.gain.setValueAtTime(g, t + long * 0.5);
+  v.gain.exponentialRampToValueAtTime(0.0001, t + long);
+  chain(o, beak, filter('lowpass', 4200), v, to);
+  o.start(t); shake.start(t);
+  o.stop(t + long + 0.02); shake.stop(t + long + 0.02);
+}
+
 const makes = {
   step_sand: (to) => {
     burst(to, { type: 'bandpass', from: rand(700, 1000), till: 380, q: 0.6, length: 0.13, gain: 0.5, attack: 0.018 });
@@ -203,6 +224,18 @@ const makes = {
     burst(to, { type: 'highpass', from: 3500, length: 0.5 * loud + 0.1, gain: 0.16, attack: 0.05, delay: 0.05 });
     ring(to, { from: 190, till: 70, length: 0.16, gain: 0.4 * loud });
     bubbles(to, 4 + Math.round(loud * 5), 0.16);
+  },
+  gull: (to) => {
+    // One long call that breaks upward, or the laughing run down.
+    const laugh = Math.random() < 0.45, pitch = rand(0.92, 1.1);
+    const calls = laugh ? Math.round(rand(4, 7)) : Math.round(rand(1, 3));
+    let when = 0;
+    for (let i = 0; i < calls; i++) {
+      const long = laugh ? rand(0.16, 0.22) : rand(0.38, 0.6);
+      const f = pitch * (laugh ? 1250 - i * 45 : 1080);
+      cry(to, f, long, (laugh ? 0.20 : 0.26) * (1 - i / (calls * 1.6)), when);
+      when += long + (laugh ? rand(0.05, 0.09) : rand(0.25, 0.5));
+    }
   },
   knock_heavy: (to) => {
     const f = rand(105, 135);
@@ -238,7 +271,7 @@ export function play({ what, gain: g, pan }) {
   p.pan.value = Math.max(-1, Math.min(1, pan));
   chain(v, p, out);
   makes[what](v, Math.min(g, 1.5));
-  setTimeout(() => p.disconnect(), 2500);
+  setTimeout(() => p.disconnect(), 5000);
 }
 
 export function setVolume(v) {

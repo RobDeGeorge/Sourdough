@@ -11,6 +11,7 @@ mod hearing;
 mod lights;
 mod loose;
 mod painted;
+mod birds;
 mod hanging;
 mod people;
 mod ripples;
@@ -42,7 +43,7 @@ impl Plugin for WorldPlugin {
             stones::StonesPlugin,
             water::WaterPlugin,
         ));
-        app.add_plugins((people::PeoplePlugin, hanging::HangingPlugin));
+        app.add_plugins((birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin));
     }
 }
 

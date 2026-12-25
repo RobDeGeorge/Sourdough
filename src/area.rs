@@ -28,6 +28,16 @@ pub struct AreaDef {
     pub moons: MoonsDef,
     #[serde(default)]
     pub look: Look,
+    pub gulls: Option<GullsDef>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct GullsDef {
+    pub count: usize,
+    /// The middle of their circling, and the lowest they like to be.
+    pub over: [f32; 3],
+    /// Roughly where they settle; they stand on whatever is just below.
+    pub perches: Vec<[f32; 3]>,
 }
 
 fn default_edge_margin() -> f32 {
