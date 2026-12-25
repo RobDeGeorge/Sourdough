@@ -18,6 +18,7 @@ import bpy
 from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from reach import reach
 from slim import slim
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -25,7 +26,7 @@ AREAS = ROOT / "assets" / "areas"
 KINDS = {"seat", "spawn", "light", "beacon", "interact", "door"}
 SHAPES = {"mesh", "hull", "trunk", "none", "loose", "boat"}
 PAINTED = {"PBR_DockPlanks", "PBR_DarkTimber", "PBR_LighthouseStucco", "PBR_StoneSlates"}
-MAX_BROWSER_LIGHTS = 17
+MAX_LAMPS = 16
 
 problems = []
 warnings = []
@@ -161,6 +162,20 @@ def read_windows(meshes):
     return [w for _, w in sorted(found, key=lambda f: (f[0], f[1]["pos"]))]
 
 
+def read_lamps(out, meshes):
+    """Beacons, then lights, as the game counts them. One you can carry is None."""
+    blend = lambda p: Vector((p[0], -p[2], p[1]))
+    carried = [o.matrix_world.translation for o in meshes if o.name.startswith("Prop_lantern")]
+    lamps = [(blend(b["pos"]), 36.0, 0.9) for b in out["beacons"]]
+    for l in out["lights"]:
+        at = blend(l["pos"])
+        l["fixed"] = not any((at - c).length < 0.7 for c in carried)
+        l["swings"] = any((at - o.matrix_world.translation).length < 0.6 for o in meshes if o.get("hang"))
+        fire = l["embers"] > 0
+        lamps.append((at + Vector((0, 0, 0.22 * fire)), 16.0, 0.9 if fire else 0.22) if l["fixed"] else None)
+    return lamps
+
+
 def check(area_id, out, glb_names):
     if "start" not in out["spawns"]:
         problems.append('there is no spawn with id = "start"')
@@ -193,10 +208,9 @@ def check(area_id, out, glb_names):
     for spare in sorted(set(said) - set(ids)):
         warnings.append(f'lore.json talks about "{spare}", which is not in the scene')
 
-    # The beacon is two lights in the game.
-    lights = len(out["lights"]) + 2 * len(out["beacons"])
-    if lights > MAX_BROWSER_LIGHTS:
-        warnings.append(f"{lights} lights: the browser may drop some past {MAX_BROWSER_LIGHTS} in one view")
+    lights = len(out["lights"]) + len(out["beacons"])
+    if lights > MAX_LAMPS:
+        warnings.append(f"{lights} lamps: the game lights the first {MAX_LAMPS}")
 
 
 def main():
@@ -209,6 +223,7 @@ def main():
     out["solids"] = read_solids(meshes)
     out["hangs"] = sorted(o.name for o in meshes if o.get("hang"))
     out["windows"] = read_windows(meshes)
+    out["reach"] = reach(meshes, read_lamps(out, meshes))
     check(area_id, out, {o.name for o in meshes})
 
     for w in warnings:

@@ -24,6 +24,8 @@ pub struct PaintedLight {
     pub air: Air,
     #[uniform(101)]
     pub surface: Surface,
+    #[texture(102)]
+    pub lamp_map: Handle<Image>,
 }
 
 /// Footprints the ground can show at once.
@@ -98,6 +100,7 @@ impl PaintedLight {
         };
         let c = |v: [f32; 3]| Vec3::from(v).extend(1.0);
         Self {
+            lamp_map: area.lamp_map.clone(),
             air: Air::of(area),
             surface: Surface {
                 kind: Vec4::new(code, sway, area.def.water_level_y.unwrap_or(-1000.0), 0.0),

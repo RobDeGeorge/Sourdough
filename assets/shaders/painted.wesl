@@ -6,7 +6,7 @@ import bevy_pbr::render::mesh_view_bindings::{view, globals};
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
-import super::air::{air, sky_light, window_light, sky_at, through_air, hash2, noise2, fbm2, walls2};
+import super::air::{air, sky_light, window_light, sky_at, through_air, unsteady, hash2, noise2, fbm2, walls2};
 
 struct Surface {
     kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark, 10 burning wood, 11 coals, 12 driftwood. y: sway in metres. z: water level
@@ -22,6 +22,79 @@ struct Surface {
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var<uniform> surface: Surface;
+
+@group(constants::MATERIAL_BIND_GROUP) @binding(102) var lamp_map: texture_2d<f32>;
+
+// Directions to a side of a lamp's square: blender/lib/reach.py folds them so.
+const LAMP_SIDE: f32 = 96.0;
+
+fn reach_at(lamp: i32, at: vec2<f32>) -> f32 {
+    let inside = clamp(at, vec2<f32>(0.0), vec2<f32>(LAMP_SIDE - 1.0));
+    let dot2 = vec2<i32>(inside) + vec2<i32>(lamp % 4, lamp / 4) * i32(LAMP_SIDE);
+    let two = textureLoad(lamp_map, dot2, 0).rg;
+    return (two.x * 65280.0 + two.y * 255.0) * (40.0 / 65535.0);
+}
+
+// How much of a lamp gets to something `far` away along `way`, 0 to 1.
+fn reaches(lamp: i32, way: vec3<f32>, far: f32, facing: f32) -> f32 {
+    let w = way / (abs(way.x) + abs(way.y) + abs(way.z));
+    var q = w.xz;
+    if w.y > 0.0 {
+        q = (1.0 - abs(w.zx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), w.xz >= vec2<f32>(0.0));
+    }
+    let at = (q * 0.5 + 0.5) * LAMP_SIDE - 0.5;
+    let base = floor(at);
+    let f = at - base;
+    // One direction covers a patch, and a patch of slanted ground is deep.
+    let slack = 0.025 + far * 0.026 / max(facing, 0.12);
+    let need = far - slack;
+    let soft = 0.02 + far * 0.02;
+    let a = smoothstep(-soft, soft, reach_at(lamp, base) - need);
+    let b = smoothstep(-soft, soft, reach_at(lamp, base + vec2<f32>(1.0, 0.0)) - need);
+    let c = smoothstep(-soft, soft, reach_at(lamp, base + vec2<f32>(0.0, 1.0)) - need);
+    let d = smoothstep(-soft, soft, reach_at(lamp, base + vec2<f32>(1.0, 1.0)) - need);
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+// Every lamp that stays put, with the shadows of whatever stays put round it.
+fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: vec3<f32>, rough: f32) -> vec3<f32> {
+    var sum = vec3<f32>(0.0);
+    for (var i = 0; i < 16; i++) {
+        let lamp = air.lamp_lights[i];
+        if lamp.w == 0.0 { continue; }
+        let how = floor(lamp.w / 100.0);
+        let reach = lamp.w - how * 100.0;
+        var at = air.lamps[i].xyz;
+        let straight = at - p;
+        if dot(straight, straight) > reach * reach { continue; }
+        if how == 1.0 {
+            // It swings on its hook, and its pool of light with it.
+            let t = globals.time;
+            let own = f32(i) * 2.1;
+            at += vec3<f32>(sin(t * 1.9 + own) + 0.5 * sin(t * 3.1 + own * 1.7), 0.0, sin(t * 2.3 + own * 1.3)) * 0.035;
+        } else if how == 2.0 {
+            // Near the fire its shadows dance, so src/world/lights.rs has it.
+            if distance(view.world_position.xyz, at + vec3<f32>(0.0, 0.22, 0.0)) < 13.0 { continue; }
+            at.y += 0.22;
+        }
+        let to = at - p;
+        let d2 = max(dot(to, to), 0.0004);
+        let far = sqrt(d2);
+        let l = to / far;
+        let facing = dot(n, l);
+        if facing <= 0.0 { continue; }
+        let edge = clamp(1.0 - pow(d2 / (reach * reach), 2.0), 0.0, 1.0);
+        let gives = lamp.rgb * (unsteady(i) * edge * edge * facing / d2);
+        if max(gives.r, gives.g) * view.exposure < 0.0004 { continue; }
+        let h = normalize(l + v);
+        let nh = max(dot(n, h), 0.0);
+        let a2 = rough * rough * rough * rough;
+        let k = nh * nh * (a2 - 1.0) + 1.0;
+        let gloss = a2 / (3.14159 * k * k) / (4.0 * max(pow(dot(l, h), 2.0), 0.1) * (rough + 0.5));
+        sum += gives * (body / 3.14159 + shine * gloss) * reaches(i, -l, far, facing);
+    }
+    return sum * view.exposure;
+}
 
 @vertex
 fn vertex(raw: Vertex) -> VertexOutput {
@@ -602,6 +675,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         open *= left;
         pbr.diffuse_occlusion = open;
         out.color = apply_pbr_lighting(pbr);
+        let metal = pbr.material.metallic;
+        let shine = mix(0.16 * pbr.material.reflectance * pbr.material.reflectance, pbr.material.base_color.rgb, metal);
+        out.color = vec4<f32>(out.color.rgb + lamp_light(p, pbr.N, pbr.V, pbr.material.base_color.rgb * (1.0 - metal), shine, max(pbr.material.perceptual_roughness, 0.12)), out.color.a);
         out.color = vec4<f32>(out.color.rgb * mix(0.55, 1.0, left), out.color.a);
         let body = pbr.material.base_color.rgb * (1.0 - pbr.material.metallic * 0.6);
         var fill = sky_light(pbr.N) + window_light(p, pbr.N);

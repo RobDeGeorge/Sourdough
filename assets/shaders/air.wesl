@@ -12,6 +12,7 @@ struct Air {
     haze: vec4<f32>,           // x thickness, y extra near the sea, z how high that reaches, w lamp glow
     lamps: array<vec4<f32>, 16>,       // xyz, w brightness
     lamp_colors: array<vec4<f32>, 16>, // w: 0 if unused, else 1 + how unsteady its flame is
+    lamp_lights: array<vec4<f32>, 16>, // for lamps that stay put: light given, w reach, +100 swings, +200 only from afar
     windows: array<vec4<f32>, 6>,      // the middle, w half the width
     window_faces: array<vec4<f32>, 6>, // xz out of the room, y half the height, w brightness
     screens: array<vec4<f32>, 4>,      // what stands in that light: the middle, w reach sideways

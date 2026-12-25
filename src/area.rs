@@ -4,6 +4,8 @@
 //! `scene.glb` come out of Blender. docs/areas.md is the guide. This module
 //! loads all four and moves the player from one area to another.
 
+use bevy::asset::RenderAssetUsages;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::asset::{AssetLoader, LoadContext, io::Reader};
 use bevy::prelude::*;
 use serde::Deserialize;
@@ -153,6 +155,16 @@ pub struct Layout {
     pub seats: Vec<SeatDef>,
     /// Objects that are not simply solid as drawn, by name.
     pub solids: HashMap<String, SolidDef>,
+    /// How far each lamp's light gets, every way: blender/lib/reach.py.
+    #[serde(default)]
+    pub reach: String,
+}
+
+impl Layout {
+    /// The fire whose shadows move. Only one can.
+    pub fn first_fire(&self) -> Option<usize> {
+        self.lights.iter().position(|l| l.is_fire())
+    }
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -179,6 +191,35 @@ pub struct LightDef {
     pub embers: u32,
     /// 0 is steady, 1 is a lantern flame.
     pub flicker: f32,
+    /// It is part of the place, so its shadows are in `Layout::reach`.
+    #[serde(default)]
+    pub fixed: bool,
+    /// It hangs, and moves in the wind.
+    #[serde(default)]
+    pub swings: bool,
+}
+
+/// Blender lamp watts to lumens, matched by eye.
+const WATTS_TO_LUMENS: f32 = 480.0;
+
+impl LightDef {
+    pub fn is_fire(&self) -> bool {
+        self.embers > 0
+    }
+
+    pub fn lumens(&self) -> f32 {
+        self.watts * WATTS_TO_LUMENS * if self.is_fire() { 2.3 } else { 1.0 }
+    }
+
+    /// Between how the colours read on screen and as light: neither alone
+    /// looks like flame on sand.
+    pub fn tint(&self) -> Vec3 {
+        Vec3::from(self.color.map(|c| c.powf(1.5)))
+    }
+
+    pub fn range(&self) -> f32 {
+        if self.watts > 140.0 { 15.0 } else { 13.5 }
+    }
 }
 
 /// Somewhere to sit: the middle of the seat, which way it looks, how long it is.
@@ -260,6 +301,57 @@ pub struct CurrentArea {
     pub def: AreaDef,
     pub layout: Layout,
     pub spawn: SpawnDef,
+    /// `Layout::reach` as a picture, for the shaders.
+    pub lamp_map: Handle<Image>,
+}
+
+/// Directions to a side of one lamp's square, and squares to a row.
+const LAMP_SIDE: usize = 96;
+const LAMPS_WIDE: usize = 4;
+
+fn lamp_map(reach: &str) -> Image {
+    let bytes = unpack_base64(reach);
+    let side = LAMP_SIDE * LAMPS_WIDE;
+    let mut dots = vec![255u8; side * side * 2];
+    let row = LAMP_SIDE * 2;
+    for (i, line) in bytes.chunks_exact(row).enumerate().take(LAMP_SIDE * LAMPS_WIDE * LAMPS_WIDE) {
+        let (lamp, y) = (i / LAMP_SIDE, i % LAMP_SIDE);
+        let at = ((lamp / LAMPS_WIDE * LAMP_SIDE + y) * side + lamp % LAMPS_WIDE * LAMP_SIDE) * 2;
+        dots[at..at + row].copy_from_slice(line);
+    }
+    let size = Extent3d { width: side as u32, height: side as u32, depth_or_array_layers: 1 };
+    Image::new(size, TextureDimension::D2, dots, TextureFormat::Rg8Unorm, RenderAssetUsages::RENDER_WORLD)
+}
+
+fn unpack_base64(text: &str) -> Vec<u8> {
+    let (mut held, mut bits) = (0u32, 0);
+    let mut out = Vec::with_capacity(text.len() * 3 / 4);
+    for c in text.bytes() {
+        let six = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => continue,
+        };
+        held = held << 6 | six as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((held >> bits) as u8);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn base64_comes_back() {
+        assert_eq!(super::unpack_base64("AP8QgA=="), [0, 255, 16, 128]);
+        assert!(super::unpack_base64("").is_empty());
+    }
 }
 
 #[derive(Resource)]
@@ -370,6 +462,7 @@ fn begin_area(
     defs: Res<Assets<AreaDef>>,
     layouts: Res<Assets<Layout>>,
     to: Res<Destination>,
+    mut images: ResMut<Assets<Image>>,
     mut next: ResMut<NextState<AppState>>,
 ) {
     let (Some(def), Some(layout)) = (defs.get(&handles.def), layouts.get(&handles.layout)) else {
@@ -389,6 +482,7 @@ fn begin_area(
         def: def.clone(),
         layout: layout.clone(),
         spawn,
+        lamp_map: images.add(lamp_map(&layout.reach)),
     });
     next.set(AppState::Building);
 }

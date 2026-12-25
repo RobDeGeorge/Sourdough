@@ -6,6 +6,8 @@ use bevy::render::render_resource::ShaderType;
 use crate::area::CurrentArea;
 
 pub const MAX_LAMPS: usize = 16;
+/// Lumens from a point, to brightness one way.
+const LUMENS_ALL_ROUND: f32 = 4.0 * std::f32::consts::PI;
 pub const MAX_WINDOWS: usize = 6;
 
 /// Matches `Air` in assets/shaders/air.wesl.
@@ -18,6 +20,9 @@ pub struct Air {
     pub haze: Vec4,
     pub lamps: [Vec4; MAX_LAMPS],
     pub lamp_colors: [Vec4; MAX_LAMPS],
+    /// What each lamp that stays put gives the ground, then how far it reaches,
+    /// plus 100 if it swings, or 200 if `lights.rs` lights it for anybody near.
+    pub lamp_lights: [Vec4; MAX_LAMPS],
     /// Lit windows: the middle, then half the width.
     pub windows: [Vec4; MAX_WINDOWS],
     /// x and z point out of the room, y is half the height, w brightness.
@@ -51,6 +56,18 @@ impl Air {
             lamps[i] = Vec3::from(pos).extend(watts / 100.0);
             lamp_colors[i] = Vec3::from(color).extend(1.0 + flicker);
         }
+        let mut lamp_lights = [Vec4::ZERO; MAX_LAMPS];
+        let first = area.layout.beacons.len();
+        for light in lamp_lights.iter_mut().take(first) {
+            *light = (Vec3::new(1.0, 0.64, 0.20) * 165_000.0 / LUMENS_ALL_ROUND).extend(36.0);
+        }
+        for (i, l) in area.layout.lights.iter().enumerate().take(MAX_LAMPS - first) {
+            if !l.fixed {
+                continue;
+            }
+            let how = if area.layout.first_fire() == Some(i) { 200.0 } else if l.swings { 100.0 } else { 0.0 };
+            lamp_lights[first + i] = (l.tint() * l.lumens() / LUMENS_ALL_ROUND).extend(l.range() + how);
+        }
         let mut windows = [Vec4::ZERO; MAX_WINDOWS];
         let mut window_faces = [Vec4::ZERO; MAX_WINDOWS];
         for (i, w) in area.layout.windows.iter().take(MAX_WINDOWS).enumerate() {
@@ -71,6 +88,7 @@ impl Air {
             haze: Vec4::new(look.haze, look.sea_mist, look.sea_mist_height, look.lamp_glow),
             lamps,
             lamp_colors,
+            lamp_lights,
             windows,
             window_faces,
             screens,

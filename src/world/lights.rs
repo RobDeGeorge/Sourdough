@@ -16,9 +16,6 @@ use crate::state::AppState;
 /// is not an error there: the extras silently disappear. So ask for less.
 const FULL_LIGHTING: bool = false;
 
-/// Blender lamp watts to Bevy lumens, matched by eye against the Cycles renders.
-const WATTS_TO_LUMENS: f32 = 480.0;
-
 #[derive(Component)]
 struct Flicker {
     base_intensity: f32,
@@ -98,18 +95,17 @@ fn setup_sky_light(mut commands: Commands, area: Res<CurrentArea>) {
     }
 }
 
-fn setup_lanterns(
-    mut commands: Commands,
-    area: Res<CurrentArea>,
-) {
-    let mut shaded = false;
+/// Lamps that stay put are lit by `lamp_light` in painted.wesl, walls and all.
+/// These are the others: the fire, whose shadows move, and lanterns to carry.
+fn setup_lanterns(mut commands: Commands, area: Res<CurrentArea>) {
     for (idx, lamp) in area.layout.lights.iter().enumerate() {
         let origin = Vec3::from(lamp.pos);
-        let fire = lamp.embers > 0;
-        let intensity = lamp.watts * WATTS_TO_LUMENS * if fire { 2.3 } else { 1.0 };
-        // Between how the colours read on screen and as light: neither alone
-        // looks like flame on sand.
-        let [r, g, b] = lamp.color.map(|c| c.powf(1.5));
+        let fire = area.layout.first_fire() == Some(idx);
+        if lamp.fixed && !fire {
+            continue;
+        }
+        let intensity = lamp.lumens();
+        let [r, g, b] = lamp.tint().to_array();
         commands.spawn((
             InArea,
             OfLamp(origin),
@@ -117,7 +113,7 @@ fn setup_lanterns(
             PointLight {
                 color: Color::linear_rgb(r, g, b),
                 intensity,
-                range: if lamp.watts > 140.0 { 15.0 } else { 13.5 },
+                range: lamp.range(),
                 radius: 0.12,
                 // The browser can shade one point light, so the first fire has it.
                 shadow_maps_enabled: false,
@@ -131,7 +127,7 @@ fn setup_lanterns(
                 amount: lamp.flicker,
                 home: origin + if fire { Vec3::Y * 0.22 } else { Vec3::ZERO },
                 dance: if fire { 0.07 } else { 0.0 },
-                casts: fire && !std::mem::replace(&mut shaded, true),
+                casts: fire,
             },
         ));
     }
@@ -161,18 +157,6 @@ fn setup_beacon(
             ))
             .with_children(|parent| {
                 parent.spawn((
-                    PointLight {
-                        color: Color::srgb(1.0, 0.82, 0.48),
-                        intensity: 165_000.0,
-                        range: 36.0,
-                        radius: 0.45,
-                        shadow_maps_enabled: false,
-                        ..default()
-                    },
-                    Transform::default(),
-                ));
-
-                parent.spawn((
                     SpotLight {
                         color: Color::srgb(1.0, 0.84, 0.52),
                         intensity: 1_100_000.0,
@@ -196,7 +180,8 @@ fn setup_beacon(
 }
 
 /// Drawing a fire's shadows means drawing the world around it six more times,
-/// so only do it for somebody near enough to see them.
+/// so only do it for somebody near enough to see them. `lamp_light` in
+/// painted.wesl knows this number too.
 const SHADOWS_WITHIN: f32 = 13.0;
 
 fn flicker(
@@ -212,7 +197,11 @@ fn flicker(
         if !f.casts {
             continue;
         }
-        let near = eye.distance(f.home) < SHADOWS_WITHIN + if light.shadow_maps_enabled { 1.5 } else { 0.0 };
+        let near = eye.distance(f.home) < SHADOWS_WITHIN;
+        if !near {
+            // From here painted.wesl lights it, from what was worked out before.
+            light.intensity = 0.0;
+        }
         if light.shadow_maps_enabled != near {
             light.shadow_maps_enabled = near;
         }
