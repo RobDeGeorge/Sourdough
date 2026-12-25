@@ -1,0 +1,220 @@
+//! What there is to hear: how near the surf and the fire are, what is
+//! underfoot, and what just hit what. The page makes the sounds: web/sound.js.
+
+use avian3d::prelude::*;
+use bevy::ecs::relationship::Relationship;
+use bevy::mesh::VertexAttributeValues;
+use bevy::platform::collections::HashMap;
+use bevy::prelude::*;
+use bevy::world_serialization::WorldInstanceReady;
+
+use super::Splash;
+use super::wind::wind_at;
+use crate::area::CurrentArea;
+use crate::messages::ToUi;
+use crate::player::motion::{LOOSE, Motion};
+use crate::player::{Player, PlayerCamera};
+use crate::state::AppState;
+
+/// Metres to a square of the map of the ground.
+const SQUARE: f32 = 0.8;
+const STRIDE: f32 = 0.78;
+/// Reports of the air a second.
+const AIR_RATE: f32 = 10.0;
+
+/// What the ground is made of, coarsely, and where the tide line runs.
+#[derive(Resource, Default)]
+struct GroundMap {
+    amounts: HashMap<IVec2, Vec4>,
+    shore: Vec<Vec3>,
+}
+
+pub struct HearingPlugin;
+
+impl Plugin for HearingPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<GroundMap>().add_observer(survey).add_systems(
+            Update,
+            (air, footsteps, splashes, knocks).run_if(in_state(AppState::Playing)),
+        );
+    }
+}
+
+fn survey(
+    ready: On<WorldInstanceReady>,
+    children: Query<&Children>,
+    parents: Query<&ChildOf>,
+    names: Query<&Name>,
+    parts: Query<&Mesh3d>,
+    meshes: Res<Assets<Mesh>>,
+    area: Res<CurrentArea>,
+    mut map: ResMut<GroundMap>,
+) {
+    *map = default();
+    let sea = area.def.water_level_y.unwrap_or(-1000.0);
+    for part in children.iter_descendants(ready.entity) {
+        let ground = parents.get(part).ok().and_then(|p| names.get(p.get()).ok()).is_some_and(|n| n.as_str() == "Ground");
+        let Some(mesh) = parts.get(part).ok().filter(|_| ground).and_then(|m| meshes.get(&m.0)) else { continue };
+        let Some(points) = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|a| a.as_float3()) else { continue };
+        let colors: Vec<Vec4> = match mesh.attribute(Mesh::ATTRIBUTE_COLOR) {
+            Some(VertexAttributeValues::Float32x4(c)) => c.iter().map(|c| Vec4::from(*c)).collect(),
+            Some(VertexAttributeValues::Unorm8x4(c)) => c.iter().map(|c| Vec4::from(c.map(|v| v as f32 / 255.0))).collect(),
+            Some(VertexAttributeValues::Unorm16x4(c)) => c.iter().map(|c| Vec4::from(c.map(|v| v as f32 / 65535.0))).collect(),
+            _ => continue,
+        };
+        let mut shore: HashMap<IVec2, Vec3> = default();
+        for (p, c) in points.iter().zip(colors) {
+            let p = Vec3::from(*p);
+            map.amounts.insert((p.xz() / SQUARE).round().as_ivec2(), c);
+            if (p.y - sea).abs() < 0.3 {
+                shore.insert((p.xz() / 3.0).round().as_ivec2(), p);
+            }
+        }
+        map.shore.extend(shore.values());
+    }
+}
+
+/// How loud something is here, and which ear it is nearer: -1 left, 1 right.
+fn heard(ear: &Transform, at: Vec3, reach: f32) -> (f32, f32) {
+    let off = at - ear.translation;
+    let far = off.length();
+    (1.0 / (1.0 + (far / reach).powi(2)), off.normalize_or_zero().dot(*ear.right()) * (far / 2.0).min(1.0))
+}
+
+fn air(
+    time: Res<Time>,
+    area: Res<CurrentArea>,
+    map: Res<GroundMap>,
+    ear: Single<&Transform, With<PlayerCamera>>,
+    mut wait: Local<f32>,
+    mut ui: MessageWriter<ToUi>,
+) {
+    *wait -= time.delta_secs();
+    if *wait > 0.0 {
+        return;
+    }
+    *wait = 1.0 / AIR_RATE;
+    // Surf comes from the whole shore at once; the near part leads.
+    let (mut sum, mut lean, mut sea) = (0.0, 0.0, 0.0f32);
+    for at in &map.shore {
+        let (gain, pan) = heard(&ear, *at, 9.0);
+        sum += gain;
+        lean += gain * pan;
+        sea = sea.max(gain);
+    }
+    let fires = area.layout.lights.iter().filter(|l| l.embers > 0);
+    let (fire, fire_pan) = fires
+        .map(|l| heard(&ear, l.pos.into(), 3.2))
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .unwrap_or_default();
+    let here = ear.translation;
+    let square = (here.xz() / SQUARE).round().as_ivec2();
+    ui.write(ToUi::Air {
+        sea,
+        sea_pan: lean / sum.max(1e-6),
+        fire,
+        fire_pan,
+        wind: wind_at(here, time.elapsed_secs_wrapped()).xz().length() * 0.5 + (here.y * 0.02).clamp(0.0, 0.6),
+        grass: map.amounts.get(&square).map_or(0.0, |c| c.y),
+    });
+}
+
+fn footsteps(
+    map: Res<GroundMap>,
+    area: Res<CurrentArea>,
+    space: SpatialQuery,
+    player: Query<(Entity, &Motion), With<Player>>,
+    parents: Query<&ChildOf>,
+    names: Query<&Name>,
+    mut last: Local<Vec3>,
+    mut falling: Local<f32>,
+    mut left: Local<bool>,
+    mut ui: MessageWriter<ToUi>,
+) {
+    let Ok((me, body)) = player.single() else { return };
+    let feet = body.feet();
+    if body.ground.is_none() {
+        *falling = falling.min(body.vel.y);
+        return;
+    }
+    let landed = std::mem::take(&mut *falling) < -2.5;
+    let gone = (feet - *last).xz().length();
+    let pace = body.vel.xz().length();
+    if !landed && gone < STRIDE * if pace > 6.0 { 1.5 } else { 1.0 } {
+        return;
+    }
+    *last = feet;
+    if gone > 4.0 {
+        return;
+    }
+    *left = !*left;
+    let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(!LOOSE);
+    let under = space.cast_ray(feet + Vec3::Y * 0.3, Dir3::NEG_Y, 0.8, true, &filter);
+    let name = under.and_then(|h| parents.get(h.entity).ok()).and_then(|p| names.get(p.get()).ok()).map_or("", |n| n.as_str());
+    let deep = area.def.water_level_y.is_some_and(|sea| feet.y < sea + 0.03);
+    let what = if deep && (name == "Ground" || name.is_empty()) {
+        "step_water"
+    } else if name == "Ground" {
+        let c = map.amounts.get(&(feet.xz() / SQUARE).round().as_ivec2()).copied().unwrap_or(Vec4::X);
+        if c.x > 0.5 {
+            "step_sand"
+        } else if c.y > 0.45 {
+            "step_grass"
+        } else if c.z > 0.5 {
+            "step_stone"
+        } else {
+            "step_dirt"
+        }
+    } else if ["Dock", "Boat", "boat", "Barrel", "Prop_", "Log", "drift", "Porch"].iter().any(|w| name.contains(w)) {
+        "step_wood"
+    } else if name.contains("Lighthouse") {
+        // The house is one object; its floor is the porch.
+        "step_wood"
+    } else {
+        "step_stone"
+    };
+    let gain = if landed { 1.0 } else { (0.35 + pace * 0.06).min(0.9) };
+    ui.write(ToUi::Sound { what, gain, pan: if *left { -0.12 } else { 0.12 } });
+}
+
+fn splashes(
+    ear: Single<&Transform, With<PlayerCamera>>,
+    mut splashes: MessageReader<Splash>,
+    mut ui: MessageWriter<ToUi>,
+) {
+    for hit in splashes.read() {
+        let (gain, pan) = heard(&ear, hit.at, 9.0);
+        ui.write(ToUi::Sound { what: "splash", gain: gain * hit.strength.min(2.0), pan });
+    }
+}
+
+/// Things that stop suddenly have hit something.
+fn knocks(
+    ear: Single<&Transform, With<PlayerCamera>>,
+    area: Res<CurrentArea>,
+    things: Query<(Entity, &RigidBody, &Transform, &LinearVelocity, &ComputedMass, Has<super::loose::Loose>), Without<Sleeping>>,
+    mut before: Local<HashMap<Entity, Vec3>>,
+    mut ui: MessageWriter<ToUi>,
+) {
+    let sea = area.def.water_level_y.unwrap_or(-1000.0);
+    let was = std::mem::take(&mut *before);
+    for (thing, kind, at, vel, mass, wooden) in &things {
+        if *kind != RigidBody::Dynamic {
+            continue;
+        }
+        before.insert(thing, vel.0);
+        let Some(old) = was.get(&thing) else { continue };
+        // A throw also changes the speed, but upwards in size, not down.
+        let jolt = (*old - vel.0).length();
+        if jolt < 1.3 || vel.length() > old.length() || at.translation.y < sea {
+            continue;
+        }
+        let (gain, pan) = heard(&ear, at.translation, 7.0);
+        let what = match (wooden, mass.value()) {
+            (true, m) if m > 14.0 => "knock_heavy",
+            (true, _) => "knock_light",
+            _ => "knock_stone",
+        };
+        ui.write(ToUi::Sound { what, gain: gain * (jolt * 0.16).min(1.0), pan });
+    }
+}

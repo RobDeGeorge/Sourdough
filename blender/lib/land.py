@@ -295,3 +295,26 @@ def scatter(land, kind, count, where, size=(0.8, 1.3), apart=1.0, sink=0.0, seed
 
 
 Land.scatter = scatter
+
+
+def forest(land, count, where, size=(5.0, 9.0), seed=0, clump=0.0, outside=60.0):
+    """Distant woods: up to `count` rough trees on the far hills, all one mesh.
+    `outside` is half the width of the near land, where real trees grow."""
+    if land.near:
+        return
+    rng = np.random.default_rng(land.seed * 733 + seed)
+    n = count * 30
+    # More of them close by, where each one shows.
+    far = outside + (np.abs(land.x).max() - outside - 5) * rng.uniform(0, 1, n) ** 1.9
+    turn = rng.uniform(0, 2 * np.pi, n)
+    x, y = far * np.cos(turn) * 1.25, far * np.sin(turn) * 1.25
+    chance = _sample(land, np.broadcast_to(where, land.x.shape), x, y) * (np.maximum(abs(x), abs(y)) > outside)
+    if clump:
+        chance = chance * smooth(clump - 0.2, clump + 0.1, fbm(x, y, 38, 3, seed + 900) * 0.5 + 0.5)
+    ok = np.flatnonzero(rng.uniform(0, 1, n) < chance)[:count]
+    z = _sample(land, land.z, x[ok], y[ok])
+    land.woods = np.stack([x[ok], y[ok], z, rng.uniform(*size, len(ok)), rng.uniform(0, 1, len(ok))], -1)
+
+
+Land.forest = forest
+Land.woods = None

@@ -77,65 +77,115 @@ def _tube(bm, paint, points, radii, sides, color, sway):
     bm.faces.new(rings[-1])
 
 
+def _limb(bm, paint, uv, points, radii, sides, sway):
+    """Bark-covered wood. UVs are metres round it and along it, for the plates."""
+    rings, along = [], 0.0
+    a = None
+    for i, (p, r) in enumerate(zip(points, radii)):
+        way = (points[min(i + 1, len(points) - 1)] - points[max(i - 1, 0)]).normalized()
+        a = (a - way * a.dot(way)).normalized() if a else way.orthogonal().normalized()
+        b = way.cross(a)
+        if i:
+            along += (p - points[i - 1]).length
+        ring = []
+        for k in range(sides):
+            t = 2 * math.pi * k / sides
+            v = bm.verts.new(p + (a * math.cos(t) + b * math.sin(t)) * r * (1 + 0.10 * noise.noise(p * 2.2 + Vector((k * 1.7, 0, 0)))))
+            v[paint] = (min(1.0, r / 0.25), 0.0, 0.0, sway(p))
+            ring.append(v)
+        rings.append((ring, along, r))
+    for (r0, l0, w0), (r1, l1, w1) in zip(rings, rings[1:]):
+        for k in range(sides):
+            n = (k + 1) % sides
+            f = bm.faces.new((r0[k], r0[n], r1[n], r1[k]))
+            f.material_index = 1
+            for loop, (turn, l) in zip(f.loops, ((k, l0), (k + 1, l0), (k + 1, l1), (k, l1))):
+                loop[uv].uv = (2 * math.pi * turn / sides * max(radii[0], 0.03), l)
+    bm.faces.new(rings[-1][0]).material_index = 1
+
+
+def _wander(rng, start, way, long, steps, kink, lift):
+    """A crooked line that keeps changing its mind, then turns up to the light."""
+    points, way = [start], way.normalized()
+    for i in range(steps):
+        way = (way + Vector((rng.gauss(0, kink), rng.gauss(0, kink), rng.gauss(0, kink * 0.6) + lift * (i / steps)))).normalized()
+        points.append(points[-1] + way * long / steps)
+    return points, way
+
+
 def pine(name, rng):
-    """A shore pine: bare leaning trunk, flat clouds of needles held downwind."""
+    """A shore pine, after reference/pine: a thick crooked trunk under plates of
+    bark, limbs that fork and fork again, and a broken roof of needle clouds."""
     bm = bmesh.new()
     paint = bm.verts.layers.float_color.new("Color")
-    tall = rng.uniform(4.2, 9.0)
-    lean = rng.uniform(0.4, 2.4)
-    low = rng.uniform(0.28, 0.55)  # where the first limb leaves the trunk
-    limbs = rng.randint(5, 9)
-    bark = (0.105, 0.062, 0.058)
-    sway = lambda p: max(0.0, p.z / tall) ** 2 * 0.5
+    uv = bm.loops.layers.uv.new("UVMap")
+    tall = rng.uniform(4.0, 7.0)
+    stout = 0.15 + tall * 0.018
+    sway = lambda p: max(0.0, p.z / 7.5) ** 2 * 0.45
+    trunk, up = _wander(rng, Vector((0, 0, -0.35)), Vector((rng.uniform(0.05, 0.4), rng.uniform(-0.15, 0.15), 1)), tall, 9, 0.16, 0.25)
+    n = len(trunk)
+    _limb(bm, paint, uv, trunk, [stout * (1.0 - 0.62 * i / (n - 1)) + (0.10 if i == 0 else 0) for i in range(n)], 9, sway)
 
-    def trunk(t):
-        bend = math.sin(t * 5 + tall) * 0.22 * t
-        return Vector((lean * t**1.6 + bend, 0.35 * math.sin(t * 3.4 + lean) * t, tall * t - 0.25))
+    tips = []
 
-    ts = [i / 10 for i in range(11)]
-    _tube(bm, paint, [trunk(t) for t in ts], [0.21 * (1 - t) ** 0.8 + 0.035 + 0.14 * max(0, 0.1 - t) * 10 for t in ts], 7, bark, sway)
+    def branch(start, way, long, thick, depth):
+        line, end = _wander(rng, start, way, long, 4, 0.30, 0.50)
+        _limb(bm, paint, uv, line, [thick * (1 - 0.55 * i / 4) for i in range(5)], 6 if depth == 0 else 4, sway)
+        if depth == 2 or long < 0.55:
+            tips.append((line[-1], end))
+            if rng.random() < 0.45:
+                tips.append((line[2] + Vector((0, 0, 0.12)), end))
+            return
+        for i in range(3 if depth == 0 else 2):
+            turn = rng.uniform(0.45, 0.95) * (1 if i % 2 else -1) if i < 2 else rng.uniform(-0.2, 0.2)
+            to = Matrix.Rotation(turn, 3, "Z") @ end
+            to.z = to.z * 0.5 + rng.uniform(0.0, 0.35)
+            branch(line[-1 if i < 2 else 3], to, long * rng.uniform(0.55, 0.78), thick * 0.46, depth + 1)
 
-    pads = [(trunk(1.0) + Vector((0.1, 0, 0.1)), 1.25)]
+    limbs = rng.randint(6, 8)
+    turn = rng.uniform(0, 6.28)
     for i in range(limbs):
-        t = low + (0.96 - low) * i / limbs + rng.uniform(-0.03, 0.03)
-        start = trunk(t)
-        side = rng.uniform(-1.9, 1.9) if i % 4 else math.pi + rng.uniform(-0.5, 0.5)
-        reach = (1.0 - t) * 2.6 + rng.uniform(0.7, 1.2)
-        if abs(side) > 2:
-            reach *= 0.6  # the windward side stays short
-        way = Vector((math.cos(side), math.sin(side), 0.28))
-        end = start + way * reach
-        mid = start.lerp(end, 0.5) + Vector((0, 0, -0.1))
-        _tube(bm, paint, [start, mid, end], [0.07, 0.05, 0.025], 5, bark, sway)
-        pads.append((end + Vector((0, 0, 0.1)), rng.uniform(0.85, 1.25) * (1.25 - t * 0.35)))
+        t = 0.46 + 0.54 * i / (limbs - 1)
+        at = trunk[0].lerp(trunk[-1], 0)
+        k = t * (n - 1)
+        at = trunk[int(k)].lerp(trunk[min(int(k) + 1, n - 1)], k % 1)
+        turn += 2.4 + rng.uniform(-0.4, 0.4)
+        way = Vector((math.cos(turn) + 0.42, math.sin(turn), 0.30 + 0.75 * max(0, t - 0.7)))  # all leaning downwind
+        branch(at, way, (1.95 - 0.95 * t) * rng.uniform(0.85, 1.15) * (0.75 + tall / 14), stout * 0.46 * (1.25 - t * 0.5), 0)
 
-    dark, light = Vector((0.018, 0.045, 0.045)), Vector((0.085, 0.125, 0.060))
-    for c, r in pads:
-        flat = Vector((r * 1.12, r, r * 0.46))
-        # A dark body, so the clump is never see-through.
-        core = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)["verts"]
+    dark, light = Vector((0.026, 0.050, 0.036)), Vector((0.135, 0.165, 0.066))
+    low, high = min(p.z for p, _ in tips), max(p.z for p, _ in tips)
+    for tip, way in tips:
+        r = rng.uniform(0.42, 0.70)
+        c = tip + Vector((0, 0, r * 0.12))
+        roof = (tip.z - low) / max(high - low, 0.1)  # the top of the crown sees the sky
+        core = bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.0)["verts"]
         for v in core:
             d = v.co.copy()
-            lump = 0.80 + 0.22 * noise.noise(d * 2.3 + c)
-            v.co = c + Vector((d.x * flat.x, d.y * flat.y, max(d.z, -0.35) * flat.z)) * lump
-            tone = dark.lerp(light, max(0.0, min(1.0, d.z * 0.5 + 0.12)))
-            v[paint] = (*tone, sway(v.co) + 0.12)
-        # Needles in tufts, combed outwards, up and downwind.
-        for _ in range(int(300 * r)):
-            u, h = rng.uniform(0, 2 * math.pi), rng.uniform(-0.25, 1.0)
+            v.co = c + Vector((d.x * 1.15, d.y * 1.15, d.z * 0.55 if d.z > 0 else d.z * 0.30)) * r * (0.35 + 0.17 * noise.noise(d * 2 + c))
+            v[paint] = (*(dark * (0.75 + 0.35 * roof + 0.3 * max(0.0, d.z))), sway(v.co) + 0.05)
+        # Shoots like bottle brushes, each a fan of needles round a bud.
+        for _ in range(rng.randint(19, 24)):
+            u, h = rng.uniform(0, 2 * math.pi), rng.uniform(-0.55, 1.0)
             ring = math.sqrt(max(0.0, 1 - h * h))
             d = Vector((ring * math.cos(u), ring * math.sin(u), h))
-            root = c + Vector((d.x * flat.x, d.y * flat.y, d.z * flat.z)) * 0.80
-            way = Vector((d.x + 0.30, d.y, d.z * 0.55 + 0.30)).normalized()
-            across = way.cross(Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1)))).normalized()
-            long, wide = rng.uniform(0.20, 0.38) * r, rng.uniform(0.022, 0.045)
-            tone = dark.lerp(light, max(0.0, min(1.0, 0.18 + h * 0.62 + rng.uniform(-0.12, 0.2))))
-            tip = root + way * long
-            vs = [bm.verts.new(p) for p in (root - across * wide, root + across * wide, tip)]
-            for v, k, s in zip(vs, (0.7, 0.7, 1.25), (0.10, 0.10, 0.30)):
-                v[paint] = (*(tone * k), sway(tip) + s)
-            bm.faces.new(vs)
+            root = c + Vector((d.x * 1.15, d.y * 1.15, d.z * (0.60 if h > 0 else 0.34))) * r * rng.uniform(0.35, 0.78)
+            axis = Vector((d.x * 0.9 + 0.18, d.y * 0.9, d.z * 0.5 + 0.55)).normalized()
+            side = axis.orthogonal().normalized()
+            other = axis.cross(side)
+            sun = max(0.0, min(1.0, 0.10 + h * 0.42 + roof * 0.34 + rng.uniform(-0.12, 0.16)))
+            tone = dark.lerp(light, sun)
+            for k in range(6):
+                a = k * 2 * math.pi / 6 + rng.uniform(-0.4, 0.4)
+                out = side * math.cos(a) + other * math.sin(a)
+                needle = (axis * rng.uniform(0.75, 1.1) + out * rng.uniform(0.45, 0.85)).normalized() * rng.uniform(0.17, 0.29)
+                wide = needle.cross(axis).normalized() * 0.017
+                vs = [bm.verts.new(p) for p in (root - wide, root + wide, root + needle)]
+                for v, bright, loose in zip(vs, (0.62, 0.62, 1.30), (0.06, 0.06, 0.20)):
+                    v[paint] = (*(tone * bright), sway(root) + loose)
+                bm.faces.new(vs)
     me = _finish(name, bm, "Leaf_Pine", True)
+    me.materials.append(bpy.data.materials.get("Bark") or bpy.data.materials.new("Bark"))
     return me
 
 
@@ -143,23 +193,23 @@ def bush(name, rng):
     """Gorse and its like: a low mound cut to shape by the wind, sparks of flower on it."""
     bm = bmesh.new()
     paint = bm.verts.layers.float_color.new("Color")
-    dark, light = Vector((0.020, 0.036, 0.026)), Vector((0.088, 0.115, 0.046))
+    dark, light = Vector((0.026, 0.046, 0.030)), Vector((0.115, 0.145, 0.054))
     mounds = [(Vector((rng.uniform(-0.5, 0.6), rng.uniform(-0.4, 0.4), 0.0)), rng.uniform(0.45, 0.75)) for _ in range(rng.randint(3, 5))]
     for c, r in mounds:
         c.z = r * 0.30
         core = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)["verts"]
         for v in core:
             d = v.co.copy()
-            v.co = c + Vector((d.x * 1.1, d.y, max(d.z, -0.5) * 0.62)) * r * (0.80 + 0.2 * noise.noise(d * 2.6 + c * 3))
+            v.co = c + Vector((d.x * 1.1, d.y, max(d.z, -0.5) * 0.62)) * r * (0.60 + 0.2 * noise.noise(d * 2.6 + c * 3))
             v[paint] = (*dark.lerp(light, max(0.0, d.z * 0.45)), max(0.0, d.z) * 0.12)
-        for _ in range(int(330 * r)):
+        for _ in range(int(620 * r)):
             u, h = rng.uniform(0, 2 * math.pi), rng.uniform(-0.2, 1.0)
             ring = math.sqrt(max(0.0, 1 - h * h))
             d = Vector((ring * math.cos(u), ring * math.sin(u), h))
-            root = c + Vector((d.x * 1.1, d.y, d.z * 0.62)) * r * 0.82
+            root = c + Vector((d.x * 1.1, d.y, d.z * 0.62)) * r * rng.uniform(0.50, 0.86)
             way = Vector((d.x + 0.35, d.y, d.z * 0.7 + 0.35)).normalized()
             across = way.cross(Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1)))).normalized()
-            long, wide = rng.uniform(0.10, 0.22), rng.uniform(0.016, 0.034)
+            long, wide = rng.uniform(0.11, 0.24), rng.uniform(0.010, 0.022)
             tone = dark.lerp(light, max(0.0, min(1.0, 0.15 + h * 0.6 + rng.uniform(-0.1, 0.25))))
             if h > 0.25 and rng.random() < 0.10:
                 tone, long, wide = Vector((0.42, 0.27, 0.035)), 0.05, 0.03

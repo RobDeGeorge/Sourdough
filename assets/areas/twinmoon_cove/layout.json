@@ -398,6 +398,9 @@
   "Ground_Far": {
    "shape": "none"
   },
+  "Woods_Far": {
+   "shape": "none"
+  },
   "Sea": {
    "shape": "none"
   },

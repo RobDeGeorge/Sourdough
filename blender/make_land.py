@@ -11,6 +11,7 @@ import sys
 import traceback
 from pathlib import Path
 
+import bmesh
 import bpy
 import numpy as np
 
@@ -98,6 +99,42 @@ def sea_mesh(name, land, keep=None):
     return me
 
 
+def woods_mesh(name, spots):
+    """Far trees: a leaning trunk and three lumps of crown each, seen through haze."""
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.0)
+    ball = np.array([v.co for v in bm.verts])
+    faces = np.array([[v.index for v in f.verts] for f in bm.faces])
+    bm.free()
+    P, F, C, total = [], [], [], 0
+    dark, light = np.array((0.026, 0.050, 0.036)), np.array((0.125, 0.155, 0.064))
+    rng = np.random.default_rng(3)
+    for x, y, z, tall, luck in spots:
+        lean = 0.10 + 0.16 * luck
+        for i in range(3):
+            at = np.array([x + tall * (lean + rng.uniform(-0.20, 0.24)), y + tall * rng.uniform(-0.2, 0.2), z + tall * (0.66 + 0.13 * i)])
+            r = tall * rng.uniform(0.20, 0.30) * (1.1 - 0.14 * i)
+            P.append(at + ball * (r, r, r * 0.46) * rng.uniform(0.62, 1.30, (12, 1)))
+            C.append(dark + (light - dark) * np.clip(0.25 + ball[:, 2:] * 0.40 + 0.16 * i + (luck - 0.5) * 0.2, 0, 1))
+            F.append(faces + total)
+            total += 12
+        w = tall * 0.028
+        base, top = np.array([x, y, z - 0.5]), np.array([x + tall * lean, y, z + tall * 0.72])
+        ring = np.array([(np.cos(a), np.sin(a), 0) for a in (0, 2.1, 4.2)])
+        P += [base + ring * w * 1.4, top + ring * w * 0.6]
+        C.append(np.tile((0.12, 0.085, 0.07), (6, 1)))
+        F.append(np.array([(k, (k + 1) % 3, (k + 1) % 3 + 3) for k in range(3)] + [(k, (k + 1) % 3 + 3, k + 3) for k in range(3)]) + total)
+        total += 6
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(np.concatenate(P).tolist(), [], np.concatenate(F).tolist())
+    me.shade_smooth()
+    c = np.concatenate(C)
+    layer = me.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
+    layer.data.foreach_set("color", np.hstack([c, np.zeros((len(c), 1))]).astype(np.float32).ravel())
+    me.color_attributes.active_color_index = me.color_attributes.render_color_index = 0
+    return me
+
+
 def place(name, me, col, **tags):
     old = bpy.data.objects.get(name)
     if old:
@@ -139,6 +176,8 @@ def main():
     far.z -= 1.2 * (1 - smooth(half, half + 14, reach))
     place("Ground_Far", mesh("Ground_Far", far, keep=reach > half - 2, rough=False), col, solid="none")
 
+    if far.woods is not None and len(far.woods):
+        place("Woods_Far", woods_mesh("Woods_Far", far.woods), col, solid="none", material="Leaf_Far")
     if near.water is not None:
         place("Sea", sea_mesh("Sea", near), col, solid="none", material="Sea")
         place("Sea_Far", sea_mesh("Sea_Far", far, keep=reach > half - 2), col, solid="none", material="Sea")

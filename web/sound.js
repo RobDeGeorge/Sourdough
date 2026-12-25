@@ -1,0 +1,266 @@
+// Every sound in the world, made here from noise and a few tones: no files.
+// The game says what to play (src/world/hearing.rs); this decides how it sounds.
+
+let ctx = null;
+let out, meter, noise, pink;
+let volume = 0.7;
+let hushed = false;
+const beds = {};
+
+const rand = (a, b) => a + Math.random() * (b - a);
+
+function buffer(seconds, fill) {
+  const b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * seconds), ctx.sampleRate);
+  fill(b.getChannelData(0));
+  return b;
+}
+
+function filter(type, frequency, q = 0.7) {
+  const f = ctx.createBiquadFilter();
+  f.type = type; f.frequency.value = frequency; f.Q.value = q;
+  return f;
+}
+
+function gain(v) {
+  const g = ctx.createGain();
+  g.gain.value = v;
+  return g;
+}
+
+function chain(...nodes) {
+  nodes.reduce((a, b) => (a.connect(b), b));
+  return nodes[nodes.length - 1];
+}
+
+function loop(buf, rate = 1) {
+  const s = ctx.createBufferSource();
+  s.buffer = buf; s.loop = true; s.playbackRate.value = rate;
+  s.start(0, Math.random() * buf.duration);
+  return s;
+}
+
+// A slow wander between two values, so nothing ever repeats exactly.
+function wander(param, low, high, period) {
+  const step = () => {
+    if (!ctx) return;
+    param.setTargetAtTime(rand(low, high), ctx.currentTime, period * 0.4);
+    setTimeout(step, period * rand(600, 1400));
+  };
+  step();
+}
+
+/** Call from a click. Safe to call again. */
+export function start() {
+  if (ctx) { ctx.resume(); return; }
+  const Context = window.AudioContext || window.webkitAudioContext;
+  if (!Context) return;
+  ctx = new Context();
+  out = gain(0);
+  meter = ctx.createAnalyser();
+  meter.fftSize = 2048;
+  const limit = ctx.createDynamicsCompressor();
+  limit.threshold.value = -14; limit.ratio.value = 5;
+  chain(out, limit, meter, ctx.destination);
+  setVolume(volume);
+
+  noise = buffer(3, (d) => { for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; });
+  pink = buffer(9, (d) => {
+    let a = 0, b = 0, c = 0;
+    for (let i = 0; i < d.length; i++) {
+      const w = Math.random() * 2 - 1;
+      a = 0.997 * a + 0.0555 * w; b = 0.963 * b + 0.0751 * w; c = 0.57 * c + 0.1538 * w;
+      d[i] = (a + b + c + w * 0.05) * 0.6;
+    }
+    // Cross-fade the ends, or the loop clicks.
+    const n = 4000;
+    for (let i = 0; i < n; i++) d[i] = d[i] * (i / n) + d[d.length - n + i] * (1 - i / n);
+  });
+
+  // Surf: a low body that never stops, and waves that break and hiss away.
+  const sea = bed('sea');
+  chain(loop(pink, 0.6), filter('lowpass', 260), gain(0.55), sea);
+  const wash = gain(0.1), bright = filter('lowpass', 900);
+  chain(loop(pink), bright, wash, sea);
+  const wave = () => {
+    const t = ctx.currentTime, big = rand(0.5, 1), rise = rand(1.3, 2.1);
+    wash.gain.setTargetAtTime(0.75 * big, t, rise * 0.45);
+    bright.frequency.setTargetAtTime(1500 + 2200 * big, t, rise * 0.5);
+    wash.gain.setTargetAtTime(0.07, t + rise, 1.5);
+    bright.frequency.setTargetAtTime(700, t + rise, 1.1);
+    setTimeout(wave, rand(5600, 9200)); // about as often as the swash on the sand
+  };
+  wave();
+
+  // Wind: two bands of air that slide about.
+  const wind = bed('wind');
+  const low = filter('bandpass', 240, 0.8), high = filter('bandpass', 700, 2.5);
+  chain(loop(pink, 0.8), low, gain(0.9), wind);
+  chain(loop(pink, 1.1), high, gain(0.22), wind);
+  wander(low.frequency, 160, 340, 3.1);
+  wander(high.frequency, 480, 980, 2.3);
+  chain(loop(noise), filter('bandpass', 5200, 0.6), gain(0.05), bed('grass'));
+
+  // Fire: a soft roar and wood that cracks when it feels like it.
+  const fire = bed('fire');
+  const roar = gain(0.5);
+  chain(loop(pink, 0.7), filter('lowpass', 210), roar, fire);
+  wander(roar.gain, 0.3, 0.7, 0.5);
+  chain(loop(noise), filter('highpass', 3800), gain(0.010), fire);
+  const crack = () => {
+    const near = beds.fire.level;
+    if (near > 0.01 && ctx.state === 'running') {
+      const loudness = Math.random() ** 3;
+      burst(fire, { type: 'bandpass', from: rand(900, 3800), q: 1.6, length: rand(0.006, 0.03) + loudness * 0.03, gain: 0.35 + loudness * 1.6 });
+    }
+    setTimeout(crack, Math.random() < 0.3 ? rand(20, 80) : rand(120, 900));
+  };
+  crack();
+}
+
+// A steady sound whose loudness and side follow the player.
+function bed(name) {
+  const input = gain(1), level = gain(0), pan = ctx.createStereoPanner();
+  chain(input, level, pan, out);
+  beds[name] = { gain: level.gain, pan: pan.pan, level: 0 };
+  return input;
+}
+
+function setBed(name, level, pan = 0) {
+  const b = beds[name];
+  b.level = level;
+  b.gain.setTargetAtTime(level, ctx.currentTime, 0.18);
+  b.pan.setTargetAtTime(Math.max(-0.85, Math.min(0.85, pan * 0.8)), ctx.currentTime, 0.12);
+}
+
+export function air({ sea, sea_pan, fire, fire_pan, wind, grass }) {
+  if (!ctx) return;
+  setBed('sea', 0.10 + 0.60 * sea, sea_pan * sea);
+  setBed('fire', fire * 0.75, fire_pan);
+  setBed('wind', Math.min(wind, 1) * 0.30);
+  setBed('grass', grass * wind * 0.35);
+}
+
+// A short puff of filtered noise.
+function burst(to, { type = 'lowpass', from, till = from, q = 0.7, length, gain: g, attack = 0.002, delay = 0 }) {
+  const t = ctx.currentTime + delay;
+  const s = ctx.createBufferSource();
+  s.buffer = noise;
+  const f = filter(type, from, q), v = gain(0);
+  f.frequency.setValueAtTime(from, t);
+  f.frequency.exponentialRampToValueAtTime(Math.max(till, 30), t + length);
+  v.gain.setValueAtTime(0, t);
+  v.gain.linearRampToValueAtTime(g, t + attack);
+  v.gain.exponentialRampToValueAtTime(0.0001, t + attack + length);
+  chain(s, f, v, to);
+  s.start(t, Math.random() * 2.5);
+  s.stop(t + attack + length + 0.02);
+}
+
+// A struck thing ringing for a moment.
+function ring(to, { from, till = from, length, gain: g, delay = 0 }) {
+  const t = ctx.currentTime + delay;
+  const o = ctx.createOscillator(), v = gain(0);
+  o.frequency.setValueAtTime(from, t);
+  o.frequency.exponentialRampToValueAtTime(till, t + length);
+  v.gain.setValueAtTime(0, t);
+  v.gain.linearRampToValueAtTime(g, t + 0.003);
+  v.gain.exponentialRampToValueAtTime(0.0001, t + length);
+  chain(o, v, to);
+  o.start(t);
+  o.stop(t + length + 0.02);
+}
+
+const makes = {
+  step_sand: (to) => {
+    burst(to, { type: 'bandpass', from: rand(700, 1000), till: 380, q: 0.6, length: 0.13, gain: 0.5, attack: 0.018 });
+    burst(to, { type: 'highpass', from: 3200, length: 0.09, gain: 0.05, attack: 0.03, delay: 0.03 });
+  },
+  step_grass: (to) => {
+    burst(to, { type: 'bandpass', from: rand(2400, 3400), till: 1500, q: 0.5, length: 0.15, gain: 0.22, attack: 0.03 });
+    burst(to, { from: 260, till: 110, length: 0.08, gain: 0.45 });
+  },
+  step_dirt: (to) => {
+    burst(to, { from: rand(380, 520), till: 130, length: 0.09, gain: 0.7 });
+    burst(to, { type: 'bandpass', from: 2300, q: 1, length: 0.04, gain: 0.12, delay: 0.012 });
+  },
+  step_stone: (to) => {
+    burst(to, { type: 'bandpass', from: rand(1500, 2100), till: 700, q: 1.2, length: 0.045, gain: 0.55 });
+    burst(to, { from: 330, till: 120, length: 0.06, gain: 0.5 });
+  },
+  step_wood: (to) => {
+    const f = rand(92, 124);
+    ring(to, { from: f, till: f * 0.82, length: 0.14, gain: 0.55 });
+    ring(to, { from: f * 2.7, till: f * 2.4, length: 0.06, gain: 0.14 });
+    burst(to, { from: rand(700, 1100), till: 220, length: 0.05, gain: 0.35 });
+    if (Math.random() < 0.09) ring(to, { from: rand(380, 520), till: rand(300, 620), length: 0.22, gain: 0.018 }); // a board complains
+  },
+  step_water: (to) => {
+    burst(to, { type: 'bandpass', from: rand(700, 1100), till: 1900, q: 0.8, length: 0.24, gain: 0.45, attack: 0.03 });
+    bubbles(to, 3, 0.10);
+  },
+  splash: (to, loud) => {
+    burst(to, { type: 'bandpass', from: 1500, till: 600, q: 0.5, length: 0.25 + 0.35 * loud, gain: 0.9, attack: 0.008 });
+    burst(to, { type: 'highpass', from: 3500, length: 0.5 * loud + 0.1, gain: 0.16, attack: 0.05, delay: 0.05 });
+    ring(to, { from: 190, till: 70, length: 0.16, gain: 0.4 * loud });
+    bubbles(to, 4 + Math.round(loud * 5), 0.16);
+  },
+  knock_heavy: (to) => {
+    const f = rand(105, 135);
+    ring(to, { from: f, till: f * 0.9, length: 0.26, gain: 0.8 });
+    ring(to, { from: f * 2.32, length: 0.14, gain: 0.32 });
+    ring(to, { from: f * 4.1, length: 0.06, gain: 0.15 });
+    burst(to, { from: 900, till: 200, length: 0.05, gain: 0.5 });
+  },
+  knock_light: (to) => {
+    const f = rand(310, 430);
+    ring(to, { from: f, length: 0.11, gain: 0.4 });
+    ring(to, { from: f * 2.6, length: 0.05, gain: 0.2 });
+    burst(to, { from: 1800, till: 500, length: 0.03, gain: 0.35 });
+  },
+  knock_stone: (to) => {
+    const f = rand(1700, 2600);
+    ring(to, { from: f, length: 0.035, gain: 0.25 });
+    ring(to, { from: f * 1.63, length: 0.022, gain: 0.15 });
+    burst(to, { type: 'bandpass', from: 1400, q: 1, length: 0.03, gain: 0.5 });
+  },
+};
+
+function bubbles(to, count, loud) {
+  for (let i = 0; i < count; i++) {
+    const f = rand(320, 900);
+    ring(to, { from: f, till: f * rand(1.4, 2.1), length: rand(0.03, 0.08), gain: loud * rand(0.3, 1), delay: rand(0.05, 0.4) });
+  }
+}
+
+export function play({ what, gain: g, pan }) {
+  if (!ctx || ctx.state !== 'running' || !makes[what] || g < 0.004) return;
+  const v = gain(g * 0.55), p = ctx.createStereoPanner();
+  p.pan.value = Math.max(-1, Math.min(1, pan));
+  chain(v, p, out);
+  makes[what](v, Math.min(g, 1.5));
+  setTimeout(() => p.disconnect(), 2500);
+}
+
+export function setVolume(v) {
+  volume = v;
+  // Hearing is not linear: square it, so the slider feels even.
+  if (ctx) out.gain.setTargetAtTime(v * v * (hushed ? 0.35 : 1), ctx.currentTime, 0.25);
+}
+
+/** Quieter while a menu is open. */
+export function hush(on) {
+  hushed = on;
+  setVolume(volume);
+}
+
+/** How loud it is right now, for the browser test. */
+export function level() {
+  if (!ctx) return 0;
+  const d = new Float32Array(meter.fftSize);
+  meter.getFloatTimeDomainData(d);
+  return Math.sqrt(d.reduce((a, v) => a + v * v, 0) / d.length);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (ctx) document.hidden ? ctx.suspend() : ctx.resume();
+});

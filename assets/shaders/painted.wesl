@@ -9,7 +9,7 @@ import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
 import super::air::{air, sky_light, sky_at, through_air, hash2, noise2, fbm2, walls2};
 
 struct Surface {
-    kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room. y: sway in metres. z: water level
+    kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark. y: sway in metres. z: water level
     sand: vec4<f32>,
     wet: vec4<f32>,
     grass: vec4<f32>,
@@ -130,6 +130,9 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
             let b = blocks(p, facet, lumps * 0.05 + noise2(q * 6.0) * 0.012);
             let face = rocky * (1.0 - smoothstep(0.62, 0.85, facet.y));
             c *= 1.0 + face * ((b.y - 0.5) * 0.42 - b.x * 0.62 * (1.0 - smoothstep(30.0, 70.0, dist)));
+            // From far off the joints are gone, but the beds still show as bands.
+            let band = noise2(vec2<f32>((p.y + p.x * 0.07 - p.z * 0.05 + noise2(p.xz * 0.13) * 0.45) * 1.9, p.x * 0.02 + p.z * 0.03));
+            c *= 1.0 + face * smoothstep(12.0, 45.0, dist) * band * 0.75;
             relief += face * mid_far * (b.z * 0.07 - b.x * 0.06);
         }
         // Lichen and salt in pale blots.
@@ -370,6 +373,29 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
     }
 
+    if surface.kind.x == 9.0 {
+        // Pine bark: tall plates with dark furrows between, redder higher up.
+        // UVs are metres round the limb and along it.
+        @if(VERTEX_UVS_A) {
+            let dist = distance(p, view.world_position.xyz);
+            let seen = 1.0 - smoothstep(10.0, 30.0, dist);
+            let q = vec2<f32>(in.uv.x * 7.5, in.uv.y * 3.4) + vec2<f32>(noise2(in.uv * 5.0), noise2(in.uv * 5.0 + 7.0)) * 0.55;
+            let furrow = 1.0 - smoothstep(0.02, 0.24, walls2(q));
+            let flake = noise2(vec2<f32>(in.uv.x * 26.0, in.uv.y * 60.0)) + noise2(in.uv * 90.0) * 0.5;
+            let tone = noise2(floor(q) * 3.1 + 0.5) * 0.25;
+            var stout = 0.6;
+            @if(VERTEX_COLORS)
+            stout = in.color.r;
+            var c = mix(vec3<f32>(0.205, 0.120, 0.080), vec3<f32>(0.165, 0.128, 0.108), smoothstep(0.25, 0.8, stout));
+            c *= 1.0 + tone * seen + flake * 0.13 * seen;
+            c = mix(c, vec3<f32>(0.030, 0.021, 0.019), furrow * 0.85 * mix(0.35, 1.0, seen));
+            pbr.material.base_color = vec4<f32>(c, 1.0);
+            pbr.material.perceptual_roughness = 0.95;
+            pbr.material.reflectance = vec3<f32>(0.15);
+            let near = 1.0 - smoothstep(4.0, 14.0, dist);
+            pbr.N = bumped(pbr.N, p, near * (flake * 0.0015 - furrow * 0.012));
+        }
+    }
     if surface.kind.x == 8.0 {
         // Follow the line of sight through the pane to a wall that is not there.
         var pane = facet_of(p, pbr.N);

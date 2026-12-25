@@ -36,6 +36,8 @@ def build(land):
     land.bare((10.2, -12.2), 2.1)
 
     if not land.near:
+        slope = land.slope()
+        land.forest(700, (land.z > 3.0) * smooth(34, 24, land.z) * smooth(0.75, 0.5, slope), clump=0.45, outside=SIZE / 2)
         return
     land.paving(way[2:], every=0.78)
     sand, grass, rock, path = land.materials().transpose(2, 0, 1)

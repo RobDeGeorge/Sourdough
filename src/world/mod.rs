@@ -7,6 +7,7 @@ mod fire;
 mod footprints;
 mod geometry;
 mod grass;
+mod hearing;
 mod lights;
 mod loose;
 mod painted;
@@ -29,6 +30,7 @@ impl Plugin for WorldPlugin {
             footprints::FootprintsPlugin,
             geometry::GeometryPlugin,
             grass::GrassPlugin,
+            hearing::HearingPlugin,
             lights::LightsPlugin,
             loose::LoosePlugin,
             painted::PaintedPlugin,

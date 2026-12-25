@@ -34,3 +34,6 @@ For looking at, not for use in the world.
 | `paving/01.jpg` | [Stepping Stones on the Green Ribbon Trail.jpg](https://commons.wikimedia.org/wiki/File:Stepping_Stones_on_the_Green_Ribbon_Trail.jpg) | Natecation | CC BY-SA 4.0 |
 | `paving/02.jpg` | [Stone steps in the woods.JPG](https://commons.wikimedia.org/wiki/File:Stone_steps_in_the_woods.JPG) | No machine-readable author provided. DarkPhiber assumed (based on copyright clai | CC BY 2.5 |
 | `paving/03.jpg` | [Tea garden (Green Gulch farm).jpg](https://commons.wikimedia.org/wiki/File:Tea_garden_(Green_Gulch_farm).jpg) | kafka4prez from the United States | CC BY-SA 2.0 |
+| `pine/02.jpg` | [John 207--Jogoshima Pine--1971—DxO (33113452885).jpg](https://commons.wikimedia.org/wiki/File:John_207--Jogoshima_Pine--1971%E2%80%94DxO_(33113452885).jpg) | John Rusk from Berkeley, CA, United States of America | CC BY 2.0 |
+| `pine/03.jpg` | [Miho no Matsubara 05.jpg](https://commons.wikimedia.org/wiki/File:Miho_no_Matsubara_05.jpg) | Σ64 | CC BY 3.0 |
+| `pine/04.jpg` | [Pinheiro-manso da Bordeira (55079504544).jpg](https://commons.wikimedia.org/wiki/File:Pinheiro-manso_da_Bordeira_(55079504544).jpg) | Pedro from Lisboa, Portugal | CC BY 4.0 |

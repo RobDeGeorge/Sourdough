@@ -96,6 +96,9 @@ try {
   check('W walks forward', walked > 1.0, `${walked.toFixed(1)} m`);
   check('feet stay on the dock', after.grounded && Math.abs(after.pos[1] - start[1]) < 0.3, JSON.stringify([start, after.pos, after.grounded]));
 
+  const loud = await run(`import('./sound.js').then(async (s) => { let most = 0; for (let i = 0; i < 20; i++) { most = Math.max(most, s.level()); await new Promise((d) => setTimeout(d, 60)); } return most; })`);
+  check('the sea can be heard', loud > 0.003 && loud < 0.5, `level ${loud.toFixed(3)}`);
+
   const speed = await run(`new Promise((done) => {
     let frames = 0; const from = performance.now();
     const tick = () => performance.now() - from > 3000 ? done(frames / 3) : (frames++, requestAnimationFrame(tick));

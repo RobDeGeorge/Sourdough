@@ -48,6 +48,10 @@ pub enum ToUi {
         nearby_id: Option<String>,
     },
     Interact { id: String },
+    /// Something made a noise. `web/sound.js` knows the names.
+    Sound { what: &'static str, gain: f32, pan: f32 },
+    /// What the air is full of here, each 0..1. Sent about ten times a second.
+    Air { sea: f32, sea_pan: f32, fire: f32, fire_pan: f32, wind: f32, grass: f32 },
     /// `within_reach`, `carrying`, or nothing to pick up.
     Hands { state: Option<&'static str> },
     Bookmark { pos: [f32; 3], target: [f32; 3] },

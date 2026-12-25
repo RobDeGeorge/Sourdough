@@ -272,6 +272,11 @@
           <span class="setting-val" id="val-fov">60°</span>
         </div>
         <div class="setting-row">
+          <label for="opt-volume">Sound</label>
+          <input id="opt-volume" type="range" min="0" max="100" step="5" value="70" />
+          <span class="setting-val" id="val-volume">70%</span>
+        </div>
+        <div class="setting-row">
           <label>Camera Mode</label>
           <button class="mini-btn" id="btn-mode">Walk</button>
         </div>
@@ -348,6 +353,7 @@
   </div>
 
   <script type="module">
+    import * as sound from './sound.js';
     const caveLink = document.getElementById('cave-link');
     caveLink.href = `${location.protocol}//${location.hostname}:8888/`;
 
@@ -389,6 +395,8 @@
     }
 
     const onGameEvent = {
+      air: (e) => sound.air(e),
+      sound: (e) => sound.play(e),
       arriving: (e) => arriveAt(e.area),
       ready: (e) => enterArea(e),
       failed: (e) => showFailure(e.message),
@@ -421,11 +429,13 @@
     })();
     const optSens = document.getElementById('opt-sens');
     const optFov = document.getElementById('opt-fov');
+    const optVolume = document.getElementById('opt-volume');
     const optCrosshair = document.getElementById('opt-crosshair');
     const valSens = document.getElementById('val-sens');
     const valFov = document.getElementById('val-fov');
 
     if (saved.sensitivity) optSens.value = saved.sensitivity;
+    if (typeof saved.volume === 'number') optVolume.value = saved.volume;
     if (saved.fov) optFov.value = saved.fov;
     if (typeof saved.crosshair === 'boolean') optCrosshair.checked = saved.crosshair;
 
@@ -433,16 +443,20 @@
       const sensitivity = parseFloat(optSens.value);
       const fov_deg = parseFloat(optFov.value);
       const showDot = optCrosshair.checked;
+      const volume = parseFloat(optVolume.value);
+      document.getElementById('val-volume').textContent = `${volume.toFixed(0)}%`;
+      sound.setVolume(volume / 100);
       valSens.textContent = `${sensitivity.toFixed(1)}x`;
       valFov.textContent = `${fov_deg.toFixed(0)}°`;
       crosshair.style.display = showDot ? 'block' : 'none';
       try {
-        localStorage.setItem('mindtide_settings', JSON.stringify({ sensitivity, fov: fov_deg, crosshair: showDot }));
+        localStorage.setItem('mindtide_settings', JSON.stringify({ sensitivity, fov: fov_deg, volume, crosshair: showDot }));
       } catch (_) {}
       sendCmd({ type: 'settings', sensitivity, fov_deg });
     }
     optSens.addEventListener('input', applySettings);
     optFov.addEventListener('input', applySettings);
+    optVolume.addEventListener('input', applySettings);
     optCrosshair.addEventListener('change', applySettings);
 
     function syncModalFlag() {
@@ -453,6 +467,7 @@
         || lightbox.style.display === 'flex';
       if (open !== modalOpen) sendCmd({ type: 'panel', open });
       modalOpen = open;
+      sound.hush(open);
       if (open) {
         interactPrompt.style.display = 'none';
         if (document.pointerLockElement) {
@@ -465,6 +480,7 @@
     // A browser may refuse the mouse, most often for a second or so after Esc.
     // Then offer the click again rather than leaving the player unable to look.
     async function lockPointer() {
+      sound.start(); // browsers allow sound only after a click
       enterOverlay.style.display = 'none';
       pauseOverlay.style.display = 'none';
       syncModalFlag();
