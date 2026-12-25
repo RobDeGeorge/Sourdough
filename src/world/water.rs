@@ -12,6 +12,7 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use super::air::Air;
 use super::ripples::Pool;
+use super::tide::Tide;
 use crate::area::CurrentArea;
 
 /// Matches `Ocean` in assets/shaders/ocean.wesl.
@@ -19,6 +20,7 @@ use crate::area::CurrentArea;
 struct Ocean {
     deep: Vec4,
     shallow: Vec4,
+    /// The colour, then how high the tide stands.
     foam: Vec4,
     vesper: Vec4,
 }
@@ -67,13 +69,14 @@ impl Material for OceanMaterial {
 #[derive(SystemParam)]
 pub struct Sea<'w, 's> {
     area: Res<'w, CurrentArea>,
+    pub tide: Res<'w, Tide>,
     time: Res<'w, Time<Virtual>>,
     space: SpatialQuery<'w, 's>,
 }
 
 impl Sea<'_, '_> {
     pub fn level(&self) -> Option<f32> {
-        self.area.def.water_level_y
+        self.tide.level(&self.area)
     }
 
     /// Height of the water at a place, or `None` where there is no sea.
@@ -101,7 +104,7 @@ pub struct WaterPlugin;
 
 impl Plugin for WaterPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<OceanMaterial>::default()).add_observer(pour_sea).add_systems(Update, stir);
+        app.add_plugins(MaterialPlugin::<OceanMaterial>::default()).add_observer(pour_sea).add_systems(Update, (stir, rise));
     }
 }
 
@@ -119,6 +122,16 @@ fn stir(pool: Option<Res<Pool>>, mut seas: ResMut<Assets<OceanMaterial>>, mut wa
     }
 }
 
+/// Tell the sea how high to stand, when it has moved by a hair or more.
+fn rise(tide: Res<Tide>, mut seas: ResMut<Assets<OceanMaterial>>) {
+    let stale: Vec<_> = seas.iter().filter(|(_, sea)| (sea.ocean.foam.w - tide.height).abs() > 0.0008).map(|(id, _)| id).collect();
+    for id in stale {
+        if let Some(mut sea) = seas.get_mut(id) {
+            sea.ocean.foam.w = tide.height;
+        }
+    }
+}
+
 fn pour_sea(
     ready: On<WorldInstanceReady>,
     mut commands: Commands,
@@ -133,7 +146,7 @@ fn pour_sea(
         ocean: Ocean {
             deep: c(look.deep_water),
             shallow: c(look.shallow_water),
-            foam: c(look.foam),
+            foam: Vec3::from(look.foam).extend(0.0),
             vesper: Vec3::from(area.def.moons.vesper_dir).normalize_or(Vec3::Y).extend(1.0),
         },
         pool: Vec4::ZERO,

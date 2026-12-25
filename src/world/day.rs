@@ -236,6 +236,18 @@ fn between(h: f32, from: f32, to: f32, slide: f32) -> f32 {
 }
 
 impl Now {
+    /// How far the sky has turned since dusk.
+    fn turned(hour: f32) -> Quat {
+        Quat::from_rotation_x((((hour - DUSK + 36.0).rem_euclid(24.0) - 12.0) * 15.0).to_radians())
+    }
+
+    /// Towards each moon at an hour, above the horizon or below it.
+    pub fn moons(hour: f32, area: &CurrentArea) -> (Vec3, Vec3) {
+        let turned = Self::turned(hour);
+        let way = |d: [f32; 3]| turned * Vec3::from(d).normalize_or(Vec3::Y);
+        (way(area.def.moons.luma_dir), way(area.def.moons.vesper_dir))
+    }
+
     pub fn at(hour: f32, area: &CurrentArea) -> Self {
         let dusk = Hour::dusk(&area.def.look);
         let keys = [
@@ -260,9 +272,8 @@ impl Now {
         let turn = |h: f32| (h * 15.0).to_radians();
         let up = turn(hour - 6.7);
         let sun = Vec3::new(-0.42, up.sin(), up.cos()).normalize();
-        let turned = Quat::from_rotation_x(turn((hour - DUSK + 36.0).rem_euclid(24.0) - 12.0));
-        let luma = turned * Vec3::from(area.def.moons.luma_dir).normalize_or(Vec3::Y);
-        let vesper = turned * Vec3::from(area.def.moons.vesper_dir).normalize_or(Vec3::Y);
+        let turned = Self::turned(hour);
+        let (luma, vesper) = Self::moons(hour, area);
 
         // One of them lights the world at a time, and they change over when
         // neither throws a shadow worth the name.

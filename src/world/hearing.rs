@@ -8,6 +8,7 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
+use super::tide::Tide;
 use super::Splash;
 use super::day::Now;
 use super::wind::wind_at;
@@ -136,6 +137,7 @@ fn air(
 fn footsteps(
     map: Res<GroundMap>,
     area: Res<CurrentArea>,
+    tide: Res<Tide>,
     space: SpatialQuery,
     player: Query<(Entity, &Motion), With<Player>>,
     parents: Query<&ChildOf>,
@@ -165,7 +167,7 @@ fn footsteps(
     let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(!LOOSE);
     let under = space.cast_ray(feet + Vec3::Y * 0.3, Dir3::NEG_Y, 0.8, true, &filter);
     let name = under.and_then(|h| parents.get(h.entity).ok()).and_then(|p| names.get(p.get()).ok()).map_or("", |n| n.as_str());
-    let deep = area.def.water_level_y.is_some_and(|sea| feet.y < sea + 0.03);
+    let deep = tide.level(&area).is_some_and(|sea| feet.y < sea + 0.03);
     let what = if deep && (name == "Ground" || name.is_empty()) {
         "step_water"
     } else if name == "Ground" {
@@ -206,11 +208,12 @@ fn splashes(
 fn knocks(
     ear: Single<&Transform, With<PlayerCamera>>,
     area: Res<CurrentArea>,
+    tide: Res<Tide>,
     things: Query<(Entity, &RigidBody, &Transform, &LinearVelocity, &ComputedMass, Has<super::loose::Loose>), Without<Sleeping>>,
     mut before: Local<HashMap<Entity, Vec3>>,
     mut ui: MessageWriter<ToUi>,
 ) {
-    let sea = area.def.water_level_y.unwrap_or(-1000.0);
+    let sea = tide.level(&area).unwrap_or(-1000.0);
     let was = std::mem::take(&mut *before);
     for (thing, kind, at, vel, mass, wooden) in &things {
         if *kind != RigidBody::Dynamic {

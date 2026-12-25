@@ -14,6 +14,7 @@ pub const MAX_WINDOWS: usize = 6;
 /// Matches `Air` in assets/shaders/air.wesl.
 #[derive(Clone, Copy, Debug, ShaderType)]
 pub struct Air {
+    /// Colours; then how high the tide stands, and how high the sand is wet.
     pub sky: [Vec4; 5],
     /// Towards the sun, or by night the bigger moon: whichever lights the world.
     /// Then 1 if the big fire is lit by its ready-made shadows even close by.
@@ -112,8 +113,11 @@ impl Air {
             screens[i] = Vec4::new(*x, *y, *z, *wide);
             screens_tall[i] = *tall;
         }
+        let mut colors = [sky.horizon, sky.low, sky.mid, sky.zenith, sky.sunset].map(|c| c.extend(1.0));
+        colors[0].w = super::tide::at(now.hour, area);
+        colors[1].w = super::tide::wet_to(now.hour, area);
         Self {
-            sky: [sky.horizon, sky.low, sky.mid, sky.zenith, sky.sunset].map(|c| c.extend(1.0)),
+            sky: colors,
             moon: now.light.extend(0.0),
             moon_color: (sky.light * now.lux / look.moon_lux).extend(now.frost()),
             sun: now.sun.extend(sky.lopsided),

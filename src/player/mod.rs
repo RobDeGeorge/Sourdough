@@ -16,6 +16,7 @@ pub use input::PlayerIntent;
 use crate::area::{CurrentArea, InArea};
 use crate::messages::ToGame;
 use crate::state::AppState;
+use crate::world::tide::Tide;
 use motion::{Motion, Solids};
 
 const WALK_SPEED: f32 = 4.6;
@@ -100,13 +101,14 @@ fn spawn_player(mut commands: Commands, area: Res<CurrentArea>, mut intent: ResM
 fn move_player(
     time: Res<Time>,
     area: Res<CurrentArea>,
+    tide: Res<Tide>,
     mut intent: ResMut<PlayerIntent>,
     query: MoveAndSlide,
     player: Single<(Entity, &Collider, &MoveMode, &mut Player, &mut Motion, &mut Transform)>,
 ) {
     let (entity, shape, mode, mut player, mut motion, mut transform) = player.into_inner();
     // With no sea, only a fall out of the world counts as lost.
-    let sea = area.def.water_level_y.unwrap_or(NO_SEA);
+    let sea = tide.level(&area).unwrap_or(NO_SEA);
     let before = *motion;
     let jump = std::mem::take(&mut intent.jump);
     player.previous = before.pos;
@@ -145,6 +147,10 @@ fn move_player(
 
             let feet = motion.feet();
             if feet.y < sea - LOST_DEPTH {
+                // The tide may have covered it since.
+                if player.safe_feet.y < sea - WADE_DEPTH {
+                    player.safe_feet = Vec3::from(area.spawn.pos) + Vec3::Y * 0.1;
+                }
                 *motion = Motion::standing_at(player.safe_feet + Vec3::Y * 0.05);
                 player.previous = motion.pos;
             } else if motion.ground.is_some() && feet.y > sea {

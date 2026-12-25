@@ -292,7 +292,7 @@ fn landing(space: &SpatialQuery, me: Entity, boat: &Boat, level: f32, look: Vec3
             let from = boat.place.with_y(level + 2.0) + out * (rim + more);
             let Some(hit) = space.cast_ray(from, Dir3::NEG_Y, 2.35, true, &filter) else { continue };
             let feet = from - Vec3::Y * hit.distance;
-            if hit.normal.y < 0.75 || feet.y > level + 1.45 {
+            if hit.normal.y < 0.75 || feet.y > level + 1.75 {
                 continue;
             }
             let cost = more - 0.8 * out.dot(look) + if feet.y < level { 0.6 } else { 0.0 };
@@ -486,7 +486,7 @@ fn ride(
         // Left alone, it drifts about on its rope.
         let slack = 1.0 - boat.ready;
         let sway = Vec3::new((t * 0.31).sin() * 0.05, 0.0, (t * 0.23 + 1.0).sin() * 0.06) * slack;
-        at.translation = boat.place + sway + Vec3::Y * boat.lean.x;
+        at.translation = boat.place + sway + Vec3::Y * (boat.lean.x + sea.tide.height);
         at.rotation = way * Quat::from_euler(EulerRot::YXZ, (t * 0.19).sin() * 0.03 * slack, boat.lean.y, boat.lean.z);
         if mine {
             player.pos = at.transform_point(SEATED_EYE) - Vec3::Y * (EYE_HEIGHT - HALF_HEIGHT);

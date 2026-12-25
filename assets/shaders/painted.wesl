@@ -385,7 +385,7 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
     }
 
     // The tide leaves everything near it dark and shining.
-    let tide = surface.kind.z + 0.24 + mid * 0.10 + broad * 0.08;
+    let tide = surface.kind.z + air.sky[1].w + 0.24 + mid * 0.10 + broad * 0.08;
     let wet = 1.0 - smoothstep(-0.05, 0.10, p.y - tide);
     c = mix(c, mix(surface.wet.rgb, c * 0.45, max(rocky, stony)), wet);
     rough = mix(rough, 0.72, wet);
@@ -499,7 +499,7 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
         }
     }
     // Light bent by the waves dances over whatever lies under shallow water.
-    let under = surface.kind.z - p.y;
+    let under = surface.kind.z + air.sky[0].w - p.y;
     if under > 0.0 && under < 3.0 {
         let t = globals.time;
         let w = p.xz * 1.9 + vec2<f32>(noise2(p.xz * 0.9 + t * 0.21), noise2(p.xz * 0.9 - t * 0.17 + 9.0)) * 0.9;
@@ -846,7 +846,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let aged = clamp(0.30 + pbr.N.y * 0.35 + (luck2 - 0.5) * 0.5, 0.0, 0.9);
             c = mix(c, vec3<f32>(1.05, 1.0, 0.95) * (grey * 1.15 + 0.010), aged);
             // Whatever stands in the sea is dark and green below the tide mark.
-            let tide = 1.0 - smoothstep(0.10, 0.42, p.y - surface.kind.z + noise2(p.xz * 5.0) * 0.08);
+            let tide = 1.0 - smoothstep(0.38, 0.72, p.y - surface.kind.z + noise2(p.xz * 5.0) * 0.08);
             c = mix(c, vec3<f32>(0.030, 0.038, 0.024) * (0.7 + luck * 0.6), tide * 0.8);
             wet_shine = tide * 0.4;
             pbr.material.base_color = vec4<f32>(c, 1.0);

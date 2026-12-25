@@ -9,7 +9,7 @@ import super::air::{air, sky_at, through_air, noise2, fbm2, walls2};
 struct Ocean {
     deep: vec4<f32>,
     shallow: vec4<f32>,
-    foam: vec4<f32>,
+    foam: vec4<f32>,   // w how high the tide stands
     vesper: vec4<f32>, // xyz towards the smaller moon
 }
 
@@ -41,8 +41,10 @@ fn vertex(raw: Vertex) -> VertexOutput {
     out.world_normal = vec3<f32>(0.0, 1.0, 0.0);
     out.color = v.color;
     let p = out.world_position.xz;
-    // Swell dies away in the shallows.
-    out.world_position.y += swell(p, globals.time) * 0.14 * smoothstep(0.0, 4.0, v.color.r * 9.0 - 1.0) - 0.01 + swash(p, v.color.r * 9.0 - 1.0);
+    // Swell dies away in the shallows. The mesh knows the depth at the middle
+    // of the tide, up to a metre above it.
+    let deep = v.color.r * 9.0 - 1.0 + ocean.foam.w;
+    out.world_position.y += swell(p, globals.time) * 0.14 * smoothstep(0.0, 4.0, deep) - 0.01 + swash(p, deep) + ocean.foam.w;
     out.position = position_world_to_clip(out.world_position.xyz);
     @if(VERTEX_UVS_A)
     out.uv = v.uv;
@@ -83,10 +85,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let mirror = sky_at(normalize(vec3<f32>(R.x, abs(R.y) + 0.02, R.z)));
 
     // How much water is really over the sand here, swash and all.
-    let still = in.color.r * 9.0 - 1.0;
+    let still = in.color.r * 9.0 - 1.0 + ocean.foam.w;
     let sheet = still + swash(p.xz, still) - 0.012 * (noise2(p.xz * 1.6) + 1.0) - 0.007 * (noise2(p.xz * 5.0) + 1.0);
     let depth = max(sheet, 0.0);
-    let shore = (in.color.g - 0.25) * 40.0;
+    // The beach falls about a metre in five.
+    let shore = (in.color.g - 0.25) * 40.0 + ocean.foam.w * 5.0;
     let body = mix(ocean.shallow.rgb, ocean.deep.rgb, smoothstep(0.1, 3.5, depth)) * air.hour.y;
     var color = mix(body, mirror, fresnel);
 
