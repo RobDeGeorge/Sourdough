@@ -339,7 +339,7 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>, joins: Joins) -
         // pixel can show it is soft.
         let blur = 0.004 + from_eye * 0.0012;
         let rag = (noise2(p.xz * 31.0) * 0.010 + noise2(p.xz * 74.0) * 0.006) * beside;
-        bare = 1.0 - smoothstep(-blur, blur, joins.at.x + rag - 0.006);
+        bare = 1.0 - smoothstep(-blur, blur, joins.at.x + rag * 0.8);
         worn = bare * smoothstep(-0.03 - blur, 0.03 + blur, joins.at.y + rag * 2.5);
         rocky = bare * smoothstep(-blur * 2.0, blur * 2.0, joins.at.z + rag);
         turf_shade = 0.40 * here * bare * smoothstep(-0.09, 0.0, joins.at.x);

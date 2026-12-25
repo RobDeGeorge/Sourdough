@@ -74,6 +74,7 @@ fn shape(
     let stones = shaped.stones();
     let (points, faces_from) = (shaped.points.len(), shaped.faces_from);
     let lips = shaped.lips.clone();
+    let edge = lips.len();
     let fine = meshes.add(shaped.mesh());
     commands.entity(part).insert((Mesh3d(fine), Shaped { lips, faces_from }));
 
@@ -93,7 +94,7 @@ fn shape(
             VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, 34.0) },
         ));
     }
-    info!("edges: ground {before} points, now {points}; {pebbled} in loose stones; {} ms", began.elapsed().as_millis());
+    info!("edges: ground {before} points, now {points}; {pebbled} in loose stones, {} pieces of lip; {} ms", edge, began.elapsed().as_millis());
 }
 
 fn hash2(p: Vec2) -> f32 {
@@ -165,8 +166,10 @@ impl Point {
         let mid = fbm2(p * 0.55 + 31.0);
         let edge = mid * 0.30 + noise2(p * 3.1) * 0.10;
         let path = (1.0 - self.paint.x - self.paint.y - self.paint.z).clamp(0.0, 1.0);
+        // Neither turf nor sand stays on a wall.
+        let wall = 0.6 * smoothstep(0.78, 0.60, self.up.y);
         // Judged against what the path leaves, or turf would show along it on the beach.
-        let over = Vec3::new(self.paint.x / (1.0 - path).max(0.05) + edge - 0.5, path + edge * 0.8 - 0.475, self.paint.z + edge * 0.9 - 0.48);
+        let over = Vec3::new(self.paint.x / (1.0 - path).max(0.05) + edge - 0.5, path + edge * 0.8 - 0.475, self.paint.z + wall + edge * 0.9 - 0.48);
         // Long banks where the waves drop them, and fewer higher up.
         let above = self.at.y - sea;
         let heaped = noise2(p * 0.085 + 4.0) * 0.8 + noise2(p * 0.42) * 0.30 + mid * 0.12;
@@ -220,7 +223,7 @@ fn measure(points: &mut [Point], tris: &[[u32; 3]], sea: f32) {
         p.rock = far.z;
         p.shingle = shingle;
         // Turf is whatever none of the others has taken. It ends in tongues.
-        p.turf = -far.x.max(far.y).max(far.z) + noise2(p.at.xz() * 4.7 + 3.0) * 0.045;
+        p.turf = -far.x.max(far.y).max(far.z) + noise2(p.at.xz() * 4.7 + 3.0) * 0.055 + noise2(p.at.xz() * 9.1 + 8.0) * 0.030;
     }
 }
 
@@ -394,18 +397,23 @@ struct Shape {
 /// How far the ground stands out here, in metres.
 fn rise(p: &Point, turf: bool) -> f32 {
     let shingle = p.shingle.max(0.0) * (1.0 - smoothstep(-0.1, 0.1, p.path));
-    // Wind has filled in the foot of the step here and there.
-    let drift = 0.030 * smoothstep(0.35, 0.8, humps(p.at, 1.3, 5.0)) * smoothstep(-0.45, 0.0, p.turf);
+    // Along a good part of the shore wind has filled in the foot of the step,
+    // and the grass stands in sand; elsewhere it is cut clean.
+    let sandy = smoothstep(0.02, 0.15, p.paint.x);
+    let buried = sandy * smoothstep(0.42, 0.62, humps(p.at, 1.7, 5.0));
+    let drift = 0.055 * buried * smoothstep(-0.55, 0.0, p.turf);
     // Sand lies up against whatever it cannot get past.
     let bank = 0.045 * smoothstep(-0.45, 0.0, p.rock) * (0.35 + 0.65 * humps(p.at, 0.9, 11.0));
     // Feet push it up along both sides of a path and wear down the middle.
-    let kicked = 0.028 * (-(p.path + 0.10).powi(2) / 0.012).exp() * humps(p.at, 0.5, 23.0);
+    let kicked = 0.034 * (-(p.path + 0.10).powi(2) / 0.012).exp() * humps(p.at, 0.5, 23.0);
     let foot = drift.max(bank).max(kicked) - 0.014 * smoothstep(0.0, 0.25, p.path);
     if turf {
-        let proud = 0.045 + 0.055 * humps(p.at, 1.1, 41.0) + 0.012 * humps(p.at, 0.25, 43.0);
+        let proud = 0.030 + 0.070 * humps(p.at, 1.1, 41.0) + 0.018 * humps(p.at, 0.25, 43.0);
+        // Only a thin mat clings to steep rock.
+        let proud = (proud * smoothstep(0.35, 0.85, p.up.y).max(0.3)).lerp(foot + 0.008, buried);
         // It rounds over at the lip, and further in sinks back to where it was.
         let back = 1.0 - smoothstep(0.15, 1.5, p.turf);
-        return (proud * (0.80 + 0.20 * smoothstep(0.0, 0.08, p.turf)) + foot * 0.5) * back;
+        return proud * (0.80 + 0.20 * smoothstep(0.0, 0.08, p.turf)) * back;
     }
     let heap = shingle * (0.030 + 0.055 * humps(p.at, 0.8, 53.0));
     // Rock comes up out of the ground in lumps, but lets turf lie over it.
@@ -475,6 +483,11 @@ impl Shape {
             }
         }
         self.faces_from = self.tris.len();
+        for [p, q] in border {
+            for [foot, _] in [p, q] {
+                self.points[*foot as usize].turf = -0.02;
+            }
+        }
         let mut rows: HashMap<u32, [u32; 2]> = default();
         for [p, q] in border {
             let sides = [p, q].map(|[foot, lip]| {
@@ -503,6 +516,7 @@ impl Shape {
                     lip.at += way * hang;
                     lip.up = (lip.up + way * 0.45).normalize_or(Vec3::Y);
                     lip.shingle = 0.0;
+                    lip.turf = 0.03;
                     self.points.extend([belly, root]);
                     [self.points.len() as u32 - 2, self.points.len() as u32 - 1]
                 });
@@ -528,27 +542,28 @@ impl Shape {
     fn stones(&self) -> HashMap<(i32, i32), Heap> {
         let mut heaps: HashMap<(i32, i32), Heap> = default();
         for (n, (p, turf)) in self.points.iter().zip(&self.is_turf).enumerate() {
-            if *turf || p.shingle < 0.0 || p.turf > 0.0 || p.up.y < 0.55 {
+            if *turf || p.shingle < 0.0 || p.turf > 0.0 || p.up.y < 0.72 {
                 continue;
             }
             let n = n as u32 * 16;
             let r = |i: u32| pseudo_rand(n.wrapping_add(i));
             let gathers = smoothstep(0.30, 0.75, humps(p.at, 0.8, 83.0));
             let under_rock = 0.75 * smoothstep(-0.5, -0.02, p.rock) * (1.0 - smoothstep(0.0, 0.08, p.rock)) * (0.25 + 0.75 * gathers);
-            let strayed = 0.55 * smoothstep(0.02, 0.2, p.shingle) * (1.0 - smoothstep(0.45, 0.8, p.shingle)) * (1.0 - smoothstep(-0.3, 0.0, p.rock));
-            let beside_path = 0.50 * (-(p.path + 0.03).powi(2) / 0.02).exp() * (0.2 + 0.8 * gathers);
+            let strayed = 0.40 * smoothstep(0.02, 0.2, p.shingle) * (1.0 - smoothstep(0.45, 0.8, p.shingle)) * (1.0 - smoothstep(-0.3, 0.0, p.rock));
+            let beside_path = 0.30 * (-(p.path + 0.03).powi(2) / 0.02).exp() * (0.2 + 0.8 * gathers);
             // In the lee of the lip.
             let lee = 0.10 * smoothstep(-0.25, 0.0, p.turf) * gathers;
             if r(0) > under_rock.max(strayed).max(beside_path).max(lee) {
                 continue;
             }
             // Many small ones, few big ones.
-            let size = (0.007 + if under_rock > 0.1 { 0.050 } else { 0.024 } * r(1).powi(4) + 0.012 * r(2)) * 1.2;
+            let biggest = if under_rock > 0.1 { 0.045 } else if strayed > beside_path { 0.026 } else { 0.018 };
+            let size = 0.007 + 0.010 * r(2) + biggest * r(1).powi(5);
             let round = if under_rock > strayed.max(beside_path) { 0.35 } else { 0.9 };
             let at = p.at + Vec3::new(r(3) - 0.5, 0.0, r(4) - 0.5) * 0.09;
             let key = ((at.x / PATCH).floor() as i32, (at.z / PATCH).floor() as i32);
             let middle = Vec3::new(key.0 as f32 + 0.5, 0.0, key.1 as f32 + 0.5) * PATCH;
-            heaps.entry(key).or_default().stone(at - middle, p.up, size, round, p.paint.w, n + 8);
+            heaps.entry(key).or_default().stone(at - middle, p.up, size, round, p.paint.w.max(0.75), n + 8);
         }
         heaps
     }
@@ -589,16 +604,16 @@ impl Heap {
         ];
         let r = |i: u32| pseudo_rand(seed.wrapping_mul(53).wrapping_add(i));
         let turn = Quat::from_rotation_arc(Vec3::Y, up) * Quat::from_euler(EulerRot::YXZ, r(0) * 6.283, (r(1) - 0.5) * 0.7, (r(2) - 0.5) * 0.7);
-        let shape = Vec3::new(1.0, 0.45 + 0.30 * r(3), 0.62 + 0.30 * r(4)) * size;
+        let shape = Vec3::new(1.0, 0.34 + 0.34 * r(3), 0.62 + 0.30 * r(4)) * size;
         let first = self.positions.len() as u32;
         for (i, c) in CORNERS.iter().enumerate() {
             let out = Vec3::from(*c).normalize();
-            let push = 1.0 + (r(5 + i as u32) - 0.5) * (1.0 - round) * 0.9;
+            let push = 1.0 + (r(5 + i as u32) - 0.5) * (1.0 - round) * 1.1;
             let spot = turn * (out * push * shape);
-            self.positions.push((at + spot + up * shape.y * 0.45).to_array());
+            self.positions.push((at + spot + up * shape.y * 0.25).to_array());
             self.normals.push((turn * (out / shape).normalize_or(Vec3::Y)).to_array());
             // No moss on them. Darker underneath.
-            self.colors.push([0.0, 0.0, 1.0, open * (0.62 + 0.38 * out.y)]);
+            self.colors.push([0.0, 0.0, 1.0, open * (0.78 + 0.22 * out.y)]);
         }
         self.indices.extend(SIDES.iter().flatten().map(|i| first + i));
     }
@@ -656,7 +671,7 @@ mod tests {
         for ((a, b), n) in sides {
             let [p, q] = [a, b].map(|i| shape.points[i as usize]);
             let rim = |p: &Point| p.at.x < 0.1 || p.at.z < 0.1 || p.at.x > 19.9 || p.at.z > 19.9;
-            let foot = |p: &Point| p.turf == 0.0 || p.shingle == -1.0;
+            let foot = |p: &Point| p.turf == -0.02 || p.shingle == -1.0;
             assert!(n == 2 || n == 1 && (rim(&p) && rim(&q) || foot(&p) && foot(&q)), "{n} at {} {}", p.at, q.at);
         }
         // Seen from above, the ground still covers what it did, once.

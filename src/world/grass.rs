@@ -188,13 +188,13 @@ impl Patch {
     /// A few blades at the lip of the turf, leaning out over the edge.
     fn fringe(&mut self, root: Vec3, out: Vec3, seed: u32) {
         let r = |i: u32| pseudo_rand(seed.wrapping_mul(41).wrapping_add(i));
-        for blade in 0..1 + (r(0) * 4.0) as u32 {
+        for blade in 0..3 + (r(0) * 4.0) as u32 {
             let k = 1 + blade * 8;
             let along = Vec3::new(-out.z, 0.0, out.x);
             let way = (out + along * (r(k) - 0.5) * 1.8).xz().normalize_or(LEEWARD);
-            let from = 0.35 + 0.75 * r(k + 1);
-            self.blade(root + along * (r(k + 2) - 0.5) * 0.09 - out * 0.03 * r(k + 3), Vec3::Y, Blade {
-                long: 0.07 + 0.15 * r(k + 4) * r(k + 4),
+            let from = 0.15 + 0.95 * r(k + 1);
+            self.blade(root + along * (r(k + 2) - 0.5) * 0.12 - out * (0.06 * r(k + 3) - 0.012), Vec3::Y, Blade {
+                long: 0.09 + 0.20 * r(k + 4) * r(k + 4),
                 wide: 0.0036 + 0.0040 * r(k + 5),
                 way,
                 from,
@@ -311,6 +311,17 @@ fn grow_on(mesh: &Mesh, shaped: &Shaped) -> (Patches<Patch>, Plots) {
         let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(at[tri[k]]));
         let inside = (joins[tri[0]][0] + joins[tri[1]][0] + joins[tri[2]][0]) / 3.0;
         if inside < 0.0 {
+            // Marram goes ahead of the turf, out into the sand.
+            let (size, up) = ((b - a).cross(c - a).length() * 0.5, Vec3::from(normals[tri[0]]));
+            let heart = (a + b + c) / 3.0;
+            let sand = 1.0 - (hard[tri[0]] + grass[tri[0]]).min(1.0);
+            let many = 5.0 * smooth_in(inside * 0.4 + 0.6) * ((patchy(heart.x / 1.7, heart.z / 1.7, 37) - 0.30) * 2.4).clamp(0.0, 1.0) * (sand * 6.0).min(1.0);
+            let s = (n as u32).wrapping_mul(64).wrapping_add(5 << 28);
+            if pseudo_rand(s) < size * many {
+                let key = ((heart.x / PATCH).floor() as i32, (heart.z / PATCH).floor() as i32, false);
+                let middle = Vec3::new(key.0 as f32 + 0.5, 0.0, key.1 as f32 + 0.5) * PATCH;
+                patches.entry(key).or_default().tussock(heart - middle, up, up, s, 0.25 + 0.55 * pseudo_rand(s + 1));
+            }
             continue;
         }
         let cover = ((grass[tri[0]] + grass[tri[1]] + grass[tri[2]]) / 3.0).max(0.45);
