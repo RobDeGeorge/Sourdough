@@ -141,13 +141,29 @@ try {
   }
   await picture('4-across-the-cove');
 
+  await run(`import('./mindtide.js').then((g) => g.mindtide_send(JSON.stringify(
+    { type: 'teleport', pos: [-0.8, 2.8, -13], target: [0.6, 0.4, -14] })))`);
+  await sleep(600);
+  await key('Tab', 60);
+  await sleep(700);
+  await picture('5-boat');
+  await key('KeyE', 80);
+  await sleep(700);
+  const aboard = await seen('hud');
+  check('E takes the oars', aboard.mode === 'Row', aboard.mode);
+  await key('KeyW', 7000);
+  await picture('6-rowing');
+  const rowed = await seen('hud');
+  const far = Math.hypot(rowed.pos[0] - aboard.pos[0], rowed.pos[2] - aboard.pos[2]);
+  check('W rows', rowed.mode === 'Row' && far > 4, `${far.toFixed(1)} m`);
+
   await run(`import('./mindtide.js').then((g) => g.mindtide_send('{"type":"return_to_spawn"}'))`);
   await sleep(800);
   const back = await seen('hud');
   check('returns to the start', back.mode === 'Walk' && Math.abs(back.pos[2] - start[2]) < 0.5);
 
   // Through the pause menu to the other area, and back.
-  for (const [area, name] of [['workshop', '5-workshop'], ['twinmoon_cove', '6-back-in-the-cove']]) {
+  for (const [area, name] of [['workshop', '7-workshop'], ['twinmoon_cove', '8-back-in-the-cove']]) {
     await run(`window.__seen.ready = null`);
     await run(`import('./mindtide.js').then((g) => g.mindtide_send('${JSON.stringify({ type: 'travel', area })}'))`);
     const from = Date.now();
