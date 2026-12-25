@@ -80,6 +80,8 @@ pub enum Kind {
     Drift,
     /// Low plants and straw: `herbs.rs`.
     Herb,
+    /// Slates above, bare boards underneath.
+    Roof,
 }
 
 impl PaintedLight {
@@ -100,6 +102,7 @@ impl PaintedLight {
             Kind::Coals => (11.0, 0.0),
             Kind::Drift => (12.0, 0.0),
             Kind::Herb => (13.0, look.wind),
+            Kind::Roof => (14.0, 0.0),
         };
         let c = |v: [f32; 3]| Vec3::from(v).extend(1.0);
         Self {
@@ -180,6 +183,7 @@ fn paint_scene(
                 n if n.starts_with("Leaf") => Kind::Leaf,
                 "PBR_LighthouseStucco" => Kind::Whitewash,
                 "PBR_StoneSlates" => Kind::Laid,
+                "Roof_SlateShingle" => Kind::Roof,
                 "PBR_DockPlanks" | "PBR_DarkTimber" => Kind::Wood,
                 "Emissive_WindowInterior" => Kind::Room,
                 _ => Kind::Plain,

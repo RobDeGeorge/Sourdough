@@ -9,7 +9,7 @@ import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
 import super::air::{air, sky_light, window_light, sky_at, through_air, unsteady, hash2, noise2, fbm2, walls2};
 
 struct Surface {
-    kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark, 10 burning wood, 11 coals, 12 driftwood, 13 low plants. y: sway in metres. z: water level. w: 1 for the glass of lamps lit at dusk
+    kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark, 10 burning wood, 11 coals, 12 driftwood, 13 low plants, 14 a slate roof. y: sway in metres. z: water level. w: 1 for the glass of lamps lit at dusk
     sand: vec4<f32>,
     wet: vec4<f32>,
     grass: vec4<f32>,
@@ -203,8 +203,8 @@ fn straws(p: vec2<f32>) -> f32 {
     let turn = hash2(cell + 2.7) * 3.1416;
     let along = off.x * cos(turn) + off.y * sin(turn);
     let across = off.y * cos(turn) - off.x * sin(turn) + along * along * (hash2(cell + 4.1) - 0.5) * 1.2;
-    let wide = 0.10 * (1.0 - smoothstep(0.25, 0.48, abs(along)));
-    return (1.0 - smoothstep(wide * 0.4, wide + 0.05, abs(across))) * (1.0 - smoothstep(0.38, 0.49, length(off))) * (hash2(cell + 8.3) * 2.4 - 0.9);
+    let wide = 0.045 * (1.0 - smoothstep(0.20, 0.48, abs(along)));
+    return (1.0 - smoothstep(wide * 0.4, wide + 0.025, abs(across))) * (1.0 - smoothstep(0.38, 0.49, length(off))) * (hash2(cell + 8.3) * 2.4 - 0.9);
 }
 
 // `pseudo_rand` in src/world/mod.rs.
@@ -264,8 +264,14 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
     if beside > 0.0 && weights.g > 0.3 {
         thatch = straws(p.xz * 13.0) + straws(vec2<f32>(p.x * 0.8 - p.z * 0.6, p.x * 0.6 + p.z * 0.8) * 17.0 + 5.3)
             + straws(vec2<f32>(p.x * 0.5 + p.z * 0.87, p.z * 0.5 - p.x * 0.87) * 22.0 + 11.9) + noise2(p.xz * 9.0) * 0.5 - 0.2;
+        thatch += straws(vec2<f32>(p.x * 0.3 + p.z * 0.95, p.z * 0.3 - p.x * 0.95) * 9.0 + 31.0) + straws(vec2<f32>(p.x * 0.95 + p.z * 0.3, p.z * 0.95 - p.x * 0.3) * 29.0 + 47.0);
+        // Dark mould and moss under it all, showing through where it is thin.
+        let thin = smoothstep(-0.15, 0.45, noise2(p.xz * 3.7 + 8.0) * 0.6 + noise2(p.xz * 16.0) * 0.4 + noise2(p.xz * 43.0) * 0.25);
+        c = mix(c, mix(vec3<f32>(0.050, 0.044, 0.026), vec3<f32>(0.036, 0.058, 0.020), smoothstep(-0.2, 0.3, noise2(p.xz * 5.1))), thin * 0.38 * beside);
+        // Dead ones are straw, live ones green.
+        c = mix(c, vec3<f32>(0.255, 0.215, 0.115), smoothstep(0.35, 1.4, thatch) * 0.55 * beside);
     }
-    c *= 1.0 + thatch * 0.17 * beside;
+    c *= 1.0 + thatch * 0.20 * beside;
     // Under a mat of chickweed: deep shade with lower leaves in it. Past where
     // the plants are drawn (`vertex` above) the ground stands in for the mat.
     // Nothing is planted on steep faces: `grow_on` in grass.rs.
@@ -672,8 +678,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         c = mix(c, vec3<f32>(0.36, 0.30, 0.25), streak * 0.30);
         c *= 1.0 - b.x * 0.22 * seen;
         // Paint lost here and there, down to the stone.
-        let worn = smoothstep(0.34, 0.42, noise2(q * 1.9 + 11.0) + noise2(q * 7.0) * 0.28) * seen;
-        c = mix(c, vec3<f32>(0.27, 0.235, 0.21) * (0.8 + b.y * 0.4), worn * 0.7);
+        // It flakes from the joints outward, in ragged scales.
+        let peel = noise2(q * 1.3 + 11.0) * 0.55 + noise2(q * 5.3) * 0.30 + noise2(q * 14.0) * 0.26 + noise2(q * 37.0) * 0.12 + b.x * 0.18;
+        let worn = smoothstep(0.50, 0.53, peel) * seen;
+        let curl = smoothstep(0.42, 0.50, peel) * (1.0 - worn) * seen;
+        c = mix(c, vec3<f32>(0.30, 0.265, 0.235) * (0.8 + b.y * 0.4 + noise2(q * 26.0) * 0.18), worn * 0.72);
+        c *= 1.0 + curl * 0.06;
+        // Grime: fine runs from every ledge, and a hazy skin all over.
+        let runs = smoothstep(0.1, 0.7, noise2(vec2<f32>(turn * 13.0, p.y * 0.7)) + noise2(vec2<f32>(turn * 31.0, p.y * 1.6)) * 0.5);
+        c *= 1.0 - runs * 0.13 * seen + noise2(q * 19.0) * 0.035 * seen;
         pbr.material.base_color = vec4<f32>(c, 1.0);
         pbr.material.perceptual_roughness = 0.9;
         pbr.material.reflectance = vec3<f32>(0.25);
@@ -757,6 +770,57 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
     }
 
+    if surface.kind.x == 14.0 {
+        let facet = facet_of(p, pbr.N);
+        let up = select(facet, -facet, dot(facet, pbr.N) < 0.0);
+        let dist = distance(p, view.world_position.xyz);
+        let near = 1.0 - smoothstep(9.0, 30.0, dist);
+        // Down the slope, and along the eaves.
+        let fall = normalize(up.xz + vec2<f32>(0.0001, 0.0));
+        let steep = sqrt(max(1.0 - up.y * up.y, 0.0));
+        let v = dot(p.xz, fall) * abs(up.y) - p.y * steep;
+        let u = dot(p.xz, vec2<f32>(-fall.y, fall.x));
+        if up.y > 0.4 {
+            let high = 0.19;
+            // No slater's line is dead straight, and old slates slip.
+            let s0 = v / high + noise2(vec2<f32>(u * 0.7, v * 0.5)) * 0.10;
+            let at = u / 0.21 + hash2(vec2<f32>(floor(s0), 4.0)) * 0.3 + floor(s0) * 0.5;
+            let slip = hash2(vec2<f32>(floor(at), floor(s0) + 0.5));
+            let s = s0 + slip * 0.10 + step(0.95, slip) * 0.22 + noise2(vec2<f32>(u * 23.0, v * 3.0)) * 0.035;
+            let row = floor(s);
+            let x = u / 0.21 + hash2(vec2<f32>(row, 4.0)) * 0.3 + row * 0.5;
+            let own = hash2(vec2<f32>(floor(x) * 1.3 + 2.0, row * 1.7));
+            let below = fract(s) * high; // metres below the edge of the slate above
+            let side = min(fract(x), 1.0 - fract(x)) * 0.21;
+            let gap = 1.0 - smoothstep(0.0015, 0.006, side);
+            let shade = exp(-below / 0.012);
+            let split = noise2(vec2<f32>(u * 9.0 + own * 40.0, v * 55.0)) * 0.6 + noise2(vec2<f32>(u * 60.0, v * 21.0)) * 0.4;
+            var c = mix(vec3<f32>(0.092, 0.100, 0.118), vec3<f32>(0.158, 0.140, 0.148), hash2(vec2<f32>(own * 91.0, 3.0))) * (0.72 + 0.60 * own);
+            c *= 1.0 + split * 0.24 * near;
+            // Lichen likes the old ones, and moss the joints.
+            let blot = smoothstep(0.30, 0.55, noise2(vec2<f32>(u, v) * 13.0) * 0.8 + noise2(vec2<f32>(u, v) * 37.0) * 0.5 + own * 0.25 - 0.22);
+            c = mix(c, mix(vec3<f32>(0.255, 0.250, 0.200), vec3<f32>(0.30, 0.20, 0.07), step(0.88, own)), blot * 0.45);
+            let moss = smoothstep(0.15, 0.6, noise2(vec2<f32>(u, v) * 1.7 + 3.0) + (shade + gap) * 0.35);
+            c = mix(c, vec3<f32>(0.045, 0.062, 0.024), moss * 0.55 * max(shade, max(gap, 0.22)));
+            c *= 1.0 - max(shade * 0.72, gap * 0.70) * mix(0.35, 1.0, near);
+            pbr.material.base_color = vec4<f32>(frosted(c, p, up, 0.5), 1.0);
+            pbr.material.perceptual_roughness = 0.62 + 0.2 * own;
+            pbr.material.reflectance = vec3<f32>(0.35);
+            // Each lies at its own small angle.
+            let tilt = (vec3<f32>(own, hash2(vec2<f32>(own * 17.0, 1.0)), hash2(vec2<f32>(own * 31.0, 2.0))) - 0.5) * 0.13;
+            pbr.N = bumped(normalize(pbr.N + tilt), p, near * split * 0.0012);
+        } else {
+            // Boards on the underside, and the edge.
+            let plank = u / 0.16;
+            let own = hash2(vec2<f32>(floor(plank), 7.0));
+            let line = 1.0 - smoothstep(0.004, 0.014, min(fract(plank), 1.0 - fract(plank)) * 0.16);
+            let grain = noise2(vec2<f32>(u * 90.0, v * 3.0 + own * 9.0)) + noise2(vec2<f32>(u * 31.0, v * 1.1)) * 0.7;
+            pbr.material.base_color = vec4<f32>(vec3<f32>(0.120, 0.090, 0.068) * (0.75 + 0.5 * own) * (1.0 + grain * 0.2 * near) * (1.0 - line * 0.7), 1.0);
+            pbr.material.perceptual_roughness = 0.9;
+            pbr.material.reflectance = vec3<f32>(0.2);
+        }
+    }
+
     if surface.kind.x == 10.0 || surface.kind.x == 11.0 {
         // Wood in a fire: charred into scales, with embers breathing between.
         // Laid on from whichever side the face looks, so it never smears.
@@ -812,21 +876,30 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         @if(VERTEX_UVS_A) {
             let dist = distance(p, view.world_position.xyz);
             let seen = 1.0 - smoothstep(10.0, 30.0, dist);
-            let q = vec2<f32>(in.uv.x * 7.5, in.uv.y * 3.4) + vec2<f32>(noise2(in.uv * 5.0), noise2(in.uv * 5.0 + 7.0)) * 0.55;
-            let furrow = 1.0 - smoothstep(0.02, 0.24, walls2(q));
+            // Plates are ragged, and each is a pile of thinner flakes.
+            let torn = vec2<f32>(noise2(in.uv * 21.0), noise2(in.uv * 21.0 + 7.0)) * 0.30 + vec2<f32>(noise2(in.uv * 57.0), noise2(in.uv * 57.0 + 3.0)) * 0.13;
+            let q = vec2<f32>(in.uv.x * 11.0, in.uv.y * 4.4) + vec2<f32>(noise2(in.uv * 5.0), noise2(in.uv * 5.0 + 7.0)) * 0.55 + torn;
+            let furrow = (1.0 - smoothstep(0.0, 0.10 + 0.24 * smoothstep(-0.4, 0.5, noise2(in.uv * 6.0 + 2.0)), walls2(q)));
+            let scale = walls2(q * 2.7 + 5.0 + torn);
+            let ply = 1.0 - smoothstep(0.0, 0.07, scale);
             let flake = noise2(vec2<f32>(in.uv.x * 26.0, in.uv.y * 60.0)) + noise2(in.uv * 90.0) * 0.5;
             let tone = noise2(floor(q) * 3.1 + 0.5) * 0.25;
             var stout = 0.6;
             @if(VERTEX_COLORS)
             stout = in.color.r;
-            var c = mix(vec3<f32>(0.205, 0.120, 0.080), vec3<f32>(0.165, 0.128, 0.108), smoothstep(0.25, 0.8, stout));
+            var c = mix(vec3<f32>(0.190, 0.120, 0.082), vec3<f32>(0.158, 0.130, 0.112), smoothstep(0.15, 0.6, stout));
+            // Weathered grey outside, red where a flake has come away.
+            let fresh = hash2(floor(q * 2.7 + 5.0 + torn) + 3.0);
+            c = mix(c, vec3<f32>(0.200, 0.108, 0.064), step(0.86, fresh) * 0.35 * seen);
+            c = mix(c, vec3<f32>(0.185, 0.178, 0.168), smoothstep(0.0, 0.5, noise2(in.uv * 3.1 + 11.0)) * 0.45);
+            c *= 1.0 - ply * 0.38 * seen;
             c *= 1.0 + tone * seen + flake * 0.13 * seen;
             c = mix(c, vec3<f32>(0.030, 0.021, 0.019), furrow * 0.85 * mix(0.35, 1.0, seen));
             pbr.material.base_color = vec4<f32>(c, 1.0);
             pbr.material.perceptual_roughness = 0.95;
             pbr.material.reflectance = vec3<f32>(0.15);
             let near = 1.0 - smoothstep(4.0, 14.0, dist);
-            pbr.N = bumped(pbr.N, p, near * (flake * 0.0015 - furrow * 0.012));
+            pbr.N = bumped(pbr.N, p, near * (flake * 0.0013 - furrow * 0.009 - ply * 0.0025));
         }
     }
     if surface.kind.x == 8.0 {
