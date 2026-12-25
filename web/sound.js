@@ -60,7 +60,8 @@ export function start() {
   meter.fftSize = 2048;
   const limit = ctx.createDynamicsCompressor();
   limit.threshold.value = -14; limit.ratio.value = 5;
-  chain(out, limit, meter, ctx.destination);
+  // Below this, small speakers only rattle.
+  chain(out, filter('highpass', 48), limit, meter, ctx.destination);
   setVolume(volume);
 
   noise = buffer(3, (d) => { for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; });
@@ -78,14 +79,19 @@ export function start() {
 
   // Surf: a low body that never stops, and waves that break and hiss away.
   const sea = bed('sea');
-  chain(loop(pink, 0.6), filter('lowpass', 260), gain(0.55), sea);
+  chain(loop(pink, 0.6), filter('highpass', 90), filter('lowpass', 420), gain(0.5), sea);
   const wash = gain(0.1), bright = filter('lowpass', 900);
-  chain(loop(pink), bright, wash, sea);
+  chain(loop(pink), filter('highpass', 160), bright, wash, sea);
+  // Foam: every breaker hisses, and the sand goes on drinking after it.
+  const foam = gain(0.012);
+  chain(loop(noise, 0.9), filter('bandpass', 4600, 0.45), foam, sea);
   const wave = () => {
     const t = ctx.currentTime, big = rand(0.5, 1), rise = rand(1.3, 2.1);
     wash.gain.setTargetAtTime(0.75 * big, t, rise * 0.45);
     bright.frequency.setTargetAtTime(1500 + 2200 * big, t, rise * 0.5);
-    wash.gain.setTargetAtTime(0.07, t + rise, 1.5);
+    foam.gain.setTargetAtTime(0.13 * big, t + rise * 0.35, rise * 0.3);
+    foam.gain.setTargetAtTime(0.012, t + rise * 1.5, 1.9);
+    wash.gain.setTargetAtTime(0.10, t + rise, 1.5);
     bright.frequency.setTargetAtTime(700, t + rise, 1.1);
     setTimeout(wave, rand(5600, 9200)); // about as often as the swash on the sand
   };
@@ -101,14 +107,22 @@ export function start() {
   chain(loop(noise), filter('bandpass', 5200, 0.6), gain(0.05), bed('grass'));
 
   const field = bed('crickets');
-  for (let i = 0; i < 9; i++) cricket(field);
+  for (let i = 0; i < 7; i++) cricket(field);
+  // Behind them the ones too many and too far to count: a high soft pulse.
+  for (const [f, beat, side] of [[6900, 3.4, -0.5], [7900, 3.05, 0.45]]) {
+    const v = gain(0.016), pulse = ctx.createOscillator(), depth = gain(0.013), pan = ctx.createStereoPanner();
+    pan.pan.value = side; pulse.frequency.value = beat; pulse.start();
+    chain(pulse, depth, v.gain);
+    chain(loop(noise), filter('bandpass', f, 7), v, pan, field);
+    wander(pulse.frequency, beat * 0.96, beat * 1.04, 4);
+  }
 
   // Fire: a soft roar and wood that cracks when it feels like it.
   const fire = bed('fire');
   const roar = gain(0.5);
-  chain(loop(pink, 0.7), filter('lowpass', 210), roar, fire);
+  chain(loop(pink, 0.7), filter('highpass', 110), filter('lowpass', 420), roar, fire);
   wander(roar.gain, 0.3, 0.7, 0.5);
-  chain(loop(noise), filter('highpass', 3800), gain(0.010), fire);
+  chain(loop(noise), filter('bandpass', 3200, 0.4), gain(0.022), fire);
   const crack = () => {
     const near = beds.fire.level;
     if (near > 0.01 && ctx.state === 'running') {
@@ -126,7 +140,7 @@ let steps = 0; // when a foot last fell
 function cricket(to) {
   const pan = ctx.createStereoPanner(), dim = gain(rand(0.25, 1));
   pan.pan.value = rand(-0.9, 0.9);
-  const pitch = rand(3900, 4700), pulse = rand(0.030, 0.042), shy = rand(0.5, 4);
+  const pitch = rand(4100, 5600), pulse = rand(0.030, 0.042), shy = rand(0.5, 4);
   const near = dim.gain.value > 0.7;
   chain(dim, pan, to);
   const sing = () => {
@@ -167,9 +181,9 @@ function setBed(name, level, pan = 0) {
 
 export function air({ sea, sea_pan, fire, fire_pan, wind, grass, crickets }) {
   if (!ctx) return;
-  setBed('sea', 0.10 + 0.60 * sea, sea_pan * sea);
+  setBed('sea', 0.14 + 0.92 * sea, sea_pan * sea);
   setBed('crickets', crickets * 0.8);
-  setBed('fire', fire * 0.75, fire_pan);
+  setBed('fire', fire * 1.05, fire_pan);
   setBed('wind', Math.min(wind, 1) * 0.30);
   setBed('grass', grass * wind * 0.35);
 }
@@ -204,43 +218,51 @@ function ring(to, { from, till = from, length, gain: g, delay = 0 }) {
   o.stop(t + length + 0.02);
 }
 
-// A throat: a buzzy tone that leaps up, holds and falls, through a beak.
+// A throat: a buzzy tone that leaps up at once and slides down slowly, brightest
+// two or three times above its own note. Shaped after a herring gull (XC707075).
 function cry(to, f, long, g, delay) {
   const t = ctx.currentTime + delay;
-  const o = ctx.createOscillator(), shake = ctx.createOscillator(), depth = gain(f * 0.02);
-  const v = gain(0), beak = filter('bandpass', f * 1.9, 1.1);
+  const o = ctx.createOscillator(), shake = ctx.createOscillator(), depth = gain(f * 0.012);
+  const v = gain(0), low = filter('highpass', f * 1.2, 0.5), beak = filter('peaking', f * 2.3, 1.2), top = filter('peaking', f * 3.4, 1.5);
+  beak.gain.value = 13; top.gain.value = 8;
   o.type = 'sawtooth';
-  o.frequency.setValueAtTime(f * 0.62, t);
-  o.frequency.exponentialRampToValueAtTime(f, t + long * 0.22);
-  o.frequency.setValueAtTime(f, t + long * 0.45);
-  o.frequency.exponentialRampToValueAtTime(f * 0.66, t + long);
+  o.frequency.setValueAtTime(f * 0.72, t);
+  o.frequency.exponentialRampToValueAtTime(f * 1.12, t + 0.035);
+  o.frequency.exponentialRampToValueAtTime(f * 0.95, t + long * 0.35);
+  o.frequency.exponentialRampToValueAtTime(f * 0.80, t + long);
   shake.frequency.value = rand(26, 38);
   chain(shake, depth, o.frequency);
   v.gain.setValueAtTime(0, t);
-  v.gain.linearRampToValueAtTime(g, t + long * 0.15);
-  v.gain.setValueAtTime(g, t + long * 0.5);
+  v.gain.linearRampToValueAtTime(g, t + 0.03);
+  v.gain.linearRampToValueAtTime(g * 0.7, t + long * 0.75);
   v.gain.exponentialRampToValueAtTime(0.0001, t + long);
-  chain(o, beak, filter('lowpass', 4200), v, to);
+  chain(o, low, beak, top, filter('lowpass', 7000), v, to);
+  // Breath in it: no throat is a clean note.
+  burst(to, { type: 'bandpass', from: f * 2.4, till: f * 1.8, q: 1.2, length: long, gain: g * 0.35, attack: 0.02, delay });
   o.start(t); shake.start(t);
   o.stop(t + long + 0.02); shake.stop(t + long + 0.02);
 }
 
 const makes = {
+  // A heel, then the toe a moment later: one thud is not a foot.
   step_sand: (to) => {
-    burst(to, { type: 'bandpass', from: rand(700, 1000), till: 380, q: 0.6, length: 0.13, gain: 0.5, attack: 0.018 });
-    burst(to, { type: 'highpass', from: 3200, length: 0.09, gain: 0.05, attack: 0.03, delay: 0.03 });
+    const toe = rand(0.09, 0.13);
+    burst(to, { type: 'bandpass', from: rand(900, 1400), till: 500, q: 0.7, length: 0.08, gain: rand(0.35, 0.5), attack: 0.015 });
+    burst(to, { type: 'bandpass', from: rand(1700, 2500), till: 1100, q: 0.6, length: 0.12, gain: rand(0.2, 0.34), attack: 0.035, delay: toe });
   },
   step_grass: (to) => {
-    burst(to, { type: 'bandpass', from: rand(2400, 3400), till: 1500, q: 0.5, length: 0.15, gain: 0.22, attack: 0.03 });
+    burst(to, { type: 'bandpass', from: rand(2400, 3400), till: 1500, q: 0.5, length: 0.09, gain: rand(0.12, 0.2), attack: 0.03 });
+    burst(to, { type: 'bandpass', from: rand(2800, 4200), till: 1900, q: 0.5, length: 0.13, gain: rand(0.14, 0.24), attack: 0.04, delay: rand(0.08, 0.12) });
     burst(to, { from: 260, till: 110, length: 0.08, gain: 0.45 });
   },
   step_dirt: (to) => {
     burst(to, { from: rand(380, 520), till: 130, length: 0.09, gain: 0.7 });
-    burst(to, { type: 'bandpass', from: 2300, q: 1, length: 0.04, gain: 0.12, delay: 0.012 });
+    burst(to, { type: 'bandpass', from: rand(1700, 2600), q: 0.8, length: 0.07, gain: rand(0.12, 0.22), attack: 0.012, delay: rand(0.08, 0.12) });
   },
   step_stone: (to) => {
     burst(to, { type: 'bandpass', from: rand(1500, 2100), till: 700, q: 1.2, length: 0.045, gain: 0.55 });
     burst(to, { from: 330, till: 120, length: 0.06, gain: 0.5 });
+    burst(to, { type: 'bandpass', from: rand(2200, 3200), till: 1500, q: 0.9, length: 0.05, gain: rand(0.12, 0.22), attack: 0.01, delay: rand(0.08, 0.12) });
   },
   step_wood: (to) => {
     const f = rand(92, 124);
@@ -284,8 +306,8 @@ const makes = {
     let when = 0;
     for (let i = 0; i < calls; i++) {
       const long = laugh ? rand(0.16, 0.22) : rand(0.38, 0.6);
-      const f = pitch * (laugh ? 1250 - i * 45 : 1080);
-      cry(to, f, long, (laugh ? 0.20 : 0.26) * (1 - i / (calls * 1.6)), when);
+      const f = pitch * (laugh ? 1420 - i * 40 : 1330);
+      cry(to, f, long, (laugh ? 0.10 : 0.13) * (1 - i / (calls * 1.6)), when);
       when += long + (laugh ? rand(0.05, 0.09) : rand(0.25, 0.5));
     }
   },

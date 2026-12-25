@@ -4,7 +4,7 @@
 
 use avian3d::prelude::*;
 use bevy::asset::RenderAssetUsages;
-use bevy::camera::visibility::NoFrustumCulling;
+use bevy::camera::visibility::{NoAutoAabb, NoFrustumCulling};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 
@@ -117,7 +117,7 @@ fn hatch(
     flock.mesh = meshes.add(posed(&[]));
     commands.spawn((
         InArea,
-        NoFrustumCulling,
+        (NoFrustumCulling, NoAutoAabb),
         Mesh3d(flock.mesh.clone()),
         MeshMaterial3d(painted.add(Painted {
             base: StandardMaterial {

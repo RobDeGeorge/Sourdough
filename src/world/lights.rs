@@ -1,7 +1,7 @@
 //! Light in an area: moonlight, afterglow, lanterns, embers and the beacon.
 
 use bevy::camera::visibility::RenderLayers;
-use bevy::light::{CascadeShadowConfigBuilder, GlobalAmbientLight, NotShadowCaster};
+use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, GlobalAmbientLight, NotShadowCaster};
 use bevy::camera::primitives::Aabb;
 use bevy::prelude::*;
 
@@ -10,7 +10,7 @@ use super::hanging::OfLamp;
 use super::beam::{BeamMaterial, beam_mesh};
 use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
-use crate::state::AppState;
+use crate::state::{AppState, Ease};
 
 /// WebGL2 allows one directional light and one shadow cascade. Asking for more
 /// is not an error there: the extras silently disappear. So ask for less.
@@ -41,7 +41,7 @@ impl Plugin for LightsPlugin {
             (setup_sky_light, setup_lanterns, setup_beacon),
         )
         .add_systems(OnEnter(AppState::Playing), gather_round)
-        .add_systems(Update, (flicker, turn_beacon));
+        .add_systems(Update, (flicker, turn_beacon, ease_moon));
     }
 }
 
@@ -57,14 +57,10 @@ fn setup_sky_light(mut commands: Commands, area: Res<CurrentArea>) {
             first_cascade_far_bound: 14.0,
             ..default()
         }
+        .build()
     } else {
         // One cascade has to cover everything: keep it near, where it shows.
-        CascadeShadowConfigBuilder {
-            num_cascades: 1,
-            minimum_distance: 0.1,
-            maximum_distance: 45.0,
-            ..default()
-        }
+        moon_shadows(MOON_SHADOWS[0])
     };
     let [r, g, b] = area.def.look.moonlight;
     commands.spawn((
@@ -76,7 +72,7 @@ fn setup_sky_light(mut commands: Commands, area: Res<CurrentArea>) {
             shadow_maps_enabled: true,
             ..default()
         },
-        shadows.build(),
+        shadows,
         Transform::from_translation(moonlight * 70.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 
@@ -179,6 +175,27 @@ fn setup_beacon(
     }
 }
 
+/// How far off the moon's shadows are drawn in the browser.
+const MOON_SHADOWS: [f32; 2] = [45.0, 20.0];
+
+fn moon_shadows(far: f32) -> CascadeShadowConfig {
+    CascadeShadowConfigBuilder { num_cascades: 1, minimum_distance: 0.1, maximum_distance: far, ..default() }.build()
+}
+
+fn ease_moon(mut commands: Commands, ease: Res<Ease>, mut moons: Query<(Entity, Ref<DirectionalLight>)>) {
+    for (moon, light) in &mut moons {
+        if FULL_LIGHTING || !(ease.is_changed() || light.is_added()) {
+            continue;
+        }
+        let shaded = ease.0 < 3;
+        commands
+            .entity(moon)
+            .entry::<DirectionalLight>()
+            .and_modify(move |mut l| l.shadow_maps_enabled = shaded);
+        commands.entity(moon).insert(moon_shadows(MOON_SHADOWS[(ease.0 >= 2) as usize]));
+    }
+}
+
 /// Drawing a fire's shadows means drawing the world around it six more times,
 /// so only do it for somebody near enough to see them. `lamp_light` in
 /// painted.wesl knows this number too.
@@ -187,6 +204,7 @@ const SHADOWS_WITHIN: f32 = 13.0;
 fn flicker(
     time: Res<Time>,
     blaze: Res<super::Blaze>,
+    ease: Res<Ease>,
     eye: Query<&Transform, (With<PlayerCamera>, Without<Flicker>)>,
     mut lights: Query<(&mut PointLight, &mut Transform, &Flicker)>,
 ) {
@@ -202,8 +220,9 @@ fn flicker(
             // From here painted.wesl lights it, from what was worked out before.
             light.intensity = 0.0;
         }
-        if light.shadow_maps_enabled != near {
-            light.shadow_maps_enabled = near;
+        let shaded = near && ease.0 == 0;
+        if light.shadow_maps_enabled != shaded {
+            light.shadow_maps_enabled = shaded;
         }
         if f.dance > 0.0 {
             let sway = Vec3::new(

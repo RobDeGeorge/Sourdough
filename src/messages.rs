@@ -22,6 +22,8 @@ pub enum ToGame {
         spawn: Option<String>,
     },
     ToggleMode,
+    /// Leave out dear things, 0 to 3: see `Ease` in `state.rs`.
+    Ease { level: u8 },
     Bookmark,
     Settings {
         sensitivity: Option<f32>,

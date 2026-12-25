@@ -2,6 +2,8 @@
 
 use bevy::prelude::*;
 
+use crate::messages::ToGame;
+
 #[derive(States, Default, Debug, Clone, PartialEq, Eq, Hash)]
 pub enum AppState {
     /// Reading the area description.
@@ -18,10 +20,25 @@ pub enum AppState {
 #[derive(Resource, Default)]
 pub struct PanelOpen(pub bool);
 
+/// How much to leave out so that a slow machine keeps up. The page measures and
+/// decides; whoever draws something dear looks here.
+///
+/// 1: only the moon casts shadows. 2: and only close by. 3: nothing does.
+#[derive(Resource, Default)]
+pub struct Ease(pub u8);
+
+fn take_it_easy(mut asked: MessageReader<ToGame>, mut ease: ResMut<Ease>) {
+    for ask in asked.read() {
+        if let ToGame::Ease { level } = ask {
+            ease.0 = (*level).min(3);
+        }
+    }
+}
+
 pub struct StatePlugin;
 
 impl Plugin for StatePlugin {
     fn build(&self, app: &mut App) {
-        app.init_state::<AppState>().init_resource::<PanelOpen>();
+        app.init_state::<AppState>().init_resource::<PanelOpen>().init_resource::<Ease>().add_systems(PreUpdate, take_it_easy);
     }
 }

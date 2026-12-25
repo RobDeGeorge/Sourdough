@@ -33,6 +33,8 @@ area and drives the web build in a real browser. Look at the pictures in
 | `src/world/air.rs` | sky colour, haze and lamp glow, shared by all shaders (`air.wesl`) |
 | `src/world/water.rs`, `ripples.rs` | the sea; a wave simulation around the player |
 | `src/world/smoke.rs`, `fire.rs`, `wind.rs` | smoke, sparks, spray, flames, and the wind that moves them |
+| `src/world/merge.rs` | small fixed things drawn as one |
+| `src/world/lights.rs` | moon, camp fire, beacon; lamps that stay put are lit in `painted.wesl` |
 | `src/world/loose.rs` | things to push, carry, throw and float |
 | `src/world/boat.rs` | the boat you can row |
 | `src/world/burning.rs` | wood on the camp fire: catches, flares, crumbles |
@@ -67,8 +69,12 @@ area and drives the web build in a real browser. Look at the pictures in
 - Sky and glow meshes need `NotShadowCaster`, or they put the world in shadow.
 - The browser is WebGL2: one directional light, one shadow cascade, no compute.
   Extra lights vanish with only a warning. See `FULL_LIGHTING` in `lights.rs`.
-- The page draws less sharply when frames run late (`--sharp` in `web/index.html`; `?sharp=0.6` sets it by hand).
-- The browser has room for 17 lights in view: see `light_grid` in `camera.rs`.
+- Lamps that stay put have their shadows worked out at export (`blender/lib/reach.py`). Move a lamp or a wall, export again.
+- When frames run late the page draws less sharply, or leaves out shadows (`Ease` in `src/state.rs`). `?sharp=0.6` and `?ease=2` set them by hand.
+- Export rounds the numbers in `scene.glb` (`blender/lib/slim.py`), and `scripts/mt` puts a `.gz` beside big files for the server to send.
+- The page asks again for files the server fails to send: `window.fetch` in `web/index.html`.
+- Sounds were shaped by comparing pictures of them with real recordings. Nobody has judged them by ear yet.
+- 16 lamps to an area: `MAX_LAMPS` in `air.rs`.
 - Changed where you can walk? Add or update a leg in `tests/routes/`.
 - `blender/areas/<id>.blend` is the master for an area. Edit it by hand, then
   `scripts/mt export <id>`. Never edit `layout.json` or `scene.glb`.

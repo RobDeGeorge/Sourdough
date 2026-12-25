@@ -13,6 +13,7 @@ mod grass;
 mod hearing;
 mod lights;
 mod loose;
+mod merge;
 mod painted;
 mod birds;
 pub mod hand_lamp;
@@ -41,6 +42,7 @@ impl Plugin for WorldPlugin {
             hearing::HearingPlugin,
             lights::LightsPlugin,
             loose::LoosePlugin,
+            merge::MergePlugin,
             painted::PaintedPlugin,
             ripples::RipplesPlugin,
             sky::SkyPlugin,

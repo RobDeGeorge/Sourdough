@@ -11,6 +11,7 @@ use bevy::prelude::*;
 
 use super::air::Air;
 use super::hanging::OfLamp;
+use super::merge::Together;
 use super::hearing::heard;
 use super::lights::LAMPLIT;
 use super::loose::Loose;
@@ -20,7 +21,7 @@ use super::water::{OceanMaterial, Sea};
 use crate::area::CurrentArea;
 use crate::messages::ToUi;
 use crate::player::PlayerCamera;
-use crate::state::AppState;
+use crate::state::{AppState, Ease};
 
 /// How near a lit wick has to come to another flame to catch.
 const CATCHES: f32 = 0.9;
@@ -161,14 +162,15 @@ const ROUND_THE_LAMP: f32 = 3.5;
 fn cast(
     mut commands: Commands,
     time: Res<Time>,
+    ease: Res<Ease>,
     eye: Single<&Transform, With<PlayerCamera>>,
     lamps: Query<(&HandLamp, &Transform)>,
     mut lights: Query<(&mut PointLight, Option<&RidesOn>)>,
-    things: Query<(Entity, &GlobalTransform, &Aabb, Option<&RenderLayers>), (With<Mesh3d>, Without<NotShadowCaster>)>,
+    things: Query<(Entity, &GlobalTransform, &Aabb, Option<&RenderLayers>, Has<Together>), (With<Mesh3d>, Without<NotShadowCaster>)>,
     parents: Query<&ChildOf>,
     mut wait: Local<f32>,
 ) {
-    let mut taken = lights.iter().any(|(l, on)| on.is_none() && l.shadow_maps_enabled);
+    let mut taken = ease.0 > 0 || lights.iter().any(|(l, on)| on.is_none() && l.shadow_maps_enabled);
     let mut casting = None;
     for (mut light, on) in &mut lights {
         let Some((on, (lamp, at))) = on.and_then(|on| Some((on.0, lamps.get(on.0).ok()?))) else { continue };
@@ -189,9 +191,9 @@ fn cast(
         return;
     }
     *wait = 0.3;
-    for (thing, at, bounds, layers) in &things {
+    for (thing, at, bounds, layers, together) in &things {
         let size = at.radius_vec3a(bounds.half_extents);
-        let near = size < 8.0
+        let near = (size < 8.0 || together)
             && at.transform_point(bounds.center.into()).distance(wick) - size < ROUND_THE_LAMP
             // Not its own frame: that would put its own light out.
             && !parents.iter_ancestors(thing).any(|p| p == own);

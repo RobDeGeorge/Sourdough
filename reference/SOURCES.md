@@ -4,10 +4,6 @@ For looking at, not for use in the world.
 
 | file | title | by | licence |
 |---|---|---|---|
-| `boulders/01.jpg` | [Boulders Beach, Cape Town (3).jpg](https://commons.wikimedia.org/wiki/File:Boulders_Beach,_Cape_Town_(3).jpg) | Liridon | CC BY-SA 4.0 |
-| `boulders/02.jpg` | [Simon’s Town (ZA), Boulders Beach, Penguin Colony -- 20](https://commons.wikimedia.org/wiki/File:Simon%E2%80%99s_Town_(ZA),_Boulders_Beach,_Penguin_Colony_--_2024_--_3408.jpg) | Dietmar Rabich | CC BY-SA 4.0 |
-| `boulders/03.jpg` | [Simon’s Town (ZA), Boulders Beach, Penguin Colony -- 20](https://commons.wikimedia.org/wiki/File:Simon%E2%80%99s_Town_(ZA),_Boulders_Beach,_Penguin_Colony_--_2024_--_3410.jpg) | Dietmar Rabich | CC BY-SA 4.0 |
-| `boulders/04.jpg` | [Penguins at Boulders Beach 04.jpg](https://commons.wikimedia.org/wiki/File:Penguins_at_Boulders_Beach_04.jpg) | Satdeep Gill | CC BY-SA 4.0 |
 | `lighthouse/01.jpg` | [2019-07-20-Dingle Lighthouse-0673.jpg](https://commons.wikimedia.org/wiki/File:2019-07-20-Dingle_Lighthouse-0673.jpg) | Superbass | CC BY-SA 4.0 |
 | `lighthouse/02.jpg` | [Belle Tout lighthouse March 2017.jpg](https://commons.wikimedia.org/wiki/File:Belle_Tout_lighthouse_March_2017.jpg) | Arild Vågen | CC BY-SA 4.0 |
 | `lighthouse/03.jpg` | [Landsort lighthouse 2012b.jpg](https://commons.wikimedia.org/wiki/File:Landsort_lighthouse_2012b.jpg) | ArildV | CC BY-SA 3.0 |

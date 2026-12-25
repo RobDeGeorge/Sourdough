@@ -3,7 +3,7 @@
 
 use avian3d::prelude::*;
 use bevy::asset::RenderAssetUsages;
-use bevy::camera::visibility::NoFrustumCulling;
+use bevy::camera::visibility::{NoAutoAabb, NoFrustumCulling};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
@@ -149,7 +149,7 @@ fn clear_air(
     commands.spawn((
         InArea,
         NotShadowCaster,
-        NoFrustumCulling,
+        (NoFrustumCulling, NoAutoAabb),
         Mesh3d(air.mesh.clone()),
         MeshMaterial3d(materials.add(SmokeMaterial { unused: Vec4::ZERO })),
         Transform::default(),
@@ -270,13 +270,13 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, mut air: ResMut<Airborne>) {
     air.bits.drain(..extra);
 }
 
-/// Smoke goes round walls and under eaves. Each puff looks every third frame.
+/// Smoke goes round walls and under eaves. Each puff looks every sixth frame.
 fn deflect(mut air: ResMut<Airborne>, space: SpatialQuery) {
     air.frame = air.frame.wrapping_add(1);
-    let turn = air.frame % 3;
+    let turn = air.frame % 6;
     let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
     for b in &mut air.bits {
-        if b.kind != Kind::Smoke || b.seed % 3 != turn || b.age < 0.4 {
+        if b.kind != Kind::Smoke || b.seed % 6 != turn || b.age < 0.4 {
             continue;
         }
         let Some(near) = space.project_point(b.pos, false, &filter) else { continue };
@@ -288,7 +288,7 @@ fn deflect(mut air: ResMut<Airborne>, space: SpatialQuery) {
             continue;
         }
         let out = if near.is_inside { -away } else { away }.normalize_or(Vec3::Y);
-        b.pos += out * (room - gap).min(0.12);
+        b.pos += out * (room - gap).min(0.22);
         let into = b.vel.dot(out).min(0.0);
         b.vel -= out * into;
     }

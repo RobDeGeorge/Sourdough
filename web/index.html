@@ -386,28 +386,63 @@
       }
     };
 
-    // Keep it moving on slow machines: when frames run late for a few seconds,
-    // draw a little less sharply. ?sharp=0.6 sets it by hand.
+    // Keep it moving on slow machines. When frames run late, draw less sharply;
+    // where that does not help, the picture is not what is slow, so go back to
+    // sharp and leave out shadows instead (Ease in src/state.rs). After a good
+    // spell, try one step back up. ?sharp=0.6 and ?ease=2 set them by hand.
     const stage = document.getElementById('stage');
-    const chosenSharp = parseFloat(new URLSearchParams(location.search).get('sharp'));
-    let sharp = chosenSharp > 0 ? Math.min(1, Math.max(0.3, chosenSharp)) : 1;
-    stage.style.setProperty('--sharp', sharp);
-    if (!(chosenSharp > 0)) {
-      let since = 0, frames = 0, late = 0;
+    const asked = new URLSearchParams(location.search);
+    const chosenSharp = parseFloat(asked.get('sharp')), chosenEase = parseInt(asked.get('ease'), 10);
+    const pace = { sharp: chosenSharp > 0 ? Math.min(1, Math.max(0.3, chosenSharp)) : 1, ease: chosenEase > 0 ? Math.min(3, chosenEase) : 0, fps: 0 };
+    window.mindtidePace = pace;
+    let tellEase = () => {};
+    const setPace = (sharp, ease) => {
+      pace.sharp = sharp;
+      stage.style.setProperty('--sharp', sharp);
+      if (ease !== pace.ease) { pace.ease = ease; tellEase(); }
+    };
+    stage.style.setProperty('--sharp', pace.sharp);
+    if (!(chosenSharp > 0) && !(chosenEase >= 0)) {
+      const SLOW = 42, GOOD = 57;
+      let since = 0, frames = 0, late = 0, good = 0, patience = 13, climbed = false, settled = 0;
+      let tried = null;       // the sharpness before the last cut, and how fast it was
+      let pixelsHelp = true;  // until a cut shows otherwise
       const watch = (now) => {
         requestAnimationFrame(watch);
-        if (loader.dataset.hidden !== '1' || document.hidden) { since = 0; return; }
-        if (!since) { since = now; frames = late = 0; return; }
+        if (loader.dataset.hidden !== '1' || document.hidden) { since = settled = 0; return; }
+        // The browser is still speeding the program up for the first seconds.
+        settled ||= now;
+        if (now - settled < 7000) return;
+        if (!since) { since = now; frames = late = good = 0; return; }
         // A long gap is a hidden tab or a door between areas, not a slow machine.
         if (now - since > 2500) { since = 0; return; }
         frames++;
         if (now - since < 1500) return;
-        late = frames / ((now - since) / 1000) < 42 ? late + 1 : 0;
+        const fps = pace.fps = frames / ((now - since) / 1000);
         since = now; frames = 0;
-        if (late >= 2 && sharp > 0.5) {
-          sharp = Math.max(0.5, sharp * 0.82);
-          late = -1;
-          stage.style.setProperty('--sharp', sharp);
+        late = fps < SLOW ? late + 1 : 0;
+        good = fps > GOOD ? good + 1 : 0;
+        if (late >= 2) {
+          late = 0;
+          if (tried && fps < tried.fps * 1.08) {
+            pixelsHelp = false;
+            setPace(tried.sharp, Math.min(3, pace.ease + 1));
+            tried = null;
+          } else if (pixelsHelp && pace.sharp > 0.5) {
+            tried = { sharp: pace.sharp, fps };
+            setPace(Math.max(0.5, pace.sharp * 0.82), pace.ease);
+          } else if (pace.ease < 3) {
+            setPace(pace.sharp, pace.ease + 1);
+          } else if (pace.sharp > 0.5) {
+            setPace(Math.max(0.5, pace.sharp * 0.82), 3);
+          }
+          // Going back up was a mistake: wait longer before the next try.
+          if (climbed && patience < 400) patience *= 2;
+          climbed = false;
+        } else if (good >= patience && (pace.ease || pace.sharp < 1)) {
+          good = 0; tried = null; climbed = pixelsHelp = true;
+          if (pace.ease) setPace(pace.sharp, pace.ease - 1);
+          else setPace(Math.min(1, pace.sharp / 0.82), 0);
         }
       };
       requestAnimationFrame(watch);
@@ -447,12 +482,13 @@
       if (game) game.mindtide_send(JSON.stringify(obj));
       else unsent.push(obj);
     }
+    tellEase = () => sendCmd({ type: 'ease', level: pace.ease });
 
     const onGameEvent = {
       air: (e) => sound.air(e),
       sound: (e) => sound.play(e),
       arriving: (e) => arriveAt(e.area),
-      ready: (e) => enterArea(e),
+      ready: (e) => { tellEase(); enterArea(e); },
       failed: (e) => showFailure(e.message),
       hud: (e) => updateHud(e),
       hands: (e) => { held.hands = e.state; showHands(); },
