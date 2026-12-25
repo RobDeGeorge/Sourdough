@@ -99,7 +99,7 @@ def sea_mesh(name, land, keep=None):
     return me
 
 
-def woods_mesh(name, spots):
+def woods_mesh(name, spots, seed=3):
     """Far trees: a leaning trunk and a ragged crown each, seen through haze."""
     bm = bmesh.new()
     bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.0)
@@ -107,24 +107,60 @@ def woods_mesh(name, spots):
     faces = np.array([[v.index for v in f.verts] for f in bm.faces])
     bm.free()
     P, F, C, total = [], [], [], 0
-    dark, light = np.array((0.026, 0.050, 0.036)), np.array((0.125, 0.155, 0.064))
-    rng = np.random.default_rng(3)
+    dark, light = np.array((0.026, 0.050, 0.036)), np.array((0.135, 0.165, 0.066))
+    bark = np.array((0.105, 0.070, 0.052))
+    rng = np.random.default_rng(seed)
+
+    def limb(a, b, wide, narrow, sides=3):
+        """A tapering stick from a to b."""
+        nonlocal total
+        ring = np.array([(np.cos(t), np.sin(t), 0) for t in np.linspace(0, 2 * np.pi, sides, endpoint=False)])
+        P.extend([a + ring * wide, b + ring * narrow])
+        C.append(np.tile(bark, (2 * sides, 1)))
+        F.append(np.array([t for k in range(sides) for t in ((k, (k + 1) % sides, (k + 1) % sides + sides), (k, (k + 1) % sides + sides, k + sides))]) + total)
+        total += 2 * sides
+
     for x, y, z, tall, luck in spots:
-        lean = 0.10 + 0.16 * luck
-        for i in range(5):
-            at = np.array([x + tall * (lean + rng.uniform(-0.24, 0.28) * (1.1 - 0.16 * i)), y + tall * rng.uniform(-0.25, 0.25) * (1.1 - 0.16 * i), z + tall * (0.62 + 0.085 * i)])
-            r = tall * rng.uniform(0.13, 0.22) * (1.1 - 0.08 * i)
-            P.append(at + ball * (r, r, r * 0.62) * rng.uniform(0.45, 1.45, (12, 1)))
-            C.append(dark + (light - dark) * np.clip(0.25 + ball[:, 2:] * 0.40 + 0.09 * i + (luck - 0.5) * 0.2, 0, 1))
+        # The same shore pines as close by: a crooked trunk under broken shelves
+        # of needles. Fewer strokes the further off they stand.
+        near = np.hypot(x, y) < 100
+        lean = np.array([0.08 + 0.20 * luck, rng.uniform(-0.08, 0.08), 0.0]) * tall
+        root = np.array([x, y, z - 0.5])
+        knee = np.array([x, y, z + tall * 0.42]) + lean * 0.35 + rng.uniform(-0.05, 0.05, 3) * tall
+        top = np.array([x, y, z + tall * 0.88]) + lean
+        w = tall * 0.030
+        limb(root, knee, w * 1.4, w, 5 if near else 3)
+        limb(knee, top, w, w * 0.4, 5 if near else 3)
+        shelves = 9 if near else 6
+        for i in range(shelves):
+            up = i / (shelves - 1)
+            t = i * 2.4 + luck * 6
+            reach = tall * (0.34 - 0.24 * up) * rng.uniform(0.7, 1.2)
+            stem = knee + (top - knee) * (0.25 + 0.75 * up)
+            at = stem + np.array([np.cos(t) * reach + 0.05 * tall, np.sin(t) * reach, tall * rng.uniform(0.0, 0.07)])
+            if near and i < shelves - 1:
+                limb(stem - (0, 0, 0.05 * tall), at, w * 0.45, w * 0.2)
+            r = tall * rng.uniform(0.11, 0.17) * (1.05 - 0.25 * up)
+            sun = 0.12 + 0.42 * up + (luck - 0.5) * 0.15
+            P.append(at + ball * (r, r, r * 0.42) * rng.uniform(0.55, 1.05, (12, 1)))
+            C.append(dark + (light - dark) * np.clip(sun + ball[:, 2:] * 0.25, 0, 0.8) * 0.75)
             F.append(faces + total)
             total += 12
-        w = tall * 0.028
-        base, top = np.array([x, y, z - 0.5]), np.array([x + tall * lean, y, z + tall * 0.72])
-        ring = np.array([(np.cos(a), np.sin(a), 0) for a in (0, 2.1, 4.2)])
-        P += [base + ring * w * 1.4, top + ring * w * 0.6]
-        C.append(np.tile((0.12, 0.085, 0.07), (6, 1)))
-        F.append(np.array([(k, (k + 1) % 3, (k + 1) % 3 + 3) for k in range(3)] + [(k, (k + 1) % 3 + 3, k + 3) for k in range(3)]) + total)
-        total += 6
+            # Ragged edges: shoots of needles standing out of each shelf.
+            n = 22 if near else 8
+            u, h = rng.uniform(0, 2 * np.pi, n), rng.uniform(-0.35, 1.0, n)
+            flat = np.sqrt(1 - h * h)
+            d = np.stack([flat * np.cos(u), flat * np.sin(u), h], -1)
+            foot = at + d * (r, r, r * 0.42) * rng.uniform(0.6, 0.95, (n, 1))
+            way = d * (1.0, 1.0, 0.45) + (0.12, 0.0, 0.42) + rng.uniform(-0.25, 0.25, (n, 3))
+            way *= r * rng.uniform(0.45, 0.85, (n, 1)) * (1.0 if near else 1.25)
+            side = np.cross(way, rng.normal(size=(n, 3)))
+            side *= r * (0.16 if near else 0.28) / np.maximum(np.linalg.norm(side, axis=1, keepdims=True), 1e-6)
+            P.append(np.stack([foot - side, foot + side, foot + way], 1).reshape(-1, 3))
+            tone = dark + (light - dark) * np.clip(sun + h[:, None] * 0.35 + rng.uniform(-0.12, 0.16, (n, 1)), 0, 1)
+            C.append((tone[:, None, :] * np.array([0.65, 0.65, 1.25])[None, :, None]).reshape(-1, 3))
+            F.append(np.arange(3 * n).reshape(-1, 3) + total)
+            total += 3 * n
     me = bpy.data.meshes.new(name)
     me.from_pydata(np.concatenate(P).tolist(), [], np.concatenate(F).tolist())
     me.shade_smooth()
@@ -177,7 +213,14 @@ def main():
     place("Ground_Far", mesh("Ground_Far", far, keep=reach > half - 2, rough=False), col, solid="none")
 
     if far.woods is not None and len(far.woods):
-        place("Woods_Far", woods_mesh("Woods_Far", far.woods), col, solid="none", material="Leaf_Far")
+        for o in [o for o in bpy.data.objects if o.name.startswith("Woods_")]:
+            bpy.data.objects.remove(o)
+        # In slices, so that only what you face is drawn.
+        slices = 10
+        which = ((np.arctan2(far.woods[:, 1], far.woods[:, 0]) / (2 * np.pi) + 0.5) * slices).astype(int) % slices
+        for i in range(slices):
+            if (which == i).any():
+                place(f"Woods_Far_{i}", woods_mesh(f"Woods_Far_{i}", far.woods[which == i], 3 + i), col, solid="none", material="Leaf_Far")
     if near.water is not None:
         place("Sea", sea_mesh("Sea", near), col, solid="none", material="Sea")
         place("Sea_Far", sea_mesh("Sea_Far", far, keep=reach > half - 2), col, solid="none", material="Sea")

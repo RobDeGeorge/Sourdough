@@ -4,6 +4,7 @@
 //! A material named "Land" is coloured from the amounts the land tool painted.
 //! Names starting "Leaf" move in the wind.
 
+use bevy::light::NotShadowCaster;
 use bevy::gltf::GltfMaterialName;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::platform::collections::HashMap;
@@ -200,6 +201,10 @@ fn paint_scene(
             .entity(part)
             .remove::<MeshMaterial3d<StandardMaterial>>()
             .insert(MeshMaterial3d(handle.clone()));
+        if name.is_some_and(|n| n.0 == "Leaf_Far") {
+            // Further off than any shadow is drawn.
+            commands.entity(part).insert(NotShadowCaster);
+        }
     }
     if let Some(land) = land {
         commands.insert_resource(LandPaint(land));
