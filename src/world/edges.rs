@@ -167,7 +167,7 @@ impl Point {
         let edge = mid * 0.30 + noise2(p * 3.1) * 0.10;
         let path = (1.0 - self.paint.x - self.paint.y - self.paint.z).clamp(0.0, 1.0);
         // Neither turf nor sand stays on a wall.
-        let wall = 0.6 * smoothstep(0.78, 0.60, self.up.y);
+        let wall = 0.6 * smoothstep(0.84, 0.66, self.up.y);
         // Judged against what the path leaves, or turf would show along it on the beach.
         let over = Vec3::new(self.paint.x / (1.0 - path).max(0.05) + edge - 0.5, path + edge * 0.8 - 0.475, self.paint.z + wall + edge * 0.9 - 0.48);
         // Long banks where the waves drop them, and fewer higher up.
@@ -223,7 +223,9 @@ fn measure(points: &mut [Point], tris: &[[u32; 3]], sea: f32) {
         p.rock = far.z;
         p.shingle = shingle;
         // Turf is whatever none of the others has taken. It ends in tongues.
-        p.turf = -far.x.max(far.y).max(far.z) + noise2(p.at.xz() * 4.7 + 3.0) * 0.055 + noise2(p.at.xz() * 9.1 + 8.0) * 0.030;
+        // Bites have been kicked out of it along a path.
+        let bitten = 0.09 * smoothstep(-0.7, 0.0, p.path) * smoothstep(0.1, 0.6, noise2(p.at.xz() * 2.3 + 60.0));
+        p.turf = -far.x.max(far.y).max(far.z) + noise2(p.at.xz() * 4.7 + 3.0) * 0.055 + noise2(p.at.xz() * 9.1 + 8.0) * 0.030 - bitten;
     }
 }
 
@@ -550,14 +552,14 @@ impl Shape {
             let gathers = smoothstep(0.30, 0.75, humps(p.at, 0.8, 83.0));
             let under_rock = 0.75 * smoothstep(-0.5, -0.02, p.rock) * (1.0 - smoothstep(0.0, 0.08, p.rock)) * (0.25 + 0.75 * gathers);
             let strayed = 0.40 * smoothstep(0.02, 0.2, p.shingle) * (1.0 - smoothstep(0.45, 0.8, p.shingle)) * (1.0 - smoothstep(-0.3, 0.0, p.rock));
-            let beside_path = 0.30 * (-(p.path + 0.03).powi(2) / 0.02).exp() * (0.2 + 0.8 * gathers);
+            let beside_path = 0.36 * (-(p.path + 0.03).powi(2) / 0.02).exp() * (0.2 + 0.8 * gathers);
             // In the lee of the lip.
             let lee = 0.10 * smoothstep(-0.25, 0.0, p.turf) * gathers;
             if r(0) > under_rock.max(strayed).max(beside_path).max(lee) {
                 continue;
             }
             // Many small ones, few big ones.
-            let biggest = if under_rock > 0.1 { 0.045 } else if strayed > beside_path { 0.026 } else { 0.018 };
+            let biggest = if under_rock > 0.1 { 0.045 } else if strayed > beside_path { 0.026 } else { 0.022 };
             let size = 0.007 + 0.010 * r(2) + biggest * r(1).powi(5);
             let round = if under_rock > strayed.max(beside_path) { 0.35 } else { 0.9 };
             let at = p.at + Vec3::new(r(3) - 0.5, 0.0, r(4) - 0.5) * 0.09;
