@@ -1,0 +1,117 @@
+//! Places to sit: empties with `kind = "seat"` in Blender. E sits down and
+//! gets up; so does walking off. Sitting is only ever looking.
+
+use bevy::prelude::*;
+
+use crate::area::CurrentArea;
+use crate::interaction::{Claimed, Noticing};
+use crate::messages::ToUi;
+use crate::player::motion::{HALF_HEIGHT, Motion};
+use crate::player::{EYE_HEIGHT, MoveMode, MoveSystems, PlayerIntent};
+use crate::state::AppState;
+
+/// Eyes above the seat.
+const SEATED: f32 = 0.74;
+const REACH: f32 = 1.15;
+/// Seconds to sit down or get up.
+const TAKES: f32 = 0.75;
+
+/// Where we are going, and where we stood.
+#[derive(Resource, Default)]
+struct Sitting {
+    stood: Vec3,
+    seat: Vec3,
+    /// 0 standing, 1 seated.
+    down: f32,
+    leaving: bool,
+    /// Looking round to face out, until the player looks for themself.
+    face: Option<Vec2>,
+}
+
+pub struct SeatsPlugin;
+
+impl Plugin for SeatsPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Sitting>()
+            .add_systems(Update, choose.before(Noticing).run_if(in_state(AppState::Playing)))
+            .add_systems(FixedUpdate, settle.after(MoveSystems).run_if(in_state(AppState::Playing)));
+    }
+}
+
+fn choose(
+    time: Res<Time>,
+    area: Res<CurrentArea>,
+    mut intent: ResMut<PlayerIntent>,
+    mut sitting: ResMut<Sitting>,
+    mut claimed: ResMut<Claimed>,
+    player: Single<(&Motion, &mut MoveMode)>,
+    mut ui: MessageWriter<ToUi>,
+    mut told: Local<Option<&'static str>>,
+) {
+    let (motion, mut mode) = player.into_inner();
+    let now = match *mode {
+        MoveMode::Sit => {
+            if sitting.down > 0.9 && (intent.interact || intent.jump || intent.travel.length() > 0.3) {
+                sitting.leaving = true;
+            }
+            if let Some(want) = sitting.face {
+                // Ease round to the view, wherever we came from.
+                let k = 1.0 - (-5.0 * time.delta_secs()).exp();
+                let turn = (want.x - intent.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+                intent.yaw += turn * k;
+                intent.pitch += (want.y - intent.pitch) * k;
+                if sitting.down >= 1.0 {
+                    sitting.face = None;
+                }
+            }
+            Some("seated")
+        }
+        MoveMode::Walk if motion.ground.is_some() => {
+            let feet = motion.feet();
+            let near = area
+                .layout
+                .seats
+                .iter()
+                .map(|s| {
+                    let (middle, out) = (Vec3::from(s.pos), Vec3::from(s.facing));
+                    let along = Vec3::new(-out.z, 0.0, out.x);
+                    let spot = middle + along * (feet - middle).dot(along).clamp(-s.wide * 0.5, s.wide * 0.5);
+                    (spot.with_y(0.0).distance(feet.with_y(0.0)), spot, out)
+                })
+                .filter(|(far, spot, _)| *far < REACH && (spot.y - feet.y).abs() < 0.9)
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            if let (true, Some((_, spot, out))) = (intent.interact, near) {
+                *mode = MoveMode::Sit;
+                *sitting = Sitting {
+                    stood: motion.pos,
+                    seat: spot + Vec3::Y * (SEATED - EYE_HEIGHT + HALF_HEIGHT),
+                    down: 0.0,
+                    leaving: false,
+                    face: Some(Vec2::new((-out.x).atan2(-out.z), -0.05)),
+                };
+            }
+            near.map(|_| "seat")
+        }
+        _ => None,
+    };
+    claimed.0 = now.is_some();
+    if *told != now {
+        *told = now;
+        ui.write(ToUi::Seat { state: now });
+    }
+}
+
+fn settle(time: Res<Time>, mut sitting: ResMut<Sitting>, player: Single<(&mut Motion, &mut MoveMode)>) {
+    let (mut motion, mut mode) = player.into_inner();
+    if *mode != MoveMode::Sit {
+        return;
+    }
+    let step = time.delta_secs() / TAKES;
+    sitting.down = (sitting.down + if sitting.leaving { -step } else { step }).clamp(0.0, 1.0);
+    let k = sitting.down * sitting.down * (3.0 - 2.0 * sitting.down);
+    motion.pos = sitting.stood.lerp(sitting.seat, k);
+    motion.vel = Vec3::ZERO;
+    if sitting.leaving && sitting.down <= 0.0 {
+        *mode = MoveMode::Walk;
+    }
+}

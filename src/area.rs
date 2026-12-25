@@ -136,6 +136,8 @@ pub struct Layout {
     #[serde(default)]
     pub hangs: Vec<String>,
     pub interactables: Vec<InteractableDef>,
+    #[serde(default)]
+    pub seats: Vec<SeatDef>,
     /// Objects that are not simply solid as drawn, by name.
     pub solids: HashMap<String, SolidDef>,
 }
@@ -164,6 +166,14 @@ pub struct LightDef {
     pub embers: u32,
     /// 0 is steady, 1 is a lantern flame.
     pub flicker: f32,
+}
+
+/// Somewhere to sit: the middle of the seat, which way it looks, how long it is.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct SeatDef {
+    pub pos: [f32; 3],
+    pub facing: [f32; 3],
+    pub wide: f32,
 }
 
 /// A lit window, which throws light out over whatever is in front of it.

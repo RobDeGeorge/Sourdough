@@ -19,7 +19,7 @@ from mathutils import Vector
 
 ROOT = Path(__file__).resolve().parent.parent
 AREAS = ROOT / "assets" / "areas"
-KINDS = {"spawn", "light", "beacon", "interact", "door"}
+KINDS = {"seat", "spawn", "light", "beacon", "interact", "door"}
 SHAPES = {"mesh", "hull", "trunk", "none", "loose", "boat"}
 PAINTED = {"PBR_DockPlanks", "PBR_DarkTimber", "PBR_LighthouseStucco", "PBR_StoneSlates"}
 MAX_BROWSER_LIGHTS = 17
@@ -81,7 +81,7 @@ def read_bounds(meshes):
 
 
 def read_things():
-    out = {"spawns": {}, "lights": [], "beacons": [], "interactables": []}
+    out = {"spawns": {}, "lights": [], "beacons": [], "interactables": [], "seats": []}
     for o in sorted(bpy.context.scene.objects, key=lambda o: o.name):
         kind = o.get("kind")
         if kind is None:
@@ -109,6 +109,10 @@ def read_things():
             })
         elif kind == "beacon":
             out["beacons"].append({"pos": game(at)})
+        elif kind == "seat":
+            facing = o.matrix_world.to_3x3() @ Vector((0, 1, 0))
+            facing.z = 0
+            out["seats"].append({"pos": game(at), "facing": game(facing.normalized()), "wide": round(float(o.get("wide", 0.0)), 2)})
         else:
             entry = {"id": tag(o, "id"), "pos": game(at), "radius": round(float(tag(o, "radius", 2.5)), 2)}
             if kind == "door":

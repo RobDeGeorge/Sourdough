@@ -436,6 +436,7 @@
       hud: (e) => updateHud(e),
       hands: (e) => { held.hands = e.state; showHands(); },
       boat: (e) => { held.boat = e.state; showHands(); },
+      seat: (e) => { held.seat = e.state; showHands(); },
       interact: (e) => interactWith(e.id),
       bookmark: (e) => saveBookmark(e),
     };
@@ -676,11 +677,11 @@
     }
 
     const handsHint = document.getElementById('hands-hint');
-    const held = { hands: null, boat: null };
+    const held = { hands: null, boat: null, seat: null };
     function showHands() {
       const hints = { within_reach: '<b>G</b> Pick up', carrying: '<b>F</b> Throw &nbsp; <b>G</b> Put down',
-        near: '<b>E</b> Take the oars', afloat: '<b>W A S D</b> Row', landing: '<b>W A S D</b> Row &nbsp; <b>E</b> Step out' };
-      const state = held.hands || held.boat;
+        near: '<b>E</b> Take the oars', afloat: '<b>W A S D</b> Row', seat: '<b>E</b> Sit down', seated: '<b>E</b> Get up', landing: '<b>W A S D</b> Row &nbsp; <b>E</b> Step out' };
+      const state = (held.hands === 'carrying' && held.hands) || held.seat || held.hands || held.boat;
       handsHint.innerHTML = hints[state] || '';
       handsHint.style.display = state ? 'block' : 'none';
     }

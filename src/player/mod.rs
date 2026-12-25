@@ -35,6 +35,8 @@ pub enum MoveMode {
     Fly,
     /// Sitting in a boat, which decides where the body is: `world/boat.rs`.
     Row,
+    /// Sitting on something: `world/seats.rs`.
+    Sit,
 }
 
 impl MoveMode {
@@ -43,6 +45,7 @@ impl MoveMode {
             Self::Walk => "Walk",
             Self::Fly => "Free-Fly",
             Self::Row => "Row",
+            Self::Sit => "Sit",
         }
     }
 }
@@ -109,7 +112,7 @@ fn move_player(
     player.previous = before.pos;
 
     match mode {
-        MoveMode::Row => {}
+        MoveMode::Row | MoveMode::Sit => {}
         MoveMode::Fly => {
             let speed = if intent.sprint { FLY_FAST_SPEED } else { FLY_SPEED };
             let wish = intent.fly_direction() * speed;
@@ -183,7 +186,7 @@ fn obey_interface(
     }
     if toggle {
         *mode = match *mode {
-            MoveMode::Walk | MoveMode::Row => MoveMode::Fly,
+            MoveMode::Walk | MoveMode::Row | MoveMode::Sit => MoveMode::Fly,
             MoveMode::Fly => MoveMode::Walk,
         };
     }

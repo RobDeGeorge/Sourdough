@@ -11,15 +11,23 @@ use crate::state::AppState;
 #[derive(Resource, Default)]
 pub struct Nearby(pub Option<InteractableDef>);
 
+/// Something closer to hand, like a seat, wants the E key.
+#[derive(Resource, Default)]
+pub struct Claimed(pub bool);
+
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Noticing;
+
 pub struct InteractionPlugin;
 
 impl Plugin for InteractionPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Nearby>()
+            .init_resource::<Claimed>()
             .add_systems(OnExit(AppState::Playing), |mut near: ResMut<Nearby>| near.0 = None)
             .add_systems(
             Update,
-            (find_nearby, interact).chain().run_if(in_state(AppState::Playing)),
+            (find_nearby, interact).chain().in_set(Noticing).run_if(in_state(AppState::Playing)),
         );
     }
 }
@@ -27,8 +35,13 @@ impl Plugin for InteractionPlugin {
 fn find_nearby(
     area: Res<CurrentArea>,
     camera: Single<&Transform, With<PlayerCamera>>,
+    claimed: Res<Claimed>,
     mut nearby: ResMut<Nearby>,
 ) {
+    if claimed.0 {
+        nearby.0 = None;
+        return;
+    }
     let eye = camera.translation;
     nearby.0 = area
         .layout

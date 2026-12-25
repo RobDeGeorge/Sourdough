@@ -56,6 +56,8 @@ pub enum ToUi {
     Hands { state: Option<&'static str> },
     /// `near` a boat, rowing `afloat`, rowing beside a `landing`, or none.
     Boat { state: Option<&'static str> },
+    /// A `seat` within reach, `seated`, or none.
+    Seat { state: Option<&'static str> },
     Bookmark { pos: [f32; 3], target: [f32; 3] },
 }
 

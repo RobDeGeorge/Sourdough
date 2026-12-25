@@ -364,6 +364,106 @@
    ],
    "linger": 36,
    "moves": "Prop_crate1_7"
+  },
+  {
+   "name": "sit: the log",
+   "from": [
+    5.0,
+    3.0,
+    5.0
+   ],
+   "to": [
+    6.7,
+    6.0
+   ],
+   "expect": "reach",
+   "look": [
+    5.45,
+    3.6,
+    7.25
+   ],
+   "sit": true,
+   "linger": 0.5
+  },
+  {
+   "name": "sit: the other log",
+   "to": [
+    6.0,
+    8.3
+   ],
+   "expect": "reach",
+   "look": [
+    5.45,
+    3.6,
+    7.25
+   ],
+   "sit": true,
+   "linger": 0.5,
+   "from": [
+    5.0,
+    3.2,
+    9.2
+   ]
+  },
+  {
+   "name": "sit: dock end",
+   "from": [
+    -2.0,
+    1.2,
+    -12.0
+   ],
+   "to": [
+    -2.0,
+    -15.8
+   ],
+   "expect": "reach",
+   "look": [
+    -2,
+    4,
+    -60
+   ],
+   "sit": true,
+   "linger": 0.5
+  },
+  {
+   "name": "sit: the ledge",
+   "from": [
+    13.0,
+    6.6,
+    9.2
+   ],
+   "to": [
+    10.6,
+    10.0
+   ],
+   "expect": "reach",
+   "look": [
+    2,
+    1.5,
+    -2
+   ],
+   "sit": true,
+   "linger": 0.5
+  },
+  {
+   "name": "sit: driftwood",
+   "from": [
+    12.5,
+    1.0,
+    -1.5
+   ],
+   "to": [
+    13.6,
+    -3.1
+   ],
+   "expect": "reach",
+   "look": [
+    2,
+    3,
+    -30
+   ],
+   "sit": true,
+   "linger": 0.5
   }
  ]
 }

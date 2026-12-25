@@ -53,6 +53,9 @@ struct Leg {
     /// On arrival, take the oars, row through these x, z points and step out.
     #[serde(default)]
     row: Vec<[f32; 2]>,
+    /// On arrival, press E and expect to end up sitting.
+    #[serde(default)]
+    sit: bool,
     /// On arrival, stand and look for this many seconds before the picture.
     #[serde(default)]
     linger: f32,
@@ -208,11 +211,11 @@ fn drive(
     mut intent: ResMut<PlayerIntent>,
     panel: Res<PanelOpen>,
     area: Res<CurrentArea>,
-    player: Single<(&mut Motion, &MoveMode)>,
+    player: Single<(&mut Motion, &mut MoveMode)>,
     things: Query<(&Name, &GlobalTransform)>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let (mut motion, mode) = player.into_inner();
+    let (mut motion, mut mode) = player.into_inner();
     let run = &mut *run;
     intent.travel = Vec3::ZERO;
 
@@ -311,6 +314,14 @@ fn drive(
         let start = if leg.grab { THROW_FRAME + GRAB_TIME } else { THROW_FRAME };
         intent.grab = leg.grab && *frames == start - 2;
         intent.throw = leg.throw && *frames == THROW_FRAME;
+        if leg.sit {
+            intent.interact = *frames == SETTLE_FRAMES - 5;
+            if *frames == 5 {
+                let ok = *mode == MoveMode::Sit;
+                println!("{}  sat down on {}", if ok { "ok  " } else { "FAIL" }, leg.name);
+                run.failures += !ok as u32;
+            }
+        }
         if *frames == 20 && run.lingered < leg.linger {
             run.lingered += time.delta_secs();
             return;
@@ -338,6 +349,7 @@ fn drive(
     if run.elapsed == 0.0 {
         if let Some(from) = leg.from {
             *motion = Motion::standing_at(from.into());
+            *mode = MoveMode::Walk;
         }
         run.start = motion.pos;
         run.last = motion.pos;

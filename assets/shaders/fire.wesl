@@ -49,7 +49,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // Fuel runs out upwards and towards the sides.
     let heat = n * 1.55 + 0.16 - pow(max(up, 0.0), 0.8) * 1.18 - x * x * (0.75 + up * 0.9);
     let edge = smoothstep(0.0, 0.10, in.uv.x) * smoothstep(1.0, 0.90, in.uv.x) * smoothstep(1.0, 0.86, up)
-        * smoothstep(0.0, 0.10, up - x * x * 0.22 + 0.02);
+        // Rises out of the wood: no hard hem.
+        * smoothstep(0.0, 0.34, up - x * x * 0.30 + n * 0.10);
     let a = smoothstep(0.02, 0.30, heat) * edge;
     if a < 0.004 { discard; }
     var c = mix(vec3<f32>(0.95, 0.10, 0.012), vec3<f32>(2.2, 0.62, 0.07), smoothstep(0.05, 0.34, heat));

@@ -282,10 +282,126 @@ def log_part(seed, length, radius, flat):
     return core, me
 
 
+def place_seat(world, name, at, turn, wide):
+    """Somewhere to sit. +Y of the empty is where you look, `wide` how far along."""
+    o = bpy.data.objects.new(f"Seat_{name}", None)
+    o.location, o.rotation_euler = at, (0, 0, turn)
+    o["kind"], o["wide"] = "seat", wide
+    o.empty_display_size = 0.3
+    world.objects.link(o)
+
+
+# Besides the logs by the fire: name, x, y, height (None: whatever is there), turn, width.
+SEATS = {
+    "twinmoon_cove": [
+        ("dock_end", -2.0, 16.22, 1.06, 0.0, 1.6),
+        ("ledge", 9.85, -10.05, 6.0, math.radians(45), 1.0),
+        ("driftwood", 13.72, 4.07, None, math.radians(10), 0.6),
+    ],
+}
+
+
+def lay_fire(world):
+    """Split logs crossed over a bed of coals, after reference/campfire/02."""
+    for o in [o for o in bpy.data.objects if o.name.startswith("Fire_")]:
+        bpy.data.objects.remove(o)
+    fire = next((o.matrix_world.translation for o in bpy.data.objects if o.get("kind") == "light" and o.get("embers")), None)
+    if not fire:
+        return
+    # The first hearth, made before we had real stones.
+    if "Hearthside_Nook" in bpy.data.objects:
+        bpy.data.objects.remove(bpy.data.objects["Hearthside_Nook"])
+    r = random.Random(12)
+    x0, y0 = fire.x, fire.y
+    z0 = max(ground(x0 + 0.4 * math.cos(a), y0 + 0.4 * math.sin(a)) for a in np.linspace(0, 6.28, 12)) + 0.02
+
+    # Beach boulders, carried up and set in a ring, a few on top where it was low.
+    kinds = sorted({o.data.name for o in bpy.data.objects if o.name.startswith("boulder")})
+    made = []
+    for i, name in enumerate(kinds):
+        me = bpy.data.meshes[name].copy()
+        me.name = f"Own_FireStone_{i}"
+        paint = me.color_attributes["Color"]
+        for c in paint.data:  # no moss this close to a fire
+            c.color = (0.0, c.color[1], c.color[2], c.color[3])
+        size = Vector(max(v.co[k] for v in me.vertices) - min(v.co[k] for v in me.vertices) for k in range(3))
+        made.append((me, size))
+    count, turn = 13, 0.2
+    for course, (n, out, tall, lift) in enumerate(((count, 0.70, 0.24, 0.0), (7, 0.69, 0.15, 0.20))):
+        for i in range(n):
+            t = turn + math.tau * (i + 0.5 * course + r.uniform(-0.10, 0.10)) / count * (1 if not course else 1.7)
+            me, size = made[r.randrange(len(made))]
+            x, y = x0 + math.cos(t) * out, y0 + math.sin(t) * out
+            o = bpy.data.objects.new(f"Fire_Stone_{course}_{i}", me)
+            wide = (0.40 if not course else 0.27) * r.uniform(0.92, 1.10)
+            o.scale = (wide / size.x, wide * 0.72 / size.y, tall * r.uniform(0.9, 1.15) / size.z)
+            o.rotation_euler = (r.uniform(-0.1, 0.1), r.uniform(-0.1, 0.1), t + math.pi / 2 + r.uniform(-0.2, 0.2))
+            low = min(v.co.z for v in me.vertices) * o.scale.z
+            o.location = (x, y, (min(ground(x, y), z0) - 0.03 if not course else z0 + lift - 0.05) - low)
+            o["solid"] = "hull"
+            world.objects.link(o)
+
+    logs = bmesh.new()
+    def log(a, b, radius):
+        a, b = Vector(a), Vector(b)
+        way = b - a
+        side = way.cross(Vector((0.1, 0.2, 1))).normalized()
+        top = side.cross(way.normalized())
+        # Split wood: a wedge of a round, never a tube.
+        cut = r.uniform(0, 6.28)
+        shape = [(cut + t, radius * k) for t, k in ((0, 1.0), (0.5, 1.02), (1.0, 0.98), (1.5, 1.03), (2.0, 0.97), (2.5, 1.0), (3.3, 0.62), (4.1, 0.55), (4.9, 0.66), (5.6, 0.9))]
+        rows, n = [], 9
+        for i in range(n + 1):
+            k = i / n
+            p = a.lerp(b, k) + side * 0.012 * math.sin(k * 5 + cut) + top * 0.010 * math.sin(k * 7 + cut)
+            eaten = 1 - 0.28 * math.exp(-((k - 0.62) / 0.22) ** 2) * r.uniform(0.6, 1.0)
+            rows.append([logs.verts.new(p + (side * math.cos(t) + top * math.sin(t)) * q * eaten * r.uniform(0.94, 1.06)) for t, q in shape])
+        m = len(shape)
+        for u, v in zip(rows, rows[1:]):
+            for j in range(m):
+                logs.faces.new((u[j], u[(j + 1) % m], v[(j + 1) % m], v[j]))
+        logs.faces.new(rows[0])
+        logs.faces.new(rows[-1])
+
+    for turn, reach, foot, tall, radius in ((0.3, 0.46, 0.09, 0.42, 0.062), (1.5, 0.44, 0.10, 0.46, 0.055), (2.6, 0.47, 0.09, 0.40, 0.066),
+                                            (3.9, 0.45, 0.10, 0.45, 0.058), (5.1, 0.46, 0.09, 0.43, 0.064)):
+        c, s = math.cos(turn), math.sin(turn)
+        log((x0 + c * reach, y0 + s * reach, z0 + foot), (x0 - c * 0.10 + s * 0.05, y0 - s * 0.10 - c * 0.05, z0 + tall), radius)
+    log((x0 - 0.42, y0 - 0.16, z0 + 0.11), (x0 + 0.40, y0 - 0.22, z0 + 0.13), 0.07)
+    log((x0 - 0.30, y0 + 0.28, z0 + 0.11), (x0 + 0.36, y0 + 0.20, z0 + 0.12), 0.06)
+    me = finish("Own_FireLogs", logs, [wood("Charred_Log")], 40)
+    o = bpy.data.objects.new("Fire_Logs", me)
+    o["solid"] = "hull"
+    world.objects.link(o)
+
+    coals = bmesh.new()
+    rim = 0.53
+    for i in range(210):
+        q = rim * math.sqrt((i + 0.5) / 210)
+        t = i * 2.39996
+        size = r.uniform(0.028, 0.058) * (1.1 - 0.35 * q / rim)
+        lump = bmesh.ops.create_icosphere(coals, subdivisions=1, radius=size)["verts"]
+        squash = Matrix.Diagonal((r.uniform(0.8, 1.5), r.uniform(0.7, 1.1), r.uniform(0.5, 0.9), 1))
+        spin = Matrix.Rotation(r.uniform(0, 6.28), 4, Vector((r.gauss(0, 1), r.gauss(0, 1), r.gauss(0, 1))).normalized())
+        at = Matrix.Translation((x0 + q * math.cos(t), y0 + q * math.sin(t), z0 + 0.075 * (1 - (q / rim) ** 2) + r.uniform(0.0, 0.025)))
+        for v in lump:
+            v.co = at @ spin @ squash @ (v.co * r.uniform(0.85, 1.12))
+    floor = bmesh.ops.create_circle(coals, cap_ends=True, segments=28, radius=0.56)["verts"]
+    for v in floor:
+        v.co += Vector((x0, y0, z0 + 0.012))
+    me = finish("Own_FireCoals", coals, [wood("Coals")], 30)
+    o = bpy.data.objects.new("Fire_Coals", me)
+    o["solid"] = "hull"
+    world.objects.link(o)
+    for me in [m for m in bpy.data.meshes if m.name.startswith("Own_Fire") and not m.users]:
+        bpy.data.meshes.remove(me)
+
+
 def log_seats(world):
     """Half a log on two short rounds, after the benches people make at a fire."""
-    for o in [o for o in bpy.data.objects if o.name.startswith("Bark_")]:
+    for o in [o for o in bpy.data.objects if o.name.startswith(("Bark_", "Seat_"))]:
         bpy.data.objects.remove(o)
+    fire = next((o.matrix_world.translation for o in bpy.data.objects if o.get("kind") == "light" and o.get("embers")), None)
     for n, seat in enumerate(sorted((o for o in bpy.data.objects if "LogSeat" in o.name), key=lambda o: o.name)):
         radius, foot = 0.225, 0.115
         parts = [(log_part(10 * n + 1, 1.75, radius, 0.25), Matrix.Translation((0, 0, 0.44 - 0.25 * radius)))]
@@ -306,6 +422,10 @@ def log_seats(world):
         skin.materials.append(bpy.data.materials["Bark"])
         skin.shade_smooth()
         skin.set_sharp_from_angle(angle=math.radians(50))
+        toward = fire - seat.matrix_world.translation if fire else Vector((0, 1, 0))
+        side = seat.matrix_world.to_3x3() @ Vector((0, 1, 0))
+        face = side if side.dot(toward) > 0 else -side
+        place_seat(world, f"log_{n}", seat.matrix_world.translation + Vector((0, 0, 0.44)), math.atan2(-face.x, face.y), 1.2)
         o = bpy.data.objects.new(f"Bark_LogSeat_{n}", skin)
         o.matrix_world = seat.matrix_world
         o["solid"] = "none"
@@ -501,7 +621,7 @@ def ground(x, y):
         hit, where, _, _, o, _ = bpy.context.scene.ray_cast(dep, top, Vector((0, 0, -1)))
         if not hit:
             return 0.0
-        if not o.name.startswith(("Sea", "pine", "bush", "Grass", "Prop_")):
+        if not o.name.startswith(("Sea", "pine", "bush", "Grass", "Prop_", "Fire_", "Hearthside_", "Stardust", "Lighthouse_Beacon", "slab")):
             return where.z
         top = where - Vector((0, 0, 0.01))
 
@@ -515,6 +635,7 @@ def main():
         bpy.data.meshes.remove(me)
     renew_lanterns()
     log_seats(world)
+    lay_fire(world)
     if "LanternDock_Structure" in bpy.data.objects:
         brackets(bpy.data.objects["LanternDock_Structure"])
     made = {
@@ -534,6 +655,8 @@ def main():
         o["solid"] = "loose"
         o["density"] = DENSITY[what.rstrip("123")]
         world.objects.link(o)
+    for name, x, y, z, turn, wide in SEATS.get(area, []):
+        place_seat(world, name, (x, y, ground(x, y) if z is None else z), turn, wide)
     hand_lamps(world, HAND_LAMPS.get(area, []))
     # The boat used to be only something to read about.
     if "Use_rowboat" in bpy.data.objects:

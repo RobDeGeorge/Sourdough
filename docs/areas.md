@@ -50,6 +50,7 @@ Only meshes in the `World` collection are exported. Tags are custom properties
 | `light` | a point light | `embers` (above 0 makes it a fire: flames, smoke, and this much sparking), `flicker` (0 steady, 1 flame) |
 | `beacon` | anything, at the lamp | |
 | `interact` | an empty | `id` (its entry in `lore.json`), `radius` in metres |
+| `seat` | an empty on the seat, green arrow the way you look out | `wide`: metres you can sit along it |
 | `door` | an empty | `id`, `radius`, `to` (area), `at` (spawn there, usually `start`) |
 
 A browser view has room for 17 lights, and a beacon counts as two.

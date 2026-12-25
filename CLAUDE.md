@@ -37,6 +37,7 @@ area and drives the web build in a real browser. Look at the pictures in
 | `src/world/boat.rs` | the boat you can row |
 | `src/world/burning.rs` | wood on the camp fire: catches, flares, crumbles |
 | `src/world/hand_lamp.rs` | the lantern you can carry |
+| `src/world/seats.rs` | places to sit |
 | `src/world/contact.rs` | shade where loose things touch the ground |
 | `src/world/stones.rs`, `footprints.rs` | things the player does to the place |
 | `src/world/hearing.rs` | what can be heard here; `web/sound.js` makes the sounds |

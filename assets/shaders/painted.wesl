@@ -9,7 +9,7 @@ import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
 import super::air::{air, sky_light, window_light, sky_at, through_air, hash2, noise2, fbm2, walls2};
 
 struct Surface {
-    kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark. y: sway in metres. z: water level
+    kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark, 10 burning wood, 11 coals. y: sway in metres. z: water level
     sand: vec4<f32>,
     wet: vec4<f32>,
     grass: vec4<f32>,
@@ -460,7 +460,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
     }
 
-    if surface.kind.x == 10.0 {
+    if surface.kind.x >= 10.0 {
         // Wood in a fire: charred into scales, with embers breathing between.
         // Laid on from whichever side the face looks, so it never smears.
         let side = abs(pbr.N);
@@ -469,10 +469,18 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let crack = 1.0 - smoothstep(0.01, 0.15, walls2(q + vec2<f32>(noise2(q * 0.7), noise2(q * 0.7 + 9.0)) * 0.4));
         let breath = 0.55 + 0.45 * noise2(vec2<f32>(q.x * 0.35 + globals.time * 0.9, q.y * 0.35 - globals.time * 0.6));
         let area = smoothstep(-0.35, 0.55, noise2(q * 0.16 + globals.time * 0.12));
-        let hot = crack * breath * area + area * area * 0.10 * breath;
+        var hot = crack * breath * area + area * area * 0.10 * breath;
+        if surface.kind.x == 11.0 {
+            // Coals glow from underneath and between; ash settles on their tops.
+            let deep = 1.0 - smoothstep(-0.2, 0.9, pbr.N.y + noise2(p.xz * 9.0) * 0.4);
+            var shut = 0.5;
+            @if(VERTEX_COLORS)
+            shut = 1.0 - smoothstep(0.05, 0.75, in.color.a);
+            hot = clamp(hot * 0.5 + (deep * 0.75 + shut * 1.1) * breath * (0.45 + 0.55 * area), 0.0, 1.0);
+        }
         let ash = smoothstep(0.1, 0.6, noise2(q * 2.3)) * 0.5;
         pbr.material.base_color = vec4<f32>(mix(vec3<f32>(0.010, 0.008, 0.007), vec3<f32>(0.075, 0.070, 0.068), ash * (1.0 - crack)), 1.0);
-        pbr.material.emissive = vec4<f32>(mix(vec3<f32>(1.1, 0.10, 0.008), vec3<f32>(3.4, 0.95, 0.12), hot) * hot * 420.0, 1.0);
+        pbr.material.emissive = vec4<f32>(mix(vec3<f32>(1.1, 0.10, 0.008), vec3<f32>(3.4, 0.95, 0.12), hot) * hot * select(420.0, 800.0, surface.kind.x == 11.0), 1.0);
         pbr.material.perceptual_roughness = 0.95;
         pbr.material.reflectance = vec3<f32>(0.1);
     }

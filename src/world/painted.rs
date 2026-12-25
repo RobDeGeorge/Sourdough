@@ -69,6 +69,10 @@ pub enum Kind {
     Room,
     /// Plated bark on a living tree. Sways with it.
     Bark,
+    /// Wood in a fire: black, with fire in the cracks.
+    Char,
+    /// The bed under it.
+    Coals,
 }
 
 impl PaintedLight {
@@ -85,6 +89,8 @@ impl PaintedLight {
             Kind::Wood => (7.0, 0.0),
             Kind::Room => (8.0, 0.0),
             Kind::Bark => (9.0, look.wind),
+            Kind::Char => (10.0, 0.0),
+            Kind::Coals => (11.0, 0.0),
         };
         let c = |v: [f32; 3]| Vec3::from(v).extend(1.0);
         Self {
@@ -153,6 +159,8 @@ fn paint_scene(
                 "Land" => Kind::Land,
                 "Rock" => Kind::Rock,
                 "Bark" => Kind::Bark,
+                "Charred_Log" => Kind::Char,
+                "Coals" => Kind::Coals,
                 n if n.starts_with("Leaf") => Kind::Leaf,
                 "PBR_LighthouseStucco" => Kind::Whitewash,
                 "PBR_StoneSlates" => Kind::Laid,

@@ -70,6 +70,18 @@ light, glow and shadows go where it goes. Water puts it out, and any flame withi
 90 cm lights it again. Only one light can cast shadows: near the camp fire, that
 is the fire.
 
+## Seats
+
+An empty with `kind = "seat"`: `docs/areas.md`. The logs by the fire get theirs
+from `log_seats()` in `blender/props.py`; `SEATS` there lists the rest. While a
+seat is within reach it takes the E key from anything else nearby.
+
+## The camp fire
+
+`lay_fire()` in `blender/props.py` builds it round the first light with `embers`:
+a ring of the area's own boulders, split logs, and a bed of coals. `Charred_Log`
+and `Coals` are materials the game paints: black wood with fire in its cracks.
+
 ## Feeding the fire
 
 Loose things made of wood (`WOOD` in `src/world/burning.rs`) burn when they lie

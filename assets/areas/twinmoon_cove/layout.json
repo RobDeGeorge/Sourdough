@@ -286,6 +286,73 @@
    "radius": 3.5
   }
  ],
+ "seats": [
+  {
+   "pos": [
+    -2.0,
+    1.06,
+    -16.22
+   ],
+   "facing": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "wide": 1.6
+  },
+  {
+   "pos": [
+    13.72,
+    0.9175,
+    -4.07
+   ],
+   "facing": [
+    -0.1736,
+    0.0,
+    -0.9848
+   ],
+   "wide": 0.6
+  },
+  {
+   "pos": [
+    9.85,
+    6.0,
+    10.05
+   ],
+   "facing": [
+    -0.7071,
+    0.0,
+    -0.7071
+   ],
+   "wide": 1.0
+  },
+  {
+   "pos": [
+    7.3521,
+    3.6072,
+    6.632
+   ],
+   "facing": [
+    -0.9511,
+    0.0,
+    0.309
+   ],
+   "wide": 1.2
+  },
+  {
+   "pos": [
+    6.7883,
+    3.6506,
+    8.7363
+   ],
+   "facing": [
+    -0.6691,
+    0.0,
+    -0.7431
+   ],
+   "wide": 1.2
+  }
+ ],
  "bounds": {
   "min_x": -60.0,
   "max_x": 60.0,
@@ -369,6 +436,72 @@
   },
   "Bark_LogSeat_1": {
    "shape": "none"
+  },
+  "Fire_Stone_0_0": {
+   "shape": "hull"
+  },
+  "Fire_Stone_0_1": {
+   "shape": "hull"
+  },
+  "Fire_Stone_0_2": {
+   "shape": "hull"
+  },
+  "Fire_Stone_0_3": {
+   "shape": "hull"
+  },
+  "Fire_Stone_0_4": {
+   "shape": "hull"
+  },
+  "Fire_Stone_0_5": {
+   "shape": "hull"
+  },
+  "Fire_Stone_0_6": {
+   "shape": "hull"
+  },
+  "Fire_Stone_0_7": {
+   "shape": "hull"
+  },
+  "Fire_Stone_0_8": {
+   "shape": "hull"
+  },
+  "Fire_Stone_0_9": {
+   "shape": "hull"
+  },
+  "Fire_Stone_0_10": {
+   "shape": "hull"
+  },
+  "Fire_Stone_0_11": {
+   "shape": "hull"
+  },
+  "Fire_Stone_0_12": {
+   "shape": "hull"
+  },
+  "Fire_Stone_1_0": {
+   "shape": "hull"
+  },
+  "Fire_Stone_1_1": {
+   "shape": "hull"
+  },
+  "Fire_Stone_1_2": {
+   "shape": "hull"
+  },
+  "Fire_Stone_1_3": {
+   "shape": "hull"
+  },
+  "Fire_Stone_1_4": {
+   "shape": "hull"
+  },
+  "Fire_Stone_1_5": {
+   "shape": "hull"
+  },
+  "Fire_Stone_1_6": {
+   "shape": "hull"
+  },
+  "Fire_Logs": {
+   "shape": "hull"
+  },
+  "Fire_Coals": {
+   "shape": "hull"
   },
   "Prop_crate1_0": {
    "shape": "loose",
@@ -2314,7 +2447,7 @@
    ],
    "out": [
     -0.7071,
-    0.0,
+    -0.0,
     -0.7071
    ],
    "size": [
