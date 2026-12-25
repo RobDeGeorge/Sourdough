@@ -62,4 +62,6 @@ its Blender colours and gets our light. See `src/world/painted.rs`.
 | `Leaf...` | sways in the wind, by the alpha of its vertex colours |
 | `PBR_LighthouseStucco` | whitewashed stone |
 | `PBR_StoneSlates` | laid stone |
-| `PBR_DockPlanks`, `PBR_DarkTimber` | weathered boards |
+| `PBR_DockPlanks`, `PBR_DarkTimber` | weathered boards, grain from `blender/props.py` |
+| `Bark` | plated bark |
+| `Emissive_WindowInterior` | a lamplit room seen through the pane |

@@ -33,6 +33,8 @@ pub struct Loose {
     chunk: f32,
     layer: LayerMask,
     wet: bool,
+    /// Somebody is leaning on it this tick.
+    leaned_on: bool,
     home: Transform,
 }
 
@@ -90,7 +92,7 @@ pub fn let_go(
     let size = half * 2.0;
     let turn = Vec3::new(size.y * size.y + size.z * size.z, size.x * size.x + size.z * size.z, size.x * size.x + size.y * size.y);
     commands.entity(object).insert((
-        Loose { points, centre: (lo + hi) * 0.5 * size, volume, chunk: half.min_element().max(0.03) * 0.8, layer, wet: false, home: at },
+        Loose { points, centre: (lo + hi) * 0.5 * size, volume, chunk: half.min_element().max(0.03) * 0.8, layer, wet: false, leaned_on: false, home: at },
         RigidBody::Dynamic,
         Mass(mass),
         AngularInertia::new((turn * mass / 12.0).max(Vec3::splat(1e-4))),
@@ -148,10 +150,6 @@ fn float(
     for (mut thing, at, mass, mut forces) in &mut things {
         let Some(level) = sea.surface(at.translation) else { continue };
         let thing = &mut *thing;
-        if at.translation.y - level > 3.0 {
-            thing.wet = false;
-            continue;
-        }
         let share = 1.0 / thing.points.len() as f32;
         let mut under = 0.0;
         for point in &thing.points {
@@ -173,6 +171,11 @@ fn float(
             splashes.write(Splash { at: at.translation.with_y(level), strength: (speed.length() * 0.22 * size).clamp(0.2, 2.6) });
         }
         thing.wet = under > 0.02;
+        // Sand and grass hold a thing that has nearly stopped, even a round one.
+        if !std::mem::take(&mut thing.leaned_on) && !thing.wet && speed.length() < 0.35 {
+            *forces.linear_velocity_mut() *= 0.3;
+            *forces.angular_velocity_mut() *= 0.3;
+        }
     }
 }
 
@@ -184,7 +187,7 @@ fn shove(
     player: Single<&Motion>,
     space: SpatialQuery,
     bodies: Query<&ColliderOf>,
-    mut things: Query<(&Loose, &Mass, Forces)>,
+    mut things: Query<(&mut Loose, &Mass, Forces)>,
 ) {
     let way = intent.walk_direction();
     if way.length_squared() < 0.01 {
@@ -200,11 +203,12 @@ fn shove(
             continue;
         }
         met.push(body);
-        let Ok((thing, mass, mut forces)) = things.get_mut(body) else { continue };
+        let Ok((mut thing, mass, mut forces)) = things.get_mut(body) else { continue };
         let middle = forces.position() + forces.rotation() * thing.centre;
         if (middle - player.pos).with_y(0.0).dot(way) <= 0.0 || middle.y < player.feet().y - 0.3 {
             continue;
         }
+        thing.leaned_on = true;
         let short = (pace - forces.linear_velocity().dot(way)).max(0.0);
         let impulse = (SHOVE * time.delta_secs()).min(short * mass.0 * 0.5);
         // Hands go a little above the middle, so round things roll.

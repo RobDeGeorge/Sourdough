@@ -36,6 +36,9 @@ Kinds: `boulder pebble slab pine bush driftwood stick`, all made in
 `blender/lib/scenery.py`. Grass is not scattered: the game grows it wherever
 the ground is grass.
 
+`land.forest(700, where, clump=0.45, outside=60)` covers the far hills, which
+nobody can walk to, with rough trees in one mesh. Call it when `land.near` is false.
+
 Give an object the property `sit` (metres above ground) and it is put back on
 the ground each time the land is rebuilt.
 

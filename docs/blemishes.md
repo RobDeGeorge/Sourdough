@@ -2,10 +2,9 @@
 
 Worst first. Take one off the list when a picture shows it is gone.
 
-1. Mara is a simple mannequin.
-2. Pine foliage sits in flat pads, and up close reads as spikes rather than needles.
-3. The west bluff looks crumpled from above.
-4. Lantern globes are flat yellow; no flame inside.
-5. Distant hills have no trees on them.
-6. Posts and planks show bands left over from their old textures.
-7. Smoke does not fade out where it passes through the ground or a wall.
+1. The west bluff hangs in folds like a curtain, seen from the lighthouse.
+2. Mara stands still: no breathing, no turning to look.
+3. From underneath, the dark hearts of the pine clumps show as flat facets.
+4. Smoke does not fade out where it passes through the ground or a wall.
+5. Lanterns light through walls: only the moon casts shadows.
+6. A stack of crates can settle and drop its top thing in the sea before anyone sees it.
