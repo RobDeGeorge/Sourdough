@@ -59,6 +59,12 @@ struct Leg {
     /// On arrival, stand and look for this many seconds before the picture.
     #[serde(default)]
     linger: f32,
+    /// On arrival, put out every lantern that can be carried.
+    #[serde(default)]
+    douse: bool,
+    /// By the end, whether such a lantern should be alight.
+    #[serde(default)]
+    lamp: Option<bool>,
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -213,6 +219,7 @@ fn drive(
     area: Res<CurrentArea>,
     player: Single<(&mut Motion, &mut MoveMode)>,
     things: Query<(&Name, &GlobalTransform)>,
+    mut lamps: Query<&mut crate::world::hand_lamp::HandLamp>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let (mut motion, mut mode) = player.into_inner();
@@ -322,6 +329,9 @@ fn drive(
                 run.failures += !ok as u32;
             }
         }
+        if *frames == 25 && leg.douse {
+            lamps.iter_mut().for_each(|mut l| l.lit = false);
+        }
         if *frames == 20 && run.lingered < leg.linger {
             run.lingered += time.delta_secs();
             return;
@@ -338,6 +348,11 @@ fn drive(
                 let far = thing.zip(run.thing_was).map_or(0.0, |(now, was)| now.distance(was));
                 println!("{}  {what} moved {far:.2} m, to {:.3?}", if far > 0.5 { "ok  " } else { "FAIL" }, thing.unwrap_or_default());
                 run.failures += (far <= 0.5) as u32;
+            }
+            if let Some(want) = leg.lamp {
+                let lit = lamps.iter().any(|l| l.lit);
+                println!("{}  the lantern is {}", if lit == want { "ok  " } else { "FAIL" }, if lit { "alight" } else { "out" });
+                run.failures += (lit != want) as u32;
             }
             run.settling = None;
             run.lingered = 0.0;

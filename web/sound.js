@@ -100,6 +100,9 @@ export function start() {
   wander(high.frequency, 480, 980, 2.3);
   chain(loop(noise), filter('bandpass', 5200, 0.6), gain(0.05), bed('grass'));
 
+  const field = bed('crickets');
+  for (let i = 0; i < 9; i++) cricket(field);
+
   // Fire: a soft roar and wood that cracks when it feels like it.
   const fire = bed('fire');
   const roar = gain(0.5);
@@ -117,6 +120,36 @@ export function start() {
   crack();
 }
 
+// One cricket: short trills of a high thin tone, then a rest. They fall quiet
+// when something moves near them, and start again one by one.
+let steps = 0; // when a foot last fell
+function cricket(to) {
+  const pan = ctx.createStereoPanner(), dim = gain(rand(0.25, 1));
+  pan.pan.value = rand(-0.9, 0.9);
+  const pitch = rand(3900, 4700), pulse = rand(0.030, 0.042), shy = rand(0.5, 4);
+  const near = dim.gain.value > 0.7;
+  chain(dim, pan, to);
+  const sing = () => {
+    if (ctx.state === 'running' && beds.crickets.level > 0.01 && !(near && ctx.currentTime - steps < shy)) {
+      const o = ctx.createOscillator(), v = gain(0);
+      const beats = Math.round(rand(3, 5));
+      let t = ctx.currentTime + 0.02;
+      o.frequency.value = pitch * rand(0.995, 1.005);
+      o.start(t);
+      for (let i = 0; i < beats; i++, t += pulse) {
+        v.gain.setValueAtTime(0, t);
+        v.gain.linearRampToValueAtTime(0.05, t + pulse * 0.35);
+        v.gain.linearRampToValueAtTime(0, t + pulse * 0.8);
+      }
+      chain(o, v, dim);
+      o.onended = () => v.disconnect();
+      o.stop(t);
+    }
+    setTimeout(sing, Math.random() < 0.08 ? rand(2000, 6000) : rand(380, 620));
+  };
+  setTimeout(sing, rand(0, 3000));
+}
+
 // A steady sound whose loudness and side follow the player.
 function bed(name) {
   const input = gain(1), level = gain(0), pan = ctx.createStereoPanner();
@@ -132,9 +165,10 @@ function setBed(name, level, pan = 0) {
   b.pan.setTargetAtTime(Math.max(-0.85, Math.min(0.85, pan * 0.8)), ctx.currentTime, 0.12);
 }
 
-export function air({ sea, sea_pan, fire, fire_pan, wind, grass }) {
+export function air({ sea, sea_pan, fire, fire_pan, wind, grass, crickets }) {
   if (!ctx) return;
   setBed('sea', 0.10 + 0.60 * sea, sea_pan * sea);
+  setBed('crickets', crickets * 0.8);
   setBed('fire', fire * 0.75, fire_pan);
   setBed('wind', Math.min(wind, 1) * 0.30);
   setBed('grass', grass * wind * 0.35);
@@ -285,6 +319,7 @@ function bubbles(to, count, loud) {
 
 export function play({ what, gain: g, pan }) {
   if (!ctx || ctx.state !== 'running' || !makes[what] || g < 0.004) return;
+  if (what.startsWith('step_')) steps = ctx.currentTime;
   const v = gain(g * 0.55), p = ctx.createStereoPanner();
   p.pan.value = Math.max(-1, Math.min(1, pan));
   chain(v, p, out);

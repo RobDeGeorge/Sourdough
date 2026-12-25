@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError};
 use bevy::shader::ShaderRef;
 
-use super::loose::{Aabb3, Hands};
+use super::loose::{Aabb3, Hands, Loose};
 use super::water::Sea;
 use super::{Splash, Stir};
 use crate::area::CurrentArea;
@@ -102,6 +102,17 @@ struct Oar {
     stowed: Transform,
 }
 
+/// Something set down in a boat. It rides there until it is picked up.
+#[derive(Component)]
+struct Cargo {
+    boat: Entity,
+    place: usize,
+    at: Transform,
+}
+
+/// Where things are set down, in the boat's own space: bow first, in view.
+const PLACES: [Vec2; 3] = [Vec2::new(0.0, -1.0), Vec2::new(0.0, 1.0), Vec2::new(0.0, -0.55)];
+
 /// The boat being rowed, if any.
 #[derive(Resource, Default)]
 struct Aboard(Option<Entity>);
@@ -115,7 +126,7 @@ impl Plugin for BoatPlugin {
             .add_systems(OnEnter(AppState::Building), |mut aboard: ResMut<Aboard>| aboard.0 = None)
             .add_systems(OnEnter(AppState::Playing), ship_oars)
             .add_systems(Update, (climb, work_oars).run_if(in_state(AppState::Playing)))
-            .add_systems(FixedUpdate, (row, ride).chain().after(MoveSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(FixedUpdate, (row, ride, carry_cargo).chain().after(MoveSystems).run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -190,7 +201,9 @@ fn beam(along: f32) -> f32 {
 fn climb(
     mut commands: Commands,
     intent: ResMut<PlayerIntent>,
-    hands: Res<Hands>,
+    mut hands: ResMut<Hands>,
+    things: Query<&Loose>,
+    cargo: Query<&Cargo>,
     mut aboard: ResMut<Aboard>,
     mut requests: MessageReader<ToGame>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Boat>)>,
@@ -225,15 +238,27 @@ fn climb(
             *motion = Motion::standing_at(feet + Vec3::Y * 0.03);
         }
         Some(if ashore.is_some() { "landing" } else { "afloat" })
-    } else if *mode == MoveMode::Walk && hands.0.is_none() {
+    } else if *mode == MoveMode::Walk {
         let near = boats
             .iter()
             .map(|(e, _, at)| (at.translation.distance(motion.feet() + Vec3::Y * 0.4), e))
             .filter(|(far, _)| *far < REACH)
             .min_by(|a, b| a.0.total_cmp(&b.0));
         if let (true, Some((_, entity))) = (intent.interact, near)
-            && let Ok((_, boat, _)) = boats.get(entity)
+            && let Ok((_, boat, hull)) = boats.get(entity)
         {
+            // Rowing takes both hands: what they held goes on the boards.
+            if let Some((body, thing)) = hands.0.take().and_then(|b| Some((b, things.get(b).ok()?))) {
+                let taken = |i: usize| cargo.iter().any(|c| c.boat == entity && c.place == i);
+                let place = (0..PLACES.len()).find(|i| !taken(*i)).unwrap_or(0);
+                let over = Vec3::new(PLACES[place].x, 1.5, PLACES[place].y);
+                let filter = SpatialQueryFilter::from_mask(BOAT);
+                let down = Dir3::new(hull.rotation * Vec3::NEG_Y).unwrap_or(Dir3::NEG_Y);
+                let drop = space.cast_ray(hull.transform_point(over), down, 1.6, true, &filter).map_or(1.3, |h| h.distance);
+                let at = Transform::from_translation(over - Vec3::Y * (drop - thing.half().y) - thing.middle());
+                commands.entity(body).insert((Cargo { boat: entity, place, at }, RigidBody::Kinematic));
+                ui.write(ToUi::Sound { what: "knock_light", gain: 0.3, pan: 0.0 });
+            }
             aboard.0 = Some(entity);
             *mode = MoveMode::Row;
             motion.vel = Vec3::ZERO;
@@ -467,6 +492,25 @@ fn ride(
             player.pos = at.transform_point(SEATED_EYE) - Vec3::Y * (EYE_HEIGHT - HALF_HEIGHT);
             player.vel = Vec3::ZERO;
         }
+    }
+}
+
+/// What lies in a boat goes where the boat goes.
+fn carry_cargo(
+    mut commands: Commands,
+    hands: Res<Hands>,
+    boats: Query<&Transform, With<Boat>>,
+    mut things: Query<(Entity, &Cargo, &mut Transform, &mut LinearVelocity, &mut AngularVelocity), Without<Boat>>,
+) {
+    for (thing, cargo, mut at, mut vel, mut spin) in &mut things {
+        (vel.0, spin.0) = (Vec3::ZERO, Vec3::ZERO);
+        let hull = boats.get(cargo.boat).ok().filter(|_| hands.0 != Some(thing));
+        let Some(hull) = hull else {
+            commands.entity(thing).remove::<Cargo>().insert(RigidBody::Dynamic);
+            continue;
+        };
+        at.translation = hull.transform_point(cargo.at.translation);
+        at.rotation = hull.rotation;
     }
 }
 

@@ -109,7 +109,18 @@ fn air(
         .unwrap_or_default();
     let here = ear.translation;
     let square = (here.xz() / SQUARE).round().as_ivec2();
+    // Crickets sing where there is grass all round, out of the salt.
+    let around = |r: f32| (0..8).map(move |i| (r, i as f32 * std::f32::consts::FRAC_PI_4));
+    let turf: f32 = around(5.0)
+        .chain(around(12.0))
+        .filter_map(|(r, turn)| map.amounts.get(&((here.xz() + Vec2::from_angle(turn) * r) / SQUARE).round().as_ivec2()))
+        .map(|c| c.y)
+        .sum::<f32>()
+        / 16.0;
+    let above = here.y - map.shore.first().map_or(here.y, |p| p.y);
+    let crickets = turf.powf(1.5) * (1.0 - sea).max(0.0).powi(2) * (1.0 - (above - 9.0) / 12.0).clamp(0.0, 1.0);
     ui.write(ToUi::Air {
+        crickets,
         sea,
         sea_pan: lean / sum.max(1e-6),
         fire,

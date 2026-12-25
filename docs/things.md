@@ -34,6 +34,7 @@ origin is the waterline. Put a floor above that, or the sea shows inside.
 
 `web/sound.js` makes them from noise and tones; `src/world/hearing.rs` decides
 when. A new sound is one entry in `makes` and one `ToUi::Sound`.
+Crickets sing where there is grass all round and hush when you walk near them.
 
 ## People
 
@@ -67,6 +68,9 @@ ground or dock beside it. `blender/props.py` finds the object whose name holds
 `Rowboat`, lays `Oar_L` and `Oar_R` in it, and covers the hull with `Dry_Boat`:
 a lid nobody sees, drawn before the sea so that no wave shows through the floor.
 Mind the bow: it is the +Y end in Blender.
+
+Take the oars with something in your hands and it is set down in the bow
+(`Cargo`, `PLACES`). It rides there until somebody picks it up.
 
 ## The lantern to carry
 

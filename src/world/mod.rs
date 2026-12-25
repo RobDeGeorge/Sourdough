@@ -15,7 +15,7 @@ mod lights;
 mod loose;
 mod painted;
 mod birds;
-mod hand_lamp;
+pub mod hand_lamp;
 mod hanging;
 mod people;
 mod ripples;
