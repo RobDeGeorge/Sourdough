@@ -43,8 +43,9 @@ fn carried(stands: vec3<f32>, lies: vec4<f32>, color: vec4<f32>, foot: vec2<f32>
     if lies.w == 0.0 && dot(lies.xyz, lies.xyz) == 0.0 {
         return Carried(stands - vec3<f32>(0.0, sink * max(foot.y * 1.5, 0.03), 0.0), level);
     }
-    // All of it is up once the water is about as deep as it is long.
-    let up = smoothstep(0.0, 1.0, clamp((level - foot.x) / max(foot.y * 0.95, 0.02), 0.0, 1.0));
+    // All of it is up once the water is about as deep as it is long; a film of
+    // water running up the sand lifts nothing.
+    let up = smoothstep(0.12, 1.0, (level - 0.03 - foot.x) / max(foot.y * 0.95, 0.02));
     // In shallow water most of it trails.
     var at = stands + lies.xyz * (1.0 - vec3<f32>(up * up, up, up * up));
     // The swell draws it to and fro, the tip after the root; small eddies shiver it.
@@ -56,7 +57,7 @@ fn carried(stands: vec3<f32>, lies: vec4<f32>, color: vec4<f32>, foot: vec2<f32>
     at.z += push.y;
     at.y -= dot(push, push) / max(foot.y, 0.1) * 0.55 * smoothstep(0.0, 0.4, color.r);
     // What reaches the surface lies along it.
-    at.y = min(at.y, max(level - 0.006 - 0.02 * color.g, stands.y + lies.y));
+    at.y = min(at.y, max(level - 0.02 - 0.02 * color.g, stands.y + lies.y));
     at.y -= sink * foot.y;
     return Carried(at, level);
 }
@@ -236,7 +237,7 @@ fn thing(p: vec3<f32>, color: vec4<f32>, uv: vec2<f32>, wet_to: f32, eye: vec3<f
             // that as lies between this and the eye, and the sky on top of it.
             let v = clamp((eye.y - p.y) / max(from_eye, 0.001), 0.0, 1.0);
             let sky = 0.03 + 0.97 * pow(1.0 - v, 5.0);
-            out.alpha = mix(1.0, exp(-under * 1.05) * (1.0 - sky) * 0.94, smoothstep(0.0, 0.02, under));
+            out.alpha = mix(1.0, exp(-under * 0.85) * (1.0 - sky) * 0.94, smoothstep(0.0, 0.02, under));
         }
     }
     return out;

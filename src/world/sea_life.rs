@@ -708,7 +708,7 @@ fn on_the_bed(grown: &mut Grown, lie: &Lie, face: &Face, sea: f32) {
         rise(0.47, 0.55, company) * rise(-0.30, -0.62, high) * rise(-2.5, -1.9, high)
     };
     let falls = Vec2::new(0.35, -1.0).normalize();
-    for (layer, what, each) in [(Layer::Meadow, What::Eelgrass, 24.0), (Layer::MeadowNear, What::EelgrassNear, 26.0)] {
+    for (layer, what, each) in [(Layer::Meadow, What::Eelgrass, 27.0), (Layer::MeadowNear, What::EelgrassNear, 32.0)] {
         face.sow(each, what as u32, meadow, |root, s| {
             let r = |i: u32| pseudo_rand(s.wrapping_mul(311).wrapping_add(i));
             let root = Vec3::new(root.x, lie.at(root.xz()) - 0.01, root.z);
@@ -723,8 +723,8 @@ fn on_the_bed(grown: &mut Grown, lie: &Lie, face: &Face, sea: f32) {
                 let plant = Plant { what, own: r(k + 2), foot: root.y, long, loose: long * 0.55 };
                 let way = Vec3::Y + lean + Vec3::new(fan.x, 0.0, fan.y) * 0.16;
                 let over = Vec3::new(fan.x, 0.0, fan.y) * 0.55 * r(k + 3) + Vec3::new(0.10, 0.0, 0.42);
-                let falls = Vec2::from_angle((r(k + 4) - 0.5) * 1.5).rotate(falls);
-                bunch.ribbon(lie, middle, root, way, over, falls, 0.0048 + 0.0030 * r(k + 5), 0.003 + 0.018 * r(k + 6), 5, plant, s.wrapping_add(blade));
+                let falls = Vec2::from_angle((r(k + 4) - 0.5) * 0.8 + (patchy(root.x / 1.4, root.z / 1.4, 137) - 0.5) * 1.6).rotate(falls);
+                bunch.ribbon(lie, middle, root, way, over, falls, 0.0056 + 0.0034 * r(k + 5), 0.003 + 0.018 * r(k + 6), 5, plant, s.wrapping_add(blade));
             }
         });
     }
