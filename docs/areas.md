@@ -38,6 +38,8 @@ Only meshes in the `World` collection are exported. Tags are custom properties
 
 `ground = true` on the terrain sets the edges of the area.
 
+`hang = true` swings the object from its origin in the wind, with any lamp in it.
+
 `sit = <metres>` keeps an object that high above the ground when the land is rebuilt.
 
 **What things are**, as `kind`:

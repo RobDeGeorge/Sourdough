@@ -200,6 +200,7 @@ def main():
     out = read_things()
     out["bounds"] = read_bounds(meshes)
     out["solids"] = read_solids(meshes)
+    out["hangs"] = sorted(o.name for o in meshes if o.get("hang"))
     out["windows"] = read_windows(meshes)
     check(area_id, out, {o.name for o in meshes})
 

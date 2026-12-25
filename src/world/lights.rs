@@ -6,6 +6,7 @@ use bevy::camera::primitives::Aabb;
 use bevy::prelude::*;
 
 use super::air::unsteady;
+use super::hanging::OfLamp;
 use super::beam::{BeamMaterial, beam_mesh};
 use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
@@ -111,6 +112,7 @@ fn setup_lanterns(
         let [r, g, b] = lamp.color.map(|c| c.powf(1.5));
         commands.spawn((
             InArea,
+            OfLamp(origin),
             Name::new(lamp.name.clone()),
             PointLight {
                 color: Color::linear_rgb(r, g, b),

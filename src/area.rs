@@ -122,6 +122,9 @@ pub struct Layout {
     pub beacons: Vec<BeaconDef>,
     #[serde(default)]
     pub windows: Vec<WindowDef>,
+    /// Names of things that swing from their origin.
+    #[serde(default)]
+    pub hangs: Vec<String>,
     pub interactables: Vec<InteractableDef>,
     /// Objects that are not simply solid as drawn, by name.
     pub solids: HashMap<String, SolidDef>,

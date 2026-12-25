@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
 
+use super::hanging::OfLamp;
 use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
 use crate::state::AppState;
@@ -87,6 +88,7 @@ fn light_wicks(
         let size = WICK * (light.watts / 100.0).clamp(0.3, 2.0).powf(0.35);
         commands.spawn((
             InArea,
+            OfLamp(light.pos.into()),
             FacesYou,
             NotShadowCaster,
             Mesh3d(card.clone()),

@@ -219,6 +219,7 @@ def renew_lanterns():
     new = lantern(tall)
     for o in old:
         o.data = new
+        o["hang"] = not o.name.startswith("Path")  # those stand on posts
     for o in [o for o in bpy.data.objects if o.name.endswith("_Bulb")]:
         bpy.data.objects.remove(o)
 

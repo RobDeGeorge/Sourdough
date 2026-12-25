@@ -1872,6 +1872,14 @@
    "density": 500.0
   }
  },
+ "hangs": [
+  "Dock_Lantern_1",
+  "Dock_Lantern_2",
+  "Dock_Lantern_3",
+  "Dock_Lantern_4",
+  "Door_WallLantern",
+  "Porch_HangingLantern"
+ ],
  "windows": [
   {
    "pos": [
@@ -1929,7 +1937,7 @@
    ],
    "out": [
     -0.7071,
-    -0.0,
+    0.0,
     -0.7071
    ],
    "size": [
