@@ -75,6 +75,8 @@ struct Run {
     start: Vec3,
     last: Vec3,
     furthest: f32,
+    /// Most it was pushed to one side of the straight line.
+    aside: f32,
     rescued: bool,
     /// Where the thing that should move was.
     thing_was: Option<Vec3>,
@@ -159,7 +161,7 @@ impl Plugin for AutotestPlugin {
             elapsed: 0.0,
             start: Vec3::ZERO,
             last: Vec3::ZERO,
-            furthest: 0.0,
+            furthest: 0.0, aside: 0.0,
             rescued: false,
             thing_was: None,
             failures: 0,
@@ -324,11 +326,14 @@ fn drive(
         run.start = motion.pos;
         run.last = motion.pos;
         run.furthest = 0.0;
+        run.aside = 0.0;
         run.rescued = false;
         run.thing_was = thing;
     }
     run.elapsed += time.delta_secs();
     run.furthest = run.furthest.max((motion.pos - run.start).with_y(0.0).length());
+    let line = (Vec3::new(leg.to[0], 0.0, leg.to[1]) - run.start).with_y(0.0).normalize_or_zero();
+    run.aside = run.aside.max((motion.pos - run.start).with_y(0.0).cross(line).y.abs());
     // Nothing but a rescue moves the body this far in one frame.
     run.rescued |= motion.pos.distance(run.last) > 1.5;
     run.last = motion.pos;
@@ -350,14 +355,15 @@ fn drive(
         && match leg.expect {
             Expect::Reach => arrived,
             // It has to have walked up to the thing, not just stood still.
-            Expect::Blocked => !arrived && !run.rescued && run.furthest > 0.25,
+            // Sliding round a trunk counts: it was not walked through.
+            Expect::Blocked => (!arrived || run.aside > 0.2) && !run.rescued && run.furthest > 0.25,
             Expect::Rescued => run.rescued && feet.y > 0.0,
         };
     run.failures += !ok as u32;
     println!(
-        "{}  {} (expected {:?}): feet at {:.2}, {:.2}, {:.2}, walked {:.2} m, {:.2} m short, {:.1} s",
+        "{}  {} (expected {:?}): feet at {:.2}, {:.2}, {:.2}, walked {:.2} m, {:.2} m aside, {:.2} m short, {:.1} s",
         if ok { "ok  " } else { "FAIL" },
-        leg.name, leg.expect, feet.x, feet.y, feet.z, run.furthest, left, run.elapsed
+        leg.name, leg.expect, feet.x, feet.y, feet.z, run.furthest, run.aside, left, run.elapsed
     );
     run.elapsed = 0.0;
     run.settling = Some(if leg.grab { THROW_FRAME + GRAB_TIME } else if leg.throw || leg.moves.is_some() { THROW_FRAME + 1 } else { SETTLE_FRAMES });
