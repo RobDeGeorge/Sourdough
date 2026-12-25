@@ -45,7 +45,8 @@ fn carried(stands: vec3<f32>, lies: vec4<f32>, color: vec4<f32>, foot: vec2<f32>
     }
     // All of it is up once the water is about as deep as it is long.
     let up = smoothstep(0.0, 1.0, clamp((level - foot.x) / max(foot.y * 0.95, 0.02), 0.0, 1.0));
-    var at = mix(stands + lies.xyz, stands, up);
+    // In shallow water most of it trails.
+    var at = stands + lies.xyz * (1.0 - vec3<f32>(up * up, up, up * up));
     // The swell draws it to and fro, the tip after the root; small eddies shiver it.
     let late = color.r * foot.y * 1.6;
     let surge = swell(stands.xz * vec2<f32>(1.6, 1.6), t * 1.5 - late) + 0.35 * sin(t * 1.9 - late * 2.2 + stands.x * 0.9 + stands.z * 0.6);
@@ -118,21 +119,23 @@ fn thing(p: vec3<f32>, color: vec4<f32>, uv: vec2<f32>, wet_to: f32, eye: vec3<f
         let q = vec2<f32>((abs(across) - 0.52) / 0.40, (fract(cell) - 0.5) / 0.30);
         let luck = hash2(vec2<f32>(floor(cell), own * 91.0));
         let ball = sqrt(max(1.0 - dot(q, q), 0.0)) * step(0.50, luck) * step(along, 0.86) * step(0.1, along);
-        c = mix(c, c * 1.35 + vec3<f32>(0.012, 0.010, 0.002), ball);
+        c = mix(c, c * 1.35 + vec3<f32>(0.012, 0.010, 0.002), ball * near);
         c *= 1.0 - rib * 0.22;
         // Further off its many small highlights would only sparkle.
+        // Out of the water it lies in dark wet heaps.
+        c *= mix(1.0, 0.55, smoothstep(-0.05, 0.02, -under));
         out.rough = mix(0.62, 0.38, near);
         out.shine = wet * mix(0.25, 0.55, near);
         out.through = 0.35;
         if what == 11.0 {
             // Cast up it goes black and then brittle brown.
-            c = mix(vec3<f32>(0.020, 0.014, 0.010), vec3<f32>(0.066, 0.040, 0.020), hue) * (1.0 + ball * 0.5);
+            c = mix(vec3<f32>(0.016, 0.011, 0.009), vec3<f32>(0.056, 0.036, 0.020), hue) * (1.0 + ball * 0.5 + smoothstep(0.6, 1.0, along) * 0.6);
             out.rough = mix(0.75, 0.35, wet);
             out.shine = wet * 0.35;
             out.through = 0.1;
         }
         out.color = c * (0.40 + 0.60 * smoothstep(0.0, 0.45, along));
-        out.relief = (rib * 0.0010 + ball * 0.0050) * near + 0.0010 * (1.0 - across * across);
+        out.relief = (rib * 0.0010 + ball * 0.0022) * near + 0.0010 * (1.0 - across * across);
     } else if what == 6.0 {
         out.color = mix(vec3<f32>(0.070, 0.190, 0.016), vec3<f32>(0.140, 0.290, 0.030), hue) * (0.55 + 0.45 * along);
         out.rough = 0.45;
@@ -143,7 +146,7 @@ fn thing(p: vec3<f32>, color: vec4<f32>, uv: vec2<f32>, wet_to: f32, eye: vec3<f
         var c = mix(vec3<f32>(0.022, 0.016, 0.012), vec3<f32>(0.105, 0.070, 0.038), hue * hue);
         c = mix(c, vec3<f32>(0.270, 0.205, 0.125), step(0.90, own));
         c = mix(c, vec3<f32>(0.062, 0.088, 0.022), step(own, 0.08));
-        out.color = c * (1.0 + 0.2 * noise2(vec2<f32>(metre * 70.0, own * 50.0)) * near);
+        out.color = c * (1.0 + 0.2 * noise2(vec2<f32>(along * 17.0, own * 50.0)) * near) * mix(0.38, 1.15, smoothstep(0.0, 0.028, uv.y));
         out.rough = mix(0.85, 0.45, wet);
         out.shine = wet * 0.25;
     } else if what == 20.0 || what == 22.0 {
@@ -163,6 +166,8 @@ fn thing(p: vec3<f32>, color: vec4<f32>, uv: vec2<f32>, wet_to: f32, eye: vec3<f
             c = mix(vec3<f32>(0.60, 0.55, 0.48), vec3<f32>(0.30, 0.19, 0.22), smoothstep(0.35, 0.0, along) * step(0.4, kin));
             out.relief = rib * 0.006 * uv.y * near * smoothstep(0.75, 1.0, along);
         }
+        // Dark along the rim, where it meets the sand.
+        if !inside { c *= mix(1.0, 0.55, smoothstep(0.86, 1.0, along)); }
         out.color = c * mix(1.0, 0.62, wet);
         out.rough = mix(0.68, 0.30, max(wet, f32(inside) * 0.5));
     } else if what == 21.0 {

@@ -287,7 +287,8 @@ impl Bunch {
         let step = plant.long / (joints - 1) as f32;
         let (mut stands, mut lies) = (root, root);
         let mut turn = falls.to_angle();
-        let wind = (r(0) - 0.5) * 1.1;
+        // Dead ones have curled as they dried.
+        let wind = (r(0) - 0.5) * if plant.what == What::DeadGrass { 2.6 } else { 1.1 };
         let facing = Vec2::from_angle(r(1) * TAU);
         let mut last = 0;
         for joint in 0..joints {
@@ -331,7 +332,7 @@ impl Bunch {
             let lift = 0.004 + 0.022 * r(k + 3);
             // Joints still to grow from: where, which way standing and lying, how old.
             let start = Joint { stands: root - middle, lies: root - middle + lie.up(root.xz()) * lift * 0.3, up: out };
-            let wide = 0.0080 + 0.0110 * size;
+            let wide = if what == What::DeadWrack { 0.0050 + 0.0090 * size } else { 0.0100 + 0.0140 * size };
             let side = way.cross(Vec3::new(-away.y, 0.0, away.x)).cross(way).normalize_or(Vec3::X);
             let first = self.edges(start, side * wide * 0.6, Vec3::new(-falls.y, 0.0, falls.x) * wide * 0.6, 0.0, plant);
             let mut tips = vec![(first, root, root, way, falls.to_angle(), 0u32, k + 10)];
@@ -340,10 +341,10 @@ impl Bunch {
                 let ways: &[f32] = if forks { &[-1.0, 1.0] } else { &[0.0] };
                 for &fork in ways {
                     let own = luck.wrapping_mul(3).wrapping_add((fork + 2.0) as u32);
-                    let bend = fork * (0.36 + 0.20 * r(own)) + (r(own + 40) - 0.5) * 0.35;
+                    let bend = fork * (0.36 + 0.20 * r(own)) + (r(own + 40) - 0.5) * if what == What::DeadWrack { 1.3 } else { 0.35 };
                     let way = (way + side * bend + Vec3::Y * 0.10).normalize_or(Vec3::Y);
                     // Even limp, it heads downhill in the end.
-                    let steer = Vec2::from_angle(turn + bend) + lie.up(lies.xz()).xz() * 0.9;
+                    let steer = Vec2::from_angle(turn + bend) + lie.up(lies.xz()).xz() * 1.7 + Vec2::from_angle(r(own + 160) * TAU) * 0.35;
                     let turn = steer.to_angle();
                     let step = step * (0.8 + 0.4 * r(own + 80));
                     let stands = stands + way * step;
@@ -351,7 +352,7 @@ impl Bunch {
                     let up = lie.up(lies.xz());
                     let along = (age + 1) as f32 / 6.0;
                     let ends = age >= 4;
-                    let w = wide * if ends { 0.75 } else { 1.0 };
+                    let w = wide * if ends { 0.45 } else { 1.0 };
                     let at = Joint { stands: stands - middle, lies: lies - middle + up * lift * (0.6 + 0.8 * r(own + 120)), up };
                     let now = self.edges(at, side * w, Vec3::new(-turn.sin(), 0.0, turn.cos()) * w, along, plant);
                     self.strip(from, now);
@@ -436,10 +437,10 @@ impl Bunch {
         let turn = Quat::from_rotation_arc(Vec3::Y, up) * Quat::from_rotation_y(r(0) * TAU)
             * Quat::from_rotation_x((r(1) - 0.5) * 0.7) * Quat::from_rotation_z((r(2) - 0.5) * 0.7);
         let (dome, columns, rows) = match what {
-            What::Mussel => (0.42, 12, 5),
-            What::Scallop => (0.34, 14, 5),
-            What::Razor => (0.13, 12, 4),
-            _ => (0.62, 14, 6),
+            What::Mussel => (0.42, 10, 5),
+            What::Scallop => (0.34, 12, 5),
+            What::Razor => (0.13, 10, 3),
+            _ => (0.62, 12, 5),
         };
         // Half the outline at an angle from the far rim round to the beak.
         let rim = |a: f32| -> Vec2 {
@@ -458,7 +459,7 @@ impl Bunch {
         };
         let flat = if cup { -1.0 } else { 1.0 };
         // Some of it is under the sand.
-        let sunk = if cup { size * dome * (0.55 + 0.35 * r(3)) } else { -size * dome * 0.45 * r(3) * r(4) - 0.001 };
+        let sunk = if cup { size * dome * (0.80 + 0.20 * r(3)) } else { -size * dome * 0.45 * r(3) * r(4) - 0.001 };
         let plant = Plant { what, own: r(5), foot: foot.y, long: size, loose: 0.0 };
         let (first, from) = (self.next(), self.indices.len());
         for row in 0..rows {
@@ -505,13 +506,14 @@ impl Bunch {
         let axis = |y: f32| foot + turn * Vec3::Y * y;
         for ring in 0..RINGS {
             let a = ring as f32 / (RINGS - 1) as f32;
-            let grown = 0.10 + 0.90 * a.powf(1.9);
+            // Each turn is so many times the one before, as they grow.
+            let grown = 1.9f32.powf((a - 1.0) * 2.9);
             let around = a * 2.9 * TAU;
             let out = Vec3::new(around.cos(), 0.0, around.sin());
             for side in 0..=SIDES {
                 let b = side as f32 / SIDES as f32 * TAU;
                 let fat = 0.55 * grown;
-                let at = out * (0.42 * grown + fat * b.cos()) + Vec3::Y * (tall * (0.62 - 1.05 * a.powf(1.5)) + fat * b.sin() * (0.75 + 0.35 * tall));
+                let at = out * (0.42 * grown + fat * b.cos()) + Vec3::Y * (tall * (0.75 - 0.9 * grown) + fat * b.sin() * (0.75 + 0.35 * tall));
                 self.still(foot + turn * at * size, up, a, side as f32 / SIDES as f32 * 2.0 - 1.0, plant);
             }
         }
@@ -668,8 +670,9 @@ impl Face {
         (self.corners[0] + self.corners[1] + self.corners[2]) / 3.0
     }
 
-    /// So many to a square metre, scattered.
-    fn sow(&self, each: f32, salt: u32, mut plant: impl FnMut(Vec3, u32)) {
+    /// Up to so many to a square metre, where `likes`, 0 to 1, says they grow.
+    /// Faces are half a metre wide, so every spot is asked about by itself.
+    fn sow(&self, each: f32, salt: u32, likes: impl Fn(Vec3) -> f32, mut plant: impl FnMut(Vec3, u32)) {
         let salt = self.seed.wrapping_mul(1024).wrapping_add(salt.wrapping_mul(0x9E37_79B1));
         for k in 0..(self.size * each + pseudo_rand(salt)) as u32 {
             let s = salt.wrapping_add(k * 5 + 1);
@@ -678,7 +681,10 @@ impl Face {
                 (u, v) = (1.0 - u, 1.0 - v);
             }
             let [a, b, c] = self.corners;
-            plant(a + (b - a) * u + (c - a) * v, s);
+            let spot = a + (b - a) * u + (c - a) * v;
+            if pseudo_rand(s.wrapping_add(2)) < likes(spot) {
+                plant(spot, s);
+            }
         }
     }
 }
@@ -687,73 +693,77 @@ fn rise(from: f32, to: f32, x: f32) -> f32 {
     ((x - from) / (to - from)).clamp(0.0, 1.0)
 }
 
-/// Eelgrass likes sand that is always, or nearly always, under water.
+/// Eelgrass likes sand that is always, or nearly always, under water; oarweed
+/// stands in companies further out.
 fn on_the_bed(grown: &mut Grown, lie: &Lie, face: &Face, sea: f32) {
-    let heart = face.heart();
-    let high = heart.y - sea;
-    if lie.stony(heart.xz()) {
+    if !(-4.5..-0.2).contains(&(face.heart().y - sea)) {
         return;
     }
-    let meadow = patchy(heart.x / 4.6 + 3.0, heart.z / 3.6, 61) * 0.75 + patchy(heart.x / 1.3, heart.z / 1.3, 67) * 0.25;
-    let thick = rise(0.48, 0.56, meadow) * rise(-0.28, -0.60, high) * rise(-2.5, -1.9, high);
-    // It keeps out of the dark under the dock, more or less.
-    if thick > 0.02 {
-        let falls = Vec2::new(0.35, -1.0).normalize();
-        for (layer, what, each) in [(Layer::Meadow, What::Eelgrass, 24.0), (Layer::MeadowNear, What::EelgrassNear, 26.0)] {
-            face.sow(each * thick, what as u32, |root, s| {
-                let r = |i: u32| pseudo_rand(s.wrapping_mul(311).wrapping_add(i));
-                let root = Vec3::new(root.x, lie.at(root.xz()) - 0.01, root.z);
-                let (bunch, middle) = grown.at(layer, root);
-                let tall = (0.26 + 0.34 * rise(-0.3, -1.6, high)) * (0.55 + 0.45 * thick) * (0.75 + 0.5 * r(0));
-                let lean = Vec3::new(r(1) - 0.5, 0.0, r(2) - 0.5) * 0.5;
-                for blade in 0..3 + (r(3) * 2.0) as u32 {
-                    let k = 10 + blade * 8;
-                    let fan = Vec2::from_angle(blade as f32 * 2.6 + r(k) * 2.0);
-                    let long = tall * (0.65 + 0.7 * r(k + 1));
-                    let plant = Plant { what, own: r(k + 2), foot: root.y, long, loose: long * 0.55 };
-                    let way = Vec3::Y + lean + Vec3::new(fan.x, 0.0, fan.y) * 0.16;
-                    let over = Vec3::new(fan.x, 0.0, fan.y) * 0.55 * r(k + 3) + Vec3::new(0.10, 0.0, 0.42);
-                    let falls = Vec2::from_angle((r(k + 4) - 0.5) * 1.5).rotate(falls);
-                    bunch.ribbon(lie, middle, root, way, over, falls, 0.0048 + 0.0030 * r(k + 5), 0.003 + 0.018 * r(k + 6), 5, plant, s.wrapping_add(blade));
-                }
-            });
+    let meadow = |p: Vec3| {
+        if lie.stony(p.xz()) {
+            return 0.0;
         }
-    }
-    // Oarweed in companies further out.
-    let company = patchy(heart.x / 3.4 + 20.0, heart.z / 3.4, 71);
-    let thick = rise(0.50, 0.66, company) * rise(-1.7, -2.2, high) * rise(-4.2, -3.4, high);
-    if thick > 0.0 {
-        face.sow(3.4 * thick, 7, |root, s| {
-            let (bunch, middle) = grown.at(Layer::Kelp, root);
-            let tall = ((sea - root.y - 0.45) * (0.62 + 0.42 * pseudo_rand(s ^ 77))).clamp(0.6, 2.5);
-            bunch.kelp(lie, middle, root, tall, s);
+        let high = p.y - sea;
+        let company = patchy(p.x / 4.6 + 3.0, p.z / 3.6, 61) * 0.72 + patchy(p.x / 1.1, p.z / 1.1, 67) * 0.28;
+        rise(0.47, 0.55, company) * rise(-0.30, -0.62, high) * rise(-2.5, -1.9, high)
+    };
+    let falls = Vec2::new(0.35, -1.0).normalize();
+    for (layer, what, each) in [(Layer::Meadow, What::Eelgrass, 24.0), (Layer::MeadowNear, What::EelgrassNear, 26.0)] {
+        face.sow(each, what as u32, meadow, |root, s| {
+            let r = |i: u32| pseudo_rand(s.wrapping_mul(311).wrapping_add(i));
+            let root = Vec3::new(root.x, lie.at(root.xz()) - 0.01, root.z);
+            let (bunch, middle) = grown.at(layer, root);
+            // Taller where it is deeper, and in the thick of it.
+            let tall = (0.26 + 0.34 * rise(-0.3, -1.6, root.y - sea)) * (0.55 + 0.45 * meadow(root)) * (0.75 + 0.5 * r(0));
+            let lean = Vec3::new(r(1) - 0.5, 0.0, r(2) - 0.5) * 0.5;
+            for blade in 0..3 + (r(3) * 2.0) as u32 {
+                let k = 10 + blade * 8;
+                let fan = Vec2::from_angle(blade as f32 * 2.6 + r(k) * 2.0);
+                let long = tall * (0.65 + 0.7 * r(k + 1));
+                let plant = Plant { what, own: r(k + 2), foot: root.y, long, loose: long * 0.55 };
+                let way = Vec3::Y + lean + Vec3::new(fan.x, 0.0, fan.y) * 0.16;
+                let over = Vec3::new(fan.x, 0.0, fan.y) * 0.55 * r(k + 3) + Vec3::new(0.10, 0.0, 0.42);
+                let falls = Vec2::from_angle((r(k + 4) - 0.5) * 1.5).rotate(falls);
+                bunch.ribbon(lie, middle, root, way, over, falls, 0.0048 + 0.0030 * r(k + 5), 0.003 + 0.018 * r(k + 6), 5, plant, s.wrapping_add(blade));
+            }
         });
     }
+    let forest = |p: Vec3| {
+        let high = p.y - sea;
+        rise(0.50, 0.62, patchy(p.x / 3.4 + 20.0, p.z / 3.4, 71)) * rise(-1.7, -2.2, high) * rise(-4.2, -3.4, high)
+    };
+    face.sow(3.2, 7, forest, |root, s| {
+        let (bunch, middle) = grown.at(Layer::Kelp, root);
+        let tall = ((sea - root.y - 0.45) * (0.62 + 0.42 * pseudo_rand(s ^ 77))).clamp(0.6, 2.5);
+        bunch.kelp(lie, middle, root, tall, s);
+    });
 }
 
 /// Boulders and posts, by how high above the sea bed's middle level they reach.
 fn on_hard_things(grown: &mut Grown, lie: &Lie, face: &Face, sea: f32, post: bool) {
     let heart = face.heart();
-    let high = heart.y - sea;
-    if face.up.y < -0.25 || !(-3.2..0.62).contains(&high) {
+    if face.up.y < -0.25 || !(-3.2..0.9).contains(&(heart.y - sea)) {
         return;
     }
     // Buried, or under another stone.
-    if !post && lie.at(heart.xz()) > heart.y + 0.25 && face.up.y > 0.3 {
-        return;
-    }
+    let buried = |p: Vec3| !post && (lie.at(p.xz()) > p.y + if face.up.y > 0.3 { 0.12 } else { 0.8 });
     // Fewer where nobody can look at them closely.
     let nearer = 1.0 - 0.65 * rise(17.0, 24.0, (heart.xz() - lie.corner - REACH).length());
-    let company = patchy(heart.x / 0.75 + heart.y, heart.z / 0.75, 73);
-    let wrack = rise(0.30, 0.02, high) * rise(-1.5, -0.8, high) * rise(0.30, 0.55, company);
-    face.sow(if post { 24.0 } else { 19.0 } * wrack * nearer, 11, |root, s| {
+    let wrack = |p: Vec3| {
+        let high = p.y - sea;
+        if buried(p) { 0.0 } else { rise(0.26, 0.02, high) * rise(-1.5, -0.8, high) * rise(0.36, 0.54, patchy(p.x / 0.75 + p.y, p.z / 0.75, 73)) }
+    };
+    face.sow(if post { 24.0 } else { 21.0 } * nearer, 11, wrack, |root, s| {
         let (bunch, middle) = grown.at(Layer::OnRocks, root);
-        let size = (0.16 + 0.24 * pseudo_rand(s ^ 5)) * (0.55 + 0.45 * rise(0.35, -0.3, high));
+        let size = (0.16 + 0.24 * pseudo_rand(s ^ 5)) * (0.55 + 0.45 * rise(0.35, -0.3, root.y - sea));
         bunch.wrack(lie, middle, root, face.up, size, What::Wrack, s);
     });
     // Gutweed above the wrack and in its gaps, bright green.
-    let green = rise(0.42, 0.15, high) * rise(-0.9, -0.3, high) * rise(0.52, 0.72, patchy(heart.x / 0.6 + 9.0, heart.z / 0.6 + heart.y, 79));
-    face.sow(if post { 70.0 } else { 46.0 } * green * nearer, 13, |root, s| {
+    let green = |p: Vec3| {
+        let high = p.y - sea;
+        if buried(p) { 0.0 } else { rise(0.44, 0.15, high) * rise(-0.9, -0.3, high) * rise(0.55, 0.70, patchy(p.x / 0.55 + 9.0, p.z / 0.55 + p.y, 79)) }
+    };
+    face.sow(if post { 90.0 } else { 75.0 } * nearer, 13, green, |root, s| {
         let r = |i: u32| pseudo_rand(s.wrapping_mul(47).wrapping_add(i));
         let (bunch, middle) = grown.at(Layer::OnRocks, root);
         for thread in 0..12 {
@@ -763,88 +773,106 @@ fn on_hard_things(grown: &mut Grown, lie: &Lie, face: &Face, sea: f32, post: boo
             let plant = Plant { what: What::Gutweed, own: r(k + 2), foot: root.y, long, loose: long * 0.6 };
             let way = face.up * 0.6 + Vec3::Y * 0.7 + Vec3::new(away.x, 0.0, away.y) * 0.6;
             let falls = (away * 0.35 + face.up.xz() * 1.5).normalize_or(away);
-            let spot = root + Vec3::new(away.x, 0.0, away.y) * (0.004 + 0.045 * r(k + 5));
+            let flat = Vec3::new(away.x, 0.0, away.y);
+            let spot = root + (flat - face.up * flat.dot(face.up)) * (0.004 + 0.045 * r(k + 5));
             bunch.ribbon(lie, middle, spot, way, Vec3::new(away.x, 0.3, away.y) * 0.5, falls, 0.0022 + 0.0030 * r(k + 3), 0.001 + 0.004 * r(k + 4), 4, plant, s.wrapping_add(thread));
         }
     });
-    // Barnacles crowd in blotches; limpets sit alone.
-    let blotch = patchy(heart.x / 0.34 + heart.y * 2.0, heart.z / 0.34 + heart.y, 83) * 0.7 + patchy(heart.x / 1.4, heart.z / 1.4, 89) * 0.3;
-    let crowd = rise(0.55, 0.40, high) * rise(-0.75, -0.45, high) * rise(0.56, 0.66, blotch) * nearer * nearer;
-    face.sow(900.0 * crowd, 17, |root, s| {
+    // Barnacles crowd in blotches, thickest in the middle; limpets sit alone.
+    let crowd = |p: Vec3| {
+        let high = p.y - sea;
+        let blotch = patchy(p.x / 0.17 + p.y * 3.0, p.z / 0.17 + p.y * 2.0, 83) * 0.55 + patchy(p.x / 0.8 + p.y, p.z / 0.8, 89) * 0.45;
+        if buried(p) { 0.0 } else { rise(0.55, 0.40, high) * rise(-0.75, -0.45, high) * rise(0.58, 0.76, blotch).powi(2) }
+    };
+    face.sow(1700.0 * nearer * nearer, 17, crowd, |root, s| {
         let (bunch, middle) = grown.at(Layer::Tiny, root);
-        let size = 0.0034 + 0.0062 * pseudo_rand(s ^ 3) * pseudo_rand(s ^ 9);
+        let size = 0.0030 + 0.0048 * pseudo_rand(s ^ 3) * pseudo_rand(s ^ 9);
         bunch.cone(root - middle, face.up, What::Barnacle, size, s);
     });
-    face.sow(9.0 * rise(0.45, 0.30, high) * rise(-0.8, -0.5, high), 19, |root, s| {
+    let alone = |p: Vec3| if buried(p) { 0.0 } else { rise(0.45, 0.30, p.y - sea) * rise(-0.8, -0.5, p.y - sea) };
+    face.sow(9.0, 19, alone, |root, s| {
         let (bunch, middle) = grown.at(Layer::Tiny, root);
         bunch.cone(root - middle, face.up, What::Limpet, 0.010 + 0.012 * pseudo_rand(s ^ 3), s);
     });
     // Oarweed holds on to stone where it can.
     if face.up.y > 0.4 {
-        face.sow(3.0 * rise(-1.15, -1.5, high), 23, |root, s| {
+        face.sow(3.0, 23, |p| rise(-1.15, -1.5, p.y - sea), |root, s| {
             let (bunch, middle) = grown.at(Layer::Kelp, root);
             bunch.kelp(lie, middle, root, ((sea - root.y - 0.35) * (0.7 + 0.35 * pseudo_rand(s ^ 77))).clamp(0.5, 2.3), s);
         });
     }
 }
 
-/// What the sea has thrown up: most of it in one wandering line, at the mark of
-/// the last high tide, with an older, thinner line above it.
+/// How much torn weed lies at a spot, 0 to 1. Most of it is in one wandering
+/// line, at the mark of the last high tide; an older, thinner one lies above.
+fn cast_up(p: Vec3, sea: f32) -> f32 {
+    let high = p.y - sea - wander(p);
+    if !(HIGH_WATER - 0.2..HIGH_WATER + 0.4).contains(&high) {
+        return 0.0;
+    }
+    // The line is thick here and gone there, and all of it is tangles.
+    let heaped = rise(0.34, 0.60, patchy(p.x / 1.9 + 7.0, p.z / 1.9, 103));
+    let tangle = 0.10 + 0.90 * rise(0.38, 0.58, patchy(p.x / 0.26, p.z / 0.26, 127) * 0.65 + patchy(p.x / 0.7, p.z / 0.7, 131) * 0.35);
+    let old = rise(0.50, 0.68, patchy(p.x / 1.5 + 30.0, p.z / 1.5, 107)) * 0.22;
+    (line(high, HIGH_WATER, 0.055) * heaped + line(high, HIGH_WATER + 0.21, 0.035) * old) * tangle
+}
+
+fn line(high: f32, at: f32, wide: f32) -> f32 {
+    (-((high - at) / wide).powi(2)).exp()
+}
+
+fn wander(p: Vec3) -> f32 {
+    (patchy(p.x / 3.1, p.z / 3.1, 97) - 0.5) * 0.16 + (patchy(p.x / 0.7, p.z / 0.7, 101) - 0.5) * 0.08
+}
+
 fn along_the_tide(grown: &mut Grown, lie: &Lie, face: &Face, sea: f32) {
     let heart = face.heart();
-    if lie.stony(heart.xz()) || face.up.y < 0.75 {
+    if face.up.y < 0.75 || !(-2.1..1.3).contains(&(heart.y - sea)) {
         return;
     }
-    let wander = (patchy(heart.x / 3.1, heart.z / 3.1, 97) - 0.5) * 0.16 + (patchy(heart.x / 0.7, heart.z / 0.7, 101) - 0.5) * 0.10;
-    let high = heart.y - sea - wander;
-    let line = |at: f32, wide: f32| (-((high - at) / wide).powi(2)).exp();
-    // The line is thick here and gone there.
-    let heaped = rise(0.36, 0.66, patchy(heart.x / 1.9 + 7.0, heart.z / 1.9, 103));
-    let fresh = line(HIGH_WATER, 0.055) * heaped;
-    let old = line(HIGH_WATER + 0.21, 0.04) * rise(0.50, 0.70, patchy(heart.x / 1.5 + 30.0, heart.z / 1.5, 107)) * 0.45;
-    let weed = fresh + old;
-    if weed > 0.03 {
-        let mat = 0.25 + 1.5 * rise(0.42, 0.72, patchy(heart.x / 0.38, heart.z / 0.38, 127));
-        face.sow(720.0 * weed * mat, 29, |root, s| {
+    let open = |p: Vec3| if lie.stony(p.xz()) { 0.0 } else { 1.0 };
+    let laid = |p: Vec3| Vec3::new(p.x, lie.at(p.xz()), p.z);
+    if heart.y - sea > 0.2 {
+        let weed = |p: Vec3| cast_up(p, sea) * open(p);
+        face.sow(2900.0, 29, weed, |root, s| {
             let r = |i: u32| pseudo_rand(s.wrapping_mul(53).wrapping_add(i));
             let (bunch, middle) = grown.at(Layer::Drift, root);
-            let long = 0.07 + 0.34 * r(0) * r(1);
+            let long = 0.05 + 0.30 * r(0) * r(1);
             let plant = Plant { what: What::DeadGrass, own: r(2), foot: root.y, long, loose: 0.0 };
             // It lies along the shore, where the edge of the wave let go of it.
             let along = Vec2::new(-face.up.z, face.up.x).normalize_or(Vec2::X) * if r(3) < 0.5 { 1.0 } else { -1.0 };
-            let falls = Vec2::from_angle((r(4) - 0.5) * 2.0).rotate(along);
-            let lift = 0.003 + 0.040 * r(5) * r(6) * weed.min(1.0);
-            bunch.dead_ribbon(lie, middle, root, falls, 0.0026 + 0.0034 * r(7), lift, plant, s);
+            let falls = Vec2::from_angle((r(4) - 0.5) * 2.6).rotate(along);
+            let lift = 0.002 + 0.055 * r(5) * r(6) * weed(root);
+            bunch.dead_ribbon(lie, middle, root, falls, 0.0020 + 0.0034 * r(7), lift, plant, s);
         });
-        face.sow(17.0 * weed, 31, |root, s| {
+        face.sow(60.0, 31, weed, |root, s| {
             let (bunch, middle) = grown.at(Layer::Drift, root);
             let from = bunch.positions.len();
-            bunch.wrack(lie, middle, root, Vec3::new(0.0, 1.0, 0.0), 0.09 + 0.12 * pseudo_rand(s ^ 5), What::DeadWrack, s);
+            bunch.wrack(lie, middle, laid(root), Vec3::Y, 0.10 + 0.14 * pseudo_rand(s ^ 5), What::DeadWrack, s);
             bunch.lay_down(from);
         });
     }
     // Shells, in drifts: thickest in the line, a scatter below it, pockets on
-    // the bed. Heavy whole ones stay lower than the chips.
-    let drift = rise(0.50, 0.80, patchy(heart.x / 1.1 + 3.0, heart.z / 1.1, 109));
-    let clump = rise(0.55, 0.85, patchy(heart.x / 0.42, heart.z / 0.42, 113));
-    let strand = line(HIGH_WATER - 0.03, 0.07) * (0.35 + drift);
-    let slope = rise(-0.75, -0.2, high) * rise(HIGH_WATER + 0.1, 0.35, high) * (0.05 + 0.9 * drift * clump);
-    let bed = rise(-0.5, -0.8, high) * rise(-2.0, -1.4, high) * drift * clump * 0.6;
-    let many = strand + slope + bed;
-    if many < 0.01 {
-        return;
-    }
-    face.sow(95.0 * many, 37, |root, s| {
+    // the bed.
+    let shells = |p: Vec3| {
+        let high = p.y - sea - wander(p);
+        let drift = rise(0.48, 0.75, patchy(p.x / 1.1 + 3.0, p.z / 1.1, 109));
+        let clump = rise(0.50, 0.85, patchy(p.x / 0.30, p.z / 0.30, 113));
+        let strand = line(high, HIGH_WATER - 0.12, 0.07) * (0.12 + 0.88 * drift) * (0.25 + 0.75 * clump);
+        let slope = rise(-0.75, -0.2, high) * rise(HIGH_WATER + 0.1, 0.35, high) * (0.02 + 0.55 * drift * clump);
+        let bed = rise(-0.5, -0.8, high) * rise(-2.0, -1.4, high) * drift * clump * 0.4;
+        (strand + slope + bed) * open(p)
+    };
+    face.sow(260.0, 37, shells, |root, s| {
         let (bunch, middle) = grown.at(Layer::Tiny, root);
-        let spot = Vec3::new(root.x, lie.at(root.xz()), root.z);
-        bunch.chip(spot - middle, face.up, 0.004 + 0.008 * pseudo_rand(s ^ 21), s);
+        bunch.chip(laid(root) - middle, face.up, 0.004 + 0.008 * pseudo_rand(s ^ 21), s);
     });
-    face.sow(26.0 * many, 41, |root, s| {
+    face.sow(85.0, 41, shells, |root, s| {
         let r = |i: u32| pseudo_rand(s.wrapping_mul(43).wrapping_add(i));
         let (bunch, middle) = grown.at(Layer::Shells, root);
-        let spot = Vec3::new(root.x, lie.at(root.xz()), root.z) - middle;
+        let spot = laid(root) - middle;
         let cup = r(0) < 0.27;
-        let size = 0.7 + 0.6 * r(1);
+        let size = 0.75 + 0.65 * r(1);
         match r(2) {
             x if x < 0.50 => bunch.valve(spot, face.up, What::Cockle, 0.019 * size, cup, s),
             x if x < 0.72 => bunch.valve(spot, face.up, What::Mussel, 0.027 * size, cup, s),
@@ -854,16 +882,15 @@ fn along_the_tide(grown: &mut Grown, lie: &Lie, face: &Face, sea: f32) {
             _ => bunch.snail(spot, face.up, 0.020 * size, 2.1, s),
         }
     });
-    if (-1.7..-0.35).contains(&high) {
-        face.sow(0.055, 43, |root, s| {
-            let (bunch, middle) = grown.at(Layer::Shells, root);
-            bunch.starfish(lie, middle, root.xz(), 0.065 + 0.05 * pseudo_rand(s ^ 3), s);
-        });
-        face.sow(0.03, 47, |root, s| {
-            let (bunch, middle) = grown.at(Layer::Shells, root);
-            bunch.urchin(root - middle, face.up, 0.034 + 0.015 * pseudo_rand(s ^ 3), s);
-        });
-    }
+    let shallow = |p: Vec3| if (-1.7..-0.35).contains(&(p.y - sea)) { open(p) } else { 0.0 };
+    face.sow(0.055, 43, shallow, |root, s| {
+        let (bunch, middle) = grown.at(Layer::Shells, root);
+        bunch.starfish(lie, middle, root.xz(), 0.065 + 0.05 * pseudo_rand(s ^ 3), s);
+    });
+    face.sow(0.03, 47, shallow, |root, s| {
+        let (bunch, middle) = grown.at(Layer::Shells, root);
+        bunch.urchin(laid(root) - middle, face.up, 0.034 + 0.015 * pseudo_rand(s ^ 3), s);
+    });
 }
 
 impl Bunch {
@@ -873,6 +900,10 @@ impl Bunch {
         let on = Vec3::new(root.x, lie.at(root.xz()), root.z);
         self.ribbon(lie, middle, on, Vec3::Y, Vec3::ZERO, falls, wide, lift, 5, plant, seed);
         self.lay_down(from);
+        // What lies deep in the heap is dark: the shader asks how high this is.
+        for uv in &mut self.uvs[from..] {
+            uv[1] = lift;
+        }
     }
 
     /// Dead things lie for good.
