@@ -49,6 +49,12 @@ pub struct Boat {
     vel: Vec3,
     spin: f32,
     half: Vec3,
+    /// How deep its bottom sits below its middle point, less what sinks into sand.
+    draught: f32,
+    /// How far the ground holds it above the water it would float on.
+    aground: f32,
+    /// Bow up or down, where it lies on a slope.
+    lie: f32,
     /// Height, pitch and roll away from rest, and how fast each is changing.
     lean: Vec3,
     pace: Vec3,
@@ -140,6 +146,9 @@ pub fn moor(commands: &mut Commands, object: Entity, at: Transform, bounds: Aabb
             vel: Vec3::ZERO,
             spin: 0.0,
             half: (bounds.max - bounds.min) * 0.5,
+            draught: (-bounds.min.y - 0.07).max(0.0),
+            aground: 0.0,
+            lie: 0.0,
             lean: Vec3::ZERO,
             pace: Vec3::ZERO,
             stroke: 0.0,
@@ -356,6 +365,13 @@ fn row(
         let was = boat.heading;
         boat.heading += boat.spin * dt;
 
+        if boat.aground > 0.05 {
+            // Sand holds the keel; you can still shove her off, slowly.
+            boat.vel *= (-3.0 * dt).exp();
+            boat.spin *= (-3.0 * dt).exp();
+        }
+        let level = level + boat.aground;
+
         // Feel outwards from the keel all round the hull.
         let feeler = 0.12;
         let mut bump = 0.0f32;
@@ -462,6 +478,7 @@ fn reach_of(side: f32, sweep: f32) -> Vec3 {
 fn ride(
     time: Res<Time>,
     sea: Sea,
+    space: SpatialQuery,
     aboard: Res<Aboard>,
     player: Single<&mut Motion>,
     mut boats: Query<(Entity, &mut Boat, &mut Transform)>,
@@ -500,8 +517,26 @@ fn ride(
         // Left alone, it drifts about on its rope.
         let slack = 1.0 - boat.ready;
         let sway = Vec3::new((t * 0.31).sin() * 0.05, 0.0, (t * 0.23 + 1.0).sin() * 0.06) * slack;
-        at.translation = boat.place + sway + Vec3::Y * (boat.lean.x + sea.tide.height);
-        at.rotation = way * Quat::from_euler(EulerRot::YXZ, (t * 0.19).sin() * 0.03 * slack, boat.lean.y, boat.lean.z);
+        // Aground she heels over onto one side.
+        let rested = (boat.aground / 0.10).clamp(0.0, 1.0);
+        at.translation = boat.place + sway + Vec3::Y * (boat.lean.x + sea.tide.height + boat.aground);
+        // When the tide goes out from under her she settles on the bottom.
+        // Looked for from just above the keel, so a dock overhead is not a floor.
+        let above = 0.25 + boat.aground;
+        let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
+        // How far the ground under a place would lift the keel there.
+        let bed = |along: f32| {
+            let from = (boat.place + way * Vec3::Z * along).with_y(rest + above + along.abs() * 0.3);
+            space.cast_ray(from, Dir3::NEG_Y, 4.0, true, &filter).map_or(-3.0, |h| from.y - h.distance - rest + boat.draught)
+        };
+        let (fore, aft) = (bed(-z * 0.7), bed(z * 0.7));
+        let held = bed(0.0).max((fore + aft) * 0.5).max(0.0);
+        // Resting on the slope, she lies along it.
+        let rests = (boat.aground / 0.10).clamp(0.0, 1.0);
+        let slope = ((fore - aft) / (1.4 * z)).clamp(-0.35, 0.35);
+        boat.lie += (slope * 0.7 * rests - boat.lie) * (1.0 - (-2.0 * dt).exp());
+        boat.aground += (held - boat.aground).clamp(-0.6 * dt, 0.6 * dt);
+        at.rotation = way * Quat::from_euler(EulerRot::YXZ, (t * 0.19).sin() * 0.03 * slack, boat.lean.y * (1.0 - boat.lie.abs().min(0.1) * 9.0) + boat.lie, boat.lean.z + 0.10 * rested);
         if mine {
             player.pos = at.transform_point(SEATED_EYE) - Vec3::Y * (EYE_HEIGHT - HALF_HEIGHT);
             player.vel = Vec3::ZERO;

@@ -32,6 +32,9 @@ struct Leg {
     /// Feet height wanted at the end, within 0.35 m.
     #[serde(default)]
     height: Option<f32>,
+    /// That height goes up and down with the tide.
+    #[serde(default)]
+    afloat: bool,
     /// Start from here (feet) instead of where the last leg ended.
     #[serde(default)]
     from: Option<[f32; 3]>,
@@ -253,6 +256,7 @@ fn drive(
     mut intent: ResMut<PlayerIntent>,
     panel: Res<PanelOpen>,
     area: Res<CurrentArea>,
+    tide: Res<crate::world::tide::Tide>,
     player: Single<(&mut Motion, &mut MoveMode)>,
     things: Query<(&Name, &GlobalTransform)>,
     mut lamps: Query<&mut crate::world::hand_lamp::HandLamp>,
@@ -428,7 +432,7 @@ fn drive(
     }
 
     let feet = motion.feet();
-    let height_ok = leg.height.is_none_or(|h| (h - feet.y).abs() < 0.35);
+    let height_ok = leg.height.is_none_or(|h| (h + if leg.afloat { tide.height } else { 0.0 } - feet.y).abs() < 0.35);
     let ok = !panel.0
         && height_ok
         && match leg.expect {

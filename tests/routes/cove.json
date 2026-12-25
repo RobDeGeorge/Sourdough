@@ -185,6 +185,7 @@
     -20.0
    ],
    "expect": "blocked",
+   "afloat": true,
    "height": -0.8,
    "look": [
     -6,
@@ -263,6 +264,7 @@
     -13.4
    ],
    "expect": "reach",
+   "afloat": true,
    "height": 0.13,
    "look": [
     0.7,

@@ -98,7 +98,16 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     color *= 1.0 + clamp(stirred.y * 3.2 - stirred.x * 0.8, -0.55, 1.6);
 
     // A road of moonlight, broken by the ripples into flakes.
-    let road_n = normalize(vec3<f32>(-grad.x * 0.30, 1.0, -grad.y * 0.30));
+    // Close by, finer ripples break it into sparks; without them each flake
+    // would lie there like a scrap of white paper.
+    var fine = stirred * 0.6;
+    let by = 1.0 - smoothstep(7.0, 22.0, dist);
+    if by > 0.0 {
+        let q = p.xz + grad * 0.02;
+        fine += by * (vec2<f32>(noise2(q * 9.0 + t * 1.3), noise2(q * 9.0 + 31.0 - t * 1.1)) * 0.075
+            + vec2<f32>(noise2(q * 23.0 - t * 2.1), noise2(q * 23.0 + 17.0 + t * 1.9)) * 0.085);
+    }
+    let road_n = normalize(vec3<f32>(-grad.x * 0.30 - fine.x, 1.0, -grad.y * 0.30 - fine.y));
     let luma = pow(max(dot(road_n, normalize(air.moon.xyz + V)), 0.0), 420.0);
     let vesper = pow(max(dot(road_n, normalize(ocean.vesper.xyz + V)), 0.0), 500.0);
     color += air.moon_color.rgb * smoothstep(0.12, 0.55, luma) * 0.85 + vec3<f32>(0.55, 0.72, 1.0) * smoothstep(0.2, 0.6, vesper) * 0.35 * ocean.vesper.w;

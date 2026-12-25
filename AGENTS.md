@@ -124,6 +124,7 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/painted.rs` | how every surface is lit and what it is made of (`painted.wesl`) |
 | `src/world/air.rs` | sky colour, haze and lamp glow, shared by all shaders (`air.wesl`) |
 | `src/world/water.rs`, `ripples.rs` | the sea; a wave simulation around the player |
+| `src/world/tide.rs` | how high the sea stands, from the two moons. Ask `Tide::level`, not `water_level_y`, for where the water is now |
 | `src/world/smoke.rs`, `fire.rs`, `wind.rs` | smoke, sparks, spray, flames, and the wind that moves them |
 | `src/world/day.rs` | the clock: what every hour looks like, sun, moons, when lamps burn |
 | `src/world/grass.rs`, `herbs.rs` | turf, tussocks of marram, mallow, chickweed and straw, grown on the ground when an area is built |
@@ -155,7 +156,7 @@ the world looks wrong: look at `target/shots/`.
 - Anything new in a scene is solid unless tagged otherwise in Blender: `docs/areas.md`.
 - Everything spawned for an area needs `InArea` (or a parent with it), or it stays
   behind when the player leaves.
-- Things that change with the hour read `Now` (`day.rs`). `Now::at` lists the colours of the day; the one at 19:00 is the area's own `look`. Tests and photos stand still at 19:00; a view in `tests/views/` can say `"hour"`, and the page takes `?hour=12`.
+- Things that change with the hour read `Now` (`day.rs`). `Now::at` lists the colours of the day; the one at 19:00 is the area's own `look`. Tests and photos stand still at 19:00 (`MINDTIDE_HOUR=23.5` walks a route at high water, 17 at low); a view in `tests/views/` can say `"hour"`, and the page takes `?hour=12`.
 - `CurrentArea` is gone while travelling: a system that needs it outside `Playing` must say so in its `run_if`, or the game stops.
 - Telling every surface the hour is dear, so they take turns (`paint_the_air`).
 - Colours and air are settings: `Look` in `src/area.rs`, changed per area by `look` in `area.json`.

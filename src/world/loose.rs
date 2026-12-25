@@ -64,7 +64,7 @@ impl Plugin for LoosePlugin {
         app.init_resource::<Hands>()
             .add_systems(OnEnter(AppState::Building), |mut hands: ResMut<Hands>| hands.0 = None)
             .add_systems(Update, reach_out.after(super::stones::throw).run_if(in_state(AppState::Playing)))
-            .add_systems(FixedUpdate, (float, shove, carry, bring_back).run_if(in_state(AppState::Playing)));
+            .add_systems(FixedUpdate, (wake_with_the_tide, float, shove, carry, bring_back).run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -148,6 +148,21 @@ impl Aabb3 {
 }
 
 /// Water holds things up by what they push aside, and drags at them.
+/// Things asleep on the sand do not feel the sea come up round them, nor those
+/// afloat that it has gone: stir them each time it has moved a little.
+fn wake_with_the_tide(mut commands: Commands, sea: Sea, mut last: Local<f32>, asleep: Query<(Entity, &Transform), (With<Loose>, With<Sleeping>)>) {
+    let Some(level) = sea.level() else { return };
+    if (level - *last).abs() < 0.02 {
+        return;
+    }
+    *last = level;
+    for (thing, at) in &asleep {
+        if (at.translation.y - level).abs() < 0.7 {
+            commands.entity(thing).remove::<Sleeping>();
+        }
+    }
+}
+
 fn float(
     time: Res<Time>,
     sea: Sea,
