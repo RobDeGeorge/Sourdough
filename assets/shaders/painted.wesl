@@ -74,27 +74,66 @@ fn turf(broad: f32, mid: f32) -> vec3<f32> {
     return mix(surface.grass.rgb, surface.grass_dry.rgb, smoothstep(-0.15, 0.35, broad + mid * 0.35));
 }
 
+// Scattered round stones, one to a cell at most: height of the stone here,
+// its own shade, and the dark ring where it meets the ground. All 0..1.
+fn pebbles(p: vec2<f32>) -> vec3<f32> {
+    let cell = floor(p);
+    let luck = hash2(cell + 0.5);
+    if luck < 0.55 { return vec3<f32>(0.0); }
+    let turn = luck * 40.0;
+    let size = 0.16 + 0.24 * hash2(cell + 7.1);
+    let middle = vec2<f32>(0.5) + (vec2<f32>(hash2(cell + 3.3), hash2(cell + 9.7)) - 0.5) * (0.9 - 2.0 * size);
+    let off = p - cell - middle;
+    let q = vec2<f32>(off.x * cos(turn) - off.y * sin(turn), (off.x * sin(turn) + off.y * cos(turn)) * 1.35);
+    let r = length(q) / size;
+    return vec3<f32>(sqrt(max(1.0 - r * r, 0.0)), hash2(cell + 1.9), smoothstep(1.25, 0.95, r) * step(1.0, r));
+}
+
 // Turns the four amounts painted by the land tool into colour, with crisp,
 // hand-cut edges between them however coarse the mesh is.
 fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
     let broad = fbm2(p.xz * 0.11);
     let mid = fbm2(p.xz * 0.55 + 31.0);
     let fine = noise2(p.xz * 3.1);
-    let edge = mid * 0.30 + fine * 0.10 + noise2(p.xz * 12.0) * 0.09 * (1.0 - smoothstep(4.0, 18.0, distance(p, view.world_position.xyz)));
+    let from_eye = distance(p, view.world_position.xyz);
+    let here = 1.0 - smoothstep(4.0, 18.0, from_eye);
+    let beside = 1.0 - smoothstep(2.5, 9.0, from_eye);
+    // Turf ends in tufts and runners, not in a line; crisp when you stand on it.
+    let fringe = noise2(p.xz * 12.0) * 0.09 * here + (noise2(p.xz * 31.0) + noise2(vec2<f32>(p.x * 17.0 + p.z * 9.0, p.z * 70.0 - p.x * 40.0)) * 0.7) * 0.055 * beside;
+    let edge = mid * 0.30 + fine * 0.10 + fringe;
+    let soft = mix(0.055, 0.018, beside);
     let path = clamp(1.0 - weights.r - weights.g - weights.b, 0.0, 1.0);
 
     // Brush strokes run along the slope in two tones.
     var c = turf(broad, mid);
     c *= 1.0 + 0.10 * smoothstep(0.1, 0.35, fine) - 0.08 * smoothstep(-0.1, -0.4, fine);
+    // Thatch between the blades.
+    let thatch = noise2(vec2<f32>(p.x * 60.0 + p.z * 25.0, p.z * 22.0)) + noise2(vec2<f32>(p.x * 24.0, p.z * 64.0 - p.x * 30.0));
+    c *= 1.0 + thatch * 0.17 * beside;
     var rough = 0.97;
 
     let near = 1.0 - smoothstep(6.0, 22.0, distance(p, view.world_position.xyz));
     let ripples = noise2(vec2<f32>(p.x * 1.1 + mid * 1.5, p.z * 3.6 + broad * 4.0));
     let sand = surface.sand.rgb * (1.0 + 0.09 * near * smoothstep(-0.1, 0.3, ripples) + 0.16 * broad + 0.05 * mid);
-    c = mix(c, sand, smoothstep(0.44, 0.56, weights.r + edge));
+    let bare = smoothstep(0.50 - soft, 0.50 + soft, weights.r + edge);
+    c = mix(c, sand, bare);
+    // The mat of turf stands a little proud, and shades the sand along it.
+    c *= 1.0 - 0.38 * here * bare * (1.0 - smoothstep(0.50, 0.60, weights.r + edge)) * smoothstep(0.02, 0.2, weights.g);
 
     let trod = surface.path.rgb * (1.0 + 0.12 * mid + 0.07 * smoothstep(0.2, 0.4, fine));
-    c = mix(c, trod, smoothstep(0.40, 0.55, path + edge * 0.8));
+    let worn = smoothstep(0.475 - soft * 1.2, 0.475 + soft * 1.2, path + edge * 0.8);
+    c = mix(c, trod, worn);
+    c *= 1.0 - 0.34 * here * worn * (1.0 - smoothstep(0.48, 0.60, path + edge * 0.8)) * smoothstep(0.02, 0.2, weights.g);
+    // Trodden earth: grit, small stones, damp patches.
+    let grit_path = noise2(p.xz * 47.0) * 0.6 + noise2(p.xz * 19.0) * 0.5;
+    c *= 1.0 + worn * beside * grit_path * 0.16;
+    let small = pebbles(p.xz * 11.0);
+    let tiny = pebbles(p.xz * 27.0 + 3.7);
+    let chip = max(small.x, tiny.x * 0.45);
+    let stone_tone = select(tiny.y, small.y, small.x > 0.02);
+    // Each sits in its own small shadow.
+    c *= 1.0 - worn * here * 0.45 * max(small.z, tiny.z * 0.6);
+    c = mix(c, surface.rock.rgb * (0.65 + 0.75 * stone_tone), worn * here * smoothstep(0.0, 0.10, chip) * 0.85);
 
     // Tilted beds of stone, picked out in two tones, lit on their ledges.
     let bed = p.y * 1.15 + fbm2(p.xz * 0.16) * 1.8;
@@ -114,8 +153,8 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
     let dist = distance(p, view.world_position.xyz);
     let close = 1.0 - smoothstep(5.0, 16.0, dist);
     let closer = 1.0 - smoothstep(2.0, 7.0, dist);
-    let sandy = smoothstep(0.44, 0.56, weights.r + edge) * (1.0 - rocky);
-    var relief = 0.0;
+    let sandy = bare * (1.0 - rocky) * (1.0 - worn);
+    var relief = beside * ((1.0 - max(bare, worn)) * (0.012 + thatch * 0.0016) + worn * (grit_path * 0.0009 + chip * 0.009)) * (1.0 - rocky);
     if rocky > 0.01 && dist < 70.0 {
         // Two slanted slices through the rock, so no face is ever smeared.
         let q = vec2<f32>(p.x + p.z * 0.7, p.y * 1.5 + p.z * 0.35);

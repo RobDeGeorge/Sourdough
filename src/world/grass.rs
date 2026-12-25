@@ -14,7 +14,7 @@ use super::pseudo_rand;
 use crate::area::{CurrentArea, InArea};
 
 /// Tufts per square metre of full grass.
-const DENSITY: f32 = 13.0;
+const DENSITY: f32 = 20.0;
 /// Blades are gathered into patches this wide, so unseen ones are skipped.
 const PATCH: f32 = 12.5;
 
@@ -50,7 +50,13 @@ impl Patch {
             let wide = 0.009 + 0.009 * r(b + 6);
             let shade = r(b + 3);
             let first = self.positions.len() as u32;
-            for (t, w) in [(0.0, 1.0), (0.5, 0.75), (1.0, 0.0)] {
+            // Long blades need more joints to bend smoothly.
+            let joints: &[(f32, f32)] = if height > 0.34 {
+                &[(0.0, 1.0), (0.3, 0.95), (0.6, 0.72), (0.85, 0.36), (1.0, 0.0)]
+            } else {
+                &[(0.0, 1.0), (0.5, 0.75), (1.0, 0.0)]
+            };
+            for &(t, w) in joints {
                 let spine = foot + Vec3::Y * (height * t - 0.03) + lean * t * t;
                 let sides: &[f32] = if w > 0.0 { &[-1.0, 1.0] } else { &[0.0] };
                 for side in sides {
@@ -59,7 +65,11 @@ impl Patch {
                     self.colors.push([t, shade, height * 1.2, t * t * (height * 1.6)]);
                 }
             }
-            self.indices.extend([0, 1, 2, 1, 3, 2, 2, 3, 4].map(|i| first + i));
+            let tip = (joints.len() as u32 - 1) * 2;
+            for i in (0..tip - 2).step_by(2) {
+                self.indices.extend([i, i + 1, i + 2, i + 1, i + 3, i + 2].map(|i| first + i));
+            }
+            self.indices.extend([tip - 2, tip - 1, tip].map(|i| first + i));
         }
     }
 
