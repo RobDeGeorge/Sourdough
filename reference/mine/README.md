@@ -34,6 +34,10 @@ stubs of straw. Not built yet: the bark and the crumb of soil in the first one.
 | `02-shingle-sunset.jpg` | big rocks on a beach of rounded pebbles, sun on the water | pebbles touch, with no sand between, in many greys and a few rust ones, darker where wet; rocks have sharp ridges, pitted hollows and rough broken sides |
 | `03-shingle-sunset-near.jpg` | the same beach, closer | pebbles get smaller toward the water; low sun lights only the tops; narrow broken track of light on the water |
 
+Built from these: banks of pebbles along the water (`shingle` in `painted.wesl`)
+and the hollows, broken faces and tan or grey colour of the boulders. Not yet: sharp
+ridges, which need the rocks themselves reshaped in Blender; the fire's shape; the skies.
+
 ## wild-plants (sent 2026-12-25)
 
 | file | shows | worth taking |

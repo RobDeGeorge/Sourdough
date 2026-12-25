@@ -330,15 +330,19 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
     c = mix(c, trod, worn);
     c *= 1.0 - 0.34 * here * worn * (1.0 - smoothstep(0.48, 0.60, path + edge * 0.8)) * smoothstep(0.02, 0.2, weights.g);
     // Trodden earth: grit, small stones, damp patches.
-    let grit_path = noise2(p.xz * 47.0) * 0.6 + noise2(p.xz * 19.0) * 0.5;
+    var grit_path = 0.0;
+    var chip = 0.0;
+    if worn * here > 0.01 {
+    grit_path = noise2(p.xz * 47.0) * 0.6 + noise2(p.xz * 19.0) * 0.5;
     c *= 1.0 + worn * beside * grit_path * 0.16;
     let small = pebbles(p.xz * 11.0);
     let tiny = pebbles(p.xz * 27.0 + 3.7);
-    let chip = max(small.x, tiny.x * 0.45);
+    chip = max(small.x, tiny.x * 0.45);
     let stone_tone = select(tiny.y, small.y, small.x > 0.02);
     // Each sits in its own small shadow.
     c *= 1.0 - worn * here * 0.45 * max(small.z, tiny.z * 0.6);
     c = mix(c, surface.rock.rgb * (0.65 + 0.75 * stone_tone), worn * here * smoothstep(0.0, 0.10, chip) * 0.85);
+    }
 
     // Tilted beds of stone, picked out in two tones, lit on their ledges.
     let bed = p.y * 1.15 + fbm2(p.xz * 0.16) * 1.8;
@@ -357,10 +361,10 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
     if stony > 0.01 {
         let seen = 1.0 - smoothstep(9.0, 26.0, distance(p, view.world_position.xyz));
         // Big ones lie among the little ones, and more of them higher up.
-        let big = shingle(p.xz * 12.0, stony * (0.16 + 0.50 * smoothstep(-0.1, 0.6, above_sea)));
-        let little = shingle(p.xz * 25.0 + 8.3, stony * 1.1);
-        let pick = step(0.001, big.x);
-        let s = mix(little, big, pick);
+        var s = vec3<f32>(0.0, 0.0, 1.0);
+        if seen > 0.0 { s = shingle(p.xz * 12.0, stony * (0.16 + 0.50 * smoothstep(-0.1, 0.6, above_sea))); }
+        let pick = step(0.001, s.x);
+        if seen > 0.0 && pick < 0.5 { s = shingle(p.xz * 25.0 + 8.3, stony * 1.1); }
         let there = step(0.001, s.x);
         let tone = fract(s.y * 17.3);
         // Greys, a few rust ones, now and then a white one.
@@ -421,7 +425,8 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
             let face = rocky * (1.0 - smoothstep(0.62, 0.85, facet.y));
             // Edges are chipped, coarse and fine.
             let chips = lumps * 0.05 + noise2(q * 7.0) * 0.018 + noise2(q2 * 19.0) * 0.009 * close;
-            let b = strata(p, facet, chips);
+            var b = Strata(0.0, 0.0, 0.5, 0.5, 0.0);
+            if face > 0.01 && dist < 80.0 { b = strata(p, facet, chips); }
             let still = 1.0 - smoothstep(35.0, 80.0, dist);
             // Hard beds are pale and warm; soft ones between are dark, and split fine.
             let hard = smoothstep(0.25, 0.70, b.out);
