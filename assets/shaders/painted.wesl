@@ -120,7 +120,12 @@ fn vertex(raw: Vertex) -> VertexOutput {
             if surface.kind.x == 3.0 {
                 // Blades shrink into the ground before the eye can miss them.
                 let far = distance(p.xz, view.world_position.xz);
-                out.world_position.y -= v.color.b * smoothstep(30.0, 52.0, far);
+                // Short turf, which says at most 0.3, goes first: `blade` in grass.rs.
+                if v.color.b < 0.315 {
+                    out.world_position.y -= v.color.b * 2.2 * smoothstep(17.0, 28.0, far);
+                } else {
+                    out.world_position.y -= v.color.b * smoothstep(30.0, 52.0, far);
+                }
             }
             if surface.kind.x == 13.0 {
                 let far = distance(out.world_position.xyz, view.world_position.xyz);
@@ -505,9 +510,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         } else if surface.kind.x == 3.0 {
             // Red: height up the blade. Green: this blade's own shade.
             let tone = turf(fbm2(p.xz * 0.11), fbm2(p.xz * 0.55 + 31.0));
-            // Long blades are the dry, tawny ones.
-            let straw = mix(tone, vec3<f32>(0.255, 0.200, 0.095), smoothstep(0.42, 0.85, in.color.b) * 0.8);
-            let c = straw * mix(0.80, 1.75, in.color.r * in.color.r) * (0.75 + in.color.g * 0.5)
+            let own = in.color.g;
+            let hue = fract(own * 7.3);
+            let lengthy = smoothstep(0.26, 0.55, in.color.b);
+            // From blue-green to yellow-green, blade by blade; marram is greyer.
+            var live = mix(tone, vec3<f32>(0.165, 0.165, 0.075), lengthy * 0.75) * mix(vec3<f32>(0.70, 0.95, 1.05), vec3<f32>(1.34, 1.10, 0.70), hue);
+            // Tips dry out first.
+            let dry = vec3<f32>(0.300, 0.235, 0.125);
+            live = mix(live, dry, smoothstep(0.35, 1.0, in.color.r) * smoothstep(0.15, 0.85, fract(own * 13.7)) * 0.85);
+            let straw = mix(dry * (0.85 + 2.2 * own), live, smoothstep(0.19, 0.21, own));
+            let c = straw * mix(0.80, 1.45, in.color.r * in.color.r) * (0.78 + fract(own * 3.1) * 0.44)
                 // Sheathed and shaded where it leaves the ground.
                 * mix(0.38, 1.0, smoothstep(0.02, 0.24, in.color.r));
             pbr.material.base_color = vec4<f32>(frosted(c, p, pbr.N, 0.25 + 0.6 * in.color.r), 1.0);

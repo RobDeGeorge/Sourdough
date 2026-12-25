@@ -26,7 +26,7 @@ const VEINS: usize = 7;
 const STEPS: usize = 6;
 
 /// Smooth noise from 0 to 1, the same every time.
-fn patchy(x: f32, z: f32, seed: u32) -> f32 {
+pub fn patchy(x: f32, z: f32, seed: u32) -> f32 {
     let (fx, fz) = (x.floor(), z.floor());
     let at = |i: f32, j: f32| {
         pseudo_rand((i as i32 as u32).wrapping_mul(73_856_093) ^ (j as i32 as u32).wrapping_mul(19_349_663) ^ seed)

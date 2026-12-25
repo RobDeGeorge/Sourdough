@@ -9,13 +9,15 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
-use super::herbs::{Bed, Footing, Herbs};
+use super::herbs::{Bed, Footing, Herbs, patchy};
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
 use crate::area::{CurrentArea, InArea};
 
-/// Tufts per square metre of full grass.
-const DENSITY: f32 = 20.0;
+/// Pinches of turf to a square metre of full grass, and tussocks to one where
+/// they stand thickest.
+const DENSITY: f32 = 17.0;
+const TUSSOCKS: f32 = 13.0;
 /// Of each, to a square metre where they grow thickest.
 const MALLOWS: f32 = 7.0;
 const CHICKWEEDS: f32 = 430.0;
@@ -49,45 +51,137 @@ struct Patch {
     indices: Vec<u32>,
 }
 
+/// How one blade grows. Angles are away from upright.
+struct Blade {
+    long: f32,
+    /// Half its width at the widest, in metres.
+    wide: f32,
+    /// Which way it goes, and how far over it starts and ends.
+    way: Vec2,
+    from: f32,
+    to: f32,
+    /// Snapped over at this joint.
+    snapped: Option<usize>,
+    /// Below 0.2 it is dead; above, this picks its green.
+    shade: f32,
+    sways: f32,
+    shape: &'static [(f32, f32)],
+}
+
+/// How far along, and how wide there.
+const LONG: &[(f32, f32)] = &[(0.0, 0.65), (0.28, 1.0), (0.55, 0.85), (0.80, 0.50), (1.0, 0.0)];
+const TURF: f32 = 0.30;
+const SHORT: &[(f32, f32)] = &[(0.0, 0.8), (0.55, 0.8), (1.0, 0.0)];
+/// A thin stalk with a spike of seed on it.
+const SEEDING: &[(f32, f32)] = &[(0.0, 0.5), (0.45, 0.4), (0.74, 0.35), (0.80, 1.0), (0.92, 0.85), (1.0, 0.0)];
+
+/// The wind off the sea has been at everything here: `art.md`.
+const LEEWARD: Vec2 = Vec2::new(0.96, 0.28);
+
 impl Patch {
-    /// A few curved blades from one root. Colour: red is height up the blade,
-    /// green its shade, blue its length in metres, alpha how far wind moves it.
+    /// Colour: red is height up the blade, green its shade, blue its length in
+    /// metres, alpha how far wind moves it.
+    fn blade(&mut self, foot: Vec3, normal: Vec3, b: Blade) {
+        let first = self.positions.len() as u32;
+        let (mut at, mut before) = (foot - Vec3::Y * 0.035, 0.0);
+        for (joint, &(t, w)) in b.shape.iter().enumerate() {
+            let mut over = b.from + (b.to - b.from) * t * t.sqrt();
+            if b.snapped.is_some_and(|s| joint > s) {
+                over = 1.9 + 0.5 * b.shade;
+            }
+            let way = b.way.lerp(LEEWARD, 0.15 + 0.45 * t).normalize_or(LEEWARD);
+            at += Vec3::new(way.x * over.sin(), over.cos(), way.y * over.sin()) * b.long * (t - before);
+            before = t;
+            let across = Vec3::new(-way.y, 0.0, way.x) * b.wide * w;
+            // Turned a little outward, so a tussock is lit as a round thing.
+            let faces = (normal + Vec3::new(way.x, 0.0, way.y) * 0.55).normalize_or(Vec3::Y);
+            let sides: &[f32] = if w > 0.0 { &[-1.0, 1.0] } else { &[0.0] };
+            for side in sides {
+                self.positions.push((at + across * *side).to_array());
+                self.normals.push(faces.to_array());
+                // Short turf says no more than 0.3, and goes sooner.
+                let long = if b.shape.len() == SHORT.len() { (b.long * 1.2).min(TURF) } else { (b.long * 1.2).max(TURF + 0.03) };
+                self.colors.push([t, b.shade, long, t * t * b.long * b.sways]);
+            }
+        }
+        let tip = (b.shape.len() as u32 - 1) * 2;
+        for i in (0..tip - 2).step_by(2) {
+            self.indices.extend([i, i + 1, i + 2, i + 1, i + 3, i + 2].map(|i| first + i));
+        }
+        self.indices.extend([tip - 2, tip - 1, tip].map(|i| first + i));
+    }
+
+    /// Marram: a crowd of fine blades fanning out of one tight foot, long and
+    /// short, green and dead, as at reference/dune-grass/02.jpg.
+    fn tussock(&mut self, root: Vec3, slope: Vec3, normal: Vec3, seed: u32, size: f32) {
+        let r = |i: u32| pseudo_rand(seed.wrapping_mul(197).wrapping_add(i));
+        let blades = (8.0 + 32.0 * size * (0.7 + 0.6 * r(0))) as u32;
+        let foot = 0.030 + 0.085 * size;
+        // Some are old and half dead, some are young and green.
+        let age = 0.10 + 0.45 * r(1) * r(2);
+        let open = 0.75 + 0.6 * r(3);
+        for blade in 0..blades {
+            let k = 10 + blade * 9;
+            let turn = blade as f32 * 2.4 + r(k) * 1.6;
+            let way = Vec2::from_angle(turn);
+            // The middle ones stand, the outer ones lie over.
+            let out = r(k + 1).sqrt();
+            let mut spot = Vec3::new(way.x, 0.0, way.y) * out * foot;
+            spot.y = -(spot.x * slope.x + spot.z * slope.z) / slope.y.max(0.3);
+            let dead = r(k + 2) < age;
+            let long = size * (0.30 + 0.62 * r(k + 3).powf(0.7)) * if dead { 0.85 } else { 1.0 };
+            let from = 0.04 + 0.42 * out * open;
+            self.blade(root + spot, normal, Blade {
+                long,
+                wide: (0.0034 + 0.0036 * r(k + 4)) * (0.8 + 0.4 * size),
+                way,
+                from,
+                to: from + 0.25 + 1.15 * r(k + 5) * r(k + 6) + if dead { 0.35 } else { 0.0 },
+                snapped: (r(k + 7) < if dead { 0.30 } else { 0.05 }).then_some(1 + (r(k + 8) * 2.0) as usize),
+                shade: if dead { 0.18 * r(k + 6) } else { 0.22 + 0.78 * r(k + 6) },
+                sways: 0.9 + 0.8 * r(k + 4),
+                shape: LONG,
+            });
+        }
+        if size > 0.55 && r(4) < 0.45 {
+            for stalk in 0..1 + (r(5) * 3.0) as u32 {
+                let k = 600 + stalk * 5;
+                let from = 0.03 + 0.18 * r(k);
+                self.blade(root, normal, Blade {
+                    long: size * (0.85 + 0.35 * r(k + 1)),
+                    wide: 0.0062,
+                    way: Vec2::from_angle(r(k + 2) * std::f32::consts::TAU),
+                    from,
+                    to: from + 0.15 + 0.3 * r(k + 3),
+                    snapped: None,
+                    shade: 0.12 + 0.07 * r(k + 4),
+                    sways: 1.3,
+                    shape: SEEDING,
+                });
+            }
+        }
+    }
+
+    /// A pinch of short turf.
     fn tuft(&mut self, root: Vec3, slope: Vec3, normal: Vec3, seed: u32, tall: f32) {
         let r = |i: u32| pseudo_rand(seed.wrapping_mul(31).wrapping_add(i));
-        for blade in 0..3 {
-            let b = blade * 7;
-            let turn = r(b) * std::f32::consts::TAU;
-            let across = Vec3::new(turn.cos(), 0.0, turn.sin());
-            // Tall grass stands in tight clumps; every foot is on the slope.
-            let mut foot = Vec3::new(r(b + 1) - 0.5, 0.0, r(b + 2) - 0.5) * if tall > 0.34 { 0.11 } else { 0.22 };
+        for blade in 0..4 {
+            let b = blade * 8;
+            let mut foot = Vec3::new(r(b + 1) - 0.5, 0.0, r(b + 2) - 0.5) * 0.17;
             foot.y = -(foot.x * slope.x + foot.z * slope.z) / slope.y.max(0.3);
-            let foot = root + foot;
-            let height = tall * (0.65 + 0.7 * r(b + 3));
-            // Everything here leans away from the sea wind.
-            let lean = Vec3::new(0.30 + r(b + 4) * 0.35, 0.0, (r(b + 5) - 0.35) * 0.5) * height;
-            let wide = 0.009 + 0.009 * r(b + 6);
-            let shade = r(b + 3);
-            let first = self.positions.len() as u32;
-            // Long blades need more joints to bend smoothly.
-            let joints: &[(f32, f32)] = if height > 0.34 {
-                &[(0.0, 0.5), (0.3, 1.0), (0.6, 0.72), (0.85, 0.36), (1.0, 0.0)]
-            } else {
-                &[(0.0, 0.7), (0.5, 0.75), (1.0, 0.0)]
-            };
-            for &(t, w) in joints {
-                let spine = foot + Vec3::Y * (height * t - 0.045) + lean * t * t;
-                let sides: &[f32] = if w > 0.0 { &[-1.0, 1.0] } else { &[0.0] };
-                for side in sides {
-                    self.positions.push((spine + across * wide * w * *side).to_array());
-                    self.normals.push(normal.to_array());
-                    self.colors.push([t, shade, height * 1.2, t * t * (height * 1.6)]);
-                }
-            }
-            let tip = (joints.len() as u32 - 1) * 2;
-            for i in (0..tip - 2).step_by(2) {
-                self.indices.extend([i, i + 1, i + 2, i + 1, i + 3, i + 2].map(|i| first + i));
-            }
-            self.indices.extend([tip - 2, tip - 1, tip].map(|i| first + i));
+            let from = 0.55 * r(b + 4);
+            let dead = r(b + 5) < 0.12;
+            self.blade(root + foot, normal, Blade {
+                long: tall * (0.45 + 0.85 * r(b + 3)),
+                wide: 0.0042 + 0.0044 * r(b + 6),
+                way: Vec2::from_angle(r(b) * std::f32::consts::TAU),
+                from,
+                to: from + 0.3 + 1.0 * r(b + 7),
+                snapped: None,
+                shade: if dead { 0.1 } else { 0.22 + 0.78 * r(b + 7) },
+                sways: 1.4,
+                shape: SHORT,
+            });
         }
     }
 
@@ -126,7 +220,7 @@ fn grow(
         base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, ..default() },
         extension: PaintedLight::new(&area, Kind::Grass),
     });
-    for ((x, z), patch) in patches {
+    for ((x, z, short), patch) in patches {
         // Positions are relative to the patch, so its distance means something.
         let middle = Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5) * PATCH;
         commands.spawn((
@@ -135,7 +229,8 @@ fn grow(
             Mesh3d(meshes.add(patch.mesh())),
             MeshMaterial3d(material.clone()),
             Transform::from_translation(middle),
-            VisibilityRange::abrupt(0.0, 62.0),
+            // Sunk into the ground by then: `vertex` in painted.wesl.
+            VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, if short { 37.0 } else { 62.0 }) },
         ));
     }
     let material = painted.add(Painted {
@@ -160,7 +255,8 @@ fn smooth_in(cover: f32) -> f32 {
     ((cover - 0.35) / 0.25).clamp(0.0, 1.0)
 }
 
-type Patches<T> = HashMap<(i32, i32), T>;
+/// By patch, and by whether it is short turf.
+type Patches<T> = HashMap<(i32, i32, bool), T>;
 /// Low plants, by plot and by whether they are the small sort.
 type Plots = HashMap<(i32, i32, bool), Herbs>;
 
@@ -237,25 +333,41 @@ fn grow_on(mesh: &Mesh) -> (Patches<Patch>, Plots) {
             let company = (bed.chickweed * 0.8).max(bed.mallow * 0.4).max(0.015);
             sow(TOOTHED * company * cover, 5, false, Herbs::toothed);
         }
-        let want = size * DENSITY * cover * bed.room() + pseudo_rand(seed);
-        for k in 0..want as u32 {
-            let s = seed + k * 3 + 1;
-            let (mut u, mut v) = (pseudo_rand(s), pseudo_rand(s + 1));
-            if u + v > 1.0 {
-                (u, v) = (1.0 - u, 1.0 - v);
+        let normal = Vec3::from(normals[tri[0]]).lerp(Vec3::Y, 0.4).normalize_or(Vec3::Y);
+        // Where turf gives out into sand, marram takes over.
+        let edge = ((1.0 - cover) * 2.2).min(1.0);
+        // It stands in companies with gaps between, and strays into the meadow.
+        let company = patchy(heart.x / 1.7, heart.z / 1.7, 37);
+        let strays = ((patchy(heart.x / 7.0 + 9.0, heart.z / 7.0, 41) - 0.36) * 2.4).clamp(0.0, 1.0);
+        // Feet keep it off the path.
+        let trodden = (hard[tri[0]] + hard[tri[1]] + hard[tri[2]]) / 3.0;
+        let marram = (edge * 1.1).max(strays * 0.40) * ((company - 0.30) * 2.4).clamp(0.06, 1.3) * bed.room() * (1.0 - trodden * 3.5).max(0.0);
+        let mut grow = |many: f32, salt: u32, short: bool, plant: &mut dyn FnMut(&mut Patch, Vec3, Vec3, u32)| {
+            let salt = seed.wrapping_add(salt << 28);
+            for k in 0..(size * many + pseudo_rand(salt)) as u32 {
+                let s = salt.wrapping_add(k * 3 + 1);
+                let (mut u, mut v) = (pseudo_rand(s), pseudo_rand(s.wrapping_add(1)));
+                if u + v > 1.0 {
+                    (u, v) = (1.0 - u, 1.0 - v);
+                }
+                let spot = a + (b - a) * u + (c - a) * v;
+                let key = ((spot.x / PATCH).floor() as i32, (spot.z / PATCH).floor() as i32, short);
+                let middle = Vec3::new(key.0 as f32 + 0.5, 0.0, key.1 as f32 + 0.5) * PATCH;
+                plant(patches.entry(key).or_default(), spot, spot - middle, s);
             }
-            let spot = a + (b - a) * u + (c - a) * v;
-            let normal = Vec3::from(normals[tri[0]]).lerp(Vec3::Y, 0.4).normalize_or(Vec3::Y);
-            // Long at the back of the beach, shorter in the meadow.
+        };
+        grow(DENSITY * cover * bed.room() * (1.0 - 0.45 * edge), 0, true, &mut |patch, spot, root, s| {
+            // Cropped here, shaggy there, never one height for long.
             let drift = ((spot.x * 0.23).sin() + (spot.z * 0.31 + spot.x * 0.1).sin()) * 0.25 + 0.5;
-            // Marram: tall tussocks where the turf gives out into sand.
-            let edge = ((1.0 - cover) * 2.2).min(1.0);
-            let tussock = pseudo_rand((spot.x * 1.4).floor() as i32 as u32 ^ ((spot.z * 1.4).floor() as i32 as u32).wrapping_mul(7919));
-            let tall = 0.15 + 0.20 * drift + edge * (0.18 + 0.42 * tussock);
-            let key = ((spot.x / PATCH).floor() as i32, (spot.z / PATCH).floor() as i32);
-            let middle = Vec3::new(key.0 as f32 + 0.5, 0.0, key.1 as f32 + 0.5) * PATCH;
-            patches.entry(key).or_default().tuft(spot - middle, slope, normal, s, tall * (0.55 + 0.45 * bed.room()));
-        }
+            let shaggy = patchy(spot.x / 0.9, spot.z / 0.9, 43);
+            let tall = 0.09 + 0.14 * drift + 0.24 * shaggy * shaggy;
+            patch.tuft(root, slope, normal, s, tall * (0.6 + 0.4 * bed.room()));
+        });
+        grow(TUSSOCKS * marram, 1, false, &mut |patch, spot, root, s| {
+            let luck = pseudo_rand(s.wrapping_add(2));
+            let tall = 0.46 + 0.34 * patchy(spot.x / 4.0, spot.z / 4.0 + 5.0, 47) + 0.26 * edge;
+            patch.tussock(root, slope, normal, s, tall * (0.35 + 0.95 * luck * luck.sqrt()));
+        });
     }
     (patches, beds)
 }
