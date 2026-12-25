@@ -1052,26 +1052,26 @@
   "boulder_3_212": {
    "shape": "hull"
   },
-  "pebble_1_213": {
-   "shape": "none"
+  "boulder_4_213": {
+   "shape": "hull"
   },
-  "pebble_2_214": {
-   "shape": "none"
+  "boulder_5_214": {
+   "shape": "hull"
   },
-  "pebble_3_215": {
-   "shape": "none"
+  "boulder_6_215": {
+   "shape": "hull"
   },
-  "pebble_1_216": {
-   "shape": "none"
+  "boulder_7_216": {
+   "shape": "hull"
   },
-  "pebble_2_217": {
-   "shape": "none"
+  "boulder_1_217": {
+   "shape": "hull"
   },
-  "pebble_3_218": {
-   "shape": "none"
+  "boulder_2_218": {
+   "shape": "hull"
   },
-  "pebble_1_219": {
-   "shape": "none"
+  "boulder_3_219": {
+   "shape": "hull"
   },
   "pebble_2_220": {
    "shape": "none"
@@ -1652,40 +1652,26 @@
   "pebble_2_412": {
    "shape": "none"
   },
-  "pine_1_413": {
-   "shape": "trunk",
-   "radius": 0.24,
-   "height": 4.0
+  "pebble_3_413": {
+   "shape": "none"
   },
-  "pine_2_414": {
-   "shape": "trunk",
-   "radius": 0.24,
-   "height": 4.0
+  "pebble_1_414": {
+   "shape": "none"
   },
-  "pine_3_415": {
-   "shape": "trunk",
-   "radius": 0.24,
-   "height": 4.0
+  "pebble_2_415": {
+   "shape": "none"
   },
-  "pine_4_416": {
-   "shape": "trunk",
-   "radius": 0.24,
-   "height": 4.0
+  "pebble_3_416": {
+   "shape": "none"
   },
-  "pine_5_417": {
-   "shape": "trunk",
-   "radius": 0.24,
-   "height": 4.0
+  "pebble_1_417": {
+   "shape": "none"
   },
-  "pine_6_418": {
-   "shape": "trunk",
-   "radius": 0.24,
-   "height": 4.0
+  "pebble_2_418": {
+   "shape": "none"
   },
-  "pine_7_419": {
-   "shape": "trunk",
-   "radius": 0.24,
-   "height": 4.0
+  "pebble_3_419": {
+   "shape": "none"
   },
   "pine_1_420": {
    "shape": "trunk",
@@ -1812,26 +1798,40 @@
    "radius": 0.24,
    "height": 4.0
   },
-  "bush_1_445": {
-   "shape": "none"
+  "pine_5_445": {
+   "shape": "trunk",
+   "radius": 0.24,
+   "height": 4.0
   },
-  "bush_2_446": {
-   "shape": "none"
+  "pine_6_446": {
+   "shape": "trunk",
+   "radius": 0.24,
+   "height": 4.0
   },
-  "bush_3_447": {
-   "shape": "none"
+  "pine_7_447": {
+   "shape": "trunk",
+   "radius": 0.24,
+   "height": 4.0
   },
-  "bush_4_448": {
-   "shape": "none"
+  "pine_1_448": {
+   "shape": "trunk",
+   "radius": 0.24,
+   "height": 4.0
   },
-  "bush_5_449": {
-   "shape": "none"
+  "pine_2_449": {
+   "shape": "trunk",
+   "radius": 0.24,
+   "height": 4.0
   },
-  "bush_1_450": {
-   "shape": "none"
+  "pine_3_450": {
+   "shape": "trunk",
+   "radius": 0.24,
+   "height": 4.0
   },
-  "bush_2_451": {
-   "shape": "none"
+  "pine_4_451": {
+   "shape": "trunk",
+   "radius": 0.24,
+   "height": 4.0
   },
   "bush_3_452": {
    "shape": "none"
@@ -1992,54 +1992,47 @@
   "bush_5_504": {
    "shape": "none"
   },
-  "driftwood_2_505": {
+  "bush_1_505": {
+   "shape": "none"
+  },
+  "bush_2_506": {
+   "shape": "none"
+  },
+  "bush_3_507": {
+   "shape": "none"
+  },
+  "bush_4_508": {
+   "shape": "none"
+  },
+  "bush_5_509": {
+   "shape": "none"
+  },
+  "bush_1_510": {
+   "shape": "none"
+  },
+  "bush_2_511": {
+   "shape": "none"
+  },
+  "driftwood_3_512": {
    "shape": "hull"
   },
-  "driftwood_3_506": {
+  "driftwood_1_513": {
    "shape": "hull"
   },
-  "driftwood_1_507": {
+  "driftwood_2_514": {
    "shape": "hull"
   },
-  "driftwood_2_508": {
+  "driftwood_3_515": {
    "shape": "hull"
   },
-  "driftwood_3_509": {
+  "driftwood_1_516": {
    "shape": "hull"
   },
-  "driftwood_1_510": {
+  "driftwood_2_517": {
    "shape": "hull"
   },
-  "driftwood_2_511": {
+  "driftwood_3_518": {
    "shape": "hull"
-  },
-  "stick_3_512": {
-   "shape": "loose",
-   "density": 500.0
-  },
-  "stick_4_513": {
-   "shape": "loose",
-   "density": 500.0
-  },
-  "stick_5_514": {
-   "shape": "loose",
-   "density": 500.0
-  },
-  "stick_6_515": {
-   "shape": "loose",
-   "density": 500.0
-  },
-  "stick_1_516": {
-   "shape": "loose",
-   "density": 500.0
-  },
-  "stick_2_517": {
-   "shape": "loose",
-   "density": 500.0
-  },
-  "stick_3_518": {
-   "shape": "loose",
-   "density": 500.0
   },
   "stick_4_519": {
    "shape": "loose",
@@ -2198,6 +2191,34 @@
    "density": 500.0
   },
   "stick_1_558": {
+   "shape": "loose",
+   "density": 500.0
+  },
+  "stick_2_559": {
+   "shape": "loose",
+   "density": 500.0
+  },
+  "stick_3_560": {
+   "shape": "loose",
+   "density": 500.0
+  },
+  "stick_4_561": {
+   "shape": "loose",
+   "density": 500.0
+  },
+  "stick_5_562": {
+   "shape": "loose",
+   "density": 500.0
+  },
+  "stick_6_563": {
+   "shape": "loose",
+   "density": 500.0
+  },
+  "stick_1_564": {
+   "shape": "loose",
+   "density": 500.0
+  },
+  "stick_2_565": {
    "shape": "loose",
    "density": 500.0
   }

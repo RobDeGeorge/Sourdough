@@ -66,7 +66,9 @@ struct Ground {
     rough: f32,
     rocky: f32,
     wet: f32,
-    relief: f32, // height of small bumps, in metres
+    relief: f32,
+    // How a block of rock leans, on its own.
+    lean: vec3<f32>, // height of small bumps, in metres
 }
 
 // Two greens in broad drifts, shared by the ground and the blades on it.
@@ -154,6 +156,7 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
     let close = 1.0 - smoothstep(5.0, 16.0, dist);
     let closer = 1.0 - smoothstep(2.0, 7.0, dist);
     let sandy = bare * (1.0 - rocky) * (1.0 - worn);
+    var lean = vec3<f32>(0.0);
     var relief = beside * ((1.0 - max(bare, worn)) * (0.012 + thatch * 0.0016) + worn * (grit_path * 0.0009 + chip * 0.009)) * (1.0 - rocky);
     if rocky > 0.01 && dist < 70.0 {
         // Two slanted slices through the rock, so no face is ever smeared.
@@ -168,11 +171,14 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
             // A cliff is a stack of beds, each split into blocks.
             let b = blocks(p, facet, lumps * 0.05 + noise2(q * 6.0) * 0.012);
             let face = rocky * (1.0 - smoothstep(0.62, 0.85, facet.y));
-            c *= 1.0 + face * ((b.y - 0.5) * 0.42 - b.x * 0.62 * (1.0 - smoothstep(30.0, 70.0, dist)));
+            c *= 1.0 + face * ((b.y - 0.5) * mix(0.42, 0.14, smoothstep(14.0, 45.0, dist)) - b.x * 0.62 * (1.0 - smoothstep(30.0, 70.0, dist)));
             // From far off the joints are gone, but the beds still show as bands.
             let band = noise2(vec2<f32>((p.y + p.x * 0.07 - p.z * 0.05 + noise2(p.xz * 0.13) * 0.45) * 1.9, p.x * 0.02 + p.z * 0.03));
             c *= 1.0 + face * smoothstep(12.0, 45.0, dist) * band * 0.75;
-            relief += face * mid_far * (b.z * 0.07 - b.x * 0.06);
+            relief -= face * mid_far * b.x * 0.05;
+            // Each block leans its own way. As a step in height it would draw
+            // a dotted line wherever two blocks meet without a gap.
+            lean = face * mid_far * (vec3<f32>(b.y, b.z, fract(b.y * 7.3 + b.z)) - 0.5) * vec3<f32>(0.34, 0.42, 0.34);
         }
         // Lichen and salt in pale blots.
         let blot = smoothstep(0.32, 0.5, noise2(q * 2.7 + 40.0)) * smoothstep(0.2, 0.8, facet.y + 0.3);
@@ -214,7 +220,7 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
         let net = pow(1.0 - smoothstep(0.0, 0.42, walls2(w * 0.8 + t * 0.10)), 2.0) + pow(1.0 - smoothstep(0.0, 0.5, walls2(w * 1.1 - t * 0.13)), 2.0) * 0.5;
         c *= 1.0 + net * 1.3 * smoothstep(0.0, 0.25, under) * (1.0 - smoothstep(1.0, 3.0, under));
     }
-    return Ground(c, rough, rocky, wet, relief);
+    return Ground(c, rough, rocky, wet, relief, lean);
 }
 
 // Layered rock, as at reference/cliff. Returns how deep in a gap this is, the
@@ -302,7 +308,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.material.reflectance = vec3<f32>(0.15);
             wet_shine = g.wet * 0.75;
             // Stone keeps its cut faces; everything else is soft.
-            pbr.N = bumped(normalize(mix(pbr.N, up, g.rocky * 0.45)), p, g.relief);
+            pbr.N = bumped(normalize(mix(pbr.N, up, g.rocky * 0.45) + g.lean), p, g.relief);
             open = vec3<f32>(in.color.a);
         } else if surface.kind.x == 2.0 {
             // Leaves carry their shading in the colour, and alpha is for the wind.

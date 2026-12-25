@@ -45,10 +45,10 @@ def build(land):
     at, slope = land.z, land.slope()
     clear = (path < 0.03) * smooth(4.8, 7, land.along_xy(14, -14)) * smooth(3.4, 4.6, land.along_xy(5.6, -7.6)) \
         * ((abs(land.x + 2) > 3.2) | (land.y < 0) | (land.y > 18))
-    foot = smooth(0.2, 0.5, slope) * (slope < 0.8) * (at < 4.5)
+    foot = smooth(0.2, 0.5, slope) * (slope < 0.8) * (at < 3.2)
     land.scatter("boulder", 44, clear * foot, (0.5, 1.7), 1.5, 0.25, 1)
     land.scatter("boulder", 34, clear * (at > -1.0) * (at < 0.4), (0.4, 1.5), 1.1, 0.3, 2, clump=0.5)
-    land.family("boulder", "boulder", 4, (0.22, 0.55), 11, clear, least=0.7)
+    land.family("boulder", "boulder", 4, (0.22, 0.55), 11, clear * (slope < 0.6) * (at < 3.0), least=0.7)
     land.scatter("pebble", 200, clear * sand * (at > 0.1), (0.5, 1.6), 0.3, 0.1, 3, clump=0.5)
     # Trees stand back from the lighthouse, so it keeps the sky to itself.
     open_sky = smooth(13, 17, land.along_xy(14, -14)) * smooth(-12, -16, land.y - 0.15 * land.x)
