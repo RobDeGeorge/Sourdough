@@ -17,7 +17,7 @@ use crate::state::AppState;
 const FULL_LIGHTING: bool = false;
 
 /// Blender lamp watts to Bevy lumens, matched by eye against the Cycles renders.
-const WATTS_TO_LUMENS: f32 = 250.0;
+const WATTS_TO_LUMENS: f32 = 480.0;
 
 #[derive(Component)]
 struct Flicker {
@@ -106,7 +106,7 @@ fn setup_lanterns(
     for (idx, lamp) in area.layout.lights.iter().enumerate() {
         let origin = Vec3::from(lamp.pos);
         let fire = lamp.embers > 0;
-        let intensity = lamp.watts * WATTS_TO_LUMENS * if fire { 3.6 } else { 1.0 };
+        let intensity = lamp.watts * WATTS_TO_LUMENS * if fire { 2.3 } else { 1.0 };
         // Between how the colours read on screen and as light: neither alone
         // looks like flame on sand.
         let [r, g, b] = lamp.color.map(|c| c.powf(1.5));
