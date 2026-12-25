@@ -406,9 +406,11 @@ fn rise(p: &Point, turf: bool) -> f32 {
     let drift = 0.055 * buried * smoothstep(-0.55, 0.0, p.turf);
     // Sand lies up against whatever it cannot get past.
     let bank = 0.045 * smoothstep(-0.45, 0.0, p.rock) * (0.35 + 0.65 * humps(p.at, 0.9, 11.0));
-    // Feet push it up along both sides of a path and wear down the middle.
-    let kicked = 0.034 * (-(p.path + 0.10).powi(2) / 0.012).exp() * humps(p.at, 0.5, 23.0);
-    let foot = drift.max(bank).max(kicked) - 0.014 * smoothstep(0.0, 0.25, p.path);
+    // Feet push it up along both sides of a path and wear down the middle: a
+    // short steep side to the path, a long easy one away from it.
+    let beside = p.path + 0.05;
+    let kicked = 0.070 * sandy * (-(beside / if beside > 0.0 { 0.07 } else { 0.26 }).powi(2)).exp() * (0.45 + 0.55 * humps(p.at, 0.6, 23.0));
+    let foot = drift.max(bank).max(kicked) - 0.022 * smoothstep(-0.03, 0.12, p.path);
     if turf {
         let proud = 0.030 + 0.070 * humps(p.at, 1.1, 41.0) + 0.018 * humps(p.at, 0.25, 43.0);
         // Only a thin mat clings to steep rock.
@@ -485,9 +487,10 @@ impl Shape {
             }
         }
         self.faces_from = self.tris.len();
-        for [p, q] in border {
-            for [foot, _] in [p, q] {
-                self.points[*foot as usize].turf = -0.02;
+        // Along the foot, whether or not rock comes up through it just there.
+        for (p, turf) in self.points.iter_mut().zip(&self.is_turf) {
+            if !turf && p.turf == 0.0 {
+                p.turf = -0.02;
             }
         }
         let mut rows: HashMap<u32, [u32; 2]> = default();
@@ -693,7 +696,7 @@ mod tests {
             (p.turf, p.path, p.rock, p.shingle) = (r(2) * 4.0 - 2.0, r(3) * 4.0 - 2.0, r(4) * 4.0 - 2.0, r(5));
             for turf in [false, true] {
                 let up = rise(&p, turf);
-                assert!((-0.0141..0.16).contains(&up), "{up}");
+                assert!((-0.0221..0.16).contains(&up), "{up}");
             }
         }
     }
