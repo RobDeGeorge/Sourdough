@@ -155,7 +155,7 @@ fn follow(
 
 /// The browser can shade one lamp at a time. The big fire comes first; away
 /// from it, the lantern throws the shadows of whatever stands round it.
-const SHADOWS_WITHIN: f32 = 7.0;
+const SHADOWS_WITHIN: f32 = 3.5;
 const ROUND_THE_LAMP: f32 = 3.5;
 
 fn cast(

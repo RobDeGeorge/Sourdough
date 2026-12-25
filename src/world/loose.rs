@@ -44,6 +44,10 @@ impl Loose {
         self.centre
     }
 
+    pub fn wet(&self) -> bool {
+        self.wet
+    }
+
     pub fn half(&self) -> Vec3 {
         self.half
     }

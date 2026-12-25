@@ -140,7 +140,7 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
     c *= 1.0 + 0.10 * smoothstep(0.1, 0.35, fine) - 0.08 * smoothstep(-0.1, -0.4, fine);
     // Thatch between the blades.
     var thatch = 0.0;
-    if beside > 0.0 {
+    if beside > 0.0 && weights.g > 0.3 {
         thatch = straws(p.xz * 13.0) + straws(vec2<f32>(p.x * 0.8 - p.z * 0.6, p.x * 0.6 + p.z * 0.8) * 17.0 + 5.3)
             + straws(vec2<f32>(p.x * 0.5 + p.z * 0.87, p.z * 0.5 - p.x * 0.87) * 22.0 + 11.9) + noise2(p.xz * 9.0) * 0.5 - 0.2;
     }
@@ -544,7 +544,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if (pbr.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) != 0u {
         out.color = pbr.material.base_color;
     } else {
-        let left = beside_things(p, pbr.N);
+        var left = 1.0;
+        if surface.near[0].w > 0.0 && surface.kind.x != 2.0 && surface.kind.x != 3.0 && distance(p, view.world_position.xyz) < 17.0 {
+            left = beside_things(p, pbr.N);
+        }
         open *= left;
         pbr.diffuse_occlusion = open;
         out.color = apply_pbr_lighting(pbr);

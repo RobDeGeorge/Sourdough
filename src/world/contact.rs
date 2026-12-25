@@ -31,6 +31,8 @@ fn touch(
 ) {
     let mut found: Vec<(f32, Vec4)> = things
         .iter()
+        // What floats touches nothing, and never keeps still.
+        .filter(|(_, thing)| !thing.wet())
         .filter_map(|(at, thing)| {
             let half = thing.half();
             let round = (half.x * half.y * half.z).cbrt() * 1.12;
@@ -45,7 +47,7 @@ fn touch(
         *slot = *lump;
     }
     let count = painted.len();
-    if *known == count && now.iter().zip(told.iter()).all(|(a, b)| a.distance_squared(*b) < 0.0001) {
+    if *known == count && now.iter().zip(told.iter()).all(|(a, b)| a.distance_squared(*b) < 0.0004) {
         return;
     }
     (*told, *known) = (now, count);
