@@ -1,0 +1,182 @@
+//! Walks the real player through the real area and checks where it gets to.
+//!
+//! `MINDTIDE_ROUTE=tests/routes/x.json mindtide` drives `PlayerIntent`, the
+//! same thing the keyboard drives, then exits 0 if every leg went as expected.
+//! Screenshots land in `MINDTIDE_SHOTS`.
+
+use bevy::prelude::*;
+use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use serde::Deserialize;
+
+use crate::player::motion::Motion;
+use crate::player::{IntentSystems, PlayerIntent};
+use crate::state::{AppState, PanelOpen};
+
+#[derive(Deserialize)]
+struct Route {
+    legs: Vec<Leg>,
+}
+
+#[derive(Deserialize, Clone)]
+struct Leg {
+    name: String,
+    /// Walk towards this x, z.
+    to: [f32; 2],
+    expect: Expect,
+    /// Feet height wanted at the end, within 0.35 m.
+    #[serde(default)]
+    height: Option<f32>,
+    /// Start from here (feet) instead of where the last leg ended.
+    #[serde(default)]
+    from: Option<[f32; 3]>,
+    /// Before the screenshot, look at this.
+    #[serde(default)]
+    look: Option<[f32; 3]>,
+}
+
+#[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "snake_case")]
+enum Expect {
+    /// Gets there.
+    Reach,
+    /// Something solid is in the way.
+    Blocked,
+    /// Falls in deep water and is put back on dry ground.
+    Rescued,
+}
+
+#[derive(Resource)]
+struct Run {
+    legs: Vec<Leg>,
+    index: usize,
+    elapsed: f32,
+    /// Where this leg began, where the body was last frame, and what happened.
+    start: Vec3,
+    last: Vec3,
+    furthest: f32,
+    rescued: bool,
+    failures: u32,
+    shots: Option<String>,
+    /// Counts down after the walk so the picture settles before it is taken.
+    settling: Option<u32>,
+}
+
+const ARRIVED: f32 = 0.45;
+const TIME_LIMIT: f32 = 9.0;
+const SETTLE_FRAMES: u32 = 45;
+
+pub struct AutotestPlugin;
+
+impl Plugin for AutotestPlugin {
+    fn build(&self, app: &mut App) {
+        let Ok(path) = std::env::var("MINDTIDE_ROUTE") else { return };
+        let text = std::fs::read_to_string(&path).expect("MINDTIDE_ROUTE should be readable");
+        let route: Route = serde_json::from_str(&text).expect("route should be valid");
+        app.insert_resource(Run {
+            legs: route.legs,
+            index: 0,
+            elapsed: 0.0,
+            start: Vec3::ZERO,
+            last: Vec3::ZERO,
+            furthest: 0.0,
+            rescued: false,
+            failures: 0,
+            shots: std::env::var("MINDTIDE_SHOTS").ok(),
+            settling: None,
+        })
+        .add_systems(
+            PreUpdate,
+            drive.after(IntentSystems).run_if(in_state(AppState::Playing)),
+        )
+        .add_systems(Update, give_up.run_if(not(in_state(AppState::Playing))));
+    }
+}
+
+fn give_up(time: Res<Time<Real>>, mut exit: MessageWriter<AppExit>) {
+    if time.elapsed_secs() > 90.0 {
+        println!("FAIL  the area never finished loading");
+        exit.write(AppExit::error());
+    }
+}
+
+fn drive(
+    time: Res<Time>,
+    mut commands: Commands,
+    mut run: ResMut<Run>,
+    mut intent: ResMut<PlayerIntent>,
+    panel: Res<PanelOpen>,
+    player: Single<&mut Motion>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let mut motion = player.into_inner();
+    let run = &mut *run;
+    intent.travel = Vec3::ZERO;
+
+    let Some(leg) = run.legs.get(run.index).cloned() else {
+        println!("{} legs, {} failed", run.legs.len(), run.failures);
+        exit.write(if run.failures == 0 { AppExit::Success } else { AppExit::error() });
+        return;
+    };
+
+    if let Some(frames) = &mut run.settling {
+        if let Some(look) = leg.look {
+            intent.look_towards(motion.pos + Vec3::Y * 0.75, look.into());
+        }
+        *frames -= 1;
+        if *frames == 15
+            && let Some(dir) = &run.shots
+        {
+            let file = format!("{dir}/{:02}-{}.png", run.index, leg.name.replace(' ', "-"));
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file));
+        }
+        if *frames == 0 {
+            run.settling = None;
+            run.index += 1;
+        }
+        return;
+    }
+
+    if run.elapsed == 0.0 {
+        if let Some(from) = leg.from {
+            *motion = Motion::standing_at(from.into());
+        }
+        run.start = motion.pos;
+        run.last = motion.pos;
+        run.furthest = 0.0;
+        run.rescued = false;
+    }
+    run.elapsed += time.delta_secs();
+    run.furthest = run.furthest.max((motion.pos - run.start).with_y(0.0).length());
+    // Nothing but a rescue moves the body this far in one frame.
+    run.rescued |= motion.pos.distance(run.last) > 1.5;
+    run.last = motion.pos;
+
+    let goal = Vec3::new(leg.to[0], motion.pos.y, leg.to[1]);
+    let left = goal.distance(motion.pos);
+    let arrived = left < ARRIVED;
+    if !arrived && !run.rescued && run.elapsed < TIME_LIMIT {
+        let from = motion.pos;
+        intent.look_towards(from, goal);
+        intent.travel = Vec3::Z;
+        return;
+    }
+
+    let feet = motion.feet();
+    let height_ok = leg.height.is_none_or(|h| (h - feet.y).abs() < 0.35);
+    let ok = !panel.0
+        && height_ok
+        && match leg.expect {
+            Expect::Reach => arrived,
+            // It has to have walked up to the thing, not just stood still.
+            Expect::Blocked => !arrived && !run.rescued && run.furthest > 0.25,
+            Expect::Rescued => run.rescued && feet.y > 0.0,
+        };
+    run.failures += !ok as u32;
+    println!(
+        "{}  {} (expected {:?}): feet at {:.2}, {:.2}, {:.2}, walked {:.2} m, {:.2} m short, {:.1} s",
+        if ok { "ok  " } else { "FAIL" },
+        leg.name, leg.expect, feet.x, feet.y, feet.z, run.furthest, left, run.elapsed
+    );
+    run.elapsed = 0.0;
+    run.settling = Some(SETTLE_FRAMES);
+}

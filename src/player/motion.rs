@@ -1,0 +1,346 @@
+//! How a walking body moves through solid geometry.
+//!
+//! No input, camera or world rules here: given what is solid and where the body
+//! wants to go, work out where it ends up. The tests at the bottom are the
+//! definition of "you can walk on that".
+
+use avian3d::math::*;
+use avian3d::prelude::*;
+use bevy::prelude::*;
+use std::time::Duration;
+
+pub const BODY_HEIGHT: f32 = 1.75;
+pub const BODY_RADIUS: f32 = 0.30;
+/// From the centre of the body down to the soles.
+pub const HALF_HEIGHT: f32 = BODY_HEIGHT / 2.0;
+
+const MAX_SLOPE_DEG: f32 = 48.0;
+const STEP_HEIGHT: f32 = 0.42;
+const GRAVITY: f32 = 14.5;
+const JUMP_SPEED: f32 = 5.4;
+const TERMINAL_SPEED: f32 = 40.0;
+const GROUND_ACCEL: f32 = 45.0;
+const AIR_ACCEL: f32 = 9.0;
+const SKIN: f32 = 0.015;
+/// How close below the soles counts as standing on it.
+const GROUND_REACH: f32 = 0.06;
+
+pub fn body_collider() -> Collider {
+    Collider::capsule(BODY_RADIUS, BODY_HEIGHT - 2.0 * BODY_RADIUS)
+}
+
+/// The moving state of a walking body. `pos` is the centre of the capsule.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct Motion {
+    pub pos: Vec3,
+    pub vel: Vec3,
+    /// Up from the surface underfoot; `None` in the air.
+    pub ground: Option<Vec3>,
+}
+
+impl Motion {
+    pub fn standing_at(feet: Vec3) -> Self {
+        Self {
+            pos: feet + Vec3::Y * (HALF_HEIGHT + SKIN),
+            vel: Vec3::ZERO,
+            ground: None,
+        }
+    }
+
+    pub fn feet(&self) -> Vec3 {
+        self.pos - Vec3::Y * HALF_HEIGHT
+    }
+}
+
+/// The solid world as seen by one body.
+pub struct Solids<'a, 'w, 's> {
+    pub query: &'a MoveAndSlide<'w, 's>,
+    pub shape: &'a Collider,
+    pub filter: &'a SpatialQueryFilter,
+}
+
+fn walkable(normal: Vec3) -> bool {
+    normal.y >= MAX_SLOPE_DEG.to_radians().cos()
+}
+
+impl Solids<'_, '_, '_> {
+    /// Free distance along `dir`, up to `max`.
+    fn clearance(&self, from: Vec3, dir: Vec3, max: f32) -> f32 {
+        self.query
+            .cast_move(self.shape, from.real(), Quat::IDENTITY, dir * max, SKIN, self.filter)
+            .map_or(max, |hit| hit.distance.min(max))
+    }
+
+    /// Ground within `reach` below: how far down, and which way is up from it.
+    fn ground_below(&self, from: Vec3, reach: f32) -> Option<(f32, Vec3)> {
+        let hit = self.query.cast_move(
+            self.shape,
+            from.real(),
+            Quat::IDENTITY,
+            Vec3::NEG_Y * reach,
+            SKIN,
+            self.filter,
+        )?;
+        if walkable(hit.normal1) {
+            return Some((hit.distance, hit.normal1));
+        }
+        // A round body resting on the edge of a step reports a slanted contact.
+        // Look at the tread just past the edge to see what is really there.
+        let point = hit.point1.f32();
+        let outward = (point - from).with_y(0.0).normalize_or_zero() * 0.03;
+        let ray = self.query.spatial_query.cast_ray(
+            (point + outward + Vec3::Y * 0.12).real(),
+            Dir3::NEG_Y,
+            0.2,
+            true,
+            self.filter,
+        )?;
+        walkable(ray.normal).then_some((hit.distance, ray.normal))
+    }
+
+    /// Slide along whatever is in the way. With `wall_steep`, slopes too steep
+    /// to walk act as upright walls, so pushing at one does not climb it.
+    fn slide(&self, from: Vec3, vel: Vec3, dt: Duration, wall_steep: bool) -> (Vec3, Vec3) {
+        let out = self.query.move_and_slide(
+            self.shape,
+            from.real(),
+            Quat::IDENTITY,
+            vel,
+            dt,
+            &MoveAndSlideConfig { skin_width: SKIN, ..default() },
+            self.filter,
+            |hit| {
+                let normal = **hit.normal;
+                if wall_steep
+                    && normal.y > 0.01
+                    && !walkable(normal)
+                    && let Ok(upright) = Dir3::new(normal.with_y(0.0))
+                {
+                    *hit.normal = upright;
+                }
+                MoveAndSlideHitResponse::Accept
+            },
+        );
+        (out.position.f32(), out.projected_velocity)
+    }
+}
+
+/// Advance one tick. `wish` is the wanted horizontal velocity.
+pub fn advance(m: &mut Motion, solids: &Solids, wish: Vec3, jump: bool, dt: Duration) {
+    let secs = dt.as_secs_f32();
+
+    let accel = if m.ground.is_some() { GROUND_ACCEL } else { AIR_ACCEL };
+    let flat = m.vel.with_y(0.0).move_towards(wish.with_y(0.0), accel * secs);
+
+    if let (Some(up), false) = (m.ground, jump) {
+        walk(m, solids, flat, up, dt);
+    } else {
+        let rise = if m.ground.is_some() { JUMP_SPEED } else { m.vel.y };
+        fly_through_air(m, solids, flat, (rise - GRAVITY * secs).max(-TERMINAL_SPEED), dt);
+    }
+}
+
+fn walk(m: &mut Motion, solids: &Solids, flat: Vec3, up: Vec3, dt: Duration) {
+    let secs = dt.as_secs_f32();
+    let start = m.pos;
+
+    // Follow the slope, so walking downhill does not become a series of hops.
+    let along = flat.with_y(-(up.x * flat.x + up.z * flat.z) / up.y);
+    let (mut pos, mut vel) = solids.slide(start, along, dt, true);
+
+    // Blocked? See whether stepping up gets further.
+    let wanted = flat.length() * secs;
+    let progress = |p: Vec3| (p - start).with_y(0.0).dot(flat.normalize_or_zero());
+    if wanted > 1e-4 && progress(pos) < wanted * 0.9 {
+        let lift = solids.clearance(start, Vec3::Y, STEP_HEIGHT);
+        let (over, over_vel) = solids.slide(start + Vec3::Y * lift, flat, dt, true);
+        if progress(over) > progress(pos) + wanted * 0.05
+            && let Some((drop, _)) = solids.ground_below(over, lift + GROUND_REACH)
+        {
+            pos = over - Vec3::Y * drop;
+            vel = over_vel;
+        }
+    }
+
+    // Stay on the ground over crests and down steps; past that, fall.
+    match solids.ground_below(pos, STEP_HEIGHT) {
+        Some((drop, normal)) => {
+            m.pos = pos - Vec3::Y * drop;
+            m.vel = vel.with_y(0.0);
+            m.ground = Some(normal);
+        }
+        None => {
+            m.pos = pos;
+            m.vel = vel.with_y(vel.y.min(0.0));
+            m.ground = None;
+        }
+    }
+}
+
+fn fly_through_air(m: &mut Motion, solids: &Solids, flat: Vec3, rise: f32, dt: Duration) {
+    let (pos, vel) = solids.slide(m.pos, flat.with_y(rise), dt, false);
+    m.pos = pos;
+    // Sliding along a steep face must not turn forward speed into height.
+    m.vel = vel.with_y(vel.y.min(rise));
+    m.ground = None;
+    if rise <= 0.0
+        && let Some((drop, normal)) = solids.ground_below(pos, GROUND_REACH)
+    {
+        m.pos -= Vec3::Y * drop;
+        m.vel.y = 0.0;
+        m.ground = Some(normal);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::asset::AssetPlugin;
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::mesh::MeshPlugin;
+    use bevy::time::TimeUpdateStrategy;
+
+    const TICK: Duration = Duration::from_micros(15_625);
+
+    /// A world holding a 40 m floor (top at y = 0) and whatever else is given.
+    fn world(solids: impl IntoIterator<Item = (Collider, Transform)>) -> App {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            TransformPlugin,
+            AssetPlugin::default(),
+            MeshPlugin,
+            PhysicsPlugins::default(),
+        ))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(TICK));
+        let floor = (Collider::cuboid(40.0, 1.0, 40.0), Transform::from_xyz(0.0, -0.5, 0.0));
+        for solid in std::iter::once(floor).chain(solids) {
+            app.world_mut().spawn((RigidBody::Static, solid));
+        }
+        app.finish();
+        app.cleanup();
+        for _ in 0..5 {
+            app.update();
+        }
+        app
+    }
+
+    fn block(size: Vec3, centre: Vec3) -> (Collider, Transform) {
+        (Collider::cuboid(size.x, size.y, size.z), Transform::from_translation(centre))
+    }
+
+    /// A ramp rising towards +X from the origin.
+    fn ramp(degrees: f32) -> (Collider, Transform) {
+        let turn = Quat::from_rotation_z(degrees.to_radians());
+        (
+            Collider::cuboid(12.0, 1.0, 6.0),
+            Transform::from_translation(turn * Vec3::new(6.0, -0.5, 0.0)).with_rotation(turn),
+        )
+    }
+
+    fn walk_for(app: &mut App, feet: Vec3, wish: Vec3, seconds: f32, jump: bool) -> Vec<Motion> {
+        app.world_mut()
+            .run_system_once(move |query: MoveAndSlide| {
+                let shape = body_collider();
+                let filter = SpatialQueryFilter::default();
+                let solids = Solids { query: &query, shape: &shape, filter: &filter };
+                let mut m = Motion::standing_at(feet);
+                // settle before measuring
+                for _ in 0..10 {
+                    advance(&mut m, &solids, Vec3::ZERO, false, TICK);
+                }
+                (0..(seconds / TICK.as_secs_f32()) as usize)
+                    .map(|i| {
+                        advance(&mut m, &solids, wish, jump && i == 0, TICK);
+                        m
+                    })
+                    .collect::<Vec<Motion>>()
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn walks_on_flat_ground_at_full_speed() {
+        let path = walk_for(&mut world([]), Vec3::ZERO, Vec3::X * 4.0, 2.0, false);
+        let end = path.last().unwrap();
+        assert!((7.5..8.1).contains(&end.pos.x), "{end:?}");
+        assert!(path.iter().all(|m| m.ground.is_some() && m.feet().y.abs() < 0.03));
+    }
+
+    #[test]
+    fn a_wall_stops_you_and_a_glancing_wall_does_not() {
+        let mut app = world([block(Vec3::new(0.2, 3.0, 20.0), Vec3::new(2.0, 1.5, 0.0))]);
+        let end = *walk_for(&mut app, Vec3::ZERO, Vec3::X * 8.0, 2.0, false).last().unwrap();
+        assert!((1.4..1.62).contains(&end.pos.x), "{end:?}");
+        let end = *walk_for(&mut app, Vec3::ZERO, Vec3::new(4.0, 0.0, 4.0), 2.0, false)
+            .last()
+            .unwrap();
+        assert!(end.pos.x < 1.62 && end.pos.z > 6.0, "{end:?}");
+    }
+
+    #[test]
+    fn climbs_stairs_and_comes_back_down_them() {
+        let stairs = |i: i32| {
+            let top = 0.2 * (i + 1) as f32;
+            block(Vec3::new(0.35, top, 4.0), Vec3::new(1.175 + 0.35 * i as f32, top / 2.0, 0.0))
+        };
+        let mut steps: Vec<_> = (0..10).map(stairs).collect();
+        steps.push(block(Vec3::new(4.0, 2.0, 4.0), Vec3::new(6.5, 1.0, 0.0)));
+        let mut app = world(steps);
+
+        let up = *walk_for(&mut app, Vec3::ZERO, Vec3::X * 3.0, 2.0, false).last().unwrap();
+        assert!((up.feet().y - 2.0).abs() < 0.05, "{up:?}");
+
+        let down = walk_for(&mut app, Vec3::new(5.5, 2.05, 0.0), Vec3::X * -3.0, 2.0, false);
+        assert!(down.last().unwrap().feet().y < 0.05, "{:?}", down.last());
+        assert!(down.iter().all(|m| m.ground.is_some()), "left the stairs on the way down");
+    }
+
+    #[test]
+    fn a_ledge_above_step_height_blocks_but_a_jump_clears_it() {
+        let mut app = world([block(Vec3::new(6.0, 0.8, 6.0), Vec3::new(4.0, 0.4, 0.0))]);
+        let end = *walk_for(&mut app, Vec3::ZERO, Vec3::X * 4.0, 1.5, false).last().unwrap();
+        assert!(end.pos.x < 0.75 && end.feet().y < 0.05, "{end:?}");
+        let end = *walk_for(&mut app, Vec3::X * 0.2, Vec3::X * 4.0, 1.2, true).last().unwrap();
+        assert!((end.feet().y - 0.8).abs() < 0.05, "{end:?}");
+    }
+
+    #[test]
+    fn walks_up_a_gentle_slope_but_not_a_steep_one() {
+        let wish = Vec3::X * 4.0;
+        let from = Vec3::X * -1.0;
+        let gentle = *walk_for(&mut world([ramp(35.0)]), from, wish, 1.5, false).last().unwrap();
+        assert!(gentle.feet().y > 2.0, "{gentle:?}");
+        let steep = *walk_for(&mut world([ramp(60.0)]), from, wish, 1.5, false).last().unwrap();
+        assert!(steep.feet().y < 0.5, "{steep:?}");
+    }
+
+    #[test]
+    fn stands_still_on_a_slope() {
+        let feet = Vec3::new(4.0, 4.0 * 35f32.to_radians().tan() + 0.3, 0.0);
+        let path = walk_for(&mut world([ramp(35.0)]), feet, Vec3::ZERO, 3.0, false);
+        // the drop onto the ramp may still be finishing in the first moments
+        let drift = path.last().unwrap().pos.distance(path[40].pos);
+        assert!(drift < 0.02, "slid {drift} m");
+    }
+
+    #[test]
+    fn walks_underneath_a_floor_it_can_also_stand_on() {
+        let deck = || [block(Vec3::new(8.0, 0.2, 8.0), Vec3::new(0.0, 2.6, 0.0))];
+        let below = *walk_for(&mut world(deck()), Vec3::X * -6.0, Vec3::X * 4.0, 1.5, false)
+            .last()
+            .unwrap();
+        assert!(below.pos.x > -1.0 && below.feet().y < 0.05, "{below:?}");
+        let above = *walk_for(&mut world(deck()), Vec3::Y * 2.75, Vec3::X * 1.0, 1.0, false)
+            .last()
+            .unwrap();
+        assert!((above.feet().y - 2.7).abs() < 0.05, "{above:?}");
+    }
+
+    #[test]
+    fn does_not_pass_through_a_thin_wall_at_a_run() {
+        let mut app = world([block(Vec3::new(0.02, 3.0, 20.0), Vec3::new(3.0, 1.5, 0.0))]);
+        let path = walk_for(&mut app, Vec3::ZERO, Vec3::X * 30.0, 2.0, false);
+        assert!(path.iter().all(|m| m.pos.x < 3.0));
+    }
+}

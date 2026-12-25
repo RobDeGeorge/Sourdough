@@ -1,19 +1,25 @@
-mod meta;
+//! Mindtide: a world to walk around in.
+//!
+//! One plugin per concern. They meet only through `AppState`, the `ToGame` /
+//! `ToUi` messages and `PlayerIntent`, so each can change on its own.
+
+mod area;
+#[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
+mod autotest;
+mod interaction;
+mod messages;
 mod player;
-mod sky;
-mod water;
+mod state;
+mod ui;
 mod world;
 
+use avian3d::prelude::PhysicsPlugins;
 use bevy::asset::AssetMetaCheck;
 use bevy::prelude::*;
 
-fn main() {
-    let biome_meta = meta::load_meta_from_bridge();
-
-    App::new()
-        .insert_resource(ClearColor(Color::srgb(0.06, 0.06, 0.12)))
-        .insert_resource(biome_meta)
-        .init_resource::<player::InteractionState>()
+fn main() -> AppExit {
+    let mut app = App::new();
+    app.insert_resource(ClearColor(Color::srgb(0.06, 0.06, 0.12)))
         .add_plugins(
             DefaultPlugins
                 .set(AssetPlugin {
@@ -22,7 +28,7 @@ fn main() {
                 })
                 .set(WindowPlugin {
                     primary_window: Some(Window {
-                        title: "Mindtide — Twinmoon Cove".into(),
+                        title: "Mindtide".into(),
                         canvas: Some("#mindtide-canvas".into()),
                         fit_canvas_to_parent: true,
                         prevent_default_event_handling: false,
@@ -31,25 +37,19 @@ fn main() {
                     ..default()
                 }),
         )
-        .add_plugins(MaterialPlugin::<water::OceanMaterial>::default())
-        .add_systems(
-            Startup,
-            (
-                sky::setup_sky_and_ocean,
-                world::setup_world,
-                player::setup_player,
-            ),
-        )
-        .add_systems(
-            Update,
-            (
-                sky::sync_sky_to_camera,
-                sky::animate_stardust_ring,
-                sky::animate_floating_embers,
-                sky::animate_ocean,
-                world::animate_world_lights,
-                player::player_controls,
-            ),
-        )
-        .run();
+        .add_plugins(PhysicsPlugins::default())
+        .add_plugins((
+            state::StatePlugin,
+            messages::MessagesPlugin,
+            area::AreaPlugin,
+            world::WorldPlugin,
+            player::PlayerPlugin,
+            interaction::InteractionPlugin,
+            ui::UiPlugin,
+        ));
+
+    #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
+    app.add_plugins(autotest::AutotestPlugin);
+
+    app.run()
 }

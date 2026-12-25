@@ -1,41 +1,46 @@
+//! The dusk sky: gradient dome, the twin moons, their stardust ring, and stars.
+
+use bevy::asset::RenderAssetUsages;
+use bevy::light::NotShadowCaster;
 use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
+use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
-use bevy::render::mesh::{Indices, PrimitiveTopology};
-use bevy::render::render_asset::RenderAssetUsages;
 
-use crate::meta::BiomeMeta;
-use crate::water::{OceanMaterial, OceanUniforms};
+use super::pseudo_rand;
+use crate::area::CurrentArea;
+use crate::player::PlayerCamera;
+use crate::state::AppState;
 
 #[derive(Component)]
-pub struct StardustRing {
-    pub speed: f32,
+struct StardustRing {
+    speed: f32,
 }
 
+/// Stays centred on the viewer, so the horizon never gets closer.
 #[derive(Component)]
-pub struct FloatingEmber {
-    pub origin: Vec3,
-    pub phase: f32,
-    pub radius: f32,
-    pub height: f32,
+struct SkyFollower;
+
+pub struct SkyPlugin;
+
+impl Plugin for SkyPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(OnEnter(AppState::Building), setup_sky)
+            .add_systems(PostUpdate, follow_camera.before(TransformSystems::Propagate))
+            .add_systems(Update, turn_stardust);
+    }
 }
 
-#[derive(Component)]
-pub struct OceanSurface;
-
-#[derive(Component)]
-pub struct SkyFollower;
-
-pub fn setup_sky_and_ocean(
+fn setup_sky(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut ocean_materials: ResMut<Assets<OceanMaterial>>,
-    meta: Res<BiomeMeta>,
+    area: Res<CurrentArea>,
 ) {
     // 1. Realistic twilight atmospheric sky dome (warm sunset amber-apricot over open sea -> dusk violet -> midnight blue)
     let sky_mesh = build_twilight_dome(340.0, 56, 32);
     commands.spawn((
+        NotShadowCaster,
         Mesh3d(meshes.add(sky_mesh)),
         MeshMaterial3d(materials.add(StandardMaterial {
             base_color: Color::WHITE,
@@ -48,8 +53,8 @@ pub fn setup_sky_and_ocean(
     ));
 
     // 2. Photorealistic Cratered Luma & Vesper + Wispy Translucent Stardust Veil
-    let luma_dir = Vec3::from_array(meta.moons.luma_dir).normalize_or(Vec3::new(0.38, 0.34, -0.86));
-    let vesper_dir = Vec3::from_array(meta.moons.vesper_dir).normalize_or(Vec3::new(0.26, 0.47, -0.84));
+    let luma_dir = Vec3::from_array(area.moons.luma_dir).normalize_or(Vec3::new(0.38, 0.34, -0.86));
+    let vesper_dir = Vec3::from_array(area.moons.vesper_dir).normalize_or(Vec3::new(0.26, 0.47, -0.84));
 
     let moon_dist = 240.0;
     let luma_pos = luma_dir * moon_dist;
@@ -66,16 +71,16 @@ pub fn setup_sky_and_ocean(
     let luma_normal: Handle<Image> = asset_server.load("textures/luma_normal.png");
     let vesper_albedo: Handle<Image> = asset_server.load("textures/vesper_albedo.png");
     let vesper_normal: Handle<Image> = asset_server.load("textures/vesper_normal.png");
-    let stardust_tex: Handle<Image> = asset_server.load_with_settings(
-        "textures/stardust_veil.png",
-        |s: &mut ImageLoaderSettings| {
+    let stardust_tex: Handle<Image> = asset_server
+        .load_builder()
+        .with_settings(|s: &mut ImageLoaderSettings| {
             s.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
                 address_mode_u: ImageAddressMode::Repeat,
                 address_mode_v: ImageAddressMode::ClampToEdge,
                 ..default()
             });
-        },
-    );
+        })
+        .load("textures/stardust_veil.png");
 
     // Cratered Luma (lit with realistic oblique twilight sun so craters & maria pop, subtle soft pearl emission)
     let luma_mat = materials.add(StandardMaterial {
@@ -120,6 +125,7 @@ pub fn setup_sky_and_ocean(
     commands.entity(sky_anchor).with_children(|parent| {
         // Luma & delicate atmospheric limb glow
         parent.spawn((
+            NotShadowCaster,
             Mesh3d(moon_sphere.clone()),
             MeshMaterial3d(luma_mat),
             Transform::from_translation(luma_pos)
@@ -127,6 +133,7 @@ pub fn setup_sky_and_ocean(
                 .with_scale(Vec3::splat(13.0)),
         ));
         parent.spawn((
+            NotShadowCaster,
             Mesh3d(moon_sphere.clone()),
             MeshMaterial3d(luma_halo),
             Transform::from_translation(luma_pos).with_scale(Vec3::splat(17.5)),
@@ -134,6 +141,7 @@ pub fn setup_sky_and_ocean(
 
         // Vesper & delicate atmospheric limb glow
         parent.spawn((
+            NotShadowCaster,
             Mesh3d(moon_sphere.clone()),
             MeshMaterial3d(vesper_mat),
             Transform::from_translation(vesper_pos)
@@ -141,6 +149,7 @@ pub fn setup_sky_and_ocean(
                 .with_scale(Vec3::splat(7.8)),
         ));
         parent.spawn((
+            NotShadowCaster,
             Mesh3d(moon_sphere.clone()),
             MeshMaterial3d(vesper_halo),
             Transform::from_translation(vesper_pos).with_scale(Vec3::splat(11.0)),
@@ -167,6 +176,7 @@ pub fn setup_sky_and_ocean(
         });
 
         parent.spawn((
+            NotShadowCaster,
             Mesh3d(ribbon_mesh),
             MeshMaterial3d(ribbon_mat),
             Transform::from_translation(mid_pos).with_rotation(ring_rot),
@@ -193,140 +203,30 @@ pub fn setup_sky_and_ocean(
             );
             let s = 0.35 + pseudo_rand(i * 97 + 13) * 0.75;
             parent.spawn((
+                NotShadowCaster,
                 Mesh3d(star_mesh.clone()),
                 MeshMaterial3d(star_mat.clone()),
                 Transform::from_translation(pos).with_scale(Vec3::splat(s)),
             ));
         }
     });
+}
 
-    // 3. Realistic Animated WGSL Fresnel Ocean Surface
-    let water_normal: Handle<Image> = asset_server.load_with_settings(
-        "textures/water_normal.png",
-        |s: &mut ImageLoaderSettings| {
-            s.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-                address_mode_u: ImageAddressMode::Repeat,
-                address_mode_v: ImageAddressMode::Repeat,
-                ..default()
-            });
-        },
-    );
-
-    let beacon_p = meta
-        .lighthouse_beacon
-        .as_ref()
-        .map(|b| Vec3::from_array(b.pos))
-        .unwrap_or(Vec3::new(14.0, 19.4, 14.0));
-
-    let ocean_mat = ocean_materials.add(OceanMaterial {
-        uniforms: OceanUniforms {
-            deep_color: Vec4::new(0.008, 0.018, 0.042, 1.0),
-            shallow_color: Vec4::new(0.018, 0.042, 0.065, 1.0),
-            sky_horizon: Vec4::new(0.56, 0.31, 0.25, 1.0),
-            sky_zenith: Vec4::new(0.03, 0.05, 0.13, 1.0),
-            luma_dir: luma_dir.extend(1.0),
-            vesper_dir: vesper_dir.extend(1.0),
-            beacon_pos: beacon_p.extend(1.0),
-            params: Vec4::new(1.25, 1.0, 0.72, 34.0),
-        },
-        normal_texture: water_normal,
-    });
-
-    let water_mesh = meshes.add(Plane3d::default().mesh().size(760.0, 760.0).subdivisions(24));
-    commands.spawn((
-        Mesh3d(water_mesh),
-        MeshMaterial3d(ocean_mat),
-        Transform::from_xyz(0.0, 0.0, 0.0),
-        OceanSurface,
-    ));
-
-    // Dark seabed under shallow cove water
-    let seabed_mesh = meshes.add(Plane3d::default().mesh().size(780.0, 780.0));
-    let seabed_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.015, 0.025, 0.04),
-        perceptual_roughness: 0.98,
-        ..default()
-    });
-    commands.spawn((
-        Mesh3d(seabed_mesh),
-        MeshMaterial3d(seabed_mat),
-        Transform::from_xyz(0.0, -4.5, 0.0),
-    ));
-
-    // 4. Subtle warm rising campfire/lantern ember motes
-    let mote_mesh = meshes.add(Sphere::new(0.026).mesh().ico(0).unwrap());
-    let mote_mat = materials.add(StandardMaterial {
-        base_color: Color::srgba(1.0, 0.78, 0.40, 0.8),
-        emissive: LinearRgba::new(2.8, 1.6, 0.5, 1.0),
-        alpha_mode: AlphaMode::Add,
-        unlit: true,
-        ..default()
-    });
-    for (idx, lantern) in meta.lanterns.iter().enumerate() {
-        let origin = Vec3::from_array(lantern.pos);
-        for j in 0..2u32 {
-            let seed = (idx as u32) * 13 + j * 29 + 1;
-            commands.spawn((
-                Mesh3d(mote_mesh.clone()),
-                MeshMaterial3d(mote_mat.clone()),
-                Transform::from_translation(origin),
-                FloatingEmber {
-                    origin,
-                    phase: pseudo_rand(seed) * std::f32::consts::TAU,
-                    radius: 0.28 + pseudo_rand(seed + 5) * 0.55,
-                    height: 0.75 + pseudo_rand(seed + 9) * 1.0,
-                },
-            ));
+fn follow_camera(
+    camera: Query<&Transform, (With<PlayerCamera>, Without<SkyFollower>)>,
+    mut sky: Query<&mut Transform, With<SkyFollower>>,
+) {
+    if let Ok(camera) = camera.single() {
+        for mut transform in &mut sky {
+            transform.translation.x = camera.translation.x;
+            transform.translation.z = camera.translation.z;
         }
     }
 }
 
-pub fn sync_sky_to_camera(
-    cam_q: Query<&Transform, (With<Camera3d>, Without<SkyFollower>)>,
-    mut sky_q: Query<&mut Transform, (With<SkyFollower>, Without<Camera3d>)>,
-) {
-    if let Ok(cam_tf) = cam_q.get_single() {
-        for mut sky_tf in &mut sky_q {
-            sky_tf.translation.x = cam_tf.translation.x;
-            sky_tf.translation.z = cam_tf.translation.z;
-        }
-    }
-}
-
-pub fn animate_stardust_ring(
-    time: Res<Time>,
-    mut ring_q: Query<(&mut Transform, &StardustRing)>,
-) {
-    for (mut tf, ring) in &mut ring_q {
-        tf.rotate_local_y(ring.speed * time.delta_secs());
-    }
-}
-
-pub fn animate_floating_embers(
-    time: Res<Time>,
-    mut ember_q: Query<(&mut Transform, &FloatingEmber)>,
-) {
-    let t = time.elapsed_secs();
-    for (mut tf, ember) in &mut ember_q {
-        let a = t * 0.55 + ember.phase;
-        let lift = ((t * 0.26 + ember.phase * 0.3) % 1.0) * ember.height;
-        tf.translation = Vec3::new(
-            ember.origin.x + a.cos() * ember.radius,
-            ember.origin.y - 0.08 + lift,
-            ember.origin.z + a.sin() * ember.radius,
-        );
-        let fade = (lift / ember.height * std::f32::consts::PI).sin().max(0.12);
-        tf.scale = Vec3::splat(fade);
-    }
-}
-
-pub fn animate_ocean(
-    time: Res<Time>,
-    mut water_q: Query<&mut Transform, With<OceanSurface>>,
-) {
-    let t = time.elapsed_secs();
-    if let Ok(mut water_tf) = water_q.get_single_mut() {
-        water_tf.translation.y = (t * 0.65).sin() * 0.035;
+fn turn_stardust(time: Res<Time>, mut rings: Query<(&mut Transform, &StardustRing)>) {
+    for (mut transform, ring) in &mut rings {
+        transform.rotate_local_y(ring.speed * time.delta_secs());
     }
 }
 
@@ -443,11 +343,4 @@ fn twilight_gradient(h: f32, north_warmth: f32) -> [f32; 4] {
     };
     let warm = base + Vec3::new(0.28, 0.14, 0.05) * north_warmth;
     [warm.x.min(1.0), warm.y.min(1.0), warm.z.min(1.0), 1.0]
-}
-
-fn pseudo_rand(seed: u32) -> f32 {
-    let mut x = seed.wrapping_mul(747796405).wrapping_add(2891336453);
-    x = ((x >> ((x >> 28).wrapping_add(4))) ^ x).wrapping_mul(277803737);
-    x = (x >> 22) ^ x;
-    (x as f32) / (u32::MAX as f32)
 }

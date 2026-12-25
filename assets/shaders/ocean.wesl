@@ -1,6 +1,6 @@
-#import bevy_pbr::forward_io::VertexOutput
-#import bevy_pbr::mesh_view_bindings::view
-#import bevy_pbr::mesh_view_bindings::globals
+// The sea. `OceanUniforms` matches the struct in src/world/water.rs.
+import bevy_pbr::render::forward_io::VertexOutput;
+import bevy_pbr::render::mesh_view_bindings::{view, globals};
 
 struct OceanUniforms {
     deep_color: vec4<f32>,
@@ -9,13 +9,13 @@ struct OceanUniforms {
     sky_zenith: vec4<f32>,
     luma_dir: vec4<f32>,
     vesper_dir: vec4<f32>,
-    beacon_pos: vec4<f32>,
     params: vec4<f32>, // x=wave_scale, y=speed, z=normal_strength, w=shore_radius
+    glints: array<vec4<f32>, 6>, // xyz=position, w=brightness
 };
 
-@group(2) @binding(0) var<uniform> ocean: OceanUniforms;
-@group(2) @binding(1) var normal_tex: texture_2d<f32>;
-@group(2) @binding(2) var normal_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> ocean: OceanUniforms;
+@group(constants::MATERIAL_BIND_GROUP) @binding(1) var normal_tex: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(2) var normal_sampler: sampler;
 
 fn sample_wave_normal(world_xz: vec2<f32>, t: f32) -> vec3<f32> {
     let base = world_xz * 0.16 * ocean.params.x;
@@ -87,11 +87,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     color += vec3<f32>(0.80, 0.88, 1.0) * spec_vesper;
 
     // Warm golden reflections of the Cove Lighthouse & Lantern Dock lamps dancing on the ripples!
-    var warm_glint = lantern_water_glint(world_pos, ocean.beacon_pos.xyz, N, V, 120.0);
-    warm_glint += lantern_water_glint(world_pos, vec3<f32>(-2.6, 3.0, -4.0), N, V, 18.0);
-    warm_glint += lantern_water_glint(world_pos, vec3<f32>(-1.4, 3.0, -8.5), N, V, 18.0);
-    warm_glint += lantern_water_glint(world_pos, vec3<f32>(-2.6, 3.0, -13.0), N, V, 20.0);
-    warm_glint += lantern_water_glint(world_pos, vec3<f32>(5.5, 4.0, 7.2), N, V, 26.0);
+    var warm_glint = 0.0;
+    for (var i = 0; i < 6; i++) {
+        warm_glint += lantern_water_glint(world_pos, ocean.glints[i].xyz, N, V, ocean.glints[i].w);
+    }
     color += vec3<f32>(1.0, 0.66, 0.26) * warm_glint;
 
     // Distant twilight coastal mist blend

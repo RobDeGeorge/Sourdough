@@ -9,3 +9,5 @@
 *.blend1
 __pycache__/
 *.bak-*
+/dist.new/
+/dist.old/

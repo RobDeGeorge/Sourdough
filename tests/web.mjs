@@ -1,0 +1,156 @@
+// Opens the browser build in a real browser, walks with real key presses, and
+// checks what the game reports back. No dependencies: Chromium's own protocol.
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const [url, shots] = process.argv.slice(2);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const profile = mkdtempSync(join(tmpdir(), 'mindtide-web-'));
+const port = 9500 + Math.floor(Math.random() * 400);
+const browser = spawn('chromium', [
+  '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
+  '--window-size=1280,720', '--use-angle=vulkan', '--ignore-gpu-blocklist', 'about:blank',
+], { stdio: 'ignore' });
+
+let failed = 0;
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'ok  ' : 'FAIL'}  ${name}${detail ? `: ${detail}` : ''}`);
+  if (!ok) failed++;
+};
+
+try {
+  let page;
+  for (let i = 0; i < 60 && !page; i++) {
+    await sleep(250);
+    page = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json())
+      .then((l) => l.find((t) => t.type === 'page')).catch(() => null);
+  }
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((r) => { ws.onopen = r; });
+  let id = 0;
+  const waiting = {};
+  const problems = [];
+  ws.onmessage = ({ data }) => {
+    const m = JSON.parse(data);
+    if (m.id) return waiting[m.id]?.(m.result);
+    if (m.method === 'Runtime.exceptionThrown') {
+      const text = m.params.exceptionDetails.exception?.description ?? '';
+      if (!text.includes('Using exceptions for control flow')) problems.push(text);
+    }
+    if (m.method === 'Runtime.consoleAPICalled') {
+      const text = m.params.args.map((a) => a.value ?? a.description ?? '').join(' ');
+      // Bevy lists the optional effects WebGL cannot do. We use none of them.
+      const optional = /Plugin not loaded\. GPU lacks support/.test(text);
+      if (!optional && (m.params.type === 'error' || /%c(WARN|ERROR)%c/.test(text))) problems.push(text);
+    }
+  };
+  const send = (method, params = {}) => new Promise((r) => {
+    waiting[++id] = r;
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+  const run = async (expression) =>
+    (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }))?.result?.value;
+  const picture = async (name) => {
+    const { data } = await send('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(join(shots, `${name}.png`), Buffer.from(data, 'base64'));
+  };
+  const key = async (code, ms) => {
+    const k = { code, key: code.replace('Key', '').toLowerCase() };
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', ...k });
+    await sleep(ms);
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', ...k });
+  };
+
+  await send('Runtime.enable');
+  await send('Page.enable');
+  // Listen in on the game's reports without changing the page.
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+    window.__seen = {};
+    let real;
+    Object.defineProperty(window, 'mindtideOnEvent', {
+      get: () => real && ((json) => { const e = JSON.parse(json); window.__seen[e.type] = e; real(json); }),
+      set: (f) => { real = f; },
+    });` });
+  const began = Date.now();
+  await send('Page.navigate', { url });
+  const seen = (type) => run(`JSON.stringify(window.__seen?.${type} ?? null)`).then((t) => JSON.parse(t ?? 'null'));
+  while (!(await seen('hud')) && Date.now() - began < 60000) await sleep(200);
+  check('the world loads', !!(await seen('ready')), `${((Date.now() - began) / 1000).toFixed(1)} s`);
+
+  await sleep(1500);
+  await send('Page.bringToFront');
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+    await send('Input.dispatchMouseEvent', { type, x: 640, y: 360, button: 'left', clickCount: 1 });
+  }
+  await sleep(500);
+  check('a click captures the mouse', await run(`document.pointerLockElement?.id === 'mindtide-canvas'`));
+  await sleep(500);
+  const start = (await seen('hud')).pos;
+  await picture('1-arrival');
+  await key('KeyW', 1500);
+  await sleep(300);
+  const after = await seen('hud');
+  const walked = Math.hypot(after.pos[0] - start[0], after.pos[2] - start[2]);
+  check('W walks forward', walked > 1.0, `${walked.toFixed(1)} m`);
+  check('feet stay on the dock', after.grounded && Math.abs(after.pos[1] - start[1]) < 0.3);
+
+  const speed = await run(`new Promise((done) => {
+    let frames = 0; const from = performance.now();
+    const tick = () => performance.now() - from > 3000 ? done(frames / 3) : (frames++, requestAnimationFrame(tick));
+    tick(); })`);
+  check('it runs smoothly', speed > 40, `${speed.toFixed(0)} frames a second`);
+
+  await run(`import('./mindtide.js').then((g) => g.mindtide_send(JSON.stringify(
+    { type: 'teleport', pos: [9.6, 8.3, 10.6], target: [11.4, 7.9, 11.6] })))`);
+  await sleep(1500);
+  const porch = await seen('hud');
+  check('notices Mara', !!porch.nearby_id, porch.nearby_name ?? 'nobody nearby');
+  await picture('2-porch');
+  await key('KeyE', 80);
+  await sleep(400);
+  check('E starts a conversation',
+    (await run(`document.getElementById('dialogue').style.display`)) === 'block');
+  await picture('3-dialogue');
+  const close = JSON.parse(await run(`(() => {
+    const b = document.getElementById('btn-dlg-close').getBoundingClientRect();
+    return JSON.stringify([b.x + b.width / 2, b.y + b.height / 2]); })()`));
+  for (const type of ['mousePressed', 'mouseReleased']) {
+    await send('Input.dispatchMouseEvent', { type, x: close[0], y: close[1], button: 'left', clickCount: 1 });
+  }
+  await sleep(1800);
+  const talked = (await seen('hud')).pos;
+  await key('KeyS', 600);
+  await sleep(300);
+  const resumed = (await seen('hud')).pos;
+  check('closing it hands control back',
+    Math.hypot(resumed[0] - talked[0], resumed[2] - talked[2]) > 1);
+
+  // Look across the cove from several sides while the beam turns: lighting
+  // limits only show up from some of them.
+  for (const [pos, target] of [
+    [[-16, 9, 18], [5, 5, -3]], [[-2, 2.7, -14], [14, 10, 14]], [[5, 5, 9], [-2, 1, -12]],
+    [[14, 20, 2], [-2, 1, 0]], [[-20, 14, -20], [10, 6, 10]], [[9.6, 8.3, 10.6], [-2, 1, -14]],
+  ]) {
+    await run(`import('./mindtide.js').then((g) => g.mindtide_send('${JSON.stringify({ type: 'teleport', pos, target })}'))`);
+    await sleep(2500);
+  }
+  await picture('4-across-the-cove');
+
+  await run(`import('./mindtide.js').then((g) => g.mindtide_send('{"type":"return_to_spawn"}'))`);
+  await sleep(800);
+  const back = await seen('hud');
+  check('returns to the start', back.mode === 'Walk' && Math.abs(back.pos[2] - start[2]) < 0.5);
+
+  check('no errors or warnings', problems.length === 0, problems.slice(0, 4).join('\n      '));
+  ws.close();
+} catch (err) {
+  check('the test itself ran', false, err.stack);
+} finally {
+  browser.kill();
+  await sleep(500);
+  rmSync(profile, { recursive: true, force: true });
+}
+console.log(failed ? `${failed} failed` : 'browser build is good');
+process.exit(failed ? 1 : 0);

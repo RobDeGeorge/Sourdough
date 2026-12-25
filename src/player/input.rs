@@ -1,0 +1,175 @@
+//! Keys and mouse in, `PlayerIntent` out. Nothing else reads raw input for
+//! movement, so a gamepad, touch controls or a test can fill in the same thing.
+
+use bevy::input::InputSystems;
+use bevy::input::mouse::AccumulatedMouseMotion;
+use bevy::prelude::*;
+
+use crate::messages::{ToGame, ToUi};
+use crate::state::{AppState, PanelOpen};
+
+const BASE_SENSITIVITY: f32 = 0.0024;
+const KEY_LOOK_SPEED: f32 = 1.65;
+const MAX_PITCH: f32 = 1.38;
+
+/// What the player wants to do right now.
+#[derive(Resource)]
+pub struct PlayerIntent {
+    pub yaw: f32,
+    pub pitch: f32,
+    /// x = right, y = up, z = forward; each -1..1.
+    pub travel: Vec3,
+    pub sprint: bool,
+    /// Held until the next movement tick uses it, so a quick tap is never lost.
+    pub jump: bool,
+    /// Held until handled.
+    pub toggle_mode: bool,
+    /// True for the one frame the key went down.
+    pub interact: bool,
+    /// True for the one frame the key went down.
+    pub bookmark: bool,
+    pub sensitivity: f32,
+}
+
+impl Default for PlayerIntent {
+    fn default() -> Self {
+        Self {
+            yaw: 0.0,
+            pitch: 0.0,
+            travel: Vec3::ZERO,
+            sprint: false,
+            jump: false,
+            toggle_mode: false,
+            interact: false,
+            bookmark: false,
+            sensitivity: 1.0,
+        }
+    }
+}
+
+impl PlayerIntent {
+    pub fn look(&self) -> Quat {
+        Quat::from_euler(EulerRot::YXZ, self.yaw, self.pitch, 0.0)
+    }
+
+    pub fn look_towards(&mut self, from: Vec3, to: Vec3) {
+        let dir = (to - from).normalize_or(Vec3::NEG_Z);
+        self.yaw = (-dir.x).atan2(-dir.z);
+        self.pitch = dir.y.clamp(-0.98, 0.98).asin();
+    }
+
+    pub fn walk_direction(&self) -> Vec3 {
+        let flat = Vec3::new(self.travel.x, 0.0, -self.travel.z);
+        Quat::from_rotation_y(self.yaw) * flat.clamp_length_max(1.0)
+    }
+
+    pub fn fly_direction(&self) -> Vec3 {
+        let level = self.look() * Vec3::new(self.travel.x, 0.0, -self.travel.z);
+        (level + Vec3::Y * self.travel.y).clamp_length_max(1.0)
+    }
+}
+
+/// Fills in `PlayerIntent`. Anything that drives the player instead of the
+/// keyboard has to run after this, and before the fixed movement tick.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct IntentSystems;
+
+pub struct InputPlugin;
+
+impl Plugin for InputPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<PlayerIntent>()
+            .add_systems(PreUpdate, read_input.in_set(IntentSystems).after(InputSystems))
+            .add_systems(Update, apply_settings)
+            .add_systems(
+                Update,
+                bookmark.run_if(in_state(AppState::Playing)),
+            );
+    }
+}
+
+fn read_input(
+    time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<AccumulatedMouseMotion>,
+    panel: Res<PanelOpen>,
+    mut intent: ResMut<PlayerIntent>,
+) {
+    intent.interact = false;
+    intent.bookmark = false;
+    if panel.0 {
+        intent.travel = Vec3::ZERO;
+        intent.sprint = false;
+        intent.jump = false;
+        return;
+    }
+
+    // In the browser the page reports the mouse itself: see ui/web.rs.
+    if cfg!(not(target_arch = "wasm32")) {
+        intent.turn(mouse.delta);
+    }
+
+    let axis = |plus: &[KeyCode], minus: &[KeyCode]| {
+        keys.any_pressed(plus.iter().copied()) as i8 as f32
+            - keys.any_pressed(minus.iter().copied()) as i8 as f32
+    };
+    use KeyCode::*;
+    let turn = Vec2::new(axis(&[ArrowRight], &[ArrowLeft]), axis(&[ArrowDown], &[ArrowUp]));
+    let step = KEY_LOOK_SPEED * time.delta_secs().min(0.05);
+    intent.turn_radians(turn * step);
+
+    intent.travel = Vec3::new(
+        axis(&[KeyD], &[KeyA]),
+        axis(&[Space, KeyR], &[ControlLeft, KeyQ]),
+        axis(&[KeyW], &[KeyS]),
+    );
+    intent.sprint = keys.any_pressed([ShiftLeft, ShiftRight]);
+    intent.jump |= keys.just_pressed(Space);
+    intent.toggle_mode |= keys.just_pressed(Tab);
+    intent.interact = keys.just_pressed(KeyE);
+    intent.bookmark = keys.just_pressed(KeyC);
+}
+
+impl PlayerIntent {
+    /// Turn by a mouse movement in pixels.
+    pub fn turn(&mut self, pixels: Vec2) {
+        self.turn_radians(pixels * self.sensitivity * BASE_SENSITIVITY);
+    }
+
+    fn turn_radians(&mut self, by: Vec2) {
+        self.yaw -= by.x;
+        self.pitch = (self.pitch - by.y).clamp(-MAX_PITCH, MAX_PITCH);
+    }
+}
+
+fn apply_settings(
+    mut requests: MessageReader<ToGame>,
+    mut intent: ResMut<PlayerIntent>,
+    mut panel: ResMut<PanelOpen>,
+) {
+    for request in requests.read() {
+        match request {
+            ToGame::Panel { open } => panel.0 = *open,
+            ToGame::Settings { sensitivity: Some(s), .. } => {
+                intent.sensitivity = s.clamp(0.2, 3.3);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Send the exact view out, so Blender can render from the same spot.
+fn bookmark(
+    intent: Res<PlayerIntent>,
+    mut requests: MessageReader<ToGame>,
+    camera: Single<&Transform, With<super::PlayerCamera>>,
+    mut ui: MessageWriter<ToUi>,
+) {
+    let asked = requests.read().filter(|r| matches!(r, ToGame::Bookmark)).count() > 0;
+    if asked || intent.bookmark {
+        ui.write(ToUi::Bookmark {
+            pos: camera.translation.into(),
+            target: (camera.translation + camera.forward() * 12.0).into(),
+        });
+    }
+}

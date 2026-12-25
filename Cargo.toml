@@ -1,40 +1,70 @@
 [package]
 name = "mindtide"
-version = "0.1.0"
-edition = "2021"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.97.1"
+
+[features]
+# Drives the player along tests/routes/*.json and checks the result (native only).
+autotest = []
 
 [dependencies]
-bevy = { version = "0.15.3", default-features = false, features = [
-    "bevy_asset",
-    "bevy_core_pipeline",
-    "bevy_gltf",
-    "bevy_pbr",
-    "bevy_render",
-    "bevy_scene",
-    "bevy_state",
+bevy = { version = "0.20.1", default-features = false, features = [
+    "std",
+    "default_app",
     "bevy_winit",
-    "webgl2",
-    "png",
+    "3d_bevy_render",
+    "scene",
     "jpeg",
-    "tonemapping_luts",
-    "smaa_luts",
+] }
+avian3d = { version = "0.8", default-features = false, features = [
+    "3d",
+    "parry-f32",
+    "collider-from-mesh",
 ] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-getrandom = { version = "0.2", features = ["js"] }
+thiserror = "2"
 
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-wasm-bindgen = "0.2"
-js-sys = "0.3"
-web-sys = { version = "0.3", features = [
-    "Window",
-    "Document",
-    "Element",
-    "HtmlElement",
+# Desktop: windowing, on-screen text, live asset reload, threads.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+bevy = { version = "0.20.1", default-features = false, features = [
+    "multi_threaded",
+    "x11",
+    "wayland",
+    "ui_api",
+    "ui_bevy_render",
+    "default_font",
+    "file_watcher",
 ] }
 
+# Browser: WebGL2. (WebGPU needs https, which the LAN address does not have.)
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+bevy = { version = "0.20.1", default-features = false, features = ["webgl2", "web"] }
+wasm-bindgen = "0.2"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["Window"] }
+
+# Our own code quick to rebuild, dependencies fast to run.
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
 [profile.release]
-opt-level = 2
-lto = false
-codegen-units = 16
+opt-level = 3
+lto = "thin"
+codegen-units = 4
 strip = "debuginfo"
+
+# What the browser downloads: size first.
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+# wasm-bindgen removes the names itself; stripping here hides what it needs.
+strip = false
+debug = false
+panic = "abort"

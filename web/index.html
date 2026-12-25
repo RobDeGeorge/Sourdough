@@ -368,20 +368,36 @@
     let engineReady = false;
     let suppressNextUnlockPause = false;
 
-    window.__MINDTIDE_MODAL_OPEN__ = false;
-    window.__MINDTIDE_CMD__ = null;
-    window.__MINDTIDE_LOOK_DX__ = 0;
-    window.__MINDTIDE_LOOK_DY__ = 0;
+    // The other end of src/messages.rs. The page sends `ToGame`, the game sends `ToUi`.
+    let game = null;
+    let modalOpen = false;
+    const unsent = [];
+
+    function sendCmd(obj) {
+      if (game) game.mindtide_send(JSON.stringify(obj));
+      else unsent.push(obj);
+    }
+
+    const onGameEvent = {
+      ready: () => hideLoader(),
+      failed: (e) => showFailure(e.message),
+      hud: (e) => updateHud(e),
+      interact: (e) => interactWith(e.id),
+      bookmark: (e) => saveBookmark(e),
+    };
+    window.mindtideOnEvent = (json) => {
+      const event = JSON.parse(json);
+      onGameEvent[event.type]?.(event);
+    };
 
     // Accumulate pure hardware mouse deltas ONLY while pointer-locked to center of screen
     window.addEventListener('mousemove', (e) => {
-      if (document.pointerLockElement === canvas && !window.__MINDTIDE_MODAL_OPEN__) {
+      if (document.pointerLockElement === canvas && !modalOpen) {
         const dx = e.movementX || 0;
         const dy = e.movementY || 0;
         // Guard against single-frame browser pointer-lock jump artifacts
         if (Math.abs(dx) < 300 && Math.abs(dy) < 300) {
-          window.__MINDTIDE_LOOK_DX__ += dx;
-          window.__MINDTIDE_LOOK_DY__ += dy;
+          game?.mindtide_look(dx, dy);
         }
       }
     });
@@ -417,20 +433,15 @@
     optFov.addEventListener('input', applySettings);
     optCrosshair.addEventListener('change', applySettings);
 
-    function sendCmd(obj) {
-      window.__MINDTIDE_CMD__ = JSON.stringify(obj);
-    }
-
     function syncModalFlag() {
       const open = pauseOverlay.style.display === 'flex'
         || enterOverlay.style.display === 'flex'
         || dialogueEl.style.display === 'block'
         || drawer.style.display === 'flex'
         || lightbox.style.display === 'flex';
-      window.__MINDTIDE_MODAL_OPEN__ = open;
+      if (open !== modalOpen) sendCmd({ type: 'panel', open });
+      modalOpen = open;
       if (open) {
-        window.__MINDTIDE_LOOK_DX__ = 0;
-        window.__MINDTIDE_LOOK_DY__ = 0;
         interactPrompt.style.display = 'none';
         if (document.pointerLockElement) {
           suppressNextUnlockPause = true;
@@ -439,17 +450,24 @@
       }
     }
 
-    function lockPointer() {
+    // A browser may refuse the mouse, most often for a second or so after Esc.
+    // Then offer the click again rather than leaving the player unable to look.
+    async function lockPointer() {
       enterOverlay.style.display = 'none';
       pauseOverlay.style.display = 'none';
       syncModalFlag();
+      canvas.focus(); // keys go to whatever has focus, not to what is locked
       try {
-        const res = canvas.requestPointerLock?.({ unadjustedMovement: true }) || canvas.requestPointerLock?.();
-        if (res && typeof res.catch === 'function') {
-          res.catch(() => canvas.requestPointerLock?.());
-        }
-      } catch (_) {
-        try { canvas.requestPointerLock?.(); } catch (_) {}
+        // Raw movement where supported, ordinary movement elsewhere.
+        await canvas.requestPointerLock({ unadjustedMovement: true })
+          .catch((err) => {
+            if (err.name !== 'NotSupportedError') throw err;
+            return canvas.requestPointerLock();
+          });
+      } catch (err) {
+        console.info(`mouse not captured: ${err.message}`);
+        enterOverlay.style.display = 'flex';
+        syncModalFlag();
       }
     }
 
@@ -461,7 +479,7 @@
     function closePause(shouldLock = true) {
       pauseOverlay.style.display = 'none';
       syncModalFlag();
-      if (shouldLock && !window.__MINDTIDE_MODAL_OPEN__) {
+      if (shouldLock && !modalOpen) {
         lockPointer();
       }
     }
@@ -485,7 +503,7 @@
           suppressNextUnlockPause = false;
           return;
         }
-        if (!window.__MINDTIDE_MODAL_OPEN__) {
+        if (!modalOpen) {
           openPause();
         }
       }
@@ -512,7 +530,7 @@
 
     // Click canvas to lock mouse look cleanly
     canvas.addEventListener('click', () => {
-      if (engineReady && !window.__MINDTIDE_MODAL_OPEN__ && document.pointerLockElement !== canvas) {
+      if (engineReady && !modalOpen && document.pointerLockElement !== canvas) {
         lockPointer();
       }
     });
@@ -540,25 +558,24 @@
       }, 450);
     }
 
-    // Bevy -> JS HUD telemetry
-    window.__mindtideHud = (jsonStr) => {
-      hideLoader();
-      try {
-        const d = JSON.parse(jsonStr);
-        btnMode.textContent = d.mode;
-        pauseCoords.textContent = `pos ${d.pos[0].toFixed(1)}, ${d.pos[1].toFixed(1)}, ${d.pos[2].toFixed(1)} · ${d.mode}`;
-        currentNearbyId = d.nearby_id || null;
-        if (d.nearby_id && !window.__MINDTIDE_MODAL_OPEN__) {
-          const lore = loreData?.interactables?.[d.nearby_id];
-          interactLabel.textContent = lore?.prompt || `Interact with ${d.nearby_name || d.nearby_id}`;
-          interactPrompt.style.display = 'flex';
-        } else {
-          interactPrompt.style.display = 'none';
-        }
-      } catch (_) {}
-    };
+    function showFailure(message) {
+      loaderStatus.textContent = message;
+    }
 
-    window.__mindtideInteract = (id) => {
+    function updateHud(d) {
+      btnMode.textContent = d.mode;
+      pauseCoords.textContent = `pos ${d.pos[0].toFixed(1)}, ${d.pos[1].toFixed(1)}, ${d.pos[2].toFixed(1)} · ${d.mode}`;
+      currentNearbyId = d.nearby_id || null;
+      if (d.nearby_id && !modalOpen) {
+        const lore = loreData?.interactables?.[d.nearby_id];
+        interactLabel.textContent = lore?.prompt || `Interact with ${d.nearby_name || d.nearby_id}`;
+        interactPrompt.style.display = 'flex';
+      } else {
+        interactPrompt.style.display = 'none';
+      }
+    }
+
+    function interactWith(id) {
       const entry = loreData?.interactables?.[id];
       if (!entry) return;
       if (entry.action === 'open_gallery') {
@@ -568,10 +585,10 @@
       activeDialogue = entry;
       dlgIndex = 0;
       renderDialogue();
-    };
+    }
 
     interactPrompt.addEventListener('click', () => {
-      if (currentNearbyId) window.__mindtideInteract(currentNearbyId);
+      if (currentNearbyId) interactWith(currentNearbyId);
     });
 
     function renderDialogue() {
@@ -589,7 +606,7 @@
     function closeDialogue() {
       activeDialogue = null;
       dialogueEl.style.display = 'none';
-      syncModalFlag();
+      lockPointer();
     }
 
     document.getElementById('btn-dlg-next').addEventListener('click', () => {
@@ -604,9 +621,8 @@
     document.getElementById('btn-dlg-close').addEventListener('click', closeDialogue);
 
     // Bookmark camera (C key or Pause menu)
-    window.__mindtideBookmark = async (jsonStr) => {
+    async function saveBookmark(data) {
       try {
-        const data = JSON.parse(jsonStr);
         const name = `Cove Shot ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
         const res = await fetch('/api/bookmarks', {
           method: 'POST',
@@ -627,7 +643,7 @@
       } catch (err) {
         showToast(`Could not save bookmark: ${err.message}`);
       }
-    };
+    }
 
     async function triggerCyclesRender(pos, target, name) {
       showToast('Starting Blender 5.3.1 Cycles render on kora…', 4500);
@@ -671,7 +687,7 @@
     }
     function closeDrawer() {
       drawer.style.display = 'none';
-      syncModalFlag();
+      lockPointer();
     }
 
     async function refreshDrawer() {
@@ -750,7 +766,7 @@
     document.getElementById('btn-resume').addEventListener('click', () => closePause(true));
     document.getElementById('btn-mode').addEventListener('click', () => sendCmd({ type: 'toggle_mode' }));
     document.getElementById('btn-reset').addEventListener('click', () => {
-      sendCmd({ type: 'reset_dock' });
+      sendCmd({ type: 'return_to_spawn' });
       closePause(true);
     });
     document.getElementById('btn-bookmark').addEventListener('click', () => {
@@ -768,24 +784,21 @@
 
     async function boot() {
       try {
-        loaderStatus.textContent = 'Loading Twinmoon Cove heightmap & lore…';
-        const [metaRes, loreRes] = await Promise.all([
-          fetch('/assets/biomes/twinmoon_cove_meta.json', { cache: 'no-cache' }),
-          fetch('/assets/lore/twinmoon_cove.json', { cache: 'no-cache' }),
-        ]);
-        if (metaRes.ok) window.__MINDTIDE_META_JSON__ = await metaRes.text();
-        if (loreRes.ok) loreData = await loreRes.json();
+        const lore = await fetch('/assets/lore/twinmoon_cove.json', { cache: 'no-cache' });
+        if (lore.ok) loreData = await lore.json();
 
-        loaderStatus.textContent = 'Initializing Rust / Bevy engine…';
-        const mod = await import('./mindtide.js');
-        await mod.default({ module_or_path: './mindtide_bg.wasm' });
-        setTimeout(hideLoader, 900);
+        loaderStatus.textContent = 'Starting the engine…';
+        const engine = await import('./mindtide.js');
+        game = engine;
+        // Starting the event loop throws on purpose: it never returns.
+        await engine.default({ module_or_path: './mindtide_bg.wasm' }).catch((err) => {
+          if (!String(err).includes('Using exceptions for control flow')) throw err;
+        });
+        unsent.splice(0).forEach(sendCmd);
+        loaderStatus.textContent = 'Building Twinmoon Cove…';
       } catch (err) {
-        if (err && String(err).includes('Using exceptions for control flow')) {
-          setTimeout(hideLoader, 900);
-          return;
-        }
-        loaderStatus.textContent = `Startup notice: ${err}`;
+        game = null;
+        showFailure(`Mindtide could not start: ${err.message || err}`);
         console.error(err);
       }
     }

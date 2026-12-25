@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Mindtide's one build tool. Run it from any checkout; it works on that checkout.
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")/.."
+[ -f "$HOME/.cargo/env" ] && source "$HOME/.cargo/env"
+
+LIVE=/home/kora/mindtide
+SERVER=/home/kora/Dropbox/Oasis/_MyServer/_Mindtide/server.py
+TEST_PORT=${TEST_PORT:-8801}
+SHOTS=target/shots
+
+usage() {
+  cat <<'H'
+scripts/mt <command>
+
+  test      movement and world rules, no graphics (seconds)
+  walk      walk every route in tests/routes through the real area
+  run       play the desktop version
+  web       build the browser version into dist/
+  webtest   start that build in a real browser, press keys, take pictures
+  check     all of the above except run: do this before deploying
+  deploy    put this checkout's committed, checked work live on the Cave
+H
+}
+
+# wasm-bindgen's tool has to match the library exactly; keep our own copy.
+bindgen() {
+  local want
+  want=$(awk '/^name = "wasm-bindgen"$/{f=1;next} f&&/^version/{gsub(/"/,"",$3);print $3;exit}' Cargo.lock)
+  local bin=target/tools/bin/wasm-bindgen
+  if [ "$("$bin" --version 2>/dev/null | awk '{print $2}')" != "$want" ]; then
+    cargo install -q --locked --root target/tools wasm-bindgen-cli --version "$want"
+  fi
+  "$bin" "$@"
+}
+
+t_test() { cargo test --quiet --features autotest; }
+
+t_walk() {
+  cargo build --features autotest
+  local route failed=0
+  for route in tests/routes/*.json; do
+    local out="$SHOTS/$(basename "$route" .json)"
+    rm -rf "$out"; mkdir -p "$out"
+    echo "== $route"
+    MINDTIDE_ROUTE=$route MINDTIDE_SHOTS=$out RUST_LOG=${RUST_LOG:-error} \
+      timeout 300 xvfb-run -a -s '-screen 0 1280x720x24' \
+      cargo run -q --features autotest || failed=1
+  done
+  echo "pictures: $PWD/$SHOTS"
+  return $failed
+}
+
+t_web() {
+  cargo build --profile web --target wasm32-unknown-unknown
+  rm -rf dist.new; mkdir dist.new
+  bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-name mindtide --out-dir dist.new \
+    target/wasm32-unknown-unknown/web/mindtide.wasm
+  cp web/index.html dist.new/
+  rm -rf dist; mv dist.new dist
+  ls -lh dist
+}
+
+t_webtest() {
+  [ -f dist/index.html ] || t_web
+  mkdir -p "$SHOTS/web"
+  PORT=$TEST_PORT MINDTIDE_DIR=$PWD python3 "$SERVER" >"$SHOTS/web/server.log" 2>&1 &
+  local server=$!
+  trap "kill $server 2>/dev/null || true" EXIT
+  node tests/web.mjs "http://127.0.0.1:$TEST_PORT/" "$SHOTS/web"
+}
+
+t_deploy() {
+  [ -z "$(git status --porcelain)" ] || { echo "commit your work first"; exit 1; }
+  if [ "$PWD" != "$LIVE" ]; then
+    git -C "$LIVE" merge --ff-only "$(git rev-parse HEAD)"
+    rm -rf "$LIVE/dist.new"; cp -r dist "$LIVE/dist.new"
+    rm -rf "$LIVE/dist.old"; [ -d "$LIVE/dist" ] && mv "$LIVE/dist" "$LIVE/dist.old"
+    mv "$LIVE/dist.new" "$LIVE/dist"
+  fi
+  curl -fsS http://127.0.0.1:8800/api/status | grep -E 'wasm_ready|glb_ready'
+}
+
+case "${1:-}" in
+  test|walk|web|webtest|deploy) "t_$1" ;;
+  run) cargo run ;;
+  check) t_test; t_walk; t_web; t_webtest; echo "ALL CHECKS PASSED" ;;
+  *) usage ;;
+esac
