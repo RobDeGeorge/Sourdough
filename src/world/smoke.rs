@@ -1,5 +1,7 @@
 //! Smoke and sparks. Hot air rises, cools and spreads, and the wind has its
-//! way with it. Everything airborne is one mesh, rebuilt each frame.
+//! way with it. Smoke is one body of air: its puffs drag and push each other,
+//! roll over at the edge of a rising column, and swirl behind whatever moves
+//! through them (`mingle`). Everything airborne is one mesh, rebuilt each frame.
 
 use avian3d::prelude::*;
 use bevy::asset::RenderAssetUsages;
@@ -15,7 +17,8 @@ use super::wind::wind_at;
 use super::tide::Tide;
 use super::{Blaze, Burst, Drips, Splash, Spray, pseudo_rand};
 use crate::area::{CurrentArea, InArea};
-use crate::player::PlayerCamera;
+use crate::player::motion::Motion;
+use crate::player::{Player, PlayerCamera};
 use crate::state::AppState;
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -54,6 +57,21 @@ struct Bit {
     life: f32,
     size: f32,
     seed: u32,
+    /// How the air here turns over: the axis, and radians a second.
+    spin: Vec3,
+}
+
+impl Bit {
+    const NONE: Self = Self { kind: Kind::Smoke, pos: Vec3::ZERO, vel: Vec3::ZERO, heat: 0.0, age: 0.0, life: 1.0, size: 0.1, seed: 0, spin: Vec3::ZERO };
+}
+
+/// Something solid on its way through the air.
+struct Mover {
+    at: Vec3,
+    vel: Vec3,
+    wide: f32,
+    /// Half its height, for somebody standing.
+    tall: f32,
 }
 
 /// A firefly. Dark most of the time; every few seconds it climbs and glows.
@@ -106,7 +124,7 @@ impl Plugin for SmokePlugin {
         app.init_resource::<Airborne>()
             .add_plugins(MaterialPlugin::<SmokeMaterial>::default())
             .add_systems(OnEnter(AppState::Building), clear_air)
-            .add_systems(Update, (tint.run_if(resource_exists::<Now>), splash, shower, drift, deflect, flit, draw).chain());
+            .add_systems(Update, (tint.run_if(resource_exists::<Now>), splash, shower, drift, mix, deflect, flit, draw).chain());
     }
 }
 
@@ -194,6 +212,7 @@ fn splash(mut splashes: MessageReader<Splash>, mut sprays: MessageReader<Spray>,
                 life: 1.8,
                 size: 0.005 + 0.014 * r(3) * r(3) * (0.6 + 0.4 * s),
                 seed,
+                ..Bit::NONE
             });
         }
         let jet = if s > 0.3 { (4.0 + s * 9.0) as u32 } else { 0 };
@@ -211,6 +230,7 @@ fn splash(mut splashes: MessageReader<Splash>, mut sprays: MessageReader<Spray>,
                 // Thick at the foot, breaking into beads at the top.
                 size: 0.012 + 0.020 * (1.0 - k) * s.min(1.6),
                 seed,
+                ..Bit::NONE
             });
         }
         if s > 0.6 {
@@ -229,7 +249,7 @@ fn splash(mut splashes: MessageReader<Splash>, mut sprays: MessageReader<Spray>,
             let start = Vec3::new(r(0) - 0.5, 0.0, r(1) - 0.5) * spray.wide;
             let loose = Vec3::new(r(2) - 0.5, (r(3) - 0.35) * 0.8, r(4) - 0.5) * fast * 0.9;
             let vel = spray.push * (0.45 + 0.75 * r(5)) + loose;
-            air.bits.push(Bit { kind: Kind::Drop, pos: spray.at + start, vel, heat: 0.0, age: -0.10 * r(6), life: 1.8, size: 0.005 + 0.012 * r(7) * r(7), seed });
+            air.bits.push(Bit { kind: Kind::Drop, pos: spray.at + start, vel, heat: 0.0, age: -0.10 * r(6), life: 1.8, size: 0.005 + 0.012 * r(7) * r(7), seed, ..Bit::NONE });
             if spray.mist > 0.0 && i % 5 == 0 {
                 air.bits.push(mist(seed, spray.at + start, spray.push * (0.5 + 0.4 * r(5)), (0.10 + 0.16 * r(6)) * (0.5 + spray.mist)));
             }
@@ -239,11 +259,19 @@ fn splash(mut splashes: MessageReader<Splash>, mut sprays: MessageReader<Spray>,
 
 /// A white puff of drops too fine to see singly.
 fn mist(seed: u32, pos: Vec3, vel: Vec3, size: f32) -> Bit {
-    Bit { kind: Kind::Mist, pos, vel, heat: 0.0, age: 0.0, life: 0.55 + 0.45 * pseudo_rand(seed ^ 91), size, seed }
+    Bit { kind: Kind::Mist, pos, vel, heat: 0.0, age: 0.0, life: 0.55 + 0.45 * pseudo_rand(seed ^ 91), size, seed, ..Bit::NONE }
 }
 
 fn shower(mut bursts: MessageReader<Burst>, mut air: ResMut<Airborne>) {
     for burst in bursts.read() {
+        // Whatever fell knocks the smoke out of the fire in a ball.
+        for _ in 0..burst.sparks / 3 {
+            air.count = air.count.wrapping_add(1);
+            let seed = air.count.wrapping_mul(97);
+            let r = |i: u32| pseudo_rand(seed.wrapping_add(i));
+            let out = Vec3::new(r(0) - 0.5, 0.0, r(1) - 0.5) * 2.4;
+            air.bits.push(Bit { pos: burst.at + out * 0.12, vel: out + Vec3::Y * (0.5 + r(2)), heat: 0.8, life: 5.0 + 3.0 * r(3), size: 0.12 + 0.10 * r(4), seed, ..Bit::NONE });
+        }
         for _ in 0..burst.sparks {
             air.count = air.count.wrapping_add(1);
             let seed = air.count.wrapping_mul(97);
@@ -259,6 +287,7 @@ fn shower(mut bursts: MessageReader<Burst>, mut air: ResMut<Airborne>) {
                 life: 1.0 + 2.6 * r(3),
                 size: 0.006 + 0.008 * r(4),
                 seed,
+                ..Bit::NONE
             });
         }
     }
@@ -278,7 +307,7 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Opti
             let seed = air.count.wrapping_mul(97);
             let r = |i: u32| pseudo_rand(seed.wrapping_add(i));
             // Fresh wood smokes more.
-            fire.next_smoke += (0.085 + 0.05 * r(0)) / (1.0 + blaze.0 * 0.5);
+            fire.next_smoke += (0.055 + 0.035 * r(0)) / (1.0 + blaze.0 * 0.5);
             air.bits.push(Bit {
                 kind: Kind::Smoke,
                 pos: fire.at + Vec3::new(r(1) - 0.5, 0.0, r(2) - 0.5) * 0.35 + Vec3::Y * 0.55,
@@ -286,8 +315,9 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Opti
                 heat: 1.0,
                 age: 0.0,
                 life: 7.0 + 4.0 * r(4),
-                size: 0.16 + 0.08 * r(5),
+                size: 0.13 + 0.08 * r(5),
                 seed,
+                ..Bit::NONE
             });
         }
         while fire.next_spark <= 0.0 && fire.sparks > 0.0 {
@@ -305,6 +335,7 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Opti
                 life: 0.9 + 2.2 * r(7) * r(7),
                 size: 0.006 + 0.006 * r(8),
                 seed,
+                ..Bit::NONE
             });
         }
     }
@@ -314,10 +345,15 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Opti
         if b.age < 0.0 {
             continue;
         }
-        let around = wind_at(b.pos, t);
+        let mut around = wind_at(b.pos, t);
+        if b.kind == Kind::Smoke {
+            // Slow wide eddies pull the whole plume about, more as it cools.
+            let (q, loose) = (b.pos * 0.55 - Vec3::Y * t * 0.55, 1.0 - 0.7 * b.heat);
+            around += Vec3::new((q.y * 1.9 + t * 0.21).sin() + 0.6 * (q.y * 3.7 + 1.0).sin(), 0.35 * (q.x * 2.0 + q.z).sin(), (q.y * 1.6 + 2.0).cos()) * 0.42 * loose;
+        }
         // Heat lifts; the air drags towards its own speed; big puffs drag least.
         let (lift, drag, cooling) = match b.kind {
-            Kind::Smoke => (1.9 * b.heat, 1.1 / (1.0 + b.size), 0.42),
+            Kind::Smoke => (1.9 * b.heat, 1.3 / (1.0 + b.size), 0.36),
             Kind::Spark => (3.4 * b.heat - 0.9, 1.5, 0.55),
             Kind::Drop | Kind::Fly => (-9.8, 0.25, 0.0),
             Kind::Mist => (-5.0, 2.2, 0.0),
@@ -326,9 +362,10 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Opti
         b.vel += (around - b.vel) * (1.0 - (-drag * dt).exp());
         b.heat *= (-cooling * dt).exp();
         b.pos += b.vel * dt;
+        b.spin *= (-0.55 * dt).exp();
         if b.kind == Kind::Smoke {
             // Mixing with clean air spreads it, fast at first.
-            b.size += (0.30 * b.heat + 0.10) * dt;
+            b.size += (0.15 * b.heat + 0.075) * dt;
         }
         if b.kind == Kind::Mist {
             b.size += 0.45 * dt;
@@ -351,6 +388,81 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Opti
     air.bits.drain(..extra);
 }
 
+/// Smoke moves as one: what the puffs do to each other, and what people and
+/// thrown things do to them.
+fn mix(
+    time: Res<Time>,
+    mut air: ResMut<Airborne>,
+    player: Query<&Motion, With<Player>>,
+    things: Query<(&Transform, &LinearVelocity, &ColliderAabb), (With<super::loose::Loose>, Without<Sleeping>)>,
+) {
+    let dt = time.delta_secs().min(0.05);
+    let mut movers: Vec<Mover> = things
+        .iter()
+        .filter(|(_, vel, _)| vel.length_squared() > 0.25)
+        .map(|(at, vel, size)| Mover { at: at.translation, vel: vel.0, wide: (size.size().max_element() * 0.5).clamp(0.08, 0.5), tall: 0.0 })
+        .collect();
+    if let Ok(body) = player.single() {
+        movers.push(Mover { at: body.pos, vel: body.vel.clamp_length_max(9.0), wide: 0.32, tall: 0.6 });
+    }
+    mingle(&mut air.bits, &movers, dt);
+}
+
+fn mingle(bits: &mut [Bit], movers: &[Mover], dt: f32) {
+    let puffs: Vec<usize> = (0..bits.len()).filter(|i| bits[*i].kind == Kind::Smoke).collect();
+    let was: Vec<Bit> = puffs.iter().map(|i| bits[*i]).collect();
+    for (me, i) in puffs.iter().enumerate() {
+        let a = was[me];
+        let (mut crowd, mut push, mut share, mut carried, mut warmer, mut warmth) =
+            (0.0f32, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, 0.0f32);
+        for (other, b) in was.iter().enumerate() {
+            let off = b.pos - a.pos;
+            let reach = (a.size + b.size) * 1.1;
+            let d2 = off.length_squared();
+            if other == me || d2 > reach * reach {
+                continue;
+            }
+            let near = (1.0 - d2.sqrt() / reach).powi(2);
+            let way = off.normalize_or_zero();
+            crowd += near;
+            push -= way * near;
+            share += (b.vel - a.vel) * near;
+            // Its turning carries me round it.
+            carried += b.spin.cross(-off) * near;
+            warmer += way * (b.heat - a.heat) * near;
+            warmth += (b.heat - a.heat) * near;
+        }
+        let p = &mut bits[*i];
+        let all = crowd.max(1.0);
+        // Too many in one place press outwards.
+        p.vel += push / all * (crowd - 1.2).clamp(0.0, 3.0) * 0.9 * dt;
+        p.vel += share / all * (1.0 - (-1.1 * dt).exp());
+        p.heat += warmth / all * (1.0 - (-0.8 * dt).exp());
+        p.pos += (carried / all).clamp_length_max(1.6) * dt;
+        // Hot air climbs past cool: the edge between them turns over, and a
+        // column rolls up into billows.
+        p.spin += warmer.cross(Vec3::Y) * 55.0 * dt;
+        for m in movers {
+            let up = (a.pos.y - m.at.y).clamp(-m.tall, m.tall);
+            let off = a.pos - m.at - Vec3::Y * up;
+            let reach = m.wide * 2.2 + a.size * 0.6;
+            let far = off.length();
+            let fast = m.vel.length();
+            if far > reach || fast < 0.3 {
+                continue;
+            }
+            let near = 1.0 - far / reach;
+            let out = off.normalize_or_zero();
+            let ahead = m.vel / fast;
+            // Aside in front of it; dragged along behind it, turning over.
+            p.vel += out.reject_from(ahead) * near * fast * 5.0 * dt;
+            p.vel += (m.vel * 0.7 - p.vel) * (1.0 - (-7.0 * near * dt).exp());
+            p.spin += (-out).cross(ahead) * near * fast * 9.0 * dt;
+        }
+        p.spin = p.spin.clamp_length_max(5.0);
+    }
+}
+
 /// Smoke goes round walls and under eaves. Each puff looks every sixth frame.
 fn deflect(mut air: ResMut<Airborne>, space: SpatialQuery) {
     air.frame = air.frame.wrapping_add(1);
@@ -370,8 +482,15 @@ fn deflect(mut air: ResMut<Airborne>, space: SpatialQuery) {
         }
         let out = if near.is_inside { -away } else { away }.normalize_or(Vec3::Y);
         b.pos += out * (room - gap).min(0.22);
-        let into = b.vel.dot(out).min(0.0);
-        b.vel -= out * into;
+        let into = -b.vel.dot(out).min(0.0);
+        b.vel += out * into;
+        // What cannot go on goes sideways: under a roof smoke rolls out flat.
+        let turn = b.seed as f32 * 2.4;
+        let any = Vec3::new(turn.cos(), 0.3 * turn.sin(), turn.sin());
+        let along = (b.vel.normalize_or_zero() + any).reject_from(out).normalize_or_zero();
+        b.vel += along * into * 0.7;
+        b.spin += out.cross(along) * into * 0.8;
+        b.heat *= 0.96;
     }
 }
 
@@ -430,7 +549,7 @@ fn draw(
         .iter()
         .filter(|f| glow(f.beat) * air.dark > 0.01 && !f.ground.is_nan() && f.at.distance_squared(eye) < 3600.0)
         // Never smaller than a pixel or two, however far.
-        .map(|f| Bit { kind: Kind::Fly, pos: f.at, vel: f.vel, heat: glow(f.beat) * air.dark, age: 0.0, life: 1.0, size: 0.075 + 0.0035 * f.at.distance(eye), seed: f.seed })
+        .map(|f| Bit { kind: Kind::Fly, pos: f.at, vel: f.vel, heat: glow(f.beat) * air.dark, age: 0.0, life: 1.0, size: 0.075 + 0.0035 * f.at.distance(eye), seed: f.seed, ..Bit::NONE })
         .collect();
     air.bits.extend(lit);
     // Far puffs first, so near ones lie over them.
@@ -460,11 +579,11 @@ fn sheet(bits: &[Bit], right: Vec3, up: Vec3, sky: Vec3, fires: &[Vec3]) -> Mesh
                     .map(|f| Vec3::new(1.0, 0.36, 0.10) * (1.1 / (0.5 + f.distance_squared(b.pos))))
                     .sum();
                 let c = sky * 1.9 + glow * 0.75;
-                let turn = b.seed as f32 * 0.7 + b.age * (pseudo_rand(b.seed) - 0.5) * 0.9;
-                let (s, k) = turn.sin_cos();
-                let x = (right * k + up * s) * b.size;
-                let y = (up * k - right * s) * b.size;
-                (c.extend(0.30 * shown), x, y, 0.0)
+                // Drawn out a little along its way.
+                let along = b.vel * 0.05;
+                let x = right * b.size * (1.0 + along.dot(right).abs().min(0.35));
+                let y = up * b.size * (1.0 + along.dot(up).abs().min(0.35));
+                (c.extend(0.44 * shown), x, y, 0.0)
             }
             Kind::Spark => {
                 // Drawn out along the way it is going.
@@ -477,8 +596,7 @@ fn sheet(bits: &[Bit], right: Vec3, up: Vec3, sky: Vec3, fires: &[Vec3]) -> Mesh
             Kind::Fly => ((Vec3::new(1.5, 2.3, 0.28) * b.heat).extend(1.0), right * b.size, up * b.size, 6.0),
             Kind::Mist => {
                 let shown = (young * 7.0).min(1.0) * (1.0 - young).powi(2);
-                let (s, k) = (b.seed as f32 * 0.7).sin_cos();
-                ((sky * 3.0 + Vec3::splat(0.05)).extend(0.42 * shown), (right * k + up * s) * b.size, (up * k - right * s) * b.size, 0.0)
+                ((sky * 3.0 + Vec3::splat(0.05)).extend(0.42 * shown), right * b.size, up * b.size, 0.0)
             }
             Kind::Drop => {
                 let way = (b.vel * 0.016).clamp_length_max(0.09) + up * b.size;
@@ -508,4 +626,41 @@ fn sheet(bits: &[Bit], right: Vec3, up: Vec3, sky: Vec3, fires: &[Vec3]) -> Mesh
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
         .with_inserted_indices(Indices::U32(indices))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DT: f32 = 1.0 / 60.0;
+
+    fn cloud(heat: impl Fn(Vec3) -> f32) -> Vec<Bit> {
+        let steps = || (-3..=3).map(|i| i as f32 * 0.15);
+        steps()
+            .flat_map(|x| steps().map(move |y| Vec3::new(x, y, 0.0)))
+            .map(|pos| Bit { pos, heat: heat(pos), size: 0.2, ..Bit::NONE })
+            .collect()
+    }
+
+    /// Up in the middle, down at the sides.
+    #[test]
+    fn a_hot_column_turns_over_at_its_edges() {
+        let mut bits = cloud(|p| if p.x.abs() < 0.2 { 1.0 } else { 0.0 });
+        mingle(&mut bits, &[], DT);
+        let edge = |x: f32| bits.iter().filter(|b| (b.pos.x - x).abs() < 0.05).map(|b| b.spin.z).sum::<f32>();
+        assert!(edge(0.3) < -0.01, "{}", edge(0.3));
+        assert!(edge(-0.3) > 0.01, "{}", edge(-0.3));
+    }
+
+    #[test]
+    fn walking_through_takes_smoke_along() {
+        let mut bits = cloud(|_| 0.2);
+        let walker = Mover { at: Vec3::ZERO, vel: Vec3::X * 4.0, wide: 0.32, tall: 0.6 };
+        for _ in 0..6 {
+            mingle(&mut bits, std::slice::from_ref(&walker), DT);
+        }
+        let middle = bits.iter().find(|b| b.pos.length() < 0.2).unwrap();
+        assert!(middle.vel.x > 0.8, "{}", middle.vel);
+        assert!(bits.iter().all(|b| b.pos.is_finite() && b.vel.length() < 8.0));
+    }
 }

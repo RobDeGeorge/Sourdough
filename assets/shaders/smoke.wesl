@@ -1,7 +1,7 @@
 // Puffs, sparks and drops, all on cards. Used by src/world/smoke.rs, which
 // says what the UVs and colours hold.
 import bevy_pbr::render::forward_io::VertexOutput;
-import bevy_pbr::render::mesh_view_bindings::view;
+import bevy_pbr::render::mesh_view_bindings::{globals, view};
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> unused: vec4<f32>;
 
@@ -27,13 +27,22 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let r = length(q);
     let color = in.color;
     if what < 0.5 {
-        // Billows: a ball of air with ragged, curling edges.
-        let n = noise(q * 1.6 + own * 7.3) * 0.6 + noise(q * 3.7 + own * 3.1) * 0.28 + noise(q * 8.0 - own) * 0.12;
-        let body = smoothstep(1.0, 0.15, r + (n - 0.5) * 0.9) * smoothstep(1.0, 0.75, r);
+        // Billows: lumps within lumps, folded over, turning slowly as they go.
+        let turn = own * 0.7 + globals.time * (hash(vec2<f32>(own, 3.0)) - 0.5) * 0.5;
+        let c = cos(turn);
+        let s = sin(turn);
+        let w = vec2<f32>(q.x * c - q.y * s, q.x * s + q.y * c) + own * 7.3;
+        let fold = vec2<f32>(noise(w * 1.3 + globals.time * 0.11), noise(w * 1.3 + 31.0 - globals.time * 0.09)) - 0.5;
+        let v = w + fold * 0.9;
+        let lump = noise(v * 1.7) * 0.55 + noise(v * 3.9) * 0.28;
+        let n = lump + noise(v * 9.0) * 0.17;
+        let body = smoothstep(1.0, 0.15, r + (n - 0.5) * 1.1) * smoothstep(1.0, 0.75, r);
+        // Tops of the lumps catch the sky.
+        let shade = 0.72 + 0.30 * q.y + 0.55 * (lump - 0.41);
         // Do not fill the whole view when you walk into it.
         let near = smoothstep(0.3, 1.6, distance(in.world_position.xyz, view.world_position.xyz));
         let a = body * color.a * near * (0.6 + 0.8 * n);
-        return vec4<f32>(color.rgb * (0.75 + 0.5 * n) * a, a);
+        return vec4<f32>(color.rgb * max(shade, 0.35) * a, a);
     }
     let dot_shape = smoothstep(1.0, 0.2, r);
     if what < 1.5 { return vec4<f32>(color.rgb * dot_shape, 0.0); }
