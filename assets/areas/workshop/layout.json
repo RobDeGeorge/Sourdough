@@ -45,6 +45,7 @@
    "at": "start"
   }
  ],
+ "seats": [],
  "bounds": {
   "min_x": -50.0,
   "max_x": 50.0,
@@ -957,5 +958,6 @@
    "shape": "hull"
   }
  },
+ "hangs": [],
  "windows": []
 }

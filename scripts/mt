@@ -48,6 +48,17 @@ blend() {
   return $status
 }
 
+# A gzipped twin beside every big file, for the web server to send instead.
+squeeze() {
+  local f
+  find "$@" -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.glb' -o -name '*.json' -o -name '*.html' \) -size +2k -print0 |
+    while IFS= read -r -d '' f; do
+      if [ ! -f "$f.gz" ] || [ "$f" -nt "$f.gz" ]; then
+        gzip -9nc "$f" >"$f.gz.new" && mv "$f.gz.new" "$f.gz"
+      fi
+    done
+}
+
 t_export() {
   local ids=("$@") id failed=0
   [ ${#ids[@]} -gt 0 ] || mapfile -t ids < <(basename -s .blend -a blender/areas/*.blend)
@@ -104,6 +115,7 @@ t_web() {
   bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-name mindtide --out-dir dist.new \
     target/wasm32-unknown-unknown/web/mindtide.wasm
   cp web/index.html web/sound.js dist.new/
+  squeeze dist.new
   rm -rf dist; mv dist.new dist
   ls -lh dist
 }
@@ -111,6 +123,8 @@ t_web() {
 t_webtest() {
   [ -f dist/index.html ] || t_web
   mkdir -p "$SHOTS/web"
+  squeeze assets/areas
+  if curl -s -o /dev/null "http://127.0.0.1:$TEST_PORT/"; then echo "FAIL  something else is using port $TEST_PORT"; exit 1; fi
   PORT=$TEST_PORT MINDTIDE_DIR=$PWD python3 "$SERVER" >"$SHOTS/web/server.log" 2>&1 &
   local server=$!
   trap "kill $server 2>/dev/null || true" EXIT
@@ -121,9 +135,10 @@ t_deploy() {
   [ -z "$(git status --porcelain)" ] || { echo "commit your work first"; exit 1; }
   if [ "$PWD" != "$LIVE" ]; then
     git -C "$LIVE" merge --ff-only "$(git rev-parse HEAD)"
-    rm -rf "$LIVE/dist.new"; cp -r dist "$LIVE/dist.new"
+    rm -rf "$LIVE/dist.new"; cp -a dist "$LIVE/dist.new"
     rm -rf "$LIVE/dist.old"; [ -d "$LIVE/dist" ] && mv "$LIVE/dist" "$LIVE/dist.old"
     mv "$LIVE/dist.new" "$LIVE/dist"
+    squeeze "$LIVE/assets/areas"
   fi
   curl -fsS http://127.0.0.1:8800/api/status | grep -E 'wasm_ready|glb_ready'
 }

@@ -365,6 +365,27 @@
 
     const loader = document.getElementById('loader');
 
+    // The game fetches its files through this too. A dropped connection or a
+    // server that is just restarting should cost a moment, not the visit.
+    const plainFetch = window.fetch.bind(window);
+    window.fetch = async (what, how) => {
+      const at = new URL(what.url ?? what, location.href);
+      const scenery = at.pathname.startsWith('/assets/');
+      if (at.origin !== location.origin || !(scenery || at.pathname.endsWith('.wasm'))) return plainFetch(what, how);
+      for (let tries = 0; ; tries++) {
+        try {
+          const reply = await plainFetch(what, how);
+          if (reply.status >= 500) throw new Error(`the server said ${reply.status}`);
+          // Wait for all of it, so that a transfer cut short is tried again as well.
+          return scenery && reply.ok ? new Response(await reply.arrayBuffer(), { headers: reply.headers }) : reply;
+        } catch (err) {
+          if (tries >= 14) throw err;
+          loaderStatus.textContent = 'Waiting for the server…';
+          await new Promise((r) => setTimeout(r, Math.min(4000, 300 * 1.7 ** tries)));
+        }
+      }
+    };
+
     // Keep it moving on slow machines: when frames run late for a few seconds,
     // draw a little less sharply. ?sharp=0.6 sets it by hand.
     const stage = document.getElementById('stage');
@@ -660,7 +681,14 @@
     }
 
     function showFailure(message) {
-      loaderStatus.textContent = message;
+      const again = document.createElement('button');
+      again.className = 'btn';
+      again.textContent = 'Try again';
+      again.style.marginLeft = '12px';
+      again.addEventListener('click', () => location.reload());
+      loader.style.display = 'flex';
+      loader.style.opacity = '1';
+      loaderStatus.replaceChildren(message, again);
     }
 
     function updateHud(d) {

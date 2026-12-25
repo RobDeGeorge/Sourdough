@@ -17,6 +17,9 @@ import bmesh
 import bpy
 from mathutils import Vector
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from slim import slim
+
 ROOT = Path(__file__).resolve().parent.parent
 AREAS = ROOT / "assets" / "areas"
 KINDS = {"seat", "spawn", "light", "beacon", "interact", "door"}
@@ -237,6 +240,7 @@ def main():
         export_all_vertex_colors=False,
         export_image_format="AUTO", export_image_quality=84,
     )
+    slim(fresh)
     os.replace(fresh, folder / "scene.glb")
     (folder / "layout.json").write_text(json.dumps(out, indent=1) + "\n")
 
