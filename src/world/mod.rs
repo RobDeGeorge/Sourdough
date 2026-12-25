@@ -7,6 +7,7 @@ mod burning;
 mod contact;
 pub mod day;
 mod collision;
+mod edges;
 mod fire;
 mod footprints;
 mod geometry;
@@ -54,7 +55,7 @@ impl Plugin for WorldPlugin {
             stones::StonesPlugin,
             water::WaterPlugin,
         ));
-        app.add_plugins((birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin));
+        app.add_plugins((edges::EdgesPlugin, birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin));
     }
 }
 

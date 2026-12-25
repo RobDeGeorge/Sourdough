@@ -270,9 +270,17 @@ fn leaflets(p: vec2<f32>) -> f32 {
     return leaf * (0.45 + 0.55 * own);
 }
 
+// Where the ground's borders run, worked out in src/world/edges.rs together with
+// its shape. Metres inside each: turf, path, rock. Then how much shingle, 0..1;
+// below zero is the earth under a lip of turf. Only `Ground` has them.
+struct Joins {
+    known: bool,
+    at: vec4<f32>,
+}
+
 // Turns the four amounts painted by the land tool into colour, with crisp,
 // hand-cut edges between them however coarse the mesh is.
-fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
+fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>, joins: Joins) -> Ground {
     let broad = fbm2(p.xz * 0.11);
     let mid = fbm2(p.xz * 0.55 + 31.0);
     let fine = noise2(p.xz * 3.1);
@@ -320,15 +328,35 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
     let ripples = noise2(vec2<f32>(p.x * 1.1 + mid * 1.5, p.z * 3.6 + broad * 4.0));
     let sand = surface.sand.rgb * (1.0 + 0.09 * near * smoothstep(-0.1, 0.3, ripples) + 0.16 * broad + 0.05 * mid);
     // Judged against what the path leaves, or turf would show along it on the beach.
-    let bare = smoothstep(0.50 - soft, 0.50 + soft, weights.r / max(1.0 - path, 0.05) + edge);
+    var bare = smoothstep(0.50 - soft, 0.50 + soft, weights.r / max(1.0 - path, 0.05) + edge);
+    var worn = smoothstep(0.475 - soft * 1.2, 0.475 + soft * 1.2, path + edge * 0.8);
+    var rocky = smoothstep(0.42, 0.54, weights.b + edge * 0.9);
+    // Turf stands a little proud, and shades what lies along it.
+    var turf_shade = 0.38 * here * bare * (1.0 - smoothstep(0.50, 0.60, weights.r / max(1.0 - path, 0.05) + edge)) * smoothstep(0.02, 0.2, weights.g);
+    var worn_shade = 0.34 * here * worn * (1.0 - smoothstep(0.48, 0.60, path + edge * 0.8)) * smoothstep(0.02, 0.2, weights.g);
+    if joins.known {
+        // In metres now, so no border swims as you come nearer. Beyond what a
+        // pixel can show it is soft.
+        let blur = 0.004 + from_eye * 0.0012;
+        let rag = (noise2(p.xz * 31.0) * 0.010 + noise2(p.xz * 74.0) * 0.006) * beside;
+        bare = 1.0 - smoothstep(-blur, blur, joins.at.x + rag - 0.006);
+        worn = bare * smoothstep(-0.03 - blur, 0.03 + blur, joins.at.y + rag * 2.5);
+        rocky = bare * smoothstep(-blur * 2.0, blur * 2.0, joins.at.z + rag);
+        turf_shade = 0.40 * here * bare * smoothstep(-0.09, 0.0, joins.at.x);
+        worn_shade = 0.0;
+        // Bare earth and roots under the lip.
+        let earth = smoothstep(0.12, 0.60, -joins.at.w + fringe * 1.5);
+        if earth > 0.0 {
+            let roots = noise2(vec2<f32>((p.x + p.z) * 90.0, p.y * 14.0)) * 0.6 + noise2(p.xz * 47.0 + p.y * 60.0) * 0.5;
+            c = mix(c, vec3<f32>(0.088, 0.060, 0.038) * (1.0 + 0.55 * roots * here), earth);
+        }
+    }
     c = mix(c, sand, bare);
-    // The mat of turf stands a little proud, and shades the sand along it.
-    c *= 1.0 - 0.38 * here * bare * (1.0 - smoothstep(0.50, 0.60, weights.r / max(1.0 - path, 0.05) + edge)) * smoothstep(0.02, 0.2, weights.g);
+    c *= 1.0 - turf_shade;
 
     let trod = surface.path.rgb * (1.0 + 0.12 * mid + 0.07 * smoothstep(0.2, 0.4, fine));
-    let worn = smoothstep(0.475 - soft * 1.2, 0.475 + soft * 1.2, path + edge * 0.8);
     c = mix(c, trod, worn);
-    c *= 1.0 - 0.34 * here * worn * (1.0 - smoothstep(0.48, 0.60, path + edge * 0.8)) * smoothstep(0.02, 0.2, weights.g);
+    c *= 1.0 - worn_shade;
     // Trodden earth: grit, small stones, damp patches.
     var grit_path = 0.0;
     var chip = 0.0;
@@ -348,7 +376,6 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
     let bed = p.y * 1.15 + fbm2(p.xz * 0.16) * 1.8;
     let layer = hash_step(bed);
     let stone = mix(surface.rock_dark.rgb, surface.rock.rgb, clamp(0.25 + layer * 0.6 + facet.y * 0.6 + mid * 0.25, 0.0, 1.0));
-    let rocky = smoothstep(0.42, 0.54, weights.b + edge * 0.9);
     c = mix(c, stone, rocky);
     rough = mix(rough, 0.9, rocky);
 
@@ -356,7 +383,9 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
     let above_sea = p.y - surface.kind.z;
     let heaped = noise2(p.xz * 0.085 + 4.0) * 0.8 + noise2(p.xz * 0.42) * 0.30 + mid * 0.12;
     var stony = smoothstep(-0.02, 0.26, heaped - 0.55 * smoothstep(0.15, 0.75, above_sea) - 0.40 * smoothstep(0.2, 1.0, -above_sea))
-        * bare * (1.0 - rocky) * (1.0 - worn) * step(surface.kind.x, 1.5);
+        * step(surface.kind.x, 1.5);
+    if joins.known { stony = max(joins.at.w, 0.0); }
+    stony *= bare * (1.0 - rocky) * (1.0 - worn);
     var stones_up = 0.0;
     if stony > 0.01 {
         let seen = 1.0 - smoothstep(9.0, 26.0, distance(p, view.world_position.xyz));
@@ -660,7 +689,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 let moss = smoothstep(0.78, 0.95, up.y) * smoothstep(1.2, 2.4, p.y - surface.kind.z) * 0.8 * smoothstep(0.1, 0.5, in.color.r);
                 amounts = vec4<f32>(0.0, moss, 1.0 - moss, 1.0);
             }
-            let g = ground_at(amounts, p, up);
+            var joins = Joins(false, vec4<f32>(0.0));
+            @if(VERTEX_UVS_A && VERTEX_UVS_B)
+            joins = Joins(surface.kind.x == 1.0, vec4<f32>(in.uv, in.uv_b));
+            let g = ground_at(amounts, p, up, joins);
             pbr.material.base_color = vec4<f32>(frosted(g.color, p, up, amounts.g * 0.30 * (1.0 - g.wet)), 1.0);
             pbr.material.perceptual_roughness = g.rough;
             pbr.material.reflectance = vec3<f32>(0.15);

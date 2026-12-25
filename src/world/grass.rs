@@ -7,8 +7,8 @@ use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
-use bevy::world_serialization::WorldInstanceReady;
 
+use super::edges::Shaped;
 use super::herbs::{Bed, Footing, Herbs, patchy};
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
@@ -185,6 +185,28 @@ impl Patch {
         }
     }
 
+    /// A few blades at the lip of the turf, leaning out over the edge.
+    fn fringe(&mut self, root: Vec3, out: Vec3, seed: u32) {
+        let r = |i: u32| pseudo_rand(seed.wrapping_mul(41).wrapping_add(i));
+        for blade in 0..1 + (r(0) * 4.0) as u32 {
+            let k = 1 + blade * 8;
+            let along = Vec3::new(-out.z, 0.0, out.x);
+            let way = (out + along * (r(k) - 0.5) * 1.8).xz().normalize_or(LEEWARD);
+            let from = 0.35 + 0.75 * r(k + 1);
+            self.blade(root + along * (r(k + 2) - 0.5) * 0.09 - out * 0.03 * r(k + 3), Vec3::Y, Blade {
+                long: 0.07 + 0.15 * r(k + 4) * r(k + 4),
+                wide: 0.0036 + 0.0040 * r(k + 5),
+                way,
+                from,
+                to: from + 0.7 + 0.9 * r(k + 6),
+                snapped: None,
+                shade: if r(k + 7) < 0.25 { 0.1 } else { 0.22 + 0.78 * r(k + 7) },
+                sways: 0.8,
+                shape: SHORT,
+            });
+        }
+    }
+
     fn mesh(self) -> Mesh {
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
@@ -195,27 +217,16 @@ impl Patch {
 }
 
 fn grow(
-    ready: On<WorldInstanceReady>,
+    ready: On<Add<Shaped>>,
     mut commands: Commands,
-    children: Query<&Children>,
-    parents: Query<&ChildOf>,
-    names: Query<&Name>,
-    parts: Query<&Mesh3d>,
+    parts: Query<(&Mesh3d, &Shaped)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut painted: ResMut<Assets<Painted>>,
     area: Res<CurrentArea>,
 ) {
-    let ground = children.iter_descendants(ready.entity).find(|&part| {
-        parts.contains(part)
-            && parents
-                .get(part)
-                .and_then(|p| names.get(p.parent()))
-                .is_ok_and(|n| n.as_str() == "Ground")
-    });
-    let Some(mesh) = ground.and_then(|g| parts.get(g).ok()).and_then(|m| meshes.get(&m.0)) else {
-        return;
-    };
-    let (patches, beds) = grow_on(mesh);
+    let Ok((mesh, shaped)) = parts.get(ready.entity) else { return };
+    let Some(mesh) = meshes.get(&mesh.0) else { return };
+    let (patches, beds) = grow_on(mesh, shaped);
     let material = painted.add(Painted {
         base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, ..default() },
         extension: PaintedLight::new(&area, Kind::Grass),
@@ -260,7 +271,7 @@ type Patches<T> = HashMap<(i32, i32, bool), T>;
 /// Low plants, by plot and by whether they are the small sort.
 type Plots = HashMap<(i32, i32, bool), Herbs>;
 
-fn grow_on(mesh: &Mesh) -> (Patches<Patch>, Plots) {
+fn grow_on(mesh: &Mesh, shaped: &Shaped) -> (Patches<Patch>, Plots) {
     let mut patches: Patches<Patch> = HashMap::default();
     let mut beds: Plots = HashMap::default();
     let (
@@ -291,13 +302,18 @@ fn grow_on(mesh: &Mesh) -> (Patches<Patch>, Plots) {
         VertexAttributeValues::Unorm16x4(c) => c.iter().map(|c| 1.0 - (c[0] as f32 + c[1] as f32) / 65535.0).collect(),
         _ => return (patches, beds),
     };
+    // Metres inside the turf: `edges.rs`. Plants keep to it.
+    let Some(VertexAttributeValues::Float32x2(joins)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0) else {
+        return (patches, beds);
+    };
     let corners: Vec<usize> = indices.iter().collect();
-    for (n, tri) in corners.chunks_exact(3).enumerate() {
+    for (n, tri) in corners.chunks_exact(3).take(shaped.faces_from).enumerate() {
         let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(at[tri[k]]));
-        let cover = (grass[tri[0]] + grass[tri[1]] + grass[tri[2]]) / 3.0;
-        if cover < 0.35 {
+        let inside = (joins[tri[0]][0] + joins[tri[1]][0] + joins[tri[2]][0]) / 3.0;
+        if inside < 0.0 {
             continue;
         }
+        let cover = ((grass[tri[0]] + grass[tri[1]] + grass[tri[2]]) / 3.0).max(0.45);
         let size = (b - a).cross(c - a).length() * 0.5;
         let seed = n as u32 * 64;
         let slope = (b - a).cross(c - a).normalize_or(Vec3::Y);
@@ -368,6 +384,12 @@ fn grow_on(mesh: &Mesh) -> (Patches<Patch>, Plots) {
             let tall = 0.46 + 0.34 * patchy(spot.x / 4.0, spot.z / 4.0 + 5.0, 47) + 0.26 * edge;
             patch.tussock(root, slope, normal, s, tall * (0.35 + 0.95 * luck * luck.sqrt()));
         });
+    }
+    // Blades that have grown out past the edge of the turf hang over it.
+    for (n, (at, out)) in shaped.lips.iter().enumerate() {
+        let key = ((at.x / PATCH).floor() as i32, (at.z / PATCH).floor() as i32, true);
+        let middle = Vec3::new(key.0 as f32 + 0.5, 0.0, key.1 as f32 + 0.5) * PATCH;
+        patches.entry(key).or_default().fringe(*at - middle, *out, n as u32 * 64 + 7);
     }
     (patches, beds)
 }
