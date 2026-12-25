@@ -58,6 +58,8 @@ pub struct Look {
     pub sea_mist_height: f32,
     /// How strongly lamps light the air around them.
     pub lamp_glow: f32,
+    /// How bright lit windows are on what they shine on.
+    pub window_light: f32,
     /// How far leaves are pushed, in metres.
     pub wind: f32,
     pub sand: [f32; 3],
@@ -89,6 +91,7 @@ impl Default for Look {
             sea_mist: 0.0035,
             sea_mist_height: 5.0,
             lamp_glow: 0.011,
+            window_light: 17.0,
             wind: 0.16,
             sand: [0.44, 0.31, 0.215],
             wet_sand: [0.12, 0.085, 0.08],
@@ -117,6 +120,8 @@ pub struct Layout {
     pub spawns: HashMap<String, SpawnDef>,
     pub lights: Vec<LightDef>,
     pub beacons: Vec<BeaconDef>,
+    #[serde(default)]
+    pub windows: Vec<WindowDef>,
     pub interactables: Vec<InteractableDef>,
     /// Objects that are not simply solid as drawn, by name.
     pub solids: HashMap<String, SolidDef>,
@@ -146,6 +151,15 @@ pub struct LightDef {
     pub embers: u32,
     /// 0 is steady, 1 is a lantern flame.
     pub flicker: f32,
+}
+
+/// A lit window, which throws light out over whatever is in front of it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct WindowDef {
+    pub pos: [f32; 3],
+    pub out: [f32; 3],
+    /// Width, then height.
+    pub size: [f32; 2],
 }
 
 #[derive(Debug, Clone, Deserialize)]

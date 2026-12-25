@@ -6,7 +6,7 @@ import bevy_pbr::render::mesh_view_bindings::{view, globals};
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
-import super::air::{air, sky_light, sky_at, through_air, hash2, noise2, fbm2, walls2};
+import super::air::{air, sky_light, window_light, sky_at, through_air, hash2, noise2, fbm2, walls2};
 
 struct Surface {
     kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark. y: sway in metres. z: water level
@@ -443,7 +443,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr.diffuse_occlusion = open;
         out.color = apply_pbr_lighting(pbr);
         let body = pbr.material.base_color.rgb * (1.0 - pbr.material.metallic * 0.6);
-        var fill = sky_light(pbr.N);
+        var fill = sky_light(pbr.N) + window_light(p, pbr.N);
         if surface.kind.x == 2.0 || surface.kind.x == 3.0 {
             // Light comes through leaves from behind.
             let through = pow(max(dot(-pbr.V, air.moon.xyz), 0.0), 3.0);

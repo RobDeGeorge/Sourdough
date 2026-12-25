@@ -12,6 +12,8 @@ struct Air {
     haze: vec4<f32>,           // x thickness, y extra near the sea, z how high that reaches, w lamp glow
     lamps: array<vec4<f32>, 16>,       // xyz, w brightness
     lamp_colors: array<vec4<f32>, 16>, // w: 0 if unused, else 1 + how unsteady its flame is
+    windows: array<vec4<f32>, 6>,      // the middle, w half the width
+    window_faces: array<vec4<f32>, 6>, // xz out of the room, y half the height, w brightness
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> air: Air;
@@ -104,6 +106,79 @@ fn lamp_glow(eye: vec3<f32>, dir: vec3<f32>, reach: f32) -> vec3<f32> {
     return c * air.haze.w;
 }
 
+const WINDOW_TINT: vec3<f32> = vec3<f32>(1.0, 0.60, 0.26);
+// The lamp in each lit room hangs this far behind the glass, and above its middle.
+const ROOM_DEEP: f32 = 1.0;
+const ROOM_HIGH: f32 = 0.55;
+
+// Lamplight falling out of windows on to a surface, with the shadow of the
+// glazing bars in it. Nothing outside blocks it.
+fn window_light(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    var sum = 0.0;
+    for (var i = 0; i < 6; i++) {
+        let face = air.window_faces[i];
+        if face.w == 0.0 { break; }
+        let w = air.windows[i];
+        let out = vec3<f32>(face.x, 0.0, face.z);
+        let lamp = w.xyz - out * ROOM_DEEP + vec3<f32>(0.0, ROOM_HIGH, 0.0);
+        let to = p - lamp;
+        let ahead = dot(to, out);
+        if ahead < ROOM_DEEP + 0.02 { continue; }
+        // Where the light crossed the glass, -1..1 each way.
+        let cross_at = lamp + to * (ROOM_DEEP / ahead) - w.xyz;
+        let at = vec2<f32>(dot(cross_at, vec3<f32>(face.z, 0.0, -face.x)) / w.w, cross_at.y / face.y);
+        // A flame has some size, so edges soften with distance.
+        let blur = clamp(0.05 * (ahead - ROOM_DEEP) / ahead, 0.004, 0.05) * vec2<f32>(1.0 / w.w, 1.0 / face.y);
+        var lit = smoothstep(1.0 + blur.x, 1.0 - blur.x, abs(at.x)) * smoothstep(1.0 + blur.y, 1.0 - blur.y, abs(at.y));
+        if face.y > 0.3 {
+            // Two panes across, three up.
+            let bar = 0.030 / vec2<f32>(w.w, face.y);
+            lit *= mix(1.0, smoothstep(bar.x - blur.x, bar.x + blur.x, abs(at.x)), 0.9);
+            lit *= mix(1.0, smoothstep(bar.y - blur.y, bar.y + blur.y, abs(abs(at.y) - 0.333)), 0.9);
+        } else {
+            lit = smoothstep(1.0 + blur.x, 1.0 - blur.x, length(at));
+        }
+        let d2 = dot(to, to);
+        sum += lit * face.w * max(dot(n, -to), 0.0) / (d2 * sqrt(d2));
+    }
+    return WINDOW_TINT * sum;
+}
+
+// The same light caught in the mist: the exact part of the view inside each
+// shaft, which is a pyramid with its point at the lamp.
+fn window_shafts(eye: vec3<f32>, dir: vec3<f32>, reach: f32) -> vec3<f32> {
+    var sum = 0.0;
+    for (var i = 0; i < 6; i++) {
+        let face = air.window_faces[i];
+        if face.w == 0.0 { break; }
+        let w = air.windows[i];
+        let out = vec3<f32>(face.x, 0.0, face.z);
+        let side = vec3<f32>(face.z, 0.0, -face.x);
+        let from_lamp = eye - (w.xyz - out * ROOM_DEEP + vec3<f32>(0.0, ROOM_HIGH, 0.0));
+        let a = vec3<f32>(dot(from_lamp, side), from_lamp.y, dot(from_lamp, out));
+        let b = vec3<f32>(dot(dir, side), dir.y, dot(dir, out));
+        // Each edge of the shaft is a line start + rate * t that must stay above 0.
+        let wide = w.w / ROOM_DEEP;
+        let top = (face.y - ROOM_HIGH) / ROOM_DEEP;
+        let low = (-face.y - ROOM_HIGH) / ROOM_DEEP;
+        let start = array<f32, 5>(a.z - ROOM_DEEP, wide * a.z - a.x, wide * a.z + a.x, top * a.z - a.y, a.y - low * a.z);
+        let rate = array<f32, 5>(b.z, wide * b.z - b.x, wide * b.z + b.x, top * b.z - b.y, b.y - low * b.z);
+        var near = 0.0;
+        var far = reach;
+        for (var k = 0; k < 5; k++) {
+            let r = select(rate[k], 0.00001, abs(rate[k]) < 0.00001);
+            let t = -start[k] / r;
+            if r > 0.0 { near = max(near, t); } else { far = min(far, t); }
+        }
+        if far <= near { continue; }
+        let along = -dot(from_lamp, dir);
+        let off = sqrt(max(dot(from_lamp, from_lamp) - along * along, 0.0) + 0.05);
+        // Thin edges fade by themselves: little of the view is inside them.
+        sum += face.w * (atan((far - along) / off) - atan((near - along) / off)) / off;
+    }
+    return WINDOW_TINT * sum * air.haze.w * 0.9;
+}
+
 // What the air does to a surface seen through it.
 fn through_air(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
     let line = at - eye;
@@ -119,5 +194,5 @@ fn through_air(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
     let veil = 1.0 - exp(-pow(depth, 1.25));
     let sky = sky_at(normalize(vec3<f32>(dir.x, max(dir.y, 0.0) + 0.03, dir.z)));
     // The clamp also catches anything that is not a number.
-    return clamp(mix(color, sky, veil) + lamp_glow(eye, dir, dist), vec3<f32>(0.0), vec3<f32>(60.0));
+    return clamp(mix(color, sky, veil) + lamp_glow(eye, dir, dist) + window_shafts(eye, dir, dist), vec3<f32>(0.0), vec3<f32>(60.0));
 }

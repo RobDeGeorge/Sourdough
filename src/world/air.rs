@@ -6,6 +6,7 @@ use bevy::render::render_resource::ShaderType;
 use crate::area::CurrentArea;
 
 pub const MAX_LAMPS: usize = 16;
+pub const MAX_WINDOWS: usize = 6;
 
 /// Matches `Air` in assets/shaders/air.wesl.
 #[derive(Clone, Copy, Debug, ShaderType)]
@@ -17,6 +18,10 @@ pub struct Air {
     pub haze: Vec4,
     pub lamps: [Vec4; MAX_LAMPS],
     pub lamp_colors: [Vec4; MAX_LAMPS],
+    /// Lit windows: the middle, then half the width.
+    pub windows: [Vec4; MAX_WINDOWS],
+    /// x and z point out of the room, y is half the height, w brightness.
+    pub window_faces: [Vec4; MAX_WINDOWS],
 }
 
 /// How bright an unsteady flame is at a moment, around 1. `unsteady` in
@@ -42,6 +47,12 @@ impl Air {
             lamps[i] = Vec3::from(pos).extend(watts / 100.0);
             lamp_colors[i] = Vec3::from(color).extend(1.0 + flicker);
         }
+        let mut windows = [Vec4::ZERO; MAX_WINDOWS];
+        let mut window_faces = [Vec4::ZERO; MAX_WINDOWS];
+        for (i, w) in area.layout.windows.iter().take(MAX_WINDOWS).enumerate() {
+            windows[i] = Vec3::from(w.pos).extend(w.size[0] * 0.5);
+            window_faces[i] = Vec4::new(w.out[0], w.size[1] * 0.5, w.out[2], look.window_light);
+        }
         Self {
             sky: [look.horizon, look.low_sky, look.mid_sky, look.zenith, look.sunset].map(rgb),
             moon: Vec3::from(area.def.moons.luma_dir).normalize_or(Vec3::Y).extend(0.0),
@@ -50,6 +61,8 @@ impl Air {
             haze: Vec4::new(look.haze, look.sea_mist, look.sea_mist_height, look.lamp_glow),
             lamps,
             lamp_colors,
+            windows,
+            window_faces,
         }
     }
 }

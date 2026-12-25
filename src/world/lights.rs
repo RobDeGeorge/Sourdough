@@ -1,11 +1,14 @@
 //! Light in an area: moonlight, afterglow, lanterns, embers and the beacon.
 
+use bevy::camera::visibility::RenderLayers;
 use bevy::light::{CascadeShadowConfigBuilder, GlobalAmbientLight, NotShadowCaster};
+use bevy::camera::primitives::Aabb;
 use bevy::prelude::*;
 
 use super::air::unsteady;
 use super::beam::{BeamMaterial, beam_mesh};
 use crate::area::{CurrentArea, InArea};
+use crate::player::PlayerCamera;
 use crate::state::AppState;
 
 /// WebGL2 allows one directional light and one shadow cascade. Asking for more
@@ -13,13 +16,17 @@ use crate::state::AppState;
 const FULL_LIGHTING: bool = false;
 
 /// Blender lamp watts to Bevy lumens, matched by eye against the Cycles renders.
-const WATTS_TO_LUMENS: f32 = 310.0;
+const WATTS_TO_LUMENS: f32 = 250.0;
 
 #[derive(Component)]
 struct Flicker {
     base_intensity: f32,
     lamp: usize,
     amount: f32,
+    home: Vec3,
+    /// How far the brightest part of the flame wanders, and its shadows with it.
+    dance: f32,
+    casts: bool,
 }
 
 #[derive(Component)]
@@ -35,6 +42,7 @@ impl Plugin for LightsPlugin {
             OnEnter(AppState::Building),
             (setup_sky_light, setup_lanterns, setup_beacon),
         )
+        .add_systems(OnEnter(AppState::Playing), gather_round)
         .add_systems(Update, (flicker, turn_beacon));
     }
 }
@@ -93,23 +101,36 @@ fn setup_lanterns(
     mut commands: Commands,
     area: Res<CurrentArea>,
 ) {
+    let mut shaded = false;
     for (idx, lamp) in area.layout.lights.iter().enumerate() {
         let origin = Vec3::from(lamp.pos);
-        let intensity = lamp.watts * WATTS_TO_LUMENS;
-        let [r, g, b] = lamp.color;
+        let fire = lamp.embers > 0;
+        let intensity = lamp.watts * WATTS_TO_LUMENS * if fire { 3.6 } else { 1.0 };
+        // Between how the colours read on screen and as light: neither alone
+        // looks like flame on sand.
+        let [r, g, b] = lamp.color.map(|c| c.powf(1.5));
         commands.spawn((
             InArea,
             Name::new(lamp.name.clone()),
             PointLight {
-                color: Color::srgb(r, g, b),
+                color: Color::linear_rgb(r, g, b),
                 intensity,
-                range: if lamp.watts > 140.0 { 22.0 } else { 13.5 },
+                range: if lamp.watts > 140.0 { 15.0 } else { 13.5 },
                 radius: 0.12,
+                // The browser can shade one point light, so the first fire has it.
                 shadow_maps_enabled: false,
+                shadow_depth_bias: 0.06,
                 ..default()
             },
             Transform::from_translation(origin),
-            Flicker { base_intensity: intensity, lamp: area.layout.beacons.len() + idx, amount: lamp.flicker },
+            Flicker {
+                base_intensity: intensity,
+                lamp: area.layout.beacons.len() + idx,
+                amount: lamp.flicker,
+                home: origin + if fire { Vec3::Y * 0.22 } else { Vec3::ZERO },
+                dance: if fire { 0.07 } else { 0.0 },
+                casts: fire && !std::mem::replace(&mut shaded, true),
+            },
         ));
     }
 }
@@ -172,10 +193,56 @@ fn setup_beacon(
     }
 }
 
-fn flicker(time: Res<Time>, mut lights: Query<(&mut PointLight, &Flicker)>) {
+/// Drawing a fire's shadows means drawing the world around it six more times,
+/// so only do it for somebody near enough to see them.
+const SHADOWS_WITHIN: f32 = 13.0;
+
+fn flicker(
+    time: Res<Time>,
+    eye: Query<&Transform, (With<PlayerCamera>, Without<Flicker>)>,
+    mut lights: Query<(&mut PointLight, &mut Transform, &Flicker)>,
+) {
+    let eye = eye.single().map_or(Vec3::ZERO, |e| e.translation);
     let t = time.elapsed_secs_wrapped();
-    for (mut light, f) in &mut lights {
+    for (mut light, mut at, f) in &mut lights {
         light.intensity = f.base_intensity * unsteady(f.lamp, f.amount, t);
+        let near = f.casts && eye.distance(f.home) < SHADOWS_WITHIN + if light.shadow_maps_enabled { 1.5 } else { 0.0 };
+        if light.shadow_maps_enabled != near {
+            light.shadow_maps_enabled = near;
+        }
+        if f.dance > 0.0 {
+            let sway = Vec3::new(
+                (t * 5.3).sin() + (t * 11.9).sin() * 0.6,
+                (t * 7.1).sin() * 0.9 + (t * 15.7).sin() * 0.5,
+                (t * 6.1 + 2.0).sin() + (t * 13.3).sin() * 0.6,
+            );
+            at.translation = f.home + sway * f.dance * 0.6;
+        }
+    }
+}
+
+/// What a fire's shadows are made of: things this near it, on a layer of their
+/// own. The land itself is left out: it is large, and hides nothing from a fire.
+const FIRELIT: RenderLayers = RenderLayers::layer(1);
+const ROUND_THE_FIRE: f32 = 9.0;
+
+fn gather_round(
+    mut commands: Commands,
+    fires: Query<(Entity, &Flicker)>,
+    things: Query<(Entity, &GlobalTransform, &Aabb), (With<Mesh3d>, Without<NotShadowCaster>)>,
+    camera: Query<Entity, With<PlayerCamera>>,
+) {
+    let Some((fire, f)) = fires.iter().find(|(_, f)| f.casts) else { return };
+    commands.entity(fire).insert(FIRELIT);
+    for eye in &camera {
+        commands.entity(eye).insert(FIRELIT.with(0));
+    }
+    for (thing, at, bounds) in &things {
+        let middle = at.transform_point(bounds.center.into());
+        let size = at.radius_vec3a(bounds.half_extents);
+        if size < 8.0 && middle.distance(f.home) - size < ROUND_THE_FIRE {
+            commands.entity(thing).insert(FIRELIT.with(0));
+        }
     }
 }
 

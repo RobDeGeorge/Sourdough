@@ -13,6 +13,7 @@ import re
 import sys
 from pathlib import Path
 
+import bmesh
 import bpy
 from mathutils import Vector
 
@@ -117,6 +118,42 @@ def read_things():
     return out
 
 
+def read_windows(meshes):
+    """Every pane of Emissive_WindowInterior, found by itself: it lights the ground outside."""
+    found = []
+    for o in meshes:
+        lit = {i for i, m in enumerate(o.data.materials) if m and m.name == "Emissive_WindowInterior"}
+        if not lit:
+            continue
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        bm.transform(o.matrix_world)
+        middle = sum((o.matrix_world @ Vector(c) for c in o.bound_box), Vector()) / 8
+        todo = {f for f in bm.faces if f.material_index in lit}
+        while todo:
+            pane = [todo.pop()]
+            for f in pane:
+                for g in {g for e in f.edges for g in e.link_faces} & todo:
+                    todo.remove(g)
+                    pane.append(g)
+            points = {v.co.copy().freeze() for f in pane for v in f.verts}
+            n = max(pane, key=lambda f: f.calc_area()).normal.copy()
+            n.z = 0
+            if n.length < 0.5:
+                continue
+            n.normalize()
+            centre = sum(points, Vector()) / len(points)
+            if n.dot(centre - middle) < 0:
+                n = -n
+            side = Vector((-n.y, n.x, 0))
+            across, up = [p.dot(side) for p in points], [p.z for p in points]
+            found.append((-(max(across) - min(across)) * (max(up) - min(up)), {
+                "pos": game(centre), "out": game(n),
+                "size": [round(max(across) - min(across), 3), round(max(up) - min(up), 3)]}))
+        bm.free()
+    return [w for _, w in sorted(found, key=lambda f: (f[0], f[1]["pos"]))]
+
+
 def check(area_id, out, glb_names):
     if "start" not in out["spawns"]:
         problems.append('there is no spawn with id = "start"')
@@ -163,6 +200,7 @@ def main():
     out = read_things()
     out["bounds"] = read_bounds(meshes)
     out["solids"] = read_solids(meshes)
+    out["windows"] = read_windows(meshes)
     check(area_id, out, {o.name for o in meshes})
 
     for w in warnings:
