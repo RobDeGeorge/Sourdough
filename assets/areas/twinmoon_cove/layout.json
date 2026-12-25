@@ -395,6 +395,12 @@
    "shape": "loose",
    "density": 190.0
   },
+  "Mara_Head": {
+   "shape": "none"
+  },
+  "Mara_Lids": {
+   "shape": "none"
+  },
   "Ground_Far": {
    "shape": "none"
   },

@@ -10,6 +10,7 @@ from pathlib import Path
 
 import bpy
 import numpy as np
+from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 from land import mix, smooth
@@ -88,22 +89,26 @@ def mara():
     head = melt(skull, jaw, 0.035)
     head = melt(head, s.ball((0, 0.063, 1.512), (0.020, 0.018, 0.015)), 0.020)  # chin
     for x in (-1, 1):
-        head = melt(head, s.ball((x * 0.036, 0.054, 1.572), (0.022, 0.020, 0.020)), 0.022)  # cheek
-        head = cut(head, s.ball((x * 0.0295, 0.094, 1.6035), (0.0175, 0.0125, 0.0105)), 0.012)  # socket
-        head = melt(head, s.limb([(x * 0.011, 0.082, 1.6215), (x * 0.044, 0.069, 1.6235)], [0.0062, 0.0045]), 0.009)  # brow
+        head = melt(head, s.ball((x * 0.037, 0.052, 1.571), (0.024, 0.022, 0.021)), 0.022)  # cheek
+        head = cut(head, s.ball((x * 0.0300, 0.095, 1.6045), (0.0190, 0.0115, 0.0125)), 0.014)  # socket
+        head = melt(head, s.limb([(x * 0.012, 0.079, 1.6235), (x * 0.030, 0.076, 1.6275), (x * 0.047, 0.062, 1.6225)], [0.0040, 0.0040, 0.0030]), 0.012)  # brow
         head = melt(head, s.limb([(x * 0.074, -0.002, 1.605), (x * 0.077, -0.012, 1.585), (x * 0.070, -0.002, 1.568)], [0.010, 0.010, 0.006]), 0.005)
         # Lids, half closed against the wind.
-        lid = cut(s.ball((x * 0.0295, 0.0700, 1.603), 0.0128), s.limb([(x * 0.0185, 0.084, 1.6015), (x * 0.029, 0.086, 1.6025), (x * 0.0415, 0.079, 1.6012)], [0.0036, 0.0050, 0.0032]), 0.0008)
+        lid = cut(s.ball((x * 0.0295, 0.0700, 1.603), 0.0128), s.limb([(x * 0.0170, 0.084, 1.6000), (x * 0.0290, 0.086, 1.6012), (x * 0.0430, 0.078, 1.6002)], [0.0030, 0.0062, 0.0030]), 0.0008)
         head = melt(head, lid, 0.004)
-    nose = s.limb([(0, 0.080, 1.6085), (0, 0.097, 1.5830), (0, 0.1005, 1.5755)], [0.0058, 0.0078, 0.0088])
+    nose = s.limb([(0, 0.080, 1.6085), (0, 0.097, 1.5830), (0, 0.1005, 1.5755)], [0.0048, 0.0066, 0.0080])
     nose = melt(nose, s.ball((-0.0095, 0.088, 1.5735), 0.0062), 0.006)
     nose = melt(nose, s.ball((0.0095, 0.088, 1.5735), 0.0062), 0.006)
     head = melt(head, nose, 0.010)
-    lips = join(s.limb([(-0.0235, 0.0675, 1.5475), (-0.006, 0.0825, 1.5495), (0.006, 0.0825, 1.5495), (0.0235, 0.0675, 1.5475)], [0.0014, 0.0040, 0.0040, 0.0014]),
-                s.limb([(-0.0195, 0.069, 1.5435), (0, 0.0808, 1.5408), (0.0195, 0.069, 1.5435)], [0.0014, 0.0050, 0.0014]))
-    head = melt(head, lips, 0.005)
+    # Lips follow whatever the cheeks and chin left there: two swells and a parting.
+    front, smile = smooth(0.045, 0.060, s.y), 1.5450 + s.x**2 * 6.0
+    reach = np.exp(-((s.x / 0.0265) ** 4)) * front
+    head -= 0.0034 * np.exp(-(((s.z - smile - 0.0038) / 0.0036) ** 2)) * reach
+    head -= 0.0040 * np.exp(-(((s.z - smile + 0.0048) / 0.0044) ** 2)) * np.exp(-((s.x / 0.021) ** 4)) * front
+    head += 0.0036 * np.exp(-(((s.z - smile) / 0.0017) ** 2)) * np.exp(-((s.x / 0.0300) ** 6)) * front
+    head += 0.0016 * np.exp(-(((np.abs(s.x) - 0.0300) / 0.0045) ** 2 + ((s.z - 1.5510) / 0.0050) ** 2)) * front
     for x in (-1, 1):  # a line from nose to mouth, and the crinkle by the eye
-        head = cut(head, s.limb([(x * 0.0165, 0.0855, 1.571), (x * 0.0265, 0.0745, 1.549)], [0.0002, 0.0001]), 0.0045)
+        head = cut(head, s.limb([(x * 0.0165, 0.0855, 1.571), (x * 0.0265, 0.0745, 1.549)], [0.0002, 0.0001]), 0.0025)
     neck = s.limb([(0, -0.022, 1.38), (0, -0.014, 1.53)], [0.046, 0.041])
     head = melt(head, neck, 0.030)
 
@@ -112,13 +117,14 @@ def mara():
         c = SKIN * (1 + grain(p, 0.02) * 0.05)
         ruddy = np.exp(-(((x - 0.038) / 0.017) ** 2 + ((z - 1.573) / 0.016) ** 2)) * (y > 0.03) + np.exp(-((x / 0.012) ** 2 + ((z - 1.577) / 0.012) ** 2)) * (y > 0.08) * 0.8
         c = mix(c, np.array((0.50, 0.165, 0.110)), np.clip(ruddy, 0, 1) * 0.5)
-        mouth = np.exp(-((x / 0.023) ** 4 + ((z - 1.5455) / 0.0062) ** 4)) * (y > 0.062)
-        c = mix(c, np.array((0.36, 0.105, 0.085)), mouth * 0.62)
-        c = mix(c, c * 0.25, np.exp(-(((z - 1.5452) / 0.0011) ** 2 + (x / 0.022) ** 4)) * (y > 0.062))
-        brow = np.exp(-(((z - 1.6225 + (x - 0.028) ** 2 * 5) / 0.0040) ** 2)) * (x > 0.011) * (x < 0.047) * (y > 0.055)
-        c = mix(c, HAIR * 0.8, brow * 0.85)
+        smile = 1.5450 + x**2 * 6.0
+        mouth = np.exp(-((x / 0.027) ** 4 + ((z - smile) / 0.0058) ** 4)) * (y > 0.058)
+        c = mix(c, np.array((0.36, 0.105, 0.085)), mouth * 0.75)
+        c = mix(c, c * 0.25, np.exp(-(((z - smile) / 0.0011) ** 2 + (x / 0.028) ** 4)) * (y > 0.058))
+        brow = np.exp(-(((z - 1.6268 + (x - 0.031) ** 2 * 14) / 0.0030) ** 2)) * smooth(0.010, 0.016, x) * smooth(0.051, 0.043, x) * (y > 0.055)
+        c = mix(c, HAIR * 1.5, brow * 0.62)
         shade = np.exp(-(((x - 0.0295) / 0.018) ** 2 + ((z - 1.603) / 0.011) ** 2)) * (y > 0.05)
-        return mix(c, c * 0.62, shade * 0.6) * cavity(p, n)
+        return mix(c, c * 0.62, shade * 0.35) * cavity(p, n)
 
     parts.append(s.mesh("head", head, skin, "PaintSkin", faces=7500))
     s = Clay((-0.050, 0.055, 1.583), (0.050, 0.10, 1.622), 0.0011)
@@ -126,9 +132,9 @@ def mara():
 
     def eye(p, n):
         r = np.hypot(np.abs(p[:, 0:1]) - 0.0295 + 0.0006, p[:, 2:3] - 1.6010)
-        c = np.where(r < 0.0056, np.array((0.055, 0.085, 0.085)), np.array((0.42, 0.38, 0.35)))
-        c = np.where(r < 0.0026, 0.004, c)
-        return np.where((r > 0.0051) & (r < 0.0062), c * 0.35, c)
+        c = np.where(r < 0.0062, np.array((0.055, 0.085, 0.085)), np.array((0.42, 0.38, 0.35)))
+        c = np.where(r < 0.0030, 0.004, c)
+        return np.where((r > 0.0056) & (r < 0.0068), c * 0.35, c)
 
     parts.append(s.mesh("eyes", eyes, eye, "PaintWet", faces=1600))
 
@@ -145,6 +151,9 @@ def mara():
     hair = melt(hair, s.ball((0, -0.118, 1.555), (0.040, 0.034, 0.036)), 0.022)
     for x in (-1, 1):
         hair = melt(hair, s.limb([(x * 0.073, 0.022, 1.630), (x * 0.0745, 0.018, 1.600), (x * 0.071, 0.010, 1.578)], [0.0075, 0.0055, 0.002]), 0.008)
+    # A few locks the wind has pulled out from under the rib.
+    for x, drop in ((-1, 0.0), (1, 0.010)):
+        hair = melt(hair, s.limb([(x * 0.018, 0.086, 1.652), (x * 0.047, 0.076, 1.640), (x * 0.070, 0.044, 1.618), (x * 0.077, 0.026, 1.585 - drop)], [0.0055, 0.0080, 0.0085, 0.0030]), 0.006)
     hair += np.sin(s.x * 260 + s.z * 190 + s.noise(0.03) * 3) * 0.0011
     hair = cut(hair, s.ball((0, -0.01, 1.46), (0.06, 0.06, 0.07)), 0.01)
     parts.append(s.mesh("hair", hair, lambda p, n: mix(HAIR, HAIR * 2.6, smooth(0.0, 0.9, np.sin(p[:, 0:1] * 260 + p[:, 2:3] * 190) * 0.5 + grain(p, 0.012) * 0.6)), "PaintWool", faces=2600))
@@ -186,10 +195,11 @@ def mara():
     return parts
 
 
-def build():
-    for name, rough in (("PaintWet", 0.22), ("PaintSkin", 0.55), ("PaintBoot", 0.42), ("PaintWool", 0.98), ("Paint", 0.6)):
-        paint_material(name, rough)
-    parts = mara()
+NECK = np.array((0.0, -0.010, 1.47))  # what the head turns about
+
+
+def one(name, parts, about=(0, 0, 0)):
+    """Join meshes into one, measured from a point."""
     objects = []
     for me in parts:
         o = bpy.data.objects.new(me.name, me)
@@ -199,20 +209,47 @@ def build():
         bpy.ops.object.join()
     me = objects[0].data
     bpy.data.objects.remove(objects[0])
-    me.name = "Mara"
+    me.name = name
+    me.transform(Matrix.Translation(-Vector(about)))
     me.color_attributes.active_color_index = me.color_attributes.render_color_index = 0
     return me
 
 
+def lids():
+    """Closed eyes, shown for a moment now and then."""
+    s = Clay((-0.050, 0.050, 1.580), (0.050, 0.10, 1.625), 0.0012)
+    shut = join(*(s.ball((x * 0.0295, 0.0702, 1.6025), 0.01265) for x in (-1, 1)))
+    line = lambda p: np.abs(p[:, 2:3] - 1.5975 - 6 * (np.abs(p[:, 0:1]) - 0.0295) ** 2) < 0.0007
+    return s.mesh("lids", shut, lambda p, n: np.where(line(p), SKIN * 0.22, SKIN * 0.86), "PaintSkin", faces=900)
+
+
+def build():
+    """Body, head and eyelids. The head and lids are measured from the neck."""
+    for name, rough in (("PaintWet", 0.22), ("PaintSkin", 0.55), ("PaintBoot", 0.42), ("PaintWool", 0.98), ("Paint", 0.6)):
+        paint_material(name, rough)
+    parts = mara()
+    above = {"head", "eyes", "cap", "hair"}
+    split = lambda up: [m for m in parts if (m.name.split(".")[0] in above) == up]
+    return one("Mara", split(False)), one("Mara_Head", split(True), NECK), one("Mara_Lids", [lids()], NECK)
+
+
 if __name__ == "__main__":
     try:
-        me = build()
+        body, head, shut = build()
         old = bpy.data.objects["Mara_Keeper"]
-        old.data = me
+        old.data = body
+        for name, me in (("Mara_Head", head), ("Mara_Lids", shut)):
+            o = bpy.data.objects.get(name)
+            if o is None:
+                o = bpy.data.objects.new(name, me)
+                bpy.data.collections["World"].objects.link(o)
+            o.data = me
+            o["solid"] = "none"
+            o.matrix_world = old.matrix_world @ Matrix.Translation(Vector(NECK))
         bpy.ops.outliner.orphans_purge(do_recursive=True)
         bpy.context.preferences.filepaths.save_version = 0
         bpy.ops.wm.save_mainfile(compress=True)
-        print(f"created Mara: {len(me.polygons)} faces")
+        print(f"created Mara: {len(body.polygons) + len(head.polygons)} faces")
     except Exception:
         traceback.print_exc()
         print("PROBLEM: Mara was not rebuilt")
