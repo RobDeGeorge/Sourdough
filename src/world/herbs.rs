@@ -3,8 +3,8 @@
 //! chickweed, and dead straw. Grown like the grass, so nothing to download.
 //!
 //! Every point says what it is in its colour. Red: how high it stands in the
-//! plant. Green: this leaf's own shade. Blue: 0 mallow, 0.25 stalk, 0.5
-//! chickweed, 1 straw. Alpha: how far wind moves it. Its uv is how far out from
+//! plant. Green: this leaf's own shade. Blue: 0 mallow, 0.08 a mallow leaf
+//! gone yellow, 0.25 stalk, 0.5 chickweed, 0.7 long toothed leaves, 1 straw. Alpha: how far wind moves it. Its uv is how far out from
 //! the nearest vein, and how far out along the leaf.
 
 use std::f32::consts::TAU;
@@ -15,8 +15,10 @@ use bevy::prelude::*;
 
 use super::pseudo_rand;
 
+const YELLOW: f32 = 0.08;
 const STALK: f32 = 0.25;
 const CHICKWEED: f32 = 0.5;
+const TOOTHED: f32 = 0.7;
 const STRAW: f32 = 1.0;
 
 /// Veins in a mallow leaf, and steps round the rim from one to the next.
@@ -132,7 +134,9 @@ impl Herbs {
             let tip = Vec3::new(r(k + 4) - 0.5, 0.0, r(k + 5) - 0.5) * 0.75 + way * 0.2;
             let up = (foot.up.lerp(Vec3::Y, 0.3) + tip).normalize_or(Vec3::Y);
             self.stalk(foot.on(0.0, 0.0, 0.012), middle, r(k + 6));
-            self.fan(middle, up, way, wide, r(k + 6), 0.35 + 0.65 * above / 0.115);
+            // The oldest, furthest out, are the ones that turn.
+            let kind = if out > 0.55 && r(k + 7) < 0.07 { YELLOW } else { 0.0 };
+            self.fan(middle, up, way, wide, [0.35 + 0.65 * above / 0.115, r(k + 6), kind]);
         }
     }
 
@@ -151,12 +155,12 @@ impl Herbs {
         }
     }
 
-    fn fan(&mut self, middle: Vec3, up: Vec3, way: Vec3, wide: f32, shade: f32, high: f32) {
+    fn fan(&mut self, middle: Vec3, up: Vec3, way: Vec3, wide: f32, [high, shade, kind]: [f32; 3]) {
         let ahead = (way - up * way.dot(up)).normalize_or(Vec3::X);
         let across = up.cross(ahead);
         let first = self.positions.len() as u32;
         let wind = 0.012;
-        self.point(middle, [high, shade, 0.0, 0.0], [0.0, 0.0]);
+        self.point(middle, [high, shade, kind, 0.0], [0.0, 0.0]);
         let steps = VEINS * STEPS;
         for i in 0..=steps {
             // The notch where the stalk comes in stays open.
@@ -169,7 +173,7 @@ impl Herbs {
             // Between the veins the leaf stands up, and the rim turns down.
             let lift = wide * (0.17 * (1.0 - vein) - 0.05 + 0.09 * (angle * 1.5 + shade * 9.0).sin());
             let at = middle + (ahead * angle.cos() + across * angle.sin()) * long + up * lift;
-            self.point(at, [high, shade, 0.0, wind], [1.0 - vein, 1.0]);
+            self.point(at, [high, shade, kind, wind], [1.0 - vein, 1.0]);
             if i > 0 {
                 self.face([first, first + i as u32, first + i as u32 + 1]);
             }
@@ -218,6 +222,96 @@ impl Herbs {
                 self.face([first, from_here, from_here + 1]);
             }
             self.face([first, self.positions.len() as u32 - 1, first + 1]);
+        }
+    }
+
+    /// A flat rosette of long leaves, cut along both sides into teeth that
+    /// point back at the root, on a pale purple rib.
+    pub fn toothed(&mut self, foot: Footing, seed: u32) {
+        let r = |i: u32| pseudo_rand(seed.wrapping_mul(113).wrapping_add(i));
+        let leaves = 4 + (r(0) * 4.0) as u32;
+        let size = 0.85 + 0.55 * r(1);
+        const STATIONS: u32 = 13;
+        for leaf in 0..leaves {
+            let k = 10 + leaf * 40;
+            let turn = leaf as f32 * 2.4 + r(k) * 0.9;
+            let long = size * (0.13 + 0.09 * r(k + 1));
+            let arch = 0.20 + 0.45 * r(k + 2);
+            let curl = (r(k + 3) - 0.5) * 0.9;
+            let first = self.positions.len() as u32;
+            // Where the rib is, `t` of the way out, and which way it runs.
+            let rib = |t: f32| {
+                let way = Vec2::from_angle(turn + curl * t);
+                // Up through whatever grows round it, then over and down.
+                (way * long * t, way, 0.020 + 0.055 * (t * 5.0).min(1.0) + long * arch * (t * 1.7 - t * t * 1.75))
+            };
+            for i in 0..STATIONS {
+                let t = i as f32 / (STATIONS - 1) as f32;
+                let (at, _, above) = rib(t);
+                let tone = [0.35 + 0.65 * (t * 2.0).min(1.0), r(k + 4), TOOTHED, 0.02 * t];
+                self.point(foot.on(at.x, at.y, above), tone, [0.0, t]);
+                for side in 0..2 {
+                    let own = r(k + 6 + i * 2 + side);
+                    // A bare stalk, then broad, then a blunt end.
+                    let body = 0.022 + 0.17 * rise(0.12, 0.55, t) * (1.0 - rise(0.72, 1.0, t).powi(2) * 0.96);
+                    let tip = i % 2 == side;
+                    let wide = long * body * if tip { 0.95 + 0.35 * own } else { 0.36 + 0.22 * own };
+                    let (at, way, above) = rib(if tip { (t - 0.055).max(0.0) } else { t });
+                    let edge = at + way.perp() * wide * if side == 0 { 1.0 } else { -1.0 };
+                    let lift = above + wide * (0.30 + 0.5 * (own - 0.5));
+                    // By true width, or the rib would swell with every tooth.
+                    self.point(foot.on(edge.x, edge.y, lift.max(0.012)), tone, [(wide / (long * 0.19)).min(1.0), t]);
+                }
+                if i > 0 {
+                    let (a, b) = (first + (i - 1) * 3, first + i * 3);
+                    for side in 1..=2 {
+                        self.face([a, a + side, b]);
+                        self.face([a + side, b + side, b]);
+                    }
+                }
+            }
+        }
+    }
+
+    /// What is left standing of a thick straw that snapped, its top hanging on.
+    pub fn stub(&mut self, foot: Footing, seed: u32) {
+        let r = |i: u32| pseudo_rand(seed.wrapping_mul(71).wrapping_add(i));
+        let high = 0.045 + 0.075 * r(0) * r(1);
+        let wide = 0.0034 + 0.0022 * r(2);
+        let lean = Vec2::new(r(3) - 0.5, r(4) - 0.5) * 0.9 * high;
+        let turn = r(5) * TAU;
+        let first = self.positions.len() as u32;
+        for t in [0.0, 1.0] {
+            for corner in 0..3 {
+                let out = Vec2::from_angle(turn + corner as f32 * TAU / 3.0) * wide + lean * t;
+                // Broken off ragged, not cut level.
+                let above = if t > 0.0 { high * (0.86 + 0.28 * r(6 + corner)) } else { -0.01 };
+                self.point(foot.on(out.x, out.y, above), [0.35 + 0.65 * t, 0.45 + 0.55 * r(9), STRAW, 0.0], [1.0, t]);
+            }
+        }
+        for i in 0..3 {
+            let next = (i + 1) % 3;
+            self.face([first + i, first + next, first + 3 + i]);
+            self.face([first + next, first + 3 + next, first + 3 + i]);
+        }
+        // Upright sides have no up to turn to, so say which way they face.
+        for i in 0..6 {
+            let out = Vec2::from_angle(turn + (i % 3) as f32 * TAU / 3.0);
+            self.normals[first as usize + i] = [out.x, 0.8, out.y];
+        }
+        if r(10) < 0.55 {
+            let way = Vec2::from_angle(turn + 1.0);
+            let long = 0.02 + 0.05 * r(11);
+            let hangs = self.positions.len() as u32;
+            for (t, w) in [(0.0, 1.0), (1.0, 0.5)] {
+                for side in [-1.0, 1.0] {
+                    let at = lean + way * long * t * 0.8 + way.perp() * wide * w * side;
+                    let above = (high * 0.9 - long * t * (0.2 + 0.7 * r(12))).max(0.006);
+                    self.point(foot.on(at.x, at.y, above), [0.9 - 0.3 * t, 0.45 + 0.55 * r(9), STRAW, 0.0], [1.0, t]);
+                }
+            }
+            self.face([hangs, hangs + 1, hangs + 2]);
+            self.face([hangs + 1, hangs + 3, hangs + 2]);
         }
     }
 
@@ -274,6 +368,8 @@ mod tests {
             herbs.mallow(foot, seed);
             herbs.chickweed(foot, seed);
             herbs.straw(foot, seed);
+            herbs.toothed(foot, seed);
+            herbs.stub(foot, seed);
             let points = herbs.positions.len();
             assert!(herbs.indices.iter().all(|i| (*i as usize) < points));
             for (p, n) in herbs.positions.iter().zip(&herbs.normals) {

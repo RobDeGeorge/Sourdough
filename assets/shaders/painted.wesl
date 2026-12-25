@@ -120,7 +120,7 @@ fn vertex(raw: Vertex) -> VertexOutput {
             }
             if surface.kind.x == 13.0 {
                 let far = distance(out.world_position.xyz, view.world_position.xyz);
-                let gone = select(vec2<f32>(7.5, 11.0), vec2<f32>(20.0, 27.0), v.color.b < 0.4);
+                let gone = select(vec2<f32>(7.5, 11.0), vec2<f32>(20.0, 27.0), v.color.b < 0.4 || abs(v.color.b - 0.7) < 0.1);
                 out.world_position.y -= 0.16 * smoothstep(gone.x, gone.y, far);
             }
             out.world_position.x += push;
@@ -524,8 +524,23 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     // The stalk's purple bleeds a little way into the leaf.
                     c = mix(c, vec3<f32>(0.085, 0.040, 0.050), 1.0 - smoothstep(0.02, 0.12, in.uv.y));
                     rime = 0.35 + 0.75 * smoothstep(0.74, 0.98, in.uv.y) + 0.35 * smoothstep(0.35, 0.8, in.uv.x) - vein * 0.4;
+                    if in.color.b > 0.04 {
+                        // An old leaf: yellow from the rim inward, green longest
+                        // along the veins, and brown where it has died.
+                        let turned = clamp(own * 0.9 - 0.25 + in.uv.y * 0.65 + noise2(p.xz * 38.0) * 0.5 - vein * 0.35, 0.0, 1.0);
+                        c = mix(c * 1.3, vec3<f32>(0.215, 0.165, 0.038), turned);
+                        c = mix(c, vec3<f32>(0.130, 0.070, 0.028), smoothstep(0.86, 1.0, in.uv.y + noise2(p.xz * 75.0) * 0.16));
+                        rime *= 0.7;
+                    }
                 } else if in.color.b < 0.4 {
                     c = mix(vec3<f32>(0.095, 0.045, 0.055), vec3<f32>(0.085, 0.095, 0.045), 0.25 + in.uv.y * 0.6);
+                } else if in.color.b > 0.6 && in.color.b < 0.8 {
+                    // Long toothed leaves: dull grey-green, on a pale purple rib.
+                    let rib = 1.0 - smoothstep(0.035, 0.085, in.uv.x);
+                    c = mix(vec3<f32>(0.050, 0.082, 0.046), vec3<f32>(0.086, 0.118, 0.052), own);
+                    c *= 0.86 + 0.10 * noise2(p.xz * 85.0) + 0.16 * noise2(p.xz * 260.0) + 0.16 * in.uv.x;
+                    c = mix(c, mix(vec3<f32>(0.125, 0.072, 0.092), vec3<f32>(0.105, 0.125, 0.075), smoothstep(0.2, 0.9, in.uv.y)), rib);
+                    rime = 0.45 + 0.75 * smoothstep(0.35, 0.80, in.uv.x) - rib * 0.3;
                 } else if in.color.b < 0.8 {
                     // Young tops are yellow-green; what they cover is dark.
                     c = mix(vec3<f32>(0.036, 0.084, 0.040), vec3<f32>(0.092, 0.146, 0.056), own * 0.6 + in.color.r * 0.4);

@@ -20,6 +20,8 @@ const DENSITY: f32 = 20.0;
 const MALLOWS: f32 = 7.0;
 const CHICKWEEDS: f32 = 430.0;
 const STRAWS: f32 = 190.0;
+const TOOTHED: f32 = 5.0;
+const STUBS: f32 = 26.0;
 /// Blades are gathered into patches this wide, so unseen ones are skipped.
 const PATCH: f32 = 12.5;
 
@@ -230,6 +232,10 @@ fn grow_on(mesh: &Mesh) -> (Patches<Patch>, Plots) {
             // Last year's blades: under the tussocks, and between the mallows.
             let fallen = ((1.0 - cover) * 0.5).max(bed.mallow).max(bed.chickweed * 0.25) + 0.03;
             sow(STRAWS * fallen * smooth_in(cover), 3, true, Herbs::straw);
+            sow(STUBS * fallen * smooth_in(cover), 4, true, Herbs::stub);
+            // Here and there in the other two, hardly ever alone.
+            let company = (bed.chickweed * 0.8).max(bed.mallow * 0.4).max(0.015);
+            sow(TOOTHED * company * cover, 5, false, Herbs::toothed);
         }
         let want = size * DENSITY * cover * bed.room() + pseudo_rand(seed);
         for k in 0..want as u32 {

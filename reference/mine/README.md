@@ -23,4 +23,5 @@ that lies from about four until the sun has been up a while (`frosted` in
 `painted.wesl`). Pictures to hold beside them: `scripts/mt photo twinmoon_cove herbs`.
 Under the chickweed the ground itself is painted dark with lower leaves
 (`chickweed_at` in `painted.wesl`), so no turf shows through the mat.
-Not built yet: the long toothed leaves, yellowing leaves, snapped stubs of straw.
+Also built: the long toothed leaves, old mallow leaves gone yellow, and snapped
+stubs of straw. Not built yet: the bark and the crumb of soil in the first one.
