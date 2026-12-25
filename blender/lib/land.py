@@ -1,0 +1,216 @@
+"""Mindtide's own terrain. A recipe in blender/land/<id>.py shapes a Land with
+the tools below; blender/make_land.py turns it into meshes. docs/land.md explains.
+
+Blender coordinates: x east, y towards the sea, z up, in metres. Every tool
+works on whatever points the Land holds, so one recipe makes both the ground
+underfoot and the distant hills.
+"""
+
+import numpy as np
+
+SAND, GRASS, ROCK, PATH = range(4)
+
+
+def smooth(a, b, x):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def mix(a, b, t):
+    return a + (b - a) * t
+
+
+def _hash(ix, iy, seed):
+    h = (ix.astype(np.int64) * 374761393 + iy.astype(np.int64) * 668265263 + seed * 1274126177) & 0xFFFFFFFF
+    h = ((h ^ (h >> 13)) * 1274126177) & 0xFFFFFFFF
+    return ((h ^ (h >> 16)) & 0xFFFFFF) / 0xFFFFFF
+
+
+def noise(x, y, seed=0):
+    """Gradient noise, about -1..1, one feature per unit."""
+    ix, iy = np.floor(x), np.floor(y)
+    fx, fy = x - ix, y - iy
+    u, v = fx**3 * (fx * (fx * 6 - 15) + 10), fy**3 * (fy * (fy * 6 - 15) + 10)
+
+    def corner(dx, dy):
+        a = _hash(ix + dx, iy + dy, seed) * 2 * np.pi
+        return np.cos(a) * (fx - dx) + np.sin(a) * (fy - dy)
+
+    return 1.5 * mix(mix(corner(0, 0), corner(1, 0), u), mix(corner(0, 1), corner(1, 1), u), v)
+
+
+def fbm(x, y, size, octaves=4, seed=0, ridged=False):
+    total, amp, norm = 0.0, 1.0, 0.0
+    for i in range(octaves):
+        n = noise(x / size, y / size, seed + i * 17)
+        total = total + amp * ((1 - 2 * np.abs(n)) if ridged else n)
+        norm += amp
+        amp *= 0.5
+        size *= 0.49
+    return total / norm
+
+
+def curve(points, per_leg=12):
+    """A smooth line through the points, any number of columns."""
+    p = np.asarray(points, float)
+    p = np.vstack([2 * p[0] - p[1], p, 2 * p[-1] - p[-2]])
+    out = []
+    for a, b, c, d in zip(p, p[1:], p[2:], p[3:]):
+        for t in np.arange(per_leg) / per_leg:
+            out.append(0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t**2 + (3 * b - a - 3 * c + d) * t**3))
+    out.append(p[-2])
+    return np.array(out)
+
+
+class Land:
+    def __init__(self, x, y, seed=1, near=True):
+        self.x, self.y, self.seed = x, y, seed
+        self.near = near  # False for the distant hills, which skip fine work
+        self.z = np.zeros_like(x)
+        self.path_weight = np.zeros_like(x)
+        self.sand_top = 1.7
+
+    # --- measuring
+
+    def noise(self, size, octaves=4, seed=0, ridged=False):
+        return fbm(self.x, self.y, size, octaves, self.seed * 101 + seed, ridged)
+
+    def along(self, line):
+        """Distance to a line, and whatever extra columns it carries, there."""
+        best = np.full(self.x.shape, np.inf)
+        side = np.ones(self.x.shape)
+        extra = np.zeros(self.x.shape + (line.shape[1] - 2,))
+        for a, b in zip(line, line[1:]):
+            d = b[:2] - a[:2]
+            t = np.clip(((self.x - a[0]) * d[0] + (self.y - a[1]) * d[1]) / max(d @ d, 1e-9), 0, 1)
+            ox, oy = self.x - a[0] - d[0] * t, self.y - a[1] - d[1] * t
+            dist = np.hypot(ox, oy)
+            near = dist < best
+            best = np.where(near, dist, best)
+            side = np.where(near, np.sign(d[0] * oy - d[1] * ox), side)
+            for k in range(extra.shape[-1]):
+                extra[..., k] = np.where(near, mix(a[2 + k], b[2 + k], t), extra[..., k])
+        return best, side, extra
+
+    def inland(self, coast, wobble=2.0, size=14):
+        """Metres from the waterline, negative at sea. The coast runs west to east."""
+        dist, side, _ = self.along(curve(coast))
+        return dist * -side + self.noise(size, 3, 5) * wobble
+
+    def inside(self, outline, wobble=1.5, size=9):
+        """Metres inside a closed outline, negative outside."""
+        p = curve(list(outline) + [outline[0]], 8)
+        dist, _, _ = self.along(p)
+        hit = np.zeros(self.x.shape, bool)
+        for a, b in zip(p, p[1:]):
+            crosses = (a[1] > self.y) != (b[1] > self.y)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                hit ^= crosses & (self.x < (b[0] - a[0]) * (self.y - a[1]) / (b[1] - a[1]) + a[0])
+        return np.where(hit, dist, -dist) + self.noise(size, 4, 9) * wobble
+
+    # --- shaping
+
+    def shore(self, inland, profile):
+        """Ground height by distance from the water: [(metres inland, height), ...]."""
+        d, h = np.array(profile, float).T
+        self.z = np.interp(inland, d, h)
+
+    def bluff(self, inside, height, lip=3.0, ledges=3):
+        """Lift the ground to `height` over `lip` metres, in uneven rock ledges."""
+        t = np.clip(inside / lip, 0, 1)
+        steps = t * ledges + self.noise(6, 2, 31) * 0.3 * (t > 0) * (t < 1)
+        ledge = np.floor(steps) + smooth(0.45, 1.0, steps - np.floor(steps))
+        t = np.clip(mix(t, ledge / ledges, 0.65), 0, 1)
+        top = np.maximum(self.z, height)
+        self.z = mix(self.z, top, t)
+
+    def add(self, amount):
+        self.z = self.z + amount
+
+    def erode(self, drops=60000, strength=0.35, steps=45):
+        """Rain: gullies down the slopes, fans of silt at their feet."""
+        if not self.near:
+            return
+        rng = np.random.default_rng(self.seed)
+        z = self.z.copy()
+        n, m = z.shape
+        for batch in np.array_split(np.arange(drops), max(1, drops // 3000)):
+            k = len(batch)
+            px, py = rng.uniform(1, m - 2, k), rng.uniform(1, n - 2, k)
+            dx = dy = np.zeros(k)
+            speed, water, load = np.ones(k), np.ones(k), np.zeros(k)
+            for _ in range(steps):
+                ix, iy = px.astype(int), py.astype(int)
+                fx, fy = px - ix, py - iy
+                a, b, c, d = z[iy, ix], z[iy, ix + 1], z[iy + 1, ix], z[iy + 1, ix + 1]
+                gx, gy = mix(b - a, d - c, fy), mix(c - a, d - b, fx)
+                here = mix(mix(a, b, fx), mix(c, d, fx), fy)
+                dx, dy = dx * 0.1 - gx * 0.9, dy * 0.1 - gy * 0.9
+                size = np.maximum(np.hypot(dx, dy), 1e-9)
+                nx, ny = np.clip(px + dx / size, 1, m - 2.01), np.clip(py + dy / size, 1, n - 2.01)
+                jx, jy = nx.astype(int), ny.astype(int)
+                gx2, gy2 = nx - jx, ny - jy
+                there = mix(mix(z[jy, jx], z[jy, jx + 1], gx2), mix(z[jy + 1, jx], z[jy + 1, jx + 1], gx2), gy2)
+                fall = here - there
+                room = np.maximum(fall, 0.004) * speed * water * 3.0
+                cut = np.where(
+                    fall < 0, -np.minimum(-fall, load),
+                    np.where(load > room, -(load - room) * 0.3, np.minimum((room - load) * strength * 0.3, fall * 0.5)),
+                )
+                load = load + cut
+                for oy, ox, w in ((0, 0, (1 - fx) * (1 - fy)), (0, 1, fx * (1 - fy)), (1, 0, (1 - fx) * fy), (1, 1, fx * fy)):
+                    np.add.at(z, (iy + oy, ix + ox), -cut * w)
+                speed = np.sqrt(np.maximum(speed**2 * 0.9 + fall * 0.6, 0.01))
+                water = water * 0.965
+                px, py = nx, ny
+        # One soft pass: droplets leave single-point pits.
+        self.z = mix(z, _blur(z, 1), 0.5)
+
+    def level(self, at, radius, height=None, soft=3.0):
+        """Flat ground to build on."""
+        d = np.hypot(self.x - at[0], self.y - at[1])
+        if height is None:
+            height = float(self.z.flat[np.argmin(d)])
+        self.z = mix(height, self.z, smooth(radius, radius + soft, d + self.noise(4, 2, 77) * 0.3))
+
+    def path(self, points, width=1.5, shoulder=2.6):
+        """A trodden way through [(x, y, height), ...], cut in or banked up."""
+        dist, _, extra = self.along(curve(points, 16))
+        dist = dist + self.noise(2.2, 2, 55) * 0.22
+        cut = 1 - smooth(width * 0.5, width * 0.5 + shoulder, dist)
+        self.z = mix(self.z, extra[..., 0], cut)
+        self.path_weight = np.maximum(self.path_weight, 1 - smooth(width * 0.35, width * 0.62, dist))
+
+    # --- what the ground is made of
+
+    def slope(self):
+        """Rise over run. Only for a regular grid."""
+        gy, gx = np.gradient(self.z, self.y[:, 0], self.x[0])
+        return np.hypot(gx, gy)
+
+    def materials(self):
+        """How much of each point is sand, grass, rock, path. Adds up to 1."""
+        steep = self.slope()
+        patchy = self.noise(5, 3, 91)
+        rock = smooth(0.85, 1.25, steep + patchy * 0.25)
+        sand = 1 - smooth(self.sand_top - 0.25, self.sand_top + 0.45, self.z + patchy * 0.45)
+        path = self.path_weight * (1 - rock)
+        sand = sand * (1 - rock) * (1 - path)
+        grass = np.clip(1 - rock - sand - path, 0, 1)
+        return np.stack([sand, grass, rock, path], -1)
+
+    def openness(self):
+        """1 out in the open, less in hollows and at the foot of cliffs."""
+        out = np.ones_like(self.z)
+        for r, k in ((2, 0.34), (6, 0.16), (14, 0.07)):
+            out -= np.clip((_blur(self.z, r) - self.z) * k, 0, 0.35)
+        return np.clip(out, 0.25, 1)
+
+
+def _blur(z, r):
+    k = np.ones(2 * r + 1) / (2 * r + 1)
+    for _ in range(2):
+        for axis in (0, 1):
+            pad = [(r, r) if a == axis else (0, 0) for a in (0, 1)]
+            z = np.apply_along_axis(np.convolve, axis, np.pad(z, pad, mode="edge"), k, "valid")
+    return z

@@ -14,6 +14,7 @@ usage() {
 scripts/mt <command>
 
   export    turn area .blend files into game files: scripts/mt export [id ...]
+  land      rebuild an area's ground from its recipe: scripts/mt land <id>
   new-area  start a new place: scripts/mt new-area <id> "<Name>"
   test      movement and world rules, no graphics (seconds)
   walk      walk every route in tests/routes through the real area
@@ -54,6 +55,12 @@ t_export() {
     blend "blender/areas/$id.blend" --python-exit-code 1 --python blender/export_area.py || failed=1
   done
   return $failed
+}
+
+t_land() {
+  [ -f "blender/land/${1:-}.py" ] || { echo "no recipe blender/land/${1:-<id>}.py"; exit 1; }
+  blend "blender/areas/$1.blend" --python blender/make_land.py
+  t_export "$1"
 }
 
 t_new-area() {
@@ -111,7 +118,7 @@ t_deploy() {
 }
 
 case "${1:-}" in
-  export|new-area|test|walk|web|webtest|deploy) cmd=$1; shift; "t_$cmd" "$@" ;;
+  export|land|new-area|test|walk|web|webtest|deploy) cmd=$1; shift; "t_$cmd" "$@" ;;
   run) cargo run ;;
   check) t_test; t_walk; t_web; t_webtest; echo "ALL CHECKS PASSED" ;;
   *) usage ;;
