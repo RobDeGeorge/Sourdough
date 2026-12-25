@@ -8,6 +8,7 @@ use bevy::camera::visibility::{NoAutoAabb, NoFrustumCulling};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 
+use super::day::Now;
 use super::hearing::heard;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
@@ -139,8 +140,10 @@ fn live(
     mut flock: ResMut<Flock>,
     eye: Single<&Transform, With<PlayerCamera>>,
     space: SpatialQuery,
+    now: Option<Res<Now>>,
     mut ui: MessageWriter<ToUi>,
 ) {
+    let dark = now.map_or(0.0, |n| n.dark());
     let (t, dt) = (time.elapsed_secs_wrapped(), time.delta_secs().min(0.05));
     let flock = &mut *flock;
     if flock.gulls.is_empty() {
@@ -278,13 +281,14 @@ fn live(
 
     flock.next_cry -= dt;
     if flock.next_cry < 0.0 {
-        flock.next_cry = 5.0 + 16.0 * flock.roll();
+        flock.next_cry = (5.0 + 16.0 * flock.roll()) * (1.0 + 5.0 * dark);
         let pick = (flock.roll() * flock.gulls.len() as f32) as usize;
         cry = cry.or(Some(pick.min(flock.gulls.len() - 1)));
     }
     if let Some(g) = cry.map(|i| &flock.gulls[i]) {
         let (gain, pan) = heard(&eye, g.at, 16.0);
-        ui.write(ToUi::Sound { what: "gull", gain: gain * 0.8, pan });
+        // By night only now and then, and sleepily.
+        ui.write(ToUi::Sound { what: "gull", gain: gain * (0.8 - 0.6 * dark), pan });
     }
 }
 

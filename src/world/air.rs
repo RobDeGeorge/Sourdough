@@ -3,6 +3,7 @@
 use bevy::prelude::*;
 use bevy::render::render_resource::ShaderType;
 
+use super::day::Now;
 use crate::area::CurrentArea;
 
 pub const MAX_LAMPS: usize = 16;
@@ -14,8 +15,14 @@ pub const MAX_WINDOWS: usize = 6;
 #[derive(Clone, Copy, Debug, ShaderType)]
 pub struct Air {
     pub sky: [Vec4; 5],
+    /// Towards the sun, or by night the bigger moon: whichever lights the world.
     pub moon: Vec4,
     pub moon_color: Vec4,
+    /// Towards the sun, then how lopsided it makes the sky.
+    pub sun: Vec4,
+    /// The sun's side of the sky (1 sea, -1 land); the sea's brightness; how
+    /// far the lamps are lit; the sun's own disc.
+    pub hour: Vec4,
     pub ground: Vec4,
     pub haze: Vec4,
     pub lamps: [Vec4; MAX_LAMPS],
@@ -41,38 +48,53 @@ pub fn unsteady(lamp: usize, amount: f32, t: f32) -> f32 {
     1.0 + wave * amount
 }
 
-fn rgb([r, g, b]: [f32; 3]) -> Vec4 {
-    Vec4::new(r, g, b, 1.0)
-}
-
 impl Air {
+    /// The hour changes and everything in it, except lamps somebody carries.
+    pub fn turn_to(&mut self, now: &Air) {
+        let own = (self.lamps, self.lamp_lights);
+        *self = *now;
+        for i in 0..MAX_LAMPS {
+            if now.lamp_lights[i].w == 0.0 {
+                self.lamps[i] = own.0[i];
+            }
+        }
+    }
+
+    /// As it is at dusk. `day.rs` turns it to the right hour before it is seen.
     pub fn of(area: &CurrentArea) -> Self {
+        Self::at(area, &Now::at(19.0, area))
+    }
+
+    pub fn at(area: &CurrentArea, now: &Now) -> Self {
         let look = &area.def.look;
+        let sky = &now.sky;
         let mut lamps = [Vec4::ZERO; MAX_LAMPS];
         let mut lamp_colors = [Vec4::ZERO; MAX_LAMPS];
         let beacons = area.layout.beacons.iter().map(|b| (b.pos, [1.0, 0.78, 0.45], 520.0, 0.0));
         let lights = area.layout.lights.iter().map(|l| (l.pos, l.color, l.watts, l.flicker));
         for (i, (pos, color, watts, flicker)) in beacons.chain(lights).take(MAX_LAMPS).enumerate() {
-            lamps[i] = Vec3::from(pos).extend(watts / 100.0);
+            lamps[i] = Vec3::from(pos).extend(watts / 100.0 * now.lamps[i]);
             lamp_colors[i] = Vec3::from(color).extend(1.0 + flicker);
         }
         let mut lamp_lights = [Vec4::ZERO; MAX_LAMPS];
         let first = area.layout.beacons.len();
-        for light in lamp_lights.iter_mut().take(first) {
-            *light = (Vec3::new(1.0, 0.64, 0.20) * 165_000.0 / LUMENS_ALL_ROUND).extend(36.0);
+        for (light, lit) in lamp_lights.iter_mut().zip(now.lamps).take(first) {
+            *light = (Vec3::new(1.0, 0.64, 0.20) * lit * 165_000.0 / LUMENS_ALL_ROUND).extend(36.0);
         }
         for (i, l) in area.layout.lights.iter().enumerate().take(MAX_LAMPS - first) {
             if !l.fixed {
                 continue;
             }
             let how = if area.layout.first_fire() == Some(i) { 200.0 } else if l.swings { 100.0 } else { 0.0 };
-            lamp_lights[first + i] = (l.tint() * l.lumens() / LUMENS_ALL_ROUND).extend(l.range() + how);
+            lamp_lights[first + i] = (l.tint() * now.lamps[first + i] * l.lumens() / LUMENS_ALL_ROUND).extend(l.range() + how);
         }
+        // Indoors they light up a little before the lamps outside.
+        let lit = now.lamps[first.min(MAX_LAMPS - 1)];
         let mut windows = [Vec4::ZERO; MAX_WINDOWS];
         let mut window_faces = [Vec4::ZERO; MAX_WINDOWS];
         for (i, w) in area.layout.windows.iter().take(MAX_WINDOWS).enumerate() {
             windows[i] = Vec3::from(w.pos).extend(w.size[0] * 0.5);
-            window_faces[i] = Vec4::new(w.out[0], w.size[1] * 0.5, w.out[2], look.window_light);
+            window_faces[i] = Vec4::new(w.out[0], w.size[1] * 0.5, w.out[2], look.window_light * lit);
         }
         let mut screens = [Vec4::ZERO; 4];
         let mut screens_tall = Vec4::ZERO;
@@ -81,11 +103,13 @@ impl Air {
             screens_tall[i] = *tall;
         }
         Self {
-            sky: [look.horizon, look.low_sky, look.mid_sky, look.zenith, look.sunset].map(rgb),
-            moon: Vec3::from(area.def.moons.luma_dir).normalize_or(Vec3::Y).extend(0.0),
-            moon_color: rgb(look.moonlight),
-            ground: rgb(look.bounce).truncate().extend(look.sky_light),
-            haze: Vec4::new(look.haze, look.sea_mist, look.sea_mist_height, look.lamp_glow),
+            sky: [sky.horizon, sky.low, sky.mid, sky.zenith, sky.sunset].map(|c| c.extend(1.0)),
+            moon: now.light.extend(0.0),
+            moon_color: (sky.light * now.lux / look.moon_lux).extend(1.0),
+            sun: now.sun.extend(sky.lopsided),
+            hour: Vec4::new(if now.hour < 12.0 { -1.0 } else { 1.0 }, sky.sea, lit, now.sun_disc()),
+            ground: sky.bounce.extend(sky.sky_light),
+            haze: Vec4::new(sky.haze, sky.mist, look.sea_mist_height, sky.glow),
             lamps,
             lamp_colors,
             lamp_lights,

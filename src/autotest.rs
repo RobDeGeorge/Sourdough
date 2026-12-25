@@ -108,6 +108,9 @@ struct View {
     name: String,
     pos: [f32; 3],
     target: [f32; 3],
+    /// Dusk if left out.
+    #[serde(default)]
+    hour: Option<f32>,
 }
 
 #[derive(Resource)]
@@ -138,6 +141,7 @@ fn take_photos(
     };
     if step == 0 {
         requests.write(crate::messages::ToGame::Teleport { pos: view.pos, target: view.target });
+        requests.write(crate::messages::ToGame::Clock { hour: Some(view.hour.unwrap_or(19.0)), minutes: None });
     } else if step == PHOTO_FRAMES - 12 {
         let dir = std::env::var("MINDTIDE_SHOTS").unwrap_or_default();
         commands

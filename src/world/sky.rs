@@ -1,6 +1,7 @@
-//! The dusk sky: gradient dome, the twin moons, their stardust ring, and stars.
+//! The sky: gradient dome, the twin moons, their stardust ring, and stars.
 
 use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;
 use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::mesh::{Indices, PrimitiveTopology};
@@ -10,6 +11,7 @@ use bevy::shader::ShaderRef;
 
 use super::air::Air;
 use super::beam::BeamMaterial;
+use super::day::Now;
 use super::pseudo_rand;
 use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
@@ -19,6 +21,12 @@ use crate::state::AppState;
 struct StardustRing {
     speed: f32,
 }
+
+#[derive(Component)]
+struct Moons;
+
+#[derive(Component)]
+struct Stars;
 
 /// Stays centred on the viewer, so the horizon never gets closer.
 #[derive(Component)]
@@ -55,7 +63,7 @@ impl Plugin for SkyPlugin {
         app.add_plugins(MaterialPlugin::<SkyMaterial>::default())
             .add_systems(OnEnter(AppState::Building), setup_sky)
             .add_systems(PostUpdate, follow_camera.before(TransformSystems::Propagate))
-            .add_systems(Update, turn_stardust);
+            .add_systems(Update, (turn_stardust, turn_heavens.run_if(resource_exists::<Now>)));
     }
 }
 
@@ -92,7 +100,7 @@ fn setup_sky(
     let sep = luma_pos.distance(vesper_pos);
 
     let sky_anchor = commands
-        .spawn((InArea, Transform::default(), Visibility::default(), SkyFollower))
+        .spawn((InArea, Moons, Transform::default(), Visibility::default(), SkyFollower))
         .id();
 
     let moon_sphere = meshes.add(Sphere::new(1.0).mesh().uv(48, 32));
@@ -200,35 +208,65 @@ fn setup_sky(
             Transform::from_translation(mid_pos).with_rotation(ring_rot),
             StardustRing { speed: 0.018 },
         ));
+    });
 
-        // Crisp, subtle pinpoint twilight stars in upper sky (much finer than V1)
-        let star_mesh = meshes.add(Sphere::new(0.24).mesh().ico(0).unwrap());
-        let star_mat = materials.add(StandardMaterial {
+    // The stars turn with the night, and the brightest show first at dusk.
+    // One mesh: a thousand separate stars would cost more than the whole cove.
+    let mut stars: Option<Mesh> = None;
+    for i in 0..900u32 {
+        let theta = pseudo_rand(i * 53 + 19) * std::f32::consts::TAU;
+        let up = pseudo_rand(i * 71 + 5) * 2.0 - 1.0;
+        let flat = (1.0 - up * up).sqrt();
+        // Many faint, few bright.
+        let size = 0.16 + 0.42 * pseudo_rand(i * 97 + 13).powi(5);
+        let star = Sphere::new(size).mesh().ico(0).unwrap().translated_by(Vec3::new(theta.cos() * flat, up, theta.sin() * flat) * 305.0);
+        match &mut stars {
+            Some(all) => all.merge(&star).expect("stars are all alike"),
+            None => stars = Some(star),
+        }
+    }
+    commands.spawn((
+        InArea,
+        Stars,
+        SkyFollower,
+        NotShadowCaster,
+        NoFrustumCulling,
+        Mesh3d(meshes.add(stars.unwrap())),
+        MeshMaterial3d(materials.add(StandardMaterial {
             fog_enabled: false,
-            base_color: Color::linear_rgba(1.9, 1.95, 2.2, 0.65),
-            emissive: LinearRgba::new(1.15, 1.2, 1.38, 1.0),
+            base_color: Color::BLACK,
             alpha_mode: AlphaMode::Add,
             unlit: true,
             ..default()
-        });
-        for i in 0..220u32 {
-            let theta = pseudo_rand(i * 53 + 19) * std::f32::consts::TAU;
-            let elev = 0.28 + pseudo_rand(i * 71 + 5) * 1.22;
-            let dist = 305.0;
-            let pos = Vec3::new(
-                theta.cos() * elev.cos() * dist,
-                elev.sin() * dist,
-                theta.sin() * elev.cos() * dist,
-            );
-            let s = 0.6 + pseudo_rand(i * 97 + 13) * 1.3;
-            parent.spawn((
-                NotShadowCaster,
-                Mesh3d(star_mesh.clone()),
-                MeshMaterial3d(star_mat.clone()),
-                Transform::from_translation(pos).with_scale(Vec3::splat(s)),
-            ));
+        })),
+        Transform::default(),
+    ));
+}
+
+/// Moons and stars go round once a day, together.
+fn turn_heavens(
+    now: Res<Now>,
+    fresh: Query<(), Added<Stars>>,
+    mut moons: Query<(&mut Transform, &mut Visibility), (With<Moons>, Without<Stars>)>,
+    mut stars: Query<(&mut Transform, &mut Visibility, &MeshMaterial3d<StandardMaterial>), With<Stars>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    if !now.is_changed() && fresh.is_empty() {
+        return;
+    }
+    let shown = |yes| if yes { Visibility::Inherited } else { Visibility::Hidden };
+    for (mut at, mut seen) in &mut moons {
+        at.rotation = now.turned;
+        seen.set_if_neq(shown(now.luma.y.max(now.vesper.y) > -0.12));
+    }
+    for (mut at, mut seen, look) in &mut stars {
+        at.rotation = now.turned;
+        seen.set_if_neq(shown(now.stars > 0.01));
+        if let Some(mut m) = materials.get_mut(&look.0) {
+            let k = now.stars * now.stars;
+            m.base_color = Color::linear_rgb(6.0 * k, 6.3 * k, 7.2 * k);
         }
-    });
+    }
 }
 
 fn follow_camera(

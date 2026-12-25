@@ -10,6 +10,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
 
+use super::day::Now;
 use super::wind::wind_at;
 use super::{Blaze, Burst, Splash, pseudo_rand};
 use crate::area::{CurrentArea, InArea};
@@ -89,6 +90,8 @@ struct Airborne {
     count: u32,
     frame: u32,
     sky: Vec3,
+    /// 1 when fireflies are about.
+    dark: f32,
     floor: f32,
 }
 
@@ -101,7 +104,7 @@ impl Plugin for SmokePlugin {
         app.init_resource::<Airborne>()
             .add_plugins(MaterialPlugin::<SmokeMaterial>::default())
             .add_systems(OnEnter(AppState::Building), clear_air)
-            .add_systems(Update, (splash, shower, drift, deflect, flit, draw).chain());
+            .add_systems(Update, (tint.run_if(resource_exists::<Now>), splash, shower, drift, deflect, flit, draw).chain());
     }
 }
 
@@ -140,10 +143,6 @@ fn clear_air(
             });
         }
     }
-    let look = &area.def.look;
-    let dusk = Vec3::from(look.low_sky) * 0.6 + Vec3::from(look.mid_sky) * 0.4 + Vec3::from(look.horizon) * 0.12;
-    // Wood smoke is grey; it only borrows the colour of the evening.
-    air.sky = dusk.lerp(Vec3::splat(dusk.element_sum() / 3.0), 0.6) * look.sky_light;
     air.floor = area.def.water_level_y.unwrap_or(-1000.0);
     air.mesh = meshes.add(sheet(&[], Vec3::X, Vec3::Y, Vec3::ZERO, &[]));
     commands.spawn((
@@ -154,6 +153,14 @@ fn clear_air(
         MeshMaterial3d(materials.add(SmokeMaterial { unused: Vec4::ZERO })),
         Transform::default(),
     ));
+}
+
+/// Wood smoke is grey; it only borrows the colour of the hour.
+fn tint(now: Res<Now>, mut air: ResMut<Airborne>) {
+    let sky = &now.sky;
+    let around = sky.low * 0.6 + sky.mid * 0.4 + sky.horizon * 0.12 + sky.light * now.lux * 0.000009;
+    air.sky = around.lerp(Vec3::splat(around.element_sum() / 3.0), 0.6) * sky.sky_light;
+    air.dark = now.dark();
 }
 
 fn splash(mut splashes: MessageReader<Splash>, mut air: ResMut<Airborne>) {
@@ -347,9 +354,9 @@ fn draw(
     let lit: Vec<Bit> = air
         .flies
         .iter()
-        .filter(|f| glow(f.beat) > 0.01 && !f.ground.is_nan() && f.at.distance_squared(eye) < 3600.0)
+        .filter(|f| glow(f.beat) * air.dark > 0.01 && !f.ground.is_nan() && f.at.distance_squared(eye) < 3600.0)
         // Never smaller than a pixel or two, however far.
-        .map(|f| Bit { kind: Kind::Fly, pos: f.at, vel: f.vel, heat: glow(f.beat), age: 0.0, life: 1.0, size: 0.075 + 0.0035 * f.at.distance(eye), seed: f.seed })
+        .map(|f| Bit { kind: Kind::Fly, pos: f.at, vel: f.vel, heat: glow(f.beat) * air.dark, age: 0.0, life: 1.0, size: 0.075 + 0.0035 * f.at.distance(eye), seed: f.seed })
         .collect();
     air.bits.extend(lit);
     // Far puffs first, so near ones lie over them.

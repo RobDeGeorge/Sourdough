@@ -6,8 +6,10 @@ import bevy_pbr::render::mesh_view_bindings::globals;
 
 struct Air {
     sky: array<vec4<f32>, 5>,  // horizon, low, middle, zenith, then the sunset glow
-    moon: vec4<f32>,           // xyz towards it
+    moon: vec4<f32>,           // xyz towards whichever lights the world, sun or moon
     moon_color: vec4<f32>,
+    sun: vec4<f32>,            // xyz towards it, w how lopsided it makes the sky
+    hour: vec4<f32>,           // x: the side the sun is on, 1 sea, -1 land; y brightness of the sea; z how far lamps are lit; w the sun's disc
     ground: vec4<f32>,         // light bounced up off the land; w = strength of sky light
     haze: vec4<f32>,           // x thickness, y extra near the sea, z how high that reaches, w lamp glow
     lamps: array<vec4<f32>, 16>,       // xyz, w brightness
@@ -59,15 +61,20 @@ fn walls2(p: vec2<f32>) -> f32 {
     return sqrt(second) - sqrt(first);
 }
 
-// The clear sky in a direction. The sun went down towards -z.
+// How far a direction is towards the side of the sky the sun is on, 0..1.
+fn sunward(z: f32) -> f32 {
+    return clamp(-z * air.hour.x * 0.5 + 0.5, 0.0, 1.0);
+}
+
+// The clear sky in a direction.
 fn sky_at(dir: vec3<f32>) -> vec3<f32> {
     let h = clamp(asin(clamp(dir.y, -1.0, 1.0)) / 1.5708, 0.0, 1.0);
     var c = mix(air.sky[0].rgb, air.sky[1].rgb, smoothstep(0.0, 0.13, h));
     c = mix(c, air.sky[2].rgb, smoothstep(0.08, 0.42, h));
     c = mix(c, air.sky[3].rgb, smoothstep(0.35, 0.95, h));
-    let west = clamp(-dir.z * 0.5 + 0.5, 0.0, 1.0);
+    let west = sunward(dir.z);
     // Away from the sunset the horizon cools to violet.
-    c = mix(c * vec3<f32>(0.42, 0.50, 0.78), c, smoothstep(0.1, 0.9, west));
+    c = mix(c * vec3<f32>(0.42, 0.50, 0.78), c, mix(1.0, smoothstep(0.1, 0.9, west), air.sun.w));
     c += air.sky[4].rgb * pow(west, 5.0) * pow(1.0 - h, 7.0);
     // The moon lights the air around it.
     let near_moon = max(dot(dir, air.moon.xyz), 0.0);
@@ -82,7 +89,7 @@ fn sky_light(n: vec3<f32>) -> vec3<f32> {
     let above = mix(air.sky[1].rgb, air.sky[2].rgb, 0.5) * 1.25 + air.sky[2].rgb * 1.5;
     var c = mix(air.ground.rgb, above, up);
     // The bright horizon out to sea reaches whatever faces it.
-    c += air.sky[0].rgb * 0.55 * pow(clamp(-n.z * 0.6 + 0.4, 0.0, 1.0), 2.0) * (1.0 - abs(n.y) * 0.5);
+    c += air.sky[0].rgb * 0.55 * pow(clamp(-n.z * air.hour.x * air.sun.w * 0.6 + 0.4, 0.0, 1.0), 2.0) * (1.0 - abs(n.y) * 0.5);
     return c * air.ground.w;
 }
 

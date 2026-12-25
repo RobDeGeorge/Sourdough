@@ -9,7 +9,7 @@ import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
 import super::air::{air, sky_light, window_light, sky_at, through_air, unsteady, hash2, noise2, fbm2, walls2};
 
 struct Surface {
-    kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark, 10 burning wood, 11 coals, 12 driftwood. y: sway in metres. z: water level
+    kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark, 10 burning wood, 11 coals, 12 driftwood. y: sway in metres. z: water level. w: 1 for the glass of lamps lit at dusk
     sand: vec4<f32>,
     wet: vec4<f32>,
     grass: vec4<f32>,
@@ -450,6 +450,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
     }
 
+    // The glass of lamps that are out by day.
+    if surface.kind.w == 1.0 { pbr.material.emissive = vec4<f32>(pbr.material.emissive.rgb * air.hour.z, pbr.material.emissive.a); }
+
     if surface.kind.x == 5.0 {
         // Lime wash, coat on coat, over courses of stone; rain draws stains down it.
         let dist = distance(p, view.world_position.xyz);
@@ -653,8 +656,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let lamp = vec2<f32>(floor(u / 2.6) * 2.6 + 1.3, floor((v + 0.4) / 2.6) * 2.6 + 1.25);
         let d = length(vec2<f32>(u, v) - lamp);
         let breath = 1.0 + 0.05 * sin(globals.time * 7.1) * sin(globals.time * 2.3);
-        let lit = c * vec3<f32>(1.0, 0.64, 0.30) * (4.2 / (0.55 + d * d * 1.3)) * breath;
-        let bulb = vec3<f32>(2.6, 1.7, 0.7) * exp(-d * d * 26.0);
+        let lit = c * (vec3<f32>(1.0, 0.64, 0.30) * (4.2 / (0.55 + d * d * 1.3)) * breath * air.hour.z + sky_light(vec3<f32>(0.0, 0.3, 0.0)) * 0.35);
+        let bulb = vec3<f32>(2.6, 1.7, 0.7) * exp(-d * d * 26.0) * air.hour.z;
         // Old panes ripple, and hold a little of the evening sky.
         let old = noise2(vec2<f32>(dot(p, right) * 7.0, p.y * 5.0)) * 0.05;
         let sky = sky_at(reflect(ray, normalize(pbr.N + vec3<f32>(old)))) * (0.05 + 0.6 * pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0));

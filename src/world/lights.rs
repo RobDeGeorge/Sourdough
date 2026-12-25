@@ -5,6 +5,7 @@ use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, GlobalAmbient
 use bevy::camera::primitives::Aabb;
 use bevy::prelude::*;
 
+use super::day::Now;
 use super::air::unsteady;
 use super::hanging::OfLamp;
 use super::beam::{BeamMaterial, beam_mesh};
@@ -27,6 +28,17 @@ struct Flicker {
     casts: bool,
 }
 
+/// The sun, or by night the moon.
+#[derive(Component)]
+struct Heaven;
+
+/// The great lamp, and how bright it is when lit.
+#[derive(Component)]
+struct GreatLamp(f32);
+
+#[derive(Component)]
+struct GreatBeam;
+
 #[derive(Component)]
 struct LighthouseBeacon {
     speed: f32,
@@ -41,7 +53,7 @@ impl Plugin for LightsPlugin {
             (setup_sky_light, setup_lanterns, setup_beacon),
         )
         .add_systems(OnEnter(AppState::Playing), gather_round)
-        .add_systems(Update, (flicker, turn_beacon, ease_moon));
+        .add_systems(Update, (flicker, turn_beacon, ease_moon, turn_heaven.run_if(resource_exists::<Now>)));
     }
 }
 
@@ -65,6 +77,7 @@ fn setup_sky_light(mut commands: Commands, area: Res<CurrentArea>) {
     let [r, g, b] = area.def.look.moonlight;
     commands.spawn((
         InArea,
+        Heaven,
         Name::new("Moonlight"),
         DirectionalLight {
             color: Color::linear_rgb(r, g, b),
@@ -153,6 +166,7 @@ fn setup_beacon(
             ))
             .with_children(|parent| {
                 parent.spawn((
+                    GreatLamp(1_100_000.0),
                     SpotLight {
                         color: Color::srgb(1.0, 0.84, 0.52),
                         intensity: 1_100_000.0,
@@ -167,6 +181,7 @@ fn setup_beacon(
                 ));
 
                 parent.spawn((
+                    GreatBeam,
                     NotShadowCaster,
                     Mesh3d(cone_mesh),
                     MeshMaterial3d(cone_mat),
@@ -180,6 +195,31 @@ const MOON_SHADOWS: [f32; 2] = [45.0, 20.0];
 
 fn moon_shadows(far: f32) -> CascadeShadowConfig {
     CascadeShadowConfigBuilder { num_cascades: 1, minimum_distance: 0.1, maximum_distance: far, ..default() }.build()
+}
+
+fn turn_heaven(
+    now: Res<Now>,
+    mut heaven: Query<(&mut DirectionalLight, &mut Transform), With<Heaven>>,
+    mut great: Query<(&mut SpotLight, &GreatLamp)>,
+    mut beams: Query<&mut Visibility, With<GreatBeam>>,
+    fresh: Query<(), Added<Heaven>>,
+) {
+    if !now.is_changed() && fresh.is_empty() {
+        return;
+    }
+    for (mut light, mut at) in &mut heaven {
+        light.color = Color::linear_rgb(now.sky.light.x, now.sky.light.y, now.sky.light.z);
+        light.illuminance = now.lux;
+        // Never flat along the ground, where shadows would run for ever.
+        let from = now.light.with_y(now.light.y.max(0.045)).normalize();
+        *at = Transform::from_translation(from * 70.0).looking_at(Vec3::ZERO, Vec3::Y);
+    }
+    for (mut lamp, full) in &mut great {
+        lamp.intensity = full.0 * now.lamps[0];
+    }
+    for mut beam in &mut beams {
+        beam.set_if_neq(if now.lamps[0] > 0.5 { Visibility::Inherited } else { Visibility::Hidden });
+    }
 }
 
 fn ease_moon(mut commands: Commands, ease: Res<Ease>, mut moons: Query<(Entity, Ref<DirectionalLight>)>) {

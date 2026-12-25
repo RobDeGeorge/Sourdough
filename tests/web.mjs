@@ -162,6 +162,23 @@ try {
   const back = await seen('hud');
   check('returns to the start', back.mode === 'Walk' && Math.abs(back.pos[2] - start[2]) < 0.5);
 
+  // Turn the clock to noon with the slider, then on an hour with a key.
+  const dusk = (await seen('clock'))?.hour;
+  check('time goes by', dusk > 19 && dusk < 19.8, `${dusk?.toFixed(3)}`);
+  await run(`(() => { const s = document.getElementById('opt-hour'); s.value = 12; s.dispatchEvent(new Event('input')); s.dispatchEvent(new Event('change')); })()`);
+  await sleep(5000);
+  const noon = (await seen('clock'))?.hour;
+  check('the slider turns the clock', Math.abs(noon - 12) < 0.2, noon?.toFixed(2));
+  await picture('9-noon');
+  await key('BracketRight', 60);
+  await sleep(3000);
+  const on = (await seen('clock'))?.hour;
+  check('] is an hour on', Math.abs(on - 13) < 0.2, on?.toFixed(2));
+  await run(`(() => { document.getElementById('pause-overlay').style.display = 'flex'; document.querySelector('[data-pane="settings"], [data-tab="settings"]')?.click(); })()`);
+  await sleep(400);
+  await picture('10-settings');
+  await run(`document.getElementById('pause-overlay').style.display = 'none'`);
+
   // Through the pause menu to the other area, and back.
   for (const [area, name] of [['workshop', '7-workshop'], ['twinmoon_cove', '8-back-in-the-cove']]) {
     await run(`window.__seen.ready = null`);

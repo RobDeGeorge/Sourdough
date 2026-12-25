@@ -37,6 +37,12 @@ pub struct OceanMaterial {
     pub air: Air,
 }
 
+impl OceanMaterial {
+    pub fn set_vesper(&mut self, way: Vec3) {
+        self.ocean.vesper = way.extend((way.y / 0.12).clamp(0.0, 1.0));
+    }
+}
+
 impl Material for OceanMaterial {
     fn vertex_shader() -> ShaderRef {
         "shaders/ocean.wesl".into()
@@ -128,7 +134,7 @@ fn pour_sea(
             deep: c(look.deep_water),
             shallow: c(look.shallow_water),
             foam: c(look.foam),
-            vesper: Vec3::from(area.def.moons.vesper_dir).normalize_or(Vec3::Y).extend(0.0),
+            vesper: Vec3::from(area.def.moons.vesper_dir).normalize_or(Vec3::Y).extend(1.0),
         },
         pool: Vec4::ZERO,
         slopes: None,

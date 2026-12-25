@@ -9,6 +9,7 @@ use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
 use super::Splash;
+use super::day::Now;
 use super::wind::wind_at;
 use crate::area::CurrentArea;
 use crate::messages::ToUi;
@@ -86,6 +87,7 @@ fn air(
     area: Res<CurrentArea>,
     map: Res<GroundMap>,
     ear: Single<&Transform, With<PlayerCamera>>,
+    now: Option<Res<Now>>,
     mut wait: Local<f32>,
     mut ui: MessageWriter<ToUi>,
 ) {
@@ -119,6 +121,7 @@ fn air(
         / 16.0;
     let above = here.y - map.shore.first().map_or(here.y, |p| p.y);
     let crickets = turf.powf(1.5) * (1.0 - sea).max(0.0).powi(2) * (1.0 - (above - 9.0) / 12.0).clamp(0.0, 1.0);
+    let crickets = crickets * now.map_or(1.0, |n| 0.12 + 0.88 * n.dark());
     ui.write(ToUi::Air {
         crickets,
         sea,

@@ -283,6 +283,21 @@
           <span class="setting-val" id="val-volume">70%</span>
         </div>
         <div class="setting-row">
+          <label for="opt-hour">Time of Day</label>
+          <input id="opt-hour" type="range" min="0" max="23.75" step="0.25" value="19" />
+          <span class="setting-val" id="val-hour">19:00</span>
+        </div>
+        <div class="setting-row">
+          <label for="opt-day">A Day Lasts</label>
+          <select id="opt-day" class="mini-btn">
+            <option value="0">Time stands still</option>
+            <option value="12">12 minutes</option>
+            <option value="48" selected>48 minutes</option>
+            <option value="180">3 hours</option>
+            <option value="1440">A real day</option>
+          </select>
+        </div>
+        <div class="setting-row">
           <label>Camera Mode</label>
           <button class="mini-btn" id="btn-mode">Walk</button>
         </div>
@@ -298,6 +313,7 @@
           <b>Space</b><span>Jump (Ascend in Free-Fly)</span>
           <b>F</b><span>Throw a stone (flat and fast skips it), or what you carry</span>
           <b>G</b><span>Pick up / put down</span>
+          <b>[ ]</b><span>An hour back, an hour on</span>
           <b>Shift</b><span>Sprint</span>
           <b>Mouse</b><span>Look around</span>
           <b>E</b><span>Talk / Interact</span>
@@ -487,6 +503,7 @@
     const onGameEvent = {
       air: (e) => sound.air(e),
       sound: (e) => sound.play(e),
+      clock: (e) => onClock(e),
       arriving: (e) => arriveAt(e.area),
       ready: (e) => { tellEase(); enterArea(e); },
       failed: (e) => showFailure(e.message),
@@ -550,6 +567,47 @@
     optFov.addEventListener('input', applySettings);
     optVolume.addEventListener('input', applySettings);
     optCrosshair.addEventListener('change', applySettings);
+
+    // The hour, and how fast it goes. The world picks up where you left it.
+    const optHour = document.getElementById('opt-hour');
+    const optDay = document.getElementById('opt-day');
+    const askedHour = parseFloat(asked.get('hour'));
+    const time = (() => {
+      try { return JSON.parse(localStorage.getItem('mindtide_time') || '{}'); }
+      catch (_) { return {}; }
+    })();
+    if (typeof time.minutes === 'number') optDay.value = String(time.minutes);
+    if (!optDay.value) optDay.value = '48';
+    let hour = askedHour >= 0 ? askedHour % 24 : typeof time.hour === 'number' ? time.hour : 19;
+    let heading = null, holdingSlider = false;
+    function showHour() {
+      const quarter = Math.floor(hour * 4) / 4;
+      document.getElementById('val-hour').textContent =
+        `${String(Math.floor(quarter)).padStart(2, '0')}:${String((quarter % 1) * 60).padStart(2, '0')}`;
+      if (!holdingSlider) optHour.value = quarter;
+    }
+    function keepTime() {
+      try { localStorage.setItem('mindtide_time', JSON.stringify({ hour, minutes: parseFloat(optDay.value) })); } catch (_) {}
+    }
+    function goToHour(h) {
+      heading = ((h % 24) + 24) % 24;
+      sendCmd({ type: 'clock', hour: heading });
+    }
+    function onClock(e) {
+      hour = e.hour;
+      if (heading !== null && Math.abs(hour - heading) < 0.05) heading = null;
+      showHour();
+      keepTime();
+    }
+    optHour.addEventListener('input', () => { holdingSlider = true; goToHour(parseFloat(optHour.value)); });
+    optHour.addEventListener('change', () => { holdingSlider = false; });
+    optDay.addEventListener('change', () => { sendCmd({ type: 'clock', minutes: parseFloat(optDay.value) }); keepTime(); });
+    document.addEventListener('keydown', (e) => {
+      if (modalOpen || (e.code !== 'BracketLeft' && e.code !== 'BracketRight')) return;
+      goToHour((heading ?? hour) + (e.code === 'BracketRight' ? 1 : -1));
+    });
+    showHour();
+    sendCmd({ type: 'clock', hour, minutes: parseFloat(optDay.value) });
 
     function syncModalFlag() {
       const open = pauseOverlay.style.display === 'flex'

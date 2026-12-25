@@ -7,6 +7,7 @@ use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
 
 use super::burning::Burning;
+use super::day::Now;
 use super::hanging::OfLamp;
 use super::loose::Loose;
 use crate::area::{CurrentArea, InArea};
@@ -46,7 +47,7 @@ impl Plugin for FirePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<FireMaterial>::default())
             .add_systems(OnEnter(AppState::Building), (light_fires, light_wicks))
-            .add_systems(Update, (leap, set_alight, cling))
+            .add_systems(Update, (leap, set_alight, cling, trim.run_if(resource_exists::<Now>)))
             .add_systems(PostUpdate, face_viewer.before(TransformSystems::Propagate));
     }
 }
@@ -100,12 +101,32 @@ fn light_wicks(
         commands.spawn((
             InArea,
             OfLamp(light.pos.into()),
+            Wick { lamp: area.layout.beacons.len() + i, size, carried: !light.fixed },
             FacesYou,
             NotShadowCaster,
             Mesh3d(card.clone()),
             MeshMaterial3d(fires.add(FireMaterial { fire: Vec4::new(i as f32 * 3.7, 1.0, 1.0, 0.0) })),
             Transform::from_translation(light.pos.into()).with_scale(size.extend(1.0)),
         ));
+    }
+}
+
+/// The flame of a lamp, and which.
+#[derive(Component)]
+struct Wick {
+    lamp: usize,
+    size: Vec2,
+    carried: bool,
+}
+
+/// Put out in the morning and lit at dusk.
+fn trim(now: Res<Now>, mut wicks: Query<(&Wick, &mut Transform)>) {
+    if !now.is_changed() {
+        return;
+    }
+    for (wick, mut at) in &mut wicks {
+        let lit = if wick.carried { 1.0 } else { now.lamps.get(wick.lamp).copied().unwrap_or(1.0) };
+        at.scale = (wick.size * lit).extend(1.0);
     }
 }
 

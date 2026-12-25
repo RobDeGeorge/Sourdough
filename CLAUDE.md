@@ -33,6 +33,7 @@ area and drives the web build in a real browser. Look at the pictures in
 | `src/world/air.rs` | sky colour, haze and lamp glow, shared by all shaders (`air.wesl`) |
 | `src/world/water.rs`, `ripples.rs` | the sea; a wave simulation around the player |
 | `src/world/smoke.rs`, `fire.rs`, `wind.rs` | smoke, sparks, spray, flames, and the wind that moves them |
+| `src/world/day.rs` | the clock: what every hour looks like, sun, moons, when lamps burn |
 | `src/world/merge.rs` | small fixed things drawn as one |
 | `src/world/lights.rs` | moon, camp fire, beacon; lamps that stay put are lit in `painted.wesl` |
 | `src/world/loose.rs` | things to push, carry, throw and float |
@@ -60,6 +61,8 @@ area and drives the web build in a real browser. Look at the pictures in
 - Anything new in a scene is solid unless tagged otherwise in Blender: `docs/areas.md`.
 - Everything spawned for an area needs `InArea` (or a parent with it), or it stays
   behind when the player leaves.
+- Things that change with the hour read `Now` (`day.rs`). `Now::at` lists the colours of the day; the one at 19:00 is the area's own `look`. Tests and photos stand still at 19:00; a view in `tests/views/` can say `"hour"`, and the page takes `?hour=12`.
+- Telling every surface the hour is dear, so they take turns (`paint_the_air`).
 - Colours and air are settings: `Look` in `src/area.rs`, changed per area by `look` in `area.json`.
 - A Rust struct sent to a shader and its WESL twin must match field for field.
 - Anything timed in both Rust and a shader uses `elapsed_secs_wrapped`, or they drift apart.

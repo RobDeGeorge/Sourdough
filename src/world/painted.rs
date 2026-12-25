@@ -119,6 +119,11 @@ impl PaintedLight {
 }
 
 impl PaintedLight {
+    /// The glass of a lamp somebody carries, which burns by day as well.
+    pub fn keep_lit(&mut self) {
+        self.surface.kind.w = 0.0;
+    }
+
     /// Burning: black, with fire in the cracks.
     pub fn char_it(&mut self) {
         self.surface.kind.x = 10.0;
@@ -198,7 +203,9 @@ fn paint_scene(
                 base.metallic = 0.0;
                 base.perceptual_roughness = 0.88;
             }
-            let paint = painted.add(Painted { base, extension: PaintedLight::new(&area, kind) });
+            let mut extension = PaintedLight::new(&area, kind);
+            extension.surface.kind.w = name.is_some_and(|n| matches!(n.0.as_str(), "Lantern_Glass" | "Emissive_Fresnel")) as u32 as f32;
+            let paint = painted.add(Painted { base, extension });
             if kind == Kind::Land {
                 land = Some(paint.clone());
             }

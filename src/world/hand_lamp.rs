@@ -84,8 +84,9 @@ fn take_up(
         for part in children.iter_descendants(thing) {
             if let Ok((look, name)) = parts.get(part)
                 && name.0 == "Lantern_Glass"
-                && let Some(own) = painted.get(&look.0).cloned()
+                && let Some(mut own) = painted.get(&look.0).cloned()
             {
+                own.extension.keep_lit();
                 glow = own.base.emissive;
                 let own = painted.add(own);
                 commands.entity(part).insert(MeshMaterial3d(own.clone()));

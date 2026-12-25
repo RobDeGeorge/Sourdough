@@ -5,6 +5,7 @@ mod beam;
 mod boat;
 mod burning;
 mod contact;
+pub mod day;
 mod collision;
 mod fire;
 mod footprints;
@@ -33,7 +34,7 @@ pub struct WorldPlugin;
 
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Splash>().add_message::<Stir>().add_plugins((
+        app.add_message::<Splash>().add_message::<Stir>().add_plugins(day::DayPlugin).add_plugins((
             beam::BeamPlugin,
             fire::FirePlugin,
             footprints::FootprintsPlugin,

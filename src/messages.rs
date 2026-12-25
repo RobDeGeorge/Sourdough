@@ -25,6 +25,14 @@ pub enum ToGame {
     /// Leave out dear things, 0 to 3: see `Ease` in `state.rs`.
     Ease { level: u8 },
     Bookmark,
+    /// Turn the world to an hour, 0 to 24; and how many real minutes a day
+    /// lasts, 0 to hold it still.
+    Clock {
+        #[serde(default)]
+        hour: Option<f32>,
+        #[serde(default)]
+        minutes: Option<f32>,
+    },
     Settings {
         sensitivity: Option<f32>,
         fov_deg: Option<f32>,
@@ -60,6 +68,8 @@ pub enum ToUi {
     Boat { state: Option<&'static str> },
     /// A `seat` within reach, `seated`, or none.
     Seat { state: Option<&'static str> },
+    /// The hour, 0 to 24. Sent twice a second.
+    Clock { hour: f32 },
     Bookmark { pos: [f32; 3], target: [f32; 3] },
 }
 

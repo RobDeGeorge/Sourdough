@@ -1,0 +1,425 @@
+//! Day and night. One clock; the light, the sky, the lamps, the sea and the
+//! creatures all look at it.
+//!
+//! The sun comes up over the hills (+z) and goes down in the sea (-z). The
+//! moons run the other way: out of the sea at dusk, over the land by morning.
+//! What each hour looks like is in `Now::at`; the dusk among them is the `look`
+//! of the area itself.
+
+use bevy::prelude::*;
+
+use super::air::{Air, MAX_LAMPS};
+use super::painted::Painted;
+use super::sky::SkyMaterial;
+use super::water::OceanMaterial;
+use crate::area::{CurrentArea, Look};
+use crate::messages::{ToGame, ToUi};
+use crate::state::AppState;
+
+/// The hour the world was painted at, and starts at.
+const DUSK: f32 = 19.0;
+/// Real minutes from one dusk to the next, unless the player says otherwise.
+const MINUTES: f32 = 48.0;
+/// The sky moves in small steps: telling every surface costs a little.
+const STEP: f32 = 0.2;
+
+#[derive(Resource)]
+pub struct Clock {
+    /// 0 to 24.
+    pub hour: f32,
+    /// Real minutes in a day; 0 holds it still.
+    minutes: f32,
+    /// Where a hand on the slider wants it to be.
+    towards: Option<f32>,
+}
+
+impl Default for Clock {
+    fn default() -> Self {
+        Self { hour: DUSK, minutes: if cfg!(feature = "autotest") { 0.0 } else { MINUTES }, towards: None }
+    }
+}
+
+/// What the hour means, worked out once for everybody.
+#[derive(Resource, Clone)]
+pub struct Now {
+    pub hour: f32,
+    pub sky: Hour,
+    pub sun: Vec3,
+    pub luma: Vec3,
+    pub vesper: Vec3,
+    /// Towards whichever of them lights the world, and how strongly, in lux.
+    pub light: Vec3,
+    pub lux: f32,
+    /// 0 in the day, 1 when the stars are out.
+    pub stars: f32,
+    /// 0 out, 1 lit. Mara goes round with a taper, so not all at once.
+    pub lamps: [f32; MAX_LAMPS],
+    /// How far the moons have turned since dusk.
+    pub turned: Quat,
+    /// Somebody moved the clock: everything has to follow at once.
+    rush: bool,
+}
+
+/// The colours of one hour. Colours are linear.
+#[derive(Clone, Copy, Debug)]
+pub struct Hour {
+    pub horizon: Vec3,
+    pub low: Vec3,
+    pub mid: Vec3,
+    pub zenith: Vec3,
+    /// Added low in the sky on the side the sun is.
+    pub sunset: Vec3,
+    /// How much darker and bluer the sky is on the side away from the sun.
+    pub lopsided: f32,
+    pub light: Vec3,
+    pub lux: f32,
+    pub sky_light: f32,
+    pub bounce: Vec3,
+    pub haze: f32,
+    pub mist: f32,
+    pub glow: f32,
+    /// How bright the body of the sea is, 1 at dusk.
+    pub sea: f32,
+}
+
+impl Hour {
+    fn dusk(look: &Look) -> Self {
+        Self {
+            horizon: look.horizon.into(),
+            low: look.low_sky.into(),
+            mid: look.mid_sky.into(),
+            zenith: look.zenith.into(),
+            sunset: look.sunset.into(),
+            lopsided: 1.0,
+            light: look.moonlight.into(),
+            lux: look.moon_lux,
+            sky_light: look.sky_light,
+            bounce: look.bounce.into(),
+            haze: look.haze,
+            mist: look.sea_mist,
+            glow: look.lamp_glow,
+            sea: 1.0,
+        }
+    }
+
+    fn mix(self, to: Self, k: f32) -> Self {
+        let v = |a: Vec3, b: Vec3| a.lerp(b, k);
+        let f = |a: f32, b: f32| a + (b - a) * k;
+        Self {
+            horizon: v(self.horizon, to.horizon),
+            low: v(self.low, to.low),
+            mid: v(self.mid, to.mid),
+            zenith: v(self.zenith, to.zenith),
+            sunset: v(self.sunset, to.sunset),
+            lopsided: f(self.lopsided, to.lopsided),
+            light: v(self.light, to.light),
+            lux: f(self.lux, to.lux),
+            sky_light: f(self.sky_light, to.sky_light),
+            bounce: v(self.bounce, to.bounce),
+            haze: f(self.haze, to.haze),
+            mist: f(self.mist, to.mist),
+            glow: f(self.glow, to.glow),
+            sea: f(self.sea, to.sea),
+        }
+    }
+}
+
+const fn v(x: f32, y: f32, z: f32) -> Vec3 {
+    Vec3::new(x, y, z)
+}
+
+const NIGHT: Hour = Hour {
+    horizon: v(0.040, 0.070, 0.150),
+    low: v(0.020, 0.040, 0.105),
+    mid: v(0.008, 0.018, 0.062),
+    zenith: v(0.003, 0.007, 0.030),
+    sunset: v(0.0, 0.0, 0.0),
+    lopsided: 0.0,
+    light: v(0.50, 0.70, 1.0),
+    lux: 1700.0,
+    sky_light: 1.05,
+    bounce: v(0.008, 0.013, 0.028),
+    haze: 0.0026,
+    mist: 0.0045,
+    glow: 0.0055,
+    sea: 0.45,
+};
+/// Before the sun: rose and grey over the hills.
+const DAWN: Hour = Hour {
+    horizon: v(0.46, 0.30, 0.30),
+    low: v(0.24, 0.20, 0.32),
+    mid: v(0.085, 0.115, 0.24),
+    zenith: v(0.028, 0.050, 0.130),
+    sunset: v(0.34, 0.13, 0.07),
+    lopsided: 0.75,
+    light: v(1.0, 0.66, 0.44),
+    lux: 900.0,
+    sky_light: 1.0,
+    bounce: v(0.060, 0.055, 0.075),
+    haze: 0.0032,
+    mist: 0.0090,
+    glow: 0.010,
+    sea: 1.0,
+};
+const MORNING: Hour = Hour {
+    horizon: v(0.86, 0.66, 0.48),
+    low: v(0.48, 0.52, 0.62),
+    mid: v(0.17, 0.30, 0.54),
+    zenith: v(0.055, 0.135, 0.34),
+    sunset: v(0.42, 0.22, 0.09),
+    lopsided: 0.35,
+    light: v(1.0, 0.80, 0.58),
+    lux: 6500.0,
+    sky_light: 0.95,
+    bounce: v(0.17, 0.14, 0.11),
+    haze: 0.0026,
+    mist: 0.0060,
+    glow: 0.006,
+    sea: 2.2,
+};
+const NOON: Hour = Hour {
+    horizon: v(0.60, 0.74, 0.86),
+    low: v(0.38, 0.56, 0.78),
+    mid: v(0.15, 0.32, 0.62),
+    zenith: v(0.055, 0.155, 0.42),
+    sunset: v(0.0, 0.0, 0.0),
+    lopsided: 0.0,
+    light: v(1.0, 0.95, 0.86),
+    lux: 8000.0,
+    sky_light: 0.80,
+    bounce: v(0.52, 0.43, 0.31),
+    haze: 0.0016,
+    mist: 0.0012,
+    glow: 0.004,
+    sea: 3.2,
+};
+const GOLDEN: Hour = Hour {
+    horizon: v(0.98, 0.60, 0.31),
+    low: v(0.52, 0.40, 0.42),
+    mid: v(0.16, 0.22, 0.40),
+    zenith: v(0.045, 0.085, 0.22),
+    sunset: v(0.62, 0.27, 0.07),
+    lopsided: 0.6,
+    light: v(1.0, 0.62, 0.32),
+    lux: 6500.0,
+    sky_light: 0.92,
+    bounce: v(0.15, 0.105, 0.085),
+    haze: 0.0022,
+    mist: 0.0030,
+    glow: 0.008,
+    sea: 1.8,
+};
+const BLUE: Hour = Hour {
+    horizon: v(0.20, 0.115, 0.135),
+    low: v(0.088, 0.070, 0.135),
+    mid: v(0.028, 0.038, 0.098),
+    zenith: v(0.009, 0.015, 0.048),
+    sunset: v(0.10, 0.035, 0.015),
+    lopsided: 0.8,
+    light: v(0.86, 0.87, 0.94),
+    lux: 2000.0,
+    sky_light: 1.0,
+    bounce: v(0.032, 0.030, 0.044),
+    haze: 0.0025,
+    mist: 0.0040,
+    glow: 0.008,
+    sea: 0.7,
+};
+
+/// 1 between `from` and `to`, sliding there and back over `slide` hours.
+fn between(h: f32, from: f32, to: f32, slide: f32) -> f32 {
+    let step = |x: f32| {
+        let k = (x / slide).clamp(0.0, 1.0);
+        k * k * (3.0 - 2.0 * k)
+    };
+    if from < to { step(h - from) * step(to - h) } else { step((h - from).max(0.0)).max(step((to - h).max(0.0))) }
+}
+
+impl Now {
+    pub fn at(hour: f32, area: &CurrentArea) -> Self {
+        let dusk = Hour::dusk(&area.def.look);
+        let keys = [
+            (0.0, NIGHT),
+            (4.8, NIGHT),
+            (6.3, DAWN),
+            (7.9, MORNING),
+            (11.0, NOON),
+            (15.2, NOON),
+            (17.6, GOLDEN),
+            (DUSK, dusk),
+            (20.1, BLUE),
+            (21.6, NIGHT),
+            (24.0, NIGHT),
+        ];
+        let next = keys.iter().position(|(h, _)| *h > hour).unwrap_or(keys.len() - 1).max(1);
+        let ((a, from), (b, to)) = (keys[next - 1], keys[next]);
+        let k = ((hour - a) / (b - a)).clamp(0.0, 1.0);
+        let mut sky = from.mix(to, k * k * (3.0 - 2.0 * k));
+
+        // Fifteen degrees an hour, both of them.
+        let turn = |h: f32| (h * 15.0).to_radians();
+        let up = turn(hour - 6.7);
+        let sun = Vec3::new(-0.42, up.sin(), up.cos()).normalize();
+        let turned = Quat::from_rotation_x(turn((hour - DUSK + 36.0).rem_euclid(24.0) - 12.0));
+        let luma = turned * Vec3::from(area.def.moons.luma_dir).normalize_or(Vec3::Y);
+        let vesper = turned * Vec3::from(area.def.moons.vesper_dir).normalize_or(Vec3::Y);
+
+        // One of them lights the world at a time, and they change over when
+        // neither throws a shadow worth the name.
+        let by_day = (6.0..18.8).contains(&hour);
+        let light = if by_day { sun } else { luma };
+        let shown = if by_day {
+            between(hour, 6.75, 18.68, 0.5)
+        } else {
+            (light.y / 0.12).clamp(0.0, 1.0) * if hour > 12.0 { ((hour - 18.8) / 0.2).clamp(0.0, 1.0) } else { 1.0 }
+        };
+        // The sun reddens as it sinks, whatever the hour says.
+        if by_day {
+            sky.light = sky.light.lerp(v(1.0, 0.42, 0.16), (1.0 - light.y / 0.22).clamp(0.0, 1.0) * 0.7);
+        }
+        let mut lamps = [0.0; MAX_LAMPS];
+        let first = area.layout.beacons.len();
+        for (i, lamp) in lamps.iter_mut().enumerate() {
+            let fire = i >= first && area.layout.lights.get(i - first).is_some_and(|l| l.is_fire());
+            let round = if i < first { 0.0 } else { (i - first) as f32 * 0.03 };
+            *lamp = if fire { 1.0 } else { between(hour, 18.1 + round, 7.0 + round, 0.05) };
+        }
+        Self { hour, sky, sun, luma, vesper, light, lux: sky.lux * shown, stars: between(hour, 17.9, 6.6, 2.4), lamps, turned, rush: false }
+    }
+
+    /// The sun itself, dimming as it goes under.
+    pub fn sun_disc(&self) -> f32 {
+        ((self.sun.y + 0.05) / 0.08).clamp(0.0, 1.0)
+    }
+
+    /// Whether creatures that keep to the dark are about, 0 to 1.
+    pub fn dark(&self) -> f32 {
+        between(self.hour, 18.6, 6.0, 0.7)
+    }
+}
+
+pub struct DayPlugin;
+
+impl Plugin for DayPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Clock>()
+            // The page says the hour before there is any world to say it to.
+            .add_systems(PreUpdate, (set_clock, run_clock.run_if(resource_exists::<CurrentArea>)).chain())
+            .add_systems(Update, paint_the_air.run_if(resource_exists::<Now>));
+    }
+}
+
+fn set_clock(mut asked: MessageReader<ToGame>, mut clock: ResMut<Clock>) {
+    for ask in asked.read() {
+        if let ToGame::Clock { hour, minutes } = ask {
+            if let Some(hour) = hour {
+                clock.towards = Some(hour.rem_euclid(24.0));
+            }
+            if let Some(minutes) = minutes {
+                clock.minutes = minutes.max(0.0);
+            }
+        }
+    }
+}
+
+fn run_clock(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut clock: ResMut<Clock>,
+    area: Res<CurrentArea>,
+    now: Option<Res<Now>>,
+    mut ui: MessageWriter<ToUi>,
+    mut told: Local<f32>,
+) {
+    if clock.minutes > 0.0 {
+        let hours = time.delta_secs() * 24.0 / (clock.minutes * 60.0);
+        clock.hour = (clock.hour + hours).rem_euclid(24.0);
+    }
+    if let Some(towards) = clock.towards {
+        // The sky sweeps round to where it was asked to be, the short way.
+        let gap = (towards - clock.hour + 36.0).rem_euclid(24.0) - 12.0;
+        let most = time.delta_secs() * if cfg!(feature = "autotest") { 1e6 } else { gap.abs() * 5.0 + 0.6 };
+        clock.hour = (clock.hour + gap.clamp(-most, most)).rem_euclid(24.0);
+        if gap.abs() <= most {
+            clock.hour = towards;
+            clock.towards = None;
+        }
+    }
+    let t = time.elapsed_secs();
+    let stale = now.as_ref().is_none_or(|n| {
+        let gap = ((n.hour - clock.hour + 36.0).rem_euclid(24.0) - 12.0).abs();
+        gap > 0.0 && (clock.towards.is_some() || gap > 24.0 * STEP / (clock.minutes.max(0.01) * 60.0) || clock.minutes == 0.0)
+    }) || area.is_changed();
+    if stale {
+        let jump = now.is_none_or(|n| ((n.hour - clock.hour + 36.0).rem_euclid(24.0) - 12.0).abs() > 0.05);
+        commands.insert_resource(Now { rush: jump || clock.towards.is_some() || area.is_changed(), ..Now::at(clock.hour, &area) });
+    }
+    if (t - *told).abs() > 0.5 {
+        *told = t;
+        ui.write(ToUi::Clock { hour: clock.hour });
+    }
+}
+
+/// Real seconds in which every surface hears the new hour once, on the usual day.
+const ROUND: f32 = 1.5;
+
+/// Tell the sky, the sea and every surface the hour. Telling a surface is dear
+/// and there are dozens, so they take turns; one step of the clock is too
+/// small to see. When somebody turns the clock, all of them hear it at once.
+fn paint_the_air(
+    now: Res<Now>,
+    time: Res<Time>,
+    clock: Res<Clock>,
+    area: Res<CurrentArea>,
+    state: Res<State<AppState>>,
+    mut painted: ResMut<Assets<Painted>>,
+    mut seas: ResMut<Assets<OceanMaterial>>,
+    mut skies: ResMut<Assets<SkyMaterial>>,
+    mut waiting: Local<Vec<AssetId<Painted>>>,
+    mut owed: Local<f32>,
+) {
+    let all = (now.is_changed() && now.rush) || state.is_changed();
+    if !now.is_changed() && !all && waiting.is_empty() {
+        return;
+    }
+    let fresh = Air::at(&area, &now);
+    if now.is_changed() || all {
+        for (_, sea) in seas.iter_mut() {
+            sea.air.turn_to(&fresh);
+            sea.set_vesper(now.vesper);
+        }
+        skies.iter_mut().for_each(|(_, m)| m.air.turn_to(&fresh));
+    }
+    if all {
+        waiting.clear();
+        painted.iter_mut().for_each(|(_, m)| m.extension.air.turn_to(&fresh));
+        return;
+    }
+    if waiting.is_empty() {
+        *waiting = painted.ids().collect();
+        *owed = 0.0;
+    }
+    let round = ROUND * (clock.minutes / MINUTES).clamp(0.1, 4.0);
+    *owed += painted.len() as f32 * time.delta_secs() / round;
+    while *owed >= 1.0 {
+        *owed -= 1.0;
+        let Some(next) = waiting.pop() else { break };
+        if let Some(mut m) = painted.get_mut(next) {
+            m.extension.air.turn_to(&fresh);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::between;
+
+    #[test]
+    fn between_runs_past_midnight() {
+        assert_eq!(between(12.0, 19.0, 6.0, 1.0), 0.0);
+        assert_eq!(between(23.0, 19.0, 6.0, 1.0), 1.0);
+        assert_eq!(between(2.0, 19.0, 6.0, 1.0), 1.0);
+        assert_eq!(between(12.0, 7.0, 18.0, 1.0), 1.0);
+        assert_eq!(between(3.0, 7.0, 18.0, 1.0), 0.0);
+    }
+}
