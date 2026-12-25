@@ -19,18 +19,18 @@ Do these in order, before you change anything.
    If that name is already under "Doing now" and it is not you, add a number:
    `claude-2`. Every `scripts/board` command that changes something ends in
    `--as yourname`; without it, it is refused.
-3. **Find your folder.** `git worktree list` shows them all.
-   - Nobody under "Doing now": use `/home/kora/mindtide-dev`. Bring it up to date
+3. **Take a task:** `scripts/board start 7 --as yourname`, or
+   `scripts/board start "words" --as yourname` if the owner asked for something not
+   listed. If it is refused, somebody was first: choose another. What the owner
+   asks you for goes before the list.
+4. **Find your folder,** after taking the task, not before. Read the board again.
+   - Nobody but you under "Doing now": use `/home/kora/mindtide-dev`. Bring it up to date
      with `git merge --ff-only main`. If `git status` shows changes that are not
      yours, leave them alone and take a folder of your own.
-   - Somebody is: `scripts/mt workspace yourname` makes
+   - Somebody else is: `scripts/mt workspace yourname` makes
      `/home/kora/mindtide-work/yourname`, on your own branch, starting from what is
      live. `cd` there and work only there. A folder is its namesake's, even if the
      board does not mention it.
-4. **Take a task:** `scripts/board start 7 --as yourname`, or
-   `scripts/board start "words" --as yourname` if
-   the owner asked for something not listed. If it is refused, somebody was
-   first: choose another. What the owner asks you for goes before the list.
 
 ## While you work
 
