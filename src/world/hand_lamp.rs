@@ -199,12 +199,12 @@ fn follow(
     }
 }
 
-/// Directions tried in a frame: a whole look round takes 24 frames.
-const FEELS: usize = 384;
+/// Directions tried in a frame: a whole look round takes 48 frames.
+const FEELS: usize = 192;
 /// Metres that a full 16 bits of the map stand for: `FARTHEST` in reach.py.
 const FARTHEST: f32 = 40.0;
 /// Seconds between looks round while it stands still, in case things moved.
-const LOOKS_EVERY: f32 = 1.5;
+const LOOKS_EVERY: f32 = 8.0;
 /// It still knows its surroundings this far from where it last looked.
 const SAME_PLACE: f32 = 0.05;
 /// Beyond this from the eye nobody can tell.

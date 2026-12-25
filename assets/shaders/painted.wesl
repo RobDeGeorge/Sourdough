@@ -334,31 +334,47 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
         let q2 = select(vec2<f32>(p.z - p.x * 0.6, p.y * 1.4 - p.x * 0.3), vec2<f32>(p.z * 0.8 - p.x * 0.6, p.x * 0.8 + p.z * 0.6), top);
         let mid_far = 1.0 - smoothstep(18.0, 45.0, dist);
         let lumps = noise2(q * 1.9) * 0.5 + noise2(q2 * 3.7) * 0.3;
-        let grit = noise2(q * 14.0) + noise2(q2 * 23.0) * 0.6;
+        let grit = noise2(vec2<f32>(q.x * 0.8 - q.y * 0.6, q.x * 0.6 + q.y * 0.8) * 14.0) + noise2(vec2<f32>(q2.x * 0.5 - q2.y * 0.87, q2.x * 0.87 + q2.y * 0.5) * 29.0) * 0.6;
         let closer_rock = 1.0 - smoothstep(2.5, 9.0, dist);
-        relief += rocky * mid_far * lumps * 0.05 + rocky * close * grit * 0.006;
+        relief += rocky * mid_far * lumps * 0.05 + rocky * close * grit * 0.0035;
         c *= 1.0 + rocky * (lumps * 0.20 * mid_far + grit * 0.10 * close);
         if closer_rock > 0.0 {
             // Within a few steps: crystals, pits, and hairlines that never opened.
             let speck = noise2(q * 52.0) + noise2(q2 * 91.0) * 0.7;
-            let pit = smoothstep(0.45, 0.8, noise2(q2 * 31.0 + 5.0));
+            // Turned against the first slice, or both would line up in dashes.
+            let q3 = vec2<f32>(q2.x * 0.8 - q2.y * 0.6, q2.x * 0.6 + q2.y * 0.8);
+            let pit = smoothstep(0.62, 0.95, noise2(q3 * 27.0 + 5.0) + noise2(q3 * 61.0) * 0.35);
             let w = q * 1.7 + vec2<f32>(noise2(q * 3.1), noise2(q2 * 3.7)) * 0.38;
             let hair = (1.0 - smoothstep(0.006, 0.030, walls2(w))) * smoothstep(-0.05, 0.35, noise2(q * 1.1 + 7.0));
             c *= 1.0 + rocky * closer_rock * (speck * 0.13 - pit * 0.22 - hair * 0.42);
-            relief += rocky * closer_rock * (speck * 0.0007 - pit * 0.0025 - hair * 0.004);
+            relief += rocky * closer_rock * (speck * 0.0006 - pit * 0.0018 - hair * 0.0015);
         }
         if surface.kind.x == 1.0 {
-            // A cliff is a stack of beds, each split into blocks.
-            let b = blocks(p, facet, lumps * 0.05 + noise2(q * 6.0) * 0.012);
             let face = rocky * (1.0 - smoothstep(0.62, 0.85, facet.y));
-            c *= 1.0 + face * ((b.y - 0.5) * mix(0.42, 0.14, smoothstep(14.0, 45.0, dist)) - b.x * 0.62 * (1.0 - smoothstep(30.0, 70.0, dist)));
+            // Edges are chipped, coarse and fine.
+            let chips = lumps * 0.05 + noise2(q * 7.0) * 0.018 + noise2(q2 * 19.0) * 0.009 * close;
+            let b = strata(p, facet, chips);
+            let still = 1.0 - smoothstep(35.0, 80.0, dist);
+            // Hard beds are pale and warm; soft ones between are dark, and split fine.
+            let hard = smoothstep(0.25, 0.70, b.out);
+            let leaves = noise2(vec2<f32>((p.y + p.x * 0.07 - p.z * 0.05 + chips) * 38.0, dot(p.xz, vec2<f32>(0.8, 0.6)) * 1.3));
+            var bedded = mix(vec3<f32>(0.120, 0.104, 0.098), vec3<f32>(0.305, 0.248, 0.180), hard) * (0.72 + 0.56 * b.own);
+            bedded *= 1.0 + leaves * (1.0 - hard) * 0.45 * mid_far;
+            bedded *= 1.0 + lumps * 0.30 + grit * 0.16 * close;
+            // Iron weeps out of some beds, and rain draws it down.
+            let weep = smoothstep(0.05, 0.55, noise2(vec2<f32>(dot(p.xz, vec2<f32>(0.8, 0.6)) * 1.9 + noise2(q * 2.0) * 0.3, p.y * 0.45)) + noise2(q * 3.1) * 0.25);
+            bedded = mix(bedded, vec3<f32>(0.215, 0.118, 0.062), weep * 0.45 * (0.4 + 0.6 * hard));
+            // The oldest faces have gone grey.
+            bedded = mix(bedded, vec3<f32>(0.190, 0.185, 0.182) * (0.8 + 0.4 * b.own), smoothstep(-0.1, 0.45, noise2(q * 0.55 + 19.0)) * 0.55);
+            c = mix(c, bedded, face * 0.88);
+            c *= 1.0 + face * still * (b.light * 0.9 - b.dark * 0.78);
             // From far off the joints are gone, but the beds still show as bands.
             let band = noise2(vec2<f32>((p.y + p.x * 0.07 - p.z * 0.05 + noise2(p.xz * 0.13) * 0.45) * 1.9, p.x * 0.02 + p.z * 0.03));
             c *= 1.0 + face * smoothstep(12.0, 45.0, dist) * band * 0.75;
-            relief -= face * mid_far * b.x * 0.05;
             // Each block leans its own way. As a step in height it would draw
             // a dotted line wherever two blocks meet without a gap.
-            lean = face * mid_far * (vec3<f32>(b.y, b.z, fract(b.y * 7.3 + b.z)) - 0.5) * vec3<f32>(0.34, 0.42, 0.34);
+            lean = face * still * (vec3<f32>(b.own, fract(b.own * 13.1), fract(b.own * 7.3)) - 0.5) * vec3<f32>(0.42, 0.22, 0.42);
+            lean.y += face * still * b.lean;
         }
         // Lichen and salt in pale blots.
         let blot = smoothstep(0.32, 0.5, noise2(q * 2.7 + 40.0)) * smoothstep(0.2, 0.8, facet.y + 0.3);
@@ -428,6 +444,64 @@ fn blocks(p: vec3<f32>, facet: vec3<f32>, ragged: f32) -> vec3<f32> {
     let gap = min(min(fy, 1.0 - fy) * 0.40 + shut_y, min(fx, 1.0 - fx) * 1.15 + shut_x);
     let own2 = hash2(vec2<f32>(col * 2.3 + 5.1, row * 1.3 + 7.7));
     return vec3<f32>(1.0 - smoothstep(0.004, 0.05 + 0.03 * own, gap), own, own2);
+}
+
+struct Strata {
+    dark: f32,  // in a crack, or under the ledge above
+    light: f32, // along the worn lip of a ledge
+    own: f32,   // this block's own luck
+    out: f32,   // how far its bed stands out: hard beds do, soft ones wear back
+    lean: f32,  // lip turned up, underside turned down
+}
+
+// How far out the block of bed `row` at this spot stands. Joints are upright
+// planes in two directions, so blocks are solid and have no seams.
+fn stands_out(q: vec2<f32>, row: f32) -> vec3<f32> {
+    let wide = 0.30 + 0.95 * hash2(vec2<f32>(row, 5.1));
+    let a = q / wide + vec2<f32>(hash2(vec2<f32>(row, 1.7)), hash2(vec2<f32>(row, 8.3))) * 9.0;
+    let cell = floor(a);
+    let own = hash2(vec2<f32>(row * 1.7 + cell.y * 5.3 + 0.3, cell.x * 3.1 + 0.9));
+    let bed = hash2(vec2<f32>(row * 2.3, 11.3));
+    return vec3<f32>(0.62 * bed + 0.38 * own, own, wide);
+}
+
+// A cliff worn by weather, as at reference/cliff/03.jpg: thin beds of uneven
+// thickness, hard ones standing out over soft ones, broken into blocks.
+fn strata(p: vec3<f32>, facet: vec3<f32>, ragged: f32) -> Strata {
+    let high = 0.20;
+    let y0 = (p.y + p.x * 0.07 - p.z * 0.05 + noise2(p.xz * 0.13) * 0.45 + ragged) / high;
+    let y = y0 + 0.34 * sin(y0 * 2.1) + 0.24 * sin(y0 * 0.73 + 2.0);
+    // Metres to the bed above and the one below.
+    let metre = high / max(1.0 + 0.714 * cos(y0 * 2.1) + 0.175 * cos(y0 * 0.73 + 2.0), 0.22);
+    let row = floor(y);
+    let up = (1.0 - fract(y)) * metre;
+    let down = fract(y) * metre;
+    let q = vec2<f32>(dot(p.xz, vec2<f32>(0.8, 0.6)), dot(p.xz, vec2<f32>(-0.6, 0.8))) + ragged * 1.6;
+    let here = stands_out(q, row);
+    let above = stands_out(q, row + 1.0).x;
+    let below = stands_out(q, row - 1.0).x;
+    let over = max(above - here.x, 0.0);
+    let lip = max(here.x - above, 0.0);
+    let under = max(here.x - below, 0.0);
+
+    // Joints, where the face crosses them and they have opened.
+    let a = q / here.z + vec2<f32>(hash2(vec2<f32>(row, 1.7)), hash2(vec2<f32>(row, 8.3))) * 9.0;
+    let nearest = floor(a + 0.5);
+    let off = abs(a - nearest) * here.z;
+    let side = normalize(facet.xz + vec2<f32>(0.0001, 0.0));
+    let crosses = smoothstep(vec2<f32>(0.45), vec2<f32>(0.75), abs(vec2<f32>(dot(side, vec2<f32>(-0.6, 0.8)), dot(side, vec2<f32>(0.8, 0.6)))));
+    let luck = vec2<f32>(hash2(vec2<f32>(nearest.x * 1.9 + 4.0, row * 2.7)), hash2(vec2<f32>(nearest.y * 2.7 + 9.0, row * 1.9)));
+    let gap = (1.0 - smoothstep(vec2<f32>(0.003), vec2<f32>(0.010) + 0.030 * luck, off)) * crosses * smoothstep(vec2<f32>(0.25), vec2<f32>(0.60), luck);
+
+    let parting = (1.0 - smoothstep(0.002, 0.014, up)) * 0.45;
+    let shade = over * 2.1 * exp(-up / (0.022 + 0.15 * over));
+    return Strata(
+        clamp(max(shade, max(parting, max(gap.x, gap.y) * 0.85)), 0.0, 1.0),
+        lip * exp(-up / 0.030),
+        here.y,
+        here.x,
+        1.5 * lip * exp(-up / 0.045) - 1.2 * under * exp(-down / 0.040),
+    );
 }
 
 // Which way the flat triangle under this pixel faces.
