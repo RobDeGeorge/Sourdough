@@ -100,7 +100,7 @@ def sea_mesh(name, land, keep=None):
 
 
 def woods_mesh(name, spots):
-    """Far trees: a leaning trunk and three lumps of crown each, seen through haze."""
+    """Far trees: a leaning trunk and a ragged crown each, seen through haze."""
     bm = bmesh.new()
     bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.0)
     ball = np.array([v.co for v in bm.verts])
@@ -111,11 +111,11 @@ def woods_mesh(name, spots):
     rng = np.random.default_rng(3)
     for x, y, z, tall, luck in spots:
         lean = 0.10 + 0.16 * luck
-        for i in range(3):
-            at = np.array([x + tall * (lean + rng.uniform(-0.20, 0.24)), y + tall * rng.uniform(-0.2, 0.2), z + tall * (0.66 + 0.13 * i)])
-            r = tall * rng.uniform(0.20, 0.30) * (1.1 - 0.14 * i)
-            P.append(at + ball * (r, r, r * 0.46) * rng.uniform(0.62, 1.30, (12, 1)))
-            C.append(dark + (light - dark) * np.clip(0.25 + ball[:, 2:] * 0.40 + 0.16 * i + (luck - 0.5) * 0.2, 0, 1))
+        for i in range(5):
+            at = np.array([x + tall * (lean + rng.uniform(-0.24, 0.28) * (1.1 - 0.16 * i)), y + tall * rng.uniform(-0.25, 0.25) * (1.1 - 0.16 * i), z + tall * (0.62 + 0.085 * i)])
+            r = tall * rng.uniform(0.13, 0.22) * (1.1 - 0.08 * i)
+            P.append(at + ball * (r, r, r * 0.62) * rng.uniform(0.45, 1.45, (12, 1)))
+            C.append(dark + (light - dark) * np.clip(0.25 + ball[:, 2:] * 0.40 + 0.09 * i + (luck - 0.5) * 0.2, 0, 1))
             F.append(faces + total)
             total += 12
         w = tall * 0.028

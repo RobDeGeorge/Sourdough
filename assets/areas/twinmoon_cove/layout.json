@@ -210,7 +210,7 @@
    "name": "path_lantern_6",
    "pos": [
     8.7797,
-    6.5482,
+    6.5393,
     11.9917
    ],
    "color": [
@@ -351,6 +351,12 @@
    "radius": 0.3,
    "height": 1.7
   },
+  "Mara_Head": {
+   "shape": "none"
+  },
+  "Mara_Lids": {
+   "shape": "none"
+  },
   "Prop_crate1_0": {
    "shape": "loose",
    "density": 190.0
@@ -394,12 +400,6 @@
   "Prop_crate2_10": {
    "shape": "loose",
    "density": 190.0
-  },
-  "Mara_Head": {
-   "shape": "none"
-  },
-  "Mara_Lids": {
-   "shape": "none"
   },
   "Ground_Far": {
    "shape": "none"

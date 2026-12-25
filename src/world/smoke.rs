@@ -1,6 +1,7 @@
 //! Smoke and sparks. Hot air rises, cools and spreads, and the wind has its
 //! way with it. Everything airborne is one mesh, rebuilt each frame.
 
+use avian3d::prelude::*;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;
@@ -64,6 +65,7 @@ struct Airborne {
     fires: Vec<Fire>,
     mesh: Handle<Mesh>,
     count: u32,
+    frame: u32,
     sky: Vec3,
     floor: f32,
 }
@@ -77,7 +79,7 @@ impl Plugin for SmokePlugin {
         app.init_resource::<Airborne>()
             .add_plugins(MaterialPlugin::<SmokeMaterial>::default())
             .add_systems(OnEnter(AppState::Building), clear_air)
-            .add_systems(Update, (splash, drift, draw).chain());
+            .add_systems(Update, (splash, drift, deflect, draw).chain());
     }
 }
 
@@ -201,6 +203,30 @@ fn drift(time: Res<Time>, mut air: ResMut<Airborne>) {
     air.bits.retain(|b| b.age < b.life && (b.kind != Kind::Drop || b.pos.y > floor - 0.02 || b.vel.y > 0.0));
     let extra = air.bits.len().saturating_sub(MOST);
     air.bits.drain(..extra);
+}
+
+/// Smoke goes round walls and under eaves. Each puff looks every third frame.
+fn deflect(mut air: ResMut<Airborne>, space: SpatialQuery) {
+    air.frame = air.frame.wrapping_add(1);
+    let turn = air.frame % 3;
+    let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
+    for b in &mut air.bits {
+        if b.kind != Kind::Smoke || b.seed % 3 != turn || b.age < 0.4 {
+            continue;
+        }
+        let Some(near) = space.project_point(b.pos, false, &filter) else { continue };
+        // The ragged edge may touch; the thick of it may not.
+        let room = (b.size * 0.65).min(0.8);
+        let away = b.pos - near.point;
+        let gap = if near.is_inside { -away.length() } else { away.length() };
+        if gap >= room {
+            continue;
+        }
+        let out = if near.is_inside { -away } else { away }.normalize_or(Vec3::Y);
+        b.pos += out * (room - gap).min(0.12);
+        let into = b.vel.dot(out).min(0.0);
+        b.vel -= out * into;
+    }
 }
 
 fn draw(

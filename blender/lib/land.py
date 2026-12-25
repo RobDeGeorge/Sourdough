@@ -170,7 +170,10 @@ class Land:
                 water = water * 0.965
                 px, py = nx, ny
         # One soft pass: droplets leave single-point pits.
-        self.z = mix(z, _blur(z, 1), 0.5)
+        z = mix(z, _blur(z, 1), 0.5)
+        # Rain runs off bare rock; left to it, a cliff folds up like a curtain.
+        steep = _blur(smooth(0.7, 1.3, self.slope()), 2)
+        self.z = mix(z, self.z, steep * 0.85)
 
     def level(self, at, radius, height=None, soft=3.0):
         """Flat ground to build on."""

@@ -159,7 +159,7 @@ def pine(name, rng):
         r = rng.uniform(0.42, 0.70)
         c = tip + Vector((0, 0, r * 0.12))
         roof = (tip.z - low) / max(high - low, 0.1)  # the top of the crown sees the sky
-        core = bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.0)["verts"]
+        core = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)["verts"]
         for v in core:
             d = v.co.copy()
             v.co = c + Vector((d.x * 1.15, d.y * 1.15, d.z * 0.55 if d.z > 0 else d.z * 0.30)) * r * (0.35 + 0.17 * noise.noise(d * 2 + c))
