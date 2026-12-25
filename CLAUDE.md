@@ -1,5 +1,7 @@
 # Mindtide
 
+**Start with `BOARD.md`: where the last session left off.**
+
 A world to walk around in: Rust and Bevy 0.20, Avian physics, scenes from
 Blender. It runs in the browser; a desktop build exists for testing. For now
 it is a sandbox: no quests, combat, inventory or multiplayer.
@@ -89,9 +91,19 @@ area and drives the web build in a real browser. Look at the pictures in
 - After changing anything built in Blender, run `blender/props.py` on the area: it redoes wood grain and baked shade.
 - Build new things from photographs in `reference/`, by our own hand: `docs/art.md`, `docs/things.md`. No more downloaded models.
 
-## Next
+## The board
 
-Phase 4: load areas as you walk, distant detail, compressed downloads.
-Phase 5: `look` reloading while you play.
+`BOARD.md` says where the work stands, what is next and what the owner has
+decided. Read it first. Keep it true as you go, not at the end, because a
+session can stop at any moment:
+
+- Starting something: put it under "Doing now", with what is left to do.
+- Every step that works, and before every long check: update "Where I left off".
+- The owner asks for or decides something: write it down before starting on it.
+- Finished and live: move it to "Done", one dated line. Drop old lines when it passes twenty.
+
+Commit it with the work it describes. It shows at http://192.168.0.165:8800/board,
+read straight from this folder, so it needs no deploy. Write it in plain words:
+the owner reads it too.
+
 Known blemishes are in `docs/blemishes.md`.
-The desktop version is on hold; only the tests use that build.
