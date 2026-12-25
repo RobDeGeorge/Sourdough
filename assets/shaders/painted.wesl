@@ -262,7 +262,11 @@ fn bumped(n: vec3<f32>, p: vec3<f32>, h: f32) -> vec3<f32> {
     let slope = sign(det) * (dpdx(h) * rx + dpdy(h) * ry);
     // Edge-on or tiny surfaces have no usable slope; dividing by it makes one
     // bad pixel, which bloom then spreads over the whole view.
-    let tilted = abs(det) * n - slope;
+    // Along the edges of triangles seen nearly edge-on the estimate runs wild
+    // and draws dotted lines, so cap it, and drop bumps finer than a pixel.
+    let step = max(length(px), length(py));
+    let steepest = 0.75 * abs(det) * (1.0 - smoothstep(0.05, 0.30, step));
+    let tilted = abs(det) * n - slope * min(1.0, steepest / max(length(slope), 1e-12));
     let size = length(tilted);
     if !(size > 1e-12) { return n; }
     return tilted / size;

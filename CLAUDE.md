@@ -36,7 +36,8 @@ area and drives the web build in a real browser. Look at the pictures in
 | `src/world/loose.rs` | things to push, carry, throw and float; the moored boat |
 | `src/world/stones.rs`, `footprints.rs` | things the player does to the place |
 | `src/world/hearing.rs` | what can be heard here; `web/sound.js` makes the sounds |
-| `src/world/people.rs` | breathing, blinking, looking at you |
+| `src/world/people.rs`, `birds.rs` | people breathing, blinking, looking at you; gulls |
+| `src/world/hanging.rs` | lanterns that swing in the wind |
 | `src/world/` | also scene, collision, lights, sky, grass |
 | `src/player/input.rs` | keys and mouse into `PlayerIntent` |
 | `src/player/motion.rs` | how a body moves through solid things, with tests |
@@ -61,6 +62,7 @@ area and drives the web build in a real browser. Look at the pictures in
 - Sky and glow meshes need `NotShadowCaster`, or they put the world in shadow.
 - The browser is WebGL2: one directional light, one shadow cascade, no compute.
   Extra lights vanish with only a warning. See `FULL_LIGHTING` in `lights.rs`.
+- The page draws less sharply when frames run late (`--sharp` in `web/index.html`; `?sharp=0.6` sets it by hand).
 - The browser has room for 17 lights in view: see `light_grid` in `camera.rs`.
 - Changed where you can walk? Add or update a leg in `tests/routes/`.
 - `blender/areas/<id>.blend` is the master for an area. Edit it by hand, then

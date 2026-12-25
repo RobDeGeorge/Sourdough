@@ -48,3 +48,9 @@ fire; the first one casts shadows from what stands within 9 m, and only while
 somebody is near, because that is the costliest light there is. Lamp colours
 are set in Blender; `window_light` and `lamp_glow` in an area's `look` set how
 strong windows and halos are.
+
+## Gulls
+
+`gulls` in an area's `area.json`: how many, what they circle over, and rough
+places to perch (they stand on whatever is just below). Their shape is a table
+of rings in `src/world/birds.rs`; there is no Blender file.

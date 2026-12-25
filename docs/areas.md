@@ -69,3 +69,5 @@ its Blender colours and gets our light. See `src/world/painted.rs`.
 | `PBR_DockPlanks`, `PBR_DarkTimber` | weathered boards, grain from `blender/props.py` |
 | `Bark` | plated bark |
 | `Emissive_WindowInterior` | a lamplit room seen through the pane. Each pane also lights the ground outside, by itself; the six largest count |
+
+`gulls` in `area.json` gives the area birds: see `things.md`.
