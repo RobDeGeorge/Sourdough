@@ -14,6 +14,8 @@ struct Air {
     lamp_colors: array<vec4<f32>, 16>, // w: 0 if unused, else 1 + how unsteady its flame is
     windows: array<vec4<f32>, 6>,      // the middle, w half the width
     window_faces: array<vec4<f32>, 6>, // xz out of the room, y half the height, w brightness
+    screens: array<vec4<f32>, 4>,      // what stands in that light: the middle, w reach sideways
+    screens_tall: vec4<f32>,           // the reach upwards of each, 0 if unused
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> air: Air;
@@ -112,8 +114,28 @@ const WINDOW_TINT: vec3<f32> = vec3<f32>(1.0, 0.60, 0.26);
 const ROOM_DEEP: f32 = 1.0;
 const ROOM_HIGH: f32 = 0.55;
 
+fn screened(lamp: vec3<f32>, p: vec3<f32>) -> f32 {
+    var lit = 1.0;
+    for (var i = 0; i < 4; i++) {
+        let tall = air.screens_tall[i];
+        if tall == 0.0 { break; }
+        let s = air.screens[i];
+        // Where it is a ball of radius 1, how close does the light pass?
+        let size = 1.0 / vec3<f32>(s.w, tall, s.w);
+        let from_ball = (lamp - s.xyz) * size;
+        let line = (p - lamp) * size;
+        let t = clamp(-dot(from_ball, line) / max(dot(line, line), 1e-4), 0.0, 1.0);
+        let gap = length(from_ball + line * t);
+        // Softer the further the shadow falls, and nothing shades itself.
+        let soft = 0.06 + 0.35 * (1.0 - t);
+        let own = smoothstep(1.05, 1.5, length((p - s.xyz) * size));
+        lit *= 1.0 - (1.0 - smoothstep(1.0 - soft, 1.0 + soft, gap)) * own;
+    }
+    return lit;
+}
+
 // Lamplight falling out of windows on to a surface, with the shadow of the
-// glazing bars in it. Nothing outside blocks it.
+// glazing bars, and of whatever `window_screens` in area.json lists.
 fn window_light(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     var sum = 0.0;
     for (var i = 0; i < 6; i++) {
@@ -140,7 +162,8 @@ fn window_light(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
             lit = smoothstep(1.0 + blur.x, 1.0 - blur.x, length(at));
         }
         let d2 = dot(to, to);
-        sum += lit * face.w * max(dot(n, -to), 0.0) / (d2 * sqrt(d2));
+        if lit <= 0.0 { continue; }
+        sum += lit * screened(lamp, p) * face.w * max(dot(n, -to), 0.0) / (d2 * sqrt(d2));
     }
     return WINDOW_TINT * sum;
 }

@@ -22,6 +22,10 @@ pub struct Air {
     pub windows: [Vec4; MAX_WINDOWS],
     /// x and z point out of the room, y is half the height, w brightness.
     pub window_faces: [Vec4; MAX_WINDOWS],
+    /// What stands in their light: the middle, then its reach sideways.
+    pub screens: [Vec4; 4],
+    /// The reach upwards of each; 0 if unused.
+    pub screens_tall: Vec4,
 }
 
 /// How bright an unsteady flame is at a moment, around 1. `unsteady` in
@@ -53,6 +57,12 @@ impl Air {
             windows[i] = Vec3::from(w.pos).extend(w.size[0] * 0.5);
             window_faces[i] = Vec4::new(w.out[0], w.size[1] * 0.5, w.out[2], look.window_light);
         }
+        let mut screens = [Vec4::ZERO; 4];
+        let mut screens_tall = Vec4::ZERO;
+        for (i, [x, y, z, wide, tall]) in area.def.window_screens.iter().take(4).enumerate() {
+            screens[i] = Vec4::new(*x, *y, *z, *wide);
+            screens_tall[i] = *tall;
+        }
         Self {
             sky: [look.horizon, look.low_sky, look.mid_sky, look.zenith, look.sunset].map(rgb),
             moon: Vec3::from(area.def.moons.luma_dir).normalize_or(Vec3::Y).extend(0.0),
@@ -63,6 +73,8 @@ impl Air {
             lamp_colors,
             windows,
             window_faces,
+            screens,
+            screens_tall,
         }
     }
 }

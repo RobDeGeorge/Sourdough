@@ -31,6 +31,10 @@ pub struct AreaDef {
     pub gulls: Option<GullsDef>,
     #[serde(default)]
     pub fireflies: Option<FirefliesDef>,
+    /// Whatever stands in the light of a window: middle, then how far it
+    /// reaches sideways and up. At most four; each shades like an egg.
+    #[serde(default)]
+    pub window_screens: Vec<[f32; 5]>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

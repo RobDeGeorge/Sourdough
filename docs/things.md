@@ -50,6 +50,10 @@ somebody is near, because that is the costliest light there is. Lamp colours
 are set in Blender; `window_light` and `lamp_glow` in an area's `look` set how
 strong windows and halos are.
 
+Window light has no shadow map. `window_screens` in `area.json` lists what stands
+in it, as eggs: middle x, y, z, then reach sideways and up. Move Mara or the porch
+table and these must move too.
+
 ## Gulls
 
 `gulls` in an area's `area.json`: how many, what they circle over, and rough
