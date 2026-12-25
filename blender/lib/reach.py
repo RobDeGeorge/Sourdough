@@ -36,7 +36,7 @@ def solid_shapes(meshes, lamps):
     graph = bpy.context.evaluated_depsgraph_get()
     points, faces = [], []
     for o in meshes:
-        if o.get("solid") in ("loose", "boat") or "antern_" in o.name + "_" and max(o.dimensions) < 1.5 or o.name.startswith(("Sea", "Woods_Far", "Fire_")):
+        if o.get("solid") in ("loose", "boat") or "antern_" in o.name + "_" and max(o.dimensions) < 1.5 or o.name.startswith(("Sea", "Woods_Far", "Fire_Logs", "Fire_Coals")):
             continue
         box = [o.matrix_world @ Vector(c) for c in o.bound_box]
         lo, hi = (Vector([f(c[i] for c in box) for i in range(3)]) for f in (min, max))

@@ -111,6 +111,15 @@ struct View {
     /// Dusk if left out.
     #[serde(default)]
     hour: Option<f32>,
+    /// Put the hand lantern down here first. It stays for the views after.
+    #[serde(default)]
+    lantern: Option<[f32; 3]>,
+    /// Carry it instead.
+    #[serde(default)]
+    held: bool,
+    /// How much detail a slow computer has given up: `Ease`.
+    #[serde(default)]
+    ease: u8,
 }
 
 #[derive(Resource)]
@@ -126,6 +135,8 @@ fn take_photos(
     mut photos: ResMut<Photos>,
     mut settled: Local<u32>,
     mut requests: MessageWriter<crate::messages::ToGame>,
+    mut hands: ResMut<crate::world::loose::Hands>,
+    mut lanterns: Query<(Entity, &mut Transform, &mut avian3d::prelude::LinearVelocity), With<crate::world::hand_lamp::HandLamp>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     // Pictures are only fair once everything has arrived.
@@ -142,6 +153,14 @@ fn take_photos(
     if step == 0 {
         requests.write(crate::messages::ToGame::Teleport { pos: view.pos, target: view.target });
         requests.write(crate::messages::ToGame::Clock { hour: Some(view.hour.unwrap_or(19.0)), minutes: None });
+        requests.write(crate::messages::ToGame::Ease { level: view.ease });
+        if let Some((lantern, mut at, mut speed)) = lanterns.iter_mut().next() {
+            hands.0 = view.held.then_some(lantern);
+            if let Some(put) = view.lantern {
+                (at.translation, at.rotation, speed.0) = (put.into(), Quat::IDENTITY, Vec3::ZERO);
+                commands.entity(lantern).remove::<avian3d::prelude::Sleeping>();
+            }
+        }
     } else if step == PHOTO_FRAMES - 12 {
         let dir = std::env::var("MINDTIDE_SHOTS").unwrap_or_default();
         commands

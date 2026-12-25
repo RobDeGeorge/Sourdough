@@ -172,7 +172,7 @@ def read_lamps(out, meshes):
         l["fixed"] = not any((at - c).length < 0.7 for c in carried)
         l["swings"] = any((at - o.matrix_world.translation).length < 0.6 for o in meshes if o.get("hang"))
         fire = l["embers"] > 0
-        lamps.append((at + Vector((0, 0, 0.22 * fire)), 16.0, 0.9 if fire else 0.22) if l["fixed"] else None)
+        lamps.append((at + Vector((0, 0, 0.22 * fire)), 16.0, 0.22) if l["fixed"] else None)
     return lamps
 
 

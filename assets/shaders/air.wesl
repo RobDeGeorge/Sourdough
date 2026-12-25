@@ -6,7 +6,7 @@ import bevy_pbr::render::mesh_view_bindings::globals;
 
 struct Air {
     sky: array<vec4<f32>, 5>,  // horizon, low, middle, zenith, then the sunset glow
-    moon: vec4<f32>,           // xyz towards whichever lights the world, sun or moon
+    moon: vec4<f32>,           // xyz towards whichever lights the world, sun or moon; w 1 if the fire waits its turn for moving shadows
     moon_color: vec4<f32>,
     sun: vec4<f32>,            // xyz towards it, w how lopsided it makes the sky
     hour: vec4<f32>,           // x: the side the sun is on, 1 sea, -1 land; y brightness of the sea; z how far lamps are lit; w the sun's disc

@@ -132,7 +132,7 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/loose.rs` | things to push, carry, throw and float |
 | `src/world/boat.rs` | the boat you can row |
 | `src/world/burning.rs` | wood on the camp fire: catches, flares, crumbles |
-| `src/world/hand_lamp.rs` | the lantern you can carry |
+| `src/world/hand_lamp.rs` | the lantern you can carry; put down, it works out its own shadow map with rays |
 | `src/world/seats.rs` | places to sit |
 | `src/world/contact.rs` | shade where loose things touch the ground |
 | `src/world/stones.rs`, `footprints.rs` | things the player does to the place |

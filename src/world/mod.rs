@@ -14,7 +14,7 @@ mod grass;
 mod herbs;
 mod hearing;
 mod lights;
-mod loose;
+pub mod loose;
 mod merge;
 mod painted;
 mod birds;

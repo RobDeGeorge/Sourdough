@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::ShaderType;
 
 use super::day::Now;
-use crate::area::CurrentArea;
+use crate::area::{CurrentArea, LightDef};
 
 pub const MAX_LAMPS: usize = 16;
 /// Lumens from a point, to brightness one way.
@@ -16,6 +16,7 @@ pub const MAX_WINDOWS: usize = 6;
 pub struct Air {
     pub sky: [Vec4; 5],
     /// Towards the sun, or by night the bigger moon: whichever lights the world.
+    /// Then 1 if the big fire is lit by its ready-made shadows even close by.
     pub moon: Vec4,
     /// Its colour, then how much frost lies about.
     pub moon_color: Vec4,
@@ -52,13 +53,20 @@ pub fn unsteady(lamp: usize, amount: f32, t: f32) -> f32 {
 impl Air {
     /// The hour changes and everything in it, except lamps somebody carries.
     pub fn turn_to(&mut self, now: &Air) {
-        let own = (self.lamps, self.lamp_lights);
+        let own = (self.lamps, self.lamp_lights, self.moon.w);
         *self = *now;
         for i in 0..MAX_LAMPS {
             if now.lamp_lights[i].w == 0.0 {
                 self.lamps[i] = own.0[i];
+                self.lamp_lights[i] = own.1[i];
             }
         }
+        self.moon.w = own.2;
+    }
+
+    /// What painted.wesl needs to light things by a lamp: `lamp_lights`.
+    pub fn gives(l: &LightDef) -> Vec4 {
+        (l.tint() * l.lumens() / LUMENS_ALL_ROUND).extend(l.range())
     }
 
     /// As it is at dusk. `day.rs` turns it to the right hour before it is seen.
@@ -87,7 +95,8 @@ impl Air {
                 continue;
             }
             let how = if area.layout.first_fire() == Some(i) { 200.0 } else if l.swings { 100.0 } else { 0.0 };
-            lamp_lights[first + i] = (l.tint() * now.lamps[first + i] * l.lumens() / LUMENS_ALL_ROUND).extend(l.range() + how);
+            let gives = Self::gives(l);
+            lamp_lights[first + i] = (gives.truncate() * now.lamps[first + i]).extend(gives.w + how);
         }
         // Indoors they light up a little before the lamps outside.
         let lit = now.lamps[first.min(MAX_LAMPS - 1)];

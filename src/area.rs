@@ -306,8 +306,8 @@ pub struct CurrentArea {
 }
 
 /// Directions to a side of one lamp's square, and squares to a row.
-const LAMP_SIDE: usize = 96;
-const LAMPS_WIDE: usize = 4;
+pub const LAMP_SIDE: usize = 96;
+pub const LAMPS_WIDE: usize = 4;
 
 fn lamp_map(reach: &str) -> Image {
     let bytes = unpack_base64(reach);
@@ -320,7 +320,8 @@ fn lamp_map(reach: &str) -> Image {
         dots[at..at + row].copy_from_slice(line);
     }
     let size = Extent3d { width: side as u32, height: side as u32, depth_or_array_layers: 1 };
-    Image::new(size, TextureDimension::D2, dots, TextureFormat::Rg8Unorm, RenderAssetUsages::RENDER_WORLD)
+    // Kept in memory too: `hand_lamp.rs` writes the square of a lamp that moved.
+    Image::new(size, TextureDimension::D2, dots, TextureFormat::Rg8Unorm, RenderAssetUsages::all())
 }
 
 fn unpack_base64(text: &str) -> Vec<u8> {

@@ -1,6 +1,11 @@
 //! Lanterns to carry. A loose object whose name starts with `Prop_lantern`,
 //! with a light tagged beside its wick in Blender, takes that light and its
 //! flame with it. The sea puts it out; any other flame lights it again.
+//!
+//! Its shadows come one of two ways. In the hand they are worked out afresh
+//! every frame, which the browser can do for one lamp at a time. Left standing,
+//! it feels its way round with rays, a few each frame, and fills in its square
+//! of the map that `lamp_light` in painted.wesl reads, like the fixed lamps.
 
 use avian3d::prelude::*;
 use bevy::camera::primitives::Aabb;
@@ -13,14 +18,14 @@ use super::air::Air;
 use super::hanging::OfLamp;
 use super::merge::Together;
 use super::hearing::heard;
-use super::lights::LAMPLIT;
-use super::loose::Loose;
+use super::lights::{Flickers, LAMPLIT, Turn};
+use super::loose::{Hands, Loose};
 use super::painted::Painted;
 use super::sky::SkyMaterial;
 use super::water::{OceanMaterial, Sea};
-use crate::area::CurrentArea;
+use crate::area::{CurrentArea, LAMP_SIDE, LAMPS_WIDE};
 use crate::messages::ToUi;
-use crate::player::PlayerCamera;
+use crate::player::{Player, PlayerCamera};
 use crate::state::{AppState, Ease};
 
 /// How near a lit wick has to come to another flame to catch.
@@ -36,9 +41,36 @@ pub struct HandLamp {
     lamp: usize,
     strength: f32,
     pub lit: bool,
-    told: (Vec3, bool),
+    /// What painted.wesl should light things with when its map is used.
+    gives: Vec4,
+    from: From,
+    feeling: Feeling,
+    told: (Vec3, bool, bool),
     glass: Option<Handle<Painted>>,
     glow: LinearRgba,
+}
+
+/// Where its shadows come from.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum From {
+    /// Nowhere, so it shines through things. Only while nothing better is ready.
+    #[default]
+    Nowhere,
+    /// Drawn every frame.
+    Live,
+    /// Its own square of the lamp map.
+    Map,
+}
+
+/// How far it has got feeling its way round.
+#[derive(Default)]
+struct Feeling {
+    /// Two bytes for each direction, high one first, as in `Layout::reach`.
+    found: Vec<u8>,
+    began: Vec3,
+    wait: f32,
+    /// Where it stood for the map now in use.
+    knows: Option<Vec3>,
 }
 
 /// This light or flame goes where that lamp goes.
@@ -50,7 +82,14 @@ pub struct HandLampPlugin;
 impl Plugin for HandLampPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(AppState::Playing), take_up)
-            .add_systems(Update, (soak_and_catch, follow, cast, tell_the_air).chain().run_if(in_state(AppState::Playing)));
+            .add_systems(
+                Update,
+                (
+                    (soak_and_catch, feel_around, cast, follow).chain().before(Flickers),
+                    tell_the_air.after(Flickers),
+                )
+                    .run_if(in_state(AppState::Playing)),
+            );
     }
 }
 
@@ -101,7 +140,10 @@ fn take_up(
                 // A strong light on the ground, but no more haze than its fellows.
                 strength: light.watts / 300.0,
                 lit: true,
-                told: (Vec3::ZERO, true),
+                gives: Air::gives(light),
+                from: From::Nowhere,
+                feeling: Feeling::default(),
+                told: (Vec3::ZERO, true, false),
                 glass,
                 glow,
             },
@@ -146,41 +188,159 @@ fn soak_and_catch(
 
 fn follow(
     lamps: Query<(&HandLamp, &Transform), Without<RidesOn>>,
-    mut riders: Query<(&RidesOn, &mut Transform, &mut Visibility)>,
+    mut riders: Query<(&RidesOn, &mut Transform, &mut Visibility, Has<PointLight>)>,
 ) {
-    for (on, mut at, mut seen) in &mut riders {
+    for (on, mut at, mut seen, light) in &mut riders {
         let Ok((lamp, thing)) = lamps.get(on.0) else { continue };
         at.translation = thing.transform_point(lamp.wick);
-        seen.set_if_neq(if lamp.lit { Visibility::Inherited } else { Visibility::Hidden });
+        // Lit from its map, it needs no light of the engine's.
+        let shines = lamp.lit && !(light && lamp.from == From::Map);
+        seen.set_if_neq(if shines { Visibility::Inherited } else { Visibility::Hidden });
     }
 }
 
-/// The browser can shade one lamp at a time. The big fire comes first; away
-/// from it, the lantern throws the shadows of whatever stands round it.
+/// Directions tried in a frame: a whole look round takes 24 frames.
+const FEELS: usize = 384;
+/// Metres that a full 16 bits of the map stand for: `FARTHEST` in reach.py.
+const FARTHEST: f32 = 40.0;
+/// Seconds between looks round while it stands still, in case things moved.
+const LOOKS_EVERY: f32 = 1.5;
+/// It still knows its surroundings this far from where it last looked.
+const SAME_PLACE: f32 = 0.05;
+/// Beyond this from the eye nobody can tell.
+const WORTH_IT: f32 = 60.0;
+
+/// Which way direction `k` of a lamp's square goes: `directions` in reach.py.
+fn direction(k: usize) -> Vec3 {
+    let side = LAMP_SIDE as f32;
+    let a = ((k % LAMP_SIDE) as f32 + 0.5) / side * 2.0 - 1.0;
+    let b = ((k / LAMP_SIDE) as f32 + 0.5) / side * 2.0 - 1.0;
+    let down = 1.0 - a.abs() - b.abs();
+    let sign = |v: f32| if v < 0.0 { -1.0 } else { 1.0 };
+    let (x, z) = if down < 0.0 { ((1.0 - b.abs()) * sign(a), (1.0 - a.abs()) * sign(b)) } else { (a, b) };
+    Vec3::new(x, -down, z).normalize()
+}
+
+fn feel_around(
+    time: Res<Time>,
+    hands: Res<Hands>,
+    area: Res<CurrentArea>,
+    eye: Single<&Transform, With<PlayerCamera>>,
+    space: SpatialQuery,
+    parts: Query<&Children>,
+    player: Query<Entity, With<Player>>,
+    mut images: ResMut<Assets<Image>>,
+    mut lamps: Query<(Entity, &mut HandLamp, &Transform)>,
+) {
+    for (thing, mut lamp, at) in &mut lamps {
+        let wick = at.transform_point(lamp.wick);
+        let lamp = &mut *lamp;
+        let (slot, range) = (lamp.lamp, lamp.gives.w);
+        let me = &mut lamp.feeling;
+        // Always on the move in the hand, where it has live shadows anyway.
+        if !lamp.lit || hands.0 == Some(thing) || wick.distance(eye.translation) > WORTH_IT {
+            me.found.clear();
+            me.knows = me.knows.filter(|k| k.distance(wick) < SAME_PLACE);
+            continue;
+        }
+        let moved = me.knows.is_none_or(|k| k.distance(wick) > SAME_PLACE * 0.4);
+        me.wait -= time.delta_secs();
+        if me.found.is_empty() {
+            if me.wait > 0.0 && !moved {
+                continue;
+            }
+            me.began = wick;
+        }
+        // Not its own frame, nor the one who carries it: they have no shadow.
+        let own = std::iter::once(thing).chain(parts.iter_descendants(thing)).chain(&player);
+        let filter = SpatialQueryFilter::from_excluded_entities(own);
+        let first = me.found.len() / 2;
+        for k in first..(first + FEELS).min(LAMP_SIDE * LAMP_SIDE) {
+            let far = Dir3::new(direction(k))
+                .ok()
+                .and_then(|way| space.cast_ray(wick, way, range, false, &filter))
+                .map_or(u16::MAX, |hit| (hit.distance / FARTHEST * 65535.0) as u16);
+            me.found.extend(far.to_be_bytes());
+        }
+        if me.found.len() < LAMP_SIDE * LAMP_SIDE * 2 {
+            continue;
+        }
+        let found = std::mem::take(&mut me.found);
+        me.wait = LOOKS_EVERY;
+        // Seen on the move it is a jumble of places, so look again.
+        if me.began.distance(wick) > SAME_PLACE {
+            continue;
+        }
+        me.knows = Some(wick);
+        let (across, down) = (slot % LAMPS_WIDE * LAMP_SIDE, slot / LAMPS_WIDE * LAMP_SIDE);
+        let line = |y: usize| {
+            let start = ((down + y) * LAMP_SIDE * LAMPS_WIDE + across) * 2;
+            start..start + LAMP_SIDE * 2
+        };
+        let rows = || found.chunks_exact(LAMP_SIDE * 2).enumerate();
+        let same = images
+            .get(&area.lamp_map)
+            .and_then(|map| map.data.as_ref())
+            .is_some_and(|dots| rows().all(|(y, row)| dots.get(line(y)) == Some(row)));
+        if !same
+            && let Some(mut map) = images.get_mut(&area.lamp_map)
+            && let Some(dots) = map.data.as_mut()
+        {
+            for (y, row) in rows() {
+                if let Some(place) = dots.get_mut(line(y)) {
+                    place.copy_from_slice(row);
+                }
+            }
+        }
+    }
+}
+
+/// How near the eye a lantern is to have live shadows, and how near while it
+/// has not yet felt its way round where it was put.
 const SHADOWS_WITHIN: f32 = 3.5;
+const SHADOWS_MEANWHILE: f32 = 9.0;
 const ROUND_THE_LAMP: f32 = 3.5;
 
 fn cast(
     mut commands: Commands,
     time: Res<Time>,
     ease: Res<Ease>,
+    hands: Res<Hands>,
+    mut turn: ResMut<Turn>,
     eye: Single<&Transform, With<PlayerCamera>>,
-    lamps: Query<(&HandLamp, &Transform)>,
-    mut lights: Query<(&mut PointLight, Option<&RidesOn>)>,
+    mut lamps: Query<(Entity, &mut HandLamp, &Transform)>,
+    mut lights: Query<(&mut PointLight, &RidesOn)>,
     things: Query<(Entity, &GlobalTransform, &Aabb, Option<&RenderLayers>, Has<Together>), (With<Mesh3d>, Without<NotShadowCaster>)>,
     parents: Query<&ChildOf>,
     mut wait: Local<f32>,
 ) {
-    let mut taken = ease.0 > 0 || lights.iter().any(|(l, on)| on.is_none() && l.shadow_maps_enabled);
     let mut casting = None;
-    for (mut light, on) in &mut lights {
-        let Some((on, (lamp, at))) = on.and_then(|on| Some((on.0, lamps.get(on.0).ok()?))) else { continue };
+    for (thing, mut lamp, at) in &mut lamps {
         let wick = at.transform_point(lamp.wick);
-        let casts = lamp.lit && !taken && wick.distance(eye.translation) < SHADOWS_WITHIN;
-        taken |= casts;
-        if casts {
-            casting = Some((on, wick));
+        let held = hands.0 == Some(thing);
+        let away = wick.distance(eye.translation);
+        let ready = !held && lamp.feeling.knows.is_some_and(|k| k.distance(wick) < SAME_PLACE);
+        // The fire has live shadows first, unless the lantern is in the hand
+        // or has just left it: the fire looks nearly as good without them.
+        let live = away < SHADOWS_WITHIN && (held || !turn.by_the_fire) || away < SHADOWS_MEANWHILE && !ready;
+        let from = if lamp.lit && live && ease.0 == 0 && casting.is_none() {
+            casting = Some((thing, wick));
+            From::Live
+        } else if ready {
+            From::Map
+        } else {
+            From::Nowhere
+        };
+        if lamp.from != from {
+            lamp.from = from;
         }
+    }
+    let lantern = casting.is_some();
+    if turn.lantern != lantern {
+        turn.lantern = lantern;
+    }
+    for (mut light, on) in &mut lights {
+        let casts = casting.is_some_and(|(c, _)| c == on.0);
         if light.shadow_maps_enabled != casts {
             light.shadow_maps_enabled = casts;
             *wait = 0.0;
@@ -206,27 +366,63 @@ fn cast(
     }
 }
 
-/// Haze and water glow round lamps, so they need to know where this one is.
+/// Haze and water glow round lamps, so they need to know where this one is, and
+/// every surface who has the live shadows.
 fn tell_the_air(
+    turn: Res<Turn>,
+    area: Res<CurrentArea>,
+    mut waits: Local<Option<bool>>,
     mut lamps: Query<(&mut HandLamp, &Transform)>,
     mut painted: ResMut<Assets<Painted>>,
     mut seas: ResMut<Assets<OceanMaterial>>,
     mut skies: ResMut<Assets<SkyMaterial>>,
 ) {
+    let mut news = Vec::new();
     for (mut lamp, at) in &mut lamps {
         let now = at.transform_point(lamp.wick);
-        if now.distance(lamp.told.0) < TOLD_EVERY && lamp.told.1 == lamp.lit {
+        let mapped = lamp.lit && lamp.from == From::Map;
+        if now.distance(lamp.told.0) < TOLD_EVERY && (lamp.told.1, lamp.told.2) == (lamp.lit, mapped) {
             continue;
         }
-        lamp.told = (now, lamp.lit);
+        lamp.told = (now, lamp.lit, mapped);
         let entry = now.extend(if lamp.lit { lamp.strength } else { 0.0 });
-        let set = |air: &mut Air| {
-            if let Some(l) = air.lamps.get_mut(lamp.lamp) {
-                *l = entry;
+        news.push((lamp.lamp, entry, if mapped { lamp.gives } else { Vec4::ZERO }));
+    }
+    // Another area has other surfaces, and they have not heard.
+    let fresh = *waits != Some(turn.fire_waits) || area.is_changed();
+    if news.is_empty() && !fresh {
+        return;
+    }
+    *waits = Some(turn.fire_waits);
+    let set = |air: &mut Air| {
+        air.moon.w = turn.fire_waits as u32 as f32;
+        for (i, place, gives) in &news {
+            if let (Some(l), Some(g)) = (air.lamps.get_mut(*i), air.lamp_lights.get_mut(*i)) {
+                (*l, *g) = (*place, *gives);
             }
-        };
-        painted.iter_mut().for_each(|(_, m)| set(&mut m.extension.air));
-        seas.iter_mut().for_each(|(_, m)| set(&mut m.air));
-        skies.iter_mut().for_each(|(_, m)| set(&mut m.air));
+        }
+    };
+    painted.iter_mut().for_each(|(_, m)| set(&mut m.extension.air));
+    seas.iter_mut().for_each(|(_, m)| set(&mut m.air));
+    skies.iter_mut().for_each(|(_, m)| set(&mut m.air));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `reaches` in painted.wesl must find the direction where it was put.
+    #[test]
+    fn directions_fold_as_the_shader_folds_them() {
+        for k in 0..LAMP_SIDE * LAMP_SIDE {
+            let way = direction(k);
+            let w = way / (way.x.abs() + way.y.abs() + way.z.abs());
+            let sign = |v: f32| if v >= 0.0 { 1.0 } else { -1.0 };
+            let (x, z) =
+                if w.y > 0.0 { ((1.0 - w.z.abs()) * sign(w.x), (1.0 - w.x.abs()) * sign(w.z)) } else { (w.x, w.z) };
+            let place = |v: f32| (v * 0.5 + 0.5) * LAMP_SIDE as f32 - 0.5;
+            assert!((place(x) - (k % LAMP_SIDE) as f32).abs() < 0.01, "{k}");
+            assert!((place(z) - (k / LAMP_SIDE) as f32).abs() < 0.01, "{k}");
+        }
     }
 }

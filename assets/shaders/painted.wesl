@@ -57,6 +57,7 @@ fn reaches(lamp: i32, way: vec3<f32>, far: f32, facing: f32) -> f32 {
 }
 
 // Every lamp that stays put, with the shadows of whatever stays put round it.
+// A lantern somebody put down counts too: `feel_around` in hand_lamp.rs.
 fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: vec3<f32>, rough: f32) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
     for (var i = 0; i < 16; i++) {
@@ -74,7 +75,10 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
             at += vec3<f32>(sin(t * 1.9 + own) + 0.5 * sin(t * 3.1 + own * 1.7), 0.0, sin(t * 2.3 + own * 1.3)) * 0.035;
         } else if how == 2.0 {
             // Near the fire its shadows dance, so src/world/lights.rs has it.
-            if distance(view.world_position.xyz, at + vec3<f32>(0.0, 0.22, 0.0)) < 13.0 { continue; }
+            // Unless the lantern in the hand has the moving shadows just now.
+            if air.moon.w == 0.0 && distance(view.world_position.xyz, at + vec3<f32>(0.0, 0.22, 0.0)) < 13.0 { continue; }
+            let t = globals.time;
+            at += vec3<f32>(sin(t * 5.3) + sin(t * 11.9) * 0.6, 0.0, sin(t * 6.1 + 2.0) + sin(t * 13.3) * 0.6) * 0.018;
             at.y += 0.22;
         }
         let to = at - p;

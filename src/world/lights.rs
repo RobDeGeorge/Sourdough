@@ -44,6 +44,18 @@ struct LighthouseBeacon {
     speed: f32,
 }
 
+/// The browser can work out moving shadows for one lamp at a time. This says
+/// whose turn it is; `hand_lamp.rs` and `flicker` settle it between them.
+#[derive(Resource, Default)]
+pub struct Turn {
+    /// Somebody is near enough to the big fire to see its shadows move.
+    pub by_the_fire: bool,
+    /// The lantern in the hand has them.
+    pub lantern: bool,
+    /// The fire makes do with the shadows worked out for it in Blender.
+    pub fire_waits: bool,
+}
+
 pub struct LightsPlugin;
 
 impl Plugin for LightsPlugin {
@@ -52,8 +64,9 @@ impl Plugin for LightsPlugin {
             OnEnter(AppState::Building),
             (setup_sky_light, setup_lanterns, setup_beacon),
         )
+        .init_resource::<Turn>()
         .add_systems(OnEnter(AppState::Playing), gather_round)
-        .add_systems(Update, (flicker, turn_beacon, ease_moon, turn_heaven.run_if(resource_exists::<Now>)));
+        .add_systems(Update, (flicker.in_set(Flickers), turn_beacon, ease_moon, turn_heaven.run_if(resource_exists::<Now>)));
     }
 }
 
@@ -190,6 +203,10 @@ fn setup_beacon(
     }
 }
 
+/// When lamps get their brightness for this frame.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Flickers;
+
 /// How far off the moon's shadows are drawn in the browser.
 const MOON_SHADOWS: [f32; 2] = [45.0, 20.0];
 
@@ -245,6 +262,7 @@ fn flicker(
     time: Res<Time>,
     blaze: Res<super::Blaze>,
     ease: Res<Ease>,
+    mut turn: ResMut<Turn>,
     eye: Query<&Transform, (With<PlayerCamera>, Without<Flicker>)>,
     mut lights: Query<(&mut PointLight, &mut Transform, &Flicker)>,
 ) {
@@ -256,11 +274,15 @@ fn flicker(
             continue;
         }
         let near = eye.distance(f.home) < SHADOWS_WITHIN;
-        if !near {
-            // From here painted.wesl lights it, from what was worked out before.
+        turn.by_the_fire = near;
+        // A slow computer has the ready-made shadows too, but they cannot
+        // flare up with the fire when somebody feeds it.
+        turn.fire_waits = turn.lantern || (ease.0 > 0 && blaze.0 < 0.05);
+        if !near || turn.fire_waits {
+            // Now painted.wesl lights it, from what was worked out before.
             light.intensity = 0.0;
         }
-        let shaded = near && ease.0 == 0;
+        let shaded = near && ease.0 == 0 && !turn.fire_waits;
         if light.shadow_maps_enabled != shaded {
             light.shadow_maps_enabled = shaded;
         }
