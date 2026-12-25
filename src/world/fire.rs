@@ -6,7 +6,9 @@ use bevy::prelude::*;
 use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
 
+use super::burning::Burning;
 use super::hanging::OfLamp;
+use super::loose::Loose;
 use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
 use crate::state::AppState;
@@ -31,12 +33,20 @@ impl Material for FireMaterial {
 #[derive(Component)]
 struct FacesYou;
 
+/// A tongue of the camp fire: its root and its size when nobody feeds it.
+#[derive(Component)]
+struct Tongue {
+    root: Vec3,
+    size: Vec2,
+}
+
 pub struct FirePlugin;
 
 impl Plugin for FirePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<FireMaterial>::default())
             .add_systems(OnEnter(AppState::Building), (light_fires, light_wicks))
+            .add_systems(Update, (leap, set_alight, cling))
             .add_systems(PostUpdate, face_viewer.before(TransformSystems::Propagate));
     }
 }
@@ -64,6 +74,7 @@ fn light_fires(
             commands.spawn((
                 InArea,
                 FacesYou,
+                Tongue { root: root + at, size: Vec2::new(wide, tall) },
                 NotShadowCaster,
                 Mesh3d(card.clone()),
                 MeshMaterial3d(fires.add(FireMaterial { fire: Vec4::new(beat, bright, 0.0, 0.0) })),
@@ -95,6 +106,71 @@ fn light_wicks(
             MeshMaterial3d(fires.add(FireMaterial { fire: Vec4::new(i as f32 * 3.7, 1.0, 1.0, 0.0) })),
             Transform::from_translation(light.pos.into()).with_scale(size.extend(1.0)),
         ));
+    }
+}
+
+/// A flame on something that is burning.
+#[derive(Component)]
+struct ClingsTo {
+    thing: Entity,
+    at: Vec3,
+    size: Vec2,
+    age: f32,
+}
+
+fn set_alight(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut fires: ResMut<Assets<FireMaterial>>,
+    burning: Query<(Entity, &Loose), Added<Burning>>,
+) {
+    for (thing, loose) in &burning {
+        let card = meshes.add(Rectangle::new(1.0, 1.0));
+        let wide = loose.half();
+        for (side, tall, beat) in [(-0.55, 0.62, 3.1), (0.5, 0.74, 11.9), (0.0, 0.55, 27.3)] {
+            commands.spawn((
+                InArea,
+                FacesYou,
+                NotShadowCaster,
+                Mesh3d(card.clone()),
+                MeshMaterial3d(fires.add(FireMaterial { fire: Vec4::new(beat, 0.8, 0.0, 0.0) })),
+                Transform::from_scale(Vec3::ZERO),
+                ClingsTo { thing, at: loose.middle() + wide * Vec3::new(side, 0.0, side * 0.7), size: Vec2::new(0.5, tall), age: 0.0 },
+            ));
+        }
+    }
+}
+
+fn cling(
+    mut commands: Commands,
+    time: Res<Time>,
+    burning: Query<(&Transform, &Burning), Without<ClingsTo>>,
+    mut flames: Query<(Entity, &mut ClingsTo, &mut Transform)>,
+) {
+    for (flame, mut on, mut place) in &mut flames {
+        let Ok((thing, _)) = burning.get(on.thing).map_err(|_| ()).and_then(|b| if b.1.gone { Err(()) } else { Ok(b) }) else {
+            commands.entity(flame).despawn();
+            continue;
+        };
+        on.age += time.delta_secs();
+        // Catches slowly, and dies down as the wood goes.
+        let left = burning.get(on.thing).map_or(0.0, |b| b.1.left());
+        let k = (on.age * 0.7).min(1.0) * (left * 2.2).min(1.0);
+        let size = on.size * (0.25 + 0.75 * k) * (k * 8.0).min(1.0);
+        place.scale = size.extend(1.0);
+        place.translation = thing.transform_point(on.at) + Vec3::Y * size.y * 0.42;
+    }
+}
+
+/// Fed, the flames stand taller.
+fn leap(blaze: Res<super::Blaze>, mut tongues: Query<(&Tongue, &mut Transform)>) {
+    if !blaze.is_changed() {
+        return;
+    }
+    for (tongue, mut at) in &mut tongues {
+        let size = tongue.size * Vec2::new(1.0 + blaze.0 * 0.28, 1.0 + blaze.0 * 0.62);
+        at.scale = size.extend(1.0);
+        at.translation = tongue.root + Vec3::Y * size.y * 0.5;
     }
 }
 

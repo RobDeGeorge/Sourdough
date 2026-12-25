@@ -18,6 +18,7 @@ struct Surface {
     rock_dark: vec4<f32>,
     path: vec4<f32>,
     prints: array<vec4<f32>, 24>, // footprints: x, z, and which way the foot pointed
+    near: array<vec4<f32>, 12>, // loose things: middle and size; the nearest come first
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var<uniform> surface: Surface;
@@ -91,6 +92,34 @@ fn pebbles(p: vec2<f32>) -> vec3<f32> {
     return vec3<f32>(sqrt(max(1.0 - r * r, 0.0)), hash2(cell + 1.9), smoothstep(1.25, 0.95, r) * step(1.0, r));
 }
 
+// How much of the light loose things nearby leave: 1 when nothing is close.
+fn beside_things(p: vec3<f32>, n: vec3<f32>) -> f32 {
+    var left = 1.0;
+    for (var i = 0; i < 12; i++) {
+        let lump = surface.near[i];
+        if lump.w <= 0.0 { break; }
+        let to = lump.xyz - p;
+        let far2 = dot(to, to);
+        let r2 = lump.w * lump.w;
+        if far2 > r2 * 16.0 { continue; }
+        // What a ball of that size hides from a surface facing `n`.
+        let hides = clamp(dot(n, to) / sqrt(max(far2, 1e-6)) + 0.12, 0.0, 1.0) * r2 / max(far2, r2);
+        left *= 1.0 - hides * smoothstep(16.0, 6.0, far2 / r2) * 0.88;
+    }
+    return left;
+}
+
+// Dead blades lying every which way, one to a cell: -1..1, dark or pale.
+fn straws(p: vec2<f32>) -> f32 {
+    let cell = floor(p);
+    let off = p - cell - 0.5;
+    let turn = hash2(cell + 2.7) * 3.1416;
+    let along = off.x * cos(turn) + off.y * sin(turn);
+    let across = off.y * cos(turn) - off.x * sin(turn) + along * along * (hash2(cell + 4.1) - 0.5) * 1.2;
+    let wide = 0.10 * (1.0 - smoothstep(0.25, 0.48, abs(along)));
+    return (1.0 - smoothstep(wide * 0.4, wide + 0.05, abs(across))) * (1.0 - smoothstep(0.38, 0.49, length(off))) * (hash2(cell + 8.3) * 2.4 - 0.9);
+}
+
 // Turns the four amounts painted by the land tool into colour, with crisp,
 // hand-cut edges between them however coarse the mesh is.
 fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
@@ -110,7 +139,11 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
     var c = turf(broad, mid);
     c *= 1.0 + 0.10 * smoothstep(0.1, 0.35, fine) - 0.08 * smoothstep(-0.1, -0.4, fine);
     // Thatch between the blades.
-    let thatch = noise2(vec2<f32>(p.x * 60.0 + p.z * 25.0, p.z * 22.0)) + noise2(vec2<f32>(p.x * 24.0, p.z * 64.0 - p.x * 30.0));
+    var thatch = 0.0;
+    if beside > 0.0 {
+        thatch = straws(p.xz * 13.0) + straws(vec2<f32>(p.x * 0.8 - p.z * 0.6, p.x * 0.6 + p.z * 0.8) * 17.0 + 5.3)
+            + straws(vec2<f32>(p.x * 0.5 + p.z * 0.87, p.z * 0.5 - p.x * 0.87) * 22.0 + 11.9) + noise2(p.xz * 9.0) * 0.5 - 0.2;
+    }
     c *= 1.0 + thatch * 0.17 * beside;
     var rough = 0.97;
 
@@ -159,9 +192,11 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
     var lean = vec3<f32>(0.0);
     var relief = beside * ((1.0 - max(bare, worn)) * (0.012 + thatch * 0.0016) + worn * (grit_path * 0.0009 + chip * 0.009)) * (1.0 - rocky);
     if rocky > 0.01 && dist < 70.0 {
-        // Two slanted slices through the rock, so no face is ever smeared.
-        let q = vec2<f32>(p.x + p.z * 0.7, p.y * 1.5 + p.z * 0.35);
-        let q2 = vec2<f32>(p.z - p.x * 0.6, p.y * 1.4 - p.x * 0.3);
+        // Two slanted slices through the rock for its walls, and the plan for its
+        // tops, so no face is ever smeared.
+        let top = facet.y > 0.8;
+        let q = select(vec2<f32>(p.x + p.z * 0.7, p.y * 1.5 + p.z * 0.35), p.xz, top);
+        let q2 = select(vec2<f32>(p.z - p.x * 0.6, p.y * 1.4 - p.x * 0.3), vec2<f32>(p.z * 0.8 - p.x * 0.6, p.x * 0.8 + p.z * 0.6), top);
         let mid_far = 1.0 - smoothstep(18.0, 45.0, dist);
         let lumps = noise2(q * 1.9) * 0.5 + noise2(q2 * 3.7) * 0.3;
         let grit = noise2(q * 14.0) + noise2(q2 * 23.0) * 0.6;
@@ -361,8 +396,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let up = abs(facet.y) > 0.8;
         let s = 2.3;
         let at = select(p, vec3<f32>(p.x, p.z * 0.7, p.x * 0.2), up) * s;
-        let b = blocks(at, select(facet, vec3<f32>(0.6, 0.0, -0.8), up), noise2(at.xz * 3.0 + at.y * 2.0) * 0.03);
-        let grit = noise2(vec2<f32>(p.x + p.z * 0.7, p.y + p.z * 0.4) * 38.0);
+        let b = blocks(at, select(facet, vec3<f32>(0.6, 0.0, -0.8), up), noise2(select(at.xz * 3.0 + at.y * 2.0, p.xz * 6.0, up)) * 0.03);
+        let grit = noise2(select(vec2<f32>(p.x + p.z * 0.7, p.y + p.z * 0.4), p.xz, up) * 38.0);
         var c = mix(surface.rock_dark.rgb * 1.5, surface.rock.rgb * 1.25, clamp(b.y * 0.9 + 0.1, 0.0, 1.0));
         c = mix(c, vec3<f32>(0.25, 0.185, 0.135), smoothstep(0.55, 0.9, b.z) * 0.6);
         c *= (1.0 + grit * 0.12 * near) * (1.0 - b.x * 0.62);
@@ -423,6 +458,23 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.material.base_color = vec4<f32>(c, 1.0);
             pbr.N = bumped(pbr.N, p, h * (1.0 - smoothstep(4.0, 16.0, dist)));
         }
+    }
+
+    if surface.kind.x == 10.0 {
+        // Wood in a fire: charred into scales, with embers breathing between.
+        // Laid on from whichever side the face looks, so it never smears.
+        let side = abs(pbr.N);
+        let flat = select(select(p.xy, p.zy, side.x > side.z), p.xz, side.y > max(side.x, side.z));
+        let q = flat * vec2<f32>(24.0, 30.0);
+        let crack = 1.0 - smoothstep(0.01, 0.15, walls2(q + vec2<f32>(noise2(q * 0.7), noise2(q * 0.7 + 9.0)) * 0.4));
+        let breath = 0.55 + 0.45 * noise2(vec2<f32>(q.x * 0.35 + globals.time * 0.9, q.y * 0.35 - globals.time * 0.6));
+        let area = smoothstep(-0.35, 0.55, noise2(q * 0.16 + globals.time * 0.12));
+        let hot = crack * breath * area + area * area * 0.10 * breath;
+        let ash = smoothstep(0.1, 0.6, noise2(q * 2.3)) * 0.5;
+        pbr.material.base_color = vec4<f32>(mix(vec3<f32>(0.010, 0.008, 0.007), vec3<f32>(0.075, 0.070, 0.068), ash * (1.0 - crack)), 1.0);
+        pbr.material.emissive = vec4<f32>(mix(vec3<f32>(1.1, 0.10, 0.008), vec3<f32>(3.4, 0.95, 0.12), hot) * hot * 420.0, 1.0);
+        pbr.material.perceptual_roughness = 0.95;
+        pbr.material.reflectance = vec3<f32>(0.1);
     }
 
     if surface.kind.x == 9.0 {
@@ -492,8 +544,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if (pbr.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) != 0u {
         out.color = pbr.material.base_color;
     } else {
+        let left = beside_things(p, pbr.N);
+        open *= left;
         pbr.diffuse_occlusion = open;
         out.color = apply_pbr_lighting(pbr);
+        out.color = vec4<f32>(out.color.rgb * mix(0.55, 1.0, left), out.color.a);
         let body = pbr.material.base_color.rgb * (1.0 - pbr.material.metallic * 0.6);
         var fill = sky_light(pbr.N) + window_light(p, pbr.N);
         if surface.kind.x == 2.0 || surface.kind.x == 3.0 {

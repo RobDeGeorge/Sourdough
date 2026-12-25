@@ -28,6 +28,9 @@ pub struct PaintedLight {
 /// Footprints the ground can show at once.
 pub const PRINTS: usize = 24;
 
+/// Loose things that can shade what they stand on.
+pub const NEAR: usize = 12;
+
 /// What the ground of this area is painted with.
 #[derive(Resource)]
 pub struct LandPaint(pub Handle<Painted>);
@@ -45,6 +48,8 @@ pub struct Surface {
     path: Vec4,
     /// x and z, then which way the foot pointed.
     pub prints: [Vec4; PRINTS],
+    /// Loose things close by: middle, and how big they are.
+    pub near: [Vec4; NEAR],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -94,8 +99,16 @@ impl PaintedLight {
                 rock_dark: c(look.rock_dark),
                 path: c(look.path),
                 prints: [Vec4::ZERO; PRINTS],
+                near: [Vec4::ZERO; NEAR],
             },
         }
+    }
+}
+
+impl PaintedLight {
+    /// Burning: black, with fire in the cracks.
+    pub fn char_it(&mut self) {
+        self.surface.kind.x = 10.0;
     }
 }
 

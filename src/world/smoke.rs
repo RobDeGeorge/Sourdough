@@ -11,7 +11,7 @@ use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
 
 use super::wind::wind_at;
-use super::{Splash, pseudo_rand};
+use super::{Blaze, Burst, Splash, pseudo_rand};
 use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
 use crate::state::AppState;
@@ -79,7 +79,7 @@ impl Plugin for SmokePlugin {
         app.init_resource::<Airborne>()
             .add_plugins(MaterialPlugin::<SmokeMaterial>::default())
             .add_systems(OnEnter(AppState::Building), clear_air)
-            .add_systems(Update, (splash, drift, deflect, draw).chain());
+            .add_systems(Update, (splash, shower, drift, deflect, draw).chain());
     }
 }
 
@@ -137,7 +137,29 @@ fn splash(mut splashes: MessageReader<Splash>, mut air: ResMut<Airborne>) {
     }
 }
 
-fn drift(time: Res<Time>, mut air: ResMut<Airborne>) {
+fn shower(mut bursts: MessageReader<Burst>, mut air: ResMut<Airborne>) {
+    for burst in bursts.read() {
+        for _ in 0..burst.sparks {
+            air.count = air.count.wrapping_add(1);
+            let seed = air.count.wrapping_mul(97);
+            let r = |i: u32| pseudo_rand(seed.wrapping_add(i));
+            let turn = r(0) * std::f32::consts::TAU;
+            let out = 0.2 + 1.1 * r(1);
+            air.bits.push(Bit {
+                kind: Kind::Spark,
+                pos: burst.at,
+                vel: Vec3::new(turn.cos() * out, 1.4 + 3.2 * r(2), turn.sin() * out),
+                heat: 1.0,
+                age: 0.0,
+                life: 1.0 + 2.6 * r(3),
+                size: 0.006 + 0.008 * r(4),
+                seed,
+            });
+        }
+    }
+}
+
+fn drift(time: Res<Time>, blaze: Res<Blaze>, mut air: ResMut<Airborne>) {
     // A long pause between frames must not throw everything out of the world.
     let dt = time.delta_secs().min(0.05);
     let t = time.elapsed_secs_wrapped();
@@ -150,7 +172,8 @@ fn drift(time: Res<Time>, mut air: ResMut<Airborne>) {
             air.count = air.count.wrapping_add(1);
             let seed = air.count.wrapping_mul(97);
             let r = |i: u32| pseudo_rand(seed.wrapping_add(i));
-            fire.next_smoke += 0.085 + 0.05 * r(0);
+            // Fresh wood smokes more.
+            fire.next_smoke += (0.085 + 0.05 * r(0)) / (1.0 + blaze.0 * 0.5);
             air.bits.push(Bit {
                 kind: Kind::Smoke,
                 pos: fire.at + Vec3::new(r(1) - 0.5, 0.0, r(2) - 0.5) * 0.35 + Vec3::Y * 0.55,
@@ -167,7 +190,7 @@ fn drift(time: Res<Time>, mut air: ResMut<Airborne>) {
             let seed = air.count.wrapping_mul(97);
             let r = |i: u32| pseudo_rand(seed.wrapping_add(i));
             // Fires spit: mostly one at a time, now and then a burst.
-            fire.next_spark += if r(0) < 0.35 { 0.02 } else { (0.3 + 1.2 * r(6)) / fire.sparks.max(0.5) };
+            fire.next_spark += if r(0) < 0.35 { 0.02 } else { (0.3 + 1.2 * r(6)) / (fire.sparks.max(0.5) * (1.0 + blaze.0 * 3.0)) };
             air.bits.push(Bit {
                 kind: Kind::Spark,
                 pos: fire.at + Vec3::new(r(1) - 0.5, 0.0, r(2) - 0.5) * 0.3,

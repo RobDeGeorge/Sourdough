@@ -63,8 +63,24 @@ ground or dock beside it. `blender/props.py` finds the object whose name holds
 a lid nobody sees, drawn before the sea so that no wave shows through the floor.
 Mind the bow: it is the +Y end in Blender.
 
+## The lantern to carry
+
+`HAND_LAMPS` in `blender/props.py` places one; `src/world/hand_lamp.rs` makes its
+light, glow and shadows go where it goes. Water puts it out, and any flame within
+90 cm lights it again. Only one light can cast shadows: near the camp fire, that
+is the fire.
+
+## Feeding the fire
+
+Loose things made of wood (`WOOD` in `src/world/burning.rs`) burn when they lie
+in a fire. The bigger the thing, the longer and higher. Once burnt it waits out
+of sight, and is back where it began when nobody is looking there.
+
 ## Shade
 
 Every built thing carries how much sky each corner sees, in the alpha of its
 vertex colours. `blender/lib/shade.py` works it out whenever `props.py` runs, so
 run that after building or moving anything. Lamps and the moon ignore it.
+
+Loose things move, so theirs is not baked: `src/world/contact.rs` tells the shader
+where the nearest twelve are, and it darkens whatever is just beside or under them.

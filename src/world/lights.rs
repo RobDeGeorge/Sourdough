@@ -201,13 +201,14 @@ const SHADOWS_WITHIN: f32 = 13.0;
 
 fn flicker(
     time: Res<Time>,
+    blaze: Res<super::Blaze>,
     eye: Query<&Transform, (With<PlayerCamera>, Without<Flicker>)>,
     mut lights: Query<(&mut PointLight, &mut Transform, &Flicker)>,
 ) {
     let eye = eye.single().map_or(Vec3::ZERO, |e| e.translation);
     let t = time.elapsed_secs_wrapped();
     for (mut light, mut at, f) in &mut lights {
-        light.intensity = f.base_intensity * unsteady(f.lamp, f.amount, t);
+        light.intensity = f.base_intensity * unsteady(f.lamp, f.amount, t) * if f.dance > 0.0 { 1.0 + blaze.0 * 0.9 } else { 1.0 };
         if !f.casts {
             continue;
         }

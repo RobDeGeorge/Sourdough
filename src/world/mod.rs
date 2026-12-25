@@ -3,6 +3,8 @@
 mod air;
 mod beam;
 mod boat;
+mod burning;
+mod contact;
 mod collision;
 mod fire;
 mod footprints;
@@ -45,7 +47,7 @@ impl Plugin for WorldPlugin {
             stones::StonesPlugin,
             water::WaterPlugin,
         ));
-        app.add_plugins((birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin));
+        app.add_plugins((birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin));
     }
 }
 
@@ -54,6 +56,17 @@ impl Plugin for WorldPlugin {
 pub struct Splash {
     pub at: Vec3,
     pub strength: f32,
+}
+
+/// How much more than usual the camp fire is burning; 0 when nobody feeds it.
+#[derive(Resource, Default)]
+pub struct Blaze(pub f32);
+
+/// A shower of sparks.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct Burst {
+    pub at: Vec3,
+    pub sparks: u32,
 }
 
 /// Something moving through the water shoves it along.

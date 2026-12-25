@@ -53,6 +53,9 @@ struct Leg {
     /// On arrival, take the oars, row through these x, z points and step out.
     #[serde(default)]
     row: Vec<[f32; 2]>,
+    /// On arrival, stand and look for this many seconds before the picture.
+    #[serde(default)]
+    linger: f32,
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -87,6 +90,7 @@ struct Run {
     /// Seconds spent in the boat, and how many points are behind us.
     rowing: f32,
     passed: usize,
+    lingered: f32,
 }
 
 /// A place to take a picture from: eye and target.
@@ -108,9 +112,15 @@ const PHOTO_FRAMES: usize = 40;
 fn take_photos(
     mut commands: Commands,
     mut photos: ResMut<Photos>,
+    mut settled: Local<u32>,
     mut requests: MessageWriter<crate::messages::ToGame>,
     mut exit: MessageWriter<AppExit>,
 ) {
+    // Pictures are only fair once everything has arrived.
+    if *settled < 90 {
+        *settled += 1;
+        return;
+    }
     let (index, step) = (photos.frame / PHOTO_FRAMES, photos.frame % PHOTO_FRAMES);
     photos.frame += 1;
     let Some(view) = photos.views.get(index) else {
@@ -169,6 +179,7 @@ impl Plugin for AutotestPlugin {
             settling: None,
  rowing: 0.0,
  passed: 0,
+            lingered: 0.0,
         })
         .add_systems(
             PreUpdate,
@@ -300,6 +311,10 @@ fn drive(
         let start = if leg.grab { THROW_FRAME + GRAB_TIME } else { THROW_FRAME };
         intent.grab = leg.grab && *frames == start - 2;
         intent.throw = leg.throw && *frames == THROW_FRAME;
+        if *frames == 20 && run.lingered < leg.linger {
+            run.lingered += time.delta_secs();
+            return;
+        }
         *frames -= 1;
         if *frames == 15
             && let Some(dir) = &run.shots
@@ -310,10 +325,11 @@ fn drive(
         if *frames == 0 {
             if let Some(what) = &leg.moves {
                 let far = thing.zip(run.thing_was).map_or(0.0, |(now, was)| now.distance(was));
-                println!("{}  {what} moved {far:.2} m, to {:.2?}", if far > 0.5 { "ok  " } else { "FAIL" }, thing.unwrap_or_default());
+                println!("{}  {what} moved {far:.2} m, to {:.3?}", if far > 0.5 { "ok  " } else { "FAIL" }, thing.unwrap_or_default());
                 run.failures += (far <= 0.5) as u32;
             }
             run.settling = None;
+            run.lingered = 0.0;
             run.index += 1;
         }
         return;

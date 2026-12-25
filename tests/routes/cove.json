@@ -300,6 +300,70 @@
      -5
     ]
    ]
+  },
+  {
+   "name": "pick up a crate",
+   "to": [
+    2.3,
+    -0.6
+   ],
+   "expect": "reach",
+   "from": [
+    1.0,
+    1.6,
+    -0.3
+   ],
+   "grab": true,
+   "look": [
+    3.4,
+    1.1,
+    -0.9
+   ]
+  },
+  {
+   "name": "carry it up the path",
+   "to": [
+    1.6,
+    3.0
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "to the fire",
+   "to": [
+    3.4,
+    5.2
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "drop it in the fire",
+   "to": [
+    4.35,
+    6.4
+   ],
+   "expect": "reach",
+   "grab": true,
+   "look": [
+    5.45,
+    3.35,
+    7.25
+   ]
+  },
+  {
+   "name": "watch it burn away",
+   "to": [
+    3.2,
+    5.0
+   ],
+   "expect": "reach",
+   "look": [
+    5.45,
+    3.6,
+    7.25
+   ],
+   "linger": 36,
+   "moves": "Prop_crate1_7"
   }
  ]
 }

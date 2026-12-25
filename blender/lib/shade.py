@@ -10,7 +10,7 @@ import bpy
 import numpy as np
 from mathutils.bvhtree import BVHTree
 
-SKIP = ("Sea", "Moon_", "Stardust", "Woods_", "Dry_", "Cycles_", "Lighthouse_Beacon", "Ground", "pine", "bush", "boulder", "pebble", "stick", "slab", "drift", "Grass")
+SKIP = ("Bark_", "Sea", "Moon_", "Stardust", "Woods_", "Dry_", "Cycles_", "Lighthouse_Beacon", "Ground", "pine", "bush", "boulder", "pebble", "stick", "slab", "drift", "Grass")
 # These give light, or let it through.
 CLEAR = ("Glass", "Emissive", "SeaGlass", "Lantern_Glass", "Mat_")
 RAYS = 40

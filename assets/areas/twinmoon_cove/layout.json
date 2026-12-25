@@ -364,6 +364,12 @@
   "Mara_Lids": {
    "shape": "none"
   },
+  "Bark_LogSeat_0": {
+   "shape": "none"
+  },
+  "Bark_LogSeat_1": {
+   "shape": "none"
+  },
   "Prop_crate1_0": {
    "shape": "loose",
    "density": 190.0
@@ -2308,7 +2314,7 @@
    ],
    "out": [
     -0.7071,
-    -0.0,
+    0.0,
     -0.7071
    ],
    "size": [
@@ -2324,7 +2330,7 @@
    ],
    "out": [
     -0.853,
-    0.0,
+    -0.0,
     -0.5219
    ],
    "size": [

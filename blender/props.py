@@ -212,6 +212,108 @@ def lantern(height):
     return finish("Own_Lantern", bm, [tin, brass, glass], 40)
 
 
+def log_part(seed, length, radius, flat):
+    """A log split down the middle (or whole, flat=1): the wood, and its bark as
+    a second mesh, because bark is painted from other UVs."""
+    r = random.Random(seed)
+    sides, rings = 32, max(6, round(length / 0.07))
+    bumps = [(r.randint(2, 5), r.uniform(0, 6), r.uniform(0.01, 0.035), r.uniform(-3, 3)) for _ in range(5)]
+
+    def out(t, x):
+        return radius * (1 + sum(a * math.sin(n * t + p + x * w) for n, p, a, w in bumps))
+
+    def ring(bm, x, grow, lid):
+        made = []
+        for k in range(sides):
+            t = math.tau * k / sides
+            q = out(t, x) + grow
+            made.append(bm.verts.new((x, math.cos(t) * q, min(math.sin(t) * q, lid + 0.004 * math.sin(x * 9 + k)))))
+        return made
+
+    lid = flat * radius
+    core = bmesh.new()
+    rows = [ring(core, -length / 2 + length * i / rings, -0.012, lid) for i in range(rings + 1)]
+    for a, b in zip(rows, rows[1:]):
+        for k in range(sides):
+            core.faces.new((a[k], a[(k + 1) % sides], b[(k + 1) % sides], b[k]))
+    core.faces.new(rows[0])
+    core.faces.new(rows[-1])
+    core = finish(f"Own_LogWood_{seed}", core, [wood("PBR_DockPlanks")], 40)
+
+    bark = bmesh.new()
+    paint, uv = bark.verts.layers.float_color.new("Color"), bark.loops.layers.uv.new("UVMap")
+    rows = []
+    for i in range(rings + 1):
+        x = (-length / 2 + length * i / rings) * 0.992
+        ragged = 0.010 * (i in (0, rings))
+        row = []
+        for k in range(sides + 1):
+            t = math.tau * k / sides + math.pi / 2
+            q = out(t, x) + 0.006
+            v = bark.verts.new((x + r.uniform(-1, 1) * ragged, math.cos(t) * q, math.sin(t) * q))
+            v[paint] = (1.0, 0.0, 0.0, 0.0)
+            row.append(v)
+        rows.append(row)
+    for i, (a, b) in enumerate(zip(rows, rows[1:])):
+        for k in range(sides):
+            four = (a[k], a[k + 1], b[k + 1], b[k])
+            if max(v.co.z for v in four) > lid - 0.006:
+                continue  # the saw took this
+            f = bark.faces.new(four)
+            for loop, (kk, ii) in zip(f.loops, ((k, i), (k + 1, i), (k + 1, i + 1), (k, i + 1))):
+                loop[uv].uv = (math.tau * radius * kk / sides, length * ii / rings)
+    bmesh.ops.delete(bark, geom=[v for v in bark.verts if not v.link_faces], context="VERTS")
+    # Thickness, seen at the ends and along the cut.
+    faces = list(bark.faces)
+    bmesh.ops.recalc_face_normals(bark, faces=faces)
+    if sum(f.normal.dot(Vector((0, *f.calc_center_median().yz))) for f in faces) < 0:
+        bmesh.ops.reverse_faces(bark, faces=faces)
+    me = bpy.data.meshes.new(f"Own_LogBark_{seed}")
+    rim = bmesh.ops.extrude_edge_only(bark, edges=[e for e in bark.edges if e.is_boundary])
+    for v in [g for g in rim["geom"] if isinstance(g, bmesh.types.BMVert)]:
+        off = Vector((0, v.co.y, v.co.z))
+        v.co -= off.normalized() * 0.022
+        v[paint] = (1.0, 0.0, 0.0, 0.0)
+    bark.to_mesh(me)
+    bark.free()
+    me.materials.append(bpy.data.materials["Bark"])
+    me.shade_smooth()
+    me.set_sharp_from_angle(angle=math.radians(50))
+    return core, me
+
+
+def log_seats(world):
+    """Half a log on two short rounds, after the benches people make at a fire."""
+    for o in [o for o in bpy.data.objects if o.name.startswith("Bark_")]:
+        bpy.data.objects.remove(o)
+    for n, seat in enumerate(sorted((o for o in bpy.data.objects if "LogSeat" in o.name), key=lambda o: o.name)):
+        radius, foot = 0.225, 0.115
+        parts = [(log_part(10 * n + 1, 1.75, radius, 0.25), Matrix.Translation((0, 0, 0.44 - 0.25 * radius)))]
+        for i, x in enumerate((-0.52, 0.50)):
+            turn = Matrix.Rotation(math.pi / 2 + 0.09 * (1 - 2 * i), 4, "Z")
+            parts.append((log_part(10 * n + 2 + i, 0.50, foot, 1.5), Matrix.Translation((x, 0, foot - 0.025)) @ turn))
+        whole, skins = bmesh.new(), bmesh.new()
+        for (core, bark), at in parts:
+            core.transform(at)
+            whole.from_mesh(core)
+            bark.transform(at)
+            skins.from_mesh(bark)
+        me = finish(f"Own_LogSeat_{n}", whole, [wood("PBR_DockPlanks")], 40)
+        seat.data = me
+        skin = bpy.data.meshes.new(f"Own_LogSkin_{n}")
+        skins.to_mesh(skin)
+        skins.free()
+        skin.materials.append(bpy.data.materials["Bark"])
+        skin.shade_smooth()
+        skin.set_sharp_from_angle(angle=math.radians(50))
+        o = bpy.data.objects.new(f"Bark_LogSeat_{n}", skin)
+        o.matrix_world = seat.matrix_world
+        o["solid"] = "none"
+        world.objects.link(o)
+    for me in [m for m in bpy.data.meshes if m.name.startswith("Own_Log") and not m.users]:
+        bpy.data.meshes.remove(me)
+
+
 def renew_lanterns():
     old = [o for o in bpy.data.objects if o.type == "MESH" and o.name.endswith(("Lantern", *(f"Lantern_{i}" for i in range(1, 9))))]
     if not old:
@@ -412,6 +514,7 @@ def main():
     for me in [m for m in bpy.data.meshes if m.name.startswith(("Own_Crate", "Own_Float", "Own_Bucket", "Own_Floorboards", "Own_Bilge", "Own_Dry", "Own_Oar"))]:
         bpy.data.meshes.remove(me)
     renew_lanterns()
+    log_seats(world)
     if "LanternDock_Structure" in bpy.data.objects:
         brackets(bpy.data.objects["LanternDock_Structure"])
     made = {
@@ -424,6 +527,10 @@ def main():
         lift = -min(v.co.z for v in made[what].vertices)
         o.location = (x, y, (ground(x, y) if z is None else z) + lift + 0.01)
         o.rotation_euler = (0, 0, turn)
+        if z is None:  # lie flat on the slope
+            d = 0.2
+            up = Vector((ground(x - d, y) - ground(x + d, y), ground(x, y - d) - ground(x, y + d), 2 * d)).normalized()
+            o.rotation_euler = (up.to_track_quat("Z", "Y").to_matrix() @ Matrix.Rotation(turn, 3, "Z")).to_euler()
         o["solid"] = "loose"
         o["density"] = DENSITY[what.rstrip("123")]
         world.objects.link(o)

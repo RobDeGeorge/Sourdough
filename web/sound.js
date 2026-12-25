@@ -225,6 +225,10 @@ const makes = {
     ring(to, { from: 190, till: 70, length: 0.16, gain: 0.4 * loud });
     bubbles(to, 4 + Math.round(loud * 5), 0.16);
   },
+  flare: (to) => {
+    burst(to, { type: 'lowpass', from: 300, till: 1100, length: 1.4, gain: 0.8, attack: 0.18 });
+    for (let i = 0; i < 9; i++) burst(to, { type: 'bandpass', from: rand(1800, 4200), q: 2, length: rand(0.01, 0.04), gain: rand(0.2, 0.7), delay: rand(0.05, 1.6) });
+  },
   hiss: (to) => {
     burst(to, { type: 'highpass', from: 2600, till: 5200, length: 0.7, gain: 0.35, attack: 0.01 });
     bubbles(to, 4, 0.08);

@@ -27,6 +27,7 @@ pub struct Loose {
     points: Vec<Vec3>,
     /// Its middle, seen from its origin.
     centre: Vec3,
+    half: Vec3,
     /// Cubic metres, and about how tall each share is.
     volume: f32,
     chunk: f32,
@@ -34,7 +35,18 @@ pub struct Loose {
     wet: bool,
     /// Somebody is leaning on it this tick.
     leaned_on: bool,
-    home: Transform,
+    pub home: Transform,
+}
+
+impl Loose {
+    /// Its middle, seen from its origin.
+    pub fn middle(&self) -> Vec3 {
+        self.centre
+    }
+
+    pub fn half(&self) -> Vec3 {
+        self.half
+    }
 }
 
 /// What is being carried.
@@ -51,6 +63,9 @@ impl Plugin for LoosePlugin {
             .add_systems(FixedUpdate, (float, shove, carry, bring_back).run_if(in_state(AppState::Playing)));
     }
 }
+
+/// Metres a thing sinks into what it lies on.
+const BEDS_IN: f32 = 0.014;
 
 /// Make one object loose. `shells` are its parts and their shapes.
 pub fn let_go(
@@ -82,7 +97,7 @@ pub fn let_go(
     let size = half * 2.0;
     let turn = Vec3::new(size.y * size.y + size.z * size.z, size.x * size.x + size.z * size.z, size.x * size.x + size.y * size.y);
     commands.entity(object).insert((
-        Loose { points, centre: (lo + hi) * 0.5 * size, volume, chunk: half.min_element().max(0.03) * 0.8, layer, wet: false, leaned_on: false, home: at },
+        Loose { points, centre: (lo + hi) * 0.5 * size, half, volume, chunk: half.min_element().max(0.03) * 0.8, layer, wet: false, leaned_on: false, home: at },
         RigidBody::Dynamic,
         Mass(mass),
         AngularInertia::new((turn * mass / 12.0).max(Vec3::splat(1e-4))),
@@ -93,8 +108,15 @@ pub fn let_go(
         TransformInterpolation,
         LinearDamping(0.25),
         AngularDamping(3.5),
+        // The usual limits put a thing to sleep half way through settling.
+        SleepThreshold { linear: 0.04, angular: 0.05 },
     ));
-    for (part, shape, _) in shells {
+    for (part, mut shape, _) in shells {
+        // A finger's width smaller than it looks: things bed into sand, and
+        // the solver always keeps a hair of air between two shapes.
+        let less = Vec3::ONE - (BEDS_IN / half.max(Vec3::splat(BEDS_IN * 8.0)));
+        shape.set_scale(less, 8);
+        let shape = Collider::compound(vec![((lo + hi) * 0.5 * (Vec3::ONE - less), Quat::IDENTITY, shape)]);
         commands.entity(part).insert((
             shape,
             CollisionLayers::new(layer, LayerMask::ALL),

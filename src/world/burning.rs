@@ -1,0 +1,139 @@
+//! Feeding the fire. Wood that lands in it catches, makes it flare, chars and
+//! falls to embers. Later, when nobody is looking, the tide brings another.
+
+use avian3d::prelude::*;
+use bevy::prelude::*;
+
+use super::hearing::heard;
+use super::loose::{Hands, Loose};
+use super::painted::Painted;
+use super::{Blaze, Burst};
+use crate::area::CurrentArea;
+use crate::messages::ToUi;
+use crate::player::PlayerCamera;
+use crate::state::AppState;
+
+/// Names of loose things made of wood.
+const WOOD: [&str; 4] = ["stick_", "Prop_crate", "Prop_bucket", "driftwood"];
+/// How near the heart of the fire counts as in it.
+const IN_IT: f32 = 0.62;
+/// Out of sight, before the tide brings it back.
+const AWAY: f32 = 14.0;
+
+#[derive(Component)]
+pub struct Burning {
+    age: f32,
+    life: f32,
+    fuel: f32,
+    /// What it looked like before, so it can again.
+    looks: Vec<(Entity, Handle<Painted>)>,
+    pub gone: bool,
+}
+
+impl Burning {
+    /// How much of it there still is, 1 to 0.
+    pub fn left(&self) -> f32 {
+        (1.0 - self.age / self.life).max(0.0)
+    }
+}
+
+pub struct BurningPlugin;
+
+impl Plugin for BurningPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Blaze>()
+            .add_message::<Burst>()
+            .add_systems(OnEnter(AppState::Building), |mut b: ResMut<Blaze>| b.0 = 0.0)
+            .add_systems(Update, (catch, burn).chain().run_if(in_state(AppState::Playing)));
+    }
+}
+
+fn hearts(area: &CurrentArea) -> impl Iterator<Item = Vec3> + '_ {
+    area.layout.lights.iter().filter(|l| l.embers > 0).map(|l| Vec3::from(l.pos) - Vec3::Y * 0.25)
+}
+
+fn catch(
+    mut commands: Commands,
+    area: Res<CurrentArea>,
+    hands: Res<Hands>,
+    ear: Single<&Transform, With<PlayerCamera>>,
+    things: Query<(Entity, &Name, &Transform, &Loose, &Mass), Without<Burning>>,
+    children: Query<&Children>,
+    parts: Query<&MeshMaterial3d<Painted>>,
+    mut painted: ResMut<Assets<Painted>>,
+    mut bursts: MessageWriter<Burst>,
+    mut ui: MessageWriter<ToUi>,
+) {
+    for (thing, name, at, loose, mass) in &things {
+        if hands.0 == Some(thing) || !WOOD.iter().any(|w| name.starts_with(w)) {
+            continue;
+        }
+        let middle = at.transform_point(loose.middle());
+        let Some(heart) = hearts(&area).find(|h| {
+            let off = middle - *h;
+            off.xz().length() < IN_IT + loose.half().max_element() * 0.8 && off.y.abs() < 0.75
+        }) else {
+            continue;
+        };
+        let mut looks = Vec::new();
+        for part in children.iter_descendants(thing) {
+            let Ok(look) = parts.get(part) else { continue };
+            let Some(mut black) = painted.get(&look.0).cloned() else { continue };
+            black.extension.char_it();
+            looks.push((part, look.0.clone()));
+            commands.entity(part).insert(MeshMaterial3d(painted.add(black)));
+        }
+        let fuel = (mass.0 / 3.0).clamp(0.45, 1.3);
+        commands.entity(thing).insert(Burning { age: 0.0, life: 12.0 + 14.0 * fuel, fuel, looks, gone: false });
+        bursts.write(Burst { at: heart + Vec3::Y * 0.3, sparks: (30.0 * fuel) as u32 });
+        let (gain, pan) = heard(&ear, heart, 8.0);
+        ui.write(ToUi::Sound { what: "flare", gain, pan });
+    }
+}
+
+fn burn(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut blaze: ResMut<Blaze>,
+    mut hands: ResMut<Hands>,
+    eye: Single<&Transform, (With<PlayerCamera>, Without<Burning>)>,
+    mut things: Query<(Entity, &mut Burning, &mut Transform, &Loose, &mut Visibility, &mut LinearVelocity, &mut AngularVelocity)>,
+    mut bursts: MessageWriter<Burst>,
+) {
+    let dt = time.delta_secs();
+    let mut want = 0.0f32;
+    for (thing, mut it, mut at, loose, mut seen, mut vel, mut spin) in &mut things {
+        it.age += dt;
+        if it.gone {
+            let home = loose.home.translation;
+            let to = home - eye.translation;
+            if to.length() > AWAY || (to.length() > 5.0 && eye.forward().dot(to.normalize_or_zero()) < 0.2) {
+                *at = loose.home;
+                (vel.0, spin.0) = (Vec3::ZERO, Vec3::ZERO);
+                *seen = Visibility::Inherited;
+                for (part, look) in it.looks.drain(..) {
+                    commands.entity(part).insert(MeshMaterial3d(look));
+                }
+                commands.entity(thing).insert(GravityScale(1.0)).remove::<(Burning, Sleeping)>();
+            }
+            continue;
+        }
+        // Up fast, down slowly.
+        let k = it.age / it.life;
+        want = want.max(it.fuel * (it.age * 1.6).min(1.0) * (1.0 - k * k));
+        if k >= 1.0 {
+            it.gone = true;
+            *seen = Visibility::Hidden;
+            if hands.0 == Some(thing) {
+                hands.0 = None;
+            }
+            bursts.write(Burst { at: at.transform_point(loose.middle()), sparks: 14 });
+            // Out of the world, high up, where it waits weightless.
+            at.translation.y += 400.0;
+            (vel.0, spin.0) = (Vec3::ZERO, Vec3::ZERO);
+            commands.entity(thing).insert(GravityScale(0.0));
+        }
+    }
+    let now = blaze.0;
+    blaze.0 += (want.min(1.3) - now) * (1.0 - (-if want > now { 4.0 } else { 0.8 } * dt).exp());
+}
