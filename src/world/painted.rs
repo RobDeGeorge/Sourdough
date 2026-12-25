@@ -6,10 +6,11 @@
 
 use bevy::light::NotShadowCaster;
 use bevy::gltf::GltfMaterialName;
-use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
 use bevy::shader::ShaderRef;
 use bevy::world_serialization::WorldInstanceReady;
 
@@ -19,6 +20,7 @@ use crate::area::CurrentArea;
 pub type Painted = ExtendedMaterial<StandardMaterial, PaintedLight>;
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+#[bind_group_data(Hides)]
 pub struct PaintedLight {
     #[uniform(100)]
     pub air: Air,
@@ -26,6 +28,16 @@ pub struct PaintedLight {
     pub surface: Surface,
     #[texture(102)]
     pub lamp_map: Handle<Image>,
+}
+
+/// Weed is blended with the sea before it, but must hide the weed behind it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Hides(bool);
+
+impl From<&PaintedLight> for Hides {
+    fn from(paint: &PaintedLight) -> Self {
+        Self(paint.surface.kind.x == 15.0)
+    }
 }
 
 /// Footprints the ground can show at once.
@@ -82,6 +94,10 @@ pub enum Kind {
     Herb,
     /// Slates above, bare boards underneath.
     Roof,
+    /// Weed in the sea, drawn after it: `sea_life.rs`.
+    SeaPlant,
+    /// Shells and what the tide left.
+    Shore,
 }
 
 impl PaintedLight {
@@ -103,6 +119,8 @@ impl PaintedLight {
             Kind::Drift => (12.0, 0.0),
             Kind::Herb => (13.0, look.wind),
             Kind::Roof => (14.0, 0.0),
+            Kind::SeaPlant => (15.0, 0.0),
+            Kind::Shore => (16.0, 0.0),
         };
         let c = |v: [f32; 3]| Vec3::from(v).extend(1.0);
         Self {
@@ -143,6 +161,20 @@ impl MaterialExtension for PaintedLight {
 
     fn fragment_shader() -> ShaderRef {
         "shaders/painted.wesl".into()
+    }
+
+    fn specialize(
+        _: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        if key.bind_group_data.0
+            && let Some(depth) = &mut descriptor.depth_stencil
+        {
+            depth.depth_write_enabled = Some(true);
+        }
+        Ok(())
     }
 }
 
