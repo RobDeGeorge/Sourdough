@@ -100,5 +100,6 @@ fn through_air(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
     let depth = dist * (air.haze.x + air.haze.y * min(low, 3.0));
     let veil = 1.0 - exp(-pow(depth, 1.25));
     let sky = sky_at(normalize(vec3<f32>(dir.x, max(dir.y, 0.0) + 0.03, dir.z)));
-    return mix(color, sky, veil) + lamp_glow(eye, dir, dist);
+    // The clamp also catches anything that is not a number.
+    return clamp(mix(color, sky, veil) + lamp_glow(eye, dir, dist), vec3<f32>(0.0), vec3<f32>(60.0));
 }

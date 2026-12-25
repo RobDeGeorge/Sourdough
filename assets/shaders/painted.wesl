@@ -180,10 +180,23 @@ fn blocks(p: vec3<f32>, facet: vec3<f32>, ragged: f32) -> vec3<f32> {
     let col = floor(x);
     let fy = fract(y);
     let fx = fract(x);
-    let gap = min(min(fy, 1.0 - fy) * 0.40, min(fx, 1.0 - fx) * 1.15);
     let own = hash2(vec2<f32>(row * 1.7 + 0.3, col * 3.1 + 0.9));
+    // Many joints never opened, and some beds are welded to the next: without
+    // that, rock looks like a wall somebody built.
+    let nearest = floor(x + 0.5);
+    let shut_x = 0.5 * step(0.52, hash2(vec2<f32>(nearest * 1.9 + 4.0, row * 2.7)));
+    let shut_y = 0.25 * smoothstep(0.05, 0.35, noise2(vec2<f32>(u * 0.45, floor(y + 0.5) * 3.3)));
+    let gap = min(min(fy, 1.0 - fy) * 0.40 + shut_y, min(fx, 1.0 - fx) * 1.15 + shut_x);
     let own2 = hash2(vec2<f32>(col * 2.3 + 5.1, row * 1.3 + 7.7));
-    return vec3<f32>(1.0 - smoothstep(0.004, 0.05, gap), own, own2);
+    return vec3<f32>(1.0 - smoothstep(0.004, 0.05 + 0.03 * own, gap), own, own2);
+}
+
+// Which way the flat triangle under this pixel faces.
+fn facet_of(p: vec3<f32>, otherwise: vec3<f32>) -> vec3<f32> {
+    let c = cross(dpdy(p), dpdx(p));
+    let size = length(c);
+    if !(size > 1e-12) { return otherwise; }
+    return c / size;
 }
 
 // Tilt a surface as if it rose and fell by `h` metres (Mikkelsen's method).
@@ -194,7 +207,12 @@ fn bumped(n: vec3<f32>, p: vec3<f32>, h: f32) -> vec3<f32> {
     let ry = cross(n, px);
     let det = dot(px, rx);
     let slope = sign(det) * (dpdx(h) * rx + dpdy(h) * ry);
-    return normalize(abs(det) * n - slope);
+    // Edge-on or tiny surfaces have no usable slope; dividing by it makes one
+    // bad pixel, which bloom then spreads over the whole view.
+    let tilted = abs(det) * n - slope;
+    let size = length(tilted);
+    if !(size > 1e-12) { return n; }
+    return tilted / size;
 }
 
 fn hash_step(x: f32) -> f32 {
@@ -214,11 +232,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     @if(VERTEX_COLORS) {
         if surface.kind.x == 1.0 || surface.kind.x == 4.0 {
-            let facet = normalize(cross(dpdy(p), dpdx(p)));
+            let facet = facet_of(p, pbr.N);
             let up = select(facet, -facet, dot(facet, pbr.N) < 0.0);
             var amounts = in.color;
             if surface.kind.x == 4.0 {
-                let moss = smoothstep(0.78, 0.95, up.y) * smoothstep(1.2, 2.4, p.y - surface.kind.z) * 0.8;
+                let moss = smoothstep(0.78, 0.95, up.y) * smoothstep(1.2, 2.4, p.y - surface.kind.z) * 0.8 * smoothstep(0.1, 0.5, in.color.r);
                 amounts = vec4<f32>(0.0, moss, 1.0 - moss, 1.0);
             }
             let g = ground_at(amounts, p, up);
@@ -235,7 +253,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         } else if surface.kind.x == 3.0 {
             // Red: height up the blade. Green: this blade's own shade.
             let tone = turf(fbm2(p.xz * 0.11), fbm2(p.xz * 0.55 + 31.0));
-            let c = tone * mix(0.80, 1.75, in.color.r * in.color.r) * (0.75 + in.color.g * 0.5);
+            // Long blades are the dry, tawny ones.
+            let straw = mix(tone, vec3<f32>(0.255, 0.200, 0.095), smoothstep(0.42, 0.85, in.color.b) * 0.8);
+            let c = straw * mix(0.80, 1.75, in.color.r * in.color.r) * (0.75 + in.color.g * 0.5);
             pbr.material.base_color = vec4<f32>(c, 1.0);
             pbr.material.perceptual_roughness = 0.95;
             pbr.material.reflectance = vec3<f32>(0.1);
@@ -246,7 +266,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if surface.kind.x == 5.0 {
         // Lime wash, coat on coat, over courses of stone; rain draws stains down it.
         let dist = distance(p, view.world_position.xyz);
-        let turn = atan2(pbr.N.x, pbr.N.z) * 3.1;
+        // Round the tower by angle, along flat walls by distance. The great
+        // lamp is always first in the list and stands on the tower's axis.
+        let facing = normalize(pbr.N.xz + vec2<f32>(0.0001, 0.0));
+        let turn = atan2(facing.x, facing.y) * 3.1 + dot(p.xz - air.lamps[0].xz, vec2<f32>(facing.y, -facing.x));
         let wall = vec3<f32>(turn * 0.8, p.y * 1.05, turn * 0.6);
         let b = blocks(vec3<f32>(wall.x, wall.y - wall.x * 0.07 + wall.z * 0.05, wall.z), vec3<f32>(0.6, 0.0, -0.8), 0.0);
         let q = vec2<f32>(turn, p.y);
@@ -267,7 +290,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     } else if surface.kind.x == 6.0 {
         let dist = distance(p, view.world_position.xyz);
         let near = 1.0 - smoothstep(6.0, 24.0, dist);
-        let facet = normalize(cross(dpdy(p), dpdx(p)));
+        let facet = facet_of(p, pbr.N);
         // Lie the courses down on flat tops.
         let up = abs(facet.y) > 0.8;
         let s = 2.3;

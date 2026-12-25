@@ -146,7 +146,7 @@
    "name": "path_lantern_2",
    "pos": [
     2.3899,
-    2.2815,
+    2.2808,
     2.6452
    ],
    "color": [
@@ -178,7 +178,7 @@
    "name": "path_lantern_4",
    "pos": [
     6.6359,
-    4.0026,
+    4.0025,
     10.6666
    ],
    "color": [
@@ -194,7 +194,7 @@
    "name": "path_lantern_5",
    "pos": [
     6.1188,
-    5.2775,
+    5.2767,
     15.3168
    ],
    "color": [
@@ -210,7 +210,7 @@
    "name": "path_lantern_6",
    "pos": [
     8.7797,
-    6.6816,
+    6.7774,
     11.9917
    ],
    "color": [
@@ -1299,27 +1299,27 @@
   "pebble_3_302": {
    "shape": "none"
   },
-  "pine_4_303": {
+  "pine_3_303": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_1_304": {
+  "pine_4_304": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_2_305": {
+  "pine_5_305": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_3_306": {
+  "pine_6_306": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_4_307": {
+  "pine_7_307": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
@@ -1344,331 +1344,461 @@
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_1_312": {
+  "pine_5_312": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_2_313": {
+  "pine_6_313": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_3_314": {
+  "pine_7_314": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_4_315": {
+  "pine_1_315": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_1_316": {
+  "pine_2_316": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_2_317": {
+  "pine_3_317": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_3_318": {
+  "pine_4_318": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_4_319": {
+  "pine_5_319": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_1_320": {
+  "pine_6_320": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_2_321": {
+  "pine_7_321": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_3_322": {
+  "pine_1_322": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_4_323": {
+  "pine_2_323": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_1_324": {
+  "pine_3_324": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_2_325": {
+  "pine_4_325": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_3_326": {
+  "pine_5_326": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_4_327": {
+  "pine_6_327": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_1_328": {
+  "pine_7_328": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_2_329": {
+  "pine_1_329": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_3_330": {
+  "pine_2_330": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_4_331": {
+  "pine_3_331": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_1_332": {
+  "pine_4_332": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_2_333": {
+  "pine_5_333": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_3_334": {
+  "pine_6_334": {
    "shape": "trunk",
    "radius": 0.24,
    "height": 4.0
   },
-  "pine_4_335": {
-   "shape": "trunk",
-   "radius": 0.24,
-   "height": 4.0
+  "bush_1_335": {
+   "shape": "none"
   },
-  "pine_1_336": {
-   "shape": "trunk",
-   "radius": 0.24,
-   "height": 4.0
+  "bush_2_336": {
+   "shape": "none"
   },
-  "pine_2_337": {
-   "shape": "trunk",
-   "radius": 0.24,
-   "height": 4.0
+  "bush_3_337": {
+   "shape": "none"
   },
-  "pine_3_338": {
-   "shape": "trunk",
-   "radius": 0.24,
-   "height": 4.0
+  "bush_4_338": {
+   "shape": "none"
   },
-  "pine_4_339": {
-   "shape": "trunk",
-   "radius": 0.24,
-   "height": 4.0
+  "bush_5_339": {
+   "shape": "none"
   },
-  "pine_1_340": {
-   "shape": "trunk",
-   "radius": 0.24,
-   "height": 4.0
+  "bush_1_340": {
+   "shape": "none"
   },
-  "pine_2_341": {
-   "shape": "trunk",
-   "radius": 0.24,
-   "height": 4.0
+  "bush_2_341": {
+   "shape": "none"
   },
-  "pine_3_342": {
-   "shape": "trunk",
-   "radius": 0.24,
-   "height": 4.0
+  "bush_3_342": {
+   "shape": "none"
   },
-  "pine_4_343": {
-   "shape": "trunk",
-   "radius": 0.24,
-   "height": 4.0
+  "bush_4_343": {
+   "shape": "none"
   },
-  "pine_1_344": {
-   "shape": "trunk",
-   "radius": 0.24,
-   "height": 4.0
+  "bush_5_344": {
+   "shape": "none"
   },
-  "driftwood_1_345": {
+  "bush_1_345": {
+   "shape": "none"
+  },
+  "bush_2_346": {
+   "shape": "none"
+  },
+  "bush_3_347": {
+   "shape": "none"
+  },
+  "bush_4_348": {
+   "shape": "none"
+  },
+  "bush_5_349": {
+   "shape": "none"
+  },
+  "bush_1_350": {
+   "shape": "none"
+  },
+  "bush_2_351": {
+   "shape": "none"
+  },
+  "bush_3_352": {
+   "shape": "none"
+  },
+  "bush_4_353": {
+   "shape": "none"
+  },
+  "bush_5_354": {
+   "shape": "none"
+  },
+  "bush_1_355": {
+   "shape": "none"
+  },
+  "bush_2_356": {
+   "shape": "none"
+  },
+  "bush_3_357": {
+   "shape": "none"
+  },
+  "bush_4_358": {
+   "shape": "none"
+  },
+  "bush_5_359": {
+   "shape": "none"
+  },
+  "bush_1_360": {
+   "shape": "none"
+  },
+  "bush_2_361": {
+   "shape": "none"
+  },
+  "bush_3_362": {
+   "shape": "none"
+  },
+  "bush_4_363": {
+   "shape": "none"
+  },
+  "bush_5_364": {
+   "shape": "none"
+  },
+  "bush_1_365": {
+   "shape": "none"
+  },
+  "bush_2_366": {
+   "shape": "none"
+  },
+  "bush_3_367": {
+   "shape": "none"
+  },
+  "bush_4_368": {
+   "shape": "none"
+  },
+  "bush_5_369": {
+   "shape": "none"
+  },
+  "bush_1_370": {
+   "shape": "none"
+  },
+  "bush_2_371": {
+   "shape": "none"
+  },
+  "bush_3_372": {
+   "shape": "none"
+  },
+  "bush_4_373": {
+   "shape": "none"
+  },
+  "bush_5_374": {
+   "shape": "none"
+  },
+  "bush_1_375": {
+   "shape": "none"
+  },
+  "bush_2_376": {
+   "shape": "none"
+  },
+  "bush_3_377": {
+   "shape": "none"
+  },
+  "bush_4_378": {
+   "shape": "none"
+  },
+  "bush_5_379": {
+   "shape": "none"
+  },
+  "bush_1_380": {
+   "shape": "none"
+  },
+  "bush_2_381": {
+   "shape": "none"
+  },
+  "bush_3_382": {
+   "shape": "none"
+  },
+  "bush_4_383": {
+   "shape": "none"
+  },
+  "bush_5_384": {
+   "shape": "none"
+  },
+  "bush_1_385": {
+   "shape": "none"
+  },
+  "bush_2_386": {
+   "shape": "none"
+  },
+  "bush_3_387": {
+   "shape": "none"
+  },
+  "bush_4_388": {
+   "shape": "none"
+  },
+  "bush_5_389": {
+   "shape": "none"
+  },
+  "bush_1_390": {
+   "shape": "none"
+  },
+  "bush_2_391": {
+   "shape": "none"
+  },
+  "bush_3_392": {
+   "shape": "none"
+  },
+  "bush_4_393": {
+   "shape": "none"
+  },
+  "bush_5_394": {
+   "shape": "none"
+  },
+  "driftwood_3_395": {
    "shape": "hull"
   },
-  "driftwood_2_346": {
+  "driftwood_1_396": {
    "shape": "hull"
   },
-  "driftwood_3_347": {
+  "driftwood_2_397": {
    "shape": "hull"
   },
-  "driftwood_1_348": {
+  "driftwood_3_398": {
    "shape": "hull"
   },
-  "driftwood_2_349": {
+  "driftwood_1_399": {
    "shape": "hull"
   },
-  "driftwood_3_350": {
+  "driftwood_2_400": {
    "shape": "hull"
   },
-  "driftwood_1_351": {
+  "driftwood_3_401": {
    "shape": "hull"
   },
-  "stick_5_352": {
+  "stick_1_402": {
    "shape": "none"
   },
-  "stick_6_353": {
+  "stick_2_403": {
    "shape": "none"
   },
-  "stick_1_354": {
+  "stick_3_404": {
    "shape": "none"
   },
-  "stick_2_355": {
+  "stick_4_405": {
    "shape": "none"
   },
-  "stick_3_356": {
+  "stick_5_406": {
    "shape": "none"
   },
-  "stick_4_357": {
+  "stick_6_407": {
    "shape": "none"
   },
-  "stick_5_358": {
+  "stick_1_408": {
    "shape": "none"
   },
-  "stick_6_359": {
+  "stick_2_409": {
    "shape": "none"
   },
-  "stick_1_360": {
+  "stick_3_410": {
    "shape": "none"
   },
-  "stick_2_361": {
+  "stick_4_411": {
    "shape": "none"
   },
-  "stick_3_362": {
+  "stick_5_412": {
    "shape": "none"
   },
-  "stick_4_363": {
+  "stick_6_413": {
    "shape": "none"
   },
-  "stick_5_364": {
+  "stick_1_414": {
    "shape": "none"
   },
-  "stick_6_365": {
+  "stick_2_415": {
    "shape": "none"
   },
-  "stick_1_366": {
+  "stick_3_416": {
    "shape": "none"
   },
-  "stick_2_367": {
+  "stick_4_417": {
    "shape": "none"
   },
-  "stick_3_368": {
+  "stick_5_418": {
    "shape": "none"
   },
-  "stick_4_369": {
+  "stick_6_419": {
    "shape": "none"
   },
-  "stick_5_370": {
+  "stick_1_420": {
    "shape": "none"
   },
-  "stick_6_371": {
+  "stick_2_421": {
    "shape": "none"
   },
-  "stick_1_372": {
+  "stick_3_422": {
    "shape": "none"
   },
-  "stick_2_373": {
+  "stick_4_423": {
    "shape": "none"
   },
-  "stick_3_374": {
+  "stick_5_424": {
    "shape": "none"
   },
-  "stick_4_375": {
+  "stick_6_425": {
    "shape": "none"
   },
-  "stick_5_376": {
+  "stick_1_426": {
    "shape": "none"
   },
-  "stick_6_377": {
+  "stick_2_427": {
    "shape": "none"
   },
-  "stick_1_378": {
+  "stick_3_428": {
    "shape": "none"
   },
-  "stick_2_379": {
+  "stick_4_429": {
    "shape": "none"
   },
-  "stick_3_380": {
+  "stick_5_430": {
    "shape": "none"
   },
-  "stick_4_381": {
+  "stick_6_431": {
    "shape": "none"
   },
-  "stick_5_382": {
+  "stick_1_432": {
    "shape": "none"
   },
-  "stick_6_383": {
+  "stick_2_433": {
    "shape": "none"
   },
-  "stick_1_384": {
+  "stick_3_434": {
    "shape": "none"
   },
-  "stick_2_385": {
+  "stick_4_435": {
    "shape": "none"
   },
-  "stick_3_386": {
+  "stick_5_436": {
    "shape": "none"
   },
-  "stick_4_387": {
+  "stick_6_437": {
    "shape": "none"
   },
-  "stick_5_388": {
+  "stick_1_438": {
    "shape": "none"
   },
-  "stick_6_389": {
+  "stick_2_439": {
    "shape": "none"
   },
-  "stick_1_390": {
+  "stick_3_440": {
    "shape": "none"
   },
-  "stick_2_391": {
+  "stick_4_441": {
    "shape": "none"
   },
-  "stick_3_392": {
+  "stick_5_442": {
    "shape": "none"
   },
-  "stick_4_393": {
+  "stick_6_443": {
    "shape": "none"
   },
-  "stick_5_394": {
+  "stick_1_444": {
    "shape": "none"
   },
-  "stick_6_395": {
+  "stick_2_445": {
    "shape": "none"
   },
-  "stick_1_396": {
+  "stick_3_446": {
    "shape": "none"
   },
-  "stick_2_397": {
+  "stick_4_447": {
    "shape": "none"
   },
-  "stick_3_398": {
+  "stick_5_448": {
    "shape": "none"
   }
  }

@@ -34,7 +34,7 @@ def mesh(name, land, keep=None, rough=True):
         size = np.maximum(np.hypot(gx, gy), 1e-6)
         band = land.z / 1.3 + noise(land.x / 9, land.y / 9, 3) * 0.8
         block = noise(land.x / 2.6 + np.floor(band) * 5.3, land.y / 2.6, 8)
-        push = w[..., 2] * (0.30 * block + 0.22 * (smooth(0.0, 0.25, band % 1) - 0.5))
+        push = w[..., 2] * (0.48 * block + 0.32 * (smooth(0.0, 0.25, band % 1) - 0.5))
         inner = np.zeros_like(push)
         inner[2:-2, 2:-2] = 1
         P[..., 0] -= gx / size * push * inner

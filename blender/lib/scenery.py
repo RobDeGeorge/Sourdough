@@ -11,7 +11,7 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector, noise
 
-SHAPES = {"boulder": 5, "pebble": 3, "pine": 4, "driftwood": 3, "stick": 6, "slab": 6}
+SHAPES = {"boulder": 5, "pebble": 3, "pine": 7, "bush": 5, "driftwood": 3, "stick": 6, "slab": 6}
 
 
 def _finish(name, bm, material, smooth):
@@ -81,8 +81,10 @@ def pine(name, rng):
     """A shore pine: bare leaning trunk, flat clouds of needles held downwind."""
     bm = bmesh.new()
     paint = bm.verts.layers.float_color.new("Color")
-    tall = rng.uniform(5.5, 7.5)
-    lean = rng.uniform(0.9, 2.0)
+    tall = rng.uniform(4.2, 9.0)
+    lean = rng.uniform(0.4, 2.4)
+    low = rng.uniform(0.28, 0.55)  # where the first limb leaves the trunk
+    limbs = rng.randint(5, 9)
     bark = (0.105, 0.062, 0.058)
     sway = lambda p: max(0.0, p.z / tall) ** 2 * 0.5
 
@@ -94,8 +96,8 @@ def pine(name, rng):
     _tube(bm, paint, [trunk(t) for t in ts], [0.21 * (1 - t) ** 0.8 + 0.035 + 0.14 * max(0, 0.1 - t) * 10 for t in ts], 7, bark, sway)
 
     pads = [(trunk(1.0) + Vector((0.1, 0, 0.1)), 1.25)]
-    for i in range(rng.randint(5, 7)):
-        t = 0.48 + 0.48 * i / 6 + rng.uniform(-0.03, 0.03)
+    for i in range(limbs):
+        t = low + (0.96 - low) * i / limbs + rng.uniform(-0.03, 0.03)
         start = trunk(t)
         side = rng.uniform(-1.9, 1.9) if i % 4 else math.pi + rng.uniform(-0.5, 0.5)
         reach = (1.0 - t) * 2.6 + rng.uniform(0.7, 1.2)
@@ -109,7 +111,7 @@ def pine(name, rng):
 
     dark, light = Vector((0.018, 0.045, 0.045)), Vector((0.085, 0.125, 0.060))
     for c, r in pads:
-        flat = Vector((r * 1.12, r, r * 0.36))
+        flat = Vector((r * 1.12, r, r * 0.46))
         # A dark body, so the clump is never see-through.
         core = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)["verts"]
         for v in core:
@@ -119,14 +121,14 @@ def pine(name, rng):
             tone = dark.lerp(light, max(0.0, min(1.0, d.z * 0.5 + 0.12)))
             v[paint] = (*tone, sway(v.co) + 0.12)
         # Needles in tufts, combed outwards, up and downwind.
-        for _ in range(int(150 * r)):
+        for _ in range(int(300 * r)):
             u, h = rng.uniform(0, 2 * math.pi), rng.uniform(-0.25, 1.0)
             ring = math.sqrt(max(0.0, 1 - h * h))
             d = Vector((ring * math.cos(u), ring * math.sin(u), h))
             root = c + Vector((d.x * flat.x, d.y * flat.y, d.z * flat.z)) * 0.80
             way = Vector((d.x + 0.30, d.y, d.z * 0.55 + 0.30)).normalized()
             across = way.cross(Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1)))).normalized()
-            long, wide = rng.uniform(0.22, 0.42) * r, rng.uniform(0.045, 0.085)
+            long, wide = rng.uniform(0.20, 0.38) * r, rng.uniform(0.022, 0.045)
             tone = dark.lerp(light, max(0.0, min(1.0, 0.18 + h * 0.62 + rng.uniform(-0.12, 0.2))))
             tip = root + way * long
             vs = [bm.verts.new(p) for p in (root - across * wide, root + across * wide, tip)]
@@ -135,6 +137,37 @@ def pine(name, rng):
             bm.faces.new(vs)
     me = _finish(name, bm, "Leaf_Pine", True)
     return me
+
+
+def bush(name, rng):
+    """Gorse and its like: a low mound cut to shape by the wind, sparks of flower on it."""
+    bm = bmesh.new()
+    paint = bm.verts.layers.float_color.new("Color")
+    dark, light = Vector((0.020, 0.036, 0.026)), Vector((0.088, 0.115, 0.046))
+    mounds = [(Vector((rng.uniform(-0.5, 0.6), rng.uniform(-0.4, 0.4), 0.0)), rng.uniform(0.45, 0.75)) for _ in range(rng.randint(3, 5))]
+    for c, r in mounds:
+        c.z = r * 0.30
+        core = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)["verts"]
+        for v in core:
+            d = v.co.copy()
+            v.co = c + Vector((d.x * 1.1, d.y, max(d.z, -0.5) * 0.62)) * r * (0.80 + 0.2 * noise.noise(d * 2.6 + c * 3))
+            v[paint] = (*dark.lerp(light, max(0.0, d.z * 0.45)), max(0.0, d.z) * 0.12)
+        for _ in range(int(330 * r)):
+            u, h = rng.uniform(0, 2 * math.pi), rng.uniform(-0.2, 1.0)
+            ring = math.sqrt(max(0.0, 1 - h * h))
+            d = Vector((ring * math.cos(u), ring * math.sin(u), h))
+            root = c + Vector((d.x * 1.1, d.y, d.z * 0.62)) * r * 0.82
+            way = Vector((d.x + 0.35, d.y, d.z * 0.7 + 0.35)).normalized()
+            across = way.cross(Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1)))).normalized()
+            long, wide = rng.uniform(0.10, 0.22), rng.uniform(0.016, 0.034)
+            tone = dark.lerp(light, max(0.0, min(1.0, 0.15 + h * 0.6 + rng.uniform(-0.1, 0.25))))
+            if h > 0.25 and rng.random() < 0.10:
+                tone, long, wide = Vector((0.42, 0.27, 0.035)), 0.05, 0.03
+            tip = root + way * long
+            for v, k, s in zip([bm.verts.new(p) for p in (root - across * wide, root + across * wide, tip)], (0.7, 0.7, 1.25), (0.05, 0.05, 0.18)):
+                v[paint] = (*(tone * k), s)
+            bm.faces.new(bm.verts[:][-3:])
+    return _finish(name, bm, "Leaf_Bush", True)
 
 
 def driftwood(name, rng):
@@ -197,7 +230,7 @@ def slab(name, rng):
                 b = Vector((math.cos(t1) * r1, math.sin(t1) * r1))
                 q = a.lerp(b, (j + 0.15) / 3.0)
                 v = bm.verts.new((q.x * 0.42 * shrink, q.y * 0.33 * shrink, z + 0.006 * noise.noise(Vector((q.x * 2, q.y * 2, turn)))))
-                v[paint] = (0.5, 0.5, 0.5, light)
+                v[paint] = (0.0, 0.5, 0.5, light)  # no red: walked on, so no moss
                 ring.append(v)
         rings.append(ring)
     for r0, r1 in zip(rings, rings[1:]):
@@ -212,6 +245,7 @@ SOLID = {
     "boulder": {"solid": "hull"},
     "pebble": {"solid": "none"},
     "pine": {"solid": "trunk", "trunk_radius": 0.24, "trunk_height": 4.0},
+    "bush": {"solid": "none"},
     "driftwood": {"solid": "hull"},
     "stick": {"solid": "none"},
     "slab": {"solid": "hull"},
@@ -226,7 +260,7 @@ def plant(things):
         bpy.data.collections["World"].children.link(col)
     for o in list(col.objects):
         bpy.data.objects.remove(o)
-    makers = {"boulder": boulder, "pebble": pebble, "pine": pine, "driftwood": driftwood, "stick": stick, "slab": slab}
+    makers = {"boulder": boulder, "pebble": pebble, "pine": pine, "bush": bush, "driftwood": driftwood, "stick": stick, "slab": slab}
     count = 0
     shapes = {}
     for group in things:
@@ -240,8 +274,8 @@ def plant(things):
                 shapes[key] = makers[group.kind](key, random.Random(which * 71 + len(group.kind)))
             o = bpy.data.objects.new(f"{key}_{count:03d}", shapes[key])
             # Trees keep to the wind; stones lie any way up they like.
-            spin = (turn - math.pi) * 0.13 if group.kind == "pine" else turn
-            tip = 0.0 if group.kind in ("pine", "driftwood", "stick", "slab") else (turn % 0.5) - 0.25
+            spin = (turn - math.pi) * 0.13 if group.kind in ("pine", "bush") else turn
+            tip = 0.0 if group.kind in ("pine", "bush", "driftwood", "stick", "slab") else (turn % 0.5) - 0.25
             o.matrix_world = Matrix.LocRotScale(Vector((x, y, z)), Matrix.Rotation(spin, 3, "Z") @ Matrix.Rotation(tip, 3, "X"), Vector((size,) * 3))
             for k, v in SOLID[group.kind].items():
                 o[k] = v

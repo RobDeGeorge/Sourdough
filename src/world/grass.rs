@@ -155,7 +155,10 @@ fn grow_on(mesh: &Mesh) -> HashMap<(i32, i32), Patch> {
             let normal = Vec3::from(normals[tri[0]]).lerp(Vec3::Y, 0.4).normalize_or(Vec3::Y);
             // Long at the back of the beach, shorter in the meadow.
             let drift = ((spot.x * 0.23).sin() + (spot.z * 0.31 + spot.x * 0.1).sin()) * 0.25 + 0.5;
-            let tall = 0.17 + 0.20 * drift + 0.22 * (1.0 - cover);
+            // Marram: tall tussocks where the turf gives out into sand.
+            let edge = ((1.0 - cover) * 2.2).min(1.0);
+            let tussock = pseudo_rand((spot.x * 1.4).floor() as i32 as u32 ^ ((spot.z * 1.4).floor() as i32 as u32).wrapping_mul(7919));
+            let tall = 0.15 + 0.20 * drift + edge * (0.18 + 0.42 * tussock);
             let key = ((spot.x / PATCH).floor() as i32, (spot.z / PATCH).floor() as i32);
             let middle = Vec3::new(key.0 as f32 + 0.5, 0.0, key.1 as f32 + 0.5) * PATCH;
             patches.entry(key).or_default().tuft(spot - middle, normal, s, tall);

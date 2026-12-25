@@ -97,7 +97,9 @@ fn clear_air(
         .map(|l| Fire { at: l.pos.into(), sparks: l.embers as f32 * 0.35, next_smoke: 0.0, next_spark: 0.0 })
         .collect();
     let look = &area.def.look;
-    air.sky = (Vec3::from(look.low_sky) + Vec3::from(look.mid_sky)) * 0.5 * look.sky_light;
+    let dusk = Vec3::from(look.low_sky) * 0.6 + Vec3::from(look.mid_sky) * 0.4 + Vec3::from(look.horizon) * 0.12;
+    // Wood smoke is grey; it only borrows the colour of the evening.
+    air.sky = dusk.lerp(Vec3::splat(dusk.element_sum() / 3.0), 0.6) * look.sky_light;
     air.floor = area.def.water_level_y.unwrap_or(-1000.0);
     air.mesh = meshes.add(sheet(&[], Vec3::X, Vec3::Y, Vec3::ZERO, &[]));
     commands.spawn((

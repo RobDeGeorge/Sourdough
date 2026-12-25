@@ -25,7 +25,7 @@ def build(land):
                         (10, -42), (7.0, -28), (9.0, -19), (9.4, -10)], wobble=0.8, size=6)
     land.bluff(head, 6.5 + land.noise(15, 3, 3) * 0.35, lip=3.2, ledges=2)
     west = land.inside([(-160, 48), (-62, 27), (-34, 19), (-21, 9), (-17, -3), (-21, -18), (-36, -34), (-80, -46), (-160, -40)])
-    land.bluff(west, 9.5 + land.noise(18, 3, 4) * 1.3, lip=4.5, ledges=3)
+    land.bluff(west, 8.5 + land.noise(18, 3, 4) * 0.6, lip=3.6, ledges=3)
 
     land.erode(50000)
     land.level((5.6, -7.6), 2.4, 3.17, 2.6)
@@ -49,7 +49,8 @@ def build(land):
     # Trees stand back from the lighthouse, so it keeps the sky to itself.
     open_sky = smooth(13, 17, land.along_xy(14, -14)) * smooth(-12, -16, land.y - 0.15 * land.x)
     woods = clear * (grass > 0.85) * (slope < 0.6)
-    land.scatter("pine", 16, woods * (land.x < -15), (0.8, 1.35), 3.6, 0.1, 4, clump=0.4)
-    land.scatter("pine", 26, woods * open_sky * (land.x > -16), (0.75, 1.3), 4.5, 0.1, 5, clump=0.5)
+    land.scatter("pine", 12, woods * (land.x < -15), (0.8, 1.35), 3.6, 0.1, 4, clump=0.4)
+    land.scatter("pine", 20, woods * open_sky * (land.x > -16), (0.75, 1.3), 4.5, 0.1, 5, clump=0.5)
+    land.scatter("bush", 60, clear * (grass > 0.6) * (slope < 0.9) * smooth(5.5, 7, land.along_xy(14, -14)), (0.6, 1.25), 1.6, 0.08, 8, clump=0.5)
     land.scatter("driftwood", 7, clear * sand * (at > 0.45) * (at < 1.2), (0.7, 1.15), 9.0, 0.05, 6)
     land.scatter("stick", 70, clear * sand * (at > 0.45) * (at < 1.0), (0.6, 1.4), 0.35, 0.0, 7, clump=0.5)
