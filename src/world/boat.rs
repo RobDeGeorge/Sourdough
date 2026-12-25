@@ -13,7 +13,7 @@ use bevy::shader::ShaderRef;
 
 use super::loose::{Aabb3, Hands, Loose};
 use super::water::Sea;
-use super::{Splash, Stir};
+use super::{Splash, Spray, Stir};
 use crate::area::CurrentArea;
 use crate::messages::{ToGame, ToUi};
 use crate::player::motion::{BODY_HEIGHT, BODY_RADIUS, HALF_HEIGHT, Motion};
@@ -319,6 +319,7 @@ fn row(
     mut boats: Query<(Entity, &mut Boat)>,
     mut stirs: MessageWriter<Stir>,
     mut splashes: MessageWriter<Splash>,
+    mut sprays: MessageWriter<Spray>,
     mut ui: MessageWriter<ToUi>,
 ) {
     let dt = time.delta_secs();
@@ -413,6 +414,19 @@ fn row(
         if pace > 0.15 {
             let nose = boat.place + fore * long * 0.55 * along.signum();
             stirs.write(Stir { at: nose, radius: 0.85, push: boat.vel * 3.6 * dt });
+            // Each pull drives her through the water: it curls off both bows.
+            if pace > 1.1 && before < 0.2 && boat.stroke >= 0.2 {
+                for side in [-1.0, 1.0] {
+                    let out = across * side;
+                    sprays.write(Spray {
+                        at: (nose + out * wide * 0.45).with_y(level + 0.03),
+                        push: out * 0.8 + boat.vel * 0.7 + Vec3::Y * (0.5 + 0.4 * pace),
+                        drops: (4.0 + pace * 5.0) as u32,
+                        wide: 0.3,
+                        mist: 0.0,
+                    });
+                }
+            }
         }
         if working > 0.2 {
             let dips = before > boat.stroke;

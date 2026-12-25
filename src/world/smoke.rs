@@ -12,7 +12,8 @@ use bevy::shader::ShaderRef;
 
 use super::day::Now;
 use super::wind::wind_at;
-use super::{Blaze, Burst, Splash, pseudo_rand};
+use super::tide::Tide;
+use super::{Blaze, Burst, Drips, Splash, Spray, pseudo_rand};
 use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
 use crate::state::AppState;
@@ -38,6 +39,7 @@ enum Kind {
     Smoke,
     Spark,
     Drop,
+    Mist,
     Fly,
 }
 
@@ -95,7 +97,7 @@ struct Airborne {
     floor: f32,
 }
 
-const MOST: usize = 420;
+const MOST: usize = 620;
 
 pub struct SmokePlugin;
 
@@ -163,27 +165,81 @@ fn tint(now: Res<Now>, mut air: ResMut<Airborne>) {
     air.dark = now.dark();
 }
 
-fn splash(mut splashes: MessageReader<Splash>, mut air: ResMut<Airborne>) {
+/// A thing falls in: a crown of drops leaps up round it, and when the hole it
+/// made closes, a jet springs from the middle.
+fn splash(mut splashes: MessageReader<Splash>, mut sprays: MessageReader<Spray>, mut air: ResMut<Airborne>) {
+    let air = &mut *air;
+    let mut next = || {
+        air.count = air.count.wrapping_add(1);
+        air.count.wrapping_mul(97)
+    };
     for hit in splashes.read() {
-        let drops = (hit.strength * 26.0).min(40.0) as u32;
-        for _ in 0..drops {
-            air.count = air.count.wrapping_add(1);
-            let seed = air.count.wrapping_mul(97);
+        let s = hit.strength;
+        let ring = 0.05 + 0.13 * s;
+        let crown = (14.0 + s * 34.0).min(100.0) as u32;
+        for i in 0..crown {
+            let seed = next();
             let r = |i: u32| pseudo_rand(seed.wrapping_add(i));
-            let turn = r(0) * std::f32::consts::TAU;
-            let out = (0.25 + r(1)) * hit.strength;
+            // Drops leave the rim in bunches, as fingers.
+            let fingers = 7.0 + (s * 3.0).floor();
+            let turn = ((i as f32 / crown as f32 * fingers).floor() + 0.5 + (r(0) - 0.5) * 0.5) / fingers * std::f32::consts::TAU;
+            let way = Vec3::new(turn.cos(), 0.0, turn.sin());
+            let up = (1.5 + 1.5 * r(1)) * s.sqrt();
             air.bits.push(Bit {
                 kind: Kind::Drop,
-                pos: hit.at,
-                vel: Vec3::new(turn.cos() * out, (1.4 + r(2) * 2.4) * hit.strength.sqrt(), turn.sin() * out),
+                pos: hit.at + way * ring,
+                vel: way * up * (0.35 + 0.30 * r(2)) + Vec3::Y * up,
                 heat: 0.0,
-                age: 0.0,
-                life: 1.6,
-                size: 0.010 + 0.022 * r(3) * r(3),
+                age: -0.04 * r(4),
+                life: 1.8,
+                size: 0.005 + 0.014 * r(3) * r(3) * (0.6 + 0.4 * s),
                 seed,
             });
         }
+        let jet = if s > 0.3 { (4.0 + s * 9.0) as u32 } else { 0 };
+        for i in 0..jet {
+            let seed = next();
+            let r = |i: u32| pseudo_rand(seed.wrapping_add(i));
+            let k = (i + 1) as f32 / jet as f32;
+            air.bits.push(Bit {
+                kind: Kind::Drop,
+                pos: hit.at,
+                vel: Vec3::new(r(0) - 0.5, 0.0, r(1) - 0.5) * 0.35 + Vec3::Y * (1.2 + 2.6 * k) * s.sqrt(),
+                heat: 0.0,
+                age: -0.16 - 0.10 * s.min(2.0),
+                life: 1.8,
+                // Thick at the foot, breaking into beads at the top.
+                size: 0.012 + 0.020 * (1.0 - k) * s.min(1.6),
+                seed,
+            });
+        }
+        if s > 0.6 {
+            for _ in 0..(s * 4.0) as u32 {
+                let seed = next();
+                let r = |i: u32| pseudo_rand(seed.wrapping_add(i));
+                air.bits.push(mist(seed, hit.at + Vec3::new(r(0) - 0.5, 0.2, r(1) - 0.5) * ring * 2.0, Vec3::Y * (0.8 + r(2)) * s.sqrt(), 0.10 + 0.10 * s));
+            }
+        }
     }
+    for spray in sprays.read() {
+        let fast = spray.push.length();
+        for i in 0..spray.drops {
+            let seed = next();
+            let r = |i: u32| pseudo_rand(seed.wrapping_add(i));
+            let start = Vec3::new(r(0) - 0.5, 0.0, r(1) - 0.5) * spray.wide;
+            let loose = Vec3::new(r(2) - 0.5, (r(3) - 0.35) * 0.8, r(4) - 0.5) * fast * 0.9;
+            let vel = spray.push * (0.45 + 0.75 * r(5)) + loose;
+            air.bits.push(Bit { kind: Kind::Drop, pos: spray.at + start, vel, heat: 0.0, age: -0.10 * r(6), life: 1.8, size: 0.005 + 0.012 * r(7) * r(7), seed });
+            if spray.mist > 0.0 && i % 5 == 0 {
+                air.bits.push(mist(seed, spray.at + start, spray.push * (0.5 + 0.4 * r(5)), (0.10 + 0.16 * r(6)) * (0.5 + spray.mist)));
+            }
+        }
+    }
+}
+
+/// A white puff of drops too fine to see singly.
+fn mist(seed: u32, pos: Vec3, vel: Vec3, size: f32) -> Bit {
+    Bit { kind: Kind::Mist, pos, vel, heat: 0.0, age: 0.0, life: 0.55 + 0.45 * pseudo_rand(seed ^ 91), size, seed }
 }
 
 fn shower(mut bursts: MessageReader<Burst>, mut air: ResMut<Airborne>) {
@@ -208,7 +264,7 @@ fn shower(mut bursts: MessageReader<Burst>, mut air: ResMut<Airborne>) {
     }
 }
 
-fn drift(time: Res<Time>, blaze: Res<Blaze>, mut air: ResMut<Airborne>) {
+fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Option<Res<CurrentArea>>, mut drips: ResMut<Drips>, mut air: ResMut<Airborne>) {
     // A long pause between frames must not throw everything out of the world.
     let dt = time.delta_secs().min(0.05);
     let t = time.elapsed_secs_wrapped();
@@ -255,12 +311,16 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, mut air: ResMut<Airborne>) {
 
     for b in &mut air.bits {
         b.age += dt;
+        if b.age < 0.0 {
+            continue;
+        }
         let around = wind_at(b.pos, t);
         // Heat lifts; the air drags towards its own speed; big puffs drag least.
         let (lift, drag, cooling) = match b.kind {
             Kind::Smoke => (1.9 * b.heat, 1.1 / (1.0 + b.size), 0.42),
             Kind::Spark => (3.4 * b.heat - 0.9, 1.5, 0.55),
             Kind::Drop | Kind::Fly => (-9.8, 0.25, 0.0),
+            Kind::Mist => (-5.0, 2.2, 0.0),
         };
         b.vel.y += lift * dt;
         b.vel += (around - b.vel) * (1.0 - (-drag * dt).exp());
@@ -270,9 +330,23 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, mut air: ResMut<Airborne>) {
             // Mixing with clean air spreads it, fast at first.
             b.size += (0.30 * b.heat + 0.10) * dt;
         }
+        if b.kind == Kind::Mist {
+            b.size += 0.45 * dt;
+        }
+    }
+    if let (Some(tide), Some(area)) = (tide, area) {
+        air.floor = tide.level(&area).unwrap_or(-1000.0);
     }
     let floor = air.floor;
-    air.bits.retain(|b| b.age < b.life && (b.kind != Kind::Drop || b.pos.y > floor - 0.02 || b.vel.y > 0.0));
+    drips.0.clear();
+    air.bits.retain(|b| {
+        let home = b.kind == Kind::Drop && b.age > 0.0 && b.vel.y <= 0.0 && b.pos.y < floor;
+        // The big ones leave rings of their own.
+        if home && b.size > 0.012 && drips.0.len() < 12 {
+            drips.0.push(b.pos);
+        }
+        b.age < b.life && !home
+    });
     let extra = air.bits.len().saturating_sub(MOST);
     air.bits.drain(..extra);
 }
@@ -375,8 +449,7 @@ fn sheet(bits: &[Bit], right: Vec3, up: Vec3, sky: Vec3, fires: &[Vec3]) -> Mesh
     let n = bits.len().max(1);
     let (mut at, mut uvs, mut colors, mut indices) =
         (Vec::with_capacity(n * 4), Vec::with_capacity(n * 4), Vec::with_capacity(n * 4), Vec::with_capacity(n * 6));
-    let normals = vec![[0.0, 1.0, 0.0]; n * 4];
-    for b in bits {
+    for b in bits.iter().filter(|b| b.age >= 0.0) {
         let young = b.age / b.life;
         let (color, x, y, what) = match b.kind {
             Kind::Smoke => {
@@ -402,8 +475,13 @@ fn sheet(bits: &[Bit], right: Vec3, up: Vec3, sky: Vec3, fires: &[Vec3]) -> Mesh
                 (c.extend(1.0), across, way, 2.0)
             }
             Kind::Fly => ((Vec3::new(1.5, 2.3, 0.28) * b.heat).extend(1.0), right * b.size, up * b.size, 6.0),
+            Kind::Mist => {
+                let shown = (young * 7.0).min(1.0) * (1.0 - young).powi(2);
+                let (s, k) = (b.seed as f32 * 0.7).sin_cos();
+                ((sky * 3.0 + Vec3::splat(0.05)).extend(0.42 * shown), (right * k + up * s) * b.size, (up * k - right * s) * b.size, 0.0)
+            }
             Kind::Drop => {
-                let way = (b.vel * 0.012).clamp_length_max(0.05) + up * b.size;
+                let way = (b.vel * 0.016).clamp_length_max(0.09) + up * b.size;
                 let across = way.cross(right.cross(up)).normalize_or(right) * b.size;
                 ((sky * 3.2 + Vec3::splat(0.06)).extend(0.75), across, way, 4.0)
             }
@@ -417,12 +495,13 @@ fn sheet(bits: &[Bit], right: Vec3, up: Vec3, sky: Vec3, fires: &[Vec3]) -> Mesh
         }
         indices.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
     }
-    if bits.is_empty() {
+    if at.is_empty() {
         at = vec![[0.0, -500.0, 0.0]; 4];
         uvs = vec![[0.0; 2]; 4];
         colors = vec![[0.0; 4]; 4];
         indices = vec![0, 1, 2];
     }
+    let normals = vec![[0.0, 1.0, 0.0]; at.len()];
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)

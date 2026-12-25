@@ -37,7 +37,7 @@ pub struct WorldPlugin;
 
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Splash>().add_message::<Stir>().add_plugins(day::DayPlugin).add_plugins((
+        app.init_resource::<Drips>().add_message::<Spray>().add_message::<Splash>().add_message::<Stir>().add_plugins(day::DayPlugin).add_plugins((
             beam::BeamPlugin,
             fire::FirePlugin,
             footprints::FootprintsPlugin,
@@ -64,6 +64,23 @@ pub struct Splash {
     pub at: Vec3,
     pub strength: f32,
 }
+
+/// Water thrown up without a sound of its own: legs, a bow, a wave on a rock.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct Spray {
+    pub at: Vec3,
+    /// Metres a second, on the whole.
+    pub push: Vec3,
+    pub drops: u32,
+    /// Metres it starts spread over.
+    pub wide: f32,
+    /// 0 clean drops, 1 a white cloud of them.
+    pub mist: f32,
+}
+
+/// Drops falling back into the sea, this frame.
+#[derive(Resource, Default)]
+pub struct Drips(pub Vec<Vec3>);
 
 /// How much more than usual the camp fire is burning; 0 when nobody feeds it.
 #[derive(Resource, Default)]

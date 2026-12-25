@@ -8,8 +8,10 @@ use bevy::image::{ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
-use super::{Splash, Stir};
+use super::tide::Tide;
+use super::{Drips, Splash, Spray, Stir, pseudo_rand};
 use crate::area::CurrentArea;
+use crate::player::motion::Motion;
 use crate::player::{MoveMode, Player};
 use crate::state::AppState;
 
@@ -26,6 +28,8 @@ const FEET_BELOW_CENTRE: f32 = crate::player::motion::HALF_HEIGHT;
 pub struct Pool {
     height: Vec<f32>,
     speed: Vec<f32>,
+    /// White water, 0 to 1: it spreads a little and is gone in seconds.
+    foam: Vec<f32>,
     solid: Vec<bool>,
     /// World cell of the first corner.
     corner: IVec2,
@@ -33,7 +37,11 @@ pub struct Pool {
     left_over: f32,
     last_player: Vec3,
     fresh: bool,
-    /// Slope of the surface, x and z, for the shader.
+    /// The next row to look at again for things standing in the water, and
+    /// how high the sea stood when the last round began.
+    row: usize,
+    looked_at: f32,
+    /// Slope of the surface, x and z, then foam, for the shader.
     pub slopes: Handle<Image>,
     /// Anything moving at all? A still pool costs nothing.
     pub stirring: bool,
@@ -55,6 +63,22 @@ impl Pool {
                 let near = 1.0 - off.length() / reach;
                 if near > 0.0 && !self.solid[y * N + x] {
                     self.speed[y * N + x] += amount(off / reach) * near * near * (3.0 - 2.0 * near);
+                    self.stirring = true;
+                }
+            }
+        }
+    }
+
+    fn whiten(&mut self, at: Vec2, radius: f32, amount: f32) {
+        let middle = at / CELL - self.corner.as_vec2();
+        let reach = radius / CELL;
+        let span = |m: f32| (m - reach).floor().clamp(1.0, N as f32 - 1.0) as usize..(m + reach).ceil().clamp(1.0, N as f32 - 1.0) as usize;
+        for y in span(middle.y) {
+            for x in span(middle.x) {
+                let near = 1.0 - Vec2::new(x as f32, y as f32).distance(middle) / reach;
+                if near > 0.0 && !self.solid[y * N + x] {
+                    let foam = &mut self.foam[y * N + x];
+                    *foam = (*foam + amount * near).min(1.2);
                     self.stirring = true;
                 }
             }
@@ -85,6 +109,11 @@ impl Pool {
                 let keep = 0.9955 - 0.10 * (1.0 - rim / 12.0).max(0.0);
                 self.speed[i] *= keep;
                 self.height[i] = (self.height[i] + self.speed[i] * STEP) * 0.9990;
+                if self.foam[i] > 0.0 {
+                    // Bubbles burst, the last ones slowest.
+                    self.foam[i] = (self.foam[i] * 0.9915 - 0.0004).max(0.0);
+                    most = most.max(self.foam[i] * 0.01);
+                }
                 most = most.max(self.height[i].abs()).max(self.speed[i].abs() * 0.1);
             }
         }
@@ -92,6 +121,7 @@ impl Pool {
             self.stirring = false;
             self.height.fill(0.0);
             self.speed.fill(0.0);
+            self.foam.fill(0.0);
         }
     }
 }
@@ -101,7 +131,7 @@ pub struct RipplesPlugin;
 impl Plugin for RipplesPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(AppState::Building), fill_pool)
-            .add_systems(Update, (follow, disturb, run, publish).chain().run_if(in_state(AppState::Playing)));
+            .add_systems(Update, (follow, look_again, disturb, lap, run, publish).chain().run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -113,17 +143,20 @@ fn fill_pool(mut commands: Commands, area: Res<CurrentArea>, mut images: ResMut<
     let mut slopes = Image::new(
         Extent3d { width: N as u32, height: N as u32, depth_or_array_layers: 1 },
         TextureDimension::D2,
-        vec![0; N * N * 4],
-        TextureFormat::Rg16Float,
+        vec![0; N * N * 8],
+        TextureFormat::Rgba16Float,
         RenderAssetUsages::default(),
     );
     slopes.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor::linear());
     commands.insert_resource(Pool {
         height: vec![0.0; N * N],
         speed: vec![0.0; N * N],
+        foam: vec![0.0; N * N],
         solid: vec![false; N * N],
         corner: IVec2::splat(i32::MIN / 2),
         level,
+        row: 0,
+        looked_at: level,
         left_over: 0.0,
         last_player: Vec3::ZERO,
         fresh: true,
@@ -142,7 +175,7 @@ fn follow(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, s
     if !pool.fresh && shift.abs().max_element() < 8 {
         return;
     }
-    let old = (pool.height.clone(), pool.speed.clone(), pool.solid.clone());
+    let old = (pool.height.clone(), pool.speed.clone(), pool.solid.clone(), pool.foam.clone());
     let probe = Collider::sphere(CELL * 0.55);
     let filter = SpatialQueryFilter::from_mask(!(crate::player::motion::LOOSE | crate::player::motion::MOVABLE | super::boat::BOAT));
     let all_new = pool.fresh || shift.abs().max_element() >= N as i32;
@@ -152,11 +185,11 @@ fn follow(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, s
             let from = IVec2::new(x, y) + if all_new { IVec2::splat(-1) } else { shift };
             if from.min_element() >= 0 && from.max_element() < N as i32 {
                 let from = (from.y * N as i32 + from.x) as usize;
-                (pool.height[to], pool.speed[to], pool.solid[to]) = (old.0[from], old.1[from], old.2[from]);
+                (pool.height[to], pool.speed[to], pool.solid[to], pool.foam[to]) = (old.0[from], old.1[from], old.2[from], old.3[from]);
             } else {
                 let at = (want + IVec2::new(x, y)).as_vec2() * CELL;
                 let at = Vec3::new(at.x, pool.level, at.y);
-                (pool.height[to], pool.speed[to]) = (0.0, 0.0);
+                (pool.height[to], pool.speed[to], pool.foam[to]) = (0.0, 0.0, 0.0);
                 // The player is not something the water has to go round.
                 pool.solid[to] = at.xz().distance(player.translation.xz()) > 0.7
                     && !space.shape_intersections(&probe, at, Quat::IDENTITY, &filter).is_empty();
@@ -167,14 +200,134 @@ fn follow(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, s
     pool.fresh = false;
 }
 
+/// The tide covers some things and bares others: go over the square again, a
+/// row or two a frame, whenever it has moved a hand's breadth.
+fn look_again(pool: Option<ResMut<Pool>>, tide: Res<Tide>, area: Res<CurrentArea>, player: Query<&Transform, With<Player>>, space: SpatialQuery) {
+    let (Some(mut pool), Ok(player), Some(level)) = (pool, player.single(), tide.level(&area)) else { return };
+    pool.level = level;
+    if pool.row == 0 {
+        if (pool.looked_at - level).abs() < 0.05 {
+            return;
+        }
+        pool.looked_at = level;
+    }
+    let probe = Collider::sphere(CELL * 0.55);
+    let filter = SpatialQueryFilter::from_mask(!(crate::player::motion::LOOSE | crate::player::motion::MOVABLE | super::boat::BOAT));
+    for _ in 0..2 {
+        let y = pool.row;
+        for x in 0..N {
+            let at = (pool.corner + IVec2::new(x as i32, y as i32)).as_vec2() * CELL;
+            let at = Vec3::new(at.x, level, at.y);
+            let solid = at.xz().distance(player.translation.xz()) > 0.7 && !space.shape_intersections(&probe, at, Quat::IDENTITY, &filter).is_empty();
+            let i = y * N + x;
+            if solid != pool.solid[i] {
+                (pool.solid[i], pool.height[i], pool.speed[i]) = (solid, 0.0, 0.0);
+            }
+        }
+        pool.row = (y + 1) % N;
+        if pool.row == 0 {
+            break;
+        }
+    }
+}
+
+/// Where waves can break: water with something steep standing behind it.
+#[derive(Default)]
+struct Breakers {
+    found: Vec<Breaker>,
+    next: Vec<Breaker>,
+    row: usize,
+    wait: f32,
+    count: u32,
+}
+
+#[derive(Clone, Copy)]
+struct Breaker {
+    at: Vec2,
+    depth: f32,
+    /// 0 a thin post, 1 a boulder.
+    bulk: f32,
+}
+
+/// Rows searched for breakers in a frame: the whole square in under a second.
+const ROWS: usize = 4;
+
+/// Waves come in and break on whatever stands in them. Big rocks throw them
+/// up in spray; round a post they only slap.
+fn lap(pool: Option<ResMut<Pool>>, time: Res<Time>, space: SpatialQuery, mut known: Local<Breakers>, mut sprays: MessageWriter<Spray>) {
+    let Some(mut pool) = pool else { return };
+    let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
+    for _ in 0..ROWS {
+        let y = known.row.clamp(4, N - 8);
+        for x in 4..N - 4 {
+            // Waves run landwards, towards +z.
+            if pool.solid[y * N + x] || !pool.solid[(y + 1) * N + x] {
+                continue;
+            }
+            let at = (pool.corner + IVec2::new(x as i32, y as i32)).as_vec2() * CELL;
+            let top = Vec3::new(at.x, pool.level + 0.02, at.y);
+            // Nothing below at all means this is under the land, not on the sea.
+            let Some(bed) = space.cast_ray(top, Dir3::NEG_Y, 12.0, false, &filter) else { continue };
+            let behind = Vec3::new(at.x, pool.level + 1.5, at.y + 0.45);
+            let rises = space.cast_ray(behind, Dir3::NEG_Y, 1.5, true, &filter).map_or(0.0, |h| 1.5 - h.distance + bed.distance);
+            // A beach rises too, but a wave only runs up it.
+            if bed.distance < 0.10 || rises < 0.30 {
+                continue;
+            }
+            let solid = (0..5).flat_map(|dy| (-3i32..=3).map(move |dx| (dx, dy))).filter(|(dx, dy)| pool.solid[(y + dy) * N + (x as i32 + dx) as usize]);
+            let bulk = (solid.count() as f32 / 20.0).min(1.0);
+            known.next.push(Breaker { at, depth: bed.distance, bulk });
+        }
+        known.row = y + 1;
+        if known.row > N - 8 {
+            known.row = 0;
+            known.found = std::mem::take(&mut known.next);
+        }
+    }
+    known.wait -= time.delta_secs();
+    if known.wait > 0.0 || known.found.is_empty() {
+        return;
+    }
+    known.wait = 0.06;
+    let t = time.elapsed_secs_wrapped();
+    for _ in 0..4 {
+        known.count = known.count.wrapping_add(1);
+        let seed = known.count.wrapping_mul(131);
+        let r = |i: u32| pseudo_rand(seed.wrapping_add(i));
+        let Breaker { at, depth, bulk } = known.found[(r(0) * known.found.len() as f32) as usize % known.found.len()];
+        // Sets of waves: every so often a place gets a big one.
+        let wave = (t * 1.1 - at.y * 0.35 + at.x * 0.12).sin() * 0.65 + (t * 0.23 + at.x * 0.07).sin() * 0.35;
+        if wave < 0.35 {
+            continue;
+        }
+        let force = (wave - 0.15) * bulk * (0.35 + depth).min(1.0) * (0.5 + 0.8 * r(2));
+        pool.push(at, 0.5, |_| 0.9 * (0.25 + force));
+        pool.whiten(at, 0.35 + 0.9 * force, 0.25 + 0.8 * force);
+        if force > 0.12 {
+            sprays.write(Spray {
+                at: Vec3::new(at.x, pool.level + 0.05, at.y),
+                push: Vec3::new((r(3) - 0.5) * 0.8, 1.6 + 3.4 * force, -0.5 - 0.6 * r(4)),
+                drops: (10.0 + 70.0 * force) as u32,
+                wide: 0.25 + 0.6 * force,
+                mist: force.min(1.0),
+            });
+        }
+        known.wait = 0.08 + 0.22 * r(5);
+        return;
+    }
+}
+
 fn disturb(
     pool: Option<ResMut<Pool>>,
     time: Res<Time>,
-    player: Query<(&Transform, &MoveMode), With<Player>>,
-    mut splashes: MessageReader<Splash>,
+    player: Query<(&Transform, &MoveMode, &Motion), With<Player>>,
+    mut splashes: ParamSet<(MessageReader<Splash>, MessageWriter<Splash>)>,
+    mut sprays: MessageWriter<Spray>,
+    drips: Res<Drips>,
+    mut step: Local<bool>,
     mut stirs: MessageReader<Stir>,
 ) {
-    let (Some(mut pool), Ok((player, mode))) = (pool, player.single()) else { return };
+    let (Some(mut pool), Ok((player, mode, motion))) = (pool, player.single()) else { return };
     let dt = time.delta_secs().clamp(0.001, 0.05);
     let at = player.translation;
     let moved = at - pool.last_player;
@@ -189,14 +342,42 @@ fn disturb(
         let foot = at.xz() + way.perp() * 0.14 * stride.signum();
         let strength = pace.min(6.0) * 13.0 * dt * (0.5 + 0.5 * stride.abs());
         pool.push(foot, 0.42, |off| off.dot(way) * strength);
+        // Each leg kicks up its own as it comes down; running does it best.
+        let down = stride > 0.0;
+        if down != *step && pace > 1.5 && deep < 1.1 {
+            *step = down;
+            let hard = (pace / 5.0).min(1.7) * (deep / 0.15).min(1.0);
+            sprays.write(Spray {
+                at: Vec3::new(foot.x, pool.level + 0.02, foot.y) + Vec3::new(way.x, 0.0, way.y) * 0.18,
+                push: Vec3::new(way.x, 0.0, way.y) * pace * 0.45 + Vec3::Y * (0.7 + 0.9 * hard),
+                drops: (5.0 + 15.0 * hard) as u32,
+                wide: 0.22,
+                mist: if hard > 1.0 { 0.25 } else { 0.0 },
+            });
+            pool.whiten(foot, 0.35, 0.30 * hard);
+        }
+    }
+    // Jumping in.
+    let feet_were = deep + moved.y;
+    if *mode == MoveMode::Walk && deep > 0.05 && feet_were <= 0.05 && motion.vel.y < -1.8 && pace < 15.0 {
+        let strength = (-motion.vel.y * 0.26).min(2.2);
+        splashes.p1().write(Splash { at: at.with_y(pool.level), strength });
+    }
+    for at in &drips.0 {
+        pool.push(at.xz(), 0.20, |_| -0.22);
     }
     for stir in stirs.read() {
         let push = stir.push.xz();
         pool.push(stir.at.xz(), stir.radius, |off| off.dot(push));
+        let hard = push.length() / dt;
+        if hard > 4.5 {
+            pool.whiten(stir.at.xz(), stir.radius * 0.7, ((hard - 4.5) * 0.35 * dt).min(0.08));
+        }
     }
-    for hit in splashes.read() {
+    for hit in splashes.p0().read() {
         let s = hit.strength;
         pool.push(hit.at.xz(), 0.25 + 0.15 * s.min(2.0), |_| -2.6 * s);
+        pool.whiten(hit.at.xz(), 0.25 + 0.42 * s, 0.35 + 0.5 * s);
     }
 }
 
@@ -227,8 +408,9 @@ fn publish(pool: Option<Res<Pool>>, mut images: ResMut<Assets<Image>>, mut was: 
             let side = |j: usize| if pool.solid[j] { pool.height[i] } else { pool.height[j] };
             let dx = (side(i + 1) - side(i - 1)) / (2.0 * CELL);
             let dz = (side(i + N) - side(i - N)) / (2.0 * CELL);
-            data[i * 4..i * 4 + 2].copy_from_slice(&half::f16::from_f32(dx).to_le_bytes());
-            data[i * 4 + 2..i * 4 + 4].copy_from_slice(&half::f16::from_f32(dz).to_le_bytes());
+            for (k, value) in [dx, dz, pool.foam[i]].into_iter().enumerate() {
+                data[i * 8 + k * 2..i * 8 + k * 2 + 2].copy_from_slice(&half::f16::from_f32(value).to_le_bytes());
+            }
         }
     }
 }
@@ -241,9 +423,12 @@ mod tests {
         Pool {
             height: vec![0.0; N * N],
             speed: vec![0.0; N * N],
+            foam: vec![0.0; N * N],
             solid: vec![false; N * N],
             corner: IVec2::ZERO,
             level: 0.0,
+            row: 0,
+            looked_at: 0.0,
             left_over: 0.0,
             last_player: Vec3::ZERO,
             fresh: false,

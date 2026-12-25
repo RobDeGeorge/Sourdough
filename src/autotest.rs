@@ -120,6 +120,10 @@ struct View {
     /// How much detail a slow computer has given up: `Ease`.
     #[serde(default)]
     ease: u8,
+    /// Something falls into the sea first: x, z, how hard, and how many
+    /// sixtieths of a second before the picture (27 at most).
+    #[serde(default)]
+    splash: Option<[f32; 4]>,
 }
 
 #[derive(Resource)]
@@ -136,6 +140,8 @@ fn take_photos(
     mut settled: Local<u32>,
     mut requests: MessageWriter<crate::messages::ToGame>,
     mut hands: ResMut<crate::world::loose::Hands>,
+    tide: Res<crate::world::tide::Tide>,
+    mut splashes: MessageWriter<crate::world::Splash>,
     mut lanterns: Query<(Entity, &mut Transform, &mut avian3d::prelude::LinearVelocity), With<crate::world::hand_lamp::HandLamp>>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -150,6 +156,11 @@ fn take_photos(
         exit.write(AppExit::Success);
         return;
     };
+    if let Some([x, z, strength, ago]) = view.splash
+        && step == PHOTO_FRAMES - 12 - (ago as usize).min(27)
+    {
+        splashes.write(crate::world::Splash { at: Vec3::new(x, tide.height, z), strength });
+    }
     if step == 0 {
         requests.write(crate::messages::ToGame::Teleport { pos: view.pos, target: view.target, walk: false });
         requests.write(crate::messages::ToGame::Clock { hour: Some(view.hour.unwrap_or(19.0)), minutes: None });
@@ -185,6 +196,8 @@ impl Plugin for AutotestPlugin {
         if let Ok(path) = std::env::var("MINDTIDE_PHOTOS") {
             let text = std::fs::read_to_string(&path).expect("MINDTIDE_PHOTOS should be readable");
             let views: Vec<View> = serde_json::from_str(&text).expect("views should be valid");
+            // Every picture comes out the same, however fast the machine.
+            app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_micros(16_667)));
             app.insert_resource(Photos { views, frame: 0 }).add_systems(
                 Update,
                 (

@@ -76,7 +76,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // The simulated water around the player, laid over the open sea.
     let in_pool = (p.xz - pool.xy) / max(pool.z, 0.001);
     let rim = min(min(in_pool.x, in_pool.y), min(1.0 - in_pool.x, 1.0 - in_pool.y));
-    let stirred = textureSampleLevel(slopes, slopes_sampler, in_pool, 0.0).xy * pool.w * smoothstep(0.0, 0.06, rim);
+    let answer = textureSampleLevel(slopes, slopes_sampler, in_pool, 0.0).xyz * pool.w * smoothstep(0.0, 0.06, rim);
+    let stirred = answer.xy;
     let lean = vec2<f32>(grad.x, grad.y) * rough + stirred * 1.6;
     let N = normalize(vec3<f32>(-lean.x, 1.0, -lean.y));
 
@@ -103,7 +104,15 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     color += air.moon_color.rgb * smoothstep(0.12, 0.55, luma) * 0.85 + vec3<f32>(0.55, 0.72, 1.0) * smoothstep(0.2, 0.6, vesper) * 0.35 * ocean.vesper.w;
 
     // Steep little crests catch the light and froth.
-    let froth = smoothstep(0.17, 0.42, length(stirred));
+    // Where water was broken the bubbles stay a while, in shreds.
+    // It thins by opening holes, not by fading all over.
+    let broken = clamp(answer.z + 0.7 * smoothstep(0.32, 0.9, length(stirred)), 0.0, 1.0);
+    var froth = 0.0;
+    if broken > 0.01 {
+        let drift = p.xz + stirred * 0.25;
+        let clumps = noise2(drift * 3.1) * 0.42 + noise2(drift * 8.3 + 4.0) * 0.30 + noise2(drift * 21.0) * 0.18 + noise2(drift * 47.0) * 0.10;
+        froth = smoothstep(0.50, 0.95, broken + clumps * 0.75 + 0.12) * (0.55 + 0.45 * smoothstep(-0.4, 0.5, clumps));
+    }
 
     // Lamps draw long wavering streaks towards you.
     for (var i = 0; i < 16; i++) {
@@ -126,7 +135,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let warp = vec2<f32>(noise2(p.xz * 1.3 + t * 0.07), noise2(p.xz * 1.3 + 7.0 - t * 0.06)) * 0.7
         + vec2<f32>(noise2(p.xz * 5.3 + 3.0), noise2(p.xz * 5.3 - 11.0)) * 0.16;
     var web = 0.0;
-    if (shore < 11.0 && dist < 70.0) || froth > 0.01 {
+    if (shore < 11.0 && dist < 70.0) {
         // Bubbles gather in nets, big holes among small, torn where they thin.
         let torn = noise2(p.xz * 0.9 - t * 0.04) * 0.5 + 0.5;
         web = max(1.0 - smoothstep(0.02, 0.05 + 0.17 * torn, walls2(p.xz * 2.1 + warp)),
@@ -136,7 +145,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // The edge of the sheet carries a thin bright line of bubbles.
     let edge = sheet + noise2(p.xz * 3.0) * 0.006;
     let lip = smoothstep(0.0, 0.006, edge) * (1.0 - smoothstep(0.008, 0.040 + 0.02 * noise2(p.xz * 1.1), edge));
-    let foam = clamp((front * 0.8 + trail * web * 0.55) * near + lip * (0.55 + 0.4 * web) + froth * (0.35 + 0.5 * web), 0.0, 1.0);
+    let foam = clamp((front * 0.8 + trail * web * 0.55) * near + lip * (0.55 + 0.4 * web) + froth * 0.9, 0.0, 1.0);
     let foam_light = ocean.foam.rgb * (air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04);
     // Foam is white; the evening only tints it.
     let white = mix(foam_light, vec3<f32>(dot(foam_light, vec3<f32>(0.33))) * vec3<f32>(1.06, 0.99, 1.0), 0.6);
