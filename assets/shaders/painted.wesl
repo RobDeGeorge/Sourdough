@@ -179,6 +179,35 @@ fn pebbles(p: vec2<f32>) -> vec3<f32> {
     return vec3<f32>(sqrt(max(1.0 - r * r, 0.0)), hash2(cell + 1.9), smoothstep(1.25, 0.95, r) * step(1.0, r));
 }
 
+// Rounded pebbles lying over and against each other (reference/mine/lake-shore).
+// `full` is how much of the ground they cover: at the edge of a bank they thin
+// out one by one. Height 0..1, the pebble's own luck, and how near its rim.
+fn shingle(p: vec2<f32>, full: f32) -> vec3<f32> {
+    let cell = floor(p);
+    var best = vec3<f32>(0.0, 0.0, 1.0);
+    for (var j = -1; j <= 1; j++) {
+        for (var i = -1; i <= 1; i++) {
+            let at = cell + vec2<f32>(f32(i), f32(j));
+            let luck = hash2(at + 0.37);
+            let luck2 = hash2(at + 5.71);
+            if luck2 > full * 1.02 { continue; }
+            let off = p - at - vec2<f32>(0.5) - (vec2<f32>(luck, fract(luck2 * 7.7)) - 0.5) * 0.70;
+            // Most are longer than wide, each lying its own way.
+            let turn = luck * 50.0;
+            let along = off.x * cos(turn) + off.y * sin(turn);
+            let across = off.y * cos(turn) - off.x * sin(turn);
+            let size = 0.46 + 0.24 * fract(luck * 31.0);
+            let flat_ = 0.62 + 0.30 * fract(luck2 * 19.0);
+            let r2 = (along * along + across * across / (flat_ * flat_)) / (size * size);
+            if r2 >= 1.0 { continue; }
+            // Some lie on top of the others.
+            let high = sqrt(1.0 - r2) * 0.62 + 0.38 * fract(luck2 * 43.0);
+            if high > best.x { best = vec3<f32>(high, luck, r2); }
+        }
+    }
+    return best;
+}
+
 // How much of the light loose things nearby leave: 1 when nothing is close.
 fn beside_things(p: vec3<f32>, n: vec3<f32>) -> f32 {
     var left = 1.0;
@@ -319,19 +348,52 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
     c = mix(c, stone, rocky);
     rough = mix(rough, 0.9, rocky);
 
+    // Shingle lies in long banks where the waves drop it, finer toward the water.
+    let above_sea = p.y - surface.kind.z;
+    let heaped = noise2(p.xz * 0.085 + 4.0) * 0.8 + noise2(p.xz * 0.42) * 0.30 + mid * 0.12;
+    var stony = smoothstep(-0.02, 0.26, heaped - 0.55 * smoothstep(0.15, 0.75, above_sea) - 0.40 * smoothstep(0.2, 1.0, -above_sea))
+        * bare * (1.0 - rocky) * (1.0 - worn) * step(surface.kind.x, 1.5);
+    var stones_up = 0.0;
+    if stony > 0.01 {
+        let seen = 1.0 - smoothstep(9.0, 26.0, distance(p, view.world_position.xyz));
+        // Big ones lie among the little ones, and more of them higher up.
+        let big = shingle(p.xz * 12.0, stony * (0.16 + 0.50 * smoothstep(-0.1, 0.6, above_sea)));
+        let little = shingle(p.xz * 25.0 + 8.3, stony * 1.1);
+        let pick = step(0.001, big.x);
+        let s = mix(little, big, pick);
+        let there = step(0.001, s.x);
+        let tone = fract(s.y * 17.3);
+        // Greys, a few rust ones, now and then a white one.
+        var pebble = mix(vec3<f32>(0.110, 0.114, 0.122), vec3<f32>(0.265, 0.255, 0.240), tone * tone);
+        pebble = mix(pebble, vec3<f32>(0.190, 0.132, 0.104), step(0.90, fract(s.y * 41.7)) * 0.8);
+        pebble = mix(pebble, vec3<f32>(0.380, 0.365, 0.340), step(0.965, fract(s.y * 73.1)));
+        pebble *= 1.0 + 0.16 * noise2(p.xz * 160.0) * near;
+        // Shaded round the rim, and by whatever lies higher.
+        pebble *= (0.55 + 0.55 * s.x) * (1.0 - 0.45 * smoothstep(0.55, 1.0, s.z));
+        // Between them: dark deep in the bank, sand at its edge.
+        let between = c * mix(1.0, 0.20, smoothstep(0.10, 0.80, stony));
+        let laid = mix(between, pebble, there);
+        let far_off = mix(c, vec3<f32>(0.128, 0.124, 0.120) * (1.0 + 0.25 * fine), smoothstep(0.0, 0.8, stony));
+        c = mix(far_off, laid, seen);
+        rough = mix(rough, 0.80, stony);
+        stones_up = seen * s.x * mix(0.010, 0.024, pick);
+        stony = max(smoothstep(0.25, 0.7, stony), there * seen);
+    }
+
     // The tide leaves everything near it dark and shining.
     let tide = surface.kind.z + 0.24 + mid * 0.10 + broad * 0.08;
     let wet = 1.0 - smoothstep(-0.05, 0.10, p.y - tide);
-    c = mix(c, mix(surface.wet.rgb, c * 0.45, rocky), wet);
+    c = mix(c, mix(surface.wet.rgb, c * 0.45, max(rocky, stony)), wet);
     rough = mix(rough, 0.72, wet);
 
     // Up close: grain, wind ripples, cracks and footprints.
     let dist = distance(p, view.world_position.xyz);
     let close = 1.0 - smoothstep(5.0, 16.0, dist);
     let closer = 1.0 - smoothstep(2.0, 7.0, dist);
-    let sandy = bare * (1.0 - rocky) * (1.0 - worn);
+    let sandy = bare * (1.0 - rocky) * (1.0 - worn) * (1.0 - stony);
     var lean = vec3<f32>(0.0);
     var relief = beside * ((1.0 - max(bare, worn)) * (0.012 + thatch * 0.0016) + worn * (grit_path * 0.0009 + chip * 0.009)) * (1.0 - rocky);
+    relief += stones_up;
     if rocky > 0.01 && dist < 70.0 {
         // Two slanted slices through the rock for its walls, and the plan for its
         // tops, so no face is ever smeared.
@@ -381,6 +443,23 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
             // a dotted line wherever two blocks meet without a gap.
             lean = face * still * (vec3<f32>(b.own, fract(b.own * 13.1), fract(b.own * 7.3)) - 0.5) * vec3<f32>(0.42, 0.22, 0.42);
             lean.y += face * still * b.lean;
+        }
+        if surface.kind.x == 4.0 {
+            // Boulders, as in reference/mine/lake-shore: some grey, some tan,
+            // broken along flat faces, and eaten into hollows on top.
+            let kin = smoothstep(-0.25, 0.25, noise2(p.xz * 0.31 + 12.0));
+            c *= mix(vec3<f32>(0.92, 0.97, 1.05), vec3<f32>(1.22, 1.02, 0.80), kin);
+            let hollow = smoothstep(0.02, 0.48, noise2(q * 4.3 + 2.0) + noise2(q2 * 9.0) * 0.35);
+            let holes = smoothstep(0.30, 0.75, noise2(q * 17.0 + 6.0) + noise2(q2 * 41.0) * 0.2) * close;
+            relief -= mid_far * hollow * 0.026 + holes * 0.006;
+            c *= 1.0 - mid_far * hollow * 0.20 - holes * 0.20;
+            // Rust in the hollows, pale on the worn ridges between.
+            c = mix(c, vec3<f32>(0.190, 0.110, 0.066), hollow * kin * 0.35 * mid_far);
+            c *= 1.0 + mid_far * 0.28 * smoothstep(0.05, 0.40, -noise2(q * 4.3 + 2.0));
+            let a = (p + vec3<f32>(noise2(p.zy * 1.3), noise2(p.xz * 1.3), noise2(p.xy * 1.3)) * 0.10) * vec3<f32>(1.3, 1.9, 1.3);
+            let chunk = floor(a);
+            let luck = hash2(chunk.xz + chunk.y * 7.7);
+            lean = mid_far * (vec3<f32>(luck, fract(luck * 13.1), fract(luck * 7.3)) - 0.5) * vec3<f32>(0.50, 0.30, 0.50);
         }
         // Lichen and salt in pale blots.
         let blot = smoothstep(0.32, 0.5, noise2(q * 2.7 + 40.0)) * smoothstep(0.2, 0.8, facet.y + 0.3);
