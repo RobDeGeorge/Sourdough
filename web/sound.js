@@ -2,7 +2,7 @@
 // The game says what to play (src/world/hearing.rs); this decides how it sounds.
 
 let ctx = null;
-let out, meter, noise, pink;
+let out, meter, noise, pink, shiver;
 let volume = 0.7;
 let hushed = false;
 const beds = {};
@@ -37,6 +37,33 @@ function loop(buf, rate = 1) {
   s.buffer = buf; s.loop = true; s.playbackRate.value = rate;
   s.start(0, Math.random() * buf.duration);
   return s;
+}
+
+// The same thing never sounds the same twice. While a sound is being put
+// together, everything in it is this much higher and longer than written.
+const own = { pitch: 1, long: 1 };
+
+// What a sound goes through on its way out: whatever it is made of, today; a
+// fine tremble; and the first echoes off the ground and whatever stands near.
+function voice(g, side) {
+  own.pitch = 2 ** (rand(-1.3, 1.3) / 12);
+  own.long = rand(0.86, 1.18);
+  const into = gain(g * rand(0.80, 1.15)), body = filter('peaking', 2 ** rand(8, 12), rand(0.6, 1.6)), dull = filter('highshelf', 3000);
+  body.gain.value = rand(-5, 5);
+  dull.gain.value = rand(-5, 1.5);
+  const tremble = gain(1), deep = gain(rand(0.12, 0.34)), shake = loop(shiver, rand(0.6, 1.8));
+  chain(shake, deep, tremble.gain);
+  const pan = ctx.createStereoPanner();
+  pan.pan.value = Math.max(-1, Math.min(1, side + rand(-0.06, 0.06)));
+  chain(into, body, dull, tremble, pan, out);
+  for (let i = 0; i < 2; i++) {
+    const late = ctx.createDelay(0.1), across = ctx.createStereoPanner();
+    late.delayTime.value = rand(0.007, 0.045);
+    across.pan.value = rand(-0.9, 0.9);
+    chain(tremble, late, filter('lowpass', rand(1200, 3200)), gain(rand(0.05, 0.17)), across, out);
+  }
+  setTimeout(() => { shake.stop(); tremble.disconnect(); pan.disconnect(); }, 6000);
+  return into;
 }
 
 // A slow wander between two values, so nothing ever repeats exactly.
@@ -74,6 +101,18 @@ export function start() {
     }
     // Cross-fade the ends, or the loop clicks.
     const n = 4000;
+    for (let i = 0; i < n; i++) d[i] = d[i] * (i / n) + d[d.length - n + i] * (1 - i / n);
+  });
+
+  // Slow noise, for trembling: nothing real holds perfectly still.
+  shiver = buffer(7, (d) => {
+    let a = 0, b = 0, most = 0;
+    for (let i = 0; i < d.length; i++) {
+      a += (Math.random() * 2 - 1 - a) * 0.012; b += (a - b) * 0.012;
+      d[i] = b; most = Math.max(most, Math.abs(b));
+    }
+    for (let i = 0; i < d.length; i++) d[i] /= most;
+    const n = 6000;
     for (let i = 0; i < n; i++) d[i] = d[i] * (i / n) + d[d.length - n + i] * (1 - i / n);
   });
 
@@ -148,7 +187,7 @@ function cricket(to) {
       const o = ctx.createOscillator(), v = gain(0);
       const beats = Math.round(rand(3, 5));
       let t = ctx.currentTime + 0.02;
-      o.frequency.value = pitch * rand(0.995, 1.005);
+      o.frequency.value = pitch * rand(0.985, 1.015);
       o.start(t);
       for (let i = 0; i < beats; i++, t += pulse) {
         v.gain.setValueAtTime(0, t);
@@ -167,7 +206,10 @@ function cricket(to) {
 // A steady sound whose loudness and side follow the player.
 function bed(name) {
   const input = gain(1), level = gain(0), pan = ctx.createStereoPanner();
-  chain(input, level, pan, out);
+  // Steady sounds breathe too, each at its own pace.
+  const breath = gain(1), deep = gain(0.16);
+  chain(loop(shiver, rand(0.10, 0.22)), deep, breath.gain);
+  chain(input, breath, level, pan, out);
   beds[name] = { gain: level.gain, pan: pan.pan, level: 0 };
   return input;
 }
@@ -190,9 +232,12 @@ export function air({ sea, sea_pan, fire, fire_pan, wind, grass, crickets }) {
 
 // A short puff of filtered noise.
 function burst(to, { type = 'lowpass', from, till = from, q = 0.7, length, gain: g, attack = 0.002, delay = 0 }) {
-  const t = ctx.currentTime + delay;
+  const t = ctx.currentTime + delay * own.long;
+  const bent = own.pitch * rand(0.97, 1.03);
+  from *= bent; till *= bent; length *= own.long * rand(0.92, 1.08);
   const s = ctx.createBufferSource();
   s.buffer = noise;
+  s.playbackRate.value = rand(0.85, 1.15);
   const f = filter(type, from, q), v = gain(0);
   f.frequency.setValueAtTime(from, t);
   f.frequency.exponentialRampToValueAtTime(Math.max(till, 30), t + length);
@@ -206,8 +251,14 @@ function burst(to, { type = 'lowpass', from, till = from, q = 0.7, length, gain:
 
 // A struck thing ringing for a moment.
 function ring(to, { from, till = from, length, gain: g, delay = 0 }) {
-  const t = ctx.currentTime + delay;
+  const t = ctx.currentTime + delay * own.long;
+  const bent = own.pitch * rand(0.985, 1.015);
+  from *= bent; till *= bent; length *= own.long * rand(0.9, 1.1);
   const o = ctx.createOscillator(), v = gain(0);
+  // Struck things buzz a little: the note itself is not quite steady.
+  const buzz = loop(shiver, rand(1.5, 4)), cents = gain(rand(8, 30));
+  chain(buzz, cents, o.detune);
+  buzz.stop(t + length + 0.02);
   o.frequency.setValueAtTime(from, t);
   o.frequency.exponentialRampToValueAtTime(till, t + length);
   v.gain.setValueAtTime(0, t);
@@ -222,6 +273,7 @@ function ring(to, { from, till = from, length, gain: g, delay = 0 }) {
 // two or three times above its own note. Shaped after a herring gull (XC707075).
 function cry(to, f, long, g, delay) {
   const t = ctx.currentTime + delay;
+  f *= own.pitch ** 0.5 * rand(0.985, 1.015);
   const o = ctx.createOscillator(), shake = ctx.createOscillator(), depth = gain(f * 0.012);
   const v = gain(0), low = filter('highpass', f * 1.2, 0.5), beak = filter('peaking', f * 2.3, 1.2), top = filter('peaking', f * 3.4, 1.5);
   beak.gain.value = 13; top.gain.value = 8;
@@ -232,6 +284,10 @@ function cry(to, f, long, g, delay) {
   o.frequency.exponentialRampToValueAtTime(f * 0.80, t + long);
   shake.frequency.value = rand(26, 38);
   chain(shake, depth, o.frequency);
+  // It cracks and wavers like any voice.
+  const waver = loop(shiver, rand(2, 5)), cents = gain(rand(25, 70));
+  chain(waver, cents, o.detune);
+  waver.stop(t + long + 0.02);
   v.gain.setValueAtTime(0, t);
   v.gain.linearRampToValueAtTime(g, t + 0.03);
   v.gain.linearRampToValueAtTime(g * 0.7, t + long * 0.75);
@@ -342,11 +398,8 @@ function bubbles(to, count, loud) {
 export function play({ what, gain: g, pan }) {
   if (!ctx || ctx.state !== 'running' || !makes[what] || g < 0.004) return;
   if (what.startsWith('step_')) steps = ctx.currentTime;
-  const v = gain(g * 0.55), p = ctx.createStereoPanner();
-  p.pan.value = Math.max(-1, Math.min(1, pan));
-  chain(v, p, out);
-  makes[what](v, Math.min(g, 1.5));
-  setTimeout(() => p.disconnect(), 5000);
+  makes[what](voice(g * 0.55, pan), Math.min(g, 1.5));
+  own.pitch = own.long = 1;
 }
 
 export function setVolume(v) {
