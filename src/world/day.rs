@@ -35,7 +35,12 @@ pub struct Clock {
 
 impl Default for Clock {
     fn default() -> Self {
-        Self { hour: DUSK, minutes: if cfg!(feature = "autotest") { 0.0 } else { MINUTES }, towards: None }
+        // A walk can be tried at another state of the tide.
+        #[cfg(feature = "autotest")]
+        let hour = std::env::var("MINDTIDE_HOUR").ok().and_then(|h| h.parse().ok()).unwrap_or(DUSK);
+        #[cfg(not(feature = "autotest"))]
+        let hour = DUSK;
+        Self { hour, minutes: if cfg!(feature = "autotest") { 0.0 } else { MINUTES }, towards: None }
     }
 }
 
