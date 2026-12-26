@@ -2179,6 +2179,7 @@ SEATS = {
 LAMPS = [
     ("house_table", 3.90, 2.45, 1.72, (1.0, .68, .28), 75, .4), ("house_visitor", 9.85, 3.46, .86, (1.0, .70, .32), 40, .2),
     ("house_hall", 9.05, 4.93, 1.42, (1.0, .65, .25), 30, .5), ("house_mara", 12.80, 5.45, 1.05, (1.0, .68, .28), 40, .5),
+    ("house_bath", 9.40, 3.58, 1.50, (1.0, .70, .32), 26, .2),
 ]
 # Things to read: the name in lore.json, x, y, height, how near.
 FINDS = [
@@ -2254,7 +2255,7 @@ def main():
     for name, me, x, y, z in (("House_lamp_table", lantern_glass, 3.90, 2.45, 1.72 + 0.70 * 0.36), ("House_lamp_hall", props["lantern"](0.30), 9.05, 4.93, 1.42 + 0.70 * 0.30)):
         made.append(put(name, me, spot(x, y, z, 0 if "table" in name else 90), world, solid="none"))
         count[name] = sum(len(p.vertices) - 2 for p in me.polygons)
-    for room, x, y, z in (("visitor", 9.85, 3.46, 0.56), ("mara", 12.80, 5.45, 0.75)):
+    for room, x, y, z in (("visitor", 9.85, 3.46, 0.56), ("mara", 12.80, 5.45, 0.75), ("bath", 9.40, 3.58, 1.197)):
         oil_lamp(rooms[room].under((x, y, z)))
         made.append(put(f"House_lampglass_{room}", chimney_glass(), spot(x, y, z, 0), world, solid="none"))
         count["lamp_" + room] = 560

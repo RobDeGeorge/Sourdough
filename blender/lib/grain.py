@@ -5,6 +5,8 @@ writes that into its UVs in metres. painted.wesl draws the grain from them, so
 no texture is needed, nothing stretches, and it moves with the thing.
 """
 
+import zlib
+
 import numpy as np
 
 
@@ -33,7 +35,8 @@ def islands(me):
 
 def grain(me, wood):
     """Rewrite the UVs of faces whose material name is in `wood`. The second
-    number carries the piece: 8 metres apart, whole pieces never share a board."""
+    number carries the piece: 8 metres apart, whole pieces never share a board.
+    Each mesh counts from a number of its own, or two benches would match."""
     slots = [i for i, m in enumerate(me.materials) if m and m.name in wood]
     if not slots or not me.polygons:
         return 0
@@ -56,6 +59,7 @@ def grain(me, wood):
     layer.data.foreach_get("uv", uv)
     uv = uv.reshape(-1, 2)
     names = np.unique(piece[corner[np.isin(slot[face_of], slots)]])
+    first_board = zlib.crc32(me.name.split(".")[0].encode())
     for k, name in enumerate(names):
         mine = np.flatnonzero(piece == name)
         q = P[mine] - P[mine].mean(0)
@@ -67,7 +71,7 @@ def grain(me, wood):
         way = np.abs(N[face_of[here]] @ axes.T)
         end = way[:, 0] > 0.75
         side = np.where(way[:, 2] >= way[:, 1], at[:, 1], at[:, 2] + 0.7)
-        own = (k * 37 % 101) * 8.0
+        own = ((k * 37 + first_board) % 101) * 8.0
         uv[here, 0] = np.where(end, at[:, 1] + 500.0, at[:, 0] + own * 0.13)
         uv[here, 1] = np.where(end, at[:, 2], side) + own
     layer.data.foreach_set("uv", uv.ravel().astype(np.float32))
