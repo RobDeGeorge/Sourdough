@@ -32,6 +32,8 @@ const PIECES: usize = 4;
 /// Borders further than this from where the player starts are left as they came:
 /// the ground is drawn whole, and once more for shadows, wherever you look.
 const NEAR: f32 = 46.0;
+/// Borders of paths and rock are cut as fine as those of turf only this near.
+const CLOSE: f32 = 26.0;
 /// Borders shape the ground this far to either side.
 const REACH: f32 = 0.60;
 /// Stones are gathered into patches this wide. In the browser every piece that
@@ -247,55 +249,74 @@ impl Land {
         Some(Self { points: points.collect(), tris: corners.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect() })
     }
 
-    /// Cut the triangles with borders in them into small ones. Those beside
-    /// them are cut to match, so there is never a gap or a loose corner.
+    /// Cut the triangles with borders in them into small ones, those beside
+    /// them into larger ones, and the rest to match, so there is never a gap or
+    /// a loose corner. Small triangles are dear: every one is shaded a little
+    /// past its own edges, and the ground is the dearest thing to shade.
     fn cut_finer(&mut self, sea: f32, middle: Vec2) {
-        let near: Vec<bool> = self.points.iter().map(|p| p.at.xz().distance(middle) < NEAR && p.at_border(sea)).collect();
-        let coarse = std::mem::take(&mut self.tris);
         let points = &mut self.points;
-        let mut along: HashMap<(u32, u32), u32> = default();
-        let pieces = PIECES as f32;
-        let fine = |t: &[u32; 3]| t.iter().any(|i| near[*i as usize]);
-        for t in coarse.iter().filter(|t| fine(t)) {
+        let near: Vec<bool> = points.iter().map(|p| p.at.xz().distance(middle) < NEAR && p.at_border(sea)).collect();
+        let wanted = |t: &[u32; 3]| {
+            if !t.iter().any(|i| near[*i as usize]) {
+                return 1;
+            }
+            let p = t.map(|i| points[i as usize]);
+            let crossed = |of: fn(&Point) -> f32| p.iter().any(|p| of(p) > 0.0) && p.iter().any(|p| of(p) <= 0.0);
+            let close = p[0].at.xz().distance(middle) < CLOSE && p.iter().any(|p| p.turf < 0.0);
+            if crossed(|p| p.turf) || close && (crossed(|p| p.path) || crossed(|p| p.rock)) { PIECES } else { PIECES / 2 }
+        };
+        let coarse = std::mem::take(&mut self.tris);
+        // Into how many each side is cut: what the more demanding side of it wants.
+        let mut along: HashMap<(u32, u32), (u32, usize)> = default();
+        for t in &coarse {
+            let many = wanted(t);
             for k in 0..3 {
-                let (a, b) = (t[k].min(t[(k + 1) % 3]), t[k].max(t[(k + 1) % 3]));
-                along.entry((a, b)).or_insert_with(|| {
-                    let first = points.len() as u32;
-                    let (from, to) = (points[a as usize], points[b as usize]);
-                    points.extend((1..PIECES).map(|i| from.between(to, i as f32 / pieces)));
-                    first
-                });
+                let (a, b) = (t[k], t[(k + 1) % 3]);
+                let side = along.entry((a.min(b), a.max(b))).or_insert((0, 1));
+                side.1 = side.1.max(many);
             }
         }
-        // The `i`th of the way from one corner to another, if that side was cut.
+        for ((a, b), (first, many)) in along.iter_mut() {
+            *first = points.len() as u32;
+            let (from, to) = (points[*a as usize], points[*b as usize]);
+            points.extend((1..*many).map(|i| from.between(to, i as f32 / *many as f32)));
+        }
+        let pieces = |a: u32, b: u32| along[&(a.min(b), a.max(b))].1;
+        // The `i`th of the way from one corner to another.
         let on_side = |a: u32, b: u32, i: usize| {
-            along.get(&(a.min(b), a.max(b))).map(|first| first + if a < b { i - 1 } else { PIECES - 1 - i } as u32)
+            let (first, many) = along[&(a.min(b), a.max(b))];
+            first + if a < b { i - 1 } else { many - 1 - i } as u32
         };
         for t in &coarse {
             let [a, b, c] = *t;
             let corners = t.map(|i| points[i as usize]);
-            if fine(t) {
+            let many = pieces(a, b);
+            if many == 1 && pieces(b, c) == 1 && pieces(c, a) == 1 {
+                self.tris.push(*t);
+                continue;
+            }
+            if many == pieces(b, c) && many == pieces(c, a) {
                 let mut grid = [[0u32; PIECES + 1]; PIECES + 1];
-                for i in 0..=PIECES {
-                    for j in 0..=PIECES - i {
+                for i in 0..=many {
+                    for j in 0..=many - i {
                         grid[i][j] = match (i, j) {
                             (0, 0) => a,
-                            (PIECES, 0) => b,
-                            (0, PIECES) => c,
-                            (i, 0) => on_side(a, b, i).unwrap(),
-                            (0, j) => on_side(a, c, j).unwrap(),
-                            (i, j) if i + j == PIECES => on_side(b, c, j).unwrap(),
+                            (i, 0) if i == many => b,
+                            (0, j) if j == many => c,
+                            (i, 0) => on_side(a, b, i),
+                            (0, j) => on_side(a, c, j),
+                            (i, j) if i + j == many => on_side(b, c, j),
                             (i, j) => {
-                                points.push(Point::blend(corners, [(PIECES - i - j) as f32 / pieces, i as f32 / pieces, j as f32 / pieces]));
+                                points.push(Point::blend(corners, [many - i - j, i, j].map(|w| w as f32 / many as f32)));
                                 points.len() as u32 - 1
                             }
                         };
                     }
                 }
-                for i in 0..PIECES {
-                    for j in 0..PIECES - i {
+                for i in 0..many {
+                    for j in 0..many - i {
                         self.tris.push([grid[i][j], grid[i + 1][j], grid[i][j + 1]]);
-                        if i + j + 1 < PIECES {
+                        if i + j + 1 < many {
                             self.tris.push([grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]]);
                         }
                     }
@@ -305,11 +326,7 @@ impl Land {
             let mut rim = Vec::new();
             for (from, to) in [(a, b), (b, c), (c, a)] {
                 rim.push(from);
-                rim.extend((1..PIECES).filter_map(|i| on_side(from, to, i)));
-            }
-            if rim.len() == 3 {
-                self.tris.push(*t);
-                continue;
+                rim.extend((1..pieces(from, to)).map(|i| on_side(from, to, i)));
             }
             points.push(Point::blend(corners, [1.0 / 3.0; 3]));
             let middle = points.len() as u32 - 1;
