@@ -64,8 +64,9 @@ def material(name, color=(1, 1, 1), rough=0.5, metal=0.0, skin=None, glow=None, 
             return n
         c = tex(image(f"{skin}_color"))
         tree.links.new(c.outputs["Color"], b.inputs["Base Color"])
-        if skin == "bits":
-            pass
+        if skin == "bits":      # by night the little instruments and labels can just be read
+            tree.links.new(c.outputs["Color"], b.inputs["Emission Color"])
+            b.inputs["Emission Strength"].default_value = power
         elif skin == "dials":
             tree.links.new(c.outputs["Color"], b.inputs["Emission Color"])
             b.inputs["Emission Strength"].default_value = power
@@ -88,7 +89,7 @@ material("Petrel_Wood", skin="wood")
 material("Petrel_Leather", skin="leather")
 material("Petrel_Dials", skin="dials", rough=0.5, power=0.35)
 material("Petrel_Lining", skin="lining")
-material("Petrel_Bits", skin="bits", rough=0.5)
+material("Petrel_Bits", skin="bits", rough=0.5, power=0.05)
 material("Petrel_Iron", (0.050, 0.052, 0.055), 0.52, 0.8)
 material("Petrel_Steel", (0.42, 0.41, 0.40), 0.30, 0.95)
 material("Petrel_Brass", (0.50, 0.32, 0.12), 0.36, 0.92)
@@ -115,6 +116,9 @@ BITS |= {word: (4 + 2 * (k % 2), 1 + 0.5 * (k // 2), 2, 0.5)
 
 # --- making meshes ----------------------------------------------------------
 
+INWARD = []     # closed shapes seen only from inside: right for a throat or a cup, wrong for the rest
+
+
 class Part:
     """One object: points, faces, and what each face is painted with."""
 
@@ -130,6 +134,15 @@ class Part:
         rows, cols = P.shape[:2]
         first = len(self.v)
         self.v += [tuple(p) for p in P.reshape(-1, 3)]
+        if closed:
+            # The game draws no surface from behind, and Blender does: so say what is inside out.
+            a, b, c = P[:-1], P[1:], np.roll(P, -1, axis=1)[:-1]
+            out = (np.cross(b - a, c - a) * (a - a.mean(axis=1, keepdims=True))).sum()
+            if (out < 0) != flip:
+                caller = sys._getframe(1)
+                while caller.f_code.co_name in ("tube", "ring", "lathe", "slab"):
+                    caller = caller.f_back
+                INWARD.append((self.name, caller.f_lineno))
         for i in range(rows - 1):
             for j in range(cols if closed else cols - 1):
                 if skip and skip(i, j):
@@ -253,7 +266,7 @@ class Part:
             if self.grain:
                 return (p.y / 1.4 + self.grain[0], (p.x + p.z) / scale + self.grain[1])
             return ((p.x + p.y) / scale, p.z / scale)
-        self.grid(rows, uv, mat, closed=True)
+        self.grid(rows, uv, mat, closed=True, flip=True)
         for r, n in ((rows[0], -1), (rows[-1], 1)):
             pts = r if n > 0 else r[::-1]
             first = len(self.v)
@@ -726,7 +739,7 @@ def wing(part, knots, mat, many=22, tip=0.0, root=0.0, flare=0.0, drum=0.0, hing
     k = len(cut) // 4
     seen = (rows[1][k] - rows[0][k]).cross(rows[0][k + 1] - rows[0][k]).dot(rows[0][k] - sum(rows[0], Vector()) / len(cut))
     paint = mat if isinstance(mat, str) else lambda i, j: mat[1] if min(cut[j][0], cut[(j + 1) % len(cut)][0]) >= hinge - 0.005 else mat[0]
-    part.grid(rows, lambda i, j: (marks[i] / scale + 0.2, lap[j] / scale + 0.1), paint, closed=True, flip=seen > 0)
+    part.grid(rows, lambda i, j: (marks[i] / scale + 0.2, lap[j] / scale + 0.1), paint, closed=True, flip=seen < 0)
     part.poly(rows[-1], mat if isinstance(mat, str) else mat[0], scale, normal=Vector(R[-1][:3]) - Vector(R[-3][:3]))
 
 
@@ -977,6 +990,7 @@ bpy.ops.export_scene.gltf(
     export_texcoords=True, export_normals=True, export_materials="EXPORT",
     export_vertex_color="ACTIVE", export_image_format="AUTO", export_image_quality=86)
 slim(OUT)
+print("facing inward:", *(f"{n} line {k}" for n, k in dict.fromkeys(INWARD)))
 faces_ = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH" for p in o.data.polygons)
 print(f"exported petrel: {faces_} triangles, {OUT.stat().st_size / 1e6:.1f} MB")
 if "--keep" in sys.argv:
