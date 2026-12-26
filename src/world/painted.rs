@@ -240,6 +240,10 @@ fn paint_scene(
             }
             if kind == Kind::Leaf {
                 base.cull_mode = None;
+                if name.is_some_and(|n| n.0 == "Leaf_Pine") {
+                    // Only needles are drawn; what is between them is thrown away.
+                    base.alpha_mode = AlphaMode::Mask(0.5);
+                }
             }
             if kind == Kind::Pane {
                 // Seen from inside it is not there at all.

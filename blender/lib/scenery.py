@@ -14,7 +14,7 @@ from mathutils import Matrix, Vector, noise
 
 from sculpt import Clay, cut, melt, noise3
 
-SHAPES = {"crag": 10, "boulder": 14, "pebble": 3, "pine": 7, "bush": 5, "driftwood": 3, "stick": 6, "slab": 6}
+SHAPES = {"crag": 10, "boulder": 14, "pebble": 3, "pine": 99, "bush": 5, "driftwood": 3, "stick": 6, "slab": 6}
 
 
 def _finish(name, bm, material, smooth):
@@ -273,24 +273,42 @@ def _roots(name, bm, paint, uv, trunk, stout):
         _limb(bm, paint, uv, points, radii, 6, lambda p: 0.0)
 
 
+# How a pine may have grown: height, how thick for it, lean, how crooked, where the
+# crown begins, main limbs, their length, how flat they lie, dead branches below.
+HABITS = {
+    "crooked": ((4.2, 6.6), 1.00, (0.05, 0.40), 0.18, 0.46, (6, 8), 1.00, 0.00, (1, 4)),
+    "swept": ((3.4, 5.4), 1.15, (0.45, 0.85), 0.16, 0.42, (6, 8), 1.20, 0.10, (0, 3)),
+    "flat": ((5.6, 7.8), 1.10, (0.00, 0.22), 0.10, 0.66, (7, 9), 1.25, 0.25, (2, 6)),
+    "twin": ((4.4, 6.4), 0.95, (0.10, 0.30), 0.15, 0.52, (4, 6), 0.95, 0.00, (0, 3)),
+    "young": ((2.6, 3.9), 0.72, (0.00, 0.15), 0.08, 0.24, (8, 10), 0.62, -0.10, (0, 1)),
+    "old": ((5.0, 7.4), 1.35, (0.05, 0.45), 0.24, 0.50, (5, 7), 1.10, 0.10, (5, 9)),
+}
+HABIT_ORDER = ("crooked", "old", "flat", "swept", "twin", "crooked", "young", "flat", "crooked", "swept", "old")
+
+
 def pine(name, rng):
     """A shore pine, after reference/pine: a thick crooked trunk under plates of
-    bark, limbs that fork and fork again, and a broken roof of needle clouds."""
+    bark, limbs that fork and fork again, and clouds of needles. No two are alike.
+    Needles are drawn by painted.wesl on small leaves of nothing, two to a shoot:
+    u is 20 + 4 for each kind of shoot, with -1..1 across; v runs from root to tip."""
+    habit = HABIT_ORDER[(int(name.rsplit("_", 1)[1]) - 1) % len(HABIT_ORDER)]
+    height, girth, leans, kink, crown, count, spread, level, dead = HABITS[habit]
     bm = bmesh.new()
     paint = bm.verts.layers.float_color.new("Color")
     uv = bm.loops.layers.uv.new("UVMap")
-    tall = rng.uniform(4.0, 7.0)
-    stout = 0.15 + tall * 0.018
+    soft = {}  # which way the needles face the light: out of their cloud
+    tall = rng.uniform(*height)
+    stout = (0.15 + tall * 0.018) * girth * rng.uniform(0.88, 1.15)
     sway = lambda p: max(0.0, p.z / 7.5) ** 2 * 0.45
-    trunk, up = _wander(rng, Vector((0, 0, -0.35)), Vector((rng.uniform(0.05, 0.4), rng.uniform(-0.15, 0.15), 1)), tall, 9, 0.16, 0.25)
-    n = len(trunk)
-    _limb(bm, paint, uv, trunk, [stout * (1.0 - 0.62 * i / (n - 1)) + (0.10 if i == 0 else 0) for i in range(n)], 9, sway)
-
     tips = []
 
-    def branch(start, way, long, thick, depth):
-        line, end = _wander(rng, start, way, long, 4, 0.30, 0.50)
-        _limb(bm, paint, uv, line, [thick * (1 - 0.55 * i / 4) for i in range(5)], 6 if depth == 0 else 4, sway)
+    def branch(start, way, long, thick, depth, bare=False):
+        line, end = _wander(rng, start, way, long, 4, 0.30, 0.10 if bare else 0.50 - level)
+        _limb(bm, paint, uv, line, [thick * (1 - (0.85 if bare else 0.55) * i / 4) for i in range(5)], 6 if depth == 0 and not bare else 4, sway)
+        if bare:
+            if depth < 1 and long > 0.5:
+                branch(line[2], Matrix.Rotation(rng.uniform(-1, 1), 3, "Z") @ end, long * 0.45, thick * 0.4, depth + 1, True)
+            return
         if depth == 2 or long < 0.55:
             tips.append((line[-1], end))
             if rng.random() < 0.45:
@@ -299,54 +317,78 @@ def pine(name, rng):
         for i in range(3 if depth == 0 else 2):
             turn = rng.uniform(0.45, 0.95) * (1 if i % 2 else -1) if i < 2 else rng.uniform(-0.2, 0.2)
             to = Matrix.Rotation(turn, 3, "Z") @ end
-            to.z = to.z * 0.5 + rng.uniform(0.0, 0.35)
+            to.z = to.z * 0.5 + rng.uniform(0.0, 0.35) * (1 - level)
             branch(line[-1 if i < 2 else 3], to, long * rng.uniform(0.55, 0.78), thick * 0.46, depth + 1)
 
-    limbs = rng.randint(6, 8)
-    turn = rng.uniform(0, 6.28)
-    for i in range(limbs):
-        t = 0.46 + 0.54 * i / (limbs - 1)
-        at = trunk[0].lerp(trunk[-1], 0)
-        k = t * (n - 1)
-        at = trunk[int(k)].lerp(trunk[min(int(k) + 1, n - 1)], k % 1)
-        turn += 2.4 + rng.uniform(-0.4, 0.4)
-        way = Vector((math.cos(turn) + 0.42, math.sin(turn), 0.30 + 0.75 * max(0, t - 0.7)))  # all leaning downwind
-        branch(at, way, (1.95 - 0.95 * t) * rng.uniform(0.85, 1.15) * (0.75 + tall / 14), stout * 0.46 * (1.25 - t * 0.5), 0)
+    def stem(start, way, long, thick, begin):
+        line, _ = _wander(rng, start, way, long, 9, kink, 0.25)
+        n = len(line)
+        _limb(bm, paint, uv, line, [thick * (1.0 - 0.62 * i / (n - 1)) + (0.10 * girth if i == 0 and begin < 0 else 0) for i in range(n)], 9, sway)
+        on = lambda t: line[int(t * (n - 1))].lerp(line[min(int(t * (n - 1)) + 1, n - 1)], t * (n - 1) % 1)
+        limbs, turn = rng.randint(*count), rng.uniform(0, 6.28)
+        first = max(begin, crown + rng.uniform(-0.08, 0.08))
+        for i in range(limbs):
+            t = first + (1.0 - first) * (i / (limbs - 1)) ** rng.uniform(0.85, 1.15)
+            turn += 2.4 + rng.uniform(-0.6, 0.6)
+            out = Vector((math.cos(turn) + 0.42, math.sin(turn), 0.30 - level * 0.6 + 0.75 * max(0, t - 0.7)))  # all leaning downwind
+            reach = 1.75 - 1.4 * abs(t - 0.62) if habit == "young" else 1.95 - 0.95 * t
+            branch(on(t), out, reach * spread * rng.uniform(0.70, 1.25) * (0.75 + tall / 14), thick * 0.46 * (1.25 - t * 0.5), 0)
+        for _ in range(rng.randint(*dead)):
+            turn = rng.uniform(0, 6.28)
+            branch(on(rng.uniform(0.22, max(0.3, first + 0.1))), Vector((math.cos(turn), math.sin(turn), rng.uniform(-0.25, 0.35))), rng.uniform(0.25, 1.1), thick * rng.uniform(0.12, 0.22), 0, True)
+        return line
 
-    dark, light = Vector((0.026, 0.050, 0.036)), Vector((0.135, 0.165, 0.066))
+    lean, about = rng.uniform(*leans), rng.uniform(-0.5, 0.5)
+    trunk = stem(Vector((0, 0, -0.35)), Vector((lean, about * (0.15 + lean), 1)), tall, stout, -1)
+    if habit == "twin":
+        fork = trunk[rng.randint(1, 3)]
+        stem(fork, Vector((-0.5 * lean - 0.25, rng.choice((-1, 1)) * rng.uniform(0.35, 0.6), 1)), tall * rng.uniform(0.6, 0.8), stout * 0.68, 0.35)
+
+    def shoot(root, axis, long, tone, out, free):
+        """A twig in its needles: two leaves crossed along it."""
+        axis = axis.normalized()
+        side = axis.cross(Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1))))
+        side = side.normalized() if side.length > 1e-3 else axis.orthogonal().normalized()
+        for a in (side, axis.cross(side)):
+            u = 20.0 + 4.0 * rng.randint(0, 11)
+            half = long * 0.46
+            vs = [bm.verts.new(p) for p in (root - a * half, root + a * half, root + a * half + axis * long, root - a * half + axis * long)]
+            for v, end in zip(vs, (0, 0, 1, 1)):
+                v[paint] = (*tone, min(1.0, sway(v.co) + free * (0.3 + 0.7 * end)))
+                soft[v] = out
+            f = bm.faces.new(vs)
+            for loop, at in zip(f.loops, ((u - 1, 1.0), (u + 1, 1.0), (u + 1, 0.0), (u - 1, 0.0))):
+                loop[uv].uv = at  # glTF counts from the other end
+
+    dark, light = Vector((0.022, 0.044, 0.026)), Vector((0.105, 0.140, 0.046))
+    own = rng.uniform(-1, 1)  # one tree is bluer, the next one yellower
+    dark = Vector((dark.x * (1 + 0.15 * own), dark.y, dark.z * (1 - 0.25 * own)))
+    light = Vector((light.x * (1 + 0.22 * own), light.y * (1 + 0.05 * own), light.z * (1 - 0.35 * own)))
     low, high = min(p.z for p, _ in tips), max(p.z for p, _ in tips)
+    thickness = rng.uniform(0.85, 1.15)
     for tip, way in tips:
-        r = rng.uniform(0.42, 0.70)
+        r = rng.uniform(0.38, 0.72) * (0.8 if habit == "young" else 1.0)
         c = tip + Vector((0, 0, r * 0.12))
         roof = (tip.z - low) / max(high - low, 0.1)  # the top of the crown sees the sky
-        core = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)["verts"]
-        for v in core:
-            d = v.co.copy()
-            v.co = c + Vector((d.x * 1.15, d.y * 1.15, d.z * 0.55 if d.z > 0 else d.z * 0.30)) * r * (0.35 + 0.17 * noise.noise(d * 2 + c))
-            v[paint] = (*(dark * (0.75 + 0.35 * roof + 0.3 * max(0.0, d.z))), sway(v.co) + 0.05)
-        # Shoots like bottle brushes, each a fan of needles round a bud.
-        for _ in range(rng.randint(19, 24)):
-            u, h = rng.uniform(0, 2 * math.pi), rng.uniform(-0.55, 1.0)
+        for k in range(round(34 * thickness * (0.55 + 0.75 * r))):
+            deep = k % 4 == 0  # the old ones inside, long and dark, that close the gaps
+            u, h = rng.uniform(0, 2 * math.pi), rng.uniform(-0.45, 1.0)
             ring = math.sqrt(max(0.0, 1 - h * h))
             d = Vector((ring * math.cos(u), ring * math.sin(u), h))
-            root = c + Vector((d.x * 1.15, d.y * 1.15, d.z * (0.60 if h > 0 else 0.34))) * r * rng.uniform(0.35, 0.78)
-            axis = Vector((d.x * 0.9 + 0.18, d.y * 0.9, d.z * 0.5 + 0.55)).normalized()
-            side = axis.orthogonal().normalized()
-            other = axis.cross(side)
-            sun = max(0.0, min(1.0, 0.10 + h * 0.42 + roof * 0.34 + rng.uniform(-0.12, 0.16)))
+            root = c + Vector((d.x * 1.2, d.y * 1.2, d.z * (0.55 if h > 0 else 0.30))) * r * (rng.uniform(0.0, 0.35) if deep else rng.uniform(0.40, 0.95))
+            axis = Vector((d.x * 0.95 + 0.15, d.y * 0.95, d.z * 0.5 + (0.15 if deep else 0.50))) + Vector((rng.gauss(0, 0.22), rng.gauss(0, 0.22), rng.gauss(0, 0.15)))
+            sun = 0.0 if deep else max(0.0, min(1.0, 0.16 + h * 0.40 + roof * 0.30 + rng.uniform(-0.16, 0.20)))
             tone = dark.lerp(light, sun)
-            for k in range(6):
-                a = k * 2 * math.pi / 6 + rng.uniform(-0.4, 0.4)
-                out = side * math.cos(a) + other * math.sin(a)
-                needle = (axis * rng.uniform(0.75, 1.1) + out * rng.uniform(0.45, 0.85)).normalized() * rng.uniform(0.17, 0.29)
-                wide = needle.cross(axis).normalized() * 0.017
-                vs = [bm.verts.new(p) for p in (root - wide, root + wide, root + needle)]
-                for v, bright, loose in zip(vs, (0.62, 0.62, 1.30), (0.06, 0.06, 0.20)):
-                    v[paint] = (*(tone * bright), sway(root) + loose)
-                bm.faces.new(vs)
+            if not deep and rng.random() < 0.03:
+                tone = Vector((0.135, 0.070, 0.026))  # a twig that died
+            shoot(root, axis, rng.uniform(0.34, 0.44) if deep else rng.uniform(0.22, 0.36), tone, (d + Vector((0, 0, 0.55))).normalized(), 0.05)
     _roots(name, bm, paint, uv, trunk, stout)
+    bm.verts.index_update()
+    turned = {v.index: n for v, n in soft.items()}
     me = _finish(name, bm, "Leaf_Pine", True)
     me.materials.append(bpy.data.materials.get("Bark") or bpy.data.materials.new("Bark"))
+    me.normals_split_custom_set_from_vertices([turned.get(v.index, v.normal) for v in me.vertices])
+    me["stout"], me["straight"] = stout * 1.15, max(1.2, 4.0 - 4.0 * lean)
     return me
 
 
@@ -628,7 +670,7 @@ def plant(things):
     for o in list(col.objects):
         bpy.data.objects.remove(o)
     makers = {"crag": crag, "boulder": boulder, "pebble": pebble, "pine": pine, "bush": bush, "driftwood": driftwood, "stick": stick, "slab": slab}
-    count = 0
+    count = pines = 0
     shapes = {}
     for group in things:
         if group.kind == "gap":
@@ -636,6 +678,8 @@ def plant(things):
             continue
         for x, y, z, turn, size in group.spots:
             which = count % SHAPES[group.kind]
+            if group.kind == "pine":  # every one its own
+                which, pines = pines, pines + 1
             key = f"{group.kind}_{which + 1}"
             if key not in shapes:
                 old = bpy.data.meshes.get(key)
@@ -649,6 +693,8 @@ def plant(things):
             o.matrix_world = Matrix.LocRotScale(Vector((x, y, z)), Matrix.Rotation(spin, 3, "Z") @ Matrix.Rotation(tip, 3, "X"), Vector((size,) * 3))
             for k, v in SOLID[group.kind].items():
                 o[k] = v
+            if group.kind == "pine":
+                o["trunk_radius"], o["trunk_height"] = shapes[key]["stout"] * size, shapes[key]["straight"]
             col.objects.link(o)
             count += 1
     return count

@@ -668,6 +668,33 @@ fn bumped(n: vec3<f32>, p: vec3<f32>, h: f32) -> vec3<f32> {
     return tilted / size;
 }
 
+// A shoot of pine: x across it from -1 to 1, y from root to tip, `own` its number.
+// Gives how much light its needles hold there, or less than nothing between them.
+fn needles(at: vec2<f32>, own: f32, foot: f32) -> vec2<f32> {
+    let side = abs(at.x);
+    let hand = select(0.0, 1.0, at.x > 0.0);
+    var best = vec2<f32>(-1.0, 0.0);
+    if side < 0.035 + foot && at.y < 0.80 { best = vec2<f32>(0.30, -1.0); }
+    // Two combs over each other: one alone looks like a feather.
+    for (var k = 0.0; k < 2.0; k += 1.0) {
+        let steep = 0.52 + 0.22 * k;
+        let rows = 15.0 - 3.0 * k;
+        let t = (at.y - side * steep + side * side * 0.14) * rows + hand * 0.5 + own * 0.37;
+        let row = floor(t);
+        let luck = hash2(vec2<f32>(row + own * 13.0, hand + k * 7.0 + own));
+        let start = (row + 0.5 - hand * 0.5 - own * 0.37) / rows;
+        if start < 0.0 || start > 0.86 { continue; }
+        let long = (0.62 + 0.38 * luck) * (1.0 - 0.55 * smoothstep(0.45, 0.86, start));
+        let off = abs(fract(t) - 0.5 + (luck - 0.5) * 0.35) / rows;
+        let wide = max(0.0095 * (1.0 - 0.6 * side / long), foot * 0.75);
+        if side < long && off < wide {
+            let bright = 0.62 + 0.55 * side / long + (luck - 0.5) * 0.45;
+            if bright > best.x { best = vec2<f32>(bright, luck); }
+        }
+    }
+    return best;
+}
+
 fn hash_step(x: f32) -> f32 {
     let i = floor(x);
     let a = fract(sin(i * 12.9898) * 437.585);
@@ -725,8 +752,26 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // Leaves carry their shading in the colour, and alpha is for the wind.
             pbr.material.base_color.a = 1.0;
             @if(VERTEX_UVS_A) {
+                if in.uv.x > 18.0 {
+                    // Pine needles: `pine` in blender/lib/scenery.py.
+                    let own = floor((in.uv.x - 18.0) / 4.0);
+                    let at = vec2<f32>(in.uv.x - 20.0 - own * 4.0, in.uv.y);
+                    let along = vec2<f32>(at.x * 0.46, at.y); // both in lengths of the shoot
+                    let n = needles(at, own, max(length(dpdx(along)), length(dpdy(along))) * 0.5);
+                    @if(MAY_DISCARD) {
+                        if n.x < 0.0 { discard; }
+                    }
+                    var c = pbr.material.base_color.rgb * max(n.x, 0.3) * 1.35;
+                    c *= mix(vec3<f32>(0.90, 1.0, 1.12), vec3<f32>(1.16, 1.02, 0.80), max(n.y, 0.0));
+                    if n.y < 0.0 { c = vec3<f32>(0.075, 0.048, 0.030); }
+                    pbr.material.base_color = vec4<f32>(frosted(c, p, in.world_normal, 0.5), 1.0);
+                    pbr.material.perceptual_roughness = 0.75;
+                    pbr.material.reflectance = vec3<f32>(0.2);
+                    // Lit as part of its cloud, whichever side of the leaf this is.
+                    pbr.N = normalize(in.world_normal + vec3<f32>(0.0, 0.0001, 0.0));
+                }
                 // Lantana: `bush` in blender/lib/scenery.py says where on it this is.
-                if in.uv.y > 3.5 {
+                if in.uv.x < 18.0 && in.uv.y > 3.5 {
                     // One small flower: four or five round petals about a gold eye.
                     let q = vec2<f32>(in.uv.x, in.uv.y - 5.0);
                     let out_from = length(q);
@@ -735,7 +780,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     c = mix(c, vec3<f32>(0.80, 0.34, 0.03), 1.0 - smoothstep(0.20, 0.36, out_from));
                     c *= mix(1.0, 0.45, smoothstep(0.80, 1.0, out_from + (1.0 - petals) * 0.34));
                     pbr.material.base_color = vec4<f32>(c, 1.0);
-                } else if in.uv.y > 1.9 {
+                } else if in.uv.x < 18.0 && in.uv.y > 1.9 {
                     let along = in.uv.y - 2.0;
                     let across = abs(in.uv.x);
                     // Veins run forward from the rib to the teeth. Too fine to
