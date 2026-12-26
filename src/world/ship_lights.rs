@@ -141,16 +141,16 @@ fn fit(
 
         let mut lamps = called("Ship_Lamp_");
         if lamps.is_empty() {
-            // A little down, so that it finds the ground ahead.
-            let ahead = Transform::from_translation(NOSE).with_rotation(Quat::from_rotation_x(-0.10));
-            lamps.push(commands.spawn((ahead, Visibility::default(), ChildOf(ship))).id());
+            lamps.push(commands.spawn((Transform::from_translation(NOSE), Visibility::default(), ChildOf(ship))).id());
         }
         let cone = meshes.add(beam_mesh(Vec3::NEG_Z, BEAM, 0.13, BEAM * 0.19));
+        // A little down, so that it finds the ground ahead.
+        let down = Transform::from_rotation(Quat::from_rotation_x(-0.10));
         for lamp in lamps {
             commands.spawn((
                 NoseLamp,
                 SpotLight { color: Color::linear_rgb(1.0, 0.80, 0.52), intensity: 0.0, range: REACH, inner_angle: CONE.0, outer_angle: CONE.1, shadow_maps_enabled: false, ..default() },
-                Transform::default(),
+                down,
                 Visibility::Hidden,
                 ChildOf(lamp),
             ));
@@ -159,7 +159,7 @@ fn fit(
                 NotShadowCaster,
                 Mesh3d(cone.clone()),
                 MeshMaterial3d(beams.add(BeamMaterial::beam(LinearRgba::new(1.0, 0.80, 0.52, 0.55)))),
-                Transform::default(),
+                down,
                 Visibility::Hidden,
                 ChildOf(lamp),
             ));
