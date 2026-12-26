@@ -17,6 +17,9 @@ use crate::state::AppState;
 
 const FIRST_AREA: &str = "twinmoon_cove";
 pub const FIRST_SPAWN: &str = "start";
+/// Shaders that others import. Nothing is drawn before these are here: a shader
+/// that cannot find its import complains, and what it paints comes late.
+const SHARED_SHADERS: [&str; 2] = ["shaders/air.wesl", "shaders/cloud.wesl"];
 
 /// `area.json`: what the place is called and how it feels.
 #[derive(Asset, TypePath, Debug, Clone, Deserialize)]
@@ -355,6 +358,7 @@ pub struct AreaHandles {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub lore: Handle<Lore>,
     pub scene: Handle<WorldAsset>,
+    shaders: [Handle<Shader>; SHARED_SHADERS.len()],
 }
 
 /// On everything that belongs to one area and goes when the player leaves it.
@@ -447,6 +451,7 @@ fn request_area(
         layout: assets.load(file("layout.json")),
         lore: assets.load(file("lore.json")),
         scene: assets.load(GltfAssetLabel::Scene(0).from_asset(file("scene.glb"))),
+        shaders: SHARED_SHADERS.map(|s| assets.load(s)),
     });
 }
 
@@ -455,6 +460,7 @@ fn begin_area(
     handles: Res<AreaHandles>,
     defs: Res<Assets<AreaDef>>,
     layouts: Res<Assets<Layout>>,
+    assets: Res<AssetServer>,
     to: Res<Destination>,
     mut images: ResMut<Assets<Image>>,
     mut next: ResMut<NextState<AppState>>,
@@ -462,6 +468,9 @@ fn begin_area(
     let (Some(def), Some(layout)) = (defs.get(&handles.def), layouts.get(&handles.layout)) else {
         return;
     };
+    if !handles.shaders.iter().all(|s| assets.is_loaded(s)) {
+        return;
+    }
     let spawn = layout.spawns.get(&to.spawn).or_else(|| {
         warn!("{} has no spawn {:?}; using the usual one", to.area, to.spawn);
         layout.spawns.get(FIRST_SPAWN)
@@ -493,6 +502,8 @@ fn report_failure(
         ("description", assets.load_state(&handles.def)),
         ("layout", assets.load_state(&handles.layout)),
         ("scenery", assets.load_state(&handles.scene)),
+        ("light", assets.load_state(&handles.shaders[0])),
+        ("sky", assets.load_state(&handles.shaders[1])),
     ];
     for (what, state) in states {
         if state.is_failed() && *reported != Some(handles.layout.id()) {
