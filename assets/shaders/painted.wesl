@@ -675,10 +675,13 @@ fn needles(at: vec2<f32>, own: f32, foot: f32) -> vec2<f32> {
     let hand = select(0.0, 1.0, at.x > 0.0);
     var best = vec2<f32>(-1.0, 0.0);
     if side < 0.035 + foot && at.y < 0.80 { best = vec2<f32>(0.30, -1.0); }
+    // Too far to see single needles, draw fewer and stouter ones: all of them, only
+    // wider, close up into a smooth leaf.
+    let fewer = select(1.0, select(0.55, 0.32, foot > 0.055), foot > 0.022);
     // Two combs over each other: one alone looks like a feather.
     for (var k = 0.0; k < 2.0; k += 1.0) {
         let steep = 0.52 + 0.22 * k;
-        let rows = 15.0 - 3.0 * k;
+        let rows = (15.0 - 3.0 * k) * fewer;
         let t = (at.y - side * steep + side * side * 0.14) * rows + hand * 0.5 + own * 0.37;
         let row = floor(t);
         let luck = hash2(vec2<f32>(row + own * 13.0, hand + k * 7.0 + own));
@@ -689,7 +692,7 @@ fn needles(at: vec2<f32>, own: f32, foot: f32) -> vec2<f32> {
         let bundle = hash2(vec2<f32>(floor((row + k) / 2.0) + own * 5.0, hand + 3.0));
         let long = (0.70 + 0.30 * luck) * mix(0.38, 1.0, bundle) * smoothstep(-0.12, 0.16, start) * (1.0 - 0.60 * smoothstep(0.40, 0.86, start));
         let off = abs(fract(t) - 0.5 + (luck - 0.5) * 0.35) / rows;
-        let wide = max(0.0095 * (1.0 - 0.6 * side / long), min(foot * 0.55, 0.30 / rows));
+        let wide = max(0.0095 * (1.0 - 0.6 * side / long), min(foot * 0.55, 0.25 / rows) * (1.15 - 0.75 * side / long));
         if side < long && off < wide {
             let bright = 0.62 + 0.55 * side / long + (luck - 0.5) * 0.45;
             if bright > best.x { best = vec2<f32>(bright, luck); }

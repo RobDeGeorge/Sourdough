@@ -239,11 +239,14 @@ def _limb(bm, paint, uv, points, radii, sides, sway):
     bm.faces.new(rings[-1][0]).material_index = 1
 
 
-def _wander(rng, start, way, long, steps, kink, lift):
-    """A crooked line that keeps changing its mind, then turns up to the light."""
+def _wander(rng, start, way, long, steps, kink, lift, sharpest=3.2):
+    """A crooked line that keeps changing its mind, then turns up to the light.
+    `sharpest`: how far it may turn in one step; wood bends, it is not a pipe with elbows."""
     points, way = [start], way.normalized()
     for i in range(steps):
-        way = (way + Vector((rng.gauss(0, kink), rng.gauss(0, kink), rng.gauss(0, kink * 0.6) + lift * (i / steps)))).normalized()
+        to = (way + Vector((rng.gauss(0, kink), rng.gauss(0, kink), rng.gauss(0, kink * 0.6) + lift * (i / steps)))).normalized()
+        turn = way.angle(to, 0.0)
+        way = way.slerp(to, min(1.0, sharpest / max(turn, 1e-6))).normalized()
         points.append(points[-1] + way * long / steps)
     return points, way
 
@@ -321,7 +324,7 @@ def pine(name, rng):
             branch(line[-1 if i < 2 else 3], to, long * rng.uniform(0.55, 0.78), thick * 0.46, depth + 1)
 
     def stem(start, way, long, thick, begin):
-        line, _ = _wander(rng, start, way, long, 9, kink, 0.25)
+        line, _ = _wander(rng, start, way, long, 9, kink, 0.25, 0.30)
         n = len(line)
         _limb(bm, paint, uv, line, [thick * (1.0 - 0.62 * i / (n - 1)) + (0.10 * girth if i == 0 and begin < 0 else 0) for i in range(n)], 9, sway)
         on = lambda t: line[int(t * (n - 1))].lerp(line[min(int(t * (n - 1)) + 1, n - 1)], t * (n - 1) % 1)
