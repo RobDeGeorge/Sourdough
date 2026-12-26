@@ -12,11 +12,11 @@ def cairn(name, seed):
     """Split stones off the shore, piled by hand to hold a lantern: each lies
     a little askew on the one below, and no two piles are alike."""
     rng=random.Random(seed)
-    s=Clay((-.36,-.36,-.30),(.36,.36,.60),.011)
-    rock=np.full(s.x.shape,9.0); z=-.28; r=rng.uniform(.235,.27); cx=cy=0.0
+    s=Clay((-.36,-.36,-.62),(.36,.36,.60),.011)
+    rock=np.full(s.x.shape,9.0); z=-.58; r=rng.uniform(.235,.27); cx=cy=0.0
     while z<TOP-.02:
         rise=max(0,z)/TOP
-        h=rng.uniform(.05,.125) if z>-.05 else .20
+        h=rng.uniform(.05,.125) if z>-.05 else .27
         if TOP-(z+h)<.055: h=TOP-z
         last=z+h>=TOP-1e-6
         R=(r*(1-.36*rise)*rng.uniform(.88,1.12)) if not last else .178
@@ -34,6 +34,6 @@ def cairn(name, seed):
         rough=s.noise(.16,q)*.011+s.noise(.05,q+1)*.006
         stone=stone+rough*(np.clip((TOP-.012-s.z)/.03,0,1) if last else 1)
         rock=np.minimum(rock,stone); z+=h
-    heart=np.maximum(np.hypot(s.x,s.y)-.115,np.maximum(-.28-s.z,s.z-(TOP-.03)))
+    heart=np.maximum(np.hypot(s.x,s.y)-.115,np.maximum(-.58-s.z,s.z-(TOP-.03)))
     rock=np.minimum(rock,heart)
     return s.mesh(name,rock,lambda p,n:np.full((len(p),3),.5),"Rock",faces=1700)
