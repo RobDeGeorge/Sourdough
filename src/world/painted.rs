@@ -4,6 +4,7 @@
 //! A material named "Land" is coloured from the amounts the land tool painted.
 //! Names starting "Leaf" move in the wind.
 
+use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
 use bevy::gltf::GltfMaterialName;
 use bevy::mesh::MeshVertexBufferLayoutRef;
@@ -14,8 +15,9 @@ use bevy::render::render_resource::{AsBindGroup, Face, RenderPipelineDescriptor,
 use bevy::shader::ShaderRef;
 use bevy::world_serialization::WorldInstanceReady;
 
-use super::lights::SHADOW_ONLY;
 use super::air::Air;
+use super::lights::SHADOW_ONLY;
+use super::needles::{FAR, strokes};
 use crate::area::CurrentArea;
 
 pub type Painted = ExtendedMaterial<StandardMaterial, PaintedLight>;
@@ -202,11 +204,12 @@ fn paint_scene(
     parts: Query<(&MeshMaterial3d<StandardMaterial>, Option<&GltfMaterialName>, &Mesh3d)>,
     standard: Res<Assets<StandardMaterial>>,
     mut painted: ResMut<Assets<Painted>>,
+    mut meshes: ResMut<Assets<Mesh>>,
     area: Res<CurrentArea>,
 ) {
     let mut done: HashMap<AssetId<StandardMaterial>, Handle<Painted>> = HashMap::default();
     let mut land = None;
-    let mut whole_needles = None;
+    let mut whole = None;
     for part in children.iter_descendants(ready.entity) {
         let Ok((material, name, mesh)) = parts.get(part) else { continue };
         if name.is_some_and(|n| n.0 == "Sea") {
@@ -280,16 +283,30 @@ fn paint_scene(
             // Further off than any shadow is drawn; or glass, which has none.
             commands.entity(part).insert(NotShadowCaster);
         }
-        if name.is_some_and(|n| n.0 == "Leaf_Pine") {
-            // A shadow does not show single needles. Without holes it is much quicker
-            // drawn, so a plain copy throws it, unseen.
-            let whole = whole_needles.get_or_insert_with(|| {
+        if name.is_some_and(|n| n.0 == "Leaf_Pine" || n.0 == "Leaf_Far") {
+            let woods = name.is_some_and(|n| n.0 == "Leaf_Far");
+            let Some(solid) = meshes.get(&mesh.0).and_then(|m| strokes(m, if woods { 2 } else { 3 })) else {
+                warn!("needles without cards to make them from");
+                continue;
+            };
+            let solid = Mesh3d(meshes.add(solid));
+            let paint = whole.get_or_insert_with(|| {
                 let mut paint = painted.get(&*handle).expect("just made").clone();
                 paint.base.alpha_mode = AlphaMode::Opaque;
+                // Lit as part of their tuft, whichever side of a stroke this is.
+                paint.base.double_sided = false;
                 painted.add(paint)
             });
-            commands.entity(part).insert(NotShadowCaster);
-            commands.spawn((ChildOf(part), mesh.clone(), MeshMaterial3d(whole.clone()), SHADOW_ONLY));
+            let paint = MeshMaterial3d(paint.clone());
+            if woods {
+                commands.entity(part).insert((solid, paint));
+                continue;
+            }
+            let range = |from, to| VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(from, to) };
+            commands.entity(part).insert((NotShadowCaster, range(0.0, FAR)));
+            commands.spawn((ChildOf(part), solid.clone(), paint.clone(), NotShadowCaster, range(FAR, 10_000.0)));
+            // A shadow does not show single needles: the strokes throw it, unseen.
+            commands.spawn((ChildOf(part), solid, paint, SHADOW_ONLY));
         }
     }
     if let Some(land) = land {

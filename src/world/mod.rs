@@ -21,6 +21,7 @@ mod lights;
 pub mod loose;
 mod orders;
 mod merge;
+mod needles;
 pub mod moons;
 mod painted;
 mod birds;
