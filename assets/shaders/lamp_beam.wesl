@@ -31,8 +31,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let wd = dot(w, dir);
     // From outside it begins at the near face. From within, at the eye, and only the far face counts.
     let within = wa > 0.0 && wa < long && wa * wa > k * ww;
-    // By its normal, which points outwards; which way round its corners go says nothing.
-    let near_face = dot(in.world_normal, dir) < 0.0;
+    // By the way the cone itself faces here, worked out: the mesh's own normals point
+    // straight to the side, and from behind the ship that cut a hard disc out of it.
+    let here = in.world_position.xyz - shine.lamp.xyz;
+    let near_face = dot(k * here - dot(here, aim) * aim, dir) < 0.0;
     if within == near_face { discard; }
     var first = select(seen, 0.0, within);
     var last = select(first + long, seen, within);

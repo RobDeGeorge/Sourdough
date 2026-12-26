@@ -37,9 +37,9 @@ const ROOM: f32 = 4.2;
 
 /// What the lamp gives where it lands, in lux, standing and in the air. The moons
 /// give up to 2700, and it should cut through the dark: brighter than a true one.
-const LANDS: (f32, f32) = (1800.0, 9000.0);
+const LANDS: (f32, f32) = (1800.0, 14000.0);
 /// How far it reaches, and how wide it is: radians off its middle, full and none.
-const REACH: f32 = 170.0;
+const REACH: f32 = 240.0;
 const CONE: (f32, f32) = (0.08, 0.25);
 /// How much of it is seen in the air, and how wide the glass is.
 const BEAM: f32 = 60.0;
@@ -51,8 +51,8 @@ const HAZE: LinearRgba = LinearRgba::rgb(1.0, 0.69, 0.40);
 /// How far to tip the lamp down this high above the ground, and how far off it
 /// then lands. She looks for the ground some way ahead, not straight below.
 fn aim(high: f32) -> (f32, f32) {
-    let tip = high.max(0.0).atan2(45.0).clamp(0.10, 0.62);
-    (tip, (high / tip.sin()).clamp(14.0, 90.0))
+    let tip = high.max(0.0).atan2(80.0).clamp(0.10, 0.30);
+    (tip, (high / tip.sin()).clamp(14.0, 140.0))
 }
 
 #[derive(ShaderType, Debug, Clone, Default)]
