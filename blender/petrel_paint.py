@@ -1,6 +1,6 @@
 """Paint for the Petrel, worked out by sums: no photograph is copied.
 
-    python3 blender/petrel_paint.py            # or throat, lining, bits: those alone
+    python3 blender/petrel_paint.py            # or hull, wood, throat, lining, bits: those alone
 
 Writes assets_src/petrel/*.jpg, which blender/petrel.py wraps round the ship.
 Built from reference/flying-boat: lapped plates, lines of rivets, a dark bottom
@@ -120,7 +120,8 @@ def hull():
     c, rough, metal, edge = weather(X, Y, near, base, h, w, wear)
     # Rain and salt run down from seams; rust under a few of them.
     runs = noise(h, w, 260, 3, 2) * noise(h, w, 9, 5, 2)
-    c = c * (1 - 0.55 * step(0.30, 0.55, runs) * step(CHINE, 0.95, V))[..., None]
+    # Not on the flat of her back, where the two halves meet: rain stands there, it does not run.
+    c = c * (1 - 0.55 * step(0.30, 0.55, runs) * step(CHINE, 0.80, V) * (1 - step(0.80, 0.95, V)))[..., None]
     salt = np.exp(-((V - line + 0.05 + 0.03 * noise(h, w, 40, 2)) / 0.030) ** 2) * noise(h, w, 90, 30)
     c = c * (1 - 0.6 * salt[..., None]) + lin(0.42, 0.41, 0.38) * 0.6 * salt[..., None]
     weed = (1 - step(0.05, 0.30, V + 0.15 * noise(h, w, 30, 8))) * 0.4
@@ -148,7 +149,9 @@ def wood():
     X, Y = np.meshgrid(np.linspace(0, 1, w, dtype=np.float32), np.linspace(0, 1, h, dtype=np.float32))
     ring = np.sin((Y * 9 + 2.2 * noise(h, w, 2, 5, 3) + 0.4 * X) * 6.283 * 1.6) * 0.5 + 0.5
     pore = noise(h, w, 14, 190, 2)
-    c = lin(0.20, 0.085, 0.032) * (0.55 + 0.75 * ring[..., None] ** 1.5) * (0.65 + 0.7 * pore[..., None])
+    # The rings only just show; what tells one board from the next is its tone.
+    tone = noise(h, w, 2, 7, 1)
+    c = lin(0.20, 0.085, 0.032) * (0.86 + 0.26 * ring[..., None] ** 1.5) * (0.70 + 0.6 * pore[..., None]) * (0.62 + 0.76 * tone[..., None])
     save("wood", c, pore * 0.0004, 0.30 + 0.25 * pore, np.zeros((h, w)), 0.5 / w, 0.5 / h)
 
 
@@ -322,7 +325,7 @@ def bits():
 
 
 OUT.mkdir(parents=True, exist_ok=True)
-some = [f for f in (throat, lining, bits) if f.__name__ in sys.argv]
+some = [f for f in (hull, wood, throat, lining, bits) if f.__name__ in sys.argv]
 for f in some:
     f()
 if some:

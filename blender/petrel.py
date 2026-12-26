@@ -15,6 +15,7 @@ import math
 import sys
 from pathlib import Path
 
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
@@ -264,14 +265,14 @@ class Part:
         def uv(i, j):
             p = flat(rows[i][j % 12])
             if self.grain:
-                return (p.y / 1.4 + self.grain[0], (p.x + p.z) / scale + self.grain[1])
+                return (p.y / 1.1 + self.grain[0], (p.x + p.z) / 0.27 + self.grain[1])
             return ((p.x + p.y) / scale, p.z / scale)
         self.grid(rows, uv, mat, closed=True, flip=True)
         for r, n in ((rows[0], -1), (rows[-1], 1)):
             pts = r if n > 0 else r[::-1]
             first = len(self.v)
             self.v += [tuple(p) for p in pts]
-            self.face(list(range(first, first + 12)), [(flat(p).y / 1.4 + self.grain[0], flat(p).x / scale + self.grain[1]) if self.grain
+            self.face(list(range(first, first + 12)), [(flat(p).y / 1.1 + self.grain[0], flat(p).x / 0.27 + self.grain[1]) if self.grain
                                                        else (flat(p).x / scale, flat(p).y / scale) for p in pts], mat, True)
 
     def plate(self, middle, right, up, name):
@@ -393,6 +394,13 @@ for s, base in ((1, 0.0), (-1, 0.5)):
     # The chine wears a strip of brass, dented by docks.
     rail = [flip(side(y, 0.0)) + Vector((s * 0.008, 0, 0)) for y in np.linspace(-3.4, 3.95, 60)]
     hull.tube(rail, [0.020 + 0.003 * rng.random() for _ in rail], "Petrel_Brass", 6, flat=1.5)
+# A joint strip along her back, where the plates of the two sides meet.
+for a, b in ((-4.40, AFT - 0.05), (FORE + 0.05, 4.22)):
+    P = []
+    for y in np.linspace(a, b, max(8, int((b - a) / 0.12))):
+        top = side(y, math.pi / 2)
+        P.append([top + Vector((x, 0, z)) for x, z in ((-0.034, -0.004), (-0.030, 0.0035), (0.030, 0.0035), (0.034, -0.004))])
+    hull.grid(P, lambda i, j: (i * 0.04, 0.17 + 0.0113 * j), "Petrel_Cream", flip=True)
 for y in (ys[0], ys[-1]):
     pts = [bottom(y, t) for t in np.linspace(0, 1, 5)] + [side(y, a) for a in ups[1:]]
     pts += [Vector((-p.x, p.y, p.z)) for p in pts[-2:0:-1]]
@@ -441,21 +449,34 @@ for y, n in ((AFT, 1), (FORE, -1)):
     hull.poly(pts + [Vector((-p.x, p.y, p.z)) for p in reversed(pts)], "Petrel_Lining", 0.8, normal=(0, n, 0), along=(1, 0, 0))
 # Under the boards and out to the walls: a dark pan, or her bare outside shows in the gaps.
 hull.grid([[Vector((s * (lining(y, 0).x + 0.03), y, FLOOR + 0.001)) for s in (-1, 1)] for y in [AFT - 0.03, *inside, FORE + 0.03]], lambda i, j: (i * 0.2, j * 0.2), "Petrel_Iron", flip=True)
+# What follows is seen only from near by (`Ship_Inside`), but for the few things between `afar` and `near`.
+SMALL = []
+near = lambda: SMALL.append([len(hull.f), None])
+
+
+def afar():
+    SMALL[-1][1] = len(hull.f)
+
+
+near()
 # Floor boards, each its own length and gap.
-x = -0.98
+x, boards = -0.98, []
 while x < 0.95:
     wide = 0.13 + 0.035 * rng.random()
     mid = x + wide / 2
     fits = [y for y in np.linspace(AFT + 0.03, FORE - 0.04, 40) if lining(y, 0).x > abs(mid) + wide * 0.35]
     if fits:
         hull.grain = (rng.random(), rng.random())
-        hull.slab((mid, (fits[0] + fits[-1]) / 2, FLOOR + 0.004 * rng.random()), (wide - 0.008, fits[-1] - fits[0], 0.03), "Petrel_Wood", 0.006)
+        middle = Vector((mid, (fits[0] + fits[-1]) / 2, FLOOR + 0.004 * rng.random()))
+        hull.slab(middle, (wide - 0.008, fits[-1] - fits[0], 0.03), "Petrel_Wood", 0.006)
+        boards.append((middle, wide - 0.014, fits[-1] - fits[0], hull.grain))
         hull.grain = None
         for y in (fits[0] + 0.05, 1.18, fits[-1] - 0.05):
             for dx in (-0.3, 0.3):
                 hull.disc((mid + dx * wide, y, FLOOR + 0.0195), (0, 0, 1), 0.0055, "Petrel_Iron", 7, up=(0, 1, 0))
     x += wide
 
+afar()
 # A padded rim all round the opening.
 pad = [side(y, RIM) for y in np.linspace(AFT, FORE, 24)]
 front = [side(FORE, a) for a in np.linspace(RIM, math.pi / 2, 7)]
@@ -474,6 +495,7 @@ brow = [Vector((x, 1.93 + 0.10 - 0.16 * (x / 0.62) ** 2, 1.105 - 0.05 * (x / 0.6
 hull.tube(brow, 0.045, "Petrel_Leather", 8, flat=0.7)
 hull.grid([[p, Vector((p.x * 0.99, FORE + 0.0, min(p.z, side(FORE, RIM).z + 0.02)))] for p in brow], lambda i, j: (i * 0.2, j * 0.4), "Petrel_Leather", flip=False)
 hull.grid([[p, Vector((p.x * 0.99, FORE + 0.0, min(p.z, side(FORE, RIM).z + 0.02) - 0.004))] for p in brow], lambda i, j: (i * 0.2, j * 0.4), "Petrel_Leather", flip=True)
+near()
 toward = panel @ Vector((0, -1, 0))
 aloft = panel @ Vector((0, 0, 1))
 DIALS = [(-0.315, 0.010, 0.078), (-0.110, 0.028, 0.095), (0.110, 0.028, 0.095), (0.315, 0.010, 0.078)]
@@ -500,9 +522,11 @@ for i in range(6):
 # The seat: a steel bucket, a cushion somebody has sat in for years.
 hull.slab((0, 0.72, 0.52), (0.30, 0.34, 0.30), "Petrel_Iron", 0.03)
 tilt = Matrix.Rotation(math.radians(12), 3, "X")
+afar()
 hull.slab((0, 0.74, 0.735), (0.50, 0.50, 0.13), "Petrel_Leather", 0.055, Matrix.Rotation(math.radians(5), 3, "X"))
 for i in range(4):
     hull.slab(Vector((0, 0.455, 0.80)) + tilt @ Vector((0, 0, 0.09 + 0.150 * i)), (0.48 - 0.03 * i, 0.12, 0.148), "Petrel_Leather", 0.050, tilt)
+near()
 for s in (-1, 1):
     hull.tube([(s * 0.27, 0.46, 0.66), (s * 0.27, 0.42, 0.95), (s * 0.24, 0.32, 1.32)], 0.014, "Petrel_Steel", 6)
     hull.tube([(s * 0.13, 0.52, 1.28), (s * 0.12, 0.545, 1.02), (s * 0.17, 0.60, 0.815)], 0.021, "Petrel_Rubber", 6, flat=0.3)
@@ -568,6 +592,7 @@ hull.ring(cup + Vector((0, 0, 0.030)), (0, 0, 1), 0.045, 0.004, "Petrel_Brass", 
 SHELF = Vector((0, 1.885, 0.655))
 rake = Matrix.Rotation(math.radians(-34), 3, "X")
 out, high = rake @ Vector((0, -1, 0)), rake @ Vector((0, 0, 1))
+LIP = SHELF - high * 0.100 + out * 0.015      # where a lamp strip hides: panel_light
 enamel("grey")
 hull.slab(SHELF, (0.94, 0.05, 0.150), "Petrel_Bits", 0.012, rake)
 for k in range(4):
@@ -675,6 +700,7 @@ for s in (-1, 1):
     hull.tube([(s * 0.255, 0.60, 0.72), (s * 0.235, 0.63, 0.795), (s * 0.13, 0.76, 0.812), (s * 0.05, 0.86 + 0.03 * s, 0.812)], 0.021, "Petrel_Rubber", 6, flat=0.25)
     hull.slab((s * 0.045, 0.865 + 0.03 * s, 0.818), (0.050, 0.055, 0.010), "Petrel_Steel", 0.003, Matrix.Rotation(math.radians(-45 * s), 3, "Z"))
 hull.chip = None
+afar()
 
 # --- wings, fin, windows ------------------------------------------------------
 
@@ -859,7 +885,14 @@ screen_o = screen.make()
 at = Vector((0, 0.8, 1.3))
 hood = Part("Ship_Hood", at, root)
 glaze(hood, AFT, SPLIT - 0.02, ((AFT, 0.018), (0.62, 0.013), (1.10, 0.013), (SPLIT - 0.02, 0.020)), at)
-hood.tube([dome(1.44, math.radians(78)) - at - Vector((0, 0, 0.05)), dome(1.44, math.radians(102)) - at - Vector((0, 0, 0.05))], 0.010, "Petrel_Brass", 6)
+# The handle to slide her hood by: a bent brass bar on two feet, screwed to the hoop.
+BAR = [dome(1.485, math.radians(a)) - at - Vector((0, 0, d)) for a, d in ((78, 0.016), (78.6, 0.050), (81, 0.062), (90, 0.066), (99, 0.062), (101.4, 0.050), (102, 0.016))]
+hood.tube(BAR, [0.010, 0.009, 0.009, 0.010, 0.009, 0.009, 0.010], "Petrel_Brass", 8)
+for a in (78, 102):
+    foot = dome(1.485, math.radians(a)) - at - Vector((0, 0, 0.020))
+    hood.slab(foot, (0.062, 0.030, 0.008), "Petrel_Brass", 0.003)
+    for dx in (-0.021, 0.021):
+        hood.tube([foot + Vector((dx, 0, -0.003)), foot + Vector((dx, 0, -0.008))], 0.0055, "Petrel_Steel", 6)
 hood_o = hood.make()
 
 # --- engines ------------------------------------------------------------------
@@ -966,6 +999,91 @@ for tag, (at, r) in zip(("Speed", "Height", "Power", "Way"), faces):
     needles.append(n.make())
 
 
+# --- the light under the dash at night -----------------------------------------
+
+def panel_light():
+    """A lamp strip under the lip of the shelf. What it falls on is copied, a hair
+    nearer, in the same paint, its corners as bright as the lamp makes them; the
+    game adds that to the dark cockpit (`Dusk` in ship.rs). No lamp of the game's
+    own: that would cost something on everything around."""
+    lamps = [LIP + Vector((x, 0, 0)) for x in np.linspace(-0.40, 0.40, 7)]
+    blocks = shade._tree([hull_o])
+    amber = np.array((1.0, 0.70, 0.40))     # on brown boards a yellower one turns red
+
+    def falls(p, n):
+        total = 0.0
+        for lamp in lamps:
+            way = lamp - p
+            d = way.length
+            facing = n.dot(way) / d
+            if facing > 0 and blocks.ray_cast(p + n * 0.004, way / d, d - 0.012)[0] is None:
+                total += facing * 0.055 / (d * d + 0.045)
+        return total / len(lamps)
+
+    bm = bmesh.new()
+    bm.from_mesh(hull_o.data)
+    names = [m.name for m in hull_o.data.materials]
+    takes = {"Petrel_Leather", "Petrel_Iron", "Petrel_Lining", "Petrel_Bits"}
+    near = lambda f: 0.60 < (c := f.calc_center_median()).y < 2.20 and abs(c.x) < 1.0 and 0.30 < c.z < 0.95
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if names[f.material_index] not in takes or not near(f)], context="FACES")
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    bm.normal_update()
+    faint = lambda f: max(falls(p, f.normal) for p in (f.calc_center_median(), *(v.co for v in f.verts))) < 0.012
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if max(e.calc_length() for e in f.edges) < 0.10 and (f.calc_area() < 6e-5 or faint(f))], context="FACES")
+    # Light needs corners to change at: long boards have them only at their ends.
+    for _ in range(8):
+        long = [e for e in bm.edges if e.calc_length() > 0.15]
+        if not long:
+            break
+        bmesh.ops.subdivide_edges(bm, edges=long, cuts=1)
+        bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
+    # The boards are boxes with a dozen corners at either end: a plain strip over each instead.
+    uv, wood = bm.loops.layers.uv.active, names.index("Petrel_Wood")
+    for middle, wide, long, grain in boards:
+        rows = [[bm.verts.new(middle + Vector((x, y, 0.015))) for x in (-wide / 2, wide / 2)] for y in np.linspace(-long / 2, long / 2, 15)]
+        for a, b in zip(rows, rows[1:]):
+            f = bm.faces.new((a[0], a[1], b[1], b[0]))
+            f.material_index = wood
+            for corner in f.loops:
+                p = corner.vert.co - middle
+                corner[uv].uv = (p.y / 1.1 + grain[0], p.x / 0.27 + grain[1])
+    bm.normal_update()
+    lit_ = {v: falls(v.co, v.normal) for v in bm.verts}
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if max(lit_[v] for v in f.verts) < 0.012], context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.verts.index_update()
+    level = np.array([lit_[v] for v in bm.verts]) / 0.30
+    print("panel light by paint:", {names[i]: sum(f.material_index == i for f in bm.faces) for i in {f.material_index for f in bm.faces}})
+    print(f"panel light: {len(bm.faces)} triangles, brightest {level.max():.2f}")
+    for v in bm.verts:
+        v.co += v.normal * 0.0012
+    me = bpy.data.meshes.new("Ship_Panel")
+    bm.to_mesh(me)
+    bm.free()
+    me.validate()
+    which = [p.material_index for p in me.polygons]     # adding or clearing paints forgets them
+    me.materials.clear()
+    colour = np.ones((len(me.vertices), 4), np.float32)
+    colour[:, :3] = np.minimum(level, 1.0)[:, None] * amber
+    for name in names:
+        # The same paint, and the game lights it itself.
+        dusk = mats[name].copy()
+        dusk.name = name.replace("Petrel_", "Dusk_")
+        me.materials.append(dusk)
+    me.polygons.foreach_set("material_index", which)
+    layer = me.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
+    layer.data.foreach_set("color", colour.ravel())
+    me.color_attributes.active_color = layer
+    me.color_attributes.render_color_index = 0
+    o = bpy.data.objects.new("Ship_Panel", me)
+    bpy.context.scene.collection.objects.link(o)
+    o.parent = root
+    return o
+
+
+bpy.context.view_layer.update()
+panel_o = panel_light()
+
 # --- how much sky each corner sees ----------------------------------------------
 
 still = [hull_o, *pods]
@@ -982,6 +1100,83 @@ for o in [hull_o, *pods, *legs, ladder_o, grips_o, stick_o, lever_o, screen_o, h
     layer.data.foreach_set("color", a)
     me.color_attributes.active_color = layer
     me.color_attributes.render_color_index = 0
+
+# --- plainer from afar -------------------------------------------------------------
+
+
+def only(o, faces):
+    """Those faces of a mesh and no others."""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bm.faces.ensure_lookup_table()
+    faces = set(faces)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.index not in faces], context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.to_mesh(o.data)
+    bm.free()
+    used = sorted({p.material_index for p in o.data.polygons})
+    names, which = [m for m in o.data.materials], [used.index(p.material_index) for p in o.data.polygons]
+    o.data.materials.clear()
+    for k in used:
+        o.data.materials.append(names[k])
+    o.data.polygons.foreach_set("material_index", which)
+
+
+def copy(o, name, under):
+    c = bpy.data.objects.new(name, o.data.copy())
+    bpy.context.scene.collection.objects.link(c)
+    c.matrix_world = o.matrix_world.copy()
+    c.parent = under
+    c.matrix_parent_inverse = under.matrix_world.inverted()
+    return c
+
+
+def fewer(o, ratio):
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0005)
+    bm.to_mesh(o.data)
+    bm.free()
+    cut = o.modifiers.new("fewer", "DECIMATE")
+    cut.ratio = ratio
+    cut.use_collapse_triangulate = True
+    done = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    o.modifiers.clear()
+    done.validate()
+    o.data = done
+
+
+def count(o):
+    return sum(len(p.vertices) - 2 for p in o.data.polygons)
+
+
+assert len(hull_o.data.polygons) == len(hull.f), "Blender dropped faces of the hull: SMALL no longer fits"
+small = {f for a, b in SMALL for f in range(a, b)}
+inside_o = copy(hull_o, "Ship_Inside", root)
+only(inside_o, small)
+only(hull_o, set(range(len(hull_o.data.polygons))) - small)
+# In place of the boards, under them.
+planks = Part("Ship_Planks", under=root)
+planks.grid([[Vector((s * (lining(y, 0).x - 0.01), y, FLOOR + 0.003)) for s in (-1, 1)] for y in inside], lambda i, j: (j * 1.0, i * 0.5), "Petrel_Wood", flip=True)
+planks_o = planks.make()
+shades = planks_o.data.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
+shades.data.foreach_set("color", [1.0, 1.0, 1.0, 0.45] * len(planks_o.data.vertices))
+planks_o.data.color_attributes.active_color = shades
+bpy.context.view_layer.update()
+# What throws her shadow: her shape, a finger smaller, or it would lie on her own skin.
+shade_o = copy(hull_o, "Ship_Shade", root)
+names = [m.name for m in shade_o.data.materials]
+only(shade_o, [p.index for p in shade_o.data.polygons if names[p.material_index] in ("Petrel_Hull", "Petrel_Cream", "Petrel_Ink", "Petrel_Leather", "Petrel_Lining")])
+shade_o.data.materials.clear()
+shade_o.data.materials.append(mats["Petrel_Hull"])
+fewer(shade_o, 0.22)
+for v, n in [(v, v.normal.copy()) for v in shade_o.data.vertices]:
+    v.co -= n * 0.012
+for o, ratio in ((hull_o, 0.25), *((p, 0.25) for p in pods), *((leg, 0.25) for leg in legs), (hood_o, 0.3), (screen_o, 0.3)):
+    plain = copy(o, "Ship_Plain_" + o.name.removeprefix("Ship_"), o)
+    fewer(plain, ratio)
+    print(f"  {o.name}: {count(o)} near, {count(plain)} afar")
+print(f"  inside {count(inside_o)}, shade {count(shade_o)}")
 
 OUT.parent.mkdir(parents=True, exist_ok=True)
 bpy.ops.object.select_all(action="SELECT")
