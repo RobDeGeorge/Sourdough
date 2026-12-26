@@ -21,6 +21,7 @@ use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
+use super::lights::SHADOW_ONLY;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
 use crate::area::{CurrentArea, FIRST_SPAWN, InArea};
@@ -51,20 +52,23 @@ pub struct Shaped {
     pub whole: Handle<Mesh>,
 }
 
-/// A square of the ground: drawn, and put in shadow, only when it is in view.
+/// A piece of the ground made here, so that it is not taken for the ground as it came.
 #[derive(Component)]
 struct Square;
 
 /// Round where the player starts, this many squares each way, this wide. All
-/// that lies outside them is one more piece.
-const SQUARES: i32 = 3;
-const SQUARE: f32 = 16.0;
+/// that lies outside them is one more piece. Smaller squares were slower.
+const SQUARES: i32 = 1;
+const SQUARE: f32 = 48.0;
 /// Squares reach this far into each other, so that a finely cut one and a plain
 /// one leave no crack between them.
 const OVERLAP: f32 = 0.5;
 /// Squares whose middle is further off than this are drawn as the land tool
 /// made them, but for the step at the edge of the turf.
-const FINE: f32 = 27.0;
+const FINE: f32 = 60.0;
+/// How far the ground that throws the shadows lies below the one you see, or it
+/// would shade what is worn down into it.
+const LOWER: f32 = 0.12;
 
 pub struct EdgesPlugin;
 
@@ -105,7 +109,7 @@ fn shape(
         for square in shape.squares(middle, inside) {
             many += 1;
             // No `InArea`: it goes when the ground it hangs under goes.
-            let mut piece = commands.spawn((Square, ChildOf(node.parent()), Mesh3d(meshes.add(square)), paint.clone(), *place));
+            let mut piece = commands.spawn((Square, ChildOf(node.parent()), Mesh3d(meshes.add(square)), paint.clone(), *place, NotShadowCaster));
             if let Some(seen) = &seen {
                 piece.insert(seen.clone());
             }
@@ -115,6 +119,9 @@ fn shape(
     show(&shaped, false, None);
     show(&shaped, true, seen(0.0, FINE));
     show(&plain, true, seen(FINE, 10_000.0));
+    // The ground as it came throws the shadows, unseen: about a millisecond less.
+    let low = Transform { translation: place.translation - Vec3::Y * LOWER, ..*place };
+    commands.spawn((Square, ChildOf(node.parent()), Mesh3d(mesh.0.clone()), paint.clone(), low, SHADOW_ONLY));
     let whole = meshes.add(shaped.mesh());
     commands.entity(part).remove::<Mesh3d>().insert(Shaped { lips, faces_from, whole });
 

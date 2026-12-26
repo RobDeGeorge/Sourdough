@@ -207,6 +207,7 @@ the world looks wrong: look at `target/shots/`.
 - `scripts/mt photo` says nothing if a shader breaks; look for "failed to process" and missing things.
 - A shader file that others import goes in `SHARED_SHADERS` (`src/area.rs`), or the first pictures wait for it.
 - The ground is dear to shade, and small triangles make it dearer: `edges.rs` cuts it fine only near by. More separate pieces cost too. Measure both.
+- What throws a shadow is drawn twice. A plain copy on the layer `SHADOW_ONLY` (`lights.rs`) can do it for something fine, which then gets `NotShadowCaster`; the ground does this.
 - Sky and glow meshes need `NotShadowCaster`, or they put the world in shadow.
 - The browser is WebGL2: one directional light, one shadow cascade, no compute.
   Extra lights vanish with only a warning. See `FULL_LIGHTING` in `lights.rs`.

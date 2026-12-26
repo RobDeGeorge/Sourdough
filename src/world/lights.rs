@@ -104,6 +104,7 @@ fn setup_sky_light(mut commands: Commands, area: Res<CurrentArea>) {
             shadow_maps_enabled: true,
             ..default()
         },
+        RenderLayers::layer(0).union(&SHADOW_ONLY),
         shadows,
         Transform::from_translation(moonlight * 70.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
@@ -363,6 +364,8 @@ pub const LAMPLIT: usize = 2;
 /// What a fire's shadows are made of: things this near it, on a layer of their
 /// own. The land itself is left out: it is large, and hides nothing from a fire.
 pub const FIRELIT: RenderLayers = RenderLayers::layer(1);
+/// What only the moonlight sees: it throws a shadow and is never drawn.
+pub const SHADOW_ONLY: RenderLayers = RenderLayers::layer(9);
 const ROUND_THE_FIRE: f32 = 9.0;
 
 fn gather_round(
