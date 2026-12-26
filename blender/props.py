@@ -17,6 +17,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from cairn import cairn
 from grain import grain
 from shade import shade
 from mindtide import finish, material
@@ -488,6 +489,16 @@ def log_seats(world):
         bpy.data.meshes.remove(me)
 
 
+def lantern_piles():
+    """Every lantern on the path stands on a pile of its own."""
+    for n, o in enumerate(sorted((o for o in bpy.data.objects if o.name.startswith("Plinth_")), key=lambda o: o.name)):
+        old = o.data
+        o.data = cairn(f"Own_Pile_{n}", n * 37 + 5)
+        o["solid"] = "hull"
+        if not old.users:
+            bpy.data.meshes.remove(old)
+
+
 def renew_lanterns():
     old = [o for o in bpy.data.objects if o.type == "MESH" and o.name.endswith(("Lantern", *(f"Lantern_{i}" for i in range(1, 9))))]
     if not old:
@@ -688,6 +699,7 @@ def main():
     for me in [m for m in bpy.data.meshes if m.name.startswith(("Own_Crate", "Own_Float", "Own_Bucket", "Own_Floorboards", "Own_Bilge", "Own_Dry", "Own_Oar"))]:
         bpy.data.meshes.remove(me)
     renew_lanterns()
+    lantern_piles()
     log_seats(world)
     lay_fire(world)
     smooth_copper()
