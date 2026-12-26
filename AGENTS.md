@@ -15,6 +15,10 @@ Do these in order, before you change anything.
 1. **Read the board:** `scripts/board`. It says what is live, who is doing what,
    what comes next and what the owner has decided. What is under "Decided" is
    settled: do not reopen it.
+   **Then the notes:** `scripts/notes`. The owner leaves them while walking about in
+   the game; each has the place, the hour and a picture. They count as the owner
+   asking. Take one as you would any task, with `scripts/board start "note 7: ..."`, and
+   when it is live `scripts/notes done 7 "what changed" --as yourname`.
 2. **Choose your name** for the session and keep it: `claude`, `codex`, `gemini`.
    If that name is already under "Doing now" and it is not you, add a number:
    `claude-2`. Every `scripts/board` command that changes something ends in
@@ -90,6 +94,7 @@ If something here is wrong or in your way, tell the owner; do not work round it.
 | `~/mindtide-dev` | the usual working folder, branch `foundation` |
 | `~/mindtide-work/<name>` | working folders for agents working at the same time |
 | `~/mindtide-board` | the board, with its own history: `git -C ~/mindtide-board log` |
+| `~/mindtide-board/notes` | the owner's notes from the game, a file and a picture each |
 | `~/mindtide-backups` | full copies, including files git leaves out |
 | `reference/mine/` | the owner's own photographs. Build from these first |
 | `docs/` | `areas.md` tags in Blender, `land.md` the land tool, `art.md` how to make things look right, `things.md` things to use, `blemishes.md` known faults |
@@ -136,6 +141,7 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/hand_lamp.rs` | the lantern you can carry; put down, it works out its own shadow map with rays |
 | `src/world/seats.rs` | places to sit |
 | `web/console.js`, `src/world/orders.rs` | the console (T): the commands; fetching and tidying loose things. Named places are `places` in an area's `lore.json` |
+| `web/notes.js` | leaving a note (N), the notes and the board as pages of the menu |
 | `src/world/contact.rs` | shade where loose things touch the ground |
 | `src/world/stones.rs`, `footprints.rs` | things the player does to the place |
 | `src/world/hearing.rs` | what can be heard here; `web/sound.js` makes the sounds |

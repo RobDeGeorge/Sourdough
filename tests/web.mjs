@@ -57,7 +57,7 @@ try {
     writeFileSync(join(shots, `${name}.png`), Buffer.from(data, 'base64'));
   };
   const key = async (code, ms) => {
-    const k = { code, key: code.startsWith('Key') ? code.slice(3).toLowerCase() : code };
+    const k = { code, key: code.startsWith('Key') ? code.slice(3).toLowerCase() : code.replace('Digit', '') };
     await send('Input.dispatchKeyEvent', { type: 'keyDown', ...k });
     await sleep(ms);
     await send('Input.dispatchKeyEvent', { type: 'keyUp', ...k });
@@ -240,6 +240,42 @@ try {
   await run(`(() => { document.getElementById('pause-overlay').style.display = 'flex'; document.querySelector('[data-ptab="settings"]')?.click(); })()`);
   await sleep(400);
   await picture('10-settings');
+  await run(`document.getElementById('pause-overlay').style.display = 'none'`);
+
+  // A note, left where you stand, then read in the menu.
+  await sleep(1500);
+  const shown = (what) => run(`getComputedStyle(document.getElementById('${what}')).display !== 'none'`);
+  await key('KeyN', 60);
+  await sleep(900);
+  check('N opens a note, empty', await shown('note') && (await run(`document.getElementById('note-line').value`)) === '');
+  await send('Input.insertText', { text: 'the step is <b>too high</b>' });
+  await picture('13-note');
+  await key('Enter', 60);
+  await sleep(1500);
+  const { notes } = JSON.parse(await run(`fetch('/api/notes').then((r) => r.text())`));
+  const stood = (await seen('hud')).pos;
+  check('the note is kept with its place', notes.length === 1 && notes[0].text === 'the step is <b>too high</b>'
+    && notes[0].area === 'twinmoon_cove' && Math.hypot(notes[0].pos[0] - stood[0], notes[0].pos[2] - stood[2]) < 0.5, JSON.stringify(notes.map((n) => [n.text, n.pos])));
+  const light = await run(`new Promise((done) => { const i = new Image(); i.onerror = () => done(-1); i.onload = () => {
+    const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'); x.drawImage(i, 0, 0, 32, 32);
+    done(x.getImageData(0, 0, 32, 32).data.reduce((a, b, k) => a + (k % 4 < 3 ? b : 0), 0) / 3072); }; i.src = '/api/notes/1.jpg'; })`);
+  check('and a picture of what was seen', light > 12, `mean brightness ${light}`);
+  check('and the box closes', !(await shown('note')));
+  await key('KeyB', 60);
+  await sleep(1200);
+  check('B shows the board', await shown('pane-board') && (await run(`document.querySelectorAll('#pane-board details').length`)) >= 5);
+  await picture('14-board');
+  await key('Digit5', 60); // by number, as a player would
+  await run(`document.querySelector('[data-ptab="notes"]').click()`);
+  await sleep(900);
+  check('the note can be read there', (await run(`document.querySelector('#pane-notes article p')?.textContent`)) === 'the step is <b>too high</b>');
+  await picture('15-notes');
+  await run(`document.querySelector('[data-ptab="main"]').click()`);
+  await sleep(200);
+  await picture('16-menu');
+  await run(`document.querySelector('[data-ptab="controls"]').click()`);
+  await sleep(200);
+  await picture('17-keys');
   await run(`document.getElementById('pause-overlay').style.display = 'none'`);
 
   // Through the pause menu to the other area, and back.

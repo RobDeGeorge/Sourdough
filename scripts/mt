@@ -128,7 +128,7 @@ t_web() {
   rm -rf dist.new; mkdir dist.new
   bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-name mindtide --out-dir dist.new \
     target/wasm32-unknown-unknown/web/mindtide.wasm
-  cp web/index.html web/sound.js web/console.js dist.new/
+  cp web/index.html web/sound.js web/console.js web/notes.js dist.new/
   squeeze dist.new
   rm -rf dist; mv dist.new dist
   ls -lh dist
@@ -139,7 +139,8 @@ t_webtest() {
   mkdir -p "$SHOTS/web"
   squeeze assets/areas
   if curl -s -o /dev/null "http://127.0.0.1:$TEST_PORT/"; then echo "FAIL  something else is using port $TEST_PORT"; exit 1; fi
-  PORT=$TEST_PORT MINDTIDE_DIR=$PWD python3 "$SERVER" >"$SHOTS/web/server.log" 2>&1 &
+  rm -rf target/notes # the test leaves a note of its own; never among the real ones
+  PORT=$TEST_PORT MINDTIDE_DIR=$PWD MINDTIDE_NOTES=$PWD/target/notes python3 "$SERVER" >"$SHOTS/web/server.log" 2>&1 &
   local server=$!
   trap "kill $server 2>/dev/null || true" EXIT
   node tests/web.mjs "http://127.0.0.1:$TEST_PORT/" "$SHOTS/web"

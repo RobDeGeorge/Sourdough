@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Notes the owner left while walking about in the game (N there).
+
+  scripts/notes                          the open ones, newest last
+  scripts/notes all                      settled ones too
+  scripts/notes 7                        one note, with everything known about it
+  scripts/notes reply 7 "words" --as NAME
+  scripts/notes done 7 "words" --as NAME   settled and live; the words say what changed
+
+Each has a picture of what they saw: look at it. A view for `scripts/mt photo`
+can be made from its `pos`, `target` and `hour`.
+"""
+import json, os, re, subprocess, sys, tempfile
+
+DIR = os.environ.get("MINDTIDE_NOTES", "/home/kora/mindtide-board/notes")
+
+
+def read():
+    names = os.listdir(DIR) if os.path.isdir(DIR) else []
+    ids = sorted(int(n[:-5]) for n in names if re.fullmatch(r"\d+\.json", n))
+    return [json.load(open(os.path.join(DIR, f"{i}.json"), encoding="utf-8")) for i in ids]
+
+
+def write(note):
+    fd, name = tempfile.mkstemp(prefix=".note_", dir=DIR)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(json.dumps(note, indent=2, ensure_ascii=False) + "\n")
+    os.chmod(name, 0o644)
+    os.replace(name, os.path.join(DIR, f"{note['id']}.json"))
+
+
+def show(n, full=False):
+    h, m = divmod(round(n["hour"] * 60) % 1440, 60)
+    print(f"{'[x]' if n['done'] else '[ ]'} note {n['id']}  {n['left_iso'][:16].replace('T', ' ')} UTC  {n['area']}{', near ' + n['near'] if n.get('near') else ''}, {h:02}:{m:02} in the game")
+    print("    " + n["text"].replace("\n", "\n    "))
+    for r in n["replies"]:
+        print(f"    {r['who']}: {r['text']}")
+    picture = os.path.join(DIR, f"{n['id']}.jpg")
+    if os.path.isfile(picture):
+        print(f"    picture: {picture}")
+    if full:
+        print("    " + json.dumps({k: n[k] for k in ("pos", "target", "hour", "mode", "fps", "sharp", "ease")}))
+
+
+def main():
+    args = sys.argv[1:]
+    who = os.environ.get("AGENT", "")
+    if "--as" in args:
+        at = args.index("--as")
+        who = args[at + 1] if at + 1 < len(args) else ""
+        del args[at:at + 2]
+    notes = read()
+    if not args or args == ["all"]:
+        some = [n for n in notes if args or not n["done"]]
+        for n in some:
+            show(n)
+        if not some:
+            print("no open notes")
+        return
+    if len(args) == 1 and args[0].isdigit():
+        hit = [n for n in notes if n["id"] == int(args[0])]
+        return show(hit[0], True) if hit else sys.exit(f"notes: there is no note {args[0]}")
+    if len(args) != 3 or args[0] not in ("reply", "done") or not args[1].isdigit() or not args[2].strip():
+        sys.exit(__doc__)
+    if not re.fullmatch(r"[a-z][a-z0-9-]{1,23}", who):
+        sys.exit("notes: say who you are: --as codex")
+    hit = [n for n in notes if n["id"] == int(args[1])]
+    if not hit:
+        sys.exit(f"notes: there is no note {args[1]}")
+    note = hit[0]
+    note["replies"].append({"who": who, "text": args[2].strip()})
+    note["done"] = note["done"] or args[0] == "done"
+    write(note)
+    show(note)
+
+
+if __name__ == "__main__":
+    main()

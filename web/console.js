@@ -141,6 +141,9 @@ export function makeConsole(world) {
       });
       return `${Math.round((frames * 1000) / (performance.now() - from))} frames a second.`;
     } },
+    note: { does: 'leave a note here for whoever is building', use: 'note <words>', run: (words) => (words.length ? world.note(words.join(' ')) : wrong('Write something after it: note this step is too high')) },
+    notes: { does: 'the notes you have left', use: 'notes', run: () => { world.openPage('notes'); } },
+    board: { does: 'what is being worked on', use: 'board', run: () => { world.openPage('board'); } },
     clear: { does: 'empty this console', use: 'clear', run: () => { log.replaceChildren(); } },
   };
   let pace = 1;
