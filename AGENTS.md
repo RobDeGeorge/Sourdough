@@ -212,6 +212,7 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/lights.rs` | moon, camp fire, beacon; lamps that stay put are lit in `painted.wesl` |
 | `src/world/loose.rs` | things to push, carry, throw and float |
 | `src/world/boat.rs` | the boat you can row |
+| `src/world/flight.rs`, `ship.rs` | the ship: how she flies, with tests; boarding, landing, her moving parts |
 | `src/world/burning.rs` | wood on the camp fire: catches, flares, crumbles |
 | `src/world/hand_lamp.rs` | the lantern you can carry; put down, it works out its own shadow map with rays |
 | `src/world/seats.rs` | places to sit |
@@ -224,6 +225,7 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/stones.rs`, `footprints.rs` | things the player does to the place |
 | `src/world/hearing.rs` | what can be heard here; `web/sound.js` makes the sounds |
 | `src/world/people.rs`, `birds.rs` | people breathing, blinking, looking at you; gulls |
+| `src/world/airspace.rs` | how far every place in the air is from the nearest thing, from all that is drawn; the gulls steer by it |
 | `src/world/hanging.rs` | lanterns that swing in the wind |
 | `src/world/` | also scene, collision, lights, sky |
 | `src/player/input.rs` | keys and mouse into `PlayerIntent` |

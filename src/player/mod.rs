@@ -9,9 +9,8 @@ pub mod motion;
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
-pub use camera::{EYE_HEIGHT, PlayerCamera};
-pub use input::IntentSystems;
-pub use input::PlayerIntent;
+pub use camera::{CameraSystems, EYE_HEIGHT, Outlook, PlayerCamera};
+pub use input::{IntentSystems, PlayerIntent};
 
 use crate::area::{CurrentArea, InArea};
 use crate::messages::{ToGame, ToUi};
@@ -39,7 +38,17 @@ pub enum MoveMode {
     Row,
     /// Sitting on something: `world/seats.rs`.
     Sit,
+    /// In the ship, or on her ladder: `world/ship.rs`.
+    Ride,
 }
+
+/// Somewhere past the edge of the area where the player was set down. They can
+/// walk about near it.
+#[derive(Resource, Default)]
+pub struct Camp(pub Option<Vec3>);
+
+/// How far from there, in metres.
+const CAMP: f32 = 24.0;
 
 impl MoveMode {
     pub fn label(self) -> &'static str {
@@ -48,6 +57,7 @@ impl MoveMode {
             Self::Fly => "Free-Fly",
             Self::Row => "Row",
             Self::Sit => "Sit",
+            Self::Ride => "Ship",
         }
     }
 }
@@ -76,7 +86,8 @@ pub struct PlayerPlugin;
 
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((input::InputPlugin, camera::CameraPlugin))
+        app.init_resource::<Camp>()
+            .add_plugins((input::InputPlugin, camera::CameraPlugin))
             .add_systems(OnEnter(AppState::Playing), spawn_player)
             .add_systems(
                 Update,
@@ -111,6 +122,7 @@ fn move_player(
     time: Res<Time>,
     area: Res<CurrentArea>,
     tide: Res<Tide>,
+    camp: Res<Camp>,
     mut intent: ResMut<PlayerIntent>,
     query: MoveAndSlide,
     player: Single<(Entity, &Collider, &MoveMode, &mut Player, &mut Motion, &mut Transform)>,
@@ -123,7 +135,7 @@ fn move_player(
     player.previous = before.pos;
 
     match mode {
-        MoveMode::Row | MoveMode::Sit => {}
+        MoveMode::Row | MoveMode::Sit | MoveMode::Ride => {}
         MoveMode::Fly => {
             let speed = if intent.sprint { FLY_FAST_SPEED } else { FLY_SPEED };
             let wish = intent.fly_direction() * speed * intent.pace;
@@ -151,8 +163,16 @@ fn move_player(
 
             let b = area.layout.bounds;
             let edge = area.def.edge_margin;
-            motion.pos.x = motion.pos.x.clamp(b.min_x + edge, b.max_x - edge);
-            motion.pos.z = motion.pos.z.clamp(b.min_z + edge, b.max_z - edge);
+            let inside = Vec3::new(motion.pos.x.clamp(b.min_x + edge, b.max_x - edge), motion.pos.y, motion.pos.z.clamp(b.min_z + edge, b.max_z - edge));
+            motion.pos = match camp.0 {
+                Some(camp) if inside != motion.pos => {
+                    let out = (motion.pos - camp).with_y(0.0);
+                    let kept = camp.with_y(motion.pos.y) + out.clamp_length_max(CAMP);
+                    // Whichever is nearer: home, or the ship.
+                    if kept.distance(motion.pos) < inside.distance(motion.pos) { kept } else { inside }
+                }
+                _ => inside,
+            };
 
             let feet = motion.feet();
             if feet.y < sea - LOST_DEPTH {
@@ -187,8 +207,8 @@ fn obey_interface(
     for request in requests.read() {
         match request {
             ToGame::ToggleMode => toggle = !toggle,
-            // Out of a boat you step with E, or fly.
-            ToGame::Mode { fly: false } if *mode == MoveMode::Row => {}
+            // Out of a boat or the ship you step with E, or fly.
+            ToGame::Mode { fly: false } if matches!(*mode, MoveMode::Row | MoveMode::Ride) => {}
             ToGame::Mode { fly } => *mode = if *fly { MoveMode::Fly } else { MoveMode::Walk },
             ToGame::Teleport { pos, target, walk } => {
                 // A bookmark stores where the eye was.
@@ -228,7 +248,7 @@ fn obey_interface(
     }
     if toggle {
         *mode = match *mode {
-            MoveMode::Walk | MoveMode::Row | MoveMode::Sit => MoveMode::Fly,
+            MoveMode::Walk | MoveMode::Row | MoveMode::Sit | MoveMode::Ride => MoveMode::Fly,
             MoveMode::Fly => MoveMode::Walk,
         };
     }

@@ -146,6 +146,11 @@ impl PaintedLight {
 }
 
 impl PaintedLight {
+    /// Its glow comes and goes with the lamps.
+    pub fn lit_at_dusk(&mut self) {
+        self.surface.kind.w = 1.0;
+    }
+
     /// The glass of a lamp somebody carries, which burns by day as well.
     pub fn keep_lit(&mut self) {
         self.surface.kind.w = 0.0;

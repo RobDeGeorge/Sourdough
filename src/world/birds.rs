@@ -1,6 +1,8 @@
 //! Gulls. They glide in wide turns, beat their wings to climb back, settle on
-//! posts and sand, and leave when somebody walks up. The whole flock is one
-//! mesh, posed afresh each frame. Modelled on reference/gull.
+//! posts and sand, and leave when somebody walks up. They look ahead and steer
+//! round whatever is there (`airspace.rs`), and are never let into anything.
+//! The whole flock is one mesh, posed afresh each frame. Modelled on
+//! reference/gull.
 
 use avian3d::prelude::*;
 use bevy::asset::RenderAssetUsages;
@@ -8,10 +10,13 @@ use bevy::camera::visibility::{NoAutoAabb, NoFrustumCulling};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 
+use super::airspace::Airspace;
 use super::day::Now;
 use super::hearing::heard;
+use super::merge::moves;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
+use super::tide::Tide;
 use super::wind::wind_at;
 use crate::area::{CurrentArea, InArea};
 use crate::messages::ToUi;
@@ -22,12 +27,26 @@ const SPEED: f32 = 7.5;
 /// Nearer than this, a sitting bird leaves.
 const TOO_NEAR: f32 = 4.5;
 const BEATS: f32 = 2.9;
+/// The room they like on every side, and the least they ever have. A wing is 0.72.
+const ROOM: f32 = 3.2;
+const LEAST: f32 = 1.7;
+/// How far ahead they look.
+const AHEAD: f32 = 24.0;
+/// Radians a second: in an easy turn, and when something is in the way.
+const EASY: f32 = 0.55;
+const SHARP: f32 = 1.5;
+/// How far out from its perch a bird lines up to land, and how high.
+const LINE_UP: Vec2 = Vec2::new(5.5, 2.4);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mood {
     Fly,
+    /// On its way to where it lines up.
+    Near(usize, Vec3),
     Land(usize),
     Sit(usize),
+    /// Off a perch, along a way that was looked over, to where there is room.
+    Rise(Vec3),
 }
 
 struct Gull {
@@ -45,9 +64,142 @@ struct Gull {
     work: f32,
     bored: f32,
     head: f32,
+    /// Which circle it flies: how far its middle is from the flock's, how wide,
+    /// how high, which way round, and seconds until it picks another.
+    off: Vec2,
     ring: f32,
     height: f32,
     way: f32,
+    stay: f32,
+    turn: f32,
+    speed: f32,
+    /// A way round something, and how long to hold to it.
+    round: Option<Vec3>,
+    hold: f32,
+}
+
+impl Gull {
+    fn new(mood: Mood, at: Vec3) -> Self {
+        Self {
+            mood, at, vel: Vec3::ZERO, yaw: 0.0, bank: 0.0, fold: 0.0, beat: 0.0, effort: 0.0, work: 0.0, bored: 0.0, head: 0.0,
+            off: Vec2::ZERO, ring: 20.0, height: 4.0, way: 1.0, stay: 0.0, turn: 0.0, speed: SPEED, round: None, hold: 0.0,
+        }
+    }
+
+    fn pick_circle(&mut self, luck: [f32; 6]) {
+        self.off = Vec2::new((luck[0] - 0.5) * 56.0, (luck[1] - 0.5) * 34.0);
+        self.ring = 9.0 + 19.0 * luck[2];
+        self.height = 11.0 * luck[3] * luck[3];
+        self.way = if luck[4] < 0.6 { 1.0 } else { -1.0 };
+        self.stay = 22.0 + 50.0 * luck[5];
+    }
+
+    /// A step of flight towards `want`, round what is in the way. `high` is
+    /// where it likes to be, if it minds. `hurry` allows sharper turns.
+    fn fly(&mut self, air: &Air, want: Vec3, high: Option<f32>, hurry: bool, wind: Vec3, dt: f32) {
+        let heading = self.vel.with_y(0.0).normalize_or(Vec3::X);
+        let here = air.gap(self.at);
+        // In a tight place, less room will do, or nothing would be free.
+        let room = ROOM.min(here * 0.85).max(LEAST);
+        self.hold -= dt;
+        if self.hold < 0.0 {
+            self.hold = 0.12;
+            let now = self.vel.normalize_or(heading);
+            let wished = want.with_y(want.y.clamp(-0.4, 0.4)).normalize_or(now);
+            let open = |way: Vec3| air.free(self.at, way, room, AHEAD);
+            // Whatever is wanted, what counts is what it is flying at.
+            if open(now) >= AHEAD && open(wished) >= AHEAD * 0.6 {
+                self.round = None;
+            } else {
+                let mut best = (f32::MIN, now);
+                for aside in [0.0, 0.3, -0.3, 0.65, -0.65, 1.05, -1.05, 1.6, -1.6, 2.4, -2.4] {
+                    for up in [0.0, 0.3, -0.25] {
+                        let way = (Quat::from_rotation_y(aside) * heading + Vec3::Y * up).normalize();
+                        // Hold to the way chosen before, or it dithers.
+                        let same = self.round.map_or(0.0, |r| r.dot(way) * 0.5);
+                        let score = open(way) / AHEAD * 2.4 + wished.dot(way) * 0.7 + same - f32::abs(aside) * 0.12;
+                        if score > best.0 {
+                            best = (score, way);
+                        }
+                    }
+                }
+                self.round = Some(best.1);
+            }
+        }
+        let aim = self.round.unwrap_or(want);
+        let flat = aim.with_y(0.0).normalize_or(heading);
+        let off = heading.cross(flat).y.atan2(heading.dot(flat));
+        let most = if hurry || self.round.is_some() { SHARP } else { EASY };
+        // It rolls into a turn and out again; the bank is what that turn needs.
+        let turn = (off * 1.6).clamp(-most, most);
+        self.turn += (turn - self.turn) * (1.0 - (-3.5 * dt).exp());
+        let heading = Quat::from_rotation_y(self.turn * dt) * heading;
+        self.bank = -(self.speed * self.turn / 9.8).atan();
+
+        // Glides sink; beating climbs.
+        if high.is_some_and(|h| self.at.y < h - 1.5) && self.work < 0.0 {
+            self.work = 1.6 + 2.6 * (self.beat * 0.159).fract();
+        }
+        let mut climb = if self.work > 0.0 { 1.5 } else { -0.45 };
+        if let Some(h) = high.filter(|h| self.at.y > h + 7.0) {
+            climb = -(0.45 + (self.at.y - h - 7.0) * 0.12).min(1.8);
+        }
+        if high.is_none() || self.round.is_some_and(|r| r.y.abs() > 0.1) {
+            climb = (aim.y * self.speed).clamp(-2.2, 2.4);
+            if climb > 0.2 {
+                self.work = self.work.max(0.4);
+            }
+        }
+        let rise = self.vel.y + (climb - self.vel.y) * (1.0 - (-1.8 * dt).exp());
+        // Down is fast, up is slow.
+        let speed = if hurry { SPEED * 0.72 } else { (SPEED - rise * 0.9).clamp(6.0, 10.0) };
+        self.speed += (speed - self.speed) * (1.0 - (-0.9 * dt).exp());
+        self.vel = heading * self.speed + Vec3::Y * rise;
+        self.go(air, self.vel + wind, dt);
+    }
+
+    /// Moves, but never nearer to anything than `LEAST`; from a tighter place
+    /// than that, only outwards.
+    fn go(&mut self, air: &Air, vel: Vec3, dt: f32) {
+        let here = air.gap(self.at);
+        let mut to = self.at + vel * dt;
+        let least = LEAST.min(here);
+        if air.gap(to) < least {
+            let out = air.outward(self.at);
+            let into = vel.dot(out).min(0.0);
+            // Slide along it, and a little away.
+            to = self.at + (vel - out * into + out * 0.6) * dt;
+            self.vel -= out * self.vel.dot(out).min(0.0) * (1.0 - (-6.0 * dt).exp());
+            if air.gap(to) < least - 0.002 {
+                to = self.at + out * dt * 2.0;
+                if air.gap(to) < here {
+                    to = self.at;
+                }
+            }
+        }
+        self.at = to;
+    }
+}
+
+/// The room there is, and the sea under it, which rises and falls.
+struct Air<'a> {
+    space: &'a Airspace,
+    sea: f32,
+}
+
+impl Air<'_> {
+    fn gap(&self, p: Vec3) -> f32 {
+        self.space.gap(p).min(p.y - self.sea)
+    }
+
+    fn outward(&self, p: Vec3) -> Vec3 {
+        if p.y - self.sea < self.space.gap(p) { Vec3::Y } else { self.space.outward(p) }
+    }
+
+    fn free(&self, from: Vec3, way: Vec3, room: f32, most: f32) -> f32 {
+        let dry = if way.y < -1e-3 { ((from.y - self.sea - room) / -way.y).max(0.0) } else { most };
+        self.space.free(from, way, room, most).min(dry)
+    }
 }
 
 #[derive(Resource, Default)]
@@ -56,6 +208,7 @@ struct Flock {
     over: Vec3,
     perches: Vec<Vec3>,
     settled: bool,
+    room: Airspace,
     mesh: Handle<Mesh>,
     luck: u32,
     next_cry: f32,
@@ -74,6 +227,7 @@ impl Plugin for BirdsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Flock>()
             .add_systems(OnEnter(AppState::Building), hatch)
+            .add_systems(OnExit(AppState::Building), survey)
             .add_systems(Update, (live, draw).chain().run_if(in_state(AppState::Playing)));
     }
 }
@@ -91,29 +245,19 @@ fn hatch(
     flock.perches = def.perches.iter().map(|p| Vec3::from(*p)).collect();
     for i in 0..def.count {
         let r: [f32; 6] = std::array::from_fn(|_| flock.roll());
-        let turn = r[0] * std::f32::consts::TAU;
-        let ring = 12.0 + 16.0 * r[1];
-        let height = r[2] * 9.0;
+        let circle: [f32; 6] = std::array::from_fn(|_| flock.roll());
         // About a third begin at rest.
         let sits = i % 3 == 0 && i / 3 < flock.perches.len();
-        let way = if r[3] < 0.7 { 1.0 } else { -1.0 };
-        let at = if sits { flock.perches[i / 3] } else { flock.over + Vec3::new(turn.cos() * ring, height, turn.sin() * ring) };
-        flock.gulls.push(Gull {
-            mood: if sits { Mood::Sit(i / 3) } else { Mood::Fly },
-            at,
-            vel: Vec3::new(-turn.sin(), 0.0, turn.cos()) * SPEED * way,
-            yaw: r[4] * std::f32::consts::TAU,
-            bank: 0.0,
-            fold: if sits { 1.0 } else { 0.0 },
-            beat: r[5] * 6.0,
-            effort: 0.0,
-            work: 0.0,
-            bored: 15.0 + 50.0 * r[4],
-            head: 0.0,
-            ring,
-            height,
-            way,
-        });
+        let mut g = Gull::new(if sits { Mood::Sit(i / 3) } else { Mood::Fly }, Vec3::ZERO);
+        g.pick_circle(circle);
+        let turn = r[0] * std::f32::consts::TAU;
+        g.at = if sits { flock.perches[i / 3] } else { flock.over + Vec3::new(g.off.x + turn.cos() * g.ring, g.height, g.off.y + turn.sin() * g.ring) };
+        g.vel = Vec3::new(-turn.sin(), 0.0, turn.cos()) * SPEED * g.way;
+        g.yaw = r[4] * std::f32::consts::TAU;
+        g.fold = if sits { 1.0 } else { 0.0 };
+        g.beat = r[5] * 6.0;
+        g.bored = 15.0 + 50.0 * r[4];
+        flock.gulls.push(g);
     }
     flock.mesh = meshes.add(posed(&[]));
     commands.spawn((
@@ -135,11 +279,58 @@ fn hatch(
     ));
 }
 
+/// Everything that is drawn and stays put, leaves and glass as well as rock.
+fn survey(
+    mut flock: ResMut<Flock>,
+    area: Res<CurrentArea>,
+    drawn: Query<(&Mesh3d, &GlobalTransform, Option<&ChildOf>), With<MeshMaterial3d<Painted>>>,
+    names: Query<&Name>,
+    meshes: Res<Assets<Mesh>>,
+) {
+    if flock.gulls.is_empty() {
+        return;
+    }
+    let began = bevy::platform::time::Instant::now();
+    let over = flock.over.with_y(0.0);
+    let mut room = Airspace::new(over + Vec3::new(-70.0, -4.0, -70.0), over + Vec3::new(70.0, 52.0, 70.0));
+    let mut ground = false;
+    for (mesh, at, parent) in &drawn {
+        if parent.and_then(|p| names.get(p.parent()).ok()).is_some_and(|n| moves(&area, n)) {
+            continue;
+        }
+        let Some(triangles) = meshes.get(&mesh.0).and_then(|m| m.triangles().ok()) else { continue };
+        ground |= parent.and_then(|p| names.get(p.parent()).ok()).is_some_and(|n| n.as_str() == "Ground");
+        for t in triangles {
+            room.mark_triangle(t.vertices.map(|p| at.transform_point(p)));
+        }
+    }
+    // Only its unseen copy, the one that throws shadows, still has its triangles: `edges.rs`.
+    if !ground {
+        warn!("the gulls did not find the ground, and may fly through it");
+    }
+    room.finish();
+    for g in &mut flock.gulls {
+        // Whoever begins inside something begins above it.
+        while g.mood == Mood::Fly && room.gap(g.at) < ROOM && g.at.y < 45.0 {
+            g.at.y += 1.0;
+        }
+    }
+    flock.room = room;
+    info!("gulls looked round in {} ms", began.elapsed().as_millis());
+}
+
+/// Twelve ways round, the one against the wind first.
+fn compass(wind: Vec3) -> impl Iterator<Item = Vec3> {
+    let start = (-wind.with_y(0.0)).normalize_or(Vec3::X);
+    (0..12).map(move |i| Quat::from_rotation_y(((i + 1) / 2) as f32 * if i % 2 == 0 { 0.5236 } else { -0.5236 }) * start)
+}
+
 fn live(
     time: Res<Time>,
     mut flock: ResMut<Flock>,
     eye: Single<&Transform, With<PlayerCamera>>,
     space: SpatialQuery,
+    tide: Res<Tide>,
     now: Option<Res<Now>>,
     mut ui: MessageWriter<ToUi>,
 ) {
@@ -149,12 +340,13 @@ fn live(
     if flock.gulls.is_empty() {
         return;
     }
+    let solid = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
     if !flock.settled {
         // Perches are given roughly; stand on whatever is really there.
         flock.settled = true;
         for i in 0..flock.perches.len() {
             let from = flock.perches[i] + Vec3::Y * 1.0;
-            if let Some(hit) = space.cast_ray(from, Dir3::NEG_Y, 6.0, true, &SpatialQueryFilter::from_mask(LayerMask::DEFAULT)) {
+            if let Some(hit) = space.cast_ray(from, Dir3::NEG_Y, 6.0, true, &solid) {
                 flock.perches[i] = from - Vec3::Y * hit.distance;
             }
         }
@@ -165,22 +357,55 @@ fn live(
         }
     }
 
-    let taken: Vec<usize> = flock.gulls.iter().filter_map(|g| match g.mood {
-        Mood::Sit(p) | Mood::Land(p) => Some(p),
-        Mood::Fly => None,
+    let mut promised: Vec<usize> = flock.gulls.iter().filter_map(|g| match g.mood {
+        Mood::Sit(p) | Mood::Land(p) | Mood::Near(p, _) => Some(p),
+        Mood::Fly | Mood::Rise(_) => None,
     }).collect();
     let places: Vec<Vec3> = flock.gulls.iter().map(|g| g.at).collect();
-    // The middle of their circle wanders too.
+    // The middle of their circles wanders too.
     let over = flock.over + Vec3::new((t * 0.031).sin() * 7.0, 0.0, (t * 0.023).cos() * 7.0);
     let mut cry = None;
-    let mut promised = taken;
+    // From just over a perch to the air beside it, with nothing between.
+    let clear = |from: Vec3, to: Vec3| {
+        Dir3::new(to - from).is_ok_and(|way| space.cast_ray(from, way, from.distance(to), true, &solid).is_none())
+    };
+
+    // The best way off a perch: open air beyond, and away from whoever came.
+    let way_off = |air: &Air, at: Vec3, away: Vec3| {
+        let from = at + Vec3::Y * 0.35;
+        // With no good way out, straight up, as far as that is open.
+        let up = [4.0, 3.0, 2.0, 1.2].into_iter().find(|h| clear(from, at + Vec3::Y * (h + 0.4))).unwrap_or(0.6);
+        let side = |way: Vec3| Vec3::new(-way.z, 0.0, way.x) * 0.6;
+        compass(wind_at(at, t))
+            .map(|way| (way, from + way * LINE_UP.x + Vec3::Y * LINE_UP.y))
+            // Room for both wings as well.
+            .filter(|(way, out)| air.gap(*out) > LEAST && clear(from, *out) && clear(from + side(*way), *out + side(*way)) && clear(from - side(*way), *out - side(*way)))
+            .map(|(way, out)| (air.free(out, way, LEAST, 14.0) / 7.0 + way.dot(away) * 1.2, out))
+            .fold((f32::MIN, at + Vec3::Y * up), |a, b| if b.0 > a.0 { b } else { a })
+            .1
+    };
 
     for i in 0..flock.gulls.len() {
-        let luck: [f32; 3] = std::array::from_fn(|_| flock.roll());
+        let luck: [f32; 6] = std::array::from_fn(|_| flock.roll());
         let perches = &flock.perches;
+        let air = Air { space: &flock.room, sea: tide.height };
         let g = &mut flock.gulls[i];
+        let wind = wind_at(g.at, t) * 0.35;
         g.bored -= dt;
         g.work -= dt;
+        g.stay -= dt;
+        // Nobody likes a face in the way, or another gull's wing.
+        let mut shy = Vec3::ZERO;
+        for (j, other) in places.iter().enumerate() {
+            let gap = g.at - *other;
+            if j != i && gap.length_squared() < 12.0 {
+                shy += gap.normalize_or(Vec3::X) * 0.8;
+            }
+        }
+        let gap = g.at - eye.translation;
+        if gap.length_squared() < 36.0 {
+            shy += gap.normalize_or(Vec3::Y) * 1.6;
+        }
         match g.mood {
             Mood::Sit(_) => {
                 g.vel = Vec3::ZERO;
@@ -195,15 +420,28 @@ fn live(
                 }
                 let scared = eye.translation.distance(g.at) < TOO_NEAR;
                 if scared || g.bored < 0.0 {
-                    let away = (g.at - eye.translation).with_y(0.0).normalize_or(Vec3::X);
-                    g.vel = (away + Vec3::Y * 0.7) * 4.0;
-                    g.mood = Mood::Fly;
+                    let away = if scared { (g.at - eye.translation).with_y(0.0).normalize_or(Vec3::X) } else { Vec3::ZERO };
+                    g.mood = Mood::Rise(way_off(&air, g.at, away));
+                    g.speed = 1.0;
+                    g.turn = 0.0;
+                    g.round = None;
                     g.work = 3.5;
                     g.bored = 30.0 + 60.0 * luck[1];
                     if scared {
                         cry = Some(i);
                     }
                 }
+            }
+            Mood::Near(p, line_up) => {
+                let gap = line_up - g.at;
+                if gap.length() < 3.2 {
+                    g.mood = Mood::Land(p);
+                    g.bored = 0.0;
+                } else if g.bored < -30.0 || eye.translation.distance(perches[p]) < TOO_NEAR + 2.0 {
+                    g.mood = Mood::Fly;
+                    g.bored = 20.0;
+                }
+                g.fly(&air, gap.normalize_or_zero() + shy, None, gap.length() < 22.0, wind, dt);
             }
             Mood::Land(p) => {
                 let gap = perches[p] - g.at;
@@ -212,66 +450,76 @@ fn live(
                 let aim = gap + Vec3::Y * (flat * 0.30).min(3.0);
                 let want = aim.normalize_or_zero() * (gap.length() * 0.9).clamp(0.9, SPEED);
                 g.vel += (want - g.vel) * (1.0 - (-2.2 * dt).exp());
+                g.speed = g.vel.length();
+                g.turn = 0.0;
+                g.round = None;
+                g.bank *= (-3.0 * dt).exp();
                 if flat < 7.0 {
                     g.work = 0.3;
                 }
+                // The way in was looked over from the perch; this is for what has moved since.
+                let blocked = gap.length() > 0.9 && !clear(g.at + Vec3::Y * 0.1, g.at + Vec3::Y * 0.1 + g.vel.normalize_or(Vec3::Y) * 0.8);
                 if gap.length() < 0.12 {
                     g.at = perches[p];
                     g.yaw = g.vel.x.atan2(g.vel.z);
                     g.mood = Mood::Sit(p);
                     g.bored = 25.0 + 70.0 * luck[0];
                     g.head = 0.0;
-                } else if eye.translation.distance(perches[p]) < TOO_NEAR + 2.0 || g.bored < -40.0 {
-                    g.mood = Mood::Fly;
+                } else if blocked || eye.translation.distance(perches[p]) < TOO_NEAR + 2.0 || g.bored < -12.0 {
+                    g.mood = Mood::Rise(way_off(&air, g.at, Vec3::ZERO));
+                    g.work = 2.5;
                     g.bored = 20.0;
+                } else {
+                    g.at += g.vel * dt;
+                }
+            }
+            Mood::Rise(to) => {
+                let gap = to - g.at;
+                g.work = g.work.max(1.5);
+                g.speed = (g.speed + 5.0 * dt).min(SPEED * 0.8);
+                // Bends into the line quickly, or it would stray from what was looked over.
+                let want = gap.normalize_or(Vec3::Y) * g.speed;
+                g.vel = want + (g.vel - want) * (-9.0 * dt).exp();
+                if gap.length() < 0.4 || g.at.distance(to) > 9.0 {
+                    g.mood = Mood::Fly;
+                } else {
+                    g.at += g.vel * dt;
                 }
             }
             Mood::Fly => {
-                let out = (g.at - over).with_y(0.0);
+                if g.stay < 0.0 {
+                    g.pick_circle(luck);
+                }
+                let out = (g.at - over).with_y(0.0) - Vec3::new(g.off.x, 0.0, g.off.y);
                 let round = Vec3::new(-out.z, 0.0, out.x).normalize_or(Vec3::X) * g.way;
-                let mut want = round - out.normalize_or_zero() * ((out.length() - g.ring) * 0.09).clamp(-0.9, 0.9);
-                for (j, other) in places.iter().enumerate() {
-                    let gap = g.at - *other;
-                    if j != i && gap.length_squared() < 12.0 {
-                        want += gap.normalize_or(Vec3::X) * 0.8;
-                    }
-                }
-                let heading = g.vel.with_y(0.0).normalize_or(Vec3::X);
-                let want = want.with_y(0.0).normalize_or(heading);
-                let off = heading.cross(want).y.atan2(heading.dot(want));
-                let turn = off.clamp(-0.65, 0.65);
-                let heading = Quat::from_rotation_y(turn * dt) * heading;
-                g.bank += (-turn * 0.95 - g.bank) * (1.0 - (-2.5 * dt).exp());
-                // Glides sink; beating climbs; and the wind lifts a little.
-                let low = over.y + g.height;
-                if g.at.y < low - 1.5 && g.work < 0.0 {
-                    g.work = 1.6 + 2.6 * luck[0];
-                }
-                let climb = if g.work > 0.0 { 1.5 } else { -0.45 };
-                let rise = g.vel.y + (climb - g.vel.y) * (1.0 - (-1.3 * dt).exp());
-                g.vel = heading * SPEED + Vec3::Y * rise;
+                let want = round - out.normalize_or_zero() * ((out.length() - g.ring) * 0.09).clamp(-1.6, 1.6);
+                g.fly(&air, want + shy, Some(over.y + g.height), false, wind, dt);
                 if g.bored < 0.0 {
                     g.bored = 12.0 + 30.0 * luck[1];
-                    let free = (0..perches.len()).map(|k| (k + i) % perches.len().max(1)).find(|k| {
-                        !promised.contains(k) && eye.translation.distance(perches[*k]) > TOO_NEAR + 5.0
+                    let free = (0..perches.len()).map(|k| (k + i) % perches.len()).find_map(|k| {
+                        if promised.contains(&k) || eye.translation.distance(perches[k]) < TOO_NEAR + 5.0 {
+                            return None;
+                        }
+                        let from = perches[k] + Vec3::Y * 0.35;
+                        // It lands against the wind, if there is a way in from there.
+                        compass(-wind).map(|way| from + way * LINE_UP.x + Vec3::Y * LINE_UP.y).find(|p| air.gap(*p) > LEAST + 0.3 && clear(from, *p)).map(|p| (k, p))
                     });
-                    if let Some(p) = free {
-                        promised.push(p);
-                        g.mood = Mood::Land(p);
+                    if let Some((k, line_up)) = free {
+                        promised.push(k);
+                        g.mood = Mood::Near(k, line_up);
                         g.bored = 0.0;
                     }
                 }
             }
         }
         if !matches!(g.mood, Mood::Sit(_)) {
-            g.at += (g.vel + wind_at(g.at, t) * 0.35) * dt;
             g.yaw = g.vel.x.atan2(g.vel.z);
             g.head *= (-3.0 * dt).exp();
         }
         let near_perch = match g.mood {
             Mood::Sit(_) => 1.0,
             Mood::Land(p) => (1.0 - g.at.distance(perches[p]) / 0.8).clamp(0.0, 0.6),
-            Mood::Fly => 0.0,
+            _ => 0.0,
         };
         g.fold += (near_perch - g.fold) * (1.0 - (-5.0 * dt).exp());
         let trying = if g.work > 0.0 { 1.0 } else { 0.0 };
@@ -489,4 +737,65 @@ fn posed(gulls: &[Gull]) -> Mesh {
         .with_inserted_indices(Indices::U32(indices));
     mesh.compute_smooth_normals();
     mesh
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A shore with a cliff, a tower taller than they like to fly, and trees.
+    /// Twenty minutes of nine gulls: none may ever touch anything.
+    #[test]
+    fn they_never_fly_into_anything() {
+        let tower = |p: Vec3| if p.y < 31.0 { p.xz().distance(Vec2::new(14.0, 12.0)) - 3.2 } else { p.distance(Vec3::new(14.0, 31.0, 12.0)) - 3.2 };
+        let cliff = |p: Vec3| {
+            let q = (p - Vec3::new(-25.0, 4.0, 14.0)).abs() - Vec3::new(16.0, 14.0, 10.0);
+            q.max(Vec3::ZERO).length() + q.max_element().min(0.0)
+        };
+        let trees: Vec<Vec3> = (0..24).map(|i| Vec3::new(pseudo_rand(i) * 100.0 - 50.0, 3.0 + 14.0 * pseudo_rand(i + 50), pseudo_rand(i + 90) * 60.0 - 40.0)).collect();
+        let ground = |p: Vec3| p.y - (p.z + 5.0).max(0.0) * 0.15;
+        let near = |p: Vec3| trees.iter().map(|t| p.distance(*t) - 2.5).fold(tower(p).min(cliff(p)).min(ground(p)), f32::min);
+        let over = Vec3::new(0.0, 13.0, -16.0);
+        let mut room = Airspace::new(over + Vec3::new(-70.0, -17.0, -70.0), over + Vec3::new(70.0, 39.0, 70.0));
+        for x in 0..280 {
+            for y in 0..112 {
+                for z in 0..280 {
+                    let p = over + Vec3::new(x as f32 * 0.5 - 70.0, y as f32 * 0.5 - 17.0, z as f32 * 0.5 - 70.0);
+                    if near(p).abs() < 0.3 {
+                        room.mark(p);
+                    }
+                }
+            }
+        }
+        room.finish();
+        let air = Air { space: &room, sea: 0.0 };
+        let mut luck = 1;
+        let mut roll = || std::array::from_fn(|_| { luck += 1; pseudo_rand(luck * 131) });
+        let (mut least, mut way, mut quick) = (f32::MAX, 0.0, 0.0f32);
+        let dt = 1.0 / 60.0;
+        for i in 0..9 {
+            let mut g = Gull::new(Mood::Fly, over + Vec3::new(i as f32 * 5.0 - 20.0, 9.0, -14.0));
+            g.vel = Vec3::X * SPEED;
+            for _ in 0..20 * 60 * 60 {
+                g.stay -= dt;
+                g.work -= dt;
+                if g.stay < 0.0 {
+                    g.pick_circle(roll());
+                }
+                let out = (g.at - over).with_y(0.0) - Vec3::new(g.off.x, 0.0, g.off.y);
+                let round = Vec3::new(-out.z, 0.0, out.x).normalize_or(Vec3::X) * g.way;
+                let want = round - out.normalize_or_zero() * ((out.length() - g.ring) * 0.09).clamp(-1.6, 1.6);
+                let was = g.at;
+                g.fly(&air, want, Some(over.y + g.height), false, Vec3::new(0.3, 0.0, 0.1), dt);
+                least = least.min(near(g.at)).min(g.at.y);
+                way += g.at.distance(was);
+                quick = quick.max(g.at.distance(was) / dt);
+            }
+        }
+        let speed = way / (9.0 * 20.0 * 60.0);
+        println!("nearest {least:.2} m, mean speed {speed:.2}, fastest {quick:.2}");
+        assert!(least > 0.72, "a wing touched something: {least}");
+        assert!(speed > 6.0, "they hang in the air: {speed}");
+        assert!(quick < 12.0, "one jumped: {quick}");
+    }
 }

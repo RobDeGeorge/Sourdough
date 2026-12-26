@@ -1,6 +1,7 @@
 //! Everything in an area that is not the player.
 
 mod air;
+mod airspace;
 mod beam;
 mod boat;
 mod burning;
@@ -9,7 +10,7 @@ pub mod day;
 mod collision;
 mod edges;
 mod fire;
-
+pub mod flight;
 mod footprints;
 mod geometry;
 mod grass;
@@ -33,6 +34,7 @@ mod people;
 mod ripples;
 mod sea_life;
 mod seats;
+pub mod ship;
 mod sky;
 mod smoke;
 mod stones;
@@ -51,7 +53,7 @@ pub struct WorldPlugin;
 
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Drips>().add_message::<Spray>().add_message::<Splash>().add_message::<Stir>().add_plugins((day::DayPlugin, indoors::IndoorsPlugin)).add_plugins((
+        app.init_resource::<Drips>().add_message::<Spray>().add_message::<Splash>().add_message::<Stir>().add_message::<Dust>().add_plugins((day::DayPlugin, indoors::IndoorsPlugin)).add_plugins((
             beam::BeamPlugin,
             fire::FirePlugin,
             footprints::FootprintsPlugin,
@@ -68,7 +70,7 @@ impl Plugin for WorldPlugin {
             stones::StonesPlugin,
             water::WaterPlugin,
         ));
-        app.add_plugins((edges::EdgesPlugin, birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin, tune::TunePlugin, sea_life::SeaLifePlugin));
+        app.add_plugins((edges::EdgesPlugin, birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin, ship::ShipPlugin, tune::TunePlugin, sea_life::SeaLifePlugin));
         // Land too large to load whole.
         app.add_plugins((tiles::TilesPlugin, grove::GrovePlugin, origin::OriginPlugin, survey::SurveyPlugin));
     }
@@ -115,6 +117,17 @@ pub struct Stir {
     pub at: Vec3,
     pub radius: f32,
     pub push: Vec3,
+}
+
+/// Dry sand or earth blown up.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct Dust {
+    pub at: Vec3,
+    /// Metres a second.
+    pub push: Vec3,
+    /// Metres it starts spread over.
+    pub wide: f32,
+    pub puffs: u32,
 }
 
 /// Repeatable scatter in 0..1.

@@ -702,6 +702,16 @@ fn rise(from: f32, to: f32, x: f32) -> f32 {
     ((x - from) / (to - from)).clamp(0.0, 1.0)
 }
 
+/// Weed keeps to a few grounds of its own, and leaves the rest of the shore bare:
+/// how much this is one of them, 0 to 1. `wide` is their size in metres, `share`
+/// roughly how much of the shore they take.
+fn ground_for(p: Vec3, wide: f32, share: f32, seed: u32) -> f32 {
+    // Half of `patchy` lies above 0.5, and nearly all between 0.15 and 0.85.
+    let from = 0.5 + (0.5 - share) * 0.62;
+    let edge = (patchy(p.x / 1.3, p.z / 1.3, seed + 1) - 0.5) * 0.10;
+    rise(from - 0.03, from + 0.05, patchy(p.x / wide, p.z / wide, seed) + edge)
+}
+
 /// Eelgrass likes sand that is always under water, out past where the waves
 /// break, which would tear it up; oarweed
 /// stands in companies further out.
@@ -715,7 +725,7 @@ fn on_the_bed(grown: &mut Grown, lie: &Lie, face: &Face, sea: f32) {
         }
         let high = p.y - sea;
         let company = patchy(p.x / 4.6 + 3.0, p.z / 3.6, 61) * 0.72 + patchy(p.x / 1.1, p.z / 1.1, 67) * 0.28;
-        rise(0.47, 0.55, company) * rise(-0.72, -1.10, high) * rise(-2.5, -1.9, high)
+        rise(0.44, 0.54, company) * rise(-0.72, -1.10, high) * rise(-2.5, -1.9, high) * ground_for(p, 11.0, 0.15, 151)
     };
     let falls = Vec2::new(0.35, -1.0).normalize();
     for (layer, what, each) in [(Layer::Meadow, What::Eelgrass, 27.0), (Layer::MeadowNear, What::EelgrassNear, 32.0)] {
@@ -740,7 +750,7 @@ fn on_the_bed(grown: &mut Grown, lie: &Lie, face: &Face, sea: f32) {
     }
     let forest = |p: Vec3| {
         let high = p.y - sea;
-        rise(0.50, 0.62, patchy(p.x / 3.4 + 20.0, p.z / 3.4, 71)) * rise(-1.7, -2.2, high) * rise(-4.2, -3.4, high)
+        ground_for(p, 9.0, 0.09, 157) * rise(0.44, 0.58, patchy(p.x / 3.4 + 20.0, p.z / 3.4, 71)) * rise(-1.7, -2.2, high) * rise(-4.2, -3.4, high)
     };
     face.sow(3.2, 7, forest, |root, s| {
         let (bunch, middle) = grown.at(Layer::Kelp, root);
@@ -761,7 +771,7 @@ fn on_hard_things(grown: &mut Grown, lie: &Lie, face: &Face, sea: f32, post: boo
     let nearer = 1.0 - 0.65 * rise(17.0, 24.0, (heart.xz() - lie.corner - REACH).length());
     let wrack = |p: Vec3| {
         let high = p.y - sea;
-        if buried(p) { 0.0 } else { rise(0.26, 0.02, high) * rise(-1.5, -0.8, high) * rise(0.36, 0.54, patchy(p.x / 0.75 + p.y, p.z / 0.75, 73)) }
+        if buried(p) { 0.0 } else { rise(0.26, 0.02, high) * rise(-1.5, -0.8, high) * rise(0.36, 0.54, patchy(p.x / 0.75 + p.y, p.z / 0.75, 73)) * ground_for(p, 5.5, 0.34, 163) }
     };
     face.sow(if post { 24.0 } else { 21.0 } * nearer, 11, wrack, |root, s| {
         let (bunch, middle) = grown.at(Layer::OnRocks, root);
@@ -771,7 +781,7 @@ fn on_hard_things(grown: &mut Grown, lie: &Lie, face: &Face, sea: f32, post: boo
     // Gutweed above the wrack and in its gaps, bright green.
     let green = |p: Vec3| {
         let high = p.y - sea;
-        if buried(p) { 0.0 } else { rise(0.44, 0.15, high) * rise(-0.9, -0.3, high) * rise(0.55, 0.70, patchy(p.x / 0.55 + 9.0, p.z / 0.55 + p.y, 79)) }
+        if buried(p) { 0.0 } else { rise(0.44, 0.15, high) * rise(-0.9, -0.3, high) * rise(0.55, 0.70, patchy(p.x / 0.55 + 9.0, p.z / 0.55 + p.y, 79)) * ground_for(p, 4.5, 0.36, 167) }
     };
     face.sow(if post { 90.0 } else { 75.0 } * nearer, 13, green, |root, s| {
         let r = |i: u32| pseudo_rand(s.wrapping_mul(47).wrapping_add(i));
@@ -806,7 +816,7 @@ fn on_hard_things(grown: &mut Grown, lie: &Lie, face: &Face, sea: f32, post: boo
     });
     // Oarweed holds on to stone where it can.
     if face.up.y > 0.4 {
-        face.sow(3.0, 23, |p| rise(-1.15, -1.5, p.y - sea), |root, s| {
+        face.sow(3.0, 23, |p| rise(-1.15, -1.5, p.y - sea) * ground_for(p, 6.0, 0.18, 173), |root, s| {
             let (bunch, middle) = grown.at(Layer::Kelp, root);
             bunch.kelp(lie, middle, root, ((sea - root.y - 0.35) * (0.7 + 0.35 * pseudo_rand(s ^ 77))).clamp(0.5, 2.3), s);
         });
@@ -824,7 +834,7 @@ fn cast_up(p: Vec3, sea: f32) -> f32 {
     let heaped = rise(0.34, 0.60, patchy(p.x / 1.9 + 7.0, p.z / 1.9, 103));
     let tangle = 0.10 + 0.90 * rise(0.38, 0.58, patchy(p.x / 0.26, p.z / 0.26, 127) * 0.65 + patchy(p.x / 0.7, p.z / 0.7, 131) * 0.35);
     let old = rise(0.50, 0.68, patchy(p.x / 1.5 + 30.0, p.z / 1.5, 107)) * 0.22;
-    (line(high, HIGH_WATER, 0.055) * heaped + line(high, HIGH_WATER + 0.21, 0.035) * old) * tangle
+    (line(high, HIGH_WATER, 0.055) * heaped + line(high, HIGH_WATER + 0.21, 0.035) * old) * tangle * ground_for(p, 6.5, 0.36, 179)
 }
 
 fn line(high: f32, at: f32, wide: f32) -> f32 {
@@ -1060,6 +1070,17 @@ fn small_enough(face: &Face) -> Vec<Face> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn most_of_the_shore_is_bare() {
+        for (wide, share, seed) in [(11.0, 0.15, 151), (9.0, 0.09, 157), (5.5, 0.34, 163), (4.5, 0.36, 167), (6.0, 0.18, 173), (6.5, 0.36, 179)] {
+            let spots = (0..200).flat_map(|x| (0..200).map(move |z| Vec3::new(x as f32 * 2.0 - 200.0, 0.0, z as f32 * 2.0 - 200.0)));
+            let grown = spots.map(|p| ground_for(p, wide, share, seed)).sum::<f32>() / 40000.0;
+            println!("asked {share}, got {grown:.3}");
+            assert!((grown - share).abs() < 0.09, "{grown} of the shore is weed, not {share}");
+        }
+    }
+
 
     fn beach() -> Lie {
         let mut lie = Lie::new(Vec2::ZERO);

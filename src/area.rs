@@ -49,6 +49,17 @@ pub struct AreaDef {
     /// A house to walk about in: `src/world/indoors.rs`.
     #[serde(default)]
     pub house: Option<HouseDef>,
+    /// Where the ship stands: `src/world/ship.rs`.
+    #[serde(default)]
+    pub ship: Option<ShipDef>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ShipDef {
+    /// x and z.
+    pub at: [f32; 2],
+    /// Where her bow points, in degrees: 0 is north, 90 east.
+    pub facing: f32,
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -27,6 +27,18 @@ pub struct PlayerCamera {
     bob: f32,
 }
 
+/// How whatever carries the player changes the view. All zero on foot.
+#[derive(Resource, Default)]
+pub struct Outlook {
+    /// Metres back from the eye, and up.
+    pub behind: f32,
+    pub above: f32,
+    /// Radians the horizon tips, left side down.
+    pub lean: f32,
+    /// Metres off, right now.
+    pub shake: Vec3,
+}
+
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CameraSystems;
 
@@ -34,7 +46,7 @@ pub struct CameraPlugin;
 
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(AppState::Building), spawn_camera).add_systems(
+        app.init_resource::<Outlook>().add_systems(OnEnter(AppState::Building), spawn_camera).add_systems(
             Update,
             (follow_player.run_if(in_state(AppState::Playing)), apply_fov).in_set(CameraSystems),
         );
@@ -91,6 +103,7 @@ fn follow_player(
     time: Res<Time>,
     fixed: Res<Time<Fixed>>,
     intent: Res<PlayerIntent>,
+    outlook: Res<Outlook>,
     player: Single<(&Player, &Motion, &MoveMode)>,
     camera: Single<(&mut PlayerCamera, &mut Transform)>,
 ) {
@@ -116,8 +129,9 @@ fn follow_player(
     camera.stride += dt * (3.2 + speed);
     eye.y += camera.lag + camera.stride.sin() * camera.bob;
 
-    transform.translation = eye;
-    transform.rotation = intent.look();
+    let look = intent.look();
+    transform.rotation = look * Quat::from_rotation_z(outlook.lean);
+    transform.translation = eye + look * (Vec3::Z * outlook.behind + outlook.shake) + Vec3::Y * outlook.above;
 }
 
 fn apply_fov(

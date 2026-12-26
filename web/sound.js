@@ -277,6 +277,45 @@ export function air({ facing, sea, sea_way, sea_wide, fire, fire_way, wind, gras
   beds.fire.far.setTargetAtTime(900 + 14000 * fire, ctx.currentTime, 0.3);
 }
 
+// The ship's engines: air dragged through vanes, a low beat under it, and a
+// thin note on top that climbs as they do.
+let engines = null;
+function startEngines() {
+  const body = gain(0), dull = filter('lowpass', 900, 0.4), at = place([0, 0, -1]);
+  chain(body, dull, at, out);
+  const roar = filter('bandpass', 180, 0.6), rush = filter('bandpass', 900, 0.5), air = gain(0), low = gain(0), note = gain(0);
+  chain(loop(pink, 0.7), roar, low, body);
+  chain(loop(noise, 0.8), rush, air, body);
+  // Two pods, never quite in step.
+  const tones = [1, 1.012, 2.02].map((by, i) => {
+    const o = ctx.createOscillator(), g = gain(i === 2 ? 0.25 : 1);
+    o.type = i === 2 ? 'sine' : 'triangle';
+    chain(o, g, note); o.start();
+    return [o, by];
+  });
+  const uneven = gain(1), deep = gain(0.14);
+  chain(loop(shiver, 0.9), deep, uneven.gain);
+  chain(note, uneven, body);
+  engines = { body, dull, at, roar, rush, air, low, note, tones };
+}
+
+export function engine({ power, speed, near, way, inside }) {
+  if (!ctx) return;
+  if (!engines) { if (power <= 0) return; startEngines(); }
+  const t = ctx.currentTime, e = engines, fast = Math.min(speed / 38, 1);
+  const set = (param, v, soon = 0.12) => param.setTargetAtTime(v, t, soon);
+  set(e.body.gain, Math.min(power * 4, 1) * near * 0.5 * times('engine'));
+  set(e.low.gain, 0.35 + 0.5 * power);
+  set(e.air.gain, 0.02 + 0.10 * power * power + 0.12 * fast * fast);
+  set(e.note.gain, 0.030 * (0.4 + power));
+  set(e.roar.frequency, 90 + 210 * power);
+  set(e.rush.frequency, 500 + 1500 * power + 700 * fast);
+  for (const [o, by] of e.tones) set(o.frequency, (62 + 118 * power + 16 * fast) * by);
+  // Under the hood only the low part gets in; far off, the same.
+  set(e.dull.frequency, inside ? 620 + 500 * fast : 500 + 7000 * near);
+  point(e.at, way);
+}
+
 // A short puff of filtered noise.
 function burst(to, { type = 'lowpass', from, till = from, q = 0.7, length, gain: g, attack = 0.002, delay = 0 }) {
   const t = ctx.currentTime + delay * own.long;
@@ -413,6 +452,31 @@ const makes = {
       cry(to, f, long, (laugh ? 0.10 : 0.13) * (1 - i / (calls * 1.6)), when);
       when += long + (laugh ? rand(0.05, 0.09) : rand(0.25, 0.5));
     }
+  },
+  rung: (to) => {
+    const f = rand(520, 760);
+    ring(to, { from: f, length: 0.09, gain: 0.16 });
+    burst(to, { from: 700, till: 180, length: 0.05, gain: 0.45 });
+  },
+  hood: (to) => {
+    // Rollers in a dry rail, then the stop.
+    burst(to, { type: 'bandpass', from: 700, till: 1500, q: 1.1, length: 0.75, gain: 0.35, attack: 0.12 });
+    burst(to, { type: 'bandpass', from: 2600, till: 3100, q: 5, length: 0.6, gain: 0.06, attack: 0.2 });
+    ring(to, { from: 150, till: 120, length: 0.14, gain: 0.5, delay: 0.8 });
+  },
+  legs: (to) => {
+    burst(to, { type: 'bandpass', from: 380, till: 620, q: 3, length: 0.95, gain: 0.28, attack: 0.1 });
+    ring(to, { from: 130, till: 104, length: 0.16, gain: 0.5, delay: 0.95 });
+  },
+  touchdown: (to, loud) => {
+    ring(to, { from: 74, till: 52, length: 0.32, gain: 0.8 });
+    burst(to, { from: 480, till: 110, length: 0.22, gain: 0.7 * loud + 0.2 });
+    burst(to, { type: 'bandpass', from: 1900, till: 900, q: 0.8, length: 0.4, gain: 0.12, attack: 0.05, delay: 0.05 });
+  },
+  clang: (to, loud) => {
+    const f = rand(170, 230);
+    for (const [by, g, long] of [[1, 0.5, 0.7], [2.41, 0.3, 0.5], [3.87, 0.18, 0.34], [5.9, 0.1, 0.2]]) ring(to, { from: f * by, till: f * by * 0.985, length: long * (0.5 + 0.5 * loud), gain: g });
+    burst(to, { from: 1500, till: 260, length: 0.09, gain: 0.7 });
   },
   knock_heavy: (to) => {
     const f = rand(105, 135);

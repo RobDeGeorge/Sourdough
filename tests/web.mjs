@@ -166,6 +166,30 @@ try {
   const far = Math.hypot(rowed.pos[0] - aboard.pos[0], rowed.pos[2] - aboard.pos[2]);
   check('W rows', rowed.mode === 'Row' && far > 4, `${far.toFixed(1)} m`);
 
+  // The ship: up the ladder, off the beach, out over the sea, and home.
+  await run(`import('./mindtide.js').then((g) => g.mindtide_send(JSON.stringify(
+    { type: 'teleport', pos: [-6.9, 2.8, 1.65], target: [-9.5, 2.4, 2.5] })))`);
+  await sleep(600);
+  await key('Tab', 60);
+  await sleep(700);
+  const hint = () => run(`(() => { const h = document.getElementById('hands-hint'); return h.style.display === 'none' ? '' : h.textContent; })()`);
+  check('the ship offers her ladder', (await hint()).includes('Climb aboard'), await hint());
+  await key('KeyE', 80);
+  await sleep(4500);
+  const seated = await seen('hud');
+  check('E climbs into the ship', seated.mode === 'Ship' && (await hint()).includes('Take off'), `${seated.mode}: ${await hint()}`);
+  await picture('7-ship-seat');
+  await key('Space', 3000);
+  const up = await seen('hud');
+  check('Space takes off', up.pos[1] > seated.pos[1] + 5, `${(up.pos[1] - seated.pos[1]).toFixed(1)} m`);
+  await key('KeyV', 60);
+  await key('KeyW', 4000);
+  await picture('7-ship-flying');
+  const flown = await seen('hud');
+  const flew = Math.hypot(flown.pos[0] - up.pos[0], flown.pos[2] - up.pos[2]);
+  check('W flies ahead', flown.mode === 'Ship' && flew > 15, `${flew.toFixed(1)} m`);
+  check('speed and height are shown', /km\/h/.test(await run(`document.getElementById('ship-gauges').textContent`)), await run(`document.getElementById('ship-gauges').textContent`));
+
   await run(`import('./mindtide.js').then((g) => g.mindtide_send('{"type":"return_to_spawn"}'))`);
   const left = Date.now();
   let back;
@@ -218,7 +242,7 @@ try {
   const again = await seen('hud');
   check('a mark brings you back', Math.hypot(again.pos[0] - west.pos[0], again.pos[2] - west.pos[2]) < 0.3);
   await type('unmark my spot');
-  check('the compass shows', await run(`document.getElementById('place').style.display !== 'none' && /^W .*x .*z .*height/.test(document.getElementById('place-numbers').textContent)`), await run(`document.getElementById('place-numbers').textContent`));
+  check('the compass shows', await run(`document.getElementById('place').style.display !== 'none' && /^W .*x .*z .*height/s.test(document.getElementById('place').textContent.trim())`), await run(`document.getElementById('place').textContent`));
   await type('time noon');
   await type('tp beach');
   await sleep(4000);

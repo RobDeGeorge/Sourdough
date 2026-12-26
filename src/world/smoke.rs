@@ -15,7 +15,7 @@ use bevy::shader::ShaderRef;
 use super::day::Now;
 use super::wind::wind_at;
 use super::tide::Tide;
-use super::{Blaze, Burst, Drips, Splash, Spray, pseudo_rand};
+use super::{Blaze, Burst, Drips, Dust, Splash, Spray, pseudo_rand};
 use crate::area::{CurrentArea, InArea};
 use crate::player::motion::Motion;
 use crate::player::{Player, PlayerCamera};
@@ -126,7 +126,7 @@ impl Plugin for SmokePlugin {
         app.init_resource::<Airborne>()
             .add_plugins(MaterialPlugin::<SmokeMaterial>::default())
             .add_systems(OnEnter(AppState::Building), clear_air)
-            .add_systems(Update, (tint.run_if(resource_exists::<Now>), splash, shower, drift, mix, deflect, flit, draw).chain());
+            .add_systems(Update, (tint.run_if(resource_exists::<Now>), splash, dust, shower, drift, mix, deflect, flit, draw).chain());
     }
 }
 
@@ -267,6 +267,20 @@ fn splash(mut splashes: MessageReader<Splash>, mut sprays: MessageReader<Spray>,
 /// A white puff of drops too fine to see singly.
 fn mist(seed: u32, pos: Vec3, vel: Vec3, size: f32) -> Bit {
     Bit { kind: Kind::Mist, pos, vel, heat: 0.0, age: 0.0, life: 0.55 + 0.45 * pseudo_rand(seed ^ 91), size, seed, ..Bit::NONE }
+}
+
+/// Sand goes out low along the ground, then hangs a moment.
+fn dust(mut dusts: MessageReader<Dust>, mut air: ResMut<Airborne>) {
+    for d in dusts.read() {
+        for _ in 0..d.puffs {
+            air.count = air.count.wrapping_add(1);
+            let seed = air.count.wrapping_mul(97);
+            let r = |i: u32| pseudo_rand(seed.wrapping_add(i));
+            let off = Vec3::new(r(0) - 0.5, 0.15 * r(1), r(2) - 0.5) * d.wide;
+            let puff = mist(seed, d.at + off, d.push * (0.6 + 0.7 * r(3)) + off * 1.5, 0.20 + 0.28 * r(4));
+            air.bits.push(Bit { life: 0.9 + 0.9 * r(5), ..puff });
+        }
+    }
 }
 
 fn shower(mut bursts: MessageReader<Burst>, mut air: ResMut<Airborne>) {

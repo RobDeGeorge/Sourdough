@@ -57,6 +57,9 @@ struct Leg {
     /// On arrival, take the oars, row through these x, z points and step out.
     #[serde(default)]
     row: Vec<[f32; 2]>,
+    /// On arrival, hold these keys one after another: for the ship.
+    #[serde(default)]
+    fly: Vec<Hold>,
     /// On arrival, press E and expect to end up sitting.
     #[serde(default)]
     sit: bool,
@@ -75,6 +78,29 @@ struct Leg {
     /// And by the end it must have answered with these words.
     #[serde(default)]
     says: Option<String>,
+}
+
+/// Keys held for a while in the ship.
+#[derive(Deserialize, Clone, Default)]
+#[serde(default, deny_unknown_fields)]
+struct Hold {
+    seconds: f32,
+    ahead: f32,
+    turn: f32,
+    rise: f32,
+    hurry: bool,
+    /// Press E, or V, as it begins.
+    board: bool,
+    view: bool,
+    /// Look this way, in degrees: 0 north, 90 east, and up.
+    look: Option<[f32; 2]>,
+    /// Take a picture at the end, and call it this.
+    shot: Option<String>,
+    /// What she must then be on: `Air`, `Ground`, `Water`; or `Walk`: out of her.
+    on: Option<String>,
+    /// And no lower than this, no slower than this.
+    above: Option<f32>,
+    pace: Option<f32>,
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -297,6 +323,7 @@ fn drive(
     player: Single<(&mut Motion, &mut MoveMode)>,
     things: Query<(&Name, &GlobalTransform)>,
     mut lamps: Query<&mut crate::world::hand_lamp::HandLamp>,
+    ships: Query<&crate::world::ship::Ship>,
     mut asks: MessageWriter<ToGame>,
     mut told: MessageReader<ToUi>,
     mut exit: MessageWriter<AppExit>,
@@ -331,6 +358,46 @@ fn drive(
     }
 
     let thing = leg.moves.as_ref().and_then(|w| things.iter().find(|(n, _)| n.as_str() == w)).map(|(_, t)| t.translation());
+    if run.settling.is_some() && !leg.fly.is_empty() {
+        let Some(hold) = leg.fly.get(run.passed) else {
+            (run.settling, run.rowing, run.passed) = (None, 0.0, 0);
+            run.index += 1;
+            return;
+        };
+        let first = run.rowing == 0.0;
+        run.rowing += time.delta_secs();
+        intent.travel = Vec3::new(hold.turn, hold.rise, hold.ahead);
+        intent.sprint = hold.hurry;
+        intent.interact = first && hold.board;
+        intent.change_view = first && hold.view;
+        if let Some([way, up]) = hold.look {
+            let (way, up) = (way.to_radians(), up.to_radians());
+            intent.look_along(Vec3::new(way.cos() * up.cos(), up.sin(), way.sin() * up.cos()));
+        }
+        if run.rowing < hold.seconds {
+            return;
+        }
+        let Ok(ship) = ships.single() else {
+            println!("FAIL  there is no ship");
+            run.failures += 1;
+            run.index += 1;
+            (run.settling, run.rowing, run.passed) = (None, 0.0, 0);
+            return;
+        };
+        let c = ship.craft();
+        let on = if *mode == MoveMode::Ride { format!("{:?}", c.footing) } else { mode.label().into() };
+        let ok = hold.on.as_ref().is_none_or(|want| *want == on)
+            && hold.above.is_none_or(|h| c.pos.y >= h)
+            && hold.pace.is_none_or(|p| c.vel.length() >= p);
+        println!("{}  {} part {}: on {on}, at {:.1?}, {:.1} m/s, power {:.2}", if ok { "ok  " } else { "FAIL" }, leg.name, run.passed, c.pos, c.vel.length(), c.power);
+        run.failures += !ok as u32;
+        if let (Some(shot), Some(dir)) = (&hold.shot, &run.shots) {
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{dir}/{:02}-{shot}.png", run.index)));
+        }
+        run.passed += 1;
+        run.rowing = 0.0;
+        return;
+    }
     if run.settling.is_some() && !leg.row.is_empty() {
         let before = run.rowing;
         run.rowing += time.delta_secs();

@@ -452,7 +452,7 @@ fn paint_the_air(
         return;
     }
     let mut fresh = Air::at(&area, &now);
-    fresh.origin = Vec4::new(origin.patterns().x, 0.0, origin.patterns().y, 0.0);
+    (fresh.origin.x, fresh.origin.z) = origin.patterns().into();
     if now.is_changed() || all {
         for (_, sea) in seas.iter_mut() {
             sea.air.turn_to(&fresh);

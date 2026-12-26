@@ -120,6 +120,7 @@ fn shape(
     show(&shaped, true, seen(0.0, FINE));
     show(&plain, true, seen(FINE, 10_000.0));
     // The ground as it came throws the shadows, unseen: about a millisecond less.
+    // The gulls find the ground by this copy, so its mesh must stay readable.
     let low = Transform { translation: place.translation - Vec3::Y * LOWER, ..*place };
     commands.spawn((Square, ChildOf(node.parent()), Mesh3d(mesh.0.clone()), paint.clone(), low, SHADOW_ONLY));
     let whole = meshes.add(shaped.mesh());

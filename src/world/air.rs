@@ -158,7 +158,7 @@ impl Air {
             rooms,
             room_light: room_light(area, now),
             lamp_rooms,
-            origin: Vec4::ZERO,
+            origin: Vec4::W * area.def.tiles as u8 as f32,
         }
     }
 }
