@@ -118,7 +118,6 @@ fn fit(
             let wide = if place.scale.x < 0.9 { place.scale.x } else { WIDE };
             commands.entity(nozzle).insert((Jet { paint, wide, room: space, light }, place.with_scale(Vec3::ONE)));
         }
-
     }
 }
 
