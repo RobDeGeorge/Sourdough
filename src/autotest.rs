@@ -181,6 +181,7 @@ fn take_photos(
     mut commands: Commands,
     mut photos: ResMut<Photos>,
     mut settled: Local<u32>,
+    mut late: Local<u32>,
     mut requests: MessageWriter<crate::messages::ToGame>,
     mut hands: ResMut<crate::world::loose::Hands>,
     tide: Res<crate::world::tide::Tide>,
@@ -194,6 +195,19 @@ fn take_photos(
         return;
     }
     let (index, step) = (photos.frame / PHOTO_FRAMES, photos.frame % PHOTO_FRAMES);
+    // Whatever the card has not got ready is missing from the picture, and no test would say so.
+    if (*settled == 90 || step == PHOTO_FRAMES - 13) && !crate::world::warm::all_ready() {
+        *late += 1;
+        if *late < 60 * 60 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            return;
+        }
+        println!("NOTE  not everything was ready for the picture of view {}", index + 1);
+    } else if *late > 0 {
+        println!("waited {} pictures for the card before view {}", *late, index + 1);
+    }
+    *settled = 91;
+    *late = 0;
     photos.frame += 1;
     let Some(view) = photos.views.get(index) else {
         exit.write(AppExit::Success);

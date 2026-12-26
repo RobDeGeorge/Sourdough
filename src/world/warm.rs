@@ -2,7 +2,7 @@
 //! graphics card gets each kind of surface ready the first time it is drawn, and
 //! the game stands still meanwhile: better there than on the first look round.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use bevy::camera::visibility::{VisibilityClass, VisibilitySystems, VisibleEntities};
 use bevy::platform::collections::HashSet;
@@ -23,6 +23,14 @@ struct Left(u8);
 
 /// Everything has been drawn: what the card has to get ready now comes late.
 static WARM: AtomicBool = AtomicBool::new(false);
+/// Surfaces the card is still getting ready. What they cover is not drawn meanwhile, except
+/// in the browser, where everything waits instead.
+static UNREADY: AtomicUsize = AtomicUsize::new(0);
+
+#[cfg_attr(not(feature = "autotest"), allow(dead_code))]
+pub fn all_ready() -> bool {
+    WARM.load(Ordering::Relaxed) && UNREADY.load(Ordering::Relaxed) == 0
+}
 
 pub struct WarmPlugin;
 
@@ -71,6 +79,7 @@ fn show_all(
 }
 
 fn count_late(cache: Res<PipelineCache>, mut known: Local<usize>) {
+    UNREADY.store(cache.waiting_pipelines().count(), Ordering::Relaxed);
     let now = cache.pipelines().count();
     if WARM.load(Ordering::Relaxed) && *known > 0 && now > *known {
         info!("late: {} more to get ready, {now} in all", now - *known);

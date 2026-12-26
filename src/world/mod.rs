@@ -37,7 +37,7 @@ mod stones;
 mod surf;
 pub mod tide;
 pub mod tune;
-mod warm;
+pub mod warm;
 mod water;
 mod wind;
 
