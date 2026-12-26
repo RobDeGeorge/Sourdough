@@ -55,6 +55,27 @@ def own_dice(make):
     return made
 
 
+def round_glass(bm, names):
+    """The pane was square in a round ring. A round one, and the same on the inner side."""
+    import bmesh
+    square = {names.index(n) for n in ("Glass_WindowPane", "Emissive_WindowFar")}
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.link_faces and {f.material_index for f in v.link_faces} <= square], context="VERTS")
+    brass, far = names.index("Brass_Aged"), names.index("Emissive_WindowFar")
+    middle = Vector((0, 0.465, 1.47))
+    spot = lambda r, a, x: bm.verts.new(middle + Vector((x, r * math.cos(a), r * math.sin(a))))
+    turns = [k * math.tau / 32 for k in range(32)]
+    for x, way in ((0.104, 1), (-0.004 - 0.02, -1)):
+        f = bm.faces.new([spot(0.160, a, x) for a in turns][::way])
+        f.material_index = far
+    # The inner ring, a little flatter than the outer.
+    rows = [[spot(r, a, x) for a in turns] for r, x in ((0.186, -0.018), (0.184, -0.034), (0.172, -0.044), (0.156, -0.040), (0.146, -0.028), (0.146, -0.018))]
+    for p, q in zip(rows, rows[1:]):
+        for k in range(32):
+            f = bm.faces.new((p[k], p[(k + 1) % 32], q[(k + 1) % 32], q[k]))
+            f.material_index, f.smooth = brass, True
+    bm.normal_update()
+
+
 def old_door(st):
     """The leaf comes off the old porch and hangs on its own hinge. Its first place
     is kept on it, so a later run can hang it again."""
@@ -91,6 +112,7 @@ def old_door(st):
         wanted = {v.index for v in keep}
         bmesh.ops.delete(part, geom=[v for v in part.verts if v.index not in wanted], context="VERTS")
         part.transform(Matrix.Translation(-LEAF) @ local)
+        round_glass(part, names)
         me = bpy.data.meshes.new("Porch_Door")
         part.to_mesh(me)
         part.free()
@@ -166,14 +188,20 @@ def wall(st, s, stone):
 def doorway(st, s, stone):
     """Two metres of wall to walk through, from the oil room to the foot of the stair."""
     out, side = Vector((math.cos(st.FACE), math.sin(st.FACE), 0)), Vector((-math.sin(st.FACE), math.cos(st.FACE), 0))
-    near, far = math.sqrt(WELL ** 2 - HALF ** 2) - 0.005, 4.02
+    near, foot = math.sqrt(WELL ** 2 - HALF ** 2) - 0.005, 3.99
+    # The wall leans, and its stone foot stands out: the lining ends where each does.
+    ends = lambda z: foot if z < 6.99 else math.sqrt(st.girth(z) ** 2 - HALF ** 2) + 0.004
+    far = foot
     place = lambda d, u, z: out * d + side * u + Vector((0, 0, z))
-    ds = st.steps(near, far, 0.36)
-    for a, b in zip(ds, ds[1:]):
-        for way in (-1, 1):
-            for z0, z1 in ((0, 0.7), (0.7, 1.4), (1.4, TALL)):
-                s.quad([place(d, way * HALF, FLOOR + z) for d, z in ((a, z0), (b, z0), (b, z1), (a, z1))], "Indoor_Limewash", -side * way, 0.86 + 0.06 * z1)
-        s.quad([place(d, u, FLOOR + TALL) for d, u in ((a, -HALF), (b, -HALF), (b, HALF), (a, HALF))], "Indoor_Limewash", (0, 0, -1), 0.9)
+    for z0, z1 in ((0, 0.44), (0.44, 0.9), (0.9, 1.5), (1.5, TALL)):
+        low, high = (ends(FLOOR + z0 + 0.001), ends(FLOOR + z1 - 0.001))
+        fs = st.steps(0, 1, 0.2)
+        for f, g in zip(fs, fs[1:]):
+            d = lambda t, end: near + (end - near) * t
+            for way in (-1, 1):
+                s.quad([place(p, way * HALF, FLOOR + z) for p, z in ((d(f, low), z0), (d(g, low), z0), (d(g, high), z1), (d(f, high), z1))], "Indoor_Limewash", -side * way, 0.86 + 0.06 * z1)
+            if z1 == TALL:
+                s.quad([place(p, u, FLOOR + TALL) for p, u in ((d(f, high), -HALF), (d(g, high), -HALF), (d(g, high), HALF), (d(f, high), HALF))], "Indoor_Limewash", (0, 0, -1), 0.9)
     # Worn flags, hollowed by feet.
     d = near
     while d < far - 0.05:
@@ -246,7 +274,9 @@ def lantern_floor(st, iron, rail):
         iron.prism([tuple(at(r, a, 0).xy) for r, a in ((0.45, p), (1.97, p), (1.97, q), (0.45, q))],
                    [lambda x, y, z=z: Vector((x, y, z)) for z in (TOP - 0.03, TOP + st.dice.uniform(-0.0015, 0.0015))], "Indoor_IronPaint", st.dice.uniform(0.62, 0.92))
         if k % 3 == 0:
-            iron.tube([at(0.3, p, TOP - 0.075), at(1.95, p, TOP - 0.075)], 0.030, "Indoor_IronPaint", 4)
+            iron.tube([at(0.48, p, TOP - 0.075), at(1.95, p, TOP - 0.075)], 0.030, "Indoor_IronPaint", 4)
+    # A ring for the inner ends of the ribs.
+    iron.tube([at(0.48, k * math.tau / 24, TOP - 0.07) for k in range(24)], 0.036, "Indoor_IronPaint", 5, closed=True)
     m = 10
     for k in range(m):
         p, q = a0 + (a1 - a0) * k / m, a0 + (a1 - a0) * (k + 1) / m
@@ -268,9 +298,9 @@ def weight(st, iron):
     """What turned the lamp before there was a motor: a weight on a wire, wound up
     by hand every few hours. It hangs down the open middle."""
     low = 17.4
-    iron.tube([(0, 0, TOP - 0.03), (0, 0, low + 0.86)], 0.006, "Iron_Forged", 5)
+    iron.tube([(0, 0, TOP - 0.03), (0, 0, low + 0.86)], 0.006, "Indoor_IronPaint", 5)
     iron.lathe([(0.0, low), (0.13, low), (0.145, low + 0.02), (0.145, low + 0.17), (0.138, low + 0.18), (0.145, low + 0.19), (0.145, low + 0.36), (0.138, low + 0.37), (0.145, low + 0.38),
-                (0.145, low + 0.55), (0.13, low + 0.57), (0.03, low + 0.60), (0.022, low + 0.74), (0.036, low + 0.78), (0.03, low + 0.84), (0, low + 0.87)], 14, "Iron_Forged")
+                (0.145, low + 0.55), (0.13, low + 0.57), (0.03, low + 0.60), (0.022, low + 0.74), (0.036, low + 0.78), (0.03, low + 0.84), (0, low + 0.87)], 14, "Indoor_IronPaint")
 
 
 # --- the lantern's own wall, from inside, and its door
@@ -285,7 +315,7 @@ def lantern_inside(st, iron, glass, corner):
         look = -(a + b)
         for z0, z1 in ((TOP - 0.02, 29.55), (29.55, 30.085)):
             iron.quad([(a.x, a.y, z0), (b.x, b.y, z0), (b.x, b.y, z1), (a.x, a.y, z1)], "Indoor_BonePaint", look)
-        iron.quad([(*(a * 1.0).xy, 30.085), (*(b * 1.0).xy, 30.085), (*(b * 1.03).xy, 30.085), (*(a * 1.03).xy, 30.085)], "Indoor_BonePaint", (0, 0, 1))
+        iron.quad([(*(a * 1.0).xy, 30.068), (*(b * 1.0).xy, 30.068), (*(b * 1.03).xy, 30.068), (*(a * 1.03).xy, 30.068)], "Indoor_BonePaint", (0, 0, 1))
     # The door stands open against the next plate: iron below, a pane above.
     hinge, far = corner(GALLERY + 1, 1.96, 0), corner(GALLERY, 1.96, 0)
     wide = (far - hinge).length - 0.02
@@ -297,6 +327,11 @@ def lantern_inside(st, iron, glass, corner):
     leaf.board((wide, 0.034, 0.05), (wide / 2, 0, TOP + 1.985), None, 0.003, "Iron_Forged", 0.0006)
     leaf.tube([(wide - 0.07, -0.02, TOP + 0.98), (wide - 0.07, -0.06, TOP + 0.98), (wide - 0.17, -0.06, TOP + 0.98)], 0.010, "Brass_Aged", 6)
     leaf.done("Station_Gallery_Door", st.AT_TOWER @ Matrix.Translation(hinge) @ st.spin(shut + math.radians(158)), 25)
+    # Posts that close the ends of the wall on either side of the way out.
+    for j, way in ((GALLERY, -1), (GALLERY + 1, 1)):
+        p = corner(j, 1.945, 0)
+        turn = math.atan2(p.y, p.x)
+        iron.board((0.17, 0.045, 1.10), p + Vector((-math.sin(turn), math.cos(turn), 0)) * 0.012 * way + Vector((0, 0, TOP + 0.54)), st.spin(turn), 0.004, "Iron_Forged", 0.0006)
     # What is left of the wall over the sill, to step over.
     a, b = (corner(j, 1.93, 0) for j in (GALLERY, GALLERY + 1))
     mid = (a + b) / 2
@@ -365,6 +400,13 @@ def oil_room(st):
     for k in range(5):
         r = 0.17 + 0.012 * k
         things.tube([(FRONT - 0.045 - 0.014 * k + 0.01 * math.sin(3 * a), 1.52 + r * 0.72 * math.sin(a), 8.17 + r * math.cos(a) - 0.05 * k * 0.3) for a in (j * math.tau / 20 for j in range(20))], 0.0085, "Rope_Net", 5, closed=True)
+    # Kerb stones on the strip of deck that runs back along the wall outside.
+    kerb, x = st.Shape(), 1.60
+    while x < 2.90:
+        long = min(dice.uniform(0.34, 0.52), 2.94 - x)
+        kerb.board((long - 0.012, 0.235, 0.12), (x + long / 2, 2.175 + dice.uniform(-0.008, 0.008), FLOOR + 0.012 + dice.uniform(-0.006, 0.006)), st.spin(dice.uniform(-0.02, 0.02)), 0.014, "PBR_StoneSlates", 0.006)
+        x += long
+    kerb.done("Station_Porch_Kerb", st.ENTRY)
     s.done("Station_Oil_Walls", st.ENTRY)
     wood.done("Station_Oil_Boards", st.ENTRY)
     things.done("Station_Oil_Things", st.ENTRY, solid="none")
@@ -402,6 +444,9 @@ def lamps(st):
 @own_dice
 def build(st):
     old_door(st)
+    # The gallery page that E used to open here: the door itself opens now.
+    for o in [o for o in bpy.data.objects if o.get("kind") == "interact" and o.get("id", o.name) == "lighthouse_door"]:
+        bpy.data.objects.remove(o)
     s, stone, iron, rail, line = st.Shape(True), st.Shape(), st.Shape(True), st.Shape(), st.Shape()
     wall(st, s, stone)
     doorway(st, s, stone)

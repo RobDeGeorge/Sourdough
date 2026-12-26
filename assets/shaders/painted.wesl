@@ -6,7 +6,7 @@ import bevy_pbr::render::mesh_view_bindings::{view, globals};
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
-import super::air::{air, sky_light, window_light, sky_at, through_air, room_of, unsteady, hash2, noise2, fbm2, walls2};
+import super::air::{air, sky_light, window_light, sky_at, through_air, room_of, in_tower, unsteady, hash2, noise2, fbm2, walls2};
 import super::sea_life::{carried, thing};
 
 struct Surface {
@@ -846,14 +846,30 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
     }
 
+    var glassy = vec4<f32>(0.0);
     // The glass of lamps that are out by day.
     if surface.kind.w == 1.0 || surface.kind.w == 2.0 { pbr.material.emissive = vec4<f32>(pbr.material.emissive.rgb * air.hour.z, pbr.material.emissive.a); }
     if surface.kind.w == 2.0 {
         // The great lens. From afar one light; to somebody beside it, whose eyes
         // have got used to it, rings of glass that each bend the lamp their own way.
         let near = 1.0 - smoothstep(3.0, 30.0, distance(p, view.world_position.xyz));
-        let bent = pow(abs(dot(pbr.N, pbr.V)), 3.0);
-        pbr.material.emissive = vec4<f32>(pbr.material.emissive.rgb * mix(1.0, 0.03 + 0.16 * bent, near), pbr.material.emissive.a);
+        pbr.material.emissive = vec4<f32>(pbr.material.emissive.rgb * (1.0 - near), pbr.material.emissive.a);
+        if near > 0.0 {
+            // Into the glass and on: past the lamp, or through and out to the sky.
+            let n = normalize(pbr.N * sign(dot(pbr.N, pbr.V) + 0.0001) + vec3<f32>(0.0, 0.00001, 0.0));
+            let into = refract(-pbr.V, n, 0.66);
+            let lamp = air.lamps[0].xyz - p;
+            let past = length(cross(lamp, into));
+            let ahead = smoothstep(0.0, 0.3, dot(lamp, into));
+            // The flame, drawn out by every prism in its own way, and its glow in the glass.
+            let flame = exp(-past * past * 60.0) * 5.0 + exp(-past * past * 9.0) * 0.9 + 0.10;
+            let edge = pow(1.0 - clamp(dot(n, pbr.V), 0.0, 1.0), 3.0);
+            // Old glass is green, more so where you look along it.
+            let green = mix(vec3<f32>(0.62, 0.80, 0.70), vec3<f32>(0.10, 0.26, 0.19), smoothstep(0.15, 0.85, edge + 0.35 * (1.0 - abs(into.y))));
+            let beyond = sky_at(normalize(vec3<f32>(into.x, abs(into.y) + 0.03, into.z))) * green * 0.62;
+            let mirrored = sky_at(reflect(-pbr.V, n)) * (0.05 + 0.75 * edge);
+            glassy = vec4<f32>(beyond + mirrored + vec3<f32>(1.0, 0.72, 0.38) * flame * ahead * air.hour.z, near);
+        }
     }
 
     if surface.kind.x == 5.0 {
@@ -1109,6 +1125,18 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         clear.color = main_pass_post_lighting_processing(pbr, clear.color);
         return clear;
     }
+    if surface.kind.x == 8.0 && in_tower(view.world_position.xyz) {
+        // From within the lighthouse the same panes look out: sky, and below it
+        // sea and land in the haze, through glass that salt has dulled.
+        let ray = -pbr.V;
+        let low = sky_at(normalize(vec3<f32>(ray.x, 0.02, ray.z)));
+        let far = mix(low, low * vec3<f32>(0.34, 0.44, 0.50), smoothstep(0.0, -0.22, ray.y));
+        let dull = fbm2(p.xz * 3.0 + p.yy * 4.0) * 0.5 + 0.5;
+        var out_there: FragmentOutput;
+        out_there.color = vec4<f32>(select(far, sky_at(ray), ray.y > 0.02) * (0.72 + 0.16 * dull), 1.0);
+        out_there.color = main_pass_post_lighting_processing(pbr, out_there.color);
+        return out_there;
+    }
     if surface.kind.x == 8.0 || surface.kind.x == 15.0 {
         // Follow the line of sight through the pane to a wall that is not there.
         var pane = facet_of(p, pbr.N);
@@ -1209,6 +1237,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let mirror = sky_at(reflect(-pbr.V, pbr.N) * vec3<f32>(1.0, sign(1.0), 1.0));
         if indoors < 0 { out.color = vec4<f32>(out.color.rgb + mirror * open * (graze * 0.10 + wet_shine * (0.05 + graze * 0.8)), out.color.a); }
     }
+    out.color = vec4<f32>(mix(out.color.rgb, glassy.rgb, glassy.a), out.color.a);
     out.color = vec4<f32>(through_air(out.color.rgb, p, view.world_position.xyz), out.color.a);
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     return out;

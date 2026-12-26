@@ -526,19 +526,25 @@ def build_lantern():
                  + [(0.265 * math.sin(t), 35.195 - 0.265 * math.cos(t)) for t in (0.75, 1.1, 1.5, 1.9, 2.3, 2.7, 2.95)] + [(0, 35.46)], 14, "Copper_Patina")
     iron.tube([(0, 0, 35.44), (0, 0, 36.05), (0, 0, 36.66)], 0.016, "Iron_Forged", 5)
     # A first order lens, taller than a man: rings of glass stepped like a beehive.
-    out, z = [(0.70, 30.30)], 30.30
+    out, z, peaks = [(0.66, 30.30)], 30.30, [(0.79, 30.26)]
     for r, high, bulge in ((0.76, 0.17, 0.05), (0.81, 0.17, 0.05), (0.86, 0.17, 0.05), (0.90, 0.16, 0.045), (0.92, 0.16, 0.05), (0.93, 0.20, 0.06), (0.92, 0.16, 0.05),
                            (0.89, 0.15, 0.05), (0.84, 0.15, 0.055), (0.78, 0.15, 0.055), (0.71, 0.15, 0.055), (0.63, 0.15, 0.055), (0.54, 0.15, 0.055), (0.45, 0.14, 0.05)):
-        out += [(r, z + 0.015), (r + bulge, z + high * 0.45), (r + bulge * 0.2, z + high - 0.012)]
+        # A prism with one long face and one short, and a dark gap to the next.
+        out += [(r - 0.02, z + 0.006), (r + bulge, z + high * 0.36), (r + bulge * 0.35, z + high - 0.016), (r - 0.03, z + high - 0.006)]
+        peaks.append((r + bulge + 0.013, z + high * 0.36))
         z += high
     out.append((0.30, z))
-    lens.lathe(out, 16, "Emissive_Fresnel")
+    lens.lathe(out, 48, "Emissive_Fresnel")
+    lens.lathe([(0.37, z - 0.01), (0.36, z + 0.04), (0.14, z + 0.09), (0.05, z + 0.19), (0, z + 0.20)], 16, "Brass_Aged")
+    peaks.append((0.34, z + 0.03))
     for k in range(8):
         a = k * math.tau / 8
-        lens.tube([(math.cos(a) * (r + 0.02), math.sin(a) * (r + 0.02), h) for r, h in ((0.74, 30.28), (0.90, 30.78), (0.975, 31.15), (0.99, 31.42), (0.94, 31.75), (0.80, 32.10), (0.60, 32.42), (0.32, z))], 0.016, "Brass_Aged", 4)
-    for r, h in ((0.985, 31.12), (0.985, 31.56)):
-        lens.tube([(r * math.cos(k * math.tau / 16), r * math.sin(k * math.tau / 16), h) for k in range(16)], 0.022, "Brass_Aged", 4, closed=True)
-    lens.lathe([(0.55, 29.02), (0.55, 29.12), (0.30, 29.20), (0.26, 29.9), (0.34, 30.12), (0.74, 30.22), (0.74, 30.29), (0, 30.30)], 16, "Brass_Aged")
+        # The frame holds the glass from outside: reference/lighthouse-inside/10.jpg.
+        lens.tube([(math.cos(a) * r, math.sin(a) * r, h) for r, h in peaks], 0.015, "Indoor_SeaPaintDark", 6)
+    for n in (5, 7):
+        r, h = peaks[n]
+        lens.tube([(r * math.cos(k * math.tau / 48), r * math.sin(k * math.tau / 48), h) for k in range(48)], 0.017, "Indoor_SeaPaintDark", 5, closed=True)
+    lens.lathe([(0.55, 29.02), (0.55, 29.12), (0.30, 29.20), (0.26, 29.9), (0.34, 30.12), (0.80, 30.20), (0.82, 30.22), (0.82, 30.27), (0.80, 30.29), (0, 30.30)], 32, "Brass_Aged")
     fence.done("Station_Gallery_Rail", AT_TOWER)
     iron.done("Station_Lantern_Iron", AT_TOWER)
     glass.done("Station_Lantern_Glass", AT_TOWER, 10)

@@ -1150,10 +1150,6 @@
     function interactWith(id) {
       const entry = loreData?.interactables?.[id];
       if (!entry) return;
-      if (entry.action === 'open_gallery') {
-        openDrawer('renders');
-        return;
-      }
       activeDialogue = entry;
       dlgIndex = 0;
       renderDialogue();

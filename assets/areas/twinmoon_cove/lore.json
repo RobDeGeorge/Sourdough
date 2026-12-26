@@ -30,14 +30,6 @@
         "Entry 02 — 'Kept the brass lens polished and swept the cliff steps. You'll know the cove is yours the second you step off the dock.'"
       ]
     },
-    "lighthouse_door": {
-      "speaker": "Cove Lighthouse — Memory Reels",
-      "prompt": "Open Lighthouse Study & Cycles Gallery",
-      "action": "open_gallery",
-      "lines": [
-        "Warm amber light spills from beneath the arched timber door. Inside sits the brass projector desk where your Blender Cycles renders and future cutscenes live."
-      ]
-    },
     "keeper_lamp_book": {
       "speaker": "The Lamp Book",
       "prompt": "Read the open page",
