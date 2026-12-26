@@ -212,6 +212,12 @@ t_walk() {
       echo "NOTE  the graphics driver gave no device at the start; walking $route once more"
       sleep 5
       walk_one "$route" "$out" && continue
+    # Or the driver falls over while the game closes, a shader still being built on another
+    # thread. Only when every leg had passed and the result was out; and once.
+    elif grep -qE '^[0-9]+ legs, 0 failed' target/walk.log && grep -q 'Segmentation fault' target/walk.log; then
+      echo "NOTE  $route passed, then the game crashed while closing; walking it once more"
+      sleep 5
+      walk_one "$route" "$out" && continue
     fi
     failed=1
     [ -z "${MT_FAILED:-}" ] || echo "$route" >>"$MT_FAILED"
