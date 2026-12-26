@@ -61,10 +61,12 @@ benches, fire, posts), people. `area.rs` loads one scene today; it would load a 
 | 2 | `scripts/mt cove`, with the built files still in git | yes, right after 1 |
 | 3 | Check, pictures, preview and deploy take the built files by number (with claude-6, who looks after `scripts/mt`) | no, after 2 |
 | 4 | Take `scene.glb` and `layout.json` out of git; the rule about holding the file goes, except for the base | no, when nothing waits with its own `.blend` |
+| | *What the number counts:* the base, all scripts, every file they read, and the version of Blender. Not the time and not the folder. The build runs in a copy that holds only what was counted, so a forgotten file fails at once. A list of what went in lies beside the result. | |
 | 5 | Several files, if still wanted | later |
 
-Two dangers: a script that relies on what its own last run left in the file (each must work from the bare base), and going back to
-an older version, which must fetch or rebuild its cove as well. Both are tested in step 2 and 3 before anything leaves git.
+Three dangers. A changed script must never go live unchecked: `vouched` in `scripts/mt` does not count `blender/`, which is right only while
+the built files are in git, so the number of the cove goes in there in the same commit that takes them out (claude-6 does step 3). A script that relies on what its own last run left in the file (each must work from the bare base). And going back to
+an older version, which must fetch or rebuild its cove as well. All three are tested in steps 2 and 3 before anything leaves git.
 
 ## The lighthouse side
 
