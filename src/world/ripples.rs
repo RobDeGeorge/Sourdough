@@ -41,7 +41,8 @@ pub struct Pool {
     /// how high the sea stood when the last round began.
     row: usize,
     looked_at: f32,
-    /// Slope of the surface, x and z, then foam, for the shader.
+    /// Slope of the surface, x and z, then foam, then how it is curved: below zero
+    /// on a crest, which gathers light like a lens, above it in a trough. For the shaders.
     pub slopes: Handle<Image>,
     /// Anything moving at all? A still pool costs nothing.
     pub stirring: bool,
@@ -438,7 +439,8 @@ fn publish(pool: Option<ResMut<Pool>>, mut images: ResMut<Assets<Image>>) {
             let side = |j: usize| if pool.solid[j] { pool.height[i] } else { pool.height[j] };
             let dx = (side(i + 1) - side(i - 1)) / (2.0 * CELL);
             let dz = (side(i + N) - side(i - N)) / (2.0 * CELL);
-            for (k, value) in [dx, dz, pool.foam[i]].into_iter().enumerate() {
+            let curved = (side(i + 1) + side(i - 1) + side(i + N) + side(i - N) - 4.0 * pool.height[i]) / (CELL * CELL);
+            for (k, value) in [dx, dz, pool.foam[i], curved].into_iter().enumerate() {
                 data[i * 8 + k * 2..i * 8 + k * 2 + 2].copy_from_slice(&half(value).to_le_bytes());
             }
         }

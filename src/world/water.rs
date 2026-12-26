@@ -10,6 +10,7 @@ use bevy::shader::ShaderRef;
 use bevy::world_serialization::WorldInstanceReady;
 
 use super::air::Air;
+use super::painted::{LandPaint, Painted};
 use super::ripples::Pool;
 use super::surf::Surf;
 use super::tide::Tide;
@@ -107,9 +108,16 @@ impl Plugin for WaterPlugin {
     }
 }
 
-/// Hand the simulated water to the shader. Touching the material is also what
+/// Hand the simulated water to the shader, and to the sea bed, where its waves
+/// gather the light. Touching the material is also what
 /// makes it notice the new picture.
-fn stir(pool: Option<Res<Pool>>, mut seas: ResMut<Assets<OceanMaterial>>, mut was: Local<bool>) {
+fn stir(
+    pool: Option<Res<Pool>>,
+    mut seas: ResMut<Assets<OceanMaterial>>,
+    land: Option<Res<LandPaint>>,
+    mut painted: ResMut<Assets<Painted>>,
+    mut was: Local<bool>,
+) {
     let Some(pool) = pool else { return };
     if !pool.stirring && !*was {
         return;
@@ -118,6 +126,10 @@ fn stir(pool: Option<Res<Pool>>, mut seas: ResMut<Assets<OceanMaterial>>, mut wa
     for (_, sea) in seas.iter_mut() {
         sea.pool = pool.place();
         sea.slopes = Some(pool.slopes.clone());
+    }
+    if let Some(mut bed) = land.and_then(|l| painted.get_mut(&l.0)) {
+        bed.extension.surface.pool = pool.place();
+        bed.extension.ripples = Some(pool.slopes.clone());
     }
 }
 

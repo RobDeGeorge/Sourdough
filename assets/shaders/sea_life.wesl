@@ -62,14 +62,18 @@ fn carried(stands: vec3<f32>, lies: vec4<f32>, color: vec4<f32>, foot: vec2<f32>
     return Carried(at, level);
 }
 
+// Where on the surface the light came in that falls on a place `under` metres down.
+fn came_in(at: vec2<f32>, under: f32) -> vec2<f32> {
+    let bent = air.moon.xz / 1.333;
+    return at + bent / sqrt(max(1.0 - dot(bent, bent), 0.1)) * under;
+}
+
 // How much of the light from the sun or moon the waves send to a place `under` metres
-// down: 1 on the whole, more along bright lines and less between them.
+// down, where it came in at `p`: 1 on the whole, more along bright lines and less between them.
 // https://www.cemyuksel.com/research/heightfield_caustics/ follows light down from
 // each wave; this goes back up from the place to where its light came in, so the
 // net lies aslant when the sun is low, and runs up a post as it runs over sand.
-fn light_net(at: vec2<f32>, under: f32) -> f32 {
-    let bent = air.moon.xz / 1.333;
-    let p = at + bent / sqrt(max(1.0 - dot(bent, bent), 0.1)) * under;
+fn light_net(p: vec2<f32>, under: f32) -> f32 {
     let t = globals.time;
     let w = p * 1.9 + vec2<f32>(noise2(p * 0.9 + t * 0.34), noise2(p * 0.9 - t * 0.29 + 9.0)) * 0.5; // more, and it combs the net into ferns
     // Out of focus right under the surface and again far down.
