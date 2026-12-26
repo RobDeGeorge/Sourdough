@@ -63,6 +63,12 @@ try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', ...k });
   };
 
+  const patient = async (what) => { for (let i = 0; i < 30; i++) { if (await run(what)) return true; await sleep(200); } return false; };
+  // How bright the picture is, read in the frame it was drawn.
+  const brightness = `() => new Promise((done) => requestAnimationFrame(() => {
+    const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d');
+    x.drawImage(document.getElementById('mindtide-canvas'), 0, 0, 32, 32);
+    done(x.getImageData(0, 0, 32, 32).data.reduce((a, b, k) => a + (k % 4 < 3 ? b : 0), 0) / 3072); }))`;
   await send('Runtime.enable');
   await send('Page.enable');
   // Listen in on the game's reports without changing the page.
@@ -281,6 +287,34 @@ try {
   await sleep(200);
   check('and brings it back', await compassShown());
 
+  // Talking to Claude: the passcode, a word, an answer on screen, a setting, a version.
+  {
+  const { writeFileSync, appendFileSync, readFileSync: slurp } = await import('node:fs');
+  const talked = () => slurp('target/talk/talk.jsonl', 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  await key('KeyT', 60);
+  await sleep(200);
+  check('talking needs the passcode', (await type('claude hello')).startsWith('First tell it who you are'));
+  check('a wrong one is refused', (await type('claude passcode 1')) === 'That is not the passcode.');
+  check('the right one is not', (await type('claude passcode 314159')).startsWith('This browser knows you'));
+  check('and it is not kept among old lines', !(await run(`localStorage.getItem('mindtide_console')`)).includes('314159'));
+  const sent = await type('claude Make it <b>hazy</b>');
+  check('what is said arrives, with its place', talked()[0].text === 'Make it <b>hazy</b>' && talked()[0].who === 'owner' && talked()[0].pos.length === 3, sent);
+  await key('Escape', 60);
+  await sleep(700);
+  appendFileSync('target/talk/talk.jsonl', `${JSON.stringify({ id: 2, who: 'claude', text: 'As <b>you</b> like', at_iso: '' })}\n`);
+  check('the answer comes on screen', await patient(`document.getElementById('said').textContent === 'claude As <b>you</b> like'`));
+  const clear = await run(`(${brightness})()`);
+  writeFileSync('target/talk/live.json', JSON.stringify({ numbers: { haze: 9, mist: 9, light: 0.2 }, sounds: { all: 0 } }));
+  await sleep(3500);
+  const hazy = await run(`(${brightness})()`);
+  check('a setting changes the world at once', Math.abs(hazy - clear) > 3, `${clear.toFixed(1)} to ${hazy.toFixed(1)}`);
+  const quiet = await run(`import('./sound.js').then((s) => s.level())`);
+  check('and the sounds', quiet < 0.004, `level ${quiet.toFixed(4)}`);
+  await picture('18-said');
+  writeFileSync('target/talk/live.json', '{}');
+  await sleep(1500);
+  }
+
   // Turn the clock to noon with the slider, then on an hour with a key.
   const dusk = (await seen('clock'))?.hour;
   check('time goes by', dusk > 19 && dusk < 19.8, `${dusk?.toFixed(3)}`);
@@ -365,6 +399,36 @@ try {
   const reloaded = Date.now();
   while (!(await seen('hud')) && Date.now() - reloaded < 60000) await sleep(200);
   check('the length of a day is kept', (await run(`document.getElementById('opt-day').value`)) === '33', await run(`document.getElementById('opt-day').value`));
+
+  // A version to try is offered, and Y goes there and to the same spot.
+  {
+  const { writeFileSync, mkdirSync, cpSync } = await import('node:fs');
+  mkdirSync('target/preview', { recursive: true });
+  for (const part of ['dist', 'assets']) cpSync(part, `target/preview/${part}`, { recursive: true });
+  await sleep(1500);
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+    await send('Input.dispatchMouseEvent', { type, x: 640, y: 360, button: 'left', clickCount: 1 });
+  }
+  await sleep(700);
+  await key('KeyT', 60);
+  await sleep(200);
+  await type('tp beach');
+  await key('Escape', 60);
+  await sleep(1200);
+  const left = (await seen('hud')).pos;
+  writeFileSync('target/preview/preview.json', JSON.stringify({ words: 'nothing at all', commit: '' }));
+  check('a new version is offered', await patient(`document.getElementById('offer').textContent === 'To try: nothing at all. Y goes there'`));
+  await picture('19-offer');
+  await key('KeyY', 60);
+  await sleep(2500);
+  const gone = Date.now();
+  while (!(await seen('hud')) && Date.now() - gone < 60000) await sleep(200);
+  await sleep(1500);
+  const landed = await seen('hud');
+  check('Y goes there', (await run('location.pathname')) === '/preview/' && !!landed, `${((Date.now() - gone) / 1000).toFixed(1)} s`);
+  check('and to the same spot', Math.hypot(landed.pos[0] - left[0], landed.pos[2] - left[2]) < 0.5);
+  }
+
   ws.close();
 } catch (err) {
   check('the test itself ran', false, err.stack);
