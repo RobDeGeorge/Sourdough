@@ -16,6 +16,7 @@ use bevy::prelude::*;
 use super::boat::BOAT;
 use super::day::Now;
 use super::flight::{Craft, EDGE, FASTEST, Felt, Footing, Helm, Rest};
+use super::lights::SHADOW_ONLY;
 use super::loose::Hands;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::water::Sea;
@@ -112,6 +113,16 @@ struct Dusk(Handle<StandardMaterial>, LinearRgba);
 /// How bright that is at night. The world outside stays the brightest thing.
 const PANEL: f32 = 0.50;
 
+/// Her small things are drawn from this near only, and beyond the second she is
+/// a plainer copy of herself: `Ship_Inside` and `Ship_Plain_..` in petrel.py.
+const SMALL_THINGS: f32 = 13.0;
+const PLAINER: f32 = 35.0;
+
+/// Drawn from this near to this far. Not the engine's `VisibilityRange`: that
+/// needs shaders of its own, and they are waited for.
+#[derive(Component, Clone, Copy)]
+struct Seen(f32, f32);
+
 /// Getting in or out. `at` runs along `WHEN`, one way or the other.
 #[derive(Resource, Default)]
 struct Aboard {
@@ -146,7 +157,7 @@ impl Plugin for ShipPlugin {
                 (
                     launch.run_if(resource_exists::<Model>),
                     (board.after(super::seats::Choosing).before(Noticing), (outlook, work_parts, report)).chain().before(CameraSystems),
-                    light_panel,
+                    (light_panel, plainer),
                 )
                     .run_if(in_state(AppState::Playing)),
             )
@@ -220,7 +231,7 @@ fn launch(
         paints.insert(handle.id(), painted.add(Painted { base, extension: light }));
     }
     let glow = gltf.named_materials.get("Petrel_Glow").map(|h| h.id());
-    // Rivets, switches and knobs: half her triangles, and nobody would miss their shadows.
+    // Rivets, switches and knobs: nobody would miss their shadows.
     let small: Vec<_> = ["Petrel_Brass", "Petrel_Bits", "Petrel_Dials", "Petrel_Iron", "Petrel_Steel"].iter().filter_map(|n| gltf.named_materials.get(*n)).map(|h| h.id()).collect();
 
     let ship = commands
@@ -257,6 +268,11 @@ fn launch(
         if let Some(moving) = moving {
             commands.entity(object).insert(moving);
         }
+        if matches!(name, "Ship_Inside" | "Ship_Panel" | "Ship_Stick" | "Ship_Lever") || name.starts_with("Ship_Needle") {
+            commands.entity(object).insert(Seen(0.0, SMALL_THINGS));
+        } else if name == "Ship_Planks" {
+            commands.entity(object).insert((Seen(SMALL_THINGS, PLAINER), Visibility::Hidden));
+        }
         for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
             let look = part.material.as_ref().map(|m| m.id());
             if let Some(lit) = look.and_then(|id| dusk.get(&id)) {
@@ -265,6 +281,21 @@ fn launch(
             }
             let Some(paint) = look.and_then(|id| paints.get(&id)) else { continue };
             let mut piece = commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), Transform::default(), ChildOf(object)));
+            if name == "Ship_Shade" {
+                piece.insert(SHADOW_ONLY);
+                continue;
+            }
+            if name.starts_with("Ship_Plain_") {
+                piece.insert((Seen(PLAINER, f32::MAX), Visibility::Hidden));
+                // Of the hull there is `Ship_Shade` for that.
+                if name == "Ship_Plain_Hull" || painted.get(paint).is_some_and(|p| !matches!(p.base.alpha_mode, AlphaMode::Opaque)) {
+                    piece.insert(NotShadowCaster);
+                }
+                continue;
+            }
+            if gltf.named_nodes.contains_key(name.replacen("Ship_", "Ship_Plain_", 1).as_str()) {
+                piece.insert(Seen(0.0, PLAINER));
+            }
             if look == glow {
                 piece.insert((Throat(paint.clone()), NotShadowCaster));
             }
@@ -272,12 +303,12 @@ fn launch(
                 piece.insert(NotShadowCaster);
                 continue;
             }
-            if matches!(name, "Ship_Hull" | "Ship_Pod_R" | "Ship_Pod_L") && look.is_some_and(|id| small.contains(&id)) {
+            if name == "Ship_Hull" || matches!(name, "Ship_Inside" | "Ship_Pod_R" | "Ship_Pod_L") && look.is_some_and(|id| small.contains(&id)) {
                 piece.insert(NotShadowCaster);
             }
             // Solid as she looks where people can walk into her, roughly elsewhere.
             let shape = meshes.get(&part.mesh).and_then(|mesh| match name {
-                "Ship_Hull" => Collider::trimesh_from_mesh(mesh),
+                "Ship_Hull" | "Ship_Inside" => Collider::trimesh_from_mesh(mesh),
                 "Ship_Pod_R" | "Ship_Pod_L" => Collider::convex_hull_from_mesh(mesh),
                 n if n.starts_with("Ship_Leg_") => Collider::convex_hull_from_mesh(mesh),
                 _ => None,
@@ -785,6 +816,15 @@ fn light_panel(now: Option<Res<Now>>, mut lit: Query<(Ref<Dusk>, &mut Visibility
     }
     if turned {
         *was = lamp;
+    }
+}
+
+/// Her small things from near by, a plainer ship from afar.
+fn plainer(camera: Single<&GlobalTransform, With<PlayerCamera>>, ships: Query<&GlobalTransform, With<Ship>>, mut parts: Query<(&Seen, &mut Visibility)>) {
+    let Some(ship) = ships.iter().next() else { return };
+    let far = camera.translation().distance(ship.translation());
+    for (seen, mut shown) in &mut parts {
+        shown.set_if_neq(if (seen.0..seen.1).contains(&far) { Visibility::Inherited } else { Visibility::Hidden });
     }
 }
 

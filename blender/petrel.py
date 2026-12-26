@@ -449,6 +449,16 @@ for y, n in ((AFT, 1), (FORE, -1)):
     hull.poly(pts + [Vector((-p.x, p.y, p.z)) for p in reversed(pts)], "Petrel_Lining", 0.8, normal=(0, n, 0), along=(1, 0, 0))
 # Under the boards and out to the walls: a dark pan, or her bare outside shows in the gaps.
 hull.grid([[Vector((s * (lining(y, 0).x + 0.03), y, FLOOR + 0.001)) for s in (-1, 1)] for y in [AFT - 0.03, *inside, FORE + 0.03]], lambda i, j: (i * 0.2, j * 0.2), "Petrel_Iron", flip=True)
+# What follows is seen only from near by (`Ship_Inside`), but for the few things between `afar` and `near`.
+SMALL = []
+near = lambda: SMALL.append([len(hull.f), None])
+
+
+def afar():
+    SMALL[-1][1] = len(hull.f)
+
+
+near()
 # Floor boards, each its own length and gap.
 x, boards = -0.98, []
 while x < 0.95:
@@ -466,6 +476,7 @@ while x < 0.95:
                 hull.disc((mid + dx * wide, y, FLOOR + 0.0195), (0, 0, 1), 0.0055, "Petrel_Iron", 7, up=(0, 1, 0))
     x += wide
 
+afar()
 # A padded rim all round the opening.
 pad = [side(y, RIM) for y in np.linspace(AFT, FORE, 24)]
 front = [side(FORE, a) for a in np.linspace(RIM, math.pi / 2, 7)]
@@ -484,6 +495,7 @@ brow = [Vector((x, 1.93 + 0.10 - 0.16 * (x / 0.62) ** 2, 1.105 - 0.05 * (x / 0.6
 hull.tube(brow, 0.045, "Petrel_Leather", 8, flat=0.7)
 hull.grid([[p, Vector((p.x * 0.99, FORE + 0.0, min(p.z, side(FORE, RIM).z + 0.02)))] for p in brow], lambda i, j: (i * 0.2, j * 0.4), "Petrel_Leather", flip=False)
 hull.grid([[p, Vector((p.x * 0.99, FORE + 0.0, min(p.z, side(FORE, RIM).z + 0.02) - 0.004))] for p in brow], lambda i, j: (i * 0.2, j * 0.4), "Petrel_Leather", flip=True)
+near()
 toward = panel @ Vector((0, -1, 0))
 aloft = panel @ Vector((0, 0, 1))
 DIALS = [(-0.315, 0.010, 0.078), (-0.110, 0.028, 0.095), (0.110, 0.028, 0.095), (0.315, 0.010, 0.078)]
@@ -510,9 +522,11 @@ for i in range(6):
 # The seat: a steel bucket, a cushion somebody has sat in for years.
 hull.slab((0, 0.72, 0.52), (0.30, 0.34, 0.30), "Petrel_Iron", 0.03)
 tilt = Matrix.Rotation(math.radians(12), 3, "X")
+afar()
 hull.slab((0, 0.74, 0.735), (0.50, 0.50, 0.13), "Petrel_Leather", 0.055, Matrix.Rotation(math.radians(5), 3, "X"))
 for i in range(4):
     hull.slab(Vector((0, 0.455, 0.80)) + tilt @ Vector((0, 0, 0.09 + 0.150 * i)), (0.48 - 0.03 * i, 0.12, 0.148), "Petrel_Leather", 0.050, tilt)
+near()
 for s in (-1, 1):
     hull.tube([(s * 0.27, 0.46, 0.66), (s * 0.27, 0.42, 0.95), (s * 0.24, 0.32, 1.32)], 0.014, "Petrel_Steel", 6)
     hull.tube([(s * 0.13, 0.52, 1.28), (s * 0.12, 0.545, 1.02), (s * 0.17, 0.60, 0.815)], 0.021, "Petrel_Rubber", 6, flat=0.3)
@@ -686,6 +700,7 @@ for s in (-1, 1):
     hull.tube([(s * 0.255, 0.60, 0.72), (s * 0.235, 0.63, 0.795), (s * 0.13, 0.76, 0.812), (s * 0.05, 0.86 + 0.03 * s, 0.812)], 0.021, "Petrel_Rubber", 6, flat=0.25)
     hull.slab((s * 0.045, 0.865 + 0.03 * s, 0.818), (0.050, 0.055, 0.010), "Petrel_Steel", 0.003, Matrix.Rotation(math.radians(-45 * s), 3, "Z"))
 hull.chip = None
+afar()
 
 # --- wings, fin, windows ------------------------------------------------------
 
@@ -1045,6 +1060,7 @@ def panel_light():
     me = bpy.data.meshes.new("Ship_Panel")
     bm.to_mesh(me)
     bm.free()
+    me.validate()
     which = [p.material_index for p in me.polygons]     # adding or clearing paints forgets them
     me.materials.clear()
     colour = np.ones((len(me.vertices), 4), np.float32)
@@ -1084,6 +1100,83 @@ for o in [hull_o, *pods, *legs, ladder_o, grips_o, stick_o, lever_o, screen_o, h
     layer.data.foreach_set("color", a)
     me.color_attributes.active_color = layer
     me.color_attributes.render_color_index = 0
+
+# --- plainer from afar -------------------------------------------------------------
+
+
+def only(o, faces):
+    """Those faces of a mesh and no others."""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bm.faces.ensure_lookup_table()
+    faces = set(faces)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.index not in faces], context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.to_mesh(o.data)
+    bm.free()
+    used = sorted({p.material_index for p in o.data.polygons})
+    names, which = [m for m in o.data.materials], [used.index(p.material_index) for p in o.data.polygons]
+    o.data.materials.clear()
+    for k in used:
+        o.data.materials.append(names[k])
+    o.data.polygons.foreach_set("material_index", which)
+
+
+def copy(o, name, under):
+    c = bpy.data.objects.new(name, o.data.copy())
+    bpy.context.scene.collection.objects.link(c)
+    c.matrix_world = o.matrix_world.copy()
+    c.parent = under
+    c.matrix_parent_inverse = under.matrix_world.inverted()
+    return c
+
+
+def fewer(o, ratio):
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0005)
+    bm.to_mesh(o.data)
+    bm.free()
+    cut = o.modifiers.new("fewer", "DECIMATE")
+    cut.ratio = ratio
+    cut.use_collapse_triangulate = True
+    done = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    o.modifiers.clear()
+    done.validate()
+    o.data = done
+
+
+def count(o):
+    return sum(len(p.vertices) - 2 for p in o.data.polygons)
+
+
+assert len(hull_o.data.polygons) == len(hull.f), "Blender dropped faces of the hull: SMALL no longer fits"
+small = {f for a, b in SMALL for f in range(a, b)}
+inside_o = copy(hull_o, "Ship_Inside", root)
+only(inside_o, small)
+only(hull_o, set(range(len(hull_o.data.polygons))) - small)
+# In place of the boards, under them.
+planks = Part("Ship_Planks", under=root)
+planks.grid([[Vector((s * (lining(y, 0).x - 0.01), y, FLOOR + 0.003)) for s in (-1, 1)] for y in inside], lambda i, j: (j * 1.0, i * 0.5), "Petrel_Wood", flip=True)
+planks_o = planks.make()
+shades = planks_o.data.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
+shades.data.foreach_set("color", [1.0, 1.0, 1.0, 0.45] * len(planks_o.data.vertices))
+planks_o.data.color_attributes.active_color = shades
+bpy.context.view_layer.update()
+# What throws her shadow: her shape, a finger smaller, or it would lie on her own skin.
+shade_o = copy(hull_o, "Ship_Shade", root)
+names = [m.name for m in shade_o.data.materials]
+only(shade_o, [p.index for p in shade_o.data.polygons if names[p.material_index] in ("Petrel_Hull", "Petrel_Cream", "Petrel_Ink", "Petrel_Leather", "Petrel_Lining")])
+shade_o.data.materials.clear()
+shade_o.data.materials.append(mats["Petrel_Hull"])
+fewer(shade_o, 0.22)
+for v, n in [(v, v.normal.copy()) for v in shade_o.data.vertices]:
+    v.co -= n * 0.012
+for o, ratio in ((hull_o, 0.25), *((p, 0.25) for p in pods), *((leg, 0.25) for leg in legs), (hood_o, 0.3), (screen_o, 0.3)):
+    plain = copy(o, "Ship_Plain_" + o.name.removeprefix("Ship_"), o)
+    fewer(plain, ratio)
+    print(f"  {o.name}: {count(o)} near, {count(plain)} afar")
+print(f"  inside {count(inside_o)}, shade {count(shade_o)}")
 
 OUT.parent.mkdir(parents=True, exist_ok=True)
 bpy.ops.object.select_all(action="SELECT")
