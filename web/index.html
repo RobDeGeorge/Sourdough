@@ -52,6 +52,7 @@
       position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); display: none; z-index: 24;
       color: var(--pearl); font-size: 13px; text-shadow: 0 1px 4px #000; pointer-events: none;
     }
+    body.console-open #hands-hint { visibility: hidden; }
     #hands-hint b { color: var(--gold); }
     .keycap {
       display: inline-block; padding: 1px 7px; border-radius: 0;
@@ -592,6 +593,7 @@
       air: (e) => sound.air(e),
       sound: (e) => sound.play(e),
       clock: (e) => onClock(e),
+      things: (e) => { things = e.names; },
       arriving: (e) => arriveAt(e.area),
       ready: (e) => { tellEase(); enterArea(e); },
       failed: (e) => showFailure(e.message),
@@ -690,13 +692,20 @@
       try { return JSON.parse(localStorage.getItem('mindtide_time') || '{}'); }
       catch (_) { return {}; }
     })();
-    if (typeof time.minutes === 'number') optDay.value = String(time.minutes);
-    if (!optDay.value) optDay.value = '48';
+    // The console can ask for lengths that are not in the list.
+    function showDay(minutes) {
+      const value = String(minutes);
+      if (![...optDay.options].some((o) => o.value === value)) optDay.add(new Option(`${value} minutes`, value));
+      optDay.value = value;
+    }
+    showDay(time.minutes >= 0 && time.minutes <= 1440 ? time.minutes : 48);
+    // How long a day was before time was stopped.
+    let running = parseFloat(optDay.value) || (time.running > 0 ? time.running : 48);
     let hour = askedHour >= 0 ? askedHour % 24 : typeof time.hour === 'number' ? time.hour : 19;
     // Midnights since the first dusk; the moons are elsewhere every night.
     const askedDay = parseInt(asked.get('day'), 10);
     let day = askedDay >= 0 ? askedDay : !(askedHour >= 0) && Number.isInteger(time.day) ? time.day : hour < 12 ? 1 : 0;
-    let heading = null, holdingSlider = false;
+    let heading = null, askedAt = 0, holdingSlider = false;
     function showHour() {
       const quarter = Math.floor(hour * 4) / 4;
       document.getElementById('val-hour').textContent =
@@ -705,22 +714,24 @@
       if (pauseOverlay.style.display === 'flex') { drawBars(); drawSky(quarter); }
     }
     function keepTime() {
-      try { localStorage.setItem('mindtide_time', JSON.stringify({ hour, day, minutes: parseFloat(optDay.value) })); } catch (_) {}
+      try { localStorage.setItem('mindtide_time', JSON.stringify({ hour, day, minutes: parseFloat(optDay.value), running })); } catch (_) {}
     }
     function goToHour(h) {
       heading = ((h % 24) + 24) % 24;
+      askedAt = performance.now();
       sendCmd({ type: 'clock', hour: heading });
     }
     function onClock(e) {
       hour = e.hour;
       day = e.day;
-      if (heading !== null && Math.abs(hour - heading) < 0.05) heading = null;
+      // There, or long enough ago: when days are short the hour runs on past it.
+      if (heading !== null && (Math.abs(((hour - heading + 36) % 24) - 12) < 0.05 || performance.now() - askedAt > 3000)) heading = null;
       showHour();
       keepTime();
     }
     optHour.addEventListener('input', () => { holdingSlider = true; goToHour(parseFloat(optHour.value)); });
     optHour.addEventListener('change', () => { holdingSlider = false; });
-    optDay.addEventListener('change', () => { sendCmd({ type: 'clock', minutes: parseFloat(optDay.value) }); keepTime(); });
+    optDay.addEventListener('change', () => { running = parseFloat(optDay.value) || running; sendCmd({ type: 'clock', minutes: parseFloat(optDay.value) }); keepTime(); });
     document.addEventListener('keydown', (e) => {
       if (modalOpen || (e.code !== 'BracketLeft' && e.code !== 'BracketRight')) return;
       goToHour((heading ?? hour) + (e.code === 'BracketRight' ? 1 : -1));
@@ -729,13 +740,12 @@
     sendCmd({ type: 'clock', hour, day, minutes: parseFloat(optDay.value) });
 
     function setDay(minutes) {
-      const value = String(minutes);
-      if (![...optDay.options].some((o) => o.value === value)) optDay.add(new Option(`${value} minutes`, value));
-      optDay.value = value;
+      showDay(minutes);
       optDay.dispatchEvent(new Event('change'));
     }
 
-    const setting = (input) => [() => parseFloat(input.value), (n) => { input.step = 'any'; input.value = n; applySettings(); }];
+    const setting = (input) => [() => parseFloat(input.value), (n) => { input.value = n; applySettings(); }];
+    let things = []; // what there is here to bring
     const terminal = makeConsole({
       send: sendCmd,
       close: closeConsole,
@@ -746,6 +756,8 @@
       goToNight: (n) => sendCmd({ type: 'clock', day: n - (hour >= 12 ? 1 : 0) }),
       day: () => parseFloat(optDay.value),
       setDay,
+      usualDay: () => running,
+      things: () => things,
       places: () => loreData?.places ?? {},
       areas: () => areas,
       note: (text) => notes.quick(text),

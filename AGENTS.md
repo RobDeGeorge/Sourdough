@@ -189,6 +189,7 @@ the world looks wrong: look at `target/shots/`.
 - Sounds were shaped by comparing pictures of them with real recordings. Nobody has judged them by ear yet.
 - 16 lamps to an area: `MAX_LAMPS` in `air.rs`.
 - x runs north, z runs east, y is height: the sun comes up at +z and the sea is at -z. A view in `tests/views/` can say `"stand": [x, z]` to be put on the ground there.
+- A loose thing's `home` is where it first came to lie, not where Blender hung it: `settle` in `loose.rs`. A leg in `tests/routes/` can `ask` what the console asks, and check what the game `says`.
 - Changed where you can walk? Add or update a leg in `tests/routes/`.
 - `blender/areas/<id>.blend` is the master for an area. Edit it by hand, then
   `scripts/mt export <id>`. Never edit `layout.json` or `scene.glb`.

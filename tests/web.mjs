@@ -215,6 +215,16 @@ try {
   await run(`document.getElementById('console').style.opacity = 0`);
   await picture('12-brought');
   await run(`document.getElementById('console').style.opacity = 1`);
+  check('bring knows colours', (await type('bring Amber')) === 'Here is an amber float.');
+  check('and what is not here', (await type('bring piano')).startsWith('I can bring: crate, barrel'));
+  await type('day 1');
+  await type('time noon');
+  await sleep(5000);
+  const quickly = await type('time');
+  check('the clock keeps up with a short day', quickly !== 'It is 12:00.', quickly);
+  await type('time STOP');
+  check('time go remembers the day', (await type('time go')) === 'A day lasts one minute.');
+  await type('day 48');
   const put = await type('tidy');
   check('tidy finds what was brought', parseInt(/^Put (\d+) things/.exec(put)?.[1] ?? 0, 10) >= 3, put);
 
@@ -225,8 +235,12 @@ try {
   await type('spawn');
   await type('speed 2');
   const quick = (await seen('hud')).pos;
+  // A click in the log, and Esc still belongs to the console.
+  await run(`document.getElementById('console-line').blur()`);
   // Letters typed there must not move the player.
+  await key('KeyW', 60);
   await send('Input.insertText', { text: 'www' });
+  await run(`document.getElementById('console-line').blur()`);
   await key('Escape', 60);
   await sleep(900);
   check('Esc closes it and gives the mouse back', !(await consoleShown()) && await run(`document.pointerLockElement?.id === 'mindtide-canvas'`));

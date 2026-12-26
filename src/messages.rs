@@ -97,6 +97,8 @@ pub enum ToUi {
     /// The hour, 0 to 24. Sent twice a second.
     Clock { hour: f32, day: i32 },
     Bookmark { pos: [f32; 3], target: [f32; 3] },
+    /// What the console can bring here. Sent on arriving.
+    Things { names: Vec<&'static str> },
     /// What came of something asked in the console.
     Answer { text: String, ok: bool },
 }
