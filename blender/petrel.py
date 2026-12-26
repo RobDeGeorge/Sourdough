@@ -264,14 +264,14 @@ class Part:
         def uv(i, j):
             p = flat(rows[i][j % 12])
             if self.grain:
-                return (p.y / 1.4 + self.grain[0], (p.x + p.z) / scale + self.grain[1])
+                return (p.y / 1.1 + self.grain[0], (p.x + p.z) / 0.27 + self.grain[1])
             return ((p.x + p.y) / scale, p.z / scale)
         self.grid(rows, uv, mat, closed=True, flip=True)
         for r, n in ((rows[0], -1), (rows[-1], 1)):
             pts = r if n > 0 else r[::-1]
             first = len(self.v)
             self.v += [tuple(p) for p in pts]
-            self.face(list(range(first, first + 12)), [(flat(p).y / 1.4 + self.grain[0], flat(p).x / scale + self.grain[1]) if self.grain
+            self.face(list(range(first, first + 12)), [(flat(p).y / 1.1 + self.grain[0], flat(p).x / 0.27 + self.grain[1]) if self.grain
                                                        else (flat(p).x / scale, flat(p).y / scale) for p in pts], mat, True)
 
     def plate(self, middle, right, up, name):
@@ -859,7 +859,14 @@ screen_o = screen.make()
 at = Vector((0, 0.8, 1.3))
 hood = Part("Ship_Hood", at, root)
 glaze(hood, AFT, SPLIT - 0.02, ((AFT, 0.018), (0.62, 0.013), (1.10, 0.013), (SPLIT - 0.02, 0.020)), at)
-hood.tube([dome(1.44, math.radians(78)) - at - Vector((0, 0, 0.05)), dome(1.44, math.radians(102)) - at - Vector((0, 0, 0.05))], 0.010, "Petrel_Brass", 6)
+# The handle to slide her hood by: a bent brass bar on two feet, screwed to the hoop.
+BAR = [dome(1.485, math.radians(a)) - at - Vector((0, 0, d)) for a, d in ((78, 0.016), (78.6, 0.050), (81, 0.062), (90, 0.066), (99, 0.062), (101.4, 0.050), (102, 0.016))]
+hood.tube(BAR, [0.010, 0.009, 0.009, 0.010, 0.009, 0.009, 0.010], "Petrel_Brass", 8)
+for a in (78, 102):
+    foot = dome(1.485, math.radians(a)) - at - Vector((0, 0, 0.020))
+    hood.slab(foot, (0.062, 0.030, 0.008), "Petrel_Brass", 0.003)
+    for dx in (-0.021, 0.021):
+        hood.tube([foot + Vector((dx, 0, -0.003)), foot + Vector((dx, 0, -0.008))], 0.0055, "Petrel_Steel", 6)
 hood_o = hood.make()
 
 # --- engines ------------------------------------------------------------------
