@@ -280,7 +280,14 @@ fn stand(
         };
         let least = lot.square.least();
         let offset = (least - over.least()).as_vec2();
-        let here = strewn(&area.def.strewn, least, lot.square.wide, |p| points.spot(p + offset, over.wide as f32, plan.patch));
+        let here = strewn(&area.def.strewn, least, lot.square.wide, |p| {
+            let mut spot = points.spot(p + offset, over.wide as f32, plan.patch);
+            // A step off the edge, or a crown would hang into what stands there.
+            if area.def.own_ground.is_some_and(|half| (least.as_vec2() + p).abs().max_element() < half + 1.0) {
+                spot.high = f32::MIN;
+            }
+            spot
+        });
         let mut made = Made::default();
         let corner = origin.here(least);
         let corner = Vec3::new(corner.x, 0.0, corner.y);

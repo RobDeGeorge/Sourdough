@@ -82,7 +82,9 @@ fn shift(
     mut things: Query<&mut Transform, (With<InArea>, Without<ChildOf>)>,
     mut tell: MessageWriter<Shifted>,
 ) {
-    if !area.def.tiles {
+    // What is set into the land counts its places from the middle. It can only
+    // move once such a scene comes and goes with the player.
+    if !area.def.tiles || area.def.own_ground.is_some() {
         return;
     }
     let Ok((mut motion, mut body)) = player.single_mut() else { return };

@@ -127,6 +127,31 @@ impl Square {
     }
 }
 
+/// Ground that the scene brings itself, in the middle of the land, seen from one
+/// square. The land leaves it out, and dips under its edge so that no crack shows.
+#[derive(Clone, Copy, Default)]
+struct Own {
+    half: f32,
+    /// The middle of the square, in the world.
+    from: Vec2,
+}
+
+impl Own {
+    fn seen_from(area: &CurrentArea, s: Square) -> Own {
+        Own { half: area.def.own_ground.unwrap_or(0.0), from: s.least().as_vec2() + s.wide as f32 * 0.5 }
+    }
+
+    /// How far inside its edge a spot is; `x` and `z` from the middle of the square.
+    fn inside(&self, x: f32, z: f32) -> f32 {
+        self.half - (self.from + Vec2::new(x, z)).abs().max_element()
+    }
+
+    /// How far to lower the land there, where its points are `step` apart.
+    fn dip(&self, x: f32, z: f32, step: f32) -> f32 {
+        if self.half > 0.0 && self.inside(x, z) > 0.01 { 0.6 + step * 0.5 } else { 0.0 }
+    }
+}
+
 /// Points of one square, read out of a file.
 pub(super) struct Points<'a> {
     raw: &'a [u8],
@@ -413,14 +438,17 @@ fn draw(
     let mut changed = false;
     for s in missing {
         let Some(points) = land.points(plan, &raws, s) else { continue };
-        let mesh = ground(&points, plan.patch, s.wide as f32);
+        let own = Own::seen_from(&area, s);
         let part = commands
-            .spawn((InArea, Name::new("Tile"), Mesh3d(meshes.add(mesh)), MeshMaterial3d(land.paint.clone()), Transform::from_translation(s.middle(*origin)), Visibility::Hidden))
+            .spawn((InArea, Name::new("Tile"), Transform::from_translation(s.middle(*origin)), Visibility::Hidden))
             .id();
+        if let Some(mesh) = ground(&points, plan.patch, s.wide as f32, own) {
+            commands.entity(part).insert((Mesh3d(meshes.add(mesh)), MeshMaterial3d(land.paint.clone())));
+        }
         if s.wide > SMALLEST * 2 {
             commands.entity(part).insert(NotShadowCaster);
         }
-        if let Some(mut water) = area.def.water_level_y.and_then(|level| water(&points, plan.patch, s.wide as f32, level)) {
+        if let Some(mut water) = area.def.water_level_y.and_then(|level| water(&points, plan.patch, s.wide as f32, level, own)) {
             surf.teach(&mut water, false, frame(s.least()) + s.wide as f32 * 0.5);
             commands.entity(part).with_child((Mesh3d(meshes.add(water)), MeshMaterial3d(sea.0.clone()), NotShadowCaster));
         }
@@ -473,7 +501,7 @@ fn set_down(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>,
         };
         let part = commands
             .spawn((InArea, Heights, Name::new("Ground"), Transform::from_translation(s.middle(*origin)), Visibility::default()))
-            .with_child((RigidBody::Static, solid(&points, plan.patch, s.wide as f32), Transform::default()))
+            .with_child((RigidBody::Static, solid(&points, plan.patch, s.wide as f32, Own::seen_from(&area, *s)), Transform::default()))
             .id();
         land.solid.insert(*s, part);
         // One a frame, but all of them before anybody arrives.
@@ -532,7 +560,7 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, ar
         while !meadow.done {
             if meadow.beds_done < across * across {
                 let k = meadow.beds_done;
-                let bed = bed(&points, plan.patch, s, (k % across, k / across), plan.patch / across);
+                let bed = bed(&points, plan.patch, s, (k % across, k / across), plan.patch / across, Own::seen_from(&area, s));
                 // Every plant in the world has a number of its own.
                 let first = (s.x as usize).wrapping_mul(0x9E37_79B1) ^ (s.y as usize).wrapping_mul(0x85EB_CA77) ^ (k * 0x1_0001);
                 let _watch = super::survey::watch("one bed");
@@ -563,14 +591,16 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, ar
 }
 
 /// A piece of ground for grass to grow on, where it stands in the world; none if it is bare.
-fn bed(points: &Points, patch: usize, s: Square, which: (usize, usize), steps: usize) -> Option<Mesh> {
+fn bed(points: &Points, patch: usize, s: Square, which: (usize, usize), steps: usize, own: Own) -> Option<Mesh> {
     let step = s.wide as f32 / patch as f32;
     let corner = frame(s.least());
     let (mut at, mut up, mut cover, mut inside) = (vec![], vec![], vec![], vec![]);
     for j in 0..=steps {
         for i in 0..=steps {
             let (i, j) = (which.0 * steps + i, which.1 * steps + j);
-            let c = points.cover(i, j);
+            let half = s.wide as f32 * 0.5;
+            let taken = own.half > 0.0 && own.inside(i as f32 * step - half, half - j as f32 * step) > -0.01;
+            let c = if taken { [1.0, 0.0, 0.0, 1.0] } else { points.cover(i, j) };
             at.push([corner.x + i as f32 * step, points.height(i, j), corner.y + s.wide as f32 - j as f32 * step]);
             up.push(points.up(i, j).to_array());
             // Metres inside the turf, as near as the paint tells.
@@ -596,9 +626,11 @@ fn bed(points: &Points, patch: usize, s: Square, which: (usize, usize), steps: u
     )
 }
 
-fn solid(points: &Points, steps: usize, wide: f32) -> Collider {
+fn solid(points: &Points, steps: usize, wide: f32, own: Own) -> Collider {
     // By x, then by z.
-    let heights = (0..=steps).map(|i| (0..=steps).map(|k| points.height(i, steps - k)).collect()).collect();
+    let step = wide / steps as f32;
+    let place = |k: usize| k as f32 * step - wide * 0.5;
+    let heights = (0..=steps).map(|i| (0..=steps).map(|k| points.height(i, steps - k) - own.dip(place(i), place(k), step)).collect()).collect();
     Collider::heightfield(heights, Vec3::new(wide, 1.0, wide))
 }
 
@@ -641,7 +673,7 @@ fn open_sea(size: i32, level: f32) -> Mesh {
 
 /// The sea over a patch, where there is any. It knows what `sea_mesh` in
 /// blender/make_land.py tells it: how deep it is, and how far the shore.
-fn water(points: &Points, steps: usize, wide: f32, level: f32) -> Option<Mesh> {
+fn water(points: &Points, steps: usize, wide: f32, level: f32, own: Own) -> Option<Mesh> {
     let side = steps + 1;
     let step = wide / steps as f32;
     let (mut at, mut known, mut wet) = (Vec::with_capacity(side * side), Vec::with_capacity(side * side), vec![false; side * side]);
@@ -659,7 +691,8 @@ fn water(points: &Points, steps: usize, wide: f32, level: f32) -> Option<Mesh> {
     for j in 0..steps {
         for i in 0..steps {
             let [a, b, c, d] = [j * side + i, j * side + i + 1, (j + 1) * side + i + 1, (j + 1) * side + i];
-            if wet[a] || wet[b] || wet[c] || wet[d] {
+            let taken = own.half > 0.0 && [a, b, c, d].iter().all(|&v| own.inside(at[v][0], at[v][2]) > -0.01);
+            if !taken && (wet[a] || wet[b] || wet[c] || wet[d]) {
                 faces.extend([a, b, c, a, c, d].map(|v| v as u16));
             }
         }
@@ -679,14 +712,16 @@ fn water(points: &Points, steps: usize, wide: f32, level: f32) -> Option<Mesh> {
 
 /// A patch of ground round its own middle, with a skirt that hides the crack
 /// where it meets one with fewer points.
-fn ground(points: &Points, steps: usize, wide: f32) -> Mesh {
+/// None where the scene has all of it.
+fn ground(points: &Points, steps: usize, wide: f32, own: Own) -> Option<Mesh> {
     let side = steps + 1;
     let step = wide / steps as f32;
     let many = side * side + 4 * side;
     let (mut at, mut up, mut cover) = (Vec::with_capacity(many), Vec::with_capacity(many), Vec::with_capacity(many));
     for j in 0..side {
         for i in 0..side {
-            at.push([i as f32 * step - wide * 0.5, points.height(i, j), wide * 0.5 - j as f32 * step]);
+            let (x, z) = (i as f32 * step - wide * 0.5, wide * 0.5 - j as f32 * step);
+            at.push([x, points.height(i, j) - own.dip(x, z, step), z]);
             up.push(points.up(i, j).to_array());
             cover.push(points.cover(i, j));
         }
@@ -696,6 +731,9 @@ fn ground(points: &Points, steps: usize, wide: f32) -> Mesh {
     for j in 0..steps {
         for i in 0..steps {
             let [a, b, c, d] = [p(i, j), p(i + 1, j), p(i + 1, j + 1), p(i, j + 1)];
+            if [a, b, c, d].iter().all(|&v| own.dip(at[v as usize][0], at[v as usize][2], step) > 0.0) {
+                continue;
+            }
             // Along the flatter diagonal, as in blender/make_land.py: ridges stay crisp.
             let h = |v: u32| at[v as usize][1];
             if (h(a) - h(c)).abs() > (h(b) - h(d)).abs() {
@@ -704,6 +742,9 @@ fn ground(points: &Points, steps: usize, wide: f32) -> Mesh {
                 faces.extend([a, b, c, a, c, d]);
             }
         }
+    }
+    if faces.is_empty() {
+        return None;
     }
     let deep = 0.3 + step * 1.5;
     let rims: [Vec<u32>; 4] = [
@@ -726,11 +767,12 @@ fn ground(points: &Points, steps: usize, wide: f32) -> Mesh {
         }
     }
     let faces = Indices::U16(faces.into_iter().map(|v| v as u16).collect());
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+    let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, up)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, cover)
-        .with_inserted_indices(faces)
+        .with_inserted_indices(faces);
+    Some(mesh)
 }
 
 #[cfg(test)]
@@ -760,8 +802,8 @@ mod tests {
     #[test]
     fn you_stand_on_what_you_see() {
         let raw = file();
-        let shape = solid(&points(&raw), STEPS, 8.0);
-        let mesh = ground(&points(&raw), STEPS, 8.0);
+        let shape = solid(&points(&raw), STEPS, 8.0, Own::default());
+        let mesh = ground(&points(&raw), STEPS, 8.0, Own::default()).unwrap();
         for p in mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().iter().take(25) {
             let from = Vec3::new(p[0] * 0.99, 100.0, p[2] * 0.99);
             let (far, _) = shape.cast_ray(Vec3::ZERO, Quat::IDENTITY, from, Vec3::NEG_Y, 200.0, true).expect("ground");
@@ -783,13 +825,37 @@ mod tests {
     #[test]
     fn faces_look_up() {
         let raw = file();
-        let mesh = ground(&points(&raw), STEPS, 8.0);
+        let mesh = ground(&points(&raw), STEPS, 8.0, Own::default()).unwrap();
         let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().to_vec();
         let faces: Vec<usize> = mesh.indices().unwrap().iter().collect();
         for f in faces.chunks(3).take(STEPS * STEPS * 2) {
             let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(at[f[k]]));
             assert!((b - a).cross(c - a).y > 0.0);
         }
+    }
+
+    #[test]
+    fn the_land_leaves_room_for_ground_of_the_scene() {
+        let raw = file();
+        // The place ends in the middle of the square, going along x.
+        let own = Own { half: 60.0, from: Vec2::new(60.0, 0.0) };
+        let mesh = ground(&points(&raw), STEPS, 8.0, own).unwrap();
+        let shape = solid(&points(&raw), STEPS, 8.0, own);
+        let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().to_vec();
+        let whole = points(&raw);
+        for j in 0..=STEPS {
+            for i in 0..=STEPS {
+                let low = whole.height(i, j) - at[j * (STEPS + 1) + i][1];
+                assert_eq!(low > 0.5, i < 2, "point {i} {j} is {low} lower");
+            }
+        }
+        // Nothing is drawn further in than the one strip that dips under the edge.
+        let faces: Vec<usize> = mesh.indices().unwrap().iter().collect();
+        assert!(faces.chunks(3).take(STEPS * STEPS * 2).all(|f| f.iter().any(|&v| at[v][0] >= 0.0) || f.iter().any(|&v| v >= 25)));
+        let (far, _) = shape.cast_ray(Vec3::ZERO, Quat::IDENTITY, Vec3::new(-3.9, 100.0, 0.0), Vec3::NEG_Y, 200.0, true).expect("ground");
+        assert!(100.0 - far < whole.height(0, 2) - 0.5);
+        let inside = Own { half: 60.0, from: Vec2::ZERO };
+        assert!(ground(&points(&raw), STEPS, 8.0, inside).is_none());
     }
 
     #[test]
