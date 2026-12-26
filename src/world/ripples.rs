@@ -8,6 +8,7 @@ use bevy::image::{ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
+use super::origin::Shifted;
 use super::tide::Tide;
 use super::tiles::Heights;
 use super::{Drips, Splash, Spray, Stir, pseudo_rand};
@@ -165,7 +166,7 @@ pub struct RipplesPlugin;
 impl Plugin for RipplesPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(AppState::Building), fill_pool)
-            .add_systems(Update, (follow, look_again, disturb, lap, run, publish).chain().run_if(in_state(AppState::Playing)));
+            .add_systems(Update, (move_along, follow, look_again, disturb, lap, run, publish).chain().run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -198,6 +199,21 @@ fn fill_pool(mut commands: Commands, area: Res<CurrentArea>, mut images: ResMut<
         stirring: false,
         changed: false,
     });
+}
+
+/// The middle of the numbers moves by whole cells, so every wave stays where it is.
+fn cells(off: Vec3) -> IVec2 {
+    (off.xz() / CELL).round().as_ivec2()
+}
+
+fn move_along(pool: Option<ResMut<Pool>>, mut shifts: MessageReader<Shifted>) {
+    let off: Vec3 = shifts.read().map(|s| s.0).sum();
+    let Some(mut pool) = pool else { return };
+    if off != Vec3::ZERO && !pool.fresh {
+        pool.corner -= cells(off);
+        // Or the player would seem to have waded half a kilometre in one step.
+        pool.last_player -= off;
+    }
 }
 
 /// Keep the square around the player, moving it by whole cells so waves stay
@@ -302,7 +318,13 @@ const ROWS: usize = 4;
 
 /// Waves come in and break on whatever stands in them. Big rocks throw them
 /// up in spray; round a post they only slap.
-fn lap(pool: Option<ResMut<Pool>>, time: Res<Time>, space: SpatialQuery, mut known: Local<Breakers>, mut sprays: MessageWriter<Spray>) {
+fn lap(pool: Option<ResMut<Pool>>, time: Res<Time>, space: SpatialQuery, mut known: Local<Breakers>, mut sprays: MessageWriter<Spray>, mut shifts: MessageReader<Shifted>) {
+    let off: Vec3 = shifts.read().map(|s| s.0).sum();
+    if off != Vec3::ZERO {
+        known.of.0 -= cells(off);
+        let known = &mut *known;
+        known.found.iter_mut().chain(&mut known.next).for_each(|b| b.at -= off.xz());
+    }
     let Some(mut pool) = pool else { return };
     let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
     if known.done && (known.of.0 != pool.corner || (known.of.1 - pool.level).abs() > 0.03) {
@@ -521,6 +543,24 @@ mod tests {
         assert!(ring > 0.0001, "nothing reached 1.4 m out: {ring}");
         after(&mut pool, 1500);
         assert!(!pool.stirring);
+    }
+
+    #[test]
+    fn waves_stay_where_they_are_when_the_middle_moves() {
+        let off = Vec3::new(super::super::origin::STEP as f32, 0.0, -3.0 * super::super::origin::STEP as f32);
+        assert_eq!(cells(off).as_vec2() * CELL, off.xz());
+        let mut world = World::new();
+        world.init_resource::<Messages<Shifted>>();
+        let mut pool = still();
+        pool.corner = IVec2::new(2500, -300);
+        pool.last_player = Vec3::new(412.8, 0.0, -35.2);
+        let away = pool.place().xy() - pool.last_player.xz();
+        world.insert_resource(pool);
+        world.write_message(Shifted(off));
+        world.run_system_cached(move_along).unwrap();
+        let pool = world.resource::<Pool>();
+        assert_eq!(pool.last_player, Vec3::new(412.8, 0.0, -35.2) - off);
+        assert!((pool.place().xy() - pool.last_player.xz() - away).length() < 0.001);
     }
 
     #[test]
