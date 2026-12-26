@@ -52,7 +52,8 @@ scripts/mt <command>
   check     test, walk, web, webtest and the tour, on a copy of your last commit: do this
             before deploying, and go on working meanwhile. If only web/ has changed since
             what is live, just web and webtest; check full does it all
-  quick     builds, unit tests and the walks your change can touch, in your folder: first of all
+  quick     builds, and unit tests, in your folder: first of all. quick walks: also the walks
+            your change can touch, which wait for a turn
   batch     one full check for two to five finished branches, each of which passed quick:
             scripts/mt batch <branch> <branch> ... --as <your-name>
   review    what waits for a second pair of eyes; then, for work that is not yours:
@@ -384,7 +385,7 @@ t_check() {
     echo "checking $(git log -1 --format='%h %s'); this folder is free to work in"
     # The tools too are copied, or changing one meanwhile would break the check.
     local tools; tools=$(mktemp -d "${TMPDIR:-/tmp}/mt-tools-XXXXXX")
-    cp -a scripts "$tools/"
+    cp -a "$TOOLS/scripts" "$tools/"
     MT_HERE=$PWD exec "$tools/scripts/mt" check "$@"
   fi
   alone check "$@"
@@ -449,8 +450,9 @@ t_check-here() {
   echo "ALL CHECKS PASSED"
 }
 
-# Before a branch may join a batch: does it build, do the unit tests pass, and
-# the walks it can have changed? In the agent's own folder, a few minutes.
+# Before a branch may join a batch: does it build, and do the unit tests pass? In the
+# agent's own folder, with no turn to wait for. `quick walks` adds the walks it can have changed;
+# they still wait for a turn, and the batch walks everything anyway and finds who is at fault.
 QUICK=$WORK/.quick
 t_quick() {
   [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "commit your work first"; exit 1; }
@@ -468,16 +470,17 @@ t_quick() {
     esac
   done < <(git diff --name-only "main...HEAD")
   t_test
+  if [ "${1:-}" != walks ]; then all="" routes=(); fi
   if [ -n "$all" ]; then routes=(tests/routes/*.json); fi
   if [ ${#routes[@]} -gt 0 ]; then
     mapfile -t routes < <(printf '%s\n' "${routes[@]}" | sort -u)
     echo "walks: ${routes[*]}"
     MT_HERE=$PWD turn walk "${routes[@]}"
-  else echo "nothing here can change a walk"; fi
+  elif [ "${1:-}" = walks ]; then echo "nothing here can change a walk"; fi
   [ "$(vouched)" = "$key" ] && [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "FAIL  the folder changed meanwhile: once more"; exit 1; }
   mkdir -p "$QUICK"; date '+%F %T' >"$QUICK/$key"
   find "$QUICK" -type f -mtime +7 -delete
-  echo "QUICK CHECK PASSED. It has not been in a browser and nobody has measured it"
+  echo "QUICK CHECK PASSED: it builds and the unit tests pass${routes[*]:+, and those walks}. No browser has seen it and nobody has measured it"
 }
 # A turn for tests, for one command, without giving up what comes after it.
 turn() {
@@ -505,7 +508,7 @@ t_batch() {
     export MT_MEMBERS=${members%$'\n'}
     assemble "$MT_MEMBERS" >/dev/null # a clash is better known now than when the turn comes
     local tools; tools=$(mktemp -d "$TMPDIR/mt-tools-XXXXXX")
-    cp -a scripts "$tools/"
+    cp -a "$TOOLS/scripts" "$tools/"
     MT_HERE=$PWD exec "$tools/scripts/mt" batch
   fi
   alone batch
