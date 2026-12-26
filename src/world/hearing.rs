@@ -22,7 +22,7 @@ use crate::state::AppState;
 const SQUARE: f32 = 0.8;
 const STRIDE: f32 = 0.78;
 /// Reports of the air a second.
-const AIR_RATE: f32 = 10.0;
+const AIR_RATE: f32 = 20.0;
 
 /// What the ground is made of, coarsely, and where the tide line runs.
 #[derive(Resource, Default)]
@@ -76,11 +76,11 @@ fn survey(
     }
 }
 
-/// How loud something is here, and which ear it is nearer: -1 left, 1 right.
-pub(super) fn heard(ear: &Transform, at: Vec3, reach: f32) -> (f32, f32) {
+/// How loud something is here, and which way it lies.
+pub(super) fn heard(ear: &Transform, at: Vec3, reach: f32) -> (f32, [f32; 3]) {
     let off = at - ear.translation;
     let far = off.length();
-    (1.0 / (1.0 + (far / reach).powi(2)), off.normalize_or_zero().dot(*ear.right()) * (far / 2.0).min(1.0))
+    (1.0 / (1.0 + (far / reach).powi(2)), off.normalize_or(Vec3::NEG_Y).to_array())
 }
 
 fn air(
@@ -98,15 +98,15 @@ fn air(
     }
     *wait = 1.0 / AIR_RATE;
     // Surf comes from the whole shore at once; the near part leads.
-    let (mut sum, mut lean, mut sea) = (0.0, 0.0, 0.0f32);
+    let (mut sum, mut lean, mut sea) = (0.0, Vec3::ZERO, 0.0f32);
     for at in &map.shore {
-        let (gain, pan) = heard(&ear, *at, 9.0);
+        let (gain, way) = heard(&ear, *at, 9.0);
         sum += gain;
-        lean += gain * pan;
+        lean += gain * Vec3::from(way);
         sea = sea.max(gain);
     }
     let fires = area.layout.lights.iter().filter(|l| l.embers > 0);
-    let (fire, fire_pan) = fires
+    let (fire, fire_way) = fires
         .map(|l| heard(&ear, l.pos.into(), 3.2))
         .max_by(|a, b| a.0.total_cmp(&b.0))
         .unwrap_or_default();
@@ -125,10 +125,13 @@ fn air(
     let crickets = crickets * now.map_or(1.0, |n| 0.12 + 0.88 * n.dark());
     ui.write(ToUi::Air {
         crickets,
+        facing: ear.forward().to_array(),
         sea,
-        sea_pan: lean / sum.max(1e-6),
+        sea_way: lean.normalize_or(Vec3::NEG_Z).to_array(),
+        // Short when it pulls every way at once.
+        sea_wide: 1.0 - (lean / sum.max(1e-6)).length().min(1.0),
         fire,
-        fire_pan,
+        fire_way,
         wind: wind_at(here, time.elapsed_secs_wrapped()).xz().length() * 0.5 + (here.y * 0.02).clamp(0.0, 0.6),
         grass: map.amounts.get(&square).map_or(0.0, |c| c.y),
     });
@@ -140,6 +143,7 @@ fn footsteps(
     tide: Res<Tide>,
     space: SpatialQuery,
     player: Query<(Entity, &Motion), With<Player>>,
+    ear: Single<&Transform, With<PlayerCamera>>,
     parents: Query<&ChildOf>,
     names: Query<&Name>,
     mut last: Local<Vec3>,
@@ -190,7 +194,8 @@ fn footsteps(
         "step_stone"
     };
     let gain = if landed { 1.0 } else { (0.35 + pace * 0.06).min(0.9) };
-    ui.write(ToUi::Sound { what, gain, pan: if *left { -0.12 } else { 0.12 } });
+    let side = *ear.right() * if *left { -0.15 } else { 0.15 };
+    ui.write(ToUi::Sound { what, gain, way: (side - Vec3::Y).to_array() });
 }
 
 fn splashes(
@@ -199,8 +204,8 @@ fn splashes(
     mut ui: MessageWriter<ToUi>,
 ) {
     for hit in splashes.read() {
-        let (gain, pan) = heard(&ear, hit.at, 9.0);
-        ui.write(ToUi::Sound { what: "splash", gain: gain * hit.strength.min(2.0), pan });
+        let (gain, way) = heard(&ear, hit.at, 9.0);
+        ui.write(ToUi::Sound { what: "splash", gain: gain * hit.strength.min(2.0), way });
     }
 }
 
@@ -226,12 +231,12 @@ fn knocks(
         if jolt < 1.3 || vel.length() > old.length() || at.translation.y < sea {
             continue;
         }
-        let (gain, pan) = heard(&ear, at.translation, 7.0);
+        let (gain, way) = heard(&ear, at.translation, 7.0);
         let what = match (wooden, mass.value()) {
             (true, m) if m > 14.0 => "knock_heavy",
             (true, _) => "knock_light",
             _ => "knock_stone",
         };
-        ui.write(ToUi::Sound { what, gain: gain * (jolt * 0.16).min(1.0), pan });
+        ui.write(ToUi::Sound { what, gain: gain * (jolt * 0.16).min(1.0), way });
     }
 }

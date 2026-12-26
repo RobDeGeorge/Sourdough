@@ -34,7 +34,7 @@ Only meshes in the `World` collection are exported. Tags are custom properties
 | `hull` | a smooth shell around it: boulders, barrels |
 | `loose` | falls, rolls, floats, can be pushed and carried; see `things.md` |
 | `boat` | rides the swell, and can be rowed |
-| `trunk` | only a post is solid, sized by `trunk_radius` and `trunk_height`: trees |
+| `trunk` | a tree: its bark is solid as it looks, up to 2.4 m, and its needles are not. With a `trunk_height` under 2.5 only an upright post is, sized by `trunk_radius` and `trunk_height`: people |
 
 `ground = true` on the terrain sets the edges of the area.
 

@@ -55,7 +55,7 @@ fn make_solid(
     }
     let mut solid = 0;
     let mut loose: HashMap<Entity, Vec<(Entity, Collider, Aabb3)>> = default();
-    let mut trunks = bevy::platform::collections::HashSet::new();
+    let mut trunks: HashMap<Entity, (Entity, f32)> = default();
     for part in children.iter_descendants(ready.entity) {
         let Some(mesh) = parts.get(part).ok().and_then(|m| meshes.get(&m.0)) else {
             continue;
@@ -64,8 +64,12 @@ fn make_solid(
         let Ok(object) = parents.get(part).map(|p| p.get()) else { continue };
         let name = names.get(object).map_or("", |n| n.as_str());
         let shape = area.layout.solids.get(name).copied();
-        // One trunk per object, however many materials it is split into.
-        if matches!(shape, Some(SolidDef::Trunk { .. })) && !trunks.insert(object) {
+        // A tree is split into bark and needles: the trunk is whichever stands on the ground.
+        if matches!(shape, Some(SolidDef::Trunk { .. })) {
+            let foot = Aabb3::of(mesh).min.y;
+            if trunks.get(&object).is_none_or(|(_, lowest)| foot < *lowest) {
+                trunks.insert(object, (part, foot));
+            }
             continue;
         }
         if let Some(collider) = collision::collider(shape, mesh) {
@@ -73,6 +77,13 @@ fn make_solid(
                 loose.entry(object).or_default().push((part, collider, Aabb3::of(mesh)));
                 continue;
             }
+            commands.entity(part).insert((RigidBody::Static, collider));
+            solid += 1;
+        }
+    }
+    for (object, (part, _)) in trunks {
+        let shape = names.get(object).ok().and_then(|n| area.layout.solids.get(n.as_str())).copied();
+        if let Some(collider) = parts.get(part).ok().and_then(|m| meshes.get(&m.0)).and_then(|m| collision::collider(shape, m)) {
             commands.entity(part).insert((RigidBody::Static, collider));
             solid += 1;
         }

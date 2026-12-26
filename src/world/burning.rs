@@ -94,8 +94,8 @@ fn catch(
         let fuel = (mass.0 / 3.0).clamp(0.45, 1.3);
         commands.entity(thing).insert(Burning { age: 0.0, life: 12.0 + 14.0 * fuel, fuel, looks, gone: false });
         bursts.write(Burst { at: heart + Vec3::Y * 0.3, sparks: (30.0 * fuel) as u32 });
-        let (gain, pan) = heard(&ear, heart, 8.0);
-        ui.write(ToUi::Sound { what: "flare", gain, pan });
+        let (gain, way) = heard(&ear, heart, 8.0);
+        ui.write(ToUi::Sound { what: "flare", gain, way });
     }
 }
 

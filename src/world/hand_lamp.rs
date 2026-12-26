@@ -181,8 +181,8 @@ fn soak_and_catch(
         if let Some(mut glass) = lamp.glass.as_ref().and_then(|g| painted.get_mut(g)) {
             glass.base.emissive = if lit { lamp.glow } else { LinearRgba::BLACK };
         }
-        let (gain, pan) = heard(&ear, wick, 6.0);
-        ui.write(ToUi::Sound { what: if lit { "catch" } else { "hiss" }, gain, pan });
+        let (gain, way) = heard(&ear, wick, 6.0);
+        ui.write(ToUi::Sound { what: if lit { "catch" } else { "hiss" }, gain, way });
     }
 }
 

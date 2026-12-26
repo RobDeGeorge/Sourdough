@@ -44,13 +44,35 @@ function loop(buf, rate = 1) {
   return s;
 }
 
+// Where a sound comes from: `way` points to it in the world, and the listener
+// turns (`face`), so it stays put when you look round. How loud it is from here
+// is the game's business, so distance does nothing.
+function place(way, c = ctx) {
+  const p = new PannerNode(c, { panningModel: 'HRTF', distanceModel: 'linear', rolloffFactor: 0 });
+  point(p, way, 0);
+  return p;
+}
+
+function point(p, [x, y, z], soon = 0.05) {
+  for (const [axis, v] of [[p.positionX, x], [p.positionY, y], [p.positionZ, z]]) soon ? axis.setTargetAtTime(v, ctx.currentTime, soon) : (axis.value = v);
+}
+
+function face([x, y, z], c = ctx, soon = 0.03) {
+  const ear = c.listener;
+  if (!ear.forwardX) return ear.setOrientation(x, y, z, 0, 1, 0);
+  for (const [axis, v] of [[ear.forwardX, x], [ear.forwardY, y], [ear.forwardZ, z]]) soon ? axis.setTargetAtTime(v, c.currentTime, soon) : (axis.value = v);
+}
+
+const turned = ([x, y, z], by) => [x * Math.cos(by) - z * Math.sin(by), y, x * Math.sin(by) + z * Math.cos(by)];
+const bearing = (by) => turned([1, 0, 0], by);
+
 // The same thing never sounds the same twice. While a sound is being put
 // together, everything in it is this much higher and longer than written.
 const own = { pitch: 1, long: 1 };
 
 // What a sound goes through on its way out: whatever it is made of, today; a
 // fine tremble; and the first echoes off the ground and whatever stands near.
-function voice(g, side) {
+function voice(g, way) {
   own.pitch = 2 ** (rand(-1.3, 1.3) / 12);
   own.long = rand(0.86, 1.18);
   const into = gain(g * rand(0.80, 1.15)), body = filter('peaking', 2 ** rand(8, 12), rand(0.6, 1.6)), dull = filter('highshelf', 3000);
@@ -58,14 +80,13 @@ function voice(g, side) {
   dull.gain.value = rand(-5, 1.5);
   const tremble = gain(1), deep = gain(rand(0.12, 0.34)), shake = loop(shiver, rand(0.6, 1.8));
   chain(shake, deep, tremble.gain);
-  const pan = ctx.createStereoPanner();
-  pan.pan.value = Math.max(-1, Math.min(1, side + rand(-0.06, 0.06)));
+  const pan = place(way);
   chain(into, body, dull, tremble, pan, out);
   for (let i = 0; i < 2; i++) {
     const late = ctx.createDelay(0.1), across = ctx.createStereoPanner();
     late.delayTime.value = rand(0.007, 0.045);
-    across.pan.value = rand(-0.9, 0.9);
-    chain(tremble, late, filter('lowpass', rand(1200, 3200)), gain(rand(0.05, 0.17)), across, out);
+    across.pan.value = rand(-0.6, 0.6);
+    chain(tremble, late, filter('lowpass', rand(1200, 3200)), gain(rand(0.02, 0.07)), across, out);
   }
   setTimeout(() => { shake.stop(); tremble.disconnect(); pan.disconnect(); }, 6000);
   return into;
@@ -153,9 +174,9 @@ export function start() {
   const field = bed('crickets');
   for (let i = 0; i < 7; i++) cricket(field);
   // Behind them the ones too many and too far to count: a high soft pulse.
-  for (const [f, beat, side] of [[6900, 3.4, -0.5], [7900, 3.05, 0.45]]) {
-    const v = gain(0.016), pulse = ctx.createOscillator(), depth = gain(0.013), pan = ctx.createStereoPanner();
-    pan.pan.value = side; pulse.frequency.value = beat; pulse.start();
+  for (const [f, beat, side] of [[6900, 3.4, 0.6], [7900, 3.05, 3.5]]) {
+    const v = gain(0.016), pulse = ctx.createOscillator(), depth = gain(0.013), pan = place(bearing(side));
+    pulse.frequency.value = beat; pulse.start();
     chain(pulse, depth, v.gain);
     chain(loop(noise), filter('bandpass', f, 7), v, pan, field);
     wander(pulse.frequency, beat * 0.96, beat * 1.04, 4);
@@ -182,8 +203,7 @@ export function start() {
 // when something moves near them, and start again one by one.
 let steps = 0; // when a foot last fell
 function cricket(to) {
-  const pan = ctx.createStereoPanner(), dim = gain(rand(0.25, 1));
-  pan.pan.value = rand(-0.9, 0.9);
+  const pan = place(bearing(rand(0, 6.28))), dim = gain(rand(0.25, 1));
   const pitch = rand(4100, 5600), pulse = rand(0.030, 0.042), shy = rand(0.5, 4);
   const near = dim.gain.value > 0.7;
   chain(dim, pan, to);
@@ -208,32 +228,46 @@ function cricket(to) {
   setTimeout(sing, rand(0, 3000));
 }
 
-// A steady sound whose loudness and side follow the player.
+// A steady sound whose loudness follows the player. The surf and the fire lie
+// somewhere: two places, close together or far apart. The rest is all round.
 function bed(name) {
-  const input = gain(1), level = gain(0), pan = ctx.createStereoPanner();
+  const input = gain(1), level = gain(0), far = filter('lowpass', 16000, 0.3);
   // Steady sounds breathe too, each at its own pace.
   const breath = gain(1), deep = gain(0.16);
   chain(loop(shiver, rand(0.10, 0.22)), deep, breath.gain);
-  chain(input, breath, level, pan, out);
-  beds[name] = { gain: level.gain, pan: pan.pan, level: 0 };
+  chain(input, breath, far, level);
+  const at = [];
+  if (name === 'sea' || name === 'fire') {
+    for (const late of name === 'sea' ? [0, 0.019] : [0]) {
+      const p = place([0, 0, -1]), wait = ctx.createDelay(0.1);
+      wait.delayTime.value = late;
+      chain(level, wait, gain(name === 'sea' ? 0.7 : 1), p, out);
+      at.push(p);
+    }
+  } else level.connect(out);
+  beds[name] = { gain: level.gain, far: far.frequency, at, level: 0 };
   return input;
 }
 
-function setBed(name, level, pan = 0) {
+function setBed(name, level, way, wide = 0) {
   const b = beds[name];
   level *= times(name);
   b.level = level;
   b.gain.setTargetAtTime(level, ctx.currentTime, 0.18);
-  b.pan.setTargetAtTime(Math.max(-0.85, Math.min(0.85, pan * 0.8)), ctx.currentTime, 0.12);
+  if (way) b.at.forEach((p, i) => point(p, turned(way, (i ? 1 : -1) * wide)));
 }
 
-export function air({ sea, sea_pan, fire, fire_pan, wind, grass, crickets }) {
+export function air({ facing, sea, sea_way, sea_wide, fire, fire_way, wind, grass, crickets }) {
   if (!ctx) return;
-  setBed('sea', 0.14 + 0.92 * sea, sea_pan * sea);
-  setBed('crickets', crickets * 0.8);
-  setBed('fire', fire * 1.05, fire_pan);
-  setBed('wind', Math.min(wind, 1) * 0.30);
-  setBed('grass', grass * wind * 0.35);
+  face(facing);
+  setBed('sea', 0.035 + 0.55 * sea, sea_way, 0.25 + 1.1 * sea_wide);
+  setBed('crickets', crickets * 0.42);
+  setBed('fire', fire * 0.55, fire_way);
+  setBed('wind', Math.min(wind, 1) * 0.16);
+  setBed('grass', grass * wind * 0.2);
+  // Far off, only the low part arrives.
+  beds.sea.far.setTargetAtTime(700 + 13000 * sea, ctx.currentTime, 0.3);
+  beds.fire.far.setTargetAtTime(900 + 14000 * fire, ctx.currentTime, 0.3);
 }
 
 // A short puff of filtered noise.
@@ -401,11 +435,11 @@ function bubbles(to, count, loud) {
   }
 }
 
-export function play({ what, gain: g, pan }) {
+export function play({ what, gain: g, way }) {
   if (!ctx || ctx.state !== 'running' || !makes[what] || g < 0.004) return;
   if (what.startsWith('step_')) steps = ctx.currentTime;
   g *= times(what.startsWith('step_') ? 'steps' : what);
-  makes[what](voice(g * 0.55, pan), Math.min(g, 1.5));
+  makes[what](voice(g * 0.38, way), Math.min(g, 1.5));
   own.pitch = own.long = 1;
 }
 
@@ -427,6 +461,24 @@ export function level() {
   const d = new Float32Array(meter.fftSize);
   meter.getFloatTimeDomainData(d);
   return Math.sqrt(d.reduce((a, v) => a + v * v, 0) / d.length);
+}
+
+/** How much louder the right ear hears something in the east, facing north and
+ *  then south. For the browser test; it uses nothing that is playing. */
+export async function sides() {
+  const heard = async (north) => {
+    const c = new OfflineAudioContext(2, 24000, 48000);
+    const s = c.createBufferSource(), b = c.createBuffer(1, 24000, 48000), d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    s.buffer = b; s.start();
+    const p = place([0, 0, 1], c);
+    s.connect(p).connect(c.destination);
+    face([north, 0, 0], c, 0);
+    const out = await c.startRendering();
+    const loud = (side) => Math.sqrt(out.getChannelData(side).reduce((a, v) => a + v * v, 0));
+    return loud(1) / loud(0);
+  };
+  return { north: await heard(1), south: await heard(-1) };
 }
 
 document.addEventListener('visibilitychange', () => {
