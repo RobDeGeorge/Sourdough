@@ -75,7 +75,7 @@ pub enum ToUi {
     /// Something made a noise. `web/sound.js` knows the names.
     Sound { what: &'static str, gain: f32, pan: f32 },
     /// What the air is full of here, each 0..1. Sent about ten times a second.
-    Air { sea: f32, sea_pan: f32, fire: f32, fire_pan: f32, wind: f32, grass: f32, crickets: f32 },
+    Air { sea: f32, sea_pan: f32, fire: f32, fire_pan: f32, wind: f32, grass: f32, crickets: f32, indoors: f32 },
     /// `within_reach`, `carrying`, or nothing to pick up.
     Hands { state: Option<&'static str> },
     /// `near` a boat, rowing `afloat`, rowing beside a `landing`, or none.

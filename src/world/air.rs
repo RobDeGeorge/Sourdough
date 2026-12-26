@@ -4,9 +4,10 @@ use bevy::prelude::*;
 use bevy::render::render_resource::ShaderType;
 
 use super::day::Now;
+use super::indoors::{MAX_ROOMS, room_light};
 use crate::area::{CurrentArea, LightDef};
 
-pub const MAX_LAMPS: usize = 16;
+pub const MAX_LAMPS: usize = 24;
 /// Lumens from a point, to brightness one way.
 const LUMENS_ALL_ROUND: f32 = 4.0 * std::f32::consts::PI;
 pub const MAX_WINDOWS: usize = 6;
@@ -41,6 +42,14 @@ pub struct Air {
     pub screens: [Vec4; 4],
     /// The reach upwards of each; 0 if unused.
     pub screens_tall: Vec4,
+    /// The house, as `HouseDef::for_shader` gives it.
+    pub house: Vec4,
+    pub house_up: Vec4,
+    pub rooms: [Vec4; MAX_ROOMS],
+    /// The light on the walls of each room.
+    pub room_light: [Vec4; MAX_ROOMS],
+    /// Which room each lamp is in, four to a row; -1 outdoors.
+    pub lamp_rooms: [Vec4; MAX_LAMPS / 4],
 }
 
 /// How bright an unsteady flame is at a moment, around 1. `unsteady` in
@@ -116,6 +125,11 @@ impl Air {
         let mut colors = [sky.horizon, sky.low, sky.mid, sky.zenith, sky.sunset].map(|c| c.extend(1.0));
         colors[0].w = super::tide::at(now.hour, area);
         colors[1].w = super::tide::wet_to(now.hour, area);
+        let (house, house_up, rooms) = area.def.house.as_ref().map(|h| h.for_shader()).unwrap_or_default();
+        let mut lamp_rooms = [Vec4::NEG_ONE; MAX_LAMPS / 4];
+        for (i, l) in area.layout.lights.iter().enumerate().take(MAX_LAMPS - first).filter(|(_, l)| l.fixed) {
+            lamp_rooms[(first + i) / 4][(first + i) % 4] = area.room_at(l.pos.into()).map_or(-1.0, |r| r as f32);
+        }
         Self {
             sky: colors,
             moon: now.light.extend(0.0),
@@ -131,6 +145,11 @@ impl Air {
             window_faces,
             screens,
             screens_tall,
+            house,
+            house_up,
+            rooms,
+            room_light: room_light(area, now),
+            lamp_rooms,
         }
     }
 }

@@ -37,6 +37,27 @@ pub struct AreaDef {
     /// reaches sideways and up. At most four; each shades like an egg.
     #[serde(default)]
     pub window_screens: Vec<[f32; 5]>,
+    /// A house to walk about in: `src/world/indoors.rs`.
+    #[serde(default)]
+    pub house: Option<HouseDef>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct HouseDef {
+    /// Its middle, x and z.
+    pub middle: [f32; 2],
+    /// Degrees it is turned anticlockwise, seen from above.
+    pub turn: f32,
+    /// Outside, east to west and south to north before turning.
+    pub size: [f32; 2],
+    pub floor: f32,
+    pub ceiling: f32,
+    /// West, east, south and north side of each room, from the south-west
+    /// corner of the house, to the middle of the walls between them.
+    pub rooms: Vec<[f32; 4]>,
+    /// Where the smoke of a fire indoors comes out.
+    #[serde(default)]
+    pub chimney: Option<[f32; 3]>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -308,18 +329,20 @@ pub struct CurrentArea {
 /// Directions to a side of one lamp's square, and squares to a row.
 pub const LAMP_SIDE: usize = 96;
 pub const LAMPS_WIDE: usize = 4;
+pub const LAMPS_TALL: usize = 6;
 
 fn lamp_map(reach: &str) -> Image {
     let bytes = unpack_base64(reach);
     let side = LAMP_SIDE * LAMPS_WIDE;
-    let mut dots = vec![255u8; side * side * 2];
+    let tall = LAMP_SIDE * LAMPS_TALL;
+    let mut dots = vec![255u8; side * tall * 2];
     let row = LAMP_SIDE * 2;
-    for (i, line) in bytes.chunks_exact(row).enumerate().take(LAMP_SIDE * LAMPS_WIDE * LAMPS_WIDE) {
+    for (i, line) in bytes.chunks_exact(row).enumerate().take(LAMP_SIDE * LAMPS_WIDE * LAMPS_TALL) {
         let (lamp, y) = (i / LAMP_SIDE, i % LAMP_SIDE);
         let at = ((lamp / LAMPS_WIDE * LAMP_SIDE + y) * side + lamp % LAMPS_WIDE * LAMP_SIDE) * 2;
         dots[at..at + row].copy_from_slice(line);
     }
-    let size = Extent3d { width: side as u32, height: side as u32, depth_or_array_layers: 1 };
+    let size = Extent3d { width: side as u32, height: tall as u32, depth_or_array_layers: 1 };
     // Kept in memory too: `hand_lamp.rs` writes the square of a lamp that moved.
     Image::new(size, TextureDimension::D2, dots, TextureFormat::Rg8Unorm, RenderAssetUsages::all())
 }

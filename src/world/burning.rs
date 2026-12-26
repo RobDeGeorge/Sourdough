@@ -48,8 +48,12 @@ impl Plugin for BurningPlugin {
     }
 }
 
-fn hearts(area: &CurrentArea) -> impl Iterator<Item = Vec3> + '_ {
-    area.layout.lights.iter().filter(|l| l.embers > 0).map(|l| Vec3::from(l.pos) - Vec3::Y * 0.25)
+/// Where each fire is, and how near is in it: a hearth is smaller, and logs lie beside it.
+fn hearts(area: &CurrentArea) -> impl Iterator<Item = (Vec3, f32)> + '_ {
+    area.layout.lights.iter().filter(|l| l.embers > 0).map(|l| {
+        let near = if area.room_at(l.pos.into()).is_some() { 0.30 } else { IN_IT };
+        (Vec3::from(l.pos) - Vec3::Y * 0.25, near)
+    })
 }
 
 fn catch(
@@ -69,9 +73,9 @@ fn catch(
             continue;
         }
         let middle = at.transform_point(loose.middle());
-        let Some(heart) = hearts(&area).find(|h| {
+        let Some((heart, _)) = hearts(&area).find(|(h, near)| {
             let off = middle - *h;
-            off.xz().length() < IN_IT + loose.half().max_element() * 0.8 && off.y.abs() < 0.75
+            off.xz().length() < near + loose.half().max_element() * if *near < IN_IT { 0.3 } else { 0.8 } && off.y.abs() < 0.75
         }) else {
             continue;
         };

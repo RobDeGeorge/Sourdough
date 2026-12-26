@@ -37,6 +37,45 @@
       "lines": [
         "Warm amber light spills from beneath the arched timber door. Inside sits the brass projector desk where your Blender Cycles renders and future cutscenes live."
       ]
+    },
+    "keeper_lamp_book": {
+      "speaker": "The Lamp Book",
+      "prompt": "Read the open page",
+      "lines": [
+        "'Lit at dusk. Fog till ten. No boat.'",
+        "'Lit at dusk. Clear, Luma low and very orange. No boat. Not worried.'",
+        "'Lit early. The stardust brightened before I'd found the matches. Put the kettle on.'"
+      ]
+    },
+    "cove_drawing": {
+      "speaker": "Mara's Drawing of the Cove",
+      "prompt": "Look at the drawing",
+      "lines": [
+        "Every rock is inked in, down to the plank on the dock that rocks. Past the headland the paper is clean.",
+        "In pencil, very small, where the next shore would be: 'Not yet. No hurry.'"
+      ]
+    },
+    "height_marks": {
+      "speaker": "Pencil Marks",
+      "prompt": "Look at the pencil marks",
+      "lines": [
+        "'Mara, first winter.' And a thumb's width above it: 'Mara, same day, in boots.'",
+        "Higher up, much rubbed out: 'You? Ask.'"
+      ]
+    },
+    "tea_tin": {
+      "speaker": "A Tea Tin",
+      "prompt": "Read the label",
+      "lines": [
+        "'Yours—the smoky one. I can't stand it, so it keeps.'"
+      ]
+    },
+    "pillow_note": {
+      "speaker": "A Folded Note",
+      "prompt": "Read the note",
+      "lines": [
+        "'The window sticks. Lift, then push. Sheets are fresh. They're always fresh, so don't go reading anything into it.'"
+      ]
     }
   },
   "places": {

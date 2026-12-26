@@ -96,6 +96,8 @@ fn glow(beat: f32) -> f32 {
 
 struct Fire {
     at: Vec3,
+    /// Where its smoke comes out, if it burns under a roof.
+    chimney: Option<Vec3>,
     sparks: f32,
     next_smoke: f32,
     next_spark: f32,
@@ -141,7 +143,12 @@ fn clear_air(
         .lights
         .iter()
         .filter(|l| l.embers > 0)
-        .map(|l| Fire { at: l.pos.into(), sparks: l.embers as f32 * 0.35, next_smoke: 0.0, next_spark: 0.0 })
+        .map(|l| Fire {
+            at: l.pos.into(),
+            chimney: area.room_at(l.pos.into()).and(area.def.house.as_ref()).and_then(|h| h.chimney).map(Vec3::from),
+            sparks: l.embers as f32 * 0.35, next_smoke: 0.0,
+            next_spark: 0.0,
+        })
         .collect();
     air.flies.clear();
     if let Some(def) = area.def.fireflies.as_ref().filter(|d| !d.around.is_empty()) {
@@ -307,10 +314,11 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Opti
             let seed = air.count.wrapping_mul(97);
             let r = |i: u32| pseudo_rand(seed.wrapping_add(i));
             // Fresh wood smokes more.
-            fire.next_smoke += (0.055 + 0.035 * r(0)) / (1.0 + blaze.0 * 0.5);
+            let thin = if fire.chimney.is_some() { 3.0 } else { 1.0 };
+            fire.next_smoke += (0.055 + 0.035 * r(0)) * thin / (1.0 + blaze.0 * 0.5);
             air.bits.push(Bit {
                 kind: Kind::Smoke,
-                pos: fire.at + Vec3::new(r(1) - 0.5, 0.0, r(2) - 0.5) * 0.35 + Vec3::Y * 0.55,
+                pos: fire.chimney.map_or(fire.at + Vec3::Y * 0.55, |c| c + Vec3::Y * 0.1) + Vec3::new(r(1) - 0.5, 0.0, r(2) - 0.5) * if fire.chimney.is_some() { 0.12 } else { 0.35 },
                 vel: Vec3::Y * (0.9 + 0.4 * r(3)),
                 heat: 1.0,
                 age: 0.0,
@@ -329,7 +337,7 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Opti
             air.bits.push(Bit {
                 kind: Kind::Spark,
                 pos: fire.at + Vec3::new(r(1) - 0.5, 0.0, r(2) - 0.5) * 0.3,
-                vel: Vec3::new(r(3) - 0.5, 1.6 + 1.8 * r(4), r(5) - 0.5),
+                vel: Vec3::new(r(3) - 0.5, 1.6 + 1.8 * r(4), r(5) - 0.5) * if fire.chimney.is_some() { 0.45 } else { 1.0 },
                 heat: 1.0,
                 age: 0.0,
                 life: 0.9 + 2.2 * r(7) * r(7),
@@ -345,7 +353,8 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Opti
         if b.age < 0.0 {
             continue;
         }
-        let mut around = wind_at(b.pos, t);
+        // No wind blows in a room.
+        let mut around = if area.as_ref().is_some_and(|a| a.room_at(b.pos).is_some()) { Vec3::Y * 0.3 } else { wind_at(b.pos, t) };
         if b.kind == Kind::Smoke {
             // Slow wide eddies pull the whole plume about, more as it cools.
             let (q, loose) = (b.pos * 0.55 - Vec3::Y * t * 0.55, 1.0 - 0.7 * b.heat);

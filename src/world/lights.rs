@@ -164,7 +164,7 @@ fn setup_beacon(
     // Soft atmospheric Cove Lighthouse Beacon (subtle misty volumetric cone + sweeping warm spot)
     for beacon in &area.layout.beacons {
         let beacon_pos = Vec3::from_array(beacon.pos);
-        let aim = Vec3::new(0.0, -5.0, -30.0);
+        let aim = Vec3::new(0.0, -9.0, -30.0);
         // The beam in the air runs level, far out over the sea; the pool of light
         // it drags across the land comes from the spot lamp below.
         let cone_mesh = meshes.add(beam_mesh(Vec3::new(0.0, -1.6, -30.0), 150.0, 0.55, 6.5));
@@ -179,11 +179,11 @@ fn setup_beacon(
             ))
             .with_children(|parent| {
                 parent.spawn((
-                    GreatLamp(1_100_000.0),
+                    GreatLamp(1_800_000.0),
                     SpotLight {
                         color: Color::srgb(1.0, 0.84, 0.52),
-                        intensity: 1_100_000.0,
-                        range: 105.0,
+                        intensity: 1_800_000.0,
+                        range: 125.0,
                         outer_angle: 0.30,
                         inner_angle: 0.12,
                         shadow_maps_enabled: false,

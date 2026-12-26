@@ -2,7 +2,7 @@
 // The game says what to play (src/world/hearing.rs); this decides how it sounds.
 
 let ctx = null;
-let out, meter, noise, pink, shiver;
+let out, meter, noise, pink, shiver, walls;
 let volume = 0.7;
 let hushed = false;
 const beds = {};
@@ -116,6 +116,10 @@ export function start() {
     for (let i = 0; i < n; i++) d[i] = d[i] * (i / n) + d[d.length - n + i] * (1 - i / n);
   });
 
+  // What comes from outside goes through the walls, when there are any.
+  walls = filter('lowpass', 20000, 0.3);
+  chain(walls, out);
+
   // Surf: a low body that never stops, and waves that break and hiss away.
   const sea = bed('sea');
   chain(loop(pink, 0.6), filter('highpass', 90), filter('lowpass', 420), gain(0.5), sea);
@@ -209,7 +213,7 @@ function bed(name) {
   // Steady sounds breathe too, each at its own pace.
   const breath = gain(1), deep = gain(0.16);
   chain(loop(shiver, rand(0.10, 0.22)), deep, breath.gain);
-  chain(input, breath, level, pan, out);
+  chain(input, breath, level, pan, name === 'fire' ? out : walls);
   beds[name] = { gain: level.gain, pan: pan.pan, level: 0 };
   return input;
 }
@@ -221,8 +225,10 @@ function setBed(name, level, pan = 0) {
   b.pan.setTargetAtTime(Math.max(-0.85, Math.min(0.85, pan * 0.8)), ctx.currentTime, 0.12);
 }
 
-export function air({ sea, sea_pan, fire, fire_pan, wind, grass, crickets }) {
+export function air({ sea, sea_pan, fire, fire_pan, wind, grass, crickets, indoors = 0 }) {
   if (!ctx) return;
+  walls.frequency.setTargetAtTime(20000 * (480 / 20000) ** indoors, ctx.currentTime, 0.2);
+  [sea, wind, grass, crickets] = [sea * (1 - 0.35 * indoors), wind * (1 - 0.45 * indoors), grass * (1 - indoors), crickets * (1 - 0.8 * indoors)];
   setBed('sea', 0.14 + 0.92 * sea, sea_pan * sea);
   setBed('crickets', crickets * 0.8);
   setBed('fire', fire * 1.05, fire_pan);

@@ -13,6 +13,7 @@ mod geometry;
 mod grass;
 mod herbs;
 mod hearing;
+mod indoors;
 mod lights;
 pub mod loose;
 mod orders;

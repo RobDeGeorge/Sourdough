@@ -1,0 +1,95 @@
+//! Being in a house: which room a place is in, and how light it is there.
+//! `air.wesl` and `painted.wesl` ask the same questions the same way.
+
+use bevy::prelude::*;
+
+use super::day::Now;
+use crate::area::{CurrentArea, HouseDef};
+
+/// Matches `rooms` in assets/shaders/air.wesl.
+pub const MAX_ROOMS: usize = 6;
+/// What a lamp of a hundred watts gives a room by way of its walls.
+const BOUNCE: f32 = 0.045;
+/// How much of the sky's light comes back off the walls of a room.
+const FROM_WINDOWS: f32 = 0.10;
+
+impl HouseDef {
+    /// Metres east and north of the south-west corner, as the plan has them.
+    fn on_plan(&self, p: Vec3) -> Vec2 {
+        let (sin, cos) = self.turn.to_radians().sin_cos();
+        let off = Vec2::new(p.x - self.middle[0], self.middle[1] - p.z);
+        Vec2::new(off.x * cos + off.y * sin, off.y * cos - off.x * sin) + Vec2::from(self.size) * 0.5
+    }
+
+    pub fn room_at(&self, p: Vec3) -> Option<usize> {
+        if p.y < self.floor - 0.1 || p.y > self.ceiling + 0.1 {
+            return None;
+        }
+        let at = self.on_plan(p);
+        self.rooms.iter().take(MAX_ROOMS).position(|[x0, x1, y0, y1]| at.x > *x0 && at.x < *x1 && at.y > *y0 && at.y < *y1)
+    }
+
+    /// For the shaders: the middle and the turn, then floor, ceiling and how
+    /// many rooms, then each room measured from the middle.
+    pub fn for_shader(&self) -> (Vec4, Vec4, [Vec4; MAX_ROOMS]) {
+        let (sin, cos) = self.turn.to_radians().sin_cos();
+        let mut rooms = [Vec4::ZERO; MAX_ROOMS];
+        let half = Vec2::from(self.size) * 0.5;
+        for (to, [x0, x1, y0, y1]) in rooms.iter_mut().zip(&self.rooms) {
+            *to = Vec4::new(x0 - half.x, x1 - half.x, y0 - half.y, y1 - half.y);
+        }
+        let count = self.rooms.len().min(MAX_ROOMS) as f32;
+        (Vec4::new(self.middle[0], self.middle[1], cos, sin), Vec4::new(self.floor - 0.1, self.ceiling + 0.1, count, 0.0), rooms)
+    }
+}
+
+impl CurrentArea {
+    pub fn room_at(&self, p: Vec3) -> Option<usize> {
+        self.def.house.as_ref()?.room_at(p)
+    }
+}
+
+/// The light that wanders about in each room once it is in, from the windows
+/// and from whatever burns there.
+pub fn room_light(area: &CurrentArea, now: &Now) -> [Vec4; MAX_ROOMS] {
+    let mut out = [Vec4::ZERO; MAX_ROOMS];
+    let Some(house) = &area.def.house else { return out };
+    let sky = &now.sky;
+    let outside = (sky.low * 0.5 + sky.mid * 1.6 + sky.horizon * 0.15) * sky.sky_light + sky.light * (now.lux / area.def.look.moon_lux) * 0.12;
+    for light in &mut out[..house.rooms.len().min(MAX_ROOMS)] {
+        *light = (outside * FROM_WINDOWS).extend(1.0);
+    }
+    let first = area.layout.beacons.len();
+    for (i, lamp) in area.layout.lights.iter().enumerate().filter(|(_, l)| l.fixed) {
+        let Some(room) = house.room_at(lamp.pos.into()) else { continue };
+        let [x0, x1, y0, y1] = house.rooms[room];
+        // The same lamp lights a cupboard better than a hall.
+        let size = ((x1 - x0) * (y1 - y0) / 16.0).max(0.6).sqrt();
+        let lit = now.lamps.get(first + i).copied().unwrap_or(0.0);
+        out[room] += (lamp.tint() * lamp.watts / 100.0 * lit * BOUNCE / size).extend(0.0);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_turned_house_knows_its_rooms() {
+        let house = HouseDef {
+            middle: [18.6, 33.6],
+            turn: 6.0,
+            size: [13.4, 9.0],
+            floor: 6.8,
+            ceiling: 9.4,
+            rooms: vec![[0.1, 7.26, 0.1, 8.9], [7.26, 9.64, 3.92, 5.14]],
+            chimney: None,
+        };
+        // The fireplace, and the lantern outside the door: lighting design, section 2.
+        assert_eq!(house.room_at(Vec3::new(12.38, 7.22, 32.54)), Some(0));
+        assert_eq!(house.room_at(Vec3::new(20.89, 8.22, 32.93)), Some(1));
+        assert_eq!(house.room_at(Vec3::new(16.56, 8.75, 29.04)), None);
+        assert_eq!(house.room_at(Vec3::new(12.38, 11.0, 32.54)), None);
+    }
+}

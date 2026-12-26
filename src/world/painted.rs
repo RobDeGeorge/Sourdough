@@ -9,7 +9,7 @@ use bevy::gltf::GltfMaterialName;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::render::render_resource::{AsBindGroup, Face, ShaderType};
 use bevy::shader::ShaderRef;
 use bevy::world_serialization::WorldInstanceReady;
 
@@ -82,6 +82,8 @@ pub enum Kind {
     Herb,
     /// Slates above, bare boards underneath.
     Roof,
+    /// Glass you can see through, from a house you can walk into.
+    Pane,
 }
 
 impl PaintedLight {
@@ -103,6 +105,7 @@ impl PaintedLight {
             Kind::Drift => (12.0, 0.0),
             Kind::Herb => (13.0, look.wind),
             Kind::Roof => (14.0, 0.0),
+            Kind::Pane => (15.0, 0.0),
         };
         let c = |v: [f32; 3]| Vec3::from(v).extend(1.0);
         Self {
@@ -185,7 +188,8 @@ fn paint_scene(
                 "PBR_StoneSlates" => Kind::Laid,
                 "Roof_SlateShingle" => Kind::Roof,
                 "PBR_DockPlanks" | "PBR_DarkTimber" => Kind::Wood,
-                "Emissive_WindowInterior" => Kind::Room,
+                "Emissive_WindowInterior" | "Emissive_WindowFar" => Kind::Room,
+                "Glass_HouseLit" | "Glass_House" => Kind::Pane,
                 _ => Kind::Plain,
             };
             if kind != Kind::Plain && kind != Kind::Wood {
@@ -199,6 +203,12 @@ fn paint_scene(
             }
             if kind == Kind::Leaf {
                 base.cull_mode = None;
+            }
+            if kind == Kind::Pane {
+                // Seen from inside it is not there at all.
+                base.alpha_mode = AlphaMode::Blend;
+                base.cull_mode = Some(Face::Back);
+                base.double_sided = false;
             }
             if kind == Kind::Wood {
                 let dark = name.is_some_and(|n| n.0 == "PBR_DarkTimber");
@@ -222,8 +232,8 @@ fn paint_scene(
             .entity(part)
             .remove::<MeshMaterial3d<StandardMaterial>>()
             .insert(MeshMaterial3d(handle.clone()));
-        if name.is_some_and(|n| n.0 == "Leaf_Far") {
-            // Further off than any shadow is drawn.
+        if name.is_some_and(|n| n.0 == "Leaf_Far" || n.0.starts_with("Glass_House")) {
+            // Further off than any shadow is drawn; or glass, which has none.
             commands.entity(part).insert(NotShadowCaster);
         }
     }

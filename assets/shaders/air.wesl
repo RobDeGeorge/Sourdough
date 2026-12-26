@@ -12,13 +12,18 @@ struct Air {
     hour: vec4<f32>,           // x: the side the sun is on, 1 sea, -1 land; y brightness of the sea; z how far lamps are lit; w the sun's disc
     ground: vec4<f32>,         // light bounced up off the land; w = strength of sky light
     haze: vec4<f32>,           // x thickness, y extra near the sea, z how high that reaches, w lamp glow
-    lamps: array<vec4<f32>, 16>,       // xyz, w brightness
-    lamp_colors: array<vec4<f32>, 16>, // w: 0 if unused, else 1 + how unsteady its flame is
-    lamp_lights: array<vec4<f32>, 16>, // for lamps that stay put: light given, w reach, +100 swings, +200 only from afar
+    lamps: array<vec4<f32>, 24>,       // xyz, w brightness
+    lamp_colors: array<vec4<f32>, 24>, // w: 0 if unused, else 1 + how unsteady its flame is
+    lamp_lights: array<vec4<f32>, 24>, // for lamps that stay put: light given, w reach, +100 swings, +200 only from afar
     windows: array<vec4<f32>, 6>,      // the middle, w half the width
     window_faces: array<vec4<f32>, 6>, // xz out of the room, y half the height, w brightness
     screens: array<vec4<f32>, 4>,      // what stands in that light: the middle, w reach sideways
     screens_tall: vec4<f32>,           // the reach upwards of each, 0 if unused
+    house: vec4<f32>,                  // its middle x and z, then cos and sin of its turn
+    house_up: vec4<f32>,               // floor, ceiling, how many rooms
+    rooms: array<vec4<f32>, 6>,        // west, east, south, north side, from the middle
+    room_light: array<vec4<f32>, 6>,   // what wanders about in each
+    lamp_rooms: array<vec4<f32>, 6>,   // which room each lamp is in, -1 outdoors
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> air: Air;
@@ -101,13 +106,30 @@ fn unsteady(i: i32) -> f32 {
     return 1.0 + wave * (air.lamp_colors[i].w - 1.0);
 }
 
+// Which room a place is in, or -1 outdoors: `room_at` in src/world/indoors.rs.
+fn room_of(p: vec3<f32>) -> i32 {
+    if air.house_up.z == 0.0 || p.y < air.house_up.x || p.y > air.house_up.y { return -1; }
+    let off = vec2<f32>(p.x - air.house.x, air.house.y - p.z);
+    if dot(off, off) > 100.0 { return -1; }
+    let at = vec2<f32>(off.x * air.house.z + off.y * air.house.w, off.y * air.house.z - off.x * air.house.w);
+    for (var i = 0; i < 6; i++) {
+        let r = air.rooms[i];
+        if at.x > r.x && at.x < r.y && at.y > r.z && at.y < r.w { return i; }
+    }
+    return -1;
+}
+
 // How much every lamp lights the mist along a line of sight: the exact answer
 // for a point light in even fog, so halos stop at whatever stands in front.
 fn lamp_glow(eye: vec3<f32>, dir: vec3<f32>, reach: f32) -> vec3<f32> {
     var c = vec3<f32>(0.0);
-    for (var i = 0; i < 16; i++) {
+    // A wall stands between a lamp in another room and the air here.
+    let here = f32(room_of(eye));
+    for (var i = 0; i < 24; i++) {
         let tint = air.lamp_colors[i];
         if tint.w == 0.0 { break; }
+        let its = air.lamp_rooms[i / 4][i % 4];
+        if its != here && (its >= 0.0 || i > 0) && (its >= 0.0 || here >= 0.0) { continue; }
         let to_lamp = air.lamps[i].xyz - eye;
         let b = dot(to_lamp, dir);
         let off = sqrt(max(dot(to_lamp, to_lamp) - b * b, 0.0) + 0.05);

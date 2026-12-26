@@ -65,13 +65,15 @@ fn light_fires(
     for light in area.layout.lights.iter().filter(|l| l.embers > 0) {
         let root = Vec3::from(light.pos) - Vec3::Y * BELOW_LIGHT;
         // Tongues all round the logs, low and wide, each on its own beat.
+        // On a hearth it has to stay under the lintel.
+        let small = if area.room_at(light.pos.into()).is_some() { 0.55 } else { 1.0 };
         for (at, wide, tall, beat, bright) in [
             (Vec3::new(0.0, 0.05, 0.0), 0.95, 1.15, 0.0, 0.95),
             (Vec3::new(0.24, 0.0, 0.10), 0.62, 0.72, 7.3, 0.80),
             (Vec3::new(-0.25, 0.0, 0.06), 0.66, 0.66, 13.1, 0.80),
             (Vec3::new(0.05, 0.0, -0.25), 0.72, 0.80, 21.7, 0.75),
             (Vec3::new(-0.06, -0.02, 0.27), 0.60, 0.48, 31.9, 0.80),
-        ] {
+        ].map(|(at, wide, tall, beat, bright)| (at * small, wide * small, tall * small, beat, bright)) {
             commands.spawn((
                 InArea,
                 FacesYou,

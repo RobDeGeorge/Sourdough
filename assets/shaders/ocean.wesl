@@ -124,7 +124,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     // Lamps draw long wavering streaks towards you.
-    for (var i = 0; i < 16; i++) {
+    for (var i = 0; i < 24; i++) {
         let tint = air.lamp_colors[i];
         if tint.w == 0.0 { break; }
         let to_lamp = air.lamps[i].xyz - p;

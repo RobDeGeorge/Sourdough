@@ -26,7 +26,7 @@ AREAS = ROOT / "assets" / "areas"
 KINDS = {"seat", "spawn", "light", "beacon", "interact", "door"}
 SHAPES = {"mesh", "hull", "trunk", "none", "loose", "boat"}
 PAINTED = {"PBR_DockPlanks", "PBR_DarkTimber", "PBR_LighthouseStucco", "PBR_StoneSlates"}
-MAX_LAMPS = 16
+MAX_LAMPS = 24
 
 problems = []
 warnings = []
@@ -130,7 +130,7 @@ def read_windows(meshes):
     """Every pane of Emissive_WindowInterior, found by itself: it lights the ground outside."""
     found = []
     for o in meshes:
-        lit = {i for i, m in enumerate(o.data.materials) if m and m.name == "Emissive_WindowInterior"}
+        lit = {i for i, m in enumerate(o.data.materials) if m and m.name in ("Emissive_WindowInterior", "Glass_HouseLit")}
         if not lit:
             continue
         bm = bmesh.new()

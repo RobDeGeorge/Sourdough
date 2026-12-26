@@ -4,7 +4,9 @@ porch. Kept in the alpha of the vertex colours; painted.wesl dims the light of
 the sky by it. Lamps and the moon are not affected.
 """
 
+import json
 import math
+from pathlib import Path
 
 import bpy
 import numpy as np
@@ -17,17 +19,18 @@ RAYS = 40
 FAR = 1.8
 
 
-def _directions():
+def _directions(rays=RAYS):
     """Spread over the sky above a flat spot, more where light counts for more."""
     out = []
-    for i in range(RAYS):
-        r = math.sqrt((i + 0.5) / RAYS)
+    for i in range(rays):
+        r = math.sqrt((i + 0.5) / rays)
         a = i * 2.399963
         out.append((r * math.cos(a), r * math.sin(a), math.sqrt(1 - r * r)))
     return out
 
 
 SKY = _directions()
+SKY_FINE = _directions(90)
 
 
 def _tree(objects):
@@ -52,14 +55,46 @@ def _open(tree, at, n):
     return seen / RAYS
 
 
+def _house():
+    """Tells whether a place is in a room of the area's house: `HouseDef` in src/area.rs."""
+    file = Path(__file__).resolve().parents[2] / "assets/areas" / Path(bpy.data.filepath).stem / "area.json"
+    h = json.loads(file.read_text()).get("house") if file.is_file() else None
+    if not h:
+        return lambda p: False
+    cos, sin = math.cos(math.radians(h["turn"])), math.sin(math.radians(h["turn"]))
+
+    def inside(p):
+        if not h["floor"] - 0.1 < p.z < h["ceiling"] + 0.1:
+            return False
+        x, y = p.x - h["middle"][0], p.y + h["middle"][1]
+        x, y = x * cos + y * sin + h["size"][0] / 2, y * cos - x * sin + h["size"][1] / 2
+        return any(w < x < e and s < y < n for w, e, s, n in h["rooms"])
+    return inside
+
+
+# In a room it is the far wall that counts, and a window is a small part of
+# the view: this many times the share of the sky seen comes out as full light.
+ROOM_FAR = 15.0
+WINDOWS = 4.0
+
+
+def _through_windows(tree, at, n):
+    t = n.orthogonal().normalized()
+    b = n.cross(t)
+    at = at + n * 0.01
+    free = sum(tree.ray_cast(at, t * x + b * y + n * z, ROOM_FAR)[0] is None for x, y, z in SKY_FINE)
+    return min(1.0, free / len(SKY_FINE) * WINDOWS)
+
+
 def shade(objects):
     """Bake every mesh in `objects`. Things that move see only themselves."""
+    indoors = _house()
     built = [o for o in objects if o.type == "MESH" and not o.name.startswith(SKIP) and len(o.data.polygons)]
     fixed = [o for o in built if o.get("solid") not in ("loose", "boat") and not o.get("hang") and not o.name.startswith(("Mara", "Oar_"))]
     ground = [o for o in objects if o.name == "Ground"]
     world = _tree(fixed + ground)
     people = [o for o in built if o.name.startswith("Mara")]
-    done = set()
+    done, seen = set(), {}
     for o in built:
         me = o.data
         if me.name in done:
@@ -82,10 +117,21 @@ def shade(objects):
                 continue
             n = (turn @ p.normal).normalized()
             middle = m @ p.center
+            room = indoors(middle + n * 0.05)
             for k in p.loop_indices:
                 corner = m @ me.vertices[me.loops[k].vertex_index].co
                 # A little way in, so a corner is not judged by what it touches.
-                a[k * 4 + 3] = _open(tree, corner.lerp(middle, 0.12), n)
+                spot = corner.lerp(middle, 0.12)
+                if not room:
+                    a[k * 4 + 3] = _open(tree, spot, n)
+                elif tree is not world:
+                    a[k * 4 + 3] = 0.15 * _open(tree, spot, n)  # it may be carried anywhere
+                else:
+                    key = (*(round(c, 3) for c in corner), *(round(c, 1) for c in n))
+                    if key not in seen:
+                        # Close corners are darker than the windows alone make them.
+                        seen[key] = _through_windows(tree, spot, n) * (0.4 + 0.6 * _open(tree, spot, n))
+                    a[k * 4 + 3] = seen[key]
         layer.data.foreach_set("color", a)
         me.color_attributes.active_color_index = me.color_attributes.render_color_index = me.color_attributes.find("Color")
     return len(done)

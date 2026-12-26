@@ -6,10 +6,10 @@ import bevy_pbr::render::mesh_view_bindings::{view, globals};
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
-import super::air::{air, sky_light, window_light, sky_at, through_air, unsteady, hash2, noise2, fbm2, walls2};
+import super::air::{air, sky_light, window_light, sky_at, through_air, room_of, unsteady, hash2, noise2, fbm2, walls2};
 
 struct Surface {
-    kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark, 10 burning wood, 11 coals, 12 driftwood, 13 low plants, 14 a slate roof. y: sway in metres. z: water level. w: 1 for the glass of lamps lit at dusk
+    kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark, 10 burning wood, 11 coals, 12 driftwood, 13 low plants, 14 a slate roof, 15 a pane of the house. y: sway in metres. z: water level. w: 1 for the glass of lamps lit at dusk
     sand: vec4<f32>,
     wet: vec4<f32>,
     grass: vec4<f32>,
@@ -60,7 +60,7 @@ fn reaches(lamp: i32, way: vec3<f32>, far: f32, facing: f32) -> f32 {
 // A lantern somebody put down counts too: `feel_around` in hand_lamp.rs.
 fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: vec3<f32>, rough: f32) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
-    for (var i = 0; i < 16; i++) {
+    for (var i = 0; i < 24; i++) {
         let lamp = air.lamp_lights[i];
         if lamp.w == 0.0 { continue; }
         let how = floor(lamp.w / 100.0);
@@ -986,7 +986,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.N = bumped(pbr.N, p, near * (flake * 0.0013 - furrow * 0.009 - ply * 0.0025));
         }
     }
-    if surface.kind.x == 8.0 {
+    let dist_pane = distance(p, view.world_position.xyz);
+    if surface.kind.x == 15.0 && dist_pane < 5.5 {
+        // Close by, a pane is only the sky it mirrors.
+        let graze = pow(1.0 - abs(dot(pbr.N, pbr.V)), 4.0);
+        var clear: FragmentOutput;
+        clear.color = vec4<f32>(sky_at(reflect(-pbr.V, pbr.N)), 0.05 + 0.6 * graze);
+        clear.color = main_pass_post_lighting_processing(pbr, clear.color);
+        return clear;
+    }
+    if surface.kind.x == 8.0 || surface.kind.x == 15.0 {
         // Follow the line of sight through the pane to a wall that is not there.
         var pane = facet_of(p, pbr.N);
         pane = select(pane, -pane, dot(pane, pbr.V) < 0.0);
@@ -1021,7 +1030,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let old = noise2(vec2<f32>(dot(p, right) * 7.0, p.y * 5.0)) * 0.05;
         let sky = sky_at(reflect(ray, normalize(pbr.N + vec3<f32>(old)))) * (0.05 + 0.6 * pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0));
         var room: FragmentOutput;
-        room.color = vec4<f32>(through_air(lit + bulb + sky, p, view.world_position.xyz), 1.0);
+        var solid = 1.0;
+        if surface.kind.x == 15.0 { solid = mix(0.10, 1.0, smoothstep(5.5, 16.0, dist_pane)); }
+        room.color = vec4<f32>(through_air(lit + bulb + sky, p, view.world_position.xyz), solid);
         room.color = main_pass_post_lighting_processing(pbr, room.color);
         return room;
     }
@@ -1036,13 +1047,25 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
         open *= left;
         pbr.diffuse_occlusion = open;
+        // Indoors the sky is only what the windows show of it.
+        var indoors = -1;
+        if surface.kind.x != 1.0 && surface.kind.x != 2.0 && surface.kind.x != 3.0 && surface.kind.x != 13.0 { indoors = room_of(p); }
         out.color = apply_pbr_lighting(pbr);
         let metal = pbr.material.metallic;
         let shine = mix(0.16 * pbr.material.reflectance * pbr.material.reflectance, pbr.material.base_color.rgb, metal);
         out.color = vec4<f32>(out.color.rgb + lamp_light(p, pbr.N, pbr.V, pbr.material.base_color.rgb * (1.0 - metal), shine, max(pbr.material.perceptual_roughness, 0.12)), out.color.a);
         out.color = vec4<f32>(out.color.rgb * mix(0.55, 1.0, left), out.color.a);
         let body = pbr.material.base_color.rgb * (1.0 - pbr.material.metallic * 0.6);
-        var fill = sky_light(pbr.N) + window_light(p, pbr.N);
+        var fill: vec3<f32>;
+        if indoors >= 0 {
+            // `open` is how much of a window this sees; the rest is what the
+            // walls hand on, a little more of it upwards from the floor.
+            let light = air.room_light[indoors];
+            fill = sky_light(vec3<f32>(0.0, 0.2, 0.0)) * open + light.rgb * (0.92 - 0.14 * pbr.N.y) * mix(0.55, 1.0, min(open.x * 3.0, 1.0)) * left;
+            open = vec3<f32>(1.0);
+        } else {
+            fill = sky_light(pbr.N) + window_light(p, pbr.N);
+        }
         if surface.kind.x == 2.0 || surface.kind.x == 3.0 {
             // Light comes through leaves from behind.
             let through = pow(max(dot(-pbr.V, air.moon.xyz), 0.0), 3.0);
@@ -1059,7 +1082,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // A thin bright outline where a surface turns away towards the sky.
         let graze = pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0);
         let mirror = sky_at(reflect(-pbr.V, pbr.N) * vec3<f32>(1.0, sign(1.0), 1.0));
-        out.color = vec4<f32>(out.color.rgb + mirror * open * (graze * 0.10 + wet_shine * (0.05 + graze * 0.8)), out.color.a);
+        if indoors < 0 { out.color = vec4<f32>(out.color.rgb + mirror * open * (graze * 0.10 + wet_shine * (0.05 + graze * 0.8)), out.color.a); }
     }
     out.color = vec4<f32>(through_air(out.color.rgb, p, view.world_position.xyz), out.color.a);
     out.color = main_pass_post_lighting_processing(pbr, out.color);

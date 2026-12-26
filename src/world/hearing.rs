@@ -125,6 +125,11 @@ fn air(
     let crickets = crickets * now.map_or(1.0, |n| 0.12 + 0.88 * n.dark());
     ui.write(ToUi::Air {
         crickets,
+        // Fading over the last metre by the open door.
+        indoors: area.room_at(here).map_or(0.0, |_| {
+            let out = (0..8).filter(|i| area.room_at(here + Vec3::new((*i as f32 * std::f32::consts::FRAC_PI_4).cos(), 0.0, (*i as f32 * std::f32::consts::FRAC_PI_4).sin()) * 0.9).is_none()).count();
+            1.0 - out as f32 * 0.06
+        }),
         sea,
         sea_pan: lean / sum.max(1e-6),
         fire,
@@ -181,7 +186,7 @@ fn footsteps(
         } else {
             "step_dirt"
         }
-    } else if ["Dock", "Boat", "boat", "Barrel", "Prop_", "Log", "drift", "Porch"].iter().any(|w| name.contains(w)) {
+    } else if ["Dock", "Boat", "boat", "Barrel", "Prop_", "Log", "drift", "Porch", "Boards"].iter().any(|w| name.contains(w)) {
         "step_wood"
     } else if name.contains("Lighthouse") {
         // The house is one object; its floor is the porch.
