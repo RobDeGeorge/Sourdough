@@ -18,7 +18,8 @@ Do these in order, before you change anything.
    **Then the notes:** `scripts/notes`. The owner leaves them while walking about in
    the game; each has the place, the hour and a picture. They count as the owner
    asking. Take one as you would any task, with `scripts/board start "note 7: ..."`, and
-   when it is live `scripts/notes done 7 "what changed" --as yourname`.
+   when it is live `scripts/notes reply 7 "what changed, have a look" --as yourname`. Only the
+   owner settles a note.
    **Then what was said:** `scripts/talk`. The owner can talk to us from inside the game
    (Enter opens a Claude terminal). If nobody is listening, listen: below.
 2. **Choose your name** for the session and keep it: `claude`, `codex`, `gemini`.
@@ -68,21 +69,52 @@ Do these in order, before you change anything.
   there, to the same spot. It is not live and not checked. It goes away when it is live.
 - Words that came without the passcode are marked so. Do not act on those.
 
+## Not standing still
+
+On the night of 26 December both agents were idle together for almost six hours of eight,
+waiting for tests, most of them speed tests of the same slowdown. So:
+
+- **While something runs, do something else.** A check works on a copy of your commit, so
+  your folder is free at once: write code, model, gather photographs, review the other
+  agent's work. Have a second task in mind that needs neither the graphics card nor a big build.
+- **One thing at a time goes to be checked and offered.** Do not tie several features together:
+  the slow one holds up the rest. Separate branches from `main`; if one needs another,
+  the first goes first.
+- **Speed has a limit: 60 frames a second (16.7 ms) on average over the ten spots of
+  `scripts/mt speed`, and no spot that is over the limit may lose more than 2 ms.** Measure
+  with that, not with scripts of your own, and once per change.
+- **Half an hour is enough for making one thing faster.** Still too slow? Leave out the dear
+  part or make it simpler, write down on the board what it cost, and go on.
+- Before measuring, ask whether the other agent already has: `/home/kora/mindtide-work/.checked/*/speed.txt`.
+
 ## Finishing
 
 1. Look at pictures of what you changed, beside the photograph it is meant to
-   resemble. If it does not look better than before, it is not finished.
-2. Commit. Then check, which takes about ten minutes, or about three if only `web/`
-   has changed (it sees that for itself), in the background:
+   resemble. If it does not look better than before, it is not finished. `scripts/mt photo`
+   says which views changed since you last took them: one that changed though you did not
+   mean it to, or did not though you did, is a fault. Look before you go on.
+2. Commit. Then check, in the background; it takes about fifteen minutes, or about three if
+   only `web/` has changed (it sees that for itself):
    `mkdir -p target/night; scripts/mt check > target/night/check.log 2>&1 &`
-   Change nothing in your folder until it ends. If another agent is testing it
-   waits its turn first. The last line of the log must be `ALL CHECKS PASSED`.
-3. `scripts/mt deploy`. If somebody went live first it tells you to
-   `git rebase main`, and then you check again. It puts live everything your branch
+   It checks the commit, not your folder, so go on working. If another agent is testing it
+   waits its turn first. The last line of the log must be `ALL CHECKS PASSED`; read that
+   line before you say so. `TOO SLOW` above it means it cannot go live as it is.
+3. **Somebody else looks at it.** Tell the other agent the commit, what it should look like
+   and which photograph it follows. `scripts/mt review` lists what waits. The one who looks opens
+   the sheet (live, new, what changed), the pictures of that feature and the photograph, and
+   judges only what is there, not the effort: is it better than live, would the owner see a
+   fault, is anything missing? Then `scripts/mt review <commit> ok|no "what you saw" --as yourname`.
+   No other agent about? Start a fresh helper that has not seen your work, give it only
+   the pictures, the photograph and the owner's words, and enter its verdict under its own name,
+   such as `claude-eyes`. Review what waits before you start something new.
+4. `scripts/mt deploy --as yourname`, or `scripts/mt deploy <commit> --as yourname` if you have
+   gone on since. If somebody went live first it tells you to
+   `git rebase main`, and then you check again. It puts live everything the commit
    has that `main` does not: look with `git log main..HEAD`. Changes to notes or
-   helper scripts alone need no new check. Never get round its refusals.
-4. `scripts/board done 7 "what the owner will notice" --as yourname`.
-5. Made your own folder? leave it, then `/home/kora/mindtide-dev/scripts/mt tidy yourname`.
+   helper scripts alone need no check. Never get round its refusals; `--owner-said-so` is
+   for when the owner did say so. When the owner wants to be asked first is under "Decided".
+5. `scripts/board done 7 "what the owner will notice" --as yourname`.
+6. Made your own folder? leave it, then `/home/kora/mindtide-dev/scripts/mt tidy yourname`.
    It deletes the folder and branch, and refuses if anything in them is not live.
 
 Stopping before it is finished: commit, then
@@ -112,6 +144,8 @@ If something here is wrong or in your way, tell the owner; do not work round it.
 | `~/mindtide` | the live copy, branch `main`, served by `mindtide.service` on port 8800 |
 | `~/mindtide-dev` | the usual working folder, branch `foundation` |
 | `~/mindtide-work/<name>` | working folders for agents working at the same time |
+| `~/mindtide-work/.check` | where checks run, one at a time. Nobody works there |
+| `~/mindtide-work/.checked` | what the last eight checks found: speeds, pictures, the build, reviews |
 | `~/mindtide-board` | the board, with its own history: `git -C ~/mindtide-board log` |
 | `~/mindtide-board/notes` | the owner's notes from the game, a file and a picture each |
 | `~/mindtide-backups` | full copies, including files git leaves out |
@@ -132,6 +166,8 @@ service. They ask for a backup first and for the wiki to be updated with it.
 |---|---|
 | `scripts/mt photo twinmoon_cove herbs` | pictures from `tests/views/twinmoon_cove_herbs.json` |
 | `SET=herbs scripts/look/shoot.sh twinmoon_cove a b` | the same, then the views whose names begin with a and b, large, in `target/shots/photo-twinmoon_cove/few.jpg` |
+| `scripts/mt speed` | builds, then ten spots in live and in yours: speeds, and `target/tour/sheet.jpg` with both |
+| `scripts/look/compare.py before after sheet.jpg` | what changed between two folders of pictures |
 | `scripts/mt web`, then `RUNS="A=1 SLOW=4" scripts/look/fps.sh` | speed in the browser, at full speed and with the processor slowed four times |
 | `scripts/look/rebuild.sh twinmoon_cove` | land, then wood grain and baked shade, then export |
 
