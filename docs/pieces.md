@@ -60,7 +60,7 @@ benches, fire, posts), people. `area.rs` loads one scene today; it would load a 
 | 2 | `scripts/cove`, with the built files still in git: **written and tried.** Two minutes for the whole cove, a third of a second when it is there already. The order of the scripts stands in `blender/areas/twinmoon_cove.steps` | yes |
 | 3 | Check, pictures, preview and deploy take the built files by number (with claude-6, who looks after `scripts/mt`) | no, after 2 |
 | 4 | Take `scene.glb` and `layout.json` out of git; the rule about holding the file goes, except for the base | no, when nothing waits with its own `.blend` |
-| | *What the number counts:* the base, all scripts, every file they read, and the version of Blender. Not the time and not the folder. The build runs in a copy that holds only what was counted, so a forgotten file fails at once. A list of what went in lies beside the result. | |
+| | *What the number counts:* the base, all scripts, every file they read, and the versions of Blender, Python and numpy. Blender starts without anybody's own settings. Not the time and not the folder. The build runs in a copy that holds only what was counted, so a forgotten file fails at once. A list of what went in lies beside the result. | |
 | 5 | Several files, if still wanted | later |
 
 Three dangers. A changed script must never go live unchecked: `vouched` in `scripts/mt` does not count `blender/`, which is right only while
