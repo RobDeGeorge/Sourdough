@@ -47,7 +47,7 @@ scripts/mt <command>
   webtest   start that build in a real browser, press keys, take pictures
   speed     build, then tour ten spots beside what is live: speeds, and pictures of both
   spare     run a long job that can wait, such as baking land or a big cargo build; it stands
-            still while speed is measured: scripts/mt spare <command ...>
+            still while speed is measured: scripts/mt spare [--cap GB] <command ...>
   check     test, walk, web, webtest and the tour, on a copy of your last commit: do this
             before deploying, and go on working meanwhile. If only web/ has changed since
             what is live, just web and webtest; check full does it all
@@ -214,8 +214,17 @@ only_page() { as_live src assets Cargo.toml Cargo.lock tests ':!tests/web.mjs'; 
 SPARE=mindtide-spare.slice
 MEASURING=/home/kora/mindtide-board/.measuring
 t_spare() {
-  [ $# -gt 0 ] || { echo "scripts/mt spare <command ...>"; exit 1; }
-  systemd-run --user --scope --quiet --collect --slice="$SPARE" -p OOMPolicy=continue nice -n 15 "$@"
+  local own=()
+  # Small Blender work, on a scratch file or one thing, need not queue behind a whole check:
+  # given a cap it cannot starve the others, and it is not shown the graphics card.
+  if [ "${1:-}" = --cap ]; then
+    [[ "${2:-}" =~ ^[1-4]$ ]] || { echo "scripts/mt spare --cap <1 to 4, GB> <command ...>"; exit 1; }
+    own=(-p MemoryMax="$2G" -p MemorySwapMax=1G -E CUDA_VISIBLE_DEVICES=)
+    room $(($2 * 1000 + 1500))
+    shift 2
+  fi
+  [ $# -gt 0 ] || { echo "scripts/mt spare [--cap GB] <command ...>"; exit 1; }
+  systemd-run --user --scope --quiet --collect --slice="$SPARE" -p OOMPolicy=continue "${own[@]}" nice -n 15 "$@"
 }
 hush() {
   exec 8>"$MEASURING"; flock 8
@@ -454,7 +463,8 @@ t_workspace() {
   # Built parts come along, or the first build would take many minutes.
   if [ -d target ]; then
     mkdir "$to/target"
-    find target -mindepth 1 -maxdepth 1 ! -name shots ! -name night ! -name tour ! -name pictures ! -name last-check -exec cp -a --reflink=auto {} "$to/target/" \;
+    find target -mindepth 1 -maxdepth 1 ! -name shots ! -name night ! -name tour ! -name pictures ! -name last-check -print0 |
+      (t_spare xargs -0 -r cp -a --reflink=auto -t "$to/target/")
   fi
   echo "$to is yours, on branch work/$1, starting from what is live"
   echo "now: cd $to"
@@ -471,7 +481,7 @@ t_tidy() {
 }
 
 case "${1:-}" in
-  speed|webtest|deploy|workspace) alone "$@" ;;
+  speed|webtest|deploy) alone "$@" ;;
 esac
 case "${1:-}" in
   export|land|photo|new-area|test|walk|web|webtest|speed|spare|check|check-here|review|preview|deploy|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;

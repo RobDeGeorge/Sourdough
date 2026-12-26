@@ -90,6 +90,9 @@ waiting for tests, most of them speed tests of the same slowdown. So:
 - **Long work for the processor that can wait goes through `scripts/mt spare <command>`:** baking
   land, a big `cargo` build or test. It stands still for the few minutes in which somebody measures.
   Started any other way it spoils everybody's speeds, and their checks fail for nothing.
+- Small Blender work, on a scratch file or a single thing, need not wait for `.building`:
+  `scripts/mt spare --cap 3 blender --background ...`. It gets 3 GB and no more, and no graphics card, so
+  it is for building and exporting. Rendering, `mt land` and the whole cove still go one at a time.
 - Before measuring, ask whether the other agent already has: `/home/kora/mindtide-work/.checked/*/speed.txt`.
 
 ## Finishing
