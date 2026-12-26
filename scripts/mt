@@ -230,7 +230,20 @@ t_spare() {
     shift 2
   fi
   [ $# -gt 0 ] || { echo "scripts/mt spare [--cap GB] <command ...>"; exit 1; }
-  systemd-run --user --scope --quiet --collect --slice="$SPARE" -p OOMPolicy=continue "${own[@]}" nice -n 15 "$@"
+  # While somebody measures, the slice is frozen and systemd starts nothing in it: it ends with 1
+  # and says so only in the journal. So wait for that, and tell "never began" from "failed".
+  local began rc
+  began=$(mktemp -u "$TMPDIR/spare-XXXXXX")
+  while :; do
+    if ! flock -s -n "$MEASURING" true; then echo "somebody is measuring speed: this begins when they are done" >&2; flock -s "$MEASURING" true; fi
+    rc=0
+    systemd-run --user --scope --quiet --collect --slice="$SPARE" -p OOMPolicy=continue "${own[@]}" \
+      nice -n 15 bash -c ': >"$0"; exec "$@"' "$began" "$@" || rc=$?
+    if [ -e "$began" ]; then rm -f "$began"; return "$rc"; fi
+    # The lock is let go a moment before the slice thaws, or somebody was quicker.
+    [ "$(systemctl --user show "$SPARE" -p FreezerState --value 2>/dev/null)" != running ] || { echo "FAIL  systemd did not start it ($rc): journalctl --user -n 5" >&2; return 1; }
+    sleep 2
+  done
 }
 hush() {
   exec 8>"$MEASURING"; flock 8
