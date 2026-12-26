@@ -112,7 +112,8 @@ waiting for tests, most of them speed tests of the same slowdown. So:
    meanwhile spoils nothing. A clash is named at once. If the check fails it finds the branch at fault
    by halves, leaves it out, and checks the rest again. At most one branch in a batch may change a
    Blender scene. `TOO SLOW` is for the lot: `scripts/mt speed` in each folder says which.
-   Nobody else ready? Then alone, in the background, about twenty minutes, or about three if
+   Nobody else ready? One branch alone may go as a batch too, and need not mind who goes live before its turn. Or
+   `check`, in the background, about twenty minutes, or about three if
    only `web/` has changed (it sees that for itself):
    `mkdir -p target/night; scripts/mt check > target/night/check.log 2>&1 &`
    It checks the commit, not your folder, so go on working. If another agent is testing it

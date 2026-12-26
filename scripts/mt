@@ -92,7 +92,7 @@ scripts/mt <command>
             what is live, just web and webtest; check full does it all
   quick     builds, and unit tests, in your folder: first of all. quick walks: also the walks
             your change can touch, which wait for a turn
-  batch     one full check for two to five finished branches, each of which passed quick:
+  batch     one full check for up to five finished branches, put on what is live when the turn comes, each of which passed quick:
             scripts/mt batch <branch> <branch> ... --as <your-name>
   review    what waits for a second pair of eyes; then, for work that is not yours:
             scripts/mt review <commit or branch> ok|no "what you saw" --as <your-name>
@@ -489,7 +489,7 @@ t_batch() {
   if [ -z "${MT_MEMBERS:-}" ]; then
     while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; *) args+=("$1") ;; esac; shift; done
     named "$who"
-    [ ${#args[@]} -ge 2 ] && [ ${#args[@]} -le 5 ] || { echo "scripts/mt batch <branch> <branch> ... --as NAME: two to five. One alone: scripts/mt check"; exit 1; }
+    [ ${#args[@]} -ge 1 ] && [ ${#args[@]} -le 5 ] || { echo "scripts/mt batch <branch> <branch> ... --as NAME: at most five"; exit 1; }
     for b in "${args[@]}"; do
       sha=$(git rev-parse --verify -q "refs/heads/$b") || { echo "no branch $b"; exit 1; }
       case $'\n'"$members" in *$'\n'"$b "*) echo "$b is named twice"; exit 1 ;; esac
