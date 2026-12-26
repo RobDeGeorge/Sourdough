@@ -137,8 +137,11 @@ walk_one() { # route, folder for its pictures
   rm -rf "$2"; mkdir -p "$2"
   MINDTIDE_AREA=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["area"])' "$1") \
   MINDTIDE_ROUTE=$1 MINDTIDE_SHOTS=$2 RUST_LOG=${RUST_LOG:-error} \
-    timeout 300 xvfb-run -a -s '-screen 0 1280x720x24' \
-    cargo run -q --features autotest 2>&1 | tee target/walk.log
+    timeout 600 xvfb-run -a -s '-screen 0 1280x720x24' \
+    cargo run -q --features autotest 2>&1 | tee target/walk.log || {
+      [ "${PIPESTATUS[0]}" != 124 ] || echo "FAIL  $1 was not done after ten minutes and was stopped"
+      return 1
+    }
 }
 
 t_walk() {

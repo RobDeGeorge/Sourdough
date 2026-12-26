@@ -81,7 +81,9 @@ waiting for tests, most of them speed tests of the same slowdown. So:
   the slow one holds up the rest. Separate branches from `main`; if one needs another,
   the first goes first.
 - **Speed has a limit: 60 frames a second (16.7 ms) on average over the ten spots of
-  `scripts/mt speed`, and no spot that is over the limit may lose more than 2 ms.** Measure
+  `scripts/mt speed`, and no spot that is over the limit may lose more than 2 ms.** While
+  live itself is slower than that (it is since 26 December: the owner chose the looks), nothing
+  new may make it slower still. Measure
   with that, not with scripts of your own, and once per change.
 - **Half an hour is enough for making one thing faster.** Still too slow? Leave out the dear
   part or make it simpler, write down on the board what it cost, and go on.

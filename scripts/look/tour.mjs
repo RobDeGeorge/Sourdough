@@ -9,8 +9,9 @@ import { join } from 'node:path';
 
 const [live, fresh, spotsFile, out] = process.argv.slice(2);
 // The limit: 60 frames a second, averaged over the spots; and no spot may lose more than
-// SLIP ms against live, unless it is within the limit all the same.
-const LIMIT = +(process.env.LIMIT_MS ?? 16.7), SLIP = +(process.env.SLIP_MS ?? 2);
+// SLIP ms against live, unless it is within the limit all the same. While live itself is over
+// the limit, a new build may not be slower than live, give or take what cannot be measured.
+const LIMIT = +(process.env.LIMIT_MS ?? 16.7), SLIP = +(process.env.SLIP_MS ?? 2), NOISE = 0.5;
 const spots = JSON.parse(readFileSync(spotsFile));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -81,7 +82,7 @@ try {
   lines.push(`${'average'.padEnd(12)} ${mean(a).toFixed(1).padStart(8)} ${mean(b).toFixed(1).padStart(8)}   (${(1000 / mean(a)).toFixed(0)} and ${(1000 / mean(b)).toFixed(0)} frames a second)`);
   lines.push(`live differed from itself by up to ${noise.toFixed(1)} ms between its two rounds`);
   const why = [];
-  if (mean(b) > LIMIT) why.push(`the average is over ${LIMIT} ms`);
+  if (mean(b) > Math.max(LIMIT, mean(a) + NOISE)) why.push(`the average is over ${LIMIT} ms${mean(a) > LIMIT ? ' and slower than live, which is over it too' : ''}`);
   if (slow.length) why.push(`more than ${SLIP} ms lost at ${slow.join(', ')}`);
   lines.push(why.length ? `TOO SLOW: ${why.join('; ')}` : 'SPEED OK');
   writeFileSync(join(out, 'speed.txt'), lines.join('\n') + '\n');
