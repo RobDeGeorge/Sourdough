@@ -161,6 +161,7 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/day.rs` | the clock: what every hour looks like, sun, moons, when lamps burn |
 | `src/world/grass.rs`, `herbs.rs` | turf, tussocks of marram, mallow, chickweed and straw, grown on the ground when an area is built |
 | `src/world/edges.rs` | the shape of the ground where sand, turf, path and rock meet, and the loose stones there; tells the shader where the borders run |
+| `src/world/sea_life.rs` | what lives in and along the sea: eelgrass, kelp, weed on rocks and posts, wrack, shells, barnacles, starfish (`sea_life.wesl`) |
 | `src/world/merge.rs` | small fixed things drawn as one |
 | `src/world/lights.rs` | moon, camp fire, beacon; lamps that stay put are lit in `painted.wesl` |
 | `src/world/loose.rs` | things to push, carry, throw and float |
@@ -202,6 +203,8 @@ the world looks wrong: look at `target/shots/`.
 - `swell` in `water.rs` and in `ocean.wesl` are the same sum, and so are `wave` in `surf.rs` and in `ocean.wesl`, so boats ride what is drawn.
 - In a shader, guard every `normalize` that could get zero: one bad pixel turns the whole view black through bloom.
 - `scripts/mt photo` says nothing if a shader breaks; look for "failed to process" and missing things.
+- A shader file that others import goes in `SHARED_SHADERS` (`src/area.rs`), or the first pictures wait for it.
+- The ground is dear to shade, and small triangles make it dearer: `edges.rs` cuts it fine only near by. More separate pieces cost too. Measure both.
 - Sky and glow meshes need `NotShadowCaster`, or they put the world in shadow.
 - The browser is WebGL2: one directional light, one shadow cascade, no compute.
   Extra lights vanish with only a warning. See `FULL_LIGHTING` in `lights.rs`.
