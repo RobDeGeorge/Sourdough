@@ -110,7 +110,7 @@ struct Throat(Handle<Painted>);
 struct Dusk(Handle<StandardMaterial>, LinearRgba);
 
 /// How bright that is at night. The world outside stays the brightest thing.
-const PANEL: f32 = 0.24;
+const PANEL: f32 = 0.35;
 
 /// Getting in or out. `at` runs along `WHEN`, one way or the other.
 #[derive(Resource, Default)]

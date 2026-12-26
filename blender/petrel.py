@@ -394,6 +394,13 @@ for s, base in ((1, 0.0), (-1, 0.5)):
     # The chine wears a strip of brass, dented by docks.
     rail = [flip(side(y, 0.0)) + Vector((s * 0.008, 0, 0)) for y in np.linspace(-3.4, 3.95, 60)]
     hull.tube(rail, [0.020 + 0.003 * rng.random() for _ in rail], "Petrel_Brass", 6, flat=1.5)
+# A joint strip along her back, where the plates of the two sides meet.
+for a, b in ((-4.40, AFT - 0.05), (FORE + 0.05, 4.22)):
+    P = []
+    for y in np.linspace(a, b, max(8, int((b - a) / 0.12))):
+        top = side(y, math.pi / 2)
+        P.append([top + Vector((x, 0, z)) for x, z in ((-0.034, -0.004), (-0.030, 0.0035), (0.030, 0.0035), (0.034, -0.004))])
+    hull.grid(P, lambda i, j: (i * 0.04, 0.17 + 0.0113 * j), "Petrel_Cream", flip=True)
 for y in (ys[0], ys[-1]):
     pts = [bottom(y, t) for t in np.linspace(0, 1, 5)] + [side(y, a) for a in ups[1:]]
     pts += [Vector((-p.x, p.y, p.z)) for p in pts[-2:0:-1]]
