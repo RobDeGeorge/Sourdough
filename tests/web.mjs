@@ -203,8 +203,8 @@ try {
   await type('tp dock');
   await type('tp my spot');
   await sleep(800);
-  const back = await seen('hud');
-  check('a mark brings you back', Math.hypot(back.pos[0] - west.pos[0], back.pos[2] - west.pos[2]) < 0.3);
+  const again = await seen('hud');
+  check('a mark brings you back', Math.hypot(again.pos[0] - west.pos[0], again.pos[2] - west.pos[2]) < 0.3);
   await type('unmark my spot');
   check('the compass shows', await run(`document.getElementById('place').style.display !== 'none' && /^W .*x .*z .*height/.test(document.getElementById('place-numbers').textContent)`), await run(`document.getElementById('place-numbers').textContent`));
   await type('time noon');
