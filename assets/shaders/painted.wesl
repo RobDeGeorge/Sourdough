@@ -547,6 +547,25 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>, lie: f32, joins
     return Ground(c, rough, rocky, wet, relief, lean);
 }
 
+// What sea water leaves of the light: red goes first, then green, and blue last.
+// It is on its way twice, down from the surface and back up to the eye. That the
+// water hides what lies deep, and has a colour of its own, is ocean.wesl's work: this
+// only says which colours are left, so its blue and green are nearly clear.
+const TAKES: vec3<f32> = vec3<f32>(0.55, 0.085, 0.05); // of each metre
+
+fn through_water(p: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
+    let level = surface.kind.z + air.sky[0].w;
+    let under = level - p.y;
+    if under <= 0.0 { return vec3<f32>(1.0); }
+    let line = eye - p;
+    let far = max(length(line), 0.001);
+    // Under water the way to the eye is all water. From above, light bends at the
+    // surface: however flat you look, it comes up no flatter than 41 degrees.
+    let level_out = 1.0 - pow(clamp(line.y / far, 0.0, 1.0), 2.0);
+    let up = select(under / sqrt(1.0 - level_out / 1.777), far, eye.y < level);
+    return exp(-TAKES * (under * 1.15 + min(up, 30.0)));
+}
+
 // Layered rock, as at reference/cliff. Returns how deep in a gap this is, the
 // block's own shade, and how far it stands out; the last two 0..1.
 fn blocks(p: vec3<f32>, facet: vec3<f32>, ragged: f32) -> vec3<f32> {
@@ -1200,7 +1219,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let mirror = sky_at(reflect(-pbr.V, pbr.N) * vec3<f32>(1.0, sign(1.0), 1.0));
         if indoors < 0 { out.color = vec4<f32>(out.color.rgb + mirror * open * (graze * 0.10 + wet_shine * (0.05 + graze * 0.8)), out.color.a); }
     }
-    out.color = vec4<f32>(through_air(out.color.rgb, p, view.world_position.xyz), out.color.a);
+    out.color = vec4<f32>(through_air(out.color.rgb * through_water(p, view.world_position.xyz), p, view.world_position.xyz), out.color.a);
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     return out;
 }
