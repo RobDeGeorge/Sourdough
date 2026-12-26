@@ -163,6 +163,7 @@ fn take_photos(
     mut exit: MessageWriter<AppExit>,
     behind: Res<crate::world::tiles::Behind>,
     mut patience: Local<u32>,
+    mut learning: Local<u32>,
 ) {
     // Pictures are only fair once everything has arrived.
     if *settled < 90 {
@@ -171,8 +172,17 @@ fn take_photos(
     }
     let (index, step) = (photos.frame / PHOTO_FRAMES, photos.frame % PHOTO_FRAMES);
     // Land in tiles has to catch up first.
-    if step == PHOTO_FRAMES / 2 && behind.0 && *patience < 900 {
-        *patience += 1;
+    if step == PHOTO_FRAMES / 2 && behind.0 {
+        if *patience < 6000 {
+            *patience += 1;
+            return;
+        }
+        warn!("a picture is taken before all the land has come");
+    }
+    // What is drawn for the first time waits for the card to learn how, and
+    // nothing says that it does.
+    if index == 0 && step == PHOTO_FRAMES / 2 && *learning < 400 {
+        *learning += 1;
         return;
     }
     *patience = 0;

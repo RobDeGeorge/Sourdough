@@ -328,15 +328,16 @@ fn move_along(mut land: ResMut<Land>, mut shifts: MessageReader<super::origin::S
 }
 
 /// Which squares to draw from here, and which tiles that needs.
-fn choose(origin: Res<Origin>, mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, assets: Res<AssetServer>) {
+fn choose(origin: Res<Origin>, mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, assets: Res<AssetServer>, mut short: Local<bool>) {
     let _watch = super::survey::watch("choose");
     let Some(plan) = plans.get(&land.plan) else { return };
     let at = eye(&area, &player);
-    // Tiles arrive between moves, so look again now and then all the same.
-    let waiting = land.tiles.values().any(|t| !raws.contains(t));
-    if land.looked.is_some_and(|was| was.distance(at) < 3.0) && !waiting {
+    // Where something was still on its way the land stayed coarse: look again until
+    // it has come, or whoever stands still never gets it.
+    if land.looked.is_some_and(|was| was.distance(at) < 3.0) && !*short {
         return;
     }
+    *short = false;
     land.looked = Some(at);
     let half = plan.size / 2;
     let mut asks: HashSet<IVec2> = default();
@@ -354,6 +355,7 @@ fn choose(origin: Res<Origin>, mut land: ResMut<Land>, area: Res<CurrentArea>, p
                 open.extend(parts);
                 continue;
             }
+            *short = true;
         }
         wanted.push(s);
     }

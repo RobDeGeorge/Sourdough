@@ -87,12 +87,13 @@ def ball(fine):
     return at, faces
 
 
-def round_it(points, colors, fine, sway):
+def round_it(points, colors, fine, sway, wide=None):
     """A ball as large as these points, dark below and light above as they are."""
     at, faces = ball(fine)
     low, high = np.percentile(points, 4, axis=0), np.percentile(points, 96, axis=0)
     # A ball of few faces lies inside the one it stands for.
-    half = np.maximum((high - low) / 2, 0.02) * (1.25 if fine else 1.35)
+    wide = wide or (1.25 if fine else 1.35)
+    half = np.maximum((high - low) / 2, 0.02) * wide
     middle = (low + high) / 2
     up = at / half
     up /= np.linalg.norm(up, axis=1, keepdims=True)
@@ -112,10 +113,15 @@ def thin_leaves(s, keep):
     out = []
     small = np.flatnonzero(many < 60)
     order = np.random.default_rng(5).permutation(small)[: max(1, len(small) // keep)]
+    needles = np.median(s.color[np.unique(s.faces[many[which] < 60])][:, :3], axis=0)
     for p in range(len(many)):
         if many[p] >= 60:
             v = np.unique(s.faces[which == p])
-            out.append(round_it(s.at[v], s.color[v], True, 1.0))
+            # The dark heart of a tuft. Fewer needles hide less of it, so it is
+            # smaller here, and nearly as light as the needles before it.
+            heart = round_it(s.at[v], s.color[v], True, 1.0, 0.85)
+            heart.color[:, :3] = heart.color[:, :3] * 0.35 + needles * 0.65
+            out.append(heart)
     faces = s.faces[np.isin(which, order)]
     # A leaf grows about its own middle.
     of = which[np.isin(which, order)]
@@ -208,7 +214,7 @@ def levels(parts):
         return {name: [s, coarser(s, size / 11), coarser(s, size / 5), last]}
     s, bark = parts[leaf], parts.get("Bark")
     tree = bark is not None
-    out = {leaf: [s, thin_leaves(s, 10 if tree else 5), crown(s, bark, 9 if tree else 4, tree), crown(s, bark, 3 if tree else 1, False)]}
+    out = {leaf: [s, thin_leaves(s, 8 if tree else 5), crown(s, bark, 9 if tree else 4, tree), crown(s, bark, 3 if tree else 1, False)]}
     if tree:
         out["Bark"] = [bark, coarser(bark, 0.16)]
     return out
