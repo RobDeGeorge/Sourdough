@@ -24,12 +24,49 @@ fn swell(p: vec2<f32>, t: f32) -> f32 {
         + sin(p.x * 0.33 + p.y * 0.27 + t * 0.8) * 0.2;
 }
 
-// The sheet of water that slides up the beach and drains away.
-fn swash(p: vec2<f32>, depth: f32) -> f32 {
-    let beat = globals.time * 0.8 + noise2(p * 0.07) * 5.0;
+// One wave after another, from the open sea to the sand. `late` is how long they
+// take to get here, `open` how much of the sea gets here: surf.rs works them out,
+// and its `wave` is the same sum.
+struct Wave {
+    lift: f32,
+    /// How fast the water is rising.
+    rate: f32,
+    /// Seconds since the crest went by; below zero it is still coming.
+    since: f32,
+    /// 0 a smooth swell, 1 falling over.
+    broken: f32,
+    /// How long before the crest its face begins.
+    face: f32,
+    size: f32,
+}
+
+fn wave(p: vec2<f32>, deep: f32, late: f32, open: f32, t: f32) -> Wave {
+    var w: Wave;
+    let beat = (t - late) / 7.5;
+    let n = floor(beat + 0.5);
+    let u = (beat - n) * 7.5;
+    w.size = (0.80 + 0.14 * sin(n * 1.7) + 0.12 * sin(n * 4.1 + 1.0)) * (0.86 + 0.14 * sin(p.x * 0.23 + n * 2.1) * sin(p.y * 0.19 - n * 1.3)) * open;
+    let want = 0.32 * w.size * pow(8.0 / clamp(deep, 0.4, 8.0), 0.25);
+    let strain = min(want / max(0.62 * max(deep, 0.0), 0.001), 1000.0);
+    let tall = want / sqrt(sqrt(1.0 + strain * strain * strain * strain));
+    let steep = smoothstep(0.45, 1.0, strain);
+    w.face = mix(1.5, 0.30, steep);
+    let wide = select(mix(1.5, 1.15, steep), w.face, u < 0.0);
+    let q = abs(u) / wide;
+    let c = cosh(q);
+    let hump = 1.0 / (c * c);
+    w.lift = tall * (hump - 0.2);
+    w.rate = tall * -2.0 * hump * tanh(q) * sign(u) / wide;
+    w.since = u;
+    w.broken = smoothstep(0.75, 1.2, strain);
+    return w;
+}
+
+// The sheet of water that each wave sends up the beach, and that drains away.
+fn swash(p: vec2<f32>, depth: f32, w: Wave) -> f32 {
     // Up quickly, back slowly.
-    let run = sin(beat - 0.45 * sin(beat));
-    return (0.055 + 0.075 * run + 0.03 * noise2(p * 0.45)) * (1.0 - smoothstep(0.15, 1.2, depth));
+    let run = select(exp(-w.since / 1.7), exp(-w.since * w.since / 0.2), w.since < 0.0);
+    return (-0.02 + 0.165 * w.size * run + 0.03 * noise2(p * 0.45)) * (1.0 - smoothstep(0.15, 1.2, depth));
 }
 
 @vertex
@@ -44,10 +81,11 @@ fn vertex(raw: Vertex) -> VertexOutput {
     // Swell dies away in the shallows. The mesh knows the depth at the middle
     // of the tide, up to a metre above it.
     let deep = v.color.r * 9.0 - 1.0 + ocean.foam.w;
-    out.world_position.y += swell(p, globals.time) * 0.14 * smoothstep(0.0, 4.0, deep) - 0.01 + swash(p, deep) + ocean.foam.w;
+    let w = wave(p, deep, v.uv.x, v.uv.y, globals.time);
+    out.world_position.y += swell(p, globals.time) * 0.08 * smoothstep(0.0, 4.0, deep) - 0.01 + w.lift + swash(p, deep, w) + ocean.foam.w;
     out.position = position_world_to_clip(out.world_position.xyz);
-    @if(VERTEX_UVS_A)
     out.uv = v.uv;
+    out.uv_b = v.uv_b;
     @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = raw.instance_index;
     return out;
@@ -78,7 +116,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let rim = min(min(in_pool.x, in_pool.y), min(1.0 - in_pool.x, 1.0 - in_pool.y));
     let answer = textureSampleLevel(slopes, slopes_sampler, in_pool, 0.0).xyz * pool.w * smoothstep(0.0, 0.06, rim);
     let stirred = answer.xy;
-    let lean = vec2<f32>(grad.x, grad.y) * rough + stirred * 1.6;
+    let still = in.color.r * 9.0 - 1.0 + ocean.foam.w;
+    let w = wave(p.xz, still, in.uv.x, in.uv.y, t);
+    // The way the sea itself leans: down ahead of a crest, down behind it.
+    let slope = -w.rate * in.uv_b;
+    let lean = vec2<f32>(grad.x, grad.y) * rough + stirred * 1.6 + slope;
     let N = normalize(vec3<f32>(-lean.x, 1.0, -lean.y));
 
     let fresnel = 0.03 + 0.97 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
@@ -86,13 +128,14 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let mirror = sky_at(normalize(vec3<f32>(R.x, abs(R.y) + 0.02, R.z)));
 
     // How much water is really over the sand here, swash and all.
-    let still = in.color.r * 9.0 - 1.0 + ocean.foam.w;
-    let sheet = still + swash(p.xz, still) - 0.012 * (noise2(p.xz * 1.6) + 1.0) - 0.007 * (noise2(p.xz * 5.0) + 1.0);
+    let sheet = still + w.lift + swash(p.xz, still, w) - 0.012 * (noise2(p.xz * 1.6) + 1.0) - 0.007 * (noise2(p.xz * 5.0) + 1.0);
     let depth = max(sheet, 0.0);
     // The beach falls about a metre in five.
     let shore = (in.color.g - 0.25) * 40.0 + ocean.foam.w * 5.0;
     let body = mix(ocean.shallow.rgb, ocean.deep.rgb, smoothstep(0.1, 3.5, depth)) * air.hour.y;
-    var color = mix(body, mirror, fresnel);
+    // A crest about to fall is thin, and the light comes through it.
+    let thin = clamp(w.lift * 2.6, 0.0, 1.0) * smoothstep(-w.face * 1.8, -w.face * 0.3, w.since) * (1.0 - smoothstep(0.0, 0.6, w.since));
+    var color = mix(mix(body, ocean.shallow.rgb * 1.5 * air.hour.y, thin * 0.6), mirror, fresnel);
 
     // Each ripple has a side towards the bright horizon and a side away from it.
     color *= 1.0 + clamp(stirred.y * 3.2 - stirred.x * 0.8, -0.55, 1.6);
@@ -136,11 +179,23 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
 
     // Foam: thin lines that run in, tear into lace and are gone, then the
     // bright edge of the water itself. See reference/shore.
-    let ragged = fbm2(p.xz * 0.55 + vec2<f32>(t * 0.05, 0.0)) * 1.5 + noise2(p.xz * 2.1) * 0.22;
-    let run = shore + ragged;
-    let wave = fract(run / 5.0 + t * 0.085);
-    let front = smoothstep(0.90, 0.985, wave) * (1.0 - smoothstep(0.985, 1.0, wave));
-    let trail = smoothstep(0.35, 0.95, wave) * (1.0 - smoothstep(0.985, 1.0, wave));
+    let ragged = fbm2(p.xz * 0.9 + vec2<f32>(t * 0.05, 0.0)) * 0.9 + noise2(p.xz * 3.1) * 0.3;
+    // White water tumbles down the face, and what it leaves tears into lace.
+    let since = w.since + ragged * 0.22;
+    let tumble = w.broken * smoothstep(-w.face * 1.7, -w.face * 0.7, since) * (1.0 - smoothstep(0.05, 0.55, since));
+    // Curds of foam, rolling down and over: sharp creases between soft lumps.
+    // Not turned to face the wave: that would comb it into hair.
+    let roll = p.xz - vec2<f32>(0.0, t * 0.9);
+    var curd = 0.0;
+    var front = 0.0;
+    if tumble > 0.01 {
+        let bend = vec2<f32>(noise2(roll * 2.3), noise2(roll * 2.3 + 9.0)) * 0.35;
+        let lumps = (1.0 - abs(noise2((roll + bend) * 2.9))) * 0.45 + (1.0 - abs(noise2((roll + bend) * 8.0 + 5.0))) * 0.33
+            + (1.0 - abs(noise2((roll + bend * 0.5) * 24.0))) * 0.22 / (1.0 + dist * 0.06);
+        curd = lumps - 0.62;
+        front = smoothstep(0.30, 0.52, tumble * 0.95 + curd * 1.5) * smoothstep(0.0, 0.25, tumble);
+    }
+    let trail = w.broken * smoothstep(-0.1, 0.3, since) * exp(-max(since, 0.0) / 1.9);
     let warp = vec2<f32>(noise2(p.xz * 1.3 + t * 0.07), noise2(p.xz * 1.3 + 7.0 - t * 0.06)) * 0.7
         + vec2<f32>(noise2(p.xz * 5.3 + 3.0), noise2(p.xz * 5.3 - 11.0)) * 0.16;
     var web = 0.0;
@@ -154,11 +209,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // The edge of the sheet carries a thin bright line of bubbles.
     let edge = sheet + noise2(p.xz * 3.0) * 0.006;
     let lip = smoothstep(0.0, 0.006, edge) * (1.0 - smoothstep(0.008, 0.040 + 0.02 * noise2(p.xz * 1.1), edge));
-    let foam = clamp((front * 0.8 + trail * web * 0.55) * near + lip * (0.55 + 0.4 * web) + froth * 0.9, 0.0, 1.0);
+    let foam = clamp(front * 0.95 + trail * web * 0.75 * near + lip * (0.55 + 0.4 * web) + froth * 0.9, 0.0, 1.0);
     let foam_light = ocean.foam.rgb * (air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04);
     // Foam is white; the evening only tints it.
     let white = mix(foam_light, vec3<f32>(dot(foam_light, vec3<f32>(0.33))) * vec3<f32>(1.06, 0.99, 1.0), 0.6);
-    color = mix(color, white, foam * 0.88);
+    // Tumbling water has a light and a dark side of its own.
+    color = mix(color, white * mix(1.0, 1.12 + 1.5 * curd + 0.25 * clamp(w.lift * 2.0, -0.4, 0.8), front), foam * 0.88);
 
     color = through_air(color, p, eye);
     // Clear at the very edge, so the sand shows through.

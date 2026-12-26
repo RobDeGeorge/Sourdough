@@ -28,6 +28,7 @@ mod seats;
 mod sky;
 mod smoke;
 mod stones;
+mod surf;
 pub mod tide;
 pub mod tune;
 mod water;
