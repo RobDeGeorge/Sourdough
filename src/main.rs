@@ -33,7 +33,7 @@ fn main() -> AppExit {
                         fit_canvas_to_parent: true,
                         prevent_default_event_handling: false,
                         // Measuring: as many frames as the machine can make.
-                        present_mode: if std::env::var("MINDTIDE_FLIGHT").is_ok() { bevy::window::PresentMode::AutoNoVsync } else { default() },
+                        present_mode: if std::env::var("MINDTIDE_SURVEY").is_ok() { bevy::window::PresentMode::AutoNoVsync } else { default() },
                         ..default()
                     }),
                     ..default()

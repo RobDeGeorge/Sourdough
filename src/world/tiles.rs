@@ -13,6 +13,7 @@ use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use serde::Deserialize;
 
+use super::origin::Origin;
 use super::painted::{Kind, LandPaint, Painted, PaintedLight};
 use super::edges::Shaped;
 use super::grass::{GrassPaint, Grown, Piece, grow_on};
@@ -90,14 +91,21 @@ impl Square {
         IVec2::new(self.x, self.y) * self.wide
     }
 
-    fn middle(self) -> Vec3 {
-        let c = self.corner().as_vec2() + self.wide as f32 * 0.5;
-        Vec3::new(c.x, 0.0, -c.y)
+    /// Its corner with the least x and the least z, in whole metres of the world.
+    fn least(self) -> IVec2 {
+        let c = self.corner();
+        IVec2::new(c.x, -c.y - self.wide)
+    }
+
+    /// Its middle, seen from the middle of the numbers.
+    fn middle(self, from: Origin) -> Vec3 {
+        let c = from.here(self.least()) + self.wide as f32 * 0.5;
+        Vec3::new(c.x, 0.0, c.y)
     }
 
     /// Metres along the ground to its nearest edge.
-    fn away(self, from: Vec3) -> f32 {
-        let gap = (from.xz() - self.middle().xz()).abs() - self.wide as f32 * 0.5;
+    fn away(self, from: Vec3, origin: Origin) -> f32 {
+        let gap = (from.xz() - self.middle(origin).xz()).abs() - self.wide as f32 * 0.5;
         gap.max(Vec2::ZERO).length()
     }
 
@@ -106,8 +114,9 @@ impl Square {
         a.x < b.x + other.wide && b.x < a.x + self.wide && a.y < b.y + other.wide && b.y < a.y + self.wide
     }
 
-    fn holding(at: Vec3, wide: i32) -> Square {
-        Square { wide, x: (at.x / wide as f32).floor() as i32, y: (-at.z / wide as f32).floor() as i32 }
+    fn holding(at: Vec3, wide: i32, origin: Origin) -> Square {
+        let at = origin.square(at.xz(), wide);
+        Square { wide, x: at.x, y: -at.y - 1 }
     }
 }
 
@@ -240,11 +249,13 @@ impl Plugin for TilesPlugin {
             .register_asset_loader(crate::area::JsonLoader::<Plan>::default())
             .init_resource::<Underfoot>()
             .init_resource::<Behind>()
-            .add_systems(OnEnter(AppState::Loading), |mut commands: Commands, mut under: ResMut<Underfoot>| {
+            .add_systems(OnEnter(AppState::Loading), |mut commands: Commands, mut under: ResMut<Underfoot>, mut origin: ResMut<Origin>| {
                 commands.remove_resource::<Land>();
+                *origin = default();
                 under.0 = true;
             })
             .add_systems(OnEnter(AppState::Building), begin)
+            .add_systems(PreUpdate, move_along.run_if(resource_exists::<Land>))
             .add_systems(Update, (choose, draw, set_down, plant, fall_behind).chain().run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
     }
 }
@@ -276,13 +287,30 @@ fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea
     });
 }
 
+/// Plants, waves and whatever else has a pattern take their place from numbers
+/// that begin again every so many metres: small enough to be exact, and the
+/// same whenever and from wherever anybody comes.
+const AGAIN: i32 = 4096;
+
+/// A place in the world, in the numbers patterns are made with.
+fn frame(world: IVec2) -> Vec2 {
+    world.rem_euclid(IVec2::splat(AGAIN)).as_vec2()
+}
+
 /// The player's place, or where they are about to be.
 fn eye(area: &CurrentArea, player: &Query<&Motion>) -> Vec3 {
     player.iter().next().map_or(area.spawn.pos.into(), |m| m.pos)
 }
 
+/// Where the eye was is kept from one frame to the next.
+fn move_along(mut land: ResMut<Land>, mut shifts: MessageReader<super::origin::Shifted>) {
+    for by in shifts.read() {
+        land.looked = land.looked.map(|at| at - by.0);
+    }
+}
+
 /// Which squares to draw from here, and which tiles that needs.
-fn choose(mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, assets: Res<AssetServer>) {
+fn choose(origin: Res<Origin>, mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, assets: Res<AssetServer>) {
     let Some(plan) = plans.get(&land.plan) else { return };
     let at = eye(&area, &player);
     // Tiles arrive between moves, so look again now and then all the same.
@@ -297,7 +325,7 @@ fn choose(mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>
     let mut open: Vec<Square> = [(-1, -1), (0, -1), (-1, 0), (0, 0)].map(|(x, y)| Square { wide: half, x, y }).into();
     while let Some(s) = open.pop() {
         // Height above it counts as distance too.
-        let away = s.away(at).hypot((at.y - 30.0).max(0.0));
+        let away = s.away(at, *origin).hypot((at.y - 30.0).max(0.0));
         if s.wide > SMALLEST && away < s.wide as f32 * SPLIT {
             let parts = s.quarters();
             if parts[0].wide == plan.tile {
@@ -310,11 +338,11 @@ fn choose(mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>
         }
         wanted.push(s);
     }
-    wanted.sort_by(|a, b| a.away(at).total_cmp(&b.away(at)).then(a.wide.cmp(&b.wide)));
+    wanted.sort_by(|a, b| a.away(at, *origin).total_cmp(&b.away(at, *origin)).then(a.wide.cmp(&b.wide)));
     land.wanted = wanted;
     let far_off = plan.tile as f32 * 4.0;
     let tile = plan.tile;
-    land.tiles.retain(|t, _| asks.contains(t) || Square { wide: tile, x: t.x, y: t.y }.away(at) < far_off);
+    land.tiles.retain(|t, _| asks.contains(t) || Square { wide: tile, x: t.x, y: t.y }.away(at, *origin) < far_off);
     for t in asks {
         if !land.tiles.contains_key(&t) {
             let handle = assets.load(land.tile_file(t));
@@ -330,6 +358,7 @@ pub const CEILING: f32 = 400.0;
 /// Make what is missing, a little each frame. What it replaces stays until all
 /// of it is there, so no hole ever shows.
 fn draw(
+    origin: Res<Origin>,
     mut commands: Commands,
     mut land: ResMut<Land>,
     area: Res<CurrentArea>,
@@ -348,13 +377,13 @@ fn draw(
         let Some(points) = land.points(plan, &raws, s) else { continue };
         let mesh = ground(&points, plan.patch, s.wide as f32);
         let part = commands
-            .spawn((InArea, Name::new("Tile"), Mesh3d(meshes.add(mesh)), MeshMaterial3d(land.paint.clone()), Transform::from_translation(s.middle()), Visibility::Hidden))
+            .spawn((InArea, Name::new("Tile"), Mesh3d(meshes.add(mesh)), MeshMaterial3d(land.paint.clone()), Transform::from_translation(s.middle(*origin)), Visibility::Hidden))
             .id();
         if s.wide > SMALLEST * 2 {
             commands.entity(part).insert(NotShadowCaster);
         }
         if let Some(mut water) = area.def.water_level_y.and_then(|level| water(&points, plan.patch, s.wide as f32, level)) {
-            surf.teach(&mut water, false, s.middle().xz());
+            surf.teach(&mut water, false, frame(s.least()) + s.wide as f32 * 0.5);
             commands.entity(part).with_child((Mesh3d(meshes.add(water)), MeshMaterial3d(sea.0.clone()), NotShadowCaster));
         }
         land.drawn.insert(s, part);
@@ -387,13 +416,13 @@ fn draw(
 }
 
 /// Solid ground, only round the player.
-fn set_down(mut commands: Commands, mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut under: ResMut<Underfoot>) {
+fn set_down(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut under: ResMut<Underfoot>) {
     let Some(plan) = plans.get(&land.plan) else { return };
     let at = eye(&area, &player);
-    let here = Square::holding(at, SMALLEST);
+    let here = Square::holding(at, SMALLEST, *origin);
     let round = (-2..=2).flat_map(|x| (-2..=2).map(move |y| Square { x: here.x + x, y: here.y + y, ..here }));
-    let mut near: Vec<Square> = round.filter(|s| Land::on_map(plan, *s) && s.away(at) < SOLID).collect();
-    near.sort_by(|a, b| a.away(at).total_cmp(&b.away(at)));
+    let mut near: Vec<Square> = round.filter(|s| Land::on_map(plan, *s) && s.away(at, *origin) < SOLID).collect();
+    near.sort_by(|a, b| a.away(at, *origin).total_cmp(&b.away(at, *origin)));
     let mut whole = true;
     for s in &near {
         if land.solid.contains_key(s) {
@@ -404,7 +433,7 @@ fn set_down(mut commands: Commands, mut land: ResMut<Land>, area: Res<CurrentAre
             continue;
         };
         let part = commands
-            .spawn((InArea, Name::new("Ground"), Transform::from_translation(s.middle()), Visibility::default()))
+            .spawn((InArea, Name::new("Ground"), Transform::from_translation(s.middle(*origin)), Visibility::default()))
             .with_child((RigidBody::Static, solid(&points, plan.patch, s.wide as f32), Transform::default()))
             .id();
         land.solid.insert(*s, part);
@@ -414,7 +443,7 @@ fn set_down(mut commands: Commands, mut land: ResMut<Land>, area: Res<CurrentAre
         }
     }
     land.solid.retain(|s, part| {
-        let keep = s.away(at) < SOLID * 1.6;
+        let keep = s.away(at, *origin) < SOLID * 1.6;
         if !keep {
             commands.entity(*part).despawn();
         }
@@ -425,20 +454,20 @@ fn set_down(mut commands: Commands, mut land: ResMut<Land>, area: Res<CurrentAre
     }
 }
 
-fn fall_behind(land: Res<Land>, area: Res<CurrentArea>, player: Query<&Motion>, raws: Res<Assets<Raw>>, mut behind: ResMut<Behind>) {
+fn fall_behind(origin: Res<Origin>, land: Res<Land>, area: Res<CurrentArea>, player: Query<&Motion>, raws: Res<Assets<Raw>>, mut behind: ResMut<Behind>) {
     let at = eye(&area, &player);
-    let near = |s: &Square| s.away(at) < 100.0;
+    let near = |s: &Square| s.away(at, *origin) < 100.0;
     behind.0 = land.wanted.iter().any(|s| near(s) && !land.drawn.contains_key(s))
         || land.tiles.iter().any(|(t, raw)| near(&Square { wide: 128, x: t.x, y: t.y }) && !raws.contains(raw))
-        || land.wanted.iter().any(|s| s.wide == SMALLEST && s.away(at) < 30.0 && !land.grass.get(s).is_some_and(|m| m.done));
+        || land.wanted.iter().any(|s| s.wide == SMALLEST && s.away(at, *origin) < 30.0 && !land.grass.get(s).is_some_and(|m| m.done));
 }
 
 /// Grass, nearest first, a few milliseconds of it each frame.
-fn plant(mut commands: Commands, mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut meshes: ResMut<Assets<Mesh>>) {
+fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut meshes: ResMut<Assets<Mesh>>) {
     let Some(plan) = plans.get(&land.plan) else { return };
     let at = eye(&area, &player);
     // From high up there is none to see.
-    let away = |s: &Square| s.away(at).hypot((at.y - 70.0).max(0.0));
+    let away = |s: &Square| s.away(at, *origin).hypot((at.y - 70.0).max(0.0));
     let mut meadows = std::mem::take(&mut land.grass);
     meadows.retain(|s, meadow| {
         let keep = away(s) < GRASS * 1.3;
@@ -447,7 +476,7 @@ fn plant(mut commands: Commands, mut land: ResMut<Land>, area: Res<CurrentArea>,
         }
         keep
     });
-    let here = Square::holding(at, SMALLEST);
+    let here = Square::holding(at, SMALLEST, *origin);
     let mut near: Vec<Square> = (-3..=3)
         .flat_map(|x| (-3..=3).map(move |y| Square { x: here.x + x, y: here.y + y, ..here }))
         .filter(|s| Land::on_map(plan, *s) && away(s) < GRASS && land.drawn.contains_key(s) && !meadows.get(s).is_some_and(|m| m.done))
@@ -472,6 +501,9 @@ fn plant(mut commands: Commands, mut land: ResMut<Land>, area: Res<CurrentArea>,
                 let left = meadow.left.get_or_insert_with(|| Box::new(std::mem::take(&mut meadow.grown).pieces(&land.grass_paint)));
                 match left.next() {
                     Some((mesh, paint, at, seen)) => {
+                        // From the numbers of patterns to here.
+                        let off = origin.here(s.least()) - frame(s.least());
+                        let at = at + Vec3::new(off.x, 0.0, off.y);
                         let part = commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen)).id();
                         meadow.parts.push(part);
                     }
@@ -489,13 +521,13 @@ fn plant(mut commands: Commands, mut land: ResMut<Land>, area: Res<CurrentArea>,
 /// A piece of ground for grass to grow on, where it stands in the world; none if it is bare.
 fn bed(points: &Points, patch: usize, s: Square, which: (usize, usize), steps: usize) -> Option<Mesh> {
     let step = s.wide as f32 / patch as f32;
-    let corner = s.corner().as_vec2();
+    let corner = frame(s.least());
     let (mut at, mut up, mut cover, mut inside) = (vec![], vec![], vec![], vec![]);
     for j in 0..=steps {
         for i in 0..=steps {
             let (i, j) = (which.0 * steps + i, which.1 * steps + j);
             let c = points.cover(i, j);
-            at.push([corner.x + i as f32 * step, points.height(i, j), -(corner.y + j as f32 * step)]);
+            at.push([corner.x + i as f32 * step, points.height(i, j), corner.y + s.wide as f32 - j as f32 * step]);
             up.push(points.up(i, j).to_array());
             // Metres inside the turf, as near as the paint tells.
             inside.push([(c[1] - 0.5) * 2.0, 0.0]);
@@ -656,6 +688,17 @@ mod tests {
     }
 
     #[test]
+    fn a_square_stays_put_when_the_middle_moves() {
+        let s = Square { wide: 32, x: 40, y: -7 };
+        let moved = Origin(IVec2::new(1024, 512));
+        assert_eq!(s.middle(Origin::default()), Vec3::new(1296.0, 0.0, 208.0));
+        assert_eq!(s.middle(Origin::default()) - Vec3::new(1024.0, 0.0, 512.0), s.middle(moved));
+        // Found again from where it is now, and its plants get the same numbers.
+        assert_eq!(Square::holding(s.middle(moved), 32, moved), s);
+        assert_eq!(frame(s.least()), frame(s.least() + IVec2::new(AGAIN, -3 * AGAIN)));
+    }
+
+    #[test]
     fn faces_look_up() {
         let raw = file();
         let mesh = ground(&points(&raw), STEPS, 8.0);
@@ -669,9 +712,9 @@ mod tests {
 
     #[test]
     fn squares_know_their_place() {
-        let s = Square::holding(Vec3::new(33.0, 0.0, -65.0), 32);
+        let s = Square::holding(Vec3::new(33.0, 0.0, -65.0), 32, Origin::default());
         assert_eq!((s.x, s.y), (1, 2));
-        assert_eq!(s.away(Vec3::new(33.0, 5.0, -65.0)), 0.0);
+        assert_eq!(s.away(Vec3::new(33.0, 5.0, -65.0), Origin::default()), 0.0);
         assert!(Square { wide: 64, x: 0, y: 1 }.overlaps(s) && !Square { wide: 64, x: 1, y: 1 }.overlaps(s));
         assert!(s.quarters().iter().all(|q| q.overlaps(s)));
     }

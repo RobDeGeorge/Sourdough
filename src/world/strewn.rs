@@ -1,0 +1,192 @@
+//! Where trees, bushes and rocks stand over land in tiles. Only where: what
+//! they look like is somebody else's business, so a model can change and every
+//! tree stays where it was.
+//!
+//! The world is laid out in cells, and each may hold one thing of a kind. All
+//! about it follows from the number of its cell, so it is there whenever and
+//! from wherever anybody comes, and no list of trees is ever stored or sent.
+
+use bevy::prelude::*;
+use serde::Deserialize;
+
+/// What may stand where: `strewn` in an area's `area.json`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Rule {
+    /// What it is; whoever draws it knows a model by this name.
+    pub kind: String,
+    /// Metres from one to the next where they stand thickest.
+    pub apart: f32,
+    /// Of the places it could stand, how many it does.
+    pub share: f32,
+    /// How much it wants each ground: sand, turf, rock.
+    pub on: [f32; 3],
+    /// Metres above the sea, from and to.
+    pub high: [f32; 2],
+    /// Steepest ground it stands on: metres up for each along.
+    #[serde(default = "gentle")]
+    pub steep: f32,
+    /// And the gentlest, for what has rolled down from somewhere.
+    #[serde(default)]
+    pub least_steep: f32,
+    /// How large, from and to, against the model.
+    pub size: [f32; 2],
+    /// Groves with open land between, so many metres across; 0 is evenly.
+    #[serde(default)]
+    pub groves: f32,
+}
+
+fn gentle() -> f32 {
+    0.6
+}
+
+/// The ground at one spot.
+#[derive(Clone, Copy, Debug)]
+pub struct Spot {
+    pub high: f32,
+    pub up: Vec3,
+    /// Sand, turf, rock.
+    pub cover: [f32; 3],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stands {
+    /// Which rule it came from.
+    pub rule: usize,
+    /// Metres from the least corner of the square that was asked for, and its height.
+    pub at: Vec3,
+    pub up: Vec3,
+    pub turn: f32,
+    pub size: f32,
+    /// Its own number, for choosing among models and making it unlike the rest.
+    pub own: u32,
+}
+
+/// Well mixed, from whole numbers of any size.
+fn number(x: i32, z: i32, salt: u32) -> u32 {
+    let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (z as u32).wrapping_mul(0x85EB_CA77).rotate_left(13) ^ salt.wrapping_mul(0xC2B2_AE3D);
+    for _ in 0..2 {
+        h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
+        h = (h ^ (h >> 12)).wrapping_mul(0x297A_2D39);
+    }
+    h ^ (h >> 15)
+}
+
+fn share(n: u32) -> f32 {
+    (n >> 8) as f32 / (1u32 << 24) as f32
+}
+
+/// Smooth noise from 0 to 1 at a place in the world, exact however far out.
+fn grove(at: IVec2, rest: Vec2, wide: i32, salt: u32) -> f32 {
+    let cell = at.div_euclid(IVec2::splat(wide));
+    let t = ((at.rem_euclid(IVec2::splat(wide)).as_vec2() + rest) / wide as f32).clamp(Vec2::ZERO, Vec2::ONE);
+    let t = t * t * (3.0 - 2.0 * t);
+    let corner = |i, j| share(number(cell.x + i, cell.y + j, salt));
+    corner(0, 0).lerp(corner(1, 0), t.x).lerp(corner(0, 1).lerp(corner(1, 1), t.x), t.y)
+}
+
+fn rise(from: f32, to: f32, x: f32) -> f32 {
+    ((x - from) / (to - from)).clamp(0.0, 1.0)
+}
+
+/// Everything that stands on one square of the world. `least` is its corner with
+/// the least x and z; `ground` answers for metres from there.
+pub fn strewn(rules: &[Rule], least: IVec2, wide: i32, ground: impl Fn(Vec2) -> Spot) -> Vec<Stands> {
+    let mut all = vec![];
+    for (which, rule) in rules.iter().enumerate() {
+        // Cells are whole half metres, so that they are counted exactly.
+        let cell = ((rule.apart * 2.0).round() as i32).max(1);
+        let (from, to) = ((least * 2).div_euclid(IVec2::splat(cell)), ((least + wide) * 2 - 1).div_euclid(IVec2::splat(cell)));
+        let salt = rule.kind.bytes().fold(which as u32 + 1, |h, b| h.wrapping_mul(16_777_619) ^ b as u32);
+        for x in from.x..=to.x {
+            for z in from.y..=to.y {
+                let own = number(x, z, salt);
+                let luck = |k: u32| share(number(own as i32, k as i32, salt));
+                // Somewhere in its cell, but not close to the edge.
+                let within = (Vec2::new(luck(1), luck(2)) * 0.8 + 0.1) * cell as f32 * 0.5;
+                // In steps that add up exactly, or one on an edge could be in two squares, or in none.
+                let within = (within * 256.0).floor() / 256.0;
+                let at = (IVec2::new(x, z) * cell - least * 2).as_vec2() * 0.5 + within;
+                // It belongs to the one square that it stands on.
+                if at.min_element() < 0.0 || at.max_element() >= wide as f32 {
+                    continue;
+                }
+                let spot = ground(at);
+                let steep = spot.up.xz().length() / spot.up.y.max(0.01);
+                let likes: f32 = spot.cover.iter().zip(rule.on).map(|(there, wants)| there * wants).sum();
+                if spot.high < rule.high[0] || spot.high > rule.high[1] || steep > rule.steep || steep < rule.least_steep {
+                    continue;
+                }
+                let mut chance = rule.share * likes;
+                if rule.groves > 0.0 {
+                    let whole = at.floor();
+                    let thick = grove(least + whole.as_ivec2(), at - whole, (rule.groves as i32).max(1), salt ^ 77);
+                    chance *= rise(0.42, 0.62, thick);
+                }
+                if luck(3) >= chance {
+                    continue;
+                }
+                // Many small ones, few large.
+                let size = rule.size[0].lerp(rule.size[1], luck(4) * luck(4).sqrt());
+                all.push(Stands { rule: which, at: Vec3::new(at.x, spot.high, at.y), up: spot.up, turn: luck(5) * std::f32::consts::TAU, size, own });
+            }
+        }
+    }
+    all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pines() -> Rule {
+        Rule { kind: "pine".into(), apart: 4.5, share: 1.0, on: [0.0, 1.0, 0.0], high: [2.0, 60.0], steep: 0.6, least_steep: 0.0, size: [0.75, 1.3], groves: 0.0 }
+    }
+
+    fn meadow(_: Vec2) -> Spot {
+        Spot { high: 5.0, up: Vec3::Y, cover: [0.0, 1.0, 0.0] }
+    }
+
+    #[test]
+    fn four_squares_hold_what_one_large_one_does() {
+        // Far out and below zero, where rounding would show.
+        let least = IVec2::new(-1_000_032, 777_728);
+        let mut whole: Vec<_> = strewn(&[pines()], least, 64, meadow).iter().map(|s| (s.own, s.at)).collect();
+        let mut parts = vec![];
+        for (i, j) in [(0, 0), (32, 0), (0, 32), (32, 32)] {
+            let part = strewn(&[pines()], least + IVec2::new(i, j), 32, meadow);
+            parts.extend(part.iter().map(|s| (s.own, s.at + Vec3::new(i as f32, 0.0, j as f32))));
+        }
+        whole.sort_by_key(|s| s.0);
+        parts.sort_by_key(|s| s.0);
+        assert!(whole.len() > 100);
+        assert!(whole == parts, "not the same {} and {}", whole.len(), parts.len());
+    }
+
+    #[test]
+    fn they_keep_to_their_ground() {
+        let square = |spot: Spot| strewn(&[pines()], IVec2::ZERO, 64, |_| spot).len();
+        let good = meadow(Vec2::ZERO);
+        assert!(square(good) > 100);
+        assert_eq!(square(Spot { high: 1.0, ..good }), 0, "on the beach");
+        assert_eq!(square(Spot { cover: [0.0, 0.0, 1.0], ..good }), 0, "on bare rock");
+        assert_eq!(square(Spot { up: Vec3::new(0.8, 0.6, 0.0), ..good }), 0, "on a cliff");
+    }
+
+    #[test]
+    fn groves_leave_open_land() {
+        let rule = Rule { groves: 40.0, ..pines() };
+        let many: Vec<usize> = (0..100).map(|i| strewn(std::slice::from_ref(&rule), IVec2::new(i % 10, i / 10) * 32, 32, meadow).len()).collect();
+        let bare = many.iter().filter(|n| **n == 0).count();
+        let thick = many.iter().filter(|n| **n > 25).count();
+        assert!(bare > 8 && thick > 8, "{bare} bare, {thick} thick of 100");
+    }
+
+    #[test]
+    fn kinds_do_not_line_up() {
+        let rules = [pines(), Rule { kind: "boulder".into(), ..pines() }];
+        let all = strewn(&rules, IVec2::ZERO, 64, meadow);
+        let of = |r| all.iter().filter(move |s| s.rule == r);
+        let same = of(0).filter(|a| of(1).any(|b| a.at.distance(b.at) < 0.05)).count();
+        assert!(same < 3, "{same} on one spot");
+    }
+}

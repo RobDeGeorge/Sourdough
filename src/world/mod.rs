@@ -9,7 +9,7 @@ pub mod day;
 mod collision;
 mod edges;
 mod fire;
-mod flight;
+
 mod footprints;
 mod geometry;
 mod grass;
@@ -19,6 +19,7 @@ mod indoors;
 mod lights;
 pub mod loose;
 mod orders;
+pub mod origin;
 mod merge;
 pub mod moons;
 mod painted;
@@ -34,6 +35,8 @@ mod smoke;
 mod stones;
 mod surf;
 pub mod tide;
+pub mod strewn;
+mod survey;
 pub mod tiles;
 pub mod tune;
 mod water;
@@ -62,7 +65,9 @@ impl Plugin for WorldPlugin {
             stones::StonesPlugin,
             water::WaterPlugin,
         ));
-        app.add_plugins((edges::EdgesPlugin, birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin, tiles::TilesPlugin, flight::FlightPlugin, tune::TunePlugin, sea_life::SeaLifePlugin));
+        app.add_plugins((edges::EdgesPlugin, birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin, tune::TunePlugin, sea_life::SeaLifePlugin));
+        // Land too large to load whole.
+        app.add_plugins((tiles::TilesPlugin, origin::OriginPlugin, survey::SurveyPlugin));
     }
 }
 

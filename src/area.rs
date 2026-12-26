@@ -36,6 +36,9 @@ pub struct AreaDef {
     /// Its land is too large to load whole: `world/tiles.rs`.
     #[serde(default)]
     pub tiles: bool,
+    /// What stands on that land, and where it likes to: `world/strewn.rs`.
+    #[serde(default)]
+    pub strewn: Vec<crate::world::strewn::Rule>,
     pub gulls: Option<GullsDef>,
     #[serde(default)]
     pub fireflies: Option<FirefliesDef>,

@@ -1,11 +1,12 @@
-//! A flight round a large land, for measuring: `?flight=60` in the address, or
-//! `MINDTIDE_FLIGHT=60` outside the browser, is metres a second. It says how
+//! A flight round a large land, for measuring: `?survey=60` in the address, or
+//! `MINDTIDE_SURVEY=60` outside the browser, is metres a second. It says how
 //! long frames took and how often the land was not ready in time. `high` is
 //! metres above the ground or the sea. It is over after a round, or a minute.
 
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
+use super::origin::Origin;
 use super::tiles::{Behind, CEILING};
 use crate::area::CurrentArea;
 use crate::player::motion::Motion;
@@ -20,7 +21,7 @@ const WAIT: f32 = 8.0;
 const LONG: f32 = 60.0;
 
 #[derive(Resource)]
-struct Flight {
+struct Survey {
     speed: f32,
     high: f32,
     leg: usize,
@@ -31,7 +32,7 @@ struct Flight {
     over: bool,
 }
 
-pub struct FlightPlugin;
+pub struct SurveyPlugin;
 
 /// `name` from the address of the page, or MINDTIDE_NAME.
 fn asked(name: &str) -> Option<f32> {
@@ -45,10 +46,10 @@ fn asked(name: &str) -> Option<f32> {
     text?.parse().ok()
 }
 
-impl Plugin for FlightPlugin {
+impl Plugin for SurveyPlugin {
     fn build(&self, app: &mut App) {
-        let Some(speed) = asked("flight").filter(|s| (1.0..=500.0).contains(s)) else { return };
-        app.insert_resource(Flight { speed, high: asked("high").unwrap_or(90.0).clamp(2.0, CEILING), leg: 0, waited: 0.0, frames: vec![], behind: 0.0, ground: 0.0, over: false })
+        let Some(speed) = asked("survey").filter(|s| (1.0..=500.0).contains(s)) else { return };
+        app.insert_resource(Survey { speed, high: asked("high").unwrap_or(90.0).clamp(2.0, CEILING), leg: 0, waited: 0.0, frames: vec![], behind: 0.0, ground: 0.0, over: false })
             .add_systems(PreUpdate, steer.after(IntentSystems).run_if(in_state(AppState::Playing)));
     }
 }
@@ -58,7 +59,8 @@ fn steer(
     area: Res<CurrentArea>,
     behind: Res<Behind>,
     space: SpatialQuery,
-    mut flight: ResMut<Flight>,
+    origin: Res<Origin>,
+    mut flight: ResMut<Survey>,
     mut intent: ResMut<PlayerIntent>,
     mut player: Single<(Entity, &mut Motion, &mut MoveMode)>,
 ) {
@@ -83,8 +85,9 @@ fn steer(
         intent.travel = Vec3::ZERO;
         return;
     }
-    let half = area.layout.bounds.max_x;
-    let to = ROUND[flight.leg % ROUND.len()] * half;
+    let edges = area.layout.bounds;
+    let half = (edges.max_x - edges.min_x) * 0.5;
+    let to = ROUND[flight.leg % ROUND.len()] * half - origin.0.as_vec2();
     let gap = to - motion.pos.xz();
     if gap.length() < flight.speed * 0.5 + 4.0 {
         flight.leg += 1;
@@ -108,7 +111,7 @@ fn steer(
     intent.pace = flight.speed / 10.5;
 }
 
-fn report(flight: &mut Flight) {
+fn report(flight: &mut Survey) {
     let mut frames = std::mem::take(&mut flight.frames);
     frames.sort_by(f32::total_cmp);
     let total: f32 = frames.iter().sum();
@@ -116,7 +119,7 @@ fn report(flight: &mut Flight) {
     let late = frames.iter().filter(|f| **f > 33.4).count();
     // An error only so that it is heard wherever the game runs.
     error!(
-        "FLIGHT {} m/s at {} m: mean {:.1} ms, half under {:.1}, 99 in 100 under {:.1}, worst {:.1}; {late} of {} frames over 33 ms; land behind {:.0}% of {:.0} s",
+        "SURVEY {} m/s at {} m: mean {:.1} ms, half under {:.1}, 99 in 100 under {:.1}, worst {:.1}; {late} of {} frames over 33 ms; land behind {:.0}% of {:.0} s",
         flight.speed, flight.high, total / frames.len() as f32, at(0.5), at(0.99), at(1.0), frames.len(), flight.behind * 100_000.0 / total, total / 1000.0,
     );
 }

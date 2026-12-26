@@ -244,7 +244,10 @@ fn through_air(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
     let k = clamp(rise / tall, -20.0, 20.0);
     var low = exp(-max(eye.y, 0.0) / tall);
     if abs(k) > 0.001 { low *= (1.0 - exp(-k)) / k; }
-    let depth = dist * (air.haze.x + air.haze.y * min(low, 3.0));
+    // The haze itself thins out high up; low down, where all of a cove is, it does not.
+    let high = max(vec3<f32>(eye.y, (eye.y + at.y) * 0.5, at.y) - 60.0, vec3<f32>(0.0));
+    let thin = dot(exp(-high / 160.0), vec3<f32>(0.25, 0.5, 0.25));
+    let depth = dist * (air.haze.x * thin + air.haze.y * min(low, 3.0));
     let veil = 1.0 - exp(-pow(depth, 1.25));
     let sky = sky_at(normalize(vec3<f32>(dir.x, max(dir.y, 0.0) + 0.03, dir.z)));
     // The clamp also catches anything that is not a number.

@@ -60,6 +60,14 @@ pub struct Player {
     safe_feet: Vec3,
 }
 
+impl Player {
+    /// The middle of the numbers has moved: `world/origin.rs`.
+    pub fn shift(&mut self, off: Vec3) {
+        self.previous -= off;
+        self.safe_feet -= off;
+    }
+}
+
 /// Moves the body, once per fixed tick.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct MoveSystems;
