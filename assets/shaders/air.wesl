@@ -245,7 +245,10 @@ fn through_air(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
     var low = exp(-max(eye.y, 0.0) / tall);
     if abs(k) > 0.001 { low *= (1.0 - exp(-k)) / k; }
     let depth = dist * (air.haze.x + air.haze.y * min(low, 3.0));
-    let veil = 1.0 - exp(-pow(depth, 1.25));
+    // The sea ends 330 m out. From the ground that is the horizon; from the air
+    // it would be a rim, so there the last of it goes into the haze.
+    let rim = smoothstep(150.0, 310.0, max(abs(at.x), abs(at.z))) * (1.0 - smoothstep(1.0, 5.0, at.y)) * smoothstep(9.0, 30.0, eye.y);
+    let veil = max(1.0 - exp(-pow(depth, 1.25)), rim);
     let sky = sky_at(normalize(vec3<f32>(dir.x, max(dir.y, 0.0) + 0.03, dir.z)));
     // The clamp also catches anything that is not a number.
     return clamp(mix(color, sky, veil) + lamp_glow(eye, dir, dist) + window_shafts(eye, dir, dist), vec3<f32>(0.0), vec3<f32>(60.0));

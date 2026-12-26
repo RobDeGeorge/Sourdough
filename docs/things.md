@@ -76,6 +76,16 @@ Mind the bow: it is the +Y end in Blender.
 Take the oars with something in your hands and it is set down in the bow
 (`Cargo`, `PLACES`). It rides there until somebody picks it up.
 
+## The ship
+The Petrel is built by `blender/petrel.py`, painted by `blender/petrel_paint.py`,
+after the flying boats in `reference/flying-boat/`. She is a file of her own,
+`assets/things/petrel.glb`, not part of any area. Where she stands is `ship` in
+`area.json`: `at` is x and z, `facing` is degrees, 0 north and 90 east.
+`src/world/flight.rs` is how she flies, with tests and all the numbers to tune;
+`src/world/ship.rs` is everything else. Parts are found by name (`Ship_Hood`,
+`Ship_Pod_L`), so another ship needs the same names. `ship` in the console
+fetches her home.
+
 ## The lantern to carry
 
 `HAND_LAMPS` in `blender/props.py` places one; `src/world/hand_lamp.rs` makes its

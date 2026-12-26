@@ -67,6 +67,11 @@
       font: 12px/1.5 var(--mono); color: var(--pearl); background: rgba(11, 10, 12, 0.72); border: 1px solid var(--border); padding: 6px 10px;
     }
     #hands-hint b { color: var(--gold); }
+    #ship-gauges {
+      position: fixed; right: 28px; bottom: 28px; display: none; pointer-events: none;
+      white-space: pre; font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px #000;
+    }
+    body.console-open #ship-gauges { visibility: hidden; }
     .keycap {
       display: inline-block; padding: 1px 7px; border-radius: 0;
       background: rgba(255, 205, 117, 0.16); border: 1px solid var(--gold);
@@ -428,6 +433,7 @@
   </div>
 
   <div id="hands-hint"></div>
+  <div id="ship-gauges"></div>
 
   <!-- Dialogue Box -->
   <div id="dialogue">
