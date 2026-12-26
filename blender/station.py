@@ -89,7 +89,7 @@ def tint(code):
 
 PLAIN = {
     "Indoor_Limewash": ("E4DDCB", 0.9), "Indoor_SeaPaint": ("6F8A8C", 0.7), "Indoor_SeaPaintDark": ("40585C", 0.6),
-    "Indoor_BonePaint": ("D3CAB4", 0.6), "Indoor_Slate": ("4B5058", 0.75), "Indoor_Soot": ("1B1816", 0.98),
+    "Indoor_BonePaint": ("D3CAB4", 0.6), "Indoor_Slate": ("4B5058", 0.75), "Indoor_Soot": ("1B1816", 0.98), "Indoor_IronPaint": ("7F8583", 0.5),
     "Station_Lead": ("5D6166", 0.6), "Glass_House": ("2A343C", 0.06), "Glass_HouseLit": ("2A343C", 0.06),
     "Emissive_WindowFar": ("F9D49E", 0.45), "Rain_Water": ("0E1416", 0.05),
 }

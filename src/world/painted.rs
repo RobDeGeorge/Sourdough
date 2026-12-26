@@ -258,7 +258,11 @@ fn paint_scene(
                 base.perceptual_roughness = 0.88;
             }
             let mut extension = PaintedLight::new(&area, kind);
-            extension.surface.kind.w = name.is_some_and(|n| matches!(n.0.as_str(), "Lantern_Glass" | "Emissive_Fresnel")) as u32 as f32;
+            extension.surface.kind.w = match name.map(|n| n.0.as_str()) {
+                Some("Lantern_Glass") => 1.0,
+                Some("Emissive_Fresnel") => 2.0,
+                _ => 0.0,
+            };
             let paint = painted.add(Painted { base, extension });
             if kind == Kind::Land {
                 land = Some(paint.clone());

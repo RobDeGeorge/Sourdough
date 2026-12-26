@@ -202,6 +202,8 @@ def ground_floor(st, stone):
 # --- the stair
 
 def stair(st, iron, rail):
+    """Painted grey over and over, as iron in salt air is, or it would be gone:
+    reference/lighthouse-inside/01.jpg. No two treads are worn alike."""
     up = rise()
     for i in range(STEPS - 1):
         a, z = START + i * TURN, FLOOR + (i + 1) * up
@@ -209,13 +211,13 @@ def stair(st, iron, rail):
         outer = WELL + 0.03 if z < 28.6 else 1.86
         # A plate with a rolled front edge, let into the wall.
         ring = [at(NEWEL, a0, 0), at(outer, a0, 0), at(outer, (a0 + a1) / 2, 0), at(outer, a1, 0), at(NEWEL, a1, 0)]
-        iron.prism([(p.x, p.y) for p in ring], [lambda x, y, h=h: Vector((x, y, h)) for h in (z - 0.016, z)], "Iron_Forged")
-        iron.tube([at(NEWEL, a0, z - 0.012), at(outer, a0, z - 0.012)], 0.013, "Iron_Forged", 5)
+        iron.prism([(p.x, p.y) for p in ring], [lambda x, y, h=h: Vector((x, y, h)) for h in (z - 0.016, z)], "Indoor_IronPaint", st.dice.uniform(0.72, 1.06))
+        iron.tube([at(NEWEL, a0, z - 0.012), at(outer, a0, z - 0.012)], 0.013, "Indoor_IronPaint", 5)
         # Under it a thin web, curved like a bracket, so the riser is not all air.
-        iron.quad([at(NEWEL + 0.02, a1 - 0.03, z - 0.016), at(outer, a1 - 0.03, z - 0.016), at(outer, a1 - 0.03, z - 0.075), at(NEWEL + 0.02, a1 - 0.03, z - 0.045)], "Iron_Forged", at(-1, a1 + math.pi / 2, 0))
+        iron.quad([at(NEWEL + 0.02, a1 - 0.03, z - 0.016), at(outer, a1 - 0.03, z - 0.016), at(outer, a1 - 0.03, z - 0.075), at(NEWEL + 0.02, a1 - 0.03, z - 0.045)], "Indoor_IronPaint", at(-1, a1 + math.pi / 2, 0))
         # A bar to every tread, up to the handrail.
         m = a + TURN / 2
-        rail.tube([at(NEWEL + 0.025, m, z), at(NEWEL + 0.025, m, z + 0.90 + up / 2)], 0.0085, "Iron_Forged", 5)
+        rail.tube([at(NEWEL + 0.025, m, z), at(NEWEL + 0.025, m, z + 0.90 + up / 2)], 0.0085, "Indoor_SeaPaintDark", 5)
     fine = 2
     helix = lambda r, off, i: at(r, START + i / fine * TURN, FLOOR + (i / fine + 0.5) * up + off)
     count = (STEPS - 1) * fine
@@ -224,12 +226,12 @@ def stair(st, iron, rail):
         p, q = helix(NEWEL, 0, i), helix(NEWEL, 0, i + 1)
         for r, look in ((NEWEL - 0.008, -1), (NEWEL + 0.006, 1)):
             a, b = p.xy.normalized() * r, q.xy.normalized() * r
-            iron.quad([(*a, p.z - 0.15), (*b, q.z - 0.15), (*b, q.z + 0.10), (*a, p.z + 0.10)], "Iron_Forged", (*(p.xy * look), 0))
+            iron.quad([(*a, p.z - 0.15), (*b, q.z - 0.15), (*b, q.z + 0.10), (*a, p.z + 0.10)], "Indoor_IronPaint", (*(p.xy * look), 0))
     points = [helix(NEWEL + 0.025, 0.90 + up / 2, i) for i in range(count + 1)]
     rail.tube(points, 0.021, "Brass_Aged", 7)
     # It starts at a stout post with a ball on it.
     foot = at(NEWEL + 0.025, START - 0.03, 0)
-    rail.lathe([(0.055, FLOOR), (0.055, FLOOR + 0.05), (0.032, FLOOR + 0.08), (0.028, FLOOR + 0.95), (0.042, FLOOR + 0.98), (0.030, FLOOR + 1.0), (0.052, FLOOR + 1.04), (0.052, FLOOR + 1.08), (0, FLOOR + 1.12)], 10, "Iron_Forged", foot[:2])
+    rail.lathe([(0.055, FLOOR), (0.055, FLOOR + 0.05), (0.032, FLOOR + 0.08), (0.028, FLOOR + 0.95), (0.042, FLOOR + 0.98), (0.030, FLOOR + 1.0), (0.052, FLOOR + 1.04), (0.052, FLOOR + 1.08), (0, FLOOR + 1.12)], 10, "Indoor_SeaPaintDark", foot[:2])
     rail.tube([Vector((foot.x, foot.y, FLOOR + 0.98)), points[0]], 0.018, "Brass_Aged", 6)
 
 
@@ -242,24 +244,24 @@ def lantern_floor(st, iron, rail):
     for k in range(n):
         p, q = a1 + rest * k / n + 0.0015, a1 + rest * (k + 1) / n - 0.0015
         iron.prism([tuple(at(r, a, 0).xy) for r, a in ((0.45, p), (1.97, p), (1.97, q), (0.45, q))],
-                   [lambda x, y, z=z: Vector((x, y, z)) for z in (TOP - 0.03, TOP + st.dice.uniform(-0.0015, 0.0015))], "Iron_Forged")
+                   [lambda x, y, z=z: Vector((x, y, z)) for z in (TOP - 0.03, TOP + st.dice.uniform(-0.0015, 0.0015))], "Indoor_IronPaint", st.dice.uniform(0.62, 0.92))
         if k % 3 == 0:
-            iron.tube([at(0.3, p, TOP - 0.075), at(1.95, p, TOP - 0.075)], 0.030, "Iron_Forged", 4)
+            iron.tube([at(0.3, p, TOP - 0.075), at(1.95, p, TOP - 0.075)], 0.030, "Indoor_IronPaint", 4)
     m = 10
     for k in range(m):
         p, q = a0 + (a1 - a0) * k / m, a0 + (a1 - a0) * (k + 1) / m
-        iron.prism([tuple(at(r, a, 0).xy) for r, a in ((0.45, p), (NEWEL, p), (NEWEL, q), (0.45, q))], [lambda x, y, z=z: Vector((x, y, z)) for z in (TOP - 0.03, TOP)], "Iron_Forged")
+        iron.prism([tuple(at(r, a, 0).xy) for r, a in ((0.45, p), (NEWEL, p), (NEWEL, q), (0.45, q))], [lambda x, y, z=z: Vector((x, y, z)) for z in (TOP - 0.03, TOP)], "Indoor_IronPaint")
     # The ledge the hatch is cut back to.
     for k in range(m):
         p, q = a0 + (a1 - a0) * k / m, a0 + (a1 - a0) * (k + 1) / m
-        iron.prism([tuple(at(r, a, 0).xy) for r, a in ((1.838, p), (1.975, p), (1.975, q), (1.838, q))], [lambda x, y, z=z: Vector((x, y, z)) for z in (TOP - 0.06, TOP + 0.004)], "Iron_Forged")
+        iron.prism([tuple(at(r, a, 0).xy) for r, a in ((1.838, p), (1.975, p), (1.975, q), (1.838, q))], [lambda x, y, z=z: Vector((x, y, z)) for z in (TOP - 0.06, TOP + 0.004)], "Indoor_IronPaint")
     # A rail round the hole: along the well, and across the end nobody walks out of.
     r = NEWEL + 0.025
     line = [at(r, a0 + (a1 - a0) * k / 12, TOP + 0.95) for k in range(13)]
     rail.tube([at(1.86, a0, TOP + 0.95)] + line, 0.019, "Brass_Aged", 6)
-    rail.tube([at(1.86, a0, TOP + 0.48)] + [p - Vector((0, 0, 0.47)) for p in line], 0.010, "Iron_Forged", 5)
+    rail.tube([at(1.86, a0, TOP + 0.48)] + [p - Vector((0, 0, 0.47)) for p in line], 0.010, "Indoor_IronPaint", 5)
     for p in [at(1.86, a0, 0), at(1.45, a0, 0)] + [at(r, a0 + (a1 - a0) * k / 4, 0) for k in range(5)]:
-        rail.tube([Vector((p.x, p.y, TOP)), Vector((p.x, p.y, TOP + 0.95))], 0.013, "Iron_Forged", 6)
+        rail.tube([Vector((p.x, p.y, TOP)), Vector((p.x, p.y, TOP + 0.95))], 0.013, "Indoor_IronPaint", 6)
 
 
 def weight(st, iron):
@@ -400,7 +402,7 @@ def lamps(st):
 @own_dice
 def build(st):
     old_door(st)
-    s, stone, iron, rail, line = st.Shape(True), st.Shape(), st.Shape(), st.Shape(), st.Shape()
+    s, stone, iron, rail, line = st.Shape(True), st.Shape(), st.Shape(True), st.Shape(), st.Shape()
     wall(st, s, stone)
     doorway(st, s, stone)
     ground_floor(st, stone)
