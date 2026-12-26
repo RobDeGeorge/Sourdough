@@ -335,7 +335,7 @@ t_check() {
     echo "checking $(git log -1 --format='%h %s'); this folder is free to work in"
     # The tools too are copied, or changing one meanwhile would break the check.
     local tools; tools=$(mktemp -d "${TMPDIR:-/tmp}/mt-tools-XXXXXX")
-    cp -a scripts "$tools/"
+    cp -a "$TOOLS/scripts" "$tools/"
     MT_HERE=$PWD exec "$tools/scripts/mt" check "$@"
   fi
   alone check "$@"
@@ -458,7 +458,7 @@ t_batch() {
     export MT_MEMBERS=${members%$'\n'}
     assemble "$MT_MEMBERS" >/dev/null # a clash is better known now than when the turn comes
     local tools; tools=$(mktemp -d "$TMPDIR/mt-tools-XXXXXX")
-    cp -a scripts "$tools/"
+    cp -a "$TOOLS/scripts" "$tools/"
     MT_HERE=$PWD exec "$tools/scripts/mt" batch
   fi
   alone batch
