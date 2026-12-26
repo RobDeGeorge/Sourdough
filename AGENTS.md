@@ -233,7 +233,7 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/burning.rs` | wood on the camp fire: catches, flares, crumbles |
 | `src/world/hand_lamp.rs` | the lantern you can carry; put down, it works out its own shadow map with rays |
 | `src/world/seats.rs` | places to sit |
-| `src/world/doors.rs` | doors that swing when you press E, and are solid again once they stand still |
+| `src/world/doors.rs` | doors that swing when you press E, and wait for whoever stands in their way |
 | `src/world/slates.rs` | the slates of the roofs, drawn only as far as they can be seen |
 | `src/world/glass.rs` | glass you look through, for whatever wears `Glass_Bottle` in Blender (`glass.wesl`) |
 | `web/console.js`, `src/world/orders.rs` | the console (T): the commands; fetching and tidying loose things. Named places are `places` in an area's `lore.json` |
