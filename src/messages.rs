@@ -20,6 +20,13 @@ pub enum ToGame {
         #[serde(default)]
         walk: bool,
     },
+    /// Stand on the ground at a spot, wherever that is. `look`: which way to face.
+    Stand {
+        x: f32,
+        z: f32,
+        #[serde(default)]
+        look: Option<[f32; 3]>,
+    },
     ReturnToSpawn,
     /// Go to another area, or back to the start of this one.
     Travel {
@@ -71,6 +78,8 @@ pub enum ToUi {
         mode: &'static str,
         pos: [f32; 3],
         target: [f32; 3],
+        /// How high the feet are.
+        feet: f32,
         grounded: bool,
         nearby_id: Option<String>,
     },

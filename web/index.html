@@ -218,6 +218,14 @@
     .mini-btn.subtle { color: var(--pearl); border-color: rgba(255,255,255,0.2); background: rgba(255,255,255,0.06); }
 
     /* Console (T) */
+    /* Where you are: x runs north, z runs east, as in every file of the game. */
+    #place {
+      position: fixed; left: 24px; top: 24px; z-index: 16; width: 252px;
+      font: 12px/1.6 var(--mono); color: var(--pearl); pointer-events: none;
+      text-shadow: 0 0 3px #000, 0 1px 2px #000;
+    }
+    #place canvas { display: block; width: 252px; height: 30px; }
+    #place b { color: var(--gold); font-weight: normal; }
     #console {
       position: fixed; left: 24px; bottom: 24px; z-index: 44;
       width: min(680px, calc(100vw - 48px)); max-height: 46vh;
@@ -267,6 +275,11 @@
   </div>
 
   <div id="crosshair"></div>
+
+  <div id="place" style="display:none">
+    <canvas width="504" height="60"></canvas>
+    <div id="place-numbers"></div>
+  </div>
 
   <div id="interact-prompt">
     <span class="keycap">E</span>
@@ -350,6 +363,10 @@
           <span>Center Dot</span>
           <label class="tick"><input id="opt-crosshair" type="checkbox" checked aria-label="Center Dot" /></label>
         </div>
+        <div class="setting-row">
+          <span>Compass and Coordinates</span>
+          <label class="tick"><input id="opt-place" type="checkbox" checked aria-label="Compass and Coordinates" /></label>
+        </div>
       </div>
 
       <div class="pause-pane" id="pane-controls">
@@ -363,6 +380,7 @@
           <b>Mouse</b><span>Look around</span>
           <b>E</b><span>Talk / Interact</span>
           <b>Tab</b><span>Toggle Walk / Free-Fly Scout</span>
+          <b>P</b><span>Show or hide the compass and coordinates</span>
           <b>T</b><span>Console: type help for the commands</span>
           <b>N</b><span>Leave a note here for whoever is building the world</span>
           <b>B</b><span>The board: what is being worked on</span>
@@ -443,6 +461,7 @@
   <script type="module">
     import * as sound from './sound.js';
     import { makeConsole } from './console.js';
+    import { makePlace, whereabouts } from './place.js';
     import { makeNotes, showBoard, drawSky } from './notes.js';
     const caveLink = document.getElementById('cave-link');
     caveLink.href = `${location.protocol}//${location.hostname}:8888/`;
@@ -616,6 +635,9 @@
     if (saved.sensitivity) optSens.value = saved.sensitivity;
     if (typeof saved.volume === 'number') optVolume.value = saved.volume;
     if (saved.fov) optFov.value = saved.fov;
+    const optPlace = document.getElementById('opt-place');
+    const place = makePlace(document.getElementById('place'));
+    if (typeof saved.place === 'boolean') optPlace.checked = saved.place;
     if (typeof saved.crosshair === 'boolean') optCrosshair.checked = saved.crosshair;
 
     function applySettings() {
@@ -628,8 +650,9 @@
       valSens.textContent = `${sensitivity.toFixed(1)}x`;
       valFov.textContent = `${fov_deg.toFixed(0)}°`;
       crosshair.style.display = showDot ? 'block' : 'none';
+      place.show(optPlace.checked);
       try {
-        localStorage.setItem('mindtide_settings', JSON.stringify({ sensitivity, fov: fov_deg, volume, crosshair: showDot }));
+        localStorage.setItem('mindtide_settings', JSON.stringify({ sensitivity, fov: fov_deg, volume, crosshair: showDot, place: optPlace.checked }));
       } catch (_) {}
       sendCmd({ type: 'settings', sensitivity, fov_deg });
       drawBars();
@@ -649,6 +672,15 @@
     optFov.addEventListener('input', applySettings);
     optVolume.addEventListener('input', applySettings);
     optCrosshair.addEventListener('change', applySettings);
+    optPlace.addEventListener('change', applySettings);
+    function showPlace(on) {
+      optPlace.checked = on;
+      applySettings();
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.code !== 'KeyP' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || modalOpen || !engineReady) return;
+      showPlace(!optPlace.checked);
+    });
 
     // The hour, and how fast it goes. The world picks up where you left it.
     const optHour = document.getElementById('opt-hour');
@@ -717,6 +749,9 @@
       places: () => loreData?.places ?? {},
       areas: () => areas,
       note: (text) => notes.quick(text),
+      area: () => areaId,
+      showPlace,
+      placeShown: () => optPlace.checked,
       openPage: (name) => { terminal.hide(); openPause(name); },
       setting: (name) => setting({ fov: optFov, sens: optSens, volume: optVolume }[name]),
     });
@@ -964,7 +999,8 @@
 
     function updateHud(d) {
       btnMode.textContent = d.mode;
-      pauseCoords.textContent = `pos ${d.pos[0].toFixed(1)}, ${d.pos[1].toFixed(1)}, ${d.pos[2].toFixed(1)} · ${d.mode}`;
+      place.turnTo(d);
+      pauseCoords.textContent = `${whereabouts(d)} · ${d.mode}`;
       currentNearbyId = d.nearby_id || null;
       if (d.nearby_id && !modalOpen) {
         const lore = loreData?.interactables?.[d.nearby_id];

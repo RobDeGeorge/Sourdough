@@ -188,6 +188,25 @@ try {
     const off = Math.hypot(there.pos[0] - place[1].pos[0], there.pos[2] - place[1].pos[2]);
     check(`tp ${place[0]} lands on its feet`, there.mode === 'Walk' && there.grounded && off < 0.6, `${off.toFixed(2)} m off, dropped ${(place[1].pos[1] - there.pos[1]).toFixed(2)} m`);
   }
+  // Spots given by numbers: the porch has a roof, the last is out at sea.
+  for (const [line, x, z] of [['tp -4 14', -4, 14], ['tp 9.6, 10.6 west', 9.6, 10.6]]) {
+    const answer = await type(line);
+    await sleep(1200);
+    const there = await seen('hud');
+    const off = Math.hypot(there.pos[0] - x, there.pos[2] - z);
+    check(line, answer.startsWith('At ') && there.mode === 'Walk' && there.grounded && off < 3.2, `${answer} ${off.toFixed(2)} m off, feet at ${there.feet.toFixed(2)}`);
+  }
+  const west = await seen('hud');
+  check('facing west is facing the sea', west.target[2] - west.pos[2] < -11, (west.target[2] - west.pos[2]).toFixed(1));
+  check('tp says no to open water', (await type('tp 0 -50')).startsWith('There is nowhere to stand'));
+  await type('mark my spot');
+  await type('tp dock');
+  await type('tp my spot');
+  await sleep(800);
+  const back = await seen('hud');
+  check('a mark brings you back', Math.hypot(back.pos[0] - west.pos[0], back.pos[2] - west.pos[2]) < 0.3);
+  await type('unmark my spot');
+  check('the compass shows', await run(`document.getElementById('place').style.display !== 'none' && /^W .*x .*z .*height/.test(document.getElementById('place-numbers').textContent)`), await run(`document.getElementById('place-numbers').textContent`));
   await type('time noon');
   await type('tp beach');
   await sleep(4000);

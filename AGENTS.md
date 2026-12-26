@@ -148,6 +148,7 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/hand_lamp.rs` | the lantern you can carry; put down, it works out its own shadow map with rays |
 | `src/world/seats.rs` | places to sit |
 | `web/console.js`, `src/world/orders.rs` | the console (T): the commands; fetching and tidying loose things. Named places are `places` in an area's `lore.json` |
+| `web/place.js`, `src/player/arrive.rs` | the compass and coordinates (P); finding ground to stand on for `tp x z` |
 | `web/notes.js` | leaving a note (N), the notes and the board as pages of the menu |
 | `src/world/contact.rs` | shade where loose things touch the ground |
 | `src/world/stones.rs`, `footprints.rs` | things the player does to the place |
@@ -187,6 +188,7 @@ the world looks wrong: look at `target/shots/`.
 - The page asks again for files the server fails to send: `window.fetch` in `web/index.html`.
 - Sounds were shaped by comparing pictures of them with real recordings. Nobody has judged them by ear yet.
 - 16 lamps to an area: `MAX_LAMPS` in `air.rs`.
+- x runs north, z runs east, y is height: the sun comes up at +z and the sea is at -z. A view in `tests/views/` can say `"stand": [x, z]` to be put on the ground there.
 - Changed where you can walk? Add or update a leg in `tests/routes/`.
 - `blender/areas/<id>.blend` is the master for an area. Edit it by hand, then
   `scripts/mt export <id>`. Never edit `layout.json` or `scene.glb`.

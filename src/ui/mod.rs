@@ -44,6 +44,7 @@ fn report_hud(
         mode: mode.label(),
         pos: camera.translation.into(),
         target: (camera.translation + camera.forward() * 12.0).into(),
+        feet: motion.feet().y,
         grounded: motion.ground.is_some(),
         nearby_id: nearby.0.as_ref().map(|n| n.id.clone()),
     });
