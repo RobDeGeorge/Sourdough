@@ -368,7 +368,9 @@ t_webtest() {
 
 serve() { # folder port
   local own=$PWD/target/tour/serve$2
-  mkdir -p "$own/talk"; echo 314159 >"$own/passcode"
+  mkdir -p "$own/talk" "$own/notes"; echo 314159 >"$own/passcode"
+  # The owner's notes stand in the world, so they are measured with it: a copy, the same for both.
+  [ ! -d target/tour/notes ] || cp target/tour/notes/*.json "$own/notes/" 2>/dev/null || true
   if curl -s -o /dev/null "http://127.0.0.1:$2/"; then echo "FAIL  something else is using port $2"; exit 1; fi
   PORT=$2 MINDTIDE_DIR=$1 MINDTIDE_NOTES=$own/notes MINDTIDE_TALK=$own/talk MINDTIDE_PREVIEW=$own/preview \
     MINDTIDE_PASSCODE=$own/passcode python3 "$SERVER" >"$own/server.log" 2>&1 &
@@ -385,6 +387,8 @@ t_tour() {
   hush
   room
   calm
+  mkdir -p "$out/notes"; cp /home/kora/mindtide-board/notes/*.json "$out/notes/" 2>/dev/null || true
+  echo "notes standing in both: $(ls "$out/notes" | wc -l)"
   serve "$LIVE" "$TEST_PORT"; serve "$PWD" $((TEST_PORT + 1))
   sleep 1
   node "$TOOLS/scripts/look/tour.mjs" "http://127.0.0.1:$TEST_PORT/" "http://127.0.0.1:$((TEST_PORT + 1))/" "$TOOLS/scripts/look/spots.json" "$out"
