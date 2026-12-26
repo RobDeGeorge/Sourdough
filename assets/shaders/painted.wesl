@@ -724,6 +724,20 @@ fn frosted(c: vec3<f32>, p: vec3<f32>, n: vec3<f32>, thick: f32) -> vec3<f32> {
 
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
+    // Pine needles: `pine` in blender/lib/scenery.py. First of all, so that what lies
+    // between them costs nothing more.
+    var needle = vec2<f32>(0.0);
+    @if(VERTEX_UVS_A) {
+        if surface.kind.x == 2.0 && in.uv.x > 18.0 {
+            let own = floor((in.uv.x - 18.0) / 4.0);
+            let at = vec2<f32>(in.uv.x - 20.0 - own * 4.0, in.uv.y);
+            let along = vec2<f32>(at.x * 0.46, at.y); // both in lengths of the shoot
+            needle = needles(at, own, max(length(dpdx(along)), length(dpdy(along))) * 0.5);
+            @if(MAY_DISCARD) {
+                if needle.x < 0.0 { discard; }
+            }
+        }
+    }
     var pbr = pbr_input_from_standard_material(in, is_front);
     pbr.material.base_color = alpha_discard(pbr.material.flags, pbr.material.alpha_cutoff, pbr.material.base_color);
     let p = in.world_position.xyz;
@@ -759,14 +773,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.material.base_color.a = 1.0;
             @if(VERTEX_UVS_A) {
                 if in.uv.x > 18.0 {
-                    // Pine needles: `pine` in blender/lib/scenery.py.
-                    let own = floor((in.uv.x - 18.0) / 4.0);
-                    let at = vec2<f32>(in.uv.x - 20.0 - own * 4.0, in.uv.y);
-                    let along = vec2<f32>(at.x * 0.46, at.y); // both in lengths of the shoot
-                    let n = needles(at, own, max(length(dpdx(along)), length(dpdy(along))) * 0.5);
-                    @if(MAY_DISCARD) {
-                        if n.x < 0.0 { discard; }
-                    }
+                    let n = needle;
                     var c = pbr.material.base_color.rgb * max(n.x, 0.3) * 1.35;
                     c *= mix(vec3<f32>(0.90, 1.0, 1.12), vec3<f32>(1.16, 1.02, 0.80), max(n.y, 0.0));
                     c *= vec3<f32>(1.05, 1.02, 0.74);

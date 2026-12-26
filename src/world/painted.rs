@@ -14,6 +14,7 @@ use bevy::render::render_resource::{AsBindGroup, Face, RenderPipelineDescriptor,
 use bevy::shader::ShaderRef;
 use bevy::world_serialization::WorldInstanceReady;
 
+use super::lights::SHADOW_ONLY;
 use super::air::Air;
 use crate::area::CurrentArea;
 
@@ -198,15 +199,16 @@ fn paint_scene(
     ready: On<WorldInstanceReady>,
     mut commands: Commands,
     children: Query<&Children>,
-    parts: Query<(&MeshMaterial3d<StandardMaterial>, Option<&GltfMaterialName>)>,
+    parts: Query<(&MeshMaterial3d<StandardMaterial>, Option<&GltfMaterialName>, &Mesh3d)>,
     standard: Res<Assets<StandardMaterial>>,
     mut painted: ResMut<Assets<Painted>>,
     area: Res<CurrentArea>,
 ) {
     let mut done: HashMap<AssetId<StandardMaterial>, Handle<Painted>> = HashMap::default();
     let mut land = None;
+    let mut whole_needles = None;
     for part in children.iter_descendants(ready.entity) {
-        let Ok((material, name)) = parts.get(part) else { continue };
+        let Ok((material, name, mesh)) = parts.get(part) else { continue };
         if name.is_some_and(|n| n.0 == "Sea") {
             continue;
         }
@@ -277,6 +279,17 @@ fn paint_scene(
         if name.is_some_and(|n| n.0 == "Leaf_Far" || n.0.starts_with("Glass_House")) {
             // Further off than any shadow is drawn; or glass, which has none.
             commands.entity(part).insert(NotShadowCaster);
+        }
+        if name.is_some_and(|n| n.0 == "Leaf_Pine") {
+            // A shadow does not show single needles. Without holes it is much quicker
+            // drawn, so a plain copy throws it, unseen.
+            let whole = whole_needles.get_or_insert_with(|| {
+                let mut paint = painted.get(&*handle).expect("just made").clone();
+                paint.base.alpha_mode = AlphaMode::Opaque;
+                painted.add(paint)
+            });
+            commands.entity(part).insert(NotShadowCaster);
+            commands.spawn((ChildOf(part), mesh.clone(), MeshMaterial3d(whole.clone()), SHADOW_ONLY));
         }
     }
     if let Some(land) = land {
