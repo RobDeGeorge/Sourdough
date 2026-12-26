@@ -7,7 +7,7 @@ import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
 import super::air::{air, sky_light, window_light, sky_at, through_air, room_of, unsteady, hash2, noise2, fbm2, walls2};
-import super::sea_life::{carried, thing};
+import super::sea_life::{carried, thing, light_net};
 
 struct Surface {
     kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark, 10 burning wood, 11 coals, 12 driftwood, 13 low plants, 14 a slate roof, 15 a pane of the house, 16 weed in the sea, 17 shells and wrack. y: sway in metres. z: water level. w: 1 for the glass of lamps lit at dusk
@@ -535,14 +535,6 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>, lie: f32, joins
             relief += kept * (rim * 0.0035 - hollow * 0.017);
             c *= 1.0 - kept * hollow * 0.30;
         }
-    }
-    // Light bent by the waves dances over whatever lies under shallow water.
-    let under = surface.kind.z + air.sky[0].w - p.y;
-    if under > 0.0 && under < 3.0 {
-        let t = globals.time;
-        let w = p.xz * 1.9 + vec2<f32>(noise2(p.xz * 0.9 + t * 0.21), noise2(p.xz * 0.9 - t * 0.17 + 9.0)) * 0.9;
-        let net = pow(1.0 - smoothstep(0.0, 0.42, walls2(w * 0.8 + t * 0.10)), 2.0) + pow(1.0 - smoothstep(0.0, 0.5, walls2(w * 1.1 - t * 0.13)), 2.0) * 0.5;
-        c *= 1.0 + net * 1.3 * smoothstep(0.0, 0.25, under) * (1.0 - smoothstep(1.0, 3.0, under));
     }
     return Ground(c, rough, rocky, wet, relief, lean);
 }
@@ -1182,6 +1174,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * mix(vec3<f32>(2.3, 1.85, 1.45), vec3<f32>(1.25, 1.05, 0.88), smoothstep(0.05, 0.20, deep)), 1.0);
         }
         out.color = apply_pbr_lighting(pbr);
+        // So far that is the sun or moon alone, its shadows taken out, for no light
+        // here comes from all sides. The waves gather only that into a net.
+        let sunk = surface.kind.z + air.sky[0].w - p.y;
+        if sunk > 0.0 && sunk < 4.5 { out.color = vec4<f32>(out.color.rgb * light_net(p.xz, sunk), out.color.a); }
         let metal = pbr.material.metallic;
         let shine = mix(0.16 * pbr.material.reflectance * pbr.material.reflectance, pbr.material.base_color.rgb, metal);
         out.color = vec4<f32>(out.color.rgb + lamp_light(p, pbr.N, pbr.V, pbr.material.base_color.rgb * (1.0 - metal), shine, max(pbr.material.perceptual_roughness, 0.12)), out.color.a);
