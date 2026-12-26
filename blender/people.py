@@ -26,7 +26,7 @@ def mara():
     parts = [cloth, dress.buttons(clay, shape), dress.scarf(), *dress.hands(), *dress.legs()]
     del clay, shape
     skin = face.head()
-    for me in (skin, face.eyes(), face.brows(skin), dress.cap(), dress.hair()):
+    for me in (skin, face.eyes(), face.brows(skin), dress.cap(), *dress.hair()):
         me.transform(LOWER)
         parts.append(me)
     return parts
@@ -61,7 +61,7 @@ def lids():
 
 def build():
     """Body, head and eyelids. The head and lids are measured from the neck."""
-    for name, rough in (("PaintWet", 0.22), ("PaintSkin", 0.55), ("PaintBoot", 0.42), ("PaintWool", 0.98), ("Paint", 0.6)):
+    for name, rough in (("PaintWet", 0.22), ("PaintSkin", 0.66), ("PaintBoot", 0.42), ("PaintWool", 0.98), ("Paint", 0.6)):
         paint_material(name, rough)
     parts = mara()
     above = {"head", "eyes", "brows", "cap", "hair"}

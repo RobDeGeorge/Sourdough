@@ -4,7 +4,7 @@ Metres, y the way she faces."""
 import numpy as np
 from land import mix, smooth
 from sculpt import Clay, cut, join, keep, melt, noise3
-from face import SKIN, bump
+from face import SKIN, bump, strands
 
 OCHRE, NAVY, CREAM = np.array((0.335, 0.170, 0.036)), np.array((0.026, 0.042, 0.066)), np.array((0.43, 0.355, 0.235))
 HAIR, HORN, DENIM = np.array((0.130, 0.082, 0.050)), np.array((0.035, 0.020, 0.012)), np.array((0.040, 0.052, 0.075))
@@ -185,36 +185,56 @@ def cap():
 
 
 def hair():
-    """Under the cap, tied low, with what the wind has pulled out."""
-    s = Clay((-0.108, -0.158, 1.440), (0.108, 0.098, 1.668), 0.0024)
-    mass = keep(s.ball((0, -0.024, 1.612), (0.0775, 0.0880, 0.0900)), s.y - 0.004 + 0.35 * (1.62 - s.z))
-    mass = melt(mass, s.ball((0, -0.108, 1.545), (0.036, 0.030, 0.032)), 0.020)
-    for x in (-1, 1):
-        mass = melt(mass, s.limb([(x * 0.0660, 0.030, 1.648), (x * 0.0735, 0.014, 1.622), (x * 0.0745, 0.004, 1.598)], [0.0070, 0.0070, 0.0040]), 0.007)
-    r = np.random.default_rng(5)
-    for i in range(9):
-        x = -1 if i % 2 else 1
-        a, b, c = r.uniform(-1, 1, 3)
-        top = (x * (0.0600 + 0.008 * a), 0.040 - 0.022 * abs(b), 1.648)
-        mid = (x * (0.0745 + 0.003 * b), 0.020 + 0.012 * c, 1.612 + 0.008 * a)
-        end = (x * (0.0725 + 0.005 * c), 0.006 + 0.016 * a, 1.574 + 0.016 * b)
-        mass = join(mass, s.limb([top, mid, end], [0.0034, 0.0032, 0.0026]))
-    # What shows below the wool: swept from a side parting back over the ears.
-    for x in (-1, 1):
-        for k in range(5):
-            a = k / 4
-            mass = melt(mass, s.limb([(x * (0.020 + 0.030 * a), 0.0775 - 0.020 * a, 1.6500), (x * (0.052 + 0.014 * a), 0.052 - 0.022 * a, 1.6400 - 0.004 * a), (x * 0.0755, 0.018 - 0.014 * a, 1.6180 - 0.008 * a), (x * 0.0735, -0.022, 1.5860 - 0.006 * a)],
-                                             [0.0040, 0.0064, 0.0082, 0.0085]), 0.0060)
-    strand = s.x * 520 + s.z * 160 + s.noise(0.026) * 4
-    mass = mass - np.sin(strand) * 0.0010
+    """Under the cap, tied low: a dull mass beneath, and over it locks and
+    single strands, swept back over the ears; some the wind has pulled out."""
+    s = Clay((-0.108, -0.158, 1.440), (0.108, 0.098, 1.668), 0.0026)
+    mass = keep(s.ball((0, -0.022, 1.614), (0.0745, 0.0880, 0.0880)), s.y - 0.010 + 0.45 * (1.625 - s.z))
+    mass = melt(mass, s.ball((0, -0.108, 1.545), (0.034, 0.028, 0.030)), 0.020)
+    mass = mass - np.sin(s.x * 520 + s.z * 160 + s.noise(0.026) * 4) * 0.0008
     mass = cut(mass, s.ball((0, -0.010, 1.470), (0.052, 0.050, 0.060)), 0.008)
+    under = s.mesh("hair", mass, lambda p, n: HAIR * 0.62 * (1 + 0.35 * np.sin(p[:, 0:1] * 520 + p[:, 2:3] * 160)) * dark(p, n), "PaintWool", faces=2600)
 
-    def shade(p, n):
-        strand = np.sin(p[:, 0:1] * 520 + p[:, 2:3] * 160 + g(p, 0.026, 0) * 4)
-        c = HAIR * (1 + 0.45 * strand + g(p, 0.010, 7) * 0.30)
-        return mix(c, np.array((0.32, 0.27, 0.22)), smooth(0.45, 0.80, g(p, 0.011, 31)) * 0.55) * dark(p, n)  # going grey
+    def on(turn, z, off):
+        """On her head, `turn` from straight ahead, `off` metres out: over the
+        ear, and behind it out to where the mass beneath lies."""
+        k = np.sqrt(np.clip(1 - ((z - 1.632) / 0.105) ** 2, 0.2, 1))
+        back = smooth(np.radians(80), np.radians(150), turn)
+        off = off + 0.0065 * bump(turn - np.radians(97), 0.32) * smooth(1.632, 1.612, z) + 0.0045 * back
+        return np.array(((0.0735 * k + off) * np.sin(turn), -0.012 + ((0.0930 + 0.004 * back) * k + off) * np.cos(turn), z))
 
-    return s.mesh("hair", mass, shade, "PaintWool", faces=6500)
+    r, locks = np.random.default_rng(5), []
+    tint = lambda: (HAIR * r.uniform(0.75, 1.55) if r.random() > 0.09 else np.array((0.24, 0.20, 0.165)) * r.uniform(0.7, 1.1))
+    for side in (-1, 1):
+        for i in range(190):            # swept back
+            a0, a1 = np.radians(r.uniform(38, 92)), np.radians(r.uniform(150, 176))
+            drop, off, wave = r.uniform(-0.030, 0.006), r.uniform(0.0025, 0.0065), r.uniform(0, 6.3)
+            P = []
+            for k in np.linspace(0, 1, 9):
+                turn = a0 + (a1 - a0) * k
+                z = 1.6620 - 0.044 * smooth(np.radians(35), np.radians(100), turn) - 0.066 * smooth(np.radians(85), np.radians(172), turn) + drop * np.sin(np.pi * min(k * 1.2, 1))
+                q = on(turn, z + 0.0012 * np.sin(k * 9 + wave), off * (0.7 + 0.3 * np.sin(k * 7 + wave)))
+                P.append(q * (side, 1, 1))
+            P = np.array(P)
+            wide = r.uniform(0.0012, 0.0042) * np.array([0.8, 1, 1, 1, 1, 1, 0.9, 0.7, 0.4])
+            locks.append((P, P - (0, -0.012, 1.60), wide, tint() * np.linspace(1.0, 0.75, 9)[:, None]))
+        for i in range(13):             # loose, before the ear and down the cheek
+            a0 = np.radians(r.uniform(50, 84))
+            low, blow, wave = r.uniform(1.500, 1.566), r.uniform(-0.12, 0.26), r.uniform(0, 6.3)
+            P = []
+            for k in np.linspace(0, 1, 9):
+                turn = a0 + blow * k**1.5 + 0.035 * np.sin(k * 5 + wave)
+                P.append(on(turn, 1.660 + (low - 1.660) * k, 0.0085 + 0.0080 * k * (0.5 + 0.5 * np.sin(k * 3 + wave))) * (side, 1, 1) * (1 - 0.10 * k * (low < 1.55), 1, 1))
+            P = np.array(P)
+            locks.append((P, P - (0, -0.012, 1.60), r.uniform(0.0006, 0.0017) * np.linspace(1, 0.35, 9), HAIR * r.uniform(0.8, 1.4)))
+    for i in range(70):                 # wound into the knot at the back
+        tip, spin = r.uniform(0.10, 0.98), r.uniform(0, 6.3)
+        P = []
+        for k in np.linspace(0, 1, 8):
+            a, q = spin + 2.1 * k, np.sqrt(1 - (0.25 + 0.7 * tip * (0.6 + 0.4 * k)) ** 2)
+            P.append((0.0365 * q * np.cos(a), -0.108 - 0.0300 * (0.25 + 0.7 * tip * (0.6 + 0.4 * k)), 1.545 + 0.0330 * q * np.sin(a)))
+        P = np.array(P)
+        locks.append((P, P - (0, -0.100, 1.545), r.uniform(0.0025, 0.0055) * np.array([0.5, 0.9, 1, 1, 1, 1, 0.9, 0.5]), tint()))
+    return under, strands("hair", locks)
 
 
 def hands():
