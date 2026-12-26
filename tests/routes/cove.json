@@ -112,6 +112,14 @@
    "expect": "reach"
   },
   {
+   "name": "round the corner of the porch",
+   "to": [
+    8.45,
+    13.3
+   ],
+   "expect": "reach"
+  },
+  {
    "name": "plateau",
    "to": [
     9.3,
