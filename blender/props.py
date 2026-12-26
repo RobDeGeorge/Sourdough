@@ -213,55 +213,102 @@ def lantern(height):
     return finish("Own_Lantern", bm, [tin, brass, glass], 40)
 
 
-def log_part(seed, length, radius, flat):
+def log_part(seed, length, radius, flat, bend=0.0, taper=0.0, worn=0.0, bare=0.0):
     """A log split down the middle (or whole, flat=1): the wood, and its bark as
-    a second mesh, because bark is painted from other UVs."""
+    a second mesh, because bark is painted from other UVs. `bend` sideways and
+    `taper` from end to end, as it grew; `worn` how deep the seat is hollowed;
+    `bare` how much of the bark has come off."""
     r = random.Random(seed)
-    sides, rings = 32, max(6, round(length / 0.07))
+    sides, rings = 36, max(6, round(length / 0.055))
     bumps = [(r.randint(2, 5), r.uniform(0, 6), r.uniform(0.01, 0.035), r.uniform(-3, 3)) for _ in range(5)]
+    knots = [(r.uniform(-0.42, 0.42) * length, r.uniform(0, math.tau), r.uniform(0.10, 0.20), r.uniform(0.10, 0.22)) for _ in range(3)]
+    flakes = [(r.uniform(3, 9), r.randint(1, 4), r.uniform(0, 6)) for _ in range(4)]
+    adze = [(r.uniform(5, 26), r.uniform(-14, 14), r.uniform(0, 6)) for _ in range(5)]
+    skew = [(r.uniform(-0.22, 0.22), r.uniform(-0.22, 0.22)) for _ in range(2)]
+    phase = r.uniform(0, 6)
+    lid = flat * radius
+    split = r.uniform(-0.3, 0.3) * radius
 
     def out(t, x):
-        return radius * (1 + sum(a * math.sin(n * t + p + x * w) for n, p, a, w in bumps))
+        q = 1 + sum(a * math.sin(n * t + p + x * w) for n, p, a, w in bumps) - taper * x / length
+        for kx, kt, high, wide in knots:
+            turn = (t - kt + math.pi) % math.tau - math.pi
+            q += high * math.exp(-((x - kx) ** 2 + (turn * radius) ** 2) / (wide * radius * 2) ** 2)
+        return radius * q
 
-    def ring(bm, x, grow, lid):
-        made = []
+    def top(x, y):
+        """Hewn by hand and sat on since; a long crack runs in from one end."""
+        z = lid - worn * math.exp(-(x / (0.27 * length)) ** 2) * (1 - 0.4 * (y / radius) ** 2)
+        z += sum(math.sin(x * a + y * b + p) for a, b, p in adze) * 0.0022
+        run = max(0.0, x / length + 0.12)
+        return z - 0.030 * min(1.0, run * 3) * math.exp(-((y - split - 0.02 * math.sin(x * 5 + phase)) / 0.012) ** 2)
+
+    def curve(me):
+        for v in me.vertices:
+            u = 2 * v.co.x / length
+            v.co.y += bend * (1 - u * u) + 0.18 * bend * math.sin(u * 4 + phase)
+
+    core = bmesh.new()
+    rows = []
+    for i in range(rings + 1):
+        x, end, row = -length / 2 + length * i / rings, i == rings, []
         for k in range(sides):
             t = math.tau * k / sides
-            q = out(t, x) + grow
-            made.append(bm.verts.new((x, math.cos(t) * q, min(math.sin(t) * q, lid + 0.004 * math.sin(x * 9 + k)))))
-        return made
-
-    lid = flat * radius
-    core = bmesh.new()
-    rows = [ring(core, -length / 2 + length * i / rings, -0.012, lid) for i in range(rings + 1)]
+            q = out(t, x) - 0.012
+            y, z = math.cos(t) * q, math.sin(t) * q
+            z = min(z, top(x, y))
+            shift = 0.0
+            if i in (0, rings):  # sawn by eye, and splintered since
+                shift = y * skew[end][0] + z * skew[end][1] + r.uniform(-0.008, 0.008)
+            row.append(core.verts.new((x + shift, y, z)))
+        rows.append(row)
     for a, b in zip(rows, rows[1:]):
         for k in range(sides):
             core.faces.new((a[k], a[(k + 1) % sides], b[(k + 1) % sides], b[k]))
     core.faces.new(rows[0])
     core.faces.new(rows[-1])
     core = finish(f"Own_LogWood_{seed}", core, [wood("PBR_DockPlanks")], 40)
+    curve(core)
 
     bark = bmesh.new()
     paint, uv = bark.verts.layers.float_color.new("Color"), bark.loops.layers.uv.new("UVMap")
-    rows = []
+    rows, spots = [], []
     for i in range(rings + 1):
-        x = (-length / 2 + length * i / rings) * 0.992
-        ragged = 0.010 * (i in (0, rings))
-        row = []
+        row, spot = [], []
         for k in range(sides + 1):
-            t = math.tau * k / sides + math.pi / 2
+            if k == sides:  # the seam: the same place, a whole turn on
+                x, kk, ii = spot[0][2], spot[0][0] + sides, spot[0][1]
+            else:
+                kk = k + r.uniform(-0.32, 0.32)
+                ii = min(rings - r.uniform(0.0, 0.35), max(r.uniform(0.0, 0.35), i + r.uniform(-0.32, 0.32)))
+                x = -length / 2 + length * ii / rings
+            t = math.tau * kk / sides + math.pi / 2
             q = out(t, x) + 0.006
-            v = bark.verts.new((x + r.uniform(-1, 1) * ragged, math.cos(t) * q, math.sin(t) * q))
+            y, z = math.cos(t) * q, math.sin(t) * q
+            near = max(0.0, abs(x) / length * 2 - 0.86) / 0.14
+            end = x > 0
+            v = bark.verts.new((x + near * (y * skew[end][0] + z * skew[end][1]), y, z))
             v[paint] = (1.0, 0.0, 0.0, 0.0)
             row.append(v)
+            spot.append((kk, ii, x))
         rows.append(row)
+        spots.append(spot)
+
+    def gone(x, t):
+        """Bark comes off in long tongues, first from the ends and the edge of the cut."""
+        n = sum(math.sin(x * a + b * t + p) for a, b, p in flakes) / 4
+        edge = max(0.0, math.sin(t) * radius - lid + 0.05) / 0.05 if flat < 1 else 0.0
+        return n + 0.35 * (abs(x) / length * 2) ** 4 + 0.25 * edge > 1.0 - 1.15 * bare
+
     for i, (a, b) in enumerate(zip(rows, rows[1:])):
         for k in range(sides):
             four = (a[k], a[k + 1], b[k + 1], b[k])
-            if max(v.co.z for v in four) > lid - 0.006:
-                continue  # the saw took this
+            if max(v.co.z - top(v.co.x, v.co.y) for v in four) > -0.006:
+                continue  # the axe took this
+            if bare and gone(-length / 2 + length * (i + 0.5) / rings, math.tau * (k + 0.5) / sides + math.pi / 2):
+                continue
             f = bark.faces.new(four)
-            for loop, (kk, ii) in zip(f.loops, ((k, i), (k + 1, i), (k + 1, i + 1), (k, i + 1))):
+            for loop, (kk, ii, _) in zip(f.loops, (spots[i][k], spots[i][k + 1], spots[i + 1][k + 1], spots[i + 1][k])):
                 loop[uv].uv = (math.tau * radius * kk / sides, length * ii / rings)
     bmesh.ops.delete(bark, geom=[v for v in bark.verts if not v.link_faces], context="VERTS")
     # Thickness, seen at the ends and along the cut.
@@ -277,6 +324,7 @@ def log_part(seed, length, radius, flat):
         v[paint] = (1.0, 0.0, 0.0, 0.0)
     bark.to_mesh(me)
     bark.free()
+    curve(me)
     me.materials.append(bpy.data.materials["Bark"])
     me.shade_smooth()
     me.set_sharp_from_angle(angle=math.radians(50))
@@ -452,17 +500,35 @@ def lay_fire(world):
         bpy.data.meshes.remove(me)
 
 
+# Each bench: its logs, as seed, length, radius, how much is left above the middle,
+# bend, taper, wear, bark lost, then where it lies and how it is turned. The top is at 0.44.
+BENCHES = (
+    (  # half a log that grew crooked, on two rounds that do not match
+        (1, 1.86, 0.235, 0.22, 0.075, 0.20, 0.022, 0.42, 0, 0, 0.392, 0.0),
+        (2, 0.52, 0.125, 1.5, 0.0, 0.10, 0.0, 0.25, -0.56, 0.02, 0.092, 1.70),
+        (3, 0.44, 0.105, 1.5, 0.0, -0.12, 0.0, 0.55, 0.51, -0.02, 0.080, 1.39),
+    ),
+    (  # a whole trunk, sunk where it lies, hewn flat on top
+        (1, 2.10, 0.285, 0.70, -0.10, 0.26, 0.030, 0.50, 0.04, 0, 0.243, 0.05),
+    ),
+    (  # shorter and thicker, nearly bare
+        (1, 1.58, 0.255, 0.15, -0.05, -0.16, 0.026, 0.72, -0.03, 0, 0.405, -0.03),
+        (2, 0.47, 0.110, 1.5, 0.0, -0.10, 0.0, 0.60, -0.42, 0.0, 0.083, 1.44),
+        (3, 0.55, 0.120, 1.5, 0.0, 0.14, 0.0, 0.30, 0.47, 0.01, 0.088, 1.76),
+    ),
+)
+
+
 def log_seats(world):
-    """Half a log on two short rounds, after the benches people make at a fire."""
+    """Logs to sit on by the fire, as people drag them there; no two alike."""
     for o in [o for o in bpy.data.objects if o.name.startswith(("Bark_", "Seat_"))]:
         bpy.data.objects.remove(o)
     fire = next((o.matrix_world.translation for o in bpy.data.objects if o.get("kind") == "light" and o.get("embers")), None)
     for n, seat in enumerate(sorted((o for o in bpy.data.objects if "LogSeat" in o.name), key=lambda o: o.name)):
-        radius, foot = 0.225, 0.115
-        parts = [(log_part(10 * n + 1, 1.75, radius, 0.25), Matrix.Translation((0, 0, 0.44 - 0.25 * radius)))]
-        for i, x in enumerate((-0.52, 0.50)):
-            turn = Matrix.Rotation(math.pi / 2 + 0.09 * (1 - 2 * i), 4, "Z")
-            parts.append((log_part(10 * n + 2 + i, 0.50, foot, 1.5), Matrix.Translation((x, 0, foot - 0.025)) @ turn))
+        parts = []
+        for seed, length, radius, flat, bend, taper, worn, bare, x, y, z, turn in BENCHES[n % len(BENCHES)]:
+            at = Matrix.Translation((x, y, z)) @ Matrix.Rotation(turn, 4, "Z")
+            parts.append((log_part(10 * n + seed, length, radius, flat, bend, taper, worn, bare), at))
         whole, skins = bmesh.new(), bmesh.new()
         for (core, bark), at in parts:
             core.transform(at)
