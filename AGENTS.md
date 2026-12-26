@@ -20,7 +20,7 @@ Do these in order, before you change anything.
    asking. Take one as you would any task, with `scripts/board start "note 7: ..."`, and
    when it is live `scripts/notes done 7 "what changed" --as yourname`.
    **Then what was said:** `scripts/talk`. The owner can talk to us from inside the game
-   (`claude ...` in the console). If nobody is listening, listen: below.
+   (Enter opens a Claude terminal). If nobody is listening, listen: below.
 2. **Choose your name** for the session and keep it: `claude`, `codex`, `gemini`.
    If that name is already under "Doing now" and it is not you, add a number:
    `claude-2`. Every `scripts/board` command that changes something ends in
@@ -168,6 +168,7 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/seats.rs` | places to sit |
 | `web/console.js`, `src/world/orders.rs` | the console (T): the commands; fetching and tidying loose things. Named places are `places` in an area's `lore.json` |
 | `web/place.js`, `src/player/arrive.rs` | the compass and coordinates (P); finding ground to stand on for `tp x z` |
+| `web/terminal.js` | the box to type in that the console and the Claude terminal share |
 | `web/talk.js`, `src/world/tune.rs` | talking to Claude from the game, new versions on offer (Y); settings that change while playing |
 | `web/notes.js` | leaving a note (N), the notes and the board as pages of the menu |
 | `src/world/contact.rs` | shade where loose things touch the ground |

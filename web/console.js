@@ -1,5 +1,6 @@
 // The console: T opens it, Enter runs a line, Esc or an empty line closes it.
 // `index.html` hands over what the commands may touch, as `world`.
+import { makeTerminal } from './terminal.js';
 
 import { POINTS, compass, heading, lookTo, whereabouts } from './place.js';
 
@@ -28,29 +29,7 @@ export const clockFace = (h) => {
 };
 
 export function makeConsole(world) {
-  const box = document.getElementById('console');
-  const log = document.getElementById('console-log');
-  const line = document.getElementById('console-line');
-  const hint = document.getElementById('console-hint');
-
-  // What was said and what was half typed are still there after closing it, and
-  // after a new version. Not the passcode.
-  const secret = (text) => /^\s*\/?claude\s+passcode/i.test(text);
-  const remember = () => {
-    const rows = [...log.children].slice(-80).map((r) => [r.className, r.textContent]).filter(([, text]) => !secret(text.replace(/^>\s*/, '')));
-    try { sessionStorage.setItem('mindtide_console_was', JSON.stringify({ rows, draft: secret(line.value) ? '' : line.value })); } catch (_) {}
-  };
-  const say = (text, kind = '') => {
-    const row = document.createElement('div');
-    row.className = kind;
-    row.textContent = text; // never as HTML: it repeats what was typed
-    log.append(row);
-    while (log.childElementCount > 200) log.firstElementChild.remove();
-    // A long answer is read from its top.
-    const asked = [...log.children].findLast((r) => r.className === 'asked');
-    log.scrollTop = Math.min(log.scrollHeight, asked?.offsetTop ?? log.scrollHeight);
-    if (log.scrollHeight - log.scrollTop > log.clientHeight + 4) hint.textContent = 'There is more: PageDown and PageUp scroll';
-  };
+  const say = (text, kind) => terminal.say(text, kind);
   const wrong = (text) => { throw new Error(text); };
   const number = (text, what) => {
     const n = Number(text);
@@ -202,12 +181,12 @@ export function makeConsole(world) {
       });
       return `${Math.round((frames * 1000) / (performance.now() - from))} frames a second.`;
     } },
-    claude: { asTyped: true, does: 'talk to Claude; answers come on screen', use: 'claude <words>', more: 'it sees where you are and what you see\n  claude passcode, then the passcode: once in each browser', run: (words) => world.talk.command(words) },
+    claude: { asTyped: true, does: 'open the Claude terminal, or press Enter', use: 'claude [words]', run: (words) => world.toClaude(words.join(' ')) },
     version: { does: 'go to a version to try, or back', use: 'version [live | preview]', offers: () => ['live', 'preview'], run: (words) => world.talk.version(words) },
     note: { asTyped: true, does: 'leave a note here for whoever is building', use: 'note <words>', run: (words) => (words.length ? world.note(words.join(' ')) : wrong('Write something after it: note this step is too high')) },
     notes: { does: 'the notes you have left', use: 'notes', run: () => { world.openPage('notes'); } },
     board: { does: 'what is being worked on', use: 'board', run: () => { world.openPage('board'); } },
-    clear: { does: 'empty this console', use: 'clear', run: () => { log.replaceChildren(); } },
+    clear: { does: 'empty this console', use: 'clear', run: () => { terminal.empty(); } },
   };
   let pace = 1;
 
@@ -217,22 +196,9 @@ export function makeConsole(world) {
   }
 
   async function run(text) {
-    say(`> ${text}`, 'asked');
     const [name, ...words] = text.replace(/^\//, '').trim().split(/\s+/);
-    try {
-      // Plain words are for Claude, once this browser has the passcode.
-      if (!find(name) && !text.startsWith('/') && world.talk?.known()) {
-        const answer = await world.talk.command(text.split(/\s+/));
-        if (answer) say(answer);
-        return;
-      }
-      const [, command] = find(name) ?? wrong(`There is no command called ${name}. Try help.`);
-      const answer = await command.run(command.asTyped ? words : words.map((w) => w.toLowerCase()));
-      if (answer) say(answer);
-    } catch (err) {
-      say(err.message, 'wrong');
-      if (words.length > 3 && name.toLowerCase() !== 'claude' && world.talk?.known()) say('Meant for Claude? Put claude in front.');
-    }
+    const [, command] = find(name) ?? wrong(`There is no command called ${name}. Try help.`);
+    return command.run(command.asTyped ? words : words.map((w) => w.toLowerCase()));
   }
 
   /** What the line could become: whole lines, best first. */
@@ -247,101 +213,15 @@ export function makeConsole(world) {
     return (find(words[0])?.[1].offers?.() ?? []).filter((o) => o.toLowerCase().startsWith(rest)).map((o) => `${slash}${words[0]} ${o}`);
   }
 
-  let past = [];
-  try {
-    const kept = JSON.parse(localStorage.getItem('mindtide_console') || '[]');
-    if (Array.isArray(kept)) past = kept.filter((t) => typeof t === 'string');
-  } catch (_) {}
-  let back = 0, draft = '', cycle = null;
-
-  const SHOWN = 9;
-  function showHint() {
-    const text = line.value.trimStart();
-    // Names may have several words: show all but the command.
-    const brief = (e) => e.replace(/^\/?\S+ (?=.)/, '');
-    if (cycle?.all.length) {
-      const from = cycle.at - (cycle.at % SHOWN);
-      hint.textContent = (from ? '… ' : '') + cycle.all.slice(from, from + SHOWN).map((e, i) => (from + i === cycle.at ? `[${brief(e)}]` : brief(e))).join('   ') + (cycle.all.length > from + SHOWN ? ' …' : '');
-      return;
-    }
-    if (!text) { hint.textContent = 'help lists the commands · Tab completes · Esc closes'; return; }
-    const found = endings(text).filter((e) => e !== text);
-    const known = find(text.replace(/^\//, '').split(/\s+/)[0]);
-    hint.textContent = found.length ? found.slice(0, SHOWN).map(brief).join('   ') + (found.length > SHOWN ? ' …' : '') : known ? known[1].use : '';
-  }
-
-  line.addEventListener('input', () => { cycle = null; back = 0; showHint(); });
-  // Keys typed here are not for the game or the menus.
-  for (const kind of ['keyup', 'keypress']) line.addEventListener(kind, (e) => e.stopPropagation());
-  const onKey = (e) => {
-    e.stopPropagation();
-    if (e.isComposing) return;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      world.close();
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      const text = line.value.trim();
-      if (!text) return world.close();
-      line.value = '';
-      back = 0; cycle = null;
-      if (past.at(-1) !== text && !/^\/?claude\s+passcode/i.test(text)) past = [...past, text].slice(-50);
-      try { localStorage.setItem('mindtide_console', JSON.stringify(past)); } catch (_) {}
-      run(text);
-      showHint();
-    } else if (e.key === 'Tab') {
-      e.preventDefault();
-      cycle ??= { all: endings(line.value), at: -1 };
-      if (cycle.all.length) {
-        cycle.at = (cycle.at + (e.shiftKey ? cycle.all.length - 1 : 1)) % cycle.all.length;
-        line.value = cycle.all[cycle.at];
-        // One match: the next word can follow at once.
-        if (cycle.all.length === 1) { line.value += ' '; cycle = null; }
-        showHint();
-      }
-    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-      e.preventDefault();
-      if (back === 0) draft = line.value;
-      back = Math.min(past.length, Math.max(0, back + (e.key === 'ArrowUp' ? 1 : -1)));
-      line.value = back ? past.at(-back) : draft;
-      cycle = null;
-      showHint();
-    } else if (e.key === 'PageUp' || e.key === 'PageDown') {
-      e.preventDefault();
-      log.scrollBy(0, (e.key === 'PageUp' ? -1 : 1) * Math.max(40, log.clientHeight - 40));
-    }
-  };
-  try {
-    const was = JSON.parse(sessionStorage.getItem('mindtide_console_was'));
-    for (const [kind, text] of was?.rows ?? []) say(text, kind);
-    line.value = was?.draft ?? '';
-  } catch (_) {}
-  window.addEventListener('pagehide', remember);
-  line.addEventListener('keydown', onKey);
-  // A click in the log is for copying from it; a plain one goes on typing.
-  box.addEventListener('mouseup', () => { if (getSelection().isCollapsed) line.focus(); });
-  // Clicked away from the line? Keys are still for it, except those that copy.
-  window.addEventListener('keydown', (e) => {
-    if (box.style.display !== 'flex' || document.activeElement === line) return;
-    if (e.ctrlKey || e.metaKey || e.altKey || e.key === 'Shift') return;
-    line.focus();
-    if (e.key.length > 1) onKey(e);
-    else e.stopPropagation();
-  }, true);
-
-  return {
-    say,
-    isOpen: () => box.style.display === 'flex',
-    show() {
-      if (!log.childElementCount) say('Type a command and press Enter. Try: time noon');
-      box.style.display = 'flex';
-      document.body.classList.add('console-open');
-      cycle = null;
-      showHint();
-      log.scrollTop = log.scrollHeight;
-      line.focus();
-      line.setSelectionRange(line.value.length, line.value.length);
-    },
-    hide() { box.style.display = 'none'; document.body.classList.remove('console-open'); line.blur(); },
-  };
+  const terminal = makeTerminal({
+    id: 'console',
+    hello: 'Type a command and press Enter. Try: time noon',
+    idle: () => 'help lists the commands · Tab completes · Esc closes',
+    use: (word) => find(word)?.[1].use,
+    endings,
+    run,
+    secret: (text) => /^\s*\/?claude\s+passcode/i.test(text),
+    close: world.close,
+  });
+  return terminal;
 }

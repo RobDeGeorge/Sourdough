@@ -301,25 +301,34 @@ try {
   {
   const { writeFileSync, appendFileSync, readdirSync, readFileSync: slurp } = await import('node:fs');
   const talked = () => slurp('target/talk/talk.jsonl', 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  await key('KeyT', 60);
+  const claudeShown = () => run(`document.getElementById('claude').style.display === 'flex'`);
+  const tell = async (text) => { await type(text); return run(`document.getElementById('claude-log').lastElementChild.textContent`); };
+  await key('Enter', 60);
   await sleep(200);
-  check('talking needs the passcode', (await type('claude hello')).startsWith('First tell it who you are'));
-  check('a wrong one is refused', (await type('claude passcode 1')) === 'That is not the passcode.');
-  check('the right one is not', (await type('claude passcode 314159')).startsWith('This browser knows you'));
-  check('and it is not kept among old lines', !(await run(`localStorage.getItem('mindtide_console')`)).includes('314159'));
-  const sent = await type('claude Make it <b>hazy</b>');
+  check('Enter opens the Claude terminal, not the console', await claudeShown() && !(await consoleShown()));
+  check('talking needs the passcode', (await run(`document.getElementById('claude-log').textContent`)).startsWith('Type the passcode once'));
+  check('a wrong one is refused', (await tell('hello')) === 'That is not the passcode.');
+  check('the right one is not', (await tell('314159')).startsWith('This browser knows you'));
+  check('and it is not kept among old lines, nor shown', !(await run(`localStorage.getItem('mindtide_claude') + document.getElementById('claude-log').textContent`)).includes('314159'));
+  const sent = await tell('Make it <b>hazy</b>');
   check('what is said arrives, with its place', talked()[0].text === 'Make it <b>hazy</b>' && talked()[0].who === 'owner' && talked()[0].pos.length === 3, sent);
   check('with its picture', readdirSync('target/talk').includes('1.jpg'));
-  await type('it is lovely here');
-  check('plain words go to Claude too', talked().at(-1).text === 'it is lovely here');
-  appendFileSync('target/talk/talk.jsonl', ['typed', 'step', 'said'].map((kind, i) => JSON.stringify({ id: 3 + i, who: 'claude', kind, text: `a **${kind}** line`, at_iso: new Date().toISOString() }) + '\n').join(''));
-  check('the console mirrors the terminal', await patient(`document.getElementById('console-log').textContent.endsWith('> a typed line· a step linea said line')`));
+  appendFileSync('target/talk/talk.jsonl', ['typed', 'step', 'said'].map((kind, i) => JSON.stringify({ id: 2 + i, who: 'claude', kind, text: `a **${kind}** line`, at_iso: new Date().toISOString() }) + '\n').join(''));
+  check('it mirrors the session', await patient(`document.getElementById('claude-log').textContent.endsWith('> a typed line· a step linea said line')`));
+  await picture('18-claude');
+  await key('Escape', 60);
+  await sleep(700);
+  check('Esc closes it', !(await claudeShown()));
+  await key('KeyT', 60);
+  await sleep(200);
+  await type('claude from the console');
+  check('claude in the console goes over to it', await claudeShown() && !(await consoleShown()) && talked().at(-1).text === 'from the console');
   await key('Escape', 60);
   await sleep(700);
   appendFileSync('target/talk/talk.jsonl', `${JSON.stringify({ id: 9, who: 'claude', text: 'As <b>you</b> like', at_iso: new Date().toISOString() })}\n`);
   check('the answer comes on screen', await patient(`document.getElementById('said').textContent === 'claude As <b>you</b> like'`));
   const clear = await run(`(${brightness})()`);
-  writeFileSync('target/talk/live.json', JSON.stringify({ numbers: { haze: 9, mist: 9, light: 0.2 }, sounds: { all: 0 } }));
+  writeFileSync('target/talk/live.json', JSON.stringify({ numbers: { light: 0.2, sky_light: 0.3 }, sounds: { all: 0 } }));
   await sleep(3500);
   const hazy = await run(`(${brightness})()`);
   check('a setting changes the world at once', Math.abs(hazy - clear) > 3, `${clear.toFixed(1)} to ${hazy.toFixed(1)}`);
@@ -441,8 +450,8 @@ try {
   await sleep(1500);
   const landed = await seen('hud');
   check('Y goes there', (await run('location.pathname')) === '/preview/' && !!landed, `${((Date.now() - gone) / 1000).toFixed(1)} s`);
-  const wrote = await run(`document.getElementById('console-log').textContent`);
-  check('and the console remembers, but not the passcode', wrote.includes('tp beach') && !wrote.includes('314159'));
+  const wrote = await run(`document.getElementById('console-log').textContent + document.getElementById('claude-log').textContent`);
+  check('and the console remembers, but not the passcode', wrote.includes('tp beach') && wrote.includes('a said line') && !wrote.includes('314159'));
   check('and to the same spot', Math.hypot(landed.pos[0] - left[0], landed.pos[2] - left[2]) < 0.5);
   }
 
