@@ -18,7 +18,7 @@ def opening(x, z):
     """Above nought between the lids. `x` from the nose outwards."""
     t = np.clip((x - (EYE_X - 0.0155)) / 0.0300, 0, 1)
     # The upper lid peaks towards the nose, the lower sags towards the ear.
-    top = EYE_Z + 0.0046 * np.sin(np.pi * t**0.80) ** 0.75 - 0.0018 + 0.0030 * t
+    top = EYE_Z + 0.0053 * np.sin(np.pi * t**0.80) ** 0.75 - 0.0018 + 0.0030 * t
     low = EYE_Z - 0.0046 * np.sin(np.pi * t**1.25) ** 0.85 - 0.0018 + 0.0030 * t
     return np.minimum(top - z, z - low)
 
@@ -37,13 +37,13 @@ def flesh():
     head = melt(head, s.ball((0, 0.036, 1.572), (0.0485, 0.0460, 0.0520)), 0.030)  # the middle of the face
     head = melt(head, s.ball((0, 0.046, 1.532), (0.0290, 0.0415, 0.0250)), 0.024)  # mouth and chin
     for side in (-1, 1):
-        head = melt(head, s.limb([(side * 0.0505, -0.004, 1.587), (side * 0.0398, 0.011, 1.549), (side * 0.0295, 0.027, 1.532), (side * 0.0165, 0.050, 1.519), (0, 0.060, 1.5175)],
+        head = melt(head, s.limb([(side * 0.0485, -0.004, 1.588), (side * 0.0370, 0.011, 1.552), (side * 0.0265, 0.028, 1.535), (side * 0.0135, 0.050, 1.522), (0, 0.060, 1.5200)],
                                  [0.0100, 0.0095, 0.0098, 0.0100, 0.0105]), 0.026)  # jaw
         head = melt(head, s.ball((side * 0.0315, 0.0420, 1.5600), (0.0208, 0.0290, 0.0260)), 0.026)  # the flesh of the cheek
         head = melt(head, s.ball((side * 0.0370, 0.0570, 1.5780), (0.0190, 0.0185, 0.0155)), 0.018)
         head = melt(head, s.limb([(side * 0.0625, 0.008, 1.590), (side * 0.0530, 0.040, 1.586), (side * 0.0380, 0.058, 1.578)], [0.0060, 0.0085, 0.0095]), 0.024)  # cheekbone
-        head = melt(head, s.limb([(side * 0.0100, 0.0775, 1.6190), (side * 0.0300, 0.0750, 1.6235), (side * 0.0480, 0.0600, 1.6190)], [0.0044, 0.0048, 0.0044]), 0.014)  # brow
-    chin = s.ball((0, 0.0700, 1.5150), (0.0100, 0.0115, 0.0092))
+        head = melt(head, s.limb([(side * 0.0100, 0.0775, 1.6190), (side * 0.0300, 0.0750, 1.6235), (side * 0.0480, 0.0600, 1.6190)], [0.0030, 0.0034, 0.0032]), 0.014)  # brow
+    chin = s.ball((0, 0.0695, 1.5180), (0.0100, 0.0115, 0.0092))
     head = melt(head, chin, 0.014)
     # Sockets, then the lids lying on the ball.
     for side in (-1, 1):
@@ -68,14 +68,14 @@ def flesh():
     # Mouth: the lips roll out of the muzzle, the corners go in.
     line = mouth(s.x)
     d, front = s.z - line, s.y > 0.045
-    across = np.sqrt(np.clip(1 - (ax / 0.0265) ** 2.2, 0, 1)) * front
+    across = np.sqrt(np.clip(1 - (ax / 0.0238) ** 2.2, 0, 1)) * front
     # Two soft rolls that fade into the skin: no edge of their own, or they look moulded.
-    head = head - 0.0033 * across * np.exp(-(((d - 0.0026) / 0.0030) ** 2))
-    head = head - 0.0050 * np.sqrt(np.clip(1 - (ax / 0.0215) ** 2.0, 0, 1)) * front * np.exp(-(((d + 0.0040) / 0.0042) ** 2))
-    head = head + 0.0030 * bump(d, 0.0020) * np.clip(1 - (ax / 0.0275) ** 4, 0, 1) * front
+    head = head - 0.0036 * across * np.exp(-(((d - 0.0026) / 0.0030) ** 2))
+    head = head - 0.0056 * np.sqrt(np.clip(1 - (ax / 0.0192) ** 2.0, 0, 1)) * front * np.exp(-(((d + 0.0040) / 0.0042) ** 2))
+    head = head + 0.0030 * bump(d, 0.0020) * np.clip(1 - (ax / 0.0245) ** 4, 0, 1) * front
     head = head + 0.0019 * bump(d + 0.0112, 0.0042) * bump(s.x, 0.016) * (s.y > 0.045)  # under the lip
     head = head + 0.0010 * bump(s.x, 0.0026) * smooth(1.5470, 1.5500, s.z) * smooth(1.5590, 1.5560, s.z) * (s.y > 0.06)  # philtrum
-    head = head + 0.0007 * bump(np.sqrt((ax - 0.0278) ** 2 + (s.z - 1.5445) ** 2), 0.0046) * (s.y > 0.045)  # corners
+    head = head + 0.0007 * bump(np.sqrt((ax - 0.0250) ** 2 + (s.z - 1.5445) ** 2), 0.0046) * (s.y > 0.045)  # corners
     # Years of weather: nose to mouth, beside the eyes, across the brow.
     for side in (-1, 1):
         fold = s.limb([(side * 0.0185, 0.074, 1.5690), (side * 0.0265, 0.068, 1.5560), (side * 0.0320, 0.060, 1.5410)], [0.0, 0.0, 0.0])
@@ -114,18 +114,18 @@ def skin(p, n):
     freckle = smooth(0.42, 0.66, g(0.0030, 21)) * front * bump(z - 1.582, 0.022) * bump(x, 0.050)
     c = mix(c, c * np.array((0.66, 0.52, 0.42)), freckle * 0.75)
     d = z - mouth(x)
-    taper = np.sqrt(np.clip(1 - (x / 0.0265) ** 2.2, 0, 1)) + 1e-4
+    taper = np.sqrt(np.clip(1 - (x / 0.0238) ** 2.2, 0, 1)) + 1e-4
     high = 0.0058 - 0.0011 * bump(x, 0.0028) + 0.0007 * bump(x - 0.0060, 0.0040)
     # The red fades out over a millimetre or two: chapped, never painted.
-    lip = smooth(1.30, 0.55, np.where(d > 0, d / (high * taper), -d / (0.0080 * taper)) + 0.12 * g(0.0020, 9)) * (x < 0.0262) * (y > 0.055)
+    lip = smooth(1.30, 0.55, np.where(d > 0, d / (high * taper), -d / (0.0080 * taper)) + 0.12 * g(0.0020, 9)) * (x < 0.0236) * (y > 0.055)
     crack = 1 - 0.16 * smooth(0.2, 0.9, np.sin(x * 4200 + 2 * g(0.004, 12)))
     c = mix(c, np.array((0.410, 0.125, 0.105)) * crack * (1 + g(0.003, 8) * 0.12), lip * 0.80)
-    c = mix(c, np.array((0.10, 0.030, 0.026)), bump(d, 0.0013) * (x < 0.0258) * (y > 0.055) * 0.85)
+    c = mix(c, np.array((0.10, 0.030, 0.026)), bump(d, 0.0013) * (x < 0.0234) * (y > 0.055) * 0.85)
     # Under the brows only a shadow; the hairs are their own (below).
     t = np.clip((x - 0.0115) / 0.0380, 0, 1)
-    under = bump(z - arch(t), 0.0042 * (1 - 0.45 * t)) * smooth(0.0085, 0.0170, x) * smooth(0.0530, 0.0400, x) * (y > 0.040)
-    c = mix(c, np.array((0.150, 0.088, 0.060)), under * (0.58 + 0.20 * g(0.0022, 33)))
-    lash = np.where(z > EYE_Z - 0.001, bump(opening(x, z) + 0.0004, 0.0009), 0.45 * bump(opening(x, z) + 0.0003, 0.0007))
+    under = bump(z - arch(t) - 0.0010, 0.0030 * (1 - 0.40 * t)) * smooth(0.0085, 0.0170, x) * smooth(0.0530, 0.0400, x) * (y > 0.040)
+    c = mix(c, np.array((0.110, 0.066, 0.045)), np.clip(under * (0.85 + 0.25 * g(0.0022, 33)), 0, 1))
+    lash = np.where(z > EYE_Z - 0.001, bump(opening(x, z) + 0.0007, 0.0014), 0.45 * bump(opening(x, z) + 0.0003, 0.0007))
     c = mix(c, np.array((0.030, 0.018, 0.014)), lash * (y > 0.055) * (np.abs(x - EYE_X) < 0.0170) * 0.88)
     hollow = 0.80 + 0.20 * np.clip(n[:, 2:3] + 0.6, 0, 1)
     nostril = bump(np.hypot(np.hypot(x - 0.0062, (y - 0.0900) / 1.6), z - 1.5600), 0.0034)
@@ -135,7 +135,7 @@ def skin(p, n):
 def arch(t):
     """Height of the brow, t from the nose (0) to the temple (1): level, then
     a low bend past the middle, then down."""
-    return 1.6212 + 0.0054 * np.sin(np.pi * np.clip(t, 0, 1) ** 1.25 * 0.80)
+    return 1.6222 + 0.0062 * np.sin(np.pi * np.clip(t, 0, 1) ** 1.25 * 0.80)
 
 
 def strands(name, hairs, material="PaintWool"):
@@ -176,10 +176,10 @@ def brows(skin_mesh):
 
     r, hairs = np.random.default_rng(8), []
     for side in (-1, 1):
-        for i in range(150):
+        for i in range(60):
             t = r.beta(1.15, 1.35)
             x = 0.0110 + 0.0375 * t
-            z = arch(t) + r.uniform(-1, 1) * 0.0034 * (1 - 0.62 * t)
+            z = arch(t) + r.uniform(-1, 1) * 0.0019 * (1 - 0.50 * t)
             lean = np.clip(0.35 + 1.25 * t + r.normal(0, 0.16), 0.15, 1.75)     # from upright to level and down
             long = r.uniform(0.0045, 0.0075) * (1 - 0.25 * t)
             way = np.array((np.sin(lean), np.cos(lean)))
@@ -187,8 +187,8 @@ def brows(skin_mesh):
             for k in (0, 0.5, 1.0):
                 a, b = x + way[0] * long * k, z + way[1] * long * k * (1 - 0.25 * k)
                 pts.append((side * a, on(side * a, b) + 0.0003 + 0.0007 * k * (1 - 0.5 * k), b))
-            tint = np.array((0.105, 0.066, 0.044)) * r.uniform(0.65, 1.55)
-            hairs.append((pts, (0, 1, 0), (0.00046, 0.00042, 0.00014), tint))
+            tint = np.array((0.105, 0.066, 0.044)) * r.uniform(0.80, 1.35)
+            hairs.append((pts, (0, 1, 0), (0.00095, 0.00085, 0.00040), tint))
     return strands("brows", hairs)
 
 

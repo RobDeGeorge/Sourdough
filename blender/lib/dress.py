@@ -185,55 +185,41 @@ def cap():
 
 
 def hair():
-    """Under the cap, tied low: a dull mass beneath, and over it locks and
-    single strands, swept back over the ears; some the wind has pulled out."""
-    s = Clay((-0.108, -0.158, 1.440), (0.108, 0.098, 1.668), 0.0026)
-    mass = keep(s.ball((0, -0.022, 1.614), (0.0745, 0.0880, 0.0880)), s.y - 0.010 + 0.45 * (1.625 - s.z))
-    mass = melt(mass, s.ball((0, -0.108, 1.545), (0.034, 0.028, 0.030)), 0.020)
-    mass = mass - np.sin(s.x * 520 + s.z * 160 + s.noise(0.026) * 4) * 0.0008
-    mass = cut(mass, s.ball((0, -0.010, 1.470), (0.052, 0.050, 0.060)), 0.008)
-    under = s.mesh("hair", mass, lambda p, n: HAIR * 0.62 * (1 + 0.35 * np.sin(p[:, 0:1] * 520 + p[:, 2:3] * 160)) * dark(p, n), "PaintWool", faces=2600)
+    """Down from under the cap, past the cheeks and into the scarf: a dark mass
+    that nothing shows through, and over it broad locks, each a little apart.
+    Nothing finer than two millimetres, or the game shows dots."""
+    s = Clay((-0.112, -0.150, 1.440), (0.112, 0.098, 1.672), 0.0026)
+    mass = keep(s.ball((0, -0.024, 1.612), (0.0785, 0.0900, 0.0900)), s.y - 0.012 + 0.20 * (1.62 - s.z))
+    for x in (-1, 1):
+        for a, fat in ((1.08, 0.0095), (1.35, 0.0140), (1.80, 0.0165), (2.30, 0.0180), (2.80, 0.0190)):
+            at = lambda z, out: (x * (0.0690 + out) * np.sin(a), -0.014 + (0.0860 + out) * np.cos(a), z)
+            mass = melt(mass, s.limb([at(1.655, 0.000), at(1.610, 0.004), at(1.560, 0.003), at(1.505, -0.006), at(1.462, -0.014)], [fat * 0.55, fat * 0.9, fat, fat * 0.95, fat * 0.7]), 0.010)
+    wave = np.sin(np.arctan2(s.x, s.y + 0.014) * 34 + 2.2 * np.sin(s.z * 52) + s.noise(0.030) * 2.5)
+    mass = mass - wave * 0.0013
+    mass = cut(mass, s.ball((0, 0.012, 1.560), (0.0640, 0.0790, 0.110)), 0.006)      # room for the face and the neck
 
-    def on(turn, z, off):
-        """On her head, `turn` from straight ahead, `off` metres out: over the
-        ear, and behind it out to where the mass beneath lies."""
-        k = np.sqrt(np.clip(1 - ((z - 1.632) / 0.105) ** 2, 0.2, 1))
-        back = smooth(np.radians(80), np.radians(150), turn)
-        off = off + 0.0065 * bump(turn - np.radians(97), 0.32) * smooth(1.632, 1.612, z) + 0.0045 * back
-        return np.array(((0.0735 * k + off) * np.sin(turn), -0.012 + ((0.0930 + 0.004 * back) * k + off) * np.cos(turn), z))
+    def shade(p, n):
+        turn = np.arctan2(p[:, 0:1], p[:, 1:2] + 0.014)
+        c = HAIR * (0.80 + 0.30 * np.sin(turn * 34 + 2.2 * np.sin(p[:, 2:3] * 52)) + 0.25 * g(p, 0.012, 7))
+        return c * mix(0.70, 1.0, smooth(1.665, 1.630, p[:, 2:3])) * dark(p, n)      # darker beneath the wool
 
+    under = s.mesh("hair", mass, shade, "PaintWool", faces=8000)
     r, locks = np.random.default_rng(5), []
-    tint = lambda: (HAIR * r.uniform(0.75, 1.55) if r.random() > 0.09 else np.array((0.24, 0.20, 0.165)) * r.uniform(0.7, 1.1))
     for side in (-1, 1):
-        for i in range(190):            # swept back
-            a0, a1 = np.radians(r.uniform(38, 92)), np.radians(r.uniform(150, 176))
-            drop, off, wave = r.uniform(-0.030, 0.006), r.uniform(0.0025, 0.0065), r.uniform(0, 6.3)
+        for i in range(95):
+            a, sway = r.uniform(1.04, 2.95), r.uniform(-0.09, 0.09)
+            low, wave = r.uniform(1.462, 1.500) if r.random() > 0.2 else r.uniform(1.520, 1.560), r.uniform(0, 6.3)
+            fat = np.interp(a, (1.0, 1.4, 1.8, 2.3, 2.9), (0.0095, 0.0145, 0.0165, 0.0180, 0.0190)) + r.uniform(0.0, 0.0035)
             P = []
-            for k in np.linspace(0, 1, 9):
-                turn = a0 + (a1 - a0) * k
-                z = 1.6620 - 0.044 * smooth(np.radians(35), np.radians(100), turn) - 0.066 * smooth(np.radians(85), np.radians(172), turn) + drop * np.sin(np.pi * min(k * 1.2, 1))
-                q = on(turn, z + 0.0012 * np.sin(k * 9 + wave), off * (0.7 + 0.3 * np.sin(k * 7 + wave)))
-                P.append(q * (side, 1, 1))
+            for k in np.linspace(0, 1, 11):
+                z = 1.660 + (low - 1.660) * k
+                out = np.interp(z, (1.462, 1.505, 1.560, 1.610, 1.655), (-0.014, -0.006, 0.003, 0.004, -0.002)) + fat * np.interp(z, (1.462, 1.505, 1.56, 1.61, 1.655), (0.75, 1, 1.02, 0.95, 0.6))
+                t = a + sway * k + 0.045 * np.sin(k * 5.5 + wave)
+                P.append((side * (0.0690 + out) * np.sin(t), -0.014 + (0.0860 + out) * np.cos(t), z))
             P = np.array(P)
-            wide = r.uniform(0.0012, 0.0042) * np.array([0.8, 1, 1, 1, 1, 1, 0.9, 0.7, 0.4])
-            locks.append((P, P - (0, -0.012, 1.60), wide, tint() * np.linspace(1.0, 0.75, 9)[:, None]))
-        for i in range(13):             # loose, before the ear and down the cheek
-            a0 = np.radians(r.uniform(50, 84))
-            low, blow, wave = r.uniform(1.500, 1.566), r.uniform(-0.12, 0.26), r.uniform(0, 6.3)
-            P = []
-            for k in np.linspace(0, 1, 9):
-                turn = a0 + blow * k**1.5 + 0.035 * np.sin(k * 5 + wave)
-                P.append(on(turn, 1.660 + (low - 1.660) * k, 0.0085 + 0.0080 * k * (0.5 + 0.5 * np.sin(k * 3 + wave))) * (side, 1, 1) * (1 - 0.10 * k * (low < 1.55), 1, 1))
-            P = np.array(P)
-            locks.append((P, P - (0, -0.012, 1.60), r.uniform(0.0006, 0.0017) * np.linspace(1, 0.35, 9), HAIR * r.uniform(0.8, 1.4)))
-    for i in range(70):                 # wound into the knot at the back
-        tip, spin = r.uniform(0.10, 0.98), r.uniform(0, 6.3)
-        P = []
-        for k in np.linspace(0, 1, 8):
-            a, q = spin + 2.1 * k, np.sqrt(1 - (0.25 + 0.7 * tip * (0.6 + 0.4 * k)) ** 2)
-            P.append((0.0365 * q * np.cos(a), -0.108 - 0.0300 * (0.25 + 0.7 * tip * (0.6 + 0.4 * k)), 1.545 + 0.0330 * q * np.sin(a)))
-        P = np.array(P)
-        locks.append((P, P - (0, -0.100, 1.545), r.uniform(0.0025, 0.0055) * np.array([0.5, 0.9, 1, 1, 1, 1, 0.9, 0.5]), tint()))
+            wide = r.uniform(0.0028, 0.0060) * np.interp(np.linspace(0, 1, 11), (0, 0.15, 0.7, 1), (0.8, 1, 0.9, 0.35))
+            tint = HAIR * r.uniform(0.80, 1.25) if r.random() > 0.07 else np.array((0.175, 0.130, 0.095))
+            locks.append((P, P - (0, -0.014, 0) - (0, 0, 1) * P, wide, tint * np.linspace(0.75, 1.1, 11)[:, None]))
     return under, strands("hair", locks)
 
 
