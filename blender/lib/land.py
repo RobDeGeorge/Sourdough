@@ -321,7 +321,14 @@ def family(land, of, kind, each, size=(0.2, 0.45), seed=0, where=1.0, least=0.0)
     land.things.append(Scatter(kind, kept))
 
 
+def skip(land, count):
+    """Leave a gap in the numbering, which decides the shape of all that follows."""
+    if land.near:
+        land.things.append(Scatter("gap", [None] * count))
+
+
 Land.scatter = scatter
+Land.skip = skip
 Land.family = family
 
 

@@ -706,6 +706,40 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         } else if surface.kind.x == 2.0 {
             // Leaves carry their shading in the colour, and alpha is for the wind.
             pbr.material.base_color.a = 1.0;
+            @if(VERTEX_UVS_A) {
+                // Lantana: `bush` in blender/lib/scenery.py says where on it this is.
+                if in.uv.y > 3.5 {
+                    // One small flower: four or five round petals about a gold eye.
+                    let q = vec2<f32>(in.uv.x, in.uv.y - 5.0);
+                    let out_from = length(q);
+                    let petals = abs(sin(atan2(q.y, q.x) * 2.5));
+                    var c = pbr.material.base_color.rgb * (0.78 + 0.30 * smoothstep(0.1, 0.7, out_from));
+                    c = mix(c, vec3<f32>(0.80, 0.34, 0.03), 1.0 - smoothstep(0.20, 0.36, out_from));
+                    c *= mix(1.0, 0.45, smoothstep(0.80, 1.0, out_from + (1.0 - petals) * 0.34));
+                    pbr.material.base_color = vec4<f32>(c, 1.0);
+                } else if in.uv.y > 1.9 {
+                    let along = in.uv.y - 2.0;
+                    let across = abs(in.uv.x);
+                    // Veins run forward from the rib to the teeth. Too fine to
+                    // see, they must go, or they crawl.
+                    let steps = (along - across * 0.24) * 8.5;
+                    let fine = 1.0 - smoothstep(0.25, 0.7, fwidth(steps));
+                    let from_vein = abs(fract(steps) - 0.5) * 2.0;
+                    let vein = smoothstep(0.80, 0.97, from_vein) * fine * (1.0 - across * 0.4);
+                    let rib = 1.0 - smoothstep(0.025, 0.075 + fwidth(in.uv.x), across);
+                    // Between two veins the leaf swells up like a quilt.
+                    let quilt = (1.0 - from_vein * from_vein) * smoothstep(0.0, 0.2, across) * fine;
+                    var c = pbr.material.base_color.rgb * (1.04 + 0.32 * quilt);
+                    c = mix(c, c * vec3<f32>(1.9, 1.55, 1.5), max(rib * 0.85, vein * 0.45));
+                    // Notches between the teeth, as dark as what lies behind.
+                    let tooth = fract(steps * 2.0 + 0.25);
+                    let notch = smoothstep(0.86, 0.90, across + (1.0 - tooth) * 0.15) * fine * smoothstep(0.03, 0.12, along);
+                    c *= 1.0 - 0.75 * notch;
+                    pbr.material.base_color = vec4<f32>(frosted(c, p, pbr.N, 0.3 + 0.5 * smoothstep(0.7, 1.0, across)), 1.0);
+                    pbr.material.perceptual_roughness = 0.62;
+                    pbr.N = bumped(pbr.N, p, quilt * 0.0016);
+                }
+            }
         } else if surface.kind.x == 3.0 {
             // Red: height up the blade. Green: this blade's own shade.
             let tone = turf(fbm2(p.xz * 0.11), fbm2(p.xz * 0.55 + 31.0));
