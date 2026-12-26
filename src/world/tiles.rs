@@ -33,7 +33,7 @@ const SOLID: f32 = 40.0;
 /// Grass is grown on squares this near, a little before it can be seen.
 const GRASS: f32 = 66.0;
 /// Grown so many metres at a time, to spread the work over frames.
-const BED: usize = 8;
+const BED: usize = 4;
 /// Seconds of new land to make in one frame, at most; one patch at the least.
 const PER_FRAME: f32 = 0.002;
 /// Bytes to a point: height, which way is up, what it is made of.
@@ -257,6 +257,13 @@ impl Land {
         let from = (corner - tile * plan.tile) * per_metre;
         let every = s.wide as usize * (plan.points - 1) / plan.tile as usize / plan.patch;
         Some(Points { raw, row: plan.points, all, from: (from.x as usize, from.y as usize), every: every.max(1), low, span })
+    }
+
+    /// Metres from the eye down to the ground, roughly; a little less, for hills near by.
+    fn high(&self, plan: &Plan, raws: &Assets<Raw>, at: Vec3, origin: Origin) -> f32 {
+        let here = Square::holding(at, SMALLEST, origin);
+        let half = plan.patch / 2;
+        self.points(plan, raws, here).map_or(0.0, |p| (at.y - p.height(half, half) - 10.0).max(0.0))
     }
 
     fn on_map(plan: &Plan, s: Square) -> bool {
@@ -486,12 +493,13 @@ fn set_down(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>,
     }
 }
 
-pub(super) fn fall_behind(origin: Res<Origin>, land: Res<Land>, area: Res<CurrentArea>, player: Query<&Motion>, raws: Res<Assets<Raw>>, mut behind: ResMut<Behind>) {
+pub(super) fn fall_behind(origin: Res<Origin>, land: Res<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut behind: ResMut<Behind>) {
     let at = eye(&area, &player);
+    let high = plans.get(&land.plan).map_or(0.0, |plan| land.high(plan, &raws, at, *origin));
     let near = |s: &Square| s.away(at, *origin) < 100.0;
     behind.0 = land.wanted.iter().any(|s| near(s) && !land.drawn.contains_key(s))
         || land.tiles.iter().any(|(t, raw)| near(&Square { wide: 128, x: t.x, y: t.y }) && !raws.contains(raw))
-        || land.wanted.iter().any(|s| s.wide == SMALLEST && s.away(at, *origin) < 30.0 && !land.grass.get(s).is_some_and(|m| m.done));
+        || land.wanted.iter().any(|s| s.wide == SMALLEST && s.away(at, *origin).hypot(high) < 30.0 && !land.grass.get(s).is_some_and(|m| m.done));
 }
 
 /// Grass, nearest first, a few milliseconds of it each frame.
@@ -500,7 +508,8 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, ar
     let Some(plan) = plans.get(&land.plan) else { return };
     let at = eye(&area, &player);
     // From high up there is none to see.
-    let away = |s: &Square| s.away(at, *origin).hypot((at.y - 70.0).max(0.0));
+    let high = land.high(plan, &raws, at, *origin);
+    let away = |s: &Square| s.away(at, *origin).hypot(high);
     let mut meadows = std::mem::take(&mut land.grass);
     meadows.retain(|s, meadow| {
         let keep = away(s) < GRASS * 1.3;
@@ -526,12 +535,14 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, ar
                 let bed = bed(&points, plan.patch, s, (k % across, k / across), plan.patch / across);
                 // Every plant in the world has a number of its own.
                 let first = (s.x as usize).wrapping_mul(0x9E37_79B1) ^ (s.y as usize).wrapping_mul(0x85EB_CA77) ^ (k * 0x1_0001);
+                let _watch = super::survey::watch("one bed");
                 if let Some(bed) = bed {
                     grow_on(&bed, &Shaped { lips: vec![], faces_from: usize::MAX, whole: default() }, first & 0x3FFF_FFFF, &mut meadow.grown);
                 }
                 meadow.beds_done += 1;
             } else {
                 let left = meadow.left.get_or_insert_with(|| Box::new(std::mem::take(&mut meadow.grown).pieces(&land.grass_paint)));
+                let _watch = super::survey::watch("one piece");
                 match left.next() {
                     Some((mesh, paint, at, seen)) => {
                         // From the numbers of patterns to here.
