@@ -7,6 +7,7 @@
 use bevy::camera::visibility::RenderLayers;
 use bevy::light::NotShadowCaster;
 use bevy::platform::collections::HashMap;
+use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 
 use super::indoors::Furnishing;
@@ -54,7 +55,8 @@ pub fn merge(
         if moves(&area, name) {
             continue;
         }
-        let Some(source) = meshes.get(&mesh.0).filter(|m| m.count_vertices() < FEW) else { continue };
+        // What only the graphics card has (the ground's squares) cannot be asked.
+        let Some(source) = meshes.get(&mesh.0).filter(|m| m.asset_usage.contains(RenderAssetUsages::MAIN_WORLD) && m.count_vertices() < FEW) else { continue };
         // See-through things are drawn back to front, one by one.
         if painted.get(&paint.0).is_none_or(|p| !matches!(p.base.alpha_mode, AlphaMode::Opaque)) {
             continue;
