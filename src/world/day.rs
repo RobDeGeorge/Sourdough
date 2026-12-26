@@ -293,8 +293,8 @@ impl Now {
 
         // One of them lights the world at a time, and they change over when
         // neither throws a shadow worth the name.
-        let by_day = (6.0..18.8).contains(&hour);
-        let light = if by_day { sun } else { moon.way };
+        let by_day = BY_DAY.contains(&hour);
+        let light = light_from(day, hour);
         let shown = if by_day {
             between(hour, 6.75, 18.68, 0.5)
         } else {
@@ -409,6 +409,18 @@ fn run_clock(
         *told = t;
         ui.write(ToUi::Clock { hour: clock.hour, day: clock.day });
     }
+}
+
+/// When the sun, not a moon, lights the world.
+const BY_DAY: std::ops::Range<f32> = 6.0..18.8;
+
+/// Where the light comes from: the sun, or the brighter moon.
+pub fn light_from(day: i32, hour: f32) -> Vec3 {
+    if BY_DAY.contains(&hour) {
+        return moons::sun(hour);
+    }
+    let (luma, vesper) = moons::at(moons::since(day, hour));
+    if luma.gives() >= vesper.gives() * VESPER { luma.way } else { vesper.way }
 }
 
 /// Real seconds in which every surface hears the new hour once, on the usual day.
