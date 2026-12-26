@@ -59,6 +59,8 @@
     }
     #said div { background: rgba(11, 10, 12, 0.80); border-left: 2px solid var(--gold); padding: 8px 12px; color: var(--pearl); overflow-wrap: anywhere; white-space: pre-wrap; }
     #said b { color: var(--gold); font-weight: 600; }
+    #said .step { align-self: flex-start; border-left-color: var(--border); padding: 3px 12px; font-size: 12px; color: var(--muted); }
+    #console-log .step { color: var(--muted); }
     body.console-open #said { display: none; }
     #offer {
       position: fixed; right: 24px; top: 20px; max-width: min(420px, 60vw); z-index: 26; display: none; pointer-events: none;
@@ -806,7 +808,7 @@
       area: () => areaId,
       here: () => notes.here(),
       send: sendCmd,
-      say: (text) => terminal.say(text),
+      say: (text, kind) => terminal.say(text, kind),
       consoleOpen: () => terminal.isOpen(),
       tuneSounds: (by) => sound.tune(by),
     });

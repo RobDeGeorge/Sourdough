@@ -57,6 +57,8 @@ Do these in order, before you change anything.
 - One agent listens, so that nobody answers twice: `scripts/talk watch --as yourname`, kept
   running with the Monitor tool. Each line is something said, or a note left. It
   refuses if somebody else is listening.
+- From Claude Code, `scripts/talk watch --as yourname --mirror`: the game then shows your session itself,
+  what you write and each step, so just answer as you would at the terminal. The owner asked for this.
 - `scripts/talk say "words" --as yourname` puts an answer on their screen. Answer at once,
   even if only to say what you will do; they are standing there waiting.
 - `scripts/talk tune haze=1.5 sound.sea=0.6 --as yourname` changes the world in front of

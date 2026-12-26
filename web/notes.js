@@ -40,11 +40,12 @@ export function photograph(canvas, wide = 1280) {
         const paper = to.getContext('2d');
         paper.drawImage(canvas, 0, 0, to.width, to.height);
         // Before the game has drawn this frame there is nothing there, not even
-        // the dark of night: wait for the next.
+        // the dark of night. Ask for the next one a moment later, or we would
+        // stand in front of the game in the queue every time.
         const small = document.createElement('canvas').getContext('2d');
         small.drawImage(to, 0, 0, 16, 16);
         const empty = !small.getImageData(0, 0, 16, 16).data.some((v, k) => k % 4 < 3 && v > 1);
-        if (empty && ++tries < 12) return void requestAnimationFrame(take);
+        if (empty && ++tries < 40) return void setTimeout(() => requestAnimationFrame(take), 1 + tries % 5);
         done(empty ? null : to.toDataURL('image/jpeg', 0.82));
       } catch (_) { done(null); }
     };

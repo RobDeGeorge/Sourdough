@@ -19,11 +19,21 @@ export function makeTalk(world) {
   let rev = '', news = null, first = null, waiting = null, seen = parseInt(kept('mindtide_heard'), 10) || 0;
   let going = null; // the version on offer: 'live' or 'preview'
 
-  function show(who, text) {
+  // The terminal shows bold and code; here they are only stars and ticks.
+  const plain = (text) => text.replace(/\*\*(.+?)\*\*/g, '$1').replace(/`([^`\n]+)`/g, '$1');
+
+  function show(who, text, kind) {
     const row = document.createElement('div');
-    const name = document.createElement('b');
-    name.textContent = `${who} `;
-    row.append(name, text); // never as HTML
+    if (kind === 'step') {
+      // One line that says what is being done, not a pile of them.
+      said.querySelector('.step')?.remove();
+      row.className = 'step';
+      row.textContent = text; // never as HTML
+    } else {
+      const name = document.createElement('b');
+      name.textContent = `${who} `;
+      row.append(name, text.length > 600 ? `${text.slice(0, 560)}… T shows the rest` : text);
+    }
     said.append(row);
     while (said.childElementCount > 3) said.firstElementChild.remove();
     // Long enough to read while doing something else.
@@ -35,8 +45,13 @@ export function makeTalk(world) {
       if (one.id <= seen) continue;
       seen = one.id;
       if (one.who === 'owner') continue;
-      world.say(`${one.who}: ${one.text}`);
-      if (!world.consoleOpen()) show(one.who, one.text);
+      const text = plain(one.text);
+      if (one.kind === 'typed') { world.say(`> ${text}`, 'asked'); continue; } // at the terminal
+      if (one.kind === 'step') world.say(`· ${text}`, 'step');
+      else world.say(one.kind === 'said' ? text : `${one.who}: ${text}`);
+      // What is old was for another time.
+      const old = Date.parse(one.at_iso) < Date.now() - 90000;
+      if (!old && !world.consoleOpen()) show('claude', text, one.kind);
     }
     keep('mindtide_heard', String(seen));
   }
@@ -109,7 +124,7 @@ export function makeTalk(world) {
       keep('mindtide_key', key);
       rev = '';
       waiting?.abort();
-      return 'This browser knows you now. Try: claude hello';
+      return 'This browser knows you now. From now on just type; what is not a command goes to Claude.';
     }
     if (!words.length) return `${news?.listening ? 'Claude is listening' : 'Nobody is listening just now; what you say is kept until somebody is'}. Say something: claude the stars are too bright`;
     if (!kept('mindtide_key')) throw new Error('First tell it who you are: claude passcode, then the passcode.');
@@ -119,7 +134,7 @@ export function makeTalk(world) {
     const reply = await fetch('/api/talk', { method: 'POST', headers: { 'Content-Type': 'application/json', ...signed() }, body: JSON.stringify({ ...at, text: words.join(' ') }) });
     const answer = await reply.json().catch(() => ({}));
     if (!reply.ok) throw new Error(answer.error || `the server said ${reply.status}`);
-    return news?.listening ? 'Sent. You can close this; the answer comes on screen.' : 'Kept. Nobody is listening just now.';
+    return news?.listening ? undefined : 'Kept. Nobody is listening just now.';
   }
 
   function version([to]) {
@@ -129,5 +144,8 @@ export function makeTalk(world) {
     go(to);
   }
 
-  return { command, version, go, comeBack };
+  /** Whether words that are no command may go to Claude. */
+  const known = () => !!kept('mindtide_key');
+
+  return { command, version, go, comeBack, known };
 }

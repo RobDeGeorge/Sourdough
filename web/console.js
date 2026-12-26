@@ -33,6 +33,13 @@ export function makeConsole(world) {
   const line = document.getElementById('console-line');
   const hint = document.getElementById('console-hint');
 
+  // What was said and what was half typed are still there after closing it, and
+  // after a new version. Not the passcode.
+  const secret = (text) => /^\s*\/?claude\s+passcode/i.test(text);
+  const remember = () => {
+    const rows = [...log.children].slice(-80).map((r) => [r.className, r.textContent]).filter(([, text]) => !secret(text.replace(/^>\s*/, '')));
+    try { sessionStorage.setItem('mindtide_console_was', JSON.stringify({ rows, draft: secret(line.value) ? '' : line.value })); } catch (_) {}
+  };
   const say = (text, kind = '') => {
     const row = document.createElement('div');
     row.className = kind;
@@ -213,11 +220,18 @@ export function makeConsole(world) {
     say(`> ${text}`, 'asked');
     const [name, ...words] = text.replace(/^\//, '').trim().split(/\s+/);
     try {
+      // Plain words are for Claude, once this browser has the passcode.
+      if (!find(name) && !text.startsWith('/') && world.talk?.known()) {
+        const answer = await world.talk.command(text.split(/\s+/));
+        if (answer) say(answer);
+        return;
+      }
       const [, command] = find(name) ?? wrong(`There is no command called ${name}. Try help.`);
       const answer = await command.run(command.asTyped ? words : words.map((w) => w.toLowerCase()));
       if (answer) say(answer);
     } catch (err) {
       say(err.message, 'wrong');
+      if (words.length > 3 && name.toLowerCase() !== 'claude' && world.talk?.known()) say('Meant for Claude? Put claude in front.');
     }
   }
 
@@ -297,6 +311,12 @@ export function makeConsole(world) {
       log.scrollBy(0, (e.key === 'PageUp' ? -1 : 1) * Math.max(40, log.clientHeight - 40));
     }
   };
+  try {
+    const was = JSON.parse(sessionStorage.getItem('mindtide_console_was'));
+    for (const [kind, text] of was?.rows ?? []) say(text, kind);
+    line.value = was?.draft ?? '';
+  } catch (_) {}
+  window.addEventListener('pagehide', remember);
   line.addEventListener('keydown', onKey);
   // A click in the log is for copying from it; a plain one goes on typing.
   box.addEventListener('mouseup', () => { if (getSelection().isCollapsed) line.focus(); });
@@ -316,11 +336,11 @@ export function makeConsole(world) {
       if (!log.childElementCount) say('Type a command and press Enter. Try: time noon');
       box.style.display = 'flex';
       document.body.classList.add('console-open');
-      line.value = '';
-      back = 0; cycle = null;
+      cycle = null;
       showHint();
       log.scrollTop = log.scrollHeight;
       line.focus();
+      line.setSelectionRange(line.value.length, line.value.length);
     },
     hide() { box.style.display = 'none'; document.body.classList.remove('console-open'); line.blur(); },
   };
