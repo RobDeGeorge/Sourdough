@@ -548,14 +548,16 @@ const TAKES: vec3<f32> = vec3<f32>(0.32, 0.06, 0.04); // of each metre; with 0.5
 fn through_water(p: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
     let level = surface.kind.z + air.sky[0].w;
     let under = level - p.y;
-    if under <= 0.0 { return vec3<f32>(1.0); }
+    if under <= 0.0 || surface.kind.y < 0.0 { return vec3<f32>(1.0); } // or it is a boat
     let line = eye - p;
     let far = max(length(line), 0.001);
     // Under water the way to the eye is all water. From above, light bends at the
     // surface: however flat you look, it comes up no flatter than 41 degrees.
     let level_out = 1.0 - pow(clamp(line.y / far, 0.0, 1.0), 2.0);
     let up = select(under / sqrt(1.0 - level_out / 1.777), far, eye.y < level);
-    return exp(-TAKES * (under * 1.15 + min(up, 30.0)));
+    // Weed keeps more of its red than it should: by the true sum golden kelp is green at noon.
+    let takes = select(TAKES, vec3<f32>(0.10, 0.05, 0.04), surface.kind.x >= 16.0);
+    return exp(-takes * (under * 1.15 + min(up, 30.0)));
 }
 
 // Layered rock, as at reference/cliff. Returns how deep in a gap this is, the
@@ -839,9 +841,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 let plant = surface.kind.x == 16.0;
                 let it = thing(p, in.color, in.uv, surface.kind.z + air.sky[1].w + 0.12, view.world_position.xyz, plant);
                 pbr.material.base_color = vec4<f32>(it.color, it.alpha);
-                pbr.material.perceptual_roughness = it.rough;
-                pbr.material.reflectance = vec3<f32>(0.4);
-                wet_shine = it.shine;
+                // Nothing glints under water: what is wet all round has no edge for light to
+                // spring back from. Left to shine, the fronds were hung with small cyan lamps.
+                let dry = 1.0 - smoothstep(-0.01, 0.03, surface.kind.z + air.sky[0].w - p.y);
+                pbr.material.reflectance = vec3<f32>(0.4 * dry);
+                pbr.material.perceptual_roughness = mix(0.95, it.rough, dry);
+                wet_shine = it.shine * dry;
                 lets_through = it.through;
                 // Straps turn as they sway: they face the way they do now.
                 let facet = facet_of(p, pbr.N);
@@ -1177,7 +1182,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // So far that is the sun or moon alone, its shadows taken out, for no light
         // here comes from all sides. The waves gather only that into a net.
         let sunk = surface.kind.z + air.sky[0].w - p.y;
-        if sunk > 0.0 && sunk < 4.5 { out.color = vec4<f32>(out.color.rgb * light_net(p.xz, sunk), out.color.a); }
+        if sunk > 0.0 && sunk < 4.5 && surface.kind.y >= 0.0 { out.color = vec4<f32>(out.color.rgb * light_net(p.xz, sunk), out.color.a); }
         let metal = pbr.material.metallic;
         let shine = mix(0.16 * pbr.material.reflectance * pbr.material.reflectance, pbr.material.base_color.rgb, metal);
         out.color = vec4<f32>(out.color.rgb + lamp_light(p, pbr.N, pbr.V, pbr.material.base_color.rgb * (1.0 - metal), shine, max(pbr.material.perceptual_roughness, 0.12)), out.color.a);
