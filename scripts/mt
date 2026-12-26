@@ -693,9 +693,9 @@ t_deploy() {
       if [ -z "$said" ] && grep '^TOO SLOW' "$d/speed.txt"; then echo "leave the dear branch out, or ask the owner, then --owner-said-so"; exit 1; fi
     elif [ "$(cat "$d/kind")" = full ] && [ -z "$said" ]; then
       if grep '^TOO SLOW' "$d/speed.txt"; then echo "make it faster or leave the dear part out; or ask the owner, then --owner-said-so"; exit 1; fi
-      # The last word of somebody other than whoever puts it live.
-      if [ "$(awk -v me="$who" '$1 != me {v=$2} END {print v}' "$d/reviews" 2>/dev/null)" != ok ]; then
-        echo "nobody else has looked at it and said ok: scripts/mt review"; cat "$d/reviews" 2>/dev/null || true; exit 1
+      # The last word of somebody other than whoever puts it live; given to the branch before the check, or to the check.
+      if [ "$(cat "$REVIEWS/$commit" "$d/reviews" 2>/dev/null | awk -v me="$who" '$1 != me {v=$2} END {print v}')" != ok ]; then
+        echo "nobody else has looked at it and said ok: scripts/mt review"; cat "$REVIEWS/$commit" "$d/reviews" 2>/dev/null || true; exit 1
       fi
     fi
     git -C "$LIVE" merge --ff-only "$commit"
