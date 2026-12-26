@@ -140,7 +140,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let shore = (in.color.g - 0.25) * 40.0 + ocean.foam.w * 5.0;
     let body = mix(ocean.shallow.rgb, ocean.deep.rgb, smoothstep(0.1, 3.5, depth)) * air.hour.y;
     // A crest about to fall is thin, and the light comes through it.
-    let thin = clamp(w.lift * 2.6, 0.0, 1.0) * smoothstep(-w.face * 1.8, -w.face * 0.3, w.since) * (1.0 - smoothstep(0.0, 0.6, w.since));
+    let thin = clamp(w.lift * 2.6, 0.0, 1.0) * smoothstep(-w.face * 1.8, -w.face * 0.3, w.since) * (1.0 - smoothstep(0.0, 0.6, w.since))
+        // Out where it is deep a swell is a smooth hill, and nothing shines through that.
+        * (1.0 - smoothstep(2.0, 5.0, still));
     var color = mix(mix(body, ocean.shallow.rgb * 1.5 * air.hour.y, thin * 0.6), mirror, fresnel);
 
     // Each ripple has a side towards the bright horizon and a side away from it.
