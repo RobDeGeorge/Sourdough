@@ -258,6 +258,29 @@ try {
   await key('Escape', 60);
   await sleep(4000);
 
+  // W held while the console opens, and let go inside it.
+  const w = { code: 'KeyW', key: 'w' };
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', ...w });
+  await sleep(300);
+  await key('KeyT', 60);
+  await sleep(200);
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', ...w });
+  await key('Escape', 60);
+  await sleep(500);
+  const halted = (await seen('hud')).pos;
+  await sleep(1000);
+  const since = (await seen('hud')).pos;
+  const crept = Math.hypot(since[0] - halted[0], since[2] - halted[2]);
+  check('a key let go in the console stays let go', crept < 0.05, `${crept.toFixed(2)} m`);
+  const compassShown = () => run(`getComputedStyle(document.getElementById('place')).display !== 'none'`);
+  const before = await compassShown();
+  await key('KeyP', 60);
+  await sleep(200);
+  check('P hides the compass', before && !(await compassShown()));
+  await key('KeyP', 60);
+  await sleep(200);
+  check('and brings it back', await compassShown());
+
   // Turn the clock to noon with the slider, then on an hour with a key.
   const dusk = (await seen('clock'))?.hour;
   check('time goes by', dusk > 19 && dusk < 19.8, `${dusk?.toFixed(3)}`);
@@ -324,6 +347,18 @@ try {
   }
 
   check('no errors or warnings', problems.length === 0, problems.slice(0, 4).join('\n      '));
+
+  // A day of a length that is not in the list, after coming back.
+  await key('KeyT', 60);
+  await sleep(300);
+  await type('day 33');
+  await key('Escape', 60);
+  await sleep(1200);
+  await send('Page.navigate', { url });
+  await sleep(1500);
+  const reloaded = Date.now();
+  while (!(await seen('hud')) && Date.now() - reloaded < 60000) await sleep(200);
+  check('the length of a day is kept', (await run(`document.getElementById('opt-day').value`)) === '33', await run(`document.getElementById('opt-day').value`));
   ws.close();
 } catch (err) {
   check('the test itself ran', false, err.stack);
