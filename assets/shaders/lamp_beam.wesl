@@ -15,7 +15,7 @@ struct Shine {
 const STEPS: i32 = 8;
 
 @fragment
-fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> @location(0) vec4<f32> {
+fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let eye = view.world_position.xyz;
     let seen = distance(in.world_position.xyz, eye);
     let dir = (in.world_position.xyz - eye) / max(seen, 0.001);
@@ -31,7 +31,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> @locatio
     let wd = dot(w, dir);
     // From outside it begins at the near face. From within, at the eye, and only the far face counts.
     let within = wa > 0.0 && wa < long && wa * wa > k * ww;
-    if within == is_front { discard; }
+    // By its normal, which points outwards; which way round its corners go says nothing.
+    let near_face = dot(in.world_normal, dir) < 0.0;
+    if within == near_face { discard; }
     var first = select(seen, 0.0, within);
     var last = select(first + long, seen, within);
     if !within {
