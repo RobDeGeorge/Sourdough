@@ -1,6 +1,7 @@
 // node tour.mjs <live url> <new url> <spots.json> <out dir>
 // Goes round the same spots in both builds, in a real browser: live, new, new, live, so that
-// a machine warming up favours neither. Writes a picture of each spot, and speed.txt.
+// a machine warming up favours neither. Do the two halves disagree by more than is to be judged,
+// it goes round again, up to four times in each build. Writes a picture of each spot, and speed.txt.
 // Its last line is SPEED OK or TOO SLOW. `scripts/mt speed` and `check` run it.
 //
 // node tour.mjs --mean <first speed.txt> <second speed.txt> <out file>
@@ -17,6 +18,8 @@ const [live, fresh, spotsFile, out] = process.argv.slice(2);
 // the limit, a new build may not be slower than live, give or take what cannot be measured.
 const LIMIT = +(process.env.LIMIT_MS ?? 16.7), SLIP = +(process.env.SLIP_MS ?? 2), NOISE = 0.5;
 const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
+// Of two it is the mean. Of more, one disturbed round does not count: a slow one of live's would flatter the new build.
+const middle = (list) => { const l = [...list].sort((a, b) => a - b), n = l.length; return mean(l.slice(Math.ceil(n / 2) - 1, Math.floor(n / 2) + 1)); };
 // rows: spot, live, new, in ms. The same rule for one measurement and for the mean of two.
 function judge(rows, noise) {
   const lines = ['spot          live ms   new ms   change'], slow = [];
@@ -117,11 +120,20 @@ async function round(base, pictures) {
 
 try {
   for (const d of ['live', 'new']) mkdirSync(join(out, d), { recursive: true });
-  const l1 = await round(live, join(out, 'live')), n1 = await round(fresh, join(out, 'new'));
-  const n2 = await round(fresh), l2 = await round(live);
+  const was = [await round(live, join(out, 'live'))], is = [await round(fresh, join(out, 'new'))];
+  is.push(await round(fresh)); was.push(await round(live));
+  // How much slower the new build is on average, by each pair of rounds. Whether to go on hangs on how
+  // far the pairs lie apart and never on what they say: else it would measure until the answer pleased.
+  const all = (times) => mean(spots.map(({ name }) => times[name]));
+  const apart = () => { const d = was.map((t, i) => all(is[i]) - all(t)), m = mean(d); return 2 * Math.sqrt(mean(d.map((v) => (v - m) ** 2)) / (d.length - 1)); };
+  while (apart() > NOISE && was.length < 4) {
+    console.log(`the rounds lie too far apart to judge ${NOISE} ms (give or take ${apart().toFixed(2)}): once more round both`);
+    if (was.length % 2) { is.push(await round(fresh)); was.push(await round(live)); } else { was.push(await round(live)); is.push(await round(fresh)); }
+  }
   let noise = 0;
-  for (const { name } of spots) noise = Math.max(noise, Math.abs(l1[name] - l2[name]));
-  const lines = judge(spots.map(({ name }) => [name, mean([l1[name], l2[name]]), mean([n1[name], n2[name]])]), `live differed from itself by up to ${noise.toFixed(1)} ms between its two rounds`);
+  for (const { name } of spots) { const t = was.map((l) => l[name]); noise = Math.max(noise, Math.max(...t) - Math.min(...t)); }
+  const lines = judge(spots.map(({ name }) => [name, middle(was.map((t) => t[name])), middle(is.map((t) => t[name]))]),
+    `${was.length} rounds of each; the average is sure to about ${apart().toFixed(2)} ms${apart() > NOISE ? ', too little to judge by: something disturbed it, and the middle rounds count' : ''}; live differed from itself by up to ${noise.toFixed(1)} ms at one spot`);
   writeFileSync(join(out, 'speed.txt'), lines.join('\n') + '\n');
   console.log(lines.join('\n'));
   process.exit(0);
