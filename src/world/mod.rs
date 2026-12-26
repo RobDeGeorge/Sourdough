@@ -34,6 +34,7 @@ mod sea_life;
 mod seats;
 pub mod ship;
 mod sky;
+mod slates;
 mod smoke;
 mod stones;
 mod surf;
@@ -66,7 +67,7 @@ impl Plugin for WorldPlugin {
             water::WaterPlugin,
         ));
         app.add_plugins((edges::EdgesPlugin, birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin, ship::ShipPlugin, tune::TunePlugin, sea_life::SeaLifePlugin));
-        app.add_plugins((doors::DoorsPlugin, glass::GlassPlugin));
+        app.add_plugins((doors::DoorsPlugin, glass::GlassPlugin, slates::SlatesPlugin));
     }
 }
 
