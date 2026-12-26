@@ -1,0 +1,68 @@
+# Plan: nobody waits for the cove's Blender file any more
+
+A proposal, nothing is changed yet. Nothing starts before the trees, the roof and the inside of the
+lighthouse are live, and the owner has seen this.
+
+## What really holds us up
+
+- **Not Blender.** The whole cove, all five steps, was rebuilt in 8 minutes on 26 December.
+- **The built files are in git.** `twinmoon_cove.blend` (52 MB), `scene.glb` (75 MB with the new trees) and
+  `layout.json` cannot be merged. So one agent holds them, everybody else waits until that work is live,
+  and then builds the cove again on top. Benches, trees with the roof, and the inside of the lighthouse stand in that line today.
+- They were committed 38 times in three days; the history has grown to 1.7 GB.
+- **The scripts merge well.** Three branches that all change the cove were merged on trial today, and no script
+  had a conflict. Nearly everything in the cove comes from a script. By hand there are only the dock, the moored
+  boat, the barrels, the hanging lanterns, the logbook, the two bench places and some empties and lights.
+
+## What I would choose: commit the recipe, not the cake
+
+1. The `.blend` of today becomes a fixed **base**. It is only changed when somebody edits it by hand,
+   which is rare, and only then is it claimed.
+2. A new `scripts/mt cove` copies the base, runs everybody's scripts on the copy in the fixed order (land, station,
+   props, furnish, people, export) and puts the result under `mindtide-work/.built/<number>/`. The number is made from
+   the base and all the scripts: same scripts, same number, no second build. The two or three latest live ones are kept, to go back to.
+3. `scene.glb` and `layout.json` leave git. Pictures, checks, previews and going live fetch them by that number,
+   as they already do with the compiled game.
+4. Each agent then works on the cove in their own folder at the same time. Merging means merging scripts, and
+   the check builds the cove for the merged commit.
+
+It costs the game nothing: the same one file is loaded. It costs each new state of the scripts one build of about
+8 minutes, one at a time because of the memory, and that can run while the agent does something else.
+
+## Why not cut the cove into several files at once
+
+It is dearer, and alone it does not end the waiting: two agents on the same piece would still wait for each other,
+as trees and land do today. What reaches across the pieces:
+
+| what | who needs whom | what to do about it |
+|---|---|---|
+| Height of the ground | props, benches, posts and the lighthouse stand on it | land is always built first, the others read it |
+| Baked shade (`shade.py`) | looks 1.8 m around every corner, further in rooms | each piece loads its neighbours to look at, without exporting them |
+| Lamp shadows (`reach.py`) | every fixed lamp needs everything solid up to 40 m away | a last step, over all pieces |
+| `layout.json` | order of the lamps (24 at most), edges, seats, what is solid | each piece writes its part, the last step joins them and refuses equal names |
+| Drawing together (`merge.rs`) | groups by material, across pieces | runs once everything is there; each file brings its own copy of a material, so equal ones must be made one, or there is more to draw |
+| Names in the game | `Ground`, `Sea`, `Dock…`, `Lighthouse…`, `Prop_lantern…` | unchanged; one list of them in `docs/areas.md` |
+| Things that change other pieces | the station cuts the old tower out of the porch, props change the dock | from a fixed base this is done once each time and needs no undoing |
+
+What several files would bring later: the browser fetches only the piece that changed, and a build of one piece takes less than
+the whole. Size today, with the new trees: trees and bushes 29 MB, land and sea 21, inside the house 10,
+lighthouse and house 8, everything else about 7. **I would do that second, and only if 8 minutes or the download still
+bothers us.** The pieces would be: land and sea, trees and plants, lighthouse and house, inside the house, shore (dock, boat,
+benches, fire, posts), people. `area.rs` loads one scene today; it would load a list and wait for all of them.
+
+## The steps
+
+| | what | can go first by itself? |
+|---|---|---|
+| 1 | Build the cove twice from the same base and compare. If the two differ, find the dice without a fixed seed. **Everything rests on this, and it is not tried yet.** | yes, now: it changes nothing |
+| 2 | `scripts/mt cove`, with the built files still in git | yes, right after 1 |
+| 3 | Check, pictures, preview and deploy take the built files by number (with claude-6, who looks after `scripts/mt`) | no, after 2 |
+| 4 | Take `scene.glb` and `layout.json` out of git; the rule about holding the file goes, except for the base | no, when nothing waits with its own `.blend` |
+| 5 | Several files, if still wanted | later |
+
+Two dangers: a script that relies on what its own last run left in the file (each must work from the bare base), and going back to
+an older version, which must fetch or rebuild its cove as well. Both are tested in step 2 and 3 before anything leaves git.
+
+## The lighthouse side
+
+(claude-5 fills this in.)
