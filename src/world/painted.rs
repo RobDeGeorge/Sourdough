@@ -18,6 +18,7 @@ use bevy::world_serialization::WorldInstanceReady;
 use super::air::Air;
 use super::lights::SHADOW_ONLY;
 use super::needles::{FAR, strokes};
+use super::slates;
 use crate::area::CurrentArea;
 
 pub type Painted = ExtendedMaterial<StandardMaterial, PaintedLight>;
@@ -202,6 +203,8 @@ fn paint_scene(
     mut commands: Commands,
     children: Query<&Children>,
     parts: Query<(&MeshMaterial3d<StandardMaterial>, Option<&GltfMaterialName>, &Mesh3d)>,
+    shapes: Query<&ChildOf>,
+    names: Query<&Name>,
     standard: Res<Assets<StandardMaterial>>,
     mut painted: ResMut<Assets<Painted>>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -307,6 +310,11 @@ fn paint_scene(
             commands.spawn((ChildOf(part), solid.clone(), paint.clone(), NotShadowCaster, range(FAR, 10_000.0)));
             // A shadow does not show single needles: the strokes throw it, unseen.
             commands.spawn((ChildOf(part), solid, paint, SHADOW_ONLY));
+        }
+        if let Ok(object) = shapes.get(part)
+            && names.get(object.parent()).is_ok_and(|n| n.starts_with("Slates_"))
+        {
+            slates::lay(&mut commands, &mut meshes, part, &mesh.0, &handle);
         }
     }
     if let Some(land) = land {
