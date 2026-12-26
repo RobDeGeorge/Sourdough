@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Build an area from its recipe, once: scripts/cove [area] [--number | --list]
+
+The base (blender/areas/<area>.blend) is copied, the scripts named in <area>.steps run on
+the copy in that order, and what comes out lies in /home/kora/mindtide-work/.built/<number>/.
+The number is made from everything that goes in, and from nothing else: not the time, not the
+folder. So the same recipe is built once, whoever asks. The last line printed is the folder.
+
+The build runs in a folder that holds only what was counted: a file somebody forgot to count
+is missing there, and the build fails instead of quietly using another version of it.
+docs/pieces.md says why.
+"""
+import fcntl
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+BUILT = Path(os.environ.get("MINDTIDE_BUILT", "/home/kora/mindtide-work/.built"))
+RESULT = ("scene.glb", "layout.json")
+
+
+def ingredients(area):
+    """Every file the build may read, by its place in the folder."""
+    base, steps = HERE / f"blender/areas/{area}.blend", HERE / f"blender/areas/{area}.steps"
+    if not steps.is_file():
+        sys.exit(f"{steps} is missing: it names the scripts that build {area}, in order")
+    out = [base, steps, HERE / f"assets/areas/{area}/lore.json"]
+    out += [f for f in (HERE / "blender").rglob("*.py") if "legacy" not in f.parts]
+    out += (HERE / "assets/areas").glob("*/area.json")
+    # Ways to other areas are checked against where one arrives there.
+    out += [f for f in (HERE / "assets/areas").glob("*/layout.json") if f.parent.name != area]
+    missing = [str(f) for f in out if not f.is_file()]
+    if missing:
+        sys.exit("missing: " + ", ".join(missing))
+    return sorted(f.relative_to(HERE).as_posix() for f in out)
+
+
+def recipe(area):
+    """What goes in, as text; its hash is the number."""
+    blender = subprocess.run(["blender", "--version"], capture_output=True, text=True, check=True).stdout.splitlines()
+    lines = [f"area {area}", *(line.strip() for line in blender if line.startswith("Blender") or "build hash" in line)]
+    for name in ingredients(area):
+        with open(HERE / name, "rb") as f:
+            lines.append(f"{hashlib.file_digest(f, 'sha256').hexdigest()}  {name}")
+    return "\n".join(lines) + "\n"
+
+
+def build(area, number, text):
+    done = BUILT / number
+    room = BUILT / f".{number}.{os.getpid()}"
+    room.mkdir()
+    try:
+        for name in ingredients(area):
+            (room / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(HERE / name, room / name)
+        # Somebody may have saved a file since it was counted.
+        for line in text.splitlines():
+            if "  " in line:
+                want, name = line.split("  ", 1)
+                if hashlib.sha256((room / name).read_bytes()).hexdigest() != want:
+                    sys.exit(f"{name} changed while it was being copied: start again")
+        blend, log = room / f"blender/areas/{area}.blend", room / "log.txt"
+        began = time.time()
+        for step in (room / f"blender/areas/{area}.steps").read_text().split():
+            print(f"{area} {number}: {step}", file=sys.stderr, flush=True)
+            with open(log, "a") as out:
+                code = subprocess.run([HERE / "scripts/mt", "spare", "--cap", "3", "blender", "--background", blend, "--python-exit-code", "1",
+                                       "--python", room / f"blender/{step}.py"], stdout=out, stderr=out).returncode
+            said = log.read_text(errors="replace")
+            if code or "PROBLEM" in said:
+                kept = BUILT / f"failed-{number}.txt"
+                shutil.copy(log, kept)
+                sys.exit("\n".join(said.splitlines()[-25:]) + f"\n{step} FAILED for {area} {number}: {kept}")
+        out = room / "out"
+        out.mkdir()
+        for name in RESULT:
+            shutil.move(room / f"assets/areas/{area}/{name}", out / name)
+        shutil.move(blend, out / f"{area}.blend")
+        shutil.move(log, out / "log.txt")
+        (out / "recipe.txt").write_text(text)
+        (out / "made.json").write_text(json.dumps({"area": area, "seconds": round(time.time() - began)}) + "\n")
+        os.rename(out, done)  # in one go: a number that is there is whole
+    finally:
+        shutil.rmtree(room, ignore_errors=True)
+
+
+def whole(folder):
+    return all((folder / name).is_file() for name in (*RESULT, "recipe.txt"))
+
+
+def main():
+    words = sys.argv[1:]
+    asked = {w for w in words if w.startswith("--")}
+    plain = [w for w in words if not w.startswith("--")]
+    if asked - {"--number", "--list"} or len(plain) > 1:
+        sys.exit(__doc__)
+    if "--list" in asked:
+        for f in sorted(BUILT.glob("*/made.json"), key=lambda f: f.stat().st_mtime):
+            print(f.parent.name, time.strftime("%d %b %H:%M", time.localtime(f.stat().st_mtime)), f.read_text().strip())
+        return
+    area = plain[0] if plain else "twinmoon_cove"
+    text = recipe(area)
+    number = hashlib.sha256(text.encode()).hexdigest()[:16]
+    if "--number" in asked:
+        print(number)
+        return
+    BUILT.mkdir(parents=True, exist_ok=True)
+    done = BUILT / number
+    if not whole(done):
+        with open(BUILT / f".{number}.lock", "w") as lock:
+            # The same recipe asked for twice is built once; the second one waits for it.
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if not whole(done):
+                build(area, number, text)
+    print(done)
+
+
+main()
