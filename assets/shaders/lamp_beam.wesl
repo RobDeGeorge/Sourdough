@@ -1,0 +1,75 @@
+// The light of the ship's lamp, hanging in the air. Used by src/world/ship_lights.rs.
+// The mesh is only the cone it fills; how bright it is, is added up along the look.
+import bevy_pbr::render::forward_io::VertexOutput;
+import bevy_pbr::render::mesh_view_bindings::{globals, view};
+
+struct Shine {
+    lamp: vec4<f32>,  // the point of the cone, w how strong
+    along: vec4<f32>, // which way, w how far
+    size: vec4<f32>,  // cosine of how wide, how high the ground is where it lands
+    color: vec4<f32>,
+}
+
+@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> shine: Shine;
+
+const STEPS: i32 = 8;
+
+@fragment
+fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> @location(0) vec4<f32> {
+    let eye = view.world_position.xyz;
+    let seen = distance(in.world_position.xyz, eye);
+    let dir = (in.world_position.xyz - eye) / max(seen, 0.001);
+    let aim = shine.along.xyz;
+    let long = shine.along.w;
+    let edge = shine.size.x;
+    let k = edge * edge;
+
+    let w = eye - shine.lamp.xyz;
+    let wa = dot(w, aim);
+    let da = dot(dir, aim);
+    let ww = dot(w, w);
+    let wd = dot(w, dir);
+    // From outside it begins at the near face. From within, at the eye, and only the far face counts.
+    let within = wa > 0.0 && wa < long && wa * wa > k * ww;
+    if within == is_front { discard; }
+    var first = select(seen, 0.0, within);
+    var last = select(first + long, seen, within);
+    if !within {
+        // Where the look leaves the cone again.
+        let a = da * da - k;
+        let b = da * wa - k * wd;
+        let c = wa * wa - k * ww;
+        let root = sqrt(max(b * b - a * c, 0.0));
+        if abs(a) > 0.00001 {
+            let one = (-b - root) / a;
+            let two = (-b + root) / a;
+            if one > first + 0.01 && wa + da * one > 0.0 { last = min(last, one); }
+            if two > first + 0.01 && wa + da * two > 0.0 { last = min(last, two); }
+        }
+    }
+    if da > 0.0001 { last = min(last, (long - wa) / da); }
+    if dir.y < -0.0001 { last = min(last, (shine.size.y - eye.y) / dir.y); }
+    if last <= first { discard; }
+
+    // Steps of the same angle seen from the lamp: many close to it, where it is bright.
+    let nearest = -wd;
+    let off = max(sqrt(max(ww - wd * wd, 0.0)), 0.03);
+    let turn0 = atan((first - nearest) / off);
+    let turn = (atan((last - nearest) / off) - turn0) / f32(STEPS);
+    let shift = fract(52.9829189 * fract(dot(in.position.xy, vec2<f32>(0.06711056, 0.00583715))));
+    let t = globals.time * 0.25;
+    var sum = 0.0;
+    for (var i = 0; i < STEPS; i++) {
+        let on = nearest + off * tan(turn0 + (f32(i) + shift) * turn);
+        let p = w + dir * on;
+        let r = max(length(p), 0.05);
+        let x = clamp((dot(p, aim) / r - edge) / (1.0 - edge), 0.0, 1.0);
+        let end = 1.0 - smoothstep(0.35, 1.0, r / long);
+        let q = (p + shine.lamp.xyz) * 0.16;
+        let mist = 0.8 + 0.2 * sin(q.x * 1.3 + t + sin(q.z * 0.9 - t * 0.7) * 1.5) * cos(q.y * 1.9 + q.z * 0.6 + t);
+        sum += x * x * (0.6 + 0.4 * x) * sqrt(r) * end * mist;
+    }
+    let much = 1.0 - exp(-sum * turn / off * shine.lamp.w);
+    // Zero alpha adds to what is behind; anything more would darken it.
+    return vec4<f32>(shine.color.rgb * much, 0.0);
+}

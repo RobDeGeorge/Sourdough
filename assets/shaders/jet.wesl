@@ -5,7 +5,7 @@ import bevy_pbr::render::mesh_view_bindings::{globals, view};
 import super::air::noise2;
 
 struct Blast {
-    from: vec4<f32>,  // the middle of the nozzle, w how hard it blows
+    mouth: vec4<f32>,  // the middle of the nozzle, w how hard it blows
     along: vec4<f32>, // which way, w how far
     size: vec4<f32>,  // how wide it leaves, how high the floor under it is, room to the side
 }
@@ -21,9 +21,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let dir = (in.world_position.xyz - eye) / max(near, 0.001);
     let aim = blast.along.xyz;
     let long = blast.along.w;
-    let power = blast.from.w;
+    let power = blast.mouth.w;
     // Where the look leaves the room again: through its side, its end, or the floor.
-    let start = in.world_position.xyz - blast.from.xyz;
+    let start = in.world_position.xyz - blast.mouth.xyz;
     let z0 = dot(start, aim);
     let dz = dot(dir, aim);
     let side = start - aim * z0;
@@ -55,7 +55,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let wide = blast.size.x * (0.95 + 0.45 * s) * (1.0 + 1.4 * exp(-up * 3.5));
         let r = length(across) / wide;
         let flow = vec2<f32>(z * 2.6 - t * 17.0, dot(across, u) * 9.0 + dot(across, v) * 6.0);
-        let torn = noise2(flow) * 0.7 + noise2(flow * 2.3 + 7.0) * 0.3;
+        let torn = 0.5 + 0.5 * (noise2(flow) * 0.7 + noise2(flow * 2.3 + 7.0) * 0.3);
         let left = 1.0 - s;
         body += exp(-2.4 * r * r) * left * sqrt(left) * mix(1.0, torn * 1.9, 0.25 + 0.65 * s);
         // Bright knots, one behind the other, when it blows hard.
@@ -64,7 +64,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     body *= step / blast.size.x;
     core *= step / blast.size.x;
-    let breath = (0.94 + 0.06 * sin(t * 41.0 + blast.from.x)) * (0.25 + 0.75 * power);
+    let breath = (0.94 + 0.06 * sin(t * 41.0 + blast.mouth.x)) * (0.25 + 0.75 * power);
     let light = (vec3<f32>(0.05, 0.24, 1.10) * body * 1.5 + vec3<f32>(0.55, 0.85, 1.25) * core * 2.6) * breath;
     // A little of what is behind goes, or by day it would only turn pale sand paler.
     return vec4<f32>(light, 0.55 * (1.0 - exp(-body * 0.8 * breath)));

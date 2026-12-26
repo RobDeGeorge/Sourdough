@@ -728,8 +728,8 @@ fn work_parts(
         }
         at.set_if_neq(to);
     }
-    // Dull when cold; alight and breathing when they work. Where, and how blue,
-    // is painted: `throat` in petrel_paint.py.
+    // Dull when cold; alight and breathing when they work, blue like the jets
+    // (jet.wesl). Where is painted: `throat` in petrel_paint.py.
     let Some((_, ship)) = ships.iter().next() else { return };
     let p = ship.craft.power;
     let glow = p * p * (1.7 + 0.15 * (time.elapsed_secs() * 23.0).sin());
@@ -737,7 +737,7 @@ fn work_parts(
         *shone = Some(glow);
         for throat in &throats {
             if let Some(mut paint) = painted.get_mut(&throat.0) {
-                paint.base.emissive = LinearRgba::rgb(4.0 * glow, 4.0 * glow, 4.0 * glow);
+                paint.base.emissive = LinearRgba::rgb(0.7 * glow, 2.6 * glow, 6.0 * glow);
             }
         }
     }
