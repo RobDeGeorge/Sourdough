@@ -22,8 +22,15 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let aim = blast.along.xyz;
     let long = blast.along.w;
     let power = blast.mouth.w;
+    // From outside it begins at the near face; from within at the eye, or the jet
+    // would vanish as one walks into it. The normal says which face this is.
+    let e = eye - blast.mouth.xyz;
+    let ez = dot(e, aim);
+    let within = ez > 0.0 && ez < long && length(e - aim * ez) < blast.size.z;
+    if within == (dot(in.world_normal, dir) < 0.0) { discard; }
+    let first = select(in.world_position.xyz, eye, within);
     // Where the look leaves the room again: through its side, its end, or the floor.
-    let start = in.world_position.xyz - blast.mouth.xyz;
+    let start = first - blast.mouth.xyz;
     let z0 = dot(start, aim);
     let dz = dot(dir, aim);
     let side = start - aim * z0;
@@ -34,8 +41,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     var far = (-b + sqrt(max(b * b - a * c, 0.0))) / a;
     if dz > 0.0001 { far = min(far, (long - z0) / dz); }
     if dz < -0.0001 { far = min(far, -z0 / dz); }
-    if dir.y < -0.0001 { far = min(far, (blast.size.y - in.world_position.y) / dir.y); }
-    if far <= 0.0 || in.world_position.y < blast.size.y { discard; }
+    if dir.y < -0.0001 { far = min(far, (blast.size.y - first.y) / dir.y); }
+    if far <= 0.0 || first.y < blast.size.y { discard; }
 
     // Any two directions across it, for the streaks.
     let u = normalize(cross(aim, select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(aim.y) > 0.7)));
@@ -51,7 +58,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let z = z0 + dz * on;
         let across = side + dside * on;
         let s = clamp(z / long, 0.0, 1.0);
-        let up = in.world_position.y + dir.y * on - blast.size.y;
+        let up = first.y + dir.y * on - blast.size.y;
         // Near the floor it has to go somewhere: outwards.
         let wide = blast.size.x * (0.95 + 0.35 * s - 0.30 * s * s) * (1.0 + 1.4 * exp(-up * 3.5));
         let r = length(across) / wide;
