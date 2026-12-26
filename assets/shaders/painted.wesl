@@ -752,12 +752,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                         // Its felt lies white in the sun.
                         c = mix(c * 1.5, vec3<f32>(0.34, 0.37, 0.22) * (1.0 + 0.2 * wool), 0.62 * smoothstep(0.15, 0.85, sunny));
                     } else {
-                        // Seen from below, the sun shines through, and the veins are dark in it.
-                        c = vec3<f32>(0.34, 0.47, 0.022) * (1.0 - 0.55 * max(rib, vein * 0.6));
+                        // Thick wool: little of the sun comes through, and the veins are dark in it.
+                        c = vec3<f32>(0.080, 0.108, 0.026) * (1.0 - 0.40 * max(rib, vein * 0.6));
                         pbr.material.diffuse_transmission = 1.0;
                     }
                 } else {
-                    shaded = c * 0.75;
+                    shaded = c * 1.15;
                     c *= 1.25;
                 }
                 pbr.material.base_color = vec4<f32>(c, 1.0);

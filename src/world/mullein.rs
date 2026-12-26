@@ -141,7 +141,7 @@ impl Mullein {
             }
             let up = across.cross(way) * -1.0;
             let up = if up.y < 0.0 { -up } else { up };
-            let wide = long * 0.205 * (0.34 + 1.35 * t).min(1.0) * (1.0 - ((t - 0.55).max(0.0) / 0.45).powf(2.2)) * if withered { 0.55 } else { 1.0 };
+            let wide = long * 0.205 * (0.34 + 1.35 * t).min(1.0) * (1.0 - ((t - 0.55).max(0.0) / 0.45).powf(2.2)) * if withered { 0.38 } else { 1.0 };
             let side_way = (across + up * twist * t).normalize_or(across);
             let mut tone = tone;
             tone[3] += 0.02 * t * t;
@@ -177,7 +177,7 @@ impl Mullein {
                 let a = Vec2::from_angle((k as f32 + 0.5 * (i % 2) as f32) * TAU / sides as f32);
                 let out = Vec3::new(a.x, 0.0, a.y);
                 let lump = if self.simple == 0 { 1.0 } else { 0.85 + 0.3 * r(900 + (i * sides + k) as u32) };
-                self.point(stem.at(high) + out * round(t) * core * lump, out, [if self.simple == 0 { 0.45 } else { 0.8 }, r(900 + (i * sides + k) as u32), if spent { DEAD } else { BUD }, stem.sway(high)], [1.0, t]);
+                self.point(stem.at(high) + out * round(t) * core * lump, out, [if self.simple == 0 { 0.60 } else { 0.8 }, r(900 + (i * sides + k) as u32), if spent { DEAD } else { BUD }, stem.sway(high)], [1.0, t]);
             }
         }
         for i in 0..steps as u32 {
@@ -252,10 +252,10 @@ impl Mullein {
                 let c = if kind == FLOWER {
                     mix([0.62, 0.27, 0.012], [0.82, 0.58, 0.035], across * (0.8 + 0.4 * own))
                 } else if kind == DEAD {
-                    mix([0.150, 0.088, 0.040], [0.300, 0.205, 0.105], own)
+                    mix([0.105, 0.076, 0.042], [0.195, 0.148, 0.084], own)
                 } else if kind == BUD {
                     // Pale woolly tips, and dark gaps between them.
-                    mix([0.075, 0.095, 0.014], [0.560, 0.560, 0.260], ((open - 0.45) * 1.6).max(0.0) * (0.55 + 0.6 * own))
+                    mix([0.135, 0.158, 0.040], [0.520, 0.530, 0.250], ((open - 0.45) * 1.6).max(0.0) * (0.55 + 0.6 * own))
                 } else if kind == STEM {
                     mix([0.130, 0.155, 0.040], [0.190, 0.225, 0.055], open)
                 } else {
@@ -265,7 +265,7 @@ impl Mullein {
                     leaf.lerp(Vec3::new(0.105, 0.150, 0.024), (1.0 - across) * 0.30)
                 };
                 // From far the shade between the leaves is lost, and has to be in the colour.
-                let c = c * [1.0, 0.92, 0.78][self.simple];
+                let c = c * [1.0, 0.86, 0.68][self.simple];
                 let shade = if kind == FLOWER { 1.0 } else { 0.42 + 0.58 * open.clamp(0.0, 1.0) };
                 (c * shade).extend(sways).to_array()
             })
