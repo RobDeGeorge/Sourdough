@@ -244,13 +244,13 @@ impl Patch {
 fn grow(
     ready: On<Add<Shaped>>,
     mut commands: Commands,
-    parts: Query<(&Mesh3d, &Shaped)>,
+    parts: Query<&Shaped>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut painted: ResMut<Assets<Painted>>,
     area: Res<CurrentArea>,
 ) {
-    let Ok((mesh, shaped)) = parts.get(ready.entity) else { return };
-    let Some(mesh) = meshes.get(&mesh.0) else { return };
+    let Ok(shaped) = parts.get(ready.entity) else { return };
+    let Some(mesh) = meshes.get(&shaped.whole) else { return };
     let (patches, beds) = grow_on(mesh, shaped);
     info!("grass: {} points in the short, {} in the long", patches.iter().filter(|p| p.0.2).map(|p| p.1.positions.len()).sum::<usize>(), patches.iter().filter(|p| !p.0.2).map(|p| p.1.positions.len()).sum::<usize>());
     let material = painted.add(Painted {
