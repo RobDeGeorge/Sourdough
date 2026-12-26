@@ -119,8 +119,8 @@ waiting for tests, most of them speed tests of the same slowdown. So:
    waits its turn first. The last line of the log must be `ALL CHECKS PASSED`; read that
    line before you say so. `TOO SLOW` above it means it cannot go live as it is.
 4. **Somebody else looks at it.** In a batch that goes branch by branch, `scripts/mt review work/one ok|no "..." --as
-   yourname`; it can be done before the batch runs, from the author's pictures, and holds as long as the branch
-   has no new commit. Tell the other agent the commit, what it should look like
+   yourname`; it can be done before the batch runs, from the author's pictures, and holds until the game in the
+   branch changes; taking in helpers or notes from `main` does not end it. Tell the other agent the commit, what it should look like
    and which photograph it follows. `scripts/mt review` lists what waits. The one who looks opens
    the sheet (live, new, what changed), the pictures of that feature and the photograph, and
    judges only what is there, not the effort: is it better than live, would the owner see a
