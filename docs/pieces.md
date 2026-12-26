@@ -1,7 +1,6 @@
 # Plan: nobody waits for the cove's Blender file any more
 
-A proposal, nothing is changed yet. Nothing starts before the trees, the roof and the inside of the
-lighthouse are live, and the owner has seen this.
+The owner said yes on 26 December, if two builds come out the same. They do. Steps 1 and 2 are done.
 
 ## What really holds us up
 
@@ -57,8 +56,8 @@ benches, fire, posts), people. `area.rs` loads one scene today; it would load a 
 
 | | what | can go first by itself? |
 |---|---|---|
-| 1 | Build the cove twice from the same base and compare. If the two differ, find out why. Give each script its own dice. **Everything rests on this, and it is not tried yet.** | the comparing, yes: it changes nothing. The dice after the lighthouse is live |
-| 2 | `scripts/mt cove`, with the built files still in git | yes, right after 1 |
+| 1 | Build the cove twice from the same base and compare: **done on 26 December.** Same surfaces, shapes, places, values, lamps and seats, with new land too, and when built on a finished file. The files are not the same byte for byte: in some twenty surfaces the triangles stand in another order in the list, which nobody can see. `scripts/look/same_cove.py` compares. Still to do: its own dice for each script | |
+| 2 | `scripts/cove`, with the built files still in git: **written and tried.** Two minutes for the whole cove, a third of a second when it is there already. The order of the scripts stands in `blender/areas/twinmoon_cove.steps` | yes |
 | 3 | Check, pictures, preview and deploy take the built files by number (with claude-6, who looks after `scripts/mt`) | no, after 2 |
 | 4 | Take `scene.glb` and `layout.json` out of git; the rule about holding the file goes, except for the base | no, when nothing waits with its own `.blend` |
 | | *What the number counts:* the base, all scripts, every file they read, and the version of Blender. Not the time and not the folder. The build runs in a copy that holds only what was counted, so a forgotten file fails at once. A list of what went in lies beside the result. | |
