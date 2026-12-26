@@ -188,6 +188,8 @@ pub(super) struct Land {
     tiles: HashMap<IVec2, Handle<Raw>>,
     folder: String,
     paint: Handle<Painted>,
+    /// Whether the sea round it all is there.
+    open_sea: bool,
     drawn: HashMap<Square, Entity>,
     solid: HashMap<Square, Entity>,
     grass: HashMap<Square, Meadow>,
@@ -303,6 +305,7 @@ fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea
         tiles: default(),
         folder,
         paint,
+        open_sea: false,
         drawn: default(),
         solid: default(),
         grass: default(),
@@ -387,6 +390,15 @@ fn draw(
 ) {
     let _watch = super::survey::watch("draw");
     let (Some(plan), Some(sea)) = (plans.get(&land.plan), sea) else { return };
+    if !land.open_sea {
+        land.open_sea = true;
+        if let Some(level) = area.def.water_level_y {
+            let mut water = open_sea(plan.size, level);
+            surf.teach(&mut water, false, Vec2::ZERO);
+            let middle = origin.here(IVec2::ZERO);
+            commands.spawn((InArea, Name::new("Open sea"), Mesh3d(meshes.add(water)), MeshMaterial3d(sea.0.clone()), Transform::from_xyz(middle.x, 0.0, middle.y), NotShadowCaster));
+        }
+    }
     let began = bevy::platform::time::Instant::now();
     let missing: Vec<Square> = land.wanted.iter().copied().filter(|s| !land.drawn.contains_key(s)).collect();
     let mut changed = false;
@@ -577,6 +589,38 @@ fn solid(points: &Points, steps: usize, wide: f32) -> Collider {
     Collider::heightfield(heights, Vec3::new(wide, 1.0, wide))
 }
 
+/// Deep sea on all sides of the land, as far as can be seen from its edge.
+fn open_sea(size: i32, level: f32) -> Mesh {
+    const CELL: i32 = 128;
+    let half = size / 2;
+    let out = (VIEW as i32 / CELL + 1) * CELL + half;
+    let many = out * 2 / CELL;
+    let place = |i: i32| i * CELL - out;
+    let (mut at, mut faces) = (vec![], Vec::<u16>::new());
+    for j in 0..=many {
+        for i in 0..=many {
+            at.push([place(i) as f32, level, -place(j) as f32]);
+        }
+    }
+    for j in 0..many {
+        for i in 0..many {
+            // The land has its own.
+            if [i, j].iter().all(|&k| (-half..half).contains(&place(k))) {
+                continue;
+            }
+            let p = |i: i32, j: i32| (j * (many + 1) + i) as u16;
+            let [a, b, c, d] = [p(i, j), p(i + 1, j), p(i + 1, j + 1), p(i, j + 1)];
+            faces.extend([a, b, c, a, c, d]);
+        }
+    }
+    let all = at.len();
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; all])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0f32, 1.0, 0.0, 1.0]; all])
+        .with_inserted_indices(Indices::U16(faces))
+}
+
 /// The sea over a patch, where there is any. It knows what `sea_mesh` in
 /// blender/make_land.py tells it: how deep it is, and how far the shore.
 fn water(points: &Points, steps: usize, wide: f32, level: f32) -> Option<Mesh> {
@@ -737,5 +781,24 @@ mod tests {
         assert_eq!(s.away(Vec3::new(33.0, 5.0, -65.0), Origin::default()), 0.0);
         assert!(Square { wide: 64, x: 0, y: 1 }.overlaps(s) && !Square { wide: 64, x: 1, y: 1 }.overlaps(s));
         assert!(s.quarters().iter().all(|q| q.overlaps(s)));
+    }
+
+    #[test]
+    fn the_open_sea_begins_where_the_land_ends() {
+        let mesh = open_sea(1024, 0.0);
+        let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+        let Some(Indices::U16(faces)) = mesh.indices() else { panic!("no faces") };
+        let mut covered = 0.0;
+        for f in faces.chunks(3) {
+            let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(at[f[k] as usize]));
+            let up = (b - a).cross(c - a);
+            assert!(up.y > 0.0, "it is seen from above");
+            covered += up.y * 0.5;
+            let middle = (a + b + c) / 3.0;
+            assert!(middle.x.abs().max(middle.z.abs()) > 512.0);
+        }
+        let out = at.iter().map(|p| p[0]).fold(0.0, f32::max);
+        assert!(out >= 512.0 + VIEW);
+        assert_eq!(covered, (2.0 * out).powi(2) - 1024.0 * 1024.0);
     }
 }
