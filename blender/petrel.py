@@ -15,6 +15,7 @@ import math
 import sys
 from pathlib import Path
 
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
@@ -442,14 +443,16 @@ for y, n in ((AFT, 1), (FORE, -1)):
 # Under the boards and out to the walls: a dark pan, or her bare outside shows in the gaps.
 hull.grid([[Vector((s * (lining(y, 0).x + 0.03), y, FLOOR + 0.001)) for s in (-1, 1)] for y in [AFT - 0.03, *inside, FORE + 0.03]], lambda i, j: (i * 0.2, j * 0.2), "Petrel_Iron", flip=True)
 # Floor boards, each its own length and gap.
-x = -0.98
+x, boards = -0.98, []
 while x < 0.95:
     wide = 0.13 + 0.035 * rng.random()
     mid = x + wide / 2
     fits = [y for y in np.linspace(AFT + 0.03, FORE - 0.04, 40) if lining(y, 0).x > abs(mid) + wide * 0.35]
     if fits:
         hull.grain = (rng.random(), rng.random())
-        hull.slab((mid, (fits[0] + fits[-1]) / 2, FLOOR + 0.004 * rng.random()), (wide - 0.008, fits[-1] - fits[0], 0.03), "Petrel_Wood", 0.006)
+        middle = Vector((mid, (fits[0] + fits[-1]) / 2, FLOOR + 0.004 * rng.random()))
+        hull.slab(middle, (wide - 0.008, fits[-1] - fits[0], 0.03), "Petrel_Wood", 0.006)
+        boards.append((middle, wide - 0.014, fits[-1] - fits[0], hull.grain))
         hull.grain = None
         for y in (fits[0] + 0.05, 1.18, fits[-1] - 0.05):
             for dx in (-0.3, 0.3):
@@ -568,6 +571,7 @@ hull.ring(cup + Vector((0, 0, 0.030)), (0, 0, 1), 0.045, 0.004, "Petrel_Brass", 
 SHELF = Vector((0, 1.885, 0.655))
 rake = Matrix.Rotation(math.radians(-34), 3, "X")
 out, high = rake @ Vector((0, -1, 0)), rake @ Vector((0, 0, 1))
+LIP = SHELF - high * 0.100 + out * 0.015      # where a lamp strip hides: panel_light
 enamel("grey")
 hull.slab(SHELF, (0.94, 0.05, 0.150), "Petrel_Bits", 0.012, rake)
 for k in range(4):
@@ -972,6 +976,88 @@ for tag, (at, r) in zip(("Speed", "Height", "Power", "Way"), faces):
     n.disc((0, -0.002, 0), (0, -1, 0), 0.009, "Petrel_Brass", 12)
     needles.append(n.make())
 
+
+# --- the light under the dash at night -----------------------------------------
+
+def panel_light():
+    """A lamp strip under the lip of the shelf. What it falls on is copied, a hair
+    nearer, in the same paint, its corners as bright as the lamp makes them; the
+    game adds that to the dark cockpit (`Dusk` in ship.rs). No lamp of the game's
+    own: that would cost something on everything around."""
+    lamps = [LIP + Vector((x, 0, 0)) for x in np.linspace(-0.40, 0.40, 7)]
+    blocks = shade._tree([hull_o])
+    amber = np.array((1.0, 0.56, 0.22))
+
+    def falls(p, n):
+        total = 0.0
+        for lamp in lamps:
+            way = lamp - p
+            d = way.length
+            facing = n.dot(way) / d
+            if facing > 0 and blocks.ray_cast(p + n * 0.004, way / d, d - 0.012)[0] is None:
+                total += facing * 0.055 / (d * d + 0.045)
+        return total / len(lamps)
+
+    bm = bmesh.new()
+    bm.from_mesh(hull_o.data)
+    names = [m.name for m in hull_o.data.materials]
+    takes = {"Petrel_Leather", "Petrel_Iron", "Petrel_Lining", "Petrel_Bits"}
+    near = lambda f: 0.60 < (c := f.calc_center_median()).y < 2.20 and abs(c.x) < 1.0 and 0.30 < c.z < 0.95
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if names[f.material_index] not in takes or not near(f)], context="FACES")
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    bm.normal_update()
+    faint = lambda f: max(falls(p, f.normal) for p in (f.calc_center_median(), *(v.co for v in f.verts))) < 0.012
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if max(e.calc_length() for e in f.edges) < 0.10 and (f.calc_area() < 6e-5 or faint(f))], context="FACES")
+    # Light needs corners to change at: long boards have them only at their ends.
+    for _ in range(8):
+        long = [e for e in bm.edges if e.calc_length() > 0.15]
+        if not long:
+            break
+        bmesh.ops.subdivide_edges(bm, edges=long, cuts=1)
+        bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
+    # The boards are boxes with a dozen corners at either end: a plain strip over each instead.
+    uv, wood = bm.loops.layers.uv.active, names.index("Petrel_Wood")
+    for middle, wide, long, grain in boards:
+        rows = [[bm.verts.new(middle + Vector((x, y, 0.015))) for x in (-wide / 2, wide / 2)] for y in np.linspace(-long / 2, long / 2, 15)]
+        for a, b in zip(rows, rows[1:]):
+            f = bm.faces.new((a[0], a[1], b[1], b[0]))
+            f.material_index = wood
+            for corner in f.loops:
+                p = corner.vert.co - middle
+                corner[uv].uv = (p.y / 1.1 + grain[0], p.x / 0.27 + grain[1])
+    bm.normal_update()
+    lit_ = {v: falls(v.co, v.normal) for v in bm.verts}
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if max(lit_[v] for v in f.verts) < 0.012], context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.verts.index_update()
+    level = np.array([lit_[v] for v in bm.verts]) / 0.30
+    print("panel light by paint:", {names[i]: sum(f.material_index == i for f in bm.faces) for i in {f.material_index for f in bm.faces}})
+    print(f"panel light: {len(bm.faces)} triangles, brightest {level.max():.2f}")
+    for v in bm.verts:
+        v.co += v.normal * 0.0012
+    me = bpy.data.meshes.new("Ship_Panel")
+    bm.to_mesh(me)
+    bm.free()
+    me.materials.clear()
+    colour = np.ones((len(me.vertices), 4), np.float32)
+    colour[:, :3] = np.minimum(level, 1.0)[:, None] * amber
+    for name in names:
+        # The same paint, and the game lights it itself.
+        dusk = mats[name].copy()
+        dusk.name = name.replace("Petrel_", "Dusk_")
+        me.materials.append(dusk)
+    layer = me.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
+    layer.data.foreach_set("color", colour.ravel())
+    me.color_attributes.active_color = layer
+    me.color_attributes.render_color_index = 0
+    o = bpy.data.objects.new("Ship_Panel", me)
+    bpy.context.scene.collection.objects.link(o)
+    o.parent = root
+    return o
+
+
+bpy.context.view_layer.update()
+panel_o = panel_light()
 
 # --- how much sky each corner sees ----------------------------------------------
 

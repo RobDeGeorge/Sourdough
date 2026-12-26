@@ -14,6 +14,7 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
 use super::boat::BOAT;
+use super::day::Now;
 use super::flight::{Craft, EDGE, FASTEST, Felt, Footing, Helm, Rest};
 use super::loose::Hands;
 use super::painted::{Kind, Painted, PaintedLight};
@@ -103,6 +104,14 @@ struct Built(Transform);
 #[derive(Component)]
 struct Throat(Handle<Painted>);
 
+/// What the lamp under her dash shines on, lit already in Blender
+/// (`panel_light` in petrel.py) and laid over the dark cockpit.
+#[derive(Component, Clone)]
+struct Dusk(Handle<StandardMaterial>, LinearRgba);
+
+/// How bright that is at night. The world outside stays the brightest thing.
+const PANEL: f32 = 0.24;
+
 /// Getting in or out. `at` runs along `WHEN`, one way or the other.
 #[derive(Resource, Default)]
 struct Aboard {
@@ -137,6 +146,7 @@ impl Plugin for ShipPlugin {
                 (
                     launch.run_if(resource_exists::<Model>),
                     (board.after(super::seats::Choosing).before(Noticing), (outlook, work_parts, report)).chain().before(CameraSystems),
+                    light_panel,
                 )
                     .run_if(in_state(AppState::Playing)),
             )
@@ -163,7 +173,7 @@ fn launch(
     space: SpatialQuery,
     player: Single<Entity, With<Player>>,
     (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
-    (meshes, looks): (Res<Assets<Mesh>>, Res<Assets<StandardMaterial>>),
+    (meshes, mut looks): (Res<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
     mut painted: ResMut<Assets<Painted>>,
 ) {
     if !assets.is_loaded_with_dependencies(&model.0) {
@@ -187,6 +197,7 @@ fn launch(
     craft.up = rest.up;
 
     let mut paints: HashMap<AssetId<GltfMaterial>, Handle<Painted>> = default();
+    let mut dusk: HashMap<AssetId<GltfMaterial>, Dusk> = default();
     for (name, handle) in &gltf.named_materials {
         // The loader keeps what the engine paints with under a name of its own.
         let index = gltf.materials.iter().position(|m| m == handle);
@@ -196,6 +207,12 @@ fn launch(
             continue;
         };
         base.fog_enabled = false;
+        if name.starts_with("Dusk_") {
+            // Its light times its colour, added to what is there.
+            let paint = StandardMaterial { unlit: true, alpha_mode: AlphaMode::Add, base_color: base.base_color, base_color_texture: base.base_color_texture, fog_enabled: false, ..default() };
+            dusk.insert(handle.id(), Dusk(looks.add(paint), base.base_color.to_linear()));
+            continue;
+        }
         let mut light = PaintedLight::new(&area, Kind::Plain);
         if &**name == "Emissive_Fresnel" {
             light.lit_at_dusk();
@@ -240,6 +257,10 @@ fn launch(
         }
         for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
             let look = part.material.as_ref().map(|m| m.id());
+            if let Some(lit) = look.and_then(|id| dusk.get(&id)) {
+                commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(lit.0.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster, lit.clone(), ChildOf(object)));
+                continue;
+            }
             let Some(paint) = look.and_then(|id| paints.get(&id)) else { continue };
             let mut piece = commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), Transform::default(), ChildOf(object)));
             if look == glow {
@@ -741,6 +762,24 @@ fn work_parts(
                 paint.base.emissive = LinearRgba::rgb(4.0 * glow, 4.0 * glow, 4.0 * glow);
             }
         }
+    }
+}
+
+/// The lamp under the dash comes on with the others; by day it is not drawn at all.
+fn light_panel(now: Option<Res<Now>>, mut lit: Query<(Ref<Dusk>, &mut Visibility)>, mut paints: ResMut<Assets<StandardMaterial>>, mut was: Local<f32>) {
+    let lamp = now.map_or(0.0, |n| n.lamps[0]);
+    let turned = (lamp - *was).abs() > 0.004 || (lamp != *was && (lamp == 0.0 || lamp == 1.0));
+    for (dusk, mut shown) in &mut lit {
+        if !turned && !dusk.is_added() {
+            continue;
+        }
+        shown.set_if_neq(if lamp > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
+        if let Some(mut paint) = paints.get_mut(&dusk.0) {
+            paint.base_color = (dusk.1 * (PANEL * lamp)).with_alpha(1.0).into();
+        }
+    }
+    if turned {
+        *was = lamp;
     }
 }
 
