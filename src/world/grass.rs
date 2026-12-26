@@ -211,7 +211,7 @@ impl Patch {
     /// A few blades at the lip of the turf, leaning out over the edge.
     fn fringe(&mut self, root: Vec3, out: Vec3, seed: u32) {
         let r = |i: u32| pseudo_rand(seed.wrapping_mul(41).wrapping_add(i));
-        for blade in 0..3 + (r(0) * 4.0) as u32 {
+        for blade in 0..2 + (r(0) * 3.0) as u32 {
             let k = 1 + blade * 8;
             let along = Vec3::new(-out.z, 0.0, out.x);
             let way = (out + along * (r(k) - 0.5) * 1.8).xz().normalize_or(LEEWARD);
@@ -252,6 +252,7 @@ fn grow(
     let Ok((mesh, shaped)) = parts.get(ready.entity) else { return };
     let Some(mesh) = meshes.get(&mesh.0) else { return };
     let (patches, beds) = grow_on(mesh, shaped);
+    info!("grass: {} points in the short, {} in the long", patches.iter().filter(|p| p.0.2).map(|p| p.1.positions.len()).sum::<usize>(), patches.iter().filter(|p| !p.0.2).map(|p| p.1.positions.len()).sum::<usize>());
     let material = painted.add(Painted {
         base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, ..default() },
         extension: PaintedLight::new(&area, Kind::Grass),
