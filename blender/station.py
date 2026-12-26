@@ -29,7 +29,9 @@ LONG, DEEP = 13.40, 9.00
 TOWER = (17.07, -15.88)
 PORCH = (14.0, -14.0)  # the old tower's middle, which the porch is measured from
 FACE = math.atan2(0.52, -0.85)  # the way the porch looks
-START_LOOKS_AT = (9.0, -9.0, 10.2)
+# Along the dock, so that walking straight on stays on it, and up far enough
+# for the whole tower to be in view on the right.
+START_LOOKS_AT = (0.36, -8.98, 10.23)
 
 HOUSE = Matrix.Translation((*CENTRE, FLOOR)) @ Matrix.Rotation(TURN, 4, "Z") @ Matrix.Translation((-LONG / 2, -DEEP / 2, 0))
 AT_TOWER = Matrix.Translation((*TOWER, 0))
