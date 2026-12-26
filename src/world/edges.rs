@@ -30,8 +30,10 @@ use crate::state::AppState;
 /// metre, so this makes twelve centimetres.
 const PIECES: usize = 4;
 /// Borders further than this from where the player starts are left as they came:
-/// the ground is drawn whole, and once more for shadows, wherever you look.
+/// nobody walks there.
 const NEAR: f32 = 46.0;
+/// Borders of paths and rock are cut as fine as those of turf only this near.
+const CLOSE: f32 = 26.0;
 /// Borders shape the ground this far to either side.
 const REACH: f32 = 0.60;
 /// Stones are gathered into patches this wide. In the browser every piece that
@@ -45,7 +47,24 @@ pub struct Shaped {
     pub lips: Vec<(Vec3, Vec3)>,
     /// The triangles from here on are the faces under the lips.
     pub faces_from: usize,
+    /// All of it in one, for whatever grows on it. What is drawn is in squares.
+    pub whole: Handle<Mesh>,
 }
+
+/// A square of the ground: drawn, and put in shadow, only when it is in view.
+#[derive(Component)]
+struct Square;
+
+/// Round where the player starts, this many squares each way, this wide. All
+/// that lies outside them is one more piece.
+const SQUARES: i32 = 3;
+const SQUARE: f32 = 16.0;
+/// Squares reach this far into each other, so that a finely cut one and a plain
+/// one leave no crack between them.
+const OVERLAP: f32 = 0.5;
+/// Squares whose middle is further off than this are drawn as the land tool
+/// made them, but for the step at the edge of the turf.
+const FINE: f32 = 27.0;
 
 pub struct EdgesPlugin;
 
@@ -58,29 +77,45 @@ impl Plugin for EdgesPlugin {
 
 fn shape(
     mut commands: Commands,
-    parts: Query<(Entity, &ChildOf, &Mesh3d), (Added<MeshMaterial3d<Painted>>, Without<Shaped>)>,
+    parts: Query<(Entity, &ChildOf, &Mesh3d, &MeshMaterial3d<Painted>, &Transform), (Added<MeshMaterial3d<Painted>>, Without<Shaped>, Without<Square>)>,
     names: Query<&Name>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut painted: ResMut<Assets<Painted>>,
     area: Res<CurrentArea>,
 ) {
-    let ground = parts.iter().find(|(_, of, _)| names.get(of.get()).is_ok_and(|n| n.as_str() == "Ground"));
-    let Some((part, _, mesh)) = ground else { return };
+    let ground = parts.iter().find(|(_, of, ..)| names.get(of.get()).is_ok_and(|n| n.as_str() == "Ground"));
+    let Some((part, node, mesh, paint, place)) = ground else { return };
     let began = bevy::platform::time::Instant::now();
     let Some(land) = meshes.get(&mesh.0).and_then(Land::read) else {
         warn!("the ground has no paint to find edges in");
-        commands.entity(part).insert(Shaped { lips: default(), faces_from: usize::MAX });
+        commands.entity(part).insert(Shaped { lips: default(), faces_from: usize::MAX, whole: mesh.0.clone() });
         return;
     };
     let before = land.points.len();
     let sea = area.def.water_level_y.unwrap_or(-1000.0);
-    let shaped = land.shaped(sea, area.layout.spawns.get(FIRST_SPAWN).map_or(Vec2::ZERO, |s| Vec3::from(s.pos).xz()));
+    let middle = area.layout.spawns.get(FIRST_SPAWN).map_or(Vec2::ZERO, |s| Vec3::from(s.pos).xz());
+    let plain = land.clone().shaped(sea, middle, false);
+    let shaped = land.shaped(sea, middle, true);
     let stones = shaped.stones();
     let (points, faces_from) = (shaped.points.len(), shaped.faces_from);
     let lips = shaped.lips.clone();
     let edge = lips.len();
-    let fine = meshes.add(shaped.mesh());
-    commands.entity(part).insert((Mesh3d(fine), Shaped { lips, faces_from }));
+    let mut many = 0;
+    let mut show = |shape: &Shape, inside: bool, seen: Option<VisibilityRange>| {
+        for square in shape.squares(middle, inside) {
+            many += 1;
+            let mut piece = commands.spawn((InArea, Square, ChildOf(node.parent()), Mesh3d(meshes.add(square)), paint.clone(), *place));
+            if let Some(seen) = &seen {
+                piece.insert(seen.clone());
+            }
+        }
+    };
+    let seen = |from, to| Some(VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(from, to) });
+    show(&shaped, false, None);
+    show(&shaped, true, seen(0.0, FINE));
+    show(&plain, true, seen(FINE, 10_000.0));
+    let whole = meshes.add(shaped.mesh());
+    commands.entity(part).remove::<Mesh3d>().insert(Shaped { lips, faces_from, whole });
 
     let material = painted.add(Painted {
         base: StandardMaterial { fog_enabled: false, ..default() },
@@ -98,7 +133,7 @@ fn shape(
             VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, 17.0) },
         ));
     }
-    info!("edges: ground {before} points, now {points}; {pebbled} in loose stones, {} pieces of lip; {} ms", edge, began.elapsed().as_millis());
+    info!("edges: ground {before} points, now {points} in {many} squares; {pebbled} in loose stones, {} pieces of lip; {} ms", edge, began.elapsed().as_millis());
 }
 
 fn hash2(p: Vec2) -> f32 {
@@ -227,6 +262,7 @@ fn measure(points: &mut [Point], tris: &[[u32; 3]]) {
     }
 }
 
+#[derive(Clone)]
 struct Land {
     points: Vec<Point>,
     tris: Vec<[u32; 3]>,
@@ -247,55 +283,74 @@ impl Land {
         Some(Self { points: points.collect(), tris: corners.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect() })
     }
 
-    /// Cut the triangles with borders in them into small ones. Those beside
-    /// them are cut to match, so there is never a gap or a loose corner.
+    /// Cut the triangles with borders in them into small ones, those beside
+    /// them into larger ones, and the rest to match, so there is never a gap or
+    /// a loose corner. Small triangles are dear: every one is shaded a little
+    /// past its own edges, and the ground is the dearest thing to shade.
     fn cut_finer(&mut self, sea: f32, middle: Vec2) {
-        let near: Vec<bool> = self.points.iter().map(|p| p.at.xz().distance(middle) < NEAR && p.at_border(sea)).collect();
-        let coarse = std::mem::take(&mut self.tris);
         let points = &mut self.points;
-        let mut along: HashMap<(u32, u32), u32> = default();
-        let pieces = PIECES as f32;
-        let fine = |t: &[u32; 3]| t.iter().any(|i| near[*i as usize]);
-        for t in coarse.iter().filter(|t| fine(t)) {
+        let near: Vec<bool> = points.iter().map(|p| p.at.xz().distance(middle) < NEAR && p.at_border(sea)).collect();
+        let wanted = |t: &[u32; 3]| {
+            if !t.iter().any(|i| near[*i as usize]) {
+                return 1;
+            }
+            let p = t.map(|i| points[i as usize]);
+            let crossed = |of: fn(&Point) -> f32| p.iter().any(|p| of(p) > 0.0) && p.iter().any(|p| of(p) <= 0.0);
+            let close = p[0].at.xz().distance(middle) < CLOSE && p.iter().any(|p| p.turf < 0.0);
+            if crossed(|p| p.turf) || close && (crossed(|p| p.path) || crossed(|p| p.rock)) { PIECES } else { PIECES / 2 }
+        };
+        let coarse = std::mem::take(&mut self.tris);
+        // Into how many each side is cut: what the more demanding side of it wants.
+        let mut along: HashMap<(u32, u32), (u32, usize)> = default();
+        for t in &coarse {
+            let many = wanted(t);
             for k in 0..3 {
-                let (a, b) = (t[k].min(t[(k + 1) % 3]), t[k].max(t[(k + 1) % 3]));
-                along.entry((a, b)).or_insert_with(|| {
-                    let first = points.len() as u32;
-                    let (from, to) = (points[a as usize], points[b as usize]);
-                    points.extend((1..PIECES).map(|i| from.between(to, i as f32 / pieces)));
-                    first
-                });
+                let (a, b) = (t[k], t[(k + 1) % 3]);
+                let side = along.entry((a.min(b), a.max(b))).or_insert((0, 1));
+                side.1 = side.1.max(many);
             }
         }
-        // The `i`th of the way from one corner to another, if that side was cut.
+        for ((a, b), (first, many)) in along.iter_mut() {
+            *first = points.len() as u32;
+            let (from, to) = (points[*a as usize], points[*b as usize]);
+            points.extend((1..*many).map(|i| from.between(to, i as f32 / *many as f32)));
+        }
+        let pieces = |a: u32, b: u32| along[&(a.min(b), a.max(b))].1;
+        // The `i`th of the way from one corner to another.
         let on_side = |a: u32, b: u32, i: usize| {
-            along.get(&(a.min(b), a.max(b))).map(|first| first + if a < b { i - 1 } else { PIECES - 1 - i } as u32)
+            let (first, many) = along[&(a.min(b), a.max(b))];
+            first + if a < b { i - 1 } else { many - 1 - i } as u32
         };
         for t in &coarse {
             let [a, b, c] = *t;
             let corners = t.map(|i| points[i as usize]);
-            if fine(t) {
+            let many = pieces(a, b);
+            if many == 1 && pieces(b, c) == 1 && pieces(c, a) == 1 {
+                self.tris.push(*t);
+                continue;
+            }
+            if many == pieces(b, c) && many == pieces(c, a) {
                 let mut grid = [[0u32; PIECES + 1]; PIECES + 1];
-                for i in 0..=PIECES {
-                    for j in 0..=PIECES - i {
+                for i in 0..=many {
+                    for j in 0..=many - i {
                         grid[i][j] = match (i, j) {
                             (0, 0) => a,
-                            (PIECES, 0) => b,
-                            (0, PIECES) => c,
-                            (i, 0) => on_side(a, b, i).unwrap(),
-                            (0, j) => on_side(a, c, j).unwrap(),
-                            (i, j) if i + j == PIECES => on_side(b, c, j).unwrap(),
+                            (i, 0) if i == many => b,
+                            (0, j) if j == many => c,
+                            (i, 0) => on_side(a, b, i),
+                            (0, j) => on_side(a, c, j),
+                            (i, j) if i + j == many => on_side(b, c, j),
                             (i, j) => {
-                                points.push(Point::blend(corners, [(PIECES - i - j) as f32 / pieces, i as f32 / pieces, j as f32 / pieces]));
+                                points.push(Point::blend(corners, [many - i - j, i, j].map(|w| w as f32 / many as f32)));
                                 points.len() as u32 - 1
                             }
                         };
                     }
                 }
-                for i in 0..PIECES {
-                    for j in 0..PIECES - i {
+                for i in 0..many {
+                    for j in 0..many - i {
                         self.tris.push([grid[i][j], grid[i + 1][j], grid[i][j + 1]]);
-                        if i + j + 1 < PIECES {
+                        if i + j + 1 < many {
                             self.tris.push([grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]]);
                         }
                     }
@@ -305,11 +360,7 @@ impl Land {
             let mut rim = Vec::new();
             for (from, to) in [(a, b), (b, c), (c, a)] {
                 rim.push(from);
-                rim.extend((1..PIECES).filter_map(|i| on_side(from, to, i)));
-            }
-            if rim.len() == 3 {
-                self.tris.push(*t);
-                continue;
+                rim.extend((1..pieces(from, to)).map(|i| on_side(from, to, i)));
             }
             points.push(Point::blend(corners, [1.0 / 3.0; 3]));
             let middle = points.len() as u32 - 1;
@@ -317,10 +368,12 @@ impl Land {
         }
     }
 
-    fn shaped(mut self, sea: f32, middle: Vec2) -> Shape {
+    fn shaped(mut self, sea: f32, middle: Vec2, fine: bool) -> Shape {
         measure(&mut self.points, &self.tris);
-        self.cut_finer(sea, middle);
-        measure(&mut self.points, &self.tris);
+        if fine {
+            self.cut_finer(sea, middle);
+            measure(&mut self.points, &self.tris);
+        }
         let Self { mut points, tris } = self;
 
         // Part the turf from the rest, exactly along its border.
@@ -568,10 +621,48 @@ impl Shape {
         heaps
     }
 
+    /// The ground in squares, each with its own points; or what is outside them.
+    fn squares(&self, middle: Vec2, inside: bool) -> Vec<Mesh> {
+        let mut squares: HashMap<(i32, i32), (Shape, HashMap<u32, u32>)> = default();
+        for t in &self.tris {
+            let heart = t.iter().map(|i| self.points[*i as usize].at.xz()).sum::<Vec2>() / 3.0 - middle;
+            let (from, to) = ((heart - OVERLAP) / SQUARE, (heart + OVERLAP) / SQUARE);
+            let mut keys = Vec::new();
+            for x in from.x.floor() as i32..=to.x.floor() as i32 {
+                for z in from.y.floor() as i32..=to.y.floor() as i32 {
+                    let within = (-SQUARES..SQUARES).contains(&x) && (-SQUARES..SQUARES).contains(&z);
+                    let key = if inside { (x, z) } else { (0, 0) };
+                    if within == inside && !keys.contains(&key) {
+                        keys.push(key);
+                    }
+                }
+            }
+            for key in keys {
+                let (square, known) = squares.entry(key).or_default();
+                let tri = t.map(|i| {
+                    *known.entry(i).or_insert_with(|| {
+                        square.points.push(self.points[i as usize]);
+                        square.points.len() as u32 - 1
+                    })
+                });
+                square.tris.push(tri);
+            }
+        }
+        squares
+            .into_values()
+            .map(|(square, _)| {
+                let mut mesh = square.mesh();
+                mesh.asset_usage = RenderAssetUsages::RENDER_WORLD;
+                mesh
+            })
+            .collect()
+    }
+
+    /// In one piece, for the plants to be sown on. It is never drawn.
     fn mesh(self) -> Mesh {
         let of = |get: fn(&Point) -> [f32; 2]| self.points.iter().map(get).collect::<Vec<_>>();
         let paint: Vec<[f32; 4]> = self.points.iter().map(|p| p.paint.to_array()).collect();
-        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::MAIN_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, of(|p| [p.turf, p.path]))
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, of(|p| [p.rock, p.earth]))
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.points.iter().map(|p| p.at.to_array()).collect::<Vec<_>>())
@@ -656,7 +747,7 @@ mod tests {
     fn edges_have_height_and_no_gaps() {
         let coarse = slope();
         let area: f32 = 20.0 * 20.0;
-        let shape = coarse.shaped(-100.0, Vec2::splat(10.0));
+        let shape = coarse.shaped(-100.0, Vec2::splat(10.0), true);
         assert!(shape.lips.len() > 100, "{} lips", shape.lips.len());
         assert!(shape.points.iter().all(|p| p.at.is_finite() && (p.up.length() - 1.0).abs() < 0.01));
         // Every side of a triangle has a neighbour, but for the outside of the
