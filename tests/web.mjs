@@ -189,8 +189,6 @@ try {
   const flew = Math.hypot(flown.pos[0] - up.pos[0], flown.pos[2] - up.pos[2]);
   check('W flies ahead', flown.mode === 'Ship' && flew > 15, `${flew.toFixed(1)} m`);
   check('speed and height are shown', /km\/h/.test(await run(`document.getElementById('ship-gauges').textContent`)), await run(`document.getElementById('ship-gauges').textContent`));
-  await run(`import('./mindtide.js').then((g) => g.mindtide_send('{"type":"ship_home"}'))`);
-  await sleep(700);
 
   await run(`import('./mindtide.js').then((g) => g.mindtide_send('{"type":"return_to_spawn"}'))`);
   const left = Date.now();
