@@ -158,7 +158,8 @@ t_webtest() {
   PORT=$TEST_PORT MINDTIDE_DIR=$PWD MINDTIDE_NOTES=$PWD/target/notes python3 "$SERVER" >"$SHOTS/web/server.log" 2>&1 &
   local server=$!
   trap "kill $server 2>/dev/null || true" EXIT
-  node tests/web.mjs "http://127.0.0.1:$TEST_PORT/" "$SHOTS/web"
+  # It measures speed, so nobody's Blender or browser build beside it.
+  flock -o "$BUILDING" node tests/web.mjs "http://127.0.0.1:$TEST_PORT/" "$SHOTS/web"
 }
 
 t_check() {
