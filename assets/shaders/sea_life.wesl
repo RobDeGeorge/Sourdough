@@ -71,14 +71,14 @@ fn light_net(at: vec2<f32>, under: f32) -> f32 {
     let bent = air.moon.xz / 1.333;
     let p = at + bent / sqrt(max(1.0 - dot(bent, bent), 0.1)) * under;
     let t = globals.time;
-    let w = p * 1.9 + vec2<f32>(noise2(p * 0.9 + t * 0.34), noise2(p * 0.9 - t * 0.29 + 9.0)) * 0.9;
+    let w = p * 1.9 + vec2<f32>(noise2(p * 0.9 + t * 0.34), noise2(p * 0.9 - t * 0.29 + 9.0)) * 0.5; // more, and it combs the net into ferns
     // Out of focus right under the surface and again far down.
     let wide = 0.34 + 0.26 * (1.0 - smoothstep(0.0, 0.5, under)) + 0.30 * smoothstep(1.2, 4.0, under);
     let net = pow(1.0 - smoothstep(0.0, wide, walls2(w * 0.8 + t * 0.10)), 2.0) + pow(1.0 - smoothstep(0.0, wide * 1.2, walls2(w * 1.1 - t * 0.13)), 2.0) * 0.5;
-    let some = smoothstep(0.0, 0.25, under) * (1.0 - smoothstep(1.5, 4.5, under)) * smoothstep(0.04, 0.35, air.moon.y);
+    let some = smoothstep(0.02, 0.55, under) * (1.0 - smoothstep(2.0, 4.5, under)) * smoothstep(0.04, 0.35, air.moon.y);
     // What the net comes to on the whole, measured: it moves light, and makes none.
     let mean = wide * (1.50 - 0.47 * wide);
-    return max(1.0 + some * 1.15 * (net - mean), 0.0);
+    return max(1.0 + some * 1.5 * (net - mean), 0.0);
 }
 
 struct Thing {
