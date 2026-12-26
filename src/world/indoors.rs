@@ -1,10 +1,13 @@
 //! Being in a house: which room a place is in, and how light it is there.
 //! `air.wesl` and `painted.wesl` ask the same questions the same way.
 
+use bevy::camera::primitives::Aabb;
 use bevy::prelude::*;
 
 use super::day::Now;
 use crate::area::{CurrentArea, HouseDef};
+use crate::player::PlayerCamera;
+use crate::state::AppState;
 
 /// Matches `rooms` in assets/shaders/air.wesl.
 pub const MAX_ROOMS: usize = 6;
@@ -12,6 +15,70 @@ pub const MAX_ROOMS: usize = 6;
 const BOUNCE: f32 = 0.17;
 /// How much of the sky's light comes back off the walls of a room.
 const FROM_WINDOWS: f32 = 0.10;
+
+/// Stands inside one room. From far off the walls hide it, so it is not drawn.
+#[derive(Component)]
+pub struct Furnishing;
+
+/// How near the middle of the house it is drawn from. Its far corner is 8 m
+/// off, and at 16 m a window shows no more than its light.
+const SEEN_WITHIN: f32 = 24.0;
+
+pub struct IndoorsPlugin;
+
+impl Plugin for IndoorsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (find_furniture.before(super::merge::merge).run_if(resource_changed::<State<AppState>>), show_furniture).run_if(in_state(AppState::Playing)),
+        );
+    }
+}
+
+fn find_furniture(
+    mut commands: Commands,
+    area: Res<CurrentArea>,
+    names: Query<&Name>,
+    things: Query<(Entity, &ChildOf, &Aabb, &GlobalTransform), With<Mesh3d>>,
+) {
+    if area.def.house.is_none() {
+        return;
+    }
+    let mut found = 0;
+    for (thing, object, bounds, at) in &things {
+        // A cup may be carried out of the door.
+        if names.get(object.parent()).is_ok_and(|n| super::merge::moves(&area, n.as_str())) {
+            continue;
+        }
+        let (middle, half) = (Vec3::from(bounds.center), Vec3::from(bounds.half_extents));
+        let room = |x: f32, y: f32, z: f32| area.room_at(at.transform_point(middle + half * Vec3::new(x, y, z)));
+        let first = room(-1.0, -1.0, -1.0);
+        // Every corner in the same room: the walls themselves reach out of it.
+        let all = [-1.0, 1.0].iter().all(|x| [-1.0, 1.0].iter().all(|y| [-1.0, 1.0].iter().all(|z| room(*x, *y, *z) == first)));
+        if first.is_some() && all {
+            commands.entity(thing).insert(Furnishing);
+            found += 1;
+        }
+    }
+    info!("{found} things stand in the house");
+}
+
+fn show_furniture(
+    area: Res<CurrentArea>,
+    eye: Query<&Transform, With<PlayerCamera>>,
+    mut things: Query<&mut Visibility, With<Furnishing>>,
+    mut was: Local<Option<bool>>,
+    fresh: Query<(), Added<Furnishing>>,
+) {
+    let (Some(house), Ok(eye)) = (&area.def.house, eye.single()) else { return };
+    let near = Vec2::from(house.middle).distance(eye.translation.xz()) < SEEN_WITHIN;
+    if was.replace(near) == Some(near) && fresh.is_empty() {
+        return;
+    }
+    for mut seen in &mut things {
+        seen.set_if_neq(if near { Visibility::Inherited } else { Visibility::Hidden });
+    }
+}
 
 impl HouseDef {
     /// Metres east and north of the south-west corner, as the plan has them.

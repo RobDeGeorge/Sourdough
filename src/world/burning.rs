@@ -14,7 +14,7 @@ use crate::player::PlayerCamera;
 use crate::state::AppState;
 
 /// Names of loose things made of wood.
-const WOOD: [&str; 4] = ["stick_", "Prop_crate", "Prop_bucket", "driftwood"];
+const WOOD: [&str; 5] = ["stick_", "Prop_crate", "Prop_bucket", "Prop_stool", "driftwood"];
 /// How near the heart of the fire counts as in it.
 const IN_IT: f32 = 0.62;
 /// Out of sight, before the tide brings it back.

@@ -204,7 +204,7 @@ the world looks wrong: look at `target/shots/`.
 - Export rounds the numbers in `scene.glb` (`blender/lib/slim.py`), and `scripts/mt` puts a `.gz` beside big files for the server to send.
 - The page asks again for files the server fails to send: `window.fetch` in `web/index.html`.
 - Sounds were shaped by comparing pictures of them with real recordings. Nobody has judged them by ear yet.
-- 16 lamps to an area: `MAX_LAMPS` in `air.rs`.
+- 24 lamps to an area: `MAX_LAMPS` in `air.rs`.
 - x runs north, z runs east, y is height: the sun comes up at +z and the sea is at -z. A view in `tests/views/` can say `"stand": [x, z]` to be put on the ground there.
 - A loose thing's `home` is where it first came to lie, not where Blender hung it: `settle` in `loose.rs`. A leg in `tests/routes/` can `ask` what the console asks, and check what the game `says`.
 - Changed where you can walk? Add or update a leg in `tests/routes/`.
@@ -214,6 +214,9 @@ the world looks wrong: look at `target/shots/`.
   overwrite the master.
 - Ground, sea and plants come from `blender/land/<id>.py`: `docs/land.md`. `scripts/mt land <id>` replaces them, so never sculpt `Ground` by hand.
 - After changing anything built in Blender, run `blender/props.py` on the area: it redoes wood grain and baked shade.
+  In the cove run `blender/furnish.py` after it, or the house stands empty; `scripts/look/rebuild.sh` does all of it in order.
+- The lighthouse and the shell of the house come from `blender/station.py`, what is in the house from `blender/furnish.py`;
+  the design is in `docs/house/`. Which room a place is in: `src/world/indoors.rs`, and `room_of` in air.wesl.
 - Build new things from photographs in `reference/`, by our own hand: `docs/art.md`, `docs/things.md`. No more downloaded models.
 
 Known blemishes are in `docs/blemishes.md`.

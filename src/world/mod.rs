@@ -40,7 +40,7 @@ pub struct WorldPlugin;
 
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Drips>().add_message::<Spray>().add_message::<Splash>().add_message::<Stir>().add_plugins(day::DayPlugin).add_plugins((
+        app.init_resource::<Drips>().add_message::<Spray>().add_message::<Splash>().add_message::<Stir>().add_plugins((day::DayPlugin, indoors::IndoorsPlugin)).add_plugins((
             beam::BeamPlugin,
             fire::FirePlugin,
             footprints::FootprintsPlugin,

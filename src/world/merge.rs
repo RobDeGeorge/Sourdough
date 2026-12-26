@@ -9,6 +9,7 @@ use bevy::light::NotShadowCaster;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
+use super::indoors::Furnishing;
 use super::painted::Painted;
 use crate::area::{CurrentArea, InArea, SolidDef};
 use crate::state::AppState;
@@ -34,20 +35,21 @@ impl Plugin for MergePlugin {
 }
 
 /// Same material, same square, same vertex data, same lights to shade it.
-type Group = (AssetId<Painted>, IVec2, Vec<String>, Vec<usize>, bool);
+/// And in the house or not, which is drawn only from near by: `indoors.rs`.
+type Group = (AssetId<Painted>, IVec2, Vec<String>, Vec<usize>, bool, bool);
 
-fn merge(
+pub fn merge(
     mut commands: Commands,
     area: Res<CurrentArea>,
     shown: Query<
-        (Entity, &ChildOf, &Mesh3d, &MeshMaterial3d<Painted>, &GlobalTransform, Option<&RenderLayers>, Has<NotShadowCaster>),
+        (Entity, &ChildOf, &Mesh3d, &MeshMaterial3d<Painted>, &GlobalTransform, Option<&RenderLayers>, Has<NotShadowCaster>, Has<Furnishing>),
     >,
     names: Query<&Name>,
     painted: Res<Assets<Painted>>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     let mut groups: HashMap<Group, (Mesh, Handle<Painted>, Vec<Entity>)> = default();
-    for (part, object, mesh, paint, at, layers, unshaded) in &shown {
+    for (part, object, mesh, paint, at, layers, unshaded, indoors) in &shown {
         let Ok(name) = names.get(object.parent()).map(|n| n.as_str()) else { continue };
         if moves(&area, name) {
             continue;
@@ -68,7 +70,7 @@ fn merge(
         }
         let shape = source.attributes().map(|(a, v)| format!("{}{:?}", a.name, std::mem::discriminant(v))).collect();
         let square = (at.translation.xz() / SQUARE).floor().as_ivec2();
-        let key = (paint.0.id(), square, shape, layers.unwrap_or(&default()).iter().collect(), unshaded);
+        let key = (paint.0.id(), square, shape, layers.unwrap_or(&default()).iter().collect(), unshaded, indoors);
         let moved = source.clone().transformed_by(at);
         match groups.get_mut(&key) {
             Some((whole, _, from)) => {
@@ -82,7 +84,7 @@ fn merge(
         }
     }
     let (mut before, mut after) = (0, 0);
-    for ((_, _, _, layers, unshaded), (whole, paint, from)) in groups {
+    for ((_, _, _, layers, unshaded, indoors), (whole, paint, from)) in groups {
         if from.len() < 2 {
             continue;
         }
@@ -95,12 +97,15 @@ fn merge(
         if unshaded {
             group.insert(NotShadowCaster);
         }
+        if indoors {
+            group.insert(Furnishing);
+        }
     }
     info!("{before} fixed things drawn as {after}");
 }
 
 /// Swings, floats, rolls, breathes, or is held.
-fn moves(area: &CurrentArea, name: &str) -> bool {
+pub fn moves(area: &CurrentArea, name: &str) -> bool {
     matches!(area.layout.solids.get(name), Some(SolidDef::Loose { .. } | SolidDef::Boat))
         || area.layout.hangs.iter().any(|h| h == name)
         || ["Oar", "Boat", "Mara"].iter().any(|n| name.starts_with(n))

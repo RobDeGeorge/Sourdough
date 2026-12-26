@@ -1,2 +1,11 @@
 cd "$(dirname "$(readlink -f "$0")")/../.."; mkdir -p target/night
-for a in ${@:-twinmoon_cove}; do scripts/mt land $a 2>&1 | grep -E 'PROBLEM|Error|rror:'; blender --background blender/areas/$a.blend --python blender/props.py 2>&1 | grep -E 'PROBLEM|Error|line|copper'; scripts/mt export $a; done
+b() { flock /home/kora/mindtide-board/.building blender --background "blender/areas/$1.blend" --python-exit-code 1 --python "blender/$2.py" 2>&1 | grep -E 'PROBLEM|Error|rror:|copper|created|FURNITURE|^exported'; }
+for a in ${@:-twinmoon_cove}; do
+  # The cove's lighthouse and house go up on the new land; the furniture comes
+  # last, since props.py clears away everything called Prop_ or Seat_.
+  b $a make_land
+  [ $a != twinmoon_cove ] || b $a station
+  b $a props
+  [ $a != twinmoon_cove ] || b $a furnish
+  b $a export_area
+done
