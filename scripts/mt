@@ -486,5 +486,7 @@ esac
 case "${1:-}" in
   export|land|photo|new-area|test|walk|web|webtest|speed|spare|check|check-here|review|preview|deploy|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
   run) cargo run ;;
-  *) usage ;;
+  ""|help|-h|--help) usage ;;
+  # Said as a failure: a script that asked for something this copy lacks must not go on.
+  *) { echo "unknown command: $1"; usage; } >&2; exit 1 ;;
 esac
