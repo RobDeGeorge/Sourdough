@@ -58,7 +58,8 @@ fn vertex(raw: Vertex) -> VertexOutput {
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let dir = normalize(in.world_position.xyz - view.world_position.xyz);
-    if dir.y <= 0.0 { discard; }
+    // The second: the eye is under water, `eye_under` in air.wesl.
+    if dir.y <= 0.0 || view.mip_bias > 0.0 { discard; }
     // Fades to nothing exactly at the edge of the card.
     let r = dot(in.uv, in.uv);
     let spot = exp(-3.4 * r) * smoothstep(1.0, 0.6, r);

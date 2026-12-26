@@ -227,6 +227,14 @@ fn take_photos(
     }
 }
 
+/// Flying stays above the sea. A view from under it is held there, tick after tick.
+fn hold_under(photos: Res<Photos>, player: Single<&mut Motion>) {
+    let step = photos.frame.saturating_sub(1);
+    if let Some(view) = photos.views.get(step / PHOTO_FRAMES).filter(|v| step % PHOTO_FRAMES > 0 && v.stand.is_none() && v.pos[1] < 0.5) {
+        *player.into_inner() = Motion::standing_at(Vec3::from(view.pos) - Vec3::Y * crate::player::EYE_HEIGHT);
+    }
+}
+
 const ARRIVED: f32 = 0.45;
 const TIME_LIMIT: f32 = 9.0;
 const SETTLE_FRAMES: u32 = 45;
@@ -249,6 +257,7 @@ impl Plugin for AutotestPlugin {
                 Update,
                 (
                     take_photos.run_if(in_state(AppState::Playing)),
+                    hold_under.before(crate::player::CameraSystems).run_if(in_state(AppState::Playing)),
                     give_up.run_if(not(in_state(AppState::Playing))),
                 ),
             );
