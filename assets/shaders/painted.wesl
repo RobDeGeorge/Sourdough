@@ -1016,7 +1016,30 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let steep = sqrt(max(1.0 - up.y * up.y, 0.0));
         let v = dot(p.xz, fall) * abs(up.y) - p.y * steep;
         let u = dot(p.xz, vec2<f32>(-fall.y, fall.x));
-        if up.y > 0.4 {
+        var laid = vec2<f32>(-1.0);
+        @if(VERTEX_UVS_A) {
+            if in.uv.x > 29.0 { laid = vec2<f32>(in.uv.x - 30.0, in.uv.y); }
+        }
+        if laid.x >= 0.0 {
+            // Real slates: `lay_slates` in blender/station.py.
+            let own = laid.x;
+            let rim = step(0.7, laid.y);
+            let split = noise2(vec2<f32>(u * 9.0 + own * 40.0, v * 55.0)) * 0.6 + noise2(vec2<f32>(u * 60.0, v * 21.0 + own * 9.0)) * 0.4;
+            var c = mix(vec3<f32>(0.092, 0.100, 0.118), vec3<f32>(0.158, 0.140, 0.148), hash2(vec2<f32>(own * 91.0, 3.0))) * (0.68 + 0.66 * fract(own * 7.0));
+            c *= 1.0 + split * 0.28 * near;
+            let blot = smoothstep(0.30, 0.55, noise2(vec2<f32>(u, v) * 13.0) * 0.8 + noise2(vec2<f32>(u, v) * 37.0) * 0.5 + own * 0.25 - 0.22);
+            c = mix(c, mix(vec3<f32>(0.255, 0.250, 0.200), vec3<f32>(0.30, 0.20, 0.07), step(0.88, own)), blot * 0.45 * (1.0 - rim));
+            // Damp and dust gather where the next one lies on it, and moss with them.
+            let shade = exp(-max(laid.y, 0.0) / 0.014) * (1.0 - rim);
+            let moss = smoothstep(0.20, 0.65, noise2(vec2<f32>(u, v) * 1.7 + 3.0) + noise2(vec2<f32>(u, v) * 29.0) * 0.4 + shade * 0.35);
+            c = mix(c, vec3<f32>(0.045, 0.062, 0.024), moss * 0.60 * max(shade, 0.18) * (1.0 - rim));
+            c *= 1.0 - shade * 0.60;
+            c *= 1.0 - rim * 0.25;
+            pbr.material.base_color = vec4<f32>(frosted(c, p, up, 0.5 * (1.0 - rim)), 1.0);
+            pbr.material.perceptual_roughness = 0.58 + 0.25 * fract(own * 5.0);
+            pbr.material.reflectance = vec3<f32>(0.35);
+            pbr.N = bumped(pbr.N, p, near * split * 0.0014 * (1.0 - rim));
+        } else if up.y > 0.4 {
             let high = 0.19;
             // No slater's line is dead straight, and old slates slip.
             let s0 = v / high + noise2(vec2<f32>(u * 0.7, v * 0.5)) * 0.10;

@@ -100,74 +100,93 @@ def sea_mesh(name, land, keep=None):
 
 
 def woods_mesh(name, spots, seed=3):
-    """Far trees: a leaning trunk and a ragged crown each, seen through haze."""
-    bm = bmesh.new()
-    bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.0)
-    ball = np.array([v.co for v in bm.verts])
-    faces = np.array([[v.index for v in f.verts] for f in bm.faces])
-    bm.free()
-    P, F, C, total = [], [], [], 0
-    dark, light = np.array((0.026, 0.050, 0.036)), np.array((0.135, 0.165, 0.066))
+    """Far trees, after the ones close by: every one with its own bends, forks and
+    broken shelves. Needles are drawn by painted.wesl, as on `pine` in lib/scenery.py."""
+    P, F, C, U, N, total = [], [], [], [], [], 0
+    dark, light = np.array((0.022, 0.044, 0.026)), np.array((0.105, 0.140, 0.046))
     bark = np.array((0.105, 0.070, 0.052))
     rng = np.random.default_rng(seed)
 
-    def limb(a, b, wide, narrow, sides=3):
-        """A tapering stick from a to b."""
+    def limb(line, wide, sides):
+        """A crooked stick through the points of `line`, thinner towards its end."""
         nonlocal total
-        ring = np.array([(np.cos(t), np.sin(t), 0) for t in np.linspace(0, 2 * np.pi, sides, endpoint=False)])
-        P.extend([a + ring * wide, b + ring * narrow])
-        C.append(np.tile(bark, (2 * sides, 1)))
-        F.append(np.array([t for k in range(sides) for t in ((k, (k + 1) % sides, (k + 1) % sides + sides), (k, (k + 1) % sides + sides, k + sides))]) + total)
-        total += 2 * sides
+        t = np.linspace(0, 2 * np.pi, sides, endpoint=False)
+        ring = np.stack([np.cos(t), np.sin(t), 0 * t], -1)
+        for k, (at, w) in enumerate(zip(line, wide)):
+            P.append(at + ring * w)
+            N.append(ring + (0, 0, 0.1))
+            C.append(np.tile(bark * rng.uniform(0.8, 1.2), (sides, 1)))
+            U.append(np.zeros((sides, 2)))
+            if k:
+                a = np.arange(sides) + total - sides
+                b = np.roll(a, -1)
+                F.append(np.concatenate([np.stack([a, b, b + sides], -1), np.stack([a, b + sides, a + sides], -1)]))
+            total += sides
+
+    def shoots(at, r, n, sun, tint):
+        """A cloud of needles round `at`: n twigs."""
+        nonlocal total
+        u, h = rng.uniform(0, 2 * np.pi, n), rng.uniform(-0.4, 1.0, n)
+        flat = np.sqrt(1 - h * h)
+        d = np.stack([flat * np.cos(u), flat * np.sin(u), h], -1)
+        root = at + d * (r, r, r * 0.45) * rng.uniform(0.05, 0.75, (n, 1))
+        way = d * (0.95, 0.95, 0.5) + (0.15, 0.0, 0.45) + rng.normal(0, 0.22, (n, 3))
+        way *= (r * rng.uniform(0.60, 0.95, n) / np.linalg.norm(way, axis=1))[:, None]
+        side = np.cross(way, rng.normal(size=(n, 3)))
+        side *= (np.linalg.norm(way, axis=1) * 0.5 / np.maximum(np.linalg.norm(side, axis=1), 1e-6))[:, None]
+        P.append(np.stack([root - side, root + side, root + side + way, root - side + way], 1).reshape(-1, 3))
+        tone = (dark + (light - dark) * np.clip(sun + h[:, None] * 0.35 + rng.uniform(-0.14, 0.18, (n, 1)), 0, 1)) * tint
+        C.append(np.repeat(tone, 4, 0))
+        out = d + (0, 0, 0.55)
+        N.append(np.repeat(out / np.linalg.norm(out, axis=1, keepdims=True), 4, 0))
+        own = 20.0 + 4.0 * rng.integers(0, 12, n)
+        U.append(np.stack([np.stack([own - 1, own + 1, own + 1, own - 1], 1), np.tile((1.0, 1.0, 0.0, 0.0), (n, 1))], -1).reshape(-1, 2))
+        k = np.arange(n)[:, None] * 4 + total
+        F.append(np.concatenate([k + (0, 1, 2), k + (0, 2, 3)]))
+        total += 4 * n
 
     for x, y, z, tall, luck in spots:
-        # The same shore pines as close by: a crooked trunk under broken shelves
-        # of needles. Fewer strokes the further off they stand.
-        near = np.hypot(x, y) < 100
-        lean = np.array([0.08 + 0.20 * luck, rng.uniform(-0.08, 0.08), 0.0]) * tall
-        root = np.array([x, y, z - 0.5])
-        knee = np.array([x, y, z + tall * 0.42]) + lean * 0.35 + rng.uniform(-0.05, 0.05, 3) * tall
-        top = np.array([x, y, z + tall * 0.88]) + lean
-        w = tall * 0.030
-        limb(root, knee, w * 1.4, w, 5 if near else 3)
-        limb(knee, top, w, w * 0.4, 5 if near else 3)
-        shelves = 9 if near else 6
+        # Fewer strokes the further off they stand.
+        far = np.hypot(x, y)
+        near = far < 100
+        tall = tall * rng.uniform(0.62, 1.22)
+        habit = rng.uniform()  # low: spreading and bare below; high: bushy from the ground up
+        bend = np.array([rng.uniform(0.02, 0.34), rng.uniform(-0.16, 0.16)]) * tall
+        kink = tall * (0.045 if near else 0.03)
+        joints = 6 if near else 4
+        t = np.linspace(0, 1, joints)
+        line = np.stack([x + bend[0] * t ** 1.4, y + bend[1] * t ** 1.4, z - 0.5 + (tall * 0.9 + 0.5) * t], -1)
+        line[1:, :2] += np.cumsum(rng.normal(0, kink, (joints - 1, 2)), 0) * 0.7
+        w = tall * rng.uniform(0.018, 0.032)
+        limb(line, w * (1.35 - 1.05 * t), 5 if near else 3)
+        on = lambda k: np.array([np.interp(k, t, line[:, i]) for i in range(3)])
+        first = 0.62 - 0.40 * habit + rng.uniform(-0.05, 0.05)
+        shelves = int(rng.integers(8, 13)) if near else int(rng.integers(5, 8))
+        tint = 1 + np.array((0.16, 0.03, -0.25)) * rng.uniform(-1, 1)
+        turn = luck * 6
         for i in range(shelves):
             up = i / (shelves - 1)
-            t = i * 2.4 + luck * 6
-            reach = tall * (0.34 - 0.24 * up) * rng.uniform(0.7, 1.2)
-            stem = knee + (top - knee) * (0.25 + 0.75 * up)
-            at = stem + np.array([np.cos(t) * reach + 0.05 * tall, np.sin(t) * reach, tall * rng.uniform(0.0, 0.07)])
+            turn += 2.4 + rng.uniform(-0.7, 0.7)
+            reach = tall * (0.36 - 0.28 * up ** 1.5) * rng.uniform(0.45, 1.25) * (1.15 - 0.4 * habit)
+            stem = on(first + (1 - first) * up)
+            at = stem + np.array([np.cos(turn) * reach + 0.06 * tall, np.sin(turn) * reach, tall * rng.uniform(-0.03, 0.09)])
             if near and i < shelves - 1:
-                limb(stem - (0, 0, 0.05 * tall), at, w * 0.45, w * 0.2)
-            r = tall * rng.uniform(0.11, 0.17) * (1.05 - 0.25 * up)
-            sun = 0.12 + 0.42 * up + (luck - 0.5) * 0.15
-            P.append(at + ball * (r, r, r * 0.42) * rng.uniform(0.55, 1.05, (12, 1)))
-            C.append(dark + (light - dark) * np.clip(sun + ball[:, 2:] * 0.25, 0, 0.8) * 0.75)
-            F.append(faces + total)
-            total += 12
-            # Ragged edges: shoots of needles standing out of each shelf.
-            n = 22 if near else 8
-            u, h = rng.uniform(0, 2 * np.pi, n), rng.uniform(-0.35, 1.0, n)
-            flat = np.sqrt(1 - h * h)
-            d = np.stack([flat * np.cos(u), flat * np.sin(u), h], -1)
-            foot = at + d * (r, r, r * 0.42) * rng.uniform(0.6, 0.95, (n, 1))
-            way = d * (1.0, 1.0, 0.45) + (0.12, 0.0, 0.42) + rng.uniform(-0.25, 0.25, (n, 3))
-            way *= r * rng.uniform(0.45, 0.85, (n, 1)) * (1.0 if near else 1.25)
-            side = np.cross(way, rng.normal(size=(n, 3)))
-            side *= r * (0.16 if near else 0.28) / np.maximum(np.linalg.norm(side, axis=1, keepdims=True), 1e-6)
-            P.append(np.stack([foot - side, foot + side, foot + way], 1).reshape(-1, 3))
-            tone = dark + (light - dark) * np.clip(sun + h[:, None] * 0.35 + rng.uniform(-0.12, 0.16, (n, 1)), 0, 1)
-            C.append((tone[:, None, :] * np.array([0.65, 0.65, 1.25])[None, :, None]).reshape(-1, 3))
-            F.append(np.arange(3 * n).reshape(-1, 3) + total)
-            total += 3 * n
+                elbow = stem * 0.45 + at * 0.55 + rng.normal(0, 0.03 * tall, 3) - (0, 0, 0.03 * tall)
+                limb([stem - (0, 0, 0.04 * tall), elbow, at], (w * 0.45, w * 0.32, w * 0.15), 3)
+            shoots(at, tall * rng.uniform(0.09, 0.18) * (1.08 - 0.25 * up), 22 if near else 9, 0.10 + 0.40 * up, tint)
     me = bpy.data.meshes.new(name)
-    me.from_pydata(np.concatenate(P).tolist(), [], np.concatenate(F).tolist())
+    faces = np.concatenate(F)
+    me.from_pydata(np.concatenate(P).tolist(), [], faces.tolist())
     me.shade_smooth()
     c = np.concatenate(C)
     layer = me.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
     layer.data.foreach_set("color", np.hstack([c, np.zeros((len(c), 1))]).astype(np.float32).ravel())
     me.color_attributes.active_color_index = me.color_attributes.render_color_index = 0
+    corner = np.empty(len(me.loops), int)
+    me.loops.foreach_get("vertex_index", corner)
+    me.uv_layers.new(name="UVMap").data.foreach_set("uv", np.concatenate(U)[corner].astype(np.float32).ravel())
+    n = np.concatenate(N)
+    me.normals_split_custom_set_from_vertices((n / np.linalg.norm(n, axis=1, keepdims=True)).tolist())
     return me
 
 

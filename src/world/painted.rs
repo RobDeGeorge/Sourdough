@@ -240,9 +240,10 @@ fn paint_scene(
             }
             if kind == Kind::Leaf {
                 base.cull_mode = None;
-                if name.is_some_and(|n| n.0 == "Leaf_Pine") {
-                    // Only needles are drawn; what is between them is thrown away.
-                    base.alpha_mode = AlphaMode::Mask(0.5);
+                if name.is_some_and(|n| n.0 == "Leaf_Pine" || n.0 == "Leaf_Far") {
+                    // Only needles are drawn; the shader throws away what is between them.
+                    // Nothing goes by alpha, which says how much a leaf moves: hence 0.
+                    base.alpha_mode = AlphaMode::Mask(0.0);
                 }
             }
             if kind == Kind::Pane {
