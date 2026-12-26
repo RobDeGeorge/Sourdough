@@ -293,14 +293,20 @@ fn survey(
     let began = bevy::platform::time::Instant::now();
     let over = flock.over.with_y(0.0);
     let mut room = Airspace::new(over + Vec3::new(-70.0, -4.0, -70.0), over + Vec3::new(70.0, 52.0, 70.0));
+    let mut ground = false;
     for (mesh, at, parent) in &drawn {
         if parent.and_then(|p| names.get(p.parent()).ok()).is_some_and(|n| moves(&area, n)) {
             continue;
         }
         let Some(triangles) = meshes.get(&mesh.0).and_then(|m| m.triangles().ok()) else { continue };
+        ground |= parent.and_then(|p| names.get(p.parent()).ok()).is_some_and(|n| n.as_str() == "Ground");
         for t in triangles {
             room.mark_triangle(t.vertices.map(|p| at.transform_point(p)));
         }
+    }
+    // Only its unseen copy, the one that throws shadows, still has its triangles: `edges.rs`.
+    if !ground {
+        warn!("the gulls did not find the ground, and may fly through it");
     }
     room.finish();
     for g in &mut flock.gulls {
@@ -367,13 +373,15 @@ fn live(
     // The best way off a perch: open air beyond, and away from whoever came.
     let way_off = |air: &Air, at: Vec3, away: Vec3| {
         let from = at + Vec3::Y * 0.35;
+        // With no good way out, straight up, as far as that is open.
+        let up = [4.0, 3.0, 2.0, 1.2].into_iter().find(|h| clear(from, at + Vec3::Y * (h + 0.4))).unwrap_or(0.6);
         let side = |way: Vec3| Vec3::new(-way.z, 0.0, way.x) * 0.6;
         compass(wind_at(at, t))
             .map(|way| (way, from + way * LINE_UP.x + Vec3::Y * LINE_UP.y))
             // Room for both wings as well.
             .filter(|(way, out)| air.gap(*out) > LEAST && clear(from, *out) && clear(from + side(*way), *out + side(*way)) && clear(from - side(*way), *out - side(*way)))
             .map(|(way, out)| (air.free(out, way, LEAST, 14.0) / 7.0 + way.dot(away) * 1.2, out))
-            .fold((f32::MIN, at + Vec3::Y * 4.0), |a, b| if b.0 > a.0 { b } else { a })
+            .fold((f32::MIN, at + Vec3::Y * up), |a, b| if b.0 > a.0 { b } else { a })
             .1
     };
 
