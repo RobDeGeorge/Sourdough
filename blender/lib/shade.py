@@ -63,7 +63,20 @@ def _house():
         return lambda p: False
     cos, sin = math.cos(math.radians(h["turn"])), math.sin(math.radians(h["turn"]))
 
+    def in_tower(p):
+        t = h.get("tower")
+        if not t or not t["floor"] - 0.1 < p.z < t["ceiling"]:
+            return False
+        a = math.radians(t["faces"])
+        x, y = p.x - t["middle"][0], p.y + t["middle"][1]
+        out, aside = x * math.cos(a) + y * math.sin(a), abs(y * math.cos(a) - x * math.sin(a))
+        start, stop, half, top = t["front"]
+        return (math.hypot(x, y) < t["radius"] + 0.05 or start < out < stop and aside < half and p.z < top
+                or 0 < out <= start and aside < t["way"][0] + 0.02 and p.z < t["floor"] + t["way"][1] + 0.02)
+
     def inside(p):
+        if in_tower(p):
+            return True
         if not h["floor"] - 0.1 < p.z < h["ceiling"] + 0.1:
             return False
         x, y = p.x - h["middle"][0], p.y + h["middle"][1]

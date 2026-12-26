@@ -24,6 +24,7 @@ struct Air {
     rooms: array<vec4<f32>, 6>,        // west, east, south, north side, from the middle
     room_light: array<vec4<f32>, 6>,   // what wanders about in each
     lamp_rooms: array<vec4<f32>, 6>,   // which room each lamp is in, -1 outdoors
+    tower: array<vec4<f32>, 3>,        // its middle x and z, cos and sin of the way its door looks; floor, ceiling, radius, top of the way in; the room in front: from, to, half its width, top
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> air: Air;
@@ -106,8 +107,24 @@ fn unsteady(i: i32) -> f32 {
     return 1.0 + wave * (air.lamp_colors[i].w - 1.0);
 }
 
+// `TowerDef::holds` in src/world/indoors.rs.
+fn in_tower(p: vec3<f32>) -> bool {
+    let up = air.tower[1];
+    if p.y < up.x || p.y > up.y { return false; }
+    let off = vec2<f32>(p.x - air.tower[0].x, air.tower[0].y - p.z);
+    let far = dot(off, off);
+    if far > 49.0 { return false; }
+    if far < up.z * up.z { return true; }
+    let out = off.x * air.tower[0].z + off.y * air.tower[0].w;
+    let aside = abs(off.y * air.tower[0].z - off.x * air.tower[0].w);
+    let front = air.tower[2];
+    if out > front.x { return out < front.y && aside < front.z && p.y < front.w; }
+    return out > 0.0 && aside < 0.43 && p.y < up.w;
+}
+
 // Which room a place is in, or -1 outdoors: `room_at` in src/world/indoors.rs.
 fn room_of(p: vec3<f32>) -> i32 {
+    if in_tower(p) { return 5; }
     if air.house_up.z == 0.0 || p.y < air.house_up.x || p.y > air.house_up.y { return -1; }
     let off = vec2<f32>(p.x - air.house.x, air.house.y - p.z);
     if dot(off, off) > 100.0 { return -1; }

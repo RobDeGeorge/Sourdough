@@ -22,6 +22,7 @@ from mathutils import Matrix, Vector, noise
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 from mindtide import material
+import tower_inside
 
 # --- where things stand. furnish.py uses the same numbers for the house.
 CENTRE, TURN, FLOOR = (18.60, -33.60), math.radians(6), 6.80
@@ -163,7 +164,7 @@ class Shape:
                     continue
                 self.face([corner(a, c), corner(b, c), corner(b, d), corner(a, d)], mat, toward(u, v) if callable(toward) else toward)
 
-    def lathe(self, profile, sides, mat, middle=(0, 0), phase=0.0, closed=False):
+    def lathe(self, profile, sides, mat, middle=(0, 0), phase=0.0, closed=False, skip=()):
         """(radius, height) points, listed upwards along the outside."""
         rings = []
         for r, z in profile:
@@ -174,8 +175,9 @@ class Shape:
         pairs = list(zip(rings, rings[1:])) + ([(rings[-1], rings[0])] if closed else [])
         for a, b in pairs:
             for k in range(sides):
-                n = (k + 1) % sides
-                self.face([a[k], a[n], b[n], b[k]], mat)
+                if k not in skip:
+                    n = (k + 1) % sides
+                    self.face([a[k], a[n], b[n], b[k]], mat)
 
     def board(self, size, at, turn=None, bevel=0.004, mat="PBR_DarkTimber", rough=0.0018, shade=1.0):
         """One board or stone, its corners nudged so no two are alike."""
@@ -369,7 +371,8 @@ def tower_wall(s):
     """64 sides. The columns of points part to make room for the windows, which stand over each other a quarter turn apart."""
     zs = [LOW - 0.12]
     zs += [LOW + 1.06 * i for i in range(1, 20)] + [HIGH, 28.45, 28.80]
-    zs = cuts(zs, [(z - HOLE[1], z + HOLE[1]) for _, z in TOWER_WINDOWS])
+    door = tower_inside.FLOOR + tower_inside.TALL
+    zs = cuts(zs, [(z - HOLE[1], z + HOLE[1]) for _, z in TOWER_WINDOWS] + [(LOW - 0.12, door)])
 
     def column(k, z):
         quarter, i = divmod(k, 16)
@@ -390,6 +393,8 @@ def tower_wall(s):
         for k in range(64):
             if k % 16 == 0 and any(abs(math.radians(w) - math.radians(58.5 + 90 * (k // 16))) < 0.01 and abs((a + b) / 2 - z) < HOLE[1] for w, z in TOWER_WINDOWS):
                 continue
+            if k == 16 and a < door - 0.01:
+                continue  # the way in from the oil room
             n = (k + 1) % 64
             s.face([rows[j][k], rows[j][n], rows[j + 1][n], rows[j + 1][k]], "PBR_LighthouseStucco")
 
@@ -453,10 +458,11 @@ def build_tower():
         out = Vector((math.cos(FACE + k * eight), math.sin(FACE + k * eight), 0))
         stone.sheet(steps(0, 1, 0.12), [4.3, 5.6, 6.2, 6.45, 6.72, 6.98],
                     lambda u, z: edge(k, u, 0.05 * (6.98 - min(z, 6.98)) / 0.5 if z > 6.4 else 0.055, z)
-                    + out * (0.012 * rough(u * 9 + k * 7, z * 4) if 0.01 < u < 0.99 else 0), "PBR_StoneSlates", out)
+                    + out * (0.012 * rough(u * 9 + k * 7, z * 4) if 0.01 < u < 0.99 else 0), "PBR_StoneSlates", out,
+                    [(0.375, 0.625, tower_inside.FLOOR - 0.02, 6.98)] if k == 0 else ())
         # Coping stones, three to a side, with a fall to shed the rain.
-        for i in range(3):
-            t0, t1 = i / 3 + (0.004 if i else 0), (i + 1) / 3 - (0.004 if i < 2 else 0)
+        # On the side of the porch, two, with the way in between them.
+        for t0, t1 in ((0, 0.375), (0.625, 1)) if k == 0 else [(i / 3 + (0.004 if i else 0), (i + 1) / 3 - (0.004 if i < 2 else 0)) for i in range(3)]:
             lift = dice.uniform(-0.006, 0.006)
             pts = [edge(k, t, off, z) for z, off in ((6.97, 0.05), (7.09 + lift, 0.045)) for t in (t0, t1)]
             inner = [edge(k, t, -0.62, z) for z in (6.97, 7.155) for t in (t0, t1)]
@@ -470,39 +476,42 @@ def build_tower():
     for k in range(16):
         turn = spin(FACE + (k + 0.5) * math.tau / 16)
         stone.prism(curl, [lambda a, b, w=w: turn @ Vector((a, w, b)) for w in (-0.125, 0.125)], "PBR_StoneSlates")
-    stone.lathe([(2.30, 28.80), (3.16, 28.80), (3.19, 28.84), (3.27, 28.86), (3.35, 28.90), (3.35, 28.97), (3.32, 29.00), (1.80, 29.02), (1.80, 28.80)], 48, "PBR_StoneSlates", closed=True)
+    stone.lathe([(2.30, 28.80), (3.16, 28.80), (3.19, 28.84), (3.27, 28.86), (3.35, 28.90), (3.35, 28.97), (3.32, 29.00), (1.955, 29.02), (1.955, 28.80)], 48, "PBR_StoneSlates", closed=True)
     wall.done("Station_Tower", AT_TOWER, 30)
     stone.done("Station_Tower_Stone", AT_TOWER)
     wood.done("Station_Tower_Sashes", AT_TOWER, solid="none")
 
 
 def build_lantern():
-    iron, glass, lens, copper = Shape(), Shape(), Shape(), Shape()
+    iron, glass, lens, copper, fence = Shape(), Shape(), Shape(), Shape(), Shape()
+    door = (tower_inside.GALLERY,)
     ring = lambda r, z, n=48: [(r * math.cos(k * math.tau / n), r * math.sin(k * math.tau / n), z) for k in range(n)]
     # The gallery rail.
     for k in range(16):
         a = FACE + k * math.tau / 16
         p = Vector((3.22 * math.cos(a), 3.22 * math.sin(a), 0))
-        iron.tube([p + Vector((0, 0, z)) for z in (28.98, 30.07)], 0.021, "Iron_Forged", 6)
-        iron.lathe([(0, 30.05), (0.037, 30.09), (0, 30.14)], 6, "Iron_Forged", p[:2])
+        fence.tube([p + Vector((0, 0, z)) for z in (28.98, 30.07)], 0.021, "Iron_Forged", 6)
+        fence.lathe([(0, 30.05), (0.037, 30.09), (0, 30.14)], 6, "Iron_Forged", p[:2])
         for i in (1, 2, 3):
             b = a + i * math.tau / 64
-            iron.tube([(3.22 * math.cos(b), 3.22 * math.sin(b), z) for z in (29.10, 30.03)], 0.0085, "Iron_Forged", 4)
+            fence.tube([(3.22 * math.cos(b), 3.22 * math.sin(b), z) for z in (29.10, 30.03)], 0.0085, "Iron_Forged", 4)
     for z, r in ((29.10, 0.013), (30.04, 0.020)):
-        iron.tube(ring(3.22, z), r, "Iron_Forged", 4, closed=True)
+        fence.tube(ring(3.22, z), r, "Iron_Forged", 4, closed=True)
     # Iron wall of sixteen plates, with a door on the side away from the sea path.
     turn = FACE + math.tau / 32
-    iron.lathe([(1.97, 29.0), (1.97, 29.10), (1.93, 29.13), (1.93, 29.93), (1.99, 29.97), (2.03, 30.02), (2.03, 30.07), (1.84, 30.10)], 16, "Iron_Forged", phase=turn)
+    iron.lathe([(1.97, 29.0), (1.97, 29.10), (1.93, 29.13), (1.93, 29.93), (1.99, 29.97), (2.03, 30.02), (2.03, 30.07), (1.84, 30.10)], 16, "Iron_Forged", phase=turn, skip=door)
     corner = lambda k, r, z: Vector((r * math.cos(turn + k * math.tau / 16), r * math.sin(turn + k * math.tau / 16), z))
     for k in range(16):
         iron.tube([corner(k, 1.935, 29.1), corner(k, 1.935, 29.95)], 0.024, "Iron_Forged", 5)
         iron.tube([corner(k, 1.845, 30.08), corner(k, 1.845, 33.02)], 0.026, "Iron_Forged", 5)
-    away = FACE + math.pi
-    face = Matrix.Rotation(away, 4, "Z")
-    iron.board((0.05, 0.60, 0.80), face @ Vector((1.92, 0, 29.53)), face, 0.008, "Iron_Forged")
     for z in (30.10, 31.06, 32.03, 32.98):
-        iron.tube([corner(k, 1.845, z) for k in range(16)], 0.022, "Iron_Forged", 5, closed=True)
-    glass.lathe([(1.835, 30.09), (1.835, 33.0)], 16, "Glass_LanternRoom", phase=turn)
+        if z > 30.5:
+            iron.tube([corner(k, 1.845, z) for k in range(16)], 0.022, "Iron_Forged", 5, closed=True)
+        else:
+            iron.tube([corner(door[0] + 1 + k, 1.845, z) for k in range(16)], 0.022, "Iron_Forged", 5)
+    glass.lathe([(1.835, 30.09), (1.835, 31.06)], 16, "Glass_LanternRoom", phase=turn, skip=door)
+    glass.lathe([(1.835, 31.06), (1.835, 33.0)], 16, "Glass_LanternRoom", phase=turn)
+    tower_inside.lantern_inside(sys.modules[__name__], iron, glass, corner)
     # Under the roof, a plate; over the glass, the gutter.
     iron.lathe([(0, 33.0), (1.90, 32.99), (2.08, 33.0), (2.15, 33.05), (2.17, 33.14), (2.12, 33.17), (2.05, 33.15), (0, 33.20)], 16, "Iron_Forged", phase=turn)
     copper.lathe([(2.10, 33.15), (1.86, 33.30), (1.52, 33.55), (1.12, 33.88), (0.76, 34.20), (0.46, 34.44), (0.27, 34.56), (0.20, 34.62)], 16, "Copper_Patina", phase=turn)
@@ -525,9 +534,10 @@ def build_lantern():
     for r, h in ((0.985, 31.12), (0.985, 31.56)):
         lens.tube([(r * math.cos(k * math.tau / 16), r * math.sin(k * math.tau / 16), h) for k in range(16)], 0.022, "Brass_Aged", 4, closed=True)
     lens.lathe([(0.55, 29.02), (0.55, 29.12), (0.30, 29.20), (0.26, 29.9), (0.34, 30.12), (0.74, 30.22), (0.74, 30.29), (0, 30.30)], 16, "Brass_Aged")
-    iron.done("Station_Lantern_Iron", AT_TOWER, solid="none")
-    glass.done("Station_Lantern_Glass", AT_TOWER, 10, solid="none")
-    lens.done("Station_Lens", AT_TOWER, 50, solid="none")
+    fence.done("Station_Gallery_Rail", AT_TOWER)
+    iron.done("Station_Lantern_Iron", AT_TOWER)
+    glass.done("Station_Lantern_Glass", AT_TOWER, 10)
+    lens.done("Station_Lens", AT_TOWER, 50)
     copper.done("Station_Lantern_Roof", AT_TOWER, 20, solid="none")
     for name, by in (("Light_BeaconCore", None), ("Light_BeaconSpot", None), ("Lighthouse_BeaconMist", None)):
         o = bpy.data.objects.get(name)
@@ -616,7 +626,9 @@ def build_entry():
     lime = "PBR_LighthouseStucco"
     rows = steps(foot, 6.5, 0.6) + steps(6.5, plate, 0.45)[1:]
     # The front stays dead flat: the old door and window frames stand in it.
-    wall.sheet(steps(-half + r, half - r, 0.4), rows, lambda y, z: (front, y, z), lime, (1, 0, 0))
+    # Behind the door and the window it is open, now that there is a room.
+    wall.sheet(steps(-half + r, half - r, 0.4), rows, lambda y, z: (front, y, z), lime, (1, 0, 0),
+               [(0.09, 1.07, tower_inside.FLOOR - 0.01, 8.74), (-1.56, -0.48, 7.50, 8.62)])
     for way in (-1, 1):
         wall.sheet(steps(back, front - r, 0.4), rows,
                    lambda x, z: (x, way * (half + 0.012 * rough(x, z, 5 + way) * min(1, 3 * (front - r - x))), z), lime, (0, way, 0))
@@ -1268,6 +1280,7 @@ def main():
     for build in (build_tower, build_lantern, build_entry, build_walls, build_windows, build_rooms, build_floors, build_doors,
                   build_roof, build_chimney, build_outside, build_lamps):
         build()
+    tower_inside.build(sys.modules[__name__])
     look_up()
     bpy.context.view_layer.update()
     total = 0
