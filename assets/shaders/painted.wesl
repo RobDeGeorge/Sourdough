@@ -64,7 +64,7 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
     for (var i = 0; i < 24; i++) {
         let lamp = air.lamp_lights[i];
         // One that is not there, or out, as by day.
-        if lamp.w == 0.0 || max(lamp.r, lamp.g) <= 0.0 { continue; }
+        if lamp.w == 0.0 || max(lamp.r, max(lamp.g, lamp.b)) <= 0.0 { continue; }
         let how = floor(lamp.w / 100.0);
         let reach = lamp.w - how * 100.0;
         var at = air.lamps[i].xyz;

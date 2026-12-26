@@ -1,10 +1,10 @@
 //! One table for every mesh, instead of one each.
 //!
 //! In the browser Bevy 0.20 gives every mesh a small buffer of its own that says how big
-//! it is, to unpack squeezed positions and uv with, and lists all of those afresh three
-//! times over for every picture. With two thousand meshes that was a quarter of the
-//! processor's time. We squeeze neither, so nobody reads them: without a size a mesh
-//! shares the one buffer that is kept for such meshes.
+//! it is, to unpack squeezed positions and uv with, and for every picture lists each of
+//! them afresh: once for plain meshes and twice for bending ones, whether it bends or not.
+//! That was a quarter of the processor's time. We squeeze neither, so nobody reads them:
+//! without a size a mesh shares the one buffer that is kept for such meshes.
 
 use bevy::mesh::Mesh;
 use bevy::prelude::*;
