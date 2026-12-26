@@ -684,9 +684,12 @@ fn needles(at: vec2<f32>, own: f32, foot: f32) -> vec2<f32> {
         let luck = hash2(vec2<f32>(row + own * 13.0, hand + k * 7.0 + own));
         let start = (row + 0.5 - hand * 0.5 - own * 0.37) / rows;
         if start < 0.0 || start > 0.86 { continue; }
-        let long = (0.62 + 0.38 * luck) * (1.0 - 0.55 * smoothstep(0.45, 0.86, start));
+        // They grow in bundles, some long and some short: that is what frays the
+        // outline when single needles are too fine to see.
+        let bundle = hash2(vec2<f32>(floor((row + k) / 2.0) + own * 5.0, hand + 3.0));
+        let long = (0.70 + 0.30 * luck) * mix(0.38, 1.0, bundle) * smoothstep(-0.12, 0.16, start) * (1.0 - 0.60 * smoothstep(0.40, 0.86, start));
         let off = abs(fract(t) - 0.5 + (luck - 0.5) * 0.35) / rows;
-        let wide = max(0.0095 * (1.0 - 0.6 * side / long), foot * 0.75);
+        let wide = max(0.0095 * (1.0 - 0.6 * side / long), min(foot * 0.55, 0.30 / rows));
         if side < long && off < wide {
             let bright = 0.62 + 0.55 * side / long + (luck - 0.5) * 0.45;
             if bright > best.x { best = vec2<f32>(bright, luck); }
@@ -763,6 +766,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     }
                     var c = pbr.material.base_color.rgb * max(n.x, 0.3) * 1.35;
                     c *= mix(vec3<f32>(0.90, 1.0, 1.12), vec3<f32>(1.16, 1.02, 0.80), max(n.y, 0.0));
+                    c *= vec3<f32>(1.05, 1.02, 0.74);
                     if n.y < 0.0 { c = vec3<f32>(0.075, 0.048, 0.030); }
                     pbr.material.base_color = vec4<f32>(frosted(c, p, in.world_normal, 0.5), 1.0);
                     pbr.material.perceptual_roughness = 0.75;

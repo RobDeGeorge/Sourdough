@@ -379,8 +379,8 @@ def pine(name, rng):
             axis = Vector((d.x * 0.95 + 0.15, d.y * 0.95, d.z * 0.5 + (0.15 if deep else 0.50))) + Vector((rng.gauss(0, 0.22), rng.gauss(0, 0.22), rng.gauss(0, 0.15)))
             sun = 0.0 if deep else max(0.0, min(1.0, 0.16 + h * 0.40 + roof * 0.30 + rng.uniform(-0.16, 0.20)))
             tone = dark.lerp(light, sun)
-            if not deep and rng.random() < 0.03:
-                tone = Vector((0.135, 0.070, 0.026))  # a twig that died
+            if not deep and rng.random() < 0.012:
+                tone = Vector((0.095, 0.060, 0.030))  # a twig that died
             shoot(root, axis, rng.uniform(0.34, 0.44) if deep else rng.uniform(0.22, 0.36), tone, (d + Vector((0, 0, 0.55))).normalized(), 0.05)
     _roots(name, bm, paint, uv, trunk, stout)
     bm.verts.index_update()
