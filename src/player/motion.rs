@@ -14,6 +14,9 @@ pub const BODY_RADIUS: f32 = 0.30;
 /// From the centre of the body down to the soles.
 pub const HALF_HEIGHT: f32 = BODY_HEIGHT / 2.0;
 
+/// The same for a body that crouches. It is as wide as ever.
+pub const LOW_HALF: f32 = 0.55;
+
 const MAX_SLOPE_DEG: f32 = 48.0;
 const STEP_HEIGHT: f32 = 0.42;
 const GRAVITY: f32 = 14.5;
@@ -35,6 +38,10 @@ pub fn body_collider() -> Collider {
     Collider::capsule(BODY_RADIUS, BODY_HEIGHT - 2.0 * BODY_RADIUS)
 }
 
+pub fn low_collider() -> Collider {
+    Collider::capsule(BODY_RADIUS, 2.0 * (LOW_HALF - BODY_RADIUS))
+}
+
 /// The moving state of a walking body. `pos` is the centre of the capsule.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct Motion {
@@ -42,6 +49,8 @@ pub struct Motion {
     pub vel: Vec3,
     /// Up from the surface underfoot; `None` in the air.
     pub ground: Option<Vec3>,
+    /// Crouching: the body is lower, and so is its middle.
+    pub low: bool,
 }
 
 impl Motion {
@@ -50,11 +59,42 @@ impl Motion {
             pos: feet + Vec3::Y * (HALF_HEIGHT + SKIN),
             vel: Vec3::ZERO,
             ground: None,
+            low: false,
+        }
+    }
+
+    /// From the middle down to the soles.
+    pub fn half(&self) -> f32 {
+        if self.low { LOW_HALF } else { HALF_HEIGHT }
+    }
+
+    /// Down, feet where they are.
+    pub fn crouch(&mut self) {
+        if !self.low {
+            self.pos.y -= HALF_HEIGHT - LOW_HALF;
+            self.low = true;
+        }
+    }
+
+    /// Up again, if there is room overhead.
+    pub fn rise(&mut self, solids: &Solids) -> bool {
+        let more = 2.0 * (HALF_HEIGHT - LOW_HALF);
+        if self.low && solids.clearance(self.pos, Vec3::Y, more) > more - 0.01 {
+            self.up();
+        }
+        !self.low
+    }
+
+    /// Whatever is overhead.
+    pub fn up(&mut self) {
+        if self.low {
+            self.pos.y += HALF_HEIGHT - LOW_HALF;
+            self.low = false;
         }
     }
 
     pub fn feet(&self) -> Vec3 {
-        self.pos - Vec3::Y * HALF_HEIGHT
+        self.pos - Vec3::Y * self.half()
     }
 }
 
@@ -65,20 +105,20 @@ pub struct Solids<'a, 'w, 's> {
     pub filter: &'a SpatialQueryFilter,
 }
 
-fn walkable(normal: Vec3) -> bool {
+pub(super) fn walkable(normal: Vec3) -> bool {
     normal.y >= MAX_SLOPE_DEG.to_radians().cos()
 }
 
 impl Solids<'_, '_, '_> {
     /// Free distance along `dir`, up to `max`.
-    fn clearance(&self, from: Vec3, dir: Vec3, max: f32) -> f32 {
+    pub(super) fn clearance(&self, from: Vec3, dir: Vec3, max: f32) -> f32 {
         self.query
             .cast_move(self.shape, from.real(), Quat::IDENTITY, dir * max, SKIN, self.filter)
             .map_or(max, |hit| hit.distance.min(max))
     }
 
     /// Ground within `reach` below: how far down, and which way is up from it.
-    fn ground_below(&self, from: Vec3, reach: f32) -> Option<(f32, Vec3)> {
+    pub(super) fn ground_below(&self, from: Vec3, reach: f32) -> Option<(f32, Vec3)> {
         let hit = self.query.cast_move(
             self.shape,
             from.real(),
@@ -115,7 +155,7 @@ impl Solids<'_, '_, '_> {
 
     /// Slide along whatever is in the way. With `wall_steep`, slopes too steep
     /// to walk act as upright walls, so pushing at one does not climb it.
-    fn slide(&self, from: Vec3, vel: Vec3, dt: Duration, wall_steep: bool) -> (Vec3, Vec3) {
+    pub(super) fn slide(&self, from: Vec3, vel: Vec3, dt: Duration, wall_steep: bool) -> (Vec3, Vec3) {
         let out = self.query.move_and_slide(
             self.shape,
             from.real(),
@@ -209,17 +249,17 @@ fn fly_through_air(m: &mut Motion, solids: &Solids, flat: Vec3, rise: f32, dt: D
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use bevy::asset::AssetPlugin;
     use bevy::ecs::system::RunSystemOnce;
     use bevy::mesh::MeshPlugin;
     use bevy::time::TimeUpdateStrategy;
 
-    const TICK: Duration = Duration::from_micros(15_625);
+    pub const TICK: Duration = Duration::from_micros(15_625);
 
     /// A world holding a 40 m floor (top at y = 0) and whatever else is given.
-    fn world(solids: impl IntoIterator<Item = (Collider, Transform)>) -> App {
+    pub fn world(solids: impl IntoIterator<Item = (Collider, Transform)>) -> App {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
@@ -241,12 +281,12 @@ mod tests {
         app
     }
 
-    fn block(size: Vec3, centre: Vec3) -> (Collider, Transform) {
+    pub fn block(size: Vec3, centre: Vec3) -> (Collider, Transform) {
         (Collider::cuboid(size.x, size.y, size.z), Transform::from_translation(centre))
     }
 
     /// A ramp rising towards +X from the origin.
-    fn ramp(degrees: f32) -> (Collider, Transform) {
+    pub fn ramp(degrees: f32) -> (Collider, Transform) {
         let turn = Quat::from_rotation_z(degrees.to_radians());
         (
             Collider::cuboid(12.0, 1.0, 6.0),

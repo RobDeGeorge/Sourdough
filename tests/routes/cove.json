@@ -195,7 +195,7 @@
    "expect": "blocked"
   },
   {
-   "name": "off the end of the dock",
+   "name": "off the end of the dock and swim",
    "from": [
     -2.0,
     1.2,
@@ -205,10 +205,12 @@
     -2.0,
     -24.0
    ],
-   "expect": "rescued"
+   "expect": "reach",
+   "afloat": true,
+   "height": -1.48
   },
   {
-   "name": "wade out to sea",
+   "name": "wade in and swim out",
    "from": [
     -6.0,
     1.5,
@@ -216,16 +218,65 @@
    ],
    "to": [
     -6.0,
-    -20.0
+    -13.0
    ],
-   "expect": "blocked",
+   "expect": "reach",
    "afloat": true,
-   "height": -0.8,
+   "height": -1.48,
    "look": [
     -6,
     0,
     -6
    ]
+  },
+  {
+   "name": "dive",
+   "to": [
+    -6.0,
+    -17.0
+   ],
+   "expect": "reach",
+   "dive": 1.6,
+   "look": [
+    -6,
+    -1.5,
+    -24
+   ]
+  },
+  {
+   "name": "swim to the dock and climb out",
+   "from": [
+    -7.0,
+    -1.2,
+    -12.0
+   ],
+   "to": [
+    -4.1,
+    -12.0
+   ],
+   "expect": "reach",
+   "afloat": true,
+   "height": -1.48,
+   "look": [
+    -2,
+    0.4,
+    -12
+   ],
+   "climb": true,
+   "linger": 1.5
+  },
+  {
+   "name": "swim in to the beach",
+   "from": [
+    -6.0,
+    -1.2,
+    -8.0
+   ],
+   "to": [
+    -6.0,
+    1.5
+   ],
+   "expect": "reach"
   },
   {
    "name": "a stone up close",
