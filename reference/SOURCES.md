@@ -79,3 +79,11 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `flying-boat/04.jpg` | [Grumman Goose Taxiing Past Longhouse at Klemtu, BC (29721726](https://commons.wikimedia.org/wiki/File:Grumman_Goose_Taxiing_Past_Longhouse_at_Klemtu,_BC_(2972172657).jpg) | A.Davey | CC BY 2.0 |
 | `flying-boat/05.jpg` | [Grumman Goose at the Dock (3682601565).jpg](https://commons.wikimedia.org/wiki/File:Grumman_Goose_at_the_Dock_(3682601565).jpg) | A.Davey | CC BY 2.0 |
 | `flying-boat/06.jpg` | [Ready to board the Grumman Goose (342813959).jpg](https://commons.wikimedia.org/wiki/File:Ready_to_board_the_Grumman_Goose_(342813959).jpg) | born1945 | CC BY 2.0 |
+| `birch/01.jpg` | [Dülmen, Dernekamp, Baum -- 2021 -- 8823.jpg](https://commons.wikimedia.org/wiki/File:D%C3%BClmen,_Dernekamp,_Baum_--_2021_--_8823.jpg) | Dietmar Rabich | CC BY-SA 4.0 |
+| `birch/02.jpg` | [Dülmen, Hausdülmen, Schmalo -- 2020 -- 0304.jpg](https://commons.wikimedia.org/wiki/File:D%C3%BClmen,_Hausd%C3%BClmen,_Schmalo_--_2020_--_0304.jpg) | Dietmar Rabich | CC BY-SA 4.0 |
+| `birch/03.jpg` | [Efremov - 2025 - Betula pendula at Kurgan.jpg](https://commons.wikimedia.org/wiki/File:Efremov_-_2025_-_Betula_pendula_at_Kurgan.jpg) | Юрий Д.К. | CC BY 4.0 |
+| `birch/04.jpg` | [Haltern am See, Westruper Heide, Baum -- 2025 -- 8760.jpg](https://commons.wikimedia.org/wiki/File:Haltern_am_See,_Westruper_Heide,_Baum_--_2025_--_8760.jpg) | Dietmar Rabich | CC BY-SA 4.0 |
+| `birch/05.jpg` | [Haltern am See, Westruper Heide -- 2015 -- 7957.jpg](https://commons.wikimedia.org/wiki/File:Haltern_am_See,_Westruper_Heide_--_2015_--_7957.jpg) | Dietmar Rabich | CC BY-SA 4.0 |
+| `birch/06.jpg` | [Haltern am See, Westruper Heide -- 2024 -- 5593.jpg](https://commons.wikimedia.org/wiki/File:Haltern_am_See,_Westruper_Heide_--_2024_--_5593.jpg) | Dietmar Rabich | CC BY-SA 4.0 |
+| `birch/07.jpg` | [Moscow. Birch grove, view from the Patriarchal Bridge.jpg](https://commons.wikimedia.org/wiki/File:Moscow._Birch_grove,_view_from_the_Patriarchal_Bridge.jpg) | Юрий Д.К. | CC BY 4.0 |
+| `birch/08.jpg` | [Tuulta koivun lehdissä.jpg](https://commons.wikimedia.org/wiki/File:Tuulta_koivun_lehdiss%C3%A4.jpg) | kallerna | CC BY-SA 3.0 |

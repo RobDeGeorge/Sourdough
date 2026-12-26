@@ -8,11 +8,16 @@ No Blender. Takes the shapes as they are in <from>/scene.glb and writes
 shapes change, run it again; where things stand is not decided here but in
 src/world/strewn.rs.
 
+Birches are not in any scene: `birch.py` grows them, if the area's `strewn` asks.
+
 Meshes are named kind_number.Material.level.
 """
 import json, struct, sys
 from pathlib import Path
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import birch
 
 # Which shapes, and how many different ones of each: every one costs memory.
 KINDS = {"pine": 5, "bush": 4, "boulder": 6, "slab": 4}
@@ -164,7 +169,7 @@ def clumps(points, many):
     return near
 
 
-def trunk(bark, top):
+def trunk(bark, top, brown):
     """Three-sided, along the real one: as thick as that is at chest height, not at its roots."""
     ground = 0.0
     at, hearts = bark.at, [np.array([0.0, bark.at[:, 1].min(), 0.0])]
@@ -187,10 +192,10 @@ def trunk(bark, top):
     side = np.stack([np.cos(turn), 0 * turn, np.sin(turn)], 1)
     ring = np.vstack([h + side * thick * k for h, k in zip(hearts, (1.35, 1.0, 0.8, 0.35))])
     faces = [f for r in range(0, 9, 3) for a, b in ((0, 1), (1, 2), (2, 0)) for f in ([r + a, r + a + 3, r + b], [r + b, r + a + 3, r + b + 3])]
-    return Shape(ring, np.tile(side, (4, 1)), np.tile(BROWN, (12, 1)), np.zeros((12, 2)), np.array(faces))
+    return Shape(ring, np.tile(side, (4, 1)), np.tile(brown, (12, 1)), np.zeros((12, 2)), np.array(faces))
 
 
-def crown(leaves, bark, many, fine):
+def crown(leaves, bark, many, fine, brown=BROWN):
     rng = np.random.default_rng(3)
     # Leaves only: a clump that happened to be all flowers would be a pink stone.
     green = np.flatnonzero(leaves.color[:, 1] > leaves.color[:, 0])
@@ -199,7 +204,7 @@ def crown(leaves, bark, many, fine):
     near = clumps(at, many)
     out = [round_it(at[near == k], color[near == k], fine, 0.6) for k in range(many) if (near == k).sum() > 20]
     if bark is not None:
-        out.append(trunk(bark, at.mean(0)))
+        out.append(trunk(bark, at.mean(0), brown))
     return Shape.join(out)
 
 
@@ -214,7 +219,8 @@ def levels(parts):
         return {name: [s, coarser(s, size / 11), coarser(s, size / 5), last]}
     s, bark = parts[leaf], parts.get("Bark")
     tree = bark is not None
-    out = {leaf: [s, thin_leaves(s, 8 if tree else 5), crown(s, bark, 9 if tree else 4, tree), crown(s, bark, 3 if tree else 1, False)]}
+    brown = birch.FAR_BARK if leaf == "Leaf_Birch" else BROWN
+    out = {leaf: [s, thin_leaves(s, 8 if tree else 5), crown(s, bark, 9 if tree else 4, tree, brown), crown(s, bark, 3 if tree else 1, False, brown)]}
     if tree:
         out["Bark"] = [bark, coarser(bark, 0.16)]
     return out
@@ -260,7 +266,11 @@ def write(path, shapes):
 def main():
     here = Path(__file__).resolve().parent.parent / "assets/areas"
     out = {}
-    for name, parts in read(here / sys.argv[1] / "scene.glb").items():
+    shapes = read(here / sys.argv[1] / "scene.glb")
+    asked = {r["kind"] for r in json.loads((here / sys.argv[2] / "area.json").read_text())["strewn"]}
+    if "birch" in asked:
+        shapes |= {f"birch_{k + 1}": {m: Shape(*p) for m, p in birch.birch(k).items()} for k in range(birch.MANY)}
+    for name, parts in shapes.items():
         for material, all in levels(parts).items():
             print(f"{name:10} {material:11}", "  ".join(f"{len(s.faces):6}" for s in all))
             for k, s in enumerate(all):

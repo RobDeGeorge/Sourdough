@@ -1096,11 +1096,27 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             c *= 1.0 - ply * 0.38 * seen;
             c *= 1.0 + tone * seen + flake * 0.13 * seen;
             c = mix(c, vec3<f32>(0.030, 0.021, 0.019), furrow * 0.85 * mix(0.35, 1.0, seen));
+            var deep = flake * 0.0013 - furrow * 0.009 - ply * 0.0025;
+            @if(VERTEX_COLORS)
+            if in.color.b > 0.5 {
+                // Birch: white paper with dark dashes across it, cracked black at
+                // the foot, and twigs of dark purple brown. blender/birch.py.
+                let across = vec2<f32>(in.uv.x * 7.0, in.uv.y * 46.0) + noise2(in.uv * 13.0) * 0.5;
+                let dash = smoothstep(0.30, 0.52, noise2(across)) * smoothstep(-0.25, 0.25, noise2(in.uv * vec2<f32>(5.0, 2.3) + 3.0));
+                let scar = smoothstep(0.42, 0.60, noise2(in.uv * vec2<f32>(6.5, 3.0) + 17.0) + noise2(in.uv * 31.0) * 0.22);
+                let cracks = smoothstep(0.62, 0.92, in.color.g + noise2(in.uv * vec2<f32>(9.0, 3.4) + 5.0) * 0.55 + noise2(in.uv * 40.0) * 0.16);
+                let dark = max(max(dash * 0.72 * mix(0.45, 1.0, seen), scar * 0.9), cracks);
+                var white = mix(vec3<f32>(0.62, 0.60, 0.56), vec3<f32>(0.50, 0.42, 0.35), smoothstep(-0.1, 0.6, noise2(in.uv * vec2<f32>(2.0, 5.0) + 9.0)) * 0.6);
+                white *= 1.0 + flake * 0.07 * seen;
+                let rough = vec3<f32>(0.060, 0.050, 0.045) * (1.0 + flake * 0.5 * seen);
+                c = mix(vec3<f32>(0.070, 0.040, 0.034), mix(white, rough, dark), smoothstep(0.08, 0.20, stout));
+                deep = -dash * 0.0012 - cracks * (0.002 + furrow * 0.010) - scar * 0.002;
+            }
             pbr.material.base_color = vec4<f32>(c, 1.0);
             pbr.material.perceptual_roughness = 0.95;
             pbr.material.reflectance = vec3<f32>(0.15);
             let near = 1.0 - smoothstep(4.0, 14.0, dist);
-            pbr.N = bumped(pbr.N, p, near * (flake * 0.0013 - furrow * 0.009 - ply * 0.0025));
+            pbr.N = bumped(pbr.N, p, near * deep);
         }
     }
     let dist_pane = distance(p, view.world_position.xyz);
