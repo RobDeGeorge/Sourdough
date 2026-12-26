@@ -92,12 +92,13 @@ def round_it(points, colors, fine, sway):
     at, faces = ball(fine)
     low, high = np.percentile(points, 4, axis=0), np.percentile(points, 96, axis=0)
     # A ball of few faces lies inside the one it stands for.
-    half = np.maximum((high - low) / 2, 0.02) * (1.10 if fine else 1.25)
+    half = np.maximum((high - low) / 2, 0.02) * (1.25 if fine else 1.35)
     middle = (low + high) / 2
     up = at / half
     up /= np.linalg.norm(up, axis=1, keepdims=True)
     above = points[:, 1] > middle[1]
-    top, under = (colors[m].mean(0) if m.any() else colors.mean(0) for m in (above, ~above))
+    # The middle one, not the mean: a few pale flowers would turn a bush to stone.
+    top, under = (np.median(colors[m] if m.any() else colors, axis=0) for m in (above, ~above))
     k = (at[:, 1:2] + 1) / 2
     color = under * (1 - k) + top * k
     color[:, 3] *= sway
@@ -122,7 +123,12 @@ def thin_leaves(s, keep):
     owner = np.zeros(len(v), int)
     owner[new.reshape(-1, 3)] = of[:, None]
     middles = np.stack([np.bincount(owner, s.at[v, c], len(many)) for c in range(3)], 1) / np.maximum(np.bincount(owner, minlength=len(many)), 1)[:, None]
-    at = middles[owner] + (s.at[v] - middles[owner]) * keep ** 0.5 * 0.85
+    # A twig is long enough as it is.
+    arm = s.at[v] - middles[owner]
+    long = np.zeros(len(many))
+    np.maximum.at(long, owner, np.linalg.norm(arm, axis=1))
+    grown = np.where(long > 0.16, 1.0, keep ** 0.5 * 0.85)
+    at = middles[owner] + arm * grown[owner][:, None]
     out.append(Shape(at, s.up[v], s.color[v], s.uv[v], new.reshape(-1, 3)))
     return Shape.join(out)
 
@@ -152,6 +158,32 @@ def clumps(points, many):
     return near
 
 
+def trunk(bark, top):
+    """Three-sided, along the real one: as thick as that is at chest height, not at its roots."""
+    ground = 0.0
+    at, hearts = bark.at, [np.array([0.0, bark.at[:, 1].min(), 0.0])]
+    thick = None
+    for high in (1.2, top[1] * 0.55):
+        band = at[abs(at[:, 1] - ground - high) < 0.35]
+        # Branches leave it; what is nearest to where it was below is the trunk.
+        heart = hearts[-1]
+        for reach in (1.2, 0.6, 0.45):
+            near = band[np.linalg.norm((band - heart)[:, [0, 2]], axis=1) < reach]
+            if len(near) > 3:
+                heart = near.mean(0)
+        near = band[np.linalg.norm((band - heart)[:, [0, 2]], axis=1) < 0.45]
+        if thick is None and len(near) > 3:
+            thick = np.median(np.linalg.norm((near - heart)[:, [0, 2]], axis=1)) * 1.15
+        hearts.append(np.array([heart[0], ground + high, heart[2]]))
+    hearts.append(top)
+    thick = min(max(thick or 0.15, 0.08), 0.35)
+    turn = np.arange(3) * 2.0944
+    side = np.stack([np.cos(turn), 0 * turn, np.sin(turn)], 1)
+    ring = np.vstack([h + side * thick * k for h, k in zip(hearts, (1.35, 1.0, 0.8, 0.35))])
+    faces = [f for r in range(0, 9, 3) for a, b in ((0, 1), (1, 2), (2, 0)) for f in ([r + a, r + a + 3, r + b], [r + b, r + a + 3, r + b + 3])]
+    return Shape(ring, np.tile(side, (4, 1)), np.tile(BROWN, (12, 1)), np.zeros((12, 2)), np.array(faces))
+
+
 def crown(leaves, bark, many, fine):
     rng = np.random.default_rng(3)
     pick = rng.permutation(len(leaves.at))[:4000]
@@ -159,15 +191,7 @@ def crown(leaves, bark, many, fine):
     near = clumps(at, many)
     out = [round_it(at[near == k], color[near == k], fine, 0.6) for k in range(many) if (near == k).sum() > 20]
     if bark is not None:
-        # The trunk, three-sided, from the ground to the leaves.
-        foot = bark.at[bark.at[:, 1] < bark.at[:, 1].min() + 0.4].mean(0)
-        top = at.mean(0)
-        thick = (bark.at[bark.at[:, 1] < bark.at[:, 1].min() + 0.4] - foot)[:, [0, 2]].std() * 1.3
-        turn = np.arange(3) * 2.0944
-        side = np.stack([np.cos(turn), 0 * turn, np.sin(turn)], 1)
-        ring = np.vstack([foot + side * thick, top + side * thick * 0.5])
-        faces = [[a, a + 3, b] for a, b in ((0, 1), (1, 2), (2, 0))] + [[b, a + 3, b + 3] for a, b in ((0, 1), (1, 2), (2, 0))]
-        out.append(Shape(ring, np.vstack([side, side]), np.tile(BROWN, (6, 1)), np.zeros((6, 2)), np.array(faces)))
+        out.append(trunk(bark, at.mean(0)))
     return Shape.join(out)
 
 
@@ -182,7 +206,7 @@ def levels(parts):
         return {name: [s, coarser(s, size / 11), coarser(s, size / 5), last]}
     s, bark = parts[leaf], parts.get("Bark")
     tree = bark is not None
-    out = {leaf: [s, thin_leaves(s, 10 if tree else 5), crown(s, bark, 7 if tree else 3, tree), crown(s, bark, 2 if tree else 1, False)]}
+    out = {leaf: [s, thin_leaves(s, 10 if tree else 5), crown(s, bark, 9 if tree else 4, tree), crown(s, bark, 3 if tree else 1, False)]}
     if tree:
         out["Bark"] = [bark, coarser(bark, 0.16)]
     return out
@@ -219,7 +243,10 @@ def write(path, shapes):
     text = json.dumps(g, separators=(",", ":")).encode()
     text += b" " * (-len(text) % 4)
     whole = 12 + 8 + len(text) + 8 + len(data)
-    path.write_bytes(b"glTF" + struct.pack("<II", 2, whole) + struct.pack("<II", len(text), 0x4E4F534A) + text + struct.pack("<II", len(data), 0x004E4942) + data)
+    # All at once: somebody may be reading it.
+    new = path.with_suffix(".new")
+    new.write_bytes(b"glTF" + struct.pack("<II", 2, whole) + struct.pack("<II", len(text), 0x4E4F534A) + text + struct.pack("<II", len(data), 0x004E4942) + data)
+    new.replace(path)
 
 
 def main():
