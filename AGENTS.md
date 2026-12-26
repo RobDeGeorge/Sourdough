@@ -193,6 +193,7 @@ service. They ask for a backup first and for the wiki to be updated with it.
 | `scripts/mt photo twinmoon_cove herbs` | pictures from `tests/views/twinmoon_cove_herbs.json` |
 | `SET=herbs scripts/look/shoot.sh twinmoon_cove a b` | the same, then the views whose names begin with a and b, large, in `target/shots/photo-twinmoon_cove/few.jpg` |
 | `scripts/mt speed` | builds, then ten spots in live and in yours: speeds, and `target/tour/sheet.jpg` with both |
+| `scripts/mt speed --again <commit> --as yourname` | a checked commit that was too slow by a hair, measured a second time: both tables are kept, the mean counts. Once only |
 | `scripts/look/compare.py before after sheet.jpg` | what changed between two folders of pictures |
 | `scripts/mt web`, then `RUNS="A=1 SLOW=4" scripts/look/fps.sh` | speed in the browser, at full speed and with the processor slowed four times |
 | `scripts/look/rebuild.sh twinmoon_cove` | land, then wood grain and baked shade, then export |

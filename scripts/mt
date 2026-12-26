@@ -18,6 +18,7 @@ alone() {
   [ -z "${MT_ALONE:-}" ] || return 0
   local rank=2 need=5000
   case "$1" in deploy) rank=0 need=0 ;; check|batch) rank=1 ;; esac
+  [ "${2:-}" != --again ] || rank=1 # the end of a check
   exec "$TOOLS/scripts/mt" turn --rank "$rank" --need "$need" "$TOOLS/scripts/mt" "$@"
 }
 # A turn for any command. Going live comes first, then full checks, then pictures and trials.
@@ -83,6 +84,8 @@ scripts/mt <command>
   web       build the browser version into dist/
   webtest   start that build in a real browser, press keys, take pictures
   speed     build, then tour ten spots beside what is live: speeds, and pictures of both
+            speed --again <commit> --as NAME: what was checked, measured a second time; both
+            tables are kept and the mean counts. Once only
   turn      wait for the graphics card and run something: scripts/mt turn [--need MB] <command ...>. Going live
             goes first, then full checks, then all else
   spare     run a long job that can wait, such as baking land or a big cargo build; it stands
@@ -390,7 +393,33 @@ t_tour() {
   python3 "$TOOLS/scripts/look/compare.py" "$out/live" "$out/new" "$out/sheet.jpg"
 }
 
+# What was checked, measured once more: the very build that would go live, beside live. Both tables
+# are kept and the mean of the two counts, whatever it says. Twice is the most: whoever may repeat
+# until it fits has not measured anything.
+t_again() {
+  local who="" commit="" d room
+  while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; *) commit=$1 ;; esac; shift; done
+  named "$who"
+  commit=$(git rev-parse --verify -q "$commit^{commit}") || { echo "scripts/mt speed --again <commit> --as NAME"; exit 1; }
+  d="$RESULTS/$(vouched "$commit")"
+  [ -f "$d/passed" ] && [ "$(cat "$d/kind")" = full ] || { echo "${commit:0:7} has not passed a full check"; exit 1; }
+  [ ! -f "$d/speed-2.txt" ] || { echo "${commit:0:7} has been measured twice already, and that is the most. What counts: $(tail -1 "$d/speed.txt")"; exit 1; }
+  git merge-base --is-ancestor main "$commit" || { echo "somebody went live since that check: it would be measured beside something else. Check again"; exit 1; }
+  alone speed --again "$commit" --as "$who" # what can be refused is refused before the wait, and looked at again after it
+  if [ -z "${MT_QUIET:-}" ]; then quiet "$TOOLS/scripts/mt" speed --again "$commit" --as "$who"; return; fi
+  # Whoever breaks one off half way is seen here.
+  echo "$(date '+%F %T') begun by $who" | tee -a "$d/again"
+  room=$(mktemp -d "$TMPDIR/again-XXXXXX")
+  git archive "$commit" assets | tar -x -C "$room"
+  cp -a --reflink=auto "$d/dist" "$room/dist"
+  if ! ( cd "$room"; t_tour ); then rm -rf "$room"; echo "FAIL  it was not measured; the first result stands"; exit 1; fi
+  node "$TOOLS/scripts/look/tour.mjs" --mean "$d/speed.txt" "$room/target/tour/speed.txt" "$room/both.txt" || { rm -rf "$room"; exit 1; }
+  cp "$d/speed.txt" "$d/speed-1.txt"; cp "$room/target/tour/speed.txt" "$d/speed-2.txt"
+  cp "$room/both.txt" "$d/speed.txt.new"; mv "$d/speed.txt.new" "$d/speed.txt"
+  rm -rf "$room"
+}
 t_speed() {
+  if [ "${1:-}" = --again ]; then shift; t_again "$@"; return; fi
   if [ -z "${MT_QUIET:-}" ]; then quiet "$TOOLS/scripts/mt" speed; return; fi
   t_tour
 }
@@ -813,7 +842,7 @@ t_tidy() {
 
 case "${1:-}" in
   # Built before the turn: nobody need wait for a compiler.
-  speed) [ -n "${MT_ALONE:-}" ] || t_web >/dev/null; alone "$@" ;;
+  speed) if [ "${2:-}" != --again ]; then [ -n "${MT_ALONE:-}" ] || t_web >/dev/null; alone "$@"; fi ;;
   webtest|deploy) alone "$@" ;;
 esac
 case "${1:-}" in
