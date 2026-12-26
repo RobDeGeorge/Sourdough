@@ -44,16 +44,7 @@ pub struct Shaped {
     pub lips: Vec<(Vec3, Vec3)>,
     /// The triangles from here on are the faces under the lips.
     pub faces_from: usize,
-    /// All of it in one, for whatever grows on it. What is drawn is in squares.
-    pub whole: Handle<Mesh>,
 }
-
-/// A square of the ground: drawn, and put in shadow, only when it is in view.
-#[derive(Component)]
-struct Square;
-
-/// How wide the squares are, and how wide those far out.
-const SQUARES: [f32; 2] = [12.0, 60.0];
 
 pub struct EdgesPlugin;
 
@@ -66,18 +57,18 @@ impl Plugin for EdgesPlugin {
 
 fn shape(
     mut commands: Commands,
-    parts: Query<(Entity, &ChildOf, &Mesh3d, &MeshMaterial3d<Painted>, &Transform), (Added<MeshMaterial3d<Painted>>, Without<Shaped>, Without<Square>)>,
+    parts: Query<(Entity, &ChildOf, &Mesh3d), (Added<MeshMaterial3d<Painted>>, Without<Shaped>)>,
     names: Query<&Name>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut painted: ResMut<Assets<Painted>>,
     area: Res<CurrentArea>,
 ) {
-    let ground = parts.iter().find(|(_, of, ..)| names.get(of.get()).is_ok_and(|n| n.as_str() == "Ground"));
-    let Some((part, node, mesh, paint, place)) = ground else { return };
+    let ground = parts.iter().find(|(_, of, _)| names.get(of.get()).is_ok_and(|n| n.as_str() == "Ground"));
+    let Some((part, _, mesh)) = ground else { return };
     let began = bevy::platform::time::Instant::now();
     let Some(land) = meshes.get(&mesh.0).and_then(Land::read) else {
         warn!("the ground has no paint to find edges in");
-        commands.entity(part).insert(Shaped { lips: default(), faces_from: usize::MAX, whole: mesh.0.clone() });
+        commands.entity(part).insert(Shaped { lips: default(), faces_from: usize::MAX });
         return;
     };
     let before = land.points.len();
@@ -87,13 +78,8 @@ fn shape(
     let (points, faces_from) = (shaped.points.len(), shaped.faces_from);
     let lips = shaped.lips.clone();
     let edge = lips.len();
-    let squares = shaped.squares();
-    let many = squares.len();
-    for square in squares {
-        commands.spawn((InArea, Square, ChildOf(node.parent()), Mesh3d(meshes.add(square)), paint.clone(), *place));
-    }
-    let whole = meshes.add(shaped.mesh());
-    commands.entity(part).remove::<Mesh3d>().insert(Shaped { lips, faces_from, whole });
+    let fine = meshes.add(shaped.mesh());
+    commands.entity(part).insert((Mesh3d(fine), Shaped { lips, faces_from }));
 
     let material = painted.add(Painted {
         base: StandardMaterial { fog_enabled: false, ..default() },
@@ -111,7 +97,7 @@ fn shape(
             VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, 17.0) },
         ));
     }
-    info!("edges: ground {before} points, now {points} in {many} squares; {pebbled} in loose stones, {} pieces of lip; {} ms", edge, began.elapsed().as_millis());
+    info!("edges: ground {before} points, now {points}; {pebbled} in loose stones, {} pieces of lip; {} ms", edge, began.elapsed().as_millis());
 }
 
 fn hash2(p: Vec2) -> f32 {
@@ -581,37 +567,10 @@ impl Shape {
         heaps
     }
 
-    /// The ground in squares, each with its own points.
-    fn squares(&self) -> Vec<Mesh> {
-        let mut squares: HashMap<(i32, i32, bool), (Shape, HashMap<u32, u32>)> = default();
-        for t in &self.tris {
-            let heart = t.iter().map(|i| self.points[*i as usize].at.xz()).sum::<Vec2>() / 3.0;
-            let far = heart.abs().max_element() > SQUARES[1];
-            let spot = (heart / SQUARES[far as usize]).floor();
-            let (square, known) = squares.entry((spot.x as i32, spot.y as i32, far)).or_default();
-            let tri = t.map(|i| {
-                *known.entry(i).or_insert_with(|| {
-                    square.points.push(self.points[i as usize]);
-                    square.points.len() as u32 - 1
-                })
-            });
-            square.tris.push(tri);
-        }
-        squares
-            .into_values()
-            .map(|(square, _)| {
-                let mut mesh = square.mesh();
-                mesh.asset_usage = RenderAssetUsages::RENDER_WORLD;
-                mesh
-            })
-            .collect()
-    }
-
-    /// In one piece, for the plants to be sown on. It is never drawn.
     fn mesh(self) -> Mesh {
         let of = |get: fn(&Point) -> [f32; 2]| self.points.iter().map(get).collect::<Vec<_>>();
         let paint: Vec<[f32; 4]> = self.points.iter().map(|p| p.paint.to_array()).collect();
-        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::MAIN_WORLD)
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, of(|p| [p.turf, p.path]))
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, of(|p| [p.rock, p.earth]))
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.points.iter().map(|p| p.at.to_array()).collect::<Vec<_>>())
