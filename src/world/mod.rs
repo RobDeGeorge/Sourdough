@@ -39,6 +39,7 @@ mod stones;
 mod surf;
 pub mod tide;
 pub mod tune;
+pub mod warm;
 mod water;
 mod wind;
 
@@ -65,7 +66,7 @@ impl Plugin for WorldPlugin {
             stones::StonesPlugin,
             water::WaterPlugin,
         ));
-        app.add_plugins((edges::EdgesPlugin, birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin, ship::ShipPlugin, tune::TunePlugin, sea_life::SeaLifePlugin, slates::SlatesPlugin));
+        app.add_plugins((edges::EdgesPlugin, birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin, ship::ShipPlugin, tune::TunePlugin, sea_life::SeaLifePlugin, slates::SlatesPlugin)).add_plugins(warm::WarmPlugin);
     }
 }
 
