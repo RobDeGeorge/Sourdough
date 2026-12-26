@@ -1,8 +1,9 @@
-// Talking to Claude without leaving the game: `claude` in the console, the
-// answers on screen, settings that change while you play, and the way to a new
+// Talking to Claude without leaving the game: a terminal (Enter), the answers
+// on screen, settings that change while you play, and the way to a new
 // version and back to the same spot. The server holds one question open and
 // answers when there is news (/api/live). `scripts/talk` is the other end.
 import { photograph } from './notes.js';
+import { makeTerminal } from './terminal.js';
 
 const box = (id) => document.getElementById(id);
 const kept = (name) => { try { return localStorage.getItem(name); } catch (_) { return null; } };
@@ -17,13 +18,24 @@ export const trying = location.pathname.startsWith('/preview/');
 export function makeTalk(world) {
   const said = box('said'), offer = box('offer');
   let rev = '', news = null, first = null, waiting = null, seen = parseInt(kept('mindtide_heard'), 10) || 0;
+  const known = () => !!kept('mindtide_key');
   let going = null; // the version on offer: 'live' or 'preview'
 
-  function show(who, text) {
+  // The terminal shows bold and code; here they are only stars and ticks.
+  const plain = (text) => text.replace(/\*\*(.+?)\*\*/g, '$1').replace(/`([^`\n]+)`/g, '$1');
+
+  function show(who, text, kind) {
     const row = document.createElement('div');
-    const name = document.createElement('b');
-    name.textContent = `${who} `;
-    row.append(name, text); // never as HTML
+    if (kind === 'step') {
+      // One line that says what is being done, not a pile of them.
+      said.querySelector('.step')?.remove();
+      row.className = 'step';
+      row.textContent = text; // never as HTML
+    } else {
+      const name = document.createElement('b');
+      name.textContent = `${who} `;
+      row.append(name, text.length > 600 ? `${text.slice(0, 560)}… Enter shows the rest` : text);
+    }
     said.append(row);
     while (said.childElementCount > 3) said.firstElementChild.remove();
     // Long enough to read while doing something else.
@@ -35,8 +47,13 @@ export function makeTalk(world) {
       if (one.id <= seen) continue;
       seen = one.id;
       if (one.who === 'owner') continue;
-      world.say(`${one.who}: ${one.text}`);
-      if (!world.consoleOpen()) show(one.who, one.text);
+      const text = plain(one.text);
+      if (one.kind === 'typed') { terminal.say(`> ${text}`, 'asked'); continue; } // at the terminal
+      if (one.kind === 'step') terminal.say(`· ${text}`, 'step');
+      else terminal.say(one.kind === 'said' ? text : `${one.who}: ${text}`);
+      // What is old was for another time.
+      const old = Date.parse(one.at_iso) < Date.now() - 90000;
+      if (!old && !world.reading()) show('claude', text, one.kind);
     }
     keep('mindtide_heard', String(seen));
   }
@@ -98,28 +115,28 @@ export function makeTalk(world) {
     }
   })();
 
-  async function command(words) {
-    if (words[0]?.toLowerCase() === 'passcode') {
-      const key = words.slice(1).join('');
-      if (!key) throw new Error('claude passcode, then the passcode.');
-      const reply = await fetch('/api/live', { cache: 'no-store', headers: { 'X-Mindtide-Key': key } });
-      const { key: known } = await reply.json();
-      if (known === 'wait') throw new Error('Too many wrong passcodes. Try again in ten minutes.');
-      if (known !== 'ok') throw new Error('That is not the passcode.');
-      keep('mindtide_key', key);
-      rev = '';
-      waiting?.abort();
-      return 'This browser knows you now. Try: claude hello';
-    }
-    if (!words.length) return `${news?.listening ? 'Claude is listening' : 'Nobody is listening just now; what you say is kept until somebody is'}. Say something: claude the stars are too bright`;
-    if (!kept('mindtide_key')) throw new Error('First tell it who you are: claude passcode, then the passcode.');
+  async function passcode(key) {
+    key = key.replace(/^(\/?claude\s+)?passcode\s*/i, '').replace(/\s/g, '');
+    if (!key) throw new Error('Type the passcode.');
+    const reply = await fetch('/api/live', { cache: 'no-store', headers: { 'X-Mindtide-Key': key } });
+    const { key: known } = await reply.json();
+    if (known === 'wait') throw new Error('Too many wrong passcodes. Try again in ten minutes.');
+    if (known !== 'ok') throw new Error('That is not the passcode.');
+    keep('mindtide_key', key);
+    rev = '';
+    waiting?.abort();
+    return 'This browser knows you now. Type anything and press Enter: it goes straight to Claude, with what you see.';
+  }
+
+  async function tell(text) {
+    if (!known() || /^passcode\b/i.test(text)) return passcode(text);
     const at = world.here();
     if (!at) throw new Error('Not in the world yet.');
     at.picture = await photograph(world.canvas);
-    const reply = await fetch('/api/talk', { method: 'POST', headers: { 'Content-Type': 'application/json', ...signed() }, body: JSON.stringify({ ...at, text: words.join(' ') }) });
+    const reply = await fetch('/api/talk', { method: 'POST', headers: { 'Content-Type': 'application/json', ...signed() }, body: JSON.stringify({ ...at, text }) });
     const answer = await reply.json().catch(() => ({}));
     if (!reply.ok) throw new Error(answer.error || `the server said ${reply.status}`);
-    return news?.listening ? 'Sent. You can close this; the answer comes on screen.' : 'Kept. Nobody is listening just now.';
+    return news?.listening ? undefined : 'Kept. Nobody is listening just now.';
   }
 
   function version([to]) {
@@ -129,5 +146,17 @@ export function makeTalk(world) {
     go(to);
   }
 
-  return { command, version, go, comeBack };
+  // Its own terminal: what Claude writes and does in the session on the server,
+  // as it happens, and a line to answer on.
+  const terminal = makeTerminal({
+    id: 'claude',
+    hello: known() ? 'This is the Claude session that is building the world. Type anything.' : 'Type the passcode once, and this browser can talk to Claude.',
+    idle: () => (!known() ? 'the passcode · Esc closes' : `${news?.listening ? 'Claude is listening' : 'nobody is listening just now; what you say is kept'} · Enter sends · Esc closes`),
+    run: tell,
+    follow: true,
+    secret: (text) => !known() || /^\/?(claude\s+)?passcode\b/i.test(text),
+    close: world.close,
+  });
+
+  return { terminal, version, go, comeBack };
 }

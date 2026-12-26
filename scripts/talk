@@ -3,7 +3,9 @@
 
   scripts/talk                                 the last things said
   scripts/talk watch --as NAME                 listen: a line for each thing said or noted
-  scripts/talk say "words" --as NAME           an answer, on their screen
+  scripts/talk watch --as NAME --mirror        and show this Claude session in the game as it
+        happens: what is written, each step, and what is typed at the terminal
+  scripts/talk say "words" --as NAME           an answer, on their screen; not needed while mirroring
   scripts/talk tune                            what can be changed live, and what is
   scripts/talk tune haze=1.5 sound.sea=0.6 --as NAME
   scripts/talk tune reset --as NAME            everything as built, moved things too
@@ -14,7 +16,7 @@
 
 Numbers are times the usual: 1 is as built, 0 to 10.
 """
-import fcntl, json, os, re, secrets, sys, tempfile, time
+import fcntl, glob, json, os, re, secrets, sys, tempfile, time
 from datetime import datetime, timezone
 
 DIR = os.environ.get("MINDTIDE_TALK", "/home/kora/mindtide-board/talk")
@@ -81,7 +83,7 @@ def told(one):
     """One line, however it was typed: whoever listens reads by lines."""
     text = " / ".join(one["text"].splitlines())
     if one["who"] != "owner":
-        return f"{one['id']} {one['who']}: {text}"
+        return f"{one['id']} {one['who']}{' (' + one['kind'] + ')' if one.get('kind') else ''}: {text[:300]}"
     at = " ".join(f"{v:.1f}" for v in one["pos"])
     look = " ".join(f"{v:.1f}" for v in one["target"])
     picture = os.path.join(DIR, f"{one['id']}.jpg")
@@ -89,13 +91,13 @@ def told(one):
             f"eye {at}, looking at {look}{', picture ' + picture if os.path.isfile(picture) else ''}]")
 
 
-def say(who, text):
+def say(who, text, kind=None):
     os.makedirs(DIR, exist_ok=True)
     with open(TALK, "a+", encoding="utf-8") as f:
         fcntl.flock(f, fcntl.LOCK_EX)  # the server writes here too
         last = max((one["id"] for one in lines()), default=0)
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        f.write(json.dumps({"id": last + 1, "who": who, "text": text, "at_iso": now}, ensure_ascii=False) + "\n")
+        f.write(json.dumps({"id": last + 1, "who": who, **({"kind": kind} if kind else {}), "text": text, "at_iso": now}, ensure_ascii=False) + "\n")
 
 
 def note_ids():
@@ -105,7 +107,59 @@ def note_ids():
         return []
 
 
-def watch(who):
+def session():
+    """Where Claude Code writes down the session this runs in."""
+    name = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    found = glob.glob(os.path.expanduser(f"~/.claude/projects/*/{name}.jsonl")) if name else []
+    return found[0] if found else stop("--mirror works only from inside a Claude Code session")
+
+
+def shown(line):
+    """What of one line of a session the owner would see at the terminal: (kind, words).
+    Never what a command printed: it may hold anything."""
+    try:
+        d = json.loads(line)
+    except ValueError:
+        return
+    body = (d.get("message") or {}).get("content")
+    if d.get("isSidechain") or d.get("isMeta") or not body:
+        return
+    if d.get("type") == "user" and (d.get("origin") or {}).get("kind") == "human":
+        yield "typed", body if isinstance(body, str) else " ".join(b.get("text", "") for b in body)
+    elif d.get("type") == "assistant" and isinstance(body, list):
+        for b in body:
+            if b.get("type") == "text" and b["text"].strip():
+                yield "said", b["text"].strip()
+            elif b.get("type") == "tool_use":
+                how = b.get("input") or {}
+                words = how.get("description") or how.get("summary") or os.path.basename(how.get("file_path") or "") or how.get("query") or ""
+                yield "step", f"{b.get('name', '')}: {words}" if words else b.get("name", "")
+
+
+def mirror(who, path, heard):
+    """Pass on what the session has grown by since last time."""
+    size = os.path.getsize(path)
+    at = heard.get("mirror") or {}
+    if at.get("path") != path or at.get("to", 0) > size:
+        heard["mirror"] = {"path": path, "to": size}  # not what was said before
+        return
+    if at["to"] == size:
+        return
+    with open(path, "rb") as f:
+        f.seek(at["to"])
+        new = f.read()
+    whole = new.rfind(b"\n") + 1  # the last line may be half written
+    heard["mirror"] = {"path": path, "to": at["to"] + whole}
+    try:
+        secret = open(PASSCODE).read().strip()
+    except OSError:
+        secret = ""
+    for line in new[:whole].decode("utf-8", "replace").splitlines():
+        for kind, words in shown(line):
+            say(who, (words.replace(secret, "******") if secret else words)[:6000], kind)
+
+
+def watch(who, follow):
     os.makedirs(DIR, exist_ok=True)
     turn = open(os.path.join(DIR, ".listener"), "a+")
     try:
@@ -127,6 +181,8 @@ def watch(who):
         with open(here, "w"):
             pass
         before = dict(heard)
+        if follow:
+            mirror(who, follow, heard)
         for one in lines():
             if one["id"] > heard["said"]:
                 heard["said"] = one["id"]
@@ -191,6 +247,8 @@ def main():
         i = args.index("--as")
         who = args[i + 1] if len(args) > i + 1 else None
         del args[i:i + 2]
+    follow = "--mirror" in args
+    args = [a for a in args if a != "--mirror"]
     what, rest = (args[0], args[1:]) if args else ("", [])
     if what in ("say", "watch", "move") or (what == "tune" and rest):
         if not re.fullmatch(r"[a-z][a-z0-9-]*", who or ""):
@@ -201,7 +259,7 @@ def main():
     elif what == "say" and len(rest) == 1 and rest[0].strip():
         say(who, rest[0].strip()[:2000])
     elif what == "watch":
-        watch(who)
+        watch(who, session() if follow else None)
     elif what == "tune":
         tune(rest)
     elif what == "move":

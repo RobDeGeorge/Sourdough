@@ -20,7 +20,7 @@ Do these in order, before you change anything.
    asking. Take one as you would any task, with `scripts/board start "note 7: ..."`, and
    when it is live `scripts/notes done 7 "what changed" --as yourname`.
    **Then what was said:** `scripts/talk`. The owner can talk to us from inside the game
-   (`claude ...` in the console). If nobody is listening, listen: below.
+   (Enter opens a Claude terminal). If nobody is listening, listen: below.
 2. **Choose your name** for the session and keep it: `claude`, `codex`, `gemini`.
    If that name is already under "Doing now" and it is not you, add a number:
    `claude-2`. Every `scripts/board` command that changes something ends in
@@ -57,6 +57,8 @@ Do these in order, before you change anything.
 - One agent listens, so that nobody answers twice: `scripts/talk watch --as yourname`, kept
   running with the Monitor tool. Each line is something said, or a note left. It
   refuses if somebody else is listening.
+- From Claude Code, `scripts/talk watch --as yourname --mirror`: the game then shows your session itself,
+  what you write and each step, so just answer as you would at the terminal. The owner asked for this.
 - `scripts/talk say "words" --as yourname` puts an answer on their screen. Answer at once,
   even if only to say what you will do; they are standing there waiting.
 - `scripts/talk tune haze=1.5 sound.sea=0.6 --as yourname` changes the world in front of
@@ -166,6 +168,7 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/seats.rs` | places to sit |
 | `web/console.js`, `src/world/orders.rs` | the console (T): the commands; fetching and tidying loose things. Named places are `places` in an area's `lore.json` |
 | `web/place.js`, `src/player/arrive.rs` | the compass and coordinates (P); finding ground to stand on for `tp x z` |
+| `web/terminal.js` | the box to type in that the console and the Claude terminal share |
 | `web/talk.js`, `src/world/tune.rs` | talking to Claude from the game, new versions on offer (Y); settings that change while playing |
 | `web/notes.js` | leaving a note (N), the notes and the board as pages of the menu |
 | `src/world/contact.rs` | shade where loose things touch the ground |
