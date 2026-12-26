@@ -23,12 +23,15 @@ use bevy::prelude::*;
 
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
-use crate::area::{CurrentArea, InArea};
+use crate::area::{CurrentArea, FIRST_SPAWN, InArea};
 use crate::state::AppState;
 
 /// Pieces to a side of a triangle that has a border in it. They are half a
-/// metre, so this makes ten centimetres.
-const PIECES: usize = 5;
+/// metre, so this makes twelve centimetres.
+const PIECES: usize = 4;
+/// Borders further than this from where the player starts are left as they came:
+/// the ground is drawn whole, and once more for shadows, wherever you look.
+const NEAR: f32 = 46.0;
 /// Borders shape the ground this far to either side.
 const REACH: f32 = 0.60;
 /// Stones are gathered into patches this wide.
@@ -70,7 +73,7 @@ fn shape(
     };
     let before = land.points.len();
     let sea = area.def.water_level_y.unwrap_or(-1000.0);
-    let shaped = land.shaped(sea);
+    let shaped = land.shaped(sea, area.layout.spawns.get(FIRST_SPAWN).map_or(Vec2::ZERO, |s| Vec3::from(s.pos).xz()));
     let stones = shaped.stones();
     let (points, faces_from) = (shaped.points.len(), shaped.faces_from);
     let lips = shaped.lips.clone();
@@ -91,7 +94,7 @@ fn shape(
             Mesh3d(meshes.add(heap.mesh())),
             MeshMaterial3d(material.clone()),
             Transform::from_translation(Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5) * PATCH),
-            VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, 34.0) },
+            VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, 17.0) },
         ));
     }
     info!("edges: ground {before} points, now {points}; {pebbled} in loose stones, {} pieces of lip; {} ms", edge, began.elapsed().as_millis());
@@ -245,8 +248,8 @@ impl Land {
 
     /// Cut the triangles with borders in them into small ones. Those beside
     /// them are cut to match, so there is never a gap or a loose corner.
-    fn cut_finer(&mut self, sea: f32) {
-        let near: Vec<bool> = self.points.iter().map(|p| p.at_border(sea)).collect();
+    fn cut_finer(&mut self, sea: f32, middle: Vec2) {
+        let near: Vec<bool> = self.points.iter().map(|p| p.at.xz().distance(middle) < NEAR && p.at_border(sea)).collect();
         let coarse = std::mem::take(&mut self.tris);
         let points = &mut self.points;
         let mut along: HashMap<(u32, u32), u32> = default();
@@ -313,9 +316,9 @@ impl Land {
         }
     }
 
-    fn shaped(mut self, sea: f32) -> Shape {
+    fn shaped(mut self, sea: f32, middle: Vec2) -> Shape {
         measure(&mut self.points, &self.tris);
-        self.cut_finer(sea);
+        self.cut_finer(sea, middle);
         measure(&mut self.points, &self.tris);
         let Self { mut points, tris } = self;
 
@@ -651,7 +654,7 @@ mod tests {
     fn edges_have_height_and_no_gaps() {
         let coarse = slope();
         let area: f32 = 20.0 * 20.0;
-        let shape = coarse.shaped(-100.0);
+        let shape = coarse.shaped(-100.0, Vec2::splat(10.0));
         assert!(shape.lips.len() > 100, "{} lips", shape.lips.len());
         assert!(shape.points.iter().all(|p| p.at.is_finite() && (p.up.length() - 1.0).abs() < 0.01));
         // Every side of a triangle has a neighbour, but for the outside of the
