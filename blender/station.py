@@ -21,7 +21,7 @@ import bpy
 from mathutils import Matrix, Vector, noise
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-from mindtide import material
+from mindtide import each, material
 
 # --- where things stand. furnish.py uses the same numbers for the house.
 CENTRE, TURN, FLOOR = (18.60, -33.60), math.radians(6), 6.80
@@ -182,16 +182,16 @@ class Shape:
         made = bmesh.ops.create_cube(self.bm, size=1.0)["verts"]
         for v in made:
             v.co = Vector(v.co[i] * size[i] + dice.uniform(-1, 1) * rough for i in range(3))
-        verts = set(made)
+        verts = made
         if bevel:
-            out = bmesh.ops.bevel(self.bm, geom=list({e for v in made for e in v.link_edges}), offset=bevel, segments=1, affect="EDGES")
-            verts = {v for f in out["faces"] for v in f.verts} | {v for v in made if v.is_valid}
+            out = bmesh.ops.bevel(self.bm, geom=each(e for v in made for e in v.link_edges), offset=bevel, segments=1, affect="EDGES")
+            verts = each([v for f in out["faces"] for v in f.verts] + [v for v in made if v.is_valid])
         m = Matrix.Translation(at) @ (turn or Matrix())
         for v in verts:
             v.co = m @ v.co
             if self.tone:
                 v[self.tone] = (shade, shade, shade, 1)
-        for f in {f for v in verts for f in v.link_faces}:
+        for f in each(f for v in verts for f in v.link_faces):
             f.material_index = self.slot(mat)
 
     def prism(self, section, ways, mat, shade=1.0):
@@ -233,16 +233,16 @@ class Shape:
 
     def done(self, name, matrix, angle=35, **tags):
         """Closed pieces are turned the right way out; sheets already look where they should."""
-        bm, left = self.bm, set(self.bm.faces)
+        bm, left = self.bm, dict.fromkeys(self.bm.faces)
         while left:
-            piece = [left.pop()]
+            piece = [left.popitem()[0]]
             whole = True
             for f in piece:
                 for e in f.edges:
                     whole &= len(e.link_faces) == 2
                     for g in e.link_faces:
                         if g in left:
-                            left.remove(g)
+                            del left[g]
                             piece.append(g)
             if whole:
                 bmesh.ops.recalc_face_normals(bm, faces=piece)
@@ -310,14 +310,14 @@ def take_down():
     bm = bmesh.new()
     bm.from_mesh(o.data)
     names = [m.name for m in o.data.materials]
-    todo, cut, count = set(bm.verts), [], {}
+    todo, cut, count = dict.fromkeys(bm.verts), [], {}
     while todo:
-        piece = [todo.pop()]
+        piece = [todo.popitem()[0]]
         for v in piece:
             for e in v.link_edges:
                 w = e.other_vert(v)
                 if w in todo:
-                    todo.remove(w)
+                    del todo[w]
                     piece.append(w)
         low = min((o.matrix_world @ v.co).z for v in piece)
         mats = {names[f.material_index] for v in piece for f in v.link_faces}
@@ -463,7 +463,7 @@ def build_tower():
             ring = [stone.vert(p) for p in (pts[0], pts[1], inner[1], inner[0], pts[2], pts[3], inner[3], inner[2])]
             first = len(stone.bm.faces)
             fs = [stone.face([ring[j] for j in q], "PBR_StoneSlates") for q in ((0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7))]
-            bmesh.ops.bevel(stone.bm, geom=list({e for f in fs for e in f.edges}), offset=0.014, segments=1, affect="EDGES")
+            bmesh.ops.bevel(stone.bm, geom=each(e for f in fs for e in f.edges), offset=0.014, segments=1, affect="EDGES")
     # A band under the brackets, the brackets, and the deck they carry.
     stone.lathe([(2.30, 27.80), (2.42, 27.82), (2.47, 27.88), (2.47, 27.97), (2.40, 28.04), (2.30, 28.06)], 48, "PBR_StoneSlates", closed=True)
     curl = [(2.28, 28.06), (2.44, 28.10), (2.56, 28.20), (2.66, 28.36), (2.84, 28.46), (3.02, 28.52), (3.12, 28.62), (3.14, 28.81), (2.28, 28.81)]

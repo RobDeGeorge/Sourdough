@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 from cairn import cairn
 from grain import grain
 from shade import shade
-from mindtide import finish, material
+from mindtide import each, finish, material
 
 WOOD = {"PBR_DockPlanks", "PBR_DarkTimber"}
 
@@ -31,13 +31,13 @@ def board(bm, size, at, turn=None, bevel=0.004, mat=0, wear=None):
     made = bmesh.ops.create_cube(bm, size=1.0)["verts"]
     for v in made:
         v.co = Vector(v.co[i] * size[i] + r.uniform(-1, 1) * 0.0018 for i in range(3))
-    edges = list({e for v in made for e in v.link_edges})
+    edges = each(e for v in made for e in v.link_edges)
     out = bmesh.ops.bevel(bm, geom=edges, offset=bevel, segments=1, affect="EDGES")
-    verts = {v for f in out["faces"] for v in f.verts} | {v for v in made if v.is_valid}
+    verts = each([v for f in out["faces"] for v in f.verts] + [v for v in made if v.is_valid])
     m = Matrix.Translation(at) @ (turn or Matrix())
     for v in verts:
         v.co = m @ v.co
-    for f in {f for v in verts for f in v.link_faces}:
+    for f in each(f for v in verts for f in v.link_faces):
         f.material_index = mat
 
 
@@ -584,19 +584,19 @@ def brackets(dock):
     bm = bmesh.new()
     bm.from_mesh(dock.data)
     bm.transform(dock.matrix_world)
-    todo, posts = {f for f in bm.faces if f.material_index == iron}, []
+    todo, posts = dict.fromkeys(f for f in bm.faces if f.material_index == iron), []
     while todo:
-        part = [todo.pop()]
+        part = [todo.popitem()[0]]
         for f in part:
-            for g in {g for e in f.edges for g in e.link_faces} & todo:
-                todo.remove(g)
+            for g in each(g for e in f.edges for g in e.link_faces if g in todo):
+                del todo[g]
                 part.append(g)
-        spots = {v for f in part for v in f.verts}
+        spots = each(v for f in part for v in f.verts)
         low, high = min(v.co.z for v in spots), max(v.co.z for v in spots)
         if 3.55 < low and high > 3.75:  # the cap on a post
             posts.append(sum((v.co for v in spots), Vector()) / len(spots))
         elif low > 2.6:
-            bmesh.ops.delete(bm, geom=list(spots), context="VERTS")
+            bmesh.ops.delete(bm, geom=spots, context="VERTS")
     for post in posts:
         out = 1 if post.x < -2 else -1  # over the boards
         at = lambda a, z: Vector((post.x + out * a, post.y, z))
