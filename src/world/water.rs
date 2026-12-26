@@ -174,7 +174,7 @@ fn pour_sea(
         .unwrap_or_default();
     for part in water {
         if let Some(mut mesh) = parts.get(part).ok().and_then(|m| meshes.get_mut(&m.0)) {
-            surf.teach(&mut mesh, near(part));
+            surf.teach(&mut mesh, near(part), Vec2::ZERO);
         }
         {
             commands

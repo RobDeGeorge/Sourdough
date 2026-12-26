@@ -199,8 +199,10 @@ impl Surf {
 
     /// Give a piece of sea what the shader needs, and near the shore, where
     /// waves are steep, four faces for one.
-    pub fn teach(&self, mesh: &mut Mesh, near: bool) {
-        let Some((points, colors)) = sea_of(mesh) else { return };
+    pub fn teach(&self, mesh: &mut Mesh, near: bool, middle: Vec2) {
+        let Some((mut points, colors)) = sea_of(mesh) else { return };
+        // Where in the world, or the waves would begin anew in every piece of sea.
+        points.iter_mut().for_each(|p| *p += middle);
         let mut all: Vec<[f32; 5]> = points
             .iter()
             .zip(&colors)

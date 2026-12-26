@@ -354,7 +354,7 @@ fn draw(
             commands.entity(part).insert(NotShadowCaster);
         }
         if let Some(mut water) = area.def.water_level_y.and_then(|level| water(&points, plan.patch, s.wide as f32, level)) {
-            surf.teach(&mut water, false);
+            surf.teach(&mut water, false, s.middle().xz());
             commands.entity(part).with_child((Mesh3d(meshes.add(water)), MeshMaterial3d(sea.0.clone()), NotShadowCaster));
         }
         land.drawn.insert(s, part);
@@ -450,7 +450,7 @@ fn plant(mut commands: Commands, mut land: ResMut<Land>, area: Res<CurrentArea>,
     let here = Square::holding(at, SMALLEST);
     let mut near: Vec<Square> = (-3..=3)
         .flat_map(|x| (-3..=3).map(move |y| Square { x: here.x + x, y: here.y + y, ..here }))
-        .filter(|s| Land::on_map(plan, *s) && away(s) < GRASS && !meadows.get(s).is_some_and(|m| m.done))
+        .filter(|s| Land::on_map(plan, *s) && away(s) < GRASS && land.drawn.contains_key(s) && !meadows.get(s).is_some_and(|m| m.done))
         .collect();
     near.sort_by(|a, b| away(a).total_cmp(&away(b)));
     let began = bevy::platform::time::Instant::now();
