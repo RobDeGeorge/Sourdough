@@ -137,7 +137,9 @@ big_build() {
 }
 
 t_web() {
-  big_build cargo build --profile web --target wasm32-unknown-unknown
+  # Every browser of the last few years can do four sums at once (SIMD).
+  CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-C target-feature=+simd128" \
+    big_build cargo build --profile web --target wasm32-unknown-unknown
   rm -rf dist.new; mkdir dist.new
   bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-name mindtide --out-dir dist.new \
     target/wasm32-unknown-unknown/web/mindtide.wasm
