@@ -232,7 +232,7 @@ t_tour() {
 }
 
 t_speed() {
-  if [ -z "${MT_QUIET:-}" ]; then quiet "$PWD/scripts/mt" speed; return; fi
+  if [ -z "${MT_QUIET:-}" ]; then quiet "$TOOLS/scripts/mt" speed; return; fi
   t_web >/dev/null; t_tour
 }
 
@@ -243,8 +243,13 @@ t_check() {
     [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "commit your work first: only a commit is checked"; exit 1; }
     export MT_COMMIT=$(git rev-parse HEAD) MT_FROM=$PWD
     echo "checking $(git log -1 --format='%h %s'); this folder is free to work in"
+    # The tools too are copied, or changing one meanwhile would break the check.
+    local tools; tools=$(mktemp -d "${TMPDIR:-/tmp}/mt-tools-XXXXXX")
+    cp -a scripts "$tools/"
+    MT_HERE=$PWD exec "$tools/scripts/mt" check "$@"
   fi
   alone check "$@"
+  case "$TOOLS" in */mt-tools-??????) trap 'rm -rf "$TOOLS"' EXIT ;; esac
   if [ ! -e "$CHECKING/.git" ]; then
     git worktree add -q --detach "$CHECKING" "$MT_COMMIT"
     mkdir -p "$CHECKING/target"
@@ -256,7 +261,7 @@ t_check() {
   # Blender on the same graphics card has cost a walk its device, and slowed
   # others until they ran out of time: nothing heavy beside any of it.
   # The tools are this folder's, so an older branch is checked in the same way.
-  MT_HERE=$CHECKING quiet "$PWD/scripts/mt" check-here "$@" || { echo "CHECK FAILED for ${MT_COMMIT:0:7}"; exit 1; }
+  MT_HERE=$CHECKING quiet "$TOOLS/scripts/mt" check-here "$@" || { echo "CHECK FAILED for ${MT_COMMIT:0:7}"; exit 1; }
 }
 
 t_check-here() {
