@@ -32,6 +32,15 @@
      "view": true
     },
     {
+     "seconds": 0.45,
+     "rise": 1,
+     "look": [
+      130,
+      -3
+     ],
+     "shot": "lift-side"
+    },
+    {
      "seconds": 0.7,
      "rise": 1,
      "look": [
@@ -65,6 +74,30 @@
       -12
      ],
      "shot": "side"
+    },
+    {
+     "seconds": 2.5,
+     "ahead": 1,
+     "look": [
+      100,
+      -10
+     ],
+     "shot": "land"
+    },
+    {
+     "seconds": 0.9,
+     "view": true,
+     "ahead": 1,
+     "look": [
+      100,
+      -10
+     ],
+     "shot": "land-cockpit"
+    },
+    {
+     "seconds": 0.3,
+     "view": true,
+     "ahead": 1
     },
     {
      "seconds": 2.5,

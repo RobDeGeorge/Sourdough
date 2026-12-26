@@ -35,9 +35,10 @@ const LIGHTS_UP: f32 = 0.03;
 /// jet.wesl stays inside it.
 const ROOM: f32 = 4.2;
 
-/// What the lamp gives where it lands, in lux: about what the moons do. How far
-/// it reaches, and how wide it is: radians off its middle, full and none.
-const LANDS: f32 = 1500.0;
+/// What the lamp gives where it lands, in lux, standing and in the air. The moons
+/// give up to 2700, and it should cut through the dark: brighter than a true one.
+const LANDS: (f32, f32) = (1800.0, 9000.0);
+/// How far it reaches, and how wide it is: radians off its middle, full and none.
 const REACH: f32 = 170.0;
 const CONE: (f32, f32) = (0.08, 0.25);
 /// How much of it is seen in the air, and how wide the glass is.
@@ -245,7 +246,8 @@ fn shine(
         let (tip, far) = aim(high);
         at.rotation = Quat::from_rotation_x(-tip);
         if let Ok(mut light) = lights.get_mut(lamp.light) {
-            light.intensity = 4.0 * std::f32::consts::PI * LANDS * far * far * lit;
+            let lands = LANDS.0.lerp(LANDS.1, ((high - 3.0) / 12.0).clamp(0.0, 1.0));
+            light.intensity = 4.0 * std::f32::consts::PI * lands * far * far * lit;
         }
         if let Ok(mut beam) = beams.get_mut(lamp.beam) {
             beam.set_if_neq(if lit > 0.3 { Visibility::Inherited } else { Visibility::Hidden });
@@ -265,7 +267,7 @@ fn hang(now: Option<Res<Now>>, lamps: Query<(&NoseLamp, &GlobalTransform)>, mut 
         // The cone comes to a point a little behind the glass.
         let point = at.translation() - along * (GLASS / CONE.1.tan());
         paint.shine = Shine {
-            lamp: point.extend(0.7 * (lit - 0.3) / 0.7),
+            lamp: point.extend(1.8 * (lit - 0.3) / 0.7),
             along: along.extend(BEAM),
             size: Vec4::new(CONE.1.cos(), at.translation().y - lamp.high - 1.0, 0.0, 0.0),
             color: WARM,

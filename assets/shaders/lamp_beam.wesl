@@ -69,9 +69,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let end = 1.0 - smoothstep(0.35, 1.0, r / long);
         let q = (p + shine.lamp.xyz) * 0.16;
         let mist = 0.8 + 0.2 * sin(q.x * 1.3 + t + sin(q.z * 0.9 - t * 0.7) * 1.5) * cos(q.y * 1.9 + q.z * 0.6 + t);
-        sum += x * x * (0.6 + 0.4 * x) * sqrt(r) * end * mist;
+        sum += x * x * (0.6 + 0.4 * x) * pow(r, 0.75) * end * mist;
     }
-    let much = 1.0 - exp(-sum * turn / off * shine.lamp.w);
+    // Looking along it there is so much of it that it would hide what it lights.
+    let along = 0.1 + 0.9 * sqrt(max(1.0 - da * da, 0.0));
+    let much = 1.0 - exp(-sum * turn / off * along * shine.lamp.w);
     // Zero alpha adds to what is behind; anything more would darken it.
     return vec4<f32>(shine.color.rgb * much, 0.0);
 }
