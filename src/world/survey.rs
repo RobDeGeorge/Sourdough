@@ -4,10 +4,13 @@
 //! metres above the ground or the sea. It is over after a round, or a minute.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use avian3d::prelude::*;
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
+use bevy::render::render_resource::PipelineCache;
+use bevy::render::{Render, RenderApp, RenderSystems};
 
 use super::origin::Origin;
 use super::tiles::{Behind, CEILING};
@@ -55,7 +58,11 @@ impl Plugin for SurveyPlugin {
     fn build(&self, app: &mut App) {
         let Some(speed) = asked("survey").filter(|s| (1.0..=500.0).contains(s)) else { return };
         app.insert_resource(Survey { speed, high: asked("high").unwrap_or(90.0).clamp(2.0, CEILING), leg: 0, waited: 0.0, frames: vec![], behind: 0.0, ground: 0.0, stops: vec![], over: false })
-            .add_systems(PreUpdate, steer.after(IntentSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(PreUpdate, steer.after(IntentSystems).run_if(in_state(AppState::Playing)))
+            .add_systems(Last, count_new);
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            render.add_systems(Render, count_ways.in_set(RenderSystems::Cleanup));
+        }
     }
 }
 
@@ -80,6 +87,24 @@ impl Drop for Watch {
     }
 }
 
+/// Ways of drawing the card has been taught so far, and shapes it has been sent, with their points.
+static WAYS: AtomicUsize = AtomicUsize::new(0);
+static SHAPES: AtomicUsize = AtomicUsize::new(0);
+static POINTS: AtomicUsize = AtomicUsize::new(0);
+
+fn count_ways(cache: Res<PipelineCache>) {
+    WAYS.store(cache.pipelines().count(), Relaxed);
+}
+
+fn count_new(mut news: MessageReader<AssetEvent<Mesh>>, meshes: Res<Assets<Mesh>>) {
+    for new in news.read() {
+        if let AssetEvent::Added { id } = new {
+            SHAPES.fetch_add(1, Relaxed);
+            POINTS.fetch_add(meshes.get(*id).and_then(|m| m.try_attribute(Mesh::ATTRIBUTE_POSITION).ok()).map_or(0, |at| at.len()), Relaxed);
+        }
+    }
+}
+
 fn steer(
     time: Res<Time<Real>>,
     area: Res<CurrentArea>,
@@ -89,6 +114,8 @@ fn steer(
     mut flight: ResMut<Survey>,
     mut intent: ResMut<PlayerIntent>,
     mut player: Single<(Entity, &mut Motion, &mut MoveMode)>,
+    mut before: Local<[usize; 3]>,
+    #[cfg(not(target_arch = "wasm32"))] mut exit: MessageWriter<AppExit>,
 ) {
     if flight.over {
         return;
@@ -121,6 +148,8 @@ fn steer(
     if flight.leg > ROUND.len() || flight.frames.iter().sum::<f32>() > LONG * 1000.0 {
         report(&mut flight);
         flight.over = true;
+        #[cfg(not(target_arch = "wasm32"))]
+        exit.write(AppExit::Success);
         intent.travel = Vec3::ZERO;
         return;
     }
@@ -129,8 +158,11 @@ fn steer(
         all.clear();
     }
     let passed: f32 = flight.frames.iter().sum();
-    if dt > 0.2 {
-        flight.stops.push(format!("{:.0} ms after {:.1} s at {:.0} {:.0}", dt * 1000.0, passed / 1000.0, motion.pos.x, motion.pos.z));
+    let sent = [&WAYS, &SHAPES, &POINTS].map(|n| n.load(Relaxed));
+    let new: Vec<usize> = sent.iter().zip(*before).map(|(now, was)| now.saturating_sub(was)).collect();
+    *before = sent;
+    if dt > 0.1 {
+        flight.stops.push(format!("{:.0} ms after {:.1} s at {:.0} {:.0} (new: {} ways, {} shapes, {} points)", dt * 1000.0, passed / 1000.0, motion.pos.x, motion.pos.z, new[0], new[1], new[2]));
     }
     flight.frames.push(dt * 1000.0);
     if behind.0 {
