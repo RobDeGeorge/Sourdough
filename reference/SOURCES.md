@@ -46,3 +46,18 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `rock-turf/06.jpg` | [NY-Central-Park-Rock-7333.jpg](https://commons.wikimedia.org/wiki/File:NY-Central-Park-Rock-7333.jpg) | Loadmaster (David R. Tribble) This image was made by Loadmaster (David R. Tribbl | CC BY-SA 3.0 |
 | `rock-turf/07.jpg` | [Praia do Castro. Ribeira. Galiza R41.jpg](https://commons.wikimedia.org/wiki/File:Praia_do_Castro._Ribeira._Galiza_R41.jpg) | Luis Miguel Bugallo Sánchez (Lmbuga) | CC BY-SA 3.0 |
 | `rock-turf/08.jpg` | [Ramsmora 2018 02.jpg](https://commons.wikimedia.org/wiki/File:Ramsmora_2018_02.jpg) | Arild Vågen | CC BY-SA 4.0 |
+| `seaweed/01.jpg` | [Bladder wrack (Fucus vesiculosus).jpg](https://commons.wikimedia.org/wiki/File:Bladder_wrack_(Fucus_vesiculosus).jpg) | Ansgar Gruber | CC BY-SA 4.0 |
+| `seaweed/02.jpg` | [Bladder wrack and gut weed in Sämstad harbor - crop 1.jpg](https://commons.wikimedia.org/wiki/File:Bladder_wrack_and_gut_weed_in_S%C3%A4mstad_harbor_-_crop_1.jpg) | W.carter | CC0 |
+| `seaweed/03.jpg` | [Bladder wrack in Sämstad harbor 1.jpg](https://commons.wikimedia.org/wiki/File:Bladder_wrack_in_S%C3%A4mstad_harbor_1.jpg) | W.carter | CC0 |
+| `seaweed/04.jpg` | [Bladder wrack on a boulder in Govik.jpg](https://commons.wikimedia.org/wiki/File:Bladder_wrack_on_a_boulder_in_Govik.jpg) | W.carter | CC0 |
+| `seaweed/05.jpg` | [Fucus vesiculosus - UK 3.jpg](https://commons.wikimedia.org/wiki/File:Fucus_vesiculosus_-_UK_3.jpg) | Emőke Dénes | CC BY-SA 4.0 |
+| `eelgrass/01.jpg` | [Herbier à zostère (Zostera marina) (Ifremer 00567-67906 - 43](https://commons.wikimedia.org/wiki/File:Herbier_%C3%A0_zost%C3%A8re_(Zostera_marina)_(Ifremer_00567-67906_-_43876).jpg) | Olivier Dugornay (Ifremer) | CC BY 4.0 |
+| `eelgrass/02.jpg` | [Herbiers de zostères marines (Ifremer 00679-79132 - 31984).j](https://commons.wikimedia.org/wiki/File:Herbiers_de_zost%C3%A8res_marines_(Ifremer_00679-79132_-_31984).jpg) | Xavier Caisey | CC BY 4.0 |
+| `eelgrass/03.jpg` | [Insel Poel, Kaltenhof, Steilküste -- 2024 -- 5486.jpg](https://commons.wikimedia.org/wiki/File:Insel_Poel,_Kaltenhof,_Steilk%C3%BCste_--_2024_--_5486.jpg) | Dietmar Rabich | CC BY-SA 4.0 |
+| `eelgrass/04.jpg` | [Zostera marina 1.jpg](https://commons.wikimedia.org/wiki/File:Zostera_marina_1.jpg) | Voctir | CC BY-SA 4.0 |
+| `tideline/01.jpg` | [Sea shells by the sea Shore.jpg](https://commons.wikimedia.org/wiki/File:Sea_shells_by_the_sea_Shore.jpg) | Sharayu Sancheti | CC BY-SA 4.0 |
+| `tideline/02.jpg` | [Shells on Noosa North Shore beach, Queensland, 2026, 03.jpg](https://commons.wikimedia.org/wiki/File:Shells_on_Noosa_North_Shore_beach,_Queensland,_2026,_03.jpg) | Chris Olszewski | CC BY-SA 4.0 |
+| `tideline/03.jpg` | [Slaughter Beach wrack line.jpg](https://commons.wikimedia.org/wiki/File:Slaughter_Beach_wrack_line.jpg) | Kyle Hartshorn | CC BY 2.0 |
+| `tideline/04.jpg` | [Tide line wracks - geograph.org.uk - 3124305.jpg](https://commons.wikimedia.org/wiki/File:Tide_line_wracks_-_geograph.org.uk_-_3124305.jpg) | Jonathan Wilkins | CC BY-SA 2.0 |
+| `tideline/05.jpg` | [Wrack line (2895030282).jpg](https://commons.wikimedia.org/wiki/File:Wrack_line_(2895030282).jpg) | Beth Knittle | CC BY-SA 2.0 |
+| `kelp/01.jpg` | [Laminaria digitata (at low tide).jpg](https://commons.wikimedia.org/wiki/File:Laminaria_digitata_(at_low_tide).jpg) | Hans Hillewaert | CC BY-SA 4.0 |

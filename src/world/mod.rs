@@ -26,6 +26,7 @@ pub mod hand_lamp;
 mod hanging;
 mod people;
 mod ripples;
+mod sea_life;
 mod seats;
 mod sky;
 mod smoke;
@@ -59,7 +60,7 @@ impl Plugin for WorldPlugin {
             stones::StonesPlugin,
             water::WaterPlugin,
         ));
-        app.add_plugins((edges::EdgesPlugin, birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin, tune::TunePlugin));
+        app.add_plugins((edges::EdgesPlugin, birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin, tune::TunePlugin, sea_life::SeaLifePlugin));
     }
 }
 
