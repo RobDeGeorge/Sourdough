@@ -7,6 +7,7 @@ mod boat;
 mod burning;
 mod contact;
 pub mod day;
+mod doors;
 mod collision;
 mod edges;
 mod fire;
@@ -64,6 +65,7 @@ impl Plugin for WorldPlugin {
             water::WaterPlugin,
         ));
         app.add_plugins((edges::EdgesPlugin, birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin, ship::ShipPlugin, tune::TunePlugin, sea_life::SeaLifePlugin));
+        app.add_plugins(doors::DoorsPlugin);
     }
 }
 

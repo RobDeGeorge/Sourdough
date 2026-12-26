@@ -66,6 +66,9 @@ struct Leg {
     /// On arrival, press E and expect to end up sitting.
     #[serde(default)]
     sit: bool,
+    /// On arrival, press E: for a door. `linger` while it swings.
+    #[serde(default)]
+    press: bool,
     /// On arrival, stand and look for this many seconds before the picture.
     #[serde(default)]
     linger: f32,
@@ -461,6 +464,9 @@ fn drive(
         let start = if leg.grab { THROW_FRAME + GRAB_TIME } else { THROW_FRAME };
         intent.grab = leg.grab && *frames == start - 2;
         intent.throw = leg.throw && *frames == THROW_FRAME;
+        if leg.press && *frames == SETTLE_FRAMES - 5 {
+            intent.interact = true;
+        }
         if leg.sit {
             intent.interact = *frames == SETTLE_FRAMES - 5;
             if *frames == 5 {
