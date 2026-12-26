@@ -441,14 +441,14 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>, lie: f32, joins
             // Hard beds are pale and warm; soft ones between are dark, and split fine.
             let hard = smoothstep(0.25, 0.70, b.out);
             let leaves = noise2(vec2<f32>((p.y + p.x * 0.07 - p.z * 0.05 + chips) * 38.0, dot(p.xz, vec2<f32>(0.8, 0.6)) * 1.3));
-            var bedded = mix(vec3<f32>(0.120, 0.104, 0.098), vec3<f32>(0.305, 0.248, 0.180), hard) * (0.72 + 0.56 * b.own);
+            var bedded = mix(vec3<f32>(0.120, 0.104, 0.098), vec3<f32>(0.305, 0.248, 0.180), hard) * (0.86 + 0.28 * b.own);
             bedded *= 1.0 + leaves * (1.0 - hard) * 0.45 * mid_far;
             bedded *= 1.0 + lumps * 0.30 + grit * 0.16 * close;
             // Iron weeps out of some beds, and rain draws it down.
             let weep = smoothstep(0.05, 0.55, noise2(vec2<f32>(dot(p.xz, vec2<f32>(0.8, 0.6)) * 1.9 + noise2(q * 2.0) * 0.3, p.y * 0.45)) + noise2(q * 3.1) * 0.25);
             bedded = mix(bedded, vec3<f32>(0.215, 0.118, 0.062), weep * 0.45 * (0.4 + 0.6 * hard));
             // The oldest faces have gone grey.
-            bedded = mix(bedded, vec3<f32>(0.190, 0.185, 0.182) * (0.8 + 0.4 * b.own), smoothstep(-0.1, 0.45, noise2(q * 0.55 + 19.0)) * 0.55);
+            bedded = mix(bedded, vec3<f32>(0.190, 0.185, 0.182) * (0.9 + 0.2 * b.own), smoothstep(-0.1, 0.45, noise2(q * 0.55 + 19.0)) * 0.55);
             c = mix(c, bedded, face * 0.88);
             c *= 1.0 + face * still * (b.light * 0.9 - b.dark * 0.78);
             // From far off the joints are gone, but the beds still show as bands.
@@ -456,7 +456,7 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>, lie: f32, joins
             c *= 1.0 + face * smoothstep(12.0, 45.0, dist) * band * 0.75;
             // Each block leans its own way. As a step in height it would draw
             // a dotted line wherever two blocks meet without a gap.
-            lean = face * still * (vec3<f32>(b.own, fract(b.own * 13.1), fract(b.own * 7.3)) - 0.5) * vec3<f32>(0.42, 0.22, 0.42);
+            lean = face * still * (vec3<f32>(b.own, fract(b.own * 13.1), fract(b.own * 7.3)) - 0.5) * vec3<f32>(0.55, 0.30, 0.55);
             lean.y += face * still * b.lean;
         }
         if surface.kind.x == 4.0 {
@@ -584,13 +584,21 @@ fn stands_out(q: vec2<f32>, row: f32) -> vec3<f32> {
 fn strata(p: vec3<f32>, facet: vec3<f32>, ragged: f32) -> Strata {
     let high = 0.20;
     let y0 = (p.y + p.x * 0.07 - p.z * 0.05 + noise2(p.xz * 0.13) * 0.45 + ragged) / high;
-    let y = y0 + 0.34 * sin(y0 * 2.1) + 0.24 * sin(y0 * 0.73 + 2.0);
+    // Beds swell and pinch out sideways, so no course runs level for long.
+    let along = vec2<f32>(dot(p.xz, vec2<f32>(0.8, 0.6)), dot(p.xz, vec2<f32>(-0.6, 0.8)));
+    let swell_a = noise2(along * 0.55 + 3.0) * 2.6;
+    let swell_b = noise2(along * 0.31 + 17.0) * 2.4;
+    let y = y0 + 0.36 * sin(y0 * 2.1 + swell_a) + 0.62 * sin(y0 * 0.73 + 2.0 + swell_b);
     // Metres to the bed above and the one below.
-    let metre = high / max(1.0 + 0.714 * cos(y0 * 2.1) + 0.175 * cos(y0 * 0.73 + 2.0), 0.22);
+    let metre = high / max(1.0 + 0.756 * cos(y0 * 2.1 + swell_a) + 0.453 * cos(y0 * 0.73 + 2.0 + swell_b), 0.22);
+    // Whole stretches hardly split: there the rock is one mass.
+    let split = 0.22 + 0.78 * smoothstep(-0.62, -0.08, noise2(vec2<f32>(along.x + along.y, p.y * 1.6) * 0.42 + 9.0) + noise2(vec2<f32>(along.x - along.y, p.y * 1.3) * 1.3) * 0.40);
     let row = floor(y);
     let up = (1.0 - fract(y)) * metre;
     let down = fract(y) * metre;
-    let q = vec2<f32>(dot(p.xz, vec2<f32>(0.8, 0.6)), dot(p.xz, vec2<f32>(-0.6, 0.8))) + ragged * 1.6;
+    // Blocks long and short, their sides leaning, each bed its own way.
+    let slant = (fract(y) - 0.5) * (hash2(vec2<f32>(row, 3.9)) - 0.5) * 0.40;
+    let q = along + ragged * 2.6 + slant + vec2<f32>(noise2(along * 0.8 + 5.0), noise2(along * 0.9 + 25.0)) * 0.55;
     let here = stands_out(q, row);
     let above = stands_out(q, row + 1.0).x;
     let below = stands_out(q, row - 1.0).x;
@@ -610,11 +618,11 @@ fn strata(p: vec3<f32>, facet: vec3<f32>, ragged: f32) -> Strata {
     let parting = (1.0 - smoothstep(0.002, 0.014, up)) * 0.45;
     let shade = over * 2.1 * exp(-up / (0.022 + 0.15 * over));
     return Strata(
-        clamp(max(shade, max(parting, max(gap.x, gap.y) * 0.85)), 0.0, 1.0),
-        lip * exp(-up / 0.030),
-        here.y,
-        here.x,
-        1.5 * lip * exp(-up / 0.045) - 1.2 * under * exp(-down / 0.040),
+        clamp(max(shade, max(parting, max(gap.x, gap.y) * 0.85)), 0.0, 1.0) * split,
+        lip * exp(-up / 0.030) * split,
+        mix(0.5, here.y, split),
+        mix(0.5, here.x, split),
+        (1.5 * lip * exp(-up / 0.045) - 1.2 * under * exp(-down / 0.040)) * split,
     );
 }
 
