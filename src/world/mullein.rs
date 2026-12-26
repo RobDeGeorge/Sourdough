@@ -241,10 +241,67 @@ impl Mullein {
         }
     }
 
+    /// What colour each point is. `painted.wesl` takes that as it is for
+    /// leaves, and sways them by the last number.
+    pub fn painted(&self) -> Vec<[f32; 4]> {
+        let mix = |a: [f32; 3], b: [f32; 3], t: f32| Vec3::from(a).lerp(Vec3::from(b), t.clamp(0.0, 1.0));
+        self.colors
+            .iter()
+            .zip(&self.uvs)
+            .map(|(&[open, own, kind, sways], &[across, along])| {
+                let c = if kind == FLOWER {
+                    mix([0.62, 0.27, 0.012], [0.82, 0.58, 0.035], across * (0.8 + 0.4 * own))
+                } else if kind == DEAD {
+                    mix([0.105, 0.066, 0.036], [0.235, 0.170, 0.098], own)
+                } else if kind == BUD {
+                    mix([0.052, 0.074, 0.026], [0.150, 0.180, 0.070], (open - 0.3) * 1.1 + own * 0.25)
+                } else if kind == STEM {
+                    mix([0.110, 0.130, 0.065], [0.150, 0.180, 0.085], open)
+                } else {
+                    // Felt makes them pale and a little grey; the rib is paler still, old ones low down yellower.
+                    let leaf = mix([0.078, 0.118, 0.050], [0.158, 0.205, 0.092], own * 0.7 + along * 0.3);
+                    let leaf = leaf.lerp(Vec3::new(0.200, 0.190, 0.070), ((0.5 - open) * 2.0).clamp(0.0, 1.0) * own * 0.5);
+                    leaf.lerp(Vec3::new(0.215, 0.245, 0.140), (1.0 - across) * 0.45)
+                };
+                let shade = if kind == FLOWER { 1.0 } else { 0.42 + 0.58 * open.clamp(0.0, 1.0) };
+                (c * shade).extend(sways).to_array()
+            })
+            .collect()
+    }
+
     fn point(&mut self, at: Vec3, normal: Vec3, color: [f32; 4], uv: [f32; 2]) {
         self.positions.push(at.to_array());
         self.normals.push(normal.to_array());
         self.colors.push(color);
         self.uvs.push(uv);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_is_whole_and_no_two_are_alike() {
+        let mut heights = Vec::new();
+        for seed in 0..60 {
+            for simple in 0..3 {
+                let plant = Mullein::grown(seed * 7919, simple);
+                let points = plant.positions.len();
+                assert!(points < 65_536 && plant.indices.iter().all(|i| (*i as usize) < points));
+                assert!(plant.positions.iter().chain(&plant.normals).flatten().all(|v| v.is_finite()));
+                assert!(plant.painted().iter().flatten().all(|v| (0.0..=1.0).contains(v)));
+                let high = plant.positions.iter().map(|p| p[1]).fold(0.0, f32::max);
+                assert!((0.8..2.4).contains(&high), "{high} m");
+                let wide = plant.positions.iter().map(|p| p[0].hypot(p[2])).fold(0.0, f32::max);
+                assert!(wide < 1.0, "{wide} m to one side");
+                if simple == 0 {
+                    heights.push((high * 1e5) as i64);
+                }
+            }
+        }
+        heights.sort();
+        heights.dedup();
+        assert!(heights.len() > 55, "only {} of 60 differ", heights.len());
     }
 }

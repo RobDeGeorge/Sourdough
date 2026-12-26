@@ -10,6 +10,7 @@ use bevy::prelude::*;
 
 use super::edges::Shaped;
 use super::herbs::{Bed, Footing, Herbs, patchy};
+use super::mullein::Mullein;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
 use crate::area::{CurrentArea, InArea};
@@ -24,6 +25,7 @@ const CHICKWEEDS: f32 = 430.0;
 const STRAWS: f32 = 190.0;
 const TOOTHED: f32 = 5.0;
 const STUBS: f32 = 26.0;
+const MULLEINS: f32 = 0.30;
 /// Blades are gathered into patches this wide, so unseen ones are skipped.
 const PATCH: f32 = 12.5;
 
@@ -57,6 +59,11 @@ impl Sort {
         }
     }
 }
+
+/// Mullein stands as high as a person, so it is seen from far: plots this wide,
+/// each drawn three ways, up to these distances.
+const STAND: f32 = 6.0;
+const SEEN: [f32; 4] = [0.0, 9.0, 24.0, 95.0];
 
 pub struct GrassPlugin;
 
@@ -251,6 +258,7 @@ fn grow(
 ) {
     let Ok(shaped) = parts.get(ready.entity) else { return };
     let Some(mesh) = meshes.get(&shaped.whole) else { return };
+    let stands = mulleins(mesh, shaped);
     let (patches, beds) = grow_on(mesh, shaped);
     info!("grass: {} points in the short, {} in the long", patches.iter().filter(|p| p.0.2).map(|p| p.1.positions.len()).sum::<usize>(), patches.iter().filter(|p| !p.0.2).map(|p| p.1.positions.len()).sum::<usize>());
     let material = painted.add(Painted {
@@ -292,6 +300,95 @@ fn grow(
             sort.drawn(),
         ));
     }
+    let material = painted.add(Painted {
+        base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, perceptual_roughness: 0.92, ..default() },
+        extension: PaintedLight::new(&area, Kind::Leaf),
+    });
+    info!("mullein: {} plants in {} stands", stands.values().map(Vec::len).sum::<usize>(), stands.len());
+    for ((x, z), plants) in stands {
+        let high = plants.iter().map(|p| p.0.y).sum::<f32>() / plants.len() as f32 + 0.8;
+        let middle = Vec3::new((x as f32 + 0.5) * STAND, high, (z as f32 + 0.5) * STAND);
+        for simple in 0..3 {
+            commands.spawn((
+                InArea,
+                Mesh3d(meshes.add(stand(&plants, middle, simple))),
+                MeshMaterial3d(material.clone()),
+                Transform::from_translation(middle),
+                VisibilityRange::abrupt(SEEN[simple], SEEN[simple + 1]),
+            ));
+        }
+    }
+}
+
+type Stands = HashMap<(i32, i32), Vec<(Vec3, u32)>>;
+
+/// Where mullein stands: a few together in dry, open, level meadow, and then
+/// none for a long way, as in `reference/mine/wild-plants/02`.
+fn mulleins(mesh: &Mesh, shaped: &Shaped) -> Stands {
+    let mut stands = Stands::default();
+    let (Some(VertexAttributeValues::Float32x3(at)), Some(color), Some(indices), Some(VertexAttributeValues::Float32x2(joins))) = (
+        mesh.attribute(Mesh::ATTRIBUTE_POSITION),
+        mesh.attribute(Mesh::ATTRIBUTE_COLOR),
+        mesh.indices(),
+        mesh.attribute(Mesh::ATTRIBUTE_UV_0),
+    ) else {
+        return stands;
+    };
+    let grass = |i: usize| match color {
+        VertexAttributeValues::Float32x4(c) => c[i][1],
+        VertexAttributeValues::Unorm8x4(c) => c[i][1] as f32 / 255.0,
+        VertexAttributeValues::Unorm16x4(c) => c[i][1] as f32 / 65535.0,
+        _ => 0.0,
+    };
+    let corners: Vec<usize> = indices.iter().collect();
+    for (n, tri) in corners.chunks_exact(3).take(shaped.faces_from).enumerate() {
+        // Well inside the turf, off the path and the sand.
+        if tri.iter().any(|&i| joins[i][0] < 0.5 || grass(i) < 0.9) {
+            continue;
+        }
+        let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(at[tri[k]]));
+        let across = (b - a).cross(c - a);
+        let heart = (a + b + c) / 3.0;
+        // Only where somebody can come near.
+        if heart.x.abs().max(heart.z.abs()) > 75.0 || heart.y < 2.4 || across.normalize_or(Vec3::Y).y.abs() < 0.86 {
+            continue;
+        }
+        let company = ((patchy(heart.x / 6.5 + 3.0, heart.z / 6.5, 53) - 0.80) * 10.0).clamp(0.0, 1.0);
+        let salt = (n as u32).wrapping_mul(64).wrapping_add(6 << 27);
+        if pseudo_rand(salt) < across.length() * 0.5 * MULLEINS * company {
+            let (mut u, mut v) = (pseudo_rand(salt + 1), pseudo_rand(salt + 2));
+            if u + v > 1.0 {
+                (u, v) = (1.0 - u, 1.0 - v);
+            }
+            let spot = a + (b - a) * u + (c - a) * v;
+            let plants = stands.entry(((spot.x / STAND).floor() as i32, (spot.z / STAND).floor() as i32)).or_default();
+            // Their leaves need half a metre each way.
+            if plants.iter().all(|p| p.0.distance(spot) > 0.65) {
+                plants.push((spot, salt));
+            }
+        }
+    }
+    stands
+}
+
+fn stand(plants: &[(Vec3, u32)], middle: Vec3, simple: usize) -> Mesh {
+    let (mut positions, mut normals, mut colors, mut uvs, mut indices) = (vec![], vec![], vec![], vec![], vec![]);
+    for (root, seed) in plants {
+        let plant = Mullein::grown(*seed, simple);
+        let (first, shift) = (positions.len() as u32, *root - middle);
+        colors.extend(plant.painted());
+        positions.extend(plant.positions.iter().map(|p| (Vec3::from(*p) + shift).to_array()));
+        normals.extend(plant.normals);
+        uvs.extend(plant.uvs);
+        indices.extend(plant.indices.iter().map(|i| i + first));
+    }
+    let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+        .with_inserted_indices(Indices::U32(indices));
+    packed(mesh, AttributeQuantization::Unorm8)
 }
 
 /// Under half the bytes for each point: there are millions, and all of them
