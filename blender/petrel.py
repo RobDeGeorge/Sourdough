@@ -192,7 +192,8 @@ class Part:
         self.face(list(range(first, first + sides)), [uv(c, s) for c, s in turns], mat)
 
     def lathe(self, profile, mat, sides=36, axis="y", at=(0, 0, 0), scale=3.0, flip=False, smooth=True, wob=0.0):
-        """Turned round an axis: a list of (along, radius)."""
+        """Turned round an axis: a list of (along, radius). The outside shows
+        where the list goes up the axis; `flip` for where it goes down."""
         at = Vector(at)
         P, along, far = [], [], 0.0
         for i, (y, r) in enumerate(profile):
@@ -471,7 +472,6 @@ for s in (1, -1):
         at, n = side(y, a), outward(y, a)
         at, n = Vector((at.x * s, at.y, at.z)), Vector((n.x * s, n.y, n.z))
         r = 0.135 if y > -1.7 else 0.115
-        hull.lathe_at = None
         hull.disc(at + n * 0.006, n, r, "Emissive_Fresnel", 24)
         hull.ring(at + n * 0.008, n, r, 0.020, "Petrel_Brass", 24)
         for k in range(8):
@@ -480,7 +480,7 @@ for s in (1, -1):
 vane(hull, [((0, -2.55, 1.18), 1.86, 0.62), ((0, -2.95, 1.45), 1.52, 0.68), ((0, -3.18, 1.80), 1.30, 0.70), ((0, -3.32, 2.15), 1.12, 0.70),
             ((0, -3.48, 2.42), 0.88, 0.66), ((0, -3.66, 2.58), 0.58, 0.60), ((0, -3.80, 2.64), 0.28, 0.5)], "Petrel_Ink", (1, 0, 0))
 # Lamp in the nose, a cleat behind it, a hoop to lift her by.
-hull.lathe([(3.90, 0.19), (4.18, 0.175), (4.36, 0.165), (4.385, 0.150), (4.36, 0.135), (4.32, 0.13)], "Petrel_Brass", 28, at=(0, 0, 0.49), flip=True)
+hull.lathe([(3.90, 0.19), (4.18, 0.175), (4.36, 0.165), (4.385, 0.150), (4.36, 0.135), (4.32, 0.13)], "Petrel_Brass", 28, at=(0, 0, 0.49))
 hull.disc((0, 4.335, 0.49), (0, 1, 0), 0.135, "Emissive_Fresnel", 24)
 z = lines(3.15)[1]
 hull.tube([(0, 3.02, z + 0.055), (0, 3.28, z + 0.045)], [0.020, 0.016], "Petrel_Iron", 8)
@@ -540,12 +540,12 @@ hood_o = hood.make()
 pods, glows = [], []
 for s, tag in ((1, "R"), (-1, "L")):
     pod = Part(f"Ship_Pod_{tag}", (s * POD.x, POD.y, POD.z), root)
-    pod.lathe([(0.60, 0.295), (0.70, 0.305), (0.755, 0.325), (0.765, 0.345), (0.745, 0.372), (0.68, 0.392)], "Petrel_Steel", flip=False)
-    pod.lathe([(0.68, 0.392), (0.52, 0.412), (0.30, 0.420), (0.02, 0.416)], "Petrel_Ink")
-    pod.lathe([(0.02, 0.416), (-0.30, 0.392), (-0.58, 0.340), (-0.74, 0.300)], "Petrel_Cream")
-    pod.lathe([(0.30, 0.27), (0.60, 0.295)], "Petrel_Iron")
+    pod.lathe([(0.60, 0.295), (0.70, 0.305), (0.755, 0.325), (0.765, 0.345), (0.745, 0.372), (0.68, 0.392)], "Petrel_Steel", flip=True)
+    pod.lathe([(0.68, 0.392), (0.52, 0.412), (0.30, 0.420), (0.02, 0.416)], "Petrel_Ink", flip=True)
+    pod.lathe([(0.02, 0.416), (-0.30, 0.392), (-0.58, 0.340), (-0.74, 0.300)], "Petrel_Cream", flip=True)
+    pod.lathe([(0.30, 0.27), (0.60, 0.295)], "Petrel_Iron", flip=True)
     # Vanes behind a worn spinner, no two set quite alike.
-    pod.lathe([(0.30, 0.095), (0.52, 0.090), (0.62, 0.066), (0.68, 0.034), (0.695, 0.0)], "Petrel_Brass", 20, flip=True)
+    pod.lathe([(0.30, 0.095), (0.52, 0.090), (0.62, 0.066), (0.68, 0.034), (0.695, 0.0)], "Petrel_Brass", 20)
     for k in range(13):
         a = k * math.tau / 13 + 0.05 * rng.random()
         out = Vector((math.cos(a), 0, math.sin(a)))

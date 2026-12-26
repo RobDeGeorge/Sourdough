@@ -654,7 +654,7 @@ fn outlook(
     let rough = ship.shaken + if out { 0.0 } else { 0.004 * c.power + 0.010 * fast * fast };
     view.lean = c.bank * if out { 0.25 } else { 0.7 };
     view.shake = Vec3::new((t * 47.0).sin(), (t * 61.0 + 1.0).sin(), (t * 53.0 + 2.0).sin()) * rough * 0.05;
-    let mut want = if out { 9.5 + 5.0 * fast } else { 0.0 };
+    let mut want = if out { 8.6 + 3.6 * fast } else { 0.0 };
     if out {
         // Nothing may come between her and the eye.
         let filter = SpatialQueryFilter::from_excluded_entities([*player]).with_mask(LayerMask::DEFAULT);
@@ -679,7 +679,7 @@ fn work_parts(
     mut parts: Query<(&Moving, &Built, &ChildOf, &mut Transform), Without<Ship>>,
     throats: Query<&Throat>,
     mut painted: ResMut<Assets<Painted>>,
-    mut shone: Local<f32>,
+    mut shone: Local<Option<f32>>,
     mut needles: Local<[f32; 4]>,
 ) {
     let dt = time.delta_secs();
@@ -695,7 +695,12 @@ fn work_parts(
                 let push = (c.vel.dot(c.fore()) * -0.018).clamp(-0.25, 0.25) * (1.0 - c.cruise);
                 to.rotation *= Quat::from_rotation_x(hang + push + side * c.turn * 0.12);
             }
-            Moving::Leg => to.translation.y += 0.82 * (1.0 - smooth(c.legs)) - c.sag * c.legs,
+            Moving::Leg => {
+                // Up and in, until the feet lie inside the hull.
+                let away = 1.0 - smooth(c.legs);
+                to.translation.y += 0.98 * away - c.sag * c.legs;
+                to.translation.x -= 0.56 * away * built.0.translation.x.signum() * (built.0.translation.x.abs() > 0.1) as u8 as f32;
+            }
             Moving::Hood => {
                 let k = smooth(ship.hood);
                 to.translation += Vec3::new(0.0, 0.17 * (k * 5.0).min(1.0), 1.20 * k);
@@ -727,12 +732,12 @@ fn work_parts(
     // Dull when cold; blue-white and breathing when they work.
     let Some((_, ship)) = ships.iter().next() else { return };
     let p = ship.craft.power;
-    let glow = p * p * (7.0 + 0.6 * (time.elapsed_secs() * 23.0).sin());
-    if (glow - *shone).abs() > 0.03 {
-        *shone = glow;
+    let glow = p * p * (1.7 + 0.15 * (time.elapsed_secs() * 23.0).sin());
+    if shone.is_none_or(|s| (glow - s).abs() > 0.01) && !throats.is_empty() {
+        *shone = Some(glow);
         for throat in &throats {
             if let Some(mut paint) = painted.get_mut(&throat.0) {
-                paint.base.emissive = LinearRgba::rgb(0.42 * glow, 0.74 * glow, 1.0 * glow);
+                paint.base.emissive = LinearRgba::rgb(0.22 * glow, 0.60 * glow, 1.0 * glow);
             }
         }
     }

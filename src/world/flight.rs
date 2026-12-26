@@ -16,7 +16,8 @@ const SINK: f32 = 6.5;
 /// Radians a second, at most.
 const TURN: f32 = 1.45;
 /// How high she can go, and how far out before the wind turns her back.
-pub const CEILING: f32 = 170.0;
+/// From higher up the end of the sea would show.
+pub const CEILING: f32 = 115.0;
 pub const EDGE: f32 = 235.0;
 /// Ground steeper than this will not hold her.
 const STEEP: f32 = 0.90;
