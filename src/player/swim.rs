@@ -4,7 +4,6 @@
 //! with Space at anything low enough to pull yourself up on.
 
 use avian3d::math::*;
-use avian3d::prelude::*;
 use bevy::prelude::*;
 use std::time::Duration;
 
@@ -156,6 +155,7 @@ fn shelf(from: Vec3, ahead: Vec3, surface: f32, solids: &Solids) -> Option<Vec3>
 mod tests {
     use super::super::motion::tests::{TICK, block, ramp, world};
     use super::*;
+    use avian3d::prelude::*;
     use bevy::ecs::system::RunSystemOnce;
 
     /// Some seconds in a sea that stands three metres over the floor.
