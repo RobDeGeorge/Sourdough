@@ -3,29 +3,29 @@
 mod air;
 mod airspace;
 mod beam;
+mod birds;
 mod boat;
 mod burning;
+mod collision;
 mod contact;
 pub mod day;
-mod collision;
 mod edges;
 mod fire;
 pub mod flight;
 mod footprints;
 mod geometry;
 mod grass;
-mod herbs;
+pub mod hand_lamp;
+mod hanging;
 mod hearing;
+mod herbs;
 mod indoors;
 mod lights;
 pub mod loose;
-mod orders;
 mod merge;
 pub mod moons;
+mod orders;
 mod painted;
-mod birds;
-pub mod hand_lamp;
-mod hanging;
 mod people;
 mod ripples;
 mod sea_life;
@@ -46,24 +46,43 @@ pub struct WorldPlugin;
 
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Drips>().add_message::<Spray>().add_message::<Splash>().add_message::<Stir>().add_message::<Dust>().add_plugins((day::DayPlugin, indoors::IndoorsPlugin)).add_plugins((
-            beam::BeamPlugin,
-            fire::FirePlugin,
-            footprints::FootprintsPlugin,
-            geometry::GeometryPlugin,
-            grass::GrassPlugin,
-            hearing::HearingPlugin,
-            lights::LightsPlugin,
-            loose::LoosePlugin,
-            merge::MergePlugin,
-            painted::PaintedPlugin,
-            ripples::RipplesPlugin,
-            sky::SkyPlugin,
-            smoke::SmokePlugin,
-            stones::StonesPlugin,
-            water::WaterPlugin,
-        ));
-        app.add_plugins((edges::EdgesPlugin, birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin, ship::ShipPlugin, tune::TunePlugin, sea_life::SeaLifePlugin));
+        app.init_resource::<Drips>()
+            .add_message::<Dust>()
+            .add_message::<Splash>()
+            .add_message::<Spray>()
+            .add_message::<Stir>();
+        // One to a line and in this order, so that two branches that each add one merge by themselves.
+        app.add_plugins(beam::BeamPlugin);
+        app.add_plugins(birds::BirdsPlugin);
+        app.add_plugins(boat::BoatPlugin);
+        app.add_plugins(burning::BurningPlugin);
+        app.add_plugins(contact::ContactPlugin);
+        app.add_plugins(day::DayPlugin);
+        app.add_plugins(edges::EdgesPlugin);
+        app.add_plugins(fire::FirePlugin);
+        app.add_plugins(footprints::FootprintsPlugin);
+        app.add_plugins(geometry::GeometryPlugin);
+        app.add_plugins(grass::GrassPlugin);
+        app.add_plugins(hand_lamp::HandLampPlugin);
+        app.add_plugins(hanging::HangingPlugin);
+        app.add_plugins(hearing::HearingPlugin);
+        app.add_plugins(indoors::IndoorsPlugin);
+        app.add_plugins(lights::LightsPlugin);
+        app.add_plugins(loose::LoosePlugin);
+        app.add_plugins(merge::MergePlugin);
+        app.add_plugins(orders::OrdersPlugin);
+        app.add_plugins(painted::PaintedPlugin);
+        app.add_plugins(people::PeoplePlugin);
+        app.add_plugins(ripples::RipplesPlugin);
+        app.add_plugins(sea_life::SeaLifePlugin);
+        app.add_plugins(seats::SeatsPlugin);
+        app.add_plugins(ship::ShipPlugin);
+        app.add_plugins(sky::SkyPlugin);
+        app.add_plugins(smoke::SmokePlugin);
+        app.add_plugins(stones::StonesPlugin);
+        app.add_plugins(tide::TidePlugin);
+        app.add_plugins(tune::TunePlugin);
+        app.add_plugins(water::WaterPlugin);
     }
 }
 
