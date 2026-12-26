@@ -132,7 +132,8 @@ def bucket():
         turn = Matrix.Rotation(a, 4, "Z") @ Matrix.Rotation(0.13, 4, "Y")
         at = Vector((math.cos(a) * 0.135, math.sin(a) * 0.135, h / 2))
         board(bm, (0.014, math.tau * 0.150 / n - 0.0015, h + r.uniform(-0.004, 0.004)), at, turn, 0.003, wear=r)
-    bmesh.ops.create_circle(bm, cap_ends=True, segments=20, radius=0.122, matrix=Matrix.Translation((0, 0, 0.035)))
+    # In slices from the middle: one flat round face is cut into triangles another way on each export.
+    bmesh.ops.create_circle(bm, cap_ends=True, cap_tris=True, segments=20, radius=0.122, matrix=Matrix.Translation((0, 0, 0.035)))
     for z, rad in ((0.055, 0.1335), (0.205, 0.153)):
         rings = [[bm.verts.new((math.cos(a) * (rad + o), math.sin(a) * (rad + o), z + d)) for a in np.linspace(0, math.tau, 26, endpoint=False)]
                  for o, d in ((0.0, -0.012), (0.004, -0.012), (0.007, 0.012), (0.002, 0.012))]
