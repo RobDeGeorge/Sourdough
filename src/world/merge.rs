@@ -10,7 +10,7 @@ use bevy::platform::collections::HashMap;
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 
-use super::indoors::Furnishing;
+use super::indoors::{Furnishing, Within};
 use super::painted::Painted;
 use crate::area::{CurrentArea, InArea, SolidDef};
 use crate::state::AppState;
@@ -44,6 +44,7 @@ pub fn merge(
     area: Res<CurrentArea>,
     shown: Query<
         (Entity, &ChildOf, &Mesh3d, &MeshMaterial3d<Painted>, &GlobalTransform, Option<&RenderLayers>, Has<NotShadowCaster>, Has<Furnishing>),
+        Without<Within>,
     >,
     names: Query<&Name>,
     painted: Res<Assets<Painted>>,

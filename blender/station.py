@@ -593,7 +593,9 @@ def lay_slates(name, matrix, slopes, seed):
                 down = (at(middle, tail) - at(middle, tail - 0.2)).normalized()
                 over = Vector((0, 1, 0)) if abs(down.x) > 0.5 else Vector((1, 0, 0))
                 up = over.cross(down).normalized()
-                up = -up if up.z < 0 else up
+                # On one slope of two the corners run the other way round, and would look down.
+                turned = up.z < 0
+                up = -up if turned else up
                 slid = r.uniform(0.02, 0.07) if r.random() < 0.02 else r.uniform(-0.009, 0.009)
                 skew = r.gauss(0, 0.012) + (r.uniform(-0.10, 0.10) if slid > 0.02 else 0)
                 thick, lift = r.uniform(0.009, 0.019), r.uniform(0.003, 0.012) + (0.012 if first else 0) + (r.uniform(0.006, 0.020) if r.random() < 0.10 else 0)
@@ -615,9 +617,10 @@ def lay_slates(name, matrix, slopes, seed):
                 rim = [(-1, long)] + edge + [(1, long)]
                 top = [spot(e, k, 0.0) for e, k in rim]
                 low = [spot(e, k, -thick) for e, k in rim]
-                face(top, [(own, show - k) for _, k in rim])
+                way = -1 if turned else 1
+                face(top[::way], [(own, show - k) for _, k in rim][::way])
                 for i in range(len(rim) - 1):
-                    face([top[i + 1], top[i], low[i], low[i + 1]], [(own, 1.0)] * 4)
+                    face([top[i + 1], top[i], low[i], low[i + 1]][::way], [(own, 1.0)] * 4)
             tail, first = tail - show, False
     me = bpy.data.meshes.new(name)
     me.from_pydata(P, [], F)

@@ -19,6 +19,7 @@ mod grass;
 mod herbs;
 mod hearing;
 mod indoors;
+pub use indoors::TOWER;
 mod lights;
 pub mod loose;
 mod orders;

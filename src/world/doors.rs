@@ -19,6 +19,10 @@ const HIGH: f32 = 1.1;
 /// Seconds to swing.
 const TAKES: f32 = 1.1;
 
+/// Whether any door stands open, or a little.
+#[derive(Resource, Default)]
+pub struct Ajar(pub bool);
+
 pub fn is_door(name: &str) -> bool {
     DOORS.iter().any(|d| d.0 == name)
 }
@@ -55,7 +59,8 @@ pub struct DoorsPlugin;
 
 impl Plugin for DoorsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(hang)
+        app.init_resource::<Ajar>()
+            .add_observer(hang)
             .add_systems(Update, open.after(super::seats::Choosing).before(Noticing).run_if(in_state(AppState::Playing)))
             .add_systems(FixedUpdate, swing.after(crate::player::MoveSystems).run_if(in_state(AppState::Playing)));
     }
@@ -111,7 +116,8 @@ fn open(
     }
 }
 
-fn swing(time: Res<Time>, body: Single<&Motion>, mut doors: Query<(&mut Door, &mut Transform)>) {
+fn swing(time: Res<Time>, body: Single<&Motion>, mut ajar: ResMut<Ajar>, mut doors: Query<(&mut Door, &mut Transform)>) {
+    ajar.0 = doors.iter().any(|(d, _)| d.wanted || d.now > 0.0);
     for (mut door, mut at) in &mut doors {
         let goal = if door.wanted { 1.0 } else { 0.0 };
         if door.now == goal {
