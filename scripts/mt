@@ -41,7 +41,8 @@ scripts/mt <command>
   photo     quick pictures from tests/views/<id>.json: scripts/mt photo <id> [set]
   new-area  start a new place: scripts/mt new-area <id> "<Name>"
   test      movement and world rules, no graphics (seconds)
-  walk      walk every route in tests/routes through the real area
+  walk      walk every route in tests/routes, or those named, through the real area without
+            drawing it; walk --drawn [route ...] draws it and takes pictures
   run       play the desktop version
   web       build the browser version into dist/
   webtest   start that build in a real browser, press keys, take pictures
@@ -141,7 +142,16 @@ t_new-area() {
 
 t_test() { cargo test --quiet --features autotest; }
 
-walk_one() { # route, folder for its pictures
+# A route needs no window, no graphics card and no lock: MINDTIDE_BLIND leaves the drawing
+# out, and the world's time goes as fast as the processor can. Several go side by side,
+# and all of them stand still while somebody measures. What this cannot see is anything
+# drawn: `scripts/mt walk --drawn [route ...]` walks as a player would, with pictures.
+walk_blind() { # route, file for what it says
+  local area; area=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["area"])' "$1")
+  t_spare env -u DISPLAY -u WAYLAND_DISPLAY BEVY_ASSET_ROOT="$PWD" MINDTIDE_BLIND=1 MINDTIDE_AREA="$area" \
+    MINDTIDE_ROUTE="$1" RUST_LOG="${RUST_LOG:-error,bevy_extract=off}" target/debug/mindtide >"$2" 2>&1
+}
+walk_drawn() { # route, folder for its pictures
   rm -rf "$2"; mkdir -p "$2"
   MINDTIDE_AREA=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["area"])' "$1") \
   MINDTIDE_ROUTE=$1 MINDTIDE_SHOTS=$2 RUST_LOG=${RUST_LOG:-error} \
@@ -154,25 +164,45 @@ walk_one() { # route, folder for its pictures
 
 # All routes, or those named. Writes the ones that failed to the file MT_FAILED names.
 t_walk() {
-  cargo build --features autotest
-  local route out failed=0
+  local drawn= route out failed=0
+  if [ "${1:-}" = --drawn ]; then drawn=1; shift; fi
   [ $# -gt 0 ] || set -- tests/routes/*.json
+  t_spare cargo build --features autotest
+  if [ -n "$drawn" ]; then
+    for route in "$@"; do
+      out="$SHOTS/$(basename "$route" .json)"
+      echo "== $route"
+      room 3500
+      walk_drawn "$route" "$out" && continue
+      failed=1
+      [ -z "${MT_FAILED:-}" ] || echo "$route" >>"$MT_FAILED"
+    done
+    echo "pictures: $PWD/$SHOTS"
+    return $failed
+  fi
+  local logs=target/walks pids=() i
+  rm -rf "$logs"; mkdir -p "$logs"
   for route in "$@"; do
-    out="$SHOTS/$(basename "$route" .json)"
-    echo "== $route"
-    room 3500
-    walk_one "$route" "$out" && continue
-    # Now and then the driver refuses the game a graphics device before it has begun (Xid 32
-    # in the kernel's log). That says nothing about the walk. Once more, for that alone.
-    if grep -q 'RequestDeviceError.*Device(Lost)' target/walk.log; then
-      echo "NOTE  the graphics driver gave no device at the start; walking $route once more"
-      sleep 5
-      walk_one "$route" "$out" && continue
-    fi
-    failed=1
-    [ -z "${MT_FAILED:-}" ] || echo "$route" >>"$MT_FAILED"
+    while [ "$(jobs -rp | wc -l)" -ge "${WALKS:-3}" ]; do sleep 1; done
+    # Each takes 2 GB. The next asks for its share only when this one has taken its own.
+    room 2500 || { echo "FAIL  no memory to walk $route"; pids+=(none); continue; }
+    out="$logs/$(basename "$route" .json).log"
+    walk_blind "$route" "$out" & pids+=($!)
+    until grep -q 'the walk begins' "$out" 2>/dev/null || ! kill -0 "${pids[-1]}" 2>/dev/null; do sleep 0.5; done
   done
-  echo "pictures: $PWD/$SHOTS"
+  i=0
+  for route in "$@"; do
+    out="$logs/$(basename "$route" .json).log"
+    if [ "${pids[$i]}" != none ] && wait "${pids[$i]}" && grep -q ' legs, 0 failed$' "$out"; then
+      echo "== $route"; cat "$out"
+    else
+      echo "== $route"; cat "$out" 2>/dev/null || true
+      echo "FAIL  $route. To see it: scripts/mt walk --drawn $route"
+      failed=1
+      [ -z "${MT_FAILED:-}" ] || echo "$route" >>"$MT_FAILED"
+    fi
+    i=$((i + 1))
+  done
   return $failed
 }
 
