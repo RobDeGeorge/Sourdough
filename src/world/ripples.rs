@@ -9,6 +9,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use super::tide::Tide;
+use super::tiles::Heights;
 use super::{Drips, Splash, Spray, Stir, pseudo_rand};
 use crate::area::CurrentArea;
 use crate::player::motion::Motion;
@@ -22,6 +23,31 @@ const CELL: f32 = 0.16;
 const SPEED: f32 = 1.7;
 const STEP: f32 = 1.0 / 30.0;
 const FEET_BELOW_CENTRE: f32 = crate::player::motion::HALF_HEIGHT;
+
+/// Metres above the water from which no ripple can be made out.
+const TOO_HIGH: f32 = 20.0;
+
+/// Whether something stands in the water, or the ground comes up through it.
+struct Feeler {
+    probe: Collider,
+    things: SpatialQueryFilter,
+}
+
+impl Feeler {
+    fn new(grounds: &Query<Entity, With<Heights>>) -> Self {
+        let loose = crate::player::motion::LOOSE | crate::player::motion::MOVABLE | super::boat::BOAT;
+        Self { probe: Collider::sphere(CELL * 0.55), things: SpatialQueryFilter::from_mask(!loose).with_excluded_entities(grounds) }
+    }
+
+    fn solid(&self, at: Vec3, space: &SpatialQuery, grounds: &Query<Entity, With<Heights>>) -> bool {
+        const HIGH: f32 = 500.0;
+        let ground = || {
+            let reach = HIGH + CELL * 0.55;
+            space.cast_ray_predicate(at + Vec3::Y * HIGH, Dir3::NEG_Y, reach, true, &default(), &|e| grounds.contains(e)).is_some()
+        };
+        !grounds.is_empty() && ground() || !space.shape_intersections(&self.probe, at, Quat::IDENTITY, &self.things).is_empty()
+    }
+}
 
 /// The simulated square.
 #[derive(Resource)]
@@ -176,8 +202,15 @@ fn fill_pool(mut commands: Commands, area: Res<CurrentArea>, mut images: ResMut<
 
 /// Keep the square around the player, moving it by whole cells so waves stay
 /// put. Newly covered water is still, and is checked for things standing in it.
-fn follow(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, space: SpatialQuery) {
+fn follow(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, space: SpatialQuery, grounds: Query<Entity, With<Heights>>) {
     let (Some(mut pool), Ok(player)) = (pool, player.single()) else { return };
+    if (player.translation.y - pool.level).abs() > TOO_HIGH {
+        // Begin anew on coming down.
+        if !pool.fresh {
+            (pool.fresh, pool.stirring, pool.changed) = (true, false, true);
+        }
+        return;
+    }
     let want = (player.translation.xz() / CELL).round().as_ivec2() - IVec2::splat(N as i32 / 2);
     // Often, so that the checks come in small batches: a big one is a hitch.
     let shift = want - pool.corner;
@@ -185,8 +218,7 @@ fn follow(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, s
         return;
     }
     let old = (pool.height.clone(), pool.speed.clone(), pool.solid.clone(), pool.foam.clone());
-    let probe = Collider::sphere(CELL * 0.55);
-    let filter = SpatialQueryFilter::from_mask(!(crate::player::motion::LOOSE | crate::player::motion::MOVABLE | super::boat::BOAT));
+    let feeler = Feeler::new(&grounds);
     let all_new = pool.fresh || shift.abs().max_element() >= N as i32;
     for y in 0..N as i32 {
         for x in 0..N as i32 {
@@ -201,7 +233,7 @@ fn follow(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, s
                 (pool.height[to], pool.speed[to], pool.foam[to]) = (0.0, 0.0, 0.0);
                 // The player is not something the water has to go round.
                 pool.solid[to] = at.xz().distance(player.translation.xz()) > 0.7
-                    && !space.shape_intersections(&probe, at, Quat::IDENTITY, &filter).is_empty();
+                    && feeler.solid(at, &space, &grounds);
             }
         }
     }
@@ -212,23 +244,25 @@ fn follow(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, s
 
 /// The tide covers some things and bares others: go over the square again, a
 /// row or two a frame, whenever it has moved a hand's breadth.
-fn look_again(pool: Option<ResMut<Pool>>, tide: Res<Tide>, area: Res<CurrentArea>, player: Query<&Transform, With<Player>>, space: SpatialQuery) {
+fn look_again(pool: Option<ResMut<Pool>>, tide: Res<Tide>, area: Res<CurrentArea>, player: Query<&Transform, With<Player>>, space: SpatialQuery, grounds: Query<Entity, With<Heights>>) {
     let (Some(mut pool), Ok(player), Some(level)) = (pool, player.single(), tide.level(&area)) else { return };
     pool.level = level;
+    if pool.fresh {
+        return;
+    }
     if pool.row == 0 {
         if (pool.looked_at - level).abs() < 0.05 {
             return;
         }
         pool.looked_at = level;
     }
-    let probe = Collider::sphere(CELL * 0.55);
-    let filter = SpatialQueryFilter::from_mask(!(crate::player::motion::LOOSE | crate::player::motion::MOVABLE | super::boat::BOAT));
+    let feeler = Feeler::new(&grounds);
     for _ in 0..2 {
         let y = pool.row;
         for x in 0..N {
             let at = (pool.corner + IVec2::new(x as i32, y as i32)).as_vec2() * CELL;
             let at = Vec3::new(at.x, level, at.y);
-            let solid = at.xz().distance(player.translation.xz()) > 0.7 && !space.shape_intersections(&probe, at, Quat::IDENTITY, &filter).is_empty();
+            let solid = at.xz().distance(player.translation.xz()) > 0.7 && feeler.solid(at, &space, &grounds);
             let i = y * N + x;
             if solid != pool.solid[i] {
                 (pool.solid[i], pool.height[i], pool.speed[i]) = (solid, 0.0, 0.0);

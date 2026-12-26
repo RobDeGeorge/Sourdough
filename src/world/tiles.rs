@@ -465,7 +465,7 @@ fn set_down(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>,
             continue;
         };
         let part = commands
-            .spawn((InArea, Name::new("Ground"), Transform::from_translation(s.middle(*origin)), Visibility::default()))
+            .spawn((InArea, Heights, Name::new("Ground"), Transform::from_translation(s.middle(*origin)), Visibility::default()))
             .with_child((RigidBody::Static, solid(&points, plan.patch, s.wide as f32), Transform::default()))
             .id();
         land.solid.insert(*s, part);
@@ -590,6 +590,11 @@ fn solid(points: &Points, steps: usize, wide: f32) -> Collider {
     let heights = (0..=steps).map(|i| (0..=steps).map(|k| points.height(i, steps - k)).collect()).collect();
     Collider::heightfield(heights, Vec3::new(wide, 1.0, wide))
 }
+
+/// Ground in tiles, a field of heights. Rays go through it quickly, but asking how near
+/// something is to it goes over every triangle it has: ask by a ray straight down.
+#[derive(Component)]
+pub struct Heights;
 
 /// Deep sea on all sides of the land, as far as can be seen from its edge.
 fn open_sea(size: i32, level: f32) -> Mesh {
