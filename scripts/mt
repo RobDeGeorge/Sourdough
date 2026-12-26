@@ -16,34 +16,41 @@ PREVIEW=/home/kora/mindtide-preview
 LOCK=/home/kora/mindtide-board/.testing
 alone() {
   [ -z "${MT_ALONE:-}" ] || return 0
-  local rank=2
-  case "$1" in deploy) rank=0 ;; check|batch) rank=1 ;; esac
-  exec "$TOOLS/scripts/mt" turn --rank "$rank" "$TOOLS/scripts/mt" "$@"
+  local rank=2 need=5000
+  case "$1" in deploy) rank=0 need=0 ;; check|batch) rank=1 ;; esac
+  exec "$TOOLS/scripts/mt" turn --rank "$rank" --need "$need" "$TOOLS/scripts/mt" "$@"
 }
 # A turn for any command. Going live comes first, then full checks, then pictures and trials.
 # Whoever has rank 0 or 1 says so for as long as it waits, by a lock beside the real one; the others,
 # when their turn comes, look whether somebody better is waiting, and if so stand back.
 # Locks are let go when their holder dies, so nothing can be left behind.
+# Nobody holds a turn, or stands in front of others, while they wait for memory or for somebody's
+# browser build: once a speed test did, and all the others stood behind it for half an hour.
 t_turn() {
-  local rank=2 r better
-  if [ "${1:-}" = --rank ]; then rank=$2; shift 2; fi
-  [ $# -gt 0 ] || { echo "scripts/mt turn <command ...>"; exit 1; }
+  local rank=2 need=3500 r better said=""
+  while :; do case "${1:-}" in --rank) rank=$2; shift 2 ;; --need) need=$2; shift 2 ;; *) break ;; esac; done
+  [ $# -gt 0 ] || { echo "scripts/mt turn [--need MB] <command ...>"; exit 1; }
   if [ -n "${MT_ALONE:-}" ]; then "$@"; return; fi
   if ! flock -n "$LOCK" true; then echo "waiting for another agent's test or deploy to finish"; fi
-  if [ "$rank" -lt 2 ]; then exec 6>"$LOCK.$rank"; flock -s 6; fi
-  exec 7>"$LOCK"
   while :; do
+    until can_begin "$need"; do
+      [ -n "$said" ] || { echo "not in line yet: it needs $need MB of memory, $(free_mb) are free, and nobody building for the browser"; said=1; }
+      sleep "${ROOM_WAIT:-10}"
+    done
+    if [ "$rank" -lt 2 ]; then exec 6>"$LOCK.$rank"; flock -s 6; fi
     for ((r = 0; r < rank; r++)); do flock "$LOCK.$r" true; done
-    flock 7
+    exec 7>"$LOCK"; flock 7
     better=""
     for ((r = 0; r < rank; r++)); do flock -n "$LOCK.$r" true || better=1; done
-    [ -n "$better" ] || break
-    flock -u 7
+    if [ -z "$better" ] && can_begin "$need"; then break; fi
+    exec 7>&- 6>&-
     sleep 0.2
   done
   exec 6>&-
   MT_ALONE=1 "$@" 7>&-
 }
+free_mb() { awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo; }
+can_begin() { [ "$1" = 0 ] || { [ "$(free_mb)" -ge "$1" ] && flock -s -n "$BUILDING" true; }; }
 
 # Checks run here, on a copy of the commit, so the agent's own folder stays free to work in.
 CHECKING=$WORK/.check
@@ -71,7 +78,7 @@ scripts/mt <command>
   web       build the browser version into dist/
   webtest   start that build in a real browser, press keys, take pictures
   speed     build, then tour ten spots beside what is live: speeds, and pictures of both
-  turn      wait for the graphics card and run something: scripts/mt turn <command ...>. Going live
+  turn      wait for the graphics card and run something: scripts/mt turn [--need MB] <command ...>. Going live
             goes first, then full checks, then all else
   spare     run a long job that can wait, such as baking land or a big cargo build; it stands
             still while speed is measured: scripts/mt spare [--cap GB] <command ...>
@@ -350,7 +357,7 @@ t_tour() {
 
 t_speed() {
   if [ -z "${MT_QUIET:-}" ]; then quiet "$TOOLS/scripts/mt" speed; return; fi
-  t_web >/dev/null; t_tour
+  t_tour
 }
 
 # Only a commit is checked. It is chosen before the wait for a turn, so what is
@@ -724,7 +731,9 @@ t_tidy() {
 }
 
 case "${1:-}" in
-  speed|webtest|deploy) alone "$@" ;;
+  # Built before the turn: nobody need wait for a compiler.
+  speed) [ -n "${MT_ALONE:-}" ] || t_web >/dev/null; alone "$@" ;;
+  webtest|deploy) alone "$@" ;;
 esac
 case "${1:-}" in
   export|land|photo|new-area|test|walk|web|webtest|speed|turn|spare|quick|batch|part-here|check|check-here|review|preview|deploy|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
