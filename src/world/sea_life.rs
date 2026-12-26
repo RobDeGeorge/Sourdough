@@ -693,7 +693,8 @@ fn rise(from: f32, to: f32, x: f32) -> f32 {
     ((x - from) / (to - from)).clamp(0.0, 1.0)
 }
 
-/// Eelgrass likes sand that is always, or nearly always, under water; oarweed
+/// Eelgrass likes sand that is always under water, out past where the waves
+/// break, which would tear it up; oarweed
 /// stands in companies further out.
 fn on_the_bed(grown: &mut Grown, lie: &Lie, face: &Face, sea: f32) {
     if !(-4.5..-0.2).contains(&(face.heart().y - sea)) {
@@ -705,7 +706,7 @@ fn on_the_bed(grown: &mut Grown, lie: &Lie, face: &Face, sea: f32) {
         }
         let high = p.y - sea;
         let company = patchy(p.x / 4.6 + 3.0, p.z / 3.6, 61) * 0.72 + patchy(p.x / 1.1, p.z / 1.1, 67) * 0.28;
-        rise(0.47, 0.55, company) * rise(-0.30, -0.62, high) * rise(-2.5, -1.9, high)
+        rise(0.47, 0.55, company) * rise(-0.72, -1.10, high) * rise(-2.5, -1.9, high)
     };
     let falls = Vec2::new(0.35, -1.0).normalize();
     for (layer, what, each) in [(Layer::Meadow, What::Eelgrass, 27.0), (Layer::MeadowNear, What::EelgrassNear, 32.0)] {

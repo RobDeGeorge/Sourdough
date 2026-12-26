@@ -1,6 +1,6 @@
 // Weeds, shells and the rest of src/world/sea_life.rs: how the sea carries them
-// and what they look like. Used by painted.wesl for surface kinds 15 (plants
-// that live in the water, drawn after it) and 16 (everything that lies still).
+// and what they look like. Used by painted.wesl for surface kinds 16 (plants
+// that live in the water, drawn after it) and 17 (everything that lies still).
 import bevy_pbr::render::mesh_view_bindings::globals;
 import super::air::{air, hash2, noise2, walls2};
 
@@ -91,7 +91,7 @@ fn thing(p: vec3<f32>, color: vec4<f32>, uv: vec2<f32>, wet_to: f32, eye: vec3<f
     if what <= 2.0 {
         // Eelgrass: bright and clean where it is young, furred brown at the tips.
         let old = smoothstep(0.25, 1.0, along + (fract(own * 13.7) - 0.45) * 1.1);
-        var c = mix(vec3<f32>(0.040, 0.135, 0.022), vec3<f32>(0.100, 0.235, 0.030), hue);
+        var c = mix(vec3<f32>(0.026, 0.074, 0.018), vec3<f32>(0.074, 0.150, 0.026), hue * hue);
         c = mix(c, vec3<f32>(0.085, 0.078, 0.036), old * 0.85);
         c = mix(c, vec3<f32>(0.026, 0.020, 0.015), step(0.90, own));
         c *= 1.0 + 0.16 * noise2(vec2<f32>(across * 3.0 + own * 40.0, metre * 60.0)) * near - 0.18 * (1.0 - smoothstep(0.0, 0.25, abs(across))) * near;
