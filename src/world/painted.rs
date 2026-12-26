@@ -103,6 +103,13 @@ pub enum Kind {
 }
 
 impl PaintedLight {
+    /// Leaves with felt on them, that the sun shines through.
+    pub fn mullein(area: &CurrentArea) -> Self {
+        let mut light = Self::new(area, Kind::Leaf);
+        light.surface.kind.w = 4.0;
+        light
+    }
+
     pub fn new(area: &CurrentArea, kind: Kind) -> Self {
         let look = &area.def.look;
         let (code, sway) = match kind {

@@ -3,14 +3,14 @@
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::VisibilityRange;
-use bevy::light::NotShadowCaster;
+use bevy::light::{NotShadowCaster, TransmittedShadowReceiver};
 use bevy::mesh::{AttributeQuantization, MeshAttributeCompressionFlags, MeshCompressionArgs, Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
 use super::edges::Shaped;
 use super::herbs::{Bed, Footing, Herbs, patchy};
-use super::mullein::Mullein;
+use super::mullein::{LEAF, Mullein};
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
 use crate::area::{CurrentArea, InArea};
@@ -301,8 +301,9 @@ fn grow(
         ));
     }
     let material = painted.add(Painted {
-        base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, perceptual_roughness: 0.92, ..default() },
-        extension: PaintedLight::new(&area, Kind::Leaf),
+        // How much light goes through is for painted.wesl to say; here only that some does.
+        base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, perceptual_roughness: 0.92, diffuse_transmission: 0.01, thickness: 0.03, ..default() },
+        extension: PaintedLight::mullein(&area),
     });
     info!("mullein: {} plants in {} stands", stands.values().map(Vec::len).sum::<usize>(), stands.len());
     for ((x, z), plants) in stands {
@@ -314,6 +315,7 @@ fn grow(
         for simple in 0..3 {
             commands.spawn((
                 InArea,
+                TransmittedShadowReceiver,
                 Mesh3d(meshes.add(stand(&plants, middle, simple))),
                 MeshMaterial3d(material.clone()),
                 Transform::from_translation(middle),
@@ -382,7 +384,8 @@ fn stand(plants: &[(Vec3, u32)], middle: Vec3, simple: usize) -> Mesh {
         colors.extend(plant.painted());
         positions.extend(plant.positions.iter().map(|p| (Vec3::from(*p) + shift).to_array()));
         normals.extend(plant.normals);
-        uvs.extend(plant.uvs);
+        // The shader has to tell leaves from the rest.
+        uvs.extend(plant.uvs.iter().zip(&plant.colors).map(|(uv, c)| [uv[0], uv[1] + if c[2] == LEAF { 0.0 } else { 2.0 }]));
         indices.extend(plant.indices.iter().map(|i| i + first));
     }
     let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)

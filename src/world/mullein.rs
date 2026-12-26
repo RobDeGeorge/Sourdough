@@ -147,7 +147,7 @@ impl Mullein {
             tone[3] += 0.02 * t * t;
             self.point(at, up, tone, [0.0, t]);
             for side in [-1.0f32, 1.0] {
-                let wave = (t * 11.0 + own * 40.0 + side * 1.3).sin() * wide * 0.22 * t;
+                let wave = (t * 11.0 + own * 40.0 + side * 1.3).sin() * wide * 0.36 * t;
                 let edge = at + side_way * wide * side + up * (wide * if withered { 0.8 } else { 0.38 } + wave);
                 self.point(edge, (up - side_way * side * 0.35).normalize_or(up), tone, [1.0, t]);
             }
@@ -252,16 +252,17 @@ impl Mullein {
                 let c = if kind == FLOWER {
                     mix([0.62, 0.27, 0.012], [0.82, 0.58, 0.035], across * (0.8 + 0.4 * own))
                 } else if kind == DEAD {
-                    mix([0.105, 0.066, 0.036], [0.235, 0.170, 0.098], own)
+                    mix([0.150, 0.088, 0.040], [0.300, 0.205, 0.105], own)
                 } else if kind == BUD {
-                    mix([0.120, 0.145, 0.030], [0.330, 0.350, 0.085], (open - 0.3) * 1.1 + own * 0.35)
+                    // Pale woolly tips, and dark gaps between them.
+                    mix([0.075, 0.095, 0.014], [0.560, 0.560, 0.260], ((open - 0.45) * 1.6).max(0.0) * (0.55 + 0.6 * own))
                 } else if kind == STEM {
                     mix([0.130, 0.155, 0.040], [0.190, 0.225, 0.055], open)
                 } else {
                     // Measured in the photograph: a tenth as much blue as green. The rib is paler, old ones low down yellower.
-                    let leaf = mix([0.080, 0.135, 0.018], [0.185, 0.265, 0.036], own * 0.7 + along * 0.3);
-                    let leaf = leaf.lerp(Vec3::new(0.225, 0.200, 0.045), ((0.5 - open) * 2.0).clamp(0.0, 1.0) * own * 0.5);
-                    leaf.lerp(Vec3::new(0.250, 0.300, 0.085), (1.0 - across) * 0.45)
+                    let leaf = mix([0.040, 0.078, 0.008], [0.085, 0.135, 0.014], own * 0.7 + along * 0.3);
+                    let leaf = leaf.lerp(Vec3::new(0.150, 0.130, 0.024), ((0.5 - open) * 2.0).clamp(0.0, 1.0) * own * 0.5);
+                    leaf.lerp(Vec3::new(0.105, 0.150, 0.024), (1.0 - across) * 0.30)
                 };
                 // From far the shade between the leaves is lost, and has to be in the colour.
                 let c = c * [1.0, 0.92, 0.78][self.simple];
