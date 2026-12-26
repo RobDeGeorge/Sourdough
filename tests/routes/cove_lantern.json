@@ -6,6 +6,9 @@
   {"name": "back along the dock", "to": [-2.0, -1.0], "expect": "reach"},
   {"name": "to the boat with it", "to": [-0.6, -11.0], "expect": "reach"},
   {"name": "row by lantern light", "to": [0.45, -13.4], "expect": "reach", "row": [[4, -22], [14, -24], [12, -12], [8, -5]], "lamp": true},
-  {"name": "take it ashore", "to": [8.2, -3.9], "expect": "reach", "grab": true, "look": [8, 1, -6], "moves": "Prop_lantern_0"},
+  {"name": "take it ashore", "to": [
+    7.6,
+    -4.5
+   ], "expect": "reach", "grab": true, "look": [8, 1, -6], "moves": "Prop_lantern_0"},
   {"name": "up the beach with it", "to": [8.0, -1.2], "expect": "reach", "look": [2, 1.6, 2], "lamp": true}
 ]}
