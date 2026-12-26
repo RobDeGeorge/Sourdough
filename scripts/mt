@@ -155,7 +155,7 @@ t_land() {
 
 t_photo() {
   local out="$SHOTS/photo-$1"
-  cargo build -q --features autotest
+  t_spare cargo build -q --features autotest # it stands still while somebody measures
   local last="target/pictures/$1_${2:-all}"
   # Not while somebody measures speed. Several may take pictures at once.
   exec 8>"$MEASURING"; flock -s 8
@@ -302,6 +302,22 @@ hush() {
   systemd-run --user --quiet --collect --unit=mt-go-on --on-active=15m systemctl --user thaw "$SPARE" 2>/dev/null || true
   systemctl --user freeze "$SPARE" 2>/dev/null || true
 }
+# What was not started with `spare` cannot be made to stand still, and after a big build the machine
+# is still fetching things back from swap. Wait two minutes at most, and say what is busy.
+calm() {
+  local i was now busy
+  for i in $(seq 25); do
+    was=$(awk '/^cpu / {print $5 + $6, $2 + $3 + $4 + $5 + $6 + $7 + $8}' /proc/stat); sleep "${CALM_WAIT:-4}"
+    now=$(awk '/^cpu / {print $5 + $6, $2 + $3 + $4 + $5 + $6 + $7 + $8}' /proc/stat)
+    busy=$(awk -v a="$was" -v b="$now" 'BEGIN {split(a, x); split(b, y); t = y[2] - x[2]; print (t > 0 ? int(100 - 100 * (y[1] - x[1]) / t) : 0)}')
+    if [ "$busy" -le 25 ]; then [ "$i" = 1 ] || echo "calm now"; return 0; fi
+    if [ "$i" = 1 ] || [ "$i" = 25 ]; then
+      echo "the processor is $busy% busy with other work; waiting for it, two minutes at most:"
+      top -bn2 -d1 -w200 -o %CPU | awk '/^ *PID/ {n++; k = 0; next} n == 2 && k < 4 && NF > 11 {k++; printf "      %s%%  %s (%s)\n", $9, $12, $1}'
+    fi
+  done
+  echo "NOTE  measured beside other work: a slow result may be that"
+}
 go_on() { systemctl --user thaw "$SPARE" 2>/dev/null || true; systemctl --user stop mt-go-on.timer 2>/dev/null || true; }
 
 t_web() {
@@ -340,6 +356,7 @@ t_webtest() {
   trap "kill $server 2>/dev/null || true; go_on" EXIT
   hush
   room
+  calm
   # It measures speed, so nobody's Blender or browser build beside it.
   quiet node tests/web.mjs "http://127.0.0.1:$TEST_PORT/" "$SHOTS/web"
 }
@@ -362,6 +379,7 @@ t_tour() {
   trap 'kill "${SERVING[@]}" 2>/dev/null || true; go_on' EXIT
   hush
   room
+  calm
   serve "$LIVE" "$TEST_PORT"; serve "$PWD" $((TEST_PORT + 1))
   sleep 1
   node "$TOOLS/scripts/look/tour.mjs" "http://127.0.0.1:$TEST_PORT/" "http://127.0.0.1:$((TEST_PORT + 1))/" "$TOOLS/scripts/look/spots.json" "$out"
@@ -422,7 +440,13 @@ t_check-here() {
     part webtest; t_web; ( t_webtest )
   else
     # In brackets, so that each takes its web server down with it.
-    part test; t_test; part walk; t_walk; part web; t_web; part webtest; ( t_webtest ); part tour; ( t_tour )
+    local p after=${MT_AFTER:-}
+    for p in test walk web webtest tour; do
+      # `batch` goes on after a part that failed and passed when repeated.
+      if [ -n "$after" ]; then [ "$p" != "$after" ] || after=""; continue; fi
+      part "$p"
+      case "$p" in webtest) ( t_webtest ) ;; tour) ( t_tour ) ;; *) "t_$p" ;; esac
+    done
     part ""
   fi
   [ -z "$(git status --porcelain)" ] || { echo "FAIL  the check itself changed files:"; git status --short; exit 1; }
@@ -437,6 +461,7 @@ t_check-here() {
     python3 "$TOOLS/scripts/look/compare.py" "$last" "$to/pictures" "$to/since-last.jpg"
   fi
   if [ "$kind" = full ]; then rm -rf "$last"; mkdir -p "$last"; cp "$to"/pictures/*.png "$last/"; fi
+  [ -z "${MT_REPEATED:-}" ] || echo "NOTE  failed once and passed when repeated: $MT_REPEATED" | tee "$to/repeated"
   date '+%F %T' >"$to/passed"
   # Eight are kept; each holds a whole browser build.
   ls -1dt "$RESULTS"/*/ | tail -n +9 | xargs -r rm -rf
@@ -468,7 +493,7 @@ t_quick() {
       *) all=1 ;;
     esac
   done < <(git diff --name-only "main...HEAD")
-  t_test
+  t_spare cargo test --quiet --features autotest
   if [ "${1:-}" != walks ]; then all="" routes=(); fi
   if [ -n "$all" ]; then routes=(tests/routes/*.json); fi
   if [ ${#routes[@]} -gt 0 ]; then
@@ -506,6 +531,7 @@ t_batch() {
   alone batch
   own_tools
   export MT_PART MT_FAILED; MT_PART=$(mktemp) MT_FAILED=$(mktemp)
+  export MT_AFTER="" MT_REPEATED=""
   while :; do
     MT_COMMIT=$(assemble "$MT_MEMBERS"); export MT_COMMIT MT_FROM="$WORK/.batch"
     git update-ref "refs/batches/$(vouched "$MT_COMMIT")" "$MT_COMMIT"
@@ -524,13 +550,21 @@ t_batch() {
     echo "== failed at: $part $MT_ROUTES"
     # Once more on the lot, before a branch is blamed for a driver or for full memory.
     if try "$MT_MEMBERS" "$part"; then
-      [ -z "${again:-}" ] || { echo "BATCH FAILED twice, each time in something that passes when repeated"; exit 1; }
-      echo "== it passes when repeated: no branch is to blame. The whole check once more"; again=1; continue
+      MT_REPEATED+="${MT_REPEATED:+, }$part"
+      again=$((${again:-0} + 1))
+      [ "$again" -le 2 ] || { echo "BATCH FAILED three times, each time in something that passes when repeated: $MT_REPEATED"; exit 1; }
+      # The same game, or what passed before says nothing about it.
+      if [ "$(vouched "$(git -C "$CHECKING" rev-parse HEAD)")" = "$(vouched "$MT_COMMIT")" ] && [ "$(vouched "$(assemble "$MT_MEMBERS")")" = "$(vouched "$MT_COMMIT")" ]; then
+        MT_AFTER=$part; echo "== it passes when repeated: no branch is to blame. On from there, after: $part"
+      else
+        MT_AFTER=""; echo "== it passes when repeated, but something else went live meanwhile. The whole check once more"
+      fi
+      continue
     fi
     FAULT=""; blame "$MT_MEMBERS" "$part"
     [ -n "$FAULT" ] || { echo "BATCH FAILED: $part fails with all of them and with neither half alone. They do not go together"; exit 1; }
     echo "== at fault: $FAULT"
-    leave_out "$FAULT"
+    leave_out "$FAULT"; MT_AFTER="" MT_REPEATED="" again=0
     [ -n "$MT_MEMBERS" ] || { echo "BATCH FAILED: nothing is left of it"; exit 1; }
     echo "== the rest is checked again without it"
   done

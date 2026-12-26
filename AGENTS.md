@@ -91,7 +91,8 @@ waiting for tests, most of them speed tests of the same slowdown. So:
   part or make it simpler, write down on the board what it cost, and go on.
 - **Long work for the processor that can wait goes through `scripts/mt spare <command>`:** baking
   land, a big `cargo` build or test. It stands still for the few minutes in which somebody measures.
-  Started any other way it spoils everybody's speeds, and their checks fail for nothing.
+  Started any other way it spoils everybody's speeds, and their checks fail for nothing. That goes for a
+  long Python job too, such as baking tiles. `mt photo` and `mt quick` build that way by themselves.
 - Small Blender work, on a scratch file or a single thing, need not wait for `.building`:
   `scripts/mt spare --cap 3 blender --background ...`. It gets 3 GB and no more, and no graphics card, so
   it is for building and exporting. Rendering, `mt land` and the whole cove still go one at a time.
@@ -110,7 +111,8 @@ waiting for tests, most of them speed tests of the same slowdown. So:
    `scripts/mt batch work/one work/two work/three --as yourname > target/night/batch.log 2>&1 &`, two to five of them.
    They are put together when the turn comes, on what is live then, so somebody else going live
    meanwhile spoils nothing. A clash is named at once. If the check fails it finds the branch at fault
-   by halves, leaves it out, and checks the rest again. At most one branch in a batch may change a
+   by halves, leaves it out, and checks the rest again. A part that passes when repeated is nobody's fault:
+   the check goes on from there, and says so at the end. At most one branch in a batch may change a
    Blender scene. `TOO SLOW` is for the lot: `scripts/mt speed` in each folder says which.
    Nobody else ready? One branch alone may go as a batch too, and need not mind who goes live before its turn. Or
    `check`, in the background, about twenty minutes, or about three if
