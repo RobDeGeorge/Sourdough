@@ -298,6 +298,7 @@ try {
   check('and brings it back', await compassShown());
 
   // Esc: the menu and back, though the browser keeps the mouse for a while.
+  {
   const shown = (id) => run(`getComputedStyle(document.getElementById('${id}')).display !== 'none'`);
   await run(`document.exitPointerLock()`);
   await sleep(500);
@@ -316,6 +317,7 @@ try {
   check('walking takes the mouse again', await run(`document.pointerLockElement?.id === 'mindtide-canvas'`) && !(await shown('pause-overlay')));
   const mid = await run(`(() => { const p = document.getElementById('place').getBoundingClientRect(); return (p.left + p.right - innerWidth) / 2; })()`);
   check('the compass is in the middle', Math.abs(mid) < 1, `${mid}`);
+  }
 
   // Talking to Claude: the passcode, a word, an answer on screen, a setting, a version.
   {
