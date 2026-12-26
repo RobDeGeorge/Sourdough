@@ -14,6 +14,7 @@ use std::marker::PhantomData;
 
 use crate::messages::{ToGame, ToUi};
 use crate::state::AppState;
+use crate::world::tune::{Tune, Tuned};
 
 const FIRST_AREA: &str = "twinmoon_cove";
 pub const FIRST_SPAWN: &str = "start";
@@ -297,6 +298,8 @@ pub struct CurrentArea {
     pub def: AreaDef,
     pub layout: Layout,
     pub spawn: SpawnDef,
+    /// How it differs from that while somebody is trying things out.
+    pub tune: Tune,
     /// `Layout::reach` as a picture, for the shaders.
     pub lamp_map: Handle<Image>,
 }
@@ -462,6 +465,7 @@ fn begin_area(
     layouts: Res<Assets<Layout>>,
     assets: Res<AssetServer>,
     to: Res<Destination>,
+    tuned: Res<Tuned>,
     mut images: ResMut<Assets<Image>>,
     mut next: ResMut<NextState<AppState>>,
 ) {
@@ -485,6 +489,7 @@ fn begin_area(
         def: def.clone(),
         layout: layout.clone(),
         spawn,
+        tune: tuned.tune.clone(),
         lamp_map: images.add(lamp_map(&layout.reach)),
     });
     next.set(AppState::Building);

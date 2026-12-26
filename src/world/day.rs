@@ -278,6 +278,7 @@ impl Now {
         let ((a, from), (b, to)) = (keys[next - 1], keys[next]);
         let k = ((hour - a) / (b - a)).clamp(0.0, 1.0);
         let mut sky = from.mix(to, k * k * (3.0 - 2.0 * k));
+        area.tune.touch(&mut sky);
 
         let t = moons::since(day, hour);
         let sun = moons::sun(hour);

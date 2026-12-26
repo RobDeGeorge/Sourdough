@@ -195,6 +195,8 @@ export function makeConsole(world) {
       });
       return `${Math.round((frames * 1000) / (performance.now() - from))} frames a second.`;
     } },
+    claude: { asTyped: true, does: 'talk to Claude; answers come on screen', use: 'claude <words>', more: 'it sees where you are and what you see\n  claude passcode, then the passcode: once in each browser', run: (words) => world.talk.command(words) },
+    version: { does: 'go to a version to try, or back', use: 'version [live | preview]', offers: () => ['live', 'preview'], run: (words) => world.talk.version(words) },
     note: { asTyped: true, does: 'leave a note here for whoever is building', use: 'note <words>', run: (words) => (words.length ? world.note(words.join(' ')) : wrong('Write something after it: note this step is too high')) },
     notes: { does: 'the notes you have left', use: 'notes', run: () => { world.openPage('notes'); } },
     board: { does: 'what is being worked on', use: 'board', run: () => { world.openPage('board'); } },
@@ -269,7 +271,7 @@ export function makeConsole(world) {
       if (!text) return world.close();
       line.value = '';
       back = 0; cycle = null;
-      if (past.at(-1) !== text) past = [...past, text].slice(-50);
+      if (past.at(-1) !== text && !/^\/?claude\s+passcode/i.test(text)) past = [...past, text].slice(-50);
       try { localStorage.setItem('mindtide_console', JSON.stringify(past)); } catch (_) {}
       run(text);
       showHint();

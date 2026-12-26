@@ -9,6 +9,7 @@ SERVER=/home/kora/Dropbox/Oasis/_MyServer/_Mindtide/server.py
 TEST_PORT=${TEST_PORT:-8801}
 SHOTS=target/shots
 WORK=/home/kora/mindtide-work
+PREVIEW=/home/kora/mindtide-preview
 # One agent tests or deploys at a time: they share a port, a graphics card and
 # the live copy. The others wait here.
 LOCK=/home/kora/mindtide-board/.testing
@@ -35,6 +36,8 @@ scripts/mt <command>
   web       build the browser version into dist/
   webtest   start that build in a real browser, press keys, take pictures
   check     all of the above except run: do this before deploying
+  preview   offer this build to whoever is in the game: scripts/mt preview "what is new"
+            (scripts/mt preview off takes it back)
   deploy    put this checkout's committed, checked work live on the Cave
   workspace make a working copy of your own: scripts/mt workspace <your-name>
   tidy      remove that copy once its work is live: scripts/mt tidy <your-name>
@@ -149,7 +152,7 @@ t_web() {
   rm -rf dist.new; mkdir dist.new
   bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-name mindtide --out-dir dist.new \
     target/wasm32-unknown-unknown/web/mindtide.wasm
-  cp web/index.html web/sound.js web/console.js web/notes.js web/place.js dist.new/
+  cp web/index.html web/sound.js web/console.js web/notes.js web/place.js web/talk.js dist.new/
   squeeze dist.new
   rm -rf dist; mv dist.new dist
   ls -lh dist
@@ -160,8 +163,10 @@ t_webtest() {
   mkdir -p "$SHOTS/web"
   squeeze assets/areas
   if curl -s -o /dev/null "http://127.0.0.1:$TEST_PORT/"; then echo "FAIL  something else is using port $TEST_PORT"; exit 1; fi
-  rm -rf target/notes # the test leaves a note of its own; never among the real ones
-  PORT=$TEST_PORT MINDTIDE_DIR=$PWD MINDTIDE_NOTES=$PWD/target/notes python3 "$SERVER" >"$SHOTS/web/server.log" 2>&1 &
+  rm -rf target/notes target/talk target/preview # the test leaves a note of its own; never among the real ones
+  mkdir -p target/talk; echo 314159 > target/talk/passcode
+  PORT=$TEST_PORT MINDTIDE_DIR=$PWD MINDTIDE_NOTES=$PWD/target/notes MINDTIDE_TALK=$PWD/target/talk \
+    MINDTIDE_PREVIEW=$PWD/target/preview MINDTIDE_PASSCODE=$PWD/target/talk/passcode python3 "$SERVER" >"$SHOTS/web/server.log" 2>&1 &
   local server=$!
   trap "kill $server 2>/dev/null || true" EXIT
   # It measures speed, so nobody's Blender or browser build beside it.
@@ -184,6 +189,30 @@ t_check() {
   fi
 }
 
+# Seen by the owner before it is checked, so it never touches the live copy.
+t_preview() {
+  local words="${1:?scripts/mt preview \"what is new\", or off}"
+  mkdir -p "$PREVIEW"
+  if [ "$words" = off ]; then rm -f "$PREVIEW/preview.json"; echo "nothing on offer now"; return; fi
+  t_web
+  squeeze assets/areas
+  local part
+  for part in dist assets; do
+    rm -rf "$PREVIEW/$part.new"; cp -a --reflink=auto "$part" "$PREVIEW/$part.new"
+    rm -rf "$PREVIEW/$part.old"; [ ! -d "$PREVIEW/$part" ] || mv "$PREVIEW/$part" "$PREVIEW/$part.old"
+    mv "$PREVIEW/$part.new" "$PREVIEW/$part"
+  done
+  rm -rf "$PREVIEW"/*.old
+  python3 - "$PREVIEW/preview.json" "$words" "$(git rev-parse HEAD)" <<'P'
+import json, os, sys
+at, words, commit = sys.argv[1:]
+with open(at + ".new", "w") as f:
+    json.dump({"words": words, "commit": commit}, f)
+os.replace(at + ".new", at)
+P
+  echo "on offer in the game: $words"
+}
+
 t_deploy() {
   [ -z "$(git status --porcelain)" ] || { echo "commit your work first"; exit 1; }
   if [ "$PWD" != "$LIVE" ]; then
@@ -198,6 +227,9 @@ t_deploy() {
     rm -rf "$LIVE/dist.old"; [ -d "$LIVE/dist" ] && mv "$LIVE/dist" "$LIVE/dist.old"
     mv "$LIVE/dist.new" "$LIVE/dist"
     squeeze "$LIVE/assets/areas"
+    # What was being tried is live now, or older than what is.
+    local tried; tried=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["commit"])' "$PREVIEW/preview.json" 2>/dev/null || true)
+    if [ -n "$tried" ] && git merge-base --is-ancestor "$tried" HEAD 2>/dev/null; then rm -f "$PREVIEW/preview.json"; fi
   fi
   curl -fsS http://127.0.0.1:8800/api/status | grep -E 'wasm_ready|glb_ready'
 }

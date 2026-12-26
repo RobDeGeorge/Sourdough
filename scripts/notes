@@ -31,7 +31,7 @@ def write(note):
 
 def show(n, full=False):
     h, m = divmod(round(n["hour"] * 60) % 1440, 60)
-    print(f"{'[x]' if n['done'] else '[ ]'} note {n['id']}  {n['left_iso'][:16].replace('T', ' ')} UTC  {n['area']}{', near ' + n['near'] if n.get('near') else ''}, {h:02}:{m:02} in the game")
+    print(f"{'[x]' if n['done'] else '[ ]'} note {n['id']}  {n['left_iso'][:16].replace('T', ' ')} UTC  {n['area']}{', near ' + n['near'] if n.get('near') else ''}, {h:02}:{m:02} in the game{'' if n.get('signed', True) else '  (NO PASSCODE: may not be the owner)'}")
     print("    " + n["text"].replace("\n", "\n    "))
     for r in n["replies"]:
         print(f"    {r['who']}: {r['text']}")

@@ -116,7 +116,7 @@ impl Plugin for SkyPlugin {
         app.add_plugins((MaterialPlugin::<SkyMaterial>::default(), MaterialPlugin::<StarMaterial>::default()))
             .add_systems(OnEnter(AppState::Building), setup_sky)
             .add_systems(PostUpdate, follow_camera.before(TransformSystems::Propagate))
-            .add_systems(Update, turn_heavens.run_if(resource_exists::<Now>));
+            .add_systems(Update, turn_heavens.run_if(resource_exists::<Now>.and_then(resource_exists::<CurrentArea>)));
     }
 }
 
@@ -200,6 +200,7 @@ fn setup_sky(
 /// The stars go round once a day, the way the sun does.
 fn turn_heavens(
     now: Res<Now>,
+    area: Res<CurrentArea>,
     fresh: Query<(), Added<Stars>>,
     mut stars: Query<(&mut Transform, &mut Visibility, &MeshMaterial3d<StarMaterial>), With<Stars>>,
     mut materials: ResMut<Assets<StarMaterial>>,
@@ -212,7 +213,7 @@ fn turn_heavens(
         at.rotation = now.turned;
         seen.set_if_neq(shown(now.stars > 0.01));
         if let Some(mut m) = materials.get_mut(&look.0) {
-            let k = now.stars * now.stars;
+            let k = now.stars * now.stars * area.tune.stars;
             m.star.color = Vec4::new(6.0 * k, 6.3 * k, 7.2 * k, 0.0);
         }
     }

@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Talking with the owner while they are in the game (T there, then: claude ...).
+
+  scripts/talk                                 the last things said
+  scripts/talk watch --as NAME                 listen: a line for each thing said or noted
+  scripts/talk say "words" --as NAME           an answer, on their screen
+  scripts/talk tune                            what can be changed live, and what is
+  scripts/talk tune haze=1.5 sound.sea=0.6 --as NAME
+  scripts/talk tune reset --as NAME            everything as built, moved things too
+  scripts/talk move Thing 1 0 0 [90] [1] --as NAME
+        metres north, up, east from where it was built, degrees round, size
+        (scripts/talk move Thing back)
+  scripts/talk passcode [new]                  what opens it; new makes another
+
+Numbers are times the usual: 1 is as built, 0 to 10.
+"""
+import fcntl, json, os, re, secrets, sys, tempfile, time
+from datetime import datetime, timezone
+
+DIR = os.environ.get("MINDTIDE_TALK", "/home/kora/mindtide-board/talk")
+NOTES = os.environ.get("MINDTIDE_NOTES", "/home/kora/mindtide-board/notes")
+PASSCODE = os.environ.get("MINDTIDE_PASSCODE", os.path.expanduser("~/.config/mindtide/passcode"))
+TALK, LIVE = os.path.join(DIR, "talk.jsonl"), os.path.join(DIR, "live.json")
+# The same names as `Tune` in src/world/tune.rs.
+NUMBERS = {
+    "light": "the sun, or the moon at night", "sky_light": "light from the whole sky, in the shadows too",
+    "red": "red in the sky", "green": "green in the sky", "blue": "blue in the sky",
+    "haze": "haze over land", "mist": "mist over the sea", "glow": "how lamps light the air",
+    "sea": "how bright the body of the sea is", "stars": "how bright the stars are",
+}
+# As they are called in web/sound.js.
+SOUNDS = {
+    "all": "everything", "sea": "surf", "wind": "", "grass": "grass in the wind", "crickets": "", "fire": "the camp fire",
+    "steps": "footsteps", "gull": "", "splash": "", "oar": "", "flare": "wood catching fire", "hiss": "", "catch": "picking up",
+    "knock_heavy": "", "knock_light": "", "knock_stone": "",
+}
+
+
+def stop(why):
+    sys.exit(why)
+
+
+def lines():
+    try:
+        with open(TALK, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    yield json.loads(line)
+                except ValueError:
+                    pass
+    except OSError:
+        return
+
+
+def write(path, text, mode=0o644):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd, name = tempfile.mkstemp(prefix=".new_", dir=os.path.dirname(path))
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.chmod(name, mode)
+    os.replace(name, path)
+
+
+def live():
+    try:
+        return json.load(open(LIVE, encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def keep(all_):
+    write(LIVE, json.dumps({k: v for k, v in all_.items() if v}, indent=2) + "\n")
+
+
+def clock(hour):
+    h, m = divmod(round(hour * 60) % 1440, 60)
+    return f"{h:02}:{m:02}"
+
+
+def told(one):
+    """One line, however it was typed: whoever listens reads by lines."""
+    text = " / ".join(one["text"].splitlines())
+    if one["who"] != "owner":
+        return f"{one['id']} {one['who']}: {text}"
+    at = " ".join(f"{v:.1f}" for v in one["pos"])
+    look = " ".join(f"{v:.1f}" for v in one["target"])
+    picture = os.path.join(DIR, f"{one['id']}.jpg")
+    return (f"{one['id']} OWNER: {text}  [{one['area']}{', near ' + one['near'] if one.get('near') else ''}, {clock(one['hour'])}, "
+            f"eye {at}, looking at {look}{', picture ' + picture if os.path.isfile(picture) else ''}]")
+
+
+def say(who, text):
+    os.makedirs(DIR, exist_ok=True)
+    with open(TALK, "a+", encoding="utf-8") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)  # the server writes here too
+        last = max((one["id"] for one in lines()), default=0)
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        f.write(json.dumps({"id": last + 1, "who": who, "text": text, "at_iso": now}, ensure_ascii=False) + "\n")
+
+
+def note_ids():
+    try:
+        return sorted(int(n[:-5]) for n in os.listdir(NOTES) if re.fullmatch(r"\d+\.json", n))
+    except OSError:
+        return []
+
+
+def watch(who):
+    os.makedirs(DIR, exist_ok=True)
+    turn = open(os.path.join(DIR, ".listener"), "a+")
+    try:
+        fcntl.flock(turn, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        turn.seek(0)
+        stop(f"{turn.read().strip() or 'somebody'} is listening already")
+    turn.truncate(0)
+    turn.write(who)
+    turn.flush()
+    # What came while nobody listened is told first.
+    at = os.path.join(DIR, ".heard.json")
+    try:
+        heard = json.load(open(at))
+    except (OSError, ValueError):
+        heard = {"said": max((o["id"] for o in lines()), default=0), "note": max(note_ids(), default=0)}
+    here = os.path.join(DIR, ".listening")
+    while True:
+        with open(here, "w"):
+            pass
+        before = dict(heard)
+        for one in lines():
+            if one["id"] > heard["said"]:
+                heard["said"] = one["id"]
+                if one["who"] == "owner":
+                    print(told(one), flush=True)
+        for i in note_ids():
+            if i > heard["note"]:
+                heard["note"] = i
+                print(f"note {i} was left in the game: scripts/notes {i}", flush=True)
+        if heard != before or not os.path.exists(at):
+            write(at, json.dumps(heard))
+        time.sleep(0.5)
+
+
+def tune(args):
+    now = live()
+    if not args:
+        print("numbers: " + ", ".join(f"{k} ({v})" for k, v in NUMBERS.items()))
+        print("sounds: " + ", ".join(f"sound.{k}" + (f" ({v})" if v else "") for k, v in SOUNDS.items()))
+        print("now: " + (json.dumps(now) if now else "everything as built"))
+        return
+    if args == ["reset"]:
+        return keep({})
+    for a in args:
+        name, _, value = a.partition("=")
+        sound = name.removeprefix("sound.") if name.startswith("sound.") else None
+        if not (sound in SOUNDS if sound else name in NUMBERS):
+            stop(f"there is no {name}: scripts/talk tune lists them")
+        try:
+            v = float(value)
+            assert 0 <= v <= 10
+        except (ValueError, AssertionError):
+            stop(f"{name} takes a number from 0 to 10; 1 is as built")
+        group = now.setdefault("sounds" if sound else "numbers", {})
+        group.pop(sound or name, None)
+        if v != 1:
+            group[sound or name] = v
+    keep(now)
+
+
+def move(args):
+    if len(args) < 2:
+        stop(__doc__)
+    now = live()
+    things = now.setdefault("objects", {})
+    if args[1:] == ["back"]:
+        things.pop(args[0], None)
+        return keep(now)
+    try:
+        by = [float(v) for v in args[1:]]
+        assert 3 <= len(by) <= 5 and all(abs(v) < 1e4 for v in by)
+    except (ValueError, AssertionError):
+        stop("a name, then metres north, up and east, and if you like degrees round and size")
+    things[args[0]] = by + [0.0, 1.0][len(by) - 3:]
+    keep(now)
+
+
+def main():
+    args = sys.argv[1:]
+    who = None
+    if "--as" in args:
+        i = args.index("--as")
+        who = args[i + 1] if len(args) > i + 1 else None
+        del args[i:i + 2]
+    what, rest = (args[0], args[1:]) if args else ("", [])
+    if what in ("say", "watch", "move") or (what == "tune" and rest):
+        if not re.fullmatch(r"[a-z][a-z0-9-]*", who or ""):
+            stop("say who you are: --as yourname")
+    if not what:
+        for one in list(lines())[-20:]:
+            print(told(one))
+    elif what == "say" and len(rest) == 1 and rest[0].strip():
+        say(who, rest[0].strip()[:2000])
+    elif what == "watch":
+        watch(who)
+    elif what == "tune":
+        tune(rest)
+    elif what == "move":
+        move(rest)
+    elif what == "passcode":
+        if rest == ["new"] or not os.path.isfile(PASSCODE):
+            write(PASSCODE, f"{secrets.randbelow(900000) + 100000}\n", 0o600)
+        print(open(PASSCODE).read().strip())
+    else:
+        stop(__doc__)
+
+
+try:
+    main()
+except KeyboardInterrupt:
+    pass

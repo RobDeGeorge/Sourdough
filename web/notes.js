@@ -2,6 +2,7 @@
 // from (B), and the drawing at the top of the menu. The server keeps the notes:
 // scripts/notes reads them. `index.html` hands over what is needed, as `world`.
 import { clockFace } from './console.js';
+import { signed } from './talk.js';
 
 const el = (tag, kind = '', text = '') => {
   const e = document.createElement(tag);
@@ -20,7 +21,7 @@ const get = async (at) => {
   return reply.json();
 };
 const post = async (at, what) => {
-  const reply = await fetch(at, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(what) });
+  const reply = await fetch(at, { method: 'POST', headers: { 'Content-Type': 'application/json', ...signed() }, body: JSON.stringify(what) });
   const said = await reply.json().catch(() => ({}));
   if (!reply.ok) throw new Error(said.error || `the server said ${reply.status}`);
   return said;
@@ -139,7 +140,7 @@ export function makeNotes(world) {
     }));
   }
 
-  return { show, hide, quick, list, isOpen: () => box.style.display === 'flex' };
+  return { show, hide, quick, list, here: place, isOpen: () => box.style.display === 'flex' };
 }
 
 // What matters most to the owner comes first.

@@ -6,6 +6,9 @@
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+use crate::world::tune::{Shift, Tune};
 
 /// Interface -> game.
 #[derive(Message, Debug, Clone, Deserialize)]
@@ -43,6 +46,13 @@ pub enum ToGame {
     Bring { what: String },
     /// Every loose thing back where it began.
     TidyUp,
+    /// Everything that differs from how it was built: see `tune.rs`.
+    Tune {
+        #[serde(default)]
+        numbers: Tune,
+        #[serde(default)]
+        objects: HashMap<String, Shift>,
+    },
     /// Leave out dear things, 0 to 3: see `Ease` in `state.rs`.
     Ease { level: u8 },
     Bookmark,

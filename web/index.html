@@ -53,6 +53,17 @@
       color: var(--pearl); font-size: 13px; text-shadow: 0 1px 4px #000; pointer-events: none;
     }
     body.console-open #hands-hint { visibility: hidden; }
+    #said {
+      position: fixed; left: 24px; bottom: 64px; width: min(520px, calc(100vw - 48px)); z-index: 26; pointer-events: none;
+      display: flex; flex-direction: column; gap: 6px; font: 14px/1.5 var(--mono);
+    }
+    #said div { background: rgba(11, 10, 12, 0.80); border-left: 2px solid var(--gold); padding: 8px 12px; color: var(--pearl); overflow-wrap: anywhere; white-space: pre-wrap; }
+    #said b { color: var(--gold); font-weight: 600; }
+    body.console-open #said { display: none; }
+    #offer {
+      position: fixed; right: 24px; top: 20px; max-width: min(420px, 60vw); z-index: 26; display: none; pointer-events: none;
+      font: 12px/1.5 var(--mono); color: var(--pearl); background: rgba(11, 10, 12, 0.72); border: 1px solid var(--border); padding: 6px 10px;
+    }
     #hands-hint b { color: var(--gold); }
     .keycap {
       display: inline-block; padding: 1px 7px; border-radius: 0;
@@ -383,6 +394,7 @@
           <b>Tab</b><span>Toggle Walk / Free-Fly Scout</span>
           <b>P</b><span>Show or hide the compass and coordinates</span>
           <b>T</b><span>Console: type help for the commands</span>
+          <b>Y</b><span>Go to a new version, when one is offered</span>
           <b>N</b><span>Leave a note here for whoever is building the world</span>
           <b>B</b><span>The board: what is being worked on</span>
           <b>C</b><span>Bookmark camera for Blender Cycles</span>
@@ -438,7 +450,7 @@
 
   <div id="console">
     <div id="console-log" role="log"></div>
-    <div id="console-entry"><span>&gt;</span><input id="console-line" type="text" aria-label="Command" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" /></div>
+    <div id="console-entry"><span>&gt;</span><input id="console-line" type="text" aria-label="Command" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="1000" /></div>
     <div id="console-hint"></div>
   </div>
 
@@ -451,6 +463,8 @@
     <div class="dim" id="note-says" role="status"></div>
   </div>
 
+  <div id="said" role="log" aria-label="Claude"></div>
+  <div id="offer" role="status"></div>
   <div id="toast"></div>
 
   <div id="loader">
@@ -464,6 +478,8 @@
     import { makeConsole } from './console.js';
     import { makePlace, whereabouts } from './place.js';
     import { makeNotes, showBoard, drawSky } from './notes.js';
+    import { makeTalk, trying } from './talk.js';
+    const files = trying ? '/preview/assets' : '/assets';
     const caveLink = document.getElementById('cave-link');
     caveLink.href = `${location.protocol}//${location.hostname}:8888/`;
 
@@ -474,7 +490,7 @@
     const plainFetch = window.fetch.bind(window);
     window.fetch = async (what, how) => {
       const at = new URL(what.url ?? what, location.href);
-      const scenery = at.pathname.startsWith('/assets/');
+      const scenery = at.pathname.startsWith(`${files}/`);
       if (at.origin !== location.origin || !(scenery || at.pathname.endsWith('.wasm'))) return plainFetch(what, how);
       for (let tries = 0; ; tries++) {
         try {
@@ -761,6 +777,7 @@
       places: () => loreData?.places ?? {},
       areas: () => areas,
       note: (text) => notes.quick(text),
+      get talk() { return talk; },
       area: () => areaId,
       showPlace,
       placeShown: () => optPlace.checked,
@@ -783,6 +800,16 @@
         syncModalFlag();
       },
     });
+    const talk = makeTalk({
+      canvas,
+      hud: () => lastHud,
+      area: () => areaId,
+      here: () => notes.here(),
+      send: sendCmd,
+      say: (text) => terminal.say(text),
+      consoleOpen: () => terminal.isOpen(),
+      tuneSounds: (by) => sound.tune(by),
+    });
     function writeNote() {
       pauseOverlay.style.display = 'none';
       notes.show();
@@ -804,6 +831,7 @@
     document.addEventListener('keydown', (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || modalOpen || !engineReady) return;
       if (e.code === 'KeyN') { e.preventDefault(); writeNote(); }
+      if (e.code === 'KeyY' && talk.go()) e.preventDefault();
       if (e.code === 'KeyB') { e.preventDefault(); openPause('board'); }
     });
 
@@ -946,7 +974,7 @@
     let areaId = '';
     let areaName = 'Mindtide';
     let areas = {};
-    const loadAreas = fetch('/assets/areas/index.json', { cache: 'no-cache' })
+    const loadAreas = fetch(`${files}/areas/index.json`, { cache: 'no-cache' })
       .then((r) => r.json()).then((list) => { areas = list; }).catch(() => {});
 
     async function arriveAt(id) {
@@ -960,7 +988,7 @@
       loader.style.opacity = '1';
       loader.dataset.hidden = '';
       loaderStatus.textContent = 'Building the world…';
-      const lore = await fetch(`/assets/areas/${id}/lore.json`, { cache: 'no-cache' }).catch(() => null);
+      const lore = await fetch(`${files}/areas/${id}/lore.json`, { cache: 'no-cache' }).catch(() => null);
       if (lore?.ok && areaId === id) loreData = await lore.json();
     }
 
@@ -969,6 +997,7 @@
       document.title = `Mindtide — ${name}`;
       document.querySelectorAll('.area-name').forEach((el) => { el.textContent = name; });
       hideLoader();
+      talk.comeBack(area);
       await loadAreas;
       const list = document.getElementById('travel-list');
       list.replaceChildren(...Object.entries(areas).filter(([id]) => id !== area).map(([id, label]) => {
