@@ -63,12 +63,12 @@ def build(land):
     land.scatter("boulder", 44, clear * foot, (0.5, 1.7), 1.5, 0.25, 1)
     land.scatter("boulder", 34, clear * (at > -1.0) * (at < 0.4), (0.4, 1.5), 1.1, 0.3, 2, clump=0.5)
     land.family("boulder", "boulder", 4, (0.22, 0.55), 11, clear * (slope < 0.6) * (at < 3.0), least=0.7)
-    land.scatter("pebble", 200, clear * sand * (at > 0.1), (0.5, 1.6), 0.3, 0.1, 3, clump=0.5)
+    land.skip(200)  # loose pebbles lay here once; without the gap every tree would change its shape
     # Trees stand back from the lighthouse, so it keeps the sky to itself.
     open_sky = smooth(13, 17, land.along_xy(*TOWER)) * smooth(11, 13, land.along_xy(*HOUSE)) * smooth(-12, -16, land.y - 0.15 * land.x)
     woods = clear * (grass > 0.85) * (slope < 0.6)
     land.scatter("pine", 12, woods * (land.x < -15), (0.8, 1.35), 3.6, 0.1, 4, clump=0.4)
     land.scatter("pine", 20, woods * open_sky * (land.x > -16), (0.75, 1.3), 4.5, 0.1, 5, clump=0.5)
-    land.scatter("bush", 60, clear * (grass > 0.6) * (slope < 0.9) * smooth(5.5, 7, land.along_xy(*TOWER)), (0.6, 1.25), 1.6, 0.08, 8, clump=0.5)
+    land.scatter("bush", 60, clear * (grass > 0.6) * (slope < 0.9) * smooth(5.5, 7, land.along_xy(*TOWER)), (0.8, 1.2), 1.6, 0.02, 8, clump=0.5)
     land.scatter("driftwood", 7, clear * sand * (at > 0.45) * (at < 1.2), (0.7, 1.15), 9.0, 0.05, 6)
     land.scatter("stick", 70, clear * sand * (at > 0.45) * (at < 1.0), (0.6, 1.4), 0.35, 0.0, 7, clump=0.5)

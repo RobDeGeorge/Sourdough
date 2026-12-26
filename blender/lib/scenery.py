@@ -221,34 +221,136 @@ def pine(name, rng):
 
 
 def bush(name, rng):
-    """Gorse and its like: a low mound cut to shape by the wind, sparks of flower on it."""
+    """Lantana, after reference/mine/wild-plants/01: thin stems that rise from one
+    foot and arch over, broad toothed leaves in pairs, each pair across the last,
+    and at the ends round heads of flower, white and gold inside and pink outside.
+
+    painted.wesl draws the veins, the teeth and the flowers' eyes from the uv.
+    A leaf: how far across, -1 to 1, and 2 to 3 along it. A flower: -1 to 1
+    across, and 4 to 6. Leaves keep one size, so bushes grow by having more."""
     bm = bmesh.new()
     paint = bm.verts.layers.float_color.new("Color")
-    dark, light = Vector((0.026, 0.046, 0.030)), Vector((0.115, 0.145, 0.054))
-    mounds = [(Vector((rng.uniform(-0.5, 0.6), rng.uniform(-0.4, 0.4), 0.0)), rng.uniform(0.45, 0.75)) for _ in range(rng.randint(3, 5))]
-    for c, r in mounds:
-        c.z = r * 0.30
-        core = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)["verts"]
-        for v in core:
-            d = v.co.copy()
-            v.co = c + Vector((d.x * 1.1, d.y, max(d.z, -0.5) * 0.62)) * r * (0.60 + 0.2 * noise.noise(d * 2.6 + c * 3))
-            v[paint] = (*dark.lerp(light, max(0.0, d.z * 0.45)), max(0.0, d.z) * 0.12)
-        for _ in range(int(620 * r)):
-            u, h = rng.uniform(0, 2 * math.pi), rng.uniform(-0.2, 1.0)
-            ring = math.sqrt(max(0.0, 1 - h * h))
-            d = Vector((ring * math.cos(u), ring * math.sin(u), h))
-            root = c + Vector((d.x * 1.1, d.y, d.z * 0.62)) * r * rng.uniform(0.50, 0.86)
-            way = Vector((d.x + 0.35, d.y, d.z * 0.7 + 0.35)).normalized()
-            across = way.cross(Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1)))).normalized()
-            long, wide = rng.uniform(0.11, 0.24), rng.uniform(0.010, 0.022)
-            tone = dark.lerp(light, max(0.0, min(1.0, 0.15 + h * 0.6 + rng.uniform(-0.1, 0.25))))
-            if h > 0.25 and rng.random() < 0.10:
-                tone, long, wide = Vector((0.42, 0.27, 0.035)), 0.05, 0.03
-            tip = root + way * long
-            for v, k, s in zip([bm.verts.new(p) for p in (root - across * wide, root + across * wide, tip)], (0.7, 0.7, 1.25), (0.05, 0.05, 0.18)):
-                v[paint] = (*(tone * k), s)
-            bm.faces.new(bm.verts[:][-3:])
-    return _finish(name, bm, "Leaf_Bush", True)
+    uv = bm.loops.layers.uv.new("UVMap")
+    dark, light, young = Vector((0.021, 0.058, 0.026)), Vector((0.050, 0.112, 0.036)), Vector((0.098, 0.165, 0.046))
+    broad, tall = rng.uniform(0.62, 0.82), rng.uniform(0.52, 0.74)
+    up = Vector((0, 0, 1))
+
+    def open_to_sky(p):
+        """0 deep inside, 1 at the outside: leaves in there get little light."""
+        return max(0.0, min(1.0, (math.sqrt((p.x / broad) ** 2 + (p.y / broad) ** 2 + (max(p.z, 0) / tall) ** 2) - 0.35) / 0.6))
+
+    def sway(p):
+        return 0.02 + 0.10 * max(0.0, p.z / tall) ** 1.5
+
+    def face(points, tones, uvs):
+        vs = [bm.verts.new(p) for p in points]
+        for v, c in zip(vs, tones):
+            v[paint] = (*c, sway(v.co))
+        return vs, uvs
+
+    def skin(vs, uvs, corners):
+        for tri in corners:
+            f = bm.faces.new([vs[k] for k in tri])
+            for loop, k in zip(f.loops, tri):
+                loop[uv].uv = (uvs[k][0], 1.0 - uvs[k][1])  # glTF counts from the other end
+
+    def leaf(root, way, long, tone):
+        """Folded a little along its rib, arched, its tip hanging."""
+        way = way.normalized()
+        side = way.cross(up)
+        side = side.normalized() if side.length > 0.05 else way.orthogonal().normalized()
+        side = (side + up * rng.uniform(-0.35, 0.35)).normalized()
+        top = side.cross(way).normalized()
+        wide, fold, hang = long * rng.uniform(0.33, 0.39), rng.uniform(0.10, 0.34), rng.uniform(0.18, 0.42)
+        def rib(t):
+            return root + way * long * t + top * long * (0.16 * math.sin(t * 2.4) - hang * t * t)
+        points, uvs = [], []
+        for t, w in ((0.0, 0.0), (0.13, 0.74), (0.36, 1.0), (0.70, 0.66), (1.0, 0.0)):
+            m = rib(t)
+            if w == 0:
+                points.append(m), uvs.append((0.0, 2.0 + t))
+            else:
+                for k in (-1, 0, 1):
+                    points.append(m + side * k * wide * w + top * abs(k) * fold * wide * w)
+                    uvs.append((float(k), 2.0 + t))
+        vs, uvs = face(points, [tone] * 11, uvs)
+        skin(vs, uvs, [(0, 2, 1), (0, 3, 2), (1, 2, 5, 4), (2, 3, 6, 5), (4, 5, 8, 7), (5, 6, 9, 8), (7, 8, 10), (8, 9, 10)])
+
+    def head(at, way):
+        """A dome of small flowers. The outer ones opened first and have turned pink."""
+        way = way.normalized()
+        a = way.orthogonal().normalized()
+        b = way.cross(a)
+        size = rng.uniform(0.021, 0.028)
+        pink, white = Vector((0.62, 0.17, 0.42)), Vector((0.74, 0.66, 0.50))
+        for ring, n in ((0.0, 1), (0.52, 6), (1.0, 11)):
+            start = rng.uniform(0, 6.28)
+            for k in range(n):
+                t = start + 6.283 * k / n
+                lean = ring * 1.15
+                out = way * math.cos(lean) + (a * math.cos(t) + b * math.sin(t)) * math.sin(lean)
+                c = at + out * size
+                x = out.orthogonal().normalized()
+                y = out.cross(x)
+                r, turn = size * rng.uniform(0.34, 0.42), rng.uniform(0, 1.57)
+                x, y = x * math.cos(turn) + y * math.sin(turn), y * math.cos(turn) - x * math.sin(turn)
+                tone = white.lerp(pink, max(0.0, min(1.0, (ring - 0.45) * 2.0 + rng.uniform(-0.25, 0.25))))
+                vs, uvs = face([c - x * r - y * r, c + x * r - y * r, c + x * r + y * r, c - x * r + y * r], [tone] * 4, [(-1, 4), (1, 4), (1, 6), (-1, 6)])
+                skin(vs, uvs, [(0, 1, 2, 3)])
+
+    def stalk(points, thick, tone):
+        """Three-sided, and thin enough that nobody can tell."""
+        rings = []
+        for k, p in enumerate(points):
+            way = (points[min(k + 1, len(points) - 1)] - points[max(k - 1, 0)]).normalized()
+            a = way.orthogonal().normalized()
+            b = way.cross(a)
+            r = thick * (1 - 0.6 * k / max(1, len(points) - 1))
+            vs, _ = face([p + (a * math.cos(t) + b * math.sin(t)) * r for t in (0, 2.094, 4.189)], [tone * (0.45 + 0.55 * open_to_sky(p))] * 3, None)
+            rings.append(vs)
+        for r0, r1 in zip(rings, rings[1:]):
+            for k in range(3):
+                n = (k + 1) % 3
+                bm.faces.new((r0[k], r0[n], r1[n], r1[k]))
+
+    stems = rng.randint(40, 48)
+    for i in range(stems):
+        # Spread evenly over the dome, from upright in the middle to lying outside.
+        turn = i * 2.39996 + rng.uniform(-0.35, 0.35)
+        out = math.sqrt((i + 0.5) / stems) * rng.uniform(0.88, 1.08)
+        lean = out * 1.42
+        aim = Vector((math.cos(turn) * math.sin(lean) * broad + 0.07, math.sin(turn) * math.sin(lean) * broad, math.cos(lean) * tall)) * rng.uniform(0.84, 1.12)
+        aim.z = max(aim.z, 0.07)
+        foot = Vector((math.cos(turn), math.sin(turn), 0)) * rng.uniform(0.01, 0.10) - up * 0.04
+        # Up first, then over: the bend is where the stem grew towards the light.
+        bend = foot.lerp(aim, 0.45) + up * (0.10 + 0.13 * out)
+        line = [foot * (1 - t) ** 2 + bend * 2 * t * (1 - t) + aim * t * t for t in (0, 0.25, 0.5, 0.75, 1.0)]
+        stalk(line, rng.uniform(0.005, 0.008), Vector((0.085, 0.075, 0.040)))
+        pairs = rng.randint(5, 6)
+        quarter = rng.uniform(0, 3.14)
+        for k in range(pairs):
+            t = 0.36 + 0.64 * (k / (pairs - 1)) ** 0.85
+            at = foot * (1 - t) ** 2 + bend * 2 * t * (1 - t) + aim * t * t
+            along = ((bend - foot) * (1 - t) + (aim - bend) * t).normalized()
+            a = along.orthogonal().normalized()
+            b = along.cross(a)
+            last = k / (pairs - 1)
+            long = rng.uniform(0.085, 0.118) * (1.0 - 0.42 * max(0.0, last - 0.6) / 0.4)
+            for half in (0, 3.1416):
+                w = quarter + k * 1.5708 + half + rng.uniform(-0.3, 0.3)
+                way = (a * math.cos(w) + b * math.sin(w)) + along * (0.35 + 0.5 * last) + up * 0.22
+                sky = open_to_sky(at)
+                tone = dark.lerp(light, rng.uniform(0.0, 1.0) * 0.6 + 0.4 * sky).lerp(young, 0.75 * max(0.0, last - 0.72) / 0.28 * rng.uniform(0.4, 1.0))
+                if rng.random() < 0.022:
+                    tone = Vector((0.20, 0.155, 0.035))  # an old one, gone yellow
+                leaf(at, way, long, tone * (0.26 + 0.74 * sky))
+        if out > 0.2 and rng.random() < 0.34:
+            for _ in range(rng.choice((1, 1, 2))):
+                way = (aim.normalized() * 0.6 + up * 0.7 + Vector((rng.gauss(0, 0.3), rng.gauss(0, 0.3), 0))).normalized()
+                top = aim + way * rng.uniform(0.055, 0.085)
+                stalk([aim, top], 0.003, Vector((0.075, 0.120, 0.045)))
+                head(top - way * 0.012, way)
+    return _finish(name, bm, "Leaf_Shrub", True)
 
 
 def _drift(me, limbs, open_at):
@@ -398,6 +500,9 @@ def plant(things):
     count = 0
     shapes = {}
     for group in things:
+        if group.kind == "gap":
+            count += len(group.spots)
+            continue
         for x, y, z, turn, size in group.spots:
             which = count % SHAPES[group.kind]
             key = f"{group.kind}_{which + 1}"
@@ -408,7 +513,7 @@ def plant(things):
                 shapes[key] = makers[group.kind](key, random.Random(which * 71 + len(group.kind)))
             o = bpy.data.objects.new(f"{key}_{count:03d}", shapes[key])
             # Trees keep to the wind; stones lie any way up they like.
-            spin = (turn - math.pi) * 0.13 if group.kind in ("pine", "bush") else turn
+            spin = (turn - math.pi) * 0.13 if group.kind == "pine" else turn
             tip = 0.0 if group.kind in ("pine", "bush", "driftwood", "stick", "slab") else (turn % 0.5) - 0.25
             o.matrix_world = Matrix.LocRotScale(Vector((x, y, z)), Matrix.Rotation(spin, 3, "Z") @ Matrix.Rotation(tip, 3, "X"), Vector((size,) * 3))
             for k, v in SOLID[group.kind].items():
