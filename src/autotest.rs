@@ -186,11 +186,19 @@ fn count_unbuilt(cache: Res<PipelineCache>) {
     UNBUILT.store(unbuilt.count() + cache.waiting_pipelines().count(), Ordering::Relaxed);
 }
 
-/// Whether to wait for shaders, `waited` frames so far. Not for ever: one may be broken.
+/// Whether to wait for shaders, `waited` frames so far. Not for ever: one may be broken, and is then
+/// tried again and again. Given up once, it is given up for good, or every picture would wait anew.
 fn unbuilt(waited: &mut u32) -> bool {
-    let wait = UNBUILT.load(Ordering::Relaxed) > 0 && *waited < 1200;
-    *waited = if wait { *waited + 1 } else { 0 };
-    wait
+    const LIMIT: u32 = 1200;
+    let left = UNBUILT.load(Ordering::Relaxed);
+    if *waited >= LIMIT {
+        return false;
+    }
+    *waited = if left > 0 { *waited + 1 } else { 0 };
+    if *waited == LIMIT {
+        println!("NOTE  {left} shaders are still not built after {LIMIT} frames: going on without. Is one broken?");
+    }
+    left > 0 && *waited < LIMIT
 }
 
 /// Every picture comes out the same, however fast the machine.
