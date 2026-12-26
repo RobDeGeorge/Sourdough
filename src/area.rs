@@ -33,6 +33,9 @@ pub struct AreaDef {
     pub edge_margin: f32,
     #[serde(default)]
     pub look: Look,
+    /// Its land is too large to load whole: `world/tiles.rs`.
+    #[serde(default)]
+    pub tiles: bool,
     pub gulls: Option<GullsDef>,
     #[serde(default)]
     pub fireflies: Option<FirefliesDef>,
@@ -543,7 +546,7 @@ fn report_failure(
 }
 
 #[derive(TypePath)]
-struct JsonLoader<T: TypePath>(PhantomData<fn() -> T>);
+pub struct JsonLoader<T: TypePath>(PhantomData<fn() -> T>);
 
 impl<T: TypePath> Default for JsonLoader<T> {
     fn default() -> Self {
@@ -552,7 +555,7 @@ impl<T: TypePath> Default for JsonLoader<T> {
 }
 
 #[derive(Debug, thiserror::Error)]
-enum JsonError {
+pub enum JsonError {
     #[error("could not read the file: {0}")]
     Io(#[from] std::io::Error),
     #[error("not valid: {0}")]

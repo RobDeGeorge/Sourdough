@@ -1,0 +1,176 @@
+"""Bake a large land into tiles the game loads as you walk. No Blender needed.
+
+    python3 blender/bake_tiles.py <recipe.py> <out folder> [--only x0 y0 x1 y1 | --together]
+
+Rain has to be worked out over wide ground, or every tile would show its edges.
+So it falls on regions that overlap, each with its own seed, and what each
+region wears away fades out towards its edge as its neighbour's fades in. A
+tile comes out the same whichever order, and whichever others, are baked.
+
+`<x>_<y>.land` is one tile: heights, then which
+way is up, then sand, grass, rock and openness.
+`far.land` is the whole land again in coarser squares, for what is far away:
+all of it in one patch, then four, then so on down to twice a tile. A patch is
+always PATCH steps wide. Rows run towards the sea, as in Blender.
+"""
+
+import argparse
+import importlib.util
+import json
+import struct
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from land import Land
+
+TILE = 128  # metres
+REGION = 128  # metres between the middles of regions
+DROPS = 3.5  # to a square metre, as in the cove
+PATCH = 64  # steps to a side of whatever the game draws as one piece
+LOW, HIGH = -40.0, 215.0  # what 16 bits of height span: 4 mm steps
+
+
+def grid(recipe, x0, y0, x1, y1):
+    s = recipe.STEP
+    xs = np.arange(round(x0 / s), round(x1 / s) + 1) * s
+    ys = np.arange(round(y0 / s), round(y1 / s) + 1) * s
+    land = Land(*np.meshgrid(xs, ys), seed=recipe.SEED)
+    recipe.shape(land)
+    return land
+
+
+class Rain:
+    """What the rain takes and leaves, region by region, kept for the neighbours."""
+
+    def __init__(self, recipe):
+        self.recipe, self.kept = recipe, {}
+
+    def region(self, i, j):
+        if (i, j) not in self.kept:
+            # Twice as wide as they are apart; 16 m more, where drops run in.
+            r, more = REGION, 16
+            cx, cy = i * r, j * r
+            land = grid(self.recipe, cx - r - more, cy - r - more, cx + r + more, cy + r + more)
+            before = land.z.copy()
+            land.seed = (self.recipe.SEED * 1_000_003 + i * 7919 + j * 104_729) % (2**31)
+            wide = 2 * (r + more)
+            land.erode(int(wide * wide * DROPS))
+            m = round(more / self.recipe.STEP)
+            self.kept[i, j] = (land.z - before)[m:-m, m:-m].astype(np.float32)
+        return self.kept[i, j]
+
+    def over(self, land):
+        r, s = REGION, self.recipe.STEP
+        out, total = np.zeros_like(land.z), np.zeros_like(land.z)
+        X, Y = land.x[0], land.y[:, 0]
+        for i in range(int(np.floor(X[0] / r)), int(np.ceil(X[-1] / r)) + 1):
+            for j in range(int(np.floor(Y[0] / r)), int(np.ceil(Y[-1] / r)) + 1):
+                ix = np.flatnonzero(np.abs(X - i * r) < r)
+                iy = np.flatnonzero(np.abs(Y - j * r) < r)
+                if not len(ix) or not len(iy):
+                    continue
+                a = np.round((X[ix] - (i - 1) * r) / s).astype(int)
+                b = np.round((Y[iy] - (j - 1) * r) / s).astype(int)
+                fade = lambda v, c: np.cos(np.abs(v - c) / r * np.pi / 2) ** 2
+                w = fade(Y[iy], j * r)[:, None] * fade(X[ix], i * r)[None]
+                out[np.ix_(iy, ix)] += self.region(i, j)[np.ix_(b, a)] * w
+                total[np.ix_(iy, ix)] += w
+        assert np.allclose(total, 1), "regions do not cover the land"
+        land.z = land.z + out
+
+
+def tile(recipe, rain, tx, ty):
+    """Heights and ground of one tile, its far edges shared with its neighbours."""
+    s, skirt = recipe.STEP, 32  # points: what slope and shade look at round about
+    land = grid(recipe, tx * TILE - skirt * s, ty * TILE - skirt * s, (tx + 1) * TILE + skirt * s, (ty + 1) * TILE + skirt * s)
+    rain.over(land)
+    cut = np.s_[skirt:-skirt, skirt:-skirt]
+    cover = np.concatenate([land.materials()[..., :3], land.openness()[..., None]], -1)[cut]
+    gy, gx = np.gradient(land.z, s)
+    up = np.stack([-gx, -gy], -1) / np.sqrt(1 + gx * gx + gy * gy)[..., None]
+    return land.z[cut], up[cut], cover
+
+
+def pack(z, up, cover):
+    high = np.clip(np.round((z - LOW) / (HIGH - LOW) * 65535), 0, 65535).astype("<u2")
+    return high.tobytes() + np.round(up * 32767).astype("<i2").tobytes() + np.round(np.clip(cover, 0, 1) * 255).astype(np.uint8).tobytes()
+
+
+def far(out, size, points):
+    """Every so-manyeth point of the tiles, so distant land stands just where the near land will."""
+    step = TILE / (points - 1)
+    across = size // TILE
+    side = across * (points - 1) + 1
+    high, up, cover = np.zeros((side, side), "<u2"), np.zeros((side, side, 2), "<i2"), np.zeros((side, side, 4), np.uint8)
+    for f in out.glob("*_*.land"):
+        tx, ty = map(int, f.stem.split("_"))
+        raw = f.read_bytes()
+        x, y = ((v + across // 2) * (points - 1) for v in (tx, ty))
+        at = np.s_[y:y + points, x:x + points]
+        high[at] = np.frombuffer(raw[:2 * points**2], "<u2").reshape(points, points)
+        up[at] = np.frombuffer(raw[2 * points**2:6 * points**2], "<i2").reshape(points, points, 2)
+        cover[at] = np.frombuffer(raw[6 * points**2:], np.uint8).reshape(points, points, 4)
+    parts, wide = [], size
+    while wide > TILE:
+        every, reach = round(wide / PATCH / step), round(wide / step)
+        for y in range(0, side - 1, reach):
+            for x in range(0, side - 1, reach):
+                at = np.s_[y:y + reach + 1:every, x:x + reach + 1:every]
+                parts.append(high[at].tobytes() + up[at].tobytes() + cover[at].tobytes())
+        wide //= 2
+    (out / "far.land").write_bytes(b"".join(parts))
+    print(f"far land: {len(parts)} patches")
+
+
+def area_files(folder, recipe):
+    """What an area without a .blend still needs: a scene with nothing in it, and a layout."""
+    x, y = recipe.START
+    here = grid(recipe, x - 8, y - 8, x + 8, y + 8)
+    z = float(here.z[here.z.shape[0] // 2, here.z.shape[1] // 2])
+    half = recipe.SIZE / 2
+    text = json.dumps({"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"name": "Nothing"}]}).encode()
+    text += b" " * (-len(text) % 4)
+    (folder / "scene.glb").write_bytes(b"glTF" + struct.pack("<IIII", 2, 20 + len(text), len(text), 0x4E4F534A) + text)
+    (folder / "layout.json").write_text(json.dumps({
+        "bounds": {"min_x": -half, "max_x": half, "min_z": -half, "max_z": half},
+        "spawns": {"start": {"pos": [x, round(z + 0.8, 2), -y], "facing": [0.3, 0.1, 1.0]}},
+        "lights": [], "beacons": [], "interactables": [], "solids": {}}) + "\n")
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("recipe", type=Path)
+    p.add_argument("out", type=Path)
+    p.add_argument("--only", type=int, nargs=4, metavar=("X0", "Y0", "X1", "Y1"))
+    p.add_argument("--together", action="store_true", help="the tiles are there: only far.land and tiles.json")
+    a = p.parse_args()
+    spec = importlib.util.spec_from_file_location("recipe", a.recipe)
+    recipe = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(recipe)
+    n = recipe.SIZE // TILE // 2
+    x0, y0, x1, y1 = a.only or (-n, -n, n, n)
+    if a.together:
+        y1 = y0
+    a.out.mkdir(parents=True, exist_ok=True)
+    rain = Rain(recipe)
+    for ty in range(y0, y1):
+        for tx in range(x0, x1):
+            z, up, cover = tile(recipe, rain, tx, ty)
+            (a.out / f"{tx}_{ty}.land").write_bytes(pack(z, up, cover))
+            print(f"tile {tx} {ty}: {z.min():.1f} to {z.max():.1f} m", flush=True)
+        # Rows behind are not asked for again.
+        rain.kept = {k: v for k, v in rain.kept.items() if k[1] >= ty}
+    points = round(TILE / recipe.STEP) + 1
+    if a.only:
+        return  # part of the land: the whole of it is put together at the end
+    far(a.out, recipe.SIZE, points)
+    area_files(a.out.parent, recipe)
+    (a.out / "tiles.json").write_text(json.dumps(
+        {"size": recipe.SIZE, "patch": PATCH, "tile": TILE, "points": points, "low": LOW, "high": HIGH, "water": recipe.WATER}) + "\n")
+
+
+if __name__ == "__main__":
+    main()

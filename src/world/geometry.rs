@@ -9,6 +9,7 @@ use bevy::world_serialization::WorldInstanceReady;
 use super::boat;
 use super::loose::{self, Aabb3};
 use super::collision;
+use super::tiles::Underfoot;
 use crate::area::{AreaHandles, CurrentArea, InArea, SolidDef};
 use crate::messages::ToUi;
 use crate::state::AppState;
@@ -108,10 +109,14 @@ fn make_solid(
 
 fn settle(
     area: Res<CurrentArea>,
+    ground: Res<Underfoot>,
     mut settling: ResMut<Settling>,
     mut next: ResMut<NextState<AppState>>,
     mut ui: MessageWriter<ToUi>,
 ) {
+    if !ground.0 {
+        return;
+    }
     match &mut settling.0 {
         Some(0) => {
             settling.0 = None;

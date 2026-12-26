@@ -18,6 +18,7 @@ use crate::area::{CurrentArea, InArea};
 use crate::messages::{ToGame, ToUi};
 use crate::state::AppState;
 use crate::world::tide::Tide;
+use crate::world::tiles::CEILING;
 use motion::{Motion, Solids};
 
 const WALK_SPEED: f32 = 4.6;
@@ -120,7 +121,7 @@ fn move_player(
             let speed = if intent.sprint { FLY_FAST_SPEED } else { FLY_SPEED };
             let wish = intent.fly_direction() * speed * intent.pace;
             motion.pos += wish * time.delta_secs();
-            motion.pos.y = motion.pos.y.clamp(sea - 0.5, 75.0);
+            motion.pos.y = motion.pos.y.clamp(sea - 0.5, if area.def.tiles { CEILING } else { 75.0 });
             motion.vel = Vec3::ZERO;
             motion.ground = None;
         }

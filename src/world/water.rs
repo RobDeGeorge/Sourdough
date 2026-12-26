@@ -99,6 +99,10 @@ fn swell(p: Vec2, t: f32) -> f32 {
         + (p.x * 0.33 + p.y * 0.27 + t * 0.8).sin() * 0.2
 }
 
+/// The sea of this area, for whoever makes more of it later: `tiles.rs`.
+#[derive(Resource)]
+pub struct SeaPaint(pub Handle<OceanMaterial>);
+
 pub struct WaterPlugin;
 
 impl Plugin for WaterPlugin {
@@ -157,6 +161,7 @@ fn pour_sea(
         slopes: None,
         air: Air::of(&area),
     });
+    commands.insert_resource(SeaPaint(sea.clone()));
     // The far sea is another object, coarser: the waves there go straight on.
     let water: Vec<_> = children.iter_descendants(ready.entity).filter(|p| names.get(*p).is_ok_and(|n| n.0 == "Sea")).collect();
     let near = |part: Entity| parents.get(part).ok().and_then(|p| objects.get(p.parent()).ok()).is_some_and(|n| n.as_str() == "Sea");
