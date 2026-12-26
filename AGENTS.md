@@ -103,9 +103,9 @@ waiting for tests, most of them speed tests of the same slowdown. So:
    resemble. If it does not look better than before, it is not finished. `scripts/mt photo`
    says which views changed since you last took them: one that changed though you did not
    mean it to, or did not though you did, is a fault. Look before you go on.
-2. Commit. Then `scripts/mt quick` in your own folder: it builds, runs the unit tests, and the walks your
-   change can touch. A few minutes, and no branch joins a batch without it. It opens no browser and
-   measures nothing.
+2. Commit. Then `scripts/mt quick` in your own folder: it builds and runs the unit tests. A few
+   minutes, no turn to wait for, and no branch joins a batch without it. Changed how one moves, or what is
+   solid? `scripts/mt quick walks` does the walks too, which wait for a turn. It opens no browser and measures nothing.
 3. **The full check, together with others:** is anybody else's branch ready, or soon? The board says.
    `scripts/mt batch work/one work/two work/three --as yourname > target/night/batch.log 2>&1 &`, two to five of them.
    They are put together when the turn comes, on what is live then, so somebody else going live
