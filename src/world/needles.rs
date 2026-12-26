@@ -20,7 +20,8 @@ const STROKES: [[[f32; 2]; 3]; 3] = [
 /// What the shader makes of a needle's colour on the average, which strokes do without.
 const AS_NEEDLES: Vec3 = Vec3::new(1.15, 1.10, 0.76);
 
-/// Solid strokes for every `each`th card of `cards`. `None` if they are not such cards.
+/// Solid strokes for every `each`th card of `cards`. The far woods have trunks and dark
+/// shoots in the same mesh: those stay as they are. `None` if there are no cards.
 pub fn strokes(cards: &Mesh, each: usize) -> Option<Mesh> {
     let at = cards.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?;
     let up = cards.attribute(Mesh::ATTRIBUTE_NORMAL)?.as_float3()?;
@@ -33,12 +34,27 @@ pub fn strokes(cards: &Mesh, each: usize) -> Option<Mesh> {
     };
     let corners: Vec<usize> = cards.indices()?.iter().collect();
     let (mut points, mut normals, mut colors) = (vec![], vec![], vec![]);
-    for card in corners.chunks_exact(6).step_by(each) {
-        // A card is two triangles; three of its corners say where all of it is.
+    let mut met = 0;
+    for half in corners.chunks_exact(3) {
+        if half.iter().any(|i| uv[*i][0] < 18.0) {
+            for i in half {
+                points.push(at[*i]);
+                normals.push(up[*i]);
+                colors.push(paint[*i].to_array());
+            }
+            continue;
+        }
+        // A card is two triangles, and the exporter does not keep them together. The one with
+        // both corners at the root says where all of it is; the other says nothing new.
         let across = |i: usize| uv[i][0] - 20.0 - ((uv[i][0] - 18.0) / 4.0).floor() * 4.0;
-        let find = |x: f32, y: f32| card.iter().copied().find(|i| (across(*i) - x).abs() < 0.1 && (uv[*i][1] - y).abs() < 0.1);
-        let (Some(a), Some(b), Some(d)) = (find(-1.0, 0.0), find(1.0, 0.0), find(-1.0, 1.0)) else { continue };
-        let [pa, pb, pd] = [a, b, d].map(|i| Vec3::from(at[i]));
+        let root = |x: f32| half.iter().copied().find(|i| (across(*i) - x).abs() < 0.1 && uv[*i][1] < 0.1);
+        let (Some(a), Some(b), Some(d)) = (root(-1.0), root(1.0), half.iter().copied().find(|i| uv[*i][1] > 0.9)) else { continue };
+        met += 1;
+        if (met - 1) % each != 0 {
+            continue;
+        }
+        let [pa, pb, tip] = [a, b, d].map(|i| Vec3::from(at[i]));
+        let pd = if across(d) < 0.0 { tip } else { tip - (pb - pa) };
         let tone = paint[a].truncate() * AS_NEEDLES;
         for stroke in STROKES {
             for [x, y] in stroke {
@@ -49,7 +65,7 @@ pub fn strokes(cards: &Mesh, each: usize) -> Option<Mesh> {
             }
         }
     }
-    if points.is_empty() {
+    if met == 0 {
         return None;
     }
     let count = points.len() as u32;
@@ -79,5 +95,20 @@ mod tests {
         assert_eq!(points.len(), 9);
         assert!(points.iter().all(|p| (0.0..=2.0).contains(&p[0]) && (0.0..=3.0).contains(&p[1])), "{points:?}");
         assert!(strokes(&Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default()), 1).is_none());
+
+        // A piece of trunk first, so that no card begins at a sixth corner.
+        let trunk = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[9.0, 0.0, 0.0], [9.0, 1.0, 0.0], [9.0, 0.0, 1.0]])
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[1.0, 0.0, 0.0]; 3])
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.3, 0.2, 0.1, 0.0]; 3])
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0, 0.0]; 3])
+            .with_inserted_indices(Indices::U32(vec![0, 1, 2]));
+        assert!(strokes(&trunk, 1).is_none());
+        let mut both = trunk;
+        both.merge(&card).unwrap();
+        let made = strokes(&both, 1).unwrap();
+        let points = made.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+        assert_eq!(points.len(), 12);
+        assert_eq!(points[0], [9.0, 0.0, 0.0]);
     }
 }
