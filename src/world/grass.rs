@@ -313,7 +313,7 @@ fn grow(
         let high = plants.iter().map(|p| p.0.y).sum::<f32>() / plants.len() as f32 + 0.8;
         let middle = Vec3::new((x as f32 + 0.5) * STAND, high, (z as f32 + 0.5) * STAND);
         for simple in 0..3 {
-            commands.spawn((
+            let mut one = commands.spawn((
                 InArea,
                 TransmittedShadowReceiver,
                 Mesh3d(meshes.add(stand(&plants, middle, simple))),
@@ -321,6 +321,10 @@ fn grow(
                 Transform::from_translation(middle),
                 VisibilityRange::abrupt(SEEN[simple], SEEN[simple + 1]),
             ));
+            // So far off nobody misses its shadow.
+            if simple == 2 {
+                one.insert(NotShadowCaster);
+            }
         }
     }
 }

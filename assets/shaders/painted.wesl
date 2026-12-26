@@ -697,8 +697,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var open = pbr.diffuse_occlusion;
     var wet_shine = 0.0;
     var lets_through = 0.0;
-    var felt = 0.0; // mullein: what it is where the sun does not reach is in `shaded`
-    var shaded = vec3<f32>(0.0);
+    // Mullein has a shader of its own, or every surface would pay for it (`Variant` in painted.rs).
+    // What colour it is where the sun does not reach.
+    @if(MULLEIN) var shaded = vec3<f32>(0.0);
 
     @if(VERTEX_COLORS) {
         if surface.kind.x == 1.0 || surface.kind.x == 4.0 {
@@ -726,10 +727,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         } else if surface.kind.x == 2.0 {
             // Leaves carry their shading in the colour, and alpha is for the wind.
             pbr.material.base_color.a = 1.0;
-            @if(VERTEX_UVS_A)
-            if surface.kind.w == 4.0 {
+            @if(MULLEIN && VERTEX_UVS_A) {
                 // Mullein (src/world/mullein.rs). Uv: out from the rib, along the leaf; stem and buds have 2 more.
-                felt = 1.0;
                 pbr.material.reflectance = vec3<f32>(0.02);
                 pbr.material.diffuse_transmission = 0.0;
                 var c = pbr.material.base_color.rgb;
@@ -762,8 +761,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 }
                 pbr.material.base_color = vec4<f32>(c, 1.0);
             }
-            @if(VERTEX_UVS_A)
-            if surface.kind.w != 4.0 {
+            @if(!MULLEIN && VERTEX_UVS_A) {
                 // Lantana: `bush` in blender/lib/scenery.py says where on it this is.
                 if in.uv.y > 3.5 {
                     // One small flower: four or five round petals about a gold eye.
@@ -1202,7 +1200,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * mix(vec3<f32>(2.3, 1.85, 1.45), vec3<f32>(1.25, 1.05, 0.88), smoothstep(0.05, 0.20, deep)), 1.0);
         }
         out.color = apply_pbr_lighting(pbr);
-        if felt > 0.0 { pbr.material.base_color = vec4<f32>(shaded, 1.0); }
+        @if(MULLEIN) { pbr.material.base_color = vec4<f32>(shaded, 1.0); }
         let metal = pbr.material.metallic;
         let shine = mix(0.16 * pbr.material.reflectance * pbr.material.reflectance, pbr.material.base_color.rgb, metal);
         out.color = vec4<f32>(out.color.rgb + lamp_light(p, pbr.N, pbr.V, pbr.material.base_color.rgb * (1.0 - metal), shine, max(pbr.material.perceptual_roughness, 0.12)), out.color.a);
@@ -1220,7 +1218,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // Sunlit sand and stone throw light sideways, on whatever stands upright.
             fill += air.ground.rgb * air.ground.w * 0.9 * (1.0 - pbr.N.y * pbr.N.y);
         }
-        if (surface.kind.x == 2.0 && felt == 0.0) || surface.kind.x == 3.0 {
+        @if(!MULLEIN)
+        if surface.kind.x == 2.0 || surface.kind.x == 3.0 {
             // Light comes through leaves from behind.
             let through = pow(max(dot(-pbr.V, air.moon.xyz), 0.0), 3.0);
             fill += air.moon_color.rgb * through * 0.35;
@@ -1240,7 +1239,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // A thin bright outline where a surface turns away towards the sky.
         let graze = pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0);
         let mirror = sky_at(reflect(-pbr.V, pbr.N) * vec3<f32>(1.0, sign(1.0), 1.0));
-        if indoors < 0 { out.color = vec4<f32>(out.color.rgb + mirror * open * (graze * 0.10 * (1.0 - felt) + wet_shine * (0.05 + graze * 0.8)), out.color.a); }
+        @if(!MULLEIN)
+        if indoors < 0 { out.color = vec4<f32>(out.color.rgb + mirror * open * (graze * 0.10 + wet_shine * (0.05 + graze * 0.8)), out.color.a); }
     }
     out.color = vec4<f32>(through_air(out.color.rgb, p, view.world_position.xyz), out.color.a);
     out.color = main_pass_post_lighting_processing(pbr, out.color);
