@@ -129,13 +129,16 @@ def woods_mesh(name, spots, seed=3):
         u, h = rng.uniform(0, 2 * np.pi, n), rng.uniform(-0.4, 1.0, n)
         flat = np.sqrt(1 - h * h)
         d = np.stack([flat * np.cos(u), flat * np.sin(u), h], -1)
-        root = at + d * (r, r, r * 0.45) * rng.uniform(0.05, 0.75, (n, 1))
+        deep = np.arange(n)[:, None] % 3 == 0  # the old dark ones inside
+        root = at + d * (r, r, r * 0.45) * np.where(deep, rng.uniform(0.0, 0.3, (n, 1)), rng.uniform(0.25, 0.80, (n, 1)))
         way = d * (0.95, 0.95, 0.5) + (0.15, 0.0, 0.45) + rng.normal(0, 0.22, (n, 3))
         way *= (r * rng.uniform(0.60, 0.95, n) / np.linalg.norm(way, axis=1))[:, None]
         side = np.cross(way, rng.normal(size=(n, 3)))
         side *= (np.linalg.norm(way, axis=1) * 0.5 / np.maximum(np.linalg.norm(side, axis=1), 1e-6))[:, None]
         P.append(np.stack([root - side, root + side, root + side + way, root - side + way], 1).reshape(-1, 3))
-        tone = (dark + (light - dark) * np.clip(sun + h[:, None] * 0.35 + rng.uniform(-0.14, 0.18, (n, 1)), 0, 1)) * tint
+        tone = (dark + (light - dark) * np.where(deep, 0, np.clip(sun + h[:, None] * 0.35 + rng.uniform(-0.14, 0.18, (n, 1)), 0, 1))) * tint
+        # No shadow reaches this far, so what the crown above takes away is painted in.
+        tone = tone * (0.56 + 0.26 * np.clip(h[:, None], 0, 1))
         C.append(np.repeat(tone, 4, 0))
         out = d + (0, 0, 0.55)
         N.append(np.repeat(out / np.linalg.norm(out, axis=1, keepdims=True), 4, 0))
@@ -160,8 +163,8 @@ def woods_mesh(name, spots, seed=3):
         w = tall * rng.uniform(0.018, 0.032)
         limb(line, w * (1.35 - 1.05 * t), 5 if near else 3)
         on = lambda k: np.array([np.interp(k, t, line[:, i]) for i in range(3)])
-        first = 0.62 - 0.40 * habit + rng.uniform(-0.05, 0.05)
-        shelves = int(rng.integers(8, 13)) if near else int(rng.integers(5, 8))
+        first = 0.48 - 0.30 * habit + rng.uniform(-0.05, 0.05)
+        shelves = int(rng.integers(11, 16)) if near else int(rng.integers(8, 11))
         tint = 1 + np.array((0.16, 0.03, -0.25)) * rng.uniform(-1, 1)
         turn = luck * 6
         for i in range(shelves):
@@ -173,7 +176,7 @@ def woods_mesh(name, spots, seed=3):
             if near and i < shelves - 1:
                 elbow = stem * 0.45 + at * 0.55 + rng.normal(0, 0.03 * tall, 3) - (0, 0, 0.03 * tall)
                 limb([stem - (0, 0, 0.04 * tall), elbow, at], (w * 0.45, w * 0.32, w * 0.15), 3)
-            shoots(at, tall * rng.uniform(0.09, 0.18) * (1.08 - 0.25 * up), 22 if near else 9, 0.10 + 0.40 * up, tint)
+            shoots(at, tall * rng.uniform(0.09, 0.18) * (1.08 - 0.25 * up), 17 if near else 7, 0.02 + 0.34 * up, tint)
     me = bpy.data.meshes.new(name)
     faces = np.concatenate(F)
     me.from_pydata(np.concatenate(P).tolist(), [], faces.tolist())

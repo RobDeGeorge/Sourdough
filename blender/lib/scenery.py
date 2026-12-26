@@ -373,12 +373,22 @@ def pine(name, rng):
         r = rng.uniform(0.38, 0.72) * (0.8 if habit == "young" else 1.0)
         c = tip + Vector((0, 0, r * 0.12))
         roof = (tip.z - low) / max(high - low, 0.1)  # the top of the crown sees the sky
+        # Thin twigs out into the cloud, and the sprays keep close to them: none hangs in the air.
+        about, twigs = rng.uniform(0, 6.28), []
+        for i in range(4):
+            a, rise = about + i * 1.571 + rng.uniform(-0.3, 0.3), rng.uniform(-0.12, 0.55)
+            to = Vector((math.cos(a) * 1.05, math.sin(a) * 1.05, rise)) * r * rng.uniform(0.72, 0.95)
+            twigs.append(to)
+            _limb(bm, paint, uv, [tip, tip + to], [0.011, 0.004], 3, sway)
         for k in range(round(34 * thickness * (0.55 + 0.75 * r))):
             deep = k % 4 == 0  # the old ones inside, long and dark, that close the gaps
             u, h = rng.uniform(0, 2 * math.pi), rng.uniform(-0.45, 1.0)
             ring = math.sqrt(max(0.0, 1 - h * h))
             d = Vector((ring * math.cos(u), ring * math.sin(u), h))
             root = c + Vector((d.x * 1.2, d.y * 1.2, d.z * (0.55 if h > 0 else 0.30))) * r * (rng.uniform(0.0, 0.35) if deep else rng.uniform(0.40, 0.95))
+            if not deep:
+                near = max(twigs, key=lambda t: t.dot(d) / t.length)
+                root = root.lerp(tip + near * min(1.0, (root - tip).length / near.length), 0.60)
             axis = Vector((d.x * 0.95 + 0.15, d.y * 0.95, d.z * 0.5 + (0.15 if deep else 0.50))) + Vector((rng.gauss(0, 0.22), rng.gauss(0, 0.22), rng.gauss(0, 0.15)))
             sun = 0.0 if deep else max(0.0, min(1.0, 0.16 + h * 0.40 + roof * 0.30 + rng.uniform(-0.16, 0.20)))
             tone = dark.lerp(light, sun)
