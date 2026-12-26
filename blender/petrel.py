@@ -993,7 +993,7 @@ def panel_light():
     own: that would cost something on everything around."""
     lamps = [LIP + Vector((x, 0, 0)) for x in np.linspace(-0.40, 0.40, 7)]
     blocks = shade._tree([hull_o])
-    amber = np.array((1.0, 0.56, 0.22))
+    amber = np.array((1.0, 0.70, 0.40))     # on brown boards a yellower one turns red
 
     def falls(p, n):
         total = 0.0
@@ -1045,6 +1045,7 @@ def panel_light():
     me = bpy.data.meshes.new("Ship_Panel")
     bm.to_mesh(me)
     bm.free()
+    which = [p.material_index for p in me.polygons]     # adding or clearing paints forgets them
     me.materials.clear()
     colour = np.ones((len(me.vertices), 4), np.float32)
     colour[:, :3] = np.minimum(level, 1.0)[:, None] * amber
@@ -1053,6 +1054,7 @@ def panel_light():
         dusk = mats[name].copy()
         dusk.name = name.replace("Petrel_", "Dusk_")
         me.materials.append(dusk)
+    me.polygons.foreach_set("material_index", which)
     layer = me.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
     layer.data.foreach_set("color", colour.ravel())
     me.color_attributes.active_color = layer

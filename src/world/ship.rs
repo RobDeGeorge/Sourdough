@@ -110,7 +110,7 @@ struct Throat(Handle<Painted>);
 struct Dusk(Handle<StandardMaterial>, LinearRgba);
 
 /// How bright that is at night. The world outside stays the brightest thing.
-const PANEL: f32 = 0.35;
+const PANEL: f32 = 0.50;
 
 /// Getting in or out. `at` runs along `WHEN`, one way or the other.
 #[derive(Resource, Default)]
@@ -220,6 +220,8 @@ fn launch(
         paints.insert(handle.id(), painted.add(Painted { base, extension: light }));
     }
     let glow = gltf.named_materials.get("Petrel_Glow").map(|h| h.id());
+    // Rivets, switches and knobs: half her triangles, and nobody would miss their shadows.
+    let small: Vec<_> = ["Petrel_Brass", "Petrel_Bits", "Petrel_Dials", "Petrel_Iron", "Petrel_Steel"].iter().filter_map(|n| gltf.named_materials.get(*n)).map(|h| h.id()).collect();
 
     let ship = commands
         .spawn((
@@ -269,6 +271,9 @@ fn launch(
             if painted.get(paint).is_some_and(|p| !matches!(p.base.alpha_mode, AlphaMode::Opaque)) || name.starts_with("Ship_Needle") {
                 piece.insert(NotShadowCaster);
                 continue;
+            }
+            if matches!(name, "Ship_Hull" | "Ship_Pod_R" | "Ship_Pod_L") && look.is_some_and(|id| small.contains(&id)) {
+                piece.insert(NotShadowCaster);
             }
             // Solid as she looks where people can walk into her, roughly elsewhere.
             let shape = meshes.get(&part.mesh).and_then(|mesh| match name {
