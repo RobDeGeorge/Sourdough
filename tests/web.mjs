@@ -349,9 +349,15 @@ try {
   check('no errors or warnings', problems.length === 0, problems.slice(0, 4).join('\n      '));
 
   // A day of a length that is not in the list, after coming back.
+  // Travelling let go of the mouse: click in first.
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+    await send('Input.dispatchMouseEvent', { type, x: 640, y: 360, button: 'left', clickCount: 1 });
+  }
+  await sleep(700);
   await key('KeyT', 60);
   await sleep(300);
-  await type('day 33');
+  const ownDay = await type('day 33');
+  check('a day of any length', ownDay === 'A day lasts 33 minutes.', ownDay);
   await key('Escape', 60);
   await sleep(1200);
   await send('Page.navigate', { url });
