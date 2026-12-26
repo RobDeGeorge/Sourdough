@@ -430,7 +430,7 @@ fn fall_behind(land: Res<Land>, area: Res<CurrentArea>, player: Query<&Motion>, 
     let near = |s: &Square| s.away(at) < 100.0;
     behind.0 = land.wanted.iter().any(|s| near(s) && !land.drawn.contains_key(s))
         || land.tiles.iter().any(|(t, raw)| near(&Square { wide: 128, x: t.x, y: t.y }) && !raws.contains(raw))
-        || land.grass.iter().any(|(s, m)| s.away(at) < 30.0 && !m.done);
+        || land.wanted.iter().any(|s| s.wide == SMALLEST && s.away(at) < 30.0 && !land.grass.get(s).is_some_and(|m| m.done));
 }
 
 /// Grass, nearest first, a few milliseconds of it each frame.

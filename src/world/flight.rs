@@ -1,7 +1,9 @@
 //! A flight round a large land, for measuring: `?flight=60` in the address, or
 //! `MINDTIDE_FLIGHT=60` outside the browser, is metres a second. It says how
-//! long frames took and how often the land was not ready in time.
+//! long frames took and how often the land was not ready in time. `high` is
+//! metres above the ground or the sea. It is over after a round, or a minute.
 
+use avian3d::prelude::*;
 use bevy::prelude::*;
 
 use super::tiles::{Behind, CEILING};
@@ -14,6 +16,8 @@ use crate::state::AppState;
 const ROUND: [Vec2; 6] = [Vec2::new(0.8, -0.1), Vec2::new(0.8, 0.7), Vec2::new(0.0, 0.8), Vec2::new(-0.8, 0.7), Vec2::new(-0.8, -0.1), Vec2::new(0.0, 0.0)];
 /// Seconds to let everything come before the clock starts.
 const WAIT: f32 = 8.0;
+/// Seconds of flying that are measured, at most.
+const LONG: f32 = 60.0;
 
 #[derive(Resource)]
 struct Flight {
@@ -23,6 +27,8 @@ struct Flight {
     waited: f32,
     frames: Vec<f32>,
     behind: f32,
+    ground: f32,
+    over: bool,
 }
 
 pub struct FlightPlugin;
@@ -42,7 +48,7 @@ fn asked(name: &str) -> Option<f32> {
 impl Plugin for FlightPlugin {
     fn build(&self, app: &mut App) {
         let Some(speed) = asked("flight").filter(|s| (1.0..=500.0).contains(s)) else { return };
-        app.insert_resource(Flight { speed, high: asked("high").unwrap_or(90.0).clamp(2.0, CEILING), leg: 0, waited: 0.0, frames: vec![], behind: 0.0 })
+        app.insert_resource(Flight { speed, high: asked("high").unwrap_or(90.0).clamp(2.0, CEILING), leg: 0, waited: 0.0, frames: vec![], behind: 0.0, ground: 0.0, over: false })
             .add_systems(PreUpdate, steer.after(IntentSystems).run_if(in_state(AppState::Playing)));
     }
 }
@@ -51,19 +57,27 @@ fn steer(
     time: Res<Time<Real>>,
     area: Res<CurrentArea>,
     behind: Res<Behind>,
+    space: SpatialQuery,
     mut flight: ResMut<Flight>,
     mut intent: ResMut<PlayerIntent>,
-    mut player: Single<(&mut Motion, &mut MoveMode)>,
+    mut player: Single<(Entity, &mut Motion, &mut MoveMode)>,
 ) {
-    if flight.leg > ROUND.len() {
+    if flight.over {
         return;
     }
-    let (motion, mode) = &mut *player;
+    let (me, motion, mode) = &mut *player;
     **mode = MoveMode::Fly;
     let dt = time.delta_secs();
+    let filter = SpatialQueryFilter::from_excluded_entities([*me]);
+    if let Some(hit) = space.cast_ray(motion.pos.with_y(CEILING), Dir3::NEG_Y, CEILING, true, &filter) {
+        flight.ground = CEILING - hit.distance;
+    } else {
+        flight.ground = 0.0;
+    }
+    let high = flight.ground.max(0.0) + flight.high;
     if flight.waited < WAIT {
         if flight.waited == 0.0 {
-            motion.pos.y = flight.high;
+            motion.pos.y = high;
         }
         flight.waited += dt;
         intent.travel = Vec3::ZERO;
@@ -74,22 +88,20 @@ fn steer(
     let gap = to - motion.pos.xz();
     if gap.length() < flight.speed * 0.5 + 4.0 {
         flight.leg += 1;
-        // The first leg only leads to where the round begins.
-        if flight.leg == 1 {
-            flight.frames.clear();
-            flight.behind = 0.0;
-        } else if flight.leg > ROUND.len() {
-            report(&mut flight);
-            intent.travel = Vec3::ZERO;
-            return;
-        }
+    }
+    if flight.leg > ROUND.len() || flight.frames.iter().sum::<f32>() > LONG * 1000.0 {
+        report(&mut flight);
+        flight.over = true;
+        intent.travel = Vec3::ZERO;
+        return;
     }
     flight.frames.push(dt * 1000.0);
     if behind.0 {
         flight.behind += dt;
     }
-    let way = Vec3::new(gap.x, (flight.high - motion.pos.y).clamp(-20.0, 20.0), gap.y);
-    intent.look_along(way);
+    // Up and down with the land, always looking ahead.
+    motion.pos.y += (high - motion.pos.y) * (dt * 3.0).min(1.0);
+    intent.look_along(Vec3::new(gap.x, 0.0, gap.y).normalize_or(Vec3::X) - Vec3::Y * 0.08);
     intent.travel = Vec3::Z;
     intent.sprint = false;
     // Flying is 10.5 metres a second: `FLY_SPEED`.

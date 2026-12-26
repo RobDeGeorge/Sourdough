@@ -69,6 +69,11 @@ fn swash(p: vec2<f32>, depth: f32, w: Wave) -> f32 {
     return (-0.02 + 0.165 * w.size * run + 0.03 * noise2(p * 0.45)) * (1.0 - smoothstep(0.15, 1.2, depth));
 }
 
+// From high above, rows of waves would make a pattern: they flatten out far off.
+fn seen_from(dist: f32) -> f32 {
+    return 1.0 - 0.85 * smoothstep(120.0, 400.0, dist);
+}
+
 @vertex
 fn vertex(raw: Vertex) -> VertexOutput {
     let v = decompress_vertex(raw, raw.instance_index);
@@ -81,7 +86,7 @@ fn vertex(raw: Vertex) -> VertexOutput {
     // Swell dies away in the shallows. The mesh knows the depth at the middle
     // of the tide, up to a metre above it.
     let deep = v.color.r * 9.0 - 1.0 + ocean.foam.w;
-    let w = wave(p, deep, v.uv.x, v.uv.y, globals.time);
+    let w = wave(p, deep, v.uv.x, v.uv.y * seen_from(distance(out.world_position.xyz, view.world_position.xyz)), globals.time);
     out.world_position.y += swell(p, globals.time) * 0.08 * smoothstep(0.0, 4.0, deep) - 0.01 + w.lift + swash(p, deep, w) + ocean.foam.w;
     out.position = position_world_to_clip(out.world_position.xyz);
     out.uv = v.uv;
@@ -117,7 +122,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let answer = textureSampleLevel(slopes, slopes_sampler, in_pool, 0.0).xyz * pool.w * smoothstep(0.0, 0.06, rim);
     let stirred = answer.xy;
     let still = in.color.r * 9.0 - 1.0 + ocean.foam.w;
-    let w = wave(p.xz, still, in.uv.x, in.uv.y, t);
+    let w = wave(p.xz, still, in.uv.x, in.uv.y * seen_from(dist), t);
     // The way the sea itself leans: down ahead of a crest, down behind it.
     let slope = -w.rate * in.uv_b;
     let lean = vec2<f32>(grad.x, grad.y) * rough + stirred * 1.6 + slope;
