@@ -87,3 +87,6 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `birch/06.jpg` | [Haltern am See, Westruper Heide -- 2024 -- 5593.jpg](https://commons.wikimedia.org/wiki/File:Haltern_am_See,_Westruper_Heide_--_2024_--_5593.jpg) | Dietmar Rabich | CC BY-SA 4.0 |
 | `birch/07.jpg` | [Moscow. Birch grove, view from the Patriarchal Bridge.jpg](https://commons.wikimedia.org/wiki/File:Moscow._Birch_grove,_view_from_the_Patriarchal_Bridge.jpg) | Юрий Д.К. | CC BY 4.0 |
 | `birch/08.jpg` | [Tuulta koivun lehdissä.jpg](https://commons.wikimedia.org/wiki/File:Tuulta_koivun_lehdiss%C3%A4.jpg) | kallerna | CC BY-SA 3.0 |
+| `cockpit/01.jpg` | [Grumman Albatross N44RD Cockpit.jpg](https://commons.wikimedia.org/wiki/File:Grumman_Albatross_N44RD_Cockpit.jpg) | Gotanero | CC BY-SA 4.0 |
+| `cockpit/02.jpg` | [Cockpit 9517.jpg](https://commons.wikimedia.org/wiki/File:Cockpit_9517.jpg) | Chris Light | CC BY-SA 4.0 |
+| `cockpit/03.jpg` | [Catalina pilot and cockpit. (41789343360).jpg](https://commons.wikimedia.org/wiki/File:Catalina_pilot_and_cockpit._(41789343360).jpg) | Phil Guest from Bournemouth, UK | CC BY-SA 2.0 |

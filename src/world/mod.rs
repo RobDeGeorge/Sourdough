@@ -35,6 +35,7 @@ mod ripples;
 mod sea_life;
 mod seats;
 pub mod ship;
+mod ship_lights;
 mod sky;
 mod smoke;
 mod stones;
@@ -70,7 +71,7 @@ impl Plugin for WorldPlugin {
             stones::StonesPlugin,
             water::WaterPlugin,
         ));
-        app.add_plugins((edges::EdgesPlugin, birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin, ship::ShipPlugin, tune::TunePlugin, sea_life::SeaLifePlugin));
+        app.add_plugins((edges::EdgesPlugin, birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin, ship::ShipPlugin, ship_lights::ShipLightsPlugin, tune::TunePlugin, sea_life::SeaLifePlugin));
         // Land too large to load whole.
         app.add_plugins((tiles::TilesPlugin, grove::GrovePlugin, origin::OriginPlugin, survey::SurveyPlugin));
     }
