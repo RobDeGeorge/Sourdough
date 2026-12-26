@@ -163,13 +163,13 @@
   {
    "name": "into a trunk that leans far from its roots",
    "from": [
-    3.2,
-    5.0,
-    24.0
+    -3.4,
+    5.2,
+    25.5
    ],
    "to": [
-    -1.0,
-    24.0
+    -9.4,
+    25.5
    ],
    "expect": "blocked"
   },

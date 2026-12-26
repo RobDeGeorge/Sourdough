@@ -124,6 +124,14 @@ const PLACES: [Vec2; 3] = [Vec2::new(0.0, -1.0), Vec2::new(0.0, 1.0), Vec2::new(
 pub struct Aboard(pub Option<Entity>);
 
 impl Boat {
+    /// Is this place between its sides? The sea stays out of there, even when a
+    /// wave beside the boat stands higher than what lies on its floor.
+    pub fn holds(&self, at: &Transform, p: Vec3) -> bool {
+        let p = at.compute_affine().inverse().transform_point3(p);
+        let along = p.z / self.half.z;
+        along.abs() < 1.0 && p.x.abs() < self.half.x * beam(along)
+    }
+
     /// Back to where it was built, lying still. Was it anywhere else?
     pub fn go_home(&mut self) -> bool {
         let ahead = self.berth.rotation * Vec3::NEG_Z;

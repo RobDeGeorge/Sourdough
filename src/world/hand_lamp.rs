@@ -15,6 +15,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::air::Air;
+use super::boat::Boat;
 use super::hanging::OfLamp;
 use super::merge::Together;
 use super::hearing::heard;
@@ -158,6 +159,7 @@ fn soak_and_catch(
     ear: Single<&Transform, With<PlayerCamera>>,
     area: Res<CurrentArea>,
     others: Query<&Transform, With<OfLamp>>,
+    boats: Query<(&Boat, &Transform)>,
     mut lamps: Query<(&mut HandLamp, &Transform)>,
     mut painted: ResMut<Assets<Painted>>,
     mut ui: MessageWriter<ToUi>,
@@ -165,7 +167,7 @@ fn soak_and_catch(
     for (mut lamp, at) in &mut lamps {
         let wick = at.transform_point(lamp.wick);
         let lit = if lamp.lit {
-            !sea.surface(wick).is_some_and(|top| top > wick.y)
+            !sea.surface(wick).is_some_and(|top| top > wick.y) || boats.iter().any(|(boat, at)| boat.holds(at, wick))
         } else {
             let fires = area.layout.lights.iter().filter(|l| l.embers > 0).map(|l| (Vec3::from(l.pos), 0.5));
             others
