@@ -167,9 +167,10 @@ try {
   check('W rows', rowed.mode === 'Row' && far > 4, `${far.toFixed(1)} m`);
 
   await run(`import('./mindtide.js').then((g) => g.mindtide_send('{"type":"return_to_spawn"}'))`);
-  await sleep(800);
-  const back = await seen('hud');
-  check('returns to the start', back.mode === 'Walk' && Math.abs(back.pos[2] - start[2]) < 0.5);
+  const left = Date.now();
+  let back;
+  do { await sleep(100); back = await seen('hud'); } while (!(back.mode === 'Walk' && Math.abs(back.pos[2] - start[2]) < 0.5) && Date.now() - left < 5000);
+  check('returns to the start', Date.now() - left < 5000, `${back.mode} at ${back.pos.map((v) => v.toFixed(2))}, start ${start.map((v) => v.toFixed(2))}, ${Date.now() - left} ms`);
 
   // The console: T, a few lines, and out again.
   const type = async (text) => {

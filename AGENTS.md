@@ -139,6 +139,8 @@ The browser build needs about 5 of kora's 15 GB of memory. `scripts/mt web` wait
 for it, and so does the whole of `scripts/mt check`: walks and speeds measured beside a
 busy Blender fail for no reason. Run your own as
 `flock /home/kora/mindtide-board/.building blender ...`.
+Need both that and `.testing` (photos, walks and speeds of your own)? Always `.testing` first and
+`.building` inside it, as `scripts/mt check` does; the other way round two agents wait for each other for ever.
 
 Build before you measure, or you measure the old version. A test cannot tell that
 the world looks wrong: look at `target/shots/`.
