@@ -15,11 +15,15 @@ const LIMIT = +(process.env.LIMIT_MS ?? 16.7), SLIP = +(process.env.SLIP_MS ?? 2
 const spots = JSON.parse(readFileSync(spotsFile));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// What the game says when it cannot draw something. The walks draw nothing, so this is where a
+// broken shader has to be noticed: the thing is only missing from the picture, and no test fails.
+const BROKEN = /failed to process|failed to (create|compile|link)|pipeline.*(error|invalid)|validation error|panicked at/i;
+
 async function round(base, pictures) {
   const profile = mkdtempSync(join(tmpdir(), 'mt-tour-'));
   const port = 9500 + Math.floor(Math.random() * 400);
   const browser = spawn('chromium', ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
-    '--window-size=1280,720', '--use-angle=vulkan', '--ignore-gpu-blocklist', '--disable-gpu-vsync', '--disable-frame-rate-limit',
+    '--window-size=1280,720', '--use-angle=vulkan', '--ignore-gpu-blocklist', ...(process.env.FLAGS?.split(' ') ?? []), '--disable-gpu-vsync', '--disable-frame-rate-limit',
     'about:blank'], { stdio: 'ignore' });
   try {
     let page;
@@ -32,11 +36,23 @@ async function round(base, pictures) {
     await new Promise((r) => { ws.onopen = r; });
     let id = 0;
     const waiting = {};
-    ws.onmessage = ({ data }) => { const m = JSON.parse(data); if (m.id) waiting[m.id]?.(m.result); };
+    const broken = new Set();
+    const heard = (text) => { if (text && BROKEN.test(text)) broken.add(text.replace(/%c|color: [^;]*;?/g, '').trim().slice(0, 600)); };
+    ws.onmessage = ({ data }) => {
+      const m = JSON.parse(data);
+      if (m.id) waiting[m.id]?.(m.result);
+      else if (m.method === 'Runtime.consoleAPICalled') heard(m.params.args.map((a) => a.value ?? a.description ?? '').join(' '));
+      else if (m.method === 'Runtime.exceptionThrown') heard(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
+      else if (m.method === 'Log.entryAdded') heard(m.params.entry.text);
+    };
     const send = (method, params = {}) => new Promise((r) => { waiting[++id] = r; ws.send(JSON.stringify({ id, method, params })); });
     const run = async (expression) => (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }))?.result?.value;
     const say = (o) => run(`import('./mindtide.js').then((g) => g.mindtide_send(${JSON.stringify(JSON.stringify(o))}))`);
-    await send('Page.enable');
+    await send('Page.enable'); await send('Runtime.enable'); await send('Log.enable');
+    // CARD: what the graphics card's name must contain, so that software drawing is never timed.
+    const card = await run(`(() => { const g = document.createElement('canvas').getContext('webgl2'); const e = g?.getExtension('WEBGL_debug_renderer_info'); return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : 'no WebGL2'; })()`);
+    if (!String(card).includes(process.env.CARD ?? 'NVIDIA')) throw new Error(`wrong graphics card: ${card}`);
+    console.log('card:', card);
     await send('Page.navigate', { url: `${base}?area=twinmoon_cove&hour=17&sharp=1&ease=0` });
     const began = Date.now();
     while ((await run(`document.getElementById('loader')?.dataset.hidden`)) !== '1') {
@@ -58,6 +74,7 @@ async function round(base, pictures) {
         writeFileSync(join(pictures, `${s.name}.png`), Buffer.from(data, 'base64'));
       }
     }
+    if (broken.size) throw new Error(`${base} could not draw everything:\n${[...broken].join('\n')}`);
     return times;
   } finally {
     browser.kill(); await sleep(500);
