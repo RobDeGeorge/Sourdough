@@ -20,7 +20,7 @@ const N: usize = 160;
 const CELL: f32 = 0.16;
 /// How fast ripples travel. Must stay under CELL / STEP / 1.42.
 const SPEED: f32 = 1.7;
-const STEP: f32 = 1.0 / 60.0;
+const STEP: f32 = 1.0 / 30.0;
 const FEET_BELOW_CENTRE: f32 = crate::player::motion::HALF_HEIGHT;
 
 /// The simulated square.
@@ -45,6 +45,8 @@ pub struct Pool {
     pub slopes: Handle<Image>,
     /// Anything moving at all? A still pool costs nothing.
     pub stirring: bool,
+    /// Moved since the shader was last told.
+    changed: bool,
 }
 
 impl Pool {
@@ -85,38 +87,44 @@ impl Pool {
         }
     }
 
+    /// Waves on the coast hardly ever stop, so this runs all the time there:
+    /// whole rows at once, to spare the checks on every single cell.
     fn step(&mut self) {
         let k = (SPEED / CELL).powi(2) * STEP;
+        let row = |y: usize| y * N..(y + 1) * N;
         for y in 1..N - 1 {
+            let (up, here, down) = (&self.height[row(y - 1)], &self.height[row(y)], &self.height[row(y + 1)]);
+            let (wall_up, wall, wall_down) = (&self.solid[row(y - 1)], &self.solid[row(y)], &self.solid[row(y + 1)]);
+            let speed = &mut self.speed[row(y)];
             for x in 1..N - 1 {
-                let i = y * N + x;
-                if self.solid[i] {
+                if wall[x] {
                     continue;
                 }
-                let here = self.height[i];
+                let h = here[x];
                 // A wall sends the wave back: it reads as the same height.
-                let side = |j: usize| if self.solid[j] { here } else { self.height[j] };
-                let around = side(i - 1) + side(i + 1) + side(i - N) + side(i + N) - 4.0 * here;
-                self.speed[i] += around * k;
+                let side = |wall: bool, height: f32| if wall { 0.0 } else { height - h };
+                speed[x] += k * (side(wall[x - 1], here[x - 1]) + side(wall[x + 1], here[x + 1]) + side(wall_up[x], up[x]) + side(wall_down[x], down[x]));
             }
         }
         let mut most = 0.0f32;
         for y in 1..N - 1 {
+            let (height, speed, foam) = (&mut self.height[row(y)], &mut self.speed[row(y)], &mut self.foam[row(y)]);
+            let edge = y.min(N - 1 - y);
             for x in 1..N - 1 {
-                let i = y * N + x;
                 // Waves leave by the edges rather than bouncing off them.
-                let rim = x.min(y).min(N - 1 - x).min(N - 1 - y) as f32;
-                let keep = 0.9955 - 0.10 * (1.0 - rim / 12.0).max(0.0);
-                self.speed[i] *= keep;
-                self.height[i] = (self.height[i] + self.speed[i] * STEP) * 0.9990;
-                if self.foam[i] > 0.0 {
+                let rim = edge.min(x).min(N - 1 - x);
+                let keep = if rim >= 12 { 0.991 } else { 0.991 - 0.19 * (1.0 - rim as f32 / 12.0) };
+                speed[x] *= keep;
+                height[x] = (height[x] + speed[x] * STEP) * 0.9980;
+                if foam[x] > 0.0 {
                     // Bubbles burst, the last ones slowest.
-                    self.foam[i] = (self.foam[i] * 0.9915 - 0.0004).max(0.0);
-                    most = most.max(self.foam[i] * 0.01);
+                    foam[x] = (foam[x] * 0.9831 - 0.0008).max(0.0);
+                    most = most.max(foam[x] * 0.01);
                 }
-                most = most.max(self.height[i].abs()).max(self.speed[i].abs() * 0.1);
+                most = most.max(height[x].abs()).max(speed[x].abs() * 0.1);
             }
         }
+        self.changed = true;
         if most < 0.00015 {
             self.stirring = false;
             self.height.fill(0.0);
@@ -162,6 +170,7 @@ fn fill_pool(mut commands: Commands, area: Res<CurrentArea>, mut images: ResMut<
         fresh: true,
         slopes: images.add(slopes),
         stirring: false,
+        changed: false,
     });
 }
 
@@ -170,9 +179,9 @@ fn fill_pool(mut commands: Commands, area: Res<CurrentArea>, mut images: ResMut<
 fn follow(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, space: SpatialQuery) {
     let (Some(mut pool), Ok(player)) = (pool, player.single()) else { return };
     let want = (player.translation.xz() / CELL).round().as_ivec2() - IVec2::splat(N as i32 / 2);
-    // Only now and then, so the checks come in small batches.
+    // Often, so that the checks come in small batches: a big one is a hitch.
     let shift = want - pool.corner;
-    if !pool.fresh && shift.abs().max_element() < 8 {
+    if !pool.fresh && shift.abs().max_element() < 2 {
         return;
     }
     let old = (pool.height.clone(), pool.speed.clone(), pool.solid.clone(), pool.foam.clone());
@@ -198,6 +207,7 @@ fn follow(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, s
     }
     pool.corner = want;
     pool.fresh = false;
+    pool.changed = true;
 }
 
 /// The tide covers some things and bares others: go over the square again, a
@@ -239,6 +249,10 @@ struct Breakers {
     row: usize,
     wait: f32,
     count: u32,
+    /// The square and the level being searched, and whether that is finished:
+    /// rocks stay where they are.
+    of: (IVec2, f32),
+    done: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -257,7 +271,13 @@ const ROWS: usize = 4;
 fn lap(pool: Option<ResMut<Pool>>, time: Res<Time>, space: SpatialQuery, mut known: Local<Breakers>, mut sprays: MessageWriter<Spray>) {
     let Some(mut pool) = pool else { return };
     let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
-    for _ in 0..ROWS {
+    if known.done && (known.of.0 != pool.corner || (known.of.1 - pool.level).abs() > 0.03) {
+        known.done = false;
+    }
+    for _ in 0..if known.done { 0 } else { ROWS } {
+        if known.row == 0 {
+            known.of = (pool.corner, pool.level);
+        }
         let y = known.row.clamp(4, N - 8);
         for x in 4..N - 4 {
             // Waves run landwards, towards +z.
@@ -282,6 +302,8 @@ fn lap(pool: Option<ResMut<Pool>>, time: Res<Time>, space: SpatialQuery, mut kno
         if known.row > N - 8 {
             known.row = 0;
             known.found = std::mem::take(&mut known.next);
+            known.done = true;
+            break;
         }
     }
     known.wait -= time.delta_secs();
@@ -386,20 +408,28 @@ fn run(pool: Option<ResMut<Pool>>, time: Res<Time>) {
     if !pool.stirring {
         return;
     }
-    pool.left_over = (pool.left_over + time.delta_secs()).min(STEP * 4.0);
+    pool.left_over = (pool.left_over + time.delta_secs()).min(STEP * 2.0);
     while pool.left_over >= STEP {
         pool.left_over -= STEP;
         pool.step();
     }
 }
 
-fn publish(pool: Option<Res<Pool>>, mut images: ResMut<Assets<Image>>, mut was: Local<bool>) {
-    let Some(pool) = pool else { return };
-    // One last time after it settles, to leave the picture flat.
-    if !pool.stirring && !*was {
+/// The shader's half-size numbers. Rounded down, and nothing past 65000 comes.
+fn half(value: f32) -> u16 {
+    let bits = value.to_bits();
+    let size = (bits & 0x7fff_ffff) >> 13;
+    let sign = (bits >> 16 & 0x8000) as u16;
+    // Under 0.00006 counts as nothing.
+    if size < 113 << 10 { sign } else { sign | (size - (112 << 10)) as u16 }
+}
+
+fn publish(pool: Option<ResMut<Pool>>, mut images: ResMut<Assets<Image>>) {
+    let Some(mut pool) = pool else { return };
+    if !pool.changed {
         return;
     }
-    *was = pool.stirring;
+    pool.changed = false;
     let Some(mut image) = images.get_mut(&pool.slopes) else { return };
     let Some(data) = image.data.as_mut() else { return };
     for y in 1..N - 1 {
@@ -409,7 +439,7 @@ fn publish(pool: Option<Res<Pool>>, mut images: ResMut<Assets<Image>>, mut was: 
             let dx = (side(i + 1) - side(i - 1)) / (2.0 * CELL);
             let dz = (side(i + N) - side(i - N)) / (2.0 * CELL);
             for (k, value) in [dx, dz, pool.foam[i]].into_iter().enumerate() {
-                data[i * 8 + k * 2..i * 8 + k * 2 + 2].copy_from_slice(&half::f16::from_f32(value).to_le_bytes());
+                data[i * 8 + k * 2..i * 8 + k * 2 + 2].copy_from_slice(&half(value).to_le_bytes());
             }
         }
     }
@@ -434,6 +464,7 @@ mod tests {
             fresh: false,
             slopes: Handle::default(),
             stirring: false,
+            changed: false,
         }
     }
 
@@ -450,12 +481,20 @@ mod tests {
     fn a_splash_spreads_and_then_the_water_is_still_again() {
         let mut pool = still();
         pool.push(Vec2::splat(N as f32 * CELL / 2.0), 0.4, |_| -1.0);
-        let highest = after(&mut pool, 60);
+        let highest = after(&mut pool, 30);
         assert!(highest > 0.001 && highest < 0.5, "{highest}");
         let ring = pool.height[(N / 2) * N + N / 2 + 9].abs();
         assert!(ring > 0.0001, "nothing reached 1.4 m out: {ring}");
-        after(&mut pool, 3000);
+        after(&mut pool, 1500);
         assert!(!pool.stirring);
+    }
+
+    #[test]
+    fn half_numbers_are_the_real_ones() {
+        for value in [0.0, 0.25, -0.25, 1.0, -3.7, 0.001, 0.13, 40.0] {
+            let back = half::f16::from_bits(super::half(value)).to_f32();
+            assert!((back - value).abs() <= value.abs() * 0.001 + 0.0001, "{value} became {back}");
+        }
     }
 
     #[test]
@@ -465,7 +504,7 @@ mod tests {
             pool.solid[y * N + 80] = true;
         }
         pool.push(Vec2::new(70.0, 64.0) * CELL, 0.4, |_| -1.0);
-        after(&mut pool, 200);
+        after(&mut pool, 100);
         assert!((0..N).all(|y| pool.height[y * N + 81] == 0.0));
     }
 }
