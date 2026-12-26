@@ -12,6 +12,7 @@ mod collision;
 mod edges;
 mod fire;
 pub mod flight;
+mod glass;
 mod footprints;
 mod geometry;
 mod grass;
@@ -65,7 +66,7 @@ impl Plugin for WorldPlugin {
             water::WaterPlugin,
         ));
         app.add_plugins((edges::EdgesPlugin, birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin, ship::ShipPlugin, tune::TunePlugin, sea_life::SeaLifePlugin));
-        app.add_plugins(doors::DoorsPlugin);
+        app.add_plugins((doors::DoorsPlugin, glass::GlassPlugin));
     }
 }
 
