@@ -563,7 +563,74 @@ def build_lantern():
 
 # --- roofs, for the house and for the entry room
 
-def slate_roof(slates, wood, x0, x1, mid, half, plate, pitch, over, thick, sag, tails=None, gap=None, cols=12):
+def lay_slates(name, matrix, slopes, seed):
+    """Real slates over a roof, laid from the eaves up: broad and long below, small
+    by the ridge. Each has its own width, thickness, chips and lie, and a few have
+    slipped. A slope is (x0, x1, how far it runs down, at, bare): `at(x, d)` is the
+    place `d` metres down from the ridge, `bare(x, d)` where none lie.
+    u is 30 and the slate's own number; v is metres below the tail of the one above,
+    and 1 on the broken edges: kind 14 in painted.wesl."""
+    r = random.Random(seed)
+    P, F, U = [], [], []
+
+    def face(points, uvs):
+        F.append(tuple(range(len(P), len(P) + len(points))))
+        P.extend(points)
+        U.extend((u, 1.0 - v) for u, v in uvs)  # glTF counts from the other end
+
+    for x0, x1, run, at, bare in slopes:
+        tail, first = run + 0.025, True
+        while tail > 0.10:
+            show = (0.135 + 0.085 * tail / run) * r.uniform(0.95, 1.05)
+            x = x0 - r.uniform(0.0, 0.12)
+            while x < x1 - 0.03:
+                w = r.uniform(0.15, 0.33) * (0.75 + 0.35 * tail / run)
+                a, b = max(x, x0), min(x + w, x1)
+                x += w
+                if b - a < 0.05 or bare(a, b, tail):
+                    continue
+                middle = (a + b) / 2
+                down = (at(middle, tail) - at(middle, tail - 0.2)).normalized()
+                over = Vector((0, 1, 0)) if abs(down.x) > 0.5 else Vector((1, 0, 0))
+                up = over.cross(down).normalized()
+                up = -up if up.z < 0 else up
+                slid = r.uniform(0.02, 0.07) if r.random() < 0.02 else r.uniform(-0.009, 0.009)
+                skew = r.gauss(0, 0.012) + (r.uniform(-0.10, 0.10) if slid > 0.02 else 0)
+                thick, lift = r.uniform(0.009, 0.019), r.uniform(0.003, 0.012) + (0.012 if first else 0) + (r.uniform(0.006, 0.020) if r.random() < 0.10 else 0)
+                roll = r.gauss(0, 0.012)
+                gap = r.uniform(0.001, 0.005)
+                long = min(show * 1.25, tail)
+                half = (b - a) / 2 - gap
+                own = 30.0 + r.random()
+
+                def spot(e, back, high):
+                    """`e` across it from -1 to 1, `back` metres up from its tail."""
+                    t = back / long
+                    q = at(middle, tail - back) + over * (e * half + skew * back) + down * (slid + skew * e * half)
+                    return q + up * (0.006 + high + (lift + thick * 0.8) * (1 - t) + roll * e * half * (1 - t))
+
+                nick = [r.uniform(0.012, 0.045) if r.random() < 0.22 else 0.002 for _ in range(2)]
+                edge = [(-1, nick[0]), (-1 + 2 * nick[0] / half * r.uniform(0.3, 0.6), r.uniform(0, 0.004)), (r.uniform(-0.3, 0.3), r.uniform(-0.004, 0.006)),
+                        (1 - 2 * nick[1] / half * r.uniform(0.3, 0.6), r.uniform(0, 0.004)), (1, nick[1])]
+                rim = [(-1, long)] + edge + [(1, long)]
+                top = [spot(e, k, 0.0) for e, k in rim]
+                low = [spot(e, k, -thick) for e, k in rim]
+                face(top, [(own, show - k) for _, k in rim])
+                for i in range(len(rim) - 1):
+                    face([top[i + 1], top[i], low[i], low[i + 1]], [(own, 1.0)] * 4)
+            tail, first = tail - show, False
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(P, [], F)
+    me.uv_layers.new(name="UVMap").data.foreach_set("uv", [c for uv in U for c in uv])
+    # The outside of each: tops look up, and the rest follow from the winding.
+    if sum(p.normal.z for p in me.polygons if len(p.vertices) == 7) < 0:
+        me.flip_normals()
+    me.materials.append(paint("Roof_SlateShingle"))
+    print(f"{name}: {sum(len(f) == 7 for f in F)} slates")
+    return put(name, me, matrix, solid="none")
+
+
+def slate_roof(slates, wood, x0, x1, mid, half, plate, pitch, over, thick, sag, tails=None, gap=None, cols=12, lay=None):
     """Two slopes over walls `half` from the ridge, whose tops are at `plate`. It
     sags in the middle and waves a little, as old rafters let it. `gap` leaves
     the eaves off between two places on the far side, for a hood."""
@@ -607,6 +674,14 @@ def slate_roof(slates, wood, x0, x1, mid, half, plate, pitch, over, thick, sag, 
             a, b = half - 0.10, out - 0.03
             pts = [(s, under(x, s) + d) for s, d in ((a, 0.01), (b, 0.01), (b, -0.075), (b - 0.05, -0.10), (a, -0.10))]
             wood.prism([(way * s, z) for s, z in pts], [lambda p, q, e=e: Vector((x + e, mid + p, q)) for e in (-0.032, 0.032)], "PBR_DarkTimber")
+    if lay:
+        name, matrix, seed = lay
+
+        def slope_at(way):
+            return lambda x, d: Vector((x, mid + way * d / slope, under(x, d / slope) + thick * slope))
+
+        lay_slates(name, matrix, [(x0 + 0.004, x1 - 0.004, out * slope, slope_at(way),
+                                   lambda a, b, d, way=way: bool(gap) and way == 1 and d > (out - 0.12) * slope and a < gap[1] and b > gap[0]) for way in (-1, 1)], seed)
     # Ridge stones, bedded in lime, no two quite in line.
     n = max(2, round((x1 - x0) / 0.46))
     for i in range(n):
@@ -647,7 +722,7 @@ def build_entry():
                    lambda a, z: (front - r + r * math.sin(a), way * (half - r + r * math.cos(a)), z), lime, lambda a, z: (math.sin(a), way * math.cos(a), 0))
     top = lambda y: plate + (half - abs(y)) * pitch
     wall.sheet(steps(-half, half, 0.35), [0, 0.35, 0.7, 1], lambda y, f: (front, y, plate + f * (top(y) - plate)), lime, (1, 0, 0))
-    under = slate_roof(slates, wood, -1.30, front + 0.17, 0, half, plate, pitch, 0.25, 0.10, 0.015, [0.1 + 0.55 * i for i in range(5)], cols=6)
+    under = slate_roof(slates, wood, -1.30, front + 0.17, 0, half, plate, pitch, 0.25, 0.10, 0.015, [0.1 + 0.55 * i for i in range(5)], cols=6, lay=("Slates_Entry", ENTRY, 41))
     bargeboards(wood, front + 0.17, 0, half, 0.25, plate, pitch, 0.16)
     # Lead, where the slates meet the round of the tower.
     away = math.hypot(TOWER[0] - PORCH[0], TOWER[1] - PORCH[1])
@@ -679,6 +754,8 @@ def build_entry():
         a = a1 - 0.09 + dice.uniform(0, 0.022)
         slates.board((0.25, w - 0.006, 0.014), (a, y + w / 2, mid(a) - droop(a, y) + 0.071), lie, 0, skin, 0.003)
         y += w
+    flat = math.sqrt(1 + tilt * tilt)
+    lay_slates("Slates_Porch", ENTRY, [(-2.485, 2.485, (a1 - a0) * flat, lambda y, d: Vector((a0 + d / flat, y, mid(a0 + d / flat) - droop(a0 + d / flat, y) + 0.06)), lambda a, b, d: False)], 43)
     slates.tube([(front + 0.02, y, mid(front) + 0.075) for y in steps(-2.45, 2.45, 0.6)], 0.032, "Station_Lead", 6)
     # Rafters on show below it, clear of the lantern's hook.
     for y in (-2.30, -1.62, -0.92, -0.25, 0.30, 1.0, 1.65, 2.30):
@@ -1064,7 +1141,7 @@ HOOD = (5.00, 7.00)
 def build_roof():
     slates, wood, iron = Shape(), Shape(), Shape()
     tails = [0.25 + 0.6145 * i for i in range(22)]
-    under = slate_roof(slates, wood, -0.20, LONG + 0.20, DEEP / 2, DEEP / 2, PLATE, PITCH, 0.30, 0.115, 0.045, tails, HOOD)
+    under = slate_roof(slates, wood, -0.20, LONG + 0.20, DEEP / 2, DEEP / 2, PLATE, PITCH, 0.30, 0.115, 0.045, tails, HOOD, lay=("Slates_House", HOUSE, 42))
     for x, face in ((-0.20, -1), (LONG + 0.20, 1)):
         bargeboards(wood, x, DEEP / 2, DEEP / 2, 0.30, PLATE, PITCH, 0.19, face)
     # Over the front door the slates run on at a flatter pitch, on two brackets.
