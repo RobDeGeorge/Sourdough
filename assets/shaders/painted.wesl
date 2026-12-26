@@ -1138,7 +1138,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 let years = noise2(vec2<f32>(out * 90.0 + noise2(q * 14.0) * 0.5, own));
                 let ray = atan2(q.y, q.x) * 2.2 + luck * 6.0;
                 let split = (1.0 - smoothstep(0.02, 0.10, abs(fract(ray) - 0.5) * (0.3 + out * 9.0))) * step(0.45, hash2(vec2<f32>(floor(ray), own))) * smoothstep(0.0, 0.03, out);
-                c *= (0.80 + 0.13 * ring * fine) * (1.0 + years * 0.30 * mid) * (1.0 - 0.30 * exp(-out * 28.0) - split * 0.6 * mid);
+                // Cut wood is paler than the weathered side, whatever board it is.
+                c *= (1.18 - 0.30 * luck) * (1.0 + 0.13 * ring * fine) * (1.0 + years * 0.30 * mid) * (1.0 - 0.30 * exp(-out * 28.0) - split * 0.6 * mid);
                 h = ring * 0.0004 * fine;
             } else {
                 let u = in.uv.x + luck * 40.0;
