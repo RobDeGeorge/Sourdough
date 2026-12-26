@@ -23,7 +23,7 @@ HATCH = 12.5       # treads that have the hatch over them
 GALLERY = 7        # which of the lantern's sixteen plates is the door
 BACK, FRONT, SIDE = 0.42, 2.83, 1.93   # the oil room, in the porch's own metres
 LEAF = Vector((2.985, 0.115, 6.63))    # hinge of the porch door
-OPEN = -104
+OPEN = 97         # inwards: Mara stands outside
 
 
 def rise():
@@ -64,6 +64,8 @@ def old_door(st):
             lo, hi = (Vector([f(p[i] for p in ps) for i in range(3)]) for f in (min, max))
             if lo.x > 2.94 and hi.x < 3.20 and lo.y > 0.05 and hi.y < 1.12 and lo.z > 6.6 and hi.z < 8.76:
                 leaf += piece
+            elif 2.8 < lo.x < 2.86 and -0.1 < lo.y < 0.02 and 1.15 < hi.y < 1.25 and hi.z > 8.75:
+                gone += piece  # the frame was one closed block: oil_room makes one to walk through
             elif {names[f.material_index] for v in piece for f in v.link_faces} == {"Emissive_WindowInterior"} and lo.x > 2.8 and hi.x < 3.0:
                 gone += piece  # the painted room behind the window: there is a real one now
         assert leaf, "the porch door was not found"
@@ -232,6 +234,10 @@ def lantern_floor(st, iron, rail):
     for k in range(m):
         p, q = a0 + (a1 - a0) * k / m, a0 + (a1 - a0) * (k + 1) / m
         iron.prism([tuple(at(r, a, 0).xy) for r, a in ((0.45, p), (NEWEL, p), (NEWEL, q), (0.45, q))], [lambda x, y, z=z: Vector((x, y, z)) for z in (TOP - 0.03, TOP)], "Iron_Forged")
+    # The ledge the hatch is cut back to.
+    for k in range(m):
+        p, q = a0 + (a1 - a0) * k / m, a0 + (a1 - a0) * (k + 1) / m
+        iron.prism([tuple(at(r, a, 0).xy) for r, a in ((1.868, p), (1.975, p), (1.975, q), (1.868, q))], [lambda x, y, z=z: Vector((x, y, z)) for z in (TOP - 0.06, TOP + 0.004)], "Iron_Forged")
     # A rail round the hole: along the well, and across the end nobody walks out of.
     r = NEWEL + 0.025
     line = [at(r, a0 + (a1 - a0) * k / 12, TOP + 0.95) for k in range(13)]
@@ -299,6 +305,11 @@ def oil_room(st):
         for (a, b), (c, d) in loop:
             pts = [Vector((x, y, z)) for x, y, z in ((FRONT, a, b), (FRONT, c, d), (2.935, c, d), (2.935, a, b))]
             s.quad(pts, "Indoor_Limewash", Vector((2.88, (y0 + y1) / 2, (z0 + z1) / 2)) - sum(pts, Vector()) / 4, 0.9)
+    # The porch door's frame: two posts, a head, and a sill worn low.
+    for y in (0.035, 1.125):
+        wood.board((0.215, 0.11, 2.20), (2.94, y, FLOOR + 1.10), None, 0.006)
+    wood.board((0.215, 1.20, 0.10), (2.94, 0.58, FLOOR + 2.235), None, 0.006)
+    wood.board((0.20, 0.98, 0.05), (2.94, 0.58, FLOOR + 0.006), None, 0.012)
     # Boards from the old ones to the foot of the tower.
     x = 1.72
     while x > BACK:

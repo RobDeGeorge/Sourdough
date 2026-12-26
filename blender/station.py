@@ -464,8 +464,10 @@ def build_tower():
         # On the side of the porch, two, with the way in between them.
         for t0, t1 in ((0, 0.375), (0.625, 1)) if k == 0 else [(i / 3 + (0.004 if i else 0), (i + 1) / 3 - (0.004 if i < 2 else 0)) for i in range(3)]:
             lift = dice.uniform(-0.006, 0.006)
-            pts = [edge(k, t, off, z) for z, off in ((6.97, 0.05), (7.09 + lift, 0.045)) for t in (t0, t1)]
-            inner = [edge(k, t, -0.62, z) for z in (6.97, 7.155) for t in (t0, t1)]
+            # Beside the way in they are cut square to it, not to the middle of the tower.
+            square = lambda t, off: t if t in (0, 1) or k else 0.5 + math.copysign(0.418 / (2 * (corner + off) * math.sin(eight / 2)), t - 0.5)
+            pts = [edge(k, square(t, off), off, z) for z, off in ((6.97, 0.05), (7.09 + lift, 0.045)) for t in (t0, t1)]
+            inner = [edge(k, square(t, -0.62), -0.62, z) for z in (6.97, 7.155) for t in (t0, t1)]
             ring = [stone.vert(p) for p in (pts[0], pts[1], inner[1], inner[0], pts[2], pts[3], inner[3], inner[2])]
             first = len(stone.bm.faces)
             fs = [stone.face([ring[j] for j in q], "PBR_StoneSlates") for q in ((0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7))]
