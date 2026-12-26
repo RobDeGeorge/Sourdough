@@ -669,6 +669,8 @@ t_deploy() {
   local who="" said="" commit="" d tried yes="" b sha
   while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; --owner-said-so) said=1 ;; --owner-ok) yes=${2:-}; shift ;; *) commit=$1 ;; esac; shift; done
   if [ -z "$commit" ]; then [ -z "$(git status --porcelain)" ] || { echo "commit your work first, or name the commit to put live"; exit 1; }; fi
+  # Called by the live copy's own path it stands in the live folder, where there is nothing to put live.
+  if [ "$PWD" = "$LIVE" ] && [ -n "$commit$who" ]; then echo "nothing went live: this is the live folder. Use scripts/mt deploy in your own"; exit 1; fi
   commit=$(git rev-parse --verify "${commit:-HEAD}^{commit}")
   if [ "$PWD" != "$LIVE" ]; then
     named "$who"
