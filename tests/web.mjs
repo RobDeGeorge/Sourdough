@@ -336,6 +336,11 @@ try {
   check('the right one is not', (await tell('314159')).startsWith('This browser knows you'));
   check('and it is not kept among old lines, nor shown', !(await run(`localStorage.getItem('mindtide_claude') + document.getElementById('claude-log').textContent`)).includes('314159'));
   const sent = await tell('Make it <b>hazy</b>');
+  // The page takes a photograph before it sends, which may be slow: wait for it, but not for ever.
+  const sentAt = Date.now();
+  const written = () => { try { return slurp('target/talk/talk.jsonl', 'utf8').includes('\n'); } catch { return false; } };
+  while (!written() && Date.now() - sentAt < 5000) await sleep(100);
+  check('what is said is sent within five seconds', written(), `${Date.now() - sentAt} ms more, ${sent}`);
   check('what is said arrives, with its place', talked()[0].text === 'Make it <b>hazy</b>' && talked()[0].who === 'owner' && talked()[0].pos.length === 3, sent);
   check('with its picture', readdirSync('target/talk').includes('1.jpg'));
   appendFileSync('target/talk/talk.jsonl', ['typed', 'step', 'said'].map((kind, i) => JSON.stringify({ id: 2 + i, who: 'claude', kind, text: `a **${kind}** line`, at_iso: new Date().toISOString() }) + '\n').join(''));
