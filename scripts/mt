@@ -16,9 +16,41 @@ PREVIEW=/home/kora/mindtide-preview
 LOCK=/home/kora/mindtide-board/.testing
 alone() {
   [ -z "${MT_ALONE:-}" ] || return 0
-  if ! flock -n "$LOCK" true; then echo "waiting for another agent's test or deploy to finish"; fi
-  MT_ALONE=1 exec flock -o "$LOCK" "$TOOLS/scripts/mt" "$@"
+  local rank=2 need=5000
+  case "$1" in deploy) rank=0 need=0 ;; check|batch) rank=1 ;; esac
+  exec "$TOOLS/scripts/mt" turn --rank "$rank" --need "$need" "$TOOLS/scripts/mt" "$@"
 }
+# A turn for any command. Going live comes first, then full checks, then pictures and trials.
+# Whoever has rank 0 or 1 says so for as long as it waits, by a lock beside the real one; the others,
+# when their turn comes, look whether somebody better is waiting, and if so stand back.
+# Locks are let go when their holder dies, so nothing can be left behind.
+# Nobody holds a turn, or stands in front of others, while they wait for memory or for somebody's
+# browser build: once a speed test did, and all the others stood behind it for half an hour.
+t_turn() {
+  local rank=2 need=3500 r better said=""
+  while :; do case "${1:-}" in --rank) rank=$2; shift 2 ;; --need) need=$2; shift 2 ;; *) break ;; esac; done
+  [ $# -gt 0 ] || { echo "scripts/mt turn [--need MB] <command ...>"; exit 1; }
+  if [ -n "${MT_ALONE:-}" ]; then "$@"; return; fi
+  if ! flock -n "$LOCK" true; then echo "waiting for another agent's test or deploy to finish"; fi
+  while :; do
+    until can_begin "$need"; do
+      [ -n "$said" ] || { echo "not in line yet: it needs $need MB of memory, $(free_mb) are free, and nobody building for the browser"; said=1; }
+      sleep "${ROOM_WAIT:-10}"
+    done
+    if [ "$rank" -lt 2 ]; then exec 6>"$LOCK.$rank"; flock -s 6; fi
+    for ((r = 0; r < rank; r++)); do flock "$LOCK.$r" true; done
+    exec 7>"$LOCK"; flock 7
+    better=""
+    for ((r = 0; r < rank; r++)); do flock -n "$LOCK.$r" true || better=1; done
+    if [ -z "$better" ] && can_begin "$need"; then break; fi
+    exec 7>&- 6>&-
+    sleep 0.2
+  done
+  exec 6>&-
+  MT_ALONE=1 "$@" 7>&-
+}
+free_mb() { awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo; }
+can_begin() { [ "$1" = 0 ] || { [ "$(free_mb)" -ge "$1" ] && flock -s -n "$BUILDING" true; }; }
 
 # Checks run here, on a copy of the commit, so the agent's own folder stays free to work in.
 CHECKING=$WORK/.check
@@ -46,13 +78,19 @@ scripts/mt <command>
   web       build the browser version into dist/
   webtest   start that build in a real browser, press keys, take pictures
   speed     build, then tour ten spots beside what is live: speeds, and pictures of both
+  turn      wait for the graphics card and run something: scripts/mt turn [--need MB] <command ...>. Going live
+            goes first, then full checks, then all else
   spare     run a long job that can wait, such as baking land or a big cargo build; it stands
             still while speed is measured: scripts/mt spare [--cap GB] <command ...>
   check     test, walk, web, webtest and the tour, on a copy of your last commit: do this
             before deploying, and go on working meanwhile. If only web/ has changed since
             what is live, just web and webtest; check full does it all
+  quick     builds, and unit tests, in your folder: first of all. quick walks: also the walks
+            your change can touch, which wait for a turn
+  batch     one full check for two to five finished branches, each of which passed quick:
+            scripts/mt batch <branch> <branch> ... --as <your-name>
   review    what waits for a second pair of eyes; then, for work that is not yours:
-            scripts/mt review <commit> ok|no "what you saw" --as <your-name>
+            scripts/mt review <commit or branch> ok|no "what you saw" --as <your-name>
   preview   offer this build to whoever is in the game: scripts/mt preview "what is new"
             (scripts/mt preview off takes it back)
   deploy    put checked, reviewed work live on the Cave: scripts/mt deploy [commit] --as <your-name>
@@ -119,7 +157,11 @@ t_photo() {
   room 3500 # the game itself takes 2.5 GB
   rm -rf "$out"; mkdir -p "$out"
   MINDTIDE_AREA=$1 MINDTIDE_PHOTOS=tests/views/$1${2:+_$2}.json MINDTIDE_SHOTS=$out RUST_LOG=${RUST_LOG:-warn} \
-    timeout 200 xvfb-run -a -s '-screen 0 1280x720x24' cargo run -q --features autotest
+    timeout 200 xvfb-run -a -s '-screen 0 1280x720x24' cargo run -q --features autotest 2>&1 | tee target/photo.log
+  # The game goes on without what it cannot draw, and ends as if all were well.
+  if grep -qi 'failed to process\|failed to build.*shader\|panicked at' target/photo.log; then
+    echo "FAIL  not everything could be drawn, so these pictures say nothing: target/photo.log"; return 1
+  fi
   magick montage "$out"/*.png -tile 2x -geometry 960x540+4+4 "$out/sheet.jpg"
   echo "$PWD/$out/sheet.jpg"
   # Beside the last pictures of the same views, so that nothing vanishes unnoticed.
@@ -149,10 +191,12 @@ walk_one() { # route, folder for its pictures
     }
 }
 
+# All routes, or those named. Writes the ones that failed to the file MT_FAILED names.
 t_walk() {
   cargo build --features autotest
   local route out failed=0
-  for route in tests/routes/*.json; do
+  [ $# -gt 0 ] || set -- tests/routes/*.json
+  for route in "$@"; do
     out="$SHOTS/$(basename "$route" .json)"
     echo "== $route"
     room 3500
@@ -165,6 +209,7 @@ t_walk() {
       walk_one "$route" "$out" && continue
     fi
     failed=1
+    [ -z "${MT_FAILED:-}" ] || echo "$route" >>"$MT_FAILED"
   done
   echo "pictures: $PWD/$SHOTS"
   return $failed
@@ -224,7 +269,20 @@ t_spare() {
     shift 2
   fi
   [ $# -gt 0 ] || { echo "scripts/mt spare [--cap GB] <command ...>"; exit 1; }
-  systemd-run --user --scope --quiet --collect --slice="$SPARE" -p OOMPolicy=continue "${own[@]}" nice -n 15 "$@"
+  # While somebody measures, the slice is frozen and systemd starts nothing in it: it ends with 1
+  # and says so only in the journal. So wait for that, and tell "never began" from "failed".
+  local began rc
+  began=$(mktemp -u "$TMPDIR/spare-XXXXXX")
+  while :; do
+    if ! flock -s -n "$MEASURING" true; then echo "somebody is measuring speed: this begins when they are done" >&2; flock -s "$MEASURING" true; fi
+    rc=0
+    systemd-run --user --scope --quiet --collect --slice="$SPARE" -p OOMPolicy=continue "${own[@]}" \
+      nice -n 15 bash -c ': >"$0"; exec "$@"' "$began" "$@" || rc=$?
+    if [ -e "$began" ]; then rm -f "$began"; return "$rc"; fi
+    # The lock is let go a moment before the slice thaws, or somebody was quicker.
+    [ "$(systemctl --user show "$SPARE" -p FreezerState --value 2>/dev/null)" != running ] || { echo "FAIL  systemd did not start it ($rc): journalctl --user -n 5" >&2; return 1; }
+    sleep 2
+  done
 }
 hush() {
   exec 8>"$MEASURING"; flock 8
@@ -303,7 +361,7 @@ t_tour() {
 
 t_speed() {
   if [ -z "${MT_QUIET:-}" ]; then quiet "$TOOLS/scripts/mt" speed; return; fi
-  t_web >/dev/null; t_tour
+  t_tour
 }
 
 # Only a commit is checked. It is chosen before the wait for a turn, so what is
@@ -315,24 +373,33 @@ t_check() {
     echo "checking $(git log -1 --format='%h %s'); this folder is free to work in"
     # The tools too are copied, or changing one meanwhile would break the check.
     local tools; tools=$(mktemp -d "${TMPDIR:-/tmp}/mt-tools-XXXXXX")
-    cp -a scripts "$tools/"
+    cp -a "$TOOLS/scripts" "$tools/"
     MT_HERE=$PWD exec "$tools/scripts/mt" check "$@"
   fi
   alone check "$@"
-  case "$TOOLS" in */mt-tools-??????) trap 'rm -rf "$TOOLS"' EXIT ;; esac
-  if [ ! -e "$CHECKING/.git" ]; then
-    git worktree add -q --detach "$CHECKING" "$MT_COMMIT"
-    mkdir -p "$CHECKING/target"
-    # Built parts come along, or the first build would take many minutes.
-    find target -mindepth 1 -maxdepth 1 ! -name shots ! -name night ! -name tour ! -name pictures -exec cp -a --reflink=auto {} "$CHECKING/target/" \;
-  fi
-  git -C "$CHECKING" checkout -q --force --detach "$MT_COMMIT"
-  git -C "$CHECKING" clean -fdq
+  own_tools
+  put_there "$MT_COMMIT"
   # Blender on the same graphics card has cost a walk its device, and slowed
   # others until they ran out of time: nothing heavy beside any of it.
   # The tools are this folder's, so an older branch is checked in the same way.
   MT_HERE=$CHECKING quiet "$TOOLS/scripts/mt" check-here "$@" || { echo "CHECK FAILED for ${MT_COMMIT:0:7}"; exit 1; }
 }
+
+own_tools() { case "$TOOLS" in */mt-tools-??????) trap 'rm -rf "$TOOLS"' EXIT ;; esac; }
+
+# A commit into the folder where checks run.
+put_there() {
+  if [ ! -e "$CHECKING/.git" ]; then
+    git worktree add -q --detach "$CHECKING" "$1"
+    mkdir -p "$CHECKING/target"
+    # Built parts come along, or the first build would take many minutes.
+    find target -mindepth 1 -maxdepth 1 ! -name shots ! -name night ! -name tour ! -name pictures -exec cp -a --reflink=auto {} "$CHECKING/target/" \;
+  fi
+  git -C "$CHECKING" checkout -q --force --detach "$1" && git -C "$CHECKING" clean -fdq
+}
+
+# Which part of a check is running, for `batch` to repeat should it fail.
+part() { [ -z "${MT_PART:-}" ] || echo "$1" >"$MT_PART"; }
 
 t_check-here() {
   local key; key=$(vouched)
@@ -341,14 +408,16 @@ t_check-here() {
   if [ "${1:-}" != full ] && only_page; then
     echo "only the page has changed since what is live: the browser test is enough"
     kind=page
-    t_web; ( t_webtest )
+    part webtest; t_web; ( t_webtest )
   else
     # In brackets, so that each takes its web server down with it.
-    t_test; t_walk; t_web; ( t_webtest ); ( t_tour )
+    part test; t_test; part walk; t_walk; part web; t_web; part webtest; ( t_webtest ); part tour; ( t_tour )
+    part ""
   fi
   [ -z "$(git status --porcelain)" ] || { echo "FAIL  the check itself changed files:"; git status --short; exit 1; }
   mkdir -p "$to"
   cp -a --reflink=auto dist "$to/dist"
+  [ -z "${MT_MEMBERS:-}" ] || echo "$MT_MEMBERS" >"$to/members"
   echo "$MT_COMMIT" >"$to/commit"; echo "$MT_FROM" >"$to/from"; echo "$kind" >"$to/kind"
   if [ "$kind" = full ]; then cp target/tour/speed.txt target/tour/sheet.jpg "$to/"; cp -a target/tour/new "$to/pictures"; fi
   local last="$MT_FROM/target/last-check"
@@ -363,15 +432,176 @@ t_check-here() {
   echo "to look at: $to"
   if [ "$kind" = full ]; then
     grep -q '^TOO SLOW' "$to/speed.txt" && echo "$(tail -1 "$to/speed.txt"). It cannot go live like this unless the owner says so"
-    echo "next: another agent looks at it: scripts/mt review ${MT_COMMIT:0:7} ok|no \"what you saw\" --as NAME"
+    if [ -f "$to/members" ]; then echo "next: another agent looks at each branch: scripts/mt review <branch> ok|no \"what you saw\" --as NAME"
+    else echo "next: another agent looks at it: scripts/mt review ${MT_COMMIT:0:7} ok|no \"what you saw\" --as NAME"; fi
   fi
   echo "ALL CHECKS PASSED"
 }
 
+# Before a branch may join a batch: does it build, and do the unit tests pass? In the
+# agent's own folder, with no turn to wait for. `quick walks` adds the walks it can have changed;
+# they still wait for a turn, and the batch walks everything anyway and finds who is at fault.
+QUICK=$WORK/.quick
+t_quick() {
+  [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "commit your work first"; exit 1; }
+  local key f id all="" routes=()
+  key=$(vouched)
+  while read -r f; do
+    case "$f" in
+      # None of these can move a wall or a foot.
+      ""|assets/shaders/*|web/*|tests/web.mjs|tests/views/*|docs/*|reference/*|scripts/*|blender/*|*.md) ;;
+      tests/routes/*.json) [ ! -f "$f" ] || routes+=("$f") ;;
+      assets/areas/*/*)
+        id=${f#assets/areas/}; id=${id%%/*}
+        while read -r f; do routes+=("$f"); done < <(grep -lE "\"area\": *\"$id\"" tests/routes/*.json) ;;
+      *) all=1 ;;
+    esac
+  done < <(git diff --name-only "main...HEAD")
+  t_test
+  if [ "${1:-}" != walks ]; then all="" routes=(); fi
+  if [ -n "$all" ]; then routes=(tests/routes/*.json); fi
+  if [ ${#routes[@]} -gt 0 ]; then
+    mapfile -t routes < <(printf '%s\n' "${routes[@]}" | sort -u)
+    echo "walks: ${routes[*]}"
+    MT_HERE=$PWD t_turn "$TOOLS/scripts/mt" walk "${routes[@]}"
+  elif [ "${1:-}" = walks ]; then echo "nothing here can change a walk"; fi
+  [ "$(vouched)" = "$key" ] && [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "FAIL  the folder changed meanwhile: once more"; exit 1; }
+  mkdir -p "$QUICK"; date '+%F %T' >"$QUICK/$key"
+  find "$QUICK" -type f -mtime +7 -delete
+  echo "QUICK CHECK PASSED: it builds and the unit tests pass${routes[*]:+, and those walks}. No browser has seen it and nobody has measured it"
+}
+# Several finished branches share one full check. They are put together when the turn
+# comes and not before, on what is live then: so nobody going live meanwhile spoils it.
+# The commits are chosen at once, as with `check`.
+t_batch() {
+  local who="" args=() b sha members="" cove="" part again
+  if [ -z "${MT_MEMBERS:-}" ]; then
+    while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; *) args+=("$1") ;; esac; shift; done
+    named "$who"
+    [ ${#args[@]} -ge 2 ] && [ ${#args[@]} -le 5 ] || { echo "scripts/mt batch <branch> <branch> ... --as NAME: two to five. One alone: scripts/mt check"; exit 1; }
+    for b in "${args[@]}"; do
+      sha=$(git rev-parse --verify -q "refs/heads/$b") || { echo "no branch $b"; exit 1; }
+      case $'\n'"$members" in *$'\n'"$b "*) echo "$b is named twice"; exit 1 ;; esac
+      ! git merge-base --is-ancestor "$sha" main || { echo "$b is live already"; exit 1; }
+      [ -f "$QUICK/$(vouched "$sha")" ] || [ -f "$RESULTS/$(vouched "$sha")/passed" ] || { echo "$b (${sha:0:7}) has not passed scripts/mt quick, in its own folder"; exit 1; }
+      members+="$b $sha"$'\n'
+    done
+    export MT_MEMBERS=${members%$'\n'}
+    assemble "$MT_MEMBERS" >/dev/null # a clash is better known now than when the turn comes
+    local tools; tools=$(mktemp -d "$TMPDIR/mt-tools-XXXXXX")
+    cp -a "$TOOLS/scripts" "$tools/"
+    MT_HERE=$PWD exec "$tools/scripts/mt" batch
+  fi
+  alone batch
+  own_tools
+  export MT_PART MT_FAILED; MT_PART=$(mktemp) MT_FAILED=$(mktemp)
+  while :; do
+    MT_COMMIT=$(assemble "$MT_MEMBERS"); export MT_COMMIT MT_FROM="$WORK/.batch"
+    git update-ref "refs/batches/$(vouched "$MT_COMMIT")" "$MT_COMMIT"
+    git for-each-ref --sort=-creatordate --format='%(refname)' refs/batches | tail -n +17 | while read -r b; do git update-ref -d "$b"; done
+    echo "== batch ${MT_COMMIT:0:7} on $(git log -1 --format='%h %s' main)"; sed 's/^/   /' <<<"$MT_MEMBERS"
+    : >"$MT_PART"; : >"$MT_FAILED"
+    put_there "$MT_COMMIT"
+    if MT_HERE=$CHECKING quiet "$TOOLS/scripts/mt" check-here full; then
+      if grep -q '^TOO SLOW' "$RESULTS/$(vouched "$MT_COMMIT")/speed.txt"; then echo "too slow together: scripts/mt speed in each folder says which"; fi
+      echo "then, with the owner's yes for each: scripts/mt deploy ${MT_COMMIT:0:7} --owner-ok <branch,branch,...> --as NAME"
+      return 0
+    fi
+    part=$(cat "$MT_PART")
+    [ -n "$part" ] || { echo "BATCH FAILED, not in any one part: read above"; exit 1; }
+    MT_ROUTES=$(sort -u "$MT_FAILED" | tr '\n' ' '); export MT_ROUTES
+    echo "== failed at: $part $MT_ROUTES"
+    # Once more on the lot, before a branch is blamed for a driver or for full memory.
+    if try "$MT_MEMBERS" "$part"; then
+      [ -z "${again:-}" ] || { echo "BATCH FAILED twice, each time in something that passes when repeated"; exit 1; }
+      echo "== it passes when repeated: no branch is to blame. The whole check once more"; again=1; continue
+    fi
+    FAULT=""; blame "$MT_MEMBERS" "$part"
+    [ -n "$FAULT" ] || { echo "BATCH FAILED: $part fails with all of them and with neither half alone. They do not go together"; exit 1; }
+    echo "== at fault: $FAULT"
+    leave_out "$FAULT"
+    [ -n "$MT_MEMBERS" ] || { echo "BATCH FAILED: nothing is left of it"; exit 1; }
+    echo "== the rest is checked again without it"
+  done
+}
+# Merges members, one "branch commit" to a line, onto main. No folder is needed. Says the commit.
+assemble() {
+  local at b sha out rc f o osha before="" heavy="" said
+  at=$(git rev-parse main)
+  while read -r b sha; do
+    if git diff --name-only "main...$sha" | grep -qE '\.blend$|/scene\.glb$|/layout\.json$'; then
+      # One that contains the other is the same work, not a second one.
+      [ -z "$heavy" ] || git merge-base --is-ancestor "${heavy#* }" "$sha" || {
+        echo "both ${heavy% *} and $b change a Blender scene, and scenes cannot be merged: one to a batch" >&2; return 1; }
+      heavy="$b $sha"
+    fi
+    if git merge-base --is-ancestor "$sha" "$at"; then before+="$b $sha"$'\n'; continue; fi
+    rc=0; out=$(git merge-tree --write-tree --name-only --no-messages "$at" "$sha") || rc=$?
+    [ "$rc" -le 1 ] || { echo "git could not merge $b" >&2; return 1; }
+    if [ "$rc" = 1 ]; then
+      while read -r f; do
+        said=""
+        while read -r o osha; do
+          [ -z "$o" ] || git diff --quiet "main...$osha" -- "$f" || { echo "clash in $f: $o and $b" >&2; said=1; }
+        done <<<"$before"
+        [ -n "$said" ] || echo "clash in $f: $b and what is live. git rebase main there first" >&2
+      done < <(tail -n +2 <<<"$out" | sort -u)
+      return 1
+    fi
+    at=$(git commit-tree "$(head -1 <<<"$out")" -p "$at" -p "$sha" -m "Batch: $b (${sha:0:7})")
+    before+="$b $sha"$'\n'
+  done <<<"$1"
+  echo "$at"
+}
+# One part of the check, on some of the members.
+try() {
+  local c; c=$(assemble "$1") || return 1
+  echo "== $2 with: $(cut -d' ' -f1 <<<"$1" | tr '\n' ' ')"
+  put_there "$c" || { echo "could not put ${c:0:7} into $CHECKING" >&2; exit 1; }
+  MT_HERE=$CHECKING MT_PART="" MT_FAILED="" quiet "$TOOLS/scripts/mt" part-here "$2"
+}
+t_part-here() {
+  case "$1" in
+    test) t_test ;;
+    walk) t_walk $MT_ROUTES ;;
+    web) t_web ;;
+    webtest) t_web; ( t_webtest ) ;;
+    tour) t_web; ( t_tour ) ;;
+    *) echo "no such part: $1"; exit 1 ;;
+  esac
+}
+# By halves. These fail together, so if the first half passes the second is tried.
+blame() {
+  local n half first second
+  n=$(wc -l <<<"$1")
+  if [ "$n" = 1 ]; then FAULT=${1% *}; return; fi
+  half=$((n / 2)); first=$(head -n "$half" <<<"$1"); second=$(tail -n +$((half + 1)) <<<"$1")
+  if ! try "$first" "$2"; then blame "$first" "$2"; return; fi
+  if ! try "$second" "$2"; then blame "$second" "$2"; fi
+}
+# Without a branch, and without those that contain it.
+leave_out() {
+  local b sha gone rest=""
+  gone=$(awk -v b="$1" '$1 == b {print $2}' <<<"$MT_MEMBERS")
+  while read -r b sha; do
+    if [ "$b" = "$1" ]; then continue; fi
+    if git merge-base --is-ancestor "$gone" "$sha"; then echo "== $b contains it and goes too"; continue; fi
+    rest+="$b $sha"$'\n'
+  done <<<"$MT_MEMBERS"
+  export MT_MEMBERS=${rest%$'\n'}
+}
+
+# What was said of a branch is kept by its commit, so it holds in the next batch too.
+REVIEWS=$WORK/.reviews
+# Whose a branch is: claude-cliffs is claude's; claude-5-sea is not.
+is_own() { [[ "$(basename "$1")" =~ ^$2(-[^0-9].*)?$ ]]; }
+# The last word on a branch by somebody whose it is not.
+verdict() { local who w; w=""; while read -r who v _; do is_own "$1" "$who" || w=$v; done < <(cat "$REVIEWS/$2" 2>/dev/null); echo "$w"; }
+
 named() { [[ "${1:-}" =~ ^[a-z][a-z0-9-]{1,23}$ ]] || { echo "say who you are: --as claude"; exit 1; }; }
 
 t_review() {
-  local who="" args=() d
+  local who="" args=() d b sha
   while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; *) args+=("$1") ;; esac; shift; done
   if [ ${#args[@]} -eq 0 ]; then
     for d in "$RESULTS"/*/; do
@@ -380,16 +610,28 @@ t_review() {
       echo "$(git log -1 --format='%h %s' "$(cat "$d/commit")")"
       echo "    from $(cat "$d/from"), $(tail -1 "$d/speed.txt")"
       echo "    look at ${d%/}/sheet.jpg and $(ls "${d%/}/since-last.jpg" 2>/dev/null || echo 'the pictures beside it')"
-      if [ -f "$d/reviews" ]; then sed 's/^/    /' "$d/reviews"; else echo "    nobody has reviewed it"; fi
+      if [ -f "$d/members" ]; then
+        while read -r b sha; do echo "    $b ${sha:0:7}: $(cat "$REVIEWS/$sha" 2>/dev/null | tr '\n' ' ' | grep . || echo 'nobody has reviewed it')"; done <"$d/members"
+      elif [ -f "$d/reviews" ]; then sed 's/^/    /' "$d/reviews"; else echo "    nobody has reviewed it"; fi
     done
     return 0
   fi
   [ ${#args[@]} -eq 3 ] && [[ "${args[1]}" =~ ^(ok|no)$ ]] && [ -n "${args[2]}" ] || { echo 'scripts/mt review <commit> ok|no "what you saw" --as NAME'; exit 1; }
   named "$who"
   d="$RESULTS/$(vouched "${args[0]}")"
+  if [ -f "$d/members" ]; then echo "that is a batch: review its branches one by one, by name"; exit 1; fi
+  if git rev-parse --verify -q "refs/heads/${args[0]}" >/dev/null; then
+    b=${args[0]}; sha=$(git rev-parse "refs/heads/$b")
+    ! is_own "$b" "$who" || { echo "that is your own work: somebody else has to look"; exit 1; }
+    mkdir -p "$REVIEWS"
+    echo "$who ${args[1]} $(tr '\n' ' ' <<<"${args[2]}")" >>"$REVIEWS/$sha"
+    echo "$b ${sha:0:7}: $(tail -1 "$REVIEWS/$sha")"
+    # Checked on its own as well? Then the same word counts there.
+    [ ! -f "$d/passed" ] || tail -1 "$REVIEWS/$sha" >>"$d/reviews"
+    return 0
+  fi
   [ -f "$d/passed" ] || { echo "${args[0]} has not passed scripts/mt check"; exit 1; }
-  # claude-cliffs is claude's folder; claude-5-sea is not.
-  [[ ! "$(basename "$(cat "$d/from")")" =~ ^$who(-[^0-9].*)?$ ]] || { echo "that is your own work: somebody else has to look"; exit 1; }
+  ! is_own "$(cat "$d/from")" "$who" || { echo "that is your own work: somebody else has to look"; exit 1; }
   echo "$who ${args[1]} $(tr '\n' ' ' <<<"${args[2]}")" >>"$d/reviews"
   tail -1 "$d/reviews"
 }
@@ -399,6 +641,11 @@ t_preview() {
   local words="${1:?scripts/mt preview \"what is new\", or off}"
   mkdir -p "$PREVIEW"
   if [ "$words" = off ]; then rm -f "$PREVIEW/preview.json"; echo "nothing on offer now"; return; fi
+  # One place, so one offer: another agent's is not wiped out before the owner has tried it.
+  local other; other=$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));print(d.get("from",""), d["words"])' "$PREVIEW/preview.json" 2>/dev/null || true)
+  if [ -n "$other" ] && [ "${other%% *}" != "$PWD" ]; then
+    echo "on offer already: $other"; echo "wait until the owner has tried it and whoever offers it has said scripts/mt preview off"; exit 1
+  fi
   t_web
   squeeze assets/areas
   local part
@@ -408,20 +655,22 @@ t_preview() {
     mv "$PREVIEW/$part.new" "$PREVIEW/$part"
   done
   rm -rf "$PREVIEW"/*.old
-  python3 - "$PREVIEW/preview.json" "$words" "$(git rev-parse HEAD)" <<'P'
+  python3 - "$PREVIEW/preview.json" "$words" "$(git rev-parse HEAD)" "$PWD" <<'P'
 import json, os, sys
-at, words, commit = sys.argv[1:]
+at, words, commit, folder = sys.argv[1:]
 with open(at + ".new", "w") as f:
-    json.dump({"words": words, "commit": commit}, f)
+    json.dump({"words": words, "commit": commit, "from": folder}, f)
 os.replace(at + ".new", at)
 P
   echo "on offer in the game: $words"
 }
 
 t_deploy() {
-  local who="" said="" commit="" d tried
-  while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; --owner-said-so) said=1 ;; *) commit=$1 ;; esac; shift; done
+  local who="" said="" commit="" d tried yes="" b sha
+  while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; --owner-said-so) said=1 ;; --owner-ok) yes=${2:-}; shift ;; *) commit=$1 ;; esac; shift; done
   if [ -z "$commit" ]; then [ -z "$(git status --porcelain)" ] || { echo "commit your work first, or name the commit to put live"; exit 1; }; fi
+  # Called by the live copy's own path it stands in the live folder, where there is nothing to put live.
+  if [ "$PWD" = "$LIVE" ] && [ -n "$commit$who" ]; then echo "nothing went live: this is the live folder. Use scripts/mt deploy in your own"; exit 1; fi
   commit=$(git rev-parse --verify "${commit:-HEAD}^{commit}")
   if [ "$PWD" != "$LIVE" ]; then
     named "$who"
@@ -435,11 +684,18 @@ t_deploy() {
     fi
     d="$RESULTS/$(vouched "$commit")"
     [ -f "$d/passed" ] || { echo "this work has not passed scripts/mt check"; exit 1; }
-    if [ "$(cat "$d/kind")" = full ] && [ -z "$said" ]; then
+    if [ -f "$d/members" ]; then
+      # Nothing rides along: the owner's yes is for each branch by name, and so is the review.
+      while read -r b sha; do
+        [[ ",$yes," == *",$b,"* ]] || { echo "$b is in this batch. Did the owner say yes to it? Then name it: --owner-ok $(cut -d' ' -f1 "$d/members" | paste -sd,)"; exit 1; }
+        [ -n "$said" ] || [ "$(verdict "$b" "$sha")" = ok ] || { echo "nobody else has looked at $b and said ok: scripts/mt review $b ok|no \"what you saw\" --as NAME"; exit 1; }
+      done <"$d/members"
+      if [ -z "$said" ] && grep '^TOO SLOW' "$d/speed.txt"; then echo "leave the dear branch out, or ask the owner, then --owner-said-so"; exit 1; fi
+    elif [ "$(cat "$d/kind")" = full ] && [ -z "$said" ]; then
       if grep '^TOO SLOW' "$d/speed.txt"; then echo "make it faster or leave the dear part out; or ask the owner, then --owner-said-so"; exit 1; fi
-      # The last word of somebody other than whoever puts it live.
-      if [ "$(awk -v me="$who" '$1 != me {v=$2} END {print v}' "$d/reviews" 2>/dev/null)" != ok ]; then
-        echo "nobody else has looked at it and said ok: scripts/mt review"; cat "$d/reviews" 2>/dev/null || true; exit 1
+      # The last word of somebody other than whoever puts it live; given to the branch before the check, or to the check.
+      if [ "$(cat "$REVIEWS/$commit" "$d/reviews" 2>/dev/null | awk -v me="$who" '$1 != me {v=$2} END {print v}')" != ok ]; then
+        echo "nobody else has looked at it and said ok: scripts/mt review"; cat "$REVIEWS/$commit" "$d/reviews" 2>/dev/null || true; exit 1
       fi
     fi
     git -C "$LIVE" merge --ff-only "$commit"
@@ -481,10 +737,14 @@ t_tidy() {
 }
 
 case "${1:-}" in
-  speed|webtest|deploy) alone "$@" ;;
+  # Built before the turn: nobody need wait for a compiler.
+  speed) [ -n "${MT_ALONE:-}" ] || t_web >/dev/null; alone "$@" ;;
+  webtest|deploy) alone "$@" ;;
 esac
 case "${1:-}" in
-  export|land|photo|new-area|test|walk|web|webtest|speed|spare|check|check-here|review|preview|deploy|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
+  export|land|photo|new-area|test|walk|web|webtest|speed|turn|spare|quick|batch|part-here|check|check-here|review|preview|deploy|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
   run) cargo run ;;
-  *) usage ;;
+  ""|help|-h|--help) usage ;;
+  # Said as a failure: a script that asked for something this copy lacks must not go on.
+  *) { echo "unknown command: $1"; usage; } >&2; exit 1 ;;
 esac
