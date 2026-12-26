@@ -1,16 +1,17 @@
 """Paint for the Petrel, worked out by sums: no photograph is copied.
 
-    python3 blender/petrel_paint.py
+    python3 blender/petrel_paint.py            # or throat, lining, bits: those alone
 
 Writes assets_src/petrel/*.jpg, which blender/petrel.py wraps round the ship.
 Built from reference/flying-boat: lapped plates, lines of rivets, a dark bottom
 under chalky white, bare metal where boots and spray have been.
 """
 
+import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 OUT = Path(__file__).resolve().parent.parent / "assets_src" / "petrel"
 rng = np.random.default_rng(7)
@@ -183,10 +184,155 @@ def dials():
     strip.resize((n * 4, n), Image.LANCZOS).save(OUT / "dials_color.jpg", quality=92)
 
 
+def throat():
+    """The light in an engine, from the lip of its nozzle (left) in along the
+    wall, over the burning ring at the back and out to the tip of the plug."""
+    h, w = 256, 256
+    u, v = np.meshgrid(np.linspace(0, 1, w), np.arange(h) / h)
+    streak = noise(h, w, 2, 22, 3)
+    wall = step(0.04, 0.56, u) ** 2.4 * (0.35 + 0.9 * streak)
+    ring = np.exp(-((u - 0.62) / 0.055) ** 2) * (0.75 + 0.25 * np.cos(v * np.pi * 2 * 18))
+    plug = step(1.0, 0.68, u) ** 1.6 * (u > 0.62) * 0.40 * (0.6 + 0.6 * streak)
+    heat = np.clip(wall * 0.42 * (u <= 0.64) + ring + plug, 0, 1)[..., None]
+    # Dull violet where it is only warm, blue, then white where it burns.
+    c = heat * (lin(0.10, 0.24, 0.80) * (1 - heat) + lin(0.80, 0.93, 1.0) * heat)
+    c += lin(0.030, 0.012, 0.022) * step(0.0, 0.25, u)[..., None] * (1 - heat)
+    srgb = np.where(c < 0.0031308, c * 12.92, 1.055 * np.clip(c, 0, 1) ** (1 / 2.4) - 0.055)
+    Image.fromarray((np.clip(srgb, 0, 1) * 255).astype(np.uint8)).save(OUT / "throat_color.jpg", quality=92)
+
+
+def lining():
+    """Green primer inside her, 0.8 m by 0.8: rivets, knees, elbows, damp."""
+    w = h = 768
+    Y, X = np.meshgrid(np.linspace(0, 0.8, h, dtype=np.float32), np.linspace(0, 0.8, w, dtype=np.float32), indexing="ij")
+    big, fine, streak = noise(h, w, 4, 4), noise(h, w, 40, 40, 3), noise(h, w, 30, 3, 3)
+    c = lin(0.115, 0.150, 0.088) * (0.72 + 0.45 * big[..., None]) * (0.85 + 0.25 * fine[..., None])
+    c = c * (1 - 0.35 * step(0.45, 0.75, streak)[..., None])
+    worn = step(0.71, 0.75, 0.45 * big + 0.55 * noise(h, w, 22, 22, 4))
+    c = c * (1 - worn[..., None]) + METAL * 0.8 * worn[..., None]
+    height = -0.0004 * worn
+    # A lapped seam and its rivets, twice each way.
+    for P, Q in ((X, Y), (Y, X)):
+        for at in (0.1, 0.5):
+            d = np.abs(P - at)
+            c *= (1 - 0.55 * np.exp(-(d / 0.0022) ** 2))[..., None]
+            height -= 0.0008 * np.exp(-(d / 0.0018) ** 2)
+            r = np.hypot(P - at - 0.014, (Q + 0.02) % 0.04 - 0.02)
+            height += 0.0011 * step(0.0055, 0.0025, r)
+            c *= (1 + 0.35 * step(0.0045, 0.002, r) - 0.35 * np.exp(-((r - 0.0065) / 0.0015) ** 2))[..., None]
+    save("lining", c, height, 0.62 + 0.2 * fine - 0.25 * worn, 0.8 * worn, 0.8 / w, 0.8 / h)
+
+
+# Where things are in bits_color.jpg, in eighths from the top left: across, down, wide, high.
+BITS = {"chart": (0, 0, 4, 4), "small": (4, 0, 4, 1), "signs": (4, 1, 4, 2), "card": (4, 3, 2, 1), "tape": (6, 3, 2, 1),
+        "red": (0, 4, 1, 1), "cream": (1, 4, 1, 1), "yellow": (2, 4, 1, 1), "green": (3, 4, 1, 1), "blue": (4, 4, 1, 1),
+        "grey": (0, 5, 4, 3), "canvas": (4, 5, 4, 3)}
+SIGNS = ["LAMPS", "PUMPS", "HEAT", "RADIO", "TRIM", "MIXTURE", "PITCH", "THROTTLE"]
+
+
+def bits():
+    """Everything small in the cockpit on one sheet: a chart, four little
+    gauges, labels, a picture card, and scuffed enamel in five colours."""
+    n = 1024
+    e = n // 8
+    font = lambda size, name="LiberationSans-Bold": ImageFont.truetype(f"/usr/share/fonts/liberation/{name}.ttf", size)
+    im = Image.new("RGB", (n, n), (90, 88, 80))
+    d = ImageDraw.Draw(im)
+    # The chart: the cove from memory, soundings, a course in pencil, a ring from a mug.
+    d.rectangle([0, 0, 511, 511], fill=(214, 199, 160))
+    d.rectangle([14, 14, 497, 497], outline=(92, 78, 56), width=3)
+    shore = [(14, 330), (70, 318), (120, 290), (150, 240), (205, 215), (262, 232), (300, 285), (352, 300), (392, 262), (440, 180), (497, 150)]
+    x = np.linspace(14, 497, 160)
+    y = np.interp(x, *zip(*shore)) + 5 * np.sin(x * 0.13) + 3 * np.sin(x * 0.37 + 1)
+    line = list(zip(x.tolist(), y.tolist()))
+    d.polygon(line + [(497, 497), (14, 497)], fill=(190, 170, 118))
+    d.line(line, fill=(70, 56, 38), width=4)
+    for k in (1, 2, 3):
+        d.line([(a, b - 26 * k - 6 * np.sin(a * 0.03 + k)) for a, b in line], fill=(120, 142, 138), width=2)
+    for k in range(38):
+        a, b = 30 + rng.random() * 450, 40 + rng.random() * 230
+        if b < np.interp(a, x, y) - 16:
+            d.text((a, b), str(int(2 + (np.interp(a, x, y) - b) / 9)), fill=(80, 78, 66), font=font(13, "LiberationSerif-Italic"))
+    for a in range(0, 360, 15):
+        r = 46 if a % 45 else 58
+        d.line([90, 100, 90 + r * np.cos(np.radians(a)), 100 + r * np.sin(np.radians(a))], fill=(150, 92, 60), width=1 if a % 45 else 2)
+    course = [(230, 226), (262, 130), (404, 66)]
+    d.line(course, fill=(168, 52, 36), width=3)
+    for a, b in course:
+        d.ellipse([a - 6, b - 6, a + 6, b + 6], outline=(168, 52, 36), width=3)
+    d.text((176, 420), "Twinmoon Cove", fill=(70, 56, 38), font=font(34, "LiberationSerif-Italic"))
+    for q in range(3):
+        d.arc([330 - q, 356 - q, 440 + q, 466 + q], 20, 330, fill=(150, 116, 74), width=2)
+    for a in (171, 341):                     # folds
+        d.line([a, 0, a, 511], fill=(176, 160, 122), width=3)
+        d.line([0, a, 511, a], fill=(176, 160, 122), width=3)
+    # Four little gauges.
+    for k, name in enumerate(("OIL", "FUEL", "AIR", "VOLTS")):
+        cx, cy, r = 4 * e + k * e + e / 2, e / 2, e * 0.47
+        d.rectangle([4 * e + k * e, 0, 5 * e + k * e, e], fill=(16, 15, 14))
+        for i in range(11):
+            a = np.radians(150 + 24 * i)
+            q = r * (0.68 if i % 5 == 0 else 0.80)
+            d.line([cx + q * np.cos(a), cy + q * np.sin(a), cx + r * 0.94 * np.cos(a), cy + r * 0.94 * np.sin(a)],
+                   fill=(214, 84, 40) if i > 8 else (230, 214, 172), width=4 if i % 5 == 0 else 2)
+        a = np.radians(150 + 24 * (3.2 + 1.7 * k))
+        d.line([cx - 8 * np.cos(a), cy - 8 * np.sin(a), cx + r * 0.72 * np.cos(a), cy + r * 0.72 * np.sin(a)], fill=(236, 150, 60), width=4)
+        d.ellipse([cx - 7, cy - 7, cx + 7, cy + 7], fill=(96, 84, 60))
+        d.text((cx, cy + r * 0.52), name, fill=(200, 186, 150), font=font(15), anchor="mm")
+    # Labels, cut in black with brass letters.
+    for k, word in enumerate(SIGNS):
+        a, b = 4 * e + (k % 2) * 2 * e, e + (k // 2) * e // 2
+        d.rectangle([a, b, a + 2 * e - 1, b + e // 2 - 1], fill=(20, 19, 18))
+        d.rectangle([a + 5, b + 5, a + 2 * e - 6, b + e // 2 - 6], outline=(150, 118, 66), width=2)
+        d.text((a + e, b + e // 4), word, fill=(222, 198, 146), font=font(34), anchor="mm")
+    # A picture card: the lighthouse at sundown.
+    a, b = 4 * e, 3 * e
+    for i in range(e):
+        t = i / e
+        d.line([a, b + i, a + 2 * e - 1, b + i], fill=(int(226 - 90 * t), int(150 - 40 * t), int(96 + 40 * t)))
+    d.rectangle([a, b + 88, a + 2 * e - 1, b + e], fill=(52, 82, 96))
+    d.ellipse([a + 58, b + 66, a + 92, b + 100], fill=(250, 214, 140))
+    d.rectangle([a, b + 88, a + 150, b + e], fill=(48, 78, 92))
+    d.polygon([(a + 140, b + e), (a + 168, b + 90), (a + 255, b + 82), (a + 255, b + e)], fill=(44, 46, 38))
+    d.polygon([(a + 192, b + 88), (a + 198, b + 30), (a + 212, b + 30), (a + 218, b + 88)], fill=(232, 226, 210))
+    d.rectangle([a + 197, b + 18, a + 213, b + 30], fill=(250, 220, 130))
+    d.polygon([(a + 194, b + 18), (a + 205, b + 6), (a + 216, b + 18)], fill=(120, 42, 34))
+    d.rectangle([a, b, a + 2 * e - 1, b + e - 1], outline=(236, 228, 208), width=7)
+    # A strip of tape with a hand's writing on it.
+    a = 6 * e
+    d.rectangle([a, b, a + 2 * e - 1, b + e - 1], fill=(206, 192, 150))
+    d.text((a + e, b + 40), "gear UP", fill=(48, 44, 60), font=font(44, "LiberationSerif-Italic"), anchor="mm")
+    d.text((a + e, b + 90), "before sea!", fill=(48, 44, 60), font=font(40, "LiberationSerif-Italic"), anchor="mm")
+    paint = {"red": (150, 26, 18), "cream": (214, 204, 176), "yellow": (204, 142, 26), "green": (44, 110, 62), "blue": (34, 66, 116),
+             "grey": (58, 63, 62), "canvas": (126, 112, 78)}
+    for name, colour in paint.items():
+        a, b, wide, high = (q * e for q in BITS[name])
+        d.rectangle([a, b, a + wide - 1, b + high - 1], fill=colour)
+    A = np.asarray(im, np.float32) / 255
+    lump, speck = noise(n, n, 10, 10), noise(n, n, 60, 60, 3)
+    A = A * (0.80 + 0.28 * lump[..., None]) * (0.92 + 0.16 * speck[..., None])
+    chip = step(0.70, 0.73, 0.5 * lump + 0.5 * noise(n, n, 34, 34, 4))
+    chip[:5 * e] = 0
+    chip[:, 4 * e:] = 0
+    A = A * (1 - chip[..., None]) + np.array([0.52, 0.51, 0.49]) * chip[..., None]
+    # Canvas is woven.
+    j, i = np.mgrid[0:3 * e, 0:4 * e]
+    A[5 * e:, 4 * e:] *= (0.86 + 0.14 * np.sin(i * 1.05) * np.sin(j * 1.05))[..., None]
+    Image.fromarray((np.clip(A, 0, 1) * 255).astype(np.uint8)).save(OUT / "bits_color.jpg", quality=91)
+
+
 OUT.mkdir(parents=True, exist_ok=True)
+some = [f for f in (throat, lining, bits) if f.__name__ in sys.argv]
+for f in some:
+    f()
+if some:
+    sys.exit()
 hull()
 sheet("cream", CREAM, 0.45)
 sheet("ink", INK * 0.85, 0.22)
 wood()
 leather()
 dials()
+throat()
+lining()
+bits()
