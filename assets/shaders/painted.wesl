@@ -7,7 +7,7 @@ import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
 import super::air::{air, sky_light, window_light, sky_at, through_air, room_of, unsteady, hash2, noise2, fbm2, walls2};
-import super::sea_life::{carried, thing};
+import super::sea_life::{carried, thing, light_net};
 
 struct Surface {
     kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark, 10 burning wood, 11 coals, 12 driftwood, 13 low plants, 14 a slate roof, 15 a pane of the house, 16 weed in the sea, 17 shells and wrack. y: sway in metres. z: water level. w: 1 for the glass of lamps lit at dusk
@@ -536,15 +536,28 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>, lie: f32, joins
             c *= 1.0 - kept * hollow * 0.30;
         }
     }
-    // Light bent by the waves dances over whatever lies under shallow water.
-    let under = surface.kind.z + air.sky[0].w - p.y;
-    if under > 0.0 && under < 3.0 {
-        let t = globals.time;
-        let w = p.xz * 1.9 + vec2<f32>(noise2(p.xz * 0.9 + t * 0.21), noise2(p.xz * 0.9 - t * 0.17 + 9.0)) * 0.9;
-        let net = pow(1.0 - smoothstep(0.0, 0.42, walls2(w * 0.8 + t * 0.10)), 2.0) + pow(1.0 - smoothstep(0.0, 0.5, walls2(w * 1.1 - t * 0.13)), 2.0) * 0.5;
-        c *= 1.0 + net * 1.3 * smoothstep(0.0, 0.25, under) * (1.0 - smoothstep(1.0, 3.0, under));
-    }
     return Ground(c, rough, rocky, wet, relief, lean);
+}
+
+// What sea water leaves of the light: red goes first, then green, and blue last.
+// It is on its way twice, down from the surface and back up to the eye. That the
+// water hides what lies deep, and has a colour of its own, is ocean.wesl's work: this
+// only says which colours are left, so its blue and green are nearly clear.
+const TAKES: vec3<f32> = vec3<f32>(0.32, 0.06, 0.04); // of each metre; with 0.55 of the red, kelp just under the surface was as green as grass
+
+fn through_water(p: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
+    let level = surface.kind.z + air.sky[0].w;
+    let under = level - p.y;
+    if under <= 0.0 || surface.kind.y < 0.0 { return vec3<f32>(1.0); } // or it is a boat
+    let line = eye - p;
+    let far = max(length(line), 0.001);
+    // Under water the way to the eye is all water. From above, light bends at the
+    // surface: however flat you look, it comes up no flatter than 41 degrees.
+    let level_out = 1.0 - pow(clamp(line.y / far, 0.0, 1.0), 2.0);
+    let up = select(under / sqrt(1.0 - level_out / 1.777), far, eye.y < level);
+    // Weed keeps more of its red than it should: by the true sum golden kelp is green at noon.
+    let takes = select(TAKES, vec3<f32>(0.10, 0.05, 0.04), surface.kind.x >= 16.0);
+    return exp(-takes * (under * 1.15 + min(up, 30.0)));
 }
 
 // Layered rock, as at reference/cliff. Returns how deep in a gap this is, the
@@ -828,9 +841,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 let plant = surface.kind.x == 16.0;
                 let it = thing(p, in.color, in.uv, surface.kind.z + air.sky[1].w + 0.12, view.world_position.xyz, plant);
                 pbr.material.base_color = vec4<f32>(it.color, it.alpha);
-                pbr.material.perceptual_roughness = it.rough;
-                pbr.material.reflectance = vec3<f32>(0.4);
-                wet_shine = it.shine;
+                // Nothing glints under water: what is wet all round has no edge for light to
+                // spring back from. Left to shine, the fronds were hung with small cyan lamps.
+                let dry = 1.0 - smoothstep(-0.01, 0.03, surface.kind.z + air.sky[0].w - p.y);
+                pbr.material.reflectance = vec3<f32>(0.4 * dry);
+                pbr.material.perceptual_roughness = mix(0.95, it.rough, dry);
+                wet_shine = it.shine * dry;
                 lets_through = it.through;
                 // Straps turn as they sway: they face the way they do now.
                 let facet = facet_of(p, pbr.N);
@@ -953,7 +969,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let aged = clamp(0.30 + pbr.N.y * 0.35 + (luck2 - 0.5) * 0.5, 0.0, 0.9);
             c = mix(c, vec3<f32>(1.05, 1.0, 0.95) * (grey * 1.15 + 0.010), aged);
             // Whatever stands in the sea is dark and green below the tide mark.
-            let tide = 1.0 - smoothstep(0.38, 0.72, p.y - surface.kind.z + noise2(p.xz * 5.0) * 0.08);
+            let tide = select(1.0 - smoothstep(0.38, 0.72, p.y - surface.kind.z + noise2(p.xz * 5.0) * 0.08), 0.0, surface.kind.y < 0.0); // a boat rises with it
             c = mix(c, vec3<f32>(0.030, 0.038, 0.024) * (0.7 + luck * 0.6), tide * 0.8);
             wet_shine = tide * 0.4;
             pbr.material.base_color = vec4<f32>(c, 1.0);
@@ -1163,6 +1179,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * mix(vec3<f32>(2.3, 1.85, 1.45), vec3<f32>(1.25, 1.05, 0.88), smoothstep(0.05, 0.20, deep)), 1.0);
         }
         out.color = apply_pbr_lighting(pbr);
+        // So far that is the sun or moon alone, its shadows taken out, for no light
+        // here comes from all sides. The waves gather only that into a net.
+        let sunk = surface.kind.z + air.sky[0].w - p.y;
+        if sunk > 0.0 && sunk < 4.5 && surface.kind.y >= 0.0 { out.color = vec4<f32>(out.color.rgb * light_net(p.xz, sunk), out.color.a); }
         let metal = pbr.material.metallic;
         let shine = mix(0.16 * pbr.material.reflectance * pbr.material.reflectance, pbr.material.base_color.rgb, metal);
         out.color = vec4<f32>(out.color.rgb + lamp_light(p, pbr.N, pbr.V, pbr.material.base_color.rgb * (1.0 - metal), shine, max(pbr.material.perceptual_roughness, 0.12)), out.color.a);
@@ -1202,7 +1222,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let mirror = sky_at(reflect(-pbr.V, pbr.N) * vec3<f32>(1.0, sign(1.0), 1.0));
         if indoors < 0 { out.color = vec4<f32>(out.color.rgb + mirror * open * (graze * 0.10 + wet_shine * (0.05 + graze * 0.8)), out.color.a); }
     }
-    out.color = vec4<f32>(through_air(out.color.rgb, p, view.world_position.xyz), out.color.a);
+    out.color = vec4<f32>(through_air(out.color.rgb * through_water(p, view.world_position.xyz), p, view.world_position.xyz), out.color.a);
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     return out;
 }
