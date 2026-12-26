@@ -1,7 +1,7 @@
 //! Light in an area: moonlight, afterglow, lanterns, embers and the beacon.
 
 use bevy::camera::visibility::RenderLayers;
-use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, GlobalAmbientLight, NotShadowCaster};
+use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, Cascades, GlobalAmbientLight, NotShadowCaster, SimulationLightSystems};
 use bevy::camera::primitives::Aabb;
 use bevy::prelude::*;
 
@@ -66,7 +66,13 @@ impl Plugin for LightsPlugin {
         )
         .init_resource::<Turn>()
         .add_systems(OnEnter(AppState::Playing), gather_round)
-        .add_systems(Update, (flicker.in_set(Flickers), turn_beacon, ease_moon, turn_heaven.run_if(resource_exists::<Now>)));
+        .add_systems(Update, (flicker.in_set(Flickers), turn_beacon, ease_moon, wheel_heaven, turn_heaven.run_if(resource_exists::<Now>)))
+        .add_systems(
+            PostUpdate,
+            steady_shadows
+                .after(SimulationLightSystems::UpdateDirectionalLightCascades)
+                .before(SimulationLightSystems::UpdateLightFrusta),
+        );
     }
 }
 
@@ -216,7 +222,7 @@ fn moon_shadows(far: f32) -> CascadeShadowConfig {
 
 fn turn_heaven(
     now: Res<Now>,
-    mut heaven: Query<(&mut DirectionalLight, &mut Transform), With<Heaven>>,
+    mut heaven: Query<&mut DirectionalLight, With<Heaven>>,
     mut great: Query<(&mut SpotLight, &GreatLamp)>,
     mut beams: Query<&mut Visibility, With<GreatBeam>>,
     fresh: Query<(), Added<Heaven>>,
@@ -224,12 +230,9 @@ fn turn_heaven(
     if !now.is_changed() && fresh.is_empty() {
         return;
     }
-    for (mut light, mut at) in &mut heaven {
+    for mut light in &mut heaven {
         light.color = Color::linear_rgb(now.sky.light.x, now.sky.light.y, now.sky.light.z);
         light.illuminance = now.lux;
-        // Never flat along the ground, where shadows would run for ever.
-        let from = now.light.with_y(now.light.y.max(0.045)).normalize();
-        *at = Transform::from_translation(from * 70.0).looking_at(Vec3::ZERO, Vec3::Y);
     }
     for (mut lamp, full) in &mut great {
         lamp.intensity = full.0 * now.lamps[0];
@@ -237,6 +240,51 @@ fn turn_heaven(
     for mut beam in &mut beams {
         beam.set_if_neq(if now.lamps[0] > 0.5 { Visibility::Inherited } else { Visibility::Hidden });
     }
+}
+
+/// The sun and moons go round without a stop. In steps, however small, the edge
+/// of every shadow would be seen to hop.
+fn wheel_heaven(clock: Res<super::day::Clock>, mut heaven: Query<&mut Transform, With<Heaven>>) {
+    let way = super::day::light_from(clock.day, clock.hour);
+    // Never flat along the ground, where shadows would run for ever.
+    let from = way.with_y(way.y.max(0.045)).normalize();
+    for mut at in &mut heaven {
+        at.set_if_neq(Transform::from_translation(from * 70.0).looking_at(Vec3::ZERO, Vec3::Y));
+    }
+}
+
+/// How far ahead of the eye shadows lie stillest, in metres.
+const STILLEST: f32 = 8.0;
+
+/// A shadow map is a grid of squares some centimetres wide. Bevy pins it to the
+/// middle of the world, so as the sun goes round, the grid sweeps over whatever
+/// lies far from there and every edge flickers. Pin it to what is being looked at:
+/// `slid` adds up how far the grid has to slide for that. Walking adds nothing, so
+/// the shadows stay as steady under way as Bevy makes them.
+fn steady_shadows(
+    eye: Query<&GlobalTransform, With<PlayerCamera>>,
+    mut heaven: Query<(&GlobalTransform, &mut Cascades), (With<Heaven>, Without<PlayerCamera>)>,
+    mut before: Local<Option<Quat>>,
+    mut slid: Local<Vec2>,
+) {
+    let (Ok(eye), Ok((light, mut cascades))) = (eye.single(), heaven.single_mut()) else { return };
+    let turn = light.rotation();
+    let still = eye.translation() + eye.forward() * STILLEST;
+    if let Some(before) = before.replace(turn) {
+        *slid += grid_slides(before, turn, still);
+    }
+    for cascade in cascades.cascades.values_mut().flatten() {
+        let texel = cascade.texel_size;
+        // Kept to a fraction that adds up exactly.
+        let by = ((slid.rem_euclid(Vec2::splat(texel)) / texel * 64.0).floor() / 64.0 * texel).extend(0.0);
+        cascade.world_from_cascade.w_axis += (turn * by).extend(0.0);
+        cascade.clip_from_world.w_axis -= cascade.clip_from_cascade * by.extend(0.0);
+    }
+}
+
+/// How far a place moves over the shadow grid when the light turns.
+fn grid_slides(before: Quat, after: Quat, place: Vec3) -> Vec2 {
+    (after.inverse() * place - before.inverse() * place).truncate()
 }
 
 /// Without shadows the sun would shine through the roof, so in a house they stay.
@@ -272,6 +320,7 @@ fn flicker(
     time: Res<Time>,
     blaze: Res<super::Blaze>,
     ease: Res<Ease>,
+    now: Option<Res<Now>>,
     mut turn: ResMut<Turn>,
     eye: Query<&Transform, (With<PlayerCamera>, Without<Flicker>)>,
     mut lights: Query<(&mut PointLight, &mut Transform, &Flicker)>,
@@ -283,6 +332,7 @@ fn flicker(
         if !f.casts {
             continue;
         }
+        light.intensity *= now.as_ref().map_or(1.0, |n| n.lamps[f.lamp]);
         let near = eye.distance(f.home) < SHADOWS_WITHIN;
         turn.by_the_fire = near;
         // A slow computer has the ready-made shadows too, but they cannot
@@ -338,5 +388,27 @@ fn gather_round(
 fn turn_beacon(time: Res<Time>, mut beacons: Query<(&mut Transform, &LighthouseBeacon)>) {
     for (mut transform, beacon) in &mut beacons {
         transform.rotate_y(beacon.speed * time.delta_secs());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_grid_lies_still_where_you_look() {
+        let sun = |hour| Transform::from_translation(super::super::day::light_from(0, hour)).looking_at(Vec3::ZERO, Vec3::Y).rotation;
+        let here = Vec3::new(16.0, 8.0, 5.0);
+        // A minute of play, in steps of a frame.
+        let mut slid = Vec2::ZERO;
+        let hours: Vec<f32> = (0..3600).map(|i| 14.0 + i as f32 / 3600.0 * 0.5).collect();
+        for pair in hours.windows(2) {
+            slid += grid_slides(sun(pair[0]), sun(pair[1]), here);
+        }
+        let on_grid = |hour: f32, place: Vec3, slid: Vec2| (sun(hour).inverse() * place).truncate() - slid;
+        let (first, last) = (hours[0], hours[3599]);
+        assert!(on_grid(first, here, Vec2::ZERO).distance(on_grid(last, here, slid)) < 0.01);
+        // Bevy alone lets it sweep a metre and more.
+        assert!(on_grid(first, here, Vec2::ZERO).distance(on_grid(last, here, Vec2::ZERO)) > 1.0);
     }
 }

@@ -293,8 +293,8 @@ impl Now {
 
         // One of them lights the world at a time, and they change over when
         // neither throws a shadow worth the name.
-        let by_day = (6.0..18.8).contains(&hour);
-        let light = if by_day { sun } else { moon.way };
+        let by_day = BY_DAY.contains(&hour);
+        let light = light_from(day, hour);
         let shown = if by_day {
             between(hour, 6.75, 18.68, 0.5)
         } else {
@@ -313,7 +313,10 @@ impl Now {
         for (i, lamp) in lamps.iter_mut().enumerate() {
             let fire = i >= first && area.layout.lights.get(i - first).is_some_and(|l| l.is_fire());
             let round = if i < first { 0.0 } else { (i - first) as f32 * 0.03 };
-            *lamp = if fire { 1.0 } else { between(hour, 18.1 + round, 7.0 + round, 0.05) };
+            let indoors = i >= first && area.layout.lights.get(i - first).is_some_and(|l| area.room_at(l.pos.into()).is_some());
+            // By day the sun drowns the light of a fire, and the shadows it throws.
+            // Not in a room, where the sun does not come.
+            *lamp = if fire && indoors { 1.0 } else if fire { 0.08 + 0.92 * between(hour, 17.4, 7.4, 1.2) } else { between(hour, 18.1 + round, 7.0 + round, 0.05) };
         }
         let stars = between(hour, 17.9, 6.6, 2.4);
         let other = if by_day { luma } else { other };
@@ -409,6 +412,18 @@ fn run_clock(
         *told = t;
         ui.write(ToUi::Clock { hour: clock.hour, day: clock.day });
     }
+}
+
+/// When the sun, not a moon, lights the world.
+const BY_DAY: std::ops::Range<f32> = 6.0..18.8;
+
+/// Where the light comes from: the sun, or the brighter moon.
+pub fn light_from(day: i32, hour: f32) -> Vec3 {
+    if BY_DAY.contains(&hour) {
+        return moons::sun(hour);
+    }
+    let (luma, vesper) = moons::at(moons::since(day, hour));
+    if luma.gives() >= vesper.gives() * VESPER { luma.way } else { vesper.way }
 }
 
 /// Real seconds in which every surface hears the new hour once, on the usual day.
