@@ -34,8 +34,9 @@ const PIECES: usize = 4;
 const NEAR: f32 = 46.0;
 /// Borders shape the ground this far to either side.
 const REACH: f32 = 0.60;
-/// Stones are gathered into patches this wide.
-const PATCH: f32 = 10.0;
+/// Stones are gathered into patches this wide. In the browser every piece that
+/// is drawn costs more than the points in it.
+const PATCH: f32 = 20.0;
 
 /// The ground, once its edges have been given shape. Grass grows on it then.
 #[derive(Component)]
