@@ -236,12 +236,25 @@ fn window_shafts(eye: vec3<f32>, dir: vec3<f32>, reach: f32) -> vec3<f32> {
 // How far the eye is under the sea, waves and all; below zero above it. `wet_eye` in
 // src/world/water.rs hides it in a number of the camera's that sharpens textures, far too small to
 // be seen there. So all surfaces learn of it in the same frame; what `Air` holds they learn in turns.
-fn eye_under() -> f32 { return view.mip_bias * 10000.0; }
+//
+// With the eye right at the surface part of the picture looks out above it and part below, so
+// it is asked for the place on the glass, 10 cm ahead (`near` in camera.rs), that a thing at `at`
+// is seen through. Small waves lap at the glass, always over the straight edge where the
+// sea is cut off there: up from it if that is below the eye, down from it if above.
+fn eye_under(at: vec3<f32>) -> f32 {
+    let deep = view.mip_bias * 10000.0;
+    if abs(deep) > 0.25 { return deep; }
+    let line = at - view.world_position.xyz;
+    let glass = line * (0.1 / max(-dot(line, view.world_from_view[2].xyz), 0.001));
+    let across = dot(glass, view.world_from_view[0].xyz);
+    let lap = 0.0045 * sin(across * 47.0 + globals.time * 2.3) + 0.0025 * sin(across * 113.0 - globals.time * 3.7) + 0.007 * clamp(-glass.y * 100.0, -1.0, 1.0);
+    return deep - glass.y + lap;
+}
 
 // How much of a flame or a glow above the sea reaches an eye under it: only what stands in the
 // window overhead. They are drawn after the surface, which cannot hide them.
 fn over_the_sea(at: vec3<f32>, eye: vec3<f32>) -> f32 {
-    let deep = eye_under();
+    let deep = eye_under(at);
     let line = at - eye;
     if deep <= 0.0 || line.y < deep { return 1.0; }
     return smoothstep(0.64, 0.72, line.y / max(length(line), 0.001));
@@ -289,7 +302,7 @@ fn through_sea(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>, deep: f32) -> ve
 
 // What the air does to a surface seen through it; or the sea, if the eye is in it.
 fn through_air(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
-    let deep = eye_under();
+    let deep = eye_under(at);
     if deep > 0.0 { return through_sea(color, at, eye, deep); }
     let line = at - eye;
     let dist = max(length(line), 0.001);

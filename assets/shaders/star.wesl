@@ -6,6 +6,7 @@ import bevy_pbr::render::forward_io::{Vertex, VertexOutput, decompress_vertex};
 import bevy_pbr::render::mesh_functions;
 import bevy_pbr::render::view_transformations::position_world_to_clip;
 import bevy_pbr::render::mesh_view_bindings::{globals, view};
+import super::air::eye_under;
 import super::cloud::{on_the_sheet, sharp_at, thickness, hides};
 
 struct Star {
@@ -58,8 +59,7 @@ fn vertex(raw: Vertex) -> VertexOutput {
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let dir = normalize(in.world_position.xyz - view.world_position.xyz);
-    // The second: the eye is under water, `eye_under` in air.wesl.
-    if dir.y <= 0.0 || view.mip_bias > 0.0 { discard; }
+    if dir.y <= 0.0 || eye_under(in.world_position.xyz) > 0.0 { discard; }
     // Fades to nothing exactly at the edge of the card.
     let r = dot(in.uv, in.uv);
     let spot = exp(-3.4 * r) * smoothstep(1.0, 0.6, r);

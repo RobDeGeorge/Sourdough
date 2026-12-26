@@ -554,7 +554,7 @@ fn through_water(p: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
     // Under water the way to the eye is all water. From above, light bends at the
     // surface: however flat you look, it comes up no flatter than 41 degrees.
     let level_out = 1.0 - pow(clamp(line.y / far, 0.0, 1.0), 2.0);
-    let up = select(under / sqrt(1.0 - level_out / 1.777), far, eye_under() > 0.0);
+    let up = select(under / sqrt(1.0 - level_out / 1.777), far, eye_under(p) > 0.0);
     // Weed keeps more of its red than it should: by the true sum golden kelp is green at noon.
     let takes = select(TAKES, vec3<f32>(0.10, 0.05, 0.04), surface.kind.x >= 16.0);
     return exp(-takes * (under * 1.15 + min(up, 30.0)));

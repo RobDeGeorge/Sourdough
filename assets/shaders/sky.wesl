@@ -140,7 +140,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let eye = view.world_position.xyz;
     let dir = normalize(in.world_position.xyz - eye);
     // Under water the sky is only behind the surface; all round is more water.
-    let deep = eye_under();
+    let deep = eye_under(in.world_position.xyz);
     if deep > 0.0 && dir.y < 0.12 { return vec4<f32>(through_sea(open_water(dir, deep), in.world_position.xyz, eye, deep), 1.0); }
     var c = sky_at(dir);
     let pixel = length(fwidth(dir)) * 0.7;
