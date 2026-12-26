@@ -23,7 +23,7 @@ async function round(base, pictures) {
   const profile = mkdtempSync(join(tmpdir(), 'mt-tour-'));
   const port = 9500 + Math.floor(Math.random() * 400);
   const browser = spawn('chromium', ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
-    '--window-size=1280,720', '--use-angle=vulkan', '--ignore-gpu-blocklist', '--disable-gpu-vsync', '--disable-frame-rate-limit',
+    '--window-size=1280,720', '--use-angle=vulkan', '--ignore-gpu-blocklist', ...(process.env.FLAGS?.split(' ') ?? []), '--disable-gpu-vsync', '--disable-frame-rate-limit',
     'about:blank'], { stdio: 'ignore' });
   try {
     let page;
@@ -49,6 +49,10 @@ async function round(base, pictures) {
     const run = async (expression) => (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }))?.result?.value;
     const say = (o) => run(`import('./mindtide.js').then((g) => g.mindtide_send(${JSON.stringify(JSON.stringify(o))}))`);
     await send('Page.enable'); await send('Runtime.enable'); await send('Log.enable');
+    // CARD: what the graphics card's name must contain, so that software drawing is never timed.
+    const card = await run(`(() => { const g = document.createElement('canvas').getContext('webgl2'); const e = g?.getExtension('WEBGL_debug_renderer_info'); return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : 'no WebGL2'; })()`);
+    if (!String(card).includes(process.env.CARD ?? 'NVIDIA')) throw new Error(`wrong graphics card: ${card}`);
+    console.log('card:', card);
     await send('Page.navigate', { url: `${base}?area=twinmoon_cove&hour=17&sharp=1&ease=0` });
     const began = Date.now();
     while ((await run(`document.getElementById('loader')?.dataset.hidden`)) !== '1') {
