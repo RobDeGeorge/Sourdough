@@ -13,7 +13,8 @@ use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use serde::Deserialize;
 
-use super::origin::Origin;
+use super::origin::{Origin, frame};
+use super::strewn::Spot;
 use super::painted::{Kind, LandPaint, Painted, PaintedLight};
 use super::edges::Shaped;
 use super::grass::{GrassPaint, Grown, Piece, grow_on};
@@ -41,10 +42,10 @@ const POINT: usize = 10;
 #[derive(Asset, TypePath, Debug, Clone, Deserialize)]
 pub struct Plan {
     /// Metres across the whole land, and one tile of it.
-    size: i32,
+    pub(super) size: i32,
     tile: i32,
     /// Steps to a side of a patch; points to a side of a tile.
-    patch: usize,
+    pub(super) patch: usize,
     points: usize,
     low: f32,
     high: f32,
@@ -74,14 +75,14 @@ impl AssetLoader for RawLoader {
 
 /// One square of land: how wide, and which, counted from the middle.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-struct Square {
-    wide: i32,
-    x: i32,
-    y: i32,
+pub(super) struct Square {
+    pub(super) wide: i32,
+    pub(super) x: i32,
+    pub(super) y: i32,
 }
 
 impl Square {
-    fn quarters(self) -> [Square; 4] {
+    pub(super) fn quarters(self) -> [Square; 4] {
         let wide = self.wide / 2;
         [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(i, j)| Square { wide, x: self.x * 2 + i, y: self.y * 2 + j })
     }
@@ -92,7 +93,7 @@ impl Square {
     }
 
     /// Its corner with the least x and the least z, in whole metres of the world.
-    fn least(self) -> IVec2 {
+    pub(super) fn least(self) -> IVec2 {
         let c = self.corner();
         IVec2::new(c.x, -c.y - self.wide)
     }
@@ -104,14 +105,20 @@ impl Square {
     }
 
     /// Metres along the ground to its nearest edge.
-    fn away(self, from: Vec3, origin: Origin) -> f32 {
+    pub(super) fn away(self, from: Vec3, origin: Origin) -> f32 {
         let gap = (from.xz() - self.middle(origin).xz()).abs() - self.wide as f32 * 0.5;
         gap.max(Vec2::ZERO).length()
     }
 
-    fn overlaps(self, other: Square) -> bool {
+    pub(super) fn overlaps(self, other: Square) -> bool {
         let (a, b) = (self.corner(), other.corner());
         a.x < b.x + other.wide && b.x < a.x + self.wide && a.y < b.y + other.wide && b.y < a.y + self.wide
+    }
+
+    /// The larger square that this one is part of.
+    pub(super) fn under(self, wide: i32) -> Square {
+        let c = self.corner().div_euclid(IVec2::splat(wide));
+        Square { wide, x: c.x, y: c.y }
     }
 
     fn holding(at: Vec3, wide: i32, origin: Origin) -> Square {
@@ -121,7 +128,7 @@ impl Square {
 }
 
 /// Points of one square, read out of a file.
-struct Points<'a> {
+pub(super) struct Points<'a> {
     raw: &'a [u8],
     /// Points in a row of the file, and in all of it.
     row: usize,
@@ -150,6 +157,24 @@ impl Points<'_> {
         Vec3::new(x, (1.0 - x * x - y * y).max(0.0).sqrt(), -y)
     }
 
+    /// The ground at a spot so many metres from the corner with the least x and
+    /// z of a square this wide, between the points it lies among.
+    pub(super) fn spot(&self, at: Vec2, wide: f32, steps: usize) -> Spot {
+        let most = steps as f32;
+        let p = (Vec2::new(at.x, wide - at.y) / wide * most).clamp(Vec2::ZERO, Vec2::splat(most));
+        let first = p.min(Vec2::splat(most - 1.0)).floor();
+        let (i, j, t) = (first.x as usize, first.y as usize, p - first);
+        let mut spot = Spot { high: 0.0, up: Vec3::ZERO, cover: [0.0; 3] };
+        for (i, j, much) in [(i, j, (1.0 - t.x) * (1.0 - t.y)), (i + 1, j, t.x * (1.0 - t.y)), (i, j + 1, (1.0 - t.x) * t.y), (i + 1, j + 1, t.x * t.y)] {
+            spot.high += self.height(i, j) * much;
+            spot.up += self.up(i, j) * much;
+            let cover = self.cover(i, j);
+            (0..3).for_each(|k| spot.cover[k] += cover[k] * much);
+        }
+        spot.up = spot.up.normalize_or(Vec3::Y);
+        spot
+    }
+
     fn cover(&self, i: usize, j: usize) -> [f32; 4] {
         let at = self.all * 6 + self.index(i, j) * 4;
         [0, 1, 2, 3].map(|k| self.raw[at + k] as f32 / 255.0)
@@ -157,8 +182,8 @@ impl Points<'_> {
 }
 
 #[derive(Resource)]
-struct Land {
-    plan: Handle<Plan>,
+pub(super) struct Land {
+    pub(super) plan: Handle<Plan>,
     far: Handle<Raw>,
     tiles: HashMap<IVec2, Handle<Raw>>,
     folder: String,
@@ -202,7 +227,7 @@ impl Land {
     }
 
     /// The points of a square, if the file they are in has come.
-    fn points<'a>(&self, plan: &Plan, raws: &'a Assets<Raw>, s: Square) -> Option<Points<'a>> {
+    pub(super) fn points<'a>(&self, plan: &Plan, raws: &'a Assets<Raw>, s: Square) -> Option<Points<'a>> {
         let (low, span) = (plan.low, plan.high - plan.low);
         if s.wide > plan.tile {
             let side = plan.patch + 1;
@@ -287,18 +312,8 @@ fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea
     });
 }
 
-/// Plants, waves and whatever else has a pattern take their place from numbers
-/// that begin again every so many metres: small enough to be exact, and the
-/// same whenever and from wherever anybody comes.
-const AGAIN: i32 = 4096;
-
-/// A place in the world, in the numbers patterns are made with.
-fn frame(world: IVec2) -> Vec2 {
-    world.rem_euclid(IVec2::splat(AGAIN)).as_vec2()
-}
-
 /// The player's place, or where they are about to be.
-fn eye(area: &CurrentArea, player: &Query<&Motion>) -> Vec3 {
+pub(super) fn eye(area: &CurrentArea, player: &Query<&Motion>) -> Vec3 {
     player.iter().next().map_or(area.spawn.pos.into(), |m| m.pos)
 }
 
@@ -454,7 +469,7 @@ fn set_down(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>,
     }
 }
 
-fn fall_behind(origin: Res<Origin>, land: Res<Land>, area: Res<CurrentArea>, player: Query<&Motion>, raws: Res<Assets<Raw>>, mut behind: ResMut<Behind>) {
+pub(super) fn fall_behind(origin: Res<Origin>, land: Res<Land>, area: Res<CurrentArea>, player: Query<&Motion>, raws: Res<Assets<Raw>>, mut behind: ResMut<Behind>) {
     let at = eye(&area, &player);
     let near = |s: &Square| s.away(at, *origin) < 100.0;
     behind.0 = land.wanted.iter().any(|s| near(s) && !land.drawn.contains_key(s))
@@ -655,6 +670,7 @@ fn ground(points: &Points, steps: usize, wide: f32) -> Mesh {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::origin::AGAIN;
 
     const STEPS: usize = 4;
 

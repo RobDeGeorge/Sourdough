@@ -30,6 +30,9 @@ pub struct Rule {
     pub least_steep: f32,
     /// How large, from and to, against the model.
     pub size: [f32; 2],
+    /// How deep it sits in the ground, for one of size 1.
+    #[serde(default)]
+    pub sunk: f32,
     /// Groves with open land between, so many metres across; 0 is evenly.
     #[serde(default)]
     pub groves: f32,
@@ -139,7 +142,7 @@ mod tests {
     use super::*;
 
     fn pines() -> Rule {
-        Rule { kind: "pine".into(), apart: 4.5, share: 1.0, on: [0.0, 1.0, 0.0], high: [2.0, 60.0], steep: 0.6, least_steep: 0.0, size: [0.75, 1.3], groves: 0.0 }
+        Rule { kind: "pine".into(), apart: 4.5, share: 1.0, on: [0.0, 1.0, 0.0], high: [2.0, 60.0], steep: 0.6, least_steep: 0.0, size: [0.75, 1.3], sunk: 0.0, groves: 0.0 }
     }
 
     fn meadow(_: Vec2) -> Spot {

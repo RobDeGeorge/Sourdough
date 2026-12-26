@@ -13,6 +13,7 @@ mod fire;
 mod footprints;
 mod geometry;
 mod grass;
+mod grove;
 mod herbs;
 mod hearing;
 mod indoors;
@@ -67,7 +68,7 @@ impl Plugin for WorldPlugin {
         ));
         app.add_plugins((edges::EdgesPlugin, birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin, tune::TunePlugin, sea_life::SeaLifePlugin));
         // Land too large to load whole.
-        app.add_plugins((tiles::TilesPlugin, origin::OriginPlugin, survey::SurveyPlugin));
+        app.add_plugins((tiles::TilesPlugin, grove::GrovePlugin, origin::OriginPlugin, survey::SurveyPlugin));
     }
 }
 

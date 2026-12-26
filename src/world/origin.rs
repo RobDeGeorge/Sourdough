@@ -22,7 +22,25 @@ const FAR: f32 = 400.0;
 #[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Origin(pub IVec2);
 
+/// Plants, waves and whatever else has a pattern take their place from numbers
+/// that begin again every so many metres: small enough to be exact, and the
+/// same whenever and from wherever anybody comes. Round the middle of the world
+/// they are the world's own.
+pub const AGAIN: i32 = 4096;
+
+/// A place in the world, in the numbers patterns are made with.
+pub fn frame(world: IVec2) -> Vec2 {
+    let half = IVec2::splat(AGAIN / 2);
+    ((world + half).rem_euclid(half * 2) - half).as_vec2()
+}
+
 impl Origin {
+    /// What to add to a place that is here, for the numbers of patterns:
+    /// `origin` in air.wesl, and the sums that must agree with the shaders.
+    pub fn patterns(self) -> Vec2 {
+        frame(self.0)
+    }
+
     /// From a place in the world, in whole metres, to here.
     pub fn here(self, world: IVec2) -> Vec2 {
         (world - self.0).as_vec2()
@@ -98,6 +116,14 @@ mod tests {
             let left = at - Origin::due(at).as_vec2();
             assert!(left.abs().max_element() <= STEP as f32 / 2.0, "{at} leaves {left}");
         }
+    }
+
+    #[test]
+    fn patterns_are_the_worlds_own_near_the_middle() {
+        assert_eq!(frame(IVec2::new(-512, 1024)), Vec2::new(-512.0, 1024.0));
+        // What is drawn here, and what is baked for its square, get the same.
+        let (origin, square) = (Origin(IVec2::new(10_240, -9_728)), IVec2::new(10_368, -9_984));
+        assert_eq!(origin.here(square) + origin.patterns(), frame(square));
     }
 
     #[test]

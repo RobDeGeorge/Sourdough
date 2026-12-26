@@ -10,6 +10,7 @@ use bevy::prelude::*;
 
 use super::air::{Air, MAX_LAMPS};
 use super::moons::{self, Moon};
+use super::origin::Origin;
 use super::painted::Painted;
 use super::sky::SkyMaterial;
 use super::water::OceanMaterial;
@@ -438,17 +439,20 @@ fn paint_the_air(
     clock: Res<Clock>,
     area: Res<CurrentArea>,
     state: Res<State<AppState>>,
+    origin: Res<Origin>,
     mut painted: ResMut<Assets<Painted>>,
     mut seas: ResMut<Assets<OceanMaterial>>,
     mut skies: ResMut<Assets<SkyMaterial>>,
     mut waiting: Local<Vec<AssetId<Painted>>>,
     mut owed: Local<f32>,
 ) {
-    let all = (now.is_changed() && now.rush) || state.is_changed();
+    // When everything moves over, patterns must stay on it in the same frame.
+    let all = (now.is_changed() && now.rush) || state.is_changed() || origin.is_changed();
     if !now.is_changed() && !all && waiting.is_empty() {
         return;
     }
-    let fresh = Air::at(&area, &now);
+    let mut fresh = Air::at(&area, &now);
+    fresh.origin = Vec4::new(origin.patterns().x, 0.0, origin.patterns().y, 0.0);
     if now.is_changed() || all {
         for (_, sea) in seas.iter_mut() {
             sea.air.turn_to(&fresh);
