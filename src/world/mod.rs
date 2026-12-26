@@ -1,6 +1,7 @@
 //! Everything in an area that is not the player.
 
 mod air;
+mod airspace;
 mod beam;
 mod boat;
 mod burning;
