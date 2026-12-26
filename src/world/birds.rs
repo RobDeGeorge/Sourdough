@@ -290,6 +290,7 @@ fn survey(
     if flock.gulls.is_empty() {
         return;
     }
+    let began = bevy::platform::time::Instant::now();
     let over = flock.over.with_y(0.0);
     let mut room = Airspace::new(over + Vec3::new(-70.0, -4.0, -70.0), over + Vec3::new(70.0, 52.0, 70.0));
     for (mesh, at, parent) in &drawn {
@@ -309,6 +310,7 @@ fn survey(
         }
     }
     flock.room = room;
+    info!("gulls looked round in {} ms", began.elapsed().as_millis());
 }
 
 /// Twelve ways round, the one against the wind first.

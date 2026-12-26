@@ -218,7 +218,7 @@ try {
   const again = await seen('hud');
   check('a mark brings you back', Math.hypot(again.pos[0] - west.pos[0], again.pos[2] - west.pos[2]) < 0.3);
   await type('unmark my spot');
-  check('the compass shows', await run(`document.getElementById('place').style.display !== 'none' && /^W .*x .*z .*height/.test(document.getElementById('place-numbers').textContent)`), await run(`document.getElementById('place-numbers').textContent`));
+  check('the compass shows', await run(`document.getElementById('place').style.display !== 'none' && /^W .*x .*z .*height/s.test(document.getElementById('place').textContent.trim())`), await run(`document.getElementById('place').textContent`));
   await type('time noon');
   await type('tp beach');
   await sleep(4000);

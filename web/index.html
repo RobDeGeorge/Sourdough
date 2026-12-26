@@ -63,7 +63,7 @@
     .terminal .step { color: var(--muted); }
     body.console-open #said { display: none; }
     #offer {
-      position: fixed; right: 24px; top: 20px; max-width: min(420px, calc(50vw - 160px)); /* clear of the compass */ z-index: 26; display: none; pointer-events: none;
+      position: fixed; right: 24px; top: 104px; max-width: min(420px, calc(100vw - 48px)); /* below the compass */ z-index: 26; display: none; pointer-events: none;
       font: 12px/1.5 var(--mono); color: var(--pearl); background: rgba(11, 10, 12, 0.72); border: 1px solid var(--border); padding: 6px 10px;
     }
     #hands-hint b { color: var(--gold); }
@@ -234,12 +234,20 @@
     /* Console (T) */
     /* Where you are: x runs north, z runs east, as in every file of the game. */
     #place {
-      position: fixed; left: 50%; top: 16px; transform: translateX(-50%); z-index: 16; width: 252px; text-align: center;
-      font: 12px/1.6 var(--mono); color: var(--pearl); pointer-events: none;
-      text-shadow: 0 0 3px #000, 0 1px 2px #000;
+      position: fixed; left: 50%; top: 16px; transform: translateX(-50%); z-index: 16; width: min(1200px, 72vw); text-align: center;
+      font: 16px/1.5 var(--mono); color: var(--pearl); pointer-events: none;
+      text-shadow: 0 0 4px #000, 0 1px 2px #000, 0 0 10px rgba(0, 0, 0, 0.6);
     }
-    #place canvas { display: block; width: 252px; height: 30px; }
-    #place b { color: var(--gold); font-weight: normal; }
+    /* Darker behind the letters, and gone towards both ends. */
+    #place-band {
+      height: 48px; overflow: hidden; background: rgba(8, 8, 12, 0.34);
+      -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+      mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+    }
+    #place canvas { display: block; will-change: transform; }
+    #place::before { content: ''; position: absolute; left: 50%; top: -5px; margin-left: -7px; border: 7px solid transparent; border-top: 9px solid var(--gold); z-index: 1; }
+    #place-point { color: var(--gold); display: inline-block; min-width: 8ch; font-weight: 600; }
+    #place-numbers { white-space: pre; }
     .terminal {
       position: fixed; left: 24px; bottom: 24px; z-index: 44;
       width: min(680px, calc(100vw - 48px)); max-height: 46vh;
@@ -277,7 +285,7 @@
 
     /* Subtle toast notification */
     #toast {
-      position: fixed; top: 84px; left: 50%; transform: translateX(-50%); /* under the compass */
+      position: fixed; top: 104px; left: 50%; transform: translateX(-50%); /* under the compass */
       background: var(--panel); border: 1px solid var(--gold);
       color: var(--pearl); border-radius: 0; padding: 10px 16px;
       font-size: 13px; z-index: 55; display: none; align-items: center; gap: 10px;
@@ -292,8 +300,8 @@
   <div id="crosshair"></div>
 
   <div id="place" style="display:none">
-    <canvas width="504" height="60"></canvas>
-    <div id="place-numbers"></div>
+    <div id="place-band"><canvas></canvas></div>
+    <span id="place-point"></span><span id="place-numbers"></span>
   </div>
 
   <div id="interact-prompt">
@@ -626,6 +634,7 @@
       ready: (e) => { tellEase(); enterArea(e); },
       failed: (e) => showFailure(e.message),
       hud: (e) => { lastHud = e; updateHud(e); },
+      facing: (e) => place.face(e.turn),
       answer: (e) => terminal.say(e.text, e.ok ? '' : 'wrong'),
       hands: (e) => { held.hands = e.state; showHands(); },
       boat: (e) => { held.boat = e.state; showHands(); },

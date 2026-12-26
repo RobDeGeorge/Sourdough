@@ -17,51 +17,66 @@ export const lookTo = (turn) => [12 * Math.cos(turn * Math.PI / 180), 0, 12 * Ma
 const tidy = (v) => (Math.abs(v) < 0.05 ? 0 : v).toFixed(1);
 export const whereabouts = (hud) => `x ${tidy(hud.pos[0])}  z ${tidy(hud.pos[2])}  height ${tidy(hud.feet)}`;
 
-export function makePlace(box) {
-  const canvas = box.querySelector('canvas');
-  const numbers = box.querySelector('#place-numbers');
-  const g = canvas.getContext('2d');
-  let shown = false, last = null, drawn = '';
+// How much of the horizon shows at once, in degrees.
+const SEEN = 130;
 
-  function draw() {
-    if (!shown || !last) return;
-    const turn = heading(last);
-    const text = `${compass(turn).padEnd(8)}${whereabouts(last)}`;
-    const now = `${turn.toFixed(1)}${text}`;
-    if (now === drawn) return; // standing still costs nothing
-    drawn = now;
-    numbers.textContent = text;
-    // A strip of the horizon, 120 degrees of it.
-    const { width, height } = canvas;
-    g.clearRect(0, 0, width, height);
+export function makePlace(box) {
+  const strip = box.querySelector('canvas');
+  const numbers = box.querySelector('#place-numbers');
+  const point = box.querySelector('#place-point');
+  const band = strip.parentElement;
+  let shown = false, turn = 0, wide = 0, told = '';
+
+  // The whole way round is drawn once, and half as much again on both sides of
+  // it. From then on it only slides, which the browser does without drawing.
+  function paint() {
+    wide = band.clientWidth;
+    if (!wide) return;
+    const length = (360 + 2 * SEEN) / SEEN * wide, tall = band.clientHeight;
+    const fine = Math.min(window.devicePixelRatio || 1, 8000 / length);
+    strip.width = Math.round(length * fine);
+    strip.height = Math.round(tall * fine);
+    strip.style.width = `${length}px`;
+    strip.style.height = `${tall}px`;
+    const g = strip.getContext('2d');
+    g.scale(fine, fine);
     g.textAlign = 'center';
     g.shadowColor = '#000';
-    g.shadowBlur = 5;
-    g.lineWidth = 2;
-    for (let mark = Math.ceil((turn - 60) / 15) * 15; mark <= turn + 60; mark += 15) {
-      const x = width / 2 + (mark - turn) / 120 * width;
+    g.shadowBlur = 4 * fine;
+    for (let mark = -SEEN; mark <= 360 + SEEN; mark += 5) {
       const at = (mark + 360) % 360;
-      g.globalAlpha = Math.max(0, 1 - ((mark - turn) / 60) ** 4);
-      const point = at % 45 === 0;
-      g.strokeStyle = g.fillStyle = at % 90 === 0 ? '#ffcd75' : '#eceaf6';
-      g.beginPath();
-      g.moveTo(x, height);
-      g.lineTo(x, height - (point ? 16 : 8));
-      g.stroke();
-      if (point) {
-        g.font = `${at % 90 === 0 ? 26 : 20}px ui-monospace, Menlo, Consolas, monospace`;
-        g.fillText(LETTERS[at / 45], x, height - 24);
+      const x = (mark + SEEN) / SEEN * wide;
+      const main = at % 90 === 0, letter = at % 45 === 0;
+      g.fillStyle = main ? '#ffcd75' : '#f4f2fb';
+      const high = letter ? 14 : at % 15 === 0 ? 10 : 5;
+      g.fillRect(x - 1, tall - high, 2, high);
+      if (letter) {
+        g.font = `600 ${main ? 27 : 21}px ui-monospace, Menlo, Consolas, monospace`;
+        g.fillText(LETTERS[at / 45], x, tall - 21);
+      } else if (at % 15 === 0 && wide > 600) {
+        g.font = '15px ui-monospace, Menlo, Consolas, monospace';
+        g.fillText(at, x, tall - 21);
       }
     }
-    g.globalAlpha = 1;
-    g.fillStyle = '#ffcd75';
-    g.beginPath();
-    g.moveTo(width / 2 - 7, 0); g.lineTo(width / 2 + 7, 0); g.lineTo(width / 2, 10);
-    g.fill();
+    slide();
   }
 
+  function slide() {
+    if (!shown || !wide) return;
+    strip.style.transform = `translate3d(${(wide / 2 - (turn + SEEN) / SEEN * wide).toFixed(2)}px, 0, 0)`;
+    const now = compass(turn);
+    if (now !== point.textContent) point.textContent = now;
+  }
+
+  new ResizeObserver(() => { if (shown && band.clientWidth !== wide) paint(); }).observe(band);
+
   return {
-    show(on) { shown = on; drawn = ''; box.style.display = on ? 'block' : 'none'; draw(); },
-    turnTo(hud) { last = hud; draw(); },
+    show(on) { shown = on; box.style.display = on ? 'block' : 'none'; if (on) paint(); },
+    /** Every frame that the view turns. */
+    face(degrees) { turn = degrees; slide(); },
+    turnTo(hud) {
+      const text = whereabouts(hud);
+      if (text !== told) numbers.textContent = told = text;
+    },
   };
 }
