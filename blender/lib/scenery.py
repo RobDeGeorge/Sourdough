@@ -255,8 +255,8 @@ def _roots(name, bm, paint, uv, trunk, stout):
             u = k / 9
             way += rng.gauss(0, 0.30)
             p = p + Vector((math.cos(way), math.sin(way), 0)) * reach / 9 * (0.45 + 1.1 * min(1.0, u * 2.5))
-            hump = 0.045 * math.sin(u * 11 + i * 2.1) * (1 - u)
-            points.append(Vector((p.x, p.y, points[0].z * (1 - u) ** 5 - thick * 0.25 - 0.15 * u ** 3 + hump)))
+            hump = 0.030 * math.sin(u * 11 + i * 2.1) * (1 - u)
+            points.append(Vector((p.x, p.y, points[0].z * (1 - u) ** 5 - thick * 0.25 - 0.42 * u ** 1.7 * (0.6 + stout * 2) + hump)))
             radii.append(thick * (1 - 0.80 * u) * rng.uniform(0.86, 1.12))
         _limb(bm, paint, uv, points, radii, 6, lambda p: 0.0)
 
