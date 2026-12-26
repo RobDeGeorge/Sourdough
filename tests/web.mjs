@@ -297,6 +297,26 @@ try {
   await sleep(200);
   check('and brings it back', await compassShown());
 
+  // Esc: the menu and back, though the browser keeps the mouse for a while.
+  const shown = (id) => run(`getComputedStyle(document.getElementById('${id}')).display !== 'none'`);
+  await run(`document.exitPointerLock()`);
+  await sleep(500);
+  check('losing the mouse opens the menu', await shown('pause-overlay'));
+  await run(`{ const c = document.getElementById('mindtide-canvas'); c.requestPointerLock = () => Promise.reject(new Error('too soon')); }`);
+  await key('Escape', 60);
+  await sleep(500);
+  check('Esc goes back to the game and nothing else comes up', !(await shown('pause-overlay')) && !(await shown('enter-overlay')));
+  await key('Escape', 60);
+  await sleep(200);
+  check('and again is the menu', await shown('pause-overlay'));
+  await key('Escape', 60);
+  await run(`{ delete document.getElementById('mindtide-canvas').requestPointerLock; }`);
+  await key('KeyW', 300);
+  await sleep(500);
+  check('walking takes the mouse again', await run(`document.pointerLockElement?.id === 'mindtide-canvas'`) && !(await shown('pause-overlay')));
+  const mid = await run(`(() => { const p = document.getElementById('place').getBoundingClientRect(); return (p.left + p.right - innerWidth) / 2; })()`);
+  check('the compass is in the middle', Math.abs(mid) < 1, `${mid}`);
+
   // Talking to Claude: the passcode, a word, an answer on screen, a setting, a version.
   {
   const { writeFileSync, appendFileSync, readdirSync, readFileSync: slurp } = await import('node:fs');

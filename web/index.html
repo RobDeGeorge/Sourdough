@@ -63,7 +63,7 @@
     .terminal .step { color: var(--muted); }
     body.console-open #said { display: none; }
     #offer {
-      position: fixed; right: 24px; top: 20px; max-width: min(420px, 60vw); z-index: 26; display: none; pointer-events: none;
+      position: fixed; right: 24px; top: 20px; max-width: min(420px, calc(50vw - 160px)); /* clear of the compass */ z-index: 26; display: none; pointer-events: none;
       font: 12px/1.5 var(--mono); color: var(--pearl); background: rgba(11, 10, 12, 0.72); border: 1px solid var(--border); padding: 6px 10px;
     }
     #hands-hint b { color: var(--gold); }
@@ -234,7 +234,7 @@
     /* Console (T) */
     /* Where you are: x runs north, z runs east, as in every file of the game. */
     #place {
-      position: fixed; left: 24px; top: 24px; z-index: 16; width: 252px;
+      position: fixed; left: 50%; top: 16px; transform: translateX(-50%); z-index: 16; width: 252px; text-align: center;
       font: 12px/1.6 var(--mono); color: var(--pearl); pointer-events: none;
       text-shadow: 0 0 3px #000, 0 1px 2px #000;
     }
@@ -277,7 +277,7 @@
 
     /* Subtle toast notification */
     #toast {
-      position: fixed; top: 24px; left: 50%; transform: translateX(-50%);
+      position: fixed; top: 84px; left: 50%; transform: translateX(-50%); /* under the compass */
       background: var(--panel); border: 1px solid var(--gold);
       color: var(--pearl); border-radius: 0; padding: 10px 16px;
       font-size: 13px; z-index: 55; display: none; align-items: center; gap: 10px;
@@ -877,8 +877,8 @@
       }
     }
 
-    // A browser may refuse the mouse, most often for a second or so after Esc.
-    // Then offer the click again rather than leaving the player unable to look.
+    // A browser refuses the mouse for a second or so after Esc, and until a click or
+    // another key. Say nothing: the next click or step takes it (below).
     async function lockPointer() {
       sound.start(); // browsers allow sound only after a click
       enterOverlay.style.display = 'none';
@@ -894,8 +894,6 @@
           });
       } catch (err) {
         console.info(`mouse not captured: ${err.message}`);
-        enterOverlay.style.display = 'flex';
-        syncModalFlag();
       }
     }
 
@@ -943,8 +941,21 @@
     });
 
     // Browser Pointer Lock exit (pressing Esc while locked) automatically opens Pause Menu!
+    let asking = false;
+    document.addEventListener('keydown', async (e) => {
+      if (asking || !engineReady || modalOpen || document.pointerLockElement || !/^(Key[WASD]|Arrow\w+|Space)$/.test(e.code)) return;
+      asking = true;
+      await lockPointer();
+      asking = false;
+    });
     document.addEventListener('pointerlockchange', () => {
       if (!engineReady) return;
+      // It came late, and a panel has been opened since.
+      if (document.pointerLockElement && modalOpen) {
+        suppressNextUnlockPause = true;
+        document.exitPointerLock();
+        return;
+      }
       if (!document.pointerLockElement) {
         if (suppressNextUnlockPause) {
           suppressNextUnlockPause = false;
