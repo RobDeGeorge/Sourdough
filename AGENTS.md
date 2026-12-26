@@ -212,6 +212,7 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/lights.rs` | moon, camp fire, beacon; lamps that stay put are lit in `painted.wesl` |
 | `src/world/loose.rs` | things to push, carry, throw and float |
 | `src/world/boat.rs` | the boat you can row |
+| `src/world/flight.rs`, `ship.rs` | the ship: how she flies, with tests; boarding, landing, her moving parts |
 | `src/world/burning.rs` | wood on the camp fire: catches, flares, crumbles |
 | `src/world/hand_lamp.rs` | the lantern you can carry; put down, it works out its own shadow map with rays |
 | `src/world/seats.rs` | places to sit |

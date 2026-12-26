@@ -93,6 +93,7 @@ export function makeConsole(world) {
     fly: { does: 'fly: Space up, Q down', use: 'fly', run: () => { world.send({ type: 'mode', fly: true }); return 'Flying.'; } },
     walk: { does: 'come back to the ground', use: 'walk', run: () => {
       if (world.hud()?.mode === 'Row') wrong('You are in the boat: step out with E, or fly.');
+      if (world.hud()?.mode === 'Ship') wrong('You are in the ship: land her and climb out with E, or fly.');
       world.send({ type: 'mode', fly: false });
       return 'Walking.';
     } },
@@ -169,6 +170,7 @@ export function makeConsole(world) {
         world.send({ type: 'bring', what: name });
       } },
     tidy: { does: 'put everything back where it began', use: 'tidy', also: ['reset'], run: () => { world.send({ type: 'tidy_up' }); } },
+    ship: { does: 'send the ship back to the beach', use: 'ship', run: () => { world.send({ type: 'ship_home' }); } },
     fov: { does: 'how wide you see', use: 'fov [48 to 88]', run: slider('Field of view', 48, 88, ...world.setting('fov'), '°') },
     sens: { does: 'mouse sensitivity', use: 'sens [0.3 to 2.5]', run: slider('Sensitivity', 0.3, 2.5, ...world.setting('sens')) },
     volume: { does: 'how loud it is', use: 'volume [0 to 100]', run: slider('Volume', 0, 100, ...world.setting('volume'), '%') },

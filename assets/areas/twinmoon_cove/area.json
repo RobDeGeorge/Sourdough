@@ -2,6 +2,7 @@
   "name": "Twinmoon Cove",
   "water_level_y": 0.0,
   "edge_margin": 7.0,
+  "ship": { "at": [-9.5, 2.5], "facing": 40 },
   "gulls": {
     "count": 9,
     "over": [0, 13, -16],

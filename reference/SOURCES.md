@@ -73,3 +73,9 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `lighthouse-inside/10.jpg` | [Inside the Lantern Room at Kīlauea Point.jpg](https://commons.wikimedia.org/wiki/File:Inside_the_Lantern_Room_at_K%C4%ABlauea_Point.jpg) | Phoenix Maimiti Valentine | CC BY-SA 4.0 |
 | `lighthouse-inside/11.jpg` | [Interieur halverwege - Vlieland - 20243181 - RCE.jpg](https://commons.wikimedia.org/wiki/File:Interieur_halverwege_-_Vlieland_-_20243181_-_RCE.jpg) | A. J. van der Wal | CC BY-SA 4.0 |
 | `lighthouse-inside/12.jpg` | [Looking down the Macquarie Lighthouse main staircase.jpg](https://commons.wikimedia.org/wiki/File:Looking_down_the_Macquarie_Lighthouse_main_staircase.jpg) | Mario Brce | CC BY-SA 4.0 |
+| `flying-boat/01.jpg` | [Goose on Approach to Duncanby Landing Resort (3681272787).jp](https://commons.wikimedia.org/wiki/File:Goose_on_Approach_to_Duncanby_Landing_Resort_(3681272787).jpg) | A.Davey | CC BY 2.0 |
+| `flying-boat/02.jpg` | [Grumman.McK G-21G N70AL OSH 29.07.10R edited-2.jpg](https://commons.wikimedia.org/wiki/File:Grumman.McK_G-21G_N70AL_OSH_29.07.10R_edited-2.jpg) | RuthAS | CC BY 3.0 |
+| `flying-boat/03.jpg` | [Grumman Goose.jpg](https://commons.wikimedia.org/wiki/File:Grumman_Goose.jpg) | unknown | Public domain |
+| `flying-boat/04.jpg` | [Grumman Goose Taxiing Past Longhouse at Klemtu, BC (29721726](https://commons.wikimedia.org/wiki/File:Grumman_Goose_Taxiing_Past_Longhouse_at_Klemtu,_BC_(2972172657).jpg) | A.Davey | CC BY 2.0 |
+| `flying-boat/05.jpg` | [Grumman Goose at the Dock (3682601565).jpg](https://commons.wikimedia.org/wiki/File:Grumman_Goose_at_the_Dock_(3682601565).jpg) | A.Davey | CC BY 2.0 |
+| `flying-boat/06.jpg` | [Ready to board the Grumman Goose (342813959).jpg](https://commons.wikimedia.org/wiki/File:Ready_to_board_the_Grumman_Goose_(342813959).jpg) | born1945 | CC BY 2.0 |

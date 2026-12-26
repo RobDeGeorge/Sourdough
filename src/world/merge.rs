@@ -110,5 +110,5 @@ pub fn merge(
 pub fn moves(area: &CurrentArea, name: &str) -> bool {
     matches!(area.layout.solids.get(name), Some(SolidDef::Loose { .. } | SolidDef::Boat))
         || area.layout.hangs.iter().any(|h| h == name)
-        || ["Oar", "Boat", "Mara"].iter().any(|n| name.starts_with(n))
+        || ["Oar", "Boat", "Mara", "Ship_"].iter().any(|n| name.starts_with(n))
 }
