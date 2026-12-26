@@ -45,6 +45,8 @@ enum Mood {
     Near(usize, Vec3),
     Land(usize),
     Sit(usize),
+    /// Off a perch, along a way that was looked over, to where there is room.
+    Rise(Vec3),
 }
 
 struct Gull {
@@ -349,7 +351,7 @@ fn live(
 
     let mut promised: Vec<usize> = flock.gulls.iter().filter_map(|g| match g.mood {
         Mood::Sit(p) | Mood::Land(p) | Mood::Near(p, _) => Some(p),
-        Mood::Fly => None,
+        Mood::Fly | Mood::Rise(_) => None,
     }).collect();
     let places: Vec<Vec3> = flock.gulls.iter().map(|g| g.at).collect();
     // The middle of their circles wanders too.
@@ -358,6 +360,19 @@ fn live(
     // From just over a perch to the air beside it, with nothing between.
     let clear = |from: Vec3, to: Vec3| {
         Dir3::new(to - from).is_ok_and(|way| space.cast_ray(from, way, from.distance(to), true, &solid).is_none())
+    };
+
+    // The best way off a perch: open air beyond, and away from whoever came.
+    let way_off = |air: &Air, at: Vec3, away: Vec3| {
+        let from = at + Vec3::Y * 0.35;
+        let side = |way: Vec3| Vec3::new(-way.z, 0.0, way.x) * 0.6;
+        compass(wind_at(at, t))
+            .map(|way| (way, from + way * LINE_UP.x + Vec3::Y * LINE_UP.y))
+            // Room for both wings as well.
+            .filter(|(way, out)| air.gap(*out) > LEAST && clear(from, *out) && clear(from + side(*way), *out + side(*way)) && clear(from - side(*way), *out - side(*way)))
+            .map(|(way, out)| (air.free(out, way, LEAST, 14.0) / 7.0 + way.dot(away) * 1.2, out))
+            .fold((f32::MIN, at + Vec3::Y * 4.0), |a, b| if b.0 > a.0 { b } else { a })
+            .1
     };
 
     for i in 0..flock.gulls.len() {
@@ -395,22 +410,11 @@ fn live(
                 }
                 let scared = eye.translation.distance(g.at) < TOO_NEAR;
                 if scared || g.bored < 0.0 {
-                    let away = (g.at - eye.translation).with_y(0.0).normalize_or(Vec3::X);
-                    let from = g.at + Vec3::Y * 0.35;
-                    // Off where the air is open, and away from whoever came.
-                    let score = |way: Vec3| {
-                        let out = from + way * LINE_UP.x + Vec3::Y * LINE_UP.y;
-                        let open = if clear(from, out) { air.free(out, way, LEAST, 14.0) / 14.0 } else { -3.0 };
-                        open * 2.0 + if scared { way.dot(away) * 1.2 } else { 0.0 }
-                    };
-                    let way = compass(wind).map(|w| (score(w), w)).fold((f32::MIN, away), |a, b| if b.0 > a.0 { b } else { a }).1;
-                    g.vel = way * 4.2 + Vec3::Y * 2.6;
-                    g.speed = 4.2;
+                    let away = if scared { (g.at - eye.translation).with_y(0.0).normalize_or(Vec3::X) } else { Vec3::ZERO };
+                    g.mood = Mood::Rise(way_off(&air, g.at, away));
+                    g.speed = 1.0;
                     g.turn = 0.0;
-                    g.round = Some((way + Vec3::Y * 0.4).normalize());
-                    // Holds to it until it is well clear.
-                    g.hold = 1.2;
-                    g.mood = Mood::Fly;
+                    g.round = None;
                     g.work = 3.5;
                     g.bored = 30.0 + 60.0 * luck[1];
                     if scared {
@@ -452,10 +456,22 @@ fn live(
                     g.bored = 25.0 + 70.0 * luck[0];
                     g.head = 0.0;
                 } else if blocked || eye.translation.distance(perches[p]) < TOO_NEAR + 2.0 || g.bored < -12.0 {
-                    g.mood = Mood::Fly;
-                    g.vel = Vec3::new(g.vel.x, 2.0, g.vel.z);
+                    g.mood = Mood::Rise(way_off(&air, g.at, Vec3::ZERO));
                     g.work = 2.5;
                     g.bored = 20.0;
+                } else {
+                    g.at += g.vel * dt;
+                }
+            }
+            Mood::Rise(to) => {
+                let gap = to - g.at;
+                g.work = g.work.max(1.5);
+                g.speed = (g.speed + 5.0 * dt).min(SPEED * 0.8);
+                // Bends into the line quickly, or it would stray from what was looked over.
+                let want = gap.normalize_or(Vec3::Y) * g.speed;
+                g.vel = want + (g.vel - want) * (-9.0 * dt).exp();
+                if gap.length() < 0.4 || g.at.distance(to) > 9.0 {
+                    g.mood = Mood::Fly;
                 } else {
                     g.at += g.vel * dt;
                 }
