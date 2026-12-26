@@ -223,6 +223,7 @@
      "type": "ship_home"
     }
    ],
+   "why": "The first 0.2 s: she has just been sent home, and where she is drawn follows a frame or two later. E before that finds no ladder and does nothing.",
    "fly": [
     {
      "seconds": 0.2,
@@ -258,6 +259,7 @@
      "type": "ship_home"
     }
    ],
+   "why": "The first 0.2 s: she has just been sent home, and where she is drawn follows a frame or two later. E before that finds no ladder and does nothing.",
    "fly": [
     {
      "seconds": 0.2,
@@ -332,6 +334,7 @@
      "type": "ship_home"
     }
    ],
+   "why": "The first 0.2 s: she has just been sent home, and where she is drawn follows a frame or two later. E before that finds no ladder and does nothing.",
    "fly": [
     {
      "seconds": 0.2,

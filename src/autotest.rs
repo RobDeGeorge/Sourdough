@@ -8,7 +8,7 @@
 //! card, no pictures. Every frame is a sixtieth of a second of the world's time
 //! however long it took, so the walk goes as fast as the processor can.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bevy::app::{PluginGroupBuilder, ScheduleRunnerPlugin};
 use bevy::prelude::*;
@@ -139,6 +139,7 @@ struct Run {
     /// Where the thing that should move was.
     thing_was: Option<Vec3>,
     failures: u32,
+    begun: bool,
     shots: Option<String>,
     /// Counts down after the walk so the picture settles before it is taken.
     settling: Option<u32>,
@@ -296,6 +297,7 @@ impl Plugin for AutotestPlugin {
             rescued: false,
             thing_was: None,
             failures: 0,
+            begun: false,
             shots: std::env::var("MINDTIDE_SHOTS").ok().filter(|_| !blind()),
             settling: None,
  rowing: 0.0,
@@ -307,18 +309,38 @@ impl Plugin for AutotestPlugin {
             PreUpdate,
             drive.after(IntentSystems).run_if(in_state(AppState::Playing)),
         )
-        .add_systems(Update, give_up.run_if(not(in_state(AppState::Playing))));
+        .add_systems(Update, (give_up.run_if(not(in_state(AppState::Playing))), hurry_up));
     }
 }
 
-fn give_up(
-    time: Res<Time<Real>>,
-    mut waited: Local<f32>,
-    mut exit: MessageWriter<AppExit>,
-) {
-    *waited += time.delta_secs();
-    if *waited > 180.0 {
+/// Seconds by the clock on the wall, which the world's time need not follow. A
+/// frame counts for a second at most: `mt spare` may have had us stand still.
+#[derive(Default)]
+struct Stopwatch(Option<Instant>, f32);
+
+impl Stopwatch {
+    fn read(&mut self) -> f32 {
+        let since = self.0.replace(Instant::now()).map_or(0.0, |t| t.elapsed().as_secs_f32());
+        self.1 += since.min(1.0);
+        self.1
+    }
+}
+
+fn give_up(mut watch: Local<Stopwatch>, mut exit: MessageWriter<AppExit>) {
+    if watch.read() > 180.0 {
         println!("FAIL  the area never finished loading");
+        exit.write(AppExit::error());
+    }
+    // With nothing to draw this would go round thousands of times a second.
+    if blind() {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// Each leg has a limit in the world's time; this is for a world that hangs or crawls.
+fn hurry_up(mut watch: Local<Stopwatch>, run: Res<Run>, mut exit: MessageWriter<AppExit>) {
+    if watch.read() > 900.0 {
+        println!("FAIL  not done after fifteen minutes, at leg {} of {}", run.index + 1, run.legs.len());
         exit.write(AppExit::error());
     }
 }
@@ -339,6 +361,11 @@ fn drive(
     mut told: MessageReader<ToUi>,
     mut exit: MessageWriter<AppExit>,
 ) {
+    if !run.begun {
+        run.begun = true;
+        // `mt walk` waits for this line before it starts the next one: everything is loaded.
+        println!("the walk begins");
+    }
     let (mut motion, mut mode) = player.into_inner();
     let run = &mut *run;
     intent.travel = Vec3::ZERO;
