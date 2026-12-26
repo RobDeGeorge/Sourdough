@@ -19,7 +19,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::VisibilityRange;
 use bevy::gltf::GltfMaterialName;
 use bevy::light::NotShadowCaster;
-use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::mesh::{AttributeQuantization, Indices, MeshAttributeCompressionError, PrimitiveTopology};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
@@ -627,14 +627,21 @@ impl Bunch {
         }
     }
 
-    fn mesh(self) -> Mesh {
-        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+    /// Packed small: there are more than a million points, and an ordinary
+    /// computer has to keep them all.
+    fn mesh(self, afloat: bool) -> Result<Mesh, MeshAttributeCompressionError> {
+        let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_TANGENT, self.tangents)
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs)
-            .with_inserted_indices(Indices::U32(self.indices))
+            .with_inserted_indices(Indices::U32(self.indices));
+        mesh.compress_positions()?.compress_normals()?.compress_uv0()?.quantize_colors(AttributeQuantization::Float16)?.compress_indices();
+        if afloat {
+            mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, self.tangents);
+            mesh.quantize_float32_attribute(Mesh::ATTRIBUTE_TANGENT, AttributeQuantization::Float16)?;
+        }
+        Ok(mesh)
     }
 }
 
@@ -1004,10 +1011,17 @@ fn settle(
         let (wide, reach) = layer.reach();
         let sum = count.entry(layer).or_default();
         *sum = (sum.0 + 1, sum.1 + bunch.positions.len());
+        let mesh = match bunch.mesh(layer.afloat()) {
+            Ok(mesh) => mesh,
+            Err(why) => {
+                error!("a patch of sea life would not pack: {why}");
+                continue;
+            }
+        };
         commands.spawn((
             InArea,
             NotShadowCaster,
-            Mesh3d(meshes.add(bunch.mesh())),
+            Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(if layer.afloat() { water.clone() } else { shore.clone() }),
             Transform::from_translation(Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5) * wide),
             VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, reach) },
