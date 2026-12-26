@@ -116,6 +116,7 @@ t_photo() {
   local last="target/pictures/$1_${2:-all}"
   # Not while somebody measures speed. Several may take pictures at once.
   exec 8>"$MEASURING"; flock -s 8
+  room 3500 # the game itself takes 2.5 GB
   rm -rf "$out"; mkdir -p "$out"
   MINDTIDE_AREA=$1 MINDTIDE_PHOTOS=tests/views/$1${2:+_$2}.json MINDTIDE_SHOTS=$out RUST_LOG=${RUST_LOG:-warn} \
     timeout 200 xvfb-run -a -s '-screen 0 1280x720x24' cargo run -q --features autotest
@@ -154,6 +155,7 @@ t_walk() {
   for route in tests/routes/*.json; do
     out="$SHOTS/$(basename "$route" .json)"
     echo "== $route"
+    room 3500
     walk_one "$route" "$out" && continue
     # Now and then the driver refuses the game a graphics device before it has begun (Xid 32
     # in the kernel's log). That says nothing about the walk. Once more, for that alone.
