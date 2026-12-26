@@ -22,6 +22,10 @@ alone() {
 
 # Checks run here, on a copy of the commit, so the agent's own folder stays free to work in.
 CHECKING=$WORK/.check
+# /tmp is memory on kora, and a browser's folder is a few hundred MB: these go on the disk.
+export TMPDIR=$WORK/.tmp
+mkdir -p "$TMPDIR"
+find "$TMPDIR" -mindepth 1 -maxdepth 1 -mmin +720 -exec rm -rf {} + 2>/dev/null || true
 # What each check found, by what was checked: passed, commit, from, speed.txt, sheet.jpg, dist, reviews.
 RESULTS=$WORK/.checked
 
