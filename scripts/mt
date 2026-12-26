@@ -123,8 +123,21 @@ t_walk() {
   return $failed
 }
 
+# The browser build takes 9 of kora's 15 GB. Two at once, or one beside Blender,
+# ran out twice, and took every agent in that terminal with it. So they take
+# turns, and each runs in a group of its own: if one is killed, it goes alone.
+BUILDING=/home/kora/mindtide-board/.building
+big_build() {
+  if ! flock -n "$BUILDING" true; then echo "waiting for another agent's browser build to finish"; fi
+  local own=()
+  if systemctl --user show-environment >/dev/null 2>&1; then
+    own=(systemd-run --user --scope --quiet --collect -p OOMPolicy=continue -p MemoryMax=11G -p MemorySwapMax=2G)
+  fi
+  flock -o "$BUILDING" "${own[@]}" bash -c 'echo 800 >/proc/self/oom_score_adj; exec "$@"' build "$@"
+}
+
 t_web() {
-  cargo build --profile web --target wasm32-unknown-unknown
+  big_build cargo build --profile web --target wasm32-unknown-unknown
   rm -rf dist.new; mkdir dist.new
   bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-name mindtide --out-dir dist.new \
     target/wasm32-unknown-unknown/web/mindtide.wasm
