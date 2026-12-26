@@ -148,7 +148,7 @@ t_test() { cargo test --quiet --features autotest; }
 # drawn: `scripts/mt walk --drawn [route ...]` walks as a player would, with pictures.
 walk_blind() { # route, file for what it says
   local area; area=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["area"])' "$1")
-  t_spare env -u DISPLAY -u WAYLAND_DISPLAY BEVY_ASSET_ROOT="$PWD" MINDTIDE_BLIND=1 MINDTIDE_AREA="$area" \
+  t_spare env -u DISPLAY -u WAYLAND_DISPLAY BEVY_ASSET_ROOT="${BEVY_ASSET_ROOT:-$PWD}" MINDTIDE_BLIND=1 MINDTIDE_AREA="$area" \
     MINDTIDE_ROUTE="$1" RUST_LOG="${RUST_LOG:-error,bevy_extract=off}" target/debug/mindtide >"$2" 2>&1
 }
 walk_drawn() { # route, folder for its pictures
@@ -160,6 +160,20 @@ walk_drawn() { # route, folder for its pictures
       [ "${PIPESTATUS[0]}" != 124 ] || echo "FAIL  $1 was not done after ten minutes and was stopped"
       return 1
     }
+}
+
+WALKING=/home/kora/mindtide-board/.walking
+# Waits for one of the three places there are for walks, and holds it in `place`.
+walk_place() {
+  local n
+  while :; do
+    for n in 1 2 3; do
+      exec {place}>"$WALKING.$n"
+      if flock -n "$place"; then return; fi
+      exec {place}>&-
+    done
+    sleep 1
+  done
 }
 
 # All routes, or those named. Writes the ones that failed to the file MT_FAILED names.
@@ -180,15 +194,21 @@ t_walk() {
     echo "pictures: $PWD/$SHOTS"
     return $failed
   fi
-  local logs=target/walks pids=() i
+  local logs=target/walks pids=() i place starting
   rm -rf "$logs"; mkdir -p "$logs"
   for route in "$@"; do
-    while [ "$(jobs -rp | wc -l)" -ge "${WALKS:-3}" ]; do sleep 1; done
-    # Each takes 2 GB. The next asks for its share only when this one has taken its own.
-    room 2500 || { echo "FAIL  no memory to walk $route"; pids+=(none); continue; }
+    # Each takes 2 GB. Two at once for one agent, three for all of us together.
+    while [ "$(jobs -rp | wc -l)" -ge "${WALKS:-2}" ]; do sleep 1; done
+    # One sets out at a time, whoever's it is, and the next looks at the memory only
+    # when this one has taken its own; or all would count on the same free memory.
+    exec {starting}>"$WALKING.start"; flock "$starting"
+    walk_place
+    ROOM_TRIES=${ROOM_TRIES:-181} room 3500 || { echo "FAIL  no memory to walk $route"; pids+=(none); exec {place}>&- {starting}>&-; continue; }
     out="$logs/$(basename "$route" .json).log"
-    walk_blind "$route" "$out" & pids+=($!)
+    walk_blind "$route" "$out" {starting}>&- & pids+=($!)   # it keeps its place until it ends
+    exec {place}>&-
     until grep -q 'the walk begins' "$out" 2>/dev/null || ! kill -0 "${pids[-1]}" 2>/dev/null; do sleep 0.5; done
+    exec {starting}>&-
   done
   i=0
   for route in "$@"; do
@@ -220,12 +240,12 @@ quiet() {
 # A browser or a browser build needs up to 5 GB. Without it the kernel kills one of them,
 # and it looks like a fault of the game. Wait ten minutes for it, then say so.
 room() {
-  local need=${1:-5000} have i
-  for i in $(seq 61); do
+  local need=${1:-5000} have i tries=${ROOM_TRIES:-61}
+  for i in $(seq "$tries"); do
     have=$(awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)
     [ "$have" -lt "$need" ] || return 0
     [ "$i" != 1 ] || echo "waiting for memory: $have MB free, $need needed"
-    [ "$i" = 61 ] || sleep "${ROOM_WAIT:-10}"
+    [ "$i" = "$tries" ] || sleep "${ROOM_WAIT:-10}"
   done
   echo "FAIL  not enough memory: $have MB free, $need needed. Nothing is wrong with the work; the most is used by:"
   ps -eo rss,args --sort=-rss | awk 'NR > 1 && NR < 6 {printf "      %d MB  %s\n", $1 / 1024, substr($0, index($0, $2), 80)}'
