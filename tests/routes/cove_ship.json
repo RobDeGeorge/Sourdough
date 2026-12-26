@@ -1,0 +1,7 @@
+{
+  "area": "twinmoon_cove",
+  "legs": [
+    { "name": "to the ship", "from": [-6.0, 1.6, 9.5], "to": [-6.0, 7.5], "expect": "reach", "look": [-9.5, 2.0, 2.5],
+      "fly": [{ "seconds": 0.2, "shot": "parked" }] }
+  ]
+}

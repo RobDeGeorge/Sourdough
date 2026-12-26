@@ -32,6 +32,8 @@ pub struct PlayerIntent {
     pub throw: bool,
     /// True for the one frame the key went down.
     pub grab: bool,
+    /// True for the one frame the key went down.
+    pub change_view: bool,
     pub sensitivity: f32,
     /// Times the usual speed, on foot and flying.
     pub pace: f32,
@@ -50,6 +52,7 @@ impl Default for PlayerIntent {
             bookmark: false,
             throw: false,
             grab: false,
+            change_view: false,
             sensitivity: 1.0,
             pace: 1.0,
         }
@@ -147,6 +150,7 @@ fn read_input(
     intent.bookmark = keys.just_pressed(KeyC);
     intent.throw = keys.just_pressed(KeyF);
     intent.grab = keys.just_pressed(KeyG);
+    intent.change_view = keys.just_pressed(KeyV);
 }
 
 impl PlayerIntent {

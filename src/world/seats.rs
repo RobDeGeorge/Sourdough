@@ -28,12 +28,16 @@ struct Sitting {
     face: Option<Vec2>,
 }
 
+/// When seats say whether they want the E key.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Choosing;
+
 pub struct SeatsPlugin;
 
 impl Plugin for SeatsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Sitting>()
-            .add_systems(Update, choose.before(Noticing).run_if(in_state(AppState::Playing)))
+            .add_systems(Update, choose.in_set(Choosing).before(Noticing).run_if(in_state(AppState::Playing)))
             .add_systems(FixedUpdate, settle.after(MoveSystems).run_if(in_state(AppState::Playing)));
     }
 }
