@@ -601,7 +601,16 @@ REVIEWS=$WORK/.reviews
 # Whose a branch is: claude-cliffs is claude's; claude-5-sea is not.
 is_own() { [[ "$(basename "$1")" =~ ^$2(-[^0-9].*)?$ ]]; }
 # The last word on a branch by somebody whose it is not.
-verdict() { local who w; w=""; while read -r who v _; do is_own "$1" "$who" || w=$v; done < <(cat "$REVIEWS/$2" 2>/dev/null); echo "$w"; }
+# What was said of a commit, or of another with the very same game in it: taking in new helpers or
+# notes from main makes a new commit, and nobody need look again for that.
+reviews_of() {
+  local want f
+  want=$(vouched "$1")
+  for f in $(ls -tr "$REVIEWS" 2>/dev/null); do
+    if git cat-file -e "$f^{commit}" 2>/dev/null && [ "$(vouched "$f")" = "$want" ]; then cat "$REVIEWS/$f"; fi
+  done
+}
+verdict() { local who w; w=""; while read -r who v _; do is_own "$1" "$who" || w=$v; done < <(reviews_of "$2"); echo "$w"; }
 
 named() { [[ "${1:-}" =~ ^[a-z][a-z0-9-]{1,23}$ ]] || { echo "say who you are: --as claude"; exit 1; }; }
 
@@ -616,7 +625,7 @@ t_review() {
       echo "    from $(cat "$d/from"), $(tail -1 "$d/speed.txt")"
       echo "    look at ${d%/}/sheet.jpg and $(ls "${d%/}/since-last.jpg" 2>/dev/null || echo 'the pictures beside it')"
       if [ -f "$d/members" ]; then
-        while read -r b sha; do echo "    $b ${sha:0:7}: $(cat "$REVIEWS/$sha" 2>/dev/null | tr '\n' ' ' | grep . || echo 'nobody has reviewed it')"; done <"$d/members"
+        while read -r b sha; do echo "    $b ${sha:0:7}: $(reviews_of "$sha" | tr '\n' ' ' | grep . || echo 'nobody has reviewed it')"; done <"$d/members"
       elif [ -f "$d/reviews" ]; then sed 's/^/    /' "$d/reviews"; else echo "    nobody has reviewed it"; fi
     done
     return 0
@@ -699,8 +708,8 @@ t_deploy() {
     elif [ "$(cat "$d/kind")" = full ] && [ -z "$said" ]; then
       if grep '^TOO SLOW' "$d/speed.txt"; then echo "make it faster or leave the dear part out; or ask the owner, then --owner-said-so"; exit 1; fi
       # The last word of somebody other than whoever puts it live; given to the branch before the check, or to the check.
-      if [ "$(cat "$REVIEWS/$commit" "$d/reviews" 2>/dev/null | awk -v me="$who" '$1 != me {v=$2} END {print v}')" != ok ]; then
-        echo "nobody else has looked at it and said ok: scripts/mt review"; cat "$REVIEWS/$commit" "$d/reviews" 2>/dev/null || true; exit 1
+      if [ "$({ reviews_of "$commit"; cat "$d/reviews" 2>/dev/null || true; } | awk -v me="$who" '$1 != me {v=$2} END {print v}')" != ok ]; then
+        echo "nobody else has looked at it and said ok: scripts/mt review"; reviews_of "$commit"; cat "$d/reviews" 2>/dev/null || true; exit 1
       fi
     fi
     git -C "$LIVE" merge --ff-only "$commit"
