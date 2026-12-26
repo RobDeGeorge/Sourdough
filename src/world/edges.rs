@@ -104,7 +104,8 @@ fn shape(
     let mut show = |shape: &Shape, inside: bool, seen: Option<VisibilityRange>| {
         for square in shape.squares(middle, inside) {
             many += 1;
-            let mut piece = commands.spawn((InArea, Square, ChildOf(node.parent()), Mesh3d(meshes.add(square)), paint.clone(), *place));
+            // No `InArea`: it goes when the ground it hangs under goes.
+            let mut piece = commands.spawn((Square, ChildOf(node.parent()), Mesh3d(meshes.add(square)), paint.clone(), *place));
             if let Some(seen) = &seen {
                 piece.insert(seen.clone());
             }
