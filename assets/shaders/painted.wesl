@@ -1029,7 +1029,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let own = laid.x;
             let rim = step(0.7, laid.y);
             let split = noise2(vec2<f32>(u * 9.0 + own * 40.0, v * 55.0)) * 0.6 + noise2(vec2<f32>(u * 60.0, v * 21.0 + own * 9.0)) * 0.4;
-            var c = mix(vec3<f32>(0.092, 0.100, 0.118), vec3<f32>(0.158, 0.140, 0.148), hash2(vec2<f32>(own * 91.0, 3.0))) * (0.68 + 0.66 * fract(own * 7.0));
+            var c = mix(vec3<f32>(0.100, 0.101, 0.106), vec3<f32>(0.158, 0.141, 0.138), hash2(vec2<f32>(own * 91.0, 3.0))) * (0.68 + 0.66 * fract(own * 7.0));
             c *= 1.0 + split * 0.28 * near;
             let blot = smoothstep(0.30, 0.55, noise2(vec2<f32>(u, v) * 13.0) * 0.8 + noise2(vec2<f32>(u, v) * 37.0) * 0.5 + own * 0.25 - 0.22);
             c = mix(c, mix(vec3<f32>(0.255, 0.250, 0.200), vec3<f32>(0.30, 0.20, 0.07), step(0.88, own)), blot * 0.45 * (1.0 - rim));
@@ -1251,6 +1251,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             fill = sky_light(pbr.N) + window_light(p, pbr.N);
             // Sunlit sand and stone throw light sideways, on whatever stands upright.
             fill += air.ground.rgb * air.ground.w * 0.9 * (1.0 - pbr.N.y * pbr.N.y);
+            // Slate in shade is grey: under the whole blue dome it came out like painted tin.
+            if surface.kind.x == 14.0 { fill = mix(fill, vec3<f32>(dot(fill, vec3<f32>(0.2126, 0.7152, 0.0722))), 0.5); }
         }
         if surface.kind.x == 2.0 || surface.kind.x == 3.0 {
             // Light comes through leaves from behind.
