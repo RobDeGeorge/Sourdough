@@ -146,6 +146,7 @@ def main():
     p.add_argument("out", type=Path)
     p.add_argument("--only", type=int, nargs=4, metavar=("X0", "Y0", "X1", "Y1"))
     p.add_argument("--together", action="store_true", help="the tiles are there: only far.land and tiles.json")
+    p.add_argument("--missing", action="store_true", help="leave the tiles that are there; not after changing the recipe")
     a = p.parse_args()
     spec = importlib.util.spec_from_file_location("recipe", a.recipe)
     recipe = importlib.util.module_from_spec(spec)
@@ -158,8 +159,13 @@ def main():
     rain = Rain(recipe)
     for ty in range(y0, y1):
         for tx in range(x0, x1):
+            file = a.out / f"{tx}_{ty}.land"
+            if a.missing and file.exists():
+                continue
             z, up, cover = tile(recipe, rain, tx, ty)
-            (a.out / f"{tx}_{ty}.land").write_bytes(pack(z, up, cover))
+            # Whole or not at all, so a bake that was stopped can go on.
+            file.with_suffix(".new").write_bytes(pack(z, up, cover))
+            file.with_suffix(".new").replace(file)
             print(f"tile {tx} {ty}: {z.min():.1f} to {z.max():.1f} m", flush=True)
         # Rows behind are not asked for again.
         rain.kept = {k: v for k, v in rain.kept.items() if k[1] >= ty}
