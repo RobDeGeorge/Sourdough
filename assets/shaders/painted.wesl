@@ -969,7 +969,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let aged = clamp(0.30 + pbr.N.y * 0.35 + (luck2 - 0.5) * 0.5, 0.0, 0.9);
             c = mix(c, vec3<f32>(1.05, 1.0, 0.95) * (grey * 1.15 + 0.010), aged);
             // Whatever stands in the sea is dark and green below the tide mark.
-            let tide = 1.0 - smoothstep(0.38, 0.72, p.y - surface.kind.z + noise2(p.xz * 5.0) * 0.08);
+            let tide = select(1.0 - smoothstep(0.38, 0.72, p.y - surface.kind.z + noise2(p.xz * 5.0) * 0.08), 0.0, surface.kind.y < 0.0); // a boat rises with it
             c = mix(c, vec3<f32>(0.030, 0.038, 0.024) * (0.7 + luck * 0.6), tide * 0.8);
             wet_shine = tide * 0.4;
             pbr.material.base_color = vec4<f32>(c, 1.0);
