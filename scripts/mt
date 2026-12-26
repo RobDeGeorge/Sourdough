@@ -129,17 +129,29 @@ t_new-area() {
 
 t_test() { cargo test --quiet --features autotest; }
 
+walk_one() { # route, folder for its pictures
+  rm -rf "$2"; mkdir -p "$2"
+  MINDTIDE_AREA=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["area"])' "$1") \
+  MINDTIDE_ROUTE=$1 MINDTIDE_SHOTS=$2 RUST_LOG=${RUST_LOG:-error} \
+    timeout 300 xvfb-run -a -s '-screen 0 1280x720x24' \
+    cargo run -q --features autotest 2>&1 | tee target/walk.log
+}
+
 t_walk() {
   cargo build --features autotest
-  local route failed=0
+  local route out failed=0
   for route in tests/routes/*.json; do
-    local out="$SHOTS/$(basename "$route" .json)"
-    rm -rf "$out"; mkdir -p "$out"
+    out="$SHOTS/$(basename "$route" .json)"
     echo "== $route"
-    MINDTIDE_AREA=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["area"])' "$route") \
-    MINDTIDE_ROUTE=$route MINDTIDE_SHOTS=$out RUST_LOG=${RUST_LOG:-error} \
-      timeout 300 xvfb-run -a -s '-screen 0 1280x720x24' \
-      cargo run -q --features autotest || failed=1
+    walk_one "$route" "$out" && continue
+    # Now and then the driver refuses the game a graphics device before it has begun (Xid 32
+    # in the kernel's log). That says nothing about the walk. Once more, for that alone.
+    if grep -q 'RequestDeviceError.*Device(Lost)' target/walk.log; then
+      echo "NOTE  the graphics driver gave no device at the start; walking $route once more"
+      sleep 5
+      walk_one "$route" "$out" && continue
+    fi
+    failed=1
   done
   echo "pictures: $PWD/$SHOTS"
   return $failed
