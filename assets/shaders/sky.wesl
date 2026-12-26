@@ -1,7 +1,7 @@
 // The sky dome. Used by src/world/sky.rs.
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{view, globals};
-import super::air::{air, sky_at, sunward, lamp_glow, fbm2, noise2};
+import super::air::{air, sky_at, lamp_glow, fbm2, noise2};
 
 // Matches `Sky` in src/world/sky.rs. Lengths are in world radii.
 struct Sky {
@@ -91,6 +91,62 @@ fn dust(dir: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(0.95, 0.90, 0.86) * (heaven.dust.w * thick * grain * (0.011 + 0.030 * towards + 0.030 * near) * past_the_world(p)) * through_air(dir.y);
 }
 
+// How thick the cloud is over a place on the sheet. Torn: big soft masses,
+// pulled about, with their edges eaten into small tufts.
+fn thickness(p: vec2<f32>, fine: f32) -> f32 {
+    let pull = vec2<f32>(noise2(p * 0.55 + 3.7), noise2(p * 0.55 + 41.3));
+    let q = p + pull * 0.75;
+    let mass = noise2(q * vec2<f32>(0.55, 0.8)) * 0.60 + noise2(q * vec2<f32>(1.3, 1.7) + 11.0) * 0.34;
+    let tufts = noise2(q * 3.3 + pull * 1.5 + 23.0) * 0.27 + (noise2(q * 7.1 + pull * 2.0 + 5.0) * 0.19 + noise2(q * 15.7 + 9.0) * 0.12) * fine;
+    return mass + tufts;
+}
+
+// A broken sheet of cloud overhead, running down to the horizon. Colour in
+// rgb, and how much sky it hides in a.
+fn clouds(dir: vec3<f32>) -> vec4<f32> {
+    // The sheet curves down with the world, so it never quite runs to a line.
+    let reach = 1.0 / (dir.y + 0.10);
+    let p = dir.xz * reach * 1.15 + vec2<f32>(globals.time * heaven.clouds.y, 0.0);
+    // Small tufts far off would only shimmer.
+    let fine = 1.0 - smoothstep(3.0, 7.5, reach);
+    let here = thickness(p, fine);
+    // The same, a step towards the light: is this an edge that catches it?
+    let sun = air.sun.xyz;
+    let across = sun.xz / max(length(sun.xz), 0.2);
+    let ahead = thickness(p + across * 0.22, 0.0);
+    let gaps = mix(0.55, -0.25, heaven.clouds.x);
+    let body = smoothstep(gaps, gaps + 0.32, here);
+    let deep = smoothstep(gaps + 0.12, gaps + 0.70, here);
+    let edge = clamp(0.5 + (here - ahead) * 1.3, 0.0, 1.0);
+
+    // Sunset burns yellow by the sun, then orange, pink and violet with
+    // distance from it. `sunset` is nothing in the day and at night.
+    let near = 0.5 + 0.5 * dot(dir, normalize(vec3<f32>(sun.x, max(sun.y, 0.02), sun.z)));
+    let fire = air.sky[4].rgb;
+    // A high sun is white, and leaves the clouds so.
+    let burning = smoothstep(0.02, 0.36, fire.r) * (1.0 - smoothstep(0.10, 0.36, sun.y));
+    let away = clamp((1.0 - near) * 1.5 + dir.y * 0.75, 0.0, 1.0);
+    var flame = mix(vec3<f32>(1.70, 0.86, 0.15), vec3<f32>(1.30, 0.42, 0.11), smoothstep(0.10, 0.32, away));
+    flame = mix(flame, vec3<f32>(0.78, 0.23, 0.26), smoothstep(0.30, 0.58, away));
+    flame = mix(flame, vec3<f32>(0.24, 0.13, 0.27), smoothstep(0.55, 1.0, away));
+
+    // By day white above blue-grey; by night whatever the moon gives.
+    let low = air.sky[1].rgb;
+    let mid = air.sky[2].rgb;
+    let moonlit = pow(max(dot(dir, air.moon.xyz), 0.0), 6.0);
+    // At night nothing lights them but the sky itself.
+    let day = (low * 0.55 + air.sky[0].rgb * 0.75) * mix(0.42, 1.0, smoothstep(0.08, 0.30, air.sky[0].b + air.sky[0].r));
+    let plain = day * mix(0.75, 1.25, edge) + air.moon_color.rgb * moonlit * 0.05;
+    let grey = mix(low, mid, 0.55) * vec3<f32>(0.92, 0.90, 0.98);
+    let bright = mix(plain, flame, burning * 0.9);
+    // Thick cloud keeps the light out: its middle is blue-grey.
+    let lit = mix(1.0, 0.10, deep) * mix(0.55, 1.15, edge);
+    let colour = mix(grey, bright, clamp(lit, 0.0, 1.0));
+    // Far off it melts into the haze.
+    let melt = smoothstep(0.0, 0.10, dir.y);
+    return vec4<f32>(mix(sky_at(dir), colour, melt), body * mix(0.25, 0.88, melt));
+}
+
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let eye = view.world_position.xyz;
@@ -113,20 +169,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let luma = moon(dir, heaven.luma, luma_map, luma_relief, pixel);
         c += (vesper.rgb * vesper.a * (1.0 - luma.a) + luma.rgb * luma.a) * heaven.eye.x;
     }
-    // Long flat bars of cloud, like the wood grain in a print: dark violet
-    // bodies with the sunset caught along their undersides.
-    let h = max(dir.y, 0.0);
-    let drift = globals.time * heaven.clouds.y;
-    let q = vec2<f32>(dir.x * 2.3 + dir.z * 0.9 + drift, h * 21.0 + dir.z * 1.5);
-    let shape = fbm2(q + vec2<f32>(fbm2(q * 0.6) * 0.9, 0.0));
-    let below = fbm2(q + vec2<f32>(fbm2(q * 0.6) * 0.9, -0.55));
-    let band = smoothstep(0.015, 0.07, h) * (1.0 - smoothstep(0.20, 0.46, h));
-    let body = smoothstep(0.10, 0.34, shape) * band * heaven.clouds.x;
-    let lit = clamp((shape - below) * 2.0 + 0.35, 0.0, 1.0);
-    let west = mix(0.85, sunward(dir.z), air.sun.w);
-    let dark = mix(air.sky[2].rgb, air.sky[1].rgb, 0.55) * 0.85;
-    let glow = mix(air.sky[1].rgb, air.sky[0].rgb * 1.25 + air.sky[4].rgb, west * west);
-    c = mix(c, mix(dark, glow, lit * mix(0.35, 1.0, west)), body * 0.8);
+    if dir.y > 0.0 {
+        let cloud = clouds(dir);
+        c = mix(c, cloud.rgb, cloud.a);
+    }
     c += lamp_glow(eye, dir, 400.0);
     return vec4<f32>(c, 1.0);
 }
