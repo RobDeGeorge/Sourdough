@@ -29,14 +29,14 @@ struct Surface {
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var ripples: texture_2d<f32>;
 
-// What stirred water does to the light that came in at `from` and falls `under` metres
+// What stirred water does to the light that came in at `entry` and falls `under` metres
 // below: by how much its net is pushed aside, and how much of it is gathered here.
 // A ray is bent by a quarter of the surface's slope (1 - 1/1.333), so it lands aside by that
 // times the depth; where neighbouring rays land closer together it is brighter by as much as
 // their patch has shrunk. Crests gather, troughs scatter, and a ring draws a ring.
-fn stirred_light(from: vec2<f32>, under: f32) -> vec3<f32> {
+fn stirred_light(entry: vec2<f32>, under: f32) -> vec3<f32> {
     let cells = f32(textureDimensions(ripples).x);
-    let at = (from - surface.pool.xy) / max(surface.pool.z, 0.001) * cells;
+    let at = (entry - surface.pool.xy) / max(surface.pool.z, 0.001) * cells;
     let rim = min(min(at.x, at.y), min(cells - 1.0 - at.x, cells - 1.0 - at.y));
     if rim <= 1.0 { return vec3<f32>(0.0, 0.0, 1.0); }
     let base = vec2<i32>(floor(at));
@@ -1202,10 +1202,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // here comes from all sides. The waves gather only that into a net.
         let sunk = surface.kind.z + air.sky[0].w - p.y;
         if sunk > 0.0 && sunk < 4.5 {
-            let from = came_in(p.xz, sunk);
+            let entry = came_in(p.xz, sunk);
             var stirred = vec3<f32>(0.0, 0.0, 1.0);
-            if surface.pool.w > 0.0 { stirred = stirred_light(from, sunk); }
-            out.color = vec4<f32>(out.color.rgb * light_net(from + stirred.xy, sunk) * stirred.z, out.color.a);
+            if surface.pool.w > 0.0 { stirred = stirred_light(entry, sunk); }
+            out.color = vec4<f32>(out.color.rgb * light_net(entry + stirred.xy, sunk) * stirred.z, out.color.a);
         }
         let metal = pbr.material.metallic;
         let shine = mix(0.16 * pbr.material.reflectance * pbr.material.reflectance, pbr.material.base_color.rgb, metal);
