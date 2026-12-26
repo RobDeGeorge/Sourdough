@@ -164,7 +164,7 @@ struct Ground {
 
 // Two greens in broad drifts, shared by the ground and the blades on it.
 fn turf(broad: f32, mid: f32) -> vec3<f32> {
-    return mix(surface.grass.rgb, surface.grass_dry.rgb, smoothstep(-0.15, 0.35, broad + mid * 0.35));
+    return mix(surface.grass.rgb, surface.grass_dry.rgb, smoothstep(-0.50, 0.62, broad + mid * 0.45));
 }
 
 // Scattered round stones, one to a cell at most: height of the stone here,
@@ -244,6 +244,47 @@ fn leaflets(p: vec2<f32>) -> f32 {
     return leaf * (0.45 + 0.55 * own);
 }
 
+// Noise in the solid, for what grows on stone: a flat slice smears on some slope.
+fn noise3(at: vec3<f32>) -> f32 {
+    // Turned off the axes, or its cells show as blocks on the slopes.
+    let p = vec3<f32>(dot(at, vec3<f32>(0.36, 0.48, -0.80)), dot(at, vec3<f32>(-0.80, 0.60, 0.0)), dot(at, vec3<f32>(0.48, 0.64, 0.60)));
+    let i = floor(p.y);
+    let f = p.y - i;
+    let a = noise2(p.xz + i * vec2<f32>(37.3, 17.9));
+    let b = noise2(p.xz + (i + 1.0) * vec2<f32>(37.3, 17.9));
+    return mix(a, b, f * f * (3.0 - 2.0 * f));
+}
+
+// What rock is like up close, on one slice through it.
+struct Skin {
+    lumps: f32,
+    grit: f32,
+    speck: f32, // crystals
+    pit: f32,
+    crack: f32, // a break that never opened: jagged, and here and there only
+}
+
+fn skin(q: vec2<f32>, q2: vec2<f32>, close: f32, closer: f32) -> Skin {
+    let lumps = noise2(q * 1.9) * 0.5 + noise2(q2 * 3.7) * 0.3;
+    var grit = 0.0;
+    var speck = 0.0;
+    var pit = 0.0;
+    if close > 0.0 {
+        grit = noise2(vec2<f32>(q.x * 0.8 - q.y * 0.6, q.x * 0.6 + q.y * 0.8) * 14.0) + noise2(vec2<f32>(q2.x * 0.5 - q2.y * 0.87, q2.x * 0.87 + q2.y * 0.5) * 29.0) * 0.6;
+    }
+    if closer > 0.0 {
+        speck = noise2(q * 52.0) + noise2(q2 * 91.0) * 0.7;
+        // Turned against the first slice, or both would line up in dashes.
+        let q3 = vec2<f32>(q2.x * 0.8 - q2.y * 0.6, q2.x * 0.6 + q2.y * 0.8);
+        pit = smoothstep(0.62, 0.95, noise2(q3 * 27.0 + 5.0) + noise2(q3 * 61.0) * 0.35);
+    }
+    let w = q * 0.9 + vec2<f32>(noise2(q * 2.3), noise2(q2 * 2.7)) * 0.16
+        + vec2<f32>(noise2(q * 11.0 + 3.0), noise2(q2 * 13.0 + 9.0)) * 0.045 + vec2<f32>(noise2(q * 31.0), noise2(q2 * 37.0)) * 0.014 * close;
+    let some = smoothstep(0.0, 0.35, noise2(q * 0.7 + 7.0));
+    let crack = (1.0 - smoothstep(0.004, 0.012 + 0.030 * some, walls2(w))) * some;
+    return Skin(lumps, grit, speck, pit, crack);
+}
+
 // Where the ground's borders run, worked out in src/world/edges.rs together with
 // its shape. Metres inside each: turf, path, rock. The fourth,
 // below zero, is the earth under a lip of turf. Only `Ground` has them.
@@ -254,7 +295,7 @@ struct Joins {
 
 // Turns the four amounts painted by the land tool into colour, with crisp,
 // hand-cut edges between them however coarse the mesh is.
-fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>, joins: Joins) -> Ground {
+fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>, lie: f32, joins: Joins) -> Ground {
     let broad = fbm2(p.xz * 0.11);
     let mid = fbm2(p.xz * 0.55 + 31.0);
     let fine = noise2(p.xz * 3.1);
@@ -349,7 +390,7 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>, joins: Joins) -
     // Tilted beds of stone, picked out in two tones, lit on their ledges.
     let bed = p.y * 1.15 + fbm2(p.xz * 0.16) * 1.8;
     let layer = hash_step(bed);
-    let stone = mix(surface.rock_dark.rgb, surface.rock.rgb, clamp(0.25 + layer * 0.6 + facet.y * 0.6 + mid * 0.25, 0.0, 1.0));
+    let stone = mix(surface.rock_dark.rgb, surface.rock.rgb, clamp(0.25 + layer * 0.6 + lie * 0.6 + mid * 0.25, 0.0, 1.0));
     c = mix(c, stone, rocky);
     rough = mix(rough, 0.9, rocky);
 
@@ -368,29 +409,30 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>, joins: Joins) -
     var relief = beside * ((1.0 - max(bare, worn)) * (0.012 + thatch * 0.0016) + worn * (grit_path * 0.0009 + chip * 0.009)) * (1.0 - rocky);
     if rocky > 0.01 && dist < 70.0 {
         // Two slanted slices through the rock for its walls, and the plan for its
-        // tops, so no face is ever smeared.
-        let top = facet.y > 0.8;
-        let q = select(vec2<f32>(p.x + p.z * 0.7, p.y * 1.5 + p.z * 0.35), p.xz, top);
-        let q2 = select(vec2<f32>(p.z - p.x * 0.6, p.y * 1.4 - p.x * 0.3), vec2<f32>(p.z * 0.8 - p.x * 0.6, p.x * 0.8 + p.z * 0.6), top);
+        // tops, so no face is ever smeared. One passes into the other: where they
+        // changed over at once there was a line, and every triangle was a tile.
         let mid_far = 1.0 - smoothstep(18.0, 45.0, dist);
-        let lumps = noise2(q * 1.9) * 0.5 + noise2(q2 * 3.7) * 0.3;
-        let grit = noise2(vec2<f32>(q.x * 0.8 - q.y * 0.6, q.x * 0.6 + q.y * 0.8) * 14.0) + noise2(vec2<f32>(q2.x * 0.5 - q2.y * 0.87, q2.x * 0.87 + q2.y * 0.5) * 29.0) * 0.6;
         let closer_rock = 1.0 - smoothstep(2.5, 9.0, dist);
+        let level = smoothstep(0.70, 0.86, lie);
+        let q = select(vec2<f32>(p.x + p.z * 0.7, p.y * 1.5 + p.z * 0.35), p.xz, level > 0.5);
+        let q2 = select(vec2<f32>(p.z - p.x * 0.6, p.y * 1.4 - p.x * 0.3), vec2<f32>(p.z * 0.8 - p.x * 0.6, p.x * 0.8 + p.z * 0.6), level > 0.5);
+        var s = skin(q, q2, close, closer_rock);
+        if level > 0.0 && level < 1.0 {
+            let other = level <= 0.5;
+            let o = skin(select(vec2<f32>(p.x + p.z * 0.7, p.y * 1.5 + p.z * 0.35), p.xz, other),
+                select(vec2<f32>(p.z - p.x * 0.6, p.y * 1.4 - p.x * 0.3), vec2<f32>(p.z * 0.8 - p.x * 0.6, p.x * 0.8 + p.z * 0.6), other), close, closer_rock);
+            let k = select(1.0 - level, level, other);
+            s = Skin(mix(s.lumps, o.lumps, k), mix(s.grit, o.grit, k), mix(s.speck, o.speck, k), mix(s.pit, o.pit, k), mix(s.crack, o.crack, k));
+        }
+        let lumps = s.lumps;
+        let grit = s.grit;
         relief += rocky * mid_far * lumps * 0.05 + rocky * close * grit * 0.0035;
         c *= 1.0 + rocky * (lumps * 0.20 * mid_far + grit * 0.10 * close);
-        if closer_rock > 0.0 {
-            // Within a few steps: crystals, pits, and hairlines that never opened.
-            let speck = noise2(q * 52.0) + noise2(q2 * 91.0) * 0.7;
-            // Turned against the first slice, or both would line up in dashes.
-            let q3 = vec2<f32>(q2.x * 0.8 - q2.y * 0.6, q2.x * 0.6 + q2.y * 0.8);
-            let pit = smoothstep(0.62, 0.95, noise2(q3 * 27.0 + 5.0) + noise2(q3 * 61.0) * 0.35);
-            let w = q * 1.7 + vec2<f32>(noise2(q * 3.1), noise2(q2 * 3.7)) * 0.38;
-            let hair = (1.0 - smoothstep(0.006, 0.030, walls2(w))) * smoothstep(-0.05, 0.35, noise2(q * 1.1 + 7.0));
-            c *= 1.0 + rocky * closer_rock * (speck * 0.13 - pit * 0.22 - hair * 0.42);
-            relief += rocky * closer_rock * (speck * 0.0006 - pit * 0.0018 - hair * 0.0015);
-        }
+        c *= 1.0 + rocky * closer_rock * (s.speck * 0.13 - s.pit * 0.22);
+        c *= 1.0 - rocky * mid_far * s.crack * 0.55;
+        relief += rocky * closer_rock * (s.speck * 0.0006 - s.pit * 0.0018) - rocky * close * s.crack * 0.006;
         if surface.kind.x == 1.0 {
-            let face = rocky * (1.0 - smoothstep(0.62, 0.85, facet.y));
+            let face = rocky * (1.0 - smoothstep(0.55, 0.78, lie));
             // Edges are chipped, coarse and fine.
             let chips = lumps * 0.05 + noise2(q * 7.0) * 0.018 + noise2(q2 * 19.0) * 0.009 * close;
             var b = Strata(0.0, 0.0, 0.5, 0.5, 0.0);
@@ -435,8 +477,22 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>, joins: Joins) -
             lean = mid_far * (vec3<f32>(luck, fract(luck * 13.1), fract(luck * 7.3)) - 0.5) * vec3<f32>(0.50, 0.30, 0.50);
         }
         // Lichen and salt in pale blots.
-        let blot = smoothstep(0.32, 0.5, noise2(q * 2.7 + 40.0)) * smoothstep(0.2, 0.8, facet.y + 0.3);
+        let blot = smoothstep(0.30, 0.55, noise3(p * 2.7 + 40.0) + noise3(p * 21.0) * 0.22 * close) * smoothstep(0.2, 0.8, lie + 0.3);
         c = mix(c, vec3<f32>(0.27, 0.255, 0.20), blot * rocky * mid_far * 0.35);
+        if joins.known && wet < 1.0 {
+            // As at reference/rock-turf/05.jpg: moss and soil creep out from the
+            // turf over the stone, first into its cracks and hollows, and thin out.
+            let from_turf = exp(min(joins.at.x, 0.0) * 1.7);
+            let hold = -lumps * 0.75 + s.crack * 0.45 + noise3(p * 1.3 + 7.0) * 0.30 + (noise3(p * 17.0) + noise3(p * 43.0) * 0.6) * 0.30 * close;
+            let grows = rocky * (1.0 - wet) * smoothstep(0.15, 0.55, lie);
+            let soil = grows * smoothstep(0.30, 0.85, hold * 0.8 + from_turf * 1.05);
+            c = mix(c, vec3<f32>(0.098, 0.074, 0.046) * (1.0 + 0.4 * grit), soil * 0.75);
+            let moss = grows * smoothstep(0.50, 0.74, hold + from_turf * 0.62);
+            let tufts = noise3(p * 38.0) + noise3(p * 95.0) * 0.6;
+            let hue = smoothstep(-0.35, 0.35, noise3(p * 0.9 + 3.0));
+            c = mix(c, mix(vec3<f32>(0.052, 0.064, 0.026), vec3<f32>(0.118, 0.102, 0.044), hue) * (1.0 + 0.55 * tufts * close), moss * 0.90);
+            relief += moss * close * (0.010 + tufts * 0.0030);
+        }
     }
     if sandy > 0.01 && dist < 16.0 {
         let dry = 1.0 - wet;
@@ -631,7 +687,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             var joins = Joins(false, vec4<f32>(0.0));
             @if(VERTEX_UVS_A && VERTEX_UVS_B)
             joins = Joins(surface.kind.x == 1.0, vec4<f32>(in.uv, in.uv_b));
-            let g = ground_at(amounts, p, up, joins);
+            let g = ground_at(amounts, p, up, mix(up.y, pbr.N.y, 0.8), joins);
             pbr.material.base_color = vec4<f32>(frosted(g.color, p, up, amounts.g * 0.30 * (1.0 - g.wet)), 1.0);
             pbr.material.perceptual_roughness = g.rough;
             pbr.material.reflectance = vec3<f32>(0.15);
