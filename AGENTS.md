@@ -85,6 +85,9 @@ waiting for tests, most of them speed tests of the same slowdown. So:
   with that, not with scripts of your own, and once per change.
 - **Half an hour is enough for making one thing faster.** Still too slow? Leave out the dear
   part or make it simpler, write down on the board what it cost, and go on.
+- **Long work for the processor that can wait goes through `scripts/mt spare <command>`:** baking
+  land, a big `cargo` build or test. It stands still for the few minutes in which somebody measures.
+  Started any other way it spoils everybody's speeds, and their checks fail for nothing.
 - Before measuring, ask whether the other agent already has: `/home/kora/mindtide-work/.checked/*/speed.txt`.
 
 ## Finishing

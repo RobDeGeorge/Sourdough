@@ -42,6 +42,8 @@ scripts/mt <command>
   web       build the browser version into dist/
   webtest   start that build in a real browser, press keys, take pictures
   speed     build, then tour ten spots beside what is live: speeds, and pictures of both
+  spare     run a long job that can wait, such as baking land or a big cargo build; it stands
+            still while speed is measured: scripts/mt spare <command ...>
   check     test, walk, web, webtest and the tour, on a copy of your last commit: do this
             before deploying, and go on working meanwhile. If only web/ has changed since
             what is live, just web and webtest; check full does it all
@@ -108,6 +110,8 @@ t_photo() {
   local out="$SHOTS/photo-$1"
   cargo build -q --features autotest
   local last="target/pictures/$1_${2:-all}"
+  # Not while somebody measures speed. Several may take pictures at once.
+  exec 8>"$MEASURING"; flock -s 8
   rm -rf "$out"; mkdir -p "$out"
   MINDTIDE_AREA=$1 MINDTIDE_PHOTOS=tests/views/$1${2:+_$2}.json MINDTIDE_SHOTS=$out RUST_LOG=${RUST_LOG:-warn} \
     timeout 200 xvfb-run -a -s '-screen 0 1280x720x24' cargo run -q --features autotest
@@ -181,6 +185,23 @@ as_live() { [ "$(git -C "$LIVE" rev-parse HEAD)" = "$(git rev-parse main)" ] && 
 # Only the page round the game has changed: its menus, console, compass, sounds.
 only_page() { as_live src assets Cargo.toml Cargo.lock tests ':!tests/web.mjs'; }
 
+# Speeds measured beside a busy processor are wrong. Long jobs that can wait are started with
+# `scripts/mt spare`, and stand still while something is measured. Pictures wait for it too.
+SPARE=mindtide-spare.slice
+MEASURING=/home/kora/mindtide-board/.measuring
+t_spare() {
+  [ $# -gt 0 ] || { echo "scripts/mt spare <command ...>"; exit 1; }
+  systemd-run --user --scope --quiet --collect --slice="$SPARE" -p OOMPolicy=continue nice -n 15 "$@"
+}
+hush() {
+  exec 8>"$MEASURING"; flock 8
+  # Should this be killed before it can say go on, a timer says it.
+  systemctl --user stop mt-go-on.timer 2>/dev/null || true
+  systemd-run --user --quiet --collect --unit=mt-go-on --on-active=15m systemctl --user thaw "$SPARE" 2>/dev/null || true
+  systemctl --user freeze "$SPARE" 2>/dev/null || true
+}
+go_on() { systemctl --user thaw "$SPARE" 2>/dev/null || true; systemctl --user stop mt-go-on.timer 2>/dev/null || true; }
+
 t_web() {
   if [ -f "$LIVE/dist/mindtide_bg.wasm" ] && as_live src Cargo.toml Cargo.lock; then
     echo "the game itself is as it is live: only the page is made anew"
@@ -214,7 +235,8 @@ t_webtest() {
   PORT=$TEST_PORT MINDTIDE_DIR=$PWD MINDTIDE_NOTES=$PWD/target/notes MINDTIDE_TALK=$PWD/target/talk \
     MINDTIDE_PREVIEW=$PWD/target/preview MINDTIDE_PASSCODE=$PWD/target/talk/passcode python3 "$SERVER" >"$SHOTS/web/server.log" 2>&1 &
   local server=$!
-  trap "kill $server 2>/dev/null || true" EXIT
+  trap "kill $server 2>/dev/null || true; go_on" EXIT
+  hush
   # It measures speed, so nobody's Blender or browser build beside it.
   quiet node tests/web.mjs "http://127.0.0.1:$TEST_PORT/" "$SHOTS/web"
 }
@@ -234,7 +256,8 @@ t_tour() {
   rm -rf "$out"; mkdir -p "$out"
   squeeze assets/areas
   SERVING=()
-  trap 'kill "${SERVING[@]}" 2>/dev/null || true' EXIT
+  trap 'kill "${SERVING[@]}" 2>/dev/null || true; go_on' EXIT
+  hush
   serve "$LIVE" "$TEST_PORT"; serve "$PWD" $((TEST_PORT + 1))
   sleep 1
   node "$TOOLS/scripts/look/tour.mjs" "http://127.0.0.1:$TEST_PORT/" "http://127.0.0.1:$((TEST_PORT + 1))/" "$TOOLS/scripts/look/spots.json" "$out"
@@ -425,7 +448,7 @@ case "${1:-}" in
   speed|webtest|deploy|workspace) alone "$@" ;;
 esac
 case "${1:-}" in
-  export|land|photo|new-area|test|walk|web|webtest|speed|check|check-here|review|preview|deploy|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
+  export|land|photo|new-area|test|walk|web|webtest|speed|spare|check|check-here|review|preview|deploy|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
   run) cargo run ;;
   *) usage ;;
 esac
