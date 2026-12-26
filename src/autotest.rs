@@ -114,6 +114,9 @@ struct View {
     /// Dusk if left out.
     #[serde(default)]
     hour: Option<f32>,
+    /// Midnights since the first dusk.
+    #[serde(default)]
+    day: i32,
     /// Put the hand lantern down here first. It stays for the views after.
     #[serde(default)]
     lantern: Option<[f32; 3]>,
@@ -166,7 +169,7 @@ fn take_photos(
     }
     if step == 0 {
         requests.write(crate::messages::ToGame::Teleport { pos: view.pos, target: view.target, walk: false });
-        requests.write(crate::messages::ToGame::Clock { hour: Some(view.hour.unwrap_or(19.0)), minutes: None });
+        requests.write(crate::messages::ToGame::Clock { hour: Some(view.hour.unwrap_or(19.0)), minutes: None, day: Some(view.day) });
         requests.write(crate::messages::ToGame::Ease { level: view.ease });
         if let Some((lantern, mut at, mut speed)) = lanterns.iter_mut().next() {
             hands.0 = view.held.then_some(lantern);

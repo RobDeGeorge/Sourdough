@@ -27,7 +27,6 @@ pub struct AreaDef {
     /// How far short of the edge of the ground the player is stopped.
     #[serde(default = "default_edge_margin")]
     pub edge_margin: f32,
-    pub moons: MoonsDef,
     #[serde(default)]
     pub look: Look,
     pub gulls: Option<GullsDef>,
@@ -130,12 +129,6 @@ impl Default for Look {
             foam: [0.95, 0.88, 0.86],
         }
     }
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct MoonsDef {
-    pub luma_dir: [f32; 3],
-    pub vesper_dir: [f32; 3],
 }
 
 /// `layout.json`: where things are, exported from Blender.

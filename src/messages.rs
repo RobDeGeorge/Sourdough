@@ -46,6 +46,9 @@ pub enum ToGame {
         hour: Option<f32>,
         #[serde(default)]
         minutes: Option<f32>,
+        /// Midnights since the first dusk: where the moons are.
+        #[serde(default)]
+        day: Option<i32>,
     },
     Settings {
         sensitivity: Option<f32>,
@@ -83,7 +86,7 @@ pub enum ToUi {
     /// A `seat` within reach, `seated`, or none.
     Seat { state: Option<&'static str> },
     /// The hour, 0 to 24. Sent twice a second.
-    Clock { hour: f32 },
+    Clock { hour: f32, day: i32 },
     Bookmark { pos: [f32; 3], target: [f32; 3] },
     /// What came of something asked in the console.
     Answer { text: String, ok: bool },

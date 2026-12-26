@@ -2,13 +2,14 @@
 //! creatures all look at it.
 //!
 //! The sun comes up over the hills (+z) and goes down in the sea (-z). The
-//! moons run the other way: out of the sea at dusk, over the land by morning.
+//! moons run the other way: `moons.rs` says why, and where they are.
 //! What each hour looks like is in `Now::at`; the dusk among them is the `look`
 //! of the area itself.
 
 use bevy::prelude::*;
 
 use super::air::{Air, MAX_LAMPS};
+use super::moons::{self, Moon};
 use super::painted::Painted;
 use super::sky::SkyMaterial;
 use super::water::OceanMaterial;
@@ -17,9 +18,11 @@ use crate::messages::{ToGame, ToUi};
 use crate::state::AppState;
 
 /// The hour the world was painted at, and starts at.
-const DUSK: f32 = 19.0;
+const DUSK: f32 = moons::FIRST_DUSK;
 /// Real minutes from one dusk to the next, unless the player says otherwise.
 const MINUTES: f32 = 48.0;
+/// Light from Vesper when it is full, beside Luma's.
+const VESPER: f32 = 0.4;
 /// The sky moves in small steps: telling every surface costs a little.
 const STEP: f32 = 0.2;
 
@@ -27,6 +30,8 @@ const STEP: f32 = 0.2;
 pub struct Clock {
     /// 0 to 24.
     pub hour: f32,
+    /// Midnights since the first dusk. The moons are elsewhere every night.
+    pub day: i32,
     /// Real minutes in a day; 0 holds it still.
     minutes: f32,
     /// Where a hand on the slider wants it to be.
@@ -40,7 +45,15 @@ impl Default for Clock {
         let hour = std::env::var("MINDTIDE_HOUR").ok().and_then(|h| h.parse().ok()).unwrap_or(DUSK);
         #[cfg(not(feature = "autotest"))]
         let hour = DUSK;
-        Self { hour, minutes: if cfg!(feature = "autotest") { 0.0 } else { MINUTES }, towards: None }
+        Self { hour, day: 0, minutes: if cfg!(feature = "autotest") { 0.0 } else { MINUTES }, towards: None }
+    }
+}
+
+impl Clock {
+    fn pass(&mut self, hours: f32) {
+        let hour = self.hour + hours;
+        self.day += (hour / 24.0).floor() as i32;
+        self.hour = hour.rem_euclid(24.0);
     }
 }
 
@@ -48,10 +61,15 @@ impl Default for Clock {
 #[derive(Resource, Clone)]
 pub struct Now {
     pub hour: f32,
+    pub day: i32,
+    /// Hours since the first dusk.
+    pub t: f32,
     pub sky: Hour,
     pub sun: Vec3,
-    pub luma: Vec3,
-    pub vesper: Vec3,
+    pub luma: Moon,
+    pub vesper: Moon,
+    /// Towards the moon that is not lighting the world, and how bright it is.
+    pub other: Vec4,
     /// Towards whichever of them lights the world, and how strongly, in lux.
     pub light: Vec3,
     pub lux: f32,
@@ -59,7 +77,7 @@ pub struct Now {
     pub stars: f32,
     /// 0 out, 1 lit. Mara goes round with a taper, so not all at once.
     pub lamps: [f32; MAX_LAMPS],
-    /// How far the moons have turned since dusk.
+    /// How far the stars have turned since the first dusk.
     pub turned: Quat,
     /// Somebody moved the clock: everything has to follow at once.
     rush: bool,
@@ -241,19 +259,7 @@ fn between(h: f32, from: f32, to: f32, slide: f32) -> f32 {
 }
 
 impl Now {
-    /// How far the sky has turned since dusk.
-    fn turned(hour: f32) -> Quat {
-        Quat::from_rotation_x((((hour - DUSK + 36.0).rem_euclid(24.0) - 12.0) * 15.0).to_radians())
-    }
-
-    /// Towards each moon at an hour, above the horizon or below it.
-    pub fn moons(hour: f32, area: &CurrentArea) -> (Vec3, Vec3) {
-        let turned = Self::turned(hour);
-        let way = |d: [f32; 3]| turned * Vec3::from(d).normalize_or(Vec3::Y);
-        (way(area.def.moons.luma_dir), way(area.def.moons.vesper_dir))
-    }
-
-    pub fn at(hour: f32, area: &CurrentArea) -> Self {
+    pub fn at(day: i32, hour: f32, area: &CurrentArea) -> Self {
         let dusk = Hour::dusk(&area.def.look);
         let keys = [
             (0.0, NIGHT),
@@ -273,21 +279,29 @@ impl Now {
         let k = ((hour - a) / (b - a)).clamp(0.0, 1.0);
         let mut sky = from.mix(to, k * k * (3.0 - 2.0 * k));
 
-        // Fifteen degrees an hour, both of them.
-        let turn = |h: f32| (h * 15.0).to_radians();
-        let up = turn(hour - 6.7);
-        let sun = Vec3::new(-0.42, up.sin(), up.cos()).normalize();
-        let turned = Self::turned(hour);
-        let (luma, vesper) = Self::moons(hour, area);
+        let t = moons::since(day, hour);
+        let sun = moons::sun(hour);
+        let (luma, vesper) = moons::at(t);
+        // At night the brighter moon lights the world. The page can draw one
+        // light only, so it dims as they change over, unless they are together.
+        let (a, b) = (luma.gives(), vesper.gives() * VESPER);
+        let (moon, brightest, other) = if a >= b { (luma, a, vesper) } else { (vesper, b, luma) };
+        let apart = 1.0 - ((luma.way.dot(vesper.way) - 0.94) / 0.05).clamp(0.0, 1.0);
+        let ahead = ((a - b).abs() / (0.3 * brightest).max(1e-4)).clamp(0.0, 1.0);
+        let gives = brightest * (1.0 + (ahead - 1.0) * apart);
 
         // One of them lights the world at a time, and they change over when
         // neither throws a shadow worth the name.
         let by_day = (6.0..18.8).contains(&hour);
-        let light = if by_day { sun } else { luma };
+        let light = if by_day { sun } else { moon.way };
         let shown = if by_day {
             between(hour, 6.75, 18.68, 0.5)
         } else {
-            (light.y / 0.12).clamp(0.0, 1.0) * if hour > 12.0 { ((hour - 18.8) / 0.2).clamp(0.0, 1.0) } else { 1.0 }
+            // At dusk most of the light is the afterglow, from the same side.
+            let night = between(hour, 19.4, 5.0, 1.8);
+            let dusk = (light.y / 0.12).clamp(0.0, 1.0) * if hour > 12.0 { ((hour - 18.8) / 0.2).clamp(0.0, 1.0) } else { 1.0 };
+            sky.light = sky.light.lerp(v(1.0, 0.36, 0.15), moon.shade * night);
+            dusk + (gives - dusk) * night
         };
         // The sun reddens as it sinks, whatever the hour says.
         if by_day {
@@ -300,7 +314,10 @@ impl Now {
             let round = if i < first { 0.0 } else { (i - first) as f32 * 0.03 };
             *lamp = if fire { 1.0 } else { between(hour, 18.1 + round, 7.0 + round, 0.05) };
         }
-        Self { hour, sky, sun, luma, vesper, light, lux: sky.lux * shown, stars: between(hour, 17.9, 6.6, 2.4), lamps, turned, rush: false }
+        let stars = between(hour, 17.9, 6.6, 2.4);
+        let other = if by_day { luma } else { other };
+        let other = other.way.extend(other.gives() * (0.25 + 0.75 * stars));
+        Self { hour, day, t, sky, sun, luma, vesper, other, light, lux: sky.lux * shown, stars, lamps, turned: moons::stars(t), rush: false }
     }
 
     /// The sun itself, dimming as it goes under.
@@ -336,8 +353,16 @@ impl Plugin for DayPlugin {
 
 fn set_clock(mut asked: MessageReader<ToGame>, mut clock: ResMut<Clock>) {
     for ask in asked.read() {
-        if let ToGame::Clock { hour, minutes } = ask {
-            if let Some(hour) = hour {
+        if let ToGame::Clock { hour, minutes, day } = ask {
+            if let Some(day) = day {
+                clock.day = (*day).clamp(0, 100_000);
+                // Told both, there is no sweeping round: that could pass midnight.
+                if let Some(hour) = hour {
+                    clock.hour = hour.rem_euclid(24.0);
+                    clock.towards = None;
+                }
+            }
+            if let (Some(hour), None) = (hour, day) {
                 clock.towards = Some(hour.rem_euclid(24.0));
             }
             if let Some(minutes) = minutes {
@@ -358,13 +383,13 @@ fn run_clock(
 ) {
     if clock.minutes > 0.0 {
         let hours = time.delta_secs() * 24.0 / (clock.minutes * 60.0);
-        clock.hour = (clock.hour + hours).rem_euclid(24.0);
+        clock.pass(hours);
     }
     if let Some(towards) = clock.towards {
         // The sky sweeps round to where it was asked to be, the short way.
         let gap = (towards - clock.hour + 36.0).rem_euclid(24.0) - 12.0;
         let most = time.delta_secs() * if cfg!(feature = "autotest") { 1e6 } else { gap.abs() * 5.0 + 0.6 };
-        clock.hour = (clock.hour + gap.clamp(-most, most)).rem_euclid(24.0);
+        clock.pass(gap.clamp(-most, most));
         if gap.abs() <= most {
             clock.hour = towards;
             clock.towards = None;
@@ -373,15 +398,15 @@ fn run_clock(
     let t = time.elapsed_secs();
     let stale = now.as_ref().is_none_or(|n| {
         let gap = ((n.hour - clock.hour + 36.0).rem_euclid(24.0) - 12.0).abs();
-        gap > 0.0 && (clock.towards.is_some() || gap > 24.0 * STEP / (clock.minutes.max(0.01) * 60.0) || clock.minutes == 0.0)
+        n.day != clock.day || gap > 0.0 && (clock.towards.is_some() || gap > 24.0 * STEP / (clock.minutes.max(0.01) * 60.0) || clock.minutes == 0.0)
     }) || area.is_changed();
     if stale {
-        let jump = now.is_none_or(|n| ((n.hour - clock.hour + 36.0).rem_euclid(24.0) - 12.0).abs() > 0.05);
-        commands.insert_resource(Now { rush: jump || clock.towards.is_some() || area.is_changed(), ..Now::at(clock.hour, &area) });
+        let jump = now.is_none_or(|n| (n.day - clock.day).abs() > 1 || (n.day != clock.day && (4.0..20.0).contains(&clock.hour)) || ((n.hour - clock.hour + 36.0).rem_euclid(24.0) - 12.0).abs() > 0.05);
+        commands.insert_resource(Now { rush: jump || clock.towards.is_some() || area.is_changed(), ..Now::at(clock.day, clock.hour, &area) });
     }
     if (t - *told).abs() > 0.5 {
         *told = t;
-        ui.write(ToUi::Clock { hour: clock.hour });
+        ui.write(ToUi::Clock { hour: clock.hour, day: clock.day });
     }
 }
 
@@ -411,9 +436,12 @@ fn paint_the_air(
     if now.is_changed() || all {
         for (_, sea) in seas.iter_mut() {
             sea.air.turn_to(&fresh);
-            sea.set_vesper(now.vesper);
+            sea.set_other(now.other);
         }
-        skies.iter_mut().for_each(|(_, m)| m.air.turn_to(&fresh));
+        for (_, sky) in skies.iter_mut() {
+            sky.air.turn_to(&fresh);
+            sky.turn_to(&now);
+        }
     }
     if all {
         waiting.clear();

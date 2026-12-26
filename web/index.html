@@ -661,6 +661,9 @@
     if (typeof time.minutes === 'number') optDay.value = String(time.minutes);
     if (!optDay.value) optDay.value = '48';
     let hour = askedHour >= 0 ? askedHour % 24 : typeof time.hour === 'number' ? time.hour : 19;
+    // Midnights since the first dusk; the moons are elsewhere every night.
+    const askedDay = parseInt(asked.get('day'), 10);
+    let day = askedDay >= 0 ? askedDay : !(askedHour >= 0) && Number.isInteger(time.day) ? time.day : hour < 12 ? 1 : 0;
     let heading = null, holdingSlider = false;
     function showHour() {
       const quarter = Math.floor(hour * 4) / 4;
@@ -670,7 +673,7 @@
       if (pauseOverlay.style.display === 'flex') { drawBars(); drawSky(quarter); }
     }
     function keepTime() {
-      try { localStorage.setItem('mindtide_time', JSON.stringify({ hour, minutes: parseFloat(optDay.value) })); } catch (_) {}
+      try { localStorage.setItem('mindtide_time', JSON.stringify({ hour, day, minutes: parseFloat(optDay.value) })); } catch (_) {}
     }
     function goToHour(h) {
       heading = ((h % 24) + 24) % 24;
@@ -678,6 +681,7 @@
     }
     function onClock(e) {
       hour = e.hour;
+      day = e.day;
       if (heading !== null && Math.abs(hour - heading) < 0.05) heading = null;
       showHour();
       keepTime();
@@ -690,7 +694,7 @@
       goToHour((heading ?? hour) + (e.code === 'BracketRight' ? 1 : -1));
     });
     showHour();
-    sendCmd({ type: 'clock', hour, minutes: parseFloat(optDay.value) });
+    sendCmd({ type: 'clock', hour, day, minutes: parseFloat(optDay.value) });
 
     function setDay(minutes) {
       const value = String(minutes);
@@ -706,6 +710,8 @@
       hud: () => lastHud,
       hour: () => heading ?? hour,
       goToHour,
+      night: () => day + (hour >= 12 ? 1 : 0),
+      goToNight: (n) => sendCmd({ type: 'clock', day: n - (hour >= 12 ? 1 : 0) }),
       day: () => parseFloat(optDay.value),
       setDay,
       places: () => loreData?.places ?? {},

@@ -22,7 +22,7 @@ struct Ocean {
     shallow: Vec4,
     /// The colour, then how high the tide stands.
     foam: Vec4,
-    vesper: Vec4,
+    other: Vec4,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -40,8 +40,9 @@ pub struct OceanMaterial {
 }
 
 impl OceanMaterial {
-    pub fn set_vesper(&mut self, way: Vec3) {
-        self.ocean.vesper = way.extend((way.y / 0.12).clamp(0.0, 1.0));
+    /// The moon that is not lighting the world makes a road too.
+    pub fn set_other(&mut self, moon: Vec4) {
+        self.ocean.other = moon;
     }
 }
 
@@ -147,7 +148,7 @@ fn pour_sea(
             deep: c(look.deep_water),
             shallow: c(look.shallow_water),
             foam: Vec3::from(look.foam).extend(0.0),
-            vesper: Vec3::from(area.def.moons.vesper_dir).normalize_or(Vec3::Y).extend(1.0),
+            other: Vec4::Y,
         },
         pool: Vec4::ZERO,
         slopes: None,

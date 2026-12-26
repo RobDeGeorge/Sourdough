@@ -10,7 +10,7 @@ struct Ocean {
     deep: vec4<f32>,
     shallow: vec4<f32>,
     foam: vec4<f32>,   // w how high the tide stands
-    vesper: vec4<f32>, // xyz towards the smaller moon
+    other: vec4<f32>, // xyz towards the moon that is not lighting the world, w how bright it is
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> ocean: Ocean;
@@ -109,8 +109,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     let road_n = normalize(vec3<f32>(-grad.x * 0.30 - fine.x, 1.0, -grad.y * 0.30 - fine.y));
     let luma = pow(max(dot(road_n, normalize(air.moon.xyz + V)), 0.0), 420.0);
-    let vesper = pow(max(dot(road_n, normalize(ocean.vesper.xyz + V)), 0.0), 500.0);
-    color += air.moon_color.rgb * smoothstep(0.12, 0.55, luma) * 0.85 + vec3<f32>(0.55, 0.72, 1.0) * smoothstep(0.2, 0.6, vesper) * 0.35 * ocean.vesper.w;
+    let other = pow(max(dot(road_n, normalize(ocean.other.xyz + V)), 0.0), 500.0);
+    color += air.moon_color.rgb * smoothstep(0.12, 0.55, luma) * 0.85 + vec3<f32>(0.55, 0.72, 1.0) * smoothstep(0.2, 0.6, other) * 0.35 * ocean.other.w;
 
     // Steep little crests catch the light and froth.
     // Where water was broken the bubbles stay a while, in shreds.

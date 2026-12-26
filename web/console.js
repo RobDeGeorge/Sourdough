@@ -86,6 +86,14 @@ export function makeConsole(world) {
         const n = world.day();
         return n ? `A day lasts ${n} minutes.` : 'Time stands still.';
       } },
+    night: { does: 'which night it is, or go to it: the moons differ every night', use: 'night [1 to 9999]', offers: () => ['1', '7', '10'],
+      run: ([text]) => {
+        if (text === undefined) return `It is night ${world.night()}.`;
+        const n = number(text, 'The night');
+        if (!Number.isInteger(n) || n < 1 || n > 9999) wrong('Nights are counted from 1 to 9999.');
+        world.goToNight(n);
+        return `It is now night ${n}.`;
+      } },
     fly: { does: 'fly: Space up, Q down', use: 'fly', run: () => { world.send({ type: 'mode', fly: true }); return 'Flying.'; } },
     walk: { does: 'come back to the ground', use: 'walk', run: () => {
       if (world.hud()?.mode === 'Row') wrong('You are in the boat: step out with E, or fly.');

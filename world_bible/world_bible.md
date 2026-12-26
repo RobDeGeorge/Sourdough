@@ -17,10 +17,10 @@
 
 ## 2. Cosmology — Luma & Vesper (The Twin Moons)
 
-Hanging low and luminous above the perpetual warm dusk are **Luma & Vesper**—two pale, pearl-lit moons softly orbiting a shared center. Wrapping gently around and linking them is a **faint ring of drifting stardust**—delicate silver-gold particles moving so slowly you only notice their drift if you stop and watch.
+Hanging low and luminous above the perpetual warm dusk are **Luma & Vesper**—two small, close moons that circle faster than the world turns. They rise out of the sea at dusk as thin crescents, are nearly full by midnight, and set over the hills. Along their path lies a **faint band of drifting stardust**, knocked off them both and seen only once the sky is dark.
 
 - **Luma:** The slightly larger, warmer pearl moon hanging closer to the sea horizon.
-- **Vesper:** The smaller, brighter silver-pale companion orbiting just above Luma, threaded by the drifting stardust ribbon.
+- **Vesper:** The smaller silver-pale companion, a little further out and so a little slower. It rises later every night, and every twelve days Luma catches it up. From the 7th night to the 17th, and then every 30 nights, Luma turns copper in the shadow of the world near midnight.
 - **Lighting Mood:** Warm amber-peach near the horizon fading upward into twilight plum and deep indigo-violet, casting gentle twin reflections across the calm sea.
 - **Quiet Mystery:** When you arrive in Mindtide—or when a new story is about to unfold—the stardust ring between Luma and Vesper subtly brightens, letting the locals know you're here.
 

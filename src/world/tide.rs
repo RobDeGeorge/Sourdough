@@ -1,21 +1,24 @@
 //! The tide. Both moons pull the sea up on their own side of the world and on
 //! the far side too, so it stands high twice a day: when they are overhead,
-//! near midnight, and when they are underfoot, near noon.
+//! near eleven at night, and when they are underfoot, near eleven in the
+//! morning. When the moons stand together or opposite they pull as one, and the
+//! tides are big; when they are a quarter of the sky apart the tides are small.
 //!
 //! The land, and where shingle and moss lie on it, belongs to the middle level
 //! (`water_level_y`). Whatever asks where the water is now asks `Tide`.
 
 use bevy::prelude::*;
 
-use super::day::{Clock, Now};
+use super::day::Clock;
+use super::moons;
 use crate::area::CurrentArea;
 
 /// Metres of water for a moon's full pull.
-const PULL: f32 = 0.52;
+const PULL: f32 = 0.50;
 /// The smaller moon's share.
-const VESPER: f32 = 0.45;
+const VESPER: f32 = 0.30;
 /// Takes the average over a day to nothing.
-const REST: f32 = 0.25;
+const REST: f32 = 0.27;
 /// Metres an hour that wet sand dries out downwards as the sea leaves it.
 const DRIES: f32 = 0.10;
 
@@ -32,7 +35,7 @@ impl Tide {
     }
 }
 
-/// How hard a moon this high in the sky pulls: 1 overhead or underfoot, -0.5
+/// How hard a moon pulls that stands this high above the middle of the world: 1 overhead or underfoot, -0.5
 /// on the horizon.
 fn pull(up: f32) -> f32 {
     1.5 * up * up - 0.5
@@ -43,14 +46,15 @@ fn height(luma: f32, vesper: f32) -> f32 {
     PULL * (pull(luma) + VESPER * pull(vesper) - REST)
 }
 
-pub fn at(hour: f32, area: &CurrentArea) -> f32 {
-    let (luma, vesper) = Now::moons(hour, area);
-    height(luma.y, vesper.y)
+/// So many hours after the first dusk.
+pub fn at(t: f32) -> f32 {
+    let (luma, vesper) = moons::at(t);
+    height(luma.at.normalize().y, vesper.at.normalize().y)
 }
 
 /// How far up the sand is still wet, in metres above the middle level.
-pub fn wet_to(hour: f32, area: &CurrentArea) -> f32 {
-    (0..=8).map(|i| i as f32 * 0.5).map(|ago| at(hour - ago, area) - ago * DRIES).fold(f32::MIN, f32::max)
+pub fn wet_to(t: f32) -> f32 {
+    (0..=8).map(|i| i as f32 * 0.5).map(|ago| at(t - ago) - ago * DRIES).fold(f32::MIN, f32::max)
 }
 
 pub struct TidePlugin;
@@ -59,7 +63,7 @@ impl Plugin for TidePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Tide>()
             .add_systems(First, |clock: Res<Clock>, area: Option<Res<CurrentArea>>, mut tide: ResMut<Tide>| {
-                let height = area.map_or(0.0, |area| at(clock.hour, &area));
+                let height = area.map_or(0.0, |_| at(moons::since(clock.day, clock.hour)));
                 if tide.height != height {
                     tide.height = height;
                 }
