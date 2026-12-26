@@ -129,7 +129,10 @@ fn vertex(raw: Vertex) -> VertexOutput {
             }
             if surface.kind.x == 13.0 {
                 let far = distance(out.world_position.xyz, view.world_position.xyz);
-                let gone = select(vec2<f32>(7.5, 11.0), vec2<f32>(20.0, 27.0), v.color.b < 0.4 || abs(v.color.b - 0.7) < 0.1);
+                // `EARLY` in herbs.rs: half the small ones go first.
+                let early = abs(v.color.b - 0.45) < 0.02 || abs(v.color.b - 0.95) < 0.02;
+                let small = select(vec2<f32>(7.5, 11.0), vec2<f32>(4.5, 7.0), early);
+                let gone = select(small, vec2<f32>(20.0, 27.0), v.color.b < 0.4 || abs(v.color.b - 0.7) < 0.1);
                 out.world_position.y -= 0.16 * smoothstep(gone.x, gone.y, far);
             }
             out.world_position.x += push;
