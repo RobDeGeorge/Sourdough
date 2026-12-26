@@ -1,7 +1,8 @@
 """Twinmoon Cove: a dock in a small bay, a path from the sand past a campfire
 up to the lighthouse, which stands on a headland with the sea on two sides."""
 
-from land import smooth
+import numpy as np
+from land import _blur, smooth
 
 TOWER = (17.07, -15.88)
 HOUSE = (18.60, -33.60)  # the middle of it, turned 6 degrees: blender/station.py
@@ -72,3 +73,7 @@ def build(land):
     land.scatter("bush", 60, clear * (grass > 0.6) * (slope < 0.9) * smooth(5.5, 7, land.along_xy(*TOWER)), (0.8, 1.2), 1.6, 0.02, 8, clump=0.5)
     land.scatter("driftwood", 7, clear * sand * (at > 0.45) * (at < 1.2), (0.7, 1.15), 9.0, 0.05, 6)
     land.scatter("stick", 70, clear * sand * (at > 0.45) * (at < 1.0), (0.6, 1.4), 0.35, 0.0, 7, clump=0.5)
+    # Off the path by a body's width, off the hearth and its benches, off the buildings.
+    walked = np.clip(_blur((path > 0.02).astype(float), 3) * 6, 0, 1)
+    land.crags(170, (1 - walked) * smooth(8, 9, land.along_xy(*TOWER)) * smooth(10.5, 12, land.along_xy(*HOUSE))
+               * smooth(4.0, 5.0, land.along_xy(5.6, -7.6)) * (at > -0.8), seed=1)

@@ -327,8 +327,37 @@ def skip(land, count):
         land.things.append(Scatter("gap", [None] * count))
 
 
+def crags(land, count, where, size=(0.7, 1.3), apart=1.6, seed=0):
+    """Bedrock breaking out of steep ground, its face looking down the slope.
+    Most of it comes where rock meets turf, which is the edge that shows."""
+    if not land.near:
+        return
+    rng = np.random.default_rng(land.seed * 331 + seed)
+    slope, step = land.slope(), land.x[0, 1] - land.x[0, 0]
+    rock = land.materials()[..., 2]
+    border = 4 * rock * (1 - rock)
+    soft = _blur(land.z, 2)
+    gy, gx = np.gradient(soft, step)
+    n = count * 60
+    x = rng.uniform(land.x.min() + 3, land.x.max() - 3, n)
+    y = rng.uniform(land.y.min() + 3, land.y.max() - 3, n)
+    want = _sample(land, where * np.clip(border + 0.30 * rock, 0, 1) * smooth(0.45, 0.8, slope), x, y)
+    kept = []
+    for px, py in zip(x[(ok := rng.uniform(0, 1, n) < want)], y[ok]):
+        if len(kept) >= count:
+            break
+        s = rng.uniform(*size) if rng.random() < 0.75 else rng.uniform(size[0] * 0.6, size[0])
+        if all((px - k[0]) ** 2 + (py - k[1]) ** 2 > (apart * (s + k[4]) / 2) ** 2 for k in kept):
+            at = lambda f: float(_sample(land, f, np.array(px), np.array(py)))
+            # The face, +y in the model, looks where the ground falls away.
+            turn = np.arctan2(-at(gy), -at(gx)) - np.pi / 2 + rng.normal(0, 0.22)
+            kept.append((px, py, at(land.z) - 0.10 * s, turn, s))
+    land.things.append(Scatter("crag", kept))
+
+
 Land.scatter = scatter
 Land.skip = skip
+Land.crags = crags
 Land.family = family
 
 
