@@ -6,7 +6,7 @@ import bevy_pbr::render::mesh_view_bindings::{view, globals};
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
-import super::air::{air, eye_under, sky_light, window_light, sky_at, through_air, room_of, unsteady, hash2, noise2, fbm2, walls2};
+import super::air::{air, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, room_of, unsteady, hash2, noise2, fbm2, walls2};
 import super::sea_life::{carried, thing, light_net};
 
 struct Surface {
@@ -1155,7 +1155,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         var room: FragmentOutput;
         var solid = 1.0;
         if surface.kind.x == 15.0 { solid = mix(0.10, 1.0, smoothstep(5.5, 16.0, dist_pane)); }
-        room.color = vec4<f32>(through_air(lit + bulb + sky, p, view.world_position.xyz), solid);
+        room.color = vec4<f32>(through_air(lit + bulb + sky, p, view.world_position.xyz), solid * over_the_sea(p, view.world_position.xyz));
         room.color = main_pass_post_lighting_processing(pbr, room.color);
         return room;
     }
@@ -1222,7 +1222,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let mirror = sky_at(reflect(-pbr.V, pbr.N) * vec3<f32>(1.0, sign(1.0), 1.0));
         if indoors < 0 { out.color = vec4<f32>(out.color.rgb + mirror * open * (graze * 0.10 + wet_shine * (0.05 + graze * 0.8)), out.color.a); }
     }
-    out.color = vec4<f32>(through_air(out.color.rgb * through_water(p, view.world_position.xyz), p, view.world_position.xyz), out.color.a);
+    out.color = vec4<f32>(through_air(out.color.rgb * through_water(p, view.world_position.xyz), p, view.world_position.xyz), out.color.a * over_the_sea(p, view.world_position.xyz));
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     return out;
 }
