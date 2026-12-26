@@ -7,9 +7,10 @@ import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
 import super::air::{air, sky_light, window_light, sky_at, through_air, room_of, unsteady, hash2, noise2, fbm2, walls2};
+import super::sea_life::{carried, thing};
 
 struct Surface {
-    kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark, 10 burning wood, 11 coals, 12 driftwood, 13 low plants, 14 a slate roof, 15 a pane of the house. y: sway in metres. z: water level. w: 1 for the glass of lamps lit at dusk
+    kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark, 10 burning wood, 11 coals, 12 driftwood, 13 low plants, 14 a slate roof, 15 a pane of the house, 16 weed in the sea, 17 shells and wrack. y: sway in metres. z: water level. w: 1 for the glass of lamps lit at dusk
     sand: vec4<f32>,
     wet: vec4<f32>,
     grass: vec4<f32>,
@@ -140,9 +141,21 @@ fn vertex(raw: Vertex) -> VertexOutput {
             out.world_position.y -= push * push * 0.45;
         }
     }
+    var level = 0.0;
+    @if(VERTEX_COLORS && VERTEX_UVS_A) {
+        if surface.kind.x >= 16.0 {
+            // Only what the sea moves says where it would lie.
+            var lies = vec4<f32>(0.0);
+            @if(VERTEX_TANGENTS)
+            lies = v.tangent;
+            let moved = carried(out.world_position.xyz, lies, v.color, v.uv, surface.kind.z, view.world_position.xyz);
+            out.world_position = vec4<f32>(moved.at, 1.0);
+            level = moved.level;
+        }
+    }
     out.position = position_world_to_clip(out.world_position.xyz);
     @if(VERTEX_UVS_A)
-    out.uv = v.uv;
+    out.uv = select(v.uv, vec2<f32>(level, v.uv.y), surface.kind.x >= 16.0);
     @if(VERTEX_UVS_B)
     out.uv_b = v.uv_b;
     @if(VERTEX_TANGENTS)
@@ -164,7 +177,7 @@ struct Ground {
 
 // Two greens in broad drifts, shared by the ground and the blades on it.
 fn turf(broad: f32, mid: f32) -> vec3<f32> {
-    return mix(surface.grass.rgb, surface.grass_dry.rgb, smoothstep(-0.15, 0.35, broad + mid * 0.35));
+    return mix(surface.grass.rgb, surface.grass_dry.rgb, smoothstep(-0.50, 0.62, broad + mid * 0.45));
 }
 
 // Scattered round stones, one to a cell at most: height of the stone here,
@@ -244,9 +257,58 @@ fn leaflets(p: vec2<f32>) -> f32 {
     return leaf * (0.45 + 0.55 * own);
 }
 
+// Noise in the solid, for what grows on stone: a flat slice smears on some slope.
+fn noise3(at: vec3<f32>) -> f32 {
+    // Turned off the axes, or its cells show as blocks on the slopes.
+    let p = vec3<f32>(dot(at, vec3<f32>(0.36, 0.48, -0.80)), dot(at, vec3<f32>(-0.80, 0.60, 0.0)), dot(at, vec3<f32>(0.48, 0.64, 0.60)));
+    let i = floor(p.y);
+    let f = p.y - i;
+    let a = noise2(p.xz + i * vec2<f32>(37.3, 17.9));
+    let b = noise2(p.xz + (i + 1.0) * vec2<f32>(37.3, 17.9));
+    return mix(a, b, f * f * (3.0 - 2.0 * f));
+}
+
+// What rock is like up close, on one slice through it.
+struct Skin {
+    lumps: f32,
+    grit: f32,
+    speck: f32, // crystals
+    pit: f32,
+    crack: f32, // a break that never opened: jagged, and here and there only
+}
+
+fn skin(q: vec2<f32>, q2: vec2<f32>, close: f32, closer: f32) -> Skin {
+    let lumps = noise2(q * 1.9) * 0.5 + noise2(q2 * 3.7) * 0.3;
+    var grit = 0.0;
+    var speck = 0.0;
+    var pit = 0.0;
+    if close > 0.0 {
+        grit = noise2(vec2<f32>(q.x * 0.8 - q.y * 0.6, q.x * 0.6 + q.y * 0.8) * 14.0) + noise2(vec2<f32>(q2.x * 0.5 - q2.y * 0.87, q2.x * 0.87 + q2.y * 0.5) * 29.0) * 0.6;
+    }
+    if closer > 0.0 {
+        speck = noise2(q * 52.0) + noise2(q2 * 91.0) * 0.7;
+        // Turned against the first slice, or both would line up in dashes.
+        let q3 = vec2<f32>(q2.x * 0.8 - q2.y * 0.6, q2.x * 0.6 + q2.y * 0.8);
+        pit = smoothstep(0.62, 0.95, noise2(q3 * 27.0 + 5.0) + noise2(q3 * 61.0) * 0.35);
+    }
+    let w = q * 0.9 + vec2<f32>(noise2(q * 2.3), noise2(q2 * 2.7)) * 0.16
+        + vec2<f32>(noise2(q * 11.0 + 3.0), noise2(q2 * 13.0 + 9.0)) * 0.045 + vec2<f32>(noise2(q * 31.0), noise2(q2 * 37.0)) * 0.014 * close;
+    let some = smoothstep(0.0, 0.35, noise2(q * 0.7 + 7.0));
+    let crack = (1.0 - smoothstep(0.004, 0.012 + 0.030 * some, walls2(w))) * some;
+    return Skin(lumps, grit, speck, pit, crack);
+}
+
+// Where the ground's borders run, worked out in src/world/edges.rs together with
+// its shape. Metres inside each: turf, path, rock. The fourth,
+// below zero, is the earth under a lip of turf. Only `Ground` has them.
+struct Joins {
+    known: bool,
+    at: vec4<f32>,
+}
+
 // Turns the four amounts painted by the land tool into colour, with crisp,
 // hand-cut edges between them however coarse the mesh is.
-fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
+fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>, lie: f32, joins: Joins) -> Ground {
     let broad = fbm2(p.xz * 0.11);
     let mid = fbm2(p.xz * 0.55 + 31.0);
     let fine = noise2(p.xz * 3.1);
@@ -294,15 +356,35 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
     let ripples = noise2(vec2<f32>(p.x * 1.1 + mid * 1.5, p.z * 3.6 + broad * 4.0));
     let sand = surface.sand.rgb * (1.0 + 0.09 * near * smoothstep(-0.1, 0.3, ripples) + 0.16 * broad + 0.05 * mid);
     // Judged against what the path leaves, or turf would show along it on the beach.
-    let bare = smoothstep(0.50 - soft, 0.50 + soft, weights.r / max(1.0 - path, 0.05) + edge);
+    var bare = smoothstep(0.50 - soft, 0.50 + soft, weights.r / max(1.0 - path, 0.05) + edge);
+    var worn = smoothstep(0.475 - soft * 1.2, 0.475 + soft * 1.2, path + edge * 0.8);
+    var rocky = smoothstep(0.42, 0.54, weights.b + edge * 0.9);
+    // Turf stands a little proud, and shades what lies along it.
+    var turf_shade = 0.38 * here * bare * (1.0 - smoothstep(0.50, 0.60, weights.r / max(1.0 - path, 0.05) + edge)) * smoothstep(0.02, 0.2, weights.g);
+    var worn_shade = 0.34 * here * worn * (1.0 - smoothstep(0.48, 0.60, path + edge * 0.8)) * smoothstep(0.02, 0.2, weights.g);
+    if joins.known {
+        // In metres now, so no border swims as you come nearer. Beyond what a
+        // pixel can show it is soft.
+        let blur = 0.004 + from_eye * 0.0012;
+        let rag = (noise2(p.xz * 31.0) * 0.010 + noise2(p.xz * 74.0) * 0.006) * beside;
+        bare = 1.0 - smoothstep(-blur, blur, joins.at.x + rag * 0.8);
+        worn = bare * smoothstep(-0.03 - blur, 0.03 + blur, joins.at.y + rag * 2.5);
+        rocky = bare * smoothstep(-blur * 2.0, blur * 2.0, joins.at.z + rag);
+        turf_shade = 0.40 * here * bare * smoothstep(-0.09, 0.0, joins.at.x);
+        worn_shade = 0.0;
+        // Bare earth and roots under the lip.
+        let earth = smoothstep(0.12, 0.60, -joins.at.w + fringe * 1.5);
+        if earth > 0.0 {
+            let roots = noise2(vec2<f32>((p.x + p.z) * 90.0, p.y * 14.0)) * 0.6 + noise2(p.xz * 47.0 + p.y * 60.0) * 0.5;
+            c = mix(c, vec3<f32>(0.088, 0.060, 0.038) * (1.0 + 0.55 * roots * here), earth);
+        }
+    }
     c = mix(c, sand, bare);
-    // The mat of turf stands a little proud, and shades the sand along it.
-    c *= 1.0 - 0.38 * here * bare * (1.0 - smoothstep(0.50, 0.60, weights.r / max(1.0 - path, 0.05) + edge)) * smoothstep(0.02, 0.2, weights.g);
+    c *= 1.0 - turf_shade;
 
     let trod = surface.path.rgb * (1.0 + 0.12 * mid + 0.07 * smoothstep(0.2, 0.4, fine));
-    let worn = smoothstep(0.475 - soft * 1.2, 0.475 + soft * 1.2, path + edge * 0.8);
     c = mix(c, trod, worn);
-    c *= 1.0 - 0.34 * here * worn * (1.0 - smoothstep(0.48, 0.60, path + edge * 0.8)) * smoothstep(0.02, 0.2, weights.g);
+    c *= 1.0 - worn_shade;
     // Trodden earth: grit, small stones, damp patches.
     var grit_path = 0.0;
     var chip = 0.0;
@@ -321,8 +403,7 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
     // Tilted beds of stone, picked out in two tones, lit on their ledges.
     let bed = p.y * 1.15 + fbm2(p.xz * 0.16) * 1.8;
     let layer = hash_step(bed);
-    let stone = mix(surface.rock_dark.rgb, surface.rock.rgb, clamp(0.25 + layer * 0.6 + facet.y * 0.6 + mid * 0.25, 0.0, 1.0));
-    let rocky = smoothstep(0.42, 0.54, weights.b + edge * 0.9);
+    let stone = mix(surface.rock_dark.rgb, surface.rock.rgb, clamp(0.25 + layer * 0.6 + lie * 0.6 + mid * 0.25, 0.0, 1.0));
     c = mix(c, stone, rocky);
     rough = mix(rough, 0.9, rocky);
 
@@ -341,29 +422,30 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
     var relief = beside * ((1.0 - max(bare, worn)) * (0.012 + thatch * 0.0016) + worn * (grit_path * 0.0009 + chip * 0.009)) * (1.0 - rocky);
     if rocky > 0.01 && dist < 70.0 {
         // Two slanted slices through the rock for its walls, and the plan for its
-        // tops, so no face is ever smeared.
-        let top = facet.y > 0.8;
-        let q = select(vec2<f32>(p.x + p.z * 0.7, p.y * 1.5 + p.z * 0.35), p.xz, top);
-        let q2 = select(vec2<f32>(p.z - p.x * 0.6, p.y * 1.4 - p.x * 0.3), vec2<f32>(p.z * 0.8 - p.x * 0.6, p.x * 0.8 + p.z * 0.6), top);
+        // tops, so no face is ever smeared. One passes into the other: where they
+        // changed over at once there was a line, and every triangle was a tile.
         let mid_far = 1.0 - smoothstep(18.0, 45.0, dist);
-        let lumps = noise2(q * 1.9) * 0.5 + noise2(q2 * 3.7) * 0.3;
-        let grit = noise2(vec2<f32>(q.x * 0.8 - q.y * 0.6, q.x * 0.6 + q.y * 0.8) * 14.0) + noise2(vec2<f32>(q2.x * 0.5 - q2.y * 0.87, q2.x * 0.87 + q2.y * 0.5) * 29.0) * 0.6;
         let closer_rock = 1.0 - smoothstep(2.5, 9.0, dist);
+        let level = smoothstep(0.70, 0.86, lie);
+        let q = select(vec2<f32>(p.x + p.z * 0.7, p.y * 1.5 + p.z * 0.35), p.xz, level > 0.5);
+        let q2 = select(vec2<f32>(p.z - p.x * 0.6, p.y * 1.4 - p.x * 0.3), vec2<f32>(p.z * 0.8 - p.x * 0.6, p.x * 0.8 + p.z * 0.6), level > 0.5);
+        var s = skin(q, q2, close, closer_rock);
+        if level > 0.0 && level < 1.0 {
+            let other = level <= 0.5;
+            let o = skin(select(vec2<f32>(p.x + p.z * 0.7, p.y * 1.5 + p.z * 0.35), p.xz, other),
+                select(vec2<f32>(p.z - p.x * 0.6, p.y * 1.4 - p.x * 0.3), vec2<f32>(p.z * 0.8 - p.x * 0.6, p.x * 0.8 + p.z * 0.6), other), close, closer_rock);
+            let k = select(1.0 - level, level, other);
+            s = Skin(mix(s.lumps, o.lumps, k), mix(s.grit, o.grit, k), mix(s.speck, o.speck, k), mix(s.pit, o.pit, k), mix(s.crack, o.crack, k));
+        }
+        let lumps = s.lumps;
+        let grit = s.grit;
         relief += rocky * mid_far * lumps * 0.05 + rocky * close * grit * 0.0035;
         c *= 1.0 + rocky * (lumps * 0.20 * mid_far + grit * 0.10 * close);
-        if closer_rock > 0.0 {
-            // Within a few steps: crystals, pits, and hairlines that never opened.
-            let speck = noise2(q * 52.0) + noise2(q2 * 91.0) * 0.7;
-            // Turned against the first slice, or both would line up in dashes.
-            let q3 = vec2<f32>(q2.x * 0.8 - q2.y * 0.6, q2.x * 0.6 + q2.y * 0.8);
-            let pit = smoothstep(0.62, 0.95, noise2(q3 * 27.0 + 5.0) + noise2(q3 * 61.0) * 0.35);
-            let w = q * 1.7 + vec2<f32>(noise2(q * 3.1), noise2(q2 * 3.7)) * 0.38;
-            let hair = (1.0 - smoothstep(0.006, 0.030, walls2(w))) * smoothstep(-0.05, 0.35, noise2(q * 1.1 + 7.0));
-            c *= 1.0 + rocky * closer_rock * (speck * 0.13 - pit * 0.22 - hair * 0.42);
-            relief += rocky * closer_rock * (speck * 0.0006 - pit * 0.0018 - hair * 0.0015);
-        }
+        c *= 1.0 + rocky * closer_rock * (s.speck * 0.13 - s.pit * 0.22);
+        c *= 1.0 - rocky * mid_far * s.crack * 0.55;
+        relief += rocky * closer_rock * (s.speck * 0.0006 - s.pit * 0.0018) - rocky * close * s.crack * 0.006;
         if surface.kind.x == 1.0 {
-            let face = rocky * (1.0 - smoothstep(0.62, 0.85, facet.y));
+            let face = rocky * (1.0 - smoothstep(0.55, 0.78, lie));
             // Edges are chipped, coarse and fine.
             let chips = lumps * 0.05 + noise2(q * 7.0) * 0.018 + noise2(q2 * 19.0) * 0.009 * close;
             var b = Strata(0.0, 0.0, 0.5, 0.5, 0.0);
@@ -372,14 +454,14 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
             // Hard beds are pale and warm; soft ones between are dark, and split fine.
             let hard = smoothstep(0.25, 0.70, b.out);
             let leaves = noise2(vec2<f32>((p.y + p.x * 0.07 - p.z * 0.05 + chips) * 38.0, dot(p.xz, vec2<f32>(0.8, 0.6)) * 1.3));
-            var bedded = mix(vec3<f32>(0.120, 0.104, 0.098), vec3<f32>(0.305, 0.248, 0.180), hard) * (0.72 + 0.56 * b.own);
+            var bedded = mix(vec3<f32>(0.120, 0.104, 0.098), vec3<f32>(0.305, 0.248, 0.180), hard) * (0.86 + 0.28 * b.own);
             bedded *= 1.0 + leaves * (1.0 - hard) * 0.45 * mid_far;
             bedded *= 1.0 + lumps * 0.30 + grit * 0.16 * close;
             // Iron weeps out of some beds, and rain draws it down.
             let weep = smoothstep(0.05, 0.55, noise2(vec2<f32>(dot(p.xz, vec2<f32>(0.8, 0.6)) * 1.9 + noise2(q * 2.0) * 0.3, p.y * 0.45)) + noise2(q * 3.1) * 0.25);
             bedded = mix(bedded, vec3<f32>(0.215, 0.118, 0.062), weep * 0.45 * (0.4 + 0.6 * hard));
             // The oldest faces have gone grey.
-            bedded = mix(bedded, vec3<f32>(0.190, 0.185, 0.182) * (0.8 + 0.4 * b.own), smoothstep(-0.1, 0.45, noise2(q * 0.55 + 19.0)) * 0.55);
+            bedded = mix(bedded, vec3<f32>(0.190, 0.185, 0.182) * (0.9 + 0.2 * b.own), smoothstep(-0.1, 0.45, noise2(q * 0.55 + 19.0)) * 0.55);
             c = mix(c, bedded, face * 0.88);
             c *= 1.0 + face * still * (b.light * 0.9 - b.dark * 0.78);
             // From far off the joints are gone, but the beds still show as bands.
@@ -387,7 +469,7 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
             c *= 1.0 + face * smoothstep(12.0, 45.0, dist) * band * 0.75;
             // Each block leans its own way. As a step in height it would draw
             // a dotted line wherever two blocks meet without a gap.
-            lean = face * still * (vec3<f32>(b.own, fract(b.own * 13.1), fract(b.own * 7.3)) - 0.5) * vec3<f32>(0.42, 0.22, 0.42);
+            lean = face * still * (vec3<f32>(b.own, fract(b.own * 13.1), fract(b.own * 7.3)) - 0.5) * vec3<f32>(0.55, 0.30, 0.55);
             lean.y += face * still * b.lean;
         }
         if surface.kind.x == 4.0 {
@@ -408,8 +490,23 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>) -> Ground {
             lean = mid_far * (vec3<f32>(luck, fract(luck * 13.1), fract(luck * 7.3)) - 0.5) * vec3<f32>(0.50, 0.30, 0.50);
         }
         // Lichen and salt in pale blots.
-        let blot = smoothstep(0.32, 0.5, noise2(q * 2.7 + 40.0)) * smoothstep(0.2, 0.8, facet.y + 0.3);
+        let blot = smoothstep(0.30, 0.55, noise3(p * 2.7 + 40.0) + noise3(p * 21.0) * 0.22 * close) * smoothstep(0.2, 0.8, lie + 0.3);
         c = mix(c, vec3<f32>(0.27, 0.255, 0.20), blot * rocky * mid_far * 0.35);
+        if (joins.known || joins.at.x > 0.0) && wet < 1.0 {
+            // As at reference/rock-turf/05.jpg: moss and soil creep out from the
+            // turf over the stone, first into its cracks and hollows, and thin out.
+            // On loose rock, which has no borders, `at.x` is how well it holds.
+            let from_turf = select(joins.at.x, exp(min(joins.at.x, 0.0) * 1.7), joins.known);
+            let hold = -lumps * 0.75 + s.crack * 0.45 + noise3(p * 1.3 + 7.0) * 0.30 + (noise3(p * 17.0) + noise3(p * 43.0) * 0.6) * 0.30 * close;
+            let grows = rocky * (1.0 - wet) * smoothstep(0.15, 0.55, lie);
+            let soil = grows * smoothstep(0.30, 0.85, hold * 0.8 + from_turf * 1.05);
+            c = mix(c, vec3<f32>(0.098, 0.074, 0.046) * (1.0 + 0.4 * grit), soil * 0.75);
+            let moss = grows * smoothstep(0.50, 0.74, hold + from_turf * 0.62);
+            let tufts = noise3(p * 38.0) + noise3(p * 95.0) * 0.6;
+            let hue = smoothstep(-0.35, 0.35, noise3(p * 0.9 + 3.0));
+            c = mix(c, mix(vec3<f32>(0.052, 0.064, 0.026), vec3<f32>(0.118, 0.102, 0.044), hue) * (1.0 + 0.55 * tufts * close), moss * 0.90);
+            relief += moss * close * (0.010 + tufts * 0.0030);
+        }
     }
     if sandy > 0.01 && dist < 16.0 {
         let dry = 1.0 - wet;
@@ -501,13 +598,21 @@ fn stands_out(q: vec2<f32>, row: f32) -> vec3<f32> {
 fn strata(p: vec3<f32>, facet: vec3<f32>, ragged: f32) -> Strata {
     let high = 0.20;
     let y0 = (p.y + p.x * 0.07 - p.z * 0.05 + noise2(p.xz * 0.13) * 0.45 + ragged) / high;
-    let y = y0 + 0.34 * sin(y0 * 2.1) + 0.24 * sin(y0 * 0.73 + 2.0);
+    // Beds swell and pinch out sideways, so no course runs level for long.
+    let along = vec2<f32>(dot(p.xz, vec2<f32>(0.8, 0.6)), dot(p.xz, vec2<f32>(-0.6, 0.8)));
+    let swell_a = noise2(along * 0.55 + 3.0) * 2.6;
+    let swell_b = noise2(along * 0.31 + 17.0) * 2.4;
+    let y = y0 + 0.36 * sin(y0 * 2.1 + swell_a) + 0.62 * sin(y0 * 0.73 + 2.0 + swell_b);
     // Metres to the bed above and the one below.
-    let metre = high / max(1.0 + 0.714 * cos(y0 * 2.1) + 0.175 * cos(y0 * 0.73 + 2.0), 0.22);
+    let metre = high / max(1.0 + 0.756 * cos(y0 * 2.1 + swell_a) + 0.453 * cos(y0 * 0.73 + 2.0 + swell_b), 0.22);
+    // Whole stretches hardly split: there the rock is one mass.
+    let split = 0.22 + 0.78 * smoothstep(-0.62, -0.08, noise2(vec2<f32>(along.x + along.y, p.y * 1.6) * 0.42 + 9.0) + noise2(vec2<f32>(along.x - along.y, p.y * 1.3) * 1.3) * 0.40);
     let row = floor(y);
     let up = (1.0 - fract(y)) * metre;
     let down = fract(y) * metre;
-    let q = vec2<f32>(dot(p.xz, vec2<f32>(0.8, 0.6)), dot(p.xz, vec2<f32>(-0.6, 0.8))) + ragged * 1.6;
+    // Blocks long and short, their sides leaning, each bed its own way.
+    let slant = (fract(y) - 0.5) * (hash2(vec2<f32>(row, 3.9)) - 0.5) * 0.40;
+    let q = along + ragged * 2.6 + slant + vec2<f32>(noise2(along * 0.8 + 5.0), noise2(along * 0.9 + 25.0)) * 0.55;
     let here = stands_out(q, row);
     let above = stands_out(q, row + 1.0).x;
     let below = stands_out(q, row - 1.0).x;
@@ -527,11 +632,11 @@ fn strata(p: vec3<f32>, facet: vec3<f32>, ragged: f32) -> Strata {
     let parting = (1.0 - smoothstep(0.002, 0.014, up)) * 0.45;
     let shade = over * 2.1 * exp(-up / (0.022 + 0.15 * over));
     return Strata(
-        clamp(max(shade, max(parting, max(gap.x, gap.y) * 0.85)), 0.0, 1.0),
-        lip * exp(-up / 0.030),
-        here.y,
-        here.x,
-        1.5 * lip * exp(-up / 0.045) - 1.2 * under * exp(-down / 0.040),
+        clamp(max(shade, max(parting, max(gap.x, gap.y) * 0.85)), 0.0, 1.0) * split,
+        lip * exp(-up / 0.030) * split,
+        mix(0.5, here.y, split),
+        mix(0.5, here.x, split),
+        (1.5 * lip * exp(-up / 0.045) - 1.2 * under * exp(-down / 0.040)) * split,
     );
 }
 
@@ -591,17 +696,24 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let p = in.world_position.xyz;
     var open = pbr.diffuse_occlusion;
     var wet_shine = 0.0;
+    var lets_through = 0.0;
 
     @if(VERTEX_COLORS) {
         if surface.kind.x == 1.0 || surface.kind.x == 4.0 {
             let facet = facet_of(p, pbr.N);
             let up = select(facet, -facet, dot(facet, pbr.N) < 0.0);
             var amounts = in.color;
+            var held = 0.0;
             if surface.kind.x == 4.0 {
-                let moss = smoothstep(0.78, 0.95, up.y) * smoothstep(1.2, 2.4, p.y - surface.kind.z) * 0.8 * smoothstep(0.1, 0.5, in.color.r);
-                amounts = vec4<f32>(0.0, moss, 1.0 - moss, 1.0);
+                // All stone. How well moss holds here, best on level tops; judged by the
+                // soft normal, or it would end along the triangles.
+                held = 0.80 * smoothstep(0.60, 1.0, mix(up.y, pbr.N.y, 0.9)) * smoothstep(1.2, 2.4, p.y - surface.kind.z) * smoothstep(0.1, 0.5, in.color.r);
+                amounts = vec4<f32>(0.0, 0.0, 1.0, 1.0);
             }
-            let g = ground_at(amounts, p, up);
+            var joins = Joins(false, vec4<f32>(held, 0.0, 0.0, 0.0));
+            @if(VERTEX_UVS_A && VERTEX_UVS_B)
+            if surface.kind.x == 1.0 { joins = Joins(true, vec4<f32>(in.uv, in.uv_b)); }
+            let g = ground_at(amounts, p, up, mix(up.y, pbr.N.y, 0.8), joins);
             pbr.material.base_color = vec4<f32>(frosted(g.color, p, up, amounts.g * 0.30 * (1.0 - g.wet)), 1.0);
             pbr.material.perceptual_roughness = g.rough;
             pbr.material.reflectance = vec3<f32>(0.15);
@@ -711,6 +823,23 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.material.perceptual_roughness = 0.6;
             pbr.material.reflectance = vec3<f32>(0.3);
             open = vec3<f32>(0.35 + 0.65 * in.color.r);
+        } else if surface.kind.x >= 16.0 {
+            @if(VERTEX_UVS_A) {
+                let plant = surface.kind.x == 16.0;
+                let it = thing(p, in.color, in.uv, surface.kind.z + air.sky[1].w + 0.12, view.world_position.xyz, plant);
+                pbr.material.base_color = vec4<f32>(it.color, it.alpha);
+                pbr.material.perceptual_roughness = it.rough;
+                pbr.material.reflectance = vec3<f32>(0.4);
+                wet_shine = it.shine;
+                lets_through = it.through;
+                // Straps turn as they sway: they face the way they do now.
+                let facet = facet_of(p, pbr.N);
+                let ours = select(-facet, facet, dot(facet, pbr.V) > 0.0);
+                let ribbon = in.color.b < 12.0;
+                pbr.N = select(pbr.N, normalize(ours + pbr.N * select(0.4, 1.4, p.y > in.uv.x) + vec3<f32>(0.0, 0.01, 0.0)), ribbon);
+                if it.relief != 0.0 { pbr.N = bumped(pbr.N, p, it.relief); }
+                open = vec3<f32>(select(0.9, 0.45 + 0.55 * in.color.r, ribbon));
+            }
         } else if surface.kind.x != 9.0 {
             // Baked by blender/lib/shade.py: how much sky a built thing sees here.
             open = open * in.color.a;
@@ -1060,6 +1189,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 let far_side = max(-dot(pbr.N, air.moon.xyz) * sign(dot(pbr.N, pbr.V)), 0.0);
                 fill += air.moon_color.rgb * vec3<f32>(1.5, 1.25, 0.35) * far_side * 0.45 * in.color.r;
             }
+        }
+        if lets_through > 0.0 {
+            // Weed lit from the far side.
+            fill += air.moon_color.rgb * vec3<f32>(1.25, 1.1, 0.5) * max(-dot(pbr.N, air.moon.xyz), 0.0) * lets_through;
         }
         out.color = vec4<f32>(out.color.rgb + body * fill * open, out.color.a);
         // A thin bright outline where a surface turns away towards the sky.

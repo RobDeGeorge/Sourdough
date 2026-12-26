@@ -7,6 +7,7 @@ mod burning;
 mod contact;
 pub mod day;
 mod collision;
+mod edges;
 mod fire;
 mod footprints;
 mod geometry;
@@ -25,6 +26,7 @@ pub mod hand_lamp;
 mod hanging;
 mod people;
 mod ripples;
+mod sea_life;
 mod seats;
 mod sky;
 mod smoke;
@@ -59,7 +61,7 @@ impl Plugin for WorldPlugin {
             stones::StonesPlugin,
             water::WaterPlugin,
         ));
-        app.add_plugins((birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin, tiles::TilesPlugin, tune::TunePlugin));
+        app.add_plugins((edges::EdgesPlugin, birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin, tiles::TilesPlugin, tune::TunePlugin, sea_life::SeaLifePlugin));
     }
 }
 

@@ -20,7 +20,7 @@ const FIRST_AREA: &str = "twinmoon_cove";
 pub const FIRST_SPAWN: &str = "start";
 /// Shaders that others import. Nothing is drawn before these are here: a shader
 /// that cannot find its import complains, and what it paints comes late.
-const SHARED_SHADERS: [&str; 2] = ["shaders/air.wesl", "shaders/cloud.wesl"];
+const SHARED_SHADERS: [&str; 3] = ["shaders/air.wesl", "shaders/cloud.wesl", "shaders/sea_life.wesl"];
 
 /// `area.json`: what the place is called and how it feels.
 #[derive(Asset, TypePath, Debug, Clone, Deserialize)]

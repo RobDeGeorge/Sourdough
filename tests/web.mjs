@@ -167,9 +167,12 @@ try {
   check('W rows', rowed.mode === 'Row' && far > 4, `${far.toFixed(1)} m`);
 
   await run(`import('./mindtide.js').then((g) => g.mindtide_send('{"type":"return_to_spawn"}'))`);
-  await sleep(800);
-  const back = await seen('hud');
-  check('returns to the start', back.mode === 'Walk' && Math.abs(back.pos[2] - start[2]) < 0.5);
+  const left = Date.now();
+  let back;
+  // The boat lies level with the start, so all three count.
+  const home = () => back.mode === 'Walk' && Math.hypot(...back.pos.map((v, i) => v - start[i])) < 0.5;
+  do { await sleep(100); back = await seen('hud'); } while (!home() && Date.now() - left < 5000);
+  check('returns to the start', home(), `${back.mode} at ${back.pos.map((v) => v.toFixed(2))}, start ${start.map((v) => v.toFixed(2))}, ${Date.now() - left} ms`);
 
   // The console: T, a few lines, and out again.
   const type = async (text) => {
@@ -333,6 +336,11 @@ try {
   check('the right one is not', (await tell('314159')).startsWith('This browser knows you'));
   check('and it is not kept among old lines, nor shown', !(await run(`localStorage.getItem('mindtide_claude') + document.getElementById('claude-log').textContent`)).includes('314159'));
   const sent = await tell('Make it <b>hazy</b>');
+  // The page takes a photograph before it sends, which may be slow: wait for it, but not for ever.
+  const sentAt = Date.now();
+  const written = () => { try { return slurp('target/talk/talk.jsonl', 'utf8').includes('\n'); } catch { return false; } };
+  while (!written() && Date.now() - sentAt < 5000) await sleep(100);
+  check('what is said is sent within five seconds', written(), `${Date.now() - sentAt} ms more, ${sent}`);
   check('what is said arrives, with its place', talked()[0].text === 'Make it <b>hazy</b>' && talked()[0].who === 'owner' && talked()[0].pos.length === 3, sent);
   check('with its picture', readdirSync('target/talk').includes('1.jpg'));
   appendFileSync('target/talk/talk.jsonl', ['typed', 'step', 'said'].map((kind, i) => JSON.stringify({ id: 2 + i, who: 'claude', kind, text: `a **${kind}** line`, at_iso: new Date().toISOString() }) + '\n').join(''));

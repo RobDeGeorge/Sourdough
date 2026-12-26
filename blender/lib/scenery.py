@@ -14,7 +14,7 @@ from mathutils import Matrix, Vector, noise
 
 from sculpt import Clay, cut, melt, noise3
 
-SHAPES = {"boulder": 7, "pebble": 3, "pine": 7, "bush": 5, "driftwood": 3, "stick": 6, "slab": 6}
+SHAPES = {"crag": 10, "boulder": 14, "pebble": 3, "pine": 7, "bush": 5, "driftwood": 3, "stick": 6, "slab": 6}
 
 
 def _finish(name, bm, material, smooth):
@@ -51,7 +51,111 @@ def _rock(name, rng, cuts, squash, detail):
     return _finish(name, bm, "Rock", True)
 
 
+def _beds(s, rng, long, deep, low, high, thin, thick, ragged):
+    """Rock laid down in beds and broken by frost: every bed has its own
+    thickness, its own blocks, and each block has slid or broken off by itself.
+    The face looks towards +y; it runs back into the hill."""
+    tilt, roll = rng.uniform(-0.17, 0.17), rng.uniform(-0.10, 0.10)
+    bend = s.noise(1.7, rng.randint(0, 9999)) * 0.13
+    up = s.z + s.x * tilt + s.y * roll + bend
+    ends = 1 - np.clip(np.abs(s.x) / long, 0, 1) ** 2.4
+    rock = np.full(s.x.shape, 9.0)
+    z = low
+    while z < high:
+        h = rng.choice((rng.uniform(thin, thin * 2), rng.uniform(thin, thick), rng.uniform(thick * 0.7, thick)))
+        rise = (z + h / 2 - low) / (high - low)
+        # Joints run up through a bed at odd places and never quite straight.
+        x, edges = -long * rng.uniform(0.80, 1.0), []
+        while x < long * 0.9:
+            w = rng.uniform(0.22, 0.75) if rng.random() < 0.6 else rng.uniform(0.75, 1.7)
+            edges.append((x, min(x + w, long)))
+            x += w
+        wob = s.noise(0.7, rng.randint(0, 9999)) * 0.10
+        for a, b in edges:
+            if rng.random() < 0.10 * ragged and rise > 0.35:
+                continue  # fallen out
+            out = deep * (0.62 - 0.50 * rise) * rng.uniform(0.45, 1.25) + rng.uniform(-0.16, 0.16) * ragged
+            skew, yaw = rng.uniform(-0.25, 0.25), rng.uniform(-0.28, 0.28)
+            mid = (a + b) / 2
+            front = s.y - (out * (0.35 + 0.65 * ends)) - (s.x - mid) * yaw + wob
+            sides = np.maximum(a - s.x, s.x - b) + (up - z) * skew * 0.4 + rng.uniform(0.0, 0.018) + wob * 0.35
+            flat = np.maximum(z - up, up - (z + h - rng.uniform(-0.01, 0.02)))
+            back = -deep - s.y
+            block = np.maximum(np.maximum(front, sides), np.maximum(flat, back))
+            rock = np.minimum(rock, block)
+        z += h
+    # Solid behind its broken face, or every joint would open into a cave.
+    rise = np.clip((up - low) / (high - low), 0, 1)
+    heart = np.maximum(s.y - deep * (0.62 - 0.50 * rise) * (0.35 + 0.65 * ends) * 0.55 + 0.10, np.maximum(-deep - s.y, np.abs(s.x) - long * 0.86))
+    return np.minimum(rock, np.maximum(heart, up - high * 0.93))
+
+
+def _skyward(me, low, high):
+    """Alpha is how open to the sky it is: darker down where it meets the ground."""
+    c = np.empty(len(me.vertices) * 4, np.float32)
+    at = np.empty(len(me.vertices) * 3, np.float32)
+    me.color_attributes[0].data.foreach_get("color", c)
+    me.vertices.foreach_get("co", at)
+    c[3::4] = np.clip(0.48 + 0.55 * (at[2::3] - low) / (high - low), 0.40, 1)
+    me.color_attributes[0].data.foreach_set("color", c)
+    return me
+
+
+def _weathered(field, times):
+    """Rub a shape down: whatever is thinner than a step or two goes, corners round off."""
+    for _ in range(times):
+        for axis in range(3):
+            f = np.pad(field, [(1, 1) if a == axis else (0, 0) for a in range(3)], mode="edge")
+            take = lambda i: np.take(f, range(i, i + field.shape[axis]), axis)
+            field = (take(0) + 2 * take(1) + take(2)) / 4
+    return field
+
+
+def crag(name, rng):
+    """Where bedrock breaks out of a slope, after reference/cliff and rock-turf."""
+    long, high = rng.uniform(1.5, 2.3), rng.uniform(0.75, 1.35)
+    s = Clay((-long - 0.15, -1.35, -1.3), (long + 0.15, 1.15, high + 0.2), 0.05)
+    rock = _beds(s, rng, long, 1.2, -1.25, high, 0.11, 0.50, 1.0)
+    # A lower and a broken skyline, never a wall of one height.
+    seed = rng.randint(0, 9999)
+    top = high * (0.62 + 0.38 * noise3(s.x / 0.9, s.y / 1.4, s.x * 0, seed)) - 0.30 * (np.abs(s.x) / long) ** 2 * high
+    rock = -melt(-rock, -(s.z - top), 0.05)
+    rock = rock + s.noise(0.55, seed + 1) * 0.045 + s.noise(0.21, seed + 2) * 0.022 + s.noise(0.10, seed + 3) * 0.009
+    # Frost and rain take off what is thin: no needles or paper edges.
+    rock = _weathered(rock, 1)
+    me = s.mesh(name, rock, lambda p, n: np.full((len(p), 3), 0.5), "Rock", faces=2400)
+    return _skyward(me, -0.6, high)
+
+
+def _broken(name, rng):
+    """A block fallen from the cliff not long ago: flat beds, sharp corners, a split."""
+    long, deep, high = rng.uniform(0.62, 1.05), rng.uniform(0.45, 0.72), rng.uniform(0.30, 0.62)
+    s = Clay((-1.25, -1.1, -0.62), (1.25, 1.1, 0.95), 0.045)
+    lean = rng.uniform(-0.35, 0.35)
+    z = s.z + s.x * lean + s.y * rng.uniform(-0.3, 0.3)
+    rock = np.maximum(np.maximum(np.abs(s.x) - long, np.abs(s.y) - deep), np.abs(z) - high)
+    for _ in range(rng.randint(5, 8)):
+        n = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 0.45))).normalized()
+        reach = abs(n.x) * long + abs(n.y) * deep + abs(n.z) * high
+        rock = np.maximum(rock, s.x * n.x + s.y * n.y + z * n.z - reach * rng.uniform(0.55, 0.84))
+    seed = rng.randint(0, 9999)
+    # Beds weather at different speeds, so the sides are stepped.
+    bed = noise3(z / rng.uniform(0.10, 0.17), s.x * 0.25, s.y * 0.25, seed)
+    rock = rock + np.sign(bed) * np.minimum(np.abs(bed) * 3, 1) * 0.048
+    split = s.x * rng.uniform(0.6, 1) + s.y * rng.uniform(-0.7, 0.7) - rng.uniform(-0.3, 0.3) + s.noise(0.5, seed + 4) * 0.09
+    rock = rock + 0.11 * np.exp(-((split / 0.032) ** 2))
+    rock = rock + s.noise(0.42, seed + 1) * 0.055 + s.noise(0.17, seed + 2) * 0.030 + s.noise(0.09, seed + 3) * 0.012
+    me = s.mesh(name, rock, lambda p, n: np.full((len(p), 3), 0.5), "Rock", faces=1700)
+    return _skyward(me, -0.4, 0.6)
+
+
 def boulder(name, rng):
+    if int(name.split("_")[1]) % 2 == 0:
+        return _broken(name, rng)
+    return _worn(name, rng)
+
+
+def _worn(name, rng):
     """Sea-worn: a few lumps run together, faces rubbed soft, split by a crack."""
     s = Clay((-1.5, -1.4, -0.95), (1.5, 1.4, 1.15), 0.05)
     long, deep, tall = rng.uniform(0.85, 1.2), rng.uniform(0.65, 0.9), rng.uniform(0.55, 0.85)
@@ -144,6 +248,31 @@ def _wander(rng, start, way, long, steps, kink, lift):
     return points, way
 
 
+def _roots(name, bm, paint, uv, trunk, stout):
+    """Wind-thrown weight on thin soil: the foot spreads into roots that hump out
+    of the ground, wander and dive. Its own dice, so the tree above stays as it is."""
+    rng = random.Random(name + " roots")
+    t = -trunk[0].z / max(trunk[1].z - trunk[0].z, 0.01)
+    foot = trunk[0].lerp(trunk[1], min(max(t, 0.0), 1.0))
+    turn = rng.uniform(0, 6.28)
+    count = rng.randint(6, 9)
+    for i in range(count):
+        turn += 6.283 / count * rng.uniform(0.55, 1.45)
+        thick = stout * rng.uniform(0.30, 0.66)
+        reach = rng.uniform(0.75, 2.1) * (0.6 + stout * 2)
+        way = turn
+        p = foot + Vector((math.cos(way), math.sin(way), 0)) * stout * 0.30 + Vector((0, 0, rng.uniform(0.16, 0.50)))
+        points, radii = [p], [thick * 1.15]
+        for k in range(1, 10):
+            u = k / 9
+            way += rng.gauss(0, 0.30)
+            p = p + Vector((math.cos(way), math.sin(way), 0)) * reach / 9 * (0.45 + 1.1 * min(1.0, u * 2.5))
+            hump = 0.030 * math.sin(u * 11 + i * 2.1) * (1 - u)
+            points.append(Vector((p.x, p.y, points[0].z * (1 - u) ** 5 - thick * 0.25 - 0.42 * u ** 1.7 * (0.6 + stout * 2) + hump)))
+            radii.append(thick * (1 - 0.80 * u) * rng.uniform(0.86, 1.12))
+        _limb(bm, paint, uv, points, radii, 6, lambda p: 0.0)
+
+
 def pine(name, rng):
     """A shore pine, after reference/pine: a thick crooked trunk under plates of
     bark, limbs that fork and fork again, and a broken roof of needle clouds."""
@@ -215,6 +344,7 @@ def pine(name, rng):
                 for v, bright, loose in zip(vs, (0.62, 0.62, 1.30), (0.06, 0.06, 0.20)):
                     v[paint] = (*(tone * bright), sway(root) + loose)
                 bm.faces.new(vs)
+    _roots(name, bm, paint, uv, trunk, stout)
     me = _finish(name, bm, "Leaf_Pine", True)
     me.materials.append(bpy.data.materials.get("Bark") or bpy.data.materials.new("Bark"))
     return me
@@ -478,6 +608,7 @@ def slab(name, rng):
 
 
 SOLID = {
+    "crag": {},
     "boulder": {"solid": "hull"},
     "pebble": {"solid": "none"},
     "pine": {"solid": "trunk", "trunk_radius": 0.24, "trunk_height": 4.0},
@@ -496,7 +627,7 @@ def plant(things):
         bpy.data.collections["World"].children.link(col)
     for o in list(col.objects):
         bpy.data.objects.remove(o)
-    makers = {"boulder": boulder, "pebble": pebble, "pine": pine, "bush": bush, "driftwood": driftwood, "stick": stick, "slab": slab}
+    makers = {"crag": crag, "boulder": boulder, "pebble": pebble, "pine": pine, "bush": bush, "driftwood": driftwood, "stick": stick, "slab": slab}
     count = 0
     shapes = {}
     for group in things:
@@ -514,7 +645,7 @@ def plant(things):
             o = bpy.data.objects.new(f"{key}_{count:03d}", shapes[key])
             # Trees keep to the wind; stones lie any way up they like.
             spin = (turn - math.pi) * 0.13 if group.kind == "pine" else turn
-            tip = 0.0 if group.kind in ("pine", "bush", "driftwood", "stick", "slab") else (turn % 0.5) - 0.25
+            tip = 0.0 if group.kind in ("crag", "pine", "bush", "driftwood", "stick", "slab") else (turn % 0.5) - 0.25
             o.matrix_world = Matrix.LocRotScale(Vector((x, y, z)), Matrix.Rotation(spin, 3, "Z") @ Matrix.Rotation(tip, 3, "X"), Vector((size,) * 3))
             for k, v in SOLID[group.kind].items():
                 o[k] = v

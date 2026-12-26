@@ -38,3 +38,26 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `gull/02.jpg` | [European herring gull (Larus argentatus). Saint-Malo, France](https://commons.wikimedia.org/wiki/File:European_herring_gull_(Larus_argentatus)._Saint-Malo,_France.jpg) | Ввласенко | CC BY-SA 3.0 |
 | `gull/03.jpg` | [Gaviota argéntea (Larus argentatus), Svolvær, Lofoten, Norue](https://commons.wikimedia.org/wiki/File:Gaviota_arg%C3%A9ntea_(Larus_argentatus),_Svolv%C3%A6r,_Lofoten,_Noruega,_2019-09-05,_DD_59.jpg) | Diego Delso | CC BY-SA 4.0 |
 | `gull/04.jpg` | [Silbermöwe auf der Jagd nach fliegenden Ameisen 03.jpg](https://commons.wikimedia.org/wiki/File:Silberm%C3%B6we_auf_der_Jagd_nach_fliegenden_Ameisen_03.jpg) | Stephan Sprinz | CC BY 4.0 |
+| `rock-turf/01.jpg` | [Dunstan Steads MMB 08.jpg](https://commons.wikimedia.org/wiki/File:Dunstan_Steads_MMB_08.jpg) | mattbuck ( category ) | CC BY-SA 4.0 |
+| `rock-turf/02.jpg` | [Feldkirchen Dietrichstein Dietrichsteiner See Felsbrocken am](https://commons.wikimedia.org/wiki/File:Feldkirchen_Dietrichstein_Dietrichsteiner_See_Felsbrocken_am_Ufer_04042020_7421.jpg) | Johann Jaritz | CC BY-SA 4.0 |
+| `rock-turf/03.jpg` | [Landsort August 2016 01.jpg](https://commons.wikimedia.org/wiki/File:Landsort_August_2016_01.jpg) | Arild Vågen | CC BY-SA 4.0 |
+| `rock-turf/04.jpg` | [Landsort August 2016 16.jpg](https://commons.wikimedia.org/wiki/File:Landsort_August_2016_16.jpg) | Arild Vågen | CC BY-SA 4.0 |
+| `rock-turf/05.jpg` | [Moosburg Bärndorf Stallhofener Bach Opferstein 28012016 0400](https://commons.wikimedia.org/wiki/File:Moosburg_B%C3%A4rndorf_Stallhofener_Bach_Opferstein_28012016_0400.jpg) | Johann Jaritz | CC BY-SA 4.0 |
+| `rock-turf/06.jpg` | [NY-Central-Park-Rock-7333.jpg](https://commons.wikimedia.org/wiki/File:NY-Central-Park-Rock-7333.jpg) | Loadmaster (David R. Tribble) This image was made by Loadmaster (David R. Tribbl | CC BY-SA 3.0 |
+| `rock-turf/07.jpg` | [Praia do Castro. Ribeira. Galiza R41.jpg](https://commons.wikimedia.org/wiki/File:Praia_do_Castro._Ribeira._Galiza_R41.jpg) | Luis Miguel Bugallo Sánchez (Lmbuga) | CC BY-SA 3.0 |
+| `rock-turf/08.jpg` | [Ramsmora 2018 02.jpg](https://commons.wikimedia.org/wiki/File:Ramsmora_2018_02.jpg) | Arild Vågen | CC BY-SA 4.0 |
+| `seaweed/01.jpg` | [Bladder wrack (Fucus vesiculosus).jpg](https://commons.wikimedia.org/wiki/File:Bladder_wrack_(Fucus_vesiculosus).jpg) | Ansgar Gruber | CC BY-SA 4.0 |
+| `seaweed/02.jpg` | [Bladder wrack and gut weed in Sämstad harbor - crop 1.jpg](https://commons.wikimedia.org/wiki/File:Bladder_wrack_and_gut_weed_in_S%C3%A4mstad_harbor_-_crop_1.jpg) | W.carter | CC0 |
+| `seaweed/03.jpg` | [Bladder wrack in Sämstad harbor 1.jpg](https://commons.wikimedia.org/wiki/File:Bladder_wrack_in_S%C3%A4mstad_harbor_1.jpg) | W.carter | CC0 |
+| `seaweed/04.jpg` | [Bladder wrack on a boulder in Govik.jpg](https://commons.wikimedia.org/wiki/File:Bladder_wrack_on_a_boulder_in_Govik.jpg) | W.carter | CC0 |
+| `seaweed/05.jpg` | [Fucus vesiculosus - UK 3.jpg](https://commons.wikimedia.org/wiki/File:Fucus_vesiculosus_-_UK_3.jpg) | Emőke Dénes | CC BY-SA 4.0 |
+| `eelgrass/01.jpg` | [Herbier à zostère (Zostera marina) (Ifremer 00567-67906 - 43](https://commons.wikimedia.org/wiki/File:Herbier_%C3%A0_zost%C3%A8re_(Zostera_marina)_(Ifremer_00567-67906_-_43876).jpg) | Olivier Dugornay (Ifremer) | CC BY 4.0 |
+| `eelgrass/02.jpg` | [Herbiers de zostères marines (Ifremer 00679-79132 - 31984).j](https://commons.wikimedia.org/wiki/File:Herbiers_de_zost%C3%A8res_marines_(Ifremer_00679-79132_-_31984).jpg) | Xavier Caisey | CC BY 4.0 |
+| `eelgrass/03.jpg` | [Insel Poel, Kaltenhof, Steilküste -- 2024 -- 5486.jpg](https://commons.wikimedia.org/wiki/File:Insel_Poel,_Kaltenhof,_Steilk%C3%BCste_--_2024_--_5486.jpg) | Dietmar Rabich | CC BY-SA 4.0 |
+| `eelgrass/04.jpg` | [Zostera marina 1.jpg](https://commons.wikimedia.org/wiki/File:Zostera_marina_1.jpg) | Voctir | CC BY-SA 4.0 |
+| `tideline/01.jpg` | [Sea shells by the sea Shore.jpg](https://commons.wikimedia.org/wiki/File:Sea_shells_by_the_sea_Shore.jpg) | Sharayu Sancheti | CC BY-SA 4.0 |
+| `tideline/02.jpg` | [Shells on Noosa North Shore beach, Queensland, 2026, 03.jpg](https://commons.wikimedia.org/wiki/File:Shells_on_Noosa_North_Shore_beach,_Queensland,_2026,_03.jpg) | Chris Olszewski | CC BY-SA 4.0 |
+| `tideline/03.jpg` | [Slaughter Beach wrack line.jpg](https://commons.wikimedia.org/wiki/File:Slaughter_Beach_wrack_line.jpg) | Kyle Hartshorn | CC BY 2.0 |
+| `tideline/04.jpg` | [Tide line wracks - geograph.org.uk - 3124305.jpg](https://commons.wikimedia.org/wiki/File:Tide_line_wracks_-_geograph.org.uk_-_3124305.jpg) | Jonathan Wilkins | CC BY-SA 2.0 |
+| `tideline/05.jpg` | [Wrack line (2895030282).jpg](https://commons.wikimedia.org/wiki/File:Wrack_line_(2895030282).jpg) | Beth Knittle | CC BY-SA 2.0 |
+| `kelp/01.jpg` | [Laminaria digitata (at low tide).jpg](https://commons.wikimedia.org/wiki/File:Laminaria_digitata_(at_low_tide).jpg) | Hans Hillewaert | CC BY-SA 4.0 |
