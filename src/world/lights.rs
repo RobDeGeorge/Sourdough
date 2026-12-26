@@ -239,12 +239,22 @@ fn turn_heaven(
     }
 }
 
-fn ease_moon(mut commands: Commands, ease: Res<Ease>, mut moons: Query<(Entity, Ref<DirectionalLight>)>) {
+/// Without shadows the sun would shine through the roof, so in a house they stay.
+fn ease_moon(
+    mut commands: Commands,
+    ease: Res<Ease>,
+    area: Option<Res<CurrentArea>>,
+    eye: Query<&Transform, With<PlayerCamera>>,
+    mut was_in: Local<bool>,
+    mut moons: Query<(Entity, Ref<DirectionalLight>)>,
+) {
+    let inside = area.zip(eye.single().ok()).is_some_and(|(area, e)| area.room_at(e.translation).is_some());
+    let moved = std::mem::replace(&mut *was_in, inside) != inside && ease.0 >= 3;
     for (moon, light) in &mut moons {
-        if FULL_LIGHTING || !(ease.is_changed() || light.is_added()) {
+        if FULL_LIGHTING || !(ease.is_changed() || moved || light.is_added()) {
             continue;
         }
-        let shaded = ease.0 < 3;
+        let shaded = ease.0 < 3 || inside;
         commands
             .entity(moon)
             .entry::<DirectionalLight>()

@@ -60,6 +60,10 @@ pub fn unsteady(lamp: usize, amount: f32, t: f32) -> f32 {
     1.0 + wave * amount
 }
 
+/// Watts are set for the dark outside, to eyes used to the sky. In a room there
+/// is only the lamp, and it has to do.
+const INDOORS: f32 = 2.6;
+
 impl Air {
     /// The hour changes and everything in it, except lamps somebody carries.
     pub fn turn_to(&mut self, now: &Air) {
@@ -106,7 +110,8 @@ impl Air {
             }
             let how = if area.layout.first_fire() == Some(i) { 200.0 } else if l.swings { 100.0 } else { 0.0 };
             let gives = Self::gives(l);
-            lamp_lights[first + i] = (gives.truncate() * now.lamps[first + i]).extend(gives.w + how);
+            let indoors = if area.room_at(l.pos.into()).is_some() { INDOORS } else { 1.0 };
+            lamp_lights[first + i] = (gives.truncate() * indoors * now.lamps[first + i]).extend(gives.w + how);
         }
         // Indoors they light up a little before the lamps outside.
         let lit = now.lamps[first.min(MAX_LAMPS - 1)];

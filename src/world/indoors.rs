@@ -9,7 +9,7 @@ use crate::area::{CurrentArea, HouseDef};
 /// Matches `rooms` in assets/shaders/air.wesl.
 pub const MAX_ROOMS: usize = 6;
 /// What a lamp of a hundred watts gives a room by way of its walls.
-const BOUNCE: f32 = 0.045;
+const BOUNCE: f32 = 0.17;
 /// How much of the sky's light comes back off the walls of a room.
 const FROM_WINDOWS: f32 = 0.10;
 
@@ -56,6 +56,9 @@ pub fn room_light(area: &CurrentArea, now: &Now) -> [Vec4; MAX_ROOMS] {
     let Some(house) = &area.def.house else { return out };
     let sky = &now.sky;
     let outside = (sky.low * 0.5 + sky.mid * 1.6 + sky.horizon * 0.15) * sky.sky_light + sky.light * (now.lux / area.def.look.moon_lux) * 0.12;
+    // It has been round cream walls and brown boards by then, and lost its blue.
+    let grey = outside.dot(Vec3::new(0.21, 0.72, 0.07));
+    let outside = outside.lerp(grey * Vec3::new(1.10, 1.0, 0.84), 0.65);
     for light in &mut out[..house.rooms.len().min(MAX_ROOMS)] {
         *light = (outside * FROM_WINDOWS).extend(1.0);
     }

@@ -759,21 +759,24 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let b = blocks(vec3<f32>(wall.x, wall.y - wall.x * 0.07 + wall.z * 0.05, wall.z), vec3<f32>(0.6, 0.0, -0.8), 0.0);
         let q = vec2<f32>(turn, p.y);
         let coat = fbm2(q * 1.3);
+        // Somebody lives in the house and paints it; the tower has the weather.
+        let tended = smoothstep(7.0, 9.0, distance(p.xz, air.lamps[0].xz)) * 0.75;
         let streak = smoothstep(0.05, 0.6, noise2(vec2<f32>(turn * 3.5, p.y * 0.35))) ;
         let seen = 1.0 - smoothstep(20.0, 60.0, dist);
         var c = vec3<f32>(0.62, 0.575, 0.52) * (1.0 + coat * 0.13 + (b.y - 0.5) * 0.03);
-        c = mix(c, vec3<f32>(0.36, 0.30, 0.25), streak * 0.30);
+        c = mix(c, vec3<f32>(0.36, 0.30, 0.25), streak * 0.30 * (1.0 - tended));
         c *= 1.0 - b.x * 0.22 * seen;
         // Paint lost here and there, down to the stone.
         // It flakes from the joints outward, in ragged scales.
         let peel = noise2(q * 1.3 + 11.0) * 0.55 + noise2(q * 5.3) * 0.30 + noise2(q * 14.0) * 0.26 + noise2(q * 37.0) * 0.12 + b.x * 0.18;
-        let worn = smoothstep(0.50, 0.53, peel) * seen;
-        let curl = smoothstep(0.42, 0.50, peel) * (1.0 - worn) * seen;
+        let few = tended * 0.22;
+        let worn = smoothstep(0.50, 0.53, peel - few) * seen;
+        let curl = smoothstep(0.42, 0.50, peel - few) * (1.0 - worn) * seen;
         c = mix(c, vec3<f32>(0.30, 0.265, 0.235) * (0.8 + b.y * 0.4 + noise2(q * 26.0) * 0.18), worn * 0.72);
         c *= 1.0 + curl * 0.06;
         // Grime: fine runs from every ledge, and a hazy skin all over.
         let runs = smoothstep(0.1, 0.7, noise2(vec2<f32>(turn * 13.0, p.y * 0.7)) + noise2(vec2<f32>(turn * 31.0, p.y * 1.6)) * 0.5);
-        c *= 1.0 - runs * 0.13 * seen + noise2(q * 19.0) * 0.035 * seen;
+        c *= 1.0 - runs * 0.13 * seen * (1.0 - tended * 0.6) + noise2(q * 19.0) * 0.035 * seen;
         pbr.material.base_color = vec4<f32>(c, 1.0);
         pbr.material.perceptual_roughness = 0.9;
         pbr.material.reflectance = vec3<f32>(0.25);
@@ -1053,6 +1056,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // Indoors the sky is only what the windows show of it.
         var indoors = -1;
         if surface.kind.x != 1.0 && surface.kind.x != 2.0 && surface.kind.x != 3.0 && surface.kind.x != 13.0 { indoors = room_of(p); }
+        if indoors >= 0 && surface.kind.x == 7.0 {
+            // Boards under a roof keep their colour: scrubbed and waxed, not silvered.
+            let deep = dot(pbr.material.base_color.rgb, vec3<f32>(0.33));
+            pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * mix(vec3<f32>(2.3, 1.85, 1.45), vec3<f32>(1.25, 1.05, 0.88), smoothstep(0.05, 0.20, deep)), 1.0);
+        }
         out.color = apply_pbr_lighting(pbr);
         let metal = pbr.material.metallic;
         let shine = mix(0.16 * pbr.material.reflectance * pbr.material.reflectance, pbr.material.base_color.rgb, metal);
