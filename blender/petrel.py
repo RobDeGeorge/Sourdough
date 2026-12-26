@@ -95,7 +95,11 @@ material("Petrel_Glass", (0.30, 0.36, 0.36), 0.05, alpha=0.10)
 # Alight only when lamps are: painted.rs knows this name.
 material("Emissive_Fresnel", (1.0, 0.86, 0.60), 0.2, glow=(1.0, 0.66, 0.30), power=5.0)
 # The game turns this one up and down with the engines.
-material("Petrel_Glow", (0.05, 0.06, 0.07), 0.6, glow=(0.42, 0.74, 1.0), power=1.0)
+material("Petrel_Glow", (0.05, 0.05, 0.055), 0.6, 0.7, glow=(1.0, 1.0, 1.0), power=1.0)
+lit = mats["Petrel_Glow"].node_tree
+light = lit.nodes.new("ShaderNodeTexImage")
+light.image = image("throat_color")
+lit.links.new(light.outputs["Color"], lit.nodes["Principled BSDF"].inputs["Emission Color"])
 
 
 # --- making meshes ----------------------------------------------------------
@@ -571,7 +575,13 @@ for s, tag in ((1, "R"), (-1, "L")):
     pod.tube([(-s * 0.32, 0, 0), (-s * 0.46, 0, 0)], [0.19, 0.17], "Petrel_Iron", 16)
     pod_o = pod.make()
     glow = Part(f"Ship_Glow_{tag}", (s * POD.x, POD.y, POD.z), pod_o)
-    glow.lathe([(-0.94, 0.205), (-0.80, 0.235), (-0.66, 0.225), (-0.62, 0.150), (-0.70, 0.075), (-0.80, 0.0)], "Petrel_Glow", 24, flip=True)
+    # In along the wall, over the ring that burns, out to the tip of the plug.
+    line = [(-0.955, 0.214), (-0.90, 0.226), (-0.80, 0.240), (-0.68, 0.246), (-0.56, 0.244), (-0.47, 0.232), (-0.43, 0.205), (-0.425, 0.170), (-0.45, 0.138), (-0.54, 0.112), (-0.65, 0.074), (-0.74, 0.034), (-0.775, 0.0)]
+    way = np.cumsum([0.0] + [math.dist(a, b) for a, b in zip(line, line[1:])])
+    way = 0.01 + 0.98 * way / way[-1]
+    P = [[Vector((math.cos(a) * r, y, math.sin(a) * r)) for a in np.linspace(0, math.tau, 48, endpoint=False)] for y, r in line]
+    glow.grid(P, lambda i, j: (way[i], j / 48), "Petrel_Glow", closed=True, flip=True)
+    print("burning ring at", [round(float(w), 2) for w in way])
     pods.append(pod_o)
     glows.append(glow.make())
 

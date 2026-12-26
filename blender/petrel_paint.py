@@ -1,12 +1,13 @@
 """Paint for the Petrel, worked out by sums: no photograph is copied.
 
-    python3 blender/petrel_paint.py
+    python3 blender/petrel_paint.py            # or `throat` for that one alone
 
 Writes assets_src/petrel/*.jpg, which blender/petrel.py wraps round the ship.
 Built from reference/flying-boat: lapped plates, lines of rivets, a dark bottom
 under chalky white, bare metal where boots and spray have been.
 """
 
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -183,10 +184,31 @@ def dials():
     strip.resize((n * 4, n), Image.LANCZOS).save(OUT / "dials_color.jpg", quality=92)
 
 
+def throat():
+    """The light in an engine, from the lip of its nozzle (left) in along the
+    wall, over the burning ring at the back and out to the tip of the plug."""
+    h, w = 256, 256
+    u, v = np.meshgrid(np.linspace(0, 1, w), np.arange(h) / h)
+    streak = noise(h, w, 2, 22, 3)
+    wall = step(0.04, 0.56, u) ** 2.4 * (0.35 + 0.9 * streak)
+    ring = np.exp(-((u - 0.62) / 0.055) ** 2) * (0.75 + 0.25 * np.cos(v * np.pi * 2 * 18))
+    plug = step(1.0, 0.68, u) ** 1.6 * (u > 0.62) * 0.40 * (0.6 + 0.6 * streak)
+    heat = np.clip(wall * 0.42 * (u <= 0.64) + ring + plug, 0, 1)[..., None]
+    # Dull violet where it is only warm, blue, then white where it burns.
+    c = heat * (lin(0.10, 0.24, 0.80) * (1 - heat) + lin(0.80, 0.93, 1.0) * heat)
+    c += lin(0.030, 0.012, 0.022) * step(0.0, 0.25, u)[..., None] * (1 - heat)
+    srgb = np.where(c < 0.0031308, c * 12.92, 1.055 * np.clip(c, 0, 1) ** (1 / 2.4) - 0.055)
+    Image.fromarray((np.clip(srgb, 0, 1) * 255).astype(np.uint8)).save(OUT / "throat_color.jpg", quality=92)
+
+
 OUT.mkdir(parents=True, exist_ok=True)
+if "throat" in sys.argv:
+    throat()
+    sys.exit()
 hull()
 sheet("cream", CREAM, 0.45)
 sheet("ink", INK * 0.85, 0.22)
 wood()
 leather()
 dials()
+throat()
