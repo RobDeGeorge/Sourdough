@@ -33,14 +33,18 @@ t_turn() {
   [ $# -gt 0 ] || { echo "scripts/mt turn [--need MB] <command ...>"; exit 1; }
   if [ -n "${MT_ALONE:-}" ]; then "$@"; return; fi
   if ! flock -n "$LOCK" true; then echo "waiting for another agent's test or deploy to finish"; fi
+  # Pictures and trials say that they wait, and builders let them by: `quiet`.
+  local short=""; if [ "$rank" = 2 ] && [ "$need" -le 3500 ]; then short=1; fi
   while :; do
     until can_begin "$need"; do
+      # Not while memory is what it waits for: then no builder can help it.
+      if [ -n "$short" ] && [ "$(free_mb)" -ge "$need" ]; then exec 4>"$BUILDING.short-waits"; flock -s 4; else exec 4>&-; fi
       if [ "$(free_mb)" -lt "$need" ]; then
         [ "$said" = memory ] || { echo "not in line yet: waiting for memory, $(free_mb) MB free, $need needed"; said=memory; }
         sleep "${ROOM_WAIT:-10}"
       else
         [ "$said" = build ] || { echo "not in line yet: waiting for somebody's browser build or Blender"; said=build; }
-        flock -s "$BUILDING" true # awake the moment it ends: there may be another right behind it
+        flock -s "$BUILDING" true 4>&- # awake the moment it ends: there may be another right behind it
       fi
     done
     if [ "$rank" -lt 2 ]; then exec 6>"$LOCK.$rank"; flock -s 6; fi
@@ -52,8 +56,9 @@ t_turn() {
     exec 7>&- 6>&-
     sleep 0.2
   done
-  exec 6>&-
-  MT_ALONE=1 "$@" 7>&-
+  if [ -n "$short" ]; then exec 3>"$BUILDING.short-runs"; flock -s 3; fi
+  exec 6>&- 4>&-
+  MT_ALONE=1 "$@" 7>&- 3>&-
 }
 free_mb() { awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo; }
 can_begin() { [ "$1" = 0 ] || { [ "$(free_mb)" -ge "$1" ] && flock -s -n "$BUILDING" true; }; }
@@ -240,7 +245,24 @@ BUILDING=/home/kora/mindtide-board/.building
 quiet() {
   if [ -n "${MT_QUIET:-}" ]; then "$@"; return; fi
   if ! flock -n "$BUILDING" true; then echo "waiting for another agent's browser build or Blender to finish"; fi
+  # Build after build came once, and pictures of a minute stood behind them for two hours. So whoever
+  # is about to build, and holds no turn, first lets the short jobs through: five minutes at most.
+  if [ -z "${MT_ALONE:-}" ]; then
+    local until=""
+    exec 5>"$BUILDING"
+    while flock 5; short_ones; do
+      [ -n "$until" ] || { until=$((SECONDS + ${SHORT_WAIT:-300})); echo "short jobs first, five minutes at most"; }
+      [ "$SECONDS" -lt "$until" ] || break
+      flock -u 5; sleep 2
+    done
+    local rc=0; MT_QUIET=1 "$@" 5>&- || rc=$?
+    exec 5>&-; return $rc
+  fi
   MT_QUIET=1 flock -o "$BUILDING" "$@"
+}
+# Is a short job running, or waiting with nothing but a build in its way? See t_turn.
+short_ones() {
+  ! flock -n "$BUILDING.short-runs" true || { ! flock -n "$BUILDING.short-waits" true && flock -n "$LOCK" true; }
 }
 # A browser or a browser build needs up to 5 GB. Without it the kernel kills one of them,
 # and it looks like a fault of the game. Wait ten minutes for it, then say so.

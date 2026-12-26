@@ -204,6 +204,8 @@ busy Blender fail for no reason. Rendering, or rebuilding the whole cove, goes a
 `flock /home/kora/mindtide-board/.building blender ...`; small Blender work as `scripts/mt spare --cap 3 blender ...`.
 For the graphics card (photos, walks and speeds of your own) wait with `scripts/mt turn <command>`, not with `flock`:
 going live goes first, then full checks, then the rest, and a bare `flock` on `.testing` pushes in between.
+Between two browser builds the short jobs that wait go first (`mt turn` with up to 3500 MB, five minutes at most). No pictures beside a build:
+that was tried on 26 December, and memory ran so low that other agents lost their waiting jobs.
 Need both that and `.building`? Always `mt turn` first and
 `.building` inside it, as `scripts/mt check` does; the other way round two agents wait for each other for ever.
 
