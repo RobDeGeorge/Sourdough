@@ -18,6 +18,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import birch
+from lib.slim import slim
 
 # Which shapes, and how many different ones of each: every one costs memory.
 KINDS = {"pine": 5, "bush": 4, "boulder": 6, "slab": 4}
@@ -260,6 +261,7 @@ def write(path, shapes):
     # All at once: somebody may be reading it.
     new = path.with_suffix(".new")
     new.write_bytes(b"glTF" + struct.pack("<II", 2, whole) + struct.pack("<II", len(text), 0x4E4F534A) + text + struct.pack("<II", len(data), 0x004E4942) + data)
+    slim(new)
     new.replace(path)
 
 
