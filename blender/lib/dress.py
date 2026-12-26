@@ -193,7 +193,7 @@ def hair():
     for x in (-1, 1):
         for a, fat in ((1.08, 0.0095), (1.35, 0.0140), (1.80, 0.0165), (2.30, 0.0180), (2.80, 0.0190)):
             at = lambda z, out: (x * (0.0690 + out) * np.sin(a), -0.014 + (0.0860 + out) * np.cos(a), z)
-            mass = melt(mass, s.limb([at(1.655, 0.000), at(1.610, 0.004), at(1.560, 0.003), at(1.505, -0.006), at(1.462, -0.014)], [fat * 0.55, fat * 0.9, fat, fat * 0.95, fat * 0.7]), 0.010)
+            mass = melt(mass, s.limb([at(1.655, 0.000), at(1.610, 0.004), at(1.560, 0.003), at(1.505, -0.006 - 0.004 * (a > 1.5)), at(1.462, -0.014 - 0.009 * (a > 1.5))], [fat * 0.55, fat * 0.9, fat, fat * 0.95, fat * 0.7]), 0.010)
     wave = np.sin(np.arctan2(s.x, s.y + 0.014) * 34 + 2.2 * np.sin(s.z * 52) + s.noise(0.030) * 2.5)
     mass = mass - wave * 0.0013
     mass = cut(mass, s.ball((0, 0.012, 1.560), (0.0640, 0.0790, 0.110)), 0.006)      # room for the face and the neck
@@ -215,6 +215,7 @@ def hair():
                 z = 1.660 + (low - 1.660) * k
                 out = np.interp(z, (1.462, 1.505, 1.560, 1.610, 1.655), (-0.014, -0.006, 0.003, 0.004, -0.002)) + fat * np.interp(z, (1.462, 1.505, 1.56, 1.61, 1.655), (0.75, 1, 1.02, 0.95, 0.6))
                 t = a + sway * k + 0.045 * np.sin(k * 5.5 + wave)
+                out -= smooth(1.3, 1.9, a) * np.interp(z, (1.462, 1.505, 1.545), (0.010, 0.005, 0.0))     # clear of the scarf when she turns
                 P.append((side * (0.0690 + out) * np.sin(t), -0.014 + (0.0860 + out) * np.cos(t), z))
             P = np.array(P)
             wide = r.uniform(0.0028, 0.0060) * np.interp(np.linspace(0, 1, 11), (0, 0.15, 0.7, 1), (0.8, 1, 0.9, 0.35))

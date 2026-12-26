@@ -135,7 +135,7 @@ def skin(p, n):
 def arch(t):
     """Height of the brow, t from the nose (0) to the temple (1): level, then
     a low bend past the middle, then down."""
-    return 1.6222 + 0.0062 * np.sin(np.pi * np.clip(t, 0, 1) ** 1.25 * 0.80)
+    return 1.6188 + 0.0092 * np.sin(np.pi * np.clip(t, 0, 1) ** 1.05 * 0.74)
 
 
 def strands(name, hairs, material="PaintWool"):
@@ -216,17 +216,17 @@ def eyes():
 
 def shut():
     """The lids closed, for a blink."""
-    s = Clay((-0.052, 0.050, 1.586), (0.052, 0.086, 1.622), 0.0011)
+    s = Clay((-0.054, 0.046, 1.584), (0.054, 0.086, 1.624), 0.0011)
     both = None
     for side in (-1, 1):
-        lid = keep(s.ball((side * EYE_X, EYE_Y, EYE_Z), BALL + 0.0014), -opening(s.x * side, s.z) - 0.0022)
+        lid = keep(s.ball((side * EYE_X, EYE_Y, EYE_Z), BALL + 0.0019), -opening(s.x * side, s.z) - 0.0050)
         both = lid if both is None else join(both, lid)
 
     def paint(p, n):
         x = np.abs(p[:, 0:1])
         t = np.clip((x - (EYE_X - 0.0155)) / 0.0300, 0, 1)
         low = EYE_Z - 0.0040 * np.sin(np.pi * t**1.25) ** 0.85 - 0.0012 + 0.0030 * t
-        return mix(SKIN * 0.84, np.array((0.030, 0.018, 0.014)), bump(p[:, 2:3] - low, 0.0009) * 0.9)
+        return mix(SKIN * 0.84, np.array((0.030, 0.018, 0.014)), bump(p[:, 2:3] - low, 0.0013) * 0.9)
 
     return s.mesh("lids", both, paint, "PaintSkin", faces=1600)
 
