@@ -18,7 +18,7 @@ use crate::state::AppState;
 /// more than it saves. This gains a slow processor about a quarter.
 const SQUARE: f32 = 60.0;
 /// Bigger things are worth a drawing of their own.
-const FEW: usize = 3000;
+const FEW: usize = 3300;
 const SMALL: f32 = 7.0;
 
 /// Many small things, drawn as one.

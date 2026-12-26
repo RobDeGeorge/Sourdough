@@ -689,7 +689,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let up = select(facet, -facet, dot(facet, pbr.N) < 0.0);
             var amounts = in.color;
             if surface.kind.x == 4.0 {
-                let moss = smoothstep(0.78, 0.95, up.y) * smoothstep(1.2, 2.4, p.y - surface.kind.z) * 0.8 * smoothstep(0.1, 0.5, in.color.r);
+                // Soil gathers in patches and thins out where the stone rounds off;
+                // judged by the soft normal, or it ended along the triangles.
+                let gathers = noise2(p.xz * 1.7 + p.y) * 0.50 + noise2(p.xz * 5.3) * 0.32 + noise2(p.xz * 17.0) * 0.18;
+                let moss = smoothstep(0.80, 1.0, mix(up.y, pbr.N.y, 0.9) + gathers * 0.24 - 0.04) * smoothstep(1.2, 2.4, p.y - surface.kind.z) * 0.8 * smoothstep(0.1, 0.5, in.color.r);
                 amounts = vec4<f32>(0.0, moss, 1.0 - moss, 1.0);
             }
             var joins = Joins(false, vec4<f32>(0.0));

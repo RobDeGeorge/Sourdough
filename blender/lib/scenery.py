@@ -101,6 +101,16 @@ def _skyward(me, low, high):
     return me
 
 
+def _weathered(field, times):
+    """Rub a shape down: whatever is thinner than a step or two goes, corners round off."""
+    for _ in range(times):
+        for axis in range(3):
+            f = np.pad(field, [(1, 1) if a == axis else (0, 0) for a in range(3)], mode="edge")
+            take = lambda i: np.take(f, range(i, i + field.shape[axis]), axis)
+            field = (take(0) + 2 * take(1) + take(2)) / 4
+    return field
+
+
 def crag(name, rng):
     """Where bedrock breaks out of a slope, after reference/cliff and rock-turf."""
     long, high = rng.uniform(1.5, 2.3), rng.uniform(0.75, 1.35)
@@ -111,7 +121,9 @@ def crag(name, rng):
     top = high * (0.62 + 0.38 * noise3(s.x / 0.9, s.y / 1.4, s.x * 0, seed)) - 0.30 * (np.abs(s.x) / long) ** 2 * high
     rock = -melt(-rock, -(s.z - top), 0.05)
     rock = rock + s.noise(0.55, seed + 1) * 0.045 + s.noise(0.21, seed + 2) * 0.022 + s.noise(0.10, seed + 3) * 0.009
-    me = s.mesh(name, rock, lambda p, n: np.full((len(p), 3), 0.5), "Rock", faces=1900)
+    # Frost and rain take off what is thin: no needles or paper edges.
+    rock = _weathered(rock, 2)
+    me = s.mesh(name, rock, lambda p, n: np.full((len(p), 3), 0.5), "Rock", faces=2400)
     return _skyward(me, -0.6, high)
 
 
