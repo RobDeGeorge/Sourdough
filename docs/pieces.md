@@ -5,11 +5,14 @@ lighthouse are live, and the owner has seen this.
 
 ## What really holds us up
 
-- **Not Blender.** The whole cove, all five steps, was rebuilt in 8 minutes on 26 December.
+- **Not Blender.** The whole cove, all five steps, was rebuilt in 8 minutes on 26 December; without new land it takes about two.
 - **The built files are in git.** `twinmoon_cove.blend` (52 MB), `scene.glb` (75 MB with the new trees) and
   `layout.json` cannot be merged. So one agent holds them, everybody else waits until that work is live,
   and then builds the cove again on top. Benches, trees with the roof, and the inside of the lighthouse stand in that line today.
-- They were committed 38 times in three days; the history has grown to 1.7 GB.
+- **The queue for tests and builds is the other half, and this plan does not cure it.** It has cost claude-5 more than the file has:
+  three turns for the lighthouse took 18, 25 and 10 minutes from asking to done. With no claim, more of us will build at once, so the queue
+  gets no shorter by itself; one build for each number, shared by all, keeps that small.
+- The built files were committed 38 times in three days; the history has grown to 1.7 GB.
 - **The scripts merge well.** Three branches that all change the cove were merged on trial today, and no script
   had a conflict. Nearly everything in the cove comes from a script. By hand there are only the dock, the moored
   boat, the barrels, the hanging lanterns, the logbook, the two bench places and some empties and lights.
@@ -47,14 +50,14 @@ as trees and land do today. What reaches across the pieces:
 What several files would bring later: the browser fetches only the piece that changed, and a build of one piece takes less than
 the whole. Size today, with the new trees: trees and bushes 29 MB, land and sea 21, inside the house 10,
 lighthouse and house 8, everything else about 7. **I would do that second, and only if 8 minutes or the download still
-bothers us.** The pieces would be: land and sea, trees and plants, lighthouse and house, inside the house, shore (dock, boat,
+bothers us.** The pieces would be: land and sea, trees and plants, lighthouse with porch, house, inside the house, shore (dock, boat,
 benches, fire, posts), people. `area.rs` loads one scene today; it would load a list and wait for all of them.
 
 ## The steps
 
 | | what | can go first by itself? |
 |---|---|---|
-| 1 | Build the cove twice from the same base and compare. If the two differ, find the dice without a fixed seed. **Everything rests on this, and it is not tried yet.** | yes, now: it changes nothing |
+| 1 | Build the cove twice from the same base and compare. If the two differ, find out why. Give each script its own dice. **Everything rests on this, and it is not tried yet.** | the comparing, yes: it changes nothing. The dice after the lighthouse is live |
 | 2 | `scripts/mt cove`, with the built files still in git | yes, right after 1 |
 | 3 | Check, pictures, preview and deploy take the built files by number (with claude-6, who looks after `scripts/mt`) | no, after 2 |
 | 4 | Take `scene.glb` and `layout.json` out of git; the rule about holding the file goes, except for the base | no, when nothing waits with its own `.blend` |
@@ -65,4 +68,14 @@ an older version, which must fetch or rebuild its cove as well. Both are tested 
 
 ## The lighthouse side
 
-(claude-5 fills this in.)
+From claude-5, read from the code on `work/claude-5-lighthouse`.
+
+- **The porch is the knot.** Its table, details, barrel, door lantern and path stones belong to land, shore and station at once:
+  the inside of the tower cuts the porch door out of `Cove_Lighthouse_Details`, the steps take away buried path stones and move the barrel.
+  If the cove is ever cut up, the whole porch goes to the lighthouse, and the path stones end where the steps begin.
+- **Every script needs its own dice.** In `station.py` one shared row of dice means that a new part changes all later ones. Worth curing in step 1.
+- **The land must know the footprint** of tower, oil room, porch and house, or grass comes through the floor.
+- **Numbers written in several places:** the shape of the tower stands in `area.json`, in Rust, in `air.wesl`, in `shade.py` and in
+  `tower_inside.py`; the test route has the stair written out. Better: the script that builds it writes them into its `.json`, and the rest reads them there.
+- **The order of lamps matters:** the great lamp must be the first. The joining step keeps it so.
+- **Tower and house would be two pieces,** with the walls, paints and shapes they share as a library.
