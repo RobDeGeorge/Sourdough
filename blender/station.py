@@ -542,7 +542,7 @@ def build_lantern():
         # The frame holds the glass from outside: reference/lighthouse-inside/10.jpg.
         lens.tube([(math.cos(a) * r, math.sin(a) * r, h) for r, h in peaks], 0.015, "Indoor_SeaPaintDark", 6)
     for n in (5, 7):
-        r, h = peaks[n]
+        r, h = peaks[n][0] + 0.013, peaks[n][1]
         lens.tube([(r * math.cos(k * math.tau / 48), r * math.sin(k * math.tau / 48), h) for k in range(48)], 0.017, "Indoor_SeaPaintDark", 5, closed=True)
     lens.lathe([(0.55, 29.02), (0.55, 29.12), (0.30, 29.20), (0.26, 29.9), (0.34, 30.12), (0.80, 30.20), (0.82, 30.22), (0.82, 30.27), (0.80, 30.29), (0, 30.30)], 32, "Brass_Aged")
     fence.done("Station_Gallery_Rail", AT_TOWER)

@@ -122,6 +122,20 @@ def shade(objects):
             a[3::4] = [_open(tree, m @ v.co, (turn @ v.normal).normalized()) for v in me.vertices]
             old.data.foreach_set("color", a)
             continue
+        if o.get("swings"):
+            # A door is baked in one place and stands in many. By its own shape only; the
+            # side towards -x is in the room, where a window's worth of sky is a quarter.
+            layer = old or me.color_attributes.new("Color", "FLOAT_COLOR", "CORNER")
+            own = _tree([o])
+            a = np.ones(len(me.loops) * 4, np.float32)
+            for p in me.polygons:
+                n = (turn @ p.normal).normalized()
+                for k in p.loop_indices:
+                    spot = (m @ me.vertices[me.loops[k].vertex_index].co).lerp(m @ p.center, 0.12)
+                    a[k * 4 + 3] = _open(own, spot, n) * (0.25 if p.normal.x < -0.2 or p.center.x < 0 else 0.75)
+            layer.data.foreach_set("color", a)
+            me.color_attributes.active_color_index = me.color_attributes.render_color_index = me.color_attributes.find("Color")
+            continue
         layer = old or me.color_attributes.new("Color", "FLOAT_COLOR", "CORNER")
         a = np.ones(len(me.loops) * 4, np.float32)
         clear = {i for i, s in enumerate(me.materials) if s and s.name.startswith(CLEAR)}

@@ -26,7 +26,8 @@ pub struct Furnishing;
 #[derive(Component)]
 struct InTower;
 
-const TOWER_WITHIN: f32 = 40.0;
+/// From outside only the door shows any of it, and that is small from further off.
+const TOWER_WITHIN: f32 = 16.0;
 
 /// How near the middle of the house it is drawn from. Its far corner is 8 m
 /// off, and at 16 m a window shows no more than its light.

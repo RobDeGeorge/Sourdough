@@ -55,25 +55,62 @@ def own_dice(make):
     return made
 
 
-def round_glass(bm, names):
-    """The pane was square in a round ring. A round one, and the same on the inner side."""
+def finish_door(st, me, names):
+    """The pane was a square one stuck on the boards, in a round ring. Cut a round hole
+    and glaze it, and give the inner side its ring, its ledges and its knob."""
     import bmesh
+    dark, brass = names.index("PBR_DarkTimber"), names.index("Brass_Aged")
     square = {names.index(n) for n in ("Glass_WindowPane", "Emissive_WindowFar")}
+    bm = bmesh.new()
+    bm.from_mesh(me)
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.link_faces and {f.material_index for f in v.link_faces} <= square], context="VERTS")
-    brass, far = names.index("Brass_Aged"), names.index("Emissive_WindowFar")
-    middle = Vector((0, 0.465, 1.47))
-    spot = lambda r, a, x: bm.verts.new(middle + Vector((x, r * math.cos(a), r * math.sin(a))))
+    bm.to_mesh(me)
+    bm.free()
+    middle = Vector((0.04, 0.465, 1.47))
+    tool, cut = bpy.data.meshes.new("cut"), bmesh.new()
+    bmesh.ops.create_cone(cut, cap_ends=True, segments=32, radius1=0.143, radius2=0.143, depth=0.5, matrix=Matrix.Translation(middle) @ Matrix.Rotation(math.pi / 2, 4, "Y"))
+    for f in cut.faces:
+        f.material_index = dark
+    cut.to_mesh(tool)
+    cut.free()
+    for m in me.materials:
+        tool.materials.append(m)
+    leaf, drill = (bpy.data.objects.new(n, d) for n, d in (("cut_leaf", me), ("cut_drill", tool)))
+    for o in (leaf, drill):
+        bpy.context.scene.collection.objects.link(o)
+    by = leaf.modifiers.new("hole", "BOOLEAN")
+    by.operation, by.object, by.solver = "DIFFERENCE", drill, "EXACT"
+    bpy.context.view_layer.update()
+    bm = bmesh.new()
+    bm.from_mesh(leaf.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh())
+    for o in (leaf, drill):
+        bpy.data.objects.remove(o)
+    bpy.data.meshes.remove(tool)
+    me.materials.append(st.paint("Glass_House"))
+    glass = len(me.materials) - 1
+    spot = lambda r, a, x: bm.verts.new(Vector((x, middle.y + r * math.cos(a), middle.z + r * math.sin(a))))
     turns = [k * math.tau / 32 for k in range(32)]
-    for x, way in ((0.104, 1), (-0.004 - 0.02, -1)):
-        f = bm.faces.new([spot(0.160, a, x) for a in turns][::way])
-        f.material_index = far
-    # The inner ring, a little flatter than the outer.
-    rows = [[spot(r, a, x) for a in turns] for r, x in ((0.186, -0.018), (0.184, -0.034), (0.172, -0.044), (0.156, -0.040), (0.146, -0.028), (0.146, -0.018))]
-    for p, q in zip(rows, rows[1:]):
-        for k in range(32):
-            f = bm.faces.new((p[k], p[(k + 1) % 32], q[(k + 1) % 32], q[k]))
-            f.material_index, f.smooth = brass, True
+    for x, way in ((0.046, 1), (0.040, -1)):
+        bm.faces.new([spot(0.150, a, x) for a in turns][::way]).material_index = glass
+
+    def lathe(rows, at=None):
+        rings = [[spot(r, a, x) if at is None else bm.verts.new(at + Vector((x, r * math.cos(a), r * math.sin(a)))) for a in turns] for r, x in rows]
+        for p, q in zip(rings, rings[1:]):
+            for k in range(32):
+                f = bm.faces.new((p[k], p[(k + 1) % 32], q[(k + 1) % 32], q[k]))
+                f.material_index, f.smooth = brass, True
+
+    # Rings run from the wall outwards into the room.
+    lathe([(0.186, -0.018), (0.184, -0.034), (0.172, -0.044), (0.156, -0.040), (0.142, -0.028), (0.142, 0.0)])
+    lathe([(0.030, -0.018), (0.030, -0.026), (0.012, -0.030), (0.012, -0.055), (0.026, -0.062), (0.031, -0.076), (0.024, -0.090), (0.001, -0.094)], Vector((0, 0.86, 0.97)))
+    for z, high in ((0.24, 0.15), (1.09, 0.13), (1.90, 0.15)):
+        made = bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation((-0.034, 0.465, z)) @ Matrix.Diagonal((0.032, 0.86, high, 1.0)))["verts"]
+        for f in {f for v in made for f in v.link_faces}:
+            f.material_index = dark
+        bmesh.ops.bevel(bm, geom=list({e for v in made for e in v.link_edges}), offset=0.006, segments=1, affect="EDGES", material=dark)
     bm.normal_update()
+    bm.to_mesh(me)
+    bm.free()
 
 
 def old_door(st):
@@ -112,18 +149,19 @@ def old_door(st):
         wanted = {v.index for v in keep}
         bmesh.ops.delete(part, geom=[v for v in part.verts if v.index not in wanted], context="VERTS")
         part.transform(Matrix.Translation(-LEAF) @ local)
-        round_glass(part, names)
         me = bpy.data.meshes.new("Porch_Door")
         part.to_mesh(me)
         part.free()
         for m in o.data.materials:
             me.materials.append(m)
+        finish_door(st, me, names)
         bmesh.ops.delete(bm, geom=leaf + gone, context="VERTS")
         bm.to_mesh(o.data)
         bm.free()
         door = bpy.data.objects.new("Porch_Door", me)
         door["made_by"] = "porch"
         door["solid"] = "hull"
+        door["swings"] = True
         st.WORLD.objects.link(door)
         print(f"the porch door hangs on its own: {len(leaf)} corners; {len(gone)} of the painted room taken out")
     door.matrix_world = st.ENTRY @ Matrix.Translation(LEAF) @ st.spin(math.radians(OPEN))
@@ -190,7 +228,7 @@ def doorway(st, s, stone):
     out, side = Vector((math.cos(st.FACE), math.sin(st.FACE), 0)), Vector((-math.sin(st.FACE), math.cos(st.FACE), 0))
     near, foot = math.sqrt(WELL ** 2 - HALF ** 2) - 0.005, 3.99
     # The wall leans, and its stone foot stands out: the lining ends where each does.
-    ends = lambda z: foot if z < 6.99 else math.sqrt(st.girth(z) ** 2 - HALF ** 2) + 0.004
+    ends = lambda z: math.sqrt(st.girth(max(z, 7.09)) ** 2 - HALF ** 2) + 0.002
     far = foot
     place = lambda d, u, z: out * d + side * u + Vector((0, 0, z))
     for z0, z1 in ((0, 0.44), (0.44, 0.9), (0.9, 1.5), (1.5, TALL)):
@@ -202,6 +240,11 @@ def doorway(st, s, stone):
                 s.quad([place(p, way * HALF, FLOOR + z) for p, z in ((d(f, low), z0), (d(g, low), z0), (d(g, high), z1), (d(f, high), z1))], "Indoor_Limewash", -side * way, 0.86 + 0.06 * z1)
             if z1 == TALL:
                 s.quad([place(p, u, FLOOR + TALL) for p, u in ((d(f, high), -HALF), (d(g, high), -HALF), (d(g, high), HALF), (d(f, high), HALF))], "Indoor_Limewash", (0, 0, -1), 0.9)
+    # Past the wall the foot is cut stone, and so are its cheeks, up to the coping.
+    for way in (-1, 1):
+        a = ends(FLOOR) - 0.01
+        for z0, z1, b in ((0, 0.22, 3.985), (0.22, 0.43, 3.963)):
+            s.quad([place(d, way * (HALF - 0.004), FLOOR + z) for d, z in ((a, z0), (b, z0), (b, z1), (a, z1))], "PBR_StoneSlates", -side * way, 0.8)
     # Worn flags, hollowed by feet.
     d = near
     while d < far - 0.05:

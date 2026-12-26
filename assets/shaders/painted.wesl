@@ -855,20 +855,34 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let near = 1.0 - smoothstep(3.0, 30.0, distance(p, view.world_position.xyz));
         pbr.material.emissive = vec4<f32>(pbr.material.emissive.rgb * (1.0 - near), pbr.material.emissive.a);
         if near > 0.0 {
-            // Into the glass and on: past the lamp, or through and out to the sky.
+            // In through the prism, out at its flat back, across the hollow middle past
+            // the flame to the glass on the far side, and out through that.
             let n = normalize(pbr.N * sign(dot(pbr.N, pbr.V) + 0.0001) + vec3<f32>(0.0, 0.00001, 0.0));
-            let into = refract(-pbr.V, n, 0.66);
-            let lamp = air.lamps[0].xyz - p;
-            let past = length(cross(lamp, into));
-            let ahead = smoothstep(0.0, 0.3, dot(lamp, into));
-            // The flame, drawn out by every prism in its own way, and its glow in the glass.
-            let flame = exp(-past * past * 60.0) * 5.0 + exp(-past * past * 9.0) * 0.9 + 0.10;
-            let edge = pow(1.0 - clamp(dot(n, pbr.V), 0.0, 1.0), 3.0);
+            let off = p - air.lamps[0].xyz;
+            let out_from = normalize(vec3<f32>(off.x, 0.0, off.z + 0.0001));
+            var ray = refract(-pbr.V, n, 0.66);
+            let back = out_from * -sign(dot(ray, out_from) + 0.0001);
+            let leaves = refract(ray, back, 1.52);
+            ray = select(leaves, reflect(ray, back), dot(leaves, leaves) < 0.5);
+            let past = dot(cross(off, ray), cross(off, ray));
+            let flame = (exp(-past * 260.0) * 6.0 + exp(-past * 34.0) * 0.30) * smoothstep(0.0, 0.3, -dot(off, ray));
+            let q = off + ray * max(-2.0 * dot(off.xz, ray.xz) / max(dot(ray.xz, ray.xz), 0.02), 0.0);
+            // Over there: ring on ring with dark joints, the uprights of the frame, foot and crown.
+            let ring = fract((q.y + 1.2) / 0.157);
+            let joint = 1.0 - smoothstep(0.0, 0.16, ring) * (1.0 - smoothstep(0.86, 1.0, ring));
+            let bar = 1.0 - smoothstep(0.018, 0.034, abs(fract(atan2(q.z, q.x) * 1.27324 + 0.5) - 0.5));
+            let clear = (1.0 - 0.80 * joint) * (1.0 - bar) * smoothstep(-1.24, -1.16, q.y) * (1.0 - smoothstep(1.02, 1.12, q.y));
+            let on = normalize(vec3<f32>(ray.x, ray.y + (ring - 0.36) * 0.9, ray.z));
+            let low = sky_at(normalize(vec3<f32>(on.x, 0.02, on.z + 0.0001)));
+            let there = mix(low * vec3<f32>(0.30, 0.40, 0.46), sky_at(on), smoothstep(-0.03, 0.02, on.y));
+            let facing = clamp(dot(n, pbr.V), 0.0, 1.0);
             // Old glass is green, more so where you look along it.
-            let green = mix(vec3<f32>(0.62, 0.80, 0.70), vec3<f32>(0.10, 0.26, 0.19), smoothstep(0.15, 0.85, edge + 0.35 * (1.0 - abs(into.y))));
-            let beyond = sky_at(normalize(vec3<f32>(into.x, abs(into.y) + 0.03, into.z))) * green * 0.62;
-            let mirrored = sky_at(reflect(-pbr.V, n)) * (0.05 + 0.75 * edge);
-            glassy = vec4<f32>(beyond + mirrored + vec3<f32>(1.0, 0.72, 0.38) * flame * ahead * air.hour.z, near);
+            let green = mix(vec3<f32>(0.66, 0.84, 0.74), vec3<f32>(0.12, 0.30, 0.22), smoothstep(0.35, 0.95, 1.0 - facing));
+            let glint = exp(-(ring - 0.5) * (ring - 0.5) * 40.0) * exp(-abs(q.y) * 1.8) * 0.05;
+            let through = (there * 0.75 + vec3<f32>(1.0, 0.72, 0.38) * glint * air.hour.z) * green * clear;
+            let mirrored = sky_at(reflect(-pbr.V, n));
+            let seen = mix(through, mirrored, 0.04 + 0.90 * pow(1.0 - facing, 5.0));
+            glassy = vec4<f32>(seen + vec3<f32>(1.0, 0.72, 0.38) * flame * air.hour.z, near);
         }
     }
 
