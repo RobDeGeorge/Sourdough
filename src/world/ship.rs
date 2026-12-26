@@ -14,7 +14,9 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
 use super::boat::BOAT;
+use super::day::Now;
 use super::flight::{Craft, EDGE, FASTEST, Felt, Footing, Helm, Rest};
+use super::lights::SHADOW_ONLY;
 use super::loose::Hands;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::water::Sea;
@@ -103,6 +105,27 @@ struct Built(Transform);
 #[derive(Component)]
 struct Throat(Handle<Painted>);
 
+/// What the lamp under her dash shines on, lit already in Blender
+/// (`panel_light` in petrel.py) and laid over the dark cockpit.
+#[derive(Component, Clone)]
+struct Dusk(Handle<StandardMaterial>, LinearRgba);
+
+/// How bright that is at night. The world outside stays the brightest thing.
+const PANEL: f32 = 0.50;
+
+/// Her small things are drawn from this near only, and beyond the second she is
+/// a plainer copy of herself: `Ship_Inside` and `Ship_Plain_..` in petrel.py.
+const SMALL_THINGS: f32 = 13.0;
+const PLAINER: f32 = 35.0;
+/// What is drawn stays so for this much longer, or parts would flicker in the
+/// eye that follows her: at full speed it hangs back about 13 m.
+const SLACK: f32 = 1.5;
+
+/// Drawn from this near to this far. Not the engine's `VisibilityRange`: that
+/// needs shaders of its own, and they are waited for.
+#[derive(Component, Clone, Copy)]
+struct Seen(f32, f32);
+
 /// Getting in or out. `at` runs along `WHEN`, one way or the other.
 #[derive(Resource, Default)]
 struct Aboard {
@@ -137,6 +160,7 @@ impl Plugin for ShipPlugin {
                 (
                     launch.run_if(resource_exists::<Model>),
                     (board.after(super::seats::Choosing).before(Noticing), (outlook, work_parts, report)).chain().before(CameraSystems),
+                    (light_panel, plainer),
                 )
                     .run_if(in_state(AppState::Playing)),
             )
@@ -163,7 +187,7 @@ fn launch(
     space: SpatialQuery,
     player: Single<Entity, With<Player>>,
     (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
-    (meshes, looks): (Res<Assets<Mesh>>, Res<Assets<StandardMaterial>>),
+    (meshes, mut looks): (Res<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
     mut painted: ResMut<Assets<Painted>>,
 ) {
     if !assets.is_loaded_with_dependencies(&model.0) {
@@ -187,6 +211,7 @@ fn launch(
     craft.up = rest.up;
 
     let mut paints: HashMap<AssetId<GltfMaterial>, Handle<Painted>> = default();
+    let mut dusk: HashMap<AssetId<GltfMaterial>, Dusk> = default();
     for (name, handle) in &gltf.named_materials {
         // The loader keeps what the engine paints with under a name of its own.
         let index = gltf.materials.iter().position(|m| m == handle);
@@ -196,6 +221,12 @@ fn launch(
             continue;
         };
         base.fog_enabled = false;
+        if name.starts_with("Dusk_") {
+            // Its light times its colour, added to what is there.
+            let paint = StandardMaterial { unlit: true, alpha_mode: AlphaMode::Add, base_color: base.base_color, base_color_texture: base.base_color_texture, fog_enabled: false, ..default() };
+            dusk.insert(handle.id(), Dusk(looks.add(paint), base.base_color.to_linear()));
+            continue;
+        }
         let mut light = PaintedLight::new(&area, Kind::Plain);
         if &**name == "Emissive_Fresnel" {
             light.lit_at_dusk();
@@ -203,6 +234,8 @@ fn launch(
         paints.insert(handle.id(), painted.add(Painted { base, extension: light }));
     }
     let glow = gltf.named_materials.get("Petrel_Glow").map(|h| h.id());
+    // Rivets, switches and knobs: nobody would miss their shadows.
+    let small: Vec<_> = ["Petrel_Brass", "Petrel_Bits", "Petrel_Dials", "Petrel_Iron", "Petrel_Steel"].iter().filter_map(|n| gltf.named_materials.get(*n)).map(|h| h.id()).collect();
 
     let ship = commands
         .spawn((
@@ -238,10 +271,34 @@ fn launch(
         if let Some(moving) = moving {
             commands.entity(object).insert(moving);
         }
+        if matches!(name, "Ship_Inside" | "Ship_Panel" | "Ship_Stick" | "Ship_Lever") || name.starts_with("Ship_Needle") {
+            commands.entity(object).insert(Seen(0.0, SMALL_THINGS));
+        } else if name == "Ship_Planks" {
+            commands.entity(object).insert((Seen(SMALL_THINGS, PLAINER), Visibility::Hidden));
+        }
         for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
             let look = part.material.as_ref().map(|m| m.id());
+            if let Some(lit) = look.and_then(|id| dusk.get(&id)) {
+                commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(lit.0.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster, lit.clone(), ChildOf(object)));
+                continue;
+            }
             let Some(paint) = look.and_then(|id| paints.get(&id)) else { continue };
             let mut piece = commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), Transform::default(), ChildOf(object)));
+            if name == "Ship_Shade" {
+                piece.insert(SHADOW_ONLY);
+                continue;
+            }
+            if name.starts_with("Ship_Plain_") {
+                piece.insert((Seen(PLAINER, f32::MAX), Visibility::Hidden));
+                // Of the hull there is `Ship_Shade` for that.
+                if name == "Ship_Plain_Hull" || painted.get(paint).is_some_and(|p| !matches!(p.base.alpha_mode, AlphaMode::Opaque)) {
+                    piece.insert(NotShadowCaster);
+                }
+                continue;
+            }
+            if gltf.named_nodes.contains_key(name.replacen("Ship_", "Ship_Plain_", 1).as_str()) {
+                piece.insert(Seen(0.0, PLAINER));
+            }
             if look == glow {
                 piece.insert((Throat(paint.clone()), NotShadowCaster));
             }
@@ -249,9 +306,12 @@ fn launch(
                 piece.insert(NotShadowCaster);
                 continue;
             }
+            if name == "Ship_Hull" || matches!(name, "Ship_Inside" | "Ship_Pod_R" | "Ship_Pod_L") && look.is_some_and(|id| small.contains(&id)) {
+                piece.insert(NotShadowCaster);
+            }
             // Solid as she looks where people can walk into her, roughly elsewhere.
             let shape = meshes.get(&part.mesh).and_then(|mesh| match name {
-                "Ship_Hull" => Collider::trimesh_from_mesh(mesh),
+                "Ship_Hull" | "Ship_Inside" => Collider::trimesh_from_mesh(mesh),
                 "Ship_Pod_R" | "Ship_Pod_L" => Collider::convex_hull_from_mesh(mesh),
                 n if n.starts_with("Ship_Leg_") => Collider::convex_hull_from_mesh(mesh),
                 _ => None,
@@ -729,7 +789,8 @@ fn work_parts(
         }
         at.set_if_neq(to);
     }
-    // Dull when cold; blue-white and breathing when they work.
+    // Dull when cold; alight and breathing when they work. Where, and how blue,
+    // is painted: `throat` in petrel_paint.py.
     let Some((_, ship)) = ships.iter().next() else { return };
     let p = ship.craft.power;
     let glow = p * p * (1.7 + 0.15 * (time.elapsed_secs() * 23.0).sin());
@@ -737,9 +798,40 @@ fn work_parts(
         *shone = Some(glow);
         for throat in &throats {
             if let Some(mut paint) = painted.get_mut(&throat.0) {
-                paint.base.emissive = LinearRgba::rgb(0.22 * glow, 0.60 * glow, 1.0 * glow);
+                paint.base.emissive = LinearRgba::rgb(4.0 * glow, 4.0 * glow, 4.0 * glow);
             }
         }
+    }
+}
+
+/// The lamp under the dash comes on with the others; by day it is not drawn at all.
+fn light_panel(now: Option<Res<Now>>, mut lit: Query<(Ref<Dusk>, &mut Visibility)>, mut paints: ResMut<Assets<StandardMaterial>>, mut was: Local<f32>) {
+    let lamp = now.map_or(0.0, |n| n.lamps[0]);
+    let turned = (lamp - *was).abs() > 0.004 || (lamp != *was && (lamp == 0.0 || lamp == 1.0));
+    for (dusk, mut shown) in &mut lit {
+        if !turned && !dusk.is_added() {
+            continue;
+        }
+        shown.set_if_neq(if lamp > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
+        if let Some(mut paint) = paints.get_mut(&dusk.0) {
+            paint.base_color = (dusk.1 * (PANEL * lamp)).with_alpha(1.0).into();
+        }
+    }
+    if turned {
+        *was = lamp;
+    }
+}
+
+/// Her small things from near by, a plainer ship from afar.
+fn plainer(camera: Single<&GlobalTransform, With<PlayerCamera>>, ships: Query<&GlobalTransform, With<Ship>>, mut parts: Query<(&Seen, &mut Visibility)>, mut beyond: Local<[bool; 2]>) {
+    let Some(ship) = ships.iter().next() else { return };
+    let far = camera.translation().distance(ship.translation());
+    for (k, limit) in [SMALL_THINGS, PLAINER].into_iter().enumerate() {
+        beyond[k] = far >= if beyond[k] { limit } else { limit + SLACK };
+    }
+    let past = |limit: f32| if limit == SMALL_THINGS { beyond[0] } else if limit == PLAINER { beyond[1] } else { limit <= 0.0 };
+    for (seen, mut shown) in &mut parts {
+        shown.set_if_neq(if past(seen.0) && !past(seen.1) { Visibility::Inherited } else { Visibility::Hidden });
     }
 }
 
