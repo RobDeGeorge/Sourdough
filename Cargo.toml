@@ -64,8 +64,9 @@ strip = "debuginfo"
 [profile.web]
 inherits = "release"
 opt-level = "s"
-lto = "fat"
-codegen-units = 1
+# "fat" makes it a little smaller but needs over 10 GB of memory to build; kora has 15.
+lto = "thin"
+codegen-units = 4
 # wasm-bindgen removes the names itself; stripping here hides what it needs.
 strip = false
 debug = false
