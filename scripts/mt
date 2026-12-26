@@ -34,8 +34,13 @@ t_turn() {
   if ! flock -n "$LOCK" true; then echo "waiting for another agent's test or deploy to finish"; fi
   while :; do
     until can_begin "$need"; do
-      [ -n "$said" ] || { echo "not in line yet: it needs $need MB of memory, $(free_mb) are free, and nobody building for the browser"; said=1; }
-      sleep "${ROOM_WAIT:-10}"
+      if [ "$(free_mb)" -lt "$need" ]; then
+        [ "$said" = memory ] || { echo "not in line yet: waiting for memory, $(free_mb) MB free, $need needed"; said=memory; }
+        sleep "${ROOM_WAIT:-10}"
+      else
+        [ "$said" = build ] || { echo "not in line yet: waiting for somebody's browser build or Blender"; said=build; }
+        flock -s "$BUILDING" true # awake the moment it ends: there may be another right behind it
+      fi
     done
     if [ "$rank" -lt 2 ]; then exec 6>"$LOCK.$rank"; flock -s 6; fi
     for ((r = 0; r < rank; r++)); do flock "$LOCK.$r" true; done
