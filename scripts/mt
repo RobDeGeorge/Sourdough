@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Mindtide's one build tool. Run it from any checkout; it works on that checkout.
 set -euo pipefail
-cd "$(dirname "$(readlink -f "$0")")/.."
+TOOLS=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+cd "${MT_HERE:-$TOOLS}"
 [ -f "$HOME/.cargo/env" ] && source "$HOME/.cargo/env"
 
 LIVE=/home/kora/mindtide
@@ -16,11 +17,20 @@ LOCK=/home/kora/mindtide-board/.testing
 alone() {
   [ -z "${MT_ALONE:-}" ] || return 0
   if ! flock -n "$LOCK" true; then echo "waiting for another agent's test or deploy to finish"; fi
-  MT_ALONE=1 exec flock -o "$LOCK" "$PWD/scripts/mt" "$@"
+  MT_ALONE=1 exec flock -o "$LOCK" "$TOOLS/scripts/mt" "$@"
 }
 
+# Checks run here, on a copy of the commit, so the agent's own folder stays free to work in.
+CHECKING=$WORK/.check
+# /tmp is memory on kora, and a browser's folder is a few hundred MB: these go on the disk.
+export TMPDIR=$WORK/.tmp
+mkdir -p "$TMPDIR"
+find "$TMPDIR" -mindepth 1 -maxdepth 1 -mmin +720 -exec rm -rf {} + 2>/dev/null || true
+# What each check found, by what was checked: passed, commit, from, speed.txt, sheet.jpg, dist, reviews.
+RESULTS=$WORK/.checked
+
 # What a check vouches for. Notes and helpers are not in it.
-vouched() { git rev-parse HEAD:src HEAD:assets HEAD:web HEAD:tests HEAD:Cargo.toml HEAD:Cargo.lock | sha256sum | cut -d' ' -f1; }
+vouched() { local c=${1:-HEAD}; git rev-parse "$c:src" "$c:assets" "$c:web" "$c:tests" "$c:Cargo.toml" "$c:Cargo.lock" | sha256sum | cut -c1-16; }
 
 usage() {
   cat <<'H'
@@ -35,11 +45,18 @@ scripts/mt <command>
   run       play the desktop version
   web       build the browser version into dist/
   webtest   start that build in a real browser, press keys, take pictures
-  check     all of the above except run: do this before deploying. If only web/ has
-            changed since what is live, just web and webtest; check full does it all
+  speed     build, then tour ten spots beside what is live: speeds, and pictures of both
+  spare     run a long job that can wait, such as baking land or a big cargo build; it stands
+            still while speed is measured: scripts/mt spare [--cap GB] <command ...>
+  check     test, walk, web, webtest and the tour, on a copy of your last commit: do this
+            before deploying, and go on working meanwhile. If only web/ has changed since
+            what is live, just web and webtest; check full does it all
+  review    what waits for a second pair of eyes; then, for work that is not yours:
+            scripts/mt review <commit> ok|no "what you saw" --as <your-name>
   preview   offer this build to whoever is in the game: scripts/mt preview "what is new"
             (scripts/mt preview off takes it back)
-  deploy    put this checkout's committed, checked work live on the Cave
+  deploy    put checked, reviewed work live on the Cave: scripts/mt deploy [commit] --as <your-name>
+            (--owner-said-so: the owner wants it though it is slow or nobody reviewed it)
   workspace make a working copy of your own: scripts/mt workspace <your-name>
   tidy      remove that copy once its work is live: scripts/mt tidy <your-name>
 H
@@ -96,11 +113,21 @@ t_land() {
 t_photo() {
   local out="$SHOTS/photo-$1"
   cargo build -q --features autotest
+  local last="target/pictures/$1_${2:-all}"
+  # Not while somebody measures speed. Several may take pictures at once.
+  exec 8>"$MEASURING"; flock -s 8
+  room 3500 # the game itself takes 2.5 GB
   rm -rf "$out"; mkdir -p "$out"
   MINDTIDE_AREA=$1 MINDTIDE_PHOTOS=tests/views/$1${2:+_$2}.json MINDTIDE_SHOTS=$out RUST_LOG=${RUST_LOG:-warn} \
     timeout 200 xvfb-run -a -s '-screen 0 1280x720x24' cargo run -q --features autotest
   magick montage "$out"/*.png -tile 2x -geometry 960x540+4+4 "$out/sheet.jpg"
   echo "$PWD/$out/sheet.jpg"
+  # Beside the last pictures of the same views, so that nothing vanishes unnoticed.
+  if [ -d "$last" ]; then
+    echo "beside the last time these were taken here:"
+    python3 "$TOOLS/scripts/look/compare.py" "$last" "$out" "$out/changed.jpg"
+  fi
+  rm -rf "$last"; mkdir -p "$last"; cp "$out"/*.png "$last/"
 }
 
 t_new-area() {
@@ -111,17 +138,33 @@ t_new-area() {
 
 t_test() { cargo test --quiet --features autotest; }
 
+walk_one() { # route, folder for its pictures
+  rm -rf "$2"; mkdir -p "$2"
+  MINDTIDE_AREA=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["area"])' "$1") \
+  MINDTIDE_ROUTE=$1 MINDTIDE_SHOTS=$2 RUST_LOG=${RUST_LOG:-error} \
+    timeout 600 xvfb-run -a -s '-screen 0 1280x720x24' \
+    cargo run -q --features autotest 2>&1 | tee target/walk.log || {
+      [ "${PIPESTATUS[0]}" != 124 ] || echo "FAIL  $1 was not done after ten minutes and was stopped"
+      return 1
+    }
+}
+
 t_walk() {
   cargo build --features autotest
-  local route failed=0
+  local route out failed=0
   for route in tests/routes/*.json; do
-    local out="$SHOTS/$(basename "$route" .json)"
-    rm -rf "$out"; mkdir -p "$out"
+    out="$SHOTS/$(basename "$route" .json)"
     echo "== $route"
-    MINDTIDE_AREA=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["area"])' "$route") \
-    MINDTIDE_ROUTE=$route MINDTIDE_SHOTS=$out RUST_LOG=${RUST_LOG:-error} \
-      timeout 300 xvfb-run -a -s '-screen 0 1280x720x24' \
-      cargo run -q --features autotest || failed=1
+    room 3500
+    walk_one "$route" "$out" && continue
+    # Now and then the driver refuses the game a graphics device before it has begun (Xid 32
+    # in the kernel's log). That says nothing about the walk. Once more, for that alone.
+    if grep -q 'RequestDeviceError.*Device(Lost)' target/walk.log; then
+      echo "NOTE  the graphics driver gave no device at the start; walking $route once more"
+      sleep 5
+      walk_one "$route" "$out" && continue
+    fi
+    failed=1
   done
   echo "pictures: $PWD/$SHOTS"
   return $failed
@@ -138,7 +181,22 @@ quiet() {
   if ! flock -n "$BUILDING" true; then echo "waiting for another agent's browser build or Blender to finish"; fi
   MT_QUIET=1 flock -o "$BUILDING" "$@"
 }
+# A browser or a browser build needs up to 5 GB. Without it the kernel kills one of them,
+# and it looks like a fault of the game. Wait ten minutes for it, then say so.
+room() {
+  local need=${1:-5000} have i
+  for i in $(seq 61); do
+    have=$(awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)
+    [ "$have" -lt "$need" ] || return 0
+    [ "$i" != 1 ] || echo "waiting for memory: $have MB free, $need needed"
+    [ "$i" = 61 ] || sleep "${ROOM_WAIT:-10}"
+  done
+  echo "FAIL  not enough memory: $have MB free, $need needed. Nothing is wrong with the work; the most is used by:"
+  ps -eo rss,args --sort=-rss | awk 'NR > 1 && NR < 6 {printf "      %d MB  %s\n", $1 / 1024, substr($0, index($0, $2), 80)}'
+  return 1
+}
 big_build() {
+  room
   local own=()
   if systemctl --user show-environment >/dev/null 2>&1; then
     own=(systemd-run --user --scope --quiet --collect -p OOMPolicy=continue -p MemoryMax=11G -p MemorySwapMax=2G)
@@ -150,6 +208,32 @@ big_build() {
 as_live() { [ "$(git -C "$LIVE" rev-parse HEAD)" = "$(git rev-parse main)" ] && git diff --quiet main -- "$@" && [ -z "$(git status --porcelain -- "$@")" ]; }
 # Only the page round the game has changed: its menus, console, compass, sounds.
 only_page() { as_live src assets Cargo.toml Cargo.lock tests ':!tests/web.mjs'; }
+
+# Speeds measured beside a busy processor are wrong. Long jobs that can wait are started with
+# `scripts/mt spare`, and stand still while something is measured. Pictures wait for it too.
+SPARE=mindtide-spare.slice
+MEASURING=/home/kora/mindtide-board/.measuring
+t_spare() {
+  local own=()
+  # Small Blender work, on a scratch file or one thing, need not queue behind a whole check:
+  # given a cap it cannot starve the others, and it is not shown the graphics card.
+  if [ "${1:-}" = --cap ]; then
+    [[ "${2:-}" =~ ^[1-4]$ ]] || { echo "scripts/mt spare --cap <1 to 4, GB> <command ...>"; exit 1; }
+    own=(-p MemoryMax="$2G" -p MemorySwapMax=1G -E CUDA_VISIBLE_DEVICES=)
+    room $(($2 * 1000 + 1500))
+    shift 2
+  fi
+  [ $# -gt 0 ] || { echo "scripts/mt spare [--cap GB] <command ...>"; exit 1; }
+  systemd-run --user --scope --quiet --collect --slice="$SPARE" -p OOMPolicy=continue "${own[@]}" nice -n 15 "$@"
+}
+hush() {
+  exec 8>"$MEASURING"; flock 8
+  # Should this be killed before it can say go on, a timer says it.
+  systemctl --user stop mt-go-on.timer 2>/dev/null || true
+  systemd-run --user --quiet --collect --unit=mt-go-on --on-active=15m systemctl --user thaw "$SPARE" 2>/dev/null || true
+  systemctl --user freeze "$SPARE" 2>/dev/null || true
+}
+go_on() { systemctl --user thaw "$SPARE" 2>/dev/null || true; systemctl --user stop mt-go-on.timer 2>/dev/null || true; }
 
 t_web() {
   if [ -f "$LIVE/dist/mindtide_bg.wasm" ] && as_live src Cargo.toml Cargo.lock; then
@@ -184,30 +268,130 @@ t_webtest() {
   PORT=$TEST_PORT MINDTIDE_DIR=$PWD MINDTIDE_NOTES=$PWD/target/notes MINDTIDE_TALK=$PWD/target/talk \
     MINDTIDE_PREVIEW=$PWD/target/preview MINDTIDE_PASSCODE=$PWD/target/talk/passcode python3 "$SERVER" >"$SHOTS/web/server.log" 2>&1 &
   local server=$!
-  trap "kill $server 2>/dev/null || true" EXIT
+  trap "kill $server 2>/dev/null || true; go_on" EXIT
+  hush
+  room
   # It measures speed, so nobody's Blender or browser build beside it.
   quiet node tests/web.mjs "http://127.0.0.1:$TEST_PORT/" "$SHOTS/web"
 }
 
+serve() { # folder port
+  local own=$PWD/target/tour/serve$2
+  mkdir -p "$own/talk"; echo 314159 >"$own/passcode"
+  if curl -s -o /dev/null "http://127.0.0.1:$2/"; then echo "FAIL  something else is using port $2"; exit 1; fi
+  PORT=$2 MINDTIDE_DIR=$1 MINDTIDE_NOTES=$own/notes MINDTIDE_TALK=$own/talk MINDTIDE_PREVIEW=$own/preview \
+    MINDTIDE_PASSCODE=$own/passcode python3 "$SERVER" >"$own/server.log" 2>&1 &
+  SERVING+=($!)
+}
+
+# The same ten spots in the live build and this one.
+t_tour() {
+  local out=target/tour
+  rm -rf "$out"; mkdir -p "$out"
+  squeeze assets/areas
+  SERVING=()
+  trap 'kill "${SERVING[@]}" 2>/dev/null || true; go_on' EXIT
+  hush
+  room
+  serve "$LIVE" "$TEST_PORT"; serve "$PWD" $((TEST_PORT + 1))
+  sleep 1
+  node "$TOOLS/scripts/look/tour.mjs" "http://127.0.0.1:$TEST_PORT/" "http://127.0.0.1:$((TEST_PORT + 1))/" "$TOOLS/scripts/look/spots.json" "$out"
+  kill "${SERVING[@]}" 2>/dev/null || true
+  echo "pictures, live beside this:"
+  python3 "$TOOLS/scripts/look/compare.py" "$out/live" "$out/new" "$out/sheet.jpg"
+}
+
+t_speed() {
+  if [ -z "${MT_QUIET:-}" ]; then quiet "$TOOLS/scripts/mt" speed; return; fi
+  t_web >/dev/null; t_tour
+}
+
+# Only a commit is checked. It is chosen before the wait for a turn, so what is
+# committed meanwhile is not in it.
 t_check() {
+  if [ -z "${MT_COMMIT:-}" ]; then
+    [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "commit your work first: only a commit is checked"; exit 1; }
+    export MT_COMMIT=$(git rev-parse HEAD) MT_FROM=$PWD
+    echo "checking $(git log -1 --format='%h %s'); this folder is free to work in"
+    # The tools too are copied, or changing one meanwhile would break the check.
+    local tools; tools=$(mktemp -d "${TMPDIR:-/tmp}/mt-tools-XXXXXX")
+    cp -a scripts "$tools/"
+    MT_HERE=$PWD exec "$tools/scripts/mt" check "$@"
+  fi
+  alone check "$@"
+  case "$TOOLS" in */mt-tools-??????) trap 'rm -rf "$TOOLS"' EXIT ;; esac
+  if [ ! -e "$CHECKING/.git" ]; then
+    git worktree add -q --detach "$CHECKING" "$MT_COMMIT"
+    mkdir -p "$CHECKING/target"
+    # Built parts come along, or the first build would take many minutes.
+    find target -mindepth 1 -maxdepth 1 ! -name shots ! -name night ! -name tour ! -name pictures -exec cp -a --reflink=auto {} "$CHECKING/target/" \;
+  fi
+  git -C "$CHECKING" checkout -q --force --detach "$MT_COMMIT"
+  git -C "$CHECKING" clean -fdq
   # Blender on the same graphics card has cost a walk its device, and slowed
   # others until they ran out of time: nothing heavy beside any of it.
-  if [ -z "${MT_QUIET:-}" ]; then quiet "$PWD/scripts/mt" check "$@"; return; fi
-  local before=""
-  [ -n "$(git status --porcelain)" ] || before=$(vouched)
-  rm -f target/checked
+  # The tools are this folder's, so an older branch is checked in the same way.
+  MT_HERE=$CHECKING quiet "$TOOLS/scripts/mt" check-here "$@" || { echo "CHECK FAILED for ${MT_COMMIT:0:7}"; exit 1; }
+}
+
+t_check-here() {
+  local key; key=$(vouched)
+  local to="$RESULTS/$key" kind=full
+  rm -rf "$to"; rm -rf "$SHOTS"
   if [ "${1:-}" != full ] && only_page; then
     echo "only the page has changed since what is live: the browser test is enough"
-    t_web; t_webtest
+    kind=page
+    t_web; ( t_webtest )
   else
-    t_test; t_walk; t_web; t_webtest
+    # In brackets, so that each takes its web server down with it.
+    t_test; t_walk; t_web; ( t_webtest ); ( t_tour )
   fi
-  if [ -n "$before" ] && [ -z "$(git status --porcelain)" ] && [ "$before" = "$(vouched)" ]; then
-    echo "$before" >target/checked
-    echo "ALL CHECKS PASSED"
-  else
-    echo "ALL CHECKS PASSED, but not on committed work: commit, then check again before you deploy"
+  [ -z "$(git status --porcelain)" ] || { echo "FAIL  the check itself changed files:"; git status --short; exit 1; }
+  mkdir -p "$to"
+  cp -a --reflink=auto dist "$to/dist"
+  echo "$MT_COMMIT" >"$to/commit"; echo "$MT_FROM" >"$to/from"; echo "$kind" >"$to/kind"
+  if [ "$kind" = full ]; then cp target/tour/speed.txt target/tour/sheet.jpg "$to/"; cp -a target/tour/new "$to/pictures"; fi
+  local last="$MT_FROM/target/last-check"
+  if [ "$kind" = full ] && [ -d "$last" ]; then
+    echo "beside the last check from that folder:"
+    python3 "$TOOLS/scripts/look/compare.py" "$last" "$to/pictures" "$to/since-last.jpg"
   fi
+  if [ "$kind" = full ]; then rm -rf "$last"; mkdir -p "$last"; cp "$to"/pictures/*.png "$last/"; fi
+  date '+%F %T' >"$to/passed"
+  # Eight are kept; each holds a whole browser build.
+  ls -1dt "$RESULTS"/*/ | tail -n +9 | xargs -r rm -rf
+  echo "to look at: $to"
+  if [ "$kind" = full ]; then
+    grep -q '^TOO SLOW' "$to/speed.txt" && echo "$(tail -1 "$to/speed.txt"). It cannot go live like this unless the owner says so"
+    echo "next: another agent looks at it: scripts/mt review ${MT_COMMIT:0:7} ok|no \"what you saw\" --as NAME"
+  fi
+  echo "ALL CHECKS PASSED"
+}
+
+named() { [[ "${1:-}" =~ ^[a-z][a-z0-9-]{1,23}$ ]] || { echo "say who you are: --as claude"; exit 1; }; }
+
+t_review() {
+  local who="" args=() d
+  while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; *) args+=("$1") ;; esac; shift; done
+  if [ ${#args[@]} -eq 0 ]; then
+    for d in "$RESULTS"/*/; do
+      [ -f "$d/passed" ] && [ "$(cat "$d/kind")" = full ] || continue
+      git merge-base --is-ancestor "$(cat "$d/commit")" main 2>/dev/null && continue
+      echo "$(git log -1 --format='%h %s' "$(cat "$d/commit")")"
+      echo "    from $(cat "$d/from"), $(tail -1 "$d/speed.txt")"
+      echo "    look at ${d%/}/sheet.jpg and $(ls "${d%/}/since-last.jpg" 2>/dev/null || echo 'the pictures beside it')"
+      if [ -f "$d/reviews" ]; then sed 's/^/    /' "$d/reviews"; else echo "    nobody has reviewed it"; fi
+    done
+    return 0
+  fi
+  [ ${#args[@]} -eq 3 ] && [[ "${args[1]}" =~ ^(ok|no)$ ]] && [ -n "${args[2]}" ] || { echo 'scripts/mt review <commit> ok|no "what you saw" --as NAME'; exit 1; }
+  named "$who"
+  d="$RESULTS/$(vouched "${args[0]}")"
+  [ -f "$d/passed" ] || { echo "${args[0]} has not passed scripts/mt check"; exit 1; }
+  # claude-cliffs is claude's folder; claude-5-sea is not.
+  [[ ! "$(basename "$(cat "$d/from")")" =~ ^$who(-[^0-9].*)?$ ]] || { echo "that is your own work: somebody else has to look"; exit 1; }
+  echo "$who ${args[1]} $(tr '\n' ' ' <<<"${args[2]}")" >>"$d/reviews"
+  tail -1 "$d/reviews"
 }
 
 # Seen by the owner before it is checked, so it never touches the live copy.
@@ -235,22 +419,37 @@ P
 }
 
 t_deploy() {
-  [ -z "$(git status --porcelain)" ] || { echo "commit your work first"; exit 1; }
+  local who="" said="" commit="" d tried
+  while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; --owner-said-so) said=1 ;; *) commit=$1 ;; esac; shift; done
+  if [ -z "$commit" ]; then [ -z "$(git status --porcelain)" ] || { echo "commit your work first, or name the commit to put live"; exit 1; }; fi
+  commit=$(git rev-parse --verify "${commit:-HEAD}^{commit}")
   if [ "$PWD" != "$LIVE" ]; then
-    if ! git merge-base --is-ancestor main HEAD; then
+    named "$who"
+    if ! git merge-base --is-ancestor main "$commit"; then
       echo "somebody went live since you began: git rebase main, scripts/mt check, then deploy"; exit 1
     fi
-    if [ "$(cat target/checked 2>/dev/null)" != "$(vouched)" ]; then
-      echo "this work has not passed scripts/mt check"; exit 1
+    if [ "$(vouched "$commit")" = "$(vouched main)" ]; then
+      echo "the game is as it is live: only notes and helpers go in"
+      git -C "$LIVE" merge --ff-only "$commit"
+      return
     fi
-    git -C "$LIVE" merge --ff-only "$(git rev-parse HEAD)"
-    rm -rf "$LIVE/dist.new"; cp -a dist "$LIVE/dist.new"
+    d="$RESULTS/$(vouched "$commit")"
+    [ -f "$d/passed" ] || { echo "this work has not passed scripts/mt check"; exit 1; }
+    if [ "$(cat "$d/kind")" = full ] && [ -z "$said" ]; then
+      if grep '^TOO SLOW' "$d/speed.txt"; then echo "make it faster or leave the dear part out; or ask the owner, then --owner-said-so"; exit 1; fi
+      # The last word of somebody other than whoever puts it live.
+      if [ "$(awk -v me="$who" '$1 != me {v=$2} END {print v}' "$d/reviews" 2>/dev/null)" != ok ]; then
+        echo "nobody else has looked at it and said ok: scripts/mt review"; cat "$d/reviews" 2>/dev/null || true; exit 1
+      fi
+    fi
+    git -C "$LIVE" merge --ff-only "$commit"
+    rm -rf "$LIVE/dist.new"; cp -a "$d/dist" "$LIVE/dist.new"
     rm -rf "$LIVE/dist.old"; [ -d "$LIVE/dist" ] && mv "$LIVE/dist" "$LIVE/dist.old"
     mv "$LIVE/dist.new" "$LIVE/dist"
     squeeze "$LIVE/assets/areas"
     # What was being tried is live now, or older than what is.
-    local tried; tried=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["commit"])' "$PREVIEW/preview.json" 2>/dev/null || true)
-    if [ -n "$tried" ] && git merge-base --is-ancestor "$tried" HEAD 2>/dev/null; then rm -f "$PREVIEW/preview.json"; fi
+    tried=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["commit"])' "$PREVIEW/preview.json" 2>/dev/null || true)
+    if [ -n "$tried" ] && git merge-base --is-ancestor "$tried" "$commit" 2>/dev/null; then rm -f "$PREVIEW/preview.json"; fi
   fi
   curl -fsS http://127.0.0.1:8800/api/status | grep -E 'wasm_ready|glb_ready'
 }
@@ -264,7 +463,8 @@ t_workspace() {
   # Built parts come along, or the first build would take many minutes.
   if [ -d target ]; then
     mkdir "$to/target"
-    find target -mindepth 1 -maxdepth 1 ! -name shots ! -name night ! -name checked -exec cp -a --reflink=auto {} "$to/target/" \;
+    find target -mindepth 1 -maxdepth 1 ! -name shots ! -name night ! -name tour ! -name pictures ! -name last-check -print0 |
+      (t_spare xargs -0 -r cp -a --reflink=auto -t "$to/target/")
   fi
   echo "$to is yours, on branch work/$1, starting from what is live"
   echo "now: cd $to"
@@ -281,10 +481,10 @@ t_tidy() {
 }
 
 case "${1:-}" in
-  check|webtest|deploy|workspace) alone "$@" ;;
+  speed|webtest|deploy) alone "$@" ;;
 esac
 case "${1:-}" in
-  export|land|photo|new-area|test|walk|web|webtest|check|preview|deploy|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
+  export|land|photo|new-area|test|walk|web|webtest|speed|spare|check|check-here|review|preview|deploy|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
   run) cargo run ;;
   *) usage ;;
 esac
