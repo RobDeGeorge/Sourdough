@@ -186,7 +186,9 @@ def trunk(bark, top):
 
 def crown(leaves, bark, many, fine):
     rng = np.random.default_rng(3)
-    pick = rng.permutation(len(leaves.at))[:4000]
+    # Leaves only: a clump that happened to be all flowers would be a pink stone.
+    green = np.flatnonzero(leaves.color[:, 1] > leaves.color[:, 0])
+    pick = rng.permutation(green)[:4000]
     at, color = leaves.at[pick], leaves.color[pick]
     near = clumps(at, many)
     out = [round_it(at[near == k], color[near == k], fine, 0.6) for k in range(many) if (near == k).sum() > 20]
