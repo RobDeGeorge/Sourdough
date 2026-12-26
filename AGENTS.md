@@ -181,8 +181,8 @@ service. They ask for a backup first and for the wiki to be updated with it.
 
 The browser build needs about 5 of kora's 15 GB of memory. `scripts/mt web` waits its turn
 for it, and so does the whole of `scripts/mt check`: walks and speeds measured beside a
-busy Blender fail for no reason. Run your own as
-`flock /home/kora/mindtide-board/.building blender ...`.
+busy Blender fail for no reason. Rendering, or rebuilding the whole cove, goes as
+`flock /home/kora/mindtide-board/.building blender ...`; small Blender work as `scripts/mt spare --cap 3 blender ...`.
 Need both that and `.testing` (photos, walks and speeds of your own)? Always `.testing` first and
 `.building` inside it, as `scripts/mt check` does; the other way round two agents wait for each other for ever.
 
