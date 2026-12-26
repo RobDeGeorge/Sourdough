@@ -1,8 +1,10 @@
 //! The sky: gradient dome, the twin moons, the dust along their path, and stars.
 
+use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;
 use bevy::image::ImageLoaderSettings;
+use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
@@ -89,6 +91,7 @@ impl Material for SkyMaterial {
 /// Matches `Star` in assets/shaders/star.wesl.
 #[derive(Clone, Copy, Debug, ShaderType)]
 struct Star {
+    /// w how much they twinkle.
     color: Vec4,
     clouds: Vec4,
 }
@@ -100,6 +103,10 @@ struct StarMaterial {
 }
 
 impl Material for StarMaterial {
+    fn vertex_shader() -> ShaderRef {
+        "shaders/star.wesl".into()
+    }
+
     fn fragment_shader() -> ShaderRef {
         "shaders/star.wesl".into()
     }
@@ -172,26 +179,41 @@ fn setup_sky(
 
     // The stars turn with the night, and the brightest show first at dusk.
     // One mesh: a thousand separate stars would cost more than the whole cove.
-    let mut stars: Option<Mesh> = None;
+    // Every corner of a star's card is at the star itself; the shader spreads them.
+    // UV: which corner. Second UV: how wide it looks, and a number of its own.
+    let (mut points, mut corners, mut own, mut tints, mut faces) = (vec![], vec![], vec![], vec![], vec![]);
     for i in 0..900u32 {
         let theta = pseudo_rand(i * 53 + 19) * std::f32::consts::TAU;
         let up = pseudo_rand(i * 71 + 5) * 2.0 - 1.0;
         let flat = (1.0 - up * up).sqrt();
         // Many faint, few bright.
         let size = 0.16 + 0.42 * pseudo_rand(i * 97 + 13).powi(5);
-        let star = Sphere::new(size).mesh().ico(0).unwrap().translated_by(Vec3::new(theta.cos() * flat, up, theta.sin() * flat) * 305.0);
-        match &mut stars {
-            Some(all) => all.merge(&star).expect("stars are all alike"),
-            None => stars = Some(star),
+        // Most are white; some lean to amber, some to blue.
+        let warm = (pseudo_rand(i * 31 + 7) * 2.0 - 1.0).powi(3);
+        let tint = [1.0 + 0.22 * warm, 1.0 - 0.06 * warm.abs(), 1.0 - 0.34 * warm.max(0.0) - 0.10 * warm.min(0.0), 1.0];
+        let first = points.len() as u32;
+        for corner in [[-1.0f32, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]] {
+            points.push([theta.cos() * flat * 305.0, up * 305.0, theta.sin() * flat * 305.0]);
+            corners.push(corner);
+            own.push([size / 305.0, pseudo_rand(i * 11 + 3)]);
+            tints.push(tint);
         }
+        faces.extend([0, 1, 2, 0, 2, 3].map(|k| first + k));
     }
+    let stars = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0f32, 1.0, 0.0]; points.len()])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, corners)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, own)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, tints)
+        .with_inserted_indices(Indices::U32(faces));
     commands.spawn((
         InArea,
         Stars,
         SkyFollower,
         NotShadowCaster,
         NoFrustumCulling,
-        Mesh3d(meshes.add(stars.unwrap())),
+        Mesh3d(meshes.add(stars)),
         MeshMaterial3d(materials.add(StarMaterial { star: Star { color: Vec4::ZERO, clouds } })),
         Transform::default(),
     ));
@@ -214,7 +236,7 @@ fn turn_heavens(
         seen.set_if_neq(shown(now.stars > 0.01));
         if let Some(mut m) = materials.get_mut(&look.0) {
             let k = now.stars * now.stars * area.tune.stars;
-            m.star.color = Vec4::new(6.0 * k, 6.3 * k, 7.2 * k, 0.0);
+            m.star.color = Vec4::new(6.0 * k, 6.3 * k, 7.2 * k, area.tune.twinkle);
         }
     }
 }

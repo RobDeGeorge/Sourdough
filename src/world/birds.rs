@@ -286,9 +286,9 @@ fn live(
         cry = cry.or(Some(pick.min(flock.gulls.len() - 1)));
     }
     if let Some(g) = cry.map(|i| &flock.gulls[i]) {
-        let (gain, pan) = heard(&eye, g.at, 16.0);
+        let (gain, way) = heard(&eye, g.at, 16.0);
         // By night only now and then, and sleepily.
-        ui.write(ToUi::Sound { what: "gull", gain: gain * (0.8 - 0.6 * dark), pan });
+        ui.write(ToUi::Sound { what: "gull", gain: gain * (0.8 - 0.6 * dark), way });
     }
 }
 

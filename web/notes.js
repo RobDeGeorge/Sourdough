@@ -30,15 +30,26 @@ const day = (iso) => new Date(iso).toLocaleString([], { day: 'numeric', month: '
 
 /** What is on the canvas, as a JPEG. It can only be read in the frame it was drawn. */
 export function photograph(canvas, wide = 1280) {
-  return new Promise((done) => requestAnimationFrame(() => {
-    try {
-      const to = document.createElement('canvas');
-      to.width = Math.min(wide, canvas.width);
-      to.height = Math.round((to.width * canvas.height) / canvas.width);
-      to.getContext('2d').drawImage(canvas, 0, 0, to.width, to.height);
-      done(to.toDataURL('image/jpeg', 0.82));
-    } catch (_) { done(null); }
-  }));
+  return new Promise((done) => {
+    let tries = 0;
+    const take = () => {
+      try {
+        const to = document.createElement('canvas');
+        to.width = Math.min(wide, canvas.width);
+        to.height = Math.round((to.width * canvas.height) / canvas.width);
+        const paper = to.getContext('2d');
+        paper.drawImage(canvas, 0, 0, to.width, to.height);
+        // Before the game has drawn this frame there is nothing there, not even
+        // the dark of night: wait for the next.
+        const small = document.createElement('canvas').getContext('2d');
+        small.drawImage(to, 0, 0, 16, 16);
+        const empty = !small.getImageData(0, 0, 16, 16).data.some((v, k) => k % 4 < 3 && v > 1);
+        if (empty && ++tries < 12) return void requestAnimationFrame(take);
+        done(empty ? null : to.toDataURL('image/jpeg', 0.82));
+      } catch (_) { done(null); }
+    };
+    requestAnimationFrame(take);
+  });
 }
 
 export function makeNotes(world) {

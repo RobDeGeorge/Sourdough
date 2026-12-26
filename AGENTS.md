@@ -150,6 +150,7 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/painted.rs` | how every surface is lit and what it is made of (`painted.wesl`) |
 | `src/world/air.rs` | sky colour, haze and lamp glow, shared by all shaders (`air.wesl`) |
 | `src/world/water.rs`, `ripples.rs` | the sea; a wave simulation around the player |
+| `src/world/surf.rs` | waves: how they bend, stand up and break, worked out from the sea bed when an area is built |
 | `src/world/tide.rs` | how high the sea stands, from the two moons. Ask `Tide::level`, not `water_level_y`, for where the water is now |
 | `src/world/moons.rs` | where the two moons are on any night, their phases and eclipses. `sky.wesl` draws them and the dust along their path |
 | `assets/shaders/cloud.wesl` | where the clouds are, for the sky and for the stars behind them. How much cloud: `clouds` in `Look` |
@@ -193,7 +194,7 @@ the world looks wrong: look at `target/shots/`.
 - Colours and air are settings: `Look` in `src/area.rs`, changed per area by `look` in `area.json`.
 - A Rust struct sent to a shader and its WESL twin must match field for field.
 - Anything timed in both Rust and a shader uses `elapsed_secs_wrapped`, or they drift apart.
-- `swell` in `water.rs` and in `ocean.wesl` are the same sum, so boats ride what is drawn.
+- `swell` in `water.rs` and in `ocean.wesl` are the same sum, and so are `wave` in `surf.rs` and in `ocean.wesl`, so boats ride what is drawn.
 - In a shader, guard every `normalize` that could get zero: one bad pixel turns the whole view black through bloom.
 - `scripts/mt photo` says nothing if a shader breaks; look for "failed to process" and missing things.
 - Sky and glow meshes need `NotShadowCaster`, or they put the world in shadow.

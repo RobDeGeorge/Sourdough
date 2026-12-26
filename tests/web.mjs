@@ -104,6 +104,9 @@ try {
 
   const loud = await run(`import('./sound.js').then(async (s) => { let most = 0; for (let i = 0; i < 20; i++) { most = Math.max(most, s.level()); await new Promise((d) => setTimeout(d, 60)); } return most; })`);
   check('the sea can be heard', loud > 0.003 && loud < 0.5, `level ${loud.toFixed(3)}`);
+  // A fire due east is in the right ear facing north, and in the left facing south.
+  const ears = JSON.parse(await run(`import('./sound.js').then((s) => s.sides()).then(JSON.stringify)`));
+  check('sounds stay where they are when you turn', ears.north > 1.3 && ears.south < 0.77, `right over left ${ears.north.toFixed(2)}, turned round ${ears.south.toFixed(2)}`);
 
   const speed = await run(`new Promise((done) => {
     let frames = 0; const from = performance.now();

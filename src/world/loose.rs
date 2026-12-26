@@ -289,9 +289,9 @@ fn reach_out(
     mut told: Local<Option<&'static str>>,
 ) {
     let look = camera.forward();
-    let set_layer = |commands: &mut Commands, body: Entity, layer: LayerMask| {
+    let set_layer = |commands: &mut Commands, body: Entity, layer: LayerMask, meets: LayerMask| {
         for part in std::iter::once(body).chain(parts.iter_descendants(body)).filter(|p| layers.contains(*p)) {
-            commands.entity(part).insert(CollisionLayers::new(layer, LayerMask::ALL));
+            commands.entity(part).insert(CollisionLayers::new(layer, meets));
         }
     };
     if let Some(body) = hands.0 {
@@ -302,7 +302,7 @@ fn reach_out(
         let lost = forces.position().distance(camera.translation) > REACH + 1.6;
         if intent.throw || intent.grab || lost {
             hands.0 = None;
-            set_layer(&mut commands, body, thing.layer);
+            set_layer(&mut commands, body, thing.layer, LayerMask::ALL);
             if intent.throw {
                 *forces.linear_velocity_mut() = look * (2.0 * THROW / mass.0).sqrt().min(FASTEST_THROW) + Vec3::Y * 0.8;
             }
@@ -329,8 +329,9 @@ fn reach_out(
         if let Ok((mut thing, ..)) = things.get_mut(body) {
             thing.taken();
         }
-        // Carried things do not get in the way of whoever carries them.
-        set_layer(&mut commands, body, LOOSE);
+        // Carried things do not get in the way of whoever carries them, and do
+        // not catch under the seats of a boat on the way to the hand.
+        set_layer(&mut commands, body, LOOSE, LayerMask(!super::boat::BOAT.0));
         commands.entity(body).remove::<Sleeping>();
     }
     say(&mut ui, &mut told, if hands.0.is_some() { Some("carrying") } else { found.map(|_| "within_reach") });

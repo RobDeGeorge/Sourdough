@@ -161,6 +161,32 @@
    "at": "pine_"
   },
   {
+   "name": "into a trunk that leans far from its roots",
+   "from": [
+    3.2,
+    5.0,
+    24.0
+   ],
+   "to": [
+    -1.0,
+    24.0
+   ],
+   "expect": "blocked"
+  },
+  {
+   "name": "through the tree of the owner's note, where it leans",
+   "from": [
+    20.9,
+    7.4,
+    27.7
+   ],
+   "to": [
+    23.1,
+    30.2
+   ],
+   "expect": "blocked"
+  },
+  {
    "name": "off the end of the dock",
    "from": [
     -2.0,

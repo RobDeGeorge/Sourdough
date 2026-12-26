@@ -279,7 +279,7 @@ fn climb(
                 let drop = space.cast_ray(hull.transform_point(over), down, 1.6, true, &filter).map_or(1.3, |h| h.distance);
                 let at = Transform::from_translation(over - Vec3::Y * (drop - thing.half().y) - thing.middle());
                 commands.entity(body).insert((Cargo { boat: entity, place, at }, RigidBody::Kinematic));
-                ui.write(ToUi::Sound { what: "knock_light", gain: 0.3, pan: 0.0 });
+                ui.write(ToUi::Sound { what: "knock_light", gain: 0.3, way: [0.0, -1.0, 0.0] });
             }
             aboard.0 = Some(entity);
             *mode = MoveMode::Row;
@@ -425,7 +425,7 @@ fn row(
             }
         }
         if bump > 0.45 {
-            ui.write(ToUi::Sound { what: "knock_heavy", gain: (bump * 0.5).min(0.9), pan: 0.0 });
+            ui.write(ToUi::Sound { what: "knock_heavy", gain: (bump * 0.5).min(0.9), way: [0.0, -1.0, 0.0] });
         }
 
         let (b, edge) = (area.layout.bounds, area.def.edge_margin);
@@ -471,7 +471,9 @@ fn row(
                 }
             }
             if dips || leaves {
-                ui.write(ToUi::Sound { what: "oar", gain: if dips { 0.5 } else { 0.32 }, pan: if dips { -0.2 } else { 0.2 } });
+                // In the lock on one side, then the other.
+                let side = across * if dips { -0.5 } else { 0.5 };
+                ui.write(ToUi::Sound { what: "oar", gain: if dips { 0.5 } else { 0.32 }, way: (side - Vec3::Y * 0.6).to_array() });
             }
         }
     }

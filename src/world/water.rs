@@ -1,7 +1,6 @@
 //! The sea. Its surface comes with the scene, as meshes whose material is
 //! named "Sea"; this gives them their look.
 
-use avian3d::prelude::*;
 use bevy::ecs::system::SystemParam;
 use bevy::gltf::GltfMaterialName;
 use bevy::light::NotShadowCaster;
@@ -12,6 +11,7 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use super::air::Air;
 use super::ripples::Pool;
+use super::surf::Surf;
 use super::tide::Tide;
 use crate::area::CurrentArea;
 
@@ -68,14 +68,14 @@ impl Material for OceanMaterial {
 
 /// Where the sea's surface is. The twin of `swell` in ocean.wesl.
 #[derive(SystemParam)]
-pub struct Sea<'w, 's> {
+pub struct Sea<'w> {
     area: Res<'w, CurrentArea>,
     pub tide: Res<'w, Tide>,
     time: Res<'w, Time<Virtual>>,
-    space: SpatialQuery<'w, 's>,
+    surf: Res<'w, Surf>,
 }
 
-impl Sea<'_, '_> {
+impl Sea<'_> {
     pub fn level(&self) -> Option<f32> {
         self.tide.level(&self.area)
     }
@@ -83,17 +83,15 @@ impl Sea<'_, '_> {
     /// Height of the water at a place, or `None` where there is no sea.
     pub fn surface(&self, p: Vec3) -> Option<f32> {
         let level = self.level()?;
-        // Swell dies away in the shallows, and there is none under the land.
-        let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
-        let top = Vec3::new(p.x, level + 0.02, p.z);
-        let depth = self.space.cast_ray(top, Dir3::NEG_Y, 4.0, false, &filter).map_or(4.0, |hit| hit.distance);
-        let k = (depth / 4.0).clamp(0.0, 1.0);
-        Some(level + swell(p.xz(), self.time.elapsed_secs_wrapped()) * SWELL * k * k * (3.0 - 2.0 * k) - 0.01)
+        let (at, t) = (p.xz(), self.time.elapsed_secs_wrapped());
+        let deep = self.surf.spot(at).map_or(4.0, |s| s.deep + self.tide.height);
+        let k = (deep / 4.0).clamp(0.0, 1.0);
+        Some(level + swell(at, t) * SWELL * k * k * (3.0 - 2.0 * k) - 0.01 + self.surf.lift(at, self.tide.height, t))
     }
 }
 
 /// Matches the vertex shader.
-const SWELL: f32 = 0.14;
+const SWELL: f32 = 0.08;
 
 fn swell(p: Vec2, t: f32) -> f32 {
     (p.y * 0.21 + t * 0.55 + p.x * 0.05).sin() * 0.5
@@ -105,7 +103,7 @@ pub struct WaterPlugin;
 
 impl Plugin for WaterPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<OceanMaterial>::default()).add_observer(pour_sea).add_systems(Update, (stir, rise));
+        app.init_resource::<Surf>().add_plugins(MaterialPlugin::<OceanMaterial>::default()).add_observer(pour_sea).add_systems(Update, (stir, rise));
     }
 }
 
@@ -138,6 +136,11 @@ fn pour_sea(
     mut commands: Commands,
     children: Query<&Children>,
     names: Query<&GltfMaterialName>,
+    parts: Query<&Mesh3d>,
+    objects: Query<&Name>,
+    parents: Query<&ChildOf>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut surf: ResMut<Surf>,
     mut materials: ResMut<Assets<OceanMaterial>>,
     area: Res<CurrentArea>,
 ) {
@@ -154,8 +157,21 @@ fn pour_sea(
         slopes: None,
         air: Air::of(&area),
     });
-    for part in children.iter_descendants(ready.entity) {
-        if names.get(part).is_ok_and(|n| n.0 == "Sea") {
+    // The far sea is another object, coarser: the waves there go straight on.
+    let water: Vec<_> = children.iter_descendants(ready.entity).filter(|p| names.get(*p).is_ok_and(|n| n.0 == "Sea")).collect();
+    let near = |part: Entity| parents.get(part).ok().and_then(|p| objects.get(p.parent()).ok()).is_some_and(|n| n.as_str() == "Sea");
+    *surf = water
+        .iter()
+        .find(|p| near(**p))
+        .and_then(|p| parts.get(*p).ok())
+        .and_then(|m| meshes.get(&m.0))
+        .and_then(Surf::survey)
+        .unwrap_or_default();
+    for part in water {
+        if let Some(mut mesh) = parts.get(part).ok().and_then(|m| meshes.get_mut(&m.0)) {
+            surf.teach(&mut mesh, near(part));
+        }
+        {
             commands
                 .entity(part)
                 .remove::<MeshMaterial3d<StandardMaterial>>()
