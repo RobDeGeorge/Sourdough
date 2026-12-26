@@ -693,7 +693,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             if surface.kind.x == 4.0 {
                 // All stone. How well moss holds here, best on level tops; judged by the
                 // soft normal, or it would end along the triangles.
-                held = smoothstep(0.55, 0.98, mix(up.y, pbr.N.y, 0.9)) * smoothstep(1.2, 2.4, p.y - surface.kind.z) * smoothstep(0.1, 0.5, in.color.r);
+                held = 0.80 * smoothstep(0.60, 1.0, mix(up.y, pbr.N.y, 0.9)) * smoothstep(1.2, 2.4, p.y - surface.kind.z) * smoothstep(0.1, 0.5, in.color.r);
                 amounts = vec4<f32>(0.0, 0.0, 1.0, 1.0);
             }
             var joins = Joins(false, vec4<f32>(held, 0.0, 0.0, 0.0));
