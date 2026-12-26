@@ -126,7 +126,7 @@ class Part:
                 t = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
                 if flip:
                     q, t = q[::-1], t[::-1]
-                self.face([first + a * cols + b for a, b in q], [uv(a, b) for a, b in t], mat, smooth)
+                self.face([first + a * cols + b for a, b in q], [uv(a, b) for a, b in t], mat(i, j) if callable(mat) else mat, smooth)
 
     def face(self, points, uvs, mat, smooth=False):
         self.f.append(points)
@@ -334,7 +334,14 @@ for s, base in ((1, 0.0), (-1, 0.5)):
     hull.tube(rail, [0.020 + 0.003 * rng.random() for _ in rail], "Petrel_Brass", 6, flat=1.5)
 for y in (ys[0], ys[-1]):
     pts = [bottom(y, t) for t in np.linspace(0, 1, 5)] + [side(y, a) for a in ups[1:]]
-    hull.poly(pts + [Vector((-p.x, p.y, p.z)) for p in pts[-2:0:-1]], "Petrel_Brass", normal=(0, y, 0))
+    pts += [Vector((-p.x, p.y, p.z)) for p in pts[-2:0:-1]]
+    if y > 0:
+        hull.poly(pts, "Petrel_Brass", normal=(0, y, 0))
+        continue
+    # The stern is beaten round, not sawn off.
+    mid = sum(pts, Vector()) / len(pts)
+    P = [[mid + (p - mid) * math.cos(t) + Vector((0, -0.10 * math.sin(t), 0)) for p in pts] for t in np.linspace(0, 1.5, 7)]
+    hull.grid(P, lambda i, j: (0.004 * i, 0.3 + 0.01 * j), "Petrel_Hull", closed=True, flip=True)
 # Keel: a bar of worn steel to slide up beaches on.
 hull.tube([bottom(y, 0) + Vector((0, 0, -0.012)) for y in np.linspace(-3.9, 4.05, 50)], 0.030, "Petrel_Steel", 6)
 
@@ -438,38 +445,122 @@ hull.tube([(0.54, 1.02, 0.65), (0.54, 1.10, 0.67), (0.54, 1.18, 0.65)], 0.007, "
 
 # --- wings, fin, windows ------------------------------------------------------
 
-FOIL = [(1.0, 0.0), (0.86, 0.020), (0.66, 0.046), (0.45, 0.066), (0.27, 0.070), (0.13, 0.058), (0.045, 0.036), (0.0, 0.0),
-        (0.045, -0.022), (0.13, -0.034), (0.30, -0.040), (0.55, -0.032), (0.80, -0.014)]
+def section(many=15, hinge=None):
+    """A wing cut through, for a chord of 1 and a thickness of 1: along, up.
+    Round nose, thickest a third back, a trailing edge you could hold. At the
+    hinge a groove, where rudder or elevator is hung."""
+    c = [(1 - math.cos(math.pi * k / many)) / 2 for k in range(many + 1)]
+    if hinge:
+        c = sorted([x for x in c if abs(x - hinge) > 0.03] + [hinge - 0.012, hinge - 0.004, hinge + 0.004, hinge + 0.012])
+    half = lambda x: 5 * (0.2969 * math.sqrt(x) - 0.1260 * x - 0.3516 * x * x + 0.2843 * x**3 - 0.1015 * x**4) + 0.035 * x
+    deep = lambda x: 0.72 if hinge and abs(x - hinge) < 0.006 else 1.0
+    bend = lambda x: 0.10 * 4 * x * (1 - x)
+    top = [(x, (half(x) + bend(x)) * deep(x)) for x in reversed(c)]
+    low = [(x, (-half(x) + bend(x)) * deep(x)) for x in c[1:]]
+    return top + low
 
 
-def vane(part, stations, mat, across, scale=3.0, end=True):
-    """A wing or a fin: at each station its nose, its length, and how thick."""
+def through(knots, many):
+    """A smooth way through rows of numbers, `many` of them, evenly along the first three."""
+    K = np.array(knots, float)
+    at = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(K[:, :3], axis=0), axis=1))])
+    d = np.gradient(K, at, axis=0)
+    out = []
+    for u in np.linspace(0, at[-1], many):
+        i = min(max(np.searchsorted(at, u, "right") - 1, 0), len(at) - 2)
+        h = at[i + 1] - at[i]
+        t = (u - at[i]) / h
+        out.append((2 * t**3 - 3 * t**2 + 1) * K[i] + (t**3 - 2 * t**2 + t) * h * d[i] + (-2 * t**3 + 3 * t**2) * K[i + 1] + (t**3 - t**2) * h * d[i + 1])
+    return np.array(out)
+
+
+def wing(part, knots, mat, many=22, tip=0.0, root=0.0, flare=0.0, drum=0.0, hinge=None, scale=3.0):
+    """A wing, a fin or a strut. Each knot: the middle of the section (x, y, z),
+    its length and its thickness in metres. `tip` rounds off that many metres at
+    the end; `root` swells the last bit before the hull, by `flare` metres;
+    `drum`: the end becomes a round of that radius over the last 0.35 m."""
+    R = through(knots, many * 2)
+    far = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(R[:, :3], axis=0), axis=1))])
+    all_ = far[-1]
+    # Rows close together where the shape turns quickly.
+    marks = list(np.linspace(0, all_ - tip, many))
+    if tip:
+        marks += [all_ - tip + tip * math.sin(a) for a in np.linspace(0, math.pi / 2, 9)[1:]]
+    cut = section(hinge=hinge)
     rows = []
-    for nose, chord, thick in stations:
-        rows.append([Vector(nose) + Vector((0, -chord * c, 0)) + Vector(across) * (chord * t * thick) for c, t in FOIL])
-    far = [0.0]
-    for a, b in zip(rows, rows[1:]):
-        far.append(far[-1] + (a[7] - b[7]).length)
+    for u in marks:
+        x, y, z, chord, thick = (np.interp(u, far, R[:, k]) for k in range(5))
+        a, b = (np.array([np.interp(min(max(u + e, 0), all_), far, R[:, k]) for k in range(3)]) for e in (-0.03, 0.03))
+        along = Vector(b - a).normalized()
+        back = Vector((0, -1, 0))
+        up = along.cross(back).normalized()
+        if up.z < -0.2 or (abs(up.z) <= 0.2 and up.x < 0):
+            up = -up
+        if tip and u > all_ - tip:
+            k = math.sqrt(max(1 - ((u - all_ + tip) / tip) ** 2, 0.0))
+            chord, thick = chord * max(k, 0.03), thick * max(k, 0.03) ** 0.8
+        if root:
+            k = math.exp(-((u / root) ** 2))
+            chord, thick = chord + 1.6 * flare * k, thick + flare * k
+        m = 0.0
+        if drum:
+            m = min(max((u - all_ + 0.35) / 0.35, 0), 1)
+            m = m * m * (3 - 2 * m)
+        row = []
+        for n, (c, t) in enumerate(cut):
+            p = Vector((x, y, z)) + back * ((c - 0.46) * chord) + up * (t * thick)
+            if m:
+                w = math.pi * n / (len(cut) - 1) * 2
+                p = p.lerp(Vector((x, y, z)) + back * (math.cos(w) * drum) + up * (math.sin(w) * drum), m)
+            row.append(p)
+        rows.append(row)
     lap = [0.0]
-    for (a, b), (c, d) in zip(FOIL, FOIL[1:] + FOIL[:1]):
-        lap.append(lap[-1] + math.hypot(a - c, b - d) * stations[0][1])
-    seen = (rows[1][3] - rows[0][3]).cross(rows[0][4] - rows[0][3]).dot(Vector(across))
-    part.grid(rows, lambda i, j: (far[i] / scale + 0.2, lap[j] / scale + 0.1), mat, closed=True, flip=seen > 0)
-    if end:
-        part.poly(rows[-1], mat, scale, normal=rows[-1][3] - rows[-2][3])
+    for (a, b), (c, d) in zip(cut, cut[1:] + cut[:1]):
+        lap.append(lap[-1] + math.hypot((a - c) * R[0][3], (b - d) * R[0][4]))
+    k = len(cut) // 4
+    seen = (rows[1][k] - rows[0][k]).cross(rows[0][k + 1] - rows[0][k]).dot(rows[0][k] - sum(rows[0], Vector()) / len(cut))
+    paint = mat if isinstance(mat, str) else lambda i, j: mat[1] if min(cut[j][0], cut[(j + 1) % len(cut)][0]) >= hinge - 0.005 else mat[0]
+    part.grid(rows, lambda i, j: (marks[i] / scale + 0.2, lap[j] / scale + 0.1), paint, closed=True, flip=seen > 0)
+    part.poly(rows[-1], mat if isinstance(mat, str) else mat[0], scale, normal=Vector(R[-1][:3]) - Vector(R[-3][:3]))
+
+
+def strut(part, foot, top, chord, thick, out_foot, out_top):
+    """A streamlined brace, bolted to a plate at each end."""
+    foot, top = Vector(foot), Vector(top)
+    k = top - foot
+    a, b = foot + k * 0.06, top - k * 0.06
+    wing(part, [(*a.lerp(b, t), chord * (0.72 + 0.28 * math.sin(math.pi * t)), thick) for t in np.linspace(0, 1, 5)], "Petrel_Cream", 9)
+    for p, q, n in ((foot, a, Vector(out_foot)), (top, b, Vector(out_top))):
+        n.normalize()
+        turn = n.to_track_quat("Z", "Y").to_matrix()
+        part.slab(p, (chord * 0.75, chord * 1.35, 0.022), "Petrel_Steel", 0.008, turn)
+        for dy in (-1, 1):
+            part.tube([p + turn @ Vector((0, dy * chord * 0.48, 0.008)), p + turn @ Vector((0, dy * chord * 0.48, 0.020))], 0.011, "Petrel_Iron", 6)
+        part.tube([p, p.lerp(q, 1.6)], [0.026, 0.022], "Petrel_Steel", 8)
+        side_ = Vector((0, 1, 0))
+        pin = p.lerp(q, 0.75)
+        part.tube([pin - side_ * 0.045, pin + side_ * 0.045], 0.013, "Petrel_Iron", 8)
 
 
 POD = Vector((2.93, -0.72, 1.44))
+TRIM = ("Petrel_Cream", "Petrel_Ink")
 for s in (1, -1):
-    vane(hull, [((s * 0.70, 0.02, 1.16), 1.90, 1.25), ((s * 1.05, -0.02, 1.35), 1.72, 1.2), ((s * 1.45, -0.05, 1.50), 1.55, 1.2),
-                ((s * 1.95, -0.09, 1.52), 1.42, 1.2), ((s * 2.50, -0.13, 1.45), 1.30, 1.25), ((s * 2.60, -0.17, 1.44), 1.20, 1.0)], "Petrel_Cream", (0, 0, 1))
-    hull.tube([(s * 2.45, POD.y, 1.45), (s * 2.60, POD.y, POD.z)], [0.17, 0.15], "Petrel_Iron", 14)
-    # A strut, because somebody did not trust the wing.
-    foot, top = side(-0.75, math.radians(14)), Vector((1.95, -0.62, 1.47))
-    hull.tube([Vector((s * foot.x, foot.y, foot.z)), Vector((s * top.x, top.y, top.z))], 0.034, "Petrel_Ink", 8, flat=0.5)
-    # The tail.
-    vane(hull, [((s * 0.16, -3.34, 1.16), 0.98, 1.0), ((s * 0.75, -3.46, 1.19), 0.84, 1.0), ((s * 1.15, -3.57, 1.21), 0.66, 1.0),
-                ((s * 1.36, -3.70, 1.22), 0.42, 0.9), ((s * 1.43, -3.82, 1.22), 0.18, 0.7)], "Petrel_Ink", (0, 0, 1))
+    # The wing: out of the shoulder of the hull, and round at the end, where the engine turns.
+    wing(hull, [(s * 0.62, -0.86, 1.13, 1.86, 0.30), (s * 1.00, -0.84, 1.30, 1.74, 0.285), (s * 1.45, -0.81, 1.42, 1.58, 0.265),
+                (s * 1.90, -0.77, 1.465, 1.40, 0.245), (s * 2.25, -0.74, 1.46, 1.16, 0.26), (s * 2.52, POD.y, POD.z, 0.80, 0.30)],
+         "Petrel_Cream", 26, root=0.62, flare=0.11, drum=0.205, hinge=0.76)
+    hull.tube([(s * 2.50, POD.y, POD.z), (s * 2.565, POD.y, POD.z)], 0.215, "Petrel_Steel", 28)
+    hull.tube([(s * 2.55, POD.y, POD.z), (s * 2.62, POD.y, POD.z)], 0.185, "Petrel_Iron", 24)
+    for k in range(10):
+        a = k * math.tau / 10
+        hull.tube([(s * 2.560, POD.y + 0.200 * math.cos(a), POD.z + 0.200 * math.sin(a)), (s * 2.574, POD.y + 0.200 * math.cos(a), POD.z + 0.200 * math.sin(a))], 0.009, "Petrel_Iron", 6)
+    foot, n = side(-0.78, math.radians(13)), outward(-0.78, math.radians(13))
+    strut(hull, (s * foot.x, foot.y, foot.z), (s * 1.80, -0.78, 1.375), 0.17, 0.062, (s * n.x, n.y, n.z), (0, 0, -1))
+    # The tailplane, braced from below.
+    wing(hull, [(s * 0.02, -3.74, 1.03, 1.16, 0.175), (s * 0.40, -3.76, 1.05, 1.08, 0.165), (s * 0.90, -3.80, 1.085, 0.94, 0.145), (s * 1.52, -3.85, 1.13, 0.74, 0.115)],
+         TRIM, 16, tip=0.24, root=0.34, flare=0.06, hinge=0.62)
+    foot, n = side(-3.62, math.radians(6)), outward(-3.62, math.radians(6))
+    strut(hull, (s * foot.x, foot.y, foot.z), (s * 0.80, -3.66, 1.00), 0.085, 0.034, (s * n.x, n.y, n.z), (0, 0, -1))
     # Round windows of the hold, lit from within after dark.
     for y in (-0.62, -1.22, -1.80):
         a = math.radians(33)
@@ -481,8 +572,9 @@ for s in (1, -1):
         for k in range(8):
             t = n.orthogonal().normalized()
             hull.disc(at + n * 0.029 + (t * math.cos(k * math.tau / 8) + n.cross(t) * math.sin(k * math.tau / 8)) * r, n, 0.006, "Petrel_Steel", 6)
-vane(hull, [((0, -2.55, 1.18), 1.86, 0.62), ((0, -2.95, 1.45), 1.52, 0.68), ((0, -3.18, 1.80), 1.30, 0.70), ((0, -3.32, 2.15), 1.12, 0.70),
-            ((0, -3.48, 2.42), 0.88, 0.66), ((0, -3.66, 2.58), 0.58, 0.60), ((0, -3.80, 2.64), 0.28, 0.5)], "Petrel_Ink", (1, 0, 0))
+# The fin, with its rudder, and a long fillet forward along her back.
+wing(hull, [(0, -3.20, 1.02, 2.30, 0.21), (0, -3.42, 1.30, 1.92, 0.205), (0, -3.62, 1.65, 1.60, 0.190), (0, -3.76, 2.05, 1.36, 0.165), (0, -3.86, 2.62, 1.12, 0.130)],
+     TRIM, 18, tip=0.34, root=0.36, flare=0.05, hinge=0.62)
 # Lamp in the nose, a cleat behind it, a hoop to lift her by.
 hull.lathe([(3.90, 0.19), (4.18, 0.175), (4.36, 0.165), (4.385, 0.150), (4.36, 0.135), (4.32, 0.13)], "Petrel_Brass", 28, at=(0, 0, 0.49))
 hull.disc((0, 4.335, 0.49), (0, 1, 0), 0.135, "Emissive_Fresnel", 24)
@@ -492,6 +584,18 @@ for dy in (3.10, 3.20):
     hull.tube([(0, dy, z - 0.03), (0, dy, z + 0.05)], 0.017, "Petrel_Iron", 8)
 hull.tube([(0, -0.30 - 0.12 * math.cos(a), 1.43 + 0.11 * math.sin(a)) for a in np.linspace(0, math.pi, 9)], 0.015, "Petrel_Steel", 7)
 hull_o = hull.make()
+
+
+def mark(name, at, under, turn=0.0, scale=1.0):
+    """A place the game looks for by name; its -Z there is +Y here."""
+    e = bpy.data.objects.new(name, None)
+    bpy.context.scene.collection.objects.link(e)
+    e.matrix_world = Matrix.Translation(Vector(at)) @ Matrix.Rotation(turn, 4, "Z") @ Matrix.Scale(scale, 4)
+    e.parent = under
+    e.matrix_parent_inverse = under.matrix_world.inverted()
+
+
+mark("Ship_Lamp_1", (0, 4.337, 0.49), root)
 
 # --- the hood -----------------------------------------------------------------
 
@@ -582,6 +686,8 @@ for s, tag in ((1, "R"), (-1, "L")):
     P = [[Vector((math.cos(a) * r, y, math.sin(a) * r)) for a in np.linspace(0, math.tau, 48, endpoint=False)] for y, r in line]
     glow.grid(P, lambda i, j: (way[i], j / 48), "Petrel_Glow", closed=True, flip=True)
     print("burning ring at", [round(float(w), 2) for w in way])
+    bpy.context.view_layer.update()
+    mark(f"Ship_Jet_{tag}", (s * POD.x, POD.y - 0.97, POD.z), pod_o, math.pi, 0.215)
     pods.append(pod_o)
     glows.append(glow.make())
 
