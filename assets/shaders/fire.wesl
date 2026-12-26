@@ -43,18 +43,18 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let wide = fire.w;
     let tall = -fire.z;
     let b = fire.x;
-    let at = vec2<f32>(x * wide, up * tall);
+    let at = vec2<f32>(x * wide, up * tall) * 1.4;
     // The gas climbs in slow curls, and those in quick small ones.
     let slow = vec2<f32>(noise(vec2<f32>(at.x * 2.2 + b, at.y * 2.0 - t * 1.7)), noise(vec2<f32>(at.x * 2.4 - b + 7.0, at.y * 2.2 - t * 2.1))) - 0.5;
-    let p = at + slow * vec2<f32>(0.62 * smoothstep(0.0, 0.7, up), 0.34);
+    let p = at + slow * vec2<f32>(0.80 * smoothstep(0.0, 0.7, up), 0.44);
     let quick = vec2<f32>(noise(vec2<f32>(p.x * 6.5 + b, p.y * 4.6 - t * 3.6)), noise(vec2<f32>(p.x * 6.0 - b + 3.0, p.y * 5.0 - t * 3.9))) - 0.5;
     let q = p + quick * vec2<f32>(0.26 * smoothstep(0.0, 0.25, up), 0.24);
     // Flame is a sheet: it burns where gas meets air, and is clear between.
     let r = 1.0 - abs(2.0 * noise(vec2<f32>(q.x * 5.2 + b * 3.0, q.y * 2.3 - t * 3.0)) - 1.0);
     let r2 = 1.0 - abs(2.0 * noise(vec2<f32>(q.x * 11.0 + b, q.y * 4.6 - t * 4.6)) - 1.0);
     // Wide over the wood, drawn together above it, leaning a little downwind.
-    let girth = (1.0 - 0.62 * smoothstep(0.02, 0.55, up)) * wide * 0.80;
-    let body = 1.0 - abs(p.x + up * up * 0.10) / max(girth, 0.02);
+    let girth = (1.0 - 0.62 * smoothstep(0.02, 0.55, up)) * wide * 1.12;
+    let body = 1.0 - abs(p.x + up * up * 0.14) / max(girth, 0.02);
     let fuel = min(body, 0.55) * 1.15 - 0.06 - up * 0.50 - 0.85 * smoothstep(0.62, 1.0, up);
     let f = fuel + (r - 0.66) * 1.15 + (r2 - 0.6) * 0.75;
     // Crisp at the edge; out of the wood it comes without a hem.
@@ -62,8 +62,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         * smoothstep(0.0, 0.16, up + (r2 - 0.5) * 0.10 - x * x * 0.06) * smoothstep(1.0, 0.93, up) * smoothstep(1.0, 0.92, abs(x));
     if a < 0.004 { discard; }
     let heat = clamp(f, 0.0, 1.0);
-    var c = mix(vec3<f32>(1.15, 0.17, 0.012), vec3<f32>(1.9, 0.62, 0.06), smoothstep(0.02, 0.34, heat));
-    c = mix(c, vec3<f32>(2.7, 1.55, 0.36), smoothstep(0.36, 1.0, heat + (r2 - 0.5) * 0.45));
+    var c = mix(vec3<f32>(1.25, 0.15, 0.008), vec3<f32>(2.1, 0.58, 0.035), smoothstep(0.02, 0.34, heat));
+    c = mix(c, vec3<f32>(2.9, 1.50, 0.24), smoothstep(0.36, 1.0, heat + (r2 - 0.5) * 0.45));
     // Burning gas mostly adds light; only the thick heart hides what is behind.
     return vec4<f32>(c * fire.y * a, a * 0.35);
 }
