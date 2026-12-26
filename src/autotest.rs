@@ -181,6 +181,8 @@ fn take_photos(
     mut commands: Commands,
     mut photos: ResMut<Photos>,
     mut settled: Local<u32>,
+    mut here: Local<f32>,
+    real: Res<Time<Real>>,
     mut requests: MessageWriter<crate::messages::ToGame>,
     mut hands: ResMut<crate::world::loose::Hands>,
     tide: Res<crate::world::tide::Tide>,
@@ -189,7 +191,9 @@ fn take_photos(
     mut exit: MessageWriter<AppExit>,
 ) {
     // Pictures are only fair once everything has arrived.
-    if *settled < 90 {
+    // Frames alone say nothing: shaders are still being made ready, and what they draw is missing.
+    *here += real.delta_secs();
+    if *settled < 90 || *here < 8.0 {
         *settled += 1;
         return;
     }
