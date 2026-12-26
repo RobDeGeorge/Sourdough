@@ -220,6 +220,7 @@ the world looks wrong: look at `target/shots/`.
 | `web/place.js`, `src/player/arrive.rs` | the compass and coordinates (P); finding ground to stand on for `tp x z` |
 | `web/terminal.js` | the box to type in that the console and the Claude terminal share |
 | `web/talk.js`, `src/world/tune.rs` | talking to Claude from the game, new versions on offer (Y); settings that change while playing |
+| `src/world/marks.rs` | the stake with a strip of cloth where an open note was left; `web/notes.js` says where, and shows the words close by |
 | `web/notes.js` | leaving a note (N), the notes and the board as pages of the menu |
 | `src/world/contact.rs` | shade where loose things touch the ground |
 | `src/world/stones.rs`, `footprints.rs` | things the player does to the place |

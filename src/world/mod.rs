@@ -20,6 +20,7 @@ mod indoors;
 mod lights;
 pub mod loose;
 mod orders;
+mod marks;
 mod merge;
 pub mod moons;
 mod painted;
@@ -64,6 +65,7 @@ impl Plugin for WorldPlugin {
             water::WaterPlugin,
         ));
         app.add_plugins((edges::EdgesPlugin, birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin, ship::ShipPlugin, tune::TunePlugin, sea_life::SeaLifePlugin));
+        app.add_plugins(marks::MarksPlugin);
     }
 }
 

@@ -167,6 +167,9 @@ struct View {
     /// sixtieths of a second before the picture (27 at most).
     #[serde(default)]
     splash: Option<[f32; 4]>,
+    /// As if notes had been left here: eye, then what it looked at.
+    #[serde(default)]
+    marks: Vec<[[f32; 3]; 2]>,
 }
 
 #[derive(Resource)]
@@ -212,6 +215,9 @@ fn take_photos(
         }
         requests.write(crate::messages::ToGame::Clock { hour: Some(view.hour.unwrap_or(19.0)), minutes: None, day: Some(view.day) });
         requests.write(crate::messages::ToGame::Ease { level: view.ease });
+        requests.write(crate::messages::ToGame::Marks {
+            at: view.marks.iter().zip(1..).map(|([pos, target], id)| crate::messages::Mark { id, pos: *pos, target: *target }).collect(),
+        });
         if let Some((lantern, mut at, mut speed)) = lanterns.iter_mut().next() {
             hands.0 = view.held.then_some(lantern);
             if let Some(put) = view.lantern {
