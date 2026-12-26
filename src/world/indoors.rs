@@ -148,7 +148,11 @@ impl TowerDef {
         let off = Vec2::new(p.x - self.middle[0], self.middle[1] - p.z);
         let (out, aside) = (off.x * cos + off.y * sin, (off.y * cos - off.x * sin).abs());
         let [from, to, half, top] = self.front;
-        off.length() < self.radius + 0.05
+        // The windows are cut deep into the wall, and low down its outer side is a wall of the front room.
+        let (r, wall) = (off.length(), 3.70 - 0.0635 * (p.y - 7.10));
+        r < self.radius + 0.05
+            || p.y > 9.1 && r < wall - 0.30
+            || out > 0.0 && out < from && r > wall - 0.06 && aside < half && p.y < top - 0.1 - 0.75 * aside
             || out > from && out < to && aside < half && p.y < top
             || out > 0.0 && out <= from && aside < self.way[0] + 0.02 && p.y < self.floor + self.way[1] + 0.02
     }
@@ -277,12 +281,12 @@ mod tests {
 
     #[test]
     fn the_tower_is_a_room_all_the_way_up() {
-        let tower = TowerDef { middle: [17.07, 15.88], floor: 6.55, ceiling: 28.95, radius: 1.95, faces: 148.5, front: [4.02, 6.5, 1.95, 11.0], way: [0.41, 2.1] };
+        let tower = TowerDef { middle: [17.07, 15.88], floor: 6.55, ceiling: 29.0, radius: 1.95, faces: 148.5, front: [4.02, 6.5, 1.95, 11.0], way: [0.41, 2.1] };
         let from_door = |out: f32, up: f32| {
             let a = 148.5f32.to_radians();
             Vec3::new(17.07 + a.cos() * out, up, 15.88 - a.sin() * out)
         };
-        for (out, up, inside) in [(0.0, 7.0, true), (0.0, 28.0, true), (0.0, 30.0, false), (-1.9, 20.0, true), (3.0, 7.5, true), (3.0, 9.5, false), (5.5, 9.5, true), (7.0, 7.5, false), (-3.0, 7.5, false)] {
+        for (out, up, inside) in [(0.0, 7.0, true), (0.0, 28.0, true), (0.0, 30.0, false), (-1.9, 20.0, true), (3.0, 7.5, true), (3.0, 8.9, false), (3.0, 10.2, true), (3.4, 10.2, false), (3.7, 8.0, true), (3.5, 12.0, false), (5.5, 9.5, true), (7.0, 7.5, false), (-3.0, 7.5, false)] {
             assert_eq!(tower.holds(from_door(out, up)), inside, "{out} m out, {up} m up");
         }
     }

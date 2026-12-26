@@ -71,7 +71,10 @@ def _house():
         x, y = p.x - t["middle"][0], p.y + t["middle"][1]
         out, aside = x * math.cos(a) + y * math.sin(a), abs(y * math.cos(a) - x * math.sin(a))
         start, stop, half, top = t["front"]
-        return (math.hypot(x, y) < t["radius"] + 0.05 or start < out < stop and aside < half and p.z < top
+        r, wall = math.hypot(x, y), 3.70 - 0.0635 * (p.z - 7.10)  # as in indoors.rs
+        return (r < t["radius"] + 0.05 or p.z > 9.1 and r < wall - 0.30
+                or 0 < out < start and r > wall - 0.06 and aside < half and p.z < top - 0.1 - 0.75 * aside
+                or start < out < stop and aside < half and p.z < top
                 or 0 < out <= start and aside < t["way"][0] + 0.02 and p.z < t["floor"] + t["way"][1] + 0.02)
 
     def inside(p):
