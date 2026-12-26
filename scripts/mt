@@ -123,7 +123,7 @@ t_walk() {
   return $failed
 }
 
-# The browser build takes 9 of kora's 15 GB. Two at once, or one beside Blender,
+# The browser build took 9 of kora's 15 GB (now 5). Two at once, or one beside Blender,
 # ran out twice, and took every agent in that terminal with it. So they take
 # turns, and each runs in a group of its own: if one is killed, it goes alone.
 BUILDING=/home/kora/mindtide-board/.building

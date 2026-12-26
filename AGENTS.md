@@ -116,7 +116,7 @@ service. They ask for a backup first and for the wiki to be updated with it.
 | `scripts/mt web`, then `RUNS="A=1 SLOW=4" scripts/look/fps.sh` | speed in the browser, at full speed and with the processor slowed four times |
 | `scripts/look/rebuild.sh twinmoon_cove` | land, then wood grain and baked shade, then export |
 
-The browser build needs 9 of kora's 15 GB of memory. `scripts/mt web` waits its turn
+The browser build needs about 5 of kora's 15 GB of memory. `scripts/mt web` waits its turn
 for it; do not run that build any other way, and keep Blender quiet meanwhile.
 
 Build before you measure, or you measure the old version. A test cannot tell that
