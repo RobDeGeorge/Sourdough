@@ -535,7 +535,7 @@ t_quick() {
   if [ ${#routes[@]} -gt 0 ]; then
     mapfile -t routes < <(printf '%s\n' "${routes[@]}" | sort -u)
     echo "walks: ${routes[*]}"
-    t_walk "${routes[@]}"
+    if [ -n "$all" ]; then t_walk; else t_walk "${routes[@]}"; fi   # all of them: written down, for the check
   elif [ "${1:-}" = walks ]; then echo "nothing here can change a walk"; fi
   [ "$(vouched)" = "$key" ] && [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "FAIL  the folder changed meanwhile: once more"; exit 1; }
   mkdir -p "$QUICK"; date '+%F %T' >"$QUICK/$key"
