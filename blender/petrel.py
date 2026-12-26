@@ -440,7 +440,7 @@ for y, n in ((AFT, 1), (FORE, -1)):
     pts = wall + top
     hull.poly(pts + [Vector((-p.x, p.y, p.z)) for p in reversed(pts)], "Petrel_Lining", 0.8, normal=(0, n, 0), along=(1, 0, 0))
 # Under the boards and out to the walls: a dark pan, or her bare outside shows in the gaps.
-hull.grid([[Vector((s * (lining(y, 0).x + 0.03), y, FLOOR - 0.004)) for s in (-1, 1)] for y in inside], lambda i, j: (i * 0.2, j * 0.2), "Petrel_Iron", flip=True)
+hull.grid([[Vector((s * (lining(y, 0).x + 0.03), y, FLOOR + 0.001)) for s in (-1, 1)] for y in [AFT - 0.03, *inside, FORE + 0.03]], lambda i, j: (i * 0.2, j * 0.2), "Petrel_Iron", flip=True)
 # Floor boards, each its own length and gap.
 x = -0.98
 while x < 0.95:
