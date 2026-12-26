@@ -621,7 +621,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     let petals = abs(sin(atan2(q.y, q.x) * 2.5));
                     var c = pbr.material.base_color.rgb * (0.78 + 0.30 * smoothstep(0.1, 0.7, out_from));
                     c = mix(c, vec3<f32>(0.80, 0.34, 0.03), 1.0 - smoothstep(0.20, 0.36, out_from));
-                    c *= mix(1.0, 0.30, smoothstep(0.78, 0.98, out_from + (1.0 - petals) * 0.34));
+                    c *= mix(1.0, 0.45, smoothstep(0.80, 1.0, out_from + (1.0 - petals) * 0.34));
                     pbr.material.base_color = vec4<f32>(c, 1.0);
                 } else if in.uv.y > 1.9 {
                     let along = in.uv.y - 2.0;
@@ -635,7 +635,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     let rib = 1.0 - smoothstep(0.025, 0.075 + fwidth(in.uv.x), across);
                     // Between two veins the leaf swells up like a quilt.
                     let quilt = (1.0 - from_vein * from_vein) * smoothstep(0.0, 0.2, across) * fine;
-                    var c = pbr.material.base_color.rgb * (0.84 + 0.26 * quilt);
+                    var c = pbr.material.base_color.rgb * (1.04 + 0.32 * quilt);
                     c = mix(c, c * vec3<f32>(1.9, 1.55, 1.5), max(rib * 0.85, vein * 0.45));
                     // Notches between the teeth, as dark as what lies behind.
                     let tooth = fract(steps * 2.0 + 0.25);
