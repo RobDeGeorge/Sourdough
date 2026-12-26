@@ -416,11 +416,12 @@ fn rise(p: &Point, turf: bool) -> f32 {
     let drift = 0.055 * buried * smoothstep(-0.55, 0.0, p.turf);
     // Sand lies up against whatever it cannot get past.
     let bank = 0.045 * smoothstep(-0.45, 0.0, p.rock) * (0.35 + 0.65 * humps(p.at, 0.9, 11.0));
+    // Not on steep ground: the stones there are stairs, as high as a step can be.
     // Feet push it up along both sides of a path and wear down the middle: a
     // short steep side to the path, a long easy one away from it.
     let beside = p.path + 0.05;
     let kicked = 0.070 * sandy * (-(beside / if beside > 0.0 { 0.07 } else { 0.26 }).powi(2)).exp() * (0.45 + 0.55 * humps(p.at, 0.6, 23.0));
-    let foot = drift.max(bank).max(kicked) - 0.022 * smoothstep(-0.03, 0.12, p.path);
+    let foot = drift.max(bank).max(kicked) - 0.022 * smoothstep(-0.03, 0.12, p.path) * smoothstep(0.90, 0.97, p.up.y);
     if turf {
         let proud = 0.030 + 0.070 * humps(p.at, 1.1, 41.0) + 0.018 * humps(p.at, 0.25, 43.0);
         // Only a thin mat clings to steep rock.
