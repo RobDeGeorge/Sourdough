@@ -64,7 +64,9 @@ def material(name, color=(1, 1, 1), rough=0.5, metal=0.0, skin=None, glow=None, 
             return n
         c = tex(image(f"{skin}_color"))
         tree.links.new(c.outputs["Color"], b.inputs["Base Color"])
-        if skin == "dials":
+        if skin == "bits":
+            pass
+        elif skin == "dials":
             tree.links.new(c.outputs["Color"], b.inputs["Emission Color"])
             b.inputs["Emission Strength"].default_value = power
         else:
@@ -85,7 +87,8 @@ material("Petrel_Ink", skin="ink")
 material("Petrel_Wood", skin="wood")
 material("Petrel_Leather", skin="leather")
 material("Petrel_Dials", skin="dials", rough=0.5, power=0.35)
-material("Petrel_Lining", (0.105, 0.125, 0.085), 0.72)
+material("Petrel_Lining", skin="lining")
+material("Petrel_Bits", skin="bits", rough=0.5)
 material("Petrel_Iron", (0.050, 0.052, 0.055), 0.52, 0.8)
 material("Petrel_Steel", (0.42, 0.41, 0.40), 0.30, 0.95)
 material("Petrel_Brass", (0.50, 0.32, 0.12), 0.36, 0.92)
@@ -102,6 +105,14 @@ light.image = image("throat_color")
 lit.links.new(light.outputs["Color"], lit.nodes["Principled BSDF"].inputs["Emission Color"])
 
 
+# Where things are in bits_color.jpg, in eighths from its top left: see petrel_paint.py.
+BITS = {"chart": (0, 0, 4, 4), "card": (4, 3, 2, 1), "tape": (6, 3, 2, 1), "red": (0, 4, 1, 1), "cream": (1, 4, 1, 1),
+        "yellow": (2, 4, 1, 1), "green": (3, 4, 1, 1), "blue": (4, 4, 1, 1), "grey": (0, 5, 4, 3), "canvas": (4, 5, 4, 3)}
+BITS |= {f"gauge{k}": (4 + k, 0, 1, 1) for k in range(4)}
+BITS |= {word: (4 + 2 * (k % 2), 1 + 0.5 * (k // 2), 2, 0.5)
+         for k, word in enumerate(("LAMPS", "PUMPS", "HEAT", "RADIO", "TRIM", "MIXTURE", "PITCH", "THROTTLE"))}
+
+
 # --- making meshes ----------------------------------------------------------
 
 class Part:
@@ -110,6 +121,8 @@ class Part:
     def __init__(self, name, at=(0, 0, 0), under=None, turn=None):
         self.name, self.at, self.under, self.turn = name, Vector(at), under, turn or Matrix.Identity(3)
         self.v, self.f, self.uv, self.m, self.smooth = [], [], [], [], []
+        self.chip = None        # what enamel the next "Petrel_Bits" are, a name in BITS
+        self.grain = None       # for planks: grain along y, and where on the sheet it starts
 
     def grid(self, P, uv, mat, closed=False, flip=False, smooth=True, skip=None):
         """A sheet of points P[i][j]; `closed` joins the last j to the first."""
@@ -129,12 +142,17 @@ class Part:
                 self.face([first + a * cols + b for a, b in q], [uv(a, b) for a, b in t], mat(i, j) if callable(mat) else mat, smooth)
 
     def face(self, points, uvs, mat, smooth=False):
+        if mat == "Petrel_Bits" and self.chip:
+            a, b, wide, high = BITS[self.chip]
+            # There and back again, so that no seam and no neighbour shows.
+            fold = lambda q: 0.06 + 0.88 * (1 - abs((q % 2) - 1))
+            uvs = [((a + wide * fold(u)) / 8, 1 - (b + high * fold(v)) / 8) for u, v in uvs]
         self.f.append(points)
         self.uv.append(uvs)
         self.m.append(mat)
         self.smooth.append(smooth)
 
-    def poly(self, points, mat, scale=1.0, normal=None):
+    def poly(self, points, mat, scale=1.0, normal=None, along=None):
         pts = [Vector(p) for p in points]
         n = Vector((0, 0, 0))
         for a, b in zip(pts, pts[1:] + pts[:1]):
@@ -143,7 +161,7 @@ class Part:
             pts.reverse()
             n = -n
         n.normalize()
-        t = n.orthogonal().normalized()
+        t = Vector(along) if along else n.orthogonal().normalized()
         b = n.cross(t)
         first = len(self.v)
         self.v += [tuple(p) for p in pts]
@@ -232,13 +250,29 @@ class Part:
         flat = lambda p: turn.transposed() @ (p - middle)
         def uv(i, j):
             p = flat(rows[i][j % 12])
+            if self.grain:
+                return (p.y / 1.4 + self.grain[0], (p.x + p.z) / scale + self.grain[1])
             return ((p.x + p.y) / scale, p.z / scale)
         self.grid(rows, uv, mat, closed=True)
         for r, n in ((rows[0], -1), (rows[-1], 1)):
             pts = r if n > 0 else r[::-1]
             first = len(self.v)
             self.v += [tuple(p) for p in pts]
-            self.face(list(range(first, first + 12)), [(flat(p).x / scale, flat(p).y / scale) for p in pts], mat, True)
+            self.face(list(range(first, first + 12)), [(flat(p).y / 1.4 + self.grain[0], flat(p).x / scale + self.grain[1]) if self.grain
+                                                       else (flat(p).x / scale, flat(p).y / scale) for p in pts], mat, True)
+
+    def plate(self, middle, right, up, name):
+        """A flat piece showing one picture from the sheet of bits; `right` and
+        `up` are half its size. Faces the way right x up points."""
+        middle, right, up = Vector(middle), Vector(right), Vector(up)
+        a, b, wide, high = BITS[name]
+        first = len(self.v)
+        self.v += [tuple(middle + right * x + up * y) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        e = 0.01
+        q = [((a + wide * (x * (1 - 2 * e) + e)) / 8, 1 - (b + high * (1 - e - y * (1 - 2 * e))) / 8) for x, y in ((0, 0), (1, 0), (1, 1), (0, 1))]
+        chip, self.chip = self.chip, None
+        self.face([first, first + 1, first + 2, first + 3], q, "Petrel_Bits")
+        self.chip = chip
 
     def make(self):
         me = bpy.data.meshes.new(self.name)
@@ -260,6 +294,20 @@ class Part:
             o.parent = self.under
             o.matrix_parent_inverse = self.under.matrix_world.inverted()
         return o
+
+
+def through(knots, many):
+    """A smooth way through rows of numbers, `many` of them, evenly along the first three."""
+    K = np.array(knots, float)
+    at = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(K[:, :3], axis=0), axis=1))])
+    d = np.gradient(K, at, axis=0)
+    out = []
+    for u in np.linspace(0, at[-1], many):
+        i = min(max(np.searchsorted(at, u, "right") - 1, 0), len(at) - 2)
+        h = at[i + 1] - at[i]
+        t = (u - at[i]) / h
+        out.append((2 * t**3 - 3 * t**2 + 1) * K[i] + (t**3 - 2 * t**2 + t) * h * d[i] + (-2 * t**3 + 3 * t**2) * K[i + 1] + (t**3 - t**2) * h * d[i + 1])
+    return np.array(out)
 
 
 # --- the hull ----------------------------------------------------------------
@@ -361,10 +409,15 @@ def lining(y, k):
 
 for s in (1, -1):
     P = [[Vector((p.x * s, p.y, p.z)) for p in (lining(y, k) for k in np.linspace(0, 1, 7))] for y in inside]
-    hull.grid(P, lambda i, j: (i * 0.2, j * 0.2), "Petrel_Lining", flip=s > 0)
+    hull.grid(P, lambda i, j: (inside[i] / 0.8 + (0.4 if s < 0 else 0), j * 0.17), "Petrel_Lining", flip=s > 0)
     # Ribs you can see and count.
     for y in np.linspace(0.38, 2.0, 5):
         hull.tube([Vector((q.x * s - 0.012 * s, q.y, q.z)) for q in (lining(y, k) for k in np.linspace(0, 0.97, 7))], 0.022, "Petrel_Iron", 5, flat=0.8)
+        for k in np.linspace(0.10, 0.92, 7):
+            q, d = lining(y, k), 0.0
+            for dy in (-0.012, 0.012):
+                p = Vector(((q.x - 0.030) * s, q.y + dy, q.z))
+                hull.tube([p, p + Vector((-0.006 * s, 0, 0.001))], 0.0045, "Petrel_Steel", 5)
     lip = [side(y, RIM) for y in inside]
     lin_ = [lining(y, 1) for y in inside]
     hull.grid([[Vector((a.x * s, a.y, a.z)), Vector((b.x * s, b.y, b.z))] for a, b in zip(lip, lin_)], lambda i, j: (i * 0.2, j * 0.1), "Petrel_Lining", flip=s < 0)
@@ -372,7 +425,9 @@ for y, n in ((AFT, 1), (FORE, -1)):
     wall = [lining(y, k) for k in np.linspace(0, 1, 7)]
     top = [side(y, a, 0.0) for a in np.linspace(RIM, math.pi / 2, 6)]
     pts = wall + top
-    hull.poly(pts + [Vector((-p.x, p.y, p.z)) for p in reversed(pts)], "Petrel_Lining", normal=(0, n, 0))
+    hull.poly(pts + [Vector((-p.x, p.y, p.z)) for p in reversed(pts)], "Petrel_Lining", 0.8, normal=(0, n, 0), along=(1, 0, 0))
+# Under the boards and out to the walls: a dark pan, or her bare outside shows in the gaps.
+hull.grid([[Vector((s * (lining(y, 0).x + 0.03), y, FLOOR - 0.004)) for s in (-1, 1)] for y in inside], lambda i, j: (i * 0.2, j * 0.2), "Petrel_Iron", flip=True)
 # Floor boards, each its own length and gap.
 x = -0.98
 while x < 0.95:
@@ -380,7 +435,12 @@ while x < 0.95:
     mid = x + wide / 2
     fits = [y for y in np.linspace(AFT + 0.03, FORE - 0.04, 40) if lining(y, 0).x > abs(mid) + wide * 0.35]
     if fits:
+        hull.grain = (rng.random(), rng.random())
         hull.slab((mid, (fits[0] + fits[-1]) / 2, FLOOR + 0.004 * rng.random()), (wide - 0.008, fits[-1] - fits[0], 0.03), "Petrel_Wood", 0.006)
+        hull.grain = None
+        for y in (fits[0] + 0.05, 1.18, fits[-1] - 0.05):
+            for dx in (-0.3, 0.3):
+                hull.disc((mid + dx * wide, y, FLOOR + 0.0195), (0, 0, 1), 0.0055, "Petrel_Iron", 7, up=(0, 1, 0))
     x += wide
 
 # A padded rim all round the opening.
@@ -434,14 +494,174 @@ for s in (-1, 1):
     hull.tube([(s * 0.27, 0.46, 0.66), (s * 0.27, 0.42, 0.95), (s * 0.24, 0.32, 1.32)], 0.014, "Petrel_Steel", 6)
     hull.tube([(s * 0.13, 0.52, 1.28), (s * 0.12, 0.545, 1.02), (s * 0.17, 0.60, 0.815)], 0.021, "Petrel_Rubber", 6, flat=0.3)
     # Pedals.
-    hull.slab((s * 0.17, 1.78, 0.52), (0.11, 0.025, 0.17), "Petrel_Iron", 0.008, Matrix.Rotation(math.radians(-25), 3, "X"))
+    lean = Matrix.Rotation(math.radians(-25), 3, "X")
+    foot = Vector((s * 0.17, 1.78, 0.52))
+    hull.slab(foot, (0.115, 0.020, 0.19), "Petrel_Iron", 0.008, lean)
+    for k in range(6):
+        hull.tube([foot + lean @ Vector((dx, -0.013, -0.075 + 0.030 * k)) for dx in (-0.046, 0.046)], 0.0045, "Petrel_Steel", 5)
+    for dx in (-0.07, 0.07):
+        hull.tube([foot + Vector((dx, 0.02, 0.02)), foot + Vector((dx, 0.10, 0.10)), foot + Vector((dx, 0.16, 0.26))], 0.008, "Petrel_Steel", 6)
     # Pipes along the wall.
     for k in range(3):
         q = [lining(y, 0.34 + 0.09 * k) for y in np.linspace(0.14, 2.24, 12)]
         hull.tube([Vector((s * (p.x - 0.035 - 0.006 * math.sin(i * 2.1 + k)), p.y, p.z)) for i, p in enumerate(q)], 0.008 + 0.004 * k, "Petrel_Brass" if k == 1 else "Petrel_Iron", 6)
-hull.slab((-0.55, 1.18, 0.66), (0.13, 0.30, 0.11), "Petrel_Iron", 0.02)
-hull.slab((0.66, 1.10, 0.52), (0.26, 0.42, 0.24), "Petrel_Wood", 0.012)       # a locker
-hull.tube([(0.54, 1.02, 0.65), (0.54, 1.10, 0.67), (0.54, 1.18, 0.65)], 0.007, "Petrel_Brass", 6)
+
+# Left hand: a console with the throttle's quadrant, two more levers, the trim wheel.
+def enamel(name):
+    hull.chip = name
+
+
+enamel("grey")
+hull.slab((-0.63, 1.34, 0.485), (0.27, 0.76, 0.24), "Petrel_Bits", 0.014)
+hull.slab((-0.55, 1.18, 0.635), (0.17, 0.30, 0.10), "Petrel_Bits", 0.016)
+for dx in (-0.080, -0.026, 0.026, 0.080):
+    arc = [Vector((-0.55 + dx, 1.18 + 0.115 * math.cos(t), 0.675 + 0.085 * math.sin(t))) for t in np.linspace(0, math.pi, 13)]
+    for n in (-1, 1):
+        hull.poly([p + Vector((n * 0.003, 0, 0)) for p in arc], "Petrel_Iron", normal=(n, 0, 0))
+    hull.tube(arc, 0.0045, "Petrel_Brass", 5)
+for dx, back, knob in ((-0.053, -0.045, "red"), (0.053, 0.030, "blue")):
+    foot, top = Vector((-0.55 + dx, 1.18, 0.70)), Vector((-0.55 + dx, 1.18 + back, 0.845))
+    hull.tube([foot, top], 0.006, "Petrel_Steel", 6)
+    enamel(knob)
+    hull.lathe([(-0.016, 0.0), (-0.012, 0.013), (0.004, 0.018), (0.018, 0.012), (0.022, 0.0)], "Petrel_Bits", 12, "z", top)
+hull.plate((-0.55, 1.0285, 0.635), (0.060, 0, 0), (0, 0, 0.015), "THROTTLE")
+hub = Vector((-0.475, 1.52, 0.625))
+hull.ring(hub, (1, 0, 0), 0.095, 0.011, "Petrel_Iron", 28)
+for k in range(5):
+    a = k * math.tau / 5 + 0.3
+    hull.tube([hub, hub + Vector((0, math.cos(a), math.sin(a))) * 0.092], 0.007, "Petrel_Iron", 6)
+hull.tube([hub - Vector((0.05, 0, 0)), hub + Vector((0.016, 0, 0))], 0.017, "Petrel_Brass", 12)
+grip = hub + Vector((0, math.cos(0.3), math.sin(0.3))) * 0.092
+hull.tube([grip, grip + Vector((0.045, 0, 0))], [0.010, 0.012], "Petrel_Wood", 8)
+hull.plate((-0.63, 1.50, 0.6065), (0.055, 0, 0), (0, 0.014, 0), "TRIM")
+for k in range(4):
+    at = Vector((-0.70 + 0.045 * k, 1.63, 0.605))
+    hull.tube([at, at + Vector((0, 0, 0.010))], 0.011, "Petrel_Brass", 10)
+    hull.tube([at + Vector((0, 0, 0.008)), at + Vector((0, 0.014 * (1 if k % 3 else -1), 0.036))], 0.0045, "Petrel_Steel", 6)
+hull.plate((-0.632, 1.585, 0.6065), (0.055, 0, 0), (0, 0.014, 0), "PUMPS")
+
+# The enamel mug, in a ring screwed to the console's back end.
+cup = Vector((-0.705, 1.11, 0.606))
+enamel("cream")
+hull.lathe([(0.0, 0.0), (0.001, 0.034), (0.008, 0.038), (0.080, 0.041)], "Petrel_Bits", 22, "z", cup)
+hull.lathe([(0.010, 0.0), (0.011, 0.035), (0.080, 0.039)], "Petrel_Bits", 22, "z", cup, flip=True)
+hull.tube([cup + Vector((-0.040 - 0.026 * math.sin(t), 0, 0.040 + 0.024 * math.cos(t))) for t in np.linspace(0, math.pi, 9)], 0.0045, "Petrel_Bits", 6)
+hull.disc(cup + Vector((0, 0, 0.056)), (0, 0, 1), 0.038, "Petrel_Leather", 20, up=(0, 1, 0))
+enamel("blue")
+hull.ring(cup + Vector((0, 0, 0.081)), (0, 0, 1), 0.040, 0.0024, "Petrel_Bits", 24)
+hull.ring(cup + Vector((0, 0, 0.030)), (0, 0, 1), 0.045, 0.004, "Petrel_Brass", 24)
+
+# Under the dash: a shelf of small gauges and painted switches.
+SHELF = Vector((0, 1.885, 0.655))
+rake = Matrix.Rotation(math.radians(-34), 3, "X")
+out, high = rake @ Vector((0, -1, 0)), rake @ Vector((0, 0, 1))
+enamel("grey")
+hull.slab(SHELF, (0.94, 0.05, 0.150), "Petrel_Bits", 0.012, rake)
+for k in range(4):
+    at = SHELF + Vector((-0.150 + 0.100 * k, 0, 0)) + out * 0.0255 + high * 0.022
+    a, b, wide, tall = BITS[f"gauge{k}"]
+    hull.chip = None
+    hull.disc(at, out, 0.036, "Petrel_Bits", 22, uv=lambda c, q, a=a, b=b: ((a + 0.5 + 0.47 * c) / 8, 1 - (b + 0.5 - 0.47 * q) / 8), up=high)
+    hull.ring(at + out * 0.002, out, 0.038, 0.005, "Petrel_Brass", 22)
+for k, name in enumerate(("cream", "cream", "red", "cream", "cream", "yellow", "yellow", "cream", "red", "cream")):
+    at = SHELF + Vector((-0.198 + 0.044 * k, 0, 0)) + out * 0.028 - high * 0.044
+    enamel(name)
+    tip = Matrix.Rotation(math.radians(14 if k in (0, 3, 4, 7) else -14), 3, "X")
+    hull.slab(at, (0.030, 0.018, 0.038), "Petrel_Bits", 0.005, rake @ tip)
+for x, word in ((-0.36, "LAMPS"), (0.36, "HEAT")):
+    hull.plate(SHELF + Vector((x, 0, 0)) + out * 0.0262 + high * 0.050, (0.052, 0, 0), high * 0.013, word)
+    for k in range(3):
+        at = SHELF + Vector((x - 0.05 + 0.05 * k, 0, 0)) + out * 0.025 - high * 0.005
+        hull.tube([at, at + out * 0.008], 0.012, "Petrel_Brass", 10)
+        hull.tube([at, at + out * 0.030 + high * (0.014 if (k + (x > 0)) % 2 else -0.014)], 0.005, "Petrel_Steel", 6)
+hull.plate(SHELF + Vector((-0.36, 0, 0)) + out * 0.0262 - high * 0.050, (0.050, 0, 0), high * 0.0145, "tape")
+# A row of jewels along the top of the dash, and a card tucked into its edge.
+for k, name in enumerate(("green", "green", "yellow", "red", "blue")):
+    at = DASH + Vector((-0.10 + 0.05 * k, 0, 0)) + aloft * 0.148 + toward * 0.018
+    hull.ring(at, toward, 0.0095, 0.003, "Petrel_Brass", 14)
+    enamel(name)
+    hull.disc(at + toward * 0.004, toward, 0.009, "Petrel_Bits", 12, up=aloft)
+slant = Matrix.Rotation(math.radians(7), 3, toward)
+hull.plate(DASH + Vector((0.485, 0, 0)) + aloft * 0.095 + toward * 0.024, slant @ Vector((0.072, 0, 0)), slant @ (aloft * 0.036), "card")
+hull.plate(DASH + Vector((-0.43, 0, 0)) + aloft * -0.135 + toward * 0.0185, (0.045, 0, 0), aloft * 0.011, "PITCH")
+
+# The compass, standing on the brow where the eye finds it.
+bowl = Vector((0, 1.985, 1.158))
+hull.tube([bowl + Vector((0, 0.01, -0.05)), bowl + Vector((0, 0.005, -0.02))], [0.030, 0.018], "Petrel_Brass", 12)
+hull.lathe([(-0.034, 0.0), (-0.030, 0.026), (0.0, 0.040), (0.026, 0.038), (0.034, 0.030)], "Petrel_Iron", 20, "y", bowl, flip=False)
+hull.lathe([(-0.034, 0.030), (-0.026, 0.038), (0.0, 0.040), (0.030, 0.026), (0.034, 0.0)], "Petrel_Iron", 20, "y", bowl)
+hull.disc(bowl + Vector((0, -0.036, 0)), (0, -1, 0), 0.030, "Petrel_Dials", 20, uv=lambda c, q: ((3.5 + c * 0.47) / 4, 0.5 + q * 0.47))
+hull.ring(bowl + Vector((0, -0.036, 0)), (0, -1, 0), 0.031, 0.004, "Petrel_Brass", 20)
+
+# Binoculars left lying in front of the brow, and a coil of line.
+for dx in (-0.032, 0.032):
+    at = Vector((0.33 + dx, 2.135, 1.085))
+    hull.lathe([(-0.075, 0.0), (-0.074, 0.015), (-0.045, 0.017), (-0.040, 0.023), (0.020, 0.024), (0.060, 0.030), (0.078, 0.030), (0.074, 0.026), (0.070, 0.0)], "Petrel_Leather", 16, "y", at, flip=False)
+    hull.ring(at + Vector((0, 0.076, 0)), (0, 1, 0), 0.028, 0.0028, "Petrel_Brass", 16)
+    hull.ring(at + Vector((0, -0.074, 0)), (0, 1, 0), 0.015, 0.0025, "Petrel_Brass", 14)
+hull.tube([(0.30, 2.12, 1.090), (0.36, 2.12, 1.090)], 0.007, "Petrel_Brass", 8)
+
+# Right hand: the locker with the chart on it, a radio, its wire.
+hull.grain = (0.3, 0.1)
+hull.slab((0.67, 1.10, 0.50), (0.30, 0.46, 0.26), "Petrel_Wood", 0.012)
+hull.slab((0.67, 1.10, 0.640), (0.32, 0.48, 0.022), "Petrel_Wood", 0.007)
+hull.grain = None
+for y in (0.95, 1.25):
+    hull.slab((0.515, y, 0.640), (0.008, 0.035, 0.050), "Petrel_Brass", 0.003)
+hull.tube([(0.514, 1.05, 0.565), (0.498, 1.07, 0.555), (0.498, 1.13, 0.555), (0.514, 1.15, 0.565)], 0.006, "Petrel_Brass", 6)
+quarter = Matrix.Rotation(math.radians(80), 3, "Z")
+sheet = []
+for i, a in enumerate(np.linspace(-1, 1, 13)):
+    lift = 0.6535 + 0.004 * abs(math.sin(a * 4.7)) + 0.030 * max(0, abs(a) - 0.80) ** 1.2
+    sheet.append([Vector((0.665, 1.10, lift)) + quarter @ Vector((a * 0.20, b * 0.135, 0)) for b in (-1, 0, 1)])
+for flip in (False, True):
+    drop = 0.0015 if flip else 0.0
+    hull.chip = None
+    hull.grid([[p - Vector((0, 0, drop)) for p in row] for row in sheet], lambda i, j: ((0.02 + i / 12 * 3.96) / 8, 1 - (3.98 - j / 2 * 3.96) / 8), "Petrel_Bits", flip=not flip)
+hull.tube([(0.60, 0.98, 0.667), (0.70, 1.06, 0.667)], [0.0045, 0.0045], "Petrel_Brass", 6)            # a pencil
+enamel("grey")
+hull.slab((0.74, 1.63, 0.505), (0.28, 0.24, 0.29), "Petrel_Bits", 0.014)
+hull.plate((0.74, 1.5085, 0.625), (0.050, 0, 0), (0, 0, 0.0125), "RADIO")
+hull.disc((0.67, 1.509, 0.55), (0, -1, 0), 0.034, "Petrel_Dials", 20, uv=lambda c, q: ((3.5 + c * 0.47) / 4, 0.5 + q * 0.47))
+hull.ring((0.67, 1.508, 0.55), (0, -1, 0), 0.036, 0.004, "Petrel_Brass", 20)
+for k in range(6):
+    hull.slab((0.785, 1.509, 0.585 - 0.016 * k), (0.095, 0.006, 0.007), "Petrel_Iron", 0.002)
+for x, q in ((0.645, 0.013), (0.70, 0.016), (0.76, 0.013), (0.82, 0.011)):
+    hull.tube([(x, 1.51, 0.445), (x, 1.485, 0.445)], [q, q * 0.85], "Petrel_Rubber", 12)
+# The receiver, hung on the radio's side by its hook, and the curl of its wire.
+hull.tube([(0.590, 1.60, 0.52), (0.583, 1.60, 0.545), (0.583, 1.60, 0.60), (0.590, 1.60, 0.625)], [0.020, 0.013, 0.013, 0.020], "Petrel_Rubber", 10)
+curl = [Vector((0.585 + 0.010 * math.cos(t * 40) + 0.05 * t, 1.60 - 0.09 * t + 0.010 * math.sin(t * 40), 0.515 - 0.42 * t * (1 - t) - 0.05 * t)) for t in np.linspace(0, 1, 90)]
+hull.tube(curl, 0.0032, "Petrel_Rubber", 5)
+
+# A red hose for warm air, ribbed, from the shelf down through the floor.
+enamel("red")
+way = through([(0.36, 1.93, 0.62), (0.40, 1.99, 0.55), (0.42, 2.02, 0.46), (0.42, 2.10, 0.39)], 60)
+hull.tube([Vector(q) for q in way], [0.036 + 0.004 * math.cos(i * math.pi * 0.72) for i in range(60)], "Petrel_Bits", 12, scale=0.3)
+# The fire bottle, strapped to the left wall behind the seat.
+wall = lining(0.42, 0.30)
+at = Vector((-(wall.x - 0.085), 0.42, 0.45))
+hull.lathe([(0.0, 0.0), (0.004, 0.050), (0.018, 0.058), (0.27, 0.058), (0.31, 0.040), (0.325, 0.020), (0.33, 0.0)], "Petrel_Bits", 22, "z", at, scale=0.3)
+hull.tube([at + Vector((0, 0, 0.32)), at + Vector((0, 0, 0.37))], 0.016, "Petrel_Brass", 10)
+hull.tube([at + Vector((0, 0, 0.365)), at + Vector((0.05, 0.03, 0.375)), at + Vector((0.075, 0.045, 0.33)), at + Vector((0.068, 0.040, 0.16))], 0.007, "Petrel_Rubber", 6)
+for z in (0.07, 0.22):
+    hull.ring(at + Vector((0, 0, z)), (0, 0, 1), 0.060, 0.0045, "Petrel_Steel", 22)
+# A canvas bag with rolled charts in it, on the right.
+wall = lining(0.45, 0.35)
+at = Vector((wall.x - 0.115, 0.45, 0.60))
+enamel("canvas")
+hull.slab(at, (0.13, 0.36, 0.26), "Petrel_Bits", 0.045, Matrix.Rotation(math.radians(-10), 3, "Y"), 0.6)
+hull.slab(at + Vector((-0.048, 0, 0.055)), (0.055, 0.37, 0.13), "Petrel_Bits", 0.022, Matrix.Rotation(math.radians(-10), 3, "Y"), 0.6)
+for dy in (-0.10, 0.10):
+    hull.slab(at + Vector((-0.078, dy, 0.00)), (0.006, 0.022, 0.16), "Petrel_Leather", 0.002, Matrix.Rotation(math.radians(-10), 3, "Y"))
+enamel("cream")
+for dy, tip, q in ((-0.06, 0.30, 0.021), (0.02, 0.36, 0.017), (0.09, 0.26, 0.024)):
+    foot = at + Vector((0.02, dy, 0.02))
+    hull.tube([foot, foot + Vector((-0.03, dy * 0.4, tip))], q, "Petrel_Bits", 12)
+# Lap straps thrown across the cushion, with their buckle.
+for s in (-1, 1):
+    hull.tube([(s * 0.255, 0.60, 0.72), (s * 0.235, 0.63, 0.795), (s * 0.13, 0.76, 0.812), (s * 0.05, 0.86 + 0.03 * s, 0.812)], 0.021, "Petrel_Rubber", 6, flat=0.25)
+    hull.slab((s * 0.045, 0.865 + 0.03 * s, 0.818), (0.050, 0.055, 0.010), "Petrel_Steel", 0.003, Matrix.Rotation(math.radians(-45 * s), 3, "Z"))
+hull.chip = None
 
 # --- wings, fin, windows ------------------------------------------------------
 
@@ -458,20 +678,6 @@ def section(many=15, hinge=None):
     top = [(x, (half(x) + bend(x)) * deep(x)) for x in reversed(c)]
     low = [(x, (-half(x) + bend(x)) * deep(x)) for x in c[1:]]
     return top + low
-
-
-def through(knots, many):
-    """A smooth way through rows of numbers, `many` of them, evenly along the first three."""
-    K = np.array(knots, float)
-    at = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(K[:, :3], axis=0), axis=1))])
-    d = np.gradient(K, at, axis=0)
-    out = []
-    for u in np.linspace(0, at[-1], many):
-        i = min(max(np.searchsorted(at, u, "right") - 1, 0), len(at) - 2)
-        h = at[i + 1] - at[i]
-        t = (u - at[i]) / h
-        out.append((2 * t**3 - 3 * t**2 + 1) * K[i] + (t**3 - 2 * t**2 + t) * h * d[i] + (-2 * t**3 + 3 * t**2) * K[i + 1] + (t**3 - t**2) * h * d[i + 1])
-    return np.array(out)
 
 
 def wing(part, knots, mat, many=22, tip=0.0, root=0.0, flare=0.0, drum=0.0, hinge=None, scale=3.0):
