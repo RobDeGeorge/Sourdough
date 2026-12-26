@@ -2,6 +2,50 @@
  "area": "twinmoon_cove",
  "legs": [
   {
+   "name": "up the steps from the path to the porch",
+   "from": [
+    8.143,
+    6.0,
+    15.806
+   ],
+   "through": [
+    [
+     8.917,
+     14.638
+    ],
+    [
+     9.326,
+     14.068
+    ]
+   ],
+   "to": [
+    9.848,
+    13.215
+   ],
+   "expect": "reach",
+   "height": 6.55,
+   "look": [
+    12.886,
+    7.8,
+    13.904
+   ]
+  },
+  {
+   "name": "from the steps in at the porch door",
+   "through": [
+    [
+     10.607,
+     12.648
+    ]
+   ],
+   "to": [
+    12.585,
+    14.012
+   ],
+   "expect": "reach",
+   "height": 6.55
+  },
+  {
    "name": "in at the porch door",
    "from": [
     10.105,

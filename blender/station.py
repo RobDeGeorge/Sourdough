@@ -22,6 +22,7 @@ from mathutils import Matrix, Vector, noise
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 from mindtide import material
+import porch_steps
 import tower_inside
 
 # --- where things stand. furnish.py uses the same numbers for the house.
@@ -1285,6 +1286,7 @@ def main():
                   build_roof, build_chimney, build_outside, build_lamps):
         build()
     tower_inside.build(sys.modules[__name__])
+    porch_steps.build(sys.modules[__name__])
     look_up()
     bpy.context.view_layer.update()
     total = 0
