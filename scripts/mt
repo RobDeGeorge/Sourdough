@@ -127,13 +127,19 @@ t_walk() {
 # ran out twice, and took every agent in that terminal with it. So they take
 # turns, and each runs in a group of its own: if one is killed, it goes alone.
 BUILDING=/home/kora/mindtide-board/.building
+# `quiet cmd ...` runs something while it holds that turn, unless a check
+# round it holds it already.
+quiet() {
+  if [ -n "${MT_QUIET:-}" ]; then "$@"; return; fi
+  if ! flock -n "$BUILDING" true; then echo "waiting for another agent's browser build or Blender to finish"; fi
+  MT_QUIET=1 flock -o "$BUILDING" "$@"
+}
 big_build() {
-  if ! flock -n "$BUILDING" true; then echo "waiting for another agent's browser build to finish"; fi
   local own=()
   if systemctl --user show-environment >/dev/null 2>&1; then
     own=(systemd-run --user --scope --quiet --collect -p OOMPolicy=continue -p MemoryMax=11G -p MemorySwapMax=2G)
   fi
-  flock -o "$BUILDING" "${own[@]}" bash -c 'echo 800 >/proc/self/oom_score_adj; exec "$@"' build "$@"
+  quiet "${own[@]}" bash -c 'echo 800 >/proc/self/oom_score_adj; exec "$@"' build "$@"
 }
 
 t_web() {
@@ -159,10 +165,13 @@ t_webtest() {
   local server=$!
   trap "kill $server 2>/dev/null || true" EXIT
   # It measures speed, so nobody's Blender or browser build beside it.
-  flock -o "$BUILDING" node tests/web.mjs "http://127.0.0.1:$TEST_PORT/" "$SHOTS/web"
+  quiet node tests/web.mjs "http://127.0.0.1:$TEST_PORT/" "$SHOTS/web"
 }
 
 t_check() {
+  # Blender on the same graphics card has cost a walk its device, and slowed
+  # others until they ran out of time: nothing heavy beside any of it.
+  if [ -z "${MT_QUIET:-}" ]; then quiet "$PWD/scripts/mt" check; return; fi
   local before=""
   [ -n "$(git status --porcelain)" ] || before=$(vouched)
   rm -f target/checked

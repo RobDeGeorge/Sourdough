@@ -117,7 +117,9 @@ service. They ask for a backup first and for the wiki to be updated with it.
 | `scripts/look/rebuild.sh twinmoon_cove` | land, then wood grain and baked shade, then export |
 
 The browser build needs about 5 of kora's 15 GB of memory. `scripts/mt web` waits its turn
-for it; do not run that build any other way, and keep Blender quiet meanwhile.
+for it, and so does the whole of `scripts/mt check`: walks and speeds measured beside a
+busy Blender fail for no reason. Run your own as
+`flock /home/kora/mindtide-board/.building blender ...`.
 
 Build before you measure, or you measure the old version. A test cannot tell that
 the world looks wrong: look at `target/shots/`.
