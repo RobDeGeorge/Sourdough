@@ -1,17 +1,53 @@
 // node tour.mjs <live url> <new url> <spots.json> <out dir>
 // Goes round the same spots in both builds, in a real browser: live, new, new, live, so that
-// a machine warming up favours neither. Writes a picture of each spot, and speed.txt.
+// a machine warming up favours neither. Do the two halves disagree by more than is to be judged,
+// it goes round again, up to four times in each build. Writes a picture of each spot, and speed.txt.
 // Its last line is SPEED OK or TOO SLOW. `scripts/mt speed` and `check` run it.
+//
+// node tour.mjs --mean <first speed.txt> <second speed.txt> <out file>
+// Two measurements of the same build: both tables, and the verdict from the mean of the two.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+const MEAN = process.argv[2] === '--mean';
 const [live, fresh, spotsFile, out] = process.argv.slice(2);
 // The limit: 60 frames a second, averaged over the spots; and no spot may lose more than
 // SLIP ms against live, unless it is within the limit all the same. While live itself is over
 // the limit, a new build may not be slower than live, give or take what cannot be measured.
 const LIMIT = +(process.env.LIMIT_MS ?? 16.7), SLIP = +(process.env.SLIP_MS ?? 2), NOISE = 0.5;
+const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
+// Of two it is the mean. Of more, one disturbed round does not count: a slow one of live's would flatter the new build.
+const middle = (list) => { const l = [...list].sort((a, b) => a - b), n = l.length; return mean(l.slice(Math.ceil(n / 2) - 1, Math.floor(n / 2) + 1)); };
+// rows: spot, live, new, in ms. The same rule for one measurement and for the mean of two.
+function judge(rows, noise) {
+  const lines = ['spot          live ms   new ms   change'], slow = [];
+  for (const [name, was, is] of rows) {
+    const bad = is > LIMIT && is - was > SLIP;
+    if (bad) slow.push(name);
+    lines.push(`${name.padEnd(12)} ${was.toFixed(1).padStart(8)} ${is.toFixed(1).padStart(8)} ${((is - was > 0 ? '+' : '') + (is - was).toFixed(1)).padStart(8)}${bad ? '  too slow' : ''}`);
+  }
+  const a = mean(rows.map((r) => r[1])), b = mean(rows.map((r) => r[2]));
+  lines.push(`${'average'.padEnd(12)} ${a.toFixed(1).padStart(8)} ${b.toFixed(1).padStart(8)} ${((b - a > 0 ? '+' : '') + (b - a).toFixed(2)).padStart(8)}   (${(1000 / a).toFixed(0)} and ${(1000 / b).toFixed(0)} frames a second)`);
+  lines.push(noise);
+  const why = [];
+  if (b > Math.max(LIMIT, a + NOISE)) why.push(`the average is over ${LIMIT} ms${a > LIMIT ? ' and slower than live, which is over it too' : ''}`);
+  if (slow.length) why.push(`more than ${SLIP} ms lost at ${slow.join(', ')}`);
+  lines.push(why.length ? `TOO SLOW: ${why.join('; ')}` : 'SPEED OK');
+  return lines;
+}
+if (MEAN) {
+  const [one, two, to] = process.argv.slice(3), texts = [one, two].map((f) => readFileSync(f, 'utf8').trimEnd());
+  const tables = texts.map((t) => new Map([...t.matchAll(/^(\S+) +([\d.]+) +([\d.]+) +[+-][\d.]+(?:  too slow)?$/gm)].map((m) => [m[1], [+m[2], +m[3]]])));
+  const names = [...tables[0].keys()];
+  if (!names.length || names.length !== tables[1].size || names.some((n) => !tables[1].has(n))) { console.log('FAIL  the two tables are not of the same spots'); process.exit(1); }
+  const rows = names.map((n) => [n, mean(tables.map((t) => t.get(n)[0])), mean(tables.map((t) => t.get(n)[1]))]);
+  // The two verdicts stand behind a mark, so that only the last line counts as one.
+  const lines = texts.flatMap((t, i) => [`measurement ${i + 1} of 2:`, ...t.split('\n').map((l) => `  ${i + 1}| ${l}`)]);
+  lines.push('the mean of both, which is what counts:', ...judge(rows, 'measured twice; a third time is refused'));
+  writeFileSync(to, lines.join('\n') + '\n'); console.log(lines.join('\n')); process.exit(0);
+}
 const spots = JSON.parse(readFileSync(spotsFile));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -84,24 +120,20 @@ async function round(base, pictures) {
 
 try {
   for (const d of ['live', 'new']) mkdirSync(join(out, d), { recursive: true });
-  const l1 = await round(live, join(out, 'live')), n1 = await round(fresh, join(out, 'new'));
-  const n2 = await round(fresh), l2 = await round(live);
-  const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
-  const lines = ['spot          live ms   new ms   change'], slow = [], a = [], b = [];
-  let noise = 0;
-  for (const { name } of spots) {
-    const was = mean([l1[name], l2[name]]), is = mean([n1[name], n2[name]]);
-    a.push(was); b.push(is); noise = Math.max(noise, Math.abs(l1[name] - l2[name]));
-    const bad = is > LIMIT && is - was > SLIP;
-    if (bad) slow.push(name);
-    lines.push(`${name.padEnd(12)} ${was.toFixed(1).padStart(8)} ${is.toFixed(1).padStart(8)} ${((is - was > 0 ? '+' : '') + (is - was).toFixed(1)).padStart(8)}${bad ? '  too slow' : ''}`);
+  const was = [await round(live, join(out, 'live'))], is = [await round(fresh, join(out, 'new'))];
+  is.push(await round(fresh)); was.push(await round(live));
+  // How much slower the new build is on average, by each pair of rounds. Whether to go on hangs on how
+  // far the pairs lie apart and never on what they say: else it would measure until the answer pleased.
+  const all = (times) => mean(spots.map(({ name }) => times[name]));
+  const apart = () => { const d = was.map((t, i) => all(is[i]) - all(t)), m = mean(d); return 2 * Math.sqrt(mean(d.map((v) => (v - m) ** 2)) / (d.length - 1)); };
+  while (apart() > NOISE && was.length < 4) {
+    console.log(`the rounds lie too far apart to judge ${NOISE} ms (give or take ${apart().toFixed(2)}): once more round both`);
+    if (was.length % 2) { is.push(await round(fresh)); was.push(await round(live)); } else { was.push(await round(live)); is.push(await round(fresh)); }
   }
-  lines.push(`${'average'.padEnd(12)} ${mean(a).toFixed(1).padStart(8)} ${mean(b).toFixed(1).padStart(8)}   (${(1000 / mean(a)).toFixed(0)} and ${(1000 / mean(b)).toFixed(0)} frames a second)`);
-  lines.push(`live differed from itself by up to ${noise.toFixed(1)} ms between its two rounds`);
-  const why = [];
-  if (mean(b) > Math.max(LIMIT, mean(a) + NOISE)) why.push(`the average is over ${LIMIT} ms${mean(a) > LIMIT ? ' and slower than live, which is over it too' : ''}`);
-  if (slow.length) why.push(`more than ${SLIP} ms lost at ${slow.join(', ')}`);
-  lines.push(why.length ? `TOO SLOW: ${why.join('; ')}` : 'SPEED OK');
+  let noise = 0;
+  for (const { name } of spots) { const t = was.map((l) => l[name]); noise = Math.max(noise, Math.max(...t) - Math.min(...t)); }
+  const lines = judge(spots.map(({ name }) => [name, middle(was.map((t) => t[name])), middle(is.map((t) => t[name]))]),
+    `${was.length} rounds of each; the average is sure to about ${apart().toFixed(2)} ms${apart() > NOISE ? ', too little to judge by: something disturbed it, and the middle rounds count' : ''}; live differed from itself by up to ${noise.toFixed(1)} ms at one spot`);
   writeFileSync(join(out, 'speed.txt'), lines.join('\n') + '\n');
   console.log(lines.join('\n'));
   process.exit(0);
