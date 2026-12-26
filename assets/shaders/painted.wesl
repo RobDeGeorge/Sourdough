@@ -1167,7 +1167,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // sea and land in the haze, through glass that salt has dulled.
         let ray = -pbr.V;
         let low = sky_at(normalize(vec3<f32>(ray.x, 0.02, ray.z)));
-        let far = mix(low, low * vec3<f32>(0.34, 0.44, 0.50), smoothstep(0.0, -0.22, ray.y));
+        // Down there it is dark sea and dull turf, with the haze over it, not the colour of the horizon.
+        let grey = dot(low, vec3<f32>(0.21, 0.72, 0.07));
+        let below = grey * mix(vec3<f32>(0.24, 0.33, 0.37), vec3<f32>(0.20, 0.23, 0.15), smoothstep(-0.2, 0.5, noise2(ray.xz / max(-ray.y, 0.05) * 1.3)));
+        let far = mix(low, below, smoothstep(0.02, -0.16, ray.y));
         let dull = fbm2(p.xz * 3.0 + p.yy * 4.0) * 0.5 + 0.5;
         var out_there: FragmentOutput;
         out_there.color = vec4<f32>(select(far, sky_at(ray), ray.y > 0.02) * (0.72 + 0.16 * dull), 1.0);
@@ -1234,6 +1237,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let deep = dot(pbr.material.base_color.rgb, vec3<f32>(0.33));
             pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * mix(vec3<f32>(2.3, 1.85, 1.45), vec3<f32>(1.25, 1.05, 0.88), smoothstep(0.05, 0.20, deep)), 1.0);
         }
+        if indoors == 5 && (surface.kind.x == 6.0 || surface.kind.x == 7.0) {
+            // Flags and boards in the lighthouse are dry, and pale where feet have gone.
+            pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * mix(1.25, 2.1, smoothstep(0.5, 0.9, pbr.N.y)), 1.0);
+        }
         out.color = apply_pbr_lighting(pbr);
         let metal = pbr.material.metallic;
         // The panes round the great lamp let its light out; they are not lit up by it.
@@ -1247,7 +1254,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // `open` is how much of a window this sees; the rest is what the
             // walls hand on, a little more of it upwards from the floor.
             let light = air.room_light[indoors];
-            fill = sky_light(vec3<f32>(0.0, 0.2, 0.0)) * open + light.rgb * (0.92 - 0.14 * pbr.N.y) * mix(0.55, 1.0, min(open.x * 3.0, 1.0)) * left;
+            fill = sky_light(vec3<f32>(0.0, 0.2, 0.0)) * open + light.rgb * (0.92 - 0.14 * pbr.N.y) * mix(select(0.55, 0.78, indoors == 5), 1.0, min(open.x * 3.0, 1.0)) * left;
             open = vec3<f32>(1.0);
         } else {
             fill = sky_light(pbr.N) + window_light(p, pbr.N);

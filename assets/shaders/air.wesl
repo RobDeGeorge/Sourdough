@@ -118,6 +118,11 @@ fn in_tower(p: vec3<f32>) -> bool {
     let out = off.x * air.tower[0].z + off.y * air.tower[0].w;
     let aside = abs(off.y * air.tower[0].z - off.x * air.tower[0].w);
     let front = air.tower[2];
+    // The wall leans: `girth` in blender/station.py. The windows are cut deep into it,
+    // and low down its outer side is a wall of the oil room, up to that room's roof.
+    let wall = 3.70 - 0.0635 * (p.y - 7.10);
+    if p.y > 9.1 && far < (wall - 0.30) * (wall - 0.30) { return true; }
+    if out > 0.0 && out < front.x && far > (wall - 0.06) * (wall - 0.06) { return aside < front.z && p.y < front.w - 0.1 - 0.75 * aside; }
     if out > front.x { return out < front.y && aside < front.z && p.y < front.w; }
     return out > 0.0 && aside < 0.43 && p.y < up.w;
 }
