@@ -225,6 +225,10 @@
    ],
    "fly": [
     {
+     "seconds": 0.2,
+     "on": "Walk"
+    },
+    {
      "seconds": 4.2,
      "board": true,
      "on": "Ground"
@@ -255,6 +259,10 @@
     }
    ],
    "fly": [
+    {
+     "seconds": 0.2,
+     "on": "Walk"
+    },
     {
      "seconds": 4.2,
      "board": true,
@@ -325,6 +333,10 @@
     }
    ],
    "fly": [
+    {
+     "seconds": 0.2,
+     "on": "Walk"
+    },
     {
      "seconds": 4.2,
      "board": true,
