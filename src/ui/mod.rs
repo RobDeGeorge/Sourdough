@@ -25,11 +25,21 @@ impl Plugin for UiPlugin {
             report_hud
                 .run_if(in_state(AppState::Playing))
                 .run_if(on_timer(Duration::from_millis(100))),
-        );
+        )
+        .add_systems(PostUpdate, report_facing.run_if(in_state(AppState::Playing)));
         #[cfg(target_arch = "wasm32")]
         app.add_plugins(web::WebUiPlugin);
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(desktop::DesktopUiPlugin);
+    }
+}
+
+fn report_facing(camera: Single<&Transform, With<PlayerCamera>>, mut told: Local<Option<f32>>, mut ui: MessageWriter<ToUi>) {
+    let ahead = camera.forward();
+    let turn = ahead.z.atan2(ahead.x).to_degrees().rem_euclid(360.0);
+    if told.is_none_or(|t| (t - turn).abs() > 0.02) {
+        *told = Some(turn);
+        ui.write(ToUi::Facing { turn });
     }
 }
 

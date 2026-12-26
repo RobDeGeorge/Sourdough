@@ -5,7 +5,9 @@
   scripts/notes all                      settled ones too
   scripts/notes 7                        one note, with everything known about it
   scripts/notes reply 7 "words" --as NAME
-  scripts/notes done 7 "words" --as NAME   settled and live; the words say what changed
+  scripts/notes done 7 "words" --as NAME --owner-said-so
+        settled. Only the owner decides that, with the button in the game or by telling
+        you. When your work on a note is live, `reply` what changed and ask them to look.
 
 Each has a picture of what they saw: look at it. A view for `scripts/mt photo`
 can be made from its `pos`, `target` and `hour`.
@@ -49,6 +51,8 @@ def main():
         at = args.index("--as")
         who = args[at + 1] if at + 1 < len(args) else ""
         del args[at:at + 2]
+    said_so = "--owner-said-so" in args
+    args = [a for a in args if a != "--owner-said-so"]
     notes = read()
     if not args or args == ["all"]:
         some = [n for n in notes if args or not n["done"]]
@@ -62,6 +66,9 @@ def main():
         return show(hit[0], True) if hit else sys.exit(f"notes: there is no note {args[0]}")
     if len(args) != 3 or args[0] not in ("reply", "done") or not args[1].isdigit() or not args[2].strip():
         sys.exit(__doc__)
+    if args[0] == "done" and not said_so:
+        sys.exit("notes: only the owner settles a note. Say what changed with `reply`, and ask them to look; "
+                 "if they told you it is settled, add --owner-said-so")
     if not re.fullmatch(r"[a-z][a-z0-9-]{1,23}", who):
         sys.exit("notes: say who you are: --as codex")
     hit = [n for n in notes if n["id"] == int(args[1])]

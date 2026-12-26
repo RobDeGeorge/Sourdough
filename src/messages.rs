@@ -83,6 +83,9 @@ pub enum ToUi {
     Ready { area: String, name: String },
     /// Loading cannot continue.
     Failed { message: String },
+    /// Degrees clockwise from north, every frame that it changes: the compass
+    /// slides by it.
+    Facing { turn: f32 },
     /// Sent about ten times a second.
     Hud {
         mode: &'static str,
