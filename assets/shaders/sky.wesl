@@ -2,6 +2,7 @@
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{view, globals};
 import super::air::{air, sky_at, lamp_glow, fbm2, noise2};
+import super::cloud::{on_the_sheet, sharp_at, thickness, gaps, hides};
 
 // Matches `Sky` in src/world/sky.rs. Lengths are in world radii.
 struct Sky {
@@ -91,32 +92,19 @@ fn dust(dir: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(0.95, 0.90, 0.86) * (heaven.dust.w * thick * grain * (0.011 + 0.030 * towards + 0.030 * near) * past_the_world(p)) * through_air(dir.y);
 }
 
-// How thick the cloud is over a place on the sheet. Torn: big soft masses,
-// pulled about, with their edges eaten into small tufts.
-fn thickness(p: vec2<f32>, fine: f32) -> f32 {
-    let pull = vec2<f32>(noise2(p * 0.55 + 3.7), noise2(p * 0.55 + 41.3));
-    let q = p + pull * 0.75;
-    let mass = noise2(q * vec2<f32>(0.55, 0.8)) * 0.60 + noise2(q * vec2<f32>(1.3, 1.7) + 11.0) * 0.34;
-    let tufts = noise2(q * 3.3 + pull * 1.5 + 23.0) * 0.27 + (noise2(q * 7.1 + pull * 2.0 + 5.0) * 0.19 + noise2(q * 15.7 + 9.0) * 0.12) * fine;
-    return mass + tufts;
-}
-
 // A broken sheet of cloud overhead, running down to the horizon. Colour in
 // rgb, and how much sky it hides in a.
 fn clouds(dir: vec3<f32>) -> vec4<f32> {
-    // The sheet curves down with the world, so it never quite runs to a line.
-    let reach = 1.0 / (dir.y + 0.10);
-    let p = dir.xz * reach * 1.15 + vec2<f32>(globals.time * heaven.clouds.y, 0.0);
-    // Small tufts far off would only shimmer.
-    let fine = 1.0 - smoothstep(3.0, 7.5, reach);
-    let here = thickness(p, fine);
+    let p = on_the_sheet(dir, heaven.clouds);
+    let here = thickness(p, sharp_at(dir));
+    let body = hides(here, dir, heaven.clouds);
+    // Most of the sky is clear: do no more work there.
+    if body <= 0.0 { return vec4<f32>(0.0); }
     // The same, a step towards the light: is this an edge that catches it?
     let sun = air.sun.xyz;
     let across = sun.xz / max(length(sun.xz), 0.2);
     let ahead = thickness(p + across * 0.22, 0.0);
-    let gaps = mix(0.55, -0.25, heaven.clouds.x);
-    let body = smoothstep(gaps, gaps + 0.32, here);
-    let deep = smoothstep(gaps + 0.12, gaps + 0.70, here);
+    let deep = smoothstep(0.12, 0.70, here - gaps(heaven.clouds));
     let edge = clamp(0.5 + (here - ahead) * 1.3, 0.0, 1.0);
 
     // Sunset burns yellow by the sun, then orange, pink and violet with
@@ -144,7 +132,7 @@ fn clouds(dir: vec3<f32>) -> vec4<f32> {
     let colour = mix(grey, bright, clamp(lit, 0.0, 1.0));
     // Far off it melts into the haze.
     let melt = smoothstep(0.0, 0.10, dir.y);
-    return vec4<f32>(mix(sky_at(dir), colour, melt), body * mix(0.25, 0.88, melt));
+    return vec4<f32>(mix(sky_at(dir), colour, melt), body);
 }
 
 @fragment

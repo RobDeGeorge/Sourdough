@@ -136,6 +136,7 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/water.rs`, `ripples.rs` | the sea; a wave simulation around the player |
 | `src/world/tide.rs` | how high the sea stands, from the two moons. Ask `Tide::level`, not `water_level_y`, for where the water is now |
 | `src/world/moons.rs` | where the two moons are on any night, their phases and eclipses. `sky.wesl` draws them and the dust along their path |
+| `assets/shaders/cloud.wesl` | where the clouds are, for the sky and for the stars behind them. How much cloud: `clouds` in `Look` |
 | `src/world/smoke.rs`, `fire.rs`, `wind.rs` | smoke, sparks, spray, flames, and the wind that moves them |
 | `src/world/day.rs` | the clock: what every hour looks like, sun, moons, when lamps burn |
 | `src/world/grass.rs`, `herbs.rs` | turf, tussocks of marram, mallow, chickweed and straw, grown on the ground when an area is built |

@@ -86,11 +86,34 @@ impl Material for SkyMaterial {
     }
 }
 
+/// Matches `Star` in assets/shaders/star.wesl.
+#[derive(Clone, Copy, Debug, ShaderType)]
+struct Star {
+    color: Vec4,
+    clouds: Vec4,
+}
+
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+struct StarMaterial {
+    #[uniform(0)]
+    star: Star,
+}
+
+impl Material for StarMaterial {
+    fn fragment_shader() -> ShaderRef {
+        "shaders/star.wesl".into()
+    }
+
+    fn alpha_mode(&self) -> AlphaMode {
+        AlphaMode::Add
+    }
+}
+
 pub struct SkyPlugin;
 
 impl Plugin for SkyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<SkyMaterial>::default())
+        app.add_plugins((MaterialPlugin::<SkyMaterial>::default(), MaterialPlugin::<StarMaterial>::default()))
             .add_systems(OnEnter(AppState::Building), setup_sky)
             .add_systems(PostUpdate, follow_camera.before(TransformSystems::Propagate))
             .add_systems(Update, turn_heavens.run_if(resource_exists::<Now>));
@@ -101,16 +124,17 @@ fn setup_sky(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut materials: ResMut<Assets<StarMaterial>>,
     mut domes: ResMut<Assets<SkyMaterial>>,
     area: Res<CurrentArea>,
 ) {
     // 1. Realistic twilight atmospheric sky dome (warm sunset amber-apricot over open sea -> dusk violet -> midnight blue)
+    let clouds = Vec4::new(area.def.look.clouds, 0.0025, 0.0, 0.0);
     let (luma, vesper) = moons::at(0.0);
     let relief = |name: &str| asset_server.load_builder().with_settings(|s: &mut ImageLoaderSettings| s.is_srgb = false).load(format!("textures/{name}_normal.png"));
     let dome = domes.add(SkyMaterial {
         sky: Sky {
-            clouds: Vec4::new(area.def.look.clouds, 0.0025, 0.0, 0.0),
+            clouds,
             luma: luma.at.extend(luma.body),
             vesper: vesper.at.extend(vesper.body),
             dust: Vec4::Y.with_w(0.0),
@@ -168,13 +192,7 @@ fn setup_sky(
         NotShadowCaster,
         NoFrustumCulling,
         Mesh3d(meshes.add(stars.unwrap())),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            fog_enabled: false,
-            base_color: Color::BLACK,
-            alpha_mode: AlphaMode::Add,
-            unlit: true,
-            ..default()
-        })),
+        MeshMaterial3d(materials.add(StarMaterial { star: Star { color: Vec4::ZERO, clouds } })),
         Transform::default(),
     ));
 }
@@ -183,8 +201,8 @@ fn setup_sky(
 fn turn_heavens(
     now: Res<Now>,
     fresh: Query<(), Added<Stars>>,
-    mut stars: Query<(&mut Transform, &mut Visibility, &MeshMaterial3d<StandardMaterial>), With<Stars>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut stars: Query<(&mut Transform, &mut Visibility, &MeshMaterial3d<StarMaterial>), With<Stars>>,
+    mut materials: ResMut<Assets<StarMaterial>>,
 ) {
     if !now.is_changed() && fresh.is_empty() {
         return;
@@ -195,7 +213,7 @@ fn turn_heavens(
         seen.set_if_neq(shown(now.stars > 0.01));
         if let Some(mut m) = materials.get_mut(&look.0) {
             let k = now.stars * now.stars;
-            m.base_color = Color::linear_rgb(6.0 * k, 6.3 * k, 7.2 * k);
+            m.star.color = Vec4::new(6.0 * k, 6.3 * k, 7.2 * k, 0.0);
         }
     }
 }
