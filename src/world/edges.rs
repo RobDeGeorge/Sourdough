@@ -30,7 +30,7 @@ use crate::state::AppState;
 /// metre, so this makes twelve centimetres.
 const PIECES: usize = 4;
 /// Borders further than this from where the player starts are left as they came:
-/// the ground is drawn whole, and once more for shadows, wherever you look.
+/// nobody walks there.
 const NEAR: f32 = 46.0;
 /// Borders of paths and rock are cut as fine as those of turf only this near.
 const CLOSE: f32 = 26.0;
@@ -47,7 +47,24 @@ pub struct Shaped {
     pub lips: Vec<(Vec3, Vec3)>,
     /// The triangles from here on are the faces under the lips.
     pub faces_from: usize,
+    /// All of it in one, for whatever grows on it. What is drawn is in squares.
+    pub whole: Handle<Mesh>,
 }
+
+/// A square of the ground: drawn, and put in shadow, only when it is in view.
+#[derive(Component)]
+struct Square;
+
+/// Round where the player starts, this many squares each way, this wide. All
+/// that lies outside them is one more piece.
+const SQUARES: i32 = 3;
+const SQUARE: f32 = 16.0;
+/// Squares reach this far into each other, so that a finely cut one and a plain
+/// one leave no crack between them.
+const OVERLAP: f32 = 0.5;
+/// Squares whose middle is further off than this are drawn as the land tool
+/// made them, but for the step at the edge of the turf.
+const FINE: f32 = 27.0;
 
 pub struct EdgesPlugin;
 
@@ -60,29 +77,45 @@ impl Plugin for EdgesPlugin {
 
 fn shape(
     mut commands: Commands,
-    parts: Query<(Entity, &ChildOf, &Mesh3d), (Added<MeshMaterial3d<Painted>>, Without<Shaped>)>,
+    parts: Query<(Entity, &ChildOf, &Mesh3d, &MeshMaterial3d<Painted>, &Transform), (Added<MeshMaterial3d<Painted>>, Without<Shaped>, Without<Square>)>,
     names: Query<&Name>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut painted: ResMut<Assets<Painted>>,
     area: Res<CurrentArea>,
 ) {
-    let ground = parts.iter().find(|(_, of, _)| names.get(of.get()).is_ok_and(|n| n.as_str() == "Ground"));
-    let Some((part, _, mesh)) = ground else { return };
+    let ground = parts.iter().find(|(_, of, ..)| names.get(of.get()).is_ok_and(|n| n.as_str() == "Ground"));
+    let Some((part, node, mesh, paint, place)) = ground else { return };
     let began = bevy::platform::time::Instant::now();
     let Some(land) = meshes.get(&mesh.0).and_then(Land::read) else {
         warn!("the ground has no paint to find edges in");
-        commands.entity(part).insert(Shaped { lips: default(), faces_from: usize::MAX });
+        commands.entity(part).insert(Shaped { lips: default(), faces_from: usize::MAX, whole: mesh.0.clone() });
         return;
     };
     let before = land.points.len();
     let sea = area.def.water_level_y.unwrap_or(-1000.0);
-    let shaped = land.shaped(sea, area.layout.spawns.get(FIRST_SPAWN).map_or(Vec2::ZERO, |s| Vec3::from(s.pos).xz()));
+    let middle = area.layout.spawns.get(FIRST_SPAWN).map_or(Vec2::ZERO, |s| Vec3::from(s.pos).xz());
+    let plain = land.clone().shaped(sea, middle, false);
+    let shaped = land.shaped(sea, middle, true);
     let stones = shaped.stones();
     let (points, faces_from) = (shaped.points.len(), shaped.faces_from);
     let lips = shaped.lips.clone();
     let edge = lips.len();
-    let fine = meshes.add(shaped.mesh());
-    commands.entity(part).insert((Mesh3d(fine), Shaped { lips, faces_from }));
+    let mut many = 0;
+    let mut show = |shape: &Shape, inside: bool, seen: Option<VisibilityRange>| {
+        for square in shape.squares(middle, inside) {
+            many += 1;
+            let mut piece = commands.spawn((InArea, Square, ChildOf(node.parent()), Mesh3d(meshes.add(square)), paint.clone(), *place));
+            if let Some(seen) = &seen {
+                piece.insert(seen.clone());
+            }
+        }
+    };
+    let seen = |from, to| Some(VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(from, to) });
+    show(&shaped, false, None);
+    show(&shaped, true, seen(0.0, FINE));
+    show(&plain, true, seen(FINE, 10_000.0));
+    let whole = meshes.add(shaped.mesh());
+    commands.entity(part).remove::<Mesh3d>().insert(Shaped { lips, faces_from, whole });
 
     let material = painted.add(Painted {
         base: StandardMaterial { fog_enabled: false, ..default() },
@@ -100,7 +133,7 @@ fn shape(
             VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, 17.0) },
         ));
     }
-    info!("edges: ground {before} points, now {points}; {pebbled} in loose stones, {} pieces of lip; {} ms", edge, began.elapsed().as_millis());
+    info!("edges: ground {before} points, now {points} in {many} squares; {pebbled} in loose stones, {} pieces of lip; {} ms", edge, began.elapsed().as_millis());
 }
 
 fn hash2(p: Vec2) -> f32 {
@@ -229,6 +262,7 @@ fn measure(points: &mut [Point], tris: &[[u32; 3]]) {
     }
 }
 
+#[derive(Clone)]
 struct Land {
     points: Vec<Point>,
     tris: Vec<[u32; 3]>,
@@ -334,10 +368,12 @@ impl Land {
         }
     }
 
-    fn shaped(mut self, sea: f32, middle: Vec2) -> Shape {
+    fn shaped(mut self, sea: f32, middle: Vec2, fine: bool) -> Shape {
         measure(&mut self.points, &self.tris);
-        self.cut_finer(sea, middle);
-        measure(&mut self.points, &self.tris);
+        if fine {
+            self.cut_finer(sea, middle);
+            measure(&mut self.points, &self.tris);
+        }
         let Self { mut points, tris } = self;
 
         // Part the turf from the rest, exactly along its border.
@@ -585,10 +621,48 @@ impl Shape {
         heaps
     }
 
+    /// The ground in squares, each with its own points; or what is outside them.
+    fn squares(&self, middle: Vec2, inside: bool) -> Vec<Mesh> {
+        let mut squares: HashMap<(i32, i32), (Shape, HashMap<u32, u32>)> = default();
+        for t in &self.tris {
+            let heart = t.iter().map(|i| self.points[*i as usize].at.xz()).sum::<Vec2>() / 3.0 - middle;
+            let (from, to) = ((heart - OVERLAP) / SQUARE, (heart + OVERLAP) / SQUARE);
+            let mut keys = Vec::new();
+            for x in from.x.floor() as i32..=to.x.floor() as i32 {
+                for z in from.y.floor() as i32..=to.y.floor() as i32 {
+                    let within = (-SQUARES..SQUARES).contains(&x) && (-SQUARES..SQUARES).contains(&z);
+                    let key = if inside { (x, z) } else { (0, 0) };
+                    if within == inside && !keys.contains(&key) {
+                        keys.push(key);
+                    }
+                }
+            }
+            for key in keys {
+                let (square, known) = squares.entry(key).or_default();
+                let tri = t.map(|i| {
+                    *known.entry(i).or_insert_with(|| {
+                        square.points.push(self.points[i as usize]);
+                        square.points.len() as u32 - 1
+                    })
+                });
+                square.tris.push(tri);
+            }
+        }
+        squares
+            .into_values()
+            .map(|(square, _)| {
+                let mut mesh = square.mesh();
+                mesh.asset_usage = RenderAssetUsages::RENDER_WORLD;
+                mesh
+            })
+            .collect()
+    }
+
+    /// In one piece, for the plants to be sown on. It is never drawn.
     fn mesh(self) -> Mesh {
         let of = |get: fn(&Point) -> [f32; 2]| self.points.iter().map(get).collect::<Vec<_>>();
         let paint: Vec<[f32; 4]> = self.points.iter().map(|p| p.paint.to_array()).collect();
-        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::MAIN_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, of(|p| [p.turf, p.path]))
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, of(|p| [p.rock, p.earth]))
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.points.iter().map(|p| p.at.to_array()).collect::<Vec<_>>())
@@ -673,7 +747,7 @@ mod tests {
     fn edges_have_height_and_no_gaps() {
         let coarse = slope();
         let area: f32 = 20.0 * 20.0;
-        let shape = coarse.shaped(-100.0, Vec2::splat(10.0));
+        let shape = coarse.shaped(-100.0, Vec2::splat(10.0), true);
         assert!(shape.lips.len() > 100, "{} lips", shape.lips.len());
         assert!(shape.points.iter().all(|p| p.at.is_finite() && (p.up.length() - 1.0).abs() < 0.01));
         // Every side of a triangle has a neighbour, but for the outside of the
