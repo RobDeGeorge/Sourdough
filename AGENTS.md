@@ -72,7 +72,8 @@ Do these in order, before you change anything.
 
 1. Look at pictures of what you changed, beside the photograph it is meant to
    resemble. If it does not look better than before, it is not finished.
-2. Commit. Then check, which takes about ten minutes, in the background:
+2. Commit. Then check, which takes about ten minutes, or about three if only `web/`
+   has changed (it sees that for itself), in the background:
    `mkdir -p target/night; scripts/mt check > target/night/check.log 2>&1 &`
    Change nothing in your folder until it ends. If another agent is testing it
    waits its turn first. The last line of the log must be `ALL CHECKS PASSED`.

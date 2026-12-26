@@ -35,7 +35,8 @@ scripts/mt <command>
   run       play the desktop version
   web       build the browser version into dist/
   webtest   start that build in a real browser, press keys, take pictures
-  check     all of the above except run: do this before deploying
+  check     all of the above except run: do this before deploying. If only web/ has
+            changed since what is live, just web and webtest; check full does it all
   preview   offer this build to whoever is in the game: scripts/mt preview "what is new"
             (scripts/mt preview off takes it back)
   deploy    put this checkout's committed, checked work live on the Cave
@@ -145,17 +146,32 @@ big_build() {
   quiet "${own[@]}" bash -c 'echo 800 >/proc/self/oom_score_adj; exec "$@"' build "$@"
 }
 
+# Whether these are as in what is live, counting what is not committed yet.
+as_live() { [ "$(git -C "$LIVE" rev-parse HEAD)" = "$(git rev-parse main)" ] && git diff --quiet main -- "$@" && [ -z "$(git status --porcelain -- "$@")" ]; }
+# Only the page round the game has changed: its menus, console, compass, sounds.
+only_page() { as_live src assets Cargo.toml Cargo.lock tests ':!tests/web.mjs'; }
+
 t_web() {
+  if [ -f "$LIVE/dist/mindtide_bg.wasm" ] && as_live src Cargo.toml Cargo.lock; then
+    echo "the game itself is as it is live: only the page is made anew"
+    rm -rf dist.new; mkdir dist.new
+    cp -a "$LIVE"/dist/mindtide.js* "$LIVE"/dist/mindtide_bg.wasm* dist.new/
+  else
+    build_game
+  fi
+  cp web/*.js web/index.html dist.new/
+  squeeze dist.new
+  rm -rf dist; mv dist.new dist
+  ls -lh dist
+}
+
+build_game() {
   # Every browser of the last few years can do four sums at once (SIMD).
   CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-C target-feature=+simd128" \
     big_build cargo build --profile web --target wasm32-unknown-unknown
   rm -rf dist.new; mkdir dist.new
   bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-name mindtide --out-dir dist.new \
     target/wasm32-unknown-unknown/web/mindtide.wasm
-  cp web/index.html web/sound.js web/console.js web/notes.js web/place.js web/talk.js web/terminal.js dist.new/
-  squeeze dist.new
-  rm -rf dist; mv dist.new dist
-  ls -lh dist
 }
 
 t_webtest() {
@@ -176,11 +192,16 @@ t_webtest() {
 t_check() {
   # Blender on the same graphics card has cost a walk its device, and slowed
   # others until they ran out of time: nothing heavy beside any of it.
-  if [ -z "${MT_QUIET:-}" ]; then quiet "$PWD/scripts/mt" check; return; fi
+  if [ -z "${MT_QUIET:-}" ]; then quiet "$PWD/scripts/mt" check "$@"; return; fi
   local before=""
   [ -n "$(git status --porcelain)" ] || before=$(vouched)
   rm -f target/checked
-  t_test; t_walk; t_web; t_webtest
+  if [ "${1:-}" != full ] && only_page; then
+    echo "only the page has changed since what is live: the browser test is enough"
+    t_web; t_webtest
+  else
+    t_test; t_walk; t_web; t_webtest
+  fi
   if [ -n "$before" ] && [ -z "$(git status --porcelain)" ] && [ "$before" = "$(vouched)" ]; then
     echo "$before" >target/checked
     echo "ALL CHECKS PASSED"
