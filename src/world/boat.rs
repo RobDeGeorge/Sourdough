@@ -503,14 +503,16 @@ fn ride(
     sea: Sea,
     space: SpatialQuery,
     aboard: Res<Aboard>,
-    player: Single<&mut Motion>,
+    player: Single<(&mut Motion, &MoveMode)>,
     mut boats: Query<(Entity, &mut Boat, &mut Transform)>,
 ) {
-    let mut player = player.into_inner();
+    let (mut player, mode) = player.into_inner();
     let (t, dt) = (time.elapsed_secs(), time.delta_secs());
     for (entity, mut boat, mut at) in &mut boats {
         let boat = &mut *boat;
-        let mine = aboard.0 == Some(entity);
+        // Whoever has just been sent elsewhere is not carried back to the seat,
+        // though `climb` may not have noticed yet that they are gone.
+        let mine = aboard.0 == Some(entity) && *mode == MoveMode::Row;
         let way = turned(boat.heading);
         let rest = sea.level().unwrap_or(0.0);
         let level = |local: Vec3| sea.surface(boat.place + way * local).unwrap_or(0.0) - rest;
