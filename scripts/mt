@@ -158,7 +158,11 @@ t_photo() {
   room 3500 # the game itself takes 2.5 GB
   rm -rf "$out"; mkdir -p "$out"
   MINDTIDE_AREA=$1 MINDTIDE_PHOTOS=tests/views/$1${2:+_$2}.json MINDTIDE_SHOTS=$out RUST_LOG=${RUST_LOG:-warn} \
-    timeout 200 xvfb-run -a -s '-screen 0 1280x720x24' cargo run -q --features autotest
+    timeout 200 xvfb-run -a -s '-screen 0 1280x720x24' cargo run -q --features autotest 2>&1 | tee target/photo.log
+  # The game goes on without what it cannot draw, and ends as if all were well.
+  if grep -qi 'failed to process\|failed to build.*shader\|panicked at' target/photo.log; then
+    echo "FAIL  not everything could be drawn, so these pictures say nothing: target/photo.log"; return 1
+  fi
   magick montage "$out"/*.png -tile 2x -geometry 960x540+4+4 "$out/sheet.jpg"
   echo "$PWD/$out/sheet.jpg"
   # Beside the last pictures of the same views, so that nothing vanishes unnoticed.
@@ -737,6 +741,8 @@ t_deploy() {
   local who="" said="" commit="" d tried yes="" b sha
   while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; --owner-said-so) said=1 ;; --owner-ok) yes=${2:-}; shift ;; *) commit=$1 ;; esac; shift; done
   if [ -z "$commit" ]; then [ -z "$(git status --porcelain)" ] || { echo "commit your work first, or name the commit to put live"; exit 1; }; fi
+  # Called by the live copy's own path it stands in the live folder, where there is nothing to put live.
+  if [ "$PWD" = "$LIVE" ] && [ -n "$commit$who" ]; then echo "nothing went live: this is the live folder. Use scripts/mt deploy in your own"; exit 1; fi
   commit=$(git rev-parse --verify "${commit:-HEAD}^{commit}")
   if [ "$PWD" != "$LIVE" ]; then
     named "$who"
@@ -759,9 +765,9 @@ t_deploy() {
       if [ -z "$said" ] && grep '^TOO SLOW' "$d/speed.txt"; then echo "leave the dear branch out, or ask the owner, then --owner-said-so"; exit 1; fi
     elif [ "$(cat "$d/kind")" = full ] && [ -z "$said" ]; then
       if grep '^TOO SLOW' "$d/speed.txt"; then echo "make it faster or leave the dear part out; or ask the owner, then --owner-said-so"; exit 1; fi
-      # The last word of somebody other than whoever puts it live.
-      if [ "$(awk -v me="$who" '$1 != me {v=$2} END {print v}' "$d/reviews" 2>/dev/null)" != ok ]; then
-        echo "nobody else has looked at it and said ok: scripts/mt review"; cat "$d/reviews" 2>/dev/null || true; exit 1
+      # The last word of somebody other than whoever puts it live; given to the branch before the check, or to the check.
+      if [ "$(cat "$REVIEWS/$commit" "$d/reviews" 2>/dev/null | awk -v me="$who" '$1 != me {v=$2} END {print v}')" != ok ]; then
+        echo "nobody else has looked at it and said ok: scripts/mt review"; cat "$REVIEWS/$commit" "$d/reviews" 2>/dev/null || true; exit 1
       fi
     fi
     git -C "$LIVE" merge --ff-only "$commit"

@@ -1177,6 +1177,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             open = vec3<f32>(1.0);
         } else {
             fill = sky_light(pbr.N) + window_light(p, pbr.N);
+            // Sunlit sand and stone throw light sideways, on whatever stands upright.
+            fill += air.ground.rgb * air.ground.w * 0.9 * (1.0 - pbr.N.y * pbr.N.y);
         }
         if surface.kind.x == 2.0 || surface.kind.x == 3.0 {
             // Light comes through leaves from behind.
