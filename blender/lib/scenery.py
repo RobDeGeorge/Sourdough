@@ -111,7 +111,7 @@ def crag(name, rng):
     top = high * (0.62 + 0.38 * noise3(s.x / 0.9, s.y / 1.4, s.x * 0, seed)) - 0.30 * (np.abs(s.x) / long) ** 2 * high
     rock = -melt(-rock, -(s.z - top), 0.05)
     rock = rock + s.noise(0.55, seed + 1) * 0.045 + s.noise(0.21, seed + 2) * 0.022 + s.noise(0.10, seed + 3) * 0.009
-    me = s.mesh(name, rock, lambda p, n: np.full((len(p), 3), 0.5), "Rock", faces=3800)
+    me = s.mesh(name, rock, lambda p, n: np.full((len(p), 3), 0.5), "Rock", faces=1900)
     return _skyward(me, -0.6, high)
 
 
