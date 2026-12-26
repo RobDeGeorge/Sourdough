@@ -117,6 +117,9 @@ const PANEL: f32 = 0.50;
 /// a plainer copy of herself: `Ship_Inside` and `Ship_Plain_..` in petrel.py.
 const SMALL_THINGS: f32 = 13.0;
 const PLAINER: f32 = 35.0;
+/// What is drawn stays so for this much longer, or parts would flicker in the
+/// eye that follows her: at full speed it hangs back about 13 m.
+const SLACK: f32 = 1.5;
 
 /// Drawn from this near to this far. Not the engine's `VisibilityRange`: that
 /// needs shaders of its own, and they are waited for.
@@ -820,11 +823,15 @@ fn light_panel(now: Option<Res<Now>>, mut lit: Query<(Ref<Dusk>, &mut Visibility
 }
 
 /// Her small things from near by, a plainer ship from afar.
-fn plainer(camera: Single<&GlobalTransform, With<PlayerCamera>>, ships: Query<&GlobalTransform, With<Ship>>, mut parts: Query<(&Seen, &mut Visibility)>) {
+fn plainer(camera: Single<&GlobalTransform, With<PlayerCamera>>, ships: Query<&GlobalTransform, With<Ship>>, mut parts: Query<(&Seen, &mut Visibility)>, mut beyond: Local<[bool; 2]>) {
     let Some(ship) = ships.iter().next() else { return };
     let far = camera.translation().distance(ship.translation());
+    for (k, limit) in [SMALL_THINGS, PLAINER].into_iter().enumerate() {
+        beyond[k] = far >= if beyond[k] { limit } else { limit + SLACK };
+    }
+    let past = |limit: f32| if limit == SMALL_THINGS { beyond[0] } else if limit == PLAINER { beyond[1] } else { limit <= 0.0 };
     for (seen, mut shown) in &mut parts {
-        shown.set_if_neq(if (seen.0..seen.1).contains(&far) { Visibility::Inherited } else { Visibility::Hidden });
+        shown.set_if_neq(if past(seen.0) && !past(seen.1) { Visibility::Inherited } else { Visibility::Hidden });
     }
 }
 
