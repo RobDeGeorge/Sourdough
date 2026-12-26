@@ -4,7 +4,7 @@
 //! morning. When the moons stand together or opposite they pull as one, and the
 //! tides are big; when they are a quarter of the sky apart the tides are small.
 //!
-//! The land, and where shingle and moss lie on it, belongs to the middle level
+//! The land, and where moss lies on it, belongs to the middle level
 //! (`water_level_y`). Whatever asks where the water is now asks `Tide`.
 
 use bevy::prelude::*;

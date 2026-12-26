@@ -160,6 +160,7 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/smoke.rs`, `fire.rs`, `wind.rs` | smoke, sparks, spray, flames, and the wind that moves them |
 | `src/world/day.rs` | the clock: what every hour looks like, sun, moons, when lamps burn |
 | `src/world/grass.rs`, `herbs.rs` | turf, tussocks of marram, mallow, chickweed and straw, grown on the ground when an area is built |
+| `src/world/edges.rs` | the shape of the ground where sand, turf, path and rock meet, and the loose stones there; tells the shader where the borders run |
 | `src/world/merge.rs` | small fixed things drawn as one |
 | `src/world/lights.rs` | moon, camp fire, beacon; lamps that stay put are lit in `painted.wesl` |
 | `src/world/loose.rs` | things to push, carry, throw and float |
