@@ -10,12 +10,14 @@ let page; for (let i = 0; i < 60 && !page; i++) { await sleep(250); page = await
 const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r) => { ws.onopen = r; });
 let id = 0, said; const w = {};
 ws.onmessage = ({ data }) => { const m = JSON.parse(data); if (m.id) return w[m.id]?.(m.result);
-  if (m.method === 'Runtime.consoleAPICalled') { const t = m.params.args.map((a) => a.value ?? a.description ?? '').join(' '); const f = t.match(/SURVEY[^%]*%.*?over 33 ms;[^%]*%[^\n]*|SURVEY[^\n]*/); if (f) said = f[0]; else if (/panicked/.test(t)) said = t.slice(0, 600); } };
+  if (m.method === 'Runtime.consoleAPICalled') { const t = m.params.args.map((a) => a.value ?? a.description ?? '').join(' '); const f = t.match(/SURVEY[^\n]*/); if (f) said = f[0]; else if (/panicked/.test(t)) said = t.slice(0, 600); } };
 const send = (method, params = {}) => new Promise((r) => { w[++id] = r; ws.send(JSON.stringify({ id, method, params })); });
 await send('Runtime.enable'); await send('Page.enable');
 if (process.env.SLOW) await send('Emulation.setCPUThrottlingRate', { rate: +process.env.SLOW });
 // Full sharpness, held: the page would otherwise draw less when frames run late.
 await send('Page.navigate', { url: `${base}?area=${area}&sharp=1&survey=${speed}&high=${high}` });
 for (let i = 0; i < 480 && !said; i++) await sleep(250);
-console.log('browser ', said ?? 'no answer in two minutes');
+// What the page gave up by itself, if anything: both versions must draw the same.
+const pace = await send('Runtime.evaluate', { expression: 'JSON.stringify(window.mindtidePace)' });
+console.log('browser ', (said ?? 'no answer in two minutes').replace(/ color: red.*/, ''), pace?.result?.value ?? '');
 b.kill(); await sleep(400); rmSync(profile, { recursive: true, force: true }); process.exit(said ? 0 : 1);

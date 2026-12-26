@@ -3,7 +3,10 @@
 //! long frames took and how often the land was not ready in time. `high` is
 //! metres above the ground or the sea. It is over after a round, or a minute.
 
+use std::sync::Mutex;
+
 use avian3d::prelude::*;
+use bevy::platform::time::Instant;
 use bevy::prelude::*;
 
 use super::origin::Origin;
@@ -29,6 +32,8 @@ struct Survey {
     frames: Vec<f32>,
     behind: f32,
     ground: f32,
+    /// Where it stood still for a moment.
+    stops: Vec<String>,
     over: bool,
 }
 
@@ -49,8 +54,29 @@ fn asked(name: &str) -> Option<f32> {
 impl Plugin for SurveyPlugin {
     fn build(&self, app: &mut App) {
         let Some(speed) = asked("survey").filter(|s| (1.0..=500.0).contains(s)) else { return };
-        app.insert_resource(Survey { speed, high: asked("high").unwrap_or(90.0).clamp(2.0, CEILING), leg: 0, waited: 0.0, frames: vec![], behind: 0.0, ground: 0.0, over: false })
+        app.insert_resource(Survey { speed, high: asked("high").unwrap_or(90.0).clamp(2.0, CEILING), leg: 0, waited: 0.0, frames: vec![], behind: 0.0, ground: 0.0, stops: vec![], over: false })
             .add_systems(PreUpdate, steer.after(IntentSystems).run_if(in_state(AppState::Playing)));
+    }
+}
+
+/// The longest that each part of the work took in one frame, and in all.
+static LONGEST: Mutex<Vec<(&'static str, f32, f32)>> = Mutex::new(vec![]);
+
+/// Times what follows, until it is dropped. Costs next to nothing.
+pub struct Watch(&'static str, Instant);
+
+pub fn watch(what: &'static str) -> Watch {
+    Watch(what, Instant::now())
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        let took = self.1.elapsed().as_secs_f32() * 1000.0;
+        let Ok(mut all) = LONGEST.lock() else { return };
+        match all.iter_mut().find(|l| l.0 == self.0) {
+            Some(l) => (l.1, l.2) = (l.1.max(took), l.2 + took),
+            None => all.push((self.0, took, took)),
+        }
     }
 }
 
@@ -98,6 +124,14 @@ fn steer(
         intent.travel = Vec3::ZERO;
         return;
     }
+    if flight.frames.is_empty() && let Ok(mut all) = LONGEST.lock() {
+        // What was done while everything came does not count.
+        all.clear();
+    }
+    let passed: f32 = flight.frames.iter().sum();
+    if dt > 0.2 {
+        flight.stops.push(format!("{:.0} ms after {:.1} s at {:.0} {:.0}", dt * 1000.0, passed / 1000.0, motion.pos.x, motion.pos.z));
+    }
     flight.frames.push(dt * 1000.0);
     if behind.0 {
         flight.behind += dt;
@@ -117,9 +151,10 @@ fn report(flight: &mut Survey) {
     let total: f32 = frames.iter().sum();
     let at = |share: f32| frames[((frames.len() - 1) as f32 * share) as usize];
     let late = frames.iter().filter(|f| **f > 33.4).count();
+    let parts: Vec<String> = LONGEST.lock().map(|all| all.iter().map(|(what, most, sum)| format!("{what} {most:.1} ({:.2} a frame)", sum / frames.len() as f32)).collect()).unwrap_or_default();
     // An error only so that it is heard wherever the game runs.
     error!(
-        "SURVEY {} m/s at {} m: mean {:.1} ms, half under {:.1}, 99 in 100 under {:.1}, worst {:.1}; {late} of {} frames over 33 ms; land behind {:.0}% of {:.0} s",
-        flight.speed, flight.high, total / frames.len() as f32, at(0.5), at(0.99), at(1.0), frames.len(), flight.behind * 100_000.0 / total, total / 1000.0,
+        "SURVEY {} m/s at {} m: mean {:.1} ms, half under {:.1}, 99 in 100 under {:.1}, worst {:.1}; {late} of {} frames over 33 ms; land behind {:.0}% of {:.0} s; longest ms: {}; stops: {}",
+        flight.speed, flight.high, total / frames.len() as f32, at(0.5), at(0.99), at(1.0), frames.len(), flight.behind * 100_000.0 / total, total / 1000.0, parts.join(", "), if flight.stops.is_empty() { "none".into() } else { flight.stops.join(", ") },
     );
 }

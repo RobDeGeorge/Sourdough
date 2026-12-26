@@ -250,6 +250,7 @@ fn stand(
     mut meshes: ResMut<Assets<Mesh>>,
     mut behind: ResMut<Behind>,
 ) {
+    let _watch = super::survey::watch("stand");
     let Some(plan) = plans.get(&land.plan) else { return };
     let growing = &mut *growing;
     if growing.models.is_empty() {
@@ -335,6 +336,7 @@ fn stand(
 
 /// The near ones: how finely each is drawn, and whether it is solid.
 fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentArea>, player: Query<&Motion>, mut shifts: MessageReader<super::origin::Shifted>, mut turn: Local<usize>) {
+    let _watch = super::survey::watch("step");
     let off: Vec3 = shifts.read().map(|s| s.0).sum();
     let at = eye(&area, &player);
     let Growing { models, lots, .. } = &mut *growing;

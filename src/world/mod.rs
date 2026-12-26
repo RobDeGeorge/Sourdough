@@ -19,6 +19,8 @@ mod hearing;
 mod indoors;
 mod lights;
 pub mod loose;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod offscreen;
 mod orders;
 pub mod origin;
 mod merge;

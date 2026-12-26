@@ -326,6 +326,7 @@ fn move_along(mut land: ResMut<Land>, mut shifts: MessageReader<super::origin::S
 
 /// Which squares to draw from here, and which tiles that needs.
 fn choose(origin: Res<Origin>, mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, assets: Res<AssetServer>) {
+    let _watch = super::survey::watch("choose");
     let Some(plan) = plans.get(&land.plan) else { return };
     let at = eye(&area, &player);
     // Tiles arrive between moves, so look again now and then all the same.
@@ -384,6 +385,7 @@ fn draw(
     mut meshes: ResMut<Assets<Mesh>>,
     mut seen: Query<&mut Visibility>,
 ) {
+    let _watch = super::survey::watch("draw");
     let (Some(plan), Some(sea)) = (plans.get(&land.plan), sea) else { return };
     let began = bevy::platform::time::Instant::now();
     let missing: Vec<Square> = land.wanted.iter().copied().filter(|s| !land.drawn.contains_key(s)).collect();
@@ -432,6 +434,7 @@ fn draw(
 
 /// Solid ground, only round the player.
 fn set_down(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut under: ResMut<Underfoot>) {
+    let _watch = super::survey::watch("set_down");
     let Some(plan) = plans.get(&land.plan) else { return };
     let at = eye(&area, &player);
     let here = Square::holding(at, SMALLEST, *origin);
@@ -479,6 +482,7 @@ pub(super) fn fall_behind(origin: Res<Origin>, land: Res<Land>, area: Res<Curren
 
 /// Grass, nearest first, a few milliseconds of it each frame.
 fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut meshes: ResMut<Assets<Mesh>>) {
+    let _watch = super::survey::watch("plant");
     let Some(plan) = plans.get(&land.plan) else { return };
     let at = eye(&area, &player);
     // From high up there is none to see.
