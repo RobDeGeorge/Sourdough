@@ -98,6 +98,8 @@ scripts/mt <command>
             scripts/mt review <commit or branch> ok|no "what you saw" --as <your-name>
   preview   offer this build to whoever is in the game: scripts/mt preview "what is new"
             (scripts/mt preview off takes it back)
+  lend      build the browser version of your last commit and put it where rhea and zion find it:
+            scripts/mt lend <name>
   deploy    put checked, reviewed work live on the Cave: scripts/mt deploy [commit] --as <your-name>
             (--owner-said-so: the owner wants it though it is slow or nobody reviewed it)
   workspace make a working copy of your own: scripts/mt workspace <your-name>
@@ -719,6 +721,25 @@ P
   echo "on offer in the game: $words"
 }
 
+# A browser build for another computer to look at and measure, which then need not build it.
+LENDING=/home/kora/Dropbox/Oasis/_MindtideJobs/dist
+t_lend() {
+  [[ "${1:-}" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || { echo "scripts/mt lend <name> (a-z 0-9 . -): the build of this folder's last commit"; exit 1; }
+  local to="$LENDING/$1" new="$WORK/.tmp/lend-$1.$$" commit
+  [ -z "$(git status --porcelain -- src assets web Cargo.toml Cargo.lock)" ] || { echo "commit your work first"; exit 1; }
+  commit=$(git rev-parse HEAD)
+  t_web
+  [ "$(git rev-parse HEAD)" = "$commit" ] && [ -z "$(git status --porcelain -- src assets web Cargo.toml Cargo.lock)" ] || { echo "FAIL  the folder changed meanwhile: once more"; exit 1; }
+  mkdir -p "$LENDING"; rm -rf "$new"; cp -a --reflink=auto dist "$new"
+  { git log -1 --format='%H %s' "$commit"; echo "from $PWD, branch $(git branch --show-current), built $(date '+%F %T')"
+    echo "only dist/: the shaders and scenes in assets/ must be of the same commit"; } >"$new/what.txt"
+  # Whole or not at all, as far as this computer goes; Dropbox brings the files one by one.
+  rm -rf "$to.old"; [ ! -d "$to" ] || mv "$to" "$to.old"
+  cp -a "$new" "$to.new"; mv "$to.new" "$to"; rm -rf "$to.old" "$new"
+  (cd "$to" && find . -type f ! -name sums.txt -print0 | sort -z | xargs -0 sha256sum >sums.txt)
+  echo "lent: $to (sha256sum -c sums.txt there tells when all of it has arrived)"
+}
+
 t_deploy() {
   local who="" said="" commit="" d tried yes="" b sha
   while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; --owner-said-so) said=1 ;; --owner-ok) yes=${2:-}; shift ;; *) commit=$1 ;; esac; shift; done
@@ -796,7 +817,7 @@ case "${1:-}" in
   webtest|deploy) alone "$@" ;;
 esac
 case "${1:-}" in
-  export|land|photo|new-area|test|walk|web|webtest|speed|turn|spare|quick|batch|part-here|check|check-here|review|preview|deploy|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
+  export|land|photo|new-area|test|walk|web|webtest|speed|turn|spare|quick|batch|part-here|check|check-here|review|preview|lend|deploy|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
   run) cargo run ;;
   ""|help|-h|--help) usage ;;
   # Said as a failure: a script that asked for something this copy lacks must not go on.
