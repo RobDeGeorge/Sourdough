@@ -122,7 +122,7 @@ def crag(name, rng):
     rock = -melt(-rock, -(s.z - top), 0.05)
     rock = rock + s.noise(0.55, seed + 1) * 0.045 + s.noise(0.21, seed + 2) * 0.022 + s.noise(0.10, seed + 3) * 0.009
     # Frost and rain take off what is thin: no needles or paper edges.
-    rock = _weathered(rock, 2)
+    rock = _weathered(rock, 1)
     me = s.mesh(name, rock, lambda p, n: np.full((len(p), 3), 0.5), "Rock", faces=2400)
     return _skyward(me, -0.6, high)
 

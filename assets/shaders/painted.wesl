@@ -479,10 +479,11 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>, lie: f32, joins
         // Lichen and salt in pale blots.
         let blot = smoothstep(0.30, 0.55, noise3(p * 2.7 + 40.0) + noise3(p * 21.0) * 0.22 * close) * smoothstep(0.2, 0.8, lie + 0.3);
         c = mix(c, vec3<f32>(0.27, 0.255, 0.20), blot * rocky * mid_far * 0.35);
-        if joins.known && wet < 1.0 {
+        if (joins.known || joins.at.x > 0.0) && wet < 1.0 {
             // As at reference/rock-turf/05.jpg: moss and soil creep out from the
             // turf over the stone, first into its cracks and hollows, and thin out.
-            let from_turf = exp(min(joins.at.x, 0.0) * 1.7);
+            // On loose rock, which has no borders, `at.x` is how well it holds.
+            let from_turf = select(joins.at.x, exp(min(joins.at.x, 0.0) * 1.7), joins.known);
             let hold = -lumps * 0.75 + s.crack * 0.45 + noise3(p * 1.3 + 7.0) * 0.30 + (noise3(p * 17.0) + noise3(p * 43.0) * 0.6) * 0.30 * close;
             let grows = rocky * (1.0 - wet) * smoothstep(0.15, 0.55, lie);
             let soil = grows * smoothstep(0.30, 0.85, hold * 0.8 + from_turf * 1.05);
@@ -688,16 +689,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let facet = facet_of(p, pbr.N);
             let up = select(facet, -facet, dot(facet, pbr.N) < 0.0);
             var amounts = in.color;
+            var held = 0.0;
             if surface.kind.x == 4.0 {
-                // Soil gathers in patches and thins out where the stone rounds off;
-                // judged by the soft normal, or it ended along the triangles.
-                let gathers = noise2(p.xz * 1.7 + p.y) * 0.50 + noise2(p.xz * 5.3) * 0.32 + noise2(p.xz * 17.0) * 0.18;
-                let moss = smoothstep(0.80, 1.0, mix(up.y, pbr.N.y, 0.9) + gathers * 0.24 - 0.04) * smoothstep(1.2, 2.4, p.y - surface.kind.z) * 0.8 * smoothstep(0.1, 0.5, in.color.r);
-                amounts = vec4<f32>(0.0, moss, 1.0 - moss, 1.0);
+                // All stone. How well moss holds here, best on level tops; judged by the
+                // soft normal, or it would end along the triangles.
+                held = smoothstep(0.55, 0.98, mix(up.y, pbr.N.y, 0.9)) * smoothstep(1.2, 2.4, p.y - surface.kind.z) * smoothstep(0.1, 0.5, in.color.r);
+                amounts = vec4<f32>(0.0, 0.0, 1.0, 1.0);
             }
-            var joins = Joins(false, vec4<f32>(0.0));
+            var joins = Joins(false, vec4<f32>(held, 0.0, 0.0, 0.0));
             @if(VERTEX_UVS_A && VERTEX_UVS_B)
-            joins = Joins(surface.kind.x == 1.0, vec4<f32>(in.uv, in.uv_b));
+            if surface.kind.x == 1.0 { joins = Joins(true, vec4<f32>(in.uv, in.uv_b)); }
             let g = ground_at(amounts, p, up, mix(up.y, pbr.N.y, 0.8), joins);
             pbr.material.base_color = vec4<f32>(frosted(g.color, p, up, amounts.g * 0.30 * (1.0 - g.wet)), 1.0);
             pbr.material.perceptual_roughness = g.rough;
