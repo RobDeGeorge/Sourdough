@@ -879,12 +879,24 @@
 
     // A browser refuses the mouse for a second or so after Esc, and until a click or
     // another key. Say nothing: the next click or step takes it (below).
+    let escDown = false, afterEsc = false;
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') escDown = true; }, true);
+    window.addEventListener('keyup', (e) => {
+      if (e.key !== 'Escape') return;
+      escDown = false;
+      if (afterEsc) setTimeout(() => { if (!modalOpen && !document.pointerLockElement) lockPointer(); }, 50);
+      afterEsc = false;
+    }, true);
+    window.addEventListener('blur', () => { escDown = afterEsc = false; });
     async function lockPointer() {
       sound.start(); // browsers allow sound only after a click
       enterOverlay.style.display = 'none';
       pauseOverlay.style.display = 'none';
       syncModalFlag();
       canvas.focus(); // keys go to whatever has focus, not to what is locked
+      // Taken while Esc is still down, that same Esc would let go of it again,
+      // and the menu it just closed would be back.
+      if (escDown) { afterEsc = true; return; }
       try {
         // Raw movement where supported, ordinary movement elsewhere.
         await canvas.requestPointerLock({ unadjustedMovement: true })
@@ -970,7 +982,7 @@
     // Escape key handling when pointer lock is not active (or closing modals)
     window.addEventListener('keydown', (e) => {
       if (!engineReady) return;
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.repeat) {
         if (lightbox.style.display === 'flex') {
           lightbox.style.display = 'none';
           syncModalFlag();
