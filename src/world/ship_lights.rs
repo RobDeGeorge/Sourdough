@@ -45,6 +45,8 @@ const CONE: (f32, f32) = (0.08, 0.25);
 const BEAM: f32 = 60.0;
 const GLASS: f32 = 0.12;
 const WARM: LinearRgba = LinearRgba::rgb(1.0, 0.80, 0.52);
+/// Warmer in the air, for there it is laid over a blue night.
+const HAZE: LinearRgba = LinearRgba::rgb(1.0, 0.69, 0.40);
 
 /// How far to tip the lamp down this high above the ground, and how far off it
 /// then lands. She looks for the ground some way ahead, not straight below.
@@ -270,7 +272,7 @@ fn hang(now: Option<Res<Now>>, lamps: Query<(&NoseLamp, &GlobalTransform)>, mut 
             lamp: point.extend(1.8 * (lit - 0.3) / 0.7),
             along: along.extend(BEAM),
             size: Vec4::new(CONE.1.cos(), at.translation().y - lamp.high - 1.0, 0.0, 0.0),
-            color: WARM,
+            color: HAZE,
         };
     }
 }

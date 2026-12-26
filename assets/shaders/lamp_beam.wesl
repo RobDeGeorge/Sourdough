@@ -73,7 +73,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     // Looking along it there is so much of it that it would hide what it lights.
     let along = 0.1 + 0.9 * sqrt(max(1.0 - da * da, 0.0));
-    let much = 1.0 - exp(-sum * turn / off * along * shine.lamp.w);
+    // Standing in it, one is dazzled by the lamp, not lost in fog.
+    let deep = (wa / sqrt(max(ww, 0.0001)) - edge) / (1.0 - edge);
+    let veil = mix(1.0, 0.3, smoothstep(0.0, 0.35, deep));
+    let much = 1.0 - exp(-sum * turn / off * along * veil * shine.lamp.w);
     // Zero alpha adds to what is behind; anything more would darken it.
     return vec4<f32>(shine.color.rgb * much, 0.0);
 }
