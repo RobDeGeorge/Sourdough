@@ -551,7 +551,7 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>, lie: f32, joins
 // It is on its way twice, down from the surface and back up to the eye. That the
 // water hides what lies deep, and has a colour of its own, is ocean.wesl's work: this
 // only says which colours are left, so its blue and green are nearly clear.
-const TAKES: vec3<f32> = vec3<f32>(0.55, 0.085, 0.05); // of each metre
+const TAKES: vec3<f32> = vec3<f32>(0.32, 0.06, 0.04); // of each metre; with 0.55 of the red, kelp just under the surface was as green as grass
 
 fn through_water(p: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
     let level = surface.kind.z + air.sky[0].w;
