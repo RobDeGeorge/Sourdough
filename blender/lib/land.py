@@ -209,6 +209,12 @@ class Land:
             x, y = x - np.sin(turn) * off, y + np.cos(turn) * off
             z = _between(self, self.z, x, y)
             spots.append((x, y, z, turn + np.pi / 2 + rng.uniform(-0.3, 0.3), rng.uniform(*size)))
+        # Stairs a body can climb, with room to spare: it steps up 0.42 m
+        # (`STEP_HEIGHT` in src/player/motion.rs). A low stone is propped up.
+        for _ in spots:
+            for i, j in [(i, i + d) for i in range(len(spots)) for d in (-1, 1) if 0 <= i + d < len(spots)]:
+                if spots[j][2] - spots[i][2] > 0.30:
+                    spots[i] = (*spots[i][:2], spots[j][2] - 0.30, *spots[i][3:])
         self.things.append(Scatter("slab", spots))
 
     def bare(self, at, radius):
