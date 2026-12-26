@@ -847,7 +847,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
 
     // The glass of lamps that are out by day.
-    if surface.kind.w > 0.0 { pbr.material.emissive = vec4<f32>(pbr.material.emissive.rgb * air.hour.z, pbr.material.emissive.a); }
+    if surface.kind.w == 1.0 || surface.kind.w == 2.0 { pbr.material.emissive = vec4<f32>(pbr.material.emissive.rgb * air.hour.z, pbr.material.emissive.a); }
     if surface.kind.w == 2.0 {
         // The great lens. From afar one light; to somebody beside it, whose eyes
         // have got used to it, rings of glass that each bend the lamp their own way.
@@ -1171,8 +1171,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
         out.color = apply_pbr_lighting(pbr);
         let metal = pbr.material.metallic;
+        // The panes round the great lamp let its light out; they are not lit up by it.
+        let clear = select(1.0, 0.06, surface.kind.w == 3.0);
         let shine = mix(0.16 * pbr.material.reflectance * pbr.material.reflectance, pbr.material.base_color.rgb, metal);
-        out.color = vec4<f32>(out.color.rgb + lamp_light(p, pbr.N, pbr.V, pbr.material.base_color.rgb * (1.0 - metal), shine, max(pbr.material.perceptual_roughness, 0.12)), out.color.a);
+        out.color = vec4<f32>(out.color.rgb + lamp_light(p, pbr.N, pbr.V, pbr.material.base_color.rgb * (1.0 - metal) * clear, shine, max(pbr.material.perceptual_roughness, 0.12)), out.color.a);
         out.color = vec4<f32>(out.color.rgb * mix(0.55, 1.0, left), out.color.a);
         let body = pbr.material.base_color.rgb * (1.0 - pbr.material.metallic * 0.6);
         var fill: vec3<f32>;

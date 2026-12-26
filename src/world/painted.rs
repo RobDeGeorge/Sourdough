@@ -261,6 +261,7 @@ fn paint_scene(
             extension.surface.kind.w = match name.map(|n| n.0.as_str()) {
                 Some("Lantern_Glass") => 1.0,
                 Some("Emissive_Fresnel") => 2.0,
+                Some("Glass_LanternRoom") => 3.0,
                 _ => 0.0,
             };
             let paint = painted.add(Painted { base, extension });
