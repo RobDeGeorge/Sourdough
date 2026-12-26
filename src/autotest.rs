@@ -3,9 +3,19 @@
 //! `MINDTIDE_ROUTE=tests/routes/x.json mindtide` drives `PlayerIntent`, the
 //! same thing the keyboard drives, then exits 0 if every leg went as expected.
 //! Screenshots land in `MINDTIDE_SHOTS`.
+//!
+//! With `MINDTIDE_BLIND=1` as well nothing is drawn: no window, no graphics
+//! card, no pictures. Every frame is a sixtieth of a second of the world's time
+//! however long it took, so the walk goes as fast as the processor can.
 
+use std::time::Duration;
+
+use bevy::app::{PluginGroupBuilder, ScheduleRunnerPlugin};
 use bevy::prelude::*;
+use bevy::render::RenderPlugin;
+use bevy::render::settings::WgpuSettings;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use bevy::window::ExitCondition;
 use serde::Deserialize;
 
 use crate::area::CurrentArea;
@@ -236,6 +246,22 @@ const THROW_FRAME: u32 = 75;
 /// How long a thing is carried before it is thrown.
 const GRAB_TIME: u32 = 60;
 
+/// Whether to walk without drawing anything.
+pub fn blind() -> bool {
+    std::env::var("MINDTIDE_BLIND").is_ok() && std::env::var("MINDTIDE_ROUTE").is_ok()
+}
+
+/// The engine without a window or a renderer.
+pub fn without_drawing(plugins: PluginGroupBuilder) -> PluginGroupBuilder {
+    plugins
+        .set(WindowPlugin { primary_window: None, exit_condition: ExitCondition::DontExit, ..default() })
+        .set(RenderPlugin { render_creation: WgpuSettings { backends: None, ..default() }.into(), ..default() })
+        .disable::<bevy::winit::WinitPlugin>()
+        .add(ScheduleRunnerPlugin::run_loop(Duration::ZERO))
+}
+
+const FRAME: Duration = Duration::from_micros(16_667);
+
 pub struct AutotestPlugin;
 
 impl Plugin for AutotestPlugin {
@@ -244,7 +270,7 @@ impl Plugin for AutotestPlugin {
             let text = std::fs::read_to_string(&path).expect("MINDTIDE_PHOTOS should be readable");
             let views: Vec<View> = serde_json::from_str(&text).expect("views should be valid");
             // Every picture comes out the same, however fast the machine.
-            app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_micros(16_667)));
+            app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(FRAME));
             app.insert_resource(Photos { views, frame: 0 }).add_systems(
                 Update,
                 (
@@ -257,6 +283,9 @@ impl Plugin for AutotestPlugin {
         let Ok(path) = std::env::var("MINDTIDE_ROUTE") else { return };
         let text = std::fs::read_to_string(&path).expect("MINDTIDE_ROUTE should be readable");
         let route: Route = serde_json::from_str(&text).expect("route should be valid");
+        if blind() {
+            app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(FRAME));
+        }
         app.insert_resource(Run {
             legs: route.legs,
             index: 0,
@@ -267,7 +296,7 @@ impl Plugin for AutotestPlugin {
             rescued: false,
             thing_was: None,
             failures: 0,
-            shots: std::env::var("MINDTIDE_SHOTS").ok(),
+            shots: std::env::var("MINDTIDE_SHOTS").ok().filter(|_| !blind()),
             settling: None,
  rowing: 0.0,
  passed: 0,
