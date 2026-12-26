@@ -77,8 +77,7 @@ pub struct Ship {
 }
 
 impl Ship {
-    /// For the walks in `autotest.rs`.
-    #[cfg(feature = "autotest")]
+    /// How she moves, for `ship_lights.rs` and the walks in `autotest.rs`.
     pub fn craft(&self) -> &Craft {
         &self.craft
     }
