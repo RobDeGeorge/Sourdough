@@ -209,7 +209,7 @@ def hair():
         for i in range(95):
             a, sway = r.uniform(1.04, 2.95), r.uniform(-0.09, 0.09)
             low, wave = r.uniform(1.462, 1.500) if r.random() > 0.2 else r.uniform(1.520, 1.560), r.uniform(0, 6.3)
-            fat = np.interp(a, (1.0, 1.4, 1.8, 2.3, 2.9), (0.0095, 0.0145, 0.0165, 0.0180, 0.0190)) + r.uniform(0.0, 0.0035)
+            fat = np.interp(a, (1.0, 1.4, 1.8, 2.3, 2.9), (0.0095, 0.0145, 0.0165, 0.0180, 0.0190)) + r.uniform(-0.0006, 0.0010)  # close to the mass: off it, they are dots along her outline
             P = []
             for k in np.linspace(0, 1, 11):
                 z = 1.660 + (low - 1.660) * k
