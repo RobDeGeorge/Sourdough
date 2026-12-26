@@ -43,12 +43,15 @@ fn find_nearby(
         return;
     }
     let eye = camera.translation;
+    let room = area.room_at(eye);
     nearby.0 = area
         .layout
         .interactables
         .iter()
         .map(|i| (eye.distance(i.pos.into()), i))
         .filter(|(distance, i)| *distance <= i.radius)
+        // Not through a wall. What hangs on one may count as inside it.
+        .filter(|(_, i)| room.is_none() || area.room_at(i.pos.into()).is_none_or(|its| Some(its) == room))
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, i)| i.clone());
 }

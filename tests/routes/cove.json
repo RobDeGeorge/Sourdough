@@ -466,6 +466,102 @@
    ],
    "sit": true,
    "linger": 0.5
+  },
+  {
+   "name": "up the step and in at the front door",
+   "from": [
+    17.16,
+    6.7,
+    26.61
+   ],
+   "to": [
+    17.61,
+    30.89
+   ],
+   "expect": "reach",
+   "height": 6.8
+  },
+  {
+   "name": "across the great room to the kitchen",
+   "from": [
+    17.61,
+    6.85,
+    30.89
+   ],
+   "to": [
+    18.01,
+    35.17
+   ],
+   "expect": "reach",
+   "height": 6.8
+  },
+  {
+   "name": "down the hall to the visitor's room",
+   "from": [
+    18.5,
+    6.85,
+    33.58
+   ],
+   "to": [
+    22.18,
+    33.19
+   ],
+   "expect": "reach",
+   "height": 6.8
+  },
+  {
+   "name": "from the hall into Mara's room",
+   "from": [
+    20.19,
+    6.85,
+    33.4
+   ],
+   "to": [
+    19.97,
+    31.34
+   ],
+   "expect": "reach",
+   "height": 6.8
+  },
+  {
+   "name": "from the hall into the bathroom",
+   "from": [
+    19.89,
+    6.85,
+    33.43
+   ],
+   "to": [
+    20.06,
+    35.06
+   ],
+   "expect": "reach",
+   "height": 6.8
+  },
+  {
+   "name": "through the wall of the house",
+   "from": [
+    10.21,
+    6.7,
+    37.0
+   ],
+   "to": [
+    14.19,
+    36.58
+   ],
+   "expect": "blocked"
+  },
+  {
+   "name": "from Mara's room through the wall",
+   "from": [
+    21.31,
+    6.85,
+    31.61
+   ],
+   "to": [
+    21.54,
+    33.79
+   ],
+   "expect": "blocked"
   }
  ]
 }
