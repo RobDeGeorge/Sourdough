@@ -20,8 +20,10 @@ use crate::state::AppState;
 /// Ahead of where the writer stood, so nobody lands on it who goes back there.
 const AHEAD: f32 = 1.0;
 const TALL: f32 = 0.82;
-/// Cloth further off than this hangs still.
-const STIRS: f32 = 30.0;
+/// Cloth further off than this hangs still: each that stirs is built anew.
+const STIRS: f32 = 14.0;
+/// So many stir in one picture; where more are in sight they take turns.
+const AT_ONCE: usize = 2;
 const FOLDS: usize = 9;
 
 #[derive(Resource, Default)]
@@ -111,15 +113,22 @@ fn plant(
     }
 }
 
-fn flutter(time: Res<Time>, eye: Query<&Transform, With<PlayerCamera>>, strips: Query<(&Strip, &Mesh3d)>, mut meshes: ResMut<Assets<Mesh>>) {
+fn flutter(
+    time: Res<Time>,
+    eye: Query<&Transform, With<PlayerCamera>>,
+    strips: Query<(&Strip, &Mesh3d, &ViewVisibility)>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut turn: Local<usize>,
+) {
     let Ok(eye) = eye.single() else { return };
-    for (s, mesh) in &strips {
-        if s.knot.distance_squared(eye.translation) < STIRS * STIRS
-            && let Some(mut mesh) = meshes.get_mut(&mesh.0)
-        {
+    let stir: Vec<_> = strips.iter().filter(|(s, _, seen)| seen.get() && s.knot.distance_squared(eye.translation) < STIRS * STIRS).collect();
+    for i in 0..stir.len().min(AT_ONCE) {
+        let (s, mesh, _) = stir[(*turn + i) % stir.len()];
+        if let Some(mut mesh) = meshes.get_mut(&mesh.0) {
             *mesh = strip(s.knot, s.seed, time.elapsed_secs_wrapped());
         }
     }
+    *turn = turn.wrapping_add(AT_ONCE);
 }
 
 /// A branch the sea has had: crooked, thicker at the foot, snapped off at the
