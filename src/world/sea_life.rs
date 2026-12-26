@@ -78,12 +78,12 @@ impl Layer {
     /// sunk it out of sight: `gone` in sea_life.wesl.
     fn reach(self) -> (f32, f32) {
         match self {
-            Layer::Meadow => (9.0, 34.0),
-            Layer::MeadowNear => (6.0, 18.0),
-            Layer::Kelp => (12.0, 46.0),
-            Layer::OnRocks => (9.0, 34.0),
-            Layer::Drift => (9.0, 34.0),
-            Layer::Shells => (7.0, 20.0),
+            Layer::Meadow => (7.0, 27.0),
+            Layer::MeadowNear => (5.0, 14.0),
+            Layer::Kelp => (9.0, 37.0),
+            Layer::OnRocks => (6.0, 27.0),
+            Layer::Drift => (7.0, 27.0),
+            Layer::Shells => (5.0, 16.0),
             Layer::Tiny => (6.0, 13.5),
         }
     }

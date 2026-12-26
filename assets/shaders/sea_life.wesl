@@ -19,11 +19,11 @@ fn swash(p: vec2<f32>, depth: f32) -> f32 {
 // From how far off something begins to sink away, and where it is gone: well
 // inside the distance at which `Layer::reach` stops drawing it.
 fn gone(what: f32) -> vec2<f32> {
-    if what == 2.0 { return vec2<f32>(7.0, 13.0); }
-    if what == 3.0 || what == 4.0 { return vec2<f32>(26.0, 36.0); }
-    if what < 12.0 { return vec2<f32>(18.0, 27.0); }
+    if what == 2.0 { return vec2<f32>(5.5, 10.0); }
+    if what == 3.0 || what == 4.0 { return vec2<f32>(22.0, 30.0); }
+    if what < 12.0 { return vec2<f32>(14.0, 21.5); }
     if what == 25.0 || what == 26.0 || what == 27.0 { return vec2<f32>(6.0, 9.0); }
-    return vec2<f32>(10.0, 15.0);
+    return vec2<f32>(8.0, 12.0);
 }
 
 struct Carried {
