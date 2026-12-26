@@ -179,7 +179,22 @@ quiet() {
   if ! flock -n "$BUILDING" true; then echo "waiting for another agent's browser build or Blender to finish"; fi
   MT_QUIET=1 flock -o "$BUILDING" "$@"
 }
+# A browser or a browser build needs up to 5 GB. Without it the kernel kills one of them,
+# and it looks like a fault of the game. Wait ten minutes for it, then say so.
+room() {
+  local need=${1:-5000} have i
+  for i in $(seq 61); do
+    have=$(awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)
+    [ "$have" -lt "$need" ] || return 0
+    [ "$i" != 1 ] || echo "waiting for memory: $have MB free, $need needed"
+    [ "$i" = 61 ] || sleep "${ROOM_WAIT:-10}"
+  done
+  echo "FAIL  not enough memory: $have MB free, $need needed. Nothing is wrong with the work; the most is used by:"
+  ps -eo rss,args --sort=-rss | awk 'NR > 1 && NR < 6 {printf "      %d MB  %s\n", $1 / 1024, substr($0, index($0, $2), 80)}'
+  return 1
+}
 big_build() {
+  room
   local own=()
   if systemctl --user show-environment >/dev/null 2>&1; then
     own=(systemd-run --user --scope --quiet --collect -p OOMPolicy=continue -p MemoryMax=11G -p MemorySwapMax=2G)
@@ -244,6 +259,7 @@ t_webtest() {
   local server=$!
   trap "kill $server 2>/dev/null || true; go_on" EXIT
   hush
+  room
   # It measures speed, so nobody's Blender or browser build beside it.
   quiet node tests/web.mjs "http://127.0.0.1:$TEST_PORT/" "$SHOTS/web"
 }
@@ -265,6 +281,7 @@ t_tour() {
   SERVING=()
   trap 'kill "${SERVING[@]}" 2>/dev/null || true; go_on' EXIT
   hush
+  room
   serve "$LIVE" "$TEST_PORT"; serve "$PWD" $((TEST_PORT + 1))
   sleep 1
   node "$TOOLS/scripts/look/tour.mjs" "http://127.0.0.1:$TEST_PORT/" "http://127.0.0.1:$((TEST_PORT + 1))/" "$TOOLS/scripts/look/spots.json" "$out"
