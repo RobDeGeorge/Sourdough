@@ -197,7 +197,7 @@ t_walk() {
     echo "pictures: $PWD/$SHOTS"
     return $failed
   fi
-  local logs=target/walks pids=() i place starting
+  local logs=target/walks pids=() i place starting quietly
   rm -rf "$logs"; mkdir -p "$logs"
   for route in "$@"; do
     # Each takes 2 GB. Two at once for one agent, three for all of us together.
@@ -206,10 +206,15 @@ t_walk() {
     # when this one has taken its own; or all would count on the same free memory.
     exec {starting}>"$WALKING.start"; flock "$starting"
     walk_place
-    ROOM_TRIES=${ROOM_TRIES:-181} room 3500 || { echo "FAIL  no memory to walk $route"; pids+=(none); exec {place}>&- {starting}>&-; continue; }
+    # Who measures stops all spare work, and work that stands still keeps its memory: once a
+    # measurement waited for memory that stopped walks held. So it waits for walks to end, and
+    # none sets out while somebody wants to measure.
+    flock -s "$MEASURING.wanted" true
+    exec {quietly}>"$MEASURING"; flock -s "$quietly"
+    ROOM_TRIES=${ROOM_TRIES:-181} room 3500 || { echo "FAIL  no memory to walk $route"; pids+=(none); exec {place}>&- {quietly}>&- {starting}>&-; continue; }
     out="$logs/$(basename "$route" .json).log"
-    walk_blind "$route" "$out" {starting}>&- & pids+=($!)   # it keeps its place until it ends
-    exec {place}>&-
+    walk_blind "$route" "$out" {starting}>&- & pids+=($!)   # it keeps its place, and the quiet, until it ends
+    exec {place}>&- {quietly}>&-
     until grep -q 'the walk begins' "$out" 2>/dev/null || ! kill -0 "${pids[-1]}" 2>/dev/null; do sleep 0.5; done
     exec {starting}>&-
   done
@@ -303,7 +308,10 @@ t_spare() {
   done
 }
 hush() {
+  exec 7>"$MEASURING.wanted"; flock 7
   exec 8>"$MEASURING"; flock 8
+  exec 7>&-
+  room # before all else stands still: what stands still gives no memory back
   # Should this be killed before it can say go on, a timer says it.
   systemctl --user stop mt-go-on.timer 2>/dev/null || true
   systemd-run --user --quiet --collect --unit=mt-go-on --on-active=15m systemctl --user thaw "$SPARE" 2>/dev/null || true
@@ -346,7 +354,6 @@ t_webtest() {
   local server=$!
   trap "kill $server 2>/dev/null || true; go_on" EXIT
   hush
-  room
   # It measures speed, so nobody's Blender or browser build beside it.
   quiet node tests/web.mjs "http://127.0.0.1:$TEST_PORT/" "$SHOTS/web"
 }
@@ -368,7 +375,6 @@ t_tour() {
   SERVING=()
   trap 'kill "${SERVING[@]}" 2>/dev/null || true; go_on' EXIT
   hush
-  room
   serve "$LIVE" "$TEST_PORT"; serve "$PWD" $((TEST_PORT + 1))
   sleep 1
   node "$TOOLS/scripts/look/tour.mjs" "http://127.0.0.1:$TEST_PORT/" "http://127.0.0.1:$((TEST_PORT + 1))/" "$TOOLS/scripts/look/spots.json" "$out"
