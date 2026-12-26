@@ -10,7 +10,6 @@ use avian3d::prelude::*;
 use bevy::prelude::*;
 
 pub use camera::{EYE_HEIGHT, PlayerCamera};
-#[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
 pub use input::IntentSystems;
 pub use input::PlayerIntent;
 

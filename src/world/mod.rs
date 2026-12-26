@@ -9,6 +9,7 @@ pub mod day;
 mod collision;
 mod edges;
 mod fire;
+mod flight;
 mod footprints;
 mod geometry;
 mod grass;
@@ -61,7 +62,7 @@ impl Plugin for WorldPlugin {
             stones::StonesPlugin,
             water::WaterPlugin,
         ));
-        app.add_plugins((edges::EdgesPlugin, birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin, tiles::TilesPlugin, tune::TunePlugin, sea_life::SeaLifePlugin));
+        app.add_plugins((edges::EdgesPlugin, birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin, tiles::TilesPlugin, flight::FlightPlugin, tune::TunePlugin, sea_life::SeaLifePlugin));
     }
 }
 

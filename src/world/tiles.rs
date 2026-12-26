@@ -14,6 +14,8 @@ use bevy::prelude::*;
 use serde::Deserialize;
 
 use super::painted::{Kind, LandPaint, Painted, PaintedLight};
+use super::edges::Shaped;
+use super::grass::{GrassPaint, Grown, Piece, grow_on};
 use super::surf::Surf;
 use super::water::SeaPaint;
 use crate::area::{CurrentArea, InArea};
@@ -26,6 +28,10 @@ const SPLIT: f32 = 1.5;
 const SMALLEST: i32 = 32;
 /// Solid ground reaches at least this far round the player.
 const SOLID: f32 = 40.0;
+/// Grass is grown on squares this near, a little before it can be seen.
+const GRASS: f32 = 66.0;
+/// Grown so many metres at a time, to spread the work over frames.
+const BED: usize = 8;
 /// Seconds of new land to make in one frame, at most; one patch at the least.
 const PER_FRAME: f32 = 0.002;
 /// Bytes to a point: height, which way is up, what it is made of.
@@ -150,6 +156,8 @@ struct Land {
     paint: Handle<Painted>,
     drawn: HashMap<Square, Entity>,
     solid: HashMap<Square, Entity>,
+    grass: HashMap<Square, Meadow>,
+    grass_paint: GrassPaint,
     /// Where the eye was when it was last decided what to draw.
     looked: Option<Vec3>,
     wanted: Vec<Square>,
@@ -159,10 +167,24 @@ struct Land {
 #[derive(Resource)]
 pub struct Underfoot(pub bool);
 
+/// Whether the land close by is coarser than it should be, or has no grass yet.
+#[derive(Resource, Default)]
+pub struct Behind(pub bool);
+
 impl Default for Underfoot {
     fn default() -> Self {
         Self(true)
     }
+}
+
+/// The grass on one square, and how far it has got.
+#[derive(Default)]
+struct Meadow {
+    beds_done: usize,
+    grown: Grown,
+    left: Option<Box<dyn Iterator<Item = Piece> + Send + Sync>>,
+    parts: Vec<Entity>,
+    done: bool,
 }
 
 impl Land {
@@ -217,12 +239,13 @@ impl Plugin for TilesPlugin {
             .init_asset_loader::<RawLoader>()
             .register_asset_loader(crate::area::JsonLoader::<Plan>::default())
             .init_resource::<Underfoot>()
+            .init_resource::<Behind>()
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands, mut under: ResMut<Underfoot>| {
                 commands.remove_resource::<Land>();
                 under.0 = true;
             })
             .add_systems(OnEnter(AppState::Building), begin)
-            .add_systems(Update, (choose, draw, set_down).chain().run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
+            .add_systems(Update, (choose, draw, set_down, plant, fall_behind).chain().run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
     }
 }
 
@@ -246,6 +269,8 @@ fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea
         paint,
         drawn: default(),
         solid: default(),
+        grass: default(),
+        grass_paint: GrassPaint::new(&area, &mut painted),
         looked: None,
         wanted: vec![],
     });
@@ -398,6 +423,101 @@ fn set_down(mut commands: Commands, mut land: ResMut<Land>, area: Res<CurrentAre
     if whole && !land.wanted.is_empty() && land.wanted.iter().all(|s| land.drawn.contains_key(s)) {
         under.0 = true;
     }
+}
+
+fn fall_behind(land: Res<Land>, area: Res<CurrentArea>, player: Query<&Motion>, raws: Res<Assets<Raw>>, mut behind: ResMut<Behind>) {
+    let at = eye(&area, &player);
+    let near = |s: &Square| s.away(at) < 100.0;
+    behind.0 = land.wanted.iter().any(|s| near(s) && !land.drawn.contains_key(s))
+        || land.tiles.iter().any(|(t, raw)| near(&Square { wide: 128, x: t.x, y: t.y }) && !raws.contains(raw))
+        || land.grass.iter().any(|(s, m)| s.away(at) < 30.0 && !m.done);
+}
+
+/// Grass, nearest first, a few milliseconds of it each frame.
+fn plant(mut commands: Commands, mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut meshes: ResMut<Assets<Mesh>>) {
+    let Some(plan) = plans.get(&land.plan) else { return };
+    let at = eye(&area, &player);
+    // From high up there is none to see.
+    let away = |s: &Square| s.away(at).hypot((at.y - 70.0).max(0.0));
+    let mut meadows = std::mem::take(&mut land.grass);
+    meadows.retain(|s, meadow| {
+        let keep = away(s) < GRASS * 1.3;
+        if !keep {
+            meadow.parts.drain(..).for_each(|part| commands.entity(part).despawn());
+        }
+        keep
+    });
+    let here = Square::holding(at, SMALLEST);
+    let mut near: Vec<Square> = (-3..=3)
+        .flat_map(|x| (-3..=3).map(move |y| Square { x: here.x + x, y: here.y + y, ..here }))
+        .filter(|s| Land::on_map(plan, *s) && away(s) < GRASS && !meadows.get(s).is_some_and(|m| m.done))
+        .collect();
+    near.sort_by(|a, b| away(a).total_cmp(&away(b)));
+    let began = bevy::platform::time::Instant::now();
+    'all: for s in near {
+        let Some(points) = land.points(plan, &raws, s) else { continue };
+        let meadow = meadows.entry(s).or_default();
+        let across = SMALLEST as usize / BED;
+        while !meadow.done {
+            if meadow.beds_done < across * across {
+                let k = meadow.beds_done;
+                let bed = bed(&points, plan.patch, s, (k % across, k / across), plan.patch / across);
+                // Every plant in the world has a number of its own.
+                let first = (s.x as usize).wrapping_mul(0x9E37_79B1) ^ (s.y as usize).wrapping_mul(0x85EB_CA77) ^ (k * 0x1_0001);
+                if let Some(bed) = bed {
+                    grow_on(&bed, &Shaped { lips: vec![], faces_from: usize::MAX, whole: default() }, first & 0x3FFF_FFFF, &mut meadow.grown);
+                }
+                meadow.beds_done += 1;
+            } else {
+                let left = meadow.left.get_or_insert_with(|| Box::new(std::mem::take(&mut meadow.grown).pieces(&land.grass_paint)));
+                match left.next() {
+                    Some((mesh, paint, at, seen)) => {
+                        let part = commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen)).id();
+                        meadow.parts.push(part);
+                    }
+                    None => (meadow.left, meadow.done) = (None, true),
+                }
+            }
+            if began.elapsed().as_secs_f32() > PER_FRAME {
+                break 'all;
+            }
+        }
+    }
+    land.grass = meadows;
+}
+
+/// A piece of ground for grass to grow on, where it stands in the world; none if it is bare.
+fn bed(points: &Points, patch: usize, s: Square, which: (usize, usize), steps: usize) -> Option<Mesh> {
+    let step = s.wide as f32 / patch as f32;
+    let corner = s.corner().as_vec2();
+    let (mut at, mut up, mut cover, mut inside) = (vec![], vec![], vec![], vec![]);
+    for j in 0..=steps {
+        for i in 0..=steps {
+            let (i, j) = (which.0 * steps + i, which.1 * steps + j);
+            let c = points.cover(i, j);
+            at.push([corner.x + i as f32 * step, points.height(i, j), -(corner.y + j as f32 * step)]);
+            up.push(points.up(i, j).to_array());
+            // Metres inside the turf, as near as the paint tells.
+            inside.push([(c[1] - 0.5) * 2.0, 0.0]);
+            cover.push(c);
+        }
+    }
+    if cover.iter().all(|c| c[1] < 0.1) {
+        return None;
+    }
+    let side = steps as u32 + 1;
+    let faces = (0..steps as u32).flat_map(|j| (0..steps as u32).flat_map(move |i| {
+        let [a, b, c, d] = [j * side + i, j * side + i + 1, (j + 1) * side + i + 1, (j + 1) * side + i];
+        [a, b, c, a, c, d]
+    }));
+    Some(
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::MAIN_WORLD)
+            .with_inserted_indices(Indices::U32(faces.collect()))
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, up)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, cover)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, inside),
+    )
 }
 
 fn solid(points: &Points, steps: usize, wide: f32) -> Collider {
