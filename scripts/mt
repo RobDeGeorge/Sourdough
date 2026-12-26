@@ -181,6 +181,8 @@ walk_place() {
 t_walk() {
   local drawn= route out failed=0
   if [ "${1:-}" = --drawn ]; then drawn=1; shift; fi
+  local key="" # stays empty unless everything is walked, just as it is committed
+  if [ $# = 0 ] && [ -z "${BEVY_ASSET_ROOT:-}" ] && tidy_here; then key=$(vouched); fi
   [ $# -gt 0 ] || set -- tests/routes/*.json
   t_spare cargo build --features autotest
   if [ -n "$drawn" ]; then
@@ -224,8 +226,12 @@ t_walk() {
     fi
     i=$((i + 1))
   done
+  if [ "$failed" = 0 ] && [ -n "$key" ] && tidy_here && [ "$(vouched)" = "$key" ]; then
+    mkdir -p "$QUICK"; date '+%F %T' >"$QUICK/$key-walks"
+  fi
   return $failed
 }
+tidy_here() { [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ]; }
 
 # The browser build took 9 of kora's 15 GB (now 5). Two at once, or one beside Blender,
 # ran out twice, and took every agent in that terminal with it. So they take
@@ -413,6 +419,11 @@ put_there() {
 # Which part of a check is running, for `batch` to repeat should it fail.
 part() { [ -z "${MT_PART:-}" ] || echo "$1" >"$MT_PART"; }
 
+# A commit whose walks all passed in its own folder need not walk again in its turn.
+walks_once() {
+  if [ -z "${MT_ROUTES:-}" ] && [ -f "$QUICK/$1-walks" ]; then echo "these very files have walked every route already, $(cat "$QUICK/$1-walks")"; else t_walk; fi
+}
+
 t_check-here() {
   local key; key=$(vouched)
   local to="$RESULTS/$key" kind=full
@@ -423,7 +434,7 @@ t_check-here() {
     part webtest; t_web; ( t_webtest )
   else
     # In brackets, so that each takes its web server down with it.
-    part test; t_test; part walk; t_walk; part web; t_web; part webtest; ( t_webtest ); part tour; ( t_tour )
+    part test; t_test; part walk; walks_once "$key"; part web; t_web; part webtest; ( t_webtest ); part tour; ( t_tour )
     part ""
   fi
   [ -z "$(git status --porcelain)" ] || { echo "FAIL  the check itself changed files:"; git status --short; exit 1; }
@@ -452,7 +463,7 @@ t_check-here() {
 
 # Before a branch may join a batch: does it build, and do the unit tests pass? In the
 # agent's own folder, with no turn to wait for. `quick walks` adds the walks it can have changed;
-# they still wait for a turn, and the batch walks everything anyway and finds who is at fault.
+# nothing is drawn, so they need no turn either. The batch walks everything anyway and finds who is at fault.
 QUICK=$WORK/.quick
 t_quick() {
   [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "commit your work first"; exit 1; }
@@ -475,7 +486,7 @@ t_quick() {
   if [ ${#routes[@]} -gt 0 ]; then
     mapfile -t routes < <(printf '%s\n' "${routes[@]}" | sort -u)
     echo "walks: ${routes[*]}"
-    MT_HERE=$PWD turn walk "${routes[@]}"
+    t_walk "${routes[@]}"
   elif [ "${1:-}" = walks ]; then echo "nothing here can change a walk"; fi
   [ "$(vouched)" = "$key" ] && [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "FAIL  the folder changed meanwhile: once more"; exit 1; }
   mkdir -p "$QUICK"; date '+%F %T' >"$QUICK/$key"
