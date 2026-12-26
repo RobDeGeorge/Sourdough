@@ -233,6 +233,8 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/burning.rs` | wood on the camp fire: catches, flares, crumbles |
 | `src/world/hand_lamp.rs` | the lantern you can carry; put down, it works out its own shadow map with rays |
 | `src/world/seats.rs` | places to sit |
+| `src/world/doors.rs` | doors that swing when you press E, and are solid again once they stand still |
+| `src/world/slates.rs` | the slates of the roofs, drawn only as far as they can be seen |
 | `src/world/glass.rs` | glass you look through, for whatever wears `Glass_Bottle` in Blender (`glass.wesl`) |
 | `web/console.js`, `src/world/orders.rs` | the console (T): the commands; fetching and tidying loose things. Named places are `places` in an area's `lore.json` |
 | `web/place.js`, `src/player/arrive.rs` | the compass and coordinates (P); finding ground to stand on for `tp x z` |
@@ -291,6 +293,8 @@ the world looks wrong: look at `target/shots/`.
 - Ground, sea and plants come from `blender/land/<id>.py`: `docs/land.md`. `scripts/mt land <id>` replaces them, so never sculpt `Ground` by hand.
 - After changing anything built in Blender, run `blender/props.py` on the area: it redoes wood grain and baked shade.
   In the cove run `blender/furnish.py` after it, or the house stands empty; `scripts/look/rebuild.sh` does all of it in order.
+- The inside of the lighthouse is `blender/lib/tower_inside.py`, which `station.py` calls; the blue bottle is `blender/bottle.py`, run after it.
+  What counts as inside the tower is written three times and must agree: `TowerDef::holds` in `indoors.rs`, `in_tower` in air.wesl, `_house` in `blender/lib/shade.py`.
 - The lighthouse and the shell of the house come from `blender/station.py`, what is in the house from `blender/furnish.py`;
   the design is in `docs/house/`. Which room a place is in: `src/world/indoors.rs`, and `room_of` in air.wesl.
 - Build new things from photographs in `reference/`, by our own hand: `docs/art.md`, `docs/things.md`. No more downloaded models.
