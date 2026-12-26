@@ -18,7 +18,7 @@ use super::strewn::Spot;
 use super::painted::{Kind, LandPaint, Painted, PaintedLight};
 use super::edges::Shaped;
 use super::grass::{GrassPaint, Grown, Piece, grow_on};
-use super::surf::Surf;
+use super::surf::{Surf, Water};
 use super::water::SeaPaint;
 use crate::area::{CurrentArea, InArea};
 use crate::player::motion::Motion;
@@ -428,7 +428,7 @@ fn draw(
         land.open_sea = true;
         if let Some(level) = area.def.water_level_y {
             let mut water = open_sea(plan.size, level);
-            surf.teach(&mut water, false, Vec2::ZERO);
+            surf.teach(&mut water, Water::Beside, Vec2::ZERO);
             let middle = origin.here(IVec2::ZERO);
             commands.spawn((InArea, Name::new("Open sea"), Mesh3d(meshes.add(water)), MeshMaterial3d(sea.0.clone()), Transform::from_xyz(middle.x, 0.0, middle.y), NotShadowCaster));
         }
@@ -449,7 +449,7 @@ fn draw(
             commands.entity(part).insert(NotShadowCaster);
         }
         if let Some(mut water) = area.def.water_level_y.and_then(|level| water(&points, plan.patch, s.wide as f32, level, own)) {
-            surf.teach(&mut water, false, frame(s.least()) + s.wide as f32 * 0.5);
+            surf.teach(&mut water, Water::Beside, frame(s.least()) + s.wide as f32 * 0.5);
             commands.entity(part).with_child((Mesh3d(meshes.add(water)), MeshMaterial3d(sea.0.clone()), NotShadowCaster));
         }
         land.drawn.insert(s, part);

@@ -12,7 +12,7 @@ use bevy::world_serialization::WorldInstanceReady;
 use super::air::Air;
 use super::origin::Origin;
 use super::ripples::Pool;
-use super::surf::Surf;
+use super::surf::{Surf, Water};
 use super::tide::Tide;
 use crate::area::CurrentArea;
 
@@ -176,7 +176,7 @@ fn pour_sea(
         .unwrap_or_default();
     for part in water {
         if let Some(mut mesh) = parts.get(part).ok().and_then(|m| meshes.get_mut(&m.0)) {
-            surf.teach(&mut mesh, near(part), Vec2::ZERO);
+            surf.teach(&mut mesh, if near(part) { Water::Near } else { Water::Far }, Vec2::ZERO);
         }
         {
             commands
