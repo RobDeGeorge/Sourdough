@@ -6,7 +6,9 @@ Called by station.py, whose shapes and numbers it uses (`st`). Heights are
 heights above the sea; places in the tower are measured from its middle.
 """
 
+import functools
 import math
+import random
 
 import bpy
 from mathutils import Matrix, Vector
@@ -39,6 +41,19 @@ def at(r, a, z):
 
 
 # --- the porch door, which was only a picture of one
+
+def own_dice(make):
+    """The station throws one set of dice for everything, so what is made in here
+    brings its own: nothing outside changes when something inside does."""
+    @functools.wraps(make)
+    def made(st, *rest):
+        shared, st.dice = st.dice, random.Random(make.__name__)
+        try:
+            return make(st, *rest)
+        finally:
+            st.dice = shared
+    return made
+
 
 def old_door(st):
     """The leaf comes off the old porch and hangs on its own hinge. Its first place
@@ -258,6 +273,7 @@ def weight(st, iron):
 
 # --- the lantern's own wall, from inside, and its door
 
+@own_dice
 def lantern_inside(st, iron, glass, corner):
     """`corner(k, r, z)` is station.py's: where the bars between the panes stand."""
     for k in range(16):
@@ -381,6 +397,7 @@ def lamps(st):
     iron.done("Station_Tower_Brackets", Matrix(), solid="none")
 
 
+@own_dice
 def build(st):
     old_door(st)
     s, stone, iron, rail, line = st.Shape(True), st.Shape(), st.Shape(), st.Shape(), st.Shape()

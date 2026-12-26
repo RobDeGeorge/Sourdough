@@ -460,6 +460,8 @@ def build_tower():
                     lambda u, z: edge(k, u, 0.05 * (6.98 - min(z, 6.98)) / 0.5 if z > 6.4 else 0.055, z)
                     + out * (0.012 * rough(u * 9 + k * 7, z * 4) if 0.01 < u < 0.99 else 0), "PBR_StoneSlates", out,
                     [(0.375, 0.625, tower_inside.FLOOR - 0.02, 6.98)] if k == 0 else ())
+        if k == 0:
+            dice.random()  # for the third stone that was here, so all that is made later stays as it was
         # Coping stones, three to a side, with a fall to shed the rain.
         # On the side of the porch, two, with the way in between them.
         for t0, t1 in ((0, 0.375), (0.625, 1)) if k == 0 else [(i / 3 + (0.004 if i else 0), (i + 1) / 3 - (0.004 if i < 2 else 0)) for i in range(3)]:
