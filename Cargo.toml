@@ -60,12 +60,14 @@ lto = "thin"
 codegen-units = 4
 strip = "debuginfo"
 
-# What the browser downloads: size first.
+# What the browser downloads. Built for speed: "s" is 3.5 MB less to fetch, but a
+# fifth slower on a slow processor.
 [profile.web]
 inherits = "release"
-opt-level = "s"
-lto = "fat"
-codegen-units = 1
+opt-level = 3
+# "fat" makes it a little smaller but needs over 10 GB of memory to build; kora has 15.
+lto = "thin"
+codegen-units = 4
 # wasm-bindgen removes the names itself; stripping here hides what it needs.
 strip = false
 debug = false

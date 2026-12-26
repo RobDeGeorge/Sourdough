@@ -10,9 +10,10 @@
 use std::f32::consts::TAU;
 
 use bevy::asset::RenderAssetUsages;
-use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::mesh::{AttributeQuantization, Indices, PrimitiveTopology};
 use bevy::prelude::*;
 
+use super::grass::packed;
 use super::pseudo_rand;
 
 const YELLOW: f32 = 0.08;
@@ -20,10 +21,13 @@ const STALK: f32 = 0.25;
 const CHICKWEED: f32 = 0.5;
 const TOOTHED: f32 = 0.7;
 const STRAW: f32 = 1.0;
+/// Taken off the last number for small ones that sink early: `vertex` in painted.wesl.
+const EARLY: f32 = 0.05;
 
-/// Veins in a mallow leaf, and steps round the rim from one to the next.
+/// Veins in a mallow leaf, and steps round the rim from one to the next, close
+/// by and further off, where first the teeth and then the pleats are too small to see.
 const VEINS: usize = 7;
-const STEPS: usize = 6;
+const STEPS: [usize; 3] = [6, 2, 1];
 
 /// Smooth noise from 0 to 1, the same every time.
 pub fn patchy(x: f32, z: f32, seed: u32) -> f32 {
@@ -81,6 +85,10 @@ impl Footing {
 
 #[derive(Default)]
 pub struct Herbs {
+    /// 0 to be looked at closely, 1 for some way off, 2 for further.
+    simple: u8,
+    /// Small plants that go before the others do.
+    early: bool,
     positions: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
     colors: Vec<[f32; 4]>,
@@ -89,11 +97,23 @@ pub struct Herbs {
 }
 
 impl Herbs {
+    pub fn drawn(simple: u8, early: bool) -> Self {
+        Self { simple, early, ..default() }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.indices.is_empty()
     }
 
-    fn point(&mut self, at: Vec3, color: [f32; 4], uv: [f32; 2]) {
+    /// Lowest and highest.
+    pub fn span(&self) -> Vec2 {
+        self.positions.iter().fold(Vec2::new(f32::MAX, f32::MIN), |s, p| Vec2::new(s.x.min(p[1]), s.y.max(p[1])))
+    }
+
+    fn point(&mut self, at: Vec3, mut color: [f32; 4], uv: [f32; 2]) {
+        if self.early {
+            color[2] -= EARLY;
+        }
         self.positions.push(at.to_array());
         self.normals.push([0.0; 3]);
         self.colors.push(color);
@@ -133,7 +153,9 @@ impl Herbs {
             let middle = foot.on(way.x * reach, way.z * reach, above);
             let tip = Vec3::new(r(k + 4) - 0.5, 0.0, r(k + 5) - 0.5) * 0.75 + way * 0.2;
             let up = (foot.up.lerp(Vec3::Y, 0.3) + tip).normalize_or(Vec3::Y);
-            self.stalk(foot.on(0.0, 0.0, 0.012), middle, r(k + 6));
+            if self.simple < 2 {
+                self.stalk(foot.on(0.0, 0.0, 0.012), middle, r(k + 6));
+            }
             // The oldest, furthest out, are the ones that turn.
             let kind = if out > 0.55 && r(k + 7) < 0.07 { YELLOW } else { 0.0 };
             self.fan(middle, up, way, wide, [0.35 + 0.65 * above / 0.115, r(k + 6), kind]);
@@ -161,14 +183,15 @@ impl Herbs {
         let first = self.positions.len() as u32;
         let wind = 0.012;
         self.point(middle, [high, shade, kind, 0.0], [0.0, 0.0]);
-        let steps = VEINS * STEPS;
+        let each = STEPS[self.simple as usize];
+        let steps = VEINS * each;
         for i in 0..=steps {
             // The notch where the stalk comes in stays open.
             let angle = (i as f32 / steps as f32 - 0.5) * (TAU - 0.5);
-            let beat = (i % STEPS) as f32 / STEPS as f32;
-            // 1 on a vein, 0 in the fold between two.
-            let vein = (beat * 2.0 - 1.0).abs();
-            let tooth = if i % 2 == 1 { 0.93 } else { 1.0 };
+            let beat = (i % each) as f32 / each as f32;
+            // 1 on a vein, 0 in the fold between two; far off, neither.
+            let vein = if each == 1 { 0.5 } else { (beat * 2.0 - 1.0).abs() };
+            let tooth = if self.simple > 0 { 0.965 } else if i % 2 == 1 { 0.93 } else { 1.0 };
             let long = wide * tooth * (0.90 + 0.10 * (1.0 - (1.0 - vein).powi(2)));
             // Between the veins the leaf stands up, and the rim turns down.
             let lift = wide * (0.17 * (1.0 - vein) - 0.05 + 0.09 * (angle * 1.5 + shade * 9.0).sin());
@@ -231,7 +254,8 @@ impl Herbs {
         let r = |i: u32| pseudo_rand(seed.wrapping_mul(113).wrapping_add(i));
         let leaves = 4 + (r(0) * 4.0) as u32;
         let size = 0.85 + 0.55 * r(1);
-        const STATIONS: u32 = 13;
+        // Its teeth are lost a few steps away, its outline is not.
+        let stations = [13, 7, 5][self.simple as usize];
         for leaf in 0..leaves {
             let k = 10 + leaf * 40;
             let turn = leaf as f32 * 2.4 + r(k) * 0.9;
@@ -245,8 +269,8 @@ impl Herbs {
                 // Up through whatever grows round it, then over and down.
                 (way * long * t, way, 0.020 + 0.055 * (t * 5.0).min(1.0) + long * arch * (t * 1.7 - t * t * 1.75))
             };
-            for i in 0..STATIONS {
-                let t = i as f32 / (STATIONS - 1) as f32;
+            for i in 0..stations {
+                let t = i as f32 / (stations - 1) as f32;
                 let (at, _, above) = rib(t);
                 let tone = [0.35 + 0.65 * (t * 2.0).min(1.0), r(k + 4), TOOTHED, 0.02 * t];
                 self.point(foot.on(at.x, at.y, above), tone, [0.0, t]);
@@ -254,8 +278,8 @@ impl Herbs {
                     let own = r(k + 6 + i * 2 + side);
                     // A bare stalk, then broad, then a blunt end.
                     let body = 0.022 + 0.17 * rise(0.12, 0.55, t) * (1.0 - rise(0.72, 1.0, t).powi(2) * 0.96);
-                    let tip = i % 2 == side;
-                    let wide = long * body * if tip { 0.95 + 0.35 * own } else { 0.36 + 0.22 * own };
+                    let tip = i % 2 == side && self.simple == 0;
+                    let wide = long * body * if self.simple > 0 { 0.8 } else if tip { 0.95 + 0.35 * own } else { 0.36 + 0.22 * own };
                     let (at, way, above) = rib(if tip { (t - 0.055).max(0.0) } else { t });
                     let edge = at + way.perp() * wide * if side == 0 { 1.0 } else { -1.0 };
                     let lift = above + wide * (0.30 + 0.5 * (own - 0.5));
@@ -344,15 +368,20 @@ impl Herbs {
         }
     }
 
-    pub fn mesh(self) -> Mesh {
+    /// With its middle this high.
+    pub fn mesh(mut self, high: f32) -> Mesh {
+        for p in &mut self.positions {
+            p[1] -= high;
+        }
         let normals: Vec<[f32; 3]> =
             self.normals.iter().map(|n| Vec3::from(*n).normalize_or(Vec3::Y).to_array()).collect();
-        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs)
-            .with_inserted_indices(Indices::U32(self.indices))
+            .with_inserted_indices(Indices::U32(self.indices));
+        packed(mesh, AttributeQuantization::Unorm8)
     }
 }
 
@@ -362,9 +391,9 @@ mod tests {
 
     #[test]
     fn plants_are_whole_and_lie_low() {
-        for seed in 0..60 {
+        for seed in 0..90 {
             let foot = Footing { at: Vec3::new(1.0, 2.0, 3.0), up: Vec3::new(0.3, 0.9, 0.1).normalize() };
-            let mut herbs = Herbs::default();
+            let mut herbs = Herbs::drawn((seed % 3) as u8, seed % 2 == 1);
             herbs.mallow(foot, seed);
             herbs.chickweed(foot, seed);
             herbs.straw(foot, seed);

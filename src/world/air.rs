@@ -17,7 +17,7 @@ pub const MAX_WINDOWS: usize = 6;
 pub struct Air {
     /// Colours; then how high the tide stands, and how high the sand is wet.
     pub sky: [Vec4; 5],
-    /// Towards the sun, or by night the bigger moon: whichever lights the world.
+    /// Towards the sun, or by night the brighter moon: whichever lights the world.
     /// Then 1 if the big fire is lit by its ready-made shadows even close by.
     pub moon: Vec4,
     /// Its colour, then how much frost lies about.
@@ -81,7 +81,7 @@ impl Air {
 
     /// As it is at dusk. `day.rs` turns it to the right hour before it is seen.
     pub fn of(area: &CurrentArea) -> Self {
-        Self::at(area, &Now::at(19.0, area))
+        Self::at(area, &Now::at(0, 19.0, area))
     }
 
     pub fn at(area: &CurrentArea, now: &Now) -> Self {
@@ -123,8 +123,8 @@ impl Air {
             screens_tall[i] = *tall;
         }
         let mut colors = [sky.horizon, sky.low, sky.mid, sky.zenith, sky.sunset].map(|c| c.extend(1.0));
-        colors[0].w = super::tide::at(now.hour, area);
-        colors[1].w = super::tide::wet_to(now.hour, area);
+        colors[0].w = super::tide::at(now.t);
+        colors[1].w = super::tide::wet_to(now.t);
         let (house, house_up, rooms) = area.def.house.as_ref().map(|h| h.for_shader()).unwrap_or_default();
         let mut lamp_rooms = [Vec4::NEG_ONE; MAX_LAMPS / 4];
         for (i, l) in area.layout.lights.iter().enumerate().take(MAX_LAMPS - first).filter(|(_, l)| l.fixed) {

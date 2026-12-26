@@ -18,6 +18,7 @@ mod lights;
 pub mod loose;
 mod orders;
 mod merge;
+pub mod moons;
 mod painted;
 mod birds;
 pub mod hand_lamp;
@@ -29,6 +30,7 @@ mod sky;
 mod smoke;
 mod stones;
 pub mod tide;
+pub mod tune;
 mod water;
 mod wind;
 
@@ -55,7 +57,7 @@ impl Plugin for WorldPlugin {
             stones::StonesPlugin,
             water::WaterPlugin,
         ));
-        app.add_plugins((birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin));
+        app.add_plugins((birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin, tune::TunePlugin));
     }
 }
 

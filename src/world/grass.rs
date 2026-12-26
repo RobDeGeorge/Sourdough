@@ -4,7 +4,7 @@
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
-use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
+use bevy::mesh::{AttributeQuantization, MeshAttributeCompressionFlags, MeshCompressionArgs, Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
@@ -27,12 +27,35 @@ const STUBS: f32 = 26.0;
 /// Blades are gathered into patches this wide, so unseen ones are skipped.
 const PATCH: f32 = 12.5;
 
-/// Straw and chickweed go in smaller ones: they are only drawn close by. Much
-/// smaller, and a slow processor spends its time asking for them one by one.
-const PLOT: f32 = 9.0;
+/// Low plants go in plots, each sort in its own, drawn from here to there from
+/// the eye. The broad ones are drawn three times over, simpler further off;
+/// straw and chickweed are small, so half of them go early (`EARLY`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Sort {
+    /// How simply: see `Herbs::simple`.
+    Broad(u8),
+    Small,
+    Early,
+}
 
-fn plot(small: bool) -> f32 {
-    if small { PLOT } else { PATCH }
+impl Sort {
+    /// How wide its plots are. Much smaller, and a slow processor spends its
+    /// time asking for them one by one.
+    fn plot(self) -> f32 {
+        if matches!(self, Sort::Broad(_)) { 9.0 } else { 5.0 }
+    }
+
+    /// Up to where they have sunk into the ground, `vertex` in painted.wesl,
+    /// and half a plot more.
+    fn drawn(self) -> VisibilityRange {
+        match self {
+            Sort::Broad(0) => VisibilityRange::abrupt(0.0, 11.5),
+            Sort::Broad(1) => VisibilityRange::abrupt(11.5, 19.0),
+            Sort::Broad(_) => VisibilityRange::abrupt(19.0, 34.0),
+            Sort::Small => VisibilityRange::abrupt(0.0, 15.0),
+            Sort::Early => VisibilityRange::abrupt(0.0, 11.0),
+        }
+    }
 }
 
 pub struct GrassPlugin;
@@ -186,11 +209,13 @@ impl Patch {
     }
 
     fn mesh(self) -> Mesh {
-        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
-            .with_inserted_indices(Indices::U32(self.indices))
+            .with_inserted_indices(Indices::U32(self.indices));
+        // How far wind moves a long blade is more than 1.
+        packed(mesh, AttributeQuantization::Float16)
     }
 }
 
@@ -237,17 +262,38 @@ fn grow(
         base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, ..default() },
         extension: PaintedLight::new(&area, Kind::Herb),
     });
-    for ((x, z, small), bed) in beds.into_iter().filter(|(_, bed)| !bed.is_empty()) {
+    // Every drawing of a plot changes over at the same step, so they measure
+    // from one middle, at the height the plants stand.
+    let mut heights: HashMap<(i32, i32, bool), Vec2> = HashMap::default();
+    for ((x, z, sort), bed) in &beds {
+        let span = heights.entry((*x, *z, matches!(sort, Sort::Broad(_)))).or_insert(Vec2::new(f32::MAX, f32::MIN));
+        *span = Vec2::new(span.x.min(bed.span().x), span.y.max(bed.span().y));
+    }
+    for ((x, z, sort), bed) in beds.into_iter().filter(|(_, bed)| !bed.is_empty()) {
+        let high = heights[&(x, z, matches!(sort, Sort::Broad(_)))].element_sum() * 0.5;
         commands.spawn((
             InArea,
             NotShadowCaster,
-            Mesh3d(meshes.add(bed.mesh())),
+            Mesh3d(meshes.add(bed.mesh(high))),
             MeshMaterial3d(material.clone()),
-            Transform::from_translation(Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5) * plot(small)),
-            // They have sunk into the ground by then: `vertex` in painted.wesl.
-            VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, if small { 17.5 } else { 36.0 }) },
+            Transform::from_translation(Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5) * sort.plot() + Vec3::Y * high),
+            sort.drawn(),
         ));
     }
+}
+
+/// Under half the bytes for each point: there are millions, and all of them
+/// stay on the graphics card.
+pub fn packed(mesh: Mesh, colors: AttributeQuantization) -> Mesh {
+    let small = MeshCompressionArgs {
+        compress_indices: true,
+        quantize_attributes: vec![(Mesh::ATTRIBUTE_COLOR.id, colors)].into(),
+        // Not the positions: Bevy 0.20 forgets how to unpack those of a mesh
+        // that only the graphics card keeps, and draws nothing.
+        compress_attributes: MeshAttributeCompressionFlags::COMPRESS_NORMAL | MeshAttributeCompressionFlags::COMPRESS_UV0,
+    };
+    // Grass has no uv, and says so; the rest is packed all the same.
+    mesh.compressed_mesh(&small).unwrap_or_else(|(mesh, _)| mesh)
 }
 
 /// Nothing falls where nothing grew.
@@ -257,8 +303,7 @@ fn smooth_in(cover: f32) -> f32 {
 
 /// By patch, and by whether it is short turf.
 type Patches<T> = HashMap<(i32, i32, bool), T>;
-/// Low plants, by plot and by whether they are the small sort.
-type Plots = HashMap<(i32, i32, bool), Herbs>;
+type Plots = HashMap<(i32, i32, Sort), Herbs>;
 
 fn grow_on(mesh: &Mesh) -> (Patches<Patch>, Plots) {
     let mut patches: Patches<Patch> = HashMap::default();
@@ -318,9 +363,22 @@ fn grow_on(mesh: &Mesh) -> (Patches<Patch>, Plots) {
                         (u, v) = (1.0 - u, 1.0 - v);
                     }
                     let spot = a + (b - a) * u + (c - a) * v;
-                    let key = ((spot.x / plot(small)).floor() as i32, (spot.z / plot(small)).floor() as i32, small);
-                    let middle = Vec3::new(key.0 as f32 + 0.5, 0.0, key.1 as f32 + 0.5) * plot(small);
-                    plant(beds.entry(key).or_default(), Footing { at: spot - middle, up: slope }, s);
+                    let sorts: &[Sort] = match small {
+                        true if k % 2 == 1 => &[Sort::Early],
+                        true => &[Sort::Small],
+                        false => &[Sort::Broad(0), Sort::Broad(1), Sort::Broad(2)],
+                    };
+                    for &sort in sorts {
+                        let wide = sort.plot();
+                        let key = ((spot.x / wide).floor() as i32, (spot.z / wide).floor() as i32, sort);
+                        let middle = Vec3::new(key.0 as f32 + 0.5, 0.0, key.1 as f32 + 0.5) * wide;
+                        let bed = beds.entry(key).or_insert_with(|| match sort {
+                            Sort::Broad(simple) => Herbs::drawn(simple, false),
+                            Sort::Small => Herbs::default(),
+                            Sort::Early => Herbs::drawn(0, true),
+                        });
+                        plant(bed, Footing { at: spot - middle, up: slope }, s);
+                    }
                 }
             };
             sow(MALLOWS * bed.mallow * cover, 1, false, Herbs::mallow);

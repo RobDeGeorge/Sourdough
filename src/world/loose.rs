@@ -20,6 +20,8 @@ const THROW: f32 = 420.0;
 const FASTEST_THROW: f32 = 11.0;
 const WATER_DENSITY: f32 = 1000.0;
 const G: f32 = 9.81;
+/// Seconds after which a thing that still bobs about has found its place too.
+const SETTLED_BY: f32 = 5.0;
 
 #[derive(Component)]
 pub struct Loose {
@@ -35,13 +37,28 @@ pub struct Loose {
     wet: bool,
     /// Somebody is leaning on it this tick.
     leaned_on: bool,
+    /// Where it belongs: where it was built, then where it first came to lie.
     pub home: Transform,
+    /// It has found its place, or somebody moved it before it could.
+    settled: bool,
+    age: f32,
 }
 
 impl Loose {
     /// Its middle, seen from its origin.
     pub fn middle(&self) -> Vec3 {
         self.centre
+    }
+
+    /// Somebody is moving it: wherever it lies down now is not its home.
+    pub fn taken(&mut self) {
+        self.settled = true;
+    }
+
+    /// Is it where it belongs? What floats goes up, down and round as it likes.
+    pub fn at_home(&self, now: &Transform) -> bool {
+        let off = now.translation - self.home.translation;
+        off.xz().length() < 0.25 && (self.wet || (off.y.abs() < 0.25 && now.rotation.angle_between(self.home.rotation) < 0.35))
     }
 
     pub fn wet(&self) -> bool {
@@ -64,7 +81,7 @@ impl Plugin for LoosePlugin {
         app.init_resource::<Hands>()
             .add_systems(OnEnter(AppState::Building), |mut hands: ResMut<Hands>| hands.0 = None)
             .add_systems(Update, reach_out.after(super::stones::throw).run_if(in_state(AppState::Playing)))
-            .add_systems(FixedUpdate, (wake_with_the_tide, float, shove, carry, bring_back).run_if(in_state(AppState::Playing)));
+            .add_systems(FixedUpdate, (settle, wake_with_the_tide, float, shove, carry, bring_back).run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -101,7 +118,7 @@ pub fn let_go(
     let size = half * 2.0;
     let turn = Vec3::new(size.y * size.y + size.z * size.z, size.x * size.x + size.z * size.z, size.x * size.x + size.y * size.y);
     commands.entity(object).insert((
-        Loose { points, centre: (lo + hi) * 0.5 * size, half, volume, chunk: half.min_element().max(0.03) * 0.8, layer, wet: false, leaned_on: false, home: at },
+        Loose { points, centre: (lo + hi) * 0.5 * size, half, volume, chunk: half.min_element().max(0.03) * 0.8, layer, wet: false, leaned_on: false, home: at, settled: false, age: 0.0 },
         RigidBody::Dynamic,
         Mass(mass),
         AngularInertia::new((turn * mass / 12.0).max(Vec3::splat(1e-4))),
@@ -144,6 +161,23 @@ impl Aabb3 {
             min: b.min.min(Vec3::from(*p)),
             max: b.max.max(Vec3::from(*p)),
         })
+    }
+}
+
+/// Things are built a little above the ground, and drop and roll until they lie
+/// still, or float on whatever tide there is. That is where they belong.
+fn settle(time: Res<Time>, mut things: Query<(&mut Loose, &Transform, Has<Sleeping>)>) {
+    for (mut thing, at, still) in &mut things {
+        if thing.settled {
+            continue;
+        }
+        thing.age += time.delta_secs();
+        if still || thing.age > SETTLED_BY {
+            if at.translation.distance(thing.home.translation) < 2.5 {
+                thing.home = *at;
+            }
+            thing.settled = true;
+        }
     }
 }
 
@@ -232,6 +266,7 @@ fn shove(
             continue;
         }
         thing.leaned_on = true;
+        thing.taken();
         let short = (pace - forces.linear_velocity().dot(way)).max(0.0);
         let impulse = (SHOVE * time.delta_secs()).min(short * mass.0 * 0.5);
         // Hands go a little above the middle, so round things roll.
@@ -249,7 +284,7 @@ fn reach_out(
     bodies: Query<&ColliderOf>,
     parts: Query<&Children>,
     layers: Query<(), With<CollisionLayers>>,
-    mut things: Query<(&Loose, &Mass, Forces)>,
+    mut things: Query<(&mut Loose, &Mass, Forces)>,
     mut ui: MessageWriter<ToUi>,
     mut told: Local<Option<&'static str>>,
 ) {
@@ -291,6 +326,9 @@ fn reach_out(
         && let Some(body) = found
     {
         hands.0 = Some(body);
+        if let Ok((mut thing, ..)) = things.get_mut(body) {
+            thing.taken();
+        }
         // Carried things do not get in the way of whoever carries them.
         set_layer(&mut commands, body, LOOSE);
         commands.entity(body).remove::<Sleeping>();

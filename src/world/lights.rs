@@ -73,7 +73,7 @@ impl Plugin for LightsPlugin {
 fn setup_sky_light(mut commands: Commands, area: Res<CurrentArea>) {
     commands.insert_resource(GlobalAmbientLight { brightness: 0.0, ..default() });
 
-    let moonlight = Vec3::from(area.def.moons.luma_dir).normalize_or(Vec3::Y);
+    let moonlight = super::moons::at(0.0).0.way;
     let shadows = if FULL_LIGHTING {
         CascadeShadowConfigBuilder {
             num_cascades: 3,

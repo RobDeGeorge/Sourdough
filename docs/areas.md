@@ -6,7 +6,7 @@ An area is one place in the world, such as Twinmoon Cove.
 |---|---|
 | `blender/areas/<id>.blend` | you, in Blender. The master for what is built. |
 | `blender/land/<id>.py` | you: the recipe for its ground, sea and plants. See `land.md`. |
-| `assets/areas/<id>/area.json` | you: name, water level (`null` for no sea), how far from the edge to stop the player, moons, and `look`: any colour or air setting in `Look` (`src/area.rs`) you want different from the usual dusk. It is how the place looks at 19:00; the other hours are in `src/world/day.rs` |
+| `assets/areas/<id>/area.json` | you: name, water level (`null` for no sea), how far from the edge to stop the player, and `look`: any colour or air setting in `Look` (`src/area.rs`) you want different from the usual dusk. It is how the place looks at 19:00; the other hours are in `src/world/day.rs` |
 | `assets/areas/<id>/lore.json` | you: what people and things say |
 | `assets/areas/<id>/scene.glb`, `layout.json` | `scripts/mt export <id>`. Do not edit. |
 

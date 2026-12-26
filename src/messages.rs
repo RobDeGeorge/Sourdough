@@ -6,6 +6,9 @@
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+use crate::world::tune::{Shift, Tune};
 
 /// Interface -> game.
 #[derive(Message, Debug, Clone, Deserialize)]
@@ -19,6 +22,13 @@ pub enum ToGame {
         target: [f32; 3],
         #[serde(default)]
         walk: bool,
+    },
+    /// Stand on the ground at a spot, wherever that is. `look`: which way to face.
+    Stand {
+        x: f32,
+        z: f32,
+        #[serde(default)]
+        look: Option<[f32; 3]>,
     },
     ReturnToSpawn,
     /// Go to another area, or back to the start of this one.
@@ -36,6 +46,13 @@ pub enum ToGame {
     Bring { what: String },
     /// Every loose thing back where it began.
     TidyUp,
+    /// Everything that differs from how it was built: see `tune.rs`.
+    Tune {
+        #[serde(default)]
+        numbers: Tune,
+        #[serde(default)]
+        objects: HashMap<String, Shift>,
+    },
     /// Leave out dear things, 0 to 3: see `Ease` in `state.rs`.
     Ease { level: u8 },
     Bookmark,
@@ -46,6 +63,9 @@ pub enum ToGame {
         hour: Option<f32>,
         #[serde(default)]
         minutes: Option<f32>,
+        /// Midnights since the first dusk: where the moons are.
+        #[serde(default)]
+        day: Option<i32>,
     },
     Settings {
         sensitivity: Option<f32>,
@@ -68,6 +88,8 @@ pub enum ToUi {
         mode: &'static str,
         pos: [f32; 3],
         target: [f32; 3],
+        /// How high the feet are.
+        feet: f32,
         grounded: bool,
         nearby_id: Option<String>,
     },
@@ -83,8 +105,10 @@ pub enum ToUi {
     /// A `seat` within reach, `seated`, or none.
     Seat { state: Option<&'static str> },
     /// The hour, 0 to 24. Sent twice a second.
-    Clock { hour: f32 },
+    Clock { hour: f32, day: i32 },
     Bookmark { pos: [f32; 3], target: [f32; 3] },
+    /// What the console can bring here. Sent on arriving.
+    Things { names: Vec<&'static str> },
     /// What came of something asked in the console.
     Answer { text: String, ok: bool },
 }

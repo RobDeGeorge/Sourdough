@@ -35,6 +35,14 @@ impl Burning {
     pub fn left(&self) -> f32 {
         (1.0 - self.age / self.life).max(0.0)
     }
+
+    /// As it was before the fire. Where it goes is for the caller to say.
+    pub fn undo(&mut self, commands: &mut Commands, thing: Entity) {
+        for (part, look) in self.looks.drain(..) {
+            commands.entity(part).insert(MeshMaterial3d(look));
+        }
+        commands.entity(thing).insert((GravityScale(1.0), Visibility::Inherited)).remove::<(Burning, Sleeping)>();
+    }
 }
 
 pub struct BurningPlugin;
@@ -114,11 +122,7 @@ fn burn(
             if to.length() > AWAY || (to.length() > 5.0 && eye.forward().dot(to.normalize_or_zero()) < 0.2) {
                 *at = loose.home;
                 (vel.0, spin.0) = (Vec3::ZERO, Vec3::ZERO);
-                *seen = Visibility::Inherited;
-                for (part, look) in it.looks.drain(..) {
-                    commands.entity(part).insert(MeshMaterial3d(look));
-                }
-                commands.entity(thing).insert(GravityScale(1.0)).remove::<(Burning, Sleeping)>();
+                it.undo(&mut commands, thing);
             }
             continue;
         }

@@ -1,6 +1,7 @@
 //! The player: what they ask for (`input`), how the body moves (`motion`), and
 //! what they see (`camera`).
 
+mod arrive;
 mod camera;
 mod input;
 pub mod motion;
@@ -14,7 +15,7 @@ pub use input::IntentSystems;
 pub use input::PlayerIntent;
 
 use crate::area::{CurrentArea, InArea};
-use crate::messages::ToGame;
+use crate::messages::{ToGame, ToUi};
 use crate::state::AppState;
 use crate::world::tide::Tide;
 use motion::{Motion, Solids};
@@ -165,10 +166,15 @@ fn move_player(
 fn obey_interface(
     mut requests: MessageReader<ToGame>,
     area: Res<CurrentArea>,
+    tide: Res<Tide>,
+    space: SpatialQuery,
+    parents: Query<&ChildOf>,
+    names: Query<&Name>,
     mut intent: ResMut<PlayerIntent>,
-    player: Single<(&mut Player, &mut Motion, &mut MoveMode)>,
+    player: Single<(Entity, &mut Player, &mut Motion, &mut MoveMode)>,
+    mut ui: MessageWriter<ToUi>,
 ) {
-    let (mut player, mut motion, mut mode) = player.into_inner();
+    let (me, mut player, mut motion, mut mode) = player.into_inner();
     let mut toggle = std::mem::take(&mut intent.toggle_mode);
     for request in requests.read() {
         match request {
@@ -183,6 +189,25 @@ fn obey_interface(
                 *mode = if *walk { MoveMode::Walk } else { MoveMode::Fly };
                 intent.look_towards(eye, (*target).into());
                 player.previous = motion.pos;
+            }
+            ToGame::Stand { x, z, look } => {
+                let (b, edge) = (area.layout.bounds, area.def.edge_margin);
+                let (in_x, in_z) = (x.clamp(b.min_x + edge, b.max_x - edge), z.clamp(b.min_z + edge, b.max_z - edge));
+                let sea = tide.level(&area).unwrap_or(NO_SEA);
+                // What is solid is a part of the thing that has the name.
+                let land = |part: Entity| parents.get(part).ok().and_then(|p: &ChildOf| names.get(p.parent()).ok()).is_some_and(|n| n.as_str() == "Ground");
+                let Some(feet) = arrive::stand(&space, &land, me, in_x, in_z, sea - WADE_DEPTH + 0.1) else {
+                    ui.write(ToUi::Answer { text: format!("There is nowhere to stand near {in_x:.1} {in_z:.1}."), ok: false });
+                    continue;
+                };
+                *motion = Motion::standing_at(feet + Vec3::Y * 0.05);
+                *mode = MoveMode::Walk;
+                if let Some(look) = look {
+                    intent.look_along((*look).into());
+                }
+                player.previous = motion.pos;
+                let edge = if (in_x, in_z) == (*x, *z) { "" } else { " That is as far as the world goes." };
+                ui.write(ToUi::Answer { text: format!("At {:.1} {:.1}, height {:.1}.{edge}", feet.x, feet.z, feet.y), ok: true });
             }
             ToGame::ReturnToSpawn => {
                 *motion = Motion::standing_at(Vec3::from(area.spawn.pos) + Vec3::Y * 0.1);

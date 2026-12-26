@@ -121,7 +121,23 @@ const PLACES: [Vec2; 3] = [Vec2::new(0.0, -1.0), Vec2::new(0.0, 1.0), Vec2::new(
 
 /// The boat being rowed, if any.
 #[derive(Resource, Default)]
-struct Aboard(Option<Entity>);
+pub struct Aboard(pub Option<Entity>);
+
+impl Boat {
+    /// Back to where it was built, lying still. Was it anywhere else?
+    pub fn go_home(&mut self) -> bool {
+        let ahead = self.berth.rotation * Vec3::NEG_Z;
+        let heading = (-ahead.x).atan2(-ahead.z);
+        let turned = Vec2::from_angle(self.heading).angle_to(Vec2::from_angle(heading)).abs();
+        let away = (self.place - self.berth.translation).xz().length() > 0.25 || turned > 0.15;
+        (self.place, self.heading) = (self.berth.translation, heading);
+        (self.vel, self.spin) = (Vec3::ZERO, 0.0);
+        if away {
+            (self.aground, self.lie) = (0.0, 0.0);
+        }
+        away
+    }
+}
 
 pub struct BoatPlugin;
 
@@ -227,10 +243,7 @@ fn climb(
     let (me, mut motion, mut mode) = player.into_inner();
     if requests.read().any(|r| matches!(r, ToGame::ReturnToSpawn)) {
         for (_, mut boat, _) in &mut boats {
-            boat.place = boat.berth.translation;
-            let ahead = boat.berth.rotation * Vec3::NEG_Z;
-            boat.heading = (-ahead.x).atan2(-ahead.z);
-            (boat.vel, boat.spin) = (Vec3::ZERO, 0.0);
+            boat.go_home();
         }
     }
     // Flying off, or being sent home, also counts as getting out.

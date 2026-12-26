@@ -9,6 +9,7 @@ use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use serde::Deserialize;
 
 use crate::area::CurrentArea;
+use crate::messages::{ToGame, ToUi};
 use crate::player::motion::Motion;
 use crate::player::{IntentSystems, MoveMode, PlayerIntent};
 use crate::state::{AppState, PanelOpen};
@@ -68,6 +69,12 @@ struct Leg {
     /// By the end, whether such a lantern should be alight.
     #[serde(default)]
     lamp: Option<bool>,
+    /// On arrival, ask this of the game, as the console does.
+    #[serde(default)]
+    ask: Vec<ToGame>,
+    /// And by the end it must have answered with these words.
+    #[serde(default)]
+    says: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -103,6 +110,7 @@ struct Run {
     rowing: f32,
     passed: usize,
     lingered: f32,
+    heard: String,
 }
 
 /// A place to take a picture from: eye and target.
@@ -114,6 +122,12 @@ struct View {
     /// Dusk if left out.
     #[serde(default)]
     hour: Option<f32>,
+    /// Midnights since the first dusk.
+    #[serde(default)]
+    day: i32,
+    /// Stand on the ground at this x and z instead of `pos`.
+    #[serde(default)]
+    stand: Option<[f32; 2]>,
     /// Put the hand lantern down here first. It stays for the views after.
     #[serde(default)]
     lantern: Option<[f32; 3]>,
@@ -166,7 +180,11 @@ fn take_photos(
     }
     if step == 0 {
         requests.write(crate::messages::ToGame::Teleport { pos: view.pos, target: view.target, walk: false });
-        requests.write(crate::messages::ToGame::Clock { hour: Some(view.hour.unwrap_or(19.0)), minutes: None });
+        if let Some([x, z]) = view.stand {
+            let look = Some((Vec3::from(view.target) - Vec3::from(view.pos)).into());
+            requests.write(crate::messages::ToGame::Stand { x, z, look });
+        }
+        requests.write(crate::messages::ToGame::Clock { hour: Some(view.hour.unwrap_or(19.0)), minutes: None, day: Some(view.day) });
         requests.write(crate::messages::ToGame::Ease { level: view.ease });
         if let Some((lantern, mut at, mut speed)) = lanterns.iter_mut().next() {
             hands.0 = view.held.then_some(lantern);
@@ -228,6 +246,7 @@ impl Plugin for AutotestPlugin {
  rowing: 0.0,
  passed: 0,
             lingered: 0.0,
+            heard: String::new(),
         })
         .add_systems(
             PreUpdate,
@@ -260,11 +279,19 @@ fn drive(
     player: Single<(&mut Motion, &mut MoveMode)>,
     things: Query<(&Name, &GlobalTransform)>,
     mut lamps: Query<&mut crate::world::hand_lamp::HandLamp>,
+    mut asks: MessageWriter<ToGame>,
+    mut told: MessageReader<ToUi>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let (mut motion, mut mode) = player.into_inner();
     let run = &mut *run;
     intent.travel = Vec3::ZERO;
+    for word in told.read() {
+        if let ToUi::Answer { text, .. } = word {
+            println!("      it says: {text}");
+            run.heard.push_str(text);
+        }
+    }
 
     let Some(mut leg) = run.legs.get(run.index).cloned() else {
         println!("{} legs, {} failed", run.legs.len(), run.failures);
@@ -394,6 +421,11 @@ fn drive(
                 println!("{}  the lantern is {}", if lit == want { "ok  " } else { "FAIL" }, if lit { "alight" } else { "out" });
                 run.failures += (lit != want) as u32;
             }
+            if let Some(words) = &leg.says {
+                let ok = run.heard.contains(words.as_str());
+                println!("{}  it should say: {words}", if ok { "ok  " } else { "FAIL" });
+                run.failures += !ok as u32;
+            }
             run.settling = None;
             run.lingered = 0.0;
             run.index += 1;
@@ -454,5 +486,7 @@ fn drive(
         leg.name, leg.expect, feet.x, feet.y, feet.z, run.furthest, run.aside, left, run.elapsed
     );
     run.elapsed = 0.0;
+    run.heard.clear();
+    asks.write_batch(leg.ask.iter().cloned());
     run.settling = Some(if leg.grab { THROW_FRAME + GRAB_TIME } else if leg.throw || leg.moves.is_some() { THROW_FRAME + 1 } else { SETTLE_FRAMES });
 }

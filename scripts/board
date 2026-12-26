@@ -115,7 +115,12 @@ def main():
     if a.help:
         return print(__doc__)
     if a.do == "show":
-        return print(open(FILE, encoding="utf-8").read(), end="")
+        print(open(FILE, encoding="utf-8").read(), end="")
+        said = subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "notes")], capture_output=True, text=True)
+        waiting = said.stdout.count("[ ] note ")
+        if waiting:
+            print(f"\nThe owner left {waiting} note{'s' * (waiting > 1)} in the game that nobody has settled: scripts/notes")
+        return
     need = {"start": 1, "note": 2, "done": 2, "release": 2, "take": 1, "add": 2, "strike": 2}
     if a.do not in need or len(a.args) != need[a.do]:
         fail("did not understand that.\n\n" + __doc__)

@@ -57,12 +57,18 @@ try {
     writeFileSync(join(shots, `${name}.png`), Buffer.from(data, 'base64'));
   };
   const key = async (code, ms) => {
-    const k = { code, key: code.startsWith('Key') ? code.slice(3).toLowerCase() : code };
+    const k = { code, key: code.startsWith('Key') ? code.slice(3).toLowerCase() : code.replace('Digit', '') };
     await send('Input.dispatchKeyEvent', { type: 'keyDown', ...k });
     await sleep(ms);
     await send('Input.dispatchKeyEvent', { type: 'keyUp', ...k });
   };
 
+  const patient = async (what) => { for (let i = 0; i < 30; i++) { if (await run(what)) return true; await sleep(200); } return false; };
+  // How bright the picture is, read in the frame it was drawn.
+  const brightness = `() => new Promise((done) => requestAnimationFrame(() => {
+    const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d');
+    x.drawImage(document.getElementById('mindtide-canvas'), 0, 0, 32, 32);
+    done(x.getImageData(0, 0, 32, 32).data.reduce((a, b, k) => a + (k % 4 < 3 ? b : 0), 0) / 3072); }))`;
   await send('Runtime.enable');
   await send('Page.enable');
   // Listen in on the game's reports without changing the page.
@@ -188,6 +194,25 @@ try {
     const off = Math.hypot(there.pos[0] - place[1].pos[0], there.pos[2] - place[1].pos[2]);
     check(`tp ${place[0]} lands on its feet`, there.mode === 'Walk' && there.grounded && off < 0.6, `${off.toFixed(2)} m off, dropped ${(place[1].pos[1] - there.pos[1]).toFixed(2)} m`);
   }
+  // Spots given by numbers: the porch has a roof, the last is out at sea.
+  for (const [line, x, z] of [['tp -4 14', -4, 14], ['tp 9.6, 10.6 west', 9.6, 10.6]]) {
+    const answer = await type(line);
+    await sleep(1200);
+    const there = await seen('hud');
+    const off = Math.hypot(there.pos[0] - x, there.pos[2] - z);
+    check(line, answer.startsWith('At ') && there.mode === 'Walk' && there.grounded && off < 3.2, `${answer} ${off.toFixed(2)} m off, feet at ${there.feet.toFixed(2)}`);
+  }
+  const west = await seen('hud');
+  check('facing west is facing the sea', west.target[2] - west.pos[2] < -11, (west.target[2] - west.pos[2]).toFixed(1));
+  check('tp says no to open water', (await type('tp 0 -50')).startsWith('There is nowhere to stand'));
+  await type('mark my spot');
+  await type('tp dock');
+  await type('tp my spot');
+  await sleep(800);
+  const again = await seen('hud');
+  check('a mark brings you back', Math.hypot(again.pos[0] - west.pos[0], again.pos[2] - west.pos[2]) < 0.3);
+  await type('unmark my spot');
+  check('the compass shows', await run(`document.getElementById('place').style.display !== 'none' && /^W .*x .*z .*height/.test(document.getElementById('place-numbers').textContent)`), await run(`document.getElementById('place-numbers').textContent`));
   await type('time noon');
   await type('tp beach');
   await sleep(4000);
@@ -196,6 +221,16 @@ try {
   await run(`document.getElementById('console').style.opacity = 0`);
   await picture('12-brought');
   await run(`document.getElementById('console').style.opacity = 1`);
+  check('bring knows colours', (await type('bring Amber')) === 'Here is an amber float.');
+  check('and what is not here', (await type('bring piano')).startsWith('I can bring: crate, barrel'));
+  await type('day 1');
+  await type('time noon');
+  await sleep(5000);
+  const quickly = await type('time');
+  check('the clock keeps up with a short day', quickly !== 'It is 12:00.', quickly);
+  await type('time STOP');
+  check('time go remembers the day', (await type('time go')) === 'A day lasts one minute.');
+  await type('day 48');
   const put = await type('tidy');
   check('tidy finds what was brought', parseInt(/^Put (\d+) things/.exec(put)?.[1] ?? 0, 10) >= 3, put);
 
@@ -206,8 +241,12 @@ try {
   await type('spawn');
   await type('speed 2');
   const quick = (await seen('hud')).pos;
+  // A click in the log, and Esc still belongs to the console.
+  await run(`document.getElementById('console-line').blur()`);
   // Letters typed there must not move the player.
+  await key('KeyW', 60);
   await send('Input.insertText', { text: 'www' });
+  await run(`document.getElementById('console-line').blur()`);
   await key('Escape', 60);
   await sleep(900);
   check('Esc closes it and gives the mouse back', !(await consoleShown()) && await run(`document.pointerLockElement?.id === 'mindtide-canvas'`));
@@ -224,6 +263,57 @@ try {
   await type('day 48');
   await key('Escape', 60);
   await sleep(4000);
+
+  // W held while the console opens, and let go inside it.
+  const w = { code: 'KeyW', key: 'w' };
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', ...w });
+  await sleep(300);
+  await key('KeyT', 60);
+  await sleep(200);
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', ...w });
+  await key('Escape', 60);
+  await sleep(500);
+  const halted = (await seen('hud')).pos;
+  await sleep(1000);
+  const since = (await seen('hud')).pos;
+  const crept = Math.hypot(since[0] - halted[0], since[2] - halted[2]);
+  check('a key let go in the console stays let go', crept < 0.05, `${crept.toFixed(2)} m`);
+  const compassShown = () => run(`getComputedStyle(document.getElementById('place')).display !== 'none'`);
+  const before = await compassShown();
+  await key('KeyP', 60);
+  await sleep(200);
+  check('P hides the compass', before && !(await compassShown()));
+  await key('KeyP', 60);
+  await sleep(200);
+  check('and brings it back', await compassShown());
+
+  // Talking to Claude: the passcode, a word, an answer on screen, a setting, a version.
+  {
+  const { writeFileSync, appendFileSync, readFileSync: slurp } = await import('node:fs');
+  const talked = () => slurp('target/talk/talk.jsonl', 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  await key('KeyT', 60);
+  await sleep(200);
+  check('talking needs the passcode', (await type('claude hello')).startsWith('First tell it who you are'));
+  check('a wrong one is refused', (await type('claude passcode 1')) === 'That is not the passcode.');
+  check('the right one is not', (await type('claude passcode 314159')).startsWith('This browser knows you'));
+  check('and it is not kept among old lines', !(await run(`localStorage.getItem('mindtide_console')`)).includes('314159'));
+  const sent = await type('claude Make it <b>hazy</b>');
+  check('what is said arrives, with its place', talked()[0].text === 'Make it <b>hazy</b>' && talked()[0].who === 'owner' && talked()[0].pos.length === 3, sent);
+  await key('Escape', 60);
+  await sleep(700);
+  appendFileSync('target/talk/talk.jsonl', `${JSON.stringify({ id: 2, who: 'claude', text: 'As <b>you</b> like', at_iso: '' })}\n`);
+  check('the answer comes on screen', await patient(`document.getElementById('said').textContent === 'claude As <b>you</b> like'`));
+  const clear = await run(`(${brightness})()`);
+  writeFileSync('target/talk/live.json', JSON.stringify({ numbers: { haze: 9, mist: 9, light: 0.2 }, sounds: { all: 0 } }));
+  await sleep(3500);
+  const hazy = await run(`(${brightness})()`);
+  check('a setting changes the world at once', Math.abs(hazy - clear) > 3, `${clear.toFixed(1)} to ${hazy.toFixed(1)}`);
+  const quiet = await run(`import('./sound.js').then((s) => s.level())`);
+  check('and the sounds', quiet < 0.004, `level ${quiet.toFixed(4)}`);
+  await picture('18-said');
+  writeFileSync('target/talk/live.json', '{}');
+  await sleep(1500);
+  }
 
   // Turn the clock to noon with the slider, then on an hour with a key.
   const dusk = (await seen('clock'))?.hour;
@@ -242,6 +332,42 @@ try {
   await picture('10-settings');
   await run(`document.getElementById('pause-overlay').style.display = 'none'`);
 
+  // A note, left where you stand, then read in the menu.
+  await sleep(1500);
+  const shown = (what) => run(`getComputedStyle(document.getElementById('${what}')).display !== 'none'`);
+  await key('KeyN', 60);
+  await sleep(900);
+  check('N opens a note, empty', await shown('note') && (await run(`document.getElementById('note-line').value`)) === '');
+  await send('Input.insertText', { text: 'the step is <b>too high</b>' });
+  await picture('13-note');
+  await key('Enter', 60);
+  await sleep(1500);
+  const { notes } = JSON.parse(await run(`fetch('/api/notes').then((r) => r.text())`));
+  const stood = (await seen('hud')).pos;
+  check('the note is kept with its place', notes.length === 1 && notes[0].text === 'the step is <b>too high</b>'
+    && notes[0].area === 'twinmoon_cove' && Math.hypot(notes[0].pos[0] - stood[0], notes[0].pos[2] - stood[2]) < 0.5, JSON.stringify(notes.map((n) => [n.text, n.pos])));
+  const light = await run(`new Promise((done) => { const i = new Image(); i.onerror = () => done(-1); i.onload = () => {
+    const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'); x.drawImage(i, 0, 0, 32, 32);
+    done(x.getImageData(0, 0, 32, 32).data.reduce((a, b, k) => a + (k % 4 < 3 ? b : 0), 0) / 3072); }; i.src = '/api/notes/1.jpg'; })`);
+  check('and a picture of what was seen', light > 12, `mean brightness ${light}`);
+  check('and the box closes', !(await shown('note')));
+  await key('KeyB', 60);
+  await sleep(1200);
+  check('B shows the board', await shown('pane-board') && (await run(`document.querySelectorAll('#pane-board details').length`)) >= 5);
+  await picture('14-board');
+  await key('Digit5', 60); // by number, as a player would
+  await run(`document.querySelector('[data-ptab="notes"]').click()`);
+  await sleep(900);
+  check('the note can be read there', (await run(`document.querySelector('#pane-notes article p')?.textContent`)) === 'the step is <b>too high</b>');
+  await picture('15-notes');
+  await run(`document.querySelector('[data-ptab="main"]').click()`);
+  await sleep(200);
+  await picture('16-menu');
+  await run(`document.querySelector('[data-ptab="controls"]').click()`);
+  await sleep(200);
+  await picture('17-keys');
+  await run(`document.getElementById('pause-overlay').style.display = 'none'`);
+
   // Through the pause menu to the other area, and back.
   for (const [area, name] of [['workshop', '7-workshop'], ['twinmoon_cove', '8-back-in-the-cove']]) {
     await run(`window.__seen.ready = null`);
@@ -255,6 +381,54 @@ try {
   }
 
   check('no errors or warnings', problems.length === 0, problems.slice(0, 4).join('\n      '));
+
+  // A day of a length that is not in the list, after coming back.
+  // Travelling let go of the mouse: click in first.
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+    await send('Input.dispatchMouseEvent', { type, x: 640, y: 360, button: 'left', clickCount: 1 });
+  }
+  await sleep(700);
+  await key('KeyT', 60);
+  await sleep(300);
+  const ownDay = await type('day 33');
+  check('a day of any length', ownDay === 'A day lasts 33 minutes.', ownDay);
+  await key('Escape', 60);
+  await sleep(1200);
+  await send('Page.navigate', { url });
+  await sleep(1500);
+  const reloaded = Date.now();
+  while (!(await seen('hud')) && Date.now() - reloaded < 60000) await sleep(200);
+  check('the length of a day is kept', (await run(`document.getElementById('opt-day').value`)) === '33', await run(`document.getElementById('opt-day').value`));
+
+  // A version to try is offered, and Y goes there and to the same spot.
+  {
+  const { writeFileSync, mkdirSync, cpSync } = await import('node:fs');
+  mkdirSync('target/preview', { recursive: true });
+  for (const part of ['dist', 'assets']) cpSync(part, `target/preview/${part}`, { recursive: true });
+  await sleep(1500);
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+    await send('Input.dispatchMouseEvent', { type, x: 640, y: 360, button: 'left', clickCount: 1 });
+  }
+  await sleep(700);
+  await key('KeyT', 60);
+  await sleep(200);
+  await type('tp beach');
+  await key('Escape', 60);
+  await sleep(1200);
+  const left = (await seen('hud')).pos;
+  writeFileSync('target/preview/preview.json', JSON.stringify({ words: 'nothing at all', commit: '' }));
+  check('a new version is offered', await patient(`document.getElementById('offer').textContent === 'To try: nothing at all. Y goes there'`));
+  await picture('19-offer');
+  await key('KeyY', 60);
+  await sleep(2500);
+  const gone = Date.now();
+  while (!(await seen('hud')) && Date.now() - gone < 60000) await sleep(200);
+  await sleep(1500);
+  const landed = await seen('hud');
+  check('Y goes there', (await run('location.pathname')) === '/preview/' && !!landed, `${((Date.now() - gone) / 1000).toFixed(1)} s`);
+  check('and to the same spot', Math.hypot(landed.pos[0] - left[0], landed.pos[2] - left[2]) < 0.5);
+  }
+
   ws.close();
 } catch (err) {
   check('the test itself ran', false, err.stack);

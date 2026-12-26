@@ -6,6 +6,11 @@ let out, meter, noise, pink, shiver, walls;
 let volume = 0.7;
 let hushed = false;
 const beds = {};
+let told = {}; // how many times the usual each sound is, and all of them
+const times = (name) => (told[name] ?? 1) * (told.all ?? 1);
+
+/** Loudness by name, changed while playing: { sea: 0.5, steps: 0.7, all: 0.8 }. */
+export function tune(by) { told = by ?? {}; }
 
 const rand = (a, b) => a + Math.random() * (b - a);
 
@@ -220,6 +225,7 @@ function bed(name) {
 
 function setBed(name, level, pan = 0) {
   const b = beds[name];
+  level *= times(name);
   b.level = level;
   b.gain.setTargetAtTime(level, ctx.currentTime, 0.18);
   b.pan.setTargetAtTime(Math.max(-0.85, Math.min(0.85, pan * 0.8)), ctx.currentTime, 0.12);
@@ -404,6 +410,7 @@ function bubbles(to, count, loud) {
 export function play({ what, gain: g, pan }) {
   if (!ctx || ctx.state !== 'running' || !makes[what] || g < 0.004) return;
   if (what.startsWith('step_')) steps = ctx.currentTime;
+  g *= times(what.startsWith('step_') ? 'steps' : what);
   makes[what](voice(g * 0.55, pan), Math.min(g, 1.5));
   own.pitch = own.long = 1;
 }

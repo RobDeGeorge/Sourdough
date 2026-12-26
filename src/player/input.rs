@@ -103,7 +103,7 @@ impl Plugin for InputPlugin {
 
 fn read_input(
     time: Res<Time>,
-    keys: Res<ButtonInput<KeyCode>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
     mouse: Res<AccumulatedMouseMotion>,
     panel: Res<PanelOpen>,
     mut intent: ResMut<PlayerIntent>,
@@ -113,6 +113,8 @@ fn read_input(
     intent.throw = false;
     intent.grab = false;
     if panel.0 {
+        // A key let go while typing is never heard of: let go of them all now.
+        keys.release_all();
         intent.travel = Vec3::ZERO;
         intent.sprint = false;
         intent.jump = false;

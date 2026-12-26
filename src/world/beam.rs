@@ -23,11 +23,6 @@ impl BeamMaterial {
     pub fn beam(color: LinearRgba) -> Self {
         Self { glow: Glow { color, shape: Vec4::new(2.2, 1.0, 0.0, 0.0) } }
     }
-
-    /// For a sphere around something bright. Alpha is the strength in the middle.
-    pub fn halo(color: LinearRgba) -> Self {
-        Self { glow: Glow { color, shape: Vec4::new(4.0, 0.0, 0.0, 0.0) } }
-    }
 }
 
 impl Material for BeamMaterial {
