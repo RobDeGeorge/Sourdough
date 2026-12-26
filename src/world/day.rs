@@ -313,7 +313,8 @@ impl Now {
         for (i, lamp) in lamps.iter_mut().enumerate() {
             let fire = i >= first && area.layout.lights.get(i - first).is_some_and(|l| l.is_fire());
             let round = if i < first { 0.0 } else { (i - first) as f32 * 0.03 };
-            *lamp = if fire { 1.0 } else { between(hour, 18.1 + round, 7.0 + round, 0.05) };
+            // By day the sun drowns the light of a fire, and the shadows it throws.
+            *lamp = if fire { 0.08 + 0.92 * between(hour, 17.4, 7.4, 1.2) } else { between(hour, 18.1 + round, 7.0 + round, 0.05) };
         }
         let stars = between(hour, 17.9, 6.6, 2.4);
         let other = if by_day { luma } else { other };

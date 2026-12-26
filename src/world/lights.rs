@@ -310,6 +310,7 @@ fn flicker(
     time: Res<Time>,
     blaze: Res<super::Blaze>,
     ease: Res<Ease>,
+    now: Option<Res<Now>>,
     mut turn: ResMut<Turn>,
     eye: Query<&Transform, (With<PlayerCamera>, Without<Flicker>)>,
     mut lights: Query<(&mut PointLight, &mut Transform, &Flicker)>,
@@ -321,6 +322,7 @@ fn flicker(
         if !f.casts {
             continue;
         }
+        light.intensity *= now.as_ref().map_or(1.0, |n| n.lamps[f.lamp]);
         let near = eye.distance(f.home) < SHADOWS_WITHIN;
         turn.by_the_fire = near;
         // A slow computer has the ready-made shadows too, but they cannot
