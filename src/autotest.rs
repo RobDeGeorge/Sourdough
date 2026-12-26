@@ -181,6 +181,7 @@ fn take_photos(
     mut commands: Commands,
     mut photos: ResMut<Photos>,
     mut settled: Local<u32>,
+    mut held: Local<u32>,
     mut requests: MessageWriter<crate::messages::ToGame>,
     mut hands: ResMut<crate::world::loose::Hands>,
     tide: Res<crate::world::tide::Tide>,
@@ -194,6 +195,15 @@ fn take_photos(
         return;
     }
     let (index, step) = (photos.frame / PHOTO_FRAMES, photos.frame % PHOTO_FRAMES);
+    // A ring needs seconds to spread. There is room for 27 frames of that; wait here for the rest.
+    let more = photos.views.get(index).and_then(|v| v.splash).map_or(0, |s| (s[3] as u32).saturating_sub(27));
+    if step == 2 {
+        if *held < more {
+            *held += 1;
+            return;
+        }
+        *held = 0;
+    }
     photos.frame += 1;
     let Some(view) = photos.views.get(index) else {
         exit.write(AppExit::Success);

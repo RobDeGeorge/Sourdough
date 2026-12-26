@@ -45,8 +45,9 @@ fn stirred_light(entry: vec2<f32>, under: f32) -> vec3<f32> {
         mix(textureLoad(ripples, base + vec2<i32>(0, 1), 0), textureLoad(ripples, base + vec2<i32>(1, 1), 0), f.x), f.y);
     // ocean.wesl draws these waves 1.6 times as steep as they are.
     let bends = 0.25 * 1.6 * under;
+    let gathers = bends * 1.5; // beside the net the true amount is hard to see
     let some = smoothstep(1.0, 10.0, rim) * smoothstep(0.04, 0.35, air.moon.y) * (1.0 - smoothstep(2.5, 4.5, under));
-    let gathered = 1.0 / clamp(1.0 + bends * w.w, 0.36, 3.0);
+    let gathered = 1.0 / clamp(1.0 + gathers * w.w, 0.36, 3.0);
     return vec3<f32>(-w.xy * bends * some, mix(1.0, gathered, some));
 }
 
