@@ -16,8 +16,33 @@ PREVIEW=/home/kora/mindtide-preview
 LOCK=/home/kora/mindtide-board/.testing
 alone() {
   [ -z "${MT_ALONE:-}" ] || return 0
+  local rank=2
+  case "$1" in deploy) rank=0 ;; check|batch) rank=1 ;; esac
+  exec "$TOOLS/scripts/mt" turn --rank "$rank" "$TOOLS/scripts/mt" "$@"
+}
+# A turn for any command. Going live comes first, then full checks, then pictures and trials.
+# Whoever has rank 0 or 1 says so for as long as it waits, by a lock beside the real one; the others,
+# when their turn comes, look whether somebody better is waiting, and if so stand back.
+# Locks are let go when their holder dies, so nothing can be left behind.
+t_turn() {
+  local rank=2 r better
+  if [ "${1:-}" = --rank ]; then rank=$2; shift 2; fi
+  [ $# -gt 0 ] || { echo "scripts/mt turn <command ...>"; exit 1; }
+  if [ -n "${MT_ALONE:-}" ]; then "$@"; return; fi
   if ! flock -n "$LOCK" true; then echo "waiting for another agent's test or deploy to finish"; fi
-  MT_ALONE=1 exec flock -o "$LOCK" "$TOOLS/scripts/mt" "$@"
+  if [ "$rank" -lt 2 ]; then exec 6>"$LOCK.$rank"; flock -s 6; fi
+  exec 7>"$LOCK"
+  while :; do
+    for ((r = 0; r < rank; r++)); do flock "$LOCK.$r" true; done
+    flock 7
+    better=""
+    for ((r = 0; r < rank; r++)); do flock -n "$LOCK.$r" true || better=1; done
+    [ -n "$better" ] || break
+    flock -u 7
+    sleep 0.2
+  done
+  exec 6>&-
+  MT_ALONE=1 "$@" 7>&-
 }
 
 # Checks run here, on a copy of the commit, so the agent's own folder stays free to work in.
@@ -46,6 +71,8 @@ scripts/mt <command>
   web       build the browser version into dist/
   webtest   start that build in a real browser, press keys, take pictures
   speed     build, then tour ten spots beside what is live: speeds, and pictures of both
+  turn      wait for the graphics card and run something: scripts/mt turn <command ...>. Going live
+            goes first, then full checks, then all else
   spare     run a long job that can wait, such as baking land or a big cargo build; it stands
             still while speed is measured: scripts/mt spare [--cap GB] <command ...>
   check     test, walk, web, webtest and the tour, on a copy of your last commit: do this
@@ -425,20 +452,13 @@ t_quick() {
   if [ ${#routes[@]} -gt 0 ]; then
     mapfile -t routes < <(printf '%s\n' "${routes[@]}" | sort -u)
     echo "walks: ${routes[*]}"
-    MT_HERE=$PWD turn walk "${routes[@]}"
+    MT_HERE=$PWD t_turn "$TOOLS/scripts/mt" walk "${routes[@]}"
   elif [ "${1:-}" = walks ]; then echo "nothing here can change a walk"; fi
   [ "$(vouched)" = "$key" ] && [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "FAIL  the folder changed meanwhile: once more"; exit 1; }
   mkdir -p "$QUICK"; date '+%F %T' >"$QUICK/$key"
   find "$QUICK" -type f -mtime +7 -delete
   echo "QUICK CHECK PASSED: it builds and the unit tests pass${routes[*]:+, and those walks}. No browser has seen it and nobody has measured it"
 }
-# A turn for tests, for one command, without giving up what comes after it.
-turn() {
-  if [ -n "${MT_ALONE:-}" ]; then "$TOOLS/scripts/mt" "$@"; return; fi
-  if ! flock -n "$LOCK" true; then echo "waiting for another agent's test or deploy to finish"; fi
-  MT_ALONE=1 flock -o "$LOCK" "$TOOLS/scripts/mt" "$@"
-}
-
 # Several finished branches share one full check. They are put together when the turn
 # comes and not before, on what is live then: so nobody going live meanwhile spoils it.
 # The commits are chosen at once, as with `check`.
@@ -707,7 +727,7 @@ case "${1:-}" in
   speed|webtest|deploy) alone "$@" ;;
 esac
 case "${1:-}" in
-  export|land|photo|new-area|test|walk|web|webtest|speed|spare|quick|batch|part-here|check|check-here|review|preview|deploy|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
+  export|land|photo|new-area|test|walk|web|webtest|speed|turn|spare|quick|batch|part-here|check|check-here|review|preview|deploy|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
   run) cargo run ;;
   ""|help|-h|--help) usage ;;
   # Said as a failure: a script that asked for something this copy lacks must not go on.
