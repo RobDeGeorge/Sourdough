@@ -117,7 +117,7 @@ def wall(st, s, stone):
     # A window is a third wider at the inside of the wall than at the sash.
     splay = math.asin(HALF * 1.32 / WELL)
     zs = [FLOOR + 0.62 * i for i in range(1, 36)]
-    zs = [z for z in zs if z < 28.7] + [FLOOR, 28.80]
+    zs = [z for z in zs if z < 28.7] + [FLOOR, TOP - 0.025]  # up into the floor above: it runs straight past the windows, the deck runs round
     tall = st.HOLE[1]
     zs = st.cuts(zs, [(z - tall - 0.22, z + tall + 0.06) for _, z in windows] + [(FLOOR, FLOOR + TALL)])
 
@@ -252,7 +252,7 @@ def lantern_floor(st, iron, rail):
     # The ledge the hatch is cut back to.
     for k in range(m):
         p, q = a0 + (a1 - a0) * k / m, a0 + (a1 - a0) * (k + 1) / m
-        iron.prism([tuple(at(r, a, 0).xy) for r, a in ((1.868, p), (1.975, p), (1.975, q), (1.868, q))], [lambda x, y, z=z: Vector((x, y, z)) for z in (TOP - 0.06, TOP + 0.004)], "Iron_Forged")
+        iron.prism([tuple(at(r, a, 0).xy) for r, a in ((1.838, p), (1.975, p), (1.975, q), (1.838, q))], [lambda x, y, z=z: Vector((x, y, z)) for z in (TOP - 0.06, TOP + 0.004)], "Iron_Forged")
     # A rail round the hole: along the well, and across the end nobody walks out of.
     r = NEWEL + 0.025
     line = [at(r, a0 + (a1 - a0) * k / 12, TOP + 0.95) for k in range(13)]
@@ -281,7 +281,7 @@ def lantern_inside(st, iron, glass, corner):
             continue
         a, b = (corner(j, 1.885, 0) for j in (k, k + 1))
         look = -(a + b)
-        for z0, z1 in ((TOP, 29.55), (29.55, 30.085)):
+        for z0, z1 in ((TOP - 0.02, 29.55), (29.55, 30.085)):
             iron.quad([(a.x, a.y, z0), (b.x, b.y, z0), (b.x, b.y, z1), (a.x, a.y, z1)], "Indoor_BonePaint", look)
         iron.quad([(*(a * 1.0).xy, 30.085), (*(b * 1.0).xy, 30.085), (*(b * 1.03).xy, 30.085), (*(a * 1.03).xy, 30.085)], "Indoor_BonePaint", (0, 0, 1))
     # The door stands open against the next plate: iron below, a pane above.
