@@ -1,0 +1,2655 @@
+{
+ "frame": "house metres; origin SW outside corner; x east, y north; z above finished floor. pos = centre in plan, bottom in height. size = width, depth, height at rot 0, when the front faces +y (north). rot_deg anticlockwise from above: 0 north, 90 west, 180 south, -90 east. For beds the front is the foot.",
+ "passes": {
+  "1": "needed for the room to read",
+  "2": "makes it lived in",
+  "3": "finishing touches"
+ },
+ "materials": {
+  "limewash": {
+   "hex_srgb": "#E4DDCB",
+   "engine": "PBR_LighthouseStucco",
+   "use": "walls above the boarding"
+  },
+  "sea_paint": {
+   "hex_srgb": "#6F8A8C",
+   "engine": "plain, rough 0.7",
+   "use": "boarding, dresser, painted joinery"
+  },
+  "sea_paint_dark": {
+   "hex_srgb": "#40585C",
+   "engine": "plain, rough 0.6",
+   "use": "doors, tub outside, desk"
+  },
+  "bone_paint": {
+   "hex_srgb": "#D3CAB4",
+   "engine": "plain, rough 0.6",
+   "use": "ceiling boards, bedsteads"
+  },
+  "cedar_old": {
+   "hex_srgb": "#8A7663",
+   "engine": "PBR_DockPlanks",
+   "use": "scrubbed or silvered wood, same as the dock"
+  },
+  "timber_dark": {
+   "hex_srgb": "#4A3527",
+   "engine": "PBR_DarkTimber",
+   "use": "beams, mantel, settle, case wood"
+  },
+  "cliff_stone": {
+   "hex_srgb": "#7C7672",
+   "engine": "PBR_StoneSlates",
+   "use": "fireplace, hearth, range plinth"
+  },
+  "slate": {
+   "hex_srgb": "#4B5058",
+   "engine": "PBR_StoneSlates",
+   "use": "sink, kitchen and bath floor"
+  },
+  "iron": {
+   "hex_srgb": "#25262A",
+   "engine": "plain, rough 0.55, metal 0.8",
+   "use": "range, pump, hinges"
+  },
+  "brass": {
+   "hex_srgb": "#A9803F",
+   "engine": "plain, rough 0.35, metal 1",
+   "use": "small, handled things only"
+  },
+  "copper": {
+   "hex_srgb": "#9A5B3C",
+   "engine": "plain, rough 0.4, metal 1",
+   "use": "kettle, bath heater"
+  },
+  "enamel": {
+   "hex_srgb": "#E9E4D6",
+   "engine": "plain, rough 0.25",
+   "use": "tub inside, basin, WC, mugs"
+  },
+  "wool_cream": {
+   "hex_srgb": "#C9B48F",
+   "engine": "plain, rough 1",
+   "use": "knits, blankets"
+  },
+  "wool_teal": {
+   "hex_srgb": "#2F5257",
+   "engine": "plain, rough 1",
+   "use": "Mara's hat colour: her chair, visitor's quilt"
+  },
+  "wool_plum": {
+   "hex_srgb": "#5C4358",
+   "engine": "plain, rough 1",
+   "use": "the dusk: rug, settle cushion"
+  },
+  "amber_cloth": {
+   "hex_srgb": "#B4702A",
+   "engine": "plain, rough 0.9",
+   "use": "Mara's coat colour: ONE thing per room"
+  },
+  "linen": {
+   "hex_srgb": "#D9D0BE",
+   "engine": "plain, rough 0.95",
+   "use": "sheets, towels, curtains"
+  },
+  "sea_glass": {
+   "hex_srgb": "#7FB3A6",
+   "engine": "plain, rough 0.2",
+   "use": "keepsake bottles"
+  },
+  "paper": {
+   "hex_srgb": "#CDBE9C",
+   "engine": "plain, rough 0.95",
+   "use": "books, drawings"
+  },
+  "clay": {
+   "hex_srgb": "#96603F",
+   "engine": "plain, rough 0.8",
+   "use": "crocks, pots"
+  },
+  "dried_plant": {
+   "hex_srgb": "#A08D55",
+   "engine": "plain, rough 1",
+   "use": "mullein, mallow, marram"
+  }
+ },
+ "doors": [
+  {
+   "name": "D1 front",
+   "room": "great room",
+   "hinge": [
+    6.475,
+    8.65
+   ],
+   "closed_dir": [
+    -1,
+    0
+   ],
+   "open_dir": [
+    0,
+    -1
+   ],
+   "leaf": 0.95
+  },
+  {
+   "name": "D3",
+   "room": "bathroom",
+   "hinge": [
+    7.55,
+    3.86
+   ],
+   "closed_dir": [
+    1,
+    0
+   ],
+   "open_dir": [
+    0,
+    -1
+   ],
+   "leaf": 0.9
+  },
+  {
+   "name": "D4",
+   "room": "bedroom 1",
+   "hinge": [
+    7.85,
+    5.2
+   ],
+   "closed_dir": [
+    1,
+    0
+   ],
+   "open_dir": [
+    0,
+    1
+   ],
+   "leaf": 0.9
+  },
+  {
+   "name": "D5",
+   "room": "bedroom 2",
+   "hinge": [
+    9.7,
+    4.99
+   ],
+   "closed_dir": [
+    0,
+    -1
+   ],
+   "open_dir": [
+    1,
+    0
+   ],
+   "leaf": 0.92
+  }
+ ],
+ "windows": [
+  {
+   "from": 1.425,
+   "name": "N1",
+   "wall": "N",
+   "to": 2.375,
+   "sill": 0.85,
+   "head": 2.2
+  },
+  {
+   "from": 3.525,
+   "name": "N2",
+   "wall": "N",
+   "to": 4.475,
+   "sill": 0.85,
+   "head": 2.2
+  },
+  {
+   "from": 9.725,
+   "name": "N3",
+   "wall": "N",
+   "to": 10.675,
+   "sill": 0.85,
+   "head": 2.2
+  },
+  {
+   "from": 6.425,
+   "name": "E1",
+   "wall": "E",
+   "to": 7.375,
+   "sill": 0.85,
+   "head": 2.2
+  },
+  {
+   "from": 2.225,
+   "name": "E2",
+   "wall": "E",
+   "to": 3.175,
+   "sill": 0.85,
+   "head": 2.2
+  },
+  {
+   "from": 1.6,
+   "name": "S1",
+   "wall": "S",
+   "to": 2.8,
+   "sill": 1.1,
+   "head": 2.1
+  },
+  {
+   "from": 4.725,
+   "name": "S2",
+   "wall": "S",
+   "to": 5.675,
+   "sill": 0.85,
+   "head": 2.2
+  },
+  {
+   "from": 8.15,
+   "name": "S3",
+   "wall": "S",
+   "to": 8.75,
+   "sill": 1.45,
+   "head": 2.2
+  },
+  {
+   "from": 10.925,
+   "name": "S4",
+   "wall": "S",
+   "to": 11.875,
+   "sill": 0.85,
+   "head": 2.2
+  }
+ ],
+ "curtains": "Two linen panels a window, gathered to 0.22 m wide each, 6 folds, 6 cm off the wall, on a cedar rod. S1 over the sink: half curtain on the lower sash only. S3 is frosted: none. N2 over the desk: none, so the tower always shows.",
+ "pieces": [
+  {
+   "order": 1,
+   "id": "fireplace",
+   "room": "living",
+   "name": "Fireplace, stone surround",
+   "pos": [
+    0.55,
+    6.2,
+    0
+   ],
+   "rot_deg": -90,
+   "size": [
+    1.9,
+    0.4,
+    2.6
+   ],
+   "materials": [
+    "cliff_stone"
+   ],
+   "build": "The architect's breast, dressed: 1.90 x 0.40 to the ceiling. Opening 1.00 wide, 0.85 high, back at x 0.10 (0.65 deep), under one long lintel stone 1.35 x 0.20. Stack 7 to 8 uneven courses of separate bevelled blocks like the headland cliff: long, thin, a few proud by 2 cm. Soot: darken vertex colours inside and 0.3 m above the opening. Low grate: 5 iron bars.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 2,
+   "id": "hearth",
+   "room": "living",
+   "name": "Hearth slab",
+   "pos": [
+    1.0,
+    6.2,
+    0
+   ],
+   "rot_deg": -90,
+   "size": [
+    1.7,
+    0.5,
+    0.03
+   ],
+   "materials": [
+    "slate"
+   ],
+   "build": "Three flagstones side by side, 3 cm high, 1 cm bevel, outer corners worn round.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 3,
+   "id": "mantel",
+   "room": "living",
+   "name": "Mantel beam",
+   "pos": [
+    0.81,
+    6.2,
+    1.28
+   ],
+   "rot_deg": -90,
+   "size": [
+    1.84,
+    0.2,
+    0.12
+   ],
+   "materials": [
+    "timber_dark"
+   ],
+   "build": "Shelf 0.15 deep in front of the stone, 0.05 let into it. One squared drift beam, corners wavering 1 cm, two old bolt holes, on two stone corbels.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 4,
+   "id": "settle",
+   "room": "living",
+   "name": "Settle facing the fire",
+   "pos": [
+    3.9,
+    6.0,
+    0
+   ],
+   "rot_deg": 90,
+   "size": [
+    1.6,
+    0.62,
+    0.95
+   ],
+   "materials": [
+    "timber_dark",
+    "wool_plum"
+   ],
+   "build": "Low back so the fire shows over it from the door. Back of 5 upright boards 0.95 high, solid ends with one curved cut, plank seat at 0.43, box base. Seat cushion 1.5 x 0.5 x 0.07, rounded box, dented twice.",
+   "kind": "seat",
+   "pass": 1,
+   "seat": {
+    "pos": [
+     3.9,
+     6.0,
+     0.5
+    ],
+    "turn_deg": 90,
+    "wide": 1.1
+   },
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 5,
+   "id": "mara_chair",
+   "room": "living",
+   "name": "Mara's armchair",
+   "pos": [
+    2.4,
+    7.5,
+    0
+   ],
+   "rot_deg": 130,
+   "size": [
+    0.78,
+    0.8,
+    1.02
+   ],
+   "materials": [
+    "wool_teal",
+    "timber_dark"
+   ],
+   "build": "Wing chair, one side more worn. Sculpted clay: seat block 0.42 high, back tilted 10 degrees, two wings, rolled arms, turned feet 8 cm. Dent in seat; arms paler on top.",
+   "kind": "seat",
+   "pass": 1,
+   "seat": {
+    "pos": [
+     2.362,
+     7.468,
+     0.46
+    ],
+    "turn_deg": 130,
+    "wide": 0.3
+   },
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 6,
+   "id": "friend_chair",
+   "room": "living",
+   "name": "The visitor's armchair",
+   "pos": [
+    2.3,
+    4.85,
+    0
+   ],
+   "rot_deg": 50,
+   "size": [
+    0.74,
+    0.78,
+    0.84
+   ],
+   "materials": [
+    "cedar_old",
+    "wool_cream"
+   ],
+   "build": "Not a pair with hers: open wooden frame of 4 square legs, 2 flat arms and 5 back slats, tilted 12 degrees, with two loose cream cushions as rounded boxes. Less worn.",
+   "kind": "seat",
+   "pass": 1,
+   "seat": {
+    "pos": [
+     2.277,
+     4.869,
+     0.44
+    ],
+    "turn_deg": 50,
+    "wide": 0.3
+   },
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 7,
+   "id": "rug",
+   "room": "living",
+   "name": "Rag rug",
+   "pos": [
+    2.35,
+    6.2,
+    0
+   ],
+   "rot_deg": 0,
+   "size": [
+    1.7,
+    2.2,
+    0.015
+   ],
+   "materials": [
+    "wool_plum",
+    "wool_cream",
+    "wool_teal"
+   ],
+   "build": "Flat oval of 14 rings, colour changing ring by ring, edge wavering 2 cm. Not solid.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "none"
+  },
+  {
+   "order": 8,
+   "id": "desk",
+   "room": "living",
+   "name": "Keeper's desk under the tower window",
+   "pos": [
+    4.0,
+    8.375,
+    0
+   ],
+   "rot_deg": 180,
+   "size": [
+    1.1,
+    0.55,
+    0.76
+   ],
+   "materials": [
+    "sea_paint_dark",
+    "cedar_old"
+   ],
+   "build": "Top 1.1 x 0.55 x 0.03, four 5 cm square legs, one wide drawer with a wooden knob, cedar top unpainted. Raised pen rail at the back.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 9,
+   "id": "desk_chair",
+   "room": "living",
+   "name": "Desk chair",
+   "pos": [
+    4.0,
+    7.84,
+    0
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.42,
+    0.42,
+    0.86
+   ],
+   "materials": [
+    "cedar_old"
+   ],
+   "build": "Plain: seat at 0.45, 4 splayed round legs, 2 rungs, 3 slats bent 2 cm. Backs onto the room.",
+   "kind": "seat",
+   "pass": 1,
+   "seat": {
+    "pos": [
+     4.0,
+     7.84,
+     0.45
+    ],
+    "turn_deg": 0,
+    "wide": 0.2
+   },
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 10,
+   "id": "woodbox",
+   "room": "living",
+   "name": "Log box",
+   "pos": [
+    0.6,
+    4.62,
+    0
+   ],
+   "rot_deg": -90,
+   "size": [
+    0.8,
+    0.42,
+    0.42
+   ],
+   "materials": [
+    "cedar_old"
+   ],
+   "build": "Open box of dock-plank offcuts, 3 boards a side, filled with 9 fixed logs (use log_part from props.py), bark on some.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 11,
+   "id": "boot_bench",
+   "room": "living",
+   "name": "Boot bench",
+   "pos": [
+    6.99,
+    6.75,
+    0
+   ],
+   "rot_deg": 90,
+   "size": [
+    1.1,
+    0.36,
+    0.44
+   ],
+   "materials": [
+    "cedar_old"
+   ],
+   "build": "Slab seat 4 cm on three plank legs, open shelf at 0.14. On the shelf: her rubber boots (clay, one fallen over) and a gap the width of another pair.",
+   "kind": "seat",
+   "pass": 1,
+   "seat": {
+    "pos": [
+     6.94,
+     6.75,
+     0.46
+    ],
+    "turn_deg": 90,
+    "wide": 0.7
+   },
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 12,
+   "id": "stool",
+   "room": "living",
+   "name": "Fireside stool",
+   "pos": [
+    3.92,
+    4.97,
+    0
+   ],
+   "rot_deg": 8,
+   "size": [
+    0.38,
+    0.34,
+    0.36
+   ],
+   "materials": [
+    "cedar_old"
+   ],
+   "build": "Three round legs, thick oval top with a hand slot. Carry it anywhere. Burns.",
+   "kind": "loose",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "loose",
+   "object_name": "Prop_stool_house",
+   "density": 420
+  },
+  {
+   "order": 13,
+   "id": "range",
+   "room": "kitchen",
+   "name": "Cooking range",
+   "pos": [
+    0.76,
+    2.3,
+    0
+   ],
+   "rot_deg": -90,
+   "size": [
+    0.95,
+    0.62,
+    0.86
+   ],
+   "materials": [
+    "iron",
+    "brass"
+   ],
+   "build": "Stands on the west wall, so W1 is left out. Box on 4 short curved legs. Front: oven door 0.38, fire door 0.22 with 5 slots, ash drawer, brass towel rail. Top 3 cm proud with 4 ring plates. Splashback of cliff stone 0.95 x 0.03 x 0.5 behind.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 14,
+   "id": "range_flue",
+   "room": "kitchen",
+   "name": "Range flue",
+   "pos": [
+    0.55,
+    2.3,
+    0.86
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.15,
+    0.15,
+    1.74
+   ],
+   "materials": [
+    "iron"
+   ],
+   "build": "15 cm pipe straight up from the back of the range through the ceiling; above it, out of sight, it leans over to the chimney's second pot. Collar at the ceiling, damper handle at 1.5.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 15,
+   "id": "counter",
+   "room": "kitchen",
+   "name": "Kitchen counter",
+   "pos": [
+    2.65,
+    0.65,
+    0
+   ],
+   "rot_deg": 0,
+   "size": [
+    2.4,
+    0.6,
+    0.88
+   ],
+   "materials": [
+    "sea_paint",
+    "cedar_old"
+   ],
+   "build": "Carcass 0.55 deep, scrubbed 4 cm top in 3 boards. Four plank doors with wooden turn-buttons, one curtain of linen under the sink instead of a door.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 16,
+   "id": "sink",
+   "room": "kitchen",
+   "name": "Slate sink and pump",
+   "pos": [
+    2.2,
+    0.67,
+    0.66
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.8,
+    0.48,
+    0.23
+   ],
+   "materials": [
+    "slate",
+    "iron"
+   ],
+   "build": "Five slate slabs making a trough 0.18 deep, let into the counter top (cut the top there). Cast hand pump at the right end: lathe body 0.45 high, curved spout, long lever.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": "counter",
+   "solid": "as drawn"
+  },
+  {
+   "order": 17,
+   "id": "table",
+   "room": "kitchen",
+   "name": "Kitchen table",
+   "pos": [
+    3.9,
+    2.45,
+    0
+   ],
+   "rot_deg": 0,
+   "size": [
+    1.6,
+    0.85,
+    0.76
+   ],
+   "materials": [
+    "cedar_old",
+    "sea_paint"
+   ],
+   "build": "Scrubbed top of 5 boards with a crack between two, tapered painted legs 7 cm, one drawer. Knife marks and a scorched ring as darker vertex colour.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 18,
+   "id": "kitchen_chair_w",
+   "room": "kitchen",
+   "name": "Kitchen chair, hers",
+   "pos": [
+    2.82,
+    2.45,
+    0
+   ],
+   "rot_deg": -90,
+   "size": [
+    0.44,
+    0.44,
+    0.88
+   ],
+   "materials": [
+    "cedar_old"
+   ],
+   "build": "Same family as the desk chair, with 5 round spindles.",
+   "kind": "seat",
+   "pass": 1,
+   "seat": {
+    "pos": [
+     2.82,
+     2.45,
+     0.45
+    ],
+    "turn_deg": -90,
+    "wide": 0.2
+   },
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 19,
+   "id": "kitchen_chair_e",
+   "room": "kitchen",
+   "name": "Kitchen chair, yours",
+   "pos": [
+    4.98,
+    2.45,
+    0
+   ],
+   "rot_deg": 90,
+   "size": [
+    0.44,
+    0.44,
+    0.84
+   ],
+   "materials": [
+    "sea_paint"
+   ],
+   "build": "Ladder back, 3 rungs, painted, paint worn off the front edge.",
+   "kind": "seat",
+   "pass": 1,
+   "seat": {
+    "pos": [
+     4.98,
+     2.45,
+     0.45
+    ],
+    "turn_deg": 90,
+    "wide": 0.2
+   },
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 20,
+   "id": "dresser",
+   "room": "kitchen",
+   "name": "Dresser with the crockery",
+   "pos": [
+    6.975,
+    1.95,
+    0
+   ],
+   "rot_deg": 90,
+   "size": [
+    1.4,
+    0.45,
+    1.95
+   ],
+   "materials": [
+    "sea_paint",
+    "enamel",
+    "clay"
+   ],
+   "build": "Base 0.88 high with 2 drawers over 2 doors. Rack above 0.20 deep, 3 shelves, plank back. Nine plates standing, five bowls, six cup hooks holding four cups; no two alike.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 21,
+   "id": "kettle",
+   "room": "kitchen",
+   "name": "The kettle",
+   "pos": [
+    0.8,
+    2.5,
+    0.86
+   ],
+   "rot_deg": -60,
+   "size": [
+    0.26,
+    0.2,
+    0.24
+   ],
+   "materials": [
+    "copper",
+    "iron"
+   ],
+   "build": "Lathe body, tube spout, hoop handle, soot to a third of its height. Steam belongs to the lighting part.",
+   "kind": "loose",
+   "pass": 1,
+   "seat": null,
+   "on": "range",
+   "solid": "loose",
+   "object_name": "House_kettle",
+   "density": 900
+  },
+  {
+   "order": 22,
+   "id": "runner",
+   "room": "hall",
+   "name": "Hall runner",
+   "pos": [
+    8.45,
+    4.53,
+    0
+   ],
+   "rot_deg": 0,
+   "size": [
+    1.9,
+    0.65,
+    0.015
+   ],
+   "materials": [
+    "wool_plum",
+    "wool_cream"
+   ],
+   "build": "Flat strip with cross stripes, one corner turned up 2 cm. Not solid.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "none"
+  },
+  {
+   "order": 23,
+   "id": "hall_pegs",
+   "room": "hall",
+   "name": "Peg rail with the keys",
+   "pos": [
+    9.17,
+    5.04,
+    1.55
+   ],
+   "rot_deg": 180,
+   "size": [
+    0.7,
+    0.08,
+    0.2
+   ],
+   "materials": [
+    "cedar_old",
+    "iron",
+    "brass"
+   ],
+   "build": "Board with 3 pegs: tower key on an iron ring, spare house key on an amber wool loop, one free.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 24,
+   "id": "bath",
+   "room": "bathroom",
+   "name": "Bath",
+   "pos": [
+    8.62,
+    0.75,
+    0
+   ],
+   "rot_deg": 0,
+   "size": [
+    1.62,
+    0.72,
+    0.6
+   ],
+   "materials": [
+    "sea_paint_dark",
+    "enamel",
+    "iron"
+   ],
+   "build": "Roll-top tub: clay shell 3 cm thick, inside 0.42 deep, rolled rim, four plain curved feet, painted outside. Taps from the heater end.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 25,
+   "id": "basin",
+   "room": "bathroom",
+   "name": "Wash basin",
+   "pos": [
+    7.545,
+    2.2,
+    0.62
+   ],
+   "rot_deg": -90,
+   "size": [
+    0.55,
+    0.45,
+    0.24
+   ],
+   "materials": [
+    "enamel",
+    "iron"
+   ],
+   "build": "Oval bowl in a square slab with a raised back, on two iron brackets; two taps, waste pipe showing.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 26,
+   "id": "wc",
+   "room": "bathroom",
+   "name": "WC with a high cistern",
+   "pos": [
+    9.25,
+    2.2,
+    0
+   ],
+   "rot_deg": 90,
+   "size": [
+    0.4,
+    0.66,
+    0.42
+   ],
+   "materials": [
+    "enamel",
+    "timber_dark"
+   ],
+   "build": "Lathe-and-clay pan, wooden seat.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 27,
+   "id": "mara_bed",
+   "room": "mara",
+   "name": "Mara's bed",
+   "pos": [
+    10.9,
+    6.23,
+    0
+   ],
+   "rot_deg": 0,
+   "size": [
+    1.4,
+    2.05,
+    1.1
+   ],
+   "materials": [
+    "timber_dark",
+    "linen",
+    "wool_cream",
+    "amber_cloth"
+   ],
+   "build": "Head to the south wall, so she wakes facing the tower. Plank head 1.10 high, foot 0.55, mattress top at 0.52. Two pillows (one dented), cream blanket, amber knitted throw pulled aside, as if she had just got up.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 28,
+   "id": "mara_nightstand",
+   "room": "mara",
+   "name": "Bedside crate",
+   "pos": [
+    9.92,
+    5.42,
+    0
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.4,
+    0.42,
+    0.5
+   ],
+   "materials": [
+    "cedar_old"
+   ],
+   "build": "Dock crate stood on end, one shelf inside with two books and a tin.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 29,
+   "id": "mara_wardrobe",
+   "room": "mara",
+   "name": "Wardrobe",
+   "pos": [
+    7.6,
+    7.55,
+    0
+   ],
+   "rot_deg": -90,
+   "size": [
+    1.2,
+    0.54,
+    1.95
+   ],
+   "materials": [
+    "timber_dark"
+   ],
+   "build": "Plain box, two plank doors, low plinth, simple cornice. One door open 5 degrees with an inch of cream wool caught in it. A hat box on top.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 30,
+   "id": "mara_drawers",
+   "room": "mara",
+   "name": "Chest of drawers and washing jug",
+   "pos": [
+    9.1,
+    8.42,
+    0
+   ],
+   "rot_deg": 180,
+   "size": [
+    0.95,
+    0.45,
+    0.82
+   ],
+   "materials": [
+    "sea_paint",
+    "enamel"
+   ],
+   "build": "Three long drawers, wooden knobs, bottom one not quite shut. Jug and bowl on top (lathe).",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 31,
+   "id": "mara_window_chair",
+   "room": "mara",
+   "name": "Chair at the sea window",
+   "pos": [
+    12.55,
+    8.08,
+    0
+   ],
+   "rot_deg": -150,
+   "size": [
+    0.6,
+    0.62,
+    0.78
+   ],
+   "materials": [
+    "cedar_old",
+    "wool_teal"
+   ],
+   "build": "Turned to look out of E1. Low round-backed chair: hoop back with 7 spindles, seat at 0.42, teal knitted pad.",
+   "kind": "seat",
+   "pass": 1,
+   "seat": {
+    "pos": [
+     12.55,
+     8.08,
+     0.44
+    ],
+    "turn_deg": -150,
+    "wide": 0.2
+   },
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 32,
+   "id": "visitor_bed",
+   "room": "visitor",
+   "name": "Visitor's bed, foot to the sea window",
+   "pos": [
+    10.74,
+    2.75,
+    0
+   ],
+   "rot_deg": -90,
+   "size": [
+    1.2,
+    2.06,
+    1.05
+   ],
+   "materials": [
+    "bone_paint",
+    "linen",
+    "wool_teal",
+    "wool_cream"
+   ],
+   "build": "Iron bedstead, head to the west wall, so the guest wakes facing the sea: 3 cm tube frame, 7 thin uprights at the head, 5 at the foot, no knobs. Mattress top at 0.54, bed turned down at one corner. Quilt of 6 x 9 patches in teal, cream, grey and plum with one amber patch.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 33,
+   "id": "visitor_nightstand",
+   "room": "visitor",
+   "name": "Bedside table",
+   "pos": [
+    9.9,
+    3.57,
+    0
+   ],
+   "rot_deg": -90,
+   "size": [
+    0.38,
+    0.4,
+    0.56
+   ],
+   "materials": [
+    "sea_paint"
+   ],
+   "build": "Four legs, one drawer, open below. Top left clear: the guest puts something here.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 34,
+   "id": "visitor_desk",
+   "room": "visitor",
+   "name": "Writing table",
+   "pos": [
+    11.35,
+    0.6,
+    0
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.88,
+    0.46,
+    0.75
+   ],
+   "materials": [
+    "cedar_old"
+   ],
+   "build": "Top on four tapered legs, no drawer. Blank paper and one pencil. Otherwise bare: a place to start a story.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 35,
+   "id": "visitor_chair",
+   "room": "visitor",
+   "name": "Writing chair",
+   "pos": [
+    11.35,
+    1.08,
+    0
+   ],
+   "rot_deg": 180,
+   "size": [
+    0.42,
+    0.42,
+    0.86
+   ],
+   "materials": [
+    "sea_paint"
+   ],
+   "build": "Same model as the kitchen ladder back.",
+   "kind": "seat",
+   "pass": 1,
+   "seat": {
+    "pos": [
+     11.35,
+     1.08,
+     0.45
+    ],
+    "turn_deg": 180,
+    "wide": 0.2
+   },
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 36,
+   "id": "visitor_drawers",
+   "room": "visitor",
+   "name": "Chest of drawers, one left open",
+   "pos": [
+    12.81,
+    1.57,
+    0
+   ],
+   "rot_deg": 90,
+   "size": [
+    0.9,
+    0.44,
+    0.84
+   ],
+   "materials": [
+    "bone_paint",
+    "linen"
+   ],
+   "build": "Three drawers, the top one pulled out 12 cm and empty but for a folded towel. She keeps it free.",
+   "kind": "fixed",
+   "pass": 1,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 37,
+   "id": "keepsake_shelf",
+   "room": "living",
+   "name": "Keepsake shelf, mostly empty",
+   "pos": [
+    0.44,
+    4.62,
+    1.25
+   ],
+   "rot_deg": -90,
+   "size": [
+    0.95,
+    0.18,
+    0.03
+   ],
+   "materials": [
+    "timber_dark"
+   ],
+   "build": "One board on two iron brackets above the log box. Room for ten bottles: leave the gaps, one is added for each story told.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 38,
+   "id": "keepsake_bottles",
+   "room": "living",
+   "name": "Two keepsake bottles",
+   "pos": [
+    0.44,
+    4.33,
+    1.28
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.1,
+    0.24,
+    0.22
+   ],
+   "materials": [
+    "sea_glass"
+   ],
+   "build": "Two lathe shapes, 0.22 and 0.15 high, one round one square-shouldered, no labels, standing at the south end only.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": "keepsake_shelf",
+   "solid": "as drawn"
+  },
+  {
+   "order": 39,
+   "id": "bookcase",
+   "room": "living",
+   "name": "Bookcase and wool",
+   "pos": [
+    0.5,
+    7.95,
+    0
+   ],
+   "rot_deg": -90,
+   "size": [
+    1.1,
+    0.3,
+    1.7
+   ],
+   "materials": [
+    "sea_paint",
+    "paper",
+    "wool_cream",
+    "wool_teal"
+   ],
+   "build": "Carcass of 2 cm boards, 5 shelves. Top three: books as thin boxes in runs of 4 to 9, leaning at the end of a run, 6 dull colours. Lower two: 7 balls of wool and a folded half-knitted sleeve.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 40,
+   "id": "side_table",
+   "room": "living",
+   "name": "Mara's side table",
+   "pos": [
+    2.38,
+    8.33,
+    0
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.44,
+    0.44,
+    0.56
+   ],
+   "materials": [
+    "timber_dark"
+   ],
+   "build": "Round top 0.44, one turned post, three curved feet (lathe and 3 limbs). Mug ring stains. Nothing else: her mug lives here.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 41,
+   "id": "coat_pegs",
+   "room": "living",
+   "name": "Pegs with Mara's spare coat",
+   "pos": [
+    7.13,
+    6.75,
+    0.95
+   ],
+   "rot_deg": 90,
+   "size": [
+    1.1,
+    0.14,
+    0.85
+   ],
+   "materials": [
+    "cedar_old",
+    "amber_cloth",
+    "wool_cream"
+   ],
+   "build": "Board 1.1 x 0.10 at 1.70 with 5 turned pegs. Amber oilskin on one (clay, hollow folds, 0.45 wide), knitted scarf on another, three pegs free. Not solid.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "none"
+  },
+  {
+   "order": 42,
+   "id": "library_case",
+   "room": "living",
+   "name": "Station library case",
+   "pos": [
+    7.03,
+    5.52,
+    0
+   ],
+   "rot_deg": 90,
+   "size": [
+    0.7,
+    0.3,
+    1.05
+   ],
+   "materials": [
+    "timber_dark",
+    "brass",
+    "paper"
+   ],
+   "build": "Travelling library box as sent from station to station: case 0.70 x 0.28 x 0.75 with two doors, one ajar 20 degrees, on a plain stand 0.30 high. Rope handles, 14 books inside.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 43,
+   "id": "wall_clock",
+   "room": "living",
+   "name": "Wall clock, wound weekly",
+   "pos": [
+    7.14,
+    5.52,
+    1.45
+   ],
+   "rot_deg": 90,
+   "size": [
+    0.3,
+    0.12,
+    0.62
+   ],
+   "materials": [
+    "timber_dark",
+    "brass",
+    "bone_paint"
+   ],
+   "build": "Octagonal head 0.30 and a short pendulum box. Hands at ten past seven, near the default dusk hour.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 44,
+   "id": "reflector",
+   "room": "living",
+   "name": "Old lamp reflector over the mantel",
+   "pos": [
+    0.81,
+    6.2,
+    1.62
+   ],
+   "rot_deg": -90,
+   "size": [
+    0.56,
+    0.12,
+    0.56
+   ],
+   "materials": [
+    "brass"
+   ],
+   "build": "Shallow dish turned on a lathe, 0.56 across, 0.12 deep, tarnished, with a small dent and an oil-lamp hole in the middle. It came out of the tower and catches the fire. The only thing on this wall.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 45,
+   "id": "fire_irons",
+   "room": "living",
+   "name": "Poker and shovel",
+   "pos": [
+    0.86,
+    7.27,
+    0
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.18,
+    0.16,
+    0.66
+   ],
+   "materials": [
+    "iron"
+   ],
+   "build": "Post on a small foot, two tools hanging. Thin rods.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 46,
+   "id": "wool_basket",
+   "room": "living",
+   "name": "Mara's knitting basket",
+   "pos": [
+    2.98,
+    8.22,
+    0
+   ],
+   "rot_deg": 20,
+   "size": [
+    0.36,
+    0.3,
+    0.26
+   ],
+   "materials": [
+    "dried_plant",
+    "wool_cream",
+    "wool_teal"
+   ],
+   "build": "Bowl of 8 stacked woven rings (tubes), three balls of wool, two needles, a teal sleeve begun.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 47,
+   "id": "desk_things",
+   "room": "living",
+   "name": "On the desk",
+   "pos": [
+    4.18,
+    8.47,
+    0.76
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.66,
+    0.26,
+    0.22
+   ],
+   "materials": [
+    "paper",
+    "brass",
+    "sea_paint_dark"
+   ],
+   "build": "Tide table in a stack of 3 books, ink bottle, a jar of 4 pencils, spare round spectacles. Keep the left third clear for the storyteller's page.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": "desk",
+   "solid": "as drawn"
+  },
+  {
+   "order": 48,
+   "id": "log_a",
+   "room": "living",
+   "name": "Split log",
+   "pos": [
+    0.95,
+    5.6,
+    0.03
+   ],
+   "rot_deg": 85,
+   "size": [
+    0.42,
+    0.13,
+    0.11
+   ],
+   "materials": [
+    "cedar_old"
+   ],
+   "build": "log_part, one flat split face. Name stick_house_a so it burns.",
+   "kind": "loose",
+   "pass": 2,
+   "seat": null,
+   "on": "hearth",
+   "solid": "loose",
+   "object_name": "stick_house_a",
+   "density": 520
+  },
+  {
+   "order": 49,
+   "id": "log_b",
+   "room": "living",
+   "name": "Split log",
+   "pos": [
+    1.11,
+    5.6,
+    0.03
+   ],
+   "rot_deg": 95,
+   "size": [
+    0.38,
+    0.12,
+    0.1
+   ],
+   "materials": [
+    "cedar_old"
+   ],
+   "build": "As above, stick_house_b.",
+   "kind": "loose",
+   "pass": 2,
+   "seat": null,
+   "on": "hearth",
+   "solid": "loose",
+   "object_name": "stick_house_b",
+   "density": 520
+  },
+  {
+   "order": 50,
+   "id": "mug_mara",
+   "room": "living",
+   "name": "Mara's mug",
+   "pos": [
+    2.44,
+    8.28,
+    0.56
+   ],
+   "rot_deg": 30,
+   "size": [
+    0.12,
+    0.09,
+    0.1
+   ],
+   "materials": [
+    "wool_teal"
+   ],
+   "build": "Lathe with a tube handle, teal glaze, chip in the rim.",
+   "kind": "loose",
+   "pass": 2,
+   "seat": null,
+   "on": "side_table",
+   "solid": "loose",
+   "object_name": "House_mug_mara",
+   "density": 1400
+  },
+  {
+   "order": 51,
+   "id": "kitchen_bench",
+   "room": "kitchen",
+   "name": "Bench by the table",
+   "pos": [
+    3.9,
+    3.08,
+    0
+   ],
+   "rot_deg": 180,
+   "size": [
+    1.35,
+    0.28,
+    0.45
+   ],
+   "materials": [
+    "cedar_old"
+   ],
+   "build": "One plank 4 cm on two solid ends with a V cut, one stretcher. Made from the old dock: two filled bolt holes.",
+   "kind": "seat",
+   "pass": 2,
+   "seat": {
+    "pos": [
+     3.9,
+     3.08,
+     0.46
+    ],
+    "turn_deg": 180,
+    "wide": 1.0
+   },
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 52,
+   "id": "food_safe",
+   "room": "kitchen",
+   "name": "Food safe",
+   "pos": [
+    6.25,
+    0.6,
+    0
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.8,
+    0.5,
+    1.55
+   ],
+   "materials": [
+    "bone_paint",
+    "iron"
+   ],
+   "build": "Cupboard on legs with two doors of pierced tin: a dark panel with 6 rows of dots as vertex colour. A crock and a wrapped loaf on top.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 53,
+   "id": "coal_box",
+   "room": "kitchen",
+   "name": "Kindling box",
+   "pos": [
+    0.63,
+    1.28,
+    0
+   ],
+   "rot_deg": -90,
+   "size": [
+    0.55,
+    0.4,
+    0.42
+   ],
+   "materials": [
+    "cedar_old"
+   ],
+   "build": "One dock crate (crate() from props.py) fixed, full of pine sticks and cones.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 54,
+   "id": "drying_rail",
+   "room": "kitchen",
+   "name": "Drying rail over the range",
+   "pos": [
+    0.86,
+    2.3,
+    2.1
+   ],
+   "rot_deg": 90,
+   "size": [
+    1.1,
+    0.4,
+    0.08
+   ],
+   "materials": [
+    "cedar_old",
+    "linen"
+   ],
+   "build": "Two rods on iron brackets, two cloths and a pair of cream socks. Above head height.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "none"
+  },
+  {
+   "order": 55,
+   "id": "mug_friend",
+   "room": "kitchen",
+   "name": "The visitor's mug",
+   "pos": [
+    4.45,
+    2.35,
+    0.76
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.12,
+    0.09,
+    0.1
+   ],
+   "materials": [
+    "enamel",
+    "wool_plum"
+   ],
+   "build": "As Mara's, cream with a plum band, no chip.",
+   "kind": "loose",
+   "pass": 2,
+   "seat": null,
+   "on": "table",
+   "solid": "loose",
+   "object_name": "House_mug_friend",
+   "density": 1400
+  },
+  {
+   "order": 56,
+   "id": "teapot",
+   "room": "kitchen",
+   "name": "Brown teapot",
+   "pos": [
+    4.18,
+    2.62,
+    0.76
+   ],
+   "rot_deg": -25,
+   "size": [
+    0.24,
+    0.15,
+    0.15
+   ],
+   "materials": [
+    "clay",
+    "amber_cloth"
+   ],
+   "build": "Lathe body, tube spout and handle, knitted amber cosy covering two thirds.",
+   "kind": "loose",
+   "pass": 2,
+   "seat": null,
+   "on": "table",
+   "solid": "loose",
+   "object_name": "House_teapot",
+   "density": 1300
+  },
+  {
+   "order": 57,
+   "id": "bucket",
+   "room": "kitchen",
+   "name": "Bucket",
+   "pos": [
+    1.24,
+    0.62,
+    0
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.32,
+    0.32,
+    0.3
+   ],
+   "materials": [
+    "cedar_old",
+    "iron"
+   ],
+   "build": "The dock's bucket from props.py, for the pump. Name Prop_bucket so it burns.",
+   "kind": "loose",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "loose",
+   "object_name": "Prop_bucket_house",
+   "density": 260
+  },
+  {
+   "order": 58,
+   "id": "barometer",
+   "room": "hall",
+   "name": "Barometer",
+   "pos": [
+    9.0,
+    4.015,
+    1.35
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.16,
+    0.07,
+    0.55
+   ],
+   "materials": [
+    "timber_dark",
+    "brass",
+    "bone_paint"
+   ],
+   "build": "Stick barometer: narrow case, small ivory dial, brass cistern at the foot. She taps it on the way past; paint worn round it.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 59,
+   "id": "cove_map",
+   "room": "hall",
+   "name": "Mara's drawing of the cove",
+   "pos": [
+    9.17,
+    5.065,
+    1.85
+   ],
+   "rot_deg": 180,
+   "size": [
+    0.6,
+    0.03,
+    0.42
+   ],
+   "materials": [
+    "paper",
+    "timber_dark"
+   ],
+   "build": "Thin frame. Ink lines of dock, path, tower and house; past the bay the paper is left blank, washed in amber grey.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "none"
+  },
+  {
+   "order": 60,
+   "id": "bath_heater",
+   "room": "bathroom",
+   "name": "Wood-fired water heater",
+   "pos": [
+    7.56,
+    0.62,
+    0
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.36,
+    0.36,
+    1.6
+   ],
+   "materials": [
+    "copper",
+    "iron"
+   ],
+   "build": "Upright copper drum 0.34 across on an iron firebox 0.35 high, swan-neck spout over the tub, 10 cm flue up and out through the south wall at 2.2.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 61,
+   "id": "basin_mirror",
+   "room": "bathroom",
+   "name": "Mirror",
+   "pos": [
+    7.335,
+    2.2,
+    1.35
+   ],
+   "rot_deg": -90,
+   "size": [
+    0.4,
+    0.03,
+    0.52
+   ],
+   "materials": [
+    "timber_dark",
+    "enamel"
+   ],
+   "build": "Frame round a flat pale grey panel, rough 0.15; no real reflection. Darker spots at the edge.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 62,
+   "id": "wc_cistern",
+   "room": "bathroom",
+   "name": "High cistern",
+   "pos": [
+    9.47,
+    2.2,
+    1.75
+   ],
+   "rot_deg": 90,
+   "size": [
+    0.48,
+    0.22,
+    0.34
+   ],
+   "materials": [
+    "bone_paint",
+    "iron"
+   ],
+   "build": "Iron box on brackets, 3 cm pipe down to the pan, chain with a sea-worn pebble for a handle.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "none"
+  },
+  {
+   "order": 63,
+   "id": "towel_shelf",
+   "room": "bathroom",
+   "name": "Towel shelves",
+   "pos": [
+    9.4,
+    3.35,
+    0
+   ],
+   "rot_deg": 90,
+   "size": [
+    0.7,
+    0.36,
+    1.2
+   ],
+   "materials": [
+    "sea_paint",
+    "linen",
+    "wool_teal"
+   ],
+   "build": "Open shelves, 4 boards. Six folded towels, one teal, a jar of soap ends.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 64,
+   "id": "bath_mat",
+   "room": "bathroom",
+   "name": "Duckboard",
+   "pos": [
+    8.62,
+    1.42,
+    0
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.8,
+    0.45,
+    0.03
+   ],
+   "materials": [
+    "cedar_old"
+   ],
+   "build": "Seven slats on two battens. Not solid.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "none"
+  },
+  {
+   "order": 65,
+   "id": "mara_trunk",
+   "room": "mara",
+   "name": "Trunk at the foot of the bed",
+   "pos": [
+    10.9,
+    7.5,
+    0
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.95,
+    0.44,
+    0.44
+   ],
+   "materials": [
+    "timber_dark",
+    "brass"
+   ],
+   "build": "Box with a slightly domed lid of 5 boards, two straps, worn corners.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 66,
+   "id": "mara_rug",
+   "room": "mara",
+   "name": "Sheepskin by the bed",
+   "pos": [
+    12.05,
+    6.1,
+    0
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.6,
+    0.95,
+    0.03
+   ],
+   "materials": [
+    "wool_cream"
+   ],
+   "build": "Flat clay blob with a ragged edge, creamy, matted in the middle. Not solid.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "none"
+  },
+  {
+   "order": 67,
+   "id": "mara_bench",
+   "room": "mara",
+   "name": "Mending table",
+   "pos": [
+    12.75,
+    5.75,
+    0
+   ],
+   "rot_deg": 90,
+   "size": [
+    0.9,
+    0.5,
+    0.74
+   ],
+   "materials": [
+    "cedar_old",
+    "brass"
+   ],
+   "build": "Small table, one shelf below. She mends lantern parts here: a wick holder, small screwdrivers in a roll, a rag, a tin of brass polish, all fixed.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 68,
+   "id": "visitor_easy_chair",
+   "room": "visitor",
+   "name": "Low chair by the wall",
+   "pos": [
+    12.5,
+    4.35,
+    0
+   ],
+   "rot_deg": 135,
+   "size": [
+    0.68,
+    0.7,
+    0.8
+   ],
+   "materials": [
+    "timber_dark",
+    "wool_cream"
+   ],
+   "build": "Low nursing chair: seat at 0.38, tall soft back, short turned legs, cream cover with a darned patch.",
+   "kind": "seat",
+   "pass": 2,
+   "seat": {
+    "pos": [
+     12.479,
+     4.329,
+     0.41
+    ],
+    "turn_deg": 135,
+    "wide": 0.25
+   },
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 69,
+   "id": "visitor_rug",
+   "room": "visitor",
+   "name": "Small rag rug",
+   "pos": [
+    11.1,
+    3.8,
+    0
+   ],
+   "rot_deg": 0,
+   "size": [
+    1.4,
+    0.7,
+    0.015
+   ],
+   "materials": [
+    "wool_teal",
+    "wool_cream"
+   ],
+   "build": "As the big one, 8 rings. Not solid.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "none"
+  },
+  {
+   "order": 70,
+   "id": "visitor_pegs",
+   "room": "visitor",
+   "name": "Empty pegs",
+   "pos": [
+    9.76,
+    1.25,
+    1.6
+   ],
+   "rot_deg": -90,
+   "size": [
+    0.6,
+    0.1,
+    0.12
+   ],
+   "materials": [
+    "cedar_old"
+   ],
+   "build": "Four pegs, all free, a cedar sprig on one.",
+   "kind": "fixed",
+   "pass": 2,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 71,
+   "id": "mantel_things",
+   "room": "living",
+   "name": "On the mantel",
+   "pos": [
+    0.81,
+    5.65,
+    1.4
+   ],
+   "rot_deg": -90,
+   "size": [
+    0.5,
+    0.12,
+    0.16
+   ],
+   "materials": [
+    "clay",
+    "dried_plant"
+   ],
+   "build": "Clay jar of spills (12 thin sticks), 3 flat pebbles stacked, box of matches. South half only.",
+   "kind": "fixed",
+   "pass": 3,
+   "seat": null,
+   "on": "mantel",
+   "solid": "as drawn"
+  },
+  {
+   "order": 72,
+   "id": "doormat",
+   "room": "living",
+   "name": "Rope mat",
+   "pos": [
+    6.0,
+    8.02,
+    0
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.9,
+    0.55,
+    0.02
+   ],
+   "materials": [
+    "dried_plant"
+   ],
+   "build": "Flat plait: 5 interlaced tubes squashed to 2 cm. Not solid.",
+   "kind": "fixed",
+   "pass": 3,
+   "seat": null,
+   "on": null,
+   "solid": "none"
+  },
+  {
+   "order": 73,
+   "id": "blanket",
+   "room": "living",
+   "name": "Cream blanket on the settle back",
+   "pos": [
+    4.17,
+    5.55,
+    0.45
+   ],
+   "rot_deg": 90,
+   "size": [
+    0.5,
+    0.08,
+    0.52
+   ],
+   "materials": [
+    "wool_cream"
+   ],
+   "build": "Folded cloth draped over the top edge: bent slab 1.5 cm, fringe of 16 short tubes. Not solid.",
+   "kind": "fixed",
+   "pass": 3,
+   "seat": null,
+   "on": null,
+   "solid": "none"
+  },
+  {
+   "order": 74,
+   "id": "book_loose",
+   "room": "living",
+   "name": "Book left on the settle",
+   "pos": [
+    3.86,
+    5.62,
+    0.5
+   ],
+   "rot_deg": 20,
+   "size": [
+    0.15,
+    0.21,
+    0.035
+   ],
+   "materials": [
+    "paper",
+    "wool_plum"
+   ],
+   "build": "Box with rounded spine, plum boards, a wool thread as a bookmark.",
+   "kind": "loose",
+   "pass": 3,
+   "seat": null,
+   "on": "settle",
+   "solid": "loose",
+   "object_name": "House_book_loose",
+   "density": 600
+  },
+  {
+   "order": 75,
+   "id": "plate_shelf",
+   "room": "kitchen",
+   "name": "Shelf of crocks",
+   "pos": [
+    3.25,
+    0.44,
+    1.45
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.6,
+    0.18,
+    0.3
+   ],
+   "materials": [
+    "cedar_old",
+    "clay",
+    "enamel"
+   ],
+   "build": "One board, two brackets, 3 lathe crocks and a tea tin.",
+   "kind": "fixed",
+   "pass": 3,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 76,
+   "id": "herb_bunches",
+   "room": "kitchen",
+   "name": "Drying mallow and mullein",
+   "pos": [
+    4.15,
+    0.5,
+    1.75
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.9,
+    0.18,
+    0.55
+   ],
+   "materials": [
+    "dried_plant",
+    "cedar_old"
+   ],
+   "build": "Thin rail with 5 bunches hung head down: mallow leaves, mullein spikes, marram, all from the meadow.",
+   "kind": "fixed",
+   "pass": 3,
+   "seat": null,
+   "on": null,
+   "solid": "none"
+  },
+  {
+   "order": 77,
+   "id": "counter_things",
+   "room": "kitchen",
+   "name": "On the counter",
+   "pos": [
+    3.52,
+    0.62,
+    0.88
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.44,
+    0.34,
+    0.3
+   ],
+   "materials": [
+    "cedar_old",
+    "clay"
+   ],
+   "build": "Bread board with half a loaf, knife, crock of wooden spoons.",
+   "kind": "fixed",
+   "pass": 3,
+   "seat": null,
+   "on": "counter",
+   "solid": "as drawn"
+  },
+  {
+   "order": 78,
+   "id": "table_things",
+   "room": "kitchen",
+   "name": "Table set for two",
+   "pos": [
+    3.44,
+    2.55,
+    0.76
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.6,
+    0.4,
+    0.2
+   ],
+   "materials": [
+    "clay",
+    "dried_plant",
+    "enamel"
+   ],
+   "build": "Jug with three stalks of mullein and marram, two plates, one bowl of small pine cones. No flowers from anywhere else.",
+   "kind": "fixed",
+   "pass": 3,
+   "seat": null,
+   "on": "table",
+   "solid": "as drawn"
+  },
+  {
+   "order": 79,
+   "id": "bath_tray",
+   "room": "bathroom",
+   "name": "Board across the bath",
+   "pos": [
+    8.75,
+    0.75,
+    0.6
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.2,
+    0.76,
+    0.03
+   ],
+   "materials": [
+    "cedar_old",
+    "amber_cloth"
+   ],
+   "build": "Plank over both rims with soap, brush and an amber flannel hung over the edge.",
+   "kind": "fixed",
+   "pass": 3,
+   "seat": null,
+   "on": "bath",
+   "solid": "as drawn"
+  },
+  {
+   "order": 80,
+   "id": "mara_drawings",
+   "room": "mara",
+   "name": "Pencil drawings",
+   "pos": [
+    9.1,
+    8.63,
+    1.2
+   ],
+   "rot_deg": 180,
+   "size": [
+    0.8,
+    0.02,
+    0.55
+   ],
+   "materials": [
+    "paper"
+   ],
+   "build": "Five small sheets pinned askew: gull, boat, a crate, pines leaning one way, two moons.",
+   "kind": "fixed",
+   "pass": 3,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 81,
+   "id": "mara_slippers",
+   "room": "mara",
+   "name": "Slippers",
+   "pos": [
+    10.02,
+    6.55,
+    0
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.24,
+    0.26,
+    0.09
+   ],
+   "materials": [
+    "wool_teal"
+   ],
+   "build": "Two clay shapes, one turned out. Not solid.",
+   "kind": "fixed",
+   "pass": 3,
+   "seat": null,
+   "on": null,
+   "solid": "none"
+  },
+  {
+   "order": 82,
+   "id": "mara_book",
+   "room": "mara",
+   "name": "Book at her bedside",
+   "pos": [
+    9.92,
+    5.4,
+    0.5
+   ],
+   "rot_deg": 15,
+   "size": [
+    0.15,
+    0.21,
+    0.03
+   ],
+   "materials": [
+    "paper"
+   ],
+   "build": "Open face down.",
+   "kind": "loose",
+   "pass": 3,
+   "seat": null,
+   "on": "mara_nightstand",
+   "solid": "loose",
+   "object_name": "House_mara_book",
+   "density": 600
+  },
+  {
+   "order": 83,
+   "id": "visitor_mirror",
+   "room": "visitor",
+   "name": "Mirror over the drawers",
+   "pos": [
+    13.035,
+    1.57,
+    1.25
+   ],
+   "rot_deg": 90,
+   "size": [
+    0.42,
+    0.03,
+    0.55
+   ],
+   "materials": [
+    "cedar_old",
+    "enamel"
+   ],
+   "build": "As the bathroom one, with a frame of driftwood sticks.",
+   "kind": "fixed",
+   "pass": 3,
+   "seat": null,
+   "on": null,
+   "solid": "as drawn"
+  },
+  {
+   "order": 84,
+   "id": "visitor_flask",
+   "room": "visitor",
+   "name": "Stone hot-water bottle",
+   "pos": [
+    11.52,
+    3.02,
+    0.55
+   ],
+   "rot_deg": 80,
+   "size": [
+    0.28,
+    0.13,
+    0.13
+   ],
+   "materials": [
+    "clay",
+    "wool_cream"
+   ],
+   "build": "Lathe on its side in a knitted sleeve, at the foot of the bed.",
+   "kind": "loose",
+   "pass": 3,
+   "seat": null,
+   "on": "visitor_bed",
+   "solid": "loose",
+   "object_name": "House_visitor_flask",
+   "density": 1500
+  },
+  {
+   "order": 85,
+   "id": "visitor_jar",
+   "room": "visitor",
+   "name": "Jar of beach pebbles",
+   "pos": [
+    9.82,
+    3.67,
+    0.56
+   ],
+   "rot_deg": 0,
+   "size": [
+    0.12,
+    0.12,
+    0.16
+   ],
+   "materials": [
+    "sea_glass",
+    "cliff_stone"
+   ],
+   "build": "Glass jar two thirds full of rounded pebbles, one rust red.",
+   "kind": "loose",
+   "pass": 3,
+   "seat": null,
+   "on": "visitor_nightstand",
+   "solid": "loose",
+   "object_name": "House_visitor_jar",
+   "density": 1700
+  }
+ ]
+}
