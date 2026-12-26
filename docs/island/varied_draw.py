@@ -26,7 +26,7 @@ def plants(q,near=None,seed=5):
     rng=np.random.default_rng(seed); out=[]; P=q['P']; st=q['xs'][1]-q['xs'][0]; ny,nx=q['z'].shape
     def sow(kind,dens,within=None):
         cnt=int(dens.size*st*st*dens.max()) if dens.max()>0 else 0
-        i=rng.integers(0,nx,cnt); j=rng.integers(0,ny,cnt); ok=rng.random(cnt)<dens[j,i]/max(dens.max(),1e-9); ok&=(q['z'][j,i]>.35)&(q['wet'][j,i]<.1)&(q['sl'][j,i]<.95)
+        i=rng.integers(0,nx,cnt); j=rng.integers(0,ny,cnt); ok=rng.random(cnt)<dens[j,i]/max(dens.max(),1e-9); ok&=(q['shelf'][j,i]<.05)&(q['fin'][j,i]<.5)&(q['z'][j,i]>.35)&(q['wet'][j,i]<.1)&(q['sl'][j,i]<.95)
         if within is not None: ok&=np.hypot(q['xs'][i]-within[0],q['ys'][j]-within[1])<within[2]
         for a,b in zip(i[ok],j[ok]):
             lo,hi=KIND[kind]; out.append((q['xs'][a]+rng.random()*st,q['ys'][b]+rng.random()*st,q['z'][b,a],kind,rng.uniform(lo,hi),int(rng.integers(0,6))))
@@ -77,15 +77,17 @@ def view(q,eye,to,fov,W=960,Hh=540,near=None,foot=True):
     def solid(x,y,zz):
         g=h(x,y); hole=(((x-ax)/6.2)**2+(zz/6.0)**2<1)&(np.abs(y-ay)<9)
         return (zz<np.maximum(g,0))&~(hole&(zz>0))
-    hit=np.full((Hh,W),np.inf); alive=np.ones((Hh,W),bool); t=.6; prev=t
-    while t<1500:
-        p=eye+d*t; new=alive&solid(p[...,0],p[...,1],p[...,2])
+    D3=d.reshape(-1,3).astype('f4'); hit=np.full(len(D3),np.inf); go=np.arange(len(D3)); t=.6; prev=t; zmax=max(float(Z.max()),0)+.5
+    while t<1500 and len(go):
+        dd=D3[go]; p=eye+dd*t; new=(p[:,2]<zmax); new[new]=solid(p[new,0],p[new,1],p[new,2])
         if new.any():
-            lo=np.full(new.sum(),prev); hi=np.full(new.sum(),t); dd=d[new]
+            dn=dd[new]; lo=np.full(len(dn),prev); hi=np.full(len(dn),t)
             for _ in range(8):
-                m=(lo+hi)/2; pp=eye+dd*m[:,None]; un=solid(pp[:,0],pp[:,1],pp[:,2]); hi=np.where(un,m,hi); lo=np.where(un,lo,m)
-            hit[new]=hi; alive&=~new
-        prev=t; t+=max(.12,t*.006)
+                m=(lo+hi)/2; pp=eye+dn*m[:,None]; un=solid(pp[:,0],pp[:,1],pp[:,2]); hi=np.where(un,m,hi); lo=np.where(un,lo,m)
+            hit[go[new]]=hi
+        # Done: those that struck something, and those above all land and rising.
+        go=go[~new&~((p[:,2]>zmax)&(dd[:,2]>=0))]; prev=t; t+=max(.12,t*.007)
+    hit=hit.reshape(Hh,W)
     far=np.where(np.isfinite(hit),hit,0); p=eye+d*far[...,None]; zz=h(p[...,0],p[...,1]); a,b,s,t_=cell(p[...,0],p[...,1]); s=s[...,None]; t_=t_[...,None]
     C=q['c']*(.40+.80*q['lit'][...,None]); lc=(C[b,a]*(1-s)+C[b,a+1]*s)*(1-t_)+(C[b+1,a]*(1-s)+C[b+1,a+1]*s)*t_
     inner=(np.abs(p[...,0]-ax)<7)&(np.abs(p[...,1]-ay)<6)&(p[...,2]<zz-.6); lc=np.where(inner[...,None],np.array([.27,.25,.24]),lc)
@@ -132,7 +134,7 @@ if __name__=='__main__':
             if k=='B': small,_=top(q,.8); small.save(D+'top-B-small.png')
             print(k,im.size,flush=True)
     q=make('B',.5); paint(q); hh=np.where(q['w']<.4,q['z'],0)*(np.hypot(q['X']-HILL[0],q['Y']-HILL[1])<60); j_,i_=np.unravel_index(hh.argmax(),hh.shape); hx,hy=q['xs'][i_],q['ys'][j_]; hz=lambda x,y:float(q['z'][int((y-q['ys'][0])*2),int((x-q['xs'][0])*2)])
-    V=dict(pool=((33,-133,1.7),(3,-148,8),66),lagoon=((104,-142,3.0),(190,-128,0),70),hill=((hx,hy,2.4),(30,-60,2),80),arch=((-176,2,1.8),(-197,30,4.5),70),bay=((-28,-216,2.6),(45,-236,1.0),70),heath=((-120,-60,1.8),(-190,10,6),70))
+    V=dict(pool=((33,-133,1.7),(3,-148,8),66),lagoon=((104,-142,3.0),(190,-128,0),70),hill=((hx,hy,2.4),(30,-60,2),80),arch=((-172,-8,3.4),(-194,30,1.6),72),bay=((-28,-216,2.6),(45,-236,1.0),70),heath=((-120,-60,1.8),(-190,10,6),70))
     for n,(e,t,fv) in V.items():
         if 'foot' in what or n in what: view(q,e,t,fv,near=e[:2]).save(D+n+'.png'); print(n,flush=True)
     if 'foot' in what or 'ship' in what: view(q,(-300,190,95),(10,-120,0),58,foot=False).save(D+'ship.png')

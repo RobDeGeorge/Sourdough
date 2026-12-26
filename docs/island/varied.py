@@ -36,7 +36,7 @@ def make(size,step=1.0,box=None):
     # Flat rock at the cape's foot, full of pools at low tide.
     west=smooth(-60-12*s,-60-50*s,X+l.noise(16,2,66)*10)*smooth(-60-8*s,-60+38*s,Y+l.noise(16,2,67)*10)
     shelf=west*smooth(-26,-16,d)*(cape<-1.5)*(fin>1.1); pools=l.noise(5,3,71)
-    l.z=l.z*(1-shelf)+shelf*(.45+pools*1.5)
+    l.z=l.z*(1-shelf)+shelf*(.22+pools*1.5)
     lag=l.inside(ws(LAGOON),wobble=4.5,size=13); lag=np.minimum(lag,np.hypot(X-W(ISLET)[0],Y-W(ISLET)[1])-7*k+l.noise(6,2,68)*2); l.z=np.minimum(l.z,np.interp(lag,[-14,-3,0,4,20],[9,.7,.05,-.5,-1.3])+60*(lag<-14))
     low=smooth(-46,-8,lag); l.z=np.where(lag<0,l.z*(1-low*.72)+low*.72*np.minimum(l.z,.55),l.z)
     dune=smooth(60+20*s,60+70*s,X)*smooth(7,16,d)*smooth(48,28,d)*smooth(-2,-16,lag)
