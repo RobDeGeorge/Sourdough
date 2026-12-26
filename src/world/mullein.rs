@@ -177,7 +177,7 @@ impl Mullein {
                 let a = Vec2::from_angle((k as f32 + 0.5 * (i % 2) as f32) * TAU / sides as f32);
                 let out = Vec3::new(a.x, 0.0, a.y);
                 let lump = if self.simple == 0 { 1.0 } else { 0.85 + 0.3 * r(900 + (i * sides + k) as u32) };
-                self.point(stem.at(high) + out * round(t) * core * lump, out, [if self.simple == 0 { 0.25 } else { 0.8 }, r(900 + (i * sides + k) as u32), if spent { DEAD } else { BUD }, stem.sway(high)], [1.0, t]);
+                self.point(stem.at(high) + out * round(t) * core * lump, out, [if self.simple == 0 { 0.45 } else { 0.8 }, r(900 + (i * sides + k) as u32), if spent { DEAD } else { BUD }, stem.sway(high)], [1.0, t]);
             }
         }
         for i in 0..steps as u32 {
@@ -203,7 +203,7 @@ impl Mullein {
                 let first = self.positions.len() as u32;
                 let kind = if spent || r(k + 2) < 0.10 * (1.0 - t) { DEAD } else { BUD };
                 for (p, n) in [(at - Vec3::Y * size, out - Vec3::Y), (at + side * size, out + side), (at + Vec3::Y * size * 0.7, out + Vec3::Y), (at - side * size, out - side)] {
-                    self.point(p - out * size * 0.4, n.normalize_or(out), [0.45, r(k + 1), kind, sway], [1.0, 0.0]);
+                    self.point(p - out * size * 0.4, n.normalize_or(out), [0.62, r(k + 1), kind, sway], [1.0, 0.0]);
                 }
                 self.point(tip, (out + Vec3::Y * 0.5).normalize_or(out), [1.0, r(k + 1), kind, sway], [0.0, 1.0]);
                 for c in 0..4 {
@@ -254,15 +254,17 @@ impl Mullein {
                 } else if kind == DEAD {
                     mix([0.105, 0.066, 0.036], [0.235, 0.170, 0.098], own)
                 } else if kind == BUD {
-                    mix([0.052, 0.074, 0.026], [0.150, 0.180, 0.070], (open - 0.3) * 1.1 + own * 0.25)
+                    mix([0.120, 0.145, 0.030], [0.330, 0.350, 0.085], (open - 0.3) * 1.1 + own * 0.35)
                 } else if kind == STEM {
-                    mix([0.110, 0.130, 0.065], [0.150, 0.180, 0.085], open)
+                    mix([0.130, 0.155, 0.040], [0.190, 0.225, 0.055], open)
                 } else {
-                    // Felt makes them pale and a little grey; the rib is paler still, old ones low down yellower.
-                    let leaf = mix([0.078, 0.118, 0.050], [0.158, 0.205, 0.092], own * 0.7 + along * 0.3);
-                    let leaf = leaf.lerp(Vec3::new(0.200, 0.190, 0.070), ((0.5 - open) * 2.0).clamp(0.0, 1.0) * own * 0.5);
-                    leaf.lerp(Vec3::new(0.215, 0.245, 0.140), (1.0 - across) * 0.45)
+                    // Measured in the photograph: a tenth as much blue as green. The rib is paler, old ones low down yellower.
+                    let leaf = mix([0.080, 0.135, 0.018], [0.185, 0.265, 0.036], own * 0.7 + along * 0.3);
+                    let leaf = leaf.lerp(Vec3::new(0.225, 0.200, 0.045), ((0.5 - open) * 2.0).clamp(0.0, 1.0) * own * 0.5);
+                    leaf.lerp(Vec3::new(0.250, 0.300, 0.085), (1.0 - across) * 0.45)
                 };
+                // From far the shade between the leaves is lost, and has to be in the colour.
+                let c = c * [1.0, 0.92, 0.78][self.simple];
                 let shade = if kind == FLOWER { 1.0 } else { 0.42 + 0.58 * open.clamp(0.0, 1.0) };
                 (c * shade).extend(sways).to_array()
             })

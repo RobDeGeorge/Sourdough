@@ -306,6 +306,9 @@ fn grow(
     });
     info!("mullein: {} plants in {} stands", stands.values().map(Vec::len).sum::<usize>(), stands.len());
     for ((x, z), plants) in stands {
+        for (root, _) in &plants {
+            debug!("mullein at {:.2} {:.2} {:.2}", root.x, root.y, root.z);
+        }
         let high = plants.iter().map(|p| p.0.y).sum::<f32>() / plants.len() as f32 + 0.8;
         let middle = Vec3::new((x as f32 + 0.5) * STAND, high, (z as f32 + 0.5) * STAND);
         for simple in 0..3 {
