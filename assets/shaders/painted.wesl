@@ -7,9 +7,10 @@ import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
 import super::air::{air, sky_light, window_light, sky_at, through_air, room_of, unsteady, hash2, noise2, fbm2, walls2};
+import super::sea_life::{carried, thing};
 
 struct Surface {
-    kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark, 10 burning wood, 11 coals, 12 driftwood, 13 low plants, 14 a slate roof, 15 a pane of the house. y: sway in metres. z: water level. w: 1 for the glass of lamps lit at dusk
+    kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark, 10 burning wood, 11 coals, 12 driftwood, 13 low plants, 14 a slate roof, 15 a pane of the house, 16 weed in the sea, 17 shells and wrack. y: sway in metres. z: water level. w: 1 for the glass of lamps lit at dusk
     sand: vec4<f32>,
     wet: vec4<f32>,
     grass: vec4<f32>,
@@ -140,9 +141,21 @@ fn vertex(raw: Vertex) -> VertexOutput {
             out.world_position.y -= push * push * 0.45;
         }
     }
+    var level = 0.0;
+    @if(VERTEX_COLORS && VERTEX_UVS_A) {
+        if surface.kind.x >= 16.0 {
+            // Only what the sea moves says where it would lie.
+            var lies = vec4<f32>(0.0);
+            @if(VERTEX_TANGENTS)
+            lies = v.tangent;
+            let moved = carried(out.world_position.xyz, lies, v.color, v.uv, surface.kind.z, view.world_position.xyz);
+            out.world_position = vec4<f32>(moved.at, 1.0);
+            level = moved.level;
+        }
+    }
     out.position = position_world_to_clip(out.world_position.xyz);
     @if(VERTEX_UVS_A)
-    out.uv = v.uv;
+    out.uv = select(v.uv, vec2<f32>(level, v.uv.y), surface.kind.x >= 16.0);
     @if(VERTEX_UVS_B)
     out.uv_b = v.uv_b;
     @if(VERTEX_TANGENTS)
@@ -683,6 +696,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let p = in.world_position.xyz;
     var open = pbr.diffuse_occlusion;
     var wet_shine = 0.0;
+    var lets_through = 0.0;
 
     @if(VERTEX_COLORS) {
         if surface.kind.x == 1.0 || surface.kind.x == 4.0 {
@@ -809,6 +823,23 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.material.perceptual_roughness = 0.6;
             pbr.material.reflectance = vec3<f32>(0.3);
             open = vec3<f32>(0.35 + 0.65 * in.color.r);
+        } else if surface.kind.x >= 16.0 {
+            @if(VERTEX_UVS_A) {
+                let plant = surface.kind.x == 16.0;
+                let it = thing(p, in.color, in.uv, surface.kind.z + air.sky[1].w + 0.12, view.world_position.xyz, plant);
+                pbr.material.base_color = vec4<f32>(it.color, it.alpha);
+                pbr.material.perceptual_roughness = it.rough;
+                pbr.material.reflectance = vec3<f32>(0.4);
+                wet_shine = it.shine;
+                lets_through = it.through;
+                // Straps turn as they sway: they face the way they do now.
+                let facet = facet_of(p, pbr.N);
+                let ours = select(-facet, facet, dot(facet, pbr.V) > 0.0);
+                let ribbon = in.color.b < 12.0;
+                pbr.N = select(pbr.N, normalize(ours + pbr.N * select(0.4, 1.4, p.y > in.uv.x) + vec3<f32>(0.0, 0.01, 0.0)), ribbon);
+                if it.relief != 0.0 { pbr.N = bumped(pbr.N, p, it.relief); }
+                open = vec3<f32>(select(0.9, 0.45 + 0.55 * in.color.r, ribbon));
+            }
         } else if surface.kind.x != 9.0 {
             // Baked by blender/lib/shade.py: how much sky a built thing sees here.
             open = open * in.color.a;
@@ -1158,6 +1189,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 let far_side = max(-dot(pbr.N, air.moon.xyz) * sign(dot(pbr.N, pbr.V)), 0.0);
                 fill += air.moon_color.rgb * vec3<f32>(1.5, 1.25, 0.35) * far_side * 0.45 * in.color.r;
             }
+        }
+        if lets_through > 0.0 {
+            // Weed lit from the far side.
+            fill += air.moon_color.rgb * vec3<f32>(1.25, 1.1, 0.5) * max(-dot(pbr.N, air.moon.xyz), 0.0) * lets_through;
         }
         out.color = vec4<f32>(out.color.rgb + body * fill * open, out.color.a);
         // A thin bright outline where a surface turns away towards the sky.

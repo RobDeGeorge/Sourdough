@@ -167,9 +167,12 @@ try {
   check('W rows', rowed.mode === 'Row' && far > 4, `${far.toFixed(1)} m`);
 
   await run(`import('./mindtide.js').then((g) => g.mindtide_send('{"type":"return_to_spawn"}'))`);
-  await sleep(800);
-  const back = await seen('hud');
-  check('returns to the start', back.mode === 'Walk' && Math.abs(back.pos[2] - start[2]) < 0.5);
+  const left = Date.now();
+  let back;
+  // The boat lies level with the start, so all three count.
+  const home = () => back.mode === 'Walk' && Math.hypot(...back.pos.map((v, i) => v - start[i])) < 0.5;
+  do { await sleep(100); back = await seen('hud'); } while (!home() && Date.now() - left < 5000);
+  check('returns to the start', home(), `${back.mode} at ${back.pos.map((v) => v.toFixed(2))}, start ${start.map((v) => v.toFixed(2))}, ${Date.now() - left} ms`);
 
   // The console: T, a few lines, and out again.
   const type = async (text) => {
