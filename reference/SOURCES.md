@@ -79,3 +79,8 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `flying-boat/04.jpg` | [Grumman Goose Taxiing Past Longhouse at Klemtu, BC (29721726](https://commons.wikimedia.org/wiki/File:Grumman_Goose_Taxiing_Past_Longhouse_at_Klemtu,_BC_(2972172657).jpg) | A.Davey | CC BY 2.0 |
 | `flying-boat/05.jpg` | [Grumman Goose at the Dock (3682601565).jpg](https://commons.wikimedia.org/wiki/File:Grumman_Goose_at_the_Dock_(3682601565).jpg) | A.Davey | CC BY 2.0 |
 | `flying-boat/06.jpg` | [Ready to board the Grumman Goose (342813959).jpg](https://commons.wikimedia.org/wiki/File:Ready_to_board_the_Grumman_Goose_(342813959).jpg) | born1945 | CC BY 2.0 |
+| `bottle/01.jpg` | [2007-11-14BlaueGlasflasche01.jpg](https://commons.wikimedia.org/wiki/File:2007-11-14BlaueGlasflasche01.jpg) | Wildfeuer | CC BY-SA 3.0 |
+| `bottle/02.jpg` | [2007-11-14BlaueGlasflasche05Bottom.jpg](https://commons.wikimedia.org/wiki/File:2007-11-14BlaueGlasflasche05Bottom.jpg) | Wildfeuer | CC BY-SA 3.0 |
+| `bottle/03.jpg` | [Blue bottles.jpg](https://commons.wikimedia.org/wiki/File:Blue_bottles.jpg) | holly from asheville, NC | CC BY 2.0 |
+| `bottle/04.jpg` | [Blue glass sputum bottle, England, 1871-1920 Wellcome L00587](https://commons.wikimedia.org/wiki/File:Blue_glass_sputum_bottle,_England,_1871-1920_Wellcome_L0058775.jpg) | unknown | CC BY 4.0 |
+| `bottle/05.jpg` | [Bluebottel.jpg](https://commons.wikimedia.org/wiki/File:Bluebottel.jpg) | Taro Taylor | CC BY 2.0 |

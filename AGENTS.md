@@ -216,6 +216,7 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/burning.rs` | wood on the camp fire: catches, flares, crumbles |
 | `src/world/hand_lamp.rs` | the lantern you can carry; put down, it works out its own shadow map with rays |
 | `src/world/seats.rs` | places to sit |
+| `src/world/glass.rs` | glass you look through, for whatever wears `Glass_Bottle` in Blender (`glass.wesl`) |
 | `web/console.js`, `src/world/orders.rs` | the console (T): the commands; fetching and tidying loose things. Named places are `places` in an area's `lore.json` |
 | `web/place.js`, `src/player/arrive.rs` | the compass and coordinates (P); finding ground to stand on for `tp x z` |
 | `web/terminal.js` | the box to type in that the console and the Claude terminal share |
