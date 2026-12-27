@@ -26,6 +26,11 @@ struct Surface {
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var lamp_map: texture_2d<f32>;
 
+// --- Trunks of the far woods. Change a number, reload the page: this file is not compiled in.
+const FAR_BARK_PLATES: f32 = 0.75;  // how strongly plates of bark stand out
+const FAR_BARK_SHADE: f32 = 0.58;   // light in the deepest dapples of the crown; 1 is none
+const FAR_BARK_GREY: vec3<f32> = vec3<f32>(1.10, 1.28, 1.42);  // what turns the brown grey in places
+
 // Directions to a side of a lamp's square: blender/lib/reach.py folds them so.
 const LAMP_SIDE: f32 = 96.0;
 
@@ -850,8 +855,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     let q = vec2<f32>((p.x + p.z) * 7.0, p.y * 2.6);
                     let plate = noise2(q + noise2(q * 0.6) * 0.8);
                     let dapple = smoothstep(-0.25, 0.35, noise2(vec2<f32>(p.x - p.z, p.y * 0.8) * 0.9 + 4.0));
-                    let mossy = mix(vec3<f32>(1.0), vec3<f32>(1.10, 1.28, 1.42), smoothstep(0.0, 0.4, noise2(q * 0.23 + 9.0)));
-                    let c = pbr.material.base_color.rgb * mossy * (1.0 + plate * 0.75) * mix(0.58, 1.08, dapple);
+                    let mossy = mix(vec3<f32>(1.0), FAR_BARK_GREY, smoothstep(0.0, 0.4, noise2(q * 0.23 + 9.0)));
+                    let c = pbr.material.base_color.rgb * mossy * (1.0 + plate * FAR_BARK_PLATES) * mix(FAR_BARK_SHADE, 1.08, dapple);
                     pbr.material.base_color = vec4<f32>(c, 1.0);
                 }
             }
