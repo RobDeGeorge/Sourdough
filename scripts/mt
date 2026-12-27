@@ -60,11 +60,11 @@ t_turn() {
   local waits="" since=$SECONDS
   if [ -z "${MT_LAST:-}" ]; then exec {waits}>"$LOCK.waits"; flock -s "$waits"; fi
   # Pictures and trials say that they wait, and builders let them by: `quiet`.
-  local short=""; if [ "$rank" = 2 ] && [ "$need" -le 3500 ]; then short=1; fi
+  local short=""; if [ "$rank" -gt 0 ] && [ "$need" -le 3500 ]; then short=1; fi
   # Its place among those of the same rank counts from when it could first have begun, and it keeps it however
   # often a build or memory comes between: a full check once waited 35 minutes while later ones went by.
-  # A full check goes before other jobs of its rank.
-  local place="" mine="" kind=1 told="" # told: that it waits, by the lock of its rank; opened anew it would be let go for a moment
+  # A full check goes before other jobs of its rank, but not for ever: `line_key`.
+  local place="" mine="" kind=2 told="" # told: that it waits, by the lock of its rank; opened anew it would be let go for a moment
   case "${*:1:2}" in */scripts/mt\ check|*/scripts/mt\ batch) kind=0 ;; esac
   while :; do
     until can_begin "$need"; do
@@ -106,12 +106,21 @@ t_turn() {
   [ -z "$mine" ] || { rm -f "$mine"; exec {place}>&-; }
   MT_LAST="" MT_ALONE=1 "$@" 7>&- 3>&-
 }
+# Whose turn is first, as a word to compare: full checks (0) before the others, each by when it came. But pictures of a few
+# minutes once stood over an hour behind check after check: after half an hour a short job counts as a check that came just then.
+# Those who wait with a script from before this rule are 1 and never grow old, or each would let the other go first.
+line_key() {
+  local w=${1##*/}; w=${w#*-}
+  local came=${w%%-*} need=${w#*-}; need=${need%-*}
+  local kind=${came:0:1}; came=${came:1}
+  if [ "$kind" = 2 ] && [ "$need" -le 3500 ] && [ $(($(date +%s%N) - came)) -ge "${AGED:-1800}000000000" ]; then kind=0 came=$((came + ${AGED:-1800}000000000)); fi
+  echo "$kind$came"
+}
 # Does somebody of this rank wait who came before, or with a full check, and could begin now? One that lacks memory holds nobody up.
 earlier_one() {
-  local f need
-  for f in "$LOCK.line/$2"-*; do # in the order they came
-    [ "$f" != "$1" ] || return 1
-    [ -e "$f" ] || continue
+  local f need own; own=$(line_key "$1")
+  for f in "$LOCK.line/$2"-*; do
+    [ "$f" != "$1" ] && [ -e "$f" ] && [[ "$(line_key "$f")" < "$own" ]] || continue
     if flock -n "$f" true; then rm -f "$f"; continue; fi # its holder is dead
     need=${f#"$LOCK.line/$2"-*-}; need=${need%-*}
     ! can_begin "$need" || return 0
