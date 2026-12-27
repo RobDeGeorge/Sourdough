@@ -306,7 +306,8 @@ def update() -> bool:
 
 
 def renew_launcher() -> None:
-    """This file too, for the next time. One that does not even read as Python is not taken."""
+    """This file too, for the next time. It is what fetches every mend, its own as well: so a new one has to show first
+    that it can start, `rehearse`, while the old one is still there."""
     try:
         with fetch("/desktop/mindtide.py") as answer:
             new = answer.read(1 << 20)
@@ -320,9 +321,27 @@ def renew_launcher() -> None:
             return
         with open(LAUNCHER + ".new", "wb") as out:
             out.write(new)
+        said = subprocess.run([sys.executable, LAUNCHER + ".new", "rehearse"], capture_output=True, timeout=30, stdin=subprocess.DEVNULL)
+        # One from before 27 December, when kora goes back that far, does not know the word: it starts, and says how it is used.
+        older = b"rehearse" not in new and said.returncode == 2 and b"mindtide previous" in said.stdout
+        if not older and (said.returncode != 0 or said.stdout != b"ready\n"):
+            note(f"a new launcher was not taken, it cannot start: {said.stderr.decode(errors='replace').strip()[-300:]}")
+            return
         os.replace(LAUNCHER + ".new", LAUNCHER)
-    except (*AWAY, OSError, SyntaxError, ValueError, Trouble):
+    except (*AWAY, OSError, SyntaxError, ValueError, Trouble, subprocess.SubprocessError):
         pass
+
+
+def rehearse() -> int:
+    """Goes through what a start needs, but fetches no files of the game and plays nothing."""
+    is_whole(os.path.realpath(CURRENT), wanted()["files"])
+    program = os.path.join(os.path.realpath(CURRENT), PROGRAM)
+    if os.path.isfile(program):
+        lacking(program)
+    shader_store()
+    leaving()
+    print("ready")
+    return 0
 
 
 def update_patiently() -> bool:
@@ -551,6 +570,8 @@ def main(words: list) -> int:
             return 0
         if what == "install":
             return install()
+        if what == "rehearse":
+            return rehearse()
         if what == "remove" and os.path.isdir(DATA):
             return remove()
         print(__doc__)
