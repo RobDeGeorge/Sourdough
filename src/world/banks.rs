@@ -224,14 +224,14 @@ mod tests {
         assert!(stones.iter().all(|s| (s.at.x - 10.0).abs() < 0.5 && (s.at.y - 1.76).abs() < 0.01), "{stones:?}");
     }
 
-    fn pool() -> Still {
-        Still { middle: Vec3::new(3.0, 2.9, 147.0), edge: (0..48).map(|k| Vec2::new(3.0, 147.0) + Vec2::from_angle(-k as f32 / 48.0 * std::f32::consts::TAU) * 6.0).collect() }
+    fn pool(middle: Vec3) -> Still {
+        Still { middle, edge: (0..48).map(|k| middle.xz() + Vec2::from_angle(-k as f32 / 48.0 * std::f32::consts::TAU) * 6.0).collect() }
     }
 
     #[test]
     fn the_pool_keeps_its_fall_and_its_way_out_free() {
         let foot = Vec3::new(1.0, 2.9, 148.0);
-        let stones = around(&pool(), Some(foot));
+        let stones = around(&pool(Vec3::new(3.0, 2.9, 147.0)), Some(foot));
         assert_eq!(stones.len(), ROUND.len());
         let fall = (foot.xz() - Vec2::new(3.0, 147.0)).normalize();
         for (n, stone) in stones.iter().enumerate() {
@@ -245,9 +245,9 @@ mod tests {
 
     #[test]
     fn stones_in_the_banks_leave_the_path_free() {
-        let (line, deep, ways) = ford();
+        let (_, deep, ways) = ford();
         let long: Vec<Vec3> = (0..500).map(|i| Vec3::new(i as f32 * 0.25, 2.9 - i as f32 * 0.003, 0.0)).collect();
-        let s = Stream { deep: vec![deep[0]; long.len()], line: long, pool: Still { middle: line[0].with_y(2.9), ..pool() } };
+        let s = Stream { deep: vec![deep[0]; long.len()], pool: pool(long[0]), line: long };
         let ways: Vec<Vec2> = ways.iter().map(|w| *w + Vec2::X * 30.0).collect();
         let stones = along(&s, &ways);
         assert!((6..=25).contains(&stones.len()), "{} stones", stones.len());
