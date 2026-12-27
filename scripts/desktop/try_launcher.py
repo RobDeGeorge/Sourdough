@@ -144,6 +144,9 @@ offer(d); d["files"][0]["sha256"] = "0" * 64; served["/desktop/files.json"] = js
 check("changed after signing: refused", p and p[0].startswith("three") and "signature" in said, (p, said))
 served.pop("/desktop/files.json.sig"); code, said = go(); p = played(); check("not signed at all: refused", p and p[0].startswith("three"), (p, said))
 
+live("false"); slow = os.path.join(stand, "ssh-keygen"); open(slow, "w").write("#!/bin/sh\nexec sleep 60\n"); os.chmod(slow, 0o755)
+code, said = go(wait=60); p = played(); check("ssh-keygen hangs: the one that is here plays", p and p[0].startswith("three"), (p, said)); os.unlink(slow)
+
 # The game asks for the new version: 75. First time only, or it would go on for ever.
 live("four", says="[ -e $HOME/again ] || { : >$HOME/again; exit 75; }")
 go(); p = played(); check("75: fetched and started again", len(p) == 2, p)

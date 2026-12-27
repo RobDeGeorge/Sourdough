@@ -142,8 +142,12 @@ def signed(raw: bytes, seal: bytes) -> bool:
             out.write(f"mindtide {KEY}\n")
         with open(os.path.join(t, "seal"), "wb") as out:
             out.write(seal)
-        return subprocess.run(["ssh-keygen", "-Y", "verify", "-f", os.path.join(t, "who"), "-I", "mindtide", "-n", "mindtide-desktop",
-                               "-s", os.path.join(t, "seal")], input=raw, capture_output=True, timeout=20, check=False).returncode == 0
+        # Should it hang or not start at all, that is no signature: the version that is here is played.
+        try:
+            return subprocess.run(["ssh-keygen", "-Y", "verify", "-f", os.path.join(t, "who"), "-I", "mindtide", "-n", "mindtide-desktop",
+                                   "-s", os.path.join(t, "seal")], input=raw, capture_output=True, timeout=20, check=False).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
 
 
 def wanted() -> dict:
