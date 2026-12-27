@@ -2,6 +2,7 @@
 
 Both are the owner's own machines. We are `mindtide` there, without admin rights, and everything runs inside
 `guard.sh`, which stands still while a game runs, while the owner's toggle says BUSY, or while the card is too hot.
+Never send anything to the owner's dashboard from zion: what comes from there counts as the owner's own answer.
 """
 import fcntl, os, shlex, subprocess, sys, threading, time
 
