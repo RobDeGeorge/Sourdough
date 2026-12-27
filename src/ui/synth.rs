@@ -854,9 +854,8 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-    use web_audio_api::AudioParamValues;
     use web_audio_api::context::OfflineAudioContext;
-    use web_audio_api::worklet::{AudioWorkletGlobalScope, AudioWorkletNode, AudioWorkletNodeOptions, AudioWorkletProcessor};
+    use web_audio_api::worklet::{AudioParamValues, AudioWorkletGlobalScope, AudioWorkletNode, AudioWorkletNodeOptions, AudioWorkletProcessor};
 
     /// Writes down when it was last worked out. It goes when nothing before it is left.
     struct Last(Arc<AtomicU64>);
@@ -896,7 +895,7 @@ mod tests {
             }
         }
         s.out = s.gain(1.0); // the last one's too has no handle left
-        s.ctx.start_rendering_sync();
+        let _ = s.ctx.start_rendering_sync();
         let left: Vec<_> = played
             .iter()
             .map(|(what, when, last)| (*what, last.load(Relaxed) as f64 / RATE as f64 - when))
