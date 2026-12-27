@@ -136,11 +136,12 @@ waiting for tests, most of them speed tests of the same slowdown. So:
    such as `claude-eyes`. Review what waits before you start something new.
 5. A batch: `scripts/mt deploy <commit> --owner-ok work/one,work/two --as yourname`. It names every branch
    the owner said yes to; one that is missing stops the lot, for nothing rides along. Then batch again without it.
+   Who passed first goes live first: it stops when somebody else has passed within the hour and still waits. Ask them; then `--go-first`.
    One branch: `scripts/mt deploy --as yourname`, or `scripts/mt deploy <commit> --as yourname` if you have
    gone on since. If somebody went live first it tells you to
    `git rebase main`, and then you check again. It puts live everything the commit
    has that `main` does not: look with `git log main..HEAD`. Changes to notes or
-   helper scripts alone need no check. Never get round its refusals; `--owner-said-so` is
+   helper scripts alone need no check. They spoil nobody's check either: going live takes them in. Never get round its refusals; `--owner-said-so` is
    for when the owner did say so. When the owner wants to be asked first is under "Decided".
 6. `scripts/board done 7 "what the owner will notice" --as yourname`.
 7. Made your own folder? leave it, then `/home/kora/mindtide-dev/scripts/mt tidy yourname`.
