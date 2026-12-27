@@ -36,11 +36,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let fresnel = 0.03 + 0.97 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
     let R = reflect(-V, N);
     // A stream lies between its banks: low down it mirrors those, not the sky.
-    let bank = vec3<f32>(0.055, 0.075, 0.035) * air.hour.y;
-    let open = max(smoothstep(0.10, 0.45, R.y), still * 0.6);
+    let bank = vec3<f32>(0.020, 0.030, 0.014) * air.hour.y;
+    let open = max(smoothstep(0.08, 0.38, R.y), still * 0.6);
     let mirror = mix(bank, sky_at(normalize(vec3<f32>(R.x, abs(R.y) + 0.02, R.z))), open);
     // Brown-green over stones, darker where it is deep.
-    let body = mix(vec3<f32>(0.115, 0.135, 0.095), vec3<f32>(0.018, 0.050, 0.046), smoothstep(0.05, mix(0.35, 0.9, still), depth)) * air.hour.y;
+    let body = mix(mix(vec3<f32>(0.042, 0.046, 0.028), vec3<f32>(0.115, 0.135, 0.095), still), mix(vec3<f32>(0.014, 0.022, 0.015), vec3<f32>(0.018, 0.050, 0.046), still), smoothstep(0.05, mix(0.35, 0.9, still), depth)) * air.hour.y;
     var color = mix(body, mirror, fresnel);
     let glint = pow(max(dot(N, normalize(air.moon.xyz + V)), 0.0), 380.0);
     color += air.moon_color.rgb * smoothstep(0.15, 0.6, glint) * 0.7;
@@ -59,7 +59,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let grain = mix(mix(threads, strand * 0.5 + drops * 0.6, falling), boil, still);
     // Where it runs over stones that lie shallow: small white water that stays in its place.
     let stones = noise2(vec2<f32>(q.x * 1.5 + 2.0, q.y * 0.9)) * 0.7 + noise2(vec2<f32>(q.x * 4.1, q.y * 2.6)) * 0.3;
-    let riffle = smoothstep(0.60, 0.80, stones) * smoothstep(0.40, 0.75, threads) * (1.0 - still) * (1.0 - falling);
+    let riffle = smoothstep(0.52, 0.72, stones) * smoothstep(0.36, 0.68, threads) * (1.0 - still) * (1.0 - falling);
     let foam = max(smoothstep(0.42, 0.95, torn * 1.05 + grain * 0.55 * smoothstep(0.0, 0.15, torn)) * mix(1.0, smoothstep(0.25, 0.62, grain), falling), riffle * 0.75);
     let sky = air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04;
     let white = mix(sky, vec3<f32>(dot(sky, vec3<f32>(0.33))) * vec3<f32>(1.0, 1.0, 1.03), 0.6) * (0.86 + 0.35 * grain);
@@ -73,7 +73,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let sheet = clamp(1.0 - exp(-depth * mix(6.0, 1.9, still)) + 0.05 + fresnel * 0.9 + foam, 0.0, 1.0);
     // Falling water has no straight sides, and holes, more of them further down.
     let side = abs(q.x) / 1.27;
-    let least = mix(0.08, 0.80, smoothstep(0.30, 1.0, side)) + fallen * 0.17;
+    let least = mix(0.02, 0.72, smoothstep(0.35, 1.0, side)) + fallen * 0.15;
     let whole = smoothstep(least - 0.13, least + 0.13, strand * 0.55 + drops * 0.45);
     return vec4<f32>(color, sheet * edge * above * mix(1.0, whole * 0.94, falling));
 }
