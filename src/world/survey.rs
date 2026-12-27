@@ -108,14 +108,6 @@ impl Plugin for SurveyPlugin {
         }
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, count_ways.in_set(RenderSystems::Cleanup));
-            // MINDTIDE_ROOM: megabytes. Shapes lie together in blocks on the card. By itself Bevy lets a block grow,
-            // and copies all of it each time; with this they are made in this size and never grow.
-            if let Some(room) = asked("room") {
-                let bytes = (room.clamp(1.0, 512.0) as u64) << 20;
-                let mut settings = bevy::render::mesh::allocator::MeshAllocatorSettings::default();
-                (settings.min_slab_size, settings.max_slab_size) = (bytes, bytes);
-                render.insert_resource(settings);
-            }
         }
     }
 }

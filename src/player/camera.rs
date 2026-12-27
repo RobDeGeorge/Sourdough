@@ -75,7 +75,11 @@ fn light_grid() -> ClusterConfig {
     }
 }
 
-fn spawn_camera(mut commands: Commands, area: Res<crate::area::CurrentArea>) {
+fn spawn_camera(
+    mut commands: Commands,
+    area: Res<crate::area::CurrentArea>,
+    #[cfg(not(target_arch = "wasm32"))] switches: Res<crate::switches::Switches>,
+) {
     let camera = commands.spawn((
         InArea,
         PlayerCamera::default(),
@@ -99,13 +103,12 @@ fn spawn_camera(mut commands: Commands, area: Res<crate::area::CurrentArea>) {
         }),
     )).id();
     commands.entity(camera).insert(light_grid());
-    // For measuring only: the processor writes the draw lists, not the card.
-    if std::env::var("MINDTIDE_DIRECT").is_ok() {
+    // The processor writes the draw lists, not the card: `world/blocks.rs`.
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::world::blocks::lists(&switches) {
         commands.entity(camera).insert(bevy::render::view::NoIndirectDrawing);
-        // 2: with a camera that draws nothing, so that the sizes for the lamps' shadows are noted down.
-        if std::env::var("MINDTIDE_DIRECT").is_ok_and(|how| how == "2") {
-            commands.spawn((InArea, Camera { is_active: false, order: -1, ..default() }));
-        }
+        // With a camera beside it that draws nothing, or the sizes for the lamps' shadows are not noted down.
+        commands.spawn((InArea, Camera { is_active: false, order: -1, ..default() }));
     }
 }
 

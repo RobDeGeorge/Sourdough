@@ -4,6 +4,8 @@ mod air;
 mod airspace;
 mod beam;
 mod birds;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod blocks;
 mod boat;
 mod brook;
 pub mod bracken;
@@ -105,6 +107,8 @@ impl Plugin for WorldPlugin {
         app.add_plugins(loose::LoosePlugin);
         app.add_plugins(marks::MarksPlugin);
         app.add_plugins(merge::MergePlugin);
+        #[cfg(not(target_arch = "wasm32"))]
+        app.add_plugins(blocks::BlocksPlugin);
         app.add_plugins(order::OrderPlugin);
         app.add_plugins(orders::OrdersPlugin);
         app.add_plugins(origin::OriginPlugin);
