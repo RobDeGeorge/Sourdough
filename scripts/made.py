@@ -9,10 +9,10 @@ under its number and is put at assets/areas/<name> for a check, a measurement, a
 made.py keep <folder>            take a finished one into the store; the last line is its number. The folder stays as it is
 made.py fits <commit>            is all that this commit names in the store, whole, and made from this commit's own files?
 made.py put <checkout> <commit>  that, and then into the checkout: made ready first, put in place by one rename each
-made.py ready|swap <checkout> <commit>   the two halves of `put`, for going live: between them the sources change
+made.py ready|swap <checkout> <commit>   the two halves of `put`, for live and for the checks: what lay there before stops nothing
 made.py list <checkout>          the paths of all files that came this way, for the desktop's list
 """
-import gzip, hashlib, os, re, shutil, subprocess, sys
+import gzip, hashlib, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 
 STORE = Path(os.environ.get("MINDTIDE_MADE", "/home/kora/mindtide-work/.made"))
@@ -111,7 +111,7 @@ def fits(where, commit):
     """All that is named is there, and made from the assets of this very commit; or it stops. A broken island is worse than none."""
     names = named(where, commit)
     for name, number in names.items():
-        if git(where, "cat-file", "-e", f"{commit}:{AREAS}/{name}").returncode == 0:
+        if in_git(where, commit, name):
             stop(f"{AREAS}/{name} is in git as well as in {NAMES}")
         if not (STORE / number).is_dir():
             stop(f"{name} {number} is not in {STORE}: scripts/made.py keep <its folder>")
@@ -138,33 +138,71 @@ def came_so(where):
     return {f.parent.name for f in (where / AREAS).glob("*/files.txt") if (f.parent / "made-from.txt").is_file()}
 
 
-def ready(where, commit):
+def in_store(folder):
+    """Whether taking it away loses nothing."""
+    try:
+        return (STORE / whole(folder)).is_dir()
+    except (SystemExit, OSError, UnicodeDecodeError):
+        return False
+
+
+def in_git(where, commit, name):
+    return git(where, "cat-file", "-e", f"{commit}:{AREAS}/{name}").returncode == 0
+
+
+def ready(where, commit, own=False):
+    """`own`: somebody works in this checkout. Then what is not in the store stops it, or twenty minutes of work would be gone.
+    Live and the folder of the checks go on whatever state the OLD folder is in, or nobody could go back when it is needed."""
+    # Gone from the store, but the very one lies here whole: then it goes back into the store.
+    for name, number in named(where, commit).items():
+        if not (STORE / number).exists() and (where / AREAS / name / "files.txt").is_file():
+            try:
+                keep(where / AREAS / name)
+            except SystemExit:
+                pass
     names, room = fits(where, commit), where / "target" / "made-ready"
-    # What will be taken away must be in the store, or somebody's twenty minutes of work would be gone.
-    for name in sorted(came_so(where) | {n for n in names if (where / AREAS / n).exists()}):
-        if not (STORE / whole(where / AREAS / name)).is_dir():
-            stop(f"{where / AREAS / name} is not in the store and would be lost: scripts/made.py keep it first")
-    shutil.rmtree(room, ignore_errors=True)
+    if names or came_so(where):
+        (where / "target" / "made-old").mkdir(parents=True, exist_ok=True) # what cannot be written shows before anything changes
+    if own:
+        for name in sorted(came_so(where) | {n for n in names if (where / AREAS / n).exists()}):
+            if not in_store(where / AREAS / name):
+                stop(f"{where / AREAS / name} is not in the store, or not whole, and would be lost: scripts/made.py keep it first")
+    if room.exists():
+        shutil.rmtree(room)
     for name, number in names.items():
         shutil.copytree(STORE / number, room / name, copy_function=os.link)
-    return names
 
 
 def swap(where, commit):
     names, room, old = named(where, commit), where / "target" / "made-ready", where / "target" / "made-old"
-    shutil.rmtree(old, ignore_errors=True)
-    old.mkdir(parents=True)
-    # What came this way before and is named no more goes too.
-    for name in sorted(came_so(where) | set(names)):
+    here = came_so(where)
+    if not here and not names:
+        return
+    # In git now, where it once came by its number: git has written its files already. Only what is left of the old ones goes.
+    for name in sorted(n for n in here if in_git(where, commit, n)):
+        at = where / AREAS / name
+        kept = set(git(where, "ls-tree", "-r", "-z", "--name-only", commit, "--", f"{AREAS}/{name}").stdout.decode().split("\0"))
+        for f in [f for f in at.rglob("*") if not f.is_dir()]:
+            path = f.relative_to(where).as_posix()
+            if path not in kept and path.removesuffix(".gz") not in kept:
+                f.unlink()
+        here.discard(name)
+    for name in sorted(here | set(names)):
         at = where / AREAS / name
         if at.exists():
-            at.rename(old / name)
+            away = old / name
+            if in_store(at):
+                shutil.rmtree(away, ignore_errors=True)
+            else:
+                away = where / "target" / "made-aside" / f"{name}-{time.time_ns()}"
+                print(f"NOTE  the {name} that was here is not in the store, or not whole: kept as {away}")
+            away.parent.mkdir(parents=True, exist_ok=True)
+            at.rename(away)
         if name in names:
             (room / name).rename(at)
+            print(f"{name} {names[name]} is in place")
     shutil.rmtree(old, ignore_errors=True)
     shutil.rmtree(room, ignore_errors=True)
-    for name, number in names.items():
-        print(f"{name} {number} is in place")
 
 
 def paths(where):
@@ -184,7 +222,8 @@ def main():
     elif how == "fits" and len(rest) == 1:
         fits(Path.cwd(), rest[0])
     elif how == "put" and len(rest) == 2:
-        ready(Path(rest[0]).resolve(), rest[1]); swap(Path(rest[0]).resolve(), rest[1])
+        ready(Path(rest[0]).resolve(), rest[1], own=True)
+        swap(Path(rest[0]).resolve(), rest[1])
     elif how == "ready" and len(rest) == 2:
         ready(Path(rest[0]).resolve(), rest[1])
     elif how == "swap" and len(rest) == 2:

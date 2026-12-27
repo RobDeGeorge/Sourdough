@@ -1017,7 +1017,8 @@ put_there() {
     # Built parts come along, or the first build would take many minutes.
     find target -mindepth 1 -maxdepth 1 ! -name shots ! -name night ! -name tour ! -name pictures -exec cp -a --reflink=auto {} "$CHECKING/target/" \;
   fi
-  git -C "$CHECKING" checkout -q --force --detach "$1" && git -C "$CHECKING" clean -fdq && python3 "$TOOLS/scripts/made.py" put "$CHECKING" "$1"
+  git -C "$CHECKING" checkout -q --force --detach "$1" && git -C "$CHECKING" clean -fdq &&
+    python3 "$TOOLS/scripts/made.py" ready "$CHECKING" "$1" && python3 "$TOOLS/scripts/made.py" swap "$CHECKING" "$1"
 }
 
 # Which part of a check is running, for `batch` to repeat should it fail.
