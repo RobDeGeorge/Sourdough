@@ -24,11 +24,15 @@ pub struct Kept {
     pub day: i32,
     /// How many real minutes a day lasts; 0 stands still.
     pub minutes: f32,
+    /// How long it was before time was stopped.
+    pub running: f32,
+    /// The last thing Claude said that was heard.
+    pub heard: u64,
 }
 
 impl Default for Kept {
     fn default() -> Self {
-        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, compass: true, full_screen: false, hour: 19.0, day: 0, minutes: 48.0 }
+        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, compass: true, full_screen: false, hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0 }
     }
 }
 
@@ -54,7 +58,16 @@ impl Kept {
         self.hour = self.hour.rem_euclid(24.0);
         self.day = self.day.clamp(0, 9999);
         self.minutes = self.minutes.clamp(0.0, 1440.0);
+        self.running = self.running.clamp(1.0, 1440.0);
         self
+    }
+
+    /// A day lasts so many minutes from now on; 0 stands still.
+    pub fn last(&mut self, minutes: f32) {
+        self.minutes = minutes;
+        if minutes > 0.0 {
+            self.running = minutes;
+        }
     }
 
     pub fn settings(&self) -> ToGame {

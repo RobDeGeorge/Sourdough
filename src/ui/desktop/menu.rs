@@ -18,11 +18,13 @@ pub enum Page {
     Main,
     Settings,
     Keys,
+    Board,
+    Notes,
 }
 
-const PAGES: [(Page, &str); 3] = [(Page::Main, "menu"), (Page::Settings, "settings"), (Page::Keys, "keys")];
+const PAGES: [(Page, &str); 5] = [(Page::Main, "menu"), (Page::Settings, "settings"), (Page::Keys, "keys"), (Page::Board, "board"), (Page::Notes, "notes")];
 
-const KEYS: [(&str, &str); 21] = [
+const KEYS: [(&str, &str); 25] = [
     ("W A S D", "Move"),
     ("Space", "Jump (up, when flying)"),
     ("F", "Throw a stone (flat and fast skips it), or what you carry"),
@@ -34,6 +36,10 @@ const KEYS: [(&str, &str); 21] = [
     ("E", "Talk / use"),
     ("Tab", "Walk, or fly about"),
     ("P", "Show or hide the compass and coordinates"),
+    ("Enter", "Talk to Claude, and see what it is doing"),
+    ("T", "Console: type help for the commands"),
+    ("N", "Leave a note here for whoever is building the world"),
+    ("B", "The board: what is being worked on"),
     ("Backspace", "Back to where you arrived"),
     ("E, then Space", "At the ship's ladder: climb aboard and take off"),
     ("W A S D", "Aboard: ahead, back, and steer. The mouse steers too"),
@@ -41,7 +47,7 @@ const KEYS: [(&str, &str); 21] = [
     ("V", "Aboard: see her from outside, or from the seat"),
     ("C", "Bookmark this view"),
     ("Esc", "This menu"),
-    ("1 2 3", "In the menu: its pages"),
+    ("1 to 5", "In the menu: its pages"),
     ("F11", "Full screen, or a window"),
     ("F10", "Leave the game, whatever is open"),
 ];
@@ -109,6 +115,11 @@ enum Item {
     FullScreen,
 }
 
+/// The areas there are, and what they are called.
+pub fn areas() -> BTreeMap<String, String> {
+    serde_json::from_str(include_str!("../../../assets/areas/index.json")).unwrap_or_default()
+}
+
 fn items(page: Page) -> Vec<Item> {
     match page {
         Page::Main => {
@@ -116,9 +127,11 @@ fn items(page: Page) -> Vec<Item> {
                 Item::Do(Act::Resume, "Resume"),
                 Item::Do(Act::Bookmark, "Bookmark Current View (C)"),
                 Item::Do(Act::BackToStart, "Return to Where You Arrived"),
+                Item::Do(Act::OpenClaude, "Talk to Claude (Enter)"),
+                Item::Do(Act::OpenConsole, "Game Console (T)"),
+                Item::Do(Act::OpenNote, "Leave a Note Here (N)"),
             ];
-            let areas: BTreeMap<String, String> = serde_json::from_str(include_str!("../../../assets/areas/index.json")).unwrap_or_default();
-            items.extend(areas.into_iter().map(|(area, name)| Item::Travel { area, name }));
+            items.extend(areas().into_iter().map(|(area, name)| Item::Travel { area, name }));
             items.push(Item::Do(Act::Quit, "Leave the Game (F10)"));
             items
         }
@@ -133,7 +146,7 @@ fn items(page: Page) -> Vec<Item> {
             Item::Compass,
             Item::FullScreen,
         ],
-        Page::Keys => vec![],
+        Page::Keys | Page::Board | Page::Notes => vec![],
     }
 }
 
@@ -155,7 +168,7 @@ fn at_bar(knob: Knob, along: f32) -> f32 {
 
 #[derive(Resource)]
 pub struct Menu {
-    page: Page,
+    pub page: Page,
     row: usize,
     items: Vec<Item>,
     mode: &'static str,
@@ -171,7 +184,7 @@ impl Default for Menu {
 }
 
 impl Menu {
-    fn turn_to(&mut self, page: Page) {
+    pub fn turn_to(&mut self, page: Page) {
         (self.page, self.row, self.items, self.held) = (page, 0, items(page), None);
     }
 }
@@ -181,7 +194,7 @@ struct Card;
 #[derive(Component)]
 struct Tab(Page);
 #[derive(Component)]
-struct Pane;
+pub struct Pane;
 #[derive(Component)]
 struct Row(usize);
 #[derive(Component)]
@@ -254,7 +267,7 @@ fn setup(mut commands: Commands, mut pictures: ResMut<Assets<Image>>) {
         ChildOf(card),
         BorderColor::from(BORDER),
         Node { justify_content: JustifyContent::SpaceBetween, padding: UiRect::axes(px(20), px(9)), ..line(UiRect::top(px(1))) },
-        children![(Here, words("", 12.0, MUTED)), words("1-3 pages · arrows move · Esc resumes", 12.0, MUTED)],
+        children![(Here, words("", 12.0, MUTED)), words("1-5 pages · arrows move · Esc resumes", 12.0, MUTED)],
     ));
 }
 
@@ -288,7 +301,8 @@ fn use_item(item: &Item, step: f32, kept: &mut Kept, heading: &mut Heading, now:
             slide(*knob, knob.on_a_step(to), kept, heading, now, game);
         }
         Item::Day => {
-            kept.minutes = next_day(kept.minutes, step >= 0.0);
+            let minutes = next_day(kept.minutes, step >= 0.0);
+            kept.last(minutes);
             game.write(ToGame::Clock { hour: None, minutes: Some(kept.minutes), day: None });
         }
         Item::Mode => {
@@ -335,13 +349,13 @@ fn keys(
     mut held_since: Local<f32>,
 ) {
     if !matches!(*panel, Panel::Paused) {
-        // It opens on its first page.
-        if menu.page != Page::Main || menu.row != 0 {
+        // It opens on its first page, unless another is asked for or a picture lies over it.
+        if matches!(*panel, Panel::None) && (menu.page != Page::Main || menu.row != 0) {
             menu.turn_to(Page::Main);
         }
         return;
     }
-    let numbers = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3];
+    let numbers = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5];
     if let Some(i) = numbers.iter().position(|k| keys.just_pressed(*k)) {
         menu.turn_to(PAGES[i].0);
     }
@@ -473,6 +487,9 @@ fn fill(mut commands: Commands, menu: Res<Menu>, mut pane: Single<(Entity, &mut 
         if setting {
             commands.spawn((ChildOf(row), Value(i), words("", 14.0, GOLD)));
         }
+    }
+    if matches!(menu.page, Page::Board | Page::Notes) {
+        commands.spawn((ChildOf(into), words("Reading…", 13.0, MUTED)));
     }
     if menu.page == Page::Keys {
         for (key, does) in KEYS {

@@ -1,0 +1,157 @@
+//! Where the player is, as the game last said it; and what they see, as a picture.
+//! Notes, the console and Claude all send or use this.
+
+use bevy::prelude::*;
+use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+use super::net::{Heard, Net, base64};
+use crate::area::{AreaHandles, Lore, Spot};
+use crate::messages::ToUi;
+use crate::state::Ease;
+
+#[derive(Resource, Default, Debug, Clone)]
+pub struct Here {
+    pub area: String,
+    pub pos: [f32; 3],
+    pub target: [f32; 3],
+    pub feet: f32,
+    pub mode: &'static str,
+    /// Degrees from north.
+    pub turn: f32,
+    pub places: BTreeMap<String, Spot>,
+    pub things: Vec<&'static str>,
+    pub fps: f32,
+    pub ease: u8,
+    /// Has the game said where the player is, since arriving?
+    pub known: bool,
+}
+
+impl Here {
+    /// "By the porch" means more to a reader than three numbers.
+    pub fn near(&self) -> Option<&str> {
+        let far = |spot: &Spot| (spot.pos[0] - self.pos[0]).hypot(spot.pos[2] - self.pos[2]);
+        self.places.iter().map(|(name, spot)| (name, far(spot))).filter(|(_, far)| *far < 40.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(name, _)| name.as_str())
+    }
+
+    /// Words said here and now, as the server wants them. `scripts/notes` and `scripts/talk` read it.
+    pub fn say(&self, text: &str, hour: f32, picture: Option<&str>) -> Value {
+        json!({
+            "text": text, "area": self.area, "pos": self.pos, "target": self.target, "mode": self.mode, "hour": hour,
+            "fps": self.fps.round(), "sharp": 1, "ease": self.ease, "near": self.near(), "picture": picture,
+        })
+    }
+}
+
+/// The last picture of what the player sees, and when it was taken.
+#[derive(Resource, Default)]
+pub struct Seen {
+    pub picture: Option<String>,
+    pub at: f32,
+    pub on_its_way: bool,
+}
+
+pub struct HerePlugin;
+
+impl Plugin for HerePlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Here>().init_resource::<Seen>().add_systems(PreUpdate, hear).add_systems(PreUpdate, keep_picture);
+    }
+}
+
+fn hear(
+    mut events: MessageReader<ToUi>,
+    lore: Res<Assets<Lore>>,
+    handles: Option<Res<AreaHandles>>,
+    time: Res<Time<Real>>,
+    ease: Res<Ease>,
+    mut here: ResMut<Here>,
+) {
+    let took = time.delta_secs();
+    if took > 0.0 {
+        here.fps += (1.0 / took - here.fps) * (took * 2.0).min(1.0);
+    }
+    here.ease = ease.0;
+    for event in events.read() {
+        match event {
+            ToUi::Arriving { .. } => here.known = false,
+            ToUi::Ready { area, .. } => {
+                here.area = area.clone();
+                here.places = handles.as_ref().and_then(|h| lore.get(&h.lore)).map(|l| l.places.clone()).unwrap_or_default();
+            }
+            ToUi::Facing { turn } => here.turn = *turn,
+            ToUi::Hud { mode, pos, target, feet, .. } => {
+                (here.mode, here.pos, here.target, here.feet, here.known) = (mode, *pos, *target, *feet, true);
+            }
+            ToUi::Things { names } => here.things = names.clone(),
+            _ => {}
+        }
+    }
+}
+
+/// Take a picture of what this very frame shows. `Heard::Seen` says when it is there.
+pub fn look(commands: &mut Commands, seen: &mut Seen, now: f32) {
+    (seen.picture, seen.at, seen.on_its_way) = (None, now, true);
+    commands.spawn(Screenshot::primary_window()).observe(|taken: On<ScreenshotCaptured>, net: Res<Net>| {
+        let picture = taken.image.clone();
+        net.apart(move |send| _ = send.send(Heard::Seen(jpeg(picture).unwrap_or_default())));
+    });
+}
+
+fn keep_picture(mut heard: MessageReader<Heard>, mut seen: ResMut<Seen>) {
+    for one in heard.read() {
+        if let Heard::Seen(picture) = one {
+            (seen.picture, seen.on_its_way) = (Some(picture.clone()).filter(|p| !p.is_empty()), false);
+        }
+    }
+}
+
+/// Small enough to send: 1280 across at most.
+fn jpeg(picture: Image) -> Option<String> {
+    let mut picture = picture.try_into_dynamic().ok()?;
+    if picture.width() > 1280 {
+        picture = picture.resize(1280, 1280, image::imageops::FilterType::Triangle);
+    }
+    let mut bytes = Vec::new();
+    picture.to_rgb8().write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 82)).ok()?;
+    Some(format!("data:image/jpeg;base64,{}", base64(&bytes)))
+}
+
+/// `19:07`
+pub fn clock_face(hour: f32) -> String {
+    let minutes = (hour * 60.0).round() as i32 % 1440;
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::asset::RenderAssetUsages;
+    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+
+    #[test]
+    fn the_nearest_place_within_reach_is_named() {
+        let spot = |x: f32| Spot { pos: [x, 0.0, 0.0], target: [0.0; 3], flying: false };
+        let mut here = Here { places: [("dock".into(), spot(10.0)), ("porch".into(), spot(-5.0))].into(), ..default() };
+        assert_eq!(here.near(), Some("porch"));
+        here.pos = [100.0, 0.0, 0.0];
+        assert_eq!(here.near(), None);
+        let said = here.say("too high", 19.0, None);
+        assert_eq!((said["text"].as_str(), said["near"].is_null(), said["pos"][0].as_f64()), (Some("too high"), true, Some(100.0)));
+    }
+
+    #[test]
+    fn a_picture_becomes_a_jpeg_of_modest_size() {
+        let size = Extent3d { width: 1920, height: 1080, depth_or_array_layers: 1 };
+        let picture = Image::new_fill(size, TextureDimension::D2, &[200, 100, 50, 255], TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::all());
+        let text = jpeg(picture).unwrap();
+        // ff d8 ff, as every JPEG begins.
+        assert!(text.starts_with("data:image/jpeg;base64,/9j/") && text.len() < 200_000);
+    }
+
+    #[test]
+    fn hours_to_the_minute() {
+        assert_eq!((clock_face(7.5), clock_face(23.999)), ("07:30".into(), "00:00".into()));
+    }
+}

@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use bevy::text::{FontSize, FontSource, FontWeight, LineHeight};
-use bevy::ui::{UiGlobalTransform, UiSystems};
+use bevy::ui::{CalculatedClip, UiGlobalTransform, UiSystems};
 use bevy::window::PrimaryWindow;
 
 pub const GOLD: Color = Color::srgb(1.0, 0.722, 0.361);
@@ -60,6 +60,16 @@ pub enum Act {
     CloseDialogue,
     BackToStart,
     Bookmark,
+    OpenNote,
+    OpenConsole,
+    OpenClaude,
+    /// To where a note was left.
+    GoTo(u32),
+    Settle(u32, bool),
+    /// The picture of a note.
+    Show(u32),
+    /// A section of the board, open or shut.
+    Fold(u8),
     Quit,
 }
 
@@ -71,6 +81,22 @@ pub fn button(act: Act, text: &str, chief: bool) -> impl Bundle {
         BackgroundColor(PANEL),
         children![(Text::new(text), if chief { bold(14.0) } else { font(14.0) }, TextColor(if chief { GOLD } else { PEARL }))],
     )
+}
+
+/// A button that is only words.
+#[derive(Component)]
+struct Link;
+
+pub fn link(act: Act, text: &str, size: f32) -> impl Bundle {
+    (act, Link, Node { padding: UiRect::vertical(px(2)), ..default() }, BackgroundColor(Color::NONE), children![(Text::new(text), font(size), TextColor(GOLD))])
+}
+
+/// Pieces of text one after the other, each in its colour, exactly as they are.
+pub fn write_plain(commands: &mut Commands, into: Entity, parts: &[(&str, Color)], size: f32) {
+    commands.entity(into).despawn_children();
+    for (text, color) in parts.iter().filter(|(text, _)| !text.trim().is_empty()) {
+        commands.spawn((ChildOf(into), TextSpan::new(*text), font(size), TextColor(*color)));
+    }
 }
 
 pub struct LookPlugin;
@@ -86,14 +112,14 @@ impl Plugin for LookPlugin {
 fn press(
     window: Option<Single<&Window, With<PrimaryWindow>>>,
     mouse: Res<ButtonInput<MouseButton>>,
-    mut buttons: Query<(&Act, &ComputedNode, &UiGlobalTransform, &InheritedVisibility, &mut BackgroundColor)>,
+    mut buttons: Query<(&Act, Has<Link>, &ComputedNode, &UiGlobalTransform, &InheritedVisibility, Option<&CalculatedClip>, &mut BackgroundColor)>,
     mut acts: MessageWriter<Act>,
 ) {
     let Some(window) = window else { return };
     let at = window.physical_cursor_position().filter(|_| window.focused);
-    for (act, node, place, seen, mut ground) in &mut buttons {
-        let under = seen.get() && !node.is_empty() && at.is_some_and(|at| node.contains_point(*place, at));
-        ground.set_if_neq(BackgroundColor(if under { GOLD.with_alpha(0.2) } else { PANEL }));
+    for (act, link, node, place, seen, clip, mut ground) in &mut buttons {
+        let under = seen.get() && !node.is_empty() && at.is_some_and(|at| node.contains_point(*place, at) && clip.is_none_or(|c| c.contains_point(at)));
+        ground.set_if_neq(BackgroundColor(if under { GOLD.with_alpha(0.2) } else if link { Color::NONE } else { PANEL }));
         if under && mouse.just_pressed(MouseButton::Left) {
             acts.write(*act);
         }

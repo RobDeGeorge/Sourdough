@@ -1,0 +1,597 @@
+//! What the console (T) understands: the commands of `web/console.js`. Nothing here touches the
+//! screen; `terminal.rs` shows the words and carries out what is asked for in `Does`.
+
+use std::collections::BTreeMap;
+
+use super::here::{Here, clock_face};
+use super::keep::Kept;
+use super::menu::Page;
+use super::place::{compass, whereabouts};
+use crate::area::Spot;
+use crate::messages::ToGame;
+
+/// Your own names for spots, a set for each area.
+pub type Marks = BTreeMap<String, BTreeMap<String, Spot>>;
+
+/// What a command wants beyond words and messages to the game.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Does {
+    Close,
+    Open(Page),
+    Note(String),
+    Claude(String),
+    Clear,
+    Fps,
+    KeepMarks,
+    Hour(f32),
+}
+
+pub struct Desk<'a> {
+    pub here: &'a Here,
+    pub kept: &'a mut Kept,
+    pub marks: &'a mut Marks,
+    pub pace: &'a mut f32,
+    pub areas: &'a BTreeMap<String, String>,
+    pub game: Vec<ToGame>,
+    pub does: Vec<Does>,
+}
+
+struct Command {
+    name: &'static str,
+    takes: &'static str,
+    does: &'static str,
+    also: &'static [&'static str],
+    more: &'static str,
+}
+
+const fn command(name: &'static str, takes: &'static str, does: &'static str) -> Command {
+    Command { name, takes, does, also: &[], more: "" }
+}
+
+const COMMANDS: [Command; 25] = [
+    command("help", "[command]", "list the commands, or explain one"),
+    Command { more: "names: midnight, night, dawn, sunrise, morning, day, noon, midday, afternoon, evening, sunset, dusk", ..command("time", "[noon | 7:30 | 9pm | +2]", "see or set the time of day") },
+    command("day", "[minutes | stop]", "how many real minutes a day lasts"),
+    command("night", "[1 to 9999]", "which night it is, or go to it"),
+    command("fly", "", "fly: Space up, Q down"),
+    command("walk", "", "come back to the ground"),
+    command("speed", "[0.1 to 10]", "how fast you go: 1 is usual"),
+    Command {
+        also: &["go", "goto", "teleport"],
+        more: "to a named place, to x z on the ground, or to x y z\n  x runs north, z runs east, y is height\n  ~ is where you are, ~5 is five metres on: tp ~ ~-10\n  end with a direction to face it: tp dock west\n  mark names the spot you are on",
+        ..command("tp", "<place | x z | x y z> [north | 90]", "go somewhere: help tp tells more")
+    },
+    Command { also: &["where", "coords"], ..command("pos", "[on | off]", "where you are, and which way you look") },
+    command("mark", "<name>", "name the spot you are on, for tp"),
+    command("unmark", "<name>", "forget a mark"),
+    Command { also: &["home"], ..command("spawn", "", "back to where you arrived") },
+    command("travel", "<area>", "go to another area"),
+    Command { also: &["give", "summon"], ..command("bring", "<thing>", "fetch one of the things lying about") },
+    Command { also: &["reset"], ..command("tidy", "", "put everything back where it began") },
+    command("ship", "", "send the ship back to the beach"),
+    command("fov", "[48 to 88]", "how wide you see"),
+    command("sens", "[0.3 to 2.5]", "mouse sensitivity"),
+    command("volume", "[0 to 100]", "how loud it is"),
+    command("fps", "", "how many frames a second"),
+    command("claude", "[words]", "open the Claude terminal, or press Enter"),
+    command("note", "<words>", "leave a note here for whoever is building"),
+    command("notes", "", "the notes you have left"),
+    command("board", "", "what is being worked on"),
+    command("clear", "", "empty this console"),
+];
+
+const HOURS: [(&str, f32); 12] = [
+    ("midnight", 0.0),
+    ("night", 23.0),
+    ("dawn", 5.5),
+    ("sunrise", 6.0),
+    ("morning", 8.0),
+    ("day", 11.0),
+    ("noon", 12.0),
+    ("midday", 12.0),
+    ("afternoon", 15.0),
+    ("evening", 18.0),
+    ("sunset", 18.5),
+    ("dusk", 19.0),
+];
+
+const POINTS: [(&str, f32); 16] = [
+    ("north", 0.0),
+    ("northeast", 45.0),
+    ("east", 90.0),
+    ("southeast", 135.0),
+    ("south", 180.0),
+    ("southwest", 225.0),
+    ("west", 270.0),
+    ("northwest", 315.0),
+    ("n", 0.0),
+    ("ne", 45.0),
+    ("e", 90.0),
+    ("se", 135.0),
+    ("s", 180.0),
+    ("sw", 225.0),
+    ("w", 270.0),
+    ("nw", 315.0),
+];
+
+type Said = Result<String, String>;
+
+fn find(name: &str) -> Option<&'static Command> {
+    let name = name.to_lowercase();
+    COMMANDS.iter().find(|c| c.name == name || c.also.contains(&name.as_str()))
+}
+
+fn how(command: &Command) -> String {
+    format!("{} {}", command.name, command.takes).trim_end().to_string()
+}
+
+pub fn use_of(name: &str) -> Option<String> {
+    find(name).map(how)
+}
+
+fn point(name: &str) -> Option<f32> {
+    POINTS.iter().find(|(n, _)| *n == name).map(|(_, turn)| *turn)
+}
+
+/// A number as people write it: `inf` and the like are none.
+fn plain_number(text: &str) -> Option<f32> {
+    text.parse::<f32>().ok().filter(|n| n.is_finite() && !text.starts_with(|c: char| c.is_ascii_alphabetic()))
+}
+
+fn number(text: &str, what: &str) -> Result<f32, String> {
+    plain_number(text).ok_or(format!("{what} should be a number."))
+}
+
+/// "7", "7:30", "7pm", "noon", "+2" or "-1": 0 to 24.
+fn read_hour(text: &str, now: f32) -> Option<f32> {
+    let text: String = text.to_lowercase().split_whitespace().collect();
+    if let Some((_, hour)) = HOURS.iter().find(|(name, _)| *name == text) {
+        return Some(*hour);
+    }
+    if text.starts_with(['+', '-']) {
+        let by = text.strip_suffix('h').unwrap_or(&text);
+        return plain_number(by).map(|by| (now + by).rem_euclid(24.0));
+    }
+    let (rest, half) = match (text.strip_suffix("am"), text.strip_suffix("pm")) {
+        (Some(rest), _) => (rest, Some(0.0)),
+        (_, Some(rest)) => (rest, Some(12.0)),
+        _ => (text.as_str(), None),
+    };
+    let (hours, minutes) = rest.split_once(':').unwrap_or((rest, "00"));
+    if minutes.len() != 2 || hours.is_empty() || !hours.chars().all(|c| c.is_ascii_digit() || c == '.') {
+        return None;
+    }
+    let (mut hour, minutes) = (plain_number(hours)?, minutes.parse::<u8>().ok().filter(|m| *m < 60)?);
+    if let Some(half) = half {
+        if !(1.0..13.0).contains(&hour) {
+            return None;
+        }
+        hour = hour % 12.0 + half;
+    }
+    hour += minutes as f32 / 60.0;
+    (0.0..=24.0).contains(&hour).then_some(hour % 24.0)
+}
+
+/// Twelve metres that way, level.
+fn look_to(turn: f32) -> [f32; 3] {
+    let (sin, cos) = turn.to_radians().sin_cos();
+    [12.0 * cos, 0.0, 12.0 * sin]
+}
+
+fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+fn list<'a>(names: impl Iterator<Item = &'a String>, or: &str) -> String {
+    let all: Vec<&str> = names.map(String::as_str).collect();
+    if all.is_empty() { or.into() } else { all.join(", ") }
+}
+
+impl Desk<'_> {
+    fn marks_here(&self) -> impl Iterator<Item = &String> {
+        self.marks.get(&self.here.area).into_iter().flat_map(|m| m.keys())
+    }
+
+    fn spot(&self, name: &str) -> Option<&Spot> {
+        self.here.places.get(name).or_else(|| self.marks.get(&self.here.area)?.get(name))
+    }
+
+    fn slider(&mut self, text: Option<&str>, what: &str, (low, high): (f32, f32), get: fn(&mut Self) -> &mut f32, unit: &str) -> Said {
+        let Some(text) = text else { return Ok(format!("{what} is {}{unit}.", get(self))) };
+        let n = number(text, what)?;
+        if !(low..=high).contains(&n) {
+            return Err(format!("{what} goes from {low} to {high}."));
+        }
+        *get(self) = n;
+        Ok(format!("{what} is now {n}{unit}."))
+    }
+
+    /// Runs one line, with or without a slash before it.
+    pub fn run(&mut self, text: &str) -> Said {
+        let mut typed = text.trim().trim_start_matches('/').split_whitespace();
+        let name = typed.next().unwrap_or_default();
+        let command = find(name).ok_or_else(|| format!("There is no command called {name}. Try help."))?;
+        let typed: Vec<&str> = typed.collect();
+        let lower: Vec<String> = typed.iter().map(|w| w.to_lowercase()).collect();
+        let words: Vec<&str> = lower.iter().map(String::as_str).collect();
+        let first = words.first().copied();
+        let quiet = Ok(String::new());
+        let known = || if self.here.known { Ok(()) } else { Err("Not in the world yet.".to_string()) };
+        match command.name {
+            "help" => help(first),
+            "time" => self.time(&words),
+            "day" => {
+                if let Some(text) = first {
+                    let n = match text {
+                        "stop" => 0.0,
+                        "real" => 1440.0,
+                        _ => number(text, "Minutes")?,
+                    };
+                    if n != 0.0 && !(1.0..=1440.0).contains(&n) {
+                        return Err("A day lasts from 1 to 1440 minutes, or stop.".into());
+                    }
+                    self.kept.last(n);
+                    self.game.push(ToGame::Clock { hour: None, minutes: Some(n), day: None });
+                }
+                Ok(match self.kept.minutes {
+                    0.0 => "Time stands still.".into(),
+                    1.0 => "A day lasts one minute.".into(),
+                    n => format!("A day lasts {n} minutes."),
+                })
+            }
+            "night" => {
+                // The first dusk begins night one, and midnight does not end it.
+                let before_midnight = (self.kept.hour >= 12.0) as i32;
+                let Some(text) = first else { return Ok(format!("It is night {}.", self.kept.day + before_midnight)) };
+                let n = number(text, "The night")?;
+                if n.fract() != 0.0 || !(1.0..=9999.0).contains(&n) {
+                    return Err("Nights are counted from 1 to 9999.".into());
+                }
+                self.game.push(ToGame::Clock { hour: None, minutes: None, day: Some(n as i32 - before_midnight) });
+                Ok(format!("It is now night {n}."))
+            }
+            "fly" => {
+                self.game.push(ToGame::Mode { fly: true });
+                Ok("Flying.".into())
+            }
+            "walk" => match self.here.mode {
+                "Row" => Err("You are in the boat: step out with E, or fly.".into()),
+                "Ship" => Err("You are in the ship: land her and climb out with E, or fly.".into()),
+                _ => {
+                    self.game.push(ToGame::Mode { fly: false });
+                    Ok("Walking.".into())
+                }
+            },
+            "speed" => {
+                let said = self.slider(first, "Speed", (0.1, 10.0), |d| &mut *d.pace, " times the usual")?;
+                self.game.push(ToGame::Pace { times: *self.pace });
+                Ok(said)
+            }
+            "tp" => known().and_then(|()| self.go(&words)),
+            "pos" => match first {
+                Some("on") => {
+                    self.kept.compass = true;
+                    Ok("The compass is showing. P hides it.".into())
+                }
+                Some("off") => {
+                    self.kept.compass = false;
+                    Ok("The compass is hidden. P shows it.".into())
+                }
+                _ => known().map(|()| format!("{}, facing {}, {}", whereabouts(self.here.pos, self.here.feet), compass(self.here.turn), self.here.mode)),
+            },
+            "mark" => {
+                let name = words.join(" ");
+                if name.is_empty() {
+                    return Ok(format!("Your marks: {}.", list(self.marks_here(), "none yet")));
+                }
+                let fine = name.len() <= 31 && name.starts_with(|c: char| c.is_ascii_lowercase()) && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || " '-".contains(c));
+                if !fine || point(&name).is_some() {
+                    return Err("A name starts with a letter, and is not a direction.".into());
+                }
+                if self.here.places.contains_key(&name) {
+                    return Err(format!("There is a place called {name} already."));
+                }
+                known()?;
+                let spot = Spot { pos: self.here.pos, target: self.here.target, flying: self.here.mode == "Free-Fly" };
+                self.marks.entry(self.here.area.clone()).or_default().insert(name.clone(), spot);
+                self.does.push(Does::KeepMarks);
+                Ok(format!("Marked. tp {name} brings you back."))
+            }
+            "unmark" => {
+                let name = words.join(" ");
+                if self.marks.get_mut(&self.here.area).and_then(|m| m.remove(&name)).is_none() {
+                    return Err(format!("Your marks: {}.", list(self.marks_here(), "none yet")));
+                }
+                self.does.push(Does::KeepMarks);
+                Ok(format!("Forgot {name}."))
+            }
+            "spawn" => {
+                self.game.push(ToGame::ReturnToSpawn);
+                Ok("Back at the start.".into())
+            }
+            "travel" => {
+                let Some(area) = first.filter(|a| self.areas.contains_key(*a)) else {
+                    return Err(format!("Areas: {}.", list(self.areas.keys(), "none")));
+                };
+                self.game.push(ToGame::Travel { area: area.into(), spawn: None });
+                self.does.push(Does::Close);
+                quiet
+            }
+            "bring" => {
+                let asked = words.join(" ");
+                let asked = asked.strip_prefix("an ").or(asked.strip_prefix("a ")).unwrap_or(&asked);
+                let asked = asked.strip_suffix('s').unwrap_or(asked);
+                let things = &self.here.things;
+                let Some(what) = [asked.to_string(), format!("{asked} float")].into_iter().find(|n| things.contains(&n.as_str())) else {
+                    return Err(if things.is_empty() { "There is nothing here to bring.".into() } else { format!("I can bring: {}.", things.join(", ")) });
+                };
+                self.game.push(ToGame::Bring { what });
+                quiet
+            }
+            "tidy" => {
+                self.game.push(ToGame::TidyUp);
+                quiet
+            }
+            "ship" => {
+                self.game.push(ToGame::ShipHome);
+                quiet
+            }
+            "fov" => {
+                let said = self.slider(first, "Field of view", (48.0, 88.0), |d| &mut d.kept.fov, "°")?;
+                self.game.push(self.kept.settings());
+                Ok(said)
+            }
+            "sens" => {
+                let said = self.slider(first, "Sensitivity", (0.3, 2.5), |d| &mut d.kept.sensitivity, "")?;
+                self.game.push(self.kept.settings());
+                Ok(said)
+            }
+            "volume" => self.slider(first, "Volume", (0.0, 100.0), |d| &mut d.kept.volume, "%"),
+            "fps" => {
+                self.does.push(Does::Fps);
+                quiet
+            }
+            "claude" => {
+                self.does.push(Does::Claude(typed.join(" ")));
+                quiet
+            }
+            "note" if typed.is_empty() => Err("Write something after it: note this step is too high".into()),
+            "note" => {
+                self.does.push(Does::Note(typed.join(" ")));
+                quiet
+            }
+            "notes" => {
+                self.does.push(Does::Open(Page::Notes));
+                quiet
+            }
+            "board" => {
+                self.does.push(Does::Open(Page::Board));
+                quiet
+            }
+            "clear" => {
+                self.does.push(Does::Clear);
+                quiet
+            }
+            other => Err(format!("{other} is not ready on the desktop yet.")),
+        }
+    }
+
+    fn time(&mut self, words: &[&str]) -> Said {
+        let words = if words.first() == Some(&"set") { &words[1..] } else { words };
+        match words.first().copied() {
+            None => Ok(format!("It is {}.", clock_face(self.kept.hour))),
+            Some("stop") => self.run("day stop"),
+            Some("go") => self.run(&format!("day {}", self.kept.running)),
+            _ => {
+                let hour = read_hour(&words.concat(), self.kept.hour).ok_or("Try time noon, time 7:30, time 9pm or time +2.")?;
+                self.does.push(Does::Hour(hour));
+                Ok(format!("Turning to {}.", clock_face(hour)))
+            }
+        }
+    }
+
+    fn go(&mut self, words: &[&str]) -> Said {
+        let mut words: Vec<&str> = words.iter().flat_map(|w| w.split(',')).filter(|w| !w.is_empty()).collect();
+        let known = format!("I know these places: {}.", list(self.marks_here().chain(self.here.places.keys()), "none here"));
+        if words.is_empty() {
+            return Ok(known);
+        }
+        // Which way to face: a compass point, or degrees after a name.
+        let mut face = None;
+        if words.len() > 1 && self.spot(&words.join(" ")).is_none() {
+            let (last, before) = (words[words.len() - 1], words[..words.len() - 1].join(" "));
+            face = point(last).or_else(|| self.spot(&before).and(plain_number(last)));
+            if face.is_some() {
+                words.pop();
+            }
+        }
+        let ahead = face.map(look_to);
+        let name = words.join(" ");
+        if let Some(spot) = self.spot(&name).cloned() {
+            let target = ahead.map_or(spot.target, |ahead| add(spot.pos, ahead));
+            self.game.push(ToGame::Teleport { pos: spot.pos, target, walk: !spot.flying });
+            return Ok(format!("At {name}."));
+        }
+        if !(2..=3).contains(&words.len()) || words.iter().all(|w| w.starts_with(|c: char| c.is_ascii_lowercase())) {
+            return Err(format!("{known} Or give x z, or x y z."));
+        }
+        let (pos, feet) = (self.here.pos, self.here.feet);
+        let here = if words.len() == 2 { vec![pos[0], pos[2]] } else { vec![pos[0], feet, pos[2]] };
+        let read = |(word, here): (&&str, f32)| match word.strip_prefix('~') {
+            Some("") => Ok(here),
+            Some(by) => number(by, "Each").map(|by| here + by),
+            None => number(word, "Each"),
+        };
+        let to = words.iter().zip(here).map(read).collect::<Result<Vec<f32>, String>>()?;
+        if let [x, z] = to[..] {
+            // The game says where it found ground.
+            self.game.push(ToGame::Stand { x, z, look: ahead });
+            return Ok(String::new());
+        }
+        let eye = [to[0], to[1] + pos[1] - feet, to[2]];
+        let onward = ahead.unwrap_or(add(self.here.target, pos.map(|v| -v)));
+        self.game.push(ToGame::Teleport { pos: eye, target: add(eye, onward), walk: self.here.mode != "Free-Fly" });
+        Ok(format!("At {:.1} {:.1} {:.1}.", to[0], to[1], to[2]))
+    }
+
+    /// What a command can be followed by.
+    fn offers(&self, name: &str) -> Vec<String> {
+        let some = |words: &[&str]| words.iter().map(|w| w.to_string()).collect();
+        match name {
+            "help" => COMMANDS.iter().map(|c| c.name.into()).collect(),
+            "time" => HOURS.iter().map(|(n, _)| n.to_string()).chain(["stop".into(), "go".into()]).collect(),
+            "day" => some(&["stop", "12", "48", "180", "real"]),
+            "night" => some(&["1", "7", "10"]),
+            "speed" => some(&["1", "2", "5"]),
+            "pos" => some(&["on", "off"]),
+            "tp" => self.marks_here().chain(self.here.places.keys()).cloned().collect(),
+            "unmark" => self.marks_here().cloned().collect(),
+            "travel" => self.areas.keys().cloned().collect(),
+            "bring" => some(&self.here.things),
+            _ => vec![],
+        }
+    }
+
+    /// What the line could become: whole lines, best first.
+    pub fn endings(&self, text: &str) -> Vec<String> {
+        let text = text.trim_start();
+        let (slash, text) = text.strip_prefix('/').map_or(("", text), |rest| ("/", rest));
+        let Some((name, rest)) = text.split_once(char::is_whitespace) else {
+            let start = text.to_lowercase();
+            return COMMANDS.iter().filter(|c| c.name.starts_with(&start)).map(|c| format!("{slash}{}", c.name)).collect();
+        };
+        // Some names have more than one word.
+        let rest = rest.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        let offers = find(name).map(|c| self.offers(c.name)).unwrap_or_default();
+        offers.into_iter().filter(|o| o.to_lowercase().starts_with(&rest)).map(|o| format!("{slash}{name} {o}")).collect()
+    }
+}
+
+fn help(about: Option<&str>) -> Said {
+    let Some(name) = about else {
+        let wide = COMMANDS.iter().map(|c| how(c).chars().count()).max().unwrap_or(0) + 2;
+        return Ok(COMMANDS.iter().map(|c| format!("{:wide$}{}", how(c), c.does)).collect::<Vec<_>>().join("\n"));
+    };
+    let c = find(name).ok_or_else(|| format!("There is no command called {name}."))?;
+    let mut text = format!("{}\n  {}", how(c), c.does);
+    if !c.more.is_empty() {
+        text += &format!("\n  {}", c.more);
+    }
+    if !c.also.is_empty() {
+        text += &format!("\n  also: {}", c.also.join(", "));
+    }
+    Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct World {
+        here: Here,
+        kept: Kept,
+        marks: Marks,
+        pace: f32,
+        areas: BTreeMap<String, String>,
+    }
+
+    impl World {
+        fn new() -> Self {
+            let dock = Spot { pos: [-2.0, 2.8, -13.5], target: [0.0, 4.0, 6.0], flying: false };
+            let here = Here {
+                area: "cove".into(),
+                pos: [1.0, 3.7, 2.0],
+                target: [13.0, 3.7, 2.0],
+                feet: 2.0,
+                mode: "Walk",
+                places: [("dock".into(), dock.clone()), ("light room".into(), dock)].into(),
+                things: vec!["lantern", "glass float"],
+                known: true,
+                ..Default::default()
+            };
+            Self { here, kept: Kept::default(), marks: Marks::new(), pace: 1.0, areas: [("cove".into(), "Cove".into())].into() }
+        }
+
+        fn desk(&mut self) -> Desk<'_> {
+            Desk { here: &self.here, kept: &mut self.kept, marks: &mut self.marks, pace: &mut self.pace, areas: &self.areas, game: vec![], does: vec![] }
+        }
+
+        fn ask(&mut self, text: &str) -> (Said, Vec<String>, Vec<Does>) {
+            let mut desk = self.desk();
+            let said = desk.run(text);
+            (said, desk.game.iter().map(|m| format!("{m:?}")).collect(), desk.does)
+        }
+    }
+
+    #[test]
+    fn hours_as_people_say_them() {
+        for (text, hour) in [("7", 7.0), ("7:30", 7.5), ("7pm", 19.0), ("12am", 0.0), ("12pm", 12.0), ("noon", 12.0), ("+2", 1.0), ("-1h", 22.0), ("24", 0.0), ("6.5", 6.5)] {
+            assert_eq!(read_hour(text, 23.0), Some(hour), "{text}");
+        }
+        for text in ["25", "7:5", "7:75", "13pm", "soon", "", "-", "inf", "nan", ":30"] {
+            assert_eq!(read_hour(text, 23.0), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn every_command_in_the_list_is_known_to_run() {
+        for command in &COMMANDS {
+            let (said, ..) = World::new().ask(command.name);
+            assert!(!said.is_err_and(|e| e.contains("not ready") || e.contains("no command")), "{}", command.name);
+        }
+        assert!(World::new().ask("dance").0.unwrap_err().contains("no command called dance"));
+        assert_eq!(World::new().ask("help").0.unwrap().lines().count(), COMMANDS.len());
+    }
+
+    #[test]
+    fn going_places() {
+        let mut world = World::new();
+        let (said, sent, _) = world.ask("tp dock");
+        assert_eq!(said.unwrap(), "At dock.");
+        assert_eq!(sent, ["Teleport { pos: [-2.0, 2.8, -13.5], target: [0.0, 4.0, 6.0], walk: true }"]);
+        assert!(world.ask("/go light room north").1[0].contains("target: [10.0, 2.8, -13.5]"));
+        assert_eq!(world.ask("tp ~ ~-10").1, ["Stand { x: 1.0, z: -8.0, look: None }"]);
+        assert_eq!(world.ask("tp 5, 10, 5").1, ["Teleport { pos: [5.0, 11.7, 5.0], target: [17.0, 11.7, 5.0], walk: true }"]);
+        for wrong in ["tp nowhere", "tp 1", "tp 1 2 3 4", "tp 1 x", "tp inf 2"] {
+            let (said, sent, _) = world.ask(wrong);
+            assert!(said.is_err() && sent.is_empty(), "{wrong}");
+        }
+        world.here.known = false;
+        assert!(world.ask("tp dock").0.is_err());
+    }
+
+    #[test]
+    fn marks_are_kept_and_forgotten() {
+        let mut world = World::new();
+        assert!(world.ask("mark dock").0.is_err() && world.ask("mark north").0.is_err() && world.ask("mark 1st").0.is_err());
+        assert_eq!(world.ask("mark My Rock").2, [Does::KeepMarks]);
+        assert_eq!(world.ask("tp my rock").0.unwrap(), "At my rock.");
+        assert_eq!(world.desk().endings("tp m"), ["tp my rock"]);
+        world.ask("unmark my rock").0.unwrap();
+        assert!(world.ask("tp my rock").0.is_err());
+    }
+
+    #[test]
+    fn settings_have_ends() {
+        let mut world = World::new();
+        assert!(world.ask("fov 200").0.is_err() && world.ask("speed nan").0.is_err());
+        world.ask("fov 70").0.unwrap();
+        assert_eq!((world.kept.fov, world.ask("fov").0.unwrap()), (70.0, "Field of view is 70°.".into()));
+        world.ask("time stop").0.unwrap();
+        assert_eq!(world.kept.minutes, 0.0);
+        // It goes on as fast as it went.
+        world.ask("time go").0.unwrap();
+        assert_eq!(world.kept.minutes, 48.0);
+        assert_eq!(world.ask("night").0.unwrap(), "It is night 1.");
+        assert_eq!(world.ask("night 10").1, ["Clock { hour: None, minutes: None, day: Some(9) }"]);
+    }
+
+    #[test]
+    fn words_for_people_stay_as_typed() {
+        let mut world = World::new();
+        assert_eq!(world.ask("note This Step is high").2, [Does::Note("This Step is high".into())]);
+        assert_eq!(world.ask("claude Hello").2, [Does::Claude("Hello".into())]);
+        assert_eq!(world.ask("bring a glass").1, ["Bring { what: \"glass float\" }"]);
+        assert_eq!(world.desk().endings("/no"), ["/note", "/notes"]);
+    }
+}

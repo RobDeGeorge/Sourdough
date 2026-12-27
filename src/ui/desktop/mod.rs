@@ -1,15 +1,22 @@
 //! The desktop end: what `web/index.html` is in the browser, inside the game itself.
 //!
 //! `Panel` says which panel is open; only this file changes it. While one is, the mouse
-//! is free and the player stands still. Notes, the console and the talk with Claude are
-//! still to come: board, #121.
+//! is free and the player stands still. The gallery of renders is only in the browser.
 
+mod console;
+mod here;
 mod hud;
 mod keep;
 mod look;
 mod menu;
+mod net;
+mod notes;
 mod place;
 mod sky;
+mod talk;
+mod terminal;
+mod typing;
+mod version;
 
 use bevy::input::ButtonState;
 use bevy::input::InputSystems;
@@ -20,9 +27,11 @@ use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindo
 use crate::area::{AreaHandles, Lore, LoreEntry};
 use crate::messages::{ToGame, ToUi};
 use crate::state::PanelOpen;
+use here::{Seen, look};
 use hud::Tell;
 use keep::{Heading, Kept};
 use look::{Act, GOLD, MUTED, PANEL, bold, button, low_row, words};
+use menu::{Menu, Page};
 
 /// A test walks or a photograph is taken: nobody is there to click, and nothing may lie over the picture.
 pub fn unattended() -> bool {
@@ -37,6 +46,12 @@ pub enum Panel {
     /// Playing.
     None,
     Paused,
+    /// Leaving a note.
+    Note,
+    Console,
+    Claude,
+    /// A note's picture, over the menu.
+    Picture,
     Talking { entry: LoreEntry, line: usize },
     Failed(String),
 }
@@ -55,11 +70,13 @@ pub struct DesktopUiPlugin;
 impl Plugin for DesktopUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Panel>()
-            .add_plugins((look::LookPlugin, keep::KeepPlugin, hud::HudPlugin, place::PlacePlugin, menu::MenuPlugin))
+            .init_resource::<Soon>()
+            .add_plugins((look::LookPlugin, keep::KeepPlugin, net::NetPlugin, here::HerePlugin, typing::TypingPlugin))
+            .add_plugins((hud::HudPlugin, place::PlacePlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin))
             .add_systems(Startup, setup)
             // By itself and first of all, so that no panel can stand in the way of leaving.
             .add_systems(PreUpdate, way_out.after(InputSystems))
-            .add_systems(Update, (hear_game, press_keys, show, hold_mouse, window_size).chain());
+            .add_systems(Update, (hear_game, press_keys, open_soon, show, hold_mouse, window_size).chain());
     }
 }
 
@@ -130,10 +147,6 @@ fn hear_game(
                 }
             }
             ToUi::Failed { message } => *panel = Panel::Failed(message.clone()),
-            ToUi::Bookmark { pos, target } => {
-                info!("bookmark: pos {pos:?} target {target:?}");
-                tell.write(Tell("Bookmarks cannot be kept from the desktop yet".into()));
-            }
             ToUi::Arriving { .. } => *panel = Panel::Arriving,
             ToUi::Ready { .. } => *panel = Panel::None,
             _ => {}
@@ -149,6 +162,9 @@ fn press_keys(
     mut kept: ResMut<Kept>,
     mut was_talking: Local<bool>,
     mut heading: ResMut<Heading>,
+    mut menu: ResMut<Menu>,
+    mut soon: ResMut<Soon>,
+    mouse: Res<ButtonInput<MouseButton>>,
     time: Res<Time<Real>>,
     mut game: MessageWriter<ToGame>,
     mut exit: MessageWriter<AppExit>,
@@ -162,6 +178,15 @@ fn press_keys(
                 *panel = Panel::Paused;
             } else if keys.just_pressed(KeyCode::Backspace) {
                 game.write(ToGame::ReturnToSpawn);
+            } else if keys.just_pressed(KeyCode::KeyN) {
+                asked.push(Act::OpenNote);
+            } else if keys.just_pressed(KeyCode::KeyT) {
+                asked.push(Act::OpenConsole);
+            } else if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) {
+                asked.push(Act::OpenClaude);
+            } else if keys.just_pressed(KeyCode::KeyB) {
+                menu.turn_to(Page::Board);
+                *panel = Panel::Paused;
             } else if keys.just_pressed(KeyCode::KeyP) {
                 kept.compass = !kept.compass;
             } else {
@@ -174,6 +199,8 @@ fn press_keys(
             }
         }
         Panel::Paused if escape => asked.push(Act::Resume),
+        Panel::Note | Panel::Console | Panel::Claude if escape => *panel = Panel::None,
+        Panel::Picture if escape || mouse.just_pressed(MouseButton::Left) => *panel = Panel::Paused,
         Panel::Talking { .. } if escape => asked.push(Act::CloseDialogue),
         // The key press that opened the dialogue must not also advance it.
         Panel::Talking { .. } if *was_talking && keys.any_just_pressed([KeyCode::KeyE, KeyCode::Enter]) => asked.push(Act::Next),
@@ -197,6 +224,7 @@ fn press_keys(
                 game.write(ToGame::Bookmark);
                 *panel = Panel::None;
             }
+            (Act::OpenNote | Act::OpenConsole | Act::OpenClaude, Panel::None | Panel::Paused | Panel::Console) => soon.0 = Some(act),
             (Act::Quit, _) => {
                 exit.write(AppExit::Success);
             }
@@ -204,6 +232,31 @@ fn press_keys(
         }
     }
     *was_talking = matches!(*panel, Panel::Talking { .. });
+}
+
+/// Asked for, and opened a moment later: what one sees is photographed first, for whoever reads
+/// the words, and nothing should lie over it.
+#[derive(Resource, Default)]
+struct Soon(Option<Act>);
+
+fn open_soon(mut commands: Commands, mut soon: ResMut<Soon>, mut panel: ResMut<Panel>, mut seen: ResMut<Seen>, time: Res<Time<Real>>, mut taken: Local<bool>) {
+    let Some(act) = soon.0 else { return };
+    if !*taken && !matches!(*panel, Panel::None) {
+        // Over the menu or the other terminal: those go first.
+        *panel = Panel::None;
+        return;
+    }
+    if !*taken {
+        *taken = true;
+        look(&mut commands, &mut seen, time.elapsed_secs());
+        return;
+    }
+    (*taken, soon.0) = (false, None);
+    *panel = match act {
+        Act::OpenNote => Panel::Note,
+        Act::OpenConsole => Panel::Console,
+        _ => Panel::Claude,
+    };
 }
 
 fn show(
@@ -254,6 +307,9 @@ mod tests {
             .init_resource::<Time<Real>>()
             .insert_resource(Kept::default())
             .init_resource::<Heading>()
+            .init_resource::<Menu>()
+            .init_resource::<Soon>()
+            .init_resource::<ButtonInput<MouseButton>>()
             .insert_resource(Panel::None)
             .add_systems(Update, (way_out, press_keys).chain());
         app
@@ -294,7 +350,7 @@ mod tests {
 
     #[test]
     fn whatever_is_open_f10_leaves_and_f11_changes_the_window() {
-        for panel in [Panel::Arriving, Panel::None, Panel::Paused, talk(1), Panel::Failed("broken".into())] {
+        for panel in [Panel::Arriving, Panel::None, Panel::Paused, Panel::Note, Panel::Console, Panel::Claude, Panel::Picture, talk(1), Panel::Failed("broken".into())] {
             let mut app = game();
             app.insert_resource(panel);
             for key_code in [KeyCode::F11, KeyCode::F10] {
