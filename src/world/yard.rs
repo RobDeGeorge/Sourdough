@@ -9,11 +9,14 @@ use bevy::light::NotShadowCaster;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
+use super::air::unsteady;
 use super::collision;
+use super::day::Now;
 use super::origin::Origin;
 use super::painted::{Painted, dressed};
 use super::slates;
 use super::tiles::{Land, Plan};
+use crate::player::PlayerCamera;
 use crate::area::{AreaHandles, CurrentArea, InArea, Lore, SolidDef};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
@@ -22,6 +25,12 @@ const MODEL: &str = "things/yard.glb";
 const PLACE: &str = "workshop";
 /// Metres from which tools and shavings cannot be made out.
 const SMALL: f32 = 45.0;
+/// The flame of the lantern on its hook, from the middle of the yard: blender/yard.py. The area's own
+/// lamps are all given away (`MAX_LAMPS`), so this is one of the engine's.
+const LAMP: Vec3 = Vec3::new(-2.77, 1.74, 7.78);
+const LUMENS: f32 = 60_000.0;
+/// Metres within which its light throws shadows.
+const SHADOWS_WITHIN: f32 = 16.0;
 
 pub struct YardPlugin;
 
@@ -29,6 +38,7 @@ impl Plugin for YardPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Model>())
             .add_systems(OnEnter(AppState::Building), send_for)
+            .add_systems(Update, burn.run_if(resource_exists::<Now>.and_then(resource_exists::<CurrentArea>)))
             .add_systems(Update, set_up.run_if(resource_exists::<Model>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)));
     }
 }
@@ -42,12 +52,30 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
     }
 }
 
+#[derive(Component)]
+struct ShedLamp;
+
+/// It is lit with the lanterns of the dock.
+fn burn(now: Res<Now>, area: Res<CurrentArea>, time: Res<Time>, eye: Query<&GlobalTransform, With<PlayerCamera>>, mut lamps: Query<(&mut PointLight, &GlobalTransform, &mut Visibility), With<ShedLamp>>) {
+    for (mut light, at, mut seen) in &mut lamps {
+        let lit = now.lamps.get(area.layout.beacons.len()).copied().unwrap_or(0.0);
+        seen.set_if_neq(if lit > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
+        if lit > 0.0 {
+            light.intensity = LUMENS * lit * unsteady(31, 1.0, time.elapsed_secs_wrapped());
+            let near = eye.single().is_ok_and(|e| e.translation().distance(at.translation()) < SHADOWS_WITHIN);
+            if light.shadow_maps_enabled != near {
+                light.shadow_maps_enabled = near;
+            }
+        }
+    }
+}
+
 /// What it is to walk into: `None` for what nobody should be stopped by.
 fn solid(name: &str) -> Option<Option<SolidDef>> {
     match name {
         // The roof is solid as its boards are; the slates on it need not be.
         n if n.starts_with("Slates_") => None,
-        "Shed_Hook" | "Shed_Ridge" | "Shed_Laths" | "Bench_Tools" => None,
+        "Shed_Hook" | "Shed_Lantern" | "Shed_Ridge" | "Shed_Laths" | "Bench_Tools" => None,
         // The paving one walks over as one flat round, with no gaps to stumble in.
         "Bench_Frame" | "Bench_Vice" | "Timber_Stack" | "Grindstone_Frame" | "Grindstone_Stone" | "Paving_Round" => Some(Some(SolidDef::Hull)),
         _ => Some(None),
@@ -90,6 +118,13 @@ fn set_up(
         paints.insert(handle.id(), painted.add(dressed(name, base, &area)));
     }
     let yard = commands.spawn((InArea, Name::new("Yard"), Switch::new("yard"), Transform::from_translation(place), Visibility::default())).id();
+    commands.spawn((
+        ShedLamp,
+        Name::new("Shed_Lamp"),
+        PointLight { color: Color::linear_rgb(1.0, 0.56, 0.15), intensity: 0.0, range: 12.0, radius: 0.05, shadow_maps_enabled: false, shadow_depth_bias: 0.06, ..default() },
+        Transform::from_translation(LAMP),
+        ChildOf(yard),
+    ));
     let mut count = 0;
     for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
         let name = node.name.as_str();
@@ -102,7 +137,10 @@ fn set_up(
                 commands.entity(piece).insert((RigidBody::Static, shell));
                 count += 1;
             }
-            if name == "Bench_Tools" {
+            if name == "Shed_Lantern" {
+                // Or its own tin would stand in its light.
+                commands.entity(piece).insert(NotShadowCaster);
+            } else if name == "Bench_Tools" {
                 commands.entity(piece).insert((VisibilityRange::abrupt(0.0, SMALL), NotShadowCaster));
             } else if name.starts_with("Slates_") {
                 slates::lay(&mut commands, &mut meshes, piece, &part.mesh, paint);

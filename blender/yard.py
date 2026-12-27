@@ -26,6 +26,8 @@ SHED = Matrix.Translation((-4.1, -7.2, 0)) @ Matrix.Rotation(math.radians(-90), 
 PLACES = [
     ("open-shed", SHED),
     ("workbench", SHED @ Matrix.Translation((1.85, 1.3, 0))),
+    # On the hook over the bench: `Hang_Lantern` of the shed. Its light is `LAMP` in src/world/yard.rs.
+    ("lantern", SHED @ Matrix.Translation((0.58, 1.333, 2.045)) @ Matrix.Scale(1.7, 4)),
     ("timber-stack", Matrix.Translation((-10.4, -2.6, 0)) @ Matrix.Rotation(math.radians(84), 4, "Z")),
     ("grindstone", Matrix.Translation((1.9, -5.4, 0)) @ Matrix.Rotation(math.radians(12), 4, "Z")),
     ("handcart", Matrix.Translation((4.6, -7.6, 0)) @ Matrix.Rotation(math.radians(-62), 4, "Z")),
