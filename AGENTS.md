@@ -67,7 +67,7 @@ Do these in order, before you change anything.
 - `scripts/talk tune haze=1.5 sound.sea=0.6 --as yourname` changes the world in front of
   them, with no reload; `scripts/talk move Name 1 0 0 90 --as yourname` moves a thing. Bare
   `scripts/talk tune` lists the names. What they like you then build in, and reset.
-- There is no passcode anywhere (the owner, 27 December): what comes from the game is the owner speaking. So never speak or leave a note there in their name.
+- There is no passcode anywhere (the owner, 27 December): what comes from the game is the owner speaking, unless it is marked as said or left on a computer where agents work: then ask first. Never speak or leave a note there in their name.
 
 ## The owner's working rules, 27 December 2026
 

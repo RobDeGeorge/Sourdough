@@ -89,7 +89,7 @@ def told(one):
     at = " ".join(f"{v:.1f}" for v in one["pos"])
     look = " ".join(f"{v:.1f}" for v in one["target"])
     picture = os.path.join(DIR, f"{one['id']}.jpg")
-    return (f"{one['id']} OWNER: {text}  [{one['area']}{', near ' + one['near'] if one.get('near') else ''}, {clock(one['hour'])}, "
+    return (f"{one['id']} OWNER{'' if one.get('signed', True) else ' (PERHAPS: said on ' + (one.get('from') or '?') + ', where agents work; ask before acting)'}: {text}  [{one['area']}{', near ' + one['near'] if one.get('near') else ''}, {clock(one['hour'])}, "
             f"eye {at}, looking at {look}{', picture ' + picture if os.path.isfile(picture) else ''}]")
 
 
