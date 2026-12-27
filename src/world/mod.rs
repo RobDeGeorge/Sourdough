@@ -56,6 +56,7 @@ mod smoke;
 mod stones;
 mod surf;
 mod tables;
+mod timber;
 pub mod tide;
 pub mod strewn;
 mod survey;
