@@ -31,6 +31,25 @@ if [ "${1:-}" = starts ]; then
     for _ in $(seq 400); do [ "$(colours)" -gt 5000 ] && break; sleep 0.1; done; since "the world, start $n"; done
   key F10; exit
 fi
+# How loud it is, recorded from the made-up card CARD_NAME: under the menu, and at each place of the slider.
+if [ "${1:-}" = loud ]; then
+  level() { sleep 1; timeout 5 parec -d "$CARD_NAME.monitor" --format=s16le --rate=48000 --channels=2 > "$OUT/heard.raw"; echo "$1: $(ffmpeg -hide_banner -f s16le -ar 48000 -ac 2 -i "$OUT/heard.raw" -af volumedetect -f null - 2>&1 | grep -oE '(mean|max)_volume.*' | tr '\n' ' ')"; }
+  key t; say "tp dock"; key Return Escape; sleep 2; level "70, playing"
+  key Escape; level "70, menu open"; key Escape; level "70, playing again"; key t; level "70, typing"; key Escape
+  for v in 100 35 0 70; do key t; say "volume $v"; key Return Escape; level "$v, playing"; done; key F10; exit
+fi
+# How long it takes to be really gone, each way of leaving; with CARD the sound card is pulled out first.
+if [ "${1:-}" = leave ]; then
+  gone() { local t; t=$(date +%s%N); "${@:2}"; for _ in $(seq 200); do kill -0 $GAME_IS 2>/dev/null || break; sleep 0.05; done
+    if kill -0 $GAME_IS 2>/dev/null; then echo "FAIL  $1: still there after 10 s"; kill -9 $GAME_IS; wait $GAME_IS; else wait $GAME_IS; echo "$1: exit $?, gone after $(( ($(date +%s%N) - t) / 1000000 )) ms"; fi; }
+  pull() { [ -z "${CARD:-}" ] || { pactl unload-module "$CARD"; CARD=; sleep "${PULLED:-1}"; }; }
+  how=${2:-f10}; pull
+  case $how in
+    f10) gone "F10" xdotool key F10 ;;
+    menu) key Escape; shot 60-menu; gone "by the menu" key ${LEAVE_KEYS:-Up Return} ;;
+    close) gone "window closed" xdotool windowquit "$W" ;;
+  esac; exit
+fi
 if [ "${1:-}" = size ]; then
   key Escape; shot 50-menu; key 3; shot 51-keys; xdotool keydown Down; sleep 1; xdotool keyup Down; shot 52-keys-below; key Escape
   key t; say "help"; key Return; shot 53-console; key Escape n; shot 54-note; key Escape F10; exit
