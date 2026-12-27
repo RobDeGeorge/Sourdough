@@ -11,6 +11,7 @@ PROGRAM=(src Cargo.toml Cargo.lock) ALL=(src assets web tests Cargo.toml Cargo.l
 if [ "${1:-}" = --number ]; then # for kora: folder, program|all
   if [ "$3" = all ]; then number "$2" "${ALL[@]}"; else number "$2" "${PROGRAM[@]}"; fi; exit
 fi
+release=""; if [ "${1:-}" = --release ]; then release=1; shift; fi # the program for players, for `scripts/mt speed --dist`; no tests
 from=$(readlink -f "${1:?elsewhere.sh <game folder> <commit> <new folder>}") commit=${2:?which commit is it} to=$(realpath -m "${3:?a new folder for the result}")
 [[ "$commit" =~ ^[0-9a-f]{7,40}$ ]] || { echo "not a commit: $commit"; exit 1; }
 [ ! -e "$to" ] || { echo "$to is there already"; exit 1; }
@@ -18,6 +19,13 @@ cd "$from"
 # cargo goes by the time of a file: unpacked anew with old times, changed files would pass for built.
 find src assets Cargo.toml Cargo.lock -type f -exec touch {} +
 before=$(number . "${ALL[@]}") made=$(number . "${PROGRAM[@]}")
+if [ -n "$release" ]; then
+  nice cargo build --locked --release
+  [ "$(number . "${PROGRAM[@]}")" = "$made" ] || { echo "files changed while it was built: once more"; exit 1; }
+  mkdir -p "$to.part"; cp "${CARGO_TARGET_DIR:-target}/release/mindtide" "$to.part/mindtide"
+  printf '%s\n' "commit $commit" "program $made" "features none, release" "$(rustc --version)" "glibc $(ldd --version | head -1 | grep -oE '[0-9]+\.[0-9]+$')" "on $(uname -n), $(date '+%F %T')" >"$to.part/what.txt"
+  ( cd "$to.part"; sha256sum mindtide what.txt >sums.txt ); mv "$to.part" "$to"; cat "$to/what.txt"; exit
+fi
 log=$(mktemp); trap 'rm -f "$log"' EXIT
 tests="failed"
 if nice cargo test --locked --features autotest 2>&1 | tee "$log"; then
