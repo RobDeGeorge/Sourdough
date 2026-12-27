@@ -49,6 +49,44 @@ def put(new, place):
     return new
 
 
+def whole(folder, commit, here, names):
+    """Is all of it there, the world too, and as it was made? The number in what.txt speaks only of the program's sources."""
+    ours = {}
+    for line in subprocess.run(["git", "-C", here, "ls-tree", "-r", "-z", commit, "assets"], capture_output=True, text=True, check=True).stdout.split("\0"):
+        if line:
+            about, name = line.split("\t", 1)
+            ours[name] = about.split()[2]
+    if not ours:
+        no(f"git knows no assets of {commit}")
+    for n, blob in ours.items():
+        if n not in names:
+            no(f"{n} is missing: a game without its world")
+        with open(os.path.join(folder, n), "rb") as f:
+            data = f.read()
+        if hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest() != blob:
+            no(f"{n} is not that of {commit}")
+    # What whoever made it wrote down of every file: a program copied by half is found here.
+    lists = [n for n in ("files.txt", "sums.txt") if os.path.isfile(os.path.join(folder, n))]
+    if not lists:
+        no("there is neither files.txt nor sums.txt, so nobody can say whether it was copied whole")
+    listed = {}
+    for n in lists:
+        with open(os.path.join(folder, n)) as f:
+            for line in f:
+                number, _, name = line.rstrip("\n").partition("  ")
+                listed[name.removeprefix("./")] = number
+    more = [n for n in names if n not in ours and n != "mindtide"]
+    for n in ["mindtide", *more]:
+        if n not in listed:
+            no(f"{n} is in no list of checksums, and git does not know it either" if n != "mindtide" else "the lists do not name the program")
+    for n in names:
+        if n in listed and sum_of(os.path.join(folder, n)) != listed[n]:
+            no(f"{n} is not what the list says: copied by half?")
+    if more:
+        places = sorted({os.path.dirname(n) if n.count("/") < 3 else "/".join(n.split("/")[:3]) for n in more})
+        print(f"not in git, {len(more)} files, built apart: {', '.join(places)}")
+
+
 def offer(folder, on, who):
     folder = os.path.realpath(folder)
     try:
@@ -77,6 +115,8 @@ def offer(folder, on, who):
     for n in names:
         if not PATH.fullmatch(n) or os.path.islink(os.path.join(folder, n)) or not os.path.isfile(os.path.join(folder, n)):
             no(f"the launcher would not take {n}")
+    if not ANY:
+        whole(folder, commit, here, names)
     new = f"{PLACE}.new-{os.getpid()}"
     try:
         desk = os.path.join(new, "dist/desktop")
