@@ -59,37 +59,62 @@ t_turn() {
   if [ -z "${MT_LAST:-}" ]; then exec {waits}>"$LOCK.waits"; flock -s "$waits"; fi
   # Pictures and trials say that they wait, and builders let them by: `quiet`.
   local short=""; if [ "$rank" = 2 ] && [ "$need" -le 3500 ]; then short=1; fi
+  # Its place among those of the same rank counts from when it could first have begun, and it keeps it however
+  # often a build or memory comes between: a full check once waited 35 minutes while later ones went by.
+  # A full check goes before other jobs of its rank.
+  local place="" mine="" kind=1 told="" # told: that it waits, by the lock of its rank; opened anew it would be let go for a moment
+  case "${*:1:2}" in */scripts/mt\ check|*/scripts/mt\ batch) kind=0 ;; esac
   while :; do
     until can_begin "$need"; do
       # Not while memory is what it waits for: then no builder can help it.
       if [ -n "$short" ] && [ "$(free_mb)" -ge "$need" ]; then exec 4>"$BUILDING.short-waits"; flock -s 4; else exec 4>&-; fi
       if [ "$(free_mb)" -lt "$need" ]; then
         [ -n "$few" ] || { exec {few}>"$SHORT"; flock -s "$few"; } # no new walk begins until there is room
+        exec 6>&-; told=""
         [ "$said" = memory ] || { echo "not in line yet: waiting for memory, $(free_mb) MB free, $need needed"; said=memory; }
         sleep "${ROOM_WAIT:-10}"
       else
         [ -z "$few" ] || { exec {few}>&-; few=""; }
+        # Only the build is in the way, of the others too: say already who goes first when it ends.
+        if [ "$rank" -lt 2 ] && [ -z "$told" ]; then exec 6>"$LOCK.$rank"; flock -s 6; told=1; fi
         [ "$said" = build ] || { echo "not in line yet: waiting for somebody's browser build or Blender"; said=build; }
-        flock -s "$BUILDING" true 4>&- # awake the moment it ends: there may be another right behind it
+        flock -s "$BUILDING" true 4>&- 6>&- # awake the moment it ends: there may be another right behind it
       fi
     done
     [ -z "$few" ] || { exec {few}>&-; few=""; }
-    if [ "$rank" -lt 2 ]; then exec 6>"$LOCK.$rank"; flock -s 6; fi
+    if [ "$rank" -lt 2 ] && [ -z "$told" ]; then exec 6>"$LOCK.$rank"; flock -s 6; told=1; fi
+    if [ -z "$mine" ] && [ -z "${MT_LAST:-}" ]; then
+      mkdir -p "$LOCK.line"; mine=$LOCK.line/$rank-$kind$(date +%s%N)-$need-$$; exec {place}>"$mine"; flock "$place"
+      [ -z "$said" ] || echo "in line since $(date +%H:%M)"; fi
     for ((r = 0; r < rank; r++)); do flock "$LOCK.$r" true; done
     exec 7>"$LOCK"; flock 7
     better=""
     for ((r = 0; r < rank; r++)); do flock -n "$LOCK.$r" true || better=1; done
     # The full check of what is live already comes last of all, but no later than in two hours.
     if [ -n "${MT_LAST:-}" ] && [ $((SECONDS - since)) -lt "${LAST_WAIT:-7200}" ] && ! flock -n "$LOCK.waits" true; then better=last; fi
+    if [ -z "$better" ] && [ -n "$mine" ] && earlier_one "$mine" "$rank"; then better=earlier; fi
     if [ -z "$better" ] && can_begin "$need"; then break; fi
-    exec 7>&- 6>&-
-    if [ "$better" = last ]; then sleep "${LAST_LOOKS:-15}"; else sleep 0.2; fi
+    exec 7>&- # and still says that it waits, unless it is for memory: above
+    case "$better" in last) sleep "${LAST_LOOKS:-15}" ;; earlier) sleep 1 ;; *) sleep 0.2 ;; esac
   done
   if [ -n "$short" ]; then exec 3>"$BUILDING.short-runs"; flock -s 3
   elif [ "$rank" = 2 ]; then exec 3>"$BUILDING.long-runs"; flock -s 3; fi
   exec 6>&- 4>&-
   [ -z "$waits" ] || exec {waits}>&-
+  [ -z "$mine" ] || { rm -f "$mine"; exec {place}>&-; }
   MT_LAST="" MT_ALONE=1 "$@" 7>&- 3>&-
+}
+# Does somebody of this rank wait who came before, or with a full check, and could begin now? One that lacks memory holds nobody up.
+earlier_one() {
+  local f need
+  for f in "$LOCK.line/$2"-*; do # in the order they came
+    [ "$f" != "$1" ] || return 1
+    [ -e "$f" ] || continue
+    if flock -n "$f" true; then rm -f "$f"; continue; fi # its holder is dead
+    need=${f#"$LOCK.line/$2"-*-}; need=${need%-*}
+    ! can_begin "$need" || return 0
+  done
+  return 1
 }
 free_mb() { awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo; }
 can_begin() { [ "$1" = 0 ] || { [ "$(free_mb)" -ge "$1" ] && flock -s -n "$BUILDING" true; }; }
