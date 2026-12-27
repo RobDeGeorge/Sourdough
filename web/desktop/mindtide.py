@@ -39,7 +39,10 @@ VERSIONS = os.path.join(DATA, "versions")
 CURRENT = os.path.join(DATA, "current")  # a link to one of the versions
 PREVIOUS = os.path.join(DATA, "previous")
 LAUNCHER = os.path.join(DATA, "launcher.py")
-LOG = os.path.join(DATA, "last.log")
+LOG = os.path.join(DATA, "last.log")  # what the game said, this time
+LOG_BEFORE = os.path.join(DATA, "before.log")  # and the time before
+STORY = os.path.join(DATA, "launcher.log")  # what the launcher did
+ICON = os.path.join(os.path.dirname(MENU), "icons/hicolor/scalable/apps/mindtide.svg")
 
 PROGRAM = "mindtide"
 AGAIN = 75  # how the game says: fetch the new version and start me again
@@ -54,12 +57,53 @@ class Trouble(Exception):
     """Something to tell the player, in words."""
 
 
+def note(words: str) -> None:
+    """Into the launcher's own log, and onto the disk at once: a computer that freezes swallows the rest."""
+    try:
+        if not os.path.isdir(DATA):
+            return
+        if os.path.exists(STORY) and os.path.getsize(STORY) > 500_000:
+            os.replace(STORY, STORY + ".old")
+        with open(STORY, "a") as out:
+            out.write(time.strftime("%Y-%m-%d %H:%M:%S ") + words + "\n")
+            out.flush()
+            os.fsync(out.fileno())
+    except OSError:
+        pass
+
+
+bubble = ""  # the number of our message on the screen, so that the next one takes its place
+
+
+def show(words: str, serious: bool = False, share: int | None = None) -> None:
+    """On the screen, for whoever started this from a button or a menu and has no terminal."""
+    global bubble
+    ways = []
+    if shutil.which("notify-send"):
+        ways.append(["notify-send", "-p", "-a", "Mindtide", "-i", "mindtide", "-u", "critical" if serious else "normal"]
+                    + (["-r", bubble] if bubble else []) + (["-h", f"int:value:{share}"] if share is not None else []) + ["Mindtide", words])
+    if share is None:
+        if shutil.which("hyprctl"):
+            ways.append(["hyprctl", "notify", "3" if serious else "1", "15000" if serious else "6000", "0", "Mindtide: " + words])
+        if serious:
+            ways += [[w, *how] for w, how in (("zenity", ["--error", "--title=Mindtide", "--text=" + words]), ("kdialog", ["--title", "Mindtide", "--error", words])) if shutil.which(w)]
+    for way in ways:
+        try:
+            # A window waits to be closed; the others answer at once, or nobody is there to show it.
+            r = subprocess.run(way, capture_output=True, text=True, timeout=600 if way[0] in ("zenity", "kdialog") else 4, check=False)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if r.returncode == 0:
+            if way[0] == "notify-send" and r.stdout.strip().isdigit():
+                bubble = r.stdout.strip()
+            return
+
+
 def tell(words: str, serious: bool = False) -> None:
-    """In the terminal, and on the screen when started from a button, where there is no terminal."""
+    note(words)
     print(words, file=sys.stderr, flush=True)
-    if not sys.stderr.isatty() and shutil.which("notify-send"):
-        subprocess.run(["notify-send", "-a", "Mindtide", "-u", "critical" if serious else "normal", "Mindtide", words],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    if not sys.stderr.isatty():
+        show(words, serious)
 
 
 # What a kora that is off, away or halfway through an answer looks like from here.
@@ -179,6 +223,9 @@ def update() -> bool:
             if sys.stderr.isatty() and time.monotonic() - said > 0.1:
                 said = time.monotonic()
                 print(f"\r  {done / 1e6:.0f} of {size / 1e6:.0f} MB ", end="", file=sys.stderr, flush=True)
+            elif not sys.stderr.isatty() and time.monotonic() - said > 2:
+                said = time.monotonic()
+                show(f"Fetching the new version: {done / 1e6:.0f} of {size / 1e6:.0f} MB", share=min(99, int(100 * done / max(size, 1))))
 
         for f, to in missing:
             download(f, to, told)
@@ -286,8 +333,18 @@ def run(link: str) -> int:
     fit_to_run(program)
     env = dict(os.environ, MINDTIDE_SERVER=SERVER, MINDTIDE_VERSION=os.path.basename(folder), BEVY_ASSET_ROOT=folder)
     began = time.monotonic()
+    if os.path.exists(LOG):
+        os.replace(LOG, LOG_BEFORE)
+    note(f"starting version {os.path.basename(folder)}")
     with open(LOG, "wb") as log:
-        code = subprocess.run([program], cwd=folder, env=env, stdout=log, stderr=log, stdin=subprocess.DEVNULL, check=False).returncode
+        game = subprocess.Popen([program], cwd=folder, env=env, stdout=log, stderr=log, stdin=subprocess.DEVNULL)
+        while True:
+            try:
+                code = game.wait(timeout=2)
+                break
+            except subprocess.TimeoutExpired:
+                os.fsync(log.fileno())  # what it said is on the disk two seconds later, whatever happens then
+    note(f"it ended with {code} after {time.monotonic() - began:.0f} s")
     if code not in (0, AGAIN):
         early = " right after it began" if time.monotonic() - began < 20 else ""
         tell(f"The game stopped{early} ({code}). What it said is in {LOG}. The version before: mindtide previous", serious=True)
@@ -340,9 +397,16 @@ def install() -> int:
         raise Trouble(f"There is something else called {BIN} already. It was left alone, and nothing was installed.")
     write(LAUNCHER, me)
     write(BIN, f'#!/bin/sh\nexec python3 "{LAUNCHER}" "$@"\n', 0o755)
+    if not os.path.exists(ICON):
+        try:
+            with fetch("/desktop/mindtide.svg") as answer:
+                write(ICON, answer.read(1 << 20).decode())
+            write(os.path.join(DATA, "icon-is-ours"), "")
+        except (*AWAY, UnicodeDecodeError):
+            pass  # it does without
     write(os.path.join(MENU, "mindtide.desktop"),
           "[Desktop Entry]\nType=Application\nName=Mindtide\nComment=Twinmoon Cove, brought up to date and started\n"
-          f'Exec=python3 "{LAUNCHER}" link %u\nTerminal=false\nCategories=Game;\nMimeType=x-scheme-handler/mindtide;\n')
+          f'Exec=python3 "{LAUNCHER}" link %u\nIcon=mindtide\nTerminal=false\nCategories=Game;\nMimeType=x-scheme-handler/mindtide;\n')
     quietly("update-desktop-database", MENU)
     quietly("xdg-mime", "default", "mindtide.desktop", "x-scheme-handler/mindtide")
     with open(os.path.join(DATA, "lock"), "w") as lock:
@@ -365,7 +429,8 @@ def remove() -> int:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as e:
             raise Trouble("Mindtide is running. Close it first.") from e
-        for path in (BIN, os.path.join(MENU, "mindtide.desktop")):
+        ours = [ICON] if os.path.exists(os.path.join(DATA, "icon-is-ours")) else []
+        for path in (BIN, os.path.join(MENU, "mindtide.desktop"), *ours):
             if os.path.isfile(path):
                 os.unlink(path)
         quietly("update-desktop-database", MENU)

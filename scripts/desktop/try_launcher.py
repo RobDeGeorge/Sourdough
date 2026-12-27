@@ -22,6 +22,9 @@ class Kora(http.server.BaseHTTPRequestHandler):
         self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers()
         if how == "breaks once":
             del hurt[self.path]; self.wfile.write(data[:len(data) // 2]); self.connection.close(); return
+        if how == "slow":
+            for i in range(0, len(data), 400_000): self.wfile.write(data[i:i + 400_000]); time.sleep(0.5)
+            return
         self.wfile.write(data if how != "altered" else b"x" * len(data))
 
     def log_message(self, *_): pass
@@ -29,7 +32,12 @@ class Kora(http.server.BaseHTTPRequestHandler):
 
 kora = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Kora)
 threading.Thread(target=kora.serve_forever, daemon=True).start()
-env = {"HOME": home, "PATH": "/usr/bin:/bin", "MINDTIDE_SERVER_TRY": f"http://127.0.0.1:{kora.server_port}"}
+# Stand-ins that write down what would have been on the screen.
+stand = os.path.join(top, "bin"); os.makedirs(stand)
+for name, end in (("notify-send", "[ -e $HOME/no-messages ] && exit 1; echo 41"), ("hyprctl", ""), ("zenity", ""), ("kdialog", "")):
+    with open(os.path.join(stand, name), "w") as f: f.write(f'#!/bin/sh\necho "{name} $*" >>$HOME/screen\n{end}\n')
+    os.chmod(os.path.join(stand, name), 0o755)
+env = {"HOME": home, "PATH": stand + ":/usr/bin:/bin", "MINDTIDE_SERVER_TRY": f"http://127.0.0.1:{kora.server_port}"}
 data = os.path.join(home, ".local/share/mindtide")
 faults = 0
 
@@ -49,6 +57,7 @@ def live(name, says="", **files):
     number = hashlib.sha256(json.dumps(listed).encode()).hexdigest()[:16]
     served["/desktop/files.json"] = json.dumps({"version": number, "files": listed}).encode()
     served["/desktop/mindtide.py"] = LAUNCHER
+    served["/desktop/mindtide.svg"] = b"<svg/>"
     return number
 
 
@@ -56,6 +65,12 @@ def go(*words, stdin=None, wait=30):
     command = [sys.executable, "-", *words] if stdin else [sys.executable, os.path.join(data, "launcher.py"), *words]
     r = subprocess.run(command, input=stdin, env=env, capture_output=True, timeout=wait)
     return r.returncode, r.stderr.decode()
+
+
+def screen():
+    try:
+        lines = open(os.path.join(home, "screen")).read().splitlines(); os.unlink(os.path.join(home, "screen")); return lines
+    except OSError: return []
 
 
 def played():
@@ -117,6 +132,14 @@ os.unlink(os.path.join(home, "again")); live("four", says="[ -e $HOME/again ] ||
 go(); p = played(); check("75 and nothing to fetch: the one that is here starts again", len(p) == 2, p)
 live("five", says="echo it broke >&2; exit 3"); code, said = go(); played()
 check("a crash is told, with the way back", code == 3 and "mindtide previous" in said and "it broke" in open(os.path.join(data, "last.log")).read(), said)
+said = screen(); check("the crash is on the screen, without a terminal", any("notify-send" in l and "critical" in l and "(3)" in l for l in said), said)
+open(os.path.join(home, "no-messages"), "w").close(); go(); played(); said = screen()
+check("nobody shows messages: Hyprland is asked", any(l.startswith("hyprctl notify 3") for l in said), said); os.unlink(os.path.join(home, "no-messages"))
+check("the launcher keeps a log of its own", "it ended with 3" in open(os.path.join(data, "launcher.log")).read() and os.path.isfile(os.path.join(data, "before.log")))
+icon = os.path.join(home, ".local/share/icons/hicolor/scalable/apps/mindtide.svg"); check("icon", open(icon).read() == "<svg/>" and "Icon=mindtide" in desktop)
+open(icon, "w").write("mine"); go("install", stdin=LAUNCHER); check("an icon that was there stays", open(icon).read() == "mine")
+hurt["/assets/slow.bin"] = "slow"; live("slow", **{"assets/slow.bin": b"s" * 4_000_000}); hurt["/assets/slow.bin"] = "slow"; screen(); go(); played(); said = screen()
+check("a long download is seen going on, in one message", sum("int:value" in l and "-r 41" in l for l in said) >= 1, said)
 live("six", says="sleep 3"); a = subprocess.Popen([sys.executable, os.path.join(data, "launcher.py")], env=env, stderr=subprocess.DEVNULL); time.sleep(1.5)
 code, said = go("link", "mindtide://start"); check("a second click starts nothing", code == 0 and "already" in said, said); a.wait(); check("one game only", len(played()) == 1)
 served["/desktop/mindtide.py"] = b"def broken(:\n"; go(); played(); check("a broken launcher is not taken", open(os.path.join(data, "launcher.py"), "rb").read() == LAUNCHER)
