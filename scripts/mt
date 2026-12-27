@@ -99,6 +99,10 @@ t_turn() {
     exec 7>&- # and still says that it waits, unless it is for memory: above
     case "$better" in last) sleep "${LAST_LOOKS:-15}" ;; earlier) sleep 1 ;; *) sleep 0.2 ;; esac
   done
+  # With the turn in hand: how many others of rank 1 have begun since the last full check.
+  if [ "$rank" = 1 ]; then
+    if [ "$kind" = 0 ]; then echo 0 >"$LOCK.others"; else echo $(($(others) + 1)) >"$LOCK.others"; fi
+  fi
   if [ -n "$short" ]; then exec 3>"$BUILDING.short-runs"; flock -s 3
   elif [ "$rank" = 2 ]; then exec 3>"$BUILDING.long-runs"; flock -s 3; fi
   exec 6>&- 4>&-
@@ -108,12 +112,14 @@ t_turn() {
 }
 # Whose turn is first, as a word to compare: full checks (0) before the others, each by when it came. But pictures of a few
 # minutes once stood over an hour behind check after check: after half an hour a short job counts as a check that came just then.
+# Two such at most, one after another (`.testing.others`): then a check has its turn, if one waits.
 # Those who wait with a script from before this rule are 1 and never grow old, or each would let the other go first.
+others() { local n; n=$(cat "$LOCK.others" 2>/dev/null) || true; [[ "$n" =~ ^[0-9]{1,6}$ ]] || n=0; echo $((10#$n)); }
 line_key() {
   local w=${1##*/}; w=${w#*-}
   local came=${w%%-*} need=${w#*-}; need=${need%-*}
   local kind=${came:0:1}; came=${came:1}
-  if [ "$kind" = 2 ] && [ "$need" -le 3500 ] && [ $(($(date +%s%N) - came)) -ge "${AGED:-1800}000000000" ]; then kind=0 came=$((came + ${AGED:-1800}000000000)); fi
+  if [ "$kind" = 2 ] && [ "$need" -le 3500 ] && [ "$(others)" -lt 2 ] && [ $(($(date +%s%N) - came)) -ge "${AGED:-1800}000000000" ]; then kind=0 came=$((came + ${AGED:-1800}000000000)); fi
   echo "$kind$came"
 }
 # Does somebody of this rank wait who came before, or with a full check, and could begin now? One that lacks memory holds nobody up.
