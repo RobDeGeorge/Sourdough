@@ -145,7 +145,7 @@ def signed(raw: bytes, seal: bytes) -> bool:
         # Should it hang or not start at all, that is no signature: the version that is here is played.
         try:
             return subprocess.run(["ssh-keygen", "-Y", "verify", "-f", os.path.join(t, "who"), "-I", "mindtide", "-n", "mindtide-desktop",
-                                   "-s", os.path.join(t, "seal")], input=raw, capture_output=True, timeout=20, check=False).returncode == 0
+                                   "-s", os.path.join(t, "seal")], input=raw, capture_output=True, timeout=5, check=False).returncode == 0
         except (OSError, subprocess.SubprocessError):
             return False
 
