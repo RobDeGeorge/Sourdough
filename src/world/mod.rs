@@ -35,6 +35,7 @@ pub mod moons;
 pub mod hawthorn;
 pub mod heather;
 pub mod mullein;
+mod order;
 mod orders;
 mod painted;
 mod people;
@@ -92,6 +93,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(loose::LoosePlugin);
         app.add_plugins(marks::MarksPlugin);
         app.add_plugins(merge::MergePlugin);
+        app.add_plugins(order::OrderPlugin);
         app.add_plugins(orders::OrdersPlugin);
         app.add_plugins(painted::PaintedPlugin);
         app.add_plugins(people::PeoplePlugin);
