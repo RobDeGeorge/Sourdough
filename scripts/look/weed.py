@@ -13,10 +13,11 @@ def patchy(x,z,seed):
     a=at(fx,fz)*(1-u)+at(fx+1,fz)*u;b=at(fx,fz+1)*(1-u)+at(fx+1,fz+1)*u;return a*(1-v)+b*v
 rise=lambda a,b,x:np.clip((x-a)/(b-a),0,1)
 old=lambda x,z:rise(.73,.82,patchy(x/2.2+40,z/2.2,23))
-def new(x,z,A=.55,B=.06,C=.035,lo=.71,hi=.84):
+def new(x,z,A=.55,B=.06,C=.035,lo=.68,hi=.92):
     wx=x+A*np.sin(z*1.15+1.3*np.sin(x*.31));wz=z+A*np.sin(x*1.27+1.3*np.sin(z*.37)+2)
     fine=B*np.sin(x*.83+z*.41+1)*np.sin(z*.77-x*.36)+C*np.sin(wx*3.1+wz*1.7+2.6*np.sin(z*1.9+x*.6))
-    return rise(lo,hi,patchy(wx/2.2+40,wz/2.2,23)+fine)
+    gaps=np.sin(x*2.1+1.7*np.sin(z*1.3))*np.sin(z*2.3+1.5*np.sin(x*1.1+.8))
+    return rise(lo,hi,patchy(wx/2.2+40,wz/2.2,23)+fine)*(1-.75*rise(.05,.55,gaps))
 def stat(f,box):
     n=.1;x,z=np.meshgrid(np.arange(box[0],box[1],n),np.arange(box[2],box[3],n),indexing='ij');m=f(x,z);gx,gz=np.gradient(m,n);g=np.hypot(gx,gz);r=(m>.05)&(m<.95)&(g>0)
     a=np.degrees(np.arctan2(gz[r],gx[r]))%90;w=g[r];ax=w[(a<10)|(a>80)].sum()/w.sum()

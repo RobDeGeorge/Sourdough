@@ -32,6 +32,6 @@ P
 cp "$dist/mindtide" "$dist/what.txt" "$work/$name/"; chmod +x "$work/$name/mindtide"
 git show "$commit:scripts/desktop/island.sh" > "$work/$name/island.sh" || no "that commit has no scripts/desktop/island.sh"
 chmod +x "$work/$name/island.sh"
-(cd "$work/$name" && find . -type f ! -name files.txt -print0 | sort -z | xargs -0 sha256sum > files.txt)
+(cd "$work/$name" && find . -type f ! -path ./files.txt -print0 | sort -z | xargs -0 sha256sum > files.txt)
 tar -C "$work" -czf "$to/.$name.part" "$name" && mv "$to/.$name.part" "$to/$name.tar.gz"
 sha256sum "$to/$name.tar.gz"; du -m "$to/$name.tar.gz" | cut -f1

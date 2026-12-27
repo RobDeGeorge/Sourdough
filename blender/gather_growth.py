@@ -21,7 +21,7 @@ import birch
 from lib.slim import slim
 
 # Which shapes, and how many different ones of each: every one costs memory.
-KINDS = {"pine": 5, "bush": 4, "boulder": 6, "slab": 4}
+KINDS = {"pine": 5, "bush": 4, "boulder": 5, "slab": 4}  # the sixth boulder is wider above than below, and stands like an anvil
 TYPES = {5120: "i1", 5121: "u1", 5122: "i2", 5123: "u2", 5125: "u4", 5126: "f4"}
 WIDE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 BROWN = (0.050, 0.036, 0.027, 0.0)
@@ -255,7 +255,7 @@ def slivers(s, many=2800, long=0.152):
     return Shape(three.reshape(-1, 3), s.up[of], s.color[of], s.uv[of], np.arange(len(of)).reshape(-1, 3))
 
 
-def sprays(s, bark, many, long, wide):
+def sprays(s, bark, many, long, wide, stout):
     """A birch from afar: hanging sprays, narrow and uneven, one face each."""
     rng = np.random.default_rng(11)
     _, _, _, middle, color = birch_leaves(s)
@@ -274,7 +274,7 @@ def sprays(s, bark, many, long, wide):
     paint[..., :3] *= rng.uniform(0.85, 1.15, (many, 1, 1))
     paint[..., 3] *= 0.6
     crown = Shape(three.reshape(-1, 3), up.reshape(-1, 3), paint.reshape(-1, 4), np.zeros((many * 3, 2)), np.arange(many * 3).reshape(-1, 3))
-    return Shape.join([crown, trunk(bark, middle.mean(0) + [0, 1.5, 0], birch.FAR_BARK, 0.5)])
+    return Shape.join([crown, trunk(bark, middle.mean(0) + [0, 1.5, 0], birch.FAR_BARK, stout)])
 
 
 def levels(parts):
@@ -289,7 +289,7 @@ def levels(parts):
     s, bark = parts[leaf], parts.get("Bark")
     tree = bark is not None
     if leaf == "Leaf_Birch":
-        out = {leaf: [s, slivers(s), sprays(s, bark, 380, 0.66, 0.43), sprays(s, bark, 84, 1.35, 0.95)]}
+        out = {leaf: [s, slivers(s), sprays(s, bark, 380, 0.66, 0.43, 0.95), sprays(s, bark, 84, 1.35, 0.95, 1.4)]}
     else:
         out = {leaf: [s, thin_leaves(s, 8 if tree else 5), crown(s, bark, 84 if tree else 14), crown(s, bark, 12 if tree else 4)]}
     if tree:

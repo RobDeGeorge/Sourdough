@@ -64,9 +64,12 @@ pub mod tide;
 pub mod strewn;
 mod survey;
 pub mod tiles;
+mod timber;
 pub mod tune;
 pub mod water;
 mod wind;
+pub mod wood;
+mod yard;
 
 pub use collision::physics;
 
@@ -132,6 +135,8 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tiles::TilesPlugin);
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
+        app.add_plugins(wood::WoodPlugin);
+        app.add_plugins(yard::YardPlugin);
     }
 }
 

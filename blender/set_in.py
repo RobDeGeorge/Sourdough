@@ -33,6 +33,9 @@ BROUGHT = [("workshop", "Prop_", "workshop", (-0.1, 3.8))]  # beside the path, n
 JOIN = [(1.2, -2.8), (-0.4, -6.0), (-2.0, -9.5), (-2.4, -12.5), (-1.7, -16.5), (-1.9, -19.5), (-1.5, -22.5), (-0.6, -25.5), (0.2, -28.5), (2.0, -32.5),
         (3.3, -36.0), (3.6, -40.0), (3.3, -44.5), (2.5, -48.0), (2.4, -51.5), (1.2, -55.0), (-0.7, -57.8), (-2.0, -60.0)]
 JOIN_WIDE = 1.25
+# Bare earth where people work, in an open place: metres north and east of its middle, half its
+# length and width that way, and how far it runs out into the turf. blender/yard.py has what stands there.
+TRODDEN = {"workshop": [(-4.1, 6.6, 4.6, 3.6, 0.9), (-7.6, 1.6, 1.5, 1.7, 1.2), (6.9, -6.5, 3.05, 3.05, 0.5)]}
 LEFT_BEHIND = ("Ground_Far", "Sea_Far", "Woods_Far")
 
 
@@ -124,6 +127,19 @@ def place_of(tx, ty, points):
     return np.s_[y:y + points, x:x + points]
 
 
+def steps(tiles, points, low, high):
+    """The highest step in the ground where two tiles meet, in metres."""
+    n, worst = points * points, 0.0
+    z = {}
+    for f in tiles.glob("at_*_*.land"):
+        z[tuple(map(int, f.stem.split("_")[1:]))] = np.frombuffer(f.read_bytes()[:2 * n], "<u2").reshape(points, points) / 65535 * (high - low) + low
+    for (x, y), own in z.items():
+        for other, a, b in ((z.get((x + 1, y)), np.s_[:, -1], np.s_[:, 0]), (z.get((x, y + 1)), np.s_[-1], np.s_[0])):
+            if other is not None:
+                worst = max(worst, float(np.abs(own[a] - other[b]).max()))
+    return worst
+
+
 def bring(g, layout, places, ground):
     """Things the place has a model of itself, by the model's name; so nothing is stored twice."""
     models = {m["name"]: k for k, m in enumerate(g["meshes"])}
@@ -189,14 +205,17 @@ def main():
     print(f"at the edge the land stood off by {np.abs(gap[edge]).mean():.2f} m on average, {np.abs(gap[edge]).max():.2f} at most")
     z = z + gap * t
     changed = away < FADE + 1
-    # What was level is level again, at the height it has now.
+    # What was level is level again, at the height it has now. Only the four tiles are changed, so at
+    # their outer edge nothing may be: the next tile would not know of it, and there would be a step.
+    within = np.clip((tile - np.maximum(np.abs(X), np.abs(Y)) - 1) / 8, 0, 1)
+    within = within * within * (3 - 2 * within)
     for p in plan.get("places", []):
         d = np.hypot(X - p["at"][0], Y + p["at"][1])
-        if d.min() > 1 or not (d[changed] < p["wide"] + ROUND_IT).any():
+        if not p.get("level", True) or d.min() > 1 or not (d[changed] < p["wide"] + ROUND_IT).any():
             continue
         flat = float(np.median(z[d < p["wide"]]))
         k = np.clip((d - p["wide"]) / ROUND_IT, 0, 1)
-        k = np.where(away == 0, 1, k * k * (3 - 2 * k))
+        k = np.where(away == 0, 1, 1 - (1 - k * k * (3 - 2 * k)) * within)
         print(f"{p['name']}: level at {flat:.1f} m; it had come to lie {np.ptp(z[d < p['wide']]):.1f} m askew")
         z = flat * (1 - k) + z * k
         changed |= d < p["wide"] + ROUND_IT + 1
@@ -206,6 +225,11 @@ def main():
     # The land's own paths run on to the very edge, whatever else gives way.
     outside = np.concatenate([round_about * (1 - path), cover[..., 3:] * (1 - t) + grown_over[j, i][..., 3:] * t], -1)
     cover = np.where((away == 0)[..., None], own_cover[j, i], outside)
+    for p in plan.get("places", []):
+        for north, east, long, wide, soft in TRODDEN.get(p["name"], []):
+            dx, dy = np.abs(X - p["at"][0] - north), np.abs(Y + p["at"][1] + east)
+            k = 1 - np.clip((((dx / long) ** 4 + (dy / wide) ** 4) ** 0.25 - 1) * min(long, wide) / soft, 0, 1)
+            cover[..., :3] *= (1 - k * k * (3 - 2 * k))[..., None]
     gy, gx = np.gradient(z, step)
     slope = np.stack([-gx, -gy], -1) / np.sqrt(1 + gx * gx + gy * gy)[..., None]
     up[changed] = slope[changed]
@@ -219,6 +243,8 @@ def main():
             to.write_bytes(pack(z[at], up[at], cover[at]))
         else:
             os.link(f, to)
+    step_up = steps(new / "tiles", points, low, high)
+    assert step_up < 0.02, f"a step of {step_up:.2f} m in the ground where two tiles meet"
     far(new / "tiles", plan["size"], points)
     (new / "tiles/tiles.json").write_text(json.dumps(plan) + "\n")
     grown = new / "tiles/growing.glb"
@@ -247,7 +273,7 @@ def main():
     about = json.loads((place / "area.json").read_text())
     about |= {"name": name, "tiles": True, "own_ground": half, "holds": place.name, "made_with": f"{number((place / 'scene.glb').read_bytes()):016x}"}
     # What grows on the land comes with the land.
-    about |= {k: v for k, v in json.loads((land / "area.json").read_text()).items() if k in ("strewn", "heaths")}
+    about |= {k: v for k, v in json.loads((land / "area.json").read_text()).items() if k in ("strewn", "heaths", "wood")}
     (new / "area.json").write_text(json.dumps(about, indent=1) + "\n")
     print(f"{len(drop)} far parts left behind; {name} is in {new}")
 

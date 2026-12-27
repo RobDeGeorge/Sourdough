@@ -81,6 +81,10 @@ pub struct Surface {
     pub prints: [Vec4; PRINTS],
     /// Loose things close by: middle, and how big they are.
     pub near: [Vec4; NEAR],
+    /// An open shed: its middle, and half its size along x and z; 0 is none.
+    roof: Vec4,
+    /// The dense wood: x, z and how far it reaches; 0 is none.
+    wood: Vec4,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -186,12 +190,19 @@ impl PaintedLight {
                 path: c(look.path),
                 prints: [Vec4::ZERO; PRINTS],
                 near: [Vec4::ZERO; NEAR],
+                roof: Vec4::ZERO,
+                wood: area.def.wood.map_or(Vec4::ZERO, |w| Vec4::new(w.at.x, w.at.y, w.wide, 0.0)),
             },
         }
     }
 }
 
 impl PaintedLight {
+    /// What is under the roof of an open shed is not lit by the blue above it. Places in the world.
+    pub fn under_roof(&mut self, middle: Vec2, half: Vec2) {
+        self.surface.roof = Vec4::new(middle.x, middle.y, half.x, half.y);
+    }
+
     /// Its glow comes and goes with the lamps.
     pub fn lit_at_dusk(&mut self) {
         self.surface.kind.w = 1.0;
@@ -271,6 +282,64 @@ impl Plugin for PaintedPlugin {
     }
 }
 
+/// What Blender calls `name` as the game paints it; `base` is what the file has for it.
+pub(super) fn dressed(name: &str, mut base: StandardMaterial, area: &CurrentArea) -> Painted {
+    base.fog_enabled = false;
+    let kind = match name {
+        "Land" => Kind::Land,
+        "Rock" => Kind::Rock,
+        "Bark" => Kind::Bark,
+        "Charred_Log" => Kind::Char,
+        "Coals" => Kind::Coals,
+        "Drift" => Kind::Drift,
+        n if n.starts_with("Leaf") => Kind::Leaf,
+        "PBR_LighthouseStucco" => Kind::Whitewash,
+        "PBR_StoneSlates" => Kind::Laid,
+        "Roof_SlateShingle" => Kind::Roof,
+        "PBR_DockPlanks" | "PBR_DarkTimber" => Kind::Wood,
+        "Emissive_WindowInterior" | "Emissive_WindowFar" => Kind::Room,
+        "Glass_HouseLit" | "Glass_House" => Kind::Pane,
+        _ => Kind::Plain,
+    };
+    if kind != Kind::Plain && kind != Kind::Wood {
+        // Coloured by the shader or the vertices, not by Blender's default.
+        base.base_color = Color::WHITE;
+        base.base_color_texture = None;
+        base.normal_map_texture = None;
+        base.metallic_roughness_texture = None;
+        base.perceptual_roughness = 0.92;
+        base.alpha_mode = AlphaMode::Opaque;
+    }
+    if kind == Kind::Leaf {
+        base.cull_mode = None;
+    }
+    if kind == Kind::Pane {
+        // Seen from inside it is not there at all.
+        base.alpha_mode = AlphaMode::Blend;
+        base.cull_mode = Some(Face::Back);
+        base.double_sided = false;
+    }
+    if kind == Kind::Wood {
+        let dark = name == "PBR_DarkTimber";
+        let [r, g, b] = if dark { [0.115, 0.080, 0.056] } else { [0.225, 0.170, 0.122] };
+        base.base_color = Color::linear_rgb(r, g, b);
+        base.base_color_texture = None;
+        base.normal_map_texture = None;
+        base.metallic_roughness_texture = None;
+        base.metallic = 0.0;
+        base.perceptual_roughness = 0.88;
+    }
+    let mut extension = PaintedLight::new(area, kind);
+    extension.surface.kind.w = match name {
+        "Lantern_Glass" => 1.0,
+        "Emissive_Fresnel" => 2.0,
+        "Glass_LanternRoom" => 3.0,
+        "Indoor_Limewash" => 4.0,
+        _ => 0.0,
+    };
+    Painted { base, extension }
+}
+
 fn paint_scene(
     ready: On<WorldInstanceReady>,
     mut commands: Commands,
@@ -292,62 +361,9 @@ fn paint_scene(
             continue;
         }
         let handle = done.entry(material.0.id()).or_insert_with(|| {
-            let mut base = standard.get(&material.0).cloned().unwrap_or_default();
-            base.fog_enabled = false;
-            let kind = match name.map_or("", |n| n.0.as_str()) {
-                "Land" => Kind::Land,
-                "Rock" => Kind::Rock,
-                "Bark" => Kind::Bark,
-                "Charred_Log" => Kind::Char,
-                "Coals" => Kind::Coals,
-                "Drift" => Kind::Drift,
-                n if n.starts_with("Leaf") => Kind::Leaf,
-                "PBR_LighthouseStucco" => Kind::Whitewash,
-                "PBR_StoneSlates" => Kind::Laid,
-                "Roof_SlateShingle" => Kind::Roof,
-                "PBR_DockPlanks" | "PBR_DarkTimber" => Kind::Wood,
-                "Emissive_WindowInterior" | "Emissive_WindowFar" => Kind::Room,
-                "Glass_HouseLit" | "Glass_House" => Kind::Pane,
-                _ => Kind::Plain,
-            };
-            if kind != Kind::Plain && kind != Kind::Wood {
-                // Coloured by the shader or the vertices, not by Blender's default.
-                base.base_color = Color::WHITE;
-                base.base_color_texture = None;
-                base.normal_map_texture = None;
-                base.metallic_roughness_texture = None;
-                base.perceptual_roughness = 0.92;
-                base.alpha_mode = AlphaMode::Opaque;
-            }
-            if kind == Kind::Leaf {
-                base.cull_mode = None;
-            }
-            if kind == Kind::Pane {
-                // Seen from inside it is not there at all.
-                base.alpha_mode = AlphaMode::Blend;
-                base.cull_mode = Some(Face::Back);
-                base.double_sided = false;
-            }
-            if kind == Kind::Wood {
-                let dark = name.is_some_and(|n| n.0 == "PBR_DarkTimber");
-                let [r, g, b] = if dark { [0.115, 0.080, 0.056] } else { [0.225, 0.170, 0.122] };
-                base.base_color = Color::linear_rgb(r, g, b);
-                base.base_color_texture = None;
-                base.normal_map_texture = None;
-                base.metallic_roughness_texture = None;
-                base.metallic = 0.0;
-                base.perceptual_roughness = 0.88;
-            }
-            let mut extension = PaintedLight::new(&area, kind);
-            extension.surface.kind.w = match name.map(|n| n.0.as_str()) {
-                Some("Lantern_Glass") => 1.0,
-                Some("Emissive_Fresnel") => 2.0,
-                Some("Glass_LanternRoom") => 3.0,
-                Some("Indoor_Limewash") => 4.0,
-                _ => 0.0,
-            };
-            let paint = painted.add(Painted { base, extension });
-            if kind == Kind::Land {
+            let name = name.map_or("", |n| n.0.as_str());
+            let paint = painted.add(dressed(name, standard.get(&material.0).cloned().unwrap_or_default(), &area));
+            if name == "Land" {
                 land = Some(paint.clone());
             }
             paint
