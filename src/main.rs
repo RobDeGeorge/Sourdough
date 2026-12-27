@@ -19,24 +19,26 @@ use bevy::prelude::*;
 
 fn main() -> AppExit {
     let mut app = App::new();
+    let plugins = DefaultPlugins
+        .set(AssetPlugin {
+            meta_check: AssetMetaCheck::Never,
+            ..default()
+        })
+        .set(WindowPlugin {
+            primary_window: Some(Window {
+                title: "Mindtide".into(),
+                canvas: Some("#mindtide-canvas".into()),
+                fit_canvas_to_parent: true,
+                prevent_default_event_handling: false,
+                ..default()
+            }),
+            ..default()
+        });
+    #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
+    let plugins = if autotest::blind() { autotest::without_drawing(plugins) } else { plugins };
+
     app.insert_resource(ClearColor(Color::srgb(0.06, 0.06, 0.12)))
-        .add_plugins(
-            DefaultPlugins
-                .set(AssetPlugin {
-                    meta_check: AssetMetaCheck::Never,
-                    ..default()
-                })
-                .set(WindowPlugin {
-                    primary_window: Some(Window {
-                        title: "Mindtide".into(),
-                        canvas: Some("#mindtide-canvas".into()),
-                        fit_canvas_to_parent: true,
-                        prevent_default_event_handling: false,
-                        ..default()
-                    }),
-                    ..default()
-                }),
-        )
+        .add_plugins(plugins)
         .add_plugins(PhysicsPlugins::default())
         .add_plugins((
             state::StatePlugin,
