@@ -32,7 +32,21 @@ struct Line {
 }
 
 #[derive(Asset, TypePath, Debug, Clone, Deserialize)]
-struct SwitchFile(HashMap<String, Line>);
+struct SwitchFile(HashMap<String, serde_json::Value>);
+
+impl SwitchFile {
+    /// A line that makes no sense turns off only what it is about.
+    fn lines(&self) -> HashMap<String, Line> {
+        let line = |(name, value): (&String, &serde_json::Value)| match Line::deserialize(value) {
+            Ok(line) => Some((name.clone(), line)),
+            Err(err) => {
+                error!("assets/switches.json, {name}: {err}. It is off");
+                None
+            }
+        };
+        self.0.iter().filter_map(line).collect()
+    }
+}
 
 #[derive(Resource, Default)]
 pub struct Switches {
@@ -133,7 +147,7 @@ fn names(list: &str) -> impl Iterator<Item = String> + '_ {
 
 fn read(mut commands: Commands, waiting: Res<Waiting>, files: Res<Assets<SwitchFile>>, assets: Res<AssetServer>, mut switches: ResMut<Switches>) {
     if let Some(file) = files.get(&waiting.0) {
-        switches.file = Some(file.0.clone());
+        switches.file = Some(file.lines());
     } else if assets.load_state(&waiting.0).is_failed() {
         error!("assets/switches.json could not be read: everything that has a switch is off");
         switches.file = Some(default());
@@ -173,8 +187,8 @@ mod tests {
     use super::*;
 
     fn some() -> Switches {
-        let file: SwitchFile = serde_json::from_str(r#"{"a":{"on":true,"what":""},"b":{"on":false,"what":""},"c":{"on":false,"what":"","reload":true}}"#).unwrap();
-        let mut s = Switches { file: Some(file.0), ..default() };
+        let file: SwitchFile = serde_json::from_str(r#"{"bad":{"on":"yes"},"a":{"on":true,"what":""},"b":{"on":false,"what":""},"c":{"on":false,"what":"","reload":true}}"#).unwrap();
+        let mut s = Switches { file: Some(file.lines()), ..default() };
         s.settle(true);
         s
     }
@@ -182,7 +196,7 @@ mod tests {
     #[test]
     fn the_address_counts_most_and_the_file_least() {
         let mut s = some();
-        assert_eq!((s.on("a"), s.on("b"), s.on("nobody")), (true, false, false));
+        assert_eq!((s.on("a"), s.on("b"), s.on("nobody"), s.on("bad")), (true, false, false, false));
         s.said = [("a".into(), false), ("b".into(), true)].into_iter().collect();
         s.settle(false);
         assert_eq!((s.on("a"), s.on("b")), (false, true));
@@ -237,6 +251,7 @@ mod tests {
                 }
             }
         }
+        assert_eq!(file.0.len(), file.lines().len(), "a line is not right");
         assert_eq!(used, file.0.into_keys().collect::<HashSet<_>>());
     }
 }

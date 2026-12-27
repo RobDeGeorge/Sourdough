@@ -1,4 +1,5 @@
 {
+  "bracken": { "on": false, "reload": true, "what": "the fern under the pines; its numbers are in recipes/bracken.json" },
   "ship_jets": { "on": true, "what": "the blue jets behind the ship's engines" },
   "ship_lamp": { "on": false, "what": "the lamp in the ship's nose at night: its beam, and its light on the ground" }
 }
