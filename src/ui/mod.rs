@@ -3,6 +3,10 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 mod desktop;
+#[cfg(all(not(target_arch = "wasm32"), not(feature = "autotest")))]
+pub mod sound;
+#[cfg(all(not(target_arch = "wasm32"), not(feature = "autotest")))]
+mod synth;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
@@ -31,6 +35,9 @@ impl Plugin for UiPlugin {
         app.add_plugins(web::WebUiPlugin);
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(desktop::DesktopUiPlugin);
+        // Tests make no noise.
+        #[cfg(all(not(target_arch = "wasm32"), not(feature = "autotest")))]
+        app.add_plugins(sound::SoundPlugin);
     }
 }
 
