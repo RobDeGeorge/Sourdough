@@ -218,10 +218,10 @@ def hair():
                 out -= smooth(1.3, 1.9, a) * np.interp(z, (1.462, 1.505, 1.545), (0.010, 0.005, 0.0))     # clear of the scarf when she turns
                 P.append((side * (0.0690 + out) * np.sin(t), -0.014 + (0.0860 + out) * np.cos(t), z))
             P = np.array(P)
-            wide = r.uniform(0.0028, 0.0060) * np.interp(np.linspace(0, 1, 11), (0, 0.15, 0.7, 1), (0.8, 1, 0.9, 0.35))
-            tint = HAIR * r.uniform(0.80, 1.25) if r.random() > 0.07 else np.array((0.175, 0.130, 0.095))
+            wide = r.uniform(0.0050, 0.0090) * np.interp(np.linspace(0, 1, 11), (0, 0.15, 0.7, 1), (0.8, 1, 0.9, 0.35))
+            tint = HAIR * r.uniform(0.62, 1.22) if r.random() > 0.07 else np.array((0.175, 0.130, 0.095))
             locks.append((P, P - (0, -0.014, 0) - (0, 0, 1) * P, wide, tint * np.linspace(0.75, 1.1, 11)[:, None]))
-    return under, strands("hair", locks)
+    return under, strands("hair", locks, ridge=0.0022)
 
 
 def hands():

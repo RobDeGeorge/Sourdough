@@ -63,7 +63,7 @@ def flesh():
         nose = melt(nose, s.ball((side * 0.0088, 0.0845, 1.5685), (0.0052, 0.0105, 0.0062)), 0.0075)
     head = melt(head, nose, 0.0085)
     for side in (-1, 1):
-        head = cut(head, s.ball((side * 0.0064, 0.0880, 1.5600), (0.0026, 0.0050, 0.0030)), 0.0018)  # nostril
+        head = cut(head, s.ball((side * 0.0062, 0.0875, 1.5595), (0.0034, 0.0056, 0.0036)), 0.0034)  # nostril: a soft hollow, for a hole is finer than the clay
         head = head + 0.0008 * bump(np.sqrt((ax - 0.0175) ** 2 + (s.z - 1.5665) ** 2), 0.0026) * (s.y > 0.06)  # round the wing
     # Mouth: the lips roll out of the muzzle, the corners go in.
     line = mouth(s.x)
@@ -128,8 +128,9 @@ def skin(p, n):
     lash = np.where(z > EYE_Z - 0.001, bump(opening(x, z) + 0.0007, 0.0014), 0.45 * bump(opening(x, z) + 0.0003, 0.0007))
     c = mix(c, np.array((0.030, 0.018, 0.014)), lash * (y > 0.055) * (np.abs(x - EYE_X) < 0.0170) * 0.88)
     hollow = 0.80 + 0.20 * np.clip(n[:, 2:3] + 0.6, 0, 1)
-    nostril = bump(np.hypot(np.hypot(x - 0.0062, (y - 0.0900) / 1.6), z - 1.5600), 0.0034)
-    return mix(c, np.array((0.07, 0.022, 0.016)), nostril * 0.85) * hollow
+    # Dark only where the skin looks down, so none of it creeps round to the front.
+    nostril = bump(np.hypot(np.hypot(x - 0.0062, (y - 0.0885) / 1.7), (z - 1.5605) / 1.3), 0.0032) * smooth(0.05, -0.45, n[:, 2:3])
+    return mix(c, np.array((0.11, 0.036, 0.026)), nostril * 0.80) * hollow
 
 
 def arch(t):
@@ -138,9 +139,10 @@ def arch(t):
     return 1.6188 + 0.0092 * np.sin(np.pi * np.clip(t, 0, 1) ** 1.05 * 0.74)
 
 
-def strands(name, hairs, material="PaintWool"):
+def strands(name, hairs, material="PaintWool", ridge=0.0):
     """Flat ribbons, one for each hair or lock: (points, which way is out,
-    widths, colours), all of one length."""
+    widths, colours), all of one length. With `ridge` a lock is a low roof whose
+    edges go that deep into what it lies on: a flat one, seen edge on, is a row of teeth."""
     v, f, c = [], [], []
     for P, out, wide, tint in hairs:
         P, first = np.asarray(P, float), len(v)
@@ -150,6 +152,12 @@ def strands(name, hairs, material="PaintWool"):
         for q, e, w, col in zip(P, side, np.broadcast_to(wide, len(P)), np.broadcast_to(tint, (len(P), 3))):
             v += [q - e * w / 2, q + e * w / 2]
             c += [col, col]
+        if ridge:
+            o = np.broadcast_to(out, P.shape) / np.linalg.norm(np.broadcast_to(out, P.shape), axis=1)[:, None]
+            v[first:] = [q for i in range(len(P)) for q in (v[first + 2 * i] - o[i] * ridge, P[i], v[first + 2 * i + 1] - o[i] * ridge)]
+            c[first:] = [q for i in range(len(P)) for q in (c[first + 2 * i] * 0.45, c[first + 2 * i], c[first + 2 * i] * 0.45)]
+            f += [(first + 3 * i + k, first + 3 * i + k + 1, first + 3 * i + k + 4, first + 3 * i + k + 3) for i in range(len(P) - 1) for k in (0, 1)]
+            continue
         f += [(first + 2 * i, first + 2 * i + 1, first + 2 * i + 3, first + 2 * i + 2) for i in range(len(P) - 1)]
     me = bpy.data.meshes.new(name)
     me.from_pydata([tuple(q) for q in v], [], f)
