@@ -139,13 +139,14 @@ fn fern(
             }
             let mut recipe = area.recipes.bracken.clone();
             // Last year's fronds lie on brown needles here, not on dark mould: black, they looked like wire.
-            recipe.litter_dark = [0.042, 0.027, 0.016];
+            (recipe.litter_dark, recipe.litter_light) = ([0.075, 0.046, 0.026], [0.130, 0.078, 0.040]);
+            recipe.litter = [14.0, 6.0, 0.0];
             let stands = bracken::sown(wood.at, reach, &recipe, |p| {
                 let spot = land.spot(plan, &raws, p)?;
                 let clear = THINGS.iter().any(|t| {
                     let way = Vec2::from_angle(t.turn.to_radians());
                     let along = (p - t.at).dot(way).clamp(0.0, t.long);
-                    p.distance(t.at + way * along) < 0.9
+                    p.distance(t.at + way * along) < if t.name.starts_with("Stump_") { 2.2 } else { 0.9 }
                 });
                 let grows = wood.needles(p) > 0.3 && spot.cover[1] > 0.9 && spot.up.y > 0.75 && plan.ways.iter().all(|w| w.distance_squared(p) > 1.7 * 1.7) && !clear;
                 grows.then_some((Vec3::new(p.x, spot.high, p.y), spot.up))
