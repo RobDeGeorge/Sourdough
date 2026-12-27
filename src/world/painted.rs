@@ -160,6 +160,11 @@ impl PaintedLight {
         self.surface.kind.w = 0.0;
     }
 
+    /// Never under water, however low it lies: a boat. The sway says so, below zero.
+    pub fn keep_dry(&mut self) {
+        self.surface.kind.y = -1.0;
+    }
+
     /// Burning: black, with fire in the cracks.
     pub fn char_it(&mut self) {
         self.surface.kind.x = 10.0;

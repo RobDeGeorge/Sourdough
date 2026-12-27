@@ -9,6 +9,7 @@ mod autotest;
 mod interaction;
 mod messages;
 mod player;
+mod recipes;
 mod state;
 mod ui;
 mod world;
