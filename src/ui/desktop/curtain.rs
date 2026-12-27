@@ -54,7 +54,7 @@ impl Plugin for CurtainPlugin {
         let waiting = Waiting::default();
         app.insert_resource(waiting.clone())
             .insert_resource(NotYet(true))
-            .add_systems(Update, loader_first.run_if(|wait: Res<NotYet>| wait.0))
+            .add_systems(Update, loader_first.run_if(|wait: Res<NotYet>, drawn: Res<Drawn>| wait.0 || !drawn.0))
             .add_systems(Update, look_about.after(CameraSystems).after(super::hear_game));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.insert_resource(waiting).add_systems(Render, count.in_set(RenderSystems::Cleanup));
@@ -62,16 +62,22 @@ impl Plugin for CurtainPlugin {
     }
 }
 
-/// Lets the world be built once the loader can be seen, which needs programs of its own.
-fn loader_first(waiting: Res<Waiting>, time: Res<Time<Real>>, kept: Res<Kept>, mut drawn: ResMut<Drawn>, mut wait: ResMut<NotYet>, mut quiet: Local<u32>) {
+/// Lets the world be built once the loader can be seen, which needs programs of its own; nothing
+/// moves while it is built. A computer that is slow about them builds without waiting for ever.
+/// Only what was drawn may go over the whole screen, and that gets a moment: time and not pictures,
+/// for a desktop may make a show of it.
+fn loader_first(waiting: Res<Waiting>, time: Res<Time<Real>>, kept: Res<Kept>, mut drawn: ResMut<Drawn>, mut wait: ResMut<NotYet>, mut quiet: Local<u32>, mut since: Local<Option<f32>>) {
+    let now = time.elapsed_secs();
     let ready = waiting.1.load(Relaxed) > 0 && waiting.0.load(Relaxed) == 0;
     *quiet = if ready { *quiet + 1 } else { 0 };
-    let late = time.elapsed_secs() > 3.0;
-    drawn.0 |= *quiet > 4 || late;
-    // Going over the whole screen takes some pictures, and nothing moves while the world is built.
-    if *quiet > if kept.full_screen { 30 } else { 4 } || (late && time.elapsed_secs() > 4.0) {
+    if *quiet > 4 && !drawn.0 {
+        drawn.0 = true;
+        *since = Some(now);
+    }
+    let settled = since.is_some_and(|since| now - since >= if kept.full_screen { 0.5 } else { 0.0 });
+    if wait.0 && (settled || now > 4.0) {
         wait.0 = false;
-        info!("start: the loader shows after {:.1} s", time.elapsed_secs());
+        info!("start: the loader shows after {now:.1} s");
     }
 }
 
