@@ -74,6 +74,7 @@ WAYS = {
 }
 FORD = (29.4, -135.8, 2.3)  # where that way goes through the stream, and how high it lies there
 WELL_TROD = ("workshop", "lagoon")  # the others are narrower, and grass comes back into them
+PETERS_OUT = ("lagoon", "bay", "eastfield", "hill", "cape")  # these lead to a place, and end in its grass
 OUTLET = [(166, -164), (184, -177), (200, -186), (213, -204), (230, -218), (254, -238)]
 # The cove's own coast and rocks, as in far_shore.py.
 OWN_COAST = [(-420, 90), (-160, 62), (-70, 38), (-40, 29), (-24, 19), (-13, 8), (-3, 4.2), (6, 4.6), (13, 7), (20, 7), (27, 0),
@@ -310,11 +311,19 @@ def after(land):
     for name in WAYS:
         p = np.array(way(name))
         if ((p[:, 0] > land.x.min() - 8) & (p[:, 0] < land.x.max() + 8) & (p[:, 1] > land.y.min() - 8) & (p[:, 1] < land.y.max() + 8)).any():
-            before = land.path_weight
+            before, land.path_weight = land.path_weight, np.zeros_like(land.z)
             trod = name in WELL_TROD
             land.path([tuple(q) for q in p], width=1.25 if trod else 0.95, shoulder=2.6, fade=0)
+            worn = land.path_weight
             if not trod:
-                land.path_weight = np.maximum(before, land.path_weight * (1 - 0.4 * smooth(0.1, 0.6, land.noise(6, 3, 94))))
+                worn = worn * (1 - 0.4 * smooth(0.1, 0.6, land.noise(6, 3, 94)))
+            if name in PETERS_OUT:
+                # People go on from there every way, so it is lost in the grass bit by bit.
+                left = land.along_xy(*p[-1][:2]) + land.noise(3.5, 2, 95) * 3
+                worn = worn * smooth(1, 13, left)
+            # On sand no way is worn: the wind and the sea take it.
+            worn = worn * smooth(land.sand_top - 0.1, land.sand_top + 0.9, land.z + land.noise(4, 2, 96) * 0.3)
+            land.path_weight = np.maximum(before, worn)
     run(land)
 
 

@@ -13,7 +13,7 @@ import numpy as np
 MANY = 5
 LEAVES = 5900  # to a tree, four triangles each
 SHOOTS = 1500  # the finest twigs, one triangle each, most leaves hang on them
-FAR_BARK = (0.42, 0.40, 0.37, 0.0)
+FAR_BARK = (0.27, 0.255, 0.23, 0.0)
 DARK, LIGHT, SUNNY = np.array([0.040, 0.066, 0.018]), np.array([0.128, 0.180, 0.046]), np.array([0.215, 0.250, 0.070])
 
 
