@@ -735,6 +735,23 @@ fn tower_wash(p: vec3<f32>, n: vec3<f32>, dist: f32) -> vec4<f32> {
     return vec4<f32>(c, lump * 0.0085 + fine * 0.0012 - joint * 0.0065 - flake * 0.0035);
 }
 
+// `bumped`, below, for the plaster in the tower. Its steepest joint tilts it by a third; what
+// comes out steeper is a wrong guess where two triangles meet, and drew rows of single dark
+// and light pixels up the wall. That is dropped, not capped.
+@if(TOWER)
+fn plastered(n: vec3<f32>, p: vec3<f32>, h: f32) -> vec3<f32> {
+    let px = dpdx(p);
+    let py = dpdy(p);
+    let rx = cross(py, n);
+    let ry = cross(n, px);
+    let det = dot(px, rx);
+    let slope = sign(det) * (dpdx(h) * rx + dpdy(h) * ry);
+    let steep = length(slope) / max(abs(det), 1e-12);
+    let fine = 1.0 - smoothstep(0.05, 0.30, max(length(px), length(py)));
+    let tilted = n - slope / max(abs(det), 1e-12) * fine * (1.0 - smoothstep(0.38, 0.5, steep));
+    return tilted / max(length(tilted), 1e-6);
+}
+
 // Tilt a surface as if it rose and fell by `h` metres (Mikkelsen's method).
 fn bumped(n: vec3<f32>, p: vec3<f32>, h: f32) -> vec3<f32> {
     let px = dpdx(p);
@@ -1037,7 +1054,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // Little light in here comes from one side, so slopes are shaded as if
         // it all fell from a window up and to the left.
         let was = pbr.N;
-        pbr.N = bumped(was, p, wash.a);
+        pbr.N = plastered(was, p, wash.a);
         let aside = normalize(vec3<f32>(-was.z, 0.0, was.x) + vec3<f32>(0.00001, 0.0, 0.0));
         let slope = dot(pbr.N - was, aside * 0.7 + vec3<f32>(0.0, 0.7, 0.0));
         pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * clamp(1.0 + 0.8 * slope, 0.62, 1.22), 1.0);
