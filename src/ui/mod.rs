@@ -35,9 +35,11 @@ impl Plugin for UiPlugin {
         app.add_plugins(web::WebUiPlugin);
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(desktop::DesktopUiPlugin);
-        // Tests make no noise.
+        // Tests make no noise, and nor do pictures and measurements.
         #[cfg(all(not(target_arch = "wasm32"), not(feature = "autotest")))]
-        app.add_plugins(sound::SoundPlugin);
+        if !crate::world::offscreen::asked() && !crate::world::rounds::asked() {
+            app.add_plugins(sound::SoundPlugin);
+        }
     }
 }
 
