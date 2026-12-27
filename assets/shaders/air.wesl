@@ -150,6 +150,8 @@ fn lamp_glow(eye: vec3<f32>, dir: vec3<f32>, reach: f32) -> vec3<f32> {
     for (var i = 0; i < 24; i++) {
         let tint = air.lamp_colors[i];
         if tint.w == 0.0 { break; }
+        // Out by day: nothing to work out, and this is asked for every pixel there is.
+        if air.lamps[i].w <= 0.0 { continue; }
         let its = air.lamp_rooms[i / 4][i % 4];
         if its != here && (its >= 0.0 || i > 0) && (its >= 0.0 || here >= 0.0) { continue; }
         let to_lamp = air.lamps[i].xyz - eye;

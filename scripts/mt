@@ -84,7 +84,8 @@ scripts/mt <command>
   photo     quick pictures from tests/views/<id>.json: scripts/mt photo <id> [set]
   new-area  start a new place: scripts/mt new-area <id> "<Name>"
   test      movement and world rules, no graphics (seconds)
-  walk      walk every route in tests/routes through the real area
+  walk      walk every route in tests/routes, or those named, through the real area without
+            drawing it; walk --drawn [route ...] draws it and takes pictures
   run       play the desktop version
   web       build the browser version into dist/
   webtest   start that build in a real browser, press keys, take pictures
@@ -99,7 +100,7 @@ scripts/mt <command>
             before deploying, and go on working meanwhile. If only web/ has changed since
             what is live, just web and webtest; check full does it all
   quick     builds, and unit tests, in your folder: first of all. quick walks: also the walks
-            your change can touch, which wait for a turn
+            your change can touch, without drawing. Neither waits for a turn
   batch     one full check for up to five finished branches, put on what is live when the turn comes, each of which passed quick:
             scripts/mt batch <branch> <branch> ... --as <your-name>
   review    what waits for a second pair of eyes; then, for work that is not yours:
@@ -195,7 +196,24 @@ t_new-area() {
 
 t_test() { cargo test --quiet --features autotest; }
 
-walk_one() { # route, folder for its pictures
+# A route needs no window, no graphics card and no lock: MINDTIDE_BLIND leaves the drawing
+# out, and the world's time goes as fast as the processor can. Several go side by side,
+# and all of them stand still while somebody measures. What this cannot see is anything
+# drawn: `scripts/mt walk --drawn [route ...]` walks as a player would, with pictures.
+walk_blind() { # route, file for what it says
+  local area; area=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["area"])' "$1")
+  t_spare env -u DISPLAY -u WAYLAND_DISPLAY BEVY_ASSET_ROOT="${BEVY_ASSET_ROOT:-$PWD}" MINDTIDE_BLIND=1 MINDTIDE_AREA="$area" \
+    MINDTIDE_ROUTE="$1" RUST_LOG="${RUST_LOG:-error,bevy_extract=off}" target/debug/mindtide >"$2" 2>&1
+}
+fell() { # processes, and all that they started
+  local p
+  for p in "$@"; do
+    [[ "$p" =~ ^[0-9]+$ ]] || continue
+    fell $(pgrep -P "$p")
+    kill "$p" 2>/dev/null || true
+  done
+}
+walk_drawn() { # route, folder for its pictures
   rm -rf "$2"; mkdir -p "$2"
   MINDTIDE_AREA=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["area"])' "$1") \
   MINDTIDE_ROUTE=$1 MINDTIDE_SHOTS=$2 RUST_LOG=${RUST_LOG:-error} \
@@ -206,35 +224,101 @@ walk_one() { # route, folder for its pictures
     }
 }
 
+WALKING=/home/kora/mindtide-board/.walking
+# Waits for one of the three places there are for walks, and holds it in `place`.
+walk_place() {
+  local n
+  while :; do
+    for n in 1 2 3; do
+      exec {place}>"$WALKING.$n"
+      if flock -n "$place"; then return; fi
+      exec {place}>&-
+    done
+    sleep 1
+  done
+}
+
 # All routes, or those named. Writes the ones that failed to the file MT_FAILED names.
 t_walk() {
-  cargo build --features autotest
-  local route out failed=0
+  local drawn= route out failed=0
+  if [ "${1:-}" = --drawn ]; then drawn=1; shift; fi
+  local key="" # stays empty unless everything is walked, just as it is committed
+  if [ $# = 0 ] && [ -z "${BEVY_ASSET_ROOT:-}" ] && tidy_here; then key=$(vouched); fi
   [ $# -gt 0 ] || set -- tests/routes/*.json
+  t_spare cargo build --features autotest
+  if [ -n "$drawn" ]; then
+    for route in "$@"; do
+      out="$SHOTS/$(basename "$route" .json)"
+      echo "== $route"
+      room 3500
+      walk_drawn "$route" "$out" && continue
+      # Now and then the driver refuses the game a graphics device before it has begun (Xid 32
+      # in the kernel's log). That says nothing about the walk. Once more, for that alone.
+      if grep -q 'RequestDeviceError.*Device(Lost)' target/walk.log; then
+        echo "NOTE  the graphics driver gave no device at the start; walking $route once more"
+        sleep 5
+        walk_drawn "$route" "$out" && continue
+      # Or the driver falls over while the game closes, a shader still being built on another
+      # thread. Only when every leg had passed and the result was out; and once.
+      elif grep -qE '^[0-9]+ legs, 0 failed' target/walk.log && grep -q 'Segmentation fault' target/walk.log; then
+        echo "NOTE  $route passed, then the game crashed while closing; walking it once more"
+        sleep 5
+        walk_drawn "$route" "$out" && continue
+      fi
+      failed=1
+      [ -z "${MT_FAILED:-}" ] || echo "$route" >>"$MT_FAILED"
+    done
+    echo "pictures: $PWD/$SHOTS"
+    return $failed
+  fi
+  local logs=target/walks pids=() i place starting quietly
+  rm -rf "$logs"; mkdir -p "$logs"
+  # Killed halfway, it takes its walks along: left alone they would go on and hold off whoever measures.
+  trap 'trap - TERM INT HUP; fell "${pids[@]}"; exit 143' TERM INT HUP
   for route in "$@"; do
-    out="$SHOTS/$(basename "$route" .json)"
-    echo "== $route"
-    room 3500
-    walk_one "$route" "$out" && continue
-    # Now and then the driver refuses the game a graphics device before it has begun (Xid 32
-    # in the kernel's log). That says nothing about the walk. Once more, for that alone.
-    if grep -q 'RequestDeviceError.*Device(Lost)' target/walk.log; then
-      echo "NOTE  the graphics driver gave no device at the start; walking $route once more"
-      sleep 5
-      walk_one "$route" "$out" && continue
-    # Or the driver falls over while the game closes, a shader still being built on another
-    # thread. Only when every leg had passed and the result was out; and once.
-    elif grep -qE '^[0-9]+ legs, 0 failed' target/walk.log && grep -q 'Segmentation fault' target/walk.log; then
-      echo "NOTE  $route passed, then the game crashed while closing; walking it once more"
-      sleep 5
-      walk_one "$route" "$out" && continue
-    fi
-    failed=1
-    [ -z "${MT_FAILED:-}" ] || echo "$route" >>"$MT_FAILED"
+    # Each takes 2 GB. Two at once for one agent, three for all of us together.
+    while [ "$(jobs -rp | wc -l)" -ge "${WALKS:-2}" ]; do sleep 1; done
+    # One sets out at a time, whoever's it is, and the next looks at the memory only
+    # when this one has taken its own; or all would count on the same free memory.
+    exec {starting}>"$WALKING.start"; flock "$starting"
+    walk_place
+    # Who measures stops all spare work, and work that stands still keeps its memory: once a
+    # measurement waited for memory that stopped walks held. So it waits for walks to end, and
+    # none sets out while somebody wants to measure. Memory comes first, and is looked at again
+    # with the lock in hand: nobody is kept from measuring by a walk that waits for memory.
+    while :; do
+      ROOM_TRIES=${ROOM_TRIES:-181} room 3500 || { echo "FAIL  no memory to walk $route"; pids+=(none); exec {place}>&- {starting}>&-; continue 2; }
+      flock -s "$MEASURING.wanted" true
+      exec {quietly}>"$MEASURING"; flock -s "$quietly"
+      if ROOM_TRIES=1 room 3500 >/dev/null; then break; fi
+      exec {quietly}>&-
+    done
+    out="$logs/$(basename "$route" .json).log"
+    walk_blind "$route" "$out" {starting}>&- & pids+=($!)   # it keeps its place, and the quiet, until it ends
+    exec {place}>&- {quietly}>&-
+    until grep -q 'the walk begins' "$out" 2>/dev/null || ! kill -0 "${pids[-1]}" 2>/dev/null; do sleep 0.5; done
+    exec {starting}>&-
   done
-  echo "pictures: $PWD/$SHOTS"
+  i=0
+  for route in "$@"; do
+    out="$logs/$(basename "$route" .json).log"
+    if [ "${pids[$i]}" != none ] && wait "${pids[$i]}" && grep -q ' legs, 0 failed$' "$out"; then
+      echo "== $route"; cat "$out"
+    else
+      echo "== $route"; cat "$out" 2>/dev/null || true
+      echo "FAIL  $route. To see it: scripts/mt walk --drawn $route"
+      failed=1
+      [ -z "${MT_FAILED:-}" ] || echo "$route" >>"$MT_FAILED"
+    fi
+    i=$((i + 1))
+  done
+  trap - TERM INT HUP
+  if [ "$failed" = 0 ] && [ -n "$key" ] && tidy_here && [ "$(vouched)" = "$key" ]; then
+    mkdir -p "$QUICK"; date '+%F %T' >"$QUICK/$key-walks"
+  fi
   return $failed
 }
+tidy_here() { [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ]; }
 
 # The browser build took 9 of kora's 15 GB (now 5). Two at once, or one beside Blender,
 # ran out twice, and took every agent in that terminal with it. So they take
@@ -267,12 +351,12 @@ short_ones() {
 # A browser or a browser build needs up to 5 GB. Without it the kernel kills one of them,
 # and it looks like a fault of the game. Wait ten minutes for it, then say so.
 room() {
-  local need=${1:-5000} have i
-  for i in $(seq 61); do
+  local need=${1:-5000} have i tries=${ROOM_TRIES:-61}
+  for i in $(seq "$tries"); do
     have=$(awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)
     [ "$have" -lt "$need" ] || return 0
     [ "$i" != 1 ] || echo "waiting for memory: $have MB free, $need needed"
-    [ "$i" = 61 ] || sleep "${ROOM_WAIT:-10}"
+    [ "$i" = "$tries" ] || sleep "${ROOM_WAIT:-10}"
   done
   echo "FAIL  not enough memory: $have MB free, $need needed. Nothing is wrong with the work; the most is used by:"
   ps -eo rss,args --sort=-rss | awk 'NR > 1 && NR < 6 {printf "      %d MB  %s\n", $1 / 1024, substr($0, index($0, $2), 80)}'
@@ -323,7 +407,10 @@ t_spare() {
   done
 }
 hush() {
+  exec 7>"$MEASURING.wanted"; flock 7
   exec 8>"$MEASURING"; flock 8
+  exec 7>&-
+  room # before all else stands still: what stands still gives no memory back
   # Should this be killed before it can say go on, a timer says it.
   systemctl --user stop mt-go-on.timer 2>/dev/null || true
   systemd-run --user --quiet --collect --unit=mt-go-on --on-active=15m systemctl --user thaw "$SPARE" 2>/dev/null || true
@@ -487,6 +574,11 @@ put_there() {
 # Which part of a check is running, for `batch` to repeat should it fail.
 part() { [ -z "${MT_PART:-}" ] || echo "$1" >"$MT_PART"; }
 
+# A commit whose walks all passed in its own folder need not walk again in its turn.
+walks_once() {
+  if [ -z "${MT_ROUTES:-}" ] && [ -f "$QUICK/$1-walks" ]; then echo "these very files have walked every route already, $(cat "$QUICK/$1-walks")"; else t_walk; fi
+}
+
 t_check-here() {
   local key; key=$(vouched)
   local to="$RESULTS/$key" kind=full
@@ -502,7 +594,7 @@ t_check-here() {
       # `batch` goes on after a part that failed and passed when repeated.
       if [ -n "$after" ]; then [ "$p" != "$after" ] || after=""; continue; fi
       part "$p"
-      case "$p" in webtest) ( t_webtest ) ;; tour) ( t_tour ) ;; *) "t_$p" ;; esac
+      case "$p" in webtest) ( t_webtest ) ;; tour) ( t_tour ) ;; walk) walks_once "$key" ;; *) "t_$p" ;; esac
     done
     part ""
   fi
@@ -533,7 +625,7 @@ t_check-here() {
 
 # Before a branch may join a batch: does it build, and do the unit tests pass? In the
 # agent's own folder, with no turn to wait for. `quick walks` adds the walks it can have changed;
-# they still wait for a turn, and the batch walks everything anyway and finds who is at fault.
+# nothing is drawn, so they need no turn either. The batch walks everything anyway and finds who is at fault.
 QUICK=$WORK/.quick
 t_quick() {
   [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "commit your work first"; exit 1; }
@@ -556,7 +648,7 @@ t_quick() {
   if [ ${#routes[@]} -gt 0 ]; then
     mapfile -t routes < <(printf '%s\n' "${routes[@]}" | sort -u)
     echo "walks: ${routes[*]}"
-    MT_HERE=$PWD t_turn "$TOOLS/scripts/mt" walk "${routes[@]}"
+    if [ -n "$all" ]; then t_walk; else t_walk "${routes[@]}"; fi   # all of them: written down, for the check
   elif [ "${1:-}" = walks ]; then echo "nothing here can change a walk"; fi
   [ "$(vouched)" = "$key" ] && [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "FAIL  the folder changed meanwhile: once more"; exit 1; }
   mkdir -p "$QUICK"; date '+%F %T' >"$QUICK/$key"
