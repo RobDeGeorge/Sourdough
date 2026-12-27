@@ -195,7 +195,7 @@ fn hear(
                 dials.1.set_if_neq(if *aboard && !*inside { Visibility::Inherited } else { Visibility::Hidden });
             }
             // Named one by one, so that a new message cannot be forgotten: the files beside
-            // this one hear these. Nobody hears `Sound` and `Air` yet.
+            // this one hear these. `Sound` and `Air` are for `ui/sound.rs`.
             ToUi::Ready { .. } | ToUi::Failed { .. } | ToUi::Facing { .. } | ToUi::Hud { .. } | ToUi::Interact { .. } | ToUi::Sound { .. } | ToUi::Air { .. } | ToUi::Clock { .. } | ToUi::Bookmark { .. } | ToUi::Things { .. } | ToUi::Answer { .. } => {}
         }
     }

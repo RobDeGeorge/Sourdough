@@ -43,6 +43,8 @@ bevy = { version = "0.20.1", default-features = false, features = [
 ] }
 # Pictures that go with a note, as JPEG.
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
+# Sound. Our own copy: vendor/web-audio-api/MINDTIDE.md says what is different.
+web-audio-api = { version = "=1.8.0", path = "vendor/web-audio-api" }
 
 # Browser: WebGL2. (WebGPU needs https, which the LAN address does not have.)
 [target.'cfg(target_arch = "wasm32")'.dependencies]

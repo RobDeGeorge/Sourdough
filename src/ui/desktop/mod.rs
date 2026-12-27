@@ -8,6 +8,8 @@ mod curtain;
 mod here;
 mod hud;
 mod keep;
+#[cfg(not(feature = "autotest"))]
+mod loud;
 mod look;
 mod menu;
 mod net;
@@ -81,6 +83,8 @@ impl Plugin for DesktopUiPlugin {
             // By itself and first of all, so that no panel can stand in the way of leaving.
             .add_systems(PreUpdate, way_out.after(InputSystems))
             .add_systems(Update, (hear_game, press_keys, open_soon, show, hold_mouse, window_size).chain());
+        #[cfg(not(feature = "autotest"))]
+        app.add_plugins(loud::LoudPlugin);
     }
 }
 

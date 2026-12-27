@@ -32,6 +32,8 @@ pub struct Talk {
     /// Waits for its picture.
     waiting: Option<String>,
     tuned: Value,
+    /// How many times the usual each sound is, as `scripts/talk tune sound.sea=0.6` has it.
+    pub sounds: Value,
 }
 
 /// The terminal shows bold and code; here they are only stars and ticks.
@@ -121,6 +123,9 @@ fn hear(
                 }
                 if let Some(rev) = news["rev"].as_str().filter(|rev| *rev != talk.rev) {
                     talk.rev = rev.into();
+                    if talk.sounds != news["settings"]["sounds"] {
+                        talk.sounds = news["settings"]["sounds"].clone();
+                    }
                     let now = tuned(&news["settings"]);
                     // Nothing was ever changed, and nothing is: nothing to say.
                     if now != talk.tuned && !(talk.tuned.is_null() && now == tuned(&Value::Null)) {

@@ -270,7 +270,7 @@ the world looks wrong: look at `target/shots/`.
 | `web/notes.js` | leaving a note (N), the notes and the board as pages of the menu |
 | `src/world/contact.rs` | shade where loose things touch the ground |
 | `src/world/stones.rs`, `footprints.rs` | things the player does to the place |
-| `src/world/hearing.rs` | what can be heard here; `web/sound.js` makes the sounds |
+| `src/world/hearing.rs` | what can be heard here; `web/sound.js` makes the sounds, and outside the browser `src/ui/synth.rs`, the same ones with the same numbers: change both. `src/ui/sound.rs` runs it on a thread of its own |
 | `src/world/people.rs`, `birds.rs` | people breathing, blinking, looking at you; gulls |
 | `src/world/airspace.rs` | how far every place in the air is from the nearest thing, from all that is drawn; the gulls steer by it |
 | `src/world/hanging.rs` | lanterns that swing in the wind |
@@ -311,6 +311,7 @@ the world looks wrong: look at `target/shots/`.
 - When frames run late the page draws less sharply, or leaves out shadows (`Ease` in `src/state.rs`). `?sharp=0.6` and `?ease=2` set them by hand.
 - Export rounds the numbers in `scene.glb` (`blender/lib/slim.py`), and `scripts/mt` puts a `.gz` beside big files for the server to send.
 - The page asks again for files the server fails to send: `window.fetch` in `web/index.html`.
+- A sound changed in `web/sound.js` or `src/ui/synth.rs`? `scripts/look/sounds/` writes both to files, without a sound card, and lays them side by side: how loud, how high, left and right.
 - Sounds were shaped by comparing pictures of them with real recordings. Nobody has judged them by ear yet.
 - 24 lamps to an area: `MAX_LAMPS` in `air.rs`.
 - x runs north, z runs east, y is height: the sun comes up at +z and the sea is at -z. A view in `tests/views/` can say `"stand": [x, z]` to be put on the ground there.
