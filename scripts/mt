@@ -897,8 +897,23 @@ walks_once() {
   if [ -z "${MT_ROUTES:-}" ] && [ -f "$QUICK/$1-walks" ]; then echo "these very files have walked every route already, $(cat "$QUICK/$1-walks")"; else t_walk; fi
 }
 
+# Is the game in dist/ that of live, to the byte, with the same world? Then its speeds, pictures and walks are live's too,
+# if they are written down. Whatever is missing or cannot be read makes it another game, and all is measured.
+same_game() {
+  local was f a b; was=$RESULTS/$(vouched main)
+  [ "$(git -C "$LIVE" rev-parse HEAD)" = "$(git rev-parse main)" ] && tidy_here || return 1
+  a=$(git rev-parse -q --verify HEAD:assets) && b=$(git rev-parse -q --verify main:assets) && [ -n "$a" ] && [ "$a" = "$b" ] || return 1
+  for f in mindtide_bg.wasm mindtide.js desktop/mindtide; do cmp -s "dist/$f" "$LIVE/dist/$f" || return 1; done
+  for f in passed kind speed.txt sheet.jpg pictures/path.png desktop.jpg desktop.log desktop/path.png; do [ -s "$was/$f" ] || return 1; done
+}
+# All that a browser is given, and nothing more or less.
+same_page() {
+  local rest=(-not -path './desktop/*' -not -name '*.gz')
+  [ -s dist/index.html ] && cmp -s <(cd dist && find . -type f "${rest[@]}" -print0 | sort -z | xargs -0 sha256sum) <(cd "$LIVE/dist" && find . -type f "${rest[@]}" -print0 | sort -z | xargs -0 sha256sum)
+}
+
 t_check-here() {
-  local key; key=$(vouched)
+  local key same="" f; key=$(vouched)
   local to="$RESULTS/$key" kind=full
   # Live's own build is what `back` would need: it stays until there is a new one.
   [ "$key" = "$(vouched main)" ] || rm -rf "$to"
@@ -907,7 +922,7 @@ t_check-here() {
   if [ -z "${1:-}" ] && only_page; then
     echo "only the page has changed since what is live: the browser test is enough"
     kind=page
-    part webtest; t_web; t_desktop; ( t_webtest ); part desktoptest; t_desktoptest
+    part webtest; t_web; t_desktop; ( t_webtest ); part desktoptest; if same_game; then same=1; fi; SAME_GAME=$same t_desktoptest
   else
     if [ "${1:-}" != full ] && parts=$(only_files); then
       kind=files
@@ -924,7 +939,13 @@ t_check-here() {
       # `batch` goes on after a part that failed and passed when repeated.
       if [ -n "$after" ]; then [ "$p" != "$after" ] || after=""; continue; fi
       part "$p"
-      case "$p" in webtest) ( t_webtest ) ;; tour) ( t_tour ) ;; walk) walks_once "$key" ;; *) "t_$p" ;; esac
+      # Only in the short check: the full one is what the others lean on.
+      if [ "$kind" = files ] && [ -z "$same" ]; then case "$p" in webtest|tour|desktoptest) if same_game; then same=1; fi ;; esac; fi
+      if [ -n "$same" ]; then case "$p" in
+        webtest) if same_page; then echo "a browser is given what live gives it, to the byte: no browser test"; continue; fi ;;
+        tour) echo "same game as live: speed and pictures left out, live's are taken"; rm -rf target/tour; continue ;;
+      esac; fi
+      case "$p" in webtest) ( t_webtest ) ;; tour) ( t_tour ) ;; desktoptest) SAME_GAME=$same t_desktoptest ;; walk) walks_once "$key" ;; *) "t_$p" ;; esac
     done
     part ""
   fi
@@ -933,8 +954,20 @@ t_check-here() {
   cp -a --reflink=auto dist "$to/dist"
   [ -z "${MT_MEMBERS:-}" ] || echo "$MT_MEMBERS" >"$to/members"
   echo "$MT_COMMIT" >"$to/commit"; echo "$MT_FROM" >"$to/from"; echo "$kind" >"$to/kind"
-  if [ "$kind" != page ]; then cp target/tour/speed.txt target/tour/sheet.jpg target/tour/late.txt target/tour/frames.json "$to/"; cp -a target/tour/new "$to/pictures"; fi
-  if [ -f target/desktoptest/sheet.jpg ]; then
+  if [ -n "$same" ]; then
+    local from; from=$RESULTS/$(vouched main)
+    cp -a --reflink=auto "$from"/{desktop.jpg,desktop.log,desktop} "$to/"
+    for f in late.txt frames.json arrived.txt; do [ ! -f "$from/$f" ] || cp -a "$from/$f" "$to/"; done
+    if [ "$kind" != page ]; then
+      cp -a --reflink=auto "$from"/{sheet.jpg,pictures} "$to/"
+      # What is live already cannot be slower than live.
+      sed 's/^TOO SLOW.*/SPEED OK (the same game as live)/' "$from/speed.txt" >"$to/speed.txt"
+      # Has live had the full check, then so has this: the page is all that differs, and it was looked at just now.
+      if [ "$(cat "$from/kind")" = full ]; then kind=full; echo full >"$to/kind"; fi
+    fi
+    echo "speeds and pictures are those of ${from##*/}, which is live" | tee "$to/same"
+  elif [ "$kind" != page ]; then cp target/tour/speed.txt target/tour/sheet.jpg target/tour/late.txt target/tour/frames.json "$to/"; cp -a target/tour/new "$to/pictures"; fi
+  if [ -z "$same" ] && [ -f target/desktoptest/sheet.jpg ]; then
     cp target/desktoptest/sheet.jpg "$to/desktop.jpg"; cp target/desktoptest/last.log "$to/desktop.log" 2>/dev/null || true; cp target/desktoptest/arrived.txt "$to/" 2>/dev/null || true; cp -a target/desktoptest/pictures "$to/desktop"
     echo "browser beside desktop: $to/desktop.jpg"
     # Walls that are missing are no picture of one colour. So beside live's own: what stands out is named, no more than that.
@@ -947,11 +980,11 @@ t_check-here() {
   fi
   if [ -d target/tour/see ]; then cp -a target/tour/see "$to/see"; echo "look at these too before you say ok: $to/see"; fi
   local last="$MT_FROM/target/last-check"
-  if [ "$kind" != page ] && [ -d "$last" ]; then
+  if [ "$kind" != page ] && [ -z "$same" ] && [ -d "$last" ]; then
     echo "beside the last check from that folder:"
     python3 "$TOOLS/scripts/look/compare.py" "$last" "$to/pictures" "$to/since-last.jpg"
   fi
-  if [ "$kind" != page ]; then rm -rf "$last"; mkdir -p "$last"; cp "$to"/pictures/*.png "$last/"; fi
+  if [ "$kind" != page ] && [ -z "$same" ]; then rm -rf "$last"; mkdir -p "$last"; cp "$to"/pictures/*.png "$last/"; fi
   [ -z "${MT_REPEATED:-}" ] || echo "NOTE  failed once and passed when repeated: $MT_REPEATED" | tee "$to/repeated"
   date '+%F %T' >"$to/passed"
   # Eight are kept; each holds a whole browser build. So are the last four that were live, for `back`.

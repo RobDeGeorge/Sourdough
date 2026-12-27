@@ -19,7 +19,11 @@ log="$home/.local/share/mindtide/last.log"
 # Then round twice: on the first the card's driver still makes its programs, so only the second is measured and pictured.
 # In between it walks from the dock to the kitchen and back, once right after the start and once at the very end: 23 s each.
 walk=""; ! grep -q 'HITCH ' "$from/dist/desktop/mindtide" || walk=$HERE/../look/walk.json # an older program cannot
-python3 - "$spots" "$out/twice.json" $walk <<'P'
+if [ -n "${SAME_GAME:-}" ]; then
+  # Live's own program: that it is fetched, installed, starts and draws one picture is enough.
+  python3 -c 'import json,sys; json.dump(json.load(open(sys.argv[1]))[:1], open(sys.argv[2], "w"))' "$spots" "$out/one.json"
+  spots=$out/one.json; cp "$spots" "$out/twice.json"
+else python3 - "$spots" "$out/twice.json" $walk <<'P'
 import json, sys
 s = json.load(open(sys.argv[1]))
 walk = json.load(open(sys.argv[3])) if len(sys.argv) > 3 else []
@@ -27,6 +31,7 @@ first = [{**s[0], "name": "first-" + s[0]["name"]}] + s[1:]
 start = [{**s[0], "name": f"start-{i:02}"} for i in range(1, 9)]
 json.dump(start + [{**w, "name": "cold"} for w in walk] + first + s + [{**w, "name": "warm"} for w in walk], open(sys.argv[2], "w"))
 P
+fi
 rc=0 began=$(date +%s.%N)
 "${clean[@]}" MINDTIDE_OFFSCREEN=1 MINDTIDE_SPOTS="$out/twice.json" MINDTIDE_SHOTS="$out/pictures" RUST_LOG=warn NO_COLOR=1 \
   timeout "${DESKTOP_WAIT:-240}" python3 "$home/.local/share/mindtide/launcher.py" link mindtide://start || rc=$?
@@ -38,14 +43,16 @@ grep -h '^SPOT' "$out/last.log" | grep -vE '^SPOT (average|start-)' | awk '{line
 if [ $rc != 0 ] || ! grep -q '^SPOT average' "$log"; then echo "FAIL  the desktop version did not go round ($rc):"; tail -15 "$log"; exit 1; fi
 if grep -iE 'failed to process|failed to (create|compile|link)|pipeline.*(error|invalid)|validation error|panicked at' "$log" | cut -c1-400; then
   echo "FAIL  the desktop version could not draw everything"; exit 1; fi
-mkdir -p "$out/start"; mv "$out"/pictures/{start,first}-*.png "$out/start/" || true # what is missing is counted below
+[ -n "${SAME_GAME:-}" ] || { mkdir -p "$out/start"; mv "$out"/pictures/{start,first}-*.png "$out/start/" || true; } # what is missing is counted below
 n=$(ls "$out"/pictures/*.png | wc -l)
 [ "$n" = "$(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))))' "$spots")" ] || { echo "FAIL  only $n pictures"; exit 1; }
 # Beside the browser's pictures of the same spots, if there are any: the two should look alike.
 python3 "$HERE/../look/compare.py" "${BESIDE:-$out/pictures}" "$out/pictures" "$out/sheet.jpg"
-# Told and never a failure: what is late, and how long until all of the world is there; beside what live's own check wrote down.
-at=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))[0]["name"])' "$spots")
-python3 "$HERE/../look/late.py" --desktop "$out/last.log" ${LIVE_CHECK:+"$LIVE_CHECK/desktop.log"} || echo "NOTE  late.py broke off"
-python3 "$HERE/../look/arrived.py" "$out/start" "$out/start/first-$at.png" "$out/pictures/$at.png" "$began" "${LIVE_CHECK:+$LIVE_CHECK/arrived.txt}" "$out/arrived.txt" || echo "NOTE  arrived.py broke off"
+if [ -z "${SAME_GAME:-}" ]; then
+  # Told and never a failure: what is late, and how long until all of the world is there; beside what live's own check wrote down.
+  at=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))[0]["name"])' "$spots")
+  python3 "$HERE/../look/late.py" --desktop "$out/last.log" ${LIVE_CHECK:+"$LIVE_CHECK/desktop.log"} || echo "NOTE  late.py broke off"
+  python3 "$HERE/../look/arrived.py" "$out/start" "$out/start/first-$at.png" "$out/pictures/$at.png" "$began" "${LIVE_CHECK:+$LIVE_CHECK/arrived.txt}" "$out/arrived.txt" || echo "NOTE  arrived.py broke off"
+fi
 "${clean[@]}" python3 "$home/.local/share/mindtide/launcher.py" remove 2>&1 | sed 's/^/  /'
 echo "the desktop version is good"
