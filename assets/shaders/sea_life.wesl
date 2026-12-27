@@ -2,7 +2,7 @@
 // and what they look like. Used by painted.wesl for surface kinds 16 (plants
 // that live in the water, drawn after it) and 17 (everything that lies still).
 import bevy_pbr::render::mesh_view_bindings::globals;
-import super::air::{air, hash2, noise2, walls2};
+import super::air::{air, eye_under, hash2, noise2, walls2};
 
 // The same sums as `swell` and `swash` in ocean.wesl.
 fn swell(p: vec2<f32>, t: f32) -> f32 {
@@ -247,7 +247,12 @@ fn thing(p: vec3<f32>, color: vec4<f32>, uv: vec2<f32>, wet_to: f32, eye: vec3<f
     if under > 0.0 {
         // No sky to mirror down there.
         out.shine *= 1.0 - smoothstep(0.0, 0.015, under);
-        if plant {
+        if plant && eye_under(p) > 0.0 {
+            // Seen from in the water a weed is solid and dark; the light comes through its edges.
+            let thin = smoothstep(0.35, 1.0, abs(across));
+            out.color *= mix(0.34, 0.74, thin);
+            out.through *= 0.15 + 0.50 * thin;
+        } else if plant {
             // Drawn over a sea that is there already: let through as much of
             // that as lies between this and the eye, and the sky on top of it.
             let v = clamp((eye.y - p.y) / max(from_eye, 0.001), 0.0, 1.0);
