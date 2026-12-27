@@ -105,6 +105,11 @@ fn go(keys: Res<ButtonInput<KeyCode>>, panel: Res<Panel>, here: Res<Here>, line:
     exit.write(AppExit::Error(FETCH_THE_NEW_ONE));
 }
 
+/// The spot written down in `text`, if it belongs to this place and was not long ago.
+fn kept(text: &str, area: &str, held: Option<&Held>, now: u64) -> Option<Back> {
+    serde_json::from_str::<Back>(text).ok().filter(|b| Held::is_here(held, area, &b.area, b.pos) && now.saturating_sub(b.when) < 600)
+}
+
 /// To the same spot as before the restart, unless that was long ago.
 fn come_back(mut events: MessageReader<ToUi>, current: Option<Res<CurrentArea>>, mut game: MessageWriter<ToGame>) {
     for event in events.read() {
@@ -114,8 +119,7 @@ fn come_back(mut events: MessageReader<ToUi>, current: Option<Res<CurrentArea>>,
         _ = std::fs::remove_file(path);
         // The new version may open on another place, in which the old one lies.
         let held = current.as_ref().and_then(|c| c.def.held());
-        let back = serde_json::from_str::<Back>(&text).ok().filter(|b| Held::is_here(held.as_ref(), area, &b.area, b.pos) && now().saturating_sub(b.when) < 600);
-        if let Some(Back { pos, target, walk, .. }) = back {
+        if let Some(Back { pos, target, walk, .. }) = kept(&text, area, held.as_ref(), now()) {
             game.write(ToGame::Teleport { pos, target, walk });
         }
     }
@@ -125,6 +129,22 @@ fn come_back(mut events: MessageReader<ToUi>, current: Option<Res<CurrentArea>>,
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn who_restarts_in_the_cove_comes_back_to_the_same_spot_on_the_island() {
+        let text = |area: &str, x: f32| serde_json::to_string(&Back { when: 1000, area: area.into(), pos: [x, 8.0, 17.5], target: [18.0, 9.0, 29.0], walk: true }).unwrap();
+        let cove = Held::new("cove", 60.0);
+        let on_the_island = |text: &str, now| kept(text, "island", Some(&cove), now);
+        assert_eq!(on_the_island(&text("cove", 10.5), 1020).unwrap().pos, [10.5, 8.0, 17.5]);
+        assert!(on_the_island(&text("cove", 90.0), 1020).is_none(), "the cove had other land out there");
+        assert!(on_the_island(&text("island", 90.0), 1020).is_some());
+        assert!(on_the_island(&text("workshop", 1.0), 1020).is_none());
+        assert!(on_the_island(&text("cove", 10.5), 1601).is_none(), "long ago");
+        // And the other way, when the switch is off again.
+        assert!(kept(&text("cove", 10.5), "cove", None, 1020).is_some());
+        assert!(kept(&text("island", 90.0), "cove", None, 1020).is_none());
+        assert!(kept("not a spot", "cove", None, 1020).is_none());
+    }
 
     #[test]
     fn only_another_version_is_offered() {
