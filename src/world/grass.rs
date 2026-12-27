@@ -302,10 +302,14 @@ pub fn packed(mesh: Mesh, colors: AttributeQuantization) -> Mesh {
         quantize_attributes: vec![(Mesh::ATTRIBUTE_COLOR.id, colors)].into(),
         // Not the positions: Bevy 0.20 forgets how to unpack those of a mesh
         // that only the graphics card keeps, and draws nothing.
-        compress_attributes: MeshAttributeCompressionFlags::COMPRESS_NORMAL | MeshAttributeCompressionFlags::COMPRESS_UV0,
+        // Nor the uv, which are only written shorter: to unpack them each mesh needs a
+        // buffer to itself, and that is dear every picture (`tables.rs`).
+        compress_attributes: MeshAttributeCompressionFlags::COMPRESS_NORMAL,
     };
-    // Grass has no uv, and says so; the rest is packed all the same.
-    mesh.compressed_mesh(&small).unwrap_or_else(|(mesh, _)| mesh)
+    let mut mesh = mesh.compressed_mesh(&small).unwrap_or_else(|(mesh, _)| mesh);
+    // Grass has none, and says so.
+    let _ = mesh.quantize_float32_attribute(Mesh::ATTRIBUTE_UV_0, AttributeQuantization::Float16);
+    mesh
 }
 
 /// Nothing falls where nothing grew.

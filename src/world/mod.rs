@@ -36,6 +36,7 @@ mod sky;
 mod smoke;
 mod stones;
 mod surf;
+mod tables;
 pub mod tide;
 pub mod tune;
 mod water;
@@ -82,6 +83,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(sky::SkyPlugin);
         app.add_plugins(smoke::SmokePlugin);
         app.add_plugins(stones::StonesPlugin);
+        app.add_plugins(tables::TablesPlugin);
         app.add_plugins(tide::TidePlugin);
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
