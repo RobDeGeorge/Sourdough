@@ -45,6 +45,8 @@ pub mod tune;
 mod water;
 mod wind;
 
+pub use collision::physics;
+
 use bevy::prelude::*;
 
 pub struct WorldPlugin;
