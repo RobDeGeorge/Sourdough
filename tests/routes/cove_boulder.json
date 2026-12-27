@@ -2,17 +2,25 @@
  "area": "twinmoon_cove",
  "legs": [
   {
-   "name": "into the great boulder from inland",
+   "name": "up on to the great boulder from inland, where the sand is high",
    "from": [
-    -10.0,
+    -10.35,
     1.2,
-    1.5
+    -1.6
    ],
    "to": [
-    -10.0,
+    -10.25,
     -5.0
    ],
-   "expect": "blocked"
+   "expect": "reach"
+  },
+  {
+   "name": "and down again",
+   "to": [
+    -10.35,
+    -1.6
+   ],
+   "expect": "reach"
   },
   {
    "name": "into the great boulder along the beach",
