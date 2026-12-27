@@ -11,14 +11,20 @@ SCRIPTS = os.path.dirname(HERE)
 WORK = "/home/kora/mindtide-work"
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"]
 HOT = {"zion": 0, "rhea": 85}
-LEAST_GB = {"zion": 15, "rhea": 8}
+LEAST_GB = {"zion": 15, "rhea": 20}
 SIDE_BY_SIDE = 2  # so many games of ours at once on zion, and one build beside them
 BUSY = 75  # what we end with when it is not our turn: build on kora instead, or wait
 
 
+class Stopped(SystemExit):
+    def __init__(self, why, code):
+        super().__init__(code)
+        self.why = why
+
+
 def stop(why, code=1):
     print(why, file=sys.stderr)
-    sys.exit(code)
+    raise Stopped(why, code)
 
 
 def ssh(host, command, **more):
@@ -43,8 +49,18 @@ def toggle(host):
     return said.returncode == 0
 
 
-def ready(host, beside=False):
-    """Before anything is sent there: is it us, is it free, is there room?"""
+def ready(host, beside=False, tell=False):
+    """Before anything is sent there: is it us, is it free, is there room? If not it ends, or with `tell` says why.
+    That we are somebody else there always ends it."""
+    try:
+        ready_or_stop(host, beside)
+    except Stopped as no:
+        if not tell or no.code == 77:
+            raise
+        return no.why
+
+
+def ready_or_stop(host, beside):
     ours(host)
     sync(host, [os.path.join(HERE, "guard.sh")], ".guard/")
     if not toggle(host):
@@ -97,6 +113,17 @@ def together(host):
         print(f"waiting: an older scripts/{host} is at work", flush=True)
     fcntl.flock(lock, fcntl.LOCK_SH)
     return lock
+
+
+def taken(name):
+    lock = grab(name)
+    if lock:
+        lock.close()
+    return not lock
+
+
+def full(host, what, many=1):
+    return all(taken(f".{host}-{what}-{n}.lock") for n in range(many))
 
 
 @contextlib.contextmanager

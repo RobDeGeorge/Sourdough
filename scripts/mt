@@ -1026,7 +1026,7 @@ from_elsewhere() { # its folder
   if ldd "$mine/mindtide" 2>&1 | grep -E 'not found'; then echo "it cannot run here"; return 1; fi
   tested=$(sed -n "s/^tests \([1-9][0-9]*\) passed, of $all\$/\1/p" "$mine/what.txt")
 }
-# For a check: the unit tests and the walking program from zion, so that kora need not build them. Sets `tested` and
+# For a check: the unit tests and the walking program from zion or rhea, so that kora need not build them. Sets `tested` and
 # MT_PROGRAM. Whatever goes wrong there (off, BUSY, a failed test, other sources) says so, and kora does it itself.
 # The players' program is never taken from there.
 from_zion() {
@@ -1036,10 +1036,10 @@ from_zion() {
   mkdir -p target/zion; find target/zion -mindepth 1 -maxdepth 1 ! -name "$name" -exec rm -rf {} +
   if timeout -k 30 "${ZION_WAIT:-900}" "$TOOLS/scripts/zion" build >target/zion.log 2>&1 && from_elsewhere "$PWD/target/zion/$name"; then
     MT_PROGRAM=$PWD/target/elsewhere/mindtide
-    echo "built on zion: the program that walks$([ -z "$tested" ] || echo ", and $tested unit tests passed there")"
-  else tested=""; echo "NOTE  nothing from zion this time, so kora builds: $(tail -1 target/zion.log)"; fi
+    echo "built $(sed -n "/^on /p" target/elsewhere/what.txt): the program that walks$([ -z "$tested" ] || echo ", and $tested unit tests passed there")"
+  else tested=""; echo "NOTE  nothing from zion or rhea this time, so kora builds: $(tail -1 target/zion.log)"; fi
 }
-test_once() { if [ -n "$tested" ]; then echo "unit tests: $tested passed on zion"; else t_test; fi; }
+test_once() { if [ -n "$tested" ]; then echo "unit tests: $tested passed on $(sed -n "s/^on //p" target/elsewhere/what.txt)"; else t_test; fi; }
 t_quick() {
   local walks="" dist="" tested=""
   while [ $# -gt 0 ]; do case "$1" in walks) walks=1 ;; --dist) dist=${2:?scripts/mt quick [walks] --dist <folder>}; shift ;; *) echo "scripts/mt quick [walks] [--dist <folder>]"; exit 1 ;; esac; shift; done
