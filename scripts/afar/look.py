@@ -60,7 +60,7 @@ scene.collection.objects.link(eye)
 scene.camera = eye
 for name, turn, lift in (("1-front", -78, 14), ("2-side", 160, 22), ("3-behind", 48, 30)):
     a, b = math.radians(turn), math.radians(lift)
-    eye.location = middle + Vector((math.cos(a) * math.cos(b), math.sin(a) * math.cos(b), math.sin(b))) * reach * 4.4
+    eye.location = middle + Vector((math.cos(a) * math.cos(b), math.sin(a) * math.cos(b), math.sin(b))) * reach * 5.4
     eye.rotation_euler = (middle - eye.location).to_track_quat("-Z", "Y").to_euler()
     scene.render.filepath = str(out.resolve() / f"{name}.png")
     bpy.ops.render.render(write_still=True)

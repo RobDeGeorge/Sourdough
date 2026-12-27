@@ -70,7 +70,7 @@ def main():
         if line.startswith("STEP "):
             told["step"] = line[5:160]
             tell(step=told["step"], state="working")
-        if not line.startswith(("Fra:", "Saved:", "Time:", " Time")):
+        if line.strip() and not re.search(r"^Fra:|Time:|ALSOFT|DeprecationWarning|use_nodes = |libbf_intern_|INFO: |^Blender |Read blend", line):
             print(line, flush=True)
 
     lock = afar.alone("rhea")
