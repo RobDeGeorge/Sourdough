@@ -63,17 +63,38 @@ impl ByHand {
 #[derive(Resource, Default)]
 struct Meant(bool);
 
+/// What else is within reach and goes by E, as it was last said: a boat, a seat, a door, the ship.
+/// A lantern in the hand is always there, so it lets all of them go first.
+#[derive(Resource, Default)]
+struct Others([bool; 4]);
+
+fn listen(mut said: MessageReader<ToUi>, mut others: ResMut<Others>) {
+    for word in said.read() {
+        match word {
+            ToUi::Boat { state } => others.0[0] = state.is_some(),
+            ToUi::Seat { state } => others.0[1] = state.is_some(),
+            ToUi::Door { state } => others.0[2] = state.is_some(),
+            // Beside her there is only a word about where the ladder is.
+            ToUi::Ship { state } => others.0[3] = state.is_some_and(|s| s != "beside"),
+            ToUi::Arriving { .. } => *others = default(),
+            _ => {}
+        }
+    }
+}
+
 pub struct LampsPlugin;
 
 impl Plugin for LampsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ByHand>()
             .init_resource::<Meant>()
+            .init_resource::<Others>()
             .add_systems(PreUpdate, burn.after(super::day::Hours).run_if(resource_exists::<Now>.and_then(resource_exists::<CurrentArea>)))
             .add_systems(
                 Update,
                 (
                     remember,
+                    listen.before(reach),
                     // Before a seat or a door can take the key: whoever looks straight at a lamp means the lamp.
                     reach.before(Choosing).run_if(in_state(AppState::Playing)),
                     // A seat has the last word on what is claimed, so say it again after that.
@@ -132,7 +153,7 @@ enum Target {
 fn reach(
     area: Res<CurrentArea>,
     now: Option<Res<Now>>,
-    hands: Res<Hands>,
+    (hands, others): (Res<Hands>, Res<Others>),
     mode: Single<&MoveMode>,
     eye: Single<&Transform, With<PlayerCamera>>,
     people: Query<&GlobalTransform, With<Somebody>>,
@@ -153,7 +174,7 @@ fn reach(
         let still = fixed(&area).filter_map(|(i, l)| Some((near(l.pos.into())?, Target::Fixed(i))));
         let others = carried.iter().filter_map(|(e, lamp, at)| {
             // In the hand it need not be looked at, but then anything else that wants the key goes first.
-            let held = hands.0 == Some(e) && in_reach(&area, &eye).next().is_none();
+            let held = hands.0 == Some(e) && !others.0.contains(&true) && in_reach(&area, &eye).next().is_none();
             near(lamp.flame(at)).or(held.then_some(BESIDE)).map(|off| (off, Target::Carried(e)))
         });
         let target = still.chain(others).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, t)| t);
