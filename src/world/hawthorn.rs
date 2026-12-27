@@ -511,9 +511,8 @@ impl Shape {
 }
 
 /// How high the ground is there, if there is any.
-fn ground(mesh: &Mesh, faces: usize, spot: Vec2) -> Option<f32> {
+fn ground(mesh: &Mesh, corners: &[usize], faces: usize, spot: Vec2) -> Option<f32> {
     let Some(VertexAttributeValues::Float32x3(at)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { return None };
-    let corners: Vec<usize> = mesh.indices()?.iter().collect();
     let heights = corners.chunks_exact(3).take(faces).filter_map(|tri| {
         let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(at[tri[k]]));
         let (ab, ac, p) = ((b - a).xz(), (c - a).xz(), spot - a.xz());
@@ -543,12 +542,13 @@ fn plant(
     }
     let Ok(shaped) = parts.get(ready.entity) else { return };
     let Some(mesh) = meshes.get(&shaped.whole) else { return };
+    let corners: Vec<usize> = mesh.indices().map(|i| i.iter().collect()).unwrap_or_default();
     let spots: Vec<(u32, Vec3)> = recipe
         .places
         .iter()
         .take(MOST)
         .enumerate()
-        .filter_map(|(n, [x, z])| Some((n as u32 + 3, Vec3::new(*x, ground(mesh, shaped.faces_from, Vec2::new(*x, *z))?, *z))))
+        .filter_map(|(n, [x, z])| Some((n as u32 + 3, Vec3::new(*x, ground(mesh, &corners, shaped.faces_from, Vec2::new(*x, *z))?, *z))))
         .collect();
     if spots.is_empty() {
         return;
@@ -556,7 +556,7 @@ fn plant(
     let [leaf, bark] = [(Kind::Leaf, 0.75), (Kind::Bark, 0.95)].map(|(kind, rough)| {
         painted.add(Painted {
             base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, perceptual_roughness: rough, reflectance: 0.2, ..default() },
-            extension: PaintedLight::new(&area, kind),
+            extension: if kind == Kind::Bark { PaintedLight::thorn(&area, [recipe.bark_dark, recipe.bark_light, recipe.moss]) } else { PaintedLight::new(&area, kind) },
         })
     });
     let [near, middling, far] = recipe.seen;
@@ -580,7 +580,12 @@ fn plant(
             if simple == 0 {
                 commands.spawn((InArea, Mesh3d(meshes.add(wood.mesh(true, recipe.wind))), MeshMaterial3d(bark.clone()), stands, range.clone(), NotShadowCaster));
             }
-            let mesh = meshes.add(leaves.mesh(false, recipe.wind));
+            let mut mesh = leaves.mesh(false, recipe.wind);
+            // This one keeps its triangles: the gulls find their way by them.
+            if simple == 2 {
+                mesh.asset_usage = RenderAssetUsages::default();
+            }
+            let mesh = meshes.add(mesh);
             // The middling one throws the shadow for both: what throws one is drawn twice.
             if simple == 1 && recipe.shadow {
                 commands.spawn((InArea, Mesh3d(mesh.clone()), MeshMaterial3d(leaf.clone()), stands, VisibilityRange::abrupt(0.0, seen[2]), SHADOW_ONLY));
@@ -654,8 +659,8 @@ mod tests {
         let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0, 1.0, 0.0], [4.0, 3.0, 0.0], [0.0, 1.0, 4.0]])
             .with_inserted_indices(Indices::U32(vec![0, 1, 2]));
-        assert!((ground(&mesh, 9, Vec2::new(1.0, 1.0)).unwrap() - 1.5).abs() < 1e-5);
-        assert_eq!(ground(&mesh, 9, Vec2::new(3.0, 3.0)), None);
+        assert!((ground(&mesh, &[0, 1, 2], 9, Vec2::new(1.0, 1.0)).unwrap() - 1.5).abs() < 1e-5);
+        assert_eq!(ground(&mesh, &[0, 1, 2], 9, Vec2::new(3.0, 3.0)), None);
     }
 
     /// For `scripts/look/hawthorn.py --game`, which lays them beside the photograph:

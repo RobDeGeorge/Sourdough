@@ -1330,7 +1330,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             c = mix(c, vec3<f32>(0.185, 0.178, 0.168), smoothstep(0.0, 0.5, noise2(in.uv * 3.1 + 11.0)) * 0.45);
             c *= 1.0 - ply * 0.38 * seen;
             c *= 1.0 + tone * seen + flake * 0.13 * seen;
-            c = mix(c, vec3<f32>(0.030, 0.021, 0.019), furrow * 0.85 * mix(0.35, 1.0, seen));
+            var deep = vec3<f32>(0.030, 0.021, 0.019);
+            if surface.kind.w == 5.0 {
+                // A thorn: small grey scales in its recipe's colours, as it is drawn further off, and moss to the north.
+                c = mix(surface.sand.rgb, surface.wet.rgb, clamp(0.58 + tone * 1.1 + (flake * 0.16 - ply * 0.22) * seen, 0.0, 1.0));
+                let green = clamp(dot(pbr.N, vec3<f32>(0.85, 0.1, 0.45)) * 1.2, 0.0, 1.0) * smoothstep(0.2, 0.5, stout) * 0.75;
+                c = mix(c, surface.rock.rgb, green * smoothstep(-0.35, 0.25, noise2(in.uv * 9.0)));
+                deep = surface.sand.rgb * 0.7;
+            }
+            c = mix(c, deep, furrow * 0.85 * mix(0.35, 1.0, seen));
             pbr.material.base_color = vec4<f32>(c, 1.0);
             pbr.material.perceptual_roughness = 0.95;
             pbr.material.reflectance = vec3<f32>(0.15);

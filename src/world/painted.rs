@@ -128,6 +128,13 @@ impl PaintedLight {
         light
     }
 
+    /// Bark in colours of its own, dark, light and moss, with no red in it: `kind.x` 9 in painted.wesl.
+    pub fn thorn(area: &CurrentArea, [dark, light, moss]: [[f32; 3]; 3]) -> Self {
+        let mut bark = Self::tinted(area, Kind::Bark, [dark, light, moss, light]);
+        bark.surface.kind.w = 5.0;
+        bark
+    }
+
     pub fn new(area: &CurrentArea, kind: Kind) -> Self {
         let look = &area.def.look;
         let (code, sway) = match kind {

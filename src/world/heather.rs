@@ -13,6 +13,7 @@ use std::f32::consts::TAU;
 use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::VertexAttributeValues;
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -33,6 +34,8 @@ const ROUND: f32 = 2.05;
 const APART: f32 = 2.39996;
 /// Nothing grows this near a trunk.
 const TRUNK: f32 = 0.45;
+/// How far round a bush the turf is thin and short, in metres.
+const RIM: f32 = 0.22;
 
 /// `assets/recipes/heather.json`. Lengths in metres, colours linear, 0 to 1.
 /// Threes are for close by, some way off and far. Of two numbers together, the
@@ -358,6 +361,70 @@ fn grounds(mesh: &Mesh, faces: usize, spots: &[Vec2]) -> Vec<Option<Ground>> {
     found
 }
 
+type Standing = (Vec3, Vec2, Bush);
+
+/// The bushes of each drift that found turf to stand on. None if there is no heather here today.
+fn drifts(mesh: &Mesh, shaped: &Shaped, area: &CurrentArea, switches: &Switches) -> Vec<Vec<Standing>> {
+    let recipe = &area.recipes.heather;
+    // The recipe's drifts are in the cove.
+    if !switches.on("heather") || area.id != "twinmoon_cove" || recipe.drifts.is_empty() {
+        return vec![];
+    }
+    // Whether or not the trees are there today.
+    let trunks: Vec<Vec2> = area.recipes.hawthorn.places.iter().map(|p| Vec2::from(*p)).collect();
+    let mut wanted = vec![];
+    for (n, [x, z, reach]) in recipe.drifts.iter().take(MOST_DRIFTS).enumerate() {
+        let bushes = drift(n as u32 + 1, Vec2::new(*x, *z), *reach, recipe);
+        wanted.extend(bushes.into_iter().filter(|(p, _)| trunks.iter().all(|t| t.distance(*p) > TRUNK)).map(|(p, size)| (n, p, size)));
+    }
+    let under = grounds(mesh, shaped.faces_from, &wanted.iter().map(|w| w.1).collect::<Vec<_>>());
+    let mut drifts: Vec<Vec<Standing>> = vec![];
+    drifts.resize_with(recipe.drifts.len().min(MOST_DRIFTS), Vec::new);
+    for (i, ((n, spot, size), ground)) in wanted.iter().zip(under).enumerate() {
+        // Not off a brink either.
+        if let Some(Ground { high, slope, turf: true }) = ground
+            && slope.length() < 0.6
+        {
+            drifts[*n].push((Vec3::new(spot.x, high, spot.y), slope, Bush::new(i as u32 + 40, *size, recipe)));
+        }
+    }
+    drifts
+}
+
+/// Where grass has to make way for the bushes.
+#[derive(Default)]
+pub(super) struct Taken(HashMap<IVec2, Vec<(Vec2, f32)>>);
+
+impl Taken {
+    pub(super) fn by_heather(mesh: &Mesh, shaped: &Shaped, area: &CurrentArea, switches: &Switches) -> Self {
+        Self::by(drifts(mesh, shaped, area, switches).iter().flatten().map(|(foot, _, bush)| (foot.xz(), bush.wide)))
+    }
+
+    /// By metre squares: each blade asks.
+    pub(super) fn by(bushes: impl Iterator<Item = (Vec2, f32)>) -> Self {
+        let mut squares: HashMap<IVec2, Vec<(Vec2, f32)>> = HashMap::default();
+        for (at, wide) in bushes {
+            let (low, high) = ((at - wide - RIM).floor().as_ivec2(), (at + wide + RIM).floor().as_ivec2());
+            for x in low.x..=high.x {
+                for z in low.y..=high.y {
+                    squares.entry(IVec2::new(x, z)).or_default().push((at, wide));
+                }
+            }
+        }
+        Self(squares)
+    }
+
+    /// 0 under a bush, 1 clear of all of them.
+    pub(super) fn room(&self, spot: Vec3) -> f32 {
+        if self.0.is_empty() {
+            return 1.0;
+        }
+        let spot = spot.xz();
+        let Some(near) = self.0.get(&spot.floor().as_ivec2()) else { return 1.0 };
+        near.iter().map(|(at, wide)| ((at.distance(spot) - wide * 0.9) / (wide * 0.1 + RIM)).clamp(0.0, 1.0)).fold(1.0, f32::min)
+    }
+}
+
 fn plant(
     ready: On<Add<Shaped>>,
     mut commands: Commands,
@@ -368,29 +435,11 @@ fn plant(
     switches: Res<Switches>,
 ) {
     let recipe = &area.recipes.heather;
-    // The recipe's drifts are in the cove.
-    if !switches.on("heather") || area.id != "twinmoon_cove" || recipe.drifts.is_empty() {
-        return;
-    }
     let Ok(shaped) = parts.get(ready.entity) else { return };
     let Some(mesh) = meshes.get(&shaped.whole) else { return };
-    // Whether or not the trees are there today.
-    let trunks: Vec<Vec2> = area.recipes.hawthorn.places.iter().map(|p| Vec2::from(*p)).collect();
-    let mut wanted = vec![];
-    for (n, [x, z, reach]) in recipe.drifts.iter().take(MOST_DRIFTS).enumerate() {
-        let bushes = drift(n as u32 + 1, Vec2::new(*x, *z), *reach, recipe);
-        wanted.extend(bushes.into_iter().filter(|(p, _)| trunks.iter().all(|t| t.distance(*p) > TRUNK)).map(|(p, size)| (n, p, size)));
-    }
-    let under = grounds(mesh, shaped.faces_from, &wanted.iter().map(|w| w.1).collect::<Vec<_>>());
-    let mut drifts: Vec<Vec<(Vec3, Vec2, Bush)>> = vec![];
-    drifts.resize_with(recipe.drifts.len().min(MOST_DRIFTS), Vec::new);
-    for (i, ((n, spot, size), ground)) in wanted.iter().zip(under).enumerate() {
-        // Not off a brink either.
-        if let Some(Ground { high, slope, turf: true }) = ground
-            && slope.length() < 0.6
-        {
-            drifts[*n].push((Vec3::new(spot.x, high, spot.y), slope, Bush::new(i as u32 + 40, *size, recipe)));
-        }
+    let drifts = drifts(mesh, shaped, &area, &switches);
+    if drifts.iter().all(|b| b.is_empty()) {
+        return;
     }
     // The same drawing as the leaves of trees: each corner has a colour of its own, which that of the grass has no room for.
     let leaf = painted.add(Painted {
@@ -412,6 +461,10 @@ fn plant(
         for simple in 0..3 {
             let mut shape = Shape::default();
             for (foot, slope, bush) in bushes {
+                // One drift alone could be too much.
+                if drawn.iter().sum::<usize>() + shape.indices.len() / 3 > MOST_TRIANGLES {
+                    break;
+                }
                 bush.draw(simple, recipe, *foot - middle, *slope, &mut shape);
             }
             drawn[simple] += shape.indices.len() / 3;
@@ -424,7 +477,7 @@ fn plant(
             commands.spawn((InArea, Mesh3d(mesh), MeshMaterial3d(leaf.clone()), at, VisibilityRange::abrupt(seen[simple], seen[simple + 1]), NotShadowCaster));
         }
     }
-    info!("heather: {stands} of {} bushes in {} drifts; {drawn:?} triangles", wanted.len(), drifts.len());
+    info!("heather: {stands} bushes in {} drifts; {drawn:?} triangles", drifts.len());
 }
 
 #[cfg(test)]
@@ -433,6 +486,15 @@ mod tests {
     use bevy::mesh::{Indices, PrimitiveTopology};
 
     use super::*;
+
+    #[test]
+    fn grass_makes_way_for_a_bush() {
+        let taken = Taken::by([(Vec2::new(-3.9, 2.0), 0.4)].into_iter());
+        let room = |x: f32| taken.room(Vec3::new(x, 5.0, 2.0));
+        assert_eq!((room(-3.9), room(-4.2), room(-3.0), room(-5.5)), (0.0, 0.0, 1.0, 1.0));
+        assert!(room(-3.35) > 0.0 && room(-3.35) < 1.0);
+        assert_eq!(Taken::default().room(Vec3::ZERO), 1.0);
+    }
 
     fn drawn(seed: u32, size: f32, simple: usize, recipe: &HeatherRecipe) -> (Bush, Shape) {
         let (bush, mut shape) = (Bush::new(seed, size, recipe), Shape::default());

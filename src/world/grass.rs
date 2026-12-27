@@ -10,12 +10,14 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::edges::Shaped;
+use super::heather::Taken;
 use super::herbs::{Bed, Footing, HerbRecipe, Herbs, patchy};
 use super::mullein::{LEAF, Mullein, MulleinRecipe};
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
 use crate::area::{CurrentArea, InArea};
 use crate::recipes::Recipe;
+use crate::switches::Switches;
 
 /// Turf and marram: `assets/recipes/grass.json`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -320,12 +322,14 @@ fn grow(
     mut meshes: ResMut<Assets<Mesh>>,
     mut painted: ResMut<Assets<Painted>>,
     area: Res<CurrentArea>,
+    switches: Res<Switches>,
 ) {
     let Ok(shaped) = parts.get(ready.entity) else { return };
     let Some(mesh) = meshes.get(&shaped.whole) else { return };
     let recipe = &area.recipes.mullein;
     let stands = mulleins(mesh, shaped, recipe);
-    let (patches, beds) = grow_on(mesh, shaped, &area.recipes.grass, &area.recipes.herbs);
+    let taken = Taken::by_heather(mesh, shaped, &area, &switches);
+    let (patches, beds) = grow_on(mesh, shaped, &area.recipes.grass, &area.recipes.herbs, &taken);
     info!("grass: {} points in the short, {} in the long", patches.iter().filter(|p| p.0.2).map(|p| p.1.positions.len()).sum::<usize>(), patches.iter().filter(|p| !p.0.2).map(|p| p.1.positions.len()).sum::<usize>());
     let material = painted.add(Painted {
         base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, ..default() },
@@ -504,7 +508,7 @@ fn smooth_in(cover: f32) -> f32 {
 type Patches<T> = HashMap<(i32, i32, bool), T>;
 type Plots = HashMap<(i32, i32, Sort), Herbs>;
 
-fn grow_on(mesh: &Mesh, shaped: &Shaped, recipe: &GrassRecipe, herbs: &HerbRecipe) -> (Patches<Patch>, Plots) {
+fn grow_on(mesh: &Mesh, shaped: &Shaped, recipe: &GrassRecipe, herbs: &HerbRecipe, taken: &Taken) -> (Patches<Patch>, Plots) {
     let mut patches: Patches<Patch> = HashMap::default();
     let mut beds: Plots = HashMap::default();
     let (
@@ -578,6 +582,9 @@ fn grow_on(mesh: &Mesh, shaped: &Shaped, recipe: &GrassRecipe, herbs: &HerbRecip
                         (u, v) = (1.0 - u, 1.0 - v);
                     }
                     let spot = a + (b - a) * u + (c - a) * v;
+                    if taken.room(spot) < 0.6 {
+                        continue;
+                    }
                     let sorts: &[Sort] = match small {
                         true if k % 2 == 1 => &[Sort::Early],
                         true => &[Sort::Small],
@@ -624,6 +631,11 @@ fn grow_on(mesh: &Mesh, shaped: &Shaped, recipe: &GrassRecipe, herbs: &HerbRecip
                     (u, v) = (1.0 - u, 1.0 - v);
                 }
                 let spot = a + (b - a) * u + (c - a) * v;
+                // Turf thins out towards a bush; a tussock wants all its room.
+                let room = taken.room(spot);
+                if room < 1.0 && (!short || pseudo_rand(s.wrapping_add(2)) >= room) {
+                    continue;
+                }
                 let key = ((spot.x / PATCH).floor() as i32, (spot.z / PATCH).floor() as i32, short);
                 let middle = Vec3::new(key.0 as f32 + 0.5, 0.0, key.1 as f32 + 0.5) * PATCH;
                 plant(patches.entry(key).or_default(), spot, spot - middle, s);
@@ -635,6 +647,8 @@ fn grow_on(mesh: &Mesh, shaped: &Shaped, recipe: &GrassRecipe, herbs: &HerbRecip
             let shaggy = patchy(spot.x / 0.9, spot.z / 0.9, 43);
             let [least, lie, spots] = recipe.turf_tall;
             let tall = least + lie * drift + spots * shaggy * shaggy;
+            // A small bush would drown in what is shaggy.
+            let tall = tall * (1.0 - 0.45 * (1.0 - taken.room(spot)));
             patch.tuft(root, slope, normal, s, tall * (0.6 + 0.4 * bed.room()), recipe);
         });
         grow(recipe.tussocks * marram, 1, false, &mut |patch, spot, root, s| {
@@ -691,7 +705,7 @@ mod tests {
     /// Every number of every point that grows on it, in one.
     fn fingerprint(recipe: &GrassRecipe, herbs: &HerbRecipe) -> u64 {
         let (mesh, shaped) = meadow();
-        let (patches, plots) = grow_on(&mesh, &shaped, recipe, herbs);
+        let (patches, plots) = grow_on(&mesh, &shaped, recipe, herbs, &Taken::default());
         let mut all = 0xcbf2_9ce4_8422_2325u64;
         let mut take = |bits: u32| all = (all ^ bits as u64).wrapping_mul(0x0100_0000_01b3);
         let mut patches: Vec<_> = patches.into_iter().collect();
@@ -727,7 +741,7 @@ mod tests {
         extremes[1].0.bounds().into_iter().chain(extremes[1].1.bounds()).for_each(|(v, _, most)| *v = most);
         let files = (crate::recipes::from_file::<GrassRecipe>(), crate::recipes::from_file::<HerbRecipe>());
         for (grass, herbs) in extremes.iter().chain([&files]) {
-            let (patches, plots) = grow_on(&mesh, &shaped, grass, herbs);
+            let (patches, plots) = grow_on(&mesh, &shaped, grass, herbs, &Taken::default());
             assert!(patches.values().all(|p| p.positions.iter().chain(&p.normals).flatten().chain(p.colors.iter().flatten()).all(|v| v.is_finite())));
             assert!(plots.values().all(|b| b.is_empty() || b.span().is_finite()));
         }
