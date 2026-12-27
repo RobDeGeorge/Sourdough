@@ -23,20 +23,21 @@ def barrel(name, seed, wood, iron, height=0.82, belly=0.29, ends=0.225):
 
     shares = [r.uniform(0.65, 1.4) for _ in range(r.randint(13, 17))]
     a, whole = r.uniform(0, 1), sum(shares)
-    for share in shares:
+    # A cooper cuts the rim level. Wear takes a chip out of one stave or two, no more.
+    chance = random.Random(seed * 31)
+    short = {n: chance.uniform(0.014, 0.034) for n in chance.sample(range(len(shares)), chance.randint(1, 2))}
+    for n, share in enumerate(shares):
         b = a + math.tau * share / whole
         gap = r.uniform(0.002, 0.011)
         angles = (a + gap, (a + b) / 2, b - gap)
         out, twist = r.gauss(0, 0.0028), r.gauss(0, 0.0022)
-        long = [r.uniform(-0.007, 0.004), r.uniform(-0.003, 0.009)]
-        if r.random() < 0.14:
-            long[1] -= r.uniform(0.012, 0.035)  # knocked off at the rim
+        long = [r.uniform(-0.007, 0.004), r.uniform(-0.001, 0.004) - short.get(n, 0.0)]
         rows = []
         for i in range(levels):
             t = i / (levels - 1)
             z = t * height + (long[0] * (1 - t) ** 4 + long[1] * t ** 4)
             rows.append([bm.verts.new((*(Vector((math.cos(q), math.sin(q))) * (radius(t) + out + twist * (k - 1) - 0.004 * abs(k - 1)) * round_(q)),
-                                       z + (r.uniform(-0.004, 0.004) if i in (0, levels - 1) else 0))) for k, q in enumerate(angles)])
+                                       z + (r.uniform(-0.004, 0.004) if i == 0 else r.uniform(-0.0015, 0.0015) if i == levels - 1 else 0))) for k, q in enumerate(angles)])
         for p, q in zip(rows, rows[1:]):
             for k in range(2):
                 bm.faces.new((p[k], p[k + 1], q[k + 1], q[k]))
@@ -85,16 +86,18 @@ def barrel(name, seed, wood, iron, height=0.82, belly=0.29, ends=0.225):
 
 
 def nail(bm, at, out, size, mat, r):
-    """The square head of a forged nail, hammered in not quite straight."""
+    """The head of a forged nail, hammered in not quite straight."""
     out = (out + Vector((r.gauss(0, 0.12), r.gauss(0, 0.12), r.gauss(0, 0.12)))).normalized()
     u = out.orthogonal().normalized()
     u = Matrix.Rotation(r.uniform(0, math.tau), 3, out) @ u
     v = out.cross(u)
     size *= r.uniform(0.8, 1.2)
-    foot = [bm.verts.new(at + (u * a + v * b) * size - out * 0.003) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-    head = [bm.verts.new(at + (u * a + v * b) * size * 0.6 + out * size * 0.45) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-    for k in range(4):
-        n = (k + 1) % 4
+    # Six corners, beaten by hand: four look like a dark lozenge from above.
+    round_ = [Vector((math.cos(k * math.tau / 6), math.sin(k * math.tau / 6))) * r.uniform(0.9, 1.15) for k in range(6)]
+    foot = [bm.verts.new(at + (u * c.x + v * c.y) * size - out * 0.003) for c in round_]
+    head = [bm.verts.new(at + (u * c.x + v * c.y) * size * 0.6 + out * size * 0.45) for c in round_]
+    for k in range(6):
+        n = (k + 1) % 6
         bm.faces.new((foot[k], foot[n], head[n], head[k])).material_index = mat
     bm.faces.new(head).material_index = mat
 
@@ -115,7 +118,7 @@ def slat(bm, long, wide, thick, at, turn, r, mat=0, broken=False):
             edge = 1 + 0.10 * noise.noise(Vector((x * 7, y * 5, seed)))
             jag = 0.0
             if i == n and broken:
-                jag = r.uniform(-0.05, 0.03)
+                jag = r.uniform(-0.012, 0.012)
             elif i in (0, n):
                 jag = r.uniform(-0.004, 0.004)
             ring.append(bm.verts.new(m @ Vector((x - long / 2 + jag, y * wide * edge, z * thick * r.uniform(0.85, 1.1) + bow * (1 - u * u) + warp * u * y * 2))))
@@ -125,6 +128,17 @@ def slat(bm, long, wide, thick, at, turn, r, mat=0, broken=False):
             bm.faces.new((p[k], p[(k + 1) % 4], q[(k + 1) % 4], q[k])).material_index = mat
     for ring in (rings[0], rings[-1]):
         bm.faces.new(ring).material_index = mat
+    if broken:
+        # Wood tears along its grain: splinters of every length, never a clean cut.
+        low, high = -0.5, -0.5
+        while high < 0.5:
+            low, high = high, min(high + r.uniform(0.12, 0.34), 0.5)
+            far = r.uniform(0.008, 0.030) if r.random() < 0.6 else r.uniform(0.035, 0.075)
+            z = r.uniform(-0.3, 0.3)
+            root = [m @ Vector((stop - long / 2 - 0.014, y * wide * 0.98, q * thick * 0.96 + bow)) for y, q in ((low, -0.5), (high, -0.5), (high, 0.5), (low, 0.5))]
+            root, tip = [bm.verts.new(p) for p in root], bm.verts.new(m @ Vector((stop - long / 2 + far, (low + high) / 2 * wide, z * thick + bow)))
+            for k in range(4):
+                bm.faces.new((root[k], root[(k + 1) % 4], tip)).material_index = mat
 
 
 def crate(name, seed, size, wood, timber, iron):
@@ -234,7 +248,7 @@ def wear_deck(o, seed=7):
                 at[long] = middle[long] + e * (span / 2 - min(0.16, span * 0.1)) + r.gauss(0, 0.014)
                 at[wide] = middle[wide] + k * (hi[wide] - lo[wide]) * r.uniform(0.17, 0.30) + yaw * (at[long] - middle[long])
                 at.z += roll * (at[wide] - middle[wide])
-                nail(bm, at, Vector((0, 0, 1)), 0.0085, iron, r)
+                nail(bm, at, Vector((0, 0, 1)), 0.0062, iron, r)
         worn += 1
     if worn < found:
         raise ValueError(f"{found - worn} of the {found} boards of {o.name} would stay as they were")
