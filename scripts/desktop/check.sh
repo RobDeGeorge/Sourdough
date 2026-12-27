@@ -15,10 +15,14 @@ for i in $(seq 50); do curl -s -o /dev/null "http://127.0.0.1:$port/" && break; 
 clean=(env -i HOME="$home" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 MINDTIDE_SERVER_TRY="http://127.0.0.1:$port")
 curl -fsS "http://127.0.0.1:$port/desktop/mindtide.py" | "${clean[@]}" python3 - install 2>&1 | sed 's/^/  /'
 log="$home/.local/share/mindtide/last.log"
+# Round twice: on the first the card's driver still makes its programs, so only the second is measured and pictured.
+python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); json.dump(s+s, open(sys.argv[2],"w"))' "$spots" "$out/twice.json"
 rc=0
-"${clean[@]}" MINDTIDE_OFFSCREEN=1 MINDTIDE_SPOTS="$spots" MINDTIDE_SHOTS="$out/pictures" RUST_LOG=warn NO_COLOR=1 \
+"${clean[@]}" MINDTIDE_OFFSCREEN=1 MINDTIDE_SPOTS="$out/twice.json" MINDTIDE_SHOTS="$out/pictures" RUST_LOG=warn NO_COLOR=1 \
   timeout "${DESKTOP_WAIT:-240}" python3 "$home/.local/share/mindtide/launcher.py" link mindtide://start || rc=$?
-grep -h '^SPOT' "$log" || true
+grep -h '^SPOT' "$log" | grep -v '^SPOT average' | awk '{line[NR]=$0; ms[NR]=$3}
+  END { n=NR/2; for (i=1; i<=n; i++) first+=ms[i]; for (i=n+1; i<=NR; i++) {print line[i]; second+=ms[i]}
+    if (n >= 1) printf "SPOT average %.2f ms (first time round, with programs for the card still being made: %.2f)\n", second/n, first/n }' || true
 if [ $rc != 0 ] || ! grep -q '^SPOT average' "$log"; then echo "FAIL  the desktop version did not go round ($rc):"; tail -15 "$log"; exit 1; fi
 if grep -iE 'failed to process|failed to (create|compile|link)|pipeline.*(error|invalid)|validation error|panicked at' "$log" | cut -c1-400; then
   echo "FAIL  the desktop version could not draw everything"; exit 1; fi
