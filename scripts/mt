@@ -1280,8 +1280,8 @@ change_over() {
   rm -rf "$packed"
   repack
   exec {gate}>&-
-  # In here, so that it begins whatever has become of the caller.
-  [ -z "${3:-}" ] || ( MT_ALONE="" MT_QUIET="" MT_HERE=$LIVE setsid nohup "$LIVE/scripts/mt" after --as "$3" >>"$WORK/.after.log" 2>&1 </dev/null & )
+  # In here, so that it begins whatever has become of the caller. But it must hear signals again: it stops its servers with them.
+  [ -z "${3:-}" ] || ( MT_ALONE="" MT_QUIET="" MT_HERE=$LIVE env --default-signal=TERM,INT,HUP setsid nohup "$LIVE/scripts/mt" after --as "$3" >>"$WORK/.after.log" 2>&1 </dev/null & )
 }
 # Whatever is not packed yet or was left half packed. Only with the gate in hand.
 repack() { find "$LIVE/assets/areas" "$LIVE/dist" -name '*.gz.new' -delete; squeeze "$LIVE/assets/areas" "$LIVE/dist"; }
