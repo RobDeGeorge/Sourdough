@@ -273,7 +273,10 @@ t_walk() {
     echo "pictures: $PWD/$SHOTS"
     return $failed
   fi
-  local logs=target/walks pids=() i place starting quietly
+  local logs=target/walks pids=() i place starting quietly own
+  # Two in one folder took each other's logs, and every route seemed to fail.
+  exec {own}>target/walks.lock
+  flock -n "$own" || { echo "waiting for the walks that already run in this folder"; flock "$own"; }
   rm -rf "$logs"; mkdir -p "$logs"
   # Killed halfway, it takes its walks along: left alone they would go on and hold off whoever measures.
   trap 'trap - TERM INT HUP; fell "${pids[@]}"; exit 143' TERM INT HUP
@@ -315,6 +318,7 @@ t_walk() {
     i=$((i + 1))
   done
   trap - TERM INT HUP
+  exec {own}>&-
   if [ "$failed" = 0 ] && [ -n "$key" ] && tidy_here && [ "$(vouched)" = "$key" ]; then
     mkdir -p "$QUICK"; date '+%F %T' >"$QUICK/$key-walks"
   fi
