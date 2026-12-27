@@ -73,6 +73,16 @@ pub enum ToGame {
         sensitivity: Option<f32>,
         fov_deg: Option<f32>,
     },
+    /// Where notes were left that nobody has settled: see `marks.rs`.
+    Marks { at: Vec<Mark> },
+}
+
+/// A note: where the eye was, and what it looked at.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Mark {
+    pub id: u32,
+    pub pos: [f32; 3],
+    pub target: [f32; 3],
 }
 
 /// Game -> interface.

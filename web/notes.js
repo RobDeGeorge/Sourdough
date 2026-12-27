@@ -78,7 +78,41 @@ export function makeNotes(world) {
     }
     return best;
   };
-  const leave = async (text, at) => (await post('/api/notes', { ...at, text })).note;
+  const leave = async (text, at) => {
+    const { note } = await post('/api/notes', { ...at, text });
+    mark();
+    return note;
+  };
+
+  // A stake stands where each open note was left: src/world/marks.rs.
+  const words = document.getElementById('mark-words');
+  let marks = [], told = '', shown = null;
+  async function mark() {
+    let notes;
+    try { ({ notes } = await get('/api/notes')); } catch (_) { return; } // the next round will do
+    marks = notes.filter((n) => !n.done && n.area === world.area() && n.pos && n.target);
+    const at = marks.map(({ id, pos, target }) => ({ id, pos, target }));
+    if (JSON.stringify(at) === told) return;
+    told = JSON.stringify(at);
+    world.send({ type: 'marks', at });
+  }
+  setInterval(() => { if (told && !document.hidden) mark(); }, 60000);
+  /** Another area has been built, or this one again: nothing stands in it yet. */
+  const arrived = () => { told = ''; marks = []; pass(null); mark(); };
+  /** The words of a note, to whoever comes up to its stake. */
+  function pass(pos) {
+    let near = null, least = 1.9;
+    for (const n of pos ? marks : []) {
+      const [x, z] = [n.target[0] - n.pos[0], n.target[2] - n.pos[2]];
+      const long = Math.hypot(x, z) || 1;
+      const far = Math.hypot(n.pos[0] + x / long - pos[0], n.pos[2] + z / long - pos[2]);
+      if (far < least && Math.abs(n.pos[1] - pos[1]) < 2.5) [near, least] = [n, far];
+    }
+    if (near === shown) return;
+    shown = near;
+    words.hidden = !near;
+    if (near) words.replaceChildren(el('div', 'dim', `Note ${near.id}  ${day(near.left_iso)}`), el('div', '', near.text));
+  }
 
   async function show() {
     here = place();
@@ -145,14 +179,14 @@ export function makeNotes(world) {
       if (n.area === world.area()) does.append(button('go there', () => world.goTo(n)));
       if (n.picture) does.append(button('picture', () => world.enlarge(n.picture, `Note ${n.id}: ${n.text}`)));
       does.append(button(n.done ? 'open again' : 'settled', async () => {
-        try { await post(`/api/notes/${n.id}`, { done: !n.done }); list(into); } catch (err) { world.tell(err.message); }
+        try { await post(`/api/notes/${n.id}`, { done: !n.done }); mark(); list(into); } catch (err) { world.tell(err.message); }
       }));
       row.append(does);
       return row;
     }));
   }
 
-  return { show, hide, quick, list, here: place, isOpen: () => box.style.display === 'flex' };
+  return { show, hide, quick, list, arrived, pass, here: place, isOpen: () => box.style.display === 'flex' };
 }
 
 // What matters most to the owner comes first.
