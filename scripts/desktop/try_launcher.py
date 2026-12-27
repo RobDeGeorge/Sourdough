@@ -218,9 +218,62 @@ code, said = go("install", stdin=LAUNCHER); go(); check("the line of the install
 newer = LAUNCHER.replace(b"# the end\n", b"# newer\n# the end\n"); live("six"); served["/desktop/mindtide.py"] = newer; go(); played()
 check("a newer launcher that was not signed is not taken", open(os.path.join(data, "launcher.py"), "rb").read() == LAUNCHER)
 live("six", launcher=newer); go(); played(); check("a newer launcher is", b"# newer" in open(os.path.join(data, "launcher.py"), "rb").read())
+
+# Test versions: the same install, a list of their own under /preview.
+moment = [1000]
+def test(name, says="", on=("island",), by="kora", version=None, when=None):
+    moment[0] += 1
+    program = f"#!/bin/sh\necho {name} [$MINDTIDE_VERSION] $MINDTIDE_TEST $MINDTIDE_ON $(cat assets/a/x.txt) >>$HOME/played\n{says}\n".encode()
+    files = {"mindtide": program, "assets/a/x.txt": b"x", "assets/big.bin": b"b" * 300000}
+    listed = [{"path": p, "url": ("/preview/desktop/" if p == "mindtide" else "/preview/") + p, "size": len(d), "sha256": hashlib.sha256(d).hexdigest()} for p, d in files.items()]
+    served.update({f["url"]: files[f["path"]] for f in listed}); asked.clear()
+    number = version or hashlib.sha256(program).hexdigest()[:16]
+    raw = json.dumps({"version": number, "launcher": "0" * 64, "when": when or moment[0], "on": list(on), "files": listed}).encode()
+    served["/preview/desktop/files.json"], served["/preview/desktop/files.json.sig"] = raw, seal(raw, by)
+    return number
+def off(): [served.pop(k) for k in list(served) if k.startswith("/preview")]
+kept, before = os.path.join(home, ".config/mindtide"), os.path.join(data, "settings-before-test")
+os.makedirs(kept); open(os.path.join(kept, "settings.json"), "w").write("mine"); open(os.path.join(kept, "passcode"), "w").write("1")
+code, said = go("link", "mindtide://test"); p = played(); check("TEST and nothing to test: live, in plain words", p and p[0].startswith("six") and "no test version" in said, (p, said))
+number = test("t1"); code, said = go("link", "mindtide://test"); p = played()
+check("TEST: fetched, with its switch and number, and it asks for no live version", code == 0 and p == [f"t1 [] {number} island x"], (p, said))
+check("what is the same as in live is not fetched", "/preview/assets/big.bin" not in asked, asked)
+check("the screen says which it is", any(f"Test version {number[:7]}" in l for l in screen()))
+check("the settings were copied first, not the passcode", os.listdir(before) == ["settings.json"], os.listdir(before) if os.path.isdir(before) else "")
+open(os.path.join(kept, "settings.json"), "w").write("changed by a test")
+go("link"); p = played(); check("the menu entry stays on test versions", p and p[0].startswith("t1"), p)
+test("t2"); go("link"); p = played(); check("and fetches a newer one by itself", p and p[0].startswith("t2"), p)
+check("one test version is kept", sum(n.startswith("test-") for n in os.listdir(os.path.join(data, "versions"))) == 1)
+now = live("seven"); test("t2"); go("link", "mindtide://start"); p = played(); check("PLAY: back to live, and the newest", p and p[0].startswith(f"seven {now}"), p)
+go("link"); check("and the menu entry too", (played() or [""])[0].startswith("seven"))
+go("previous"); check("the live version before is still there", (played() or [""])[0].startswith("six"))
+go("link", "mindtide://test"); played(); check("the first copy of the settings stays", open(os.path.join(before, "settings.json")).read() == "mine")
+test("t3", says="exit 3"); code, said = go("link"); played(); check("a test version that does not start says how to get back", code == 3 and "PLAY" in said, said)
+hurt["/desktop/files.json"] = hurt["/preview/desktop/files.json"] = "altered"
+code, said = go("link", "mindtide://start"); p = played(); check("and back it goes, even if kora hands out nonsense", p and p[0].startswith("seven"), (p, said)); hurt.clear()
+go("link", "mindtide://test"); played(); test("t4", by="other"); code, said = go("link"); p = played(); check("a test version signed by somebody else: refused", p and p[0].startswith("t3") and "signature" in said, (p, said))
+swap = {k: served[k] for k in served if k.startswith("/desktop/files")}
+for k, v in swap.items(): served["/preview" + k] = v
+code, said = go("link"); p = played(); check("the live list handed out as a test: refused", p and p[0].startswith("t3") and "makes no sense" in said, (p, said))
+test("t3"); go("link", "mindtide://start"); played()
+for k in swap: served[k] = served["/preview" + k]
+code, said = go("link"); p = played(); check("a test list handed out as live: refused", p and p[0].startswith("seven") and "makes no sense" in said, (p, said)); served.update(swap)
+test("t5", on=["island; rm -rf"]); code, said = go("link", "mindtide://test"); p = played(); check("a switch that is no name: refused", "makes no sense" in said and p and p[0].startswith("t3"), (p, said))
+test("t6", says="[ -e $HOME/twice ] || { : >$HOME/twice; exit 75; }"); go("link"); p = played(); check("75 in a test version: a test version again", len(p) == 2 and all(l.startswith("t6") for l in p), p)
+old = {k: v for k, v in served.items() if k.startswith("/preview")}; test("t7"); go("link"); played(); served.update(old)
+code, said = go("link"); p = played(); check("an old test list, signed and all, handed out again: refused", p and p[0].startswith("t7") and "older" in said, (p, said))
+off(); go("link"); played(); served.update(old); code, said = go("link", "mindtide://test"); p = played(); check("and also after a time without any", p and p[0].startswith("seven") and "older" in said, (p, said))
+test("t6", when="soon"); code, said = go("link", "mindtide://test"); p = played(); check("a test list without a time: refused", p and p[0].startswith("seven") and "makes no sense" in said, (p, said))
+test("t7"); go("link", "mindtide://test"); played(); off(); code, said = go("link"); p = played(); check("the offer is over: live again by itself", p and p[0].startswith("seven") and "Back to the live game" in said, (p, said))
+test("t6"); go("link"); check("and it stays so when there is another", (played() or [""])[0].startswith("seven"))
+go("test"); check("`mindtide test` in a terminal", (played() or [""])[0].startswith("t6"))
+live("eight"); test("t6"); code, said = go("previous"); check("previous is always the live game's", (played() or [""])[0].startswith("six"), said)
+go("live"); check("`mindtide live` too", (played() or [""])[0].startswith("eight")); go("test"); played()
 kora.shutdown(); kora.server_close()
+code, said = go("link"); check("kora away, on test: the test version that is here", (played() or [""])[0].startswith("t6"), said)
+code, said = go("link", "mindtide://start"); check("kora away: back to live all the same", (played() or [""])[0].startswith("eight"), said)
 code, said = go(); check("kora away: plays what is here", bool(played()) and "does not answer" in said, said)
-os.makedirs(os.path.join(home, ".config/mindtide")); open(os.path.join(home, ".config/mindtide/passcode"), "w").write("1")
+os.makedirs(os.path.join(home, ".config/mindtide"), exist_ok=True); open(os.path.join(home, ".config/mindtide/passcode"), "w").write("1")
 code, said = go("remove"); check("removed, settings stay", code == 0 and not os.path.exists(data) and os.path.isfile(os.path.join(home, ".config/mindtide/passcode")), said)
 print("LAUNCHER OK" if not faults else f"{faults} FAILED", "in", top)
 sys.exit(bool(faults))
