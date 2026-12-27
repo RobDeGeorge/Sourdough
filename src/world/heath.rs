@@ -451,7 +451,7 @@ mod tests {
     }
 
     fn pines() -> Rule {
-        Rule { kind: "pine".into(), apart: 5.0, share: 0.5, on: [0.0, 1.0, 0.0], high: [2.0, 60.0], steep: 0.6, least_steep: 0.0, size: [0.75, 1.3], sunk: 0.0, groves: 60.0 }
+        Rule { kind: "pine".into(), apart: 5.0, share: 0.5, on: [0.0, 1.0, 0.0], high: [2.0, 60.0], steep: 0.6, least_steep: 0.0, size: [0.75, 1.3], sunk: 0.0, groves: 60.0, within: None, without: None }
     }
 
     /// Every heath of a stretch of land, with where its tree is in the world.

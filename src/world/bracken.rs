@@ -370,7 +370,7 @@ impl<'a> Bracken<'a> {
 }
 
 /// Where one stands, the slope there, how big it is, and its seed.
-type One = (Vec3, Vec3, f32, u32);
+pub(super) type One = (Vec3, Vec3, f32, u32);
 type Stands = HashMap<(i32, i32), Vec<One>>;
 
 fn grow(
@@ -450,6 +450,54 @@ fn grow(
         }
     }
     info!("bracken: {} plants under {} pines, in {} stands; {drawn:?} triangles", stands.values().map(Vec::len).sum::<usize>(), trunks.len(), stands.len());
+}
+
+/// A part of a thicket ready to be drawn: its shape, its middle, from and to how far it is seen,
+/// and whether it is only there for its shadow.
+pub(super) struct Piece {
+    pub mesh: Mesh,
+    pub middle: Vec3,
+    pub seen: [f32; 2],
+    pub shade: bool,
+}
+
+/// Fern in thickets wherever `ground` says what lies there, over a square of the world `wide` metres
+/// each way from `middle`. Nothing for ground where none should be.
+pub(super) fn sown(middle: Vec2, wide: f32, recipe: &BrackenRecipe, ground: impl Fn(Vec2) -> Option<(Vec3, Vec3)>) -> Vec<Vec<One>> {
+    const CELL: f32 = 0.5;
+    let side = (wide * 2.0 / CELL) as i32;
+    let first = (middle - wide) / CELL;
+    let first = IVec2::new(first.x.floor() as i32, first.y.floor() as i32);
+    let mut stands = Stands::default();
+    for k in 0..side * side {
+        let cell = first + IVec2::new(k % side, k / side);
+        let salt = super::strewn::number(cell.x, cell.y, 0xB7AC);
+        let heart = (cell.as_vec2() + 0.5) * CELL;
+        let thick = thicket(Vec3::new(heart.x, 0.0, heart.y), 0.0, recipe);
+        for n in 0..(CELL * CELL * recipe.plants * thick + pseudo_rand(salt)) as u32 {
+            let s = salt.wrapping_add(n * 3 + 1);
+            let at = (cell.as_vec2() + Vec2::new(pseudo_rand(s), pseudo_rand(s + 1))) * CELL;
+            if thick > 0.0 && let Some((spot, up)) = ground(at) {
+                stands.entry(((at.x / STAND).floor() as i32, (at.y / STAND).floor() as i32)).or_default().push((spot, up, 0.62 + 0.45 * thick, s));
+            }
+        }
+    }
+    stands.into_values().collect()
+}
+
+/// The shapes of what was sown together. Any thread can do it.
+pub(super) fn pieces(plants: &[One], recipe: &BrackenRecipe) -> Vec<Piece> {
+    let middle = plants.iter().map(|p| p.0).sum::<Vec3>() / plants.len().max(1) as f32 + Vec3::Y * 0.5;
+    let [near, middling, far] = recipe.seen;
+    let seen = [0.0, near, middling.max(near), far.max(middling).max(near)];
+    (0..3)
+        .flat_map(|simple| {
+            let mesh = stand(plants, middle, simple, recipe).mesh();
+            // As in `grow`: close by, the simpler shape throws the shadow.
+            let shade = (simple == 1 && recipe.shadow).then(|| Piece { mesh: mesh.clone(), middle, seen: [seen[0], seen[1]], shade: true });
+            shade.into_iter().chain([Piece { mesh, middle, seen: [seen[simple], seen[simple + 1]], shade: false }])
+        })
+        .collect()
 }
 
 fn stand<'a>(plants: &[One], middle: Vec3, simple: usize, recipe: &'a BrackenRecipe) -> Bracken<'a> {

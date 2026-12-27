@@ -14,7 +14,7 @@ use super::collision;
 use super::day::Now;
 use super::lights::FIRELIT;
 use super::origin::Origin;
-use super::painted::{Painted, dressed};
+use super::painted::{LandPaint, Painted, dressed};
 use super::slates;
 use super::tiles::{Land, Plan};
 use crate::player::PlayerCamera;
@@ -29,6 +29,8 @@ const SMALL: f32 = 45.0;
 /// The flame of the lantern on its hook, from the middle of the yard: blender/yard.py. The area's own
 /// lamps are all given away (`MAX_LAMPS`), so this is one of the engine's.
 const LAMP: Vec3 = Vec3::new(-2.77, 1.74, 7.78);
+/// The shed: its middle from the middle of the yard, and half its size.
+const SHED: [Vec2; 2] = [Vec2::new(-4.1, 7.1), Vec2::new(4.3, 3.0)];
 const LUMENS: f32 = 60_000.0;
 /// Metres within which its light throws shadows.
 const SHADOWS_WITHIN: f32 = 16.0;
@@ -115,6 +117,29 @@ fn shell(name: &str, mesh: &Mesh) -> Option<Collider> {
     }
 }
 
+/// The game's own paints for a file of models, by the names they have in Blender.
+pub(super) fn paints(
+    file: &str,
+    gltf: &Gltf,
+    assets: &AssetServer,
+    looks: &Assets<StandardMaterial>,
+    painted: &mut Assets<Painted>,
+    area: &CurrentArea,
+) -> HashMap<AssetId<GltfMaterial>, Handle<Painted>> {
+    let mut paints = HashMap::default();
+    for (name, handle) in &gltf.named_materials {
+        // The loader keeps what the engine paints with under a name of its own.
+        let index = gltf.materials.iter().position(|m| m == handle);
+        let look = index.and_then(|i| assets.get_handle::<StandardMaterial>(format!("{file}#Material{i}/std")));
+        let Some(base) = look.and_then(|h| looks.get(&h)).cloned() else {
+            warn!("{file}: the paint {name} is missing");
+            continue;
+        };
+        paints.insert(handle.id(), painted.add(dressed(name, base, area)));
+    }
+    paints
+}
+
 fn set_up(
     mut commands: Commands,
     model: Res<Model>,
@@ -124,7 +149,7 @@ fn set_up(
     area: Res<CurrentArea>,
     (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
     (mut meshes, looks): (ResMut<Assets<Mesh>>, Res<Assets<StandardMaterial>>),
-    mut painted: ResMut<Assets<Painted>>,
+    (mut painted, lands): (ResMut<Assets<Painted>>, Res<LandPaint>),
 ) {
     if !assets.is_loaded_with_dependencies(&model.0) {
         return;
@@ -139,16 +164,12 @@ fn set_up(
     // set_in.py has whoever goes there look at a point one metre above the middle.
     let place = Vec3::new(at.x + middle.x, spot.target[1] - 1.0, at.y + middle.y);
 
-    let mut paints: HashMap<AssetId<GltfMaterial>, Handle<Painted>> = default();
-    for (name, handle) in &gltf.named_materials {
-        // The loader keeps what the engine paints with under a name of its own.
-        let index = gltf.materials.iter().position(|m| m == handle);
-        let look = index.and_then(|i| assets.get_handle::<StandardMaterial>(format!("{MODEL}#Material{i}/std")));
-        let Some(base) = look.and_then(|h| looks.get(&h)).cloned() else {
-            warn!("the yard's paint {name} is missing");
-            continue;
-        };
-        paints.insert(handle.id(), painted.add(dressed(name, base, &area)));
+    let paints = paints(MODEL, gltf, &assets, &looks, &mut painted, &area);
+    // The yard's own things, and the ground they stand on.
+    for paint in paints.values().chain(&lands.0) {
+        if let Some(mut paint) = painted.get_mut(paint) {
+            paint.extension.under_roof(at + SHED[0], SHED[1]);
+        }
     }
     let yard = commands.spawn((InArea, Name::new("Yard"), Switch::new("yard"), Transform::from_translation(place), Visibility::default())).id();
     commands.spawn((

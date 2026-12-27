@@ -85,6 +85,39 @@ for o in built:
         cut(o.data, (0, 0, 0.45) if o.name == "Shed_Boards" else (0.8, 0.8, 0.8))
 
 
+def worn_even(o, reach=0.22, left=0.18):
+    """The boards' lower ends had split into long teeth, a torn fringe all round the shed. They keep a
+    fifth of that: worn, but sawn once. Of each board, what hangs below its highest notch is drawn up."""
+    b = bmesh.new()
+    b.from_mesh(o.data)
+    done, changed = set(), 0
+    for v in list(b.verts):
+        if v in done:
+            continue
+        board, todo = [], [v]
+        while todo:
+            w = todo.pop()
+            if w not in done:
+                done.add(w)
+                board.append(w)
+                todo += [e.other_vert(w) for e in w.link_edges]
+        low = min(w.co.z for w in board)
+        if low > 0.6 or max(w.co.z for w in board) - low < 0.8:
+            continue  # not one that comes down to the ground
+        end = [w for w in board if w.co.z < low + reach]
+        notch = max(w.co.z for w in end)
+        if notch - low > 0.03:
+            for w in end:
+                w.co.z = notch - (notch - w.co.z) * left - (notch - low) * 0.45
+            changed += 1
+    b.to_mesh(o.data)
+    b.free()
+    print("evened the lower ends of", changed, "boards")
+
+
+worn_even(bpy.data.objects["Shed_Boards"])
+
+
 def gritstone(o):
     """A plain grey stone with a little life in it: the rock of the land has layers, and on a wheel they look like wood."""
     m = bpy.data.materials.new("Gritstone")

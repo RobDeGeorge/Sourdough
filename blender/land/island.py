@@ -52,24 +52,32 @@ HILL = (-82, -165)
 # Where it springs, runs to the lip, falls into the pool, and goes on to the lagoon.
 STREAM = [(-44, -156), (-28, -152), (-11, -149), (-2, -147.5), (-0.6, -147), (13, -144), (24, -138), (44, -128), (72, -134), (98, -130), (124, -142)]
 POOL = (12, -144)
+# The owner's note 28: a large pond on the hill, and the stream comes out of it. Its middle, half its
+# length and width, and how high the water stands; then the way from it to where the stream sprang before.
+POND, POND_WIDE, POND_LEVEL = (-86, -166), (16, 9.5), 39.2
+BROW = [(-74, -164.4), (-70.5, -163.6), (-60, -161), (-52, -158.5)]
 LAGOON = [(128, -112), (150, -98), (176, -108), (200, -112), (206, -136), (186, -150), (192, -176), (170, -196), (150, -182),
           (140, -160), (112, -152), (108, -132)]
 ISLET = (160, -136)
 BAY = (-15, -214)
 # Where one should be able to go on foot: `look_land.py` tries it.
-PLACES = {"cove": (0, -12), "wood": (-70, -72), "meadow": (62, -92), "pool": (20, -132), "falls": (-9, -140), "hill": HILL, "bay": (-15, -204),
+PLACES = {"cove": (0, -12), "wood": (-70, -72), "meadow": (62, -92), "pool": (20, -132), "falls": (-9, -140), "hill": (-66, -152), "bay": (-15, -204),
           "lagoon": (104, -122), "dunes": (214, -150), "cape": (-138, 5), "tide pools": (-183, -20)}
 # Open, level ground where things will be built: name, middle, metres from there to
 # its edge. No tree, bush or rock grows on it. The game knows the names too (`tp green`).
 OPEN = {"workshop": ((62, -104), 13), "green": ((102, -92), 17), "clearing": ((-78, -74), 17), "headland": ((-128, 4), 15),
-        "strand": ((36, -196), 13), "eastfield": ((86, -190), 22), "hilltop": (HILL, 9)}
+        "strand": ((36, -196), 13), "eastfield": ((86, -190), 22), "hilltop": ((-66, -152), 5)}
+# Kept free as well, but left as uneven as it is: what lies there is set down by `THINGS` in wood.rs.
+# The other two keep a view open: from the headland to the sea, and from the hill's far shoulder
+# over cove, yard, ford and lagoon, which its round top hides from the middle of it.
+KEPT = {"fallenpine": ((-92, -36), 5.5), "seaview": ((-142, 27), 12), "outlook": ((-60, -149), 8), "pond": (POND, 20)}
 # Trodden ways from place to place. Where one meets the stream, one wades: `run` comes after.
 WAYS = {
     "workshop": [(-1, -58), (-2.6, -62), (12, -74), (30, -88), (48, -98), (62, -104)],
     "lagoon": [(62, -104), (78, -105), (90, -110), (104, -120)],
     "bay": [(12, -74), (17, -92), (21, -112), (24, -130), (33, -139), (37, -152), (36, -174), (36, -196), (18, -201), (0, -205), (-12, -207)],
     "eastfield": [(37, -152), (50, -164), (68, -178), (86, -190)],
-    "hill": [(-78, -74), (-104, -92), (-128, -118), (-130, -146), (-108, -164), (-82, -165)],
+    "hill": [(-78, -74), (-104, -92), (-128, -118), (-130, -146), (-114, -150), (-100, -149.5), (-86, -151), (-75, -152), (-66, -152)],
     "cape": [(-2, -60), (-22, -66), (-50, -72), (-78, -74), (-100, -58), (-114, -30), (-128, 4)],
 }
 FORD = (29.4, -135.8, 2.3)  # where that way goes through the stream, and how high it lies there
@@ -135,13 +143,16 @@ def course():
     """The stream's bed, [(x, y, height), ...]: it only ever goes down."""
     lip = 5.4 + LEDGE_UP
     spring = max(lip + 2.2, lip + 0.6 + HILL_UP * hill(*far_off(STREAM[0])) * 0.9)
-    points = list(STREAM)
-    high = [spring, lip + (spring - lip) * 0.45, lip + 0.5, lip, POOL_BED, POOL_BED - 0.1, 2.4, 1.8, 1.2, 0.6, -0.1]
+    brow = BROW if there("hill") else []
+    points = brow + STREAM
+    high = [POND_LEVEL - FULL, POND_LEVEL - FULL, POND_LEVEL - FULL - 0.7, spring + (POND_LEVEL - spring) * 0.45][:len(brow)] + [spring, lip + (spring - lip) * 0.45, lip + 0.5, lip, POOL_BED, POOL_BED - 0.1, 2.4, 1.8, 1.2, 0.6, -0.1]
     if "lagoon" in WITHOUT:
         points += [(152, -152), *OUTLET]
         high += [-0.15, -0.2, -0.3, -0.4, -0.6]
     p = curve(line(points), 14)
-    return np.column_stack([p, np.interp(np.arange(len(p)), np.arange(len(points)) * 14, high)])
+    # The last column is 0 where the old stream sprang and 1 at its end: from there on it stays as it was.
+    first, last = 14 * len(brow), len(p) - 1
+    return np.column_stack([p, np.interp(np.arange(len(p)), np.arange(len(points)) * 14, high), (np.arange(len(p)) - first) / (last - first)])
 
 
 FULL = 0.25  # how high the water stands over the line of the stream's course
@@ -174,6 +185,30 @@ def pool_edge(angle):
     return 6.3 * (1 + 0.10 * np.sin(2 * angle + 0.7) + 0.06 * np.sin(3 * angle + 2.0) + 0.035 * np.sin(5 * angle))
 
 
+def pond_edge(angle):
+    """Metres from the pond's middle to its shore, that way: bays and a blunt point or two."""
+    oval = 1 / np.hypot(np.cos(angle) / (POND_WIDE[0] * S), np.sin(angle) / (POND_WIDE[1] * S))
+    return oval * (1 + 0.09 * np.sin(2 * angle + 0.9) + 0.08 * np.sin(3 * angle + 2.6) + 0.045 * np.sin(5 * angle + 1.0) + 0.02 * np.sin(9 * angle))
+
+
+def pond(land):
+    """The basin on the hill. Where the top is too low for the water it gets a low bank, but not where the stream runs out."""
+    x, y = far_off(POND)
+    far = np.hypot(land.x - x, land.y - y) / pond_edge(np.arctan2(land.y - y, land.x - x))
+    if far.min() > 2.7:
+        return
+    c = course()
+    by = land.along(c[:57])[0]
+    bank = POND_LEVEL + np.interp(far, [1.0, 1.05, 1.2, 2.4], [0, 0.14, 0.38, -1.5]) + land.noise(4, 2, 97) * 0.10 * (far > 1.04)
+    # Beyond the crest less and less of it, so that it runs out into the hillside however steep that is.
+    add = np.maximum(bank - land.z, 0) * smooth(2.4, 1.15, far) * smooth(2.6, 5.5, by)
+    land.z = np.where(far > 1, land.z + add, land.z)
+    bed = POND_LEVEL + np.interp(far, [0, 0.4, 0.65, 0.84, 1.0, 1.08, 1.4], [-1.9, -1.75, -1.1, -0.3, 0, 0.22, 1.5]) + land.noise(5, 3, 98) * 0.14 * smooth(0.95, 0.7, far)
+    land.z = np.minimum(land.z, bed + 30 * smooth(1.35, 1.6, far))
+    if land.stone is not None:
+        land.stone = np.maximum(land.stone, smooth(1.07, 0.99, far + land.noise(3, 2, 99) * 0.05))
+
+
 SHEET = np.linspace(-2.6, 2.6, 14)  # `REACH` and `MANY` in brook.rs
 
 
@@ -202,13 +237,22 @@ def waters(ground):
     px, py = fall()[2]
     edge = [(px + e * np.cos(v), -(py + e * np.sin(v))) for v, e in zip(a, pool_edge(a))]
     three = lambda ps: [[round(float(v), 3) for v in p] for p in ps]
+    spring = {}
+    if there("hill"):
+        ox, oy = far_off(POND)
+        v = np.linspace(0, 2 * np.pi, 72, endpoint=False)
+        spot = lambda out: (ox + out * pond_edge(v) * np.cos(v), oy + out * pond_edge(v) * np.sin(v))
+        # How deep the baked ground lies under the water, in rings from the middle outwards; below zero it stands out.
+        rings = [{"out": out, "deep": [round(float(d), 3) for d in np.clip(POND_LEVEL - ground(*spot(out)), -3, 3)]}
+                 for out in (0.0, 0.2, 0.4, 0.55, 0.7, 0.8, 0.88, 0.94, 1.0, 1.05)]
+        spring = {"spring": {"middle": three([(ox, POND_LEVEL, -oy)])[0], "edge": three([(x, -y) for x, y in zip(*spot(1.0))]), "rings": rings}}
     p = np.array(points)
     way = np.gradient(p[:, [0, 2]], axis=0)
     way /= np.maximum(np.hypot(*way.T), 1e-6)[:, None]
     # To the right of the way it goes: `flat.cross(Y)` in brook.rs.
     x, z = (p[:, [k]] + side * SHEET for k, side in ((0, -way[:, [1]]), (2, way[:, [0]])))
     deep = np.clip(p[:, [1]] - ground(x, -z), -1, 1)
-    return [{"line": three(points), "deep": three(deep), "pool": {"middle": three([(px, POOL_BED + FULL, -py)])[0], "edge": three(edge)}}]
+    return [{"line": three(points), "deep": three(deep), "pool": {"middle": three([(px, POOL_BED + FULL, -py)])[0], "edge": three(edge)}, **spring}]
 
 
 def run(land):
@@ -216,7 +260,7 @@ def run(land):
     if "stream" in WITHOUT:
         return
     c = course()
-    by, _, rest = land.along(np.column_stack([c, np.linspace(0, 1, len(c))]))
+    by, _, rest = land.along(c)
     level, gone = rest[..., 0] + FULL, rest[..., 1]
     half, deep = channel(gone)
     # The valley's sides come and go; the bank keeps to the water, but is never straight.
@@ -230,6 +274,8 @@ def run(land):
     # Filled up too where the ground is too low; not in the lagoon.
     full = smooth(3.4, 2.4, by) * smooth(0.9, 0.84, gone)
     land.z = land.z * (1 - full) + full * ground
+    if there("hill"):
+        pond(land)
     # The pool under the fall. After the bed, or that would run through it as a sill.
     edge, way, (x, y) = fall()
     far = np.hypot(land.x - x, land.y - y) / pool_edge(np.arctan2(land.y - y, land.x - x))
@@ -292,7 +338,8 @@ def ways():
 
 def places():
     """For the game: [{name, at, wide}], in its axes; ground with nothing on it."""
-    return [{"name": n, "at": [round(x, 1), round(-y, 1)], "wide": wide} for n, (p, wide) in OPEN.items() for x, y in [far_off(p)]]
+    return [{"name": n, "at": [round(x, 1), round(-y, 1)], "wide": wide} for n, (p, wide) in OPEN.items() for x, y in [far_off(p)]] \
+        + [{"name": n, "at": [float(x), float(-y)], "wide": wide, "level": False} for n, ((x, y), wide) in KEPT.items()]
 
 
 def after(land):
@@ -399,6 +446,12 @@ def shape(land):
         land.bluff(bench, 3.4 + land.noise(13, 3, 14) * 0.9, lip=lip * 0.8, ledges=2)
         high = 7.2 + 5.0 * smooth(east(-85), east(-160), X) + land.noise(32, 3, 4) * 1.9 + land.noise(9, 2, 15) * 0.4
         land.bluff(cape, high, lip=lip, ledges=3)
+        # It rose towards the cliff, and from the open spot one saw grass and no sea. So towards the
+        # south-west a wide shallow dip runs out to the edge, lower the farther one looks.
+        (x, y), (u, v) = far_off(OPEN["headland"][0]), (-0.6, 0.8)
+        along, across = (X - x) * u + (Y - y) * v, np.abs((Y - y) * u - (X - x) * v)
+        dip = smooth(0, 12, along) * smooth(1.0, 0.55, across / (9 + 0.55 * np.maximum(along, 0)))
+        land.z = land.z * (1 - dip) + dip * np.minimum(land.z, 10.0 - 0.028 * along + land.noise(11, 2, 91) * 0.25)
         # Flat rock at its foot, full of pools at low tide.
         foot = smooth(-60 - 12 * S, -60 - 50 * S, X + land.noise(16, 2, 66) * 10) * smooth(-60 - 8 * S, -60 + 38 * S, Y + land.noise(16, 2, 67) * 10)
         foot = foot * smooth(-26, -16, d) * (cape < -1.5)

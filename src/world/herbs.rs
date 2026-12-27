@@ -120,8 +120,13 @@ impl Bed {
         let edge = rise(0.02, 0.2, beside) * 0.16;
         Self {
             mallow: rise(0.69, 0.82, patchy(x / 2.9, z / 2.9, 11) + edge),
-            chickweed: rise(0.71, 0.84, Self::straggling(x, z) + edge * 0.6),
+            chickweed: rise(0.68, 0.92, Self::straggling(x, z) + edge * 0.6) * (1.0 - 0.75 * rise(0.05, 0.55, Self::gaps(x, z))),
         }
+    }
+
+    /// Where grass comes up through the mat, or it lay there like a carpet: -1 to 1.
+    fn gaps(x: f32, z: f32) -> f32 {
+        (x * 2.1 + 1.7 * (z * 1.3).sin()).sin() * (z * 2.3 + 1.5 * (x * 1.1 + 0.8).sin()).sin()
     }
 
     /// `patchy` alone lies along its grid: two high corners side by side were a straight strip like a carpet.

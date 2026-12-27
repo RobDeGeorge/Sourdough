@@ -21,6 +21,7 @@ use super::collision;
 use super::lights::SHADOW_ONLY;
 use super::origin::Origin;
 use super::painted::{Painted, dressed};
+use super::timber::Timber;
 use super::strewn::{Rule, Stands, strewn};
 use super::tiles::{Behind, Kept, Land, Plan, Raw, Square, eye};
 use crate::area::{CurrentArea, InArea, SolidDef};
@@ -48,6 +49,8 @@ struct Model {
     /// The last two, for putting many together.
     far: [Option<Plain>; 2],
     solid: Option<Collider>,
+    /// Its thick wood, for the ship.
+    wood: Timber,
     /// From where it stands to its furthest point.
     reach: f32,
     paint: Handle<Painted>,
@@ -92,7 +95,7 @@ struct Made {
 }
 
 #[derive(Resource)]
-struct Growing {
+pub(super) struct Growing {
     file: Handle<Gltf>,
     /// For each rule, the shapes of its kind. Empty until the file has come.
     models: Arc<Vec<Vec<Model>>>,
@@ -158,7 +161,7 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                 break;
             }
             names.sort();
-            let mut model = Model { levels: default(), far: default(), solid: None, reach: 0.0, paint: default(), upright: true };
+            let mut model = Model { levels: default(), far: default(), solid: None, wood: default(), reach: 0.0, paint: default(), upright: true };
             for name in names {
                 let Some((material, level)) = name[start.len()..].rsplit_once('.').and_then(|(m, l)| Some((m, l.parse::<usize>().ok().filter(|l| *l < 4)?))) else { continue };
                 // All of the file, or none of it.
@@ -179,6 +182,9 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                     };
                     if shape.is_some() {
                         model.solid = collision::collider(shape, mesh);
+                    }
+                    if material == "Bark" {
+                        model.wood = Timber::of(mesh);
                     }
                     model.upright &= material != "Rock";
                 }
@@ -429,6 +435,16 @@ fn stand(
         stays
     });
     behind.0 |= late.iter().any(|l| l.square.away(at, *origin) < CLUMPS);
+}
+
+impl Growing {
+    /// The thick wood of what grows round a place, in the world.
+    pub(super) fn wood(&self, place: Vec3, reach: f32) -> impl Iterator<Item = Vec4> + '_ {
+        let ones = self.lots.values().flat_map(|m| &m.ones);
+        ones.map(|o| (&self.models[o.model.0][o.model.1], o))
+            .filter(move |(m, o)| o.at.translation.distance(place) < reach + m.reach * o.at.scale.x)
+            .flat_map(move |(m, o)| m.wood.near(&o.at, place, reach))
+    }
 }
 
 /// The near ones: how finely each is drawn, and whether it is solid.

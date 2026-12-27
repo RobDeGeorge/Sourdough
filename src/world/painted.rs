@@ -94,6 +94,10 @@ pub struct Surface {
     pub pool: Vec4,
     /// `Pool::rings`.
     pub rings: [Vec4; RINGS],
+    /// An open shed: its middle, and half its size along x and z; 0 is none.
+    roof: Vec4,
+    /// The dense wood: x, z and how far it reaches; 0 is none.
+    wood: Vec4,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -202,12 +206,19 @@ impl PaintedLight {
                 near: [Vec4::ZERO; NEAR],
                 pool: Vec4::ZERO,
                 rings: [Vec4::ZERO; RINGS],
+                roof: Vec4::ZERO,
+                wood: area.def.wood.map_or(Vec4::ZERO, |w| Vec4::new(w.at.x, w.at.y, w.wide, 0.0)),
             },
         }
     }
 }
 
 impl PaintedLight {
+    /// What is under the roof of an open shed is not lit by the blue above it. Places in the world.
+    pub fn under_roof(&mut self, middle: Vec2, half: Vec2) {
+        self.surface.roof = Vec4::new(middle.x, middle.y, half.x, half.y);
+    }
+
     /// Its glow comes and goes with the lamps.
     pub fn lit_at_dusk(&mut self) {
         self.surface.kind.w = 1.0;

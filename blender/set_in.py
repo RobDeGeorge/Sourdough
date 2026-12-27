@@ -211,7 +211,7 @@ def main():
     within = within * within * (3 - 2 * within)
     for p in plan.get("places", []):
         d = np.hypot(X - p["at"][0], Y + p["at"][1])
-        if d.min() > 1 or not (d[changed] < p["wide"] + ROUND_IT).any():
+        if not p.get("level", True) or d.min() > 1 or not (d[changed] < p["wide"] + ROUND_IT).any():
             continue
         flat = float(np.median(z[d < p["wide"]]))
         k = np.clip((d - p["wide"]) / ROUND_IT, 0, 1)
@@ -273,7 +273,7 @@ def main():
     about = json.loads((place / "area.json").read_text())
     about |= {"name": name, "tiles": True, "own_ground": half, "holds": place.name, "made_with": f"{number((place / 'scene.glb').read_bytes()):016x}"}
     # What grows on the land comes with the land.
-    about |= {k: v for k, v in json.loads((land / "area.json").read_text()).items() if k in ("strewn", "heaths")}
+    about |= {k: v for k, v in json.loads((land / "area.json").read_text()).items() if k in ("strewn", "heaths", "wood")}
     (new / "area.json").write_text(json.dumps(about, indent=1) + "\n")
     print(f"{len(drop)} far parts left behind; {name} is in {new}")
 
