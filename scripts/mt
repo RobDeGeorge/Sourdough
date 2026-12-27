@@ -142,8 +142,8 @@ build_to_come() {
   has=$(ps -eo rss,args | awk '/[r]ustc / && !/wasm32/ {n += $1} END {print int(n / 1024)}')
   echo $((has < most ? most - has : 0))
 }
-# A world takes 2 GB, within its first minute; afterwards it has what it needs.
-worlds_to_come() { ps -eo etimes,rss,args | awk '$3 ~ /\/mindtide$/ && $1 < 60 && $2 < 2000000 {n += 2000 - $2 / 1024} END {print int(n)}'; }
+# A world takes 2 GB, within its first minute; afterwards it has what it needs. Trials are called mindtide-few and the like.
+worlds_to_come() { ps -eo etimes,rss,args | awk '$3 ~ /(^|\/)mindtide[^\/.]*$/ && $1 < 60 && $2 < 2000000 {n += 2000 - $2 / 1024} END {print int(n)}'; }
 free_mb() { awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo; }
 can_begin() { [ "$1" = 0 ] || { [ $(($(free_mb) - $(build_to_come))) -ge "$1" ] && flock -s -n "$BUILDING" true; }; }
 
@@ -339,6 +339,7 @@ walk_place() {
 }
 # For a world that is no walk: waits for room and a place, which it holds in `place` until it ends. The next one looks at
 # the memory only after this one has begun: from then on `worlds_to_come` counts it.
+is_world() { case "${1##*/}" in *.*) return 1 ;; mindtide*) [ -f "$1" ] && [ -x "$1" ] ;; *) return 1 ;; esac; }
 world_place() {
   local said="" starting
   while :; do
@@ -664,7 +665,7 @@ t_spare() {
   # and says so only in the journal. So wait for that, and tell "never began" from "failed".
   local began rc place="" starting=""
   # A world of its own takes one of the places for walks, however it is started.
-  for a in "$@"; do case "$a" in */mindtide|mindtide) [ -n "${MT_PLACED:-}${MT_ALONE:-}" ] || { world_place; break; } ;; esac; done
+  if [ -z "${MT_PLACED:-}${MT_ALONE:-}" ]; then for a in "$@"; do is_world "$a" && { world_place; break; }; done; fi
   began=$(mktemp -u "$TMPDIR/spare-XXXXXX")
   while :; do
     if ! flock -s -n "$MEASURING" true; then echo "somebody is measuring speed: this begins when they are done" >&2; flock -s "$MEASURING" true; fi
