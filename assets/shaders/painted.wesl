@@ -102,6 +102,12 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
     return sum * view.exposure;
 }
 
+// Where a leaf's stalk is: `lobed` in src/world/hawthorn.rs.
+fn leaf_foot(uv: vec2<f32>) -> vec3<f32> {
+    let x = floor(uv.x / 4096.0);
+    return vec3<f32>(x / 256.0 - 8.0, uv.y * 8.0, (uv.x - x * 4096.0) / 256.0 - 8.0);
+}
+
 @vertex
 fn vertex(raw: Vertex) -> VertexOutput {
     let v = decompress_vertex(raw, raw.instance_index);
@@ -140,6 +146,13 @@ fn vertex(raw: Vertex) -> VertexOutput {
             out.world_position.x += push;
             out.world_position.z += push * 0.35;
             out.world_position.y -= push * push * 0.45;
+        }
+    }
+    @if(VERTEX_UVS_A) {
+        if surface.kind.w == 6.0 && v.uv.x > 0.0 {
+            // A thorn's leaf right before the eye would fill the view: it draws in to its stalk.
+            let foot = mesh_functions::mesh_position_local_to_world(model, vec4<f32>(leaf_foot(v.uv), 1.0)).xyz;
+            out.world_position = vec4<f32>(mix(foot, out.world_position.xyz, smoothstep(0.35, 0.75, distance(foot, view.world_position.xyz))), 1.0);
         }
     }
     var level = 0.0;
