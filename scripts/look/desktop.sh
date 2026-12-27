@@ -56,6 +56,14 @@ if [ "${1:-}" = leave ]; then
     close) gone "window closed" scripts/look/close_window.py "$W" ;;
   esac; exit
 fi
+# Long pages, what is held down, and quick keys, over the whole of a large screen.
+if [ "${1:-}" = held ]; then
+  key Escape 3; shot 60-keys; xdotool keydown Down; sleep 1; xdotool keyup Down; shot 61-keys-below; xdotool keydown Up; sleep 1; xdotool keyup Up; shot 62-keys-top-again
+  key 2; shot 63-settings; xdotool keydown Right; sleep 1.5; xdotool keyup Right; shot 64-held-right; key Escape; sleep 0.5
+  key t; sleep 1; say "help"; key Return; shot 65-console; key Escape; sleep 0.5; key n; sleep 1; shot 66-note; key Escape; sleep 0.5
+  key t; sleep 1; xdotool key Escape n; sleep 1.5; shot 67-note-in-haste; key Escape
+  key F10; wait $GAME_IS; echo "F10: $?"; exit
+fi
 if [ "${1:-}" = size ]; then
   wide() { echo "$1: $(xdotool getwindowgeometry "$W" | tail -1)"; }
   wide "started ${GAME_ARGS:-as a window}"; key Escape; shot 50-menu; key 3; shot 51-keys; xdotool keydown Down; sleep 1; xdotool keyup Down; shot 52-keys-below; key Escape
