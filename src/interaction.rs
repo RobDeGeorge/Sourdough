@@ -6,6 +6,7 @@ use crate::area::{CurrentArea, InteractableDef};
 use crate::messages::{ToGame, ToUi};
 use crate::player::{PlayerCamera, PlayerIntent};
 use crate::state::AppState;
+use crate::world::TOWER;
 
 /// Somebody one can talk to: put on their body by `people.rs`.
 #[derive(Component)]
@@ -52,6 +53,8 @@ pub fn in_reach<'a>(area: &'a CurrentArea, camera: &Transform) -> impl Iterator<
         })
         .filter(|(distance, _, i)| *distance <= i.radius)
         // Not through a wall. What hangs on one may count as inside it.
+        // The lighthouse has nothing on its walls, and Mara stands just outside.
+        .filter(move |(_, _, i)| room != Some(TOWER) || area.room_at(i.pos.into()) == room)
         .filter(move |(_, _, i)| room.is_none() || area.room_at(i.pos.into()).is_none_or(|its| Some(its) == room))
 }
 

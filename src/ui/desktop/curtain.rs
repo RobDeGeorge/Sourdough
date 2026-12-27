@@ -1,7 +1,8 @@
 //! The loader stays until all that can be seen here can be drawn. Outside the browser the engine
 //! gets its programs for the graphics card ready beside the game, and leaves out what still waits
 //! for one: the world would begin black, and grass come up as one turns round. So behind the
-//! loader the camera looks about once at every named place, and then we wait for what it asked for.
+//! loader the camera looks about once where one arrives, and then we wait for what it asked for.
+//! `MINDTIDE_TOUR=all` goes on to every named place, to see in the log what they ask for beyond that.
 
 use bevy::prelude::*;
 use bevy::render::render_resource::PipelineCache;
@@ -30,6 +31,8 @@ pub struct Curtain {
     /// What the loader says we are at.
     pub doing: String,
     views: Vec<Transform>,
+    /// The other places, if they are asked for.
+    later: Vec<Transform>,
     down: bool,
     since: f32,
     quiet: u32,
@@ -94,7 +97,11 @@ fn look_about(
         if matches!(event, ToUi::Ready { .. }) {
             let places = handles.as_ref().and_then(|h| lore.get(&h.lore)).map(|l| &l.places);
             let spots = places.into_iter().flat_map(|p| p.values()).map(|s| (s.pos, s.target));
-            *curtain = Curtain { doing: String::new(), views: views(spots), down: true, since: now, quiet: 0 };
+            *curtain = Curtain { doing: String::new(), down: true, since: now, ..default() };
+            if std::env::var("MINDTIDE_TOUR").is_ok_and(|v| v == "all") {
+                curtain.later = views(spots);
+            }
+            curtain.views = camera.single().map(|c| views([(c.translation.into(), (c.translation + *c.forward()).into())].into_iter())).unwrap_or_default();
             info!("start: the world stands after {now:.1} s");
         }
     }
@@ -118,6 +125,12 @@ fn look_about(
     let left = waiting.0.load(Relaxed);
     curtain.doing = if left > 0 { format!("Getting the graphics card ready: {left} to go") } else { "Opening the door".into() };
     let late = now - curtain.since > LONGEST;
+    if curtain.quiet >= QUIET && !curtain.later.is_empty() {
+        info!("start: ready where one arrives after {now:.1} s, {} programs", waiting.1.load(Relaxed));
+        curtain.views = std::mem::take(&mut curtain.later);
+        curtain.quiet = 0;
+        return;
+    }
     if curtain.quiet >= QUIET || late {
         if late {
             warn!("{} drawing programs are still not ready", waiting.0.load(Relaxed));

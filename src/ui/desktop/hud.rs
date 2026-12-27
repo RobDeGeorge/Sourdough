@@ -42,6 +42,7 @@ struct Held {
     hands: Option<&'static str>,
     boat: Option<&'static str>,
     seat: Option<&'static str>,
+    door: Option<&'static str>,
     body: Option<&'static str>,
     ship: Option<&'static str>,
 }
@@ -50,7 +51,7 @@ const STEER: &str = "*W S* Ahead, back   *A D* or mouse Steer   *Space Q* Up, do
 
 /// The one line of keys that matter now; the names come from `ToUi`. `*so*` is a key.
 fn hint(held: &Held) -> &'static str {
-    let by_hand = held.seat.is_some() || held.hands.is_some() || held.boat.is_some();
+    let by_hand = held.seat.is_some() || held.door.is_some() || held.hands.is_some() || held.boat.is_some();
     if let Some(ship) = held.ship.filter(|&s| s != "beside" || !by_hand) {
         return match ship {
             "ladder" => "*E* Climb aboard",
@@ -65,7 +66,7 @@ fn hint(held: &Held) -> &'static str {
         };
     }
     let carrying = (held.hands == Some("carrying")).then_some(if held.boat == Some("near") { "loading" } else { "carrying" });
-    match carrying.or(held.seat).or(held.hands).or(held.boat).or(held.body) {
+    match carrying.or(held.seat).or(held.door).or(held.hands).or(held.boat).or(held.body) {
         Some("within_reach") => "*G* Pick up",
         Some("carrying") => "*F* Throw   *G* Put down",
         Some("loading") => "*E* Take the oars with it   *F* Throw   *G* Put down",
@@ -73,6 +74,8 @@ fn hint(held: &Held) -> &'static str {
         Some("afloat") => "*W A S D* Row",
         Some("landing") => "*W A S D* Row   *E* Step out",
         Some("seat") => "*E* Sit down",
+        Some("shut") => "*E* Open the door",
+        Some("open") => "*E* Shut the door",
         Some("seated") => "*E* Get up",
         Some("low") => "*Ctrl* Stand up",
         Some("swimming") => "*Q* Dive   *Shift* Faster",
@@ -179,6 +182,7 @@ fn hear(
             ToUi::Hands { state } => held.hands = *state,
             ToUi::Boat { state } => held.boat = *state,
             ToUi::Seat { state } => held.seat = *state,
+            ToUi::Door { state } => held.door = *state,
             ToUi::Body { state } => held.body = *state,
             ToUi::Ship { state } => held.ship = *state,
             ToUi::Arriving { .. } => {
@@ -190,7 +194,9 @@ fn hear(
                 dials.0.set_if_neq(Text(gauges(*speed, *high)));
                 dials.1.set_if_neq(if *aboard && !*inside { Visibility::Inherited } else { Visibility::Hidden });
             }
-            _ => {}
+            // Named one by one, so that a new message cannot be forgotten: the files beside
+            // this one hear these. Nobody hears `Sound` and `Air` yet.
+            ToUi::Ready { .. } | ToUi::Failed { .. } | ToUi::Facing { .. } | ToUi::Hud { .. } | ToUi::Interact { .. } | ToUi::Sound { .. } | ToUi::Air { .. } | ToUi::Clock { .. } | ToUi::Bookmark { .. } | ToUi::Things { .. } | ToUi::Answer { .. } => {}
         }
     }
     if hint(&before) != hint(&held) {
@@ -269,6 +275,7 @@ mod tests {
         let held = Held { hands: Some("carrying"), boat: Some("near"), body: Some("low"), ..default() };
         assert!(hint(&held).contains("with it") && hint(&held).contains("Throw"));
         assert_eq!(hint(&Held { boat: None, ..held.clone() }), "*F* Throw   *G* Put down");
+        assert_eq!(hint(&Held { hands: Some("within_reach"), door: Some("shut"), ..default() }), "*E* Open the door");
         assert_eq!(hint(&Held { hands: Some("within_reach"), seat: Some("seat"), ..default() }), "*E* Sit down");
         // The ladder is only pointed out to empty hands; at the stick only she counts.
         assert!(hint(&Held { ship: Some("beside"), ..held.clone() }).contains("Throw"));
