@@ -80,7 +80,7 @@ t_turn() {
         # Only the build is in the way, of the others too: say already who goes first when it ends.
         if [ "$rank" -lt 2 ] && [ -z "$told" ]; then exec 6>"$LOCK.$rank"; flock -s 6; told=1; fi
         [ "$said" = build ] || { echo "not in line yet: waiting for somebody's browser build or Blender"; said=build; }
-        flock -s "$BUILDING" true 4>&- 6>&- # awake the moment it ends: there may be another right behind it
+        bare flock -s "$BUILDING" true # awake the moment it ends: there may be another right behind it
       fi
     done
     [ -z "$few" ] || { exec {few}>&-; few=""; }
@@ -88,8 +88,8 @@ t_turn() {
     if [ -z "$mine" ] && [ -z "${MT_LAST:-}" ]; then
       mkdir -p "$LOCK.line"; mine=$LOCK.line/$rank-$kind$(date +%s%N)-$need-$$; exec {place}>"$LOCK.line/.$$"; flock "$place"; mv "$LOCK.line/.$$" "$mine" # held before it can be seen
       [ -z "$said" ] || echo "in line since $(date +%H:%M)"; fi
-    for ((r = 0; r < rank; r++)); do flock "$LOCK.$r" true; done
-    exec 7>"$LOCK"; flock 7
+    for ((r = 0; r < rank; r++)); do bare flock "$LOCK.$r" true; done
+    exec 7>"$LOCK"; bare flock 7
     better=""
     for ((r = 0; r < rank; r++)); do flock -n "$LOCK.$r" true || better=1; done
     # The full check of what is live already comes last of all, but no later than in two hours.
@@ -110,6 +110,15 @@ t_turn() {
   [ -z "$mine" ] || { rm -f "$mine"; exec {place}>&-; }
   MT_LAST="" MT_ALONE=1 "$@" 7>&- 3>&-
 }
+# For what `t_turn` waits in: without its place in line and all else it holds. Somebody who ends a waiting job ends only the
+# script; what it waited in lives on, and kept such a place for two hours with nobody behind it.
+bare() (
+  exec 4>&- 6>&-
+  [ -z "$waits" ] || exec {waits}>&-
+  [ -z "$few" ] || exec {few}>&-
+  [ -z "$place" ] || exec {place}>&-
+  exec "$@"
+)
 # Whose turn is first, as a word to compare: full checks (0) before the others, each by when it came. But pictures of a few
 # minutes once stood over an hour behind check after check: after half an hour a job counts as a check that came just then:
 # in rank 1 every job, also a speed measuring, in rank 2 the short ones. Rank 2 still waits for all of rank 1.
