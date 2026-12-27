@@ -2,14 +2,15 @@
 # guard.sh <hottest, or 0> <least free GB> <folder whose pictures are told, or -> <command ...>
 # Runs on zion or rhea, as mindtide, around everything we do there. The machine is the owner's: the command stands still
 # while a game runs, while the owner has said BUSY (~/.hold, from kora), while the card is too hot or does not say how
-# hot it is, and when kora has not been heard for 40 seconds (~/.free, touched from there every 10). It is ended after ten
+# hot it is, and when kora has not been heard for 40 seconds (~/.free, or HEARD, touched from there every 10). It is ended after ten
 # minutes of BUSY or of a game, since what stands still keeps its memory; after five without kora; when the disk
-# runs low; and after LIMIT seconds of work, if that is set. Lines that begin with @@ are for kora: scripts/afar/afar.py.
+# runs low or less than 3 GB of memory are left, since zion has nothing to fall back on; and after LIMIT seconds of work, if that is set. Lines that begin with @@ are for kora: scripts/afar/afar.py.
 [ "$(whoami)" = mindtide ] || { echo "@@refused not mindtide but $(whoami)"; exit 77; }
 hot=$1 least=$2 pics=$3; shift 3
 heat() { timeout -k 1 3 nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null | head -1 | cut -d. -f1 | grep -xE '[0-9]+'; }
 room() { df --output=avail -BG ~ | tail -1 | tr -dc 0-9; }
-unheard() { echo $(($(date +%s) - $(stat -c %Y ~/.free 2>/dev/null || echo 0))); }
+memory() { awk '/^MemAvailable/ {print int($2 / 1048576)}' "${MEMINFO:-/proc/meminfo}"; }
+unheard() { echo $(($(date +%s) - $(stat -c %Y ~/"${HEARD:-.free}" 2>/dev/null || echo 0))); }
 # BESIDE=1: whoever measures has said that a build may run beside it. The owner's own game counts all the same.
 unseen() { # started under xvfb-run, on a screen that nobody sees: a measurement, nobody plays
   local p=$1; while [ -n "$p" ] && [ "$p" -gt 1 ]; do [ "$(ps -o comm= -p "$p")" != xvfb-run ] || return 0; p=$(ps -o ppid= -p "$p" | tr -d ' '); done; return 1
@@ -21,10 +22,11 @@ game() { # whoever else has a game open: the owner, or zion's Claude measuring, 
 taken() { local g; g=$(game); if [ -n "$g" ]; then echo "a game runs: $g"; elif [ -e ~/.hold ]; then cat ~/.hold
   elif [ -z "${BESIDE:-}" ] && [ -n "$(find /tmp/mindtide-measuring -mmin -180 2>/dev/null)" ]; then echo "somebody measures here"; fi; } # that file is theirs: touch it before a series, remove it after
 if [ "$1" = --look ]; then
-  t=$(taken); echo "@@free ${t:-yes}"; echo "@@temp $(heat)"; echo "@@room $(room)"; exit 0
+  t=$(taken); echo "@@free ${t:-yes}"; echo "@@temp $(heat)"; echo "@@room $(room)"; echo "@@memory $(memory)"; exit 0
 fi
 why=$(taken); [ -z "$why" ] || { echo "@@busy $why"; exit 75; }
 [ "$(room)" -ge "$least" ] || { echo "@@refused only $(room) GB of disk left, $least must stay"; exit 78; }
+[ "$(memory)" -ge 6 ] || { echo "@@refused only $(memory) GB of memory free, 6 are needed to begin"; exit 78; }
 setsid "$@" & job=$!; parent=$PPID; held=""; since=0; worked=0; last=$SECONDS; told=""; n=0
 all() { pkill "$1" -s $job; } # the whole session: some programs, timeout for one, make a group of their own
 over() { trap - EXIT; all -TERM; all -CONT; sleep 2; all -KILL; }
@@ -54,6 +56,7 @@ while kill -0 $job 2>/dev/null; do
   held=$why; last=$SECONDS
   [ $((n++ % 5)) = 0 ] && [ -n "$t" ] && echo "@@temp $t"
   if [ "$(room)" -lt "$least" ]; then echo "@@refused the disk runs low, so this was ended: $(room) GB left"; over; exit 78; fi
+  if [ "$(memory)" -lt 3 ]; then echo "@@refused memory runs low, so this was ended: $(memory) GB left"; over; exit 78; fi
   [ "$(ps -o ppid= -p $$ | tr -d ' ')" = "$parent" ] || { over; exit 143; } # the line to kora is cut
   if [ "$pics" != - ]; then # finished pictures: the newest that has not grown for two seconds
     new=$(find "$pics" -maxdepth 2 \( -name '*.png' -o -name '*.jpg' \) -newermt '-1 day' -not -newermt '-2 seconds' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1)

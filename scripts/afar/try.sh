@@ -6,7 +6,8 @@ cat > bin/df <<<$'#!/bin/bash\necho; echo " $(cat '$R$'/disk)G"'
 cat > bin/ps <<<$'#!/bin/bash\nif [[ "$*" == *user:32* ]]; then [ -e '$R$'/game ] && echo "zion 1 mindtide ./mindtide"; exit 0; fi; exec /usr/bin/ps "$@"'
 chmod +x bin/*; ok=0; bad=0
 t(){ if eval "$2"; then ok=$((ok+1)); else bad=$((bad+1)); echo "WRONG: $1"; cat out | tail -4; fi; }
-fresh(){ rm -f hang game ticks out home/.hold; echo 50.2 > heat; echo 50 > disk; touch home/.free; :> ticks; }
+mem(){ echo "MemAvailable: $(($1 * 1048576)) kB" > mem; }; export MEMINFO=$R/mem
+fresh(){ rm -f hang game ticks out home/.hold; mem 20; echo 50.2 > heat; echo 50 > disk; touch home/.free; :> ticks; }
 go(){ (while [ ! -e $R/deaf ]; do touch $R/home/.free 2>/dev/null; sleep 5; done) & T=$!; HOME=$R/home PATH=$R/bin:$PATH "${E[@]}" bash $G ${HOT:-85} 8 - bash -c "${JOB:-for i in \$(seq 200); do echo x >> $R/ticks; sleep .2; done}" > out 2>&1 & P=$!; }
 stands(){ local a=$(wc -l < ticks); sleep 1.6; [ "$(wc -l < ticks)" = "$a" ]; }
 runs(){ ! stands; }
@@ -22,6 +23,9 @@ touch -d '-310 seconds' home/.free; sleep 5; t "gone for five minutes ends it" "
 fresh; go; sleep 2; echo 5 > disk; sleep 5; end; t "low disk ends it" "[ $code = 78 ]"; t "nothing left 2" "! pgrep -f 'room/ticks'"
 fresh; touch game; go; sleep 1.5; end; t "never starts beside a game" "[ $code = 75 ] && [ ! -s ticks ]"
 fresh; echo 5 > disk; go; sleep 1.5; end; t "never starts without room" "[ $code = 78 ] && [ ! -s ticks ]"
+fresh; mem 4; go; sleep 1.5; end; t "never starts without memory" "[ $code = 78 ] && [ ! -s ticks ]"
+fresh; go; sleep 2; mem 4; sleep 2.5; t "4 GB are enough to go on" runs; mem 2; sleep 5; end; t "low memory ends it" "[ $code = 78 ]"; t "nothing left 3" "! pgrep -f 'room/ticks'"
+fresh; E=(env HEARD=.free-7); touch -d '-50 seconds' home/.free-7; go; sleep 2.5; t "its own word from kora counts, not another's" stands; touch home/.free-7; sleep 2.5; t "heard itself" runs; end; E=(env)
 fresh; E=(env LIMIT=5); go; sleep 2; touch game; sleep 8; t "the limit stands still too" "kill -0 $P"; rm game; sleep 9; t "limit ends it" "! kill -0 $P 2>/dev/null"; end; t "code of the limit" "[ $code = 124 ]"; E=(env)
 fresh; JOB="sleep 77.7 & echo done"; go; sleep 3; end; t "nothing lives on after a normal end" "[ $code = 0 ] && ! pgrep -f 'sleep 77.7'"
 fresh; JOB="exit 7"; go; sleep 2.5; end; t "its own code" "[ $code = 7 ]"; unset JOB

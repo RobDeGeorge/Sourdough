@@ -8,17 +8,23 @@
   scripts/zion walk [--drawn] [route..] walks tests/routes/*.json, or those named; --drawn as a player sees it, with pictures
 
 --beside: only if whoever measures on zion has said that a build does not disturb them.
-photo and walk build first if that commit has not been built there. One job at a time; the next one waits.
+photo and walk build first if that commit has not been built there. Two games of ours go side by side, and one build
+beside them; whoever comes next waits. Each runs with the program and the files of its own commit.
+Unit tests and undrawn walks belong here rather than on kora, whenever zion is free.
 If the owner starts a game or sets BUSY, the work stands still at once, and after ten minutes it is ended.
 Ends with 75 if zion is off, BUSY or a game runs there: then build on kora (scripts/mt quick); pictures and walks wait.
 """
-import json, os, shlex, shutil, subprocess, sys, tempfile
+import atexit, contextlib, fcntl, json, os, shlex, shutil, subprocess, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "afar"))
 sys.dont_write_bytecode = True
 import afar
 
 TOOLCHAIN = os.path.expanduser("~/.rustup/toolchains/stable-x86_64-unknown-linux-gnu")
-HERE = "export PATH=$HOME/rust/bin:$PATH CARGO_TARGET_DIR=$HOME/target BEVY_ASSET_ROOT=$HOME/src; cd ~/src && "
+# On zion: ~/src is where it is built, always the same folder, or cargo would begin anew. ~/at/<commit> is what a game
+# reads, linked from there, so it costs nothing and stays as it is when the next commit comes. ~/out/<commit> is the
+# program, ~/runs/<number> what one run writes.
+BUILD = "export PATH=$HOME/rust/bin:$PATH CARGO_TARGET_DIR=$HOME/target BEVY_ASSET_ROOT=$HOME/src; cd ~/src && "
+KEEP = 3  # so many commits stay there, besides those in use
 BAD = ("failed to process", "shaders are still not built", "panicked at")
 
 
@@ -48,39 +54,129 @@ def send(commit):
         afar.sync("zion", [TOOLCHAIN + "/"], "rust/", more=["--delete", "--exclude=share/doc"])
 
 
-def build(commit, release=False, beside=False):
-    name = commit[:9] + ("-release" if release else "")
+def there(test):
+    code = afar.ssh("zion", test).returncode
+    if code == 255:
+        afar.stop("zion does not answer any more", afar.BUSY)
+    return code == 0
+
+
+@contextlib.contextmanager
+def tidying():
+    """Short: nobody says what they use while somebody clears."""
+    with open(os.path.join(afar.WORK, ".zion-tidy.lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+USING = os.path.join(afar.WORK, ".zion-using")  # a file for each of us: what for, which commit, whose folder
+
+
+def using():
+    """What the scripts/zion that are alive use, by their number. What the dead have left goes."""
+    found = {}
+    for pid in os.listdir(USING) if os.path.isdir(USING) else []:
+        file = os.path.join(USING, pid)
+        try:
+            with open(f"/proc/{pid}/cmdline") as f:
+                alive = "zion" in f.read()
+            with open(file) as f:
+                found[pid] = f.read().split(" ", 2)
+        except OSError:
+            alive = False
+        if not alive:
+            found.pop(pid, None)
+            with contextlib.suppress(OSError):
+                os.remove(file)
+    return found
+
+
+def use(what, name):
+    """From now on nobody clears this commit away on zion, until we end."""
+    os.makedirs(USING, exist_ok=True)
+    mine = os.path.join(USING, str(os.getpid()))
+    with tidying(), open(mine, "w") as f:
+        f.write(f"{what} {name} {os.path.basename(os.getcwd())}")
+    atexit.register(lambda: os.path.exists(mine) and os.remove(mine))
+
+
+def clear():
+    with tidying():
+        busy = using()
+        names = {name for _, name, _ in busy.values()}
+        keep = "|".join(sorted(names | {n.split("-")[0] for n in names}))
+        runs = "|".join(busy)
+        old = f"ls -dt */ 2>/dev/null | tr -d / | grep -vxE '{keep}' | tail -n +{KEEP + 1} | xargs -r rm -rf"
+        afar.ssh("zion", f"mkdir -p out at runs; (cd out && {old}); (cd at && {old}); cd runs && ls | grep -vxE '{runs}' | xargs -r rm -rf")
+
+
+def fetch(name):
     to = os.path.join("target/zion", name)
-    if os.path.exists(to + "/what.txt") and afar.ssh("zion", f"test -x out/{name}/mindtide").returncode == 0:
-        return name
-    afar.sync("zion", [os.path.join(afar.SCRIPTS, "elsewhere.sh")], ".guard/")
-    afar.ssh("zion", f"rm -rf out/{name} out/{name}.part; ls -dt out/*/ | tail -n +4 | xargs -r rm -rf")
-    code = afar.run("zion", HERE + f"bash ~/.guard/elsewhere.sh {'--release ' if release else ''}. {commit} ~/out/{name}", beside=beside)
-    if code:
-        afar.stop(f"zion could not build {name}" if code != afar.BUSY else "not now", code)
-    shutil.rmtree(to, ignore_errors=True)
-    afar.sync("zion", [f"out/{name}/"], to + "/", back=True)
-    print("here: " + os.path.abspath(to))
+    if not os.path.exists(to + "/what.txt"):
+        part = f"{to}.{os.getpid()}"
+        afar.sync("zion", [f"out/{name}/"], part + "/", back=True)
+        shutil.rmtree(to, ignore_errors=True)
+        os.rename(part, to)
+        print("here: " + os.path.abspath(to))
+
+
+def build(what, commit, release=False, beside=False):
+    """The program of that commit in ~/out and its files in ~/at, built only if they are not there."""
+    at, name = commit[:9], commit[:9] + ("-release" if release else "")
+    ready = f"test -x out/{name}/mindtide && test -d at/{at}"
+    use(what, name)
+    if not there(ready):
+        with afar.place("zion", "build"):
+            if not there(ready):  # the one before us may have built the same
+                send(commit)
+                clear()
+                afar.ssh("zion", f"rm -rf at/{at} at/{at}.part; cp -al src at/{at}.part && mv at/{at}.part at/{at}")
+                if not there(f"test -d at/{at}"):
+                    afar.stop("the files could not be laid out on zion")
+                if not there(f"test -x out/{name}/mindtide"):
+                    afar.sync("zion", [os.path.join(afar.SCRIPTS, "elsewhere.sh")], ".guard/")
+                    afar.ssh("zion", f"rm -rf out/{name} out/{name}.part")
+                    code = afar.run("zion", BUILD + f"bash ~/.guard/elsewhere.sh {'--release ' if release else ''}. {commit} ~/out/{name}", beside=beside)
+                    if code:
+                        afar.stop(f"zion could not build {name}" if code != afar.BUSY else "not now", code)
+    fetch(name)
     return name
 
 
-def drawn(name, settings, log, limit):
-    """The game on a screen nobody sees. True if it ended well and drew everything."""
+def game(name, settings, limit, screen=False, say=print):
+    """One run in a folder of its own, with a journal and settings of its own. Gives its end."""
+    room = f"$HOME/runs/{os.getpid()}"
     words = " ".join(f"{k}={shlex.quote(v)}" for k, v in settings.items())
-    said = []
+    with afar.place("zion", "game", afar.SIDE_BY_SIDE) as place:
+        # Two hidden screens begun at the same moment must not take the same number.
+        hidden = f"xvfb-run -n {110 + 10 * place} -a -s '-screen 0 1280x720x24' " if screen else ""
+        code = afar.run("zion", f"export BEVY_ASSET_ROOT=$HOME/at/{name} XDG_STATE_HOME={room}/state XDG_CONFIG_HOME={room}/config; cd ~/at/{name} && {words} {hidden}~/out/{name}/mindtide", say=say, limit=limit)
+    if code == afar.BUSY:
+        afar.stop("not now", code)
+    return code
+
+
+def drawn(name, settings, to, limit):
+    """The game on a screen nobody sees, its pictures in `to`. True if it ended well and drew everything."""
+    said, room = [], f"runs/{os.getpid()}"
 
     def say(line):
         said.append(line)
         print(line, flush=True)
 
-    code = afar.run("zion", HERE + f"{words} xvfb-run -a -s '-screen 0 1280x720x24' ~/out/{name}/mindtide", say=say, limit=limit)
-    with open(log, "w") as f:
+    afar.ssh("zion", f"rm -rf {room}; mkdir -p {room}/shots")
+    code = game(name, {**settings, "MINDTIDE_SHOTS": f"../../{room}/shots"}, limit, True, say)
+    with open(to + ".log", "w") as f:
         f.write("\n".join(said) + "\n")
-    if code == afar.BUSY:
-        afar.stop("not now", code)
+    before = to + ".before"
+    shutil.rmtree(before, ignore_errors=True)
+    if os.path.isdir(to):
+        os.rename(to, before)
+    afar.sync("zion", [f"{room}/shots/"], to + "/", back=True)
+    afar.ssh("zion", f"rm -rf {room}")
     bad = [line for line in said if any(b in line.lower() for b in BAD)]
     if bad:
-        print("FAIL  not everything could be drawn, so these pictures say nothing: " + log)
+        print("FAIL  not everything could be drawn, so these pictures say nothing: " + to + ".log")
     return code == 0 and not bad
 
 
@@ -99,7 +195,9 @@ def main():
         afar.ours("zion")
         afar.sync("zion", [os.path.join(afar.HERE, "guard.sh")], ".guard/")
         seen = afar.look("zion")
-        print(f"free: {seen.get('free')}{'' if afar.toggle('zion') else ', but the owner has set BUSY'}; {seen.get('temp')} C; {seen.get('room')} GB of disk left")
+        print(f"free: {seen.get('free')}{'' if afar.toggle('zion') else ', but the owner has set BUSY'}; {seen.get('temp')} C; {seen.get('room')} GB of disk left, {seen.get('memory')} GB of memory")
+        for what, name, whose in using().values():
+            print(f"  at work or waiting: {what} {name}, {whose}")
         return
     flags = [w for w in words if w.startswith("--")]
     words = [w for w in words if not w.startswith("--")]
@@ -108,21 +206,15 @@ def main():
     if git("status", "--porcelain", "--", "src", "assets", "web", "tests", "vendor", "Cargo.toml", "Cargo.lock"):
         afar.stop("commit your work first: zion gets the last commit")
     commit = git("rev-parse", "HEAD")
-    lock = afar.alone("zion")
+    lock = afar.together("zion")
     afar.ready("zion", "--beside" in flags)
-    send(commit)
-    name = build(commit, "--release" in flags, "--beside" in flags)
+    name = build(what, commit, "--release" in flags, "--beside" in flags)
     os.makedirs("target/zion", exist_ok=True)
     if what == "photo":
         views = "_".join(words)
-        there, here = f"out/photo-{views}", f"target/zion/photo-{views}"
-        afar.ssh("zion", f"rm -rf {there}; mkdir -p {there}")
-        well = drawn(name, {"MINDTIDE_AREA": words[0], "MINDTIDE_PHOTOS": f"tests/views/{views}.json", "MINDTIDE_SHOTS": "../" + there, "RUST_LOG": "warn"}, here + ".log", 400)
+        here = f"target/zion/photo-{views}"
+        well = drawn(name, {"MINDTIDE_AREA": words[0], "MINDTIDE_PHOTOS": f"tests/views/{views}.json", "RUST_LOG": "warn"}, here, 400)
         before = here + ".before"
-        shutil.rmtree(before, ignore_errors=True)
-        if os.path.isdir(here):
-            os.rename(here, before)
-        afar.sync("zion", [there + "/"], here + "/", back=True)
         shots = sorted(os.path.join(here, f) for f in os.listdir(here) if f.endswith(".png"))
         if not shots:
             afar.stop("no pictures came: " + here + ".log")
@@ -138,15 +230,9 @@ def main():
             short = os.path.basename(route)[:-5]
             print("== " + route, flush=True)
             if "--drawn" in flags:
-                afar.ssh("zion", f"rm -rf out/{short}; mkdir -p out/{short}")
-                well = drawn(name, {"MINDTIDE_AREA": area_of(route), "MINDTIDE_ROUTE": route, "MINDTIDE_SHOTS": f"../out/{short}", "RUST_LOG": "error"}, f"target/zion/{short}.log", 600)
-                afar.sync("zion", [f"out/{short}/"], f"target/zion/{short}/", back=True)
-                afar.ssh("zion", f"rm -rf out/{short}")
+                well = drawn(name, {"MINDTIDE_AREA": area_of(route), "MINDTIDE_ROUTE": route, "RUST_LOG": "error"}, f"target/zion/{short}", 600)
             else:
-                code = afar.run("zion", HERE + f"MINDTIDE_BLIND=1 MINDTIDE_AREA={shlex.quote(area_of(route))} MINDTIDE_ROUTE={shlex.quote(route)} RUST_LOG=error,bevy_extract=off ~/out/{name}/mindtide", limit=900)
-                if code == afar.BUSY:
-                    afar.stop("not now", code)
-                well = code == 0
+                well = game(name, {"MINDTIDE_BLIND": "1", "MINDTIDE_AREA": area_of(route), "MINDTIDE_ROUTE": route, "RUST_LOG": "error,bevy_extract=off"}, 900) == 0
             if not well:
                 failed.append(short)
         print("every walk passed" if not failed else "FAIL  " + ", ".join(failed))
