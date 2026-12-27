@@ -455,9 +455,13 @@ fn mouse(
     if !button.pressed(MouseButton::Left) || at.is_none() {
         menu.held = None;
     }
-    let Some(at) = at else { return };
-    // A mouse that lies still does not take the line from the arrow keys.
-    let moved = last.replace(at) != Some(at);
+    let Some(at) = at else {
+        *last = None;
+        return;
+    };
+    // A mouse that lies still does not take the line from the arrow keys, nor from "Resume"
+    // when the menu opens: it lies in the middle of the screen then.
+    let moved = last.replace(at).is_some_and(|before| before != at);
     let click = button.just_pressed(MouseButton::Left);
     let now = time.elapsed_secs();
     if click && let Some((tab, ..)) = tabs.iter().find(|(_, node, place)| node.contains_point(**place, at)) {
