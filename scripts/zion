@@ -135,13 +135,15 @@ def build(what, commit, release=False, beside=False):
             if not there(ready):  # the one before us may have built the same
                 send(commit)
                 clear()
-                afar.ssh("zion", f"rm -rf at/{at} at/{at}.part; cp -al src at/{at}.part && mv at/{at}.part at/{at}")
+                # Never laid out anew: somebody may be reading there. The mv makes sure that one that is there is whole;
+                # the touch gives it its own age, for `clear`.
+                afar.ssh("zion", f"test -d at/{at} || {{ rm -rf at/{at}.part; cp -al src at/{at}.part && touch at/{at}.part && mv at/{at}.part at/{at}; }}")
                 if not there(f"test -d at/{at}"):
                     afar.stop("the files could not be laid out on zion")
                 if not there(f"test -x out/{name}/mindtide"):
                     afar.sync("zion", [os.path.join(afar.SCRIPTS, "elsewhere.sh")], ".guard/")
                     afar.ssh("zion", f"rm -rf out/{name} out/{name}.part")
-                    code = afar.run("zion", BUILD + f"bash ~/.guard/elsewhere.sh {'--release ' if release else ''}. {commit} ~/out/{name}", beside=beside)
+                    code = afar.run("zion", BUILD + f"bash ~/.guard/elsewhere.sh {'--release ' if release else ''}. {commit} ~/out/{name}", beside=beside, low=5)  # short of memory, the build goes before the games
                     if code:
                         afar.stop(f"zion could not build {name}" if code != afar.BUSY else "not now", code)
     fetch(name)

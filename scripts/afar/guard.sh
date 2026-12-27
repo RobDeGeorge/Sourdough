@@ -4,7 +4,7 @@
 # while a game runs, while the owner has said BUSY (~/.hold, from kora), while the card is too hot or does not say how
 # hot it is, and when kora has not been heard for 40 seconds (~/.free, or HEARD, touched from there every 10). It is ended after ten
 # minutes of BUSY or of a game, since what stands still keeps its memory; after five without kora; when the disk
-# runs low or less than 3 GB of memory are left, since zion has nothing to fall back on; and after LIMIT seconds of work, if that is set. Lines that begin with @@ are for kora: scripts/afar/afar.py.
+# runs low or less than LOW (3) GB of memory are left, since zion has nothing to fall back on; and after LIMIT seconds of work, if that is set. Lines that begin with @@ are for kora: scripts/afar/afar.py.
 [ "$(whoami)" = mindtide ] || { echo "@@refused not mindtide but $(whoami)"; exit 77; }
 hot=$1 least=$2 pics=$3; shift 3
 heat() { timeout -k 1 3 nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null | head -1 | cut -d. -f1 | grep -xE '[0-9]+'; }
@@ -56,7 +56,7 @@ while kill -0 $job 2>/dev/null; do
   held=$why; last=$SECONDS
   [ $((n++ % 5)) = 0 ] && [ -n "$t" ] && echo "@@temp $t"
   if [ "$(room)" -lt "$least" ]; then echo "@@refused the disk runs low, so this was ended: $(room) GB left"; over; exit 78; fi
-  if [ "$(memory)" -lt 3 ]; then echo "@@refused memory runs low, so this was ended: $(memory) GB left"; over; exit 78; fi
+  if [ "$(memory)" -lt "${LOW:-3}" ]; then echo "@@refused memory runs low, so this was ended: $(memory) GB left"; over; exit 78; fi
   [ "$(ps -o ppid= -p $$ | tr -d ' ')" = "$parent" ] || { over; exit 143; } # the line to kora is cut
   if [ "$pics" != - ]; then # finished pictures: the newest that has not grown for two seconds
     new=$(find "$pics" -maxdepth 2 \( -name '*.png' -o -name '*.jpg' \) -newermt '-1 day' -not -newermt '-2 seconds' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1)

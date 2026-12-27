@@ -25,6 +25,7 @@ fresh; touch game; go; sleep 1.5; end; t "never starts beside a game" "[ $code =
 fresh; echo 5 > disk; go; sleep 1.5; end; t "never starts without room" "[ $code = 78 ] && [ ! -s ticks ]"
 fresh; mem 4; go; sleep 1.5; end; t "never starts without memory" "[ $code = 78 ] && [ ! -s ticks ]"
 fresh; go; sleep 2; mem 4; sleep 2.5; t "4 GB are enough to go on" runs; mem 2; sleep 5; end; t "low memory ends it" "[ $code = 78 ]"; t "nothing left 3" "! pgrep -f 'room/ticks'"
+fresh; E=(env LOW=5); go; sleep 2; mem 4; sleep 5; end; t "a build gives up its memory sooner" "[ $code = 78 ]"
 fresh; E=(env HEARD=.free-7); touch -d '-50 seconds' home/.free-7; go; sleep 2.5; t "its own word from kora counts, not another's" stands; touch home/.free-7; sleep 2.5; t "heard itself" runs; end; E=(env)
 fresh; E=(env LIMIT=5); go; sleep 2; touch game; sleep 8; t "the limit stands still too" "kill -0 $P"; rm game; sleep 9; t "limit ends it" "! kill -0 $P 2>/dev/null"; end; t "code of the limit" "[ $code = 124 ]"; E=(env)
 fresh; JOB="sleep 77.7 & echo done"; go; sleep 3; end; t "nothing lives on after a normal end" "[ $code = 0 ] && ! pgrep -f 'sleep 77.7'"
