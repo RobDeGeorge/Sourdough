@@ -36,15 +36,14 @@ pub enum Within {
     Lens,
 }
 
-const WITHIN: [(&str, Within); 9] = [
+const WITHIN: [(&str, Within); 8] = [
     ("Station_Oil_", Within::Oil),
     ("Tower_Oil_", Within::Oil),
     ("Station_Well", Within::Well),
     ("Station_Stair", Within::Stair),
+    ("Tower_Stair_", Within::Stair),
     ("Station_Lamp_Weight", Within::Stair),
     ("Station_Tower_Brackets", Within::Stair),
-    ("Tower_Low_", Within::Stair),
-    ("Tower_High_", Within::Stair),
     ("Station_Lens", Within::Lens),
 ];
 

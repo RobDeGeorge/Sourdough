@@ -465,7 +465,7 @@ def oil_room(st):
 
 
 def lamps(st):
-    """The last three lamps an area may have."""
+    """The last two lamps an area may have: 24, and the great one counts (`MAX_LAMPS` in air.rs)."""
     old = bpy.data.objects["Door_WallLantern"]
     size = old.matrix_world.to_scale().x
     iron = st.Shape()
@@ -486,10 +486,9 @@ def lamps(st):
     p = lambda x, y, z: st.ENTRY @ Vector((x, y, z))
     hang("tower_oil", p(1.5, SIDE, 8.55), p(0, -1, 0) - p(0, 0, 0), 55)
     middle = Vector((*st.TOWER, 0))
-    # On the wall over the stair, clear of whoever climbs past.
-    for name, i, watts in (("tower_low", 24, 60), ("tower_high", 82, 60)):
-        a = START + i * TURN
-        hang(name, middle + at(WELL - 0.02, a, FLOOR + i * rise() + 2.45), -at(1, a, 0), watts)
+    # On the wall over the stair, half way up, clear of whoever climbs past and of the windows.
+    a = START + 42 * TURN
+    hang("tower_stair", middle + at(WELL - 0.02, a, FLOOR + 42 * rise() + 2.45), -at(1, a, 0), 95)
     iron.done("Station_Tower_Brackets", Matrix(), solid="none")
 
 
