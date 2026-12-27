@@ -492,7 +492,7 @@ mod tests {
 
     #[test]
     fn it_faces_up_or_out_and_has_no_bad_numbers() {
-        for mesh in [running(&stream()), standing(&stream())] {
+        for mesh in [running(&stream()), standing(&stream().pool, foot(&stream()), false)] {
             let (at, up) = (numbers(&mesh, Mesh::ATTRIBUTE_POSITION), numbers(&mesh, Mesh::ATTRIBUTE_NORMAL));
             assert!(at.iter().chain(&up).flatten().all(|v| v.is_finite()));
             assert!(up.iter().all(|n| n[1] > -0.05), "water that looks down");
