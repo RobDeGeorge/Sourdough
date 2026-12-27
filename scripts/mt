@@ -471,23 +471,79 @@ build_needs() {
   fi
   echo "$need"
 }
+# The engine's finished parts from a folder that has them, when this one has none for this kind of build: compiling
+# them anew took a quarter of an hour, for the same result. cargo knows each by a number made from all that went into it,
+# and builds what does not fit. Never the game itself, and never for a check: that builds in a folder of its own.
+engine_parts() {
+  [ -z "${MT_ALONE:-}" ] && [ -d "$PWD/src" ] || return 0
+  local kind=debug for="" d at new part a prev="" n=0
+  for a in "$@"; do
+    case "$prev" in --profile) kind=$a ;; --target) for=$a/ ;; esac
+    case "$a" in check|clippy|c) return 0 ;; --release|-r) kind=release ;; --profile=*) kind=${a#*=} ;; --target=*) for=${a#*=}/ ;; --manifest-path*|--target-dir*) return 0 ;; --) break ;; esac
+    prev=$a
+  done
+  [ "$kind" != dev ] || kind=debug
+  at=target/$for$kind
+  [ -z "$(find "$at/build/bevy_render" -name '*.rlib' -print -quit 2>/dev/null)" ] || return 0
+  for d in "$LIVE" /home/kora/mindtide-dev "$WORK"/*; do
+    # Finished to the end, and with the same engine.
+    if [ "$d" -ef "$PWD" ] || { [ ! -f "$d/$at/mindtide" ] && [ ! -f "$d/$at/mindtide.wasm" ]; } || ! cmp -s "$d/Cargo.lock" Cargo.lock; then continue; fi
+    [ -n "$(find "$d/$at/build/bevy_render" -name '*.rlib' -print -quit 2>/dev/null)" ] || continue
+    mkdir -p "$at/build"; new=$(mktemp -d "$at/parts-XXXXXX")
+    echo "the engine's finished parts come from $d, not compiled again" >&2
+    # Whole before it is put in place, so that being stopped halfway leaves nothing half there.
+    for part in "$d/$at"/build/*; do
+      [[ "$(basename "$part")" == mindtide* ]] || nice -n 15 cp -a "$part" "$new/" || { rm -rf "$new"; return 0; }
+    done
+    for part in "$new"/*/*; do
+      a=${part#"$new"/}
+      [ -e "$at/build/$a" ] || { mkdir -p "$at/build/${a%/*}"; mv "$part" "$at/build/$a"; n=$((n + 1)); }
+    done
+    rm -rf "$new"; echo "$n parts" >&2; return 0
+  done
+}
+# The line for native builds: a file for each who waits, named by when its turn is and held by its owner, so that one
+# whose owner died does not count. First come, first served, but whole builds stand twenty minutes further back than unit
+# tests; so they wait longer, and never for ever. Whoever has the turn at the card goes before all.
+LINE=${COMPILING}.line
+first_in_line() { # my ticket
+  local t
+  for t in "$LINE"/*; do
+    [ "$t" != "$LINE/$1" ] || return 0
+    if flock -n "$t" true 2>/dev/null; then rm -f "$t"; else return 1; fi
+  done
+}
 one_build() {
-  local compiling rc=0 i need said=""
-  for i in $(seq 721); do
+  local compiling mine rc=0 need said="" began=$SECONDS back=1200 a me
+  for a in "$@"; do case "$a" in test|t|check|c|clippy|--version) back=0 ;; --release|-r) back=1200; break ;; --) break ;; esac; done
+  [ -z "${MT_ALONE:-}" ] || back=-1000000000
+  mkdir -p "$LINE"
+  me=$(printf '%011d.%s-%s' $((${EPOCHREALTIME%.*} + back)) "${EPOCHREALTIME#*.}" "$BASHPID")
+  # Held before it can be seen, or somebody takes it for a dead one's.
+  exec {mine}>"$LINE/.$me"; flock "$mine"; mv "$LINE/.$me" "$LINE/$me"
+  while [ $((SECONDS - began)) -lt "${BUILD_PATIENCE:-10800}" ]; do
     need=$(build_needs)
-    if [ "$(free_mb)" -ge "$need" ]; then
+    if ! first_in_line "$me"; then
+      [ "$said" = other ] || { echo "waiting in line for a native build, $(ls "$LINE" | wc -l) in it" >&2; said=other; }
+    # Who measures stops all builds, and one that stands still keeps its memory. So none begins just before.
+    elif [ -z "${MT_ALONE:-}" ] && ! { flock -s -n "$MEASURING.wanted" true && flock -s -n "$MEASURING" true; }; then
+      [ "$said" = measuring ] || { echo "first in line for a native build; somebody measures, or is about to" >&2; said=measuring; }
+    elif [ "$(free_mb)" -ge "$need" ]; then
       exec {compiling}>"$COMPILING"
       if flock -n "$compiling" && [ "$(free_mb)" -ge "$need" ]; then
+        rm -f "$LINE/$me"; exec {mine}>&-
+        engine_parts "$@" || true
         MT_COMPILING=1 "$@" || rc=$?
         exec {compiling}>&-; return $rc
       fi
       exec {compiling}>&-
-      [ "$said" = other ] || { echo "waiting for another agent's native build" >&2; said=other; }
+      [ "$said" = busy ] || { echo "first in line; another agent's native build is still running" >&2; said=busy; }
     else [ "$said" = memory ] || { echo "waiting for memory to build in: $(free_mb) MB free, $need needed" >&2; said=memory; }
     fi
     sleep "${BUILD_WAIT:-5}"
   done
-  echo "FAIL  no room to build for an hour: $(free_mb) MB free, $need needed. Nothing is wrong with the work" >&2; return 1
+  rm -f "$LINE/$me"
+  echo "FAIL  no room to build for three hours: $(free_mb) MB free, $need needed. Nothing is wrong with the work" >&2; return 1
 }
 # For scripts/guard/cargo only.
 t_compile() { one_build "$@"; }
