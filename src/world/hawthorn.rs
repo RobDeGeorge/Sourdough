@@ -83,7 +83,7 @@ impl Default for HawthornRecipe {
     fn default() -> Self {
         Self {
             places: vec![],
-            tall: [2.9, 1.3],
+            tall: [2.5, 1.1],
             wide: [1.35, 0.35],
             swept: 0.42,
             bole: [0.05, 0.06],
@@ -95,8 +95,8 @@ impl Default for HawthornRecipe {
             spray: [0.090, 0.165, 0.330],
             under: [1500.0, 430.0, 130.0],
             under_wide: [0.185, 0.32, 0.52],
-            finest: [0.0085, 0.026, 0.060],
-            strips: [0.021, 0.034, 0.060],
+            finest: [0.0085, 0.028, 0.060],
+            strips: [0.029, 0.044, 0.070],
             bark_dark: [0.026, 0.023, 0.018],
             bark_light: [0.105, 0.094, 0.074],
             moss: [0.052, 0.066, 0.018],
