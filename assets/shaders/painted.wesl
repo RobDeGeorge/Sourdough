@@ -63,7 +63,8 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
     var sum = vec3<f32>(0.0);
     for (var i = 0; i < 24; i++) {
         let lamp = air.lamp_lights[i];
-        if lamp.w == 0.0 { continue; }
+        // One that is not there, or out, as by day.
+        if lamp.w == 0.0 || max(lamp.r, max(lamp.g, lamp.b)) <= 0.0 { continue; }
         let how = floor(lamp.w / 100.0);
         let reach = lamp.w - how * 100.0;
         var at = air.lamps[i].xyz;
@@ -291,8 +292,9 @@ fn skin(q: vec2<f32>, q2: vec2<f32>, close: f32, closer: f32) -> Skin {
         let q3 = vec2<f32>(q2.x * 0.8 - q2.y * 0.6, q2.x * 0.6 + q2.y * 0.8);
         pit = smoothstep(0.62, 0.95, noise2(q3 * 27.0 + 5.0) + noise2(q3 * 61.0) * 0.35);
     }
-    let w = q * 0.9 + vec2<f32>(noise2(q * 2.3), noise2(q2 * 2.7)) * 0.16
-        + vec2<f32>(noise2(q * 11.0 + 3.0), noise2(q2 * 13.0 + 9.0)) * 0.045 + vec2<f32>(noise2(q * 31.0), noise2(q2 * 37.0)) * 0.014 * close;
+    var w = q * 0.9 + vec2<f32>(noise2(q * 2.3), noise2(q2 * 2.7)) * 0.16
+        + vec2<f32>(noise2(q * 11.0 + 3.0), noise2(q2 * 13.0 + 9.0)) * 0.045;
+    if close > 0.0 { w += vec2<f32>(noise2(q * 31.0), noise2(q2 * 37.0)) * 0.014 * close; }
     let some = smoothstep(0.0, 0.35, noise2(q * 0.7 + 7.0));
     let crack = (1.0 - smoothstep(0.004, 0.012 + 0.030 * some, walls2(w))) * some;
     return Skin(lumps, grit, speck, pit, crack);
@@ -316,7 +318,9 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>, lie: f32, joins
     let here = 1.0 - smoothstep(4.0, 18.0, from_eye);
     let beside = 1.0 - smoothstep(2.5, 9.0, from_eye);
     // Turf ends in tufts and runners, not in a line; crisp when you stand on it.
-    let fringe = noise2(p.xz * 12.0) * 0.09 * here + (noise2(p.xz * 31.0) + noise2(vec2<f32>(p.x * 17.0 + p.z * 9.0, p.z * 70.0 - p.x * 40.0)) * 0.7) * 0.055 * beside;
+    var fringe = 0.0;
+    if here > 0.0 { fringe = noise2(p.xz * 12.0) * 0.09 * here; }
+    if beside > 0.0 { fringe += (noise2(p.xz * 31.0) + noise2(vec2<f32>(p.x * 17.0 + p.z * 9.0, p.z * 70.0 - p.x * 40.0)) * 0.7) * 0.055 * beside; }
     let edge = mid * 0.30 + fine * 0.10 + fringe;
     let soft = mix(0.055, 0.018, beside);
     let path = clamp(1.0 - weights.r - weights.g - weights.b, 0.0, 1.0);
@@ -353,7 +357,8 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>, lie: f32, joins
     var rough = 0.97;
 
     let near = 1.0 - smoothstep(6.0, 22.0, distance(p, view.world_position.xyz));
-    let ripples = noise2(vec2<f32>(p.x * 1.1 + mid * 1.5, p.z * 3.6 + broad * 4.0));
+    var ripples = 0.0;
+    if near > 0.0 { ripples = noise2(vec2<f32>(p.x * 1.1 + mid * 1.5, p.z * 3.6 + broad * 4.0)); }
     let sand = surface.sand.rgb * (1.0 + 0.09 * near * smoothstep(-0.1, 0.3, ripples) + 0.16 * broad + 0.05 * mid);
     // Judged against what the path leaves, or turf would show along it on the beach.
     var bare = smoothstep(0.50 - soft, 0.50 + soft, weights.r / max(1.0 - path, 0.05) + edge);
@@ -366,7 +371,8 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>, lie: f32, joins
         // In metres now, so no border swims as you come nearer. Beyond what a
         // pixel can show it is soft.
         let blur = 0.004 + from_eye * 0.0012;
-        let rag = (noise2(p.xz * 31.0) * 0.010 + noise2(p.xz * 74.0) * 0.006) * beside;
+        var rag = 0.0;
+        if beside > 0.0 { rag = (noise2(p.xz * 31.0) * 0.010 + noise2(p.xz * 74.0) * 0.006) * beside; }
         bare = 1.0 - smoothstep(-blur, blur, joins.at.x + rag * 0.8);
         worn = bare * smoothstep(-0.03 - blur, 0.03 + blur, joins.at.y + rag * 2.5);
         rocky = bare * smoothstep(-blur * 2.0, blur * 2.0, joins.at.z + rag);
@@ -478,7 +484,8 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>, lie: f32, joins
             let kin = smoothstep(-0.25, 0.25, noise2(p.xz * 0.31 + 12.0));
             c *= mix(vec3<f32>(0.92, 0.97, 1.05), vec3<f32>(1.22, 1.02, 0.80), kin);
             let hollow = smoothstep(0.02, 0.48, noise2(q * 4.3 + 2.0) + noise2(q2 * 9.0) * 0.35);
-            let holes = smoothstep(0.30, 0.75, noise2(q * 17.0 + 6.0) + noise2(q2 * 41.0) * 0.2) * close;
+            var holes = 0.0;
+            if close > 0.0 { holes = smoothstep(0.30, 0.75, noise2(q * 17.0 + 6.0) + noise2(q2 * 41.0) * 0.2) * close; }
             relief -= mid_far * hollow * 0.026 + holes * 0.006;
             c *= 1.0 - mid_far * hollow * 0.20 - holes * 0.20;
             // Rust in the hollows, pale on the worn ridges between.
@@ -490,19 +497,25 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>, lie: f32, joins
             lean = mid_far * (vec3<f32>(luck, fract(luck * 13.1), fract(luck * 7.3)) - 0.5) * vec3<f32>(0.50, 0.30, 0.50);
         }
         // Lichen and salt in pale blots.
-        let blot = smoothstep(0.30, 0.55, noise3(p * 2.7 + 40.0) + noise3(p * 21.0) * 0.22 * close) * smoothstep(0.2, 0.8, lie + 0.3);
-        c = mix(c, vec3<f32>(0.27, 0.255, 0.20), blot * rocky * mid_far * 0.35);
-        if (joins.known || joins.at.x > 0.0) && wet < 1.0 {
+        if mid_far > 0.0 {
+            var specks = 0.0;
+            if close > 0.0 { specks = noise3(p * 21.0) * 0.22 * close; }
+            let blot = smoothstep(0.30, 0.55, noise3(p * 2.7 + 40.0) + specks) * smoothstep(0.2, 0.8, lie + 0.3);
+            c = mix(c, vec3<f32>(0.27, 0.255, 0.20), blot * rocky * mid_far * 0.35);
+        }
+        if (joins.known || joins.at.x > 0.0) && wet < 1.0 && lie > 0.15 {
             // As at reference/rock-turf/05.jpg: moss and soil creep out from the
             // turf over the stone, first into its cracks and hollows, and thin out.
             // On loose rock, which has no borders, `at.x` is how well it holds.
             let from_turf = select(joins.at.x, exp(min(joins.at.x, 0.0) * 1.7), joins.known);
-            let hold = -lumps * 0.75 + s.crack * 0.45 + noise3(p * 1.3 + 7.0) * 0.30 + (noise3(p * 17.0) + noise3(p * 43.0) * 0.6) * 0.30 * close;
+            var hold = -lumps * 0.75 + s.crack * 0.45 + noise3(p * 1.3 + 7.0) * 0.30;
+            if close > 0.0 { hold += (noise3(p * 17.0) + noise3(p * 43.0) * 0.6) * 0.30 * close; }
             let grows = rocky * (1.0 - wet) * smoothstep(0.15, 0.55, lie);
             let soil = grows * smoothstep(0.30, 0.85, hold * 0.8 + from_turf * 1.05);
             c = mix(c, vec3<f32>(0.098, 0.074, 0.046) * (1.0 + 0.4 * grit), soil * 0.75);
             let moss = grows * smoothstep(0.50, 0.74, hold + from_turf * 0.62);
-            let tufts = noise3(p * 38.0) + noise3(p * 95.0) * 0.6;
+            var tufts = 0.0;
+            if close > 0.0 { tufts = noise3(p * 38.0) + noise3(p * 95.0) * 0.6; }
             let hue = smoothstep(-0.35, 0.35, noise3(p * 0.9 + 3.0));
             c = mix(c, mix(vec3<f32>(0.052, 0.064, 0.026), vec3<f32>(0.118, 0.102, 0.044), hue) * (1.0 + 0.55 * tufts * close), moss * 0.90);
             relief += moss * close * (0.010 + tufts * 0.0030);
@@ -928,15 +941,18 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         c *= 1.0 - b.x * 0.22 * seen;
         // Paint lost here and there, down to the stone.
         // It flakes from the joints outward, in ragged scales.
-        let peel = noise2(q * 1.3 + 11.0) * 0.55 + noise2(q * 5.3) * 0.30 + noise2(q * 14.0) * 0.26 + noise2(q * 37.0) * 0.12 + b.x * 0.18;
+        var peel = -1.0;
+        if seen > 0.0 { peel = noise2(q * 1.3 + 11.0) * 0.55 + noise2(q * 5.3) * 0.30 + noise2(q * 14.0) * 0.26 + noise2(q * 37.0) * 0.12 + b.x * 0.18; }
         let few = tended * 0.22;
         let worn = smoothstep(0.50, 0.53, peel - few) * seen;
         let curl = smoothstep(0.42, 0.50, peel - few) * (1.0 - worn) * seen;
         c = mix(c, vec3<f32>(0.30, 0.265, 0.235) * (0.8 + b.y * 0.4 + noise2(q * 26.0) * 0.18), worn * 0.72);
         c *= 1.0 + curl * 0.06;
         // Grime: fine runs from every ledge, and a hazy skin all over.
-        let runs = smoothstep(0.1, 0.7, noise2(vec2<f32>(turn * 13.0, p.y * 0.7)) + noise2(vec2<f32>(turn * 31.0, p.y * 1.6)) * 0.5);
-        c *= 1.0 - runs * 0.13 * seen * (1.0 - tended * 0.6) + noise2(q * 19.0) * 0.035 * seen;
+        if seen > 0.0 {
+            let runs = smoothstep(0.1, 0.7, noise2(vec2<f32>(turn * 13.0, p.y * 0.7)) + noise2(vec2<f32>(turn * 31.0, p.y * 1.6)) * 0.5);
+            c *= 1.0 - runs * 0.13 * seen * (1.0 - tended * 0.6) + noise2(q * 19.0) * 0.035 * seen;
+        }
         pbr.material.base_color = vec4<f32>(c, 1.0);
         pbr.material.perceptual_roughness = 0.9;
         pbr.material.reflectance = vec3<f32>(0.25);
@@ -1130,7 +1146,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let u = g.xy + sway;
             // Grain in two directions across, so every side shows some.
             let wide = noise2(vec2<f32>(u.x * 34.0, g.z * 1.1)) + noise2(vec2<f32>(u.y * 34.0 + 9.0, g.z * 1.1));
-            let fine = noise2(vec2<f32>(u.x * 150.0, g.z * 3.0)) + noise2(vec2<f32>(u.y * 150.0 + 5.0, g.z * 3.0));
+            var fine = 0.0;
+            if near > 0.0 { fine = noise2(vec2<f32>(u.x * 150.0, g.z * 3.0)) + noise2(vec2<f32>(u.y * 150.0 + 5.0, g.z * 3.0)); }
             let line = noise2(vec2<f32>(u.x * 21.0 + 3.0, g.z * 0.7)) + noise2(vec2<f32>(u.y * 21.0, g.z * 0.7 + 4.0));
             let split = (1.0 - smoothstep(0.0, 0.10, abs(line - 0.1))) * smoothstep(-0.1, 0.4, noise2(vec2<f32>(g.z * 2.2, u.x * 9.0 + u.y * 7.0)));
             let old = smoothstep(0.1, 0.7, noise2(vec2<f32>(g.z * 1.3 + 7.0, u.x * 5.0 - u.y * 5.0)));
@@ -1153,9 +1170,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let torn = vec2<f32>(noise2(in.uv * 21.0), noise2(in.uv * 21.0 + 7.0)) * 0.30 + vec2<f32>(noise2(in.uv * 57.0), noise2(in.uv * 57.0 + 3.0)) * 0.13;
             let q = vec2<f32>(in.uv.x * 11.0, in.uv.y * 4.4) + vec2<f32>(noise2(in.uv * 5.0), noise2(in.uv * 5.0 + 7.0)) * 0.55 + torn;
             let furrow = (1.0 - smoothstep(0.0, 0.10 + 0.24 * smoothstep(-0.4, 0.5, noise2(in.uv * 6.0 + 2.0)), walls2(q)));
-            let scale = walls2(q * 2.7 + 5.0 + torn);
-            let ply = 1.0 - smoothstep(0.0, 0.07, scale);
-            let flake = noise2(vec2<f32>(in.uv.x * 26.0, in.uv.y * 60.0)) + noise2(in.uv * 90.0) * 0.5;
+            var ply = 0.0;
+            var flake = 0.0;
+            // Further off neither shows, and a wood is mostly trees further off.
+            if seen > 0.0 {
+                ply = 1.0 - smoothstep(0.0, 0.07, walls2(q * 2.7 + 5.0 + torn));
+                flake = noise2(vec2<f32>(in.uv.x * 26.0, in.uv.y * 60.0)) + noise2(in.uv * 90.0) * 0.5;
+            }
             let tone = noise2(floor(q) * 3.1 + 0.5) * 0.25;
             var stout = 0.6;
             @if(VERTEX_COLORS)

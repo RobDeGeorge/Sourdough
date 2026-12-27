@@ -288,7 +288,7 @@ fn paint_scene(
         }
         if name.is_some_and(|n| n.0 == "Leaf_Pine" || n.0 == "Leaf_Far") {
             let woods = name.is_some_and(|n| n.0 == "Leaf_Far");
-            let Some(made) = meshes.get(&mesh.0).and_then(|m| solid(m, if woods { As::Clumps } else { As::Strokes(3) })) else {
+            let Some(made) = meshes.get(&mesh.0).and_then(|m| solid(m, if woods { As::Clumps(area.spawn.pos.into()) } else { As::Strokes(3) })) else {
                 warn!("needles without cards to make them from");
                 continue;
             };

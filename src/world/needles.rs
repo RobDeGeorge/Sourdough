@@ -4,8 +4,10 @@
 //! instead, solid, made here from the same cards, so a tree keeps its shape and colours.
 
 use bevy::asset::RenderAssetUsages;
-use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
+use bevy::mesh::{AttributeQuantization, Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
+
+use super::grass::packed;
 
 /// Metres at which strokes take over.
 pub const FAR: f32 = 20.0;
@@ -19,8 +21,14 @@ const STROKES: [[[f32; 2]; 3]; 3] = [
 ];
 /// The far woods have tufts more than a metre across, and of those three strokes make a star on
 /// a pole. They become a solid clump with a torn edge: these are its corners, in shares of the
-/// card as above, pulled in and out by `torn` so that no two are alike.
+/// card as above, pulled in and out by `torn` so that no two are alike. Seen from the near trees
+/// that is still a flat flake: up to `PLAIN` the clump is only a dark heart, with sprays round it.
 const CLUMP: [[f32; 2]; 7] = [[-0.25, 0.0], [0.45, 0.04], [1.0, 0.42], [0.62, 0.78], [0.10, 1.06], [-0.55, 0.86], [-1.0, 0.36]];
+
+/// Metres from where one arrives at which a clump alone will do.
+pub const PLAIN: f32 = 115.0;
+/// Which way each spray points: the tip, in shares of the card.
+const SPRAYS: [[f32; 2]; 7] = [[-1.05, 0.12], [-0.98, 0.58], [-0.60, 0.98], [0.05, 1.15], [0.62, 0.95], [1.02, 0.55], [1.00, 0.10]];
 
 fn torn(card: usize, corner: usize) -> f32 {
     let mut n = (card as u32).wrapping_mul(0x9E37_79B9) ^ (corner as u32 + 1).wrapping_mul(0x85EB_CA6B);
@@ -33,7 +41,8 @@ fn torn(card: usize, corner: usize) -> f32 {
 pub enum As {
     /// Every so many-th card, as pointed strokes.
     Strokes(usize),
-    Clumps,
+    /// Clumps, with sprays round them near this place.
+    Clumps(Vec3),
 }
 
 /// What the shader makes of a needle's colour on the average, which strokes do without.
@@ -77,21 +86,33 @@ pub fn solid(cards: &Mesh, how: As) -> Option<Mesh> {
         let [pa, pb, tip] = [a, b, d].map(|i| Vec3::from(at[i]));
         let pd = if across(d) < 0.0 { tip } else { tip - (pb - pa) };
         let tone = paint[a].truncate() * AS_NEEDLES;
-        let mut put = |[x, y]: [f32; 2]| {
+        let mut put = |[x, y]: [f32; 2], light: f32| {
             points.push((pa + (pb - pa) * (x + 1.0) / 2.0 + (pd - pa) * y).to_array());
             normals.push(up[a]);
             // Darker at the root, where the others stand round it. The last number is the wind.
-            colors.push((tone * (0.72 + 0.40 * y)).extend(paint[a].w.lerp(paint[d].w, y)).to_array());
+            colors.push((tone * light * (0.72 + 0.40 * y)).extend(paint[a].w.lerp(paint[d].w, y)).to_array());
         };
         match how {
-            As::Strokes(_) => STROKES.into_iter().flatten().for_each(&mut put),
-            As::Clumps => {
-                let rim: Vec<[f32; 2]> = CLUMP.iter().enumerate().map(|(k, [x, y])| {
-                    let pull = torn(met, k);
+            As::Strokes(_) => STROKES.into_iter().flatten().for_each(|p| put(p, 1.0)),
+            As::Clumps(eye) => {
+                let near = (pa - eye).xz().length_squared() < PLAIN * PLAIN;
+                let heart = if near { 0.66 } else { 1.0 };
+                let shade = if near { 0.70 } else { 1.0 };
+                let rim: Vec<[f32; 2]> = CLUMP.iter().step_by(if near { 2 } else { 1 }).enumerate().map(|(k, [x, y])| {
+                    let pull = torn(met, k) * heart;
                     [x * pull, 0.5 + (y - 0.5) * pull]
                 }).collect();
                 for k in 1..rim.len() - 1 {
-                    [rim[0], rim[k], rim[k + 1]].into_iter().for_each(&mut put);
+                    [rim[0], rim[k], rim[k + 1]].into_iter().for_each(|p| put(p, shade));
+                }
+                for (k, [x, y]) in SPRAYS.into_iter().enumerate().filter(|_| near) {
+                    let long = torn(met, k + 9);
+                    let way = Vec2::new(x, y - 0.4);
+                    let (tip, foot, side) = (way * long, way * 0.22, way.perp().normalize() * 0.13);
+                    let light = 0.85 + 0.35 * torn(met, k + 31);
+                    for p in [foot - side, foot + side, tip] {
+                        put([p.x, p.y + 0.4], light);
+                    }
                 }
             }
         }
@@ -100,13 +121,14 @@ pub fn solid(cards: &Mesh, how: As) -> Option<Mesh> {
         return None;
     }
     let count = points.len() as u32;
-    Some(
+    Some(packed(
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
             .with_inserted_indices(Indices::U32((0..count).collect())),
-    )
+        AttributeQuantization::Float16,
+    ))
 }
 
 #[cfg(test)]
@@ -125,7 +147,7 @@ mod tests {
         let points = made.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
         assert_eq!(points.len(), 9);
         assert!(points.iter().all(|p| (0.0..=2.0).contains(&p[0]) && (0.0..=3.0).contains(&p[1])), "{points:?}");
-        assert!(solid(&Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default()), As::Clumps).is_none());
+        assert!(solid(&Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default()), As::Clumps(Vec3::ZERO)).is_none());
 
         // A piece of trunk first, so that no card begins at a sixth corner.
         let trunk = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
@@ -141,7 +163,8 @@ mod tests {
         let points = made.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
         assert_eq!(points.len(), 12);
         assert_eq!(points[0], [9.0, 0.0, 0.0]);
-        let clump = solid(&both, As::Clumps).unwrap();
-        assert_eq!(clump.count_vertices(), 3 + 5 * 3);
+        let clump = |from| solid(&both, As::Clumps(from)).unwrap().count_vertices();
+        assert_eq!(clump(Vec3::X * 900.0), 3 + 5 * 3);
+        assert_eq!(clump(Vec3::ZERO), 3 + 2 * 3 + 7 * 3);
     }
 }

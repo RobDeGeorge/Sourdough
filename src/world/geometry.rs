@@ -10,6 +10,7 @@ use super::boat;
 use super::loose::{self, Aabb3};
 use super::collision;
 use crate::area::{AreaHandles, CurrentArea, InArea, SolidDef};
+use crate::messages::ToUi;
 use crate::state::AppState;
 
 /// Physics ticks to wait before letting the player in, so the ground is there.
@@ -106,13 +107,16 @@ fn make_solid(
 }
 
 fn settle(
+    area: Res<CurrentArea>,
     mut settling: ResMut<Settling>,
     mut next: ResMut<NextState<AppState>>,
+    mut ui: MessageWriter<ToUi>,
 ) {
     match &mut settling.0 {
         Some(0) => {
             settling.0 = None;
             next.set(AppState::Playing);
+            ui.write(ToUi::Ready { area: area.id.clone(), name: area.def.name.clone() });
         }
         Some(ticks) => *ticks -= 1,
         None => {}
