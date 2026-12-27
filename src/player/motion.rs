@@ -229,12 +229,18 @@ fn walk(m: &mut Motion, solids: &Solids, flat: Vec3, up: Vec3, dt: Duration) {
     let secs = dt.as_secs_f32();
     let start = m.pos;
 
-    // What gives when pushed is no ground to walk on, unless one is on top of it already. Where it
-    // comes up against the body it lifts it, a little each time: so ask for the ground without it.
-    let things = solids.to_push(start);
+    // What gives when pushed is no ground to walk on. Where it comes up against the body it
+    // lifts it, a little each time: so ask for the ground without it.
+    let mut things = solids.to_push(start);
     let mut firm = solids.filter.clone();
     firm.excluded_entities.extend(things.iter().copied());
     let firm = Solids { filter: &firm, ..*solids };
+    // Unless one has jumped on it: with nothing firm under the soles it is what one stands on.
+    let on_it = !things.is_empty() && firm.ground_below(start, 2.0 * GROUND_REACH).is_none();
+    let ground = if on_it { solids } else { &firm };
+    if on_it {
+        things.clear();
+    }
     // Follow the slope, so walking downhill does not become a series of hops.
     let along = flat.with_y(-(up.x * flat.x + up.z * flat.z) / up.y);
     let (mut pos, mut vel) = solids.slide_past(&things, start, along, dt, true);
@@ -248,7 +254,7 @@ fn walk(m: &mut Motion, solids: &Solids, flat: Vec3, up: Vec3, dt: Duration) {
         if progress(over) > progress(pos) + wanted * 0.05
             && let Some((drop, _)) = firm.ground_below(over, lift + GROUND_REACH)
             // A step is ground that lies higher there. Beside a barrel it does not.
-            && (things.is_empty() || over.y - drop > start.y + 0.01)
+            && (on_it || things.is_empty() || over.y - drop > start.y + 0.01)
             // Well past where the soles would come to rest: a slanted face is met later than a flat one.
             && !solids.gives_way(over, drop + 0.1)
         {
@@ -258,7 +264,7 @@ fn walk(m: &mut Motion, solids: &Solids, flat: Vec3, up: Vec3, dt: Duration) {
     }
 
     // Stay on the ground over crests and down steps; past that, fall.
-    match firm.ground_below(pos, STEP_HEIGHT) {
+    match ground.ground_below(pos, STEP_HEIGHT) {
         Some((drop, normal)) => {
             m.pos = pos - Vec3::Y * drop;
             m.vel = vel.with_y(0.0);
@@ -434,6 +440,81 @@ pub(super) mod tests {
         }
         assert!(highest.iter().all(|h| h.1 < 0.08), "aside, highest, walked to, pace, wall: {highest:.2?}");
         assert!(highest.iter().all(|h| h.2 > if h.4 { 0.0 } else { 0.5 }), "the barrel stops them: {highest:.2?}");
+    }
+
+    /// Jumped onto the slanted side of a crate, high or low above the floor: one stands there, tick
+    /// after tick, and Space counts in every one of them.
+    #[test]
+    fn whoever_is_on_a_slanted_thing_stands_and_can_jump() {
+        let turn = Quat::from_rotation_z(25f32.to_radians());
+        for lift in [0.0, 0.8] {
+            let mut app = world([]);
+            let crate_ = (Collider::cuboid(1.6, 0.5, 1.6), Transform::from_xyz(0.0, 0.6 + lift, 0.0).with_rotation(turn));
+            app.world_mut().spawn((RigidBody::Static, crate_, CollisionLayers::new(MOVABLE, LayerMask::ALL)));
+            for _ in 0..5 {
+                app.update();
+            }
+            let landing = Vec3::new(-0.2, 1.0 + lift, 0.0);
+            let still = walk_for(&mut app, landing, Vec3::ZERO, 1.0, false);
+            let after = &still[30..];
+            assert!(after.iter().all(|m| m.ground.is_some()), "{lift}: in the air {} of {} ticks", after.iter().filter(|m| m.ground.is_none()).count(), after.len());
+            assert!(after.iter().all(|m| m.feet().y > 0.5 + lift), "{lift}: fell off it: {:?}", after.last());
+            // Down the slant and off it: onto the floor, never through the crate.
+            let off = walk_for(&mut app, landing, Vec3::NEG_X * 2.0, 1.5, false);
+            assert!(off.last().unwrap().feet().y < 0.05 && off.last().unwrap().pos.x < -0.9, "{lift}: {:?}", off.last());
+            for wait in 40..46 {
+                let highest = app
+                    .world_mut()
+                    .run_system_once(move |query: MoveAndSlide| {
+                        let (shape, filter) = (body_collider(), SpatialQueryFilter::default());
+                        let solids = Solids { query: &query, shape: &shape, filter: &filter };
+                        let mut m = Motion::standing_at(landing);
+                        (0..wait).for_each(|_| advance(&mut m, &solids, Vec3::ZERO, false, TICK));
+                        let from = m.feet().y;
+                        advance(&mut m, &solids, Vec3::ZERO, true, TICK);
+                        (0..20).fold(0.0f32, |most, _| {
+                            advance(&mut m, &solids, Vec3::ZERO, false, TICK);
+                            most.max(m.feet().y - from)
+                        })
+                    })
+                    .unwrap();
+                assert!(highest > 0.8, "{lift}: a jump in tick {wait} goes {highest} m high");
+            }
+        }
+    }
+
+    /// Between two walls, with a crate that cannot give way, crouching or not: one stays on the floor and gets out again.
+    #[test]
+    fn a_wedged_crate_neither_lifts_nor_holds() {
+        let walls = [-0.65, 0.65].map(|z| block(Vec3::new(8.0, 3.0, 0.4), Vec3::new(0.0, 1.5, z)));
+        for low in [false, true] {
+            let mut app = world(walls.clone());
+            let turn = Quat::from_rotation_z(20f32.to_radians());
+            let crate_ = (Collider::cuboid(0.7, 0.6, 0.8), Transform::from_xyz(1.2, 0.36, 0.0).with_rotation(turn));
+            app.world_mut().spawn((RigidBody::Static, crate_, CollisionLayers::new(MOVABLE, LayerMask::ALL)));
+            for _ in 0..5 {
+                app.update();
+            }
+            let (highest, out) = app
+                .world_mut()
+                .run_system_once(move |query: MoveAndSlide| {
+                    let (tall, short, filter) = (body_collider(), low_collider(), SpatialQueryFilter::default());
+                    let solids = Solids { query: &query, shape: if low { &short } else { &tall }, filter: &filter };
+                    let mut m = Motion::standing_at(Vec3::ZERO);
+                    if low {
+                        m.crouch();
+                    }
+                    let mut most = 0.0f32;
+                    for _ in 0..100 {
+                        advance(&mut m, &solids, Vec3::X * 2.0, false, TICK);
+                        most = most.max(m.feet().y);
+                    }
+                    (0..60).for_each(|_| advance(&mut m, &solids, Vec3::NEG_X * 2.0, false, TICK));
+                    (most, m.pos.x)
+                })
+                .unwrap();
+            assert!(highest < 0.05 && out < -0.8, "low {low}: highest {highest}, got out to {out}");
+        }
     }
 
     /// A plank against a rock, one of the things that give: thin, so it is a way up.
