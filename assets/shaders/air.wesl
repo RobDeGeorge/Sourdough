@@ -341,13 +341,19 @@ fn through_air(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
     var low = exp(-max(eye.y, 0.0) / tall);
     if abs(k) > 0.001 { low *= (1.0 - exp(-k)) / k; }
     // Over a large land the haze itself thins out high up.
+    // Painted surfaces of a small one say SMALL, and are spared the sum.
+    var haze = air.haze.x;
+    @if(!SMALL) {
     let high = max(vec3<f32>(eye.y, (eye.y + at.y) * 0.5, at.y) - 60.0, vec3<f32>(0.0));
     let thin = mix(1.0, dot(exp(-high / 160.0), vec3<f32>(0.25, 0.5, 0.25)), air.origin.w);
-    let depth = dist * (air.haze.x * thin + air.haze.y * min(low, 3.0));
+    haze *= thin;
+    }
+    let depth = dist * (haze + air.haze.y * min(low, 3.0));
     // The sea ends 330 m out. From the ground that is the horizon; from the air
     // it would be a rim, so there the last of it goes into the haze.
     // Round a large land the sea goes on.
-    let rim = smoothstep(150.0, 310.0, max(abs(at.x), abs(at.z))) * (1.0 - smoothstep(1.0, 5.0, at.y)) * smoothstep(9.0, 30.0, eye.y) * (1.0 - air.origin.w);
+    var rim = smoothstep(150.0, 310.0, max(abs(at.x), abs(at.z))) * (1.0 - smoothstep(1.0, 5.0, at.y)) * smoothstep(9.0, 30.0, eye.y);
+    @if(!SMALL) { rim *= 1.0 - air.origin.w; }
     let veil = max(1.0 - exp(-pow(depth, 1.25)), rim);
     let sky = sky_at(normalize(vec3<f32>(dir.x, max(dir.y, 0.0) + 0.03, dir.z)));
     // The clamp also catches anything that is not a number.

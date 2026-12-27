@@ -32,9 +32,11 @@ const LAMP_SIDE: f32 = 96.0;
 // Patterns go by the place in the world, which is not where a thing is drawn once
 // the land is so large that the middle of the numbers moves. Distances to the eye,
 // to lamps, to footprints, and slopes from one pixel to the next, go by what is drawn.
-fn placed(drawn: vec3<f32>) -> vec3<f32> {
-    return drawn + vec3<f32>(air.origin.x, 0.0, air.origin.z);
-}
+// SMALL is said for land without tiles: what only a large land needs is not in its program.
+@if(!SMALL)
+fn placed(drawn: vec3<f32>) -> vec3<f32> { return drawn + vec3<f32>(air.origin.x, 0.0, air.origin.z); }
+@if(SMALL)
+fn placed(drawn: vec3<f32>) -> vec3<f32> { return drawn; }
 
 fn reach_at(lamp: i32, at: vec2<f32>) -> f32 {
     let inside = clamp(at, vec2<f32>(0.0), vec2<f32>(LAMP_SIDE - 1.0));
@@ -1338,7 +1340,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             c *= 1.0 + tone * seen + flake * 0.13 * seen;
             c = mix(c, vec3<f32>(0.030, 0.021, 0.019), furrow * 0.85 * mix(0.35, 1.0, seen));
             var deep = flake * 0.0013 - furrow * 0.009 - ply * 0.0025;
-            @if(VERTEX_COLORS)
+            @if(VERTEX_COLORS && !SMALL)
             if in.color.b > 0.5 {
                 // Birch: white paper with dark dashes across it, cracked black at
                 // the foot, and twigs of dark purple brown. blender/birch.py.
