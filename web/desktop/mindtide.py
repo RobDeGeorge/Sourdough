@@ -249,11 +249,39 @@ def bring_up_to_date() -> None:
         tell(why + " Starting the version that is here.")
 
 
+def lacking(program: str) -> tuple:
+    """Libraries of the system the program cannot do without and does not find; and a word about sound."""
+    try:
+        said = subprocess.run(["ldd", program], capture_output=True, text=True, timeout=20, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
+        return [], ""
+    missing = re.findall(r"^\s*(\S+) => not found", said, re.M)
+    sound = ""
+    if "libasound" in said and not any("libasound" in m for m in missing):
+        # The sound goes to ALSA; where PipeWire runs, it needs the piece that passes it on.
+        bridge = any(os.path.exists(os.path.join(d, n)) for d in ("/etc/alsa/conf.d", "/usr/share/alsa/alsa.conf.d")
+                     for n in ("50-pipewire.conf", "99-pipewire-default.conf"))
+        if os.path.exists(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/nowhere"), "pipewire-0")) and not bridge:
+            sound = "There may be no sound until this is installed: sudo pacman -S --needed pipewire-alsa"
+    return missing, sound
+
+
+PACKAGES = {"libasound.so.2": "alsa-lib", "libudev.so.1": "systemd-libs", "libwayland-client.so.0": "wayland", "libxkbcommon.so.0": "libxkbcommon"}
+
+
+def fit_to_run(program: str) -> None:
+    missing, _ = lacking(program)
+    if missing:
+        known = " ".join(sorted({PACKAGES[m] for m in missing if m in PACKAGES}))
+        raise Trouble(f"This computer lacks what the game needs to start: {', '.join(missing)}." + (f" On Arch: sudo pacman -S --needed {known}" if known else ""))
+
+
 def run(link: str) -> int:
     folder = os.path.realpath(link)
     program = os.path.join(folder, PROGRAM)
     if not os.path.isfile(program):
         raise Trouble("That version is not on this computer.")
+    fit_to_run(program)
     env = dict(os.environ, MINDTIDE_SERVER=SERVER, MINDTIDE_VERSION=os.path.basename(folder), BEVY_ASSET_ROOT=folder)
     began = time.monotonic()
     with open(LOG, "wb") as log:
@@ -321,6 +349,10 @@ def install() -> int:
             update()
         except AWAY as e:
             raise Trouble("The launcher is installed, but kora has no desktop version of the game to fetch yet.") from e
+    program = os.path.join(CURRENT, PROGRAM)
+    fit_to_run(program)
+    if sound := lacking(program)[1]:
+        tell(sound)
     tell("Mindtide is installed. Start it with the button in Bigfoot's Cave, from the menu, or with: mindtide")
     return 0
 
