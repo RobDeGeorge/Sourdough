@@ -146,6 +146,8 @@ def build(what, commit, release=False, beside=False):
 def game(name, settings, limit, screen=False, say=print):
     """One run in a folder of its own, with a journal and settings of its own. Gives its end."""
     room = f"$HOME/runs/{os.getpid()}"
+    # The hour, and how shapes change (src/world/soft.rs), as whoever calls has set them.
+    settings = {k: os.environ[k] for k in ("MINDTIDE_HOUR", "MINDTIDE_STEPS") if k in os.environ} | settings
     words = " ".join(f"{k}={shlex.quote(v)}" for k, v in settings.items())
     with afar.place("zion", "game", afar.SIDE_BY_SIDE) as place:
         # Two hidden screens begun at the same moment must not take the same number.
