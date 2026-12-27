@@ -100,7 +100,7 @@ scripts/mt <command>
             before deploying, and go on working meanwhile. If only web/ has changed since
             what is live, just web and webtest; check full does it all
   quick     builds, and unit tests, in your folder: first of all. quick walks: also the walks
-            your change can touch, which wait for a turn
+            your change can touch, without drawing. Neither waits for a turn
   batch     one full check for up to five finished branches, put on what is live when the turn comes, each of which passed quick:
             scripts/mt batch <branch> <branch> ... --as <your-name>
   review    what waits for a second pair of eyes; then, for work that is not yours:
@@ -205,6 +205,14 @@ walk_blind() { # route, file for what it says
   t_spare env -u DISPLAY -u WAYLAND_DISPLAY BEVY_ASSET_ROOT="${BEVY_ASSET_ROOT:-$PWD}" MINDTIDE_BLIND=1 MINDTIDE_AREA="$area" \
     MINDTIDE_ROUTE="$1" RUST_LOG="${RUST_LOG:-error,bevy_extract=off}" target/debug/mindtide >"$2" 2>&1
 }
+fell() { # processes, and all that they started
+  local p
+  for p in "$@"; do
+    [[ "$p" =~ ^[0-9]+$ ]] || continue
+    fell $(pgrep -P "$p")
+    kill "$p" 2>/dev/null || true
+  done
+}
 walk_drawn() { # route, folder for its pictures
   rm -rf "$2"; mkdir -p "$2"
   MINDTIDE_AREA=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["area"])' "$1") \
@@ -265,6 +273,8 @@ t_walk() {
   fi
   local logs=target/walks pids=() i place starting quietly
   rm -rf "$logs"; mkdir -p "$logs"
+  # Killed halfway, it takes its walks along: left alone they would go on and hold off whoever measures.
+  trap 'trap - TERM INT HUP; fell "${pids[@]}"; exit 143' TERM INT HUP
   for route in "$@"; do
     # Each takes 2 GB. Two at once for one agent, three for all of us together.
     while [ "$(jobs -rp | wc -l)" -ge "${WALKS:-2}" ]; do sleep 1; done
@@ -302,6 +312,7 @@ t_walk() {
     fi
     i=$((i + 1))
   done
+  trap - TERM INT HUP
   if [ "$failed" = 0 ] && [ -n "$key" ] && tidy_here && [ "$(vouched)" = "$key" ]; then
     mkdir -p "$QUICK"; date '+%F %T' >"$QUICK/$key-walks"
   fi
