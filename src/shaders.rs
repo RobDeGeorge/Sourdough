@@ -9,7 +9,7 @@
 
 use bevy::asset::AssetId;
 use bevy::asset::uuid::Uuid;
-use bevy::shader::{Shader, ShaderCache, ShaderCacheError};
+use bevy::shader::{Shader, ShaderCache, ShaderCacheError, ShaderDefVal};
 
 /// What is wrong with each of these files, if anything is. `files`: name and text.
 fn faults(files: &[(String, String)]) -> Vec<String> {
@@ -18,7 +18,9 @@ fn faults(files: &[(String, String)]) -> Vec<String> {
     for (n, (name, text)) in files.iter().enumerate() {
         cache.set_shader(id(n), Shader::from_wesl(text.clone(), format!("shaders/{name}")));
     }
-    let read = files.iter().enumerate().map(|(n, (name, _))| (name, cache.get(n, id(n), &[])));
+    // The engine hands this one over itself (bevy_pbr); some shaders name it.
+    let given = [ShaderDefVal::UInt("MATERIAL_BIND_GROUP".into(), 3)];
+    let read = files.iter().enumerate().map(|(n, (name, _))| (name, cache.get(n, id(n), &given)));
     read.filter_map(|(name, got)| match got {
         // The file was read, and then something of the engine's was wanted, which is not here.
         Ok(_) | Err(ShaderCacheError::ShaderImportNotYetAvailable) => None,
