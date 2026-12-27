@@ -87,7 +87,7 @@ def look(host, beside=False):
 
 def run(host, command, pictures="-", hear=lambda what, words: None, say=print, beside=False, limit=0):
     """Inside the guard. `hear` gets what it tells; the rest goes to `say`. Gives the command's own end."""
-    line = f"{'BESIDE=1 ' if beside else ''}LIMIT={int(limit)} exec bash .guard/guard.sh {HOT[host]} {LEAST_GB[host]} {shlex.quote(pictures)} bash -c {shlex.quote(command)}"
+    line = f"touch ~/.free; {'BESIDE=1 ' if beside else ''}LIMIT={int(limit)} exec bash .guard/guard.sh {HOT[host]} {LEAST_GB[host]} {shlex.quote(pictures)} bash -c {shlex.quote(command)}"
     job = subprocess.Popen([*SSH, host, line], text=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, errors="replace")
     ended = threading.Event()
 
