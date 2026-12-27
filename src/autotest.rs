@@ -190,6 +190,10 @@ struct View {
     /// sixtieths of a second before the picture (27 at most).
     #[serde(default)]
     splash: Option<[f32; 4]>,
+    /// The rowing boat's bow has just come this way: from x and z, to x and z, in so many seconds.
+    /// The water is pushed as `boat.rs` does it; the boat itself stays at the dock.
+    #[serde(default)]
+    wake: Option<[f32; 5]>,
     /// As if notes had been left here: eye, then what it looked at.
     #[serde(default)]
     marks: Vec<[[f32; 3]; 2]>,
@@ -253,6 +257,7 @@ fn take_photos(
     mut hands: ResMut<crate::world::loose::Hands>,
     tide: Res<crate::world::tide::Tide>,
     mut splashes: MessageWriter<crate::world::Splash>,
+    mut stirs: MessageWriter<crate::world::Stir>,
     mut lanterns: Query<(Entity, &mut Transform, &mut avian3d::prelude::LinearVelocity), With<crate::world::hand_lamp::HandLamp>>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -272,10 +277,17 @@ fn take_photos(
         return;
     }
     // A ring needs seconds to spread. There is room for 27 frames of that; wait here for the rest.
-    let more = photos.views.get(index).and_then(|v| v.splash).map_or(0, |s| (s[3] as u32).saturating_sub(27));
+    let wake = photos.views.get(index).and_then(|v| v.wake);
+    let more = photos.views.get(index).and_then(|v| v.splash).map_or(0, |s| (s[3] as u32).saturating_sub(27))
+        .max(wake.map_or(0, |w| (w[4] * 60.0) as u32));
     if step == 2 {
         if *held < more {
             *held += 1;
+            if let Some([x, z, to_x, to_z, seconds]) = wake {
+                let way = Vec3::new(to_x - x, 0.0, to_z - z);
+                let at = Vec3::new(x, tide.height, z) + way * (*held as f32 / more as f32);
+                stirs.write(crate::world::Stir { at, radius: 0.85, push: way / seconds * 3.6 / 60.0 });
+            }
             return;
         }
         *held = 0;

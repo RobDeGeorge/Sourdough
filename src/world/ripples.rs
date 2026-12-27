@@ -438,7 +438,10 @@ fn publish(pool: Option<ResMut<Pool>>, mut images: ResMut<Assets<Image>>) {
             let side = |j: usize| if pool.solid[j] { pool.height[i] } else { pool.height[j] };
             let dx = (side(i + 1) - side(i - 1)) / (2.0 * CELL);
             let dz = (side(i + N) - side(i - N)) / (2.0 * CELL);
-            let curved = (side(i + 1) + side(i - 1) + side(i + N) + side(i - N) - 4.0 * pool.height[i]) / (CELL * CELL);
+            // With the corners, or a round ring draws a square one. A post holds no water to be curved.
+            let next = side(i + 1) + side(i - 1) + side(i + N) + side(i - N);
+            let corners = side(i + N + 1) + side(i + N - 1) + side(i - N + 1) + side(i - N - 1);
+            let curved = if pool.solid[i] { 0.0 } else { (4.0 * next + corners - 20.0 * pool.height[i]) / (6.0 * CELL * CELL) };
             for (k, value) in [dx, dz, pool.foam[i], curved].into_iter().enumerate() {
                 data[i * 8 + k * 2..i * 8 + k * 2 + 2].copy_from_slice(&half(value).to_le_bytes());
             }
