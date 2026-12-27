@@ -355,7 +355,8 @@ fn paint_scene(
                 Some("Lantern_Glass") => 1.0,
                 Some("Emissive_Fresnel") => 2.0,
                 Some("Glass_LanternRoom") => 3.0,
-                Some("PaintSkin") => 6.0,
+                // Hands and such, and the faces, each with a picture of its own: "PaintSkin_Mara".
+                Some(n) if n.starts_with("PaintSkin") => 6.0,
                 Some("Indoor_Limewash") => 4.0,
                 _ => 0.0,
             };

@@ -1,7 +1,12 @@
 """Mara, who keeps the light. Rebuilds her in place in the open .blend.
 
     blender --background blender/areas/twinmoon_cove.blend --python blender/people.py
+
+Her face is in blender/people/mara.json, numbers all; lib/head.py makes it from the base body (docs/people.md), which lies
+outside git: MINDTIDE_BODY says where.
 """
+
+import json
 
 import os
 import sys
@@ -14,20 +19,27 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+import body
 import dress
-import face
+import head as heads
 from sculpt import paint_material
 
+BODY = os.environ.get("MINDTIDE_BODY", str(Path.home() / "mindtide-work/basebody/mpfb/src/mpfb/data"))
 LOWER = Matrix.Translation((0, 0, -0.026))  # the head was sculpted standing this much too high
 
 
-def mara():
-    """Face and skull from lib/face.py, clothes and hands from lib/dress.py."""
+def somebody(name):
+    base, who = body.Base(BODY), json.loads((Path(__file__).resolve().parent / "people" / f"{name}.json").read_text())
+    return heads.Head(base, who, *body.person(base, who))
+
+
+def mara(whose):
+    """Head from lib/head.py, clothes and hands from lib/dress.py."""
     cloth, clay, shape = dress.coat()
     parts = [cloth, dress.buttons(clay, shape), dress.scarf(), *dress.hands(), *dress.legs()]
     del clay, shape
-    skin = face.head()
-    for me in (skin, face.eyes(), face.brows(skin), dress.cap(), *dress.hair()):
+    skin = whose.skin()
+    for me in (skin, *whose.eyeballs(), whose.lashes(), whose.brows(), dress.cap(), *dress.hair()):
         me.transform(LOWER)
         parts.append(me)
     return parts
@@ -53,9 +65,9 @@ def one(name, parts, about=(0, 0, 0)):
     return me
 
 
-def lids():
+def lids(whose):
     """Closed eyes, shown for a moment now and then."""
-    me = face.shut()
+    me = whose.shut_lids()
     me.transform(LOWER)
     return me
 
@@ -64,10 +76,11 @@ def build():
     """Body, head and eyelids. The head and lids are measured from the neck."""
     for name, rough in (("PaintWet", 0.22), ("PaintSkin", 0.66), ("PaintBoot", 0.42), ("PaintWool", 0.98), ("Paint", 0.6)):
         paint_material(name, rough)
-    parts = mara()
-    above = {"head", "eyes", "brows", "cap", "hair"}
+    whose = somebody("mara")
+    parts = mara(whose)
+    above = {"lashes", "head", "eyes", "brows", "cap", "hair"}
     split = lambda up: [m for m in parts if (m.name.split(".")[0] in above) == up]
-    return one("Mara", split(False)), one("Mara_Head", split(True), NECK), one("Mara_Lids", [lids()], NECK)
+    return one("Mara", split(False)), one("Mara_Head", split(True), NECK), one("Mara_Lids", [lids(whose)], NECK)
 
 
 FAR = 0.17  # of her triangles, for the copy that is seen from further off

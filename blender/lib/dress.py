@@ -197,6 +197,7 @@ def hair():
     wave = np.sin(np.arctan2(s.x, s.y + 0.014) * 34 + 2.2 * np.sin(s.z * 52) + s.noise(0.030) * 2.5)
     mass = mass - wave * 0.0013
     mass = cut(mass, s.ball((0, 0.012, 1.560), (0.0640, 0.0790, 0.110)), 0.006)      # room for the face and the neck
+    mass = cut(mass, keep(keep(np.abs(s.x) - 0.057, -0.022 - s.y), s.z - 1.545), 0.004)      # and none below the chin
 
     def shade(p, n):
         turn = np.arctan2(p[:, 0:1], p[:, 1:2] + 0.014)
