@@ -299,6 +299,8 @@ fn through_sea(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>, deep: f32) -> ve
         }
         c += min(air.moon_color.rgb, vec3<f32>(1.5)) * vec3<f32>(0.6, 1.0, 0.95) * shafts * 0.045 * smoothstep(0.05, 0.35, air.moon.y);
     }
+    // By night the eye gets used to the dark down there, or posts, weed and bottom would be lost in it.
+    c *= 1.0 + 1.4 * (1.0 - smoothstep(0.45, 1.0, air.hour.y));
     return clamp(c, vec3<f32>(0.0), vec3<f32>(60.0));
 }
 
