@@ -59,10 +59,19 @@ struct Bit {
     seed: u32,
     /// How the air here turns over: the axis, and radians a second.
     spin: Vec3,
+    /// Where it last looked for walls, and how far the nearest one was.
+    looked: Vec3,
+    open: f32,
 }
 
 impl Bit {
-    const NONE: Self = Self { kind: Kind::Smoke, pos: Vec3::ZERO, vel: Vec3::ZERO, heat: 0.0, age: 0.0, life: 1.0, size: 0.1, seed: 0, spin: Vec3::ZERO };
+    /// Has it come far enough since then to touch anything? Asking costs a search of the whole
+    /// shore, and most smoke is up in the open.
+    fn near_walls(&self, room: f32) -> bool {
+        self.pos.distance(self.looked) + room >= self.open
+    }
+
+    const NONE: Self = Self { kind: Kind::Smoke, pos: Vec3::ZERO, vel: Vec3::ZERO, heat: 0.0, age: 0.0, life: 1.0, size: 0.1, seed: 0, spin: Vec3::ZERO, looked: Vec3::ZERO, open: 0.0 };
 }
 
 /// Something solid on its way through the air.
@@ -495,11 +504,16 @@ fn deflect(mut air: ResMut<Airborne>, space: SpatialQuery) {
         if b.kind != Kind::Smoke || b.seed % 6 != turn || b.age < 0.4 {
             continue;
         }
-        let Some(near) = space.project_point(b.pos, false, &filter) else { continue };
         // The ragged edge may touch; the thick of it may not.
         let room = (b.size * 0.65).min(0.8);
+        if !b.near_walls(room) {
+            continue;
+        }
+        let Some(near) = space.project_point(b.pos, false, &filter) else { continue };
         let away = b.pos - near.point;
         let gap = if near.is_inside { -away.length() } else { away.length() };
+        // Not for ever: the ship may come by.
+        (b.looked, b.open) = (b.pos, gap.min(4.0));
         if gap >= room {
             continue;
         }
@@ -656,6 +670,16 @@ mod tests {
     use super::*;
 
     const DT: f32 = 1.0 / 60.0;
+
+    #[test]
+    fn smoke_in_the_open_need_not_look_again() {
+        let new = Bit { pos: Vec3::Y * 9.0, ..Bit::NONE };
+        assert!(new.near_walls(0.5), "it has not looked yet");
+        let up = Bit { looked: Vec3::Y * 9.0, open: 4.0, ..new };
+        assert!(!up.near_walls(0.5));
+        assert!(!Bit { pos: Vec3::Y * 12.0, ..up }.near_walls(0.5));
+        assert!(Bit { pos: Vec3::Y * 12.6, ..up }.near_walls(0.5));
+    }
 
     fn cloud(heat: impl Fn(Vec3) -> f32) -> Vec<Bit> {
         let steps = || (-3..=3).map(|i| i as f32 * 0.15);

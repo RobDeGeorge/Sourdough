@@ -21,7 +21,7 @@ use crate::area::CurrentArea;
 pub type Painted = ExtendedMaterial<StandardMaterial, PaintedLight>;
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-#[bind_group_data(Hides)]
+#[bind_group_data(Variant)]
 pub struct PaintedLight {
     #[uniform(100)]
     pub air: Air,
@@ -31,13 +31,19 @@ pub struct PaintedLight {
     pub lamp_map: Handle<Image>,
 }
 
-/// Weed is blended with the sea before it, but must hide the weed behind it.
+/// What needs a pipeline of its own.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Hides(bool);
+pub struct Variant {
+    /// Weed is blended with the sea before it, but must hide the weed behind it.
+    hides: bool,
+    /// Its lines in the shader are for it alone: in the shader of all, all surfaces pay.
+    mullein: bool,
+}
 
-impl From<&PaintedLight> for Hides {
+impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
-        Self(paint.surface.kind.x == 16.0)
+        let kind = paint.surface.kind;
+        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0 }
     }
 }
 
@@ -104,6 +110,13 @@ pub enum Kind {
 }
 
 impl PaintedLight {
+    /// Leaves with felt on them, that the sun shines through.
+    pub fn mullein(area: &CurrentArea) -> Self {
+        let mut light = Self::new(area, Kind::Leaf);
+        light.surface.kind.w = 4.0;
+        light
+    }
+
     pub fn new(area: &CurrentArea, kind: Kind) -> Self {
         let look = &area.def.look;
         let (code, sway) = match kind {
@@ -183,7 +196,13 @@ impl MaterialExtension for PaintedLight {
         _: &MeshVertexBufferLayoutRef,
         key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        if key.bind_group_data.0
+        if key.bind_group_data.mullein {
+            descriptor.vertex.shader_defs.push("MULLEIN".into());
+            if let Some(fragment) = &mut descriptor.fragment {
+                fragment.shader_defs.push("MULLEIN".into());
+            }
+        }
+        if key.bind_group_data.hides
             && let Some(depth) = &mut descriptor.depth_stencil
         {
             depth.depth_write_enabled = Some(true);

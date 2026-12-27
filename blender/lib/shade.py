@@ -105,7 +105,8 @@ def _through_windows(tree, at, n):
 def shade(objects):
     """Bake every mesh in `objects`. Things that move see only themselves."""
     indoors = _house()
-    built = [o for o in objects if o.type == "MESH" and not o.name.startswith(SKIP) and len(o.data.polygons)]
+    built = [o for o in objects if o.type == "MESH" and not o.name.startswith(SKIP) and len(o.data.polygons)
+             and not o.name.endswith("_Far")]  # a plainer copy, inside what it was made from
     fixed = [o for o in built if o.get("solid") not in ("loose", "boat") and not o.get("hang") and not o.name.startswith(("Mara", "Oar_"))]
     ground = [o for o in objects if o.name == "Ground"]
     world = _tree(fixed + ground)

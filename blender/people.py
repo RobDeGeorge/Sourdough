@@ -8,6 +8,7 @@ import sys
 import traceback
 from pathlib import Path
 
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
@@ -69,23 +70,50 @@ def build():
     return one("Mara", split(False)), one("Mara_Head", split(True), NECK), one("Mara_Lids", [lids()], NECK)
 
 
+FAR = 0.17  # of her triangles, for the copy that is seen from further off
+
+
+def fewer(me, share):
+    """A plainer copy: it stands in from some way off, and throws her shadow always."""
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0004)
+    plain = bpy.data.meshes.new(me.name + "_Far")
+    for m in me.materials:
+        plain.materials.append(m)
+    bm.to_mesh(plain)
+    bm.free()
+    o = bpy.data.objects.new(plain.name, plain)
+    bpy.context.scene.collection.objects.link(o)
+    cut = o.modifiers.new("fewer", "DECIMATE")
+    cut.ratio, cut.use_collapse_triangulate = share, True
+    done = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    bpy.data.objects.remove(o)
+    done.validate()
+    done.name = plain.name
+    done.color_attributes.active_color_index = done.color_attributes.render_color_index = 0
+    return done
+
+
 if __name__ == "__main__":
     try:
         body, head, shut = build()
         old = bpy.data.objects["Mara_Keeper"]
         old.data = body
-        for name, me in (("Mara_Head", head), ("Mara_Lids", shut)):
+        far = fewer(body, FAR), fewer(head, FAR)
+        for name, me in (("Mara_Head", head), ("Mara_Lids", shut), ("Mara_Keeper_Far", far[0]), ("Mara_Head_Far", far[1])):
             o = bpy.data.objects.get(name)
             if o is None:
                 o = bpy.data.objects.new(name, me)
                 bpy.data.collections["World"].objects.link(o)
             o.data = me
             o["solid"] = "none"
-            o.matrix_world = old.matrix_world @ Matrix.Translation(Vector(NECK))
+            o.matrix_world = old.matrix_world @ Matrix.Translation(Vector((0, 0, 0) if "Keeper" in name else NECK))
         bpy.ops.outliner.orphans_purge(do_recursive=True)
         bpy.context.preferences.filepaths.save_version = 0
         bpy.ops.wm.save_mainfile(compress=True)
-        print(f"created Mara: {len(body.polygons) + len(head.polygons)} faces")
+        size = lambda *all: sum(len(p.vertices) - 2 for me in all for p in me.polygons)
+        print(f"created Mara: {size(body, head)} triangles, {size(*far)} from further off")
     except Exception:
         traceback.print_exc()
         print("PROBLEM: Mara was not rebuilt")
