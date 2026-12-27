@@ -448,7 +448,7 @@ mod tests {
     fn stones_in_the_banks_leave_the_path_free() {
         let (_, deep, ways) = ford();
         let long: Vec<Vec3> = (0..500).map(|i| Vec3::new(i as f32 * 0.25, 2.9 - i as f32 * 0.003, 0.0)).collect();
-        let s = Stream { deep: vec![deep[0]; long.len()], pool: pool(long[0]), line: long };
+        let s = Stream { mouth: None, deep: vec![deep[0]; long.len()], pool: pool(long[0]), line: long };
         let ways: Vec<Vec2> = ways.iter().map(|w| *w + Vec2::X * 30.0).collect();
         let stones = along(&s, &ways);
         assert!((6..=25).contains(&stones.len()), "{} stones", stones.len());
@@ -459,7 +459,7 @@ mod tests {
     fn ferns_stand_on_the_banks() {
         let (_, deep, ways) = ford();
         let long: Vec<Vec3> = (0..500).map(|i| Vec3::new(i as f32 * 0.25, 2.9 - i as f32 * 0.003, 0.0)).collect();
-        let s = Stream { deep: vec![deep[0]; long.len()], pool: pool(long[0]), line: long };
+        let s = Stream { mouth: None, deep: vec![deep[0]; long.len()], pool: pool(long[0]), line: long };
         let ways: Vec<Vec2> = ways.iter().map(|w| *w + Vec2::X * 30.0).collect();
         let green = ferns(&s, &ways, &[]);
         assert!((25..=160).contains(&green.len()), "{} ferns", green.len());
@@ -476,7 +476,7 @@ mod tests {
     fn birches_lean_over_the_water() {
         let (_, deep, ways) = ford();
         let long: Vec<Vec3> = (0..600).map(|i| Vec3::new(i as f32 * 0.25, 2.9 - i as f32 * 0.003, 0.0)).collect();
-        let s = Stream { deep: vec![deep[0]; long.len()], pool: pool(long[0]), line: long };
+        let s = Stream { mouth: None, deep: vec![deep[0]; long.len()], pool: pool(long[0]), line: long };
         let trees = birches(&s, &ways);
         assert!((5..=30).contains(&trees.len()), "{} birches", trees.len());
         assert!(trees.iter().any(|t| t.at.z > 0.0) && trees.iter().any(|t| t.at.z < 0.0), "all on one bank");
