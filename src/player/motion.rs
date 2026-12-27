@@ -25,6 +25,8 @@ const TERMINAL_SPEED: f32 = 40.0;
 const GROUND_ACCEL: f32 = 45.0;
 const AIR_ACCEL: f32 = 9.0;
 const SKIN: f32 = 0.015;
+/// Loose things up to this high are walked over; higher ones are pushed.
+const WALKED_OVER: f32 = 0.25;
 /// How close below the soles counts as standing on it.
 const GROUND_REACH: f32 = 0.06;
 
@@ -153,9 +155,40 @@ impl Solids<'_, '_, '_> {
             .is_some()
     }
 
+    /// Things near by that give when pushed and are higher above the soles than one walks over: a
+    /// barrel or a crate, not driftwood, nor what one has jumped on. A thin one is a way up if one
+    /// end of it is down here, like a plank against a rock; a tray that lies on a crate is not.
+    fn to_push(&self, from: Vec3) -> Vec<Entity> {
+        let me = self.shape.aabb(from.real(), Quat::IDENTITY, 0.5);
+        let soles = me.min.y as f32 + 0.5;
+        let mut near = self.query.spatial_query.aabb_intersections_with_aabb(me);
+        near.retain(|thing| {
+            self.query.colliders.get(*thing).is_ok_and(|(shape, at, turn, layers)| {
+                let now = shape.aabb(at.0, *turn, 0.0);
+                let thick = shape.aabb(RVector::ZERO, Quat::IDENTITY, 0.0).size().min_element() as f32 > WALKED_OVER;
+                layers.is_some_and(|l| l.memberships.has_all(MOVABLE))
+                    && !self.filter.excluded_entities.contains(thing)
+                    && now.max.y as f32 > soles + WALKED_OVER
+                    && (thick || now.min.y as f32 > soles + 0.1)
+            })
+        });
+        near
+    }
+
+    /// Is one of these things here? Avian says only which one it met first, not whose the
+    /// other faces are that it slides along.
+    fn belongs_to(&self, things: &[Entity], point: RVector) -> bool {
+        things.iter().any(|t| self.query.colliders.get(*t).is_ok_and(|(shape, at, turn, _)| shape.distance_to_point(at.0, *turn, point, true) < 0.04))
+    }
+
     /// Slide along whatever is in the way. With `wall_steep`, slopes too steep
     /// to walk act as upright walls, so pushing at one does not climb it.
     pub(super) fn slide(&self, from: Vec3, vel: Vec3, dt: Duration, wall_steep: bool) -> (Vec3, Vec3) {
+        self.slide_past(&[], from, vel, dt, wall_steep)
+    }
+
+    /// The same, where any slope of these things is a wall too: a barrel that tips over is not a ramp.
+    fn slide_past(&self, things: &[Entity], from: Vec3, vel: Vec3, dt: Duration, wall_steep: bool) -> (Vec3, Vec3) {
         let out = self.query.move_and_slide(
             self.shape,
             from.real(),
@@ -168,7 +201,7 @@ impl Solids<'_, '_, '_> {
                 let normal = **hit.normal;
                 if wall_steep
                     && normal.y > 0.01
-                    && !walkable(normal)
+                    && (!walkable(normal) || normal.y < 0.97 && self.belongs_to(things, hit.point))
                     && let Ok(upright) = Dir3::new(normal.with_y(0.0))
                 {
                     *hit.normal = upright;
@@ -199,19 +232,34 @@ fn walk(m: &mut Motion, solids: &Solids, flat: Vec3, up: Vec3, dt: Duration) {
     let secs = dt.as_secs_f32();
     let start = m.pos;
 
+    // What gives when pushed is no ground to walk on. Where it comes up against the body it
+    // lifts it, a little each time: so ask for the ground without it.
+    let mut things = solids.to_push(start);
+    let mut firm = solids.filter.clone();
+    firm.excluded_entities.extend(things.iter().copied());
+    let firm = Solids { filter: &firm, ..*solids };
+    // Unless one has jumped on it: with nothing firm under the soles it is what one stands on.
+    let on_it = !things.is_empty() && firm.ground_below(start, 2.0 * GROUND_REACH).is_none();
+    let ground = if on_it { solids } else { &firm };
+    if on_it {
+        things.clear();
+    }
     // Follow the slope, so walking downhill does not become a series of hops.
     let along = flat.with_y(-(up.x * flat.x + up.z * flat.z) / up.y);
-    let (mut pos, mut vel) = solids.slide(start, along, dt, true);
+    let (mut pos, mut vel) = solids.slide_past(&things, start, along, dt, true);
 
     // Blocked? See whether stepping up gets further.
     let wanted = flat.length() * secs;
     let progress = |p: Vec3| (p - start).with_y(0.0).dot(flat.normalize_or_zero());
     if wanted > 1e-4 && progress(pos) < wanted * 0.9 {
         let lift = solids.clearance(start, Vec3::Y, STEP_HEIGHT);
-        let (over, over_vel) = solids.slide(start + Vec3::Y * lift, flat, dt, true);
+        let (over, over_vel) = solids.slide_past(&things, start + Vec3::Y * lift, flat, dt, true);
         if progress(over) > progress(pos) + wanted * 0.05
-            && let Some((drop, _)) = solids.ground_below(over, lift + GROUND_REACH)
-            && !solids.gives_way(over, drop + 0.02)
+            && let Some((drop, _)) = firm.ground_below(over, lift + GROUND_REACH)
+            // A step is ground that lies higher there. Beside a barrel it does not.
+            && (on_it || things.is_empty() || over.y - drop > start.y + 0.01)
+            // Well past where the soles would come to rest: a slanted face is met later than a flat one.
+            && !solids.gives_way(over, drop + 0.1)
         {
             pos = over - Vec3::Y * drop;
             vel = over_vel;
@@ -219,7 +267,7 @@ fn walk(m: &mut Motion, solids: &Solids, flat: Vec3, up: Vec3, dt: Duration) {
     }
 
     // Stay on the ground over crests and down steps; past that, fall.
-    match solids.ground_below(pos, STEP_HEIGHT) {
+    match ground.ground_below(pos, STEP_HEIGHT) {
         Some((drop, normal)) => {
             m.pos = pos - Vec3::Y * drop;
             m.vel = vel.with_y(0.0);
@@ -255,6 +303,8 @@ pub(super) mod tests {
     use bevy::ecs::system::RunSystemOnce;
     use bevy::mesh::MeshPlugin;
     use bevy::time::TimeUpdateStrategy;
+
+    use crate::world::loose::SHOVE;
 
     pub const TICK: Duration = Duration::from_micros(15_625);
 
@@ -313,6 +363,293 @@ pub(super) mod tests {
                     .collect::<Vec<Motion>>()
             })
             .unwrap()
+    }
+
+    /// A barrel caught while it tips away from you, 35 degrees to climb.
+    fn tipping(layer: LayerMask) -> App {
+        let turn = Quat::from_rotation_z(35f32.to_radians());
+        let mut app = world([]);
+        let solid = (Collider::cuboid(2.0, 0.6, 3.0), Transform::from_translation(Vec3::X * 1.5 + turn * Vec3::new(1.0, -0.3, 0.0)).with_rotation(turn));
+        app.world_mut().spawn((RigidBody::Static, solid, CollisionLayers::new(layer, LayerMask::ALL)));
+        for _ in 0..5 {
+            app.update();
+        }
+        app
+    }
+
+    #[test]
+    fn a_thing_that_tips_over_is_not_a_ramp() {
+        let highest = |layer| walk_for(&mut tipping(layer), Vec3::ZERO, Vec3::X * 4.0, 1.5, false).iter().fold(0.0f32, |most, m| most.max(m.feet().y));
+        let (fixed, movable) = (highest(LayerMask::DEFAULT), highest(MOVABLE));
+        assert!(fixed > 0.5, "a slab that stays put can be walked up: {fixed}");
+        assert!(movable < 0.05, "went up it: {movable}");
+    }
+
+    /// As `shove` in loose.rs does it: lean on the barrel, a little above its middle.
+    fn lean(way: Vec3) -> impl FnMut(Single<&Motion>, Query<(&Mass, Forces)>) {
+        move |player, mut things| {
+            for (mass, mut barrel) in &mut things {
+                let middle = barrel.position().f32();
+                let off = (middle - player.pos).with_y(0.0);
+                if off.length() < 0.75 && off.dot(way) > 0.0 && middle.y > player.feet().y - 0.3 {
+                    let short = (2.6 - barrel.linear_velocity().dot(way)).max(0.0);
+                    let hold = middle + Vec3::Y * 0.12_f32.min(player.pos.y - middle.y).max(0.0);
+                    barrel.apply_linear_impulse_at_point(way * (SHOVE * TICK.as_secs_f32()).min(short * mass.0 * 0.5), hold.real());
+                }
+            }
+        }
+    }
+
+    /// A real barrel that slides, tips and rolls, met a little off its middle each time.
+    #[test]
+    fn nobody_climbs_a_barrel_by_pushing_it() {
+        let mut highest = Vec::new();
+        // Walking and running, in the open and where the barrel comes up against a wall.
+        for i in 0..60 {
+            let aside = ((i % 15) as f32 - 7.0) * 0.045;
+            let pace = if i / 15 % 2 == 0 { 4.6 } else { 8.4 };
+            let walled = i >= 30;
+            let mut app = world(walled.then(|| block(Vec3::new(0.4, 3.0, 20.0), Vec3::new(1.6, 1.5, 0.0))));
+            app.world_mut().spawn((
+                RigidBody::Dynamic,
+                (Collider::cylinder(0.28, 0.80), Transform::from_xyz(0.0, 0.40, 0.0)),
+                (Mass(38.0), AngularInertia::new(Vec3::new(3.2, 2.1, 3.2)), NoAutoMass, NoAutoAngularInertia),
+                (LinearDamping(0.25), AngularDamping(3.5), Friction::new(0.6), Restitution::new(0.12)),
+                CollisionLayers::new(MOVABLE, LayerMask::ALL),
+            ));
+            let motion = Motion::standing_at(Vec3::new(-1.2, 0.0, aside));
+            let me = app.world_mut().spawn((motion, Transform::from_translation(motion.pos), body_collider(), RigidBody::Kinematic, CustomPositionIntegration)).id();
+            for _ in 0..5 {
+                app.update();
+            }
+            let (mut most, mut walked) = (0.0f32, 0.0f32);
+            for _ in 0..(3.0 / TICK.as_secs_f32()) as usize {
+                app.world_mut()
+                    .run_system_once(move |query: MoveAndSlide, player: Single<&Motion>| {
+                        let (shape, filter) = (body_collider(), SpatialQueryFilter::from_excluded_entities([me]));
+                        let mut m = **player;
+                        advance(&mut m, &Solids { query: &query, shape: &shape, filter: &filter }, Vec3::X * pace, false, TICK);
+                        m
+                    })
+                    .map(|m| {
+                        app.world_mut().entity_mut(me).insert((m, Transform::from_translation(m.pos)));
+                        (most, walked) = (most.max(m.feet().y), m.pos.x);
+                    })
+                    .unwrap();
+                app.world_mut().run_system_once(lean(Vec3::X)).unwrap();
+                app.update();
+            }
+            highest.push((aside, most, walked, pace, walled));
+        }
+        assert!(highest.iter().all(|h| h.1 < 0.08), "aside, highest, walked to, pace, wall: {highest:.2?}");
+        assert!(highest.iter().all(|h| h.2 > if h.4 { 0.0 } else { 0.5 }), "the barrel stops them: {highest:.2?}");
+    }
+
+    /// Jumped onto the slanted side of a crate, high or low above the floor: one stands there, tick
+    /// after tick, and Space counts in every one of them.
+    #[test]
+    fn whoever_is_on_a_slanted_thing_stands_and_can_jump() {
+        let turn = Quat::from_rotation_z(25f32.to_radians());
+        for lift in [0.0, 0.8] {
+            let mut app = world([]);
+            let crate_ = (Collider::cuboid(1.6, 0.5, 1.6), Transform::from_xyz(0.0, 0.6 + lift, 0.0).with_rotation(turn));
+            app.world_mut().spawn((RigidBody::Static, crate_, CollisionLayers::new(MOVABLE, LayerMask::ALL)));
+            for _ in 0..5 {
+                app.update();
+            }
+            let landing = Vec3::new(-0.2, 1.0 + lift, 0.0);
+            let still = walk_for(&mut app, landing, Vec3::ZERO, 1.0, false);
+            let after = &still[30..];
+            assert!(after.iter().all(|m| m.ground.is_some()), "{lift}: in the air {} of {} ticks", after.iter().filter(|m| m.ground.is_none()).count(), after.len());
+            assert!(after.iter().all(|m| m.feet().y > 0.5 + lift), "{lift}: fell off it: {:?}", after.last());
+            // Down the slant and off it: onto the floor, never through the crate.
+            let off = walk_for(&mut app, landing, Vec3::NEG_X * 2.0, 1.5, false);
+            assert!(off.last().unwrap().feet().y < 0.05 && off.last().unwrap().pos.x < -0.9, "{lift}: {:?}", off.last());
+            for wait in 40..46 {
+                let highest = app
+                    .world_mut()
+                    .run_system_once(move |query: MoveAndSlide| {
+                        let (shape, filter) = (body_collider(), SpatialQueryFilter::default());
+                        let solids = Solids { query: &query, shape: &shape, filter: &filter };
+                        let mut m = Motion::standing_at(landing);
+                        (0..wait).for_each(|_| advance(&mut m, &solids, Vec3::ZERO, false, TICK));
+                        let from = m.feet().y;
+                        advance(&mut m, &solids, Vec3::ZERO, true, TICK);
+                        (0..20).fold(0.0f32, |most, _| {
+                            advance(&mut m, &solids, Vec3::ZERO, false, TICK);
+                            most.max(m.feet().y - from)
+                        })
+                    })
+                    .unwrap();
+                assert!(highest > 0.8, "{lift}: a jump in tick {wait} goes {highest} m high");
+            }
+        }
+    }
+
+    /// Between two walls, with a crate that cannot give way, crouching or not: one stays on the floor and gets out again.
+    #[test]
+    fn a_wedged_crate_neither_lifts_nor_holds() {
+        let walls = [-0.65, 0.65].map(|z| block(Vec3::new(8.0, 3.0, 0.4), Vec3::new(0.0, 1.5, z)));
+        for low in [false, true] {
+            let mut app = world(walls.clone());
+            let turn = Quat::from_rotation_z(20f32.to_radians());
+            let crate_ = (Collider::cuboid(0.7, 0.6, 0.8), Transform::from_xyz(1.2, 0.36, 0.0).with_rotation(turn));
+            app.world_mut().spawn((RigidBody::Static, crate_, CollisionLayers::new(MOVABLE, LayerMask::ALL)));
+            for _ in 0..5 {
+                app.update();
+            }
+            let (highest, out) = app
+                .world_mut()
+                .run_system_once(move |query: MoveAndSlide| {
+                    let (tall, short, filter) = (body_collider(), low_collider(), SpatialQueryFilter::default());
+                    let solids = Solids { query: &query, shape: if low { &short } else { &tall }, filter: &filter };
+                    let mut m = Motion::standing_at(Vec3::ZERO);
+                    if low {
+                        m.crouch();
+                    }
+                    let mut most = 0.0f32;
+                    for _ in 0..100 {
+                        advance(&mut m, &solids, Vec3::X * 2.0, false, TICK);
+                        most = most.max(m.feet().y);
+                    }
+                    (0..60).for_each(|_| advance(&mut m, &solids, Vec3::NEG_X * 2.0, false, TICK));
+                    (most, m.pos.x)
+                })
+                .unwrap();
+            assert!(highest < 0.05 && out < -0.8, "low {low}: highest {highest}, got out to {out}");
+        }
+    }
+
+    /// The end of the dock as it is: behind the barrel two crates, a flat one across them and a glass float on top.
+    /// What the barrel knocks about is no staircase either (27 December: stood 0.46 m above the planks).
+    #[test]
+    fn nobody_climbs_what_the_barrel_knocks_over() {
+        let mut climbed = Vec::new();
+        for i in 0..216 {
+            let (aside, pace) = (((i % 27) as f32 - 13.0) * 0.015, if i / 27 % 2 == 0 { 4.6 } else { 8.4 });
+            let turned = (i / 54) as f32 * 0.35;
+            let mut app = world([]);
+            let things = [
+                ("barrel", Collider::cylinder(0.28, 0.82), Vec3::new(0.0, 0.41, 0.0), 0.4 + turned, 38.0),
+                ("crate 1", Collider::cuboid(0.44, 0.36, 0.62), Vec3::new(0.90, 0.18, 0.07), 0.24, 18.7),
+                ("crate 2", Collider::cuboid(0.42, 0.33, 0.56), Vec3::new(1.60, 0.165, -0.03), -0.12, 14.7),
+                ("tray", Collider::cuboid(0.40, 0.16, 0.60), Vec3::new(1.17, 0.45, 0.04), 0.6, 7.3),
+                ("float", Collider::sphere(0.17), Vec3::new(1.17, 0.71, 0.04), 0.0, 3.9),
+            ];
+            let names = things.each_ref().map(|t| t.0);
+            let all = things.map(|(_, shape, at, turn, mass)| {
+                let size = shape.aabb(RVector::ZERO, Quat::IDENTITY, 0.0).size().f32();
+                let inertia = Vec3::new(size.y * size.y + size.z * size.z, size.x * size.x + size.z * size.z, size.x * size.x + size.y * size.y) * mass / 12.0;
+                app.world_mut()
+                    .spawn((
+                        RigidBody::Dynamic,
+                        (shape, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn))),
+                        (Mass(mass), AngularInertia::new(inertia), NoAutoMass, NoAutoAngularInertia),
+                        (LinearDamping(0.25), AngularDamping(3.5), Friction::new(0.6), Restitution::new(0.12)),
+                        CollisionLayers::new(MOVABLE, LayerMask::ALL),
+                    ))
+                    .id()
+            });
+            for _ in 0..30 {
+                app.update();
+            }
+            let motion = Motion::standing_at(Vec3::new(-1.55, 0.0, aside));
+            let me = app.world_mut().spawn((motion, Transform::from_translation(motion.pos), body_collider(), RigidBody::Kinematic, CustomPositionIntegration)).id();
+            app.update();
+            let mut told = String::new();
+            let mut most = 0.0f32;
+            for t in 0..(3.0 / TICK.as_secs_f32()) as usize {
+                let m = app
+                    .world_mut()
+                    .run_system_once(move |query: MoveAndSlide, player: Single<&Motion>| {
+                        let (shape, filter) = (body_collider(), SpatialQueryFilter::from_excluded_entities([me]));
+                        let mut m = **player;
+                        advance(&mut m, &Solids { query: &query, shape: &shape, filter: &filter }, Vec3::X * pace, false, TICK);
+                        m
+                    })
+                    .unwrap();
+                app.world_mut().entity_mut(me).insert((m, Transform::from_translation(m.pos)));
+                app.world_mut().run_system_once(lean(Vec3::X)).unwrap();
+                app.update();
+                if most < 0.26 && m.feet().y >= 0.26 {
+                    told = format!("case {i}, aside {aside:.2}, pace {pace}, tick {t}: feet {:.2?}", m.feet());
+                    for (name, thing) in names.iter().zip(all) {
+                        let at = app.world().get::<Transform>(thing).unwrap();
+                        told += &format!("; {name} at {:.2?}, its up {:.2?}", at.translation, at.rotation * Vec3::Y);
+                    }
+                }
+                most = most.max(m.feet().y);
+            }
+            if most >= 0.26 {
+                climbed.push(format!("{told}; highest {most:.2}"));
+            }
+        }
+        assert!(climbed.is_empty(), "climbed in {} of 216:\n{}", climbed.len(), climbed.join("\n"));
+    }
+
+    /// A plank against a rock, one of the things that give: thin, so it is a way up.
+    #[test]
+    fn a_leaning_plank_is_still_a_ramp() {
+        let mut app = world([]);
+        let turn = Quat::from_rotation_z(20f32.to_radians());
+        let plank = (Collider::cuboid(4.0, 0.06, 1.2), Transform::from_translation(turn * Vec3::new(2.0, 0.0, 0.0) + Vec3::X * 0.5).with_rotation(turn));
+        app.world_mut().spawn((RigidBody::Static, plank, CollisionLayers::new(MOVABLE, LayerMask::ALL)));
+        for _ in 0..5 {
+            app.update();
+        }
+        let end = *walk_for(&mut app, Vec3::ZERO, Vec3::X * 3.0, 0.9, false).last().unwrap();
+        assert!(end.feet().y > 0.4, "{end:?}");
+        // Up onto a crate, that itself is none.
+        let crate_ = (Collider::cuboid(0.8, 0.7, 1.2), Transform::from_xyz(2.75, 0.35, 0.0));
+        app.world_mut().spawn((RigidBody::Static, crate_, CollisionLayers::new(MOVABLE, LayerMask::ALL)));
+        for _ in 0..5 {
+            app.update();
+        }
+        let end = *walk_for(&mut app, Vec3::ZERO, Vec3::X * 3.0, 0.9, false).last().unwrap();
+        assert!(end.feet().y > 0.4, "with a crate under it: {end:?}");
+    }
+
+    /// Lying about, solid but light: a branch, one 8 cm high and 20 wide.
+    #[test]
+    fn driftwood_is_walked_over() {
+        let mut app = world([]);
+        let branch = (Collider::capsule(0.04, 2.0), Transform::from_xyz(1.0, 0.04, 0.0).with_rotation(Quat::from_rotation_x(90f32.to_radians())));
+        app.world_mut().spawn((RigidBody::Static, branch, CollisionLayers::new(MOVABLE, LayerMask::ALL)));
+        for _ in 0..5 {
+            app.update();
+        }
+        let end = *walk_for(&mut app, Vec3::ZERO, Vec3::X * 3.0, 1.0, false).last().unwrap();
+        assert!(end.pos.x > 2.0, "{end:?}");
+    }
+
+    /// Between a barrel that will not budge and a wall: in, and out again.
+    #[test]
+    fn nobody_is_caught_between_a_thing_and_a_wall() {
+        let mut app = world([block(Vec3::new(0.2, 3.0, 20.0), Vec3::new(0.0, 1.5, 0.0))]);
+        app.world_mut().spawn((RigidBody::Static, Collider::cylinder(0.29, 0.82), Transform::from_xyz(1.0, 0.41, 0.0), CollisionLayers::new(MOVABLE, LayerMask::ALL)));
+        for _ in 0..5 {
+            app.update();
+        }
+        let inside = Vec3::new(0.42, 0.0, 0.45);
+        for (way, far) in [(Vec3::Z, 1.0), (Vec3::new(1.0, 0.0, 1.0).normalize(), 1.0)] {
+            let end = *walk_for(&mut app, inside, way * 3.0, 0.8, false).last().unwrap();
+            assert!(end.pos.z > inside.z + far, "{way}: {end:?}");
+        }
+        // And pressed into the gap, it goes neither up nor through.
+        let end = *walk_for(&mut app, Vec3::new(0.42, 0.0, 1.5), Vec3::NEG_Z * 3.0, 1.0, false).last().unwrap();
+        assert!(end.feet().y < 0.05, "{end:?}");
+    }
+
+    #[test]
+    fn a_thing_to_push_can_still_be_stood_and_walked_on() {
+        let mut app = world([]);
+        app.world_mut().spawn((RigidBody::Static, block(Vec3::new(4.0, 0.8, 4.0), Vec3::new(0.0, 0.4, 0.0)), CollisionLayers::new(MOVABLE, LayerMask::ALL)));
+        for _ in 0..5 {
+            app.update();
+        }
+        let path = walk_for(&mut app, Vec3::Y * 0.8, Vec3::X * 2.0, 0.6, false);
+        assert!(path.iter().all(|m| (m.feet().y - 0.8).abs() < 0.03), "{:?}", path.last());
+        assert!(path.last().unwrap().pos.x > 0.9, "{:?}", path.last());
     }
 
     #[test]

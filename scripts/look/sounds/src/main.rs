@@ -1,0 +1,29 @@
+// The desktop's sounds written to files, to lay beside the browser's: parts <out dir>
+#[path = "../../../../src/ui/synth.rs"]
+mod synth;
+use synth::{Air, Engine, Synth};
+use web_audio_api::context::{BaseAudioContext, OfflineAudioContext};
+const R: f32 = 48000.0;
+fn write(name: &str, seconds: f32, act: &dyn Fn(&mut Synth<OfflineAudioContext>, f64)) {
+    let mut s = Synth::new(OfflineAudioContext::new(2, (R * seconds) as usize, R), 4242);
+    s.set_volume(1.0);
+    let mut t = 0.0;
+    while t < seconds as f64 { s.tick(t); act(&mut s, t); t += 0.05; }
+    let began = std::time::Instant::now();
+    let b = s.ctx.start_rendering_sync();
+    let took = began.elapsed().as_secs_f32();
+    let (l, r) = (b.get_channel_data(0), b.get_channel_data(1));
+    let raw: Vec<u8> = l.iter().zip(r).flat_map(|(a, b)| [a.to_le_bytes(), b.to_le_bytes()].concat()).collect();
+    std::fs::write(name, raw).unwrap();
+    println!("{name}: {:.1} % of one core", 100.0 * took / seconds);
+}
+fn main() {
+    let out = std::env::args().nth(1).unwrap(); std::fs::create_dir_all(&out).unwrap();
+    let still = Air { facing: [1.0, 0.0, 0.0], sea_way: [0.0, 0.0, -1.0], sea_wide: 0.4, fire_way: [0.7, 0.0, 0.7], ..Default::default() };
+    for (name, air) in [("bed-sea", Air { sea: 0.8, ..still }), ("bed-wind", Air { wind: 0.8, grass: 0.8, ..still }), ("bed-crickets", Air { crickets: 0.8, ..still }), ("bed-fire", Air { fire: 0.8, ..still }), ("bed-indoors", Air { sea: 0.5, wind: 0.5, fire: 0.6, indoors: 1.0, ..still }), ("all", Air { sea: 0.6, wind: 0.6, grass: 0.6, crickets: 0.6, fire: 0.6, ..still })] {
+        write(&format!("{out}/{name}.f32"), 40.0, &|s, _| { s.air(air); if name == "all" { s.engine(Engine { power: 0.6, speed: 15.0, near: 0.7, way: [0.0, 0.0, -1.0], inside: false }) } });
+    }
+    write(&format!("{out}/bed-ship.f32"), 40.0, &|s, _| { s.air(still); s.engine(Engine { power: 0.6, speed: 15.0, near: 0.7, way: [0.0, 0.0, -1.0], inside: false }) });
+    // One every three seconds, twelve of them.
+    for name in synth::SOUNDS { write(&format!("{out}/{name}.f32"), 36.0, &|s, t| { if (t / 0.05).round() as u32 % 60 == 10 { s.play(name, 1.0, [1.0, 0.0, 0.0]); } }); }
+}
