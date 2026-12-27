@@ -12,6 +12,9 @@ struct Ocean {
     shallow: vec4<f32>,
     foam: vec4<f32>,   // w how high the tide stands
     other: vec4<f32>, // xyz towards the moon that is not lighting the world, w how bright it is
+    beam: vec4<f32>,  // where the ship's lamp is, w how strong: as bright as it should be this far off, squared. 0 is out
+    beam_way: vec4<f32>, // which way it shines, w cosine of how wide
+    beam_color: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> ocean: Ocean;
@@ -262,6 +265,28 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
         color += tint.rgb * air.lamps[i].w * (streak * 6.0 / (d2 * 0.12 + 14.0) + 0.10 / (d2 + 6.0));
     }
 
+    // The ship's lamp comes in low: the sides of the waves turned to it are lit, and between them it stays dark.
+    var lamp = vec3<f32>(0.0);
+    if ocean.beam.w > 0.0 {
+        let from_lamp = p - ocean.beam.xyz;
+        let far2 = max(dot(from_lamp, from_lamp), 1.0);
+        let way = from_lamp / sqrt(far2);
+        // Brightest in the middle and gone well before the rim: with an even middle it lay on the sea like a box.
+        let inside = clamp((dot(way, ocean.beam_way.xyz) - ocean.beam_way.w) / max(1.0 - ocean.beam_way.w, 0.0001), 0.0, 1.0);
+        let into = inside * inside;
+        if into > 0.0 {
+            lamp = ocean.beam_color.rgb * into * min(ocean.beam.w / max(far2, 60.0), 3.0);
+            // Far off the ripples are smaller than a dot of the picture: what they do is evened out.
+            let side = vec3<f32>(-lean.x * 1.6 - fine.x, 1.0, -lean.y * 1.6 - fine.y);
+            let turned = max(dot(normalize(side), -way), 0.0);
+            let glint = pow(max(dot(normalize(side), normalize(V - way)), 0.0), 60.0);
+            // Mostly the lamp's own warm colour: times the green of the sea alone it was a green patch.
+            let body = ocean.shallow.rgb * 1.3 + 0.03;
+            let pale = mix(body, vec3<f32>(dot(body, vec3<f32>(0.2126, 0.7152, 0.0722))), 0.75);
+            color += lamp * (pale * (0.10 + 1.7 * turned) + 0.9 * glint * (1.0 - smoothstep(80.0, 260.0, dist)));
+        }
+    }
+
     // Foam: thin lines that run in, tear into lace and are gone, then the
     // bright edge of the water itself. See reference/shore.
     let ragged = fbm2(place * 0.9 + vec2<f32>(t * 0.05, 0.0)) * 0.9 + noise2(place * 3.1) * 0.3;
@@ -295,7 +320,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     let edge = sheet + noise2(place * 3.0) * 0.006;
     let lip = smoothstep(0.0, 0.006, edge) * (1.0 - smoothstep(0.008, 0.040 + 0.02 * noise2(place * 1.1), edge));
     let foam = clamp(front * 0.95 + trail * web * 0.75 * near + lip * (0.55 + 0.4 * web) + froth * 0.9, 0.0, 1.0);
-    let foam_light = ocean.foam.rgb * (air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04);
+    let foam_light = ocean.foam.rgb * (air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04 + lamp * 0.55);
     // Foam is white; the evening only tints it.
     let white = mix(foam_light, vec3<f32>(dot(foam_light, vec3<f32>(0.33))) * vec3<f32>(1.06, 0.99, 1.0), 0.6);
     // Tumbling water has a light and a dark side of its own.
