@@ -38,12 +38,14 @@ pub struct Variant {
     hides: bool,
     /// Its lines in the shader are for it alone: in the shader of all, all surfaces pay.
     mullein: bool,
+    /// So are those of the lighthouse: its lens, its walls, and the lit panes, which look out from inside.
+    tower: bool,
 }
 
 impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
         let kind = paint.surface.kind;
-        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0 }
+        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0) }
     }
 }
 
@@ -201,6 +203,11 @@ impl MaterialExtension for PaintedLight {
             if let Some(fragment) = &mut descriptor.fragment {
                 fragment.shader_defs.push("MULLEIN".into());
             }
+        }
+        if key.bind_group_data.tower
+            && let Some(fragment) = &mut descriptor.fragment
+        {
+            fragment.shader_defs.push("TOWER".into());
         }
         if key.bind_group_data.hides
             && let Some(depth) = &mut descriptor.depth_stencil

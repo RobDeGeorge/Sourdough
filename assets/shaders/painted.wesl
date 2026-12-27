@@ -677,6 +677,7 @@ fn facet_of(p: vec3<f32>, otherwise: vec3<f32>) -> vec3<f32> {
 // Inside the lighthouse: whitewash laid on by hand over rough courses, as in
 // reference/lighthouse-inside/05.jpg. How light and what colour, then how high
 // it stands. The stair is `stair` and the windows TOWER_WINDOWS in blender/.
+@if(TOWER)
 fn tower_wash(p: vec3<f32>, n: vec3<f32>, dist: f32) -> vec4<f32> {
     let off = vec2<f32>(p.x - air.tower[0].x, air.tower[0].y - p.z);
     let turn = atan2(off.y, off.x);
@@ -972,10 +973,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
     }
 
-    var glassy = vec4<f32>(0.0);
+    // What only the lighthouse has is compiled only for it: `Variant` in painted.rs.
+    @if(TOWER) var glassy = vec4<f32>(0.0);
     var limed = false;
     // The glass of lamps that are out by day.
     if surface.kind.w == 1.0 || surface.kind.w == 2.0 { pbr.material.emissive = vec4<f32>(pbr.material.emissive.rgb * air.hour.z, pbr.material.emissive.a); }
+    @if(TOWER)
     if surface.kind.w == 2.0 {
         // The great lens. From afar one light; to somebody beside it, whose eyes
         // have got used to it, rings of glass that each bend the lamp their own way.
@@ -1019,6 +1022,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
     }
 
+    @if(TOWER)
     if (surface.kind.w == 4.0 || surface.kind.x == 5.0) && in_tower(p) {
         limed = true;
         if surface.kind.x == 5.0 {
@@ -1322,6 +1326,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         clear.color = main_pass_post_lighting_processing(pbr, clear.color);
         return clear;
     }
+    @if(TOWER)
     if surface.kind.x == 8.0 && in_tower(view.world_position.xyz) {
         // From within the lighthouse the same panes look out: sky, and below it
         // sea and land in the haze, through glass that salt has dulled.
@@ -1452,7 +1457,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         @if(!MULLEIN)
         if indoors < 0 { out.color = vec4<f32>(out.color.rgb + mirror * open * (graze * 0.10 + wet_shine * (0.05 + graze * 0.8)), out.color.a); }
     }
-    out.color = vec4<f32>(mix(out.color.rgb, glassy.rgb, glassy.a), out.color.a);
+    @if(TOWER) { out.color = vec4<f32>(mix(out.color.rgb, glassy.rgb, glassy.a), out.color.a); }
     out.color = vec4<f32>(through_air(out.color.rgb * through_water(p, view.world_position.xyz), p, view.world_position.xyz), out.color.a);
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     return out;
