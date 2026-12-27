@@ -13,6 +13,8 @@ import random
 import bpy
 from mathutils import Matrix, Vector
 
+from mindtide import each
+
 FLOOR = 6.55       # the porch deck, and the same all the way in
 WELL = 1.95        # the round of the wall inside, the same all the way up
 TOP = 29.02        # the lantern floor
@@ -107,7 +109,7 @@ def finish_door(st, me, names):
         made = bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation((-0.034, 0.465, z)) @ Matrix.Diagonal((0.032, 0.86, high, 1.0)))["verts"]
         for f in {f for v in made for f in v.link_faces}:
             f.material_index = dark
-        bmesh.ops.bevel(bm, geom=list({e for v in made for e in v.link_edges}), offset=0.006, segments=1, affect="EDGES", material=dark)
+        bmesh.ops.bevel(bm, geom=each(e for v in made for e in v.link_edges), offset=0.006, segments=1, affect="EDGES", material=dark)
     bm.normal_update()
     bm.to_mesh(me)
     bm.free()
@@ -123,15 +125,15 @@ def old_door(st):
         import bmesh
         bm = bmesh.new()
         bm.from_mesh(o.data)
-        todo, leaf, gone = set(bm.verts), [], []
+        todo, leaf, gone = dict.fromkeys(bm.verts), [], []
         names = [m.name for m in o.data.materials]
         while todo:
-            piece = [todo.pop()]
+            piece = [todo.popitem()[0]]
             for v in piece:
                 for e in v.link_edges:
                     w = e.other_vert(v)
                     if w in todo:
-                        todo.remove(w)
+                        del todo[w]
                         piece.append(w)
             ps = [local @ v.co for v in piece]
             lo, hi = (Vector([f(p[i] for p in ps) for i in range(3)]) for f in (min, max))
