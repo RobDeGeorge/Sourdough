@@ -497,7 +497,9 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>, lie: f32, joins
             let bed = (p.y + p.x * 0.11 - p.z * 0.08 + noise2(p.xz * 0.9 + 3.0) * 0.10 + noise2(p.xz * 6.0) * 0.012) * 3.1;
             let thin = 0.004 + dist * 0.0012;
             let ends = smoothstep(0.0, 0.25, noise2(vec2<f32>((p.x + p.z) * 0.8, floor(bed) * 5.3)));
-            let crack = (1.0 - smoothstep(thin, thin * 2.5, abs(fract(bed) - 0.5) / 3.1)) * ends * mid_far;
+            // As wide on a slope as on a wall; and none on a flat top, where a bed would show as a broad band.
+            let steep = sqrt(max(1.0 - facet.y * facet.y, 0.0001));
+            let crack = (1.0 - smoothstep(thin, thin * 2.5, abs(fract(bed) - 0.5) / (3.1 * steep))) * ends * smoothstep(0.35, 0.65, steep) * mid_far;
             relief -= mid_far * hollow * 0.018 + holes * 0.003 + crack * 0.010;
             c *= 1.0 - mid_far * hollow * 0.20 - holes * 0.14 - crack * 0.45;
             // Rust in the hollows, pale on the worn ridges between.
