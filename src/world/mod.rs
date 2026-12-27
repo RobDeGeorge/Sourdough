@@ -6,6 +6,7 @@ mod beam;
 mod birds;
 mod boat;
 mod brook;
+pub mod bracken;
 mod burning;
 mod collision;
 mod contact;
@@ -26,8 +27,10 @@ mod lights;
 pub mod loose;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod offscreen;
+mod marks;
 mod merge;
 pub mod moons;
+mod mullein;
 mod orders;
 pub mod origin;
 mod painted;
@@ -47,7 +50,7 @@ pub mod strewn;
 mod survey;
 pub mod tiles;
 pub mod tune;
-mod water;
+pub mod water;
 mod wind;
 
 use bevy::prelude::*;
@@ -66,6 +69,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(birds::BirdsPlugin);
         app.add_plugins(boat::BoatPlugin);
         app.add_plugins(brook::BrookPlugin);
+        app.add_plugins(bracken::BrackenPlugin);
         app.add_plugins(burning::BurningPlugin);
         app.add_plugins(contact::ContactPlugin);
         app.add_plugins(day::DayPlugin);
@@ -81,6 +85,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(indoors::IndoorsPlugin);
         app.add_plugins(lights::LightsPlugin);
         app.add_plugins(loose::LoosePlugin);
+        app.add_plugins(marks::MarksPlugin);
         app.add_plugins(merge::MergePlugin);
         app.add_plugins(orders::OrdersPlugin);
         app.add_plugins(origin::OriginPlugin);

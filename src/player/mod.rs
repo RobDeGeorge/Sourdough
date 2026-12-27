@@ -5,6 +5,7 @@ mod arrive;
 mod camera;
 mod input;
 pub mod motion;
+pub mod swim;
 
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -17,18 +18,21 @@ use crate::messages::{ToGame, ToUi};
 use crate::state::AppState;
 use crate::world::tide::Tide;
 use crate::world::tiles::CEILING;
-use motion::{Motion, Solids};
+use crate::world::water::Sea;
+use motion::{HALF_HEIGHT, Motion, Solids};
+use swim::Swim;
 
 const WALK_SPEED: f32 = 4.6;
 const SPRINT_SPEED: f32 = 8.4;
+const LOW_SPEED: f32 = 2.0;
 const FLY_SPEED: f32 = 10.5;
 const FLY_FAST_SPEED: f32 = 22.0;
-/// Wade in to about the waist and no further.
+/// Whoever is put down somewhere is put down no deeper than this.
 const WADE_DEPTH: f32 = 0.85;
 /// Stands in for the water level where there is none.
 const NO_SEA: f32 = -200.0;
-/// Deeper than this, the tide brings you back to where you last stood dry.
-const LOST_DEPTH: f32 = 1.6;
+/// Further below the sea than this is through the bottom of the world.
+const LOST_DEPTH: f32 = 40.0;
 
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MoveMode {
@@ -64,7 +68,7 @@ impl MoveMode {
 
 #[derive(Component)]
 pub struct Player {
-    /// Body position one fixed tick ago, for smooth drawing between ticks.
+    /// Body position one fixed tick ago, as if standing up, for smooth drawing between ticks.
     previous: Vec3,
     /// Feet position of the last safe, dry, solid footing.
     safe_feet: Vec3,
@@ -95,6 +99,7 @@ impl Plugin for PlayerPlugin {
                     .run_if(in_state(AppState::Playing))
                     .before(camera::CameraSystems),
             )
+            .add_systems(Update, hints.run_if(in_state(AppState::Playing)))
             .add_systems(FixedUpdate, move_player.in_set(MoveSystems).run_if(in_state(AppState::Playing)));
     }
 }
@@ -108,6 +113,7 @@ fn spawn_player(mut commands: Commands, area: Res<CurrentArea>, mut intent: ResM
         Name::new("Player"),
         Player { previous: motion.pos, safe_feet: feet },
         MoveMode::Walk,
+        Swim::No,
         motion,
         Transform::from_translation(motion.pos),
         motion::body_collider(),
@@ -119,20 +125,27 @@ fn spawn_player(mut commands: Commands, area: Res<CurrentArea>, mut intent: ResM
 }
 
 fn move_player(
+    mut commands: Commands,
     time: Res<Time>,
     area: Res<CurrentArea>,
-    tide: Res<Tide>,
+    water: Sea,
     camp: Res<Camp>,
     mut intent: ResMut<PlayerIntent>,
     query: MoveAndSlide,
-    player: Single<(Entity, &Collider, &MoveMode, &mut Player, &mut Motion, &mut Transform)>,
+    mut was_low: Local<bool>,
+    player: Single<(Entity, &MoveMode, &mut Swim, &mut Player, &mut Motion, &mut Transform)>,
 ) {
-    let (entity, shape, mode, mut player, mut motion, mut transform) = player.into_inner();
+    let (entity, mode, mut swim, mut player, mut motion, mut transform) = player.into_inner();
     // With no sea, only a fall out of the world counts as lost.
-    let sea = tide.level(&area).unwrap_or(NO_SEA);
+    let sea = water.level().unwrap_or(NO_SEA);
     let before = *motion;
     let jump = std::mem::take(&mut intent.jump);
-    player.previous = before.pos;
+    let crouch = std::mem::take(&mut intent.crouch);
+    player.previous = before.pos + Vec3::Y * (HALF_HEIGHT - before.half());
+    if *mode != MoveMode::Walk {
+        motion.up();
+        swim.set_if_neq(Swim::No);
+    }
 
     match mode {
         MoveMode::Row | MoveMode::Sit | MoveMode::Ride => {}
@@ -146,19 +159,22 @@ fn move_player(
         }
         MoveMode::Walk => {
             let filter = SpatialQueryFilter::from_excluded_entities([entity]).with_mask(!motion::LOOSE);
-            let solids = Solids { query: &query, shape, filter: &filter };
-            let speed = if intent.sprint { SPRINT_SPEED } else { WALK_SPEED };
-            let wish = intent.walk_direction() * speed * intent.pace;
-            motion::advance(&mut motion, &solids, wish, jump, time.delta());
-
-            // The sea floor is solid, but walking stops at the waist.
-            let shallowest = sea - WADE_DEPTH;
-            if before.ground.is_some()
-                && motion.feet().y < shallowest
-                && motion.feet().y < before.feet().y
-            {
-                *motion = before;
-                motion.vel = Vec3::ZERO;
+            let (tall, low) = (motion::body_collider(), motion::low_collider());
+            let with = |low_now: bool| Solids { query: &query, shape: if low_now { &low } else { &tall }, filter: &filter };
+            let surface = water.surface(motion.pos);
+            let deep = surface.map_or(0.0, |s| s - motion.feet().y);
+            // Jumping, and water to the chest, bring you up as well.
+            if motion.low && (crouch || jump || deep > 0.9) {
+                motion.rise(&with(true));
+            } else if crouch && motion.ground.is_some() && deep < 0.6 {
+                motion.crouch();
+            }
+            let jump = jump && !before.low;
+            let solids = with(motion.low);
+            if motion.low || !swim::advance(&mut motion, &mut swim, &solids, &intent, jump, surface, time.delta()) {
+                let speed = if motion.low { LOW_SPEED } else if intent.sprint { SPRINT_SPEED } else { WALK_SPEED };
+                let wish = intent.walk_direction() * speed * intent.pace * swim::wading(deep);
+                motion::advance(&mut motion, &solids, wish, jump, time.delta());
             }
 
             let b = area.layout.bounds;
@@ -187,7 +203,21 @@ fn move_player(
             }
         }
     }
+    if *was_low != motion.low {
+        *was_low = motion.low;
+        // Not by `&mut Collider`: `query` reads everybody's, and Bevy refuses both in one system.
+        commands.entity(entity).try_insert(if motion.low { motion::low_collider() } else { motion::body_collider() });
+    }
     transform.translation = motion.pos;
+}
+
+/// What the page says can be done here.
+fn hints(player: Single<&Swim, With<Player>>, motion: Single<&Motion>, mut ui: MessageWriter<ToUi>, mut told: Local<Option<&'static str>>) {
+    let now = player.says().or(motion.low.then_some("low"));
+    if *told != now {
+        *told = now;
+        ui.write(ToUi::Body { state: now });
+    }
 }
 
 /// Requests from the pause menu and the page around the game.
@@ -199,12 +229,15 @@ fn obey_interface(
     parents: Query<&ChildOf>,
     names: Query<&Name>,
     mut intent: ResMut<PlayerIntent>,
-    player: Single<(Entity, &mut Player, &mut Motion, &mut MoveMode)>,
+    player: Single<(Entity, &mut Player, &mut Motion, &mut MoveMode, &mut Swim)>,
     mut ui: MessageWriter<ToUi>,
 ) {
-    let (me, mut player, mut motion, mut mode) = player.into_inner();
+    let (me, mut player, mut motion, mut mode, mut swim) = player.into_inner();
     let mut toggle = std::mem::take(&mut intent.toggle_mode);
     for request in requests.read() {
+        if matches!(request, ToGame::Teleport { .. } | ToGame::Stand { .. } | ToGame::ReturnToSpawn) {
+            *swim = Swim::No;
+        }
         match request {
             ToGame::ToggleMode => toggle = !toggle,
             // Out of a boat or the ship you step with E, or fly.

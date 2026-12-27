@@ -96,7 +96,7 @@ impl Plugin for TunePlugin {
 
 fn listen(mut asked: MessageReader<ToGame>, mut tuned: ResMut<Tuned>) {
     for ask in asked.read() {
-        if let ToGame::Tune { numbers, objects } = ask {
+        if let ToGame::Tune { numbers, objects, .. } = ask {
             *tuned = Tuned { tune: numbers.clone().sane(), objects: objects.clone() };
         }
     }
@@ -147,10 +147,11 @@ mod tests {
 
     #[test]
     fn the_page_may_send_only_what_differs() {
-        let ask = r#"{"type":"tune","numbers":{"haze":2.5,"stars":-3},"objects":{"Bench_1":[1,0,0,90,1]}}"#;
-        let ToGame::Tune { numbers, objects } = serde_json::from_str(ask).unwrap() else { panic!("not a tune") };
+        let ask = r#"{"type":"tune","numbers":{"haze":2.5,"stars":-3},"objects":{"Bench_1":[1,0,0,90,1]},"switches":{"ship_jets":false}}"#;
+        let ToGame::Tune { numbers, objects, switches } = serde_json::from_str(ask).unwrap() else { panic!("not a tune") };
         let tune = numbers.sane();
         assert_eq!((tune.haze, tune.stars, tune.light), (2.5, 0.0, 1.0));
         assert_eq!(objects["Bench_1"], Shift([1.0, 0.0, 0.0, 90.0, 1.0]));
+        assert!(!switches["ship_jets"]);
     }
 }

@@ -16,6 +16,8 @@ use crate::world::tiles::VIEW;
 
 /// Eyes above the soles.
 pub const EYE_HEIGHT: f32 = 1.62;
+/// The same, crouching.
+const LOW_EYE: f32 = 0.92;
 const DEFAULT_FOV_DEG: f32 = 60.0;
 
 #[derive(Component, Default)]
@@ -25,6 +27,8 @@ pub struct PlayerCamera {
     last_eye_y: Option<f32>,
     stride: f32,
     bob: f32,
+    /// How far down a crouch has brought the eye.
+    down: f32,
 }
 
 /// How whatever carries the player changes the view. All zero on foot.
@@ -111,7 +115,8 @@ fn follow_player(
     let (mut camera, mut transform) = camera.into_inner();
     let dt = time.delta_secs();
 
-    let body = player.previous.lerp(motion.pos, fixed.overstep_fraction());
+    // `previous` is kept at the height of whoever stands: `mod.rs`.
+    let body = player.previous.lerp(motion.pos + Vec3::Y * (HALF_HEIGHT - motion.half()), fixed.overstep_fraction());
     let mut eye = body + Vec3::Y * (EYE_HEIGHT - HALF_HEIGHT);
 
     let walking = *mode == MoveMode::Walk && motion.ground.is_some();
@@ -127,7 +132,9 @@ fn follow_player(
     let sway = if walking && speed > 0.5 { 0.038 } else { 0.0 };
     camera.bob = camera.bob.lerp(sway, (8.0 * dt).min(1.0));
     camera.stride += dt * (3.2 + speed);
-    eye.y += camera.lag + camera.stride.sin() * camera.bob;
+    let down = if motion.low { EYE_HEIGHT - LOW_EYE } else { 0.0 };
+    camera.down += (down - camera.down) * (1.0 - (-11.0 * dt).exp());
+    eye.y += camera.lag - camera.down + camera.stride.sin() * camera.bob;
 
     let look = intent.look();
     transform.rotation = look * Quat::from_rotation_z(outlook.lean);

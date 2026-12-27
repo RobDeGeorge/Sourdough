@@ -9,6 +9,10 @@
   scripts/talk tune                            what can be changed live, and what is
   scripts/talk tune haze=1.5 sound.sea=0.6 --as NAME
   scripts/talk tune reset --as NAME            everything as built, moved things too
+  scripts/talk switch                          the features that can be on or off, and what they are now
+  scripts/talk switch ship_jets off --as NAME  for whoever plays now, until `back` or `tune reset`
+        (scripts/talk switch ship_jets back); for good: assets/switches.json, checked and
+        put live as usual. For one page only: ?on=a,b&off=c in the address
   scripts/talk move Thing 1 0 0 [90] [1] --as NAME
         metres north, up, east from where it was built, degrees round, size
         (scripts/talk move Thing back)
@@ -223,6 +227,37 @@ def tune(args):
     keep(now)
 
 
+def switch(args):
+    """The file of this folder knows what is being made here, the live one what the owner plays."""
+    here = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "assets/switches.json")
+    known = {}
+    for path in ("/home/kora/mindtide/assets/switches.json", here):
+        try:
+            known |= json.load(open(path, encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+    now = live()
+    told = now.setdefault("switches", {})
+    if not args:
+        for name, line in sorted(known.items()):
+            as_is = "on " if told.get(name, line["on"]) else "off"
+            print(f"{as_is} {name}: {line['what']}"
+                  + (" [not as in the file]" if name in told else "")
+                  + (" [changes on entering an area]" if line.get("reload") else ""))
+        return
+    if len(args) != 2 or args[1] not in ("on", "off", "back"):
+        stop("a name, then on, off or back")
+    name, how = args
+    if name not in known and name not in told:
+        stop(f"there is no {name}: scripts/talk switch lists them")
+    told.pop(name, None)
+    if how != "back":
+        told[name] = how == "on"
+    keep(now)
+    if known.get(name, {}).get("reload"):
+        print("seen once the page is loaded again, or another area is entered")
+
+
 def move(args):
     if len(args) < 2:
         stop(__doc__)
@@ -250,7 +285,7 @@ def main():
     follow = "--mirror" in args
     args = [a for a in args if a != "--mirror"]
     what, rest = (args[0], args[1:]) if args else ("", [])
-    if what in ("say", "watch", "move") or (what == "tune" and rest):
+    if what in ("say", "watch", "move") or (what in ("tune", "switch") and rest):
         if not re.fullmatch(r"[a-z][a-z0-9-]*", who or ""):
             stop("say who you are: --as yourname")
     if not what:
@@ -262,6 +297,8 @@ def main():
         watch(who, session() if follow else None)
     elif what == "tune":
         tune(rest)
+    elif what == "switch":
+        switch(rest)
     elif what == "move":
         move(rest)
     elif what == "passcode":

@@ -4,8 +4,11 @@
 use bevy::ecs::system::SystemParam;
 use bevy::gltf::GltfMaterialName;
 use bevy::light::NotShadowCaster;
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::render::camera::MipBias;
+use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
 use bevy::shader::ShaderRef;
 use bevy::world_serialization::WorldInstanceReady;
 
@@ -15,6 +18,8 @@ use super::ripples::Pool;
 use super::surf::{Surf, Water};
 use super::tide::Tide;
 use crate::area::CurrentArea;
+use crate::player::{CameraSystems, PlayerCamera};
+use crate::state::AppState;
 
 /// Matches `Ocean` in assets/shaders/ocean.wesl.
 #[derive(Clone, Copy, Debug, ShaderType)]
@@ -58,6 +63,17 @@ impl Material for OceanMaterial {
 
     fn alpha_mode(&self) -> AlphaMode {
         AlphaMode::Blend
+    }
+
+    /// Its underside is seen from under water.
+    fn specialize(
+        _: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        _: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        descriptor.primitive.cull_mode = None;
+        Ok(())
     }
 
     /// Draw the sea before anything else you can see through. It is one huge
@@ -109,8 +125,18 @@ pub struct WaterPlugin;
 
 impl Plugin for WaterPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Surf>().add_plugins(MaterialPlugin::<OceanMaterial>::default()).add_observer(pour_sea).add_systems(Update, (stir, rise));
+        app.init_resource::<Surf>().add_plugins(MaterialPlugin::<OceanMaterial>::default()).add_observer(pour_sea).add_systems(Update, (stir, rise))
+            .add_systems(Update, wet_eye.after(CameraSystems).run_if(in_state(AppState::Playing)));
     }
+}
+
+/// Tell every shader at once how far the eye is under water: `eye_under` in air.wesl. The camera
+/// has no slot for a word of ours, but it has one for how sharp textures are, which nothing here
+/// uses. A ten-thousandth of a step in that is not to be seen.
+fn wet_eye(mut commands: Commands, sea: Sea, eye: Single<(Entity, &Transform), With<PlayerCamera>>) {
+    let (camera, at) = *eye;
+    let under = sea.surface(at.translation).map_or(-1.0, |level| level - at.translation.y);
+    commands.entity(camera).insert(MipBias(under.clamp(-10.0, 60.0) / 10_000.0));
 }
 
 /// Hand the simulated water to the shader. Touching the material is also what

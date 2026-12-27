@@ -87,7 +87,7 @@ fn choose(
             if let (true, Some((_, spot, out))) = (intent.interact, near) {
                 *mode = MoveMode::Sit;
                 *sitting = Sitting {
-                    stood: motion.pos,
+                    stood: motion.feet() + Vec3::Y * HALF_HEIGHT,
                     seat: spot + Vec3::Y * (SEATED - EYE_HEIGHT + HALF_HEIGHT),
                     down: 0.0,
                     leaving: false,

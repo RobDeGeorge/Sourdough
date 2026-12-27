@@ -4,7 +4,7 @@ import bevy_pbr::render::forward_io::{Vertex, VertexOutput, decompress_vertex};
 import bevy_pbr::render::mesh_functions;
 import bevy_pbr::render::view_transformations::position_world_to_clip;
 import bevy_pbr::render::mesh_view_bindings::{view, globals};
-import super::air::{air, sky_at, through_air, noise2, fbm2, walls2};
+import super::air::{air, eye_under, open_water, through_sea, sky_at, through_air, noise2, fbm2, walls2};
 
 struct Ocean {
     deep: vec4<f32>,
@@ -102,8 +102,36 @@ fn height(p: vec2<f32>, t: f32) -> f32 {
         + noise2(p * vec2<f32>(3.1, 4.3) + vec2<f32>(t * 0.6, t * 0.5)) * 0.11;
 }
 
+// The surface from below. Straight up it is a window: the whole sky, drawn together into a
+// round hole overhead. Beyond the edge of that no light gets in, and it mirrors the deep.
+fn from_below(p: vec3<f32>, eye: vec3<f32>, D: vec3<f32>, N: vec3<f32>, dist: f32, deep: f32) -> vec4<f32> {
+    let into = max(dot(D, N), 0.0);
+    // Water bends blue more than red, so the edge has a thin band of colour.
+    let k = 1.0 - vec3<f32>(1.745, 1.777, 1.822) * (1.0 - into * into);
+    let back = reflect(D, N);
+    let mirror = open_water(vec3<f32>(back.x, -abs(back.y), back.z), deep) * 1.15;
+    var color = mirror;
+    var hides = 1.0;
+    if k.r > 0.0 {
+        let out = sqrt(max(k, vec3<f32>(0.0)));
+        let T = normalize(D * 1.333 + N * (out.g - 1.333 * into));
+        let sun = max(dot(T, air.moon.xyz), 0.0);
+        let sky = sky_at(normalize(vec3<f32>(T.x, abs(T.y) + 0.02, T.z)))
+            + min(air.moon_color.rgb, vec3<f32>(1.5)) * (pow(sun, 700.0) * 5.0 + pow(sun, 40.0) * 0.35);
+        let gets_in = (0.98 - 0.98 * pow(1.0 - out, vec3<f32>(5.0))) * smoothstep(vec3<f32>(0.0), vec3<f32>(0.16), k);
+        color = mix(mirror, sky * vec3<f32>(0.80, 0.97, 1.0), gets_in);
+        // What stands above shows through as a shade, where it is and not where it should be bent to.
+        hides = mix(1.0, 0.62, gets_in.g);
+    }
+    return vec4<f32>(through_sea(color, p, eye, deep), max(hides, 1.0 - exp(-dist * 0.10)));
+}
+
 @fragment
-fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0) vec4<f32> {
+    // Both sides are drawn, for the eye under water; from above the backs of the waves are not wanted.
+    let deep_eye = eye_under(in.world_position.xyz);
+    let below = deep_eye > 0.0;
+    if above == below && deep_eye < 0.25 { return vec4<f32>(0.0); }
     let t = globals.time;
     let p = in.world_position.xyz;
     let place = p.xz + air.origin.xz; // what waves and patterns go by
@@ -128,6 +156,15 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let slope = -w.rate * in.uv_b;
     let lean = vec2<f32>(grad.x, grad.y) * rough + stirred * 1.6 + slope;
     let N = normalize(vec3<f32>(-lean.x, 1.0, -lean.y));
+
+    if below {
+        // The finest ripples break up the edge of the window. Near by only: further off they would sparkle.
+        let q = p.xz * 11.0 + vec2<f32>(t * 0.9, -t * 0.7);
+        let r = p.zx * 27.0 + vec2<f32>(-t * 1.3, t * 1.1);
+        let fine = vec2<f32>(noise2(q) + 0.55 * noise2(r), noise2(q + 37.0) + 0.55 * noise2(r + 19.0)) * 0.085 * exp(-dist * 0.22);
+        let tilt = lean * 0.8 + fine;
+        return from_below(p, eye, -V, normalize(vec3<f32>(-tilt.x, 1.0, -tilt.y)), dist, deep_eye);
+    }
 
     let fresnel = 0.03 + 0.97 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
     let R = reflect(-V, N);

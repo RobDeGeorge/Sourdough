@@ -9,7 +9,9 @@ mod autotest;
 mod interaction;
 mod messages;
 mod player;
+mod recipes;
 mod state;
+mod switches;
 mod ui;
 mod world;
 
@@ -52,6 +54,7 @@ fn main() -> AppExit {
         .add_plugins((
             state::StatePlugin,
             messages::MessagesPlugin,
+            switches::SwitchPlugin,
             area::AreaPlugin,
             world::WorldPlugin,
             player::PlayerPlugin,
