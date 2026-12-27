@@ -9,6 +9,7 @@
 
 --beside: only if whoever measures on zion has said that a build does not disturb them.
 photo and walk build first if that commit has not been built there. One job at a time; the next one waits.
+If the owner starts a game or sets BUSY, the work stands still at once, and after ten minutes it is ended.
 Ends with 75 if zion is off, BUSY or a game runs there: then build on kora (scripts/mt quick); pictures and walks wait.
 """
 import json, os, shlex, shutil, subprocess, sys, tempfile
@@ -72,7 +73,7 @@ def drawn(name, settings, log, limit):
         said.append(line)
         print(line, flush=True)
 
-    code = afar.run("zion", HERE + f"{words} timeout {limit} xvfb-run -a -s '-screen 0 1280x720x24' ~/out/{name}/mindtide", say=say)
+    code = afar.run("zion", HERE + f"{words} xvfb-run -a -s '-screen 0 1280x720x24' ~/out/{name}/mindtide", say=say, limit=limit)
     with open(log, "w") as f:
         f.write("\n".join(said) + "\n")
     if code == afar.BUSY:
@@ -108,7 +109,7 @@ def main():
         afar.stop("commit your work first: zion gets the last commit")
     commit = git("rev-parse", "HEAD")
     lock = afar.alone("zion")
-    afar.ready("zion")
+    afar.ready("zion", "--beside" in flags)
     send(commit)
     name = build(commit, "--release" in flags, "--beside" in flags)
     os.makedirs("target/zion", exist_ok=True)
@@ -142,7 +143,7 @@ def main():
                 afar.sync("zion", [f"out/{short}/"], f"target/zion/{short}/", back=True)
                 afar.ssh("zion", f"rm -rf out/{short}")
             else:
-                code = afar.run("zion", HERE + f"MINDTIDE_BLIND=1 MINDTIDE_AREA={shlex.quote(area_of(route))} MINDTIDE_ROUTE={shlex.quote(route)} RUST_LOG=error,bevy_extract=off timeout 900 ~/out/{name}/mindtide")
+                code = afar.run("zion", HERE + f"MINDTIDE_BLIND=1 MINDTIDE_AREA={shlex.quote(area_of(route))} MINDTIDE_ROUTE={shlex.quote(route)} RUST_LOG=error,bevy_extract=off ~/out/{name}/mindtide", limit=900)
                 if code == afar.BUSY:
                     afar.stop("not now", code)
                 well = code == 0

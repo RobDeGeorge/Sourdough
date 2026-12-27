@@ -11,7 +11,8 @@
 build.py runs in a folder of its own on rhea and writes out/<something>.blend and .glb. After `--` it gets `out` and
 your words. What it prints as "STEP 2 of 5: the ropes" is the step in "Rhea now" on the owner's dashboard; every finished
 picture in out/ is shown there, so save a small one after each big step.
-Ends with 75 if rhea is off, BUSY or a game runs there: then Blender work waits.
+If the owner starts a game or sets BUSY, it stands still at once, but Blender keeps its memory on the card; so after ten
+minutes it is ended. Ends with 75 if rhea is off, BUSY or a game runs there: then Blender work waits.
 """
 import os, re, shlex, shutil, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "afar"))
@@ -75,8 +76,8 @@ def main():
 
     lock = afar.alone("rhea")
     code, done = 1, False
+    afar.ready("rhea")  # not our turn? Then nothing is told on the dashboard either
     try:
-        afar.ready("rhea")
         afar.ssh("rhea", f"mkdir -p {place}/out && find {place}/out -mindepth 1 -delete")
         afar.sync("rhea", [f.rstrip("/") for f in along] + ([got["from"]] if "from" in got else []) + [build], place + "/")
         afar.sync("rhea", [look], place + "/.look/")
@@ -102,6 +103,8 @@ def main():
     finally:
         if code != afar.BUSY:
             tell(state="stopped", step="Finished" if code == 0 else "Stopped with an error")
+        else:
+            tell(state="stopped", step="Ended, because rhea is in use")
         shutil.rmtree(preview, ignore_errors=True)
         lock.close()
     sys.exit(code if code or done else 1)

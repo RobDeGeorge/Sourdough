@@ -1,12 +1,15 @@
 #!/bin/bash
 # guard.sh <hottest, or 0> <least free GB> <folder whose pictures are told, or -> <command ...>
-# Runs on zion or rhea, as mindtide, around everything we do there. The machine is the owner's: while a game runs
-# or the owner has said BUSY (~/.hold, from kora) the command stands still, and also while the card is too hot. It is
-# ended when the disk runs low or kora is gone. Lines that begin with @@ are for kora: scripts/afar/afar.py.
+# Runs on zion or rhea, as mindtide, around everything we do there. The machine is the owner's: the command stands still
+# while a game runs, while the owner has said BUSY (~/.hold, from kora), while the card is too hot or does not say how
+# hot it is, and when kora has not been heard for 40 seconds (~/.free, touched from there every 10). It is ended after ten
+# minutes of BUSY or of a game, since what stands still keeps its memory; after five without kora; when the disk
+# runs low; and after LIMIT seconds of work, if that is set. Lines that begin with @@ are for kora: scripts/afar/afar.py.
 [ "$(whoami)" = mindtide ] || { echo "@@refused not mindtide but $(whoami)"; exit 77; }
 hot=$1 least=$2 pics=$3; shift 3
-heat() { nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null | head -1 | cut -d. -f1; }
+heat() { timeout -k 1 3 nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null | head -1 | cut -d. -f1 | grep -xE '[0-9]+'; }
 room() { df --output=avail -BG ~ | tail -1 | tr -dc 0-9; }
+unheard() { echo $(($(date +%s) - $(stat -c %Y ~/.free 2>/dev/null || echo 0))); }
 # BESIDE=1: whoever measures has said that a build may run beside it. The owner's own game counts all the same.
 unseen() { # started under xvfb-run, on a screen that nobody sees: a measurement, nobody plays
   local p=$1; while [ -n "$p" ] && [ "$p" -gt 1 ]; do [ "$(ps -o comm= -p "$p")" != xvfb-run ] || return 0; p=$(ps -o ppid= -p "$p" | tr -d ' '); done; return 1
@@ -22,25 +25,40 @@ if [ "$1" = --look ]; then
 fi
 why=$(taken); [ -z "$why" ] || { echo "@@busy $why"; exit 75; }
 [ "$(room)" -ge "$least" ] || { echo "@@refused only $(room) GB of disk left, $least must stay"; exit 78; }
-setsid "$@" & job=$!; parent=$PPID; held=""; told=""; n=0
+setsid "$@" & job=$!; parent=$PPID; held=""; since=0; worked=0; last=$SECONDS; told=""; n=0
 all() { pkill "$1" -s $job; } # the whole session: some programs, timeout for one, make a group of their own
 over() { trap - EXIT; all -TERM; all -CONT; sleep 2; all -KILL; }
 trap 'over; exit 143' HUP INT TERM; trap over EXIT
 while kill -0 $job 2>/dev/null; do
-  t=$(heat); why=$(taken)
-  if [ -z "$why" ] && [ "$hot" -gt 0 ] && [ -n "$t" ]; then
-    if [ "$t" -ge "$hot" ]; then why="$t C, too hot"; elif [[ "$held" == *hot* ]] && [ "$t" -gt $((hot - 12)) ]; then why=$held; fi
+  # A game first: nothing that can hang comes before it.
+  why=$(taken); far=$(unheard); t=""
+  [ -n "$why" ] || [ "$far" -le 40 ] || why="kora is not heard"
+  if [ -n "$why" ]; then all -STOP; else # before the card is asked, which can take three seconds
+    t=$(heat)
+    if [ "$hot" -gt 0 ]; then
+      if [ -z "$t" ]; then why="the card does not say how hot it is"
+      elif [ "$t" -ge "$hot" ]; then why="too hot, $t C"
+      elif [[ "$held" == "too hot"* ]] && [ "$t" -gt $((hot - 12)) ]; then why=$held; fi
+    fi
   fi
-  if [ -n "$why" ] && [ -z "$held" ]; then all -STOP; echo "@@waiting $why"
-  elif [ -z "$why" ] && [ -n "$held" ]; then all -CONT; echo "@@working"; fi
-  held=$why
+  if [ -n "$why" ]; then
+    all -STOP # every time: a process born just then would have got away
+    [ -n "$held" ] || since=$SECONDS
+    [ "$why" = "$held" ] || echo "@@waiting $why"
+    if [ "$far" -gt 300 ]; then over; exit 143; fi
+    if [[ "$why" != "too hot"* ]] && [ $((SECONDS - since)) -gt 600 ]; then echo "@@busy ended after ten minutes of waiting: $why"; over; exit 75; fi
+  else
+    if [ -n "$held" ]; then all -CONT; echo "@@working"; else worked=$((worked + SECONDS - last)); fi
+    if [ "${LIMIT:-0}" -gt 0 ] && [ "$worked" -gt "$LIMIT" ]; then echo "@@refused not done after $LIMIT seconds of work, so this was ended"; over; exit 124; fi
+  fi
+  held=$why; last=$SECONDS
   [ $((n++ % 5)) = 0 ] && [ -n "$t" ] && echo "@@temp $t"
   if [ "$(room)" -lt "$least" ]; then echo "@@refused the disk runs low, so this was ended: $(room) GB left"; over; exit 78; fi
-  [ "$(ps -o ppid= -p $$ | tr -d ' ')" = "$parent" ] || { over; exit 143; } # kora is gone
+  [ "$(ps -o ppid= -p $$ | tr -d ' ')" = "$parent" ] || { over; exit 143; } # the line to kora is cut
   if [ "$pics" != - ]; then # finished pictures: the newest that has not grown for two seconds
     new=$(find "$pics" -maxdepth 2 \( -name '*.png' -o -name '*.jpg' \) -newermt '-1 day' -not -newermt '-2 seconds' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1)
     [ -z "$new" ] || [ "$new" = "$told" ] || { echo "@@picture ${new#* }"; told=$new; }
   fi
   sleep 1
 done
-wait $job; code=$?; trap - EXIT; exit $code
+wait $job; code=$?; trap - EXIT; all -KILL; exit $code

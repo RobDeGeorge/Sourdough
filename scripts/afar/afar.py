@@ -42,12 +42,18 @@ def toggle(host):
     return said.returncode == 0
 
 
-def ready(host):
+def ready(host, beside=False):
+    """Before anything is sent there: is it us, is it free, is there room?"""
     ours(host)
     sync(host, [os.path.join(HERE, "guard.sh")], ".guard/")
     if not toggle(host):
         stop(f"{host} is BUSY: the owner has set it so, or the dashboard does not answer", BUSY)
-    ssh(host, "rm -f ~/.hold")
+    ssh(host, "rm -f ~/.hold; touch ~/.free", timeout=25)
+    seen = look(host, beside)
+    if seen.get("free") != "yes":
+        stop(f"{host}: {seen.get('free', 'does not say whether it is free')}", BUSY)
+    if int(seen.get("room") or 0) < LEAST_GB[host]:
+        stop(f"{host} has only {seen.get('room')} GB of disk left, {LEAST_GB[host]} must stay", 78)
 
 
 def sync(host, what, to, back=False, more=()):
@@ -73,27 +79,29 @@ def alone(host):
     return lock
 
 
-def look(host):
+def look(host, beside=False):
     """What the machine says of itself: free, temp, room."""
-    said = ssh(host, "bash .guard/guard.sh 0 0 - --look", timeout=40).stdout
+    said = ssh(host, f"{'BESIDE=1 ' if beside else ''}bash .guard/guard.sh 0 0 - --look", timeout=40).stdout
     return dict(line[2:].split(" ", 1) for line in said.splitlines() if line.startswith("@@") and " " in line)
 
 
-def run(host, command, pictures="-", hear=lambda what, words: None, say=print, beside=False):
+def run(host, command, pictures="-", hear=lambda what, words: None, say=print, beside=False, limit=0):
     """Inside the guard. `hear` gets what it tells; the rest goes to `say`. Gives the command's own end."""
-    line = f"{'BESIDE=1 ' if beside else ''}exec bash .guard/guard.sh {HOT[host]} {LEAST_GB[host]} {shlex.quote(pictures)} bash -c {shlex.quote(command)}"
+    line = f"{'BESIDE=1 ' if beside else ''}LIMIT={int(limit)} exec bash .guard/guard.sh {HOT[host]} {LEAST_GB[host]} {shlex.quote(pictures)} bash -c {shlex.quote(command)}"
     job = subprocess.Popen([*SSH, host, line], text=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, errors="replace")
     ended = threading.Event()
 
-    def watch():  # the owner's toggle, while we work
-        held = False
-        while not ended.wait(10):
-            busy = not toggle(host)
-            if busy != held:
-                ssh(host, "echo 'the owner has set BUSY' > ~/.hold" if busy else "rm -f ~/.hold")
-                held = busy
-        if held:
-            ssh(host, "rm -f ~/.hold")
+    def watch():
+        """Every ten seconds the owner's toggle, and a sign that kora is still here. If it does not get through, the
+        guard hears nothing and stands still by itself, so there is nothing to remember here."""
+        while True:
+            try:
+                word = "rm -f ~/.hold" if toggle(host) else "echo 'the owner has set BUSY' > ~/.hold"
+                ssh(host, f"{word}; touch ~/.free", timeout=20)
+            except Exception as wrong:  # whatever it was: again in ten seconds
+                print(f"{host}: {type(wrong).__name__} while telling it that kora is here", file=sys.stderr, flush=True)
+            if ended.wait(10):
+                return
 
     watcher = threading.Thread(target=watch)
     watcher.start()
