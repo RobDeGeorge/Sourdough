@@ -14,6 +14,7 @@ use std::marker::PhantomData;
 
 use crate::messages::{ToGame, ToUi};
 use crate::state::AppState;
+use crate::switches::Switches;
 use crate::world::tune::{Tune, Tuned};
 
 const FIRST_AREA: &str = "twinmoon_cove";
@@ -500,13 +501,14 @@ fn begin_area(
     assets: Res<AssetServer>,
     to: Res<Destination>,
     tuned: Res<Tuned>,
+    mut switches: ResMut<Switches>,
     mut images: ResMut<Assets<Image>>,
     mut next: ResMut<NextState<AppState>>,
 ) {
     let (Some(def), Some(layout)) = (defs.get(&handles.def), layouts.get(&handles.layout)) else {
         return;
     };
-    if !handles.shaders.iter().all(|s| assets.is_loaded(s)) {
+    if !switches.ready() || !handles.shaders.iter().all(|s| assets.is_loaded(s)) {
         return;
     }
     let spawn = layout.spawns.get(&to.spawn).or_else(|| {
@@ -518,6 +520,7 @@ fn begin_area(
         return;
     };
     info!("entering {}", def.name);
+    switches.enter();
     commands.insert_resource(CurrentArea {
         id: to.area.clone(),
         def: def.clone(),
@@ -554,7 +557,7 @@ fn report_failure(
 }
 
 #[derive(TypePath)]
-struct JsonLoader<T: TypePath>(PhantomData<fn() -> T>);
+pub struct JsonLoader<T: TypePath>(PhantomData<fn() -> T>);
 
 impl<T: TypePath> Default for JsonLoader<T> {
     fn default() -> Self {
@@ -563,7 +566,7 @@ impl<T: TypePath> Default for JsonLoader<T> {
 }
 
 #[derive(Debug, thiserror::Error)]
-enum JsonError {
+pub enum JsonError {
     #[error("could not read the file: {0}")]
     Io(#[from] std::io::Error),
     #[error("not valid: {0}")]

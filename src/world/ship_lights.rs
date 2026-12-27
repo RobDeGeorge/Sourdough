@@ -20,6 +20,7 @@ use super::ship::Ship;
 use super::water::Sea;
 use crate::player::Player;
 use crate::state::AppState;
+use crate::switches::{Switch, switched_on};
 
 /// The lip of the nozzle, in a pod, and how wide it is open.
 const LIP: Vec3 = Vec3::new(0.0, 0.0, 0.93);
@@ -86,7 +87,7 @@ impl Plugin for ShipLightsPlugin {
         app.add_plugins(MaterialPlugin::<JetMaterial>::default())
             .add_systems(Update, fit.run_if(in_state(AppState::Playing)))
             // Where the pods have just been turned to, or the jets would trail behind.
-            .add_systems(PostUpdate, blow.after(TransformSystems::Propagate).run_if(in_state(AppState::Playing)));
+            .add_systems(PostUpdate, blow.after(TransformSystems::Propagate).run_if(in_state(AppState::Playing)).run_if(switched_on("ship_jets")));
     }
 }
 
@@ -124,7 +125,7 @@ fn fit(
             // Its scale is a measure and must not shrink what hangs on it.
             let place = places.get(nozzle).copied().unwrap_or(aft);
             let wide = if place.scale.x < 0.9 { place.scale.x } else { WIDE };
-            commands.entity(nozzle).insert((Jet { paint, wide, room: space, light }, place.with_scale(Vec3::ONE)));
+            commands.entity(nozzle).insert((Switch::new("ship_jets"), Jet { paint, wide, room: space, light }, place.with_scale(Vec3::ONE)));
         }
     }
 }

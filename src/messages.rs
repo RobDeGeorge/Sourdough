@@ -54,6 +54,9 @@ pub enum ToGame {
         numbers: Tune,
         #[serde(default)]
         objects: HashMap<String, Shift>,
+        /// Features turned on or off: `switches.rs`.
+        #[serde(default)]
+        switches: bevy::platform::collections::HashMap<String, bool>,
     },
     /// Leave out dear things, 0 to 3: see `Ease` in `state.rs`.
     Ease { level: u8 },
