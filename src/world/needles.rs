@@ -96,7 +96,7 @@ pub fn solid(cards: &Mesh, how: As) -> Option<Mesh> {
             As::Strokes(_) => STROKES.into_iter().flatten().for_each(|p| put(p, 1.0)),
             As::Clumps(eye) => {
                 let near = (pa - eye).xz().length_squared() < PLAIN * PLAIN;
-                let heart = if near { 0.66 } else { 1.0 };
+                let heart = if near { 0.46 } else { 1.0 };
                 let shade = if near { 0.70 } else { 1.0 };
                 let rim: Vec<[f32; 2]> = CLUMP.iter().step_by(if near { 2 } else { 1 }).enumerate().map(|(k, [x, y])| {
                     let pull = torn(met, k) * heart;
@@ -106,9 +106,10 @@ pub fn solid(cards: &Mesh, how: As) -> Option<Mesh> {
                     [rim[0], rim[k], rim[k + 1]].into_iter().for_each(|p| put(p, shade));
                 }
                 for (k, [x, y]) in SPRAYS.into_iter().enumerate().filter(|_| near) {
-                    let long = torn(met, k + 9);
-                    let way = Vec2::new(x, y - 0.4);
-                    let (tip, foot, side) = (way * long, way * 0.22, way.perp().normalize() * 0.13);
+                    // Narrow and never quite even, or the lot reads as the leaf of a maple.
+                    let long = torn(met, k + 9) * 1.12;
+                    let way = Vec2::from_angle(torn(met, k + 53) - 0.895).rotate(Vec2::new(x, y - 0.4));
+                    let (tip, foot, side) = (way * long, way * 0.12, way.perp().normalize() * 0.075);
                     let light = 0.85 + 0.35 * torn(met, k + 31);
                     for p in [foot - side, foot + side, tip] {
                         put([p.x, p.y + 0.4], light);
