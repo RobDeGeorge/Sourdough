@@ -83,10 +83,11 @@ def bush(seed, simple):
     # the foot, widest in the middle of the spike, pale at the tip.
     many, thick, reach = R["sprigs"][simple], R["thick"][simple], R["long"][simple]
     for i in range(many):
-        low = np.arccos(1 - 1.42 * (i + rng.random()) / many) / 2.05
+        low = np.arccos(1 - 1.42 * ((i + rng.random()) / many) ** R["low"]) / 2.05
         a = i * 2.39996 + rng.normal(0, 0.2)
         n = outward(a, low)
-        way = unit(n + [0, R["up"] * (1 - 0.35 * low ** 2), 0] + rng.normal(0, 0.20, 3))
+        along = np.array([0, 1, 0]) - n * n[1]
+        way = unit(n * R["out"] + along * R["up"] + rng.normal(0, 0.17, 3))
         long = reach * rng.uniform(0.7, 1.25)
         foot = skin(a, low, R["core"] * 0.96)
         tip = foot + way * long
