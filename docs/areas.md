@@ -36,6 +36,9 @@ Only meshes in the `World` collection are exported. Tags are custom properties
 | `boat` | rides the swell, and can be rowed |
 | `trunk` | a tree: its bark is solid as it looks, up to 2.4 m, and its needles are not. With a `trunk_height` under 2.5 only an upright post is, sized by `trunk_radius` and `trunk_height`: people |
 
+`solid_as = <mesh name>` makes a worn thing solid as a plainer mesh, which is kept in the file (with a fake
+user) for that alone: the barrels, the crates and the deck of the dock. Whatever is said under `solid` still counts.
+
 `ground = true` on the terrain sets the edges of the area.
 
 `hang = true` swings the object from its origin in the wind, with any lamp in it.

@@ -34,6 +34,7 @@ pub mod offscreen;
 pub mod rounds;
 mod marks;
 mod merge;
+pub mod needles;
 pub mod moons;
 pub mod hawthorn;
 pub mod heather;

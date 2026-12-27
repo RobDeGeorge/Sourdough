@@ -89,6 +89,20 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
+    #[test]
+    fn a_worn_thing_is_solid_as_its_plain_shape() {
+        use avian3d::prelude::SimpleCollider;
+        let text = r#"{"bounds":{"min_x":0,"max_x":1,"min_z":0,"max_z":1,"water_level_y":0},"spawns":{},"lights":[],"beacons":[],"interactables":[],"solids":{},
+            "solid_as":{"Barrel":"Plain"},"shells":{"Plain":[{"points":[[0,0,0],[1,0,0],[0,2,0],[0,0,1]],"faces":[[0,1,2],[0,2,3],[0,3,1],[1,3,2]]}]}}"#;
+        let layout: crate::area::Layout = serde_json::from_str(text).unwrap();
+        assert!(layout.shell_of("Rock").is_none());
+        let mesh = layout.shell_of("Barrel").unwrap()[0].mesh();
+        for solid in [None, Some(SolidDef::Loose { density: 210.0 })] {
+            let size = collider(solid, &mesh).unwrap().aabb(Vec3::ZERO, Quat::IDENTITY, 0.0).size();
+            assert!((size - Vec3::new(1.0, 2.0, 1.0)).length() < 0.1, "{size}");
+        }
+    }
+
     #[derive(Resource, Default)]
     struct Fits(usize);
 

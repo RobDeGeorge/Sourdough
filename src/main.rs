@@ -14,6 +14,8 @@ mod leaving;
 mod messages;
 mod player;
 mod recipes;
+#[cfg(test)]
+mod shaders;
 mod state;
 mod switches;
 mod ui;

@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::world::bracken::BrackenRecipe;
+use crate::world::needles::NeedlesRecipe;
 use crate::world::grass::GrassRecipe;
 use crate::world::herbs::HerbRecipe;
 use crate::world::hawthorn::HawthornRecipe;
@@ -34,6 +35,7 @@ pub trait Recipe: Default + Serialize + DeserializeOwned {
 #[derive(Clone, Debug, Default)]
 pub struct Recipes {
     pub bracken: BrackenRecipe,
+    pub needles: NeedlesRecipe,
     pub mullein: MulleinRecipe,
     pub grass: GrassRecipe,
     pub herbs: HerbRecipe,
@@ -45,6 +47,7 @@ pub struct Recipes {
 /// On their way. An area waits for them, but not for one that will not come.
 pub struct RecipeHandles {
     bracken: Handle<RecipeFile>,
+    needles: Handle<RecipeFile>,
     mullein: Handle<RecipeFile>,
     grass: Handle<RecipeFile>,
     herbs: Handle<RecipeFile>,
@@ -57,6 +60,7 @@ impl RecipeHandles {
     pub fn ask(assets: &AssetServer) -> Self {
         Self {
             bracken: ask::<BrackenRecipe>(assets),
+            needles: ask::<NeedlesRecipe>(assets),
             mullein: ask::<MulleinRecipe>(assets),
             grass: ask::<GrassRecipe>(assets),
             herbs: ask::<HerbRecipe>(assets),
@@ -70,6 +74,7 @@ impl RecipeHandles {
     pub fn here(&self, assets: &AssetServer, files: &Assets<RecipeFile>) -> Option<Recipes> {
         Some(Recipes {
             bracken: here(&self.bracken, assets, files)?,
+            needles: here(&self.needles, assets, files)?,
             mullein: here(&self.mullein, assets, files)?,
             grass: here(&self.grass, assets, files)?,
             herbs: here(&self.herbs, assets, files)?,

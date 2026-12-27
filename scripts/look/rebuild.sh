@@ -6,6 +6,7 @@ for a in ${@:-twinmoon_cove}; do
   b $a make_land
   [ $a != twinmoon_cove ] || { b $a station; b $a bottle; }
   b $a props
-  [ $a != twinmoon_cove ] || b $a furnish
+  # And Mara, or the old one in the .blend goes live again. The same steps as blender/areas/<area>.steps.
+  [ $a != twinmoon_cove ] || { b $a furnish; b $a people; }
   b $a export_area
 done

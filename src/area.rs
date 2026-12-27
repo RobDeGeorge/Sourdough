@@ -5,6 +5,7 @@
 //! loads all four and moves the player from one area to another.
 
 use bevy::asset::RenderAssetUsages;
+use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::asset::{AssetLoader, LoadContext, io::Reader};
 use bevy::prelude::*;
@@ -215,12 +216,39 @@ pub struct Layout {
     pub seats: Vec<SeatDef>,
     /// Objects that are not simply solid as drawn, by name.
     pub solids: HashMap<String, SolidDef>,
+    /// Plain shapes for things that look worn: every stave and board that sticks out
+    /// would have to be walked and tumbled over. One piece for each material it had.
+    #[serde(default)]
+    pub shells: HashMap<String, Vec<Shell>>,
+    /// Which object is solid as which of them.
+    #[serde(default)]
+    pub solid_as: HashMap<String, String>,
     /// How far each lamp's light gets, every way: blender/lib/reach.py.
     #[serde(default)]
     pub reach: String,
 }
 
+/// A plain shape to be solid as, instead of what is drawn.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Shell {
+    pub points: Vec<[f32; 3]>,
+    pub faces: Vec<[u32; 3]>,
+}
+
+impl Shell {
+    pub fn mesh(&self) -> Mesh {
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::MAIN_WORLD)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.points.clone())
+            .with_inserted_indices(Indices::U32(self.faces.as_flattened().to_vec()))
+    }
+}
+
 impl Layout {
+    /// The pieces this object is solid as, if that is not what is drawn.
+    pub fn shell_of(&self, name: &str) -> Option<&[Shell]> {
+        self.shells.get(self.solid_as.get(name)?).map(Vec::as_slice)
+    }
+
     /// The fire whose shadows move. Only one can.
     pub fn first_fire(&self) -> Option<usize> {
         self.lights.iter().position(|l| l.is_fire())

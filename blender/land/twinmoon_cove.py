@@ -72,6 +72,10 @@ def build(land):
     woods = clear * (grass > 0.85) * (slope < 0.6)
     land.scatter("pine", 12, woods * (land.x < -15), (0.8, 1.35), 3.6, 0.1, 4, clump=0.4)
     land.scatter("pine", 20, woods * open_sky * (land.x > -16), (0.75, 1.3), 4.5, 0.1, 5, clump=0.5)
+    # One hid the hill beside the house; two stood right in one's face where the owner left notes 9 and 10.
+    land.shift("pine", (6.0, -26.9), (2.6, -29.1), woods, 0.1)
+    land.shift("pine", (-1.8, -43.6), (-4.8, -40.4), woods, 0.1)
+    land.shift("pine", (1.0, -36.4), (3.6, -34.6), woods, 0.1)
     land.scatter("bush", 60, clear * (grass > 0.6) * (slope < 0.9) * smooth(5.5, 7, land.along_xy(*TOWER)), (0.8, 1.2), 1.6, 0.02, 8, clump=0.5)
     land.scatter("driftwood", 7, clear * sand * (at > 0.45) * (at < 1.2), (0.7, 1.15), 9.0, 0.05, 6)
     land.scatter("stick", 70, clear * sand * (at > 0.45) * (at < 1.0), (0.6, 1.4), 0.35, 0.0, 7, clump=0.5)
