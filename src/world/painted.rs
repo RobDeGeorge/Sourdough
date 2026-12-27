@@ -15,6 +15,7 @@ use bevy::render::render_resource::{AsBindGroup, Face, RenderPipelineDescriptor,
 use bevy::shader::ShaderRef;
 use bevy::world_serialization::WorldInstanceReady;
 
+use super::ripples::RINGS;
 use super::air::Air;
 use super::lights::SHADOW_ONLY;
 use super::needles::solid;
@@ -32,6 +33,9 @@ pub struct PaintedLight {
     pub surface: Surface,
     #[texture(102)]
     pub lamp_map: Handle<Image>,
+    /// `Pool::slopes`: what stirred water does to the light on the sea bed. Only the land has it.
+    #[texture(103)]
+    pub ripples: Option<Handle<Image>>,
 }
 
 /// What needs a pipeline of its own.
@@ -41,6 +45,8 @@ pub struct Variant {
     hides: bool,
     /// Its lines in the shader are for it alone: in the shader of all, all surfaces pay.
     mullein: bool,
+    /// The ground alone shows the light that rings and wakes throw on the sea bed.
+    bed: bool,
     /// So are those of the lighthouse: its lens, its walls, and the lit panes, which look out from inside.
     tower: bool,
     /// Land without tiles, as the cove is: the lines for a large one (places far from the
@@ -51,7 +57,7 @@ pub struct Variant {
 impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
         let kind = paint.surface.kind;
-        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0 }
+        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, bed: kind.x == 1.0, tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0 }
     }
 }
 
@@ -80,6 +86,10 @@ pub struct Surface {
     pub prints: [Vec4; PRINTS],
     /// Loose things close by: middle, and how big they are.
     pub near: [Vec4; NEAR],
+    /// `Pool::place`: where the stirred water is, and whether it moves.
+    pub pool: Vec4,
+    /// `Pool::rings`.
+    pub rings: [Vec4; RINGS],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -166,6 +176,7 @@ impl PaintedLight {
         let c = |v: [f32; 3]| Vec3::from(v).extend(1.0);
         Self {
             lamp_map: area.lamp_map.clone(),
+            ripples: None,
             air: Air::of(area),
             surface: Surface {
                 kind: Vec4::new(code, sway, area.def.water_level_y.unwrap_or(-1000.0), 0.0),
@@ -178,6 +189,8 @@ impl PaintedLight {
                 path: c(look.path),
                 prints: [Vec4::ZERO; PRINTS],
                 near: [Vec4::ZERO; NEAR],
+                pool: Vec4::ZERO,
+                rings: [Vec4::ZERO; RINGS],
             },
         }
     }
@@ -220,10 +233,13 @@ impl MaterialExtension for PaintedLight {
         _: &MeshVertexBufferLayoutRef,
         key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        if key.bind_group_data.mullein {
-            descriptor.vertex.shader_defs.push("MULLEIN".into());
+        for (wanted, name) in [(key.bind_group_data.mullein, "MULLEIN"), (key.bind_group_data.bed, "SEA_BED")] {
+            if !wanted {
+                continue;
+            }
+            descriptor.vertex.shader_defs.push(name.into());
             if let Some(fragment) = &mut descriptor.fragment {
-                fragment.shader_defs.push("MULLEIN".into());
+                fragment.shader_defs.push(name.into());
             }
         }
         if key.bind_group_data.small {

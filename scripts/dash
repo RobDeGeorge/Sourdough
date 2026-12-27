@@ -14,8 +14,9 @@
   scripts/dash withdraw N "why" --as NAME     your own, no longer to be answered or looked at
 
 Deleting, money, security, permissions and the rulebook are not asked here: the owner says those in chat.
-Only the owner answers, on the page. Nobody answers for them, and what is pressed on kora, zion or rhea
-does not count, since agents work there.
+Only the owner answers, on the page. Nobody answers for them, and what is pressed on kora or rhea
+does not count, since agents work there. zion counts, because the owner sits there: so no agent ever presses
+anything on the page from zion, or sends anything to it.
 """
 import datetime, fcntl, json, os, re, subprocess, sys, tempfile, urllib.request
 

@@ -1,0 +1,16 @@
+{
+  "_about": "The lamp in the ship's nose at night. Change a number, reload the page. What each one does: ShipLampRecipe in src/world/ship_lights.rs. Pairs are first standing or low, then up in the air; cone is full and none, in radians off its middle.",
+  "lands": [1800, 11000],
+  "tip": [0.10, 0.14],
+  "ahead": 80,
+  "far": 230,
+  "reach": 420,
+  "cone": [0.08, 0.25],
+  "beam": 110,
+  "haze": 2.2,
+  "haze_along": 0.03,
+  "haze_within": 0.3,
+  "on_water": 2.5,
+  "warm": [1.0, 0.80, 0.52],
+  "haze_color": [1.0, 0.69, 0.40]
+}

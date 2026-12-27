@@ -5,13 +5,16 @@ Install, once per computer, as yourself and not as root:
     curl -fsS http://192.168.0.165:8800/desktop/mindtide.py | python3 - install
 
 Afterwards the button in Bigfoot's Cave starts it, or the menu, or `mindtide` in a terminal:
-    mindtide              bring it up to date, then play
+    mindtide              bring it up to date, then play: the live game, or test versions after `mindtide test`
+    mindtide test         from now on play the test versions, if there is one
+    mindtide live         back to the live game
     mindtide update       only bring it up to date
     mindtide previous     play the version before this one, without fetching anything
     mindtide remove       take the game off this computer; settings and passcode stay
 
 Everything lies in ~/.local/share/mindtide. What the game remembers, in ~/.config/mindtide, is the
-game's own: nothing here reads, writes or removes it. Python's own library only.
+game's own: nothing here writes or removes it. It is only copied, once, before the first test version, to
+~/.local/share/mindtide/settings-before-test. Python's own library only.
 """
 import fcntl
 import hashlib
@@ -43,6 +46,11 @@ BIN = os.path.join(HOME, ".local/bin/mindtide")
 VERSIONS = os.path.join(DATA, "versions")
 CURRENT = os.path.join(DATA, "current")  # a link to one of the versions
 PREVIOUS = os.path.join(DATA, "previous")
+TEST = os.path.join(DATA, "test")  # the same for the test version; the live one stays where it is meanwhile
+NEWEST_TEST = os.path.join(DATA, "newest-test")  # when the newest test version seen here was put on offer
+ON_TEST = os.path.join(DATA, "on-test")  # a file that is there while test versions are played
+SETTINGS = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "mindtide")
+SETTINGS_BEFORE = os.path.join(DATA, "settings-before-test")
 LAUNCHER = os.path.join(DATA, "launcher.py")
 LOG = os.path.join(DATA, "last.log")  # what the game said, this time
 LOG_BEFORE = os.path.join(DATA, "before.log")  # and the time before
@@ -57,11 +65,16 @@ MOST_FILES, MOST_BYTES = 2000, 4 << 30
 # What may be in a version: the program, and plain names under assets/.
 PATH = re.compile(r"(?:mindtide|assets(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)+)")
 SUM = re.compile(r"[0-9a-f]{64}")
-VERSION = re.compile(r"[0-9a-f]{8,64}")
+VERSION = re.compile(r"[0-9a-f]{7,64}")
+SWITCH = re.compile(r"[a-z][a-z0-9_]{0,40}")
 
 
 class Trouble(Exception):
     """Something to tell the player, in words."""
+
+
+class NoTest(Trouble):
+    """There is no test version on offer."""
 
 
 class NoUse(Trouble):
@@ -173,12 +186,19 @@ def signed(raw: bytes, seal: bytes) -> bool:
             return False
 
 
-def wanted() -> dict:
-    """What is live on kora: {"version", "launcher", "files": [{"path", "url", "size", "sha256"}]}. Believed only if it
-    bears kora's signature, and makes sense."""
-    with fetch("/desktop/files.json") as answer:
-        raw = answer.read(4 << 20)
-    with fetch("/desktop/files.json.sig") as answer:
+def wanted(test: bool = False) -> dict:
+    """What is live on kora: {"version", "launcher", "files": [{"path", "url", "size", "sha256"}]}, or what is there to
+    test, which may also say {"on": [switches]}. Believed only if it bears kora's signature, and makes sense. The
+    addresses in it say which of the two it is, so neither can be handed out as the other."""
+    at = "/preview" if test else ""
+    try:
+        with fetch(at + "/desktop/files.json") as answer:
+            raw = answer.read(4 << 20)
+    except urllib.error.HTTPError as e:
+        if test and e.code == 404:
+            raise NoTest("There is no test version at the moment.") from e
+        raise
+    with fetch(at + "/desktop/files.json.sig") as answer:
         seal = answer.read(1 << 16)
     if not signed(raw, seal):
         raise Trouble("What kora offers does not bear kora's signature, so nothing was fetched.")
@@ -188,14 +208,28 @@ def wanted() -> dict:
         good = isinstance(found["launcher"], str) and SUM.fullmatch(found["launcher"]) and isinstance(version, str) and VERSION.fullmatch(version) and 0 < len(files) <= MOST_FILES
         for f in files:
             good = good and PATH.fullmatch(f["path"]) and SUM.fullmatch(f["sha256"]) and type(f["size"]) is int and f["size"] >= 0
-            good = good and f["url"] in ("/desktop/" + f["path"], "/" + f["path"])
+            good = good and f["url"] in (f"{at}/desktop/{f['path']}", f"{at}/{f['path']}")
+        on = found.get("on", [])
+        good = good and isinstance(on, list) and len(on) < 20 and all(isinstance(w, str) and SWITCH.fullmatch(w) for w in on)
+        good = good and (not test or type(found["when"]) is int and found["when"] > 0)
         names = [f["path"] for f in files]
         good = good and len(set(names)) == len(names) and PROGRAM in names and sum(f["size"] for f in files) <= MOST_BYTES
     except (ValueError, KeyError, TypeError):
         good = False
     if not good:
         raise Trouble("kora's list of files makes no sense, so nothing was fetched.")
+    # An old list is signed as well as a new one. Whoever kept one shall not bring an old test version back with it.
+    if test and found["when"] < newest_test():
+        raise Trouble("That test version is older than one that was here already, so it was not fetched.")
     return found
+
+
+def newest_test() -> int:
+    try:
+        with open(NEWEST_TEST) as f:
+            return int(f.read())
+    except (OSError, ValueError):
+        return 0
 
 
 def is_whole(folder: str, files: list) -> bool:
@@ -240,11 +274,39 @@ def point(link: str, folder: str) -> None:
     os.replace(beside, link)
 
 
+def on_test() -> bool:
+    return os.path.exists(ON_TEST)
+
+
+def choose(test: bool) -> None:
+    """Which of the two is played from now on. The live version stays on the disk, whatever a test version does."""
+    if test and not on_test():
+        if os.path.isdir(SETTINGS) and not os.path.exists(SETTINGS_BEFORE):
+            beside = SETTINGS_BEFORE + ".new"
+            shutil.rmtree(beside, ignore_errors=True)
+            os.makedirs(beside, 0o700)
+            # Its own files only; the passcode stays where it is.
+            for name in os.listdir(SETTINGS):
+                if name.endswith(".json") and os.path.isfile(os.path.join(SETTINGS, name)):
+                    shutil.copy2(os.path.join(SETTINGS, name), beside)
+            os.rename(beside, SETTINGS_BEFORE)
+        with open(ON_TEST, "w"):
+            pass
+        note("from now on: test versions")
+    elif not test and on_test():
+        os.unlink(ON_TEST)
+        note("from now on: the live game")
+
+
 def update() -> bool:
     """True if there is a new version now. Until all of it is here and checked, the old one stays as it is."""
-    live = wanted()
-    files, folder = live["files"], os.path.join(VERSIONS, live["version"])
-    now = os.path.realpath(CURRENT)
+    test = on_test()
+    live, link = wanted(test), TEST if test else CURRENT
+    if test and live["when"] > newest_test():
+        write(NEWEST_TEST, f"{live['when']}\n")
+    # A name of its own, should a version be tested and then go live as it is.
+    files, folder = live["files"], os.path.join(VERSIONS, ("test-" if test else "") + live["version"])
+    now = os.path.realpath(link)
     if now == os.path.realpath(folder) and is_whole(folder, files):
         return False
     os.makedirs(VERSIONS, exist_ok=True)
@@ -254,15 +316,18 @@ def update() -> bool:
     if shutil.disk_usage(DATA).free < sum(f["size"] for f in files) + (200 << 20):
         raise NoUse("There is not enough room on the disk for the new version.")
     new = tempfile.mkdtemp(prefix="new-", dir=VERSIONS)
+    here = [d for d in dict.fromkeys(map(os.path.realpath, (link, CURRENT, TEST))) if os.path.isdir(d)]
     try:
         missing = []
         for f in files:
             to = os.path.join(new, f["path"])
             os.makedirs(os.path.dirname(to), exist_ok=True)
-            had = os.path.join(now, f["path"])
             # The same file as before is not fetched, but its sum is checked all the same.
-            if os.path.isfile(had) and os.path.getsize(had) == f["size"] and sum_of(had) == f["sha256"]:
-                os.link(had, to)
+            for one in here:
+                had = os.path.join(one, f["path"])
+                if os.path.isfile(had) and os.path.getsize(had) == f["size"] and sum_of(had) == f["sha256"]:
+                    os.link(had, to)
+                    break
             else:
                 missing.append((f, to))
         size, done, said = sum(f["size"] for f, _ in missing), 0, 0.0
@@ -294,10 +359,10 @@ def update() -> bool:
     except BaseException:
         shutil.rmtree(new, ignore_errors=True)
         raise
-    if os.path.isdir(now) and now != os.path.realpath(folder):
+    if not test and os.path.isdir(now) and now != os.path.realpath(folder):
         point(PREVIOUS, now)
-    point(CURRENT, folder)
-    keep = {os.path.realpath(CURRENT), os.path.realpath(PREVIOUS)}
+    point(link, folder)
+    keep = {os.path.realpath(CURRENT), os.path.realpath(PREVIOUS), os.path.realpath(TEST)}
     for name in os.listdir(VERSIONS):
         old = os.path.join(VERSIONS, name)
         if os.path.realpath(old) not in keep:
@@ -354,6 +419,11 @@ def update_patiently() -> bool:
     for attempt in range(3):
         try:
             return update()
+        except NoTest as e:
+            choose(False)
+            if os.path.lexists(TEST):
+                os.unlink(TEST)  # its files go with the next update
+            tell(f"{e} Back to the live game.")
         except Trouble as e:
             if attempt == 2 or isinstance(e, NoUse):
                 raise
@@ -375,7 +445,11 @@ def bring_up_to_date() -> None:
             why = "kora does not answer, or has no desktop version yet."
         else:
             why = f"The new version could not be put in place: {e}."
-        if not os.path.isfile(os.path.join(CURRENT, PROGRAM)):
+        if on_test() and not os.path.isfile(os.path.join(TEST, PROGRAM)) and os.path.isfile(os.path.join(CURRENT, PROGRAM)):
+            choose(False)
+            tell(why + " The test version is not here, so the live game starts.")
+            return
+        if not os.path.isfile(os.path.join(TEST if on_test() else CURRENT, PROGRAM)):
             raise Trouble(why + " There is no version on this computer yet, so there is nothing to start.") from e
         tell(why + " Starting the version that is here.")
 
@@ -426,7 +500,19 @@ def run(link: str) -> int:
     if not os.path.isfile(program):
         raise Trouble("That version is not on this computer.")
     fit_to_run(program)
-    env = dict(os.environ, MINDTIDE_SERVER=SERVER, MINDTIDE_VERSION=os.path.basename(folder), BEVY_ASSET_ROOT=folder, **shader_store())
+    name = os.path.basename(folder)
+    env = dict(os.environ, MINDTIDE_SERVER=SERVER, MINDTIDE_VERSION=name, BEVY_ASSET_ROOT=folder, **shader_store())
+    if test := name.startswith("test-"):
+        # A game that does not know the word yet would go by the other one, and offer the live version all the time.
+        del env["MINDTIDE_VERSION"]
+        env["MINDTIDE_TEST"] = name[5:]
+        env.pop("MINDTIDE_OFF", None)
+        try:
+            with open(os.path.join(folder, "files.json")) as f:
+                env["MINDTIDE_ON"] = ",".join(json.load(f).get("on", []))
+        except (OSError, ValueError):
+            pass
+        tell(f"Test version {name[5:12]}. Back to the live game: PLAY in Bigfoot's Cave")
     began = time.monotonic()
     if os.path.exists(LOG):
         os.replace(LOG, LOG_BEFORE)
@@ -442,7 +528,7 @@ def run(link: str) -> int:
     note(f"it ended with {code} after {time.monotonic() - began:.0f} s")
     if code not in (0, AGAIN):
         early = " right after it began" if time.monotonic() - began < 20 else ""
-        tell(f"The game stopped{early} ({code}). What it said is in {LOG}. The version before: mindtide previous", serious=True)
+        tell(f"The game stopped{early} ({code}). What it said is in {LOG}. " + ("PLAY in Bigfoot's Cave starts the live game." if test else "The version before: mindtide previous"), serious=True)
     return code
 
 
@@ -471,20 +557,27 @@ def alone(lock, most: float = 12) -> bool:
             time.sleep(0.2)
 
 
-def play(link: str = CURRENT, fresh: bool = True) -> int:
+def play(link: str | None = None, fresh: bool = True, test: bool | None = None) -> int:
+    """`test`: change over to the test versions, or back to the live game; if not said, it stays as it was."""
     os.makedirs(DATA, exist_ok=True)
     # One at a time: a second click, or a page that calls the link over and over, starts nothing.
     with open(os.path.join(DATA, "lock"), "w") as lock:
         if not alone(lock):
-            tell("Mindtide is already running, or being fetched.")
+            other = test is not None and test != on_test()
+            tell("Mindtide is already running, or being fetched." + (f" Close it first, then press {'TEST' if test else 'PLAY'} again." if other else ""))
             return 0
+        if test is not None:
+            try:
+                choose(test)
+            except OSError as e:
+                raise Trouble(f"The settings could not be copied first, so no test version was started: {e}.") from e
         while True:
             if fresh:
                 bring_up_to_date()
-            code = run(link)
+            code = run(link or (TEST if on_test() else CURRENT))
             if code != AGAIN:
                 return code
-            link, fresh = CURRENT, True
+            link, fresh = None, True
 
 
 def write(path: str, words: str, mode: int = 0o644) -> None:
@@ -561,10 +654,14 @@ def main(words: list) -> int:
     what = words[0] if words else "start"
     try:
         if what == "link":
-            # Any page in the browser can call such a link. So it can do one thing only, and say nothing else.
-            if len(words) > 1 and words[1] not in ("mindtide://start", "mindtide://start/"):
+            # Any page in the browser can call such a link. So it can do two things only, and say nothing else.
+            # From the menu it comes without a link, and stays with what was played last.
+            asked = words[1].rstrip("/") if len(words) > 1 else None
+            if asked not in (None, "mindtide://start", "mindtide://test"):
                 raise Trouble("That link asks for something other than starting the game. Nothing was done.")
-            return play()
+            return play(test=None if asked is None else asked == "mindtide://test")
+        if what in ("test", "live"):
+            return play(test=what == "test")
         if what == "start" and len(words) < 2:
             return play()
         if what == "previous":

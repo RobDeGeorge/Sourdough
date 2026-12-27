@@ -73,6 +73,32 @@ def read_solids(meshes):
     return solids
 
 
+def read_shells(meshes):
+    """Plain meshes that worn things are solid as: `solid_as` names one, kept in the file for this alone."""
+    shells, wears = {}, {}
+    for o in meshes:
+        name = o.get("solid_as")
+        if not name:
+            continue
+        me = bpy.data.meshes.get(name)
+        if me is None:
+            problems.append(f'"{o.name}" is to be solid as "{name}", and there is no such mesh')
+            continue
+        wears[o.name] = name
+        if name not in shells:
+            me.calc_loop_triangles()
+            parts = {}
+            for t in me.loop_triangles:
+                parts.setdefault(t.material_index, []).append(list(t.vertices))
+            shells[name] = []
+            for tris in parts.values():
+                used = {v: i for i, v in enumerate(sorted({v for t in tris for v in t}))}
+                shells[name].append({"points": [game(me.vertices[v].co) for v in used], "faces": [[used[v] for v in t] for t in tris]})
+        if len(shells[name]) > len({p.material_index for p in o.data.polygons}):
+            problems.append(f'"{o.name}" is drawn in fewer materials than "{name}" has pieces: some would be lost')
+    return shells, wears
+
+
 def read_bounds(meshes):
     ground = [o for o in meshes if o.get("ground")]
     if not ground:
@@ -223,6 +249,7 @@ def main():
     out = read_things()
     out["bounds"] = read_bounds(meshes)
     out["solids"] = read_solids(meshes)
+    out["shells"], out["solid_as"] = read_shells(meshes)
     out["hangs"] = sorted(o.name for o in meshes if o.get("hang"))
     out["windows"] = read_windows(meshes)
     out["reach"] = reach(meshes, read_lamps(out, meshes))
@@ -259,13 +286,17 @@ def main():
     )
     slim(fresh)
     os.replace(fresh, folder / "scene.glb")
-    (folder / "layout.json").write_text(json.dumps(out, indent=1) + "\n")
+    # Three numbers belong on one line.
+    text = re.sub(r"\[\s+(-?[\d.e-]+),\s+(-?[\d.e-]+),\s+(-?[\d.e-]+)\s+\]", r"[\1, \2, \3]", json.dumps(out, indent=1))
+    (folder / "layout.json").write_text(text + "\n")
 
-    index = {}
-    for f in sorted(AREAS.glob("*/area.json")):
-        if (f.parent / "scene.glb").is_file():
-            index[f.parent.name] = json.loads(f.read_text())["name"]
-    (AREAS / "index.json").write_text(json.dumps(index, indent=1) + "\n")
+    # What the menu offers. A world goes on that list by hand, when it is fit to be visited.
+    listed = AREAS / "index.json"
+    index = json.loads(listed.read_text()) if listed.is_file() else {}
+    index = {a: json.loads((AREAS / a / "area.json").read_text())["name"] for a in sorted(index)}
+    listed.write_text(json.dumps(index, indent=1) + "\n")
+    if area_id not in index:
+        print(f"note: the menu does not offer {area_id}; assets/areas/index.json is the list")
 
     size = (folder / "scene.glb").stat().st_size / 1e6
     print(f"exported {area_id}: {len(meshes)} objects, {size:.1f} MB, {len(out['lights'])} lights, "

@@ -50,6 +50,17 @@ def crate(seed=1, size=(0.62, 0.44, 0.36)):
     return worn.crate(f"Own_Crate_{seed}", seed, size, wood("PBR_DockPlanks"), wood("PBR_DarkTimber"), material("Iron_Forged", (0.02, 0.02, 0.022), 0.6, 0.8))
 
 
+def plain(o, name):
+    """Solid as its unworn self. Staves and boards that stick out by a finger's width made a
+    pushed barrel tip and lift whoever pushed it. The file keeps these meshes for that alone."""
+    if name in bpy.data.meshes:
+        o["solid_as"] = name
+    elif Path(bpy.data.filepath).stem == "twinmoon_cove":
+        raise ValueError(f"the mesh {name} is gone, and {o.name} would be solid as drawn")
+    else:
+        print(f"note: no mesh {name} here, so {o.name} is solid as drawn")
+
+
 def barrels():
     """Every barrel its own."""
     for n, o in enumerate(sorted((o for o in bpy.data.objects if o.type == "MESH" and "Barrel" in o.name), key=lambda o: o.name)):
@@ -57,6 +68,7 @@ def barrels():
         if name in bpy.data.meshes:
             bpy.data.meshes[name].name = name + "_old"
         o.data = worn.barrel(name, n + 1, wood("PBR_DockPlanks"), material("Iron_Forged", (0.02, 0.02, 0.022), 0.6, 0.8))
+        plain(o, "Plain_Barrel")
         if not old.users:
             bpy.data.meshes.remove(old)
 
@@ -767,10 +779,18 @@ def main():
     if "LanternDock_Structure" in bpy.data.objects:
         brackets(bpy.data.objects["LanternDock_Structure"])
     if "LanternDock_Planks" in bpy.data.objects:
-        boards = worn.wear_deck(bpy.data.objects["LanternDock_Planks"])
+        deck = bpy.data.objects["LanternDock_Planks"]
+        if "Plain_Deck" in bpy.data.meshes:  # worn afresh from the plain boards, so this can be run again and again
+            old, deck.data = deck.data, bpy.data.meshes["Plain_Deck"].copy()
+            deck["deck_worn"] = 0
+            if not old.users:
+                bpy.data.meshes.remove(old)
+            deck.data.name = "LanternDock_Planks"
+        boards = worn.wear_deck(deck)
         if not boards:
             raise ValueError("no board of the dock was found to wear")
         print(f"wore {boards} deck boards")
+        plain(deck, "Plain_Deck")
     barrels()
     made = {
         "crate1": crate(1), "crate2": crate(2, (0.56, 0.42, 0.33)), "crate3": crate(3, (0.60, 0.40, 0.17)), "bucket": bucket(),
@@ -788,6 +808,8 @@ def main():
             o.rotation_euler = (up.to_track_quat("Z", "Y").to_matrix() @ Matrix.Rotation(turn, 3, "Z")).to_euler()
         o["solid"] = "loose"
         o["density"] = DENSITY[what.rstrip("123")]
+        if what.startswith("crate"):
+            plain(o, f"Plain_Crate_{what[-1]}")
         world.objects.link(o)
     for name, x, y, z, turn, wide in SEATS.get(area, []):
         place_seat(world, name, (x, y, ground(x, y) if z is None else z), turn, wide)
