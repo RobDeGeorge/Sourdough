@@ -4,7 +4,13 @@
 //! same thing the keyboard drives, then exits 0 if every leg went as expected.
 //! Screenshots land in `MINDTIDE_SHOTS`.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
 use bevy::prelude::*;
+use bevy::render::render_resource::{CachedPipelineState, PipelineCache};
+use bevy::render::{Render, RenderApp, RenderSystems};
+use bevy::time::TimeUpdateStrategy;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use serde::Deserialize;
 
@@ -145,6 +151,8 @@ struct Run {
     passed: usize,
     lingered: f32,
     heard: String,
+    /// Frames waited for shaders before closing.
+    waited: u32,
 }
 
 /// A place to take a picture from: eye and target.
@@ -177,6 +185,25 @@ struct View {
     splash: Option<[f32; 4]>,
 }
 
+/// How many shaders are still being built, on other threads. What waits for one is not drawn,
+/// and the graphics driver crashes if the game closes meanwhile.
+static UNBUILT: AtomicUsize = AtomicUsize::new(0);
+
+fn count_unbuilt(cache: Res<PipelineCache>) {
+    let unbuilt = cache.pipelines().filter(|p| matches!(p.state, CachedPipelineState::Queued | CachedPipelineState::Creating(_)));
+    UNBUILT.store(unbuilt.count() + cache.waiting_pipelines().count(), Ordering::Relaxed);
+}
+
+/// Whether to wait for shaders, `waited` frames so far. Not for ever: one may be broken.
+fn unbuilt(waited: &mut u32) -> bool {
+    let wait = UNBUILT.load(Ordering::Relaxed) > 0 && *waited < 1200;
+    *waited = if wait { *waited + 1 } else { 0 };
+    wait
+}
+
+/// Every picture comes out the same, however fast the machine.
+const TICK: Duration = Duration::from_micros(16_667);
+
 #[derive(Resource)]
 struct Photos {
     views: Vec<View>,
@@ -189,8 +216,8 @@ fn take_photos(
     mut commands: Commands,
     mut photos: ResMut<Photos>,
     mut settled: Local<u32>,
-    mut here: Local<f32>,
-    real: Res<Time<Real>>,
+    mut waited: Local<u32>,
+    mut clock: ResMut<TimeUpdateStrategy>,
     mut requests: MessageWriter<crate::messages::ToGame>,
     mut hands: ResMut<crate::world::loose::Hands>,
     tide: Res<crate::world::tide::Tide>,
@@ -199,13 +226,20 @@ fn take_photos(
     mut exit: MessageWriter<AppExit>,
 ) {
     // Pictures are only fair once everything has arrived.
-    // Frames alone say nothing: shaders are still being made ready, and what they draw is missing.
-    *here += real.delta_secs();
-    if *settled < 90 || *here < 8.0 {
+    if *settled < 90 {
         *settled += 1;
         return;
     }
     let (index, step) = (photos.frame / PHOTO_FRAMES, photos.frame % PHOTO_FRAMES);
+    // The world stands still while something is not ready to be drawn.
+    let wait = step > 2 && unbuilt(&mut waited);
+    *clock = TimeUpdateStrategy::ManualDuration(if wait { Duration::ZERO } else { TICK });
+    if wait {
+        return;
+    }
+    if index >= photos.views.len() && unbuilt(&mut waited) {
+        return;
+    }
     photos.frame += 1;
     let Some(view) = photos.views.get(index) else {
         exit.write(AppExit::Success);
@@ -252,11 +286,13 @@ pub struct AutotestPlugin;
 
 impl Plugin for AutotestPlugin {
     fn build(&self, app: &mut App) {
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            render.add_systems(Render, count_unbuilt.in_set(RenderSystems::Cleanup));
+        }
         if let Ok(path) = std::env::var("MINDTIDE_PHOTOS") {
             let text = std::fs::read_to_string(&path).expect("MINDTIDE_PHOTOS should be readable");
             let views: Vec<View> = serde_json::from_str(&text).expect("views should be valid");
-            // Every picture comes out the same, however fast the machine.
-            app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_micros(16_667)));
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(TICK));
             app.insert_resource(Photos { views, frame: 0 }).add_systems(
                 Update,
                 (
@@ -276,7 +312,8 @@ impl Plugin for AutotestPlugin {
             start: Vec3::ZERO,
             last: Vec3::ZERO,
             furthest: 0.0,
-        past: 0, aside: 0.0,
+            past: 0,
+            aside: 0.0,
             rescued: false,
             thing_was: None,
             failures: 0,
@@ -286,6 +323,7 @@ impl Plugin for AutotestPlugin {
  passed: 0,
             lingered: 0.0,
             heard: String::new(),
+            waited: 0,
         })
         .add_systems(
             PreUpdate,
@@ -334,6 +372,9 @@ fn drive(
     }
 
     let Some(mut leg) = run.legs.get(run.index).cloned() else {
+        if unbuilt(&mut run.waited) {
+            return;
+        }
         println!("{} legs, {} failed", run.legs.len(), run.failures);
         exit.write(if run.failures == 0 { AppExit::Success } else { AppExit::error() });
         return;
