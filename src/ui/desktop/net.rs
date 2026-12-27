@@ -3,7 +3,8 @@
 //! costs one line of words.
 //!
 //! The address comes from the launcher in `MINDTIDE_SERVER`. The passcode is the player's own:
-//! `~/.config/mindtide/passcode`, for nobody else to read. It is in no log and no other file.
+//! `~/.config/mindtide/player-key`, for nobody else to read. It is in no log and no other file.
+//! Never `passcode` beside it: on the server's own computer that is the server's.
 
 use bevy::prelude::*;
 use serde_json::Value;
@@ -15,6 +16,8 @@ use std::time::Duration;
 
 use super::keep::folder;
 use super::unattended;
+
+const KEY_FILE: &str = "player-key";
 
 /// What came back.
 #[derive(Message, Debug, Clone)]
@@ -52,7 +55,7 @@ impl Net {
 
     pub fn set_key(&mut self, key: String) {
         if let Some(folder) = folder()
-            && let Err(err) = write_secret(&folder.join("passcode"), &key)
+            && let Err(err) = write_secret(&folder.join(KEY_FILE), &key)
         {
             warn!("the passcode could not be kept for next time: {err}");
         }
@@ -191,7 +194,7 @@ pub struct NetPlugin;
 impl Plugin for NetPlugin {
     fn build(&self, app: &mut App) {
         let (send, back) = channel();
-        let key = folder().filter(|_| !unattended()).and_then(|f| std::fs::read_to_string(f.join("passcode")).ok());
+        let key = folder().filter(|_| !unattended()).and_then(|f| std::fs::read_to_string(f.join(KEY_FILE)).ok());
         let key = key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty() && k.chars().all(|c| c.is_ascii_graphic()));
         let server = address(&std::env::var("MINDTIDE_SERVER").unwrap_or_default());
         app.insert_resource(Net { server, key, send, back: Mutex::new(back) }).add_message::<Heard>().add_systems(PreUpdate, hear);

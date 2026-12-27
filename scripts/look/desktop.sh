@@ -44,6 +44,6 @@ kill $SERVED; key Escape p; shot 20-no-compass
 key t; say "note while nobody is home"; key Return; shot 21-server-away 5
 key Escape F11; shot 22-full 1.5
 key n F10; sleep 3; if kill -0 $GAME_IS 2>/dev/null; then echo "FAIL  F10 did not end it"; else wait $GAME_IS; echo "F10 ended it, with $?"; fi
-ls -l "$OUT/config/mindtide"; grep -c open-sesame "$OUT/config/mindtide/passcode"; grep -rl open-sesame "$OUT" | grep -v "own/passcode"
+ls -l "$OUT/config/mindtide"; grep -c open-sesame "$OUT/config/mindtide/player-key"; grep -rl open-sesame "$OUT" | grep -v "own/passcode\|player-key"
 cat "$OUT/config/mindtide/settings.json"; ls "$OUT/own/notes" "$OUT/own/talk"
 grep -vE "^\s*$" "$OUT/game.log" | sort | uniq -c | sort -rn | head -20
