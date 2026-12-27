@@ -29,6 +29,7 @@ struct Surface {
 // --- Trunks of the far woods. Change a number, reload the page: this file is not compiled in.
 const FAR_BARK_PLATES: f32 = 0.75;  // how strongly plates of bark stand out
 const FAR_BARK_SHADE: f32 = 0.58;   // light in the deepest dapples of the crown; 1 is none
+const FAR_NEEDLES: f32 = 0.75;      // how strongly tufts stand out in their crowns
 const FAR_BARK_GREY: vec3<f32> = vec3<f32>(1.10, 1.28, 1.42);  // what turns the brown grey in places
 
 // Directions to a side of a lamp's square: blender/lib/reach.py folds them so.
@@ -983,6 +984,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     let mossy = mix(vec3<f32>(1.0), FAR_BARK_GREY, smoothstep(0.0, 0.4, noise2(q * 0.23 + 9.0)));
                     let c = pbr.material.base_color.rgb * mossy * (1.0 + plate * FAR_BARK_PLATES) * mix(FAR_BARK_SHADE, 1.08, dapple);
                     pbr.material.base_color = vec4<f32>(c, 1.0);
+                } else if in.color.a < 0.002 {
+                    // Their needles, which no wind moves: tufts and gaps, finer ones only while they can be seen.
+                    let away = distance(p, view.world_position.xyz);
+                    let q = vec2<f32>(p.x * 1.9 + p.y * 1.1, p.z * 1.9 - p.y * 1.3);
+                    var tuft = noise2(q);
+                    if away < 110.0 { tuft += noise2(q * 3.3 + 5.0) * 0.8 * (1.0 - smoothstep(60.0, 110.0, away)); }
+                    pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * clamp(1.0 + tuft * FAR_NEEDLES, 0.35, 1.6), 1.0);
                 }
             }
         } else if surface.kind.x == 3.0 {

@@ -17,7 +17,7 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use super::air::Air;
 use super::lights::SHADOW_ONLY;
-use super::needles::{As, solid};
+use super::needles::solid;
 use super::slates;
 use crate::area::CurrentArea;
 
@@ -295,7 +295,7 @@ fn paint_scene(
             }
             if kind == Kind::Leaf {
                 base.cull_mode = None;
-                if name.is_some_and(|n| n.0 == "Leaf_Pine" || n.0 == "Leaf_Far") {
+                if name.is_some_and(|n| n.0 == "Leaf_Pine") {
                     // Only needles are drawn; the shader throws away what is between them.
                     // Nothing goes by alpha, which says how much a leaf moves: hence 0.
                     base.alpha_mode = AlphaMode::Mask(0.0);
@@ -339,10 +339,9 @@ fn paint_scene(
             // Further off than any shadow is drawn; or glass, which has none.
             commands.entity(part).insert(NotShadowCaster);
         }
-        if name.is_some_and(|n| n.0 == "Leaf_Pine" || n.0 == "Leaf_Far") {
-            let woods = name.is_some_and(|n| n.0 == "Leaf_Far");
+        if name.is_some_and(|n| n.0 == "Leaf_Pine") {
             let needles = &area.recipes.needles;
-            let Some(made) = meshes.get(&mesh.0).and_then(|m| solid(m, if woods { As::Clumps(area.spawn.pos.into()) } else { As::Strokes }, needles)) else {
+            let Some(made) = meshes.get(&mesh.0).and_then(|m| solid(m, needles)) else {
                 warn!("needles without cards to make them from");
                 continue;
             };
@@ -355,10 +354,6 @@ fn paint_scene(
                 painted.add(paint)
             });
             let paint = MeshMaterial3d(paint.clone());
-            if woods {
-                commands.entity(part).insert((solid, paint));
-                continue;
-            }
             let range = |from, to| VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(from, to) };
             commands.entity(part).insert((NotShadowCaster, range(0.0, needles.needles_to)));
             commands.spawn((ChildOf(part), solid.clone(), paint.clone(), NotShadowCaster, range(needles.needles_to, 10_000.0)));
