@@ -13,7 +13,7 @@ use super::here::{Here, Seen, clock_face};
 use super::hud::Tell;
 use super::keep::Kept;
 use super::look::{Act, BORDER, GOLD, MUTED, PANEL, PEARL, link, write_plain, words};
-use super::menu::{Menu, Page, Pane};
+use super::menu::{Menu, Page, Pane, title};
 use super::net::{Heard, Net};
 use super::terminal::{Terminals, Which};
 use super::typing::{Typed, line, set_words, take_keys};
@@ -286,7 +286,7 @@ fn note_box(
         *was = open;
         frame.set_if_neq(if open { Visibility::Inherited } else { Visibility::Hidden });
         if open {
-            let near = here.near().map_or_else(|| here.area.clone(), |near| format!("near {near}"));
+            let near = here.near().map_or_else(|| title(&here.area), |near| format!("near {near}"));
             place.0 = format!("{near}  {:.1} {:.1} {:.1}  {}", here.pos[0], here.pos[1], here.pos[2], clock_face(kept.hour));
             says.0 = SAYS.into();
             book.from = Some((here.clone(), kept.hour));
@@ -535,7 +535,7 @@ fn page(mut commands: Commands, menu: Res<Menu>, panel: Res<Panel>, here: Res<He
                     Node { border: UiRect::left(px(2)), padding: UiRect::new(px(14), px(0), px(2), px(2)), margin: UiRect::bottom(px(12)), flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..default() },
                 ))
                 .id();
-            let place = note.near.as_deref().filter(|n| !n.is_empty()).map_or_else(|| note.area.clone(), |near| format!("near {near}"));
+            let place = note.near.as_deref().filter(|n| !n.is_empty()).map_or_else(|| title(&note.area), |near| format!("near {near}"));
             let head = format!("{} {}  {}  {place}  {}", if note.done { "[x]" } else { "[ ]" }, note.id, day(&note.left_iso, ahead()), clock_face(note.hour));
             commands.spawn((ChildOf(row), words(head, 13.0, MUTED)));
             commands.spawn((ChildOf(row), words(note.text.clone(), 14.0, if note.done { MUTED } else { PEARL }), wrap));

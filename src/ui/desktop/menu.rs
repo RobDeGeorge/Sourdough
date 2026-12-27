@@ -120,6 +120,11 @@ pub fn areas() -> BTreeMap<String, String> {
     serde_json::from_str(include_str!("../../../assets/areas/index.json")).unwrap_or_default()
 }
 
+/// What an area is called.
+pub fn title(area: &str) -> String {
+    areas().remove(area).unwrap_or_else(|| area.into())
+}
+
 fn items(page: Page) -> Vec<Item> {
     match page {
         Page::Main => {

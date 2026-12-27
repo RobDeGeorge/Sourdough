@@ -12,7 +12,8 @@ cat > "$OUT/own/notes/1.json" <<'N'
 N
 PORT=$PORT MINDTIDE_DIR=$PWD MINDTIDE_NOTES=$OUT/own/notes MINDTIDE_TALK=$OUT/own/talk MINDTIDE_PREVIEW=$OUT/own/preview \
   MINDTIDE_PASSCODE=$OUT/own/passcode python3 "$SERVER" >"$OUT/server.log" 2>&1 & SERVED=$!
-play() { XDG_CONFIG_HOME=$OUT/config MINDTIDE_SERVER=http://127.0.0.1:$PORT XDG_STATE_HOME=$OUT/state BEVY_ASSET_ROOT=${ASSETS_AT:-$PWD} RUST_LOG=${RUST_LOG:-warn} "${GAME:-target/debug/mindtide}" $GAME_ARGS >>"$OUT/game.log" 2>&1 & GAME_IS=$!; }
+# Its own cache for the card's programs too, so that the first start is truly a first.
+play() { MESA_SHADER_CACHE_DIR=$OUT/cache __GL_SHADER_DISK_CACHE_PATH=$OUT/cache XDG_CACHE_HOME=$OUT/cache XDG_CONFIG_HOME=$OUT/config MINDTIDE_SERVER=http://127.0.0.1:$PORT XDG_STATE_HOME=$OUT/state BEVY_ASSET_ROOT=${ASSETS_AT:-$PWD} RUST_LOG=${RUST_LOG:-warn} "${GAME:-target/debug/mindtide}" $GAME_ARGS >>"$OUT/game.log" 2>&1 & GAME_IS=$!; }
 trap 'kill $GAME_IS $SERVED 2>/dev/null' EXIT
 shot() { sleep "${2:-0.6}"; import -window root "$OUT/$1.png"; }
 key() { for k in "$@"; do xdotool key --clearmodifiers "$k"; sleep 0.25; done; }
@@ -20,35 +21,41 @@ say() { xdotool type --delay 40 -- "$1"; sleep 0.3; }
 window() { for _ in $(seq 60); do W=$(xdotool search --name '^Mindtide$' 2>/dev/null | head -1); [ -n "$W" ] && break; sleep 0.5; done; xdotool windowfocus "$W"; }
 began=$(date +%s%N); since() { echo "$(( ($(date +%s%N) - began) / 1000000 )) ms: $1"; }
 colours() { import -window root "$OUT/now.png"; magick "$OUT/now.png" -unique-colors txt:- | wc -l; }
+world() { for _ in $(seq 400); do [ "$(colours)" -gt 5000 ] && break; sleep 0.1; done; sleep 0.5; }
 play; window; since "a window"
 for _ in $(seq 100); do [ "$(colours)" -gt 3 ] && break; sleep 0.05; done; since "something in it"; shot 00-loading 0.1
 for _ in $(seq 180); do [ "$(colours)" -gt 5000 ] && break; sleep 0.5; done; since "the world"
 shot 01-playing 3
+if [ "${1:-}" = starts ]; then
+  for n in 2 3; do key F10; wait $GAME_IS; began=$(date +%s%N); play; window
+    for _ in $(seq 400); do [ "$(colours)" -gt 5000 ] && break; sleep 0.1; done; since "the world, start $n"; done
+  key F10; exit
+fi
 if [ "${1:-}" = size ]; then
   key Escape; shot 50-menu; key 3; shot 51-keys; xdotool keydown Down; sleep 1; xdotool keyup Down; shot 52-keys-below; key Escape
   key t; say "help"; key Return; shot 53-console; key Escape n; shot 54-note; key Escape F10; exit
 fi
 if [ "${1:-}" = more ]; then
-  key t; say "tp 10.4 10.9 63"; key Return Escape; shot 30-porch 1.5
+  key t; say "tp porch"; key Return Escape; shot 30-porch 1.5
   key e; shot 31-talking 1; key e; shot 32-next; key Escape; shot 33-after
-  key t; say "tp hearth"; key Return Escape; shot 33a-hearth 1.5; key e; shot 33b-hearth; key Escape Escape Escape
-  turned() { key t; say "pos"; key Return; sleep 0.3; import -window root "$OUT/33-sens-$1.png"; key Escape; }
-  turned 1; xdotool mousemove_relative 20 0; sleep 0.2; xdotool mousemove_relative 100 0; sleep 0.5; turned 2
-  key t; say "sens 2"; key Return Escape; xdotool mousemove_relative 20 0; sleep 0.2; xdotool mousemove_relative 100 0; sleep 0.5; turned 3
-  key t; say "note seen from the porch"; key Return; sleep 3; say "tp dock"; key Return Escape; sleep 1
+  turned() { key t; say "pos"; key Return; sleep 0.3; import -window root "$OUT/33-sens-$1.png"; key Escape; sleep 0.3; }
+  push() { xdotool mousemove_relative 3 0; sleep 0.2; for _ in $(seq 40); do xdotool mousemove_relative 3 0; sleep 0.02; done; sleep 0.4; }
+  turned 1; push; turned 2; key t; say "sens 2"; key Return Escape; sleep 0.3; push; turned 3
+  key t; say "note seen from the porch"; key Return; sleep 3; key Escape
+  key t; say "tp hearth"; key Return Escape; shot 33a-hearth 1.5; key t; say "tp dock"; key Return Escape; sleep 1
   key b 5; sleep 1.5; xdotool mousemove 411 268; sleep 0.3; shot 34-over-picture; xdotool click 1; shot 35-picture 2
   key Escape; shot 36-back-on-notes 1; xdotool mousemove 324 268; sleep 0.3; xdotool click 1; shot 37-went-there 1.5
   key c; shot 38-bookmark 1; tail -n 3 "$OUT/server.log"
   key Tab; xdotool keydown space; sleep 1; xdotool keyup space; shot 39-flying; key Tab
   xdotool windowfocus "$(xdotool search --maxdepth 0 '' | head -1)"; shot 40-focus-lost 1; xdotool windowfocus "$W"; key Escape
-  key t; say "travel workshop"; key Return; shot 41-travelling 0.4; sleep 12; key Escape; shot 42-workshop 1
+  key t; say "travel workshop"; key Return; shot 41-travelling 0.4; world; key Escape; shot 42-workshop 1
   key F10; wait $GAME_IS; echo "F10: $?"; kill $SERVED
   # A new version, from a server that knows nothing else.
   mkdir -p "$OUT/new/desktop"; echo '{"version": "8", "what": "An invented novelty"}' > "$OUT/new/desktop/version.json"
   python3 -m http.server -d "$OUT/new" "$PORT" >/dev/null 2>&1 & SERVED=$!
-  export MINDTIDE_VERSION=7; sleep 1; play; window; sleep 14; key t; say "tp porch"; key Return Escape; shot 43-offer 1
+  export MINDTIDE_VERSION=7; sleep 1; play; window; world; key t; say "tp porch"; key Return Escape; shot 43-offer 1
   key y; wait $GAME_IS; echo "Y: $? (75 is right)"; cat "$OUT/config/mindtide/back.json"; echo
-  MINDTIDE_VERSION=8; play; window; sleep 14; shot 44-same-spot; ls "$OUT/config/mindtide"
+  MINDTIDE_VERSION=8; play; window; world; shot 44-same-spot; ls "$OUT/config/mindtide"
   key F10; wait $GAME_IS; echo "F10: $?"; exit
 fi
 key Escape; shot 02-menu

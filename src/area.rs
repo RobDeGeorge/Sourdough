@@ -14,7 +14,7 @@ use std::marker::PhantomData;
 
 use crate::messages::{ToGame, ToUi};
 use crate::recipes::{RecipeFile, RecipeHandles, Recipes};
-use crate::state::AppState;
+use crate::state::{AppState, NotYet};
 use crate::switches::Switches;
 use crate::world::tune::{Tune, Tuned};
 
@@ -441,7 +441,7 @@ impl Plugin for AreaPlugin {
             .add_systems(
                 Update,
                 (
-                    begin_area.run_if(in_state(AppState::Loading)),
+                    begin_area.run_if(in_state(AppState::Loading).and_then(|wait: Res<NotYet>| !wait.0)),
                     report_failure.run_if(not(in_state(AppState::Playing))),
                     travel,
                 ),

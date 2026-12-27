@@ -13,19 +13,22 @@ use super::{Panel, unattended};
 use crate::area::{AreaHandles, Lore};
 use crate::messages::ToUi;
 use crate::player::{CameraSystems, PlayerCamera};
+use crate::state::NotYet;
 
 /// Pictures in a row with nothing left to wait for: the card is told of a view some pictures late.
 const QUIET: u32 = 12;
 /// Rather a thing that comes late than a loader for ever.
 const LONGEST: f32 = 40.0;
 
-/// How many programs are still being made.
+/// How many programs are still being made, and how many there are in all.
 #[derive(Resource, Clone, Default)]
-struct Waiting(Arc<AtomicUsize>);
+struct Waiting(Arc<AtomicUsize>, Arc<AtomicUsize>);
 
 /// The views still to be had, and since when we wait.
 #[derive(Resource, Default)]
-struct Curtain {
+pub struct Curtain {
+    /// What the loader says we are at.
+    pub doing: String,
     views: Vec<Transform>,
     down: bool,
     since: f32,
@@ -42,6 +45,8 @@ impl Plugin for CurtainPlugin {
         }
         let waiting = Waiting::default();
         app.insert_resource(waiting.clone())
+            .insert_resource(NotYet(true))
+            .add_systems(Update, loader_first.run_if(|wait: Res<NotYet>| wait.0))
             .add_systems(Update, look_about.after(CameraSystems).after(super::hear_game));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.insert_resource(waiting).add_systems(Render, count.in_set(RenderSystems::Cleanup));
@@ -49,8 +54,19 @@ impl Plugin for CurtainPlugin {
     }
 }
 
+/// Lets the world be built once the loader can be seen, which needs programs of its own.
+fn loader_first(waiting: Res<Waiting>, time: Res<Time<Real>>, mut wait: ResMut<NotYet>, mut quiet: Local<u32>) {
+    let ready = waiting.1.load(Relaxed) > 0 && waiting.0.load(Relaxed) == 0;
+    *quiet = if ready { *quiet + 1 } else { 0 };
+    if *quiet > 4 || time.elapsed_secs() > 3.0 {
+        wait.0 = false;
+        info!("start: the loader shows after {:.1} s", time.elapsed_secs());
+    }
+}
+
 fn count(cache: Res<PipelineCache>, waiting: Res<Waiting>) {
     waiting.0.store(cache.waiting_pipelines().count(), Relaxed);
+    waiting.1.store(cache.pipelines().count(), Relaxed);
 }
 
 /// From each place its own view, and the three to the sides and behind.
@@ -78,7 +94,8 @@ fn look_about(
         if matches!(event, ToUi::Ready { .. }) {
             let places = handles.as_ref().and_then(|h| lore.get(&h.lore)).map(|l| &l.places);
             let spots = places.into_iter().flat_map(|p| p.values()).map(|s| (s.pos, s.target));
-            *curtain = Curtain { views: views(spots), down: true, since: now, quiet: 0 };
+            *curtain = Curtain { doing: String::new(), views: views(spots), down: true, since: now, quiet: 0 };
+            info!("start: the world stands after {now:.1} s");
         }
     }
     if !curtain.down {
@@ -87,15 +104,25 @@ fn look_about(
     let Ok(mut camera) = camera.single_mut() else { return };
     if let Some(view) = curtain.views.pop() {
         *camera = view;
+        curtain.doing = format!("Looking round: {} views to go", curtain.views.len() + 1);
+        if curtain.views.len() % 4 == 0 {
+            info!("start: {now:.1} s, {} views to go, {} of {} programs to go", curtain.views.len(), waiting.0.load(Relaxed), waiting.1.load(Relaxed));
+        }
+        if curtain.views.is_empty() {
+            info!("start: looked round after {now:.1} s, {} of {} programs to go", waiting.0.load(Relaxed), waiting.1.load(Relaxed));
+        }
         return;
     }
     // From here on it is where the player stands.
     curtain.quiet = if waiting.0.load(Relaxed) == 0 { curtain.quiet + 1 } else { 0 };
+    let left = waiting.0.load(Relaxed);
+    curtain.doing = if left > 0 { format!("Getting the graphics card ready: {left} to go") } else { "Opening the door".into() };
     let late = now - curtain.since > LONGEST;
     if curtain.quiet >= QUIET || late {
         if late {
             warn!("{} drawing programs are still not ready", waiting.0.load(Relaxed));
         }
+        info!("start: all can be drawn after {now:.1} s, {} programs", waiting.1.load(Relaxed));
         curtain.down = false;
         if matches!(*panel, Panel::Arriving) {
             *panel = Panel::None;

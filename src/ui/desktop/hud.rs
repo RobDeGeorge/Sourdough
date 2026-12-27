@@ -6,6 +6,7 @@ use bevy::text::LetterSpacing;
 use std::time::Duration;
 
 use super::Panel;
+use super::curtain::Curtain;
 use super::keep::Kept;
 use super::look::{BORDER, GOLD, MUTED, PANEL, PEARL, bold, font, low_row, shadow, words, write};
 use crate::area::{AreaHandles, Lore};
@@ -246,8 +247,9 @@ fn stopgap(mut commands: Commands, world: Query<(), With<Camera3d>>, own: Query<
     }
 }
 
-fn loader(panel: Res<Panel>, mut screen: Single<&mut Visibility, With<Loader>>, mut text: Single<&mut Text, With<LoaderWords>>) {
+fn loader(panel: Res<Panel>, curtain: Res<Curtain>, mut screen: Single<&mut Visibility, With<Loader>>, mut text: Single<&mut Text, With<LoaderWords>>) {
     let said = match &*panel {
+        Panel::Arriving if !curtain.doing.is_empty() => &curtain.doing,
         Panel::Arriving => "Building the world",
         Panel::Failed(why) => why,
         _ => "",
