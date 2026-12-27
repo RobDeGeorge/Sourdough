@@ -869,7 +869,7 @@ whole_build() { # folder; leaves it in target/elsewhere
   [ -f "$d/what.txt" ] && [ -f "$d/sums.txt" ] && [ -f "$d/mindtide" ] || { echo "$d is no folder made by scripts/elsewhere.sh --release, or has not arrived yet"; return 1; }
   rm -rf "$mine"; mkdir -p "$mine"; cp "$d"/{mindtide,what.txt,sums.txt} "$mine/" || return 1 # first here, then looked at: Dropbox may still write there
   ( cd "$mine" && [ "$(awk '{print $2}' sums.txt | sort | tr '\n' ' ')" = "mindtide what.txt " ] && sha256sum --quiet -c sums.txt ) || { echo "$d is not whole, or has not arrived yet"; return 1; }
-  room=$(mktemp -d "$TMPDIR/elsewhere-XXXXXX"); git archive HEAD src Cargo.toml Cargo.lock | tar -x -C "$room"
+  room=$(mktemp -d "$TMPDIR/elsewhere-XXXXXX"); git archive HEAD src vendor Cargo.toml Cargo.lock | tar -x -C "$room"
   program=$("$TOOLS/scripts/elsewhere.sh" --number "$room" program); rm -rf "$room"
   grep -qx "program $program" "$mine/what.txt" || { echo "built from other sources than $(git rev-parse --short HEAD):"; cat "$mine/what.txt"; return 1; }
   grep -qx "features none, release" "$mine/what.txt" && grep -qxF "$(rustc --version)" "$mine/what.txt" || { echo "built in another way than here:"; cat "$mine/what.txt"; return 1; }
@@ -965,12 +965,14 @@ t_check-here() {
     parts+=" desktop tour"
     [ -f "$QUICK/$key" ] || parts="test $parts"
   else parts="test walk desktop tour"; fi
+  local tested="" MT_PROGRAM=""
+  case " $parts " in *" test "*|*" walk "*) from_zion ;; esac
   for p in $parts; do
     # `batch` goes on after a part that failed and passed when repeated.
     if [ -n "$after" ]; then [ "$p" != "$after" ] || after=""; continue; fi
     part "$p"
     # In brackets, so that each takes its servers down with it.
-    case "$p" in start) ( t_tour start ) ;; tour) ( t_tour ) ;; walk) walks_once "$key" ;; *) "t_$p" ;; esac
+    case "$p" in start) ( t_tour start ) ;; tour) ( t_tour ) ;; walk) walks_once "$key" ;; test) test_once ;; *) "t_$p" ;; esac
   done
   part ""
   [ -z "$(git status --porcelain)" ] || { echo "FAIL  the check itself changed files:"; git status --short; exit 1; }
@@ -1015,7 +1017,8 @@ from_elsewhere() { # its folder
   [ -f "$d/what.txt" ] && [ -f "$d/sums.txt" ] && [ -f "$d/mindtide" ] || { echo "$d is no folder made by scripts/elsewhere.sh, or has not arrived yet"; return 1; }
   rm -rf "$mine"; mkdir -p "$mine"; cp "$d"/{mindtide,tests.log,what.txt,sums.txt} "$mine/" || return 1 # first here, then looked at: Dropbox may still write there
   ( cd "$mine" && [ "$(awk '{print $2}' sums.txt | sort | tr '\n' ' ')" = "mindtide tests.log what.txt " ] && sha256sum --quiet -c sums.txt ) || { echo "$d is not whole, or has not arrived yet"; return 1; }
-  room=$(mktemp -d "$TMPDIR/elsewhere-XXXXXX"); git archive HEAD src assets web tests Cargo.toml Cargo.lock | tar -x -C "$room"
+  room=$(mktemp -d "$TMPDIR/elsewhere-XXXXXX"); git archive HEAD src vendor assets web tests Cargo.toml Cargo.lock | tar -x -C "$room"
+  GIT_DIR=$(git rev-parse --absolute-git-dir) python3 "$TOOLS/scripts/made.py" put "$room" HEAD || { rm -rf "$room"; return 1; }
   program=$("$TOOLS/scripts/elsewhere.sh" --number "$room" program); all=$("$TOOLS/scripts/elsewhere.sh" --number "$room" all); rm -rf "$room"
   grep -qx "program $program" "$mine/what.txt" || { echo "built from other sources than $(git rev-parse --short HEAD):"; cat "$mine/what.txt"; return 1; }
   grep -qx "features autotest, debug" "$mine/what.txt" && grep -qxF "$(rustc --version)" "$mine/what.txt" || { echo "built in another way than here:"; cat "$mine/what.txt"; return 1; }
@@ -1023,6 +1026,20 @@ from_elsewhere() { # its folder
   if ldd "$mine/mindtide" 2>&1 | grep -E 'not found'; then echo "it cannot run here"; return 1; fi
   tested=$(sed -n "s/^tests \([1-9][0-9]*\) passed, of $all\$/\1/p" "$mine/what.txt")
 }
+# For a check: the unit tests and the walking program from zion, so that kora need not build them. Sets `tested` and
+# MT_PROGRAM. Whatever goes wrong there (off, BUSY, a failed test, other sources) says so, and kora does it itself.
+# The players' program is never taken from there.
+from_zion() {
+  local name; name=$(git rev-parse HEAD); name=${name:0:9}
+  tested="" MT_PROGRAM=""
+  [ -z "${MT_NO_ZION:-}" ] || return 0
+  mkdir -p target/zion; find target/zion -mindepth 1 -maxdepth 1 ! -name "$name" -exec rm -rf {} +
+  if timeout -k 30 "${ZION_WAIT:-900}" "$TOOLS/scripts/zion" build >target/zion.log 2>&1 && from_elsewhere "$PWD/target/zion/$name"; then
+    MT_PROGRAM=$PWD/target/elsewhere/mindtide
+    echo "built on zion: the program that walks$([ -z "$tested" ] || echo ", and $tested unit tests passed there")"
+  else tested=""; echo "NOTE  nothing from zion this time, so kora builds: $(tail -1 target/zion.log)"; fi
+}
+test_once() { if [ -n "$tested" ]; then echo "unit tests: $tested passed on zion"; else t_test; fi; }
 t_quick() {
   local walks="" dist="" tested=""
   while [ $# -gt 0 ]; do case "$1" in walks) walks=1 ;; --dist) dist=${2:?scripts/mt quick [walks] --dist <folder>}; shift ;; *) echo "scripts/mt quick [walks] [--dist <folder>]"; exit 1 ;; esac; shift; done
@@ -1168,8 +1185,10 @@ try() {
   MT_HERE=$CHECKING MT_PART="" MT_FAILED="" quiet "$TOOLS/scripts/mt" part-here "$2"
 }
 t_part-here() {
+  local tested="" MT_PROGRAM=""
+  case "$1" in test|walk) from_zion ;; esac
   case "$1" in
-    test) t_test ;;
+    test) test_once ;;
     walk) t_walk $MT_ROUTES ;;
     desktop) t_desktop ;;
     start) t_desktop; ( t_tour start ) ;;

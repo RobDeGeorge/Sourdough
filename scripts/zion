@@ -41,6 +41,11 @@ def send(commit):
         subprocess.run(["tar", "-x", "-C", room], stdin=pack.stdout, check=True)
         if pack.wait():
             afar.stop("git archive failed")
+        # Land that is made by a recipe and too big for git goes along, if this commit names any.
+        made = subprocess.run([sys.executable, os.path.join(afar.SCRIPTS, "made.py"), "put", room, commit], env={**os.environ, "GIT_DIR": git("rev-parse", "--absolute-git-dir")})
+        if made.returncode:
+            afar.stop("the made land of this commit cannot be sent")
+        shutil.rmtree(os.path.join(room, "target"), ignore_errors=True)
         afar.ssh("zion", "mkdir -p src out")
         made = subprocess.run(["rsync", "-rlpc", "--delete", "-e", " ".join(afar.SSH), room + "/", "zion:src/"], text=True, capture_output=True)
         if made.returncode:
