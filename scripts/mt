@@ -901,10 +901,12 @@ walks_once() {
 # if they are written down. Whatever is missing or cannot be read makes it another game, and all is measured.
 same_game() {
   local was f a b; was=$RESULTS/$(vouched main)
+  [ "$was" != "${to:-}" ] || return 1 # its own results: nothing to copy from
   [ "$(git -C "$LIVE" rev-parse HEAD)" = "$(git rev-parse main)" ] && tidy_here || return 1
   a=$(git rev-parse -q --verify HEAD:assets) && b=$(git rev-parse -q --verify main:assets) && [ -n "$a" ] && [ "$a" = "$b" ] || return 1
   for f in mindtide_bg.wasm mindtide.js desktop/mindtide; do cmp -s "dist/$f" "$LIVE/dist/$f" || return 1; done
   for f in passed kind speed.txt sheet.jpg pictures/path.png desktop.jpg desktop.log desktop/path.png; do [ -s "$was/$f" ] || return 1; done
+  same_as=$was # for `t_check-here`: `back` may make another game live at any moment
 }
 # All that a browser is given, and nothing more or less.
 same_page() {
@@ -913,8 +915,12 @@ same_page() {
 }
 
 t_check-here() {
-  local key same="" f; key=$(vouched)
+  local key same="" same_as="" f; key=$(vouched)
   local to="$RESULTS/$key" kind=full
+  if [ "${1:-}" != full ] && [ "$key" = "$(vouched main)" ] && [ -f "$to/passed" ]; then
+    echo "the game is as it is live, and live's results stand ($(cat "$to/kind") check of $(cat "$to/passed")): nothing to check"
+    echo "ALL CHECKS PASSED"; return
+  fi
   # Live's own build is what `back` would need: it stays until there is a new one.
   [ "$key" = "$(vouched main)" ] || rm -rf "$to"
   rm -rf "$SHOTS" target/desktoptest
@@ -955,7 +961,7 @@ t_check-here() {
   [ -z "${MT_MEMBERS:-}" ] || echo "$MT_MEMBERS" >"$to/members"
   echo "$MT_COMMIT" >"$to/commit"; echo "$MT_FROM" >"$to/from"; echo "$kind" >"$to/kind"
   if [ -n "$same" ]; then
-    local from; from=$RESULTS/$(vouched main)
+    local from=$same_as
     cp -a --reflink=auto "$from"/{desktop.jpg,desktop.log,desktop} "$to/"
     for f in late.txt frames.json arrived.txt; do [ ! -f "$from/$f" ] || cp -a "$from/$f" "$to/"; done
     if [ "$kind" != page ]; then
@@ -986,6 +992,9 @@ t_check-here() {
   fi
   if [ "$kind" != page ] && [ -z "$same" ]; then rm -rf "$last"; mkdir -p "$last"; cp "$to"/pictures/*.png "$last/"; fi
   [ -z "${MT_REPEATED:-}" ] || echo "NOTE  failed once and passed when repeated: $MT_REPEATED" | tee "$to/repeated"
+  if [ -n "$same" ] && [ "$same_as" != "$RESULTS/$(vouched main)" ]; then
+    rm -rf "$to"; echo "FAIL  another game went live meanwhile, and this took its results from the one before. Nothing is wrong with the work: check again"; exit 1
+  fi
   date '+%F %T' >"$to/passed"
   # Eight are kept; each holds a whole browser build. So are the last four that were live, for `back`.
   local keep; keep=$(were_live | awk '!seen[$2]++ {print $2}' | head -4)
