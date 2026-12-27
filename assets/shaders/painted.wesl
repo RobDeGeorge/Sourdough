@@ -8,6 +8,7 @@ import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
 import super::air::{air, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, room_of, in_tower, unsteady, hash2, noise2, fbm2, walls2};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
+import super::bed::bed_of;
 
 struct Surface {
     kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark, 10 burning wood, 11 coals, 12 driftwood, 13 low plants, 14 a slate roof, 15 a pane of the house, 16 weed in the sea, 17 shells and wrack. y: sway in metres. z: water level. w: 1 for the glass of lamps lit at dusk
@@ -975,6 +976,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             if surface.kind.x == 1.0 { joins = Joins(true, vec4<f32>(in.uv, in.uv_b)); }
             let g = ground_at(amounts, p, up, mix(up.y, pbr.N.y, 0.8), joins);
             pbr.material.base_color = vec4<f32>(frosted(g.color, p, up, amounts.g * 0.30 * (1.0 - g.wet)), 1.0);
+            // Whoever dives in a pond sees its bed as it shows from above, not the bare rock.
+            let eye = view.world_position.xyz;
+            if surface.kind.x == 1.0 && view.mip_bias > 0.0 && eye.y > surface.kind.z + air.sky[0].w + 1.5 && p.y < eye.y + view.mip_bias * 10000.0 {
+                let bed = bed_of(p.xz + air.origin.xz, 1.0 - smoothstep(5.0, 24.0, distance(p, eye))) * 1.7;
+                pbr.material.base_color = vec4<f32>(mix(pbr.material.base_color.rgb, bed, smoothstep(0.0, 0.10, eye.y + view.mip_bias * 10000.0 - p.y)), 1.0);
+            }
             pbr.material.perceptual_roughness = g.rough;
             pbr.material.reflectance = vec3<f32>(0.15);
             wet_shine = g.wet * 0.75;
