@@ -1,0 +1,12 @@
+{
+  "_about": "Mallow, chickweed, toothed rosettes and last year's straw. How many to a square metre where each grows thickest, and what its colour is multiplied by. Change a number, reload the page. HerbRecipe in src/world/herbs.rs.",
+  "mallows": 7.0,
+  "chickweeds": 430.0,
+  "toothed": 5.0,
+  "straws": 190.0,
+  "stubs": 26.0,
+  "mallow_tint": [1.0, 1.0, 1.0],
+  "chickweed_tint": [1.0, 1.0, 1.0],
+  "toothed_tint": [1.0, 1.0, 1.0],
+  "straw_tint": [1.0, 1.0, 1.0]
+}

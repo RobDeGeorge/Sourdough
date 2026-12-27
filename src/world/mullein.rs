@@ -11,7 +11,10 @@ use std::f32::consts::TAU;
 
 use bevy::math::{Vec2, Vec3};
 
+use serde::{Deserialize, Serialize};
+
 use super::pseudo_rand;
+use crate::recipes::Recipe;
 
 pub const LEAF: f32 = 0.0;
 pub const STEM: f32 = 0.25;
@@ -19,8 +22,122 @@ pub const BUD: f32 = 0.5;
 pub const FLOWER: f32 = 0.75;
 pub const DEAD: f32 = 1.0;
 
-#[derive(Default)]
-pub struct Mullein {
+/// `assets/recipes/mullein.json`. Lengths in metres, colours linear, 0 to 1.
+/// Threes are for close by, some way off and far. Of two numbers together, the
+/// first is the least and the second how much more it can be, unless it says otherwise.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MulleinRecipe {
+    /// To a square metre where they stand thickest.
+    pub plants: f32,
+    /// 0 is mullein all over the meadow, 1 none: how much is left open between groups.
+    pub open: f32,
+    /// How wide groups and openings are.
+    pub groups: f32,
+    pub tall: [f32; 2],
+    /// To a metre of stem.
+    pub leaves: [f32; 2],
+    /// How long leaves are at the foot and at the top, for a plant a metre high.
+    pub leaf: [f32; 2],
+    /// Half the width of a leaf, as a share of its length.
+    pub leaf_wide: f32,
+    /// How far up the stem the flower spike begins, 0 to 1.
+    pub spike: [f32; 2],
+    /// To a metre of spike.
+    pub buds: f32,
+    pub flowers: [f32; 2],
+    /// Share of the lowest leaves that are withered.
+    pub withered: f32,
+    /// How far each of the three ways of drawing it is seen.
+    pub seen: [f32; 3],
+    pub shadow: bool,
+    /// How many times the usual the wind moves it.
+    pub wind: f32,
+    /// How bright each of the three ways of drawing it is.
+    pub bright: [f32; 3],
+    /// Colours between two, but for the rib and the old leaves.
+    pub leaf_dark: [f32; 3],
+    pub leaf_light: [f32; 3],
+    pub leaf_old: [f32; 3],
+    pub leaf_rib: [f32; 3],
+    pub stem_dark: [f32; 3],
+    pub stem_light: [f32; 3],
+    pub bud_dark: [f32; 3],
+    pub bud_light: [f32; 3],
+    pub flower_dark: [f32; 3],
+    pub flower_light: [f32; 3],
+    pub dead_dark: [f32; 3],
+    pub dead_light: [f32; 3],
+}
+
+impl Default for MulleinRecipe {
+    fn default() -> Self {
+        Self {
+            plants: 0.30,
+            open: 0.80,
+            groups: 6.5,
+            tall: [1.05, 1.05],
+            leaves: [19.0, 8.0],
+            leaf: [0.235, 0.040],
+            leaf_wide: 0.205,
+            spike: [0.60, 0.24],
+            buds: 330.0,
+            flowers: [16.0, 34.0],
+            withered: 0.30,
+            seen: [9.0, 24.0, 95.0],
+            shadow: true,
+            wind: 1.0,
+            bright: [1.0, 0.86, 0.68],
+            // Measured in the photograph: a tenth as much blue as green.
+            leaf_dark: [0.040, 0.078, 0.008],
+            leaf_light: [0.085, 0.135, 0.014],
+            leaf_old: [0.150, 0.130, 0.024],
+            leaf_rib: [0.105, 0.150, 0.024],
+            stem_dark: [0.130, 0.155, 0.040],
+            stem_light: [0.190, 0.225, 0.055],
+            bud_dark: [0.135, 0.158, 0.040],
+            bud_light: [0.520, 0.530, 0.250],
+            flower_dark: [0.62, 0.27, 0.012],
+            flower_light: [0.82, 0.58, 0.035],
+            dead_dark: [0.105, 0.076, 0.042],
+            dead_light: [0.195, 0.148, 0.084],
+        }
+    }
+}
+
+impl Recipe for MulleinRecipe {
+    const NAME: &'static str = "mullein";
+
+    fn bounds(&mut self) -> Vec<(&mut f32, f32, f32)> {
+        let mut all = vec![
+            (&mut self.plants, 0.0, 4.0),
+            (&mut self.open, 0.0, 1.0),
+            (&mut self.groups, 0.5, 60.0),
+            (&mut self.leaf_wide, 0.02, 0.6),
+            (&mut self.buds, 0.0, 800.0),
+            (&mut self.withered, 0.0, 1.0),
+            (&mut self.wind, 0.0, 4.0),
+        ];
+        let [low, more] = &mut self.tall;
+        all.extend([(low, 0.2, 2.5), (more, 0.0, 2.0)]);
+        let [from, more] = &mut self.spike;
+        all.extend([(from, 0.2, 0.9), (more, 0.0, 0.5)]);
+        all.extend(self.leaves.iter_mut().map(|v| (v, 0.0, 60.0)));
+        all.extend(self.leaf.iter_mut().map(|v| (v, 0.0, 0.6)));
+        all.extend(self.flowers.iter_mut().map(|v| (v, 0.0, 150.0)));
+        all.extend(self.seen.iter_mut().map(|v| (v, 0.0, 200.0)));
+        for c in [
+            &mut self.bright, &mut self.leaf_dark, &mut self.leaf_light, &mut self.leaf_old, &mut self.leaf_rib, &mut self.stem_dark,
+            &mut self.stem_light, &mut self.bud_dark, &mut self.bud_light, &mut self.flower_dark, &mut self.flower_light,
+            &mut self.dead_dark, &mut self.dead_light,
+        ] {
+            all.extend(c.iter_mut().map(|v| (v, 0.0, 1.0)));
+        }
+        all
+    }
+}
+
+pub struct Mullein<'a> {
+    recipe: &'a MulleinRecipe,
     /// 0 to be looked at closely, 1 for some way off, 2 for across the cove.
     simple: usize,
     pub positions: Vec<[f32; 3]>,
@@ -50,17 +167,17 @@ impl Stem {
     }
 }
 
-impl Mullein {
-    pub fn grown(seed: u32, simple: usize) -> Self {
+impl<'a> Mullein<'a> {
+    pub fn grown(seed: u32, simple: usize, recipe: &'a MulleinRecipe) -> Self {
         let r = |i: u32| pseudo_rand(seed.wrapping_mul(151).wrapping_add(i));
-        let mut plant = Self { simple, ..Default::default() };
+        let mut plant = Self { recipe, simple, positions: vec![], normals: vec![], colors: vec![], uvs: vec![], indices: vec![] };
         let many = match r(0) {
             x if x < 0.52 => 1,
             x if x < 0.72 => 2,
             x if x < 0.90 => 3,
             _ => 5,
         };
-        let tall = 1.05 + 1.05 * r(1).powf(0.8);
+        let tall = recipe.tall[0] + recipe.tall[1] * r(1).powf(0.8);
         let first = r(2) * TAU;
         for n in 0..many {
             let k = 10 + n * 8;
@@ -82,16 +199,17 @@ impl Mullein {
     fn stem(&mut self, stem: Stem, seed: u32) {
         let r = |i: u32| pseudo_rand(seed.wrapping_mul(101).wrapping_add(i));
         // Where leaves end and flowers begin; young ones are leaf almost to the top.
-        let club = 0.60 + 0.24 * r(0) * r(1);
+        let recipe = self.recipe;
+        let club = (recipe.spike[0] + recipe.spike[1] * r(0) * r(1)).min(0.95);
         self.pole(&stem, club, 0.010 + 0.007 * stem.high * 0.6);
-        let leaves = (stem.high * (19.0 + 8.0 * r(2))) as u32;
+        let leaves = (stem.high * (recipe.leaves[0] + recipe.leaves[1] * r(2))) as u32;
         let turn = r(3) * TAU;
         for i in 0..leaves {
             let k = 20 + i * 7;
             let up = i as f32 / leaves as f32;
             let t = (0.05 + (club + 0.03) * up.powf(1.15)).min(0.97);
-            let long = stem.high.min(1.7) * (0.235 * (1.0 - up).powf(0.8) + 0.040) * (0.8 + 0.4 * r(k));
-            let kind = if up < 0.16 && r(k + 1) < 0.30 { DEAD } else { LEAF };
+            let long = stem.high.min(1.7) * (recipe.leaf[0] * (1.0 - up).powf(0.8) + recipe.leaf[1]) * (0.8 + 0.4 * r(k));
+            let kind = if up < 0.16 && r(k + 1) < recipe.withered { DEAD } else { LEAF };
             // Low ones spread and hang, high ones stand close.
             let rise = if kind == DEAD { -0.7 - 0.5 * r(k + 2) } else { 0.62 + 0.62 * up + 0.55 * (r(k + 2) - 0.5) };
             let droop = (0.85 - 0.62 * up) * (0.25 + 1.2 * r(k + 3) * r(k + 3));
@@ -141,7 +259,7 @@ impl Mullein {
             }
             let up = across.cross(way) * -1.0;
             let up = if up.y < 0.0 { -up } else { up };
-            let wide = long * 0.205 * (0.34 + 1.35 * t).min(1.0) * (1.0 - ((t - 0.55).max(0.0) / 0.45).powf(2.2)) * if withered { 0.38 } else { 1.0 };
+            let wide = long * self.recipe.leaf_wide * (0.34 + 1.35 * t).min(1.0) * (1.0 - ((t - 0.55).max(0.0) / 0.45).powf(2.2)) * if withered { 0.38 } else { 1.0 };
             let side_way = (across + up * twist * t).normalize_or(across);
             let mut tone = tone;
             tone[3] += 0.02 * t * t;
@@ -192,7 +310,7 @@ impl Mullein {
             (stem.at(high) + Vec3::new(a.x, 0.0, a.y) * round(t), Vec3::new(a.x, 0.0, a.y), stem.sway(high))
         };
         if self.simple == 0 {
-            let buds = (long * 330.0) as u32;
+            let buds = (long * self.recipe.buds) as u32;
             for i in 0..buds {
                 let k = 2000 + i * 3;
                 let t = (i as f32 + 0.5) / buds as f32;
@@ -216,7 +334,7 @@ impl Mullein {
         }
         // They open from below, a few at a time, and some come late.
         let band = 0.35 + 0.45 * r(2);
-        let flowers = (long * (16.0 + 34.0 * r(3))) as u32;
+        let flowers = (long * (self.recipe.flowers[0] + self.recipe.flowers[1] * r(3))) as u32;
         for i in 0..flowers {
             let k = 6000 + i * 6;
             let t = (band + (r(k) + r(k + 1) - 1.0) * 0.55).clamp(0.02, 0.95);
@@ -244,30 +362,31 @@ impl Mullein {
     /// What colour each point is. `painted.wesl` takes that as it is for
     /// leaves, and sways them by the last number.
     pub fn painted(&self) -> Vec<[f32; 4]> {
+        let recipe = self.recipe;
         let mix = |a: [f32; 3], b: [f32; 3], t: f32| Vec3::from(a).lerp(Vec3::from(b), t.clamp(0.0, 1.0));
         self.colors
             .iter()
             .zip(&self.uvs)
             .map(|(&[open, own, kind, sways], &[across, along])| {
                 let c = if kind == FLOWER {
-                    mix([0.62, 0.27, 0.012], [0.82, 0.58, 0.035], across * (0.8 + 0.4 * own))
+                    mix(recipe.flower_dark, recipe.flower_light, across * (0.8 + 0.4 * own))
                 } else if kind == DEAD {
-                    mix([0.105, 0.076, 0.042], [0.195, 0.148, 0.084], own)
+                    mix(recipe.dead_dark, recipe.dead_light, own)
                 } else if kind == BUD {
                     // Pale woolly tips, and dark gaps between them.
-                    mix([0.135, 0.158, 0.040], [0.520, 0.530, 0.250], ((open - 0.45) * 1.6).max(0.0) * (0.55 + 0.6 * own))
+                    mix(recipe.bud_dark, recipe.bud_light, ((open - 0.45) * 1.6).max(0.0) * (0.55 + 0.6 * own))
                 } else if kind == STEM {
-                    mix([0.130, 0.155, 0.040], [0.190, 0.225, 0.055], open)
+                    mix(recipe.stem_dark, recipe.stem_light, open)
                 } else {
-                    // Measured in the photograph: a tenth as much blue as green. The rib is paler, old ones low down yellower.
-                    let leaf = mix([0.040, 0.078, 0.008], [0.085, 0.135, 0.014], own * 0.7 + along * 0.3);
-                    let leaf = leaf.lerp(Vec3::new(0.150, 0.130, 0.024), ((0.5 - open) * 2.0).clamp(0.0, 1.0) * own * 0.5);
-                    leaf.lerp(Vec3::new(0.105, 0.150, 0.024), (1.0 - across) * 0.30)
+                    // The rib is paler, old ones low down yellower.
+                    let leaf = mix(recipe.leaf_dark, recipe.leaf_light, own * 0.7 + along * 0.3);
+                    let leaf = leaf.lerp(Vec3::from(recipe.leaf_old), ((0.5 - open) * 2.0).clamp(0.0, 1.0) * own * 0.5);
+                    leaf.lerp(Vec3::from(recipe.leaf_rib), (1.0 - across) * 0.30)
                 };
                 // From far the shade between the leaves is lost, and has to be in the colour.
-                let c = c * [1.0, 0.86, 0.68][self.simple];
+                let c = c * recipe.bright[self.simple];
                 let shade = if kind == FLOWER { 1.0 } else { 0.42 + 0.58 * open.clamp(0.0, 1.0) };
-                (c * shade).extend(sways).to_array()
+                (c * shade).extend(sways * recipe.wind).to_array()
             })
             .collect()
     }
@@ -284,12 +403,52 @@ impl Mullein {
 mod tests {
     use super::*;
 
+    /// Every number of every point of forty of them, in one.
+    fn fingerprint(recipe: &MulleinRecipe) -> u64 {
+        let mut all = 0xcbf2_9ce4_8422_2325u64;
+        let mut take = |bits: u32| all = (all ^ bits as u64).wrapping_mul(0x0100_0000_01b3);
+        for seed in 0..40 {
+            for simple in 0..3 {
+                let plant = Mullein::grown(seed * 7919, simple, recipe);
+                plant.positions.iter().chain(&plant.normals).flatten().chain(plant.uvs.iter().flatten()).for_each(|v| take(v.to_bits()));
+                plant.painted().iter().flatten().for_each(|v| take(v.to_bits()));
+                plant.indices.iter().for_each(|i| take(*i));
+            }
+        }
+        all
+    }
+
+    /// The usual recipe is the mullein as it was when recipes came in. Changed how it
+    /// is built, on purpose? Then this is the new number.
+    #[test]
+    fn the_usual_recipe_is_the_usual_mullein() {
+        let mut recipe = MulleinRecipe::default();
+        assert_eq!(fingerprint(&recipe), 0x1be9_e3cf_7531_499f, "{:#x}", fingerprint(&recipe));
+        recipe.leaf_light[1] = 0.136;
+        assert_ne!(fingerprint(&recipe), 0x1be9_e3cf_7531_499f);
+    }
+
+    #[test]
+    fn the_recipe_in_the_file_can_be_grown() {
+        let mut extremes = [MulleinRecipe::default(), MulleinRecipe::default()];
+        extremes[0].bounds().into_iter().for_each(|(v, least, _)| *v = least);
+        extremes[1].bounds().into_iter().for_each(|(v, _, most)| *v = most);
+        for recipe in extremes.iter().chain([&crate::recipes::from_file::<MulleinRecipe>()]) {
+            for (seed, simple) in [(3, 0), (3, 1), (3, 2), (99, 0)] {
+                let plant = Mullein::grown(seed, simple, recipe);
+                assert!(plant.positions.iter().chain(&plant.normals).flatten().all(|v| v.is_finite()));
+                assert!(plant.painted().iter().all(|c| c[..3].iter().all(|v| (0.0..=1.0).contains(v)) && c[3].is_finite()));
+            }
+        }
+    }
+
     #[test]
     fn each_is_whole_and_no_two_are_alike() {
+        let recipe = MulleinRecipe::default();
         let mut heights = Vec::new();
         for seed in 0..60 {
             for simple in 0..3 {
-                let plant = Mullein::grown(seed * 7919, simple);
+                let plant = Mullein::grown(seed * 7919, simple, &recipe);
                 let points = plant.positions.len();
                 assert!(points < 65_536 && plant.indices.iter().all(|i| (*i as usize) < points));
                 assert!(plant.positions.iter().chain(&plant.normals).flatten().all(|v| v.is_finite()));
