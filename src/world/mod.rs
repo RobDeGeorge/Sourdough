@@ -3,6 +3,7 @@
 mod air;
 mod airspace;
 mod beam;
+mod banks;
 mod birds;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod blocks;
