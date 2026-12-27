@@ -303,7 +303,7 @@ blend() {
 # A gzipped twin beside every big file, for the web server to send instead.
 squeeze() {
   local f
-  find "$@" -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.glb' -o -name '*.json' -o -name '*.html' -o -path '*/desktop/mindtide' \) -size +2k -print0 |
+  find "$@" -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.glb' -o -name '*.json' -o -name '*.html' -o -name '*.land' -o -path '*/desktop/mindtide' \) -size +2k -print0 |
     while IFS= read -r -d '' f; do
       if [ ! -f "$f.gz" ] || [ "$f" -nt "$f.gz" ]; then
         gzip -9nc "$f" >"$f.gz.new" && mv "$f.gz.new" "$f.gz"
