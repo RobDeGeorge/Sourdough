@@ -290,11 +290,13 @@ def main():
     text = re.sub(r"\[\s+(-?[\d.e-]+),\s+(-?[\d.e-]+),\s+(-?[\d.e-]+)\s+\]", r"[\1, \2, \3]", json.dumps(out, indent=1))
     (folder / "layout.json").write_text(text + "\n")
 
-    index = {}
-    for f in sorted(AREAS.glob("*/area.json")):
-        if (f.parent / "scene.glb").is_file():
-            index[f.parent.name] = json.loads(f.read_text())["name"]
-    (AREAS / "index.json").write_text(json.dumps(index, indent=1) + "\n")
+    # What the menu offers. A world goes on that list by hand, when it is fit to be visited.
+    listed = AREAS / "index.json"
+    index = json.loads(listed.read_text()) if listed.is_file() else {}
+    index = {a: json.loads((AREAS / a / "area.json").read_text())["name"] for a in sorted(index)}
+    listed.write_text(json.dumps(index, indent=1) + "\n")
+    if area_id not in index:
+        print(f"note: the menu does not offer {area_id}; assets/areas/index.json is the list")
 
     size = (folder / "scene.glb").stat().st_size / 1e6
     print(f"exported {area_id}: {len(meshes)} objects, {size:.1f} MB, {len(out['lights'])} lights, "
