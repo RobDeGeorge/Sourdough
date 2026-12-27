@@ -97,9 +97,9 @@ impl Default for HawthornRecipe {
             shelves: [7.0, 0.55],
             ragged: 0.10,
             sprays: [3300.0, 760.0, 190.0],
-            spray: [0.072, 0.165, 0.330],
+            spray: [0.080, 0.165, 0.330],
             under: [2600.0, 430.0, 130.0],
-            under_wide: [0.090, 0.32, 0.52],
+            under_wide: [0.105, 0.32, 0.52],
             finest: [0.0085, 0.028, 0.060],
             strips: [0.029, 0.044, 0.070],
             bark_dark: [0.026, 0.023, 0.018],
@@ -110,7 +110,7 @@ impl Default for HawthornRecipe {
             leaf_sunny: [0.168, 0.190, 0.068],
             under_it: 8.0,
             leaf: 0.050,
-            tuft: 3.6,
+            tuft: 3.2,
             seen: [16.0, 42.0, 160.0],
             shadow: true,
             wind: 1.0,
@@ -191,8 +191,8 @@ struct Tree {
     from: Vec<usize>,
     thick: Vec<f32>,
     tall: f32,
-    /// Where leaves are: the place, which way is out, and how much the outside it is.
-    skin: Vec<(Vec3, Vec3, f32)>,
+    /// Where leaves are: the place, which way is out, how much the outside it is, and where the wood there came from.
+    skin: Vec<(Vec3, Vec3, f32, Vec3)>,
     middle: Vec3,
     half: Vec3,
 }
@@ -339,14 +339,15 @@ impl Tree {
         }
 
         // Leaves are where wood ends, and most where few neighbours stand further out.
-        let ends: Vec<Vec3> = (0..at.len()).filter(|i| steps[*i] <= 6).map(|i| at[i]).collect();
+        let (ends, before): (Vec<Vec3>, Vec<Vec3>) = (0..at.len()).filter(|i| steps[*i] <= 6).map(|i| (at[i], at[from[i]])).unzip();
         let [x, y, z] = [0, 1, 2].map(|k| span(ends.iter().map(|p| p[k]).collect()));
         let (low, high) = (Vec3::new(x.0, y.0, z.0), Vec3::new(x.1, y.1, z.1));
         let middle = (low + high) * 0.5 - Vec3::Y * (high.y - low.y) * 0.25;
         let half = (high - low) * 0.5 + 0.15;
         let skin = ends
             .iter()
-            .map(|p| {
+            .zip(&before)
+            .map(|(p, before)| {
                 let (mut sum, mut all) = (Vec3::ZERO, 0.0);
                 for q in &ends {
                     let w = (-p.distance_squared(*q) / (0.42 * 0.42)).exp();
@@ -354,7 +355,7 @@ impl Tree {
                     all += w;
                 }
                 let lean = *p - sum / all;
-                (*p, (lean + ((*p - middle) / half).normalize_or(Vec3::Y) * 0.05).normalize_or(Vec3::Y), lean.length() + 0.02)
+                (*p, (lean + ((*p - middle) / half).normalize_or(Vec3::Y) * 0.05).normalize_or(Vec3::Y), lean.length() + 0.02, *before)
             })
             .collect();
         Self { at, from, thick, tall, skin, middle, half }
@@ -366,7 +367,7 @@ impl Tree {
     }
 
     /// Some of the skin, more where it is further out.
-    fn some(&self, many: f32, power: f32, luck: &mut Luck) -> Vec<(Vec3, Vec3)> {
+    fn some(&self, many: f32, power: f32, luck: &mut Luck) -> Vec<(Vec3, Vec3, Vec3)> {
         let mut sum = 0.0;
         let up_to: Vec<f32> = self
             .skin
@@ -383,7 +384,7 @@ impl Tree {
             .map(|_| {
                 let x = luck.next() * sum;
                 let s = &self.skin[up_to.partition_point(|u| *u < x).min(up_to.len() - 1)];
-                (s.0, s.1)
+                (s.0, s.1, s.3)
             })
             .collect()
     }
@@ -396,18 +397,18 @@ impl Tree {
         let luck = &mut Luck(self.at.len() as u32 * 7919 + simple as u32 * 104_729);
         let [dark, mid, sunny] = [recipe.leaf_dark, recipe.leaf_mid, recipe.leaf_sunny].map(Vec3::from);
         let wide = recipe.under_wide[simple];
-        for (at, out) in self.some(recipe.under[simple], 0.6, luck) {
+        for (at, out, _) in self.some(recipe.under[simple], 0.6, luck) {
             let out = (out + luck.astray() * 0.25).normalize_or(Vec3::Y);
             let x = out.cross(luck.astray()).normalize_or(out.any_orthonormal_vector());
             let y = out.cross(x);
             let root = at - out * (0.05 + 0.28 * wide) + (x * luck.stray() + y * luck.stray()) * 0.10;
             // Close by one looks in among them, and light does get there.
-            let lit = (self.light(root, out) * if simple == 0 { 0.95 } else { 0.42 } + luck.stray() * 0.06).clamp(0.0, 1.0);
+            let lit = (self.light(root, out) * if simple == 0 { 0.88 } else { 0.42 } + luck.stray() * 0.06).clamp(0.0, 1.0);
             let turn = luck.next() * TAU;
             let corners = [0.0, 2.1, 4.2].map(|a| root + (x * (a + turn).cos() + y * (a + turn).sin()) * wide * luck.from(0.35, 0.72));
             shape.leaf(corners, out, dark.lerp(mid, lit), self.sway(root));
         }
-        for (at, out) in self.some(recipe.sprays[simple], 1.1, luck) {
+        for (at, out, _) in self.some(recipe.sprays[simple], 1.1, luck) {
             let out = (out + luck.astray() * 0.30).normalize_or(Vec3::Y);
             let root = at + luck.astray() * 0.10 + out * luck.next() * 0.10;
             let lit = (self.light(root, out) + luck.stray() * 0.13).clamp(0.0, 1.0);
@@ -432,20 +433,23 @@ impl Tree {
         let luck = &mut Luck(self.at.len() as u32 * 7919);
         let [dark, mid, sunny] = [recipe.leaf_dark, recipe.leaf_mid, recipe.leaf_sunny].map(Vec3::from);
         for (many, power, deep) in [(recipe.under[0], 0.6, 0.16), (recipe.sprays[0], 1.1, -0.05)] {
-            for (at, out) in self.some(many, power, luck) {
+            for (at, out, before) in self.some(many, power, luck) {
+                // Anywhere along the last step of wood, or they would all stand out from one point like spokes.
+                let at = at.lerp(before, luck.next());
                 let out = (out + luck.astray() * 0.30).normalize_or(Vec3::Y);
                 let root = at + luck.astray() * 0.09 - out * deep * luck.from(0.2, 1.3);
                 let lit = (self.light(root, out) + 0.10 - deep.max(0.0) + luck.stray() * 0.08).clamp(0.08, 1.0);
                 let tone = dark.lerp(mid, (lit * 2.0).min(1.0)) + (sunny - mid) * (lit * 2.0 - 1.0).max(0.0);
-                // The twig they sit on. It begins at the wood, or it would hang in the air, and has a bend, for none is straight.
-                let shoot = (out.cross(luck.astray()) + Vec3::new(0.5, 0.05, 0.0) + out * 0.45).normalize_or(Vec3::X);
+                // The twig they sit on. It begins at the wood, or it would hang in the air, and has a bend, for none is
+                // straight; but it goes on more or less as it came, or it would be bent wire.
+                let shoot = (out.cross(luck.astray()) * 0.6 + Vec3::new(0.3, 0.05, 0.0) + out * 0.45 + (root - at).normalize_or(out) * 1.3).normalize_or(Vec3::X);
                 let start = luck.next() * TAU;
                 let (bend, tip) = (root + luck.astray() * 0.012, root + (shoot + luck.astray() * 0.2) * recipe.leaf * 2.4);
                 let thin = shoot.any_orthonormal_vector() * 0.0016;
                 // It draws in with the leaves, or it would be a black bar right before the eye. Dark, or it would glow as they do.
                 let (first, uv) = (shape.positions.len() as u32, Shape::fixed_at(bend));
                 for p in [at - thin, at + thin, bend - thin * 0.8, bend + thin * 0.8, tip] {
-                    shape.point(p, out, dark * 0.5, self.sway(root) + 0.03, uv);
+                    shape.point(p, out, Vec3::from(recipe.bark_dark) * 1.2, self.sway(root) + 0.03, uv);
                 }
                 shape.indices.extend([0, 2, 1, 1, 2, 3, 2, 4, 3].map(|i| first + i));
                 let leaves = (recipe.tuft * luck.from(0.7, 1.3)).round() as usize;

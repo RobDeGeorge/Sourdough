@@ -180,7 +180,7 @@ def drawn(t, simple):
     out = unit(face_out[who] + rng.normal(0, 0.25, (many, 3)))
     x = unit(np.cross(out, rng.normal(size=(many, 3)))); y = np.cross(out, x)
     root = pts[who] - out * (0.05 + 0.28 * wide) + (x * rng.normal(0, 0.10, (many, 1)) + y * rng.normal(0, 0.10, (many, 1)))
-    lit = np.clip(lightness(root, out) * (0.95 if simple == 0 else 0.42) + rng.normal(0, 0.06, many), 0, 1)
+    lit = np.clip(lightness(root, out) * (0.88 if simple == 0 else 0.42) + rng.normal(0, 0.06, many), 0, 1)
     for k in range(many):
         turn = rng.uniform(0, 6.28)
         tris.append([root[k] + (x[k] * np.cos(g + turn) + y[k] * np.sin(g + turn)) * wide * rng.uniform(0.35, 0.72) for g in (0, 2.1, 4.2)])
