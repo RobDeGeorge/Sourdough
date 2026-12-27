@@ -54,6 +54,9 @@ t_turn() {
   [ $# -gt 0 ] || { echo "scripts/mt turn [--need MB] <command ...>"; exit 1; }
   if [ -n "${MT_ALONE:-}" ]; then "$@"; return; fi
   if ! flock -n "$LOCK" true; then echo "waiting for another agent's test or deploy to finish"; fi
+  # Everybody who waits holds this, for whatever they wait, so that `after` can see them.
+  local waits="" since=$SECONDS
+  if [ -z "${MT_LAST:-}" ]; then exec {waits}>"$LOCK.waits"; flock -s "$waits"; fi
   # Pictures and trials say that they wait, and builders let them by: `quiet`.
   local short=""; if [ "$rank" = 2 ] && [ "$need" -le 3500 ]; then short=1; fi
   while :; do
@@ -76,14 +79,17 @@ t_turn() {
     exec 7>"$LOCK"; flock 7
     better=""
     for ((r = 0; r < rank; r++)); do flock -n "$LOCK.$r" true || better=1; done
+    # The full check of what is live already comes last of all, but no later than in two hours.
+    if [ -n "${MT_LAST:-}" ] && [ $((SECONDS - since)) -lt "${LAST_WAIT:-7200}" ] && ! flock -n "$LOCK.waits" true; then better=last; fi
     if [ -z "$better" ] && can_begin "$need"; then break; fi
     exec 7>&- 6>&-
-    sleep 0.2
+    if [ "$better" = last ]; then sleep "${LAST_LOOKS:-15}"; else sleep 0.2; fi
   done
   if [ -n "$short" ]; then exec 3>"$BUILDING.short-runs"; flock -s 3
   elif [ "$rank" = 2 ]; then exec 3>"$BUILDING.long-runs"; flock -s 3; fi
   exec 6>&- 4>&-
-  MT_ALONE=1 "$@" 7>&- 3>&-
+  [ -z "$waits" ] || exec {waits}>&-
+  MT_LAST="" MT_ALONE=1 "$@" 7>&- 3>&-
 }
 free_mb() { awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo; }
 can_begin() { [ "$1" = 0 ] || { [ "$(free_mb)" -ge "$1" ] && flock -s -n "$BUILDING" true; }; }
@@ -1148,7 +1154,7 @@ t_after() {
   while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; esac; shift; done
   if [ -z "${MT_ALONE:-}" ]; then
     local tools; tools=$(mktemp -d "$TMPDIR/mt-tools-XXXXXX"); cp -a "$TOOLS/scripts" "$tools/"
-    exec "$tools/scripts/mt" turn --rank 2 --need 5000 "$tools/scripts/mt" after --as "$who"
+    MT_LAST=1 exec "$tools/scripts/mt" turn --rank 2 --need 5000 "$tools/scripts/mt" after --as "$who"
   fi
   own_tools
   # What is live now, not what was live when this got in line: of several, the first in turn does it for all.
