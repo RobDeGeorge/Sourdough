@@ -123,7 +123,9 @@ fn look_about(
     // From here on it is where the player stands.
     curtain.quiet = if waiting.0.load(Relaxed) == 0 { curtain.quiet + 1 } else { 0 };
     let left = waiting.0.load(Relaxed);
-    curtain.doing = if left > 0 { format!("Getting the graphics card ready: {left} to go") } else { "Opening the door".into() };
+    // Not how many are left: ten of the hundred take nearly all the time, and the number would stand still.
+    let seconds = (now - curtain.since) as u32;
+    curtain.doing = if left > 0 { format!("Getting the graphics card ready, {seconds} s. The first time takes longest") } else { "Opening the door".into() };
     let late = now - curtain.since > LONGEST;
     if curtain.quiet >= QUIET && !curtain.later.is_empty() {
         info!("start: ready where one arrives after {now:.1} s, {} programs", waiting.1.load(Relaxed));
