@@ -80,8 +80,43 @@ fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<L
 
 const TICK: Duration = Duration::from_millis(40);
 const LOOK_AGAIN: Duration = Duration::from_secs(5);
-/// A card that has not taken a sample for this long is gone.
-const STUCK: Duration = Duration::from_secs(3);
+/// How long a card may keep a time of its own. One that was pulled out stands still, or takes
+/// whatever it is given at once and races.
+const TRIAL: f64 = 2.0;
+/// A card asks for more some thirty times a second. Quiet for longer than this, and it is told
+/// nothing: the library waits for ever for one that no longer listens.
+const DEAF: Duration = Duration::from_millis(150);
+
+/// Whether a card keeps time.
+struct Clock {
+    last: f64,
+    moved: Instant,
+    from: (f64, Instant),
+}
+
+impl Clock {
+    fn new() -> Self {
+        Self { last: 0.0, moved: Instant::now(), from: (0.0, Instant::now()) }
+    }
+
+    /// Whether the card, whose clock says `now`, still listens.
+    fn listens(&mut self, now: f64) -> bool {
+        if now != self.last {
+            (self.last, self.moved) = (now, Instant::now());
+        }
+        self.moved.elapsed() < DEAF
+    }
+
+    fn is_wrong(&mut self, now: f64) -> bool {
+        let real = self.from.1.elapsed().as_secs_f64();
+        if real < TRIAL {
+            return false;
+        }
+        let pace = (now - self.from.0) / real;
+        self.from = (now, Instant::now());
+        !(0.3..3.0).contains(&pace)
+    }
+}
 
 /// Out of the way of the pictures: a sound card may be late by 30 ms without anybody noticing.
 fn open_card() -> Result<Synth<AudioContext>, String> {
@@ -95,7 +130,7 @@ fn open_card() -> Result<Synth<AudioContext>, String> {
 fn keep_playing(told: Receiver<Say>) {
     let (mut synth, mut look, mut last_error) = (None::<Synth<AudioContext>>, Instant::now(), String::new());
     let (mut loudness, mut hush) = (Loudness::default(), false);
-    let mut clock = (0.0, Instant::now());
+    let mut clock = Clock::new();
     let mut next = Instant::now();
     loop {
         if synth.is_none() && Instant::now() >= look {
@@ -105,7 +140,7 @@ fn keep_playing(told: Receiver<Say>) {
                     s.told = loudness.tuned.clone();
                     s.hush(hush);
                     s.set_volume(loudness.volume);
-                    clock = (0.0, Instant::now());
+                    clock = Clock::new();
                     last_error.clear();
                     synth = Some(s);
                 }
@@ -126,7 +161,9 @@ fn keep_playing(told: Receiver<Say>) {
                     Say::Hush(h) => hush = *h,
                     _ => {}
                 }
-                if let Some(s) = &mut synth {
+                if let Some(s) = &mut synth
+                    && clock.listens(s.ctx.current_time())
+                {
                     s.at(s.ctx.current_time());
                     match it {
                         Say::Air(a) => s.air(a),
@@ -150,17 +187,13 @@ fn keep_playing(told: Receiver<Say>) {
         next = Instant::now() + TICK;
         let Some(s) = &mut synth else { continue };
         let now = s.ctx.current_time();
-        s.tick(now);
-        if now != clock.0 {
-            clock = (now, Instant::now());
-        } else if clock.1.elapsed() > STUCK {
-            warn!("the sound card has stopped; looking for one");
-            // Closing one that is gone may wait for ever, so that is left to a thread of its own.
-            if let Some(gone) = synth.take() {
-                let card = gone.ctx;
-                let _ = std::thread::Builder::new().spawn(move || drop(card));
-            }
-            look = Instant::now();
+        if clock.listens(now) {
+            s.tick(now);
+        }
+        if clock.is_wrong(now) {
+            warn!("the sound card is gone; looking for one");
+            synth = None;
+            look = Instant::now() + LOOK_AGAIN;
         }
     }
 }

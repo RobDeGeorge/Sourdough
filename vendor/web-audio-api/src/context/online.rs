@@ -161,16 +161,7 @@ impl std::fmt::Debug for AudioContext {
     }
 }
 
-impl Drop for AudioContext {
-    fn drop(&mut self) {
-        // Continue playing the stream if the AudioContext goes out of scope
-        if self.state() == AudioContextState::Running {
-            let tombstone = Box::new(NoneBackend::void());
-            let original = std::mem::replace(self.backend_manager.get_mut().unwrap(), tombstone);
-            Box::leak(original);
-        }
-    }
-}
+// Mindtide: a context that goes out of scope lets go of its card, playing or not.
 
 impl BaseAudioContext for AudioContext {
     fn base(&self) -> &ConcreteBaseAudioContext {
