@@ -20,9 +20,15 @@ log="$home/.local/share/mindtide/last.log"
 # In between it walks from the dock to the kitchen and back, once right after the start and once at the very end: 23 s each.
 walk=""; ! grep -q 'HITCH ' "$from/dist/desktop/mindtide" || walk=$HERE/../look/walk.json # an older program cannot
 if [ -n "${SAME_GAME:-}" ]; then
-  # Live's own program: that it is fetched, installed, starts and draws one picture is enough.
-  python3 -c 'import json,sys; json.dump(json.load(open(sys.argv[1]))[:1], open(sys.argv[2], "w"))' "$spots" "$out/one.json"
-  spots=$out/one.json; cp "$spots" "$out/twice.json"
+  # Live's own program: that it is fetched, installed, starts and draws one picture is enough. It stands there for the
+  # first half minute all the same: closed while the driver makes its programs, the game crashed (27 December).
+  python3 - "$spots" "$out/one.json" "$out/twice.json" <<'P'
+import json, sys
+one = json.load(open(sys.argv[1]))[:1]
+json.dump(one, open(sys.argv[2], "w"))
+json.dump([{**one[0], "name": f"start-{i:02}"} for i in range(1, 11)] + one, open(sys.argv[3], "w"))
+P
+  spots=$out/one.json
 else python3 - "$spots" "$out/twice.json" $walk <<'P'
 import json, sys
 s = json.load(open(sys.argv[1]))
@@ -43,7 +49,8 @@ grep -h '^SPOT' "$out/last.log" | grep -vE '^SPOT (average|start-)' | awk '{line
 if [ $rc != 0 ] || ! grep -q '^SPOT average' "$log"; then echo "FAIL  the desktop version did not go round ($rc):"; tail -15 "$log"; exit 1; fi
 if grep -iE 'failed to process|failed to (create|compile|link)|pipeline.*(error|invalid)|validation error|panicked at' "$log" | cut -c1-400; then
   echo "FAIL  the desktop version could not draw everything"; exit 1; fi
-[ -n "${SAME_GAME:-}" ] || { mkdir -p "$out/start"; mv "$out"/pictures/{start,first}-*.png "$out/start/" || true; } # what is missing is counted below
+mkdir -p "$out/start"; mv "$out"/pictures/start-*.png "$out/start/" || true
+[ -n "${SAME_GAME:-}" ] || mv "$out"/pictures/first-*.png "$out/start/" || true # what is missing is counted below
 n=$(ls "$out"/pictures/*.png | wc -l)
 [ "$n" = "$(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))))' "$spots")" ] || { echo "FAIL  only $n pictures"; exit 1; }
 # Beside the browser's pictures of the same spots, if there are any: the two should look alike.
