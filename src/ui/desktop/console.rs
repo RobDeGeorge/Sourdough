@@ -320,9 +320,9 @@ impl Desk<'_> {
             "bring" => {
                 let asked = words.join(" ");
                 let asked = asked.strip_prefix("an ").or(asked.strip_prefix("a ")).unwrap_or(&asked);
-                let asked = asked.strip_suffix('s').unwrap_or(asked);
+                let one = asked.strip_suffix('s').unwrap_or(asked);
                 let things = &self.here.things;
-                let Some(what) = [asked.to_string(), format!("{asked} float")].into_iter().find(|n| things.contains(&n.as_str())) else {
+                let Some(what) = [asked.to_string(), one.to_string(), format!("{asked} float"), format!("{one} float")].into_iter().find(|n| things.contains(&n.as_str())) else {
                     return Err(if things.is_empty() { "There is nothing here to bring.".into() } else { format!("I can bring: {}.", things.join(", ")) });
                 };
                 self.game.push(ToGame::Bring { what });

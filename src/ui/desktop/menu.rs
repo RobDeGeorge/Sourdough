@@ -580,7 +580,9 @@ fn paint(
     }
     for (at, mut text) in &mut texts.p2() {
         if let Some((_, rest)) = bar_of(at.0) {
-            text.set_if_neq(TextSpan(rest));
+            if text.0 != rest {
+                text.0 = rest;
+            }
         }
     }
 }
