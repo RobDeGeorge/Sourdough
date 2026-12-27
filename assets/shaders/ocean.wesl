@@ -5,6 +5,7 @@ import bevy_pbr::render::mesh_functions;
 import bevy_pbr::render::view_transformations::position_world_to_clip;
 import bevy_pbr::render::mesh_view_bindings::{view, globals};
 import super::air::{air, eye_under, open_water, through_sea, sky_at, through_air, noise2, fbm2, walls2};
+import super::sea_life::{came_in, ring_light, ring_wave, rings_capped, rings_gather, rings_tinted, RINGS_IN_WATER, RINGS_REFLECT};
 
 struct Ocean {
     deep: vec4<f32>,
@@ -20,6 +21,7 @@ struct Ocean {
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var<uniform> pool: vec4<f32>; // corner x and z, width, in use
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var slopes: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var slopes_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(4) var<uniform> rings: array<vec4<f32>, 16>; // sea_life.wesl: ring_wave
 
 // `swell` in water.rs is the same sum, so that boats ride what is drawn.
 fn swell(p: vec2<f32>, t: f32) -> f32 {
@@ -129,6 +131,32 @@ fn from_below(p: vec3<f32>, eye: vec3<f32>, D: vec3<f32>, N: vec3<f32>, dist: f3
     return vec4<f32>(through_sea(color, p, eye, deep), max(hides, 1.0 - exp(-dist * 0.10)));
 }
 
+// The light that rings and wakes gather lies on the bed, and painted.wesl draws it there. But from
+// a metre down hardly a third of the bed is seen, the rest is the colour of the water. The
+// light goes through that as well, so it carries the same rings, where the eye meets them.
+fn lit_by_rings(p: vec2<f32>, V: vec3<f32>, depth: f32) -> f32 {
+    if pool.w <= 0.0 || depth <= 0.02 { return 1.0; }
+    let down = -V.xz / 1.333;
+    let under = min(depth, 2.5);
+    let entry = came_in(p + down / sqrt(max(1.0 - dot(down, down), 0.1)) * under, under);
+    let at = (entry - pool.xy) / max(pool.z, 0.001);
+    let rim = min(min(at.x, at.y), min(1.0 - at.x, 1.0 - at.y));
+    if rim <= 0.0 { return 1.0; }
+    // The deeper it falls, the softer: four places around, or the grid of the ripples shows.
+    let wide = (0.02 + 0.07 * under * under) / max(pool.z, 0.001);
+    let curved = 0.25 * (textureSampleLevel(slopes, slopes_sampler, at + vec2<f32>(wide, wide * 0.4), 0.0).w
+        + textureSampleLevel(slopes, slopes_sampler, at + vec2<f32>(-wide * 0.4, wide), 0.0).w
+        + textureSampleLevel(slopes, slopes_sampler, at - vec2<f32>(wide, wide * 0.4), 0.0).w
+        + textureSampleLevel(slopes, slopes_sampler, at + vec2<f32>(wide * 0.4, -wide), 0.0).w);
+    var narrow = 0.0;
+    for (var i = 0; i < 16; i++) {
+        if rings[i].w <= 0.0 { break; }
+        narrow += ring_wave(entry, rings[i], 3.0).z;
+    }
+    let some = smoothstep(0.0, 0.06, rim) * smoothstep(0.04, 0.35, air.moon.y) * (1.0 - smoothstep(1.4, 3.8, depth));
+    return mix(1.0, rings_capped(rings_gather(curved, under, RINGS_IN_WATER) * ring_light(narrow, under)), some);
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0) vec4<f32> {
     // Both sides are drawn, for the eye under water; from above the backs of the waves are not wanted.
@@ -152,7 +180,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     let in_pool = (p.xz - pool.xy) / max(pool.z, 0.001);
     let rim = min(min(in_pool.x, in_pool.y), min(1.0 - in_pool.x, 1.0 - in_pool.y));
     let answer = textureSampleLevel(slopes, slopes_sampler, in_pool, 0.0).xyz * pool.w * smoothstep(0.0, 0.06, rim);
-    let stirred = answer.xy;
+    var stirred = answer.xy;
+    var narrow = vec2<f32>(0.0);
+    if pool.w > 0.0 {
+        for (var i = 0; i < 16; i++) {
+            if rings[i].w <= 0.0 { break; }
+            narrow += ring_wave(p.xz, rings[i], dist).xy * RINGS_REFLECT;
+        }
+        stirred += narrow;
+    }
     let still = in.color.r * 9.0 - 1.0 + ocean.foam.w;
     let w = wave(place, still, in.uv.x, in.uv.y * seen_from(dist), t);
     // The way the sea itself leans: down ahead of a crest, down behind it.
@@ -178,7 +214,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     let depth = max(sheet, 0.0);
     // The beach falls about a metre in five.
     let shore = (in.color.g - 0.25) * 40.0 + ocean.foam.w * 5.0;
-    let body = mix(ocean.shallow.rgb, ocean.deep.rgb, smoothstep(0.1, 3.5, depth)) * air.hour.y;
+    let body = rings_tinted(mix(ocean.shallow.rgb, ocean.deep.rgb, smoothstep(0.1, 3.5, depth)) * air.hour.y, lit_by_rings(p.xz, V, depth));
     // A crest about to fall is thin, and the light comes through it.
     let thin = clamp(w.lift * 2.6, 0.0, 1.0) * smoothstep(-w.face * 1.8, -w.face * 0.3, w.since) * (1.0 - smoothstep(0.0, 0.6, w.since))
         // Out where it is deep a swell is a smooth hill, and nothing shines through that.
@@ -186,7 +222,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     var color = mix(mix(body, ocean.shallow.rgb * 1.5 * air.hour.y, thin * 0.6), mirror, fresnel);
 
     // Each ripple has a side towards the bright horizon and a side away from it.
-    color *= 1.0 + clamp(stirred.y * 3.2 - stirred.x * 0.8, -0.55, 1.6);
+    let broad = stirred - narrow;
+    color *= 1.0 + clamp(broad.y * 3.2 - broad.x * 0.8, -0.55, 1.6);
+    let side = narrow.y * 3.2 - narrow.x * 0.8;
+    color = rings_tinted(color, 1.0 + 0.45 * side / (0.45 + abs(side)));
 
     // A road of moonlight, broken by the ripples into flakes.
     // Close by, finer ripples break it into sparks; without them each flake
