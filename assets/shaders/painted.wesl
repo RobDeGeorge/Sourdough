@@ -7,7 +7,7 @@ import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
 import super::air::{air, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, room_of, in_tower, unsteady, hash2, noise2, fbm2, walls2};
-import super::sea_life::{carried, thing, light_net};
+import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
 
 struct Surface {
     kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark, 10 burning wood, 11 coals, 12 driftwood, 13 low plants, 14 a slate roof, 15 a pane of the house, 16 weed in the sea, 17 shells and wrack. y: sway in metres. z: water level. w: 1 for the glass of lamps lit at dusk
@@ -20,6 +20,8 @@ struct Surface {
     path: vec4<f32>,
     prints: array<vec4<f32>, 24>, // footprints: x, z, and which way the foot pointed
     near: array<vec4<f32>, 12>, // loose things: middle and size; the nearest come first
+    pool: vec4<f32>, // the stirred water of src/world/ripples.rs: corner x and z, width, in use
+    rings: array<vec4<f32>, 16>, // sea_life.wesl: ring_wave
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var<uniform> surface: Surface;
@@ -31,6 +33,34 @@ const FAR_BARK_PLATES: f32 = 0.75;  // how strongly plates of bark stand out
 const FAR_BARK_SHADE: f32 = 0.58;   // light in the deepest dapples of the crown; 1 is none
 const FAR_NEEDLES: f32 = 0.75;      // how strongly tufts stand out in their crowns
 const FAR_BARK_GREY: vec3<f32> = vec3<f32>(1.10, 1.28, 1.42);  // what turns the brown grey in places
+@if(SEA_BED) @group(constants::MATERIAL_BIND_GROUP) @binding(103) var ripples: texture_2d<f32>;
+
+// What stirred water does to the light that came in at `entry` and falls `under` metres
+// below: by how much its net is pushed aside, and how much of it is gathered here.
+// A ray is bent by a quarter of the surface's slope (1 - 1/1.333), so it lands aside by that
+// times the depth; where neighbouring rays land closer together it is brighter by as much as
+// their patch has shrunk. Crests gather, troughs scatter, and a ring draws a ring.
+@if(SEA_BED)
+fn stirred_light(entry: vec2<f32>, under: f32) -> vec3<f32> {
+    let cells = f32(textureDimensions(ripples).x);
+    let at = (entry - surface.pool.xy) / max(surface.pool.z, 0.001) * cells;
+    let rim = min(min(at.x, at.y), min(cells - 1.0 - at.x, cells - 1.0 - at.y));
+    if rim <= 1.0 { return vec3<f32>(0.0, 0.0, 1.0); }
+    let base = vec2<i32>(floor(at));
+    let f = at - floor(at);
+    let w = mix(mix(textureLoad(ripples, base, 0), textureLoad(ripples, base + vec2<i32>(1, 0), 0), f.x),
+        mix(textureLoad(ripples, base + vec2<i32>(0, 1), 0), textureLoad(ripples, base + vec2<i32>(1, 1), 0), f.x), f.y);
+    var narrow = vec3<f32>(0.0);
+    for (var i = 0; i < 16; i++) {
+        if surface.rings[i].w <= 0.0 { break; }
+        narrow += ring_wave(entry, surface.rings[i], 3.0);
+    }
+    // ocean.wesl draws these waves 1.6 times as steep as they are.
+    let bends = 0.25 * 1.6 * under;
+    let some = smoothstep(1.0, 10.0, rim) * smoothstep(0.04, 0.35, air.moon.y) * (1.0 - smoothstep(2.5, 4.5, under));
+    let gathered = rings_capped(rings_gather(w.w, under, RINGS_ON_BED) * ring_light(narrow.z, under));
+    return vec3<f32>(-(w.xy + narrow.xy * RINGS_BEND) * bends * some, mix(1.0, gathered, some));
+}
 
 // Directions to a side of a lamp's square: blender/lib/reach.py folds them so.
 const LAMP_SIDE: f32 = 96.0;
@@ -1568,7 +1598,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // So far that is the sun or moon alone, its shadows taken out, for no light
         // here comes from all sides. The waves gather only that into a net.
         let sunk = surface.kind.z + air.sky[0].w - p.y;
-        if sunk > 0.0 && sunk < 4.5 && surface.kind.y >= 0.0 { out.color = vec4<f32>(out.color.rgb * light_net(place.xz, sunk), out.color.a); }
+        if sunk > 0.0 && sunk < 4.5 && surface.kind.y >= 0.0 {
+            let entry = came_in(p.xz, sunk);
+            var stirred = vec3<f32>(0.0, 0.0, 1.0);
+            @if(SEA_BED)
+            if surface.pool.w > 0.0 { stirred = stirred_light(entry, sunk); }
+            out.color = vec4<f32>(out.color.rgb * light_net(entry + place.xz - p.xz + stirred.xy, sunk) * stirred.z, out.color.a);
+        }
         @if(MULLEIN) { pbr.material.base_color = vec4<f32>(shaded, 1.0); }
         let metal = pbr.material.metallic;
         // The panes round the great lamp let its light out; they are not lit up by it.

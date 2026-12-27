@@ -63,14 +63,81 @@ fn carried(stands: vec3<f32>, lies: vec4<f32>, color: vec4<f32>, foot: vec2<f32>
     return Carried(at, level);
 }
 
+// --- Light under rings and wakes. Change a number, reload the page: this file is not compiled in.
+const RINGS_ON_BED: f32 = 1.2;    // on the sand and stones: 1 is what lenses of water do, 0 is off
+const RINGS_IN_WATER: f32 = 1.1;  // in the water between, which hides most of the bed from a metre down
+const RINGS_DARKEST: f32 = 0.55;  // the least light a trough leaves, however steep
+const RINGS_BRIGHTEST: f32 = 2.0; // the most a crest gathers
+
+// How much light there is `under` metres below water that is `curved` so (`Pool::slopes`).
+// A ray is bent by a quarter of the slope (1 - 1/1.333). ocean.wesl draws these waves 1.6 times
+// as steep as they are. Where rays land closer together it is brighter by as much as their
+// patch has shrunk: crests gather, troughs scatter, and a ring draws a ring.
+fn rings_gather(curved: f32, under: f32, strong: f32) -> f32 {
+    let spread = 0.25 * 1.6 * under * strong * curved;
+    // Towards either end more and more slowly: a hard stop would lie there like a painted patch.
+    if spread < 0.0 { return 1.0 + (RINGS_BRIGHTEST - 1.0) * (1.0 - exp(spread / (RINGS_BRIGHTEST - 1.0))); }
+    return RINGS_DARKEST + (1.0 - RINGS_DARKEST) * exp(-spread / (1.0 - RINGS_DARKEST));
+}
+
+// The narrow rings that spread from a stone, a step or a bow. src/world/ripples.rs counts them.
+// On water a long wave runs faster than a short one, so one plop turns into a train of rings: the
+// wide ones hurry ahead, the fine ones follow, and there are ever more of them. `r` metres from the
+// middle and `t` seconds after, the waves are k = g t^2 / 4 r^2 close, and the phase is k r.
+const RINGS_CLOSE: f32 = 11.0;    // which waves a stone makes most of: 2 pi over their length in metres
+const RINGS_REFLECT: f32 = 2.4;   // how steep they are for the eye above
+const RINGS_LIGHT: f32 = 2.2;     // how much they gather the light below: 1 is what lenses of water do
+const RINGS_BEND: f32 = 2.5;      // how far they push the net of light aside; 1 is true
+
+// `ring`: its middle, then g t^2 / 4, then how high it is in metres. Gives the slope, x and z, and the
+// curve as `Pool::slopes` has it. `far`: metres to the eye; what is finer than the picture is left out.
+fn ring_wave(p: vec2<f32>, ring: vec4<f32>, far: f32) -> vec3<f32> {
+    let off = p - ring.xy;
+    let r2 = max(dot(off, off), 0.0009);
+    let k = ring.z / r2;
+    let x = k / RINGS_CLOSE;
+    if x > 4.5 || x < 0.06 { return vec3<f32>(0.0); }
+    let r = sqrt(r2);
+    let high = ring.w * x * x * exp(2.0 - 2.0 * x) / (1.0 + 0.6 * r) * (1.0 - smoothstep(0.4, 1.4, k * far * 0.004));
+    let turn = k * r;
+    return vec3<f32>(off / r * (high * k * sin(turn)), -high * k * k * cos(turn));
+}
+
+// The light under the narrow rings: a thin bright line below each crest and a broad dimmer
+// band between, as under a lens. The patch the rays fall on shrinks towards nothing there.
+fn ring_light(curved: f32, under: f32) -> f32 {
+    // By the depth alone nothing would be left knee deep, where one stands and looks.
+    let spread = 0.25 * 1.2 * smoothstep(0.02, 0.45, under) * RINGS_LIGHT * curved;
+    return 1.0 / clamp(1.0 + spread, 0.30, 2.2);
+}
+
+// The most that all of them together add, where several cross; 1 is as much again as lies there anyway.
+const RINGS_CROSSED: f32 = 0.9;
+// What they gather is sunlight on pale sand, not the blue-green of the water, or it glows like neon.
+const RINGS_PALE: vec3<f32> = vec3<f32>(1.18, 1.0, 0.72);
+
+fn rings_capped(light: f32) -> f32 {
+    if light <= 1.0 { return max(light, 0.45); }
+    return 1.0 + RINGS_CROSSED * (1.0 - exp((1.0 - light) / RINGS_CROSSED));
+}
+
+// `color` under so much light, 1 as it is: what is more than that comes in the colour of the sand.
+fn rings_tinted(color: vec3<f32>, light: f32) -> vec3<f32> {
+    return color * min(light, 1.0) + max(light - 1.0, 0.0) * mix(color, RINGS_PALE * dot(color, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.8);
+}
+
+// Where on the surface the light came in that falls on a place `under` metres down.
+fn came_in(at: vec2<f32>, under: f32) -> vec2<f32> {
+    let bent = air.moon.xz / 1.333;
+    return at + bent / sqrt(max(1.0 - dot(bent, bent), 0.1)) * under;
+}
+
 // How much of the light from the sun or moon the waves send to a place `under` metres
-// down: 1 on the whole, more along bright lines and less between them.
+// down, where it came in at `p`: 1 on the whole, more along bright lines and less between them.
 // https://www.cemyuksel.com/research/heightfield_caustics/ follows light down from
 // each wave; this goes back up from the place to where its light came in, so the
 // net lies aslant when the sun is low, and runs up a post as it runs over sand.
-fn light_net(at: vec2<f32>, under: f32) -> f32 {
-    let bent = air.moon.xz / 1.333;
-    let p = at + bent / sqrt(max(1.0 - dot(bent, bent), 0.1)) * under;
+fn light_net(p: vec2<f32>, under: f32) -> f32 {
     let t = globals.time;
     let w = p * 1.9 + vec2<f32>(noise2(p * 0.9 + t * 0.34), noise2(p * 0.9 - t * 0.29 + 9.0)) * 0.5; // more, and it combs the net into ferns
     // Out of focus right under the surface and again far down.

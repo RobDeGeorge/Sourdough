@@ -14,7 +14,8 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use super::air::Air;
 use super::origin::Origin;
-use super::ripples::Pool;
+use super::painted::{LandPaint, Painted};
+use super::ripples::{Pool, RINGS};
 use super::surf::{Surf, Water};
 use super::tide::Tide;
 use crate::area::CurrentArea;
@@ -41,6 +42,9 @@ pub struct OceanMaterial {
     #[texture(2)]
     #[sampler(3)]
     slopes: Option<Handle<Image>>,
+    /// `Pool::rings`.
+    #[uniform(4)]
+    rings: [Vec4; RINGS],
     #[uniform(100)]
     pub air: Air,
 }
@@ -140,9 +144,16 @@ fn wet_eye(mut commands: Commands, sea: Sea, eye: Single<(Entity, &Transform), W
     commands.entity(camera).insert(MipBias(under.clamp(-10.0, 60.0) / 10_000.0));
 }
 
-/// Hand the simulated water to the shader. Touching the material is also what
+/// Hand the simulated water to the shader, and to the sea bed, where its waves
+/// gather the light. Touching the material is also what
 /// makes it notice the new picture.
-fn stir(pool: Option<Res<Pool>>, mut seas: ResMut<Assets<OceanMaterial>>, mut was: Local<bool>) {
+fn stir(
+    pool: Option<Res<Pool>>,
+    mut seas: ResMut<Assets<OceanMaterial>>,
+    land: Option<Res<LandPaint>>,
+    mut painted: ResMut<Assets<Painted>>,
+    mut was: Local<bool>,
+) {
     let Some(pool) = pool else { return };
     if !pool.stirring && !*was {
         return;
@@ -151,6 +162,12 @@ fn stir(pool: Option<Res<Pool>>, mut seas: ResMut<Assets<OceanMaterial>>, mut wa
     for (_, sea) in seas.iter_mut() {
         sea.pool = pool.place();
         sea.slopes = Some(pool.slopes.clone());
+        sea.rings = pool.rings();
+    }
+    if let Some(mut bed) = land.and_then(|l| painted.get_mut(&l.0)) {
+        bed.extension.surface.pool = pool.place();
+        bed.extension.surface.rings = pool.rings();
+        bed.extension.ripples = Some(pool.slopes.clone());
     }
 }
 
@@ -187,7 +204,7 @@ fn pour_sea(
             other: Vec4::Y,
         },
         pool: Vec4::ZERO,
-        slopes: None,
+        slopes: None, rings: [Vec4::ZERO; RINGS],
         air: Air::of(&area),
     });
     commands.insert_resource(SeaPaint(sea.clone()));
