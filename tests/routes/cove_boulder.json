@@ -1,0 +1,44 @@
+{
+ "area": "twinmoon_cove",
+ "legs": [
+  {
+   "name": "into the great boulder from inland",
+   "from": [
+    -10.0,
+    1.2,
+    1.5
+   ],
+   "to": [
+    -10.0,
+    -5.0
+   ],
+   "expect": "blocked"
+  },
+  {
+   "name": "into the great boulder along the beach",
+   "from": [
+    -4.5,
+    1.2,
+    -4.9
+   ],
+   "to": [
+    -10.0,
+    -4.9
+   ],
+   "expect": "blocked"
+  },
+  {
+   "name": "past the great boulder on the land side",
+   "from": [
+    -4.5,
+    1.2,
+    -1.0
+   ],
+   "to": [
+    -14.5,
+    -0.8
+   ],
+   "expect": "reach"
+  }
+ ]
+}
