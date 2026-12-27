@@ -35,6 +35,16 @@ pub struct AreaDef {
     pub edge_margin: f32,
     #[serde(default)]
     pub look: Look,
+    /// Its land is too large to load whole: `world/tiles.rs`.
+    #[serde(default)]
+    pub tiles: bool,
+    /// The scene has ground of its own, set into the middle of that land: metres
+    /// from its middle to its edges. Made by `blender/set_in.py`.
+    #[serde(default)]
+    pub own_ground: Option<f32>,
+    /// What stands on that land, and where it likes to: `world/strewn.rs`.
+    #[serde(default)]
+    pub strewn: Vec<crate::world::strewn::Rule>,
     pub gulls: Option<GullsDef>,
     #[serde(default)]
     pub fireflies: Option<FirefliesDef>,
