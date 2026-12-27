@@ -196,12 +196,14 @@ free_mb() { awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo; }
 # What somebody who waits for the turn finds, once all who have begun have taken theirs. At 7:59 on 27 December a walk and
 # a turn's browser began four seconds apart, neither counted the other, and 1.6 GB was left.
 turn_mb() { echo $(($(free_mb) - $(build_to_come) - $(worlds_to_come) - $(setting_out))); }
-# A world that has its place and is about to begin: whoever sets out holds the lock, and has written what it will take.
+# A world that has its place and is about to begin: whoever sets out holds the lock, and has written what it will take and
+# when. Only a world begun since is that one: an earlier walk, still young, once hid the next.
 setting_out() {
-  local takes=0
-  if ! flock -s -n "$WALKING.start" true && ! ps -eo etimes,args | awk '$1 < 180 && $2 ~ /(^|\/)mindtide[^\/.]*$/ && $2 !~ /\/deps\/|\/mindtide-[0-9a-f]{16}$/ {n = 1} END {exit !n}'; then
-    takes=$(cat "$WALKING.takes" 2>/dev/null) || true; [[ "$takes" =~ ^[0-9]+$ ]] || takes=2000
-  fi
+  local takes=2000 at=0
+  if flock -s -n "$WALKING.start" true; then echo 0; return; fi
+  read -r takes at 2>/dev/null <"$WALKING.takes" || true
+  [[ "$takes $at" =~ ^[0-9]+\ [0-9]+$ ]] || { echo 2000; return; }
+  if ps -eo etimes,args | awk -v age="$(($(date +%s) - at))" '$1 <= age && $2 ~ /(^|\/)mindtide[^\/.]*$/ && $2 !~ /\/deps\/|\/mindtide-[0-9a-f]{16}$/ {n = 1} END {exit !n}'; then takes=0; fi
   echo "$takes"
 }
 # What the turn that has just begun was given, until its browser or its game is there and `worlds_to_come` counts that;
@@ -215,7 +217,7 @@ turn_to_come() {
   [ "$age" -lt 120 ] || { echo 0; return; }
   while read -r pid; do
     # A walk of somebody else's draws nothing, and says so.
-    if ! tr '\0' '\n' 2>/dev/null <"/proc/$pid/environ" | grep -q '^MINDTIDE_BLIND='; then echo 0; return; fi
+    if ! grep -qz '^MINDTIDE_BLIND=' "/proc/$pid/environ" 2>/dev/null; then echo 0; return; fi
   done < <(ps -eo pid,etimes,args | awk -v age="$age" '$2 <= age && ($3 ~ /(^|\/)mindtide[^\/.]*$/ && $3 !~ /\/deps\/|\/mindtide-[0-9a-f]{16}$/ || $3 ~ /chrom/ && / --user-data-dir=[^ ]*\/(mt|mindtide-web)-/ && !/ --type=/) {print $1}')
   echo "$need"
 }
@@ -418,7 +420,7 @@ world_place() { # area
   local said="" starting need until=$((SECONDS + ${YIELD:-600})); need=$(($(world_takes "${1:-}") + 1500))
   while :; do
     exec {starting}>"$WALKING.start"; flock "$starting"
-    echo $((need - 1500)) >"$WALKING.takes"
+    echo "$((need - 1500)) $(date +%s)" >"$WALKING.takes"
     # As a walk does, it lets whoever has the turn or waits for it go first with the memory.
     if ! yields "$until" && [ "$(spare_mb)" -ge "$need" ] && walk_place; then ( sleep "${WORLD_SEEN:-3}" ) >/dev/null 2>&1 & break; fi
     exec {starting}>&-
@@ -489,7 +491,7 @@ t_walk() {
       # Looked at again below, with our share in hand: whoever comes after that waits for this one walk, and for no other.
       if measure_waits; then sleep 1; continue; fi
       exec {starting}>"$WALKING.start"; flock "$starting"
-      echo $((need - 1500)) >"$WALKING.takes"
+      echo "$((need - 1500)) $(date +%s)" >"$WALKING.takes"
       if walk_place; then
         exec {quietly}>"$MEASURING"
         if ! yields "$until" && flock -s -n "$quietly" && ! measure_waits && [ "$(spare_mb)" -ge "$need" ]; then break; fi
@@ -719,6 +721,13 @@ first_in_line() { # my ticket
     if flock -n "$t" true 2>/dev/null; then rm -f "$t"; else return 1; fi
   done
 }
+# What must be free for a build whose height is `most`.
+room_for() {
+  local need=$(($(build_needs) + most - 2000 + $(worlds_to_come) + $(turn_to_come)))
+  # With the turn in hand nobody else sets out, and the turn was given for 5000: the card does not stand idle for more.
+  [ -z "${MT_ALONE:-}" ] || [ "$most" != 5400 ] || need=$((need - 1200))
+  echo "$need"
+}
 one_build() {
   local compiling mine rc=0 need said="" began=$SECONDS back=1200 a me usual=2000 most few="" at use
   for a in "$@"; do case "$a" in test|t|check|c|clippy|--version) back=0 ;; --release|-r) back=1200 usual=4200; break ;; --) break ;; esac; done
@@ -730,9 +739,7 @@ one_build() {
   while [ $((SECONDS - began)) -lt "${BUILD_PATIENCE:-10800}" ]; do
     # Nobody has an engine that fits: ten of its parts at once took 5.3 GB, where the game alone takes 2.
     most=$usual; ! engine_at "$@" || engine_from >/dev/null || most=5400
-    need=$(($(build_needs) + most - 2000 + $(worlds_to_come) + $(turn_to_come)))
-    # With the turn in hand nobody else sets out, and the turn was given for 5000: the card does not stand idle for more.
-    [ -z "${MT_ALONE:-}" ] || [ "$most" != 5400 ] || need=$((need - 1200))
+    need=$(room_for)
     if ! first_in_line "$me"; then
       [ "$said" = other ] || { echo "waiting in line for a native build, $(ls "$LINE" | wc -l) in it" >&2; said=other; }
     # Who measures stops all builds, and one that stands still keeps its memory. So none begins just before.
@@ -742,7 +749,8 @@ one_build() {
       [ "$said" = web ] || { echo "first in line for a native build; a build for the browser is running" >&2; said=web; }
     elif [ "$(free_mb)" -ge "$need" ]; then
       exec {compiling}>"$COMPILING"
-      if flock -n "$compiling" && [ "$(free_mb)" -ge "$need" ]; then
+      # Looked at anew with the lock in hand: a turn or a world may have begun in between.
+      if flock -n "$compiling" && [ "$(free_mb)" -ge "$(room_for)" ]; then
         rm -f "$LINE/$me"; exec {mine}>&-; [ -z "$few" ] || exec {few}>&-
         echo "$most" >"$COMPILING.most"
         engine_parts "$@" || true
@@ -1179,13 +1187,14 @@ t_quick() {
     # walks everything itself: so it may join from here on, unless a walk fails. Ended from outside, nothing has failed.
     same_still; mkdir -p "$QUICK"; date '+%F %T' >"$QUICK/$key"
     trap "[ \$? = 143 ] || { rm -f '$QUICK/$key'; echo 'QUICK CHECK FAILED in the walks: the branch may no longer join a batch'; }" EXIT
+    trap 'exit 143' TERM INT HUP # or bash calls it 0, and it would look like a walk that failed
     echo "it builds and the unit tests pass: the branch may join a batch already. The walks go on"
     echo "walks: ${routes[*]}"
     if [ -n "$all" ]; then t_walk; else t_walk "${routes[@]}"; fi   # all of them: written down, for the check
   elif [ -n "$walks" ]; then echo "nothing here can change a walk"; fi
   rm -rf target/elsewhere
   same_still
-  trap - EXIT
+  trap - EXIT TERM INT HUP
   mkdir -p "$QUICK"; date '+%F %T' >"$QUICK/$key"
   find "$QUICK" -type f -mtime +7 -delete
   echo "QUICK CHECK PASSED: it builds and the unit tests pass${routes[*]:+, and those walks}. No browser has seen it and nobody has measured it"
