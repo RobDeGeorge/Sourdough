@@ -16,7 +16,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let depth = in.color.r * 2.0;
     let torn = in.color.g;
     let still = in.color.b; // 1 in the pool, 0 where it runs
-    let fallen = in.color.a; // 0 where it does not fall, 1 after ten metres
+    let fallen = max(in.color.a, 0.0); // 0 where it does not fall, 1 after ten metres
+    let high = max(-in.color.a, 0.0); // 1 on the pond up on the hill, with nothing round it but sky
     let falling = smoothstep(0.0, 0.1, fallen);
 
     // Across the stream, and along it in seconds: so a pattern moves as fast as
@@ -26,7 +27,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     var lean = vec2<f32>(0.0);
     let here = ripples(q, t, still);
     lean = vec2<f32>(ripples(q + vec2<f32>(e, 0.0), t, still) - here, ripples(q + vec2<f32>(0.0, e), t, still) - here) / e;
-    lean *= mix(0.065, 0.05, still) / (1.0 + dist * 0.03);
+    // Nothing falls into the pond: only the wind stirs it, here more and there less.
+    let calm = mix(1.0, 0.22 + 0.5 * smoothstep(-0.2, 0.7, noise2(p.xz * 0.11 + vec2<f32>(t * 0.05, t * 0.03))), high);
+    lean *= mix(0.065, 0.05, still) * calm / (1.0 + dist * 0.03);
     // Thin water has no room for waves.
     lean *= mix(1.0, 0.4 + 0.6 * smoothstep(0.03, 0.20, depth), 1.0 - still);
     let flow = in.uv_b;
@@ -41,7 +44,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let bank = vec3<f32>(0.020, 0.030, 0.014) * air.hour.y;
     // Where it lies thin, out on the shore, there are none.
     let thin = (1.0 - smoothstep(0.07, 0.20, depth)) * (1.0 - falling);
-    let open = max(max(smoothstep(0.04, 0.26, R.y), still * 0.6), thin);
+    let open = max(max(smoothstep(0.04, 0.26, R.y), still * 0.6), max(thin, high));
     let mirror = mix(bank, sky_at(normalize(vec3<f32>(R.x, abs(R.y) + 0.02, R.z))), open);
     // Brown-green over stones, darker where it is deep.
     let body = mix(mix(vec3<f32>(0.042, 0.046, 0.028), vec3<f32>(0.115, 0.135, 0.095), still), mix(vec3<f32>(0.014, 0.022, 0.015), vec3<f32>(0.018, 0.050, 0.046), still), smoothstep(0.05, mix(0.35, 0.9, still), depth)) * air.hour.y;

@@ -15,10 +15,11 @@ use super::{Dust, Spray};
 use super::air::Air;
 use super::origin::Origin;
 use super::tiles::{Land, Plan};
+use crate::state::AppState;
 use crate::area::{CurrentArea, InArea};
 use crate::player::motion::Motion;
 
-/// The water's surface, from the spring on, and the pool it falls into.
+/// The water's surface, from the pond it comes out of, if it has one, and the pool it falls into.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(from = "Baked")]
 pub struct Stream {
@@ -26,6 +27,8 @@ pub struct Stream {
     /// How deep the ground lies under it at each point, from side to side; below zero it stands out.
     pub(super) deep: Vec<[f32; MANY]>,
     pub(super) pool: Still,
+    /// The pond up on the hill.
+    pub(super) spring: Option<Still>,
     /// From where on it has no banks any more, but runs out over the shore.
     pub(super) mouth: Option<usize>,
 }
@@ -37,11 +40,13 @@ struct Baked {
     #[serde(default)]
     deep: Vec<[f32; MANY]>,
     pool: Still,
+    #[serde(default)]
+    spring: Option<Still>,
 }
 
 impl From<Baked> for Stream {
     fn from(b: Baked) -> Self {
-        let mut s = Self { line: b.line, deep: b.deep, pool: b.pool, mouth: None };
+        let mut s = Self { line: b.line, deep: b.deep, pool: b.pool, spring: b.spring, mouth: None };
         s.run_out();
         s
     }
@@ -87,23 +92,23 @@ impl Stream {
         1f32.lerp(sides, open) * smooth((self.line.len() - 1 - i) as f32 / SOAKS)
     }
 
-    /// Whether running water, or `beside` metres next to it, is here. Not the pool.
+    /// Whether running water or the pond, or `beside` metres next to it, is here. Not the pool.
     pub(super) fn runs(&self, p: Vec2, beside: f32) -> bool {
-        self.line.iter().step_by(4).any(|l| l.xz().distance_squared(p) < (HALF + beside) * (HALF + beside))
+        self.line.iter().step_by(4).any(|l| l.xz().distance_squared(p) < (HALF + beside) * (HALF + beside)) || self.spring.as_ref().is_some_and(|s| s.holds(p, beside))
     }
 
     /// Where it runs and nothing can grow: places (x and z) with how far that goes round each. It spreads at its mouth.
     pub(super) fn bare(&self) -> impl Iterator<Item = Vec3> + '_ {
         let open = move |i: usize| self.mouth.map_or(0.0, |m| smooth((i as f32 + 12.0 - m as f32) / 24.0));
         let ends = self.line.len().saturating_sub(SOAKS as usize / 2);
-        self.line.iter().enumerate().take(ends).step_by(3).map(move |(i, p)| p.xz().extend(1.15f32.lerp(1.75, open(i))))
+        self.line.iter().enumerate().take(ends).step_by(3).map(move |(i, p)| p.xz().extend(1.15f32.lerp(1.75, open(i)))).chain(self.spring.iter().flat_map(|s| s.discs(1.5, 0.0)))
     }
 
     /// Where the water is and `beside` metres more: places (x and z) with how far that goes round each.
     pub(super) fn wet(&self, beside: f32) -> impl Iterator<Item = Vec3> + '_ {
         // Every fourth point is one metre on.
         let pool = self.pool.edge.iter().map(|e| e.distance(self.pool.middle.xz())).fold(0.0, f32::max);
-        self.line.iter().step_by(4).map(move |p| p.xz().extend(HALF + beside)).chain([self.pool.middle.xz().extend(pool + beside)])
+        self.line.iter().step_by(4).map(move |p| p.xz().extend(HALF + beside)).chain([self.pool.middle.xz().extend(pool + beside)]).chain(self.spring.iter().flat_map(move |s| s.discs(3.0, beside)))
     }
 }
 
@@ -111,6 +116,27 @@ impl Stream {
 pub(super) struct Still {
     pub(super) middle: Vec3,
     pub(super) edge: Vec<Vec2>,
+    /// How deep it is, ring by ring from the middle out; the pool goes by `RINGS`.
+    #[serde(default)]
+    pub(super) rings: Vec<Ring>,
+}
+
+/// So far of the way to the edge, how deep it is towards each point of that; below zero the ground stands out.
+#[derive(Debug, Clone, Deserialize)]
+pub(super) struct Ring {
+    out: f32,
+    deep: Vec<f32>,
+}
+
+/// All still fresh water of this land, for whoever wades, swims or floats in it: `Sea::surface`.
+#[derive(Resource, Default)]
+pub struct Ponds(Vec<Still>);
+
+impl Ponds {
+    /// How high it stands at a place (x and z, in the axes of the land), if there is any.
+    pub(super) fn level(&self, p: Vec2) -> Option<f32> {
+        self.0.iter().find(|s| s.holds(p, 0.0)).map(|s| s.middle.y)
+    }
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -185,7 +211,7 @@ impl Voice {
                 voice.falls.push((lip, w[0]));
             }
             // On the flat it only talks to itself; in the pool it is still.
-            if i % 4 == 0 && s.pool.out(w[0]) > 1.0 {
+            if i % 4 == 0 && s.pool.out(w[0]) > 1.0 && s.spring.as_ref().is_none_or(|p| p.out(w[0]) > 1.0) {
                 voice.runs.push((w[0], 0.35 + 0.65 * smooth(steep * 1.7)));
             }
         }
@@ -225,6 +251,8 @@ pub struct BrookPlugin;
 impl Plugin for BrookPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<BrookMaterial>::default())
+            .init_resource::<Ponds>()
+            .add_systems(OnEnter(AppState::Loading), |mut ponds: ResMut<Ponds>| ponds.0.clear())
             .add_systems(Update, (flow, splash).run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
     }
 }
@@ -238,16 +266,18 @@ fn flow(
     there: Query<(), With<Brook>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut paints: ResMut<Assets<BrookMaterial>>,
+    mut ponds: ResMut<Ponds>,
 ) {
     if !there.is_empty() {
         return;
     }
     let Some(plan) = plans.get(&land.plan) else { return };
     let middle = origin.here(IVec2::ZERO);
+    ponds.0 = plan.streams.iter().flat_map(|s| [Some(&s.pool), s.spring.as_ref()]).flatten().filter(|p| !p.edge.is_empty()).cloned().collect();
     for s in &plan.streams {
         let paint = paints.add(BrookMaterial { air: Air::of(&area) });
         let mut brook = commands.spawn((InArea, Brook, Name::new("Brook"), Voice::of(s), Transform::from_xyz(middle.x, 0.0, middle.y), Visibility::default()));
-        for mesh in [running(s), standing(s)] {
+        for mesh in [running(s), standing(&s.pool, foot(s), false)].into_iter().chain(s.spring.as_ref().map(|p| standing(p, None, true))) {
             brook.with_child((Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint.clone()), NotShadowCaster));
         }
         if let Some(at) = foot(s) {
@@ -267,6 +297,22 @@ pub(super) fn foot(s: &Stream) -> Option<Vec3> {
 }
 
 impl Still {
+    /// Whether a place (x and z) is in it, or no more than `beside` metres from its edge.
+    pub(super) fn holds(&self, p: Vec2, beside: f32) -> bool {
+        let off = p.distance(self.middle.xz());
+        let out = self.out(Vec3::new(p.x, 0.0, p.y));
+        // Along the line from the middle: a little less than the shortest way.
+        out < 1.0 || off - off / out < beside
+    }
+
+    /// Circles that cover it and `beside` metres more: places (x and z) with how far that goes round each.
+    fn discs(&self, step: f32, beside: f32) -> impl Iterator<Item = Vec3> + '_ {
+        let far = self.edge.iter().map(|e| e.distance(self.middle.xz())).fold(0.0, f32::max);
+        let n = (far / step).ceil() as i32;
+        let all = (-n..=n).flat_map(move |i| (-n..=n).map(move |j| self.middle.xz() + Vec2::new(i as f32, j as f32) * step));
+        all.filter(|p| self.holds(*p, 0.0)).map(move |p| p.extend(step * 0.75 + beside))
+    }
+
     /// How far from the middle a place is, 1 at the edge.
     fn out(&self, at: Vec3) -> f32 {
         let off = (at - self.middle).xz();
@@ -315,8 +361,9 @@ fn running(s: &Stream) -> Mesh {
     let mut flat = Vec3::X;
     let mut hidden = true;
     let mut fallen = 0.0f32;
-    // Metres since it left the pool.
+    // Metres since it left still water: the pool, or the pond it comes from.
     let mut since = f32::MAX;
+    let within = |still: &Still, p: Vec3, much: f32| still.out(p) < much && p.y < still.middle.y + 0.04;
     for i in 0..line.len() {
         let (a, b) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
         let along = (b - a).normalize_or(Vec3::X);
@@ -324,7 +371,7 @@ fn running(s: &Stream) -> Mesh {
         let steep = drop(a, b);
         let long = line[i].distance(a);
         // In the pool there is the pool's own water; what falls goes down into it.
-        let under = s.pool.out(line[i]) < 0.88 && line[i].y < s.pool.middle.y + 0.04;
+        let under = within(&s.pool, line[i], 0.88) || s.spring.as_ref().is_some_and(|p| within(p, line[i], 0.97));
         since = if under { 0.0 } else { since + long };
         // It leaves as clear and pale as the pool is there, and not along a line. A fall is white to its foot.
         let own_look = if steep.max(drop(a, line[i])) > 0.5 { 1.0 } else { smooth((since - long) / 2.4) };
@@ -377,25 +424,29 @@ fn smooth(x: f32) -> f32 {
     x * x * (3.0 - 2.0 * x)
 }
 
-/// The pool, in rings, white where the fall comes down.
-fn standing(s: &Stream) -> Mesh {
+/// The pool or the pond, in rings, white where a fall comes down. `high`: under the open sky, not between banks.
+fn standing(s: &Still, foot: Option<Vec3>, high: bool) -> Mesh {
     // `POOL_DEEP` in the recipe.
     const RINGS: [(f32, f32); 9] = [(0.0, 1.35), (0.2, 1.22), (0.4, 1.09), (0.55, 1.0), (0.7, 0.68), (0.8, 0.46), (0.9, 0.25), (0.96, 0.10), (1.0, 0.0)];
     let mut sheet = Sheet::default();
-    let (middle, many) = (s.pool.middle, s.pool.edge.len());
-    let foot = foot(s);
-    for (out, deep) in RINGS {
-        for edge in &s.pool.edge {
+    let (middle, many) = (s.middle, s.edge.len());
+    let baked = !s.rings.is_empty() && s.rings.iter().all(|r| r.deep.len() == many);
+    let rings: Vec<(f32, Option<&Ring>, f32)> =
+        if baked { s.rings.iter().map(|r| (r.out, Some(r), 0.0)).collect() } else { RINGS.iter().map(|(out, deep)| (*out, None, *deep)).collect() };
+    for &(out, ring, deep) in &rings {
+        for (k, edge) in s.edge.iter().enumerate() {
+            let deep = ring.map_or(deep, |r| r.deep[k]);
             let at = middle + Vec3::new(edge.x - middle.x, 0.0, edge.y - middle.z) * out;
             let torn = foot.map_or(0.0, |f| (1.05 - f.distance(at) / 3.4).clamp(0.0, 1.0));
             sheet.at.push(at.into());
             sheet.up.push([0.0, 1.0, 0.0]);
-            sheet.known.push([deep * 0.5, torn, 1.0, 0.0]);
+            // Below nothing in the last place: `brook.wesl` takes it for open water.
+            sheet.known.push([deep * 0.5, torn, 1.0, if high { -1.0 } else { 0.0 }]);
             sheet.uv.push([at.x - middle.x, at.z - middle.z]);
             sheet.way.push([0.0, 1.0]);
         }
     }
-    for r in 0..RINGS.len() as u32 - 1 {
+    for r in 0..rings.len() as u32 - 1 {
         let w = many as u32;
         for k in 0..w {
             let next = (k + 1) % w;
@@ -432,7 +483,7 @@ mod tests {
         line.extend((1..20).map(|i| Vec3::new(-2.5 + i as f32 * 0.05, 11.05 - i as f32 * 0.53, 0.0)));
         line.extend((0..40).map(|i| Vec3::new(-1.5 + i as f32 * 0.5, 0.98, 0.0)));
         let edge = (0..48).map(|k| Vec2::from_angle(-k as f32 / 48.0 * std::f32::consts::TAU) * 5.0).collect();
-        Stream { line, deep: vec![], mouth: None, pool: Still { middle: Vec3::new(0.0, 0.98, 0.0), edge } }
+        Stream { line, deep: vec![], mouth: None, spring: None, pool: Still { middle: Vec3::new(0.0, 0.98, 0.0), edge, rings: vec![] } }
     }
 
     fn numbers(mesh: &Mesh, of: bevy::mesh::MeshVertexAttribute) -> Vec<[f32; 3]> {
@@ -510,7 +561,7 @@ mod tests {
             shore + (1.0 - i as f32 / 110.0).max(0.0) * side * 1.5
         };
         let deep = (0..200).map(|i| std::array::from_fn(|n| line[i].y - ground(i, n))).collect();
-        let s = Stream::from(Baked { line: line.clone(), deep, pool: Still { middle: Vec3::new(-30.0, 1.0, 0.0), edge: vec![Vec2::new(-29.0, 0.0); 8] } });
+        let s = Stream::from(Baked { line: line.clone(), deep, pool: Still { middle: Vec3::new(-30.0, 1.0, 0.0), edge: vec![Vec2::new(-29.0, 0.0); 8], rings: vec![] }, spring: None });
         let mouth = s.mouth.unwrap();
         assert!((40..130).contains(&mouth), "the banks end at {mouth}");
         assert_eq!(s.line[mouth - 40], line[mouth - 40], "further up nothing changes");
@@ -526,6 +577,40 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// As `stream`, out of a long pond.
+    fn from_a_pond() -> Stream {
+        let edge = (0..48).map(|k| Vec2::from_angle(-k as f32 / 48.0 * std::f32::consts::TAU) * Vec2::new(15.0, 9.0) + Vec2::new(-26.0, 0.0)).collect();
+        Stream { spring: Some(Still { middle: Vec3::new(-26.0, 12.0, 0.0), edge, rings: vec![] }), ..stream() }
+    }
+
+    #[test]
+    fn a_pond_feeds_it_without_a_line() {
+        let s = from_a_pond();
+        let mesh = running(&s);
+        let known = mesh.attribute(Mesh::ATTRIBUTE_COLOR).unwrap();
+        let bevy::mesh::VertexAttributeValues::Float32x4(known) = known else { panic!("no colours") };
+        let first = s.line.iter().position(|p| s.spring.as_ref().unwrap().out(*p) >= 0.97).unwrap();
+        assert!(first > 0 && known[first * MANY + MANY / 2][0] < 0.01, "it begins at {first} with {}", known[first * MANY + MANY / 2][0]);
+        assert_eq!(standing(s.spring.as_ref().unwrap(), None, true).count_vertices(), 9 * 48);
+    }
+
+    #[test]
+    fn one_can_ask_how_high_a_pond_stands() {
+        let s = from_a_pond();
+        let ponds = Ponds(vec![s.pool.clone(), s.spring.clone().unwrap()]);
+        assert_eq!(ponds.level(Vec2::new(-38.0, 1.0)), Some(12.0));
+        assert_eq!(ponds.level(Vec2::new(-26.0, 10.0)), None);
+        assert_eq!(ponds.level(Vec2::new(1.0, 1.0)), Some(0.98));
+        assert!(s.runs(Vec2::new(-30.0, 5.0), 0.5) && !s.runs(Vec2::new(-30.0, 14.0), 0.5));
+        // No grass in it, and none missing far off.
+        let bare: Vec<Vec3> = s.bare().collect();
+        let covered = |p: Vec2| bare.iter().any(|b| b.xy().distance(p) < b.z);
+        for p in s.spring.as_ref().unwrap().edge.iter().map(|e| Vec2::new(-26.0, 0.0).lerp(*e, 0.85)) {
+            assert!(covered(p), "grass in the pond at {p}");
+        }
+        assert!(!covered(Vec2::new(-26.0, 11.0)));
     }
 
     #[test]

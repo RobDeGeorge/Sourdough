@@ -13,6 +13,7 @@ use bevy::shader::ShaderRef;
 use bevy::world_serialization::WorldInstanceReady;
 
 use super::air::Air;
+use super::brook::Ponds;
 use super::origin::Origin;
 use super::ripples::Pool;
 use super::surf::{Surf, Water};
@@ -91,6 +92,7 @@ pub struct Sea<'w> {
     time: Res<'w, Time<Virtual>>,
     surf: Res<'w, Surf>,
     origin: Res<'w, Origin>,
+    ponds: Res<'w, Ponds>,
 }
 
 impl Sea<'_> {
@@ -98,8 +100,11 @@ impl Sea<'_> {
         self.tide.level(&self.area)
     }
 
-    /// Height of the water at a place, or `None` where there is no sea.
+    /// Height of the water at a place, the sea's or a pond's, or `None` where there is none.
     pub fn surface(&self, p: Vec3) -> Option<f32> {
+        if let Some(level) = self.ponds.level(p.xz() - self.origin.here(IVec2::ZERO)) {
+            return Some(level);
+        }
         let level = self.level()?;
         let (at, t) = (p.xz() + self.origin.patterns(), self.time.elapsed_secs_wrapped());
         let deep = self.surf.spot(at).map_or(4.0, |s| s.deep + self.tide.height);

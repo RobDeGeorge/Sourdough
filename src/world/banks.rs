@@ -88,6 +88,7 @@ fn set_down(mut commands: Commands, shapes: Res<Shapes>, land: Res<Land>, plans:
     for s in &plan.streams {
         let mut stones = around(&s.pool, foot(s));
         stones.extend(along(s, &plan.ways));
+        stones.extend(s.spring.iter().flat_map(|p| shore(p, s.line.iter().find(|l| !p.holds(l.xz(), 0.0)).copied(), &plan.ways)));
         stones.extend(stepping(&s.line, &s.deep, REACH, &plan.ways, SHAPES.len() - STEPS).into_iter().map(|stone| Stone { kind: STEPS + stone.kind, ..stone }));
         info!("banks: {} stones in and by the stream", stones.len());
         if switches.on("stream_ferns") {
@@ -348,6 +349,35 @@ fn along(s: &Stream, ways: &[Vec2]) -> Vec<Stone> {
     }
 }
 
+/// Round the pond on the hill: companies of stones with bare shore between them, more of them
+/// where the water runs out, half in the water.
+fn shore(pond: &Still, out: Option<Vec3>, ways: &[Vec2]) -> Vec<Stone> {
+    let middle = pond.middle.xz();
+    let mut all = vec![];
+    for (k, edge) in pond.edge.iter().enumerate() {
+        let next = pond.edge[(k + 1) % pond.edge.len()];
+        for part in 0..(edge.distance(next) / 0.45).ceil().max(1.0) as usize {
+            let n = 20_000 + k * 16 + part;
+            let on = edge.lerp(next, luck(n, 40));
+            let door = out.map_or(99.0, |o| o.xz().distance(on));
+            let company = patchy(on.x / 3.1, on.y / 3.1, 29) + 0.30 * (1.0 - door / 7.0).max(0.0);
+            // The very outflow stays open.
+            if door < 1.7 || luck(n, 41) > ((company - 0.52) * 3.2).clamp(0.0, 0.75) {
+                continue;
+            }
+            let at = middle + (on - middle) * (0.93 + 0.10 * luck(n, 42));
+            if ways.iter().any(|w| w.distance(at) < 1.6) {
+                continue;
+            }
+            let big = luck(n, 43) < 0.12;
+            let kind = if big { [1, 2, 3][n % 3] } else { [3, 4, 5, 5][n % 4] };
+            let size = if big { 0.9 + 0.5 * luck(n, 44) } else { 0.45 + 0.55 * luck(n, 44) };
+            all.push(Stone { kind, at: Vec3::new(at.x, pond.middle.y - 0.05 - 0.08 * size, at.y), turn: luck(n, 45) * std::f32::consts::TAU, size });
+        }
+    }
+    all
+}
+
 /// One stone, in the axes of the world, at the height of the water.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Stone {
@@ -426,7 +456,7 @@ mod tests {
     }
 
     fn pool(middle: Vec3) -> Still {
-        Still { middle, edge: (0..48).map(|k| middle.xz() + Vec2::from_angle(-k as f32 / 48.0 * std::f32::consts::TAU) * 6.0).collect() }
+        Still { middle, rings: vec![], edge: (0..48).map(|k| middle.xz() + Vec2::from_angle(-k as f32 / 48.0 * std::f32::consts::TAU) * 6.0).collect() }
     }
 
     #[test]
@@ -448,7 +478,7 @@ mod tests {
     fn stones_in_the_banks_leave_the_path_free() {
         let (_, deep, ways) = ford();
         let long: Vec<Vec3> = (0..500).map(|i| Vec3::new(i as f32 * 0.25, 2.9 - i as f32 * 0.003, 0.0)).collect();
-        let s = Stream { mouth: None, deep: vec![deep[0]; long.len()], pool: pool(long[0]), line: long };
+        let s = Stream { mouth: None, spring: None, deep: vec![deep[0]; long.len()], pool: pool(long[0]), line: long };
         let ways: Vec<Vec2> = ways.iter().map(|w| *w + Vec2::X * 30.0).collect();
         let stones = along(&s, &ways);
         assert!((6..=25).contains(&stones.len()), "{} stones", stones.len());
@@ -459,7 +489,7 @@ mod tests {
     fn ferns_stand_on_the_banks() {
         let (_, deep, ways) = ford();
         let long: Vec<Vec3> = (0..500).map(|i| Vec3::new(i as f32 * 0.25, 2.9 - i as f32 * 0.003, 0.0)).collect();
-        let s = Stream { mouth: None, deep: vec![deep[0]; long.len()], pool: pool(long[0]), line: long };
+        let s = Stream { mouth: None, spring: None, deep: vec![deep[0]; long.len()], pool: pool(long[0]), line: long };
         let ways: Vec<Vec2> = ways.iter().map(|w| *w + Vec2::X * 30.0).collect();
         let green = ferns(&s, &ways, &[]);
         assert!((25..=160).contains(&green.len()), "{} ferns", green.len());
@@ -473,10 +503,22 @@ mod tests {
     }
 
     #[test]
+    fn stones_in_companies_round_a_pond() {
+        let middle = Vec3::new(-87.0, 39.2, 166.0);
+        let edge = (0..72).map(|k| middle.xz() + Vec2::from_angle(-k as f32 / 72.0 * std::f32::consts::TAU) * Vec2::new(16.0, 9.5)).collect();
+        let pond = Still { middle, edge, rings: vec![] };
+        let door = Vec3::new(-71.0, 39.2, 166.0);
+        let all = shore(&pond, Some(door), &[]);
+        assert!((20..140).contains(&all.len()), "{} stones", all.len());
+        assert!(all.iter().all(|s| s.at.xz().distance(door.xz()) > 0.9 && (39.0..39.2).contains(&s.at.y)));
+        assert!(all.iter().any(|s| s.at.x < -92.0) && all.iter().any(|s| s.at.x > -82.0));
+    }
+
+    #[test]
     fn birches_lean_over_the_water() {
         let (_, deep, ways) = ford();
         let long: Vec<Vec3> = (0..600).map(|i| Vec3::new(i as f32 * 0.25, 2.9 - i as f32 * 0.003, 0.0)).collect();
-        let s = Stream { mouth: None, deep: vec![deep[0]; long.len()], pool: pool(long[0]), line: long };
+        let s = Stream { mouth: None, spring: None, deep: vec![deep[0]; long.len()], pool: pool(long[0]), line: long };
         let trees = birches(&s, &ways);
         assert!((5..=30).contains(&trees.len()), "{} birches", trees.len());
         assert!(trees.iter().any(|t| t.at.z > 0.0) && trees.iter().any(|t| t.at.z < 0.0), "all on one bank");
