@@ -28,9 +28,10 @@ def barrel(name, seed, wood, iron, height=0.82, belly=0.29, ends=0.225):
     short = {n: chance.uniform(0.014, 0.034) for n in chance.sample(range(len(shares)), chance.randint(1, 2))}
     for n, share in enumerate(shares):
         b = a + math.tau * share / whole
-        gap = r.uniform(0.002, 0.011)
+        gap = r.uniform(0.0015, 0.0045)  # wider, and the sky shows between two staves
         angles = (a + gap, (a + b) / 2, b - gap)
-        out, twist = r.gauss(0, 0.0028), r.gauss(0, 0.0022)
+        # None stands out as far as the hoops, 0.0065, or it cuts them in two.
+        out, twist = (min(max(r.gauss(0, w), -2 * w), 0.0018) for w in (0.0028, 0.0022))
         long = [r.uniform(-0.007, 0.004), r.uniform(-0.001, 0.004) - short.get(n, 0.0)]
         rows = []
         for i in range(levels):

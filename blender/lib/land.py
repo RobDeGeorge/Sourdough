@@ -399,7 +399,7 @@ def forest(land, count, where, size=(5.0, 9.0), seed=0, clump=0.0, outside=60.0)
     far = outside + (np.abs(land.x).max() - outside - 5) * rng.uniform(0, 1, n) ** 1.9
     turn = rng.uniform(0, 2 * np.pi, n)
     x, y = far * np.cos(turn) * 1.25, far * np.sin(turn) * 1.25
-    chance = _sample(land, np.broadcast_to(where, land.x.shape), x, y) * (np.maximum(abs(x), abs(y)) > outside + 8)  # nobody bumps into one that is not solid
+    chance = _sample(land, np.broadcast_to(where, land.x.shape), x, y) * (np.maximum(abs(x), abs(y)) > outside + 5)  # nobody bumps into one that is not solid
     if clump:
         chance = chance * smooth(clump - 0.2, clump + 0.1, fbm(x, y, 38, 3, seed + 900) * 0.5 + 0.5)
     ok = np.flatnonzero(rng.uniform(0, 1, n) < chance)[:count]
