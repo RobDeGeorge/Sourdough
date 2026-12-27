@@ -798,22 +798,22 @@ t_check-here() {
   local to="$RESULTS/$key" kind=full
   # Live's own build is what `back` would need: it stays until there is a new one.
   [ "$key" = "$(vouched main)" ] || rm -rf "$to"
-  rm -rf "$SHOTS"
-  local parts="test walk web desktop webtest tour" began=$SECONDS
+  rm -rf "$SHOTS" target/desktoptest
+  local parts="test walk web desktop webtest tour desktoptest" began=$SECONDS
   if [ -z "${1:-}" ] && only_page; then
     echo "only the page has changed since what is live: the browser test is enough"
     kind=page
-    part webtest; t_web; t_desktop; ( t_webtest )
+    part webtest; t_web; t_desktop; ( t_webtest ); part desktoptest; t_desktoptest
   else
     if [ "${1:-}" != full ] && parts=$(only_files); then
       kind=files
       echo "only files the game reads have changed since what is live: the short check$([ -z "$parts" ] || echo ", and the walks")"
       if only_looks; then
         echo "and only shaders, textures or views: three more pictures instead of the browser test"
-        export SEE=1; parts+=" web desktop tour"
-      else parts+=" web desktop webtest tour"; fi
+        export SEE=1; parts+=" web desktop tour desktoptest"
+      else parts+=" web desktop webtest tour desktoptest"; fi
       [ -f "$QUICK/$key" ] || parts="test $parts"
-    else parts="test walk web desktop webtest tour"; fi
+    else parts="test walk web desktop webtest tour desktoptest"; fi
     # In brackets, so that each takes its web server down with it.
     local p after=${MT_AFTER:-}
     for p in $parts; do
@@ -830,6 +830,10 @@ t_check-here() {
   [ -z "${MT_MEMBERS:-}" ] || echo "$MT_MEMBERS" >"$to/members"
   echo "$MT_COMMIT" >"$to/commit"; echo "$MT_FROM" >"$to/from"; echo "$kind" >"$to/kind"
   if [ "$kind" != page ]; then cp target/tour/speed.txt target/tour/sheet.jpg "$to/"; cp -a target/tour/new "$to/pictures"; fi
+  if [ -f target/desktoptest/sheet.jpg ]; then
+    cp target/desktoptest/sheet.jpg "$to/desktop.jpg"; cp -a target/desktoptest/pictures "$to/desktop"
+    echo "browser beside desktop: $to/desktop.jpg"
+  fi
   if [ -d target/tour/see ]; then cp -a target/tour/see "$to/see"; echo "look at these too before you say ok: $to/see"; fi
   local last="$MT_FROM/target/last-check"
   if [ "$kind" != page ] && [ -d "$last" ]; then
@@ -988,6 +992,7 @@ t_part-here() {
     walk) t_walk $MT_ROUTES ;;
     web) t_web ;;
     desktop) t_web; t_desktop ;;
+    desktoptest) t_web; t_desktop; t_desktoptest ;;
     webtest) t_web; ( t_webtest ) ;;
     tour) t_web; ( t_tour ) ;;
     *) echo "no such part: $1"; exit 1 ;;
@@ -1147,8 +1152,18 @@ t_desktop() {
     if [ -n "${MT_ALONE:-}" ]; then one_build cargo build -q --release; else t_spare cargo build -q --release; fi
     cp target/release/mindtide dist/desktop/mindtide
   fi
-  cp web/desktop/* dist/desktop/
+  find web/desktop -maxdepth 1 -type f -exec cp {} dist/desktop/ \;
   python3 "$TOOLS/scripts/desktop_list.py" dist "$(vouched)" "$(git log -1 --no-merges --format=%s)"
+}
+# As a player's computer gets it: installed from this build by the launcher, started, round the ten spots.
+t_desktoptest() {
+  [ -f dist/desktop/files.json ] || return 0
+  # Only a program that can draw without a window can be tried so.
+  if ! grep -q MINDTIDE_SPOTS dist/desktop/mindtide; then echo "NOTE  this program cannot go round by itself: the desktop version was built and not tried"; return 0; fi
+  room 3500
+  rm -rf target/desktoptest
+  local beside=""; if [ -d target/tour/new ]; then beside=$PWD/target/tour/new; fi
+  BESIDE=$beside bash "$TOOLS/scripts/desktop/check.sh" "$PWD" "$TOOLS/scripts/look/spots.json" target/desktoptest
 }
 put_live() { # commit, its browser build
   local gate
@@ -1353,7 +1368,7 @@ case "${1:-}" in
   webtest) alone "$@" ;;
 esac
 case "${1:-}" in
-  export|land|photo|new-area|test|walk|web|webtest|speed|turn|spare|compile|desktop|quick|batch|part-here|check|check-here|after|review|preview|lend|deploy|back|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
+  export|land|photo|new-area|test|walk|web|webtest|speed|turn|spare|compile|desktop|desktoptest|quick|batch|part-here|check|check-here|after|review|preview|lend|deploy|back|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
   run) cargo run ;;
   ""|help|-h|--help) usage ;;
   # Said as a failure: a script that asked for something this copy lacks must not go on.
