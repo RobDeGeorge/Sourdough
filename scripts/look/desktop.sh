@@ -24,6 +24,25 @@ play; window; since "a window"
 for _ in $(seq 100); do [ "$(colours)" -gt 3 ] && break; sleep 0.05; done; since "something in it"; shot 00-loading 0.1
 for _ in $(seq 180); do [ "$(colours)" -gt 5000 ] && break; sleep 0.5; done; since "the world"
 shot 01-playing 3
+if [ "${1:-}" = more ]; then
+  key t; say "tp porch"; key Return Escape; shot 30-porch 1.5
+  key e; shot 31-talking 1; key e; shot 32-next; key Escape; shot 33-after
+  key t; say "note seen from the porch"; key Return; sleep 3; say "tp dock"; key Return Escape; sleep 1
+  key b 5; sleep 1.5; xdotool mousemove 411 268; sleep 0.3; shot 34-over-picture; xdotool click 1; shot 35-picture 2
+  key Escape; shot 36-back-on-notes 1; xdotool mousemove 324 268; sleep 0.3; xdotool click 1; shot 37-went-there 1.5
+  key c; shot 38-bookmark 1; tail -n 3 "$OUT/server.log"
+  key Tab; xdotool keydown space; sleep 1; xdotool keyup space; shot 39-flying; key Tab
+  xdotool windowfocus "$(xdotool search --maxdepth 0 '' | head -1)"; shot 40-focus-lost 1; xdotool windowfocus "$W"; key Escape
+  key t; say "travel workshop"; key Return; shot 41-travelling 0.4; sleep 12; key Escape; shot 42-workshop 1
+  key F10; wait $GAME_IS; echo "F10: $?"; kill $SERVED
+  # A new version, from a server that knows nothing else.
+  mkdir -p "$OUT/new/desktop"; echo '{"version": "8", "what": "An invented novelty"}' > "$OUT/new/desktop/version.json"
+  python3 -m http.server -d "$OUT/new" "$PORT" >/dev/null 2>&1 & SERVED=$!
+  export MINDTIDE_VERSION=7; sleep 1; play; window; sleep 14; key t; say "tp porch"; key Return Escape; shot 43-offer 1
+  key y; wait $GAME_IS; echo "Y: $? (75 is right)"; cat "$OUT/config/mindtide/back.json"; echo
+  MINDTIDE_VERSION=8; play; window; sleep 14; shot 44-same-spot; ls "$OUT/config/mindtide"
+  key F10; wait $GAME_IS; echo "F10: $?"; exit
+fi
 key Escape; shot 02-menu
 key 2; shot 03-settings
 key Down Right Right Right Down Down Left Left Left Left; shot 04-settings-moved 1.5
