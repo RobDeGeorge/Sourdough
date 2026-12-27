@@ -12,7 +12,8 @@ from pathlib import Path
 
 import bmesh
 import bpy
-from mathutils import Matrix
+import numpy as np
+from mathutils import Matrix, noise
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "lib"))
@@ -82,11 +83,64 @@ def cut(me, every):
 for o in built:
     if o.name in ("Shed_Boards", "Shed_Frame", "Shed_Laths", "Shed_Roof"):
         cut(o.data, (0, 0, 0.45) if o.name == "Shed_Boards" else (0.8, 0.8, 0.8))
+
+
+def gritstone(o):
+    """A plain grey stone with a little life in it: the rock of the land has layers, and on a wheel they look like wood."""
+    m = bpy.data.materials.new("Gritstone")
+    m.use_nodes = True
+    skin = m.node_tree.nodes["Principled BSDF"].inputs
+    skin["Base Color"].default_value, skin["Roughness"].default_value, skin["Metallic"].default_value = (0.125, 0.118, 0.104, 1), 0.95, 0
+    o.data.materials.clear()
+    o.data.materials.append(m)
+    layer = o.data.color_attributes["Color"]
+    for k, c in enumerate(layer.data):
+        at = o.data.vertices[k if layer.domain == "POINT" else o.data.loops[k].vertex_index].co
+        tone = 0.88 + 0.16 * noise.noise(at * 5) + 0.10 * noise.noise(at * 23)
+        c.color = (tone, tone, tone * 0.99, 1)
+
+
+def even(me):
+    """The same shade right across a board at one height. A corner behind the next board sees nothing, the other sees the
+    whole shed, and between those two the shade ran in dark triangles."""
+    b = bmesh.new()
+    b.from_mesh(me)
+    b.verts.ensure_lookup_table()
+    board, count = {}, 0
+    for v in b.verts:
+        if v.index in board:
+            continue
+        todo = [v]
+        while todo:
+            w = todo.pop()
+            if w.index not in board:
+                board[w.index] = count
+                todo += [e.other_vert(w) for e in w.link_edges]
+        count += 1
+    b.free()
+    a = np.empty(len(me.loops) * 4, np.float32)
+    me.color_attributes["Color"].data.foreach_get("color", a)
+    sides, rows = {}, {}
+    for p in me.polygons:
+        side = (board[p.vertices[0]], *(round(c) for c in p.normal))
+        for k in p.loop_indices:
+            sides.setdefault(side, []).append(k)
+            rows.setdefault((*side, round(me.vertices[me.loops[k].vertex_index].co.z / 0.15)), []).append(k)
+    usual = {side: float(np.percentile(a[np.array(ks) * 4 + 3], 70)) for side, ks in sides.items()}
+    for row, ks in rows.items():
+        at = np.array(ks) * 4 + 3
+        a[at] = max(float(a[at].max()) * 0.5 + float(a[at].mean()) * 0.5, 0.75 * usual[row[:-1]])
+    me.color_attributes["Color"].data.foreach_set("color", a)
+    return count
+
+
+gritstone(bpy.data.objects["Grindstone_Stone"])
 shading.FAR = 4.5  # under a roof the sky is further off than between two boards
 print("grain on", sum(grain(o.data, ("PBR_DarkTimber", "PBR_DockPlanks")) for o in built), "boards")
 bpy.ops.mesh.primitive_plane_add(size=60)
 bpy.context.object.name = "Ground"  # darkens what is close above it, and stays here
 print("shaded", shading.shade(list(bpy.data.objects)), "shapes")
+print("evened", even(bpy.data.objects["Shed_Boards"].data), "boards")
 for o in bpy.data.objects:
     o.select_set(o in built)
 bpy.ops.export_scene.gltf(filepath=str(TO), export_format="GLB", use_selection=True, export_yup=True, export_texcoords=True, export_normals=True,
