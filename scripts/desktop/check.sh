@@ -17,7 +17,16 @@ curl -fsS "http://127.0.0.1:$port/desktop/mindtide.py" | "${clean[@]}" python3 -
 log="$home/.local/share/mindtide/last.log"
 # First it stands at the first spot, where tower and house are in view, and takes picture after picture: when is all of it there?
 # Then round twice: on the first the card's driver still makes its programs, so only the second is measured and pictured.
-python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); json.dump([{**s[0], "name": f"start-{i:02}"} for i in range(1, 9)] + [{**p, "name": "first-" + p["name"]} if p is s[0] else p for p in s] + s, open(sys.argv[2],"w"))' "$spots" "$out/twice.json"
+# In between it walks from the dock to the kitchen and back, once right after the start and once at the very end: 23 s each.
+walk=""; ! grep -q 'HITCH ' "$from/dist/desktop/mindtide" || walk=$HERE/../look/walk.json # an older program cannot
+python3 - "$spots" "$out/twice.json" $walk <<'P'
+import json, sys
+s = json.load(open(sys.argv[1]))
+walk = json.load(open(sys.argv[3])) if len(sys.argv) > 3 else []
+first = [{**s[0], "name": "first-" + s[0]["name"]}] + s[1:]
+start = [{**s[0], "name": f"start-{i:02}"} for i in range(1, 9)]
+json.dump(start + [{**w, "name": "cold"} for w in walk] + first + s + [{**w, "name": "warm"} for w in walk], open(sys.argv[2], "w"))
+P
 rc=0 began=$(date +%s.%N)
 "${clean[@]}" MINDTIDE_OFFSCREEN=1 MINDTIDE_SPOTS="$out/twice.json" MINDTIDE_SHOTS="$out/pictures" RUST_LOG=warn NO_COLOR=1 \
   timeout "${DESKTOP_WAIT:-240}" python3 "$home/.local/share/mindtide/launcher.py" link mindtide://start || rc=$?

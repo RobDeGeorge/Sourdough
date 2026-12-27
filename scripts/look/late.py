@@ -3,10 +3,12 @@
 
 late.py <frames.json>                         the browser's tour: {"live": [round, ...], "new": [...]}, a round being
                                               {spot: [ms of every picture]}
-late.py --desktop <new last.log> [<live's>]   the desktop's tour: its lines SPOT name mean slowest-twentieth worst count [late]
+late.py --desktop <new last.log> [<live's>]   the desktop's tour: its lines SPOT name mean slowest-twentieth worst count [late],
+                                              WALK name mean 99-in-100 worst count late seconds places stuck
+                                              and HITCH name ms second x z where-to
 
-Late is over 33.3 ms: two turns of a 60 Hz screen. It only tells and never fails. The eye stands still at every spot,
-so a hitch that comes from walking does not show here."""
+Late is over 33.3 ms: two turns of a 60 Hz screen. It only tells and never fails. The eye stands still at every spot;
+a hitch that comes from walking shows on the desktop's walks only."""
 import json, re, sys
 
 LATE = 33.3
@@ -42,6 +44,36 @@ def verdict(rows, what, apart=""):
     print(f"NOTE  {what}: {count} over {LATE} ms, at {where}{beside}")
 
 
+def walks(path):
+    """{name: (its words, its hitches)}"""
+    found = {}
+    try:
+        lines = open(path, errors="replace").read().splitlines()
+    except OSError:
+        return found
+    for line in lines:
+        w = line.split(None, 9)
+        if w[:1] == ["WALK"] and len(w) == 10:
+            found[w[1]] = (w[2:], [])
+        elif w[:1] == ["HITCH"] and w[1] in found:
+            found[w[1]][1].append(line.split(None, 6)[2:])
+    return found
+
+
+def tell_walks(new, old):
+    for name, how in (("cold", "right after the start"), ("warm", "once all has been seen")):
+        if name not in new:
+            continue
+        def words(w):
+            return f"{w[4]} of {w[3]} pictures over {LATE} ms, worst {float(w[2]):.0f}, 99 in 100 under {float(w[1]):.1f}, mean {float(w[0]):.1f}"
+        w, hitches = new[name]
+        beside = f"; live in its own check: {words(old[name][0])}" if name in old else ""
+        halted = f"; STUCK {w[7]} times, {w[6]} places reached" if w[7] != "0" else ""
+        print(f"{'NOTE  ' if w[4] != '0' or halted else ''}desktop, walking {w[5]} s {how}: {words(w)}{halted}{beside}")
+        for ms, after, x, z, *to in hitches:
+            print(f"      {float(ms):4.0f} ms after {after} s at {x} {z}, on the way: {' '.join(to)}")
+
+
 if sys.argv[1] == "--desktop":
     def read(path):
         """The lines of start, first round and second round, each {name: (late, all, worst)}."""
@@ -68,6 +100,7 @@ if sys.argv[1] == "--desktop":
         if rows:
             table(rows, f"desktop, {part}")
             verdict(rows, f"desktop, {part}", " (measured in its own check, at another hour)")
+    tell_walks(walks(sys.argv[2]), walks(sys.argv[3]) if len(sys.argv) > 3 else {})
 else:
     data = json.load(open(sys.argv[1]))
     def of(rounds, name):
