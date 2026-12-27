@@ -101,7 +101,6 @@ fn say_which(mut commands: Commands, running: Res<Running>) {
     commands.spawn((
         Which,
         GlobalZIndex(26),
-        Pickable::IGNORE,
         Node { position_type: PositionType::Absolute, left: px(24), bottom: px(14), ..default() },
         children![(words(running.line(), 12.0, PEARL.with_alpha(0.75)), shadow())],
     ));
