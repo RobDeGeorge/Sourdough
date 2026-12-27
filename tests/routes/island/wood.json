@@ -27,7 +27,7 @@
    "name": "along the fallen pine, on its east side",
    "to": [
     -89,
-    34
+    37.0
    ],
    "expect": "reach"
   },
@@ -35,7 +35,7 @@
    "name": "over its trunk",
    "to": [
     -95,
-    34.5
+    37.0
    ],
    "expect": "reach"
   },
