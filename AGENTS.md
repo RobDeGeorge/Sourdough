@@ -95,6 +95,8 @@ waiting for tests, most of them speed tests of the same slowdown. So:
   long Python job too, such as baking tiles. `mt photo` and `mt quick` build that way by themselves.
   Native builds go one at a time, everybody's together, and wait for memory: so `scripts/mt spare cargo ...`, never a bare `cargo`.
   They stand in a line: unit tests first, whole builds twenty minutes further back. Every `cargo` inside `mt spare` does, in `bash -c "..."` too.
+  Beside a whole build only one world runs, beside other builds two, else three, and what has just begun counts with all it will need.
+  A world of your own (`scripts/mt spare ... target/debug/mindtide`) waits for such a place too.
   A folder that has no engine built for that kind of build takes the finished parts from one that has, so only the game is compiled.
 - Small Blender work, on a scratch file or a single thing, need not wait for `.building`:
   `scripts/mt spare --cap 3 blender --background ...`. It gets 3 GB and no more, and no graphics card, so
