@@ -1272,7 +1272,11 @@ t_tidy() {
 case "${1:-}" in
   # Built before the turn: nobody need wait for a compiler.
   speed) if [ "${2:-}" != --again ] && [ "${2:-}" != --dist ]; then [ -n "${MT_ALONE:-}" ] || t_web >/dev/null; alone "$@"; fi ;;
-  webtest|deploy) alone "$@" ;;
+  deploy)
+    # Said at once, and not after waiting a whole turn.
+    if [ "$PWD" = "$LIVE" ] && [ $# -gt 1 ]; then echo "nothing went live: this is the live folder. Call it from your own, or MT_HERE=<your folder> before it"; exit 1; fi
+    alone "$@" ;;
+  webtest) alone "$@" ;;
 esac
 case "${1:-}" in
   export|land|photo|new-area|test|walk|web|webtest|speed|turn|spare|compile|quick|batch|part-here|check|check-here|after|review|preview|lend|deploy|back|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
