@@ -246,7 +246,9 @@ fn show_bars(
         let top = (place.translation.y - node.size.y / 2.0 - outer_place.translation.y + outer.size.y / 2.0 - outer.border.min_inset.y) * scale;
         let shown = thumb(node.size.y * scale, node.content_size.y * scale, scroll.0.y);
         let mut beside = bars.iter_many_mut(beside);
-        while let Some(Ok((mut bar, mut seen))) = beside.fetch_next() {
+        while let Some(one) = beside.fetch_next() {
+            // Whatever else stands in the frame is no bar.
+            let Ok((mut bar, mut seen)) = one else { continue };
             seen.set_if_neq(if shown.is_some() { Visibility::Inherited } else { Visibility::Hidden });
             if let Some((from, long)) = shown {
                 let (top, height) = (px((top + from).round()), px(long.round()));
@@ -686,5 +688,53 @@ mod tests {
         assert_eq!(items.first(), Some(&Item::Do(Act::Resume, "Resume")));
         assert_eq!(items.last(), Some(&Item::Do(Act::Quit, "Leave the Game (F10)")));
         assert!(items.iter().any(|i| matches!(i, Item::Travel { area, .. } if area == "twinmoon_cove")));
+    }
+
+    /// The page of keys is longer than its frame, whatever the screen: it can be moved to its end,
+    /// and a bar says so.
+    #[test]
+    fn a_long_page_moves_to_its_end() {
+        use bevy::render::{RenderPlugin, settings::{RenderCreation, WgpuSettings}};
+        let mut app = App::new();
+        let nothing_drawn = WgpuSettings { backends: None, ..default() };
+        app.add_plugins(
+            DefaultPlugins
+                .build()
+                .disable::<bevy::winit::WinitPlugin>()
+                .disable::<bevy::log::LogPlugin>()
+                .set(RenderPlugin { render_creation: RenderCreation::Automatic(Box::new(nothing_drawn)), ..default() }),
+        )
+        .init_resource::<Menu>()
+        .init_resource::<Kept>()
+        .init_resource::<Heading>()
+        .insert_resource(Panel::Paused)
+        .add_message::<Act>()
+        .add_message::<ToGame>()
+        .add_systems(Startup, (setup, |mut commands: Commands| _ = commands.spawn(Camera2d)))
+        .add_systems(Update, (keys, fill).chain())
+        .add_systems(PostUpdate, (wheel, show_bars).chain().after(UiSystems::PostLayout));
+        app.finish();
+        app.cleanup();
+        app.world_mut().resource_mut::<Menu>().turn_to(Page::Keys);
+        for _ in 0..4 {
+            app.update();
+        }
+        let world = app.world_mut();
+        let mut panes = world.query_filtered::<(&mut ScrollPosition, &ComputedNode), With<Pane>>();
+        let (place, node) = panes.single_mut(world).unwrap();
+        println!("frame {:?}, content {:?}, scale {}", node.size, node.content_size, node.inverse_scale_factor);
+        assert!(node.content_size.y > node.size.y + 40.0);
+        assert_eq!((place.0.y, node.scroll_position.y), (0.0, 0.0));
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::ArrowDown);
+        for _ in 0..60 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            app.update();
+        }
+        let world = app.world_mut();
+        let (place, node) = panes.single(world).unwrap();
+        println!("asked {:?}, drawn at {:?}", place.0, node.scroll_position);
+        assert!(node.scroll_position.y > 40.0);
+        let seen = world.query_filtered::<&Visibility, With<ScrollBar>>().single(world).unwrap();
+        assert_eq!(*seen, Visibility::Inherited);
     }
 }

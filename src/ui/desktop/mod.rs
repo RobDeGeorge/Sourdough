@@ -193,9 +193,15 @@ fn press_keys(
     let mut asked: Vec<Act> = acts.read().copied().collect();
     let escape = keys.just_pressed(KeyCode::Escape);
     let left = focus.read().filter(|f| !f.focused).count() > 0 && !unattended();
+    // A slow picture can bring the Esc that shuts a panel and the next key together: that key
+    // counts as pressed after it.
+    let shut = escape && matches!(*panel, Panel::Note | Panel::Console | Panel::Claude);
+    if shut {
+        *panel = Panel::None;
+    }
     match &*panel {
         Panel::None => {
-            if escape || left {
+            if (escape && !shut) || left {
                 *panel = Panel::Paused;
             } else if keys.just_pressed(KeyCode::Backspace) {
                 game.write(ToGame::ReturnToSpawn);
@@ -220,7 +226,6 @@ fn press_keys(
             }
         }
         Panel::Paused if escape => asked.push(Act::Resume),
-        Panel::Note | Panel::Console | Panel::Claude if escape => *panel = Panel::None,
         Panel::Picture if escape || mouse.just_pressed(MouseButton::Left) => *panel = Panel::Paused,
         Panel::Talking { .. } if escape => asked.push(Act::CloseDialogue),
         // The key press that opened the dialogue must not also advance it.
@@ -353,6 +358,21 @@ mod tests {
         let mut app = game();
         tap(&mut app, KeyCode::Escape);
         assert!(matches!(app.world().resource(), Panel::Paused));
+        tap(&mut app, KeyCode::Escape);
+        assert!(matches!(app.world().resource(), Panel::None));
+    }
+
+    #[test]
+    fn a_key_in_the_same_picture_as_esc_is_not_lost() {
+        let mut app = game();
+        app.insert_resource(Panel::Console);
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyN);
+        tap(&mut app, KeyCode::Escape);
+        assert!(matches!(app.world().resource(), Panel::None));
+        assert!(matches!(app.world().resource::<Soon>().0, Some(Act::OpenNote)));
+        // Esc alone shuts the panel, and does not open the menu as well.
+        let mut app = game();
+        app.insert_resource(Panel::Note);
         tap(&mut app, KeyCode::Escape);
         assert!(matches!(app.world().resource(), Panel::None));
     }

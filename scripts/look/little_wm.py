@@ -56,6 +56,10 @@ before, event = {}, Event()
 while True:
     x.XNextEvent(d, c.byref(event))
     m = event.message
+    # Gone: the next window may get the same number. (Here the third field says which, not `window`.)
+    if event.type in (17, 18):
+        before.pop(m.message_type, None)
+        continue
     if event.type != 33 or m.message_type != state or full not in (m.data[1], m.data[2]):
         continue
     want = m.data[0] == 1 or (m.data[0] == 2 and m.window not in before)
@@ -66,4 +70,4 @@ while True:
         x.XMoveResizeWindow(d, m.window, 0, 0, *before.pop(m.window))
     tell(m.window, state, ATOM, [full] if want else [])
     x.XSync(d, 0)
-    print("whole screen" if want else "window", *size(m.window), flush=True)
+    print("whole screen" if want else "window", *size(m.window), f"(number {m.window})", flush=True)
