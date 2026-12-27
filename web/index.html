@@ -657,6 +657,7 @@
       hands: (e) => { held.hands = e.state; showHands(); },
       boat: (e) => { held.boat = e.state; showHands(); },
       seat: (e) => { held.seat = e.state; showHands(); },
+      door: (e) => { held.door = e.state; showHands(); },
       body: (e) => { held.body = e.state; showHands(); },
       ship: (e) => { held.ship = e.state; showHands(); },
       engine: (e) => { sound.engine(e); showGauges(e); },
@@ -1148,10 +1149,10 @@
       gauges.style.display = aboard && !inside ? 'block' : 'none';
       gauges.textContent = `${Math.round(speed * 3.6)} km/h   ${high < 10 ? high.toFixed(1) : Math.round(high)} m up`;
     }
-    const held = { hands: null, boat: null, seat: null, body: null, ship: null };
+    const held = { hands: null, boat: null, seat: null, door: null, body: null, ship: null };
     function showHands() {
       const hints = { within_reach: '<b>G</b> Pick up', carrying: '<b>F</b> Throw &nbsp; <b>G</b> Put down',
-        near: '<b>E</b> Take the oars', afloat: '<b>W A S D</b> Row', seat: '<b>E</b> Sit down', seated: '<b>E</b> Get up', low: '<b>Ctrl</b> Stand up', swimming: '<b>Q</b> Dive &nbsp; <b>Shift</b> Faster', under: '<b>Space</b> Up &nbsp; <b>Q</b> Down', ledge: '<b>Space</b> Climb out', landing: '<b>W A S D</b> Row &nbsp; <b>E</b> Step out' };
+        near: '<b>E</b> Take the oars', afloat: '<b>W A S D</b> Row', seat: '<b>E</b> Sit down', seated: '<b>E</b> Get up', shut: '<b>E</b> Open the door', open: '<b>E</b> Shut the door', low: '<b>Ctrl</b> Stand up', swimming: '<b>Q</b> Dive &nbsp; <b>Shift</b> Faster', under: '<b>Space</b> Up &nbsp; <b>Q</b> Down', ledge: '<b>Space</b> Climb out', landing: '<b>W A S D</b> Row &nbsp; <b>E</b> Step out' };
       hints.loading = `${hints.near} with it &nbsp; ${hints.carrying}`;
       // Q and not Ctrl: Ctrl with W would close the page.
       const steer = '<b>W S</b> Ahead, back &nbsp; <b>A D</b> or mouse Steer &nbsp; <b>Space Q</b> Up, down &nbsp; <b>Shift</b> Faster &nbsp; <b>V</b> View';
@@ -1161,12 +1162,12 @@
         adrift: '<b>W</b> Taxi &nbsp; <b>Space</b> Take off &nbsp; Too deep to climb out', flying: steer,
         steep: 'Too steep to land here', edge: 'The wind turns you back: that is as far as the world goes',
       };
-      if (held.ship && (held.ship !== 'beside' || !(held.seat || held.hands || held.boat))) {
+      if (held.ship && (held.ship !== 'beside' || !(held.seat || held.door || held.hands || held.boat))) {
         handsHint.innerHTML = aboard[held.ship];
         handsHint.style.display = aboard[held.ship] ? 'block' : 'none';
         return;
       }
-      const state = (held.hands === 'carrying' && (held.boat === 'near' ? 'loading' : held.hands)) || held.seat || held.hands || held.boat || held.body;
+      const state = (held.hands === 'carrying' && (held.boat === 'near' ? 'loading' : held.hands)) || held.seat || held.door || held.hands || held.boat || held.body;
       handsHint.innerHTML = hints[state] || '';
       handsHint.style.display = state ? 'block' : 'none';
     }
@@ -1174,10 +1175,6 @@
     function interactWith(id) {
       const entry = loreData?.interactables?.[id];
       if (!entry) return;
-      if (entry.action === 'open_gallery') {
-        openDrawer('renders');
-        return;
-      }
       activeDialogue = entry;
       dlgIndex = 0;
       renderDialogue();
