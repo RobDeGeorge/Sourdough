@@ -153,6 +153,7 @@ waiting for tests, most of them speed tests of the same slowdown. So:
    such as `claude-eyes`. Review what waits before you start something new.
 5. A batch: `scripts/mt deploy <commit> --owner-ok work/one,work/two --as yourname`. It names every branch
    the owner said yes to; one that is missing stops the lot, for nothing rides along. Then batch again without it.
+   Add `--news "The ship has lamps"`: up to 120 letters in the owner's words, no full stop. Whoever plays on the desktop reads it when the new version is offered.
    Who passed first goes live first: it stops when somebody else has passed within the hour and still waits. Ask them; then `--go-first`.
    One branch: `scripts/mt deploy --as yourname`, or `scripts/mt deploy <commit> --as yourname` if you have
    gone on since. If somebody went live first it tells you to
@@ -281,8 +282,10 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/people.rs`, `birds.rs` | people breathing, blinking, looking at you; gulls |
 | `src/world/airspace.rs` | how far every place in the air is from the nearest thing, from all that is drawn; the gulls steer by it |
 | `src/world/hanging.rs` | lanterns that swing in the wind |
-| `src/recipes.rs`, `assets/recipes/` | the numbers behind what grows, in files: change one, reload the page, nothing is compiled. Bracken so far |
+| `src/recipes.rs`, `assets/recipes/` | the numbers behind what grows, in files: change one, reload the page, nothing is compiled. Bracken, mullein, grass, herbs, hawthorn and heather so far |
 | `src/world/bracken.rs` | fern under the pines: its shape, and where the thickets are. `scripts/look/bracken.py` draws it without the game |
+| `src/world/hawthorn.rs` | thorn trees bent by the wind, where `places` in their recipe says; switch `hawthorn`. `scripts/look/hawthorn.py` draws them without the game: change both |
+| `src/world/heather.rs` | low cushions of heather in drifts, where `drifts` in their recipe says; switch `heather`. `scripts/look/heather.py` draws one without the game: change both |
 | `src/world/` | also scene, collision, lights, sky |
 | `src/player/input.rs` | keys and mouse into `PlayerIntent` |
 | `src/player/motion.rs` | how a body moves through solid things, with tests |
