@@ -170,7 +170,7 @@ def clumps(points, many):
     return near
 
 
-def trunk(bark, top, brown):
+def trunk(bark, top, brown, stout=1.0):
     """Three-sided, along the real one: as thick as that is at chest height, not at its roots."""
     ground = 0.0
     at, hearts = bark.at, [np.array([0.0, bark.at[:, 1].min(), 0.0])]
@@ -188,7 +188,7 @@ def trunk(bark, top, brown):
             thick = np.median(np.linalg.norm((near - heart)[:, [0, 2]], axis=1)) * 1.15
         hearts.append(np.array([heart[0], ground + high, heart[2]]))
     hearts.append(top)
-    thick = min(max(thick or 0.15, 0.08), 0.35)
+    thick = min(max(thick or 0.15, 0.08), 0.35) * stout
     turn = np.arange(3) * 2.0944
     side = np.stack([np.cos(turn), 0 * turn, np.sin(turn)], 1)
     ring = np.vstack([h + side * thick * k for h, k in zip(hearts, (1.35, 1.0, 0.8, 0.35))])
@@ -196,16 +196,42 @@ def trunk(bark, top, brown):
     return Shape(ring, np.tile(side, (4, 1)), np.tile(brown, (12, 1)), np.zeros((12, 2)), np.array(faces))
 
 
-def crown(leaves, bark, many, fine, brown=BROWN):
+def crown(leaves, bark, many, brown=BROWN):
+    """A crown from afar: ragged tufts turned every way, each a low tent of five
+    faces. Balls were cheaper and looked it: a wood of balloons."""
     rng = np.random.default_rng(3)
     # Leaves only: a clump that happened to be all flowers would be a pink stone.
     green = np.flatnonzero(leaves.color[:, 1] > leaves.color[:, 0])
     pick = rng.permutation(green)[:4000]
     at, color = leaves.at[pick], leaves.color[pick]
     near = clumps(at, many)
-    out = [round_it(at[near == k], color[near == k], fine, 0.6) for k in range(many) if (near == k).sum() > 20]
+    middle, low, high = at.mean(0), at[:, 1].min(), at[:, 1].max()
+    out = []
+    for k in range(many):
+        mine = near == k
+        if mine.sum() < 6:
+            continue
+        heart = at[mine].mean(0)
+        wide = np.sqrt(((at[mine] - heart) ** 2).sum(1).mean()) * 1.2
+        away = (heart - middle) / max(np.linalg.norm(heart - middle), 1e-3)
+        face = away + rng.normal(0, 0.55, 3) + (0, 0.25, 0)
+        face /= np.linalg.norm(face)
+        side = np.cross(face, (0.0, 1.0, 0.0) if abs(face[1]) < 0.9 else (1.0, 0.0, 0.0))
+        side /= np.linalg.norm(side)
+        other = np.cross(face, side)
+        turn = np.arange(5) * 1.2566 + rng.uniform(0, 6.28) + rng.normal(0, 0.18, 5)
+        reach = wide * rng.uniform(0.75, 1.45, 5)[:, None]
+        rim = heart + (side * np.cos(turn)[:, None] + other * np.sin(turn)[:, None]) * reach - face * wide * 0.3
+        points = np.vstack([heart + face * wide * 0.35, rim])
+        # Lit as the round of the whole crown, or it would glitter as she turns.
+        up = (points - middle) / max(high - low, 0.1) * 2 + face * 0.35 + (0, 0.35, 0)
+        up /= np.linalg.norm(up, axis=1, keepdims=True)
+        paint = np.tile(np.median(color[mine], axis=0), (6, 1))
+        paint[:, :3] *= rng.uniform(0.82, 1.12) * (0.78 + 0.34 * (points[:, 1:2] - low) / max(high - low, 0.1))
+        paint[:, 3] *= 0.6
+        out.append(Shape(points, up, paint, np.zeros((6, 2)), np.array([[0, a + 1, (a + 1) % 5 + 1] for a in range(5)])))
     if bark is not None:
-        out.append(trunk(bark, at.mean(0), brown))
+        out.append(trunk(bark, middle, brown, 0.6 if brown is birch.FAR_BARK else 1.0))
     return Shape.join(out)
 
 
@@ -221,7 +247,7 @@ def levels(parts):
     s, bark = parts[leaf], parts.get("Bark")
     tree = bark is not None
     brown = birch.FAR_BARK if leaf == "Leaf_Birch" else BROWN
-    out = {leaf: [s, thin_leaves(s, 8 if tree else 5), crown(s, bark, 9 if tree else 4, tree, brown), crown(s, bark, 3 if tree else 1, False, brown)]}
+    out = {leaf: [s, thin_leaves(s, 8 if tree else 5), crown(s, bark, 84 if tree else 14, brown), crown(s, bark, 12 if tree else 4, brown)]}
     if tree:
         out["Bark"] = [bark, coarser(bark, 0.16)]
     return out

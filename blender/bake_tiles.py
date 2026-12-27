@@ -87,6 +87,8 @@ def tile(recipe, rain, tx, ty):
     s, skirt = recipe.STEP, 32  # points: what slope and shade look at round about
     land = grid(recipe, tx * TILE - skirt * s, ty * TILE - skirt * s, (tx + 1) * TILE + skirt * s, (ty + 1) * TILE + skirt * s)
     rain.over(land)
+    if hasattr(recipe, "after"):
+        recipe.after(land)
     cut = np.s_[skirt:-skirt, skirt:-skirt]
     cover = np.concatenate([land.materials()[..., :3], land.openness()[..., None]], -1)[cut]
     gy, gx = np.gradient(land.z, s)
