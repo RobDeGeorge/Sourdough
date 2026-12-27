@@ -110,7 +110,8 @@ scripts/mt <command>
   lend      build the browser version of your last commit and put it where rhea and zion find it:
             scripts/mt lend <name>
   deploy    put checked, reviewed work live on the Cave: scripts/mt deploy [commit] --as <your-name>
-            (--owner-said-so: the owner wants it though it is slow or nobody reviewed it)
+            (--owner-said-so: the owner wants it though it is slow or nobody reviewed it;
+            --go-first: before somebody who passed earlier and has not gone live yet)
   workspace make a working copy of your own: scripts/mt workspace <your-name>
   tidy      remove that copy once its work is live: scripts/mt tidy <your-name>
 H
@@ -887,9 +888,25 @@ t_lend() {
   echo "lent: $to (sha256sum -c sums.txt there tells when all of it has arrived)"
 }
 
+# Who passed first goes live first: going live before them makes their check worth nothing, for it was
+# measured beside what was live then. For an hour; what waits longer, such as for the owner, holds up nobody.
+passed_before() { # the commit to put live, its result
+  local d c mine; mine=$(date -d "$(cat "$2/passed")" +%s)
+  for d in "$RESULTS"/*/; do
+    [ -f "$d/passed" ] && [ ! "$d" -ef "$2" ] || continue
+    c=$(cat "$d/commit"); local at; at=$(date -d "$(cat "$d/passed")" +%s)
+    [ "$at" -lt "$mine" ] && [ $(($(date +%s) - at)) -lt 3600 ] || continue
+    ! grep -q '^TOO SLOW' "$d/speed.txt" 2>/dev/null || continue
+    # Made on the game that is live now (helpers may have come since), not live itself, and not part of this one.
+    [ "$(vouched "$(git merge-base "$c" main)")" = "$(vouched main)" ] && ! git merge-base --is-ancestor "$c" main || continue
+    ! git merge-base --is-ancestor "$c" "$1" || continue
+    echo "${c:0:7}, passed $(cat "$d/passed"): $(if [ -f "$d/members" ]; then cut -d' ' -f1 "$d/members" | paste -sd' '; else git log -1 --format=%s "$c"; fi)"
+  done
+}
+
 t_deploy() {
-  local who="" said="" commit="" d tried yes="" b sha
-  while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; --owner-said-so) said=1 ;; --owner-ok) yes=${2:-}; shift ;; *) commit=$1 ;; esac; shift; done
+  local who="" said="" commit="" d tried yes="" b sha past="" others
+  while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; --owner-said-so) said=1 ;; --owner-ok) yes=${2:-}; shift ;; --go-first) past=1 ;; *) commit=$1 ;; esac; shift; done
   if [ -z "$commit" ]; then [ -z "$(git status --porcelain)" ] || { echo "commit your work first, or name the commit to put live"; exit 1; }; fi
   # Called by the live copy's own path it stands in the live folder, where there is nothing to put live.
   if [ "$PWD" = "$LIVE" ] && [ -n "$commit$who" ]; then echo "nothing went live: this is the live folder. Use scripts/mt deploy in your own"; exit 1; fi
@@ -897,7 +914,14 @@ t_deploy() {
   if [ "$PWD" != "$LIVE" ]; then
     named "$who"
     if ! git merge-base --is-ancestor main "$commit"; then
-      echo "somebody went live since you began: git rebase main, scripts/mt check, then deploy"; exit 1
+      # Only notes or helpers went live since? They are taken in, and the game is still the one that was checked.
+      others=$(git merge-tree --write-tree "$commit" main 2>/dev/null) || others=""
+      if [ -n "$others" ] && [ "$(vouched "$others")" = "$(vouched "$commit")" ] && [ "$(vouched "$(git merge-base "$commit" main)")" = "$(vouched main)" ]; then
+        commit=$(git commit-tree "$others" -p "$commit" -p main -m "Take in the notes and helpers that went live meanwhile")
+        echo "only notes and helpers went live since: they are taken in, as ${commit:0:7}"
+      else
+        echo "somebody went live since you began: git rebase main, scripts/mt check, then deploy"; exit 1
+      fi
     fi
     if [ "$(vouched "$commit")" = "$(vouched main)" ]; then
       echo "the game is as it is live: only notes and helpers go in"
@@ -919,6 +943,11 @@ t_deploy() {
       if [ "$({ reviews_of "$commit"; cat "$d/reviews" 2>/dev/null || true; } | awk -v me="$who" '$1 != me {v=$2} END {print v}')" != ok ]; then
         echo "nobody else has looked at it and said ok: scripts/mt review"; reviews_of "$commit"; cat "$d/reviews" 2>/dev/null || true; exit 1
       fi
+    fi
+    others=$(passed_before "$commit" "$d")
+    if [ -n "$others" ]; then
+      echo "passed before this one, and not live yet:"; echo "$others"
+      [ -n "$past" ] || { echo "if this goes live first they must be checked all over again. Ask them; if they agree, or cannot go live soon: --go-first"; exit 1; }
     fi
     git -C "$LIVE" merge --ff-only "$commit"
     rm -rf "$LIVE/dist.new"; cp -a "$d/dist" "$LIVE/dist.new"
