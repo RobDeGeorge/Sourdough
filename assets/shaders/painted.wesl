@@ -896,6 +896,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     // Lit as part of its cloud, whichever side of the leaf this is.
                     pbr.N = normalize(in.world_normal + vec3<f32>(0.0, 0.0001, 0.0));
                 }
+            }
             @if(MULLEIN && VERTEX_UVS_A) {
                 // Mullein (src/world/mullein.rs). Uv: out from the rib, along the leaf; stem and buds have 2 more.
                 pbr.material.reflectance = vec3<f32>(0.02);
