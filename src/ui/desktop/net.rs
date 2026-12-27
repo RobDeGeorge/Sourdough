@@ -2,9 +2,7 @@
 //! thread of its own, so no picture ever waits for an answer, and a server that is not there
 //! costs one line of words.
 //!
-//! The address comes from the launcher in `MINDTIDE_SERVER`. The passcode is the player's own:
-//! `~/.config/mindtide/player-key`, for nobody else to read. It is in no log and no other file.
-//! Never `passcode` beside it: on the server's own computer that is the server's.
+//! The address comes from the launcher in `MINDTIDE_SERVER`. There is no passcode: the server is for one household.
 
 use bevy::prelude::*;
 use serde_json::Value;
@@ -15,10 +13,6 @@ use std::sync::{Arc, Mutex};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
-use super::keep::folder;
-use super::unattended;
-
-const KEY_FILE: &str = "player-key";
 
 /// What came back.
 #[derive(Message, Debug, Clone)]
@@ -33,10 +27,8 @@ pub enum Heard {
     Picture(Result<Vec<u8>, String>),
     /// What the player sees, ready to be sent.
     Seen(String),
-    /// News for the Claude terminal; the number says which passcode it was asked with.
-    Live(u32, Result<Value, String>),
-    /// Was that the passcode?
-    Key(Result<(), String>),
+    /// News for the Claude terminal.
+    Live(Result<Value, String>),
     Told(Result<(), String>),
     Version(Result<Value, String>),
 }
@@ -44,7 +36,6 @@ pub enum Heard {
 #[derive(Resource)]
 pub struct Net {
     server: String,
-    key: Option<String>,
     send: Sender<Heard>,
     back: Mutex<Receiver<Heard>>,
     /// How many things that were said are still on their way.
@@ -52,19 +43,6 @@ pub struct Net {
 }
 
 impl Net {
-    pub fn has_key(&self) -> bool {
-        self.key.is_some()
-    }
-
-    pub fn set_key(&mut self, key: String) {
-        if let Some(folder) = folder()
-            && let Err(err) = write_secret(&folder.join(KEY_FILE), &key)
-        {
-            warn!("the passcode could not be kept for next time: {err}");
-        }
-        self.key = Some(key);
-    }
-
     /// Do this somewhere else, and hear of it later.
     pub fn apart(&self, work: impl FnOnce(&Sender<Heard>) + Send + 'static) {
         let send = self.send.clone();
@@ -74,7 +52,7 @@ impl Net {
     }
 
     fn door(&self) -> Door {
-        Door { server: self.server.clone(), key: self.key.clone() }
+        Door { server: self.server.clone() }
     }
 
     pub fn get(&self, path: &str, heard: fn(Result<Value, String>) -> Heard) {
@@ -109,11 +87,6 @@ impl Net {
         });
     }
 
-    /// A door with another passcode, to try it.
-    pub fn with_key(&self, key: String) -> Door {
-        Door { key: Some(key), ..self.door() }
-    }
-
     pub fn open(&self) -> Door {
         self.door()
     }
@@ -121,7 +94,6 @@ impl Net {
 
 pub struct Door {
     server: String,
-    key: Option<String>,
 }
 
 impl Door {
@@ -142,9 +114,6 @@ impl Door {
         let wait = Some(Duration::from_secs(seconds));
         line.set_read_timeout(wait).and_then(|()| line.set_write_timeout(wait)).map_err(away)?;
         let mut head = format!("{how} {path} HTTP/1.0\r\nHost: {}\r\nConnection: close\r\n", self.server);
-        if let Some(key) = &self.key {
-            head += &format!("X-Mindtide-Key: {key}\r\n");
-        }
         if let Some(body) = &body {
             head += &format!("Content-Type: application/json\r\nContent-Length: {}\r\n", body.len());
         }
@@ -183,17 +152,6 @@ fn address(given: &str) -> String {
     }
 }
 
-fn write_secret(path: &std::path::Path, text: &str) -> std::io::Result<()> {
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
-    let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)?;
-    // One that was there already keeps its rights otherwise.
-    file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-    file.write_all(text.as_bytes())
-}
-
 pub fn base64(bytes: &[u8]) -> String {
     const SIGNS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
@@ -211,10 +169,8 @@ pub struct NetPlugin;
 impl Plugin for NetPlugin {
     fn build(&self, app: &mut App) {
         let (send, back) = channel();
-        let key = folder().filter(|_| !unattended()).and_then(|f| std::fs::read_to_string(f.join(KEY_FILE)).ok());
-        let key = key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty() && k.chars().all(|c| c.is_ascii_graphic()));
         let server = address(&std::env::var("MINDTIDE_SERVER").unwrap_or_default());
-        app.insert_resource(Net { server, key, send, back: Mutex::new(back), saying: default() }).add_message::<Heard>().add_systems(PreUpdate, hear);
+        app.insert_resource(Net { server, send, back: Mutex::new(back), saying: default() }).add_message::<Heard>().add_systems(PreUpdate, hear);
     }
 }
 
@@ -244,7 +200,7 @@ mod tests {
     /// Answers one question, and gives back what was asked.
     fn server(answer: &'static str) -> (Door, std::thread::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let door = Door { server: listener.local_addr().unwrap().to_string(), key: Some("open".into()) };
+        let door = Door { server: listener.local_addr().unwrap().to_string() };
         let asked = std::thread::spawn(move || {
             let (mut line, _) = listener.accept().unwrap();
             let mut got = [0; 4096];
@@ -265,32 +221,20 @@ mod tests {
         let said = door.json("POST", "/api/notes", Some(serde_json::json!({"text": "hello"})), 5).unwrap();
         assert_eq!(said["id"], 12);
         let asked = asked.join().unwrap();
-        assert!(asked.starts_with("POST /api/notes HTTP/1.0\r\n") && asked.contains("X-Mindtide-Key: open\r\n") && asked.ends_with("{\"text\":\"hello\"}"));
+        assert!(asked.starts_with("POST /api/notes HTTP/1.0\r\n") && asked.ends_with("{\"text\":\"hello\"}"));
     }
 
     #[test]
     fn a_refusal_is_told_in_the_servers_words() {
-        let (door, _) = server("HTTP/1.0 401 Unauthorized\r\n\r\n{\"error\": \"It needs the passcode\"}");
-        assert_eq!(door.json("GET", "/x", None, 5), Err("It needs the passcode".into()));
+        let (door, _) = server("HTTP/1.0 403 Forbidden\r\n\r\n{\"error\": \"Only from the game itself\"}");
+        assert_eq!(door.json("GET", "/x", None, 5), Err("Only from the game itself".into()));
         let (door, _) = server("HTTP/1.0 200 OK\r\nContent-Length: 99\r\n\r\n{}");
         assert!(door.json("GET", "/x", None, 5).is_err());
     }
 
     #[test]
     fn nobody_there_is_words_and_not_a_crash() {
-        let door = Door { server: "127.0.0.1:1".into(), key: None };
+        let door = Door { server: "127.0.0.1:1".into() };
         assert_eq!(door.json("GET", "/", None, 1), Err("the server does not answer".into()));
-    }
-
-    #[test]
-    fn nobody_else_can_read_the_passcode() {
-        use std::os::unix::fs::PermissionsExt;
-        let path = std::env::temp_dir().join(format!("mindtide-key-{}", std::process::id())).join("passcode");
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, "old").unwrap();
-        write_secret(&path, "secret").unwrap();
-        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "secret");
-        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 }
