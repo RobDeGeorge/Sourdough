@@ -51,6 +51,7 @@ SHADERS = os.path.join(DATA, "shaders")  # what the graphics card's driver has m
 ICON = os.path.join(os.path.dirname(MENU), "icons/hicolor/scalable/apps/mindtide.svg")
 
 PROGRAM = "mindtide"
+STARTS = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local/state"), "mindtide/starts.log")  # the game's own journal
 AGAIN = 75  # how the game says: fetch the new version and start me again
 MOST_FILES, MOST_BYTES = 2000, 4 << 30
 # What may be in a version: the program, and plain names under assets/.
@@ -421,13 +422,34 @@ def run(link: str) -> int:
     return code
 
 
+def leaving() -> bool:
+    """Whether the game was closed last: its window is gone, but for some seconds it may still wait for the graphics driver."""
+    try:
+        with open(STARTS, "rb") as f:
+            f.seek(max(0, os.path.getsize(STARTS) - 200))
+            return f.read().rstrip().endswith(b" left as it should be")
+    except OSError:
+        return False
+
+
+def alone(lock, most: float = 12) -> bool:
+    """Takes the lock, or says that somebody else has it. Behind a game that is just closing it waits a little."""
+    until = time.monotonic() + most
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            if not leaving() or time.monotonic() > until:
+                return False
+            time.sleep(0.2)
+
+
 def play(link: str = CURRENT, fresh: bool = True) -> int:
     os.makedirs(DATA, exist_ok=True)
     # One at a time: a second click, or a page that calls the link over and over, starts nothing.
     with open(os.path.join(DATA, "lock"), "w") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+        if not alone(lock):
             tell("Mindtide is already running, or being fetched.")
             return 0
         while True:
