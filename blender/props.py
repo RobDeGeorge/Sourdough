@@ -413,7 +413,7 @@ def lay_fire(world):
     z0 = max(ground(x0 + 0.4 * math.cos(a), y0 + 0.4 * math.sin(a)) for a in np.linspace(0, 6.28, 12)) + 0.02
 
     # Beach boulders, carried up and set in a ring, a few on top where it was low.
-    kinds = sorted({o.data.name for o in bpy.data.objects if o.name.startswith("boulder")})
+    kinds = sorted({o.data.name for o in bpy.data.objects if o.name.startswith("boulder") and not o.name.startswith("boulder_great")})
     made = []
     for i, name in enumerate(kinds):
         me = bpy.data.meshes[name].copy()
