@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+"""Gather trees, bushes and rocks from an area for land in tiles to grow.
+
+    python3 blender/gather_growth.py twinmoon_cove far_shore
+
+No Blender. Takes the shapes as they are in <from>/scene.glb and writes
+<to>/tiles/growing.glb: each at four levels, for near by to far off. When the
+shapes change, run it again; where things stand is not decided here but in
+src/world/strewn.rs.
+
+Birches are not in any scene: `birch.py` grows them, if the area's `strewn` asks.
+
+Meshes are named kind_number.Material.level.
+"""
+import json, struct, sys
+from pathlib import Path
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import birch
+from lib.slim import slim
+
+# Which shapes, and how many different ones of each: every one costs memory.
+KINDS = {"pine": 5, "bush": 4, "boulder": 6, "slab": 4}
+TYPES = {5120: "i1", 5121: "u1", 5122: "i2", 5123: "u2", 5125: "u4", 5126: "f4"}
+WIDE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+BROWN = (0.050, 0.036, 0.027, 0.0)
+
+
+class Shape:
+    def __init__(self, at, up, color, uv, faces):
+        self.at, self.up, self.color, self.uv, self.faces = at, up, color, uv, faces
+
+    @staticmethod
+    def join(all):
+        first = np.cumsum([0] + [len(s.at) for s in all])
+        uv = None if any(s.uv is None for s in all) else np.vstack([s.uv for s in all])
+        return Shape(*[np.vstack([getattr(s, k) for s in all]) for k in ("at", "up", "color")], uv,
+                     np.vstack([s.faces + f for s, f in zip(all, first)]))
+
+
+def read(path):
+    raw = path.read_bytes()
+    n = struct.unpack("<I", raw[12:16])[0]
+    g, b = json.loads(raw[20:20 + n]), raw[28 + n:]
+
+    def numbers(i):
+        a = g["accessors"][i]
+        v, w, d = g["bufferViews"][a["bufferView"]], WIDE[a["type"]], np.dtype(TYPES[a["componentType"]])
+        at = v.get("byteOffset", 0) + a.get("byteOffset", 0)
+        x = np.ndarray((a["count"], w), d, b, at, (v.get("byteStride", w * d.itemsize), d.itemsize)).copy()
+        return x / np.iinfo(d).max if a.get("normalized") else x
+
+    found = {}
+    for m in g["meshes"]:
+        kind, _, number = m["name"].rpartition("_")
+        if kind not in KINDS or not number.isdigit() or int(number) > KINDS[kind]:
+            continue
+        for p in m["primitives"]:
+            a = p["attributes"]
+            uv = numbers(a["TEXCOORD_0"]) if "TEXCOORD_0" in a else None
+            s = Shape(numbers(a["POSITION"]), numbers(a["NORMAL"]), numbers(a["COLOR_0"]), uv, numbers(p["indices"])[:, 0].astype(int).reshape(-1, 3))
+            found.setdefault(m["name"], {})[g["materials"][p["material"]]["name"]] = s
+    return found
+
+
+def pieces(s):
+    """Which piece each face is part of: those that touch are one."""
+    _, weld = np.unique(s.at.round(4), axis=0, return_inverse=True)
+    faces = weld.ravel()[s.faces]
+    label = np.arange(faces.max() + 1)
+    while True:
+        low, new = label[faces].min(1), label.copy()
+        for c in range(3):
+            np.minimum.at(new, faces[:, c], low)
+        new = new[new]
+        if (new == label).all():
+            break
+        label = new
+    return np.unique(label[faces[:, 0]], return_inverse=True)[1].ravel()
+
+
+def ball(fine):
+    """A unit ball: 8 faces, or 20."""
+    if not fine:
+        at = np.array([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], float)
+        faces = np.array([[2, 4, 0], [2, 1, 4], [2, 5, 1], [2, 0, 5], [3, 0, 4], [3, 4, 1], [3, 1, 5], [3, 5, 0]])
+    else:
+        g = (1 + 5 ** 0.5) / 2
+        at = np.array([[-1, g, 0], [1, g, 0], [-1, -g, 0], [1, -g, 0], [0, -1, g], [0, 1, g], [0, -1, -g], [0, 1, -g], [g, 0, -1], [g, 0, 1], [-g, 0, -1], [-g, 0, 1]], float)
+        at /= np.linalg.norm(at[0])
+        faces = np.array([[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]])
+    return at, faces
+
+
+def round_it(points, colors, fine, sway, wide=None):
+    """A ball as large as these points, dark below and light above as they are."""
+    at, faces = ball(fine)
+    low, high = np.percentile(points, 4, axis=0), np.percentile(points, 96, axis=0)
+    # A ball of few faces lies inside the one it stands for.
+    wide = wide or (1.25 if fine else 1.35)
+    half = np.maximum((high - low) / 2, 0.02) * wide
+    middle = (low + high) / 2
+    up = at / half
+    up /= np.linalg.norm(up, axis=1, keepdims=True)
+    above = points[:, 1] > middle[1]
+    # The middle one, not the mean: a few pale flowers would turn a bush to stone.
+    top, under = (np.median(colors[m] if m.any() else colors, axis=0) for m in (above, ~above))
+    k = (at[:, 1:2] + 1) / 2
+    color = under * (1 - k) + top * k
+    color[:, 3] *= sway
+    return Shape(at * half + middle, up, color, np.zeros((len(at), 2)), faces)
+
+
+def thin_leaves(s, keep):
+    """Every so many of the leaves, larger; and balls of leaves with fewer faces."""
+    which = pieces(s)
+    many = np.bincount(which)
+    out = []
+    small = np.flatnonzero(many < 60)
+    order = np.random.default_rng(5).permutation(small)[: max(1, len(small) // keep)]
+    needles = np.median(s.color[np.unique(s.faces[many[which] < 60])][:, :3], axis=0)
+    for p in range(len(many)):
+        if many[p] >= 60:
+            v = np.unique(s.faces[which == p])
+            # The dark heart of a tuft. Fewer needles hide less of it, so it is
+            # smaller here, and nearly as light as the needles before it.
+            heart = round_it(s.at[v], s.color[v], True, 1.0, 0.85)
+            heart.color[:, :3] = heart.color[:, :3] * 0.35 + needles * 0.65
+            out.append(heart)
+    faces = s.faces[np.isin(which, order)]
+    # A leaf grows about its own middle.
+    of = which[np.isin(which, order)]
+    v, new = np.unique(faces, return_inverse=True)
+    owner = np.zeros(len(v), int)
+    owner[new.reshape(-1, 3)] = of[:, None]
+    middles = np.stack([np.bincount(owner, s.at[v, c], len(many)) for c in range(3)], 1) / np.maximum(np.bincount(owner, minlength=len(many)), 1)[:, None]
+    # A twig is long enough as it is.
+    arm = s.at[v] - middles[owner]
+    long = np.zeros(len(many))
+    np.maximum.at(long, owner, np.linalg.norm(arm, axis=1))
+    grown = np.where(long > 0.16, 1.0, keep ** 0.5 * 0.85)
+    at = middles[owner] + arm * grown[owner][:, None]
+    out.append(Shape(at, s.up[v], s.color[v], s.uv[v], new.reshape(-1, 3)))
+    return Shape.join(out)
+
+
+def coarser(s, cell):
+    """One point for all that share a cell."""
+    _, of = np.unique(np.floor(s.at / cell).astype(int), axis=0, return_inverse=True)
+    of = of.ravel()
+    n = np.bincount(of)
+    mean = lambda x: np.stack([np.bincount(of, x[:, c]) for c in range(x.shape[1])], 1) / n[:, None]
+    up = mean(s.up)
+    up /= np.maximum(np.linalg.norm(up, axis=1, keepdims=True), 1e-3)
+    faces = of[s.faces]
+    faces = faces[(faces[:, 0] != faces[:, 1]) & (faces[:, 1] != faces[:, 2]) & (faces[:, 2] != faces[:, 0])]
+    return Shape(mean(s.at), up, mean(s.color), None if s.uv is None else mean(s.uv), np.unique(faces, axis=0))
+
+
+def clumps(points, many):
+    """Sort points into so many heaps."""
+    heart = [points[0]]
+    for _ in range(many - 1):
+        heart.append(points[np.min([((points - h) ** 2).sum(1) for h in heart], 0).argmax()])
+    heart = np.array(heart)
+    for _ in range(12):
+        near = ((points[:, None] - heart) ** 2).sum(2).argmin(1)
+        heart = np.array([points[near == k].mean(0) if (near == k).any() else heart[k] for k in range(many)])
+    return near
+
+
+def trunk(bark, top, brown, stout=1.0):
+    """Three-sided, along the real one: as thick as that is at chest height, not at its roots."""
+    ground = 0.0
+    at, hearts = bark.at, [np.array([0.0, bark.at[:, 1].min(), 0.0])]
+    thick = None
+    for high in (1.2, top[1] * 0.55):
+        band = at[abs(at[:, 1] - ground - high) < 0.35]
+        # Branches leave it; what is nearest to where it was below is the trunk.
+        heart = hearts[-1]
+        for reach in (1.2, 0.6, 0.45):
+            near = band[np.linalg.norm((band - heart)[:, [0, 2]], axis=1) < reach]
+            if len(near) > 3:
+                heart = near.mean(0)
+        near = band[np.linalg.norm((band - heart)[:, [0, 2]], axis=1) < 0.45]
+        if thick is None and len(near) > 3:
+            thick = np.median(np.linalg.norm((near - heart)[:, [0, 2]], axis=1)) * 1.15
+        hearts.append(np.array([heart[0], ground + high, heart[2]]))
+    hearts.append(top)
+    thick = min(max(thick or 0.15, 0.08), 0.35) * stout
+    turn = np.arange(3) * 2.0944
+    side = np.stack([np.cos(turn), 0 * turn, np.sin(turn)], 1)
+    ring = np.vstack([h + side * thick * k for h, k in zip(hearts, (1.35, 1.0, 0.8, 0.35))])
+    faces = [f for r in range(0, 9, 3) for a, b in ((0, 1), (1, 2), (2, 0)) for f in ([r + a, r + a + 3, r + b], [r + b, r + a + 3, r + b + 3])]
+    return Shape(ring, np.tile(side, (4, 1)), np.tile(brown, (12, 1)), np.zeros((12, 2)), np.array(faces))
+
+
+def crown(leaves, bark, many, brown=BROWN):
+    """A crown from afar: ragged tufts turned every way, each a low tent of five
+    faces. Balls were cheaper and looked it: a wood of balloons."""
+    rng = np.random.default_rng(3)
+    # Leaves only: a clump that happened to be all flowers would be a pink stone.
+    green = np.flatnonzero(leaves.color[:, 1] > leaves.color[:, 0])
+    pick = rng.permutation(green)[:4000]
+    at, color = leaves.at[pick], leaves.color[pick]
+    near = clumps(at, many)
+    middle, low, high = at.mean(0), at[:, 1].min(), at[:, 1].max()
+    out = []
+    for k in range(many):
+        mine = near == k
+        if mine.sum() < 6:
+            continue
+        heart = at[mine].mean(0)
+        wide = np.sqrt(((at[mine] - heart) ** 2).sum(1).mean()) * 1.2
+        away = (heart - middle) / max(np.linalg.norm(heart - middle), 1e-3)
+        face = away + rng.normal(0, 0.55, 3) + (0, 0.25, 0)
+        face /= np.linalg.norm(face)
+        side = np.cross(face, (0.0, 1.0, 0.0) if abs(face[1]) < 0.9 else (1.0, 0.0, 0.0))
+        side /= np.linalg.norm(side)
+        other = np.cross(face, side)
+        turn = np.arange(5) * 1.2566 + rng.uniform(0, 6.28) + rng.normal(0, 0.18, 5)
+        reach = wide * rng.uniform(0.75, 1.45, 5)[:, None]
+        rim = heart + (side * np.cos(turn)[:, None] + other * np.sin(turn)[:, None]) * reach - face * wide * 0.3
+        points = np.vstack([heart + face * wide * 0.35, rim])
+        # Lit as the round of the whole crown, or it would glitter as she turns.
+        up = (points - middle) / max(high - low, 0.1) * 2 + face * 0.35 + (0, 0.35, 0)
+        up /= np.linalg.norm(up, axis=1, keepdims=True)
+        paint = np.tile(np.median(color[mine], axis=0), (6, 1))
+        paint[:, :3] *= rng.uniform(0.82, 1.12) * (0.78 + 0.34 * (points[:, 1:2] - low) / max(high - low, 0.1))
+        paint[:, 3] *= 0.6
+        out.append(Shape(points, up, paint, np.zeros((6, 2)), np.array([[0, a + 1, (a + 1) % 5 + 1] for a in range(5)])))
+    if bark is not None:
+        out.append(trunk(bark, middle, brown, 0.6 if brown is birch.FAR_BARK else 1.0))
+    return Shape.join(out)
+
+
+def levels(parts):
+    leaf = next((m for m in parts if m.startswith("Leaf")), None)
+    if leaf is None:
+        (name, s), = parts.items()
+        size = (s.at.max(0) - s.at.min(0)).max()
+        s.uv = None
+        last = round_it(s.at, s.color, False, 1.0)
+        last.uv = None
+        return {name: [s, coarser(s, size / 11), coarser(s, size / 5), last]}
+    s, bark = parts[leaf], parts.get("Bark")
+    tree = bark is not None
+    brown = birch.FAR_BARK if leaf == "Leaf_Birch" else BROWN
+    out = {leaf: [s, thin_leaves(s, 8 if tree else 5), crown(s, bark, 84 if tree else 14, brown), crown(s, bark, 12 if tree else 4, brown)]}
+    if tree:
+        out["Bark"] = [bark, coarser(bark, 0.16)]
+    return out
+
+
+def write(path, shapes):
+    data, views, accessors, meshes = bytearray(), [], [], []
+
+    def put(x, kind, target, edges=False):
+        while len(data) % 4:
+            data.append(0)
+        views.append({"buffer": 0, "byteOffset": len(data), "byteLength": x.nbytes, "target": target})
+        data.extend(x.tobytes())
+        a = {"bufferView": len(views) - 1, "componentType": {"f4": 5126, "u2": 5123, "i1": 5120}[x.dtype.str[1:]], "count": len(x), "type": kind}
+        if x.dtype.kind == "u" and kind != "SCALAR":
+            a["normalized"] = True
+        if edges:
+            a["min"], a["max"] = x.min(0).tolist(), x.max(0).tolist()
+        accessors.append(a)
+        return len(accessors) - 1
+
+    for name, s in shapes.items():
+        # No more points than the faces use.
+        used, faces = np.unique(s.faces, return_inverse=True)
+        assert len(used) < 65536, name
+        a = {"POSITION": put(s.at[used].astype("<f4"), "VEC3", 34962, True), "NORMAL": put(s.up[used].astype("<f4"), "VEC3", 34962),
+             "COLOR_0": put((s.color[used].clip(0, 1) * 65535).round().astype("<u2"), "VEC4", 34962)}
+        if s.uv is not None:
+            a["TEXCOORD_0"] = put(s.uv[used].astype("<f4"), "VEC2", 34962)
+        meshes.append({"name": name, "primitives": [{"attributes": a, "indices": put(faces.ravel().astype("<u2"), "SCALAR", 34963)}]})
+    while len(data) % 4:
+        data.append(0)
+    g = {"asset": {"version": "2.0"}, "buffers": [{"byteLength": len(data)}], "bufferViews": views, "accessors": accessors, "meshes": meshes}
+    text = json.dumps(g, separators=(",", ":")).encode()
+    text += b" " * (-len(text) % 4)
+    whole = 12 + 8 + len(text) + 8 + len(data)
+    # All at once: somebody may be reading it.
+    new = path.with_suffix(".new")
+    new.write_bytes(b"glTF" + struct.pack("<II", 2, whole) + struct.pack("<II", len(text), 0x4E4F534A) + text + struct.pack("<II", len(data), 0x004E4942) + data)
+    slim(new)
+    new.replace(path)
+
+
+def main():
+    here = Path(__file__).resolve().parent.parent / "assets/areas"
+    out = {}
+    shapes = read(here / sys.argv[1] / "scene.glb")
+    asked = {r["kind"] for r in json.loads((here / sys.argv[2] / "area.json").read_text())["strewn"]}
+    if "birch" in asked:
+        shapes |= {f"birch_{k + 1}": {m: Shape(*p) for m, p in birch.birch(k).items()} for k in range(birch.MANY)}
+    for name, parts in shapes.items():
+        for material, all in levels(parts).items():
+            print(f"{name:10} {material:11}", "  ".join(f"{len(s.faces):6}" for s in all))
+            for k, s in enumerate(all):
+                assert np.isfinite(s.at).all() and np.isfinite(s.up).all(), (name, material, k)
+                out[f"{name}.{material}.{k}"] = s
+    path = here / sys.argv[2] / "tiles/growing.glb"
+    write(path, out)
+    print(path, round(path.stat().st_size / 1e6, 1), "MB")
+
+
+main()

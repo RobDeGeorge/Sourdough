@@ -99,7 +99,7 @@ fn window() -> Window {
         name: Some("mindtide".into()),
         resolution: WindowResolution::new(1280, 720),
         // Waits for the screen, so nothing tears. `AutoVsync` would tear when a frame is late.
-        present_mode: if world::rounds::asked() { PresentMode::AutoNoVsync } else { PresentMode::Fifo },
+        present_mode: if world::rounds::asked() || std::env::var("MINDTIDE_SURVEY").is_ok() { PresentMode::AutoNoVsync } else { PresentMode::Fifo },
         ..default()
     }
 }
