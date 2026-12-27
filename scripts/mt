@@ -612,16 +612,17 @@ build_needs() {
   echo "$need"
 }
 # Where cargo puts what this command makes, in `at`, and whether it is for tests, in `use`: the two need different engines.
-# Fails for what makes no engine of the usual kind.
+# Only for what builds or runs the game: `cargo fmt` or `tree` makes no engine, and would mark an old one as fitting.
 engine_at() {
   [ -d "$PWD/src" ] || return 1
-  local kind=debug for="" a prev=""
-  use=run
+  local kind=debug for="" a prev="" what=""
   for a in "$@"; do
+    if [ -z "$what" ]; then case "$prev$a" in cargo[a-z]*) what=$a ;; cargo[-+]*) continue ;; esac; fi
     case "$prev" in --profile) kind=$a ;; --target) for=$a/ ;; esac
-    case "$a" in test|t) use=test ;; check|clippy|c|--version) return 1 ;; --release|-r) kind=release ;; --profile=*) kind=${a#*=} ;; --target=*) for=${a#*=}/ ;; --manifest-path*|--target-dir*) return 1 ;; --) break ;; esac
+    case "$a" in --release|-r) kind=release ;; --profile=*) kind=${a#*=} ;; --target=*) for=${a#*=}/ ;; --manifest-path*|--target-dir*) return 1 ;; --) break ;; esac
     prev=$a
   done
+  case "$what" in test|t) use=test ;; build|b|run|r) use=run ;; *) return 1 ;; esac
   [ "$kind" != dev ] || kind=debug
   at=target/$for$kind
 }
@@ -665,13 +666,14 @@ engine_parts() {
   done
   rm -rf "$new"; echo "$n parts" >&2
 }
-# After a build that began when `$1` was written and ended with `$2`: a failed test or a slip in the game does not make
+# After a build that began when `$1` was written, with the key in it, and ended with `$2`: a failed test or a slip in the game does not make
 # the engine less finished. That cargo came as far as the game shows it.
 engine_mark() {
   local at use began=$1 rc=$2; shift 2
   engine_at "$@" || return 0
   [ "$rc" = 0 ] || [ -n "$(find "$at/incremental" -maxdepth 1 -name 'mindtide-*' -newer "$began" -print -quit 2>/dev/null)" ] || return 0
-  engine_key >"$at/.engine-$use" 2>/dev/null || true
+  # Changed meanwhile? Then nobody knows which was built.
+  [ "$(engine_key)" != "$(cat "$began")" ] || cp "$began" "$at/.engine-$use" 2>/dev/null || true
 }
 # The line for native builds: a file for each who waits, named by when its turn is and held by its owner, so that one
 # whose owner died does not count. First come, first served, but whole builds stand twenty minutes further back than unit
@@ -696,6 +698,8 @@ one_build() {
     # Nobody has an engine that fits: ten of its parts at once took 5.3 GB, where the game alone takes 2.
     most=$usual; ! engine_at "$@" || engine_from >/dev/null || most=5400
     need=$(($(build_needs) + most - 2000 + $(worlds_to_come)))
+    # With the turn in hand nobody else sets out, and the turn was given for 5000: the card does not stand idle for more.
+    [ -z "${MT_ALONE:-}" ] || [ "$most" != 5400 ] || need=$((need - 1200))
     if ! first_in_line "$me"; then
       [ "$said" = other ] || { echo "waiting in line for a native build, $(ls "$LINE" | wc -l) in it" >&2; said=other; }
     # Who measures stops all builds, and one that stands still keeps its memory. So none begins just before.
@@ -709,7 +713,7 @@ one_build() {
         rm -f "$LINE/$me"; exec {mine}>&-; [ -z "$few" ] || exec {few}>&-
         echo "$most" >"$COMPILING.most"
         engine_parts "$@" || true
-        a=$(mktemp "$TMPDIR/began-XXXXXX")
+        a=$(mktemp "$TMPDIR/began-XXXXXX"); engine_key >"$a"
         MT_COMPILING=1 "$@" || rc=$?
         engine_mark "$a" "$rc" "$@"; rm -f "$a"
         exec {compiling}>&-; return $rc
