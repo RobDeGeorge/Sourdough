@@ -1063,7 +1063,7 @@ put_live() { # commit, its browser build
 were_live() {
   local c k last=""
   for c in $(git -C "$LIVE" reflog show main --format=%H | head -60); do
-    k=$(vouched "$c"); [ "$k" = "$last" ] || echo "$c $k"; last=$k
+    k=$(vouched "$c" 2>/dev/null) || break; [ "$k" = "$last" ] || echo "$c $k"; last=$k
   done
 }
 
