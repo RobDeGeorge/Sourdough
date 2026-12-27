@@ -75,6 +75,9 @@ def whole(folder, commit, here, names):
             for line in f:
                 number, _, name = line.rstrip("\n").partition("  ")
                 listed[name.removeprefix("./")] = number
+    for n in listed:  # what is listed and not there: a world of its own is not in git, so nothing else would miss it
+        if (n == "mindtide" or n.startswith("assets/")) and not n.endswith(".gz") and n not in names:
+            no(f"{n} is in the list and not in the folder")
     more = [n for n in names if n not in ours and n != "mindtide"]
     for n in ["mindtide", *more]:
         if n not in listed:
