@@ -119,6 +119,7 @@ scripts/mt <command>
             drawing it; walk --drawn [route ...] draws it and takes pictures
   run       play the desktop version
   web       build the browser version into dist/
+  desktop   build the program for Linux and put it, with its list of files, into dist/desktop
   webtest   start that build in a real browser, press keys, take pictures
   speed     build, then tour ten spots beside what is live: speeds, and pictures of both
             speed --again <commit> --as NAME: what was checked, measured a second time; both
@@ -473,9 +474,9 @@ build_needs() {
 }
 # The engine's finished parts from a folder that has them, when this one has none for this kind of build: compiling
 # them anew took a quarter of an hour, for the same result. cargo knows each by a number made from all that went into it,
-# and builds what does not fit. Never the game itself, and never for a check: that builds in a folder of its own.
+# and builds what does not fit. Never the game itself. The folder of the checks began as such a copy too: `put_there`.
 engine_parts() {
-  [ -z "${MT_ALONE:-}" ] && [ -d "$PWD/src" ] || return 0
+  [ -d "$PWD/src" ] || return 0
   local kind=debug for="" d at new part a prev="" n=0
   for a in "$@"; do
     case "$prev" in --profile) kind=$a ;; --target) for=$a/ ;; esac
@@ -798,21 +799,21 @@ t_check-here() {
   # Live's own build is what `back` would need: it stays until there is a new one.
   [ "$key" = "$(vouched main)" ] || rm -rf "$to"
   rm -rf "$SHOTS"
-  local parts="test walk web webtest tour" began=$SECONDS
+  local parts="test walk web desktop webtest tour" began=$SECONDS
   if [ -z "${1:-}" ] && only_page; then
     echo "only the page has changed since what is live: the browser test is enough"
     kind=page
-    part webtest; t_web; ( t_webtest )
+    part webtest; t_web; t_desktop; ( t_webtest )
   else
     if [ "${1:-}" != full ] && parts=$(only_files); then
       kind=files
       echo "only files the game reads have changed since what is live: the short check$([ -z "$parts" ] || echo ", and the walks")"
       if only_looks; then
         echo "and only shaders, textures or views: three more pictures instead of the browser test"
-        export SEE=1; parts+=" web tour"
-      else parts+=" web webtest tour"; fi
+        export SEE=1; parts+=" web desktop tour"
+      else parts+=" web desktop webtest tour"; fi
       [ -f "$QUICK/$key" ] || parts="test $parts"
-    else parts="test walk web webtest tour"; fi
+    else parts="test walk web desktop webtest tour"; fi
     # In brackets, so that each takes its web server down with it.
     local p after=${MT_AFTER:-}
     for p in $parts; do
@@ -986,6 +987,7 @@ t_part-here() {
     test) t_test ;;
     walk) t_walk $MT_ROUTES ;;
     web) t_web ;;
+    desktop) t_web; t_desktop ;;
     webtest) t_web; ( t_webtest ) ;;
     tour) t_web; ( t_tour ) ;;
     *) echo "no such part: $1"; exit 1 ;;
@@ -1132,6 +1134,22 @@ passed_before() { # the commit to put live, its result
 
 # The one place where the live game is written. Never two at once.
 GOING_LIVE=/home/kora/mindtide-board/.going-live
+# The program for Linux lies in the browser's build, under desktop/: so both go live, and back, in one step or not at all.
+# The launcher on the player's computer fetches it from there: web/desktop/mindtide.py.
+t_desktop() {
+  [ -f web/desktop/mindtide.py ] || return 0
+  [ -d dist ] || { echo "the browser build comes first: scripts/mt web"; return 1; }
+  mkdir -p dist/desktop
+  if [ -f "$LIVE/dist/desktop/mindtide" ] && as_live src Cargo.toml Cargo.lock; then
+    echo "the desktop program is as it is live"
+    cp -a "$LIVE/dist/desktop/mindtide" dist/desktop/mindtide
+  else
+    if [ -n "${MT_ALONE:-}" ]; then one_build cargo build -q --release; else t_spare cargo build -q --release; fi
+    cp target/release/mindtide dist/desktop/mindtide
+  fi
+  cp web/desktop/* dist/desktop/
+  python3 "$TOOLS/scripts/desktop_list.py" dist "$(vouched)" "$(git log -1 --no-merges --format=%s)"
+}
 put_live() { # commit, its browser build
   local gate
   exec {gate}>"$GOING_LIVE"; flock "$gate"
@@ -1335,7 +1353,7 @@ case "${1:-}" in
   webtest) alone "$@" ;;
 esac
 case "${1:-}" in
-  export|land|photo|new-area|test|walk|web|webtest|speed|turn|spare|compile|quick|batch|part-here|check|check-here|after|review|preview|lend|deploy|back|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
+  export|land|photo|new-area|test|walk|web|webtest|speed|turn|spare|compile|desktop|quick|batch|part-here|check|check-here|after|review|preview|lend|deploy|back|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
   run) cargo run ;;
   ""|help|-h|--help) usage ;;
   # Said as a failure: a script that asked for something this copy lacks must not go on.
