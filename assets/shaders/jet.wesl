@@ -7,7 +7,8 @@ import super::air::noise2;
 struct Blast {
     mouth: vec4<f32>,  // the middle of the nozzle, w how hard it blows
     along: vec4<f32>, // which way, w how far
-    size: vec4<f32>,  // how wide it leaves, how high the floor under it is, room to the side
+    size: vec4<f32>,  // how wide it leaves, how high the floor under it is, room to the side,
+                      // w 0 a glow in the nozzle, 1 the long flame
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> blast: Blast;
@@ -50,7 +51,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let t = globals.time;
     let step = far / f32(STEPS);
     let shift = fract(52.9829189 * fract(dot(in.position.xy, vec2<f32>(0.06711056, 0.00583715))));
-    let hard = smoothstep(0.35, 0.8, power);
+    let burn = blast.size.w;
+    let hard = smoothstep(0.35, 0.8, power) * burn;
     var body = 0.0;
     var core = 0.0;
     for (var i = 0; i < STEPS; i++) {
@@ -74,7 +76,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     body *= step / blast.size.x;
     core *= step / blast.size.x;
-    let breath = (0.94 + 0.06 * sin(t * 41.0 + blast.mouth.x)) * (0.45 + 0.55 * power);
+    let breath = (0.94 + 0.06 * sin(t * 41.0 + blast.mouth.x)) * (0.45 + 0.55 * power) * mix(0.22, 1.0, burn);
     let light = (vec3<f32>(0.05, 0.24, 1.10) * body * 1.5 + vec3<f32>(0.55, 0.85, 1.25) * core * 2.6) * breath;
     // A little of what is behind goes, or by day it would only turn pale sand paler.
     return vec4<f32>(light, 0.75 * (1.0 - exp(-body * 1.3 * breath)));
