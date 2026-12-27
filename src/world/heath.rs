@@ -52,7 +52,7 @@ pub struct HeathRule {
 
 impl Default for HeathRule {
     fn default() -> Self {
-        Self { apart: 40, share: 0.7, trees: 0.6, high: [3.0, 45.0], steep: 0.38, rock: 16.0 }
+        Self { apart: 40, share: 0.66, trees: 0.8, high: [3.0, 45.0], steep: 0.38, rock: 16.0 }
     }
 }
 
