@@ -21,7 +21,7 @@ import birch
 from lib.slim import slim
 
 # Which shapes, and how many different ones of each: every one costs memory.
-KINDS = {"pine": 5, "bush": 4, "boulder": 6, "slab": 4}
+KINDS = {"pine": 12, "bush": 4, "boulder": 5, "slab": 4}  # the sixth boulder is wider above than below, and stands like an anvil
 TYPES = {5120: "i1", 5121: "u1", 5122: "i2", 5123: "u2", 5125: "u4", 5126: "f4"}
 WIDE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 BROWN = (0.050, 0.036, 0.027, 0.0)
@@ -145,6 +145,33 @@ def thin_leaves(s, keep):
     return Shape.join(out)
 
 
+# As STROKES in src/world/needles.rs: across the card from -1 to 1, along it from 0 to 1.
+STROKES = np.array([[-0.16, 0.10], [0.16, 0.06], [0.05, 1.00], [0.02, 0.08], [0.02, 0.42], [-0.92, 0.80], [-0.02, 0.02], [-0.02, 0.34], [0.88, 0.62]])
+
+
+def strokes(s):
+    """Pine needles from some way off: a few pointed strokes for each card, with no holes in them.
+    The same as `solid` in src/world/needles.rs makes for the cove, from the same recipe."""
+    recipe = json.loads((Path(__file__).resolve().parent.parent / "assets/recipes/needles.json").read_text())
+    three = s.uv[s.faces]
+    assert (three[..., 0] > 18).all(), "needles that are no cards"
+    across = three[..., 0] - 20 - np.floor((three[..., 0] - 18) / 4) * 4
+    along = three[..., 1]
+    left, right, tip = (abs(across + 1) < 0.1) & (along < 0.1), (abs(across - 1) < 0.1) & (along < 0.1), along > 0.9
+    # A card is two triangles; the one with both corners at the root says where all of it is.
+    whole = np.flatnonzero(left.any(1) & right.any(1) & tip.any(1))[:: max(1, round(recipe["twigs"]))]
+    a, b, d = (s.faces[whole, m[whole].argmax(1)] for m in (left, right, tip))
+    pa, pb, pd = s.at[a], s.at[b], s.at[d]
+    pd = np.where((across[whole, tip[whole].argmax(1)] < 0)[:, None], pd, pd - (pb - pa))
+    x, y = STROKES[None, :, 0, None], STROKES[None, :, 1, None]
+    at = pa[:, None] + (pb - pa)[:, None] * (x + 1) / 2 + (pd - pa)[:, None] * y
+    color = np.empty(at.shape[:2] + (4,))
+    color[..., :3] = (s.color[a, :3] * recipe["tone"])[:, None] * (recipe["root_light"] + recipe["tip_light"] * y)
+    color[..., 3:] = s.color[a, 3:][:, None] * (1 - y) + s.color[d, 3:][:, None] * y
+    n = len(at) * len(STROKES)
+    return Shape(at.reshape(n, 3), np.repeat(s.up[a], len(STROKES), 0), color.reshape(n, 4), None, np.arange(n).reshape(-1, 3))
+
+
 def coarser(s, cell):
     """One point for all that share a cell."""
     _, of = np.unique(np.floor(s.at / cell).astype(int), axis=0, return_inverse=True)
@@ -196,7 +223,7 @@ def trunk(bark, top, brown, stout=1.0):
     return Shape(ring, np.tile(side, (4, 1)), np.tile(brown, (12, 1)), np.zeros((12, 2)), np.array(faces))
 
 
-def crown(leaves, bark, many, brown=BROWN):
+def crown(leaves, bark, many):
     """A crown from afar: ragged tufts turned every way, each a low tent of five
     faces. Balls were cheaper and looked it: a wood of balloons."""
     rng = np.random.default_rng(3)
@@ -231,8 +258,50 @@ def crown(leaves, bark, many, brown=BROWN):
         paint[:, 3] *= 0.6
         out.append(Shape(points, up, paint, np.zeros((6, 2)), np.array([[0, a + 1, (a + 1) % 5 + 1] for a in range(5)])))
     if bark is not None:
-        out.append(trunk(bark, middle, brown, 0.6 if brown is birch.FAR_BARK else 1.0))
+        out.append(trunk(bark, middle, BROWN))
     return Shape.join(out)
+
+
+def birch_leaves(s):
+    """Each leaf of a birch: its foot, its tip and one broad side to the other, its middle, its colour."""
+    six, color = s.at.reshape(-1, 6, 3), s.color.reshape(-1, 6, 4)
+    return six[:, 0], six[:, 5], six[:, 2] - six[:, 1], six.mean(1), color.mean(1)
+
+
+def slivers(s, many=2800, long=0.152):
+    """A birch from twenty metres: fewer leaves, one narrow face each. Fewer and larger ones of
+    the right shape looked like confetti; these read as twigs full of leaves."""
+    foot, tip, flat, _, _ = birch_leaves(s)
+    pick = np.sort(np.random.default_rng(7).permutation(len(foot))[:many])
+    foot, way, flat = foot[pick], (tip - foot)[pick], flat[pick]
+    was = np.linalg.norm(way, axis=1, keepdims=True)
+    k = long * was / 0.078
+    way, flat = way / was, flat / np.linalg.norm(flat, axis=1, keepdims=True)
+    three = np.stack([foot + flat * k * 0.30, foot - flat * k * 0.25 + way * k * 0.15, foot + way * k], 1)
+    of = (pick[:, None] * 6 + [1, 2, 5]).ravel()
+    return Shape(three.reshape(-1, 3), s.up[of], s.color[of], s.uv[of], np.arange(len(of)).reshape(-1, 3))
+
+
+def sprays(s, bark, many, long, wide, stout):
+    """A birch from afar: hanging sprays, narrow and uneven, one face each."""
+    rng = np.random.default_rng(11)
+    _, _, _, middle, color = birch_leaves(s)
+    pick = rng.permutation(len(middle))[:many]
+    # As the leaves about it, and a little as the whole tree: far off the shades run together.
+    paint = np.array([color[((middle - middle[p]) ** 2).sum(1) < 0.16].mean(0) for p in pick]) * 0.65 + color.mean(0) * 0.35
+    hang = birch.unit(rng.normal(0, 0.55, (many, 3)) + [0, -0.8, 0])
+    side = birch.unit(np.cross(hang, rng.normal(size=(many, 3))))
+    long, wide = long * rng.uniform(0.6, 1.45, (many, 1)), wide * rng.uniform(0.6, 1.4, (many, 1))
+    top = middle[pick] - hang * long * 0.4
+    three = np.stack([top + side * wide * 0.5, top + hang * long * rng.uniform(0.1, 0.5, (many, 1)) - side * wide * 0.5, top + hang * long], 1)
+    # Lit as the round of the whole crown, or it would glitter as she turns.
+    heart = np.median(middle, axis=0)
+    up = birch.unit((three - heart) / np.percentile(abs(middle - heart), 95, axis=0) + [0, 0.35, 0])
+    paint = np.repeat(paint[:, None], 3, 1)
+    paint[..., :3] *= rng.uniform(0.85, 1.15, (many, 1, 1))
+    paint[..., 3] *= 0.6
+    crown = Shape(three.reshape(-1, 3), up.reshape(-1, 3), paint.reshape(-1, 4), np.zeros((many * 3, 2)), np.arange(many * 3).reshape(-1, 3))
+    return Shape.join([crown, trunk(bark, middle.mean(0) + [0, 1.5, 0], birch.FAR_BARK, stout)])
 
 
 def levels(parts):
@@ -246,8 +315,18 @@ def levels(parts):
         return {name: [s, coarser(s, size / 11), coarser(s, size / 5), last]}
     s, bark = parts[leaf], parts.get("Bark")
     tree = bark is not None
-    brown = birch.FAR_BARK if leaf == "Leaf_Birch" else BROWN
-    out = {leaf: [s, thin_leaves(s, 8 if tree else 5), crown(s, bark, 84 if tree else 14, brown), crown(s, bark, 12 if tree else 4, brown)]}
+    if leaf == "Leaf_Pine":
+        # Where these stand the ground may slope any way: a little deeper, or roots reach out over it.
+        for part in (s, bark):
+            part.at = part.at - [0, 0.18, 0]
+        # Of another material, for only the cards have holes, and holes are dear.
+        far = strokes(s)
+        bare = lambda c: Shape(c.at, c.up, c.color, None, c.faces)
+        out = {leaf: {0: s}, "Leaf_Needles": {1: far, 2: bare(crown(far, bark, 84)), 3: bare(crown(far, bark, 12))}}
+    elif leaf == "Leaf_Birch":
+        out = {leaf: [s, slivers(s), sprays(s, bark, 380, 0.66, 0.43, 0.95), sprays(s, bark, 84, 1.35, 0.95, 1.4)]}
+    else:
+        out = {leaf: [s, thin_leaves(s, 8 if tree else 5), crown(s, bark, 84 if tree else 14), crown(s, bark, 12 if tree else 4)]}
     if tree:
         out["Bark"] = [bark, coarser(bark, 0.16)]
     return out
@@ -300,8 +379,9 @@ def main():
         shapes |= {f"birch_{k + 1}": {m: Shape(*p) for m, p in birch.birch(k).items()} for k in range(birch.MANY)}
     for name, parts in shapes.items():
         for material, all in levels(parts).items():
-            print(f"{name:10} {material:11}", "  ".join(f"{len(s.faces):6}" for s in all))
-            for k, s in enumerate(all):
+            all = all if isinstance(all, dict) else dict(enumerate(all))
+            print(f"{name:10} {material:12}", "  ".join(f"{k}:{len(s.faces):6}" for k, s in all.items()))
+            for k, s in all.items():
                 assert np.isfinite(s.at).all() and np.isfinite(s.up).all(), (name, material, k)
                 out[f"{name}.{material}.{k}"] = s
     path = here / sys.argv[2] / "tiles/growing.glb"

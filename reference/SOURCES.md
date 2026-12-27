@@ -124,6 +124,10 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `heather/02.jpg` | [Struikhei (Calluna vulgaris). Locatie, Stuttebosch in de len](https://commons.wikimedia.org/wiki/File:Struikhei_(Calluna_vulgaris)._Locatie,_Stuttebosch_in_de_lendevallei._Provincie_Friesland.jpg) | Dominicus Johannes Bergsma | CC BY-SA 4.0 |
 | `heather/03.jpg` | [Heather (Calluna vulgaris) (8131469180).jpg](https://commons.wikimedia.org/wiki/File:Heather_(Calluna_vulgaris)_(8131469180).jpg) | AnemoneProjectors ( talk ) ( Flickr ) | CC BY-SA 2.0 |
 | `heather/04.jpg` | [Erica cinerea (49103883563).jpg](https://commons.wikimedia.org/wiki/File:Erica_cinerea_(49103883563).jpg) | Umberto Ferrando | CC BY 2.0 |
+| `lady-fern/01.jpg` | [Paproc w lesie.JPG](https://commons.wikimedia.org/wiki/File:Paproc_w_lesie.JPG) | myself (User:Piotrus) | CC BY-SA 3.0 |
+| `lady-fern/02.jpg` | [Lady Fern (Athyrium filix-femina) - Oslo, Norway 2020-08-15.jpg](https://commons.wikimedia.org/wiki/File:Lady_Fern_(Athyrium_filix-femina)_-_Oslo,_Norway_2020-08-15.jpg) | Ryan Hodnett | CC BY-SA 4.0 |
+| `lady-fern/03.jpg` | [Dryopteris filix-mas TK 2021-05-09 1.jpg](https://commons.wikimedia.org/wiki/File:Dryopteris_filix-mas_TK_2021-05-09_1.jpg) | T. Kebert | CC BY-SA 4.0 |
+| `lady-fern/04.jpg` | [20220531 114545 Athyrium filix-femina.jpg](https://commons.wikimedia.org/wiki/File:20220531_114545_Athyrium_filix-femina.jpg) | Sdjurovic | CC0 |
 | `thrift/01.jpg` | [Armeria maritima (plants).jpg](https://commons.wikimedia.org/wiki/File:Armeria_maritima_(plants).jpg) | Hans Hillewaert | CC BY-SA 3.0 |
 | `thrift/02.jpg` | [Armeria maritima subsp. halleri kz01.jpg](https://commons.wikimedia.org/wiki/File:Armeria_maritima_subsp._halleri_kz01.jpg) | Krzysztof Ziarnek, Kenraiz | CC BY-SA 4.0 |
 | `thrift/03.jpg` | [Armeria maritima subsp. halleri kz06.jpg](https://commons.wikimedia.org/wiki/File:Armeria_maritima_subsp._halleri_kz06.jpg) | Krzysztof Ziarnek, Kenraiz | CC BY-SA 4.0 |

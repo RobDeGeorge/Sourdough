@@ -470,6 +470,34 @@ impl Tree {
     }
 }
 
+/// How many different trees there are for land in tiles: `heath.rs`.
+pub(super) const KINDS: usize = 6;
+
+/// A tree to be set down wherever one is wanted.
+pub(super) struct Model {
+    /// The wood of the nearest shape, which has a bark of its own.
+    pub(super) wood: Mesh,
+    /// Close by, some way off and far; the last two with their wood.
+    pub(super) leaves: [Mesh; 3],
+    pub(super) solid: Option<Collider>,
+}
+
+pub(super) fn model(kind: usize, recipe: &HawthornRecipe) -> Model {
+    // The cove has the numbers from 3 on.
+    let tree = Tree::grown(kind as u32 + 201, recipe);
+    let mut wood = Shape::default();
+    tree.wood(0, recipe, &mut wood);
+    let leaves = [0, 1, 2].map(|simple| {
+        let mut shape = Shape::default();
+        tree.leaves(simple, recipe, &mut shape);
+        if simple > 0 {
+            tree.wood(simple, recipe, &mut shape);
+        }
+        shape.mesh(false, recipe.wind)
+    });
+    Model { wood: wood.mesh(true, recipe.wind), leaves, solid: tree.solid() }
+}
+
 #[derive(Default)]
 pub(super) struct Shape {
     pub(super) positions: Vec<[f32; 3]>,
@@ -526,6 +554,17 @@ fn ground(mesh: &Mesh, corners: &[usize], faces: usize, spot: Vec2) -> Option<f3
     heights.reduce(f32::max)
 }
 
+/// Of the leaves, and of the wood close by.
+pub(super) fn paints(area: &CurrentArea, painted: &mut Assets<Painted>) -> [Handle<Painted>; 2] {
+    let recipe = &area.recipes.hawthorn;
+    [(Kind::Leaf, 0.75), (Kind::Bark, 0.95)].map(|(kind, rough)| {
+        painted.add(Painted {
+            base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, perceptual_roughness: rough, reflectance: 0.2, ..default() },
+            extension: if kind == Kind::Bark { PaintedLight::thorn(area, [recipe.bark_dark, recipe.bark_light, recipe.moss]) } else { PaintedLight::new(area, kind) },
+        })
+    })
+}
+
 fn plant(
     ready: On<Add<Shaped>>,
     mut commands: Commands,
@@ -537,7 +576,7 @@ fn plant(
 ) {
     let recipe = &area.recipes.hawthorn;
     // The recipe's places are in the cove.
-    if !switches.on("hawthorn") || area.id != "twinmoon_cove" {
+    if !switches.on("hawthorn") || !area.def.has(&area.id, "twinmoon_cove") {
         return;
     }
     let Ok(shaped) = parts.get(ready.entity) else { return };
@@ -553,12 +592,7 @@ fn plant(
     if spots.is_empty() {
         return;
     }
-    let [leaf, bark] = [(Kind::Leaf, 0.75), (Kind::Bark, 0.95)].map(|(kind, rough)| {
-        painted.add(Painted {
-            base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, perceptual_roughness: rough, reflectance: 0.2, ..default() },
-            extension: if kind == Kind::Bark { PaintedLight::thorn(&area, [recipe.bark_dark, recipe.bark_light, recipe.moss]) } else { PaintedLight::new(&area, kind) },
-        })
-    });
+    let [leaf, bark] = paints(&area, &mut painted);
     let [near, middling, far] = recipe.seen;
     // In order, whatever the file says.
     let seen = [0.0, near, middling.max(near), far.max(middling).max(near)];
@@ -629,6 +663,17 @@ mod tests {
             });
             println!("seed {seed}: {:.1} m, {count:?} triangles", tree.tall);
             assert!(count[0] < 17_000 && count[1] < 6_000 && count[2] < 1_500, "seed {seed}: {count:?}");
+        }
+    }
+
+    #[test]
+    fn every_tree_for_the_tiles_is_whole() {
+        let recipe = crate::recipes::from_file::<HawthornRecipe>();
+        for kind in 0..KINDS {
+            let m = model(kind, &recipe);
+            assert!(m.solid.is_some());
+            let many = [&m.wood, &m.leaves[0], &m.leaves[1], &m.leaves[2]].map(|m| m.indices().unwrap().len() / 3);
+            assert!(many[0] + many[1] < 17_000 && many[2] < 6_000 && many[3] < 1_500, "tree {kind}: {many:?}");
         }
     }
 

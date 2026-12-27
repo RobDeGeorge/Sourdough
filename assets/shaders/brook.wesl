@@ -3,7 +3,7 @@
 // white, and how many seconds it has been on its way.
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{globals, view};
-import super::air::{air, noise2, sky_at, through_air};
+import super::air::{air, sky_at, through_air};
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
@@ -27,23 +27,37 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let here = ripples(q, t, still);
     lean = vec2<f32>(ripples(q + vec2<f32>(e, 0.0), t, still) - here, ripples(q + vec2<f32>(0.0, e), t, still) - here) / e;
     lean *= mix(0.065, 0.05, still) / (1.0 + dist * 0.03);
+    // Thin water has no room for waves.
+    lean *= mix(1.0, 0.4 + 0.6 * smoothstep(0.03, 0.20, depth), 1.0 - still);
     let flow = in.uv_b;
     let across = vec2<f32>(-flow.y, flow.x);
     let tilt = across * lean.x + flow * lean.y;
     let up = normalize(in.world_normal + vec3<f32>(0.0, 0.0001, 0.0));
     let N = normalize(up - vec3<f32>(tilt.x, 0.0, tilt.y));
 
-    let fresnel = 0.03 + 0.97 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
+    let fresnel = 0.03 + 0.97 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), mix(3.4, 5.0, still));
     let R = reflect(-V, N);
     // A stream lies between its banks: low down it mirrors those, not the sky.
     let bank = vec3<f32>(0.020, 0.030, 0.014) * air.hour.y;
-    let open = max(smoothstep(0.08, 0.38, R.y), still * 0.6);
+    // Where it lies thin, out on the shore, there are none.
+    let thin = (1.0 - smoothstep(0.07, 0.20, depth)) * (1.0 - falling);
+    let open = max(max(smoothstep(0.04, 0.26, R.y), still * 0.6), thin);
     let mirror = mix(bank, sky_at(normalize(vec3<f32>(R.x, abs(R.y) + 0.02, R.z))), open);
     // Brown-green over stones, darker where it is deep.
     let body = mix(mix(vec3<f32>(0.042, 0.046, 0.028), vec3<f32>(0.115, 0.135, 0.095), still), mix(vec3<f32>(0.014, 0.022, 0.015), vec3<f32>(0.018, 0.050, 0.046), still), smoothstep(0.05, mix(0.35, 0.9, still), depth)) * air.hour.y;
     var color = mix(body, mirror, fresnel);
-    let glint = pow(max(dot(N, normalize(air.moon.xyz + V)), 0.0), 380.0);
-    color += air.moon_color.rgb * smoothstep(0.15, 0.6, glint) * 0.7;
+    // The sun lies on it in sparks, not in pools: small waves too fine to be seen break it up.
+    let half = normalize(air.moon.xyz + V);
+    let faces = max(dot(N, half), 0.0);
+    if faces > 0.94 {
+        let fine = 1.0 - smoothstep(6.0, 20.0, dist);
+        let w = vec2<f32>(q.x * 31.0, (q.y - t * (1.0 - still)) * 23.0 + t * 1.6 * still);
+        let small = vec2<f32>(noise2(w) + 0.6 * noise2(w * 2.3 + 11.0), noise2(w + 37.0) + 0.6 * noise2(w * 2.3 + 53.0)) * 0.17 * fine;
+        let M = normalize(N - vec3<f32>(small.x, 0.0, small.y));
+        let glint = pow(max(dot(M, half), 0.0), mix(260.0, 900.0, fine));
+        // No edge to a spark, and further off only a sheen.
+        color += air.moon_color.rgb * glint * mix(0.12, 0.45, fine);
+    }
 
     // White water: threads that hang together at the lip and come apart below;
     // round the foot of a fall, clumps that wander off and go out.
@@ -57,8 +71,15 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let drops = some(vec2<f32>(q.x * 8.0, way * 6.0)) * 0.55 + some(vec2<f32>(q.x * 21.0 + 3.0, way * 13.0)) * 0.45;
     let grain = mix(mix(threads, strand * 0.45 + drops * 0.55, falling), boil, still);
     // Where it runs over stones that lie shallow: small white water that stays in its place.
-    let stones = some(vec2<f32>(q.x * 1.5 + 2.0, q.y * 0.9)) * 0.65 + some(vec2<f32>(q.x * 4.1, q.y * 2.6)) * 0.35;
-    let riffle = smoothstep(0.60, 0.80, stones) * smoothstep(0.42, 0.72, threads) * (1.0 - still) * (1.0 - falling);
+    // Bent and turned, or the squares of the noise show.
+    let bent = q + 0.30 * vec2<f32>(noise2(q * 2.1 + 3.0), noise2(q * 1.9 + 21.0)) + 0.10 * vec2<f32>(noise2(q * 6.3 + 9.0), noise2(q * 5.7 + 33.0));
+    let turned = vec2<f32>(bent.x * 0.80 - bent.y * 0.60, bent.x * 0.60 + bent.y * 0.80);
+    let stones = some(turned * 1.2 + 2.0) * 0.65 + some(turned * 3.3 + 7.0) * 0.35;
+    // A little only: bent as much as the stones it curls like marbled paper.
+    let fray = q + 0.07 * vec2<f32>(noise2(q * 5.3 + 9.0), noise2(q * 4.7 + 33.0));
+    let torn_up = some(vec2<f32>(fray.x * 5.0 + fray.y * 0.9, (fray.y - t) * 1.9)) * 0.40 + some(vec2<f32>(fray.x * 12.0 - fray.y * 1.3, (fray.y - t) * 5.0 + 5.0)) * 0.33
+        + some(vec2<f32>(fray.x * 29.0, (fray.y - t) * 14.0 + 9.0)) * 0.27;
+    let riffle = smoothstep(0.58, 0.84, stones) * smoothstep(0.44, 0.74, torn_up) * (1.0 - still) * (1.0 - falling);
     let foam = max(smoothstep(0.42, 0.95, torn * 1.05 + (grain - 0.5) * 1.1 * smoothstep(0.0, 0.15, torn)) * mix(1.0, 0.45 + 0.55 * smoothstep(0.30, 0.60, grain), falling), riffle * 0.75);
     let sky = air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04;
     let white = mix(sky, vec3<f32>(dot(sky, vec3<f32>(0.33))) * vec3<f32>(1.0, 1.0, 1.03), 0.6) * (0.70 + 0.55 * grain);
@@ -75,6 +96,25 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let least = mix(0.10, 0.70, smoothstep(0.30, 1.0, side)) + fallen * 0.16;
     let whole = smoothstep(least - 0.13, least + 0.13, strand * 0.55 + drops * 0.45);
     return vec4<f32>(color, sheet * edge * above * mix(1.0, whole * 0.94, falling));
+}
+
+// As noise2 in air.wesl, but the numbers of the corners are worked out in whole numbers. There a corner comes
+// out a hair different from either side, and what is lit by the slope between two samples shows that as a cut.
+fn corner(p: vec2<f32>) -> f32 {
+    let i = vec2<u32>(vec2<i32>(p));
+    var h = (i.x * 0x9E3779B1u) ^ (i.y * 0x85EBCA77u);
+    h = (h ^ (h >> 15u)) * 0x2C1B3C6Du;
+    h = (h ^ (h >> 12u)) * 0x297A2D39u;
+    return f32((h ^ (h >> 15u)) >> 8u) / 16777216.0;
+}
+
+fn noise2(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = p - i;
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = mix(corner(i), corner(i + vec2<f32>(1.0, 0.0)), u.x);
+    let b = mix(corner(i + vec2<f32>(0.0, 1.0)), corner(i + vec2<f32>(1.0, 1.0)), u.x);
+    return mix(a, b, u.y) * 2.0 - 1.0;
 }
 
 // As noise2, from 0 to 1.

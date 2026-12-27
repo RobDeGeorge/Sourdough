@@ -277,9 +277,12 @@ fn pseudo_rand(seed: u32) -> f32 {
     return f32(x) / 4294967295.0;
 }
 
-// Where chickweed grows, 0..1: the same sum as `Bed::at` in src/world/herbs.rs.
+// Where chickweed grows, 0..1: the same sum as `Bed::at` and `straggling` in src/world/herbs.rs.
 fn chickweed_at(at: vec2<f32>, beside: f32) -> f32 {
-    let p = at / 2.2 + vec2<f32>(40.0, 0.0);
+    let bent = at + 0.55 * sin(vec2<f32>(at.y * 1.15 + 1.3 * sin(at.x * 0.31), at.x * 1.27 + 1.3 * sin(at.y * 0.37) + 2.0));
+    let frayed = 0.06 * sin(at.x * 0.83 + at.y * 0.41 + 1.0) * sin(at.y * 0.77 - at.x * 0.36)
+        + 0.035 * sin(bent.x * 3.1 + bent.y * 1.7 + 2.6 * sin(at.y * 1.9 + at.x * 0.6));
+    let p = bent / 2.2 + vec2<f32>(40.0, 0.0);
     let i = floor(p);
     let f = p - i;
     let u = f * f * (3.0 - 2.0 * f);
@@ -288,7 +291,7 @@ fn chickweed_at(at: vec2<f32>, beside: f32) -> f32 {
     let near = mix(pseudo_rand(x.x ^ z.x ^ 23u), pseudo_rand(x.y ^ z.x ^ 23u), u.x);
     let far = mix(pseudo_rand(x.x ^ z.y ^ 23u), pseudo_rand(x.y ^ z.y ^ 23u), u.x);
     let edge = clamp((beside - 0.02) / 0.18, 0.0, 1.0) * 0.16;
-    return clamp((mix(near, far, u.y) + edge * 0.6 - 0.73) / 0.09, 0.0, 1.0);
+    return clamp((mix(near, far, u.y) + frayed + edge * 0.6 - 0.71) / 0.13, 0.0, 1.0);
 }
 
 // Small leaves seen from above, one to a cell: 0 between them, up to 1.
@@ -923,6 +926,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 // All stone. How well moss holds here, best on level tops; judged by the
                 // soft normal, or it would end along the triangles.
                 held = 0.80 * smoothstep(0.60, 1.0, mix(up.y, pbr.N.y, 0.9)) * smoothstep(1.2, 2.4, p.y - surface.kind.z) * smoothstep(0.1, 0.5, in.color.r);
+                @if(WET) { held = 0.0; }
                 amounts = vec4<f32>(0.0, 0.0, 1.0, 1.0);
             }
             var joins = Joins(false, vec4<f32>(held, 0.0, 0.0, 0.0));
@@ -933,8 +937,26 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.material.perceptual_roughness = g.rough;
             pbr.material.reflectance = vec3<f32>(0.15);
             wet_shine = g.wet * 0.75;
+            var relief = g.relief;
+            @if(WET) {
+                // Stones in fresh water (src/world/banks.rs): red how wet, green how much moss, blue light and dark.
+                let near = 1.0 - smoothstep(4.0, 14.0, distance(p, view.world_position.xyz));
+                let tufts = noise2(p.xz * 58.0 + p.y * 41.0) * 0.6 + noise2(p.zx * 131.0 - p.y * 97.0) * 0.4;
+                let hue = 0.5 + 0.5 * noise2(p.xz * 3.1 + p.y * 2.3);
+                // Moss ends in tufts, not along a line, and drinks what runs over it.
+                let moss = smoothstep(0.35, 0.62, in.color.g + tufts * 0.16 * near);
+                // The dark band stands a hand above the water, its edge as ragged as the splashes that make it.
+                let damp = smoothstep(0.02, 0.50, in.color.r + 0.10 * noise2(p.xz * 9.0 + p.y * 7.0) * step(0.01, in.color.r)) * (1.0 - moss);
+                let stone = pbr.material.base_color.rgb * mix(0.62, 0.98, in.color.b) * mix(1.0, 0.36, damp);
+                let green = mix(vec3<f32>(0.026, 0.037, 0.011), vec3<f32>(0.076, 0.086, 0.026), hue) * (1.0 + 0.6 * tufts * near) * mix(1.0, 0.62, in.color.r);
+                pbr.material.base_color = vec4<f32>(mix(stone, green, moss), 1.0);
+                pbr.material.perceptual_roughness = mix(mix(g.rough, 0.42, damp), 0.95, moss);
+                // Under the water it has no edge for light to run along.
+                wet_shine = damp * 0.6 * (1.0 - smoothstep(0.90, 0.99, in.color.r));
+                relief = mix(relief, tufts * 0.0035 * near, moss);
+            }
             // Stone keeps its cut faces; everything else is soft.
-            pbr.N = bumped(normalize(mix(pbr.N, up, g.rocky * 0.22) + g.lean), p, g.relief);
+            pbr.N = bumped(normalize(mix(pbr.N, up, g.rocky * 0.22) + g.lean), p, relief);
             open = vec3<f32>(in.color.a);
         } else if surface.kind.x == 2.0 {
             // Leaves carry their shading in the colour, and alpha is for the wind.
@@ -969,8 +991,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     let fine = 1.0 - smoothstep(0.25, 0.7, fwidth(steps));
                     let vein = smoothstep(0.78, 0.96, abs(fract(steps) - 0.5) * 2.0) * fine * (1.0 - across * 0.5);
                     let near = 1.0 - smoothstep(1.5, 6.0, distance(p, view.world_position.xyz));
-                    let wool = noise2(p.xz * 210.0 + p.yy * 170.0) * near;
-                    c *= 1.0 + 0.16 * noise2(p.xz * 23.0 + p.yy * 19.0) + 0.14 * wool;
+                    let wool = noise2(place.xz * 210.0 + p.yy * 170.0) * near;
+                    c *= 1.0 + 0.16 * noise2(place.xz * 23.0 + p.yy * 19.0) + 0.14 * wool;
                     c = mix(c, c * 1.8 + vec3<f32>(0.018, 0.018, 0.008), max(rib * 0.9, vein * 0.35));
                     shaded = c;
                     if sunny > 0.0 {
@@ -1193,7 +1215,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.material.base_color = vec4<f32>(0.70, 0.65, 0.54, 1.0);
             open = max(open, vec3<f32>(0.22));
         }
-        let wash = tower_wash(p, pbr.N, distance(p, view.world_position.xyz));
+        let wash = tower_wash(place, pbr.N, distance(p, view.world_position.xyz));
         pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * wash.rgb, 1.0);
         pbr.material.perceptual_roughness = 0.92;
         pbr.material.reflectance = vec3<f32>(0.25);
@@ -1524,7 +1546,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let grey = dot(low, vec3<f32>(0.21, 0.72, 0.07));
         let below = grey * mix(vec3<f32>(0.24, 0.33, 0.37), vec3<f32>(0.20, 0.23, 0.15), smoothstep(-0.2, 0.5, noise2(ray.xz / max(-ray.y, 0.05) * 1.3)));
         let far = mix(low, below, smoothstep(0.02, -0.16, ray.y));
-        let dull = fbm2(p.xz * 3.0 + p.yy * 4.0) * 0.5 + 0.5;
+        let dull = fbm2(place.xz * 3.0 + p.yy * 4.0) * 0.5 + 0.5;
         var out_there: FragmentOutput;
         out_there.color = vec4<f32>(select(far, sky_at(ray), ray.y > 0.02) * (0.72 + 0.16 * dull), 1.0);
         out_there.color = main_pass_post_lighting_processing(pbr, out_there.color);

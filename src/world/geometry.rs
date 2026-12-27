@@ -9,13 +9,15 @@ use bevy::world_serialization::WorldInstanceReady;
 use super::boat;
 use super::loose::{self, Aabb3};
 use super::collision;
-use super::tiles::Underfoot;
+use super::tiles::{Behind, Underfoot};
 use crate::area::{AreaHandles, CurrentArea, InArea, SolidDef};
 use crate::messages::ToUi;
 use crate::state::AppState;
 
 /// Physics ticks to wait before letting the player in, so the ground is there.
 const SETTLE_TICKS: u8 = 4;
+/// And for what is still growing, at most: some ten seconds. A file that never comes must not keep anybody out.
+const LONGEST_GROWING: u32 = 640;
 
 #[derive(Component)]
 struct AreaRoot;
@@ -122,6 +124,8 @@ fn make_solid(
 fn settle(
     area: Res<CurrentArea>,
     ground: Res<Underfoot>,
+    behind: Res<Behind>,
+    mut waited: Local<u32>,
     mut settling: ResMut<Settling>,
     mut next: ResMut<NextState<AppState>>,
     mut ui: MessageWriter<ToUi>,
@@ -130,7 +134,10 @@ fn settle(
         return;
     }
     match &mut settling.0 {
+        // Trees that are still growing would pop up before the eyes of whoever arrives.
+        Some(0) if behind.0 && *waited < LONGEST_GROWING => *waited += 1,
         Some(0) => {
+            *waited = 0;
             settling.0 = None;
             next.set(AppState::Playing);
             ui.write(ToUi::Ready { area: area.id.clone(), name: area.def.name.clone() });

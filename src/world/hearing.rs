@@ -10,6 +10,7 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use super::tide::Tide;
 use super::Splash;
+use super::brook::Voice;
 use super::day::Now;
 use super::wind::wind_at;
 use crate::area::CurrentArea;
@@ -89,6 +90,7 @@ fn air(
     map: Res<GroundMap>,
     ear: Single<&Transform, With<PlayerCamera>>,
     now: Option<Res<Now>>,
+    brooks: Query<(&Voice, &Transform), Without<PlayerCamera>>,
     mut wait: Local<f32>,
     mut ui: MessageWriter<ToUi>,
 ) {
@@ -112,6 +114,8 @@ fn air(
         .unwrap_or_default();
     let here = ear.translation;
     let square = (here.xz() / SQUARE).round().as_ivec2();
+    // The land has one stream; of several, the loudest.
+    let water = brooks.iter().map(|(voice, at)| voice.from(here - at.translation)).max_by(|a, b| (a.fall + a.brook).total_cmp(&(b.fall + b.brook))).unwrap_or_default();
     // Crickets sing where there is grass all round, out of the salt.
     let around = |r: f32| (0..8).map(move |i| (r, i as f32 * std::f32::consts::FRAC_PI_4));
     let turf: f32 = around(5.0)
@@ -135,6 +139,11 @@ fn air(
         sea_way: lean.normalize_or(Vec3::NEG_Z).to_array(),
         // Short when it pulls every way at once.
         sea_wide: 1.0 - (lean / sum.max(1e-6)).length().min(1.0),
+        fall: water.fall,
+        fall_way: water.fall_way.to_array(),
+        brook: water.brook,
+        brook_way: water.brook_way.to_array(),
+        brook_wide: water.brook_wide,
         fire,
         fire_way,
         wind: wind_at(here, time.elapsed_secs_wrapped()).xz().length() * 0.5 + (here.y * 0.02).clamp(0.0, 0.6),

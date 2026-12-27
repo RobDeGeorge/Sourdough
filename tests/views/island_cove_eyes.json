@@ -1,0 +1,204 @@
+[
+ {
+  "name": "00-warm",
+  "hour": 16,
+  "pos": [
+   17,
+   33,
+   18
+  ],
+  "target": [
+   -20,
+   5,
+   150
+  ]
+ },
+ {
+  "name": "10-birch-near",
+  "hour": 16,
+  "stand": [
+   -54,
+   65
+  ],
+  "target": [
+   -63,
+   16,
+   71
+  ]
+ },
+ {
+  "name": "11-birch-25",
+  "hour": 16,
+  "stand": [
+   -41,
+   59
+  ],
+  "target": [
+   -63,
+   16,
+   71
+  ]
+ },
+ {
+  "name": "22-clearing",
+  "hour": 15,
+  "pos": [
+   -60,
+   14.8,
+   68
+  ],
+  "target": [
+   -88,
+   12,
+   78
+  ]
+ },
+ {
+  "name": "27-ford",
+  "hour": 16,
+  "pos": [
+   16,
+   11,
+   116
+  ],
+  "target": [
+   35,
+   2.4,
+   142
+  ]
+ },
+ {
+  "name": "28b-join",
+  "hour": 16,
+  "pos": [
+   -6,
+   4.2,
+   2
+  ],
+  "target": [
+   -1.5,
+   3,
+   20
+  ]
+ },
+ {
+  "name": "28c-wood",
+  "hour": 16,
+  "pos": [
+   3.4,
+   6.4,
+   42
+  ],
+  "target": [
+   -3,
+   5.5,
+   66
+  ]
+ },
+ {
+  "name": "30-slant",
+  "hour": 16,
+  "stand": [
+   6.3,
+   69.7
+  ],
+  "target": [
+   22.6,
+   5.5,
+   82.9
+  ]
+ },
+ {
+  "name": "31-slant-low-sun",
+  "hour": 18,
+  "stand": [
+   28.6,
+   87.4
+  ],
+  "target": [
+   48,
+   5,
+   99
+  ]
+ },
+ {
+  "name": "40-tower-from-cove",
+  "hour": 16,
+  "stand": [
+   -14,
+   2
+  ],
+  "target": [
+   17,
+   17,
+   16
+  ]
+ },
+ {
+  "name": "41-tower-from-path",
+  "hour": 16,
+  "stand": [
+   -1,
+   58
+  ],
+  "target": [
+   17,
+   17,
+   16
+  ]
+ },
+ {
+  "name": "42-tower-from-sea",
+  "hour": 16,
+  "pos": [
+   -20,
+   4,
+   -70
+  ],
+  "target": [
+   17,
+   14,
+   16
+  ]
+ },
+ {
+  "name": "43-tower-from-hill",
+  "hour": 16,
+  "pos": [
+   -76,
+   43,
+   140
+  ],
+  "target": [
+   17,
+   14,
+   16
+  ]
+ },
+ {
+  "name": "44-tower-door",
+  "hour": 16,
+  "stand": [
+   3,
+   8
+  ],
+  "target": [
+   16,
+   9,
+   14
+  ]
+ },
+ {
+  "name": "45-tower-dusk",
+  "hour": 19,
+  "stand": [
+   -14,
+   2
+  ],
+  "target": [
+   17,
+   17,
+   16
+  ]
+ }
+]
