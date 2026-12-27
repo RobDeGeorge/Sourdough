@@ -1,6 +1,6 @@
 //! In deep water the body floats with the eyes just clear of the surface, and
 //! swims: level while you look ahead, down when you look down, wherever you
-//! look once under. Nothing here can drown anybody. Out again by the beach, or
+//! look once under, though a body that swims level comes up again slowly. Nothing here can drown anybody. Out again by the beach, or
 //! with Space at anything low enough to pull yourself up on.
 
 use avian3d::math::*;
@@ -27,10 +27,11 @@ const STANDS: f32 = 1.34;
 const DIVES: f32 = -0.45;
 /// Looking no further down than this, a body under water comes up by itself, this fast.
 const LEVEL: f32 = -0.12;
-const RISES: f32 = 0.9;
+const RISES: f32 = 0.4;
 /// How high above the water you can reach to pull yourself out.
 const PULLS_UP: f32 = 1.75;
-const CLIMB: f32 = 1.0;
+/// Seconds. Nearly three metres from the water to the planks of a dock.
+const CLIMB: f32 = 1.7;
 
 /// What the body does with the water.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq)]

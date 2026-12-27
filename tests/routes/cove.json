@@ -203,7 +203,7 @@
    ],
    "to": [
     -2.0,
-    -26.0
+    -29.0
    ],
    "expect": "reach",
    "afloat": true,
@@ -263,7 +263,7 @@
     -14.5
    ],
    "climb": true,
-   "linger": 1.5
+   "linger": 2.6
   },
   {
    "name": "swim to the end of the dock and climb out",
@@ -285,7 +285,7 @@
     -12
    ],
    "climb": true,
-   "linger": 1.5
+   "linger": 2.6
   },
   {
    "name": "swim in to the beach",
