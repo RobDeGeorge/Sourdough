@@ -69,6 +69,8 @@ pub struct Pool {
     left_over: f32,
     last_player: Vec3,
     fresh: bool,
+    /// The player is too high up to see it: nothing stirs it, and what still moves dies away.
+    away: bool,
     /// The next row to look at again for things standing in the water, and
     /// how high the sea stood when the last round began.
     row: usize,
@@ -113,6 +115,16 @@ impl Pool {
         self.changed = true;
     }
 
+    /// Whether the player is far above it. It then comes to rest within a second, not at once, or
+    /// the white water would vanish before their eyes, and begins anew when they come down.
+    fn rests(&mut self, high: bool) -> bool {
+        self.away = high;
+        if high && !self.stirring {
+            self.fresh = true;
+        }
+        high
+    }
+
     /// Look at cells nobody has looked at, at most `LOOKS`, those nearest the middle first.
     fn look(&mut self, nearest: &[u32], solid: impl Fn(IVec2) -> bool) {
         let mut looks = LOOKS;
@@ -132,6 +144,9 @@ impl Pool {
     }
 
     fn push(&mut self, at: Vec2, radius: f32, amount: impl Fn(Vec2) -> f32) {
+        if self.away {
+            return;
+        }
         let middle = at / CELL - self.corner.as_vec2();
         let reach = radius / CELL;
         for y in (middle.y - reach).floor().max(1.0) as usize..=(middle.y + reach).ceil().clamp(1.0, N as f32 - 2.0) as usize {
@@ -147,6 +162,9 @@ impl Pool {
     }
 
     fn whiten(&mut self, at: Vec2, radius: f32, amount: f32) {
+        if self.away {
+            return;
+        }
         let middle = at / CELL - self.corner.as_vec2();
         let reach = radius / CELL;
         let span = |m: f32| (m - reach).floor().clamp(1.0, N as f32 - 1.0) as usize..(m + reach).ceil().clamp(1.0, N as f32 - 1.0) as usize;
@@ -182,6 +200,7 @@ impl Pool {
             }
         }
         let mut most = 0.0f32;
+        let stays = if self.away { 0.85 } else { 1.0 };
         for y in 1..N - 1 {
             let (height, speed, foam) = (&mut self.height[row(y)], &mut self.speed[row(y)], &mut self.foam[row(y)]);
             let edge = y.min(N - 1 - y);
@@ -189,11 +208,11 @@ impl Pool {
                 // Waves leave by the edges rather than bouncing off them.
                 let rim = edge.min(x).min(N - 1 - x);
                 let keep = if rim >= 12 { 0.991 } else { 0.991 - 0.19 * (1.0 - rim as f32 / 12.0) };
-                speed[x] *= keep;
-                height[x] = (height[x] + speed[x] * STEP) * 0.9980;
+                speed[x] *= keep * stays;
+                height[x] = (height[x] + speed[x] * STEP) * 0.9980 * stays;
                 if foam[x] > 0.0 {
                     // Bubbles burst, the last ones slowest.
-                    foam[x] = (foam[x] * 0.9831 - 0.0008).max(0.0);
+                    foam[x] = (foam[x] * 0.9831 * stays - 0.0008).max(0.0);
                     most = most.max(foam[x] * 0.01);
                 }
                 most = most.max(height[x].abs()).max(speed[x].abs() * 0.1);
@@ -245,6 +264,7 @@ fn fill_pool(mut commands: Commands, area: Res<CurrentArea>, mut images: ResMut<
         left_over: 0.0,
         last_player: Vec3::ZERO,
         fresh: true,
+        away: false,
         slopes: images.add(slopes),
         stirring: false,
         changed: false,
@@ -276,11 +296,8 @@ fn follow(
     mut nearest: Local<Vec<u32>>,
 ) {
     let (Some(mut pool), Ok(player)) = (pool, player.single()) else { return };
-    if (player.translation.y - pool.level).abs() > TOO_HIGH {
-        // Begin anew on coming down.
-        if !pool.fresh {
-            (pool.fresh, pool.stirring, pool.changed) = (true, false, true);
-        }
+    let high = (player.translation.y - pool.level).abs() > TOO_HIGH;
+    if pool.rests(high) {
         return;
     }
     let want = (player.translation.xz() / CELL).round().as_ivec2() - IVec2::splat(N as i32 / 2);
@@ -330,7 +347,7 @@ fn look_again(
     if late.iter().any(|at| (at.translation - player.translation).xz().abs().max_element() < reach) {
         (pool.row, pool.looked_at) = (0, f32::MIN);
     }
-    if pool.fresh || pool.unseen > 0 {
+    if pool.away || pool.fresh || pool.unseen > 0 {
         return;
     }
     if pool.row == 0 {
@@ -393,6 +410,9 @@ fn lap(pool: Option<ResMut<Pool>>, time: Res<Time>, space: SpatialQuery, mut kno
         known.found.iter_mut().chain(&mut known.next).for_each(|b| b.at -= off.xz());
     }
     let Some(mut pool) = pool else { return };
+    if pool.away {
+        return;
+    }
     let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
     if known.done && (known.of.0 != pool.corner || (known.of.1 - pool.level).abs() > 0.03) {
         known.done = false;
@@ -588,6 +608,7 @@ mod tests {
             left_over: 0.0,
             last_player: Vec3::ZERO,
             fresh: false,
+            away: false,
             slopes: Handle::default(),
             stirring: false,
             changed: false,
@@ -635,11 +656,40 @@ mod tests {
     }
 
     #[test]
+    fn from_high_up_it_comes_to_rest_and_nothing_wakes_it() {
+        let mut pool = still();
+        let at = Vec2::splat(N as f32 * 0.5 * CELL);
+        pool.whiten(at, 1.0, 1.0);
+        pool.push(at, 1.0, |_| 2.0);
+        assert!(!pool.rests(false) && pool.stirring && !pool.fresh);
+        let foam = |p: &Pool| p.foam.iter().copied().fold(0.0, f32::max);
+        let before = foam(&pool);
+        let mut steps = 0;
+        while pool.stirring {
+            // The rocks on the shore go on asking.
+            assert!(pool.rests(true) && !pool.fresh);
+            pool.whiten(at, 1.0, 1.0);
+            pool.push(at, 1.0, |_| 2.0);
+            pool.step();
+            steps += 1;
+            assert!(steps > 5 || foam(&pool) > before * 0.2, "gone at once");
+            assert!(steps as f32 * STEP < 2.0, "still moving after two seconds");
+        }
+        pool.whiten(at, 1.0, 1.0);
+        assert!(pool.rests(true) && pool.fresh && !pool.stirring && foam(&pool) == 0.0);
+        // Down again it is awake.
+        assert!(!pool.rests(false));
+        pool.shift(IVec2::ZERO);
+        pool.look(&from_the_middle(), |_| false);
+        pool.whiten(at, 0.5, 1.0);
+        assert!(pool.stirring && foam(&pool) > 0.0);
+    }
+
+    #[test]
     fn coming_down_from_above_begins_anew_even_at_the_same_place() {
         let (mut pool, nearest) = (still(), from_the_middle());
         (pool.solid[5], pool.height[7]) = (true, 0.3);
-        // What `follow` does while the player is high above the water.
-        pool.fresh = true;
+        assert!(pool.rests(true) && !pool.rests(false));
         pool.shift(IVec2::ZERO);
         assert_eq!((pool.unseen, pool.fresh, pool.height[7]), (N * N, false, 0.0));
         while pool.unseen > 0 {
