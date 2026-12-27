@@ -3,7 +3,7 @@
  {"name": "22-clearing", "hour": 15, "pos": [-60, 14.8, 68], "target": [-88, 12, 78]},
  {"name": "23-path-home", "hour": 17, "pos": [12, 8.5, 76], "target": [-6, 6, 30]},
  {"name": "28c-wood", "hour": 16, "pos": [3.4, 6.4, 42], "target": [-3, 5.5, 66]},
- {"name": "30-inside", "hour": 13, "stand": [-70, 72], "target": [-90, 13, 90], "pos": [-70, 16.0, 72]},
- {"name": "31-inside-other-way", "hour": 13, "stand": [-70, 72], "target": [-50, 14, 100], "pos": [-70, 16.0, 72]},
- {"name": "32-wood-from-hill", "hour": 15, "pos": [-82, 44, 165], "target": [-70, 10, 72]},
- {"name": "33-night", "hour": 22, "stand": [-70, 72], "target": [-90, 13, 90], "pos": [-70, 16.0, 72]}]
+ {"name": "30-inside", "hour": 13, "stand": [-70, 72], "target": [-90, 17, 90], "pos": [-70, 16.0, 72]},
+ {"name": "31-inside-other-way", "hour": 13, "stand": [-70, 72], "target": [-50, 18, 100], "pos": [-70, 16.0, 72]},
+ {"name": "32-wood-from-hill", "hour": 15, "pos": [-82, 54, 165], "target": [-70, 10, 72]},
+ {"name": "33-night", "hour": 22, "stand": [-70, 72], "target": [-90, 17, 90], "pos": [-70, 16.0, 72]}]
