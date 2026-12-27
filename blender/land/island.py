@@ -199,8 +199,10 @@ def pond(land):
         return
     c = course()
     by = land.along(c[:57])[0]
-    bank = POND_LEVEL + np.interp(far, [1.0, 1.05, 1.2, 1.45, 2.3, 2.6], [0, 0.14, 0.38, -0.3, -6, -30]) + land.noise(4, 2, 97) * 0.10 * (far > 1.04)
-    land.z = np.where(far > 1, np.maximum(land.z, mix(np.minimum(land.z, bank), bank, smooth(2.6, 5.5, by))), land.z)
+    bank = POND_LEVEL + np.interp(far, [1.0, 1.05, 1.2, 2.4], [0, 0.14, 0.38, -1.5]) + land.noise(4, 2, 97) * 0.10 * (far > 1.04)
+    # Beyond the crest less and less of it, so that it runs out into the hillside however steep that is.
+    add = np.maximum(bank - land.z, 0) * smooth(2.4, 1.15, far) * smooth(2.6, 5.5, by)
+    land.z = np.where(far > 1, land.z + add, land.z)
     bed = POND_LEVEL + np.interp(far, [0, 0.4, 0.65, 0.84, 1.0, 1.08, 1.4], [-1.9, -1.75, -1.1, -0.3, 0, 0.22, 1.5]) + land.noise(5, 3, 98) * 0.14 * smooth(0.95, 0.7, far)
     land.z = np.minimum(land.z, bed + 30 * smooth(1.35, 1.6, far))
     if land.stone is not None:
