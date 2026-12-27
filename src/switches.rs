@@ -86,6 +86,12 @@ impl Switches {
         }
     }
 
+    /// For tests elsewhere: these are on, and nothing else.
+    #[cfg(test)]
+    pub fn with(names: &[&str]) -> Self {
+        Self { now: names.iter().map(|n| n.to_string()).collect(), ..default() }
+    }
+
     fn unknown(&self) -> Vec<&String> {
         let Some(file) = &self.file else { return vec![] };
         self.asked.keys().chain(self.said.keys()).filter(|n| !file.contains_key(*n)).collect()

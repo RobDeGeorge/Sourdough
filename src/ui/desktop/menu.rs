@@ -397,16 +397,21 @@ fn keys(
     mut pane: Single<&mut ScrollPosition, With<Pane>>,
     mut held_since: Local<f32>,
 ) {
+    let numbers = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5];
+    let number = numbers.iter().position(|k| keys.just_pressed(*k)).map(|i| PAGES[i].0);
     if !matches!(*panel, Panel::Paused) {
         // It opens on its first page, unless another is asked for or a picture lies over it.
         if matches!(*panel, Panel::None) && (menu.page != Page::Main || menu.row != 0) {
             menu.turn_to(Page::Main);
         }
+        // A slow picture can bring the Esc that opens it and the number together.
+        if let Some(page) = number.filter(|_| matches!(*panel, Panel::None) && keys.just_pressed(KeyCode::Escape)) {
+            menu.turn_to(page);
+        }
         return;
     }
-    let numbers = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5];
-    if let Some(i) = numbers.iter().position(|k| keys.just_pressed(*k)) {
-        menu.turn_to(PAGES[i].0);
+    if let Some(page) = number {
+        menu.turn_to(page);
     }
     let down = keys.just_pressed(KeyCode::ArrowDown) as i32 - keys.just_pressed(KeyCode::ArrowUp) as i32;
     if menu.items.is_empty() {
@@ -736,5 +741,30 @@ mod tests {
         assert!(node.scroll_position.y > 40.0);
         let seen = world.query_filtered::<&Visibility, With<ScrollBar>>().single(world).unwrap();
         assert_eq!(*seen, Visibility::Inherited);
+    }
+
+    #[test]
+    fn a_number_in_the_same_picture_as_esc_opens_its_page() {
+        let page = |pressed: &[KeyCode]| {
+            let mut app = App::new();
+            app.init_resource::<ButtonInput<KeyCode>>()
+                .init_resource::<Time<Real>>()
+                .init_resource::<Menu>()
+                .init_resource::<Kept>()
+                .init_resource::<Heading>()
+                .insert_resource(Panel::None)
+                .add_message::<Act>()
+                .add_message::<ToGame>()
+                .add_systems(Update, keys);
+            app.world_mut().spawn((Pane, ScrollPosition::default()));
+            for key in pressed {
+                app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(*key);
+            }
+            app.update();
+            app.world().resource::<Menu>().page
+        };
+        assert!(page(&[KeyCode::Escape, KeyCode::Digit3]) == Page::Keys);
+        assert!(page(&[KeyCode::Digit3]) == Page::Main);
+        assert!(page(&[KeyCode::Escape]) == Page::Main);
     }
 }
