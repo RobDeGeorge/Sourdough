@@ -529,7 +529,7 @@ type Plots = HashMap<(i32, i32, Sort), Herbs>;
 
 /// `first` is the number of its first triangle, which decides how each plant
 /// looks: land made in many meshes gives every one its own.
-pub fn grow_on(mesh: &Mesh, shaped: &Shaped, first: usize, recipe: &GrassRecipe, herbs: &HerbRecipe, taken: &Taken, grown: &mut Grown) {
+pub(super) fn grow_on(mesh: &Mesh, shaped: &Shaped, first: usize, recipe: &GrassRecipe, herbs: &HerbRecipe, taken: &Taken, grown: &mut Grown) {
     let Grown { patches, beds } = grown;
     let (
         Some(VertexAttributeValues::Float32x3(at)),
