@@ -517,6 +517,73 @@ pub(super) mod tests {
         }
     }
 
+    /// The end of the dock as it is: behind the barrel two crates, a flat one across them and a glass float on top.
+    /// What the barrel knocks about is no staircase either (27 December: stood 0.46 m above the planks).
+    #[test]
+    fn nobody_climbs_what_the_barrel_knocks_over() {
+        let mut climbed = Vec::new();
+        for i in 0..54 {
+            let (aside, pace) = (((i % 9) as f32 - 4.0) * 0.05, if i / 9 % 2 == 0 { 4.6 } else { 8.4 });
+            let turned = (i / 18) as f32 * 0.35;
+            let mut app = world([]);
+            let things = [
+                ("barrel", Collider::cylinder(0.28, 0.82), Vec3::new(0.0, 0.41, 0.0), 0.4 + turned, 38.0),
+                ("crate 1", Collider::cuboid(0.44, 0.36, 0.62), Vec3::new(0.90, 0.18, 0.07), 0.24, 18.7),
+                ("crate 2", Collider::cuboid(0.42, 0.33, 0.56), Vec3::new(1.60, 0.165, -0.03), -0.12, 14.7),
+                ("tray", Collider::cuboid(0.40, 0.16, 0.60), Vec3::new(1.17, 0.45, 0.04), 0.6, 7.3),
+                ("float", Collider::sphere(0.17), Vec3::new(1.17, 0.71, 0.04), 0.0, 3.9),
+            ];
+            let names = things.each_ref().map(|t| t.0);
+            let all = things.map(|(_, shape, at, turn, mass)| {
+                let size = shape.aabb(RVector::ZERO, Quat::IDENTITY, 0.0).size().f32();
+                let inertia = Vec3::new(size.y * size.y + size.z * size.z, size.x * size.x + size.z * size.z, size.x * size.x + size.y * size.y) * mass / 12.0;
+                app.world_mut()
+                    .spawn((
+                        RigidBody::Dynamic,
+                        (shape, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn))),
+                        (Mass(mass), AngularInertia::new(inertia), NoAutoMass, NoAutoAngularInertia),
+                        (LinearDamping(0.25), AngularDamping(3.5), Friction::new(0.6), Restitution::new(0.12)),
+                        CollisionLayers::new(MOVABLE, LayerMask::ALL),
+                    ))
+                    .id()
+            });
+            for _ in 0..30 {
+                app.update();
+            }
+            let motion = Motion::standing_at(Vec3::new(-1.55, 0.0, aside));
+            let me = app.world_mut().spawn((motion, Transform::from_translation(motion.pos), body_collider(), RigidBody::Kinematic, CustomPositionIntegration)).id();
+            app.update();
+            let mut told = String::new();
+            let mut most = 0.0f32;
+            for t in 0..(3.0 / TICK.as_secs_f32()) as usize {
+                let m = app
+                    .world_mut()
+                    .run_system_once(move |query: MoveAndSlide, player: Single<&Motion>| {
+                        let (shape, filter) = (body_collider(), SpatialQueryFilter::from_excluded_entities([me]));
+                        let mut m = **player;
+                        advance(&mut m, &Solids { query: &query, shape: &shape, filter: &filter }, Vec3::X * pace, false, TICK);
+                        m
+                    })
+                    .unwrap();
+                app.world_mut().entity_mut(me).insert((m, Transform::from_translation(m.pos)));
+                app.world_mut().run_system_once(lean(Vec3::X)).unwrap();
+                app.update();
+                if most < 0.26 && m.feet().y >= 0.26 {
+                    told = format!("case {i}, aside {aside:.2}, pace {pace}, tick {t}: feet {:.2?}", m.feet());
+                    for (name, thing) in names.iter().zip(all) {
+                        let at = app.world().get::<Transform>(thing).unwrap();
+                        told += &format!("; {name} at {:.2?}, its up {:.2?}", at.translation, at.rotation * Vec3::Y);
+                    }
+                }
+                most = most.max(m.feet().y);
+            }
+            if most >= 0.26 {
+                climbed.push(format!("{told}; highest {most:.2}"));
+            }
+        }
+        assert!(climbed.is_empty(), "climbed in {} of 54:\n{}", climbed.len(), climbed.join("\n"));
+    }
+
     /// A plank against a rock, one of the things that give: thin, so it is a way up.
     #[test]
     fn a_leaning_plank_is_still_a_ramp() {
