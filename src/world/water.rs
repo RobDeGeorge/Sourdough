@@ -15,7 +15,7 @@ use bevy::world_serialization::WorldInstanceReady;
 use super::air::Air;
 use super::origin::Origin;
 use super::painted::{LandPaint, Painted};
-use super::ripples::Pool;
+use super::ripples::{Pool, RINGS};
 use super::surf::{Surf, Water};
 use super::tide::Tide;
 use crate::area::CurrentArea;
@@ -42,6 +42,9 @@ pub struct OceanMaterial {
     #[texture(2)]
     #[sampler(3)]
     slopes: Option<Handle<Image>>,
+    /// `Pool::rings`.
+    #[uniform(4)]
+    rings: [Vec4; RINGS],
     #[uniform(100)]
     pub air: Air,
 }
@@ -159,9 +162,11 @@ fn stir(
     for (_, sea) in seas.iter_mut() {
         sea.pool = pool.place();
         sea.slopes = Some(pool.slopes.clone());
+        sea.rings = pool.rings();
     }
     if let Some(mut bed) = land.and_then(|l| painted.get_mut(&l.0)) {
         bed.extension.surface.pool = pool.place();
+        bed.extension.surface.rings = pool.rings();
         bed.extension.ripples = Some(pool.slopes.clone());
     }
 }
@@ -199,7 +204,7 @@ fn pour_sea(
             other: Vec4::Y,
         },
         pool: Vec4::ZERO,
-        slopes: None,
+        slopes: None, rings: [Vec4::ZERO; RINGS],
         air: Air::of(&area),
     });
     commands.insert_resource(SeaPaint(sea.clone()));

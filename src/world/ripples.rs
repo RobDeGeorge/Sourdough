@@ -30,6 +30,21 @@ const LOOKS: usize = 700;
 /// Metres above the water from which no ripple can be made out.
 const TOO_HIGH: f32 = 20.0;
 
+/// Narrow rings that spread at one time, `ring_wave` in sea_life.wesl.
+pub const RINGS: usize = 16;
+/// Seconds until nothing is left of one.
+const RING_LASTS: f32 = 6.5;
+/// Seconds between two, from legs or a bow. Together they make its wake.
+const RING_EVERY: f32 = 0.24;
+
+/// A plop, and what it became: its middle, seconds since, and how hard; 1 is a stone thrown in.
+#[derive(Clone, Copy)]
+struct Ring {
+    at: Vec2,
+    age: f32,
+    hard: f32,
+}
+
 /// Whether something stands in the water, or the ground comes up through it.
 struct Feeler {
     probe: Collider,
@@ -78,6 +93,8 @@ pub struct Pool {
     /// Slope of the surface, x and z, then foam, then how it is curved: below zero
     /// on a crest, which gathers light like a lens, above it in a trough. For the shaders.
     pub slopes: Handle<Image>,
+    /// The oldest first.
+    rings: Vec<Ring>,
     /// Anything moving at all? A still pool costs nothing.
     pub stirring: bool,
     /// Moved since the shader was last told.
@@ -89,6 +106,35 @@ impl Pool {
     pub fn place(&self) -> Vec4 {
         let c = self.corner.as_vec2() * CELL;
         Vec4::new(c.x, c.y, N as f32 * CELL, if self.stirring { 1.0 } else { 0.0 })
+    }
+
+    /// For the shaders: middle, g t^2 / 4, and how high in metres. After the last one all are zero.
+    pub fn rings(&self) -> [Vec4; RINGS] {
+        let mut out = [Vec4::ZERO; RINGS];
+        // Never quite at rest while it lives, for the first zero ends the list.
+        for (to, ring) in out.iter_mut().zip(&self.rings) {
+            let left = 1.0 - ring.age / RING_LASTS;
+            *to = ring.at.extend(9.81 * 0.25 * ring.age * ring.age).extend((0.012 * ring.hard * left * left).max(1e-6));
+        }
+        out
+    }
+
+    fn ring(&mut self, at: Vec2, hard: f32) {
+        if self.away {
+            return;
+        }
+        if self.rings.len() == RINGS {
+            self.rings.remove(0);
+        }
+        self.rings.push(Ring { at, age: 0.0, hard: hard.min(2.2) });
+        self.stirring = true;
+    }
+
+    /// Time passes for them; from high up, faster, as for the rest of the pool.
+    fn spread(&mut self, dt: f32) {
+        let dt = if self.away { dt * 8.0 } else { dt };
+        self.rings.iter_mut().for_each(|r| r.age += dt);
+        self.rings.retain(|r| r.age < RING_LASTS);
     }
 
     /// Move the square so that its first corner is at `want`. Water that stays in it goes on as it
@@ -220,7 +266,7 @@ impl Pool {
             }
         }
         self.changed = true;
-        if most < 0.00015 {
+        if most < 0.00015 && self.rings.is_empty() {
             self.stirring = false;
             self.height.fill(0.0);
             self.speed.fill(0.0);
@@ -267,6 +313,7 @@ fn fill_pool(mut commands: Commands, area: Res<CurrentArea>, mut images: ResMut<
         fresh: true,
         away: false,
         slopes: images.add(slopes),
+        rings: vec![],
         stirring: false,
         changed: false,
     });
@@ -284,6 +331,7 @@ fn move_along(pool: Option<ResMut<Pool>>, mut shifts: MessageReader<Shifted>) {
         pool.corner -= cells(off);
         // Or the player would seem to have waded half a kilometre in one step.
         pool.last_player -= off;
+        pool.rings.iter_mut().for_each(|r| r.at -= off.xz());
     }
 }
 
@@ -492,6 +540,7 @@ fn disturb(
     mut sprays: MessageWriter<Spray>,
     drips: Res<Drips>,
     mut step: Local<bool>,
+    mut quiet: Local<f32>,
     mut stirs: MessageReader<Stir>,
 ) {
     let (Some(mut pool), Ok((player, mode, motion))) = (pool, player.single()) else { return };
@@ -501,6 +550,13 @@ fn disturb(
     pool.last_player = at;
     let deep = pool.level - (at.y - motion.half());
     let pace = moved.xz().length() / dt;
+    *quiet += dt;
+    // Swimming at the surface, or wading: a ring for every stroke or step.
+    let wet = *mode == MoveMode::Walk && deep > 0.0 && at.y + motion.half() > pool.level - 0.1;
+    if wet && pace > 0.4 && pace < 15.0 && *quiet > RING_EVERY {
+        *quiet = 0.0;
+        pool.ring(at.xz(), (0.22 + 0.10 * pace).min(0.7) * (deep / 0.2).clamp(0.2, 1.0));
+    }
     // Wading: water heaps up in front of the legs and drops away behind.
     if *mode == MoveMode::Walk && deep > 0.0 && deep < 2.0 && pace > 0.2 && pace < 15.0 {
         let way = moved.xz().normalize();
@@ -537,12 +593,17 @@ fn disturb(
         let push = stir.push.xz();
         pool.push(stir.at.xz(), stir.radius, |off| off.dot(push));
         let hard = push.length() / dt;
+        if hard > 0.7 && *quiet > RING_EVERY {
+            *quiet = 0.0;
+            pool.ring(stir.at.xz(), (hard * 0.12).min(0.6));
+        }
         if hard > 4.5 {
             pool.whiten(stir.at.xz(), stir.radius * 0.7, ((hard - 4.5) * 0.35 * dt).min(0.08));
         }
     }
     for hit in splashes.p0().read() {
         let s = hit.strength;
+        pool.ring(hit.at.xz(), s);
         pool.push(hit.at.xz(), 0.25 + 0.15 * s.min(2.0), |_| -2.6 * s);
         pool.whiten(hit.at.xz(), 0.25 + 0.42 * s, 0.35 + 0.5 * s);
     }
@@ -553,6 +614,7 @@ fn run(pool: Option<ResMut<Pool>>, time: Res<Time>) {
     if !pool.stirring {
         return;
     }
+    pool.spread(time.delta_secs());
     pool.left_over = (pool.left_over + time.delta_secs()).min(STEP * 2.0);
     while pool.left_over >= STEP {
         pool.left_over -= STEP;
@@ -615,6 +677,7 @@ mod tests {
             fresh: false,
             away: false,
             slopes: Handle::default(),
+            rings: vec![],
             stirring: false,
             changed: false,
         }
@@ -623,6 +686,23 @@ mod tests {
     /// A post at one cell of the world, found wherever the square is.
     fn post(cell: IVec2) -> bool {
         cell == IVec2::new(500 + 80, 500 + 90)
+    }
+
+    #[test]
+    fn rings_live_a_while_the_newest_are_kept_and_then_the_water_is_still() {
+        let mut pool = still();
+        for n in 0..RINGS + 3 {
+            pool.ring(Vec2::new(n as f32, 0.0), 1.0);
+            pool.spread(0.1);
+        }
+        let told = pool.rings();
+        assert!(told.iter().all(|r| r.w > 0.0) && told[0].x == 3.0 && told[0].z > told[RINGS - 1].z);
+        pool.step();
+        assert!(pool.stirring);
+        pool.spread(RING_LASTS);
+        assert!(pool.rings() == [Vec4::ZERO; RINGS]);
+        pool.step();
+        assert!(!pool.stirring);
     }
 
     #[test]

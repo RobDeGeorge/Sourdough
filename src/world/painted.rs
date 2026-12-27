@@ -14,6 +14,7 @@ use bevy::render::render_resource::{AsBindGroup, Face, RenderPipelineDescriptor,
 use bevy::shader::ShaderRef;
 use bevy::world_serialization::WorldInstanceReady;
 
+use super::ripples::RINGS;
 use super::air::Air;
 use super::slates;
 use crate::area::CurrentArea;
@@ -84,6 +85,8 @@ pub struct Surface {
     pub near: [Vec4; NEAR],
     /// `Pool::place`: where the stirred water is, and whether it moves.
     pub pool: Vec4,
+    /// `Pool::rings`.
+    pub rings: [Vec4; RINGS],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -184,6 +187,7 @@ impl PaintedLight {
                 prints: [Vec4::ZERO; PRINTS],
                 near: [Vec4::ZERO; NEAR],
                 pool: Vec4::ZERO,
+                rings: [Vec4::ZERO; RINGS],
             },
         }
     }

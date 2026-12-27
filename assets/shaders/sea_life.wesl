@@ -80,6 +80,36 @@ fn rings_gather(curved: f32, under: f32, strong: f32) -> f32 {
     return RINGS_DARKEST + (1.0 - RINGS_DARKEST) * exp(-spread / (1.0 - RINGS_DARKEST));
 }
 
+// The narrow rings that spread from a stone, a step or a bow. src/world/ripples.rs counts them.
+// On water a long wave runs faster than a short one, so one plop turns into a train of rings: the
+// wide ones hurry ahead, the fine ones follow, and there are ever more of them. `r` metres from the
+// middle and `t` seconds after, the waves are k = g t^2 / 4 r^2 close, and the phase is k r.
+const RINGS_CLOSE: f32 = 11.0;    // which waves a stone makes most of: 2 pi over their length in metres
+const RINGS_REFLECT: f32 = 1.5;   // how steep they are for the eye above
+const RINGS_LIGHT: f32 = 2.2;     // how much they gather the light below: 1 is what lenses of water do
+const RINGS_BEND: f32 = 2.5;      // how far they push the net of light aside; 1 is true
+
+// `ring`: its middle, then g t^2 / 4, then how high it is in metres. Gives the slope, x and z, and the
+// curve as `Pool::slopes` has it. `far`: metres to the eye; what is finer than the picture is left out.
+fn ring_wave(p: vec2<f32>, ring: vec4<f32>, far: f32) -> vec3<f32> {
+    let off = p - ring.xy;
+    let r2 = max(dot(off, off), 0.0009);
+    let k = ring.z / r2;
+    let x = k / RINGS_CLOSE;
+    if x > 4.5 || x < 0.06 { return vec3<f32>(0.0); }
+    let r = sqrt(r2);
+    let high = ring.w * x * x * exp(2.0 - 2.0 * x) / (1.0 + 0.6 * r) * (1.0 - smoothstep(0.4, 1.4, k * far * 0.004));
+    let turn = k * r;
+    return vec3<f32>(off / r * (high * k * sin(turn)), -high * k * k * cos(turn));
+}
+
+// The light under the narrow rings: a thin bright line below each crest and a broad dimmer
+// band between, as under a lens. The patch the rays fall on shrinks towards nothing there.
+fn ring_light(curved: f32, under: f32) -> f32 {
+    let spread = 0.25 * min(under, 1.2) * RINGS_LIGHT * curved;
+    return 1.0 / clamp(1.0 + spread, 0.30, 2.2);
+}
+
 // Where on the surface the light came in that falls on a place `under` metres down.
 fn came_in(at: vec2<f32>, under: f32) -> vec2<f32> {
     let bent = air.moon.xz / 1.333;
