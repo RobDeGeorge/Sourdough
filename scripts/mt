@@ -28,7 +28,7 @@ alone() {
 # Nobody holds a turn, or stands in front of others, while they wait for memory or for somebody's
 # browser build: once a speed test did, and all the others stood behind it for half an hour.
 t_turn() {
-  local rank=2 need=3500 r better said=""
+  local rank=2 need=3500 r better said="" few=""
   while :; do case "${1:-}" in --rank) rank=$2; shift 2 ;; --need) need=$2; shift 2 ;; *) break ;; esac; done
   [ $# -gt 0 ] || { echo "scripts/mt turn [--need MB] <command ...>"; exit 1; }
   if [ -n "${MT_ALONE:-}" ]; then "$@"; return; fi
@@ -40,13 +40,16 @@ t_turn() {
       # Not while memory is what it waits for: then no builder can help it.
       if [ -n "$short" ] && [ "$(free_mb)" -ge "$need" ]; then exec 4>"$BUILDING.short-waits"; flock -s 4; else exec 4>&-; fi
       if [ "$(free_mb)" -lt "$need" ]; then
+        [ -n "$few" ] || { exec {few}>"$SHORT"; flock -s "$few"; } # no new walk begins until there is room
         [ "$said" = memory ] || { echo "not in line yet: waiting for memory, $(free_mb) MB free, $need needed"; said=memory; }
         sleep "${ROOM_WAIT:-10}"
       else
+        [ -z "$few" ] || { exec {few}>&-; few=""; }
         [ "$said" = build ] || { echo "not in line yet: waiting for somebody's browser build or Blender"; said=build; }
         flock -s "$BUILDING" true 4>&- # awake the moment it ends: there may be another right behind it
       fi
     done
+    [ -z "$few" ] || { exec {few}>&-; few=""; }
     if [ "$rank" -lt 2 ]; then exec 6>"$LOCK.$rank"; flock -s 6; fi
     for ((r = 0; r < rank; r++)); do flock "$LOCK.$r" true; done
     exec 7>"$LOCK"; flock 7
@@ -177,7 +180,7 @@ t_photo() {
   MINDTIDE_AREA=$1 MINDTIDE_PHOTOS=tests/views/$1${2:+_$2}.json MINDTIDE_SHOTS=$out RUST_LOG=${RUST_LOG:-warn} \
     timeout 200 xvfb-run -a -s '-screen 0 1280x720x24' cargo run -q --features autotest 2>&1 | tee target/photo.log
   # The game goes on without what it cannot draw, and ends as if all were well.
-  if grep -qi 'failed to process\|failed to build.*shader\|panicked at' target/photo.log; then
+  if grep -qi 'failed to process\|failed to build.*shader\|shaders are still not built\|panicked at' target/photo.log; then
     echo "FAIL  not everything could be drawn, so these pictures say nothing: target/photo.log"; return 1
   fi
   magick montage "$out"/*.png -tile 2x -geometry 960x540+4+4 "$out/sheet.jpg"
@@ -227,17 +230,26 @@ walk_drawn() { # route, folder for its pictures
 }
 
 WALKING=/home/kora/mindtide-board/.walking
-# Waits for one of the three places there are for walks, and holds it in `place`.
+# Held, shared, by whoever has the turn or waits for it and lacks memory.
+SHORT=/home/kora/mindtide-board/.memory-short
+# Whether a walk should let somebody else have the memory first. Not one that belongs to the turn
+# itself, nor for ever: what they lack may be more than walks can give back.
+yields() { [ -z "${MT_ALONE:-}" ] && [ "$SECONDS" -lt "$1" ] && ! flock -n "$SHORT" true; }
+busy() { ! flock -s -n "$1" true; }
+# Takes one of the places there are for walks and holds it in `place`, or fails at once. Three for all
+# of us together; two while somebody builds or a game is drawn.
 walk_place() {
-  local n
-  while :; do
-    for n in 1 2 3; do
-      exec {place}>"$WALKING.$n"
-      if flock -n "$place"; then return; fi
-      exec {place}>&-
-    done
-    sleep 1
+  local n most=3 held=0 mine=""
+  if busy "$LOCK" || busy "$BUILDING" || busy "$COMPILING"; then most=2; fi
+  for n in 1 2 3; do
+    exec {place}>"$WALKING.$n"
+    if ! flock -n "$place"; then held=$((held + 1)); exec {place}>&-
+    elif [ -z "$mine" ]; then mine=$place
+    else exec {place}>&-; fi
   done
+  place=$mine
+  [ -n "$mine" ] || return 1
+  [ "$held" -lt "$most" ] || { exec {place}>&-; return 1; }
 }
 
 # All routes, or those named. Writes the ones that failed to the file MT_FAILED names.
@@ -273,7 +285,7 @@ t_walk() {
     echo "pictures: $PWD/$SHOTS"
     return $failed
   fi
-  local logs=target/walks pids=() i place starting quietly
+  local logs=target/walks pids=() i place starting quietly until said=""
   rm -rf "$logs"; mkdir -p "$logs"
   # Killed halfway, it takes its walks along: left alone they would go on and hold off whoever measures.
   trap 'trap - TERM INT HUP; fell "${pids[@]}"; exit 143' TERM INT HUP
@@ -282,18 +294,26 @@ t_walk() {
     while [ "$(jobs -rp | wc -l)" -ge "${WALKS:-2}" ]; do sleep 1; done
     # One sets out at a time, whoever's it is, and the next looks at the memory only
     # when this one has taken its own; or all would count on the same free memory.
-    exec {starting}>"$WALKING.start"; flock "$starting"
-    walk_place
     # Who measures stops all spare work, and work that stands still keeps its memory: once a
     # measurement waited for memory that stopped walks held. So it waits for walks to end, and
-    # none sets out while somebody wants to measure. Memory comes first, and is looked at again
-    # with the lock in hand: nobody is kept from measuring by a walk that waits for memory.
+    # none sets out while somebody wants to measure. Whoever has the turn, or waits for it, goes
+    # first with the memory too. While a walk waits for any of this it holds nothing, so nobody waits for it.
+    until=$((SECONDS + ${YIELD:-600}))
     while :; do
-      ROOM_TRIES=${ROOM_TRIES:-181} room 3500 || { echo "FAIL  no memory to walk $route"; pids+=(none); exec {place}>&- {starting}>&-; continue 2; }
+      if yields "$until"; then
+        [ -n "$said" ] || { echo "a walk waits: somebody with a turn needs the memory"; said=1; }
+        sleep "${ROOM_WAIT:-5}"; continue
+      fi
+      ROOM_TRIES=${ROOM_TRIES:-181} room 3500 || { echo "FAIL  no memory to walk $route"; pids+=(none); continue 2; }
       flock -s "$MEASURING.wanted" true
-      exec {quietly}>"$MEASURING"; flock -s "$quietly"
-      if ROOM_TRIES=1 room 3500 >/dev/null; then break; fi
-      exec {quietly}>&-
+      exec {starting}>"$WALKING.start"; flock "$starting"
+      if walk_place; then
+        exec {quietly}>"$MEASURING"
+        if ! yields "$until" && flock -s -n "$MEASURING.wanted" true && flock -s -n "$quietly" && [ "$(free_mb)" -ge 3500 ]; then break; fi
+        exec {quietly}>&- {place}>&-
+      fi
+      exec {starting}>&-
+      sleep 1
     done
     out="$logs/$(basename "$route" .json).log"
     walk_blind "$route" "$out" {starting}>&- & pids+=($!)   # it keeps its place, and the quiet, until it ends
@@ -356,13 +376,16 @@ long_one() { ! flock -n "$BUILDING.long-runs" true; }
 # A browser or a browser build needs up to 5 GB. Without it the kernel kills one of them,
 # and it looks like a fault of the game. Wait ten minutes for it, then say so.
 room() {
-  local need=${1:-5000} have i tries=${ROOM_TRIES:-61}
+  local need=${1:-5000} have i tries=${ROOM_TRIES:-61} short=""
   for i in $(seq "$tries"); do
     have=$(awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)
-    [ "$have" -lt "$need" ] || return 0
+    [ "$have" -lt "$need" ] || { [ -z "$short" ] || exec {short}>&-; return 0; }
+    # With the turn in hand: no new walk of anybody's begins until there is room.
+    if [ -n "${MT_ALONE:-}" ] && [ -z "$short" ]; then exec {short}>"$SHORT"; flock -s "$short"; fi
     [ "$i" != 1 ] || echo "waiting for memory: $have MB free, $need needed"
     [ "$i" = "$tries" ] || sleep "${ROOM_WAIT:-10}"
   done
+  [ -z "$short" ] || exec {short}>&-
   echo "FAIL  not enough memory: $have MB free, $need needed. Nothing is wrong with the work; the most is used by:"
   ps -eo rss,args --sort=-rss | awk 'NR > 1 && NR < 6 {printf "      %d MB  %s\n", $1 / 1024, substr($0, index($0, $2), 80)}'
   return 1
