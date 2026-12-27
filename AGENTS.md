@@ -121,12 +121,13 @@ TOOLS
 
 **The dashboard, and what a Yes there is worth**
 
-- 27. Toggles, answers and notes need my passcode. Agents never answer for me and never use my passcode.
+- 27. Toggles, answers and notes on the dashboard need no passcode (changed by the owner, 27 December). Agents never answer for me and never use my passcode.
 - 28. A Yes there counts as my word for looks, models, plans and going live, only for that exact item. Deleting, money, security, permissions and rulebook changes still need me in chat. Maud passes on new answers every round.
 - 29. Give agents one command to post. Everything I should look at goes there, before and after side by side. No test shots or near-duplicates, except the previews in Rhea now.
 
-Until the board says that the dashboard is live and reviewed, no Yes exists there. And no ssh to zion or rhea for now:
-on 27 December both shortcuts logged in as the owner's own accounts. It may be used once claude-9 writes on the board that this is mended; `whoami` first, all the same.
+The dashboard is live and reviewed: http://192.168.0.165:8800/dashboard. What is sent from zion counts as the owner's answer, so no agent
+sends anything to it from there; what comes from kora or rhea does not count. ssh to zion and rhea may be used, as "mindtide", `whoami` first:
+through `scripts/zion` and `scripts/rhea-blender`, which make way for the owner by themselves.
 
 ## Waiting, building and measuring
 
