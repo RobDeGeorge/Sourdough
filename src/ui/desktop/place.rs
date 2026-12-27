@@ -156,7 +156,8 @@ fn slide(
             continue;
         }
         place.translation = Val2::px(off / SEEN * wide, 0.0);
-        if let Some(mut ground) = ground {
+        // Behind the letters there is nothing to fade.
+        if let Some(mut ground) = ground.filter(|_| below.is_none()) {
             let color = ground.0.with_alpha(much);
             ground.set_if_neq(BackgroundColor(color));
         }

@@ -357,7 +357,7 @@ fn hear(
                     net.get("/api/notes", Heard::Notes);
                 }
                 match (book.from_console, words) {
-                    (true, words) => terminals.answer(Which::Console, words),
+                    (true, words) => terminals.answer(Which::Console, words.map_err(|why| format!("Not left: {why}."))),
                     (false, Ok(words)) => {
                         set_words(&mut line, "");
                         if matches!(*panel, Panel::Note) {

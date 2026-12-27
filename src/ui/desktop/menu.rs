@@ -508,6 +508,7 @@ fn paint(
     time: Res<Time<Real>>,
     mut card: Single<&mut Visibility, (With<Card>, Without<sky::Light>, Without<sky::Beam>)>,
     mut tabs: Query<(&Tab, &mut BackgroundColor, &Children)>,
+    mut faces: Query<&mut TextFont>,
     mut texts: ParamSet<(
         Query<(&Label, &mut Text, &mut TextColor)>,
         Query<(&Bar, &mut Text)>,
@@ -534,6 +535,12 @@ fn paint(
         let on = tab.0 == menu.page;
         ground.set_if_neq(BackgroundColor(if on { GOLD } else { Color::NONE }));
         for &letters in below {
+            if let Ok(mut face) = faces.get_mut(letters) {
+                let weight = if on { bold(14.0) } else { font(14.0) }.weight;
+                if face.weight != weight {
+                    face.weight = weight;
+                }
+            }
             if let Ok(mut color) = texts.p4().get_mut(letters) {
                 color.set_if_neq(TextColor(if on { Color::srgb(0.043, 0.039, 0.047) } else { MUTED }));
             }

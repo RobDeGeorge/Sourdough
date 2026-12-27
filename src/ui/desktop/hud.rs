@@ -90,7 +90,7 @@ pub struct HudPlugin;
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Tell>().init_resource::<Held>().add_systems(Startup, setup).add_systems(Update, (hear, show, toast, loader).after(super::press_keys));
+        app.add_message::<Tell>().init_resource::<Held>().add_systems(Startup, setup).add_systems(Update, (hear, show, toast, loader, stopgap).after(super::press_keys));
     }
 }
 
@@ -205,9 +205,11 @@ fn show(
     handles: Option<Res<AreaHandles>>,
     mut dot: Single<&mut Visibility, (With<Dot>, Without<Prompt>)>,
     mut prompt: Single<&mut Visibility, With<Prompt>>,
+    mut hints: Single<&mut Visibility, (With<Hint>, Without<Dot>, Without<Prompt>)>,
     mut said: Single<&mut Text, With<PromptWords>>,
 ) {
     let free = matches!(*panel, Panel::None);
+    hints.set_if_neq(if free { Visibility::Inherited } else { Visibility::Hidden });
     dot.set_if_neq(if free && kept.dot { Visibility::Inherited } else { Visibility::Hidden });
     let thing = nearby.0.as_ref().filter(|_| free);
     prompt.set_if_neq(if thing.is_some() { Visibility::Inherited } else { Visibility::Hidden });
@@ -229,6 +231,19 @@ fn toast(
         *until = time.elapsed() + Duration::from_millis(4200);
     }
     box_.set_if_neq(if time.elapsed() < *until { Visibility::Inherited } else { Visibility::Hidden });
+}
+
+/// The world's camera comes when the area has been read and goes with it. Until then the loader,
+/// or why there is no world, needs one to be drawn by.
+#[derive(Component)]
+struct Stopgap;
+
+fn stopgap(mut commands: Commands, world: Query<(), With<Camera3d>>, own: Query<Entity, With<Stopgap>>) {
+    match (world.is_empty(), own.iter().next()) {
+        (true, None) => _ = commands.spawn((Stopgap, Camera2d)),
+        (false, Some(own)) => commands.entity(own).despawn(),
+        _ => {}
+    }
 }
 
 fn loader(panel: Res<Panel>, mut screen: Single<&mut Visibility, With<Loader>>, mut text: Single<&mut Text, With<LoaderWords>>) {

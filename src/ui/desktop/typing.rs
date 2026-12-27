@@ -92,21 +92,38 @@ fn edit(key: &Key, text: Option<&str>, many: bool, ctrl: bool, alt: bool, shift:
     }
 }
 
+const HELD: [Key; 3] = [Key::Control, Key::Alt, Key::Shift];
+
+/// The keys pressed, each with what was held down at that moment. At the end of the picture is
+/// too late to ask: Shift and Enter may both be up again by then.
+fn with_held<'a>(keys: impl Iterator<Item = &'a KeyboardInput>, down: &mut [bool; 3]) -> Vec<(&'a KeyboardInput, [bool; 3])> {
+    let mut pressed = vec![];
+    for key in keys {
+        let press = key.state == ButtonState::Pressed;
+        match HELD.iter().position(|h| *h == key.logical_key) {
+            Some(which) => down[which] = press,
+            None if press => pressed.push((key, *down)),
+            None => {}
+        }
+    }
+    pressed
+}
+
 fn type_in(
     mut keys: MessageReader<KeyboardInput>,
     held: Res<ButtonInput<Key>>,
     focus: Res<InputFocus>,
     mut lines: Query<(&Line, &mut EditableText)>,
     mut typed: MessageWriter<Typed>,
+    mut down: Local<[bool; 3]>,
 ) {
     // Read them in any case: what is typed while no line has the keys is not for the next one.
-    let keys = keys.read().filter(|k| k.state == ButtonState::Pressed);
+    let keys = with_held(keys.read(), &mut down);
+    *down = HELD.map(|key| held.pressed(key));
     let Some((line, mut text)) = focus.get().and_then(|at| lines.get_mut(at).ok()) else {
-        keys.for_each(drop);
         return;
     };
-    let (ctrl, alt, shift) = (held.pressed(Key::Control), held.pressed(Key::Alt), held.pressed(Key::Shift));
-    for key in keys {
+    for (key, [ctrl, alt, shift]) in keys {
         if let Some(edit) = edit(&key.logical_key, key.text.as_deref(), line.many, ctrl, alt, shift) {
             text.queue_edit(edit);
             typed.write(Typed::Words);
@@ -141,6 +158,16 @@ mod tests {
         assert_eq!(edit(&Key::Character("w".into()), Some("\u{17}"), false, true, false, false), None);
         // AltGr comes as both on some keyboards, and types @ and the like.
         assert_eq!(edit(&Key::Character("@".into()), Some("@"), false, true, true, false), Some(TextEdit::Insert("@".into())));
+    }
+
+    #[test]
+    fn a_quick_shift_and_enter_in_one_picture() {
+        let key = |logical_key: Key, state| KeyboardInput { key_code: KeyCode::Enter, logical_key, state, text: None, repeat: false, window: Entity::PLACEHOLDER };
+        let (on, off) = (ButtonState::Pressed, ButtonState::Released);
+        let keys = [key(Key::Shift, on), key(Key::Enter, on), key(Key::Enter, off), key(Key::Shift, off), key(Key::Enter, on)];
+        let mut down = [false; 3];
+        let held: Vec<bool> = with_held(keys.iter(), &mut down).iter().map(|(_, held)| held[2]).collect();
+        assert_eq!((held, down), (vec![true, false], [false; 3]));
     }
 
     #[test]
