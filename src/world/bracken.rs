@@ -18,6 +18,7 @@ use bevy::prelude::*;
 use super::edges::Shaped;
 use super::grass::packed;
 use super::herbs::patchy;
+use super::lights::SHADOW_ONLY;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
 use crate::area::{CurrentArea, InArea};
@@ -28,7 +29,7 @@ const PLANTS: f32 = 2.6;
 const SHADE: f32 = 5.5;
 /// Drawn in squares this wide, each in three ways, up to these distances.
 const STAND: f32 = 6.0;
-const SEEN: [f32; 4] = [0.0, 8.0, 19.0, 70.0];
+const SEEN: [f32; 4] = [0.0, 6.5, 16.0, 55.0];
 
 pub struct BrackenPlugin;
 
@@ -101,7 +102,7 @@ impl Bracken {
         let neck = foot + out * stalk * lean + Vec3::Y * stalk;
         self.stalk(foot, neck, 0.0052 * size, tint, sways(stalk));
 
-        let pairs = [12, 9, 6][self.simple];
+        let pairs = [11, 8, 6][self.simple];
         let steps = pairs + 1;
         let mut at = neck;
         for i in 0..steps {
@@ -156,7 +157,7 @@ impl Bracken {
         let hang = |u: f32| from + way * long * u - Vec3::Y * long * 0.20 * u * u;
         let off = (ahead - way * ahead.dot(way)).normalize_or(ahead);
         let leaves = match self.simple {
-            0 => ((long / 0.021) as usize).clamp(3, 14),
+            0 => ((long / 0.026) as usize).clamp(3, 11),
             1 => ((long / 0.085) as usize).clamp(1, 3),
             _ => 1,
         };
@@ -289,17 +290,27 @@ fn grow(
         for simple in 0..3 {
             let stand = stand(plants, middle, simple);
             drawn[simple] += stand.indices.len() / 3;
-            let mut one = commands.spawn((
+            let mesh = meshes.add(stand.mesh());
+            // Close by, the shadow is thrown by the simpler shape: the full one twice was the dearest
+            // thing about it. Under trees nobody misses the shadow a few steps away.
+            if simple == 1 {
+                commands.spawn((
+                    InArea,
+                    Mesh3d(mesh.clone()),
+                    MeshMaterial3d(material.clone()),
+                    Transform::from_translation(middle),
+                    VisibilityRange::abrupt(SEEN[0], SEEN[1]),
+                    SHADOW_ONLY,
+                ));
+            }
+            commands.spawn((
                 InArea,
-                Mesh3d(meshes.add(stand.mesh())),
+                Mesh3d(mesh),
                 MeshMaterial3d(material.clone()),
                 Transform::from_translation(middle),
                 VisibilityRange::abrupt(SEEN[simple], SEEN[simple + 1]),
+                NotShadowCaster,
             ));
-            // Under trees nobody misses its shadow a few steps away.
-            if simple > 0 {
-                one.insert(NotShadowCaster);
-            }
         }
     }
     info!("bracken: {} plants under {} pines, in {} stands; {drawn:?} triangles", stands.values().map(Vec::len).sum::<usize>(), trunks.len(), stands.len());
