@@ -3,7 +3,7 @@
 // white, and how many seconds it has been on its way.
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{globals, view};
-import super::air::{air, sky_at, through_air};
+import super::air::{air, eye_under, open_water, sky_at, through_air, through_sea};
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
@@ -17,7 +17,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let torn = in.color.g;
     let still = in.color.b; // 1 in the pool, 0 where it runs
     let fallen = max(in.color.a, 0.0); // 0 where it does not fall, 1 after ten metres
-    let high = max(-in.color.a, 0.0); // 1 on the pond up on the hill, with nothing round it but sky
+    let bare = clamp(-in.color.a, 0.0, 1.0); // 1 on the bare hill, with no banks to mirror
+    let high = clamp(-in.color.a - 1.0, 0.0, 1.0); // 1 on the pond up on the hill, with nothing round it but sky
     let falling = smoothstep(0.0, 0.1, fallen);
     let clear = max(still, high);
 
@@ -39,13 +40,17 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let up = normalize(in.world_normal + vec3<f32>(0.0, 0.0001, 0.0));
     let N = normalize(up - vec3<f32>(tilt.x, 0.0, tilt.y));
 
+    // Seen by somebody who swims in it, from below.
+    let deep = eye_under(p);
+    if deep > 0.0 && p.y > eye.y && clear > 0.5 { return from_below(p, eye, -V, N, dist, deep); }
+
     let fresnel = 0.03 + 0.97 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), mix(3.4, 5.0, clear));
     let R = reflect(-V, N);
     // A stream lies between its banks: low down it mirrors those, not the sky.
     let bank = vec3<f32>(0.020, 0.030, 0.014) * air.hour.y;
     // Where it lies thin, out on the shore, there are none.
     let thin = (1.0 - smoothstep(0.07, 0.20, depth)) * (1.0 - falling);
-    let open = max(max(smoothstep(0.04, 0.26, R.y), still * 0.6), max(thin, high));
+    let open = max(max(smoothstep(0.04, 0.26, R.y), still * 0.6), max(thin, bare));
     let mirror = mix(bank, sky_at(normalize(vec3<f32>(R.x, abs(R.y) + 0.02, R.z))), open);
     // Brown-green over stones, darker where it is deep.
     let body = mix(mix(vec3<f32>(0.042, 0.046, 0.028), vec3<f32>(0.115, 0.135, 0.095), still), mix(vec3<f32>(0.014, 0.022, 0.015), vec3<f32>(0.018, 0.050, 0.046), still), smoothstep(0.05, mix(0.35, 0.9, still), depth)) * air.hour.y;
@@ -55,7 +60,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         // brown with peat, and further down only the dark.
         let down = refract(-V, up, 0.75);
         let bed = p.xz + down.xz / max(-down.y, 0.3) * max(depth, 0.0);
-        let far = 1.0 - smoothstep(12.0, 45.0, dist);
+        let far = 1.0 - smoothstep(5.0, 24.0, dist);
         let ground = bed_of(bed, far) * air.hour.y * (1.0 + 0.35 * here * smoothstep(0.02, 0.25, depth));
         let water = vec3<f32>(0.014, 0.036, 0.032) * air.hour.y;
         // The way down and up again: red goes first.
@@ -115,6 +120,27 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // The bed is in the colour already, so nothing of the rock below shows but at the very shore.
     let whole_bed = mix(sheet, 1.0, high);
     return vec4<f32>(color, whole_bed * edge * above * mix(1.0, whole * 0.94, falling));
+}
+
+// As in ocean.wesl: straight up a window with the whole sky in it, and round that a mirror of the deep.
+fn from_below(p: vec3<f32>, eye: vec3<f32>, D: vec3<f32>, N: vec3<f32>, dist: f32, deep: f32) -> vec4<f32> {
+    let into = max(dot(D, N), 0.0);
+    let k = 1.0 - vec3<f32>(1.745, 1.777, 1.822) * (1.0 - into * into);
+    let back = reflect(D, N);
+    let mirror = open_water(vec3<f32>(back.x, -abs(back.y), back.z), deep) * 1.15;
+    var color = mirror;
+    var hides = 1.0;
+    if k.r > 0.0 {
+        let out = sqrt(max(k, vec3<f32>(0.0)));
+        let T = normalize(D * 1.333 + N * (out.g - 1.333 * into));
+        let sun = max(dot(T, air.moon.xyz), 0.0);
+        let sky = sky_at(normalize(vec3<f32>(T.x, abs(T.y) + 0.02, T.z)))
+            + min(air.moon_color.rgb, vec3<f32>(1.5)) * (pow(sun, 700.0) * 5.0 + pow(sun, 40.0) * 0.35);
+        let gets_in = (0.98 - 0.98 * pow(1.0 - out, vec3<f32>(5.0))) * smoothstep(vec3<f32>(0.0), vec3<f32>(0.16), k);
+        color = mix(mirror, sky * vec3<f32>(0.80, 0.97, 1.0), gets_in);
+        hides = mix(1.0, 0.62, gets_in.g);
+    }
+    return vec4<f32>(through_sea(color, p, eye, deep), max(hides, 1.0 - exp(-dist * 0.10)));
 }
 
 // What lies on the bottom of the pond: silt, darker and lighter in patches, with stones the size of

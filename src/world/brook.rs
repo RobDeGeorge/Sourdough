@@ -374,7 +374,8 @@ fn running(s: &Stream) -> Mesh {
         // In the pool there is the pool's own water; what falls goes down into it.
         let sprung = s.spring.as_ref().is_some_and(|p| within(p, line[i], 0.97));
         let under = within(&s.pool, line[i], 0.88) || sprung;
-        upland = if under { sprung } else { upland };
+        // On the bare hilltop, as far as the first fall.
+        upland = if under { sprung } else { upland && steep <= 0.85 };
         since = if under { 0.0 } else { since + long };
         // It leaves as clear and pale as the pool is there, and not along a line. A fall is white to its foot.
         let own_look = if steep.max(drop(a, line[i])) > 0.5 { 1.0 } else { smooth((since - long) / 2.4) };
@@ -405,7 +406,7 @@ fn running(s: &Stream) -> Mesh {
             let at = line[i] + off + up * 0.10 * smooth(steep) * (1.0 - k * k) - Vec3::Y * (full - lies);
             sheet.at.push(at.into());
             sheet.up.push((up + side * k * 0.5 * smooth(steep)).normalize().into());
-            sheet.known.push([deep * 0.5, torn, 0.45 * (1.0 - own_look), if falls { (0.1 + fallen * 0.1).min(1.0) } else { -high }]);
+            sheet.known.push([deep * 0.5, torn, 0.45 * (1.0 - own_look), if falls { (0.1 + fallen * 0.1).min(1.0) } else if upland { -1.0 - high } else { 0.0 }]);
             sheet.uv.push([k * wide, late]);
             sheet.way.push([flat.x, flat.z]);
         }
@@ -446,8 +447,8 @@ fn standing(s: &Still, foot: Option<Vec3>, high: bool) -> Mesh {
             let torn = foot.map_or(0.0, |f| (1.05 - f.distance(at) / 3.4).clamp(0.0, 1.0));
             sheet.at.push(at.into());
             sheet.up.push([0.0, 1.0, 0.0]);
-            // Below nothing in the last place: `brook.wesl` takes it for open water.
-            sheet.known.push([deep * 0.5, torn, 1.0, if high { -1.0 } else { 0.0 }]);
+            // Below nothing in the last place `brook.wesl` takes for water under the open sky, and from there to -2 for the pond's own.
+            sheet.known.push([deep * 0.5, torn, 1.0, if high { -2.0 } else { 0.0 }]);
             sheet.uv.push([at.x - middle.x, at.z - middle.z]);
             sheet.way.push([0.0, 1.0]);
         }
@@ -599,7 +600,7 @@ mod tests {
         let bevy::mesh::VertexAttributeValues::Float32x4(known) = known else { panic!("no colours") };
         let first = s.line.iter().position(|p| s.spring.as_ref().unwrap().out(*p) >= 0.97).unwrap();
         // There it looks as the pond does, bed and all, and little by little like a stream.
-        let high: Vec<f32> = known.iter().skip(first * MANY + MANY / 2).step_by(MANY).map(|k| (-k[3]).max(0.0)).collect(); // above nothing it falls
+        let high: Vec<f32> = known.iter().skip(first * MANY + MANY / 2).step_by(MANY).map(|k| (-k[3] - 1.0).max(0.0)).collect(); // above nothing it falls
         assert!(first > 0 && high[0] > 0.95, "it begins at {first} with {}", high[0]);
         assert!(high.windows(2).all(|w| (w[0] - w[1]).abs() < 0.25), "a step: {high:?}");
         assert!(*high.last().unwrap() <= 0.0);
