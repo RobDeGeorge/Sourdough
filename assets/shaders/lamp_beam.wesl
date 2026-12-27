@@ -2,6 +2,7 @@
 // The mesh is only the cone it fills; how bright it is, is added up along the look.
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{globals, view};
+import super::air::over_the_sea;
 
 struct Shine {
     lamp: vec4<f32>,  // the point of the cone, w how strong
@@ -80,5 +81,5 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let veil = mix(1.0, shine.size.w, smoothstep(0.0, 0.35, deep));
     let much = 1.0 - exp(-sum * turn / off * along * veil * shine.lamp.w);
     // Zero alpha adds to what is behind; anything more would darken it.
-    return vec4<f32>(shine.color.rgb * much, 0.0);
+    return vec4<f32>(shine.color.rgb * much * over_the_sea(in.world_position.xyz, eye), 0.0);
 }
