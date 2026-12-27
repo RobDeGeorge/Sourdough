@@ -93,6 +93,7 @@ waiting for tests, most of them speed tests of the same slowdown. So:
   land, a big `cargo` build or test. It stands still for the few minutes in which somebody measures.
   Started any other way it spoils everybody's speeds, and their checks fail for nothing. That goes for a
   long Python job too, such as baking tiles. `mt photo` and `mt quick` build that way by themselves.
+  Native builds go one at a time, everybody's together, and wait for memory: so `scripts/mt spare cargo ...`, never a bare `cargo`.
 - Small Blender work, on a scratch file or a single thing, need not wait for `.building`:
   `scripts/mt spare --cap 3 blender --background ...`. It gets 3 GB and no more, and no graphics card, so
   it is for building and exporting. Rendering, `mt land` and the whole cove still go one at a time.
