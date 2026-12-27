@@ -62,10 +62,33 @@ impl Bracken {
         }
     }
 
+    /// Last year's fronds, lying dark and brown under it: they hide the turf, and
+    /// without them it seems to float. `up` is the slope they lie on.
+    fn litter(&mut self, foot: Vec3, up: Vec3, size: f32, seed: u32) {
+        let r = |i: u32| pseudo_rand(seed.wrapping_mul(211).wrapping_add(i));
+        let across = up.cross(Vec3::Z).normalize_or(Vec3::X);
+        let along = across.cross(up);
+        let on = |v: Vec2| across * v.x + along * v.y;
+        // Fewer and broader from further off.
+        let (many, broad) = [(16, 1.0), (8, 1.5), (3, 2.6)][self.simple];
+        for i in 0..many {
+            let k = i * 6;
+            let way = Vec2::from_angle(r(k) * TAU);
+            let at = Vec2::from_angle(r(k + 1) * TAU) * 0.46 * size * r(k + 2).sqrt();
+            let long = size * (0.13 + 0.13 * r(k + 3));
+            let wide = way.perp() * 0.036 * size * broad * (0.6 + 0.8 * r(k + 4));
+            let lift = up * (0.012 + 0.030 * r(k + 5));
+            let color = Vec3::new(0.026, 0.016, 0.008).lerp(Vec3::new(0.105, 0.056, 0.024), r(k + 4) * r(k + 5));
+            let from = foot + on(at - way * long * 0.5) + lift;
+            self.leaf([from - on(wide), from + on(wide), foot + on(at + way * long) + lift * 0.6], up, color, 0.0);
+        }
+    }
+
     fn frond(&mut self, foot: Vec3, turn: f32, size: f32, seed: u32) {
         let r = |i: u32| pseudo_rand(seed.wrapping_mul(101).wrapping_add(i));
         let out = Vec3::new(turn.cos(), 0.0, turn.sin());
-        let stalk = size * (0.50 + 0.34 * r(0));
+        // Most to the knee, some to the hip: a roof with steps in it, not a carpet.
+        let stalk = size * (0.46 + 0.62 * r(0) * r(0).sqrt());
         let long = size * (0.62 + 0.30 * r(1));
         let lean = 0.16 + 0.26 * r(2);
         // How steeply the blade sets off, and how far it has bent over by its tip.
@@ -76,7 +99,7 @@ impl Bracken {
 
         // The stalk: straight, thin, brown at the foot.
         let neck = foot + out * stalk * lean + Vec3::Y * stalk;
-        self.stalk(foot, neck, 0.0042 * size, tint, sways(stalk));
+        self.stalk(foot, neck, 0.0052 * size, tint, sways(stalk));
 
         let pairs = [12, 9, 6][self.simple];
         let steps = pairs + 1;
@@ -120,7 +143,7 @@ impl Bracken {
         if luck < 0.045 {
             return Vec3::new(0.150, 0.074, 0.026).lerp(Vec3::new(0.235, 0.130, 0.048), own);
         }
-        let green = Vec3::new(0.056, 0.112, 0.012).lerp(Vec3::new(0.135, 0.192, 0.022), own);
+        let green = Vec3::new(0.050, 0.092, 0.018).lerp(Vec3::new(0.112, 0.150, 0.030), own);
         if luck < 0.13 { green.lerp(Vec3::new(0.205, 0.165, 0.035), 0.55) } else { green }
     }
 
@@ -129,7 +152,7 @@ impl Bracken {
     #[allow(clippy::too_many_arguments)]
     fn branch(&mut self, from: Vec3, way: Vec3, ahead: Vec3, up: Vec3, long: f32, apart: f32, tint: Vec3, sway: f32) {
         // Never wider than the room between it and the next.
-        let half = (apart * 0.62).min(long * 0.24);
+        let half = (apart * 0.74).min(long * 0.27);
         let hang = |u: f32| from + way * long * u - Vec3::Y * long * 0.20 * u * u;
         let off = (ahead - way * ahead.dot(way)).normalize_or(ahead);
         let leaves = match self.simple {
@@ -138,7 +161,7 @@ impl Bracken {
             _ => 1,
         };
         // Further off fewer leaves have to fill the same room.
-        let filled = [0.80, 1.0, 1.0][self.simple];
+        let filled = [0.96, 1.0, 1.0][self.simple];
         for i in 0..leaves {
             let u = i as f32 / leaves as f32;
             let each = 1.0 / leaves as f32;
@@ -221,8 +244,9 @@ impl Bracken {
     }
 }
 
-/// Where one stands, how big, and its seed.
-type Stands = HashMap<(i32, i32), Vec<(Vec3, f32, u32)>>;
+/// Where one stands, the slope there, how big it is, and its seed.
+type One = (Vec3, Vec3, f32, u32);
+type Stands = HashMap<(i32, i32), Vec<One>>;
 
 fn grow(
     ready: On<Add<Shaped>>,
@@ -281,12 +305,13 @@ fn grow(
     info!("bracken: {} plants under {} pines, in {} stands; {drawn:?} triangles", stands.values().map(Vec::len).sum::<usize>(), trunks.len(), stands.len());
 }
 
-fn stand(plants: &[(Vec3, f32, u32)], middle: Vec3, simple: usize) -> Bracken {
+fn stand(plants: &[One], middle: Vec3, simple: usize) -> Bracken {
     let mut all = Bracken { simple, ..default() };
-    for &(foot, size, seed) in plants {
+    for &(foot, slope, size, seed) in plants {
         let mut one = Bracken { simple, ..default() };
         one.plant(foot - middle, size, seed);
         one.shaded(|_| foot.y - middle.y);
+        one.litter(foot - middle, slope, size, seed);
         let first = all.positions.len() as u32;
         all.positions.extend(one.positions);
         all.normals.extend(one.normals);
@@ -322,7 +347,9 @@ fn stands(mesh: &Mesh, shaped: &Shaped, trunks: &[Vec2], built: impl Fn(Vec3) ->
         let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(at[tri[k]]));
         let across = (b - a).cross(c - a);
         let heart = (a + b + c) / 3.0;
-        if across.normalize_or(Vec3::Y).y.abs() < 0.75 {
+        let up = across.normalize_or(Vec3::Y);
+        let up = if up.y < 0.0 { -up } else { up };
+        if up.y < 0.75 {
             continue;
         }
         let trunk = trunks.iter().map(|t| t.distance(heart.xz())).fold(f32::MAX, f32::min);
@@ -341,7 +368,7 @@ fn stands(mesh: &Mesh, shaped: &Shaped, trunks: &[Vec2], built: impl Fn(Vec3) ->
             if trunks.iter().any(|t| t.distance(spot.xz()) < 0.45) || built(spot) {
                 continue;
             }
-            stands.entry(((spot.x / STAND).floor() as i32, (spot.z / STAND).floor() as i32)).or_default().push((spot, 0.62 + 0.45 * thick, s));
+            stands.entry(((spot.x / STAND).floor() as i32, (spot.z / STAND).floor() as i32)).or_default().push((spot, up, 0.62 + 0.45 * thick, s));
         }
     }
     stands
@@ -365,11 +392,12 @@ mod tests {
                 let mut plant = Bracken { simple, ..default() };
                 plant.plant(Vec3::ZERO, 1.0, seed * 7919);
                 plant.shaded(|_| 0.0);
+                plant.litter(Vec3::ZERO, Vec3::new(0.3, 0.9, 0.3).normalize(), 1.0, seed);
                 assert!(plant.indices.iter().all(|i| (*i as usize) < plant.positions.len()));
                 assert!(plant.positions.iter().chain(&plant.normals).flatten().all(|v| v.is_finite()));
                 assert!(plant.colors.iter().flatten().all(|v| (0.0..=1.0).contains(v)));
                 let high = plant.positions.iter().map(|p| p[1]).fold(0.0, f32::max);
-                assert!((0.4..1.6).contains(&high), "{high} m");
+                assert!((0.4..1.9).contains(&high), "{high} m");
                 let most = [2600, 900, 170][simple];
                 assert!(plant.indices.len() / 3 < most, "{} triangles", plant.indices.len() / 3);
             }
@@ -398,7 +426,7 @@ mod tests {
     #[ignore]
     fn drawn_to_a_file() {
         let plants: Vec<_> = (0..40u32)
-            .map(|i| (Vec3::new(pseudo_rand(i * 5) * 4.0 - 2.0, 0.0, pseudo_rand(i * 5 + 1) * 4.0 - 2.0), 0.7 + 0.35 * pseudo_rand(i * 5 + 2), i * 7919))
+            .map(|i| (Vec3::new(pseudo_rand(i * 5) * 4.0 - 2.0, 0.0, pseudo_rand(i * 5 + 1) * 4.0 - 2.0), Vec3::Y, 0.7 + 0.35 * pseudo_rand(i * 5 + 2), i * 7919))
             .collect();
         for simple in 0..3 {
             for (name, plants) in [("one", &plants[3..4]), ("many", &plants[..])] {
