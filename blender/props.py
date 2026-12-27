@@ -55,6 +55,8 @@ def plain(o, name):
     pushed barrel tip and lift whoever pushed it. The file keeps these meshes for that alone."""
     if name in bpy.data.meshes:
         o["solid_as"] = name
+    elif Path(bpy.data.filepath).stem == "twinmoon_cove":
+        raise ValueError(f"the mesh {name} is gone, and {o.name} would be solid as drawn")
     else:
         print(f"note: no mesh {name} here, so {o.name} is solid as drawn")
 
