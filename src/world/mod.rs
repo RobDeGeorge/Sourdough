@@ -35,6 +35,7 @@ mod marks;
 mod merge;
 pub mod moons;
 mod mullein;
+mod order;
 mod orders;
 pub mod origin;
 mod painted;
@@ -98,6 +99,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(loose::LoosePlugin);
         app.add_plugins(marks::MarksPlugin);
         app.add_plugins(merge::MergePlugin);
+        app.add_plugins(order::OrderPlugin);
         app.add_plugins(orders::OrdersPlugin);
         app.add_plugins(origin::OriginPlugin);
         app.add_plugins(painted::PaintedPlugin);
