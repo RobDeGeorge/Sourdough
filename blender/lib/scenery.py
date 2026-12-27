@@ -6,6 +6,7 @@ moves that point; in "Rock" it is how open to the sky it is.
 
 import math
 import random
+import re
 
 import bmesh
 import bpy
@@ -14,7 +15,7 @@ from mathutils import Matrix, Vector, noise
 
 from sculpt import Clay, cut, melt, noise3
 
-SHAPES = {"crag": 10, "boulder": 14, "pebble": 3, "pine": 7, "bush": 5, "driftwood": 3, "stick": 6, "slab": 6}
+SHAPES = {"crag": 10, "boulder": 40, "pebble": 3, "pine": 99, "bush": 5, "driftwood": 3, "stick": 6, "slab": 6}
 
 
 def _finish(name, bm, material, smooth):
@@ -22,6 +23,7 @@ def _finish(name, bm, material, smooth):
     bm.normal_update()
     bm.to_mesh(me)
     bm.free()
+    me.validate()
     m = bpy.data.materials.get(material) or bpy.data.materials.new(material)
     me.materials.append(m)
     for p in me.polygons:
@@ -141,7 +143,7 @@ def _broken(name, rng):
     seed = rng.randint(0, 9999)
     # Beds weather at different speeds, so the sides are stepped.
     bed = noise3(z / rng.uniform(0.10, 0.17), s.x * 0.25, s.y * 0.25, seed)
-    rock = rock + np.sign(bed) * np.minimum(np.abs(bed) * 3, 1) * 0.048
+    rock = rock + np.sign(bed) * np.minimum(np.abs(bed) * 3, 1) * 0.048 * np.clip((high - 0.03 - np.abs(z)) / 0.10, 0, 1)
     split = s.x * rng.uniform(0.6, 1) + s.y * rng.uniform(-0.7, 0.7) - rng.uniform(-0.3, 0.3) + s.noise(0.5, seed + 4) * 0.09
     rock = rock + 0.11 * np.exp(-((split / 0.032) ** 2))
     rock = rock + s.noise(0.42, seed + 1) * 0.055 + s.noise(0.17, seed + 2) * 0.030 + s.noise(0.09, seed + 3) * 0.012
@@ -150,9 +152,128 @@ def _broken(name, rng):
 
 
 def boulder(name, rng):
-    if int(name.split("_")[1]) % 2 == 0:
-        return _broken(name, rng)
-    return _worn(name, rng)
+    """After reference/rock-turf/02 and /03 and reference/cliff: what lies about on a shore came
+    there in different ways, and one kind lies beside the other."""
+    kinds = (_worn, _broken, _loaf, _leaves, _split, _broken, _wedge, _leaves)
+    which = int(name.split("_")[1])
+    if which == 28:  # the biggest on the cove's beach: split, it lay there like the back of a whale
+        return _leaves(name, rng)
+    return kinds[which % len(kinds)](name, rng)
+
+
+def _skin(s, rock, rng, coarse, fine, pits):
+    """What years do to a face: hollows, grain, and pits where softer bits fell out."""
+    seed = rng.randint(0, 9999)
+    rock = rock + s.noise(0.50, seed) * coarse + s.noise(0.19, seed + 1) * fine + s.noise(0.09, seed + 2) * fine * 0.45
+    if pits:
+        holes = np.clip(s.noise(0.15, seed + 3) - 0.28, 0, 1) * np.clip(s.noise(0.7, seed + 4) + 0.25, 0, 1)
+        rock = rock + holes * pits
+    return rock
+
+
+def _loaf(name, rng):
+    """Rolled about by the sea till it was round, then left lying: long, low, one side
+    flatter, one end lately broken off."""
+    s = Clay((-1.6, -1.25, -0.75), (1.6, 1.25, 0.95), 0.048)
+    long, deep, tall = rng.uniform(1.0, 1.35), rng.uniform(0.55, 0.85), rng.uniform(0.36, 0.58)
+    power = rng.uniform(2.3, 3.2)  # between an egg and a box
+    bend = s.y + 0.16 * rng.uniform(-1, 1) * s.x ** 2
+    taper = 1 + s.x * rng.uniform(-0.22, 0.22)
+    size = (np.abs(s.x / long) ** power + np.abs(bend / (deep * taper)) ** power + np.abs(s.z / (tall * taper)) ** power) ** (1 / power)
+    rock = (size - 1) * tall
+    n = Vector((rng.choice((-1, 1)), rng.uniform(-0.6, 0.6), rng.uniform(-0.2, 0.7))).normalized()
+    cut = s.x * n.x + s.y * n.y + s.z * n.z - long * rng.uniform(0.60, 0.82) + s.noise(0.45, rng.randint(0, 9999)) * 0.07
+    rock = -melt(-rock, -cut, 0.025)
+    # One band of harder rock stands out a little all round.
+    band = s.z + s.x * rng.uniform(-0.4, 0.4) + s.y * rng.uniform(-0.3, 0.3) - rng.uniform(-0.1, 0.2)
+    rock = rock - 0.035 * np.exp(-((band / 0.05) ** 2))
+    rock = _skin(s, rock, rng, 0.050, 0.014, 0.10)
+    return _skyward(s.mesh(name, rock, lambda p, n: np.full((len(p), 3), 0.5), "Rock", faces=1500), -0.35, 0.5)
+
+
+def _leaves(name, rng):
+    """A piece of layered cliff that fell on its side: the beds stand open like the leaves of a
+    wet book, some broken shorter than others."""
+    s = Clay((-1.4, -1.25, -0.95), (1.4, 1.25, 1.15), 0.038)
+    lean, roll = rng.uniform(0.15, 0.85) * rng.choice((-1, 1)), rng.uniform(-0.3, 0.3)
+    over = Vector((-lean, -roll, 1)).normalized()
+    z = s.x * over.x + s.y * over.y + s.z * over.z
+    along = Vector((1, 0, 0)) - over * over.x
+    along.normalize()
+    across = over.cross(along)
+    x = s.x * along.x + s.y * along.y + s.z * along.z
+    y = s.x * across.x + s.y * across.y + s.z * across.z
+    wave = s.noise(0.9, rng.randint(0, 9999)) * 0.06
+    rock, at, top = np.full(s.x.shape, 9.0), -0.62, rng.uniform(0.32, 0.62)
+    long, deep = rng.uniform(0.75, 1.0), rng.uniform(0.50, 0.75)
+    while at < top:
+        h = rng.uniform(0.09, 0.15) if rng.random() < 0.55 else rng.uniform(0.17, 0.30)
+        h = max(h, top - at) if top - at - h < 0.09 else h
+        side = np.full(s.x.shape, -9.0)
+        start = rng.uniform(0, 6.28)
+        corners = rng.randint(5, 7)
+        dx, dy = rng.uniform(-0.12, 0.12), rng.uniform(-0.10, 0.10)
+        for k in range(corners):
+            a = start + k * 6.283 / corners + rng.uniform(-0.3, 0.3)
+            reach = math.hypot(math.cos(a) * long, math.sin(a) * deep) * rng.uniform(0.70, 1.0)
+            side = np.maximum(side, (x - dx) * math.cos(a) + (y - dy) * math.sin(a) - reach)
+        # No corner so long and thin that it would have broken off.
+        side = np.maximum(side, (np.hypot(x / long, y / deep) - 1.0) * deep)
+        flat = np.maximum(at - 0.035 - z - wave, z + wave - at - h)
+        # Edges rounded, so a groove runs between two beds; no hollows further in.
+        rock = np.minimum(rock, -melt(-side, -flat, 0.05))
+        at += h
+    # Held together inside.
+    rock = np.minimum(rock, np.maximum((np.hypot(x / long, y / deep) - 0.62) * deep, np.maximum(-0.6 - z - wave, z + wave - top + 0.05)))
+    rock = _skin(s, rock, rng, 0.026, 0.013, 0.05)
+    return _skyward(s.mesh(name, rock, lambda p, n: np.full((len(p), 3), 0.5), "Rock", faces=2100), -0.4, 0.6)
+
+
+def _split(name, rng):
+    """Frost got into it: two halves that still fit, one sunk and leaning away."""
+    s = Clay((-1.5, -1.2, -0.75), (1.5, 1.2, 1.1), 0.048)
+    long, deep, tall = rng.uniform(0.85, 1.1), rng.uniform(0.60, 0.85), rng.uniform(0.55, 0.85)
+    cuts = [(Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0.1, 0.6))).normalized(), rng.uniform(0.62, 0.90)) for _ in range(7)]
+    seed, turn, gap = rng.randint(0, 9999), rng.uniform(-0.5, 0.5), rng.uniform(0.05, 0.11)
+
+    def half(sign):
+        lean = sign * rng.uniform(0.03, 0.20)
+        c, d = math.cos(lean), math.sin(lean)
+        x, z = (s.x - sign * gap) * c - s.z * d, (s.x - sign * gap) * d + s.z * c + (rng.uniform(0.05, 0.22) if sign > 0 else 0)
+        whole = (np.sqrt((x / long) ** 2 + (s.y / deep) ** 2 + (z / tall) ** 2) - 1) * min(long, deep, tall)
+        for n, far in cuts:
+            reach = math.sqrt((n.x * long) ** 2 + (n.y * deep) ** 2 + (n.z * tall) ** 2) * far
+            whole = -melt(-whole, -(x * n.x + s.y * n.y + z * n.z - reach), 0.045)
+        crack = x + s.y * turn + noise3(s.y / 0.5, z / 0.5, x * 0, seed) * 0.10
+        return -melt(-whole, sign * crack, 0.014)
+
+    rock = np.minimum(half(-1), half(1))
+    # Laid down in beds like the cliff it came from: they weather at different speeds, so ledges run
+    # along it. Without them a big one is a smooth lump of clay.
+    z = s.z + s.x * rng.uniform(-0.25, 0.25) + s.y * rng.uniform(-0.2, 0.2) + s.noise(0.8, seed + 5) * 0.05
+    bed = noise3(z / rng.uniform(0.15, 0.22), s.x * 0.3, s.y * 0.3, seed + 6)
+    # Not close under the top: there a ledge leaves a knob on a thin neck.
+    crown = s.z[rock < 0].max()
+    rock = rock + np.sign(bed) * np.minimum(np.abs(bed) * 3, 1) * 0.036 * np.clip((crown - 0.16 - s.z) / 0.14, 0, 1)
+    rock = _skin(s, rock, rng, 0.045, 0.018, 0.0)
+    return _skyward(s.mesh(name, rock, lambda p, n: np.full((len(p), 3), 0.5), "Rock", faces=1900), -0.4, 0.7)
+
+
+def _wedge(name, rng):
+    """One big flake that came to stand on its edge: a steep face, a sloping back, a chipped crest."""
+    s = Clay((-1.3, -1.1, -0.85), (1.3, 1.1, 1.25), 0.048)
+    long, high = rng.uniform(0.70, 1.0), rng.uniform(0.75, 1.05)
+    steep, back = rng.uniform(0.05, 0.30), rng.uniform(0.65, 1.0)
+    crest = high - np.abs(s.x + rng.uniform(-0.35, 0.35)) * rng.uniform(0.30, 0.65) + noise3(s.x / 0.28, s.x * 0, s.x * 0, rng.randint(0, 9999)) * 0.10
+    face = -s.y - rng.uniform(0.28, 0.40) + s.z * steep
+    slope = (s.y + s.z * back - rng.uniform(0.48, 0.62)) / math.hypot(1, back)
+    ends = np.abs(s.x + s.z * rng.uniform(-0.3, 0.3)) - long + s.y * rng.uniform(-0.25, 0.25)
+    rock = -melt(-np.maximum(face, slope), -np.maximum(ends, s.z - crest), 0.05)
+    # Scales came off the face, one under the other.
+    step = noise3(s.x / 0.75, s.z / 0.32, s.x * 0, rng.randint(0, 9999))
+    rock = rock + np.where(face > slope, 0.05 * np.sign(step) * np.minimum(np.abs(step) * 4, 1), 0)
+    rock = _skin(s, rock, rng, 0.050, 0.020, 0.05)
+    return _skyward(s.mesh(name, rock, lambda p, n: np.full((len(p), 3), 0.5), "Rock", faces=1500), -0.4, 0.8)
 
 
 def _worn(name, rng):
@@ -239,11 +360,14 @@ def _limb(bm, paint, uv, points, radii, sides, sway):
     bm.faces.new(rings[-1][0]).material_index = 1
 
 
-def _wander(rng, start, way, long, steps, kink, lift):
-    """A crooked line that keeps changing its mind, then turns up to the light."""
+def _wander(rng, start, way, long, steps, kink, lift, sharpest=3.2):
+    """A crooked line that keeps changing its mind, then turns up to the light.
+    `sharpest`: how far it may turn in one step; wood bends, it is not a pipe with elbows."""
     points, way = [start], way.normalized()
     for i in range(steps):
-        way = (way + Vector((rng.gauss(0, kink), rng.gauss(0, kink), rng.gauss(0, kink * 0.6) + lift * (i / steps)))).normalized()
+        to = (way + Vector((rng.gauss(0, kink), rng.gauss(0, kink), rng.gauss(0, kink * 0.6) + lift * (i / steps)))).normalized()
+        turn = way.angle(to, 0.0)
+        way = way.slerp(to, min(1.0, sharpest / max(turn, 1e-6))).normalized()
         points.append(points[-1] + way * long / steps)
     return points, way
 
@@ -273,24 +397,42 @@ def _roots(name, bm, paint, uv, trunk, stout):
         _limb(bm, paint, uv, points, radii, 6, lambda p: 0.0)
 
 
+# How a pine may have grown: height, how thick for it, lean, how crooked, where the
+# crown begins, main limbs, their length, how flat they lie, dead branches below.
+HABITS = {
+    "crooked": ((4.2, 6.6), 1.00, (0.05, 0.40), 0.18, 0.46, (6, 8), 1.00, 0.00, (1, 4)),
+    "swept": ((3.4, 5.4), 1.15, (0.45, 0.85), 0.16, 0.42, (6, 8), 1.20, 0.10, (0, 3)),
+    "flat": ((5.6, 7.8), 1.10, (0.00, 0.22), 0.10, 0.66, (7, 9), 1.25, 0.25, (2, 6)),
+    "twin": ((4.4, 6.4), 0.95, (0.10, 0.30), 0.15, 0.52, (4, 6), 0.95, 0.00, (0, 3)),
+    "young": ((2.6, 3.9), 0.72, (0.00, 0.15), 0.08, 0.24, (8, 10), 0.62, -0.10, (0, 1)),
+    "old": ((5.0, 7.4), 1.35, (0.05, 0.45), 0.24, 0.50, (5, 7), 1.10, 0.10, (5, 9)),
+}
+HABIT_ORDER = ("crooked", "old", "flat", "swept", "twin", "crooked", "young", "flat", "crooked", "swept", "old")
+
+
 def pine(name, rng):
     """A shore pine, after reference/pine: a thick crooked trunk under plates of
-    bark, limbs that fork and fork again, and a broken roof of needle clouds."""
+    bark, limbs that fork and fork again, and clouds of needles. No two are alike.
+    Needles are drawn by painted.wesl on small leaves of nothing, two to a shoot:
+    u is 20 + 4 for each kind of shoot, with -1..1 across; v runs from root to tip."""
+    habit = HABIT_ORDER[(int(name.rsplit("_", 1)[1]) - 1) % len(HABIT_ORDER)]
+    height, girth, leans, kink, crown, count, spread, level, dead = HABITS[habit]
     bm = bmesh.new()
     paint = bm.verts.layers.float_color.new("Color")
     uv = bm.loops.layers.uv.new("UVMap")
-    tall = rng.uniform(4.0, 7.0)
-    stout = 0.15 + tall * 0.018
+    soft = {}  # which way the needles face the light: out of their cloud
+    tall = rng.uniform(*height)
+    stout = (0.15 + tall * 0.018) * girth * rng.uniform(0.88, 1.15)
     sway = lambda p: max(0.0, p.z / 7.5) ** 2 * 0.45
-    trunk, up = _wander(rng, Vector((0, 0, -0.35)), Vector((rng.uniform(0.05, 0.4), rng.uniform(-0.15, 0.15), 1)), tall, 9, 0.16, 0.25)
-    n = len(trunk)
-    _limb(bm, paint, uv, trunk, [stout * (1.0 - 0.62 * i / (n - 1)) + (0.10 if i == 0 else 0) for i in range(n)], 9, sway)
-
     tips = []
 
-    def branch(start, way, long, thick, depth):
-        line, end = _wander(rng, start, way, long, 4, 0.30, 0.50)
-        _limb(bm, paint, uv, line, [thick * (1 - 0.55 * i / 4) for i in range(5)], 6 if depth == 0 else 4, sway)
+    def branch(start, way, long, thick, depth, bare=False):
+        line, end = _wander(rng, start, way, long, 4, 0.30, 0.10 if bare else 0.50 - level)
+        _limb(bm, paint, uv, line, [thick * (1 - (0.85 if bare else 0.55) * i / 4) for i in range(5)], 6 if depth == 0 and not bare else 4, sway)
+        if bare:
+            if depth < 1 and long > 0.5:
+                branch(line[2], Matrix.Rotation(rng.uniform(-1, 1), 3, "Z") @ end, long * 0.45, thick * 0.4, depth + 1, True)
+            return
         if depth == 2 or long < 0.55:
             tips.append((line[-1], end))
             if rng.random() < 0.45:
@@ -299,54 +441,88 @@ def pine(name, rng):
         for i in range(3 if depth == 0 else 2):
             turn = rng.uniform(0.45, 0.95) * (1 if i % 2 else -1) if i < 2 else rng.uniform(-0.2, 0.2)
             to = Matrix.Rotation(turn, 3, "Z") @ end
-            to.z = to.z * 0.5 + rng.uniform(0.0, 0.35)
+            to.z = to.z * 0.5 + rng.uniform(0.0, 0.35) * (1 - level)
             branch(line[-1 if i < 2 else 3], to, long * rng.uniform(0.55, 0.78), thick * 0.46, depth + 1)
 
-    limbs = rng.randint(6, 8)
-    turn = rng.uniform(0, 6.28)
-    for i in range(limbs):
-        t = 0.46 + 0.54 * i / (limbs - 1)
-        at = trunk[0].lerp(trunk[-1], 0)
-        k = t * (n - 1)
-        at = trunk[int(k)].lerp(trunk[min(int(k) + 1, n - 1)], k % 1)
-        turn += 2.4 + rng.uniform(-0.4, 0.4)
-        way = Vector((math.cos(turn) + 0.42, math.sin(turn), 0.30 + 0.75 * max(0, t - 0.7)))  # all leaning downwind
-        branch(at, way, (1.95 - 0.95 * t) * rng.uniform(0.85, 1.15) * (0.75 + tall / 14), stout * 0.46 * (1.25 - t * 0.5), 0)
+    def stem(start, way, long, thick, begin):
+        line, _ = _wander(rng, start, way, long, 9, kink, 0.25, 0.30)
+        n = len(line)
+        _limb(bm, paint, uv, line, [thick * (1.0 - 0.62 * i / (n - 1)) + (0.10 * girth if i == 0 and begin < 0 else 0) for i in range(n)], 9, sway)
+        on = lambda t: line[int(t * (n - 1))].lerp(line[min(int(t * (n - 1)) + 1, n - 1)], t * (n - 1) % 1)
+        limbs, turn = rng.randint(*count), rng.uniform(0, 6.28)
+        first = max(begin, crown + rng.uniform(-0.08, 0.08))
+        for i in range(limbs):
+            t = first + (1.0 - first) * (i / (limbs - 1)) ** rng.uniform(0.85, 1.15)
+            turn += 2.4 + rng.uniform(-0.6, 0.6)
+            out = Vector((math.cos(turn) + 0.42, math.sin(turn), 0.30 - level * 0.6 + 0.75 * max(0, t - 0.7)))  # all leaning downwind
+            reach = 1.75 - 1.4 * abs(t - 0.62) if habit == "young" else 1.95 - 0.95 * t
+            branch(on(t), out, reach * spread * rng.uniform(0.70, 1.25) * (0.75 + tall / 14), thick * 0.46 * (1.25 - t * 0.5), 0)
+        for _ in range(rng.randint(*dead)):
+            turn = rng.uniform(0, 6.28)
+            branch(on(rng.uniform(0.22, max(0.3, first + 0.1))), Vector((math.cos(turn), math.sin(turn), rng.uniform(-0.25, 0.35))), rng.uniform(0.25, 1.1), thick * rng.uniform(0.12, 0.22), 0, True)
+        return line
 
-    dark, light = Vector((0.026, 0.050, 0.036)), Vector((0.135, 0.165, 0.066))
+    lean, about = rng.uniform(*leans), rng.uniform(-0.5, 0.5)
+    trunk = stem(Vector((0, 0, -0.35)), Vector((lean, about * (0.15 + lean), 1)), tall, stout, -1)
+    if habit == "twin":
+        fork = trunk[rng.randint(1, 3)]
+        stem(fork, Vector((-0.5 * lean - 0.25, rng.choice((-1, 1)) * rng.uniform(0.35, 0.6), 1)), tall * rng.uniform(0.6, 0.8), stout * 0.68, 0.35)
+
+    def shoot(root, axis, long, tone, out, free):
+        """A twig in its needles: two leaves crossed along it."""
+        axis = axis.normalized()
+        side = axis.cross(Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1))))
+        side = side.normalized() if side.length > 1e-3 else axis.orthogonal().normalized()
+        for a in (side, axis.cross(side)):
+            u = 20.0 + 4.0 * rng.randint(0, 11)
+            half = long * 0.46
+            vs = [bm.verts.new(p) for p in (root - a * half, root + a * half, root + a * half + axis * long, root - a * half + axis * long)]
+            for v, end in zip(vs, (0, 0, 1, 1)):
+                v[paint] = (*tone, min(1.0, sway(v.co) + free * (0.3 + 0.7 * end)))
+                soft[v] = out
+            f = bm.faces.new(vs)
+            for loop, at in zip(f.loops, ((u - 1, 1.0), (u + 1, 1.0), (u + 1, 0.0), (u - 1, 0.0))):
+                loop[uv].uv = at  # glTF counts from the other end
+
+    dark, light = Vector((0.022, 0.044, 0.026)), Vector((0.105, 0.140, 0.046))
+    own = rng.uniform(-1, 1)  # one tree is bluer, the next one yellower
+    dark = Vector((dark.x * (1 + 0.15 * own), dark.y, dark.z * (1 - 0.25 * own)))
+    light = Vector((light.x * (1 + 0.22 * own), light.y * (1 + 0.05 * own), light.z * (1 - 0.35 * own)))
     low, high = min(p.z for p, _ in tips), max(p.z for p, _ in tips)
+    thickness = rng.uniform(0.85, 1.15)
     for tip, way in tips:
-        r = rng.uniform(0.42, 0.70)
+        r = rng.uniform(0.38, 0.72) * (0.8 if habit == "young" else 1.0)
         c = tip + Vector((0, 0, r * 0.12))
         roof = (tip.z - low) / max(high - low, 0.1)  # the top of the crown sees the sky
-        core = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)["verts"]
-        for v in core:
-            d = v.co.copy()
-            v.co = c + Vector((d.x * 1.15, d.y * 1.15, d.z * 0.55 if d.z > 0 else d.z * 0.30)) * r * (0.35 + 0.17 * noise.noise(d * 2 + c))
-            v[paint] = (*(dark * (0.75 + 0.35 * roof + 0.3 * max(0.0, d.z))), sway(v.co) + 0.05)
-        # Shoots like bottle brushes, each a fan of needles round a bud.
-        for _ in range(rng.randint(19, 24)):
-            u, h = rng.uniform(0, 2 * math.pi), rng.uniform(-0.55, 1.0)
+        # Thin twigs out into the cloud, and the sprays keep close to them: none hangs in the air.
+        about, twigs = rng.uniform(0, 6.28), []
+        for i in range(4):
+            a, rise = about + i * 1.571 + rng.uniform(-0.3, 0.3), rng.uniform(-0.12, 0.55)
+            to = Vector((math.cos(a) * 1.05, math.sin(a) * 1.05, rise)) * r * rng.uniform(0.72, 0.95)
+            twigs.append(to)
+            _limb(bm, paint, uv, [tip, tip + to], [0.011, 0.004], 3, sway)
+        for k in range(round(34 * thickness * (0.55 + 0.75 * r))):
+            deep = k % 4 == 0  # the old ones inside, long and dark, that close the gaps
+            u, h = rng.uniform(0, 2 * math.pi), rng.uniform(-0.45, 1.0)
             ring = math.sqrt(max(0.0, 1 - h * h))
             d = Vector((ring * math.cos(u), ring * math.sin(u), h))
-            root = c + Vector((d.x * 1.15, d.y * 1.15, d.z * (0.60 if h > 0 else 0.34))) * r * rng.uniform(0.35, 0.78)
-            axis = Vector((d.x * 0.9 + 0.18, d.y * 0.9, d.z * 0.5 + 0.55)).normalized()
-            side = axis.orthogonal().normalized()
-            other = axis.cross(side)
-            sun = max(0.0, min(1.0, 0.10 + h * 0.42 + roof * 0.34 + rng.uniform(-0.12, 0.16)))
+            root = c + Vector((d.x * 1.2, d.y * 1.2, d.z * (0.55 if h > 0 else 0.30))) * r * (rng.uniform(0.0, 0.35) if deep else rng.uniform(0.40, 0.95))
+            if not deep:
+                near = max(twigs, key=lambda t: t.dot(d) / t.length)
+                root = root.lerp(tip + near * min(1.0, (root - tip).length / near.length), 0.60)
+            axis = Vector((d.x * 0.95 + 0.15, d.y * 0.95, d.z * 0.5 + (0.15 if deep else 0.50))) + Vector((rng.gauss(0, 0.22), rng.gauss(0, 0.22), rng.gauss(0, 0.15)))
+            sun = 0.0 if deep else max(0.0, min(1.0, 0.16 + h * 0.40 + roof * 0.30 + rng.uniform(-0.16, 0.20)))
             tone = dark.lerp(light, sun)
-            for k in range(6):
-                a = k * 2 * math.pi / 6 + rng.uniform(-0.4, 0.4)
-                out = side * math.cos(a) + other * math.sin(a)
-                needle = (axis * rng.uniform(0.75, 1.1) + out * rng.uniform(0.45, 0.85)).normalized() * rng.uniform(0.17, 0.29)
-                wide = needle.cross(axis).normalized() * 0.017
-                vs = [bm.verts.new(p) for p in (root - wide, root + wide, root + needle)]
-                for v, bright, loose in zip(vs, (0.62, 0.62, 1.30), (0.06, 0.06, 0.20)):
-                    v[paint] = (*(tone * bright), sway(root) + loose)
-                bm.faces.new(vs)
+            if not deep and rng.random() < 0.012:
+                tone = Vector((0.095, 0.060, 0.030))  # a twig that died
+            shoot(root, axis, rng.uniform(0.34, 0.44) if deep else rng.uniform(0.22, 0.36), tone, (d + Vector((0, 0, 0.55))).normalized(), 0.05)
     _roots(name, bm, paint, uv, trunk, stout)
+    bm.verts.index_update()
+    turned = {v.index: n for v, n in soft.items()}
     me = _finish(name, bm, "Leaf_Pine", True)
     me.materials.append(bpy.data.materials.get("Bark") or bpy.data.materials.new("Bark"))
+    me.normals_split_custom_set_from_vertices([turned.get(v.index, v.normal) for v in me.vertices])
+    me["stout"] = stout * 1.15
     return me
 
 
@@ -628,7 +804,7 @@ def plant(things):
     for o in list(col.objects):
         bpy.data.objects.remove(o)
     makers = {"crag": crag, "boulder": boulder, "pebble": pebble, "pine": pine, "bush": bush, "driftwood": driftwood, "stick": stick, "slab": slab}
-    count = 0
+    count = pines = 0
     shapes = {}
     for group in things:
         if group.kind == "gap":
@@ -636,6 +812,8 @@ def plant(things):
             continue
         for x, y, z, turn, size in group.spots:
             which = count % SHAPES[group.kind]
+            if group.kind == "pine":  # every one its own
+                which, pines = pines, pines + 1
             key = f"{group.kind}_{which + 1}"
             if key not in shapes:
                 old = bpy.data.meshes.get(key)
@@ -646,9 +824,37 @@ def plant(things):
             # Trees keep to the wind; stones lie any way up they like.
             spin = (turn - math.pi) * 0.13 if group.kind == "pine" else turn
             tip = 0.0 if group.kind in ("crag", "pine", "bush", "driftwood", "stick", "slab") else (turn % 0.5) - 0.25
+            if group.kind == "boulder" and (which + 1) % 8 == 4 and which != 27:
+                # A split stone whose top hardly shows is a thin pale tip in the sand, like a piece of glass.
+                # 0.3 of its size is under the ground (`scatter`).
+                top = (max(v.co.z for v in shapes[key].vertices) - 0.3) * size
+                z += max(0.0, min(0.55 * size, 0.30) - top)
             o.matrix_world = Matrix.LocRotScale(Vector((x, y, z)), Matrix.Rotation(spin, 3, "Z") @ Matrix.Rotation(tip, 3, "X"), Vector((size,) * 3))
             for k, v in SOLID[group.kind].items():
                 o[k] = v
+            if group.kind == "pine":
+                # The height stays: lower than 2.5 m the game puts an upright post there (collision.rs), and a
+                # trunk that leans would be air. Mara is such a post.
+                o["trunk_radius"] = shapes[key]["stout"] * size
             col.objects.link(o)
             count += 1
     return count
+
+
+def edge_of_the_woods(spots, col):
+    """Pines on the far land that one comes close to: the near ones over again, each at its own size
+    and turned a little, for no two of a kind stand side by side. Their meshes cost nothing more. Nobody can
+    walk up to them, so they are not solid. Call it after `plant`."""
+    shapes = sorted((m for m in bpy.data.meshes if re.fullmatch(r"pine_\d+", m.name) and m.users), key=lambda m: int(m.name[5:]))
+    taken = []
+    for i, (x, y, z, tall, own) in enumerate(spots):
+        close = {k for px, py, k in taken if (px - x) ** 2 + (py - y) ** 2 < 18 ** 2}
+        order = [(i * 13 + int(own * 97) + j) % len(shapes) for j in range(len(shapes))]
+        k = next((k for k in order if k not in close), order[0])
+        taken.append((x, y, k))
+        size = 0.75 + 0.55 * (tall - 5.0) / 4.0
+        o = bpy.data.objects.new(f"Woods_Edge_{i:03d}", shapes[k])
+        o.matrix_world = Matrix.LocRotScale(Vector((x, y, z - 0.1 * size)), Matrix.Rotation((own - 0.5) * 1.6, 3, "Z"), Vector((size,) * 3))
+        o["solid"] = "none"
+        col.objects.link(o)
+    return len(shapes)

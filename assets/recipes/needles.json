@@ -1,0 +1,9 @@
+{
+  "_about": "Needles of the pines close by. Change a number, reload the page. What each one does: NeedlesRecipe in src/world/needles.rs. Distances in metres; tone and light are factors. The shape of the trees, and all of the far woods, comes from blender/; bark and needles of the far woods are painted in assets/shaders/painted.wesl.",
+  "needles_to": 20,
+  "twigs": 3,
+  "shadow": true,
+  "tone": [1.15, 1.1, 0.76],
+  "root_light": 0.72,
+  "tip_light": 0.4
+}

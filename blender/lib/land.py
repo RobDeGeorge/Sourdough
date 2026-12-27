@@ -306,6 +306,23 @@ def scatter(land, kind, count, where, size=(0.8, 1.3), apart=1.0, sink=0.0, seed
     land.things.append(Scatter(kind, kept))
 
 
+def shift(land, kind, at, to, where, sink=0.0):
+    """Move the one of `kind` that `scatter` put at `at` to `to`, because it stands in the way of
+    something: its shape and all the others stay as they are. Stops the build if there is none
+    there, or if `to` is no place for it."""
+    if not land.near:
+        return
+    for group in [g for g in land.things if g.kind == kind]:
+        for i, (x, y, _, turn, s) in enumerate(group.spots):
+            if (x - at[0]) ** 2 + (y - at[1]) ** 2 < 0.5**2:
+                px, py = np.array(float(to[0])), np.array(float(to[1]))
+                if float(_sample(land, np.broadcast_to(where, land.x.shape), px, py)) < 0.5:
+                    raise SystemExit(f"shift: {to} is no place for a {kind}")
+                group.spots[i] = (float(px), float(py), float(_sample(land, land.z, px, py)) - sink * s, turn, s)
+                return
+    raise SystemExit(f"shift: no {kind} at {at}")
+
+
 def family(land, of, kind, each, size=(0.2, 0.45), seed=0, where=1.0, least=0.0):
     """Small ones round the feet of big ones: up to `each` `kind` beside every
     `of` already scattered that is at least `least` in size."""
@@ -368,6 +385,7 @@ Land.scatter = scatter
 Land.skip = skip
 Land.crags = crags
 Land.family = family
+Land.shift = shift
 
 
 def forest(land, count, where, size=(5.0, 9.0), seed=0, clump=0.0, outside=60.0):
@@ -381,7 +399,7 @@ def forest(land, count, where, size=(5.0, 9.0), seed=0, clump=0.0, outside=60.0)
     far = outside + (np.abs(land.x).max() - outside - 5) * rng.uniform(0, 1, n) ** 1.9
     turn = rng.uniform(0, 2 * np.pi, n)
     x, y = far * np.cos(turn) * 1.25, far * np.sin(turn) * 1.25
-    chance = _sample(land, np.broadcast_to(where, land.x.shape), x, y) * (np.maximum(abs(x), abs(y)) > outside)
+    chance = _sample(land, np.broadcast_to(where, land.x.shape), x, y) * (np.maximum(abs(x), abs(y)) > outside + 5)  # nobody bumps into one that is not solid
     if clump:
         chance = chance * smooth(clump - 0.2, clump + 0.1, fbm(x, y, 38, 3, seed + 900) * 0.5 + 0.5)
     ok = np.flatnonzero(rng.uniform(0, 1, n) < chance)[:count]

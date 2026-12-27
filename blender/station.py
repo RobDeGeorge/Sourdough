@@ -563,7 +563,7 @@ def build_lantern():
 
 # --- roofs, for the house and for the entry room
 
-def lay_slates(name, matrix, slopes, seed):
+def lay_slates(name, matrix, slopes, seed, ridge=None):
     """Real slates over a roof, laid from the eaves up: broad and long below, small
     by the ridge. Each has its own width, thickness, chips and lie, and a few have
     slipped. A slope is (x0, x1, how far it runs down, at, bare): `at(x, d)` is the
@@ -617,17 +617,59 @@ def lay_slates(name, matrix, slopes, seed):
                 rim = [(-1, long)] + edge + [(1, long)]
                 top = [spot(e, k, 0.0) for e, k in rim]
                 low = [spot(e, k, -thick) for e, k in rim]
-                way = -1 if turned else 1
+                way = 1 if turned else -1
                 face(top[::way], [(own, show - k) for _, k in rim][::way])
                 for i in range(len(rim) - 1):
                     face([top[i + 1], top[i], low[i], low[i + 1]][::way], [(own, 1.0)] * 4)
             tail, first = tail - show, False
+    if ridge:
+        # Along the top thick slabs lean against each other in pairs, worn round where they
+        # meet. `ridge` is (x0, x1, pitch, crest): `crest(x)` is the top of the roof there.
+        # A pair is two slates with a number each, for the game may leave out the far slope.
+        x0, x1, pitch, crest = ridge
+
+        def facing(points, uv, out):
+            n = (points[1] - points[0]).cross(points[2] - points[0])
+            face(points if n.dot(out) > 0 else points[::-1], [uv] * len(points))
+
+        x = x0
+        while x < x1 - 0.05:
+            b = x + r.uniform(0.27, 0.56)
+            b = x1 if x1 - b < 0.22 else b
+            sit, tip, off = r.uniform(0.0, 0.010), r.uniform(-0.022, 0.022), r.uniform(-0.008, 0.008)
+            for way in (-1, 1):
+                own, wide, thick = 30.0 + r.random(), r.uniform(0.165, 0.205), r.uniform(0.024, 0.036)
+                ends = (x + 0.003 + r.uniform(0, 0.004), b - 0.003 - r.uniform(0, 0.004))
+                along, across = 5, (0.0, 0.045, 0.110, 1.0)
+                nick = [r.uniform(0.0, 0.016) + (r.uniform(0.012, 0.035) if r.random() < 0.18 else 0) for _ in range(along)]
+                top, low = [], []
+                for i in range(along):
+                    e = i / (along - 1)
+                    at = ends[0] + (ends[1] - ends[0]) * e
+                    c = crest(at) + Vector((0, off, 0.030 + sit + tip * (e - 0.5)))
+                    worn = 0.005 if i in (0, along - 1) else 0.0  # ends rounded off
+                    down = [k if k < 1 else wide - nick[i] for k in across]
+                    line = [c + Vector((0, way * k, 0.026 - pitch * (math.hypot(k, 0.030)) - worn + r.uniform(-0.0018, 0.0018))) for k in down]
+                    if way == 1:
+                        line[0] = joint[i]  # both slabs of a pair share the line where they meet
+                    top.append(line)
+                    low.append([q - Vector((0, 0, thick)) for q in line])
+                joint = [line[0] for line in top]
+                out = Vector((0, way * pitch, 1))
+                for i in range(along - 1):
+                    for k in range(len(across) - 1):
+                        facing([top[i][k], top[i + 1][k], top[i + 1][k + 1], top[i][k + 1]], (own, 0.2), out)
+                    facing([top[i][-1], top[i + 1][-1], low[i + 1][-1], low[i][-1]], (own, 1.0), Vector((0, way, 0)))
+                for i, to in ((0, -1), (along - 1, 1)):
+                    for k in range(len(across) - 1):
+                        facing([top[i][k], top[i][k + 1], low[i][k + 1], low[i][k]], (own, 1.0), Vector((to, 0, 0)))
+            x = b
     me = bpy.data.meshes.new(name)
     me.from_pydata(P, [], F)
     me.uv_layers.new(name="UVMap").data.foreach_set("uv", [c for uv in U for c in uv])
-    # The outside of each: tops look up, and the rest follow from the winding.
-    if sum(p.normal.z for p in me.polygons if len(p.vertices) == 7) < 0:
-        me.flip_normals()
+    # Every top, the ridge's too, is marked by its second number.
+    if any(p.normal.z < 0 for p in me.polygons if all(U[i][1] > 0.3 for i in F[p.index])):
+        raise SystemExit(f"PROBLEM: {name} has slates that look down, and those are never drawn")
     me.materials.append(paint("Roof_SlateShingle"))
     print(f"{name}: {sum(len(f) == 7 for f in F)} slates")
     return put(name, me, matrix, solid="none")
@@ -684,15 +726,16 @@ def slate_roof(slates, wood, x0, x1, mid, half, plate, pitch, over, thick, sag, 
             return lambda x, d: Vector((x, mid + way * d / slope, under(x, d / slope) + thick * slope))
 
         lay_slates(name, matrix, [(x0 + 0.004, x1 - 0.004, out * slope, slope_at(way),
-                                   lambda a, b, d, way=way: bool(gap) and way == 1 and d > (out - 0.12) * slope and a < gap[1] and b > gap[0]) for way in (-1, 1)], seed)
-    # Ridge stones, bedded in lime, no two quite in line.
+                                   lambda a, b, d, way=way: bool(gap) and way == 1 and d > (out - 0.12) * slope and a < gap[1] and b > gap[0]) for way in (-1, 1)], seed,
+                   ridge=(x0 - 0.01, x1 + 0.01, pitch, lambda x: Vector((x, mid, under(x, 0) + thick * slope))))
+    # The bed of lime under the ridge slabs of `lay_slates`, seen only between them.
     n = max(2, round((x1 - x0) / 0.46))
     for i in range(n):
         a, b = x0 + (x1 - x0) * i / n + 0.004, x0 + (x1 - x0) * (i + 1) / n - 0.004
         h, tip, off = dice.uniform(-0.004, 0.006), dice.uniform(-0.02, 0.02), dice.uniform(-0.006, 0.006)
-        w = 0.17
+        w = 0.14
         peak = thick * slope
-        line = [(-w, -w * pitch + 0.012), (-w, -w * pitch + 0.040), (-0.03, 0.036), (0.03, 0.036), (w, -w * pitch + 0.040), (w, -w * pitch + 0.012), (0, -0.01)]
+        line = [(-w, -w * pitch - 0.012), (-w, -w * pitch + 0.006), (-0.03, 0.006), (0.03, 0.006), (w, -w * pitch + 0.006), (w, -w * pitch - 0.012), (0, -0.03)]
         slates.prism(line, [lambda p, q, x=x, e=e: Vector((x, mid + p + off, under(x, 0) + peak + q + h + e * tip)) for x, e in ((a, -0.4), (b, 0.4))], "PBR_StoneSlates")
     return under
 

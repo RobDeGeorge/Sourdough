@@ -378,7 +378,7 @@ const ROUND_THE_FIRE: f32 = 9.0;
 fn gather_round(
     mut commands: Commands,
     fires: Query<(Entity, &Flicker)>,
-    things: Query<(Entity, &GlobalTransform, &Aabb), (With<Mesh3d>, Without<NotShadowCaster>)>,
+    things: Query<(Entity, &GlobalTransform, &Aabb, Option<&RenderLayers>), (With<Mesh3d>, Without<NotShadowCaster>)>,
     camera: Query<Entity, With<PlayerCamera>>,
 ) {
     let Some((fire, f)) = fires.iter().find(|(_, f)| f.casts) else { return };
@@ -386,7 +386,11 @@ fn gather_round(
     for eye in &camera {
         commands.entity(eye).insert(FIRELIT.with(0).with(LAMPLIT));
     }
-    for (thing, at, bounds) in &things {
+    for (thing, at, bounds, layers) in &things {
+        // Or a copy made for its shadow alone would be drawn as well.
+        if layers == Some(&SHADOW_ONLY) {
+            continue;
+        }
         let middle = at.transform_point(bounds.center.into());
         let size = at.radius_vec3a(bounds.half_extents);
         if size < 8.0 && middle.distance(f.home) - size < ROUND_THE_FIRE {
