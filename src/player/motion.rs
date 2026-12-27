@@ -153,8 +153,15 @@ impl Solids<'_, '_, '_> {
             .is_some()
     }
 
+    /// Is this spot on something that gives when pushed?
+    fn is_movable(&self, entity: Entity, point: Vec3) -> bool {
+        let filter = self.filter.clone().with_mask(MOVABLE);
+        self.query.spatial_query.shape_intersections(&Collider::sphere(0.03), point.real(), Quat::IDENTITY, &filter).contains(&entity)
+    }
+
     /// Slide along whatever is in the way. With `wall_steep`, slopes too steep
-    /// to walk act as upright walls, so pushing at one does not climb it.
+    /// to walk act as upright walls, so pushing at one does not climb it. So does
+    /// any slope of a thing to push: a barrel that tips over is not a ramp.
     pub(super) fn slide(&self, from: Vec3, vel: Vec3, dt: Duration, wall_steep: bool) -> (Vec3, Vec3) {
         let out = self.query.move_and_slide(
             self.shape,
@@ -168,7 +175,7 @@ impl Solids<'_, '_, '_> {
                 let normal = **hit.normal;
                 if wall_steep
                     && normal.y > 0.01
-                    && !walkable(normal)
+                    && (!walkable(normal) || normal.y < 0.97 && self.is_movable(hit.entity, hit.point.f32()))
                     && let Ok(upright) = Dir3::new(normal.with_y(0.0))
                 {
                     *hit.normal = upright;
@@ -199,6 +206,8 @@ fn walk(m: &mut Motion, solids: &Solids, flat: Vec3, up: Vec3, dt: Duration) {
     let secs = dt.as_secs_f32();
     let start = m.pos;
 
+    // The side of a thing that tips over is no way up, though the soles touch it.
+    let up = if up.y < 0.97 && solids.gives_way(start, GROUND_REACH) { Vec3::Y } else { up };
     // Follow the slope, so walking downhill does not become a series of hops.
     let along = flat.with_y(-(up.x * flat.x + up.z * flat.z) / up.y);
     let (mut pos, mut vel) = solids.slide(start, along, dt, true);
@@ -313,6 +322,38 @@ pub(super) mod tests {
                     .collect::<Vec<Motion>>()
             })
             .unwrap()
+    }
+
+    /// A barrel caught while it tips away from you, 35 degrees to climb.
+    fn tipping(layer: LayerMask) -> App {
+        let turn = Quat::from_rotation_z(35f32.to_radians());
+        let mut app = world([]);
+        let solid = (Collider::cuboid(2.0, 0.6, 3.0), Transform::from_translation(Vec3::X * 1.5 + turn * Vec3::new(1.0, -0.3, 0.0)).with_rotation(turn));
+        app.world_mut().spawn((RigidBody::Static, solid, CollisionLayers::new(layer, LayerMask::ALL)));
+        for _ in 0..5 {
+            app.update();
+        }
+        app
+    }
+
+    #[test]
+    fn a_thing_that_tips_over_is_not_a_ramp() {
+        let highest = |layer| walk_for(&mut tipping(layer), Vec3::ZERO, Vec3::X * 4.0, 1.5, false).iter().fold(0.0f32, |most, m| most.max(m.feet().y));
+        let (fixed, movable) = (highest(LayerMask::DEFAULT), highest(MOVABLE));
+        assert!(fixed > 0.5, "a slab that stays put can be walked up: {fixed}");
+        assert!(movable < 0.05, "went up it: {movable}");
+    }
+
+    #[test]
+    fn a_thing_to_push_can_still_be_stood_and_walked_on() {
+        let mut app = world([]);
+        app.world_mut().spawn((RigidBody::Static, block(Vec3::new(4.0, 0.8, 4.0), Vec3::new(0.0, 0.4, 0.0)), CollisionLayers::new(MOVABLE, LayerMask::ALL)));
+        for _ in 0..5 {
+            app.update();
+        }
+        let path = walk_for(&mut app, Vec3::Y * 0.8, Vec3::X * 2.0, 0.6, false);
+        assert!(path.iter().all(|m| (m.feet().y - 0.8).abs() < 0.03), "{:?}", path.last());
+        assert!(path.last().unwrap().pos.x > 0.9, "{:?}", path.last());
     }
 
     #[test]
