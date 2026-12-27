@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Hawthorn from its recipe, drawn plainly beside the photograph, without the game:
 python3 scripts/look/hawthorn.py out.jpg [--game]
-With --game it draws what src/world/hawthorn.rs grew: `cargo test hawthorn` leaves it in target/hawthorn.json.
+With --game it draws what src/world/hawthorn.rs grew: `cargo test --features autotest hawthorn -- --ignored` leaves it in target/hawthorn.json.
 
 The crown is a cloud of places that want a leaf, pressed over by the wind (towards +x).
 Wood grows towards the nearest of them, step by step, each taken when it is reached; so

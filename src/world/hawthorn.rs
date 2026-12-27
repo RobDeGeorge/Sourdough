@@ -658,8 +658,10 @@ mod tests {
         assert_eq!(ground(&mesh, 9, Vec2::new(3.0, 3.0)), None);
     }
 
-    /// For `scripts/look/hawthorn.py --game`, which lays them beside the photograph.
+    /// For `scripts/look/hawthorn.py --game`, which lays them beside the photograph:
+    /// `cargo test --features autotest hawthorn -- --ignored`
     #[test]
+    #[ignore]
     fn drawn_to_a_file() {
         let recipe = crate::recipes::from_file::<HawthornRecipe>();
         let all: Vec<_> = (3..9)
