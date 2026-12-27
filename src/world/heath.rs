@@ -40,6 +40,8 @@ pub struct HeathRule {
     pub apart: i32,
     /// Of the places that would do, how many have one.
     pub share: f32,
+    /// Of the heaths, how many have a thorn tree in them.
+    pub trees: f32,
     /// Metres above the sea, from and to: dry, and out of the high wind.
     pub high: [f32; 2],
     /// Steepest ground: metres up for each along.
@@ -50,7 +52,7 @@ pub struct HeathRule {
 
 impl Default for HeathRule {
     fn default() -> Self {
-        Self { apart: 48, share: 0.6, high: [3.0, 45.0], steep: 0.38, rock: 9.0 }
+        Self { apart: 40, share: 0.6, trees: 0.35, high: [3.0, 45.0], steep: 0.38, rock: 16.0 }
     }
 }
 
@@ -58,8 +60,10 @@ impl Default for HeathRule {
 pub(super) const REACH: i32 = 10;
 /// So far round it other things that grow are looked at.
 const ROUND: i32 = 12;
+/// How many places in a cell are looked at. Rock is rare on a green island: with a few there was no heath at all.
+const LOOKS: u32 = 48;
 /// How uneven the ground under a drift may be, in metres: its bushes stand on one plane.
-const EVEN: f32 = 0.10;
+const EVEN: f32 = 0.16;
 /// The most drifts to a tree.
 const MOST: u32 = 3;
 
@@ -76,7 +80,10 @@ pub(super) struct Stand {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Heath {
-    pub(super) tree: Stand,
+    /// Its middle, metres from the least corner of the cell.
+    pub(super) at: Vec2,
+    /// Not each has one: they are dear, and it is the heather that gives the colour.
+    pub(super) tree: Option<Stand>,
     pub(super) drifts: Vec<Stand>,
 }
 
@@ -107,19 +114,32 @@ fn plane(at: Vec2, reach: f32, ground: &impl Fn(Vec2) -> Spot) -> (f32, Vec2, f3
 }
 
 /// What stands in one cell; `None` if nothing does. `ground` answers for metres from the cell's least
-/// corner, and has to know it for `ROUND` metres past the cell. `trees` are how many shapes there are
+/// corner, and has to know it for `ROUND` metres past the cell, and as far as `rock`. `trees` are how many shapes there are
 /// of those, `reaches` how far each shape of a drift goes, `others` what else is strewn there.
 pub(super) fn heath(rule: &HeathRule, cell: IVec2, trees: usize, reaches: &[f32], others: &[Rule], ground: impl Fn(Vec2) -> Spot) -> Option<Heath> {
     const SALT: u32 = 0x4EA7_4E12;
     let own = number(cell.x, cell.y, SALT);
     let luck = |k: u32| share(number(own as i32, k as i32, SALT));
     let apart = rule.apart.max(1);
-    if luck(0) >= rule.share || trees == 0 {
+    if luck(0) >= rule.share {
         return None;
     }
     let turf = |s: &Spot| s.cover[1] >= 0.85 && s.high >= rule.high[0] && s.high <= rule.high[1];
-    // Of a few places in the cell the first that will do: they are where the rock is, and that is seldom in the middle.
-    let (n, at) = (0..6u32).find_map(|n| {
+    // What else grows there, and how much room it wants. Only what likes turf: the rest is not in the way.
+    let least = IVec2::splat(-ROUND);
+    let beside: std::cell::OnceCell<Vec<(Vec2, bool)>> = default();
+    let clear = |p: Vec2, tall: f32, low: f32| {
+        let beside = beside.get_or_init(|| {
+            let others: Vec<Rule> = others.iter().map(|r| if r.on[1] > 0.1 { r.clone() } else { Rule { share: 0.0, apart: 1000.0, ..r.clone() } }).collect();
+            strewn(&others, cell * apart + least, apart + ROUND * 2, |p| ground(p + least.as_vec2()))
+                .into_iter()
+                .map(|s| (s.at.xz() + least.as_vec2(), matches!(others[s.rule].kind.as_str(), "pine" | "birch")))
+                .collect()
+        });
+        beside.iter().all(|(q, t)| q.distance(p) > if *t { tall } else { low })
+    };
+    // The first place in the cell that will do: they are where the rock is, and that is seldom in the middle.
+    let (n, at) = (0..LOOKS).find_map(|n| {
         let at = (Vec2::new(luck(10 + n * 2), luck(11 + n * 2)) * 0.8 + 0.1) * apart as f32;
         let at = Vec2::new(fine(at.x), fine(at.y));
         let spot = ground(at);
@@ -127,40 +147,30 @@ pub(super) fn heath(rule: &HeathRule, cell: IVec2, trees: usize, reaches: &[f32]
         if !turf(&spot) || spot.up.xz().length() / spot.up.y.max(0.01) > rule.steep || spot.up.x > 0.12 {
             return None;
         }
-        let rock = |r: f32| (0..8).any(|k| ground(at + Vec2::from_angle(k as f32 * 0.785 + r) * r).cover[2] >= 0.35);
-        (rock(rule.rock * 0.5) || rock(rule.rock)).then_some((n, at))
+        let rock = |r: f32| (0..12).any(|k| ground(at + Vec2::from_angle(k as f32 * 0.5236 + r) * r).cover[2] >= 0.35);
+        let near = (1..=4).any(|k| rock(rule.rock * k as f32 * 0.25));
+        (near && clear(at, 5.5, 2.2)).then_some((n, at))
     })?;
-    // What else grows there, and how much room it wants.
-    let least = at.floor().as_ivec2() - ROUND;
-    let base = cell * apart + least;
-    let beside: Vec<(Vec2, bool)> = strewn(others, base, ROUND * 2, |p| ground(p + least.as_vec2()))
-        .into_iter()
-        .map(|s| (s.at.xz() + least.as_vec2(), matches!(others[s.rule].kind.as_str(), "pine" | "birch")))
-        .collect();
-    let clear = |p: Vec2, tall: f32, low: f32| beside.iter().all(|(q, t)| q.distance(p) > if *t { tall } else { low });
-    if !clear(at, 5.5, 2.2) {
-        return None;
-    }
-    let luck = |k: u32| luck(100 + n * 50 + k);
-    let tree = Stand {
-        kind: (luck(0) * trees as f32) as usize % trees,
+    let luck = |k: u32| luck(1000 + n * 100 + k);
+    let tree = (trees > 0 && luck(4) < rule.trees).then(|| Stand {
+        kind: (luck(0) * trees as f32) as usize % trees.max(1),
         at: Vec3::new(at.x, ground(at).high, at.y),
         // They all lean from the same wind.
         turn: Quat::from_rotation_y((luck(1) - 0.5) * 0.8 - std::f32::consts::FRAC_PI_2),
         size: 0.85 + 0.35 * luck(2),
-    };
+    });
     let mut drifts: Vec<Stand> = vec![];
     let mut taken: Vec<(Vec2, f32)> = vec![];
     let many = if reaches.is_empty() { 0 } else { 1 + (luck(3) * MOST as f32) as u32 };
     for d in 0..many.min(MOST) {
-        // Two tries for each; where neither will do, there is one less.
-        for t in 0..2 {
-            let luck = |k: u32| luck(10 + (d * 2 + t) * 6 + k);
+        // A few tries for each; where neither will do, there is one less.
+        for t in 0..4 {
+            let luck = |k: u32| luck(10 + (d * 4 + t) * 6 + k);
             let kind = (luck(0) * reaches.len() as f32) as usize % reaches.len();
             let size = 0.88 + 0.24 * luck(1);
             let reach = reaches[kind] * size;
             // The first at the foot of the tree, the others round about.
-            let away = if d == 0 { 1.2 + luck(2) } else { 3.0 + luck(2) * 3.0 }.min(REACH as f32 - reach - 1.5);
+            let away = if d == 0 && t == 0 { if tree.is_some() { 1.2 + luck(2) } else { 0.0 } } else { 3.0 + luck(2) * 3.0 }.min(REACH as f32 - reach - 1.5);
             let p = at + Vec2::from_angle(luck(3) * std::f32::consts::TAU) * away;
             let (high, slope, off) = plane(p, reach * 0.75, &ground);
             let on_turf = (0..6).all(|k| turf(&ground(p + Vec2::from_angle(k as f32 * 1.047) * reach * 0.8))) && turf(&ground(p));
@@ -169,12 +179,12 @@ pub(super) fn heath(rule: &HeathRule, cell: IVec2, trees: usize, reaches: &[f32]
             }
             let up = Vec3::new(-slope.x, 1.0, -slope.y).normalize();
             let turn = Quat::from_rotation_arc(Vec3::Y, up) * Quat::from_rotation_y(luck(4) * std::f32::consts::TAU);
-            drifts.push(Stand { kind, at: Vec3::new(p.x, high, p.y), turn, size });
+            drifts.push(Stand { kind, at: Vec3::new(p.x, high - off * 0.5, p.y), turn, size });
             taken.push((p, reach));
             break;
         }
     }
-    Some(Heath { tree, drifts })
+    (tree.is_some() || !drifts.is_empty()).then_some(Heath { at, tree, drifts })
 }
 
 /// How far off a drift can be made out on open land, and the tree: heaths nearer than that are there.
@@ -229,7 +239,9 @@ pub(super) struct Sower<'a> {
 pub(super) fn ground(rule: &HeathRule, cell: IVec2, plan: &Plan, own: Option<f32>, keep: impl Fn(Square) -> Option<Kept>) -> Option<impl Fn(Vec2) -> Spot> {
     let apart = rule.apart.max(1);
     let least = cell * apart;
-    let (from, to) = ((least - ROUND - 1).div_euclid(IVec2::splat(SMALLEST)), (least + apart + ROUND + 1).div_euclid(IVec2::splat(SMALLEST)));
+    // Rock is looked for that far too.
+    let round = ROUND.max(rule.rock.ceil() as i32);
+    let (from, to) = ((least - round - 1).div_euclid(IVec2::splat(SMALLEST)), (least + apart + round + 1).div_euclid(IVec2::splat(SMALLEST)));
     let mut kept: Vec<(IVec2, Option<Kept>)> = vec![];
     for x in from.x..=to.x {
         for z in from.y..=to.y {
@@ -390,8 +402,8 @@ fn stand(origin: Res<Origin>, mut commands: Commands, mut heaths: ResMut<Heaths>
         if let Some(heath) = found {
             let corner = origin.here(cell * apart);
             let place = |s: &Stand| Transform { translation: s.at + Vec3::new(corner.x, 0.0, corner.y), rotation: s.turn, scale: Vec3::splat(s.size) };
-            if let Some((shapes, solid)) = heaths.trees.get(heath.tree.kind) {
-                let at = place(&heath.tree);
+            if let Some((tree, (shapes, solid))) = heath.tree.as_ref().and_then(|t| Some((t, heaths.trees.get(t.kind)?))) {
+                let at = place(tree);
                 parts.extend(shapes.iter().map(|p| p.put(&mut commands, at)));
                 parts.extend(solid.clone().map(|solid| commands.spawn((InArea, RigidBody::Static, solid, at)).id()));
             }
@@ -445,7 +457,7 @@ mod tests {
             for c in &both {
                 let Some(h) = here(&rule, *c, &[]) else { continue };
                 assert_eq!(Some(&h), here(&rule, *c, &[]).as_ref());
-                for s in h.drifts.iter().chain([&h.tree]) {
+                for s in h.drifts.iter().chain(&h.tree) {
                     let p = (*c * rule.apart).as_vec2() + s.at.xz();
                     // Widest it can be: a drift, or the crown and what lies under it.
                     let r = 2.4 * 1.12;
@@ -461,7 +473,7 @@ mod tests {
     fn nothing_reaches_further_than_it_says() {
         for (_, h) in all(&HeathRule::default(), &[]) {
             for d in &h.drifts {
-                let far = d.at.xz().distance(h.tree.at.xz()) + REACHES[d.kind] * d.size;
+                let far = d.at.xz().distance(h.at) + REACHES[d.kind] * d.size;
                 assert!(far <= REACH as f32, "{far}");
             }
         }
@@ -497,26 +509,27 @@ mod tests {
         let found = all(&HeathRule::default(), &[pines()]);
         let drifts: usize = found.iter().map(|h| h.1.drifts.len()).sum();
         // The cove has 6 trees and 9 drifts on 120 m by 120 m.
-        let coves = (24.0f32 * 48.0 / 120.0).powi(2);
-        println!("{} trees and {drifts} drifts on land for {coves} coves", found.len());
-        assert!((1.0..6.5).contains(&(found.len() as f32 / coves)), "{} trees", found.len());
-        assert!((1.5..9.5).contains(&(drifts as f32 / coves)), "{drifts} drifts");
-        assert!((0..TREES).all(|k| found.iter().any(|h| h.1.tree.kind == k)));
+        let coves = (24.0f32 * HeathRule::default().apart as f32 / 120.0).powi(2);
+        let trees = found.iter().filter(|h| h.1.tree.is_some()).count();
+        println!("{} heaths, {trees} trees and {drifts} drifts on land for {coves} coves", found.len());
+        assert!((0.5..4.0).contains(&(trees as f32 / coves)), "{trees} trees");
+        assert!((1.5..11.0).contains(&(drifts as f32 / coves)), "{drifts} drifts");
+        assert!((0..TREES).all(|k| found.iter().any(|h| h.1.tree.is_some_and(|t| t.kind == k))));
     }
 
     #[test]
     fn they_stand_dry_and_sunny_by_the_rock_and_on_the_ground() {
         let rule = HeathRule::default();
         for (corner, h) in all(&rule, &[]) {
-            let p = corner + h.tree.at.xz();
+            let p = corner + h.at;
             let spot = land(p);
-            assert!((spot.high - h.tree.at.y).abs() < 0.01 && spot.cover[1] == 1.0 && spot.up.x <= 0.121);
-            assert!((0..720).any(|k| land(p + Vec2::from_angle(k as f32 * 0.0175) * (k % 10) as f32).cover[2] > 0.5), "no rock near {p}");
+            assert!(h.tree.is_none_or(|t| (spot.high - t.at.y).abs() < 0.01) && spot.cover[1] == 1.0 && spot.up.x <= 0.121);
+            assert!((0..720).any(|k| land(p + Vec2::from_angle(k as f32 * 0.0175) * (k % 17) as f32).cover[2] > 0.5), "no rock near {p}");
             for d in &h.drifts {
                 for k in 0..8 {
                     let out = d.turn * Vec3::from((Vec2::from_angle(k as f32 * 0.785) * REACHES[d.kind] * d.size * 0.75, 0.0)).xzy();
                     let foot = d.at + out;
-                    assert!((land(corner + foot.xz()).high - foot.y).abs() < 0.2, "a drift hangs over the ground");
+                    assert!((land(corner + foot.xz()).high - foot.y).abs() < 0.3, "a drift hangs over the ground");
                 }
             }
         }
@@ -536,7 +549,7 @@ mod tests {
             let trees = strewn(&others, least, rule.apart + 32, |p| land(least.as_vec2() + p));
             for t in &trees {
                 let t = t.at.xz() - 16.0;
-                assert!(t.distance(h.tree.at.xz()) > 5.4);
+                assert!(t.distance(h.at) > 5.4);
                 assert!(h.drifts.iter().all(|d| t.distance(d.at.xz()) > REACHES[d.kind] * d.size + 1.7));
             }
             seen += trees.len();

@@ -975,7 +975,7 @@ mod tests {
             Some(Kept { file, part, row: plan.points, all: plan.points * plan.points, from: (from.x as usize, from.y as usize), every: every.max(1), low: plan.low, span: plan.high - plan.low })
         };
         let round = plan.size / 2 / rule.apart + 1;
-        let (mut trees, mut drifts, mut slowest, mut turf) = (0, 0, 0.0f32, 0);
+        let (mut heaths, mut trees, mut drifts, mut slowest, mut turf) = (0, 0, 0, 0.0f32, 0);
         for cell in (-round..round).flat_map(|x| (-round..round).map(move |z| IVec2::new(x, z))) {
             let began = bevy::platform::time::Instant::now();
             let ground = heath::ground(&rule, cell, &plan, def.own_ground, keep).unwrap();
@@ -984,14 +984,15 @@ mod tests {
             turf += (0..36).filter(|k| ground(Vec2::new((k % 6) as f32 + 0.5, (k / 6) as f32 + 0.5) * rule.apart as f32 / 6.0).cover[1] > 0.85).count();
             let Some(h) = found else { continue };
             let at = |p: Vec3| p + Vec3::new((cell.x * rule.apart) as f32, 0.0, (cell.y * rule.apart) as f32);
-            trees += 1;
+            trees += h.tree.is_some() as usize;
+            heaths += 1;
             drifts += h.drifts.len();
-            let t = at(h.tree.at);
-            println!("HEATH tree {} at {:.1} {:.1} {:.1}; drifts {}", h.tree.kind, t.x, t.y, t.z, h.drifts.iter().map(|d| { let p = at(d.at); format!("{}: {:.1} {:.1} {:.1}", d.kind, p.x, p.y, p.z) }).collect::<Vec<_>>().join(" | "));
+            let t = at(Vec3::new(h.at.x, ground(h.at).high, h.at.y));
+            println!("HEATH tree {:?} at {:.1} {:.1} {:.1}; drifts {}", h.tree.map(|t| t.kind), t.x, t.y, t.z, h.drifts.iter().map(|d| { let p = at(d.at); format!("{}: {:.1} {:.1} {:.1}", d.kind, p.x, p.y, p.z) }).collect::<Vec<_>>().join(" | "));
         }
         let coves = turf as f32 / 36.0 * (rule.apart as f32 / 120.0).powi(2);
-        println!("HEATHS {trees} trees and {drifts} drifts on turf for {coves:.1} coves; the slowest cell took {slowest:.1} ms");
-        assert!(trees > 0);
+        println!("HEATHS {heaths}, with {trees} trees and {drifts} drifts on turf for {coves:.1} coves; the slowest cell took {slowest:.1} ms");
+        assert!(heaths > 0);
     }
 
     #[test]
