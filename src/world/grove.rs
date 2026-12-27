@@ -293,6 +293,10 @@ fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways)
         let Some(kind) = models.get(s.rule).filter(|k| !k.is_empty()) else { continue };
         let which = s.own as usize % kind.len();
         let model = &kind[which];
+        // Dry rocks do not stand in a stream: `banks.rs` lays wet ones there.
+        if !model.upright && ways.plan.streams.iter().any(|w| w.runs(least.as_vec2() + s.at.xz(), 0.5)) {
+            continue;
+        }
         let place = place(&ways.rules[s.rule], model, s);
         if lot.how == How::Each {
             grown.ones.push(((s.rule, which), place));

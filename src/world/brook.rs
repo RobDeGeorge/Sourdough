@@ -11,7 +11,7 @@ use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, Speci
 use bevy::shader::ShaderRef;
 use serde::Deserialize;
 
-use super::Spray;
+use super::{Dust, Spray};
 use super::air::Air;
 use super::origin::Origin;
 use super::tiles::{Land, Plan};
@@ -20,15 +20,85 @@ use crate::player::motion::Motion;
 
 /// The water's surface, from the spring on, and the pool it falls into.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(from = "Baked")]
 pub struct Stream {
-    line: Vec<Vec3>,
+    pub(super) line: Vec<Vec3>,
     /// How deep the ground lies under it at each point, from side to side; below zero it stands out.
+    pub(super) deep: Vec<[f32; MANY]>,
+    pub(super) pool: Still,
+    /// From where on it has no banks any more, but runs out over the shore.
+    pub(super) mouth: Option<usize>,
+}
+
+/// As it is written in `tiles.json`.
+#[derive(Deserialize)]
+struct Baked {
+    line: Vec<Vec3>,
     #[serde(default)]
     deep: Vec<[f32; MANY]>,
     pool: Still,
 }
 
+impl From<Baked> for Stream {
+    fn from(b: Baked) -> Self {
+        let mut s = Self { line: b.line, deep: b.deep, pool: b.pool, mouth: None };
+        s.run_out();
+        s
+    }
+}
+
+/// Points before the mouth at which the water begins to come down to the ground, and after it when it is there.
+const LOWER: usize = 36;
+const LOW: usize = 16;
+/// How thick it lies on the open shore, and over how many points at the very end it soaks away.
+const THIN: f32 = 0.07;
+const SOAKS: f32 = 20.0;
+
 impl Stream {
+    /// The recipe lets the water fall evenly to the end of the line. Where the banks end the shore drops
+    /// away under it, and it stood there half a metre high. So from there on it lies on the ground, thin.
+    fn run_out(&mut self) {
+        let open = |d: &[f32; MANY]| d[0] > 0.0 && d[MANY - 1] > 0.0;
+        if self.deep.len() != self.line.len() || !self.deep.last().is_some_and(open) {
+            return;
+        }
+        let mouth = self.deep.iter().rposition(|d| !open(d)).map_or(0, |i| i + 1);
+        self.mouth = Some(mouth);
+        let mut last = f32::MAX;
+        for i in mouth.saturating_sub(LOWER)..self.line.len() {
+            let (at, deep) = (&mut self.line[i], &mut self.deep[i]);
+            let middle = deep[4..MANY - 4].iter().sum::<f32>() / (MANY - 8) as f32;
+            let down = smooth((i + LOWER - mouth.min(i + LOWER)) as f32 / (LOWER + LOW) as f32);
+            // Water does not run uphill.
+            let high = at.y.lerp(at.y - middle + THIN, down).min(at.y).min(last);
+            deep.iter_mut().for_each(|d| *d -= at.y - high);
+            (at.y, last) = (high, high);
+        }
+    }
+
+    /// How much of the water is left at a point, `k` from -1 to 1 across: on the open shore it frays at the sides,
+    /// and at the end it soaks into the sand.
+    fn left(&self, i: usize, k: f32) -> f32 {
+        let Some(mouth) = self.mouth else { return 1.0 };
+        let open = smooth((i as f32 + 12.0 - mouth as f32) / 24.0);
+        let n = i as f32 + if k < 0.0 { 400.0 } else { 0.0 };
+        let rim = 0.84 + 0.09 * (n * 0.31).sin() + 0.07 * (n * 0.83 + 1.7).sin();
+        let sides = smooth((rim - k.abs()) / 0.40);
+        1f32.lerp(sides, open) * smooth((self.line.len() - 1 - i) as f32 / SOAKS)
+    }
+
+    /// Whether running water, or `beside` metres next to it, is here. Not the pool.
+    pub(super) fn runs(&self, p: Vec2, beside: f32) -> bool {
+        self.line.iter().step_by(4).any(|l| l.xz().distance_squared(p) < (HALF + beside) * (HALF + beside))
+    }
+
+    /// Where it runs and nothing can grow: places (x and z) with how far that goes round each. It spreads at its mouth.
+    pub(super) fn bare(&self) -> impl Iterator<Item = Vec3> + '_ {
+        let open = move |i: usize| self.mouth.map_or(0.0, |m| smooth((i as f32 + 12.0 - m as f32) / 24.0));
+        let ends = self.line.len().saturating_sub(SOAKS as usize / 2);
+        self.line.iter().enumerate().take(ends).step_by(3).map(move |(i, p)| p.xz().extend(1.15f32.lerp(1.75, open(i))))
+    }
+
     /// Where the water is and `beside` metres more: places (x and z) with how far that goes round each.
     pub(super) fn wet(&self, beside: f32) -> impl Iterator<Item = Vec3> + '_ {
         // Every fourth point is one metre on.
@@ -38,9 +108,9 @@ impl Stream {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-struct Still {
-    middle: Vec3,
-    edge: Vec<Vec2>,
+pub(super) struct Still {
+    pub(super) middle: Vec3,
+    pub(super) edge: Vec<Vec2>,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -74,11 +144,81 @@ impl Material for BrookMaterial {
 #[derive(Component)]
 struct Foot {
     at: Vec3,
+    /// Away from the cliff.
+    out: Vec3,
     due: f32,
 }
 
 #[derive(Component)]
 struct Brook;
+
+/// What a stream sounds like, in the axes of its parent: where it runs, a metre apart, with how
+/// loud it is there, and from where to where it falls.
+#[derive(Component, Default)]
+pub(super) struct Voice {
+    runs: Vec<(Vec3, f32)>,
+    falls: Vec<(Vec3, Vec3)>,
+}
+
+/// Running water as it is heard from one place, 0..1.
+#[derive(Default, Clone, Copy, Debug)]
+pub(super) struct Murmur {
+    pub fall: f32,
+    pub fall_way: Vec3,
+    pub brook: f32,
+    pub brook_way: Vec3,
+    /// 0 when it all lies one way, 1 when it is all round.
+    pub brook_wide: f32,
+}
+
+impl Voice {
+    fn of(s: &Stream) -> Self {
+        let mut voice = Self::default();
+        let mut from: Option<Vec3> = None;
+        for (i, w) in s.line.windows(2).enumerate() {
+            let steep = drop(w[0], w[1]);
+            if steep > 0.85 {
+                from.get_or_insert(w[0]);
+                continue;
+            }
+            if let Some(lip) = from.take() {
+                voice.falls.push((lip, w[0]));
+            }
+            // On the flat it only talks to itself; in the pool it is still.
+            if i % 4 == 0 && s.pool.out(w[0]) > 1.0 {
+                voice.runs.push((w[0], 0.35 + 0.65 * smooth(steep * 1.7)));
+            }
+        }
+        voice
+    }
+
+    /// `ear` in the same axes. A fall carries far: half as loud at six metres, and a murmur
+    /// a hundred metres off. A stream is heard from beside it.
+    pub(super) fn from(&self, ear: Vec3) -> Murmur {
+        let mut all = Murmur::default();
+        for (lip, foot) in &self.falls {
+            // Most of it comes from below, where the water strikes.
+            let low = Vec3::new(foot.x, ear.y.clamp(foot.y, foot.y.lerp(lip.y, 0.4)), foot.z);
+            let far = low.distance(ear);
+            let high = ((lip.y - foot.y) / 8.0).clamp(0.0, 1.0).sqrt();
+            let loud = high / (1.0 + far / 6.0) * smooth((260.0 - far) / 120.0);
+            if loud > all.fall {
+                (all.fall, all.fall_way) = (loud, (low - ear).normalize_or(Vec3::NEG_Y));
+            }
+        }
+        let (mut sum, mut lean) = (0.0, Vec3::ZERO);
+        for (at, strong) in &self.runs {
+            let off = *at - ear;
+            let loud = strong / (1.0 + (off.length() / 2.5).powi(2));
+            sum += loud;
+            lean += loud * off.normalize_or(Vec3::NEG_Y);
+            all.brook = all.brook.max(loud);
+        }
+        all.brook_way = lean.normalize_or(Vec3::NEG_Y);
+        all.brook_wide = 1.0 - (lean / f32::max(sum, 1e-6)).length().min(1.0);
+        all
+    }
+}
 
 pub struct BrookPlugin;
 
@@ -106,12 +246,12 @@ fn flow(
     let middle = origin.here(IVec2::ZERO);
     for s in &plan.streams {
         let paint = paints.add(BrookMaterial { air: Air::of(&area) });
-        let mut brook = commands.spawn((InArea, Brook, Name::new("Brook"), Transform::from_xyz(middle.x, 0.0, middle.y), Visibility::default()));
+        let mut brook = commands.spawn((InArea, Brook, Name::new("Brook"), Voice::of(s), Transform::from_xyz(middle.x, 0.0, middle.y), Visibility::default()));
         for mesh in [running(s), standing(s)] {
             brook.with_child((Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint.clone()), NotShadowCaster));
         }
         if let Some(at) = foot(s) {
-            brook.insert(Foot { at, due: 0.0 });
+            brook.insert(Foot { at, out: (s.pool.middle - at).with_y(0.0).normalize_or_zero(), due: 0.0 });
         }
     }
 }
@@ -122,7 +262,7 @@ fn drop(a: Vec3, b: Vec3) -> f32 {
 }
 
 /// The end of the last steep piece.
-fn foot(s: &Stream) -> Option<Vec3> {
+pub(super) fn foot(s: &Stream) -> Option<Vec3> {
     s.line.windows(2).rev().find(|w| drop(w[0], w[1]) > 0.85).map(|w| w[1])
 }
 
@@ -140,7 +280,7 @@ impl Still {
 
 /// How far the sheet reaches to either side, and in how many places its depth is
 /// known: `SHEET` in the recipe. The banks cover what is too much of it.
-const REACH: f32 = 2.6;
+pub(super) const REACH: f32 = 2.6;
 const MANY: usize = 14;
 /// Half as wide it goes over an edge.
 const HALF: f32 = 1.27;
@@ -175,12 +315,19 @@ fn running(s: &Stream) -> Mesh {
     let mut flat = Vec3::X;
     let mut hidden = true;
     let mut fallen = 0.0f32;
+    // Metres since it left the pool.
+    let mut since = f32::MAX;
     for i in 0..line.len() {
         let (a, b) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
         let along = (b - a).normalize_or(Vec3::X);
         flat = Vec3::new(along.x, 0.0, along.z).normalize_or(flat);
         let steep = drop(a, b);
         let long = line[i].distance(a);
+        // In the pool there is the pool's own water; what falls goes down into it.
+        let under = s.pool.out(line[i]) < 0.88 && line[i].y < s.pool.middle.y + 0.04;
+        since = if under { 0.0 } else { since + long };
+        // It leaves as clear and pale as the pool is there, and not along a line. A fall is white to its foot.
+        let own_look = if steep.max(drop(a, line[i])) > 0.5 { 1.0 } else { smooth((since - long) / 2.4) };
         // It gathers speed as it falls, and loses it again on the flat.
         let want = 0.55 + 2.0 * steep.sqrt();
         pace = if steep > 0.6 { (pace * pace + 2.0 * 9.8 * (a.y - line[i].y).max(0.0)).sqrt() } else { pace + (want - pace) * (long * 1.5).min(1.0) };
@@ -197,18 +344,18 @@ fn running(s: &Stream) -> Mesh {
         for n in 0..MANY {
             let k = n as f32 / (MANY - 1) as f32 * 2.0 - 1.0;
             let own = 0.25 * (1.0 - k * k);
-            let deep = s.deep.get(i).map_or(own, |d| d[n].lerp(own, lip));
+            let full = s.deep.get(i).map_or(own, |d| d[n].lerp(own, lip));
+            let lies = if full > 0.0 { full * s.left(i, k) } else { full };
+            let deep = if full > 0.0 { lies * own_look } else { lies };
             let off = side * k * REACH.lerp(HALF * narrow, lip);
             // Thicker in the middle where it goes over.
-            let at = line[i] + off + up * 0.10 * smooth(steep) * (1.0 - k * k);
+            let at = line[i] + off + up * 0.10 * smooth(steep) * (1.0 - k * k) - Vec3::Y * (full - lies);
             sheet.at.push(at.into());
             sheet.up.push((up + side * k * 0.5 * smooth(steep)).normalize().into());
-            sheet.known.push([deep * 0.5, torn, 0.0, if falls { (0.1 + fallen * 0.1).min(1.0) } else { 0.0 }]);
+            sheet.known.push([deep * 0.5, torn, 0.45 * (1.0 - own_look), if falls { (0.1 + fallen * 0.1).min(1.0) } else { 0.0 }]);
             sheet.uv.push([k * wide, late]);
             sheet.way.push([flat.x, flat.z]);
         }
-        // In the pool there is the pool's own water; what falls goes down into it.
-        let under = s.pool.out(line[i]) < 0.88 && line[i].y < s.pool.middle.y + 0.04;
         if !hidden && (!under || drop(a, line[i]) > 0.7) {
             let (w, n) = (MANY as u32, i as u32);
             for k in 0..w - 1 {
@@ -260,7 +407,7 @@ fn standing(s: &Stream) -> Mesh {
 }
 
 /// Drops and mist at the foot of a fall, for somebody near enough to see them.
-fn splash(time: Res<Time>, player: Query<&Motion>, mut feet: Query<(&mut Foot, &Transform)>, mut sprays: MessageWriter<Spray>) {
+fn splash(time: Res<Time>, player: Query<&Motion>, mut feet: Query<(&mut Foot, &Transform)>, mut sprays: MessageWriter<Spray>, mut mists: MessageWriter<Dust>) {
     let Ok(player) = player.single() else { return };
     for (mut foot, base) in &mut feet {
         let at = base.translation + foot.at;
@@ -269,7 +416,9 @@ fn splash(time: Res<Time>, player: Query<&Motion>, mut feet: Query<(&mut Foot, &
             continue;
         }
         foot.due = 0.16;
-        sprays.write(Spray { at: at + Vec3::Y * 0.1, push: Vec3::Y * 1.5, drops: 5, wide: 0.9, mist: 0.7 });
+        sprays.write(Spray { at: at + Vec3::Y * 0.1, push: Vec3::Y * 2.1, drops: 10, wide: 1.3, mist: 1.0 });
+        // And a slow white breath that rolls out over the pool: the falling water drives the air before it.
+        mists.write(Dust { at: at + Vec3::Y * 0.25, push: foot.out * 0.9 + Vec3::Y * 0.7, puffs: 2, wide: 1.8 });
     }
 }
 
@@ -283,7 +432,7 @@ mod tests {
         line.extend((1..20).map(|i| Vec3::new(-2.5 + i as f32 * 0.05, 11.05 - i as f32 * 0.53, 0.0)));
         line.extend((0..40).map(|i| Vec3::new(-1.5 + i as f32 * 0.5, 0.98, 0.0)));
         let edge = (0..48).map(|k| Vec2::from_angle(-k as f32 / 48.0 * std::f32::consts::TAU) * 5.0).collect();
-        Stream { line, deep: vec![], pool: Still { middle: Vec3::new(0.0, 0.98, 0.0), edge } }
+        Stream { line, deep: vec![], mouth: None, pool: Still { middle: Vec3::new(0.0, 0.98, 0.0), edge } }
     }
 
     fn numbers(mesh: &Mesh, of: bevy::mesh::MeshVertexAttribute) -> Vec<[f32; 3]> {
@@ -314,6 +463,68 @@ mod tests {
         for f in faces.chunks(3) {
             let m = f.iter().map(|&v| Vec3::from(at[v])).sum::<Vec3>() / 3.0;
             assert!(m.y > 1.1 || s.pool.out(m) > 0.75, "twice water at {m}");
+        }
+    }
+
+    #[test]
+    fn a_fall_is_loud_beside_it_and_a_murmur_far_off() {
+        let voice = Voice::of(&stream());
+        assert_eq!(voice.falls.len(), 1, "one fall, not many pieces: {:?}", voice.falls);
+        let from = |x: f32, z: f32| voice.from(Vec3::new(x, 2.0, z));
+        let (near, off, far, gone) = (from(0.5, 1.0), from(-1.5, 20.0), from(-1.5, 100.0), from(-1.5, 300.0));
+        assert!(near.fall > 0.6 && off.fall < 0.4 * near.fall, "{near:?} {off:?}");
+        assert!((0.02..0.1).contains(&far.fall) && gone.fall == 0.0, "{far:?} {gone:?}");
+        assert!(off.fall_way.dot(Vec3::NEG_Z) > 0.9, "{off:?}");
+    }
+
+    #[test]
+    fn a_stream_is_heard_from_beside_it() {
+        let voice = Voice::of(&stream());
+        let (beside, off) = (voice.from(Vec3::new(12.0, 2.5, 2.0)), voice.from(Vec3::new(12.0, 2.5, 25.0)));
+        assert!(beside.brook > 0.1 && off.brook < 0.1 * beside.brook, "{beside:?} {off:?}");
+        assert!(beside.brook_way.z < -0.4 && (0.0..1.0).contains(&beside.brook_wide), "{beside:?}");
+    }
+
+    #[test]
+    fn it_leaves_the_pool_without_a_line() {
+        let s = stream();
+        let mesh = running(&s);
+        let known = mesh.attribute(Mesh::ATTRIBUTE_COLOR).unwrap();
+        let bevy::mesh::VertexAttributeValues::Float32x4(known) = known else { panic!("no colours") };
+        let first = s.line.iter().rposition(|p| s.pool.out(*p) < 0.88).unwrap() + 1;
+        let deep = |i: usize| known[i * MANY + MANY / 2][0];
+        assert!(deep(first) < 0.01, "it begins {} deep", deep(first));
+        assert!((first..first + 6).all(|i| deep(i + 1) >= deep(i)) && deep(first + 7) > 0.1, "it does not grow into a stream");
+        // The fall keeps all of its water.
+        let foot = s.line.iter().position(|p| p.distance(foot(&s).unwrap()) < 0.01).unwrap();
+        assert!(deep(foot) > 0.1 && deep(foot - 3) > 0.1, "the fall fades at its foot");
+    }
+
+    /// Between banks first, then out over a shore that falls faster than the line does.
+    #[test]
+    fn at_its_mouth_it_lies_on_the_shore() {
+        let line: Vec<Vec3> = (0..200).map(|i| Vec3::new(i as f32 * 0.25, 0.9 - i as f32 * 0.004, 0.0)).collect();
+        let ground = |i: usize, n: usize| {
+            let side = (n as f32 / 6.5 - 1.0).abs();
+            let shore = 0.55 - i as f32 * 0.0055 + side * 0.05;
+            shore + (1.0 - i as f32 / 110.0).max(0.0) * side * 1.5
+        };
+        let deep = (0..200).map(|i| std::array::from_fn(|n| line[i].y - ground(i, n))).collect();
+        let s = Stream::from(Baked { line: line.clone(), deep, pool: Still { middle: Vec3::new(-30.0, 1.0, 0.0), edge: vec![Vec2::new(-29.0, 0.0); 8] } });
+        let mouth = s.mouth.unwrap();
+        assert!((40..130).contains(&mouth), "the banks end at {mouth}");
+        assert_eq!(s.line[mouth - 40], line[mouth - 40], "further up nothing changes");
+        assert!(s.line.windows(2).all(|w| w[1].y <= w[0].y), "it runs uphill");
+        let mesh = running(&s);
+        for (v, at) in numbers(&mesh, Mesh::ATTRIBUTE_POSITION).iter().enumerate() {
+            let (i, n) = (v / MANY, v % MANY);
+            let over = at[1] - ground(i, n);
+            if i > mouth + LOW {
+                assert!(over < 0.12, "{over} m above the shore at {i}, {n}");
+                if n == 0 || n == MANY - 1 || i == 199 {
+                    assert!(over < 0.001, "it ends with an edge {over} m high at {i}, {n}");
+                }
+            }
         }
     }
 

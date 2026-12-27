@@ -39,6 +39,8 @@ pub struct Variant {
     hides: bool,
     /// Its lines in the shader are for it alone: in the shader of all, all surfaces pay.
     mullein: bool,
+    /// So are those of the stones in fresh water.
+    wet: bool,
     /// So are those of the lighthouse: its lens, its walls, and the lit panes, which look out from inside.
     tower: bool,
     /// Land without tiles, as the cove is: the lines for a large one (places far from the
@@ -49,7 +51,7 @@ pub struct Variant {
 impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
         let kind = paint.surface.kind;
-        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0 }
+        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, wet: kind.x == 4.0 && kind.w == 6.0, tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0 }
     }
 }
 
@@ -131,6 +133,13 @@ impl PaintedLight {
         let [a, b, c, d] = colours.map(|c| Vec3::from(c).extend(1.0));
         (light.surface.sand, light.surface.wet, light.surface.rock, light.surface.path) = (a, b, c, d);
         light
+    }
+
+    /// Stone in fresh water, wet and mossy as its own colours say.
+    pub fn wet_stone(area: &CurrentArea) -> Self {
+        let mut stone = Self::new(area, Kind::Rock);
+        stone.surface.kind.w = WET_STONE;
+        stone
     }
 
     /// Bark in colours of its own, dark, light and moss, with no red in it: `kind.x` 9 in painted.wesl.
@@ -219,6 +228,9 @@ impl MaterialExtension for PaintedLight {
         _: &MeshVertexBufferLayoutRef,
         key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
+        if key.bind_group_data.wet && let Some(fragment) = &mut descriptor.fragment {
+            fragment.shader_defs.push("WET".into());
+        }
         if key.bind_group_data.mullein {
             descriptor.vertex.shader_defs.push("MULLEIN".into());
             if let Some(fragment) = &mut descriptor.fragment {
@@ -230,6 +242,9 @@ impl MaterialExtension for PaintedLight {
             if let Some(fragment) = &mut descriptor.fragment {
                 fragment.shader_defs.push("SMALL".into());
             }
+        } else if let Some(fragment) = &mut descriptor.fragment {
+            // Said the other way too: air.wesl is shared by shaders that say neither.
+            fragment.shader_defs.push("LARGE".into());
         }
         if key.bind_group_data.tower
             && let Some(fragment) = &mut descriptor.fragment
@@ -256,12 +271,15 @@ impl Plugin for PaintedPlugin {
     }
 }
 
+/// `kind.w` of stone whose own colours say how wet and mossy it is: painted.wesl.
+const WET_STONE: f32 = 6.0;
+
 /// What Blender calls `name` as the game paints it; `base` is what the file has for it.
 pub(super) fn dressed(name: &str, mut base: StandardMaterial, area: &CurrentArea) -> Painted {
     base.fog_enabled = false;
     let kind = match name {
         "Land" => Kind::Land,
-        "Rock" => Kind::Rock,
+        "Rock" | "Rock_Wet" => Kind::Rock,
         "Bark" => Kind::Bark,
         "Charred_Log" => Kind::Char,
         "Coals" => Kind::Coals,
@@ -305,6 +323,7 @@ pub(super) fn dressed(name: &str, mut base: StandardMaterial, area: &CurrentArea
     }
     let mut extension = PaintedLight::new(area, kind);
     extension.surface.kind.w = match name {
+        "Rock_Wet" => WET_STONE,
         "Lantern_Glass" => 1.0,
         "Emissive_Fresnel" => 2.0,
         "Glass_LanternRoom" => 3.0,

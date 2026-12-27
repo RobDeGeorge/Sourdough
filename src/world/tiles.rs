@@ -71,7 +71,7 @@ pub struct Plan {
     pub(super) places: Vec<Place>,
     /// Points along the paths, a step and a half apart.
     #[serde(default)]
-    ways: Vec<Vec2>,
+    pub(super) ways: Vec<Vec2>,
 }
 
 impl Plan {

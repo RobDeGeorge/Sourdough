@@ -304,13 +304,17 @@ impl Heaths {
 
     /// Where the grass of a square has to make way; none if that is not known yet.
     pub(super) fn taken(&mut self, sower: &Sower, s: Square) -> Option<Taken> {
+        // Nothing takes root in running water either.
+        let corner = frame(s.least()) - s.least().as_vec2();
+        let near = |w: Vec3| (w.xy() - s.least().as_vec2()).cmpge(Vec2::splat(-3.0)).all() && (w.xy() - s.least().as_vec2()).cmple(Vec2::splat(s.wide as f32 + 3.0)).all();
+        let water: Vec<(Vec2, f32)> = sower.plan.streams.iter().flat_map(|w| w.bare()).filter(|w| near(*w)).map(|w| (w.xy() + corner, w.z)).collect();
         if self.drifts.is_empty() {
-            return Some(Taken::default());
+            return Some(Taken::by(water.into_iter()));
         }
         let (rule, shapes) = (self.rule.clone(), std::mem::take(&mut self.bushes));
         let all = bushes(&rule, &shapes, s.least(), s.wide, |cell| self.look(sower, cell));
         self.bushes = shapes;
-        Some(Taken::by(all?.into_iter()))
+        Some(Taken::by(all?.into_iter().chain(water)))
     }
 }
 

@@ -830,6 +830,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 // All stone. How well moss holds here, best on level tops; judged by the
                 // soft normal, or it would end along the triangles.
                 held = 0.80 * smoothstep(0.60, 1.0, mix(up.y, pbr.N.y, 0.9)) * smoothstep(1.2, 2.4, p.y - surface.kind.z) * smoothstep(0.1, 0.5, in.color.r);
+                @if(WET) { held = 0.0; }
                 amounts = vec4<f32>(0.0, 0.0, 1.0, 1.0);
             }
             var joins = Joins(false, vec4<f32>(held, 0.0, 0.0, 0.0));
@@ -840,8 +841,26 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.material.perceptual_roughness = g.rough;
             pbr.material.reflectance = vec3<f32>(0.15);
             wet_shine = g.wet * 0.75;
+            var relief = g.relief;
+            @if(WET) {
+                // Stones in fresh water (src/world/banks.rs): red how wet, green how much moss, blue light and dark.
+                let near = 1.0 - smoothstep(4.0, 14.0, distance(p, view.world_position.xyz));
+                let tufts = noise2(p.xz * 58.0 + p.y * 41.0) * 0.6 + noise2(p.zx * 131.0 - p.y * 97.0) * 0.4;
+                let hue = 0.5 + 0.5 * noise2(p.xz * 3.1 + p.y * 2.3);
+                // Moss ends in tufts, not along a line, and drinks what runs over it.
+                let moss = smoothstep(0.35, 0.62, in.color.g + tufts * 0.16 * near);
+                // The dark band stands a hand above the water, its edge as ragged as the splashes that make it.
+                let damp = smoothstep(0.02, 0.50, in.color.r + 0.10 * noise2(p.xz * 9.0 + p.y * 7.0) * step(0.01, in.color.r)) * (1.0 - moss);
+                let stone = pbr.material.base_color.rgb * mix(0.62, 0.98, in.color.b) * mix(1.0, 0.36, damp);
+                let green = mix(vec3<f32>(0.026, 0.037, 0.011), vec3<f32>(0.076, 0.086, 0.026), hue) * (1.0 + 0.6 * tufts * near) * mix(1.0, 0.62, in.color.r);
+                pbr.material.base_color = vec4<f32>(mix(stone, green, moss), 1.0);
+                pbr.material.perceptual_roughness = mix(mix(g.rough, 0.42, damp), 0.95, moss);
+                // Under the water it has no edge for light to run along.
+                wet_shine = damp * 0.6 * (1.0 - smoothstep(0.90, 0.99, in.color.r));
+                relief = mix(relief, tufts * 0.0035 * near, moss);
+            }
             // Stone keeps its cut faces; everything else is soft.
-            pbr.N = bumped(normalize(mix(pbr.N, up, g.rocky * 0.22) + g.lean), p, g.relief);
+            pbr.N = bumped(normalize(mix(pbr.N, up, g.rocky * 0.22) + g.lean), p, relief);
             open = vec3<f32>(in.color.a);
         } else if surface.kind.x == 2.0 {
             // Leaves carry their shading in the colour, and alpha is for the wind.
