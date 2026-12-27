@@ -15,6 +15,7 @@ use bevy::shader::ShaderRef;
 use bevy::world_serialization::WorldInstanceReady;
 
 use super::air::Air;
+use super::slates;
 use crate::area::CurrentArea;
 
 pub type Painted = ExtendedMaterial<StandardMaterial, PaintedLight>;
@@ -204,6 +205,9 @@ fn paint_scene(
     mut commands: Commands,
     children: Query<&Children>,
     parts: Query<(&MeshMaterial3d<StandardMaterial>, Option<&GltfMaterialName>)>,
+    shapes: Query<(&Mesh3d, &ChildOf)>,
+    names: Query<&Name>,
+    mut meshes: ResMut<Assets<Mesh>>,
     standard: Res<Assets<StandardMaterial>>,
     mut painted: ResMut<Assets<Painted>>,
     area: Res<CurrentArea>,
@@ -263,7 +267,13 @@ fn paint_scene(
                 base.perceptual_roughness = 0.88;
             }
             let mut extension = PaintedLight::new(&area, kind);
-            extension.surface.kind.w = name.is_some_and(|n| matches!(n.0.as_str(), "Lantern_Glass" | "Emissive_Fresnel")) as u32 as f32;
+            extension.surface.kind.w = match name.map(|n| n.0.as_str()) {
+                Some("Lantern_Glass") => 1.0,
+                Some("Emissive_Fresnel") => 2.0,
+                Some("Glass_LanternRoom") => 3.0,
+                Some("Indoor_Limewash") => 4.0,
+                _ => 0.0,
+            };
             let paint = painted.add(Painted { base, extension });
             if kind == Kind::Land {
                 land = Some(paint.clone());
@@ -277,6 +287,11 @@ fn paint_scene(
         if name.is_some_and(|n| n.0 == "Leaf_Far" || n.0.starts_with("Glass_House")) {
             // Further off than any shadow is drawn; or glass, which has none.
             commands.entity(part).insert(NotShadowCaster);
+        }
+        if let Ok((mesh, object)) = shapes.get(part)
+            && names.get(object.parent()).is_ok_and(|n| n.starts_with("Slates_"))
+        {
+            slates::lay(&mut commands, &mut meshes, part, &mesh.0, &handle);
         }
     }
     if let Some(land) = land {

@@ -5,12 +5,15 @@ use bevy::camera::primitives::Aabb;
 use bevy::prelude::*;
 
 use super::day::Now;
-use crate::area::{CurrentArea, HouseDef};
+use super::doors::Ajar;
+use crate::area::{CurrentArea, HouseDef, TowerDef};
 use crate::player::PlayerCamera;
 use crate::state::AppState;
 
 /// Matches `rooms` in assets/shaders/air.wesl.
 pub const MAX_ROOMS: usize = 6;
+/// The tower is one room, and this is its number.
+pub const TOWER: usize = MAX_ROOMS - 1;
 /// What a lamp of a hundred watts gives a room by way of its walls.
 const BOUNCE: f32 = 0.17;
 /// How much of the sky's light comes back off the walls of a room.
@@ -19,6 +22,34 @@ const FROM_WINDOWS: f32 = 0.10;
 /// Stands inside one room. From far off the walls hide it, so it is not drawn.
 #[derive(Component)]
 pub struct Furnishing;
+
+/// What is inside the lighthouse. Its walls hide it, but not from everywhere.
+#[derive(Component, Clone, Copy, PartialEq, Debug)]
+pub enum Within {
+    /// The front room: seen through its window and its door.
+    Oil,
+    /// The round wall behind it, and its floor: seen through the front room.
+    Well,
+    /// What stands and hangs in there: seen once the door is open.
+    Stair,
+    /// The great lens: seen from anywhere but close below.
+    Lens,
+}
+
+const WITHIN: [(&str, Within); 9] = [
+    ("Station_Oil_", Within::Oil),
+    ("Tower_Oil_", Within::Oil),
+    ("Station_Well", Within::Well),
+    ("Station_Stair", Within::Stair),
+    ("Station_Lamp_Weight", Within::Stair),
+    ("Station_Tower_Brackets", Within::Stair),
+    ("Tower_Low_", Within::Stair),
+    ("Tower_High_", Within::Stair),
+    ("Station_Lens", Within::Lens),
+];
+
+/// Further off than this the window and the door show nothing worth drawing.
+const TOWER_WITHIN: f32 = 16.0;
 
 /// How near the middle of the house it is drawn from. Its far corner is 8 m
 /// off, and at 16 m a window shows no more than its light.
@@ -46,6 +77,10 @@ fn find_furniture(
     }
     let mut found = 0;
     for (thing, object, bounds, at) in &things {
+        if let Some((_, within)) = names.get(object.parent()).ok().and_then(|n| WITHIN.iter().find(|(t, _)| n.starts_with(t))) {
+            commands.entity(thing).insert(*within);
+            continue;
+        }
         // A cup may be carried out of the door.
         if names.get(object.parent()).is_ok_and(|n| super::merge::moves(&area, n.as_str())) {
             continue;
@@ -66,11 +101,18 @@ fn find_furniture(
 fn show_furniture(
     area: Res<CurrentArea>,
     eye: Query<&Transform, With<PlayerCamera>>,
-    mut things: Query<&mut Visibility, With<Furnishing>>,
+    mut things: Query<&mut Visibility, (With<Furnishing>, Without<Within>)>,
+    mut tower_things: Query<(&mut Visibility, &Within)>,
+    ajar: Res<Ajar>,
     mut was: Local<Option<bool>>,
     fresh: Query<(), Added<Furnishing>>,
 ) {
     let (Some(house), Ok(eye)) = (&area.def.house, eye.single()) else { return };
+    if let Some(tower) = &house.tower {
+        for (mut seen, within) in &mut tower_things {
+            seen.set_if_neq(if tower.shows(*within, eye.translation, ajar.0) { Visibility::Inherited } else { Visibility::Hidden });
+        }
+    }
     let near = Vec2::from(house.middle).distance(eye.translation.xz()) < SEEN_WITHIN;
     if was.replace(near) == Some(near) && fresh.is_empty() {
         return;
@@ -80,7 +122,57 @@ fn show_furniture(
     }
 }
 
+impl TowerDef {
+    /// Whether an eye there can see it.
+    fn shows(&self, what: Within, eye: Vec3, ajar: bool) -> bool {
+        let (sin, cos) = self.faces.to_radians().sin_cos();
+        let off = Vec2::new(eye.x - self.middle[0], self.middle[1] - eye.z);
+        let far = off.length();
+        // Up in the lantern the hatch is open.
+        let inside = self.holds(eye) || eye.y > self.ceiling - 1.0 && far < 4.5;
+        let in_front = far < TOWER_WITHIN && off.x * cos + off.y * sin > self.front[1] - 0.2;
+        match what {
+            Within::Oil | Within::Well => inside || in_front,
+            Within::Stair => inside || in_front && ajar,
+            // From below, past the edge of the gallery, one sees over it.
+            Within::Lens => inside || self.ceiling - eye.y < 1.35 * (far - 3.35).max(0.0),
+        }
+    }
+
+    /// `in_tower` in air.wesl asks the same.
+    fn holds(&self, p: Vec3) -> bool {
+        if p.y < self.floor - 0.1 || p.y > self.ceiling {
+            return false;
+        }
+        let (sin, cos) = self.faces.to_radians().sin_cos();
+        let off = Vec2::new(p.x - self.middle[0], self.middle[1] - p.z);
+        let (out, aside) = (off.x * cos + off.y * sin, (off.y * cos - off.x * sin).abs());
+        let [from, to, half, top] = self.front;
+        // The windows are cut deep into the wall, and low down its outer side is a wall of the front room.
+        let (r, wall) = (off.length(), 3.70 - 0.0635 * (p.y - 7.10));
+        r < self.radius + 0.05
+            || p.y > 9.1 && r < wall - 0.30
+            || out > 0.0 && out < from && r > wall - 0.06 && aside < half && p.y < top - 0.1 - 0.75 * aside
+            || out > from && out < to && aside < half && p.y < top
+            || out > 0.0 && out <= from && aside < self.way[0] + 0.02 && p.y < self.floor + self.way[1] + 0.02
+    }
+
+    fn for_shader(&self) -> [Vec4; 3] {
+        let (sin, cos) = self.faces.to_radians().sin_cos();
+        [
+            Vec4::new(self.middle[0], self.middle[1], cos, sin),
+            Vec4::new(self.floor - 0.1, self.ceiling, self.radius + 0.05, self.floor + self.way[1] + 0.02),
+            Vec4::from(self.front),
+        ]
+    }
+}
+
 impl HouseDef {
+    /// For the shaders. All nought where there is no tower.
+    pub fn tower_for_shader(&self) -> [Vec4; 3] {
+        self.tower.as_ref().map(|t| t.for_shader()).unwrap_or_default()
+    }
+
     /// Metres east and north of the south-west corner, as the plan has them.
     fn on_plan(&self, p: Vec3) -> Vec2 {
         let (sin, cos) = self.turn.to_radians().sin_cos();
@@ -89,6 +181,9 @@ impl HouseDef {
     }
 
     pub fn room_at(&self, p: Vec3) -> Option<usize> {
+        if self.tower.as_ref().is_some_and(|t| t.holds(p)) {
+            return Some(TOWER);
+        }
         if p.y < self.floor - 0.1 || p.y > self.ceiling + 0.1 {
             return None;
         }
@@ -129,10 +224,14 @@ pub fn room_light(area: &CurrentArea, now: &Now) -> [Vec4; MAX_ROOMS] {
     for light in &mut out[..house.rooms.len().min(MAX_ROOMS)] {
         *light = (outside * FROM_WINDOWS).extend(1.0);
     }
+    if house.tower.is_some() {
+        // Little of the sky gets down there.
+        out[TOWER] = (outside * FROM_WINDOWS * 0.8).extend(1.0);
+    }
     let first = area.layout.beacons.len();
     for (i, lamp) in area.layout.lights.iter().enumerate().filter(|(_, l)| l.fixed) {
         let Some(room) = house.room_at(lamp.pos.into()) else { continue };
-        let [x0, x1, y0, y1] = house.rooms[room];
+        let [x0, x1, y0, y1] = house.rooms.get(room).copied().unwrap_or([0.0, 4.0, 0.0, 6.0]);
         // The same lamp lights a cupboard better than a hall.
         let size = ((x1 - x0) * (y1 - y0) / 16.0).max(0.6).sqrt();
         let lit = now.lamps.get(first + i).copied().unwrap_or(0.0);
@@ -155,11 +254,40 @@ mod tests {
             ceiling: 9.4,
             rooms: vec![[0.1, 7.26, 0.1, 8.9], [7.26, 9.64, 3.92, 5.14]],
             chimney: None,
+            tower: None,
         };
         // The fireplace, and the lantern outside the door: lighting design, section 2.
         assert_eq!(house.room_at(Vec3::new(12.38, 7.22, 32.54)), Some(0));
         assert_eq!(house.room_at(Vec3::new(20.89, 8.22, 32.93)), Some(1));
         assert_eq!(house.room_at(Vec3::new(16.56, 8.75, 29.04)), None);
         assert_eq!(house.room_at(Vec3::new(12.38, 11.0, 32.54)), None);
+    }
+
+    #[test]
+    fn walls_hide_what_is_in_the_tower() {
+        let tower = TowerDef { middle: [0.0, 0.0], floor: 6.55, ceiling: 28.95, radius: 1.95, faces: 0.0, front: [4.02, 6.5, 1.95, 11.0], way: [0.41, 2.1] };
+        let sees = |x: f32, y: f32, z: f32, ajar| [Within::Oil, Within::Well, Within::Stair, Within::Lens].map(|w| tower.shows(w, Vec3::new(x, y, z), ajar));
+        // On the porch, the door shut and open.
+        assert_eq!(sees(8.0, 8.2, 0.0, false), [true, true, false, false]);
+        assert_eq!(sees(8.0, 8.2, 0.0, true), [true, true, true, false]);
+        // Behind the tower, and down at the shore.
+        assert_eq!(sees(-9.0, 8.2, 3.0, true), [false, false, false, false]);
+        assert_eq!(sees(40.0, 3.0, 0.0, true), [false, false, false, true]);
+        // At the foot of the stair, on the gallery, and flying past.
+        assert_eq!(sees(0.0, 8.2, 0.0, false), [true; 4]);
+        assert_eq!(sees(3.0, 30.6, 0.0, false), [true; 4]);
+        assert_eq!(sees(-8.0, 29.5, 0.0, false), [false, false, false, true]);
+    }
+
+    #[test]
+    fn the_tower_is_a_room_all_the_way_up() {
+        let tower = TowerDef { middle: [17.07, 15.88], floor: 6.55, ceiling: 29.0, radius: 1.95, faces: 148.5, front: [4.02, 6.5, 1.95, 11.0], way: [0.41, 2.1] };
+        let from_door = |out: f32, up: f32| {
+            let a = 148.5f32.to_radians();
+            Vec3::new(17.07 + a.cos() * out, up, 15.88 - a.sin() * out)
+        };
+        for (out, up, inside) in [(0.0, 7.0, true), (0.0, 28.0, true), (0.0, 30.0, false), (-1.9, 20.0, true), (3.0, 7.5, true), (3.0, 8.9, false), (3.0, 10.2, true), (3.4, 10.2, false), (3.7, 8.0, true), (3.5, 12.0, false), (5.5, 9.5, true), (7.0, 7.5, false), (-3.0, 7.5, false)] {
+            assert_eq!(tower.holds(from_door(out, up)), inside, "{out} m out, {up} m up");
+        }
     }
 }

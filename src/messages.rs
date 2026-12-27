@@ -117,6 +117,8 @@ pub enum ToUi {
     Engine { power: f32, speed: f32, high: f32, near: f32, way: [f32; 3], aboard: bool, inside: bool },
     /// A `seat` within reach, `seated`, or none.
     Seat { state: Option<&'static str> },
+    /// A door within reach that is `shut` or `open`, or none.
+    Door { state: Option<&'static str> },
     /// The hour, 0 to 24. Sent twice a second.
     Clock { hour: f32, day: i32 },
     Bookmark { pos: [f32; 3], target: [f32; 3] },

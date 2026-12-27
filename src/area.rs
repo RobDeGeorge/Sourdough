@@ -72,6 +72,25 @@ pub struct HouseDef {
     /// Where the smoke of a fire indoors comes out.
     #[serde(default)]
     pub chimney: Option<[f32; 3]>,
+    #[serde(default)]
+    pub tower: Option<TowerDef>,
+}
+
+/// A round tower with a room in front of it, and the way through its wall. All
+/// of it is one room, the last of `MAX_ROOMS`. `blender/lib/tower_inside.py`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct TowerDef {
+    pub middle: [f32; 2],
+    pub floor: f32,
+    pub ceiling: f32,
+    /// Of the well inside.
+    pub radius: f32,
+    /// Degrees from +x towards -z that the door looks.
+    pub faces: f32,
+    /// How far out the room in front begins and ends, half its width, its top.
+    pub front: [f32; 4],
+    /// Half the width of the way through, and its height.
+    pub way: [f32; 2],
 }
 
 #[derive(Debug, Clone, Deserialize)]

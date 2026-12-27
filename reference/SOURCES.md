@@ -82,3 +82,8 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `cockpit/01.jpg` | [Grumman Albatross N44RD Cockpit.jpg](https://commons.wikimedia.org/wiki/File:Grumman_Albatross_N44RD_Cockpit.jpg) | Gotanero | CC BY-SA 4.0 |
 | `cockpit/02.jpg` | [Cockpit 9517.jpg](https://commons.wikimedia.org/wiki/File:Cockpit_9517.jpg) | Chris Light | CC BY-SA 4.0 |
 | `cockpit/03.jpg` | [Catalina pilot and cockpit. (41789343360).jpg](https://commons.wikimedia.org/wiki/File:Catalina_pilot_and_cockpit._(41789343360).jpg) | Phil Guest from Bournemouth, UK | CC BY-SA 2.0 |
+| `bottle/01.jpg` | [2007-11-14BlaueGlasflasche01.jpg](https://commons.wikimedia.org/wiki/File:2007-11-14BlaueGlasflasche01.jpg) | Wildfeuer | CC BY-SA 3.0 |
+| `bottle/02.jpg` | [2007-11-14BlaueGlasflasche05Bottom.jpg](https://commons.wikimedia.org/wiki/File:2007-11-14BlaueGlasflasche05Bottom.jpg) | Wildfeuer | CC BY-SA 3.0 |
+| `bottle/03.jpg` | [Blue bottles.jpg](https://commons.wikimedia.org/wiki/File:Blue_bottles.jpg) | holly from asheville, NC | CC BY 2.0 |
+| `bottle/04.jpg` | [Blue glass sputum bottle, England, 1871-1920 Wellcome L00587](https://commons.wikimedia.org/wiki/File:Blue_glass_sputum_bottle,_England,_1871-1920_Wellcome_L0058775.jpg) | unknown | CC BY 4.0 |
+| `bottle/05.jpg` | [Bluebottel.jpg](https://commons.wikimedia.org/wiki/File:Bluebottel.jpg) | Taro Taylor | CC BY 2.0 |
