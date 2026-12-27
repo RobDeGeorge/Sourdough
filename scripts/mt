@@ -80,7 +80,7 @@ t_turn() {
         # Only the build is in the way, of the others too: say already who goes first when it ends.
         if [ "$rank" -lt 2 ] && [ -z "$told" ]; then exec 6>"$LOCK.$rank"; flock -s 6; told=1; fi
         [ "$said" = build ] || { echo "not in line yet: waiting for somebody's browser build or Blender"; said=build; }
-        flock -s "$BUILDING" true 4>&- 6>&- # awake the moment it ends: there may be another right behind it
+        bare flock -s "$BUILDING" true # awake the moment it ends: there may be another right behind it
       fi
     done
     [ -z "$few" ] || { exec {few}>&-; few=""; }
@@ -88,8 +88,8 @@ t_turn() {
     if [ -z "$mine" ] && [ -z "${MT_LAST:-}" ]; then
       mkdir -p "$LOCK.line"; mine=$LOCK.line/$rank-$kind$(date +%s%N)-$need-$$; exec {place}>"$LOCK.line/.$$"; flock "$place"; mv "$LOCK.line/.$$" "$mine" # held before it can be seen
       [ -z "$said" ] || echo "in line since $(date +%H:%M)"; fi
-    for ((r = 0; r < rank; r++)); do flock "$LOCK.$r" true; done
-    exec 7>"$LOCK"; flock 7
+    for ((r = 0; r < rank; r++)); do bare flock "$LOCK.$r" true; done
+    exec 7>"$LOCK"; bare flock 7
     better=""
     for ((r = 0; r < rank; r++)); do flock -n "$LOCK.$r" true || better=1; done
     # The full check of what is live already comes last of all, but no later than in two hours.
@@ -110,6 +110,15 @@ t_turn() {
   [ -z "$mine" ] || { rm -f "$mine"; exec {place}>&-; }
   MT_LAST="" MT_ALONE=1 "$@" 7>&- 3>&-
 }
+# For what `t_turn` waits in: without its place in line and all else it holds. Somebody who ends a waiting job ends only the
+# script; what it waited in lives on, and kept such a place for two hours with nobody behind it.
+bare() (
+  exec 4>&- 6>&-
+  [ -z "$waits" ] || exec {waits}>&-
+  [ -z "$few" ] || exec {few}>&-
+  [ -z "$place" ] || exec {place}>&-
+  exec "$@"
+)
 # Whose turn is first, as a word to compare: full checks (0) before the others, each by when it came. But pictures of a few
 # minutes once stood over an hour behind check after check: after half an hour a job counts as a check that came just then:
 # in rank 1 every job, also a speed measuring, in rank 2 the short ones. Rank 2 still waits for all of rank 1.
@@ -158,9 +167,27 @@ build_to_come() {
   has=$(ps -eo rss,args | awk '/[r]ustc / && !/wasm32/ {n += $1} END {print int(n / 1024)}')
   echo $((has < most ? most - has : 0))
 }
-# A world takes 2 GB, within its first minute; afterwards it has what it needs. Trials are called mindtide-few and the like;
+# A world takes 2 GB, within its first minute; afterwards it has what it needs. The large land takes 3.7. Trials are called mindtide-few and the like;
 # what cargo calls so in deps/ are the unit tests.
-worlds_to_come() { ps -eo etimes,rss,args | awk '$3 ~ /(^|\/)mindtide[^\/.]*$/ && $3 !~ /\/deps\// && $1 < 60 && $2 < 2000000 {n += 2000 - $2 / 1024} END {print int(n)}'; }
+# A browser with the game in it takes 3.4, within 20 seconds: on 27 December at 4:43 one had just begun and a world on the
+# large land was counted as a small one, a third set out, and 1.4 GB was left.
+world_takes() { case "${1:-}" in island*) echo 4000 ;; *) echo 2000 ;; esac; } # area
+worlds_to_come() {
+  local n=0 kind pid has takes area
+  while read -r kind pid has; do
+    takes=3500
+    if [ "$kind" = world ]; then
+      area=$(tr '\0' '\n' 2>/dev/null <"/proc/$pid/environ" | sed -n 's/^MINDTIDE_AREA=//p') || area=""
+      takes=$(world_takes "$area")
+    else # what is its own, of it and all it has started: what they share would count many times
+      has=$(ps -eo pgid=,pid=,args= | awk -v g="$(ps -o pgid= -p "$pid")" '$1 == g + 0 && $3 ~ /chrom/ {print "/proc/" $2 "/status"}' | xargs -r cat 2>/dev/null | awk '/^RssAnon/ {n += $2} END {print int(n / 1024)}') || true
+      [[ "$has" =~ ^[0-9]+$ ]] || has=0
+    fi
+    [ "$has" -ge "$takes" ] || n=$((n + takes - has))
+  done < <(ps -eo pid,etimes,rss,args | awk '$2 < 60 && $4 ~ /(^|\/)mindtide[^\/.]*$/ && $4 !~ /\/deps\// {print "world", $1, int($3 / 1024)}
+    $2 < 60 && $4 ~ /chrom/ && / --user-data-dir=[^ ]*\/(mt|mindtide-web)-/ && !/ --type=/ {print "browser", $1, 0}')
+  echo "$n"
+}
 free_mb() { awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo; }
 can_begin() { [ "$1" = 0 ] || { [ $(($(free_mb) - $(build_to_come))) -ge "$1" ] && flock -s -n "$BUILDING" true; }; }
 
@@ -357,13 +384,13 @@ walk_place() {
 # For a world that is no walk: waits for room and a place, which it holds in `place` until it ends. The next one looks at
 # the memory only after this one has begun: from then on `worlds_to_come` counts it.
 is_world() { case "$1" in */deps/*) return 1 ;; esac; case "${1##*/}" in *.*) return 1 ;; mindtide*) [ -f "$1" ] && [ -x "$1" ] ;; *) return 1 ;; esac; }
-world_place() {
-  local said="" starting
+world_place() { # area
+  local said="" starting need; need=$(($(world_takes "${1:-}") + 1500))
   while :; do
     exec {starting}>"$WALKING.start"; flock "$starting"
-    if [ "$(spare_mb)" -ge 3500 ] && walk_place; then ( sleep "${WORLD_SEEN:-3}" ) >/dev/null 2>&1 & break; fi
+    if [ "$(spare_mb)" -ge "$need" ] && walk_place; then ( sleep "${WORLD_SEEN:-3}" ) >/dev/null 2>&1 & break; fi
     exec {starting}>&-
-    [ -n "$said" ] || { echo "a world waits for a place and 3500 MB: $(spare_mb) MB free, when all have what they need" >&2; said=1; }
+    [ -n "$said" ] || { echo "a world waits for a place and $need MB: $(spare_mb) MB free, when all have what they need" >&2; said=1; }
     sleep "${ROOM_WAIT:-5}"
   done
   exec {starting}>&- # the sleeper above holds it a little longer
@@ -403,7 +430,7 @@ t_walk() {
     echo "pictures: $PWD/$SHOTS"
     return $failed
   fi
-  local logs=target/walks pids=() i place starting quietly until said="" own
+  local logs=target/walks pids=() i place starting quietly until said="" own need
   # Two in one folder took each other's logs, and every route seemed to fail.
   exec {own}>target/walks.lock
   flock -n "$own" || { echo "waiting for the walks that already run in this folder"; flock "$own"; }
@@ -411,7 +438,8 @@ t_walk() {
   # Killed halfway, it takes its walks along: left alone they would go on and hold off whoever measures.
   trap 'trap - TERM INT HUP; fell "${pids[@]}"; exit 143' TERM INT HUP
   for route in "$@"; do
-    # Each takes 2 GB. Two at once for one agent, three for all of us together.
+    need=$(($(world_takes "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["area"])' "$route")") + 1500))
+    # Each takes 2 GB, on the large land 4. Two at once for one agent, three for all of us together.
     while [ "$(jobs -rp | wc -l)" -ge "${WALKS:-2}" ]; do sleep 1; done
     # One sets out at a time, whoever's it is, and the next looks at the memory only
     # when this one has taken its own; or all would count on the same free memory.
@@ -425,13 +453,13 @@ t_walk() {
         [ -n "$said" ] || { echo "a walk waits: somebody with a turn needs the memory"; said=1; }
         sleep "${ROOM_WAIT:-5}"; continue
       fi
-      ROOM_TRIES=${ROOM_TRIES:-181} room 3500 || { echo "FAIL  no memory to walk $route"; pids+=(none); continue 2; }
+      ROOM_TRIES=${ROOM_TRIES:-181} room "$need" || { echo "FAIL  no memory to walk $route"; pids+=(none); continue 2; }
       # Looked at again below, with our share in hand: whoever comes after that waits for this one walk, and for no other.
       if measure_waits; then sleep 1; continue; fi
       exec {starting}>"$WALKING.start"; flock "$starting"
       if walk_place; then
         exec {quietly}>"$MEASURING"
-        if ! yields "$until" && flock -s -n "$quietly" && ! measure_waits && [ "$(spare_mb)" -ge 3500 ]; then break; fi
+        if ! yields "$until" && flock -s -n "$quietly" && ! measure_waits && [ "$(spare_mb)" -ge "$need" ]; then break; fi
         exec {quietly}>&- {place}>&-
       fi
       exec {starting}>&-
@@ -680,9 +708,12 @@ t_spare() {
   [ $# -gt 0 ] || { echo "scripts/mt spare [--cap GB] <command ...>"; exit 1; }
   # While somebody measures, the slice is frozen and systemd starts nothing in it: it ends with 1
   # and says so only in the journal. So wait for that, and tell "never began" from "failed".
-  local began rc place="" starting=""
+  local began rc place="" starting="" area=${MINDTIDE_AREA:-}
   # A world of its own takes one of the places for walks, however it is started.
-  if [ -z "${MT_PLACED:-}${MT_ALONE:-}" ]; then for a in "$@"; do is_world "$a" && { world_place; break; }; done; fi
+  if [ -z "${MT_PLACED:-}${MT_ALONE:-}" ]; then for a in "$@"; do
+    case "$a" in MINDTIDE_AREA=*) area=${a#*=} ;; esac # as in: mt spare env MINDTIDE_AREA=... mindtide
+    ! is_world "$a" || { world_place "$area"; break; }
+  done; fi
   began=$(mktemp -u "$TMPDIR/spare-XXXXXX")
   while :; do
     if ! flock -s -n "$MEASURING" true; then echo "somebody is measuring speed: this begins when they are done" >&2; flock -s "$MEASURING" true; fi
