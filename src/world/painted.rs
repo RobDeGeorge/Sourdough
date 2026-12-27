@@ -151,7 +151,7 @@ impl PaintedLight {
     /// Stone in fresh water, wet and mossy as its own colours say.
     pub fn wet_stone(area: &CurrentArea) -> Self {
         let mut stone = Self::new(area, Kind::Rock);
-        stone.surface.kind.w = WET_STONE;
+        stone.surface.kind.w = 6.0;
         stone
     }
 
@@ -290,15 +290,12 @@ impl Plugin for PaintedPlugin {
     }
 }
 
-/// `kind.w` of stone whose own colours say how wet and mossy it is: painted.wesl.
-const WET_STONE: f32 = 6.0;
-
 /// What Blender calls `name` as the game paints it; `base` is what the file has for it.
 pub(super) fn dressed(name: &str, mut base: StandardMaterial, area: &CurrentArea) -> Painted {
     base.fog_enabled = false;
     let kind = match name {
         "Land" => Kind::Land,
-        "Rock" | "Rock_Wet" => Kind::Rock,
+        "Rock" => Kind::Rock,
         "Bark" => Kind::Bark,
         "Charred_Log" => Kind::Char,
         "Coals" => Kind::Coals,
@@ -347,7 +344,6 @@ pub(super) fn dressed(name: &str, mut base: StandardMaterial, area: &CurrentArea
     }
     let mut extension = PaintedLight::new(area, kind);
     extension.surface.kind.w = match name {
-        "Rock_Wet" => WET_STONE,
         "Lantern_Glass" => 1.0,
         "Emissive_Fresnel" => 2.0,
         "Glass_LanternRoom" => 3.0,

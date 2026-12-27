@@ -35,7 +35,7 @@ PLACES = [
     ("paving", Matrix.Translation((6.9, 6.5, 0))),  # the trial spot: new things stand here first
     ("sawhorses", Matrix.Translation((-7.6, -1.2, 0)) @ Matrix.Rotation(math.radians(20), 4, "Z")),
 ]
-GAME = {"Wood": "PBR_DarkTimber", "Tarred": "PBR_DarkTimber", "Board": "PBR_DockPlanks", "Stone": "Rock", "Iron": "Iron_Forged", "Slate": "Roof_SlateShingle"}
+GAME = {"Wood": "PBR_DarkTimber", "Tarred": "PBR_DarkTimber", "Board": "PBR_DockPlanks", "Stone": "Rock", "Iron": "Iron_Forged", "Rock_Wet": "Rock", "Slate": "Roof_SlateShingle"}
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 for name, at in PLACES:
