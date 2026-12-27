@@ -70,15 +70,15 @@ impl Bracken {
         let along = across.cross(up);
         let on = |v: Vec2| across * v.x + along * v.y;
         // Fewer and broader from further off.
-        let (many, broad) = [(16, 1.0), (8, 1.5), (3, 2.6)][self.simple];
+        let (many, broad) = [(30, 1.0), (12, 1.8), (4, 3.4)][self.simple];
         for i in 0..many {
             let k = i * 6;
             let way = Vec2::from_angle(r(k) * TAU);
             let at = Vec2::from_angle(r(k + 1) * TAU) * 0.46 * size * r(k + 2).sqrt();
-            let long = size * (0.13 + 0.13 * r(k + 3));
-            let wide = way.perp() * 0.036 * size * broad * (0.6 + 0.8 * r(k + 4));
+            let long = size * (0.10 + 0.16 * r(k + 3));
+            let wide = way.perp() * 0.013 * size * broad * (0.6 + 0.8 * r(k + 4));
             let lift = up * (0.012 + 0.030 * r(k + 5));
-            let color = Vec3::new(0.026, 0.016, 0.008).lerp(Vec3::new(0.105, 0.056, 0.024), r(k + 4) * r(k + 5));
+            let color = Vec3::new(0.018, 0.012, 0.007).lerp(Vec3::new(0.072, 0.040, 0.019), r(k + 4) * r(k + 5));
             let from = foot + on(at - way * long * 0.5) + lift;
             self.leaf([from - on(wide), from + on(wide), foot + on(at + way * long) + lift * 0.6], up, color, 0.0);
         }
