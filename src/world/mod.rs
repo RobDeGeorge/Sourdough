@@ -22,8 +22,10 @@ mod herbs;
 mod indoors;
 mod lights;
 pub mod loose;
+mod marks;
 mod merge;
 pub mod moons;
+mod mullein;
 mod orders;
 mod painted;
 mod people;
@@ -71,6 +73,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(indoors::IndoorsPlugin);
         app.add_plugins(lights::LightsPlugin);
         app.add_plugins(loose::LoosePlugin);
+        app.add_plugins(marks::MarksPlugin);
         app.add_plugins(merge::MergePlugin);
         app.add_plugins(orders::OrdersPlugin);
         app.add_plugins(painted::PaintedPlugin);

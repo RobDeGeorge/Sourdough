@@ -48,6 +48,13 @@
       display: none; align-items: center; gap: 10px; z-index: 25;
       cursor: pointer;
     }
+    /* What a note says, beside its stake */
+    #mark-words {
+      position: fixed; left: 50%; bottom: 112px; transform: translateX(-50%); max-width: min(460px, calc(100vw - 48px)); z-index: 23;
+      background: rgba(11, 10, 12, 0.80); border-left: 2px solid var(--gold); padding: 8px 14px; color: var(--pearl);
+      font: 14px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow: hidden; pointer-events: none;
+    }
+    body.console-open #mark-words { visibility: hidden; }
     #hands-hint {
       position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); display: none; z-index: 24;
       color: var(--pearl); font-size: 13px; text-shadow: 0 1px 4px #000; pointer-events: none;
@@ -309,6 +316,8 @@
     <div id="place-band"><canvas></canvas></div>
     <span id="place-point"></span><span id="place-numbers"></span>
   </div>
+
+  <div id="mark-words" hidden></div>
 
   <div id="interact-prompt">
     <span class="keycap">E</span>
@@ -640,7 +649,7 @@
       clock: (e) => onClock(e),
       things: (e) => { things = e.names; },
       arriving: (e) => arriveAt(e.area),
-      ready: (e) => { tellEase(); enterArea(e); },
+      ready: (e) => { tellEase(); enterArea(e); notes.arrived(); },
       failed: (e) => showFailure(e.message),
       hud: (e) => { lastHud = e; updateHud(e); },
       facing: (e) => place.face(e.turn),
@@ -824,6 +833,7 @@
       hour: () => hour,
       area: () => areaId,
       places: () => loreData?.places ?? {},
+      send: sendCmd,
       close: () => { notes.hide(); lockPointer(); },
       tell: (text) => { const line = document.createElement('span'); line.textContent = text; showToast(line.outerHTML); },
       goTo: (note) => { sendCmd({ type: 'teleport', pos: note.pos, target: note.target, walk: note.mode === 'Walk' }); closePause(true); },
@@ -1119,6 +1129,7 @@
     function updateHud(d) {
       btnMode.textContent = d.mode;
       place.turnTo(d);
+      notes.pass(modalOpen ? null : d.pos);
       pauseCoords.textContent = `${whereabouts(d)} · ${d.mode}`;
       currentNearbyId = d.nearby_id || null;
       if (d.nearby_id && !modalOpen) {
