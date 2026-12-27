@@ -275,7 +275,7 @@ the world looks wrong: look at `target/shots/`.
 | `src/player/motion.rs` | how a body moves through solid things, with tests |
 | `src/player/swim.rs` | swimming, diving, climbing out with Space, with tests. Crouching is `low` in `motion.rs`; Ctrl is a tap, since Ctrl with W closes the page |
 | `src/player/camera.rs` | the view |
-| `src/ui/` | `web.rs` talks to `web/index.html`; `desktop.rs` is a plain stand-in |
+| `src/ui/` | `web.rs` talks to `web/index.html`; `desktop/` is the same interface inside the desktop game: `Panel` in `mod.rs` says what is open, `keep.rs` what is remembered in `~/.config/mindtide` |
 | `src/autotest.rs` | walks `tests/routes/*.json` (feature `autotest`) |
 
 ## Rules for the code

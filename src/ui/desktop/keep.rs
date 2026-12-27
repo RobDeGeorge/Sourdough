@@ -1,0 +1,155 @@
+//! What is remembered from one visit to the next: settings, and the hour it was.
+//! `~/.config/mindtide/settings.json`. A damaged file means the usual settings, never a stop.
+
+use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use super::unattended;
+use crate::messages::{ToGame, ToUi};
+
+#[derive(Resource, Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Kept {
+    pub sensitivity: f32,
+    pub fov: f32,
+    /// 0 to 100. Nothing sounds yet on the desktop.
+    pub volume: f32,
+    pub dot: bool,
+    pub compass: bool,
+    pub full_screen: bool,
+    pub hour: f32,
+    /// Midnights since the first dusk.
+    pub day: i32,
+    /// How many real minutes a day lasts; 0 stands still.
+    pub minutes: f32,
+}
+
+impl Default for Kept {
+    fn default() -> Self {
+        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, compass: true, full_screen: false, hour: 19.0, day: 0, minutes: 48.0 }
+    }
+}
+
+impl Kept {
+    /// Line by line, so that one bad line costs only itself.
+    fn read(text: &str) -> Self {
+        let mut kept = serde_json::to_value(Self::default()).unwrap_or_default();
+        if let (Some(kept), Ok(serde_json::Value::Object(said))) = (kept.as_object_mut(), serde_json::from_str(text)) {
+            for (name, value) in said {
+                if let Some(old) = kept.get_mut(&name).filter(|old| std::mem::discriminant(*old) == std::mem::discriminant(&value)) {
+                    *old = value;
+                }
+            }
+        }
+        serde_json::from_value::<Self>(kept).unwrap_or_default().within()
+    }
+
+    /// Nothing the game could not live with, whoever wrote the file.
+    fn within(mut self) -> Self {
+        self.sensitivity = self.sensitivity.clamp(0.3, 2.5);
+        self.fov = self.fov.clamp(48.0, 88.0);
+        self.volume = self.volume.clamp(0.0, 100.0);
+        self.hour = self.hour.rem_euclid(24.0);
+        self.day = self.day.clamp(0, 9999);
+        self.minutes = self.minutes.clamp(0.0, 1440.0);
+        self
+    }
+
+    pub fn settings(&self) -> ToGame {
+        ToGame::Settings { sensitivity: Some(self.sensitivity), fov_deg: Some(self.fov) }
+    }
+}
+
+/// The player's own folder, whatever this computer calls it.
+pub fn folder() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
+    base.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config"))).map(|p| p.join("mindtide"))
+}
+
+/// Beside the old one first, so that a stop halfway leaves the old one whole.
+pub fn write(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let fresh = path.with_extension("new");
+    std::fs::write(&fresh, text)?;
+    std::fs::rename(fresh, path)
+}
+
+pub struct KeepPlugin;
+
+impl Plugin for KeepPlugin {
+    fn build(&self, app: &mut App) {
+        // Tests and photos neither see the player's settings nor change them.
+        if unattended() {
+            app.insert_resource(Kept { dot: false, compass: false, ..default() });
+            return;
+        }
+        let kept = folder().and_then(|f| std::fs::read_to_string(f.join("settings.json")).ok()).map(|text| Kept::read(&text)).unwrap_or_default();
+        app.insert_resource(kept).add_systems(Startup, tell).add_systems(Update, hear_clock).add_systems(Last, save);
+    }
+}
+
+fn tell(kept: Res<Kept>, mut game: MessageWriter<ToGame>) {
+    game.write(kept.settings());
+    game.write(ToGame::Clock { hour: Some(kept.hour), minutes: Some(kept.minutes), day: Some(kept.day) });
+}
+
+fn hear_clock(mut events: MessageReader<ToUi>, mut kept: ResMut<Kept>) {
+    for event in events.read() {
+        if let ToUi::Clock { hour, day } = event {
+            kept.bypass_change_detection().hour = *hour;
+            kept.bypass_change_detection().day = *day;
+        }
+    }
+}
+
+/// Every so often, and when the game ends.
+fn save(kept: Res<Kept>, time: Res<Time<Real>>, mut ends: MessageReader<AppExit>, mut last: Local<Option<(Kept, Duration)>>) {
+    let now = time.elapsed();
+    let (old, when) = last.get_or_insert_with(|| (kept.clone(), now));
+    let ending = ends.read().count() > 0;
+    if *old == *kept || !(ending || now - *when > Duration::from_secs(10)) {
+        return;
+    }
+    (*old, *when) = (kept.clone(), now);
+    let Some(path) = folder().map(|f| f.join("settings.json")) else { return };
+    let done = serde_json::to_string_pretty(&*kept).map_err(std::io::Error::from).and_then(|text| write(&path, &text));
+    if let Err(err) = done {
+        warn!("the settings could not be kept: {err}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_kept_comes_back() {
+        let kept = Kept { fov: 72.0, compass: false, day: 5, ..default() };
+        assert_eq!(Kept::read(&serde_json::to_string(&kept).unwrap()), kept);
+    }
+
+    #[test]
+    fn a_damaged_file_costs_only_what_is_damaged() {
+        for broken in ["", "{", "[]", "null", "{\"fov\":"] {
+            assert_eq!(Kept::read(broken), Kept::default());
+        }
+        let kept = Kept::read(r#"{"fov":"wide","sensitivity":2.0,"unheard":1,"dot":null,"hour":-1,"minutes":1e9}"#);
+        assert_eq!(kept, Kept { sensitivity: 2.0, hour: 23.0, minutes: 1440.0, ..default() });
+        // Fits its kind, but not the number the game wants: then all of it is the usual.
+        assert_eq!(Kept::read(r#"{"day":1.5}"#), Kept::default());
+    }
+
+    #[test]
+    fn a_file_is_replaced_whole() {
+        let path = std::env::temp_dir().join(format!("mindtide-keep-{}", std::process::id())).join("settings.json");
+        write(&path, "one").unwrap();
+        write(&path, "two").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "two");
+        assert_eq!(std::fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+}
