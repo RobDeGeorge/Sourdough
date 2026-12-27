@@ -484,6 +484,14 @@ fn stand(plants: &[(Vec3, u32)], middle: Vec3, simple: usize, recipe: &MulleinRe
 /// Under half the bytes for each point: there are millions, and all of them
 /// stay on the graphics card.
 pub fn packed(mesh: Mesh, colors: AttributeQuantization) -> Mesh {
+    let mut mesh = packed_but_uv(mesh, colors);
+    // Grass has none, and says so.
+    let _ = mesh.quantize_float32_attribute(Mesh::ATTRIBUTE_UV_0, AttributeQuantization::Float16);
+    mesh
+}
+
+/// For uv that say more than Float16 holds, which knows nothing above 65504.
+pub(super) fn packed_but_uv(mesh: Mesh, colors: AttributeQuantization) -> Mesh {
     let small = MeshCompressionArgs {
         compress_indices: true,
         quantize_attributes: vec![(Mesh::ATTRIBUTE_COLOR.id, colors)].into(),
@@ -493,10 +501,7 @@ pub fn packed(mesh: Mesh, colors: AttributeQuantization) -> Mesh {
         // buffer to itself, and that is dear every picture (`tables.rs`).
         compress_attributes: MeshAttributeCompressionFlags::COMPRESS_NORMAL,
     };
-    let mut mesh = mesh.compressed_mesh(&small).unwrap_or_else(|(mesh, _)| mesh);
-    // Grass has none, and says so.
-    let _ = mesh.quantize_float32_attribute(Mesh::ATTRIBUTE_UV_0, AttributeQuantization::Float16);
-    mesh
+    mesh.compressed_mesh(&small).unwrap_or_else(|(mesh, _)| mesh)
 }
 
 /// Nothing falls where nothing grew.

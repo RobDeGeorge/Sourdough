@@ -19,7 +19,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::edges::Shaped;
-use super::grass::packed;
+use super::grass::{packed, packed_but_uv};
 use super::lights::SHADOW_ONLY;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
@@ -428,7 +428,7 @@ impl Tree {
 
     /// For whoever stands under it: the same sprays, but each a tuft of single leaves, lobed as a
     /// thorn's are, and no big dull ones beneath.
-    fn tufts(&self, recipe: &HawthornRecipe, shape: &mut Shape, wood: &mut Shape) {
+    fn tufts(&self, recipe: &HawthornRecipe, shape: &mut Shape) {
         let luck = &mut Luck(self.at.len() as u32 * 7919);
         let [dark, mid, sunny] = [recipe.leaf_dark, recipe.leaf_mid, recipe.leaf_sunny].map(Vec3::from);
         for (many, power, deep) in [(recipe.under[0], 0.6, 0.16), (recipe.sprays[0], 1.1, -0.05)] {
@@ -443,7 +443,12 @@ impl Tree {
                 // Its stalk comes from within, where the wood is.
                 let (stalk, tip) = (root - (out + luck.astray() * 0.3) * 0.13, root + shoot * recipe.leaf * 2.4);
                 let thin = shoot.any_orthonormal_vector() * 0.0022;
-                wood.leaf([stalk - thin, tip, stalk + thin], out, Vec3::new(0.02, 0.0, 0.0), self.sway(root) + 0.03);
+                // It draws in with the leaves, or it would be a black bar right before the eye. Dark, or it would glow as they do.
+                let (first, uv) = (shape.positions.len() as u32, Shape::fixed_at(root));
+                for at in [stalk - thin, tip, stalk + thin] {
+                    shape.point(at, out, dark * 0.5, self.sway(root) + 0.03, uv);
+                }
+                shape.indices.extend([first, first + 1, first + 2]);
                 let leaves = (recipe.tuft * luck.from(0.7, 1.3)).round() as usize;
                 for k in 0..leaves {
                     let share = (k as f32 + 0.5) / leaves as f32;
@@ -552,10 +557,14 @@ impl Shape {
 
     /// A thorn's leaf: three deep lobes, the outer two folded up a little. Six corners, four triangles.
     /// Uv says where its foot is, for it draws in there when the eye comes too near: `leaf_foot` in painted.wesl.
-    fn lobed(&mut self, foot: Vec3, go: Vec3, face: Vec3, long: f32, color: Vec3, sway: f32) {
-        let (side, first) = (go.cross(face), self.positions.len() as u32);
+    /// Where a leaf is fixed, for `leaf_foot` in painted.wesl.
+    fn fixed_at(foot: Vec3) -> [f32; 2] {
         let whole = |v: f32| ((v + 8.0) * 256.0).round().clamp(0.0, 4095.0);
-        let uv = [whole(foot.x) * 4096.0 + whole(foot.z), foot.y / 8.0];
+        [whole(foot.x) * 4096.0 + whole(foot.z), foot.y / 8.0]
+    }
+
+    fn lobed(&mut self, foot: Vec3, go: Vec3, face: Vec3, long: f32, color: Vec3, sway: f32) {
+        let (side, first, uv) = (go.cross(face), self.positions.len() as u32, Self::fixed_at(foot));
         for (x, y, up) in [(0.0f32, 0.0, 0.0), (-0.46, 0.66, 0.15), (-0.21, 0.70, 0.03), (0.0, 1.0, -0.06), (0.21, 0.70, 0.03), (0.46, 0.66, 0.15)] {
             let normal = (face - side * x * 0.55).normalize_or(face);
             // Paler towards the stalk, along the veins.
@@ -572,10 +581,12 @@ impl Shape {
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
             .with_inserted_indices(Indices::U32(self.indices));
         // Leaves that have some, above 1.9, would be taken for lantana.
+        // Those that say where a leaf is fixed are numbers of 24 bits.
+        let exact = uvs && self.uvs.iter().any(|uv| uv[0] > 2048.0);
         if uvs {
             mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs);
         }
-        packed(mesh, AttributeQuantization::Unorm8)
+        if exact { packed_but_uv(mesh, AttributeQuantization::Unorm8) } else { packed(mesh, AttributeQuantization::Unorm8) }
     }
 }
 
@@ -647,7 +658,7 @@ fn plant(
         }
         if seen[0] > 0.0 {
             let (mut leaves, mut wood) = (Shape::default(), Shape::default());
-            tree.tufts(recipe, &mut leaves, &mut wood);
+            tree.tufts(recipe, &mut leaves);
             tree.wood_down_to(0, 0.0, recipe, &mut wood);
             close += (leaves.indices.len() + wood.indices.len()) / 3;
             for (mesh, paint) in [(wood.mesh(true, recipe.wind), &bark), (leaves.mesh(true, recipe.wind), &tuft)] {
@@ -714,11 +725,15 @@ mod tests {
                 both.iter().map(|s| s.indices.len() / 3).sum::<usize>()
             });
             let mut close = Shape::default();
-            tree.tufts(&recipe, &mut close, &mut Shape::default());
+            tree.tufts(&recipe, &mut close);
             assert!(close.uvs.iter().all(|uv| uv[0] == uv[0].round() && uv[0] < 16_777_216.0 && uv[1].abs() < 1.0));
             assert!(close.positions.iter().chain(&close.normals).flatten().all(|v| v.is_finite()));
             assert!(close.normals.iter().all(|n| (Vec3::from(*n).length() - 1.0).abs() < 0.01));
             assert!(close.indices.len() / 3 < 100_000, "seed {seed}: {} triangles of leaves close by", close.indices.len() / 3);
+            // As the card gets them: shortened, they were endless once and every leaf was gone.
+            let uvs = close.uvs.clone();
+            let Some(VertexAttributeValues::Float32x2(packed)) = close.mesh(true, 1.0).attribute(Mesh::ATTRIBUTE_UV_0).cloned() else { panic!("the feet of the leaves are not whole numbers any more") };
+            assert_eq!(packed, uvs);
             println!("seed {seed}: {:.1} m, {count:?} triangles", tree.tall);
             assert!(count[0] < 17_000 && count[1] < 6_000 && count[2] < 1_500, "seed {seed}: {count:?}");
         }
@@ -765,8 +780,8 @@ mod tests {
             .map(|seed| {
                 let tree = Tree::grown(seed, &recipe);
                 let mut close = [Shape::default(), Shape::default()];
-                let [leaves, wood] = &mut close;
-                tree.tufts(&recipe, leaves, wood);
+                let [leaves, _] = &mut close;
+                tree.tufts(&recipe, leaves);
                 tree.wood_down_to(0, 0.0, &recipe, &mut close[1]);
                 [close, shapes(&tree, 0, &recipe), shapes(&tree, 1, &recipe), shapes(&tree, 2, &recipe)].map(|both| both.map(|s| (s.positions, s.normals, s.colors, s.indices)))
             })
