@@ -27,6 +27,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let here = ripples(q, t, still);
     lean = vec2<f32>(ripples(q + vec2<f32>(e, 0.0), t, still) - here, ripples(q + vec2<f32>(0.0, e), t, still) - here) / e;
     lean *= mix(0.065, 0.05, still) / (1.0 + dist * 0.03);
+    // Thin water has no room for waves.
+    lean *= mix(1.0, 0.4 + 0.6 * smoothstep(0.03, 0.20, depth), 1.0 - still);
     let flow = in.uv_b;
     let across = vec2<f32>(-flow.y, flow.x);
     let tilt = across * lean.x + flow * lean.y;
@@ -37,7 +39,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let R = reflect(-V, N);
     // A stream lies between its banks: low down it mirrors those, not the sky.
     let bank = vec3<f32>(0.020, 0.030, 0.014) * air.hour.y;
-    let open = max(smoothstep(0.04, 0.26, R.y), still * 0.6);
+    // Where it lies thin, out on the shore, there are none.
+    let thin = (1.0 - smoothstep(0.07, 0.20, depth)) * (1.0 - falling);
+    let open = max(max(smoothstep(0.04, 0.26, R.y), still * 0.6), thin);
     let mirror = mix(bank, sky_at(normalize(vec3<f32>(R.x, abs(R.y) + 0.02, R.z))), open);
     // Brown-green over stones, darker where it is deep.
     let body = mix(mix(vec3<f32>(0.042, 0.046, 0.028), vec3<f32>(0.115, 0.135, 0.095), still), mix(vec3<f32>(0.014, 0.022, 0.015), vec3<f32>(0.018, 0.050, 0.046), still), smoothstep(0.05, mix(0.35, 0.9, still), depth)) * air.hour.y;
