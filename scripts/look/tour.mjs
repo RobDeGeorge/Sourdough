@@ -55,7 +55,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // broken shader has to be noticed: the thing is only missing from the picture, and no test fails.
 const BROKEN = /failed to process|failed to (create|compile|link)|pipeline.*(error|invalid)|validation error|panicked at/i;
 
-async function round(base, pictures) {
+// SEE=1: afterwards also a few places the spots do not show and that shaders have broken before. Not measured, and
+// not beside live: whoever reviews looks at them. They stand in for the browser test when only looks have changed.
+const PLACES = [
+  { name: 'ship-seat', hour: 17, pos: [-6.9, 2.8, 1.65], target: [-9.5, 2.4, 2.5], aboard: true },
+  { name: 'dock-night', hour: 23, pos: [-2, 2.7, -13.5], target: [9, 10.2, 9] },
+  { name: 'under-water', hour: 11.8, pos: [3.5, -0.8, -13.0], target: [1.0, -0.7, -18] },
+];
+
+async function round(base, pictures, see) {
   const profile = mkdtempSync(join(tmpdir(), 'mt-tour-'));
   const port = 9500 + Math.floor(Math.random() * 400);
   const browser = spawn('chromium', ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
@@ -110,6 +118,25 @@ async function round(base, pictures) {
         writeFileSync(join(pictures, `${s.name}.png`), Buffer.from(data, 'base64'));
       }
     }
+    if (see) {
+      // From the seat last, for one has to climb out again.
+      for (const p of [...PLACES].sort((a, b) => !!a.aboard - !!b.aboard)) {
+        await say({ type: 'clock', hour: p.hour, minutes: 0 });
+        await say({ type: 'teleport', pos: p.pos, target: p.target, walk: !!p.aboard });
+        await sleep(p.aboard ? 2500 : 4000); // the surfaces are told the hour by turns
+        if (p.aboard) {
+          const hint = () => run(`document.getElementById('hands-hint').textContent`);
+          for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: 640, y: 360, button: 'left', clickCount: 1 });
+          await sleep(1000);
+          const e = { code: 'KeyE', key: 'e' };
+          await send('Input.dispatchKeyEvent', { type: 'keyDown', ...e }); await sleep(80); await send('Input.dispatchKeyEvent', { type: 'keyUp', ...e });
+          await sleep(4500);
+          if (!String(await hint()).includes('Take off')) throw new Error(`E did not climb into the ship: ${await hint()}`);
+        }
+        const { data } = await send('Page.captureScreenshot', { format: 'png' });
+        writeFileSync(join(see, `${p.name}.png`), Buffer.from(data, 'base64'));
+      }
+    }
     if (broken.size) throw new Error(`${base} could not draw everything:\n${[...broken].join('\n')}`);
     return times;
   } finally {
@@ -121,7 +148,8 @@ async function round(base, pictures) {
 try {
   for (const d of ['live', 'new']) mkdirSync(join(out, d), { recursive: true });
   const was = [await round(live, join(out, 'live'))], is = [await round(fresh, join(out, 'new'))];
-  is.push(await round(fresh)); was.push(await round(live));
+  if (process.env.SEE) mkdirSync(join(out, 'see'), { recursive: true });
+  is.push(await round(fresh, null, process.env.SEE && join(out, 'see'))); was.push(await round(live));
   // How much slower the new build is on average, by each pair of rounds. Whether to go on hangs on how
   // far the pairs lie apart and never on what they say: else it would measure until the answer pleased.
   const all = (times) => mean(spots.map(({ name }) => times[name]));

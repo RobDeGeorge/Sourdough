@@ -600,6 +600,8 @@ serve() { # folder port
 }
 
 # The same ten spots in the live build and this one.
+# Of those files, only what is looked at: shaders, textures, views. Then nothing the browser test asks about has changed.
+only_looks() { ! git diff --name-only main "${1:-HEAD}" -- src assets web tests Cargo.toml Cargo.lock | grep -qvE '^(assets/shaders|assets/textures|tests/views|tests/looks)/'; }
 t_tour() {
   local out=target/tour
   rm -rf "$out"; mkdir -p "$out"
@@ -617,6 +619,11 @@ t_tour() {
   kill "${SERVING[@]}" 2>/dev/null || true
   echo "pictures, live beside this:"
   python3 "$TOOLS/scripts/look/compare.py" "$out/live" "$out/new" "$out/sheet.jpg"
+  if [ -d "$out/see" ]; then
+    # Only for the pictures that are all one colour: beside itself nothing has changed.
+    if ! python3 "$TOOLS/scripts/look/compare.py" "$out/see" "$out/see" "$out/see.jpg" >"$out/see.txt"; then grep FAIL "$out/see.txt"; return 1; fi
+    echo "to look at as well, no browser test was run: $(ls "$out/see" | tr '\n' ' ')"
+  fi
 }
 
 # What was checked, measured once more: the very build that would go live, beside live. Both tables
@@ -744,7 +751,10 @@ t_check-here() {
     if [ "${1:-}" != full ] && parts=$(only_files); then
       kind=files
       echo "only files the game reads have changed since what is live: the short check$([ -z "$parts" ] || echo ", and the walks")"
-      parts+=" web webtest tour"
+      if only_looks; then
+        echo "and only shaders, textures or views: three more pictures instead of the browser test"
+        export SEE=1; parts+=" web tour"
+      else parts+=" web webtest tour"; fi
       [ -f "$QUICK/$key" ] || parts="test $parts"
     else parts="test walk web webtest tour"; fi
     # In brackets, so that each takes its web server down with it.
@@ -763,6 +773,7 @@ t_check-here() {
   [ -z "${MT_MEMBERS:-}" ] || echo "$MT_MEMBERS" >"$to/members"
   echo "$MT_COMMIT" >"$to/commit"; echo "$MT_FROM" >"$to/from"; echo "$kind" >"$to/kind"
   if [ "$kind" != page ]; then cp target/tour/speed.txt target/tour/sheet.jpg "$to/"; cp -a target/tour/new "$to/pictures"; fi
+  if [ -d target/tour/see ]; then cp -a target/tour/see "$to/see"; echo "look at these too before you say ok: $to/see"; fi
   local last="$MT_FROM/target/last-check"
   if [ "$kind" != page ] && [ -d "$last" ]; then
     echo "beside the last check from that folder:"
