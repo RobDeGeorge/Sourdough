@@ -125,6 +125,8 @@ waiting for tests, most of them speed tests of the same slowdown. So:
    by halves, leaves it out, and checks the rest again. A part that passes when repeated is nobody's fault:
    the check goes on from there, and says so at the end. At most one branch in a batch may change a
    Blender scene. `TOO SLOW` is for the lot: `scripts/mt speed` in each folder says which.
+   Read its NOTE lines as well, they fail nothing: pictures that came later than 33 ms (`late.txt`, live beside new), and how
+   long after the start the desktop's tower, house and rock are there. The eye stands still: a hitch in walking is not in them.
    Nobody else ready? One branch alone may go as a batch too, and need not mind who goes live before its turn. Or
    `check`, in the background, about twenty minutes, or about three if
    only `web/` has changed (it sees that for itself):
