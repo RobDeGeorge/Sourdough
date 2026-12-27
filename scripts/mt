@@ -1112,7 +1112,8 @@ t_back() {
   idx=$(mktemp "$TMPDIR/back-XXXXXX"); rm -f "$idx"
   export GIT_INDEX_FILE=$idx
   git read-tree main
-  git rm -r -q --cached --ignore-unmatch -- "${paths[@]}"
+  # -f: this folder may be at anything, and it is only the index of our own that is written.
+  git rm -r -q -f --cached --ignore-unmatch -- "${paths[@]}"
   git ls-tree -r "$to" -- "${paths[@]}" | git update-index --index-info
   tree=$(git write-tree)
   unset GIT_INDEX_FILE; rm -f "$idx"
