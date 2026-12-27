@@ -279,7 +279,7 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/people.rs`, `birds.rs` | people breathing, blinking, looking at you; gulls |
 | `src/world/airspace.rs` | how far every place in the air is from the nearest thing, from all that is drawn; the gulls steer by it |
 | `src/world/hanging.rs` | lanterns that swing in the wind |
-| `src/recipes.rs`, `assets/recipes/` | the numbers behind what grows, in files: change one, reload the page, nothing is compiled. Bracken and mullein so far |
+| `src/recipes.rs`, `assets/recipes/` | the numbers behind what grows, in files: change one, reload the page, nothing is compiled. Bracken, mullein, grass and herbs so far |
 | `src/world/bracken.rs` | fern under the pines: its shape, and where the thickets are. `scripts/look/bracken.py` draws it without the game |
 | `src/world/` | also scene, collision, lights, sky |
 | `src/player/input.rs` | keys and mouse into `PlayerIntent` |

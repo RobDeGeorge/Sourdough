@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::world::bracken::BrackenRecipe;
+use crate::world::grass::GrassRecipe;
+use crate::world::herbs::HerbRecipe;
 use crate::world::mullein::MulleinRecipe;
 
 /// What a file held, before anybody has made sense of it.
@@ -30,22 +32,36 @@ pub trait Recipe: Default + Serialize + DeserializeOwned {
 pub struct Recipes {
     pub bracken: BrackenRecipe,
     pub mullein: MulleinRecipe,
+    pub grass: GrassRecipe,
+    pub herbs: HerbRecipe,
 }
 
 /// On their way. An area waits for them, but not for one that will not come.
 pub struct RecipeHandles {
     bracken: Handle<RecipeFile>,
     mullein: Handle<RecipeFile>,
+    grass: Handle<RecipeFile>,
+    herbs: Handle<RecipeFile>,
 }
 
 impl RecipeHandles {
     pub fn ask(assets: &AssetServer) -> Self {
-        Self { bracken: ask::<BrackenRecipe>(assets), mullein: ask::<MulleinRecipe>(assets) }
+        Self {
+            bracken: ask::<BrackenRecipe>(assets),
+            mullein: ask::<MulleinRecipe>(assets),
+            grass: ask::<GrassRecipe>(assets),
+            herbs: ask::<HerbRecipe>(assets),
+        }
     }
 
     /// `None` while one is still on its way.
     pub fn here(&self, assets: &AssetServer, files: &Assets<RecipeFile>) -> Option<Recipes> {
-        Some(Recipes { bracken: here(&self.bracken, assets, files)?, mullein: here(&self.mullein, assets, files)? })
+        Some(Recipes {
+            bracken: here(&self.bracken, assets, files)?,
+            mullein: here(&self.mullein, assets, files)?,
+            grass: here(&self.grass, assets, files)?,
+            herbs: here(&self.herbs, assets, files)?,
+        })
     }
 }
 
@@ -136,6 +152,6 @@ mod tests {
         fn within<T: Recipe>() -> bool {
             T::default().bounds().iter().all(|(v, least, most)| (*least..=*most).contains(&**v))
         }
-        assert!(within::<BrackenRecipe>() && within::<MulleinRecipe>());
+        assert!(within::<BrackenRecipe>() && within::<MulleinRecipe>() && within::<GrassRecipe>() && within::<HerbRecipe>());
     }
 }

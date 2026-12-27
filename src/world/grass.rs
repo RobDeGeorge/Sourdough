@@ -7,24 +7,89 @@ use bevy::light::{NotShadowCaster, TransmittedShadowReceiver};
 use bevy::mesh::{AttributeQuantization, MeshAttributeCompressionFlags, MeshCompressionArgs, Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 
 use super::edges::Shaped;
-use super::herbs::{Bed, Footing, Herbs, patchy};
+use super::herbs::{Bed, Footing, HerbRecipe, Herbs, patchy};
 use super::mullein::{LEAF, Mullein, MulleinRecipe};
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
 use crate::area::{CurrentArea, InArea};
+use crate::recipes::Recipe;
 
-/// Pinches of turf to a square metre of full grass, and tussocks to one where
-/// they stand thickest.
-const DENSITY: f32 = 17.0;
-const TUSSOCKS: f32 = 13.0;
-/// Of each, to a square metre where they grow thickest.
-const MALLOWS: f32 = 7.0;
-const CHICKWEEDS: f32 = 430.0;
-const STRAWS: f32 = 190.0;
-const TOOTHED: f32 = 5.0;
-const STUBS: f32 = 26.0;
+/// Turf and marram: `assets/recipes/grass.json`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GrassRecipe {
+    /// Pinches of turf to a square metre of full grass, four blades each.
+    turf: f32,
+    /// How high turf is at the least, what the lie of the land adds, and what shaggy spots add.
+    turf_tall: [f32; 3],
+    /// Tussocks of marram to a square metre where they stand thickest.
+    tussocks: f32,
+    /// How high they are at the least, by spots, and at the edge of the turf.
+    tussock_tall: [f32; 3],
+    /// How much of it strays from the edge into the meadow.
+    strays: f32,
+    /// Width of every blade, as a share of the usual.
+    wide: f32,
+    /// How many blades are dead: of turf, of the youngest tussock, and what age adds.
+    dead: [f32; 3],
+    /// How far wind moves it, as a share of the usual.
+    sways: f32,
+    /// Marram, which turf leans towards the longer it is. Turf itself has the
+    /// colour of the ground: `grass` and `grass_dry` in the area's `look`.
+    marram: [f32; 3],
+    dry: [f32; 3],
+    /// Times all of it.
+    tint: [f32; 3],
+}
+
+impl Default for GrassRecipe {
+    fn default() -> Self {
+        Self {
+            turf: 17.0,
+            turf_tall: [0.09, 0.14, 0.24],
+            tussocks: 13.0,
+            tussock_tall: [0.46, 0.34, 0.26],
+            strays: 0.40,
+            wide: 1.0,
+            dead: [0.12, 0.10, 0.45],
+            sways: 1.0,
+            marram: [0.165, 0.165, 0.075],
+            dry: [0.300, 0.235, 0.125],
+            tint: [1.0; 3],
+        }
+    }
+}
+
+impl GrassRecipe {
+    /// In the order of `PaintedLight::tinted`.
+    fn colours(&self) -> [[f32; 3]; 4] {
+        [self.marram, self.dry, self.tint, [1.0; 3]]
+    }
+}
+
+impl Recipe for GrassRecipe {
+    const NAME: &'static str = "grass";
+
+    // There is a great deal of it: twice the usual is as much as a browser should be asked for.
+    fn bounds(&mut self) -> Vec<(&mut f32, f32, f32)> {
+        let mut all = vec![
+            (&mut self.turf, 0.0, 34.0),
+            (&mut self.tussocks, 0.0, 26.0),
+            (&mut self.strays, 0.0, 1.0),
+            (&mut self.wide, 0.3, 3.0),
+            (&mut self.sways, 0.0, 3.0),
+        ];
+        all.extend(self.turf_tall.iter_mut().map(|v| (v, 0.0, 0.5)));
+        all.extend(self.tussock_tall.iter_mut().map(|v| (v, 0.0, 1.0)));
+        all.extend(self.dead.iter_mut().map(|v| (v, 0.0, 1.0)));
+        all.extend(self.marram.iter_mut().chain(&mut self.dry).map(|v| (v, 0.0, 1.0)));
+        all.extend(self.tint.iter_mut().map(|v| (v, 0.0, 3.0)));
+        all
+    }
+}
+
 /// Blades are gathered into patches this wide, so unseen ones are skipped.
 const PATCH: f32 = 12.5;
 
@@ -143,12 +208,12 @@ impl Patch {
 
     /// Marram: a crowd of fine blades fanning out of one tight foot, long and
     /// short, green and dead, as at reference/dune-grass/02.jpg.
-    fn tussock(&mut self, root: Vec3, slope: Vec3, normal: Vec3, seed: u32, size: f32) {
+    fn tussock(&mut self, root: Vec3, slope: Vec3, normal: Vec3, seed: u32, size: f32, recipe: &GrassRecipe) {
         let r = |i: u32| pseudo_rand(seed.wrapping_mul(197).wrapping_add(i));
         let blades = (8.0 + 32.0 * size * (0.7 + 0.6 * r(0))) as u32;
         let foot = 0.030 + 0.085 * size;
         // Some are old and half dead, some are young and green.
-        let age = 0.10 + 0.45 * r(1) * r(2);
+        let age = recipe.dead[1] + recipe.dead[2] * r(1) * r(2);
         let open = 0.75 + 0.6 * r(3);
         for blade in 0..blades {
             let k = 10 + blade * 9;
@@ -163,13 +228,13 @@ impl Patch {
             let from = 0.04 + 0.42 * out * open;
             self.blade(root + spot, normal, Blade {
                 long,
-                wide: (0.0034 + 0.0036 * r(k + 4)) * (0.8 + 0.4 * size),
+                wide: (0.0034 + 0.0036 * r(k + 4)) * (0.8 + 0.4 * size) * recipe.wide,
                 way,
                 from,
                 to: from + 0.25 + 1.15 * r(k + 5) * r(k + 6) + if dead { 0.35 } else { 0.0 },
                 snapped: (r(k + 7) < if dead { 0.30 } else { 0.05 }).then_some(1 + (r(k + 8) * 2.0) as usize),
                 shade: if dead { 0.18 * r(k + 6) } else { 0.22 + 0.78 * r(k + 6) },
-                sways: 0.9 + 0.8 * r(k + 4),
+                sways: (0.9 + 0.8 * r(k + 4)) * recipe.sways,
                 shape: LONG,
             });
         }
@@ -179,13 +244,13 @@ impl Patch {
                 let from = 0.03 + 0.18 * r(k);
                 self.blade(root, normal, Blade {
                     long: size * (0.85 + 0.35 * r(k + 1)),
-                    wide: 0.0062,
+                    wide: 0.0062 * recipe.wide,
                     way: Vec2::from_angle(r(k + 2) * std::f32::consts::TAU),
                     from,
                     to: from + 0.15 + 0.3 * r(k + 3),
                     snapped: None,
                     shade: 0.12 + 0.07 * r(k + 4),
-                    sways: 1.3,
+                    sways: 1.3 * recipe.sways,
                     shape: SEEDING,
                 });
             }
@@ -193,30 +258,30 @@ impl Patch {
     }
 
     /// A pinch of short turf.
-    fn tuft(&mut self, root: Vec3, slope: Vec3, normal: Vec3, seed: u32, tall: f32) {
+    fn tuft(&mut self, root: Vec3, slope: Vec3, normal: Vec3, seed: u32, tall: f32, recipe: &GrassRecipe) {
         let r = |i: u32| pseudo_rand(seed.wrapping_mul(31).wrapping_add(i));
         for blade in 0..4 {
             let b = blade * 8;
             let mut foot = Vec3::new(r(b + 1) - 0.5, 0.0, r(b + 2) - 0.5) * 0.17;
             foot.y = -(foot.x * slope.x + foot.z * slope.z) / slope.y.max(0.3);
             let from = 0.55 * r(b + 4);
-            let dead = r(b + 5) < 0.12;
+            let dead = r(b + 5) < recipe.dead[0];
             self.blade(root + foot, normal, Blade {
                 long: tall * (0.45 + 0.85 * r(b + 3)),
-                wide: 0.0042 + 0.0044 * r(b + 6),
+                wide: (0.0042 + 0.0044 * r(b + 6)) * recipe.wide,
                 way: Vec2::from_angle(r(b) * std::f32::consts::TAU),
                 from,
                 to: from + 0.3 + 1.0 * r(b + 7),
                 snapped: None,
                 shade: if dead { 0.1 } else { 0.22 + 0.78 * r(b + 7) },
-                sways: 1.4,
+                sways: 1.4 * recipe.sways,
                 shape: SHORT,
             });
         }
     }
 
     /// A few blades at the lip of the turf, leaning out over the edge.
-    fn fringe(&mut self, root: Vec3, out: Vec3, seed: u32) {
+    fn fringe(&mut self, root: Vec3, out: Vec3, seed: u32, recipe: &GrassRecipe) {
         let r = |i: u32| pseudo_rand(seed.wrapping_mul(41).wrapping_add(i));
         for blade in 0..2 + (r(0) * 3.0) as u32 {
             let k = 1 + blade * 8;
@@ -225,13 +290,13 @@ impl Patch {
             let from = 0.15 + 0.95 * r(k + 1);
             self.blade(root + along * (r(k + 2) - 0.5) * 0.12 - out * (0.06 * r(k + 3) - 0.012), Vec3::Y, Blade {
                 long: 0.09 + 0.20 * r(k + 4) * r(k + 4),
-                wide: 0.0036 + 0.0040 * r(k + 5),
+                wide: (0.0036 + 0.0040 * r(k + 5)) * recipe.wide,
                 way,
                 from,
                 to: from + 0.7 + 0.9 * r(k + 6),
                 snapped: None,
                 shade: if r(k + 7) < 0.25 { 0.1 } else { 0.22 + 0.78 * r(k + 7) },
-                sways: 0.8,
+                sways: 0.8 * recipe.sways,
                 shape: SHORT,
             });
         }
@@ -260,11 +325,11 @@ fn grow(
     let Some(mesh) = meshes.get(&shaped.whole) else { return };
     let recipe = &area.recipes.mullein;
     let stands = mulleins(mesh, shaped, recipe);
-    let (patches, beds) = grow_on(mesh, shaped);
+    let (patches, beds) = grow_on(mesh, shaped, &area.recipes.grass, &area.recipes.herbs);
     info!("grass: {} points in the short, {} in the long", patches.iter().filter(|p| p.0.2).map(|p| p.1.positions.len()).sum::<usize>(), patches.iter().filter(|p| !p.0.2).map(|p| p.1.positions.len()).sum::<usize>());
     let material = painted.add(Painted {
         base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, ..default() },
-        extension: PaintedLight::new(&area, Kind::Grass),
+        extension: PaintedLight::tinted(&area, Kind::Grass, area.recipes.grass.colours()),
     });
     for ((x, z, short), patch) in patches {
         // Positions are relative to the patch, so its distance means something.
@@ -281,7 +346,7 @@ fn grow(
     }
     let material = painted.add(Painted {
         base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, ..default() },
-        extension: PaintedLight::new(&area, Kind::Herb),
+        extension: PaintedLight::tinted(&area, Kind::Herb, area.recipes.herbs.colours()),
     });
     // Every drawing of a plot changes over at the same step, so they measure
     // from one middle, at the height the plants stand.
@@ -439,7 +504,7 @@ fn smooth_in(cover: f32) -> f32 {
 type Patches<T> = HashMap<(i32, i32, bool), T>;
 type Plots = HashMap<(i32, i32, Sort), Herbs>;
 
-fn grow_on(mesh: &Mesh, shaped: &Shaped) -> (Patches<Patch>, Plots) {
+fn grow_on(mesh: &Mesh, shaped: &Shaped, recipe: &GrassRecipe, herbs: &HerbRecipe) -> (Patches<Patch>, Plots) {
     let mut patches: Patches<Patch> = HashMap::default();
     let mut beds: Plots = HashMap::default();
     let (
@@ -488,7 +553,7 @@ fn grow_on(mesh: &Mesh, shaped: &Shaped) -> (Patches<Patch>, Plots) {
             if pseudo_rand(s) < size * many {
                 let key = ((heart.x / PATCH).floor() as i32, (heart.z / PATCH).floor() as i32, false);
                 let middle = Vec3::new(key.0 as f32 + 0.5, 0.0, key.1 as f32 + 0.5) * PATCH;
-                patches.entry(key).or_default().tussock(heart - middle, up, up, s, 0.25 + 0.55 * pseudo_rand(s + 1));
+                patches.entry(key).or_default().tussock(heart - middle, up, up, s, 0.25 + 0.55 * pseudo_rand(s + 1), recipe);
             }
             continue;
         }
@@ -531,15 +596,15 @@ fn grow_on(mesh: &Mesh, shaped: &Shaped) -> (Patches<Patch>, Plots) {
                     }
                 }
             };
-            sow(MALLOWS * bed.mallow * cover, 1, false, Herbs::mallow);
-            sow(CHICKWEEDS * bed.chickweed * cover, 2, true, Herbs::chickweed);
+            sow(herbs.mallows * bed.mallow * cover, 1, false, Herbs::mallow);
+            sow(herbs.chickweeds * bed.chickweed * cover, 2, true, Herbs::chickweed);
             // Last year's blades: under the tussocks, and between the mallows.
             let fallen = ((1.0 - cover) * 0.5).max(bed.mallow).max(bed.chickweed * 0.25) + 0.03;
-            sow(STRAWS * fallen * smooth_in(cover), 3, true, Herbs::straw);
-            sow(STUBS * fallen * smooth_in(cover), 4, true, Herbs::stub);
+            sow(herbs.straws * fallen * smooth_in(cover), 3, true, Herbs::straw);
+            sow(herbs.stubs * fallen * smooth_in(cover), 4, true, Herbs::stub);
             // Here and there in the other two, hardly ever alone.
             let company = (bed.chickweed * 0.8).max(bed.mallow * 0.4).max(0.015);
-            sow(TOOTHED * company * cover, 5, false, Herbs::toothed);
+            sow(herbs.toothed * company * cover, 5, false, Herbs::toothed);
         }
         let normal = Vec3::from(normals[tri[0]]).lerp(Vec3::Y, 0.4).normalize_or(Vec3::Y);
         // Where turf gives out into sand, marram takes over.
@@ -549,7 +614,7 @@ fn grow_on(mesh: &Mesh, shaped: &Shaped) -> (Patches<Patch>, Plots) {
         let strays = ((patchy(heart.x / 7.0 + 9.0, heart.z / 7.0, 41) - 0.36) * 2.4).clamp(0.0, 1.0);
         // Feet keep it off the path.
         let trodden = (hard[tri[0]] + hard[tri[1]] + hard[tri[2]]) / 3.0;
-        let marram = (edge * 1.1).max(strays * 0.40) * ((company - 0.30) * 2.4).clamp(0.06, 1.3) * bed.room() * (1.0 - trodden * 3.5).max(0.0);
+        let marram = (edge * 1.1).max(strays * recipe.strays) * ((company - 0.30) * 2.4).clamp(0.06, 1.3) * bed.room() * (1.0 - trodden * 3.5).max(0.0);
         let mut grow = |many: f32, salt: u32, short: bool, plant: &mut dyn FnMut(&mut Patch, Vec3, Vec3, u32)| {
             let salt = seed.wrapping_add(salt << 28);
             for k in 0..(size * many + pseudo_rand(salt)) as u32 {
@@ -564,24 +629,107 @@ fn grow_on(mesh: &Mesh, shaped: &Shaped) -> (Patches<Patch>, Plots) {
                 plant(patches.entry(key).or_default(), spot, spot - middle, s);
             }
         };
-        grow(DENSITY * cover * bed.room() * (1.0 - 0.45 * edge), 0, true, &mut |patch, spot, root, s| {
+        grow(recipe.turf * cover * bed.room() * (1.0 - 0.45 * edge), 0, true, &mut |patch, spot, root, s| {
             // Cropped here, shaggy there, never one height for long.
             let drift = ((spot.x * 0.23).sin() + (spot.z * 0.31 + spot.x * 0.1).sin()) * 0.25 + 0.5;
             let shaggy = patchy(spot.x / 0.9, spot.z / 0.9, 43);
-            let tall = 0.09 + 0.14 * drift + 0.24 * shaggy * shaggy;
-            patch.tuft(root, slope, normal, s, tall * (0.6 + 0.4 * bed.room()));
+            let [least, lie, spots] = recipe.turf_tall;
+            let tall = least + lie * drift + spots * shaggy * shaggy;
+            patch.tuft(root, slope, normal, s, tall * (0.6 + 0.4 * bed.room()), recipe);
         });
-        grow(TUSSOCKS * marram, 1, false, &mut |patch, spot, root, s| {
+        grow(recipe.tussocks * marram, 1, false, &mut |patch, spot, root, s| {
             let luck = pseudo_rand(s.wrapping_add(2));
-            let tall = 0.46 + 0.34 * patchy(spot.x / 4.0, spot.z / 4.0 + 5.0, 47) + 0.26 * edge;
-            patch.tussock(root, slope, normal, s, tall * (0.35 + 0.95 * luck * luck.sqrt()));
+            let [least, spots, rim] = recipe.tussock_tall;
+            let tall = least + spots * patchy(spot.x / 4.0, spot.z / 4.0 + 5.0, 47) + rim * edge;
+            patch.tussock(root, slope, normal, s, tall * (0.35 + 0.95 * luck * luck.sqrt()), recipe);
         });
     }
     // Blades that have grown out past the edge of the turf hang over it.
     for (n, (at, out)) in shaped.lips.iter().enumerate() {
         let key = ((at.x / PATCH).floor() as i32, (at.z / PATCH).floor() as i32, true);
         let middle = Vec3::new(key.0 as f32 + 0.5, 0.0, key.1 as f32 + 0.5) * PATCH;
-        patches.entry(key).or_default().fringe(*at - middle, *out, n as u32 * 64 + 7);
+        patches.entry(key).or_default().fringe(*at - middle, *out, n as u32 * 64 + 7, recipe);
     }
     (patches, beds)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A bit of meadow, 30 m each way, that gives out into sand on one side and
+    /// into a path on another, gently rolling.
+    fn meadow() -> (Mesh, Shaped) {
+        const N: usize = 61;
+        let (mut at, mut color, mut joins, mut indices) = (vec![], vec![], vec![], vec![]);
+        for j in 0..N {
+            for i in 0..N {
+                let (x, z) = (i as f32 * 0.5 - 15.0, j as f32 * 0.5 - 15.0);
+                at.push([x, 3.0 + 0.3 * (x * 0.4).sin() * (z * 0.3).cos(), z]);
+                let turf = ((x + 12.0) * 0.25).clamp(0.0, 1.0);
+                let path = ((z - 11.0) * 0.4).clamp(0.0, 1.0);
+                let grass = turf * (1.0 - path);
+                color.push([1.0 - turf, grass, 0.0, 1.0]);
+                joins.push([x + 12.0, 0.0]);
+                if i + 1 < N && j + 1 < N {
+                    let a = (j * N + i) as u32;
+                    indices.extend([a, a + N as u32, a + 1, a + 1, a + N as u32, a + N as u32 + 1]);
+                }
+            }
+        }
+        let faces_from = indices.len() / 3;
+        let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, color)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, joins)
+            .with_inserted_indices(Indices::U32(indices))
+            .with_computed_smooth_normals();
+        let lips = (0..200).map(|n| (Vec3::new(-12.0, 3.0, n as f32 * 0.1 - 10.0), Vec3::NEG_X)).collect();
+        (mesh, Shaped { lips, faces_from, whole: default() })
+    }
+
+    /// Every number of every point that grows on it, in one.
+    fn fingerprint(recipe: &GrassRecipe, herbs: &HerbRecipe) -> u64 {
+        let (mesh, shaped) = meadow();
+        let (patches, plots) = grow_on(&mesh, &shaped, recipe, herbs);
+        let mut all = 0xcbf2_9ce4_8422_2325u64;
+        let mut take = |bits: u32| all = (all ^ bits as u64).wrapping_mul(0x0100_0000_01b3);
+        let mut patches: Vec<_> = patches.into_iter().collect();
+        patches.sort_by_key(|p| p.0);
+        for (_, p) in &patches {
+            p.positions.iter().chain(&p.normals).flatten().chain(p.colors.iter().flatten()).for_each(|v| take(v.to_bits()));
+            p.indices.iter().for_each(|i| take(*i));
+        }
+        let mut plots: Vec<_> = plots.into_iter().map(|((x, z, sort), bed)| ((x, z, match sort { Sort::Broad(n) => n, Sort::Small => 3, Sort::Early => 4 }), bed)).collect();
+        plots.sort_by_key(|p| p.0);
+        plots.iter().for_each(|(_, bed)| bed.numbers().for_each(&mut take));
+        all
+    }
+
+    /// The usual recipes give the grass as it was when recipes came in. Changed how it
+    /// grows, on purpose? Then this is the new number.
+    #[test]
+    fn the_usual_recipe_is_the_usual_grass() {
+        const USUAL: u64 = 0x9fc5_65b1_6cd7_133e;
+        let (mut grass, mut herbs) = (GrassRecipe::default(), HerbRecipe::default());
+        assert_eq!(fingerprint(&grass, &herbs), USUAL, "{:#x}", fingerprint(&grass, &herbs));
+        herbs.straws = 180.0;
+        assert_ne!(fingerprint(&grass, &herbs), USUAL);
+        (grass.turf_tall[0], herbs) = (0.10, default());
+        assert_ne!(fingerprint(&grass, &herbs), USUAL);
+    }
+
+    #[test]
+    fn the_recipes_in_the_files_can_be_grown() {
+        let (mesh, shaped) = meadow();
+        let mut extremes = [(GrassRecipe::default(), HerbRecipe::default()), default()];
+        extremes[0].0.bounds().into_iter().chain(extremes[0].1.bounds()).for_each(|(v, least, _)| *v = least);
+        extremes[1].0.bounds().into_iter().chain(extremes[1].1.bounds()).for_each(|(v, _, most)| *v = most);
+        let files = (crate::recipes::from_file::<GrassRecipe>(), crate::recipes::from_file::<HerbRecipe>());
+        for (grass, herbs) in extremes.iter().chain([&files]) {
+            let (patches, plots) = grow_on(&mesh, &shaped, grass, herbs);
+            assert!(patches.values().all(|p| p.positions.iter().chain(&p.normals).flatten().chain(p.colors.iter().flatten()).all(|v| v.is_finite())));
+            assert!(plots.values().all(|b| b.is_empty() || b.span().is_finite()));
+        }
+    }
 }
