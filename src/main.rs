@@ -84,15 +84,15 @@ fn window() -> Window {
     }
 }
 
-/// `--full` starts it over the whole screen; F11 goes there and back.
+/// Always a window at first. `--full`, or having left it over the whole screen, takes it there
+/// once something has been drawn (`window_size` in `ui/desktop/mod.rs`); F11 goes there and back.
 #[cfg(not(target_arch = "wasm32"))]
 fn window() -> Window {
-    use bevy::window::{MonitorSelection, PresentMode, WindowMode, WindowResolution};
+    use bevy::window::{PresentMode, WindowResolution};
     Window {
         title: "Mindtide".into(),
         name: Some("mindtide".into()),
         resolution: WindowResolution::new(1280, 720),
-        mode: if std::env::args().any(|a| a == "--full") { WindowMode::BorderlessFullscreen(MonitorSelection::Current) } else { WindowMode::Windowed },
         // Waits for the screen, so nothing tears. `AutoVsync` would tear when a frame is late.
         present_mode: if world::rounds::asked() { PresentMode::AutoNoVsync } else { PresentMode::Fifo },
         ..default()
