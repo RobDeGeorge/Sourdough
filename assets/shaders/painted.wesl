@@ -257,7 +257,8 @@ fn chickweed_at(at: vec2<f32>, beside: f32) -> f32 {
     let near = mix(pseudo_rand(x.x ^ z.x ^ 23u), pseudo_rand(x.y ^ z.x ^ 23u), u.x);
     let far = mix(pseudo_rand(x.x ^ z.y ^ 23u), pseudo_rand(x.y ^ z.y ^ 23u), u.x);
     let edge = clamp((beside - 0.02) / 0.18, 0.0, 1.0) * 0.16;
-    return clamp((mix(near, far, u.y) + frayed + edge * 0.6 - 0.71) / 0.13, 0.0, 1.0);
+    let gaps = sin(at.x * 2.1 + 1.7 * sin(at.y * 1.3)) * sin(at.y * 2.3 + 1.5 * sin(at.x * 1.1 + 0.8));
+    return clamp((mix(near, far, u.y) + frayed + edge * 0.6 - 0.68) / 0.24, 0.0, 1.0) * (1.0 - 0.75 * clamp((gaps - 0.05) / 0.5, 0.0, 1.0));
 }
 
 // Small leaves seen from above, one to a cell: 0 between them, up to 1.
@@ -351,7 +352,7 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
     // Turf ends in tufts and runners, not in a line; crisp when you stand on it.
     var fringe = 0.0;
     if here > 0.0 { fringe = noise2(p.xz * 12.0) * 0.09 * here; }
-    if beside > 0.0 { fringe += (noise2(p.xz * 31.0) + noise2(vec2<f32>(p.x * 17.0 + p.z * 9.0, p.z * 70.0 - p.x * 40.0)) * 0.7) * 0.055 * beside; }
+    if beside > 0.0 { fringe += (noise2(p.xz * 31.0) + noise2(vec2<f32>(p.x * 17.0 + p.z * 9.0, p.z * 70.0 - p.x * 40.0)) * 0.7 * smoothstep(0.80, 0.95, facet.y)) * 0.055 * beside; }
     let edge = mid * 0.30 + fine * 0.10 + fringe;
     let soft = mix(0.055, 0.018, beside);
     let path = clamp(1.0 - weights.r - weights.g - weights.b, 0.0, 1.0);
@@ -402,7 +403,17 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
     let near = 1.0 - smoothstep(6.0, 22.0, distance(drawn, view.world_position.xyz));
     var ripples = 0.0;
     if near > 0.0 { ripples = noise2(vec2<f32>(p.x * 1.1 + mid * 1.5, p.z * 3.6 + broad * 4.0)); }
-    let sand = surface.sand.rgb * (1.0 + 0.09 * near * smoothstep(-0.1, 0.3, ripples) + 0.16 * broad + 0.05 * mid);
+    var sand = surface.sand.rgb * (1.0 + 0.09 * near * smoothstep(-0.1, 0.3, ripples) + 0.16 * broad + 0.05 * mid);
+    @if(!SMALL) {
+        // Dry sand above the tide: the wind lays it in ripples a hand apart, darker in the troughs, here more, there less.
+        let ridged = 1.0 - smoothstep(9.0, 26.0, from_eye);
+        if ridged > 0.0 && weights.r > 0.2 {
+            let blown = smoothstep(0.9, 1.8, p.y - surface.kind.z) * smoothstep(-0.35, 0.25, noise2(p.xz * 0.13 + 7.0));
+            let across = p.x * 0.42 + p.z * 0.91 + noise2(p.xz * 0.7) * 0.32 + noise2(p.xz * 2.3) * 0.07;
+            let ridge = sin(across * 44.0);
+            sand *= 1.0 + blown * ridged * (0.085 * ridge - 0.05 + 0.05 * noise2(p.xz * 61.0) * beside);
+        }
+    }
     // Judged against what the path leaves, or turf would show along it on the beach.
     var bare = smoothstep(0.50 - soft, 0.50 + soft, weights.r / max(1.0 - path, 0.05) + edge);
     var worn = smoothstep(0.475 - soft * 1.2, 0.475 + soft * 1.2, path + edge * 0.8);
