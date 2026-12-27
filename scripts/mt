@@ -965,7 +965,7 @@ t_check-here() {
       # Has live had the full check, then so has this: the page is all that differs, and it was looked at just now.
       if [ "$(cat "$from/kind")" = full ]; then kind=full; echo full >"$to/kind"; fi
     fi
-    echo "speeds and pictures are those of ${from##*/}, which is live" | tee "$to/same"
+    echo "same game as live: speeds, pictures and verdict are those of version ${from##*/} ($(cut -c1-7 "$from/commit" 2>/dev/null)), $(cat "$from/kind") check of $(cat "$from/passed")" | tee "$to/same"
   elif [ "$kind" != page ]; then cp target/tour/speed.txt target/tour/sheet.jpg target/tour/late.txt target/tour/frames.json "$to/"; cp -a target/tour/new "$to/pictures"; fi
   if [ -z "$same" ] && [ -f target/desktoptest/sheet.jpg ]; then
     cp target/desktoptest/sheet.jpg "$to/desktop.jpg"; cp target/desktoptest/last.log "$to/desktop.log" 2>/dev/null || true; cp target/desktoptest/arrived.txt "$to/" 2>/dev/null || true; cp -a target/desktoptest/pictures "$to/desktop"
