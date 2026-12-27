@@ -404,6 +404,12 @@ def shape(land):
         land.bluff(bench, 3.4 + land.noise(13, 3, 14) * 0.9, lip=lip * 0.8, ledges=2)
         high = 7.2 + 5.0 * smooth(east(-85), east(-160), X) + land.noise(32, 3, 4) * 1.9 + land.noise(9, 2, 15) * 0.4
         land.bluff(cape, high, lip=lip, ledges=3)
+        # It rose towards the cliff, and from the open spot one saw grass and no sea. So towards the
+        # south-west a wide shallow dip runs out to the edge, lower the farther one looks.
+        (x, y), (u, v) = far_off(OPEN["headland"][0]), (-0.6, 0.8)
+        along, across = (X - x) * u + (Y - y) * v, np.abs((Y - y) * u - (X - x) * v)
+        dip = smooth(0, 12, along) * smooth(1.0, 0.55, across / (9 + 0.55 * np.maximum(along, 0)))
+        land.z = land.z * (1 - dip) + dip * np.minimum(land.z, 10.0 - 0.028 * along + land.noise(11, 2, 91) * 0.25)
         # Flat rock at its foot, full of pools at low tide.
         foot = smooth(-60 - 12 * S, -60 - 50 * S, X + land.noise(16, 2, 66) * 10) * smooth(-60 - 8 * S, -60 + 38 * S, Y + land.noise(16, 2, 67) * 10)
         foot = foot * smooth(-26, -16, d) * (cape < -1.5)
