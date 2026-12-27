@@ -859,11 +859,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // between them costs nothing more.
     var needle = vec2<f32>(0.0);
     @if(VERTEX_UVS_A) {
+        // Before the question what this is: beside another answer they are not defined.
+        let uv_x = dpdx(in.uv);
+        let uv_y = dpdy(in.uv);
         if surface.kind.x == 2.0 && in.uv.x > 18.0 {
             let own = floor((in.uv.x - 18.0) / 4.0);
             let at = vec2<f32>(in.uv.x - 20.0 - own * 4.0, in.uv.y);
-            let along = vec2<f32>(at.x * 0.46, at.y); // both in lengths of the shoot
-            needle = needles(at, own, max(length(dpdx(along)), length(dpdy(along))) * 0.5);
+            let long = vec2<f32>(0.46, 1.0); // so that both ways are in lengths of the shoot
+            needle = needles(at, own, max(length(uv_x * long), length(uv_y * long)) * 0.5);
             @if(MAY_DISCARD) {
                 if needle.x < 0.0 { discard; }
             }
