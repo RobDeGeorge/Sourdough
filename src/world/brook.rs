@@ -29,6 +29,11 @@ pub struct Stream {
 }
 
 impl Stream {
+    /// Whether running water, or `beside` metres next to it, is here. Not the pool.
+    pub(super) fn runs(&self, p: Vec2, beside: f32) -> bool {
+        self.line.iter().step_by(4).any(|l| l.xz().distance_squared(p) < (HALF + beside) * (HALF + beside))
+    }
+
     /// Where the water is and `beside` metres more: places (x and z) with how far that goes round each.
     pub(super) fn wet(&self, beside: f32) -> impl Iterator<Item = Vec3> + '_ {
         // Every fourth point is one metre on.

@@ -242,6 +242,9 @@ impl MaterialExtension for PaintedLight {
             if let Some(fragment) = &mut descriptor.fragment {
                 fragment.shader_defs.push("SMALL".into());
             }
+        } else if let Some(fragment) = &mut descriptor.fragment {
+            // Said the other way too: air.wesl is shared by shaders that say neither.
+            fragment.shader_defs.push("LARGE".into());
         }
         if key.bind_group_data.tower
             && let Some(fragment) = &mut descriptor.fragment

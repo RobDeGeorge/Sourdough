@@ -46,12 +46,13 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let half = normalize(air.moon.xyz + V);
     let faces = max(dot(N, half), 0.0);
     if faces > 0.94 {
-        let fine = 1.0 - smoothstep(9.0, 26.0, dist);
-        let w = vec2<f32>(q.x * 13.0, (q.y - t * (1.0 - still)) * 9.0 + t * 0.8 * still);
-        let small = vec2<f32>(noise2(w) + 0.6 * noise2(w * 2.3 + 11.0), noise2(w + 37.0) + 0.6 * noise2(w * 2.3 + 53.0)) * 0.13 * fine;
+        let fine = 1.0 - smoothstep(6.0, 20.0, dist);
+        let w = vec2<f32>(q.x * 31.0, (q.y - t * (1.0 - still)) * 23.0 + t * 1.6 * still);
+        let small = vec2<f32>(noise2(w) + 0.6 * noise2(w * 2.3 + 11.0), noise2(w + 37.0) + 0.6 * noise2(w * 2.3 + 53.0)) * 0.17 * fine;
         let M = normalize(N - vec3<f32>(small.x, 0.0, small.y));
-        let glint = pow(max(dot(M, half), 0.0), mix(380.0, 700.0, fine));
-        color += air.moon_color.rgb * smoothstep(0.15, 0.75, glint) * 0.6;
+        let glint = pow(max(dot(M, half), 0.0), mix(260.0, 900.0, fine));
+        // No edge to a spark, and further off only a sheen.
+        color += air.moon_color.rgb * glint * mix(0.12, 0.45, fine);
     }
 
     // White water: threads that hang together at the lip and come apart below;
@@ -66,7 +67,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let drops = some(vec2<f32>(q.x * 8.0, way * 6.0)) * 0.55 + some(vec2<f32>(q.x * 21.0 + 3.0, way * 13.0)) * 0.45;
     let grain = mix(mix(threads, strand * 0.45 + drops * 0.55, falling), boil, still);
     // Where it runs over stones that lie shallow: small white water that stays in its place.
-    let stones = some(vec2<f32>(q.x * 1.5 + 2.0, q.y * 0.9)) * 0.65 + some(vec2<f32>(q.x * 4.1, q.y * 2.6)) * 0.35;
+    // Bent and turned, or the squares of the noise show.
+    let bent = q + 0.30 * vec2<f32>(noise2(q * 2.1 + 3.0), noise2(q * 1.9 + 21.0)) + 0.10 * vec2<f32>(noise2(q * 6.3 + 9.0), noise2(q * 5.7 + 33.0));
+    let turned = vec2<f32>(bent.x * 0.80 - bent.y * 0.60, bent.x * 0.60 + bent.y * 0.80);
+    let stones = some(turned * 1.2 + 2.0) * 0.65 + some(turned * 3.3 + 7.0) * 0.35;
     let riffle = smoothstep(0.60, 0.80, stones) * smoothstep(0.42, 0.72, threads) * (1.0 - still) * (1.0 - falling);
     let foam = max(smoothstep(0.42, 0.95, torn * 1.05 + (grain - 0.5) * 1.1 * smoothstep(0.0, 0.15, torn)) * mix(1.0, 0.45 + 0.55 * smoothstep(0.30, 0.60, grain), falling), riffle * 0.75);
     let sky = air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04;

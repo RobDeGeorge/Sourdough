@@ -36,13 +36,27 @@ fn hash2(p: vec2<f32>) -> f32 {
     return fract((q.x + q.y) * q.z);
 }
 
+// The number at a corner of the noise. What is lit by its slope from one pixel to the next must get the very
+// same one from either side, which hash2 does not promise: that drew rows of dashes over stone. On large land
+// it is worked out in whole numbers. The cove keeps its pattern: edges.rs and the bake know it.
+@if(LARGE)
+fn corner(p: vec2<f32>) -> f32 {
+    let i = vec2<u32>(vec2<i32>(p));
+    var h = (i.x * 0x9E3779B1u) ^ (i.y * 0x85EBCA77u);
+    h = (h ^ (h >> 15u)) * 0x2C1B3C6Du;
+    h = (h ^ (h >> 12u)) * 0x297A2D39u;
+    return f32((h ^ (h >> 15u)) >> 8u) / 16777216.0;
+}
+@if(!LARGE)
+fn corner(p: vec2<f32>) -> f32 { return hash2(p); }
+
 // Smooth value noise, -1..1, one feature per unit.
 fn noise2(p: vec2<f32>) -> f32 {
     let i = floor(p);
     let f = p - i;
     let u = f * f * (3.0 - 2.0 * f);
-    let a = mix(hash2(i), hash2(i + vec2<f32>(1.0, 0.0)), u.x);
-    let b = mix(hash2(i + vec2<f32>(0.0, 1.0)), hash2(i + vec2<f32>(1.0, 1.0)), u.x);
+    let a = mix(corner(i), corner(i + vec2<f32>(1.0, 0.0)), u.x);
+    let b = mix(corner(i + vec2<f32>(0.0, 1.0)), corner(i + vec2<f32>(1.0, 1.0)), u.x);
     return mix(a, b, u.y) * 2.0 - 1.0;
 }
 

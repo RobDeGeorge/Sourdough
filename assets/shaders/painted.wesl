@@ -849,7 +849,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 let hue = 0.5 + 0.5 * noise2(p.xz * 3.1 + p.y * 2.3);
                 // Moss ends in tufts, not along a line, and drinks what runs over it.
                 let moss = smoothstep(0.35, 0.62, in.color.g + tufts * 0.16 * near);
-                let damp = in.color.r * (1.0 - moss);
+                // The dark band stands a hand above the water, its edge as ragged as the splashes that make it.
+                let damp = smoothstep(0.02, 0.50, in.color.r + 0.10 * noise2(p.xz * 9.0 + p.y * 7.0) * step(0.01, in.color.r)) * (1.0 - moss);
                 let stone = pbr.material.base_color.rgb * mix(0.62, 0.98, in.color.b) * mix(1.0, 0.36, damp);
                 let green = mix(vec3<f32>(0.026, 0.037, 0.011), vec3<f32>(0.076, 0.086, 0.026), hue) * (1.0 + 0.6 * tufts * near) * mix(1.0, 0.62, in.color.r);
                 pbr.material.base_color = vec4<f32>(mix(stone, green, moss), 1.0);

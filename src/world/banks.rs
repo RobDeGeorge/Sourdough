@@ -330,7 +330,7 @@ fn along(s: &Stream, ways: &[Vec2]) -> Vec<Stone> {
     let (mut all, mut i, mut n) = (vec![], last, 100);
     loop {
         // Four points to a metre. Every third or so has a neighbour close by.
-        i += if luck(n, 5) < 0.35 { 4 + (luck(n, 6) * 4.0) as usize } else { 22 + (luck(n, 6) * 34.0) as usize };
+        i += if luck(n, 5) < 0.35 { 4 + (luck(n, 6) * 4.0) as usize } else { 20 + (luck(n, 6) * 26.0) as usize };
         n += 1;
         // Where it meets the salt water nothing green grows.
         let (Some(at), Some(deep), Some(next)) = (s.line.get(i), s.deep.get(i), s.line.get(i + 60)) else { return all };
