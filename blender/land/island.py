@@ -57,7 +57,7 @@ BAY = (-15, -214)
 # Where one should be able to go on foot: `look_land.py` tries it.
 PLACES = {"cove": (0, -12), "wood": (-70, -72), "meadow": (62, -92), "pool": (20, -132), "falls": (-9, -140), "hill": HILL, "bay": (-15, -204),
           "lagoon": (104, -122), "dunes": (214, -150), "cape": (-138, 5), "tide pools": (-183, -20)}
-OUTLET = [(186, -176), (204, -190), (216, -206), (232, -222)]
+OUTLET = [(166, -164), (184, -177), (200, -186), (213, -204), (230, -218), (254, -238)]
 # The cove's own coast and rocks, as in far_shore.py.
 OWN_COAST = [(-420, 90), (-160, 62), (-70, 38), (-40, 29), (-24, 19), (-13, 8), (-3, 4.2), (6, 4.6), (13, 7), (20, 7), (27, 0),
              (31, -12), (33, -26), (40, -40), (60, -50), (110, -52), (220, -30), (420, 10)]
@@ -73,6 +73,29 @@ def cove(land):
     land.bluff(land.inside(OWN_HEAD, wobble=0.8, size=6), 6.5 + land.noise(15, 3, 3) * 0.35, lip=3.2, ledges=2)
     land.bluff(land.inside(OWN_WEST), 8.5 + land.noise(18, 3, 4) * 0.6, lip=3.6, ledges=3)
     return land.z.copy()
+
+
+def rounded(points, times=2):
+    """A closed outline with its corners cut, again and again."""
+    p = np.array(points, float)
+    for _ in range(times):
+        q = np.roll(p, -1, 0)
+        p = np.stack([p * 0.75 + q * 0.25, p * 0.25 + q * 0.75], 1).reshape(-1, 2)
+    return [tuple(v) for v in p]
+
+
+def inland(land, outline, d, near=7, far=16):
+    """Metres from the shore, as `d`, but without the crease where two shores are
+    equally far: every bit of shore counts, the near ones by far the most."""
+    p = curve(list(outline) + [outline[0]], 10)
+    a, b = p[:-1], p[1:]
+    total = np.zeros_like(d)
+    for (x, y), size in zip((a + b) / 2, np.hypot(*(b - a).T)):
+        total += size / np.maximum(np.hypot(land.x - x, land.y - y), 1.0) ** 5
+    # Just so many metres where the shore is straight.
+    soft = (total * 0.75) ** -0.25
+    t = smooth(near, far, d)
+    return np.where(d > near, d * (1 - t) + soft * t, d)
 
 
 def there(name):
@@ -107,10 +130,15 @@ def run(land):
     """Lay the stream's bed. Again after the rain, which would leave puddles and sills in it."""
     if "stream" in WITHOUT:
         return
-    by, _, bed = land.along(course())
-    bed = bed[..., 0]
-    land.z = np.minimum(land.z, np.where(by < 14, bed + np.interp(by, [0, 1.0, 2.2, 6, 14], [0, 0.1, 0.8, 2.0, 7.5]), np.inf))
-    full = smooth(3.0, 1.6, by)
+    c = course()
+    by, _, rest = land.along(np.column_stack([c, np.linspace(0, 1, len(c))]))
+    bed, gone = rest[..., 0], rest[..., 1]
+    # The valley's sides come and go; at the water itself they keep to the bed.
+    wild = smooth(2.0, 5.0, by)
+    side = np.maximum(by + wild * (land.noise(11, 3, 73) * 4.5 + 0.8), by * 0.35)
+    land.z = np.minimum(land.z, np.where(by < 14, bed + np.interp(side, [0, 1.0, 2.2, 6, 14], [0, 0.1, 0.8, 2.0, 7.5]) + 30 * smooth(9, 14, by), np.inf))
+    # Filled up too where the ground is too low; not in the lagoon.
+    full = smooth(3.0, 1.6, by) * smooth(0.9, 0.84, gone)
     land.z = land.z * (1 - full) + full * (bed + np.interp(by, [0, 1.0, 3], [0, 0.1, 0.9]))
 
 
@@ -127,7 +155,7 @@ def shape(land):
     sandy = np.full_like(X, 1.7)
 
     # The beach: broad in the bay, elsewhere now narrow, now broad.
-    d = land.inside(line(COAST), wobble=2.5, size=16)
+    d = inland(land, line(COAST), land.inside(line(COAST), wobble=2.5, size=16))
     x, y = far_off(BAY)
     calm = np.exp(-(np.hypot(X - x, Y - y) / (48 * wide)) ** 2)
     narrow = (1 + 1.7 * smooth(-0.15, 0.35, land.noise(75 * wide, 2, 12))) * (1 - calm) + 0.75 * calm
@@ -154,7 +182,11 @@ def shape(land):
     east = lambda v: far_off((v, 0))[0]
     lip = 3.4 + 24 * wide * smooth(15, -25 * wide, Y) * smooth(east(-165), east(-125), X)
     if there("cape"):
-        land.bluff(cape, 9 + land.noise(16, 3, 4) * 1.1, lip=lip, ledges=3)
+        # A low bench here and there, then the cliff, higher towards the open sea; uneven on top.
+        bench = cape + 9 * wide * smooth(-0.15, 0.3, land.noise(38, 2, 13))
+        land.bluff(bench, 3.4 + land.noise(13, 3, 14) * 0.9, lip=lip * 0.8, ledges=2)
+        high = 7.2 + 5.0 * smooth(east(-85), east(-160), X) + land.noise(32, 3, 4) * 1.9 + land.noise(9, 2, 15) * 0.4
+        land.bluff(cape, high, lip=lip, ledges=3)
         # Flat rock at its foot, full of pools at low tide.
         foot = smooth(-60 - 12 * S, -60 - 50 * S, X + land.noise(16, 2, 66) * 10) * smooth(-60 - 8 * S, -60 + 38 * S, Y + land.noise(16, 2, 67) * 10)
         foot = foot * smooth(-26, -16, d) * (cape < -1.5)
@@ -165,21 +197,29 @@ def shape(land):
     in_it = np.full_like(X, -1e3)
     if there("lagoon"):
         x, y = far_off(ISLET)
-        in_it = land.inside(line(LAGOON), wobble=4.5, size=13)
+        shore = rounded(line(LAGOON))
+        in_it = inland(land, shore, land.inside(shore, wobble=5.5, size=24) + land.noise(7, 3, 70) * 1.3, 3, 9)
         in_it = np.minimum(in_it, np.hypot(X - x, Y - y) - 7 * wide + land.noise(6, 2, 68) * 2)
         low = smooth(-46, -8, in_it) * 0.72 * (in_it < 0)
         land.z = land.z * (1 - low) + low * np.minimum(land.z, 0.55)
-        bed = np.interp(in_it, [-14, -3, 0, 4, 20], [9, 0.7, 0.05, -0.5, -1.3]) + 60 * (in_it < -14)
+        bed = np.interp(in_it, [-14, -7, -3, 0, 6, 13, 28], [9, 1.3, 0.4, 0.04, -0.28, -0.7, -1.4]) + 60 * (in_it < -14)
         land.z = np.minimum(land.z, bed)
-        out, _, _ = land.along(curve([(*p, 0.0) for p in line(OUTLET)], 10))
-        land.z = np.where(d < 60, np.minimum(land.z, -0.5 + np.clip(out + land.noise(6, 2, 69) * 1.2 - 2.2, 0, None) * 0.75), land.z)
     # Dunes on the bar towards the open sea; on the land side green down to the water, for reeds.
     outer = smooth(60 + 20 * S, 60 + 70 * S, X) * smooth(52, 30, d)
+    landward = smooth(14 * S, -14 * S, X - far_off(ISLET)[0] + (Y - far_off(ISLET)[1]) * 0.5)
+    outer = outer * (1 - landward * smooth(-40, -22, in_it))
     marsh = smooth(-34, -20, in_it) * (1 - outer) * smooth(10, 22, d)
-    sandy = sandy * (1 - marsh) + 0.2 * marsh
+    sandy = sandy * (1 - marsh) + -0.4 * marsh
     dune = outer * smooth(7, 16, d) * smooth(-2, -16, in_it) * there("dunes")
     land.add(dune * (1.2 + 3.4 * np.clip(0.55 + land.noise(20, 3, 51, ridged=True), 0, 1.5)))
     sandy = sandy + dune * (4.2 + 2.2 * land.noise(9, 2, 52))
+    if there("lagoon"):
+        # After the dunes, or they would fill it.
+        # It winds, and opens to the lagoon and to the sea; its banks are low.
+        ways = line(OUTLET)
+        out, _, gone = land.along(curve([(*p, k) for p, k in zip(ways, np.linspace(-1, 1, len(ways)))], 10))
+        out = out + land.noise(15, 2, 69) * 2.4 + land.noise(4, 2, 72) * 0.7
+        land.z = np.where(d < 60, np.minimum(land.z, -0.45 + np.clip(out - 2.0 - 4.5 * gone[..., 0] ** 2, 0, None) ** 1.25 * 0.26), land.z)
 
     if there("stream"):
         x, y = far_off(POOL)
