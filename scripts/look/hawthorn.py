@@ -23,6 +23,8 @@ def crown(rng, tall, wide, n):
     rising from the bole and hanging again at the far end."""
     p = []
     lump = rng.normal(size=(9, 3)) * [wide * 0.36, tall * 0.10, wide * 0.24]
+    many, depth = R["shelves"]
+    tilt, start = rng.normal(0, 0.10, 2) + [-0.10, 0], rng.random()
     while len(p) < n:
         x, z = rng.uniform(-1, 1, 2)
         r = np.hypot(x, z * 1.05)
@@ -30,11 +32,15 @@ def crown(rng, tall, wide, n):
             continue
         # Highest a little to windward of the middle, longest to leeward.
         top = tall * (0.44 + 0.56 * (1 - abs(x + 0.10) ** 2.2) * (1 - 0.55 * z * z)) - tall * 0.13 * max(x, 0)
-        low = tall * (0.27 + 0.13 * (1 - r) - 0.03 * max(x, 0) ** 2)
+        low = tall * (0.22 + 0.12 * (1 - r) - 0.03 * max(x, 0) ** 2)
         k = rng.random() ** 0.72  # most of them near the top, where the light is
         q = np.array([(x + R["swept"]) * wide, low + (top - low) * k, z * wide * 0.80])
         # In shelves and lumps with gaps between.
         near = np.exp(-(((q - [R["swept"] * wide, tall * 0.7, 0] - lump) / [wide * 0.34, tall * 0.13, wide * 0.30]) ** 2).sum(1)).max()
+        # Branches lie in shelves one above another, dark and hollow between.
+        level = (q[1] / tall + tilt @ [q[0] / wide, q[2] / wide]) * many + start + 0.35 * np.sin(q[0] * 1.9 + start * 9) + 0.3 * np.sin(q[2] * 2.3 + start * 5)
+        if rng.random() < depth * (1 - level % 1) ** 1.2 * 1.5 and k < 0.93:
+            continue
         if rng.random() < R["ragged"] + (1 - R["ragged"]) * near:
             p.append(q)
     return np.array(p)
@@ -132,43 +138,60 @@ def drawn(t, simple):
             nor += [unit(n0[k] + n0[m]), unit(n1[k] + n1[m])]
             shade = np.clip(rng.normal(0.45, 0.22), 0, 1)
             c = dark + (light - dark) * shade
+            # Moss on the side away from the sun, on what is stout.
+            green = np.clip((unit(n0[k] + n0[m]) @ [0.45, 0.1, -0.85]) * 1.2, 0, 1) * np.clip((r - 0.03) / 0.05, 0, 1) * 0.75
+            c = c * (1 - green) + np.array(R["moss"]) * green
             col += [c, c]
     woods = len(tris)
-    # Leaves sit where wood ends, and a little way back from there.
-    ends = np.flatnonzero((carry_of(t) <= 5))
-    many, size = R["leaves"][simple], R["leaf"][simple]
+    # Leaves are a skin over the crown: where wood ends and few neighbours stand further out.
+    ends = np.flatnonzero(carry_of(t) <= 6)
     pts = at[ends]
     lo, hi = np.percentile(pts, 3, axis=0), np.percentile(pts, 97, axis=0)
     mid, half = (lo + hi) / 2 - [0, (hi - lo)[1] * 0.25, 0], (hi - lo) / 2 + 0.15
-    full = rng.gamma(2.2, 1.0, len(ends))
-    who = rng.choice(len(ends), many, p=full / full.sum())
-    root = pts[who] + rng.normal(0, 0.085, (many, 3)) * [1.15, 0.75, 1.15]
-    off = (root - mid) / half
-    out = unit(off + [0, 0.25, 0])
-    # A spray lies along the wind, tip a little up.
-    tip = unit(out * 0.55 + [0.55, 0.12, 0] + rng.normal(0, 0.55, (many, 3)))
-    side = unit(np.cross(tip, unit(out + rng.normal(0, 0.55, (many, 3)))))
-    face = np.cross(side, tip); face *= np.sign((face * out).sum(1))[:, None] + 1e-6
-    long = size * rng.uniform(0.65, 1.30, many)[:, None]
-    lit = np.clip(0.30 + 0.34 * off[:, 1] + 0.24 * (np.linalg.norm(off, axis=1) - 0.6) + rng.normal(0, 0.14, many), 0, 1)
+    gap = np.linalg.norm(pts[:, None] - pts[None], axis=2)
+    w = np.exp(-(gap / 0.42) ** 2)
+    lean = pts - (w @ pts) / w.sum(1)[:, None]
+    open_ = np.linalg.norm(lean, axis=1)
+    face_out = unit(lean + unit((pts - mid) / half) * 0.05)
     D, M, S = (np.array(R[k]) for k in ("leaf_dark", "leaf_mid", "leaf_sunny"))
-    tone = D + (M - D) * np.clip(lit * 2, 0, 1)[:, None] + (S - M) * np.clip(lit * 2 - 1, 0, 1)[:, None]
-    # Two triangles of unlike length: a spray, not a diamond.
-    a = root - tip * long * 0.35
-    b = root + side * long * rng.uniform(0.20, 0.42, (many, 1)) + tip * long * rng.uniform(-0.05, 0.35, (many, 1))
-    c = root - side * long * rng.uniform(0.20, 0.42, (many, 1)) + tip * long * rng.uniform(-0.05, 0.35, (many, 1))
-    e = root + tip * long * 0.65 + face * long * 0.10
-    n = unit(out * 0.75 + unit(face) * 0.5)
+
+    def skin(many, power):
+        c = (open_ + 0.02) ** power
+        return rng.choice(len(ends), many, p=c / c.sum())
+
+    def lightness(root, out):
+        off = (root - mid) / half
+        return 0.34 + 0.30 * out[:, 1] + 0.20 * off[:, 1]
+
+    # Beneath it, large and dull, lying along the skin: they close the crown, and are its hollows.
+    many, wide = R["under"][simple], R["under_wide"][simple]
+    who = skin(many, 0.6)
+    out = unit(face_out[who] + rng.normal(0, 0.25, (many, 3)))
+    x = unit(np.cross(out, rng.normal(size=(many, 3)))); y = np.cross(out, x)
+    root = pts[who] - out * (0.05 + 0.28 * wide) + (x * rng.normal(0, 0.10, (many, 1)) + y * rng.normal(0, 0.10, (many, 1)))
+    lit = np.clip(lightness(root, out) * 0.42 + rng.normal(0, 0.06, many), 0, 1)
     for k in range(many):
-        tris += [[a[k], b[k], c[k]], [b[k], e[k], c[k]]]; nor += [n[k], n[k]]; col += [tone[k] * 0.86, tone[k] * 1.10]
-    # Inside, larger and dull: little light comes through the middle.
-    h = R["hearts"][simple]
-    big = size * 1.9
-    core = pts[rng.choice(len(ends), h)] * 0.86 + mid * 0.14 + rng.normal(0, 0.05, (h, 3))
-    x = unit(rng.normal(size=(h, 3)) * [1, 0.35, 1] + [0.4, 0, 0]); y = unit(np.cross(x, unit(rng.normal(size=(h, 3)))))
-    for k in range(h):
-        q = big * rng.uniform(0.6, 1.1)
-        tris.append([core[k] - x[k] * q * 0.5, core[k] + y[k] * q * 0.36, core[k] + x[k] * q * 0.6]); nor.append(np.array([0, 1.0, 0])); col.append(D * rng.uniform(0.7, 1.15))
+        turn = rng.uniform(0, 6.28)
+        tris.append([root[k] + (x[k] * np.cos(g + turn) + y[k] * np.sin(g + turn)) * wide * rng.uniform(0.35, 0.72) for g in (0, 2.1, 4.2)])
+        nor.append(out[k]); col.append(D + (M - D) * lit[k])
+    # A spray is three small leaves from one twig, each a single triangle.
+    many, size = R["sprays"][simple], R["spray"][simple]
+    who = skin(many, 1.1)
+    out = unit(face_out[who] + rng.normal(0, 0.30, (many, 3)))
+    root = pts[who] + rng.normal(0, 0.10, (many, 3)) + out * rng.uniform(0.0, 0.10, (many, 1))
+    lit = np.clip(lightness(root, out) + rng.normal(0, 0.13, many), 0, 1)
+    tone = D + (M - D) * np.clip(lit * 2, 0, 1)[:, None] + (S - M) * np.clip(lit * 2 - 1, 0, 1)[:, None]
+    way = unit(np.cross(out, rng.normal(size=(many, 3))) + [0.5, 0.05, 0] + out * 0.35)
+    for k in range(many):
+        side = unit(np.cross(way[k], out[k]))
+        for g in (-0.9, 0.0, 0.9):
+            go = unit(way[k] * np.cos(g) + side * np.sin(g) + rng.normal(0, 0.22, 3))
+            across = unit(np.cross(go, out[k] + rng.normal(0, 0.35, 3)))
+            long = size * rng.uniform(0.7, 1.25)
+            foot = root[k] + go * long * 0.12
+            tris.append([foot, foot + go * long * 0.62 + across * long * 0.36, foot + go * long - across * long * 0.16])
+            nor.append(unit(out[k] + 0.4 * unit(np.cross(across, go)) * np.sign(np.cross(across, go) @ out[k] + 1e-9)))
+            col.append(tone[k] * rng.uniform(0.82, 1.16))
     return np.array(tris), np.array(nor), np.array(col), woods
 
 
