@@ -55,7 +55,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // broken shader has to be noticed: the thing is only missing from the picture, and no test fails.
 const BROKEN = /failed to process|failed to (create|compile|link)|pipeline.*(error|invalid)|validation error|panicked at/i;
 
-async function round(base, pictures) {
+// SEE=1: afterwards also a few places the spots do not show and that shaders have broken before. Not measured, and
+// not beside live (the sea bed must be 1.6 m below the eye, or it lifts one up): whoever reviews looks at them. They stand in for the browser test when only looks have changed.
+const PLACES = [
+  { name: 'ship-seat', hour: 17, pos: [-6.9, 2.8, 1.65], target: [-9.5, 2.4, 2.5], aboard: true },
+  { name: 'dock-night', hour: 23, pos: [-2, 2.7, -13.5], target: [9, 10.2, 9] },
+  { name: 'under-water', hour: 11.8, pos: [3, -1.4, -22], target: [3, -1.9, -14] },
+];
+
+async function round(base, pictures, see) {
   const profile = mkdtempSync(join(tmpdir(), 'mt-tour-'));
   const port = 9500 + Math.floor(Math.random() * 400);
   const browser = spawn('chromium', ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
@@ -96,7 +104,8 @@ async function round(base, pictures) {
       await sleep(200);
     }
     await sleep(1500);
-    await run(`document.querySelectorAll('body *').forEach((e) => { if (!e.contains(document.getElementById('mindtide-canvas'))) e.style.visibility = 'hidden'; })`);
+    const overlays = (how) => run(`document.querySelectorAll('body *').forEach((e) => { if (!e.contains(document.getElementById('mindtide-canvas'))) e.style.visibility = '${how}'; })`);
+    await overlays('hidden');
     const times = {};
     for (const s of spots) {
       await say({ type: 'teleport', pos: s.pos, target: s.target });
@@ -110,6 +119,29 @@ async function round(base, pictures) {
         writeFileSync(join(pictures, `${s.name}.png`), Buffer.from(data, 'base64'));
       }
     }
+    if (see) {
+      // From the seat last, for one has to climb out again.
+      for (const p of [...PLACES].sort((a, b) => !!a.aboard - !!b.aboard)) {
+        await say({ type: 'clock', hour: p.hour, minutes: 0, day: 0 });
+        await say({ type: 'teleport', pos: p.pos, target: p.target, walk: !!p.aboard });
+        await sleep(p.aboard ? 2500 : 4000); // the surfaces are told the hour by turns
+        if (p.aboard) {
+          const hint = () => run(`document.getElementById('hands-hint').textContent`);
+          await overlays(''); // a click on the page as it is hands the keys to the game
+          await send('Page.bringToFront');
+          for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: 640, y: 360, button: 'left', clickCount: 1 });
+          await sleep(1000);
+          const e = { code: 'KeyE', key: 'e' };
+          await send('Input.dispatchKeyEvent', { type: 'keyDown', ...e }); await sleep(80); await send('Input.dispatchKeyEvent', { type: 'keyUp', ...e });
+          await sleep(4500);
+          if (!String(await hint()).includes('Take off')) throw new Error(`E did not climb into the ship: ${await hint()}`);
+          await overlays('hidden');
+          await sleep(300);
+        }
+        const { data } = await send('Page.captureScreenshot', { format: 'png' });
+        writeFileSync(join(see, `${p.name}.png`), Buffer.from(data, 'base64'));
+      }
+    }
     if (broken.size) throw new Error(`${base} could not draw everything:\n${[...broken].join('\n')}`);
     return times;
   } finally {
@@ -121,7 +153,8 @@ async function round(base, pictures) {
 try {
   for (const d of ['live', 'new']) mkdirSync(join(out, d), { recursive: true });
   const was = [await round(live, join(out, 'live'))], is = [await round(fresh, join(out, 'new'))];
-  is.push(await round(fresh)); was.push(await round(live));
+  if (process.env.SEE) mkdirSync(join(out, 'see'), { recursive: true });
+  is.push(await round(fresh, null, process.env.SEE && join(out, 'see'))); was.push(await round(live));
   // How much slower the new build is on average, by each pair of rounds. Whether to go on hangs on how
   // far the pairs lie apart and never on what they say: else it would measure until the answer pleased.
   const all = (times) => mean(spots.map(({ name }) => times[name]));
@@ -130,10 +163,13 @@ try {
     console.log(`the rounds lie too far apart to judge ${NOISE} ms (give or take ${apart().toFixed(2)}): once more round both`);
     if (was.length % 2) { is.push(await round(fresh)); was.push(await round(live)); } else { was.push(await round(live)); is.push(await round(fresh)); }
   }
+  // Two pairs that happen to agree prove little: it said 0.08 to 0.41 for the same kind of run. Over the seven checks
+  // of 26 December one pair is off by 0.15 on average, so no result is called surer than that allows.
+  const sure = Math.max(apart(), 0.36 / Math.sqrt(was.length));
   let noise = 0;
   for (const { name } of spots) { const t = was.map((l) => l[name]); noise = Math.max(noise, Math.max(...t) - Math.min(...t)); }
   const lines = judge(spots.map(({ name }) => [name, middle(was.map((t) => t[name])), middle(is.map((t) => t[name]))]),
-    `${was.length} rounds of each; the average is sure to about ${apart().toFixed(2)} ms${apart() > NOISE ? ', too little to judge by: something disturbed it, and the middle rounds count' : ''}; live differed from itself by up to ${noise.toFixed(1)} ms at one spot`);
+    `${was.length} rounds of each; the average is sure to about ${sure.toFixed(2)} ms${apart() > NOISE ? ', too little to judge by: something disturbed it, and the middle rounds count' : ''}; live differed from itself by up to ${noise.toFixed(1)} ms at one spot`);
   writeFileSync(join(out, 'speed.txt'), lines.join('\n') + '\n');
   console.log(lines.join('\n'));
   process.exit(0);
