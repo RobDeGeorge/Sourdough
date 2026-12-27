@@ -5,7 +5,7 @@ mod airspace;
 mod beam;
 mod birds;
 mod boat;
-mod bracken;
+pub mod bracken;
 mod burning;
 mod collision;
 mod contact;

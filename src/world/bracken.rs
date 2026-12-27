@@ -14,6 +14,7 @@ use bevy::light::NotShadowCaster;
 use bevy::mesh::{AttributeQuantization, Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 
 use super::edges::Shaped;
 use super::grass::packed;
@@ -22,14 +23,127 @@ use super::lights::SHADOW_ONLY;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
 use crate::area::{CurrentArea, InArea};
+use crate::recipes::Recipe;
 
-/// Plants to a square metre where they stand thickest; each is one to four fronds.
-const PLANTS: f32 = 2.6;
-/// How far from a trunk they still grow.
-const SHADE: f32 = 5.5;
-/// Drawn in squares this wide, each in three ways, up to these distances.
+/// Drawn in squares this wide, each in three ways.
 const STAND: f32 = 6.0;
-const SEEN: [f32; 4] = [0.0, 6.5, 16.0, 55.0];
+/// However it is asked for, never more triangles than this all told, near and far.
+const MOST: usize = 3_000_000;
+
+/// `assets/recipes/bracken.json`. Lengths in metres, for a frond of size 1; most are 0.6 to 1.2.
+/// Colours are linear, 0 to 1. Threes are for close by, some way off and far.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BrackenRecipe {
+    /// Plants to a square metre where they stand thickest; each is one to four fronds.
+    pub plants: f32,
+    /// How many times the usual number of fronds a plant has.
+    pub fronds: f32,
+    /// How many times the usual size everything is.
+    pub size: f32,
+    /// How far from a trunk they still grow.
+    pub reach: f32,
+    /// 0 is fern everywhere under the trees, 1 none: how much is left open between thickets.
+    pub open: f32,
+    /// How wide thickets and openings are.
+    pub thickets: f32,
+    /// The bare stalk: the shortest, and how much longer the longest is.
+    pub stalk: [f32; 2],
+    pub stalk_thick: f32,
+    /// The blade: the shortest, and how much longer the longest is.
+    pub blade: [f32; 2],
+    /// Pairs of side branches.
+    pub branches: [f32; 3],
+    /// Close by: how long a leaflet is, and the most of them to a side branch.
+    pub leaflet: f32,
+    pub leaflets: f32,
+    /// How wide side branches are, as a share of the room between them.
+    pub fullness: f32,
+    /// Last year's fronds on the ground, to a plant.
+    pub litter: [f32; 3],
+    /// How far each of the three ways of drawing it is seen.
+    pub seen: [f32; 3],
+    /// Whether what is close by throws a shadow.
+    pub shadow: bool,
+    /// How many times the usual the wind moves it.
+    pub wind: f32,
+    /// Shares of the fronds that are brown, and that are brown or yellowing.
+    pub brown_share: f32,
+    pub yellow_share: f32,
+    /// Fronds are any colour between the two of their kind.
+    pub green_dark: [f32; 3],
+    pub green_light: [f32; 3],
+    pub yellow: [f32; 3],
+    pub brown_dark: [f32; 3],
+    pub brown_light: [f32; 3],
+    pub litter_dark: [f32; 3],
+    pub litter_light: [f32; 3],
+}
+
+impl Default for BrackenRecipe {
+    fn default() -> Self {
+        Self {
+            plants: 2.6,
+            fronds: 1.0,
+            size: 1.0,
+            reach: 5.5,
+            open: 0.47,
+            thickets: 3.4,
+            stalk: [0.46, 0.62],
+            stalk_thick: 0.0052,
+            blade: [0.62, 0.30],
+            branches: [11.0, 8.0, 6.0],
+            leaflet: 0.026,
+            leaflets: 11.0,
+            fullness: 0.74,
+            litter: [30.0, 12.0, 4.0],
+            seen: [6.5, 16.0, 55.0],
+            shadow: true,
+            wind: 1.0,
+            brown_share: 0.045,
+            yellow_share: 0.13,
+            green_dark: [0.050, 0.092, 0.018],
+            green_light: [0.112, 0.150, 0.030],
+            yellow: [0.205, 0.165, 0.035],
+            brown_dark: [0.150, 0.074, 0.026],
+            brown_light: [0.235, 0.130, 0.048],
+            litter_dark: [0.018, 0.012, 0.007],
+            litter_light: [0.072, 0.040, 0.019],
+        }
+    }
+}
+
+impl Recipe for BrackenRecipe {
+    const NAME: &'static str = "bracken";
+
+    fn bounds(&mut self) -> Vec<(&mut f32, f32, f32)> {
+        let mut all = vec![
+            (&mut self.plants, 0.0, 8.0),
+            (&mut self.fronds, 0.0, 3.0),
+            (&mut self.size, 0.2, 3.0),
+            (&mut self.reach, 0.0, 30.0),
+            (&mut self.open, 0.0, 1.0),
+            (&mut self.thickets, 0.5, 50.0),
+            (&mut self.stalk_thick, 0.001, 0.03),
+            (&mut self.leaflet, 0.012, 0.2),
+            (&mut self.leaflets, 3.0, 24.0),
+            (&mut self.fullness, 0.2, 1.5),
+            (&mut self.wind, 0.0, 4.0),
+            (&mut self.brown_share, 0.0, 1.0),
+            (&mut self.yellow_share, 0.0, 1.0),
+        ];
+        all.extend(self.stalk.iter_mut().chain(&mut self.blade).map(|v| (v, 0.0, 2.0)));
+        all.extend(self.branches.iter_mut().map(|v| (v, 2.0, 24.0)));
+        all.extend(self.litter.iter_mut().map(|v| (v, 0.0, 100.0)));
+        all.extend(self.seen.iter_mut().map(|v| (v, 0.0, 200.0)));
+        for c in [
+            &mut self.green_dark, &mut self.green_light, &mut self.yellow, &mut self.brown_dark, &mut self.brown_light,
+            &mut self.litter_dark, &mut self.litter_light,
+        ] {
+            all.extend(c.iter_mut().map(|v| (v, 0.0, 1.0)));
+        }
+        all
+    }
+}
 
 pub struct BrackenPlugin;
 
@@ -39,8 +153,8 @@ impl Plugin for BrackenPlugin {
     }
 }
 
-#[derive(Default)]
-struct Bracken {
+struct Bracken<'a> {
+    recipe: &'a BrackenRecipe,
     /// 0 to be looked at closely, 1 for some way off, 2 for further.
     simple: usize,
     positions: Vec<[f32; 3]>,
@@ -49,11 +163,16 @@ struct Bracken {
     indices: Vec<u32>,
 }
 
-impl Bracken {
+impl<'a> Bracken<'a> {
+    fn new(simple: usize, recipe: &'a BrackenRecipe) -> Self {
+        Self { recipe, simple, positions: vec![], normals: vec![], colors: vec![], indices: vec![] }
+    }
+
     /// `size` is 1 in the middle of a thicket and less at its edge.
     fn plant(&mut self, foot: Vec3, size: f32, seed: u32) {
         let r = |i: u32| pseudo_rand(seed.wrapping_mul(149).wrapping_add(i));
-        let many = 1 + (r(0) * 2.2 + size * 1.2) as u32;
+        let many = 1 + ((r(0) * 2.2 + size * 1.2) * self.recipe.fronds) as u32;
+        let size = size * self.recipe.size;
         let first = r(1) * TAU;
         for n in 0..many {
             let k = 10 + n * 8;
@@ -71,7 +190,9 @@ impl Bracken {
         let along = across.cross(up);
         let on = |v: Vec2| across * v.x + along * v.y;
         // Fewer and broader from further off.
-        let (many, broad) = [(30, 1.0), (12, 1.8), (4, 3.4)][self.simple];
+        let (many, broad) = (self.recipe.litter[self.simple] as u32, [1.0, 1.8, 3.4][self.simple]);
+        let size = size * self.recipe.size;
+        let (dark, light) = (Vec3::from(self.recipe.litter_dark), Vec3::from(self.recipe.litter_light));
         for i in 0..many {
             let k = i * 6;
             let way = Vec2::from_angle(r(k) * TAU);
@@ -79,7 +200,7 @@ impl Bracken {
             let long = size * (0.10 + 0.16 * r(k + 3));
             let wide = way.perp() * 0.013 * size * broad * (0.6 + 0.8 * r(k + 4));
             let lift = up * (0.012 + 0.030 * r(k + 5));
-            let color = Vec3::new(0.018, 0.012, 0.007).lerp(Vec3::new(0.072, 0.040, 0.019), r(k + 4) * r(k + 5));
+            let color = dark.lerp(light, r(k + 4) * r(k + 5)).min(Vec3::splat(0.85));
             let from = foot + on(at - way * long * 0.5) + lift;
             self.leaf([from - on(wide), from + on(wide), foot + on(at + way * long) + lift * 0.6], up, color, 0.0);
         }
@@ -89,20 +210,21 @@ impl Bracken {
         let r = |i: u32| pseudo_rand(seed.wrapping_mul(101).wrapping_add(i));
         let out = Vec3::new(turn.cos(), 0.0, turn.sin());
         // Most to the knee, some to the hip: a roof with steps in it, not a carpet.
-        let stalk = size * (0.46 + 0.62 * r(0) * r(0).sqrt());
-        let long = size * (0.62 + 0.30 * r(1));
+        let recipe = self.recipe;
+        let stalk = size * (recipe.stalk[0] + recipe.stalk[1] * r(0) * r(0).sqrt());
+        let long = size * (recipe.blade[0] + recipe.blade[1] * r(1));
         let lean = 0.16 + 0.26 * r(2);
         // How steeply the blade sets off, and how far it has bent over by its tip.
         let (rise, droop) = (0.75 + 0.35 * r(3), 0.95 + 0.55 * r(4));
         let bend = (r(5) - 0.5) * 0.7;
         let tint = self.tint(r(6), r(7));
-        let sways = |high: f32| (0.055 * high * high).min(0.09);
+        let sways = |high: f32| (0.055 * high * high).min(0.09) * recipe.wind;
 
         // The stalk: straight, thin, brown at the foot.
         let neck = foot + out * stalk * lean + Vec3::Y * stalk;
-        self.stalk(foot, neck, 0.0052 * size, tint, sways(stalk));
+        self.stalk(foot, neck, recipe.stalk_thick * size, tint, sways(stalk));
 
-        let pairs = [11, 8, 6][self.simple];
+        let pairs = recipe.branches[self.simple] as usize;
         let steps = pairs + 1;
         let mut at = neck;
         for i in 0..steps {
@@ -141,11 +263,12 @@ impl Bracken {
 
     /// Green, yellower in some, and here and there one that has died and gone brown.
     fn tint(&self, own: f32, luck: f32) -> Vec3 {
-        if luck < 0.045 {
-            return Vec3::new(0.150, 0.074, 0.026).lerp(Vec3::new(0.235, 0.130, 0.048), own);
+        let recipe = self.recipe;
+        if luck < recipe.brown_share {
+            return Vec3::from(recipe.brown_dark).lerp(Vec3::from(recipe.brown_light), own);
         }
-        let green = Vec3::new(0.050, 0.092, 0.018).lerp(Vec3::new(0.112, 0.150, 0.030), own);
-        if luck < 0.13 { green.lerp(Vec3::new(0.205, 0.165, 0.035), 0.55) } else { green }
+        let green = Vec3::from(recipe.green_dark).lerp(Vec3::from(recipe.green_light), own);
+        if luck < recipe.yellow_share { green.lerp(Vec3::from(recipe.yellow), 0.55) } else { green }
     }
 
     /// A side branch: a thin rib with small leaves both ways, long in its
@@ -153,11 +276,11 @@ impl Bracken {
     #[allow(clippy::too_many_arguments)]
     fn branch(&mut self, from: Vec3, way: Vec3, ahead: Vec3, up: Vec3, long: f32, apart: f32, tint: Vec3, sway: f32) {
         // Never wider than the room between it and the next.
-        let half = (apart * 0.74).min(long * 0.27);
+        let half = (apart * self.recipe.fullness).min(long * 0.27);
         let hang = |u: f32| from + way * long * u - Vec3::Y * long * 0.20 * u * u;
         let off = (ahead - way * ahead.dot(way)).normalize_or(ahead);
         let leaves = match self.simple {
-            0 => ((long / 0.026) as usize).clamp(3, 11),
+            0 => ((long / self.recipe.leaflet) as usize).clamp(3, self.recipe.leaflets as usize),
             1 => ((long / 0.085) as usize).clamp(1, 3),
             _ => 1,
         };
@@ -174,7 +297,7 @@ impl Bracken {
                 let tip = if leaves == 1 { tip - way * long * 0.45 } else { tip };
                 let end = if leaves == 1 { hang(1.0) } else { b };
                 let normal = (up + off * side * 0.30).normalize_or(up);
-                self.leaf([a, end, tip], normal, tint * if side > 0.0 { 1.06 } else { 0.94 }, sway + 0.006 * u);
+                self.leaf([a, end, tip], normal, tint * if side > 0.0 { 1.06 } else { 0.94 }, sway + 0.006 * self.recipe.wind * u);
             }
         }
         if self.simple == 0 {
@@ -278,28 +401,36 @@ fn grow(
     let Some(mesh) = meshes.get(&shaped.whole) else { return };
     // Not in the house, nor against its walls.
     let built = |p: Vec3| [Vec3::ZERO, Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].iter().any(|d| area.room_at(p + *d * 0.8 + Vec3::Y).is_some());
-    let stands = stands(mesh, shaped, &trunks, built);
+    let recipe = &area.recipes.bracken;
+    let stands = stands(mesh, shaped, &trunks, built, recipe);
+    let [near, middling, far] = recipe.seen;
+    // In order, whatever the file says.
+    let seen = [0.0, near, middling.max(near), far.max(middling).max(near)];
     let mut drawn = [0; 3];
     let material = painted.add(Painted {
         base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, perceptual_roughness: 0.75, reflectance: 0.2, ..default() },
         extension: PaintedLight::new(&area, Kind::Leaf),
     });
     for ((x, z), plants) in &stands {
+        if drawn.iter().sum::<usize>() > MOST {
+            warn!("bracken: the recipe asks for more than {MOST} triangles; the rest is left out");
+            break;
+        }
         let high = plants.iter().map(|p| p.0.y).sum::<f32>() / plants.len() as f32 + 0.5;
         let middle = Vec3::new((*x as f32 + 0.5) * STAND, high, (*z as f32 + 0.5) * STAND);
         for simple in 0..3 {
-            let stand = stand(plants, middle, simple);
+            let stand = stand(plants, middle, simple, recipe);
             drawn[simple] += stand.indices.len() / 3;
             let mesh = meshes.add(stand.mesh());
             // Close by, the shadow is thrown by the simpler shape: the full one twice was the dearest
             // thing about it. Under trees nobody misses the shadow a few steps away.
-            if simple == 1 {
+            if simple == 1 && recipe.shadow {
                 commands.spawn((
                     InArea,
                     Mesh3d(mesh.clone()),
                     MeshMaterial3d(material.clone()),
                     Transform::from_translation(middle),
-                    VisibilityRange::abrupt(SEEN[0], SEEN[1]),
+                    VisibilityRange::abrupt(seen[0], seen[1]),
                     SHADOW_ONLY,
                 ));
             }
@@ -308,7 +439,7 @@ fn grow(
                 Mesh3d(mesh),
                 MeshMaterial3d(material.clone()),
                 Transform::from_translation(middle),
-                VisibilityRange::abrupt(SEEN[simple], SEEN[simple + 1]),
+                VisibilityRange::abrupt(seen[simple], seen[simple + 1]),
                 NotShadowCaster,
             ));
         }
@@ -316,10 +447,10 @@ fn grow(
     info!("bracken: {} plants under {} pines, in {} stands; {drawn:?} triangles", stands.values().map(Vec::len).sum::<usize>(), trunks.len(), stands.len());
 }
 
-fn stand(plants: &[One], middle: Vec3, simple: usize) -> Bracken {
-    let mut all = Bracken { simple, ..default() };
+fn stand<'a>(plants: &[One], middle: Vec3, simple: usize, recipe: &'a BrackenRecipe) -> Bracken<'a> {
+    let mut all = Bracken::new(simple, recipe);
     for &(foot, slope, size, seed) in plants {
-        let mut one = Bracken { simple, ..default() };
+        let mut one = Bracken::new(simple, recipe);
         one.plant(foot - middle, size, seed);
         one.shaded(|_| foot.y - middle.y);
         one.litter(foot - middle, slope, size, seed);
@@ -333,7 +464,7 @@ fn stand(plants: &[One], middle: Vec3, simple: usize) -> Bracken {
 }
 
 /// In thickets under the trees, with ways through between them.
-fn stands(mesh: &Mesh, shaped: &Shaped, trunks: &[Vec2], built: impl Fn(Vec3) -> bool) -> Stands {
+fn stands(mesh: &Mesh, shaped: &Shaped, trunks: &[Vec2], built: impl Fn(Vec3) -> bool, recipe: &BrackenRecipe) -> Stands {
     let mut stands = Stands::default();
     let (Some(VertexAttributeValues::Float32x3(at)), Some(color), Some(indices), Some(VertexAttributeValues::Float32x2(joins))) = (
         mesh.attribute(Mesh::ATTRIBUTE_POSITION),
@@ -364,12 +495,12 @@ fn stands(mesh: &Mesh, shaped: &Shaped, trunks: &[Vec2], built: impl Fn(Vec3) ->
             continue;
         }
         let trunk = trunks.iter().map(|t| t.distance(heart.xz())).fold(f32::MAX, f32::min);
-        if trunk > SHADE + 2.0 {
+        if trunk > recipe.reach + 2.0 {
             continue;
         }
         let salt = (n as u32).wrapping_mul(64).wrapping_add(7 << 27);
-        let thick = thicket(heart, trunk);
-        for k in 0..(across.length() * 0.5 * PLANTS * thick + pseudo_rand(salt)) as u32 {
+        let thick = thicket(heart, trunk, recipe);
+        for k in 0..(across.length() * 0.5 * recipe.plants * thick + pseudo_rand(salt)) as u32 {
             let s = salt.wrapping_add(k * 3 + 1);
             let (mut u, mut v) = (pseudo_rand(s), pseudo_rand(s + 1));
             if u + v > 1.0 {
@@ -386,10 +517,10 @@ fn stands(mesh: &Mesh, shaped: &Shaped, trunks: &[Vec2], built: impl Fn(Vec3) ->
 }
 
 /// 1 where they stand thickest, 0 where none do.
-fn thicket(at: Vec3, trunk: f32) -> f32 {
-    let near = ((SHADE - trunk) / 2.5).clamp(0.0, 1.0);
-    let company = patchy(at.x / 3.4 + 17.0, at.z / 3.4, 61) * 0.65 + patchy(at.x / 1.3, at.z / 1.3 + 5.0, 67) * 0.35;
-    near * ((company - 0.47) * 5.0).clamp(0.0, 1.0)
+fn thicket(at: Vec3, trunk: f32, recipe: &BrackenRecipe) -> f32 {
+    let near = ((recipe.reach - trunk) / 2.5).clamp(0.0, 1.0);
+    let company = patchy(at.x / recipe.thickets + 17.0, at.z / recipe.thickets, 61) * 0.65 + patchy(at.x / 1.3, at.z / 1.3 + 5.0, 67) * 0.35;
+    near * ((company - recipe.open) * 5.0).clamp(0.0, 1.0)
 }
 
 #[cfg(test)]
@@ -398,9 +529,10 @@ mod tests {
 
     #[test]
     fn fronds_are_whole_and_stand_knee_high() {
+        let recipe = BrackenRecipe::default();
         for seed in 0..60 {
             for simple in 0..3 {
-                let mut plant = Bracken { simple, ..default() };
+                let mut plant = Bracken::new(simple, &recipe);
                 plant.plant(Vec3::ZERO, 1.0, seed * 7919);
                 plant.shaded(|_| 0.0);
                 plant.litter(Vec3::ZERO, Vec3::new(0.3, 0.9, 0.3).normalize(), 1.0, seed);
@@ -415,6 +547,51 @@ mod tests {
         }
     }
 
+    /// Every number of every point, and where they stand, in one.
+    fn fingerprint(recipe: &BrackenRecipe) -> u64 {
+        let mut all = 0xcbf2_9ce4_8422_2325u64;
+        let mut take = |bits: u32| all = (all ^ bits as u64).wrapping_mul(0x0100_0000_01b3);
+        let r = |i: u32| pseudo_rand(i * 31 + 5);
+        let plants: Vec<One> = (0..24u32)
+            .map(|i| (Vec3::new(r(i * 4) * 6.0, r(i * 4 + 1), r(i * 4 + 2) * 6.0), Vec3::new(0.2, 0.9, 0.1).normalize(), 0.62 + 0.45 * r(i * 4 + 3), i * 7919))
+            .collect();
+        for simple in 0..3 {
+            let s = stand(&plants, Vec3::new(3.0, 0.5, 3.0), simple, recipe);
+            s.positions.iter().chain(&s.normals).flatten().chain(s.colors.iter().flatten()).for_each(|v| take(v.to_bits()));
+            s.indices.iter().for_each(|i| take(*i));
+        }
+        for i in 0..900 {
+            let at = Vec3::new((i % 30) as f32 * 0.7, 0.0, (i / 30) as f32 * 0.7);
+            take(thicket(at, i as f32 / 100.0, recipe).to_bits());
+        }
+        all
+    }
+
+    /// The usual recipe is the fern as it was when recipes came in. Changed how it is
+    /// built, on purpose? Then this is the new number.
+    #[test]
+    fn the_usual_recipe_is_the_usual_fern() {
+        let mut recipe = BrackenRecipe::default();
+        assert_eq!(fingerprint(&recipe), 0xb09f_3954_a6e8_0547, "{:#x}", fingerprint(&recipe));
+        recipe.green_light[1] = 0.151;
+        assert_ne!(fingerprint(&recipe), 0xb09f_3954_a6e8_0547);
+    }
+
+    /// Whatever is in the file: it can be read, and what it asks for is whole.
+    #[test]
+    fn the_recipe_in_the_file_can_be_grown() {
+        let mut extremes = [BrackenRecipe::default(), BrackenRecipe::default()];
+        extremes[0].bounds().into_iter().for_each(|(v, least, _)| *v = least);
+        extremes[1].bounds().into_iter().for_each(|(v, _, most)| *v = most);
+        for recipe in extremes.iter().chain([&crate::recipes::from_file::<BrackenRecipe>()]) {
+            for simple in 0..3 {
+                let s = stand(&[(Vec3::ZERO, Vec3::Y, 1.0, 5)], Vec3::ZERO, simple, recipe);
+                assert!(s.positions.iter().chain(&s.normals).flatten().chain(s.colors.iter().flatten()).all(|v| v.is_finite()));
+                assert!(s.colors.iter().flatten().all(|v| (0.0..=1.0).contains(v)));
+            }
+        }
+    }
+
     /// Where the thickets are, to know where to stand for a picture.
     #[test]
     #[ignore]
@@ -425,7 +602,7 @@ mod tests {
                 .map(|x| {
                     let p = Vec3::new(18.0 - x as f32, 0.0, 18.0 + z as f32);
                     let trunk = trees.iter().map(|t| t.distance(p.xz())).fold(f32::MAX, f32::min);
-                    if trunk < 0.75 { 'T' } else { b" .:-=+*#%@"[(thicket(p, trunk) * 9.0) as usize] as char }
+                    if trunk < 0.75 { 'T' } else { b" .:-=+*#%@"[(thicket(p, trunk, &crate::recipes::from_file()) * 9.0) as usize] as char }
                 })
                 .collect();
             println!("{:>3} {row}", 18 + z);
@@ -436,12 +613,14 @@ mod tests {
     #[test]
     #[ignore]
     fn drawn_to_a_file() {
+        // As the file has it, so that a changed number can be looked at.
+        let recipe = crate::recipes::from_file::<BrackenRecipe>();
         let plants: Vec<_> = (0..40u32)
             .map(|i| (Vec3::new(pseudo_rand(i * 5) * 4.0 - 2.0, 0.0, pseudo_rand(i * 5 + 1) * 4.0 - 2.0), Vec3::Y, 0.7 + 0.35 * pseudo_rand(i * 5 + 2), i * 7919))
             .collect();
         for simple in 0..3 {
             for (name, plants) in [("one", &plants[3..4]), ("many", &plants[..])] {
-                let s = stand(plants, if name == "one" { plants[0].0 } else { Vec3::ZERO }, simple);
+                let s = stand(plants, if name == "one" { plants[0].0 } else { Vec3::ZERO }, simple, &recipe);
                 let text = format!("[{:?},{:?},{:?},{:?}]", s.positions, s.normals, s.colors, s.indices);
                 std::fs::write(format!("target/bracken-{name}-{simple}.json"), text).unwrap();
             }

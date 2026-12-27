@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::marker::PhantomData;
 
 use crate::messages::{ToGame, ToUi};
+use crate::recipes::{RecipeFile, RecipeHandles, Recipes};
 use crate::state::AppState;
 use crate::world::tune::{Tune, Tuned};
 
@@ -332,6 +333,8 @@ pub struct CurrentArea {
     pub spawn: SpawnDef,
     /// How it differs from that while somebody is trying things out.
     pub tune: Tune,
+    /// What grows here is made after these: `assets/recipes`.
+    pub recipes: Recipes,
     /// `Layout::reach` as a picture, for the shaders.
     pub lamp_map: Handle<Image>,
 }
@@ -396,6 +399,7 @@ pub struct AreaHandles {
     pub lore: Handle<Lore>,
     pub scene: Handle<WorldAsset>,
     shaders: [Handle<Shader>; SHARED_SHADERS.len()],
+    recipes: RecipeHandles,
 }
 
 /// On everything that belongs to one area and goes when the player leaves it.
@@ -410,9 +414,11 @@ impl Plugin for AreaPlugin {
         app.init_asset::<AreaDef>()
             .init_asset::<Layout>()
             .init_asset::<Lore>()
+            .init_asset::<RecipeFile>()
             .register_asset_loader(JsonLoader::<AreaDef>::default())
             .register_asset_loader(JsonLoader::<Layout>::default())
             .register_asset_loader(JsonLoader::<Lore>::default())
+            .register_asset_loader(JsonLoader::<RecipeFile>::default())
             .insert_resource(Destination {
                 area: first_area(),
                 spawn: FIRST_SPAWN.into(),
@@ -489,6 +495,7 @@ fn request_area(
         lore: assets.load(file("lore.json")),
         scene: assets.load(GltfAssetLabel::Scene(0).from_asset(file("scene.glb"))),
         shaders: SHARED_SHADERS.map(|s| assets.load(s)),
+        recipes: RecipeHandles::ask(&assets),
     });
 }
 
@@ -497,6 +504,7 @@ fn begin_area(
     handles: Res<AreaHandles>,
     defs: Res<Assets<AreaDef>>,
     layouts: Res<Assets<Layout>>,
+    recipes: Res<Assets<RecipeFile>>,
     assets: Res<AssetServer>,
     to: Res<Destination>,
     tuned: Res<Tuned>,
@@ -509,6 +517,7 @@ fn begin_area(
     if !handles.shaders.iter().all(|s| assets.is_loaded(s)) {
         return;
     }
+    let Some(recipes) = handles.recipes.here(&assets, &recipes) else { return };
     let spawn = layout.spawns.get(&to.spawn).or_else(|| {
         warn!("{} has no spawn {:?}; using the usual one", to.area, to.spawn);
         layout.spawns.get(FIRST_SPAWN)
@@ -524,6 +533,7 @@ fn begin_area(
         layout: layout.clone(),
         spawn,
         tune: tuned.tune.clone(),
+        recipes,
         lamp_map: images.add(lamp_map(&layout.reach)),
     });
     next.set(AppState::Building);
