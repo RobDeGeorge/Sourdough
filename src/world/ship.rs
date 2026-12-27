@@ -532,7 +532,11 @@ fn fly(
                     wood.extend(tree.near(&at.compute_transform(), round, reach));
                 }
             }
-            hard = hard.max(timber::stop(&mut ship.craft, came, &wood));
+            let struck = timber::stop(&mut ship.craft, came, &wood);
+            if struck > 1.2 {
+                info!("ship: against wood at {:.1}, {struck:.1} m/s", ship.craft.pos);
+            }
+            hard = hard.max(struck);
             if hard > 1.2 {
                 ship.shaken = (hard * 0.12).min(1.0);
                 ui.write(ToUi::Sound { what: "clang", gain: (hard * 0.09).min(1.0) * near, way: hear(ship.craft.pos) });
