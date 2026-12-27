@@ -133,8 +133,13 @@ fn lit_by_rings(p: vec2<f32>, V: vec3<f32>, depth: f32) -> f32 {
     let at = (entry - pool.xy) / max(pool.z, 0.001);
     let rim = min(min(at.x, at.y), min(1.0 - at.x, 1.0 - at.y));
     if rim <= 0.0 { return 1.0; }
-    let curved = textureSampleLevel(slopes, slopes_sampler, at, 0.0).w;
-    let some = smoothstep(0.0, 0.06, rim) * smoothstep(0.04, 0.35, air.moon.y) * (1.0 - smoothstep(2.0, 5.0, depth));
+    // The deeper it falls, the softer: four places around, or the grid of the ripples shows.
+    let wide = (0.02 + 0.07 * under * under) / max(pool.z, 0.001);
+    let curved = 0.25 * (textureSampleLevel(slopes, slopes_sampler, at + vec2<f32>(wide, wide * 0.4), 0.0).w
+        + textureSampleLevel(slopes, slopes_sampler, at + vec2<f32>(-wide * 0.4, wide), 0.0).w
+        + textureSampleLevel(slopes, slopes_sampler, at - vec2<f32>(wide, wide * 0.4), 0.0).w
+        + textureSampleLevel(slopes, slopes_sampler, at + vec2<f32>(wide * 0.4, -wide), 0.0).w);
+    let some = smoothstep(0.0, 0.06, rim) * smoothstep(0.04, 0.35, air.moon.y) * (1.0 - smoothstep(1.4, 3.8, depth));
     return mix(1.0, rings_gather(curved, under, RINGS_IN_WATER), some);
 }
 

@@ -27,13 +27,14 @@ struct Surface {
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var lamp_map: texture_2d<f32>;
 
-@group(constants::MATERIAL_BIND_GROUP) @binding(103) var ripples: texture_2d<f32>;
+@if(SEA_BED) @group(constants::MATERIAL_BIND_GROUP) @binding(103) var ripples: texture_2d<f32>;
 
 // What stirred water does to the light that came in at `entry` and falls `under` metres
 // below: by how much its net is pushed aside, and how much of it is gathered here.
 // A ray is bent by a quarter of the surface's slope (1 - 1/1.333), so it lands aside by that
 // times the depth; where neighbouring rays land closer together it is brighter by as much as
 // their patch has shrunk. Crests gather, troughs scatter, and a ring draws a ring.
+@if(SEA_BED)
 fn stirred_light(entry: vec2<f32>, under: f32) -> vec3<f32> {
     let cells = f32(textureDimensions(ripples).x);
     let at = (entry - surface.pool.xy) / max(surface.pool.z, 0.001) * cells;
@@ -1267,6 +1268,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         if sunk > 0.0 && sunk < 4.5 && surface.kind.y >= 0.0 {
             let entry = came_in(p.xz, sunk);
             var stirred = vec3<f32>(0.0, 0.0, 1.0);
+            @if(SEA_BED)
             if surface.pool.w > 0.0 { stirred = stirred_light(entry, sunk); }
             out.color = vec4<f32>(out.color.rgb * light_net(entry + stirred.xy, sunk) * stirred.z, out.color.a);
         }
