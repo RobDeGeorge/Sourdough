@@ -27,7 +27,6 @@ mod hearing;
 pub mod herbs;
 mod indoors;
 mod lamps;
-mod lamps;
 mod lights;
 pub mod loose;
 #[cfg(not(target_arch = "wasm32"))]
