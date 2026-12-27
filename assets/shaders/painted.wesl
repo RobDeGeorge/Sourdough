@@ -6,6 +6,7 @@ import bevy_pbr::render::mesh_view_bindings::{view, globals};
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
+import super::skin::{DARK, hollow, skin_by_lamp};
 import super::air::{air, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, room_of, in_tower, unsteady, hash2, noise2, fbm2, walls2};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
 
@@ -133,6 +134,14 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
         let far = sqrt(d2);
         let l = to / far;
         let facing = dot(n, l);
+        @if(SKIN) {
+            // By rules of its own, and then on to the next lamp.
+            if facing > DARK {
+                let ends = clamp(1.0 - pow(d2 / (reach * reach), 2.0), 0.0, 1.0);
+                sum += skin_by_lamp(lamp.rgb * (unsteady(i) * ends * ends / d2), facing, body, n, l, v) * reaches(i, -l, far, max(facing, 0.2));
+            }
+            if far > 0.0 { continue; }
+        }
         if facing <= 0.0 { continue; }
         let edge = clamp(1.0 - pow(d2 / (reach * reach), 2.0), 0.0, 1.0);
         let gives = lamp.rgb * (unsteady(i) * edge * edge * facing / d2);
@@ -1581,6 +1590,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             left = beside_things(p, pbr.N);
         }
         open *= left;
+        @if(SKIN) { open = hollow(open); }
         pbr.diffuse_occlusion = open;
         // Indoors the sky is only what the windows show of it.
         var indoors = -1;
