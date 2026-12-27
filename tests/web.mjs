@@ -437,6 +437,9 @@ try {
     done(x.getImageData(0, 0, 32, 32).data.reduce((a, b, k) => a + (k % 4 < 3 ? b : 0), 0) / 3072); }; i.src = '/api/notes/1.jpg'; })`);
   check('and a picture of what was seen', light > 12, `mean brightness ${light}`);
   check('and the box closes', !(await shown('note')));
+  const words = () => run(`(({ hidden, textContent }) => hidden ? '' : textContent)(document.getElementById('mark-words'))`);
+  check('its words show beside the stake', (await words()).includes('the step is <b>too high</b>'), await words());
+  await picture('13-stake');
   await key('KeyB', 60);
   await sleep(1200);
   check('B shows the board', await shown('pane-board') && (await run(`document.querySelectorAll('#pane-board details').length`)) >= 5);
@@ -452,7 +455,13 @@ try {
   await run(`document.querySelector('[data-ptab="controls"]').click()`);
   await sleep(200);
   await picture('17-keys');
-  await run(`document.getElementById('pause-overlay').style.display = 'none'`);
+  await key('Escape', 60);
+  await sleep(700);
+  check('the words are back when the menu closes', !(await shown('pause-overlay')) && (await words()).includes('too high'));
+  await run(`[...document.querySelectorAll('#pane-notes .key-btn')].find((b) => b.textContent === '[settled]').click()`);
+  await sleep(1200);
+  check('and gone once the note is settled', (await words()) === '');
+  await picture('18-settled');
 
   // Through the pause menu to the other area, and back.
   for (const [area, name] of [['workshop', '7-workshop'], ['twinmoon_cove', '8-back-in-the-cove']]) {

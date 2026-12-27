@@ -50,6 +50,8 @@ pub struct Air {
     pub room_light: [Vec4; MAX_ROOMS],
     /// Which room each lamp is in, four to a row; -1 outdoors.
     pub lamp_rooms: [Vec4; MAX_LAMPS / 4],
+    /// The tower, as `TowerDef::for_shader` gives it.
+    pub tower: [Vec4; 3],
 }
 
 /// How bright an unsteady flame is at a moment, around 1. `unsteady` in
@@ -155,6 +157,7 @@ impl Air {
             rooms,
             room_light: room_light(area, now),
             lamp_rooms,
+            tower: area.def.house.as_ref().map(|h| h.tower_for_shader()).unwrap_or_default(),
         }
     }
 }

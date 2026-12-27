@@ -235,10 +235,16 @@ class Land:
         return np.stack([sand, grass, rock, path], -1)
 
     def openness(self):
-        """1 out in the open, less in hollows and at the foot of cliffs."""
+        """1 out in the open, less in hollows and at the foot of cliffs.
+
+        The reaches are metres, not squares: in squares, the coarse land far off took
+        whole hillsides for hollows, and was darker than the fine land it joins."""
         out = np.ones_like(self.z)
-        for r, k in ((2, 0.34), (6, 0.16), (14, 0.07)):
-            out -= np.clip((_blur(self.z, r) - self.z) * k, 0, 0.35)
+        step = abs(self.x[0, 1] - self.x[0, 0])
+        for reach, k in ((1, 0.34), (3, 0.16), (7, 0.07)):
+            r = round(reach / step)
+            if r:
+                out -= np.clip((_blur(self.z, r) - self.z) * k, 0, 0.35)
         return np.clip(out, 0.25, 1)
 
 

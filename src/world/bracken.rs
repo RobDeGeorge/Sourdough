@@ -24,6 +24,7 @@ use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
 use crate::area::{CurrentArea, InArea};
 use crate::recipes::Recipe;
+use crate::switches::Switches;
 
 /// Drawn in squares this wide, each in three ways.
 const STAND: f32 = 6.0;
@@ -382,7 +383,11 @@ fn grow(
     mut meshes: ResMut<Assets<Mesh>>,
     mut painted: ResMut<Assets<Painted>>,
     area: Res<CurrentArea>,
+    switches: Res<Switches>,
 ) {
+    if !switches.on("bracken") {
+        return;
+    }
     let Ok(shaped) = parts.get(ready.entity) else { return };
     let trunks: Vec<Vec2> = names
         .iter()

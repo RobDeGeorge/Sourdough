@@ -48,6 +48,13 @@
       display: none; align-items: center; gap: 10px; z-index: 25;
       cursor: pointer;
     }
+    /* What a note says, beside its stake */
+    #mark-words {
+      position: fixed; left: 50%; bottom: 112px; transform: translateX(-50%); max-width: min(460px, calc(100vw - 48px)); z-index: 23;
+      background: rgba(11, 10, 12, 0.80); border-left: 2px solid var(--gold); padding: 8px 14px; color: var(--pearl);
+      font: 14px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow: hidden; pointer-events: none;
+    }
+    body.console-open #mark-words { visibility: hidden; }
     #hands-hint {
       position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); display: none; z-index: 24;
       color: var(--pearl); font-size: 13px; text-shadow: 0 1px 4px #000; pointer-events: none;
@@ -310,6 +317,8 @@
     <span id="place-point"></span><span id="place-numbers"></span>
   </div>
 
+  <div id="mark-words" hidden></div>
+
   <div id="interact-prompt">
     <span class="keycap">E</span>
     <span id="interact-label">Interact</span>
@@ -408,6 +417,7 @@
           <b>G</b><span>Pick up / put down</span>
           <b>[ ]</b><span>An hour back, an hour on</span>
           <b>Shift</b><span>Sprint</span>
+          <b>Ctrl</b><span>Crouch, and up again</span>
           <b>Mouse</b><span>Look around</span>
           <b>E</b><span>Talk / Interact</span>
           <b>Tab</b><span>Toggle Walk / Free-Fly Scout</span>
@@ -639,7 +649,7 @@
       clock: (e) => onClock(e),
       things: (e) => { things = e.names; },
       arriving: (e) => arriveAt(e.area),
-      ready: (e) => { tellEase(); enterArea(e); },
+      ready: (e) => { tellEase(); enterArea(e); notes.arrived(); },
       failed: (e) => showFailure(e.message),
       hud: (e) => { lastHud = e; updateHud(e); },
       facing: (e) => place.face(e.turn),
@@ -647,6 +657,8 @@
       hands: (e) => { held.hands = e.state; showHands(); },
       boat: (e) => { held.boat = e.state; showHands(); },
       seat: (e) => { held.seat = e.state; showHands(); },
+      door: (e) => { held.door = e.state; showHands(); },
+      body: (e) => { held.body = e.state; showHands(); },
       ship: (e) => { held.ship = e.state; showHands(); },
       engine: (e) => { sound.engine(e); showGauges(e); },
       interact: (e) => interactWith(e.id),
@@ -822,6 +834,7 @@
       hour: () => hour,
       area: () => areaId,
       places: () => loreData?.places ?? {},
+      send: sendCmd,
       close: () => { notes.hide(); lockPointer(); },
       tell: (text) => { const line = document.createElement('span'); line.textContent = text; showToast(line.outerHTML); },
       goTo: (note) => { sendCmd({ type: 'teleport', pos: note.pos, target: note.target, walk: note.mode === 'Walk' }); closePause(true); },
@@ -858,6 +871,18 @@
       talk.terminal.show();
       syncModalFlag();
     }
+    // Ctrl crouches, and Ctrl with W closes the page, which no page can forbid.
+    // Held down while playing, it at least has to ask first.
+    let ctrlDown = false;
+    window.addEventListener('keydown', (e) => {
+      ctrlDown = e.ctrlKey;
+      if (e.ctrlKey && engineReady && !modalOpen && document.pointerLockElement === canvas && /^(Key[ASDEFGQR]|Space)$/.test(e.code)) e.preventDefault();
+    }, true);
+    window.addEventListener('keyup', (e) => { ctrlDown = e.ctrlKey; }, true);
+    window.addEventListener('blur', () => { ctrlDown = false; });
+    window.addEventListener('beforeunload', (e) => {
+      if (ctrlDown && engineReady && document.pointerLockElement === canvas) e.preventDefault();
+    });
     // Tab flies. Left to itself the browser would also move on to the next
     // button, and the game would hear no more keys.
     window.addEventListener('keydown', (e) => { if (e.key === 'Tab' && engineReady && !modalOpen) e.preventDefault(); }, true);
@@ -1105,6 +1130,7 @@
     function updateHud(d) {
       btnMode.textContent = d.mode;
       place.turnTo(d);
+      notes.pass(modalOpen ? null : d.pos);
       pauseCoords.textContent = `${whereabouts(d)} · ${d.mode}`;
       currentNearbyId = d.nearby_id || null;
       if (d.nearby_id && !modalOpen) {
@@ -1123,10 +1149,10 @@
       gauges.style.display = aboard && !inside ? 'block' : 'none';
       gauges.textContent = `${Math.round(speed * 3.6)} km/h   ${high < 10 ? high.toFixed(1) : Math.round(high)} m up`;
     }
-    const held = { hands: null, boat: null, seat: null, ship: null };
+    const held = { hands: null, boat: null, seat: null, door: null, body: null, ship: null };
     function showHands() {
       const hints = { within_reach: '<b>G</b> Pick up', carrying: '<b>F</b> Throw &nbsp; <b>G</b> Put down',
-        near: '<b>E</b> Take the oars', afloat: '<b>W A S D</b> Row', seat: '<b>E</b> Sit down', seated: '<b>E</b> Get up', landing: '<b>W A S D</b> Row &nbsp; <b>E</b> Step out' };
+        near: '<b>E</b> Take the oars', afloat: '<b>W A S D</b> Row', seat: '<b>E</b> Sit down', seated: '<b>E</b> Get up', shut: '<b>E</b> Open the door', open: '<b>E</b> Shut the door', low: '<b>Ctrl</b> Stand up', swimming: '<b>Q</b> Dive &nbsp; <b>Shift</b> Faster', under: '<b>Space</b> Up &nbsp; <b>Q</b> Down', ledge: '<b>Space</b> Climb out', landing: '<b>W A S D</b> Row &nbsp; <b>E</b> Step out' };
       hints.loading = `${hints.near} with it &nbsp; ${hints.carrying}`;
       // Q and not Ctrl: Ctrl with W would close the page.
       const steer = '<b>W S</b> Ahead, back &nbsp; <b>A D</b> or mouse Steer &nbsp; <b>Space Q</b> Up, down &nbsp; <b>Shift</b> Faster &nbsp; <b>V</b> View';
@@ -1136,12 +1162,12 @@
         adrift: '<b>W</b> Taxi &nbsp; <b>Space</b> Take off &nbsp; Too deep to climb out', flying: steer,
         steep: 'Too steep to land here', edge: 'The wind turns you back: that is as far as the world goes',
       };
-      if (held.ship && (held.ship !== 'beside' || !(held.seat || held.hands || held.boat))) {
+      if (held.ship && (held.ship !== 'beside' || !(held.seat || held.door || held.hands || held.boat))) {
         handsHint.innerHTML = aboard[held.ship];
         handsHint.style.display = aboard[held.ship] ? 'block' : 'none';
         return;
       }
-      const state = (held.hands === 'carrying' && (held.boat === 'near' ? 'loading' : held.hands)) || held.seat || held.hands || held.boat;
+      const state = (held.hands === 'carrying' && (held.boat === 'near' ? 'loading' : held.hands)) || held.seat || held.door || held.hands || held.boat || held.body;
       handsHint.innerHTML = hints[state] || '';
       handsHint.style.display = state ? 'block' : 'none';
     }
@@ -1149,10 +1175,6 @@
     function interactWith(id) {
       const entry = loreData?.interactables?.[id];
       if (!entry) return;
-      if (entry.action === 'open_gallery') {
-        openDrawer('renders');
-        return;
-      }
       activeDialogue = entry;
       dlgIndex = 0;
       renderDialogue();
@@ -1360,11 +1382,13 @@
       try {
         loaderStatus.textContent = 'Starting the engine…';
         const engine = await import('./mindtide.js');
-        game = engine;
         // Starting the event loop throws on purpose: it never returns.
         await engine.default({ module_or_path: './mindtide_bg.wasm' }).catch((err) => {
           if (!String(err).includes('Using exceptions for control flow')) throw err;
         });
+        // What is switched on or off decides what gets built. Usually known long before this.
+        await Promise.race([talk.told, new Promise((r) => setTimeout(r, 1500))]);
+        game = engine;
         unsent.splice(0).forEach(sendCmd);
       } catch (err) {
         game = null;

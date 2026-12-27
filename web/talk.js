@@ -17,6 +17,8 @@ export const trying = location.pathname.startsWith('/preview/');
 
 export function makeTalk(world) {
   const said = box('said'), offer = box('offer');
+  let tellFirst;
+  const told = new Promise((r) => { tellFirst = r; }); // the settings have been passed on once
   let rev = '', news = null, first = null, waiting = null, seen = parseInt(kept('mindtide_heard'), 10) || 0;
   const known = () => !!kept('mindtide_key');
   let going = null; // the version on offer: 'live' or 'preview'
@@ -95,16 +97,17 @@ export function makeTalk(world) {
     first ??= { live: news.live, preview: news.preview?.id };
     if (rev !== news.rev) {
       rev = news.rev;
-      const { numbers = {}, objects = {}, sounds = {} } = news.settings;
-      const all = JSON.stringify([numbers, objects]);
-      if (all !== ask.last) world.send({ type: 'tune', numbers, objects });
+      const { numbers = {}, objects = {}, switches = {}, sounds = {} } = news.settings;
+      const all = JSON.stringify([numbers, objects, switches]);
+      if (all !== ask.last) world.send({ type: 'tune', numbers, objects, switches });
       ask.last = all;
+      tellFirst();
       world.tuneSounds(sounds);
       consider();
     }
     hear(news.said);
   }
-  ask.last = '[{},{}]';
+  ask.last = '[{},{},{}]';
 
   (async () => {
     for (;;) {
@@ -158,5 +161,5 @@ export function makeTalk(world) {
     close: world.close,
   });
 
-  return { terminal, version, go, comeBack };
+  return { terminal, version, go, comeBack, told };
 }

@@ -14,7 +14,7 @@ from mathutils import Matrix, Vector, noise
 
 from sculpt import Clay, cut, melt, noise3
 
-SHAPES = {"crag": 10, "boulder": 14, "pebble": 3, "pine": 99, "bush": 5, "driftwood": 3, "stick": 6, "slab": 6}
+SHAPES = {"crag": 10, "boulder": 40, "pebble": 3, "pine": 99, "bush": 5, "driftwood": 3, "stick": 6, "slab": 6}
 
 
 def _finish(name, bm, material, smooth):
@@ -141,7 +141,7 @@ def _broken(name, rng):
     seed = rng.randint(0, 9999)
     # Beds weather at different speeds, so the sides are stepped.
     bed = noise3(z / rng.uniform(0.10, 0.17), s.x * 0.25, s.y * 0.25, seed)
-    rock = rock + np.sign(bed) * np.minimum(np.abs(bed) * 3, 1) * 0.048
+    rock = rock + np.sign(bed) * np.minimum(np.abs(bed) * 3, 1) * 0.048 * np.clip((high - 0.03 - np.abs(z)) / 0.10, 0, 1)
     split = s.x * rng.uniform(0.6, 1) + s.y * rng.uniform(-0.7, 0.7) - rng.uniform(-0.3, 0.3) + s.noise(0.5, seed + 4) * 0.09
     rock = rock + 0.11 * np.exp(-((split / 0.032) ** 2))
     rock = rock + s.noise(0.42, seed + 1) * 0.055 + s.noise(0.17, seed + 2) * 0.030 + s.noise(0.09, seed + 3) * 0.012
@@ -150,9 +150,118 @@ def _broken(name, rng):
 
 
 def boulder(name, rng):
-    if int(name.split("_")[1]) % 2 == 0:
-        return _broken(name, rng)
-    return _worn(name, rng)
+    """After reference/rock-turf/02 and /03 and reference/cliff: what lies about on a shore came
+    there in different ways, and one kind lies beside the other."""
+    kinds = (_worn, _broken, _loaf, _leaves, _split, _broken, _wedge, _leaves)
+    return kinds[int(name.split("_")[1]) % len(kinds)](name, rng)
+
+
+def _skin(s, rock, rng, coarse, fine, pits):
+    """What years do to a face: hollows, grain, and pits where softer bits fell out."""
+    seed = rng.randint(0, 9999)
+    rock = rock + s.noise(0.50, seed) * coarse + s.noise(0.19, seed + 1) * fine + s.noise(0.09, seed + 2) * fine * 0.45
+    if pits:
+        holes = np.clip(s.noise(0.15, seed + 3) - 0.28, 0, 1) * np.clip(s.noise(0.7, seed + 4) + 0.25, 0, 1)
+        rock = rock + holes * pits
+    return rock
+
+
+def _loaf(name, rng):
+    """Rolled about by the sea till it was round, then left lying: long, low, one side
+    flatter, one end lately broken off."""
+    s = Clay((-1.6, -1.25, -0.75), (1.6, 1.25, 0.95), 0.048)
+    long, deep, tall = rng.uniform(1.0, 1.35), rng.uniform(0.55, 0.85), rng.uniform(0.36, 0.58)
+    power = rng.uniform(2.3, 3.2)  # between an egg and a box
+    bend = s.y + 0.16 * rng.uniform(-1, 1) * s.x ** 2
+    taper = 1 + s.x * rng.uniform(-0.22, 0.22)
+    size = (np.abs(s.x / long) ** power + np.abs(bend / (deep * taper)) ** power + np.abs(s.z / (tall * taper)) ** power) ** (1 / power)
+    rock = (size - 1) * tall
+    n = Vector((rng.choice((-1, 1)), rng.uniform(-0.6, 0.6), rng.uniform(-0.2, 0.7))).normalized()
+    cut = s.x * n.x + s.y * n.y + s.z * n.z - long * rng.uniform(0.60, 0.82) + s.noise(0.45, rng.randint(0, 9999)) * 0.07
+    rock = -melt(-rock, -cut, 0.025)
+    # One band of harder rock stands out a little all round.
+    band = s.z + s.x * rng.uniform(-0.4, 0.4) + s.y * rng.uniform(-0.3, 0.3) - rng.uniform(-0.1, 0.2)
+    rock = rock - 0.035 * np.exp(-((band / 0.05) ** 2))
+    rock = _skin(s, rock, rng, 0.050, 0.014, 0.10)
+    return _skyward(s.mesh(name, rock, lambda p, n: np.full((len(p), 3), 0.5), "Rock", faces=1500), -0.35, 0.5)
+
+
+def _leaves(name, rng):
+    """A piece of layered cliff that fell on its side: the beds stand open like the leaves of a
+    wet book, some broken shorter than others."""
+    s = Clay((-1.4, -1.25, -0.95), (1.4, 1.25, 1.15), 0.038)
+    lean, roll = rng.uniform(0.15, 0.85) * rng.choice((-1, 1)), rng.uniform(-0.3, 0.3)
+    over = Vector((-lean, -roll, 1)).normalized()
+    z = s.x * over.x + s.y * over.y + s.z * over.z
+    along = Vector((1, 0, 0)) - over * over.x
+    along.normalize()
+    across = over.cross(along)
+    x = s.x * along.x + s.y * along.y + s.z * along.z
+    y = s.x * across.x + s.y * across.y + s.z * across.z
+    wave = s.noise(0.9, rng.randint(0, 9999)) * 0.06
+    rock, at, top = np.full(s.x.shape, 9.0), -0.62, rng.uniform(0.32, 0.62)
+    long, deep = rng.uniform(0.75, 1.0), rng.uniform(0.50, 0.75)
+    while at < top:
+        h = rng.uniform(0.09, 0.15) if rng.random() < 0.55 else rng.uniform(0.17, 0.30)
+        h = max(h, top - at) if top - at - h < 0.09 else h
+        side = np.full(s.x.shape, -9.0)
+        start = rng.uniform(0, 6.28)
+        corners = rng.randint(5, 7)
+        dx, dy = rng.uniform(-0.12, 0.12), rng.uniform(-0.10, 0.10)
+        for k in range(corners):
+            a = start + k * 6.283 / corners + rng.uniform(-0.3, 0.3)
+            reach = math.hypot(math.cos(a) * long, math.sin(a) * deep) * rng.uniform(0.70, 1.0)
+            side = np.maximum(side, (x - dx) * math.cos(a) + (y - dy) * math.sin(a) - reach)
+        # No corner so long and thin that it would have broken off.
+        side = np.maximum(side, (np.hypot(x / long, y / deep) - 1.0) * deep)
+        flat = np.maximum(at - 0.035 - z - wave, z + wave - at - h)
+        # Edges rounded, so a groove runs between two beds; no hollows further in.
+        rock = np.minimum(rock, -melt(-side, -flat, 0.05))
+        at += h
+    # Held together inside.
+    rock = np.minimum(rock, np.maximum((np.hypot(x / long, y / deep) - 0.62) * deep, np.maximum(-0.6 - z - wave, z + wave - top + 0.05)))
+    rock = _skin(s, rock, rng, 0.026, 0.013, 0.05)
+    return _skyward(s.mesh(name, rock, lambda p, n: np.full((len(p), 3), 0.5), "Rock", faces=2100), -0.4, 0.6)
+
+
+def _split(name, rng):
+    """Frost got into it: two halves that still fit, one sunk and leaning away."""
+    s = Clay((-1.5, -1.2, -0.75), (1.5, 1.2, 1.1), 0.048)
+    long, deep, tall = rng.uniform(0.85, 1.1), rng.uniform(0.60, 0.85), rng.uniform(0.55, 0.85)
+    cuts = [(Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0.1, 0.6))).normalized(), rng.uniform(0.62, 0.90)) for _ in range(7)]
+    seed, turn, gap = rng.randint(0, 9999), rng.uniform(-0.5, 0.5), rng.uniform(0.05, 0.11)
+
+    def half(sign):
+        lean = sign * rng.uniform(0.03, 0.20)
+        c, d = math.cos(lean), math.sin(lean)
+        x, z = (s.x - sign * gap) * c - s.z * d, (s.x - sign * gap) * d + s.z * c + (rng.uniform(0.05, 0.22) if sign > 0 else 0)
+        whole = (np.sqrt((x / long) ** 2 + (s.y / deep) ** 2 + (z / tall) ** 2) - 1) * min(long, deep, tall)
+        for n, far in cuts:
+            reach = math.sqrt((n.x * long) ** 2 + (n.y * deep) ** 2 + (n.z * tall) ** 2) * far
+            whole = -melt(-whole, -(x * n.x + s.y * n.y + z * n.z - reach), 0.045)
+        crack = x + s.y * turn + noise3(s.y / 0.5, z / 0.5, x * 0, seed) * 0.10
+        return -melt(-whole, sign * crack, 0.014)
+
+    rock = np.minimum(half(-1), half(1))
+    rock = _skin(s, rock, rng, 0.045, 0.018, 0.07)
+    return _skyward(s.mesh(name, rock, lambda p, n: np.full((len(p), 3), 0.5), "Rock", faces=1900), -0.4, 0.7)
+
+
+def _wedge(name, rng):
+    """One big flake that came to stand on its edge: a steep face, a sloping back, a chipped crest."""
+    s = Clay((-1.3, -1.1, -0.85), (1.3, 1.1, 1.25), 0.048)
+    long, high = rng.uniform(0.70, 1.0), rng.uniform(0.75, 1.05)
+    steep, back = rng.uniform(0.05, 0.30), rng.uniform(0.65, 1.0)
+    crest = high - np.abs(s.x + rng.uniform(-0.35, 0.35)) * rng.uniform(0.30, 0.65) + noise3(s.x / 0.28, s.x * 0, s.x * 0, rng.randint(0, 9999)) * 0.10
+    face = -s.y - rng.uniform(0.28, 0.40) + s.z * steep
+    slope = (s.y + s.z * back - rng.uniform(0.48, 0.62)) / math.hypot(1, back)
+    ends = np.abs(s.x + s.z * rng.uniform(-0.3, 0.3)) - long + s.y * rng.uniform(-0.25, 0.25)
+    rock = -melt(-np.maximum(face, slope), -np.maximum(ends, s.z - crest), 0.05)
+    # Scales came off the face, one under the other.
+    step = noise3(s.x / 0.75, s.z / 0.32, s.x * 0, rng.randint(0, 9999))
+    rock = rock + np.where(face > slope, 0.05 * np.sign(step) * np.minimum(np.abs(step) * 4, 1), 0)
+    rock = _skin(s, rock, rng, 0.050, 0.020, 0.05)
+    return _skyward(s.mesh(name, rock, lambda p, n: np.full((len(p), 3), 0.5), "Rock", faces=1500), -0.4, 0.8)
 
 
 def _worn(name, rng):

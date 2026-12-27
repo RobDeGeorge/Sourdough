@@ -2,7 +2,7 @@
 //! movement, so a gamepad, touch controls or a test can fill in the same thing.
 
 use bevy::input::InputSystems;
-use bevy::input::mouse::AccumulatedMouseMotion;
+use bevy::input::mouse::MouseMotion;
 use bevy::prelude::*;
 
 use crate::messages::{ToGame, ToUi};
@@ -11,6 +11,8 @@ use crate::state::{AppState, PanelOpen};
 const BASE_SENSITIVITY: f32 = 0.0024;
 const KEY_LOOK_SPEED: f32 = 1.65;
 const MAX_PITCH: f32 = 1.38;
+/// No hand moves a mouse this many pixels at once: the system put the pointer somewhere.
+const JUMP: f32 = 300.0;
 
 /// What the player wants to do right now.
 #[derive(Resource)]
@@ -22,6 +24,8 @@ pub struct PlayerIntent {
     pub sprint: bool,
     /// Held until the next movement tick uses it, so a quick tap is never lost.
     pub jump: bool,
+    /// Down, or up again. Held until the next movement tick, like `jump`.
+    pub crouch: bool,
     /// Held until handled.
     pub toggle_mode: bool,
     /// True for the one frame the key went down.
@@ -47,6 +51,7 @@ impl Default for PlayerIntent {
             travel: Vec3::ZERO,
             sprint: false,
             jump: false,
+            crouch: false,
             toggle_mode: false,
             interact: false,
             bookmark: false,
@@ -107,7 +112,8 @@ impl Plugin for InputPlugin {
 fn read_input(
     time: Res<Time>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
-    mouse: Res<AccumulatedMouseMotion>,
+    mut mouse: MessageReader<MouseMotion>,
+    mut caught: Local<bool>,
     panel: Res<PanelOpen>,
     mut intent: ResMut<PlayerIntent>,
 ) {
@@ -118,15 +124,18 @@ fn read_input(
     if panel.0 {
         // A key let go while typing is never heard of: let go of them all now.
         keys.release_all();
+        mouse.clear();
+        *caught = false;
         intent.travel = Vec3::ZERO;
         intent.sprint = false;
         intent.jump = false;
+        intent.crouch = false;
         return;
     }
 
     // In the browser the page reports the mouse itself: see ui/web.rs.
     if cfg!(not(target_arch = "wasm32")) {
-        intent.turn(mouse.delta);
+        intent.turn(hand(mouse.read().map(|m| m.delta), &mut caught));
     }
 
     let axis = |plus: &[KeyCode], minus: &[KeyCode]| {
@@ -145,12 +154,27 @@ fn read_input(
     );
     intent.sprint = keys.any_pressed([ShiftLeft, ShiftRight]);
     intent.jump |= keys.just_pressed(Space);
+    // A tap and not a hold: the browser closes the page on Ctrl with W.
+    intent.crouch |= keys.any_just_pressed([ControlLeft, ControlRight]);
     intent.toggle_mode |= keys.just_pressed(Tab);
     intent.interact = keys.just_pressed(KeyE);
     intent.bookmark = keys.just_pressed(KeyC);
     intent.throw = keys.just_pressed(KeyF);
     intent.grab = keys.just_pressed(KeyG);
     intent.change_view = keys.just_pressed(KeyV);
+}
+
+/// How far the mouse was moved by hand. The first movement after it is caught may be the
+/// way from wherever the pointer was, and does not count.
+fn hand(moves: impl Iterator<Item = Vec2>, caught: &mut bool) -> Vec2 {
+    let mut sum = Vec2::ZERO;
+    for by in moves {
+        debug!("mouse {by}");
+        if std::mem::replace(caught, true) && by.abs().max_element() < JUMP {
+            sum += by;
+        }
+    }
+    sum
 }
 
 impl PlayerIntent {
@@ -195,5 +219,18 @@ fn bookmark(
             pos: camera.translation.into(),
             target: (camera.translation + camera.forward() * 12.0).into(),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_hand_turns_the_view() {
+        let mut caught = false;
+        let by = |x: f32| Vec2::new(x, 0.0);
+        assert_eq!(hand([by(120.0), by(3.0), by(4.0)].into_iter(), &mut caught), by(7.0));
+        assert_eq!(hand([by(640.0), by(-5.0)].into_iter(), &mut caught), by(-5.0));
     }
 }

@@ -20,7 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 from cairn import cairn
 from grain import grain
 from shade import shade
-from mindtide import finish, material
+import worn
+from mindtide import each, finish, material
 
 WOOD = {"PBR_DockPlanks", "PBR_DarkTimber"}
 
@@ -31,13 +32,13 @@ def board(bm, size, at, turn=None, bevel=0.004, mat=0, wear=None):
     made = bmesh.ops.create_cube(bm, size=1.0)["verts"]
     for v in made:
         v.co = Vector(v.co[i] * size[i] + r.uniform(-1, 1) * 0.0018 for i in range(3))
-    edges = list({e for v in made for e in v.link_edges})
+    edges = each(e for v in made for e in v.link_edges)
     out = bmesh.ops.bevel(bm, geom=edges, offset=bevel, segments=1, affect="EDGES")
-    verts = {v for f in out["faces"] for v in f.verts} | {v for v in made if v.is_valid}
+    verts = each([v for f in out["faces"] for v in f.verts] + [v for v in made if v.is_valid])
     m = Matrix.Translation(at) @ (turn or Matrix())
     for v in verts:
         v.co = m @ v.co
-    for f in {f for v in verts for f in v.link_faces}:
+    for f in each(f for v in verts for f in v.link_faces):
         f.material_index = mat
 
 
@@ -46,26 +47,18 @@ def wood(name):
 
 
 def crate(seed=1, size=(0.62, 0.44, 0.36)):
-    """A slatted fish crate: gaps between the boards, battens inside the ends."""
-    r = random.Random(seed)
-    bm = bmesh.new()
-    x, y, z = size
-    t = 0.016
-    for side in (-1, 1):
-        for i in range(3):  # long sides
-            h = z / 3 - 0.018
-            board(bm, (x, t, h), (0, side * (y - t) / 2, z * (i + 0.5) / 3 + r.uniform(-1, 1) * 0.003),
-                  Matrix.Rotation(r.uniform(-1, 1) * 0.008, 4, "Y"), wear=r)
-        for i in range(3):  # ends
-            h = z / 3 - 0.012
-            board(bm, (t, y - 2 * t - 0.002, h), (side * (x / 2 - t / 2 - 0.022), 0, z * (i + 0.5) / 3), wear=r)
-        for e in (-1, 1):
-            board(bm, (0.030, 0.030, z - 0.012), (side * (x / 2 - 0.055), e * (y / 2 - t - 0.016), z / 2 + 0.004), mat=1, wear=r)
-    for i in range(4):  # floor
-        w = (y - 2 * t) / 4
-        board(bm, (x - 0.08, w - 0.012, t), (0, -y / 2 + t + w * (i + 0.5), 0.022), wear=r)
-    me = finish(f"Own_Crate_{seed}", bm, [wood("PBR_DockPlanks"), wood("PBR_DarkTimber")], 25)
-    return me
+    return worn.crate(f"Own_Crate_{seed}", seed, size, wood("PBR_DockPlanks"), wood("PBR_DarkTimber"), material("Iron_Forged", (0.02, 0.02, 0.022), 0.6, 0.8))
+
+
+def barrels():
+    """Every barrel its own."""
+    for n, o in enumerate(sorted((o for o in bpy.data.objects if o.type == "MESH" and "Barrel" in o.name), key=lambda o: o.name)):
+        old, name = o.data, f"Own_Barrel_{n}"
+        if name in bpy.data.meshes:
+            bpy.data.meshes[name].name = name + "_old"
+        o.data = worn.barrel(name, n + 1, wood("PBR_DockPlanks"), material("Iron_Forged", (0.02, 0.02, 0.022), 0.6, 0.8))
+        if not old.users:
+            bpy.data.meshes.remove(old)
 
 
 def tube(bm, points, radius, mat, sides=6, closed=False):
@@ -132,7 +125,8 @@ def bucket():
         turn = Matrix.Rotation(a, 4, "Z") @ Matrix.Rotation(0.13, 4, "Y")
         at = Vector((math.cos(a) * 0.135, math.sin(a) * 0.135, h / 2))
         board(bm, (0.014, math.tau * 0.150 / n - 0.0015, h + r.uniform(-0.004, 0.004)), at, turn, 0.003, wear=r)
-    bmesh.ops.create_circle(bm, cap_ends=True, segments=20, radius=0.122, matrix=Matrix.Translation((0, 0, 0.035)))
+    # In slices from the middle: one flat round face is cut into triangles another way on each export.
+    bmesh.ops.create_circle(bm, cap_ends=True, cap_tris=True, segments=20, radius=0.122, matrix=Matrix.Translation((0, 0, 0.035)))
     for z, rad in ((0.055, 0.1335), (0.205, 0.153)):
         rings = [[bm.verts.new((math.cos(a) * (rad + o), math.sin(a) * (rad + o), z + d)) for a in np.linspace(0, math.tau, 26, endpoint=False)]
                  for o, d in ((0.0, -0.012), (0.004, -0.012), (0.007, 0.012), (0.002, 0.012))]
@@ -584,19 +578,19 @@ def brackets(dock):
     bm = bmesh.new()
     bm.from_mesh(dock.data)
     bm.transform(dock.matrix_world)
-    todo, posts = {f for f in bm.faces if f.material_index == iron}, []
+    todo, posts = dict.fromkeys(f for f in bm.faces if f.material_index == iron), []
     while todo:
-        part = [todo.pop()]
+        part = [todo.popitem()[0]]
         for f in part:
-            for g in {g for e in f.edges for g in e.link_faces} & todo:
-                todo.remove(g)
+            for g in each(g for e in f.edges for g in e.link_faces if g in todo):
+                del todo[g]
                 part.append(g)
-        spots = {v for f in part for v in f.verts}
+        spots = each(v for f in part for v in f.verts)
         low, high = min(v.co.z for v in spots), max(v.co.z for v in spots)
         if 3.55 < low and high > 3.75:  # the cap on a post
             posts.append(sum((v.co for v in spots), Vector()) / len(spots))
         elif low > 2.6:
-            bmesh.ops.delete(bm, geom=list(spots), context="VERTS")
+            bmesh.ops.delete(bm, geom=spots, context="VERTS")
     for post in posts:
         out = 1 if post.x < -2 else -1  # over the boards
         at = lambda a, z: Vector((post.x + out * a, post.y, z))
@@ -772,6 +766,8 @@ def main():
     round_tower()
     if "LanternDock_Structure" in bpy.data.objects:
         brackets(bpy.data.objects["LanternDock_Structure"])
+        print(f"wore {worn.wear_deck(bpy.data.objects['LanternDock_Structure'])} deck boards")
+    barrels()
     made = {
         "crate1": crate(1), "crate2": crate(2, (0.56, 0.42, 0.33)), "crate3": crate(3, (0.60, 0.40, 0.17)), "bucket": bucket(),
         "green": glass_float("Green", (0.035, 0.17, 0.12), 0.17), "amber": glass_float("Amber", (0.34, 0.115, 0.018), 0.13),

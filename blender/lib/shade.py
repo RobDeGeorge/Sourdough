@@ -63,7 +63,23 @@ def _house():
         return lambda p: False
     cos, sin = math.cos(math.radians(h["turn"])), math.sin(math.radians(h["turn"]))
 
+    def in_tower(p):
+        t = h.get("tower")
+        if not t or not t["floor"] - 0.1 < p.z < t["ceiling"]:
+            return False
+        a = math.radians(t["faces"])
+        x, y = p.x - t["middle"][0], p.y + t["middle"][1]
+        out, aside = x * math.cos(a) + y * math.sin(a), abs(y * math.cos(a) - x * math.sin(a))
+        start, stop, half, top = t["front"]
+        r, wall = math.hypot(x, y), 3.70 - 0.0635 * (p.z - 7.10)  # as in indoors.rs
+        return (r < t["radius"] + 0.05 or p.z > 9.1 and r < wall - 0.30
+                or 0 < out < start and r > wall - 0.06 and aside < half and p.z < top - 0.1 - 0.75 * aside
+                or start < out < stop and aside < half and p.z < top
+                or 0 < out <= start and aside < t["way"][0] + 0.02 and p.z < t["floor"] + t["way"][1] + 0.02)
+
     def inside(p):
+        if in_tower(p):
+            return True
         if not h["floor"] - 0.1 < p.z < h["ceiling"] + 0.1:
             return False
         x, y = p.x - h["middle"][0], p.y + h["middle"][1]
@@ -89,7 +105,8 @@ def _through_windows(tree, at, n):
 def shade(objects):
     """Bake every mesh in `objects`. Things that move see only themselves."""
     indoors = _house()
-    built = [o for o in objects if o.type == "MESH" and not o.name.startswith(SKIP) and len(o.data.polygons)]
+    built = [o for o in objects if o.type == "MESH" and not o.name.startswith(SKIP) and len(o.data.polygons)
+             and not o.name.endswith("_Far")]  # a plainer copy, inside what it was made from
     fixed = [o for o in built if o.get("solid") not in ("loose", "boat") and not o.get("hang") and not o.name.startswith(("Mara", "Oar_"))]
     ground = [o for o in objects if o.name == "Ground"]
     world = _tree(fixed + ground)
@@ -109,6 +126,20 @@ def shade(objects):
             a[3::4] = [_open(tree, m @ v.co, (turn @ v.normal).normalized()) for v in me.vertices]
             old.data.foreach_set("color", a)
             continue
+        if o.get("swings"):
+            # A door is baked in one place and stands in many. By its own shape only; the
+            # side towards -x is in the room, where a window's worth of sky is a quarter.
+            layer = old or me.color_attributes.new("Color", "FLOAT_COLOR", "CORNER")
+            own = _tree([o])
+            a = np.ones(len(me.loops) * 4, np.float32)
+            for p in me.polygons:
+                n = (turn @ p.normal).normalized()
+                for k in p.loop_indices:
+                    spot = (m @ me.vertices[me.loops[k].vertex_index].co).lerp(m @ p.center, 0.12)
+                    a[k * 4 + 3] = _open(own, spot, n) * (0.25 if p.normal.x < -0.2 or p.center.x < 0 else 0.75)
+            layer.data.foreach_set("color", a)
+            me.color_attributes.active_color_index = me.color_attributes.render_color_index = me.color_attributes.find("Color")
+            continue
         layer = old or me.color_attributes.new("Color", "FLOAT_COLOR", "CORNER")
         a = np.ones(len(me.loops) * 4, np.float32)
         clear = {i for i, s in enumerate(me.materials) if s and s.name.startswith(CLEAR)}
@@ -116,6 +147,7 @@ def shade(objects):
             if p.material_index in clear:
                 continue
             n = (turn @ p.normal).normalized()
+            flat = n
             middle = m @ p.center
             room = indoors(middle + n * 0.05)
             for k in p.loop_indices:
@@ -127,6 +159,9 @@ def shade(objects):
                 elif tree is not world:
                     a[k * 4 + 3] = 0.15 * _open(tree, spot, n)  # it may be carried anywhere
                 else:
+                    # What is round is judged as round: by the flat of each side a tin looks cut from wood.
+                    n = (turn @ me.corner_normals[k].vector).normalized()
+                    n = n if n.dot(flat) > 0.5 else flat
                     key = (*(round(c, 3) for c in corner), *(round(c, 1) for c in n))
                     if key not in seen:
                         # Close corners are darker than the windows alone make them.

@@ -24,7 +24,7 @@ use crate::area::CurrentArea;
 pub type Painted = ExtendedMaterial<StandardMaterial, PaintedLight>;
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-#[bind_group_data(Hides)]
+#[bind_group_data(Variant)]
 pub struct PaintedLight {
     #[uniform(100)]
     pub air: Air,
@@ -34,13 +34,21 @@ pub struct PaintedLight {
     pub lamp_map: Handle<Image>,
 }
 
-/// Weed is blended with the sea before it, but must hide the weed behind it.
+/// What needs a pipeline of its own.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Hides(bool);
+pub struct Variant {
+    /// Weed is blended with the sea before it, but must hide the weed behind it.
+    hides: bool,
+    /// Its lines in the shader are for it alone: in the shader of all, all surfaces pay.
+    mullein: bool,
+    /// So are those of the lighthouse: its lens, its walls, and the lit panes, which look out from inside.
+    tower: bool,
+}
 
-impl From<&PaintedLight> for Hides {
+impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
-        Self(paint.surface.kind.x == 16.0)
+        let kind = paint.surface.kind;
+        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0) }
     }
 }
 
@@ -107,6 +115,13 @@ pub enum Kind {
 }
 
 impl PaintedLight {
+    /// Leaves with felt on them, that the sun shines through.
+    pub fn mullein(area: &CurrentArea) -> Self {
+        let mut light = Self::new(area, Kind::Leaf);
+        light.surface.kind.w = 4.0;
+        light
+    }
+
     pub fn new(area: &CurrentArea, kind: Kind) -> Self {
         let look = &area.def.look;
         let (code, sway) = match kind {
@@ -186,7 +201,18 @@ impl MaterialExtension for PaintedLight {
         _: &MeshVertexBufferLayoutRef,
         key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        if key.bind_group_data.0
+        if key.bind_group_data.mullein {
+            descriptor.vertex.shader_defs.push("MULLEIN".into());
+            if let Some(fragment) = &mut descriptor.fragment {
+                fragment.shader_defs.push("MULLEIN".into());
+            }
+        }
+        if key.bind_group_data.tower
+            && let Some(fragment) = &mut descriptor.fragment
+        {
+            fragment.shader_defs.push("TOWER".into());
+        }
+        if key.bind_group_data.hides
             && let Some(depth) = &mut descriptor.depth_stencil
         {
             depth.depth_write_enabled = Some(true);
@@ -276,7 +302,13 @@ fn paint_scene(
                 base.perceptual_roughness = 0.88;
             }
             let mut extension = PaintedLight::new(&area, kind);
-            extension.surface.kind.w = name.is_some_and(|n| matches!(n.0.as_str(), "Lantern_Glass" | "Emissive_Fresnel")) as u32 as f32;
+            extension.surface.kind.w = match name.map(|n| n.0.as_str()) {
+                Some("Lantern_Glass") => 1.0,
+                Some("Emissive_Fresnel") => 2.0,
+                Some("Glass_LanternRoom") => 3.0,
+                Some("Indoor_Limewash") => 4.0,
+                _ => 0.0,
+            };
             let paint = painted.add(Painted { base, extension });
             if kind == Kind::Land {
                 land = Some(paint.clone());
