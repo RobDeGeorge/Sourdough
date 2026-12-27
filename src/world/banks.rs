@@ -3,11 +3,17 @@
 //! stream and the paths in the land's `tiles.json`; their shapes are `assets/things/wet_stones`.
 
 use avian3d::prelude::*;
-use bevy::camera::visibility::VisibilityRange;
+use bevy::camera::primitives::MeshAabb;
+use bevy::camera::visibility::{NoAutoAabb, VisibilityRange};
 use bevy::gltf::GltfAssetLabel;
+use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
+use super::herbs::patchy;
 use super::brook::{REACH, Still, Stream, foot};
+use super::fern;
+use super::heather;
+use super::lights::SHADOW_ONLY;
 use super::collision;
 use super::origin::Origin;
 use super::painted::{Painted, PaintedLight};
@@ -57,7 +63,7 @@ fn begin(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>
 }
 
 /// All of them at once, when the land's plan and every shape are here.
-fn set_down(mut commands: Commands, shapes: Res<Shapes>, land: Res<Land>, plans: Res<Assets<Plan>>, area: Res<CurrentArea>, origin: Res<Origin>, meshes: Res<Assets<Mesh>>, mut painted: ResMut<Assets<Painted>>) {
+fn set_down(mut commands: Commands, shapes: Res<Shapes>, land: Res<Land>, plans: Res<Assets<Plan>>, area: Res<CurrentArea>, origin: Res<Origin>, switches: Res<Switches>, mut meshes: ResMut<Assets<Mesh>>, mut painted: ResMut<Assets<Painted>>) {
     let Some(plan) = plans.get(&land.plan) else { return };
     let Some(all) = shapes.0.iter().map(|h| meshes.get(h)).collect::<Option<Vec<_>>>() else { return };
     commands.remove_resource::<Shapes>();
@@ -70,11 +76,15 @@ fn set_down(mut commands: Commands, shapes: Res<Shapes>, land: Res<Land>, plans:
         extension: PaintedLight::wet_stone(&area),
     });
     let middle = origin.here(IVec2::ZERO);
+    let mut green = vec![];
     for s in &plan.streams {
         let mut stones = around(&s.pool, foot(s));
         stones.extend(along(s, &plan.ways));
         stones.extend(stepping(&s.line, &s.deep, REACH, &plan.ways, SHAPES.len() - STEPS).into_iter().map(|stone| Stone { kind: STEPS + stone.kind, ..stone }));
         info!("banks: {} stones in and by the stream", stones.len());
+        if switches.on("stream_ferns") {
+            green.extend(ferns(s, &plan.ways, &stones));
+        }
         for stone in stones {
             let at = Transform {
                 translation: stone.at + Vec3::new(middle.x, 0.0, middle.y),
@@ -87,6 +97,84 @@ fn set_down(mut commands: Commands, shapes: Res<Shapes>, land: Res<Land>, plans:
             }
         }
     }
+    if green.is_empty() {
+        return;
+    }
+    let leaf = heather::paint(&area, &mut painted);
+    let shapes: Vec<_> = (0..fern::KINDS)
+        .map(|kind| {
+            [0, 1, 2].map(|simple| {
+                let mesh = fern::mesh(kind, simple);
+                (mesh.get_aabb(), meshes.add(mesh))
+            })
+        })
+        .collect();
+    info!("banks: {} ferns", green.len());
+    for f in green {
+        let at = Transform {
+            translation: f.at + Vec3::new(middle.x, 0.0, middle.y),
+            rotation: Quat::from_rotation_arc(Vec3::Y, f.up) * Quat::from_rotation_y(f.turn),
+            scale: Vec3::splat(f.size),
+        };
+        // The simplest shape throws the shadow of all of them, near by.
+        let drawn = [(0, 0.0, fern::SEEN[0], false), (1, fern::SEEN[0], fern::SEEN[1], false), (2, fern::SEEN[1], fern::SEEN[2], false), (2, 0.0, 22.0, true)];
+        for (simple, from, to, shadow) in drawn {
+            let (size, mesh) = &shapes[f.kind][simple];
+            let mut part = commands.spawn((InArea, Mesh3d(mesh.clone()), MeshMaterial3d(leaf.clone()), at, VisibilityRange::abrupt(from, to)));
+            if let Some(size) = size {
+                part.insert((*size, NoAutoAabb));
+            }
+            if shadow { part.insert(SHADOW_ONLY) } else { part.insert(NotShadowCaster) };
+        }
+    }
+}
+
+/// A fern on the bank.
+#[derive(Debug, Clone, Copy)]
+struct Green {
+    kind: usize,
+    at: Vec3,
+    up: Vec3,
+    turn: f32,
+    size: f32,
+}
+
+/// Ferns along the stream below the pool, in companies with gaps between them, on the ground beside
+/// the water that `deep` knows of. Not in the path, not in a stone, not where salt water comes.
+fn ferns(s: &Stream, ways: &[Vec2], stones: &[Stone]) -> Vec<Green> {
+    let mut all: Vec<Green> = vec![];
+    for (i, (at, deep)) in s.line.iter().zip(&s.deep).enumerate().skip(4) {
+        let Some(next) = s.line.get(i + 1) else { break };
+        if at.y > s.pool.middle.y - 0.01 || at.y < 0.9 {
+            continue;
+        }
+        let side = (*next - *at).with_y(0.0).normalize_or(Vec3::X).cross(Vec3::Y);
+        for right in [0, 1] {
+            let n = i * 2 + right + 5000;
+            // Four points to a metre.
+            let company = patchy(i as f32 / 17.0 + 40.0 * right as f32, 3.0, 83);
+            if luck(n, 20) > 0.42 * ((company - 0.42) * 4.0).clamp(0.0, 1.0) {
+                continue;
+            }
+            // From just above the water to where its data ends.
+            let last = deep.len() - 1;
+            let from_edge = (luck(n, 21) * 3.0) as usize;
+            let k = if right == 1 { last - 1 - from_edge.min(last - 1) } else { 1 + from_edge };
+            let high = -deep[k];
+            if !(0.10..1.1).contains(&high) {
+                continue;
+            }
+            let wide = 2.0 * REACH / last as f32;
+            let place = *at + side * (k as f32 * wide - REACH) + Vec3::Y * (high - 0.02);
+            let lean = (deep[k + 1] - deep[k - 1]) / (2.0 * wide);
+            let up = (Vec3::Y + side * lean).normalize();
+            let free = |p: Vec2, room: f32| p.distance_squared(place.xz()) > room * room;
+            if ways.iter().all(|w| free(*w, 1.7)) && stones.iter().all(|p| free(p.at.xz(), 0.75)) && all.iter().all(|f| free(f.at.xz(), 0.55)) {
+                all.push(Green { kind: number(n as i32, 1, 7) as usize % fern::KINDS, at: place, up: up.lerp(Vec3::Y, 0.5).normalize(), turn: luck(n, 22) * std::f32::consts::TAU, size: 0.72 + 0.55 * luck(n, 23) });
+            }
+        }
+    }
+    all
 }
 
 /// Round the pool, seen from its middle: how far round from where the fall comes down, in
@@ -261,6 +349,23 @@ mod tests {
         let stones = along(&s, &ways);
         assert!((6..=25).contains(&stones.len()), "{} stones", stones.len());
         assert!(stones.iter().all(|p| (0.9..1.9).contains(&p.at.z.abs()) && ways.iter().all(|w| w.distance(p.at.xz()) > 2.5)), "{stones:?}");
+    }
+
+    #[test]
+    fn ferns_stand_on_the_banks() {
+        let (_, deep, ways) = ford();
+        let long: Vec<Vec3> = (0..500).map(|i| Vec3::new(i as f32 * 0.25, 2.9 - i as f32 * 0.003, 0.0)).collect();
+        let s = Stream { deep: vec![deep[0]; long.len()], pool: pool(long[0]), line: long };
+        let ways: Vec<Vec2> = ways.iter().map(|w| *w + Vec2::X * 30.0).collect();
+        let green = ferns(&s, &ways, &[]);
+        assert!((25..=160).contains(&green.len()), "{} ferns", green.len());
+        for f in &green {
+            let water = 2.9 - f.at.x * 0.012;
+            assert!(f.at.z.abs() > 1.5 && (0.05..0.5).contains(&(f.at.y - water)), "in the water or in the air: {f:?}");
+            assert!(ways.iter().all(|w| w.distance(f.at.xz()) > 1.6), "in the path: {f:?}");
+            // The ground rises away from the water, so its up leans to it.
+            assert!(f.up.z * f.at.z <= 0.001, "{f:?}");
+        }
     }
 
     #[test]
