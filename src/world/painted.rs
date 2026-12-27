@@ -17,7 +17,7 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use super::air::Air;
 use super::lights::SHADOW_ONLY;
-use super::needles::{FAR, strokes};
+use super::needles::{As, FAR, solid};
 use super::slates;
 use crate::area::CurrentArea;
 
@@ -288,11 +288,11 @@ fn paint_scene(
         }
         if name.is_some_and(|n| n.0 == "Leaf_Pine" || n.0 == "Leaf_Far") {
             let woods = name.is_some_and(|n| n.0 == "Leaf_Far");
-            let Some(solid) = meshes.get(&mesh.0).and_then(|m| strokes(m, if woods { 2 } else { 3 })) else {
+            let Some(made) = meshes.get(&mesh.0).and_then(|m| solid(m, if woods { As::Clumps } else { As::Strokes(3) })) else {
                 warn!("needles without cards to make them from");
                 continue;
             };
-            let solid = Mesh3d(meshes.add(solid));
+            let solid = Mesh3d(meshes.add(made));
             let paint = whole.get_or_insert_with(|| {
                 let mut paint = painted.get(&*handle).expect("just made").clone();
                 paint.base.alpha_mode = AlphaMode::Opaque;

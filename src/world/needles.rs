@@ -17,12 +17,31 @@ const STROKES: [[[f32; 2]; 3]; 3] = [
     [[0.02, 0.08], [0.02, 0.42], [-0.92, 0.80]],
     [[-0.02, 0.02], [-0.02, 0.34], [0.88, 0.62]],
 ];
+/// The far woods have tufts more than a metre across, and of those three strokes make a star on
+/// a pole. They become a solid clump with a torn edge: these are its corners, in shares of the
+/// card as above, pulled in and out by `torn` so that no two are alike.
+const CLUMP: [[f32; 2]; 7] = [[-0.25, 0.0], [0.45, 0.04], [1.0, 0.42], [0.62, 0.78], [0.10, 1.06], [-0.55, 0.86], [-1.0, 0.36]];
+
+fn torn(card: usize, corner: usize) -> f32 {
+    let mut n = (card as u32).wrapping_mul(0x9E37_79B9) ^ (corner as u32 + 1).wrapping_mul(0x85EB_CA6B);
+    n = (n ^ (n >> 15)).wrapping_mul(0x2C1B_3C6D);
+    n ^= n >> 12;
+    0.62 + 0.55 * (n & 0xFFFF) as f32 / 65535.0
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum As {
+    /// Every so many-th card, as pointed strokes.
+    Strokes(usize),
+    Clumps,
+}
+
 /// What the shader makes of a needle's colour on the average, which strokes do without.
 const AS_NEEDLES: Vec3 = Vec3::new(1.15, 1.10, 0.76);
 
-/// Solid strokes for every `each`th card of `cards`. The far woods have trunks and dark
+/// Something solid for the `cards`. The far woods have trunks and dark
 /// shoots in the same mesh: those stay as they are. `None` if there are no cards.
-pub fn strokes(cards: &Mesh, each: usize) -> Option<Mesh> {
+pub fn solid(cards: &Mesh, how: As) -> Option<Mesh> {
     let at = cards.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?;
     let up = cards.attribute(Mesh::ATTRIBUTE_NORMAL)?.as_float3()?;
     let VertexAttributeValues::Float32x2(uv) = cards.attribute(Mesh::ATTRIBUTE_UV_0)? else { return None };
@@ -50,18 +69,30 @@ pub fn strokes(cards: &Mesh, each: usize) -> Option<Mesh> {
         let root = |x: f32| half.iter().copied().find(|i| (across(*i) - x).abs() < 0.1 && uv[*i][1] < 0.1);
         let (Some(a), Some(b), Some(d)) = (root(-1.0), root(1.0), half.iter().copied().find(|i| uv[*i][1] > 0.9)) else { continue };
         met += 1;
-        if (met - 1) % each != 0 {
+        if let As::Strokes(each) = how
+            && (met - 1) % each != 0
+        {
             continue;
         }
         let [pa, pb, tip] = [a, b, d].map(|i| Vec3::from(at[i]));
         let pd = if across(d) < 0.0 { tip } else { tip - (pb - pa) };
         let tone = paint[a].truncate() * AS_NEEDLES;
-        for stroke in STROKES {
-            for [x, y] in stroke {
-                points.push((pa + (pb - pa) * (x + 1.0) / 2.0 + (pd - pa) * y).to_array());
-                normals.push(up[a]);
-                // Darker at the root, where the others stand round it. The last number is the wind.
-                colors.push((tone * (0.72 + 0.40 * y)).extend(paint[a].w.lerp(paint[d].w, y)).to_array());
+        let mut put = |[x, y]: [f32; 2]| {
+            points.push((pa + (pb - pa) * (x + 1.0) / 2.0 + (pd - pa) * y).to_array());
+            normals.push(up[a]);
+            // Darker at the root, where the others stand round it. The last number is the wind.
+            colors.push((tone * (0.72 + 0.40 * y)).extend(paint[a].w.lerp(paint[d].w, y)).to_array());
+        };
+        match how {
+            As::Strokes(_) => STROKES.into_iter().flatten().for_each(&mut put),
+            As::Clumps => {
+                let rim: Vec<[f32; 2]> = CLUMP.iter().enumerate().map(|(k, [x, y])| {
+                    let pull = torn(met, k);
+                    [x * pull, 0.5 + (y - 0.5) * pull]
+                }).collect();
+                for k in 1..rim.len() - 1 {
+                    [rim[0], rim[k], rim[k + 1]].into_iter().for_each(&mut put);
+                }
             }
         }
     }
@@ -90,11 +121,11 @@ mod tests {
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.1, 0.2, 0.1, 0.0]; 4])
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[27.0, 0.0], [29.0, 0.0], [29.0, 1.0], [27.0, 1.0]])
             .with_inserted_indices(Indices::U32(vec![0, 1, 2, 0, 2, 3]));
-        let made = strokes(&card, 1).unwrap();
+        let made = solid(&card, As::Strokes(1)).unwrap();
         let points = made.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
         assert_eq!(points.len(), 9);
         assert!(points.iter().all(|p| (0.0..=2.0).contains(&p[0]) && (0.0..=3.0).contains(&p[1])), "{points:?}");
-        assert!(strokes(&Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default()), 1).is_none());
+        assert!(solid(&Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default()), As::Clumps).is_none());
 
         // A piece of trunk first, so that no card begins at a sixth corner.
         let trunk = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
@@ -103,12 +134,14 @@ mod tests {
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.3, 0.2, 0.1, 0.0]; 3])
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0, 0.0]; 3])
             .with_inserted_indices(Indices::U32(vec![0, 1, 2]));
-        assert!(strokes(&trunk, 1).is_none());
+        assert!(solid(&trunk, As::Strokes(1)).is_none());
         let mut both = trunk;
         both.merge(&card).unwrap();
-        let made = strokes(&both, 1).unwrap();
+        let made = solid(&both, As::Strokes(1)).unwrap();
         let points = made.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
         assert_eq!(points.len(), 12);
         assert_eq!(points[0], [9.0, 0.0, 0.0]);
+        let clump = solid(&both, As::Clumps).unwrap();
+        assert_eq!(clump.count_vertices(), 3 + 5 * 3);
     }
 }
