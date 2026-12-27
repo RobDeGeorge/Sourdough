@@ -59,10 +59,11 @@ def grow(seed):
         way = unit(way + rng.normal(0, 0.20, 3) + [0.02, 0.10, 0])
         up.append(len(at) - 1)
         at.append(at[-1] + way * STEP)
-    # It forks low, two to four ways, the stoutest with the wind.
+    # It forks low, two to four ways, the stoutest with the wind. Limbs leave it slanting up, as it goes itself.
+    trunk = way
     head, turn = len(at) - 1, rng.uniform(0, 6.28)
     for k in range(rng.integers(2, 5)):
-        go, k0 = unit(np.array([np.cos(turn + k * 2.2) + 0.35, rng.uniform(0.45, 0.95), np.sin(turn + k * 2.2)])), head
+        go, k0 = unit(unit(np.array([np.cos(turn + k * 2.2) + 0.35, rng.uniform(0.65, 1.15), np.sin(turn + k * 2.2)])) + trunk * 0.25), head
         for _ in range(rng.integers(2, 5)):
             go = unit(go + rng.normal(0, 0.22, 3) + [0.03, 0.05, 0])
             at.append(at[k0] + go * STEP)
@@ -101,6 +102,15 @@ def grow(seed):
         kids[up[i]] += 1
     thick = 0.0052 * carry ** 0.46 * (tall / 3.4) * (R["stout"] / 0.040)
     thick[:4] *= [1.5, 1.22, 1.08, 1.0]
+    # Old limbs have no corners: each stout step goes between the one it grew from and its stoutest child.
+    child = np.zeros(len(at), int)
+    for i in range(1, len(at)):
+        if child[up[i]] == 0 or thick[i] > thick[child[up[i]]]:
+            child[up[i]] = i
+    stout = (np.clip((thick - 0.015) / 0.04, 0, 1) * 0.6 * (child > 0))[:, None]
+    stout[0] = 0
+    for _ in range(3):
+        at = at + ((at[up] + at[child]) / 2 - at) * stout
     return dict(fork=at[head][1], at=at, up=up, thick=thick, kids=kids, tall=tall, wide=wide, rng=rng)
 
 

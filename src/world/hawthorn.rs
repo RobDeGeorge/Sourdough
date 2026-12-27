@@ -246,11 +246,12 @@ impl Tree {
             from.push(at.len() - 1);
             at.push(at[at.len() - 1] + way * STEP);
         }
-        // It forks low, two to four ways, the stoutest with the wind.
+        // It forks low, two to four ways, the stoutest with the wind. Limbs leave it slanting up, as it goes itself.
+        let bole = way;
         let (head, turn) = (at.len() - 1, luck.next() * TAU);
         for k in 0..2 + (luck.next() * 3.0) as usize {
             let (s, c) = (turn + k as f32 * 2.2).sin_cos();
-            let (mut way, mut last) = (Vec3::new(c + 0.35, luck.from(0.45, 0.95), s).normalize_or(Vec3::Y), head);
+            let (mut way, mut last) = ((Vec3::new(c + 0.35, luck.from(0.65, 1.15), s).normalize_or(Vec3::Y) + bole * 0.25).normalize_or(Vec3::Y), head);
             for _ in 0..2 + (luck.next() * 3.0) as usize {
                 way = (way + luck.astray() * 0.22 + Vec3::new(0.03, 0.05, 0.0)).normalize_or(Vec3::Y);
                 from.push(last);
@@ -309,6 +310,21 @@ impl Tree {
         let mut thick: Vec<f32> = tips.iter().map(|t| 0.0052 * t.max(1.0).powf(0.46) * (tall / 3.4) * (recipe.stout / 0.040)).collect();
         for (t, k) in thick.iter_mut().zip([1.5, 1.22, 1.08]) {
             *t *= k;
+        }
+
+        // Old limbs have no corners: each stout step goes between the one it grew from and its stoutest child.
+        let mut child = vec![0; at.len()];
+        for i in 1..at.len() {
+            if child[from[i]] == 0 || thick[i] > thick[child[from[i]]] {
+                child[from[i]] = i;
+            }
+        }
+        for _ in 0..3 {
+            let was = at.clone();
+            for i in (1..at.len()).filter(|i| child[*i] != 0) {
+                let stout = ((thick[i] - 0.015) / 0.04).clamp(0.0, 1.0) * 0.6;
+                at[i] = was[i].lerp((was[from[i]] + was[child[i]]) * 0.5, stout);
+            }
         }
 
         // Leaves are where wood ends, and most where few neighbours stand further out.
