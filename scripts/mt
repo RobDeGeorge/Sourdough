@@ -958,7 +958,7 @@ t_quick() {
       *) all=1 ;;
     esac
   done < <(git diff --name-only "main...HEAD")
-  if [ -n "$tested" ]; then echo "unit tests: $tested passed $(sed -n 's/^on //p' target/elsewhere/what.txt)"
+  if [ -n "$tested" ]; then echo "unit tests: $tested passed on $(sed -n "s/^on //p" target/elsewhere/what.txt)"
   else
     [ -z "$dist" ] || echo "its unit tests do not count here (failed, or read other files than this commit has): once more"
     t_spare cargo test --quiet --features autotest
