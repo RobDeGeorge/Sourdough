@@ -41,8 +41,8 @@ def baked(folder, half):
     every = round((n - 1) / tile)
     a = np.arange(-half, half + 1.0)
     z, ground = np.zeros((len(a), len(a))), np.zeros((len(a), len(a), 4))
-    for f in folder.glob("*_*.land"):
-        tx, ty = map(int, f.stem.split("_"))
+    for f in folder.glob("at_*_*.land"):
+        tx, ty = map(int, f.stem.split("_")[1:])
         raw = f.read_bytes()
         h = (np.frombuffer(raw, "<u2", n * n).reshape(n, n) / 65535 * (high - low) + low)[::every, ::every]
         c = (np.frombuffer(raw, "u1", n * n * 4, n * n * 6).reshape(n, n, 4) / 255)[::every, ::every]

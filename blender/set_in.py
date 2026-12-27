@@ -70,9 +70,9 @@ def ground(g, rest, step):
     return half, z, cover
 
 
-def join(g, rest, half, step, cover):
+def join(half, step, cover):
     """Lay the path JOIN over the place's own ground: only its paint, for it runs level enough.
-    Changes `cover`, and gives back the numbers of the scene with the paint in them."""
+    Changes `cover`, and gives back the paint as the scene has it."""
     line = np.array(JOIN)
     for _ in range(3):  # corners cut off
         a, b = line[:-1], line[1:]
@@ -86,11 +86,29 @@ def join(g, rest, half, step, cover):
         off = np.minimum(off, np.hypot(X - ax - t * dx, Y - ay - t * dy))
     k = np.clip((off - JOIN_WIDE * 0.35) / (JOIN_WIDE * 0.65), 0, 1)
     cover[..., :3] *= (k * k * (3 - 2 * k))[..., None]
+    return np.round(cover * 65535).astype("<u2").tobytes()
+
+
+def borrow(g, file, paint):
+    """The scene as a file of its own that keeps only what is new, the paint of the ground. All
+    other numbers it takes out of the place's own scene.glb, `file`: 55 MB that would otherwise be
+    stored, sent and packed twice. So it goes with that very file and no other: scripts/island."""
+    whole = file.read_bytes()
+    begins = 20 + struct.unpack_from("<I", whole, 12)[0] + 8
+    assert whole[begins - 4:begins] == b"BIN\0" and len(g["buffers"]) == 1 and "uri" not in g["buffers"][0]
+    # The first is the one in the file itself.
+    g["buffers"] = [{"byteLength": len(paint)}, {"byteLength": len(whole), "uri": f"../{file.parent.name}/{file.name}"}]
+    for view in g["bufferViews"]:
+        view["buffer"], view["byteOffset"] = 1, view.get("byteOffset", 0) + begins
     node = next(n for n in g["nodes"] if n.get("name") == "Ground")
     a = g["accessors"][g["meshes"][node["mesh"]]["primitives"][0]["attributes"]["COLOR_0"]]
-    begin = 8 + g["bufferViews"][a["bufferView"]].get("byteOffset", 0) + a.get("byteOffset", 0)
-    raw = np.round(cover * 65535).astype("<u2").tobytes()
-    return rest[:begin] + raw + rest[begin + len(raw):]
+    a["bufferView"] = len(g["bufferViews"])
+    a.pop("byteOffset", None)
+    g["bufferViews"].append({"buffer": 0, "byteOffset": 0, "byteLength": len(paint), "target": 34962})
+    text = json.dumps(g, separators=(",", ":")).encode()
+    text += b" " * (-len(text) % 4)
+    paint += b"\0" * (-len(paint) % 4)
+    return b"glTF" + struct.pack("<IIII", 2, 28 + len(text) + len(paint), len(text), 0x4E4F534A) + text + struct.pack("<I", len(paint)) + b"BIN\0" + paint
 
 
 def place_of(tx, ty, points):
@@ -134,7 +152,7 @@ def main():
     g, rest = read(place / "scene.glb")
     half, own, own_cover = ground(g, rest, step)
     grown_over = own_cover.copy()  # as it was, for what lies round about
-    rest = join(g, rest, half, step, own_cover)
+    paint = join(half, step, own_cover)
     assert half + FADE + 2 < tile, "it would reach past the four tiles in the middle"
     (new / "tiles").mkdir(parents=True, exist_ok=True)
 
@@ -143,7 +161,7 @@ def main():
     z, cover, up = np.zeros((side, side)), np.zeros((side, side, 4)), np.zeros((side, side, 2))
     for tx in (-1, 0):
         for ty in (-1, 0):
-            raw = (land / f"tiles/{tx}_{ty}.land").read_bytes()
+            raw = (land / f"tiles/at_{tx}_{ty}.land").read_bytes()
             at = place_of(tx, ty, points)
             n = points * points
             z[at] = np.frombuffer(raw[:2 * n], "<u2").reshape(points, points) / 65535 * (high - low) + low
@@ -185,10 +203,10 @@ def main():
     slope = np.stack([-gx, -gy], -1) / np.sqrt(1 + gx * gx + gy * gy)[..., None]
     up[changed] = slope[changed]
 
-    for f in (land / "tiles").glob("*_*.land"):
+    for f in sorted((land / "tiles").glob("at_*_*.land")):
         to = new / "tiles" / f.name
         to.unlink(missing_ok=True)
-        tx, ty = map(int, f.stem.split("_"))
+        tx, ty = map(int, f.stem.split("_")[1:])
         if tx in (-1, 0) and ty in (-1, 0):
             at = place_of(tx, ty, points)
             to.write_bytes(pack(z[at], up[at], cover[at]))
@@ -200,7 +218,7 @@ def main():
     grown.unlink(missing_ok=True)
     os.link(land / "tiles/growing.glb", grown)
 
-    # The scene without its far parts. Their numbers stay in the file, unused.
+    # The scene without its far parts. Their numbers stay in the place's file, unused.
     drop = {k for k, n in enumerate(g["nodes"]) if n.get("name", "").startswith(LEFT_BEHIND)}
     for s in g["scenes"]:
         s["nodes"] = [k for k in s["nodes"] if k not in drop]
@@ -208,9 +226,7 @@ def main():
     layout["bounds"] = json.loads((land / "layout.json").read_text())["bounds"]
     places, ground_at = plan.get("places", []), baked(new / "tiles", plan["size"], points)
     print(f"{bring(g, layout, places, ground_at)} things brought from elsewhere")
-    text = json.dumps(g, separators=(",", ":")).encode()
-    text += b" " * (-len(text) % 4)
-    (new / "scene.glb").write_bytes(b"glTF" + struct.pack("<IIII", 2, 20 + len(text) + len(rest), len(text), 0x4E4F534A) + text + rest)
+    (new / "scene.glb").write_bytes(borrow(g, place / "scene.glb", paint))
     (new / "layout.json").write_text(json.dumps(layout) + "\n")
     lore = json.loads((place / "lore.json").read_text())
     for p in places:

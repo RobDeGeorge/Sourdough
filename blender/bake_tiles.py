@@ -7,7 +7,7 @@ So it falls on regions that overlap, each with its own seed, and what each
 region wears away fades out towards its edge as its neighbour's fades in. A
 tile comes out the same whichever order, and whichever others, are baked.
 
-`<x>_<y>.land` is one tile: heights, then which
+`at_<x>_<y>.land` is one tile: heights, then which
 way is up, then sand, grass, rock and openness.
 `far.land` is the whole land again in coarser squares, for what is far away:
 all of it in one patch, then four, then so on down to twice a tile. A patch is
@@ -158,8 +158,8 @@ def far(out, size, points):
     across = size // TILE
     side = across * (points - 1) + 1
     high, up, cover = np.zeros((side, side), "<u2"), np.zeros((side, side, 2), "<i2"), np.zeros((side, side, 4), np.uint8)
-    for f in out.glob("*_*.land"):
-        tx, ty = map(int, f.stem.split("_"))
+    for f in sorted(out.glob("at_*_*.land")):
+        tx, ty = map(int, f.stem.split("_")[1:])
         raw = f.read_bytes()
         x, y = ((v + across // 2) * (points - 1) for v in (tx, ty))
         at = np.s_[y:y + points, x:x + points]
@@ -185,8 +185,8 @@ def baked(out, size, points):
     step, across = TILE / (points - 1), size // TILE
     side = across * (points - 1) + 1
     high = np.zeros((side, side), np.float32)
-    for f in out.glob("*_*.land"):
-        x, y = ((int(v) + across // 2) * (points - 1) for v in f.stem.split("_"))
+    for f in sorted(out.glob("at_*_*.land")):
+        x, y = ((int(v) + across // 2) * (points - 1) for v in f.stem.split("_")[1:])
         high[y:y + points, x:x + points] = np.frombuffer(f.read_bytes()[:2 * points**2], "<u2").reshape(points, points) / 65535 * (HIGH - LOW) + LOW
 
     def ground(x, y):
@@ -204,8 +204,8 @@ def calm(out, size, points, water, step=8):
     every, across = round(step / (TILE / (points - 1))), size // TILE
     side = size // step + 1
     dry = np.zeros((side, side), bool)
-    for f in out.glob("*_*.land"):
-        tx, ty = map(int, f.stem.split("_"))
+    for f in sorted(out.glob("at_*_*.land")):
+        tx, ty = map(int, f.stem.split("_")[1:])
         high = np.frombuffer(f.read_bytes()[:2 * points**2], "<u2").reshape(points, points)[::every, ::every]
         x, y = ((v + across // 2) * TILE // step for v in (tx, ty))
         dry[y:y + len(high), x:x + len(high)] = high / 65535 * (HIGH - LOW) + LOW > water
@@ -261,7 +261,7 @@ def main():
     rain = Rain(recipe)
     for ty in range(y0, y1):
         for tx in range(x0, x1):
-            file = a.out / f"{tx}_{ty}.land"
+            file = a.out / f"at_{tx}_{ty}.land"
             if a.missing and file.exists():
                 continue
             z, up, cover = tile(recipe, rain, tx, ty)
