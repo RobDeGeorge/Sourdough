@@ -1,0 +1,12 @@
+[package]
+name = "sounds"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+web-audio-api = { version = "=1.8.0", path = "../../../vendor/web-audio-api" }
+
+[profile.release]
+opt-level = 3

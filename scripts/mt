@@ -60,11 +60,11 @@ t_turn() {
   local waits="" since=$SECONDS
   if [ -z "${MT_LAST:-}" ]; then exec {waits}>"$LOCK.waits"; flock -s "$waits"; fi
   # Pictures and trials say that they wait, and builders let them by: `quiet`.
-  local short=""; if [ "$rank" = 2 ] && [ "$need" -le 3500 ]; then short=1; fi
+  local short=""; if [ "$rank" -gt 0 ] && [ "$need" -le 3500 ]; then short=1; fi
   # Its place among those of the same rank counts from when it could first have begun, and it keeps it however
   # often a build or memory comes between: a full check once waited 35 minutes while later ones went by.
-  # A full check goes before other jobs of its rank.
-  local place="" mine="" kind=1 told="" # told: that it waits, by the lock of its rank; opened anew it would be let go for a moment
+  # A full check goes before other jobs of its rank, but not for ever: `line_key`.
+  local place="" mine="" kind=2 told="" # told: that it waits, by the lock of its rank; opened anew it would be let go for a moment
   case "${*:1:2}" in */scripts/mt\ check|*/scripts/mt\ batch) kind=0 ;; esac
   while :; do
     until can_begin "$need"; do
@@ -80,7 +80,7 @@ t_turn() {
         # Only the build is in the way, of the others too: say already who goes first when it ends.
         if [ "$rank" -lt 2 ] && [ -z "$told" ]; then exec 6>"$LOCK.$rank"; flock -s 6; told=1; fi
         [ "$said" = build ] || { echo "not in line yet: waiting for somebody's browser build or Blender"; said=build; }
-        flock -s "$BUILDING" true 4>&- 6>&- # awake the moment it ends: there may be another right behind it
+        bare flock -s "$BUILDING" true # awake the moment it ends: there may be another right behind it
       fi
     done
     [ -z "$few" ] || { exec {few}>&-; few=""; }
@@ -88,8 +88,8 @@ t_turn() {
     if [ -z "$mine" ] && [ -z "${MT_LAST:-}" ]; then
       mkdir -p "$LOCK.line"; mine=$LOCK.line/$rank-$kind$(date +%s%N)-$need-$$; exec {place}>"$LOCK.line/.$$"; flock "$place"; mv "$LOCK.line/.$$" "$mine" # held before it can be seen
       [ -z "$said" ] || echo "in line since $(date +%H:%M)"; fi
-    for ((r = 0; r < rank; r++)); do flock "$LOCK.$r" true; done
-    exec 7>"$LOCK"; flock 7
+    for ((r = 0; r < rank; r++)); do bare flock "$LOCK.$r" true; done
+    exec 7>"$LOCK"; bare flock 7
     better=""
     for ((r = 0; r < rank; r++)); do flock -n "$LOCK.$r" true || better=1; done
     # The full check of what is live already comes last of all, but no later than in two hours.
@@ -99,6 +99,10 @@ t_turn() {
     exec 7>&- # and still says that it waits, unless it is for memory: above
     case "$better" in last) sleep "${LAST_LOOKS:-15}" ;; earlier) sleep 1 ;; *) sleep 0.2 ;; esac
   done
+  # With the turn in hand: how many others of rank 1 have begun since the last full check.
+  if [ "$rank" = 1 ]; then
+    if [ "$kind" = 0 ]; then echo 0 >"$LOCK.others"; else echo $(($(others) + 1)) >"$LOCK.others"; fi
+  fi
   if [ -n "$short" ]; then exec 3>"$BUILDING.short-runs"; flock -s 3
   elif [ "$rank" = 2 ]; then exec 3>"$BUILDING.long-runs"; flock -s 3; fi
   exec 6>&- 4>&-
@@ -106,12 +110,33 @@ t_turn() {
   [ -z "$mine" ] || { rm -f "$mine"; exec {place}>&-; }
   MT_LAST="" MT_ALONE=1 "$@" 7>&- 3>&-
 }
+# For what `t_turn` waits in: without its place in line and all else it holds. Somebody who ends a waiting job ends only the
+# script; what it waited in lives on, and kept such a place for two hours with nobody behind it.
+bare() (
+  exec 4>&- 6>&-
+  [ -z "$waits" ] || exec {waits}>&-
+  [ -z "$few" ] || exec {few}>&-
+  [ -z "$place" ] || exec {place}>&-
+  exec "$@"
+)
+# Whose turn is first, as a word to compare: full checks (0) before the others, each by when it came. But pictures of a few
+# minutes once stood over an hour behind check after check: after half an hour a job counts as a check that came just then:
+# in rank 1 every job, also a speed measuring, in rank 2 the short ones. Rank 2 still waits for all of rank 1.
+# Two such at most, one after another (`.testing.others`): then a check has its turn, if one waits.
+# Those who wait with a script from before this rule are 1 and never grow old, or each would let the other go first.
+others() { local n; n=$(cat "$LOCK.others" 2>/dev/null) || true; [[ "$n" =~ ^[0-9]{1,6}$ ]] || n=0; echo $((10#$n)); }
+line_key() {
+  local w=${1##*/}; local rank=${w%%-*}; w=${w#*-}
+  local came=${w%%-*} need=${w#*-}; need=${need%-*}
+  local kind=${came:0:1}; came=${came:1}
+  if [ "$kind" = 2 ] && { [ "$rank" = 1 ] || [ "$need" -le 3500 ]; } && [ "$(others)" -lt 2 ] && [ $(($(date +%s%N) - came)) -ge "${AGED:-1800}000000000" ]; then kind=0 came=$((came + ${AGED:-1800}000000000)); fi
+  echo "$kind$came"
+}
 # Does somebody of this rank wait who came before, or with a full check, and could begin now? One that lacks memory holds nobody up.
 earlier_one() {
-  local f need
-  for f in "$LOCK.line/$2"-*; do # in the order they came
-    [ "$f" != "$1" ] || return 1
-    [ -e "$f" ] || continue
+  local f need own; own=$(line_key "$1")
+  for f in "$LOCK.line/$2"-*; do
+    [ "$f" != "$1" ] && [ -e "$f" ] && [[ "$(line_key "$f")" < "$own" ]] || continue
     if flock -n "$f" true; then rm -f "$f"; continue; fi # its holder is dead
     need=${f#"$LOCK.line/$2"-*-}; need=${need%-*}
     ! can_begin "$need" || return 0
@@ -142,8 +167,27 @@ build_to_come() {
   has=$(ps -eo rss,args | awk '/[r]ustc / && !/wasm32/ {n += $1} END {print int(n / 1024)}')
   echo $((has < most ? most - has : 0))
 }
-# A world takes 2 GB, within its first minute; afterwards it has what it needs. Trials are called mindtide-few and the like.
-worlds_to_come() { ps -eo etimes,rss,args | awk '$3 ~ /(^|\/)mindtide[^\/.]*$/ && $1 < 60 && $2 < 2000000 {n += 2000 - $2 / 1024} END {print int(n)}'; }
+# A world takes 2 GB, within its first minute; afterwards it has what it needs. The large land takes 3.7. Trials are called mindtide-few and the like;
+# the unit tests cargo calls mindtide-<16 letters>, in deps/ or in build/.../out/.
+# A browser with the game in it takes 3.4, within 20 seconds: on 27 December at 4:43 one had just begun and a world on the
+# large land was counted as a small one, a third set out, and 1.4 GB was left.
+world_takes() { case "${1:-}" in island*) echo 4000 ;; *) echo 2000 ;; esac; } # area
+worlds_to_come() {
+  local n=0 kind pid has takes area
+  while read -r kind pid has; do
+    takes=3500
+    if [ "$kind" = world ]; then
+      area=$(tr '\0' '\n' 2>/dev/null <"/proc/$pid/environ" | sed -n 's/^MINDTIDE_AREA=//p') || area=""
+      takes=$(world_takes "$area")
+    else # what is its own, of it and all it has started: what they share would count many times
+      has=$(ps -eo pgid=,pid=,args= | awk -v g="$(ps -o pgid= -p "$pid")" '$1 == g + 0 && $3 ~ /chrom/ {print "/proc/" $2 "/status"}' | xargs -r cat 2>/dev/null | awk '/^RssAnon/ {n += $2} END {print int(n / 1024)}') || true
+      [[ "$has" =~ ^[0-9]+$ ]] || has=0
+    fi
+    [ "$has" -ge "$takes" ] || n=$((n + takes - has))
+  done < <(ps -eo pid,etimes,rss,args | awk '$2 < 60 && $4 ~ /(^|\/)mindtide[^\/.]*$/ && $4 !~ /\/deps\/|\/mindtide-[0-9a-f]{16}$/ {print "world", $1, int($3 / 1024)}
+    $2 < 60 && $4 ~ /chrom/ && / --user-data-dir=[^ ]*\/(mt|mindtide-web)-/ && !/ --type=/ {print "browser", $1, 0}')
+  echo "$n"
+}
 free_mb() { awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo; }
 can_begin() { [ "$1" = 0 ] || { [ $(($(free_mb) - $(build_to_come))) -ge "$1" ] && flock -s -n "$BUILDING" true; }; }
 
@@ -229,7 +273,7 @@ blend() {
 # A gzipped twin beside every big file, for the web server to send instead.
 squeeze() {
   local f
-  find "$@" -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.glb' -o -name '*.json' -o -name '*.html' \) -size +2k -print0 |
+  find "$@" -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.glb' -o -name '*.json' -o -name '*.html' -o -path '*/desktop/mindtide' \) -size +2k -print0 |
     while IFS= read -r -d '' f; do
       if [ ! -f "$f.gz" ] || [ "$f" -nt "$f.gz" ]; then
         gzip -9nc "$f" >"$f.gz.new" && mv "$f.gz.new" "$f.gz"
@@ -326,7 +370,7 @@ busy() { ! flock -s -n "$1" true; }
 walk_place() {
   local n most=3 held=0 mine=""
   if busy "$LOCK" || busy "$BUILDING" || busy "$COMPILING"; then most=2; fi
-  if busy "$COMPILING" && [ "$(cat "$COMPILING.most" 2>/dev/null)" = 4200 ] || web_runs; then most=1; fi
+  if busy "$COMPILING" && [[ "$(cat "$COMPILING.most" 2>/dev/null)" =~ ^(4200|5400)$ ]] || web_runs; then most=1; fi
   for n in 1 2 3; do
     exec {place}>"$WALKING.$n"
     if ! flock -n "$place"; then held=$((held + 1)); exec {place}>&-
@@ -339,14 +383,14 @@ walk_place() {
 }
 # For a world that is no walk: waits for room and a place, which it holds in `place` until it ends. The next one looks at
 # the memory only after this one has begun: from then on `worlds_to_come` counts it.
-is_world() { case "${1##*/}" in *.*) return 1 ;; mindtide*) [ -f "$1" ] && [ -x "$1" ] ;; *) return 1 ;; esac; }
-world_place() {
-  local said="" starting
+is_world() { [[ ! "$1" =~ /deps/|/mindtide-[0-9a-f]{16}$ ]] || return 1; case "${1##*/}" in *.*) return 1 ;; mindtide*) [ -f "$1" ] && [ -x "$1" ] ;; *) return 1 ;; esac; }
+world_place() { # area
+  local said="" starting need; need=$(($(world_takes "${1:-}") + 1500))
   while :; do
     exec {starting}>"$WALKING.start"; flock "$starting"
-    if [ "$(spare_mb)" -ge 3500 ] && walk_place; then ( sleep "${WORLD_SEEN:-3}" ) >/dev/null 2>&1 & break; fi
+    if [ "$(spare_mb)" -ge "$need" ] && walk_place; then ( sleep "${WORLD_SEEN:-3}" ) >/dev/null 2>&1 & break; fi
     exec {starting}>&-
-    [ -n "$said" ] || { echo "a world waits for a place and 3500 MB: $(spare_mb) MB free, when all have what they need" >&2; said=1; }
+    [ -n "$said" ] || { echo "a world waits for a place and $need MB: $(spare_mb) MB free, when all have what they need" >&2; said=1; }
     sleep "${ROOM_WAIT:-5}"
   done
   exec {starting}>&- # the sleeper above holds it a little longer
@@ -386,7 +430,7 @@ t_walk() {
     echo "pictures: $PWD/$SHOTS"
     return $failed
   fi
-  local logs=target/walks pids=() i place starting quietly until said="" own
+  local logs=target/walks pids=() i place starting quietly until said="" own need
   # Two in one folder took each other's logs, and every route seemed to fail.
   exec {own}>target/walks.lock
   flock -n "$own" || { echo "waiting for the walks that already run in this folder"; flock "$own"; }
@@ -394,7 +438,8 @@ t_walk() {
   # Killed halfway, it takes its walks along: left alone they would go on and hold off whoever measures.
   trap 'trap - TERM INT HUP; fell "${pids[@]}"; exit 143' TERM INT HUP
   for route in "$@"; do
-    # Each takes 2 GB. Two at once for one agent, three for all of us together.
+    need=$(($(world_takes "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["area"])' "$route")") + 1500))
+    # Each takes 2 GB, on the large land 4. Two at once for one agent, three for all of us together.
     while [ "$(jobs -rp | wc -l)" -ge "${WALKS:-2}" ]; do sleep 1; done
     # One sets out at a time, whoever's it is, and the next looks at the memory only
     # when this one has taken its own; or all would count on the same free memory.
@@ -408,13 +453,13 @@ t_walk() {
         [ -n "$said" ] || { echo "a walk waits: somebody with a turn needs the memory"; said=1; }
         sleep "${ROOM_WAIT:-5}"; continue
       fi
-      ROOM_TRIES=${ROOM_TRIES:-181} room 3500 || { echo "FAIL  no memory to walk $route"; pids+=(none); continue 2; }
+      ROOM_TRIES=${ROOM_TRIES:-181} room "$need" || { echo "FAIL  no memory to walk $route"; pids+=(none); continue 2; }
       # Looked at again below, with our share in hand: whoever comes after that waits for this one walk, and for no other.
       if measure_waits; then sleep 1; continue; fi
       exec {starting}>"$WALKING.start"; flock "$starting"
       if walk_place; then
         exec {quietly}>"$MEASURING"
-        if ! yields "$until" && flock -s -n "$quietly" && ! measure_waits && [ "$(spare_mb)" -ge 3500 ]; then break; fi
+        if ! yields "$until" && flock -s -n "$quietly" && ! measure_waits && [ "$(spare_mb)" -ge "$need" ]; then break; fi
         exec {quietly}>&- {place}>&-
       fi
       exec {starting}>&-
@@ -566,36 +611,69 @@ build_needs() {
   fi
   echo "$need"
 }
-# The engine's finished parts from a folder that has them, when this one has none for this kind of build: compiling
+# Where cargo puts what this command makes, in `at`, and whether it is for tests, in `use`: the two need different engines.
+# Only for what builds or runs the game: `cargo fmt` or `tree` makes no engine, and would mark an old one as fitting.
+engine_at() {
+  [ -d "$PWD/src" ] || return 1
+  local kind=debug for="" a prev="" what=""
+  for a in "$@"; do
+    if [ -z "$what" ]; then case "$prev$a" in cargo[a-z]*) what=$a ;; cargo[-+]*) continue ;; esac; fi
+    case "$prev" in --profile) kind=$a ;; --target) for=$a/ ;; esac
+    case "$a" in --release|-r) kind=release ;; --profile=*) kind=${a#*=} ;; --target=*) for=${a#*=}/ ;; --manifest-path*|--target-dir*) return 1 ;; --) break ;; esac
+    prev=$a
+  done
+  case "$what" in test|t) use=test ;; build|b|run|r) use=run ;; *) return 1 ;; esac
+  [ "$kind" != dev ] || kind=debug
+  at=target/$for$kind
+}
+# A finished engine is marked with what it was made for. That Cargo.lock is the same today says nothing: on 27 December
+# a folder lent an engine from before the last change of it, nothing fitted, and all was compiled anew after all.
+engine_key() { cat Cargo.lock Cargo.toml 2>/dev/null | sha256sum | cut -c1-16; }
+engine_fits() { # folder, key; `at` and `use` are set
+  [ "$(cat "$1/$at/.engine-$use" 2>/dev/null)" = "$2" ] && [ -n "$(find "$1/$at/build/bevy_render" -name '*.rlib' -print -quit 2>/dev/null)" ]
+}
+# The folder with an engine that fits, this one first. Fails if there is none: then all is compiled.
+engine_from() {
+  local d key; key=$(engine_key)
+  for d in "$PWD" "$LIVE" /home/kora/mindtide-dev "$WORK"/*; do ! engine_fits "$d" "$key" || { echo "$d"; return 0; }; done
+  return 1
+}
+# The engine's finished parts from a folder that has them, when this one has none that fit: compiling
 # them anew took a quarter of an hour, for the same result. cargo knows each by a number made from all that went into it,
 # and builds what does not fit. Never the game itself. The folder of the checks began as such a copy too: `put_there`.
 engine_parts() {
-  [ -d "$PWD/src" ] || return 0
-  local kind=debug for="" d at new part a prev="" n=0
-  for a in "$@"; do
-    case "$prev" in --profile) kind=$a ;; --target) for=$a/ ;; esac
-    case "$a" in check|clippy|c) return 0 ;; --release|-r) kind=release ;; --profile=*) kind=${a#*=} ;; --target=*) for=${a#*=}/ ;; --manifest-path*|--target-dir*) return 0 ;; --) break ;; esac
-    prev=$a
-  done
-  [ "$kind" != dev ] || kind=debug
-  at=target/$for$kind
-  [ -z "$(find "$at/build/bevy_render" -name '*.rlib' -print -quit 2>/dev/null)" ] || return 0
-  for d in "$LIVE" /home/kora/mindtide-dev "$WORK"/*; do
-    # Finished to the end, and with the same engine.
-    if [ "$d" -ef "$PWD" ] || { [ ! -f "$d/$at/mindtide" ] && [ ! -f "$d/$at/mindtide.wasm" ]; } || ! cmp -s "$d/Cargo.lock" Cargo.lock; then continue; fi
-    [ -n "$(find "$d/$at/build/bevy_render" -name '*.rlib' -print -quit 2>/dev/null)" ] || continue
-    mkdir -p "$at/build"; new=$(mktemp -d "$at/parts-XXXXXX")
-    echo "the engine's finished parts come from $d, not compiled again" >&2
-    # Whole before it is put in place, so that being stopped halfway leaves nothing half there.
-    for part in "$d/$at"/build/*; do
-      [[ "$(basename "$part")" == mindtide* ]] || nice -n 15 cp -a "$part" "$new/" || { rm -rf "$new"; return 0; }
+  local at use d new part a n=0
+  engine_at "$@" || return 0
+  if ! d=$(engine_from); then
+    # None is marked as fitting. One that may fit in part is better than nothing, if there is nothing here.
+    [ -z "$(find "$at/build/bevy_render" -name '*.rlib' -print -quit 2>/dev/null)" ] || return 0
+    for d in "$LIVE" /home/kora/mindtide-dev "$WORK"/* ""; do
+      if [ -z "$d" ] || [ "$d" -ef "$PWD" ] || { [ ! -f "$d/$at/mindtide" ] && [ ! -f "$d/$at/mindtide.wasm" ]; } || ! cmp -s "$d/Cargo.lock" Cargo.lock; then continue; fi
+      [ -z "$(find "$d/$at/build/bevy_render" -name '*.rlib' -print -quit 2>/dev/null)" ] || break
     done
-    for part in "$new"/*/*; do
-      a=${part#"$new"/}
-      [ -e "$at/build/$a" ] || { mkdir -p "$at/build/${a%/*}"; mv "$part" "$at/build/$a"; n=$((n + 1)); }
-    done
-    rm -rf "$new"; echo "$n parts" >&2; return 0
+    [ -n "$d" ] || return 0
+  fi
+  [ ! "$d" -ef "$PWD" ] || return 0
+  mkdir -p "$at/build"; new=$(mktemp -d "$at/parts-XXXXXX")
+  echo "the engine's finished parts come from $d, not compiled again" >&2
+  # Whole before it is put in place, so that being stopped halfway leaves nothing half there.
+  for part in "$d/$at"/build/*; do
+    [[ "$(basename "$part")" == mindtide* ]] || nice -n 15 cp -a "$part" "$new/" || { rm -rf "$new"; return 0; }
   done
+  for part in "$new"/*/*; do
+    a=${part#"$new"/}
+    [ -e "$at/build/$a" ] || { mkdir -p "$at/build/${a%/*}"; mv "$part" "$at/build/$a"; n=$((n + 1)); }
+  done
+  rm -rf "$new"; echo "$n parts" >&2
+}
+# After a build that began when `$1` was written, with the key in it, and ended with `$2`: a failed test or a slip in the game does not make
+# the engine less finished. That cargo came as far as the game shows it.
+engine_mark() {
+  local at use began=$1 rc=$2; shift 2
+  engine_at "$@" || return 0
+  [ "$rc" = 0 ] || [ -n "$(find "$at/incremental" -maxdepth 1 -name 'mindtide-*' -newer "$began" -print -quit 2>/dev/null)" ] || return 0
+  # Changed meanwhile? Then nobody knows which was built.
+  [ "$(engine_key)" != "$(cat "$began")" ] || cp "$began" "$at/.engine-$use" 2>/dev/null || true
 }
 # The line for native builds: a file for each who waits, named by when its turn is and held by its owner, so that one
 # whose owner died does not count. First come, first served, but whole builds stand twenty minutes further back than unit
@@ -609,15 +687,19 @@ first_in_line() { # my ticket
   done
 }
 one_build() {
-  local compiling mine rc=0 need said="" began=$SECONDS back=1200 a me most=2000 few=""
-  for a in "$@"; do case "$a" in test|t|check|c|clippy|--version) back=0 ;; --release|-r) back=1200 most=4200; break ;; --) break ;; esac; done
+  local compiling mine rc=0 need said="" began=$SECONDS back=1200 a me usual=2000 most few="" at use
+  for a in "$@"; do case "$a" in test|t|check|c|clippy|--version) back=0 ;; --release|-r) back=1200 usual=4200; break ;; --) break ;; esac; done
   [ -z "${MT_ALONE:-}" ] || back=-1000000000
   mkdir -p "$LINE"
   me=$(printf '%011d.%s-%s' $((${EPOCHREALTIME%.*} + back)) "${EPOCHREALTIME#*.}" "$BASHPID")
   # Held before it can be seen, or somebody takes it for a dead one's.
   exec {mine}>"$LINE/.$me"; flock "$mine"; mv "$LINE/.$me" "$LINE/$me"
   while [ $((SECONDS - began)) -lt "${BUILD_PATIENCE:-10800}" ]; do
+    # Nobody has an engine that fits: ten of its parts at once took 5.3 GB, where the game alone takes 2.
+    most=$usual; ! engine_at "$@" || engine_from >/dev/null || most=5400
     need=$(($(build_needs) + most - 2000 + $(worlds_to_come)))
+    # With the turn in hand nobody else sets out, and the turn was given for 5000: the card does not stand idle for more.
+    [ -z "${MT_ALONE:-}" ] || [ "$most" != 5400 ] || need=$((need - 1200))
     if ! first_in_line "$me"; then
       [ "$said" = other ] || { echo "waiting in line for a native build, $(ls "$LINE" | wc -l) in it" >&2; said=other; }
     # Who measures stops all builds, and one that stands still keeps its memory. So none begins just before.
@@ -629,16 +711,19 @@ one_build() {
       exec {compiling}>"$COMPILING"
       if flock -n "$compiling" && [ "$(free_mb)" -ge "$need" ]; then
         rm -f "$LINE/$me"; exec {mine}>&-; [ -z "$few" ] || exec {few}>&-
-        engine_parts "$@" || true
         echo "$most" >"$COMPILING.most"
+        engine_parts "$@" || true
+        a=$(mktemp "$TMPDIR/began-XXXXXX"); engine_key >"$a"
         MT_COMPILING=1 "$@" || rc=$?
+        engine_mark "$a" "$rc" "$@"; rm -f "$a"
         exec {compiling}>&-; return $rc
       fi
       exec {compiling}>&-
       [ "$said" = busy ] || { echo "first in line; another build is still running, native or for the browser" >&2; said=busy; }
     else
       # With the turn in hand: no new walk begins until there is room, or the card would stand idle behind walk after walk.
-      if [ -n "${MT_ALONE:-}" ] && [ -z "$few" ]; then exec {few}>"$SHORT"; flock -s "$few"; fi
+      # Nor when a whole engine has waited ten minutes: all other builds stand behind it.
+      if [ -z "$few" ] && { [ -n "${MT_ALONE:-}" ] || { [ "$most" = 5400 ] && [ $((SECONDS - began)) -ge "${COLD_PATIENCE:-600}" ]; }; }; then exec {few}>"$SHORT"; flock -s "$few"; fi
       [ "$said" = memory ] || { echo "waiting for memory to build in: $(free_mb) MB free, $need needed" >&2; said=memory; }
     fi
     sleep "${BUILD_WAIT:-5}"
@@ -663,9 +748,12 @@ t_spare() {
   [ $# -gt 0 ] || { echo "scripts/mt spare [--cap GB] <command ...>"; exit 1; }
   # While somebody measures, the slice is frozen and systemd starts nothing in it: it ends with 1
   # and says so only in the journal. So wait for that, and tell "never began" from "failed".
-  local began rc place="" starting=""
+  local began rc place="" starting="" area=${MINDTIDE_AREA:-}
   # A world of its own takes one of the places for walks, however it is started.
-  if [ -z "${MT_PLACED:-}${MT_ALONE:-}" ]; then for a in "$@"; do is_world "$a" && { world_place; break; }; done; fi
+  if [ -z "${MT_PLACED:-}${MT_ALONE:-}" ]; then for a in "$@"; do
+    case "$a" in MINDTIDE_AREA=*) area=${a#*=} ;; esac # as in: mt spare env MINDTIDE_AREA=... mindtide
+    ! is_world "$a" || { world_place "$area"; break; }
+  done; fi
   began=$(mktemp -u "$TMPDIR/spare-XXXXXX")
   while :; do
     if ! flock -s -n "$MEASURING" true; then echo "somebody is measuring speed: this begins when they are done" >&2; flock -s "$MEASURING" true; fi
@@ -776,6 +864,7 @@ t_tour() {
   sleep 1
   node "$TOOLS/scripts/look/tour.mjs" "http://127.0.0.1:$TEST_PORT/" "http://127.0.0.1:$((TEST_PORT + 1))/" "$TOOLS/scripts/look/spots.json" "$out"
   kill "${SERVING[@]}" 2>/dev/null || true
+  python3 "$TOOLS/scripts/look/late.py" "$out/frames.json" | tee "$out/late.txt" || echo "NOTE  late.py broke off"
   echo "pictures, live beside this:"
   python3 "$TOOLS/scripts/look/compare.py" "$out/live" "$out/new" "$out/sheet.jpg"
   if [ -d "$out/see" ]; then
@@ -895,9 +984,30 @@ walks_once() {
   if [ -z "${MT_ROUTES:-}" ] && [ -f "$QUICK/$1-walks" ]; then echo "these very files have walked every route already, $(cat "$QUICK/$1-walks")"; else t_walk; fi
 }
 
+# Is the game in dist/ that of live, to the byte, with the same world? Then its speeds, pictures and walks are live's too,
+# if they are written down. Whatever is missing or cannot be read makes it another game, and all is measured.
+same_game() {
+  local was f a b; was=$RESULTS/$(vouched main)
+  [ "$was" != "${to:-}" ] || return 1 # its own results: nothing to copy from
+  [ "$(git -C "$LIVE" rev-parse HEAD)" = "$(git rev-parse main)" ] && tidy_here || return 1
+  a=$(git rev-parse -q --verify HEAD:assets) && b=$(git rev-parse -q --verify main:assets) && [ -n "$a" ] && [ "$a" = "$b" ] || return 1
+  for f in mindtide_bg.wasm mindtide.js desktop/mindtide; do cmp -s "dist/$f" "$LIVE/dist/$f" || return 1; done
+  for f in passed kind speed.txt sheet.jpg pictures/path.png desktop.jpg desktop.log desktop/path.png; do [ -s "$was/$f" ] || return 1; done
+  same_as=$was # for `t_check-here`: `back` may make another game live at any moment
+}
+# All that a browser is given, and nothing more or less.
+same_page() {
+  local rest=(-not -path './desktop/*' -not -name '*.gz')
+  [ -s dist/index.html ] && cmp -s <(cd dist && find . -type f "${rest[@]}" -print0 | sort -z | xargs -0 sha256sum) <(cd "$LIVE/dist" && find . -type f "${rest[@]}" -print0 | sort -z | xargs -0 sha256sum)
+}
+
 t_check-here() {
-  local key; key=$(vouched)
+  local key same="" same_as="" f; key=$(vouched)
   local to="$RESULTS/$key" kind=full
+  if [ "${1:-}" != full ] && [ "$key" = "$(vouched main)" ] && [ -f "$to/passed" ]; then
+    echo "the game is as it is live, and live's results stand ($(cat "$to/kind") check of $(cat "$to/passed")): nothing to check"
+    echo "ALL CHECKS PASSED"; return
+  fi
   # Live's own build is what `back` would need: it stays until there is a new one.
   [ "$key" = "$(vouched main)" ] || rm -rf "$to"
   rm -rf "$SHOTS" target/desktoptest
@@ -905,7 +1015,7 @@ t_check-here() {
   if [ -z "${1:-}" ] && only_page; then
     echo "only the page has changed since what is live: the browser test is enough"
     kind=page
-    part webtest; t_web; t_desktop; ( t_webtest ); part desktoptest; t_desktoptest
+    part webtest; t_web; t_desktop; ( t_webtest ); part desktoptest; if same_game; then same=1; fi; SAME_GAME=$same t_desktoptest
   else
     if [ "${1:-}" != full ] && parts=$(only_files); then
       kind=files
@@ -922,7 +1032,13 @@ t_check-here() {
       # `batch` goes on after a part that failed and passed when repeated.
       if [ -n "$after" ]; then [ "$p" != "$after" ] || after=""; continue; fi
       part "$p"
-      case "$p" in webtest) ( t_webtest ) ;; tour) ( t_tour ) ;; walk) walks_once "$key" ;; *) "t_$p" ;; esac
+      # Only in the short check: the full one is what the others lean on.
+      if [ "$kind" = files ] && [ -z "$same" ]; then case "$p" in webtest|tour|desktoptest) if same_game; then same=1; fi ;; esac; fi
+      if [ -n "$same" ]; then case "$p" in
+        webtest) if same_page; then echo "a browser is given what live gives it, to the byte: no browser test"; continue; fi ;;
+        tour) echo "same game as live: speed and pictures left out, live's are taken"; rm -rf target/tour; continue ;;
+      esac; fi
+      case "$p" in webtest) ( t_webtest ) ;; tour) ( t_tour ) ;; desktoptest) SAME_GAME=$same t_desktoptest ;; walk) walks_once "$key" ;; *) "t_$p" ;; esac
     done
     part ""
   fi
@@ -931,9 +1047,21 @@ t_check-here() {
   cp -a --reflink=auto dist "$to/dist"
   [ -z "${MT_MEMBERS:-}" ] || echo "$MT_MEMBERS" >"$to/members"
   echo "$MT_COMMIT" >"$to/commit"; echo "$MT_FROM" >"$to/from"; echo "$kind" >"$to/kind"
-  if [ "$kind" != page ]; then cp target/tour/speed.txt target/tour/sheet.jpg "$to/"; cp -a target/tour/new "$to/pictures"; fi
-  if [ -f target/desktoptest/sheet.jpg ]; then
-    cp target/desktoptest/sheet.jpg "$to/desktop.jpg"; cp target/desktoptest/last.log "$to/desktop.log" 2>/dev/null || true; cp -a target/desktoptest/pictures "$to/desktop"
+  if [ -n "$same" ]; then
+    local from=$same_as
+    cp -a --reflink=auto "$from"/{desktop.jpg,desktop.log,desktop} "$to/"
+    for f in late.txt frames.json arrived.txt; do [ ! -f "$from/$f" ] || cp -a "$from/$f" "$to/"; done
+    if [ "$kind" != page ]; then
+      cp -a --reflink=auto "$from"/{sheet.jpg,pictures} "$to/"
+      # What is live already cannot be slower than live.
+      sed 's/^TOO SLOW.*/SPEED OK (the same game as live)/' "$from/speed.txt" >"$to/speed.txt"
+      # Has live had the full check, then so has this: the page is all that differs, and it was looked at just now.
+      if [ "$(cat "$from/kind")" = full ]; then kind=full; echo full >"$to/kind"; fi
+    fi
+    echo "same game as live: speeds, pictures and verdict are those of version ${from##*/} ($(cut -c1-7 "$from/commit" 2>/dev/null)), $(cat "$from/kind") check of $(cat "$from/passed")" | tee "$to/same"
+  elif [ "$kind" != page ]; then cp target/tour/speed.txt target/tour/sheet.jpg target/tour/late.txt target/tour/frames.json "$to/"; cp -a target/tour/new "$to/pictures"; fi
+  if [ -z "$same" ] && [ -f target/desktoptest/sheet.jpg ]; then
+    cp target/desktoptest/sheet.jpg "$to/desktop.jpg"; cp target/desktoptest/last.log "$to/desktop.log" 2>/dev/null || true; cp target/desktoptest/arrived.txt "$to/" 2>/dev/null || true; cp -a target/desktoptest/pictures "$to/desktop"
     echo "browser beside desktop: $to/desktop.jpg"
     # Walls that are missing are no picture of one colour. So beside live's own: what stands out is named, no more than that.
     local was; was=$RESULTS/$(vouched main)/desktop
@@ -945,12 +1073,15 @@ t_check-here() {
   fi
   if [ -d target/tour/see ]; then cp -a target/tour/see "$to/see"; echo "look at these too before you say ok: $to/see"; fi
   local last="$MT_FROM/target/last-check"
-  if [ "$kind" != page ] && [ -d "$last" ]; then
+  if [ "$kind" != page ] && [ -z "$same" ] && [ -d "$last" ]; then
     echo "beside the last check from that folder:"
     python3 "$TOOLS/scripts/look/compare.py" "$last" "$to/pictures" "$to/since-last.jpg"
   fi
-  if [ "$kind" != page ]; then rm -rf "$last"; mkdir -p "$last"; cp "$to"/pictures/*.png "$last/"; fi
+  if [ "$kind" != page ] && [ -z "$same" ]; then rm -rf "$last"; mkdir -p "$last"; cp "$to"/pictures/*.png "$last/"; fi
   [ -z "${MT_REPEATED:-}" ] || echo "NOTE  failed once and passed when repeated: $MT_REPEATED" | tee "$to/repeated"
+  if [ -n "$same" ] && [ "$same_as" != "$RESULTS/$(vouched main)" ]; then
+    rm -rf "$to"; echo "FAIL  another game went live meanwhile, and this took its results from the one before. Nothing is wrong with the work: check again"; exit 1
+  fi
   date '+%F %T' >"$to/passed"
   # Eight are kept; each holds a whole browser build. So are the last four that were live, for `back`.
   local keep; keep=$(were_live | awk '!seen[$2]++ {print $2}' | head -4)
@@ -1296,12 +1427,14 @@ t_desktop() {
   if [ -f "$LIVE/dist/desktop/mindtide" ] && as_live src Cargo.toml Cargo.lock; then
     echo "the desktop program is as it is live"
     cp -a "$LIVE/dist/desktop/mindtide" dist/desktop/mindtide
+    cp -a "$LIVE/dist/desktop/mindtide.gz" dist/desktop/ 2>/dev/null || true
   else
     if [ -n "${MT_ALONE:-}" ]; then one_build cargo build -q --release; else t_spare cargo build -q --release; fi
     cp target/release/mindtide dist/desktop/mindtide
   fi
   find web/desktop -maxdepth 1 -type f -exec cp {} dist/desktop/ \;
-  python3 "$TOOLS/scripts/desktop_list.py" dist "$(vouched)" "$(git log -1 --no-merges --format=%s)"
+  python3 "$TOOLS/scripts/desktop_list.py" dist "$(vouched)" "" # what is new: `deploy --news`
+  squeeze dist/desktop # the program too: it is most of what travels
 }
 # As a player's computer gets it: installed from this build by the launcher, started, round the ten spots.
 t_desktoptest() {
@@ -1315,7 +1448,7 @@ t_desktoptest() {
   (
     trap go_on EXIT
     hush; calm
-    BESIDE=$beside bash "$TOOLS/scripts/desktop/check.sh" "$PWD" "$TOOLS/scripts/look/spots.json" target/desktoptest
+    LIVE_CHECK=$RESULTS/$(vouched main) BESIDE=$beside bash "$TOOLS/scripts/desktop/check.sh" "$PWD" "$TOOLS/scripts/look/spots.json" target/desktoptest
   )
 }
 # Apart from whoever calls, in a session of its own, so that nobody's time limit cuts it in the middle: once the packing
@@ -1451,8 +1584,9 @@ t_after() {
 }
 
 t_deploy() {
-  local who="" said="" commit="" d tried yes="" b sha past="" others
-  while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; --owner-said-so) said=1 ;; --owner-ok) yes=${2:-}; shift ;; --go-first) past=1 ;; *) commit=$1 ;; esac; shift; done
+  local who="" said="" commit="" d tried yes="" b sha past="" others news=""
+  while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; --owner-said-so) said=1 ;; --owner-ok) yes=${2:-}; shift ;; --go-first) past=1 ;; --news) news=${2:-}; shift ;; *) commit=$1 ;; esac; shift; done
+  [ "${#news}" -le 120 ] || { echo "the news has ${#news} letters; there is room for 120"; exit 1; }
   if [ -z "$commit" ]; then [ -z "$(git status --porcelain)" ] || { echo "commit your work first, or name the commit to put live"; exit 1; }; fi
   # Called by the live copy's own path it stands in the live folder, where there is nothing to put live.
   if [ "$PWD" = "$LIVE" ] && [ -n "$commit$who" ]; then echo "nothing went live: this is the live folder. Use scripts/mt deploy in your own"; exit 1; fi
@@ -1498,6 +1632,15 @@ t_deploy() {
       echo "passed before this one, and not live yet:"; echo "$others"
       [ -n "$past" ] || { echo "if this goes live first they must be checked all over again. Ask them; if they agree, or cannot go live soon: --go-first"; exit 1; }
     fi
+    # For whoever plays on the desktop, beside "A new version is there". Without it only that is said.
+    [ -z "$news" ] || python3 - "$d/dist/desktop/version.json" "$news" <<'P'
+import json, os, sys
+at, news = sys.argv[1:]
+said = json.load(open(at)); said["what"] = news
+with open(at + ".new", "w") as f:
+    json.dump(said, f)
+os.replace(at + ".new", at)
+P
     if [ "$(cat "$d/kind")" != files ]; then put_live "$commit" "$d/dist"
     else
       put_live "$commit" "$d/dist" "$who"

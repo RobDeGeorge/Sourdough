@@ -11,6 +11,7 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use super::lights::SHADOW_ONLY;
 use super::pseudo_rand;
+use crate::interaction::Somebody;
 use crate::player::PlayerCamera;
 use crate::state::AppState;
 
@@ -88,7 +89,7 @@ fn meet(
                 commands.entity(plain).insert((Transform::IDENTITY, ChildOf(whole)));
             }
         }
-        commands.entity(*body).insert(Person {
+        commands.entity(*body).insert((Somebody, Person {
             head: *head,
             lids: *lids,
             home: *home,
@@ -99,7 +100,7 @@ fn meet(
             plain: false,
             next_blink: 2.0,
             seed: 1,
-        });
+        }));
     }
 }
 
