@@ -241,9 +241,12 @@ fn pseudo_rand(seed: u32) -> f32 {
     return f32(x) / 4294967295.0;
 }
 
-// Where chickweed grows, 0..1: the same sum as `Bed::at` in src/world/herbs.rs.
+// Where chickweed grows, 0..1: the same sum as `Bed::at` and `straggling` in src/world/herbs.rs.
 fn chickweed_at(at: vec2<f32>, beside: f32) -> f32 {
-    let p = at / 2.2 + vec2<f32>(40.0, 0.0);
+    let bent = at + 0.55 * sin(vec2<f32>(at.y * 1.15 + 1.3 * sin(at.x * 0.31), at.x * 1.27 + 1.3 * sin(at.y * 0.37) + 2.0));
+    let frayed = 0.06 * sin(at.x * 0.83 + at.y * 0.41 + 1.0) * sin(at.y * 0.77 - at.x * 0.36)
+        + 0.035 * sin(bent.x * 3.1 + bent.y * 1.7 + 2.6 * sin(at.y * 1.9 + at.x * 0.6));
+    let p = bent / 2.2 + vec2<f32>(40.0, 0.0);
     let i = floor(p);
     let f = p - i;
     let u = f * f * (3.0 - 2.0 * f);
@@ -252,7 +255,7 @@ fn chickweed_at(at: vec2<f32>, beside: f32) -> f32 {
     let near = mix(pseudo_rand(x.x ^ z.x ^ 23u), pseudo_rand(x.y ^ z.x ^ 23u), u.x);
     let far = mix(pseudo_rand(x.x ^ z.y ^ 23u), pseudo_rand(x.y ^ z.y ^ 23u), u.x);
     let edge = clamp((beside - 0.02) / 0.18, 0.0, 1.0) * 0.16;
-    return clamp((mix(near, far, u.y) + edge * 0.6 - 0.73) / 0.09, 0.0, 1.0);
+    return clamp((mix(near, far, u.y) + frayed + edge * 0.6 - 0.71) / 0.13, 0.0, 1.0);
 }
 
 // Small leaves seen from above, one to a cell: 0 between them, up to 1.

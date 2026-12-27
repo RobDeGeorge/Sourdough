@@ -28,6 +28,15 @@ pub struct Stream {
     pool: Still,
 }
 
+impl Stream {
+    /// Where the water is and `beside` metres more: places (x and z) with how far that goes round each.
+    pub(super) fn wet(&self, beside: f32) -> impl Iterator<Item = Vec3> + '_ {
+        // Every fourth point is one metre on.
+        let pool = self.pool.edge.iter().map(|e| e.distance(self.pool.middle.xz())).fold(0.0, f32::max);
+        self.line.iter().step_by(4).map(move |p| p.xz().extend(HALF + beside)).chain([self.pool.middle.xz().extend(pool + beside)])
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 struct Still {
     middle: Vec3,

@@ -11,7 +11,8 @@ import sys
 import numpy as np
 
 MANY = 5
-LEAVES = 6400  # to a tree, four triangles each
+LEAVES = 5900  # to a tree, four triangles each
+SHOOTS = 1500  # the finest twigs, one triangle each, most leaves hang on them
 FAR_BARK = (0.42, 0.40, 0.37, 0.0)
 DARK, LIGHT, SUNNY = np.array([0.040, 0.066, 0.018]), np.array([0.128, 0.180, 0.046]), np.array([0.215, 0.250, 0.070])
 
@@ -130,16 +131,27 @@ def birch(seed):
     v = (0.10 + 0.90 * rng.random(LEAVES) ** 0.75) * 4.999
     i = v.astype(int)
     root = w[which, i] + (w[which, i + 1] - w[which, i]) * (v - i)[:, None]
+    # Two leaves in three on fine shoots that hang from the twigs. Before, they hung as far out with nothing to hold them.
+    which_s, v_s = rng.choice(len(w), SHOOTS, p=full / full.sum()), (0.12 + 0.88 * rng.random(SHOOTS) ** 0.8) * 4.999
+    i_s = v_s.astype(int)
+    foot = w[which_s, i_s] + (w[which_s, i_s + 1] - w[which_s, i_s]) * (v_s - i_s)[:, None]
+    hang = unit(rng.normal(0, 0.75, (SHOOTS, 3)) + [0, -0.75, 0]) * rng.uniform(0.09, 0.27, SHOOTS)[:, None]
+    thin = unit(np.cross(hang, rng.normal(size=(SHOOTS, 3)))) * 0.0018
+    three = np.stack([foot - thin, foot + thin, foot + hang], 1)
+    wood.add(three.reshape(-1, 3), np.tile([0, 1.0, 0], (SHOOTS * 3, 1)), np.hstack([np.tile([0.02, 0.0, 1.0], (SHOOTS * 3, 1)), np.repeat(sway(foot), 3)[:, None] + 0.04]),
+             np.zeros((SHOOTS * 3, 2)), np.arange(SHOOTS * 3).reshape(-1, 3))
+    held, k = rng.random(LEAVES) < 0.67, rng.integers(0, SHOOTS, LEAVES)
+    root = np.where(held[:, None], foot[k] + hang[k] * rng.uniform(0.3, 1.0, LEAVES)[:, None], root)
     away = unit(np.stack([rng.normal(size=LEAVES), rng.normal(-0.55, 0.5, LEAVES), rng.normal(size=LEAVES)], 1))
-    root = root + away * rng.uniform(0.01, 0.17, LEAVES)[:, None]
-    long = rng.uniform(0.058, 0.098, LEAVES)[:, None]
+    root = root + away * rng.uniform(0.0, 0.012, LEAVES)[:, None]
+    long = rng.uniform(0.066, 0.108, LEAVES)[:, None]  # with the stalk, which is the first quarter
     tip = unit(away + [0, -0.45, 0])
     flat = unit(np.cross(tip, unit(rng.normal(size=(LEAVES, 3)))))
     face = np.cross(tip, flat)
     # Foot, the two broad sides, the two where it narrows, and the tip, bent back a little.
     def side(up, out, fold):
         return [root + tip * long * up + face * long * fold + flat * long * out * s for s in (-1, 1)]
-    six = np.stack([root, *side(0.30, 0.40, 0.13), *side(0.66, 0.21, 0.05), root + tip * long - face * long * 0.10], 1)
+    six = np.stack([root, *side(0.42, 0.31, 0.12), *side(0.68, 0.19, 0.05), root + tip * long - face * long * 0.10], 1)
     heart = np.array([np.median(root[:, 0]), np.percentile(root[:, 1], 40), np.median(root[:, 2])])
     reach = np.percentile(np.abs(root - heart), 95, axis=0)
     off = (root - heart) / reach

@@ -52,6 +52,9 @@ pub struct AreaDef {
     /// What stands on that land, and where it likes to: `world/strewn.rs`.
     #[serde(default)]
     pub strewn: Vec<crate::world::strewn::Rule>,
+    /// Whether thorn trees and heather grow on that land: `world/heath.rs`.
+    #[serde(default)]
+    pub heaths: Option<crate::world::heath::HeathRule>,
     pub gulls: Option<GullsDef>,
     #[serde(default)]
     pub fireflies: Option<FirefliesDef>,
@@ -68,6 +71,11 @@ pub struct AreaDef {
 }
 
 impl AreaDef {
+    /// Is this place, called `id`, `area` itself, or was that one set into it?
+    pub fn has(&self, id: &str, area: &str) -> bool {
+        id == area || self.holds.as_deref() == Some(area)
+    }
+
     /// The place set into this one, if there is one.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn held(&self) -> Option<Held> {
