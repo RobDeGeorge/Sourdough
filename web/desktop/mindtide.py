@@ -47,6 +47,7 @@ LAUNCHER = os.path.join(DATA, "launcher.py")
 LOG = os.path.join(DATA, "last.log")  # what the game said, this time
 LOG_BEFORE = os.path.join(DATA, "before.log")  # and the time before
 STORY = os.path.join(DATA, "launcher.log")  # what the launcher did
+SHADERS = os.path.join(DATA, "shaders")  # what the graphics card's driver has made of the game's drawing programs
 ICON = os.path.join(os.path.dirname(MENU), "icons/hicolor/scalable/apps/mindtide.svg")
 
 PROGRAM = "mindtide"
@@ -381,13 +382,26 @@ def fit_to_run(program: str) -> None:
         raise Trouble(f"This computer lacks what the game needs to start: {', '.join(missing)}." + (f" On Arch: sudo pacman -S --needed {known}" if known else ""))
 
 
+def shader_store() -> dict:
+    """NVIDIA's driver keeps what it has made ready in one store for all programs; once that is full, every start takes
+    12 seconds. In a store of the game's own it stays, from version to version: 5 seconds. Others ignore these names.
+    Whoever has set a place for it already has a reason."""
+    if "__GL_SHADER_DISK_CACHE_PATH" in os.environ:
+        return {}
+    try:
+        os.makedirs(SHADERS, exist_ok=True)  # the driver does not make it
+    except OSError:
+        return {}
+    return {"__GL_SHADER_DISK_CACHE_PATH": SHADERS, "__GL_SHADER_DISK_CACHE_SIZE": str(100 << 20)}
+
+
 def run(link: str) -> int:
     folder = os.path.realpath(link)
     program = os.path.join(folder, PROGRAM)
     if not os.path.isfile(program):
         raise Trouble("That version is not on this computer.")
     fit_to_run(program)
-    env = dict(os.environ, MINDTIDE_SERVER=SERVER, MINDTIDE_VERSION=os.path.basename(folder), BEVY_ASSET_ROOT=folder)
+    env = dict(os.environ, MINDTIDE_SERVER=SERVER, MINDTIDE_VERSION=os.path.basename(folder), BEVY_ASSET_ROOT=folder, **shader_store())
     began = time.monotonic()
     if os.path.exists(LOG):
         os.replace(LOG, LOG_BEFORE)

@@ -144,6 +144,10 @@ for what, twin in {"an old twin, of another file": gzip.compress(b"q" * 4000), "
     code, said = go(); p = played(); s = of("/assets/t.bin")
     check(f"{what}: asked for again as it is", p and p[0].startswith("twin") and [a for _, a, _ in s] == ["gzip", "identity"], (p, s, said))
     check("  and whole", open(os.path.join(data, "current/assets/t.bin"), "rb").read() == what.encode() * 40); twins.clear()
+store = os.path.join(data, "shaders"); tell_store = 'echo "store $__GL_SHADER_DISK_CACHE_PATH $__GL_SHADER_DISK_CACHE_SIZE" >>$HOME/played; [ -d "$__GL_SHADER_DISK_CACHE_PATH" ] && echo made >"$__GL_SHADER_DISK_CACHE_PATH/x"'
+live("store", says=tell_store); go(); p = played(); check("a shader store of the game's own, there before the start", p[1:] == [f"store {store} {100 << 20}"] and os.path.isfile(os.path.join(store, "x")), p)
+live("store2"); go(); played(); check("it outlives a new version", os.path.isfile(os.path.join(store, "x")))
+env["__GL_SHADER_DISK_CACHE_PATH"] = "/elsewhere"; live("store3", says=tell_store); go(); p = played(); check("the owner's own place for it stays", p[1:] == ["store /elsewhere "], p); del env["__GL_SHADER_DISK_CACHE_PATH"]
 packs = False; sent.clear(); live("plain", **{"assets/plain.bin": b"n" * 9000}); go(); p = played()
 check("a kora that packs nothing", p and p[0].startswith("plain") and len(of("/assets/plain.bin")) == 1, p); packs = True
 live("three"); go(); played()
