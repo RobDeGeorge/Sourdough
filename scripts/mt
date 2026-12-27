@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
-# Mindtide's one build tool. Run it from any checkout; it works on that checkout.
+# Mindtide's one build tool. It works on the checkout you stand in, whichever checkout's copy of it you call;
+# standing in none, on the one it lies in. MT_HERE names another.
 set -euo pipefail
 TOOLS=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+if [ -z "${MT_HERE:-}" ]; then
+  # Live's copy, called from another folder, once built in live's own folder without a word.
+  here=$(git rev-parse --show-toplevel 2>/dev/null || true)
+  if [ -n "$here" ] && [ "$here" != "$TOOLS" ] && [ -f "$here/scripts/mt" ] && [ -f "$here/Cargo.toml" ]; then
+    MT_HERE=$here; echo "working on $here" >&2
+  fi
+fi
 cd "${MT_HERE:-$TOOLS}"
 [ -f "$HOME/.cargo/env" ] && source "$HOME/.cargo/env"
 
@@ -475,7 +483,10 @@ one_build() {
   done
   echo "FAIL  no room to build for an hour: $(free_mb) MB free, $need needed. Nothing is wrong with the work" >&2; return 1
 }
+# For scripts/guard/cargo only.
+t_compile() { one_build "$@"; }
 t_spare() {
+  local PATH="$TOOLS/scripts/guard:$PATH"; export PATH
   if [ "${1:-}" = cargo ] && [ -z "${MT_COMPILING:-}" ]; then one_build t_spare "$@"; return; fi
   local own=()
   # Small Blender work, on a scratch file or one thing, need not queue behind a whole check:
@@ -1247,7 +1258,7 @@ case "${1:-}" in
   webtest|deploy) alone "$@" ;;
 esac
 case "${1:-}" in
-  export|land|photo|new-area|test|walk|web|webtest|speed|turn|spare|quick|batch|part-here|check|check-here|after|review|preview|lend|deploy|back|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
+  export|land|photo|new-area|test|walk|web|webtest|speed|turn|spare|compile|quick|batch|part-here|check|check-here|after|review|preview|lend|deploy|back|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
   run) cargo run ;;
   ""|help|-h|--help) usage ;;
   # Said as a failure: a script that asked for something this copy lacks must not go on.
