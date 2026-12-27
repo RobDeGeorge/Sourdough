@@ -1,6 +1,7 @@
 {
  "_about": "Coast redwoods for the headland (the owner's note 36). `all` counts for every one; each tree changes what makes it itself. Metres. foot: how far it spreads; flutes: how deep the folds; crown.from: where it begins, as a share of the height.",
  "all": {
+  "bark": "redwood", "leaves": "Leaf_Redwood",
   "tall": 42, "stout": 1.35, "taper": 0.85, "foot": 0.62, "flutes": 1.0, "twist": 0.004, "crooked": 0.35, "lean": 0.006, "burls": 2, "sway": 0.55, "sides": 84, "stubs": 9,
   "crown": {"from": 0.42, "many": 120, "wide": 4.6, "gaps": 0.10, "droop": -0.09, "sprays": 13, "long": 1.05, "broad": 0.66, "far": 0.30, "far_size": 1.75, "last": 0.075, "last_size": 2.9},
   "leaf": [[0.020, 0.036, 0.016], [0.060, 0.092, 0.032], [0.120, 0.150, 0.050]], "brown": 0.02, "far_bark": [0.120, 0.056, 0.036]

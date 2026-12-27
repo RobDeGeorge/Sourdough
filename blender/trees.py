@@ -7,7 +7,7 @@ where every branch and every spray of leaves is. The far shapes take fewer point
 so a tree does not become another tree as you walk up to it.
 
 Bark's colours are no colours but what painted.wesl needs: how stout, how charred, which bark
-(1 birch, REDWOOD), how far it sways. UVs are metres round the limb and along it."""
+(1 birch, else as in BARKS), how far it sways. UVs are metres round the limb and along it."""
 
 import json
 from pathlib import Path
@@ -15,7 +15,8 @@ from pathlib import Path
 import numpy as np
 
 KINDS = Path(__file__).resolve().parent / "tree_kinds"
-REDWOOD = 0.30  # in blue: which bark
+BARKS = {"redwood": 0.30, "oak": 0.45}  # in blue: which bark
+ROOM = 63000  # points one mesh may have
 
 
 def unit(v):
@@ -62,11 +63,12 @@ def around(t, opening):
 
 class Trunk:
     def __init__(self, r, rng, tall, stout, foot=(0.0, 0.0), lean=(0.0, 0.0), hollow=None, broken=False):
-        self.r, self.tall, self.stout, self.foot, self.lean, self.hollow, self.broken = r, tall, stout, np.array(foot), np.array(lean), hollow, broken
+        self.r, self.tall, self.full, self.stout, self.foot, self.lean, self.hollow, self.broken = r, tall, max(tall, r["tall"]), stout, np.array(foot), np.array(lean), hollow, broken
+        self.kind = BARKS[r["bark"]]
         self.many = [int(k) for k in rng.integers(4, 9, 3)] + [int(k) for k in rng.integers(11, 17, 2)]
         self.turn = rng.uniform(0, 6.283, 12)
         self.kink = rng.normal(0, 1, (4, 2))
-        self.burls = [(rng.uniform(0, 6.283), rng.uniform(4.5, tall * 0.42), rng.uniform(0.3, 0.75), rng.uniform(0.35, 1.0)) for _ in range(r["burls"])]
+        self.burls = [(rng.uniform(0, 6.283), rng.uniform(min(4.5, tall * 0.15), tall * (0.42 if tall > 12 else 0.9)), rng.uniform(0.3, 0.75), rng.uniform(0.35, 1.0)) for _ in range(r["burls"])]
 
     def middle(self, h):
         h = np.asarray(h, float)
@@ -97,13 +99,16 @@ class Trunk:
     def rows(self, many, top):
         """Close together at the foot, where it is widest and nearest."""
         if many < 10:
-            return np.array([-1.3, 0.3, 1.6, 4.0, 9.0, 0.4 * top, 0.6 * top, 0.8 * top, top] if many > 5 else [-1.3, 0.8, 4.0, 0.45 * top, top])
+            low = np.array([-1.3, 0.3, 1.6, 4.0, 9.0] if many > 5 else [-1.3, 0.8, 4.0])
+            high = np.array([0.4, 0.6, 0.8, 1.0] if many > 5 else [0.45, 1.0]) * top
+            return np.concatenate([low[low < high[0] - 0.4], high])
         t = np.linspace(0, 1, many)
         return -1.3 + (top + 1.3) * (0.30 * t + 0.70 * t**2.2)
 
     def skin(self, wood, sides, many, sink=0.0):
         top = self.tall * (0.985 if self.broken else 1.0)
         h = self.rows(many, top)
+        many = len(h)
         opening = np.zeros(many)
         if self.hollow and sides > 12:
             inside = np.linspace(0, self.hollow["high"], max(6, many // 5))
@@ -128,7 +133,7 @@ class Trunk:
         if self.hollow:
             away = np.abs(np.angle(np.exp(1j * (a - side))))
             char = np.clip(1.25 - (away - opening[:, None]) * 2.4, 0, 1) * (1 - ramp(self.hollow["high"] * 0.9, self.hollow["high"] * 2.4, high)) * ramp(-1.2, 0.2, high)
-        color = np.stack([np.minimum(1, r / 0.5), char, np.full_like(r, REDWOOD), self.sway(high)], -1).reshape(-1, 4)
+        color = np.stack([np.minimum(1, r / 0.5), char, np.full_like(r, self.kind), self.sway(high)], -1).reshape(-1, 4)
         uv = np.stack([a * self.stout * 1.25, high], -1).reshape(-1, 2)
         wood.add(at, up.reshape(-1, 3), color, uv, faces)
         if self.hollow and sides > 12:
@@ -136,7 +141,7 @@ class Trunk:
         if self.broken:
             n = sides + 1
             rim = at[-n:]
-            wood.add(np.vstack([rim, rim.mean(0) - [0, 1.0, 0]]), np.tile([0, 1.0, 0], (n + 1, 1)), np.tile([1.0, 0.55, REDWOOD, 0.1], (n + 1, 1)), np.zeros((n + 1, 2)), [(k, n, k + 1) for k in range(n - 1)])
+            wood.add(np.vstack([rim, rim.mean(0) - [0, 1.0, 0]]), np.tile([0, 1.0, 0], (n + 1, 1)), np.tile([1.0, 0.55, self.kind, 0.1], (n + 1, 1)), np.zeros((n + 1, 2)), [(k, n, k + 1) for k in range(n - 1)])
 
     def _mouth(self, h):
         """Half the width of the way in, as an angle: a tall uneven arch that narrows to a scar."""
@@ -159,7 +164,7 @@ class Trunk:
         inn = ring(inner)
         faces = grid(len(rows), sides + 1)[:, ::-1]
         at = inn.reshape(-1, 3)
-        color = np.tile([1.0, 1.0, REDWOOD, 0.0], (len(at), 1))
+        color = np.tile([1.0, 1.0, self.kind, 0.0], (len(at), 1))
         uv = np.stack([a * self.stout, hh], -1).reshape(-1, 2)
         wood.add(at, normals(at, faces), color, uv, faces)
         # The edges of the way in, rounded a little by the years.
@@ -172,13 +177,13 @@ class Trunk:
             at = np.stack([a_, mid, b_], 1).reshape(-1, 3)
             f = grid(n, 3)
             f = f if turn else f[:, ::-1]
-            wood.add(at, normals(at, f), np.tile([1.0, 0.9, REDWOOD, 0.0], (len(at), 1)), np.stack([np.tile([0, 0.25, 0.5], n), np.repeat(rows[low], 3)], 1), f)
+            wood.add(at, normals(at, f), np.tile([1.0, 0.9, self.kind, 0.0], (len(at), 1)), np.stack([np.tile([0, 0.25, 0.5], n), np.repeat(rows[low], 3)], 1), f)
 
     def sway(self, h):
-        return np.clip(h / self.tall, 0, 1) ** 2.2 * self.r["sway"]
+        return np.clip(h / self.full, 0, 1) ** 2.2 * self.r["sway"]
 
 
-def limb(wood, line, radii, sides, sway):
+def limb(wood, line, radii, sides, sway, kind):
     n = len(line)
     way = unit(np.gradient(line, axis=0))
     a = unit(np.cross(way[0], [0.31, 0.93, 0.2]))
@@ -195,8 +200,70 @@ def limb(wood, line, radii, sides, sway):
     if ((np.cross(at[f[0, 1]] - at[f[0, 0]], at[f[0, 2]] - at[f[0, 0]])) @ up[0][0]) < 0:
         f = f[:, ::-1]
     k = np.repeat(np.minimum(1, np.asarray(radii) / 0.5), sides + 1)
-    wood.add(at, np.vstack(up), np.stack([k, 0 * k, 0 * k + REDWOOD, np.repeat(sway, sides + 1)], 1),
+    wood.add(at, np.vstack(up), np.stack([k, 0 * k, 0 * k + kind, np.repeat(sway, sides + 1)], 1),
              np.stack([np.tile(turn * max(radii[0], 0.03), n), np.repeat(along, sides + 1)], 1), f)
+
+
+def boughs(r, rng, trunk):
+    """For a broad tree: heavy limbs that leave the trunk low, turn this way and that, and fork, and fork again.
+    Each: how many forks from the trunk, its line, how thick along it, how long."""
+    b, out = r["boughs"], []
+    spin = rng.uniform(0, 6.283)
+
+    def go(at, way, thick, long, deep):
+        steps = (9, 6, 4, 2)[deep]
+        line, w = [at], unit(way)
+        for s in range(steps):
+            w = unit(w + rng.normal(0, b["kink"], 3) * [1, 0.7, 1] + [0, b["rise"] * (s / steps - b["sag"]), 0])
+            # It keeps clear of the ground, and under the round of the crown.
+            low, high = line[-1][1] - b["clear"], line[-1][1] - r["tall"] * 0.90
+            w = unit(w + [0, max(0, 0.9 - low) * 0.7 - max(0, high + 0.8) * 0.6, 0])
+            line.append(line[-1] + w * long / steps)
+        line = np.array(line)
+        radii = thick * (1 - (1 - b["thin"]) * np.linspace(0, 1, steps + 1) ** 0.8)
+        out.append((deep, line, radii, long))
+        if deep == 3:
+            return
+        many = b["forks"][deep]
+        side = rng.choice([-1, 1])
+        for k in range(many):
+            v = np.clip(0.28 + 0.72 * (k + rng.uniform(0.1, 0.9)) / many, 0, 0.999) if k < many - 1 else 0.999
+            i = int(v * steps)
+            p = line[i] + (line[i + 1] - line[i]) * (v * steps - i)
+            along = unit(line[i + 1] - line[i])
+            across = unit(np.cross(along, [0, 1.0, 0])) * side
+            side = -side
+            turn = rng.uniform(0.35, 1.15) if k < many - 1 else rng.uniform(0.0, 0.35)
+            to = along * np.cos(turn) + (across + [0, rng.normal(0.25, 0.45), 0]) * np.sin(turn)
+            here = np.interp(v * steps, np.arange(steps + 1), radii)
+            go(p, to, max(here * rng.uniform(0.5, 0.78), 0.006), long * rng.uniform(0.42, 0.68) * (1.12 - 0.35 * v), deep + 1)
+
+    n = b["many"]
+    for i in range(n):
+        k = (i + rng.uniform(0, 0.6)) / n
+        h = trunk.tall * (b["from"] + (0.97 - b["from"]) * k)
+        spin += 2.4 + rng.normal(0, 0.35)
+        way = np.array([np.cos(spin), np.interp(k, (0, 1), b["up"]) + rng.normal(0, 0.1), np.sin(spin)])
+        go(trunk.middle(h) + unit(way * [1, 0, 1]) * trunk.bare(h) * 0.25, way, trunk.bare(h) * rng.uniform(*b["stout"]), b["long"] * np.interp(k, (0, 0.4, 1), (0.9, 1.0, 0.72)) * rng.uniform(0.82, 1.15), 0)
+    return out
+
+
+def bunches(r, rng, limbs):
+    """Leaves of a broad tree: small bunches turned every way, about the ends of its limbs."""
+    root, way, long = [], [], []
+    c = r["crown"]
+    for deep, line, radii, reach in limbs:
+        if deep < 2:
+            continue
+        many = rng.poisson(c["sprays"] * reach * (1.0 if deep == 3 else 0.45))
+        if not many:
+            continue
+        v = (0.25 + 0.75 * rng.random(many)) * (len(line) - 1.001)
+        i = v.astype(int)
+        root.append(line[i] + (line[i + 1] - line[i]) * (v - i)[:, None] + rng.normal(0, c["loose"], (many, 3)))
+        way.append(unit(unit(line[i + 1] - line[i]) * 0.7 + rng.normal(0, 0.6, (many, 3)) + [0, c["hang"], 0]))
+        long.append(c["long"] * rng.uniform(0.7, 1.3, many))
+    return [np.concatenate(x) for x in (root, way, long)] + [None]
 
 
 def branches(r, rng, trunk):
@@ -251,34 +318,49 @@ FEATHER = np.array([[0, 0], [0, 0.22], [0, 0.42], [0, 0.62], [0, 0.80], [-0.40, 
 FEATHER_FACES = np.array([[0, 1, 5], [0, 6, 1], [1, 2, 7], [1, 8, 2], [2, 3, 9], [2, 10, 3], [3, 4, 11], [3, 12, 4], [3, 13, 4]])
 LANCE = np.array([[0, 0], [-0.34, 0.42], [0.30, 0.55], [0.0, 1.0]])
 LANCE_FACES = np.array([[0, 2, 1], [1, 2, 3]])
+# Broad leaves on one twig, overlapping: across, along, and how far each stands out of the flat.
+BUNCH = np.array([[0, 0.02, 0], [0.02, 0.24, 0.05], [-0.02, 0.44, 0], [0.02, 0.62, 0.05], [0, 0.80, 0],
+                  [-0.36, 0.13, 0.12], [-0.33, 0.31, 0.17], [0.40, 0.10, -0.08], [0.35, 0.28, -0.13], [-0.45, 0.45, -0.10], [-0.38, 0.62, -0.14],
+                  [0.42, 0.38, 0.14], [0.36, 0.57, 0.18], [-0.38, 0.76, 0.12], [-0.27, 0.92, 0.15], [0.40, 0.70, -0.10], [0.30, 0.88, -0.13], [-0.09, 1.10, -0.04], [0.12, 1.08, 0.05]])
+BUNCH_FACES = np.array([f for a, b, c, d in ((0, 1, 5, 6), (1, 0, 8, 7), (1, 2, 9, 10), (2, 1, 12, 11), (2, 3, 13, 14), (3, 2, 16, 15), (4, 3, 17, 18)) for f in ([a, b, c], [b, d, c])])
 SLIVER = np.array([[-0.26, 0.10], [0.36, 0.42], [-0.04, 1.0]])
 
 
 def foliage(r, rng, trunk, all_, take, grow, form, faces, seen=1.0):
     root, way, long, shade = all_
     n = len(root)
-    pick = np.sort(rng.permutation(n)[: max(8, int(n * take))])
+    broad = shade is None
+    if broad:
+        heart, half = (np.percentile(root, 96, axis=0) + np.percentile(root, 4, axis=0)) / 2, (np.percentile(root, 96, axis=0) - np.percentile(root, 4, axis=0)) / 2
+        shade = np.zeros(n)
+    pick = np.sort(rng.permutation(n)[: max(8, min(int(n * take), ROOM // len(form)))])
     root, way, long, shade = root[pick], way[pick], long[pick] * grow, shade[pick]
     root = root - way * (long * (1 - 1 / grow) * 0.5)[:, None]  # larger about its own middle, or the crown would grow with it
     n = len(pick)
-    flat = unit(np.cross(way, [0, 1.0, 0]) + rng.normal(0, 0.30, (n, 3)))
+    flat = unit(np.cross(way, rng.normal(size=(n, 3)) if broad else [0, 1.0, 0]) + rng.normal(0, 0.30, (n, 3)))
     face = unit(np.cross(flat, way))
     face *= np.sign(face[:, 1:2] + 1e-6)
     x, y = form[None, :, 0, None], form[None, :, 1, None]
     droop = -0.24 * y**2
     at = root[:, None] + flat[:, None] * x * long[:, None, None] * r["crown"]["broad"] + way[:, None] * y * long[:, None, None] + np.array([0, 1.0, 0]) * droop * long[:, None, None]
+    if form.shape[1] > 2:
+        at = at + face[:, None] * form[None, :, 2, None] * long[:, None, None]
     h = root[:, 1]
     mid = trunk.middle(h)
     off = (root - mid) / r["crown"]["wide"]
+    if broad:
+        off = (root - heart) / half
     low, high = trunk.tall * r["crown"]["from"], trunk.tall
     t = np.clip((h - low) / (high - low), 0, 1)
     dark, light, sunny = (np.array(c) for c in r["leaf"])
     sun = np.clip(0.18 + 0.30 * shade + 0.30 * t + 0.22 * np.clip(np.linalg.norm(off[:, [0, 2]], axis=1), 0, 1) + rng.normal(0, 0.12, n), 0, 1)[:, None]
+    if broad:  # the outside and the top see the sky, the heart of the crown is dark
+        sun = np.clip(0.10 + 0.50 * np.clip(np.linalg.norm(off, axis=1), 0, 1.2) ** 1.6 + 0.24 * np.clip(off[:, 1], -1, 1) + rng.normal(0, 0.13, n), 0, 1)[:, None]
     tone = (dark + (light - dark) * np.clip(sun * 1.5, 0, 1) + (sunny - light) * np.clip(sun * 2.2 - 1.25, 0, 1)) * np.exp(rng.normal(0, 0.12, (n, 1))) * seen
     old = rng.random(n) < r["brown"]
     tone[old] = np.array([0.150, 0.075, 0.030]) * rng.uniform(0.7, 1.2, (old.sum(), 1))
     # Lit as the round of the crown, with some of the spray's own way.
-    up = unit(unit(off * [1, 0, 1] + [0, 0.45, 0]) + face * 0.75)
+    up = unit(unit(off + [0, 0.3, 0]) + face * 0.55) if broad else unit(unit(off * [1, 0, 1] + [0, 0.45, 0]) + face * 0.75)
     edge = 0.80 + 0.35 * form[None, :, 1, None]
     sway = trunk.sway(h)[:, None] + 0.03 + 0.10 * form[None, :, 1]
     color = np.concatenate([tone[:, None] * edge, sway[..., None]], 2)
@@ -291,7 +373,7 @@ def recipes(kind):
     """The trees of one kind: what holds for all of them, and over it what is each one's own."""
     d = json.loads((KINDS / f"{kind}.json").read_text())
     for t in d["trees"]:
-        yield {**d["all"], **t, "crown": {**d["all"]["crown"], **t.get("crown", {})}}
+        yield {**d["all"], **t, **{k: {**d["all"][k], **t.get(k, {})} for k in ("crown", "boughs") if k in d["all"]}}
 
 
 def stems(r, rng):
@@ -307,6 +389,45 @@ def stems(r, rng):
 def grow(r, seed=1):
     rng = np.random.default_rng(seed)
     bark, leaf = [Shape(), Shape()], [Shape() for _ in range(4)]
+    (broad if "boughs" in r else spire)(r, rng, bark, leaf)
+    return {"Bark": [s.parts() for s in bark], r["leaves"]: [s.parts() for s in leaf]}
+
+
+def from_afar(r, shape, plain, coat=1.0):
+    """Wood in the mesh of the leaves: there it wears a colour, not a bark."""
+    at, up, color, uv, f = plain.parts()
+    tone = np.array(r["far_bark"]) * (0.75 + 0.25 * ramp(0, 6, at[:, 1:2])) * coat
+    shape.add(at, up, np.hstack([tone, color[:, 3:]]), uv, f)
+
+
+def broad(r, rng, bark, leaf):
+    """An oak and its like: a short trunk, and a wide crown on limbs as thick as other trees."""
+    trunk = Trunk(r, rng, r["tall"] * r["boughs"]["to"], r["stout"], lean=rng.normal(0, r["lean"], 2))
+    limbs = boughs(r, rng, trunk)
+    needles = bunches(r, rng, limbs)
+    trunk.skin(bark[0], r["sides"], 40)
+    trunk.skin(bark[1], 16, 12)
+    for deep, line, radii, long in limbs:
+        limb(bark[0], line, radii, (9, 6, 4, 3)[deep], trunk.sway(line[:, 1]), trunk.kind)
+        if deep < 3:
+            k = [np.arange(len(line)), np.array([0, 2, 4, 6]), np.array([0, 4])][deep]
+            limb(bark[1], line[k], radii[k], (5, 3, 3)[deep], trunk.sway(line[k, 1]), trunk.kind)
+    few = r["crown"]
+    leaf[0].add(*foliage(r, rng, trunk, needles, 1.0, 1.0, BUNCH, BUNCH_FACES))
+    leaf[1].add(*foliage(r, rng, trunk, needles, few["mid"], few["mid_size"], LANCE, LANCE_FACES))
+    for level, take, big, sides, rows in ((2, few["far"], few["far_size"], 7, 6), (3, few["last"], few["last_size"], 4, 5)):
+        leaf[level].add(*foliage(r, rng, trunk, needles, take, big, SLIVER, np.array([[0, 1, 2]]), 0.95))
+        plain = Shape()
+        trunk.skin(plain, sides, rows)
+        for deep, line, radii, long in limbs:
+            if deep == 0 or deep == 1 and level == 2:
+                k = np.array([0, 4, 8]) if deep == 0 else np.array([0, 5])
+                limb(plain, line[k], radii[k], 3, trunk.sway(line[k, 1]), trunk.kind)
+        from_afar(r, leaf[level], plain)
+
+
+def spire(r, rng, bark, leaf):
+    """A redwood and its like: one straight stem, or two, with short level branches up high."""
     for trunk in stems(r, rng):
         own = np.random.default_rng(int(rng.integers(1 << 30)))
         arms = branches(r, own, trunk)
@@ -315,16 +436,16 @@ def grow(r, seed=1):
         trunk.skin(bark[1], 24, 24)
         for k, line, thick, reach in arms:
             sway = trunk.sway(line[:, 1])
-            limb(bark[0], line, thick * np.linspace(1, 0.22, len(line)), 5, sway)
+            limb(bark[0], line, thick * np.linspace(1, 0.22, len(line)), 5, sway, trunk.kind)
             if thick > 0.045:
-                limb(bark[1], line[[0, 2, 5]], thick * np.array([1.0, 0.6, 0.25]), 3, sway[[0, 2, 5]])
+                limb(bark[1], line[[0, 2, 5]], thick * np.array([1.0, 0.6, 0.25]), 3, sway[[0, 2, 5]], trunk.kind)
         # Dead stubs on the bare trunk.
         for _ in range(r["stubs"]):
             h, a = trunk.tall * own.uniform(0.16, r["crown"]["from"] + 0.1), own.uniform(0, 6.283)
             way = np.array([np.cos(a), own.uniform(-0.45, 0.1), np.sin(a)])
             at = trunk.middle(h) + way * [1, 0, 1] * trunk.bare(h) * 0.8
             long = own.uniform(0.6, 2.3)
-            limb(bark[0], np.array([at, at + way * long * 0.5, at + way * long + own.normal(0, 0.12, 3)]), np.array([0.075, 0.05, 0.015]) * own.uniform(0.7, 1.3), 4, trunk.sway(np.full(3, h)))
+            limb(bark[0], np.array([at, at + way * long * 0.5, at + way * long + own.normal(0, 0.12, 3)]), np.array([0.075, 0.05, 0.015]) * own.uniform(0.7, 1.3), 4, trunk.sway(np.full(3, h)), trunk.kind)
         few = r["crown"]
         leaf[0].add(*foliage(r, own, trunk, needles, 1.0, 1.0, FEATHER, FEATHER_FACES))
         leaf[1].add(*foliage(r, own, trunk, needles, 0.42, 1.38, LANCE, LANCE_FACES))
@@ -332,7 +453,4 @@ def grow(r, seed=1):
             leaf[level].add(*foliage(r, own, trunk, needles, take, big, SLIVER, np.array([[0, 1, 2]]), 0.95))
             plain = Shape()
             trunk.skin(plain, sides, rows)
-            at, up, color, uv, f = plain.parts()
-            tone = np.array(r["far_bark"]) * (0.75 + 0.25 * ramp(0, 6, at[:, 1:2]))
-            leaf[level].add(at, up, np.hstack([tone, color[:, 3:]]), uv, f)
-    return {"Bark": [s.parts() for s in bark], "Leaf_Redwood": [s.parts() for s in leaf]}
+            from_afar(r, leaf[level], plain)

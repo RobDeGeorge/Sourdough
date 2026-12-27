@@ -1582,6 +1582,23 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 c = mix(c, vec3<f32>(0.016, 0.014, 0.014) * (1.0 + strand * 0.5), soot);
                 deep = cord * 0.010 - cleft * 0.016 + strand * 0.004 + fibre * 0.0012;
             }
+            @if(VERTEX_COLORS && !SMALL)
+            if in.color.b > 0.4 && in.color.b < 0.5 && surface.kind.w != 5.0 {
+                // Oak: short grey ridges that split and join again like a net, and moss where
+                // the rain runs and nobody dries it: on top of the limbs and to the north.
+                let bent = in.uv + vec2<f32>(noise2(in.uv * vec2<f32>(6.0, 2.2)), noise2(in.uv * 4.0 + 9.0)) * vec2<f32>(0.05, 0.10);
+                let net = walls2(bent * vec2<f32>(15.0, 4.2));
+                let cleft = 1.0 - smoothstep(0.02, 0.26, net);
+                var grain = 0.0;
+                if seen > 0.0 { grain = noise2(in.uv * vec2<f32>(70.0, 17.0)) + noise2(in.uv * 44.0) * 0.5; }
+                c = mix(vec3<f32>(0.128, 0.104, 0.082), vec3<f32>(0.176, 0.164, 0.144), smoothstep(-0.3, 0.45, noise2(in.uv * vec2<f32>(3.1, 1.2) + 4.0)));
+                c *= 1.0 + tone * 0.6 * seen + grain * 0.16 * seen;
+                c = mix(c, vec3<f32>(0.030, 0.023, 0.018), cleft * mix(0.45, 0.85, seen));
+                let wet = clamp(dot(pbr.N, vec3<f32>(0.62, 0.66, -0.20)) * 1.5 - 0.25, 0.0, 1.0) * smoothstep(0.10, 0.35, stout);
+                let moss = wet * smoothstep(-0.30, 0.30, noise2(in.uv * vec2<f32>(5.0, 3.0) + 21.0) + noise2(in.uv * 23.0) * 0.3);
+                c = mix(c, vec3<f32>(0.066, 0.086, 0.024) * (1.0 + grain * 0.25), moss * 0.85);
+                deep = -cleft * 0.013 + grain * 0.0016 + moss * 0.004;
+            }
             pbr.material.base_color = vec4<f32>(c, 1.0);
             pbr.material.perceptual_roughness = 0.95;
             pbr.material.reflectance = vec3<f32>(0.15);
