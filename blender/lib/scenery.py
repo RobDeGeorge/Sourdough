@@ -838,7 +838,7 @@ def plant(things):
     return count
 
 
-def lay_roots(ground):
+def lay_roots(*grounds):
     """The roots of a pine are made for level ground. On a slope they stood out over it, so bend them down to
     the ground as it is drawn, and let the foot of a trunk sink where there was air under it. After `plant`."""
     count = 0
@@ -851,8 +851,8 @@ def lay_roots(ground):
         size, foot = put.to_scale().z, put.translation
 
         def below(p):
-            hit, spot, *_ = ground.ray_cast((p.x, p.y, 200), (0, 0, -1))
-            return spot.z - foot.z if hit else None
+            hits = [spot.z for hit, spot, *_ in (g.ray_cast((p.x, p.y, 200), (0, 0, -1)) for g in grounds) if hit]
+            return max(hits) - foot.z if hits else None
 
         bark = [i for i, m in enumerate(o.data.materials) if m and "ark" in m.name]
         mine = {v for f in o.data.polygons if f.material_index in bark for v in f.vertices}

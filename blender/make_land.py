@@ -272,7 +272,7 @@ def main():
         place("Sea_Far", sea_mesh("Sea_Far", far, keep=reach > half - 2), col, solid="none", material="Sea")
     count = scenery.plant(near.things)
     bpy.context.view_layer.update()
-    print(f"roots laid on the ground: {scenery.lay_roots(ground)} pines")
+    print(f"roots laid on the ground: {scenery.lay_roots(ground, bpy.data.objects["Ground_Far"])} pines")
 
     bpy.context.view_layer.update()
     for o in bpy.context.scene.objects:

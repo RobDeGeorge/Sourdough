@@ -73,6 +73,32 @@ def read_solids(meshes):
     return solids
 
 
+def read_shells(meshes):
+    """Plain meshes that worn things are solid as: `solid_as` names one, kept in the file for this alone."""
+    shells, wears = {}, {}
+    for o in meshes:
+        name = o.get("solid_as")
+        if not name:
+            continue
+        me = bpy.data.meshes.get(name)
+        if me is None:
+            problems.append(f'"{o.name}" is to be solid as "{name}", and there is no such mesh')
+            continue
+        wears[o.name] = name
+        if name not in shells:
+            me.calc_loop_triangles()
+            parts = {}
+            for t in me.loop_triangles:
+                parts.setdefault(t.material_index, []).append(list(t.vertices))
+            shells[name] = []
+            for tris in parts.values():
+                used = {v: i for i, v in enumerate(sorted({v for t in tris for v in t}))}
+                shells[name].append({"points": [game(me.vertices[v].co) for v in used], "faces": [[used[v] for v in t] for t in tris]})
+        if len(shells[name]) > len({p.material_index for p in o.data.polygons}):
+            problems.append(f'"{o.name}" is drawn in fewer materials than "{name}" has pieces: some would be lost')
+    return shells, wears
+
+
 def read_bounds(meshes):
     ground = [o for o in meshes if o.get("ground")]
     if not ground:
@@ -223,6 +249,7 @@ def main():
     out = read_things()
     out["bounds"] = read_bounds(meshes)
     out["solids"] = read_solids(meshes)
+    out["shells"], out["solid_as"] = read_shells(meshes)
     out["hangs"] = sorted(o.name for o in meshes if o.get("hang"))
     out["windows"] = read_windows(meshes)
     out["reach"] = reach(meshes, read_lamps(out, meshes))
@@ -259,7 +286,9 @@ def main():
     )
     slim(fresh)
     os.replace(fresh, folder / "scene.glb")
-    (folder / "layout.json").write_text(json.dumps(out, indent=1) + "\n")
+    # Three numbers belong on one line.
+    text = re.sub(r"\[\s+(-?[\d.e-]+),\s+(-?[\d.e-]+),\s+(-?[\d.e-]+)\s+\]", r"[\1, \2, \3]", json.dumps(out, indent=1))
+    (folder / "layout.json").write_text(text + "\n")
 
     index = {}
     for f in sorted(AREAS.glob("*/area.json")):

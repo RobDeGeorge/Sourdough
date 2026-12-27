@@ -5,6 +5,7 @@
 //! loads all four and moves the player from one area to another.
 
 use bevy::asset::RenderAssetUsages;
+use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::asset::{AssetLoader, LoadContext, io::Reader};
 use bevy::prelude::*;
@@ -215,12 +216,39 @@ pub struct Layout {
     pub seats: Vec<SeatDef>,
     /// Objects that are not simply solid as drawn, by name.
     pub solids: HashMap<String, SolidDef>,
+    /// Plain shapes for things that look worn: every stave and board that sticks out
+    /// would have to be walked and tumbled over. One piece for each material it had.
+    #[serde(default)]
+    pub shells: HashMap<String, Vec<Shell>>,
+    /// Which object is solid as which of them.
+    #[serde(default)]
+    pub solid_as: HashMap<String, String>,
     /// How far each lamp's light gets, every way: blender/lib/reach.py.
     #[serde(default)]
     pub reach: String,
 }
 
+/// A plain shape to be solid as, instead of what is drawn.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Shell {
+    pub points: Vec<[f32; 3]>,
+    pub faces: Vec<[u32; 3]>,
+}
+
+impl Shell {
+    pub fn mesh(&self) -> Mesh {
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::MAIN_WORLD)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.points.clone())
+            .with_inserted_indices(Indices::U32(self.faces.as_flattened().to_vec()))
+    }
+}
+
 impl Layout {
+    /// The pieces this object is solid as, if that is not what is drawn.
+    pub fn shell_of(&self, name: &str) -> Option<&[Shell]> {
+        self.shells.get(self.solid_as.get(name)?).map(Vec::as_slice)
+    }
+
     /// The fire whose shadows move. Only one can.
     pub fn first_fire(&self) -> Option<usize> {
         self.lights.iter().position(|l| l.is_fire())
@@ -431,6 +459,19 @@ mod tests {
     fn base64_comes_back() {
         assert_eq!(super::unpack_base64("AP8QgA=="), [0, 255, 16, 128]);
         assert!(super::unpack_base64("").is_empty());
+    }
+
+    #[test]
+    fn a_worn_thing_is_solid_as_its_plain_shape() {
+        let text = r#"{"bounds":{"min_x":0,"max_x":1,"min_z":0,"max_z":1,"water_level_y":0},"spawns":{},"lights":[],"beacons":[],"interactables":[],"solids":{},
+            "solid_as":{"Barrel":"Plain"},"shells":{"Plain":[{"points":[[0,0,0],[1,0,0],[0,2,0],[0,0,1]],"faces":[[0,1,2],[0,2,3],[0,3,1],[1,3,2]]}]}}"#;
+        let layout: super::Layout = serde_json::from_str(text).unwrap();
+        assert!(layout.shell_of("Rock").is_none());
+        let mesh = layout.shell_of("Barrel").unwrap()[0].mesh();
+        for solid in [None, Some(super::SolidDef::Loose { density: 210.0 })] {
+            let size = crate::world::collision::collider(solid, &mesh).unwrap().aabb(super::Vec3::ZERO, super::Quat::IDENTITY).size();
+            assert!((size - super::Vec3::new(1.0, 2.0, 1.0)).length() < 0.1, "{size}");
+        }
     }
 }
 
