@@ -40,19 +40,19 @@ pub struct HeathRule {
     pub apart: i32,
     /// Of the places that would do, how many have one.
     pub share: f32,
-    /// Of the heaths, how many have a thorn tree in them.
+    /// Of the heaths by bare rock, how many have a thorn tree in them.
     pub trees: f32,
     /// Metres above the sea, from and to: dry, and out of the high wind.
     pub high: [f32; 2],
     /// Steepest ground: metres up for each along.
     pub steep: f32,
-    /// How near bare rock has to be, in metres.
+    /// How near bare rock has to be for a thorn, in metres.
     pub rock: f32,
 }
 
 impl Default for HeathRule {
     fn default() -> Self {
-        Self { apart: 40, share: 0.6, trees: 0.35, high: [3.0, 45.0], steep: 0.38, rock: 16.0 }
+        Self { apart: 40, share: 0.7, trees: 0.6, high: [3.0, 45.0], steep: 0.38, rock: 16.0 }
     }
 }
 
@@ -60,7 +60,7 @@ impl Default for HeathRule {
 pub(super) const REACH: i32 = 10;
 /// So far round it other things that grow are looked at.
 const ROUND: i32 = 12;
-/// How many places in a cell are looked at. Rock is rare on a green island: with a few there was no heath at all.
+/// How many places in a cell are looked at.
 const LOOKS: u32 = 48;
 /// How uneven the ground under a drift may be, in metres: its bushes stand on one plane.
 const EVEN: f32 = 0.16;
@@ -138,21 +138,28 @@ pub(super) fn heath(rule: &HeathRule, cell: IVec2, trees: usize, reaches: &[f32]
         });
         beside.iter().all(|(q, t)| q.distance(p) > if *t { tall } else { low })
     };
-    // The first place in the cell that will do: they are where the rock is, and that is seldom in the middle.
-    let (n, at) = (0..LOOKS).find_map(|n| {
+    // The best of many places in the cell, so that any land gets its heaths and none goes by a lucky number:
+    // open to the wind, on a hump or by an edge where the ground falls away, and near bare rock.
+    let mut best: Option<(f32, u32, Vec2, bool)> = None;
+    for n in 0..LOOKS {
         let at = (Vec2::new(luck(10 + n * 2), luck(11 + n * 2)) * 0.8 + 0.1) * apart as f32;
         let at = Vec2::new(fine(at.x), fine(at.y));
         let spot = ground(at);
         // North is +x: a slope that way lies in shade.
         if !turf(&spot) || spot.up.xz().length() / spot.up.y.max(0.01) > rule.steep || spot.up.x > 0.12 {
-            return None;
+            continue;
         }
-        let rock = |r: f32| (0..12).any(|k| ground(at + Vec2::from_angle(k as f32 * 0.5236 + r) * r).cover[2] >= 0.35);
-        let near = (1..=4).any(|k| rock(rule.rock * k as f32 * 0.25));
-        (near && clear(at, 5.5, 2.2)).then_some((n, at))
-    })?;
+        let round = |r: f32| (0..8).map(move |k| at + Vec2::from_angle(k as f32 * 0.785 + r) * r);
+        let falls = round(10.0).map(|p| (spot.high - ground(p).high).clamp(-3.0, 3.0)).sum::<f32>() / 8.0;
+        let rocky = (1..=4).any(|k| round(rule.rock * k as f32 * 0.25).any(|p| ground(p).cover[2] >= 0.35));
+        let mark = falls + if rocky { 1.0 } else { 0.0 } + luck(300 + n) * 0.5;
+        if best.is_none_or(|b| mark > b.0) && clear(at, 4.0, 2.0) {
+            best = Some((mark, n, at, rocky));
+        }
+    }
+    let (_, n, at, rocky) = best?;
     let luck = |k: u32| luck(1000 + n * 100 + k);
-    let tree = (trees > 0 && luck(4) < rule.trees).then(|| Stand {
+    let tree = (trees > 0 && rocky && clear(at, 5.5, 2.2) && luck(4) < rule.trees).then(|| Stand {
         kind: (luck(0) * trees as f32) as usize % trees.max(1),
         at: Vec3::new(at.x, ground(at).high, at.y),
         // They all lean from the same wind.
@@ -251,13 +258,15 @@ pub(super) fn ground(rule: &HeathRule, cell: IVec2, plan: &Plan, own: Option<f32
             kept.push((IVec2::new(x, z), here));
         }
     }
+    let (low, high) = (from * SMALLEST, (to + 1) * SMALLEST);
+    let wet: Vec<Vec3> = plan.streams.iter().flat_map(|s| s.wet(1.5)).filter(|w| w.xy().cmpge(low.as_vec2() - w.z).all() && w.xy().cmple(high.as_vec2() + w.z).all()).collect();
     Some(move |p: Vec2| {
         let nothing = Spot { high: -1000.0, up: Vec3::Y, cover: [0.0; 3] };
         let whole = p.floor();
         let there = least + whole.as_ivec2();
         let world = there.as_vec2() + (p - whole);
-        // What was set into the land has its own, and nothing may hang over its edge.
-        if own.is_some_and(|half| world.abs().max_element() < half + 1.0) || plan.kept_free(world) {
+        // What was set into the land has its own, and nothing may lie across its edge: the two grounds are not quite level.
+        if own.is_some_and(|half| world.abs().max_element() < half + 3.0) || plan.kept_free(world) || wet.iter().any(|w| w.xy().distance_squared(world) < w.z * w.z) {
             return nothing;
         }
         let which = there.div_euclid(IVec2::splat(SMALLEST));
@@ -524,7 +533,7 @@ mod tests {
             let p = corner + h.at;
             let spot = land(p);
             assert!(h.tree.is_none_or(|t| (spot.high - t.at.y).abs() < 0.01) && spot.cover[1] == 1.0 && spot.up.x <= 0.121);
-            assert!((0..720).any(|k| land(p + Vec2::from_angle(k as f32 * 0.0175) * (k % 17) as f32).cover[2] > 0.5), "no rock near {p}");
+            assert!(h.tree.is_none() || (0..720).any(|k| land(p + Vec2::from_angle(k as f32 * 0.0175) * (k % 17) as f32).cover[2] > 0.5), "no rock near {p}");
             for d in &h.drifts {
                 for k in 0..8 {
                     let out = d.turn * Vec3::from((Vec2::from_angle(k as f32 * 0.785) * REACHES[d.kind] * d.size * 0.75, 0.0)).xzy();
@@ -535,7 +544,8 @@ mod tests {
         }
         let bare = |high: f32, up: Vec3, cover: [f32; 3]| (0..400).filter_map(|k| heath(&rule, IVec2::new(k, 3), TREES, &REACHES, &[], |_| Spot { high, up, cover })).count();
         assert_eq!(bare(1.0, Vec3::Y, [0.0, 0.9, 0.4]), 0, "by the water");
-        assert_eq!(bare(20.0, Vec3::Y, [0.0, 1.0, 0.0]), 0, "far from any rock");
+        let far = |k| heath(&rule, IVec2::new(k, 3), TREES, &REACHES, &[], |_| Spot { high: 20.0, up: Vec3::Y, cover: [0.0, 1.0, 0.0] });
+        assert!((0..400).filter_map(far).all(|h| h.tree.is_none() && !h.drifts.is_empty()), "a thorn far from any rock");
         assert_eq!(bare(20.0, Vec3::new(0.3, 0.95, 0.0), [0.0, 0.9, 0.4]), 0, "in the shade");
         assert!(bare(20.0, Vec3::Y, [0.0, 0.9, 0.4]) > 150);
     }
@@ -549,7 +559,7 @@ mod tests {
             let trees = strewn(&others, least, rule.apart + 32, |p| land(least.as_vec2() + p));
             for t in &trees {
                 let t = t.at.xz() - 16.0;
-                assert!(t.distance(h.at) > 5.4);
+                assert!(t.distance(h.at) > if h.tree.is_some() { 5.4 } else { 3.9 });
                 assert!(h.drifts.iter().all(|d| t.distance(d.at.xz()) > REACHES[d.kind] * d.size + 1.7));
             }
             seen += trees.len();
