@@ -117,6 +117,8 @@ scripts/mt <command>
   deploy    put checked, reviewed work live on the Cave: scripts/mt deploy [commit] --as <your-name>
             (--owner-said-so: the owner wants it though it is slow or nobody reviewed it;
             --go-first: before somebody who passed earlier and has not gone live yet)
+  back      live as it was before, within a minute, when what went live is broken: nothing is built, no turn
+            to wait for: scripts/mt back [commit] --why "what is broken" --as <your-name>; back --list
   workspace make a working copy of your own: scripts/mt workspace <your-name>
   tidy      remove that copy once its work is live: scripts/mt tidy <your-name>
 H
@@ -715,8 +717,9 @@ t_check-here() {
   if [ "$kind" = full ]; then rm -rf "$last"; mkdir -p "$last"; cp "$to"/pictures/*.png "$last/"; fi
   [ -z "${MT_REPEATED:-}" ] || echo "NOTE  failed once and passed when repeated: $MT_REPEATED" | tee "$to/repeated"
   date '+%F %T' >"$to/passed"
-  # Eight are kept; each holds a whole browser build.
-  ls -1dt "$RESULTS"/*/ | tail -n +9 | xargs -r rm -rf
+  # Eight are kept; each holds a whole browser build. So are the last four that were live, for `back`.
+  local keep; keep=$(were_live | awk '!seen[$2]++ {print $2}' | head -4)
+  ls -1dt "$RESULTS"/*/ | tail -n +9 | grep -vF "${keep:-nothing}" | xargs -r rm -rf || true
   echo "to look at: $to"
   if [ "$kind" = full ]; then
     grep -q '^TOO SLOW' "$to/speed.txt" && echo "$(tail -1 "$to/speed.txt"). It cannot go live like this unless the owner says so"
@@ -1006,6 +1009,89 @@ passed_before() { # the commit to put live, its result
   done
 }
 
+# The one place where the live game is written. Never two at once.
+GOING_LIVE=/home/kora/mindtide-board/.going-live
+put_live() { # commit, its browser build
+  local gate
+  exec {gate}>"$GOING_LIVE"; flock "$gate"
+  rm -rf "$LIVE/dist.new"; cp -a --reflink=auto "$2" "$LIVE/dist.new"
+  git -C "$LIVE" merge -q --ff-only "$1" || { rm -rf "$LIVE/dist.new"; echo "FAIL  live has moved on meanwhile: nothing was changed"; exit 1; }
+  rm -rf "$LIVE/dist.old"; [ ! -d "$LIVE/dist" ] || mv "$LIVE/dist" "$LIVE/dist.old"
+  mv "$LIVE/dist.new" "$LIVE/dist"
+  squeeze "$LIVE/assets/areas"
+  exec {gate}>&-
+}
+
+# The games that were live, the latest first: "commit key". Helpers and notes alone do not make another one.
+were_live() {
+  local c k last=""
+  for c in $(git -C "$LIVE" reflog show main --format=%H | head -60); do
+    k=$(vouched "$c"); [ "$k" = "$last" ] || echo "$c $k"; last=$k
+  done
+}
+
+# Where a commit made by `back` took its game from; any other commit is its own. Notes and helpers may lie on top of it.
+back_to() {
+  local c k at
+  k=$(vouched "$1")
+  for c in $(git -C "$LIVE" reflog show main --format=%H | head -60 | sed -n "/^$1/,\$p"); do
+    [ "$(vouched "$c")" = "$k" ] || break
+    at=$(git log -1 --format='%(trailers:key=Back-To,valueonly)' "$c" | head -1)
+    if [ -n "$at" ]; then echo "$at"; return; fi
+  done
+  echo "$1"
+}
+
+# Live as it was before, within a minute: for when what went live is broken. Nothing is built, and it waits for no turn.
+# It is a new commit on top, with the game of before and the notes and helpers of now: no history is lost.
+t_back() {
+  local who="" why="" list="" to="" c k now from began_at="" tree idx new began=$SECONDS paths=(src assets web tests Cargo.toml Cargo.lock)
+  while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; --why) why=${2:-}; shift ;; --list) list=1 ;; *) to=$1 ;; esac; shift; done
+  now=$(vouched main)
+  if [ -n "$list" ]; then
+    were_live | awk '!seen[$2]++' | head -6 | while read -r c k; do
+      echo "$(git log -1 --format='%h %cd  %s' --date=format:'%d %b %H:%M' "$c" | cut -c1-110)$([ "$k" != "$now" ] || echo '   <- live')$([ -d "$RESULTS/$k/dist" ] || echo '   (its build is no longer kept)')"
+    done
+    return
+  fi
+  named "$who"; [ -n "$why" ] || { echo 'scripts/mt back [commit] --why "what is broken" --as NAME;  scripts/mt back --list'; exit 1; }
+  if [ -n "$to" ]; then
+    to=$(git rev-parse --verify "$to^{commit}"); k=$(vouched "$to")
+    to=$(were_live | awk -v k="$k" '$2 == k && !n++ {print $1}'); [ -n "$to" ] && to=$(back_to "$to") || { echo "that one was never live: scripts/mt back --list"; exit 1; }
+    [ "$k" != "$now" ] || { echo "that is what is live"; exit 1; }
+  else
+    # Back once more goes further back, never forward again to what was broken: so it is counted from
+    # the game that is live, where that one first stood.
+    from=$(git -C "$LIVE" rev-parse main); from=$(back_to "$from")
+    while read -r c k; do
+      if [ -n "$began_at" ]; then
+        [ "$k" = "$now" ] || { to=$(back_to "$c"); break; }
+      elif [ "$c" = "$from" ]; then began_at=$c; fi
+    done < <(were_live)
+    [ -n "$to" ] || { echo "found nothing further back: scripts/mt back --list"; exit 1; }
+    k=$(vouched "$to")
+  fi
+  [ -f "$RESULTS/$k/passed" ] && [ -f "$RESULTS/$k/dist/mindtide_bg.wasm" ] || { echo "the build of ${to:0:7} is no longer kept: scripts/mt back --list"; exit 1; }
+  idx=$(mktemp "$TMPDIR/back-XXXXXX"); rm -f "$idx"
+  export GIT_INDEX_FILE=$idx
+  git read-tree main
+  git rm -r -q --cached --ignore-unmatch -- "${paths[@]}"
+  git ls-tree -r "$to" -- "${paths[@]}" | git update-index --index-info
+  tree=$(git write-tree)
+  unset GIT_INDEX_FILE; rm -f "$idx"
+  new=$(git commit-tree "$tree" -p main -m "Back to the game of ${to:0:7}: $why
+
+Back-To: $to
+By: $who")
+  [ "$(vouched "$new")" = "$k" ] || { echo "FAIL  the files do not come out as they were: nothing was changed"; exit 1; }
+  flock -n "$LOCK" true || echo "somebody is testing just now, against what was live until this moment: that test will have to be repeated"
+  put_live "$new" "$RESULTS/$k/dist"
+  cmp -s "$LIVE/dist/mindtide_bg.wasm" "$RESULTS/$k/dist/mindtide_bg.wasm" && [ "$(vouched main)" = "$k" ] || { echo "FAIL  live is not what it should be: look at it now"; exit 1; }
+  echo "live is the game of $(git log -1 --format='%h %s' "$to" | cut -c1-90) again, after $((SECONDS - began)) s. Whoever plays has to reload the page"
+  echo "what was taken back is not lost: in the branch that mends it, git merge main, then git revert ${new:0:7}, then the mend"
+  curl -fsS http://127.0.0.1:8800/api/status | grep -E 'wasm_ready|glb_ready'
+}
+
 t_deploy() {
   local who="" said="" commit="" d tried yes="" b sha past="" others
   while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; --owner-said-so) said=1 ;; --owner-ok) yes=${2:-}; shift ;; --go-first) past=1 ;; *) commit=$1 ;; esac; shift; done
@@ -1051,11 +1137,7 @@ t_deploy() {
       echo "passed before this one, and not live yet:"; echo "$others"
       [ -n "$past" ] || { echo "if this goes live first they must be checked all over again. Ask them; if they agree, or cannot go live soon: --go-first"; exit 1; }
     fi
-    git -C "$LIVE" merge --ff-only "$commit"
-    rm -rf "$LIVE/dist.new"; cp -a "$d/dist" "$LIVE/dist.new"
-    rm -rf "$LIVE/dist.old"; [ -d "$LIVE/dist" ] && mv "$LIVE/dist" "$LIVE/dist.old"
-    mv "$LIVE/dist.new" "$LIVE/dist"
-    squeeze "$LIVE/assets/areas"
+    put_live "$commit" "$d/dist"
     # What was being tried is live now, or older than what is.
     tried=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["commit"])' "$PREVIEW/preview.json" 2>/dev/null || true)
     if [ -n "$tried" ] && git merge-base --is-ancestor "$tried" "$commit" 2>/dev/null; then rm -f "$PREVIEW/preview.json"; fi
@@ -1095,7 +1177,7 @@ case "${1:-}" in
   webtest|deploy) alone "$@" ;;
 esac
 case "${1:-}" in
-  export|land|photo|new-area|test|walk|web|webtest|speed|turn|spare|quick|batch|part-here|check|check-here|review|preview|lend|deploy|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
+  export|land|photo|new-area|test|walk|web|webtest|speed|turn|spare|quick|batch|part-here|check|check-here|review|preview|lend|deploy|back|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
   run) cargo run ;;
   ""|help|-h|--help) usage ;;
   # Said as a failure: a script that asked for something this copy lacks must not go on.
