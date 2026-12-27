@@ -9,15 +9,42 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::here::Here;
 use super::keep::{folder, write};
-use super::look::{BORDER, PANEL, PEARL, words};
+use super::look::{BORDER, PANEL, PEARL, shadow, words};
 use super::net::{Heard, Net};
 use super::{Panel, unattended};
 use crate::messages::{ToGame, ToUi};
+use crate::state::AppState;
 
 const FETCH_THE_NEW_ONE: NonZeroU8 = NonZeroU8::new(75).unwrap();
 
-#[derive(Resource)]
-struct Running(String);
+/// What the launcher started, and whether it is a test version: those come from a place of their own.
+#[derive(Resource, Debug, PartialEq)]
+struct Running {
+    version: String,
+    test: bool,
+}
+
+impl Running {
+    /// `None` if it was started by hand: then not a word about versions.
+    fn from(live: Option<String>, test: Option<String>) -> Option<Self> {
+        let said = |v: Option<String>| v.filter(|v| !v.is_empty());
+        said(test).map(|version| Self { version, test: true }).or_else(|| said(live).map(|version| Self { version, test: false }))
+    }
+
+    fn list(&self) -> &'static str {
+        if self.test { "/preview/desktop/version.json" } else { "/desktop/version.json" }
+    }
+
+    fn line(&self) -> String {
+        let number: String = self.version.chars().take(7).collect();
+        if self.test { format!("Test version {number}") } else { format!("Live version {number}") }
+    }
+}
+
+/// The line that says which one this is. In a test version it stays, in the live game it goes after a while.
+#[derive(Component)]
+struct Which;
+const WHICH_STAYS: f32 = 15.0;
 
 #[derive(Component)]
 struct Offer;
@@ -49,9 +76,11 @@ impl Plugin for VersionPlugin {
             return;
         }
         app.add_systems(Update, come_back);
-        // Started by hand: not a word about versions.
-        if let Some(running) = std::env::var("MINDTIDE_VERSION").ok().filter(|v| !v.is_empty()) {
-            app.insert_resource(Running(running)).add_systems(Update, (ask, hear, go).chain().after(super::press_keys));
+        let var = |name| std::env::var(name).ok();
+        if let Some(running) = Running::from(var("MINDTIDE_VERSION"), var("MINDTIDE_TEST")) {
+            app.insert_resource(running)
+                .add_systems(Startup, say_which)
+                .add_systems(Update, ((ask, hear, go).chain().after(super::press_keys), let_go));
         }
     }
 }
@@ -68,10 +97,33 @@ fn setup(mut commands: Commands) {
     ));
 }
 
-fn ask(net: Res<Net>, time: Res<Time<Real>>, mut next: Local<Duration>) {
+fn say_which(mut commands: Commands, running: Res<Running>) {
+    commands.spawn((
+        Which,
+        GlobalZIndex(26),
+        Pickable::IGNORE,
+        Node { position_type: PositionType::Absolute, left: px(24), bottom: px(14), ..default() },
+        children![(words(running.line(), 12.0, PEARL.with_alpha(0.75)), shadow())],
+    ));
+}
+
+/// The seconds count from when one can see something.
+fn let_go(mut commands: Commands, running: Res<Running>, time: Res<Time<Real>>, state: Res<State<AppState>>, line: Query<Entity, With<Which>>, mut seen: Local<f32>) {
+    if running.test || *state.get() != AppState::Playing {
+        return;
+    }
+    *seen += time.delta_secs();
+    if *seen > WHICH_STAYS {
+        for line in &line {
+            commands.entity(line).despawn();
+        }
+    }
+}
+
+fn ask(net: Res<Net>, running: Res<Running>, time: Res<Time<Real>>, mut next: Local<Duration>) {
     if time.elapsed() >= *next {
         *next = time.elapsed() + Duration::from_secs(60);
-        net.get("/desktop/version.json", Heard::Version);
+        net.get(running.list(), Heard::Version);
     }
 }
 
@@ -79,7 +131,7 @@ fn hear(mut heard: MessageReader<Heard>, running: Res<Running>, line: Single<(&m
     let (mut seen, below) = line.into_inner();
     for one in heard.read() {
         let Heard::Version(said) = one else { continue };
-        let words = said.as_ref().ok().and_then(|said| offer(&running.0, said));
+        let words = said.as_ref().ok().and_then(|said| offer(&running.version, said));
         seen.set_if_neq(if words.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         if let (Some(words), Ok(mut text)) = (words, texts.get_mut(below[0])) {
             text.set_if_neq(Text(words));
@@ -122,6 +174,16 @@ fn come_back(mut events: MessageReader<ToUi>, mut game: MessageWriter<ToGame>) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_test_version_says_so_and_asks_for_its_own_kind() {
+        let some = |v: &str| Some(v.to_string());
+        let test = Running::from(None, some("8f120853a527e586")).unwrap();
+        assert_eq!((test.line().as_str(), test.list()), ("Test version 8f12085", "/preview/desktop/version.json"));
+        let live = Running::from(some("67b4f13aa00112233"), some("")).unwrap();
+        assert_eq!((live.line().as_str(), live.list()), ("Live version 67b4f13", "/desktop/version.json"));
+        assert_eq!(Running::from(None, some("")), None);
+    }
 
     #[test]
     fn only_another_version_is_offered() {
