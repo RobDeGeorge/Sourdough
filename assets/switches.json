@@ -1,7 +1,7 @@
 {
   "bracken": { "on": false, "reload": true, "what": "the fern under the pines; its numbers are in recipes/bracken.json" },
   "hawthorn": { "on": false, "reload": true, "what": "the thorn trees bent by the wind, on the headland and by the meadow; their numbers are in recipes/hawthorn.json" },
-  "heather": { "on": false, "reload": true, "what": "drifts of heather round the thorn trees; their numbers are in recipes/heather.json" },
+  "heather": { "on": true, "reload": true, "what": "drifts of heather on the headland and by the meadow; their numbers are in recipes/heather.json" },
   "ship_jets": { "on": true, "what": "the blue jets behind the ship's engines" },
   "ship_lamp": { "on": false, "what": "the lamp in the ship's nose at night: its beam, and its light on the ground" }
 }

@@ -34,6 +34,8 @@ const ROUND: f32 = 2.05;
 const APART: f32 = 2.39996;
 /// Nothing grows this near a trunk.
 const TRUNK: f32 = 0.45;
+/// Half the width of the bush that has as many sprigs as the recipe says.
+const USUAL: f32 = 0.40;
 /// How far round a bush the turf is thin and short, in metres.
 const RIM: f32 = 0.22;
 
@@ -87,10 +89,10 @@ impl Default for HeatherRecipe {
     fn default() -> Self {
         Self {
             drifts: vec![],
-            crowded: 0.62,
-            smallest: 0.42,
-            tall: [0.34, 0.20],
-            wide: [0.52, 0.42],
+            crowded: 0.46,
+            smallest: 0.36,
+            tall: [0.26, 0.26],
+            wide: [0.56, 0.56],
             core: 0.86,
             sides: [13.0, 10.0, 8.0],
             rings: [6.0, 5.0, 4.0],
@@ -186,8 +188,10 @@ impl Bush {
     fn new(seed: u32, size: f32, recipe: &HeatherRecipe) -> Self {
         let luck = &mut Luck(seed.wrapping_mul(7919));
         let grown = luck.next();
-        let tall = (recipe.tall[0] + recipe.tall[1] * grown) * size;
-        let wide = (recipe.wide[0] + recipe.wide[1] * (0.6 * grown + 0.4 * luck.next())) * 0.5 * size;
+        // Some sprawl, some stand up; hardly two have the same build.
+        let sprawls = luck.next();
+        let tall = (recipe.tall[0] + recipe.tall[1] * grown) * size * (1.15 - 0.45 * sprawls);
+        let wide = (recipe.wide[0] + recipe.wide[1] * (0.5 * grown + 0.5 * sprawls)) * 0.5 * size;
         let lobes = [(); 5].map(|()| luck.next() * TAU);
         let full = if luck.next() < recipe.barren { luck.from(0.08, 0.3) } else { luck.from(0.75, 1.0) };
         Self { luck: luck.0, size, tall, wide, lobes, full }
@@ -196,9 +200,9 @@ impl Bush {
     /// A place on it, round it by `a`, and by `low` from its top (0) to where it tucks in at the ground (1).
     fn skin(&self, a: f32, low: f32, share: f32) -> Vec3 {
         let (t, l) = (low * ROUND, &self.lobes);
-        let out = self.wide * (1.0 + 0.13 * (a * 2.0 + l[0]).sin() + 0.09 * (a * 3.0 + l[1]).sin());
-        let lump = 1.0 + t.sin() * (0.055 * (a * 4.0 + t * 3.0 + l[2]).sin() + 0.05 * (a * 7.0 - t * 5.0 + l[3]).sin());
-        let lean = 1.0 + 0.10 * (a + l[4]).sin() * t.sin();
+        let out = self.wide * (1.0 + 0.19 * (a * 2.0 + l[0]).sin() + 0.10 * (a * 3.0 + l[1]).sin());
+        let lump = 1.0 + t.sin() * (0.09 * (a * 3.0 + t * 3.0 + l[2]).sin() + 0.06 * (a * 7.0 - t * 5.0 + l[3]).sin());
+        let lean = 1.0 + 0.22 * (a + l[4]).sin() * t.sin();
         let r = out * t.sin() * lump * share;
         Vec3::new(a.cos() * r, (self.tall * (0.34 + 0.66 * t.cos() * share * lean) * lump).max(0.0), a.sin() * r)
     }
@@ -249,7 +253,7 @@ impl Bush {
         }
 
         // A small one has fewer, and they are not much shorter.
-        let many = (recipe.sprigs[simple] * self.size.powf(1.6)) as usize;
+        let many = (recipe.sprigs[simple] * (self.wide / USUAL).powf(1.6).min(1.0)) as usize;
         let reach = recipe.long[simple] * self.size.sqrt();
         for i in 0..many {
             let low = (1.0 - 1.42 * ((i as f32 + luck.next()) / many as f32).powf(recipe.low)).clamp(-1.0, 1.0).acos() / ROUND;
@@ -302,12 +306,14 @@ fn drift(seed: u32, middle: Vec2, reach: f32, recipe: &HeatherRecipe) -> Vec<(Ve
         let turn = Vec2::from_angle(i as f32 * APART + luck.stray() * 0.3);
         // Longer than it is wide.
         let spot = middle + along.rotate(turn * Vec2::new(1.0, 0.68)) * share * reach;
-        let size = (1.05 - 0.6 * share + luck.stray() * 0.12).clamp(recipe.smallest, 1.1);
+        let size = (1.1 - 0.6 * share + luck.stray() * 0.22).clamp(recipe.smallest, 1.35);
         // Towards the edge it grows thin.
         if luck.next() < (share - 0.55) * 1.3 {
             continue;
         }
-        if found.iter().all(|(p, s)| p.distance(spot) > (s + size) * usual * recipe.crowded * 1.6) {
+        // Here they have grown into each other, there one stands by itself.
+        let near = luck.from(0.55, 1.35);
+        if found.iter().all(|(p, s)| p.distance(spot) > (s + size) * usual * recipe.crowded * 1.6 * near) {
             found.push((spot, size));
         }
     }
