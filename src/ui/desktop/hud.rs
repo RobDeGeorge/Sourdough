@@ -43,6 +43,7 @@ struct Held {
     boat: Option<&'static str>,
     seat: Option<&'static str>,
     door: Option<&'static str>,
+    lamp: Option<&'static str>,
     body: Option<&'static str>,
     ship: Option<&'static str>,
 }
@@ -66,6 +67,14 @@ fn hint(held: &Held) -> &'static str {
         };
     }
     let carrying = (held.hands == Some("carrying")).then_some(if held.boat == Some("near") { "loading" } else { "carrying" });
+    // Whoever looks straight at a lamp means it, whatever else is by.
+    match (held.lamp, held.hands) {
+        (Some("lit"), Some("carrying")) => return "*E* Put out the light   *F* Throw   *G* Put down",
+        (Some(_), Some("carrying")) => return "*E* Light the lamp   *F* Throw   *G* Put down",
+        (Some("lit"), _) => return "*E* Put out the light",
+        (Some(_), _) => return "*E* Light the lamp",
+        _ => {}
+    }
     match carrying.or(held.seat).or(held.door).or(held.hands).or(held.boat).or(held.body) {
         Some("within_reach") => "*G* Pick up",
         Some("carrying") => "*F* Throw   *G* Put down",
@@ -183,6 +192,7 @@ fn hear(
             ToUi::Boat { state } => held.boat = *state,
             ToUi::Seat { state } => held.seat = *state,
             ToUi::Door { state } => held.door = *state,
+            ToUi::Lamp { state } => held.lamp = *state,
             ToUi::Body { state } => held.body = *state,
             ToUi::Ship { state } => held.ship = *state,
             ToUi::Arriving { .. } => {
@@ -196,7 +206,7 @@ fn hear(
             }
             // Named one by one, so that a new message cannot be forgotten: the files beside
             // this one hear these. `Sound` and `Air` are for `ui/sound.rs`.
-            ToUi::Ready { .. } | ToUi::Failed { .. } | ToUi::Facing { .. } | ToUi::Hud { .. } | ToUi::Interact { .. } | ToUi::Sound { .. } | ToUi::Air { .. } | ToUi::Clock { .. } | ToUi::Bookmark { .. } | ToUi::Things { .. } | ToUi::Answer { .. } => {}
+            ToUi::Ready { .. } | ToUi::Failed { .. } | ToUi::Facing { .. } | ToUi::Hud { .. } | ToUi::Interact { .. } | ToUi::Sound { .. } | ToUi::Air { .. } | ToUi::Clock { .. } | ToUi::Lamps { .. } | ToUi::Bookmark { .. } | ToUi::Things { .. } | ToUi::Answer { .. } => {}
         }
     }
     if hint(&before) != hint(&held) {
@@ -290,6 +300,7 @@ mod tests {
         assert!(hint(&Held { ship: Some("beside"), ..default() }).contains("ladder"));
         assert_eq!(hint(&Held { ship: Some("flying"), ..held }), STEER);
         assert_eq!(hint(&Held { ship: Some("climbing"), ..default() }), "");
+        assert_eq!(hint(&Held { lamp: Some("lit"), seat: Some("seat"), ..default() }), "*E* Put out the light");
         assert_eq!(hint(&default()), "");
     }
 

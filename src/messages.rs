@@ -16,6 +16,8 @@ use crate::world::tune::{Shift, Tune};
 pub enum ToGame {
     /// A panel opened or closed.
     Panel { open: bool },
+    /// Which lamps somebody put out or lit on an earlier visit.
+    Lamps { set: std::collections::BTreeMap<String, bool> },
     /// `pos` is where the eye goes. Flying there, unless `walk`.
     Teleport {
         pos: [f32; 3],
@@ -132,6 +134,10 @@ pub enum ToUi {
     Seat { state: Option<&'static str> },
     /// A door within reach that is `shut` or `open`, or none.
     Door { state: Option<&'static str> },
+    /// A lamp one looks at within reach, `lit` or `out`, or none.
+    Lamp { state: Option<&'static str> },
+    /// Which lamps the player has put out or lit, by name: to be remembered.
+    Lamps { set: std::collections::BTreeMap<String, bool> },
     /// `low` when crouching; in the water `swimming`, `under`, or at a `ledge` to climb.
     Body { state: Option<&'static str> },
     /// The hour, 0 to 24. Sent twice a second.
