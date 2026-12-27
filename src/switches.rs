@@ -157,10 +157,7 @@ fn listen(mut messages: MessageReader<ToGame>, mut switches: ResMut<Switches>) {
     }
 }
 
-fn hide(switches: Res<Switches>, fresh: Query<(), Added<Switch>>, mut things: Query<(&mut Switch, &mut Visibility)>) {
-    if !switches.is_changed() && fresh.is_empty() {
-        return;
-    }
+fn hide(switches: Res<Switches>, mut things: Query<(&mut Switch, &mut Visibility)>) {
     for (mut switch, mut seen) in &mut things {
         let hidden = !switches.on(switch.name);
         // Left alone while on: its own feature may have reasons to hide it.
