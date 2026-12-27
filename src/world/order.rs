@@ -1,9 +1,13 @@
 //! In which order solid things are drawn. Bevy goes by numbers handed out in the program, never by
-//! distance, and whatever is painted far first and near afterwards is paid for twice: in the browser
-//! every pixel of a wall or of the ground is dear. So here what is near and small enough to stand in
-//! front goes first, land and sky last; within a step the order stays Bevy's, which changes programs least.
+//! distance: any new kind of thing can shuffle them, and what is painted far first and near afterwards
+//! is paid for twice. In the browser every pixel of a wall or of the ground is dear. So what is near and
+//! small enough to stand in front goes first, land and sky last; within a step the order stays Bevy's,
+//! which changes programs least. Finer steps won nothing more.
 //!
-//! In the browser only: elsewhere Bevy draws many things with one command.
+//! 27 December, the same build with either order: in the house 12.4 ms became 11.3, at its door 17.7
+//! became 16.1, by the fire 19.3 became 17.6, outside 0.2 less. Far first: 15.6, 20.6, 22.9.
+//!
+//! In the browser only: elsewhere Bevy draws many things with one command, and keeps them in another list.
 
 use bevy::camera::primitives::Aabb;
 use bevy::core_pipeline::core_3d::{AlphaMask3d, Opaque3d};
@@ -13,7 +17,6 @@ use bevy::render::render_phase::{BinnedPhaseItem, ViewBinnedRenderPhases};
 use bevy::render::sync_world::{MainEntity, MainEntityHashMap};
 use bevy::render::{Extract, ExtractSchedule, Render, RenderApp, RenderSystems};
 
-use super::tune::Tuned;
 use crate::player::PlayerCamera;
 
 /// Pictures between two looks at how far everything is.
@@ -23,16 +26,15 @@ const LARGE: f32 = 0.35;
 
 /// Steps of distance, by thing. Whatever is not in it, such as the sky, has no size and goes last.
 #[derive(Resource, Default, Clone)]
-struct Steps {
-    /// 0 is Bevy's order, 1 near first, 2 far first, 3 near first in fine steps.
-    way: u8,
-    of: MainEntityHashMap<u16>,
-}
+struct Steps(MainEntityHashMap<u8>);
 
 pub struct OrderPlugin;
 
 impl Plugin for OrderPlugin {
     fn build(&self, app: &mut App) {
+        if !cfg!(target_arch = "wasm32") {
+            return;
+        }
         app.init_resource::<Steps>().add_systems(Last, look);
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render
@@ -50,39 +52,30 @@ impl Plugin for OrderPlugin {
     }
 }
 
-fn step(metres: f32, way: u8) -> u16 {
-    let step = (1.0 + metres.max(0.0)).ln() * if way == 3 { 64.0 } else { 4.0 };
-    if way == 2 { 1000 - step as u16 } else { step as u16 }
+/// Which step a thing belongs to, seen from `eye`: each is a quarter again as far as the one before.
+fn step(eye: Vec3, at: &GlobalTransform, bounds: &Aabb) -> u8 {
+    let at = at.affine();
+    let (middle, m, h) = (at.transform_point3(bounds.center.into()), at.matrix3, bounds.half_extents);
+    let half = Vec3::from(m.x_axis.abs() * h.x + m.y_axis.abs() * h.y + m.z_axis.abs() * h.z);
+    let away = ((eye - middle).abs() - half).max(Vec3::ZERO).length() + half.length() * LARGE;
+    ((1.0 + away).ln() * 4.0) as u8
 }
 
 fn look(
-    tuned: Res<Tuned>,
     camera: Query<&GlobalTransform, With<PlayerCamera>>,
     things: Query<(Entity, &GlobalTransform, &Aabb), With<Mesh3d>>,
     mut steps: ResMut<Steps>,
     mut wait: Local<u32>,
 ) {
-    let way = tuned.tune.order as u8;
-    *wait = wait.saturating_sub(1);
-    if *wait > 0 && way == steps.way {
+    if *wait > 0 {
+        *wait -= 1;
         return;
     }
     let Ok(eye) = camera.single() else { return };
-    *wait = EVERY;
-    steps.way = way;
-    steps.of.clear();
-    if way == 0 {
-        return;
-    }
+    *wait = EVERY - 1;
     let eye = eye.translation();
-    for (thing, at, bounds) in &things {
-        let at = at.affine();
-        let middle = at.transform_point3(Vec3::from(bounds.center));
-        let m = at.matrix3;
-        let half = Vec3::from(m.x_axis.abs() * bounds.half_extents.x + m.y_axis.abs() * bounds.half_extents.y + m.z_axis.abs() * bounds.half_extents.z);
-        let away = ((eye - middle).abs() - half).max(Vec3::ZERO).length();
-        steps.of.insert(MainEntity::from(thing), step(away + half.length() * LARGE, way));
-    }
+    steps.0.clear();
+    steps.0.extend(things.iter().map(|(thing, at, bounds)| (MainEntity::from(thing), step(eye, at, bounds))));
 }
 
 fn hand_over(from: Extract<Res<Steps>>, mut to: ResMut<Steps>) {
@@ -92,14 +85,30 @@ fn hand_over(from: Extract<Res<Steps>>, mut to: ResMut<Steps>) {
 }
 
 fn put_in_order<T: BinnedPhaseItem>(steps: Res<Steps>, mut phases: ResMut<ViewBinnedRenderPhases<T>>) {
-    if steps.way == 0 {
-        return;
-    }
-    let last = if steps.way == 2 { 0 } else { u16::MAX };
     for phase in phases.values_mut() {
-        // Stable, so Bevy's order stays within a step.
+        // Stable, so Bevy's order stays within a step. Things drawn together go with the nearest of them.
         phase.batchable_meshes.sort_by_cached_key(|_, bin| {
-            bin.entities().keys().filter_map(|thing| steps.of.get(thing)).min().copied().unwrap_or(last)
+            bin.entities().keys().filter_map(|thing| steps.0.get(thing)).min().copied().unwrap_or(u8::MAX)
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seen(at: Vec3, half: Vec3) -> u8 {
+        step(Vec3::Y * 1.6, &GlobalTransform::from_translation(at), &Aabb { center: Vec3::ZERO.into(), half_extents: half.into() })
+    }
+
+    #[test]
+    fn what_stands_in_front_goes_first() {
+        let chair = seen(Vec3::new(2.0, 0.5, 0.0), Vec3::splat(0.4));
+        let house_round_one = seen(Vec3::new(1.0, 1.5, 0.0), Vec3::new(5.0, 2.0, 4.0));
+        let tree = seen(Vec3::new(25.0, 3.0, 0.0), Vec3::new(2.0, 3.0, 2.0));
+        let ground = seen(Vec3::ZERO, Vec3::new(60.0, 10.0, 60.0));
+        assert!(chair <= house_round_one && house_round_one < tree && tree <= ground, "{chair} {house_round_one} {tree} {ground}");
+        // The largest and furthest still come before the sky, which has no step.
+        assert!(seen(Vec3::X * 1.0e6, Vec3::splat(1.0e6)) < u8::MAX);
     }
 }

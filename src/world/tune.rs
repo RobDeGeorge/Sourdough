@@ -34,13 +34,11 @@ pub struct Tune {
     pub sea: f32,
     pub stars: f32,
     pub twinkle: f32,
-    /// How solid things are put in order for drawing: `order.rs`. For measuring.
-    pub order: f32,
 }
 
 impl Default for Tune {
     fn default() -> Self {
-        Self { light: 1.0, sky_light: 1.0, red: 1.0, green: 1.0, blue: 1.0, haze: 1.0, mist: 1.0, glow: 1.0, sea: 1.0, stars: 1.0, twinkle: 1.0, order: 1.0 }
+        Self { light: 1.0, sky_light: 1.0, red: 1.0, green: 1.0, blue: 1.0, haze: 1.0, mist: 1.0, glow: 1.0, sea: 1.0, stars: 1.0, twinkle: 1.0 }
     }
 }
 
@@ -50,7 +48,7 @@ impl Tune {
         for v in [
             &mut self.light, &mut self.sky_light, &mut self.red, &mut self.green, &mut self.blue,
             &mut self.haze, &mut self.mist, &mut self.glow, &mut self.sea, &mut self.stars,
-            &mut self.twinkle, &mut self.order,
+            &mut self.twinkle,
         ] {
             *v = if v.is_finite() { v.clamp(0.0, 10.0) } else { 1.0 };
         }
