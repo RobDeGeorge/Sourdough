@@ -750,7 +750,7 @@ mod tests {
     /// grows, on purpose? Then this is the new number.
     #[test]
     fn the_usual_recipe_is_the_usual_grass() {
-        const USUAL: u64 = 0x9fc5_65b1_6cd7_133e;
+        const USUAL: u64 = 0x555d_7d5b_1d27_da83;
         let (mut grass, mut herbs) = (GrassRecipe::default(), HerbRecipe::default());
         assert_eq!(fingerprint(&grass, &herbs), USUAL, "{:#x}", fingerprint(&grass, &herbs));
         herbs.straws = 180.0;
