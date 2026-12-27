@@ -181,6 +181,46 @@ mod tests {
         }
     }
 
+    fn shows(view: &bevy::camera::primitives::Frustum, p: Vec3) -> bool {
+        view.0.half_spaces.iter().all(|s| s.normal_d().dot(p.extend(1.0)) >= 0.0)
+    }
+
+    /// A gull, or the ship, comes from behind the eye with a low sun at its back: it is never in view
+    /// itself, and its shadow runs over the ground ahead. As long as it does, the engine must draw it.
+    #[test]
+    fn what_flies_up_from_behind_throws_its_shadow_ahead() {
+        for low in [4.0_f32, 8.0, 15.0, 30.0] {
+            for turned in [0.0_f32, 0.5, 2.0, 4.0] {
+                let turn = Quat::from_rotation_y(turned);
+                let eye = GlobalTransform::from(Transform::from_xyz(12.0, 1.7, -30.0).with_rotation(turn * Quat::from_rotation_x(-0.1)));
+                let ahead = turn * Vec3::NEG_Z;
+                let sun = -ahead * low.to_radians().cos() + Vec3::Y * low.to_radians().sin();
+                let light = Transform::from_translation(sun).looking_at(Vec3::ZERO, Vec3::Y).rotation;
+                let seen = corners(&eye);
+                let sides = sides(&seen, light).unwrap();
+                let lens = Projection::Perspective(PerspectiveProjection { aspect_ratio: 2.0, fov: 1.05, far: 45.0, ..default() });
+                let view = lens.compute_frustum(&eye);
+                let mut from_behind = 0;
+                // Its shadow goes along the ground, from under the eye to where shadows end.
+                for step in 0..90 {
+                    let ground = Vec3::new(12.0, 0.0, -30.0) + ahead * step as f32 * 0.5;
+                    if !shows(&view, ground) {
+                        continue;
+                    }
+                    for high in [3.0_f32, 6.0, 12.0] {
+                        let flies = ground + sun * (high / sun.y);
+                        if (flies - eye.translation()).dot(ahead) < 0.0 {
+                            from_behind += 1;
+                            assert!(!shows(&view, flies));
+                            assert!(inside(&sides, flies), "{high} m up, sun at {low} degrees, {step}");
+                        }
+                    }
+                }
+                assert!(from_behind > 20, "sun at {low} degrees: only {from_behind} places tried");
+            }
+        }
+    }
+
     #[test]
     fn it_leaves_out_what_is_behind() {
         // Looking north with the sun overhead: nothing behind the back can shade what is seen.
