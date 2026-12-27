@@ -31,6 +31,10 @@ import urllib.request
 # it out: a link cannot, see `main`.
 SERVER = os.environ.get("MINDTIDE_SERVER_TRY", "http://192.168.0.165:8800")
 
+# The list of files is signed on kora, and this is the half of the key that proves it. So nobody in the house who
+# pretends to be kora can hand us a program. It does not cover the very first install, which brings this line along.
+KEY = os.environ.get("MINDTIDE_KEY_TRY", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDXqGihuFAp1MJCSvi2iN/P2p416DHLCegbdHaxV+rjF")
+
 HOME = os.path.expanduser("~")
 DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local/share"), "mindtide")
 MENU = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local/share"), "applications")
@@ -130,14 +134,31 @@ def sum_of(path: str) -> str:
         return hashlib.file_digest(f, "sha256").hexdigest() if hasattr(hashlib, "file_digest") else hashlib.sha256(f.read()).hexdigest()
 
 
+def signed(raw: bytes, seal: bytes) -> bool:
+    if not shutil.which("ssh-keygen"):
+        raise Trouble("ssh-keygen is missing, which proves that the game comes from kora. On Arch: sudo pacman -S --needed openssh")
+    with tempfile.TemporaryDirectory() as t:
+        with open(os.path.join(t, "who"), "w") as out:
+            out.write(f"mindtide {KEY}\n")
+        with open(os.path.join(t, "seal"), "wb") as out:
+            out.write(seal)
+        return subprocess.run(["ssh-keygen", "-Y", "verify", "-f", os.path.join(t, "who"), "-I", "mindtide", "-n", "mindtide-desktop",
+                               "-s", os.path.join(t, "seal")], input=raw, capture_output=True, timeout=20, check=False).returncode == 0
+
+
 def wanted() -> dict:
-    """What is live on kora: {"version", "files": [{"path", "url", "size", "sha256"}]}. Believed only if it makes sense."""
+    """What is live on kora: {"version", "launcher", "files": [{"path", "url", "size", "sha256"}]}. Believed only if it
+    bears kora's signature, and makes sense."""
     with fetch("/desktop/files.json") as answer:
         raw = answer.read(4 << 20)
+    with fetch("/desktop/files.json.sig") as answer:
+        seal = answer.read(1 << 16)
+    if not signed(raw, seal):
+        raise Trouble("What kora offers does not bear kora's signature, so nothing was fetched.")
     try:
         found = json.loads(raw)
         version, files = found["version"], found["files"]
-        good = isinstance(version, str) and VERSION.fullmatch(version) and 0 < len(files) <= MOST_FILES
+        good = isinstance(found["launcher"], str) and SUM.fullmatch(found["launcher"]) and isinstance(version, str) and VERSION.fullmatch(version) and 0 < len(files) <= MOST_FILES
         for f in files:
             good = good and PATH.fullmatch(f["path"]) and SUM.fullmatch(f["sha256"]) and type(f["size"]) is int and f["size"] >= 0
             good = good and f["url"] in ("/desktop/" + f["path"], "/" + f["path"])
@@ -262,13 +283,15 @@ def renew_launcher() -> None:
         with open(LAUNCHER, "rb") as f:
             if f.read() == new:
                 return
+        if hashlib.sha256(new).hexdigest() != wanted()["launcher"]:
+            return
         compile(new, "mindtide.py", "exec")
         if b"def renew_launcher" not in new or not new.endswith(b"# the end\n"):
             return
         with open(LAUNCHER + ".new", "wb") as out:
             out.write(new)
         os.replace(LAUNCHER + ".new", LAUNCHER)
-    except (*AWAY, OSError, SyntaxError, ValueError):
+    except (*AWAY, OSError, SyntaxError, ValueError, Trouble):
         pass
 
 

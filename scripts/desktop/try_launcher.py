@@ -8,6 +8,17 @@ LAUNCHER = open(os.path.join(HERE, "web/desktop/mindtide.py"), "rb").read()
 top = tempfile.mkdtemp(prefix="mt-launcher-", dir=os.environ.get("TMPDIR"))
 home = os.path.join(top, "home"); os.makedirs(home)
 served, asked, hurt = {}, [], {}
+for name in ("kora", "other"):
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", os.path.join(top, name)], check=True)
+
+
+def seal(raw, name="kora"):
+    return subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", os.path.join(top, name), "-n", "mindtide-desktop"], input=raw, capture_output=True, check=True).stdout
+
+
+def offer(d, by="kora"):
+    raw = d if isinstance(d, bytes) else json.dumps(d).encode()
+    served["/desktop/files.json"], served["/desktop/files.json.sig"] = raw, seal(raw, by)
 
 
 class Kora(http.server.BaseHTTPRequestHandler):
@@ -37,7 +48,8 @@ stand = os.path.join(top, "bin"); os.makedirs(stand)
 for name, end in (("notify-send", "[ -e $HOME/no-messages ] && exit 1; echo 41"), ("hyprctl", ""), ("zenity", ""), ("kdialog", "")):
     with open(os.path.join(stand, name), "w") as f: f.write(f'#!/bin/sh\necho "{name} $*" >>$HOME/screen\n{end}\n')
     os.chmod(os.path.join(stand, name), 0o755)
-env = {"HOME": home, "PATH": stand + ":/usr/bin:/bin", "MINDTIDE_SERVER_TRY": f"http://127.0.0.1:{kora.server_port}"}
+env = {"HOME": home, "PATH": stand + ":/usr/bin:/bin", "MINDTIDE_SERVER_TRY": f"http://127.0.0.1:{kora.server_port}",
+       "MINDTIDE_KEY_TRY": open(os.path.join(top, "kora.pub")).read().strip()}
 data = os.path.join(home, ".local/share/mindtide")
 faults = 0
 
@@ -48,15 +60,16 @@ def check(what, good, more=""):
     print("ok   " if good else "FAIL ", what, "" if good else more)
 
 
-def live(name, says="", **files):
+def live(name, says="", launcher=None, **files):
+    launcher = launcher or LAUNCHER
     program = f"#!/bin/sh\necho {name} $MINDTIDE_VERSION $MINDTIDE_SERVER $(cat assets/a/x.txt) >>$HOME/played\n{says}\n".encode()
     all_files = {"mindtide": program, "assets/a/x.txt": b"x", "assets/big.bin": b"b" * 300000, **{k.replace("__", "/"): v for k, v in files.items()}}
     listed = [{"path": p, "url": ("/desktop/" if p == "mindtide" else "/") + p, "size": len(d), "sha256": hashlib.sha256(d).hexdigest()} for p, d in all_files.items()]
     served.clear(); hurt.clear(); asked.clear()
     served.update({f["url"]: all_files[f["path"]] for f in listed})
     number = hashlib.sha256(json.dumps(listed).encode()).hexdigest()[:16]
-    served["/desktop/files.json"] = json.dumps({"version": number, "files": listed}).encode()
-    served["/desktop/mindtide.py"] = LAUNCHER
+    served["/desktop/mindtide.py"] = launcher
+    offer({"version": number, "launcher": hashlib.sha256(launcher).hexdigest(), "files": listed})
     served["/desktop/mindtide.svg"] = b"<svg/>"
     return number
 
@@ -111,7 +124,7 @@ check("two versions are kept, no more", len(os.listdir(os.path.join(data, "versi
 
 good = json.loads(served["/desktop/files.json"])
 def listing(change):
-    d = json.loads(json.dumps(good)); d["version"] = "f" * 16; change(d); served["/desktop/files.json"] = json.dumps(d).encode()
+    d = json.loads(json.dumps(good)); d["version"] = "f" * 16; change(d); offer(d)
 for what, change in {
     "a path out of the folder": lambda d: d["files"][1].update(path="assets/../../../../.bashrc", url="/assets/../../../../.bashrc"),
     "an absolute path": lambda d: d["files"][1].update(path="/etc/x"),
@@ -123,7 +136,13 @@ for what, change in {
     "not a list": lambda d: d.update(files=7)}.items():
     listing(change); code, said = go(); p = played()
     check(f"list refused: {what}", p and p[0].startswith("three") and "makes no sense" in said, (p, said))
-served["/desktop/files.json"] = b"<html>"; code, said = go(); check("list refused: not JSON", bool(played()) and "makes no sense" in said, said)
+offer(b"<html>"); code, said = go(); check("list refused: not JSON", bool(played()) and "makes no sense" in said, said)
+
+number = live("false"); d = json.loads(served["/desktop/files.json"]); offer(d, by="other"); code, said = go(); p = played()
+check("signed by somebody else: refused", p and p[0].startswith("three") and "signature" in said, (p, said))
+offer(d); d["files"][0]["sha256"] = "0" * 64; served["/desktop/files.json"] = json.dumps(d).encode(); code, said = go(); p = played()
+check("changed after signing: refused", p and p[0].startswith("three") and "signature" in said, (p, said))
+served.pop("/desktop/files.json.sig"); code, said = go(); p = played(); check("not signed at all: refused", p and p[0].startswith("three"), (p, said))
 
 # The game asks for the new version: 75. First time only, or it would go on for ever.
 live("four", says="[ -e $HOME/again ] || { : >$HOME/again; exit 75; }")
@@ -142,8 +161,10 @@ hurt["/assets/slow.bin"] = "slow"; live("slow", **{"assets/slow.bin": b"s" * 4_0
 check("a long download is seen going on, in one message", sum("int:value" in l and "-r 41" in l for l in said) >= 1, said)
 live("six", says="sleep 3"); a = subprocess.Popen([sys.executable, os.path.join(data, "launcher.py")], env=env, stderr=subprocess.DEVNULL); time.sleep(1.5)
 code, said = go("link", "mindtide://start"); check("a second click starts nothing", code == 0 and "already" in said, said); a.wait(); check("one game only", len(played()) == 1)
-served["/desktop/mindtide.py"] = b"def broken(:\n"; go(); played(); check("a broken launcher is not taken", open(os.path.join(data, "launcher.py"), "rb").read() == LAUNCHER)
-served["/desktop/mindtide.py"] = LAUNCHER.replace(b"# the end\n", b"# newer\n# the end\n"); go(); played(); check("a newer launcher is", b"# newer" in open(os.path.join(data, "launcher.py"), "rb").read())
+live("six", launcher=b"def broken(:\n"); go(); played(); check("a broken launcher is not taken", open(os.path.join(data, "launcher.py"), "rb").read() == LAUNCHER)
+newer = LAUNCHER.replace(b"# the end\n", b"# newer\n# the end\n"); live("six"); served["/desktop/mindtide.py"] = newer; go(); played()
+check("a newer launcher that was not signed is not taken", open(os.path.join(data, "launcher.py"), "rb").read() == LAUNCHER)
+live("six", launcher=newer); go(); played(); check("a newer launcher is", b"# newer" in open(os.path.join(data, "launcher.py"), "rb").read())
 kora.shutdown(); kora.server_close()
 code, said = go(); check("kora away: plays what is here", bool(played()) and "does not answer" in said, said)
 os.makedirs(os.path.join(home, ".config/mindtide")); open(os.path.join(home, ".config/mindtide/passcode"), "w").write("1")
