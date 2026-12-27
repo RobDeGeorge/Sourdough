@@ -14,7 +14,8 @@ PORT=$PORT MINDTIDE_DIR=$PWD MINDTIDE_NOTES=$OUT/own/notes MINDTIDE_TALK=$OUT/ow
   MINDTIDE_PASSCODE=$OUT/own/passcode python3 "$SERVER" >"$OUT/server.log" 2>&1 & SERVED=$!
 # Its own cache for the card's programs too, so that the first start is truly a first.
 play() { MESA_SHADER_CACHE_DIR=$OUT/cache __GL_SHADER_DISK_CACHE_PATH=$OUT/cache XDG_CACHE_HOME=$OUT/cache XDG_CONFIG_HOME=$OUT/config MINDTIDE_SERVER=http://127.0.0.1:$PORT XDG_STATE_HOME=$OUT/state BEVY_ASSET_ROOT=${ASSETS_AT:-$PWD} RUST_LOG=${RUST_LOG:-warn,mindtide=info} "${GAME:-target/debug/mindtide}" $GAME_ARGS >>"$OUT/game.log" 2>&1 & GAME_IS=$!; }
-trap 'kill $GAME_IS $SERVED 2>/dev/null' EXIT
+scripts/look/little_wm.py > "$OUT/wm.log" 2>&1 & MANAGER=$!
+trap 'kill $GAME_IS $SERVED $MANAGER 2>/dev/null' EXIT
 shot() { sleep "${2:-0.6}"; import -window root "$OUT/$1.png"; }
 key() { for k in "$@"; do xdotool key --clearmodifiers "$k"; sleep 0.25; done; }
 say() { xdotool type --delay 40 -- "$1"; sleep 0.3; }
@@ -56,8 +57,11 @@ if [ "${1:-}" = leave ]; then
   esac; exit
 fi
 if [ "${1:-}" = size ]; then
-  xdotool getwindowgeometry "$W"; key Escape; shot 50-menu; key 3; shot 51-keys; xdotool keydown Down; sleep 1; xdotool keyup Down; shot 52-keys-below; key Escape
-  key t; say "help"; key Return; shot 53-console; key Escape n; shot 54-note; key Escape F10; exit
+  wide() { echo "$1: $(xdotool getwindowgeometry "$W" | tail -1)"; }
+  wide "started ${GAME_ARGS:-as a window}"; key Escape; shot 50-menu; key 3; shot 51-keys; xdotool keydown Down; sleep 1; xdotool keyup Down; shot 52-keys-below; key Escape
+  key t; say "help"; key Return; shot 53-console; key Escape n; shot 54-note; key Escape
+  key F11; sleep 1.5; wide "F11"; shot 55-window; key F11; sleep 1.5; wide "F11 again"; shot 56-full; key F10; wait $GAME_IS; echo "F10: $?"
+  GAME_ARGS=; play; window; world; wide "next start, without --full"; shot 57-next-start; key F10; wait $GAME_IS; cat "$OUT/wm.log"; exit
 fi
 if [ "${1:-}" = more ]; then
   key t; say "tp porch"; key Return Escape; shot 30-porch 1.5
