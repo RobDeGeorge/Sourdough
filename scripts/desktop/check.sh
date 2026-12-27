@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# check.sh <folder with dist/ and assets/> <spots.json> <out>: the desktop version as a player's computer gets it.
+# Installed by the launcher from a server of its own into an empty home, then started without a window, round the spots,
+# with a picture of each. `scripts/mt check` runs it, holding the turn at the graphics card.
+set -euo pipefail
+HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+from=$(readlink -f "$1") spots=$(readlink -f "$2"); mkdir -p "$3"; out=$(readlink -f "$3")
+port=${DESKTOP_PORT:-8803} home=$(mktemp -d "$out/home-XXXXXX"); mkdir -p "$out/serve" "$out/pictures"; echo 314159 >"$out/serve/passcode"
+if curl -s -o /dev/null "http://127.0.0.1:$port/"; then echo "FAIL  something else is using port $port"; exit 1; fi
+PORT=$port MINDTIDE_DIR=$from MINDTIDE_NOTES=$out/serve/notes MINDTIDE_TALK=$out/serve/talk MINDTIDE_PREVIEW=$out/serve/preview \
+  MINDTIDE_PASSCODE=$out/serve/passcode python3 /home/kora/Dropbox/Oasis/_MyServer/_Mindtide/server.py >"$out/server.log" 2>&1 &
+server=$!; trap 'kill $server 2>/dev/null || true' EXIT
+for i in $(seq 50); do curl -s -o /dev/null "http://127.0.0.1:$port/" && break; sleep 0.1; done
+# Nothing of kora's own home, screen or settings: what a new computer has.
+clean=(env -i HOME="$home" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 MINDTIDE_SERVER_TRY="http://127.0.0.1:$port")
+curl -fsS "http://127.0.0.1:$port/desktop/mindtide.py" | "${clean[@]}" python3 - install 2>&1 | sed 's/^/  /'
+log="$home/.local/share/mindtide/last.log"
+rc=0
+"${clean[@]}" MINDTIDE_OFFSCREEN=1 MINDTIDE_SPOTS="$spots" MINDTIDE_SHOTS="$out/pictures" RUST_LOG=warn NO_COLOR=1 \
+  timeout "${DESKTOP_WAIT:-240}" python3 "$home/.local/share/mindtide/launcher.py" link mindtide://start || rc=$?
+grep -h '^SPOT' "$log" || true
+if [ $rc != 0 ] || ! grep -q '^SPOT average' "$log"; then echo "FAIL  the desktop version did not go round ($rc):"; tail -15 "$log"; exit 1; fi
+if grep -iE 'failed to process|failed to (create|compile|link)|pipeline.*(error|invalid)|validation error|panicked at' "$log" | cut -c1-400; then
+  echo "FAIL  the desktop version could not draw everything"; exit 1; fi
+n=$(ls "$out"/pictures/*.png | wc -l)
+[ "$n" = "$(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))))' "$spots")" ] || { echo "FAIL  only $n pictures"; exit 1; }
+# Beside the browser's pictures of the same spots, if there are any: the two should look alike.
+python3 "$HERE/../look/compare.py" "${BESIDE:-$out/pictures}" "$out/pictures" "$out/sheet.jpg"
+"${clean[@]}" python3 "$home/.local/share/mindtide/launcher.py" remove 2>&1 | sed 's/^/  /'
+echo "the desktop version is good"
