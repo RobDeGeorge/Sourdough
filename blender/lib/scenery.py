@@ -155,10 +155,7 @@ def boulder(name, rng):
     """After reference/rock-turf/02 and /03 and reference/cliff: what lies about on a shore came
     there in different ways, and one kind lies beside the other."""
     kinds = (_worn, _broken, _loaf, _leaves, _split, _broken, _wedge, _leaves)
-    which = int(name.split("_")[1])
-    if which == 28:  # the biggest on the cove's beach: split, it lay there like the back of a whale
-        return _leaves(name, rng)
-    return kinds[which % len(kinds)](name, rng)
+    return kinds[int(name.split("_")[1]) % len(kinds)](name, rng)
 
 
 def _skin(s, rock, rng, coarse, fine, pits):
@@ -824,7 +821,7 @@ def plant(things):
             # Trees keep to the wind; stones lie any way up they like.
             spin = (turn - math.pi) * 0.13 if group.kind == "pine" else turn
             tip = 0.0 if group.kind in ("crag", "pine", "bush", "driftwood", "stick", "slab") else (turn % 0.5) - 0.25
-            if group.kind == "boulder" and (which + 1) % 8 == 4 and which != 27:
+            if group.kind == "boulder" and (which + 1) % 8 == 4:
                 # A split stone whose top hardly shows is a thin pale tip in the sand, like a piece of glass.
                 # 0.3 of its size is under the ground (`scatter`).
                 top = (max(v.co.z for v in shapes[key].vertices) - 0.3) * size
@@ -841,20 +838,37 @@ def plant(things):
     return count
 
 
-def edge_of_the_woods(spots, col):
-    """Pines on the far land that one comes close to: the near ones over again, each at its own size
-    and turned a little, for no two of a kind stand side by side. Their meshes cost nothing more. Nobody can
-    walk up to them, so they are not solid. Call it after `plant`."""
-    shapes = sorted((m for m in bpy.data.meshes if re.fullmatch(r"pine_\d+", m.name) and m.users), key=lambda m: int(m.name[5:]))
-    taken = []
-    for i, (x, y, z, tall, own) in enumerate(spots):
-        close = {k for px, py, k in taken if (px - x) ** 2 + (py - y) ** 2 < 18 ** 2}
-        order = [(i * 13 + int(own * 97) + j) % len(shapes) for j in range(len(shapes))]
-        k = next((k for k in order if k not in close), order[0])
-        taken.append((x, y, k))
-        size = 0.75 + 0.55 * (tall - 5.0) / 4.0
-        o = bpy.data.objects.new(f"Woods_Edge_{i:03d}", shapes[k])
-        o.matrix_world = Matrix.LocRotScale(Vector((x, y, z - 0.1 * size)), Matrix.Rotation((own - 0.5) * 1.6, 3, "Z"), Vector((size,) * 3))
-        o["solid"] = "none"
-        col.objects.link(o)
-    return len(shapes)
+def lay_roots(ground):
+    """The roots of a pine are made for level ground. On a slope they stood out over it, so bend them down to
+    the ground as it is drawn, and let the foot of a trunk sink where there was air under it. After `plant`."""
+    count = 0
+    for o in bpy.data.objects:
+        if o.type != "MESH" or not re.fullmatch(r"pine_\d+_\d+", o.name):
+            continue
+        if o.data.users > 1:
+            o.data = o.data.copy()
+        put, back = o.matrix_world.copy(), o.matrix_world.inverted()
+        size, foot = put.to_scale().z, put.translation
+
+        def below(p):
+            hit, spot, *_ = ground.ray_cast((p.x, p.y, 200), (0, 0, -1))
+            return spot.z - foot.z if hit else None
+
+        bark = [i for i, m in enumerate(o.data.materials) if m and "ark" in m.name]
+        mine = {v for f in o.data.polygons if f.material_index in bark for v in f.vertices}
+        for i in mine:
+            v = o.data.vertices[i]
+            if v.co.z > 0.7:
+                continue
+            p = put @ v.co
+            here = below(p)
+            if here is None:
+                continue
+            # Level ground would lie 0.1 of its size above the foot: `plant` sets it that deep.
+            drop = min(0.0, here - 0.1 * size)
+            low = 1 - min(max((v.co.z - 0.25) / 0.45, 0.0), 1.0)
+            p.z += drop * low * low * (3 - 2 * low)
+            v.co = back @ p
+        o.data.update()
+        count += 1
+    return count

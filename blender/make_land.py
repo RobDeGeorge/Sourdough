@@ -258,17 +258,9 @@ def main():
     far.z -= 1.2 * (1 - smooth(half, half + 14, reach))
     place("Ground_Far", mesh("Ground_Far", far, keep=reach > half - 2, rough=False), col, solid="none")
 
-    edge = ()
     if far.woods is not None and len(far.woods):
         for o in [o for o in bpy.data.objects if o.name.startswith("Woods_")]:
             bpy.data.objects.remove(o)
-        # Within forty metres of where one can stand they are pines like the near ones, and simple ones only behind them.
-        stand = (near.z > 0.8) & (near.slope() < 0.8)
-        walk = np.stack([near.x[stand], near.y[stand]], -1)[::7]
-        close = np.array([np.hypot(*(walk - w[:2]).T).min() < 40 for w in far.woods])
-        edge, far.woods = far.woods[close], far.woods[~close]
-        # On the ground as it is drawn: tucked under the edge of the fine land.
-        edge[:, 2] -= 1.2 * (1 - smooth(half, half + 14, np.maximum(np.abs(edge[:, 0]), np.abs(edge[:, 1]))))
         # In slices, so that only what you face is drawn.
         slices = 10
         which = ((np.arctan2(far.woods[:, 1], far.woods[:, 0]) / (2 * np.pi) + 0.5) * slices).astype(int) % slices
@@ -279,8 +271,8 @@ def main():
         place("Sea", sea_mesh("Sea", near), col, solid="none", material="Sea")
         place("Sea_Far", sea_mesh("Sea_Far", far, keep=reach > half - 2), col, solid="none", material="Sea")
     count = scenery.plant(near.things)
-    if len(edge):
-        print(f"edge of the woods: {len(edge)} pines of {scenery.edge_of_the_woods(edge, col)} shapes; {len(far.woods)} simple ones behind them")
+    bpy.context.view_layer.update()
+    print(f"roots laid on the ground: {scenery.lay_roots(ground)} pines")
 
     bpy.context.view_layer.update()
     for o in bpy.context.scene.objects:
