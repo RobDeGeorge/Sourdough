@@ -5,6 +5,8 @@ import bevy_pbr::render::view_transformations::position_world_to_clip;
 import bevy_pbr::render::mesh_view_bindings::{view, globals};
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
+@if(VISIBILITY_RANGE_DITHER)
+import bevy_pbr::render::pbr_functions::visibility_range_dither;
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
 import super::air::{air, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, room_of, in_tower, unsteady, hash2, noise2, fbm2, walls2};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
@@ -147,6 +149,16 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
     return sum * view.exposure;
 }
 
+// Where the distance is taken from that says which shape is drawn: the middle of the
+// shape if src/world/soft.rs wrote it down, else its origin.
+@if(VISIBILITY_RANGE_DITHER)
+fn middle_of(instance: u32, model: mat4x4<f32>) -> vec4<f32> {
+    let tag = mesh_functions::get_tag(instance);
+    if (tag >> 30u) == 0u { return model[3]; }
+    let steps = vec3<f32>(vec3<u32>(tag >> 20u, tag >> 10u, tag) & vec3<u32>(1023u)) - 512.0;
+    return model * vec4<f32>(steps * 0.25, 1.0);
+}
+
 @vertex
 fn vertex(raw: Vertex) -> VertexOutput {
     let v = decompress_vertex(raw, raw.instance_index);
@@ -208,6 +220,8 @@ fn vertex(raw: Vertex) -> VertexOutput {
     out.world_tangent = mesh_functions::mesh_tangent_local_to_world(model, v.tangent, raw.instance_index);
     @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = raw.instance_index;
+    @if(VISIBILITY_RANGE_DITHER)
+    out.visibility_range_dither = mesh_functions::get_visibility_range_dither_level(raw.instance_index, middle_of(raw.instance_index, model));
     return out;
 }
 
@@ -885,6 +899,9 @@ fn frosted(c: vec3<f32>, drawn: vec3<f32>, n: vec3<f32>, thick: f32) -> vec3<f32
 
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
+    // Half gone, half come: src/world/soft.rs.
+    @if(VISIBILITY_RANGE_DITHER)
+    visibility_range_dither(in.position, in.visibility_range_dither);
     // Pine needles: `pine` in blender/lib/scenery.py. First of all, so that what lies
     // between them costs nothing more.
     var needle = vec2<f32>(0.0);
