@@ -51,8 +51,8 @@ if [ "${1:-}" = leave ]; then
   how=${2:-f10}; pull
   case $how in
     f10) gone "F10" xdotool key F10 ;;
-    menu) key Escape; shot 60-menu; gone "by the menu" key ${LEAVE_KEYS:-Up Return} ;;
-    close) gone "window closed" xdotool windowquit "$W" ;;
+    menu) key Escape; shot 60-menu; key Up; shot 61-menu-last; gone "by the menu" key Return ;;
+    close) gone "window closed" scripts/look/close_window.py "$W" ;;
   esac; exit
 fi
 if [ "${1:-}" = size ]; then
