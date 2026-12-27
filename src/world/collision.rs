@@ -7,6 +7,7 @@ use avian3d::collision::collider::collider_transform::ColliderTransformPlugin;
 use avian3d::physics_transform::PhysicsTransformSystems;
 use avian3d::prelude::*;
 use bevy::app::PluginGroupBuilder;
+use bevy::camera::primitives::MeshAabb;
 use bevy::ecs::schedule::ScheduleLabel;
 use bevy::prelude::*;
 
@@ -65,12 +66,18 @@ fn lower_part(mesh: &Mesh, top: f32) -> Option<Collider> {
     (!faces.is_empty()).then(|| Collider::trimesh(corners, faces))
 }
 
-/// Round something quite flat, such as a sheet of paper, which has no hull: its box, a centimetre thick at least.
+/// For something quite flat, such as a sheet of paper, whose hull would have no body: its box, a
+/// centimetre thick. None for anything else.
 fn slab(mesh: &Mesh) -> Option<Collider> {
-    let around = mesh.compute_aabb()?;
-    let (middle, half) = (Vec3::from(around.center), Vec3::from(around.half_extents).max(Vec3::splat(0.005)));
-    let corners = (0..8).map(|n| middle + half * Vec3::new([-1.0, 1.0][n & 1], [-1.0, 1.0][n >> 1 & 1], [-1.0, 1.0][n >> 2])).collect();
-    Collider::convex_hull(corners)
+    const THIN: f32 = 0.005;
+    let around = mesh.get_aabb()?;
+    let (middle, half) = (Vec3::from(around.center), Vec3::from(around.half_extents));
+    if half.min_element() >= THIN * 0.1 {
+        return None;
+    }
+    let half = half.max(Vec3::splat(THIN));
+    let corners: Vec<Vec3> = (0..8).map(|n| middle + half * Vec3::new([-1.0, 1.0][n & 1], [-1.0, 1.0][n >> 1 & 1], [-1.0, 1.0][n >> 2])).collect();
+    Collider::convex_hull(&corners)
 }
 
 /// Build the collider, or `None` if there is nothing to walk into.
@@ -79,7 +86,7 @@ pub fn collider(solid: Option<SolidDef>, mesh: &Mesh) -> Option<Collider> {
         None | Some(SolidDef::Boat) => Collider::trimesh_from_mesh(mesh),
         Some(SolidDef::None) => None,
         // What moves has to be a body: `let_go` puts it inside another shape, which a shell cannot be.
-        Some(SolidDef::Loose { .. }) => Collider::convex_hull_from_mesh(mesh).or_else(|| slab(mesh)),
+        Some(SolidDef::Loose { .. }) => slab(mesh).or_else(|| Collider::convex_hull_from_mesh(mesh)),
         Some(SolidDef::Hull) => {
             Collider::convex_hull_from_mesh(mesh).or_else(|| Collider::trimesh_from_mesh(mesh))
         }
