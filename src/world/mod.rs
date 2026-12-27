@@ -27,6 +27,8 @@ mod lights;
 pub mod loose;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod offscreen;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod rounds;
 mod marks;
 mod merge;
 pub mod moons;
