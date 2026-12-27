@@ -889,6 +889,28 @@
   "House_visitor_things": {
    "shape": "none"
   },
+  "Kerosene_Spill": {
+   "shape": "none"
+  },
+  "Kerosene_Rag": {
+   "shape": "none"
+  },
+  "Kerosene_Funnel": {
+   "shape": "loose",
+   "density": 500.0
+  },
+  "Kerosene_Can_Green": {
+   "shape": "loose",
+   "density": 700.0
+  },
+  "Kerosene_Bottle_Wide": {
+   "shape": "loose",
+   "density": 800.0
+  },
+  "Kerosene_Bottle_Tall": {
+   "shape": "loose",
+   "density": 900.0
+  },
   "Ground_Far": {
    "shape": "none"
   },
