@@ -178,6 +178,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     for (var i = 0; i < 24; i++) {
         let tint = air.lamp_colors[i];
         if tint.w == 0.0 { break; }
+        if air.lamps[i].w <= 0.0 { continue; }
         let to_lamp = air.lamps[i].xyz - p;
         let d2 = dot(to_lamp, to_lamp);
         let H = normalize(to_lamp / sqrt(d2) + V);

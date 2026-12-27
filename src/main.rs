@@ -36,6 +36,8 @@ fn main() -> AppExit {
             }),
             ..default()
         });
+    #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
+    let plugins = if autotest::blind() { autotest::without_drawing(plugins) } else { plugins };
     #[cfg(not(target_arch = "wasm32"))]
     let plugins = if world::offscreen::asked() {
         plugins
