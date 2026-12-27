@@ -25,6 +25,9 @@ const DEEP: f32 = 1.42;
 const STANDS: f32 = 1.34;
 /// Looking down further than this, forward is down.
 const DIVES: f32 = -0.45;
+/// Looking no further down than this, a body under water comes up by itself, this fast.
+const LEVEL: f32 = -0.12;
+const RISES: f32 = 0.9;
 /// How high above the water you can reach to pull yourself out.
 const PULLS_UP: f32 = 1.75;
 const CLIMB: f32 = 1.0;
@@ -36,8 +39,8 @@ pub enum Swim {
     No,
     /// `under`: the eyes are below the surface. `ledge`: something to climb here.
     Yes { under: bool, ledge: bool },
-    /// Pulling yourself out, from here to there; 0 to 1.
-    Climbing { from: Vec3, to: Vec3, done: f32 },
+    /// Pulling yourself out, from here, back to where nothing hangs over you, to there; 0 to 1.
+    Climbing { from: Vec3, clear: Vec3, to: Vec3, done: f32 },
 }
 
 impl Swim {
@@ -62,12 +65,12 @@ pub fn wading(deep: f32) -> f32 {
 /// has no part in it, and the body walks.
 pub fn advance(m: &mut Motion, swim: &mut Swim, solids: &Solids, intent: &PlayerIntent, jump: bool, surface: Option<f32>, dt: Duration) -> bool {
     let secs = dt.as_secs_f32();
-    if let Swim::Climbing { from, to, done } = swim {
+    if let Swim::Climbing { from, clear, to, done } = swim {
         *done = (*done + secs / CLIMB).min(1.0);
-        // Up first, then over the edge.
+        // Off from under the edge, up, then over it.
         let ease = |t: f32| t.clamp(0.0, 1.0).powi(2) * (3.0 - 2.0 * t.clamp(0.0, 1.0));
-        let (up, over) = (ease(*done / 0.65), ease((*done - 0.5) / 0.5));
-        m.pos = Vec3::new(from.x + (to.x - from.x) * over, from.y + (to.y - from.y) * up, from.z + (to.z - from.z) * over);
+        let (off, up, over) = (ease(*done / 0.25), ease((*done - 0.1) / 0.6), ease((*done - 0.6) / 0.4));
+        m.pos = from.lerp(*clear, off).lerp(*to, over).with_y(from.y + (to.y - from.y) * up);
         m.vel = Vec3::ZERO;
         m.ground = None;
         if *done >= 1.0 {
@@ -89,8 +92,8 @@ pub fn advance(m: &mut Motion, swim: &mut Swim, solids: &Solids, intent: &Player
     let ahead = Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z;
     // Only from the top: from below, first come up.
     let ledge = if m.pos.y > floats - 0.35 { shelf(m.pos, ahead, surface, solids) } else { None };
-    if let (true, Some(to)) = (jump, ledge) {
-        *swim = Swim::Climbing { from: m.pos, to, done: 0.0 };
+    if let (true, Some((clear, to))) = (jump, ledge) {
+        *swim = Swim::Climbing { from: m.pos, clear, to, done: 0.0 };
         return true;
     }
 
@@ -105,6 +108,9 @@ pub fn advance(m: &mut Motion, swim: &mut Swim, solids: &Solids, intent: &Player
     } else {
         if want.length() < 0.1 {
             want.y = 0.35;
+        } else if intent.pitch > LEVEL && intent.travel.y > -0.1 {
+            // Whoever jumped in and swims straight on would stay down there otherwise.
+            want.y = want.y.max(RISES);
         }
         // Nobody leaps out like a dolphin.
         want.y = want.y.min(-above * 4.0);
@@ -130,24 +136,33 @@ pub fn advance(m: &mut Motion, swim: &mut Swim, solids: &Solids, intent: &Player
     true
 }
 
-/// Something ahead to pull yourself up on: where the middle of the body would
-/// stand, with room for it.
-fn shelf(from: Vec3, ahead: Vec3, surface: f32, solids: &Solids) -> Option<Vec3> {
+/// Something ahead to pull yourself up on: where to push back to first, and where the
+/// middle of the body would stand, with room for it and for the way there.
+fn shelf(from: Vec3, ahead: Vec3, surface: f32, solids: &Solids) -> Option<(Vec3, Vec3)> {
     let space = &solids.query.spatial_query;
     let still = solids.filter;
-    [0.55, 0.85, 1.15].into_iter().find_map(|out| {
+    let free = |at: Vec3| space.shape_intersections(solids.shape, at.real(), Quat::IDENTITY, still).is_empty();
+    [0.35, 0.55, 0.85, 1.15].into_iter().find_map(|out| {
         let over = (from + ahead * out).with_y(surface + PULLS_UP + 0.3);
         let hit = space.cast_ray(over.real(), Dir3::NEG_Y, (PULLS_UP + 0.2).real(), true, still)?;
         let top = over.y - hit.distance.f32();
         if hit.distance.f32() < 0.02 || !motion::walkable(hit.normal.f32()) {
             return None;
         }
-        // Standing back from the edge a little, and clear of everything there and on the way up.
+        // Standing back from the edge a little.
         let stands = (from + ahead * (out + 0.18)).with_y(top + HALF_HEIGHT + 0.03);
-        let clear = |at: Vec3| space.shape_intersections(solids.shape, at.real(), Quat::IDENTITY, still).is_empty();
         let rises = stands.y - from.y;
-        (rises > 0.2 && clear(stands) && solids.clearance(from, Vec3::Y, rises) > rises - 0.05 && clear(from.lerp(stands, 0.5).with_y(stands.y)))
-            .then_some(stands)
+        if rises <= 0.2 || !free(stands) {
+            return None;
+        }
+        // A dock stands on legs, and who swims up to it is under its edge.
+        [0.0, 0.2, 0.4, 0.6, 0.8].into_iter().find_map(|back| {
+            let clear = from - ahead * back;
+            let way = (back == 0.0 || solids.clearance(from, -ahead, back) > back - 0.03)
+                && solids.clearance(clear, Vec3::Y, rises) > rises - 0.05
+                && [0.25, 0.5, 0.75].into_iter().all(|k| free(clear.lerp(stands, k).with_y(stands.y)));
+            way.then_some((clear, stands))
+        })
     })
 }
 
@@ -228,6 +243,20 @@ mod tests {
             let last = path.last().unwrap().0;
             assert_eq!(last.feet().y > top - 0.05 && last.ground.is_some(), gets_out, "top {top}: feet at {}", last.feet());
         }
+    }
+
+    #[test]
+    fn climbs_out_from_under_the_edge_of_a_dock_on_legs() {
+        // Planks from x 2 on, clear of the water, and a leg a little further in.
+        let planks = block(Vec3::new(4.0, 0.2, 8.0), Vec3::new(4.0, 4.0, 0.0));
+        let leg = block(Vec3::new(0.3, 4.0, 8.0), Vec3::new(2.5, 2.0, 0.0));
+        let path = swim_for(&mut world([planks, leg]), Vec3::new(0.0, 1.5, 0.0), 7.0, |t, i| {
+            i.travel.z = if t < 3.0 { 1.0 } else { 0.0 };
+            (3.5..3.52).contains(&t)
+        });
+        assert!(path.iter().any(|(m, _)| m.pos.x > 1.9), "it never got under the edge");
+        let last = path.last().unwrap().0;
+        assert!(last.feet().y > 4.0 && last.ground.is_some(), "feet at {}", last.feet());
     }
 
     #[test]
