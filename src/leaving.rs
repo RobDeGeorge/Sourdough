@@ -3,6 +3,7 @@
 //! then, the driver would be taken apart under its own hands and crash (27 December 2026), and
 //! what it had made so far would be lost for the next start. So wait for it, where nobody sees.
 
+use std::io::Write;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -12,21 +13,26 @@ use bevy::tasks::{AsyncComputeTaskPool, TaskPool};
 /// Longer than the dearest program took on kora, with all threads busy.
 const PATIENCE: Duration = Duration::from_secs(10);
 
-/// To be called when `App::run` has come back.
+/// To be called when `App::run` has come back. Never comes back itself.
+///
+/// The ordinary way out would let the driver take itself apart while Bevy's render thread may
+/// still be putting its own world away in it (25 December, with nothing being made at all).
+/// Nobody can wait for that thread. So once nothing is being made any more, the process ends at
+/// once, and the system takes back what it had.
 pub fn wait_for_the_driver(exit: AppExit) -> AppExit {
-    let Some(pool) = AsyncComputeTaskPool::try_get() else { return exit };
     let began = Instant::now();
-    if all_done(pool, PATIENCE) {
-        if began.elapsed() > Duration::from_millis(200) {
+    if let Some(pool) = AsyncComputeTaskPool::try_get() {
+        if !all_done(pool, PATIENCE) {
+            eprintln!("the driver did not finish in {} s: ending without it", PATIENCE.as_secs());
+        } else if began.elapsed() > Duration::from_millis(200) {
             eprintln!("waited {:.1} s for the driver before ending", began.elapsed().as_secs_f32());
         }
-        return exit;
     }
-    eprintln!("the driver did not finish in {} s: ending without it", PATIENCE.as_secs());
     let code = match exit {
         AppExit::Success => 0,
         AppExit::Error(code) => code.get().into(),
     };
+    _ = std::io::stdout().flush();
     unsafe extern "C" {
         fn _exit(code: i32) -> !;
     }
