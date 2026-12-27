@@ -52,6 +52,8 @@ pub mod tune;
 pub mod water;
 mod wind;
 
+pub use collision::physics;
+
 use bevy::prelude::*;
 
 pub use indoors::TOWER;
