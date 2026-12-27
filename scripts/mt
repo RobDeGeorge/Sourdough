@@ -270,7 +270,7 @@ scripts/mt <command>
   back      live as it was before, within a minute, when what went live is broken: nothing is built, no turn
             to wait for: scripts/mt back [commit] --why "what is broken" --as <your-name>; back --list
   workspace make a working copy of your own: scripts/mt workspace <your-name>
-  tidy      remove that copy once its work is live: scripts/mt tidy <your-name>
+  tidy      remove that copy once its work is live: scripts/mt tidy <your-name>. Without a name: which could go
 H
 }
 
@@ -1562,14 +1562,8 @@ t_workspace() {
   echo "now: cd $to"
 }
 
-t_tidy() {
-  local at="$WORK/${1:?scripts/mt tidy <your-name>}"
-  [ -d "$at" ] || { echo "no $at"; exit 1; }
-  [ -z "$(git -C "$at" status --porcelain)" ] || { echo "$at has work that is not committed"; exit 1; }
-  git merge-base --is-ancestor "work/$1" main || { echo "work/$1 has commits that are not live"; exit 1; }
-  git worktree remove "$at"
-  git branch -q -d "work/$1" 2>/dev/null || git branch -q -D "work/$1"
-  echo "removed $at; all of it is live"
+t_tidy() { # [name] [--lose]
+  python3 "${TIDY:-$TOOLS/scripts/tidy.py}" "$WORK" "$@"
 }
 
 case "${1:-}" in

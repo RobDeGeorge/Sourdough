@@ -1,7 +1,7 @@
 //! How it all looks: the colours, letters and frames of `web/index.html`.
 
 use bevy::prelude::*;
-use bevy::text::{FontSize, FontSource, FontWeight, LineHeight};
+use bevy::text::{FontCx, FontSize, FontSource, FontWeight, GenericFontFamily, LineHeight};
 use bevy::ui::{CalculatedClip, UiGlobalTransform, UiSystems};
 use bevy::window::PrimaryWindow;
 
@@ -14,10 +14,35 @@ pub const BORDER: Color = Color::srgba(1.0, 0.722, 0.361, 0.38);
 /// The computer's own monospace letters, as on the page, and behind them the few the
 /// engine brings along.
 fn letters() -> FontSource {
-    FontSource::List(vec![
-        FontSource::families("'Cascadia Mono', 'JetBrains Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace"),
-        FontSource::Handle(Handle::default()),
-    ])
+    let names = FAMILIES.map(|name| format!("'{name}'")).join(", ");
+    FontSource::List(vec![FontSource::families(format!("{names}, monospace")), FontSource::Handle(Handle::default())])
+}
+
+const FAMILIES: [&str; 6] = ["Cascadia Mono", "JetBrains Mono", "Menlo", "Consolas", "DejaVu Sans Mono", "Liberation Mono"];
+
+/// The computer's letters, held for as long as the game runs.
+#[derive(Resource)]
+struct Held(#[allow(dead_code)] Vec<Box<dyn std::any::Any + Send + Sync>>);
+
+/// The engine drops a font of the computer's when no text has changed for two pictures, and reads
+/// it again for the next. Each time it counts as a new font and gets new sheets of letters, a
+/// megabyte apiece here and on the card, and the old ones stay: half a gigabyte a minute of
+/// walking, with the numbers under the compass. As long as somebody holds the font, it stays the same.
+fn hold(fonts: &mut FontCx) -> Held {
+    let fonts = &mut fonts.context;
+    fonts.source_cache.make_shared();
+    let mut families: Vec<_> = FAMILIES.iter().filter_map(|name| fonts.collection.family_id(name)).collect();
+    families.extend(fonts.collection.generic_families(GenericFontFamily::Monospace.into()));
+    let mut held = Held(vec![]);
+    for family in families {
+        let Some(family) = fonts.collection.family(family) else { continue };
+        for font in family.fonts() {
+            if let Some(data) = font.load(Some(&mut fonts.source_cache)) {
+                held.0.push(Box::new(data));
+            }
+        }
+    }
+    held
 }
 
 pub fn font(size: f32) -> TextFont {
@@ -104,6 +129,7 @@ pub struct LookPlugin;
 
 impl Plugin for LookPlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(PreStartup, |mut commands: Commands, mut fonts: ResMut<FontCx>| commands.insert_resource(hold(&mut fonts)));
         // Where things are is known after the last layout, so this looks at the picture on the screen.
         app.add_message::<Act>().add_systems(PostUpdate, press.after(UiSystems::PostLayout));
     }
@@ -124,5 +150,32 @@ fn press(
         if under && mouse.just_pressed(MouseButton::Left) {
             acts.write(*act);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The number the engine knows a font of this computer by, once nobody has asked for it a while.
+    fn after_a_pause(fonts: &mut FontCx) -> Option<u64> {
+        let fonts = &mut fonts.context;
+        (0..5).for_each(|_| fonts.source_cache.prune(2, false));
+        let family = FAMILIES.iter().find_map(|name| fonts.collection.family_by_name(name))?;
+        Some(family.default_font()?.load(Some(&mut fonts.source_cache))?.id())
+    }
+
+    /// On 27 December every pause in the numbers under the compass cost a megabyte for good.
+    #[test]
+    fn a_font_stays_the_same_font() {
+        let mut fonts = FontCx::default();
+        let Some(first) = after_a_pause(&mut fonts) else {
+            eprintln!("none of our fonts is on this computer: nothing tested");
+            return;
+        };
+        assert_ne!(after_a_pause(&mut fonts), Some(first), "the engine keeps it by itself now: `hold` can go");
+        let _held = hold(&mut fonts);
+        let first = after_a_pause(&mut fonts);
+        assert!((0..3).all(|_| after_a_pause(&mut fonts) == first));
     }
 }
