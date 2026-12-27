@@ -1,0 +1,376 @@
+#!/usr/bin/env python3
+"""Mindtide on this computer: brings the game up to date and starts it.
+
+Install, once per computer, as yourself and not as root:
+    curl -fsS http://192.168.0.165:8800/desktop/mindtide.py | python3 - install
+
+Afterwards the button in Bigfoot's Cave starts it, or the menu, or `mindtide` in a terminal:
+    mindtide              bring it up to date, then play
+    mindtide update       only bring it up to date
+    mindtide previous     play the version before this one, without fetching anything
+    mindtide remove       take the game off this computer; settings and passcode stay
+
+Everything lies in ~/.local/share/mindtide. What the game remembers, in ~/.config/mindtide, is the
+game's own: nothing here reads, writes or removes it. Python's own library only.
+"""
+import fcntl
+import hashlib
+import http.client
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+# The one place the game comes from. Only somebody who starts this by hand can name another, for trying
+# it out: a link cannot, see `main`.
+SERVER = os.environ.get("MINDTIDE_SERVER_TRY", "http://192.168.0.165:8800")
+
+HOME = os.path.expanduser("~")
+DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local/share"), "mindtide")
+MENU = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local/share"), "applications")
+BIN = os.path.join(HOME, ".local/bin/mindtide")
+VERSIONS = os.path.join(DATA, "versions")
+CURRENT = os.path.join(DATA, "current")  # a link to one of the versions
+PREVIOUS = os.path.join(DATA, "previous")
+LAUNCHER = os.path.join(DATA, "launcher.py")
+LOG = os.path.join(DATA, "last.log")
+
+PROGRAM = "mindtide"
+AGAIN = 75  # how the game says: fetch the new version and start me again
+MOST_FILES, MOST_BYTES = 2000, 4 << 30
+# What may be in a version: the program, and plain names under assets/.
+PATH = re.compile(r"(?:mindtide|assets(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)+)")
+SUM = re.compile(r"[0-9a-f]{64}")
+VERSION = re.compile(r"[0-9a-f]{8,64}")
+
+
+class Trouble(Exception):
+    """Something to tell the player, in words."""
+
+
+def tell(words: str, serious: bool = False) -> None:
+    """In the terminal, and on the screen when started from a button, where there is no terminal."""
+    print(words, file=sys.stderr, flush=True)
+    if not sys.stderr.isatty() and shutil.which("notify-send"):
+        subprocess.run(["notify-send", "-a", "Mindtide", "-u", "critical" if serious else "normal", "Mindtide", words],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+
+
+# What a kora that is off, away or halfway through an answer looks like from here.
+AWAY = (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException)
+
+
+class Stay(urllib.request.HTTPRedirectHandler):
+    """Nobody sends us elsewhere for a program we are going to run."""
+
+    def redirect_request(self, *_):
+        return None
+
+
+# No proxy either: kora is in the house.
+WEB = urllib.request.build_opener(urllib.request.ProxyHandler({}), Stay)
+
+
+def fetch(path: str, wait: float = 5):
+    return WEB.open(urllib.request.Request(SERVER + path, headers={"Cache-Control": "no-cache"}), timeout=wait)
+
+
+def sum_of(path: str) -> str:
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest() if hasattr(hashlib, "file_digest") else hashlib.sha256(f.read()).hexdigest()
+
+
+def wanted() -> dict:
+    """What is live on kora: {"version", "files": [{"path", "url", "size", "sha256"}]}. Believed only if it makes sense."""
+    with fetch("/desktop/files.json") as answer:
+        raw = answer.read(4 << 20)
+    try:
+        found = json.loads(raw)
+        version, files = found["version"], found["files"]
+        good = isinstance(version, str) and VERSION.fullmatch(version) and 0 < len(files) <= MOST_FILES
+        for f in files:
+            good = good and PATH.fullmatch(f["path"]) and SUM.fullmatch(f["sha256"]) and type(f["size"]) is int and f["size"] >= 0
+            good = good and f["url"] in ("/desktop/" + f["path"], "/" + f["path"])
+        names = [f["path"] for f in files]
+        good = good and len(set(names)) == len(names) and PROGRAM in names and sum(f["size"] for f in files) <= MOST_BYTES
+    except (ValueError, KeyError, TypeError):
+        good = False
+    if not good:
+        raise Trouble("kora's list of files makes no sense, so nothing was fetched.")
+    return found
+
+
+def is_whole(folder: str, files: list) -> bool:
+    try:
+        return all(os.path.getsize(os.path.join(folder, f["path"])) == f["size"] for f in files)
+    except OSError:
+        return False
+
+
+def download(f: dict, to: str, told) -> None:
+    """One file, checked while it comes. A connection that breaks is tried again."""
+    for attempt in range(3):
+        digest, got = hashlib.sha256(), 0
+        try:
+            with fetch(f["url"], 20) as answer, open(to, "wb") as out:
+                while block := answer.read(1 << 20):
+                    got += len(block)
+                    if got > f["size"]:
+                        break
+                    digest.update(block)
+                    out.write(block)
+                    told(len(block))
+        except AWAY as e:
+            if isinstance(e, urllib.error.HTTPError) and e.code == 404:
+                break
+        if got == f["size"] and digest.hexdigest() == f["sha256"]:
+            return
+        told(-got)
+        time.sleep(1 + attempt)
+    raise Trouble(f"{f['path']} did not arrive whole.")
+
+
+def point(link: str, folder: str) -> None:
+    """A link is swapped in one step: there is never a moment without one."""
+    beside = link + ".new"
+    if os.path.lexists(beside):
+        os.unlink(beside)
+    os.symlink(os.path.join("versions", os.path.basename(folder)), beside)
+    os.replace(beside, link)
+
+
+def update() -> bool:
+    """True if there is a new version now. Until all of it is here and checked, the old one stays as it is."""
+    live = wanted()
+    files, folder = live["files"], os.path.join(VERSIONS, live["version"])
+    now = os.path.realpath(CURRENT)
+    if now == os.path.realpath(folder) and is_whole(folder, files):
+        return False
+    os.makedirs(VERSIONS, exist_ok=True)
+    for left in os.listdir(VERSIONS):  # by one that was stopped halfway
+        if left.startswith("new-"):
+            shutil.rmtree(os.path.join(VERSIONS, left), ignore_errors=True)
+    if shutil.disk_usage(DATA).free < sum(f["size"] for f in files) + (200 << 20):
+        raise Trouble("There is not enough room on the disk for the new version.")
+    new = tempfile.mkdtemp(prefix="new-", dir=VERSIONS)
+    try:
+        missing = []
+        for f in files:
+            to = os.path.join(new, f["path"])
+            os.makedirs(os.path.dirname(to), exist_ok=True)
+            had = os.path.join(now, f["path"])
+            # The same file as before is not fetched, but its sum is checked all the same.
+            if os.path.isfile(had) and os.path.getsize(had) == f["size"] and sum_of(had) == f["sha256"]:
+                os.link(had, to)
+            else:
+                missing.append((f, to))
+        size, done, said = sum(f["size"] for f, _ in missing), 0, 0.0
+        tell(f"Fetching the new version: {size / 1e6:.0f} MB.")
+
+        def told(n: int) -> None:
+            nonlocal done, said
+            done += n
+            if sys.stderr.isatty() and time.monotonic() - said > 0.1:
+                said = time.monotonic()
+                print(f"\r  {done / 1e6:.0f} of {size / 1e6:.0f} MB ", end="", file=sys.stderr, flush=True)
+
+        for f, to in missing:
+            download(f, to, told)
+            os.chmod(to, 0o755 if f["path"] == PROGRAM else 0o644)
+        if sys.stderr.isatty():
+            print(file=sys.stderr)
+        with open(os.path.join(new, "files.json"), "w") as out:
+            json.dump(live, out)
+        os.chmod(new, 0o755)
+        if os.path.isdir(folder):  # an older one of the same number, not whole
+            shutil.rmtree(folder)
+        os.rename(new, folder)
+    except BaseException:
+        shutil.rmtree(new, ignore_errors=True)
+        raise
+    if os.path.isdir(now) and now != os.path.realpath(folder):
+        point(PREVIOUS, now)
+    point(CURRENT, folder)
+    keep = {os.path.realpath(CURRENT), os.path.realpath(PREVIOUS)}
+    for name in os.listdir(VERSIONS):
+        old = os.path.join(VERSIONS, name)
+        if os.path.realpath(old) not in keep:
+            shutil.rmtree(old, ignore_errors=True)
+    return True
+
+
+def renew_launcher() -> None:
+    """This file too, for the next time. One that does not even read as Python is not taken."""
+    try:
+        with fetch("/desktop/mindtide.py") as answer:
+            new = answer.read(1 << 20)
+        with open(LAUNCHER, "rb") as f:
+            if f.read() == new:
+                return
+        compile(new, "mindtide.py", "exec")
+        if b"def renew_launcher" not in new or not new.endswith(b"# the end\n"):
+            return
+        with open(LAUNCHER + ".new", "wb") as out:
+            out.write(new)
+        os.replace(LAUNCHER + ".new", LAUNCHER)
+    except (*AWAY, OSError, SyntaxError, ValueError):
+        pass
+
+
+def bring_up_to_date() -> None:
+    """Whatever goes wrong here, a game that is on this computer can still be played."""
+    try:
+        for attempt in range(2):
+            try:
+                if update():
+                    tell("The new version is in place.")
+                break
+            except Trouble:
+                # Another version may have gone live while this one was being fetched.
+                if attempt:
+                    raise
+                time.sleep(2)
+        renew_launcher()
+    except (*AWAY, OSError, Trouble) as e:
+        if isinstance(e, Trouble):
+            why = str(e)
+        elif isinstance(e, AWAY):
+            why = "kora does not answer, or has no desktop version yet."
+        else:
+            why = f"The new version could not be put in place: {e}."
+        if not os.path.isfile(os.path.join(CURRENT, PROGRAM)):
+            raise Trouble(why + " There is no version on this computer yet, so there is nothing to start.") from e
+        tell(why + " Starting the version that is here.")
+
+
+def run(link: str) -> int:
+    folder = os.path.realpath(link)
+    program = os.path.join(folder, PROGRAM)
+    if not os.path.isfile(program):
+        raise Trouble("That version is not on this computer.")
+    env = dict(os.environ, MINDTIDE_SERVER=SERVER, MINDTIDE_VERSION=os.path.basename(folder), BEVY_ASSET_ROOT=folder)
+    began = time.monotonic()
+    with open(LOG, "wb") as log:
+        code = subprocess.run([program], cwd=folder, env=env, stdout=log, stderr=log, stdin=subprocess.DEVNULL, check=False).returncode
+    if code not in (0, AGAIN):
+        early = " right after it began" if time.monotonic() - began < 20 else ""
+        tell(f"The game stopped{early} ({code}). What it said is in {LOG}. The version before: mindtide previous", serious=True)
+    return code
+
+
+def play(link: str = CURRENT, fresh: bool = True) -> int:
+    os.makedirs(DATA, exist_ok=True)
+    # One at a time: a second click, or a page that calls the link over and over, starts nothing.
+    with open(os.path.join(DATA, "lock"), "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            tell("Mindtide is already running, or being fetched.")
+            return 0
+        while True:
+            if fresh:
+                bring_up_to_date()
+            code = run(link)
+            if code != AGAIN:
+                return code
+            link, fresh = CURRENT, True
+
+
+def write(path: str, words: str, mode: int = 0o644) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".new", "w") as out:
+        out.write(words)
+    os.chmod(path + ".new", mode)
+    os.replace(path + ".new", path)
+
+
+def quietly(*command: str) -> None:
+    if shutil.which(command[0]):
+        subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+
+
+def install() -> int:
+    if os.geteuid() == 0:
+        raise Trouble("Not as root, please: it belongs in your own folder.")
+    if not sys.platform.startswith("linux") or os.uname().machine != "x86_64":
+        raise Trouble("The desktop version is for Linux on an ordinary PC (x86_64) only.")
+    try:
+        with fetch("/desktop/mindtide.py") as answer:
+            me = answer.read(1 << 20).decode()
+    except AWAY as e:
+        raise Trouble(f"kora does not answer at {SERVER}.") from e
+    compile(me, "mindtide.py", "exec")
+    if os.path.lexists(BIN) and not os.path.isfile(LAUNCHER):
+        raise Trouble(f"There is something else called {BIN} already. It was left alone, and nothing was installed.")
+    write(LAUNCHER, me)
+    write(BIN, f'#!/bin/sh\nexec python3 "{LAUNCHER}" "$@"\n', 0o755)
+    write(os.path.join(MENU, "mindtide.desktop"),
+          "[Desktop Entry]\nType=Application\nName=Mindtide\nComment=Twinmoon Cove, brought up to date and started\n"
+          f'Exec=python3 "{LAUNCHER}" link %u\nTerminal=false\nCategories=Game;\nMimeType=x-scheme-handler/mindtide;\n')
+    quietly("update-desktop-database", MENU)
+    quietly("xdg-mime", "default", "mindtide.desktop", "x-scheme-handler/mindtide")
+    with open(os.path.join(DATA, "lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            update()
+        except AWAY as e:
+            raise Trouble("The launcher is installed, but kora has no desktop version of the game to fetch yet.") from e
+    tell("Mindtide is installed. Start it with the button in Bigfoot's Cave, from the menu, or with: mindtide")
+    return 0
+
+
+def remove() -> int:
+    with open(os.path.join(DATA, "lock"), "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as e:
+            raise Trouble("Mindtide is running. Close it first.") from e
+        for path in (BIN, os.path.join(MENU, "mindtide.desktop")):
+            if os.path.isfile(path):
+                os.unlink(path)
+        quietly("update-desktop-database", MENU)
+        shutil.rmtree(DATA)
+    tell("Mindtide is off this computer. Your settings in ~/.config/mindtide are still there.")
+    return 0
+
+
+def main(words: list) -> int:
+    what = words[0] if words else "start"
+    try:
+        if what == "link":
+            # Any page in the browser can call such a link. So it can do one thing only, and say nothing else.
+            if len(words) > 1 and words[1] not in ("mindtide://start", "mindtide://start/"):
+                raise Trouble("That link asks for something other than starting the game. Nothing was done.")
+            return play()
+        if what == "start" and len(words) < 2:
+            return play()
+        if what == "previous":
+            return play(PREVIOUS, fresh=False)
+        if what == "update":
+            os.makedirs(DATA, exist_ok=True)
+            with open(os.path.join(DATA, "lock"), "w") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                bring_up_to_date()
+            return 0
+        if what == "install":
+            return install()
+        if what == "remove" and os.path.isdir(DATA):
+            return remove()
+        print(__doc__)
+        return 0 if what in ("help", "--help", "-h") else 2
+    except Trouble as e:
+        tell(str(e), serious=True)
+        return 1
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
+# the end
