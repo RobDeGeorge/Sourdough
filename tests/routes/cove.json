@@ -684,6 +684,51 @@
    ],
    "expect": "reach",
    "moves": "Prop_green_6"
+  },
+  {
+   "name": "pick up the crate on the lighthouse porch",
+   "from": [
+    9.6,
+    6.75,
+    13.2
+   ],
+   "to": [
+    9.65,
+    13.45
+   ],
+   "expect": "reach",
+   "height": 6.55,
+   "look": [
+    9.8,
+    6.75,
+    14.6
+   ],
+   "grab": true
+  },
+  {
+   "name": "put it down before one's feet",
+   "to": [
+    10.2,
+    12.2
+   ],
+   "expect": "reach",
+   "height": 6.55,
+   "look": [
+    10.4,
+    6.3,
+    10.9
+   ],
+   "grab": true
+  },
+  {
+   "name": "and walk into it at once",
+   "to": [
+    10.45,
+    10.2
+   ],
+   "expect": "reach",
+   "height": 6.55,
+   "moves": "Prop_crate2_10"
   }
  ]
 }
