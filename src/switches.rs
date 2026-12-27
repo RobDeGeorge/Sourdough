@@ -123,10 +123,29 @@ impl Plugin for SwitchPlugin {
         }
         app.init_asset::<SwitchFile>()
             .register_asset_loader(JsonLoader::<SwitchFile>::default())
-            .insert_resource(Switches { asked, ..default() })
+            .insert_resource(at_once(Switches { asked, ..default() }))
             .add_systems(Startup, |mut commands: Commands, assets: Res<AssetServer>| commands.insert_resource(Waiting(assets.load("switches.json"))))
             .add_systems(PreUpdate, (read.run_if(resource_exists::<Waiting>), listen, hide).chain());
     }
+}
+
+/// Where the game reads its files from, outside the browser.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn assets_folder() -> std::path::PathBuf {
+    bevy::asset::io::file::FileAssetReader::get_base_path().join("assets")
+}
+
+/// Which place opens first hangs on a switch, and that is asked before any file has been loaded. So
+/// outside the browser it is read at once; `read` goes over it again and says what is wrong with it.
+fn at_once(mut switches: Switches) -> Switches {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(file) = std::fs::read(assets_folder().join("switches.json")).ok().and_then(|text| serde_json::from_slice::<SwitchFile>(&text).ok()) {
+        switches.file = Some(file.lines());
+        switches.settle(true);
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = &mut switches;
+    switches
 }
 
 /// `?on=` or `?off=` in the address, `MINDTIDE_ON` or `MINDTIDE_OFF` on the desktop.

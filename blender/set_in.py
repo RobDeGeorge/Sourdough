@@ -89,6 +89,13 @@ def join(half, step, cover):
     return np.round(cover * 65535).astype("<u2").tobytes()
 
 
+def number(data):
+    """A number for all the bytes of a file, the same as `number` in src/area.rs. By it the game
+    sees that the island was made with the cove that lies beside it."""
+    words = np.frombuffer(data + b"\0" * (-len(data) % 8), "<u8")
+    return (len(data) + int((words * np.arange(1, 2 * len(words), 2, dtype="<u8")).sum(dtype="<u8"))) % 2**64
+
+
 def borrow(g, file, paint):
     """The scene as a file of its own that keeps only what is new, the paint of the ground. All
     other numbers it takes out of the place's own scene.glb, `file`: 55 MB that would otherwise be
@@ -238,7 +245,7 @@ def main():
                                                     "target": [x, round(float(ground_at(x, -z)) + 1.0, 2), z]}
     (new / "lore.json").write_text(json.dumps(lore, indent=1) + "\n")
     about = json.loads((place / "area.json").read_text())
-    about |= {"name": name, "tiles": True, "own_ground": half, "holds": place.name, "strewn": json.loads((land / "area.json").read_text())["strewn"]}
+    about |= {"name": name, "tiles": True, "own_ground": half, "holds": place.name, "made_with": f"{number((place / 'scene.glb').read_bytes()):016x}", "strewn": json.loads((land / "area.json").read_text())["strewn"]}
     (new / "area.json").write_text(json.dumps(about, indent=1) + "\n")
     print(f"{len(drop)} far parts left behind; {name} is in {new}")
 

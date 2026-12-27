@@ -122,7 +122,7 @@ pub fn areas() -> BTreeMap<String, String> {
 
 /// What an area is called.
 pub fn title(area: &str) -> String {
-    areas().remove(area).unwrap_or_else(|| area.into())
+    areas().remove(area).unwrap_or_else(|| area.replace('_', " "))
 }
 
 fn items(page: Page) -> Vec<Item> {

@@ -12,6 +12,7 @@ use super::keep::{folder, write};
 use super::look::{BORDER, PANEL, PEARL, words};
 use super::net::{Heard, Net};
 use super::{Panel, unattended};
+use crate::area::{CurrentArea, Held};
 use crate::messages::{ToGame, ToUi};
 
 const FETCH_THE_NEW_ONE: NonZeroU8 = NonZeroU8::new(75).unwrap();
@@ -95,7 +96,7 @@ fn go(keys: Res<ButtonInput<KeyCode>>, panel: Res<Panel>, here: Res<Here>, line:
     if !keys.just_pressed(KeyCode::KeyY) || !matches!(*panel, Panel::None) || **line == Visibility::Hidden {
         return;
     }
-    let back = Back { when: now(), area: here.area.clone(), pos: here.pos, target: here.target, walk: here.mode != "Free-Fly" };
+    let back = Back { when: now(), area: here.filed().into(), pos: here.pos, target: here.target, walk: here.mode != "Free-Fly" };
     if let (Some(folder), Ok(text)) = (folder(), serde_json::to_string(&back))
         && let Err(err) = write(&folder.join("back.json"), &text)
     {
@@ -105,13 +106,15 @@ fn go(keys: Res<ButtonInput<KeyCode>>, panel: Res<Panel>, here: Res<Here>, line:
 }
 
 /// To the same spot as before the restart, unless that was long ago.
-fn come_back(mut events: MessageReader<ToUi>, mut game: MessageWriter<ToGame>) {
+fn come_back(mut events: MessageReader<ToUi>, current: Option<Res<CurrentArea>>, mut game: MessageWriter<ToGame>) {
     for event in events.read() {
         let ToUi::Ready { area, .. } = event else { continue };
         let Some(path) = folder().map(|f| f.join("back.json")) else { continue };
         let Ok(text) = std::fs::read_to_string(&path) else { continue };
         _ = std::fs::remove_file(path);
-        let back = serde_json::from_str::<Back>(&text).ok().filter(|b| b.area == *area && now().saturating_sub(b.when) < 600);
+        // The new version may open on another place, in which the old one lies.
+        let held = current.as_ref().and_then(|c| c.def.held());
+        let back = serde_json::from_str::<Back>(&text).ok().filter(|b| Held::is_here(held.as_ref(), area, &b.area, b.pos) && now().saturating_sub(b.when) < 600);
         if let Some(Back { pos, target, walk, .. }) = back {
             game.write(ToGame::Teleport { pos, target, walk });
         }

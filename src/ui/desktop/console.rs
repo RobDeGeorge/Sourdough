@@ -189,11 +189,28 @@ fn list<'a>(names: impl Iterator<Item = &'a String>, or: &str) -> String {
 
 impl Desk<'_> {
     fn marks_here(&self) -> impl Iterator<Item = &String> {
-        self.marks.get(&self.here.area).into_iter().flat_map(|m| m.keys())
+        self.of_here().map(|(name, _)| name)
+    }
+
+    /// Your marks that lie in this place, with those of the place that was set into it.
+    fn of_here(&self) -> impl Iterator<Item = (&String, &Spot)> {
+        self.marks.iter().flat_map(move |(area, marks)| marks.iter().filter(move |(_, spot)| self.here.has(area, spot.pos)))
+    }
+
+    /// One of this place, if there is one of that name.
+    fn forget(&mut self, name: &str) -> bool {
+        let here = self.here;
+        let mut gone = false;
+        for (area, marks) in self.marks.iter_mut() {
+            if marks.get(name).is_some_and(|spot| here.has(area, spot.pos)) {
+                gone |= marks.remove(name).is_some();
+            }
+        }
+        gone
     }
 
     fn spot(&self, name: &str) -> Option<&Spot> {
-        self.here.places.get(name).or_else(|| self.marks.get(&self.here.area)?.get(name))
+        self.here.places.get(name).or_else(|| self.of_here().find(|(n, _)| *n == name).map(|(_, spot)| spot))
     }
 
     fn slider(&mut self, text: Option<&str>, what: &str, (low, high): (f32, f32), get: fn(&mut Self) -> &mut f32, unit: &str) -> Said {
@@ -293,13 +310,14 @@ impl Desk<'_> {
                 }
                 known()?;
                 let spot = Spot { pos: self.here.pos, target: self.here.target, flying: self.here.mode == "Free-Fly" };
-                self.marks.entry(self.here.area.clone()).or_default().insert(name.clone(), spot);
+                self.forget(&name);
+                self.marks.entry(self.here.filed().into()).or_default().insert(name.clone(), spot);
                 self.does.push(Does::KeepMarks);
                 Ok(format!("Marked. tp {name} brings you back."))
             }
             "unmark" => {
                 let name = words.join(" ");
-                if self.marks.get_mut(&self.here.area).and_then(|m| m.remove(&name)).is_none() {
+                if !self.forget(&name) {
                     return Err(format!("Your marks: {}.", list(self.marks_here(), "none yet")));
                 }
                 self.does.push(Does::KeepMarks);
@@ -486,6 +504,7 @@ fn help(about: Option<&str>) -> Said {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::area::Held;
 
     struct World {
         here: Here,
@@ -569,6 +588,23 @@ mod tests {
         assert_eq!(world.desk().endings("tp m"), ["tp my rock"]);
         world.ask("unmark my rock").0.unwrap();
         assert!(world.ask("tp my rock").0.is_err());
+    }
+
+    #[test]
+    fn marks_of_the_cove_are_there_on_the_island_and_the_other_way_round() {
+        let mut world = World::new();
+        world.ask("mark my rock").0.unwrap();
+        world.here.held = Some(Held::new("cove", 60.0));
+        world.here.area = "island".into();
+        assert_eq!(world.ask("tp my rock").0.unwrap(), "At my rock.");
+        world.ask("mark new step").0.unwrap();
+        world.here.pos = [150.0, 9.0, 0.0];
+        world.ask("mark hill").0.unwrap();
+        // The same name again moves it, and does not leave a second one behind.
+        world.ask("mark my rock").0.unwrap();
+        assert_eq!(world.desk().marks_here().filter(|m| *m == "my rock").count(), 1);
+        (world.here.held, world.here.area) = (None, "cove".into());
+        assert!(world.ask("tp new step").0.is_ok() && world.ask("tp hill").0.is_err());
     }
 
     #[test]
