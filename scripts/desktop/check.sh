@@ -20,6 +20,7 @@ python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); json.dump(s+s, open
 rc=0
 "${clean[@]}" MINDTIDE_OFFSCREEN=1 MINDTIDE_SPOTS="$out/twice.json" MINDTIDE_SHOTS="$out/pictures" RUST_LOG=warn NO_COLOR=1 \
   timeout "${DESKTOP_WAIT:-240}" python3 "$home/.local/share/mindtide/launcher.py" link mindtide://start || rc=$?
+cp "$log" "$out/last.log" 2>/dev/null || true
 grep -h '^SPOT' "$log" | grep -v '^SPOT average' | awk '{line[NR]=$0; ms[NR]=$3}
   END { n=NR/2; for (i=1; i<=n; i++) first+=ms[i]; for (i=n+1; i<=NR; i++) {print line[i]; second+=ms[i]}
     if (n >= 1) printf "SPOT average %.2f ms (first time round, with programs for the card still being made: %.2f)\n", second/n, first/n }' || true

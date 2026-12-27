@@ -831,7 +831,7 @@ t_check-here() {
   echo "$MT_COMMIT" >"$to/commit"; echo "$MT_FROM" >"$to/from"; echo "$kind" >"$to/kind"
   if [ "$kind" != page ]; then cp target/tour/speed.txt target/tour/sheet.jpg "$to/"; cp -a target/tour/new "$to/pictures"; fi
   if [ -f target/desktoptest/sheet.jpg ]; then
-    cp target/desktoptest/sheet.jpg "$to/desktop.jpg"; cp -a target/desktoptest/pictures "$to/desktop"
+    cp target/desktoptest/sheet.jpg "$to/desktop.jpg"; cp target/desktoptest/last.log "$to/desktop.log" 2>/dev/null || true; cp -a target/desktoptest/pictures "$to/desktop"
     echo "browser beside desktop: $to/desktop.jpg"
   fi
   if [ -d target/tour/see ]; then cp -a target/tour/see "$to/see"; echo "look at these too before you say ok: $to/see"; fi
@@ -1170,16 +1170,34 @@ t_desktoptest() {
     BESIDE=$beside bash "$TOOLS/scripts/desktop/check.sh" "$PWD" "$TOOLS/scripts/look/spots.json" target/desktoptest
   )
 }
+# Apart from whoever calls, in a session of its own, so that nobody's time limit cuts it in the middle: once the packing
+# was cut off, and it could as well have been the second in which `dist` is changed over.
 put_live() { # commit, its browser build
-  local gate
+  setsid --wait bash -c "set -euo pipefail; trap '' TERM INT HUP
+    LIVE=$(printf %q "$LIVE") GOING_LIVE=$(printf %q "$GOING_LIVE") TMPDIR=$(printf %q "$TMPDIR"); $(declare -f squeeze repack change_over); change_over \"\$@\"" put_live "$1" "$2"
+}
+change_over() {
+  local gate packed f
   exec {gate}>"$GOING_LIVE"; flock "$gate"
+  # All that takes long comes first: the copy of the build, and the scenes that change, packed for the browser.
   rm -rf "$LIVE/dist.new"; cp -a --reflink=auto "$2" "$LIVE/dist.new"
-  git -C "$LIVE" merge -q --ff-only "$1" || { rm -rf "$LIVE/dist.new"; echo "FAIL  live has moved on meanwhile: nothing was changed"; exit 1; }
+  packed=$(mktemp -d "$TMPDIR/packed-XXXXXX")
+  while IFS= read -r f; do
+    case "$f" in *.glb|*.json) ;; *) continue ;; esac
+    [ "$(git -C "$LIVE" cat-file -s "$1:$f")" -gt 2048 ] || continue
+    mkdir -p "$packed/${f%/*}"; git -C "$LIVE" cat-file blob "$1:$f" | gzip -9nc >"$packed/$f.gz"
+  done < <(git -C "$LIVE" diff --name-only --no-renames --diff-filter=AM HEAD "$1" -- assets/areas)
+  git -C "$LIVE" merge -q --ff-only "$1" || { rm -rf "$LIVE/dist.new" "$packed"; echo "FAIL  live has moved on meanwhile: nothing was changed"; exit 1; }
   rm -rf "$LIVE/dist.old"; [ ! -d "$LIVE/dist" ] || mv "$LIVE/dist" "$LIVE/dist.old"
   mv "$LIVE/dist.new" "$LIVE/dist"
-  squeeze "$LIVE/assets/areas"
+  # Younger than what they were made from, or the server does not trust them.
+  (cd "$packed"; find . -name '*.gz' -print0) | while IFS= read -r -d '' f; do touch "$packed/$f"; mv "$packed/$f" "$LIVE/$f"; done
+  rm -rf "$packed"
+  repack
   exec {gate}>&-
 }
+# Whatever is not packed yet or was left half packed. Only with the gate in hand.
+repack() { find "$LIVE/assets/areas" "$LIVE/dist" -name '*.gz.new' -delete; squeeze "$LIVE/assets/areas" "$LIVE/dist"; }
 
 # The games that were live, the latest first: "commit key". Helpers and notes alone do not make another one.
 were_live() {
@@ -1300,6 +1318,7 @@ t_deploy() {
     if [ "$(vouched "$commit")" = "$(vouched main)" ]; then
       echo "the game is as it is live: only notes and helpers go in"
       git -C "$LIVE" merge --ff-only "$commit"
+      ( exec {gate}>"$GOING_LIVE"; flock "$gate"; repack )
       return
     fi
     d="$RESULTS/$(vouched "$commit")"
