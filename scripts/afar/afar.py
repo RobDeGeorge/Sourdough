@@ -50,7 +50,9 @@ def ready(host):
 
 
 def sync(host, what, to, back=False, more=()):
-    if not back:
+    if back:
+        os.makedirs(to if to.endswith("/") else os.path.dirname(to) or ".", exist_ok=True)
+    else:
         ssh(host, f"mkdir -p {shlex.quote(to)}")
     ends = [f"{host}:{w}" for w in what] + [to] if back else [*what, f"{host}:{to}"]
     made = subprocess.run(["rsync", "-a", "-e", " ".join(SSH), *more, *ends], text=True, capture_output=True)
