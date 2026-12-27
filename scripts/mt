@@ -1170,15 +1170,22 @@ t_quick() {
     [ -z "$dist" ] || echo "its unit tests do not count here (failed, or read other files than this commit has): once more"
     t_spare cargo test --quiet --features autotest
   fi
+  same_still() { [ "$(vouched)" = "$key" ] && [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "FAIL  the folder changed meanwhile: once more"; exit 1; }; }
   if [ -z "$walks" ]; then all="" routes=(); fi
   if [ -n "$all" ]; then routes=(tests/routes/*.json); fi
   if [ ${#routes[@]} -gt 0 ]; then
     mapfile -t routes < <(printf '%s\n' "${routes[@]}" | sort -u)
+    # Walks stand still while anybody measures, and a finished branch once waited half an hour for its first. The batch
+    # walks everything itself: so it may join from here on, unless a walk fails. Ended from outside, nothing has failed.
+    same_still; mkdir -p "$QUICK"; date '+%F %T' >"$QUICK/$key"
+    trap "[ \$? = 143 ] || { rm -f '$QUICK/$key'; echo 'QUICK CHECK FAILED in the walks: the branch may no longer join a batch'; }" EXIT
+    echo "it builds and the unit tests pass: the branch may join a batch already. The walks go on"
     echo "walks: ${routes[*]}"
     if [ -n "$all" ]; then t_walk; else t_walk "${routes[@]}"; fi   # all of them: written down, for the check
   elif [ -n "$walks" ]; then echo "nothing here can change a walk"; fi
   rm -rf target/elsewhere
-  [ "$(vouched)" = "$key" ] && [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "FAIL  the folder changed meanwhile: once more"; exit 1; }
+  same_still
+  trap - EXIT
   mkdir -p "$QUICK"; date '+%F %T' >"$QUICK/$key"
   find "$QUICK" -type f -mtime +7 -delete
   echo "QUICK CHECK PASSED: it builds and the unit tests pass${routes[*]:+, and those walks}. No browser has seen it and nobody has measured it"
