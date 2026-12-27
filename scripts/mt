@@ -933,6 +933,7 @@ t_again() {
   echo "$(date '+%F %T') begun by $who" | tee -a "$d/again"
   room=$(mktemp -d "$TMPDIR/again-XXXXXX")
   git archive "$commit" assets | tar -x -C "$room"
+  GIT_DIR=$(git rev-parse --absolute-git-dir) python3 "$TOOLS/scripts/made.py" put "$room" "$commit" || { rm -rf "$room"; exit 1; }
   cp -a --reflink=auto "$d/dist" "$room/dist"
   if ! ( cd "$room"; t_tour ); then rm -rf "$room"; echo "FAIL  it was not measured; the first result stands"; exit 1; fi
   node "$TOOLS/scripts/look/tour.mjs" --mean "$d/speed.txt" "$room/target/tour/speed.txt" "$room/both.txt" || { rm -rf "$room"; exit 1; }
@@ -970,6 +971,7 @@ t_speed_of() {
   if [ -z "${MT_QUIET:-}" ]; then quiet "$TOOLS/scripts/mt" speed --dist "$d"; return; fi
   room=$(mktemp -d "$TMPDIR/ready-XXXXXX")
   git archive "$commit" assets | tar -x -C "$room"
+  GIT_DIR=$(git rev-parse --absolute-git-dir) python3 "$TOOLS/scripts/made.py" put "$room" "$commit" || { rm -rf "$room"; exit 1; }
   cp -a "$d" "$room/dist"; rm -rf "$room/dist/assets"
   if ! ( cd "$room"; t_tour ); then rm -rf "$room"; echo "FAIL  it was not measured"; exit 1; fi
   rm -rf target/tour; mkdir -p target; mv "$room/target/tour" target/tour; rm -rf "$room"
@@ -989,6 +991,7 @@ t_check() {
   if [ -z "${MT_COMMIT:-}" ]; then
     [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "commit your work first: only a commit is checked"; exit 1; }
     export MT_COMMIT=$(git rev-parse HEAD) MT_FROM=$PWD
+    python3 "$TOOLS/scripts/made.py" fits "$MT_COMMIT"
     echo "checking $(git log -1 --format='%h %s'); this folder is free to work in"
     # The tools too are copied, or changing one meanwhile would break the check.
     local tools; tools=$(mktemp -d "${TMPDIR:-/tmp}/mt-tools-XXXXXX")
@@ -1014,7 +1017,7 @@ put_there() {
     # Built parts come along, or the first build would take many minutes.
     find target -mindepth 1 -maxdepth 1 ! -name shots ! -name night ! -name tour ! -name pictures -exec cp -a --reflink=auto {} "$CHECKING/target/" \;
   fi
-  git -C "$CHECKING" checkout -q --force --detach "$1" && git -C "$CHECKING" clean -fdq
+  git -C "$CHECKING" checkout -q --force --detach "$1" && git -C "$CHECKING" clean -fdq && python3 "$TOOLS/scripts/made.py" put "$CHECKING" "$1"
 }
 
 # Which part of a check is running, for `batch` to repeat should it fail.
@@ -1216,7 +1219,8 @@ t_batch() {
       members+="$b $sha"$'\n'
     done
     export MT_MEMBERS=${members%$'\n'}
-    assemble "$MT_MEMBERS" >/dev/null # a clash is better known now than when the turn comes
+    # A clash is better known now than when the turn comes; and so is an island that was made from another cove.
+    sha=$(assemble "$MT_MEMBERS"); python3 "$TOOLS/scripts/made.py" fits "$sha"
     local tools; tools=$(mktemp -d "$TMPDIR/mt-tools-XXXXXX")
     cp -a "$TOOLS/scripts" "$tools/"
     MT_HERE=$PWD exec "$tools/scripts/mt" batch
@@ -1510,7 +1514,13 @@ change_over() {
   local gate packed f
   exec {gate}>"$GOING_LIVE"; flock "$gate"
   git -C "$LIVE" merge-base --is-ancestor HEAD "$1" || { echo "FAIL  live has moved on meanwhile: nothing was changed"; exit 1; }
-  # All that takes long comes first: the copy of the build, and the scenes that change, packed for the browser.
+  # All that takes long comes first: the copy of the build, the scenes that change, packed for the browser, and the
+  # folders that go by a number in assets/made.txt. With the tool of the commit that goes live; an old one has none, and needs none.
+  local made=""
+  if git -C "$LIVE" cat-file -e "$1:scripts/made.py" 2>/dev/null; then
+    made=$(mktemp "$TMPDIR/made-XXXXXX"); git -C "$LIVE" cat-file blob "$1:scripts/made.py" >"$made"
+    python3 "$made" ready "$LIVE" "$1" || { rm -f "$made"; echo "FAIL  nothing was changed"; exit 1; }
+  elif git -C "$LIVE" cat-file -e "$1:assets/made.txt" 2>/dev/null; then echo "FAIL  it names folders by number and has no scripts/made.py: nothing was changed"; exit 1; fi
   rm -rf "$LIVE/dist.new"; cp -a --reflink=auto "$2" "$LIVE/dist.new"
   packed=$(mktemp -d "$TMPDIR/packed-XXXXXX")
   while IFS= read -r f; do
@@ -1523,6 +1533,10 @@ change_over() {
   if ! { { [ ! -d "$LIVE/dist" ] || mv "$LIVE/dist" "$LIVE/dist.old"; } && mv "$LIVE/dist.new" "$LIVE/dist"; }; then
     [ -d "$LIVE/dist" ] || mv "$LIVE/dist.old" "$LIVE/dist" || true
     echo "FAIL  LIVE IS HALF CHANGED: the new sources and scenes with the build of before. At once: scripts/mt back --why 'half changed' --as ${3:-<name>}, then look at $LIVE"; exit 1
+  fi
+  if [ -n "$made" ]; then
+    python3 "$made" swap "$LIVE" "$1" || { echo "FAIL  LIVE IS HALF CHANGED: a folder of assets/made.txt is not in place. At once: scripts/mt back --why 'half changed' --as ${3:-<name>}, then look at $LIVE/assets/areas"; exit 1; }
+    rm -f "$made"
   fi
   # Younger than what they were made from, or the server does not trust them.
   (cd "$packed"; find . -name '*.gz' -print0) | while IFS= read -r -d '' f; do touch "$packed/$f"; mv "$packed/$f" "$LIVE/$f"; done
