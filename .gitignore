@@ -14,3 +14,4 @@ __pycache__/
 # made by scripts/mt for the web server
 *.gz
 *.gz.new
+/scripts/look/sounds/Cargo.lock

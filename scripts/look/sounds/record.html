@@ -1,0 +1,30 @@
+<script type="module">
+// sound.js itself, run faster than it is heard: its clock and its timers are the offline context's.
+const later = window.setTimeout.bind(window);
+const still = { facing: [1,0,0], sea: 0, sea_way: [0,0,-1], sea_wide: 0.4, fire: 0, fire_way: [0.7,0,0.7], wind: 0, grass: 0, crickets: 0, indoors: 0 };
+const ship = { power: 0.6, speed: 15, near: 0.7, way: [0,0,-1], inside: false };
+const beds = { 'bed-sea': [{ sea: 0.8 }], 'bed-wind': [{ wind: 0.8, grass: 0.8 }], 'bed-crickets': [{ crickets: 0.8 }], 'bed-fire': [{ fire: 0.8 }],
+  'bed-indoors': [{ sea: 0.5, wind: 0.5, fire: 0.6, indoors: 1 }], all: [{ sea: 0.6, wind: 0.6, grass: 0.6, crickets: 0.6, fire: 0.6 }, ship], 'bed-ship': [{}, ship] };
+const names = 'step_sand step_grass step_dirt step_stone step_wood step_water splash flare hiss catch oar gull rung hood legs touchdown clang knock_heavy knock_light knock_stone'.split(' ');
+const R = 48000, STEP = 19 * 128 / R;
+let n = 0;
+async function record(name, seconds, act) {
+  let queue = [], c;
+  window.setTimeout = (f, ms) => { queue.push([(c?.currentTime ?? 0) + ms / 1000, f]); return 0; };
+  window.AudioContext = function () { c = new OfflineAudioContext(2, R * seconds, R); Object.defineProperty(c, 'state', { get: () => 'running' }); return c; };
+  const s = await import(`./sound.js?${n++}`);
+  s.start(); s.setVolume(1);
+  const tick = (t, i) => { const due = queue.filter((q) => q[0] <= t); queue = queue.filter((q) => q[0] > t); due.forEach((q) => q[1]()); act(s, i); };
+  tick(0, 0);
+  for (let i = 1; i * STEP < seconds - 0.1; i++) c.suspend(i * STEP).then(() => { tick(i * STEP, i); OfflineAudioContext.prototype.resume.call(c); });
+  const b = await c.startRendering();
+  const [l, r] = [b.getChannelData(0), b.getChannelData(1)], both = new Float32Array(l.length * 2);
+  for (let i = 0; i < l.length; i++) { both[2 * i] = l[i]; both[2 * i + 1] = r[i]; }
+  await fetch(`/put/${name}`, { method: 'POST', body: both });
+}
+try {
+  for (const [name, [air, engine]] of Object.entries(beds)) await record(name, 40, (s) => { s.air({ ...still, ...air }); if (engine) s.engine(engine); });
+  for (const what of names) await record(what, 36, (s, i) => { if (i % 60 === 10) s.play({ what, gain: 1, way: [1, 0, 0] }); });
+  await fetch('/put/done', { method: 'POST', body: 'ok' });
+} catch (e) { await fetch('/put/failed', { method: 'POST', body: String(e.stack) }); }
+</script>
