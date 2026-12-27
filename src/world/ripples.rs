@@ -21,7 +21,6 @@ const CELL: f32 = 0.16;
 /// How fast ripples travel. Must stay under CELL / STEP / 1.42.
 const SPEED: f32 = 1.7;
 const STEP: f32 = 1.0 / 30.0;
-const FEET_BELOW_CENTRE: f32 = crate::player::motion::HALF_HEIGHT;
 
 /// The simulated square.
 #[derive(Resource)]
@@ -354,7 +353,7 @@ fn disturb(
     let at = player.translation;
     let moved = at - pool.last_player;
     pool.last_player = at;
-    let deep = pool.level - (at.y - FEET_BELOW_CENTRE);
+    let deep = pool.level - (at.y - motion.half());
     let pace = moved.xz().length() / dt;
     // Wading: water heaps up in front of the legs and drops away behind.
     if *mode == MoveMode::Walk && deep > 0.0 && deep < 2.0 && pace > 0.2 && pace < 15.0 {

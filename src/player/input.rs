@@ -22,6 +22,8 @@ pub struct PlayerIntent {
     pub sprint: bool,
     /// Held until the next movement tick uses it, so a quick tap is never lost.
     pub jump: bool,
+    /// Down, or up again. Held until the next movement tick, like `jump`.
+    pub crouch: bool,
     /// Held until handled.
     pub toggle_mode: bool,
     /// True for the one frame the key went down.
@@ -47,6 +49,7 @@ impl Default for PlayerIntent {
             travel: Vec3::ZERO,
             sprint: false,
             jump: false,
+            crouch: false,
             toggle_mode: false,
             interact: false,
             bookmark: false,
@@ -121,6 +124,7 @@ fn read_input(
         intent.travel = Vec3::ZERO;
         intent.sprint = false;
         intent.jump = false;
+        intent.crouch = false;
         return;
     }
 
@@ -145,6 +149,8 @@ fn read_input(
     );
     intent.sprint = keys.any_pressed([ShiftLeft, ShiftRight]);
     intent.jump |= keys.just_pressed(Space);
+    // A tap and not a hold: the browser closes the page on Ctrl with W.
+    intent.crouch |= keys.any_just_pressed([ControlLeft, ControlRight]);
     intent.toggle_mode |= keys.just_pressed(Tab);
     intent.interact = keys.just_pressed(KeyE);
     intent.bookmark = keys.just_pressed(KeyC);
