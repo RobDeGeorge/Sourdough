@@ -206,7 +206,8 @@ def pond(land):
     bed = POND_LEVEL + np.interp(far, [0, 0.4, 0.65, 0.84, 1.0, 1.08, 1.4], [-1.9, -1.75, -1.1, -0.3, 0, 0.22, 1.5]) + land.noise(5, 3, 98) * 0.14 * smooth(0.95, 0.7, far)
     land.z = np.minimum(land.z, bed + 30 * smooth(1.35, 1.6, far))
     if land.stone is not None:
-        land.stone = np.maximum(land.stone, smooth(1.07, 0.99, far + land.noise(3, 2, 99) * 0.05))
+        # Here a shelf of stone, there turf down to the water: one width all round looked like a kerb.
+        land.stone = np.maximum(land.stone, smooth(1.07, 0.99, far + land.noise(7, 3, 99) * 0.17 + 0.03))
 
 
 SHEET = np.linspace(-2.6, 2.6, 14)  # `REACH` and `MANY` in brook.rs
