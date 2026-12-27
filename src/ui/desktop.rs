@@ -2,7 +2,7 @@
 //! purpose until the art style settles.
 
 use bevy::prelude::*;
-use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
+use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowMode};
 
 use crate::area::{AreaHandles, Lore, LoreEntry};
 use crate::interaction::Nearby;
@@ -11,8 +11,10 @@ use crate::state::PanelOpen;
 
 const PAUSED: &str = "MINDTIDE\n\nClick or Esc to continue\n\n\
     WASD move    Shift run    Space jump\n\
-    E interact    Tab walk / fly    C bookmark view\n\
-    Backspace return to start    F10 quit";
+    E interact    G pick up    F throw    Ctrl crouch\n\
+    Tab walk / fly    V view from the ship    [ ] the hour\n\
+    Backspace return to start\n\n\
+    F11 full screen    F10 quit";
 
 #[derive(Resource, Default)]
 enum Panel {
@@ -29,13 +31,70 @@ struct Prompt;
 #[derive(Component)]
 struct PanelText;
 
+/// What the keys do just now.
+#[derive(Component)]
+struct Keys;
+
+/// What the game last said about hands, boat, ship, seat and body.
+#[derive(Resource, Default)]
+struct Held {
+    hands: Option<&'static str>,
+    boat: Option<&'static str>,
+    ship: Option<&'static str>,
+    seat: Option<&'static str>,
+    door: Option<&'static str>,
+    body: Option<&'static str>,
+}
+
+impl Held {
+    /// The same words, in the same order of weight, as `showHands` in web/index.html.
+    fn hint(&self) -> &'static str {
+        if let Some(ship) = self.ship.filter(|s| *s != "beside" || (self.seat.is_none() && self.door.is_none() && self.hands.is_none() && self.boat.is_none())) {
+            return match ship {
+                "ladder" => "[E] Climb aboard",
+                "beside" => "The ladder is on her left side, by the hood",
+                "parked" => "[Space] Take off   [E] Climb out   [V] View",
+                "hemmed" => "[Space] Take off   No room to climb out here",
+                "adrift" => "[W] Taxi   [Space] Take off   Too deep to climb out",
+                "flying" => "[W S] Ahead, back   [A D] or mouse Steer   [Space Q] Up, down   [Shift] Faster   [V] View",
+                "steep" => "Too steep to land here",
+                "edge" => "The wind turns you back: that is as far as the world goes",
+                _ => "",
+            };
+        }
+        let state = match (self.hands, self.boat) {
+            (Some("carrying"), Some("near")) => Some("loading"),
+            (Some("carrying"), _) => Some("carrying"),
+            _ => self.seat.or(self.door).or(self.hands).or(self.boat).or(self.body),
+        };
+        match state.unwrap_or_default() {
+            "within_reach" => "[G] Pick up",
+            "carrying" => "[F] Throw   [G] Put down",
+            "loading" => "[E] Take the oars with it   [F] Throw   [G] Put down",
+            "near" => "[E] Take the oars",
+            "afloat" => "[W A S D] Row",
+            "landing" => "[W A S D] Row   [E] Step out",
+            "seat" => "[E] Sit down",
+            "seated" => "[E] Get up",
+            "shut" => "[E] Open the door",
+            "open" => "[E] Shut the door",
+            "low" => "[Ctrl] Stand up",
+            "swimming" => "[Q] Dive   [Shift] Faster",
+            "under" => "[Space] Up   [Q] Down",
+            "ledge" => "[Space] Climb out",
+            _ => "",
+        }
+    }
+}
+
 pub struct DesktopUiPlugin;
 
 impl Plugin for DesktopUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Panel>()
             .add_systems(Startup, setup)
-            .add_systems(Update, (hear_game, press_keys, show).chain());
+            .init_resource::<Held>()
+            .add_systems(Update, (hear_game, press_keys, show, show_keys, window_keys).chain());
     }
 }
 
@@ -48,6 +107,7 @@ fn setup(mut commands: Commands) {
         ..default()
     };
     commands.spawn((row(px(64)), children![(Prompt, Text::new(""))]));
+    commands.spawn((row(px(28)), children![(Keys, Text::new(""), TextFont::from_font_size(15.0), TextColor(Color::srgba(1.0, 0.97, 0.9, 0.85)))]));
     commands.spawn((
         row(percent(12)),
         children![(
@@ -65,6 +125,7 @@ fn hear_game(
     lore: Res<Assets<Lore>>,
     handles: Option<Res<AreaHandles>>,
     mut panel: ResMut<Panel>,
+    mut held: ResMut<Held>,
 ) {
     for event in events.read() {
         match event {
@@ -81,8 +142,17 @@ fn hear_game(
             ToUi::Bookmark { pos, target } => {
                 info!("bookmark: pos {pos:?} target {target:?}");
             }
-            ToUi::Arriving { .. } => *panel = Panel::None,
-            ToUi::Ready { .. } | ToUi::Facing { .. } | ToUi::Hud { .. } | ToUi::Hands { .. } | ToUi::Boat { .. } | ToUi::Ship { .. } | ToUi::Engine { .. } | ToUi::Seat { .. } | ToUi::Door { .. } | ToUi::Body { .. } | ToUi::Sound { .. } | ToUi::Clock { .. } | ToUi::Air { .. } | ToUi::Answer { .. } | ToUi::Things { .. } => {}
+            ToUi::Arriving { .. } => {
+                *panel = Panel::None;
+                *held = Held::default();
+            }
+            ToUi::Hands { state } => held.hands = *state,
+            ToUi::Boat { state } => held.boat = *state,
+            ToUi::Ship { state } => held.ship = *state,
+            ToUi::Seat { state } => held.seat = *state,
+            ToUi::Door { state } => held.door = *state,
+            ToUi::Body { state } => held.body = *state,
+            ToUi::Ready { .. } | ToUi::Facing { .. } | ToUi::Hud { .. } | ToUi::Engine { .. } | ToUi::Sound { .. } | ToUi::Clock { .. } | ToUi::Air { .. } | ToUi::Answer { .. } | ToUi::Things { .. } => {}
         }
     }
 }
@@ -186,4 +256,43 @@ fn show(
     if prompt.0 != hint {
         prompt.0 = hint;
     }
+}
+
+fn show_keys(held: Res<Held>, open: Res<PanelOpen>, mut keys: Single<&mut Text, With<Keys>>) {
+    let hint = if open.0 { "" } else { held.hint() };
+    if keys.0 != hint {
+        keys.0 = hint.into();
+    }
+}
+
+/// F11; the hour with [ and ]; and a pause when another window is in front.
+fn window_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut window: Single<&mut Window, With<PrimaryWindow>>,
+    mut panel: ResMut<Panel>,
+    mut was_in_front: Local<bool>,
+    mut hour: Local<f32>,
+    mut told: MessageReader<ToUi>,
+    mut requests: MessageWriter<ToGame>,
+) {
+    for event in told.read() {
+        if let ToUi::Clock { hour: now, .. } = event {
+            *hour = *now;
+        }
+    }
+    if keys.just_pressed(KeyCode::F11) {
+        window.mode = match window.mode {
+            WindowMode::Windowed => WindowMode::BorderlessFullscreen(MonitorSelection::Current),
+            _ => WindowMode::Windowed,
+        };
+    }
+    let by = keys.just_pressed(KeyCode::BracketRight) as i8 - keys.just_pressed(KeyCode::BracketLeft) as i8;
+    if by != 0 && matches!(*panel, Panel::None) {
+        *hour = (*hour + by as f32).rem_euclid(24.0);
+        requests.write(ToGame::Clock { hour: Some(*hour), minutes: None, day: None });
+    }
+    if *was_in_front && !window.focused && matches!(*panel, Panel::None) {
+        *panel = Panel::Paused;
+    }
+    *was_in_front = window.focused;
 }

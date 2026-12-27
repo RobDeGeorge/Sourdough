@@ -94,6 +94,8 @@ waiting for tests, most of them speed tests of the same slowdown. So:
   Started any other way it spoils everybody's speeds, and their checks fail for nothing. That goes for a
   long Python job too, such as baking tiles. `mt photo` and `mt quick` build that way by themselves.
   Native builds go one at a time, everybody's together, and wait for memory: so `scripts/mt spare cargo ...`, never a bare `cargo`.
+  They stand in a line: unit tests first, whole builds twenty minutes further back. Every `cargo` inside `mt spare` does, in `bash -c "..."` too.
+  A folder that has no engine built for that kind of build takes the finished parts from one that has, so only the game is compiled.
 - Small Blender work, on a scratch file or a single thing, need not wait for `.building`:
   `scripts/mt spare --cap 3 blender --background ...`. It gets 3 GB and no more, and no graphics card, so
   it is for building and exporting. Rendering, `mt land` and the whole cove still go one at a time.
@@ -129,7 +131,8 @@ waiting for tests, most of them speed tests of the same slowdown. So:
    check: the program is live's, so nothing is built; the page is tried in the browser and the ten spots are measured.
    That goes for shaders, textures, `web/`, views, and, with the walks, for `assets/recipes/`, `assets/switches.json` and `area.json`
    (`scripts/mt quick walks` first, in your folder, and they are not walked again in the turn). The program, `scene.glb`, `layout.json`
-   and the routes always get the full check. What goes live after the short check gets the full one afterwards by itself,
+   and the routes always get the full check. Only shaders, textures or views? Then no browser test either: three more pictures
+   (`see/` beside the results: the ship's seat, the dock at night, under water) that whoever reviews has to look at. What goes live after the short check gets the full one afterwards by itself,
    behind everybody else; if it fails twice the board says so, and then: look, and `scripts/mt back`. `check full` does it all at once.
 4. **Somebody else looks at it.** In a batch that goes branch by branch, `scripts/mt review work/one ok|no "..." --as
    yourname`; it can be done before the batch runs, from the author's pictures, and holds until the game in the
