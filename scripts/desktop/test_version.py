@@ -76,7 +76,7 @@ def offer(folder, on, who):
                     shutil.copyfileobj(a, z, 1 << 20)
         # The commit first, for people; then what is in it, so that the same commit with another world is another version.
         version = commit[:7] + hashlib.sha256(json.dumps([files, on]).encode()).hexdigest()[:9]
-        for name, words in (("files.json", {"version": version, "launcher": "0" * 64, "on": on, "files": files}),
+        for name, words in (("files.json", {"version": version, "launcher": "0" * 64, "when": int(time.time()), "on": on, "files": files}),
                             ("version.json", {"version": version, "what": "", "who": who, "when": time.strftime("%F %T")})):
             with open(os.path.join(desk, name), "w") as out:
                 json.dump(words, out)

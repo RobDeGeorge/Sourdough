@@ -220,13 +220,15 @@ check("a newer launcher that was not signed is not taken", open(os.path.join(dat
 live("six", launcher=newer); go(); played(); check("a newer launcher is", b"# newer" in open(os.path.join(data, "launcher.py"), "rb").read())
 
 # Test versions: the same install, a list of their own under /preview.
-def test(name, says="", on=("island",), by="kora", version=None):
+moment = [1000]
+def test(name, says="", on=("island",), by="kora", version=None, when=None):
+    moment[0] += 1
     program = f"#!/bin/sh\necho {name} [$MINDTIDE_VERSION] $MINDTIDE_TEST $MINDTIDE_ON $(cat assets/a/x.txt) >>$HOME/played\n{says}\n".encode()
     files = {"mindtide": program, "assets/a/x.txt": b"x", "assets/big.bin": b"b" * 300000}
     listed = [{"path": p, "url": ("/preview/desktop/" if p == "mindtide" else "/preview/") + p, "size": len(d), "sha256": hashlib.sha256(d).hexdigest()} for p, d in files.items()]
     served.update({f["url"]: files[f["path"]] for f in listed}); asked.clear()
     number = version or hashlib.sha256(program).hexdigest()[:16]
-    raw = json.dumps({"version": number, "launcher": "0" * 64, "on": list(on), "files": listed}).encode()
+    raw = json.dumps({"version": number, "launcher": "0" * 64, "when": when or moment[0], "on": list(on), "files": listed}).encode()
     served["/preview/desktop/files.json"], served["/preview/desktop/files.json.sig"] = raw, seal(raw, by)
     return number
 def off(): [served.pop(k) for k in list(served) if k.startswith("/preview")]
@@ -258,7 +260,11 @@ for k in swap: served[k] = served["/preview" + k]
 code, said = go("link"); p = played(); check("a test list handed out as live: refused", p and p[0].startswith("seven") and "makes no sense" in said, (p, said)); served.update(swap)
 test("t5", on=["island; rm -rf"]); code, said = go("link", "mindtide://test"); p = played(); check("a switch that is no name: refused", "makes no sense" in said and p and p[0].startswith("t3"), (p, said))
 test("t6", says="[ -e $HOME/twice ] || { : >$HOME/twice; exit 75; }"); go("link"); p = played(); check("75 in a test version: a test version again", len(p) == 2 and all(l.startswith("t6") for l in p), p)
-off(); code, said = go("link"); p = played(); check("the offer is over: live again by itself", p and p[0].startswith("seven") and "Back to the live game" in said, (p, said))
+old = {k: v for k, v in served.items() if k.startswith("/preview")}; test("t7"); go("link"); played(); served.update(old)
+code, said = go("link"); p = played(); check("an old test list, signed and all, handed out again: refused", p and p[0].startswith("t7") and "older" in said, (p, said))
+off(); go("link"); played(); served.update(old); code, said = go("link", "mindtide://test"); p = played(); check("and also after a time without any", p and p[0].startswith("seven") and "older" in said, (p, said))
+test("t6", when="soon"); code, said = go("link", "mindtide://test"); p = played(); check("a test list without a time: refused", p and p[0].startswith("seven") and "makes no sense" in said, (p, said))
+test("t7"); go("link", "mindtide://test"); played(); off(); code, said = go("link"); p = played(); check("the offer is over: live again by itself", p and p[0].startswith("seven") and "Back to the live game" in said, (p, said))
 test("t6"); go("link"); check("and it stays so when there is another", (played() or [""])[0].startswith("seven"))
 go("test"); check("`mindtide test` in a terminal", (played() or [""])[0].startswith("t6"))
 live("eight"); test("t6"); code, said = go("previous"); check("previous is always the live game's", (played() or [""])[0].startswith("six"), said)

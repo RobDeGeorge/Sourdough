@@ -47,6 +47,7 @@ VERSIONS = os.path.join(DATA, "versions")
 CURRENT = os.path.join(DATA, "current")  # a link to one of the versions
 PREVIOUS = os.path.join(DATA, "previous")
 TEST = os.path.join(DATA, "test")  # the same for the test version; the live one stays where it is meanwhile
+NEWEST_TEST = os.path.join(DATA, "newest-test")  # when the newest test version seen here was put on offer
 ON_TEST = os.path.join(DATA, "on-test")  # a file that is there while test versions are played
 SETTINGS = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "mindtide")
 SETTINGS_BEFORE = os.path.join(DATA, "settings-before-test")
@@ -210,13 +211,25 @@ def wanted(test: bool = False) -> dict:
             good = good and f["url"] in (f"{at}/desktop/{f['path']}", f"{at}/{f['path']}")
         on = found.get("on", [])
         good = good and isinstance(on, list) and len(on) < 20 and all(isinstance(w, str) and SWITCH.fullmatch(w) for w in on)
+        good = good and (not test or type(found["when"]) is int and found["when"] > 0)
         names = [f["path"] for f in files]
         good = good and len(set(names)) == len(names) and PROGRAM in names and sum(f["size"] for f in files) <= MOST_BYTES
     except (ValueError, KeyError, TypeError):
         good = False
     if not good:
         raise Trouble("kora's list of files makes no sense, so nothing was fetched.")
+    # An old list is signed as well as a new one. Whoever kept one shall not bring an old test version back with it.
+    if test and found["when"] < newest_test():
+        raise Trouble("That test version is older than one that was here already, so it was not fetched.")
     return found
+
+
+def newest_test() -> int:
+    try:
+        with open(NEWEST_TEST) as f:
+            return int(f.read())
+    except (OSError, ValueError):
+        return 0
 
 
 def is_whole(folder: str, files: list) -> bool:
@@ -289,6 +302,8 @@ def update() -> bool:
     """True if there is a new version now. Until all of it is here and checked, the old one stays as it is."""
     test = on_test()
     live, link = wanted(test), TEST if test else CURRENT
+    if test and live["when"] > newest_test():
+        write(NEWEST_TEST, f"{live['when']}\n")
     # A name of its own, should a version be tested and then go live as it is.
     files, folder = live["files"], os.path.join(VERSIONS, ("test-" if test else "") + live["version"])
     now = os.path.realpath(link)
