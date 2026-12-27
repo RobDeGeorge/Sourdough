@@ -55,3 +55,11 @@ What is left out is drawn by lot from the name, always the same for the same nam
 5. Mara, then two quite different people. Each face close up by day and by lamplight, beside the photographs.
 
 A person may cost what Mara costs today, about 60,000 triangles close by; aim at 25,000. Further than nine metres the plain copy.
+
+## The base body (the owner's yes, 27 December 2026)
+
+Way B it is. From https://github.com/makehumancommunity/mpfb2, release v2.0.18, the archive of the tag, sha256
+`2909fdf3de140d7ba13b024f3316e8c9862b312d80b39469dfeaba25af30d1c8`. Used from it, and nothing else: `src/mpfb/data/3dobjs`
+(the mesh hm08), `data/targets` (the sliders) and `data/mesh_metadata`. All of it is CC0 (LICENSE.md, part C, and the head of base.obj).
+No line of the program, which is GPL, is used or copied; `blender/lib/body.py` reads the lists itself. No community assets.
+It lies in `~/mindtide-work/basebody`, outside git. Skin, eyes, lashes, hair and clothes are ours.
