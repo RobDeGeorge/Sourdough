@@ -990,6 +990,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     let q = vec2<f32>(p.x * 1.9 + p.y * 1.1, p.z * 1.9 - p.y * 1.3);
                     var tuft = noise2(q);
                     if away < 110.0 { tuft += noise2(q * 3.3 + 5.0) * 0.8 * (1.0 - smoothstep(60.0, 110.0, away)); }
+                    if away < 45.0 { tuft += noise2(vec2<f32>(q.x * 13.0 + q.y * 4.0, q.y * 5.0)) * 0.9 * (1.0 - smoothstep(20.0, 45.0, away)); }
                     pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * clamp(1.0 + tuft * FAR_NEEDLES, 0.35, 1.6), 1.0);
                 }
             }

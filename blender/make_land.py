@@ -169,6 +169,7 @@ def woods_shape(spots, seed=3):
     for x, y, z, tall, luck in spots:
         # Fewer pads the further off they stand.
         near = np.hypot(x, y) < 100
+        first_rows = max(abs(x), abs(y)) < 80  # one can walk to within some ten metres of these
         tall = tall * rng.uniform(0.62, 1.22)
         habit = rng.uniform()  # low: spreading and bare below; high: bushy from the ground up
         bend = np.array([rng.uniform(0.02, 0.34), rng.uniform(-0.16, 0.16)]) * tall
@@ -194,12 +195,12 @@ def woods_shape(spots, seed=3):
                 elbow = stem * 0.45 + at * 0.55 + rng.normal(0, 0.03 * tall, 3) - (0, 0, 0.03 * tall)
                 limb([stem - (0, 0, 0.04 * tall), elbow, at], (w * 0.45, w * 0.32, w * 0.15), 3)
             r, sun = tall * rng.uniform(0.13, 0.21) * (1.10 - 0.35 * up), 0.02 + 0.34 * up
-            pad(at, r, sun, tint, 7 if near else 5, 7 if near else 0)
+            pad(at, r, sun, tint, (9 if first_rows else 7) if near else 5, (20 if first_rows else 7) if near else 0)
             # Smaller ones beside and over it, so no shelf ends in one clean line.
             for _ in range(2 if near else 1):
                 way = rng.uniform(0, 2 * np.pi)
                 off = np.array([np.cos(way) * 0.75, np.sin(way) * 0.75, rng.uniform(-0.30, 0.35)]) * r
-                pad(at + off, r * rng.uniform(0.50, 0.75), sun, tint, 6 if near else 4, 3 if near else 0)
+                pad(at + off, r * rng.uniform(0.50, 0.75), sun, tint, 6 if near else 4, (9 if first_rows else 3) if near else 0)
     n = np.concatenate(N)
     return np.concatenate(P), np.concatenate(F), np.concatenate(C), n / np.linalg.norm(n, axis=1, keepdims=True)
 
