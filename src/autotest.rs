@@ -281,6 +281,7 @@ fn take_photos(
     mut exit: MessageWriter<AppExit>,
     behind: Res<crate::world::tiles::Behind>,
     mut patience: Local<u32>,
+    picture: Option<Res<crate::world::offscreen::Picture>>,
 ) {
     // Pictures are only fair once everything has arrived.
     if *settled < 90 {
@@ -327,12 +328,24 @@ fn take_photos(
         }
         warn!("a picture is taken before all the land has come");
     }
+    let dir = std::env::var("MINDTIDE_SHOTS").unwrap_or_default();
+    if index >= photos.views.len() {
+        // The last ones may still be on their way to the disk.
+        let missing: Vec<_> = photos.views.iter().map(|v| &*v.name).filter(|n| !std::path::Path::new(&format!("{dir}/{n}.png")).exists()).collect();
+        if missing.is_empty() {
+            exit.write(AppExit::Success);
+        } else if *patience < 200 {
+            *patience += 1;
+            std::thread::sleep(Duration::from_millis(20));
+        } else {
+            println!("FAIL  {} of {} pictures were not taken: {}", missing.len(), photos.views.len(), missing.join(", "));
+            exit.write(AppExit::error());
+        }
+        return;
+    }
     *patience = 0;
     photos.frame += 1;
-    let Some(view) = photos.views.get(index) else {
-        exit.write(AppExit::Success);
-        return;
-    };
+    let view = &photos.views[index];
     if let Some([x, z, strength, ago]) = view.splash
         && step == PHOTO_FRAMES - 12 - (ago as usize).min(27)
     {
@@ -357,10 +370,10 @@ fn take_photos(
             }
         }
     } else if step == PHOTO_FRAMES - 12 {
-        let dir = std::env::var("MINDTIDE_SHOTS").unwrap_or_default();
-        commands
-            .spawn(Screenshot::primary_window())
-            .observe(save_to_disk(format!("{dir}/{}.png", view.name)));
+        let file = format!("{dir}/{}.png", view.name);
+        _ = std::fs::remove_file(&file); // one of an earlier run would pass for this one
+        let shot = picture.map_or_else(Screenshot::primary_window, |p| Screenshot::image(p.0.clone()));
+        commands.spawn(shot).observe(save_to_disk(file));
     }
 }
 
