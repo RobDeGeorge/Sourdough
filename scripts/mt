@@ -277,7 +277,7 @@ t_test() { one_build cargo test --quiet --features autotest; }
 walk_blind() { # route, file for what it says
   local area; area=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["area"])' "$1")
   MT_PLACED=1 t_spare env -u DISPLAY -u WAYLAND_DISPLAY BEVY_ASSET_ROOT="${BEVY_ASSET_ROOT:-$PWD}" MINDTIDE_BLIND=1 MINDTIDE_AREA="$area" \
-    MINDTIDE_ROUTE="$1" RUST_LOG="${RUST_LOG:-error,bevy_extract=off}" target/debug/mindtide >"$2" 2>&1
+    MINDTIDE_ROUTE="$1" RUST_LOG="${RUST_LOG:-error,bevy_extract=off}" "${MT_PROGRAM:-target/debug/mindtide}" >"$2" 2>&1
 }
 fell() { # processes, and all that they started
   local p
@@ -342,7 +342,8 @@ t_walk() {
   local key="" # stays empty unless everything is walked, just as it is committed
   if [ $# = 0 ] && [ -z "${BEVY_ASSET_ROOT:-}" ] && tidy_here; then key=$(vouched); fi
   [ $# -gt 0 ] || set -- tests/routes/*.json
-  t_spare cargo build --features autotest
+  # Built on another computer: walked with, but the full check walks once more with a program of its own.
+  if [ -n "${MT_PROGRAM:-}" ]; then key=""; else t_spare cargo build --features autotest; fi
   if [ -n "$drawn" ]; then
     for route in "$@"; do
       out="$SHOTS/$(basename "$route" .json)"
@@ -924,10 +925,28 @@ t_check-here() {
 # agent's own folder, with no turn to wait for. `quick walks` adds the walks it can have changed;
 # nothing is drawn, so they need no turn either. The batch walks everything anyway and finds who is at fault.
 QUICK=$WORK/.quick
+# A program built on another computer by scripts/elsewhere.sh: is it whole, made from this very commit, and does it run here?
+# Leaves it in target/elsewhere, and in `tested` how many unit tests passed there, if all that they read was the same too.
+from_elsewhere() { # its folder
+  local d=$1 mine=target/elsewhere room program all
+  [ -f "$d/what.txt" ] && [ -f "$d/sums.txt" ] && [ -f "$d/mindtide" ] || { echo "$d is no folder made by scripts/elsewhere.sh, or has not arrived yet"; return 1; }
+  rm -rf "$mine"; mkdir -p "$mine"; cp "$d"/{mindtide,tests.log,what.txt,sums.txt} "$mine/" || return 1 # first here, then looked at: Dropbox may still write there
+  ( cd "$mine" && [ "$(awk '{print $2}' sums.txt | sort | tr '\n' ' ')" = "mindtide tests.log what.txt " ] && sha256sum --quiet -c sums.txt ) || { echo "$d is not whole, or has not arrived yet"; return 1; }
+  room=$(mktemp -d "$TMPDIR/elsewhere-XXXXXX"); git archive HEAD src assets web tests Cargo.toml Cargo.lock | tar -x -C "$room"
+  program=$("$TOOLS/scripts/elsewhere.sh" --number "$room" program); all=$("$TOOLS/scripts/elsewhere.sh" --number "$room" all); rm -rf "$room"
+  grep -qx "program $program" "$mine/what.txt" || { echo "built from other sources than $(git rev-parse --short HEAD):"; cat "$mine/what.txt"; return 1; }
+  grep -qx "features autotest, debug" "$mine/what.txt" && grep -qxF "$(rustc --version)" "$mine/what.txt" || { echo "built in another way than here:"; cat "$mine/what.txt"; return 1; }
+  chmod 755 "$mine/mindtide"
+  if ldd "$mine/mindtide" 2>&1 | grep -E 'not found'; then echo "it cannot run here"; return 1; fi
+  tested=$(sed -n "s/^tests \([1-9][0-9]*\) passed, of $all\$/\1/p" "$mine/what.txt")
+}
 t_quick() {
+  local walks="" dist="" tested="" MT_PROGRAM=${MT_PROGRAM:-}
+  while [ $# -gt 0 ]; do case "$1" in walks) walks=1 ;; --dist) dist=${2:?scripts/mt quick [walks] --dist <folder>}; shift ;; *) echo "scripts/mt quick [walks] [--dist <folder>]"; exit 1 ;; esac; shift; done
   [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "commit your work first"; exit 1; }
   local key f id all="" routes=()
   key=$(vouched)
+  if [ -n "$dist" ]; then from_elsewhere "$(realpath -e "$dist")" || exit 1; export MT_PROGRAM=$PWD/target/elsewhere/mindtide; fi
   while read -r f; do
     case "$f" in
       # None of these can move a wall or a foot.
@@ -939,14 +958,19 @@ t_quick() {
       *) all=1 ;;
     esac
   done < <(git diff --name-only "main...HEAD")
-  t_spare cargo test --quiet --features autotest
-  if [ "${1:-}" != walks ]; then all="" routes=(); fi
+  if [ -n "$tested" ]; then echo "unit tests: $tested passed $(sed -n 's/^on //p' target/elsewhere/what.txt)"
+  else
+    [ -z "$dist" ] || echo "its unit tests do not count here (failed, or read other files than this commit has): once more"
+    t_spare cargo test --quiet --features autotest
+  fi
+  if [ -z "$walks" ]; then all="" routes=(); fi
   if [ -n "$all" ]; then routes=(tests/routes/*.json); fi
   if [ ${#routes[@]} -gt 0 ]; then
     mapfile -t routes < <(printf '%s\n' "${routes[@]}" | sort -u)
     echo "walks: ${routes[*]}"
     if [ -n "$all" ]; then t_walk; else t_walk "${routes[@]}"; fi   # all of them: written down, for the check
-  elif [ "${1:-}" = walks ]; then echo "nothing here can change a walk"; fi
+  elif [ -n "$walks" ]; then echo "nothing here can change a walk"; fi
+  rm -rf target/elsewhere
   [ "$(vouched)" = "$key" ] && [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "FAIL  the folder changed meanwhile: once more"; exit 1; }
   mkdir -p "$QUICK"; date '+%F %T' >"$QUICK/$key"
   find "$QUICK" -type f -mtime +7 -delete
