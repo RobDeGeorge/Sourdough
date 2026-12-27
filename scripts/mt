@@ -177,7 +177,7 @@ t_photo() {
   MINDTIDE_AREA=$1 MINDTIDE_PHOTOS=tests/views/$1${2:+_$2}.json MINDTIDE_SHOTS=$out RUST_LOG=${RUST_LOG:-warn} \
     timeout 200 xvfb-run -a -s '-screen 0 1280x720x24' cargo run -q --features autotest 2>&1 | tee target/photo.log
   # The game goes on without what it cannot draw, and ends as if all were well.
-  if grep -qi 'failed to process\|failed to build.*shader\|panicked at' target/photo.log; then
+  if grep -qi 'failed to process\|failed to build.*shader\|shaders are still not built\|panicked at' target/photo.log; then
     echo "FAIL  not everything could be drawn, so these pictures say nothing: target/photo.log"; return 1
   fi
   magick montage "$out"/*.png -tile 2x -geometry 960x540+4+4 "$out/sheet.jpg"
