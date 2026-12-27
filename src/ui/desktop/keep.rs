@@ -1,0 +1,249 @@
+//! What is remembered from one visit to the next: settings, and the hour it was.
+//! `~/.config/mindtide/settings.json`. A damaged file means the usual settings, never a stop.
+
+use bevy::app::OnAppExitSystems;
+use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use super::unattended;
+use crate::messages::{ToGame, ToUi};
+
+#[derive(Resource, Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Kept {
+    pub sensitivity: f32,
+    pub fov: f32,
+    /// 0 to 100.
+    pub volume: f32,
+    pub dot: bool,
+    pub compass: bool,
+    pub full_screen: bool,
+    pub hour: f32,
+    /// Midnights since the first dusk.
+    pub day: i32,
+    /// How many real minutes a day lasts; 0 stands still.
+    pub minutes: f32,
+    /// How long it was before time was stopped.
+    pub running: f32,
+    /// The last thing Claude said that was heard.
+    pub heard: u64,
+}
+
+impl Default for Kept {
+    fn default() -> Self {
+        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, compass: true, full_screen: false, hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0 }
+    }
+}
+
+impl Kept {
+    /// Line by line, so that one bad line costs only itself.
+    fn read(text: &str) -> Self {
+        let mut kept = serde_json::to_value(Self::default()).unwrap_or_default();
+        if let (Some(kept), Ok(serde_json::Value::Object(said))) = (kept.as_object_mut(), serde_json::from_str(text)) {
+            for (name, value) in said {
+                if let Some(old) = kept.get_mut(&name).filter(|old| std::mem::discriminant(*old) == std::mem::discriminant(&value)) {
+                    *old = value;
+                }
+            }
+        }
+        serde_json::from_value::<Self>(kept).unwrap_or_default().within()
+    }
+
+    /// Nothing the game could not live with, whoever wrote the file.
+    fn within(mut self) -> Self {
+        self.sensitivity = self.sensitivity.clamp(0.3, 2.5);
+        self.fov = self.fov.clamp(48.0, 88.0);
+        self.volume = self.volume.clamp(0.0, 100.0);
+        self.hour = self.hour.rem_euclid(24.0);
+        self.day = self.day.clamp(0, 9999);
+        self.minutes = self.minutes.clamp(0.0, 1440.0);
+        self.running = self.running.clamp(1.0, 1440.0);
+        self
+    }
+
+    /// A day lasts so many minutes from now on; 0 stands still.
+    pub fn last(&mut self, minutes: f32) {
+        self.minutes = minutes;
+        if minutes > 0.0 {
+            self.running = minutes;
+        }
+    }
+
+    pub fn settings(&self) -> ToGame {
+        ToGame::Settings { sensitivity: Some(self.sensitivity), fov_deg: Some(self.fov) }
+    }
+}
+
+/// The hour that was asked for, while the sky is still on its way there: several taps add up.
+#[derive(Resource, Default)]
+pub struct Heading(Option<(f32, f32)>);
+
+impl Heading {
+    pub fn or(&self, hour: f32, now: f32) -> f32 {
+        self.0.filter(|(_, since)| now - since < 3.0).map_or(hour, |(to, _)| to)
+    }
+
+    pub fn go_to(&mut self, hour: f32, now: f32) -> ToGame {
+        let hour = hour.rem_euclid(24.0);
+        self.0 = Some((hour, now));
+        ToGame::Clock { hour: Some(hour), minutes: None, day: None }
+    }
+
+    fn there(&mut self, hour: f32) {
+        if self.0.is_some_and(|(to, _)| ((hour - to + 36.0) % 24.0 - 12.0).abs() < 0.05) {
+            self.0 = None;
+        }
+    }
+}
+
+/// The player's own folder, whatever this computer calls it.
+pub fn folder() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
+    base.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config"))).map(|p| p.join("mindtide"))
+}
+
+/// Beside the old one first, so that a stop halfway leaves the old one whole.
+pub fn write(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let fresh = path.with_extension("new");
+    std::fs::write(&fresh, text)?;
+    std::fs::rename(fresh, path)
+}
+
+pub struct KeepPlugin;
+
+impl Plugin for KeepPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Heading>();
+        // Tests and photos neither see the player's settings nor change them. What is measured
+        // is what is played: with the compass.
+        let full = std::env::args().any(|a| a == "--full");
+        if unattended() {
+            let playing = std::env::var_os("MINDTIDE_SPOTS").is_some();
+            app.insert_resource(Kept { dot: playing, compass: playing, full_screen: full, ..default() });
+            return;
+        }
+        let mut kept = folder().and_then(|f| std::fs::read_to_string(f.join("settings.json")).ok()).map(|text| Kept::read(&text)).unwrap_or_default();
+        kept.full_screen |= full;
+        app.insert_resource(kept).add_systems(Startup, tell).add_systems(Update, hear_clock).add_systems(Last, save.in_set(OnAppExitSystems));
+    }
+}
+
+fn tell(kept: Res<Kept>, mut game: MessageWriter<ToGame>) {
+    game.write(kept.settings());
+    game.write(ToGame::Clock { hour: Some(kept.hour), minutes: Some(kept.minutes), day: Some(kept.day) });
+}
+
+fn hear_clock(mut events: MessageReader<ToUi>, mut kept: ResMut<Kept>, mut heading: ResMut<Heading>) {
+    for event in events.read() {
+        if let ToUi::Clock { hour, day } = event {
+            heading.there(*hour);
+            kept.bypass_change_detection().hour = *hour;
+            kept.bypass_change_detection().day = *day;
+        }
+    }
+}
+
+/// What was changed is kept soon; the hour, which always changes, only now and then.
+const SOON: Duration = Duration::from_secs(5);
+const NOW_AND_THEN: Duration = Duration::from_secs(180);
+
+impl Kept {
+    /// Whether `old`, written so long ago, should be written anew.
+    fn due(&self, old: &Self, ago: Duration) -> bool {
+        let same_but_later = Self { hour: self.hour, day: self.day, ..old.clone() };
+        *self != *old && ago > if *self == same_but_later { NOW_AND_THEN } else { SOON }
+    }
+}
+
+/// A disk can be slow, so a thread does it while one plays. At the end it is done on the spot,
+/// after the window's own system has said that it is the end.
+fn save(kept: Res<Kept>, time: Res<Time<Real>>, mut ends: MessageReader<AppExit>, mut last: Local<Option<(Kept, Duration, u32)>>) {
+    let now = time.elapsed();
+    let (old, when, turn) = last.get_or_insert_with(|| (kept.clone(), now, 0));
+    let ending = ends.read().count() > 0;
+    if !kept.due(old, now - *when) && !(ending && *old != *kept) {
+        return;
+    }
+    (*old, *when, *turn) = (kept.clone(), now, *turn + 1);
+    let Some(path) = folder().map(|f| f.join("settings.json")) else { return };
+    let Ok(text) = serde_json::to_string_pretty(&*kept) else { return };
+    let turn = *turn;
+    let work = move || {
+        if let Err(err) = in_turn(turn, || write(&path, &text)) {
+            warn!("the settings could not be kept: {err}");
+        }
+    };
+    if ending {
+        work();
+    } else {
+        _ = std::thread::Builder::new().name("settings".into()).spawn(work);
+    }
+}
+
+/// One at a time, and never an older one over a newer.
+fn in_turn(turn: u32, work: impl FnOnce() -> std::io::Result<()>) -> std::io::Result<()> {
+    static DONE: Mutex<u32> = Mutex::new(0);
+    let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
+    if turn <= *done {
+        return Ok(());
+    }
+    *done = turn;
+    work()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_kept_comes_back() {
+        let kept = Kept { fov: 72.0, compass: false, day: 5, ..default() };
+        assert_eq!(Kept::read(&serde_json::to_string(&kept).unwrap()), kept);
+    }
+
+    #[test]
+    fn a_damaged_file_costs_only_what_is_damaged() {
+        for broken in ["", "{", "[]", "null", "{\"fov\":"] {
+            assert_eq!(Kept::read(broken), Kept::default());
+        }
+        let kept = Kept::read(r#"{"fov":"wide","sensitivity":2.0,"unheard":1,"dot":null,"hour":-1,"minutes":1e9}"#);
+        assert_eq!(kept, Kept { sensitivity: 2.0, hour: 23.0, minutes: 1440.0, ..default() });
+        // Fits its kind, but not the number the game wants: then all of it is the usual.
+        assert_eq!(Kept::read(r#"{"day":1.5}"#), Kept::default());
+    }
+
+    #[test]
+    fn the_hour_alone_is_no_reason_to_write_all_the_time() {
+        let old = Kept::default();
+        let later = Kept { hour: 20.0, day: 1, ..default() };
+        let changed = Kept { fov: 70.0, ..later.clone() };
+        let after = Duration::from_secs;
+        assert!(!old.due(&old, after(9999)) && !later.due(&old, after(60)) && later.due(&old, after(200)));
+        assert!(!changed.due(&old, after(1)) && changed.due(&old, after(6)));
+    }
+
+    #[test]
+    fn a_late_writer_does_not_undo_the_last() {
+        let wrote = Mutex::new(vec![]);
+        for turn in [1, 3, 2] {
+            in_turn(turn, || Ok(wrote.lock().unwrap().push(turn))).unwrap();
+        }
+        assert_eq!(*wrote.lock().unwrap(), [1, 3]);
+    }
+
+    #[test]
+    fn a_file_is_replaced_whole() {
+        let path = std::env::temp_dir().join(format!("mindtide-keep-{}", std::process::id())).join("settings.json");
+        write(&path, "one").unwrap();
+        write(&path, "two").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "two");
+        assert_eq!(std::fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+}
