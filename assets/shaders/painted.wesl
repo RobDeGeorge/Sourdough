@@ -723,6 +723,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var open = pbr.diffuse_occlusion;
     var wet_shine = 0.0;
     var lets_through = 0.0;
+    // Mullein has a shader of its own, or every surface would pay for it (`Variant` in painted.rs).
+    // What colour it is where the sun does not reach.
+    @if(MULLEIN) var shaded = vec3<f32>(0.0);
 
     @if(VERTEX_COLORS) {
         if surface.kind.x == 1.0 || surface.kind.x == 4.0 {
@@ -750,7 +753,41 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         } else if surface.kind.x == 2.0 {
             // Leaves carry their shading in the colour, and alpha is for the wind.
             pbr.material.base_color.a = 1.0;
-            @if(VERTEX_UVS_A) {
+            @if(MULLEIN && VERTEX_UVS_A) {
+                // Mullein (src/world/mullein.rs). Uv: out from the rib, along the leaf; stem and buds have 2 more.
+                pbr.material.reflectance = vec3<f32>(0.02);
+                pbr.material.diffuse_transmission = 0.0;
+                var c = pbr.material.base_color.rgb;
+                let sunny = dot(pbr.N * sign(dot(pbr.N, pbr.V) + 0.0001), air.moon.xyz);
+                if in.uv.y < 1.5 {
+                    // The side you see is the side that is lit, or not.
+                    pbr.N *= sign(dot(pbr.N, pbr.V) + 0.0001);
+                    pbr.world_normal = pbr.N;
+                    let across = in.uv.x;
+                    let rib = 1.0 - smoothstep(0.03, 0.10 + fwidth(across), across);
+                    let steps = (in.uv.y - across * 0.30) * 7.0;
+                    let fine = 1.0 - smoothstep(0.25, 0.7, fwidth(steps));
+                    let vein = smoothstep(0.78, 0.96, abs(fract(steps) - 0.5) * 2.0) * fine * (1.0 - across * 0.5);
+                    let near = 1.0 - smoothstep(1.5, 6.0, distance(p, view.world_position.xyz));
+                    let wool = noise2(p.xz * 210.0 + p.yy * 170.0) * near;
+                    c *= 1.0 + 0.16 * noise2(p.xz * 23.0 + p.yy * 19.0) + 0.14 * wool;
+                    c = mix(c, c * 1.8 + vec3<f32>(0.018, 0.018, 0.008), max(rib * 0.9, vein * 0.35));
+                    shaded = c;
+                    if sunny > 0.0 {
+                        // Its felt lies white in the sun.
+                        c = mix(c * 1.5, vec3<f32>(0.34, 0.37, 0.22) * (1.0 + 0.2 * wool), 0.62 * smoothstep(0.15, 0.85, sunny));
+                    } else {
+                        // Thick wool: little of the sun comes through, and the veins are dark in it.
+                        c = vec3<f32>(0.080, 0.108, 0.026) * (1.0 - 0.40 * max(rib, vein * 0.6));
+                        pbr.material.diffuse_transmission = 1.0;
+                    }
+                } else {
+                    shaded = c * 1.15;
+                    c *= 1.25;
+                }
+                pbr.material.base_color = vec4<f32>(c, 1.0);
+            }
+            @if(!MULLEIN && VERTEX_UVS_A) {
                 // Lantana: `bush` in blender/lib/scenery.py says where on it this is.
                 if in.uv.y > 3.5 {
                     // One small flower: four or five round petals about a gold eye.
@@ -1204,6 +1241,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // here comes from all sides. The waves gather only that into a net.
         let sunk = surface.kind.z + air.sky[0].w - p.y;
         if sunk > 0.0 && sunk < 4.5 && surface.kind.y >= 0.0 { out.color = vec4<f32>(out.color.rgb * light_net(p.xz, sunk), out.color.a); }
+        @if(MULLEIN) { pbr.material.base_color = vec4<f32>(shaded, 1.0); }
         let metal = pbr.material.metallic;
         let shine = mix(0.16 * pbr.material.reflectance * pbr.material.reflectance, pbr.material.base_color.rgb, metal);
         out.color = vec4<f32>(out.color.rgb + lamp_light(p, pbr.N, pbr.V, pbr.material.base_color.rgb * (1.0 - metal), shine, max(pbr.material.perceptual_roughness, 0.12)), out.color.a);
@@ -1221,6 +1259,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // Sunlit sand and stone throw light sideways, on whatever stands upright.
             fill += air.ground.rgb * air.ground.w * 0.9 * (1.0 - pbr.N.y * pbr.N.y);
         }
+        @if(!MULLEIN)
         if surface.kind.x == 2.0 || surface.kind.x == 3.0 {
             // Light comes through leaves from behind.
             let through = pow(max(dot(-pbr.V, air.moon.xyz), 0.0), 3.0);
@@ -1241,6 +1280,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // A thin bright outline where a surface turns away towards the sky.
         let graze = pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0);
         let mirror = sky_at(reflect(-pbr.V, pbr.N) * vec3<f32>(1.0, sign(1.0), 1.0));
+        @if(!MULLEIN)
         if indoors < 0 { out.color = vec4<f32>(out.color.rgb + mirror * open * (graze * 0.10 + wet_shine * (0.05 + graze * 0.8)), out.color.a); }
     }
     out.color = vec4<f32>(through_air(out.color.rgb * through_water(p, view.world_position.xyz), p, view.world_position.xyz), out.color.a);
