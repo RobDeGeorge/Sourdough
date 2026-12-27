@@ -14,7 +14,8 @@
   scripts/dash withdraw N "why" --as NAME     your own, no longer to be answered or looked at
 
 Deleting, money, security, permissions and the rulebook are not asked here: the owner says those in chat.
-Only the owner answers, on the page, with their passcode. Nobody answers for them.
+Only the owner answers, on the page. Nobody answers for them, and what is pressed on kora, zion or rhea
+does not count, since agents work there.
 """
 import datetime, fcntl, json, os, re, subprocess, sys, tempfile, urllib.request
 
