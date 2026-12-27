@@ -45,6 +45,8 @@ pub struct Craft {
     pub up: Vec3,
     /// 0 engines cold, 1 all they have.
     pub power: f32,
+    /// 0 a glow in the nozzles, 1 the long flame of a pilot in a hurry.
+    pub burn: f32,
     /// 0 the pods hold her up, 1 they push her along.
     pub cruise: f32,
     /// 1 when the legs are down.
@@ -112,6 +114,7 @@ impl Craft {
             bank: 0.0,
             up: Vec3::Y,
             power: 0.0,
+            burn: 0.0,
             cruise: 0.0,
             legs: 1.0,
             sag: 0.0,
@@ -157,6 +160,9 @@ impl Craft {
             _ => 0.14 + 0.62 * asks,
         };
         self.power += (want - self.power) * ease(if want > self.power { 2.0 } else { 1.1 }, dt);
+        // The flame is there in a third of a second, and dies away softly.
+        let burn = if helm.hurry && asks > 0.1 && self.footing != Footing::Ground { 1.0 } else { 0.0 };
+        self.burn += (burn - self.burn) * ease(if burn > self.burn { 8.0 } else { 2.2 }, dt);
 
         let fore = self.fore();
         let along = self.vel.dot(fore);
@@ -299,6 +305,23 @@ mod tests {
 
     fn aloft(high: f32) -> Craft {
         Craft { footing: Footing::Air, ..Craft::resting(Vec3::Y * high, 0.0) }
+    }
+
+    #[test]
+    fn she_only_blows_a_long_flame_in_a_hurry() {
+        let mut c = aloft(20.0);
+        let ahead = Helm { ahead: 1.0, ..manned() };
+        fly(&mut c, ahead, None, None, 6.0);
+        assert_eq!(c.burn, 0.0);
+        fly(&mut c, Helm { hurry: true, ..ahead }, None, None, 0.34);
+        assert!(c.burn > 0.9, "{}", c.burn);
+        fly(&mut c, ahead, None, None, 0.3);
+        assert!((0.3..0.8).contains(&c.burn), "softly: {}", c.burn);
+        fly(&mut c, ahead, None, None, 3.0);
+        assert!(c.burn < 0.01);
+        // In a hurry to do nothing.
+        fly(&mut c, Helm { hurry: true, ..manned() }, None, None, 1.0);
+        assert!(c.burn < 0.01);
     }
 
     #[test]

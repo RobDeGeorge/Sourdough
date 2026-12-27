@@ -35,6 +35,7 @@ pub struct Air {
 #[derive(Clone, Copy, Default)]
 pub struct Engine {
     pub power: f32,
+    pub burn: f32,
     pub speed: f32,
     pub near: f32,
     pub way: Way,
@@ -581,15 +582,15 @@ impl<C: BaseAudioContext> Synth<C> {
             }
             self.engines = Some(self.start_engines());
         }
-        let loud = (e.power * 4.0).min(1.0) * e.near * 0.5 * self.times("engine");
+        let loud = (e.power * 4.0).min(1.0) * (0.62 + 0.45 * e.burn) * e.near * 0.5 * self.times("engine");
         let Some(it) = &self.engines else { return };
         let (power, fast) = (e.power, (e.speed / 38.0).min(1.0));
         let set = |what: &AudioParam, v: f32| {
             what.set_target_at_time(v, self.now, 0.12);
         };
         set(&it.body, loud);
-        set(&it.low, 0.35 + 0.5 * power);
-        set(&it.air, 0.02 + 0.10 * power * power + 0.12 * fast * fast);
+        set(&it.low, 0.35 + 0.3 * power + 0.45 * e.burn);
+        set(&it.air, 0.02 + 0.05 * power * power + 0.12 * fast * fast + 0.13 * e.burn);
         set(&it.note, 0.030 * (0.4 + power));
         set(&it.roar, 90.0 + 210.0 * power);
         set(&it.rush, 500.0 + 1500.0 * power + 700.0 * fast);

@@ -80,6 +80,8 @@ pub struct Now {
     pub stars: f32,
     /// 0 out, 1 lit. Mara goes round with a taper, so not all at once.
     pub lamps: [f32; MAX_LAMPS],
+    /// The same, if nobody had put one out or lit one: `lamps.rs`.
+    pub by_hour: [f32; MAX_LAMPS],
     /// How far the stars have turned since the first dusk.
     pub turned: Quat,
     /// Somebody moved the clock: everything has to follow at once.
@@ -324,7 +326,13 @@ impl Now {
         let stars = between(hour, 17.9, 6.6, 2.4);
         let other = if by_day { luma } else { other };
         let other = other.way.extend(other.gives() * (0.25 + 0.75 * stars));
-        Self { hour, day, t, sky, sun, luma, vesper, other, light, lux: sky.lux * shown, stars, lamps, turned: moons::stars(t), rush: false }
+        Self { hour, day, t, sky, sun, luma, vesper, other, light, lux: sky.lux * shown, stars, lamps, by_hour: lamps, turned: moons::stars(t), rush: false }
+    }
+
+    /// Somebody turned a lamp up or down: everything has to follow in the same frame.
+    pub(super) fn set_lamps(&mut self, lamps: [f32; MAX_LAMPS]) {
+        self.lamps = lamps;
+        self.rush = true;
     }
 
     /// The sun itself, dimming as it goes under.
@@ -343,13 +351,17 @@ impl Now {
     }
 }
 
+/// When `Now` is made.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Hours;
+
 pub struct DayPlugin;
 
 impl Plugin for DayPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Clock>()
             // The page says the hour before there is any world to say it to.
-            .add_systems(PreUpdate, (set_clock, run_clock.run_if(resource_exists::<CurrentArea>)).chain())
+            .add_systems(PreUpdate, (set_clock, run_clock.run_if(resource_exists::<CurrentArea>)).chain().in_set(Hours))
             // Between two areas there is an hour but no area.
             .add_systems(
                 Update,
