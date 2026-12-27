@@ -26,6 +26,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import zlib
 
 # The one place the game comes from. Only somebody who starts this by hand can name another, for trying
 # it out: a link cannot, see `main`.
@@ -46,6 +47,7 @@ LAUNCHER = os.path.join(DATA, "launcher.py")
 LOG = os.path.join(DATA, "last.log")  # what the game said, this time
 LOG_BEFORE = os.path.join(DATA, "before.log")  # and the time before
 STORY = os.path.join(DATA, "launcher.log")  # what the launcher did
+SHADERS = os.path.join(DATA, "shaders")  # what the graphics card's driver has made of the game's drawing programs
 ICON = os.path.join(os.path.dirname(MENU), "icons/hicolor/scalable/apps/mindtide.svg")
 
 PROGRAM = "mindtide"
@@ -59,6 +61,10 @@ VERSION = re.compile(r"[0-9a-f]{8,64}")
 
 class Trouble(Exception):
     """Something to tell the player, in words."""
+
+
+class NoUse(Trouble):
+    """The same, and trying again a moment later changes nothing."""
 
 
 def note(words: str) -> None:
@@ -125,8 +131,24 @@ class Stay(urllib.request.HTTPRedirectHandler):
 WEB = urllib.request.build_opener(urllib.request.ProxyHandler({}), Stay)
 
 
-def fetch(path: str, wait: float = 5):
-    return WEB.open(urllib.request.Request(SERVER + path, headers={"Cache-Control": "no-cache"}), timeout=wait)
+def fetch(path: str, wait: float = 5, packed: bool = False):
+    headers = {"Cache-Control": "no-cache"} | ({"Accept-Encoding": "gzip"} if packed else {})
+    return WEB.open(urllib.request.Request(SERVER + path, headers=headers), timeout=wait)
+
+
+def blocks(answer):
+    """What was sent, piece by piece, and unpacked if it was packed: never more than a megabyte at a time,
+    for a small file can be packed so that it fills any memory."""
+    if answer.headers.get("Content-Encoding", "") != "gzip":
+        while block := answer.read(1 << 20):
+            yield block
+        return
+    unpack = zlib.decompressobj(31)
+    while not unpack.eof and (block := answer.read(1 << 18)):
+        while block and not unpack.eof:
+            yield unpack.decompress(block, 1 << 20)
+            block = unpack.unconsumed_tail
+    yield unpack.flush()
 
 
 def sum_of(path: str) -> str:
@@ -136,7 +158,7 @@ def sum_of(path: str) -> str:
 
 def signed(raw: bytes, seal: bytes) -> bool:
     if not shutil.which("ssh-keygen"):
-        raise Trouble("ssh-keygen is missing, which proves that the game comes from kora. On Arch: sudo pacman -S --needed openssh")
+        raise NoUse("ssh-keygen is missing, which proves that the game comes from kora. On Arch: sudo pacman -S --needed openssh")
     with tempfile.TemporaryDirectory() as t:
         with open(os.path.join(t, "who"), "w") as out:
             out.write(f"mindtide {KEY}\n")
@@ -145,7 +167,7 @@ def signed(raw: bytes, seal: bytes) -> bool:
         # Should it hang or not start at all, that is no signature: the version that is here is played.
         try:
             return subprocess.run(["ssh-keygen", "-Y", "verify", "-f", os.path.join(t, "who"), "-I", "mindtide", "-n", "mindtide-desktop",
-                                   "-s", os.path.join(t, "seal")], input=raw, capture_output=True, timeout=20, check=False).returncode == 0
+                                   "-s", os.path.join(t, "seal")], input=raw, capture_output=True, timeout=5, check=False).returncode == 0
         except (OSError, subprocess.SubprocessError):
             return False
 
@@ -183,12 +205,13 @@ def is_whole(folder: str, files: list) -> bool:
 
 
 def download(f: dict, to: str, told) -> None:
-    """One file, checked while it comes. A connection that breaks is tried again."""
+    """One file, checked while it comes: its size and sum are those of the file itself, however it was sent.
+    A connection that breaks is tried again. What came packed and was no good is asked for as it is."""
     for attempt in range(3):
         digest, got = hashlib.sha256(), 0
         try:
-            with fetch(f["url"], 20) as answer, open(to, "wb") as out:
-                while block := answer.read(1 << 20):
+            with fetch(f["url"], 20, packed=attempt == 0) as answer, open(to, "wb") as out:
+                for block in blocks(answer):
                     got += len(block)
                     if got > f["size"]:
                         break
@@ -198,6 +221,8 @@ def download(f: dict, to: str, told) -> None:
         except AWAY as e:
             if isinstance(e, urllib.error.HTTPError) and e.code == 404:
                 break
+        except zlib.error:
+            pass  # its sum cannot be right either
         if got == f["size"] and digest.hexdigest() == f["sha256"]:
             return
         told(-got)
@@ -226,7 +251,7 @@ def update() -> bool:
         if left.startswith("new-"):
             shutil.rmtree(os.path.join(VERSIONS, left), ignore_errors=True)
     if shutil.disk_usage(DATA).free < sum(f["size"] for f in files) + (200 << 20):
-        raise Trouble("There is not enough room on the disk for the new version.")
+        raise NoUse("There is not enough room on the disk for the new version.")
     new = tempfile.mkdtemp(prefix="new-", dir=VERSIONS)
     try:
         missing = []
@@ -299,19 +324,24 @@ def renew_launcher() -> None:
         pass
 
 
+def update_patiently() -> bool:
+    """Another version may go live just while this one is being fetched: then its list is asked for anew."""
+    for attempt in range(3):
+        try:
+            return update()
+        except Trouble as e:
+            if attempt == 2 or isinstance(e, NoUse):
+                raise
+            note(f"{e} Trying again")
+            time.sleep(2)
+    return False
+
+
 def bring_up_to_date() -> None:
     """Whatever goes wrong here, a game that is on this computer can still be played."""
     try:
-        for attempt in range(2):
-            try:
-                if update():
-                    tell("The new version is in place.")
-                break
-            except Trouble:
-                # Another version may have gone live while this one was being fetched.
-                if attempt:
-                    raise
-                time.sleep(2)
+        if update_patiently():
+            tell("The new version is in place.")
         renew_launcher()
     except (*AWAY, OSError, Trouble) as e:
         if isinstance(e, Trouble):
@@ -352,13 +382,26 @@ def fit_to_run(program: str) -> None:
         raise Trouble(f"This computer lacks what the game needs to start: {', '.join(missing)}." + (f" On Arch: sudo pacman -S --needed {known}" if known else ""))
 
 
+def shader_store() -> dict:
+    """NVIDIA's driver keeps what it has made ready in one store for all programs; once that is full, every start takes
+    12 seconds. In a store of the game's own it stays, from version to version: 5 seconds. Others ignore these names.
+    Whoever has set a place for it already has a reason."""
+    if "__GL_SHADER_DISK_CACHE_PATH" in os.environ:
+        return {}
+    try:
+        os.makedirs(SHADERS, exist_ok=True)  # the driver does not make it
+    except OSError:
+        return {}
+    return {"__GL_SHADER_DISK_CACHE_PATH": SHADERS, "__GL_SHADER_DISK_CACHE_SIZE": str(100 << 20)}
+
+
 def run(link: str) -> int:
     folder = os.path.realpath(link)
     program = os.path.join(folder, PROGRAM)
     if not os.path.isfile(program):
         raise Trouble("That version is not on this computer.")
     fit_to_run(program)
-    env = dict(os.environ, MINDTIDE_SERVER=SERVER, MINDTIDE_VERSION=os.path.basename(folder), BEVY_ASSET_ROOT=folder)
+    env = dict(os.environ, MINDTIDE_SERVER=SERVER, MINDTIDE_VERSION=os.path.basename(folder), BEVY_ASSET_ROOT=folder, **shader_store())
     began = time.monotonic()
     if os.path.exists(LOG):
         os.replace(LOG, LOG_BEFORE)
@@ -439,7 +482,7 @@ def install() -> int:
     with open(os.path.join(DATA, "lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
-            update()
+            update_patiently()
         except AWAY as e:
             raise Trouble("The launcher is installed, but kora has no desktop version of the game to fetch yet.") from e
     program = os.path.join(CURRENT, PROGRAM)

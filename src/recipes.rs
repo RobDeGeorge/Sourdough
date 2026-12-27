@@ -13,6 +13,11 @@ use serde_json::Value;
 
 use crate::world::bracken::BrackenRecipe;
 use crate::world::needles::NeedlesRecipe;
+use crate::world::grass::GrassRecipe;
+use crate::world::herbs::HerbRecipe;
+use crate::world::hawthorn::HawthornRecipe;
+use crate::world::heather::HeatherRecipe;
+use crate::world::mullein::MulleinRecipe;
 
 /// What a file held, before anybody has made sense of it.
 #[derive(Asset, TypePath, Deserialize)]
@@ -30,22 +35,48 @@ pub trait Recipe: Default + Serialize + DeserializeOwned {
 pub struct Recipes {
     pub bracken: BrackenRecipe,
     pub needles: NeedlesRecipe,
+    pub mullein: MulleinRecipe,
+    pub grass: GrassRecipe,
+    pub herbs: HerbRecipe,
+    pub hawthorn: HawthornRecipe,
+    pub heather: HeatherRecipe,
 }
 
 /// On their way. An area waits for them, but not for one that will not come.
 pub struct RecipeHandles {
     bracken: Handle<RecipeFile>,
     needles: Handle<RecipeFile>,
+    mullein: Handle<RecipeFile>,
+    grass: Handle<RecipeFile>,
+    herbs: Handle<RecipeFile>,
+    hawthorn: Handle<RecipeFile>,
+    heather: Handle<RecipeFile>,
 }
 
 impl RecipeHandles {
     pub fn ask(assets: &AssetServer) -> Self {
-        Self { bracken: ask::<BrackenRecipe>(assets), needles: ask::<NeedlesRecipe>(assets) }
+        Self {
+            bracken: ask::<BrackenRecipe>(assets),
+            needles: ask::<NeedlesRecipe>(assets),
+            mullein: ask::<MulleinRecipe>(assets),
+            grass: ask::<GrassRecipe>(assets),
+            herbs: ask::<HerbRecipe>(assets),
+            hawthorn: ask::<HawthornRecipe>(assets),
+            heather: ask::<HeatherRecipe>(assets),
+        }
     }
 
     /// `None` while one is still on its way.
     pub fn here(&self, assets: &AssetServer, files: &Assets<RecipeFile>) -> Option<Recipes> {
-        Some(Recipes { bracken: here(&self.bracken, assets, files)?, needles: here(&self.needles, assets, files)? })
+        Some(Recipes {
+            bracken: here(&self.bracken, assets, files)?,
+            needles: here(&self.needles, assets, files)?,
+            mullein: here(&self.mullein, assets, files)?,
+            grass: here(&self.grass, assets, files)?,
+            herbs: here(&self.herbs, assets, files)?,
+            hawthorn: here(&self.hawthorn, assets, files)?,
+            heather: here(&self.heather, assets, files)?,
+        })
     }
 }
 
@@ -133,7 +164,9 @@ mod tests {
 
     #[test]
     fn usual_numbers_are_within_their_own_bounds() {
-        let mut r = BrackenRecipe::default();
-        assert!(r.bounds().iter().all(|(v, least, most)| (*least..=*most).contains(&**v)));
+        fn within<T: Recipe>() -> bool {
+            T::default().bounds().iter().all(|(v, least, most)| (*least..=*most).contains(&**v))
+        }
+        assert!(within::<BrackenRecipe>() && within::<MulleinRecipe>() && within::<GrassRecipe>() && within::<HerbRecipe>() && within::<HawthornRecipe>() && within::<HeatherRecipe>());
     }
 }

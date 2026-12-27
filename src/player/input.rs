@@ -122,8 +122,11 @@ fn read_input(
     intent.throw = false;
     intent.grab = false;
     if panel.0 {
-        // A key let go while typing is never heard of: let go of them all now.
-        keys.release_all();
+        // In the browser a key let go while typing is never heard of: let go of them all now.
+        // A window hears it, and the menu wants to know what is held down.
+        if cfg!(target_arch = "wasm32") {
+            keys.release_all();
+        }
         mouse.clear();
         *caught = false;
         intent.travel = Vec3::ZERO;
@@ -232,5 +235,23 @@ mod tests {
         let by = |x: f32| Vec2::new(x, 0.0);
         assert_eq!(hand([by(120.0), by(3.0), by(4.0)].into_iter(), &mut caught), by(7.0));
         assert_eq!(hand([by(640.0), by(-5.0)].into_iter(), &mut caught), by(-5.0));
+    }
+
+    #[test]
+    fn under_a_panel_nobody_walks_but_the_menu_knows_what_is_held() {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .add_message::<MouseMotion>()
+            .init_resource::<PanelOpen>()
+            .init_resource::<PlayerIntent>()
+            .add_systems(Update, read_input);
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyW);
+        app.update();
+        assert!(app.world().resource::<PlayerIntent>().travel != Vec3::ZERO);
+        app.world_mut().resource_mut::<PanelOpen>().0 = true;
+        app.update();
+        assert_eq!(app.world().resource::<PlayerIntent>().travel, Vec3::ZERO);
+        assert!(app.world().resource::<ButtonInput<KeyCode>>().pressed(KeyCode::KeyW));
     }
 }
