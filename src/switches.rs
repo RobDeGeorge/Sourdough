@@ -1,0 +1,242 @@
+//! Features that can be turned on and off without building anything:
+//! `assets/switches.json` has a line for each. Finished work can go live
+//! switched off, and be switched on later by changing that file.
+//!
+//! What counts, the later over the earlier: the file; what `scripts/talk switch`
+//! says, also while somebody plays; the address, `?on=ship_jets&off=bracken`
+//! (`MINDTIDE_ON` and `MINDTIDE_OFF` on the desktop), for measuring.
+//!
+//! To join: a line in the file, and in the code
+//! - `.run_if(switched_on("bracken"))` on what the feature does every frame;
+//! - `Switch::new("bracken")` on the thing it all hangs from, one whose
+//!   `Visibility` nobody else sets while the feature is off. Hidden things are not drawn;
+//! - or, for what is only decided when an area is built, `switches.on("bracken")`
+//!   there, and `"reload": true` in the file. It then changes on entering an area.
+
+use bevy::platform::collections::{HashMap, HashSet};
+use bevy::prelude::*;
+use serde::Deserialize;
+
+use crate::area::JsonLoader;
+use crate::messages::ToGame;
+
+#[derive(Debug, Clone, Deserialize)]
+struct Line {
+    on: bool,
+    /// What it is, for `scripts/talk switch`.
+    #[allow(dead_code)]
+    what: String,
+    /// Only looked at when an area is built.
+    #[serde(default)]
+    reload: bool,
+}
+
+#[derive(Asset, TypePath, Debug, Clone, Deserialize)]
+struct SwitchFile(HashMap<String, Line>);
+
+#[derive(Resource, Default)]
+pub struct Switches {
+    file: Option<HashMap<String, Line>>,
+    said: HashMap<String, bool>,
+    asked: HashMap<String, bool>,
+    now: HashSet<String>,
+}
+
+impl Switches {
+    /// What the file does not know is off: better a thing missing than one nobody approved.
+    pub fn on(&self, name: &str) -> bool {
+        self.now.contains(name)
+    }
+
+    /// The file has been read.
+    pub fn ready(&self) -> bool {
+        self.file.is_some()
+    }
+
+    /// An area is about to be built: what waited for that changes now.
+    pub fn enter(&mut self) {
+        self.settle(true);
+    }
+
+    fn settle(&mut self, entering: bool) {
+        let Some(file) = &self.file else { return };
+        for (name, line) in file {
+            if line.reload && !entering {
+                continue;
+            }
+            if *self.asked.get(name).or(self.said.get(name)).unwrap_or(&line.on) {
+                self.now.insert(name.clone());
+            } else {
+                self.now.remove(name);
+            }
+        }
+    }
+
+    fn unknown(&self) -> Vec<&String> {
+        let Some(file) = &self.file else { return vec![] };
+        self.asked.keys().chain(self.said.keys()).filter(|n| !file.contains_key(*n)).collect()
+    }
+}
+
+/// For `run_if`.
+pub fn switched_on(name: &'static str) -> impl Fn(Res<Switches>) -> bool + Clone {
+    move |switches| switches.on(name)
+}
+
+/// Hidden, with all that hangs from it, while its feature is off.
+#[derive(Component)]
+pub struct Switch {
+    name: &'static str,
+    hidden: bool,
+}
+
+impl Switch {
+    pub fn new(name: &'static str) -> Self {
+        Self { name, hidden: false }
+    }
+}
+
+#[derive(Resource)]
+struct Waiting(Handle<SwitchFile>);
+
+pub struct SwitchPlugin;
+
+impl Plugin for SwitchPlugin {
+    fn build(&self, app: &mut App) {
+        let mut asked = HashMap::default();
+        for (list, on) in [(asked_for("on"), true), (asked_for("off"), false)] {
+            asked.extend(names(&list).map(|n| (n, on)));
+        }
+        app.init_asset::<SwitchFile>()
+            .register_asset_loader(JsonLoader::<SwitchFile>::default())
+            .insert_resource(Switches { asked, ..default() })
+            .add_systems(Startup, |mut commands: Commands, assets: Res<AssetServer>| commands.insert_resource(Waiting(assets.load("switches.json"))))
+            .add_systems(PreUpdate, (read.run_if(resource_exists::<Waiting>), listen, hide).chain());
+    }
+}
+
+/// `?on=` or `?off=` in the address, `MINDTIDE_ON` or `MINDTIDE_OFF` on the desktop.
+fn asked_for(which: &str) -> String {
+    #[cfg(target_arch = "wasm32")]
+    let list = web_sys::window()
+        .and_then(|w| w.location().search().ok())
+        .and_then(|q| web_sys::UrlSearchParams::new_with_str(&q).ok())
+        .and_then(|q| q.get(which));
+    #[cfg(not(target_arch = "wasm32"))]
+    let list = std::env::var(format!("MINDTIDE_{}", which.to_uppercase())).ok();
+    list.unwrap_or_default()
+}
+
+fn names(list: &str) -> impl Iterator<Item = String> + '_ {
+    list.split(',').map(str::trim).filter(|n| !n.is_empty()).map(String::from)
+}
+
+fn read(mut commands: Commands, waiting: Res<Waiting>, files: Res<Assets<SwitchFile>>, assets: Res<AssetServer>, mut switches: ResMut<Switches>) {
+    if let Some(file) = files.get(&waiting.0) {
+        switches.file = Some(file.0.clone());
+    } else if assets.load_state(&waiting.0).is_failed() {
+        error!("assets/switches.json could not be read: everything that has a switch is off");
+        switches.file = Some(default());
+    } else {
+        return;
+    }
+    commands.remove_resource::<Waiting>();
+    switches.settle(true);
+    for name in switches.unknown() {
+        warn!("there is no switch called {name:?}");
+    }
+}
+
+fn listen(mut messages: MessageReader<ToGame>, mut switches: ResMut<Switches>) {
+    for message in messages.read() {
+        let ToGame::Tune { switches: said, .. } = message else { continue };
+        if switches.said != *said {
+            switches.said = said.clone();
+            switches.settle(false);
+        }
+    }
+}
+
+fn hide(switches: Res<Switches>, mut things: Query<(&mut Switch, &mut Visibility)>) {
+    for (mut switch, mut seen) in &mut things {
+        let hidden = !switches.on(switch.name);
+        // Left alone while on: its own feature may have reasons to hide it.
+        if hidden != switch.hidden {
+            switch.hidden = hidden;
+            *seen = if hidden { Visibility::Hidden } else { Visibility::Inherited };
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn some() -> Switches {
+        let file: SwitchFile = serde_json::from_str(r#"{"a":{"on":true,"what":""},"b":{"on":false,"what":""},"c":{"on":false,"what":"","reload":true}}"#).unwrap();
+        let mut s = Switches { file: Some(file.0), ..default() };
+        s.settle(true);
+        s
+    }
+
+    #[test]
+    fn the_address_counts_most_and_the_file_least() {
+        let mut s = some();
+        assert_eq!((s.on("a"), s.on("b"), s.on("nobody")), (true, false, false));
+        s.said = [("a".into(), false), ("b".into(), true)].into_iter().collect();
+        s.settle(false);
+        assert_eq!((s.on("a"), s.on("b")), (false, true));
+        s.asked = names(" a,, ").map(|n| (n, true)).collect();
+        s.settle(false);
+        assert_eq!((s.on("a"), s.on("b")), (true, true));
+        s.said.clear();
+        s.settle(false);
+        assert!(!s.on("b"));
+    }
+
+    #[test]
+    fn what_is_built_with_the_area_waits_for_the_next() {
+        let mut s = some();
+        s.said.insert("c".into(), true);
+        s.settle(false);
+        assert!(!s.on("c"));
+        s.enter();
+        assert!(s.on("c"));
+    }
+
+    #[test]
+    fn a_thing_is_hidden_and_comes_back() {
+        let mut app = App::new();
+        app.insert_resource(some()).add_systems(Update, hide);
+        let thing = app.world_mut().spawn((Switch::new("a"), Visibility::Inherited)).id();
+        for (on, seen) in [(true, Visibility::Inherited), (false, Visibility::Hidden), (true, Visibility::Inherited)] {
+            let mut s = app.world_mut().resource_mut::<Switches>();
+            s.said.insert("a".into(), on);
+            s.settle(false);
+            app.update();
+            assert_eq!(*app.world().get::<Visibility>(thing).unwrap(), seen);
+        }
+    }
+
+    /// A name written differently here and there would be off for ever, and nobody would know why.
+    #[test]
+    fn the_file_and_the_code_know_the_same_names() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let file: SwitchFile = serde_json::from_str(&std::fs::read_to_string(root.join("assets/switches.json")).unwrap()).unwrap();
+        let (mut folders, mut used) = (vec![root.join("src")], HashSet::<String>::default());
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path.file_name().unwrap() != "switches.rs" {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    for call in ["switched_on(\"", "Switch::new(\"", "switches.on(\""] {
+                        used.extend(text.split(call).skip(1).filter_map(|rest| rest.split('"').next()).map(String::from));
+                    }
+                }
+            }
+        }
+        assert_eq!(used, file.0.into_keys().collect::<HashSet<_>>());
+    }
+}
