@@ -10,6 +10,7 @@ use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use serde::Deserialize;
 
+use super::timber::Timber;
 use super::bracken::{self, Piece};
 use super::collision;
 use super::grove::HANDED;
@@ -254,8 +255,12 @@ fn set_down(
             let Some(paint) = part.material.as_ref().and_then(|m| paints[file].get(&m.id())) else { continue };
             let named = gltf.named_materials.iter().find(|(_, m)| Some(*m) == part.material.as_ref()).map(|(name, _)| &**name);
             let piece = commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), Transform::default(), ChildOf(object))).id();
-            if let Some(shell) = meshes.get(&part.mesh).and_then(|mesh| shell(&node.name, named, mesh)) {
+            if let Some((mesh, shell)) = meshes.get(&part.mesh).and_then(|mesh| Some((mesh, shell(&node.name, named, mesh)?))) {
                 commands.entity(piece).insert((RigidBody::Static, shell));
+                if named == Some("Bark") {
+                    // The ship finds its thick branches too.
+                    commands.entity(piece).insert(Timber::of(mesh));
+                }
             }
             count += 1;
         }

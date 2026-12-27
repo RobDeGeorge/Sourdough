@@ -6,6 +6,7 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
+use super::timber::Timber;
 use super::boat;
 use super::loose::{self, Aabb3};
 use super::collision;
@@ -86,8 +87,13 @@ fn make_solid(
     }
     for (object, (part, _)) in trunks {
         let shape = names.get(object).ok().and_then(|n| area.layout.solids.get(n.as_str())).copied();
-        if let Some(collider) = parts.get(part).ok().and_then(|m| meshes.get(&m.0)).and_then(|m| collision::collider(shape, m)) {
+        let Some(mesh) = parts.get(part).ok().and_then(|m| meshes.get(&m.0)) else { continue };
+        if let Some(collider) = collision::collider(shape, mesh) {
             commands.entity(part).insert((RigidBody::Static, collider));
+            // People are in this list too; what is taller is a tree.
+            if Aabb3::of(mesh).max.y - Aabb3::of(mesh).min.y > 2.5 {
+                commands.entity(part).insert(Timber::of(mesh));
+            }
             solid += 1;
         }
     }
