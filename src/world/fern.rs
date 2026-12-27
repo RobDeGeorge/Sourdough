@@ -19,8 +19,8 @@ pub(super) const KINDS: usize = 4;
 pub(super) const SEEN: [f32; 3] = [5.0, 15.0, 65.0];
 
 /// Side branches on one side of a frond, and leaflets on one side of a branch.
-const BRANCHES: [usize; 3] = [20, 15, 6];
-const LEAFLETS: usize = 6;
+const BRANCHES: [usize; 3] = [22, 17, 7];
+const LEAFLETS: usize = 8;
 
 const DARK: Vec3 = Vec3::new(0.040, 0.082, 0.016);
 const LIGHT: Vec3 = Vec3::new(0.098, 0.152, 0.030);
@@ -142,20 +142,22 @@ impl Fern {
         let off = (ahead - way * ahead.dot(way)).normalize_or(ahead);
         let hang = |u: f32| from + way * reach * u - Vec3::Y * reach * 0.16 * u * u;
         // Side by side they nearly close the frond; the light comes through between them.
-        let half = room * [0.47, 0.44, 0.40][self.simple];
+        let half = (room * [0.40, 0.38, 0.38][self.simple]).min(reach * 0.24);
+        // The green along its middle, whole; close by, the teeth of the leaflets stand out from it.
+        let core = if self.simple == 0 { 0.62 } else { 1.0 };
+        for side in [-1.0, 1.0] {
+            self.leaf([hang(0.0), hang(0.30) + off * side * half * core - up * half * 0.2, hang(1.0)], (up + off * side * 0.35).normalize(), tint * (1.0 + 0.05 * side), t);
+        }
         if self.simple > 0 {
-            let broad = hang(0.30);
-            for side in [-1.0, 1.0] {
-                self.leaf([hang(0.0), broad + off * side * half - up * half * 0.2, hang(1.0)], (up + off * side * 0.35).normalize(), tint * (1.0 + 0.05 * side), t);
-            }
             return;
         }
         for i in 0..LEAFLETS {
             let (u, each) = (i as f32 / LEAFLETS as f32, 1.0 / LEAFLETS as f32);
-            let wide = half * 1.18 * (1.0 - u * u).powf(0.8) * if i == 0 { 0.85 } else { 1.0 };
+            // A finger drawn out to a point: broadest near the rib of the frond.
+            let wide = half * 1.15 * (1.0 - u).powf(0.62) * if i == 0 { 0.85 } else { 1.0 };
             for side in [-1.0, 1.0] {
-                let tip = hang(u + each * 0.85) + off * side * wide - up * wide * 0.18;
-                self.leaf([hang(u + 0.012), hang(u + each * 0.92), tip], (up + off * side * 0.32).normalize(), tint * (1.0 + 0.06 * side), t);
+                let tip = hang(u + each * 1.05) + off * side * wide - up * wide * 0.18;
+                self.leaf([hang(u), hang(u + each), tip], (up + off * side * 0.32).normalize(), tint * (1.0 + 0.06 * side), t);
             }
         }
     }
@@ -204,7 +206,7 @@ mod tests {
         for kind in 0..KINDS {
             let [a, b, c] = [0, 1, 2].map(|simple| Fern::grown(kind, simple));
             let many = |f: &Fern| f.faces.len() / 3;
-            assert!(many(&a) < 8000 && many(&b) < 1100 && many(&c) < 480, "{} {} {}", many(&a), many(&b), many(&c));
+            assert!(many(&a) < 12000 && many(&b) < 1200 && many(&c) < 480, "{} {} {}", many(&a), many(&b), many(&c));
             let wide = |f: &Fern| f.at.iter().map(|p| Vec2::new(p[0], p[2]).length()).fold(0.0, f32::max);
             assert!((wide(&a) - wide(&c)).abs() < 0.1, "{} {}", wide(&a), wide(&c));
         }
