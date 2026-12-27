@@ -1,10 +1,15 @@
 //! People, standing about being alive. Somebody called "X" in Blender is three
 //! objects: "X_Keeper" (or any "X_..." body), "X_Head", turning about the neck,
 //! and "X_Lids", which show for a blink. See blender/people.py.
+//! "X_Keeper_Far" and "X_Head_Far", if they are there, are plainer copies: drawn
+//! instead of the others from some way off, and near by still what throws the shadow.
 
+use bevy::camera::visibility::RenderLayers;
+use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
+use super::lights::SHADOW_ONLY;
 use super::pseudo_rand;
 use crate::player::PlayerCamera;
 use crate::state::AppState;
@@ -15,6 +20,17 @@ const FORGET: f32 = 8.5;
 /// As far as a neck goes, in radians.
 const TURN: f32 = 1.05;
 const NOD: f32 = 0.35;
+
+/// From here on somebody is drawn plainer; and how much nearer before it changes back.
+const PLAINER: f32 = 9.0;
+const SLACK: f32 = 1.0;
+
+/// A piece of somebody that is drawn only near by, or only from further off.
+#[derive(Component)]
+struct Drawn {
+    of: Entity,
+    far: bool,
+}
 
 #[derive(Component)]
 struct Person {
@@ -27,6 +43,7 @@ struct Person {
     body: f32,
     look: Vec2,
     watching: bool,
+    plain: bool,
     next_blink: f32,
     seed: u32,
 }
@@ -35,7 +52,7 @@ pub struct PeoplePlugin;
 
 impl Plugin for PeoplePlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(meet).add_systems(Update, live.run_if(in_state(AppState::Playing)));
+        app.add_observer(meet).add_systems(Update, (live, plainer).chain().run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -44,6 +61,7 @@ fn meet(
     mut commands: Commands,
     children: Query<&Children>,
     named: Query<(&Name, &Transform)>,
+    drawn: Query<(), With<Mesh3d>>,
 ) {
     let all: Vec<_> = children
         .iter_descendants(ready.entity)
@@ -58,6 +76,18 @@ fn meet(
             continue;
         };
         commands.entity(*lids).insert(Visibility::Hidden);
+        let far = |what: &str| all.iter().find(|(_, n, _)| *n == format!("{who}_{what}_Far")).map(|(e, ..)| *e);
+        if let (Some(far_body), Some(far_head)) = (far("Keeper"), far("Head")) {
+            for (whole, plain) in [(*body, far_body), (*head, far_head)] {
+                for piece in children.iter_descendants(whole).filter(|e| drawn.contains(*e)) {
+                    commands.entity(piece).insert((Drawn { of: *body, far: false }, NotShadowCaster));
+                }
+                for piece in children.iter_descendants(plain).filter(|e| drawn.contains(*e)) {
+                    commands.entity(piece).insert((Drawn { of: *body, far: true }, SHADOW_ONLY));
+                }
+                commands.entity(plain).insert((Transform::IDENTITY, ChildOf(whole)));
+            }
+        }
         commands.entity(*body).insert(Person {
             head: *head,
             lids: *lids,
@@ -66,9 +96,34 @@ fn meet(
             body: 0.0,
             look: Vec2::ZERO,
             watching: false,
+            plain: false,
             next_blink: 2.0,
             seed: 1,
         });
+    }
+}
+
+/// The full shape near by, the plain one from further off.
+fn plainer(
+    eye: Single<&GlobalTransform, With<PlayerCamera>>,
+    mut people: Query<(Entity, &GlobalTransform, &mut Person)>,
+    mut pieces: Query<(&Drawn, &mut Visibility, Option<&mut RenderLayers>)>,
+) {
+    for (body, at, mut one) in &mut people {
+        let plain = eye.translation().distance(at.translation()) > if one.plain { PLAINER - SLACK } else { PLAINER };
+        if plain == one.plain {
+            continue;
+        }
+        one.plain = plain;
+        for (piece, mut shown, layers) in pieces.iter_mut().filter(|(p, ..)| p.of == body) {
+            if !piece.far {
+                *shown = if plain { Visibility::Hidden } else { Visibility::Inherited };
+            } else if let Some(mut layers) = layers {
+                // Others add layers of their own, for lamps: leave those.
+                let now = std::mem::take(&mut *layers);
+                *layers = if plain { now.with(0) } else { now.without(0) };
+            }
+        }
     }
 }
 

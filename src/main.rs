@@ -17,7 +17,6 @@ mod switches;
 mod ui;
 mod world;
 
-use avian3d::prelude::PhysicsPlugins;
 use bevy::asset::AssetMetaCheck;
 use bevy::prelude::*;
 
@@ -48,7 +47,7 @@ fn main() -> AppExit {
 
     app.insert_resource(ClearColor(Color::srgb(0.06, 0.06, 0.12)))
         .add_plugins(plugins)
-        .add_plugins(PhysicsPlugins::default())
+        .add_plugins(world::physics())
         .add_plugins((
             state::StatePlugin,
             messages::MessagesPlugin,

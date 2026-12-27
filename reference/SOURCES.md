@@ -79,9 +79,33 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `flying-boat/04.jpg` | [Grumman Goose Taxiing Past Longhouse at Klemtu, BC (29721726](https://commons.wikimedia.org/wiki/File:Grumman_Goose_Taxiing_Past_Longhouse_at_Klemtu,_BC_(2972172657).jpg) | A.Davey | CC BY 2.0 |
 | `flying-boat/05.jpg` | [Grumman Goose at the Dock (3682601565).jpg](https://commons.wikimedia.org/wiki/File:Grumman_Goose_at_the_Dock_(3682601565).jpg) | A.Davey | CC BY 2.0 |
 | `flying-boat/06.jpg` | [Ready to board the Grumman Goose (342813959).jpg](https://commons.wikimedia.org/wiki/File:Ready_to_board_the_Grumman_Goose_(342813959).jpg) | born1945 | CC BY 2.0 |
+| `bottle/01.jpg` | [2007-11-14BlaueGlasflasche01.jpg](https://commons.wikimedia.org/wiki/File:2007-11-14BlaueGlasflasche01.jpg) | Wildfeuer | CC BY-SA 3.0 |
+| `bottle/02.jpg` | [2007-11-14BlaueGlasflasche05Bottom.jpg](https://commons.wikimedia.org/wiki/File:2007-11-14BlaueGlasflasche05Bottom.jpg) | Wildfeuer | CC BY-SA 3.0 |
+| `bottle/03.jpg` | [Blue bottles.jpg](https://commons.wikimedia.org/wiki/File:Blue_bottles.jpg) | holly from asheville, NC | CC BY 2.0 |
+| `bottle/04.jpg` | [Blue glass sputum bottle, England, 1871-1920 Wellcome L00587](https://commons.wikimedia.org/wiki/File:Blue_glass_sputum_bottle,_England,_1871-1920_Wellcome_L0058775.jpg) | unknown | CC BY 4.0 |
+| `bottle/05.jpg` | [Bluebottel.jpg](https://commons.wikimedia.org/wiki/File:Bluebottel.jpg) | Taro Taylor | CC BY 2.0 |
+| `coat/01.jpg` | [2015-06-28 Oksana.jpg](https://commons.wikimedia.org/wiki/File:2015-06-28_Oksana.jpg) | Oleksii Leonov | CC BY 2.0 |
+| `coat/02.jpg` | [Bushwalking in the rain at Kosciuszko National Park.jpg](https://commons.wikimedia.org/wiki/File:Bushwalking_in_the_rain_at_Kosciuszko_National_Park.jpg) | Michael Jordan | CC BY-SA 2.0 |
+| `coat/03.jpg` | [Duffell coat (2210293264).jpg](https://commons.wikimedia.org/wiki/File:Duffell_coat_(2210293264).jpg) | cherryred ♥'s beardy | CC BY 2.0 |
+| `coat/04.jpg` | [Duffle coat.jpg](https://commons.wikimedia.org/wiki/File:Duffle_coat.jpg) | The original uploader was Daniel Case at English Wikipedia . | CC BY 2.0 |
+| `person/01.jpg` | [Aging faces manitou2121.jpg](https://commons.wikimedia.org/wiki/File:Aging_faces_manitou2121.jpg) | manitou2121 | CC BY 2.0 |
+| `person/02.jpg` | [Example of beanie.jpg](https://commons.wikimedia.org/wiki/File:Example_of_beanie.jpg) | Jencogan | CC BY-SA 4.0 |
+| `person/03.jpg` | [Hand (17401291231).jpg](https://commons.wikimedia.org/wiki/File:Hand_(17401291231).jpg) | cloud.shepherd | CC BY 2.0 |
+| `person/04.jpg` | [Hand fidgeting.jpg](https://commons.wikimedia.org/wiki/File:Hand_fidgeting.jpg) | Tanner Jace Binion | CC BY-SA 4.0 |
+| `person/05.jpg` | [Kae Miller - Landscape (cropped).jpg](https://commons.wikimedia.org/wiki/File:Kae_Miller_-_Landscape_(cropped).jpg) | Max Rashbrooke, copyright owner | CC BY-SA 4.0 |
+| `person/06.jpg` | [Portrait (6162627101).jpg](https://commons.wikimedia.org/wiki/File:Portrait_(6162627101).jpg) | Igor Gorshkov | CC BY 2.0 |
+| `person/07.jpg` | [Sara Facio 2012 (cropped).jpg](https://commons.wikimedia.org/wiki/File:Sara_Facio_2012_(cropped).jpg) | Juan Dalessandro | CC BY-SA 3.0 |
+| `person/08.jpg` | [U.S. Navy lieutenant in reefer and watch cap, 2015.jpg](https://commons.wikimedia.org/wiki/File:U.S._Navy_lieutenant_in_reefer_and_watch_cap,_2015.jpg) | United States Navy | Public domain |
+| `person/09.jpg` | [Winter Woman Portrait.jpg](https://commons.wikimedia.org/wiki/File:Winter_Woman_Portrait.jpg) | Petr Kratochvil | CC0 |
+| `person/10.jpg` | [Woman wearing a knit cap-2014.jpg](https://commons.wikimedia.org/wiki/File:Woman_wearing_a_knit_cap-2014.jpg) | Toglenn | CC BY-SA 3.0 |
 | `cockpit/01.jpg` | [Grumman Albatross N44RD Cockpit.jpg](https://commons.wikimedia.org/wiki/File:Grumman_Albatross_N44RD_Cockpit.jpg) | Gotanero | CC BY-SA 4.0 |
 | `cockpit/02.jpg` | [Cockpit 9517.jpg](https://commons.wikimedia.org/wiki/File:Cockpit_9517.jpg) | Chris Light | CC BY-SA 4.0 |
 | `cockpit/03.jpg` | [Catalina pilot and cockpit. (41789343360).jpg](https://commons.wikimedia.org/wiki/File:Catalina_pilot_and_cockpit._(41789343360).jpg) | Phil Guest from Bournemouth, UK | CC BY-SA 2.0 |
+| `bottle/01.jpg` | [2007-11-14BlaueGlasflasche01.jpg](https://commons.wikimedia.org/wiki/File:2007-11-14BlaueGlasflasche01.jpg) | Wildfeuer | CC BY-SA 3.0 |
+| `bottle/02.jpg` | [2007-11-14BlaueGlasflasche05Bottom.jpg](https://commons.wikimedia.org/wiki/File:2007-11-14BlaueGlasflasche05Bottom.jpg) | Wildfeuer | CC BY-SA 3.0 |
+| `bottle/03.jpg` | [Blue bottles.jpg](https://commons.wikimedia.org/wiki/File:Blue_bottles.jpg) | holly from asheville, NC | CC BY 2.0 |
+| `bottle/04.jpg` | [Blue glass sputum bottle, England, 1871-1920 Wellcome L00587](https://commons.wikimedia.org/wiki/File:Blue_glass_sputum_bottle,_England,_1871-1920_Wellcome_L0058775.jpg) | unknown | CC BY 4.0 |
+| `bottle/05.jpg` | [Bluebottel.jpg](https://commons.wikimedia.org/wiki/File:Bluebottel.jpg) | Taro Taylor | CC BY 2.0 |
 | `bracken/01.jpg` | [Pteridium aquilinum kz02.jpg](https://commons.wikimedia.org/wiki/File:Pteridium_aquilinum_kz02.jpg) | Krzysztof Ziarnek, Kenraiz | CC BY-SA 4.0 |
 | `bracken/02.jpg` | [Pteridium aquilinum cf. subsp. latiusculum, Abernethy Forest](https://commons.wikimedia.org/wiki/File:Pteridium_aquilinum_cf._subsp._latiusculum,_Abernethy_Forest_(52378821645).jpg) | Sam Thomas | CC BY 2.0 |
 | `bracken/03.jpg` | [Starr 030419-0133 Pteridium aquilinum var. decompositum.jpg](https://commons.wikimedia.org/wiki/File:Starr_030419-0133_Pteridium_aquilinum_var._decompositum.jpg) | Forest &amp; Kim Starr | CC BY 3.0 |

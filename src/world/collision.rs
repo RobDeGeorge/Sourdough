@@ -3,10 +3,59 @@
 //! Set per object in Blender with the `solid` property. Anything untagged is
 //! solid exactly as it looks.
 
+use avian3d::collision::collider::collider_transform::ColliderTransformPlugin;
+use avian3d::physics_transform::PhysicsTransformSystems;
 use avian3d::prelude::*;
+use bevy::app::PluginGroupBuilder;
+use bevy::ecs::schedule::ScheduleLabel;
 use bevy::prelude::*;
 
 use crate::area::SolidDef;
+
+/// Where each solid sits in the body it belongs to is worked out here. The physics would
+/// do it in every step, and for that walk through every rock and wall of the area.
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+struct FitSolids;
+
+/// The physics, with that done only when a solid is new or has moved in its body.
+pub fn physics() -> PluginGroupBuilder {
+    PhysicsPlugins::default().build().set(ColliderTransformPlugin::new(FitSolids)).add(FitPlugin)
+}
+
+struct FitPlugin;
+
+impl Plugin for FitPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_schedule(FitSolids).add_systems(
+            FixedPostUpdate,
+            (refit, (|world: &mut World| world.run_schedule(FitSolids)).run_if(shifted)).chain().in_set(PhysicsTransformSystems::Propagate),
+        );
+    }
+}
+
+/// A solid that is not a body itself, but part of one.
+type Part = (With<ColliderTransform>, Without<RigidBody>);
+
+/// Whenever a body changes kind (a stick laid in the boat), avian puts its solids in their place
+/// anew and forgets how big the body is. It only mends what has moved, so say that they have.
+fn refit(mut parts: Query<&mut Transform, (Changed<ColliderOf>, Without<RigidBody>)>) {
+    for mut at in &mut parts {
+        at.set_changed();
+    }
+}
+
+type Fresh = (With<Collider>, Or<(Added<Collider>, Changed<ChildOf>, Changed<RigidBody>)>);
+
+fn shifted(
+    fresh: Query<(), Fresh>,
+    parts: Query<(), Part>,
+    moved_parts: Query<(), (Part, Changed<Transform>)>,
+    // A leg of the ship moves, and the solid hangs under it.
+    moved: Query<Entity, (With<Children>, With<ChildOf>, Without<RigidBody>, Changed<Transform>)>,
+    children: Query<&Children>,
+) -> bool {
+    !fresh.is_empty() || !moved_parts.is_empty() || moved.iter().any(|thing| children.iter_descendants(thing).any(|c| parts.contains(c)))
+}
 
 /// The mesh as it looks, up to `top` above where it stands. Higher than that
 /// nobody walks into it.
@@ -32,5 +81,76 @@ pub fn collider(solid: Option<SolidDef>, mesh: &Mesh) -> Option<Collider> {
             Vec3::Y * radius,
             Vec3::Y * (height - radius).max(radius),
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[derive(Resource, Default)]
+    struct Fits(usize);
+
+    #[test]
+    fn a_solid_follows_the_leg_it_hangs_on_and_rocks_cost_nothing() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default(), bevy::mesh::MeshPlugin, physics()))
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 60.0)))
+            .init_resource::<Fits>()
+            .add_systems(FitSolids, |mut n: ResMut<Fits>| n.0 += 1);
+        app.finish();
+        let area = app.world_mut().spawn(Transform::default()).id();
+        app.world_mut().spawn((Transform::from_xyz(9.0, 0.0, 0.0), RigidBody::Static, Collider::sphere(1.0), ChildOf(area)));
+        let ship = app.world_mut().spawn((Transform::from_xyz(0.0, 5.0, 0.0), RigidBody::Kinematic, ChildOf(area))).id();
+        let leg = app.world_mut().spawn((Transform::from_xyz(1.0, 0.0, 0.0), ChildOf(ship))).id();
+        let foot = app.world_mut().spawn((Transform::from_xyz(0.0, -1.0, 0.0), Collider::sphere(0.2), ChildOf(leg))).id();
+        for _ in 0..10 {
+            app.update();
+        }
+        let sits = |app: &App| app.world().get::<ColliderTransform>(foot).unwrap().translation;
+        assert!(sits(&app).distance(Vec3::new(1.0, -1.0, 0.0)) < 1e-4, "{}", sits(&app));
+        let so_far = app.world().resource::<Fits>().0;
+        // The ship flies on: nothing has moved in her.
+        for i in 0..10 {
+            app.world_mut().get_mut::<Transform>(ship).unwrap().translation.x = i as f32 * 0.1;
+            app.update();
+        }
+        assert_eq!(app.world().resource::<Fits>().0, so_far);
+        app.world_mut().get_mut::<Transform>(leg).unwrap().translation.y = 0.5;
+        for _ in 0..3 {
+            app.update();
+        }
+        assert!(sits(&app).distance(Vec3::new(1.0, -0.5, 0.0)) < 1e-4, "{}", sits(&app));
+        assert!(app.world().get::<Position>(foot).unwrap().0.y > 4.4);
+    }
+
+    /// A stick laid in the boat turns from a body that falls into one that is carried.
+    #[test]
+    fn a_stick_keeps_its_size_when_its_body_changes_kind() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default(), bevy::mesh::MeshPlugin, physics()))
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 60.0)))
+            .init_resource::<Fits>()
+            .add_systems(FitSolids, |mut n: ResMut<Fits>| n.0 += 1);
+        app.finish();
+        let area = app.world_mut().spawn(Transform::default()).id();
+        let stick = app.world_mut().spawn((Transform::from_scale(Vec3::splat(1.4)), RigidBody::Dynamic, ChildOf(area))).id();
+        let solid = app.world_mut().spawn((Transform::from_xyz(0.0, 0.5, 0.0), Collider::sphere(0.2), ChildOf(stick))).id();
+        for kind in [RigidBody::Dynamic, RigidBody::Kinematic, RigidBody::Dynamic] {
+            app.world_mut().entity_mut(stick).insert(kind);
+            for i in 0..10 {
+                app.world_mut().get_mut::<Transform>(stick).unwrap().translation.x = i as f32 * 0.1;
+                app.update();
+            }
+            let sits = app.world().get::<ColliderTransform>(solid).unwrap();
+            assert!(sits.scale.distance(Vec3::splat(1.4)) < 1e-4 && (sits.translation.y - 0.7).abs() < 1e-4, "{kind:?}: {sits:?}");
+        }
+        // Once that is seen to, it is quiet again.
+        let so_far = app.world().resource::<Fits>().0;
+        for _ in 0..20 {
+            app.update();
+        }
+        assert_eq!(app.world().resource::<Fits>().0, so_far);
     }
 }
