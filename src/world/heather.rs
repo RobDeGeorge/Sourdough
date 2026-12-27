@@ -367,6 +367,35 @@ fn grounds(mesh: &Mesh, faces: usize, spots: &[Vec2]) -> Vec<Option<Ground>> {
     found
 }
 
+/// How far the drifts go that are set down on land in tiles, one shape each: `heath.rs`.
+pub(super) const REACHES: [f32; 6] = [2.4, 1.4, 2.0, 1.6, 2.5, 1.2];
+
+/// A drift on level ground round its own middle, to be set down wherever one is wanted.
+pub(super) struct Pattern {
+    /// Close by, some way off and far.
+    pub(super) meshes: [Mesh; 3],
+    /// Where its bushes are and half their width, for the grass to make way.
+    pub(super) bushes: Vec<(Vec2, f32)>,
+}
+
+/// The shape number `kind` of `REACHES`.
+pub(super) fn pattern(kind: usize, recipe: &HeatherRecipe) -> Pattern {
+    // Seeds that no drift of the cove has.
+    let bushes: Vec<(Vec2, Bush)> = drift(kind as u32 + 101, Vec2::ZERO, REACHES[kind], recipe)
+        .into_iter()
+        .enumerate()
+        .map(|(i, (at, size))| (at, Bush::new((kind * 100 + i) as u32 + 5000, size, recipe)))
+        .collect();
+    let meshes = [0, 1, 2].map(|simple| {
+        let mut shape = Shape::default();
+        for (at, bush) in &bushes {
+            bush.draw(simple, recipe, Vec3::new(at.x, 0.0, at.y), Vec2::ZERO, &mut shape);
+        }
+        shape.mesh(false, recipe.wind)
+    });
+    Pattern { meshes, bushes: bushes.iter().map(|(at, bush)| (*at, bush.wide)).collect() }
+}
+
 type Standing = (Vec3, Vec2, Bush);
 
 /// The bushes of each drift that found turf to stand on. None if there is no heather here today.
@@ -527,6 +556,19 @@ mod tests {
         }
         // A small one costs less.
         assert!(drawn(3, 0.5, 0, &recipe).1.indices.len() * 2 < drawn(3, 1.0, 0, &recipe).1.indices.len());
+    }
+
+    #[test]
+    fn a_pattern_stays_within_its_reach() {
+        let recipe = crate::recipes::from_file::<HeatherRecipe>();
+        for (kind, reach) in REACHES.iter().enumerate() {
+            let p = pattern(kind, &recipe);
+            assert!((4..70).contains(&p.bushes.len()), "pattern {kind} has {} bushes", p.bushes.len());
+            assert!(p.bushes.iter().all(|(at, _)| at.length() <= *reach));
+            let many = p.meshes.each_ref().map(|m| m.indices().unwrap().len() / 3);
+            println!("pattern {kind}: {} bushes, {many:?} triangles", p.bushes.len());
+            assert!(many[0] > many[1] && many[1] > many[2] && many[0] < 60_000);
+        }
     }
 
     #[test]

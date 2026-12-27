@@ -470,6 +470,34 @@ impl Tree {
     }
 }
 
+/// How many different trees there are for land in tiles: `heath.rs`.
+pub(super) const KINDS: usize = 6;
+
+/// A tree to be set down wherever one is wanted.
+pub(super) struct Model {
+    /// The wood of the nearest shape, which has a bark of its own.
+    pub(super) wood: Mesh,
+    /// Close by, some way off and far; the last two with their wood.
+    pub(super) leaves: [Mesh; 3],
+    pub(super) solid: Option<Collider>,
+}
+
+pub(super) fn model(kind: usize, recipe: &HawthornRecipe) -> Model {
+    // The cove has the numbers from 3 on.
+    let tree = Tree::grown(kind as u32 + 201, recipe);
+    let mut wood = Shape::default();
+    tree.wood(0, recipe, &mut wood);
+    let leaves = [0, 1, 2].map(|simple| {
+        let mut shape = Shape::default();
+        tree.leaves(simple, recipe, &mut shape);
+        if simple > 0 {
+            tree.wood(simple, recipe, &mut shape);
+        }
+        shape.mesh(false, recipe.wind)
+    });
+    Model { wood: wood.mesh(true, recipe.wind), leaves, solid: tree.solid() }
+}
+
 #[derive(Default)]
 pub(super) struct Shape {
     pub(super) positions: Vec<[f32; 3]>,
@@ -629,6 +657,17 @@ mod tests {
             });
             println!("seed {seed}: {:.1} m, {count:?} triangles", tree.tall);
             assert!(count[0] < 17_000 && count[1] < 6_000 && count[2] < 1_500, "seed {seed}: {count:?}");
+        }
+    }
+
+    #[test]
+    fn every_tree_for_the_tiles_is_whole() {
+        let recipe = crate::recipes::from_file::<HawthornRecipe>();
+        for kind in 0..KINDS {
+            let m = model(kind, &recipe);
+            assert!(m.solid.is_some());
+            let many = [&m.wood, &m.leaves[0], &m.leaves[1], &m.leaves[2]].map(|m| m.indices().unwrap().len() / 3);
+            assert!(many[0] + many[1] < 17_000 && many[2] < 6_000 && many[3] < 1_500, "tree {kind}: {many:?}");
         }
     }
 
