@@ -20,6 +20,7 @@ WITHOUT = set(filter(None, os.environ.get("LEAVE_OUT", "").split(",")))
 assert WITHOUT <= {"hill", "stream", "lagoon", "dunes", "cape"}, WITHOUT
 SIZE = 1024
 STEP = 0.5
+BY_PLACE = True  # `shape` looks at no neighbours, so `bake_tiles.py` may cut the land up as it likes
 SEED = 21
 WATER = 0.0
 START = (-1.0, -1.0)

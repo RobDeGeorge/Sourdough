@@ -34,12 +34,47 @@ PATCH = 64  # steps to a side of whatever the game draws as one piece
 LOW, HIGH = -40.0, 215.0  # what 16 bits of height span: 4 mm steps
 
 
+BLOCK = 32  # metres
+known = {}
+
+
+def block(recipe, i, j):
+    """A square of the bare land, worked out once: regions and tiles overlap about six
+    times over. The deep sea bed is known every 4 m and straight between."""
+    if (i, j) not in known:
+        def shaped(at):
+            land = Land(*np.meshgrid(at + i * BLOCK, at + j * BLOCK), seed=recipe.SEED)
+            recipe.shape(land)
+            full = lambda v: np.broadcast_to(0.0 if v is None else v, land.x.shape)
+            return [land.z, full(land.stone), full(land.sand_top), full(land.path_weight)]
+        rough, fine = np.arange(0, BLOCK + 1, 4.0), np.arange(0, BLOCK, recipe.STEP)
+        have = shaped(rough)
+        if have[0].max() > -5:
+            have = shaped(fine)
+        else:
+            row = lambda v: np.array([np.interp(fine, rough, line) for line in v])
+            have = [row(row(v).T).T for v in have]
+        known[i, j] = [np.array(v, np.float64) for v in have]
+    return known[i, j]
+
+
 def grid(recipe, x0, y0, x1, y1):
     s = recipe.STEP
-    xs = np.arange(round(x0 / s), round(x1 / s) + 1) * s
-    ys = np.arange(round(y0 / s), round(y1 / s) + 1) * s
-    land = Land(*np.meshgrid(xs, ys), seed=recipe.SEED)
-    recipe.shape(land)
+    a, b = (np.arange(round(v0 / s), round(v1 / s) + 1) for v0, v1 in ((x0, x1), (y0, y1)))
+    land = Land(*np.meshgrid(a * s, b * s), seed=recipe.SEED)
+    if not getattr(recipe, "BY_PLACE", False):
+        recipe.shape(land)
+        return land
+    n = round(BLOCK / s)
+    out = np.zeros((4, len(b), len(a)))
+    for j in range(b[0] // n, b[-1] // n + 1):
+        for i in range(a[0] // n, a[-1] // n + 1):
+            ia, ib = np.flatnonzero(a // n == i), np.flatnonzero(b // n == j)
+            part = block(recipe, i, j)
+            for k in range(4):
+                out[k][np.ix_(ib, ia)] = part[k][np.ix_(b[ib] - j * n, a[ia] - i * n)]
+    land.z, land.stone, land.sand_top, land.path_weight = out
+    land.water = recipe.WATER
     return land
 
 
