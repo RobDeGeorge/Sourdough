@@ -245,6 +245,7 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/smoke.rs`, `fire.rs`, `wind.rs` | smoke, sparks, spray, flames, and the wind that moves them |
 | `src/world/day.rs` | the clock: what every hour looks like, sun, moons, when lamps burn |
 | `src/world/grass.rs`, `herbs.rs` | turf, tussocks of marram, mallow, chickweed and straw, grown on the ground when an area is built |
+| `src/world/mullein.rs` | the shape and colours of mullein, tall in the meadow; `mulleins` in `grass.rs` says where it stands |
 | `src/world/edges.rs` | the shape of the ground where sand, turf, path and rock meet, and the loose stones there; tells the shader where the borders run |
 | `src/world/sea_life.rs` | what lives in and along the sea: eelgrass, kelp, weed on rocks and posts, wrack, shells, barnacles, starfish (`sea_life.wesl`) |
 | `src/world/merge.rs` | small fixed things drawn as one |
@@ -259,6 +260,7 @@ the world looks wrong: look at `target/shots/`.
 | `web/place.js`, `src/player/arrive.rs` | the compass and coordinates (P); finding ground to stand on for `tp x z` |
 | `web/terminal.js` | the box to type in that the console and the Claude terminal share |
 | `web/talk.js`, `src/world/tune.rs` | talking to Claude from the game, new versions on offer (Y); settings that change while playing |
+| `src/world/marks.rs` | the stake with a strip of cloth where an open note was left; `web/notes.js` says where, and shows the words close by |
 | `web/notes.js` | leaving a note (N), the notes and the board as pages of the menu |
 | `src/world/contact.rs` | shade where loose things touch the ground |
 | `src/world/stones.rs`, `footprints.rs` | things the player does to the place |
@@ -266,6 +268,8 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/people.rs`, `birds.rs` | people breathing, blinking, looking at you; gulls |
 | `src/world/airspace.rs` | how far every place in the air is from the nearest thing, from all that is drawn; the gulls steer by it |
 | `src/world/hanging.rs` | lanterns that swing in the wind |
+| `src/recipes.rs`, `assets/recipes/` | the numbers behind what grows, in files: change one, reload the page, nothing is compiled. Bracken so far |
+| `src/world/bracken.rs` | fern under the pines: its shape, and where the thickets are. `scripts/look/bracken.py` draws it without the game |
 | `src/world/` | also scene, collision, lights, sky |
 | `src/player/input.rs` | keys and mouse into `PlayerIntent` |
 | `src/player/motion.rs` | how a body moves through solid things, with tests |

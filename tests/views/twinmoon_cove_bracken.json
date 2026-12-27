@@ -1,0 +1,10 @@
+[
+ {"name": "1-under-the-pines", "pos": [-4.5, 8.0, 44.5], "stand": [-4.5, 44.5], "target": [-11, 5.2, 42], "hour": 14},
+ {"name": "2-close", "pos": [-7.0, 8.0, 40.2], "stand": [-7.0, 40.2], "target": [-9.2, 5.0, 41.2], "hour": 14},
+ {"name": "3-wood-from-the-house", "pos": [2.0, 8.0, 38.0], "stand": [2.0, 38.0], "target": [-9, 5.2, 41], "hour": 11},
+ {"name": "4-dusk", "pos": [-4.5, 8.0, 44.5], "stand": [-4.5, 44.5], "target": [-11, 5.2, 42], "hour": 19},
+ {"name": "5-meadow-edge", "pos": [-2.0, 8.0, 17.0], "stand": [-2.0, 17.0], "target": [-8.5, 4.4, 24.0], "hour": 15},
+ {"name": "6-from-far", "pos": [-2.0, 8.0, -13.5], "stand": [-2.0, -13.5], "target": [-3, 6, 40], "hour": 15},
+ {"name": "7-looking-down", "pos": [-9.0, 8.0, 40.0], "stand": [-9.0, 40.0], "target": [-10.0, 4.6, 41.0], "hour": 13},
+ {"name": "8-sun-behind", "pos": [-14, 8.0, 38.5], "stand": [-14, 38.5], "target": [-10, 5.2, 42], "hour": 9.5}
+]

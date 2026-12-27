@@ -54,6 +54,9 @@ pub enum ToGame {
         numbers: Tune,
         #[serde(default)]
         objects: HashMap<String, Shift>,
+        /// Features turned on or off: `switches.rs`.
+        #[serde(default)]
+        switches: bevy::platform::collections::HashMap<String, bool>,
     },
     /// Leave out dear things, 0 to 3: see `Ease` in `state.rs`.
     Ease { level: u8 },
@@ -73,6 +76,16 @@ pub enum ToGame {
         sensitivity: Option<f32>,
         fov_deg: Option<f32>,
     },
+    /// Where notes were left that nobody has settled: see `marks.rs`.
+    Marks { at: Vec<Mark> },
+}
+
+/// A note: where the eye was, and what it looked at.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Mark {
+    pub id: u32,
+    pub pos: [f32; 3],
+    pub target: [f32; 3],
 }
 
 /// Game -> interface.
