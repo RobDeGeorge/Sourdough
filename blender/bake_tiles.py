@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-from land import Land
+from land import Land, smooth
 
 TILE = 128  # metres
 REGION = 128  # metres between the middles of regions
@@ -165,6 +165,36 @@ def far(out, size, points):
     print(f"far land: {len(parts)} patches")
 
 
+def calm(out, size, points, water, step=8):
+    """How much of the open sea gets to each place, 0 to 100, every `step` metres; row by
+    row along the recipe's x. Swell comes from the west, which is up in y;
+    behind the island little of it is left, in a lagoon nothing."""
+    every, across = round(step / (TILE / (points - 1))), size // TILE
+    side = size // step + 1
+    dry = np.zeros((side, side), bool)
+    for f in out.glob("*_*.land"):
+        tx, ty = map(int, f.stem.split("_"))
+        high = np.frombuffer(f.read_bytes()[:2 * points**2], "<u2").reshape(points, points)[::every, ::every]
+        x, y = ((v + across // 2) * TILE // step for v in (tx, ty))
+        dry[y:y + len(high), x:x + len(high)] = high / 65535 * (HIGH - LOW) + LOW > water
+    y, x = np.mgrid[:side, :side]
+    got, most = np.zeros((side, side)), 0.0
+    for a in np.arange(24) / 24 * 2 * np.pi:
+        free = np.ones((side, side), bool)
+        for far in range(1, 240 // step + 1):
+            i, j = np.round(y + np.sin(a) * far).astype(int), np.round(x + np.cos(a) * far).astype(int)
+            on = (i >= 0) & (j >= 0) & (i < side) & (j < side)
+            free &= ~(on & dry[np.clip(i, 0, side - 1), np.clip(j, 0, side - 1)])
+        much = max(np.sin(a), 0) + 0.2
+        got, most = got + free * much, most + much
+    got = smooth(0.06, 0.6, got / most)
+    # A beach has the surf of the water before it.
+    pad = np.pad(np.stack([got * ~dry, ~dry * 1.0]), ((0, 0), (1, 1), (1, 1)))
+    near = sum(np.roll(pad, (i, j), (1, 2)) for i in (-1, 0, 1) for j in (-1, 0, 1))[:, 1:-1, 1:-1]
+    got = np.where(dry, near[0] / np.maximum(near[1], 1), got)
+    return {"step": step, "open": [int(v) for v in np.round(got * 100).ravel()]}
+
+
 def area_files(folder, recipe):
     """What an area without a .blend still needs: a scene with nothing in it, and a layout."""
     x, y = recipe.START
@@ -216,6 +246,7 @@ def main():
     area_files(a.out.parent, recipe)
     (a.out / "tiles.json").write_text(json.dumps(
         {"size": recipe.SIZE, "patch": PATCH, "tile": TILE, "points": points, "low": LOW, "high": HIGH, "water": recipe.WATER,
+         "calm": calm(a.out, recipe.SIZE, points, recipe.WATER),
          "streams": recipe.waters() if hasattr(recipe, "waters") else []}) + "\n")
 
 

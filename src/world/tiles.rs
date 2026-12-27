@@ -49,6 +49,9 @@ pub struct Plan {
     points: usize,
     low: f32,
     high: f32,
+    /// Where the open sea gets to: `surf.rs`.
+    #[serde(default)]
+    calm: super::surf::Calm,
     /// Fresh water: `brook.rs`.
     #[serde(default)]
     pub(super) streams: Vec<super::brook::Stream>,
@@ -419,7 +422,7 @@ fn draw(
     mut land: ResMut<Land>,
     area: Res<CurrentArea>,
     sea: Option<Res<SeaPaint>>,
-    surf: Res<Surf>,
+    mut surf: ResMut<Surf>,
     plans: Res<Assets<Plan>>,
     raws: Res<Assets<Raw>>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -430,6 +433,7 @@ fn draw(
     if !land.open_sea {
         land.open_sea = true;
         if let Some(level) = area.def.water_level_y {
+            surf.calm = plan.calm.clone();
             let mut water = open_sea(plan.size, level);
             surf.teach(&mut water, Water::Beside, Vec2::ZERO);
             let middle = origin.here(IVec2::ZERO);
