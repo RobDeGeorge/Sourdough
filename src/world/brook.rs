@@ -159,6 +159,7 @@ fn running(s: &Stream) -> Mesh {
     let (mut late, mut torn, mut pace) = (0.0f32, 0.0f32, 0.8f32);
     let mut flat = Vec3::X;
     let mut hidden = true;
+    let mut fallen = 0.0f32;
     for i in 0..line.len() {
         let (a, b) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
         let along = (b - a).normalize_or(Vec3::X);
@@ -172,20 +173,23 @@ fn running(s: &Stream) -> Mesh {
         torn += (((steep - 0.12) * 1.6).clamp(0.0, 1.0) - torn) * (long * if steep > 0.6 { 3.0 } else { 0.9 }).min(1.0);
         let side = flat.cross(Vec3::Y);
         let up = side.cross(along).normalize_or(Vec3::Y);
-        let narrow = 1.0 - 0.22 * smooth(steep);
+        // Drawn together at the lip, then wider and more torn the further it falls.
+        let falls = steep > 0.85;
+        fallen = if falls { fallen + (a.y - line[i].y).max(0.0) } else { 0.0 };
+        let narrow = (1.0 - 0.22 * smooth(steep)) * (1.0 + 0.07 * fallen.min(9.0));
         for (k, deep) in ACROSS {
             let off = side * k * HALF * narrow;
             // Thicker in the middle where it goes over.
             let at = line[i] + off + up * 0.10 * smooth(steep) * (1.0 - k * k);
             sheet.at.push(at.into());
             sheet.up.push((up + side * k * 0.5 * smooth(steep)).normalize().into());
-            sheet.known.push([deep * 0.5, torn, 0.0, 1.0]);
+            sheet.known.push([deep * 0.5, torn, 0.0, if falls { (0.1 + fallen * 0.1).min(1.0) } else { 0.0 }]);
             sheet.uv.push([k * HALF, late]);
             sheet.way.push([flat.x, flat.z]);
         }
-        // In the pool there is the pool's own water.
+        // In the pool there is the pool's own water; what falls goes down into it.
         let under = s.pool.out(line[i]) < 0.88 && line[i].y < s.pool.middle.y + 0.04;
-        if !under && !hidden {
+        if !hidden && (!under || drop(a, line[i]) > 0.7) {
             let (w, n) = (ACROSS.len() as u32, i as u32);
             for k in 0..w - 1 {
                 let [a, b, c, d] = [(n - 1) * w + k, (n - 1) * w + k + 1, n * w + k + 1, n * w + k];
@@ -215,7 +219,7 @@ fn standing(s: &Stream) -> Mesh {
             let torn = foot.map_or(0.0, |f| (1.05 - f.distance(at) / 3.4).clamp(0.0, 1.0));
             sheet.at.push(at.into());
             sheet.up.push([0.0, 1.0, 0.0]);
-            sheet.known.push([deep * 0.5, torn, 1.0, 1.0]);
+            sheet.known.push([deep * 0.5, torn, 1.0, 0.0]);
             sheet.uv.push([at.x - middle.x, at.z - middle.z]);
             sheet.way.push([0.0, 1.0]);
         }
@@ -281,6 +285,8 @@ mod tests {
         let faces: Vec<usize> = mesh.indices().unwrap().iter().collect();
         assert!(faces.iter().any(|&v| at[v][0] > 6.0), "it goes on below the pool");
         assert!(faces.iter().any(|&v| at[v][1] > 5.0), "it falls");
+        let end = faces.iter().filter(|&&v| at[v][0] < -1.0 && at[v][0] > -2.0).map(|&v| at[v][1]).fold(f32::MAX, f32::min);
+        assert!(end < 1.05, "it ends in the air at {end}");
         for f in faces.chunks(3) {
             let m = f.iter().map(|&v| Vec3::from(at[v])).sum::<Vec3>() / 3.0;
             assert!(m.y > 1.1 || s.pool.out(m) > 0.75, "twice water at {m}");

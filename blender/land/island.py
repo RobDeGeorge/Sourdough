@@ -195,7 +195,7 @@ def run(land):
     land.z = np.where((far < 2) & (before > 0.3), np.minimum(land.z, POOL_BED + POOL_DEEP(far) + 30 * smooth(1.7, 2.0, far)), land.z)
     # Pebbles and bare rock, where nothing takes root.
     if land.stone is not None:
-        land.stone = np.maximum(land.stone, np.maximum(smooth(2.3, 1.4, by) * smooth(0.9, 0.84, gone), smooth(1.35, 1.1, far)))
+        land.stone = np.maximum(land.stone, np.maximum(smooth(1.75, 1.25, by + land.noise(3, 3, 78) * 0.9) * smooth(0.9, 0.84, gone), smooth(1.35, 1.1, far)))
 
 
 def after(land):

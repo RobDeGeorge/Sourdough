@@ -16,6 +16,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let depth = in.color.r * 2.0;
     let torn = in.color.g;
     let still = in.color.b; // 1 in the pool, 0 where it runs
+    let fallen = in.color.a; // 0 where it does not fall, 1 after ten metres
+    let falling = smoothstep(0.0, 0.1, fallen);
 
     // Across the stream, and along it in seconds: so a pattern moves as fast as
     // the water, and is drawn out where that falls. In the pool, metres.
@@ -33,9 +35,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
 
     let fresnel = 0.03 + 0.97 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
     let R = reflect(-V, N);
-    let mirror = sky_at(normalize(vec3<f32>(R.x, abs(R.y) + 0.02, R.z)));
+    // A stream lies between its banks: low down it mirrors those, not the sky.
+    let bank = vec3<f32>(0.055, 0.075, 0.035) * air.hour.y;
+    let open = max(smoothstep(0.10, 0.45, R.y), still * 0.6);
+    let mirror = mix(bank, sky_at(normalize(vec3<f32>(R.x, abs(R.y) + 0.02, R.z))), open);
     // Brown-green over stones, darker where it is deep.
-    let body = mix(vec3<f32>(0.115, 0.135, 0.095), vec3<f32>(0.018, 0.050, 0.046), smoothstep(0.05, 0.9, depth)) * air.hour.y;
+    let body = mix(vec3<f32>(0.115, 0.135, 0.095), vec3<f32>(0.018, 0.050, 0.046), smoothstep(0.05, mix(0.35, 0.9, still), depth)) * air.hour.y;
     var color = mix(body, mirror, fresnel);
     let glint = pow(max(dot(N, normalize(air.moon.xyz + V)), 0.0), 380.0);
     color += air.moon_color.rgb * smoothstep(0.15, 0.6, glint) * 0.7;
@@ -48,8 +53,14 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         + noise2(vec2<f32>(q.x * 27.0, way * 6.0 + 9.0)) * 0.30 * fine;
     let boil = noise2(q * 1.7 + vec2<f32>(t * 0.35, -t * 0.28)) * 0.5 + noise2(q * 4.6 + vec2<f32>(-t * 0.8, t * 0.9)) * 0.35
         + noise2(q * 12.0 + vec2<f32>(t * 1.4, t * 1.1)) * 0.25 * fine;
-    let grain = mix(threads, boil, still);
-    let foam = smoothstep(0.42, 0.95, torn * 1.05 + grain * 0.55 * smoothstep(0.0, 0.15, torn));
+    // In a fall they are short, and hang in strands that part further down.
+    let strand = noise2(vec2<f32>(q.x * 2.3 + 7.0, way * 1.9));
+    let drops = noise2(vec2<f32>(q.x * 8.0, way * 6.0)) * 0.55 + noise2(vec2<f32>(q.x * 21.0 + 3.0, way * 13.0)) * 0.45;
+    let grain = mix(mix(threads, strand * 0.5 + drops * 0.6, falling), boil, still);
+    // Where it runs over stones that lie shallow: small white water that stays in its place.
+    let stones = noise2(vec2<f32>(q.x * 1.5 + 2.0, q.y * 0.9)) * 0.7 + noise2(vec2<f32>(q.x * 4.1, q.y * 2.6)) * 0.3;
+    let riffle = smoothstep(0.60, 0.80, stones) * smoothstep(0.40, 0.75, threads) * (1.0 - still) * (1.0 - falling);
+    let foam = max(smoothstep(0.42, 0.95, torn * 1.05 + grain * 0.55 * smoothstep(0.0, 0.15, torn)) * mix(1.0, smoothstep(0.25, 0.62, grain), falling), riffle * 0.75);
     let sky = air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04;
     let white = mix(sky, vec3<f32>(dot(sky, vec3<f32>(0.33))) * vec3<f32>(1.0, 1.0, 1.03), 0.6) * (0.86 + 0.35 * grain);
     color = mix(color, white, foam * 0.9);
@@ -57,10 +68,14 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
 
     // Gone before the sea begins, whatever the tide.
     let above = smoothstep(-0.03, 0.10, p.y - air.sky[0].w);
-    let edge = smoothstep(0.0, 0.045, depth);
-    // Falling water is thin at its sides and has holes.
-    let sheet = clamp(1.0 - exp(-depth * 1.7) + 0.05 + fresnel * 0.9 + foam, 0.0, 1.0);
-    return vec4<f32>(color, sheet * edge * above);
+    let edge = mix(smoothstep(0.0, 0.045, depth), 1.0, falling);
+    // A stream is shallow and brown with peat: it hides more of its bed than a pool so deep would.
+    let sheet = clamp(1.0 - exp(-depth * mix(6.0, 1.9, still)) + 0.05 + fresnel * 0.9 + foam, 0.0, 1.0);
+    // Falling water has no straight sides, and holes, more of them further down.
+    let side = abs(q.x) / 1.27;
+    let least = mix(0.08, 0.80, smoothstep(0.30, 1.0, side)) + fallen * 0.17;
+    let whole = smoothstep(least - 0.13, least + 0.13, strand * 0.55 + drops * 0.45);
+    return vec4<f32>(color, sheet * edge * above * mix(1.0, whole * 0.94, falling));
 }
 
 fn ripples(q: vec2<f32>, t: f32, still: f32) -> f32 {
