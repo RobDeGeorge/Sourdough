@@ -63,6 +63,8 @@ PLACES = {"cove": (0, -12), "wood": (-70, -72), "meadow": (62, -92), "pool": (20
 # its edge. No tree, bush or rock grows on it. The game knows the names too (`tp green`).
 OPEN = {"workshop": ((62, -104), 13), "green": ((102, -92), 17), "clearing": ((-78, -74), 17), "headland": ((-128, 4), 15),
         "strand": ((36, -196), 13), "eastfield": ((86, -190), 22), "hilltop": (HILL, 9)}
+# Kept free as well, but left as uneven as it is: what lies there is set down by `THINGS` in wood.rs.
+KEPT = {"fallenpine": ((-92, -36), 5.5)}
 # Trodden ways from place to place. Where one meets the stream, one wades: `run` comes after.
 WAYS = {
     "workshop": [(-1, -58), (-2.6, -62), (12, -74), (30, -88), (48, -98), (62, -104)],
@@ -292,7 +294,8 @@ def ways():
 
 def places():
     """For the game: [{name, at, wide}], in its axes; ground with nothing on it."""
-    return [{"name": n, "at": [round(x, 1), round(-y, 1)], "wide": wide} for n, (p, wide) in OPEN.items() for x, y in [far_off(p)]]
+    return [{"name": n, "at": [round(x, 1), round(-y, 1)], "wide": wide} for n, (p, wide) in OPEN.items() for x, y in [far_off(p)]] \
+        + [{"name": n, "at": [float(x), float(-y)], "wide": wide, "level": False} for n, ((x, y), wide) in KEPT.items()]
 
 
 def after(land):

@@ -115,6 +115,29 @@ fn shell(name: &str, mesh: &Mesh) -> Option<Collider> {
     }
 }
 
+/// The game's own paints for a file of models, by the names they have in Blender.
+pub(super) fn paints(
+    file: &str,
+    gltf: &Gltf,
+    assets: &AssetServer,
+    looks: &Assets<StandardMaterial>,
+    painted: &mut Assets<Painted>,
+    area: &CurrentArea,
+) -> HashMap<AssetId<GltfMaterial>, Handle<Painted>> {
+    let mut paints = HashMap::default();
+    for (name, handle) in &gltf.named_materials {
+        // The loader keeps what the engine paints with under a name of its own.
+        let index = gltf.materials.iter().position(|m| m == handle);
+        let look = index.and_then(|i| assets.get_handle::<StandardMaterial>(format!("{file}#Material{i}/std")));
+        let Some(base) = look.and_then(|h| looks.get(&h)).cloned() else {
+            warn!("{file}: the paint {name} is missing");
+            continue;
+        };
+        paints.insert(handle.id(), painted.add(dressed(name, base, area)));
+    }
+    paints
+}
+
 fn set_up(
     mut commands: Commands,
     model: Res<Model>,
@@ -139,17 +162,7 @@ fn set_up(
     // set_in.py has whoever goes there look at a point one metre above the middle.
     let place = Vec3::new(at.x + middle.x, spot.target[1] - 1.0, at.y + middle.y);
 
-    let mut paints: HashMap<AssetId<GltfMaterial>, Handle<Painted>> = default();
-    for (name, handle) in &gltf.named_materials {
-        // The loader keeps what the engine paints with under a name of its own.
-        let index = gltf.materials.iter().position(|m| m == handle);
-        let look = index.and_then(|i| assets.get_handle::<StandardMaterial>(format!("{MODEL}#Material{i}/std")));
-        let Some(base) = look.and_then(|h| looks.get(&h)).cloned() else {
-            warn!("the yard's paint {name} is missing");
-            continue;
-        };
-        paints.insert(handle.id(), painted.add(dressed(name, base, &area)));
-    }
+    let paints = paints(MODEL, gltf, &assets, &looks, &mut painted, &area);
     let yard = commands.spawn((InArea, Name::new("Yard"), Switch::new("yard"), Transform::from_translation(place), Visibility::default())).id();
     commands.spawn((
         ShedLamp,

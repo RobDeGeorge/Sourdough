@@ -18,6 +18,7 @@ use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use serde::Deserialize;
 
+use super::wood::Wood;
 use super::origin::{Origin, frame};
 use super::strewn::Spot;
 use super::painted::{Kind, LandPaint, Painted, PaintedLight};
@@ -349,6 +350,12 @@ struct Meadow {
 }
 
 impl Land {
+    /// The ground at a place in the world, once the land there has come.
+    pub(super) fn spot(&self, plan: &Plan, raws: &Assets<Raw>, world: Vec2) -> Option<Spot> {
+        let s = Square::holding(Vec3::new(world.x, 0.0, world.y), SMALLEST, Origin::default());
+        Some(self.points(plan, raws, s)?.spot(world - s.least().as_vec2(), s.wide as f32, plan.patch))
+    }
+
     fn tile_file(&self, tile: IVec2) -> String {
         format!("{}/at_{}_{}.land", self.folder, tile.x, tile.y)
     }
@@ -424,7 +431,12 @@ impl Firm<'_> {
     /// Always, where land is not in tiles, and on ground that the place set into it brought along.
     pub fn at(&self, at: Vec3) -> bool {
         let (Some(land), Some(area)) = (&self.land, &self.area) else { return true };
-        !area.def.tiles || on_own_ground(at, area.def.own_ground) || land.solid.contains_key(&Square::holding(at, SMALLEST, *self.origin))
+        let s = Square::holding(at, SMALLEST, *self.origin);
+        // Past the edge of the map there is only sea, and nothing to wait for.
+        !area.def.tiles
+            || on_own_ground(at, area.def.own_ground)
+            || land.solid.contains_key(&s)
+            || self.plans.get(&land.plan).is_some_and(|plan| !Land::on_map(plan, s))
     }
 
     /// How high the land is about there, if that part of it is loaded.
@@ -729,10 +741,10 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, mu
         if !one_thread && meadow.left.is_none() {
             let Some(task) = &mut meadow.coming else {
                 if coming < MEADOWS_AT_ONCE && let Some(kept) = land.keep(plan, &raws, s) {
-                    let (patch, own, paint, recipes) = (plan.patch, Own::seen_from(&area, s), land.grass_paint.clone(), area.recipes.clone());
+                    let (patch, own, wood, paint, recipes) = (plan.patch, Own::seen_from(&area, s), area.def.wood, land.grass_paint.clone(), area.recipes.clone());
                     meadow.coming = Some(AsyncComputeTaskPool::get().spawn(async move {
                         let mut grown = Grown::default();
-                        (0..across * across).for_each(|k| sprout(&kept.points(), patch, s, k, own, &recipes, &taken, &mut grown));
+                        (0..across * across).for_each(|k| sprout(&kept.points(), patch, s, k, own, wood, &recipes, &taken, &mut grown));
                         grown.pieces(&paint).map(|piece| { let size = piece.0.get_aabb(); (piece, size) }).collect()
                     }));
                     coming += 1;
@@ -747,7 +759,7 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, mu
         while !meadow.done {
             if meadow.beds_done < across * across {
                 let _watch = super::survey::watch("one bed");
-                sprout(&points, plan.patch, s, meadow.beds_done, Own::seen_from(&area, s), &area.recipes, &taken, &mut meadow.grown);
+                sprout(&points, plan.patch, s, meadow.beds_done, Own::seen_from(&area, s), area.def.wood, &area.recipes, &taken, &mut meadow.grown);
                 meadow.beds_done += 1;
             } else {
                 let left = meadow.left.get_or_insert_with(|| Box::new(std::mem::take(&mut meadow.grown).pieces(&land.grass_paint).map(|piece| (piece, None))));
@@ -776,17 +788,17 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, mu
 }
 
 /// What grows on one bed of a square. Knows nothing of the world as it is now, so any thread can do it.
-fn sprout(points: &Points, patch: usize, s: Square, k: usize, own: Own, recipes: &Recipes, taken: &Taken, grown: &mut Grown) {
+fn sprout(points: &Points, patch: usize, s: Square, k: usize, own: Own, wood: Option<Wood>, recipes: &Recipes, taken: &Taken, grown: &mut Grown) {
     let across = SMALLEST as usize / BED;
     // Every plant in the world has a number of its own.
     let first = (s.x as usize).wrapping_mul(0x9E37_79B1) ^ (s.y as usize).wrapping_mul(0x85EB_CA77) ^ (k * 0x1_0001);
-    if let Some(bed) = bed(points, patch, s, (k % across, k / across), patch / across, own) {
+    if let Some(bed) = bed(points, patch, s, (k % across, k / across), patch / across, own, wood) {
         grow_on(&bed, &Shaped { lips: vec![], faces_from: usize::MAX, whole: default() }, first & 0x3FFF_FFFF, &recipes.grass, &recipes.herbs, taken, grown);
     }
 }
 
 /// A piece of ground for grass to grow on, where it stands in the world; none if it is bare.
-fn bed(points: &Points, patch: usize, s: Square, which: (usize, usize), steps: usize, own: Own) -> Option<Mesh> {
+fn bed(points: &Points, patch: usize, s: Square, which: (usize, usize), steps: usize, own: Own, wood: Option<Wood>) -> Option<Mesh> {
     let step = s.wide as f32 / patch as f32;
     let corner = frame(s.least());
     let (mut at, mut up, mut cover, mut inside) = (vec![], vec![], vec![], vec![]);
@@ -795,8 +807,12 @@ fn bed(points: &Points, patch: usize, s: Square, which: (usize, usize), steps: u
             let (i, j) = (which.0 * steps + i, which.1 * steps + j);
             let half = s.wide as f32 * 0.5;
             let taken = own.half > 0.0 && own.inside(i as f32 * step - half, half - j as f32 * step) > -0.01;
-            let c = if taken { [1.0, 0.0, 0.0, 1.0] } else { points.cover(i, j) };
-            at.push([corner.x + i as f32 * step, points.height(i, j), corner.y + s.wide as f32 - j as f32 * step]);
+            let mut c = if taken { [1.0, 0.0, 0.0, 1.0] } else { points.cover(i, j) };
+            let (x, z) = (i as f32 * step, s.wide as f32 - j as f32 * step);
+            // Needles choke the turf. Hard ground, not sand, or marram would come up.
+            let bare = wood.map_or(0.0, |w| w.needles(s.least().as_vec2() + Vec2::new(x, z))) * c[1];
+            (c[1], c[2]) = (c[1] - bare, c[2] + bare);
+            at.push([corner.x + x, points.height(i, j), corner.y + z]);
             up.push(points.up(i, j).to_array());
             // Metres inside the turf, as near as the paint tells.
             inside.push([(c[1] - 0.5) * 2.0, 0.0]);

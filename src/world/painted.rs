@@ -81,6 +81,8 @@ pub struct Surface {
     pub prints: [Vec4; PRINTS],
     /// Loose things close by: middle, and how big they are.
     pub near: [Vec4; NEAR],
+    /// The dense wood: x, z and how far it reaches; 0 is none.
+    wood: Vec4,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -186,6 +188,7 @@ impl PaintedLight {
                 path: c(look.path),
                 prints: [Vec4::ZERO; PRINTS],
                 near: [Vec4::ZERO; NEAR],
+                wood: area.def.wood.map_or(Vec4::ZERO, |w| Vec4::new(w.at.x, w.at.y, w.wide, 0.0)),
             },
         }
     }

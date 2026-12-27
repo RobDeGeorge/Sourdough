@@ -66,12 +66,17 @@ impl MoveMode {
     }
 }
 
+/// Seconds one stands and waits for ground that should be there.
+const LONGEST_WAIT: f32 = 10.0;
+
 #[derive(Component)]
 pub struct Player {
     /// Body position one fixed tick ago, as if standing up, for smooth drawing between ticks.
     previous: Vec3,
     /// Feet position of the last safe, dry, solid footing.
     safe_feet: Vec3,
+    /// Seconds spent waiting for the ground to come.
+    waited: f32,
 }
 
 impl Player {
@@ -111,7 +116,7 @@ fn spawn_player(mut commands: Commands, area: Res<CurrentArea>, mut intent: ResM
     commands.spawn((
         InArea,
         Name::new("Player"),
-        Player { previous: motion.pos, safe_feet: feet },
+        Player { previous: motion.pos, safe_feet: feet, waited: 0.0 },
         MoveMode::Walk,
         Swim::No,
         motion,
@@ -159,8 +164,19 @@ fn move_player(
             motion.ground = None;
         }
         // Put down where the ground has yet to come: wait for it, or one falls through the land.
-        MoveMode::Walk if !firm.at(motion.pos) => motion.vel = Vec3::ZERO,
+        MoveMode::Walk if !firm.at(motion.pos) => {
+            motion.vel = Vec3::ZERO;
+            player.waited += time.delta_secs();
+            // It never came: back to where one stood last, and if that is here, to the start.
+            if player.waited > LONGEST_WAIT {
+                let start = Vec3::from(area.spawn.pos) + Vec3::Y * 0.1;
+                let back = if player.safe_feet.distance(motion.feet()) > 1.0 { player.safe_feet } else { start };
+                *motion = Motion::standing_at(back + Vec3::Y * 0.05);
+                (player.previous, player.waited) = (motion.pos, 0.0);
+            }
+        }
         MoveMode::Walk => {
+            player.waited = 0.0;
             let filter = SpatialQueryFilter::from_excluded_entities([entity]).with_mask(!motion::LOOSE);
             let (tall, low) = (motion::body_collider(), motion::low_collider());
             let with = |low_now: bool| Solids { query: &query, shape: if low_now { &low } else { &tall }, filter: &filter };

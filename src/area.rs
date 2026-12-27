@@ -52,6 +52,9 @@ pub struct AreaDef {
     /// What stands on that land, and where it likes to: `world/strewn.rs`.
     #[serde(default)]
     pub strewn: Vec<crate::world::strewn::Rule>,
+    /// Where trees stand so close that needles lie there and no grass grows: `world/wood.rs`.
+    #[serde(default)]
+    pub wood: Option<crate::world::wood::Wood>,
     /// Whether thorn trees and heather grow on that land: `world/heath.rs`.
     #[serde(default)]
     pub heaths: Option<crate::world::heath::HeathRule>,

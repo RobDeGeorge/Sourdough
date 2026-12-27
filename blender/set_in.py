@@ -211,7 +211,7 @@ def main():
     within = within * within * (3 - 2 * within)
     for p in plan.get("places", []):
         d = np.hypot(X - p["at"][0], Y + p["at"][1])
-        if d.min() > 1 or not (d[changed] < p["wide"] + ROUND_IT).any():
+        if not p.get("level", True) or d.min() > 1 or not (d[changed] < p["wide"] + ROUND_IT).any():
             continue
         flat = float(np.median(z[d < p["wide"]]))
         k = np.clip((d - p["wide"]) / ROUND_IT, 0, 1)

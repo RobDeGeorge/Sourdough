@@ -20,6 +20,7 @@ struct Surface {
     path: vec4<f32>,
     prints: array<vec4<f32>, 24>, // footprints: x, z, and which way the foot pointed
     near: array<vec4<f32>, 12>, // loose things: middle and size; the nearest come first
+    wood: vec4<f32>, // where needles lie: x, z and how far it reaches; 0 is none
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var<uniform> surface: Surface;
@@ -322,6 +323,22 @@ struct Joins {
 
 // Turns the four amounts painted by the land tool into colour, with crisp,
 // hand-cut edges between them however coarse the mesh is.
+// How much of the ground is under needles: `needles` in src/world/wood.rs is the same sum.
+fn needles_at(p: vec2<f32>) -> f32 {
+    let beyond = distance(p, surface.wood.xy) - surface.wood.z;
+    if surface.wood.z <= 0.0 || beyond > 5.0 { return 0.0; }
+    let ragged = 1.8 * sin(p.x * 0.31 + 1.3 * sin(p.y * 0.23)) + 1.1 * sin(p.y * 0.47 + p.x * 0.19 + 2.0) + 0.5 * sin(p.x * 1.3 + p.y * 0.9);
+    return 1.0 - smoothstep(-1.2, 1.2, beyond + ragged);
+}
+
+// Needles lying every way, each a thin line; layers of them, the lower the darker.
+fn needle_bed(p: vec2<f32>) -> f32 {
+    return straws(p * 9.0) + straws(vec2<f32>(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) * 11.0 + 5.3)
+        + straws(vec2<f32>(p.x * 0.5 + p.y * 0.87, p.y * 0.5 - p.x * 0.87) * 13.0 + 11.9)
+        + straws(vec2<f32>(p.x * 0.3 + p.y * 0.95, p.y * 0.3 - p.x * 0.95) * 10.0 + 31.0)
+        + straws(vec2<f32>(p.x * 0.95 + p.y * 0.3, p.y * 0.95 - p.x * 0.3) * 15.0 + 47.0);
+}
+
 fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, joins: Joins) -> Ground {
     let p = placed(drawn);
     let broad = fbm2(p.xz * 0.11);
@@ -366,6 +383,18 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             let away = smoothstep(6.5, 11.0, from_eye);
             c = mix(c, mix(shade, top, away), mat * (1.0 - smoothstep(35.0, 60.0, from_eye)));
         }
+    }
+    // Under close pines: brown needles, red where they are fresh, grey where old, with moss in the hollows.
+    var needles = needles_at(p.xz);
+    if needles > 0.0 {
+        needles = smoothstep(0.35, 0.65, needles + fringe * 2.0 + fine * 0.35);
+        var bed = mix(vec3<f32>(0.066, 0.044, 0.029), vec3<f32>(0.128, 0.076, 0.041), smoothstep(-0.4, 0.45, mid + fine * 0.4));
+        bed = mix(bed, vec3<f32>(0.048, 0.060, 0.022), smoothstep(0.28, 0.55, noise2(p.xz * 0.9 + 60.0) + fine * 0.3) * 0.6);
+        var lying = 0.0;
+        if beside > 0.0 { lying = needle_bed(p.xz) * beside; }
+        bed *= 1.0 + 0.30 * lying + 0.22 * noise2(p.xz * 13.0) * here;
+        thatch = mix(thatch, lying * 0.8, needles);
+        c = mix(c, bed, needles);
     }
     var rough = 0.97;
 
