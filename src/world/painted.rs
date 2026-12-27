@@ -43,12 +43,15 @@ pub struct Variant {
     mullein: bool,
     /// So are those of the lighthouse: its lens, its walls, and the lit panes, which look out from inside.
     tower: bool,
+    /// Land without tiles, as the cove is: the lines for a large one (places far from the
+    /// middle of the numbers, haze from high up, birches) are left out of every surface.
+    small: bool,
 }
 
 impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
         let kind = paint.surface.kind;
-        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0) }
+        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0 }
     }
 }
 
@@ -221,6 +224,12 @@ impl MaterialExtension for PaintedLight {
             descriptor.vertex.shader_defs.push("MULLEIN".into());
             if let Some(fragment) = &mut descriptor.fragment {
                 fragment.shader_defs.push("MULLEIN".into());
+            }
+        }
+        if key.bind_group_data.small {
+            descriptor.vertex.shader_defs.push("SMALL".into());
+            if let Some(fragment) = &mut descriptor.fragment {
+                fragment.shader_defs.push("SMALL".into());
             }
         }
         if key.bind_group_data.tower

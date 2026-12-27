@@ -32,6 +32,31 @@ pub struct Spot {
     pub toward: Vec2,
 }
 
+/// How much of the open sea gets to each place round land in tiles, from `calm`
+/// in blender/bake_tiles.py: percent, in squares about the middle of the land.
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+pub struct Calm {
+    step: f32,
+    open: Vec<u8>,
+}
+
+impl Calm {
+    fn open(&self, p: Vec2) -> f32 {
+        let side = (self.open.len() as f32).sqrt().round() as usize;
+        if side < 2 {
+            return 1.0;
+        }
+        // Its rows go the other way than z.
+        let at = Vec2::new(p.x, -p.y) / self.step + (side - 1) as f32 * 0.5;
+        if at.min_element() < 0.0 || at.max_element() >= (side - 1) as f32 {
+            return 1.0;
+        }
+        let (low, f) = (at.floor(), at.fract());
+        let v = |i: usize, j: usize| self.open[(low.y as usize + j) * side + low.x as usize + i] as f32 * 0.01;
+        v(0, 0).lerp(v(1, 0), f.x).lerp(v(0, 1).lerp(v(1, 1), f.x), f.y)
+    }
+}
+
 /// The sea near the shore, in squares.
 #[derive(Resource, Default)]
 pub struct Surf {
@@ -39,6 +64,7 @@ pub struct Surf {
     corner: Vec2,
     size: UVec2,
     spots: Vec<Option<Spot>>,
+    pub calm: Calm,
 }
 
 fn speed(deep: f32) -> f32 {
@@ -60,7 +86,39 @@ fn depth(color: f32) -> f32 {
     color * 9.0 - 1.0
 }
 
+/// Which water it is: what was surveyed, far from it, or land in tiles that begins where that ends.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Water {
+    Near,
+    Far,
+    Beside,
+}
+
+/// How far waves carry on as they were beyond the edge of what was surveyed.
+const CARRY: f32 = 30.0;
+
 impl Surf {
+    /// As at the nearest place that was surveyed, and less so further off, or the
+    /// sea would stand at two heights along the edge and you would see through.
+    fn beside(&self, p: Vec2, deep: f32) -> Spot {
+        let far = Spot { open: self.calm.open(p), ..afar(p, deep) };
+        if self.spots.is_empty() {
+            return far;
+        }
+        let last = (self.size - 1).as_vec2();
+        let on = ((p - self.corner) / self.step).clamp(Vec2::ZERO, last).round();
+        let q = self.corner + on * self.step;
+        let Some(edge) = self.spots[(on.y * self.size.x as f32 + on.x) as usize] else { return far };
+        let t = (1.0 - p.distance(q) / CARRY).clamp(0.0, 1.0);
+        let t = t * t * (3.0 - 2.0 * t);
+        Spot {
+            deep,
+            late: far.late + (edge.late - afar(q, edge.deep).late) * t,
+            open: far.open.lerp(edge.open, t),
+            toward: far.toward.lerp(edge.toward, t),
+        }
+    }
+
     /// From a mesh whose corners lie on a square grid and know their depth.
     pub fn survey(mesh: &Mesh) -> Option<Self> {
         let (points, colors) = sea_of(mesh)?;
@@ -77,7 +135,7 @@ impl Surf {
             let at = ((*p - low) / step).round().as_uvec2();
             deep[(at.y * size.x + at.x) as usize] = Some(depth(*c));
         }
-        let mut surf = Self { step, corner: low, size, spots: vec![] };
+        let mut surf = Self { step, corner: low, size, ..default() };
         surf.spots = surf.travel(&deep);
         Some(surf)
     }
@@ -192,22 +250,25 @@ impl Surf {
             None if inside => 0.0,
             None => {
                 let s = afar(p, DEEP);
-                wave(p, s.deep, s.late, s.open, t)
+                wave(p, s.deep, s.late, self.calm.open(p), t)
             }
         }
     }
 
     /// Give a piece of sea what the shader needs, and near the shore, where
     /// waves are steep, four faces for one.
-    pub fn teach(&self, mesh: &mut Mesh, near: bool) {
-        let Some((points, colors)) = sea_of(mesh) else { return };
+    pub fn teach(&self, mesh: &mut Mesh, which: Water, middle: Vec2) {
+        let near = which == Water::Near;
+        let Some((mut points, colors)) = sea_of(mesh) else { return };
+        // Where in the world, or the waves would begin anew in every piece of sea.
+        points.iter_mut().for_each(|p| *p += middle);
         let mut all: Vec<[f32; 5]> = points
             .iter()
             .zip(&colors)
             .map(|(p, c)| {
                 let on_grid = ((*p - self.corner) / self.step.max(0.01)).round();
                 let known = near.then(|| self.spots.get((on_grid.y * self.size.x as f32 + on_grid.x) as usize).copied().flatten()).flatten();
-                let s = known.unwrap_or_else(|| afar(*p, depth(*c)));
+                let s = known.unwrap_or_else(|| if which == Water::Beside { self.beside(*p, depth(*c)) } else { afar(*p, depth(*c)) });
                 [s.late, s.open, s.toward.x, s.toward.y, depth(*c)]
             })
             .collect();
@@ -297,7 +358,7 @@ mod tests {
     /// A beach a metre deep every five metres out, the sea to the west.
     fn beach() -> Surf {
         let size = UVec2::new(41, 121);
-        let mut surf = Surf { step: 0.5, corner: Vec2::new(-10.0, -60.0), size, spots: vec![] };
+        let mut surf = Surf { step: 0.5, corner: Vec2::new(-10.0, -60.0), size, ..default() };
         let deep: Vec<_> = (0..size.x * size.y).map(|i| Some((-surf.place(i as usize).y / 5.0).clamp(-1.0, 8.0))).collect();
         surf.spots = surf.travel(&deep);
         surf
@@ -318,5 +379,28 @@ mod tests {
         let (out, breaking, edge) = (top(-38.0), top(-4.5), top(-0.6));
         assert!(breaking > out * 1.25, "{out} {breaking}");
         assert!(edge < breaking * 0.4, "{breaking} {edge}");
+    }
+
+    #[test]
+    fn a_lagoon_lies_still() {
+        let calm = Calm { step: 8.0, open: vec![100, 100, 100, 100, 0, 100, 50, 50, 50] };
+        assert_eq!(calm.open(Vec2::ZERO), 0.0);
+        assert!((calm.open(Vec2::new(0.0, -7.99)) - 0.5).abs() < 0.01, "west is the last row");
+        assert!((calm.open(Vec2::new(0.0, 7.99)) - 1.0).abs() < 0.01);
+        assert_eq!(calm.open(Vec2::new(500.0, 0.0)), 1.0);
+        assert_eq!(Calm::default().open(Vec2::ZERO), 1.0);
+    }
+
+    #[test]
+    fn the_sea_beside_goes_on_where_the_surveyed_one_ends() {
+        let surf = beach();
+        // Along the edge both say the same; well beyond it the open sea is as anywhere.
+        for z in [-40.0, -12.0, -3.0] {
+            let q = Vec2::new(10.0, z);
+            let (edge, there) = (surf.spots[surf.size.x as usize * ((z + 60.0) * 2.0) as usize + 40].unwrap(), surf.beside(q, -z / 5.0));
+            assert!((edge.late - there.late).abs() < 0.01 && (edge.open - there.open).abs() < 0.01 && edge.toward.distance(there.toward) < 0.01);
+            let (far, open) = (surf.beside(q + Vec2::X * 31.0, 5.0), afar(q + Vec2::X * 31.0, 5.0));
+            assert_eq!((far.late, far.open), (open.late, open.open));
+        }
     }
 }

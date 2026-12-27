@@ -270,6 +270,8 @@ fn take_photos(
     mut splashes: MessageWriter<crate::world::Splash>,
     mut lanterns: Query<(Entity, &mut Transform, &mut avian3d::prelude::LinearVelocity), With<crate::world::hand_lamp::HandLamp>>,
     mut exit: MessageWriter<AppExit>,
+    behind: Res<crate::world::tiles::Behind>,
+    mut patience: Local<u32>,
 ) {
     // Pictures are only fair once everything has arrived.
     if *settled < 90 {
@@ -286,6 +288,15 @@ fn take_photos(
     if index >= photos.views.len() && unbuilt(&mut waited) {
         return;
     }
+    // Land in tiles has to catch up first.
+    if step == PHOTO_FRAMES / 2 && behind.0 {
+        if *patience < 6000 {
+            *patience += 1;
+            return;
+        }
+        warn!("a picture is taken before all the land has come");
+    }
+    *patience = 0;
     photos.frame += 1;
     let Some(view) = photos.views.get(index) else {
         exit.write(AppExit::Success);
