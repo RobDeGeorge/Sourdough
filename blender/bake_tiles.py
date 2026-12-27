@@ -17,6 +17,7 @@ always PATCH steps wide. Rows run towards the sea, as in Blender.
 import argparse
 import importlib.util
 import json
+import math
 import struct
 import sys
 from pathlib import Path
@@ -57,7 +58,9 @@ class Rain:
             before = land.z.copy()
             land.seed = (self.recipe.SEED * 1_000_003 + i * 7919 + j * 104_729) % (2**31)
             wide = 2 * (r + more)
-            land.erode(int(wide * wide * DROPS))
+            # Out at sea no rain reaches the ground, and it would take as long as on land.
+            if before.max() > (-math.inf if land.water is None else land.water - 2.0):
+                land.erode(int(wide * wide * DROPS))
             m = round(more / self.recipe.STEP)
             self.kept[i, j] = (land.z - before)[m:-m, m:-m].astype(np.float32)
         return self.kept[i, j]
