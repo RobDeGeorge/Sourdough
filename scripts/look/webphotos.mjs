@@ -10,7 +10,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // On the disk: /tmp is memory on kora. Broken off, it takes its browser and this folder along.
 const DISK = '/home/kora/mindtide-work/.tmp';
 const profile = mkdtempSync(join(process.env.TMPDIR ?? (existsSync(DISK) ? DISK : tmpdir()), 'mt-')); const port = 9500 + Math.floor(Math.random() * 400);
-const b = spawn('chromium', ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--window-size=1280,720', '--use-angle=vulkan', '--ignore-gpu-blocklist', ...(process.env.FLAGS?.split(' ') ?? []), ...(process.env.UNCAPPED ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []), 'about:blank'], { stdio: 'ignore', detached: true });
+const b = spawn('chromium', ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--window-size=1280,720', '--use-angle=vulkan', '--ignore-gpu-blocklist', '--disable-features=BackForwardCache', ...(process.env.FLAGS?.split(' ') ?? []), ...(process.env.UNCAPPED ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []), 'about:blank'], { stdio: 'ignore', detached: true });
 // The whole group, and a moment: its helpers write a last file after the browser itself is gone.
 const tidy = () => { try { process.kill(-b.pid, 'SIGKILL'); } catch {} Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400); rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); };
 for (const sign of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sign, () => process.exit(143));

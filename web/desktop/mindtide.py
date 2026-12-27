@@ -145,7 +145,7 @@ def signed(raw: bytes, seal: bytes) -> bool:
         # Should it hang or not start at all, that is no signature: the version that is here is played.
         try:
             return subprocess.run(["ssh-keygen", "-Y", "verify", "-f", os.path.join(t, "who"), "-I", "mindtide", "-n", "mindtide-desktop",
-                                   "-s", os.path.join(t, "seal")], input=raw, capture_output=True, timeout=20, check=False).returncode == 0
+                                   "-s", os.path.join(t, "seal")], input=raw, capture_output=True, timeout=5, check=False).returncode == 0
         except (OSError, subprocess.SubprocessError):
             return False
 
@@ -299,19 +299,24 @@ def renew_launcher() -> None:
         pass
 
 
+def update_patiently() -> bool:
+    """Another version may go live just while this one is being fetched: then its list is asked for anew."""
+    for attempt in range(3):
+        try:
+            return update()
+        except Trouble as e:
+            if attempt == 2:
+                raise
+            note(f"{e} Trying again")
+            time.sleep(2)
+    return False
+
+
 def bring_up_to_date() -> None:
     """Whatever goes wrong here, a game that is on this computer can still be played."""
     try:
-        for attempt in range(2):
-            try:
-                if update():
-                    tell("The new version is in place.")
-                break
-            except Trouble:
-                # Another version may have gone live while this one was being fetched.
-                if attempt:
-                    raise
-                time.sleep(2)
+        if update_patiently():
+            tell("The new version is in place.")
         renew_launcher()
     except (*AWAY, OSError, Trouble) as e:
         if isinstance(e, Trouble):
@@ -439,7 +444,7 @@ def install() -> int:
     with open(os.path.join(DATA, "lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
-            update()
+            update_patiently()
         except AWAY as e:
             raise Trouble("The launcher is installed, but kora has no desktop version of the game to fetch yet.") from e
     program = os.path.join(CURRENT, PROGRAM)

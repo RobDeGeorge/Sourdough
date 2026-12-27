@@ -28,6 +28,8 @@ class Kora(http.server.BaseHTTPRequestHandler):
         if how == "elsewhere":
             self.send_response(302); self.send_header("Location", "/desktop/evil"); self.end_headers(); return
         data = served.get(self.path)
+        if how == "deploy meanwhile":  # the answer is of the new one, and so is all that follows
+            live("newer"); data = served[self.path]
         if data is None:
             self.send_error(404); return
         self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers()
@@ -94,6 +96,9 @@ def played():
 
 code, said = go("install", stdin=LAUNCHER)
 check("kora without anything: a plain word, nothing installed", code == 1 and "does not answer" in said and not os.path.exists(data), said)
+live("older"); hurt["/desktop/mindtide"] = "deploy meanwhile"
+code, said = go("install", stdin=LAUNCHER); check("a deploy during the very first download: fetched anew, not a word", code == 0 and "whole" not in said, said)
+go(); check("and the new one plays", (played() or [""])[0].startswith("newer")); go("remove")
 one = live("one")
 code, said = go("install", stdin=LAUNCHER)
 check("install", code == 0 and os.path.isfile(os.path.join(data, "current/mindtide")), said)
