@@ -166,8 +166,9 @@ waiting for tests, most of them speed tests of the same slowdown. So:
    Then tell the others and the owner. `scripts/mt back --list` shows what can be had. To mend it: `git merge main` in your
    branch, `git revert` the commit that went back, and then the mend; without the revert your work is missing from what goes live.
 6. `scripts/board done 7 "what the owner will notice" --as yourname`.
-7. Made your own folder? leave it, then `/home/kora/mindtide-dev/scripts/mt tidy yourname`.
-   It deletes the folder and branch, and refuses if anything in them is not live.
+7. Made your own folder? leave it, then `/home/kora/mindtide/scripts/mt tidy yourname`.
+   It deletes the folder and the branch checked out in it, and refuses if anything there is not live or still in use.
+   Results in `target/` it names first. Without a name it lists what could go.
 
 Stopping before it is finished: commit, then
 `scripts/board release 7 "what works, what is left, which branch" --as yourname`.
