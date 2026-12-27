@@ -212,6 +212,26 @@ struct Photos {
 
 const PHOTO_FRAMES: usize = 40;
 
+/// `MINDTIDE_RESTLESS=1` names, every two seconds, what physics cannot put to rest: a thing
+/// that moves more than half its thickness a step is swept, and that is dear.
+fn restless(
+    time: Res<Time<Fixed>>,
+    mut step: Local<u32>,
+    bodies: Query<(&Name, &avian3d::prelude::RigidBody, &Transform, &avian3d::prelude::LinearVelocity, &avian3d::prelude::AngularVelocity, &avian3d::dynamics::rigid_body::body_size_metrics::BodySizeMetrics), Without<avian3d::prelude::Sleeping>>,
+) {
+    *step += 1;
+    if *step % 120 != 0 {
+        return;
+    }
+    let awake: Vec<_> = bodies.iter().filter(|b| *b.1 == avian3d::prelude::RigidBody::Dynamic).collect();
+    println!("awake after {} steps: {}", *step, awake.len());
+    for (name, _, at, v, w, size) in awake {
+        let far = (v.length() + w.length() * size.sweep_radius) * time.delta_secs();
+        let swept = if far > 0.5 * size.ccd_thickness { "SWEPT" } else { "" };
+        println!("  {name} at {:.1} moves {:.1} mm a step, {:.1} mm thick {swept}", at.translation, far * 1000.0, size.ccd_thickness * 1000.0);
+    }
+}
+
 fn take_photos(
     mut commands: Commands,
     mut photos: ResMut<Photos>,
@@ -300,6 +320,9 @@ pub struct AutotestPlugin;
 
 impl Plugin for AutotestPlugin {
     fn build(&self, app: &mut App) {
+        if std::env::var("MINDTIDE_RESTLESS").is_ok() {
+            app.add_systems(FixedPostUpdate, restless.run_if(in_state(AppState::Playing)));
+        }
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, count_unbuilt.in_set(RenderSystems::Cleanup));
         }

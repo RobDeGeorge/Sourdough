@@ -56,7 +56,8 @@ t_turn() {
     exec 7>&- 6>&-
     sleep 0.2
   done
-  if [ -n "$short" ]; then exec 3>"$BUILDING.short-runs"; flock -s 3; fi
+  if [ -n "$short" ]; then exec 3>"$BUILDING.short-runs"; flock -s 3
+  elif [ "$rank" = 2 ]; then exec 3>"$BUILDING.long-runs"; flock -s 3; fi
   exec 6>&- 4>&-
   MT_ALONE=1 "$@" 7>&- 3>&-
 }
@@ -110,7 +111,8 @@ scripts/mt <command>
   lend      build the browser version of your last commit and put it where rhea and zion find it:
             scripts/mt lend <name>
   deploy    put checked, reviewed work live on the Cave: scripts/mt deploy [commit] --as <your-name>
-            (--owner-said-so: the owner wants it though it is slow or nobody reviewed it)
+            (--owner-said-so: the owner wants it though it is slow or nobody reviewed it;
+            --go-first: before somebody who passed earlier and has not gone live yet)
   workspace make a working copy of your own: scripts/mt workspace <your-name>
   tidy      remove that copy once its work is live: scripts/mt tidy <your-name>
 H
@@ -194,7 +196,7 @@ t_new-area() {
   t_export "$1"
 }
 
-t_test() { cargo test --quiet --features autotest; }
+t_test() { one_build cargo test --quiet --features autotest; }
 
 # A route needs no window, no graphics card and no lock: MINDTIDE_BLIND leaves the drawing
 # out, and the world's time goes as fast as the processor can. Several go side by side,
@@ -332,9 +334,11 @@ quiet() {
   # Build after build came once, and pictures of a minute stood behind them for two hours. So whoever
   # is about to build, and holds no turn, first lets the short jobs through: five minutes at most.
   if [ -z "${MT_ALONE:-}" ]; then
-    local until=""
+    local until="" big=$((SECONDS + 1800))
     exec 5>"$BUILDING"
-    while flock 5; short_ones; do
+    while flock 5; short_ones || long_one; do
+      # A browser takes minutes to grow to its 4 GB: whoever has the turn with one is let finish.
+      if long_one && [ "$SECONDS" -lt "$big" ]; then flock -u 5; sleep "${LONG_WAIT:-5}"; continue; fi
       [ -n "$until" ] || { until=$((SECONDS + ${SHORT_WAIT:-300})); echo "short jobs first, five minutes at most"; }
       [ "$SECONDS" -lt "$until" ] || break
       flock -u 5; sleep 2
@@ -348,6 +352,7 @@ quiet() {
 short_ones() {
   ! flock -n "$BUILDING.short-runs" true || { ! flock -n "$BUILDING.short-waits" true && flock -n "$LOCK" true; }
 }
+long_one() { ! flock -n "$BUILDING.long-runs" true; }
 # A browser or a browser build needs up to 5 GB. Without it the kernel kills one of them,
 # and it looks like a fault of the game. Wait ten minutes for it, then say so.
 room() {
@@ -362,13 +367,15 @@ room() {
   ps -eo rss,args --sort=-rss | awk 'NR > 1 && NR < 6 {printf "      %d MB  %s\n", $1 / 1024, substr($0, index($0, $2), 80)}'
   return 1
 }
+# Memory is looked at when it is really about to begin: before the wait says nothing about after it.
+with_room() { flock -s "$COMPILING" true; room; "$@"; }
 big_build() {
-  room
-  local own=()
+  local own=() first=with_room
+  if [ -n "${MT_ALONE:-}" ] && [ -z "${MT_QUIET:-}" ]; then with_room true; first=""; fi # `quiet` can start only programs then
   if systemctl --user show-environment >/dev/null 2>&1; then
     own=(systemd-run --user --scope --quiet --collect -p OOMPolicy=continue -p MemoryMax=11G -p MemorySwapMax=2G)
   fi
-  quiet "${own[@]}" bash -c 'echo 800 >/proc/self/oom_score_adj; exec "$@"' build "$@"
+  quiet $first "${own[@]}" bash -c 'echo 800 >/proc/self/oom_score_adj; exec "$@"' build "$@"
 }
 
 # Whether these are as in what is live, counting what is not committed yet.
@@ -380,7 +387,38 @@ only_page() { as_live src assets Cargo.toml Cargo.lock tests ':!tests/web.mjs'; 
 # `scripts/mt spare`, and stand still while something is measured. Pictures wait for it too.
 SPARE=mindtide-spare.slice
 MEASURING=/home/kora/mindtide-board/.measuring
+# A native build takes up to 2 GB, and four at once came beside a browser build: 1.8 GB were left.
+# So one at a time, whoever's it is, and only with room for it and for what a browser build
+# that runs has yet to take. While it waits for memory it holds nothing.
+COMPILING=/home/kora/mindtide-board/.compiling
+build_needs() {
+  local need=2500 has
+  if [ -z "${MT_QUIET:-}" ] && ! flock -s -n "$BUILDING" true; then
+    has=$(ps -eo rss,args | awk '/[r]ustc .*wasm32-unknown-unknown/ {n += $1} END {print int(n / 1024)}')
+    [ "$has" -ge 4500 ] || need=$((need + 4500 - has))
+  fi
+  echo "$need"
+}
+one_build() {
+  local compiling rc=0 i need said=""
+  for i in $(seq 721); do
+    need=$(build_needs)
+    if [ "$(free_mb)" -ge "$need" ]; then
+      exec {compiling}>"$COMPILING"
+      if flock -n "$compiling" && [ "$(free_mb)" -ge "$need" ]; then
+        MT_COMPILING=1 "$@" || rc=$?
+        exec {compiling}>&-; return $rc
+      fi
+      exec {compiling}>&-
+      [ "$said" = other ] || { echo "waiting for another agent's native build" >&2; said=other; }
+    else [ "$said" = memory ] || { echo "waiting for memory to build in: $(free_mb) MB free, $need needed" >&2; said=memory; }
+    fi
+    sleep "${BUILD_WAIT:-5}"
+  done
+  echo "FAIL  no room to build for an hour: $(free_mb) MB free, $need needed. Nothing is wrong with the work" >&2; return 1
+}
 t_spare() {
+  if [ "${1:-}" = cargo ] && [ -z "${MT_COMPILING:-}" ]; then one_build t_spare "$@"; return; fi
   local own=()
   # Small Blender work, on a scratch file or one thing, need not queue behind a whole check:
   # given a cap it cannot starve the others, and it is not shown the graphics card.
@@ -887,9 +925,25 @@ t_lend() {
   echo "lent: $to (sha256sum -c sums.txt there tells when all of it has arrived)"
 }
 
+# Who passed first goes live first: going live before them makes their check worth nothing, for it was
+# measured beside what was live then. For an hour; what waits longer, such as for the owner, holds up nobody.
+passed_before() { # the commit to put live, its result
+  local d c mine; mine=$(date -d "$(cat "$2/passed")" +%s)
+  for d in "$RESULTS"/*/; do
+    [ -f "$d/passed" ] && [ ! "$d" -ef "$2" ] || continue
+    c=$(cat "$d/commit"); local at; at=$(date -d "$(cat "$d/passed")" +%s)
+    [ "$at" -lt "$mine" ] && [ $(($(date +%s) - at)) -lt 3600 ] || continue
+    ! grep -q '^TOO SLOW' "$d/speed.txt" 2>/dev/null || continue
+    # Made on the game that is live now (helpers may have come since), not live itself, and not part of this one.
+    [ "$(vouched "$(git merge-base "$c" main)")" = "$(vouched main)" ] && ! git merge-base --is-ancestor "$c" main || continue
+    ! git merge-base --is-ancestor "$c" "$1" || continue
+    echo "${c:0:7}, passed $(cat "$d/passed"): $(if [ -f "$d/members" ]; then cut -d' ' -f1 "$d/members" | paste -sd' '; else git log -1 --format=%s "$c"; fi)"
+  done
+}
+
 t_deploy() {
-  local who="" said="" commit="" d tried yes="" b sha
-  while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; --owner-said-so) said=1 ;; --owner-ok) yes=${2:-}; shift ;; *) commit=$1 ;; esac; shift; done
+  local who="" said="" commit="" d tried yes="" b sha past="" others
+  while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; --owner-said-so) said=1 ;; --owner-ok) yes=${2:-}; shift ;; --go-first) past=1 ;; *) commit=$1 ;; esac; shift; done
   if [ -z "$commit" ]; then [ -z "$(git status --porcelain)" ] || { echo "commit your work first, or name the commit to put live"; exit 1; }; fi
   # Called by the live copy's own path it stands in the live folder, where there is nothing to put live.
   if [ "$PWD" = "$LIVE" ] && [ -n "$commit$who" ]; then echo "nothing went live: this is the live folder. Use scripts/mt deploy in your own"; exit 1; fi
@@ -897,7 +951,14 @@ t_deploy() {
   if [ "$PWD" != "$LIVE" ]; then
     named "$who"
     if ! git merge-base --is-ancestor main "$commit"; then
-      echo "somebody went live since you began: git rebase main, scripts/mt check, then deploy"; exit 1
+      # Only notes or helpers went live since? They are taken in, and the game is still the one that was checked.
+      others=$(git merge-tree --write-tree "$commit" main 2>/dev/null) || others=""
+      if [ -n "$others" ] && [ "$(vouched "$others")" = "$(vouched "$commit")" ] && [ "$(vouched "$(git merge-base "$commit" main)")" = "$(vouched main)" ]; then
+        commit=$(git commit-tree "$others" -p "$commit" -p main -m "Take in the notes and helpers that went live meanwhile")
+        echo "only notes and helpers went live since: they are taken in, as ${commit:0:7}"
+      else
+        echo "somebody went live since you began: git rebase main, scripts/mt check, then deploy"; exit 1
+      fi
     fi
     if [ "$(vouched "$commit")" = "$(vouched main)" ]; then
       echo "the game is as it is live: only notes and helpers go in"
@@ -919,6 +980,11 @@ t_deploy() {
       if [ "$({ reviews_of "$commit"; cat "$d/reviews" 2>/dev/null || true; } | awk -v me="$who" '$1 != me {v=$2} END {print v}')" != ok ]; then
         echo "nobody else has looked at it and said ok: scripts/mt review"; reviews_of "$commit"; cat "$d/reviews" 2>/dev/null || true; exit 1
       fi
+    fi
+    others=$(passed_before "$commit" "$d")
+    if [ -n "$others" ]; then
+      echo "passed before this one, and not live yet:"; echo "$others"
+      [ -n "$past" ] || { echo "if this goes live first they must be checked all over again. Ask them; if they agree, or cannot go live soon: --go-first"; exit 1; }
     fi
     git -C "$LIVE" merge --ff-only "$commit"
     rm -rf "$LIVE/dist.new"; cp -a "$d/dist" "$LIVE/dist.new"

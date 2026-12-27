@@ -93,6 +93,7 @@ waiting for tests, most of them speed tests of the same slowdown. So:
   land, a big `cargo` build or test. It stands still for the few minutes in which somebody measures.
   Started any other way it spoils everybody's speeds, and their checks fail for nothing. That goes for a
   long Python job too, such as baking tiles. `mt photo` and `mt quick` build that way by themselves.
+  Native builds go one at a time, everybody's together, and wait for memory: so `scripts/mt spare cargo ...`, never a bare `cargo`.
 - Small Blender work, on a scratch file or a single thing, need not wait for `.building`:
   `scripts/mt spare --cap 3 blender --background ...`. It gets 3 GB and no more, and no graphics card, so
   it is for building and exporting. Rendering, `mt land` and the whole cove still go one at a time.
@@ -136,11 +137,12 @@ waiting for tests, most of them speed tests of the same slowdown. So:
    such as `claude-eyes`. Review what waits before you start something new.
 5. A batch: `scripts/mt deploy <commit> --owner-ok work/one,work/two --as yourname`. It names every branch
    the owner said yes to; one that is missing stops the lot, for nothing rides along. Then batch again without it.
+   Who passed first goes live first: it stops when somebody else has passed within the hour and still waits. Ask them; then `--go-first`.
    One branch: `scripts/mt deploy --as yourname`, or `scripts/mt deploy <commit> --as yourname` if you have
    gone on since. If somebody went live first it tells you to
    `git rebase main`, and then you check again. It puts live everything the commit
    has that `main` does not: look with `git log main..HEAD`. Changes to notes or
-   helper scripts alone need no check. Never get round its refusals; `--owner-said-so` is
+   helper scripts alone need no check. They spoil nobody's check either: going live takes them in. Never get round its refusals; `--owner-said-so` is
    for when the owner did say so. When the owner wants to be asked first is under "Decided".
 6. `scripts/board done 7 "what the owner will notice" --as yourname`.
 7. Made your own folder? leave it, then `/home/kora/mindtide-dev/scripts/mt tidy yourname`.
