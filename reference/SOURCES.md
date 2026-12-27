@@ -106,3 +106,34 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `bottle/03.jpg` | [Blue bottles.jpg](https://commons.wikimedia.org/wiki/File:Blue_bottles.jpg) | holly from asheville, NC | CC BY 2.0 |
 | `bottle/04.jpg` | [Blue glass sputum bottle, England, 1871-1920 Wellcome L00587](https://commons.wikimedia.org/wiki/File:Blue_glass_sputum_bottle,_England,_1871-1920_Wellcome_L0058775.jpg) | unknown | CC BY 4.0 |
 | `bottle/05.jpg` | [Bluebottel.jpg](https://commons.wikimedia.org/wiki/File:Bluebottel.jpg) | Taro Taylor | CC BY 2.0 |
+| `bracken/01.jpg` | [Pteridium aquilinum kz02.jpg](https://commons.wikimedia.org/wiki/File:Pteridium_aquilinum_kz02.jpg) | Krzysztof Ziarnek, Kenraiz | CC BY-SA 4.0 |
+| `bracken/02.jpg` | [Pteridium aquilinum cf. subsp. latiusculum, Abernethy Forest](https://commons.wikimedia.org/wiki/File:Pteridium_aquilinum_cf._subsp._latiusculum,_Abernethy_Forest_(52378821645).jpg) | Sam Thomas | CC BY 2.0 |
+| `bracken/03.jpg` | [Starr 030419-0133 Pteridium aquilinum var. decompositum.jpg](https://commons.wikimedia.org/wiki/File:Starr_030419-0133_Pteridium_aquilinum_var._decompositum.jpg) | Forest &amp; Kim Starr | CC BY 3.0 |
+| `gorse/01.jpg` | [Gorse by the Ceredigion Coast Path - geograph.org.uk - 34927](https://commons.wikimedia.org/wiki/File:Gorse_by_the_Ceredigion_Coast_Path_-_geograph.org.uk_-_3492783.jpg) | Bill Boaden | CC BY-SA 2.0 |
+| `gorse/02.jpg` | [Ulex europaeus kz03.jpg](https://commons.wikimedia.org/wiki/File:Ulex_europaeus_kz03.jpg) | Krzysztof Ziarnek, Kenraiz | CC BY-SA 4.0 |
+| `gorse/03.jpg` | [Ulex europaeus Mynydd Carningli bud.jpg](https://commons.wikimedia.org/wiki/File:Ulex_europaeus_Mynydd_Carningli_bud.jpg) | Kieran Roy Powell | CC BY 4.0 |
+| `heather/01.jpg` | [Haltern am See, Westruper Heide -- 2015 -- 8306-10.jpg](https://commons.wikimedia.org/wiki/File:Haltern_am_See,_Westruper_Heide_--_2015_--_8306-10.jpg) | Dietmar Rabich | CC BY-SA 4.0 |
+| `heather/02.jpg` | [Struikhei (Calluna vulgaris). Locatie, Stuttebosch in de len](https://commons.wikimedia.org/wiki/File:Struikhei_(Calluna_vulgaris)._Locatie,_Stuttebosch_in_de_lendevallei._Provincie_Friesland.jpg) | Dominicus Johannes Bergsma | CC BY-SA 4.0 |
+| `heather/03.jpg` | [Heather (Calluna vulgaris) (8131469180).jpg](https://commons.wikimedia.org/wiki/File:Heather_(Calluna_vulgaris)_(8131469180).jpg) | AnemoneProjectors ( talk ) ( Flickr ) | CC BY-SA 2.0 |
+| `heather/04.jpg` | [Erica cinerea (49103883563).jpg](https://commons.wikimedia.org/wiki/File:Erica_cinerea_(49103883563).jpg) | Umberto Ferrando | CC BY 2.0 |
+| `thrift/01.jpg` | [Armeria maritima (plants).jpg](https://commons.wikimedia.org/wiki/File:Armeria_maritima_(plants).jpg) | Hans Hillewaert | CC BY-SA 3.0 |
+| `thrift/02.jpg` | [Armeria maritima subsp. halleri kz01.jpg](https://commons.wikimedia.org/wiki/File:Armeria_maritima_subsp._halleri_kz01.jpg) | Krzysztof Ziarnek, Kenraiz | CC BY-SA 4.0 |
+| `thrift/03.jpg` | [Armeria maritima subsp. halleri kz06.jpg](https://commons.wikimedia.org/wiki/File:Armeria_maritima_subsp._halleri_kz06.jpg) | Krzysztof Ziarnek, Kenraiz | CC BY-SA 4.0 |
+| `daisy/01.jpg` | [Leucanthemum vulgare Jastrun właściwy 2023-05-14 Sołtysowice](https://commons.wikimedia.org/wiki/File:Leucanthemum_vulgare_Jastrun_w%C5%82a%C5%9Bciwy_2023-05-14_So%C5%82tysowice_03.jpg) | Agnieszka Kwiecień, Nova | CC BY-SA 4.0 |
+| `daisy/02.jpg` | [Leucanthemum vulgare Jastrun właściwy 2023-05-14 Sołtysowice](https://commons.wikimedia.org/wiki/File:Leucanthemum_vulgare_Jastrun_w%C5%82a%C5%9Bciwy_2023-05-14_So%C5%82tysowice_05.jpg) | Agnieszka Kwiecień, Nova | CC BY-SA 4.0 |
+| `daisy/03.jpg` | [Leucanthemum vulgare 'Filigran' Flower 2200px.jpg](https://commons.wikimedia.org/wiki/File:Leucanthemum_vulgare_%27Filigran%27_Flower_2200px.jpg) | Photo by and (c)2008 Derek Ramsey ( Ram-Man ). Co-attribution must be given to t | CC BY-SA 3.0 |
+| `hawthorn/01.jpg` | [Windswept hawthorn above Holywell, Eastbourne.jpg](https://commons.wikimedia.org/wiki/File:Windswept_hawthorn_above_Holywell,_Eastbourne.jpg) | Simon Burchell | CC BY-SA 4.0 |
+| `hawthorn/02.jpg` | [Windswept Hawthorn tree, on Stoke Pero Common - geograph.org](https://commons.wikimedia.org/wiki/File:Windswept_Hawthorn_tree,_on_Stoke_Pero_Common_-_geograph.org.uk_-_2563329.jpg) | Roger Cornfoot | CC BY-SA 2.0 |
+| `hawthorn/03.jpg` | [Crataegus-laevigata-bark.jpg](https://commons.wikimedia.org/wiki/File:Crataegus-laevigata-bark.jpg) | Sten Porse | CC BY-SA 3.0 |
+| `foxglove/01.jpg` | [Digitalis purpurea kz14.jpg](https://commons.wikimedia.org/wiki/File:Digitalis_purpurea_kz14.jpg) | Krzysztof Ziarnek, Kenraiz | CC BY 4.0 |
+| `foxglove/02.jpg` | [Digitalis purpurea LC0101.jpg](https://commons.wikimedia.org/wiki/File:Digitalis_purpurea_LC0101.jpg) | Jörg Hempel | CC BY-SA 3.0 de |
+| `foxglove/03.jpg` | [Een Digitalis in ontwikkeling. Locatie. De Famberhorst. 26-0](https://commons.wikimedia.org/wiki/File:Een_Digitalis_in_ontwikkeling._Locatie._De_Famberhorst._26-04-2020._(actm.)_01.jpg) | Agnes Monkelbaan | CC BY-SA 4.0 |
+| `reed/01.jpg` | [Phragmites (6887921959).jpg](https://commons.wikimedia.org/wiki/File:Phragmites_(6887921959).jpg) | U.S. Fish and Wildlife Service Headquarters | Public domain |
+| `reed/02.jpg` | [Phragmites australis, Salagou Lake, Liausson 01.jpg](https://commons.wikimedia.org/wiki/File:Phragmites_australis,_Salagou_Lake,_Liausson_01.jpg) | Christian Ferrer | CC BY-SA 4.0 |
+| `reed/03.jpg` | [Starr-071224-0561-Phragmites australis-plumes-Wetlands Trail](https://commons.wikimedia.org/wiki/File:Starr-071224-0561-Phragmites_australis-plumes-Wetlands_Trail_Lake_Mead-Nevada_(31369805572).jpg) | Forest and Kim Starr | CC BY 3.0 us |
+| `sea-holly/01.jpg` | [Eryngium maritimum Mikołajek nadmorski 2021-06-23 02.jpg](https://commons.wikimedia.org/wiki/File:Eryngium_maritimum_Miko%C5%82ajek_nadmorski_2021-06-23_02.jpg) | Agnieszka Kwiecień, Nova | CC BY-SA 4.0 |
+| `sea-holly/02.jpg` | [Eryngium maritimum Mikołajek nadmorski 2020-07-03 04.jpg](https://commons.wikimedia.org/wiki/File:Eryngium_maritimum_Miko%C5%82ajek_nadmorski_2020-07-03_04.jpg) | Agnieszka Kwiecień, Nova | CC BY-SA 4.0 |
+| `sea-holly/03.jpg` | [Eryngium maritimum Mikołajek nadmorski 2020-07-03 05.jpg](https://commons.wikimedia.org/wiki/File:Eryngium_maritimum_Miko%C5%82ajek_nadmorski_2020-07-03_05.jpg) | Agnieszka Kwiecień, Nova | CC BY-SA 4.0 |
+| `willow/01.jpg` | [Salix cinerea habitus in spring Germany.jpg](https://commons.wikimedia.org/wiki/File:Salix_cinerea_habitus_in_spring_Germany.jpg) | BCB | Public domain |
+| `willow/02.jpg` | [Salix cinerea kz15.jpg](https://commons.wikimedia.org/wiki/File:Salix_cinerea_kz15.jpg) | Krzysztof Ziarnek, Kenraiz | CC BY-SA 4.0 |
+| `willow/03.jpg` | [Salix cinerea kz19.jpg](https://commons.wikimedia.org/wiki/File:Salix_cinerea_kz19.jpg) | Krzysztof Ziarnek, Kenraiz | CC BY-SA 4.0 |

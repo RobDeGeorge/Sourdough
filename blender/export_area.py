@@ -211,10 +211,8 @@ def check(area_id, out, glb_names):
         warnings.append(f'lore.json talks about "{spare}", which is not in the scene')
 
     lights = len(out["lights"]) + len(out["beacons"])
-    # The great lamps come first in the game's list.
-    lamps = lights + len(layout["beacons"])
-    if lamps > MAX_LAMPS:
-        warnings.append(f"{lamps} lamps, the great ones counted: the game lights the first {MAX_LAMPS}")
+    if lights > MAX_LAMPS:
+        warnings.append(f"{lights} lamps: the game lights the first {MAX_LAMPS}")
 
 
 def main():
