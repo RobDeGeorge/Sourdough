@@ -17,6 +17,7 @@ use bevy::world_serialization::WorldInstanceReady;
 use super::air::Air;
 use super::slates;
 use crate::area::CurrentArea;
+use crate::state::AppState;
 
 pub type Painted = ExtendedMaterial<StandardMaterial, PaintedLight>;
 
@@ -58,9 +59,10 @@ pub const PRINTS: usize = 24;
 /// Loose things that can shade what they stand on.
 pub const NEAR: usize = 12;
 
-/// What the ground of this area is painted with.
-#[derive(Resource)]
-pub struct LandPaint(pub Handle<Painted>);
+/// What the ground of this area is painted with: that of its scene, and that of its tiles.
+/// What is told to the ground, such as footprints, is told to all of them.
+#[derive(Resource, Default)]
+pub struct LandPaint(pub Vec<Handle<Painted>>);
 
 /// Matches `Surface` in assets/shaders/painted.wesl.
 #[derive(Clone, Copy, Debug, ShaderType)]
@@ -247,7 +249,10 @@ pub struct PaintedPlugin;
 
 impl Plugin for PaintedPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<Painted>::default()).add_observer(paint_scene);
+        app.add_plugins(MaterialPlugin::<Painted>::default())
+            .init_resource::<LandPaint>()
+            .add_systems(OnEnter(AppState::Loading), |mut lands: ResMut<LandPaint>| lands.0.clear())
+            .add_observer(paint_scene);
     }
 }
 
@@ -261,6 +266,7 @@ fn paint_scene(
     mut meshes: ResMut<Assets<Mesh>>,
     standard: Res<Assets<StandardMaterial>>,
     mut painted: ResMut<Assets<Painted>>,
+    mut lands: ResMut<LandPaint>,
     area: Res<CurrentArea>,
 ) {
     let mut done: HashMap<AssetId<StandardMaterial>, Handle<Painted>> = HashMap::default();
@@ -346,6 +352,6 @@ fn paint_scene(
         }
     }
     if let Some(land) = land {
-        commands.insert_resource(LandPaint(land));
+        lands.0.push(land);
     }
 }

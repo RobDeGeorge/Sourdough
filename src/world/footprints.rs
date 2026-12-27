@@ -28,10 +28,10 @@ impl Plugin for FootprintsPlugin {
 fn tread(
     mut steps: ResMut<Steps>,
     player: Query<&Motion, With<Player>>,
-    land: Option<Res<LandPaint>>,
+    land: Res<LandPaint>,
     mut painted: ResMut<Assets<Painted>>,
 ) {
-    let (Ok(body), Some(land)) = (player.single(), land) else { return };
+    let Ok(body) = player.single() else { return };
     let feet = body.feet();
     let moved = (feet - steps.last).xz();
     if body.ground.is_none() || moved.length() < STRIDE {
@@ -45,7 +45,10 @@ fn tread(
     let way = moved.normalize();
     let side = if steps.count % 2 == 0 { 0.11 } else { -0.11 };
     let at = feet.xz() + way.perp() * side;
-    let Some(mut paint) = painted.get_mut(&land.0) else { return };
-    paint.extension.surface.prints[steps.count % PRINTS] = Vec4::new(at.x, at.y, way.x, way.y);
+    for land in &land.0 {
+        if let Some(mut paint) = painted.get_mut(land) {
+            paint.extension.surface.prints[steps.count % PRINTS] = Vec4::new(at.x, at.y, way.x, way.y);
+        }
+    }
     steps.count += 1;
 }

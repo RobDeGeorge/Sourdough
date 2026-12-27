@@ -423,7 +423,7 @@ impl Plugin for TilesPlugin {
     }
 }
 
-fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>, mut painted: ResMut<Assets<Painted>>, mut under: ResMut<Underfoot>) {
+fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>, mut painted: ResMut<Assets<Painted>>, mut lands: ResMut<LandPaint>, mut under: ResMut<Underfoot>) {
     if !area.def.tiles {
         return;
     }
@@ -434,7 +434,7 @@ fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea
         base: StandardMaterial { fog_enabled: false, perceptual_roughness: 0.92, ..default() },
         extension: PaintedLight::new(&area, Kind::Land),
     });
-    commands.insert_resource(LandPaint(paint.clone()));
+    lands.0.push(paint.clone());
     commands.insert_resource(Land {
         plan: assets.load(format!("{folder}/tiles.json")),
         far: assets.load(format!("{folder}/far.land")),
