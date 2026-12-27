@@ -638,7 +638,8 @@ impl Bunch {
             .with_inserted_indices(Indices::U32(self.indices));
         // Not the positions: Bevy 0.20 forgets how to unpack them (`packed` in
         // grass.rs), and a whole patch is drawn in one spot.
-        mesh.compress_normals()?.compress_uv0()?.quantize_colors(AttributeQuantization::Float16)?.compress_indices();
+        mesh.compress_normals()?.quantize_colors(AttributeQuantization::Float16)?.compress_indices();
+        mesh.quantize_float32_attribute(Mesh::ATTRIBUTE_UV_0, AttributeQuantization::Float16)?;
         if afloat {
             mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, self.tangents);
             mesh.quantize_float32_attribute(Mesh::ATTRIBUTE_TANGENT, AttributeQuantization::Float16)?;

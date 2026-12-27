@@ -2,13 +2,19 @@
 // FLAGS: more for the browser (rhea needs --enable-features=Vulkan). CARD: what the graphics card's name must contain.
 // Views are grouped by their "hour", with one page load for each. An hour in QUERY ("&hour=17") overrides them all.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os'; import { join } from 'node:path';
 const [base, viewsFile, out, area] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const profile = mkdtempSync(join(tmpdir(), 'mt-')); const port = 9500 + Math.floor(Math.random() * 400);
-const b = spawn('chromium', ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--window-size=1280,720', '--use-angle=vulkan', '--ignore-gpu-blocklist', ...(process.env.FLAGS?.split(' ') ?? []), ...(process.env.UNCAPPED ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []), 'about:blank'], { stdio: 'ignore' });
+// On the disk: /tmp is memory on kora. Broken off, it takes its browser and this folder along.
+const DISK = '/home/kora/mindtide-work/.tmp';
+const profile = mkdtempSync(join(process.env.TMPDIR ?? (existsSync(DISK) ? DISK : tmpdir()), 'mt-')); const port = 9500 + Math.floor(Math.random() * 400);
+const b = spawn('chromium', ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--window-size=1280,720', '--use-angle=vulkan', '--ignore-gpu-blocklist', ...(process.env.FLAGS?.split(' ') ?? []), ...(process.env.UNCAPPED ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []), 'about:blank'], { stdio: 'ignore', detached: true });
+// The whole group, and a moment: its helpers write a last file after the browser itself is gone.
+const tidy = () => { try { process.kill(-b.pid, 'SIGKILL'); } catch {} Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400); rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); };
+for (const sign of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sign, () => process.exit(143));
+process.on('exit', tidy);
 let page; for (let i = 0; i < 60 && !page; i++) { await sleep(250); page = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).then((l) => l.find((t) => t.type === 'page')).catch(() => null); }
 const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r) => { ws.onopen = r; });
 let id = 0; const w = {}; const seen = new Set();
@@ -37,4 +43,4 @@ for (const v of views) {
   const { data } = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(join(out, `${v.name}.png`), Buffer.from(data, 'base64')); console.log(v.name, fps, 'fps');
 }
 }
-b.kill(); await sleep(400); rmSync(profile, { recursive: true, force: true }); process.exit(0);
+process.exit(0);

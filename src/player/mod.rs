@@ -116,6 +116,7 @@ fn spawn_player(mut commands: Commands, area: Res<CurrentArea>, mut intent: ResM
 }
 
 fn move_player(
+    mut commands: Commands,
     time: Res<Time>,
     area: Res<CurrentArea>,
     water: Sea,
@@ -123,9 +124,9 @@ fn move_player(
     mut intent: ResMut<PlayerIntent>,
     query: MoveAndSlide,
     mut was_low: Local<bool>,
-    player: Single<(Entity, &mut Collider, &MoveMode, &mut Swim, &mut Player, &mut Motion, &mut Transform)>,
+    player: Single<(Entity, &MoveMode, &mut Swim, &mut Player, &mut Motion, &mut Transform)>,
 ) {
-    let (entity, mut shape, mode, mut swim, mut player, mut motion, mut transform) = player.into_inner();
+    let (entity, mode, mut swim, mut player, mut motion, mut transform) = player.into_inner();
     // With no sea, only a fall out of the world counts as lost.
     let sea = water.level().unwrap_or(NO_SEA);
     let before = *motion;
@@ -195,7 +196,8 @@ fn move_player(
     }
     if *was_low != motion.low {
         *was_low = motion.low;
-        *shape = if motion.low { motion::low_collider() } else { motion::body_collider() };
+        // Not by `&mut Collider`: `query` reads everybody's, and Bevy refuses both in one system.
+        commands.entity(entity).insert(if motion.low { motion::low_collider() } else { motion::body_collider() });
     }
     transform.translation = motion.pos;
 }
