@@ -15,8 +15,8 @@
 use bevy::camera::primitives::CascadesFrusta;
 use bevy::light::{CascadeShadowConfig, SimulationLightSystems};
 use bevy::math::Vec3A;
-use bevy::math::primitives::HalfSpace;
 use bevy::prelude::*;
+use bevy::shape::HalfSpace;
 
 use crate::switches::switched_on;
 
