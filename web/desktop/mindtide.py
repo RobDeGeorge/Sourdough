@@ -333,8 +333,13 @@ def renew_launcher() -> None:
 
 
 def rehearse() -> int:
-    """Goes through what a start needs, but fetches no files of the game and plays nothing."""
-    is_whole(os.path.realpath(CURRENT), wanted()["files"])
+    """Goes through what a start needs, but fetches no files of the game and plays nothing. Nor does it tell the player
+    anything: they are about to play, and the launcher they have is good."""
+    try:
+        is_whole(os.path.realpath(CURRENT), wanted()["files"])
+    except (*AWAY, Trouble) as e:
+        print(f"not now: {e}", file=sys.stderr)
+        return 1
     program = os.path.join(os.path.realpath(CURRENT), PROGRAM)
     if os.path.isfile(program):
         lacking(program)
@@ -442,12 +447,14 @@ def run(link: str) -> int:
 
 
 def leaving() -> bool:
-    """Whether the game was closed last: its window is gone, but for some seconds it may still wait for the graphics driver."""
+    """Whether the game was closed just now: its window is gone, but for some seconds it may still wait for the graphics driver."""
     try:
         with open(STARTS, "rb") as f:
             f.seek(max(0, os.path.getsize(STARTS) - 200))
-            return f.read().rstrip().endswith(b" left as it should be")
-    except OSError:
+            when, _, what = f.read().rstrip().rpartition(b"\n")[2].partition(b" ")
+        # Not one from yesterday: then it is a new version being fetched that holds the lock.
+        return what == b"left as it should be" and abs(time.time() - int(when)) < 15
+    except (OSError, ValueError):
         return False
 
 
