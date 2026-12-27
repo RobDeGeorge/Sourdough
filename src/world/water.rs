@@ -177,10 +177,13 @@ fn stir(
         sea.slopes = Some(pool.slopes.clone());
         sea.rings = pool.rings();
     }
-    if let Some(mut bed) = land.and_then(|l| painted.get_mut(&l.0)) {
-        bed.extension.surface.pool = pool.place();
-        bed.extension.surface.rings = pool.rings();
-        bed.extension.ripples = Some(pool.slopes.clone());
+    // The ground of the scene, and that of the tiles.
+    for ground in land.iter().flat_map(|l| &l.0) {
+        if let Some(mut bed) = painted.get_mut(ground) {
+            bed.extension.surface.pool = pool.place();
+            bed.extension.surface.rings = pool.rings();
+            bed.extension.ripples = Some(pool.slopes.clone());
+        }
     }
 }
 
