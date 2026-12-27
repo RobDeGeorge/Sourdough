@@ -142,8 +142,9 @@ build_to_come() {
   has=$(ps -eo rss,args | awk '/[r]ustc / && !/wasm32/ {n += $1} END {print int(n / 1024)}')
   echo $((has < most ? most - has : 0))
 }
-# A world takes 2 GB, within its first minute; afterwards it has what it needs. Trials are called mindtide-few and the like.
-worlds_to_come() { ps -eo etimes,rss,args | awk '$3 ~ /(^|\/)mindtide[^\/.]*$/ && $1 < 60 && $2 < 2000000 {n += 2000 - $2 / 1024} END {print int(n)}'; }
+# A world takes 2 GB, within its first minute; afterwards it has what it needs. Trials are called mindtide-few and the like;
+# what cargo calls so in deps/ are the unit tests.
+worlds_to_come() { ps -eo etimes,rss,args | awk '$3 ~ /(^|\/)mindtide[^\/.]*$/ && $3 !~ /\/deps\// && $1 < 60 && $2 < 2000000 {n += 2000 - $2 / 1024} END {print int(n)}'; }
 free_mb() { awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo; }
 can_begin() { [ "$1" = 0 ] || { [ $(($(free_mb) - $(build_to_come))) -ge "$1" ] && flock -s -n "$BUILDING" true; }; }
 
@@ -339,7 +340,7 @@ walk_place() {
 }
 # For a world that is no walk: waits for room and a place, which it holds in `place` until it ends. The next one looks at
 # the memory only after this one has begun: from then on `worlds_to_come` counts it.
-is_world() { case "${1##*/}" in *.*) return 1 ;; mindtide*) [ -f "$1" ] && [ -x "$1" ] ;; *) return 1 ;; esac; }
+is_world() { case "$1" in */deps/*) return 1 ;; esac; case "${1##*/}" in *.*) return 1 ;; mindtide*) [ -f "$1" ] && [ -x "$1" ] ;; *) return 1 ;; esac; }
 world_place() {
   local said="" starting
   while :; do
