@@ -1,0 +1,20 @@
+{
+  "_about": "Hawthorn, small and pressed over by the sea wind, after reference/hawthorn. Not in the game yet: scripts/look/hawthorn.py draws it beside the photograph. Lengths in metres; colours linear, 0 to 1; threes are close by, some way off, far.",
+  "tall": [2.9, 1.3],
+  "wide": [1.35, 0.35],
+  "swept": 0.42,
+  "bole": [0.10, 0.09],
+  "stout": 0.074,
+  "gnarled": 0.34,
+  "ragged": 0.16,
+  "leaves": [3000, 860, 230],
+  "leaf": [0.115, 0.215, 0.420],
+  "hearts": [420, 150, 40],
+  "finest": [0.0085, 0.026, 0.060],
+  "strips": [0.021, 0.034, 0.060],
+  "bark_dark": [0.036, 0.031, 0.025],
+  "bark_light": [0.165, 0.150, 0.120],
+  "leaf_dark": [0.020, 0.027, 0.012],
+  "leaf_mid": [0.072, 0.082, 0.030],
+  "leaf_sunny": [0.180, 0.182, 0.078]
+}
