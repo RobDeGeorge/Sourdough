@@ -24,7 +24,7 @@ mod indoors;
 mod lights;
 pub mod loose;
 mod merge;
-mod needles;
+pub mod needles;
 pub mod moons;
 mod orders;
 mod painted;

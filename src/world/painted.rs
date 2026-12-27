@@ -17,7 +17,7 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use super::air::Air;
 use super::lights::SHADOW_ONLY;
-use super::needles::{As, FAR, solid};
+use super::needles::{As, solid};
 use super::slates;
 use crate::area::CurrentArea;
 
@@ -293,7 +293,8 @@ fn paint_scene(
         }
         if name.is_some_and(|n| n.0 == "Leaf_Pine" || n.0 == "Leaf_Far") {
             let woods = name.is_some_and(|n| n.0 == "Leaf_Far");
-            let Some(made) = meshes.get(&mesh.0).and_then(|m| solid(m, if woods { As::Clumps(area.spawn.pos.into()) } else { As::Strokes(3) })) else {
+            let needles = &area.recipes.needles;
+            let Some(made) = meshes.get(&mesh.0).and_then(|m| solid(m, if woods { As::Clumps(area.spawn.pos.into()) } else { As::Strokes }, needles)) else {
                 warn!("needles without cards to make them from");
                 continue;
             };
@@ -311,10 +312,12 @@ fn paint_scene(
                 continue;
             }
             let range = |from, to| VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(from, to) };
-            commands.entity(part).insert((NotShadowCaster, range(0.0, FAR)));
-            commands.spawn((ChildOf(part), solid.clone(), paint.clone(), NotShadowCaster, range(FAR, 10_000.0)));
+            commands.entity(part).insert((NotShadowCaster, range(0.0, needles.needles_to)));
+            commands.spawn((ChildOf(part), solid.clone(), paint.clone(), NotShadowCaster, range(needles.needles_to, 10_000.0)));
             // A shadow does not show single needles: the strokes throw it, unseen.
-            commands.spawn((ChildOf(part), solid, paint, SHADOW_ONLY));
+            if needles.shadow {
+                commands.spawn((ChildOf(part), solid, paint, SHADOW_ONLY));
+            }
         }
         if let Ok(object) = shapes.get(part)
             && names.get(object.parent()).is_ok_and(|n| n.starts_with("Slates_"))
