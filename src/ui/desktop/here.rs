@@ -8,13 +8,17 @@ use std::collections::BTreeMap;
 
 use super::unattended;
 use super::net::{Heard, Net, base64};
-use crate::area::{AreaHandles, Lore, Spot};
+use crate::area::{AreaHandles, CurrentArea, Held, Lore, Spot};
 use crate::messages::ToUi;
 use crate::state::Ease;
 
 #[derive(Resource, Default, Debug, Clone)]
 pub struct Here {
     pub area: String,
+    /// What the area is called.
+    pub name: String,
+    /// The place set into it, whose name what is left there goes by.
+    pub held: Option<Held>,
     pub pos: [f32; 3],
     pub target: [f32; 3],
     pub feet: f32,
@@ -36,10 +40,20 @@ impl Here {
         self.places.iter().map(|(name, spot)| (name, far(spot))).filter(|(_, far)| *far < 40.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(name, _)| name.as_str())
     }
 
+    /// The name to write beside something left at the spot where the player is.
+    pub fn filed(&self) -> &str {
+        Held::name(self.held.as_ref(), &self.area, self.pos)
+    }
+
+    /// Was something, with the name `area` beside it, left in this place?
+    pub fn has(&self, area: &str, at: [f32; 3]) -> bool {
+        Held::is_here(self.held.as_ref(), &self.area, area, at)
+    }
+
     /// Words said here and now, as the server wants them. `scripts/notes` and `scripts/talk` read it.
     pub fn say(&self, text: &str, hour: f32, picture: Option<&str>) -> Value {
         json!({
-            "text": text, "area": self.area, "pos": self.pos, "target": self.target, "mode": self.mode, "hour": hour,
+            "text": text, "area": self.filed(), "pos": self.pos, "target": self.target, "mode": self.mode, "hour": hour,
             "fps": self.fps.round(), "sharp": 1, "ease": self.ease, "near": self.near(), "picture": picture,
         })
     }
@@ -74,6 +88,7 @@ fn hear(
     mut events: MessageReader<ToUi>,
     lore: Res<Assets<Lore>>,
     handles: Option<Res<AreaHandles>>,
+    current: Option<Res<CurrentArea>>,
     time: Res<Time<Real>>,
     ease: Res<Ease>,
     mut here: ResMut<Here>,
@@ -86,8 +101,9 @@ fn hear(
     for event in events.read() {
         match event {
             ToUi::Arriving { .. } => here.known = false,
-            ToUi::Ready { area, .. } => {
-                here.area = area.clone();
+            ToUi::Ready { area, name } => {
+                (here.area, here.name) = (area.clone(), name.clone());
+                here.held = current.as_ref().and_then(|c| c.def.held());
                 here.places = handles.as_ref().and_then(|h| lore.get(&h.lore)).map(|l| l.places.clone()).unwrap_or_default();
             }
             ToUi::Facing { turn } => here.turn = *turn,

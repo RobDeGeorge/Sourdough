@@ -3,7 +3,11 @@
 mod air;
 mod airspace;
 mod beam;
+mod banks;
+mod fern;
 mod birds;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod blocks;
 mod boat;
 mod brook;
 pub mod bracken;
@@ -38,6 +42,7 @@ pub mod needles;
 pub mod moons;
 pub mod hawthorn;
 pub mod heather;
+pub mod heath;
 pub mod mullein;
 mod order;
 mod orders;
@@ -60,9 +65,12 @@ pub mod tide;
 pub mod strewn;
 mod survey;
 pub mod tiles;
+mod timber;
 pub mod tune;
 pub mod water;
 mod wind;
+pub mod wood;
+mod yard;
 
 pub use collision::physics;
 
@@ -83,8 +91,8 @@ impl Plugin for WorldPlugin {
         app.add_plugins(beam::BeamPlugin);
         app.add_plugins(birds::BirdsPlugin);
         app.add_plugins(boat::BoatPlugin);
-        app.add_plugins(brook::BrookPlugin);
-        app.add_plugins((bracken::BrackenPlugin, hawthorn::HawthornPlugin, heather::HeatherPlugin));
+        app.add_plugins((brook::BrookPlugin, banks::BanksPlugin));
+        app.add_plugins((bracken::BrackenPlugin, hawthorn::HawthornPlugin, heath::HeathPlugin, heather::HeatherPlugin));
         app.add_plugins(burning::BurningPlugin);
         app.add_plugins(contact::ContactPlugin);
         app.add_plugins(day::DayPlugin);
@@ -105,6 +113,8 @@ impl Plugin for WorldPlugin {
         app.add_plugins(loose::LoosePlugin);
         app.add_plugins(marks::MarksPlugin);
         app.add_plugins(merge::MergePlugin);
+        #[cfg(not(target_arch = "wasm32"))]
+        app.add_plugins(blocks::BlocksPlugin);
         app.add_plugins(order::OrderPlugin);
         app.add_plugins(orders::OrdersPlugin);
         app.add_plugins(origin::OriginPlugin);
@@ -126,6 +136,8 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tiles::TilesPlugin);
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
+        app.add_plugins(wood::WoodPlugin);
+        app.add_plugins(yard::YardPlugin);
     }
 }
 

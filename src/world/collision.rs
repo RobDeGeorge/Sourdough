@@ -7,6 +7,7 @@ use avian3d::collision::collider::collider_transform::ColliderTransformPlugin;
 use avian3d::physics_transform::PhysicsTransformSystems;
 use avian3d::prelude::*;
 use bevy::app::PluginGroupBuilder;
+use bevy::camera::primitives::MeshAabb;
 use bevy::ecs::schedule::ScheduleLabel;
 use bevy::prelude::*;
 
@@ -65,12 +66,28 @@ fn lower_part(mesh: &Mesh, top: f32) -> Option<Collider> {
     (!faces.is_empty()).then(|| Collider::trimesh(corners, faces))
 }
 
+/// For something quite flat, such as a sheet of paper, whose hull would have no body: its box, a
+/// centimetre thick. None for anything else.
+fn slab(mesh: &Mesh) -> Option<Collider> {
+    const THIN: f32 = 0.005;
+    let around = mesh.get_aabb()?;
+    let (middle, half) = (Vec3::from(around.center), Vec3::from(around.half_extents));
+    if half.min_element() >= THIN * 0.1 {
+        return None;
+    }
+    let half = half.max(Vec3::splat(THIN));
+    let corners: Vec<Vec3> = (0..8).map(|n| middle + half * Vec3::new([-1.0, 1.0][n & 1], [-1.0, 1.0][n >> 1 & 1], [-1.0, 1.0][n >> 2])).collect();
+    Collider::convex_hull(&corners)
+}
+
 /// Build the collider, or `None` if there is nothing to walk into.
 pub fn collider(solid: Option<SolidDef>, mesh: &Mesh) -> Option<Collider> {
     match solid {
         None | Some(SolidDef::Boat) => Collider::trimesh_from_mesh(mesh),
         Some(SolidDef::None) => None,
-        Some(SolidDef::Hull | SolidDef::Loose { .. }) => {
+        // What moves has to be a body: `let_go` puts it inside another shape, which a shell cannot be.
+        Some(SolidDef::Loose { .. }) => slab(mesh).or_else(|| Collider::convex_hull_from_mesh(mesh)),
+        Some(SolidDef::Hull) => {
             Collider::convex_hull_from_mesh(mesh).or_else(|| Collider::trimesh_from_mesh(mesh))
         }
         // Trees lean and bend, so theirs is cut from the tree itself. People are
@@ -105,6 +122,17 @@ mod tests {
 
     #[derive(Resource, Default)]
     struct Fits(usize);
+
+    #[test]
+    fn a_flat_loose_thing_can_be_put_inside_another_shape() {
+        let sheet = Mesh::from(Plane3d::new(Vec3::Y, Vec2::new(0.2, 0.1)));
+        let loose = SolidDef::Loose { density: 100.0 };
+        let shape = collider(Some(loose), &sheet).unwrap();
+        // This is what `let_go` does; a shell of triangles stops the game here.
+        let inside = Collider::compound(vec![(Vec3::ZERO, Quat::IDENTITY, shape)]);
+        assert!(inside.contains_point(Vec3::ZERO, Quat::IDENTITY, Vec3::new(0.19, 0.004, 0.09)));
+        assert!(!inside.contains_point(Vec3::ZERO, Quat::IDENTITY, Vec3::new(0.0, 0.02, 0.0)));
+    }
 
     #[test]
     fn a_solid_follows_the_leg_it_hangs_on_and_rocks_cost_nothing() {

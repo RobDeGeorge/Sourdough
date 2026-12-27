@@ -120,8 +120,22 @@ impl Bed {
         let edge = rise(0.02, 0.2, beside) * 0.16;
         Self {
             mallow: rise(0.69, 0.82, patchy(x / 2.9, z / 2.9, 11) + edge),
-            chickweed: rise(0.73, 0.82, patchy(x / 2.2 + 40.0, z / 2.2, 23) + edge * 0.6),
+            chickweed: rise(0.68, 0.92, Self::straggling(x, z) + edge * 0.6) * (1.0 - 0.75 * rise(0.05, 0.55, Self::gaps(x, z))),
         }
+    }
+
+    /// Where grass comes up through the mat, or it lay there like a carpet: -1 to 1.
+    fn gaps(x: f32, z: f32) -> f32 {
+        (x * 2.1 + 1.7 * (z * 1.3).sin()).sin() * (z * 2.3 + 1.5 * (x * 1.1 + 0.8).sin()).sin()
+    }
+
+    /// `patchy` alone lies along its grid: two high corners side by side were a straight strip like a carpet.
+    /// So the grid is bent, and the rim frays. `scripts/look/weed.py` draws both as maps.
+    fn straggling(x: f32, z: f32) -> f32 {
+        let bent = Vec2::new(x + 0.55 * (z * 1.15 + 1.3 * (x * 0.31).sin()).sin(), z + 0.55 * (x * 1.27 + 1.3 * (z * 0.37).sin() + 2.0).sin());
+        let broad = 0.06 * (x * 0.83 + z * 0.41 + 1.0).sin() * (z * 0.77 - x * 0.36).sin();
+        let fine = 0.035 * (bent.x * 3.1 + bent.y * 1.7 + 2.6 * (z * 1.9 + x * 0.6).sin()).sin();
+        patchy(bent.x / 2.2 + 40.0, bent.y / 2.2, 23) + broad + fine
     }
 
     /// How much of the grass still finds room.
@@ -474,6 +488,21 @@ mod tests {
                 assert!(from.dot(foot.up) < 0.35 && from.length() < 0.7, "{from}");
             }
         }
+    }
+
+    #[test]
+    fn chickweed_does_not_lie_along_a_grid() {
+        // Which way the rims of its patches face: with no grid, 20 degrees of 90 hold 0.22 of them.
+        let at = |x: f32, z: f32| Bed::at(x, z, 0.0).chickweed;
+        let (mut along, mut all) = (0.0, 0.0);
+        for k in 0..160_000 {
+            let (x, z) = ((k % 400) as f32 * 0.25 - 50.0, (k / 400) as f32 * 0.25);
+            let slope = Vec2::new(at(x + 0.05, z) - at(x - 0.05, z), at(x, z + 0.05) - at(x, z - 0.05));
+            let turn = slope.y.atan2(slope.x).to_degrees().rem_euclid(90.0);
+            all += slope.length();
+            along += if (10.0..80.0).contains(&turn) { 0.0 } else { slope.length() };
+        }
+        assert!(all > 0.0 && along / all < 0.26, "{} of the rims lie along the grid", along / all);
     }
 
     #[test]

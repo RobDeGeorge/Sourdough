@@ -384,6 +384,7 @@ pub struct Grown {
 }
 
 /// Grass, then the low plants.
+#[derive(Clone)]
 pub struct GrassPaint([Handle<Painted>; 2]);
 
 impl GrassPaint {
@@ -749,7 +750,7 @@ mod tests {
     /// grows, on purpose? Then this is the new number.
     #[test]
     fn the_usual_recipe_is_the_usual_grass() {
-        const USUAL: u64 = 0x9fc5_65b1_6cd7_133e;
+        const USUAL: u64 = 0xdea6_88fa_01ee_4d1d;
         let (mut grass, mut herbs) = (GrassRecipe::default(), HerbRecipe::default());
         assert_eq!(fingerprint(&grass, &herbs), USUAL, "{:#x}", fingerprint(&grass, &herbs));
         herbs.straws = 180.0;

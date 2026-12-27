@@ -1,9 +1,17 @@
 {
+  "blocks": { "on": true, "reload": true, "what": "shapes lie on the card in small blocks that are never copied, so that no picture comes late while walking; read when the game starts" },
   "bracken": { "on": false, "reload": true, "what": "the fern under the pines; its numbers are in recipes/bracken.json" },
+  "fallen_pine": { "on": true, "reload": true, "what": "the fallen pine, the stumps and the dead branches in the pine wood of the island" },
   "fire_view": { "on": true, "what": "the camp fire's shadows drawn only on the sides whose light falls on something in view; nothing should look different" },
   "hawthorn": { "on": false, "reload": true, "what": "the thorn trees bent by the wind, on the headland and by the meadow; their numbers are in recipes/hawthorn.json" },
   "heather": { "on": true, "reload": true, "what": "drifts of heather on the headland and by the meadow; their numbers are in recipes/heather.json" },
+  "island": { "on": false, "what": "the desktop version opens on the whole island instead of the cove alone; from the next arrival on" },
   "shadow_view": { "on": true, "what": "the shadow map leaves out what cannot shade anything in view; nothing should look different" },
   "ship_jets": { "on": true, "what": "the blue jets behind the ship's engines" },
-  "ship_lamp": { "on": true, "what": "the lamp in the ship's nose at night: its beam, and its light on the ground" }
+  "ship_lamp": { "on": true, "what": "the lamp in the ship's nose at night: its beam, and its light on the ground" },
+  "stream_birches": { "on": true, "reload": true, "what": "young birches leaning over the stream below the ford; only with stream_stones" },
+  "stream_ferns": { "on": true, "reload": true, "what": "ferns on the banks of the stream; only with stream_stones" },
+  "stream_stones": { "on": true, "reload": true, "what": "the wet stones round the pool and in the banks of the stream, and the stepping stones at the ford" },
+  "wood_fern": { "on": true, "reload": true, "what": "fern in thickets in the dense pine wood of the island; its numbers are in recipes/bracken.json" },
+  "yard": { "on": true, "reload": true, "what": "the workshop yard of the island: the open shed with its bench and lantern, timber, sawhorses, grindstone, cart and the round paving" }
 }

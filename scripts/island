@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Make the island with the cove set into it: scripts/island <new folder> [--list]
+
+Bakes the land, gathers what grows on it, sets the cove in. The folder is what the game reads as
+assets/areas/island_cove, and two lists beside it, one line to a file, `<sha256>  <path>`, sorted:
+  made-from.txt  everything that went in: has it to be made again?
+  files.txt      what came out. Its number, the last line printed, is what the island goes by.
+The work is done in a folder that holds only what was counted, so a file somebody forgot to count
+is missing there. About twenty minutes: scripts/mt spare --cap 4 scripts/island <new folder>
+"""
+import hashlib, os, shutil, subprocess, sys, tempfile
+from pathlib import Path
+
+import numpy
+
+HERE = Path(__file__).resolve().parent.parent
+PLACE, LAND, NEW, NAME = "twinmoon_cove", "island", "island_cove", "The Island"
+AREAS = "assets/areas/"
+
+
+def ingredients():
+    out = [HERE / "blender" / n for n in ("bake_tiles.py", "gather_growth.py", "set_in.py", "birch.py", f"land/{LAND}.py")]
+    # What these read of the helpers; one that is missing here stops the work.
+    out += [HERE / "blender/lib" / n for n in ("land.py", "slim.py")]
+    out += [HERE / AREAS / PLACE / n for n in ("scene.glb", "layout.json", "lore.json", "area.json")]
+    out += [HERE / AREAS / "workshop" / n for n in ("scene.glb", "layout.json")]
+    out.append(HERE / AREAS / LAND / "area.json")
+    out.append(HERE / "assets/recipes/needles.json")  # what the far pines are made by, as in the game
+    return sorted(f.relative_to(HERE).as_posix() for f in out)
+
+
+def listed(root, names):
+    def number(name):
+        with open(root / name, "rb") as f:
+            return hashlib.file_digest(f, "sha256").hexdigest()
+    return "".join(f"{number(n)}  {n}\n" for n in sorted(names))
+
+
+def main():
+    names = ingredients()
+    made_from = f"MADE WITH python {sys.version.split()[0]} numpy {numpy.__version__}\n" + listed(HERE, names)
+    if "--list" in sys.argv:
+        return print(made_from, end="")
+    if len(sys.argv) != 2 or Path(sys.argv[1]).exists():
+        sys.exit("scripts/island <new folder>, one that is not there yet")
+    to = Path(sys.argv[1]).resolve()
+    to.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f".{to.name}.", dir=to.parent) as room:
+        room = Path(room)
+        for n in names:
+            (room / n).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(HERE / n, room / n)
+        # Copied while somebody wrote? Then it is not what was counted.
+        if listed(room, names) != made_from.split("\n", 1)[1]:
+            sys.exit("the files changed meanwhile: once more")
+        python = [sys.executable, "-B", "-u"]
+        tiles = AREAS + LAND + "/tiles"
+        bake = [*python, "blender/bake_tiles.py", f"blender/land/{LAND}.py", tiles]
+        # Two halves at the same time. A piece comes out the same whoever bakes it.
+        halves = [subprocess.Popen([*bake, "--only", *half.split()], cwd=room) for half in ("-4 -4 4 0", "-4 0 4 4")]
+        if any([h.wait() for h in halves]):
+            sys.exit("the land was not baked")
+        for step in ([*bake, "--together"], [*python, "blender/gather_growth.py", PLACE, LAND], [*python, "blender/set_in.py", PLACE, LAND, NEW, NAME]):
+            subprocess.run(step, cwd=room, check=True)
+        done = room / AREAS / NEW
+        files = listed(done, [f.relative_to(done).as_posix() for f in done.rglob("*") if f.is_file()])
+        (done / "made-from.txt").write_text(made_from)
+        (done / "files.txt").write_text(files)
+        os.rename(done, to)
+    print(hashlib.sha256(files.encode()).hexdigest()[:16])
+
+
+if __name__ == "__main__":
+    main()

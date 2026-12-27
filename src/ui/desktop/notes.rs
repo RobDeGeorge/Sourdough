@@ -149,9 +149,10 @@ fn read_board(text: &str) -> Vec<(String, Vec<Item>)> {
 }
 
 /// The note whose stake one stands by.
-fn beside(notes: &[Note], area: &str, eye: [f32; 3]) -> Option<usize> {
+fn beside(notes: &[Note], here: &Here) -> Option<usize> {
+    let eye = here.pos;
     let far = |n: &Note| {
-        let (pos, target) = n.pos.zip(n.target).filter(|_| !n.done && n.area == area)?;
+        let (pos, target) = n.pos.zip(n.target).filter(|(pos, _)| !n.done && here.has(&n.area, *pos))?;
         let way = Vec2::new(target[0] - pos[0], target[2] - pos[2]);
         let stake = Vec2::new(pos[0], pos[2]) + way / if way.length() > 0.0 { way.length() } else { 1.0 };
         let far = stake.distance(Vec2::new(eye[0], eye[2]));
@@ -294,7 +295,7 @@ fn note_box(
         *was = open;
         frame.set_if_neq(if open { Visibility::Inherited } else { Visibility::Hidden });
         if open {
-            let near = here.near().map_or_else(|| title(&here.area), |near| format!("near {near}"));
+            let near = here.near().map_or_else(|| here.name.clone(), |near| format!("near {near}"));
             place.0 = format!("{near}  {:.1} {:.1} {:.1}  {}", here.pos[0], here.pos[1], here.pos[2], clock_face(kept.hour));
             says.0 = SAYS.into();
             book.from = Some((here.clone(), kept.hour));
@@ -455,7 +456,7 @@ fn acts(
     }
     for event in events.read() {
         if let ToUi::Bookmark { pos, target } = event {
-            net.post("/api/bookmarks", json!({ "pos": pos, "target": target, "biome": here.area }), |said| Heard::Bookmarked(said.map(drop)));
+            net.post("/api/bookmarks", json!({ "pos": pos, "target": target, "biome": here.filed() }), |said| Heard::Bookmarked(said.map(drop)));
         }
     }
     large.set_if_neq(if matches!(*panel, Panel::Picture) { Visibility::Inherited } else { Visibility::Hidden });
@@ -498,7 +499,7 @@ fn stakes(here: Res<Here>, mut book: ResMut<Book>, mut game: MessageWriter<ToGam
     if !here.known || (book.notes.is_empty() && book.told.is_empty()) {
         return;
     }
-    let open = || book.notes.iter().filter(|n| !n.done && n.area == here.area).filter_map(|n| Some(Mark { id: n.id, pos: n.pos?, target: n.target? }));
+    let open = || book.notes.iter().filter(|n| !n.done && n.pos.is_some_and(|at| here.has(&n.area, at))).filter_map(|n| Some(Mark { id: n.id, pos: n.pos?, target: n.target? }));
     if open().map(|m| m.id).eq(book.told.iter().copied()) {
         return;
     }
@@ -517,7 +518,7 @@ fn by_the_way(
     text: Single<Entity, With<BesideWords>>,
     mut shown: Local<Option<u32>>,
 ) {
-    let near = beside(&book.notes, &here.area, here.pos).filter(|_| here.known && matches!(*panel, Panel::None)).map(|i| &book.notes[i]);
+    let near = beside(&book.notes, &here).filter(|_| here.known && matches!(*panel, Panel::None)).map(|i| &book.notes[i]);
     if near.map(|n| n.id) == *shown {
         return;
     }
@@ -560,7 +561,7 @@ fn page(mut commands: Commands, menu: Res<Menu>, panel: Res<Panel>, here: Res<He
                 commands.spawn((ChildOf(row), words(format!("{}: {}", reply.who, reply.text), 14.0, GOLD), wrap));
             }
             let does = commands.spawn((ChildOf(row), Node { column_gap: px(14), ..default() })).id();
-            if note.area == here.area && note.pos.is_some() {
+            if note.pos.is_some_and(|at| here.has(&note.area, at)) {
                 commands.spawn((ChildOf(does), link(Act::GoTo(note.id), "[go there]", 13.0)));
             }
             if note.picture.is_some() {
@@ -614,9 +615,10 @@ mod tests {
         assert_eq!(notes.iter().map(|n| n.id).collect::<Vec<_>>(), [4, 3]);
         assert!(read_notes(&json!({})).is_empty());
         // The stake stands a metre ahead of where the eye was.
-        assert_eq!(beside(&notes, "cove", [1.0, 0.0, 1.8]), Some(0));
-        assert_eq!(beside(&notes, "cove", [-1.0, 0.0, 0.0]), None);
-        assert_eq!(beside(&notes, "elsewhere", [1.0, 0.0, 0.0]), None);
+        let beside = |area: &str, pos| beside(&notes, &Here { area: area.into(), pos, ..default() });
+        assert_eq!(beside("cove", [1.0, 0.0, 1.8]), Some(0));
+        assert_eq!(beside("cove", [-1.0, 0.0, 0.0]), None);
+        assert_eq!(beside("elsewhere", [1.0, 0.0, 0.0]), None);
     }
 
     #[test]

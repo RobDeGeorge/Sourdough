@@ -23,6 +23,11 @@ pub struct Air {
     pub sea: f32,
     pub sea_way: Way,
     pub sea_wide: f32,
+    pub fall: f32,
+    pub fall_way: Way,
+    pub brook: f32,
+    pub brook_way: Way,
+    pub brook_wide: f32,
     pub fire: f32,
     pub fire_way: Way,
     pub wind: f32,
@@ -183,6 +188,31 @@ fn close_the_loop(d: &mut [f32], n: usize) {
         let k = i as f32 / n as f32;
         d[i] = d[i] * k + d[long - n + i] * (1.0 - k);
     }
+}
+
+/// Water that talks: hundreds of little bubbles, each a tone that leaps up and dies within a
+/// fiftieth of a second. Those that would run over the end begin again at the front, so it loops.
+fn babble(dice: &Dice, rate: f32, seconds: f32, a_second: f32) -> Vec<f32> {
+    let mut all = vec![0.0f32; (rate * seconds) as usize];
+    // They come in flocks, as the water swells and lets go.
+    let mut swell = 0.5f32;
+    for _ in 0..(seconds * a_second) as usize {
+        swell += (dice.roll() - swell) * 0.2;
+        let f = 1250.0 * 2f32.powf(dice.rand(-1.0, 1.0) + dice.rand(-1.0, 1.0));
+        let dies = dice.rand(0.6, 1.6) * 0.010 * (900.0 / f).sqrt();
+        let (loud, rise) = ((0.05 + dice.roll().powi(5)) * (0.3 + swell), dice.rand(0.05, 0.5));
+        let start = (dice.roll() * all.len() as f32) as usize;
+        let mut phase = 0.0f32;
+        for i in 0..(dies * 6.0 * rate) as usize {
+            let t = i as f32 / rate / dies;
+            phase = (phase + f * (1.0 + rise * t.min(3.0)) / rate).fract();
+            let at = (start + i) % all.len();
+            all[at] += loud * (t * 6.0).min(1.0) * (-t).exp() * (phase * std::f32::consts::TAU).sin();
+        }
+    }
+    let most = all.iter().fold(1e-9f32, |m, v| m.max(v.abs()));
+    all.iter_mut().for_each(|v| *v /= most);
+    all
 }
 
 impl<C: BaseAudioContext> Synth<C> {
@@ -376,13 +406,15 @@ impl<C: BaseAudioContext> Synth<C> {
         let places: &[f32] = match name {
             "sea" => &[0.0, 0.019],
             "fire" => &[0.0],
+            "fall" => &[0.0, 0.013],
+            "brook" => &[0.0, 0.017],
             _ => &[],
         };
         for late in places {
             let to: &dyn AudioNode = if name == "fire" { &self.out } else { &self.walls };
             let ((into, p), wait) = (self.place([0.0, 0.0, -1.0], to), self.ctx.create_delay(0.1));
             wait.delay_time().set_value(*late);
-            chain(&[&level, &wait, &self.gain(if name == "sea" { 0.7 } else { 1.0 }), &into]);
+            chain(&[&level, &wait, &self.gain(if places.len() > 1 { 0.7 } else { 1.0 }), &into]);
             at.push(p);
         }
         if at.is_empty() {
@@ -438,6 +470,27 @@ impl<C: BaseAudioContext> Synth<C> {
         chain(&[&self.pink(0.7), &self.filter(Highpass, 110.0, 0.7), &self.filter(Lowpass, 420.0, 0.7), &roar, &*self.fire]);
         self.wander(roar.gain(), 0.3, 0.7, 0.5);
         chain(&[&self.noise(1.0), &self.filter(Bandpass, 3200.0, 0.4), &self.gain(0.022), &*self.fire]);
+    }
+
+    /// Fresh water, for whoever comes near some: most places have none, and there it costs nothing.
+    /// Set beside recordings of a dozen falls and seven streams, from low to high.
+    fn start_waters(&mut self) {
+        let talk = AudioBuffer::from(vec![babble(&self.dice, self.ctx.sample_rate(), 11.0, 170.0)], self.ctx.sample_rate());
+        // A fall: one steady roar without a note in it, and dull blows where it strikes the pool.
+        let fall = self.bed("fall");
+        chain(&[&self.pink(1.0), &self.filter(Highpass, 520.0, 0.7), &self.gain(0.62), &fall]);
+        chain(&[&self.noise(0.95), &self.filter(Highpass, 1000.0, 0.5), &self.filter(Lowpass, 3600.0, 0.3), &self.gain(0.28), &fall]);
+        let blows = self.looped(&talk, 0.34);
+        chain(&[&blows, &self.filter(Lowpass, 700.0, 0.7), &self.gain(0.24), &fall]);
+        // A stream: a soft rush, and two voices over it that never meet at the same place again.
+        let brook = self.bed("brook");
+        let rush = self.filter(Highpass, 560.0, 0.7);
+        chain(&[&self.pink(1.1), &rush, &self.gain(0.34), &brook]);
+        chain(&[&self.noise(0.9), &self.filter(Bandpass, 4200.0, 0.4), &self.gain(0.08), &brook]);
+        for (pace, loud) in [(1.0, 0.8), (0.713, 0.7)] {
+            let voice = self.looped(&talk, pace);
+            chain(&[&voice, &self.gain(loud), &brook]);
+        }
     }
 
     /// What time it is, for what is asked next.
@@ -540,6 +593,16 @@ impl<C: BaseAudioContext> Synth<C> {
         self.walls.frequency().set_target_at_time(20000.0 * (480.0f32 / 20000.0).powf(i), self.now, 0.2);
         let (sea, wind, grass, crickets) = (a.sea * (1.0 - 0.35 * i), a.wind * (1.0 - 0.45 * i), a.grass * (1.0 - i), a.crickets * (1.0 - 0.8 * i));
         self.set_bed("sea", 0.035 + 0.55 * sea, Some((a.sea_way, 0.25 + 1.1 * a.sea_wide)));
+        if a.fall.max(a.brook) > 0.004 && !self.beds.contains_key("fall") {
+            self.start_waters();
+        }
+        self.set_bed("fall", a.fall * (1.0 - 0.4 * i) * 0.9, Some((a.fall_way, 0.12 + 0.6 * a.fall)));
+        self.set_bed("brook", a.brook * (1.0 - 0.7 * i) * 0.45, Some((a.brook_way, 0.15 + 1.1 * a.brook_wide)));
+        for (name, loud) in [("fall", a.fall), ("brook", a.brook)] {
+            if let Some(bed) = self.beds.get(name) {
+                bed.far.set_target_at_time(1100.0 + 15000.0 * loud.sqrt(), self.now, 0.3);
+            }
+        }
         self.set_bed("crickets", crickets * 0.42, None);
         self.set_bed("fire", a.fire * 0.55, Some((a.fire_way, 0.0)));
         self.set_bed("wind", wind.min(1.0) * 0.16, None);
