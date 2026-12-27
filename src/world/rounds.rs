@@ -15,6 +15,8 @@ use crate::state::AppState;
 
 const SETTLE: f32 = 1.5;
 const COUNT: f32 = 1.5;
+/// Milliseconds over which a picture comes late: two turns of a 60 Hz screen. `scripts/look/late.py` has the same.
+const LATE: f32 = 33.3;
 /// Frames that a picture may take to be written.
 const DEVELOP: u32 = 40;
 
@@ -93,7 +95,8 @@ fn go_round(
         frames.sort_by(f32::total_cmp);
         let of = |f: &[f32]| f.iter().sum::<f32>() / f.len().max(1) as f32;
         let slowest = &frames[frames.len() - (frames.len() / 20).max(1)..];
-        println!("SPOT {} {:.2} {:.2} {:.2} {}", rounds.spots[rounds.at].name, of(&frames), of(slowest), frames[frames.len() - 1], frames.len());
+        let late = frames.iter().filter(|ms| **ms > LATE).count();
+        println!("SPOT {} {:.2} {:.2} {:.2} {} {late}", rounds.spots[rounds.at].name, of(&frames), of(slowest), frames[frames.len() - 1], frames.len());
         rounds.means.push(of(&frames));
         if let Some(dir) = std::env::var("MINDTIDE_SHOTS").ok().filter(|d| !d.is_empty()) {
             let shot = picture.map_or_else(Screenshot::primary_window, |p| Screenshot::image(p.0.clone()));
