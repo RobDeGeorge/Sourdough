@@ -1,0 +1,658 @@
+//! Hawthorn, small and pressed over by the sea wind, as in `reference/hawthorn`.
+//!
+//! The crown is a cloud of places that want a leaf, in the shape the wind has left it.
+//! Wood grows towards the nearest of them, step by step, and each is taken when it is
+//! reached; so branches fork low, crowd and turn back on themselves, and no two trees
+//! are alike. Limbs are as stout as what they carry. Leaves are a skin over it: sprays of
+//! three, and large dull ones beneath that close the crown and are its hollows.
+//!
+//! `scripts/look/hawthorn.py` is the same tree without the game: change both.
+
+use std::f32::consts::{FRAC_PI_2, TAU};
+
+use avian3d::prelude::*;
+use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::VisibilityRange;
+use bevy::light::NotShadowCaster;
+use bevy::mesh::{AttributeQuantization, Indices, PrimitiveTopology, VertexAttributeValues};
+use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
+
+use super::edges::Shaped;
+use super::grass::packed;
+use super::lights::SHADOW_ONLY;
+use super::painted::{Kind, Painted, PaintedLight};
+use super::pseudo_rand;
+use crate::area::{CurrentArea, InArea};
+use crate::recipes::Recipe;
+use crate::switches::Switches;
+
+/// Length of one step of wood.
+const STEP: f32 = 0.17;
+/// Places in a crown that want a leaf.
+const WANTS: usize = 1250;
+/// However many places the recipe names.
+const MOST: usize = 40;
+
+/// `assets/recipes/hawthorn.json`. Lengths in metres, colours linear, 0 to 1.
+/// Threes are for close by, some way off and far. Of two numbers together, the
+/// first is the least and the second how much more it can be, unless it says otherwise.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HawthornRecipe {
+    /// Where they stand: x and z of each.
+    pub places: Vec<[f32; 2]>,
+    pub tall: [f32; 2],
+    /// Width of the crown, against a tree one and a half metres high.
+    pub wide: [f32; 2],
+    /// How far the crown is pushed to leeward, as a share of half its width.
+    pub swept: f32,
+    /// How high it forks, as a share of its height.
+    pub bole: [f32; 2],
+    pub stout: f32,
+    /// How much a branch turns at each step.
+    pub gnarled: f32,
+    /// Shelves of branches one above another, and how empty it is between them.
+    pub shelves: [f32; 2],
+    /// 0 is a crown in lumps, 1 an even one.
+    pub ragged: f32,
+    pub sprays: [f32; 3],
+    /// Length of a leaf in a spray.
+    pub spray: [f32; 3],
+    /// The dull ones beneath.
+    pub under: [f32; 3],
+    pub under_wide: [f32; 3],
+    /// Wood thinner than this is left out.
+    pub finest: [f32; 3],
+    /// Wood thinner than this is flat.
+    pub strips: [f32; 3],
+    /// Wood some way off and far; close by it has the bark all trees have.
+    pub bark_dark: [f32; 3],
+    pub bark_light: [f32; 3],
+    pub moss: [f32; 3],
+    pub leaf_dark: [f32; 3],
+    pub leaf_mid: [f32; 3],
+    pub leaf_sunny: [f32; 3],
+    /// How far each of the three ways of drawing it is seen.
+    pub seen: [f32; 3],
+    pub shadow: bool,
+    /// How many times the usual the wind moves it.
+    pub wind: f32,
+}
+
+impl Default for HawthornRecipe {
+    fn default() -> Self {
+        Self {
+            places: vec![],
+            tall: [2.9, 1.3],
+            wide: [1.35, 0.35],
+            swept: 0.42,
+            bole: [0.05, 0.06],
+            stout: 0.098,
+            gnarled: 0.34,
+            shelves: [7.0, 0.55],
+            ragged: 0.10,
+            sprays: [2700.0, 760.0, 190.0],
+            spray: [0.090, 0.165, 0.330],
+            under: [1500.0, 430.0, 130.0],
+            under_wide: [0.185, 0.32, 0.52],
+            finest: [0.0085, 0.026, 0.060],
+            strips: [0.021, 0.034, 0.060],
+            bark_dark: [0.026, 0.023, 0.018],
+            bark_light: [0.105, 0.094, 0.074],
+            moss: [0.052, 0.066, 0.018],
+            leaf_dark: [0.020, 0.027, 0.012],
+            leaf_mid: [0.080, 0.088, 0.032],
+            leaf_sunny: [0.205, 0.198, 0.088],
+            seen: [16.0, 42.0, 160.0],
+            shadow: true,
+            wind: 1.0,
+        }
+    }
+}
+
+impl Recipe for HawthornRecipe {
+    const NAME: &'static str = "hawthorn";
+
+    fn bounds(&mut self) -> Vec<(&mut f32, f32, f32)> {
+        let mut all = vec![
+            (&mut self.swept, 0.0, 1.0),
+            (&mut self.stout, 0.02, 0.3),
+            (&mut self.gnarled, 0.0, 1.0),
+            (&mut self.ragged, 0.0, 1.0),
+            (&mut self.wind, 0.0, 4.0),
+        ];
+        all.extend(self.places.iter_mut().flatten().map(|v| (v, -5000.0, 5000.0)));
+        let [low, more] = &mut self.tall;
+        all.extend([(low, 1.5, 7.0), (more, 0.0, 4.0)]);
+        let [low, more] = &mut self.wide;
+        all.extend([(low, 0.5, 2.5), (more, 0.0, 1.5)]);
+        let [many, empty] = &mut self.shelves;
+        all.extend([(many, 0.0, 20.0), (empty, 0.0, 0.65)]);
+        all.extend(self.bole.iter_mut().map(|v| (v, 0.0, 0.3)));
+        for (v, most) in self.sprays.iter_mut().chain(&mut self.under).zip([6000.0, 2000.0, 600.0, 4000.0, 1200.0, 400.0]) {
+            all.push((v, 0.0, most));
+        }
+        all.extend(self.spray.iter_mut().chain(&mut self.under_wide).map(|v| (v, 0.01, 1.5)));
+        all.extend(self.finest.iter_mut().chain(&mut self.strips).map(|v| (v, 0.004, 0.2)));
+        all.extend(self.seen.iter_mut().map(|v| (v, 0.0, 400.0)));
+        for c in [&mut self.bark_dark, &mut self.bark_light, &mut self.moss, &mut self.leaf_dark, &mut self.leaf_mid, &mut self.leaf_sunny] {
+            all.extend(c.iter_mut().map(|v| (v, 0.0, 1.0)));
+        }
+        all
+    }
+}
+
+pub struct HawthornPlugin;
+
+impl Plugin for HawthornPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(plant);
+    }
+}
+
+/// Luck, one number after another.
+struct Luck(u32);
+
+impl Luck {
+    fn next(&mut self) -> f32 {
+        self.0 = self.0.wrapping_add(1);
+        pseudo_rand(self.0)
+    }
+
+    fn from(&mut self, least: f32, most: f32) -> f32 {
+        least + (most - least) * self.next()
+    }
+
+    /// Mostly near 0, one in three further than 1.
+    fn stray(&mut self) -> f32 {
+        (-2.0 * self.next().max(1e-6).ln()).sqrt() * (self.next() * TAU).cos()
+    }
+
+    fn astray(&mut self) -> Vec3 {
+        Vec3::new(self.stray(), self.stray(), self.stray())
+    }
+}
+
+/// Grown, not yet drawn. The wind blows towards +x.
+struct Tree {
+    at: Vec<Vec3>,
+    /// What each step of wood grew from; always one before it.
+    from: Vec<usize>,
+    thick: Vec<f32>,
+    tall: f32,
+    /// Where leaves are: the place, which way is out, and how much the outside it is.
+    skin: Vec<(Vec3, Vec3, f32)>,
+    middle: Vec3,
+    half: Vec3,
+}
+
+/// Places for leaves: a low dome, steep to the wind and drawn out behind it.
+fn crown(luck: &mut Luck, tall: f32, wide: f32, recipe: &HawthornRecipe) -> Vec<Vec3> {
+    let heart = Vec3::new(recipe.swept * wide, tall * 0.7, 0.0);
+    let lumps: Vec<Vec3> = (0..9).map(|_| heart + luck.astray() * Vec3::new(wide * 0.36, tall * 0.10, wide * 0.24)).collect();
+    let [shelves, empty] = recipe.shelves;
+    let (tilt, start) = (Vec2::new(luck.stray() * 0.10 - 0.10, luck.stray() * 0.10), luck.next());
+    let mut all = Vec::with_capacity(WANTS);
+    // Whatever the recipe asks for, this ends.
+    for _ in 0..WANTS * 60 {
+        if all.len() == WANTS {
+            break;
+        }
+        let (x, z) = (luck.from(-1.0, 1.0), luck.from(-1.0, 1.0));
+        let r = x.hypot(z * 1.05);
+        if r > 1.0 {
+            continue;
+        }
+        // Highest a little to windward of the middle, longest to leeward.
+        let top = tall * (0.44 + 0.56 * (1.0 - (x + 0.10).abs().powf(2.2)) * (1.0 - 0.55 * z * z)) - tall * 0.13 * x.max(0.0);
+        let low = tall * (0.22 + 0.12 * (1.0 - r) - 0.03 * x.max(0.0).powi(2));
+        // Most of them near the top, where the light is.
+        let k = luck.next().powf(0.72);
+        let q = Vec3::new((x + recipe.swept) * wide, low + (top - low) * k, z * wide * 0.80);
+        // Branches lie in shelves one above another, dark and hollow between.
+        let level = (q.y / tall + tilt.dot(Vec2::new(q.x, q.z) / wide)) * shelves + start + 0.35 * (q.x * 1.9 + start * 9.0).sin() + 0.3 * (q.z * 2.3 + start * 5.0).sin();
+        if luck.next() < empty * (1.0 - level.rem_euclid(1.0)).powf(1.2) * 1.5 && k < 0.93 {
+            continue;
+        }
+        let size = Vec3::new(wide * 0.34, tall * 0.13, wide * 0.30);
+        let near = lumps.iter().map(|l| (-((q - *l) / size).length_squared()).exp()).fold(0.0, f32::max);
+        if luck.next() < recipe.ragged + (1.0 - recipe.ragged) * near {
+            all.push(q);
+        }
+    }
+    all
+}
+
+/// Three from a hundred, and ninety-seven.
+fn span(mut all: Vec<f32>) -> (f32, f32) {
+    all.sort_by(f32::total_cmp);
+    let at = |share: f32| all.get((all.len() as f32 * share) as usize).copied().unwrap_or(0.0);
+    (at(0.03), at(0.97))
+}
+
+impl Tree {
+    fn grown(seed: u32, recipe: &HawthornRecipe) -> Self {
+        let luck = &mut Luck(seed.wrapping_mul(0x9E37_79B1));
+        let tall = recipe.tall[0] + recipe.tall[1] * luck.next();
+        let wide = tall * (recipe.wide[0] + recipe.wide[1] * luck.next()) / 1.55;
+        let mut left = crown(luck, tall, wide, recipe);
+
+        // The bole: short, leaning with the wind, never straight.
+        let fork = tall * (recipe.bole[0] + recipe.bole[1] * luck.next());
+        let (mut at, mut from) = (vec![Vec3::new(0.0, -0.15, 0.0)], vec![0]);
+        let mut way = Vec3::new(luck.from(-0.1, 0.45), 1.0, luck.from(-0.25, 0.25)).normalize();
+        while at[at.len() - 1].y < fork && at.len() < 20 {
+            way = (way + luck.astray() * 0.20 + Vec3::new(0.02, 0.10, 0.0)).normalize_or(Vec3::Y);
+            from.push(at.len() - 1);
+            at.push(at[at.len() - 1] + way * STEP);
+        }
+        // It forks low, two to four ways, the stoutest with the wind.
+        let (head, turn) = (at.len() - 1, luck.next() * TAU);
+        for k in 0..2 + (luck.next() * 3.0) as usize {
+            let (s, c) = (turn + k as f32 * 2.2).sin_cos();
+            let (mut way, mut last) = (Vec3::new(c + 0.35, luck.from(0.45, 0.95), s).normalize_or(Vec3::Y), head);
+            for _ in 0..2 + (luck.next() * 3.0) as usize {
+                way = (way + luck.astray() * 0.22 + Vec3::new(0.03, 0.05, 0.0)).normalize_or(Vec3::Y);
+                from.push(last);
+                at.push(at[last] + way * STEP);
+                last = at.len() - 1;
+            }
+        }
+
+        // For each place still wanting, how far the nearest wood is, and which.
+        // Nothing sprouts from the foot.
+        let mut near = vec![(f32::MAX, head); left.len()];
+        let mut fresh = head;
+        for _ in 0..70 {
+            for (place, near) in left.iter().zip(&mut near) {
+                for (i, wood) in at.iter().enumerate().skip(fresh) {
+                    let d = place.distance(*wood);
+                    if d < near.0 {
+                        *near = (d, i);
+                    }
+                }
+            }
+            fresh = at.len();
+            let mut taken = near.iter().map(|n| n.0 <= STEP * 1.25);
+            left.retain(|_| !taken.next().unwrap());
+            near.retain(|n| n.0 > STEP * 1.25);
+            if left.len() < 25 {
+                break;
+            }
+            let mut pull = vec![Vec3::ZERO; at.len()];
+            for (place, (d, i)) in left.iter().zip(&near) {
+                if *d < 1.7 {
+                    pull[*i] += (*place - at[*i]).normalize_or_zero();
+                }
+            }
+            for (i, pull) in pull.into_iter().enumerate().filter(|(_, p)| *p != Vec3::ZERO) {
+                let along = (at[i] - at[from[i]]).normalize_or(Vec3::Y);
+                let way = (pull.normalize_or_zero() + along * 0.45 + luck.astray() * recipe.gnarled + Vec3::X * 0.10).normalize_or(along);
+                let tip = at[i] + way * STEP;
+                if at[..fresh].iter().all(|p| p.distance(tip) > STEP * 0.45) {
+                    at.push(tip);
+                    from.push(i);
+                }
+            }
+            if at.len() == fresh {
+                break;
+            }
+        }
+
+        // How many tips each carries, and how many steps of wood.
+        let (mut tips, mut steps) = (vec![0.0f32; at.len()], vec![1u32; at.len()]);
+        for i in (1..at.len()).rev() {
+            tips[i] = tips[i].max(1.0);
+            tips[from[i]] += tips[i];
+            steps[from[i]] += steps[i];
+        }
+        let mut thick: Vec<f32> = tips.iter().map(|t| 0.0052 * t.max(1.0).powf(0.46) * (tall / 3.4) * (recipe.stout / 0.040)).collect();
+        for (t, k) in thick.iter_mut().zip([1.5, 1.22, 1.08]) {
+            *t *= k;
+        }
+
+        // Leaves are where wood ends, and most where few neighbours stand further out.
+        let ends: Vec<Vec3> = (0..at.len()).filter(|i| steps[*i] <= 6).map(|i| at[i]).collect();
+        let [x, y, z] = [0, 1, 2].map(|k| span(ends.iter().map(|p| p[k]).collect()));
+        let (low, high) = (Vec3::new(x.0, y.0, z.0), Vec3::new(x.1, y.1, z.1));
+        let middle = (low + high) * 0.5 - Vec3::Y * (high.y - low.y) * 0.25;
+        let half = (high - low) * 0.5 + 0.15;
+        let skin = ends
+            .iter()
+            .map(|p| {
+                let (mut sum, mut all) = (Vec3::ZERO, 0.0);
+                for q in &ends {
+                    let w = (-p.distance_squared(*q) / (0.42 * 0.42)).exp();
+                    sum += *q * w;
+                    all += w;
+                }
+                let lean = *p - sum / all;
+                (*p, (lean + ((*p - middle) / half).normalize_or(Vec3::Y) * 0.05).normalize_or(Vec3::Y), lean.length() + 0.02)
+            })
+            .collect();
+        Self { at, from, thick, tall, skin, middle, half }
+    }
+
+    /// The same for wood and leaf, so that they stay together.
+    fn sway(&self, p: Vec3) -> f32 {
+        0.16 * (p.y / self.tall).max(0.0).powi(2)
+    }
+
+    /// Some of the skin, more where it is further out.
+    fn some(&self, many: f32, power: f32, luck: &mut Luck) -> Vec<(Vec3, Vec3)> {
+        let mut sum = 0.0;
+        let up_to: Vec<f32> = self
+            .skin
+            .iter()
+            .map(|s| {
+                sum += s.2.powf(power);
+                sum
+            })
+            .collect();
+        if up_to.is_empty() {
+            return vec![];
+        }
+        (0..many as usize)
+            .map(|_| {
+                let x = luck.next() * sum;
+                let s = &self.skin[up_to.partition_point(|u| *u < x).min(up_to.len() - 1)];
+                (s.0, s.1)
+            })
+            .collect()
+    }
+
+    fn light(&self, at: Vec3, out: Vec3) -> f32 {
+        0.34 + 0.30 * out.y + 0.20 * (at.y - self.middle.y) / self.half.y
+    }
+
+    fn leaves(&self, simple: usize, recipe: &HawthornRecipe, shape: &mut Shape) {
+        let luck = &mut Luck(self.at.len() as u32 * 7919 + simple as u32 * 104_729);
+        let [dark, mid, sunny] = [recipe.leaf_dark, recipe.leaf_mid, recipe.leaf_sunny].map(Vec3::from);
+        let wide = recipe.under_wide[simple];
+        for (at, out) in self.some(recipe.under[simple], 0.6, luck) {
+            let out = (out + luck.astray() * 0.25).normalize_or(Vec3::Y);
+            let x = out.cross(luck.astray()).normalize_or(out.any_orthonormal_vector());
+            let y = out.cross(x);
+            let root = at - out * (0.05 + 0.28 * wide) + (x * luck.stray() + y * luck.stray()) * 0.10;
+            let lit = (self.light(root, out) * 0.42 + luck.stray() * 0.06).clamp(0.0, 1.0);
+            let turn = luck.next() * TAU;
+            let corners = [0.0, 2.1, 4.2].map(|a| root + (x * (a + turn).cos() + y * (a + turn).sin()) * wide * luck.from(0.35, 0.72));
+            shape.leaf(corners, out, dark.lerp(mid, lit), self.sway(root));
+        }
+        for (at, out) in self.some(recipe.sprays[simple], 1.1, luck) {
+            let out = (out + luck.astray() * 0.30).normalize_or(Vec3::Y);
+            let root = at + luck.astray() * 0.10 + out * luck.next() * 0.10;
+            let lit = (self.light(root, out) + luck.stray() * 0.13).clamp(0.0, 1.0);
+            let tone = dark.lerp(mid, (lit * 2.0).min(1.0)) + (sunny - mid) * (lit * 2.0 - 1.0).max(0.0);
+            let way = (out.cross(luck.astray()) + Vec3::new(0.5, 0.05, 0.0) + out * 0.35).normalize_or(Vec3::X);
+            let side = way.cross(out).normalize_or(way.any_orthonormal_vector());
+            for turn in [-0.9f32, 0.0, 0.9] {
+                let go = (way * turn.cos() + side * turn.sin() + luck.astray() * 0.22).normalize_or(way);
+                let across = go.cross(out + luck.astray() * 0.35).normalize_or(side);
+                let long = recipe.spray[simple] * luck.from(0.7, 1.25);
+                let foot = root + go * long * 0.12;
+                let face = across.cross(go);
+                let up = (out + face * 0.4 * if face.dot(out) < 0.0 { -1.0 } else { 1.0 }).normalize_or(out);
+                shape.leaf([foot, foot + go * long * 0.62 + across * long * 0.36, foot + go * long - across * long * 0.16], up, tone * luck.from(0.82, 1.16), self.sway(root) + 0.03);
+            }
+        }
+    }
+
+    /// Close by, colour is what the bark in painted.wesl asks for: how stout it is.
+    fn wood(&self, simple: usize, recipe: &HawthornRecipe, shape: &mut Shape) {
+        let luck = &mut Luck(self.at.len() as u32 * 6151 + simple as u32);
+        let [dark, light, moss] = [recipe.bark_dark, recipe.bark_light, recipe.moss].map(Vec3::from);
+        let way = |i: usize| if i == 0 { self.at[1] - self.at[0] } else { self.at[i] - self.at[self.from[i]] }.normalize_or(Vec3::Y);
+        for i in 1..self.at.len() {
+            let (r, j) = (self.thick[i], self.from[i]);
+            if r < recipe.finest[simple] {
+                continue;
+            }
+            let (from, to) = (self.at[j], self.at[i]);
+            let tone = dark.lerp(light, (0.45 + luck.stray() * 0.22).clamp(0.0, 1.0));
+            let paint = |r: f32| if simple == 0 { Vec3::new((r / 0.16).min(1.0), 0.0, 0.0) } else { tone };
+            // Too thin to be round.
+            if r < recipe.strips[simple] {
+                let side = way(i).cross(luck.astray()).normalize_or(Vec3::X) * r * 1.3;
+                shape.leaf([from - side, to + (to - from) * 0.12, from + side], Vec3::Y, paint(r), self.sway(to));
+                continue;
+            }
+            let sides = (3 + (r * 45.0) as u32).min([8, 5, 3][simple]);
+            let first = shape.positions.len() as u32;
+            for (at, way, r, along) in [(from, way(j), self.thick[j].min(r * 1.25), 0.0), (to, way(i), r, STEP)] {
+                let a = way.cross(Vec3::new(0.31, 0.2, 0.93)).normalize_or(way.any_orthonormal_vector());
+                let b = way.cross(a);
+                // One more than there are sides, or the bark would run back round the last.
+                for k in 0..=sides {
+                    let turn = (k % sides) as f32 * TAU / sides as f32;
+                    let out = a * turn.cos() + b * turn.sin();
+                    // A thorn's bole is fluted, not round.
+                    let flute = if r > 0.05 && simple == 0 { 1.0 + 0.16 * (turn * 3.0 + 1.7 + at.y * 2.0).sin() } else { 1.0 };
+                    let mut color = paint(r);
+                    if simple > 0 {
+                        // Moss on the side away from the sun, on what is stout.
+                        let green = (out.dot(Vec3::new(0.45, 0.1, -0.85)) * 1.2).clamp(0.0, 1.0) * ((r - 0.03) / 0.05).clamp(0.0, 1.0) * 0.75;
+                        color = color.lerp(moss, green);
+                    }
+                    shape.point(at + out * r * flute, out, color, self.sway(at), [k as f32 * TAU / sides as f32 * r.max(0.02), i as f32 * STEP + along]);
+                }
+            }
+            for k in 0..sides {
+                let (p, q) = (first + k, first + sides + 1 + k);
+                shape.indices.extend([p, q, p + 1, p + 1, q, q + 1]);
+            }
+        }
+    }
+
+    /// The bole and the stout limbs, as far up as one can reach. Nobody is held up by leaves.
+    fn solid(&self) -> Option<Collider> {
+        let parts: Vec<_> = (1..self.at.len())
+            .filter(|i| self.thick[*i] > 0.045 && self.at[self.from[*i]].y < 2.0)
+            .map(|i| (Vec3::ZERO, Quat::IDENTITY, Collider::capsule_endpoints(self.thick[i], self.at[self.from[i]], self.at[i])))
+            .collect();
+        (!parts.is_empty()).then(|| Collider::compound(parts))
+    }
+}
+
+#[derive(Default)]
+struct Shape {
+    positions: Vec<[f32; 3]>,
+    normals: Vec<[f32; 3]>,
+    colors: Vec<[f32; 4]>,
+    uvs: Vec<[f32; 2]>,
+    indices: Vec<u32>,
+}
+
+impl Shape {
+    fn point(&mut self, at: Vec3, up: Vec3, color: Vec3, sway: f32, uv: [f32; 2]) {
+        self.positions.push(at.to_array());
+        self.normals.push(up.to_array());
+        self.colors.push(color.extend(sway).to_array());
+        self.uvs.push(uv);
+    }
+
+    fn leaf(&mut self, corners: [Vec3; 3], up: Vec3, color: Vec3, sway: f32) {
+        let first = self.positions.len() as u32;
+        for at in corners {
+            self.point(at, up, color, sway, [0.0; 2]);
+        }
+        self.indices.extend([first, first + 1, first + 2]);
+    }
+
+    fn mesh(self, bark: bool, wind: f32) -> Mesh {
+        let colors: Vec<[f32; 4]> = self.colors.into_iter().map(|[r, g, b, a]| [r, g, b, (a * wind).min(1.0)]).collect();
+        let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+            .with_inserted_indices(Indices::U32(self.indices));
+        // With them, leaves would be taken for lantana.
+        if bark {
+            mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs);
+        }
+        packed(mesh, AttributeQuantization::Unorm8)
+    }
+}
+
+/// How high the ground is there, if there is any.
+fn ground(mesh: &Mesh, faces: usize, spot: Vec2) -> Option<f32> {
+    let Some(VertexAttributeValues::Float32x3(at)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { return None };
+    let corners: Vec<usize> = mesh.indices()?.iter().collect();
+    let heights = corners.chunks_exact(3).take(faces).filter_map(|tri| {
+        let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(at[tri[k]]));
+        let (ab, ac, p) = ((b - a).xz(), (c - a).xz(), spot - a.xz());
+        let whole = ab.perp_dot(ac);
+        if whole.abs() < 1e-9 {
+            return None;
+        }
+        let (u, v) = (p.perp_dot(ac) / whole, ab.perp_dot(p) / whole);
+        (u >= 0.0 && v >= 0.0 && u + v <= 1.0).then(|| a.y + (b.y - a.y) * u + (c.y - a.y) * v)
+    });
+    heights.reduce(f32::max)
+}
+
+fn plant(
+    ready: On<Add<Shaped>>,
+    mut commands: Commands,
+    parts: Query<&Shaped>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut painted: ResMut<Assets<Painted>>,
+    area: Res<CurrentArea>,
+    switches: Res<Switches>,
+) {
+    let recipe = &area.recipes.hawthorn;
+    // The recipe's places are in the cove.
+    if !switches.on("hawthorn") || area.id != "twinmoon_cove" {
+        return;
+    }
+    let Ok(shaped) = parts.get(ready.entity) else { return };
+    let Some(mesh) = meshes.get(&shaped.whole) else { return };
+    let spots: Vec<(u32, Vec3)> = recipe
+        .places
+        .iter()
+        .take(MOST)
+        .enumerate()
+        .filter_map(|(n, [x, z])| Some((n as u32 + 3, Vec3::new(*x, ground(mesh, shaped.faces_from, Vec2::new(*x, *z))?, *z))))
+        .collect();
+    if spots.is_empty() {
+        return;
+    }
+    let [leaf, bark] = [(Kind::Leaf, 0.75), (Kind::Bark, 0.95)].map(|(kind, rough)| {
+        painted.add(Painted {
+            base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, perceptual_roughness: rough, reflectance: 0.2, ..default() },
+            extension: PaintedLight::new(&area, kind),
+        })
+    });
+    let [near, middling, far] = recipe.seen;
+    // In order, whatever the file says.
+    let seen = [0.0, near, middling.max(near), far.max(middling).max(near)];
+    let mut drawn = [0; 3];
+    for (seed, at) in &spots {
+        let tree = Tree::grown(*seed, recipe);
+        // Away from the sea, which is at -z, give or take.
+        let stands = Transform::from_translation(*at).with_rotation(Quat::from_rotation_y((pseudo_rand(seed * 31) - 0.5) * 0.6 - FRAC_PI_2));
+        if let Some(solid) = tree.solid() {
+            commands.spawn((InArea, RigidBody::Static, solid, stands));
+        }
+        for simple in 0..3 {
+            let (mut leaves, mut wood) = (Shape::default(), Shape::default());
+            tree.leaves(simple, recipe, &mut leaves);
+            // Further off all of it is one thing to draw.
+            tree.wood(simple, recipe, if simple == 0 { &mut wood } else { &mut leaves });
+            drawn[simple] += (leaves.indices.len() + wood.indices.len()) / 3;
+            let range = VisibilityRange::abrupt(seen[simple], seen[simple + 1]);
+            if simple == 0 {
+                commands.spawn((InArea, Mesh3d(meshes.add(wood.mesh(true, recipe.wind))), MeshMaterial3d(bark.clone()), stands, range.clone(), NotShadowCaster));
+            }
+            let mesh = meshes.add(leaves.mesh(false, recipe.wind));
+            // The middling one throws the shadow for both: what throws one is drawn twice.
+            if simple == 1 && recipe.shadow {
+                commands.spawn((InArea, Mesh3d(mesh.clone()), MeshMaterial3d(leaf.clone()), stands, VisibilityRange::abrupt(0.0, seen[2]), SHADOW_ONLY));
+            }
+            commands.spawn((InArea, Mesh3d(mesh), MeshMaterial3d(leaf.clone()), stands, range, NotShadowCaster));
+        }
+    }
+    info!("hawthorn: {} trees; {drawn:?} triangles", spots.len());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shapes(tree: &Tree, simple: usize, recipe: &HawthornRecipe) -> [Shape; 2] {
+        let mut both = [Shape::default(), Shape::default()];
+        tree.leaves(simple, recipe, &mut both[0]);
+        tree.wood(simple, recipe, &mut both[1]);
+        both
+    }
+
+    #[test]
+    fn a_tree_is_whole_and_leans_from_the_wind() {
+        let recipe = crate::recipes::from_file::<HawthornRecipe>();
+        for seed in 3..11 {
+            let tree = Tree::grown(seed, &recipe);
+            assert!(tree.from.iter().enumerate().skip(1).all(|(i, j)| *j < i));
+            assert!(tree.at.len() > 300, "seed {seed}: {} steps of wood", tree.at.len());
+            let mean = tree.skin.iter().map(|s| s.0.x).sum::<f32>() / tree.skin.len() as f32;
+            assert!(mean > 0.3, "seed {seed}: its crown is {mean} m to leeward");
+            assert!(tree.solid().is_some());
+            let count = [0, 1, 2].map(|simple| {
+                let both = shapes(&tree, simple, &recipe);
+                for s in &both {
+                    assert!(s.positions.iter().chain(&s.normals).flatten().all(|v| v.is_finite()));
+                    assert!(s.normals.iter().all(|n| (Vec3::from(*n).length() - 1.0).abs() < 0.01));
+                    assert!(s.indices.iter().all(|i| (*i as usize) < s.positions.len()));
+                    assert!(s.positions.iter().all(|p| p[1] > -0.6 && p[1] < tree.tall + 0.8));
+                }
+                both.iter().map(|s| s.indices.len() / 3).sum::<usize>()
+            });
+            println!("seed {seed}: {:.1} m, {count:?} triangles", tree.tall);
+            assert!(count[0] < 17_000 && count[1] < 6_000 && count[2] < 1_500, "seed {seed}: {count:?}");
+        }
+    }
+
+    #[test]
+    fn the_file_is_the_usual_recipe_and_places() {
+        let mut file = crate::recipes::from_file::<HawthornRecipe>();
+        assert_eq!(file.places.len(), 6);
+        file.places.clear();
+        assert_eq!(file, HawthornRecipe::default());
+    }
+
+    #[test]
+    fn any_recipe_within_bounds_can_be_grown() {
+        for most in [false, true] {
+            let mut recipe = HawthornRecipe::default();
+            for (v, low, high) in recipe.bounds() {
+                *v = if most { high } else { low };
+            }
+            let tree = Tree::grown(5, &recipe);
+            for simple in 0..3 {
+                assert!(shapes(&tree, simple, &recipe).iter().all(|s| s.positions.iter().flatten().all(|v| v.is_finite())));
+            }
+        }
+    }
+
+    #[test]
+    fn it_stands_on_the_ground_under_it() {
+        let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0, 1.0, 0.0], [4.0, 3.0, 0.0], [0.0, 1.0, 4.0]])
+            .with_inserted_indices(Indices::U32(vec![0, 1, 2]));
+        assert!((ground(&mesh, 9, Vec2::new(1.0, 1.0)).unwrap() - 1.5).abs() < 1e-5);
+        assert_eq!(ground(&mesh, 9, Vec2::new(3.0, 3.0)), None);
+    }
+
+    /// For `scripts/look/hawthorn.py --game`, which lays them beside the photograph.
+    #[test]
+    fn drawn_to_a_file() {
+        let recipe = crate::recipes::from_file::<HawthornRecipe>();
+        let all: Vec<_> = (3..9)
+            .map(|seed| {
+                let tree = Tree::grown(seed, &recipe);
+                [0, 1, 2].map(|simple| shapes(&tree, simple, &recipe).map(|s| (s.positions, s.normals, s.colors, s.indices)))
+            })
+            .collect();
+        std::fs::create_dir_all("target").unwrap();
+        std::fs::write("target/hawthorn.json", serde_json::to_string(&all).unwrap()).unwrap();
+    }
+}

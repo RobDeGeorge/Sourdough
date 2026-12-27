@@ -14,6 +14,7 @@ use serde_json::Value;
 use crate::world::bracken::BrackenRecipe;
 use crate::world::grass::GrassRecipe;
 use crate::world::herbs::HerbRecipe;
+use crate::world::hawthorn::HawthornRecipe;
 use crate::world::mullein::MulleinRecipe;
 
 /// What a file held, before anybody has made sense of it.
@@ -34,6 +35,7 @@ pub struct Recipes {
     pub mullein: MulleinRecipe,
     pub grass: GrassRecipe,
     pub herbs: HerbRecipe,
+    pub hawthorn: HawthornRecipe,
 }
 
 /// On their way. An area waits for them, but not for one that will not come.
@@ -42,6 +44,7 @@ pub struct RecipeHandles {
     mullein: Handle<RecipeFile>,
     grass: Handle<RecipeFile>,
     herbs: Handle<RecipeFile>,
+    hawthorn: Handle<RecipeFile>,
 }
 
 impl RecipeHandles {
@@ -51,6 +54,7 @@ impl RecipeHandles {
             mullein: ask::<MulleinRecipe>(assets),
             grass: ask::<GrassRecipe>(assets),
             herbs: ask::<HerbRecipe>(assets),
+            hawthorn: ask::<HawthornRecipe>(assets),
         }
     }
 
@@ -61,6 +65,7 @@ impl RecipeHandles {
             mullein: here(&self.mullein, assets, files)?,
             grass: here(&self.grass, assets, files)?,
             herbs: here(&self.herbs, assets, files)?,
+            hawthorn: here(&self.hawthorn, assets, files)?,
         })
     }
 }
@@ -152,6 +157,6 @@ mod tests {
         fn within<T: Recipe>() -> bool {
             T::default().bounds().iter().all(|(v, least, most)| (*least..=*most).contains(&**v))
         }
-        assert!(within::<BrackenRecipe>() && within::<MulleinRecipe>() && within::<GrassRecipe>() && within::<HerbRecipe>());
+        assert!(within::<BrackenRecipe>() && within::<MulleinRecipe>() && within::<GrassRecipe>() && within::<HerbRecipe>() && within::<HawthornRecipe>());
     }
 }
