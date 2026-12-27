@@ -1734,7 +1734,7 @@ t_workspace() {
 }
 
 t_tidy() { # [name] [--lose]
-  python3 "${TIDY:-scripts/tidy.py}" "$WORK" "$@"
+  python3 "${TIDY:-$TOOLS/scripts/tidy.py}" "$WORK" "$@"
 }
 
 case "${1:-}" in

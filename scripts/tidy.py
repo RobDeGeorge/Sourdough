@@ -3,7 +3,8 @@
 
 tidy.py <work folder>                  lists those that are wholly live, unused, and quiet for three hours
 tidy.py <work folder> <name> [--lose]  removes one, with its target/ and its branch; --lose: results in target/ too
-Everything that is in doubt stays, with the reason.
+Everything that is in doubt stays, with the reason. Not looked at: links that lie in a scratchpad or in the folder of
+zion's jobs, and a waiting script that goes to the work folder first and then says a name with no / before it.
 """
 import hashlib, os, re, subprocess, sys, time
 from pathlib import Path
@@ -11,7 +12,9 @@ from pathlib import Path
 WORK = Path(sys.argv[1]).resolve()
 STORE = Path(os.environ.get("MINDTIDE_MADE", WORK / ".made"))
 BUILT = re.compile(r"debug|release|web-release|dist.*|wasm32-.*|x86_64-.*|tmp|doc|\.rustc_info\.json|CACHEDIR\.TAG|\.rustdoc.*|\.future.*")
-DEEP = {"deps", "incremental", ".fingerprint", "build", "node_modules", ".git", "__pycache__"}  # thousands of files, no links of ours
+DEEP = {"deps", "incremental", ".fingerprint", "build"}   # thousands of files, all the compiler's: below target/debug and the like
+ENDS = (".sh", ".py", ".mjs", ".js")
+MOST = 400   # scripts to one program
 SCRIPT = re.compile(r"[~\w./${}+-]+\.(?:sh|py|mjs|js)\b|[~\w./${}+-]*/scripts/\w+")
 
 
@@ -30,7 +33,9 @@ def inside(path, folder):
 def walk(top):
     for at, folders, files in os.walk(top):
         yield Path(at), folders, files
-        folders[:] = [f for f in folders if f not in DEEP and not os.path.islink(f"{at}/{f}")]
+        parts = at.split("/")
+        made = any(a == "target" and BUILT.fullmatch(b) for a, b in zip(parts, parts[1:]))
+        folders[:] = [f for f in folders if f != ".git" and not (made and f in DEEP) and not os.path.islink(f"{at}/{f}")]
 
 
 def read(path, most=2_000_000):
@@ -39,6 +44,19 @@ def read(path, most=2_000_000):
             return f.read(most).decode(errors="replace")
     except OSError:
         return ""
+
+
+def bare(text):
+    return text.replace('"', "").replace("'", "")
+
+
+def called(text, known):
+    """The scripts that a text names, with what its own simple lines X=... and the environment say put in."""
+    known = known | {m[1]: m[2] for m in re.finditer(r"(?:^|[\s;(])(\w+)=([^\s;()`]+)", bare(text))}
+    text = bare(text)
+    for _ in range(3):
+        text = re.sub(r"\$\{?(\w+)\}?", lambda m: known.get(m[1], m[0]) if len(known.get(m[1], "")) < 300 else m[0], text)
+    return list(dict.fromkeys(SCRIPT.findall(text)))
 
 
 class Programs:
@@ -62,30 +80,41 @@ class Programs:
             except OSError: pass
             line = read(f"{at}/cmdline")
             env = [e for e in read(f"{at}/environ").split("\0") if not e.startswith(("PWD=", "OLDPWD="))]
-            said, seen = [("its command", line.replace("\0", " ")), ("its environment", "\n".join(env))], set()
-            todo = [(w, links[0] if links else "/") for w in line.split("\0") if w and len(w) < 4000] + \
-                   [(w, links[0] if links else "/") for w in SCRIPT.findall(line)]
-            while todo and len(seen) < 60:
-                w, base = todo.pop(0)
+            here = links[0] if links else "/"
+            known = dict(e.split("=", 1) for e in env if "=" in e)
+            said, seen = [("its command", bare(line.replace("\0", " "))), ("its environment", "\n".join(env))], set()
+            todo = [(w, here, None) for w in line.split("\0") if w and len(w) < 4000] + \
+                   [(w, here, None) for w in called(line.replace("\0", " "), known)]
+            while todo:
+                w, base, caller = todo.pop(0)
                 f = os.path.realpath(os.path.join(base, os.path.expanduser(w)))
-                if f in seen or not f.startswith((str(Path.home()), "/tmp/")): continue
-                seen.add(f)
+                if f in seen: continue
+                if caller and not os.path.isfile(f) and not os.path.isfile(os.path.join(os.path.dirname(caller), w)):
+                    # It calls one that cannot be told from here: then all that lie beside it count.
+                    todo += [(str(x), base, None) for x in Path(caller).parent.iterdir() if x.name.endswith(ENDS)]
+                if not f.startswith((str(Path.home()), "/tmp/")): continue
                 if f not in texts:
                     t = read(f) if os.path.isfile(f) else ""
-                    texts[f] = t if t.startswith("#!") or f.endswith((".sh", ".py", ".mjs", ".js")) else ""
+                    texts[f] = bare(t) if t.startswith("#!") or f.endswith(ENDS) else ""
                 if texts[f]:
+                    seen.add(f)
+                    if len(seen) > MOST:
+                        said.append((None, ""))
+                        break
                     said.append((f, texts[f]))
-                    todo += [(x, b) for x in SCRIPT.findall(texts[f]) for b in (base, os.path.dirname(f))]
+                    todo += [(x, d, f) for x in called(texts[f], known) for d in (base, os.path.dirname(f))]
             self.all.append((p, links, said))
 
     def using(self, folder):
-        # Written in full, with ~, or behind a variable; a longer name is another folder.
-        name = re.compile(rf"(?:{re.escape(WORK.name)}|\$\{{?\w+\}}?)/{re.escape(folder.name)}(?![\w.-])")
+        # Any /name as a whole word, whatever stands before it. So a branch work/name in a waiting job holds the folder too.
+        name = re.compile(rf"/{re.escape(folder.name)}(?![\w.-])")
         for p, links, said in self.all:
             who = f"program {p} ({read(f'/proc/{p}/comm').strip()})"
             if any(inside(x, folder) for x in links):
                 return f"{who} stands in it or has a file there open"
             for where, text in said:
+                if where is None:
+                    return f"{who} runs more than {MOST} scripts, too many to read"
                 if name.search(text):
                     return f"{who} names it in {where}"
 
@@ -136,7 +165,7 @@ def keeps(folder, programs, linked):
             newest = max(newest, s.st_mtime)
             parts = f.relative_to(folder).parts
             if any(f == u or u in f.parents for u in unknown) and "__pycache__" not in parts and \
-               not n.endswith(".gz") and not (parts[0] == "target" and len(parts) > 1 and BUILT.fullmatch(parts[1])):
+               not (n.endswith(".gz") and n[:-3] in files) and not (parts[0] == "target" and len(parts) > 1 and BUILT.fullmatch(parts[1])):
                 k = "/".join(parts[:2])
                 size, last, which = results.get(k, (0, 0, ""))
                 results[k] = (size + s.st_size, *max((last, which), (s.st_mtime, "/".join(parts))))
