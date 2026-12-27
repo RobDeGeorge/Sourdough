@@ -8,7 +8,7 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector, noise
 
-from mindtide import each, finish
+from mindtide import each, finish, material
 
 
 def barrel(name, seed, wood, iron, height=0.82, belly=0.29, ends=0.225):
@@ -171,23 +171,28 @@ def wear_deck(o, seed=7):
         return 0
     r = random.Random(seed)
     me = o.data
-    iron = next(i for i, m in enumerate(me.materials) if m and m.name.startswith("Iron_Forged"))
+    iron = next((i for i, m in enumerate(me.materials) if m and m.name.startswith("Iron_Forged")), None)
+    if iron is None:  # the nails
+        iron = len(me.materials)
+        me.materials.append(material("Iron_Forged", (0.02, 0.02, 0.022), 0.6, 0.8))
     plank = {i for i, m in enumerate(me.materials) if m and m.name.startswith("PBR_DockPlanks")}
     bm = bmesh.new()
     bm.from_mesh(me)
     bm.transform(o.matrix_world)
     left, boards = dict.fromkeys(f for f in bm.faces if f.material_index in plank), []
+    found = 0
     while left:
         part = [left.popitem()[0]]
         for f in part:
             for g in each(g for e in f.edges for g in e.link_faces if g in left):
                 del left[g]
                 part.append(g)
+        found += 1
         verts = each(v for f in part for v in f.verts)
         lo = Vector([min(v.co[i] for v in verts) for i in range(3)])
         hi = Vector([max(v.co[i] for v in verts) for i in range(3)])
         d = hi - lo
-        flat = max(d.x, d.y) > 1.0 and 0.08 < min(d.x, d.y) < 0.45 and d.z < 0.09
+        flat = max(d.x, d.y) > 1.0 and 0.08 < min(d.x, d.y) < 0.45 and d.z < 0.13
         if flat:
             boards.append((part, lo, hi))
     if not boards:
@@ -196,7 +201,7 @@ def wear_deck(o, seed=7):
     deck = sorted(b[2].z for b in boards)[len(boards) // 2]
     worn = 0
     for part, lo, hi in boards:
-        if abs(hi.z - deck) > 0.06:
+        if abs(hi.z - deck) > 0.14:
             continue  # a beam underneath
         long = 0 if hi.x - lo.x > hi.y - lo.y else 1
         wide = 1 - long
@@ -231,6 +236,8 @@ def wear_deck(o, seed=7):
                 at.z += roll * (at[wide] - middle[wide])
                 nail(bm, at, Vector((0, 0, 1)), 0.0085, iron, r)
         worn += 1
+    if worn < found:
+        raise ValueError(f"{found - worn} of the {found} boards of {o.name} would stay as they were")
     bm.transform(o.matrix_world.inverted())
     bm.normal_update()
     bm.to_mesh(me)

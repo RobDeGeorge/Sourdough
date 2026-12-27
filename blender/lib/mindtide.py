@@ -62,6 +62,7 @@ def finish(name, bm, materials, smooth_angle=35):
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
     bm.free()
+    me.validate()
     for m in materials:
         me.materials.append(m)
     me.shade_smooth()

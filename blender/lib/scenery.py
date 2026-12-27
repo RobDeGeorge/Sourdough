@@ -22,6 +22,7 @@ def _finish(name, bm, material, smooth):
     bm.normal_update()
     bm.to_mesh(me)
     bm.free()
+    me.validate()
     m = bpy.data.materials.get(material) or bpy.data.materials.new(material)
     me.materials.append(m)
     for p in me.polygons:

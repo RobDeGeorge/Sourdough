@@ -766,7 +766,11 @@ def main():
     round_tower()
     if "LanternDock_Structure" in bpy.data.objects:
         brackets(bpy.data.objects["LanternDock_Structure"])
-        print(f"wore {worn.wear_deck(bpy.data.objects['LanternDock_Structure'])} deck boards")
+    if "LanternDock_Planks" in bpy.data.objects:
+        boards = worn.wear_deck(bpy.data.objects["LanternDock_Planks"])
+        if not boards:
+            raise ValueError("no board of the dock was found to wear")
+        print(f"wore {boards} deck boards")
     barrels()
     made = {
         "crate1": crate(1), "crate2": crate(2, (0.56, 0.42, 0.33)), "crate3": crate(3, (0.60, 0.40, 0.17)), "bucket": bucket(),
