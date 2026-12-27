@@ -111,6 +111,25 @@
      "shot": "cockpit-cruise"
     },
     {
+     "seconds": 1.0,
+     "ahead": 1,
+     "look": [
+      90,
+      -50
+     ],
+     "on": "Air",
+     "shot": "floor"
+    },
+    {
+     "seconds": 0.5,
+     "ahead": 1,
+     "look": [
+      90,
+      -2
+     ],
+     "on": "Air"
+    },
+    {
      "seconds": 5.0,
      "look": [
       180,
