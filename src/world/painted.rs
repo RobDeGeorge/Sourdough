@@ -28,6 +28,9 @@ pub struct PaintedLight {
     pub surface: Surface,
     #[texture(102)]
     pub lamp_map: Handle<Image>,
+    /// `Pool::slopes`: what stirred water does to the light on the sea bed. Only the land has it.
+    #[texture(103)]
+    pub ripples: Option<Handle<Image>>,
 }
 
 /// What needs a pipeline of its own.
@@ -71,6 +74,8 @@ pub struct Surface {
     pub prints: [Vec4; PRINTS],
     /// Loose things close by: middle, and how big they are.
     pub near: [Vec4; NEAR],
+    /// `Pool::place`: where the stirred water is, and whether it moves.
+    pub pool: Vec4,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -141,6 +146,7 @@ impl PaintedLight {
         let c = |v: [f32; 3]| Vec3::from(v).extend(1.0);
         Self {
             lamp_map: area.lamp_map.clone(),
+            ripples: None,
             air: Air::of(area),
             surface: Surface {
                 kind: Vec4::new(code, sway, area.def.water_level_y.unwrap_or(-1000.0), 0.0),
@@ -153,6 +159,7 @@ impl PaintedLight {
                 path: c(look.path),
                 prints: [Vec4::ZERO; PRINTS],
                 near: [Vec4::ZERO; NEAR],
+                pool: Vec4::ZERO,
             },
         }
     }
