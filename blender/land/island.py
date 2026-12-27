@@ -64,14 +64,16 @@ PLACES = {"cove": (0, -12), "wood": (-70, -72), "meadow": (62, -92), "pool": (20
 OPEN = {"workshop": ((62, -104), 13), "green": ((102, -92), 17), "clearing": ((-78, -74), 17), "headland": ((-128, 4), 15),
         "strand": ((36, -196), 13), "eastfield": ((86, -190), 22), "hilltop": (HILL, 9)}
 # Kept free as well, but left as uneven as it is: what lies there is set down by `THINGS` in wood.rs.
-KEPT = {"fallenpine": ((-92, -36), 5.5)}
+# The other two keep a view open: from the headland to the sea, and from the hill's far shoulder
+# over cove, yard, ford and lagoon, which its round top hides from the middle of it.
+KEPT = {"fallenpine": ((-92, -36), 5.5), "seaview": ((-142, 27), 12), "outlook": ((-62, -153), 8)}
 # Trodden ways from place to place. Where one meets the stream, one wades: `run` comes after.
 WAYS = {
     "workshop": [(-1, -58), (-2.6, -62), (12, -74), (30, -88), (48, -98), (62, -104)],
     "lagoon": [(62, -104), (78, -105), (90, -110), (104, -120)],
     "bay": [(12, -74), (17, -92), (21, -112), (24, -130), (33, -139), (37, -152), (36, -174), (36, -196), (18, -201), (0, -205), (-12, -207)],
     "eastfield": [(37, -152), (50, -164), (68, -178), (86, -190)],
-    "hill": [(-78, -74), (-104, -92), (-128, -118), (-130, -146), (-108, -164), (-82, -165)],
+    "hill": [(-78, -74), (-104, -92), (-128, -118), (-130, -146), (-108, -164), (-82, -165), (-73, -162), (-66, -157)],
     "cape": [(-2, -60), (-22, -66), (-50, -72), (-78, -74), (-100, -58), (-114, -30), (-128, 4)],
 }
 FORD = (29.4, -135.8, 2.3)  # where that way goes through the stream, and how high it lies there

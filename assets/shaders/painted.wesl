@@ -1547,7 +1547,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 // Under a roof the blue overhead is shut out. What comes in at the open side has been on the ground before.
                 let within = surface.roof.zw - abs(place.xz - surface.roof.xy);
                 let under = smoothstep(-0.3, 1.0, min(within.x, within.y));
-                fill = mix(fill, dot(fill, vec3<f32>(0.2126, 0.7152, 0.0722)) * vec3<f32>(1.12, 1.0, 0.86), under * 0.85);
+                fill = mix(fill, dot(fill, vec3<f32>(0.2126, 0.7152, 0.0722)) * vec3<f32>(0.98, 1.0, 1.03), under * 0.85);
             }
         }
         @if(!MULLEIN)
