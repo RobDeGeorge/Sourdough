@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Hawthorn from its recipe, drawn plainly beside the photograph, without the game:
-python3 scripts/look/hawthorn.py out.jpg
+python3 scripts/look/hawthorn.py out.jpg [--game]
+With --game it draws what src/world/hawthorn.rs grew: `cargo test hawthorn` leaves it in target/hawthorn.json.
 
 The crown is a cloud of places that want a leaf, pressed over by the wind (towards +x).
 Wood grows towards the nearest of them, step by step, each taken when it is reached; so
@@ -202,6 +203,23 @@ def carry_of(t):
     return c
 
 
+def from_game(tree):
+    """The three ways of drawing one tree, as `drawn` gives them."""
+    out = []
+    for simple, (leaves, wood) in enumerate(tree):
+        tris, nor, col = [], [], []
+        for (at, up, color, index), bark in ((wood, simple == 0), (leaves, False)):
+            if not index:
+                continue
+            f = np.array(index).reshape(-1, 3)
+            tris.append(np.array(at)[f]); nor.append(np.array(up)[f].mean(1))
+            c = np.array(color)[f].mean(1)[:, :3]
+            # Close by the game's own bark goes on; here a plain brown.
+            col.append(np.tile([0.065, 0.058, 0.046], (len(f), 1)) if bark else c)
+        out.append((np.concatenate(tris), np.concatenate(nor), np.concatenate(col), len(wood[3]) // 3))
+    return out
+
+
 def look(im, box, tree, turn, tall=4.6, wind=1):
     """Flat triangles, far ones first; into this box of the picture, seen from `turn` round it."""
     tris, nor, col, _ = tree
@@ -222,10 +240,11 @@ if __name__ == "__main__":
     K = 2
     W, H = 1640, 1330
     im = Image.new("RGB", (W * K, H * K), (205, 214, 224))
-    trees = [grow(s) for s in (3, 11, 27, 42)]
+    game = "--game" in sys.argv
+    trees = json.load(open("target/hawthorn.json"))[:4] if game else [grow(s) for s in (3, 11, 27, 42)]
     for k, t in enumerate(trees):
-        g = [drawn(t, simple) for simple in range(3)]
-        print("tree", k, "forks at %.1f," % t["fork"], "tall %.1f wide %.1f" % (t["tall"], np.ptp(t["at"][:, 0])), "wood+leaves:", [(w, len(a) - w) for a, _, _, w in g])
+        g = from_game(t) if game else [drawn(t, simple) for simple in range(3)]
+        print("tree", k, "tall %.1f wide %.1f" % tuple(np.ptp(g[0][0][:, :, i]) for i in (1, 0)), "wood+leaves:", [(w, len(a) - w) for a, _, _, w in g])
         if k == 0:
             look(im, (0, 0, 820 * K, 560 * K), g[0], 0.0)
             look(im, (0, 890 * K, 547 * K, 1330 * K), g[0], 1.4)
