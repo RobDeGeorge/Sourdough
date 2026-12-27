@@ -830,6 +830,18 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     pbr.N = bumped(pbr.N, p, quilt * 0.0016);
                 }
             }
+            @if(!VERTEX_UVS_A && VERTEX_COLORS) {
+                // The far woods are one mesh, needles and trunks, and only wood is red
+                // (`woods_mesh` in blender/make_land.py). Plates of bark, and the crown's dapples.
+                if in.color.r > in.color.g * 1.25 {
+                    let q = vec2<f32>((p.x + p.z) * 7.0, p.y * 2.6);
+                    let plate = noise2(q + noise2(q * 0.6) * 0.8);
+                    let dapple = smoothstep(-0.25, 0.35, noise2(vec2<f32>(p.x - p.z, p.y * 0.8) * 0.9 + 4.0));
+                    let mossy = mix(vec3<f32>(1.0), vec3<f32>(1.10, 1.28, 1.42), smoothstep(0.0, 0.4, noise2(q * 0.23 + 9.0)));
+                    let c = pbr.material.base_color.rgb * mossy * (1.0 + plate * 0.75) * mix(0.58, 1.08, dapple);
+                    pbr.material.base_color = vec4<f32>(c, 1.0);
+                }
+            }
         } else if surface.kind.x == 3.0 {
             // Red: height up the blade. Green: this blade's own shade.
             let tone = turf(fbm2(p.xz * 0.11), fbm2(p.xz * 0.55 + 31.0));
