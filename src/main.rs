@@ -9,6 +9,8 @@ mod autotest;
 mod interaction;
 #[cfg(not(target_arch = "wasm32"))]
 mod journal;
+#[cfg(not(target_arch = "wasm32"))]
+mod leaving;
 mod messages;
 mod player;
 mod recipes;
@@ -70,7 +72,10 @@ fn main() -> AppExit {
     #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
     app.add_plugins(autotest::AutotestPlugin);
 
-    app.run()
+    let exit = app.run();
+    #[cfg(not(target_arch = "wasm32"))]
+    let exit = leaving::wait_for_the_driver(exit);
+    exit
 }
 
 #[cfg(target_arch = "wasm32")]
