@@ -68,6 +68,7 @@ class Land:
         self.near = near  # False for the distant hills, which skip fine work
         self.z = np.zeros_like(x)
         self.path_weight = np.zeros_like(x)
+        self.paths_fade_straight = False
         self.sand_top = 1.7
         self.stone = None  # bare rock where the slope would not show it, 0 to 1
         self.water = None  # height of the sea, if there is one
@@ -232,7 +233,9 @@ class Land:
         if self.stone is not None:
             rock = np.maximum(rock, self.stone)
         sand = 1 - smooth(self.sand_top - 0.6, self.sand_top + 0.6, self.z + patchy * 0.45)
-        path = smooth(0.15, 0.85, self.path_weight) * (1 - rock)
+        # Straight where the ground stays a grid: between points half a metre apart the edge of a
+        # path that fades along a curve comes out as a saw. The cove's borders are cut finer.
+        path = (self.path_weight if self.paths_fade_straight else smooth(0.15, 0.85, self.path_weight)) * (1 - rock)
         sand = sand * (1 - rock) * (1 - path)
         grass = np.clip(1 - rock - sand - path, 0, 1)
         return np.stack([sand, grass, rock, path], -1)

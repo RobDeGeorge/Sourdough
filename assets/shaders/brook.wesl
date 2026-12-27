@@ -33,11 +33,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let up = normalize(in.world_normal + vec3<f32>(0.0, 0.0001, 0.0));
     let N = normalize(up - vec3<f32>(tilt.x, 0.0, tilt.y));
 
-    let fresnel = 0.03 + 0.97 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
+    let fresnel = 0.03 + 0.97 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), mix(3.4, 5.0, still));
     let R = reflect(-V, N);
     // A stream lies between its banks: low down it mirrors those, not the sky.
     let bank = vec3<f32>(0.020, 0.030, 0.014) * air.hour.y;
-    let open = max(smoothstep(0.08, 0.38, R.y), still * 0.6);
+    let open = max(smoothstep(0.04, 0.26, R.y), still * 0.6);
     let mirror = mix(bank, sky_at(normalize(vec3<f32>(R.x, abs(R.y) + 0.02, R.z))), open);
     // Brown-green over stones, darker where it is deep.
     let body = mix(mix(vec3<f32>(0.042, 0.046, 0.028), vec3<f32>(0.115, 0.135, 0.095), still), mix(vec3<f32>(0.014, 0.022, 0.015), vec3<f32>(0.018, 0.050, 0.046), still), smoothstep(0.05, mix(0.35, 0.9, still), depth)) * air.hour.y;

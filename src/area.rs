@@ -42,6 +42,10 @@ pub struct AreaDef {
     /// from its middle to its edges. Made by `blender/set_in.py`.
     #[serde(default)]
     pub own_ground: Option<f32>,
+    /// The place that was set into it, by its own name. It lies there with the same coordinates, so
+    /// what was left in that place is found here too: `is_here`.
+    #[serde(default)]
+    pub holds: Option<String>,
     /// What stands on that land, and where it likes to: `world/strewn.rs`.
     #[serde(default)]
     pub strewn: Vec<crate::world::strewn::Rule>,
@@ -58,6 +62,17 @@ pub struct AreaDef {
     /// Where the ship stands: `src/world/ship.rs`.
     #[serde(default)]
     pub ship: Option<ShipDef>,
+}
+
+impl AreaDef {
+    /// Was something left in this place, or in the one that was set into it? `id` is this place's own
+    /// name, `area` the name written beside what was left, `at` where that lies.
+    #[allow(dead_code)] // The notes of the desktop version are to ask it.
+    pub fn is_here(&self, id: &str, area: &str, at: Vec3) -> bool {
+        // Past its own ground the old place had land that the new one has not.
+        let within = |half: f32| at.xz().abs().max_element() <= half;
+        area == id || self.holds.as_deref() == Some(area) && self.own_ground.is_some_and(within)
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -427,6 +442,15 @@ fn unpack_base64(text: &str) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn what_was_left_in_the_cove_is_found_on_the_island() {
+        let island: super::AreaDef = serde_json::from_str(r#"{"name": "The Island", "own_ground": 60.0, "holds": "twinmoon_cove"}"#).unwrap();
+        let here = |area: &str, x: f32| island.is_here("island_cove", area, bevy::math::Vec3::new(x, 5.0, -20.0));
+        assert!(here("twinmoon_cove", 12.0) && here("island_cove", 180.0));
+        assert!(!here("twinmoon_cove", 90.0), "there is other land now");
+        assert!(!here("workshop", 12.0));
+    }
+
     #[test]
     fn base64_comes_back() {
         assert_eq!(super::unpack_base64("AP8QgA=="), [0, 255, 16, 128]);

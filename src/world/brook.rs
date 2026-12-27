@@ -22,6 +22,9 @@ use crate::player::motion::Motion;
 #[derive(Debug, Clone, Deserialize)]
 pub struct Stream {
     line: Vec<Vec3>,
+    /// How deep the ground lies under it at each point, from side to side; below zero it stands out.
+    #[serde(default)]
+    deep: Vec<[f32; MANY]>,
     pool: Still,
 }
 
@@ -126,9 +129,12 @@ impl Still {
     }
 }
 
-/// How deep it is so far from the middle of the stream: the bed `run` digs.
+/// How far the sheet reaches to either side, and in how many places its depth is
+/// known: `SHEET` in the recipe. The banks cover what is too much of it.
+const REACH: f32 = 2.6;
+const MANY: usize = 14;
+/// Half as wide it goes over an edge.
 const HALF: f32 = 1.27;
-const ACROSS: [(f32, f32); 7] = [(-1.0, 0.0), (-0.79, 0.15), (-0.4, 0.2), (0.0, 0.25), (0.4, 0.2), (0.79, 0.15), (1.0, 0.0)];
 
 #[derive(Default)]
 struct Sheet {
@@ -177,23 +183,32 @@ fn running(s: &Stream) -> Mesh {
         let falls = steep > 0.85;
         fallen = if falls { fallen + (a.y - line[i].y).max(0.0) } else { 0.0 };
         let narrow = (1.0 - 0.22 * smooth(steep)) * (1.0 + 0.07 * fallen.min(9.0));
-        for (k, deep) in ACROSS {
-            let off = side * k * HALF * narrow;
+        let lip = smooth((steep - 0.45) / 0.4);
+        let wide = REACH.lerp(HALF, lip);
+        for n in 0..MANY {
+            let k = n as f32 / (MANY - 1) as f32 * 2.0 - 1.0;
+            let own = 0.25 * (1.0 - k * k);
+            let deep = s.deep.get(i).map_or(own, |d| d[n].lerp(own, lip));
+            let off = side * k * REACH.lerp(HALF * narrow, lip);
             // Thicker in the middle where it goes over.
             let at = line[i] + off + up * 0.10 * smooth(steep) * (1.0 - k * k);
             sheet.at.push(at.into());
             sheet.up.push((up + side * k * 0.5 * smooth(steep)).normalize().into());
             sheet.known.push([deep * 0.5, torn, 0.0, if falls { (0.1 + fallen * 0.1).min(1.0) } else { 0.0 }]);
-            sheet.uv.push([k * HALF, late]);
+            sheet.uv.push([k * wide, late]);
             sheet.way.push([flat.x, flat.z]);
         }
         // In the pool there is the pool's own water; what falls goes down into it.
         let under = s.pool.out(line[i]) < 0.88 && line[i].y < s.pool.middle.y + 0.04;
         if !hidden && (!under || drop(a, line[i]) > 0.7) {
-            let (w, n) = (ACROSS.len() as u32, i as u32);
+            let (w, n) = (MANY as u32, i as u32);
             for k in 0..w - 1 {
+                // All of it under the bank: nothing to see.
+                let dry = |v: u32| sheet.known[v as usize][0] <= 0.0;
                 let [a, b, c, d] = [(n - 1) * w + k, (n - 1) * w + k + 1, n * w + k + 1, n * w + k];
-                sheet.faces.extend([a, b, c, a, c, d]);
+                if ![a, b, c, d].into_iter().all(dry) {
+                    sheet.faces.extend([a, b, c, a, c, d]);
+                }
             }
         }
         hidden = under;
@@ -259,7 +274,7 @@ mod tests {
         line.extend((1..20).map(|i| Vec3::new(-2.5 + i as f32 * 0.05, 11.05 - i as f32 * 0.53, 0.0)));
         line.extend((0..40).map(|i| Vec3::new(-1.5 + i as f32 * 0.5, 0.98, 0.0)));
         let edge = (0..48).map(|k| Vec2::from_angle(-k as f32 / 48.0 * std::f32::consts::TAU) * 5.0).collect();
-        Stream { line, pool: Still { middle: Vec3::new(0.0, 0.98, 0.0), edge } }
+        Stream { line, deep: vec![], pool: Still { middle: Vec3::new(0.0, 0.98, 0.0), edge } }
     }
 
     fn numbers(mesh: &Mesh, of: bevy::mesh::MeshVertexAttribute) -> Vec<[f32; 3]> {
