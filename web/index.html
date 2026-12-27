@@ -1371,11 +1371,13 @@
       try {
         loaderStatus.textContent = 'Starting the engine…';
         const engine = await import('./mindtide.js');
-        game = engine;
         // Starting the event loop throws on purpose: it never returns.
         await engine.default({ module_or_path: './mindtide_bg.wasm' }).catch((err) => {
           if (!String(err).includes('Using exceptions for control flow')) throw err;
         });
+        // What is switched on or off decides what gets built. Usually known long before this.
+        await Promise.race([talk.told, new Promise((r) => setTimeout(r, 1500))]);
+        game = engine;
         unsent.splice(0).forEach(sendCmd);
       } catch (err) {
         game = null;
