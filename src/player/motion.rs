@@ -25,6 +25,8 @@ const TERMINAL_SPEED: f32 = 40.0;
 const GROUND_ACCEL: f32 = 45.0;
 const AIR_ACCEL: f32 = 9.0;
 const SKIN: f32 = 0.015;
+/// Loose things up to this high are walked over; higher ones are pushed.
+const WALKED_OVER: f32 = 0.25;
 /// How close below the soles counts as standing on it.
 const GROUND_REACH: f32 = 0.06;
 
@@ -153,16 +155,27 @@ impl Solids<'_, '_, '_> {
             .is_some()
     }
 
-    /// Is this spot on something that gives when pushed?
-    fn is_movable(&self, entity: Entity, point: Vec3) -> bool {
+    /// Something that gives when pushed, and stands higher above the soles than one walks over:
+    /// a barrel or a crate, not driftwood.
+    fn to_push(&self, thing: Entity, soles: f32) -> bool {
+        self.query.colliders.get(thing).is_ok_and(|(shape, at, turn, layers)| {
+            layers.is_some_and(|l| l.memberships.has_all(MOVABLE)) && shape.aabb(at.0, *turn, 0.0).max.y as f32 > soles + WALKED_OVER
+        })
+    }
+
+    /// The same, if it is underfoot.
+    fn stands_on_one(&self, from: Vec3, soles: f32) -> bool {
         let filter = self.filter.clone().with_mask(MOVABLE);
-        self.query.spatial_query.shape_intersections(&Collider::sphere(0.03), point.real(), Quat::IDENTITY, &filter).contains(&entity)
+        self.query
+            .cast_move(self.shape, from.real(), Quat::IDENTITY, Vec3::NEG_Y * GROUND_REACH, SKIN, &filter)
+            .is_some_and(|hit| self.to_push(hit.entity, soles))
     }
 
     /// Slide along whatever is in the way. With `wall_steep`, slopes too steep
     /// to walk act as upright walls, so pushing at one does not climb it. So does
     /// any slope of a thing to push: a barrel that tips over is not a ramp.
     pub(super) fn slide(&self, from: Vec3, vel: Vec3, dt: Duration, wall_steep: bool) -> (Vec3, Vec3) {
+        let soles = from.y + self.shape.aabb(Vec3::ZERO.real(), Quat::IDENTITY, 0.0).min.y as f32;
         let out = self.query.move_and_slide(
             self.shape,
             from.real(),
@@ -175,7 +188,7 @@ impl Solids<'_, '_, '_> {
                 let normal = **hit.normal;
                 if wall_steep
                     && normal.y > 0.01
-                    && (!walkable(normal) || normal.y < 0.97 && self.is_movable(hit.entity, hit.point.f32()))
+                    && (!walkable(normal) || normal.y < 0.97 && self.to_push(hit.entity, soles))
                     && let Ok(upright) = Dir3::new(normal.with_y(0.0))
                 {
                     *hit.normal = upright;
@@ -207,7 +220,7 @@ fn walk(m: &mut Motion, solids: &Solids, flat: Vec3, up: Vec3, dt: Duration) {
     let start = m.pos;
 
     // The side of a thing that tips over is no way up, though the soles touch it.
-    let up = if up.y < 0.97 && solids.gives_way(start, GROUND_REACH) { Vec3::Y } else { up };
+    let up = if up.y < 0.97 && solids.stands_on_one(start, m.feet().y) { Vec3::Y } else { up };
     // Follow the slope, so walking downhill does not become a series of hops.
     let along = flat.with_y(-(up.x * flat.x + up.z * flat.z) / up.y);
     let (mut pos, mut vel) = solids.slide(start, along, dt, true);
@@ -342,6 +355,37 @@ pub(super) mod tests {
         let (fixed, movable) = (highest(LayerMask::DEFAULT), highest(MOVABLE));
         assert!(fixed > 0.5, "a slab that stays put can be walked up: {fixed}");
         assert!(movable < 0.05, "went up it: {movable}");
+    }
+
+    /// Lying about, solid but light: a branch, one 8 cm high and 20 wide.
+    #[test]
+    fn driftwood_is_walked_over() {
+        let mut app = world([]);
+        let branch = (Collider::capsule(0.04, 2.0), Transform::from_xyz(1.0, 0.04, 0.0).with_rotation(Quat::from_rotation_x(90f32.to_radians())));
+        app.world_mut().spawn((RigidBody::Static, branch, CollisionLayers::new(MOVABLE, LayerMask::ALL)));
+        for _ in 0..5 {
+            app.update();
+        }
+        let end = *walk_for(&mut app, Vec3::ZERO, Vec3::X * 3.0, 1.0, false).last().unwrap();
+        assert!(end.pos.x > 2.0, "{end:?}");
+    }
+
+    /// Between a barrel that will not budge and a wall: in, and out again.
+    #[test]
+    fn nobody_is_caught_between_a_thing_and_a_wall() {
+        let mut app = world([block(Vec3::new(0.2, 3.0, 20.0), Vec3::new(0.0, 1.5, 0.0))]);
+        app.world_mut().spawn((RigidBody::Static, Collider::cylinder(0.29, 0.82), Transform::from_xyz(1.0, 0.41, 0.0), CollisionLayers::new(MOVABLE, LayerMask::ALL)));
+        for _ in 0..5 {
+            app.update();
+        }
+        let inside = Vec3::new(0.42, 0.0, 0.45);
+        for (way, far) in [(Vec3::Z, 1.0), (Vec3::new(1.0, 0.0, 1.0).normalize(), 1.0)] {
+            let end = *walk_for(&mut app, inside, way * 3.0, 0.8, false).last().unwrap();
+            assert!(end.pos.z > inside.z + far, "{way}: {end:?}");
+        }
+        // And pressed into the gap, it goes neither up nor through.
+        let end = *walk_for(&mut app, Vec3::new(0.42, 0.0, 1.5), Vec3::NEG_Z * 3.0, 1.0, false).last().unwrap();
+        assert!(end.feet().y < 0.05, "{end:?}");
     }
 
     #[test]

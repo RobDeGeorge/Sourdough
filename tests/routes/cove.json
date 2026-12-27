@@ -331,6 +331,7 @@
     -5.35
    ],
    "expect": "reach",
+   "height": 1.07,
    "moves": "Dock_Barrel_1",
    "look": [
     -3.2,
@@ -669,6 +670,20 @@
     33.79
    ],
    "expect": "blocked"
+  },
+  {
+   "name": "push the big glass float up the beach",
+   "from": [
+    -6.4,
+    1.4,
+    -1.7
+   ],
+   "to": [
+    -6.4,
+    1.6
+   ],
+   "expect": "reach",
+   "moves": "Prop_green_6"
   }
  ]
 }
