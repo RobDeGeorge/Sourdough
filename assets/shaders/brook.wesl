@@ -42,8 +42,17 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // Brown-green over stones, darker where it is deep.
     let body = mix(mix(vec3<f32>(0.042, 0.046, 0.028), vec3<f32>(0.115, 0.135, 0.095), still), mix(vec3<f32>(0.014, 0.022, 0.015), vec3<f32>(0.018, 0.050, 0.046), still), smoothstep(0.05, mix(0.35, 0.9, still), depth)) * air.hour.y;
     var color = mix(body, mirror, fresnel);
-    let glint = pow(max(dot(N, normalize(air.moon.xyz + V)), 0.0), 380.0);
-    color += air.moon_color.rgb * smoothstep(0.15, 0.6, glint) * 0.7;
+    // The sun lies on it in sparks, not in pools: small waves too fine to be seen break it up.
+    let half = normalize(air.moon.xyz + V);
+    let faces = max(dot(N, half), 0.0);
+    if faces > 0.94 {
+        let fine = 1.0 - smoothstep(9.0, 26.0, dist);
+        let w = vec2<f32>(q.x * 13.0, (q.y - t * (1.0 - still)) * 9.0 + t * 0.8 * still);
+        let small = vec2<f32>(noise2(w) + 0.6 * noise2(w * 2.3 + 11.0), noise2(w + 37.0) + 0.6 * noise2(w * 2.3 + 53.0)) * 0.13 * fine;
+        let M = normalize(N - vec3<f32>(small.x, 0.0, small.y));
+        let glint = pow(max(dot(M, half), 0.0), mix(380.0, 700.0, fine));
+        color += air.moon_color.rgb * smoothstep(0.15, 0.75, glint) * 0.6;
+    }
 
     // White water: threads that hang together at the lip and come apart below;
     // round the foot of a fall, clumps that wander off and go out.
@@ -77,12 +86,14 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(color, sheet * edge * above * mix(1.0, whole * 0.94, falling));
 }
 
-// As noise2 in air.wesl, but there the number of a corner jumps from 1 to 0 where it wraps, and two cells
-// that work out the corner they share a hair differently part along a straight line. Here it folds back.
+// As noise2 in air.wesl, but the numbers of the corners are worked out in whole numbers. There a corner comes
+// out a hair different from either side, and what is lit by the slope between two samples shows that as a cut.
 fn corner(p: vec2<f32>) -> f32 {
-    var q = fract(vec3<f32>(p.xyx) * 0.1031);
-    q += dot(q, q.yzx + 33.33);
-    return abs(fract((q.x + q.y) * q.z) * 2.0 - 1.0);
+    let i = vec2<u32>(vec2<i32>(p));
+    var h = (i.x * 0x9E3779B1u) ^ (i.y * 0x85EBCA77u);
+    h = (h ^ (h >> 15u)) * 0x2C1B3C6Du;
+    h = (h ^ (h >> 12u)) * 0x297A2D39u;
+    return f32((h ^ (h >> 15u)) >> 8u) / 16777216.0;
 }
 
 fn noise2(p: vec2<f32>) -> f32 {
