@@ -21,11 +21,11 @@ use crate::player::motion::Motion;
 /// The water's surface, from the spring on, and the pool it falls into.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Stream {
-    line: Vec<Vec3>,
+    pub(super) line: Vec<Vec3>,
     /// How deep the ground lies under it at each point, from side to side; below zero it stands out.
     #[serde(default)]
-    deep: Vec<[f32; MANY]>,
-    pool: Still,
+    pub(super) deep: Vec<[f32; MANY]>,
+    pub(super) pool: Still,
 }
 
 impl Stream {
@@ -38,9 +38,9 @@ impl Stream {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-struct Still {
-    middle: Vec3,
-    edge: Vec<Vec2>,
+pub(super) struct Still {
+    pub(super) middle: Vec3,
+    pub(super) edge: Vec<Vec2>,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -190,7 +190,7 @@ fn drop(a: Vec3, b: Vec3) -> f32 {
 }
 
 /// The end of the last steep piece.
-fn foot(s: &Stream) -> Option<Vec3> {
+pub(super) fn foot(s: &Stream) -> Option<Vec3> {
     s.line.windows(2).rev().find(|w| drop(w[0], w[1]) > 0.85).map(|w| w[1])
 }
 
@@ -208,7 +208,7 @@ impl Still {
 
 /// How far the sheet reaches to either side, and in how many places its depth is
 /// known: `SHEET` in the recipe. The banks cover what is too much of it.
-const REACH: f32 = 2.6;
+pub(super) const REACH: f32 = 2.6;
 const MANY: usize = 14;
 /// Half as wide it goes over an edge.
 const HALF: f32 = 1.27;
