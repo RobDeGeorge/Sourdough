@@ -6,6 +6,7 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+use super::unattended;
 use super::net::{Heard, Net, base64};
 use crate::area::{AreaHandles, Lore, Spot};
 use crate::messages::ToUi;
@@ -57,7 +58,16 @@ pub struct HerePlugin;
 impl Plugin for HerePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Here>().init_resource::<Seen>().add_systems(PreUpdate, hear).add_systems(PreUpdate, keep_picture);
+        if !unattended() {
+            app.add_systems(Startup, look_once);
+        }
     }
+}
+
+/// The engine leaves the window black for the picture in which it first photographs itself: it has
+/// no program yet to show that one. So it does that before there is anything to be seen.
+fn look_once(mut commands: Commands) {
+    commands.spawn(Screenshot::primary_window());
 }
 
 fn hear(

@@ -29,7 +29,7 @@ ups=0; world() { ups=$((ups + 1)); for _ in $(seq 900); do [ "$(grep -c 'start: 
 play; window; since "a window"
 for _ in $(seq 100); do [ "$(colours)" -gt 3 ] && break; sleep 0.05; done; since "something in it"; shot 00-loading 0.1
 world; since "the world"
-[ -z "${FILM:-}" ] || { sleep 1; kill $FILMING; }
+[ -z "${FILM:-}" ] || { sleep 1; pkill -P $FILMING; }
 shot 01-playing 3
 if [ "${1:-}" = starts ]; then
   for n in 2 3; do key F10; wait $GAME_IS; began=$(date +%s%N); play; window
@@ -56,7 +56,7 @@ if [ "${1:-}" = leave ]; then
   esac; exit
 fi
 if [ "${1:-}" = size ]; then
-  key Escape; shot 50-menu; key 3; shot 51-keys; xdotool keydown Down; sleep 1; xdotool keyup Down; shot 52-keys-below; key Escape
+  xdotool getwindowgeometry "$W"; key Escape; shot 50-menu; key 3; shot 51-keys; xdotool keydown Down; sleep 1; xdotool keyup Down; shot 52-keys-below; key Escape
   key t; say "help"; key Return; shot 53-console; key Escape n; shot 54-note; key Escape F10; exit
 fi
 if [ "${1:-}" = more ]; then

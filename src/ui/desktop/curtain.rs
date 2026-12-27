@@ -10,6 +10,7 @@ use bevy::render::{Render, RenderApp, RenderSystems};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
+use super::keep::Kept;
 use super::{Panel, unattended};
 use crate::area::{AreaHandles, Lore};
 use crate::messages::ToUi;
@@ -24,6 +25,10 @@ const LONGEST: f32 = 40.0;
 /// How many programs are still being made, and how many there are in all.
 #[derive(Resource, Clone, Default)]
 struct Waiting(Arc<AtomicUsize>, Arc<AtomicUsize>);
+
+/// Whether the window has shown anything yet.
+#[derive(Resource)]
+pub struct Drawn(pub bool);
 
 /// The views still to be had, and since when we wait.
 #[derive(Resource, Default)]
@@ -42,7 +47,7 @@ pub struct CurtainPlugin;
 
 impl Plugin for CurtainPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Curtain>();
+        app.init_resource::<Curtain>().insert_resource(Drawn(unattended()));
         if unattended() {
             return;
         }
@@ -58,10 +63,13 @@ impl Plugin for CurtainPlugin {
 }
 
 /// Lets the world be built once the loader can be seen, which needs programs of its own.
-fn loader_first(waiting: Res<Waiting>, time: Res<Time<Real>>, mut wait: ResMut<NotYet>, mut quiet: Local<u32>) {
+fn loader_first(waiting: Res<Waiting>, time: Res<Time<Real>>, kept: Res<Kept>, mut drawn: ResMut<Drawn>, mut wait: ResMut<NotYet>, mut quiet: Local<u32>) {
     let ready = waiting.1.load(Relaxed) > 0 && waiting.0.load(Relaxed) == 0;
     *quiet = if ready { *quiet + 1 } else { 0 };
-    if *quiet > 4 || time.elapsed_secs() > 3.0 {
+    let late = time.elapsed_secs() > 3.0;
+    drawn.0 |= *quiet > 4 || late;
+    // Going over the whole screen takes some pictures, and nothing moves while the world is built.
+    if *quiet > if kept.full_screen { 30 } else { 4 } || (late && time.elapsed_secs() > 4.0) {
         wait.0 = false;
         info!("start: the loader shows after {:.1} s", time.elapsed_secs());
     }

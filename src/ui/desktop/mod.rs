@@ -32,6 +32,7 @@ use crate::messages::{ToGame, ToUi};
 use crate::state::PanelOpen;
 use here::{Seen, look};
 use hud::Tell;
+use curtain::Drawn;
 use keep::{Heading, Kept};
 use look::{Act, GOLD, MUTED, PANEL, bold, button, low_row, words};
 use menu::{Menu, Page};
@@ -108,19 +109,13 @@ fn way_out(mut keys: MessageReader<KeyboardInput>, mut kept: ResMut<Kept>, mut e
     }
 }
 
-fn window_size(mut kept: ResMut<Kept>, window: Option<Single<&mut Window, With<PrimaryWindow>>>, mut now: Local<Option<bool>>) {
-    let Some(mut window) = window else { return };
-    // Started over the whole screen (`--full`): then that is how it is, and F11 leads out of it.
-    let is = *now.get_or_insert_with(|| {
-        let full = window.mode != WindowMode::Windowed;
-        if full && !kept.full_screen {
-            kept.full_screen = true;
-        }
-        full
-    });
-    if is != kept.full_screen {
-        *now = Some(kept.full_screen);
-        window.mode = if kept.full_screen { WindowMode::BorderlessFullscreen(MonitorSelection::Current) } else { WindowMode::Windowed };
+/// Not before something was drawn: a window that is made over the whole screen at once stayed
+/// black on a screen without a window manager, for as long as it ran.
+fn window_size(kept: Res<Kept>, drawn: Res<Drawn>, window: Option<Single<&mut Window, With<PrimaryWindow>>>, mut now: Local<bool>) {
+    let Some(mut window) = window.filter(|_| drawn.0) else { return };
+    if *now != kept.full_screen {
+        *now = kept.full_screen;
+        window.mode = if *now { WindowMode::BorderlessFullscreen(MonitorSelection::Current) } else { WindowMode::Windowed };
     }
 }
 

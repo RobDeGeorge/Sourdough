@@ -122,12 +122,14 @@ impl Plugin for KeepPlugin {
         app.init_resource::<Heading>();
         // Tests and photos neither see the player's settings nor change them. What is measured
         // is what is played: with the compass.
+        let full = std::env::args().any(|a| a == "--full");
         if unattended() {
             let playing = std::env::var_os("MINDTIDE_SPOTS").is_some();
-            app.insert_resource(Kept { dot: playing, compass: playing, ..default() });
+            app.insert_resource(Kept { dot: playing, compass: playing, full_screen: full, ..default() });
             return;
         }
-        let kept = folder().and_then(|f| std::fs::read_to_string(f.join("settings.json")).ok()).map(|text| Kept::read(&text)).unwrap_or_default();
+        let mut kept = folder().and_then(|f| std::fs::read_to_string(f.join("settings.json")).ok()).map(|text| Kept::read(&text)).unwrap_or_default();
+        kept.full_screen |= full;
         app.insert_resource(kept).add_systems(Startup, tell).add_systems(Update, hear_clock).add_systems(Last, save.in_set(OnAppExitSystems));
     }
 }
