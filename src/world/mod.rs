@@ -13,7 +13,6 @@ mod doors;
 mod edges;
 mod fire;
 pub mod flight;
-mod glass;
 mod footprints;
 mod geometry;
 mod glass;
