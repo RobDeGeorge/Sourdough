@@ -195,11 +195,11 @@ def pond(land):
     """The basin on the hill. Where the top is too low for the water it gets a low bank, but not where the stream runs out."""
     x, y = far_off(POND)
     far = np.hypot(land.x - x, land.y - y) / pond_edge(np.arctan2(land.y - y, land.x - x))
-    if far.min() > 2.2:
+    if far.min() > 2.7:
         return
     c = course()
     by = land.along(c[:57])[0]
-    bank = POND_LEVEL + np.interp(far, [1.0, 1.05, 1.2, 1.5, 2.2], [0, 0.14, 0.38, -0.6, -30]) + land.noise(4, 2, 97) * 0.10 * (far > 1.04)
+    bank = POND_LEVEL + np.interp(far, [1.0, 1.05, 1.2, 1.45, 2.3, 2.6], [0, 0.14, 0.38, -0.3, -6, -30]) + land.noise(4, 2, 97) * 0.10 * (far > 1.04)
     land.z = np.where(far > 1, np.maximum(land.z, mix(np.minimum(land.z, bank), bank, smooth(2.6, 5.5, by))), land.z)
     bed = POND_LEVEL + np.interp(far, [0, 0.4, 0.65, 0.84, 1.0, 1.08, 1.4], [-1.9, -1.75, -1.1, -0.3, 0, 0.22, 1.5]) + land.noise(5, 3, 98) * 0.14 * smooth(0.95, 0.7, far)
     land.z = np.minimum(land.z, bed + 30 * smooth(1.35, 1.6, far))
