@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Stands before the real cargo in everything started with `scripts/mt spare`, so that a build
+# waits its turn and for memory however it is called, also from `bash -c "cargo ..."`.
+set -euo pipefail
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+real=""
+while read -r c; do [ "$(readlink -f "$c")" = "$here/cargo" ] || { real=$c; break; }; done < <(type -aP cargo)
+[ -n "$real" ] || { echo "no cargo but scripts/guard/cargo" >&2; exit 127; }
+[ -z "${MT_COMPILING:-}" ] || exec "$real" "$@"
+what=""; for a in "$@"; do case "$a" in -*|+*) ;; *) what=$a; break ;; esac; done
+turn() { MT_HERE=$PWD "$here/../mt" compile "$real" "$@"; }
+case "$what" in
+  # Built in its turn; what then runs may take as long as it likes, and keeps nobody from building.
+  run|r)
+    build=(); done=""
+    for a in "$@"; do
+      [ "$a" != -- ] || break
+      if [ -z "$done" ] && [ "$a" = "$what" ]; then a=build; done=1; fi
+      build+=("$a")
+    done
+    turn "${build[@]}"; exec "$real" "$@" ;;
+  build|b|check|c|test|t|bench|clippy|doc|d|rustc|rustdoc|fix|install|nextest) turn "$@" ;;
+  *) exec "$real" "$@" ;;
+esac

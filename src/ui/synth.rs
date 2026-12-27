@@ -1,0 +1,850 @@
+//! Every sound in the world, made here from noise and a few tones: no files.
+//! `web/sound.js`, block by block and with the same numbers, for the game outside the
+//! browser. Change a sound there and change it here. What to play is said by
+//! `src/world/hearing.rs`; `sound.rs` hands it on.
+//!
+//! Nothing here asks what time it is: `tick` says. So the very same sounds can be
+//! written to a file faster than they are heard, to compare them with the browser's.
+
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use web_audio_api::context::BaseAudioContext;
+use web_audio_api::node::{AudioBufferSourceNode, AudioNode, AudioScheduledSourceNode, BiquadFilterNode, BiquadFilterType, DistanceModelType, GainNode, OscillatorNode, OscillatorType, PannerNode, PanningModelType};
+use web_audio_api::{AudioBuffer, AudioParam};
+use BiquadFilterType::{Bandpass, Highpass, Highshelf, Lowpass, Peaking};
+
+type Way = [f32; 3];
+
+/// What `ToUi::Air` says.
+#[derive(Clone, Copy, Default)]
+pub struct Air {
+    pub facing: Way,
+    pub sea: f32,
+    pub sea_way: Way,
+    pub sea_wide: f32,
+    pub fire: f32,
+    pub fire_way: Way,
+    pub wind: f32,
+    pub grass: f32,
+    pub crickets: f32,
+    pub indoors: f32,
+}
+
+/// What `ToUi::Engine` says.
+#[derive(Clone, Copy, Default)]
+pub struct Engine {
+    pub power: f32,
+    pub speed: f32,
+    pub near: f32,
+    pub way: Way,
+    pub inside: bool,
+}
+
+struct Dice(Cell<u32>);
+
+impl Dice {
+    fn roll(&self) -> f32 {
+        let mut n = self.0.get();
+        n ^= n << 13;
+        n ^= n >> 17;
+        n ^= n << 5;
+        self.0.set(n);
+        n as f32 / u32::MAX as f32
+    }
+
+    fn rand(&self, a: f32, b: f32) -> f32 {
+        a + self.roll() * (b - a)
+    }
+}
+
+/// A steady sound whose loudness follows the player.
+struct Bed {
+    level: AudioParam,
+    far: AudioParam,
+    at: Vec<PannerNode>,
+    now: f32,
+}
+
+/// A slow wander between two values, so nothing ever repeats exactly.
+struct Wander {
+    what: AudioParam,
+    low: f32,
+    high: f32,
+    period: f32,
+    next: f64,
+}
+
+struct Cricket {
+    dim: Rc<GainNode>,
+    pitch: f32,
+    pulse: f32,
+    shy: f64,
+    near: bool,
+    next: f64,
+}
+
+struct Engines {
+    body: AudioParam,
+    dull: AudioParam,
+    at: PannerNode,
+    roar: AudioParam,
+    rush: AudioParam,
+    air: AudioParam,
+    low: AudioParam,
+    note: AudioParam,
+    tones: Vec<(AudioParam, f32)>,
+}
+
+/// The surf's own parts, which the breakers move.
+struct Surf {
+    wash: AudioParam,
+    bright: AudioParam,
+    foam: AudioParam,
+    next: f64,
+}
+
+/// A short puff of filtered noise.
+#[derive(Clone, Copy)]
+struct Puff {
+    kind: BiquadFilterType,
+    from: f32,
+    till: f32,
+    q: f32,
+    length: f32,
+    gain: f32,
+    attack: f32,
+    delay: f32,
+}
+
+fn puff(kind: BiquadFilterType, from: f32, till: f32, q: f32, length: f32, gain: f32) -> Puff {
+    Puff { kind, from, till, q, length, gain, attack: 0.002, delay: 0.0 }
+}
+
+impl Puff {
+    fn attack(self, attack: f32) -> Self {
+        Self { attack, ..self }
+    }
+
+    fn delay(self, delay: f32) -> Self {
+        Self { delay, ..self }
+    }
+}
+
+pub struct Synth<C: BaseAudioContext> {
+    pub ctx: C,
+    now: f64,
+    dice: Dice,
+    noise: AudioBuffer,
+    pink: AudioBuffer,
+    shiver: AudioBuffer,
+    out: GainNode,
+    walls: BiquadFilterNode,
+    beds: HashMap<&'static str, Bed>,
+    surf: Option<Surf>,
+    fire: Rc<GainNode>,
+    crack: f64,
+    crickets: Vec<Cricket>,
+    wanders: Vec<Wander>,
+    /// Loops that must end some time after the sound they shake.
+    ending: Vec<(f64, AudioBufferSourceNode)>,
+    engines: Option<Engines>,
+    /// When a foot last fell.
+    step: f64,
+    /// The same thing never sounds the same twice. While a sound is being put
+    /// together, everything in it is this much higher and longer than written.
+    pitch: f32,
+    long: f32,
+    volume: f32,
+    hushed: bool,
+    /// How many times the usual each sound is, and `all` of them.
+    pub told: HashMap<String, f32>,
+}
+
+fn chain(nodes: &[&dyn AudioNode]) {
+    for pair in nodes.windows(2) {
+        pair[0].connect(pair[1]);
+    }
+}
+
+fn turned([x, y, z]: Way, by: f32) -> Way {
+    let (sin, cos) = by.sin_cos();
+    [x * cos - z * sin, y, x * sin + z * cos]
+}
+
+fn bearing(by: f32) -> Way {
+    turned([1.0, 0.0, 0.0], by)
+}
+
+/// Cross-fade the ends, or the loop clicks.
+fn close_the_loop(d: &mut [f32], n: usize) {
+    let long = d.len();
+    for i in 0..n {
+        let k = i as f32 / n as f32;
+        d[i] = d[i] * k + d[long - n + i] * (1.0 - k);
+    }
+}
+
+impl<C: BaseAudioContext> Synth<C> {
+    pub fn new(ctx: C, seed: u32) -> Self {
+        let rate = ctx.sample_rate();
+        let dice = Dice(Cell::new(seed.max(1)));
+        let of = |seconds: f32| (rate * seconds) as usize;
+        let noise: Vec<f32> = (0..of(3.0)).map(|_| dice.rand(-1.0, 1.0)).collect();
+        let (mut a, mut b, mut c) = (0.0, 0.0, 0.0);
+        let mut pink: Vec<f32> = (0..of(9.0))
+            .map(|_| {
+                let w = dice.rand(-1.0, 1.0);
+                a = 0.997 * a + 0.0555 * w;
+                b = 0.963 * b + 0.0751 * w;
+                c = 0.57 * c + 0.1538 * w;
+                (a + b + c + w * 0.05) * 0.6
+            })
+            .collect();
+        close_the_loop(&mut pink, 4000);
+        // Slow noise, for trembling: nothing real holds perfectly still.
+        let (mut a, mut b) = (0.0f32, 0.0f32);
+        let mut shiver: Vec<f32> = (0..of(7.0))
+            .map(|_| {
+                a += (dice.rand(-1.0, 1.0) - a) * 0.012;
+                b += (a - b) * 0.012;
+                b
+            })
+            .collect();
+        let most = shiver.iter().fold(1e-9f32, |m, v| m.max(v.abs()));
+        shiver.iter_mut().for_each(|v| *v /= most);
+        close_the_loop(&mut shiver, 6000);
+        let buffer = |d: Vec<f32>| AudioBuffer::from(vec![d], rate);
+
+        let out = ctx.create_gain();
+        out.gain().set_value(0.0);
+        let walls = ctx.create_biquad_filter();
+        let limit = ctx.create_dynamics_compressor();
+        limit.threshold().set_value(-14.0);
+        limit.ratio().set_value(5.0);
+        limit.set_channel_count(2);
+        let fire = ctx.create_gain();
+        let mut it = Self {
+            now: ctx.current_time(),
+            dice,
+            noise: buffer(noise),
+            pink: buffer(pink),
+            shiver: buffer(shiver),
+            out,
+            walls,
+            beds: HashMap::new(),
+            surf: None,
+            fire: Rc::new(fire),
+            crack: 0.0,
+            crickets: Vec::new(),
+            wanders: Vec::new(),
+            ending: Vec::new(),
+            engines: None,
+            step: -100.0,
+            pitch: 1.0,
+            long: 1.0,
+            volume: 0.7,
+            hushed: false,
+            told: HashMap::new(),
+            ctx,
+        };
+        // Below this, small speakers only rattle.
+        let rumble = it.filter(Highpass, 48.0, 0.7);
+        chain(&[&it.out, &rumble, &limit, &it.ctx.destination()]);
+        it.set_volume(0.7);
+        // What comes from outside goes through the walls, when there are any.
+        it.walls.set_type(Lowpass);
+        it.walls.frequency().set_value(20000.0);
+        it.walls.q().set_value(0.3);
+        it.walls.connect(&it.out);
+        it.steady();
+        it
+    }
+
+    fn gain(&self, v: f32) -> GainNode {
+        let g = self.ctx.create_gain();
+        g.gain().set_value(v);
+        g
+    }
+
+    fn filter(&self, kind: BiquadFilterType, frequency: f32, q: f32) -> BiquadFilterNode {
+        let mut f = self.ctx.create_biquad_filter();
+        f.set_type(kind);
+        f.frequency().set_value(frequency);
+        f.q().set_value(q);
+        f
+    }
+
+    fn looped(&mut self, of: &AudioBuffer, rate: f32) -> AudioBufferSourceNode {
+        let mut s = self.ctx.create_buffer_source();
+        s.set_buffer(of.clone());
+        s.set_loop(true);
+        s.playback_rate().set_value(rate);
+        s.start_at_with_offset(self.now, self.dice.roll() as f64 * of.duration());
+        s
+    }
+
+    fn noise(&mut self, rate: f32) -> AudioBufferSourceNode {
+        let of = self.noise.clone();
+        self.looped(&of, rate)
+    }
+
+    fn pink(&mut self, rate: f32) -> AudioBufferSourceNode {
+        let of = self.pink.clone();
+        self.looped(&of, rate)
+    }
+
+    fn shiver(&mut self, rate: f32) -> AudioBufferSourceNode {
+        let of = self.shiver.clone();
+        self.looped(&of, rate)
+    }
+
+    fn tone(&self, kind: OscillatorType, frequency: f32) -> OscillatorNode {
+        let mut o = self.ctx.create_oscillator();
+        o.set_type(kind);
+        o.frequency().set_value(frequency);
+        o
+    }
+
+    /// Where a sound comes from: `way` points to it in the world, and the listener turns
+    /// (`face`), so it stays put when you look round. How loud it is from here is the game's
+    /// business, so distance does nothing. The browser has the ears of a measured head here;
+    /// this is plain left and right, at a fifth of the work. Plain is too plain: what is at one
+    /// side would be in one ear only, and thin. A head lets low notes round to both ears, so
+    /// those go to both here, and a little of the rest. Set beside the browser's, sound by sound.
+    fn place(&self, way: Way, to: &dyn AudioNode) -> (GainNode, PannerNode) {
+        let mut p = self.ctx.create_panner();
+        p.set_panning_model(PanningModelType::EqualPower);
+        p.set_distance_model(DistanceModelType::Linear);
+        p.set_rolloff_factor(0.0);
+        p.set_position(way[0], way[1], way[2]);
+        let into = self.gain(1.0);
+        chain(&[&into, &self.gain(0.7), &p, to]);
+        chain(&[&into, &self.gain(0.35), to]);
+        chain(&[&into, &self.filter(Lowpass, 500.0, 0.5), &self.gain(0.65), to]);
+        (into, p)
+    }
+
+    fn point(&self, p: &PannerNode, way: Way) {
+        for (axis, v) in [p.position_x(), p.position_y(), p.position_z()].into_iter().zip(way) {
+            axis.set_target_at_time(v, self.now, 0.05);
+        }
+    }
+
+    /// What a sound goes through on its way out: whatever it is made of, today; a fine
+    /// tremble; and the first echoes off the ground and whatever stands near.
+    fn voice(&mut self, g: f32, way: Way) -> GainNode {
+        self.pitch = 2f32.powf(self.dice.rand(-1.3, 1.3) / 12.0);
+        self.long = self.dice.rand(0.86, 1.18);
+        let into = self.gain(g * self.dice.rand(0.80, 1.15));
+        let (at, q) = (2f32.powf(self.dice.rand(8.0, 12.0)), self.dice.rand(0.6, 1.6));
+        let (body, dull) = (self.filter(Peaking, at, q), self.filter(Highshelf, 3000.0, 0.7));
+        body.gain().set_value(self.dice.rand(-5.0, 5.0));
+        dull.gain().set_value(self.dice.rand(-5.0, 1.5));
+        let (tremble, deep) = (self.gain(1.0), self.gain(self.dice.rand(0.12, 0.34)));
+        let rate = self.dice.rand(0.6, 1.8);
+        let shake = self.shiver(rate);
+        shake.connect(&deep);
+        deep.connect(tremble.gain());
+        chain(&[&into, &body, &dull, &tremble, &self.place(way, &self.out).0]);
+        for _ in 0..2 {
+            let (late, across) = (self.ctx.create_delay(0.1), self.ctx.create_stereo_panner());
+            late.delay_time().set_value(self.dice.rand(0.007, 0.045));
+            across.pan().set_value(self.dice.rand(-0.6, 0.6));
+            let (soft, faint) = (self.dice.rand(1200.0, 3200.0), self.dice.rand(0.02, 0.07));
+            chain(&[&tremble, &late, &self.filter(Lowpass, soft, 0.7), &self.gain(faint), &across, &self.out]);
+        }
+        self.ending.push((self.now + 6.0, shake));
+        into
+    }
+
+    fn wander(&mut self, what: &AudioParam, low: f32, high: f32, period: f32) {
+        self.wanders.push(Wander { what: what.clone(), low, high, period, next: self.now });
+    }
+
+    /// The surf and the fire lie somewhere: two places, close together or far apart. The rest
+    /// is all round.
+    fn bed(&mut self, name: &'static str) -> GainNode {
+        let (input, level, far) = (self.gain(1.0), self.gain(0.0), self.filter(Lowpass, 16000.0, 0.3));
+        // Steady sounds breathe too, each at its own pace.
+        let (breath, deep) = (self.gain(1.0), self.gain(0.16));
+        let pace = self.dice.rand(0.10, 0.22);
+        self.shiver(pace).connect(&deep);
+        deep.connect(breath.gain());
+        chain(&[&input, &breath, &far, &level]);
+        let mut at = Vec::new();
+        let places: &[f32] = match name {
+            "sea" => &[0.0, 0.019],
+            "fire" => &[0.0],
+            _ => &[],
+        };
+        for late in places {
+            let to: &dyn AudioNode = if name == "fire" { &self.out } else { &self.walls };
+            let ((into, p), wait) = (self.place([0.0, 0.0, -1.0], to), self.ctx.create_delay(0.1));
+            wait.delay_time().set_value(*late);
+            chain(&[&level, &wait, &self.gain(if name == "sea" { 0.7 } else { 1.0 }), &into]);
+            at.push(p);
+        }
+        if at.is_empty() {
+            level.connect(&self.walls);
+        }
+        self.beds.insert(name, Bed { level: level.gain().clone(), far: far.frequency().clone(), at, now: 0.0 });
+        input
+    }
+
+    /// All that never stops.
+    fn steady(&mut self) {
+        // Surf: a low body, and waves that break and hiss away.
+        let sea = self.bed("sea");
+        chain(&[&self.pink(0.6), &self.filter(Highpass, 90.0, 0.7), &self.filter(Lowpass, 420.0, 0.7), &self.gain(0.5), &sea]);
+        let (wash, bright) = (self.gain(0.1), self.filter(Lowpass, 900.0, 0.7));
+        chain(&[&self.pink(1.0), &self.filter(Highpass, 160.0, 0.7), &bright, &wash, &sea]);
+        // Foam: every breaker hisses, and the sand goes on drinking after it.
+        let foam = self.gain(0.012);
+        chain(&[&self.noise(0.9), &self.filter(Bandpass, 4600.0, 0.45), &foam, &sea]);
+        self.surf = Some(Surf { wash: wash.gain().clone(), bright: bright.frequency().clone(), foam: foam.gain().clone(), next: self.now });
+
+        // Wind: two bands of air that slide about.
+        let wind = self.bed("wind");
+        let (low, high) = (self.filter(Bandpass, 240.0, 0.8), self.filter(Bandpass, 700.0, 2.5));
+        chain(&[&self.pink(0.8), &low, &self.gain(0.9), &wind]);
+        chain(&[&self.pink(1.1), &high, &self.gain(0.22), &wind]);
+        self.wander(low.frequency(), 160.0, 340.0, 3.1);
+        self.wander(high.frequency(), 480.0, 980.0, 2.3);
+        let grass = self.bed("grass");
+        chain(&[&self.noise(1.0), &self.filter(Bandpass, 5200.0, 0.6), &self.gain(0.05), &grass]);
+
+        let field = self.bed("crickets");
+        for _ in 0..7 {
+            let (side, loud) = (self.dice.rand(0.0, 6.28), self.dice.rand(0.25, 1.0));
+            let dim = self.gain(loud);
+            chain(&[&dim, &self.place(bearing(side), &field).0]);
+            let next = self.now + self.dice.rand(0.0, 3.0) as f64;
+            self.crickets.push(Cricket { dim: Rc::new(dim), pitch: self.dice.rand(4100.0, 5600.0), pulse: self.dice.rand(0.030, 0.042), shy: self.dice.rand(0.5, 4.0) as f64, near: loud > 0.7, next });
+        }
+        // Behind them the ones too many and too far to count: a high soft pulse.
+        for (f, beat, side) in [(6900.0, 3.4, 0.6), (7900.0, 3.05, 3.5)] {
+            let (v, depth, mut pulse) = (self.gain(0.016), self.gain(0.013), self.tone(OscillatorType::Sine, beat));
+            pulse.start_at(self.now);
+            pulse.connect(&depth);
+            depth.connect(v.gain());
+            chain(&[&self.noise(1.0), &self.filter(Bandpass, f, 7.0), &v, &self.place(bearing(side), &field).0]);
+            self.wander(pulse.frequency(), beat * 0.96, beat * 1.04, 4.0);
+        }
+
+        // Fire: a soft roar and wood that cracks when it feels like it.
+        self.fire = Rc::new(self.bed("fire"));
+        let roar = self.gain(0.5);
+        chain(&[&self.pink(0.7), &self.filter(Highpass, 110.0, 0.7), &self.filter(Lowpass, 420.0, 0.7), &roar, &*self.fire]);
+        self.wander(roar.gain(), 0.3, 0.7, 0.5);
+        chain(&[&self.noise(1.0), &self.filter(Bandpass, 3200.0, 0.4), &self.gain(0.022), &*self.fire]);
+    }
+
+    /// What time it is, for what is asked next.
+    pub fn at(&mut self, now: f64) {
+        self.now = now;
+    }
+
+    /// Whatever is due by `now`, in seconds of the context. Call it some ten times a second or more.
+    pub fn tick(&mut self, now: f64) {
+        self.now = now;
+        for i in 0..self.wanders.len() {
+            if now >= self.wanders[i].next {
+                let (to, wait) = (self.dice.rand(self.wanders[i].low, self.wanders[i].high), self.dice.rand(0.6, 1.4));
+                let w = &mut self.wanders[i];
+                w.what.set_target_at_time(to, now, w.period as f64 * 0.4);
+                w.next = now + (w.period * wait) as f64;
+            }
+        }
+        if let Some(surf) = &mut self.surf
+            && now >= surf.next
+        {
+            let (big, rise) = (self.dice.rand(0.5, 1.0), self.dice.rand(1.3, 2.1) as f64);
+            surf.wash.set_target_at_time(0.75 * big, now, rise * 0.45);
+            surf.bright.set_target_at_time(1500.0 + 2200.0 * big, now, rise * 0.5);
+            surf.foam.set_target_at_time(0.13 * big, now + rise * 0.35, rise * 0.3);
+            surf.foam.set_target_at_time(0.012, now + rise * 1.5, 1.9);
+            surf.wash.set_target_at_time(0.10, now + rise, 1.5);
+            surf.bright.set_target_at_time(700.0, now + rise, 1.1);
+            surf.next = now + self.dice.rand(5.6, 9.2) as f64; // about as often as the swash on the sand
+        }
+        if now >= self.crack {
+            if self.beds["fire"].now > 0.01 {
+                let loud = self.dice.roll().powi(3);
+                let (from, length) = (self.dice.rand(900.0, 3800.0), self.dice.rand(0.006, 0.03) + loud * 0.03);
+                let fire = self.fire.clone();
+                self.burst(&fire, puff(Bandpass, from, from, 1.6, length, 0.35 + loud * 1.6));
+            }
+            self.crack = now + if self.dice.roll() < 0.3 { self.dice.rand(0.02, 0.08) } else { self.dice.rand(0.12, 0.9) } as f64;
+        }
+        for i in 0..self.crickets.len() {
+            if now >= self.crickets[i].next {
+                self.sing(i);
+                self.crickets[i].next = now + if self.dice.roll() < 0.08 { self.dice.rand(2.0, 6.0) } else { self.dice.rand(0.38, 0.62) } as f64;
+            }
+        }
+        self.ending.retain_mut(|(when, shake)| {
+            let over = now >= *when;
+            if over {
+                shake.stop();
+            }
+            !over
+        });
+    }
+
+    /// One cricket: short trills of a high thin tone, then a rest. They fall quiet when
+    /// something moves near them, and start again one by one.
+    fn sing(&mut self, i: usize) {
+        let c = &self.crickets[i];
+        if self.beds["crickets"].now <= 0.01 || c.near && self.now - self.step < c.shy {
+            return;
+        }
+        let (pitch, pulse, dim) = (c.pitch, c.pulse as f64, c.dim.clone());
+        let mut o = self.tone(OscillatorType::Sine, pitch * self.dice.rand(0.985, 1.015));
+        let v = self.gain(0.0);
+        let mut t = self.now + 0.02;
+        o.start_at(t);
+        for _ in 0..self.dice.rand(3.0, 5.0).round() as u32 {
+            v.gain().set_value_at_time(0.0, t).linear_ramp_to_value_at_time(0.05, t + pulse * 0.35).linear_ramp_to_value_at_time(0.0, t + pulse * 0.8);
+            t += pulse;
+        }
+        chain(&[&o, &v, &*dim]);
+        o.stop_at(t);
+    }
+
+    fn times(&self, name: &str) -> f32 {
+        let one = |n: &str| self.told.get(n).copied().unwrap_or(1.0);
+        one(name) * one("all")
+    }
+
+    fn set_bed(&mut self, name: &'static str, level: f32, way: Option<(Way, f32)>) {
+        let level = level * self.times(name);
+        let now = self.now;
+        let Some(bed) = self.beds.get_mut(name) else { return };
+        bed.now = level;
+        bed.level.set_target_at_time(level, now, 0.18);
+        let Some((way, wide)) = way else { return };
+        let bed = &self.beds[name];
+        for (i, p) in bed.at.iter().enumerate() {
+            self.point(p, turned(way, if i > 0 { wide } else { -wide }));
+        }
+    }
+
+    pub fn air(&mut self, a: Air) {
+        let ear = self.ctx.listener();
+        for (axis, v) in [ear.forward_x(), ear.forward_y(), ear.forward_z()].into_iter().zip(a.facing) {
+            axis.set_target_at_time(v, self.now, 0.03);
+        }
+        // In a house the walls keep most of the outside out, and all its brightness.
+        let i = a.indoors;
+        self.walls.frequency().set_target_at_time(20000.0 * (480.0f32 / 20000.0).powf(i), self.now, 0.2);
+        let (sea, wind, grass, crickets) = (a.sea * (1.0 - 0.35 * i), a.wind * (1.0 - 0.45 * i), a.grass * (1.0 - i), a.crickets * (1.0 - 0.8 * i));
+        self.set_bed("sea", 0.035 + 0.55 * sea, Some((a.sea_way, 0.25 + 1.1 * a.sea_wide)));
+        self.set_bed("crickets", crickets * 0.42, None);
+        self.set_bed("fire", a.fire * 0.55, Some((a.fire_way, 0.0)));
+        self.set_bed("wind", wind.min(1.0) * 0.16, None);
+        self.set_bed("grass", grass * wind * 0.2, None);
+        // Far off, only the low part arrives.
+        self.beds["sea"].far.set_target_at_time(700.0 + 13000.0 * sea, self.now, 0.3);
+        self.beds["fire"].far.set_target_at_time(900.0 + 14000.0 * a.fire, self.now, 0.3);
+    }
+
+    /// The ship's engines: air dragged through vanes, a low beat under it, and a thin note on
+    /// top that climbs as they do.
+    fn start_engines(&mut self) -> Engines {
+        let (body, dull, (into, at)) = (self.gain(0.0), self.filter(Lowpass, 900.0, 0.4), self.place([0.0, 0.0, -1.0], &self.out));
+        chain(&[&body, &dull, &into]);
+        let (roar, rush) = (self.filter(Bandpass, 180.0, 0.6), self.filter(Bandpass, 900.0, 0.5));
+        let (air, low, note) = (self.gain(0.0), self.gain(0.0), self.gain(0.0));
+        chain(&[&self.pink(0.7), &roar, &low, &body]);
+        chain(&[&self.noise(0.8), &rush, &air, &body]);
+        // Two pods, never quite in step.
+        let tones = [(1.0, OscillatorType::Triangle, 1.0), (1.012, OscillatorType::Triangle, 1.0), (2.02, OscillatorType::Sine, 0.25)]
+            .map(|(by, kind, g)| {
+                let mut o = self.tone(kind, 440.0);
+                chain(&[&o, &self.gain(g), &note]);
+                o.start_at(self.now);
+                (o.frequency().clone(), by)
+            })
+            .to_vec();
+        let (uneven, deep) = (self.gain(1.0), self.gain(0.14));
+        self.shiver(0.9).connect(&deep);
+        deep.connect(uneven.gain());
+        chain(&[&note, &uneven, &body]);
+        Engines { body: body.gain().clone(), dull: dull.frequency().clone(), at, roar: roar.frequency().clone(), rush: rush.frequency().clone(), air: air.gain().clone(), low: low.gain().clone(), note: note.gain().clone(), tones }
+    }
+
+    pub fn engine(&mut self, e: Engine) {
+        if self.engines.is_none() {
+            if e.power <= 0.0 {
+                return;
+            }
+            self.engines = Some(self.start_engines());
+        }
+        let loud = (e.power * 4.0).min(1.0) * e.near * 0.5 * self.times("engine");
+        let Some(it) = &self.engines else { return };
+        let (power, fast) = (e.power, (e.speed / 38.0).min(1.0));
+        let set = |what: &AudioParam, v: f32| {
+            what.set_target_at_time(v, self.now, 0.12);
+        };
+        set(&it.body, loud);
+        set(&it.low, 0.35 + 0.5 * power);
+        set(&it.air, 0.02 + 0.10 * power * power + 0.12 * fast * fast);
+        set(&it.note, 0.030 * (0.4 + power));
+        set(&it.roar, 90.0 + 210.0 * power);
+        set(&it.rush, 500.0 + 1500.0 * power + 700.0 * fast);
+        for (o, by) in &it.tones {
+            set(o, (62.0 + 118.0 * power + 16.0 * fast) * by);
+        }
+        // Under the hood only the low part gets in; far off, the same.
+        set(&it.dull, if e.inside { 620.0 + 500.0 * fast } else { 500.0 + 7000.0 * e.near });
+        self.point(&it.at, e.way);
+    }
+
+    fn burst(&mut self, to: &GainNode, p: Puff) {
+        let t = self.now + (p.delay * self.long) as f64;
+        let bent = self.pitch * self.dice.rand(0.97, 1.03);
+        let (from, till) = (p.from * bent, p.till * bent);
+        let (length, attack) = ((p.length * self.long * self.dice.rand(0.92, 1.08)) as f64, p.attack as f64);
+        let mut s = self.ctx.create_buffer_source();
+        s.set_buffer(self.noise.clone());
+        s.playback_rate().set_value(self.dice.rand(0.85, 1.15));
+        let (f, v) = (self.filter(p.kind, from, p.q), self.gain(0.0));
+        f.frequency().set_value_at_time(from, t).exponential_ramp_to_value_at_time(till.max(30.0), t + length);
+        v.gain().set_value_at_time(0.0, t).linear_ramp_to_value_at_time(p.gain, t + attack).exponential_ramp_to_value_at_time(0.0001, t + attack + length);
+        chain(&[&s, &f, &v, to]);
+        s.start_at_with_offset(t, self.dice.roll() as f64 * 2.5);
+        s.stop_at(t + attack + length + 0.02);
+    }
+
+    /// A struck thing ringing for a moment.
+    fn ring(&mut self, to: &GainNode, from: f32, till: f32, length: f32, gain: f32, delay: f32) {
+        let t = self.now + (delay * self.long) as f64;
+        let bent = self.pitch * self.dice.rand(0.985, 1.015);
+        let length = (length * self.long * self.dice.rand(0.9, 1.1)) as f64;
+        let (mut o, v) = (self.tone(OscillatorType::Sine, from * bent), self.gain(0.0));
+        // Struck things buzz a little: the note itself is not quite steady.
+        let (rate, cents) = (self.dice.rand(1.5, 4.0), self.gain(self.dice.rand(8.0, 30.0)));
+        let mut buzz = self.shiver(rate);
+        buzz.connect(&cents);
+        cents.connect(o.detune());
+        buzz.stop_at(t + length + 0.02);
+        o.frequency().set_value_at_time(from * bent, t).exponential_ramp_to_value_at_time(till * bent, t + length);
+        v.gain().set_value_at_time(0.0, t).linear_ramp_to_value_at_time(gain, t + 0.003).exponential_ramp_to_value_at_time(0.0001, t + length);
+        chain(&[&o, &v, to]);
+        o.start_at(t);
+        o.stop_at(t + length + 0.02);
+    }
+
+    /// A throat: a buzzy tone that leaps up at once and slides down slowly, brightest two or
+    /// three times above its own note. Shaped after a herring gull (XC707075).
+    fn cry(&mut self, to: &GainNode, f: f32, long: f32, g: f32, delay: f32) {
+        let t = self.now + delay as f64;
+        let f = f * self.pitch.sqrt() * self.dice.rand(0.985, 1.015);
+        let end = t + long as f64;
+        let (mut o, mut shake) = (self.tone(OscillatorType::Sawtooth, f * 0.72), self.tone(OscillatorType::Sine, self.dice.rand(26.0, 38.0)));
+        let (depth, v) = (self.gain(f * 0.012), self.gain(0.0));
+        let (low, beak, top) = (self.filter(Highpass, f * 1.2, 0.5), self.filter(Peaking, f * 2.3, 1.2), self.filter(Peaking, f * 3.4, 1.5));
+        beak.gain().set_value(13.0);
+        top.gain().set_value(8.0);
+        o.frequency()
+            .set_value_at_time(f * 0.72, t)
+            .exponential_ramp_to_value_at_time(f * 1.12, t + 0.035)
+            .exponential_ramp_to_value_at_time(f * 0.95, t + long as f64 * 0.35)
+            .exponential_ramp_to_value_at_time(f * 0.80, end);
+        shake.connect(&depth);
+        depth.connect(o.frequency());
+        // It cracks and wavers like any voice.
+        let (rate, cents) = (self.dice.rand(2.0, 5.0), self.gain(self.dice.rand(25.0, 70.0)));
+        let mut waver = self.shiver(rate);
+        waver.connect(&cents);
+        cents.connect(o.detune());
+        waver.stop_at(end + 0.02);
+        v.gain().set_value_at_time(0.0, t).linear_ramp_to_value_at_time(g, t + 0.03).linear_ramp_to_value_at_time(g * 0.7, t + long as f64 * 0.75).exponential_ramp_to_value_at_time(0.0001, end);
+        chain(&[&o, &low, &beak, &top, &self.filter(Lowpass, 7000.0, 0.7), &v, to]);
+        // Breath in it: no throat is a clean note.
+        self.burst(to, puff(Bandpass, f * 2.4, f * 1.8, 1.2, long, g * 0.35).attack(0.02).delay(delay));
+        for o in [&mut o, &mut shake] {
+            o.start_at(t);
+            o.stop_at(end + 0.02);
+        }
+    }
+
+    fn bubbles(&mut self, to: &GainNode, count: u32, loud: f32) {
+        for _ in 0..count {
+            let f = self.dice.rand(320.0, 900.0);
+            let (till, length, gain, delay) = (f * self.dice.rand(1.4, 2.1), self.dice.rand(0.03, 0.08), loud * self.dice.rand(0.3, 1.0), self.dice.rand(0.05, 0.4));
+            self.ring(to, f, till, length, gain, delay);
+        }
+    }
+
+    pub fn play(&mut self, what: &str, gain: f32, way: Way) {
+        if gain < 0.004 || !SOUNDS.contains(&what) {
+            return;
+        }
+        let foot = what.starts_with("step_");
+        if foot {
+            self.step = self.now;
+        }
+        let g = gain * self.times(if foot { "steps" } else { what });
+        let to = self.voice(g * 0.38, way);
+        self.make(what, &to, g.min(1.5));
+        (self.pitch, self.long) = (1.0, 1.0);
+    }
+
+    fn make(&mut self, what: &str, to: &GainNode, loud: f32) {
+        macro_rules! r {
+            ($a:expr, $b:expr) => {
+                self.dice.rand($a, $b)
+            };
+        }
+        macro_rules! burst {
+            ($p:expr) => {{
+                let p = $p;
+                self.burst(to, p)
+            }};
+        }
+        match what {
+            // A heel, then the toe a moment later: one thud is not a foot.
+            "step_sand" => {
+                let toe = r!(0.09, 0.13);
+                burst!(puff(Bandpass, r!(900.0, 1400.0), 500.0, 0.7, 0.08, r!(0.35, 0.5)).attack(0.015));
+                burst!(puff(Bandpass, r!(1700.0, 2500.0), 1100.0, 0.6, 0.12, r!(0.2, 0.34)).attack(0.035).delay(toe));
+            }
+            "step_grass" => {
+                burst!(puff(Bandpass, r!(2400.0, 3400.0), 1500.0, 0.5, 0.09, r!(0.12, 0.2)).attack(0.03));
+                burst!(puff(Bandpass, r!(2800.0, 4200.0), 1900.0, 0.5, 0.13, r!(0.14, 0.24)).attack(0.04).delay(r!(0.08, 0.12)));
+                burst!(puff(Lowpass, 260.0, 110.0, 0.7, 0.08, 0.45));
+            }
+            "step_dirt" => {
+                burst!(puff(Lowpass, r!(380.0, 520.0), 130.0, 0.7, 0.09, 0.7));
+                let f = r!(1700.0, 2600.0);
+                burst!(puff(Bandpass, f, f, 0.8, 0.07, r!(0.12, 0.22)).attack(0.012).delay(r!(0.08, 0.12)));
+            }
+            "step_stone" => {
+                burst!(puff(Bandpass, r!(1500.0, 2100.0), 700.0, 1.2, 0.045, 0.55));
+                burst!(puff(Lowpass, 330.0, 120.0, 0.7, 0.06, 0.5));
+                burst!(puff(Bandpass, r!(2200.0, 3200.0), 1500.0, 0.9, 0.05, r!(0.12, 0.22)).attack(0.01).delay(r!(0.08, 0.12)));
+            }
+            "step_wood" => {
+                let f = r!(92.0, 124.0);
+                self.ring(to, f, f * 0.82, 0.14, 0.55, 0.0);
+                self.ring(to, f * 2.7, f * 2.4, 0.06, 0.14, 0.0);
+                burst!(puff(Lowpass, r!(700.0, 1100.0), 220.0, 0.7, 0.05, 0.35));
+                // A board complains.
+                if self.dice.roll() < 0.09 {
+                    let (from, till) = (r!(380.0, 520.0), r!(300.0, 620.0));
+                    self.ring(to, from, till, 0.22, 0.018, 0.0);
+                }
+            }
+            "step_water" => {
+                burst!(puff(Bandpass, r!(700.0, 1100.0), 1900.0, 0.8, 0.24, 0.45).attack(0.03));
+                self.bubbles(to, 3, 0.10);
+            }
+            "splash" => {
+                burst!(puff(Bandpass, 1500.0, 600.0, 0.5, 0.25 + 0.35 * loud, 0.9).attack(0.008));
+                burst!(puff(Highpass, 3500.0, 3500.0, 0.7, 0.5 * loud + 0.1, 0.16).attack(0.05).delay(0.05));
+                self.ring(to, 190.0, 70.0, 0.16, 0.4 * loud, 0.0);
+                self.bubbles(to, 4 + (loud * 5.0).round() as u32, 0.16);
+            }
+            "flare" => {
+                burst!(puff(Lowpass, 300.0, 1100.0, 0.7, 1.4, 0.8).attack(0.18));
+                for _ in 0..9 {
+                    let f = r!(1800.0, 4200.0);
+                    burst!(puff(Bandpass, f, f, 2.0, r!(0.01, 0.04), r!(0.2, 0.7)).delay(r!(0.05, 1.6)));
+                }
+            }
+            "hiss" => {
+                burst!(puff(Highpass, 2600.0, 5200.0, 0.7, 0.7, 0.35).attack(0.01));
+                self.bubbles(to, 4, 0.08);
+            }
+            "catch" => burst!(puff(Bandpass, 500.0, 1400.0, 0.6, 0.35, 0.35).attack(0.09)),
+            // Leather and wood working in the lock.
+            "oar" => {
+                let f = r!(240.0, 330.0);
+                self.ring(to, f, f * 1.22, 0.16, 0.05, 0.0);
+                burst!(puff(Bandpass, f * 3.0, f * 3.8, 6.0, 0.18, 0.16).attack(0.05));
+                self.ring(to, 118.0, 96.0, 0.09, 0.28, 0.02);
+            }
+            // One long call that breaks upward, or the laughing run down.
+            "gull" => {
+                let (laugh, pitch) = (self.dice.roll() < 0.45, r!(0.92, 1.1));
+                let calls = if laugh { r!(4.0, 7.0) } else { r!(1.0, 3.0) }.round();
+                let mut when = 0.0;
+                for i in 0..calls as u32 {
+                    let i = i as f32;
+                    let long = if laugh { r!(0.16, 0.22) } else { r!(0.38, 0.6) };
+                    let f = pitch * if laugh { 1420.0 - i * 40.0 } else { 1330.0 };
+                    self.cry(to, f, long, if laugh { 0.10 } else { 0.13 } * (1.0 - i / (calls * 1.6)), when);
+                    when += long + if laugh { r!(0.05, 0.09) } else { r!(0.25, 0.5) };
+                }
+            }
+            "rung" => {
+                let f = r!(520.0, 760.0);
+                self.ring(to, f, f, 0.09, 0.16, 0.0);
+                burst!(puff(Lowpass, 700.0, 180.0, 0.7, 0.05, 0.45));
+            }
+            // Rollers in a dry rail, then the stop.
+            "hood" => {
+                burst!(puff(Bandpass, 700.0, 1500.0, 1.1, 0.75, 0.35).attack(0.12));
+                burst!(puff(Bandpass, 2600.0, 3100.0, 5.0, 0.6, 0.06).attack(0.2));
+                self.ring(to, 150.0, 120.0, 0.14, 0.5, 0.8);
+            }
+            "legs" => {
+                burst!(puff(Bandpass, 380.0, 620.0, 3.0, 0.95, 0.28).attack(0.1));
+                self.ring(to, 130.0, 104.0, 0.16, 0.5, 0.95);
+            }
+            "touchdown" => {
+                self.ring(to, 74.0, 52.0, 0.32, 0.8, 0.0);
+                burst!(puff(Lowpass, 480.0, 110.0, 0.7, 0.22, 0.7 * loud + 0.2));
+                burst!(puff(Bandpass, 1900.0, 900.0, 0.8, 0.4, 0.12).attack(0.05).delay(0.05));
+            }
+            "clang" => {
+                let f = r!(170.0, 230.0);
+                for (by, g, long) in [(1.0, 0.5, 0.7), (2.41, 0.3, 0.5), (3.87, 0.18, 0.34), (5.9, 0.1, 0.2)] {
+                    self.ring(to, f * by, f * by * 0.985, long * (0.5 + 0.5 * loud), g, 0.0);
+                }
+                burst!(puff(Lowpass, 1500.0, 260.0, 0.7, 0.09, 0.7));
+            }
+            "knock_heavy" => {
+                let f = r!(105.0, 135.0);
+                self.ring(to, f, f * 0.9, 0.26, 0.8, 0.0);
+                self.ring(to, f * 2.32, f * 2.32, 0.14, 0.32, 0.0);
+                self.ring(to, f * 4.1, f * 4.1, 0.06, 0.15, 0.0);
+                burst!(puff(Lowpass, 900.0, 200.0, 0.7, 0.05, 0.5));
+            }
+            "knock_light" => {
+                let f = r!(310.0, 430.0);
+                self.ring(to, f, f, 0.11, 0.4, 0.0);
+                self.ring(to, f * 2.6, f * 2.6, 0.05, 0.2, 0.0);
+                burst!(puff(Lowpass, 1800.0, 500.0, 0.7, 0.03, 0.35));
+            }
+            "knock_stone" => {
+                let f = r!(1700.0, 2600.0);
+                self.ring(to, f, f, 0.035, 0.25, 0.0);
+                self.ring(to, f * 1.63, f * 1.63, 0.022, 0.15, 0.0);
+                burst!(puff(Bandpass, 1400.0, 1400.0, 1.0, 0.03, 0.5));
+            }
+            _ => {}
+        }
+    }
+
+    /// Hearing is not linear: square it, so the slider feels even.
+    pub fn set_volume(&mut self, volume: f32) {
+        self.volume = volume;
+        let hushed = if self.hushed { 0.35 } else { 1.0 };
+        self.out.gain().set_target_at_time(volume * volume * hushed, self.now, 0.25);
+    }
+
+    /// Quieter while a menu is open.
+    pub fn hush(&mut self, on: bool) {
+        self.hushed = on;
+        self.set_volume(self.volume);
+    }
+}
+
+/// Everything `play` knows.
+pub const SOUNDS: [&str; 20] = [
+    "step_sand", "step_grass", "step_dirt", "step_stone", "step_wood", "step_water", "splash", "flare", "hiss", "catch", "oar", "gull", "rung", "hood", "legs", "touchdown", "clang", "knock_heavy", "knock_light", "knock_stone",
+];
+

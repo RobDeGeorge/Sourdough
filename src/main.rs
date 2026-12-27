@@ -7,6 +7,10 @@ mod area;
 #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
 mod autotest;
 mod interaction;
+#[cfg(not(target_arch = "wasm32"))]
+mod journal;
+#[cfg(not(target_arch = "wasm32"))]
+mod leaving;
 mod messages;
 mod player;
 mod recipes;
@@ -15,7 +19,6 @@ mod switches;
 mod ui;
 mod world;
 
-use avian3d::prelude::PhysicsPlugins;
 use bevy::asset::AssetMetaCheck;
 use bevy::prelude::*;
 
@@ -24,24 +27,29 @@ fn main() -> AppExit {
     let plugins = DefaultPlugins
         .set(AssetPlugin {
             meta_check: AssetMetaCheck::Never,
+            // Files are watched for changes while building the game, not while playing it.
+            watch_for_changes_override: Some(cfg!(all(debug_assertions, not(target_arch = "wasm32")))),
             ..default()
         })
         .set(WindowPlugin {
-            primary_window: Some(Window {
-                title: "Mindtide".into(),
-                canvas: Some("#mindtide-canvas".into()),
-                fit_canvas_to_parent: true,
-                prevent_default_event_handling: false,
-                ..default()
-            }),
+            primary_window: Some(window()),
             ..default()
         });
     #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
     let plugins = if autotest::blind() { autotest::without_drawing(plugins) } else { plugins };
 
+    #[cfg(not(target_arch = "wasm32"))]
+    let plugins = if world::offscreen::asked() {
+        plugins
+            .set(WindowPlugin { primary_window: None, exit_condition: bevy::window::ExitCondition::DontExit, ..default() })
+            .disable::<bevy::winit::WinitPlugin>()
+    } else {
+        plugins
+    };
+
     app.insert_resource(ClearColor(Color::srgb(0.06, 0.06, 0.12)))
         .add_plugins(plugins)
-        .add_plugins(PhysicsPlugins::default())
+        .add_plugins(world::physics())
         .add_plugins((
             state::StatePlugin,
             messages::MessagesPlugin,
@@ -53,8 +61,45 @@ fn main() -> AppExit {
             ui::UiPlugin,
         ));
 
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        app.add_plugins((journal::JournalPlugin, world::rounds::RoundsPlugin));
+        if world::offscreen::asked() {
+            app.add_plugins(world::offscreen::OffscreenPlugin);
+        }
+    }
+
     #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
     app.add_plugins(autotest::AutotestPlugin);
 
-    app.run()
+    let exit = app.run();
+    #[cfg(not(target_arch = "wasm32"))]
+    let exit = leaving::wait_for_the_driver(exit);
+    exit
+}
+
+#[cfg(target_arch = "wasm32")]
+fn window() -> Window {
+    Window {
+        title: "Mindtide".into(),
+        canvas: Some("#mindtide-canvas".into()),
+        fit_canvas_to_parent: true,
+        prevent_default_event_handling: false,
+        ..default()
+    }
+}
+
+/// Always a window at first. `--full`, or having left it over the whole screen, takes it there
+/// once something has been drawn (`window_size` in `ui/desktop/mod.rs`); F11 goes there and back.
+#[cfg(not(target_arch = "wasm32"))]
+fn window() -> Window {
+    use bevy::window::{PresentMode, WindowResolution};
+    Window {
+        title: "Mindtide".into(),
+        name: Some("mindtide".into()),
+        resolution: WindowResolution::new(1280, 720),
+        // Waits for the screen, so nothing tears. `AutoVsync` would tear when a frame is late.
+        present_mode: if world::rounds::asked() || std::env::var("MINDTIDE_SURVEY").is_ok() { PresentMode::AutoNoVsync } else { PresentMode::Fifo },
+        ..default()
+    }
 }

@@ -4,10 +4,10 @@
 use bevy::prelude::*;
 
 use crate::area::CurrentArea;
-use crate::interaction::{Claimed, Noticing};
+use crate::interaction::{Claimed, Noticing, Somebody, faces_somebody};
 use crate::messages::ToUi;
 use crate::player::motion::{HALF_HEIGHT, Motion};
-use crate::player::{EYE_HEIGHT, MoveMode, MoveSystems, PlayerIntent};
+use crate::player::{EYE_HEIGHT, MoveMode, MoveSystems, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
 
 /// Eyes above the seat.
@@ -49,6 +49,8 @@ fn choose(
     mut sitting: ResMut<Sitting>,
     mut claimed: ResMut<Claimed>,
     player: Single<(&Motion, &mut MoveMode)>,
+    camera: Single<&Transform, With<PlayerCamera>>,
+    people: Query<&GlobalTransform, With<Somebody>>,
     mut ui: MessageWriter<ToUi>,
     mut told: Local<Option<&'static str>>,
 ) {
@@ -70,7 +72,8 @@ fn choose(
             }
             Some("seated")
         }
-        MoveMode::Walk if motion.ground.is_some() => {
+        // Whoever stands before a bench and looks at somebody wants to talk.
+        MoveMode::Walk if motion.ground.is_some() && !faces_somebody(&area, &camera, &people) => {
             let feet = motion.feet();
             let near = area
                 .layout

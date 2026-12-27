@@ -34,10 +34,11 @@ struct Carried {
 // Water holds a weed up. As it leaves, the weed comes down with the surface,
 // its tips trailing on it, and in the end it lies where it fell.
 fn carried(stands: vec3<f32>, lies: vec4<f32>, color: vec4<f32>, foot: vec2<f32>, sea: f32, eye: vec3<f32>) -> Carried {
+    let place = stands.xz + air.origin.xz;
     let still = sea + air.sky[0].w;
     let depth = still - foot.x;
     let t = globals.time;
-    let level = still - 0.01 + swell(stands.xz, t) * 0.14 * smoothstep(0.0, 4.0, depth) + swash(stands.xz, depth);
+    let level = still - 0.01 + swell(place, t) * 0.14 * smoothstep(0.0, 4.0, depth) + swash(place, depth);
     let far = gone(floor(color.b));
     let sink = smoothstep(far.x, far.y, distance(stands, eye));
     if lies.w == 0.0 && dot(lies.xyz, lies.xyz) == 0.0 {
@@ -50,8 +51,8 @@ fn carried(stands: vec3<f32>, lies: vec4<f32>, color: vec4<f32>, foot: vec2<f32>
     var at = stands + lies.xyz * (1.0 - vec3<f32>(up * up, up, up * up));
     // The swell draws it to and fro, the tip after the root; small eddies shiver it.
     let late = color.r * foot.y * 1.6;
-    let surge = swell(stands.xz * vec2<f32>(1.6, 1.6), t * 1.5 - late) + 0.35 * sin(t * 1.9 - late * 2.2 + stands.x * 0.9 + stands.z * 0.6);
-    let eddy = vec2<f32>(sin(t * 1.3 + stands.x * 2.3 - late * 2.0), sin(t * 1.7 + stands.z * 2.9 - late * 2.0 + color.g * 3.0));
+    let surge = swell(place * vec2<f32>(1.6, 1.6), t * 1.5 - late) + 0.35 * sin(t * 1.9 - late * 2.2 + place.x * 0.9 + place.y * 0.6);
+    let eddy = vec2<f32>(sin(t * 1.3 + place.x * 2.3 - late * 2.0), sin(t * 1.7 + place.y * 2.9 - late * 2.0 + color.g * 3.0));
     let push = (vec2<f32>(0.30, 0.95) * surge + eddy * 0.16) * lies.w * up;
     at.x += push.x;
     at.z += push.y;
@@ -114,6 +115,7 @@ struct Thing {
 // `wet` is how high the tide has wetted everything; `side` 1 facing up at the eye.
 fn thing(p: vec3<f32>, color: vec4<f32>, uv: vec2<f32>, wet_to: f32, eye: vec3<f32>, plant: bool) -> Thing {
     let along = color.r;
+    let place = p.xz + air.origin.xz;
     let own = color.g;
     let what = floor(color.b + 0.01);
     let inside = color.b - what > 0.3;
@@ -254,9 +256,9 @@ fn thing(p: vec3<f32>, color: vec4<f32>, uv: vec2<f32>, wet_to: f32, eye: vec3<f
         out.rough = 0.85;
         out.shine = wet * 0.1;
     } else if what == 30.0 {
-        let knob = smoothstep(0.25, 0.75, noise2(p.xz * 210.0) + 0.45 * (1.0 - smoothstep(0.0, 0.18, abs(across))));
+        let knob = smoothstep(0.25, 0.75, noise2(place * 210.0) + 0.45 * (1.0 - smoothstep(0.0, 0.18, abs(across))));
         var c = mix(vec3<f32>(0.42, 0.125, 0.035), vec3<f32>(0.33, 0.085, 0.110), step(0.6, own));
-        out.color = mix(c * (0.8 + 0.3 * noise2(p.xz * 60.0)), c * 1.2 + vec3<f32>(0.14, 0.10, 0.07), knob * near);
+        out.color = mix(c * (0.8 + 0.3 * noise2(place * 60.0)), c * 1.2 + vec3<f32>(0.14, 0.10, 0.07), knob * near);
         out.relief = knob * 0.0014 * near;
         out.rough = 0.6;
     } else {

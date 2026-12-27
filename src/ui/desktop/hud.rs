@@ -1,0 +1,313 @@
+//! What lies over the world while you play: the dot, what E would do, what the hands and
+//! the ship can do, speed and height, short messages, and the picture while loading.
+
+use bevy::prelude::*;
+use bevy::text::LetterSpacing;
+use std::time::Duration;
+
+use super::Panel;
+use super::curtain::Curtain;
+use super::keep::Kept;
+use super::look::{BORDER, GOLD, MUTED, PANEL, PEARL, bold, font, low_row, shadow, words, write};
+use crate::area::{AreaHandles, Lore};
+use crate::interaction::Nearby;
+use crate::messages::ToUi;
+
+/// Something short to read under the compass, for a few seconds.
+#[derive(Message)]
+pub struct Tell(pub String);
+
+#[derive(Component)]
+struct Dot;
+#[derive(Component)]
+struct Prompt;
+#[derive(Component)]
+struct PromptWords;
+#[derive(Component)]
+struct Hint;
+#[derive(Component)]
+struct Gauges;
+#[derive(Component)]
+struct Toast;
+#[derive(Component)]
+struct ToastWords;
+#[derive(Component)]
+struct Loader;
+#[derive(Component)]
+struct LoaderWords;
+
+/// What the player holds, sits on or stands by, as the game last said.
+#[derive(Resource, Default, Clone, PartialEq)]
+struct Held {
+    hands: Option<&'static str>,
+    boat: Option<&'static str>,
+    seat: Option<&'static str>,
+    door: Option<&'static str>,
+    body: Option<&'static str>,
+    ship: Option<&'static str>,
+}
+
+const STEER: &str = "*W S* Ahead, back   *A D* or mouse Steer   *Space Q* Up, down   *Shift* Faster   *V* View";
+
+/// The one line of keys that matter now; the names come from `ToUi`. `*so*` is a key.
+fn hint(held: &Held) -> &'static str {
+    let by_hand = held.seat.is_some() || held.door.is_some() || held.hands.is_some() || held.boat.is_some();
+    if let Some(ship) = held.ship.filter(|&s| s != "beside" || !by_hand) {
+        return match ship {
+            "ladder" => "*E* Climb aboard",
+            "beside" => "The ladder is on her left side, by the hood",
+            "parked" => "*Space* Take off   *E* Climb out   *V* View",
+            "hemmed" => "*Space* Take off   No room to climb out here",
+            "adrift" => "*W* Taxi   *Space* Take off   Too deep to climb out",
+            "flying" => STEER,
+            "steep" => "Too steep to land here",
+            "edge" => "The wind turns you back: that is as far as the world goes",
+            _ => "",
+        };
+    }
+    let carrying = (held.hands == Some("carrying")).then_some(if held.boat == Some("near") { "loading" } else { "carrying" });
+    match carrying.or(held.seat).or(held.door).or(held.hands).or(held.boat).or(held.body) {
+        Some("within_reach") => "*G* Pick up",
+        Some("carrying") => "*F* Throw   *G* Put down",
+        Some("loading") => "*E* Take the oars with it   *F* Throw   *G* Put down",
+        Some("near") => "*E* Take the oars",
+        Some("afloat") => "*W A S D* Row",
+        Some("landing") => "*W A S D* Row   *E* Step out",
+        Some("seat") => "*E* Sit down",
+        Some("shut") => "*E* Open the door",
+        Some("open") => "*E* Shut the door",
+        Some("seated") => "*E* Get up",
+        Some("low") => "*Ctrl* Stand up",
+        Some("swimming") => "*Q* Dive   *Shift* Faster",
+        Some("under") => "*Space* Up   *Q* Down",
+        Some("ledge") => "*Space* Climb out",
+        _ => "",
+    }
+}
+
+fn gauges(speed: f32, high: f32) -> String {
+    let high = if high < 10.0 { format!("{high:.1}") } else { format!("{high:.0}") };
+    format!("{:.0} km/h   {high} m up", speed * 3.6)
+}
+
+pub struct HudPlugin;
+
+impl Plugin for HudPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<Tell>().init_resource::<Held>().add_systems(Startup, setup).add_systems(Update, (hear, show, toast, loader, stopgap).after(super::press_keys));
+    }
+}
+
+fn setup(mut commands: Commands) {
+    commands.spawn((
+        GlobalZIndex(15),
+        Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() },
+        children![(
+            Dot,
+            Visibility::Hidden,
+            Node { width: px(4), height: px(4), border_radius: BorderRadius::MAX, ..default() },
+            BackgroundColor(Color::srgba(1.0, 0.918, 0.761, 0.65)),
+        )],
+    ));
+    let framed = |color: Color| (BackgroundColor(PANEL), BorderColor::from(color));
+    commands.spawn((
+        GlobalZIndex(25),
+        low_row(64.0),
+        children![(
+            Prompt,
+            Visibility::Hidden,
+            framed(GOLD.with_alpha(0.55)),
+            Node { padding: UiRect::axes(px(18), px(8)), border: UiRect::all(px(1)), column_gap: px(10), align_items: AlignItems::Center, ..default() },
+            children![
+                (
+                    Node { padding: UiRect::axes(px(7), px(1)), border: UiRect::all(px(1)), ..default() },
+                    BackgroundColor(GOLD.with_alpha(0.16)),
+                    BorderColor::from(GOLD),
+                    children![(Text::new("E"), bold(12.0), TextColor(GOLD))],
+                ),
+                (PromptWords, Text::new(""), font(14.0), TextColor(PEARL)),
+            ],
+        )],
+    ));
+    commands.spawn((GlobalZIndex(24), low_row(28.0), children![(Hint, Text::new(""), font(13.0), shadow())]));
+    let corner = Node { position_type: PositionType::Absolute, right: px(28), bottom: px(28), ..default() };
+    commands.spawn((Gauges, GlobalZIndex(24), Visibility::Hidden, corner, Text::new(""), font(14.0), TextColor(PEARL), shadow()));
+    commands.spawn((
+        // Under the compass.
+        GlobalZIndex(55),
+        Node { position_type: PositionType::Absolute, top: px(104), width: percent(100), justify_content: JustifyContent::Center, ..default() },
+        children![(
+            Toast,
+            Visibility::Hidden,
+            framed(GOLD),
+            Node { padding: UiRect::axes(px(18), px(10)), border: UiRect::all(px(1)), max_width: percent(90), ..default() },
+            children![(ToastWords, words("", 14.0, PEARL))],
+        )],
+    ));
+    let middle = TextLayout::justify(Justify::Center);
+    commands.spawn((
+        Loader,
+        GlobalZIndex(50),
+        BackgroundColor(Color::srgb(0.047, 0.039, 0.071)),
+        Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            height: percent(100),
+            flex_direction: FlexDirection::Column,
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            row_gap: px(14),
+            padding: UiRect::all(px(24)),
+            ..default()
+        },
+        children![
+            (Text::new("MINDTIDE"), font(32.0), TextColor(GOLD), LetterSpacing::Px(5.0)),
+            (words("Arriving beneath Luma & Vesper", 14.0, MUTED), middle),
+            (LoaderWords, words("", 13.0, PEARL), middle, Node { max_width: px(760), ..default() }),
+            words("F10 leaves the game", 12.0, BORDER),
+        ],
+    ));
+}
+
+fn hear(
+    mut commands: Commands,
+    mut events: MessageReader<ToUi>,
+    mut held: ResMut<Held>,
+    hint_line: Single<Entity, With<Hint>>,
+    mut dials: Single<(&mut Text, &mut Visibility), With<Gauges>>,
+) {
+    let before = held.clone();
+    for event in events.read() {
+        match event {
+            ToUi::Hands { state } => held.hands = *state,
+            ToUi::Boat { state } => held.boat = *state,
+            ToUi::Seat { state } => held.seat = *state,
+            ToUi::Door { state } => held.door = *state,
+            ToUi::Body { state } => held.body = *state,
+            ToUi::Ship { state } => held.ship = *state,
+            ToUi::Arriving { .. } => {
+                *held = default();
+                dials.1.set_if_neq(Visibility::Hidden);
+            }
+            // For whoever flies her from outside and cannot see the dials.
+            ToUi::Engine { speed, high, aboard, inside, .. } => {
+                dials.0.set_if_neq(Text(gauges(*speed, *high)));
+                dials.1.set_if_neq(if *aboard && !*inside { Visibility::Inherited } else { Visibility::Hidden });
+            }
+            // Named one by one, so that a new message cannot be forgotten: the files beside
+            // this one hear these. `Sound` and `Air` are for `ui/sound.rs`.
+            ToUi::Ready { .. } | ToUi::Failed { .. } | ToUi::Facing { .. } | ToUi::Hud { .. } | ToUi::Interact { .. } | ToUi::Sound { .. } | ToUi::Air { .. } | ToUi::Clock { .. } | ToUi::Bookmark { .. } | ToUi::Things { .. } | ToUi::Answer { .. } => {}
+        }
+    }
+    if hint(&before) != hint(&held) {
+        write(&mut commands, *hint_line, hint(&held), 13.0);
+    }
+}
+
+fn show(
+    kept: Res<Kept>,
+    panel: Res<Panel>,
+    nearby: Res<Nearby>,
+    lore: Res<Assets<Lore>>,
+    handles: Option<Res<AreaHandles>>,
+    mut dot: Single<&mut Visibility, (With<Dot>, Without<Prompt>)>,
+    mut prompt: Single<&mut Visibility, With<Prompt>>,
+    mut hints: Single<&mut Visibility, (With<Hint>, Without<Dot>, Without<Prompt>)>,
+    mut said: Single<&mut Text, With<PromptWords>>,
+) {
+    let free = matches!(*panel, Panel::None);
+    hints.set_if_neq(if free { Visibility::Inherited } else { Visibility::Hidden });
+    dot.set_if_neq(if free && kept.dot { Visibility::Inherited } else { Visibility::Hidden });
+    let thing = nearby.0.as_ref().filter(|_| free);
+    prompt.set_if_neq(if thing.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+    if let Some(thing) = thing {
+        let entry = handles.as_ref().and_then(|h| lore.get(&h.lore)).and_then(|l| l.interactables.get(&thing.id));
+        said.set_if_neq(Text(entry.map_or_else(|| format!("Interact with {}", thing.id), |e| e.prompt.clone())));
+    }
+}
+
+fn toast(
+    mut told: MessageReader<Tell>,
+    time: Res<Time<Real>>,
+    mut box_: Single<&mut Visibility, With<Toast>>,
+    mut text: Single<&mut Text, With<ToastWords>>,
+    mut until: Local<Duration>,
+) {
+    if let Some(Tell(said)) = told.read().last() {
+        text.0 = said.clone();
+        *until = time.elapsed() + Duration::from_millis(4200);
+    }
+    box_.set_if_neq(if time.elapsed() < *until { Visibility::Inherited } else { Visibility::Hidden });
+}
+
+/// The world's camera comes when the area has been read and goes with it. Until then the loader,
+/// or why there is no world, needs one to be drawn by.
+#[derive(Component)]
+struct Stopgap;
+
+fn stopgap(mut commands: Commands, panel: Res<Panel>, world: Query<(), With<Camera3d>>, own: Query<Entity, With<Stopgap>>, loader: Single<Entity, With<Loader>>) {
+    // While arriving it lies over the world's own picture: the world's camera needs drawing
+    // programs of its own for the loader, and would show the bare world until it has them.
+    match (world.is_empty() || matches!(*panel, Panel::Arriving), own.iter().next()) {
+        (true, None) => {
+            let own = commands.spawn((Stopgap, Camera2d, Camera { order: 10, ..default() })).id();
+            commands.entity(*loader).insert(UiTargetCamera(own));
+        }
+        (false, Some(own)) => {
+            commands.entity(*loader).remove::<UiTargetCamera>();
+            commands.entity(own).despawn();
+        }
+        _ => {}
+    }
+}
+
+fn loader(panel: Res<Panel>, curtain: Res<Curtain>, mut screen: Single<&mut Visibility, With<Loader>>, mut text: Single<&mut Text, With<LoaderWords>>) {
+    let said = match &*panel {
+        Panel::Arriving if !curtain.doing.is_empty() => &curtain.doing,
+        Panel::Arriving => "Building the world",
+        Panel::Failed(why) => why,
+        _ => "",
+    };
+    screen.set_if_neq(if said.is_empty() { Visibility::Hidden } else { Visibility::Inherited });
+    if !said.is_empty() && text.0 != said {
+        text.0 = said.to_string();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_hint_that_matters_most_wins() {
+        let held = Held { hands: Some("carrying"), boat: Some("near"), body: Some("low"), ..default() };
+        assert!(hint(&held).contains("with it") && hint(&held).contains("Throw"));
+        assert_eq!(hint(&Held { boat: None, ..held.clone() }), "*F* Throw   *G* Put down");
+        assert_eq!(hint(&Held { hands: Some("within_reach"), door: Some("shut"), ..default() }), "*E* Open the door");
+        assert_eq!(hint(&Held { hands: Some("within_reach"), seat: Some("seat"), ..default() }), "*E* Sit down");
+        // The ladder is only pointed out to empty hands; at the stick only she counts.
+        assert!(hint(&Held { ship: Some("beside"), ..held.clone() }).contains("Throw"));
+        assert!(hint(&Held { ship: Some("beside"), ..default() }).contains("ladder"));
+        assert_eq!(hint(&Held { ship: Some("flying"), ..held }), STEER);
+        assert_eq!(hint(&Held { ship: Some("climbing"), ..default() }), "");
+        assert_eq!(hint(&default()), "");
+    }
+
+    /// Whatever the game can say has to mean something here, or be left out on purpose.
+    #[test]
+    fn stars_come_in_pairs() {
+        for ship in ["ladder", "beside", "parked", "hemmed", "adrift", "flying", "steep", "edge"] {
+            let line = hint(&Held { ship: Some(ship), ..default() });
+            assert!(!line.is_empty() && line.matches('*').count() % 2 == 0, "{ship}");
+        }
+        for body in ["low", "swimming", "under", "ledge"] {
+            assert!(!hint(&Held { body: Some(body), ..default() }).is_empty(), "{body}");
+        }
+    }
+
+    #[test]
+    fn dials_read_as_on_the_page() {
+        assert_eq!(gauges(10.0, 3.21), "36 km/h   3.2 m up");
+        assert_eq!(gauges(0.0, 45.6), "0 km/h   46 m up");
+    }
+}

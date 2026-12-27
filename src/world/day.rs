@@ -6,12 +6,15 @@
 //! What each hour looks like is in `Now::at`; the dusk among them is the `look`
 //! of the area itself.
 
+use bevy::asset::AssetEventSystems;
 use bevy::prelude::*;
 
 use super::air::{Air, MAX_LAMPS};
 use super::moons::{self, Moon};
+use super::origin::Origin;
 use super::painted::Painted;
 use super::sky::SkyMaterial;
+use super::brook::BrookMaterial;
 use super::water::OceanMaterial;
 use crate::area::{CurrentArea, Look};
 use crate::messages::{ToGame, ToUi};
@@ -351,6 +354,11 @@ impl Plugin for DayPlugin {
             .add_systems(
                 Update,
                 paint_the_air.run_if(resource_exists::<Now>.and_then(resource_exists::<CurrentArea>)),
+            )
+            // Before it is drawn for the first time.
+            .add_systems(
+                PostUpdate,
+                paint_what_is_new.after(AssetEventSystems).run_if(resource_exists::<Now>.and_then(resource_exists::<CurrentArea>)),
             );
     }
 }
@@ -429,6 +437,23 @@ pub fn light_from(day: i32, hour: f32) -> Vec3 {
 /// Real seconds in which every surface hears the new hour once, on the usual day.
 const ROUND: f32 = 1.5;
 
+fn air_now(area: &CurrentArea, now: &Now, origin: &Origin) -> Air {
+    let mut air = Air::at(area, now);
+    (air.origin.x, air.origin.z) = origin.patterns().into();
+    air
+}
+
+/// A surface is made in the light of the area's own evening. One that comes once the
+/// world is built, as the ship does, would stand in it until its turn: red at noon.
+fn paint_what_is_new(mut news: MessageReader<AssetEvent<Painted>>, now: Res<Now>, area: Res<CurrentArea>, origin: Res<Origin>, mut painted: ResMut<Assets<Painted>>) {
+    let mut fresh = None;
+    for new in news.read() {
+        let AssetEvent::Added { id } = new else { continue };
+        let Some(mut m) = painted.get_mut(*id) else { continue };
+        m.extension.air.turn_to(fresh.get_or_insert_with(|| air_now(&area, &now, &origin)));
+    }
+}
+
 /// Tell the sky, the sea and every surface the hour. Telling a surface is dear
 /// and there are dozens, so they take turns; one step of the clock is too
 /// small to see. When somebody turns the clock, all of them hear it at once.
@@ -438,21 +463,27 @@ fn paint_the_air(
     clock: Res<Clock>,
     area: Res<CurrentArea>,
     state: Res<State<AppState>>,
+    origin: Res<Origin>,
     mut painted: ResMut<Assets<Painted>>,
     mut seas: ResMut<Assets<OceanMaterial>>,
+    mut brooks: ResMut<Assets<BrookMaterial>>,
     mut skies: ResMut<Assets<SkyMaterial>>,
     mut waiting: Local<Vec<AssetId<Painted>>>,
     mut owed: Local<f32>,
 ) {
-    let all = (now.is_changed() && now.rush) || state.is_changed();
+    // When everything moves over, patterns must stay on it in the same frame.
+    let all = (now.is_changed() && now.rush) || state.is_changed() || origin.is_changed();
     if !now.is_changed() && !all && waiting.is_empty() {
         return;
     }
-    let fresh = Air::at(&area, &now);
+    let fresh = air_now(&area, &now, &origin);
     if now.is_changed() || all {
         for (_, sea) in seas.iter_mut() {
             sea.air.turn_to(&fresh);
             sea.set_other(now.other);
+        }
+        for (_, brook) in brooks.iter_mut() {
+            brook.air.turn_to(&fresh);
         }
         for (_, sky) in skies.iter_mut() {
             sky.air.turn_to(&fresh);
@@ -481,7 +512,35 @@ fn paint_the_air(
 
 #[cfg(test)]
 mod tests {
-    use super::between;
+    use super::*;
+    use crate::world::painted::{Kind, PaintedLight};
+
+    #[test]
+    fn what_comes_at_noon_is_lit_by_noon_from_its_first_picture() {
+        #[derive(Resource)]
+        struct Came(Handle<Painted>);
+        fn come(mut commands: Commands, area: Res<CurrentArea>, mut painted: ResMut<Assets<Painted>>) {
+            let light = PaintedLight::new(&area, Kind::Plain);
+            commands.insert_resource(Came(painted.add(Painted { base: default(), extension: light })));
+        }
+        fn read<T: serde::de::DeserializeOwned>(name: &str) -> T {
+            let path = format!("{}/assets/areas/twinmoon_cove/{name}", env!("CARGO_MANIFEST_DIR"));
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+        }
+        let (def, layout): (_, crate::area::Layout) = (read("area.json"), read("layout.json"));
+        let spawn = *layout.spawns.values().next().unwrap();
+        let area = CurrentArea { id: "twinmoon_cove".into(), def, layout, spawn, tune: default(), recipes: default(), lamp_map: default() };
+        let now = Now::at(0, 12.0, &area);
+        let (evening, noon) = (Air::of(&area), Air::at(&area, &now));
+        assert!(evening.sun.distance(noon.sun) > 0.1, "or this shows nothing");
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default())).init_asset::<Painted>().init_resource::<Origin>();
+        app.insert_resource(area).insert_resource(now);
+        app.add_systems(Update, come).add_systems(PostUpdate, paint_what_is_new.after(AssetEventSystems));
+        app.update();
+        let came = app.world().resource::<Came>().0.id();
+        assert_eq!(app.world().resource::<Assets<Painted>>().get(came).unwrap().extension.air.sun, noon.sun);
+    }
 
     #[test]
     fn between_runs_past_midnight() {

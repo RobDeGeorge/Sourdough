@@ -24,6 +24,8 @@ struct Air {
     rooms: array<vec4<f32>, 6>,        // west, east, south, north side, from the middle
     room_light: array<vec4<f32>, 6>,   // what wanders about in each
     lamp_rooms: array<vec4<f32>, 6>,   // which room each lamp is in, -1 outdoors
+    tower: array<vec4<f32>, 3>,        // its middle x and z, cos and sin of the way its door looks; floor, ceiling, radius, top of the way in; the room in front: from, to, half its width, top
+    origin: vec4<f32>,                 // xz: add to a drawn position for the place patterns go by; zero in the cove. w 1 on a large land, in tiles
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> air: Air;
@@ -106,8 +108,29 @@ fn unsteady(i: i32) -> f32 {
     return 1.0 + wave * (air.lamp_colors[i].w - 1.0);
 }
 
+// `TowerDef::holds` in src/world/indoors.rs.
+fn in_tower(p: vec3<f32>) -> bool {
+    let up = air.tower[1];
+    if p.y < up.x || p.y > up.y { return false; }
+    let off = vec2<f32>(p.x - air.tower[0].x, air.tower[0].y - p.z);
+    let far = dot(off, off);
+    if far > 49.0 { return false; }
+    if far < up.z * up.z { return true; }
+    let out = off.x * air.tower[0].z + off.y * air.tower[0].w;
+    let aside = abs(off.y * air.tower[0].z - off.x * air.tower[0].w);
+    let front = air.tower[2];
+    // The wall leans: `girth` in blender/station.py. The windows are cut deep into it,
+    // and low down its outer side is a wall of the oil room, up to that room's roof.
+    let wall = 3.70 - 0.0635 * (p.y - 7.10);
+    if p.y > 9.1 && far < (wall - 0.30) * (wall - 0.30) { return true; }
+    if out > 0.0 && out < front.x && far > (wall - 0.06) * (wall - 0.06) { return aside < front.z && p.y < front.w - 0.1 - 0.75 * aside; }
+    if out > front.x { return out < front.y && aside < front.z && p.y < front.w; }
+    return out > 0.0 && aside < 0.43 && p.y < up.w;
+}
+
 // Which room a place is in, or -1 outdoors: `room_at` in src/world/indoors.rs.
 fn room_of(p: vec3<f32>) -> i32 {
+    if in_tower(p) { return 5; }
     if air.house_up.z == 0.0 || p.y < air.house_up.x || p.y > air.house_up.y { return -1; }
     let off = vec2<f32>(p.x - air.house.x, air.house.y - p.z);
     if dot(off, off) > 100.0 { return -1; }
@@ -317,10 +340,20 @@ fn through_air(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
     let k = clamp(rise / tall, -20.0, 20.0);
     var low = exp(-max(eye.y, 0.0) / tall);
     if abs(k) > 0.001 { low *= (1.0 - exp(-k)) / k; }
-    let depth = dist * (air.haze.x + air.haze.y * min(low, 3.0));
+    // Over a large land the haze itself thins out high up.
+    // Painted surfaces of a small one say SMALL, and are spared the sum.
+    var haze = air.haze.x;
+    @if(!SMALL) {
+    let high = max(vec3<f32>(eye.y, (eye.y + at.y) * 0.5, at.y) - 60.0, vec3<f32>(0.0));
+    let thin = mix(1.0, dot(exp(-high / 160.0), vec3<f32>(0.25, 0.5, 0.25)), air.origin.w);
+    haze *= thin;
+    }
+    let depth = dist * (haze + air.haze.y * min(low, 3.0));
     // The sea ends 330 m out. From the ground that is the horizon; from the air
     // it would be a rim, so there the last of it goes into the haze.
-    let rim = smoothstep(150.0, 310.0, max(abs(at.x), abs(at.z))) * (1.0 - smoothstep(1.0, 5.0, at.y)) * smoothstep(9.0, 30.0, eye.y);
+    // Round a large land the sea goes on.
+    var rim = smoothstep(150.0, 310.0, max(abs(at.x), abs(at.z))) * (1.0 - smoothstep(1.0, 5.0, at.y)) * smoothstep(9.0, 30.0, eye.y);
+    @if(!SMALL) { rim *= 1.0 - air.origin.w; }
     let veil = max(1.0 - exp(-pow(depth, 1.25)), rim);
     let sky = sky_at(normalize(vec3<f32>(dir.x, max(dir.y, 0.0) + 0.03, dir.z)));
     // The clamp also catches anything that is not a number.

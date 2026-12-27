@@ -18,14 +18,21 @@ use crate::state::{AppState, Ease};
 const FULL_LIGHTING: bool = false;
 
 #[derive(Component)]
-struct Flicker {
+pub struct Flicker {
     base_intensity: f32,
     lamp: usize,
     amount: f32,
     home: Vec3,
     /// How far the brightest part of the flame wanders, and its shadows with it.
     dance: f32,
-    casts: bool,
+    pub casts: bool,
+}
+
+#[cfg(test)]
+impl Flicker {
+    pub fn for_tests() -> Self {
+        Self { base_intensity: 1.0, lamp: 0, amount: 0.0, home: Vec3::ZERO, dance: 0.07, casts: true }
+    }
 }
 
 /// The sun, or by night the moon.

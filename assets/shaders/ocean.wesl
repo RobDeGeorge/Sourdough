@@ -70,6 +70,11 @@ fn swash(p: vec2<f32>, depth: f32, w: Wave) -> f32 {
     return (-0.02 + 0.165 * w.size * run + 0.03 * noise2(p * 0.45)) * (1.0 - smoothstep(0.15, 1.2, depth));
 }
 
+// From high above, rows of waves round a large land would make a pattern: they flatten out far off.
+fn seen_from(dist: f32) -> f32 {
+    return 1.0 - 0.85 * smoothstep(120.0, 400.0, dist) * air.origin.w;
+}
+
 @vertex
 fn vertex(raw: Vertex) -> VertexOutput {
     let v = decompress_vertex(raw, raw.instance_index);
@@ -78,11 +83,11 @@ fn vertex(raw: Vertex) -> VertexOutput {
     out.world_position = mesh_functions::mesh_position_local_to_world(model, vec4<f32>(v.position, 1.0));
     out.world_normal = vec3<f32>(0.0, 1.0, 0.0);
     out.color = v.color;
-    let p = out.world_position.xz;
+    let p = out.world_position.xz + air.origin.xz;
     // Swell dies away in the shallows. The mesh knows the depth at the middle
     // of the tide, up to a metre above it.
     let deep = v.color.r * 9.0 - 1.0 + ocean.foam.w;
-    let w = wave(p, deep, v.uv.x, v.uv.y, globals.time);
+    let w = wave(p, deep, v.uv.x, v.uv.y * seen_from(distance(out.world_position.xyz, view.world_position.xyz)), globals.time);
     out.world_position.y += swell(p, globals.time) * 0.08 * smoothstep(0.0, 4.0, deep) - 0.01 + w.lift + swash(p, deep, w) + ocean.foam.w;
     out.position = position_world_to_clip(out.world_position.xyz);
     out.uv = v.uv;
@@ -151,6 +156,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     if above == below && deep_eye < 0.25 { return vec4<f32>(0.0); }
     let t = globals.time;
     let p = in.world_position.xyz;
+    let place = p.xz + air.origin.xz; // what waves and patterns go by
     let eye = view.world_position.xyz;
     let to_eye = eye - p;
     let dist = length(to_eye);
@@ -158,8 +164,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
 
     // Ripples, fading with distance before they turn to sparkle.
     let e = 0.06 + dist * 0.004;
-    let h0 = height(p.xz, t);
-    let grad = vec2<f32>(height(p.xz + vec2<f32>(e, 0.0), t) - h0, height(p.xz + vec2<f32>(0.0, e), t) - h0) / e;
+    let h0 = height(place, t);
+    let grad = vec2<f32>(height(place + vec2<f32>(e, 0.0), t) - h0, height(place + vec2<f32>(0.0, e), t) - h0) / e;
     let rough = 0.17 / (1.0 + dist * 0.022);
     // The simulated water around the player, laid over the open sea.
     let in_pool = (p.xz - pool.xy) / max(pool.z, 0.001);
@@ -167,7 +173,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     let answer = textureSampleLevel(slopes, slopes_sampler, in_pool, 0.0).xyz * pool.w * smoothstep(0.0, 0.06, rim);
     let stirred = answer.xy;
     let still = in.color.r * 9.0 - 1.0 + ocean.foam.w;
-    let w = wave(p.xz, still, in.uv.x, in.uv.y, t);
+    let w = wave(place, still, in.uv.x, in.uv.y * seen_from(dist), t);
     // The way the sea itself leans: down ahead of a crest, down behind it.
     let slope = -w.rate * in.uv_b;
     let lean = vec2<f32>(grad.x, grad.y) * rough + stirred * 1.6 + slope;
@@ -187,7 +193,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     let mirror = sky_at(normalize(vec3<f32>(R.x, abs(R.y) + 0.02, R.z)));
 
     // How much water is really over the sand here, swash and all.
-    let sheet = still + w.lift + swash(p.xz, still, w) - 0.012 * (noise2(p.xz * 1.6) + 1.0) - 0.007 * (noise2(p.xz * 5.0) + 1.0);
+    let sheet = still + w.lift + swash(place, still, w) - 0.012 * (noise2(place * 1.6) + 1.0) - 0.007 * (noise2(place * 5.0) + 1.0);
     let depth = max(sheet, 0.0);
     // The beach falls about a metre in five.
     let shore = (in.color.g - 0.25) * 40.0 + ocean.foam.w * 5.0;
@@ -207,7 +213,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     var fine = stirred * 0.6;
     let by = 1.0 - smoothstep(7.0, 22.0, dist);
     if by > 0.0 {
-        let q = p.xz + grad * 0.02;
+        let q = place + grad * 0.02;
         fine += by * (vec2<f32>(noise2(q * 9.0 + t * 1.3), noise2(q * 9.0 + 31.0 - t * 1.1)) * 0.075
             + vec2<f32>(noise2(q * 23.0 - t * 2.1), noise2(q * 23.0 + 17.0 + t * 1.9)) * 0.085);
     }
@@ -222,7 +228,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     let broken = clamp(answer.z + 0.7 * smoothstep(0.32, 0.9, length(stirred)), 0.0, 1.0);
     var froth = 0.0;
     if broken > 0.01 {
-        let drift = p.xz + stirred * 0.25;
+        let drift = place + stirred * 0.25;
         let clumps = noise2(drift * 3.1) * 0.42 + noise2(drift * 8.3 + 4.0) * 0.30 + noise2(drift * 21.0) * 0.18 + noise2(drift * 47.0) * 0.10;
         froth = smoothstep(0.50, 0.95, broken + clumps * 0.75 + 0.12) * (0.55 + 0.45 * smoothstep(-0.4, 0.5, clumps));
     }
@@ -241,13 +247,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
 
     // Foam: thin lines that run in, tear into lace and are gone, then the
     // bright edge of the water itself. See reference/shore.
-    let ragged = fbm2(p.xz * 0.9 + vec2<f32>(t * 0.05, 0.0)) * 0.9 + noise2(p.xz * 3.1) * 0.3;
+    let ragged = fbm2(place * 0.9 + vec2<f32>(t * 0.05, 0.0)) * 0.9 + noise2(place * 3.1) * 0.3;
     // White water tumbles down the face, and what it leaves tears into lace.
     let since = w.since + ragged * 0.22;
     let tumble = w.broken * smoothstep(-w.face * 1.7, -w.face * 0.7, since) * (1.0 - smoothstep(0.05, 0.55, since));
     // Curds of foam, rolling down and over: sharp creases between soft lumps.
     // Not turned to face the wave: that would comb it into hair.
-    let roll = p.xz - vec2<f32>(0.0, t * 0.9);
+    let roll = place - vec2<f32>(0.0, t * 0.9);
     var curd = 0.0;
     var front = 0.0;
     if tumble > 0.01 {
@@ -258,19 +264,19 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
         front = smoothstep(0.30, 0.52, tumble * 0.95 + curd * 1.5) * smoothstep(0.0, 0.25, tumble);
     }
     let trail = w.broken * smoothstep(-0.1, 0.3, since) * exp(-max(since, 0.0) / 1.9);
-    let warp = vec2<f32>(noise2(p.xz * 1.3 + t * 0.07), noise2(p.xz * 1.3 + 7.0 - t * 0.06)) * 0.7
-        + vec2<f32>(noise2(p.xz * 5.3 + 3.0), noise2(p.xz * 5.3 - 11.0)) * 0.16;
+    let warp = vec2<f32>(noise2(place * 1.3 + t * 0.07), noise2(place * 1.3 + 7.0 - t * 0.06)) * 0.7
+        + vec2<f32>(noise2(place * 5.3 + 3.0), noise2(place * 5.3 - 11.0)) * 0.16;
     var web = 0.0;
     if (shore < 11.0 && dist < 70.0) {
         // Bubbles gather in nets, big holes among small, torn where they thin.
-        let torn = noise2(p.xz * 0.9 - t * 0.04) * 0.5 + 0.5;
-        web = max(1.0 - smoothstep(0.02, 0.05 + 0.17 * torn, walls2(p.xz * 2.1 + warp)),
-            (1.0 - smoothstep(0.02, 0.24 * torn + 0.03, walls2(p.xz * 6.5 - warp * 2.0))) * 0.75);
+        let torn = noise2(place * 0.9 - t * 0.04) * 0.5 + 0.5;
+        web = max(1.0 - smoothstep(0.02, 0.05 + 0.17 * torn, walls2(place * 2.1 + warp)),
+            (1.0 - smoothstep(0.02, 0.24 * torn + 0.03, walls2(place * 6.5 - warp * 2.0))) * 0.75);
     }
     let near = 1.0 - smoothstep(1.5, 9.0, shore);
     // The edge of the sheet carries a thin bright line of bubbles.
-    let edge = sheet + noise2(p.xz * 3.0) * 0.006;
-    let lip = smoothstep(0.0, 0.006, edge) * (1.0 - smoothstep(0.008, 0.040 + 0.02 * noise2(p.xz * 1.1), edge));
+    let edge = sheet + noise2(place * 3.0) * 0.006;
+    let lip = smoothstep(0.0, 0.006, edge) * (1.0 - smoothstep(0.008, 0.040 + 0.02 * noise2(place * 1.1), edge));
     let foam = clamp(front * 0.95 + trail * web * 0.75 * near + lip * (0.55 + 0.4 * web) + froth * 0.9, 0.0, 1.0);
     let foam_light = ocean.foam.rgb * (air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04);
     // Foam is white; the evening only tints it.

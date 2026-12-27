@@ -15,6 +15,7 @@ use bevy::shader::ShaderRef;
 use bevy::world_serialization::WorldInstanceReady;
 
 use super::air::Air;
+use super::slates;
 use crate::area::CurrentArea;
 
 pub type Painted = ExtendedMaterial<StandardMaterial, PaintedLight>;
@@ -42,12 +43,17 @@ pub struct Variant {
     mullein: bool,
     /// The ground alone shows the light that rings and wakes throw on the sea bed.
     bed: bool,
+    /// So are those of the lighthouse: its lens, its walls, and the lit panes, which look out from inside.
+    tower: bool,
+    /// Land without tiles, as the cove is: the lines for a large one (places far from the
+    /// middle of the numbers, haze from high up, birches) are left out of every surface.
+    small: bool,
 }
 
 impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
         let kind = paint.surface.kind;
-        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, bed: kind.x == 1.0 }
+        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, bed: kind.x == 1.0, tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0 }
     }
 }
 
@@ -121,6 +127,22 @@ impl PaintedLight {
         let mut light = Self::new(area, Kind::Leaf);
         light.surface.kind.w = 4.0;
         light
+    }
+
+    /// Grass and herbs have no sand or rock on them, so their recipes' colours go
+    /// there: `kind.x` 3 and 13 in painted.wesl.
+    pub fn tinted(area: &CurrentArea, kind: Kind, colours: [[f32; 3]; 4]) -> Self {
+        let mut light = Self::new(area, kind);
+        let [a, b, c, d] = colours.map(|c| Vec3::from(c).extend(1.0));
+        (light.surface.sand, light.surface.wet, light.surface.rock, light.surface.path) = (a, b, c, d);
+        light
+    }
+
+    /// Bark in colours of its own, dark, light and moss, with no red in it: `kind.x` 9 in painted.wesl.
+    pub fn thorn(area: &CurrentArea, [dark, light, moss]: [[f32; 3]; 3]) -> Self {
+        let mut bark = Self::tinted(area, Kind::Bark, [dark, light, moss, light]);
+        bark.surface.kind.w = 5.0;
+        bark
     }
 
     pub fn new(area: &CurrentArea, kind: Kind) -> Self {
@@ -213,6 +235,17 @@ impl MaterialExtension for PaintedLight {
                 fragment.shader_defs.push(name.into());
             }
         }
+        if key.bind_group_data.small {
+            descriptor.vertex.shader_defs.push("SMALL".into());
+            if let Some(fragment) = &mut descriptor.fragment {
+                fragment.shader_defs.push("SMALL".into());
+            }
+        }
+        if key.bind_group_data.tower
+            && let Some(fragment) = &mut descriptor.fragment
+        {
+            fragment.shader_defs.push("TOWER".into());
+        }
         if key.bind_group_data.hides
             && let Some(depth) = &mut descriptor.depth_stencil
         {
@@ -235,6 +268,9 @@ fn paint_scene(
     mut commands: Commands,
     children: Query<&Children>,
     parts: Query<(&MeshMaterial3d<StandardMaterial>, Option<&GltfMaterialName>)>,
+    shapes: Query<(&Mesh3d, &ChildOf)>,
+    names: Query<&Name>,
+    mut meshes: ResMut<Assets<Mesh>>,
     standard: Res<Assets<StandardMaterial>>,
     mut painted: ResMut<Assets<Painted>>,
     area: Res<CurrentArea>,
@@ -294,7 +330,13 @@ fn paint_scene(
                 base.perceptual_roughness = 0.88;
             }
             let mut extension = PaintedLight::new(&area, kind);
-            extension.surface.kind.w = name.is_some_and(|n| matches!(n.0.as_str(), "Lantern_Glass" | "Emissive_Fresnel")) as u32 as f32;
+            extension.surface.kind.w = match name.map(|n| n.0.as_str()) {
+                Some("Lantern_Glass") => 1.0,
+                Some("Emissive_Fresnel") => 2.0,
+                Some("Glass_LanternRoom") => 3.0,
+                Some("Indoor_Limewash") => 4.0,
+                _ => 0.0,
+            };
             let paint = painted.add(Painted { base, extension });
             if kind == Kind::Land {
                 land = Some(paint.clone());
@@ -308,6 +350,11 @@ fn paint_scene(
         if name.is_some_and(|n| n.0 == "Leaf_Far" || n.0.starts_with("Glass_House")) {
             // Further off than any shadow is drawn; or glass, which has none.
             commands.entity(part).insert(NotShadowCaster);
+        }
+        if let Ok((mesh, object)) = shapes.get(part)
+            && names.get(object.parent()).is_ok_and(|n| n.starts_with("Slates_"))
+        {
+            slates::lay(&mut commands, &mut meshes, part, &mesh.0, &handle);
         }
     }
     if let Some(land) = land {
