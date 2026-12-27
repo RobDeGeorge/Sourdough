@@ -96,6 +96,7 @@ scripts/mt <command>
   speed     build, then tour ten spots beside what is live: speeds, and pictures of both
             speed --again <commit> --as NAME: what was checked, measured a second time; both
             tables are kept and the mean counts. Once only
+            speed --dist <folder>: this folder's last commit as zion built it, so nothing is built here
   turn      wait for the graphics card and run something: scripts/mt turn [--need MB] <command ...>. Going live
             goes first, then full checks, then all else
   spare     run a long job that can wait, such as baking land or a big cargo build; it stands
@@ -596,8 +597,45 @@ t_again() {
   cp "$room/both.txt" "$d/speed.txt.new"; mv "$d/speed.txt.new" "$d/speed.txt"
   rm -rf "$room"
 }
+# A build of this folder's last commit that another computer made, so that measuring needs no build here.
+# Only for measuring: what goes live is always built by the full check, on this computer.
+whole_build() { # folder, commit
+  local d=$1 c=$2 f
+  [ -f "$d/sums.txt" ] && [ -f "$d/what.txt" ] || { echo "$d has no sums.txt or no what.txt"; return 1; }
+  # Every file is in the sums, or one could be exchanged unseen; and every one has arrived whole.
+  for f in "$d"/*; do f=${f##*/}
+    # assets/ is brought along for looking at; measured is what git has.
+    case "$f" in sums.txt|what.txt|sums-assets.txt|assets) ;; *) awk -v f="./$f" '$2 == f {found = 1} END {exit !found}' "$d/sums.txt" || { echo "$f is not in sums.txt"; return 1; } ;; esac
+  done
+  ( cd "$d" && sha256sum --quiet -c sums.txt ) || { echo "$d is not whole, or has not arrived yet"; return 1; }
+  grep -q "\b${c:0:7}" "$d/what.txt" || { echo "what.txt does not name ${c:0:7}: $(cat "$d/what.txt")"; return 1; }
+  for f in "$(rustc --version | cut -d' ' -f1-2)" "$(wasm-bindgen --version)" "profile web"; do
+    grep -qF "$f" "$d/what.txt" || { echo "built with something else than here ($f): $(cat "$d/what.txt")"; return 1; }
+  done
+  # A wrong label shows here, if the page differs at all.
+  for f in $(git ls-tree --name-only "$c" web/ | grep -E '\.js$|/index\.html$'); do
+    git show "$c:$f" | cmp -s - "$d/${f#web/}" || { echo "$f in the build is not that of ${c:0:7}"; return 1; }
+  done
+}
+t_speed_of() {
+  local d commit room
+  d=$(realpath -e "${1:?scripts/mt speed --dist <folder>}")
+  tidy_here || { echo "commit your work first: what is measured is the last commit"; exit 1; }
+  commit=$(git rev-parse HEAD)
+  whole_build "$d" "$commit" || exit 1
+  alone speed --dist "$d" # refused before the wait, and looked at again after it
+  if [ -z "${MT_QUIET:-}" ]; then quiet "$TOOLS/scripts/mt" speed --dist "$d"; return; fi
+  room=$(mktemp -d "$TMPDIR/ready-XXXXXX")
+  git archive "$commit" assets | tar -x -C "$room"
+  cp -a "$d" "$room/dist"; rm -rf "$room/dist/assets"
+  if ! ( cd "$room"; t_tour ); then rm -rf "$room"; echo "FAIL  it was not measured"; exit 1; fi
+  rm -rf target/tour; mkdir -p target; mv "$room/target/tour" target/tour; rm -rf "$room"
+  echo "measured ${commit:0:7} as built elsewhere: $(cut -c1-90 "$d/what.txt" | head -1)"
+  echo "the tables and pictures: $PWD/target/tour"
+}
 t_speed() {
   if [ "${1:-}" = --again ]; then shift; t_again "$@"; return; fi
+  if [ "${1:-}" = --dist ]; then shift; t_speed_of "$@"; return; fi
   if [ -z "${MT_QUIET:-}" ]; then quiet "$TOOLS/scripts/mt" speed; return; fi
   t_tour
 }
@@ -1053,7 +1091,7 @@ t_tidy() {
 
 case "${1:-}" in
   # Built before the turn: nobody need wait for a compiler.
-  speed) if [ "${2:-}" != --again ]; then [ -n "${MT_ALONE:-}" ] || t_web >/dev/null; alone "$@"; fi ;;
+  speed) if [ "${2:-}" != --again ] && [ "${2:-}" != --dist ]; then [ -n "${MT_ALONE:-}" ] || t_web >/dev/null; alone "$@"; fi ;;
   webtest|deploy) alone "$@" ;;
 esac
 case "${1:-}" in
