@@ -118,9 +118,11 @@ pub struct KeepPlugin;
 impl Plugin for KeepPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Heading>();
-        // Tests and photos neither see the player's settings nor change them.
+        // Tests and photos neither see the player's settings nor change them. What is measured
+        // is what is played: with the compass.
         if unattended() {
-            app.insert_resource(Kept { dot: false, compass: false, ..default() });
+            let playing = std::env::var_os("MINDTIDE_SPOTS").is_some();
+            app.insert_resource(Kept { dot: playing, compass: playing, ..default() });
             return;
         }
         let kept = folder().and_then(|f| std::fs::read_to_string(f.join("settings.json")).ok()).map(|text| Kept::read(&text)).unwrap_or_default();

@@ -33,9 +33,11 @@ use keep::{Heading, Kept};
 use look::{Act, GOLD, MUTED, PANEL, bold, button, low_row, words};
 use menu::{Menu, Page};
 
-/// A test walks or a photograph is taken: nobody is there to click, and nothing may lie over the picture.
+/// A test walks, a photograph is taken or speeds are measured: nobody is there to click, the
+/// player's settings are left alone and nothing is asked of the server.
 pub fn unattended() -> bool {
-    cfg!(any(test, feature = "autotest")) && (cfg!(test) || ["MINDTIDE_ROUTE", "MINDTIDE_PHOTOS"].iter().any(|v| std::env::var_os(v).is_some()))
+    let asked = |v: &str| std::env::var_os(v).is_some();
+    cfg!(test) || asked("MINDTIDE_SPOTS") || (cfg!(feature = "autotest") && (asked("MINDTIDE_ROUTE") || asked("MINDTIDE_PHOTOS")))
 }
 
 #[derive(Resource, Default, Debug)]
@@ -94,11 +96,19 @@ fn way_out(mut keys: MessageReader<KeyboardInput>, mut kept: ResMut<Kept>, mut e
     }
 }
 
-fn window_size(kept: Res<Kept>, window: Option<Single<&mut Window, With<PrimaryWindow>>>, mut now: Local<bool>) {
+fn window_size(mut kept: ResMut<Kept>, window: Option<Single<&mut Window, With<PrimaryWindow>>>, mut now: Local<Option<bool>>) {
     let Some(mut window) = window else { return };
-    if *now != kept.full_screen {
-        *now = kept.full_screen;
-        window.mode = if *now { WindowMode::BorderlessFullscreen(MonitorSelection::Current) } else { WindowMode::Windowed };
+    // Started over the whole screen (`--full`): then that is how it is, and F11 leads out of it.
+    let is = *now.get_or_insert_with(|| {
+        let full = window.mode != WindowMode::Windowed;
+        if full && !kept.full_screen {
+            kept.full_screen = true;
+        }
+        full
+    });
+    if is != kept.full_screen {
+        *now = Some(kept.full_screen);
+        window.mode = if kept.full_screen { WindowMode::BorderlessFullscreen(MonitorSelection::Current) } else { WindowMode::Windowed };
     }
 }
 

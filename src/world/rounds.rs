@@ -1,0 +1,111 @@
+//! Measuring outside the browser what `scripts/look/tour.mjs` measures in it: the same spots
+//! at the same hour, a second and a half to settle and as long to count. Asked for with
+//! `MINDTIDE_SPOTS=scripts/look/spots.json`; pictures go to `MINDTIDE_SHOTS`, if that is set.
+//! Nothing else about the game changes, so what is measured is what is played.
+
+use std::time::Instant;
+
+use bevy::prelude::*;
+use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use serde::Deserialize;
+
+use super::offscreen::Picture;
+use crate::messages::ToGame;
+use crate::state::AppState;
+
+const SETTLE: f32 = 1.5;
+const COUNT: f32 = 1.5;
+/// Frames that a picture may take to be written.
+const DEVELOP: u32 = 40;
+
+#[derive(Deserialize)]
+struct Spot {
+    name: String,
+    pos: [f32; 3],
+    target: [f32; 3],
+}
+
+#[derive(Resource)]
+struct Rounds {
+    spots: Vec<Spot>,
+    at: usize,
+    /// Since arriving at the spot.
+    since: Option<Instant>,
+    last: Instant,
+    frames: Vec<f32>,
+    developing: u32,
+    means: Vec<f32>,
+}
+
+pub fn asked() -> bool {
+    std::env::var("MINDTIDE_SPOTS").is_ok()
+}
+
+pub struct RoundsPlugin;
+
+impl Plugin for RoundsPlugin {
+    fn build(&self, app: &mut App) {
+        let Ok(file) = std::env::var("MINDTIDE_SPOTS") else { return };
+        let spots = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Vec<Spot>>(&t).ok());
+        let Some(spots) = spots.filter(|s| !s.is_empty()) else {
+            error!("no spots to measure in {file}");
+            return;
+        };
+        app.insert_resource(Rounds { spots, at: 0, since: None, last: Instant::now(), frames: vec![], developing: 0, means: vec![] })
+            .add_systems(Last, go_round.run_if(in_state(AppState::Playing)));
+    }
+}
+
+fn go_round(
+    mut commands: Commands,
+    mut rounds: ResMut<Rounds>,
+    mut ask: MessageWriter<ToGame>,
+    picture: Option<Res<Picture>>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let now = Instant::now();
+    let took = now.duration_since(std::mem::replace(&mut rounds.last, now)).as_secs_f32() * 1000.0;
+    let Some(spot) = rounds.spots.get(rounds.at) else {
+        let mean = rounds.means.iter().sum::<f32>() / rounds.means.len() as f32;
+        println!("SPOT average {mean:.2}");
+        exit.write(AppExit::Success);
+        return;
+    };
+    let Some(since) = rounds.since else {
+        if rounds.at == 0 {
+            ask.write(ToGame::Clock { hour: Some(17.0), minutes: None, day: Some(0) });
+        }
+        ask.write(ToGame::Teleport { pos: spot.pos, target: spot.target, walk: false });
+        // The first spot also waits for what still arrives, as the page does.
+        rounds.since = Some(now + std::time::Duration::from_secs_f32(if rounds.at == 0 { 3.0 } else { 0.0 }));
+        return;
+    };
+    let gone = now.saturating_duration_since(since).as_secs_f32();
+    if gone < SETTLE {
+        return;
+    }
+    if rounds.developing == 0 {
+        rounds.frames.push(took);
+        if gone < SETTLE + COUNT {
+            return;
+        }
+        let mut frames = std::mem::take(&mut rounds.frames);
+        frames.sort_by(f32::total_cmp);
+        let of = |f: &[f32]| f.iter().sum::<f32>() / f.len().max(1) as f32;
+        let slowest = &frames[frames.len() - (frames.len() / 20).max(1)..];
+        println!("SPOT {} {:.2} {:.2} {:.2} {}", rounds.spots[rounds.at].name, of(&frames), of(slowest), frames[frames.len() - 1], frames.len());
+        rounds.means.push(of(&frames));
+        if let Some(dir) = std::env::var("MINDTIDE_SHOTS").ok().filter(|d| !d.is_empty()) {
+            let shot = picture.map_or_else(Screenshot::primary_window, |p| Screenshot::image(p.0.clone()));
+            commands.spawn(shot).observe(save_to_disk(format!("{dir}/{}.png", rounds.spots[rounds.at].name)));
+            rounds.developing = DEVELOP;
+            return;
+        }
+    } else if rounds.developing > 1 {
+        rounds.developing -= 1;
+        return;
+    }
+    rounds.developing = 0;
+    rounds.at += 1;
+    rounds.since = None;
+}
