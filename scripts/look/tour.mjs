@@ -158,10 +158,13 @@ try {
     console.log(`the rounds lie too far apart to judge ${NOISE} ms (give or take ${apart().toFixed(2)}): once more round both`);
     if (was.length % 2) { is.push(await round(fresh)); was.push(await round(live)); } else { was.push(await round(live)); is.push(await round(fresh)); }
   }
+  // Two pairs that happen to agree prove little: it said 0.08 to 0.41 for the same kind of run. Over the seven checks
+  // of 26 December one pair is off by 0.15 on average, so no result is called surer than that allows.
+  const sure = Math.max(apart(), 0.36 / Math.sqrt(was.length));
   let noise = 0;
   for (const { name } of spots) { const t = was.map((l) => l[name]); noise = Math.max(noise, Math.max(...t) - Math.min(...t)); }
   const lines = judge(spots.map(({ name }) => [name, middle(was.map((t) => t[name])), middle(is.map((t) => t[name]))]),
-    `${was.length} rounds of each; the average is sure to about ${apart().toFixed(2)} ms${apart() > NOISE ? ', too little to judge by: something disturbed it, and the middle rounds count' : ''}; live differed from itself by up to ${noise.toFixed(1)} ms at one spot`);
+    `${was.length} rounds of each; the average is sure to about ${sure.toFixed(2)} ms${apart() > NOISE ? ', too little to judge by: something disturbed it, and the middle rounds count' : ''}; live differed from itself by up to ${noise.toFixed(1)} ms at one spot`);
   writeFileSync(join(out, 'speed.txt'), lines.join('\n') + '\n');
   console.log(lines.join('\n'));
   process.exit(0);
