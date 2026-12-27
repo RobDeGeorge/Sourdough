@@ -370,7 +370,7 @@ busy() { ! flock -s -n "$1" true; }
 walk_place() {
   local n most=3 held=0 mine=""
   if busy "$LOCK" || busy "$BUILDING" || busy "$COMPILING"; then most=2; fi
-  if busy "$COMPILING" && [ "$(cat "$COMPILING.most" 2>/dev/null)" = 4200 ] || web_runs; then most=1; fi
+  if busy "$COMPILING" && [[ "$(cat "$COMPILING.most" 2>/dev/null)" =~ ^(4200|5400)$ ]] || web_runs; then most=1; fi
   for n in 1 2 3; do
     exec {place}>"$WALKING.$n"
     if ! flock -n "$place"; then held=$((held + 1)); exec {place}>&-
@@ -611,36 +611,69 @@ build_needs() {
   fi
   echo "$need"
 }
-# The engine's finished parts from a folder that has them, when this one has none for this kind of build: compiling
+# Where cargo puts what this command makes, in `at`, and whether it is for tests, in `use`: the two need different engines.
+# Only for what builds or runs the game: `cargo fmt` or `tree` makes no engine, and would mark an old one as fitting.
+engine_at() {
+  [ -d "$PWD/src" ] || return 1
+  local kind=debug for="" a prev="" what=""
+  for a in "$@"; do
+    if [ -z "$what" ]; then case "$prev$a" in cargo[a-z]*) what=$a ;; cargo[-+]*) continue ;; esac; fi
+    case "$prev" in --profile) kind=$a ;; --target) for=$a/ ;; esac
+    case "$a" in --release|-r) kind=release ;; --profile=*) kind=${a#*=} ;; --target=*) for=${a#*=}/ ;; --manifest-path*|--target-dir*) return 1 ;; --) break ;; esac
+    prev=$a
+  done
+  case "$what" in test|t) use=test ;; build|b|run|r) use=run ;; *) return 1 ;; esac
+  [ "$kind" != dev ] || kind=debug
+  at=target/$for$kind
+}
+# A finished engine is marked with what it was made for. That Cargo.lock is the same today says nothing: on 27 December
+# a folder lent an engine from before the last change of it, nothing fitted, and all was compiled anew after all.
+engine_key() { cat Cargo.lock Cargo.toml 2>/dev/null | sha256sum | cut -c1-16; }
+engine_fits() { # folder, key; `at` and `use` are set
+  [ "$(cat "$1/$at/.engine-$use" 2>/dev/null)" = "$2" ] && [ -n "$(find "$1/$at/build/bevy_render" -name '*.rlib' -print -quit 2>/dev/null)" ]
+}
+# The folder with an engine that fits, this one first. Fails if there is none: then all is compiled.
+engine_from() {
+  local d key; key=$(engine_key)
+  for d in "$PWD" "$LIVE" /home/kora/mindtide-dev "$WORK"/*; do ! engine_fits "$d" "$key" || { echo "$d"; return 0; }; done
+  return 1
+}
+# The engine's finished parts from a folder that has them, when this one has none that fit: compiling
 # them anew took a quarter of an hour, for the same result. cargo knows each by a number made from all that went into it,
 # and builds what does not fit. Never the game itself. The folder of the checks began as such a copy too: `put_there`.
 engine_parts() {
-  [ -d "$PWD/src" ] || return 0
-  local kind=debug for="" d at new part a prev="" n=0
-  for a in "$@"; do
-    case "$prev" in --profile) kind=$a ;; --target) for=$a/ ;; esac
-    case "$a" in check|clippy|c) return 0 ;; --release|-r) kind=release ;; --profile=*) kind=${a#*=} ;; --target=*) for=${a#*=}/ ;; --manifest-path*|--target-dir*) return 0 ;; --) break ;; esac
-    prev=$a
-  done
-  [ "$kind" != dev ] || kind=debug
-  at=target/$for$kind
-  [ -z "$(find "$at/build/bevy_render" -name '*.rlib' -print -quit 2>/dev/null)" ] || return 0
-  for d in "$LIVE" /home/kora/mindtide-dev "$WORK"/*; do
-    # Finished to the end, and with the same engine.
-    if [ "$d" -ef "$PWD" ] || { [ ! -f "$d/$at/mindtide" ] && [ ! -f "$d/$at/mindtide.wasm" ]; } || ! cmp -s "$d/Cargo.lock" Cargo.lock; then continue; fi
-    [ -n "$(find "$d/$at/build/bevy_render" -name '*.rlib' -print -quit 2>/dev/null)" ] || continue
-    mkdir -p "$at/build"; new=$(mktemp -d "$at/parts-XXXXXX")
-    echo "the engine's finished parts come from $d, not compiled again" >&2
-    # Whole before it is put in place, so that being stopped halfway leaves nothing half there.
-    for part in "$d/$at"/build/*; do
-      [[ "$(basename "$part")" == mindtide* ]] || nice -n 15 cp -a "$part" "$new/" || { rm -rf "$new"; return 0; }
+  local at use d new part a n=0
+  engine_at "$@" || return 0
+  if ! d=$(engine_from); then
+    # None is marked as fitting. One that may fit in part is better than nothing, if there is nothing here.
+    [ -z "$(find "$at/build/bevy_render" -name '*.rlib' -print -quit 2>/dev/null)" ] || return 0
+    for d in "$LIVE" /home/kora/mindtide-dev "$WORK"/* ""; do
+      if [ -z "$d" ] || [ "$d" -ef "$PWD" ] || { [ ! -f "$d/$at/mindtide" ] && [ ! -f "$d/$at/mindtide.wasm" ]; } || ! cmp -s "$d/Cargo.lock" Cargo.lock; then continue; fi
+      [ -z "$(find "$d/$at/build/bevy_render" -name '*.rlib' -print -quit 2>/dev/null)" ] || break
     done
-    for part in "$new"/*/*; do
-      a=${part#"$new"/}
-      [ -e "$at/build/$a" ] || { mkdir -p "$at/build/${a%/*}"; mv "$part" "$at/build/$a"; n=$((n + 1)); }
-    done
-    rm -rf "$new"; echo "$n parts" >&2; return 0
+    [ -n "$d" ] || return 0
+  fi
+  [ ! "$d" -ef "$PWD" ] || return 0
+  mkdir -p "$at/build"; new=$(mktemp -d "$at/parts-XXXXXX")
+  echo "the engine's finished parts come from $d, not compiled again" >&2
+  # Whole before it is put in place, so that being stopped halfway leaves nothing half there.
+  for part in "$d/$at"/build/*; do
+    [[ "$(basename "$part")" == mindtide* ]] || nice -n 15 cp -a "$part" "$new/" || { rm -rf "$new"; return 0; }
   done
+  for part in "$new"/*/*; do
+    a=${part#"$new"/}
+    [ -e "$at/build/$a" ] || { mkdir -p "$at/build/${a%/*}"; mv "$part" "$at/build/$a"; n=$((n + 1)); }
+  done
+  rm -rf "$new"; echo "$n parts" >&2
+}
+# After a build that began when `$1` was written, with the key in it, and ended with `$2`: a failed test or a slip in the game does not make
+# the engine less finished. That cargo came as far as the game shows it.
+engine_mark() {
+  local at use began=$1 rc=$2; shift 2
+  engine_at "$@" || return 0
+  [ "$rc" = 0 ] || [ -n "$(find "$at/incremental" -maxdepth 1 -name 'mindtide-*' -newer "$began" -print -quit 2>/dev/null)" ] || return 0
+  # Changed meanwhile? Then nobody knows which was built.
+  [ "$(engine_key)" != "$(cat "$began")" ] || cp "$began" "$at/.engine-$use" 2>/dev/null || true
 }
 # The line for native builds: a file for each who waits, named by when its turn is and held by its owner, so that one
 # whose owner died does not count. First come, first served, but whole builds stand twenty minutes further back than unit
@@ -654,15 +687,19 @@ first_in_line() { # my ticket
   done
 }
 one_build() {
-  local compiling mine rc=0 need said="" began=$SECONDS back=1200 a me most=2000 few=""
-  for a in "$@"; do case "$a" in test|t|check|c|clippy|--version) back=0 ;; --release|-r) back=1200 most=4200; break ;; --) break ;; esac; done
+  local compiling mine rc=0 need said="" began=$SECONDS back=1200 a me usual=2000 most few="" at use
+  for a in "$@"; do case "$a" in test|t|check|c|clippy|--version) back=0 ;; --release|-r) back=1200 usual=4200; break ;; --) break ;; esac; done
   [ -z "${MT_ALONE:-}" ] || back=-1000000000
   mkdir -p "$LINE"
   me=$(printf '%011d.%s-%s' $((${EPOCHREALTIME%.*} + back)) "${EPOCHREALTIME#*.}" "$BASHPID")
   # Held before it can be seen, or somebody takes it for a dead one's.
   exec {mine}>"$LINE/.$me"; flock "$mine"; mv "$LINE/.$me" "$LINE/$me"
   while [ $((SECONDS - began)) -lt "${BUILD_PATIENCE:-10800}" ]; do
+    # Nobody has an engine that fits: ten of its parts at once took 5.3 GB, where the game alone takes 2.
+    most=$usual; ! engine_at "$@" || engine_from >/dev/null || most=5400
     need=$(($(build_needs) + most - 2000 + $(worlds_to_come)))
+    # With the turn in hand nobody else sets out, and the turn was given for 5000: the card does not stand idle for more.
+    [ -z "${MT_ALONE:-}" ] || [ "$most" != 5400 ] || need=$((need - 1200))
     if ! first_in_line "$me"; then
       [ "$said" = other ] || { echo "waiting in line for a native build, $(ls "$LINE" | wc -l) in it" >&2; said=other; }
     # Who measures stops all builds, and one that stands still keeps its memory. So none begins just before.
@@ -674,16 +711,19 @@ one_build() {
       exec {compiling}>"$COMPILING"
       if flock -n "$compiling" && [ "$(free_mb)" -ge "$need" ]; then
         rm -f "$LINE/$me"; exec {mine}>&-; [ -z "$few" ] || exec {few}>&-
-        engine_parts "$@" || true
         echo "$most" >"$COMPILING.most"
+        engine_parts "$@" || true
+        a=$(mktemp "$TMPDIR/began-XXXXXX"); engine_key >"$a"
         MT_COMPILING=1 "$@" || rc=$?
+        engine_mark "$a" "$rc" "$@"; rm -f "$a"
         exec {compiling}>&-; return $rc
       fi
       exec {compiling}>&-
       [ "$said" = busy ] || { echo "first in line; another build is still running, native or for the browser" >&2; said=busy; }
     else
       # With the turn in hand: no new walk begins until there is room, or the card would stand idle behind walk after walk.
-      if [ -n "${MT_ALONE:-}" ] && [ -z "$few" ]; then exec {few}>"$SHORT"; flock -s "$few"; fi
+      # Nor when a whole engine has waited ten minutes: all other builds stand behind it.
+      if [ -z "$few" ] && { [ -n "${MT_ALONE:-}" ] || { [ "$most" = 5400 ] && [ $((SECONDS - began)) -ge "${COLD_PATIENCE:-600}" ]; }; }; then exec {few}>"$SHORT"; flock -s "$few"; fi
       [ "$said" = memory ] || { echo "waiting for memory to build in: $(free_mb) MB free, $need needed" >&2; said=memory; }
     fi
     sleep "${BUILD_WAIT:-5}"

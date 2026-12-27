@@ -51,6 +51,7 @@ SHADERS = os.path.join(DATA, "shaders")  # what the graphics card's driver has m
 ICON = os.path.join(os.path.dirname(MENU), "icons/hicolor/scalable/apps/mindtide.svg")
 
 PROGRAM = "mindtide"
+STARTS = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local/state"), "mindtide/starts.log")  # the game's own journal
 AGAIN = 75  # how the game says: fetch the new version and start me again
 MOST_FILES, MOST_BYTES = 2000, 4 << 30
 # What may be in a version: the program, and plain names under assets/.
@@ -305,7 +306,8 @@ def update() -> bool:
 
 
 def renew_launcher() -> None:
-    """This file too, for the next time. One that does not even read as Python is not taken."""
+    """This file too, for the next time. It is what fetches every mend, its own as well: so a new one has to show first
+    that it can start, `rehearse`, while the old one is still there."""
     try:
         with fetch("/desktop/mindtide.py") as answer:
             new = answer.read(1 << 20)
@@ -319,9 +321,32 @@ def renew_launcher() -> None:
             return
         with open(LAUNCHER + ".new", "wb") as out:
             out.write(new)
+        said = subprocess.run([sys.executable, LAUNCHER + ".new", "rehearse"], capture_output=True, timeout=30, stdin=subprocess.DEVNULL)
+        # One from before 27 December, when kora goes back that far, does not know the word: it starts, and says how it is used.
+        older = b"rehearse" not in new and said.returncode == 2 and b"mindtide previous" in said.stdout
+        if not older and (said.returncode != 0 or said.stdout != b"ready\n"):
+            note(f"a new launcher was not taken, it cannot start: {said.stderr.decode(errors='replace').strip()[-300:]}")
+            return
         os.replace(LAUNCHER + ".new", LAUNCHER)
-    except (*AWAY, OSError, SyntaxError, ValueError, Trouble):
+    except (*AWAY, OSError, SyntaxError, ValueError, Trouble, subprocess.SubprocessError):
         pass
+
+
+def rehearse() -> int:
+    """Goes through what a start needs, but fetches no files of the game and plays nothing. Nor does it tell the player
+    anything: they are about to play, and the launcher they have is good."""
+    try:
+        is_whole(os.path.realpath(CURRENT), wanted()["files"])
+    except (*AWAY, Trouble) as e:
+        print(f"not now: {e}", file=sys.stderr)
+        return 1
+    program = os.path.join(os.path.realpath(CURRENT), PROGRAM)
+    if os.path.isfile(program):
+        lacking(program)
+    shader_store()
+    leaving()
+    print("ready")
+    return 0
 
 
 def update_patiently() -> bool:
@@ -421,13 +446,36 @@ def run(link: str) -> int:
     return code
 
 
+def leaving() -> bool:
+    """Whether the game was closed just now: its window is gone, but for some seconds it may still wait for the graphics driver."""
+    try:
+        with open(STARTS, "rb") as f:
+            f.seek(max(0, os.path.getsize(STARTS) - 200))
+            when, _, what = f.read().rstrip().rpartition(b"\n")[2].partition(b" ")
+        # Not one from yesterday: then it is a new version being fetched that holds the lock.
+        return what == b"left as it should be" and abs(time.time() - int(when)) < 15
+    except (OSError, ValueError):
+        return False
+
+
+def alone(lock, most: float = 12) -> bool:
+    """Takes the lock, or says that somebody else has it. Behind a game that is just closing it waits a little."""
+    until = time.monotonic() + most
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            if not leaving() or time.monotonic() > until:
+                return False
+            time.sleep(0.2)
+
+
 def play(link: str = CURRENT, fresh: bool = True) -> int:
     os.makedirs(DATA, exist_ok=True)
     # One at a time: a second click, or a page that calls the link over and over, starts nothing.
     with open(os.path.join(DATA, "lock"), "w") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+        if not alone(lock):
             tell("Mindtide is already running, or being fetched.")
             return 0
         while True:
@@ -529,6 +577,8 @@ def main(words: list) -> int:
             return 0
         if what == "install":
             return install()
+        if what == "rehearse":
+            return rehearse()
         if what == "remove" and os.path.isdir(DATA):
             return remove()
         print(__doc__)

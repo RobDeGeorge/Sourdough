@@ -82,7 +82,7 @@ impl Plugin for DesktopUiPlugin {
             .add_systems(Startup, setup)
             .add_observer(draw_here)
             // By itself and first of all, so that no panel can stand in the way of leaving.
-            .add_systems(PreUpdate, way_out.after(InputSystems))
+            .add_systems(PreUpdate, (way_out.after(InputSystems), grow))
             .add_systems(Update, (hear_game, press_keys, open_soon, show, hold_mouse, window_size).chain());
         #[cfg(not(feature = "autotest"))]
         app.add_plugins(loud::LoudPlugin);
@@ -116,6 +116,21 @@ fn window_size(kept: Res<Kept>, drawn: Res<Drawn>, window: Option<Single<&mut Wi
     if *now != kept.full_screen {
         *now = kept.full_screen;
         window.mode = if *now { WindowMode::BorderlessFullscreen(MonitorSelection::Current) } else { WindowMode::Windowed };
+    }
+}
+
+/// Letters grow with the window from 1080 lines upwards, or a large screen that asks for no
+/// scaling shows them tiny. Lines are the desktop's own, so where it does scale, nothing is added.
+fn grown(wide: f32, high: f32) -> f32 {
+    // In small steps: every size has its letters drawn anew, and an edge being dragged has many.
+    ((high / 1080.0).min(wide / 1440.0) * 12.0).round().clamp(12.0, 48.0) / 12.0
+}
+
+fn grow(window: Option<Single<&Window, With<PrimaryWindow>>>, mut scale: ResMut<UiScale>) {
+    let Some(window) = window else { return };
+    let to = grown(window.width(), window.height());
+    if scale.0 != to {
+        scale.0 = to;
     }
 }
 
@@ -351,6 +366,12 @@ mod tests {
 
     fn talk(lines: usize) -> Panel {
         Panel::Talking { entry: LoreEntry { speaker: "Mara".into(), prompt: String::new(), lines: vec!["so".into(); lines] }, line: 0 }
+    }
+
+    #[test]
+    fn letters_grow_only_on_large_screens() {
+        let sizes = [(1280.0, 720.0), (1920.0, 1080.0), (2560.0, 1440.0), (3840.0, 2160.0), (1080.0, 1920.0), (3440.0, 1440.0), (0.0, 0.0)];
+        assert_eq!(sizes.map(|(wide, high)| grown(wide, high)), [1.0, 1.0, 16.0 / 12.0, 2.0, 1.0, 16.0 / 12.0, 1.0]);
     }
 
     #[test]

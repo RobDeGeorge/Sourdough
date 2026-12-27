@@ -859,8 +859,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     let fine = 1.0 - smoothstep(0.25, 0.7, fwidth(steps));
                     let vein = smoothstep(0.78, 0.96, abs(fract(steps) - 0.5) * 2.0) * fine * (1.0 - across * 0.5);
                     let near = 1.0 - smoothstep(1.5, 6.0, distance(p, view.world_position.xyz));
-                    let wool = noise2(p.xz * 210.0 + p.yy * 170.0) * near;
-                    c *= 1.0 + 0.16 * noise2(p.xz * 23.0 + p.yy * 19.0) + 0.14 * wool;
+                    let wool = noise2(place.xz * 210.0 + p.yy * 170.0) * near;
+                    c *= 1.0 + 0.16 * noise2(place.xz * 23.0 + p.yy * 19.0) + 0.14 * wool;
                     c = mix(c, c * 1.8 + vec3<f32>(0.018, 0.018, 0.008), max(rib * 0.9, vein * 0.35));
                     shaded = c;
                     if sunny > 0.0 {
@@ -1393,7 +1393,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let grey = dot(low, vec3<f32>(0.21, 0.72, 0.07));
         let below = grey * mix(vec3<f32>(0.24, 0.33, 0.37), vec3<f32>(0.20, 0.23, 0.15), smoothstep(-0.2, 0.5, noise2(ray.xz / max(-ray.y, 0.05) * 1.3)));
         let far = mix(low, below, smoothstep(0.02, -0.16, ray.y));
-        let dull = fbm2(p.xz * 3.0 + p.yy * 4.0) * 0.5 + 0.5;
+        let dull = fbm2(place.xz * 3.0 + p.yy * 4.0) * 0.5 + 0.5;
         var out_there: FragmentOutput;
         out_there.color = vec4<f32>(select(far, sky_at(ray), ray.y > 0.02) * (0.72 + 0.16 * dull), 1.0);
         out_there.color = main_pass_post_lighting_processing(pbr, out_there.color);
