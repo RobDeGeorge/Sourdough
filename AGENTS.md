@@ -91,7 +91,8 @@ waiting for tests, most of them speed tests of the same slowdown. So:
   part or make it simpler, write down on the board what it cost, and go on.
 - **Long work for the processor that can wait goes through `scripts/mt spare <command>`:** baking
   land, a big `cargo` build or test. It stands still for the few minutes in which somebody measures.
-  Started any other way it spoils everybody's speeds, and their checks fail for nothing.
+  Started any other way it spoils everybody's speeds, and their checks fail for nothing. That goes for a
+  long Python job too, such as baking tiles. `mt photo` and `mt quick` build that way by themselves.
 - Small Blender work, on a scratch file or a single thing, need not wait for `.building`:
   `scripts/mt spare --cap 3 blender --background ...`. It gets 3 GB and no more, and no graphics card, so
   it is for building and exporting. Rendering, `mt land` and the whole cove still go one at a time.
@@ -112,9 +113,11 @@ waiting for tests, most of them speed tests of the same slowdown. So:
    `scripts/mt batch work/one work/two work/three --as yourname > target/night/batch.log 2>&1 &`, two to five of them.
    They are put together when the turn comes, on what is live then, so somebody else going live
    meanwhile spoils nothing. A clash is named at once. If the check fails it finds the branch at fault
-   by halves, leaves it out, and checks the rest again. At most one branch in a batch may change a
+   by halves, leaves it out, and checks the rest again. A part that passes when repeated is nobody's fault:
+   the check goes on from there, and says so at the end. At most one branch in a batch may change a
    Blender scene. `TOO SLOW` is for the lot: `scripts/mt speed` in each folder says which.
-   Nobody else ready? Then alone, in the background, about twenty minutes, or about three if
+   Nobody else ready? One branch alone may go as a batch too, and need not mind who goes live before its turn. Or
+   `check`, in the background, about twenty minutes, or about three if
    only `web/` has changed (it sees that for itself):
    `mkdir -p target/night; scripts/mt check > target/night/check.log 2>&1 &`
    It checks the commit, not your folder, so go on working. If another agent is testing it
@@ -192,6 +195,7 @@ service. They ask for a backup first and for the wiki to be updated with it.
 | `scripts/mt photo twinmoon_cove herbs` | pictures from `tests/views/twinmoon_cove_herbs.json` |
 | `SET=herbs scripts/look/shoot.sh twinmoon_cove a b` | the same, then the views whose names begin with a and b, large, in `target/shots/photo-twinmoon_cove/few.jpg` |
 | `scripts/mt speed` | builds, then ten spots in live and in yours: speeds, and `target/tour/sheet.jpg` with both |
+| `scripts/mt speed --again <commit> --as yourname` | a checked commit that was too slow by a hair, measured a second time: both tables are kept, the mean counts. Once only |
 | `scripts/look/compare.py before after sheet.jpg` | what changed between two folders of pictures |
 | `scripts/mt web`, then `RUNS="A=1 SLOW=4" scripts/look/fps.sh` | speed in the browser, at full speed and with the processor slowed four times |
 | `scripts/look/rebuild.sh twinmoon_cove` | land, then wood grain and baked shade, then export |
@@ -202,6 +206,8 @@ busy Blender fail for no reason. Rendering, or rebuilding the whole cove, goes a
 `flock /home/kora/mindtide-board/.building blender ...`; small Blender work as `scripts/mt spare --cap 3 blender ...`.
 For the graphics card (photos, walks and speeds of your own) wait with `scripts/mt turn <command>`, not with `flock`:
 going live goes first, then full checks, then the rest, and a bare `flock` on `.testing` pushes in between.
+Between two browser builds the short jobs that wait go first (`mt turn` with up to 3500 MB, five minutes at most). No pictures beside a build:
+that was tried on 26 December, and memory ran so low that other agents lost their waiting jobs.
 Need both that and `.building`? Always `mt turn` first and
 `.building` inside it, as `scripts/mt check` does; the other way round two agents wait for each other for ever.
 

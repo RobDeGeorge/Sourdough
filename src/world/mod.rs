@@ -31,6 +31,7 @@ mod ripples;
 mod sea_life;
 mod seats;
 pub mod ship;
+mod ship_lights;
 mod sky;
 mod smoke;
 mod stones;
@@ -77,6 +78,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(sea_life::SeaLifePlugin);
         app.add_plugins(seats::SeatsPlugin);
         app.add_plugins(ship::ShipPlugin);
+        app.add_plugins(ship_lights::ShipLightsPlugin);
         app.add_plugins(sky::SkyPlugin);
         app.add_plugins(smoke::SmokePlugin);
         app.add_plugins(stones::StonesPlugin);
