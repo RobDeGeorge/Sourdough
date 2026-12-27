@@ -148,16 +148,16 @@ fn pebble(at: vec2<f32>, share: f32) -> vec3<f32> {
             if corner(c + 307.0) > share {
                 continue;
             }
-            let from = at - c - 0.2 - 0.6 * vec2<f32>(a, b);
+            let off = at - c - 0.2 - 0.6 * vec2<f32>(a, b);
             // Longer than wide, each its own way round.
             let turn = vec2<f32>(cos(a * 6.3), sin(a * 6.3));
-            let own = vec2<f32>(dot(from, turn), dot(from, vec2<f32>(-turn.y, turn.x)) * (1.15 + 0.6 * b));
+            let own = vec2<f32>(dot(off, turn), dot(off, vec2<f32>(-turn.y, turn.x)) * (1.15 + 0.6 * b));
             let size = 0.24 + 0.30 * corner(c + 401.0);
             let r = length(own) / size;
             let there = 1.0 - smoothstep(0.86, 1.0, r);
             let shade = (1.0 - smoothstep(0.9, 1.5, r)) * (1.0 - there);
-            // Round on top, and lit from one side.
-            let light = (0.45 + 0.85 * b) * (1.0 - 0.45 * r * r - 0.22 * (from.x + from.y) / size);
+            // Round on top, and lit off one side.
+            let light = (0.45 + 0.85 * b) * (1.0 - 0.45 * r * r - 0.22 * (off.x + off.y) / size);
             if there > best.z {
                 best = vec3<f32>(light, best.y, there);
             }
