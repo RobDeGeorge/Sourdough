@@ -792,7 +792,7 @@ fn work_parts(
     // (jet.wesl). Where is painted: `throat` in petrel_paint.py.
     let Some((_, ship)) = ships.iter().next() else { return };
     let p = ship.craft.power;
-    let glow = p * p * (1.7 + 0.15 * (time.elapsed_secs() * 23.0).sin());
+    let glow = p * p * (0.35 + 1.35 * ship.craft.burn) * (1.0 + 0.09 * (time.elapsed_secs() * 23.0).sin());
     if shone.is_none_or(|s| (glow - s).abs() > 0.01) && !throats.is_empty() {
         *shone = Some(glow);
         for throat in &throats {
@@ -867,6 +867,7 @@ fn report(
     let far = if mine { view.behind } else { off.length() };
     ui.write(ToUi::Engine {
         power: if *quiet { 0.0 } else { c.power },
+        burn: if *quiet { 0.0 } else { c.burn },
         speed: c.vel.length(),
         high: ship.high,
         near: 1.0 / (1.0 + (far / 16.0).powi(2)),
