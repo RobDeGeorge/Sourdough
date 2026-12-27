@@ -28,13 +28,21 @@ impl Plugin for FitPlugin {
     fn build(&self, app: &mut App) {
         app.init_schedule(FitSolids).add_systems(
             FixedPostUpdate,
-            (|world: &mut World| world.run_schedule(FitSolids)).run_if(shifted).in_set(PhysicsTransformSystems::Propagate),
+            (refit, (|world: &mut World| world.run_schedule(FitSolids)).run_if(shifted)).chain().in_set(PhysicsTransformSystems::Propagate),
         );
     }
 }
 
 /// A solid that is not a body itself, but part of one.
 type Part = (With<ColliderTransform>, Without<RigidBody>);
+
+/// Whenever a body changes kind (a stick laid in the boat), avian puts its solids in their place
+/// anew and forgets how big the body is. It only mends what has moved, so say that they have.
+fn refit(mut parts: Query<&mut Transform, (Changed<ColliderOf>, Without<RigidBody>)>) {
+    for mut at in &mut parts {
+        at.set_changed();
+    }
+}
 
 type Fresh = (With<Collider>, Or<(Added<Collider>, Changed<ChildOf>, Changed<RigidBody>)>);
 
@@ -115,5 +123,34 @@ mod tests {
         }
         assert!(sits(&app).distance(Vec3::new(1.0, -0.5, 0.0)) < 1e-4, "{}", sits(&app));
         assert!(app.world().get::<Position>(foot).unwrap().0.y > 4.4);
+    }
+
+    /// A stick laid in the boat turns from a body that falls into one that is carried.
+    #[test]
+    fn a_stick_keeps_its_size_when_its_body_changes_kind() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default(), bevy::mesh::MeshPlugin, physics()))
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 60.0)))
+            .init_resource::<Fits>()
+            .add_systems(FitSolids, |mut n: ResMut<Fits>| n.0 += 1);
+        app.finish();
+        let area = app.world_mut().spawn(Transform::default()).id();
+        let stick = app.world_mut().spawn((Transform::from_scale(Vec3::splat(1.4)), RigidBody::Dynamic, ChildOf(area))).id();
+        let solid = app.world_mut().spawn((Transform::from_xyz(0.0, 0.5, 0.0), Collider::sphere(0.2), ChildOf(stick))).id();
+        for kind in [RigidBody::Dynamic, RigidBody::Kinematic, RigidBody::Dynamic] {
+            app.world_mut().entity_mut(stick).insert(kind);
+            for i in 0..10 {
+                app.world_mut().get_mut::<Transform>(stick).unwrap().translation.x = i as f32 * 0.1;
+                app.update();
+            }
+            let sits = app.world().get::<ColliderTransform>(solid).unwrap();
+            assert!(sits.scale.distance(Vec3::splat(1.4)) < 1e-4 && (sits.translation.y - 0.7).abs() < 1e-4, "{kind:?}: {sits:?}");
+        }
+        // Once that is seen to, it is quiet again.
+        let so_far = app.world().resource::<Fits>().0;
+        for _ in 0..20 {
+            app.update();
+        }
+        assert_eq!(app.world().resource::<Fits>().0, so_far);
     }
 }
