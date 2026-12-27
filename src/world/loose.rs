@@ -127,6 +127,10 @@ pub fn let_go(
         NoAutoAngularInertia,
         NoAutoCenterOfMass,
         TransformInterpolation,
+        // Ground and dock are shells: a thing is through once its middle is, half its thickness in
+        // a step, which is what Avian measures by. It would look for that from half as far on, and
+        // a stick on the swell was swept through the whole shore all the time.
+        SweptCcd::default().with_threshold(0.9),
         LinearDamping(0.25),
         AngularDamping(3.5),
         // The usual limits put a thing to sleep half way through settling.
@@ -197,30 +201,15 @@ fn wake_with_the_tide(mut commands: Commands, sea: Sea, mut last: Local<f32>, as
     }
 }
 
-/// A stick rocking on the swell turns further in a step than it is thick, and is then swept
-/// through the whole shore as though it had been thrown: with the driftwood that took half the
-/// time physics had. Afloat and slow, meeting things is enough. Whether it is so now, given
-/// whether it was before, so that it does not go to and fro.
-fn adrift(wet: bool, speed: f32, turning: f32, before: bool) -> bool {
-    let much = if before { 1.4 } else { 1.0 };
-    wet && speed < 1.5 * much && turning < 5.0 * much
-}
-
 fn float(
     time: Res<Time>,
     sea: Sea,
-    mut commands: Commands,
-    mut things: Query<(Entity, &mut Loose, &Transform, &Mass, Forces, Has<SweptCcd>), Without<Sleeping>>,
+    mut things: Query<(&mut Loose, &Transform, &Mass, Forces), Without<Sleeping>>,
     mut splashes: MessageWriter<Splash>,
 ) {
     let dt = time.delta_secs();
-    for (body, mut thing, at, mass, mut forces, unswept) in &mut things {
-        let Some(level) = sea.surface(at.translation) else {
-            if unswept {
-                commands.entity(body).remove::<SweptCcd>();
-            }
-            continue;
-        };
+    for (mut thing, at, mass, mut forces) in &mut things {
+        let Some(level) = sea.surface(at.translation) else { continue };
         let thing = &mut *thing;
         let share = 1.0 / thing.points.len() as f32;
         let mut under = 0.0;
@@ -243,12 +232,6 @@ fn float(
             splashes.write(Splash { at: at.translation.with_y(level), strength: (speed.length() * 0.22 * size).clamp(0.2, 2.6) });
         }
         thing.wet = under > 0.02;
-        let calm = adrift(thing.wet, speed.length(), forces.angular_velocity().length(), unswept);
-        if calm && !unswept {
-            commands.entity(body).insert(SweptCcd::default().with_filter(CcdFilter::NONE));
-        } else if !calm && unswept {
-            commands.entity(body).remove::<SweptCcd>();
-        }
         // Sand and grass hold a thing that has nearly stopped, even a round one.
         if !std::mem::take(&mut thing.leaned_on) && !thing.wet && speed.length() < 0.35 {
             *forces.linear_velocity_mut() *= 0.3;
@@ -402,19 +385,5 @@ fn bring_back(
             vel.0 = Vec3::ZERO;
             spin.0 = Vec3::ZERO;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_what_floats_calmly_goes_unswept() {
-        assert!(adrift(true, 0.4, 2.0, false), "a stick on the swell");
-        assert!(!adrift(false, 0.4, 2.0, true), "out of the water");
-        assert!(!adrift(true, 6.0, 0.0, true), "thrown in");
-        assert!(!adrift(true, 0.2, 12.0, true), "spinning");
-        assert!(!adrift(true, 1.8, 0.0, false) && adrift(true, 1.8, 0.0, true), "no to and fro at the limit");
     }
 }
