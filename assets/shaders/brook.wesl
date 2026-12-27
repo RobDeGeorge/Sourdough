@@ -19,6 +19,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let fallen = max(in.color.a, 0.0); // 0 where it does not fall, 1 after ten metres
     let high = max(-in.color.a, 0.0); // 1 on the pond up on the hill, with nothing round it but sky
     let falling = smoothstep(0.0, 0.1, fallen);
+    let clear = max(still, high);
 
     // Across the stream, and along it in seconds: so a pattern moves as fast as
     // the water, and is drawn out where that falls. In the pool, metres.
@@ -38,7 +39,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let up = normalize(in.world_normal + vec3<f32>(0.0, 0.0001, 0.0));
     let N = normalize(up - vec3<f32>(tilt.x, 0.0, tilt.y));
 
-    let fresnel = 0.03 + 0.97 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), mix(3.4, 5.0, still));
+    let fresnel = 0.03 + 0.97 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), mix(3.4, 5.0, clear));
     let R = reflect(-V, N);
     // A stream lies between its banks: low down it mirrors those, not the sky.
     let bank = vec3<f32>(0.020, 0.030, 0.014) * air.hour.y;
@@ -48,7 +49,20 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let mirror = mix(bank, sky_at(normalize(vec3<f32>(R.x, abs(R.y) + 0.02, R.z))), open);
     // Brown-green over stones, darker where it is deep.
     let body = mix(mix(vec3<f32>(0.042, 0.046, 0.028), vec3<f32>(0.115, 0.135, 0.095), still), mix(vec3<f32>(0.014, 0.022, 0.015), vec3<f32>(0.018, 0.050, 0.046), still), smoothstep(0.05, mix(0.35, 0.9, still), depth)) * air.hour.y;
-    var color = mix(body, mirror, fresnel);
+    var under = body;
+    if high > 0.0 {
+        // The pond shows its bed, where a look bent by the water meets it: silt and small stones,
+        // brown with peat, and further down only the dark.
+        let down = refract(-V, up, 0.75);
+        let bed = p.xz + down.xz / max(-down.y, 0.3) * max(depth, 0.0);
+        let far = 1.0 - smoothstep(12.0, 45.0, dist);
+        let ground = bed_of(bed, far) * air.hour.y * (1.0 + 0.35 * here * smoothstep(0.02, 0.25, depth));
+        let water = vec3<f32>(0.014, 0.036, 0.032) * air.hour.y;
+        // The way down and up again: red goes first.
+        let gone = exp(-depth * (1.0 + 1.0 / max(-down.y, 0.3)) * vec3<f32>(1.25, 0.80, 0.95));
+        under = mix(body, water + (ground - water) * gone, high);
+    }
+    var color = mix(under, mirror, fresnel);
     // The sun lies on it in sparks, not in pools: small waves too fine to be seen break it up.
     let half = normalize(air.moon.xyz + V);
     let faces = max(dot(N, half), 0.0);
@@ -98,7 +112,59 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let side = abs(q.x) / 1.27;
     let least = mix(0.10, 0.70, smoothstep(0.30, 1.0, side)) + fallen * 0.16;
     let whole = smoothstep(least - 0.13, least + 0.13, strand * 0.55 + drops * 0.45);
-    return vec4<f32>(color, sheet * edge * above * mix(1.0, whole * 0.94, falling));
+    // The bed is in the colour already, so nothing of the rock below shows but at the very shore.
+    let whole_bed = mix(sheet, 1.0, high);
+    return vec4<f32>(color, whole_bed * edge * above * mix(1.0, whole * 0.94, falling));
+}
+
+// What lies on the bottom of the pond: silt, darker and lighter in patches, with stones the size of
+// a fist or a hand in it, thick in some places and none in others.
+fn bed_of(at: vec2<f32>, far: f32) -> vec3<f32> {
+    let patches = some(at * 0.45 + 5.0);
+    let fine = some(at * 9.0) * 0.5 + some(at * 23.0 + 7.0) * 0.5;
+    let silt = mix(vec3<f32>(0.058, 0.050, 0.032), vec3<f32>(0.125, 0.108, 0.072), patches * 0.7 + fine * 0.3 * far);
+    let mean = vec3<f32>(0.115, 0.108, 0.092);
+    let many = smoothstep(0.30, 0.72, some(at * 0.8 + 31.0));
+    var color = mix(silt, mean, many * 0.45);
+    if far > 0.0 {
+        let large = pebble(at * 3.1 + 0.25 * vec2<f32>(noise2(at * 4.0), noise2(at * 4.0 + 19.0)), 0.25 + 0.65 * many);
+        let small = pebble(at * 8.3 + 40.0, 0.25 + 0.70 * many);
+        var near = mix(silt * (1.0 - 0.45 * small.y), small.x * vec3<f32>(0.200, 0.185, 0.155), small.z);
+        near = mix(near * (1.0 - 0.55 * large.y), large.x * vec3<f32>(0.205, 0.192, 0.165) * (0.85 + 0.3 * fine), large.z);
+        color = mix(color, near, far);
+    }
+    return color;
+}
+
+// One layer of stones: how light this one is, the shade beside it, and whether there is one. `share` of the places have one.
+fn pebble(at: vec2<f32>, share: f32) -> vec3<f32> {
+    let cell = floor(at);
+    var best = vec3<f32>(0.0);
+    for (var i = -1; i <= 1; i++) {
+        for (var j = -1; j <= 1; j++) {
+            let c = cell + vec2<f32>(f32(i), f32(j));
+            let a = corner(c + 101.0);
+            let b = corner(c + 211.0);
+            if corner(c + 307.0) > share {
+                continue;
+            }
+            let from = at - c - 0.2 - 0.6 * vec2<f32>(a, b);
+            // Longer than wide, each its own way round.
+            let turn = vec2<f32>(cos(a * 6.3), sin(a * 6.3));
+            let own = vec2<f32>(dot(from, turn), dot(from, vec2<f32>(-turn.y, turn.x)) * (1.15 + 0.6 * b));
+            let size = 0.24 + 0.30 * corner(c + 401.0);
+            let r = length(own) / size;
+            let there = 1.0 - smoothstep(0.86, 1.0, r);
+            let shade = (1.0 - smoothstep(0.9, 1.5, r)) * (1.0 - there);
+            // Round on top, and lit from one side.
+            let light = (0.45 + 0.85 * b) * (1.0 - 0.45 * r * r - 0.22 * (from.x + from.y) / size);
+            if there > best.z {
+                best = vec3<f32>(light, best.y, there);
+            }
+            best.y = max(best.y, shade);
+        }
+    }
+    return best;
 }
 
 // As noise2 in air.wesl, but the numbers of the corners are worked out in whole numbers. There a corner comes

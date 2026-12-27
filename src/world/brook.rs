@@ -363,6 +363,7 @@ fn running(s: &Stream) -> Mesh {
     let mut fallen = 0.0f32;
     // Metres since it left still water: the pool, or the pond it comes from.
     let mut since = f32::MAX;
+    let mut upland = false;
     let within = |still: &Still, p: Vec3, much: f32| still.out(p) < much && p.y < still.middle.y + 0.04;
     for i in 0..line.len() {
         let (a, b) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
@@ -371,10 +372,15 @@ fn running(s: &Stream) -> Mesh {
         let steep = drop(a, b);
         let long = line[i].distance(a);
         // In the pool there is the pool's own water; what falls goes down into it.
-        let under = within(&s.pool, line[i], 0.88) || s.spring.as_ref().is_some_and(|p| within(p, line[i], 0.97));
+        let sprung = s.spring.as_ref().is_some_and(|p| within(p, line[i], 0.97));
+        let under = within(&s.pool, line[i], 0.88) || sprung;
+        upland = if under { sprung } else { upland };
         since = if under { 0.0 } else { since + long };
         // It leaves as clear and pale as the pool is there, and not along a line. A fall is white to its foot.
         let own_look = if steep.max(drop(a, line[i])) > 0.5 { 1.0 } else { smooth((since - long) / 2.4) };
+        // The pond's own look goes a few metres with it, bed and all, so nobody sees where one ends.
+        let high = if upland && steep < 0.5 { 1.0 - smooth((since - long) / 7.0) } else { 0.0 };
+        let own_look = if upland { 1.0 } else { own_look };
         // It gathers speed as it falls, and loses it again on the flat.
         let want = 0.55 + 2.0 * steep.sqrt();
         pace = if steep > 0.6 { (pace * pace + 2.0 * 9.8 * (a.y - line[i].y).max(0.0)).sqrt() } else { pace + (want - pace) * (long * 1.5).min(1.0) };
@@ -399,7 +405,7 @@ fn running(s: &Stream) -> Mesh {
             let at = line[i] + off + up * 0.10 * smooth(steep) * (1.0 - k * k) - Vec3::Y * (full - lies);
             sheet.at.push(at.into());
             sheet.up.push((up + side * k * 0.5 * smooth(steep)).normalize().into());
-            sheet.known.push([deep * 0.5, torn, 0.45 * (1.0 - own_look), if falls { (0.1 + fallen * 0.1).min(1.0) } else { 0.0 }]);
+            sheet.known.push([deep * 0.5, torn, 0.45 * (1.0 - own_look), if falls { (0.1 + fallen * 0.1).min(1.0) } else { -high }]);
             sheet.uv.push([k * wide, late]);
             sheet.way.push([flat.x, flat.z]);
         }
