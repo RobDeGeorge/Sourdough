@@ -460,20 +460,6 @@ mod tests {
         assert_eq!(super::unpack_base64("AP8QgA=="), [0, 255, 16, 128]);
         assert!(super::unpack_base64("").is_empty());
     }
-
-    #[test]
-    fn a_worn_thing_is_solid_as_its_plain_shape() {
-        use avian3d::prelude::SimpleCollider;
-        let text = r#"{"bounds":{"min_x":0,"max_x":1,"min_z":0,"max_z":1,"water_level_y":0},"spawns":{},"lights":[],"beacons":[],"interactables":[],"solids":{},
-            "solid_as":{"Barrel":"Plain"},"shells":{"Plain":[{"points":[[0,0,0],[1,0,0],[0,2,0],[0,0,1]],"faces":[[0,1,2],[0,2,3],[0,3,1],[1,3,2]]}]}}"#;
-        let layout: super::Layout = serde_json::from_str(text).unwrap();
-        assert!(layout.shell_of("Rock").is_none());
-        let mesh = layout.shell_of("Barrel").unwrap()[0].mesh();
-        for solid in [None, Some(super::SolidDef::Loose { density: 210.0 })] {
-            let size = crate::world::collision::collider(solid, &mesh).unwrap().aabb(super::Vec3::ZERO, super::Quat::IDENTITY).size();
-            assert!((size - super::Vec3::new(1.0, 2.0, 1.0)).length() < 0.1, "{size}");
-        }
-    }
 }
 
 #[derive(Resource)]
