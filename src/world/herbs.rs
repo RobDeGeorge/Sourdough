@@ -12,9 +12,69 @@ use std::f32::consts::TAU;
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{AttributeQuantization, Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 
 use super::grass::packed;
 use super::pseudo_rand;
+use crate::recipes::Recipe;
+
+/// Low plants and last year's straw: `assets/recipes/herbs.json`. Of each, how
+/// many to a square metre where it grows thickest, and what its colour is multiplied by.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HerbRecipe {
+    pub mallows: f32,
+    /// Sprigs.
+    pub chickweeds: f32,
+    /// Rosettes of long toothed leaves.
+    pub toothed: f32,
+    /// Dead blades on the ground, and thick ones still standing, snapped.
+    pub straws: f32,
+    pub stubs: f32,
+    mallow_tint: [f32; 3],
+    chickweed_tint: [f32; 3],
+    toothed_tint: [f32; 3],
+    straw_tint: [f32; 3],
+}
+
+impl Default for HerbRecipe {
+    fn default() -> Self {
+        Self {
+            mallows: 7.0,
+            chickweeds: 430.0,
+            toothed: 5.0,
+            straws: 190.0,
+            stubs: 26.0,
+            mallow_tint: [1.0; 3],
+            chickweed_tint: [1.0; 3],
+            toothed_tint: [1.0; 3],
+            straw_tint: [1.0; 3],
+        }
+    }
+}
+
+impl HerbRecipe {
+    /// In the order of `PaintedLight::tinted`.
+    pub fn colours(&self) -> [[f32; 3]; 4] {
+        [self.mallow_tint, self.chickweed_tint, self.toothed_tint, self.straw_tint]
+    }
+}
+
+impl Recipe for HerbRecipe {
+    const NAME: &'static str = "herbs";
+
+    fn bounds(&mut self) -> Vec<(&mut f32, f32, f32)> {
+        let mut all = vec![
+            (&mut self.mallows, 0.0, 14.0),
+            (&mut self.chickweeds, 0.0, 860.0),
+            (&mut self.toothed, 0.0, 15.0),
+            (&mut self.straws, 0.0, 380.0),
+            (&mut self.stubs, 0.0, 80.0),
+        ];
+        let tints = [&mut self.mallow_tint, &mut self.chickweed_tint, &mut self.toothed_tint, &mut self.straw_tint];
+        all.extend(tints.into_iter().flatten().map(|v| (v, 0.0, 3.0)));
+        all
+    }
+}
 
 const YELLOW: f32 = 0.08;
 const STALK: f32 = 0.25;
@@ -103,6 +163,13 @@ impl Herbs {
 
     pub fn is_empty(&self) -> bool {
         self.indices.is_empty()
+    }
+
+    /// All that it is made of, for tests.
+    #[cfg(test)]
+    pub fn numbers(&self) -> impl Iterator<Item = u32> + '_ {
+        let points = self.positions.iter().chain(&self.normals).flatten().chain(self.colors.iter().flatten()).chain(self.uvs.iter().flatten());
+        points.map(|v| v.to_bits()).chain(self.indices.iter().copied())
     }
 
     /// Lowest and highest.

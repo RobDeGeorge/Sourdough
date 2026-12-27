@@ -71,7 +71,7 @@ impl Plugin for JournalPlugin {
         app.insert_resource(journal)
             .add_systems(PostStartup, begin)
             .add_systems(Update, go_on.run_if(on_timer(EVERY)))
-            .add_systems(Last, leave.run_if(on_message::<AppExit>));
+            .add_systems(Last, leave.run_if(on_message::<AppExit>).in_set(bevy::app::OnAppExitSystems));
     }
 }
 

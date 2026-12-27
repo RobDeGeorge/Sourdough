@@ -1,0 +1,24 @@
+[
+  {"name": "walk", "pos": [-2, 2.7, -12], "target": [-2, 2.5, 0], "walk": [
+    {"name": "dock", "to": [-2, -1]},
+    {"name": "beach", "to": [-1.2, 0.6]},
+    {"name": "path", "to": [0.3, 2]},
+    {"name": "path", "to": [3, 5.2]},
+    {"name": "fire", "to": [4.2, 9]},
+    {"name": "path up", "to": [5.2, 11.8]},
+    {"name": "path up", "to": [7.6, 14.8]},
+    {"name": "to the house", "to": [10.5, 17.8]},
+    {"name": "to the house", "to": [17.16, 26.61]},
+    {"name": "in at the door", "to": [17.61, 30.89]},
+    {"name": "kitchen", "to": [18.01, 35.17]},
+    {"name": "out at the door", "to": [17.61, 30.89]},
+    {"name": "out at the door", "to": [17.16, 26.61]},
+    {"name": "back down", "to": [10.5, 17.8]},
+    {"name": "back down", "to": [7.6, 14.8]},
+    {"name": "back down", "to": [5.2, 11.8]},
+    {"name": "back at the fire", "to": [4.2, 9]},
+    {"name": "back to the beach", "to": [3, 5.2]},
+    {"name": "back to the beach", "to": [0.3, 2]},
+    {"name": "along the beach", "to": [-6, -2.6]}
+  ]}
+]

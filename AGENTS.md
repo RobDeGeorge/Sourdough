@@ -95,6 +95,9 @@ waiting for tests, most of them speed tests of the same slowdown. So:
   long Python job too, such as baking tiles. `mt photo` and `mt quick` build that way by themselves.
   Native builds go one at a time, everybody's together, and wait for memory: so `scripts/mt spare cargo ...`, never a bare `cargo`.
   They stand in a line: unit tests first, whole builds twenty minutes further back. Every `cargo` inside `mt spare` does, in `bash -c "..."` too.
+  Beside a whole build only one world runs, beside other builds two, else three, and what has just begun counts with all it will need.
+  A world of your own (`scripts/mt spare ... target/debug/mindtide`) waits for such a place too;
+  one that a script starts inside `mt spare bash ...` cannot be seen beforehand, so start the world itself that way.
   A folder that has no engine built for that kind of build takes the finished parts from one that has, so only the game is compiled.
 - Small Blender work, on a scratch file or a single thing, need not wait for `.building`:
   `scripts/mt spare --cap 3 blender --background ...`. It gets 3 GB and no more, and no graphics card, so
@@ -109,10 +112,12 @@ waiting for tests, most of them speed tests of the same slowdown. So:
    mean it to, or did not though you did, is a fault. Look before you go on.
 2. Commit. Then `scripts/mt quick` in your own folder: it builds and runs the unit tests. A few
    minutes, no turn to wait for, and no branch joins a batch without it. Changed how one moves, or what is
-   solid? `scripts/mt quick walks` does the walks too. Neither waits for a turn: nothing is drawn. So a walk
+   solid? `scripts/mt quick walks` does the walks too; once the unit tests pass the branch may join a batch, and no longer if a walk then fails. Neither waits for a turn: nothing is drawn. So a walk
    does not see that something looks wrong or is not drawn at all; `scripts/mt turn scripts/mt walk --drawn <route>`
    takes pictures. Changed how the ship flies or looks? Do that with `tests/routes/cove_ship.json`, and show
    those pictures for the review. `quick` opens no browser and measures nothing.
+   Did zion build it? `scripts/mt quick walks --dist <folder>` takes the program and the unit tests from there, made by
+   `scripts/elsewhere.sh`, compiles nothing, and only walks. It refuses what was made from other sources than your last commit.
 3. **The full check, together with others:** is anybody else's branch ready, or soon? The board says.
    `scripts/mt batch work/one work/two work/three --as yourname > target/night/batch.log 2>&1 &`, two to five of them.
    They are put together when the turn comes, on what is live then, so somebody else going live
@@ -120,6 +125,8 @@ waiting for tests, most of them speed tests of the same slowdown. So:
    by halves, leaves it out, and checks the rest again. A part that passes when repeated is nobody's fault:
    the check goes on from there, and says so at the end. At most one branch in a batch may change a
    Blender scene. `TOO SLOW` is for the lot: `scripts/mt speed` in each folder says which.
+   Read its NOTE lines as well, they fail nothing: pictures that came later than 33 ms (`late.txt`, live beside new), and how
+   long after the start the desktop's tower, house and rock are there. The eye stands still: a hitch in walking is not in them.
    Nobody else ready? One branch alone may go as a batch too, and need not mind who goes live before its turn. Or
    `check`, in the background, about twenty minutes, or about three if
    only `web/` has changed (it sees that for itself):
@@ -146,6 +153,7 @@ waiting for tests, most of them speed tests of the same slowdown. So:
    such as `claude-eyes`. Review what waits before you start something new.
 5. A batch: `scripts/mt deploy <commit> --owner-ok work/one,work/two --as yourname`. It names every branch
    the owner said yes to; one that is missing stops the lot, for nothing rides along. Then batch again without it.
+   Add `--news "The ship has lamps"`: up to 120 letters in the owner's words, no full stop. Whoever plays on the desktop reads it when the new version is offered.
    Who passed first goes live first: it stops when somebody else has passed within the hour and still waits. Ask them; then `--go-first`.
    One branch: `scripts/mt deploy --as yourname`, or `scripts/mt deploy <commit> --as yourname` if you have
    gone on since. If somebody went live first it tells you to
@@ -270,18 +278,20 @@ the world looks wrong: look at `target/shots/`.
 | `web/notes.js` | leaving a note (N), the notes and the board as pages of the menu |
 | `src/world/contact.rs` | shade where loose things touch the ground |
 | `src/world/stones.rs`, `footprints.rs` | things the player does to the place |
-| `src/world/hearing.rs` | what can be heard here; `web/sound.js` makes the sounds |
+| `src/world/hearing.rs` | what can be heard here; `web/sound.js` makes the sounds, and outside the browser `src/ui/synth.rs`, the same ones with the same numbers: change both. `src/ui/sound.rs` runs it on a thread of its own |
 | `src/world/people.rs`, `birds.rs` | people breathing, blinking, looking at you; gulls |
 | `src/world/airspace.rs` | how far every place in the air is from the nearest thing, from all that is drawn; the gulls steer by it |
 | `src/world/hanging.rs` | lanterns that swing in the wind |
-| `src/recipes.rs`, `assets/recipes/` | the numbers behind what grows, in files: change one, reload the page, nothing is compiled. Bracken so far |
+| `src/recipes.rs`, `assets/recipes/` | the numbers behind what grows, in files: change one, reload the page, nothing is compiled. Bracken, mullein, grass, herbs, hawthorn and heather so far |
 | `src/world/bracken.rs` | fern under the pines: its shape, and where the thickets are. `scripts/look/bracken.py` draws it without the game |
+| `src/world/hawthorn.rs` | thorn trees bent by the wind, where `places` in their recipe says; switch `hawthorn`. `scripts/look/hawthorn.py` draws them without the game: change both |
+| `src/world/heather.rs` | low cushions of heather in drifts, where `drifts` in their recipe says; switch `heather`. `scripts/look/heather.py` draws one without the game: change both |
 | `src/world/` | also scene, collision, lights, sky |
 | `src/player/input.rs` | keys and mouse into `PlayerIntent` |
 | `src/player/motion.rs` | how a body moves through solid things, with tests |
 | `src/player/swim.rs` | swimming, diving, climbing out with Space, with tests. Crouching is `low` in `motion.rs`; Ctrl is a tap, since Ctrl with W closes the page |
 | `src/player/camera.rs` | the view |
-| `src/ui/` | `web.rs` talks to `web/index.html`; `desktop.rs` is a plain stand-in |
+| `src/ui/` | `web.rs` talks to `web/index.html`; `desktop/` is the same interface inside the desktop game: `Panel` in `mod.rs` says what is open, `keep.rs` what is remembered in `~/.config/mindtide` |
 | `src/autotest.rs` | walks `tests/routes/*.json` (feature `autotest`) |
 
 ## Rules for the code
@@ -311,6 +321,7 @@ the world looks wrong: look at `target/shots/`.
 - When frames run late the page draws less sharply, or leaves out shadows (`Ease` in `src/state.rs`). `?sharp=0.6` and `?ease=2` set them by hand.
 - Export rounds the numbers in `scene.glb` (`blender/lib/slim.py`), and `scripts/mt` puts a `.gz` beside big files for the server to send.
 - The page asks again for files the server fails to send: `window.fetch` in `web/index.html`.
+- A sound changed in `web/sound.js` or `src/ui/synth.rs`? `scripts/look/sounds/` writes both to files, without a sound card, and lays them side by side: how loud, how high, left and right.
 - Sounds were shaped by comparing pictures of them with real recordings. Nobody has judged them by ear yet.
 - 24 lamps to an area: `MAX_LAMPS` in `air.rs`.
 - x runs north, z runs east, y is height: the sun comes up at +z and the sea is at -z. A view in `tests/views/` can say `"stand": [x, z]` to be put on the ground there.

@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """desktop_list.py <dist> <version> <what>: what the launcher (web/desktop/mindtide.py) fetches, with checksums.
-Run in the checkout: the world's files are those git knows under assets/, as the server hands them out."""
+Run in the checkout: the world's files are those git knows under assets/ and those of assets/made.txt, as the server hands them out."""
 import hashlib, json, os, subprocess, sys
 
 dist, version, what = sys.argv[1:4]
 names = subprocess.run(["git", "ls-files", "-z", "assets"], capture_output=True, text=True, check=True).stdout.split("\0")
+# And what is too big for git and came by its number: assets/made.txt.
+names += subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "made.py"), "list", "."], stdout=subprocess.PIPE, text=True, check=True).stdout.splitlines()
 files = []
 for path, real, url in [("mindtide", f"{dist}/desktop/mindtide", "/desktop/mindtide")] + [(n, n, "/" + n) for n in names if n]:
     data = open(real, "rb").read()

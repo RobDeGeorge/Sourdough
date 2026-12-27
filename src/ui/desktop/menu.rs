@@ -1,0 +1,740 @@
+//! The menu (Esc): lines and letters only. Number keys turn the page, arrows go from
+//! line to line and move what can be moved, Enter does it; the mouse can do all of that too.
+
+use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
+use bevy::prelude::*;
+use bevy::ui::{UiGlobalTransform, UiSystems};
+use bevy::window::PrimaryWindow;
+use std::collections::BTreeMap;
+
+use super::keep::{Heading, Kept};
+use super::look::{Act, BORDER, GOLD, MUTED, PANEL, PEARL, bold, font, words};
+use super::place::{compass, whereabouts};
+use super::{Panel, sky};
+use crate::messages::{ToGame, ToUi};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Main,
+    Settings,
+    Keys,
+    Board,
+    Notes,
+}
+
+const PAGES: [(Page, &str); 5] = [(Page::Main, "menu"), (Page::Settings, "settings"), (Page::Keys, "keys"), (Page::Board, "board"), (Page::Notes, "notes")];
+
+const KEYS: [(&str, &str); 25] = [
+    ("W A S D", "Move"),
+    ("Space", "Jump (up, when flying)"),
+    ("F", "Throw a stone (flat and fast skips it), or what you carry"),
+    ("G", "Pick up / put down"),
+    ("[ ]", "An hour back, an hour on"),
+    ("Shift", "Run"),
+    ("Ctrl", "Crouch, and up again"),
+    ("Mouse", "Look around; the arrow keys do too"),
+    ("E", "Talk / use"),
+    ("Tab", "Walk, or fly about"),
+    ("P", "Show or hide the compass and coordinates"),
+    ("Enter", "Talk to Claude, and see what it is doing"),
+    ("T", "Console: type help for the commands"),
+    ("N", "Leave a note here for whoever is building the world"),
+    ("B", "The board: what is being worked on"),
+    ("Backspace", "Back to where you arrived"),
+    ("E, then Space", "At the ship's ladder: climb aboard and take off"),
+    ("W A S D", "Aboard: ahead, back, and steer. The mouse steers too"),
+    ("Space, Q", "Aboard: up and down. Low over flat ground Q lands her"),
+    ("V", "Aboard: see her from outside, or from the seat"),
+    ("C", "Bookmark this view"),
+    ("Esc", "This menu"),
+    ("1 to 5", "In the menu: its pages"),
+    ("F11", "Full screen, or a window"),
+    ("F10", "Leave the game, whatever is open"),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Knob {
+    Sensitivity,
+    Fov,
+    Volume,
+    Hour,
+}
+
+impl Knob {
+    /// Least, most, and one step.
+    fn range(self) -> (f32, f32, f32) {
+        match self {
+            Self::Sensitivity => (0.3, 2.5, 0.1),
+            Self::Fov => (48.0, 88.0, 2.0),
+            Self::Volume => (0.0, 100.0, 5.0),
+            Self::Hour => (0.0, 23.75, 0.25),
+        }
+    }
+
+    fn on_a_step(self, value: f32) -> f32 {
+        let (least, most, step) = self.range();
+        (least + ((value - least) / step).round() * step).clamp(least, most)
+    }
+
+    fn words(self, value: f32) -> String {
+        match self {
+            Self::Sensitivity => format!("{value:.1}x"),
+            Self::Fov => format!("{value:.0}°"),
+            Self::Volume => format!("{value:.0}%"),
+            Self::Hour => clock(value),
+        }
+    }
+}
+
+pub fn clock(hour: f32) -> String {
+    let quarters = (hour * 4.0).floor() as i32;
+    format!("{:02}:{:02}", quarters / 4, quarters % 4 * 15)
+}
+
+const DAYS: [(f32, &str); 5] = [(0.0, "Time stands still"), (12.0, "12 minutes"), (48.0, "48 minutes"), (180.0, "3 hours"), (1440.0, "A real day")];
+
+fn day_words(minutes: f32) -> String {
+    DAYS.iter().find(|(m, _)| *m == minutes).map_or_else(|| format!("{minutes} minutes"), |(_, words)| words.to_string())
+}
+
+/// The next length of a day in the list, whatever it was before.
+fn next_day(minutes: f32, on: bool) -> f32 {
+    let mut lengths = DAYS.iter().map(|(m, _)| *m);
+    if on { lengths.find(|m| *m > minutes).unwrap_or(DAYS[0].0) } else { lengths.rev().find(|m| *m < minutes).unwrap_or(DAYS[4].0) }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Item {
+    Do(Act, &'static str),
+    Travel { area: String, name: String },
+    Slide(Knob, &'static str),
+    Day,
+    Mode,
+    Dot,
+    Compass,
+    FullScreen,
+}
+
+/// The areas there are, and what they are called.
+pub fn areas() -> BTreeMap<String, String> {
+    serde_json::from_str(include_str!("../../../assets/areas/index.json")).unwrap_or_default()
+}
+
+/// What an area is called.
+pub fn title(area: &str) -> String {
+    areas().remove(area).unwrap_or_else(|| area.into())
+}
+
+fn items(page: Page) -> Vec<Item> {
+    match page {
+        Page::Main => {
+            let mut items = vec![
+                Item::Do(Act::Resume, "Resume"),
+                Item::Do(Act::Bookmark, "Bookmark Current View (C)"),
+                Item::Do(Act::BackToStart, "Return to Where You Arrived"),
+                Item::Do(Act::OpenClaude, "Talk to Claude (Enter)"),
+                Item::Do(Act::OpenConsole, "Game Console (T)"),
+                Item::Do(Act::OpenNote, "Leave a Note Here (N)"),
+            ];
+            items.extend(areas().into_iter().map(|(area, name)| Item::Travel { area, name }));
+            items.push(Item::Do(Act::Quit, "Leave the Game (F10)"));
+            items
+        }
+        Page::Settings => vec![
+            Item::Slide(Knob::Sensitivity, "Mouse Sensitivity"),
+            Item::Slide(Knob::Fov, "Field of View"),
+            Item::Slide(Knob::Volume, "Sound"),
+            Item::Slide(Knob::Hour, "Time of Day"),
+            Item::Day,
+            Item::Mode,
+            Item::Dot,
+            Item::Compass,
+            Item::FullScreen,
+        ],
+        Page::Keys | Page::Board | Page::Notes => vec![],
+    }
+}
+
+/// How many letters a bar is long, without its brackets.
+const BAR: usize = 36;
+
+fn bar(knob: Knob, value: f32) -> (String, String) {
+    let (least, most, _) = knob.range();
+    let full = (((value - least) / (most - least)).clamp(0.0, 1.0) * BAR as f32).round() as usize;
+    (format!("[{}", "#".repeat(full)), "-".repeat(BAR - full))
+}
+
+/// Where along the bar the mouse is, 0 to 1 of the whole with its brackets, as a value.
+fn at_bar(knob: Knob, along: f32) -> f32 {
+    let (least, most, _) = knob.range();
+    let part = ((along * (BAR + 2) as f32 - 1.0) / BAR as f32).clamp(0.0, 1.0);
+    knob.on_a_step(least + part * (most - least))
+}
+
+#[derive(Resource)]
+pub struct Menu {
+    pub page: Page,
+    row: usize,
+    items: Vec<Item>,
+    mode: &'static str,
+    here: String,
+    /// The bar the mouse holds.
+    held: Option<usize>,
+}
+
+impl Default for Menu {
+    fn default() -> Self {
+        Self { page: Page::Main, row: 0, items: items(Page::Main), mode: "Walk", here: String::new(), held: None }
+    }
+}
+
+impl Menu {
+    pub fn turn_to(&mut self, page: Page) {
+        (self.page, self.row, self.items, self.held) = (page, 0, items(page), None);
+    }
+}
+
+#[derive(Component)]
+struct Card;
+#[derive(Component)]
+struct Tab(Page);
+#[derive(Component)]
+pub struct Pane;
+#[derive(Component)]
+struct Row(usize);
+#[derive(Component)]
+struct Label(usize);
+#[derive(Component)]
+struct Bar(usize);
+#[derive(Component)]
+struct BarRest(usize);
+#[derive(Component)]
+struct Value(usize);
+#[derive(Component)]
+struct Here;
+
+/// Moves with the wheel when the mouse is over it.
+#[derive(Component)]
+pub struct Scrolls;
+
+/// The thin bar beside a page that is longer than its frame.
+#[derive(Component)]
+pub struct ScrollBar;
+
+/// To be put beside the `Scrolls`, in the same frame.
+pub fn scroll_bar() -> impl Bundle {
+    let node = Node { position_type: PositionType::Absolute, right: px(3), width: px(5), ..default() };
+    (ScrollBar, Visibility::Hidden, BackgroundColor(BORDER), node)
+}
+
+/// Where the bar begins and how long it is, in a frame so high; nothing if all can be seen.
+fn thumb(high: f32, all: f32, at: f32) -> Option<(f32, f32)> {
+    (all > high + 1.0 && high > 0.0).then(|| {
+        let long = (high * high / all).max(24.0).min(high);
+        ((high - long) * (at / (all - high)).clamp(0.0, 1.0), long)
+    })
+}
+
+fn show_bars(
+    panes: Query<(&ScrollPosition, &ComputedNode, &UiGlobalTransform, &ChildOf), With<Scrolls>>,
+    frames: Query<(&ComputedNode, &UiGlobalTransform, &Children)>,
+    mut bars: Query<(&mut Node, &mut Visibility), With<ScrollBar>>,
+) {
+    for (scroll, node, place, frame) in &panes {
+        let Ok((outer, outer_place, beside)) = frames.get(frame.parent()) else { continue };
+        let scale = node.inverse_scale_factor;
+        let top = (place.translation.y - node.size.y / 2.0 - outer_place.translation.y + outer.size.y / 2.0 - outer.border.min_inset.y) * scale;
+        let shown = thumb(node.size.y * scale, node.content_size.y * scale, scroll.0.y);
+        let mut beside = bars.iter_many_mut(beside);
+        while let Some(one) = beside.fetch_next() {
+            // Whatever else stands in the frame is no bar.
+            let Ok((mut bar, mut seen)) = one else { continue };
+            seen.set_if_neq(if shown.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+            if let Some((from, long)) = shown {
+                let (top, height) = (px((top + from).round()), px(long.round()));
+                if bar.top != top || bar.height != height {
+                    (bar.top, bar.height) = (top, height);
+                }
+            }
+        }
+    }
+}
+
+pub struct MenuPlugin;
+
+impl Plugin for MenuPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Menu>()
+            .add_systems(Startup, setup)
+            .add_systems(Update, (hear, sky::name, keys.before(super::press_keys), (fill, paint).chain().after(super::press_keys)))
+            .add_systems(PostUpdate, (mouse, wheel, show_bars).chain().after(UiSystems::PostLayout));
+    }
+}
+
+fn setup(mut commands: Commands, mut pictures: ResMut<Assets<Image>>) {
+    let veil = commands
+        .spawn((
+            Card,
+            Visibility::Hidden,
+            GlobalZIndex(42),
+            BackgroundColor(Color::srgba(0.024, 0.020, 0.027, 0.55)),
+            Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() },
+        ))
+        .id();
+    let card = commands
+        .spawn((
+            ChildOf(veil),
+            BackgroundColor(PANEL),
+            BorderColor::from(GOLD),
+            Node { width: px(sky::WIDE + 2.0), max_width: percent(96), height: px(680), max_height: percent(94), border: UiRect::all(px(1)), flex_direction: FlexDirection::Column, ..default() },
+        ))
+        .id();
+    let line = |edge: UiRect| Node { border: edge, flex_shrink: 0.0, ..default() };
+    let head = commands
+        .spawn((ChildOf(card), BorderColor::from(BORDER), Node { height: px(sky::HIGH), overflow: Overflow::clip(), ..line(UiRect::bottom(px(1))) }))
+        .id();
+    sky::spawn(&mut commands, head, &mut pictures);
+    let tabs = commands.spawn((ChildOf(card), BorderColor::from(BORDER), line(UiRect::bottom(px(1))))).id();
+    for (page, name) in PAGES {
+        commands.spawn((
+            ChildOf(tabs),
+            Tab(page),
+            BorderColor::from(BORDER),
+            BackgroundColor(Color::NONE),
+            Node { padding: UiRect::axes(px(16), px(9)), ..line(UiRect::right(px(1))) },
+            children![(Text::new(name), font(14.0), TextColor(MUTED))],
+        ));
+    }
+    commands.spawn((
+        ChildOf(card),
+        Pane,
+        Scrolls,
+        Node { flex_grow: 1.0, flex_basis: px(0), min_height: px(0), overflow: Overflow::scroll_y(), padding: UiRect::axes(px(20), px(16)), flex_direction: FlexDirection::Column, ..default() },
+    ));
+    commands.spawn((ChildOf(card), scroll_bar()));
+    commands.spawn((
+        ChildOf(card),
+        BorderColor::from(BORDER),
+        Node { justify_content: JustifyContent::SpaceBetween, padding: UiRect::axes(px(20), px(9)), ..line(UiRect::top(px(1))) },
+        children![(Here, words("", 12.0, MUTED)), words("1-5 pages · arrows move · Esc resumes", 12.0, MUTED)],
+    ));
+}
+
+fn hear(mut events: MessageReader<ToUi>, mut menu: ResMut<Menu>, mut turn: Local<f32>) {
+    for event in events.read() {
+        match event {
+            ToUi::Facing { turn: now } => *turn = *now,
+            ToUi::Hud { mode, pos, feet, .. } => {
+                let here = format!("{}  {}", compass(*turn), whereabouts(*pos, *feet));
+                if menu.mode != *mode || menu.here != here {
+                    (menu.mode, menu.here) = (mode, here);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Everything a line can do, for keys and mouse alike.
+fn use_item(item: &Item, step: f32, kept: &mut Kept, heading: &mut Heading, now: f32, acts: &mut MessageWriter<Act>, game: &mut MessageWriter<ToGame>) {
+    match item {
+        Item::Do(act, _) => {
+            acts.write(*act);
+        }
+        Item::Travel { area, .. } => {
+            game.write(ToGame::Travel { area: area.clone(), spawn: None });
+            acts.write(Act::Resume);
+        }
+        Item::Slide(knob, _) => {
+            let to = value(*knob, kept, heading, now) + step * knob.range().2;
+            slide(*knob, knob.on_a_step(to), kept, heading, now, game);
+        }
+        Item::Day => {
+            let minutes = next_day(kept.minutes, step >= 0.0);
+            kept.last(minutes);
+            game.write(ToGame::Clock { hour: None, minutes: Some(kept.minutes), day: None });
+        }
+        Item::Mode => {
+            game.write(ToGame::ToggleMode);
+        }
+        Item::Dot => kept.dot = !kept.dot,
+        Item::Compass => kept.compass = !kept.compass,
+        Item::FullScreen => kept.full_screen = !kept.full_screen,
+    }
+}
+
+fn value(knob: Knob, kept: &Kept, heading: &Heading, now: f32) -> f32 {
+    match knob {
+        Knob::Sensitivity => kept.sensitivity,
+        Knob::Fov => kept.fov,
+        Knob::Volume => kept.volume,
+        Knob::Hour => heading.or(kept.hour, now),
+    }
+}
+
+fn slide(knob: Knob, to: f32, kept: &mut Kept, heading: &mut Heading, now: f32, game: &mut MessageWriter<ToGame>) {
+    match knob {
+        Knob::Sensitivity => kept.sensitivity = to,
+        Knob::Fov => kept.fov = to,
+        Knob::Volume => kept.volume = to,
+        Knob::Hour => {
+            game.write(heading.go_to(to, now));
+            return;
+        }
+    }
+    game.write(kept.settings());
+}
+
+fn keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    panel: Res<Panel>,
+    time: Res<Time<Real>>,
+    mut menu: ResMut<Menu>,
+    mut kept: ResMut<Kept>,
+    mut heading: ResMut<Heading>,
+    mut acts: MessageWriter<Act>,
+    mut game: MessageWriter<ToGame>,
+    mut pane: Single<&mut ScrollPosition, With<Pane>>,
+    mut held_since: Local<f32>,
+) {
+    if !matches!(*panel, Panel::Paused) {
+        // It opens on its first page, unless another is asked for or a picture lies over it.
+        if matches!(*panel, Panel::None) && (menu.page != Page::Main || menu.row != 0) {
+            menu.turn_to(Page::Main);
+        }
+        return;
+    }
+    let numbers = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5];
+    if let Some(i) = numbers.iter().position(|k| keys.just_pressed(*k)) {
+        menu.turn_to(PAGES[i].0);
+    }
+    let down = keys.just_pressed(KeyCode::ArrowDown) as i32 - keys.just_pressed(KeyCode::ArrowUp) as i32;
+    if menu.items.is_empty() {
+        let hold = keys.pressed(KeyCode::ArrowDown) as i32 - keys.pressed(KeyCode::ArrowUp) as i32;
+        if hold != 0 {
+            pane.0.y += hold as f32 * 500.0 * time.delta_secs();
+        }
+        return;
+    }
+    if down != 0 {
+        menu.row = (menu.row as i32 + down).rem_euclid(menu.items.len() as i32) as usize;
+    }
+    let now = time.elapsed_secs();
+    let mut step = keys.just_pressed(KeyCode::ArrowRight) as i32 - keys.just_pressed(KeyCode::ArrowLeft) as i32;
+    if step != 0 {
+        *held_since = now;
+    } else if now - *held_since > 0.4 && matches!(menu.items[menu.row], Item::Slide(..)) {
+        // Held down: twenty steps a second.
+        step = keys.pressed(KeyCode::ArrowRight) as i32 - keys.pressed(KeyCode::ArrowLeft) as i32;
+        *held_since += if step != 0 { 0.05 } else { 0.0 };
+    }
+    let enter = keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]);
+    let item = menu.items[menu.row].clone();
+    // Left and right only move what can be moved: they never leave the menu.
+    let moves = !matches!(item, Item::Do(..) | Item::Travel { .. });
+    if (step != 0 && moves) || (enter && !matches!(item, Item::Slide(..))) {
+        use_item(&item, step as f32, &mut kept, &mut heading, now, &mut acts, &mut game);
+    }
+}
+
+fn mouse(
+    panel: Res<Panel>,
+    window: Option<Single<&Window, With<PrimaryWindow>>>,
+    button: Res<ButtonInput<MouseButton>>,
+    time: Res<Time<Real>>,
+    mut menu: ResMut<Menu>,
+    mut kept: ResMut<Kept>,
+    mut heading: ResMut<Heading>,
+    tabs: Query<(&Tab, &ComputedNode, &UiGlobalTransform)>,
+    rows: Query<(&Row, &ComputedNode, &UiGlobalTransform)>,
+    bars: Query<(&Bar, &ComputedNode, &UiGlobalTransform)>,
+    pane: Single<(&ComputedNode, &UiGlobalTransform), With<Pane>>,
+    mut acts: MessageWriter<Act>,
+    mut game: MessageWriter<ToGame>,
+    mut last: Local<Option<Vec2>>,
+) {
+    let at = window.and_then(|w| w.physical_cursor_position()).filter(|_| matches!(*panel, Panel::Paused));
+    if !button.pressed(MouseButton::Left) || at.is_none() {
+        menu.held = None;
+    }
+    let Some(at) = at else {
+        *last = None;
+        return;
+    };
+    // A mouse that lies still does not take the line from the arrow keys, nor from "Resume"
+    // when the menu opens: it lies in the middle of the screen then.
+    let moved = last.replace(at).is_some_and(|before| before != at);
+    let click = button.just_pressed(MouseButton::Left);
+    let now = time.elapsed_secs();
+    if click && let Some((tab, ..)) = tabs.iter().find(|(_, node, place)| node.contains_point(**place, at)) {
+        return menu.turn_to(tab.0);
+    }
+    if let Some(held) = menu.held {
+        if let Item::Slide(knob, _) = menu.items[held]
+            && let Some((_, node, place)) = bars.iter().find(|(bar, ..)| bar.0 == held)
+            && let Some(point) = node.normalize_point(*place, at)
+        {
+            let to = at_bar(knob, point.x + 0.5);
+            if to != value(knob, &kept, &heading, now) {
+                slide(knob, to, &mut kept, &mut heading, now, &mut game);
+            }
+        }
+        return;
+    }
+    if !(moved || click) || !pane.0.contains_point(*pane.1, at) {
+        return;
+    }
+    let Some(row) = rows.iter().find(|(_, node, place)| node.contains_point(**place, at)).map(|(row, ..)| row.0) else { return };
+    // The rows of the last page, for the one picture until they are gone.
+    let Some(item) = menu.items.get(row).cloned() else { return };
+    if menu.row != row {
+        menu.row = row;
+    }
+    if click && matches!(item, Item::Slide(..)) {
+        let on_bar = bars.iter().any(|(bar, node, place)| bar.0 == row && node.contains_point(*place, at));
+        menu.held = on_bar.then_some(row);
+    } else if click {
+        use_item(&item, 1.0, &mut kept, &mut heading, now, &mut acts, &mut game);
+    }
+}
+
+pub fn wheel(
+    mut turns: MessageReader<MouseWheel>,
+    window: Option<Single<&Window, With<PrimaryWindow>>>,
+    mut panes: Query<(&mut ScrollPosition, &ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<Scrolls>>,
+) {
+    let by: f32 = turns.read().map(|t| if t.unit == MouseScrollUnit::Line { t.y * 48.0 } else { t.y }).sum();
+    let at = window.and_then(|w| w.physical_cursor_position());
+    for (mut scroll, node, place, seen) in &mut panes {
+        let most = ((node.content_size.y - node.size.y) * node.inverse_scale_factor).max(0.0);
+        let over = seen.get() && at.is_some_and(|at| node.contains_point(*place, at));
+        let to = (scroll.0.y - if over { by } else { 0.0 }).clamp(0.0, most);
+        if to != scroll.0.y {
+            scroll.0.y = to;
+        }
+    }
+}
+
+/// The lines of the page that is open.
+fn fill(mut commands: Commands, menu: Res<Menu>, mut pane: Single<(Entity, &mut ScrollPosition), With<Pane>>, mut shown: Local<Option<Page>>) {
+    if shown.replace(menu.page) == Some(menu.page) {
+        return;
+    }
+    let into = pane.0;
+    pane.1.0 = Vec2::ZERO;
+    commands.entity(into).despawn_children();
+    let wide = |width: f32| Node { width: px(width), flex_shrink: 0.0, ..default() };
+    for (i, item) in menu.items.iter().enumerate() {
+        let row = commands.spawn((ChildOf(into), Row(i), Node { padding: UiRect::vertical(px(5)), column_gap: px(12), flex_shrink: 0.0, ..default() })).id();
+        let setting = menu.page == Page::Settings;
+        commands.spawn((ChildOf(row), Label(i), words("", 14.0, PEARL), wide(if setting { 215.0 } else { 600.0 })));
+        if matches!(item, Item::Slide(..)) {
+            commands.spawn((
+                ChildOf(row),
+                Bar(i),
+                words("", 14.0, GOLD),
+                children![(BarRest(i), TextSpan::new(""), font(14.0), TextColor(GOLD.with_alpha(0.35))), (TextSpan::new("]"), font(14.0), TextColor(GOLD))],
+            ));
+            commands.spawn((ChildOf(row), Node { flex_grow: 1.0, ..default() }));
+        }
+        if setting {
+            commands.spawn((ChildOf(row), Value(i), words("", 14.0, GOLD)));
+        }
+    }
+    if matches!(menu.page, Page::Board | Page::Notes) {
+        commands.spawn((ChildOf(into), words("Reading…", 13.0, MUTED)));
+    }
+    if menu.page == Page::Keys {
+        for (key, does) in KEYS {
+            let row = commands.spawn((ChildOf(into), Node { column_gap: px(14), margin: UiRect::bottom(px(5)), flex_shrink: 0.0, ..default() })).id();
+            commands.spawn((ChildOf(row), Text::new(key), bold(14.0), TextColor(GOLD), wide(125.0)));
+            commands.spawn((ChildOf(row), words(does, 14.0, PEARL), Node { flex_shrink: 1.0, ..default() }));
+        }
+    }
+}
+
+fn paint(
+    panel: Res<Panel>,
+    menu: Res<Menu>,
+    kept: Res<Kept>,
+    heading: Res<Heading>,
+    time: Res<Time<Real>>,
+    mut card: Single<&mut Visibility, (With<Card>, Without<sky::Light>, Without<sky::Beam>)>,
+    mut tabs: Query<(&Tab, &mut BackgroundColor, &Children)>,
+    mut faces: Query<&mut TextFont>,
+    mut texts: ParamSet<(
+        Query<(&Label, &mut Text, &mut TextColor)>,
+        Query<(&Bar, &mut Text)>,
+        Query<(&BarRest, &mut TextSpan)>,
+        Query<(&Value, &mut Text)>,
+        Query<&mut TextColor>,
+        Single<&mut Text, With<Here>>,
+    )>,
+    mut lights: Query<(&sky::Light, &mut Node, &mut Visibility), Without<sky::Beam>>,
+    mut beam: Single<&mut Visibility, With<sky::Beam>>,
+    mut drawn: Local<Option<f32>>,
+) {
+    let open = matches!(*panel, Panel::Paused);
+    card.set_if_neq(if open { Visibility::Inherited } else { Visibility::Hidden });
+    if !open {
+        return;
+    }
+    let now = time.elapsed_secs();
+    let hour = (value(Knob::Hour, &kept, &heading, now) * 4.0).floor() / 4.0;
+    if drawn.replace(hour) != Some(hour) {
+        sky::turn(hour, &mut lights, &mut beam);
+    }
+    for (tab, mut ground, below) in &mut tabs {
+        let on = tab.0 == menu.page;
+        ground.set_if_neq(BackgroundColor(if on { GOLD } else { Color::NONE }));
+        for &letters in below {
+            if let Ok(mut face) = faces.get_mut(letters) {
+                let weight = if on { bold(14.0) } else { font(14.0) }.weight;
+                if face.weight != weight {
+                    face.weight = weight;
+                }
+            }
+            if let Ok(mut color) = texts.p4().get_mut(letters) {
+                color.set_if_neq(TextColor(if on { Color::srgb(0.043, 0.039, 0.047) } else { MUTED }));
+            }
+        }
+    }
+    texts.p5().set_if_neq(Text(menu.here.clone()));
+    let on = |yes: bool| if yes { "[x] on" } else { "[ ] off" }.to_string();
+    for (label, mut text, mut color) in &mut texts.p0() {
+        let Some(item) = menu.items.get(label.0) else { continue };
+        let here = menu.row == label.0;
+        let name = match item {
+            Item::Do(_, name) => format!("{}{name}", if here { "> " } else { "  " }),
+            Item::Travel { name, .. } => format!("{}Travel to {name}", if here { "> " } else { "  " }),
+            Item::Slide(_, name) => name.to_string(),
+            Item::Day => "A Day Lasts".into(),
+            Item::Mode => "Camera Mode".into(),
+            Item::Dot => "Center Dot".into(),
+            Item::Compass => "Compass and Place".into(),
+            Item::FullScreen => "Full Screen (F11)".into(),
+        };
+        text.set_if_neq(Text(name));
+        color.set_if_neq(TextColor(if here { GOLD } else { PEARL }));
+    }
+    for (value_of, mut text) in &mut texts.p3() {
+        let words = match menu.items.get(value_of.0) {
+            Some(Item::Slide(knob, _)) => knob.words(value(*knob, &kept, &heading, now)),
+            Some(Item::Day) => day_words(kept.minutes),
+            Some(Item::Mode) => menu.mode.to_string(),
+            Some(Item::Dot) => on(kept.dot),
+            Some(Item::Compass) => on(kept.compass),
+            Some(Item::FullScreen) => on(kept.full_screen),
+            _ => continue,
+        };
+        text.set_if_neq(Text(words));
+    }
+    let bar_of = |i: usize| match menu.items.get(i) {
+        Some(Item::Slide(knob, _)) => Some(bar(*knob, value(*knob, &kept, &heading, now))),
+        _ => None,
+    };
+    for (at, mut text) in &mut texts.p1() {
+        if let Some((full, _)) = bar_of(at.0) {
+            text.set_if_neq(Text(full));
+        }
+    }
+    for (at, mut text) in &mut texts.p2() {
+        if let Some((_, rest)) = bar_of(at.0) {
+            if text.0 != rest {
+                text.0 = rest;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bar_tells_how_far_one_is() {
+        assert_eq!(thumb(400.0, 400.0, 0.0), None);
+        assert_eq!(thumb(400.0, 800.0, 0.0), Some((0.0, 200.0)));
+        assert_eq!(thumb(400.0, 800.0, 400.0), Some((200.0, 200.0)));
+        assert_eq!(thumb(100.0, 100_000.0, 99_900.0), Some((76.0, 24.0)));
+    }
+
+    #[test]
+    fn a_bar_is_always_as_long() {
+        for knob in [Knob::Sensitivity, Knob::Fov, Knob::Volume, Knob::Hour] {
+            let (least, most, step) = knob.range();
+            for value in [least, least + step, most, most + 9.0] {
+                let (full, rest) = bar(knob, value);
+                assert_eq!(full.len() + rest.len(), BAR + 1);
+            }
+            assert_eq!((at_bar(knob, 0.0), at_bar(knob, 1.0)), (least, most));
+            // Where the mouse takes hold of the end of the bar, the value stays.
+            let middle = knob.on_a_step((least + most) / 2.0);
+            let end = (1.0 + (middle - least) / (most - least) * BAR as f32) / (BAR + 2) as f32;
+            assert!((at_bar(knob, end) - middle).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn hours_and_days_read_as_on_the_page() {
+        assert_eq!((clock(19.0), clock(5.8), clock(23.99)), ("19:00".into(), "05:45".into(), "23:45".into()));
+        assert_eq!((day_words(0.0), day_words(180.0), day_words(5.0)), ("Time stands still".into(), "3 hours".into(), "5 minutes".into()));
+        assert_eq!((next_day(48.0, true), next_day(1440.0, true), next_day(5.0, false), next_day(0.0, false)), (180.0, 0.0, 0.0, 1440.0));
+    }
+
+    #[test]
+    fn there_is_always_a_way_out_on_the_first_page() {
+        let items = items(Page::Main);
+        assert_eq!(items.first(), Some(&Item::Do(Act::Resume, "Resume")));
+        assert_eq!(items.last(), Some(&Item::Do(Act::Quit, "Leave the Game (F10)")));
+        assert!(items.iter().any(|i| matches!(i, Item::Travel { area, .. } if area == "twinmoon_cove")));
+    }
+
+    /// The page of keys is longer than its frame, whatever the screen: it can be moved to its end,
+    /// and a bar says so.
+    #[test]
+    fn a_long_page_moves_to_its_end() {
+        use bevy::render::{RenderPlugin, settings::{RenderCreation, WgpuSettings}};
+        let mut app = App::new();
+        let nothing_drawn = WgpuSettings { backends: None, ..default() };
+        app.add_plugins(
+            DefaultPlugins
+                .build()
+                .disable::<bevy::winit::WinitPlugin>()
+                .disable::<bevy::log::LogPlugin>()
+                .set(RenderPlugin { render_creation: RenderCreation::Automatic(Box::new(nothing_drawn)), ..default() }),
+        )
+        .init_resource::<Menu>()
+        .init_resource::<Kept>()
+        .init_resource::<Heading>()
+        .insert_resource(Panel::Paused)
+        .add_message::<Act>()
+        .add_message::<ToGame>()
+        .add_systems(Startup, (setup, |mut commands: Commands| _ = commands.spawn(Camera2d)))
+        .add_systems(Update, (keys, fill).chain())
+        .add_systems(PostUpdate, (wheel, show_bars).chain().after(UiSystems::PostLayout));
+        app.finish();
+        app.cleanup();
+        app.world_mut().resource_mut::<Menu>().turn_to(Page::Keys);
+        for _ in 0..4 {
+            app.update();
+        }
+        let world = app.world_mut();
+        let mut panes = world.query_filtered::<(&mut ScrollPosition, &ComputedNode), With<Pane>>();
+        let (place, node) = panes.single_mut(world).unwrap();
+        println!("frame {:?}, content {:?}, scale {}", node.size, node.content_size, node.inverse_scale_factor);
+        assert!(node.content_size.y > node.size.y + 40.0);
+        assert_eq!((place.0.y, node.scroll_position.y), (0.0, 0.0));
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::ArrowDown);
+        for _ in 0..60 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            app.update();
+        }
+        let world = app.world_mut();
+        let (place, node) = panes.single(world).unwrap();
+        println!("asked {:?}, drawn at {:?}", place.0, node.scroll_position);
+        assert!(node.scroll_position.y > 40.0);
+        let seen = world.query_filtered::<&Visibility, With<ScrollBar>>().single(world).unwrap();
+        assert_eq!(*seen, Visibility::Inherited);
+    }
+}

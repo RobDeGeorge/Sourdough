@@ -1,0 +1,14 @@
+{
+  "_about": "Turf and marram. Change a number, reload the page. What each one does: GrassRecipe in src/world/grass.rs. Lengths in metres; colours linear, 0 to 1. The green of turf is the ground's own: grass and grass_dry in the area's look.",
+  "turf": 17.0,
+  "turf_tall": [0.09, 0.14, 0.24],
+  "tussocks": 13.0,
+  "tussock_tall": [0.46, 0.34, 0.26],
+  "strays": 0.40,
+  "wide": 1.0,
+  "dead": [0.12, 0.10, 0.45],
+  "sways": 1.0,
+  "marram": [0.165, 0.165, 0.075],
+  "dry": [0.300, 0.235, 0.125],
+  "tint": [1.0, 1.0, 1.0]
+}

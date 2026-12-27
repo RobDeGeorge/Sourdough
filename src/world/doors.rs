@@ -5,7 +5,8 @@
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
-use crate::interaction::{Claimed, Noticing};
+use crate::area::CurrentArea;
+use crate::interaction::{Claimed, Noticing, Somebody, faces_somebody};
 use crate::messages::ToUi;
 use crate::player::motion::{BODY_RADIUS, Motion};
 use crate::player::{MoveMode, PlayerCamera, PlayerIntent};
@@ -82,12 +83,15 @@ fn open(
     mut claimed: ResMut<Claimed>,
     mode: Single<&MoveMode>,
     eye: Single<&Transform, (With<PlayerCamera>, Without<Door>)>,
+    area: Res<CurrentArea>,
+    people: Query<&GlobalTransform, With<Somebody>>,
     mut doors: Query<(&mut Door, &Transform)>,
     mut ui: MessageWriter<ToUi>,
     mut told: Local<Option<&'static str>>,
 ) {
     let mut state = None;
-    if !claimed.0 && **mode == MoveMode::Walk {
+    // Mara stands beside the door: whoever looks at them wants to talk.
+    if !claimed.0 && **mode == MoveMode::Walk && !faces_somebody(&area, &eye, &people) {
         let near = doors
             .iter_mut()
             .filter_map(|(door, at)| {

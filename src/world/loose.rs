@@ -13,7 +13,7 @@ use crate::player::{PlayerCamera, PlayerIntent};
 use crate::state::AppState;
 
 /// How hard someone can shove, in newtons, and how far they can reach.
-const SHOVE: f32 = 420.0;
+pub const SHOVE: f32 = 420.0;
 const REACH: f32 = 2.6;
 /// The work one good throw puts into a thing, in joules.
 const THROW: f32 = 420.0;
