@@ -109,7 +109,8 @@ fn unsteady(i: i32) -> f32 {
 }
 
 // `TowerDef::holds` in src/world/indoors.rs.
-fn in_tower(p: vec3<f32>) -> bool {
+fn in_tower(drawn: vec3<f32>) -> bool {
+    let p = drawn + vec3<f32>(air.origin.x, 0.0, air.origin.z);
     let up = air.tower[1];
     if p.y < up.x || p.y > up.y { return false; }
     let off = vec2<f32>(p.x - air.tower[0].x, air.tower[0].y - p.z);
@@ -129,8 +130,9 @@ fn in_tower(p: vec3<f32>) -> bool {
 }
 
 // Which room a place is in, or -1 outdoors: `room_at` in src/world/indoors.rs.
-fn room_of(p: vec3<f32>) -> i32 {
-    if in_tower(p) { return 5; }
+fn room_of(drawn: vec3<f32>) -> i32 {
+    if in_tower(drawn) { return 5; }
+    let p = drawn + vec3<f32>(air.origin.x, 0.0, air.origin.z);
     if air.house_up.z == 0.0 || p.y < air.house_up.x || p.y > air.house_up.y { return -1; }
     let off = vec2<f32>(p.x - air.house.x, air.house.y - p.z);
     if dot(off, off) > 100.0 { return -1; }

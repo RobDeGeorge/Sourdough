@@ -196,7 +196,7 @@ def trunk(bark, top, brown, stout=1.0):
     return Shape(ring, np.tile(side, (4, 1)), np.tile(brown, (12, 1)), np.zeros((12, 2)), np.array(faces))
 
 
-def crown(leaves, bark, many, brown=BROWN):
+def crown(leaves, bark, many):
     """A crown from afar: ragged tufts turned every way, each a low tent of five
     faces. Balls were cheaper and looked it: a wood of balloons."""
     rng = np.random.default_rng(3)
@@ -231,8 +231,50 @@ def crown(leaves, bark, many, brown=BROWN):
         paint[:, 3] *= 0.6
         out.append(Shape(points, up, paint, np.zeros((6, 2)), np.array([[0, a + 1, (a + 1) % 5 + 1] for a in range(5)])))
     if bark is not None:
-        out.append(trunk(bark, middle, brown, 0.6 if brown is birch.FAR_BARK else 1.0))
+        out.append(trunk(bark, middle, BROWN))
     return Shape.join(out)
+
+
+def birch_leaves(s):
+    """Each leaf of a birch: its foot, its tip and one broad side to the other, its middle, its colour."""
+    six, color = s.at.reshape(-1, 6, 3), s.color.reshape(-1, 6, 4)
+    return six[:, 0], six[:, 5], six[:, 2] - six[:, 1], six.mean(1), color.mean(1)
+
+
+def slivers(s, many=2800, long=0.152):
+    """A birch from twenty metres: fewer leaves, one narrow face each. Fewer and larger ones of
+    the right shape looked like confetti; these read as twigs full of leaves."""
+    foot, tip, flat, _, _ = birch_leaves(s)
+    pick = np.sort(np.random.default_rng(7).permutation(len(foot))[:many])
+    foot, way, flat = foot[pick], (tip - foot)[pick], flat[pick]
+    was = np.linalg.norm(way, axis=1, keepdims=True)
+    k = long * was / 0.078
+    way, flat = way / was, flat / np.linalg.norm(flat, axis=1, keepdims=True)
+    three = np.stack([foot + flat * k * 0.30, foot - flat * k * 0.25 + way * k * 0.15, foot + way * k], 1)
+    of = (pick[:, None] * 6 + [1, 2, 5]).ravel()
+    return Shape(three.reshape(-1, 3), s.up[of], s.color[of], s.uv[of], np.arange(len(of)).reshape(-1, 3))
+
+
+def sprays(s, bark, many, long, wide):
+    """A birch from afar: hanging sprays, narrow and uneven, one face each."""
+    rng = np.random.default_rng(11)
+    _, _, _, middle, color = birch_leaves(s)
+    pick = rng.permutation(len(middle))[:many]
+    # As the leaves about it, and a little as the whole tree: far off the shades run together.
+    paint = np.array([color[((middle - middle[p]) ** 2).sum(1) < 0.16].mean(0) for p in pick]) * 0.65 + color.mean(0) * 0.35
+    hang = birch.unit(rng.normal(0, 0.55, (many, 3)) + [0, -0.8, 0])
+    side = birch.unit(np.cross(hang, rng.normal(size=(many, 3))))
+    long, wide = long * rng.uniform(0.6, 1.45, (many, 1)), wide * rng.uniform(0.6, 1.4, (many, 1))
+    top = middle[pick] - hang * long * 0.4
+    three = np.stack([top + side * wide * 0.5, top + hang * long * rng.uniform(0.1, 0.5, (many, 1)) - side * wide * 0.5, top + hang * long], 1)
+    # Lit as the round of the whole crown, or it would glitter as she turns.
+    heart = np.median(middle, axis=0)
+    up = birch.unit((three - heart) / np.percentile(abs(middle - heart), 95, axis=0) + [0, 0.35, 0])
+    paint = np.repeat(paint[:, None], 3, 1)
+    paint[..., :3] *= rng.uniform(0.85, 1.15, (many, 1, 1))
+    paint[..., 3] *= 0.6
+    crown = Shape(three.reshape(-1, 3), up.reshape(-1, 3), paint.reshape(-1, 4), np.zeros((many * 3, 2)), np.arange(many * 3).reshape(-1, 3))
+    return Shape.join([crown, trunk(bark, middle.mean(0) + [0, 1.5, 0], birch.FAR_BARK, 0.5)])
 
 
 def levels(parts):
@@ -246,8 +288,10 @@ def levels(parts):
         return {name: [s, coarser(s, size / 11), coarser(s, size / 5), last]}
     s, bark = parts[leaf], parts.get("Bark")
     tree = bark is not None
-    brown = birch.FAR_BARK if leaf == "Leaf_Birch" else BROWN
-    out = {leaf: [s, thin_leaves(s, 8 if tree else 5), crown(s, bark, 84 if tree else 14, brown), crown(s, bark, 12 if tree else 4, brown)]}
+    if leaf == "Leaf_Birch":
+        out = {leaf: [s, slivers(s), sprays(s, bark, 380, 0.66, 0.43), sprays(s, bark, 84, 1.35, 0.95)]}
+    else:
+        out = {leaf: [s, thin_leaves(s, 8 if tree else 5), crown(s, bark, 84 if tree else 14), crown(s, bark, 12 if tree else 4)]}
     if tree:
         out["Bark"] = [bark, coarser(bark, 0.16)]
     return out

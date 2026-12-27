@@ -6,7 +6,10 @@ The place keeps the ground it was made with, and all that stands on it. The
 land gives way: at the edge of the place it takes the place's own heights and
 ground, and what that changes fades out over FADE metres. The place's own far
 ground, sea and woods stay behind; the land is there now. No Blender needed.
-Only for the middle of a land so far."""
+Only for the middle of a land so far.
+
+Things from other places come along too: see BROUGHT. The land's open places
+(`places` in its recipe) get names one can go to."""
 
 import json
 import os
@@ -17,10 +20,19 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from bake_tiles import far, pack
+from bake_tiles import baked, far, pack
 
 AREAS = Path(__file__).resolve().parents[1] / "assets/areas"
 FADE = 52.0
+ROUND_IT = 14.0  # metres in which an open place runs out into the land about it
+# The loose things of the old workshop, a beach for trying things out, stand in its yard:
+# from which place, names that begin so, the open place they go to, what lay in their middle.
+BROUGHT = [("workshop", "Prop_", "workshop", (-0.1, 3.8))]  # beside the path, not on it
+# From the beach path to where the land's own path begins, between the trees; in Blender's
+# directions. Found by target/scratch/join.py: the most level way that misses every trunk.
+JOIN = [(1.2, -2.8), (-0.4, -6.0), (-2.0, -9.5), (-2.4, -12.5), (-1.7, -16.5), (-1.9, -19.5), (-1.5, -22.5), (-0.6, -25.5), (0.2, -28.5), (2.0, -32.5),
+        (3.3, -36.0), (3.6, -40.0), (3.3, -44.5), (2.5, -48.0), (2.4, -51.5), (1.2, -55.0), (-0.7, -57.8), (-2.0, -60.0)]
+JOIN_WIDE = 1.25
 LEFT_BEHIND = ("Ground_Far", "Sea_Far", "Woods_Far")
 
 
@@ -58,10 +70,60 @@ def ground(g, rest, step):
     return half, z, cover
 
 
+def join(g, rest, half, step, cover):
+    """Lay the path JOIN over the place's own ground: only its paint, for it runs level enough.
+    Changes `cover`, and gives back the numbers of the scene with the paint in them."""
+    line = np.array(JOIN)
+    for _ in range(3):  # corners cut off
+        a, b = line[:-1], line[1:]
+        line = np.concatenate([line[:1], np.stack([a * 0.75 + b * 0.25, a * 0.25 + b * 0.75], 1).reshape(-1, 2), line[-1:]])
+    at = np.arange(cover.shape[0]) * step - half
+    X, Y = np.meshgrid(at, at)
+    off = np.full(X.shape, 1e9)
+    for (ax, ay), (bx, by) in zip(line[:-1], line[1:]):
+        dx, dy = bx - ax, by - ay
+        t = np.clip(((X - ax) * dx + (Y - ay) * dy) / max(dx * dx + dy * dy, 1e-9), 0, 1)
+        off = np.minimum(off, np.hypot(X - ax - t * dx, Y - ay - t * dy))
+    k = np.clip((off - JOIN_WIDE * 0.35) / (JOIN_WIDE * 0.65), 0, 1)
+    cover[..., :3] *= (k * k * (3 - 2 * k))[..., None]
+    node = next(n for n in g["nodes"] if n.get("name") == "Ground")
+    a = g["accessors"][g["meshes"][node["mesh"]]["primitives"][0]["attributes"]["COLOR_0"]]
+    begin = 8 + g["bufferViews"][a["bufferView"]].get("byteOffset", 0) + a.get("byteOffset", 0)
+    raw = np.round(cover * 65535).astype("<u2").tobytes()
+    return rest[:begin] + raw + rest[begin + len(raw):]
+
+
 def place_of(tx, ty, points):
     """Where a tile's points lie among those of the four."""
     x, y = (tx + 1) * (points - 1), (ty + 1) * (points - 1)
     return np.s_[y:y + points, x:x + points]
+
+
+def bring(g, layout, places, ground):
+    """Things the place has a model of itself, by the model's name; so nothing is stored twice."""
+    models = {m["name"]: k for k, m in enumerate(g["meshes"])}
+    count = 0
+    for source, begin, to, (cx, cz) in BROUGHT:
+        spot = next((p for p in places if p["name"] == to), None)
+        if spot is None:
+            continue
+        other, _ = read(AREAS / source / "scene.glb")
+        solids = json.loads((AREAS / source / "layout.json").read_text())["solids"]
+        for n in other["nodes"]:
+            if not n.get("name", "").startswith(begin):
+                continue
+            x, high, z = n["translation"]
+            x, z = x - cx + spot["at"][0], z - cz + spot["at"][1]
+            # Those that lay on others stay on them; the lot is let down on the ground.
+            thing = {k: v for k, v in n.items() if k in ("rotation", "scale")}
+            name = f"{begin}{to}_{n['name'][len(begin):]}"
+            thing |= {"name": name, "mesh": models[other["meshes"][n["mesh"]]["name"]],
+                      "translation": [x, float(ground(x, -z)) + 0.32 + max(high, 0), z]}
+            g["scenes"][0]["nodes"].append(len(g["nodes"]))
+            g["nodes"].append(thing)
+            layout["solids"][name] = solids[n["name"]]
+            count += 1
+    return count
 
 
 def main():
@@ -71,6 +133,8 @@ def main():
     step = tile / (points - 1)
     g, rest = read(place / "scene.glb")
     half, own, own_cover = ground(g, rest, step)
+    grown_over = own_cover.copy()  # as it was, for what lies round about
+    rest = join(g, rest, half, step, own_cover)
     assert half + FADE + 2 < tile, "it would reach past the four tiles in the middle"
     (new / "tiles").mkdir(parents=True, exist_ok=True)
 
@@ -99,11 +163,26 @@ def main():
     edge[1:-1, 1:-1] &= ~(edge[:-2, 1:-1] & edge[2:, 1:-1] & edge[1:-1, :-2] & edge[1:-1, 2:])
     print(f"at the edge the land stood off by {np.abs(gap[edge]).mean():.2f} m on average, {np.abs(gap[edge]).max():.2f} at most")
     z = z + gap * t
+    changed = away < FADE + 1
+    # What was level is level again, at the height it has now.
+    for p in plan.get("places", []):
+        d = np.hypot(X - p["at"][0], Y + p["at"][1])
+        if d.min() > 1 or not (d[changed] < p["wide"] + ROUND_IT).any():
+            continue
+        flat = float(np.median(z[d < p["wide"]]))
+        k = np.clip((d - p["wide"]) / ROUND_IT, 0, 1)
+        k = np.where(away == 0, 1, k * k * (3 - 2 * k))
+        print(f"{p['name']}: level at {flat:.1f} m; it had come to lie {np.ptp(z[d < p['wide']]):.1f} m askew")
+        z = flat * (1 - k) + z * k
+        changed |= d < p["wide"] + ROUND_IT + 1
     t = np.clip(1 - away / 9.0, 0, 1)[..., None]
-    cover = cover * (1 - t) + own_cover[j, i] * t
+    path = np.clip(1 - cover[..., :3].sum(-1, keepdims=True), 0, 1)
+    round_about = cover[..., :3] / np.maximum(1 - path, 0.02) * (1 - t) + grown_over[j, i][..., :3] * t
+    # The land's own paths run on to the very edge, whatever else gives way.
+    outside = np.concatenate([round_about * (1 - path), cover[..., 3:] * (1 - t) + grown_over[j, i][..., 3:] * t], -1)
+    cover = np.where((away == 0)[..., None], own_cover[j, i], outside)
     gy, gx = np.gradient(z, step)
     slope = np.stack([-gx, -gy], -1) / np.sqrt(1 + gx * gx + gy * gy)[..., None]
-    changed = away < FADE + 1
     up[changed] = slope[changed]
 
     for f in (land / "tiles").glob("*_*.land"):
@@ -125,15 +204,25 @@ def main():
     drop = {k for k, n in enumerate(g["nodes"]) if n.get("name", "").startswith(LEFT_BEHIND)}
     for s in g["scenes"]:
         s["nodes"] = [k for k in s["nodes"] if k not in drop]
+    layout = json.loads((place / "layout.json").read_text())
+    layout["bounds"] = json.loads((land / "layout.json").read_text())["bounds"]
+    places, ground_at = plan.get("places", []), baked(new / "tiles", plan["size"], points)
+    print(f"{bring(g, layout, places, ground_at)} things brought from elsewhere")
     text = json.dumps(g, separators=(",", ":")).encode()
     text += b" " * (-len(text) % 4)
     (new / "scene.glb").write_bytes(b"glTF" + struct.pack("<IIII", 2, 20 + len(text) + len(rest), len(text), 0x4E4F534A) + text + rest)
-    layout = json.loads((place / "layout.json").read_text())
-    layout["bounds"] = json.loads((land / "layout.json").read_text())["bounds"]
     (new / "layout.json").write_text(json.dumps(layout) + "\n")
-    (new / "lore.json").write_bytes((place / "lore.json").read_bytes())
+    lore = json.loads((place / "lore.json").read_text())
+    for p in places:
+        x, z = p["at"]
+        # From its edge on the cove's side, looking over it.
+        away = np.array([x, z]) / max(np.hypot(x, z), 1) * (p["wide"] - 2)
+        fx, fz = x - away[0], z - away[1]
+        lore.setdefault("places", {})[p["name"]] = {"pos": [round(fx, 1), round(float(ground_at(fx, -fz)) + 1.75, 2), round(fz, 1)],
+                                                    "target": [x, round(float(ground_at(x, -z)) + 1.0, 2), z]}
+    (new / "lore.json").write_text(json.dumps(lore, indent=1) + "\n")
     about = json.loads((place / "area.json").read_text())
-    about |= {"name": name, "tiles": True, "own_ground": half, "strewn": json.loads((land / "area.json").read_text())["strewn"]}
+    about |= {"name": name, "tiles": True, "own_ground": half, "holds": place.name, "strewn": json.loads((land / "area.json").read_text())["strewn"]}
     (new / "area.json").write_text(json.dumps(about, indent=1) + "\n")
     print(f"{len(drop)} far parts left behind; {name} is in {new}")
 

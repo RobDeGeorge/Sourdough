@@ -170,7 +170,7 @@ impl Aabb3 {
 
 /// Things are built a little above the ground, and drop and roll until they lie
 /// still, or float on whatever tide there is. That is where they belong.
-fn settle(time: Res<Time>, mut things: Query<(&mut Loose, &Transform, Has<Sleeping>)>) {
+fn settle(time: Res<Time>, mut things: Query<(&mut Loose, &Transform, Has<Sleeping>), Without<RigidBodyDisabled>>) {
     for (mut thing, at, still) in &mut things {
         if thing.settled {
             continue;

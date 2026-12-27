@@ -384,6 +384,7 @@ pub struct Grown {
 }
 
 /// Grass, then the low plants.
+#[derive(Clone)]
 pub struct GrassPaint([Handle<Painted>; 2]);
 
 impl GrassPaint {

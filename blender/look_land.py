@@ -99,7 +99,7 @@ def main():
         fx, fy = x - i, y - j
         way = z[j, i] * (1 - fx) * (1 - fy) + z[j, i + 1] * fx * (1 - fy) + z[j + 1, i] * (1 - fx) * fy + z[j + 1, i + 1] * fx * fy
         # A pool is deeper than its way out; what counts there is the water.
-        for w in r.waters():
+        for w in r.waters(lambda x, y: np.zeros_like(x)):
             mx, high, mz = w["pool"]["middle"]
             in_it = np.hypot(x - half - mx, y - half + mz) < 8
             way = np.where(in_it, np.maximum(way, high - r.FULL), way)

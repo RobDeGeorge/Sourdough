@@ -11,7 +11,7 @@ import sys
 import numpy as np
 
 MANY = 5
-LEAVES = 6400  # to a tree, two triangles each
+LEAVES = 6400  # to a tree, four triangles each
 FAR_BARK = (0.42, 0.40, 0.37, 0.0)
 DARK, LIGHT, SUNNY = np.array([0.040, 0.066, 0.018]), np.array([0.128, 0.180, 0.046]), np.array([0.215, 0.250, 0.070])
 
@@ -122,7 +122,7 @@ def birch(seed):
         wood.add(np.vstack([w - side, w + side]), np.tile([0, 1.0, 0], (2 * n, 1)), np.hstack([np.tile([0.02, 0.0, 1.0], (2 * n, 1)), np.tile(sway(w), 2)[:, None] + 0.02]),
                  np.zeros((2 * n, 2)), [f for i in range(0, n - 1) for f in ((i, i + 1, i + n), (i + 1, i + n + 1, i + n))])
 
-    # Leaves, more towards the ends, small diamonds hanging from their stalks.
+    # Leaves, more towards the ends, broad below and drawn out to a tip, folded along the middle, hanging from their stalks.
     w = np.array(twigs)
     # Some twigs are bare and some are full, so the sky shows through in places.
     full = rng.gamma(4.0, 1.0, len(w))
@@ -132,12 +132,14 @@ def birch(seed):
     root = w[which, i] + (w[which, i + 1] - w[which, i]) * (v - i)[:, None]
     away = unit(np.stack([rng.normal(size=LEAVES), rng.normal(-0.55, 0.5, LEAVES), rng.normal(size=LEAVES)], 1))
     root = root + away * rng.uniform(0.01, 0.17, LEAVES)[:, None]
-    long = rng.uniform(0.070, 0.118, LEAVES)[:, None]
+    long = rng.uniform(0.058, 0.098, LEAVES)[:, None]
     tip = unit(away + [0, -0.45, 0])
     flat = unit(np.cross(tip, unit(rng.normal(size=(LEAVES, 3)))))
     face = np.cross(tip, flat)
-    middle = root + tip * long * 0.42 + face * long * 0.10
-    four = np.stack([root, middle - flat * long * 0.36, middle + flat * long * 0.36, root + tip * long], 1)
+    # Foot, the two broad sides, the two where it narrows, and the tip, bent back a little.
+    def side(up, out, fold):
+        return [root + tip * long * up + face * long * fold + flat * long * out * s for s in (-1, 1)]
+    six = np.stack([root, *side(0.30, 0.40, 0.13), *side(0.66, 0.21, 0.05), root + tip * long - face * long * 0.10], 1)
     heart = np.array([np.median(root[:, 0]), np.percentile(root[:, 1], 40), np.median(root[:, 2])])
     reach = np.percentile(np.abs(root - heart), 95, axis=0)
     off = (root - heart) / reach
@@ -150,10 +152,10 @@ def birch(seed):
     tone[yellow] = [0.33, 0.25, 0.045]
     # Lit as the crown is, with a little of the leaf's own way.
     up = unit(unit(off + [0, 0.35, 0]) * 1.0 + face * np.sign((face * off).sum(1))[:, None] * 0.55)
-    bright = np.array([0.80, 0.95, 0.95, 1.18])
-    color = np.concatenate([tone[:, None] * bright[None, :, None], (sway(root)[:, None] + np.array([0.05, 0.09, 0.09, 0.14]))[..., None]], 2)
-    first = np.arange(LEAVES)[:, None] * 4
-    leaf.add(four.reshape(-1, 3), np.repeat(up, 4, 0), color.reshape(-1, 4), np.zeros((LEAVES * 4, 2)), np.vstack([first + [0, 1, 2], first + [1, 3, 2]]))
+    bright = np.array([0.80, 0.90, 1.0, 1.0, 1.10, 1.22])
+    color = np.concatenate([tone[:, None] * bright[None, :, None], (sway(root)[:, None] + np.array([0.05, 0.08, 0.08, 0.11, 0.11, 0.14]))[..., None]], 2)
+    first = np.arange(LEAVES)[:, None] * 6
+    leaf.add(six.reshape(-1, 3), np.repeat(up, 6, 0), color.reshape(-1, 4), np.zeros((LEAVES * 6, 2)), np.vstack([first + f for f in ([0, 1, 2], [1, 3, 2], [2, 3, 4], [3, 5, 4])]))
     return {"Leaf_Birch": leaf.parts(), "Bark": wood.parts()}
 
 

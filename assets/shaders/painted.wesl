@@ -1063,7 +1063,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.material.base_color = vec4<f32>(0.70, 0.65, 0.54, 1.0);
             open = max(open, vec3<f32>(0.22));
         }
-        let wash = tower_wash(p, pbr.N, distance(p, view.world_position.xyz));
+        let wash = tower_wash(place, pbr.N, distance(p, view.world_position.xyz));
         pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * wash.rgb, 1.0);
         pbr.material.perceptual_roughness = 0.92;
         pbr.material.reflectance = vec3<f32>(0.25);
