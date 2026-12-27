@@ -79,3 +79,6 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `flying-boat/04.jpg` | [Grumman Goose Taxiing Past Longhouse at Klemtu, BC (29721726](https://commons.wikimedia.org/wiki/File:Grumman_Goose_Taxiing_Past_Longhouse_at_Klemtu,_BC_(2972172657).jpg) | A.Davey | CC BY 2.0 |
 | `flying-boat/05.jpg` | [Grumman Goose at the Dock (3682601565).jpg](https://commons.wikimedia.org/wiki/File:Grumman_Goose_at_the_Dock_(3682601565).jpg) | A.Davey | CC BY 2.0 |
 | `flying-boat/06.jpg` | [Ready to board the Grumman Goose (342813959).jpg](https://commons.wikimedia.org/wiki/File:Ready_to_board_the_Grumman_Goose_(342813959).jpg) | born1945 | CC BY 2.0 |
+| `cockpit/01.jpg` | [Grumman Albatross N44RD Cockpit.jpg](https://commons.wikimedia.org/wiki/File:Grumman_Albatross_N44RD_Cockpit.jpg) | Gotanero | CC BY-SA 4.0 |
+| `cockpit/02.jpg` | [Cockpit 9517.jpg](https://commons.wikimedia.org/wiki/File:Cockpit_9517.jpg) | Chris Light | CC BY-SA 4.0 |
+| `cockpit/03.jpg` | [Catalina pilot and cockpit. (41789343360).jpg](https://commons.wikimedia.org/wiki/File:Catalina_pilot_and_cockpit._(41789343360).jpg) | Phil Guest from Bournemouth, UK | CC BY-SA 2.0 |

@@ -7,11 +7,13 @@ use avian3d::prelude::*;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError};
 use bevy::shader::ShaderRef;
 
 use super::loose::{Aabb3, Hands, Loose};
+use super::painted::Painted;
 use super::water::Sea;
 use super::{Splash, Spray, Stir};
 use crate::area::CurrentArea;
@@ -154,7 +156,7 @@ impl Plugin for BoatPlugin {
         app.add_plugins(MaterialPlugin::<DryMaterial>::default())
             .init_resource::<Aboard>()
             .add_systems(OnEnter(AppState::Building), |mut aboard: ResMut<Aboard>| aboard.0 = None)
-            .add_systems(OnEnter(AppState::Playing), ship_oars)
+            .add_systems(OnEnter(AppState::Playing), (ship_oars, keep_dry).chain())
             .add_systems(Update, (climb, work_oars).run_if(in_state(AppState::Playing)))
             .add_systems(FixedUpdate, (row, ride, carry_cargo).chain().after(MoveSystems).run_if(in_state(AppState::Playing)));
     }
@@ -218,6 +220,27 @@ fn ship_oars(
             continue;
         }
         commands.entity(oar).insert((Oar { side, stowed }, stowed, ChildOf(boat)));
+    }
+}
+
+/// The floor of a boat lies lower than the sea round it, and is dry. The planks are
+/// painted with what the dock is painted with, so a boat gets paint of its own that says so.
+fn keep_dry(
+    mut commands: Commands,
+    boats: Query<Entity, With<Boat>>,
+    children: Query<&Children>,
+    parts: Query<&MeshMaterial3d<Painted>>,
+    mut painted: ResMut<Assets<Painted>>,
+) {
+    let mut done: HashMap<AssetId<Painted>, Handle<Painted>> = HashMap::default();
+    for part in boats.iter().flat_map(|boat| children.iter_descendants(boat)) {
+        let Ok(paint) = parts.get(part) else { continue };
+        if !done.contains_key(&paint.0.id()) {
+            let Some(mut own) = painted.get(&paint.0).cloned() else { continue };
+            own.extension.keep_dry();
+            done.insert(paint.0.id(), painted.add(own));
+        }
+        commands.entity(part).insert(MeshMaterial3d(done[&paint.0.id()].clone()));
     }
 }
 
