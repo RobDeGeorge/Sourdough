@@ -59,7 +59,9 @@ fi
 if [ "${1:-}" = size ]; then
   wide() { echo "$1: $(xdotool getwindowgeometry "$W" | tail -1)"; }
   wide "started ${GAME_ARGS:-as a window}"; key Escape; shot 50-menu; key 3; shot 51-keys; xdotool keydown Down; sleep 1; xdotool keyup Down; shot 52-keys-below; key Escape
-  key t; say "help"; key Return; shot 53-console; key Escape n; shot 54-note; key Escape
+  # The first console of a start, thirty pictures a second: none of them may be black.
+  [ -z "${FILM:-}" ] || { ffmpeg -loglevel error -f x11grab -framerate 30 -video_size "${SCREEN:-1280x720}" -i "$DISPLAY" -t 3 -vf scale=320:-1 "$OUT/first-%03d.png" >/dev/null 2>&1 & sleep 1; }
+  key t; sleep 2.5; say "help"; key Return; shot 53-console; key Escape n; shot 54-note; key Escape
   key F11; sleep 1.5; wide "F11"; shot 55-window; key F11; sleep 1.5; wide "F11 again"; shot 56-full; key F10; wait $GAME_IS; echo "F10: $?"
   GAME_ARGS=; play; window; world; wide "next start, without --full"; shot 57-next-start; key F10; wait $GAME_IS; cat "$OUT/wm.log"; exit
 fi
