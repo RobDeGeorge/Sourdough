@@ -62,6 +62,28 @@ impl Kept {
     }
 }
 
+/// The hour that was asked for, while the sky is still on its way there: several taps add up.
+#[derive(Resource, Default)]
+pub struct Heading(Option<(f32, f32)>);
+
+impl Heading {
+    pub fn or(&self, hour: f32, now: f32) -> f32 {
+        self.0.filter(|(_, since)| now - since < 3.0).map_or(hour, |(to, _)| to)
+    }
+
+    pub fn go_to(&mut self, hour: f32, now: f32) -> ToGame {
+        let hour = hour.rem_euclid(24.0);
+        self.0 = Some((hour, now));
+        ToGame::Clock { hour: Some(hour), minutes: None, day: None }
+    }
+
+    fn there(&mut self, hour: f32) {
+        if self.0.is_some_and(|(to, _)| ((hour - to + 36.0) % 24.0 - 12.0).abs() < 0.05) {
+            self.0 = None;
+        }
+    }
+}
+
 /// The player's own folder, whatever this computer calls it.
 pub fn folder() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
@@ -82,6 +104,7 @@ pub struct KeepPlugin;
 
 impl Plugin for KeepPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<Heading>();
         // Tests and photos neither see the player's settings nor change them.
         if unattended() {
             app.insert_resource(Kept { dot: false, compass: false, ..default() });
@@ -97,9 +120,10 @@ fn tell(kept: Res<Kept>, mut game: MessageWriter<ToGame>) {
     game.write(ToGame::Clock { hour: Some(kept.hour), minutes: Some(kept.minutes), day: Some(kept.day) });
 }
 
-fn hear_clock(mut events: MessageReader<ToUi>, mut kept: ResMut<Kept>) {
+fn hear_clock(mut events: MessageReader<ToUi>, mut kept: ResMut<Kept>, mut heading: ResMut<Heading>) {
     for event in events.read() {
         if let ToUi::Clock { hour, day } = event {
+            heading.there(*hour);
             kept.bypass_change_detection().hour = *hour;
             kept.bypass_change_detection().day = *day;
         }

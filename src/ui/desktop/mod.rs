@@ -1,13 +1,15 @@
 //! The desktop end: what `web/index.html` is in the browser, inside the game itself.
 //!
 //! `Panel` says which panel is open; only this file changes it. While one is, the mouse
-//! is free and the player stands still. The menu, notes, console and the talk
-//! with Claude are still to come: board, #121.
+//! is free and the player stands still. Notes, the console and the talk with Claude are
+//! still to come: board, #121.
 
 mod hud;
 mod keep;
 mod look;
+mod menu;
 mod place;
+mod sky;
 
 use bevy::input::ButtonState;
 use bevy::input::InputSystems;
@@ -19,8 +21,8 @@ use crate::area::{AreaHandles, Lore, LoreEntry};
 use crate::messages::{ToGame, ToUi};
 use crate::state::PanelOpen;
 use hud::Tell;
-use keep::Kept;
-use look::{Act, GOLD, MUTED, PANEL, PEARL, bold, button, low_row, words};
+use keep::{Heading, Kept};
+use look::{Act, GOLD, MUTED, PANEL, bold, button, low_row, words};
 
 /// A test walks or a photograph is taken: nobody is there to click, and nothing may lie over the picture.
 pub fn unattended() -> bool {
@@ -40,8 +42,6 @@ pub enum Panel {
 }
 
 #[derive(Component)]
-struct Menu;
-#[derive(Component)]
 struct Dialogue;
 #[derive(Component)]
 struct Speaker;
@@ -55,7 +55,7 @@ pub struct DesktopUiPlugin;
 impl Plugin for DesktopUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Panel>()
-            .add_plugins((look::LookPlugin, keep::KeepPlugin, hud::HudPlugin, place::PlacePlugin))
+            .add_plugins((look::LookPlugin, keep::KeepPlugin, hud::HudPlugin, place::PlacePlugin, menu::MenuPlugin))
             .add_systems(Startup, setup)
             // By itself and first of all, so that no panel can stand in the way of leaving.
             .add_systems(PreUpdate, way_out.after(InputSystems))
@@ -93,7 +93,7 @@ fn setup(mut commands: Commands) {
         GlobalZIndex(40),
         low_row(48.0),
         children![(
-            framed.clone(),
+            framed,
             Node { width: percent(92), max_width: px(640), padding: UiRect::axes(px(24), px(20)), border: UiRect::all(px(1)), flex_direction: FlexDirection::Column, ..default() },
             children![
                 (Speaker, Text::new(""), bold(13.0), TextColor(GOLD), Node { margin: UiRect::bottom(px(8)), ..default() }),
@@ -105,24 +105,6 @@ fn setup(mut commands: Commands) {
                         (Node { column_gap: px(8), ..default() }, children![button(Act::CloseDialogue, "Close (Esc)", false), button(Act::Next, "Next (E)", true)]),
                     ],
                 ),
-            ],
-        )],
-    ));
-    commands.spawn((
-        Menu,
-        Visibility::Hidden,
-        GlobalZIndex(42),
-        BackgroundColor(Color::srgba(0.024, 0.020, 0.027, 0.55)),
-        Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() },
-        children![(
-            framed,
-            Node { width: px(460), padding: UiRect::all(px(20)), border: UiRect::all(px(1)), flex_direction: FlexDirection::Column, row_gap: px(8), ..default() },
-            children![
-                button(Act::Resume, "Resume (Esc)", true),
-                button(Act::BackToStart, "Return to where you arrived", false),
-                button(Act::FullScreen, "Full screen, or a window (F11)", false),
-                button(Act::Quit, "Leave the game (F10)", false),
-                words("W A S D move, Shift run, Space jump, Ctrl crouch\nE talk or use, G pick up, F throw, Tab walk or fly\nP compass, [ ] an hour back or on", 13.0, PEARL),
             ],
         )],
     ));
@@ -166,7 +148,7 @@ fn press_keys(
     mut panel: ResMut<Panel>,
     mut kept: ResMut<Kept>,
     mut was_talking: Local<bool>,
-    mut heading: Local<Option<(f32, f32)>>,
+    mut heading: ResMut<Heading>,
     time: Res<Time<Real>>,
     mut game: MessageWriter<ToGame>,
     mut exit: MessageWriter<AppExit>,
@@ -185,12 +167,9 @@ fn press_keys(
             } else {
                 let step = keys.just_pressed(KeyCode::BracketRight) as i8 - keys.just_pressed(KeyCode::BracketLeft) as i8;
                 if step != 0 {
-                    // Several taps add up, though the sky is still on its way to the first.
                     let now = time.elapsed_secs();
-                    let from = heading.filter(|(_, when)| now - when < 3.0).map_or(kept.hour, |(hour, _)| hour);
-                    let hour = (from + step as f32).rem_euclid(24.0);
-                    *heading = Some((hour, now));
-                    game.write(ToGame::Clock { hour: Some(hour), minutes: None, day: None });
+                    let from = heading.or(kept.hour, now);
+                    game.write(heading.go_to(from + step as f32, now));
                 }
             }
         }
@@ -214,7 +193,10 @@ fn press_keys(
                     *panel = Panel::None;
                 }
             }
-            (Act::FullScreen, _) => kept.full_screen = !kept.full_screen,
+            (Act::Bookmark, Panel::Paused) => {
+                game.write(ToGame::Bookmark);
+                *panel = Panel::None;
+            }
             (Act::Quit, _) => {
                 exit.write(AppExit::Success);
             }
@@ -227,7 +209,6 @@ fn press_keys(
 fn show(
     panel: Res<Panel>,
     mut open: ResMut<PanelOpen>,
-    mut menu: Single<&mut Visibility, (With<Menu>, Without<Dialogue>)>,
     mut dialogue: Single<&mut Visibility, With<Dialogue>>,
     mut texts: ParamSet<(Single<&mut Text, With<Speaker>>, Single<&mut Text, With<Line>>, Single<&mut Text, With<Progress>>)>,
 ) {
@@ -236,7 +217,6 @@ fn show(
         open.0 = is_open;
     }
     let seen = |yes: bool| if yes { Visibility::Inherited } else { Visibility::Hidden };
-    menu.set_if_neq(seen(matches!(*panel, Panel::Paused)));
     dialogue.set_if_neq(seen(matches!(*panel, Panel::Talking { .. })));
     if let Panel::Talking { entry, line } = &*panel
         && panel.is_changed()
@@ -273,6 +253,7 @@ mod tests {
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<Time<Real>>()
             .insert_resource(Kept::default())
+            .init_resource::<Heading>()
             .insert_resource(Panel::None)
             .add_systems(Update, (way_out, press_keys).chain());
         app

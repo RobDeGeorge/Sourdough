@@ -59,7 +59,7 @@ pub enum Act {
     Next,
     CloseDialogue,
     BackToStart,
-    FullScreen,
+    Bookmark,
     Quit,
 }
 
