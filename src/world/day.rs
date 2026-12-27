@@ -13,6 +13,7 @@ use super::moons::{self, Moon};
 use super::origin::Origin;
 use super::painted::Painted;
 use super::sky::SkyMaterial;
+use super::brook::BrookMaterial;
 use super::water::OceanMaterial;
 use crate::area::{CurrentArea, Look};
 use crate::messages::{ToGame, ToUi};
@@ -442,6 +443,7 @@ fn paint_the_air(
     origin: Res<Origin>,
     mut painted: ResMut<Assets<Painted>>,
     mut seas: ResMut<Assets<OceanMaterial>>,
+    mut brooks: ResMut<Assets<BrookMaterial>>,
     mut skies: ResMut<Assets<SkyMaterial>>,
     mut waiting: Local<Vec<AssetId<Painted>>>,
     mut owed: Local<f32>,
@@ -457,6 +459,9 @@ fn paint_the_air(
         for (_, sea) in seas.iter_mut() {
             sea.air.turn_to(&fresh);
             sea.set_other(now.other);
+        }
+        for (_, brook) in brooks.iter_mut() {
+            brook.air.turn_to(&fresh);
         }
         for (_, sky) in skies.iter_mut() {
             sky.air.turn_to(&fresh);

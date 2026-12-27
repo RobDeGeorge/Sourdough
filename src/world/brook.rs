@@ -1,0 +1,294 @@
+//! Fresh water on land in tiles: a stream, its falls and the pool under them.
+//! Where it runs is written in the land's `tiles.json`, by the recipe that also
+//! dug its bed: `waters` in blender/land/island.py.
+
+use bevy::asset::RenderAssetUsages;
+use bevy::light::NotShadowCaster;
+use bevy::mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology};
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
+use bevy::prelude::*;
+use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError};
+use bevy::shader::ShaderRef;
+use serde::Deserialize;
+
+use super::Spray;
+use super::air::Air;
+use super::origin::Origin;
+use super::tiles::{Land, Plan};
+use crate::area::{CurrentArea, InArea};
+use crate::player::motion::Motion;
+
+/// The water's surface, from the spring on, and the pool it falls into.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Stream {
+    line: Vec<Vec3>,
+    pool: Still,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct Still {
+    middle: Vec3,
+    edge: Vec<Vec2>,
+}
+
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+pub struct BrookMaterial {
+    #[uniform(100)]
+    pub air: Air,
+}
+
+impl Material for BrookMaterial {
+    fn fragment_shader() -> ShaderRef {
+        "shaders/brook.wesl".into()
+    }
+
+    fn alpha_mode(&self) -> AlphaMode {
+        AlphaMode::Blend
+    }
+
+    /// After the sea, before flames and glass.
+    fn depth_bias(&self) -> f32 {
+        -9_000.0
+    }
+
+    /// One can stand behind a fall.
+    fn specialize(_: &MaterialPipeline, descriptor: &mut RenderPipelineDescriptor, _: &MeshVertexBufferLayoutRef, _: MaterialPipelineKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
+        descriptor.primitive.cull_mode = None;
+        Ok(())
+    }
+}
+
+/// Where a fall comes down, in the axes of its parent.
+#[derive(Component)]
+struct Foot {
+    at: Vec3,
+    due: f32,
+}
+
+#[derive(Component)]
+struct Brook;
+
+pub struct BrookPlugin;
+
+impl Plugin for BrookPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(MaterialPlugin::<BrookMaterial>::default())
+            .add_systems(Update, (flow, splash).run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
+    }
+}
+
+fn flow(
+    mut commands: Commands,
+    land: Res<Land>,
+    plans: Res<Assets<Plan>>,
+    area: Res<CurrentArea>,
+    origin: Res<Origin>,
+    there: Query<(), With<Brook>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut paints: ResMut<Assets<BrookMaterial>>,
+) {
+    if !there.is_empty() {
+        return;
+    }
+    let Some(plan) = plans.get(&land.plan) else { return };
+    let middle = origin.here(IVec2::ZERO);
+    for s in &plan.streams {
+        let paint = paints.add(BrookMaterial { air: Air::of(&area) });
+        let mut brook = commands.spawn((InArea, Brook, Name::new("Brook"), Transform::from_xyz(middle.x, 0.0, middle.y), Visibility::default()));
+        for mesh in [running(s), standing(s)] {
+            brook.with_child((Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint.clone()), NotShadowCaster));
+        }
+        if let Some(at) = foot(s) {
+            brook.insert(Foot { at, due: 0.0 });
+        }
+    }
+}
+
+/// How steeply it goes down from one point to the next, 1 straight down.
+fn drop(a: Vec3, b: Vec3) -> f32 {
+    ((a.y - b.y) / a.distance(b).max(0.001)).clamp(0.0, 1.0)
+}
+
+/// The end of the last steep piece.
+fn foot(s: &Stream) -> Option<Vec3> {
+    s.line.windows(2).rev().find(|w| drop(w[0], w[1]) > 0.85).map(|w| w[1])
+}
+
+impl Still {
+    /// How far from the middle a place is, 1 at the edge.
+    fn out(&self, at: Vec3) -> f32 {
+        let off = (at - self.middle).xz();
+        let turn = (-off.y).atan2(off.x).rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU;
+        let k = turn * self.edge.len() as f32;
+        let (i, rest) = (k as usize % self.edge.len(), k.fract());
+        let edge = self.edge[i].distance(self.middle.xz()) * (1.0 - rest) + self.edge[(i + 1) % self.edge.len()].distance(self.middle.xz()) * rest;
+        off.length() / edge.max(0.01)
+    }
+}
+
+/// How deep it is so far from the middle of the stream: the bed `run` digs.
+const HALF: f32 = 1.27;
+const ACROSS: [(f32, f32); 7] = [(-1.0, 0.0), (-0.79, 0.15), (-0.4, 0.2), (0.0, 0.25), (0.4, 0.2), (0.79, 0.15), (1.0, 0.0)];
+
+#[derive(Default)]
+struct Sheet {
+    at: Vec<[f32; 3]>,
+    up: Vec<[f32; 3]>,
+    known: Vec<[f32; 4]>,
+    uv: Vec<[f32; 2]>,
+    way: Vec<[f32; 2]>,
+    faces: Vec<u32>,
+}
+
+impl Sheet {
+    fn mesh(self) -> Mesh {
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.at)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.up)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.known)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uv)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, self.way)
+            .with_inserted_indices(Indices::U32(self.faces))
+    }
+}
+
+/// The ribbon of the stream, falls and all.
+fn running(s: &Stream) -> Mesh {
+    let mut sheet = Sheet::default();
+    let line = &s.line;
+    let (mut late, mut torn, mut pace) = (0.0f32, 0.0f32, 0.8f32);
+    let mut flat = Vec3::X;
+    let mut hidden = true;
+    for i in 0..line.len() {
+        let (a, b) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
+        let along = (b - a).normalize_or(Vec3::X);
+        flat = Vec3::new(along.x, 0.0, along.z).normalize_or(flat);
+        let steep = drop(a, b);
+        let long = line[i].distance(a);
+        // It gathers speed as it falls, and loses it again on the flat.
+        let want = 0.55 + 2.0 * steep.sqrt();
+        pace = if steep > 0.6 { (pace * pace + 2.0 * 9.8 * (a.y - line[i].y).max(0.0)).sqrt() } else { pace + (want - pace) * (long * 1.5).min(1.0) };
+        late += long / pace;
+        torn += (((steep - 0.12) * 1.6).clamp(0.0, 1.0) - torn) * (long * if steep > 0.6 { 3.0 } else { 0.9 }).min(1.0);
+        let side = flat.cross(Vec3::Y);
+        let up = side.cross(along).normalize_or(Vec3::Y);
+        let narrow = 1.0 - 0.22 * smooth(steep);
+        for (k, deep) in ACROSS {
+            let off = side * k * HALF * narrow;
+            // Thicker in the middle where it goes over.
+            let at = line[i] + off + up * 0.10 * smooth(steep) * (1.0 - k * k);
+            sheet.at.push(at.into());
+            sheet.up.push((up + side * k * 0.5 * smooth(steep)).normalize().into());
+            sheet.known.push([deep * 0.5, torn, 0.0, 1.0]);
+            sheet.uv.push([k * HALF, late]);
+            sheet.way.push([flat.x, flat.z]);
+        }
+        // In the pool there is the pool's own water.
+        let under = s.pool.out(line[i]) < 0.88 && line[i].y < s.pool.middle.y + 0.04;
+        if !under && !hidden {
+            let (w, n) = (ACROSS.len() as u32, i as u32);
+            for k in 0..w - 1 {
+                let [a, b, c, d] = [(n - 1) * w + k, (n - 1) * w + k + 1, n * w + k + 1, n * w + k];
+                sheet.faces.extend([a, b, c, a, c, d]);
+            }
+        }
+        hidden = under;
+    }
+    sheet.mesh()
+}
+
+fn smooth(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// The pool, in rings, white where the fall comes down.
+fn standing(s: &Stream) -> Mesh {
+    // `POOL_DEEP` in the recipe.
+    const RINGS: [(f32, f32); 9] = [(0.0, 1.35), (0.2, 1.22), (0.4, 1.09), (0.55, 1.0), (0.7, 0.68), (0.8, 0.46), (0.9, 0.25), (0.96, 0.10), (1.0, 0.0)];
+    let mut sheet = Sheet::default();
+    let (middle, many) = (s.pool.middle, s.pool.edge.len());
+    let foot = foot(s);
+    for (out, deep) in RINGS {
+        for edge in &s.pool.edge {
+            let at = middle + Vec3::new(edge.x - middle.x, 0.0, edge.y - middle.z) * out;
+            let torn = foot.map_or(0.0, |f| (1.05 - f.distance(at) / 3.4).clamp(0.0, 1.0));
+            sheet.at.push(at.into());
+            sheet.up.push([0.0, 1.0, 0.0]);
+            sheet.known.push([deep * 0.5, torn, 1.0, 1.0]);
+            sheet.uv.push([at.x - middle.x, at.z - middle.z]);
+            sheet.way.push([0.0, 1.0]);
+        }
+    }
+    for r in 0..RINGS.len() as u32 - 1 {
+        let w = many as u32;
+        for k in 0..w {
+            let next = (k + 1) % w;
+            let [a, b, c, d] = [r * w + k, r * w + next, (r + 1) * w + next, (r + 1) * w + k];
+            sheet.faces.extend([a, b, c, a, c, d]);
+        }
+    }
+    sheet.mesh()
+}
+
+/// Drops and mist at the foot of a fall, for somebody near enough to see them.
+fn splash(time: Res<Time>, player: Query<&Motion>, mut feet: Query<(&mut Foot, &Transform)>, mut sprays: MessageWriter<Spray>) {
+    let Ok(player) = player.single() else { return };
+    for (mut foot, base) in &mut feet {
+        let at = base.translation + foot.at;
+        foot.due -= time.delta_secs();
+        if foot.due > 0.0 || at.distance_squared(player.pos) > 45.0 * 45.0 {
+            continue;
+        }
+        foot.due = 0.16;
+        sprays.write(Spray { at: at + Vec3::Y * 0.1, push: Vec3::Y * 1.5, drops: 5, wide: 0.9, mist: 0.7 });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Down a slope, over an edge, through a pool and out of it.
+    fn stream() -> Stream {
+        let mut line: Vec<Vec3> = (0..20).map(|i| Vec3::new(i as f32 * 0.5 - 12.0, 12.0 - i as f32 * 0.05, 0.0)).collect();
+        line.extend((1..20).map(|i| Vec3::new(-2.5 + i as f32 * 0.05, 11.05 - i as f32 * 0.53, 0.0)));
+        line.extend((0..40).map(|i| Vec3::new(-1.5 + i as f32 * 0.5, 0.98, 0.0)));
+        let edge = (0..48).map(|k| Vec2::from_angle(-k as f32 / 48.0 * std::f32::consts::TAU) * 5.0).collect();
+        Stream { line, pool: Still { middle: Vec3::new(0.0, 0.98, 0.0), edge } }
+    }
+
+    fn numbers(mesh: &Mesh, of: bevy::mesh::MeshVertexAttribute) -> Vec<[f32; 3]> {
+        mesh.attribute(of).unwrap().as_float3().unwrap().to_vec()
+    }
+
+    #[test]
+    fn it_faces_up_or_out_and_has_no_bad_numbers() {
+        for mesh in [running(&stream()), standing(&stream())] {
+            let (at, up) = (numbers(&mesh, Mesh::ATTRIBUTE_POSITION), numbers(&mesh, Mesh::ATTRIBUTE_NORMAL));
+            assert!(at.iter().chain(&up).flatten().all(|v| v.is_finite()));
+            assert!(up.iter().all(|n| n[1] > -0.05), "water that looks down");
+        }
+        let falling = numbers(&running(&stream()), Mesh::ATTRIBUTE_NORMAL);
+        assert!(falling.iter().any(|n| n[0] > 0.8), "a fall looks the way it goes");
+    }
+
+    #[test]
+    fn the_pool_has_only_its_own_water() {
+        let s = stream();
+        let mesh = running(&s);
+        let at = numbers(&mesh, Mesh::ATTRIBUTE_POSITION);
+        let faces: Vec<usize> = mesh.indices().unwrap().iter().collect();
+        assert!(faces.iter().any(|&v| at[v][0] > 6.0), "it goes on below the pool");
+        assert!(faces.iter().any(|&v| at[v][1] > 5.0), "it falls");
+        for f in faces.chunks(3) {
+            let m = f.iter().map(|&v| Vec3::from(at[v])).sum::<Vec3>() / 3.0;
+            assert!(m.y > 1.1 || s.pool.out(m) > 0.75, "twice water at {m}");
+        }
+    }
+
+    #[test]
+    fn the_foot_is_where_the_fall_ends() {
+        assert!(foot(&stream()).unwrap().distance(Vec3::new(-1.55, 0.98, 0.0)) < 0.7);
+    }
+}

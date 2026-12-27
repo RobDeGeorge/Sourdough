@@ -49,6 +49,9 @@ pub struct Plan {
     points: usize,
     low: f32,
     high: f32,
+    /// Fresh water: `brook.rs`.
+    #[serde(default)]
+    pub(super) streams: Vec<super::brook::Stream>,
 }
 
 #[derive(Asset, TypePath)]

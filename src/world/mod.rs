@@ -5,6 +5,7 @@ mod airspace;
 mod beam;
 mod birds;
 mod boat;
+mod brook;
 mod burning;
 mod collision;
 mod contact;
@@ -64,6 +65,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(beam::BeamPlugin);
         app.add_plugins(birds::BirdsPlugin);
         app.add_plugins(boat::BoatPlugin);
+        app.add_plugins(brook::BrookPlugin);
         app.add_plugins(burning::BurningPlugin);
         app.add_plugins(contact::ContactPlugin);
         app.add_plugins(day::DayPlugin);

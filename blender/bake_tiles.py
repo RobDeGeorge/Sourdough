@@ -177,7 +177,8 @@ def main():
     far(a.out, recipe.SIZE, points)
     area_files(a.out.parent, recipe)
     (a.out / "tiles.json").write_text(json.dumps(
-        {"size": recipe.SIZE, "patch": PATCH, "tile": TILE, "points": points, "low": LOW, "high": HIGH, "water": recipe.WATER}) + "\n")
+        {"size": recipe.SIZE, "patch": PATCH, "tile": TILE, "points": points, "low": LOW, "high": HIGH, "water": recipe.WATER,
+         "streams": recipe.waters() if hasattr(recipe, "waters") else []}) + "\n")
 
 
 if __name__ == "__main__":

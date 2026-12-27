@@ -126,6 +126,51 @@ def course():
     return np.column_stack([p, np.interp(np.arange(len(p)), np.arange(len(points)) * 14, high)])
 
 
+FULL = 0.25  # how high the water stands over the stream's bed
+POOL_DEEP = lambda far: np.interp(far, [0, 0.55, 0.9, 1.0, 1.25, 2.0], [-1.1, -0.75, 0.0, FULL, 0.9, 4.5])
+
+
+def fall():
+    """Where the stream goes over the edge, which way, and the middle of the pool below:
+    placed from the edge, or at another size the water would miss it."""
+    a, b = (np.array(far_off(STREAM[k])) for k in (3, 4))
+    way = (b - a) / np.hypot(*(b - a))
+    return a, way, a + way * 5.2
+
+
+def pool_edge(angle):
+    """Metres from the pool's middle to its shore, that way."""
+    return 6.3 * (1 + 0.10 * np.sin(2 * angle + 0.7) + 0.06 * np.sin(3 * angle + 2.0) + 0.035 * np.sin(5 * angle))
+
+
+def waters():
+    """The stream's surface for the game, in its own axes: x north, z east. Along the
+    middle: x, height, z. Where it falls it leaves the rock and drops as water does."""
+    if "stream" in WITHOUT:
+        return []
+    c = course()
+    gone = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(c[:, :2], axis=0).T))])
+    s = np.arange(0, gone[-1], 0.25)
+    x, y, z = (np.interp(s, gone, c[:, k]) for k in range(3))
+    z = z + FULL
+    steep = np.flatnonzero(-np.diff(z) / 0.25 > 2.5)
+    points = [(a, h, -b) for a, b, h in zip(x, y, z)]
+    if len(steep):
+        a, b = steep[0], steep[-1] + 1
+        way = np.array([x[b] - x[a], y[b] - y[a]])
+        way /= np.hypot(*way)
+        level = POOL_BED + FULL
+        t = np.linspace(0, np.sqrt((z[a] - level) / 4.9), 25)
+        drop = [(x[a] + way[0] * 1.35 * v, z[a] - 4.9 * v * v, -(y[a] + way[1] * 1.35 * v)) for v in t]
+        ahead = [p for p in points[b:] if (p[0] - drop[-1][0]) * way[0] - (p[2] - drop[-1][2]) * way[1] > 0.1]
+        points = points[:a] + drop + ahead
+    a = np.linspace(0, 2 * np.pi, 48, endpoint=False)
+    px, py = fall()[2]
+    edge = [(px + e * np.cos(v), -(py + e * np.sin(v))) for v, e in zip(a, pool_edge(a))]
+    three = lambda ps: [[round(float(v), 3) for v in p] for p in ps]
+    return [{"line": three(points), "pool": {"middle": three([(px, POOL_BED + FULL, -py)])[0], "edge": three(edge)}}]
+
+
 def run(land):
     """Lay the stream's bed. Again after the rain, which would leave puddles and sills in it."""
     if "stream" in WITHOUT:
@@ -140,6 +185,16 @@ def run(land):
     # Filled up too where the ground is too low; not in the lagoon.
     full = smooth(3.0, 1.6, by) * smooth(0.9, 0.84, gone)
     land.z = land.z * (1 - full) + full * (bed + np.interp(by, [0, 1.0, 3], [0, 0.1, 0.9]))
+    # The pool under the fall. After the bed, or that would run through it as a sill.
+    edge, way, (x, y) = fall()
+    far = np.hypot(land.x - x, land.y - y) / pool_edge(np.arctan2(land.y - y, land.x - x))
+    # Only what lies before the edge, or it would eat the cliff the water comes over.
+    aside = np.abs((land.x - edge[0]) * -way[1] + (land.y - edge[1]) * way[0])
+    before = (land.x - edge[0]) * way[0] + (land.y - edge[1]) * way[1] + land.noise(5, 3, 74) * 1.6 * smooth(1.2, 3.0, aside)
+    land.z = np.where((far < 2) & (before > 0.3), np.minimum(land.z, POOL_BED + POOL_DEEP(far) + 30 * smooth(1.7, 2.0, far)), land.z)
+    # Pebbles and bare rock, where nothing takes root.
+    if land.stone is not None:
+        land.stone = np.maximum(land.stone, np.maximum(smooth(2.3, 1.4, by) * smooth(0.9, 0.84, gone), smooth(1.35, 1.1, far)))
 
 
 def after(land):
@@ -222,10 +277,9 @@ def shape(land):
         land.z = np.where(d < 60, np.minimum(land.z, -0.45 + np.clip(out - 2.0 - 4.5 * gone[..., 0] ** 2, 0, None) ** 1.25 * 0.26), land.z)
 
     if there("stream"):
-        x, y = far_off(POOL)
-        pool = np.hypot(X - x, Y - y) + land.noise(5, 2, 15) * 1.2
-        land.z = np.where(pool < 13, np.minimum(land.z, np.interp(pool, [0, 5, 7.5, 13], [POOL_BED - 0.9, POOL_BED, POOL_BED + 0.8, POOL_BED + 4.5])), land.z)
-    run(land)
+        land.stone = np.zeros_like(X)
+        run(land)
+        stone = np.maximum(stone, land.stone)
 
     # One land runs into the other round the cove.
     away = np.hypot(np.maximum(np.abs(X) - HALF, 0), np.maximum(np.abs(Y) - HALF, 0))

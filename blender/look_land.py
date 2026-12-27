@@ -98,6 +98,11 @@ def main():
         i, j = x.astype(int), y.astype(int)
         fx, fy = x - i, y - j
         way = z[j, i] * (1 - fx) * (1 - fy) + z[j, i + 1] * fx * (1 - fy) + z[j + 1, i] * (1 - fx) * fy + z[j + 1, i + 1] * fx * fy
+        # A pool is deeper than its way out; what counts there is the water.
+        for w in r.waters():
+            mx, high, mz = w["pool"]["middle"]
+            in_it = np.hypot(x - half - mx, y - half + mz) < 8
+            way = np.where(in_it, np.maximum(way, high - r.FULL), way)
         back = way - np.minimum.accumulate(way)
         print(f"stream: {gone[-1]:.0f} m long, from {way[0]:.1f} to {way[-1]:.1f} m; most it goes up again: {back.max():.2f} m, {s[back.argmax()]:.0f} m from the spring; steepest fall {-np.diff(way).min():.1f} m in one")
 
