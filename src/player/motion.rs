@@ -522,9 +522,9 @@ pub(super) mod tests {
     #[test]
     fn nobody_climbs_what_the_barrel_knocks_over() {
         let mut climbed = Vec::new();
-        for i in 0..54 {
-            let (aside, pace) = (((i % 9) as f32 - 4.0) * 0.05, if i / 9 % 2 == 0 { 4.6 } else { 8.4 });
-            let turned = (i / 18) as f32 * 0.35;
+        for i in 0..216 {
+            let (aside, pace) = (((i % 27) as f32 - 13.0) * 0.015, if i / 27 % 2 == 0 { 4.6 } else { 8.4 });
+            let turned = (i / 54) as f32 * 0.35;
             let mut app = world([]);
             let things = [
                 ("barrel", Collider::cylinder(0.28, 0.82), Vec3::new(0.0, 0.41, 0.0), 0.4 + turned, 38.0),
@@ -581,7 +581,7 @@ pub(super) mod tests {
                 climbed.push(format!("{told}; highest {most:.2}"));
             }
         }
-        assert!(climbed.is_empty(), "climbed in {} of 54:\n{}", climbed.len(), climbed.join("\n"));
+        assert!(climbed.is_empty(), "climbed in {} of 216:\n{}", climbed.len(), climbed.join("\n"));
     }
 
     /// A plank against a rock, one of the things that give: thin, so it is a way up.
