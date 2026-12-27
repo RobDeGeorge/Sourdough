@@ -2,6 +2,7 @@
 // says what the UVs and colours hold.
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{globals, view};
+import super::air::over_the_sea;
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> unused: vec4<f32>;
 
@@ -25,7 +26,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let what = floor(in.uv.y * 0.5 + 0.001);
     let q = vec2<f32>(in.uv.x - own * 2.0, in.uv.y - what * 2.0) * 2.0 - 1.0;
     let r = length(q);
-    let color = in.color;
+    // Light in rgb, how much it hides in a: both go together.
+    let seen = over_the_sea(in.world_position.xyz, view.world_position.xyz);
+    if seen <= 0.0 { discard; }
+    let color = in.color * vec4<f32>(1.0, 1.0, 1.0, seen);
     if what < 0.5 {
         // Billows: lumps within lumps, folded over, turning slowly as they go.
         let turn = own * 0.7 + globals.time * (hash(vec2<f32>(own, 3.0)) - 0.5) * 0.5;
@@ -45,11 +49,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         return vec4<f32>(color.rgb * max(shade, 0.35) * a, a);
     }
     let dot_shape = smoothstep(1.0, 0.2, r);
-    if what < 1.5 { return vec4<f32>(color.rgb * dot_shape, 0.0); }
+    if what < 1.5 { return vec4<f32>(color.rgb * dot_shape * seen, 0.0); }
     if what > 2.5 {
         // A firefly: a hot point in a soft halo.
         let halo = max(1.0 - r, 0.0);
-        return vec4<f32>(color.rgb * (halo * halo * 0.35 + 5.0 * smoothstep(0.26, 0.08, r)), 0.0);
+        return vec4<f32>(color.rgb * (halo * halo * 0.35 + 5.0 * smoothstep(0.26, 0.08, r)) * seen, 0.0);
     }
     return vec4<f32>(color.rgb * dot_shape * color.a, dot_shape * color.a * 0.6);
 }

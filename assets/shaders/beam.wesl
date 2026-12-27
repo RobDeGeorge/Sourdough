@@ -1,6 +1,7 @@
 // Light hanging in the air: beams and halos. Used by src/world/beam.rs.
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{view, globals};
+import super::air::over_the_sea;
 
 struct Glow {
     color: vec4<f32>,
@@ -20,7 +21,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let p = in.world_position.xyz * 0.16;
     let t = globals.time * 0.25;
     let mist = 0.82 + 0.18 * sin(p.x * 1.3 + t + sin(p.z * 0.9 - t * 0.7) * 1.5) * cos(p.y * 1.9 + p.z * 0.6 + t);
-    let along = mix(1.0, fade * mist, glow.shape.y);
+    let along = mix(1.0, fade * mist, glow.shape.y) * over_the_sea(in.world_position.xyz, view.world_position.xyz);
     // Zero alpha adds to what is behind; anything more would darken it.
     return vec4<f32>(glow.color.rgb * glow.color.a * through * along, 0.0);
 }
