@@ -60,7 +60,8 @@ const BROKEN = /failed to process|failed to (create|compile|link)|pipeline.*(err
 const PLACES = [
   { name: 'ship-seat', hour: 17, pos: [-6.9, 2.8, 1.65], target: [-9.5, 2.4, 2.5], aboard: true },
   { name: 'dock-night', hour: 23, pos: [-2, 2.7, -13.5], target: [9, 10.2, 9] },
-  { name: 'under-water', hour: 11.8, pos: [3, -1.4, -22], target: [3, -1.9, -14] },
+  // Flying is held half a metre above the sea, so this one swims. A swimmer rises: set down anew just before the picture.
+  { name: 'under-water', hour: 12, pos: [3, -1.9, -26], target: [5, -2.6, -16], swims: true },
 ];
 
 // Every picture's own time, for scripts/look/late.py: a mean hides the late ones.
@@ -126,8 +127,10 @@ async function round(base, pictures, see) {
       // From the seat last, for one has to climb out again.
       for (const p of [...PLACES].sort((a, b) => !!a.aboard - !!b.aboard)) {
         await say({ type: 'clock', hour: p.hour, minutes: 0, day: 0 });
-        await say({ type: 'teleport', pos: p.pos, target: p.target, walk: !!p.aboard });
+        const go = () => say({ type: 'teleport', pos: p.pos, target: p.target, walk: !!(p.aboard || p.swims) });
+        await go();
         await sleep(p.aboard ? 2500 : 4000); // the surfaces are told the hour by turns
+        if (p.swims) { await go(); await sleep(600); }
         if (p.aboard) {
           const hint = () => run(`document.getElementById('hands-hint').textContent`);
           await overlays(''); // a click on the page as it is hands the keys to the game
