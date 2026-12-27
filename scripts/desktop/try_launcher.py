@@ -194,7 +194,27 @@ hurt["/assets/slow.bin"] = "slow"; live("slow", **{"assets/slow.bin": b"s" * 4_0
 check("a long download is seen going on, in one message", sum("int:value" in l and "-r 41" in l for l in said) >= 1, said)
 live("six", says="sleep 3"); a = subprocess.Popen([sys.executable, os.path.join(data, "launcher.py")], env=env, stderr=subprocess.DEVNULL); time.sleep(1.5)
 code, said = go("link", "mindtide://start"); check("a second click starts nothing", code == 0 and "already" in said, said); a.wait(); check("one game only", len(played()) == 1)
+starts = os.path.join(home, ".local/state/mindtide/starts.log"); os.makedirs(os.path.dirname(starts), exist_ok=True)
+live("six", says=f"echo '1 running for 10 s' >>{starts}; sleep 2; echo $(date +%s) left as it should be >>{starts}; sleep 3")
+a = subprocess.Popen([sys.executable, os.path.join(data, "launcher.py")], env=env, stderr=subprocess.DEVNULL); time.sleep(1.5); began = time.time()
+code, said = go("link", "mindtide://start"); check("a game that runs, with a journal: told at once", code == 0 and "already" in said and time.time() - began < 1, (said, time.time() - began))
+time.sleep(1.5); code, said = go("link", "mindtide://start"); a.wait(); check("clicked again while it is closing: it waits, then plays", code == 0 and "already" not in said and len(played()) == 2, said)
+open(starts, "w").write(f"{int(time.time()) - 600} left as it should be\n"); live("six", says="sleep 3")
+a = subprocess.Popen([sys.executable, os.path.join(data, "launcher.py")], env=env, stderr=subprocess.DEVNULL); time.sleep(1.5); began = time.time()
+code, said = go("link", "mindtide://start"); check("last closed long ago, and now busy: told at once", "already" in said and time.time() - began < 1, said); a.wait(); played()
+os.unlink(starts)
 live("six", launcher=b"def broken(:\n"); go(); played(); check("a broken launcher is not taken", open(os.path.join(data, "launcher.py"), "rb").read() == LAUNCHER)
+for how, bad in (("on its first line", LAUNCHER.replace(b"import zlib\n", b"import zlib\nimport nothing_of_that_name\n")),
+                 ("only when it would play", LAUNCHER.replace(b'    if "__GL_SHADER_DISK_CACHE_PATH" in os.environ:', b"    if NOWHERE:")),
+                 ("by never ending", LAUNCHER.replace(b"def rehearse() -> int:\n", b"def rehearse() -> int:\n    time.sleep(99)\n")),
+                 ("by believing another key", LAUNCHER.replace(b'KEY = os.environ.get("MINDTIDE_KEY_TRY", ', b'KEY = ("ssh-ed25519 AAAA" or '))):
+    assert bad != LAUNCHER and compile(bad, "bad", "exec"); live("six", launcher=bad); go(wait=60); ok = len(played()) == 1
+    check(f"a launcher that breaks {how} is not taken, and the game played", ok and open(os.path.join(data, "launcher.py"), "rb").read() == LAUNCHER)
+live("six", launcher=LAUNCHER); served["/desktop/files.json.sig"] = seal(b"another list"); screen()
+r = subprocess.run([sys.executable, os.path.join(data, "launcher.py"), "rehearse"], env=env, capture_output=True); check("a rehearsal that fails shows the player nothing", r.returncode == 1 and not screen(), r.stderr)
+check("and the log says why", "nothing_of_that_name" in open(os.path.join(data, "launcher.log")).read())
+open(os.path.join(data, "launcher.py"), "w").write("broken("); live("six"); code, said = go(); check("were it broken all the same", code != 0 and not played())
+code, said = go("install", stdin=LAUNCHER); go(); check("the line of the install page mends it", len(played()) == 1, said)
 newer = LAUNCHER.replace(b"# the end\n", b"# newer\n# the end\n"); live("six"); served["/desktop/mindtide.py"] = newer; go(); played()
 check("a newer launcher that was not signed is not taken", open(os.path.join(data, "launcher.py"), "rb").read() == LAUNCHER)
 live("six", launcher=newer); go(); played(); check("a newer launcher is", b"# newer" in open(os.path.join(data, "launcher.py"), "rb").read())

@@ -1,0 +1,896 @@
+//! Land too large to load whole. It comes in tiles as you walk, made by
+//! `blender/bake_tiles.py`, and is drawn in patches: small ones underfoot, each
+//! twice as wide as the last further off, all with the same number of points.
+//! An area has it if its `area.json` says `"tiles": true`.
+//!
+//! Tiles are counted as in Blender, x and y; y towards the sea is -z here.
+
+use avian3d::prelude::*;
+use bevy::asset::{AssetLoader, LoadContext, RenderAssetUsages, io::Reader};
+use bevy::light::NotShadowCaster;
+use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::platform::collections::{HashMap, HashSet};
+use bevy::prelude::*;
+use serde::Deserialize;
+
+use super::origin::{Origin, frame};
+use super::strewn::Spot;
+use super::painted::{Kind, LandPaint, Painted, PaintedLight};
+use super::edges::Shaped;
+use super::grass::{GrassPaint, Grown, Piece, grow_on};
+use super::heather::Taken;
+use super::surf::{Surf, Water};
+use super::water::SeaPaint;
+use crate::area::{CurrentArea, InArea};
+use crate::player::motion::Motion;
+use crate::state::AppState;
+
+/// A patch is cut in four when the eye is nearer than this many times its width.
+const SPLIT: f32 = 1.5;
+/// Metres to a side of the smallest patch.
+pub(super) const SMALLEST: i32 = 32;
+/// Solid ground reaches at least this far round the player.
+const SOLID: f32 = 40.0;
+/// Grass is grown on squares this near, a little before it can be seen.
+const GRASS: f32 = 66.0;
+/// Grown so many metres at a time, to spread the work over frames.
+const BED: usize = 4;
+/// Seconds of new land to make in one frame, at most; one patch at the least.
+const PER_FRAME: f32 = 0.002;
+/// Bytes to a point: height, which way is up, what it is made of.
+const POINT: usize = 10;
+
+#[derive(Asset, TypePath, Debug, Clone, Deserialize)]
+pub struct Plan {
+    /// Metres across the whole land, and one tile of it.
+    pub(super) size: i32,
+    tile: i32,
+    /// Steps to a side of a patch; points to a side of a tile.
+    pub(super) patch: usize,
+    points: usize,
+    low: f32,
+    high: f32,
+    /// Where the open sea gets to: `surf.rs`.
+    #[serde(default)]
+    calm: super::surf::Calm,
+    /// Fresh water: `brook.rs`.
+    #[serde(default)]
+    pub(super) streams: Vec<super::brook::Stream>,
+}
+
+#[derive(Asset, TypePath)]
+pub struct Raw(Vec<u8>);
+
+#[derive(TypePath, Default)]
+struct RawLoader;
+
+impl AssetLoader for RawLoader {
+    type Asset = Raw;
+    type Settings = ();
+    type Error = std::io::Error;
+
+    async fn load(&self, reader: &mut dyn Reader, _: &(), _: &mut LoadContext<'_>) -> Result<Raw, Self::Error> {
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).await?;
+        Ok(Raw(bytes))
+    }
+
+    fn extensions(&self) -> &[&str] {
+        &["land"]
+    }
+}
+
+/// One square of land: how wide, and which, counted from the middle.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(super) struct Square {
+    pub(super) wide: i32,
+    pub(super) x: i32,
+    pub(super) y: i32,
+}
+
+impl Square {
+    pub(super) fn quarters(self) -> [Square; 4] {
+        let wide = self.wide / 2;
+        [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(i, j)| Square { wide, x: self.x * 2 + i, y: self.y * 2 + j })
+    }
+
+    /// The corner with the least x and the least y, in Blender's directions.
+    fn corner(self) -> IVec2 {
+        IVec2::new(self.x, self.y) * self.wide
+    }
+
+    /// Its corner with the least x and the least z, in whole metres of the world.
+    pub(super) fn least(self) -> IVec2 {
+        let c = self.corner();
+        IVec2::new(c.x, -c.y - self.wide)
+    }
+
+    /// Its middle, seen from the middle of the numbers.
+    fn middle(self, from: Origin) -> Vec3 {
+        let c = from.here(self.least()) + self.wide as f32 * 0.5;
+        Vec3::new(c.x, 0.0, c.y)
+    }
+
+    /// Metres along the ground to its nearest edge.
+    pub(super) fn away(self, from: Vec3, origin: Origin) -> f32 {
+        let gap = (from.xz() - self.middle(origin).xz()).abs() - self.wide as f32 * 0.5;
+        gap.max(Vec2::ZERO).length()
+    }
+
+    pub(super) fn overlaps(self, other: Square) -> bool {
+        let (a, b) = (self.corner(), other.corner());
+        a.x < b.x + other.wide && b.x < a.x + self.wide && a.y < b.y + other.wide && b.y < a.y + self.wide
+    }
+
+    /// The larger square that this one is part of.
+    pub(super) fn under(self, wide: i32) -> Square {
+        let c = self.corner().div_euclid(IVec2::splat(wide));
+        Square { wide, x: c.x, y: c.y }
+    }
+
+    fn holding(at: Vec3, wide: i32, origin: Origin) -> Square {
+        let at = origin.square(at.xz(), wide);
+        Square { wide, x: at.x, y: -at.y - 1 }
+    }
+}
+
+/// Ground that the scene brings itself, in the middle of the land, seen from one
+/// square. The land leaves it out, and dips under its edge so that no crack shows.
+#[derive(Clone, Copy, Default)]
+struct Own {
+    half: f32,
+    /// The middle of the square, in the world.
+    from: Vec2,
+}
+
+impl Own {
+    fn seen_from(area: &CurrentArea, s: Square) -> Own {
+        Own { half: area.def.own_ground.unwrap_or(0.0), from: s.least().as_vec2() + s.wide as f32 * 0.5 }
+    }
+
+    /// How far inside its edge a spot is; `x` and `z` from the middle of the square.
+    fn inside(&self, x: f32, z: f32) -> f32 {
+        self.half - (self.from + Vec2::new(x, z)).abs().max_element()
+    }
+
+    /// How far to lower the land there, where its points are `step` apart.
+    fn dip(&self, x: f32, z: f32, step: f32) -> f32 {
+        if self.half > 0.0 && self.inside(x, z) > 0.01 { 0.6 + step * 0.5 } else { 0.0 }
+    }
+}
+
+/// Points of one square, read out of a file.
+pub(super) struct Points<'a> {
+    raw: &'a [u8],
+    /// Points in a row of the file, and in all of it.
+    row: usize,
+    all: usize,
+    /// The first point, and points from one to the next.
+    from: (usize, usize),
+    every: usize,
+    low: f32,
+    span: f32,
+}
+
+impl Points<'_> {
+    fn index(&self, i: usize, j: usize) -> usize {
+        (self.from.1 + j * self.every) * self.row + self.from.0 + i * self.every
+    }
+
+    fn height(&self, i: usize, j: usize) -> f32 {
+        let at = self.index(i, j) * 2;
+        self.low + u16::from_le_bytes([self.raw[at], self.raw[at + 1]]) as f32 / 65535.0 * self.span
+    }
+
+    fn up(&self, i: usize, j: usize) -> Vec3 {
+        let at = self.all * 2 + self.index(i, j) * 4;
+        let read = |k: usize| i16::from_le_bytes([self.raw[at + k], self.raw[at + k + 1]]) as f32 / 32767.0;
+        let (x, y) = (read(0), read(2));
+        Vec3::new(x, (1.0 - x * x - y * y).max(0.0).sqrt(), -y)
+    }
+
+    /// The ground at a spot so many metres from the corner with the least x and
+    /// z of a square this wide, between the points it lies among.
+    pub(super) fn spot(&self, at: Vec2, wide: f32, steps: usize) -> Spot {
+        let most = steps as f32;
+        let p = (Vec2::new(at.x, wide - at.y) / wide * most).clamp(Vec2::ZERO, Vec2::splat(most));
+        let first = p.min(Vec2::splat(most - 1.0)).floor();
+        let (i, j, t) = (first.x as usize, first.y as usize, p - first);
+        let mut spot = Spot { high: 0.0, up: Vec3::ZERO, cover: [0.0; 3] };
+        for (i, j, much) in [(i, j, (1.0 - t.x) * (1.0 - t.y)), (i + 1, j, t.x * (1.0 - t.y)), (i, j + 1, (1.0 - t.x) * t.y), (i + 1, j + 1, t.x * t.y)] {
+            spot.high += self.height(i, j) * much;
+            spot.up += self.up(i, j) * much;
+            let cover = self.cover(i, j);
+            (0..3).for_each(|k| spot.cover[k] += cover[k] * much);
+        }
+        spot.up = spot.up.normalize_or(Vec3::Y);
+        spot
+    }
+
+    fn cover(&self, i: usize, j: usize) -> [f32; 4] {
+        let at = self.all * 6 + self.index(i, j) * 4;
+        [0, 1, 2, 3].map(|k| self.raw[at + k] as f32 / 255.0)
+    }
+}
+
+#[derive(Resource)]
+pub(super) struct Land {
+    pub(super) plan: Handle<Plan>,
+    far: Handle<Raw>,
+    tiles: HashMap<IVec2, Handle<Raw>>,
+    folder: String,
+    paint: Handle<Painted>,
+    /// Whether the sea round it all is there.
+    open_sea: bool,
+    drawn: HashMap<Square, Entity>,
+    solid: HashMap<Square, Entity>,
+    grass: HashMap<Square, Meadow>,
+    grass_paint: GrassPaint,
+    /// Where the eye was when it was last decided what to draw.
+    looked: Option<Vec3>,
+    wanted: Vec<Square>,
+}
+
+/// Whether there is ground to put the player on yet. Always, where land is not in tiles.
+#[derive(Resource)]
+pub struct Underfoot(pub bool);
+
+/// Whether the land close by is coarser than it should be, or has no grass yet.
+#[derive(Resource, Default)]
+pub struct Behind(pub bool);
+
+impl Default for Underfoot {
+    fn default() -> Self {
+        Self(true)
+    }
+}
+
+/// The grass on one square, and how far it has got.
+#[derive(Default)]
+struct Meadow {
+    beds_done: usize,
+    grown: Grown,
+    left: Option<Box<dyn Iterator<Item = Piece> + Send + Sync>>,
+    parts: Vec<Entity>,
+    done: bool,
+}
+
+impl Land {
+    fn tile_file(&self, tile: IVec2) -> String {
+        format!("{}/{}_{}.land", self.folder, tile.x, tile.y)
+    }
+
+    /// The points of a square, if the file they are in has come.
+    pub(super) fn points<'a>(&self, plan: &Plan, raws: &'a Assets<Raw>, s: Square) -> Option<Points<'a>> {
+        let (low, span) = (plan.low, plan.high - plan.low);
+        if s.wide > plan.tile {
+            let side = plan.patch + 1;
+            let one = side * side * POINT;
+            let (mut before, mut wide) = (0, plan.size);
+            while wide > s.wide {
+                before += (plan.size / wide).pow(2) as usize;
+                wide /= 2;
+            }
+            let across = plan.size / s.wide;
+            // The whole land is one square, not four round the middle.
+            let (x, y) = if across == 1 { (0, 0) } else { (s.x + across / 2, s.y + across / 2) };
+            let at = (before + (y * across + x) as usize) * one;
+            let raw = raws.get(&self.far)?.0.get(at..at + one)?;
+            return Some(Points { raw, row: side, all: side * side, from: (0, 0), every: 1, low, span });
+        }
+        let corner = s.corner();
+        let tile = corner.div_euclid(IVec2::splat(plan.tile));
+        let raw = &raws.get(self.tiles.get(&tile)?)?.0;
+        let all = plan.points * plan.points;
+        if raw.len() != all * POINT {
+            return None;
+        }
+        let per_metre = (plan.points - 1) as i32 / plan.tile;
+        let from = (corner - tile * plan.tile) * per_metre;
+        let every = s.wide as usize * (plan.points - 1) / plan.tile as usize / plan.patch;
+        Some(Points { raw, row: plan.points, all, from: (from.x as usize, from.y as usize), every: every.max(1), low, span })
+    }
+
+    /// Metres from the eye down to the ground, roughly; a little less, for hills near by.
+    fn high(&self, plan: &Plan, raws: &Assets<Raw>, at: Vec3, origin: Origin) -> f32 {
+        let here = Square::holding(at, SMALLEST, origin);
+        let half = plan.patch / 2;
+        self.points(plan, raws, here).map_or(0.0, |p| (at.y - p.height(half, half) - 10.0).max(0.0))
+    }
+
+    fn on_map(plan: &Plan, s: Square) -> bool {
+        let c = s.corner();
+        let half = plan.size / 2;
+        c.min_element() >= -half && c.max_element() + s.wide <= half
+    }
+}
+
+pub struct TilesPlugin;
+
+impl Plugin for TilesPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_asset::<Plan>()
+            .init_asset::<Raw>()
+            .init_asset_loader::<RawLoader>()
+            .register_asset_loader(crate::area::JsonLoader::<Plan>::default())
+            .init_resource::<Underfoot>()
+            .init_resource::<Behind>()
+            .add_systems(OnEnter(AppState::Loading), |mut commands: Commands, mut under: ResMut<Underfoot>, mut origin: ResMut<Origin>| {
+                commands.remove_resource::<Land>();
+                *origin = default();
+                under.0 = true;
+            })
+            .add_systems(OnEnter(AppState::Building), begin)
+            .add_systems(PreUpdate, move_along.run_if(resource_exists::<Land>))
+            .add_systems(Update, (choose, draw, set_down, plant, fall_behind).chain().run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
+    }
+}
+
+fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>, mut painted: ResMut<Assets<Painted>>, mut under: ResMut<Underfoot>) {
+    if !area.def.tiles {
+        return;
+    }
+    under.0 = false;
+    commands.remove_resource::<SeaPaint>();
+    let folder = format!("areas/{}/tiles", area.id);
+    let paint = painted.add(Painted {
+        base: StandardMaterial { fog_enabled: false, perceptual_roughness: 0.92, ..default() },
+        extension: PaintedLight::new(&area, Kind::Land),
+    });
+    commands.insert_resource(LandPaint(paint.clone()));
+    commands.insert_resource(Land {
+        plan: assets.load(format!("{folder}/tiles.json")),
+        far: assets.load(format!("{folder}/far.land")),
+        tiles: default(),
+        folder,
+        paint,
+        open_sea: false,
+        drawn: default(),
+        solid: default(),
+        grass: default(),
+        grass_paint: GrassPaint::new(&area, &mut painted),
+        looked: None,
+        wanted: vec![],
+    });
+}
+
+/// The player's place, or where they are about to be.
+pub(super) fn eye(area: &CurrentArea, player: &Query<&Motion>) -> Vec3 {
+    player.iter().next().map_or(area.spawn.pos.into(), |m| m.pos)
+}
+
+/// Where the eye was is kept from one frame to the next.
+fn move_along(mut land: ResMut<Land>, mut shifts: MessageReader<super::origin::Shifted>) {
+    for by in shifts.read() {
+        land.looked = land.looked.map(|at| at - by.0);
+    }
+}
+
+/// Which squares to draw from here, and which tiles that needs.
+fn choose(origin: Res<Origin>, mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, assets: Res<AssetServer>, mut short: Local<bool>) {
+    let _watch = super::survey::watch("choose");
+    let Some(plan) = plans.get(&land.plan) else { return };
+    let at = eye(&area, &player);
+    // Where something was still on its way the land stayed coarse: look again until
+    // it has come, or whoever stands still never gets it.
+    if land.looked.is_some_and(|was| was.distance(at) < 3.0) && !*short {
+        return;
+    }
+    *short = false;
+    land.looked = Some(at);
+    let half = plan.size / 2;
+    let mut asks: HashSet<IVec2> = default();
+    let mut wanted = vec![];
+    let mut open: Vec<Square> = [(-1, -1), (0, -1), (-1, 0), (0, 0)].map(|(x, y)| Square { wide: half, x, y }).into();
+    while let Some(s) = open.pop() {
+        // Height above it counts as distance too.
+        let away = s.away(at, *origin).hypot((at.y - 30.0).max(0.0));
+        if s.wide > SMALLEST && away < s.wide as f32 * SPLIT {
+            let parts = s.quarters();
+            if parts[0].wide == plan.tile {
+                asks.extend(parts.map(|p| IVec2::new(p.x, p.y)));
+            }
+            if parts.iter().all(|p| land.points(plan, &raws, *p).is_some()) {
+                open.extend(parts);
+                continue;
+            }
+            *short = true;
+        }
+        wanted.push(s);
+    }
+    wanted.sort_by(|a, b| a.away(at, *origin).total_cmp(&b.away(at, *origin)).then(a.wide.cmp(&b.wide)));
+    land.wanted = wanted;
+    let far_off = plan.tile as f32 * 4.0;
+    let tile = plan.tile;
+    land.tiles.retain(|t, _| asks.contains(t) || Square { wide: tile, x: t.x, y: t.y }.away(at, *origin) < far_off);
+    for t in asks {
+        if !land.tiles.contains_key(&t) {
+            let handle = assets.load(land.tile_file(t));
+            land.tiles.insert(t, handle);
+        }
+    }
+}
+
+/// How far the view goes over land in tiles, and how high you can fly.
+pub const VIEW: f32 = 1800.0;
+pub const CEILING: f32 = 400.0;
+
+/// Make what is missing, a little each frame. What it replaces stays until all
+/// of it is there, so no hole ever shows.
+fn draw(
+    origin: Res<Origin>,
+    mut commands: Commands,
+    mut land: ResMut<Land>,
+    area: Res<CurrentArea>,
+    sea: Option<Res<SeaPaint>>,
+    mut surf: ResMut<Surf>,
+    plans: Res<Assets<Plan>>,
+    raws: Res<Assets<Raw>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut seen: Query<&mut Visibility>,
+) {
+    let _watch = super::survey::watch("draw");
+    let (Some(plan), Some(sea)) = (plans.get(&land.plan), sea) else { return };
+    if !land.open_sea {
+        land.open_sea = true;
+        if let Some(level) = area.def.water_level_y {
+            surf.calm = plan.calm.clone();
+            let mut water = open_sea(plan.size, level);
+            surf.teach(&mut water, Water::Beside, Vec2::ZERO);
+            let middle = origin.here(IVec2::ZERO);
+            commands.spawn((InArea, Name::new("Open sea"), Mesh3d(meshes.add(water)), MeshMaterial3d(sea.0.clone()), Transform::from_xyz(middle.x, 0.0, middle.y), NotShadowCaster));
+        }
+    }
+    let began = bevy::platform::time::Instant::now();
+    let missing: Vec<Square> = land.wanted.iter().copied().filter(|s| !land.drawn.contains_key(s)).collect();
+    let mut changed = false;
+    for s in missing {
+        let Some(points) = land.points(plan, &raws, s) else { continue };
+        let own = Own::seen_from(&area, s);
+        let part = commands
+            .spawn((InArea, Name::new("Tile"), Transform::from_translation(s.middle(*origin)), Visibility::Hidden))
+            .id();
+        if let Some(mesh) = ground(&points, plan.patch, s.wide as f32, own) {
+            commands.entity(part).insert((Mesh3d(meshes.add(mesh)), MeshMaterial3d(land.paint.clone())));
+        }
+        if s.wide > SMALLEST * 2 {
+            commands.entity(part).insert(NotShadowCaster);
+        }
+        if let Some(mut water) = area.def.water_level_y.and_then(|level| water(&points, plan.patch, s.wide as f32, level, own)) {
+            surf.teach(&mut water, Water::Beside, frame(s.least()) + s.wide as f32 * 0.5);
+            commands.entity(part).with_child((Mesh3d(meshes.add(water)), MeshMaterial3d(sea.0.clone()), NotShadowCaster));
+        }
+        land.drawn.insert(s, part);
+        changed = true;
+        if began.elapsed().as_secs_f32() > PER_FRAME {
+            break;
+        }
+    }
+    let wanted: HashSet<Square> = land.wanted.iter().copied().collect();
+    let old: Vec<Square> = land.drawn.keys().copied().filter(|s| !wanted.contains(s)).collect();
+    if !changed && old.is_empty() {
+        return;
+    }
+    let mut kept = vec![];
+    for s in old {
+        if land.wanted.iter().any(|w| w.overlaps(s) && !land.drawn.contains_key(w)) {
+            kept.push(s);
+        } else if let Some(part) = land.drawn.remove(&s) {
+            commands.entity(part).despawn();
+        }
+    }
+    for (s, part) in &land.drawn {
+        let show = !wanted.contains(s) || !kept.iter().any(|k| k.overlaps(*s));
+        let how = if show { Visibility::Inherited } else { Visibility::Hidden };
+        match seen.get_mut(*part) {
+            Ok(mut v) => _ = v.set_if_neq(how),
+            Err(_) => _ = commands.entity(*part).insert(how),
+        }
+    }
+}
+
+/// Solid ground, only round the player.
+fn set_down(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut under: ResMut<Underfoot>) {
+    let _watch = super::survey::watch("set_down");
+    let Some(plan) = plans.get(&land.plan) else { return };
+    let at = eye(&area, &player);
+    let here = Square::holding(at, SMALLEST, *origin);
+    let round = (-2..=2).flat_map(|x| (-2..=2).map(move |y| Square { x: here.x + x, y: here.y + y, ..here }));
+    let mut near: Vec<Square> = round.filter(|s| Land::on_map(plan, *s) && s.away(at, *origin) < SOLID).collect();
+    near.sort_by(|a, b| a.away(at, *origin).total_cmp(&b.away(at, *origin)));
+    let mut whole = true;
+    for s in &near {
+        if land.solid.contains_key(s) {
+            continue;
+        }
+        let Some(points) = land.points(plan, &raws, *s) else {
+            whole = false;
+            continue;
+        };
+        let part = commands
+            .spawn((InArea, Heights, Name::new("Ground"), Transform::from_translation(s.middle(*origin)), Visibility::default()))
+            .with_child((RigidBody::Static, solid(&points, plan.patch, s.wide as f32, Own::seen_from(&area, *s)), Transform::default()))
+            .id();
+        land.solid.insert(*s, part);
+        // One a frame, but all of them before anybody arrives.
+        if under.0 {
+            break;
+        }
+    }
+    land.solid.retain(|s, part| {
+        let keep = s.away(at, *origin) < SOLID * 1.6;
+        if !keep {
+            commands.entity(*part).despawn();
+        }
+        keep
+    });
+    if whole && !land.wanted.is_empty() && land.wanted.iter().all(|s| land.drawn.contains_key(s)) {
+        under.0 = true;
+    }
+}
+
+pub(super) fn fall_behind(origin: Res<Origin>, land: Res<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut behind: ResMut<Behind>) {
+    let at = eye(&area, &player);
+    let high = plans.get(&land.plan).map_or(0.0, |plan| land.high(plan, &raws, at, *origin));
+    let near = |s: &Square| s.away(at, *origin) < 100.0;
+    behind.0 = land.wanted.iter().any(|s| near(s) && !land.drawn.contains_key(s))
+        || land.tiles.iter().any(|(t, raw)| near(&Square { wide: 128, x: t.x, y: t.y }) && !raws.contains(raw))
+        || land.wanted.iter().any(|s| s.wide == SMALLEST && s.away(at, *origin).hypot(high) < 30.0 && !land.grass.get(s).is_some_and(|m| m.done));
+}
+
+/// Grass, nearest first, a few milliseconds of it each frame.
+fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut meshes: ResMut<Assets<Mesh>>) {
+    let _watch = super::survey::watch("plant");
+    let Some(plan) = plans.get(&land.plan) else { return };
+    let at = eye(&area, &player);
+    // From high up there is none to see.
+    let high = land.high(plan, &raws, at, *origin);
+    let away = |s: &Square| s.away(at, *origin).hypot(high);
+    let mut meadows = std::mem::take(&mut land.grass);
+    meadows.retain(|s, meadow| {
+        let keep = away(s) < GRASS * 1.3;
+        if !keep {
+            meadow.parts.drain(..).for_each(|part| commands.entity(part).despawn());
+        }
+        keep
+    });
+    let here = Square::holding(at, SMALLEST, *origin);
+    let mut near: Vec<Square> = (-3..=3)
+        .flat_map(|x| (-3..=3).map(move |y| Square { x: here.x + x, y: here.y + y, ..here }))
+        .filter(|s| Land::on_map(plan, *s) && away(s) < GRASS && land.drawn.contains_key(s) && !meadows.get(s).is_some_and(|m| m.done))
+        .collect();
+    near.sort_by(|a, b| away(a).total_cmp(&away(b)));
+    let began = bevy::platform::time::Instant::now();
+    'all: for s in near {
+        let Some(points) = land.points(plan, &raws, s) else { continue };
+        let meadow = meadows.entry(s).or_default();
+        let across = SMALLEST as usize / BED;
+        while !meadow.done {
+            if meadow.beds_done < across * across {
+                let k = meadow.beds_done;
+                let bed = bed(&points, plan.patch, s, (k % across, k / across), plan.patch / across, Own::seen_from(&area, s));
+                // Every plant in the world has a number of its own.
+                let first = (s.x as usize).wrapping_mul(0x9E37_79B1) ^ (s.y as usize).wrapping_mul(0x85EB_CA77) ^ (k * 0x1_0001);
+                let _watch = super::survey::watch("one bed");
+                if let Some(bed) = bed {
+                    grow_on(&bed, &Shaped { lips: vec![], faces_from: usize::MAX, whole: default() }, first & 0x3FFF_FFFF, &area.recipes.grass, &area.recipes.herbs, &Taken::default(), &mut meadow.grown);
+                }
+                meadow.beds_done += 1;
+            } else {
+                let left = meadow.left.get_or_insert_with(|| Box::new(std::mem::take(&mut meadow.grown).pieces(&land.grass_paint)));
+                let _watch = super::survey::watch("one piece");
+                match left.next() {
+                    Some((mesh, paint, at, seen)) => {
+                        // From the numbers of patterns to here.
+                        let off = origin.here(s.least()) - frame(s.least());
+                        let at = at + Vec3::new(off.x, 0.0, off.y);
+                        let part = commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen)).id();
+                        meadow.parts.push(part);
+                    }
+                    None => (meadow.left, meadow.done) = (None, true),
+                }
+            }
+            if began.elapsed().as_secs_f32() > PER_FRAME {
+                break 'all;
+            }
+        }
+    }
+    land.grass = meadows;
+}
+
+/// A piece of ground for grass to grow on, where it stands in the world; none if it is bare.
+fn bed(points: &Points, patch: usize, s: Square, which: (usize, usize), steps: usize, own: Own) -> Option<Mesh> {
+    let step = s.wide as f32 / patch as f32;
+    let corner = frame(s.least());
+    let (mut at, mut up, mut cover, mut inside) = (vec![], vec![], vec![], vec![]);
+    for j in 0..=steps {
+        for i in 0..=steps {
+            let (i, j) = (which.0 * steps + i, which.1 * steps + j);
+            let half = s.wide as f32 * 0.5;
+            let taken = own.half > 0.0 && own.inside(i as f32 * step - half, half - j as f32 * step) > -0.01;
+            let c = if taken { [1.0, 0.0, 0.0, 1.0] } else { points.cover(i, j) };
+            at.push([corner.x + i as f32 * step, points.height(i, j), corner.y + s.wide as f32 - j as f32 * step]);
+            up.push(points.up(i, j).to_array());
+            // Metres inside the turf, as near as the paint tells.
+            inside.push([(c[1] - 0.5) * 2.0, 0.0]);
+            cover.push(c);
+        }
+    }
+    if cover.iter().all(|c| c[1] < 0.1) {
+        return None;
+    }
+    let side = steps as u32 + 1;
+    let faces = (0..steps as u32).flat_map(|j| (0..steps as u32).flat_map(move |i| {
+        let [a, b, c, d] = [j * side + i, j * side + i + 1, (j + 1) * side + i + 1, (j + 1) * side + i];
+        [a, b, c, a, c, d]
+    }));
+    Some(
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::MAIN_WORLD)
+            .with_inserted_indices(Indices::U32(faces.collect()))
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, up)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, cover)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, inside),
+    )
+}
+
+fn solid(points: &Points, steps: usize, wide: f32, own: Own) -> Collider {
+    // By x, then by z.
+    let step = wide / steps as f32;
+    let place = |k: usize| k as f32 * step - wide * 0.5;
+    let heights = (0..=steps).map(|i| (0..=steps).map(|k| points.height(i, steps - k) - own.dip(place(i), place(k), step)).collect()).collect();
+    Collider::heightfield(heights, Vec3::new(wide, 1.0, wide))
+}
+
+/// Ground in tiles, a field of heights. Rays go through it quickly, but asking how near
+/// something is to it goes over every triangle it has: ask by a ray straight down.
+#[derive(Component)]
+pub struct Heights;
+
+/// Deep sea on all sides of the land, as far as can be seen from its edge.
+fn open_sea(size: i32, level: f32) -> Mesh {
+    const CELL: i32 = 128;
+    let half = size / 2;
+    let out = (VIEW as i32 / CELL + 1) * CELL + half;
+    let many = out * 2 / CELL;
+    let place = |i: i32| i * CELL - out;
+    let (mut at, mut faces) = (vec![], Vec::<u16>::new());
+    for j in 0..=many {
+        for i in 0..=many {
+            at.push([place(i) as f32, level, -place(j) as f32]);
+        }
+    }
+    for j in 0..many {
+        for i in 0..many {
+            // The land has its own.
+            if [i, j].iter().all(|&k| (-half..half).contains(&place(k))) {
+                continue;
+            }
+            let p = |i: i32, j: i32| (j * (many + 1) + i) as u16;
+            let [a, b, c, d] = [p(i, j), p(i + 1, j), p(i + 1, j + 1), p(i, j + 1)];
+            faces.extend([a, b, c, a, c, d]);
+        }
+    }
+    let all = at.len();
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; all])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0f32, 1.0, 0.0, 1.0]; all])
+        .with_inserted_indices(Indices::U16(faces))
+}
+
+/// The sea over a patch, where there is any. It knows what `sea_mesh` in
+/// blender/make_land.py tells it: how deep it is, and how far the shore.
+fn water(points: &Points, steps: usize, wide: f32, level: f32, own: Own) -> Option<Mesh> {
+    let side = steps + 1;
+    let step = wide / steps as f32;
+    let (mut at, mut known, mut wet) = (Vec::with_capacity(side * side), Vec::with_capacity(side * side), vec![false; side * side]);
+    for j in 0..side {
+        for i in 0..side {
+            let deep = level - points.height(i, j);
+            let up = points.up(i, j);
+            let shore = (deep / (up.xz().length() / up.y.max(0.05)).max(0.06)).clamp(-20.0, 40.0);
+            wet[j * side + i] = deep > -1.4;
+            at.push([i as f32 * step - wide * 0.5, level, wide * 0.5 - j as f32 * step]);
+            known.push([((deep + 1.0) / 9.0).clamp(0.0, 1.0), (shore / 40.0 + 0.25).clamp(0.0, 1.0), 0.0, 1.0]);
+        }
+    }
+    let mut faces: Vec<u16> = vec![];
+    for j in 0..steps {
+        for i in 0..steps {
+            let [a, b, c, d] = [j * side + i, j * side + i + 1, (j + 1) * side + i + 1, (j + 1) * side + i];
+            let taken = own.half > 0.0 && [a, b, c, d].iter().all(|&v| own.inside(at[v][0], at[v][2]) > -0.01);
+            if !taken && (wet[a] || wet[b] || wet[c] || wet[d]) {
+                faces.extend([a, b, c, a, c, d].map(|v| v as u16));
+            }
+        }
+    }
+    if faces.is_empty() {
+        return None;
+    }
+    let up = vec![[0.0, 1.0, 0.0]; at.len()];
+    Some(
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, up)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, known)
+            .with_inserted_indices(Indices::U16(faces)),
+    )
+}
+
+/// A patch of ground round its own middle, with a skirt that hides the crack
+/// where it meets one with fewer points.
+/// None where the scene has all of it.
+fn ground(points: &Points, steps: usize, wide: f32, own: Own) -> Option<Mesh> {
+    let side = steps + 1;
+    let step = wide / steps as f32;
+    let many = side * side + 4 * side;
+    let (mut at, mut up, mut cover) = (Vec::with_capacity(many), Vec::with_capacity(many), Vec::with_capacity(many));
+    for j in 0..side {
+        for i in 0..side {
+            let (x, z) = (i as f32 * step - wide * 0.5, wide * 0.5 - j as f32 * step);
+            at.push([x, points.height(i, j) - own.dip(x, z, step), z]);
+            up.push(points.up(i, j).to_array());
+            cover.push(points.cover(i, j));
+        }
+    }
+    let mut faces: Vec<u32> = Vec::with_capacity(steps * (steps + 4) * 6);
+    let p = |i: usize, j: usize| (j * side + i) as u32;
+    for j in 0..steps {
+        for i in 0..steps {
+            let [a, b, c, d] = [p(i, j), p(i + 1, j), p(i + 1, j + 1), p(i, j + 1)];
+            if [a, b, c, d].iter().all(|&v| own.dip(at[v as usize][0], at[v as usize][2], step) > 0.0) {
+                continue;
+            }
+            // Along the flatter diagonal, as in blender/make_land.py: ridges stay crisp.
+            let h = |v: u32| at[v as usize][1];
+            if (h(a) - h(c)).abs() > (h(b) - h(d)).abs() {
+                faces.extend([a, b, d, b, c, d]);
+            } else {
+                faces.extend([a, b, c, a, c, d]);
+            }
+        }
+    }
+    if faces.is_empty() {
+        return None;
+    }
+    let deep = 0.3 + step * 1.5;
+    let rims: [Vec<u32>; 4] = [
+        (0..side).map(|i| p(i, 0)).collect(),
+        (0..side).map(|j| p(steps, j)).collect(),
+        (0..side).rev().map(|i| p(i, steps)).collect(),
+        (0..side).rev().map(|j| p(0, j)).collect(),
+    ];
+    for rim in rims {
+        let first = at.len() as u32;
+        for &v in &rim {
+            let [x, y, z] = at[v as usize];
+            at.push([x, y - deep, z]);
+            up.push(up[v as usize]);
+            cover.push(cover[v as usize]);
+        }
+        for k in 0..steps {
+            let (a, b, low) = (rim[k], rim[k + 1], first + k as u32);
+            faces.extend([a, low, b, b, low, low + 1]);
+        }
+    }
+    let faces = Indices::U16(faces.into_iter().map(|v| v as u16).collect());
+    let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, up)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, cover)
+        .with_inserted_indices(faces);
+    Some(mesh)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::origin::AGAIN;
+
+    const STEPS: usize = 4;
+
+    /// Ground that is different everywhere, so nothing can be the wrong way round.
+    fn file() -> Vec<u8> {
+        let side = STEPS + 1;
+        let mut raw = vec![0; side * side * POINT];
+        for j in 0..side {
+            for i in 0..side {
+                let high = (i * 1000 + j * 7000) as u16;
+                raw[(j * side + i) * 2..][..2].copy_from_slice(&high.to_le_bytes());
+            }
+        }
+        raw
+    }
+
+    fn points(raw: &[u8]) -> Points<'_> {
+        Points { raw, row: STEPS + 1, all: (STEPS + 1) * (STEPS + 1), from: (0, 0), every: 1, low: 0.0, span: 65.535 }
+    }
+
+    #[test]
+    fn you_stand_on_what_you_see() {
+        let raw = file();
+        let shape = solid(&points(&raw), STEPS, 8.0, Own::default());
+        let mesh = ground(&points(&raw), STEPS, 8.0, Own::default()).unwrap();
+        for p in mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().iter().take(25) {
+            let from = Vec3::new(p[0] * 0.99, 100.0, p[2] * 0.99);
+            let (far, _) = shape.cast_ray(Vec3::ZERO, Quat::IDENTITY, from, Vec3::NEG_Y, 200.0, true).expect("ground");
+            assert!((100.0 - far - p[1]).abs() < 0.3, "{p:?} but solid at {}", 100.0 - far);
+        }
+    }
+
+    #[test]
+    fn a_square_stays_put_when_the_middle_moves() {
+        let s = Square { wide: 32, x: 40, y: -7 };
+        let moved = Origin(IVec2::new(1024, 512));
+        assert_eq!(s.middle(Origin::default()), Vec3::new(1296.0, 0.0, 208.0));
+        assert_eq!(s.middle(Origin::default()) - Vec3::new(1024.0, 0.0, 512.0), s.middle(moved));
+        // Found again from where it is now, and its plants get the same numbers.
+        assert_eq!(Square::holding(s.middle(moved), 32, moved), s);
+        assert_eq!(frame(s.least()), frame(s.least() + IVec2::new(AGAIN, -3 * AGAIN)));
+    }
+
+    #[test]
+    fn faces_look_up() {
+        let raw = file();
+        let mesh = ground(&points(&raw), STEPS, 8.0, Own::default()).unwrap();
+        let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().to_vec();
+        let faces: Vec<usize> = mesh.indices().unwrap().iter().collect();
+        for f in faces.chunks(3).take(STEPS * STEPS * 2) {
+            let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(at[f[k]]));
+            assert!((b - a).cross(c - a).y > 0.0);
+        }
+    }
+
+    #[test]
+    fn the_land_leaves_room_for_ground_of_the_scene() {
+        let raw = file();
+        // The place ends in the middle of the square, going along x.
+        let own = Own { half: 60.0, from: Vec2::new(60.0, 0.0) };
+        let mesh = ground(&points(&raw), STEPS, 8.0, own).unwrap();
+        let shape = solid(&points(&raw), STEPS, 8.0, own);
+        let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().to_vec();
+        let whole = points(&raw);
+        for j in 0..=STEPS {
+            for i in 0..=STEPS {
+                let low = whole.height(i, j) - at[j * (STEPS + 1) + i][1];
+                assert_eq!(low > 0.5, i < 2, "point {i} {j} is {low} lower");
+            }
+        }
+        // Nothing is drawn further in than the one strip that dips under the edge.
+        let faces: Vec<usize> = mesh.indices().unwrap().iter().collect();
+        assert!(faces.chunks(3).take(STEPS * STEPS * 2).all(|f| f.iter().any(|&v| at[v][0] >= 0.0) || f.iter().any(|&v| v >= 25)));
+        let (far, _) = shape.cast_ray(Vec3::ZERO, Quat::IDENTITY, Vec3::new(-3.9, 100.0, 0.0), Vec3::NEG_Y, 200.0, true).expect("ground");
+        assert!(100.0 - far < whole.height(0, 2) - 0.5);
+        let inside = Own { half: 60.0, from: Vec2::ZERO };
+        assert!(ground(&points(&raw), STEPS, 8.0, inside).is_none());
+    }
+
+    #[test]
+    fn squares_know_their_place() {
+        let s = Square::holding(Vec3::new(33.0, 0.0, -65.0), 32, Origin::default());
+        assert_eq!((s.x, s.y), (1, 2));
+        assert_eq!(s.away(Vec3::new(33.0, 5.0, -65.0), Origin::default()), 0.0);
+        assert!(Square { wide: 64, x: 0, y: 1 }.overlaps(s) && !Square { wide: 64, x: 1, y: 1 }.overlaps(s));
+        assert!(s.quarters().iter().all(|q| q.overlaps(s)));
+    }
+
+    #[test]
+    fn the_open_sea_begins_where_the_land_ends() {
+        let mesh = open_sea(1024, 0.0);
+        let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+        let Some(Indices::U16(faces)) = mesh.indices() else { panic!("no faces") };
+        let mut covered = 0.0;
+        for f in faces.chunks(3) {
+            let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(at[f[k] as usize]));
+            let up = (b - a).cross(c - a);
+            assert!(up.y > 0.0, "it is seen from above");
+            covered += up.y * 0.5;
+            let middle = (a + b + c) / 3.0;
+            assert!(middle.x.abs().max(middle.z.abs()) > 512.0);
+        }
+        let out = at.iter().map(|p| p[0]).fold(0.0, f32::max);
+        assert!(out >= 512.0 + VIEW);
+        assert_eq!(covered, (2.0 * out).powi(2) - 1024.0 * 1024.0);
+    }
+}

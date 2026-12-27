@@ -10,6 +10,8 @@
   scripts/board release 7 "words" --as NAME   stop; the words say what is left
   scripts/board take 7 --as NAME              take over from an agent gone quiet
   scripts/board add next|ideas|owner|decided "words" --as NAME
+  scripts/board add shelf "Model: a lobster pot" --as NAME     or "Plan: ...": what waits finished. Best first, so
+        --first                               puts it on top. 5 models and 3 plans at most
   scripts/board strike 7 "why" --as NAME      take a line off that no longer holds
 
 NAME is yours for the whole session: claude, codex, gemini, claude-2. Instead of
@@ -20,10 +22,11 @@ import argparse, datetime, fcntl, os, re, subprocess, sys, tempfile
 HOME = os.environ.get("MINDTIDE_BOARD_DIR", "/home/kora/mindtide-board")
 FILE = os.path.join(HOME, "BOARD.md")
 QUIET_HOURS = 3
-LEFT, DOING, NEXT, IDEAS, OWNER, DECIDED, DONE = (
-    "Where I left off", "Doing now", "Next", "Ideas", "Needs the owner", "Decided", "Done")
-LISTS = {"next": NEXT, "ideas": IDEAS, "owner": OWNER, "decided": DECIDED}
+LEFT, DOING, NEXT, SHELF, IDEAS, OWNER, DECIDED, DONE = (
+    "Where I left off", "Doing now", "Next", "Shelf", "Ideas", "Needs the owner", "Decided", "Done")
+LISTS = {"next": NEXT, "shelf": SHELF, "ideas": IDEAS, "owner": OWNER, "decided": DECIDED}
 NOTHING = "- Nothing right now."
+ROOM = {"Model": 5, "Plan": 3}
 
 
 def fail(text):
@@ -69,6 +72,9 @@ def section(parts, title):
     for name, items in parts:
         if name == title:
             return items
+    if title == SHELF:  # the board is older than its shelf
+        parts.insert(next((i for i, (name, _) in enumerate(parts) if name == IDEAS), len(parts)), [SHELF, []])
+        return section(parts, SHELF)
     fail(f'the board has lost its "{title}" section; put it back by hand')
 
 
@@ -110,6 +116,7 @@ def main():
     p.add_argument("--as", dest="who", default=os.environ.get("AGENT"))
     p.add_argument("--holds", action="append", default=[])
     p.add_argument("--owner-said-so", action="store_true")
+    p.add_argument("--first", action="store_true")
     p.add_argument("-h", "--help", action="store_true")
     a = p.parse_args()
     if a.help:
@@ -179,7 +186,7 @@ def main():
                 taken = find(parts, n, [DOING])
                 if taken:
                     fail(f"#{n} is taken: {taken[2][0][2:]}")
-                n, _, items, item = at([NEXT, IDEAS])
+                n, _, items, item = at([NEXT, SHELF, IDEAS])
                 text = words(item)
                 items.remove(item)
             else:
@@ -222,10 +229,17 @@ def main():
                 fail("add to one of: " + ", ".join(LISTS))
             n = last + 1
             tag = "" if said[0] == "decided" else f"`#{n}` "
-            section(parts, LISTS[said[0]]).append([f"- {tag}{said[1]}"])
+            items = section(parts, LISTS[said[0]])
+            if said[0] == "shelf":
+                kind = said[1].split(":")[0]
+                if kind not in ROOM:
+                    fail('the shelf takes "Model: ..." or "Plan: ..."')
+                if sum(words(i).startswith(kind + ":") for i in items) >= ROOM[kind]:
+                    fail(f"the shelf is full: {ROOM[kind]} of that kind at most. Improve what is there, or strike one")
+            items.insert(0 if a.first else len(items), [f"- {tag}{said[1]}"])
             told = f"{'#%d ' % n if tag else ''}{a.who} adds to {said[0]}: {said[1]}"
         else:
-            n, title, items, item = at([NEXT, IDEAS, OWNER])
+            n, title, items, item = at([NEXT, SHELF, IDEAS, OWNER])
             items.remove(item)
             told = f"#{n} {a.who} strikes from {title}: {words(item)} ({said[1]})"
         if not doing:

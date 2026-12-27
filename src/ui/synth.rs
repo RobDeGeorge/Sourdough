@@ -848,3 +848,59 @@ pub const SOUNDS: [&str; 20] = [
     "step_sand", "step_grass", "step_dirt", "step_stone", "step_wood", "step_water", "splash", "flare", "hiss", "catch", "oar", "gull", "rung", "hood", "legs", "touchdown", "clang", "knock_heavy", "knock_light", "knock_stone",
 ];
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+    use web_audio_api::context::OfflineAudioContext;
+    use web_audio_api::worklet::{AudioParamValues, AudioWorkletGlobalScope, AudioWorkletNode, AudioWorkletNodeOptions, AudioWorkletProcessor};
+
+    /// Writes down when it was last worked out. It goes when nothing before it is left.
+    struct Last(Arc<AtomicU64>);
+
+    impl AudioWorkletProcessor for Last {
+        type ProcessorOptions = Arc<AtomicU64>;
+
+        fn constructor(last: Self::ProcessorOptions) -> Self {
+            Self(last)
+        }
+
+        fn process<'a, 'b>(&mut self, _: &'b [&'a [&'a [f32]]], _: &'b mut [&'a mut [&'a mut [f32]]], _: AudioParamValues<'b>, now: &'b AudioWorkletGlobalScope) -> bool {
+            self.0.store(now.current_frame, Relaxed);
+            false
+        }
+    }
+
+    /// On 27 December every step left some filters running for good, and after two hundred the
+    /// sound broke up: the owner heard it.
+    #[test]
+    fn a_sound_that_is_over_is_let_go() {
+        const RATE: f32 = 48000.0;
+        const LONG: f64 = 24.0;
+        let mut s = Synth::new(OfflineAudioContext::new(2, (RATE as f64 * LONG) as usize, RATE), 4242);
+        let mut played = Vec::new();
+        for round in 0..4 {
+            for (i, what) in SOUNDS.into_iter().enumerate() {
+                let when = (round * SOUNDS.len() + i) as f64 * 0.1;
+                let last = Arc::new(AtomicU64::new(0));
+                let options = AudioWorkletNodeOptions { processor_options: last.clone(), ..Default::default() };
+                let probe = AudioWorkletNode::new::<Last>(&s.ctx, options);
+                s.out = s.gain(1.0);
+                chain(&[&s.out, &probe, &s.ctx.destination()]);
+                s.at(when);
+                s.play(what, 1.0, [1.0, 0.0, 0.0]);
+                played.push((what, when, last));
+            }
+        }
+        s.out = s.gain(1.0); // the last one's too has no handle left
+        let _ = s.ctx.start_rendering_sync();
+        let left: Vec<_> = played
+            .iter()
+            .map(|(what, when, last)| (*what, last.load(Relaxed) as f64 / RATE as f64 - when))
+            .filter(|(_, long)| !(0.01..12.0).contains(long))
+            .collect();
+        assert!(left.is_empty(), "{} of {} never end, or never began: {left:?}", left.len(), played.len());
+    }
+}
