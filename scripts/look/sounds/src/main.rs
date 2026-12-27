@@ -24,6 +24,7 @@ fn main() {
         write(&format!("{out}/{name}.f32"), 40.0, &|s, _| { s.air(air); if name == "all" { s.engine(Engine { power: 0.6, burn: 0.0, speed: 15.0, near: 0.7, way: [0.0, 0.0, -1.0], inside: false }) } });
     }
     write(&format!("{out}/bed-ship.f32"), 40.0, &|s, _| { s.air(still); s.engine(Engine { power: 0.6, burn: 0.0, speed: 15.0, near: 0.7, way: [0.0, 0.0, -1.0], inside: false }) });
+    write(&format!("{out}/bed-ship-hurry.f32"), 40.0, &|s, _| { s.air(still); s.engine(Engine { power: 1.0, burn: 1.0, speed: 30.0, near: 0.7, way: [0.0, 0.0, -1.0], inside: false }) });
     // One every three seconds, twelve of them.
     for name in synth::SOUNDS { write(&format!("{out}/{name}.f32"), 36.0, &|s, t| { if (t / 0.05).round() as u32 % 60 == 10 { s.play(name, 1.0, [1.0, 0.0, 0.0]); } }); }
 }
