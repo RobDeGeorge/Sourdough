@@ -1,0 +1,174 @@
+//! The loader stays until all that can be seen here can be drawn. Outside the browser the engine
+//! gets its programs for the graphics card ready beside the game, and leaves out what still waits
+//! for one: the world would begin black, and grass come up as one turns round. So behind the
+//! loader the camera looks about once where one arrives, and then we wait for what it asked for.
+//! `MINDTIDE_TOUR=all` goes on to every named place, to see in the log what they ask for beyond that.
+
+use bevy::prelude::*;
+use bevy::render::render_resource::PipelineCache;
+use bevy::render::{Render, RenderApp, RenderSystems};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+use super::keep::Kept;
+use super::{Panel, unattended};
+use crate::area::{AreaHandles, Lore};
+use crate::messages::ToUi;
+use crate::player::{CameraSystems, PlayerCamera};
+use crate::state::NotYet;
+
+/// Pictures in a row with nothing left to wait for: the card is told of a view some pictures late.
+const QUIET: u32 = 12;
+/// Rather a thing that comes late than a loader for ever.
+const LONGEST: f32 = 40.0;
+
+/// How many programs are still being made, and how many there are in all.
+#[derive(Resource, Clone, Default)]
+struct Waiting(Arc<AtomicUsize>, Arc<AtomicUsize>);
+
+/// Whether the window has shown anything yet.
+#[derive(Resource)]
+pub struct Drawn(pub bool);
+
+/// The views still to be had, and since when we wait.
+#[derive(Resource, Default)]
+pub struct Curtain {
+    /// What the loader says we are at.
+    pub doing: String,
+    views: Vec<Transform>,
+    /// The other places, if they are asked for.
+    later: Vec<Transform>,
+    down: bool,
+    since: f32,
+    quiet: u32,
+}
+
+pub struct CurtainPlugin;
+
+impl Plugin for CurtainPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Curtain>().insert_resource(Drawn(unattended()));
+        if unattended() {
+            return;
+        }
+        let waiting = Waiting::default();
+        app.insert_resource(waiting.clone())
+            .insert_resource(NotYet(true))
+            .add_systems(Update, loader_first.run_if(|wait: Res<NotYet>, drawn: Res<Drawn>| wait.0 || !drawn.0))
+            .add_systems(Update, look_about.after(CameraSystems).after(super::hear_game));
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            render.insert_resource(waiting).add_systems(Render, count.in_set(RenderSystems::Cleanup));
+        }
+    }
+}
+
+/// Lets the world be built once the loader can be seen, which needs programs of its own; nothing
+/// moves while it is built. A computer that is slow about them builds without waiting for ever.
+/// Only what was drawn may go over the whole screen, and that gets a moment: time and not pictures,
+/// for a desktop may make a show of it.
+fn loader_first(waiting: Res<Waiting>, time: Res<Time<Real>>, kept: Res<Kept>, mut drawn: ResMut<Drawn>, mut wait: ResMut<NotYet>, mut quiet: Local<u32>, mut since: Local<Option<f32>>) {
+    let now = time.elapsed_secs();
+    let ready = waiting.1.load(Relaxed) > 0 && waiting.0.load(Relaxed) == 0;
+    *quiet = if ready { *quiet + 1 } else { 0 };
+    if *quiet > 4 && !drawn.0 {
+        drawn.0 = true;
+        *since = Some(now);
+    }
+    let settled = since.is_some_and(|since| now - since >= if kept.full_screen { 0.5 } else { 0.0 });
+    if wait.0 && (settled || now > 4.0) {
+        wait.0 = false;
+        info!("start: the loader shows after {now:.1} s");
+    }
+}
+
+fn count(cache: Res<PipelineCache>, waiting: Res<Waiting>) {
+    waiting.0.store(cache.waiting_pipelines().count(), Relaxed);
+    waiting.1.store(cache.pipelines().count(), Relaxed);
+}
+
+/// From each place its own view, and the three to the sides and behind.
+fn views(places: impl Iterator<Item = ([f32; 3], [f32; 3])>) -> Vec<Transform> {
+    places
+        .flat_map(|(pos, target)| {
+            let ahead = Transform::from_translation(pos.into()).looking_at(target.into(), Vec3::Y);
+            (0..4).map(move |i| Transform { rotation: Quat::from_rotation_y(i as f32 * std::f32::consts::FRAC_PI_2) * ahead.rotation, ..ahead })
+        })
+        .collect()
+}
+
+fn look_about(
+    mut events: MessageReader<ToUi>,
+    waiting: Res<Waiting>,
+    time: Res<Time<Real>>,
+    lore: Res<Assets<Lore>>,
+    handles: Option<Res<AreaHandles>>,
+    mut curtain: ResMut<Curtain>,
+    mut panel: ResMut<Panel>,
+    mut camera: Query<&mut Transform, With<PlayerCamera>>,
+) {
+    let now = time.elapsed_secs();
+    for event in events.read() {
+        if matches!(event, ToUi::Ready { .. }) {
+            let places = handles.as_ref().and_then(|h| lore.get(&h.lore)).map(|l| &l.places);
+            let spots = places.into_iter().flat_map(|p| p.values()).map(|s| (s.pos, s.target));
+            *curtain = Curtain { doing: String::new(), down: true, since: now, ..default() };
+            if std::env::var("MINDTIDE_TOUR").is_ok_and(|v| v == "all") {
+                curtain.later = views(spots);
+            }
+            curtain.views = camera.single().map(|c| views([(c.translation.into(), (c.translation + *c.forward()).into())].into_iter())).unwrap_or_default();
+            info!("start: the world stands after {now:.1} s");
+        }
+    }
+    if !curtain.down {
+        return;
+    }
+    let Ok(mut camera) = camera.single_mut() else { return };
+    if let Some(view) = curtain.views.pop() {
+        *camera = view;
+        curtain.doing = format!("Looking round: {} views to go", curtain.views.len() + 1);
+        if curtain.views.len() % 4 == 0 {
+            info!("start: {now:.1} s, {} views to go, {} of {} programs to go", curtain.views.len(), waiting.0.load(Relaxed), waiting.1.load(Relaxed));
+        }
+        if curtain.views.is_empty() {
+            info!("start: looked round after {now:.1} s, {} of {} programs to go", waiting.0.load(Relaxed), waiting.1.load(Relaxed));
+        }
+        return;
+    }
+    // From here on it is where the player stands.
+    curtain.quiet = if waiting.0.load(Relaxed) == 0 { curtain.quiet + 1 } else { 0 };
+    let left = waiting.0.load(Relaxed);
+    // Not how many are left: ten of the hundred take nearly all the time, and the number would stand still.
+    let seconds = (now - curtain.since) as u32;
+    curtain.doing = if left > 0 { format!("Getting the graphics card ready, {seconds} s. The first time takes longest") } else { "Opening the door".into() };
+    let late = now - curtain.since > LONGEST;
+    if curtain.quiet >= QUIET && !curtain.later.is_empty() {
+        info!("start: ready where one arrives after {now:.1} s, {} programs", waiting.1.load(Relaxed));
+        curtain.views = std::mem::take(&mut curtain.later);
+        curtain.quiet = 0;
+        return;
+    }
+    if curtain.quiet >= QUIET || late {
+        if late {
+            warn!("{} drawing programs are still not ready", waiting.0.load(Relaxed));
+        }
+        info!("start: all can be drawn after {now:.1} s, {} programs", waiting.1.load(Relaxed));
+        curtain.down = false;
+        if matches!(*panel, Panel::Arriving) {
+            *panel = Panel::None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_looks_all_round() {
+        let views = views([([1.0, 2.0, 3.0], [1.0, 2.0, 9.0])].into_iter());
+        let ahead: Vec<Vec3> = views.iter().map(|v| v.forward().round()).collect();
+        assert!(views.iter().all(|v| v.translation == Vec3::new(1.0, 2.0, 3.0)));
+        assert_eq!(ahead.iter().copied().sum::<Vec3>(), Vec3::ZERO);
+        assert_eq!(ahead[0], Vec3::Z);
+    }
+}

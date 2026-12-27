@@ -11,7 +11,7 @@ const profile = mkdtempSync(join(tmpdir(), 'mindtide-web-'));
 const port = 9500 + Math.floor(Math.random() * 400);
 const browser = spawn('chromium', [
   '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
-  '--window-size=1280,720', '--use-angle=vulkan', '--ignore-gpu-blocklist', 'about:blank',
+  '--window-size=1280,720', '--use-angle=vulkan', '--ignore-gpu-blocklist', '--disable-features=BackForwardCache', 'about:blank',
 ], { stdio: 'ignore' });
 
 let failed = 0;

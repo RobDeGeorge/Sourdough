@@ -4,7 +4,7 @@ for a in ${@:-twinmoon_cove}; do
   # The cove's lighthouse and house go up on the new land; the furniture comes
   # last, since props.py clears away everything called Prop_ or Seat_.
   b $a make_land
-  [ $a != twinmoon_cove ] || b $a station
+  [ $a != twinmoon_cove ] || { b $a station; b $a bottle; }
   b $a props
   [ $a != twinmoon_cove ] || b $a furnish
   b $a export_area

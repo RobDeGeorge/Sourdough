@@ -94,6 +94,11 @@ waiting for tests, most of them speed tests of the same slowdown. So:
   Started any other way it spoils everybody's speeds, and their checks fail for nothing. That goes for a
   long Python job too, such as baking tiles. `mt photo` and `mt quick` build that way by themselves.
   Native builds go one at a time, everybody's together, and wait for memory: so `scripts/mt spare cargo ...`, never a bare `cargo`.
+  They stand in a line: unit tests first, whole builds twenty minutes further back. Every `cargo` inside `mt spare` does, in `bash -c "..."` too.
+  Beside a whole build only one world runs, beside other builds two, else three, and what has just begun counts with all it will need.
+  A world of your own (`scripts/mt spare ... target/debug/mindtide`) waits for such a place too;
+  one that a script starts inside `mt spare bash ...` cannot be seen beforehand, so start the world itself that way.
+  A folder that has no engine built for that kind of build takes the finished parts from one that has, so only the game is compiled.
 - Small Blender work, on a scratch file or a single thing, need not wait for `.building`:
   `scripts/mt spare --cap 3 blender --background ...`. It gets 3 GB and no more, and no graphics card, so
   it is for building and exporting. Rendering, `mt land` and the whole cove still go one at a time.
@@ -111,6 +116,8 @@ waiting for tests, most of them speed tests of the same slowdown. So:
    does not see that something looks wrong or is not drawn at all; `scripts/mt turn scripts/mt walk --drawn <route>`
    takes pictures. Changed how the ship flies or looks? Do that with `tests/routes/cove_ship.json`, and show
    those pictures for the review. `quick` opens no browser and measures nothing.
+   Did zion build it? `scripts/mt quick walks --dist <folder>` takes the program and the unit tests from there, made by
+   `scripts/elsewhere.sh`, compiles nothing, and only walks. It refuses what was made from other sources than your last commit.
 3. **The full check, together with others:** is anybody else's branch ready, or soon? The board says.
    `scripts/mt batch work/one work/two work/three --as yourname > target/night/batch.log 2>&1 &`, two to five of them.
    They are put together when the turn comes, on what is live then, so somebody else going live
@@ -118,6 +125,8 @@ waiting for tests, most of them speed tests of the same slowdown. So:
    by halves, leaves it out, and checks the rest again. A part that passes when repeated is nobody's fault:
    the check goes on from there, and says so at the end. At most one branch in a batch may change a
    Blender scene. `TOO SLOW` is for the lot: `scripts/mt speed` in each folder says which.
+   Read its NOTE lines as well, they fail nothing: pictures that came later than 33 ms (`late.txt`, live beside new), and how
+   long after the start the desktop's tower, house and rock are there. The eye stands still: a hitch in walking is not in them.
    Nobody else ready? One branch alone may go as a batch too, and need not mind who goes live before its turn. Or
    `check`, in the background, about twenty minutes, or about three if
    only `web/` has changed (it sees that for itself):
@@ -129,7 +138,8 @@ waiting for tests, most of them speed tests of the same slowdown. So:
    check: the program is live's, so nothing is built; the page is tried in the browser and the ten spots are measured.
    That goes for shaders, textures, `web/`, views, and, with the walks, for `assets/recipes/`, `assets/switches.json` and `area.json`
    (`scripts/mt quick walks` first, in your folder, and they are not walked again in the turn). The program, `scene.glb`, `layout.json`
-   and the routes always get the full check. What goes live after the short check gets the full one afterwards by itself,
+   and the routes always get the full check. Only shaders, textures or views? Then no browser test either: three more pictures
+   (`see/` beside the results: the ship's seat, the dock at night, under water) that whoever reviews has to look at. What goes live after the short check gets the full one afterwards by itself,
    behind everybody else; if it fails twice the board says so, and then: look, and `scripts/mt back`. `check full` does it all at once.
 4. **Somebody else looks at it.** In a batch that goes branch by branch, `scripts/mt review work/one ok|no "..." --as
    yourname`; it can be done before the batch runs, from the author's pictures, and holds until the game in the
@@ -256,6 +266,9 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/burning.rs` | wood on the camp fire: catches, flares, crumbles |
 | `src/world/hand_lamp.rs` | the lantern you can carry; put down, it works out its own shadow map with rays |
 | `src/world/seats.rs` | places to sit |
+| `src/world/doors.rs` | doors that swing when you press E, and wait for whoever stands in their way |
+| `src/world/slates.rs` | the slates of the roofs, drawn only as far as they can be seen |
+| `src/world/glass.rs` | glass you look through, for whatever wears `Glass_Bottle` in Blender (`glass.wesl`) |
 | `web/console.js`, `src/world/orders.rs` | the console (T): the commands; fetching and tidying loose things. Named places are `places` in an area's `lore.json` |
 | `web/place.js`, `src/player/arrive.rs` | the compass and coordinates (P); finding ground to stand on for `tp x z` |
 | `web/terminal.js` | the box to type in that the console and the Claude terminal share |
@@ -264,7 +277,7 @@ the world looks wrong: look at `target/shots/`.
 | `web/notes.js` | leaving a note (N), the notes and the board as pages of the menu |
 | `src/world/contact.rs` | shade where loose things touch the ground |
 | `src/world/stones.rs`, `footprints.rs` | things the player does to the place |
-| `src/world/hearing.rs` | what can be heard here; `web/sound.js` makes the sounds |
+| `src/world/hearing.rs` | what can be heard here; `web/sound.js` makes the sounds, and outside the browser `src/ui/synth.rs`, the same ones with the same numbers: change both. `src/ui/sound.rs` runs it on a thread of its own |
 | `src/world/people.rs`, `birds.rs` | people breathing, blinking, looking at you; gulls |
 | `src/world/airspace.rs` | how far every place in the air is from the nearest thing, from all that is drawn; the gulls steer by it |
 | `src/world/hanging.rs` | lanterns that swing in the wind |
@@ -275,7 +288,7 @@ the world looks wrong: look at `target/shots/`.
 | `src/player/motion.rs` | how a body moves through solid things, with tests |
 | `src/player/swim.rs` | swimming, diving, climbing out with Space, with tests. Crouching is `low` in `motion.rs`; Ctrl is a tap, since Ctrl with W closes the page |
 | `src/player/camera.rs` | the view |
-| `src/ui/` | `web.rs` talks to `web/index.html`; `desktop.rs` is a plain stand-in |
+| `src/ui/` | `web.rs` talks to `web/index.html`; `desktop/` is the same interface inside the desktop game: `Panel` in `mod.rs` says what is open, `keep.rs` what is remembered in `~/.config/mindtide` |
 | `src/autotest.rs` | walks `tests/routes/*.json` (feature `autotest`) |
 
 ## Rules for the code
@@ -305,6 +318,7 @@ the world looks wrong: look at `target/shots/`.
 - When frames run late the page draws less sharply, or leaves out shadows (`Ease` in `src/state.rs`). `?sharp=0.6` and `?ease=2` set them by hand.
 - Export rounds the numbers in `scene.glb` (`blender/lib/slim.py`), and `scripts/mt` puts a `.gz` beside big files for the server to send.
 - The page asks again for files the server fails to send: `window.fetch` in `web/index.html`.
+- A sound changed in `web/sound.js` or `src/ui/synth.rs`? `scripts/look/sounds/` writes both to files, without a sound card, and lays them side by side: how loud, how high, left and right.
 - Sounds were shaped by comparing pictures of them with real recordings. Nobody has judged them by ear yet.
 - 24 lamps to an area: `MAX_LAMPS` in `air.rs`.
 - x runs north, z runs east, y is height: the sun comes up at +z and the sea is at -z. A view in `tests/views/` can say `"stand": [x, z]` to be put on the ground there.
@@ -317,6 +331,8 @@ the world looks wrong: look at `target/shots/`.
 - Ground, sea and plants come from `blender/land/<id>.py`: `docs/land.md`. `scripts/mt land <id>` replaces them, so never sculpt `Ground` by hand.
 - After changing anything built in Blender, run `blender/props.py` on the area: it redoes wood grain and baked shade.
   In the cove run `blender/furnish.py` after it, or the house stands empty; `scripts/look/rebuild.sh` does all of it in order.
+- The inside of the lighthouse is `blender/lib/tower_inside.py`, which `station.py` calls; the blue bottle is `blender/bottle.py`, run after it.
+  What counts as inside the tower is written three times and must agree: `TowerDef::holds` in `indoors.rs`, `in_tower` in air.wesl, `_house` in `blender/lib/shade.py`.
 - The lighthouse and the shell of the house come from `blender/station.py`, what is in the house from `blender/furnish.py`;
   the design is in `docs/house/`. Which room a place is in: `src/world/indoors.rs`, and `room_of` in air.wesl.
 - Build new things from photographs in `reference/`, by our own hand: `docs/art.md`, `docs/things.md`. No more downloaded models.
