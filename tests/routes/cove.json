@@ -706,6 +706,15 @@
    "grab": true
   },
   {
+   "name": "carry it along the porch",
+   "to": [
+    10.2,
+    12.2
+   ],
+   "expect": "reach",
+   "height": 6.55
+  },
+  {
    "name": "put it down before one's feet",
    "to": [
     10.2,
@@ -714,9 +723,9 @@
    "expect": "reach",
    "height": 6.55,
    "look": [
-    10.4,
-    6.3,
-    10.9
+    10.45,
+    6.9,
+    10.4
    ],
    "grab": true
   },
