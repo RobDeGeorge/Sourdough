@@ -216,7 +216,7 @@ blend() {
 # A gzipped twin beside every big file, for the web server to send instead.
 squeeze() {
   local f
-  find "$@" -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.glb' -o -name '*.json' -o -name '*.html' \) -size +2k -print0 |
+  find "$@" -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.glb' -o -name '*.json' -o -name '*.html' -o -path '*/desktop/mindtide' \) -size +2k -print0 |
     while IFS= read -r -d '' f; do
       if [ ! -f "$f.gz" ] || [ "$f" -nt "$f.gz" ]; then
         gzip -9nc "$f" >"$f.gz.new" && mv "$f.gz.new" "$f.gz"
@@ -1255,12 +1255,14 @@ t_desktop() {
   if [ -f "$LIVE/dist/desktop/mindtide" ] && as_live src Cargo.toml Cargo.lock; then
     echo "the desktop program is as it is live"
     cp -a "$LIVE/dist/desktop/mindtide" dist/desktop/mindtide
+    cp -a "$LIVE/dist/desktop/mindtide.gz" dist/desktop/ 2>/dev/null || true
   else
     if [ -n "${MT_ALONE:-}" ]; then one_build cargo build -q --release; else t_spare cargo build -q --release; fi
     cp target/release/mindtide dist/desktop/mindtide
   fi
   find web/desktop -maxdepth 1 -type f -exec cp {} dist/desktop/ \;
   python3 "$TOOLS/scripts/desktop_list.py" dist "$(vouched)" "$(git log -1 --no-merges --format=%s)"
+  squeeze dist/desktop # the program too: it is most of what travels
 }
 # As a player's computer gets it: installed from this build by the launcher, started, round the ten spots.
 t_desktoptest() {

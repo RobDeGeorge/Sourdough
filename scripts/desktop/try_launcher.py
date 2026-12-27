@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Tries web/desktop/mindtide.py against a pretend kora, in a home folder of its own: no game, no graphics.
     python3 scripts/desktop/try_launcher.py"""
-import hashlib, http.server, json, os, subprocess, sys, tempfile, threading, time
+import gzip, hashlib, http.server, json, os, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 LAUNCHER = open(os.path.join(HERE, "web/desktop/mindtide.py"), "rb").read()
 top = tempfile.mkdtemp(prefix="mt-launcher-", dir=os.environ.get("TMPDIR"))
 home = os.path.join(top, "home"); os.makedirs(home)
-served, asked, hurt = {}, [], {}
+served, asked, hurt, sent = {}, [], {}, []
 for name in ("kora", "other"):
     subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", os.path.join(top, name)], check=True)
 
@@ -21,6 +21,9 @@ def offer(d, by="kora"):
     served["/desktop/files.json"], served["/desktop/files.json.sig"] = raw, seal(raw, by)
 
 
+packs, twins = True, {}
+
+
 class Kora(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         asked.append(self.path)
@@ -32,7 +35,12 @@ class Kora(http.server.BaseHTTPRequestHandler):
             live("newer"); data = served[self.path]
         if data is None:
             self.send_error(404); return
-        self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers()
+        self.send_response(200)
+        # As kora does: packed for whoever says it can unpack, and only what has a packed twin.
+        if packs and "gzip" in self.headers.get("Accept-Encoding", "") and self.path.startswith(("/desktop/mindtide", "/assets/")):
+            data = twins.get(self.path) or gzip.compress(data); self.send_header("Content-Encoding", "gzip")
+        sent.append((self.path, self.headers.get("Accept-Encoding", ""), len(data)))
+        self.send_header("Content-Length", str(len(data))); self.end_headers()
         if how == "breaks once":
             del hurt[self.path]; self.wfile.write(data[:len(data) // 2]); self.connection.close(); return
         if how == "slow":
@@ -126,6 +134,19 @@ go(); check("not sent elsewhere for the program", (played() or [""])[0].startswi
 live("three"); hurt["/desktop/mindtide"] = "breaks once"
 go(); check("a connection that breaks is tried again", (played() or [""])[0].startswith("three"))
 check("two versions are kept, no more", len(os.listdir(os.path.join(data, "versions"))) == 2)
+
+def of(path): return [s for s in sent if s[0] == path]
+sent.clear(); live("packed", **{"assets/packed.bin": b"p" * 5_000_000}); go(); p = played(); s = of("/assets/packed.bin")
+check("fetched packed, five megabytes in one small answer", p and p[0].startswith("packed") and len(s) == 1 and s[0][2] < 50_000, (p, s))
+check("and unpacked right", open(os.path.join(data, "current/assets/packed.bin"), "rb").read() == b"p" * 5_000_000)
+for what, twin in {"an old twin, of another file": gzip.compress(b"q" * 4000), "a twin cut short": gzip.compress(os.urandom(4000))[:900], "a twin that is no twin": b"nonsense" * 50, "a twin that unpacks to gigabytes": gzip.compress(b"\0" * 300_000_000)}.items():
+    sent.clear(); live("twin", **{"assets/t.bin": what.encode() * 40}); twins["/assets/t.bin"] = twin
+    code, said = go(); p = played(); s = of("/assets/t.bin")
+    check(f"{what}: asked for again as it is", p and p[0].startswith("twin") and [a for _, a, _ in s] == ["gzip", "identity"], (p, s, said))
+    check("  and whole", open(os.path.join(data, "current/assets/t.bin"), "rb").read() == what.encode() * 40); twins.clear()
+packs = False; sent.clear(); live("plain", **{"assets/plain.bin": b"n" * 9000}); go(); p = played()
+check("a kora that packs nothing", p and p[0].startswith("plain") and len(of("/assets/plain.bin")) == 1, p); packs = True
+live("three"); go(); played()
 
 good = json.loads(served["/desktop/files.json"])
 def listing(change):
