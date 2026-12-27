@@ -2,6 +2,8 @@
 # Mindtide's one build tool. It works on the checkout you stand in, whichever checkout's copy of it you call;
 # standing in none, on the one it lies in. MT_HERE names another.
 set -euo pipefail
+# Only `quick --dist` may set this, further down, once it has looked at the program: never whoever calls.
+unset MT_PROGRAM
 TOOLS=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 if [ -z "${MT_HERE:-}" ]; then
   # Live's copy, called from another folder, once built in live's own folder without a word.
@@ -58,11 +60,11 @@ t_turn() {
   local waits="" since=$SECONDS
   if [ -z "${MT_LAST:-}" ]; then exec {waits}>"$LOCK.waits"; flock -s "$waits"; fi
   # Pictures and trials say that they wait, and builders let them by: `quiet`.
-  local short=""; if [ "$rank" = 2 ] && [ "$need" -le 3500 ]; then short=1; fi
+  local short=""; if [ "$rank" -gt 0 ] && [ "$need" -le 3500 ]; then short=1; fi
   # Its place among those of the same rank counts from when it could first have begun, and it keeps it however
   # often a build or memory comes between: a full check once waited 35 minutes while later ones went by.
-  # A full check goes before other jobs of its rank.
-  local place="" mine="" kind=1 told="" # told: that it waits, by the lock of its rank; opened anew it would be let go for a moment
+  # A full check goes before other jobs of its rank, but not for ever: `line_key`.
+  local place="" mine="" kind=2 told="" # told: that it waits, by the lock of its rank; opened anew it would be let go for a moment
   case "${*:1:2}" in */scripts/mt\ check|*/scripts/mt\ batch) kind=0 ;; esac
   while :; do
     until can_begin "$need"; do
@@ -97,6 +99,10 @@ t_turn() {
     exec 7>&- # and still says that it waits, unless it is for memory: above
     case "$better" in last) sleep "${LAST_LOOKS:-15}" ;; earlier) sleep 1 ;; *) sleep 0.2 ;; esac
   done
+  # With the turn in hand: how many others of rank 1 have begun since the last full check.
+  if [ "$rank" = 1 ]; then
+    if [ "$kind" = 0 ]; then echo 0 >"$LOCK.others"; else echo $(($(others) + 1)) >"$LOCK.others"; fi
+  fi
   if [ -n "$short" ]; then exec 3>"$BUILDING.short-runs"; flock -s 3
   elif [ "$rank" = 2 ]; then exec 3>"$BUILDING.long-runs"; flock -s 3; fi
   exec 6>&- 4>&-
@@ -104,12 +110,24 @@ t_turn() {
   [ -z "$mine" ] || { rm -f "$mine"; exec {place}>&-; }
   MT_LAST="" MT_ALONE=1 "$@" 7>&- 3>&-
 }
+# Whose turn is first, as a word to compare: full checks (0) before the others, each by when it came. But pictures of a few
+# minutes once stood over an hour behind check after check: after half an hour a job counts as a check that came just then:
+# in rank 1 every job, also a speed measuring, in rank 2 the short ones. Rank 2 still waits for all of rank 1.
+# Two such at most, one after another (`.testing.others`): then a check has its turn, if one waits.
+# Those who wait with a script from before this rule are 1 and never grow old, or each would let the other go first.
+others() { local n; n=$(cat "$LOCK.others" 2>/dev/null) || true; [[ "$n" =~ ^[0-9]{1,6}$ ]] || n=0; echo $((10#$n)); }
+line_key() {
+  local w=${1##*/}; local rank=${w%%-*}; w=${w#*-}
+  local came=${w%%-*} need=${w#*-}; need=${need%-*}
+  local kind=${came:0:1}; came=${came:1}
+  if [ "$kind" = 2 ] && { [ "$rank" = 1 ] || [ "$need" -le 3500 ]; } && [ "$(others)" -lt 2 ] && [ $(($(date +%s%N) - came)) -ge "${AGED:-1800}000000000" ]; then kind=0 came=$((came + ${AGED:-1800}000000000)); fi
+  echo "$kind$came"
+}
 # Does somebody of this rank wait who came before, or with a full check, and could begin now? One that lacks memory holds nobody up.
 earlier_one() {
-  local f need
-  for f in "$LOCK.line/$2"-*; do # in the order they came
-    [ "$f" != "$1" ] || return 1
-    [ -e "$f" ] || continue
+  local f need own; own=$(line_key "$1")
+  for f in "$LOCK.line/$2"-*; do
+    [ "$f" != "$1" ] && [ -e "$f" ] && [[ "$(line_key "$f")" < "$own" ]] || continue
     if flock -n "$f" true; then rm -f "$f"; continue; fi # its holder is dead
     need=${f#"$LOCK.line/$2"-*-}; need=${need%-*}
     ! can_begin "$need" || return 0
@@ -118,17 +136,30 @@ earlier_one() {
 }
 # What is free once everybody who has just begun has taken all they are going to take. At 0:58 on 27 December a build had
 # begun, three worlds set out within 45 seconds, before it had grown, and 1.1 GB of kora's memory was left.
-spare_mb() { echo $(($(free_mb) - $(build_to_come) - $(worlds_to_come))); }
+# Whether a browser build runs is asked once for both: two who look at the same moment can take each other for one.
+spare_mb() {
+  local web=no; ! web_runs || web=yes
+  echo $(($(free_mb) - $(build_to_come $web) - $(web_to_come $web) - $(worlds_to_come)))
+}
+# A browser build takes 5.4 GB. It says so from when it is about to begin until the compiler is done: `big_build`.
+# Also seen by its process: a check in line brings its own copy of this script, perhaps from before this rule.
+web_runs() { ! flock -n "$COMPILING.web" true || [ -n "$(ps -eo args | awk '/[c]argo build --profile web/ {print "yes"; exit}')" ]; }
+web_to_come() {
+  [ "$1" = yes ] || { echo 0; return; }
+  ps -eo rss,args | awk '/[r]ustc .*wasm32/ {n += $1} END {n = int(n / 1024); print (n < 5400 ? 5400 - n : 0)}'
+}
 # A native build that runs says what it needs at its height: whole builds of the game 4.2 GB, others 2.
 build_to_come() {
   local most=0 has
+  # Beside a browser build no native one runs, and `web_to_come` has the numbers.
+  if [ "${1:-}" = yes ] || { [ -z "${1:-}" ] && web_runs; }; then echo 0; return; fi
   if ! flock -s -n "$COMPILING" true; then most=$(cat "$COMPILING.most" 2>/dev/null || true); [[ "$most" =~ ^[0-9]+$ ]] || most=2000; fi
   [ "$most" -gt 0 ] || { echo 0; return; }
   has=$(ps -eo rss,args | awk '/[r]ustc / && !/wasm32/ {n += $1} END {print int(n / 1024)}')
   echo $((has < most ? most - has : 0))
 }
-# A world takes 2 GB, within its first minute; afterwards it has what it needs.
-worlds_to_come() { ps -eo etimes,rss,args | awk '$3 ~ /\/mindtide$/ && $1 < 60 && $2 < 2000000 {n += 2000 - $2 / 1024} END {print int(n)}'; }
+# A world takes 2 GB, within its first minute; afterwards it has what it needs. Trials are called mindtide-few and the like.
+worlds_to_come() { ps -eo etimes,rss,args | awk '$3 ~ /(^|\/)mindtide[^\/.]*$/ && $1 < 60 && $2 < 2000000 {n += 2000 - $2 / 1024} END {print int(n)}'; }
 free_mb() { awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo; }
 can_begin() { [ "$1" = 0 ] || { [ $(($(free_mb) - $(build_to_come))) -ge "$1" ] && flock -s -n "$BUILDING" true; }; }
 
@@ -243,6 +274,7 @@ t_photo() {
   t_spare cargo build -q --features autotest # it stands still while somebody measures
   local last="target/pictures/$1_${2:-all}"
   # Not while somebody measures speed. Several may take pictures at once.
+  while measure_waits; do sleep 1; done
   exec 8>"$MEASURING"; flock -s 8
   room 3500 # the game itself takes 2.5 GB
   rm -rf "$out"; mkdir -p "$out"
@@ -277,7 +309,7 @@ t_test() { one_build cargo test --quiet --features autotest; }
 walk_blind() { # route, file for what it says
   local area; area=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["area"])' "$1")
   MT_PLACED=1 t_spare env -u DISPLAY -u WAYLAND_DISPLAY BEVY_ASSET_ROOT="${BEVY_ASSET_ROOT:-$PWD}" MINDTIDE_BLIND=1 MINDTIDE_AREA="$area" \
-    MINDTIDE_ROUTE="$1" RUST_LOG="${RUST_LOG:-error,bevy_extract=off}" target/debug/mindtide >"$2" 2>&1
+    MINDTIDE_ROUTE="$1" RUST_LOG="${RUST_LOG:-error,bevy_extract=off}" "${MT_PROGRAM:-target/debug/mindtide}" >"$2" 2>&1
 }
 fell() { # processes, and all that they started
   local p
@@ -306,11 +338,11 @@ SHORT=/home/kora/mindtide-board/.memory-short
 yields() { [ -z "${MT_ALONE:-}" ] && [ "$SECONDS" -lt "$1" ] && ! flock -n "$SHORT" true; }
 busy() { ! flock -s -n "$1" true; }
 # Takes one of the places there are for walks and holds it in `place`, or fails at once. Three for all
-# of us together; two while somebody builds or a game is drawn; one beside a whole native build.
+# of us together; two while somebody builds or a game is drawn; one beside a whole native build or one for the browser.
 walk_place() {
   local n most=3 held=0 mine=""
   if busy "$LOCK" || busy "$BUILDING" || busy "$COMPILING"; then most=2; fi
-  if busy "$COMPILING" && [ "$(cat "$COMPILING.most" 2>/dev/null)" = 4200 ]; then most=1; fi
+  if busy "$COMPILING" && [ "$(cat "$COMPILING.most" 2>/dev/null)" = 4200 ] || web_runs; then most=1; fi
   for n in 1 2 3; do
     exec {place}>"$WALKING.$n"
     if ! flock -n "$place"; then held=$((held + 1)); exec {place}>&-
@@ -323,6 +355,7 @@ walk_place() {
 }
 # For a world that is no walk: waits for room and a place, which it holds in `place` until it ends. The next one looks at
 # the memory only after this one has begun: from then on `worlds_to_come` counts it.
+is_world() { case "${1##*/}" in *.*) return 1 ;; mindtide*) [ -f "$1" ] && [ -x "$1" ] ;; *) return 1 ;; esac; }
 world_place() {
   local said="" starting
   while :; do
@@ -342,7 +375,8 @@ t_walk() {
   local key="" # stays empty unless everything is walked, just as it is committed
   if [ $# = 0 ] && [ -z "${BEVY_ASSET_ROOT:-}" ] && tidy_here; then key=$(vouched); fi
   [ $# -gt 0 ] || set -- tests/routes/*.json
-  t_spare cargo build --features autotest
+  # Built on another computer: walked with, but the full check walks once more with a program of its own.
+  if [ -n "${MT_PROGRAM:-}" ]; then key=""; else t_spare cargo build --features autotest; fi
   if [ -n "$drawn" ]; then
     for route in "$@"; do
       out="$SHOTS/$(basename "$route" .json)"
@@ -391,11 +425,12 @@ t_walk() {
         sleep "${ROOM_WAIT:-5}"; continue
       fi
       ROOM_TRIES=${ROOM_TRIES:-181} room 3500 || { echo "FAIL  no memory to walk $route"; pids+=(none); continue 2; }
-      flock -s "$MEASURING.wanted" true
+      # Looked at again below, with our share in hand: whoever comes after that waits for this one walk, and for no other.
+      if measure_waits; then sleep 1; continue; fi
       exec {starting}>"$WALKING.start"; flock "$starting"
       if walk_place; then
         exec {quietly}>"$MEASURING"
-        if ! yields "$until" && flock -s -n "$MEASURING.wanted" true && flock -s -n "$quietly" && [ "$(spare_mb)" -ge 3500 ]; then break; fi
+        if ! yields "$until" && flock -s -n "$quietly" && ! measure_waits && [ "$(spare_mb)" -ge 3500 ]; then break; fi
         exec {quietly}>&- {place}>&-
       fi
       exec {starting}>&-
@@ -465,7 +500,7 @@ long_one() { ! flock -n "$BUILDING.long-runs" true; }
 room() {
   local need=${1:-5000} have i tries=${ROOM_TRIES:-61} short=""
   for i in $(seq "$tries"); do
-    have=$(awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)
+    have=$("${ROOM_OF:-free_mb}")
     [ "$have" -lt "$need" ] || { [ -z "$short" ] || exec {short}>&-; return 0; }
     # With the turn in hand: no new walk of anybody's begins until there is room.
     if [ -n "${MT_ALONE:-}" ] && [ -z "$short" ]; then exec {short}>"$SHORT"; flock -s "$short"; fi
@@ -478,14 +513,31 @@ room() {
   return 1
 }
 # Memory is looked at when it is really about to begin: before the wait says nothing about after it.
-with_room() { flock -s "$COMPILING" true; room; "$@"; }
+# And from then on until the compiler is done it holds, shared, the lock that a native build needs for itself: two
+# cargo jobs and a world once set out beside a browser build that had just begun, and kora ran out of memory. As if
+# it were a whole native build, it also leaves room for one world only.
+web_begins() {
+  exec {web}>"$COMPILING"; flock -s "$web" # after the native build that runs
+  exec {webs}>"$COMPILING.web"; flock -s "$webs"
+  echo 4200 >"$COMPILING.most"
+  # With what the worlds that have just begun will still take.
+  ROOM_OF=settled_mb room 5400 || { web_ends; return 1; }
+}
+web_ends() { exec {web}>&- {webs}>&-; }
+settled_mb() { echo $(($(free_mb) - $(worlds_to_come))); }
+with_room() { local rc=0 web webs; web_begins || return 1; "$@" || rc=$?; web_ends; return $rc; }
 big_build() {
-  local own=() first=with_room
-  if [ -n "${MT_ALONE:-}" ] && [ -z "${MT_QUIET:-}" ]; then with_room true; first=""; fi # `quiet` can start only programs then
+  local own=() first=with_room rc=0 web="" webs=""
+  if [ -n "${MT_ALONE:-}" ] && [ -z "${MT_QUIET:-}" ]; then
+    flock -s "$BUILDING" true # somebody's Blender first: while that goes on, native builds need not stand still
+    web_begins || return 1; first="" # `quiet` can start only programs then
+  fi
   if systemctl --user show-environment >/dev/null 2>&1; then
     own=(systemd-run --user --scope --quiet --collect -p OOMPolicy=continue -p MemoryMax=11G -p MemorySwapMax=2G)
   fi
-  quiet $first "${own[@]}" bash -c 'echo 800 >/proc/self/oom_score_adj; exec "$@"' build "$@"
+  MT_COMPILING=1 quiet $first "${own[@]}" bash -c 'echo 800 >/proc/self/oom_score_adj; exec "$@"' build "$@" || rc=$?
+  [ -n "$first" ] || web_ends
+  return $rc
 }
 
 # Whether these are as in what is live, counting what is not committed yet.
@@ -512,6 +564,12 @@ only_page() { as_live src assets Cargo.toml Cargo.lock tests ':!tests/web.mjs'; 
 # `scripts/mt spare`, and stand still while something is measured. Pictures wait for it too.
 SPARE=mindtide-spare.slice
 MEASURING=/home/kora/mindtide-board/.measuring
+# Is somebody waiting to measure? `hush` says so by a lock of its own. Scripts of our own only do `exec 8>.measuring; flock 8`,
+# and the system lets everybody who shares a lock go past one who wants it alone: with walks that overlapped, a job
+# with the turn once waited nine minutes beside an idle card. So look who stands in that line.
+measure_waits() {
+  ! flock -s -n "$MEASURING.wanted" true || awk -v i=":$(stat -c %i "$MEASURING" 2>/dev/null)$" '/-> FLOCK .* WRITE / && $7 ~ i {n = 1} END {exit !n}' /proc/locks
+}
 # A native build takes up to 2 GB, and four at once came beside a browser build: 1.8 GB were left.
 # So one at a time, whoever's it is, and only with room for it and for what a browser build
 # that runs has yet to take. While it waits for memory it holds nothing.
@@ -579,8 +637,10 @@ one_build() {
     if ! first_in_line "$me"; then
       [ "$said" = other ] || { echo "waiting in line for a native build, $(ls "$LINE" | wc -l) in it" >&2; said=other; }
     # Who measures stops all builds, and one that stands still keeps its memory. So none begins just before.
-    elif [ -z "${MT_ALONE:-}" ] && ! { flock -s -n "$MEASURING.wanted" true && flock -s -n "$MEASURING" true; }; then
+    elif [ -z "${MT_ALONE:-}" ] && { measure_waits || ! flock -s -n "$MEASURING" true; }; then
       [ "$said" = measuring ] || { echo "first in line for a native build; somebody measures, or is about to" >&2; said=measuring; }
+    elif web_runs; then
+      [ "$said" = web ] || { echo "first in line for a native build; a build for the browser is running" >&2; said=web; }
     elif [ "$(free_mb)" -ge "$need" ]; then
       exec {compiling}>"$COMPILING"
       if flock -n "$compiling" && [ "$(free_mb)" -ge "$need" ]; then
@@ -591,7 +651,7 @@ one_build() {
         exec {compiling}>&-; return $rc
       fi
       exec {compiling}>&-
-      [ "$said" = busy ] || { echo "first in line; another agent's native build is still running" >&2; said=busy; }
+      [ "$said" = busy ] || { echo "first in line; another build is still running, native or for the browser" >&2; said=busy; }
     else
       # With the turn in hand: no new walk begins until there is room, or the card would stand idle behind walk after walk.
       if [ -n "${MT_ALONE:-}" ] && [ -z "$few" ]; then exec {few}>"$SHORT"; flock -s "$few"; fi
@@ -621,7 +681,7 @@ t_spare() {
   # and says so only in the journal. So wait for that, and tell "never began" from "failed".
   local began rc place="" starting=""
   # A world of its own takes one of the places for walks, however it is started.
-  for a in "$@"; do case "$a" in */mindtide|mindtide) [ -n "${MT_PLACED:-}${MT_ALONE:-}" ] || { world_place; break; } ;; esac; done
+  if [ -z "${MT_PLACED:-}${MT_ALONE:-}" ]; then for a in "$@"; do is_world "$a" && { world_place; break; }; done; fi
   began=$(mktemp -u "$TMPDIR/spare-XXXXXX")
   while :; do
     if ! flock -s -n "$MEASURING" true; then echo "somebody is measuring speed: this begins when they are done" >&2; flock -s "$MEASURING" true; fi
@@ -924,10 +984,28 @@ t_check-here() {
 # agent's own folder, with no turn to wait for. `quick walks` adds the walks it can have changed;
 # nothing is drawn, so they need no turn either. The batch walks everything anyway and finds who is at fault.
 QUICK=$WORK/.quick
+# A program built on another computer by scripts/elsewhere.sh: is it whole, made from this very commit, and does it run here?
+# Leaves it in target/elsewhere, and in `tested` how many unit tests passed there, if all that they read was the same too.
+from_elsewhere() { # its folder
+  local d=$1 mine=target/elsewhere room program all
+  [ -f "$d/what.txt" ] && [ -f "$d/sums.txt" ] && [ -f "$d/mindtide" ] || { echo "$d is no folder made by scripts/elsewhere.sh, or has not arrived yet"; return 1; }
+  rm -rf "$mine"; mkdir -p "$mine"; cp "$d"/{mindtide,tests.log,what.txt,sums.txt} "$mine/" || return 1 # first here, then looked at: Dropbox may still write there
+  ( cd "$mine" && [ "$(awk '{print $2}' sums.txt | sort | tr '\n' ' ')" = "mindtide tests.log what.txt " ] && sha256sum --quiet -c sums.txt ) || { echo "$d is not whole, or has not arrived yet"; return 1; }
+  room=$(mktemp -d "$TMPDIR/elsewhere-XXXXXX"); git archive HEAD src assets web tests Cargo.toml Cargo.lock | tar -x -C "$room"
+  program=$("$TOOLS/scripts/elsewhere.sh" --number "$room" program); all=$("$TOOLS/scripts/elsewhere.sh" --number "$room" all); rm -rf "$room"
+  grep -qx "program $program" "$mine/what.txt" || { echo "built from other sources than $(git rev-parse --short HEAD):"; cat "$mine/what.txt"; return 1; }
+  grep -qx "features autotest, debug" "$mine/what.txt" && grep -qxF "$(rustc --version)" "$mine/what.txt" || { echo "built in another way than here:"; cat "$mine/what.txt"; return 1; }
+  chmod 755 "$mine/mindtide"
+  if ldd "$mine/mindtide" 2>&1 | grep -E 'not found'; then echo "it cannot run here"; return 1; fi
+  tested=$(sed -n "s/^tests \([1-9][0-9]*\) passed, of $all\$/\1/p" "$mine/what.txt")
+}
 t_quick() {
+  local walks="" dist="" tested=""
+  while [ $# -gt 0 ]; do case "$1" in walks) walks=1 ;; --dist) dist=${2:?scripts/mt quick [walks] --dist <folder>}; shift ;; *) echo "scripts/mt quick [walks] [--dist <folder>]"; exit 1 ;; esac; shift; done
   [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "commit your work first"; exit 1; }
   local key f id all="" routes=()
   key=$(vouched)
+  if [ -n "$dist" ]; then from_elsewhere "$(realpath -e "$dist")" || exit 1; export MT_PROGRAM=$PWD/target/elsewhere/mindtide; fi
   while read -r f; do
     case "$f" in
       # None of these can move a wall or a foot.
@@ -939,14 +1017,19 @@ t_quick() {
       *) all=1 ;;
     esac
   done < <(git diff --name-only "main...HEAD")
-  t_spare cargo test --quiet --features autotest
-  if [ "${1:-}" != walks ]; then all="" routes=(); fi
+  if [ -n "$tested" ]; then echo "unit tests: $tested passed on $(sed -n "s/^on //p" target/elsewhere/what.txt)"
+  else
+    [ -z "$dist" ] || echo "its unit tests do not count here (failed, or read other files than this commit has): once more"
+    t_spare cargo test --quiet --features autotest
+  fi
+  if [ -z "$walks" ]; then all="" routes=(); fi
   if [ -n "$all" ]; then routes=(tests/routes/*.json); fi
   if [ ${#routes[@]} -gt 0 ]; then
     mapfile -t routes < <(printf '%s\n' "${routes[@]}" | sort -u)
     echo "walks: ${routes[*]}"
     if [ -n "$all" ]; then t_walk; else t_walk "${routes[@]}"; fi   # all of them: written down, for the check
-  elif [ "${1:-}" = walks ]; then echo "nothing here can change a walk"; fi
+  elif [ -n "$walks" ]; then echo "nothing here can change a walk"; fi
+  rm -rf target/elsewhere
   [ "$(vouched)" = "$key" ] && [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "FAIL  the folder changed meanwhile: once more"; exit 1; }
   mkdir -p "$QUICK"; date '+%F %T' >"$QUICK/$key"
   find "$QUICK" -type f -mtime +7 -delete

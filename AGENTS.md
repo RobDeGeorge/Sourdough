@@ -116,6 +116,8 @@ waiting for tests, most of them speed tests of the same slowdown. So:
    does not see that something looks wrong or is not drawn at all; `scripts/mt turn scripts/mt walk --drawn <route>`
    takes pictures. Changed how the ship flies or looks? Do that with `tests/routes/cove_ship.json`, and show
    those pictures for the review. `quick` opens no browser and measures nothing.
+   Did zion build it? `scripts/mt quick walks --dist <folder>` takes the program and the unit tests from there, made by
+   `scripts/elsewhere.sh`, compiles nothing, and only walks. It refuses what was made from other sources than your last commit.
 3. **The full check, together with others:** is anybody else's branch ready, or soon? The board says.
    `scripts/mt batch work/one work/two work/three --as yourname > target/night/batch.log 2>&1 &`, two to five of them.
    They are put together when the turn comes, on what is live then, so somebody else going live
