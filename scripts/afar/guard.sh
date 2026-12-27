@@ -7,11 +7,16 @@
 hot=$1 least=$2 pics=$3; shift 3
 heat() { nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null | head -1 | cut -d. -f1; }
 room() { df --output=avail -BG ~ | tail -1 | tr -dc 0-9; }
+# BESIDE=1: whoever measures has said that a build may run beside it. The owner's own game counts all the same.
+unseen() { # started under xvfb-run, on a screen that nobody sees: a measurement, nobody plays
+  local p=$1; while [ -n "$p" ] && [ "$p" -gt 1 ]; do [ "$(ps -o comm= -p "$p")" != xvfb-run ] || return 0; p=$(ps -o ppid= -p "$p" | tr -d ' '); done; return 1
+}
 game() { # whoever else has a game open: the owner, or zion's Claude measuring, which our work would spoil
-  ps -eo user:32=,pid=,comm=,args= | awk '$1 != "mindtide" && ($3 == "mindtide" || $3 ~ /^gamescope/ || $3 == "wineserver" || $3 ~ /^(retroarch|dolphin-emu|pcsx2|rpcs3)/ || $0 ~ /steamapps\/common\/|[^ ]\.exe( |$)|net\.minecraft/) {print $3; exit}'
+  local pid name
+  while read -r pid name; do [ -n "${BESIDE:-}" ] && unseen "$pid" || { echo "$name"; return; }; done < <(ps -eo user:32=,pid=,comm=,args= | awk '$1 != "mindtide" && ($3 == "mindtide" || $3 ~ /^gamescope/ || $3 == "wineserver" || $3 ~ /^(retroarch|dolphin-emu|pcsx2|rpcs3)/ || $0 ~ /steamapps\/common\/|[^ ]\.exe( |$)|net\.minecraft/) {print $2, $3}')
 }
 taken() { local g; g=$(game); if [ -n "$g" ]; then echo "a game runs: $g"; elif [ -e ~/.hold ]; then cat ~/.hold
-  elif [ -n "$(find /tmp/mindtide-measuring -mmin -180 2>/dev/null)" ]; then echo "somebody measures here"; fi; } # that file is theirs: touch it before a series, remove it after
+  elif [ -z "${BESIDE:-}" ] && [ -n "$(find /tmp/mindtide-measuring -mmin -180 2>/dev/null)" ]; then echo "somebody measures here"; fi; } # that file is theirs: touch it before a series, remove it after
 if [ "$1" = --look ]; then
   t=$(taken); echo "@@free ${t:-yes}"; echo "@@temp $(heat)"; echo "@@room $(room)"; exit 0
 fi

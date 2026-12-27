@@ -2,11 +2,12 @@
 """Builds, pictures and test walks on zion, straight from your folder. What is not committed does not go along.
 
   scripts/zion look                     is zion there, is it free, how warm, how much disk
-  scripts/zion build [--release]        unit tests and the walking program (or the players' program) of your last commit
+  scripts/zion build [--release] [--beside]  unit tests and the walking program (or the players' program) of your last commit
                                         -> target/zion/<commit>[-release], for scripts/mt quick walks --dist, mt speed --dist
   scripts/zion photo <area> [set]       pictures of tests/views/<area>[_<set>].json -> target/zion/photo-<area>[_<set>]/sheet.jpg
   scripts/zion walk [--drawn] [route..] walks tests/routes/*.json, or those named; --drawn as a player sees it, with pictures
 
+--beside: only if whoever measures on zion has said that a build does not disturb them.
 photo and walk build first if that commit has not been built there. One job at a time; the next one waits.
 Ends with 75 if zion is off, BUSY or a game runs there: then build on kora (scripts/mt quick); pictures and walks wait.
 """
@@ -46,14 +47,14 @@ def send(commit):
         afar.sync("zion", [TOOLCHAIN + "/"], "rust/", more=["--delete", "--exclude=share/doc"])
 
 
-def build(commit, release=False):
+def build(commit, release=False, beside=False):
     name = commit[:9] + ("-release" if release else "")
     to = os.path.join("target/zion", name)
     if os.path.exists(to + "/what.txt") and afar.ssh("zion", f"test -x out/{name}/mindtide").returncode == 0:
         return name
     afar.sync("zion", [os.path.join(afar.SCRIPTS, "elsewhere.sh")], ".guard/")
     afar.ssh("zion", f"rm -rf out/{name} out/{name}.part; ls -dt out/*/ | tail -n +4 | xargs -r rm -rf")
-    code = afar.run("zion", HERE + f"bash ~/.guard/elsewhere.sh {'--release ' if release else ''}. {commit} ~/out/{name}")
+    code = afar.run("zion", HERE + f"bash ~/.guard/elsewhere.sh {'--release ' if release else ''}. {commit} ~/out/{name}", beside=beside)
     if code:
         afar.stop(f"zion could not build {name}" if code != afar.BUSY else "not now", code)
     shutil.rmtree(to, ignore_errors=True)
@@ -101,7 +102,7 @@ def main():
         return
     flags = [w for w in words if w.startswith("--")]
     words = [w for w in words if not w.startswith("--")]
-    if set(flags) - {"build": {"--release"}, "walk": {"--drawn"}}.get(what, set()) or (what == "photo") != (len(words) in (1, 2) and what == "photo"):
+    if set(flags) - {"build": {"--release", "--beside"}, "walk": {"--drawn"}}.get(what, set()) or (what == "photo") != (len(words) in (1, 2) and what == "photo"):
         afar.stop(__doc__.strip())
     if git("status", "--porcelain", "--", "src", "assets", "web", "tests", "vendor", "Cargo.toml", "Cargo.lock"):
         afar.stop("commit your work first: zion gets the last commit")
@@ -109,7 +110,7 @@ def main():
     lock = afar.alone("zion")
     afar.ready("zion")
     send(commit)
-    name = build(commit, "--release" in flags)
+    name = build(commit, "--release" in flags, "--beside" in flags)
     os.makedirs("target/zion", exist_ok=True)
     if what == "photo":
         views = "_".join(words)
