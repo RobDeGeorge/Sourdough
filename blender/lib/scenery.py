@@ -155,6 +155,8 @@ def boulder(name, rng):
     """After reference/rock-turf/02 and /03 and reference/cliff: what lies about on a shore came
     there in different ways, and one kind lies beside the other."""
     kinds = (_worn, _broken, _loaf, _leaves, _split, _broken, _wedge, _leaves)
+    if name == "boulder_28":  # the biggest on the cove's beach: as it was before there were these kinds, when it was boulder_10
+        return _broken(name, random.Random(9 * 71 + len("boulder")))
     return kinds[int(name.split("_")[1]) % len(kinds)](name, rng)
 
 
