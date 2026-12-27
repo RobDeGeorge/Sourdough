@@ -9,10 +9,12 @@
 
 It is signed like the live version, and the launcher takes nothing else: web/desktop/mindtide.py. The server hands
 it out from /home/kora/mindtide-preview under /preview/, and never offers it to anybody who plays the live game."""
-import gzip, hashlib, json, os, re, shutil, subprocess, sys, time
+import ctypes, gzip, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
 
 PLACE = os.environ.get("MINDTIDE_PREVIEW", "/home/kora/mindtide-preview")
 KEY = os.environ.get("MINDTIDE_SIGNING_KEY", os.path.expanduser("~/.local/share/mindtide-signing/desktop"))
+# For trying this tool out, with a place and a key of its own: any folder will do then.
+ANY = "MINDTIDE_PREVIEW" in os.environ and "MINDTIDE_SIGNING_KEY" in os.environ
 # As in web/desktop/mindtide.py: what the launcher would refuse is refused here.
 PATH = re.compile(r"(?:mindtide|assets(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)+)")
 SWITCH = re.compile(r"[a-z][a-z0-9_]{0,40}")
@@ -36,22 +38,36 @@ def told():
         return None
 
 
-def aside(place):
-    """What was on offer is moved away in one step, then removed."""
-    if os.path.lexists(place):
-        old = f"{place}.old-{os.getpid()}"
-        os.rename(place, old)
-        return old
-    return None
+def put(new, place):
+    """In one step, so that nobody who asks meanwhile is told that there is no test version. Gives back where the old one is."""
+    if not os.path.lexists(place):
+        os.rename(new, place)
+        return None
+    # renameat2 with RENAME_EXCHANGE: each takes the other's place.
+    if ctypes.CDLL(None, use_errno=True).renameat2(-100, os.fsencode(new), -100, os.fsencode(place), 2):
+        raise OSError(ctypes.get_errno(), "the new test version could not take the place of the old one")
+    return new
 
 
 def offer(folder, on, who):
     folder = os.path.realpath(folder)
     try:
         with open(os.path.join(folder, "what.txt")) as f:
-            commit = re.search(r"^commit ([0-9a-f]{7,40})$", f.read(), re.M)[1]
+            made = f.read()
+        commit = re.search(r"^commit ([0-9a-f]{7,40})$", made, re.M)[1]
     except (OSError, TypeError):
         no(f"{folder} has no what.txt that names its commit")
+    # Built by elsewhere.sh --release, from the very sources of that commit. It is a check against mistakes; what.txt can be written by anybody.
+    here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    if not ANY and subprocess.run(["git", "-C", here, "cat-file", "-e", commit + "^{commit}"], capture_output=True).returncode:
+        no(f"git does not know the commit {commit}")
+    if not ANY:
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as t:
+            packed = subprocess.run(["git", "-C", here, "archive", commit, "src", "Cargo.toml", "Cargo.lock"], capture_output=True, check=True).stdout
+            subprocess.run(["tar", "-x", "-C", t], input=packed, check=True)
+            number = subprocess.run([os.path.join(here, "scripts/elsewhere.sh"), "--number", t, "program"], capture_output=True, text=True, check=True).stdout.strip()
+        if f"program {number}" not in made.splitlines() or "features none, release" not in made.splitlines():
+            no(f"what.txt does not say that this is the players' program of {commit}, made by scripts/elsewhere.sh --release")
     if not all(SWITCH.fullmatch(w) for w in on):
         no(f"these are no switches: {on}")
     names = ["mindtide"]
@@ -83,8 +99,7 @@ def offer(folder, on, who):
         subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", KEY, "-n", "mindtide-desktop", os.path.join(desk, "files.json")], check=True, stderr=subprocess.DEVNULL)
         with open(os.path.join(desk, "offer.svg"), "w") as out:
             out.write(SIGN)
-        old = aside(PLACE)
-        os.rename(new, PLACE)
+        old = put(new, PLACE)
     except BaseException:
         shutil.rmtree(new, ignore_errors=True)
         raise
@@ -107,8 +122,9 @@ def main():
     if not words:
         print(told() or "nothing is on offer")
     elif words == ["off"]:
-        old = aside(os.path.join(PLACE, "dist"))
-        if old:
+        if os.path.lexists(os.path.join(PLACE, "dist")):
+            old = os.path.join(PLACE, f"dist.old-{os.getpid()}")
+            os.rename(os.path.join(PLACE, "dist"), old)
             shutil.rmtree(old)
         print("nothing on offer now")
     elif words[0] == "offer" and len(words) == 2 and who:

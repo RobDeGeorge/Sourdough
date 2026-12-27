@@ -563,7 +563,8 @@ def play(link: str | None = None, fresh: bool = True, test: bool | None = None) 
     # One at a time: a second click, or a page that calls the link over and over, starts nothing.
     with open(os.path.join(DATA, "lock"), "w") as lock:
         if not alone(lock):
-            tell("Mindtide is already running, or being fetched.")
+            other = test is not None and test != on_test()
+            tell("Mindtide is already running, or being fetched." + (f" Close it first, then press {'TEST' if test else 'PLAY'} again." if other else ""))
             return 0
         if test is not None:
             try:
