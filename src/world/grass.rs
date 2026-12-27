@@ -10,7 +10,7 @@ use bevy::prelude::*;
 
 use super::edges::Shaped;
 use super::herbs::{Bed, Footing, Herbs, patchy};
-use super::mullein::{LEAF, Mullein};
+use super::mullein::{LEAF, Mullein, MulleinRecipe};
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
 use crate::area::{CurrentArea, InArea};
@@ -25,7 +25,6 @@ const CHICKWEEDS: f32 = 430.0;
 const STRAWS: f32 = 190.0;
 const TOOTHED: f32 = 5.0;
 const STUBS: f32 = 26.0;
-const MULLEINS: f32 = 0.30;
 /// Blades are gathered into patches this wide, so unseen ones are skipped.
 const PATCH: f32 = 12.5;
 
@@ -61,9 +60,10 @@ impl Sort {
 }
 
 /// Mullein stands as high as a person, so it is seen from far: plots this wide,
-/// each drawn three ways, up to these distances.
+/// each drawn three ways.
 const STAND: f32 = 6.0;
-const SEEN: [f32; 4] = [0.0, 9.0, 24.0, 95.0];
+/// Never more triangles of it than this all told, whatever its recipe asks for.
+const MOST_MULLEIN: usize = 3_000_000;
 
 pub struct GrassPlugin;
 
@@ -258,7 +258,8 @@ fn grow(
 ) {
     let Ok(shaped) = parts.get(ready.entity) else { return };
     let Some(mesh) = meshes.get(&shaped.whole) else { return };
-    let stands = mulleins(mesh, shaped);
+    let recipe = &area.recipes.mullein;
+    let stands = mulleins(mesh, shaped, recipe);
     let (patches, beds) = grow_on(mesh, shaped);
     info!("grass: {} points in the short, {} in the long", patches.iter().filter(|p| p.0.2).map(|p| p.1.positions.len()).sum::<usize>(), patches.iter().filter(|p| !p.0.2).map(|p| p.1.positions.len()).sum::<usize>());
     let material = painted.add(Painted {
@@ -306,23 +307,33 @@ fn grow(
         extension: PaintedLight::mullein(&area),
     });
     info!("mullein: {} plants in {} stands", stands.values().map(Vec::len).sum::<usize>(), stands.len());
+    let [near, middling, far] = recipe.seen;
+    // In order, whatever the file says.
+    let seen = [0.0, near, middling.max(near), far.max(middling).max(near)];
+    let mut drawn = 0;
     for ((x, z), plants) in stands {
+        if drawn > MOST_MULLEIN {
+            warn!("mullein: the recipe asks for more than {MOST_MULLEIN} triangles; the rest is left out");
+            break;
+        }
         for (root, _) in &plants {
             debug!("mullein at {:.2} {:.2} {:.2}", root.x, root.y, root.z);
         }
         let high = plants.iter().map(|p| p.0.y).sum::<f32>() / plants.len() as f32 + 0.8;
         let middle = Vec3::new((x as f32 + 0.5) * STAND, high, (z as f32 + 0.5) * STAND);
         for simple in 0..3 {
+            let shape = stand(&plants, middle, simple, recipe);
+            drawn += shape.indices().map_or(0, Indices::len) / 3;
             let mut one = commands.spawn((
                 InArea,
                 TransmittedShadowReceiver,
-                Mesh3d(meshes.add(stand(&plants, middle, simple))),
+                Mesh3d(meshes.add(shape)),
                 MeshMaterial3d(material.clone()),
                 Transform::from_translation(middle),
-                VisibilityRange::abrupt(SEEN[simple], SEEN[simple + 1]),
+                VisibilityRange::abrupt(seen[simple], seen[simple + 1]),
             ));
             // So far off nobody misses its shadow.
-            if simple == 2 {
+            if simple == 2 || !recipe.shadow {
                 one.insert(NotShadowCaster);
             }
         }
@@ -333,7 +344,7 @@ type Stands = HashMap<(i32, i32), Vec<(Vec3, u32)>>;
 
 /// Where mullein stands: a few together in dry, open, level meadow, and then
 /// none for a long way, as in `reference/mine/wild-plants/02`.
-fn mulleins(mesh: &Mesh, shaped: &Shaped) -> Stands {
+fn mulleins(mesh: &Mesh, shaped: &Shaped, recipe: &MulleinRecipe) -> Stands {
     let mut stands = Stands::default();
     let (Some(VertexAttributeValues::Float32x3(at)), Some(color), Some(indices), Some(VertexAttributeValues::Float32x2(joins))) = (
         mesh.attribute(Mesh::ATTRIBUTE_POSITION),
@@ -362,9 +373,9 @@ fn mulleins(mesh: &Mesh, shaped: &Shaped) -> Stands {
         if heart.x.abs().max(heart.z.abs()) > 75.0 || heart.y < 2.4 || across.normalize_or(Vec3::Y).y.abs() < 0.86 {
             continue;
         }
-        let company = ((patchy(heart.x / 6.5 + 3.0, heart.z / 6.5, 53) - 0.80) * 10.0).clamp(0.0, 1.0);
+        let company = ((patchy(heart.x / recipe.groups + 3.0, heart.z / recipe.groups, 53) - recipe.open) * 10.0).clamp(0.0, 1.0);
         let salt = (n as u32).wrapping_mul(64).wrapping_add(6 << 27);
-        if pseudo_rand(salt) < across.length() * 0.5 * MULLEINS * company {
+        if pseudo_rand(salt) < across.length() * 0.5 * recipe.plants * company {
             let (mut u, mut v) = (pseudo_rand(salt + 1), pseudo_rand(salt + 2));
             if u + v > 1.0 {
                 (u, v) = (1.0 - u, 1.0 - v);
@@ -380,10 +391,10 @@ fn mulleins(mesh: &Mesh, shaped: &Shaped) -> Stands {
     stands
 }
 
-fn stand(plants: &[(Vec3, u32)], middle: Vec3, simple: usize) -> Mesh {
+fn stand(plants: &[(Vec3, u32)], middle: Vec3, simple: usize, recipe: &MulleinRecipe) -> Mesh {
     let (mut positions, mut normals, mut colors, mut uvs, mut indices) = (vec![], vec![], vec![], vec![], vec![]);
     for (root, seed) in plants {
-        let plant = Mullein::grown(*seed, simple);
+        let plant = Mullein::grown(*seed, simple, recipe);
         let (first, shift) = (positions.len() as u32, *root - middle);
         colors.extend(plant.painted());
         positions.extend(plant.positions.iter().map(|p| (Vec3::from(*p) + shift).to_array()));

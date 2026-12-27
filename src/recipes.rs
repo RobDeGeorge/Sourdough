@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::world::bracken::BrackenRecipe;
+use crate::world::mullein::MulleinRecipe;
 
 /// What a file held, before anybody has made sense of it.
 #[derive(Asset, TypePath, Deserialize)]
@@ -28,21 +29,23 @@ pub trait Recipe: Default + Serialize + DeserializeOwned {
 #[derive(Clone, Debug, Default)]
 pub struct Recipes {
     pub bracken: BrackenRecipe,
+    pub mullein: MulleinRecipe,
 }
 
 /// On their way. An area waits for them, but not for one that will not come.
 pub struct RecipeHandles {
     bracken: Handle<RecipeFile>,
+    mullein: Handle<RecipeFile>,
 }
 
 impl RecipeHandles {
     pub fn ask(assets: &AssetServer) -> Self {
-        Self { bracken: ask::<BrackenRecipe>(assets) }
+        Self { bracken: ask::<BrackenRecipe>(assets), mullein: ask::<MulleinRecipe>(assets) }
     }
 
     /// `None` while one is still on its way.
     pub fn here(&self, assets: &AssetServer, files: &Assets<RecipeFile>) -> Option<Recipes> {
-        Some(Recipes { bracken: here(&self.bracken, assets, files)? })
+        Some(Recipes { bracken: here(&self.bracken, assets, files)?, mullein: here(&self.mullein, assets, files)? })
     }
 }
 
@@ -130,7 +133,9 @@ mod tests {
 
     #[test]
     fn usual_numbers_are_within_their_own_bounds() {
-        let mut r = BrackenRecipe::default();
-        assert!(r.bounds().iter().all(|(v, least, most)| (*least..=*most).contains(&**v)));
+        fn within<T: Recipe>() -> bool {
+            T::default().bounds().iter().all(|(v, least, most)| (*least..=*most).contains(&**v))
+        }
+        assert!(within::<BrackenRecipe>() && within::<MulleinRecipe>());
     }
 }

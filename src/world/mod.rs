@@ -32,7 +32,7 @@ pub mod rounds;
 mod marks;
 mod merge;
 pub mod moons;
-mod mullein;
+pub mod mullein;
 mod orders;
 mod painted;
 mod people;
