@@ -46,6 +46,8 @@ def build(land):
     land.bare((10.2, -12.2), 2.1)
     land.bare((11.3, -10.4), 1.9)  # under the porch
     land.bare(TOWER, 4.5)
+    for at in ((11.98, -14.05), (13.13, -12.17)):  # under the oil room in front of it
+        land.bare(at, 1.9)
     # Under the house, or grass comes up through its floor.
     for at in ((14.54, -36.14), (14.10, -31.96), (18.82, -35.69), (18.38, -31.51), (23.10, -35.24), (22.66, -31.06)):
         land.bare(at, 3.4)
