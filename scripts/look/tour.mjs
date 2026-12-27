@@ -60,9 +60,12 @@ const BROKEN = /failed to process|failed to (create|compile|link)|pipeline.*(err
 const PLACES = [
   { name: 'ship-seat', hour: 17, pos: [-6.9, 2.8, 1.65], target: [-9.5, 2.4, 2.5], aboard: true },
   { name: 'dock-night', hour: 23, pos: [-2, 2.7, -13.5], target: [9, 10.2, 9] },
-  { name: 'under-water', hour: 11.8, pos: [3, -1.4, -22], target: [3, -1.9, -14] },
+  // Flying is held half a metre above the sea, so this one swims. A swimmer rises: set down anew just before the picture.
+  { name: 'under-water', hour: 12, pos: [3, -1.9, -26], target: [5, -2.6, -16], swims: true },
 ];
 
+// Every picture's own time, for scripts/look/late.py: a mean hides the late ones.
+const frames = { live: [], new: [] };
 async function round(base, pictures, see) {
   const profile = mkdtempSync(join(tmpdir(), 'mt-tour-'));
   const port = 9500 + Math.floor(Math.random() * 400);
@@ -106,13 +109,14 @@ async function round(base, pictures, see) {
     await sleep(1500);
     const overlays = (how) => run(`document.querySelectorAll('body *').forEach((e) => { if (!e.contains(document.getElementById('mindtide-canvas'))) e.style.visibility = '${how}'; })`);
     await overlays('hidden');
-    const times = {};
+    const times = {}, each = {};
     for (const s of spots) {
       await say({ type: 'teleport', pos: s.pos, target: s.target });
       await say({ type: 'ease', level: 0 });
       await run(`document.getElementById('stage').style.setProperty('--sharp', 1)`);
       await sleep(1500);
-      times[s.name] = await run(`new Promise((d) => { let n = 0; const a = performance.now(); const k = () => { const t = performance.now() - a; if (t > 1500) d(t / n); else { n++; requestAnimationFrame(k); } }; k(); })`);
+      const seen = await run(`new Promise((d) => { let n = 0; const all = []; const a = performance.now(); const k = () => { const t = performance.now() - a; all.push(t); if (t > 1500) d({ mean: t / n, each: all.slice(1).map((v, i) => +(v - all[i]).toFixed(2)) }); else { n++; requestAnimationFrame(k); } }; k(); })`);
+      times[s.name] = seen?.mean; each[s.name] = seen?.each;
       if (!(times[s.name] > 0)) throw new Error(`no speed at ${s.name}`);
       if (pictures) {
         const { data } = await send('Page.captureScreenshot', { format: 'png' });
@@ -123,8 +127,10 @@ async function round(base, pictures, see) {
       // From the seat last, for one has to climb out again.
       for (const p of [...PLACES].sort((a, b) => !!a.aboard - !!b.aboard)) {
         await say({ type: 'clock', hour: p.hour, minutes: 0, day: 0 });
-        await say({ type: 'teleport', pos: p.pos, target: p.target, walk: !!p.aboard });
+        const go = () => say({ type: 'teleport', pos: p.pos, target: p.target, walk: !!(p.aboard || p.swims) });
+        await go();
         await sleep(p.aboard ? 2500 : 4000); // the surfaces are told the hour by turns
+        if (p.swims) { await go(); await sleep(600); }
         if (p.aboard) {
           const hint = () => run(`document.getElementById('hands-hint').textContent`);
           await overlays(''); // a click on the page as it is hands the keys to the game
@@ -143,6 +149,7 @@ async function round(base, pictures, see) {
       }
     }
     if (broken.size) throw new Error(`${base} could not draw everything:\n${[...broken].join('\n')}`);
+    frames[base === live ? 'live' : 'new'].push(each);
     return times;
   } finally {
     browser.kill(); await sleep(500);
@@ -171,6 +178,7 @@ try {
   const lines = judge(spots.map(({ name }) => [name, middle(was.map((t) => t[name])), middle(is.map((t) => t[name]))]),
     `${was.length} rounds of each; the average is sure to about ${sure.toFixed(2)} ms${apart() > NOISE ? ', too little to judge by: something disturbed it, and the middle rounds count' : ''}; live differed from itself by up to ${noise.toFixed(1)} ms at one spot`);
   writeFileSync(join(out, 'speed.txt'), lines.join('\n') + '\n');
+  writeFileSync(join(out, 'frames.json'), JSON.stringify(frames));
   console.log(lines.join('\n'));
   process.exit(0);
 } catch (err) { console.log(`FAIL  the tour: ${err.message}`); process.exit(1); }

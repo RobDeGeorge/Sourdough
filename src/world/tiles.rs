@@ -18,6 +18,7 @@ use super::strewn::Spot;
 use super::painted::{Kind, LandPaint, Painted, PaintedLight};
 use super::edges::Shaped;
 use super::grass::{GrassPaint, Grown, Piece, grow_on};
+use super::heather::Taken;
 use super::surf::{Surf, Water};
 use super::water::SeaPaint;
 use crate::area::{CurrentArea, InArea};
@@ -27,7 +28,7 @@ use crate::state::AppState;
 /// A patch is cut in four when the eye is nearer than this many times its width.
 const SPLIT: f32 = 1.5;
 /// Metres to a side of the smallest patch.
-const SMALLEST: i32 = 32;
+pub(super) const SMALLEST: i32 = 32;
 /// Solid ground reaches at least this far round the player.
 const SOLID: f32 = 40.0;
 /// Grass is grown on squares this near, a little before it can be seen.
@@ -572,7 +573,7 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, ar
                 let first = (s.x as usize).wrapping_mul(0x9E37_79B1) ^ (s.y as usize).wrapping_mul(0x85EB_CA77) ^ (k * 0x1_0001);
                 let _watch = super::survey::watch("one bed");
                 if let Some(bed) = bed {
-                    grow_on(&bed, &Shaped { lips: vec![], faces_from: usize::MAX, whole: default() }, first & 0x3FFF_FFFF, &mut meadow.grown);
+                    grow_on(&bed, &Shaped { lips: vec![], faces_from: usize::MAX, whole: default() }, first & 0x3FFF_FFFF, &area.recipes.grass, &area.recipes.herbs, &Taken::default(), &mut meadow.grown);
                 }
                 meadow.beds_done += 1;
             } else {

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mindtide on this computer</title>
+<link rel="icon" href="mindtide.svg">
+<style>
+  :root { --ink:#f3ecdf; --muted:#aaa3bd; --gold:#ffcd75; --line:rgba(183,156,237,.22); --panel:#1b1c33; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; background:#111325; color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:660px; margin:0 auto; padding:clamp(28px,8vh,80px) 20px 40px; }
+  .top { display:flex; align-items:center; gap:18px; margin-bottom:26px; }
+  .top img { width:72px; height:72px; }
+  h1 { font-size:1.6rem; line-height:1.2; margin:0; color:var(--gold); }
+  .top p { margin:4px 0 0; color:var(--muted); }
+  ol { list-style:none; margin:0; padding:0; }
+  li { padding:20px 0; border-top:1px solid var(--line); }
+  h2 { font-size:1rem; margin:0 0 6px; }
+  li p { margin:0 0 12px; color:var(--muted); } li p:last-child { margin-bottom:0; }
+  .line { display:flex; gap:8px; }
+  .line code { flex:1; min-width:0; padding:11px 13px; background:var(--panel); border:1px solid var(--line); border-radius:8px;
+    font:.86rem/1.5 ui-monospace, monospace; overflow-wrap:anywhere; user-select:all; }
+  button, .go { font:inherit; font-weight:600; color:#1b1c33; background:var(--gold); border:0; border-radius:8px; padding:10px 18px; cursor:pointer; text-decoration:none; }
+  .go { display:inline-block; }
+  button { min-width:6.2rem; }
+  button:hover, .go:hover { filter:brightness(1.08); } :focus-visible { outline:2px solid var(--ink); outline-offset:3px; }
+  footer { border-top:1px solid var(--line); padding-top:18px; color:var(--muted); font-size:.92rem; }
+  footer p { margin:0 0 8px; } a { color:var(--gold); }
+  p code { background:rgba(255,255,255,.08); padding:.05em .35em; border-radius:4px; font-size:.9em; color:var(--ink); }
+  @media (max-width:520px) { .line { flex-direction:column; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><img src="mindtide.svg" alt=""><div><h1>Mindtide on this computer</h1><p>For Linux. Once for each computer.</p></div></div>
+  <ol>
+    <li>
+      <h2>Install it</h2>
+      <p>Open a terminal, paste this line and press Enter. It fetches about 240 MB from kora and needs no password.</p>
+      <div class="line"><code id="line"></code><button id="copy" type="button">Copy</button></div>
+    </li>
+    <li>
+      <h2>Play</h2>
+      <p>From now on this button starts it, and so do the one in Bigfoot's Cave and the entry in your menu. New versions arrive by themselves when you start.</p>
+      <a class="go" href="mindtide://start">Play</a>
+    </li>
+  </ol>
+  <footer>
+    <p>This first version has no sound, menu or notes yet. The browser version has them.</p>
+    <p>Nothing happens when you press Play? Then it is not installed on this computer yet.</p>
+    <p>To take it off again: <code>mindtide remove</code>. Your settings stay.</p>
+    <p><a href="/">Play in the browser instead</a> &nbsp;·&nbsp; <a id="cave" href="#">Bigfoot's Cave</a></p>
+  </footer>
+</main>
+<script>
+  const line = document.getElementById('line'), copy = document.getElementById('copy');
+  // The launcher itself always asks kora, so the line names it, however this page was reached.
+  line.textContent = 'curl -fsS http://192.168.0.165:8800/desktop/mindtide.py | python3 - install';
+  document.getElementById('cave').href = `${location.protocol}//${location.hostname}:8888/`;
+  // Browsers keep the clipboard from pages without https, so the old way too: mark it and copy.
+  copy.onclick = async () => {
+    let done = false;
+    try { await navigator.clipboard.writeText(line.textContent); done = true; } catch {
+      getSelection().selectAllChildren(line);
+      try { done = document.execCommand('copy'); } catch { /* it is marked at least */ }
+    }
+    copy.textContent = done ? 'Copied' : 'Press Ctrl C';
+    setTimeout(() => { copy.textContent = 'Copy'; }, 2500);
+  };
+</script>
+</body>
+</html>

@@ -912,27 +912,28 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 }
             }
         } else if surface.kind.x == 3.0 {
-            // Red: height up the blade. Green: this blade's own shade.
+            // Red: height up the blade. Green: this blade's own shade. Colours from its recipe, `tinted` in painted.rs.
             let tone = turf(fbm2(place.xz * 0.11), fbm2(place.xz * 0.55 + 31.0));
             let own = in.color.g;
             let hue = fract(own * 7.3);
             let lengthy = smoothstep(0.26, 0.55, in.color.b);
             // From blue-green to yellow-green, blade by blade; marram is greyer.
-            var live = mix(tone, vec3<f32>(0.165, 0.165, 0.075), lengthy * 0.75) * mix(vec3<f32>(0.70, 0.95, 1.05), vec3<f32>(1.34, 1.10, 0.70), hue);
+            var live = mix(tone, surface.sand.rgb, lengthy * 0.75) * mix(vec3<f32>(0.70, 0.95, 1.05), vec3<f32>(1.34, 1.10, 0.70), hue);
             // Tips dry out first.
-            let dry = vec3<f32>(0.300, 0.235, 0.125);
+            let dry = surface.wet.rgb;
             live = mix(live, dry, smoothstep(0.35, 1.0, in.color.r) * smoothstep(0.15, 0.85, fract(own * 13.7)) * 0.85);
             let straw = mix(dry * (0.85 + 2.2 * own), live, smoothstep(0.19, 0.21, own));
             let c = straw * mix(0.80, 1.45, in.color.r * in.color.r) * (0.78 + fract(own * 3.1) * 0.44)
                 // Sheathed and shaded where it leaves the ground.
                 * mix(0.38, 1.0, smoothstep(0.02, 0.24, in.color.r));
-            pbr.material.base_color = vec4<f32>(frosted(c, p, pbr.N, 0.25 + 0.6 * in.color.r), 1.0);
+            pbr.material.base_color = vec4<f32>(frosted(c * surface.rock.rgb, p, pbr.N, 0.25 + 0.6 * in.color.r), 1.0);
             pbr.material.perceptual_roughness = 0.95;
             pbr.material.reflectance = vec3<f32>(0.1);
             open = vec3<f32>(0.55 + 0.45 * in.color.r);
         } else if surface.kind.x == 13.0 {
             var c = vec3<f32>(0.0);
             var rime = 0.5;
+            var tint = surface.sand.rgb;
             let own = in.color.g;
             @if(VERTEX_UVS_A) {
                 let vein = 1.0 - smoothstep(0.03, 0.11, in.uv.x);
@@ -956,6 +957,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     c = mix(vec3<f32>(0.095, 0.045, 0.055), vec3<f32>(0.085, 0.095, 0.045), 0.25 + in.uv.y * 0.6);
                 } else if in.color.b > 0.6 && in.color.b < 0.8 {
                     // Long toothed leaves: dull grey-green, on a pale purple rib.
+                    tint = surface.rock.rgb;
                     let rib = 1.0 - smoothstep(0.035, 0.085, in.uv.x);
                     c = mix(vec3<f32>(0.050, 0.082, 0.046), vec3<f32>(0.086, 0.118, 0.052), own);
                     c *= 0.86 + 0.10 * noise2(place.xz * 85.0) + 0.16 * noise2(place.xz * 260.0) + 0.16 * in.uv.x;
@@ -963,6 +965,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     rime = 0.45 + 0.75 * smoothstep(0.35, 0.80, in.uv.x) - rib * 0.3;
                 } else if in.color.b < 0.8 {
                     // Young tops are yellow-green; what they cover is dark.
+                    tint = surface.wet.rgb;
                     c = mix(vec3<f32>(0.036, 0.084, 0.040), vec3<f32>(0.092, 0.146, 0.056), own * 0.6 + in.color.r * 0.4);
                     c *= (0.42 + 0.68 * in.color.r) * (1.0 - 0.20 * vein) * (0.92 + 0.3 * noise2(place.xz * 130.0));
                     let rim = max(smoothstep(0.72, 1.0, in.uv.x), smoothstep(0.86, 1.0, in.uv.y));
@@ -970,9 +973,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 } else {
                     c = mix(vec3<f32>(0.20, 0.160, 0.085), vec3<f32>(0.50, 0.43, 0.275), own) * (0.45 + 0.55 * in.color.r);
                     rime = 0.45;
+                    tint = surface.path.rgb;
                 }
             }
-            pbr.material.base_color = vec4<f32>(frosted(c, p, pbr.N, rime), 1.0);
+            pbr.material.base_color = vec4<f32>(frosted(c * tint, p, pbr.N, rime), 1.0);
             pbr.material.perceptual_roughness = 0.6;
             pbr.material.reflectance = vec3<f32>(0.3);
             open = vec3<f32>(0.35 + 0.65 * in.color.r);
@@ -1338,10 +1342,18 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             c = mix(c, vec3<f32>(0.185, 0.178, 0.168), smoothstep(0.0, 0.5, noise2(in.uv * 3.1 + 11.0)) * 0.45);
             c *= 1.0 - ply * 0.38 * seen;
             c *= 1.0 + tone * seen + flake * 0.13 * seen;
-            c = mix(c, vec3<f32>(0.030, 0.021, 0.019), furrow * 0.85 * mix(0.35, 1.0, seen));
+            var crack = vec3<f32>(0.030, 0.021, 0.019);
+            if surface.kind.w == 5.0 {
+                // A thorn: small grey scales in its recipe's colours, as it is drawn further off, and moss to the north.
+                c = mix(surface.sand.rgb, surface.wet.rgb, clamp(0.58 + tone * 1.1 + (flake * 0.16 - ply * 0.22) * seen, 0.0, 1.0));
+                let green = clamp(dot(pbr.N, vec3<f32>(0.85, 0.1, 0.45)) * 1.2, 0.0, 1.0) * smoothstep(0.2, 0.5, stout) * 0.75;
+                c = mix(c, surface.rock.rgb, green * smoothstep(-0.35, 0.25, noise2(in.uv * 9.0)));
+                crack = surface.sand.rgb * 0.7;
+            }
+            c = mix(c, crack, furrow * 0.85 * mix(0.35, 1.0, seen));
             var deep = flake * 0.0013 - furrow * 0.009 - ply * 0.0025;
             @if(VERTEX_COLORS && !SMALL)
-            if in.color.b > 0.5 {
+            if in.color.b > 0.5 && surface.kind.w != 5.0 {
                 // Birch: white paper with dark dashes across it, cracked black at
                 // the foot, and twigs of dark purple brown. blender/birch.py.
                 let across = vec2<f32>(in.uv.x * 7.0, in.uv.y * 46.0) + noise2(in.uv * 13.0) * 0.5;

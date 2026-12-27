@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# elsewhere.sh <game folder> <commit> <new folder for the result>: on a computer that is not kora, runs the unit tests and
+# builds the program that walks, and writes down what it was made from. On kora, in the folder of that commit:
+#   scripts/mt quick walks --dist <that folder>
+# takes the unit tests from here and only walks. Nothing is believed by its label: kora works out the same two numbers from git.
+# <game folder> must hold the whole commit, assets too, or the tests do not count there (the program does).
+set -euo pipefail
+# Files of a folder and what is in them, in one number. Packed twins (.gz) are no part of a commit.
+number() { ( cd "$1"; shift; find "$@" -type f ! -name '*.gz' ! -name '*.gz.new' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-64 ); }
+PROGRAM=(src Cargo.toml Cargo.lock) ALL=(src assets web tests Cargo.toml Cargo.lock)
+if [ "${1:-}" = --number ]; then # for kora: folder, program|all
+  if [ "$3" = all ]; then number "$2" "${ALL[@]}"; else number "$2" "${PROGRAM[@]}"; fi; exit
+fi
+from=$(readlink -f "${1:?elsewhere.sh <game folder> <commit> <new folder>}") commit=${2:?which commit is it} to=$(realpath -m "${3:?a new folder for the result}")
+[[ "$commit" =~ ^[0-9a-f]{7,40}$ ]] || { echo "not a commit: $commit"; exit 1; }
+[ ! -e "$to" ] || { echo "$to is there already"; exit 1; }
+cd "$from"
+# cargo goes by the time of a file: unpacked anew with old times, changed files would pass for built.
+find src assets Cargo.toml Cargo.lock -type f -exec touch {} +
+before=$(number . "${ALL[@]}") made=$(number . "${PROGRAM[@]}")
+log=$(mktemp); trap 'rm -f "$log"' EXIT
+tests="failed"
+if nice cargo test --locked --features autotest 2>&1 | tee "$log"; then
+  tests=$(awk '/^test result: ok/ {n += $4} END {print n + 0}' "$log")" passed"
+fi
+nice cargo build --locked --features autotest
+[ "$(number . "${ALL[@]}")" = "$before" ] || { echo "files changed while it was built: once more"; exit 1; }
+mkdir -p "$to.part"; cp "${CARGO_TARGET_DIR:-target}/debug/mindtide" "$to.part/mindtide"; cp "$log" "$to.part/tests.log"
+cat >"$to.part/what.txt" <<X
+commit $commit
+program $made
+tests $tests, of $before
+features autotest, debug
+$(rustc --version)
+glibc $(ldd --version | head -1 | grep -oE '[0-9]+\.[0-9]+$')
+on $(uname -n), $(date '+%F %T')
+X
+( cd "$to.part"; sha256sum mindtide tests.log what.txt >sums.txt ); mv "$to.part" "$to"
+cat "$to/what.txt"
