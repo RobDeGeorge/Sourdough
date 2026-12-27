@@ -91,7 +91,7 @@ fn soften(steps: Res<Steps>, mut commands: Commands, mut new: Query<(Entity, &mu
         *range = how.over(&range);
         commands.entity(entity).insert(Softened);
         if let Some(middle) = middle {
-            commands.entity(entity).insert(MeshTag { value: middle, ..default() });
+            commands.entity(entity).insert(MeshTag::new(middle));
         }
     }
 }
