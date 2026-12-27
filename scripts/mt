@@ -6,6 +6,19 @@ cd "${MT_HERE:-$TOOLS}"
 [ -f "$HOME/.cargo/env" ] && source "$HOME/.cargo/env"
 
 LIVE=/home/kora/mindtide
+# A folder that has not taken in main for a while would check with old tools: two full checks once drew every walk
+# for that reason, twelve minutes each of the graphics card instead of none. So live's tools do it, unless this folder
+# is where the tools themselves are being changed.
+if [ -z "${MT_ALONE:-}${MT_QUIET:-}" ] && [ "$TOOLS" != "$LIVE" ] && [ -e "$TOOLS/.git" ] && [ -x "$LIVE/scripts/mt" ]; then
+  base=$(git -C "$TOOLS" merge-base HEAD main 2>/dev/null || true)
+  if [ -n "$base" ] && ! git -C "$TOOLS" diff --quiet "$base" main -- scripts; then
+    if git -C "$TOOLS" diff --quiet "$base" -- scripts; then
+      echo "the tools in this folder are older than live's: live's do it (git merge main brings them here)" >&2
+      MT_HERE=$PWD exec "$LIVE/scripts/mt" "$@"
+    fi
+    echo "NOTE  this folder changes the tools and lacks what has gone live in them since: git merge main" >&2
+  fi
+fi
 SERVER=/home/kora/Dropbox/Oasis/_MyServer/_Mindtide/server.py
 TEST_PORT=${TEST_PORT:-8801}
 SHOTS=target/shots
@@ -411,6 +424,21 @@ big_build() {
 # Whether these are as in what is live, counting what is not committed yet.
 as_live() { [ "$(git -C "$LIVE" rev-parse HEAD)" = "$(git rev-parse main)" ] && git diff --quiet main -- "$@" && [ -z "$(git status --porcelain -- "$@")" ]; }
 # Only the page round the game has changed: its menus, console, compass, sounds.
+# Only files that the game reads when it starts: then the program is the one that is live, and the short check will do.
+# Says whether the walks are needed too, as recipes, switches and an area's settings can move things.
+# What is solid or can be stood on (scene.glb, layout.json), the program, and the tests themselves are not among them.
+only_files() {
+  local f walk=""
+  [ "$(git -C "$LIVE" rev-parse HEAD)" = "$(git rev-parse main)" ] && tidy_here || return 1
+  while read -r f; do
+    case "$f" in
+      assets/shaders/*|assets/textures/*|web/*|tests/views/*|tests/looks/*) ;;
+      assets/recipes/*|assets/switches.json|assets/areas/*/area.json) walk=walk ;;
+      *) return 1 ;;
+    esac
+  done < <(git diff --name-only main "${1:-HEAD}" -- src assets web tests Cargo.toml Cargo.lock)
+  echo "$walk"
+}
 only_page() { as_live src assets Cargo.toml Cargo.lock tests ':!tests/web.mjs'; }
 
 # Speeds measured beside a busy processor are wrong. Long jobs that can wait are started with
@@ -583,7 +611,7 @@ t_again() {
   named "$who"
   commit=$(git rev-parse --verify -q "$commit^{commit}") || { echo "scripts/mt speed --again <commit> --as NAME"; exit 1; }
   d="$RESULTS/$(vouched "$commit")"
-  [ -f "$d/passed" ] && [ "$(cat "$d/kind")" = full ] || { echo "${commit:0:7} has not passed a full check"; exit 1; }
+  [ -f "$d/passed" ] && [ "$(cat "$d/kind")" != page ] || { echo "${commit:0:7} has not passed a check that measures"; exit 1; }
   [ ! -f "$d/speed-2.txt" ] || { echo "${commit:0:7} has been measured twice already, and that is the most. What counts: $(tail -1 "$d/speed.txt")"; exit 1; }
   git merge-base --is-ancestor main "$commit" || { echo "somebody went live since that check: it would be measured beside something else. Check again"; exit 1; }
   alone speed --again "$commit" --as "$who" # what can be refused is refused before the wait, and looked at again after it
@@ -687,15 +715,24 @@ walks_once() {
 t_check-here() {
   local key; key=$(vouched)
   local to="$RESULTS/$key" kind=full
-  rm -rf "$to"; rm -rf "$SHOTS"
-  if [ "${1:-}" != full ] && only_page; then
+  # Live's own build is what `back` would need: it stays until there is a new one.
+  [ "$key" = "$(vouched main)" ] || rm -rf "$to"
+  rm -rf "$SHOTS"
+  local parts="test walk web webtest tour" began=$SECONDS
+  if [ -z "${1:-}" ] && only_page; then
     echo "only the page has changed since what is live: the browser test is enough"
     kind=page
     part webtest; t_web; ( t_webtest )
   else
+    if [ "${1:-}" != full ] && parts=$(only_files); then
+      kind=files
+      echo "only files the game reads have changed since what is live: the short check$([ -z "$parts" ] || echo ", and the walks")"
+      parts+=" web webtest tour"
+      [ -f "$QUICK/$key" ] || parts="test $parts"
+    else parts="test walk web webtest tour"; fi
     # In brackets, so that each takes its web server down with it.
     local p after=${MT_AFTER:-}
-    for p in test walk web webtest tour; do
+    for p in $parts; do
       # `batch` goes on after a part that failed and passed when repeated.
       if [ -n "$after" ]; then [ "$p" != "$after" ] || after=""; continue; fi
       part "$p"
@@ -704,24 +741,24 @@ t_check-here() {
     part ""
   fi
   [ -z "$(git status --porcelain)" ] || { echo "FAIL  the check itself changed files:"; git status --short; exit 1; }
-  mkdir -p "$to"
+  rm -rf "$to"; mkdir -p "$to"
   cp -a --reflink=auto dist "$to/dist"
   [ -z "${MT_MEMBERS:-}" ] || echo "$MT_MEMBERS" >"$to/members"
   echo "$MT_COMMIT" >"$to/commit"; echo "$MT_FROM" >"$to/from"; echo "$kind" >"$to/kind"
-  if [ "$kind" = full ]; then cp target/tour/speed.txt target/tour/sheet.jpg "$to/"; cp -a target/tour/new "$to/pictures"; fi
+  if [ "$kind" != page ]; then cp target/tour/speed.txt target/tour/sheet.jpg "$to/"; cp -a target/tour/new "$to/pictures"; fi
   local last="$MT_FROM/target/last-check"
-  if [ "$kind" = full ] && [ -d "$last" ]; then
+  if [ "$kind" != page ] && [ -d "$last" ]; then
     echo "beside the last check from that folder:"
     python3 "$TOOLS/scripts/look/compare.py" "$last" "$to/pictures" "$to/since-last.jpg"
   fi
-  if [ "$kind" = full ]; then rm -rf "$last"; mkdir -p "$last"; cp "$to"/pictures/*.png "$last/"; fi
+  if [ "$kind" != page ]; then rm -rf "$last"; mkdir -p "$last"; cp "$to"/pictures/*.png "$last/"; fi
   [ -z "${MT_REPEATED:-}" ] || echo "NOTE  failed once and passed when repeated: $MT_REPEATED" | tee "$to/repeated"
   date '+%F %T' >"$to/passed"
   # Eight are kept; each holds a whole browser build. So are the last four that were live, for `back`.
   local keep; keep=$(were_live | awk '!seen[$2]++ {print $2}' | head -4)
   ls -1dt "$RESULTS"/*/ | tail -n +9 | grep -vF "${keep:-nothing}" | xargs -r rm -rf || true
-  echo "to look at: $to"
-  if [ "$kind" = full ]; then
+  echo "to look at: $to (the check took $(( (SECONDS - began + 30) / 60 )) min with the turn in hand)"
+  if [ "$kind" != page ]; then
     grep -q '^TOO SLOW' "$to/speed.txt" && echo "$(tail -1 "$to/speed.txt"). It cannot go live like this unless the owner says so"
     if [ -f "$to/members" ]; then echo "next: another agent looks at each branch: scripts/mt review <branch> ok|no \"what you saw\" --as NAME"
     else echo "next: another agent looks at it: scripts/mt review ${MT_COMMIT:0:7} ok|no \"what you saw\" --as NAME"; fi
@@ -794,7 +831,7 @@ t_batch() {
     echo "== batch ${MT_COMMIT:0:7} on $(git log -1 --format='%h %s' main)"; sed 's/^/   /' <<<"$MT_MEMBERS"
     : >"$MT_PART"; : >"$MT_FAILED"
     put_there "$MT_COMMIT"
-    if MT_HERE=$CHECKING quiet "$TOOLS/scripts/mt" check-here full; then
+    if MT_HERE=$CHECKING quiet "$TOOLS/scripts/mt" check-here batch; then
       if grep -q '^TOO SLOW' "$RESULTS/$(vouched "$MT_COMMIT")/speed.txt"; then echo "too slow together: scripts/mt speed in each folder says which"; fi
       echo "then, with the owner's yes for each: scripts/mt deploy ${MT_COMMIT:0:7} --owner-ok <branch,branch,...> --as NAME"
       return 0
@@ -914,7 +951,7 @@ t_review() {
   while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; *) args+=("$1") ;; esac; shift; done
   if [ ${#args[@]} -eq 0 ]; then
     for d in "$RESULTS"/*/; do
-      [ -f "$d/passed" ] && [ "$(cat "$d/kind")" = full ] || continue
+      [ -f "$d/passed" ] && [ "$(cat "$d/kind")" != page ] || continue
       git merge-base --is-ancestor "$(cat "$d/commit")" main 2>/dev/null && continue
       echo "$(git log -1 --format='%h %s' "$(cat "$d/commit")")"
       echo "    from $(cat "$d/from"), $(tail -1 "$d/speed.txt")"
@@ -1092,6 +1129,32 @@ By: $who")
   curl -fsS http://127.0.0.1:8800/api/status | grep -E 'wasm_ready|glb_ready'
 }
 
+# What went live after the short check gets the full one behind everybody else, and again if it fails, for what passes when
+# repeated is nobody's fault. Fails it twice, the board says so. Going back is for somebody who has looked.
+t_after() {
+  local who="" key n
+  while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; esac; shift; done
+  if [ -z "${MT_ALONE:-}" ]; then
+    local tools; tools=$(mktemp -d "$TMPDIR/mt-tools-XXXXXX"); cp -a "$TOOLS/scripts" "$tools/"
+    exec "$tools/scripts/mt" turn --rank 2 --need 5000 "$tools/scripts/mt" after --as "$who"
+  fi
+  own_tools
+  # What is live now, not what was live when this got in line: of several, the first in turn does it for all.
+  MT_COMMIT=$(git rev-parse main); export MT_COMMIT MT_FROM="$WORK/.after"
+  key=$(vouched "$MT_COMMIT")
+  if [ "$(cat "$RESULTS/$key/kind" 2>/dev/null)" = full ]; then echo "$(date '+%F %T') ${MT_COMMIT:0:7}: what is live has had its full check"; return; fi
+  for n in 1 2; do
+    echo "$(date '+%F %T') full check of what is live, ${MT_COMMIT:0:7}, time $n"
+    put_there "$MT_COMMIT"
+    if MT_HERE=$CHECKING quiet "$TOOLS/scripts/mt" check-here full; then
+      if ! grep '^TOO SLOW' "$RESULTS/$key/speed.txt"; then echo "$(date '+%F %T') what is live has passed the full check"; return; fi
+    fi
+  done
+  echo "$(date '+%F %T') WHAT IS LIVE FAILS THE FULL CHECK"
+  "$LIVE/scripts/board" add next "URGENT: what is live (${MT_COMMIT:0:7}, put live by $who after the short check) fails the full check, twice: $WORK/.after.log. Look, then scripts/mt back --why ... or mend it" --as "$who"
+  return 1
+}
+
 t_deploy() {
   local who="" said="" commit="" d tried yes="" b sha past="" others
   while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; --owner-said-so) said=1 ;; --owner-ok) yes=${2:-}; shift ;; --go-first) past=1 ;; *) commit=$1 ;; esac; shift; done
@@ -1125,19 +1188,25 @@ t_deploy() {
         [ -n "$said" ] || [ "$(verdict "$b" "$sha")" = ok ] || { echo "nobody else has looked at $b and said ok: scripts/mt review $b ok|no \"what you saw\" --as NAME"; exit 1; }
       done <"$d/members"
       if [ -z "$said" ] && grep '^TOO SLOW' "$d/speed.txt"; then echo "leave the dear branch out, or ask the owner, then --owner-said-so"; exit 1; fi
-    elif [ "$(cat "$d/kind")" = full ] && [ -z "$said" ]; then
+    elif [ "$(cat "$d/kind")" != page ] && [ -z "$said" ]; then
       if grep '^TOO SLOW' "$d/speed.txt"; then echo "make it faster or leave the dear part out; or ask the owner, then --owner-said-so"; exit 1; fi
       # The last word of somebody other than whoever puts it live; given to the branch before the check, or to the check.
       if [ "$({ reviews_of "$commit"; cat "$d/reviews" 2>/dev/null || true; } | awk -v me="$who" '$1 != me {v=$2} END {print v}')" != ok ]; then
         echo "nobody else has looked at it and said ok: scripts/mt review"; reviews_of "$commit"; cat "$d/reviews" 2>/dev/null || true; exit 1
       fi
     fi
+    # The short check says nothing about a program other than the one that is live.
+    if [ "$(cat "$d/kind")" = files ] && ! only_files "$commit" >/dev/null; then echo "this passed the short check only, and more than files has changed since what is live: scripts/mt check full"; exit 1; fi
     others=$(passed_before "$commit" "$d")
     if [ -n "$others" ]; then
       echo "passed before this one, and not live yet:"; echo "$others"
       [ -n "$past" ] || { echo "if this goes live first they must be checked all over again. Ask them; if they agree, or cannot go live soon: --go-first"; exit 1; }
     fi
     put_live "$commit" "$d/dist"
+    if [ "$(cat "$d/kind")" = files ]; then
+      echo "live after the short check. The full check of what is live follows by itself, when nobody else needs the turn: $WORK/.after.log"
+      ( MT_ALONE="" MT_QUIET="" MT_HERE=$LIVE setsid nohup "$TOOLS/scripts/mt" after --as "$who" >>"$WORK/.after.log" 2>&1 </dev/null 7>&- & )
+    fi
     # What was being tried is live now, or older than what is.
     tried=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["commit"])' "$PREVIEW/preview.json" 2>/dev/null || true)
     if [ -n "$tried" ] && git merge-base --is-ancestor "$tried" "$commit" 2>/dev/null; then rm -f "$PREVIEW/preview.json"; fi
@@ -1177,7 +1246,7 @@ case "${1:-}" in
   webtest|deploy) alone "$@" ;;
 esac
 case "${1:-}" in
-  export|land|photo|new-area|test|walk|web|webtest|speed|turn|spare|quick|batch|part-here|check|check-here|review|preview|lend|deploy|back|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
+  export|land|photo|new-area|test|walk|web|webtest|speed|turn|spare|quick|batch|part-here|check|check-here|after|review|preview|lend|deploy|back|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
   run) cargo run ;;
   ""|help|-h|--help) usage ;;
   # Said as a failure: a script that asked for something this copy lacks must not go on.

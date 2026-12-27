@@ -125,6 +125,12 @@ waiting for tests, most of them speed tests of the same slowdown. So:
    It checks the commit, not your folder, so go on working. If another agent is testing it
    waits its turn first. The last line of the log must be `ALL CHECKS PASSED`; read that
    line before you say so. `TOO SLOW` above it means it cannot go live as it is.
+   **Only files changed that the game reads when it starts?** Then `check` and `batch` see that for themselves and do the short
+   check: the program is live's, so nothing is built; the page is tried in the browser and the ten spots are measured.
+   That goes for shaders, textures, `web/`, views, and, with the walks, for `assets/recipes/`, `assets/switches.json` and `area.json`
+   (`scripts/mt quick walks` first, in your folder, and they are not walked again in the turn). The program, `scene.glb`, `layout.json`
+   and the routes always get the full check. What goes live after the short check gets the full one afterwards by itself,
+   behind everybody else; if it fails twice the board says so, and then: look, and `scripts/mt back`. `check full` does it all at once.
 4. **Somebody else looks at it.** In a batch that goes branch by branch, `scripts/mt review work/one ok|no "..." --as
    yourname`; it can be done before the batch runs, from the author's pictures, and holds until the game in the
    branch changes; taking in helpers or notes from `main` does not end it. Tell the other agent the commit, what it should look like
