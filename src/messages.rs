@@ -132,6 +132,8 @@ pub enum ToUi {
     Seat { state: Option<&'static str> },
     /// A door within reach that is `shut` or `open`, or none.
     Door { state: Option<&'static str> },
+    /// `low` when crouching; in the water `swimming`, `under`, or at a `ledge` to climb.
+    Body { state: Option<&'static str> },
     /// The hour, 0 to 24. Sent twice a second.
     Clock { hour: f32, day: i32 },
     Bookmark { pos: [f32; 3], target: [f32; 3] },

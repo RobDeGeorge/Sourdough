@@ -2,7 +2,7 @@
 // this, so they all agree. `Air` matches the struct in src/world/air.rs, and
 // sits at binding 100 of every material that imports this file.
 
-import bevy_pbr::render::mesh_view_bindings::globals;
+import bevy_pbr::render::mesh_view_bindings::{globals, view};
 
 struct Air {
     sky: array<vec4<f32>, 5>,  // horizon, low, middle, zenith, then the sunset glow; w of the first the tide, of the second how high the sand is wet
@@ -257,8 +257,79 @@ fn window_shafts(eye: vec3<f32>, dir: vec3<f32>, reach: f32) -> vec3<f32> {
     return WINDOW_TINT * sum * air.haze.w * 0.9;
 }
 
-// What the air does to a surface seen through it.
+// How far the eye is under the sea, waves and all; below zero above it. `wet_eye` in
+// src/world/water.rs hides it in a number of the camera's that sharpens textures, far too small to
+// be seen there. So all surfaces learn of it in the same frame; what `Air` holds they learn in turns.
+//
+// With the eye right at the surface part of the picture looks out above it and part below, so
+// it is asked for the place on the glass, 10 cm ahead (`near` in camera.rs), that a thing at `at`
+// is seen through. Small waves lap at the glass, always over the straight edge where the
+// sea is cut off there: up from it if that is below the eye, down from it if above.
+fn eye_under(at: vec3<f32>) -> f32 {
+    let deep = view.mip_bias * 10000.0;
+    if abs(deep) > 0.25 { return deep; }
+    let line = at - view.world_position.xyz;
+    let glass = line * (0.1 / max(-dot(line, view.world_from_view[2].xyz), 0.001));
+    let across = dot(glass, view.world_from_view[0].xyz);
+    let lap = 0.0045 * sin(across * 47.0 + globals.time * 2.3) + 0.0025 * sin(across * 113.0 - globals.time * 3.7) + 0.007 * clamp(-glass.y * 100.0, -1.0, 1.0);
+    return deep - glass.y + lap;
+}
+
+// How much of a flame or a glow above the sea reaches an eye under it: only what stands in the
+// window overhead. They are drawn after the surface, which cannot hide them.
+fn over_the_sea(at: vec3<f32>, eye: vec3<f32>) -> f32 {
+    let deep = eye_under(at);
+    let line = at - eye;
+    if deep <= 0.0 || line.y < deep { return 1.0; }
+    return smoothstep(0.64, 0.72, line.y / max(length(line), 0.001));
+}
+
+// The colour of water without end, from an eye that is `deep` metres down.
+fn open_water(dir: vec3<f32>, deep: f32) -> vec3<f32> {
+    let up = smoothstep(-0.8, 1.0, dir.y);
+    let left = exp(-vec3<f32>(0.22, 0.075, 0.055) * max(deep - dir.y * 3.0, 0.0));
+    // The sun or moon makes a bright place in it, softly, where its light comes from.
+    let bent = normalize(vec3<f32>(air.moon.x / 1.333, sqrt(max(1.0 - dot(air.moon.xz, air.moon.xz) / 1.777, 0.1)), air.moon.z / 1.333));
+    let near = pow(max(dot(dir, bent), 0.0), 5.0);
+    return (mix(vec3<f32>(0.008, 0.040, 0.058), vec3<f32>(0.034, 0.135, 0.150), up) * air.hour.y
+        + min(air.moon_color.rgb, vec3<f32>(1.5)) * vec3<f32>(0.05, 0.11, 0.10) * near) * left;
+}
+
+// What the sea does to a thing seen from under water, and the light that comes down in it.
+fn through_sea(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>, deep: f32) -> vec3<f32> {
+    let line = at - eye;
+    let dist = max(length(line), 0.001);
+    let dir = line / dist;
+    // Only as far as the surface, if the thing is above it.
+    let wet = min(dist, deep / max(dir.y, 0.0001));
+    let kept = exp(-wet * 0.10);
+    var c = mix(open_water(dir, deep), color, kept);
+    // Shafts of light: where the waves gather it, seen on four curtains, each further off.
+    if air.moon.y > 0.05 {
+        let bent = air.moon.xz / 1.333;
+        let lean = bent / sqrt(max(1.0 - dot(bent, bent), 0.1));
+        var shafts = 0.0;
+        for (var i = 0; i < 4; i++) {
+            let far = 1.2 + f32(i) * (1.3 + f32(i) * 0.5);
+            if far > wet { break; }
+            let q = eye + dir * far;
+            let down = max(deep - dir.y * far, 0.0);
+            let top = q.xz + lean * down;
+            let n = noise2(top * 1.3 + globals.time * 0.13) * 0.6 + noise2(top * 3.1 - globals.time * 0.17) * 0.4;
+            // Softly where the curtain meets a thing.
+            shafts += smoothstep(0.12, 0.75, n) * exp(-down * 0.28 - far * 0.10) * smoothstep(0.0, 1.2, wet - far);
+        }
+        c += min(air.moon_color.rgb, vec3<f32>(1.5)) * vec3<f32>(0.6, 1.0, 0.95) * shafts * 0.045 * smoothstep(0.05, 0.35, air.moon.y);
+    }
+    // By night the eye gets used to the dark down there, or posts, weed and bottom would be lost in it.
+    c *= 1.0 + 1.4 * (1.0 - smoothstep(0.45, 1.0, air.hour.y));
+    return clamp(c, vec3<f32>(0.0), vec3<f32>(60.0));
+}
+
+// What the air does to a surface seen through it; or the sea, if the eye is in it.
 fn through_air(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
+    let deep = eye_under(at);
+    if deep > 0.0 { return through_sea(color, at, eye, deep); }
     let line = at - eye;
     let dist = max(length(line), 0.001);
     let dir = line / dist;

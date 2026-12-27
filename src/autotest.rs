@@ -24,6 +24,7 @@ use serde::Deserialize;
 use crate::area::CurrentArea;
 use crate::messages::{ToGame, ToUi};
 use crate::player::motion::Motion;
+use crate::player::swim::Swim;
 use crate::player::{IntentSystems, MoveMode, PlayerIntent};
 use crate::state::{AppState, PanelOpen};
 
@@ -82,6 +83,12 @@ struct Leg {
     /// On arrival, press E: for a door. `linger` while it swings.
     #[serde(default)]
     press: bool,
+    /// Swim there this far under the water.
+    #[serde(default)]
+    dive: Option<f32>,
+    /// On arrival in the water, press Space and expect to end up standing on something.
+    #[serde(default)]
+    climb: bool,
     /// On arrival, stand and look for this many seconds before the picture.
     #[serde(default)]
     linger: f32,
@@ -205,11 +212,19 @@ fn count_unbuilt(cache: Res<PipelineCache>) {
     UNBUILT.store(unbuilt.count() + cache.waiting_pipelines().count(), Ordering::Relaxed);
 }
 
-/// Whether to wait for shaders, `waited` frames so far. Not for ever: one may be broken.
+/// Whether to wait for shaders, `waited` frames so far. Not for ever: one may be broken, and is then
+/// tried again and again. Given up once, it is given up for good, or every picture would wait anew.
 fn unbuilt(waited: &mut u32) -> bool {
-    let wait = UNBUILT.load(Ordering::Relaxed) > 0 && *waited < 1200;
-    *waited = if wait { *waited + 1 } else { 0 };
-    wait
+    const LIMIT: u32 = 1200;
+    let left = UNBUILT.load(Ordering::Relaxed);
+    if *waited >= LIMIT {
+        return false;
+    }
+    *waited = if left > 0 { *waited + 1 } else { 0 };
+    if *waited == LIMIT {
+        println!("NOTE  {left} shaders are still not built after {LIMIT} frames: going on without. Is one broken?");
+    }
+    left > 0 && *waited < LIMIT
 }
 
 /// Every picture comes out the same, however fast the machine.
@@ -307,6 +322,14 @@ fn take_photos(
     }
 }
 
+/// Flying stays above the sea. A view from under it is held there, tick after tick.
+fn hold_under(photos: Res<Photos>, player: Single<&mut Motion>) {
+    let step = photos.frame.saturating_sub(1);
+    if let Some(view) = photos.views.get(step / PHOTO_FRAMES).filter(|v| step % PHOTO_FRAMES > 0 && v.stand.is_none() && v.pos[1] < 0.5) {
+        *player.into_inner() = Motion::standing_at(Vec3::from(view.pos) - Vec3::Y * crate::player::EYE_HEIGHT);
+    }
+}
+
 const ARRIVED: f32 = 0.45;
 const TIME_LIMIT: f32 = 9.0;
 const SETTLE_FRAMES: u32 = 45;
@@ -348,6 +371,7 @@ impl Plugin for AutotestPlugin {
                 Update,
                 (
                     take_photos.run_if(in_state(AppState::Playing)),
+                    hold_under.before(crate::player::CameraSystems).run_if(in_state(AppState::Playing)),
                     give_up.run_if(not(in_state(AppState::Playing))),
                 ),
             );
@@ -428,7 +452,7 @@ fn drive(
     panel: Res<PanelOpen>,
     area: Res<CurrentArea>,
     tide: Res<crate::world::tide::Tide>,
-    player: Single<(&mut Motion, &mut MoveMode)>,
+    player: Single<(&mut Motion, &mut MoveMode, &mut Swim)>,
     things: Query<(&Name, &GlobalTransform)>,
     mut lamps: Query<&mut crate::world::hand_lamp::HandLamp>,
     ships: Query<&crate::world::ship::Ship>,
@@ -441,7 +465,7 @@ fn drive(
         // `mt walk` waits for this line before it starts the next one: everything is loaded.
         println!("the walk begins");
     }
-    let (mut motion, mut mode) = player.into_inner();
+    let (mut motion, mut mode, mut swim) = player.into_inner();
     let run = &mut *run;
     intent.travel = Vec3::ZERO;
     for word in told.read() {
@@ -592,6 +616,14 @@ fn drive(
         if leg.press && *frames == SETTLE_FRAMES - 5 {
             intent.interact = true;
         }
+        if leg.climb {
+            intent.jump = *frames == SETTLE_FRAMES - 5;
+            if *frames == 5 {
+                let ok = motion.ground.is_some() && *swim == Swim::No;
+                println!("{}  climbed out at {}, feet at {:.2}", if ok { "ok  " } else { "FAIL" }, leg.name, motion.feet().y);
+                run.failures += !ok as u32;
+            }
+        }
         if leg.sit {
             intent.interact = *frames == SETTLE_FRAMES - 5;
             if *frames == 5 {
@@ -641,6 +673,7 @@ fn drive(
         if let Some(from) = leg.from {
             *motion = Motion::standing_at(from.into());
             *mode = MoveMode::Walk;
+            *swim = Swim::No;
         }
         run.start = motion.pos;
         run.last = motion.pos;
@@ -667,13 +700,14 @@ fn drive(
     let time_limit = TIME_LIMIT + leg.through.len() as f32;
     let arrived = left < ARRIVED;
     // A step down into something afloat is longer at low water: land first.
-    if arrived && leg.afloat && motion.ground.is_none() && run.elapsed < time_limit {
+    if arrived && leg.afloat && motion.ground.is_none() && *swim == Swim::No && run.elapsed < time_limit {
         intent.travel = Vec3::ZERO;
         return;
     }
     if !arrived && !run.rescued && run.elapsed < time_limit {
         let from = motion.pos;
-        intent.look_towards(from, goal);
+        let down = leg.dive.map_or(0.0, |d| (from.y - (tide.height - d)).clamp(-2.0, 2.0));
+        intent.look_towards(from, goal - Vec3::Y * down);
         intent.travel = Vec3::Z;
         return;
     }

@@ -45,7 +45,7 @@ mod surf;
 mod tables;
 pub mod tide;
 pub mod tune;
-mod water;
+pub mod water;
 mod wind;
 
 use bevy::prelude::*;
