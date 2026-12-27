@@ -24,6 +24,7 @@ struct Air {
     rooms: array<vec4<f32>, 6>,        // west, east, south, north side, from the middle
     room_light: array<vec4<f32>, 6>,   // what wanders about in each
     lamp_rooms: array<vec4<f32>, 6>,   // which room each lamp is in, -1 outdoors
+    origin: vec4<f32>,                 // xz: add to a drawn position for the place patterns go by; zero in the cove. w 1 on a large land, in tiles
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> air: Air;
@@ -246,10 +247,14 @@ fn through_air(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
     let k = clamp(rise / tall, -20.0, 20.0);
     var low = exp(-max(eye.y, 0.0) / tall);
     if abs(k) > 0.001 { low *= (1.0 - exp(-k)) / k; }
-    let depth = dist * (air.haze.x + air.haze.y * min(low, 3.0));
+    // Over a large land the haze itself thins out high up.
+    let high = max(vec3<f32>(eye.y, (eye.y + at.y) * 0.5, at.y) - 60.0, vec3<f32>(0.0));
+    let thin = mix(1.0, dot(exp(-high / 160.0), vec3<f32>(0.25, 0.5, 0.25)), air.origin.w);
+    let depth = dist * (air.haze.x * thin + air.haze.y * min(low, 3.0));
     // The sea ends 330 m out. From the ground that is the horizon; from the air
     // it would be a rim, so there the last of it goes into the haze.
-    let rim = smoothstep(150.0, 310.0, max(abs(at.x), abs(at.z))) * (1.0 - smoothstep(1.0, 5.0, at.y)) * smoothstep(9.0, 30.0, eye.y);
+    // Round a large land the sea goes on.
+    let rim = smoothstep(150.0, 310.0, max(abs(at.x), abs(at.z))) * (1.0 - smoothstep(1.0, 5.0, at.y)) * smoothstep(9.0, 30.0, eye.y) * (1.0 - air.origin.w);
     let veil = max(1.0 - exp(-pow(depth, 1.25)), rim);
     let sky = sky_at(normalize(vec3<f32>(dir.x, max(dir.y, 0.0) + 0.03, dir.z)));
     // The clamp also catches anything that is not a number.

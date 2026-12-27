@@ -69,6 +69,7 @@ class Land:
         self.z = np.zeros_like(x)
         self.path_weight = np.zeros_like(x)
         self.sand_top = 1.7
+        self.stone = None  # bare rock where the slope would not show it, 0 to 1
         self.water = None  # height of the sea, if there is one
         self.things = []
 
@@ -228,6 +229,8 @@ class Land:
         steep = self.slope()
         patchy = self.noise(5, 3, 91)
         rock = smooth(0.85, 1.25, steep + patchy * 0.25)
+        if self.stone is not None:
+            rock = np.maximum(rock, self.stone)
         sand = 1 - smooth(self.sand_top - 0.6, self.sand_top + 0.6, self.z + patchy * 0.45)
         path = smooth(0.15, 0.85, self.path_weight) * (1 - rock)
         sand = sand * (1 - rock) * (1 - path)

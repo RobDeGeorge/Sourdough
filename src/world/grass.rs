@@ -251,46 +251,64 @@ fn grow(
 ) {
     let Ok(shaped) = parts.get(ready.entity) else { return };
     let Some(mesh) = meshes.get(&shaped.whole) else { return };
-    let (patches, beds) = grow_on(mesh, shaped);
+    let mut grown = Grown::default();
+    grow_on(mesh, shaped, 0, &mut grown);
+    let patches = &grown.patches;
     info!("grass: {} points in the short, {} in the long", patches.iter().filter(|p| p.0.2).map(|p| p.1.positions.len()).sum::<usize>(), patches.iter().filter(|p| !p.0.2).map(|p| p.1.positions.len()).sum::<usize>());
-    let material = painted.add(Painted {
-        base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, ..default() },
-        extension: PaintedLight::new(&area, Kind::Grass),
-    });
-    for ((x, z, short), patch) in patches {
-        // Positions are relative to the patch, so its distance means something.
-        let middle = Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5) * PATCH;
-        commands.spawn((
-            InArea,
-            NotShadowCaster,
-            Mesh3d(meshes.add(patch.mesh())),
-            MeshMaterial3d(material.clone()),
-            Transform::from_translation(middle),
+    let paints = GrassPaint::new(&area, &mut painted);
+    for (mesh, paint, at, seen) in grown.pieces(&paints) {
+        commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen));
+    }
+}
+
+/// What has been grown so far, before it is anything to draw.
+#[derive(Default)]
+pub struct Grown {
+    patches: Patches<Patch>,
+    beds: Plots,
+}
+
+/// Grass, then the low plants.
+pub struct GrassPaint([Handle<Painted>; 2]);
+
+impl GrassPaint {
+    pub fn new(area: &CurrentArea, painted: &mut Assets<Painted>) -> Self {
+        Self([Kind::Grass, Kind::Herb].map(|kind| {
+            painted.add(Painted {
+                base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, ..default() },
+                extension: PaintedLight::new(area, kind),
+            })
+        }))
+    }
+}
+
+pub type Piece = (Mesh, Handle<Painted>, Vec3, VisibilityRange);
+
+impl Grown {
+    /// One mesh after another, so that whoever is in a hurry can stop between them.
+    pub fn pieces(self, paints: &GrassPaint) -> impl Iterator<Item = Piece> + Send + Sync + 'static {
+        let Self { patches, beds } = self;
+        let [grass, herb] = paints.0.clone();
+        // Every drawing of a plot changes over at the same step, so they measure
+        // from one middle, at the height the plants stand.
+        let mut heights: HashMap<(i32, i32, bool), Vec2> = HashMap::default();
+        for ((x, z, sort), bed) in &beds {
+            let span = heights.entry((*x, *z, matches!(sort, Sort::Broad(_)))).or_insert(Vec2::new(f32::MAX, f32::MIN));
+            *span = Vec2::new(span.x.min(bed.span().x), span.y.max(bed.span().y));
+        }
+        let turf = patches.into_iter().map(move |((x, z, short), patch)| {
+            // Positions are relative to the patch, so its distance means something.
+            let middle = Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5) * PATCH;
             // Sunk into the ground by then: `vertex` in painted.wesl.
-            VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, if short { 37.0 } else { 62.0 }) },
-        ));
-    }
-    let material = painted.add(Painted {
-        base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, ..default() },
-        extension: PaintedLight::new(&area, Kind::Herb),
-    });
-    // Every drawing of a plot changes over at the same step, so they measure
-    // from one middle, at the height the plants stand.
-    let mut heights: HashMap<(i32, i32, bool), Vec2> = HashMap::default();
-    for ((x, z, sort), bed) in &beds {
-        let span = heights.entry((*x, *z, matches!(sort, Sort::Broad(_)))).or_insert(Vec2::new(f32::MAX, f32::MIN));
-        *span = Vec2::new(span.x.min(bed.span().x), span.y.max(bed.span().y));
-    }
-    for ((x, z, sort), bed) in beds.into_iter().filter(|(_, bed)| !bed.is_empty()) {
-        let high = heights[&(x, z, matches!(sort, Sort::Broad(_)))].element_sum() * 0.5;
-        commands.spawn((
-            InArea,
-            NotShadowCaster,
-            Mesh3d(meshes.add(bed.mesh(high))),
-            MeshMaterial3d(material.clone()),
-            Transform::from_translation(Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5) * sort.plot() + Vec3::Y * high),
-            sort.drawn(),
-        ));
+            let seen = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, if short { 37.0 } else { 62.0 }) };
+            (patch.mesh(), grass.clone(), middle, seen)
+        });
+        let low = beds.into_iter().filter(|(_, bed)| !bed.is_empty()).map(move |((x, z, sort), bed)| {
+            let high = heights[&(x, z, matches!(sort, Sort::Broad(_)))].element_sum() * 0.5;
+            let middle = Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5) * sort.plot() + Vec3::Y * high;
+            (bed.mesh(high), herb.clone(), middle, sort.drawn())
+        });
+        turf.chain(low)
     }
 }
 
@@ -321,9 +339,10 @@ fn smooth_in(cover: f32) -> f32 {
 type Patches<T> = HashMap<(i32, i32, bool), T>;
 type Plots = HashMap<(i32, i32, Sort), Herbs>;
 
-fn grow_on(mesh: &Mesh, shaped: &Shaped) -> (Patches<Patch>, Plots) {
-    let mut patches: Patches<Patch> = HashMap::default();
-    let mut beds: Plots = HashMap::default();
+/// `first` is the number of its first triangle, which decides how each plant
+/// looks: land made in many meshes gives every one its own.
+pub fn grow_on(mesh: &Mesh, shaped: &Shaped, first: usize, grown: &mut Grown) {
+    let Grown { patches, beds } = grown;
     let (
         Some(VertexAttributeValues::Float32x3(at)),
         Some(VertexAttributeValues::Float32x3(normals)),
@@ -337,27 +356,27 @@ fn grow_on(mesh: &Mesh, shaped: &Shaped) -> (Patches<Patch>, Plots) {
     )
     else {
         warn!("the ground has no paint to grow grass from");
-        return (patches, beds);
+        return;
     };
     let grass: Vec<f32> = match color {
         VertexAttributeValues::Float32x4(c) => c.iter().map(|c| c[1]).collect(),
         VertexAttributeValues::Unorm8x4(c) => c.iter().map(|c| c[1] as f32 / 255.0).collect(),
         VertexAttributeValues::Unorm16x4(c) => c.iter().map(|c| c[1] as f32 / 65535.0).collect(),
-        _ => return (patches, beds),
+        _ => return,
     };
     // Rock and trodden path, which is whatever the paint leaves over.
     let hard: Vec<f32> = match color {
         VertexAttributeValues::Float32x4(c) => c.iter().map(|c| 1.0 - c[0] - c[1]).collect(),
         VertexAttributeValues::Unorm8x4(c) => c.iter().map(|c| 1.0 - (c[0] as f32 + c[1] as f32) / 255.0).collect(),
         VertexAttributeValues::Unorm16x4(c) => c.iter().map(|c| 1.0 - (c[0] as f32 + c[1] as f32) / 65535.0).collect(),
-        _ => return (patches, beds),
+        _ => return,
     };
     // Metres inside the turf: `edges.rs`. Plants keep to it.
     let Some(VertexAttributeValues::Float32x2(joins)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0) else {
-        return (patches, beds);
+        return;
     };
     let corners: Vec<usize> = indices.iter().collect();
-    for (n, tri) in corners.chunks_exact(3).take(shaped.faces_from).enumerate() {
+    for (n, tri) in corners.chunks_exact(3).take(shaped.faces_from).enumerate().map(|(n, tri)| (n + first, tri)) {
         let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(at[tri[k]]));
         let inside = (joins[tri[0]][0] + joins[tri[1]][0] + joins[tri[2]][0]) / 3.0;
         if inside < 0.0 {
@@ -376,7 +395,7 @@ fn grow_on(mesh: &Mesh, shaped: &Shaped) -> (Patches<Patch>, Plots) {
         }
         let cover = ((grass[tri[0]] + grass[tri[1]] + grass[tri[2]]) / 3.0).max(0.45);
         let size = (b - a).cross(c - a).length() * 0.5;
-        let seed = n as u32 * 64;
+        let seed = (n as u32).wrapping_mul(64);
         let slope = (b - a).cross(c - a).normalize_or(Vec3::Y);
         let slope = slope * slope.y.signum();
         let heart = (a + b + c) / 3.0;
@@ -465,5 +484,4 @@ fn grow_on(mesh: &Mesh, shaped: &Shaped) -> (Patches<Patch>, Plots) {
         let middle = Vec3::new(key.0 as f32 + 0.5, 0.0, key.1 as f32 + 0.5) * PATCH;
         patches.entry(key).or_default().fringe(*at - middle, *out, n as u32 * 64 + 7);
     }
-    (patches, beds)
 }

@@ -16,6 +16,7 @@ use crate::area::{CurrentArea, InArea};
 use crate::messages::{ToGame, ToUi};
 use crate::state::AppState;
 use crate::world::tide::Tide;
+use crate::world::tiles::CEILING;
 use motion::{Motion, Solids};
 
 const WALK_SPEED: f32 = 4.6;
@@ -67,6 +68,14 @@ pub struct Player {
     previous: Vec3,
     /// Feet position of the last safe, dry, solid footing.
     safe_feet: Vec3,
+}
+
+impl Player {
+    /// The middle of the numbers has moved: `world/origin.rs`.
+    pub fn shift(&mut self, off: Vec3) {
+        self.previous -= off;
+        self.safe_feet -= off;
+    }
 }
 
 /// Moves the body, once per fixed tick.
@@ -131,7 +140,7 @@ fn move_player(
             let speed = if intent.sprint { FLY_FAST_SPEED } else { FLY_SPEED };
             let wish = intent.fly_direction() * speed * intent.pace;
             motion.pos += wish * time.delta_secs();
-            motion.pos.y = motion.pos.y.clamp(sea - 0.5, 75.0);
+            motion.pos.y = motion.pos.y.clamp(sea - 0.5, if area.def.tiles { CEILING } else { 75.0 });
             motion.vel = Vec3::ZERO;
             motion.ground = None;
         }

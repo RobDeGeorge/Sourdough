@@ -241,24 +241,34 @@ fn turn_heavens(
     }
 }
 
+/// The sky stands behind all land there is to see: this much larger over land in tiles.
+const WIDER: f32 = 5.0;
+
 fn follow_camera(
+    area: Option<Res<CurrentArea>>,
     now: Option<Res<Now>>,
     camera: Query<&Transform, (With<PlayerCamera>, Without<SkyFollower>, Without<HidesStars>)>,
     mut sky: Query<&mut Transform, With<SkyFollower>>,
     mut hiders: Query<(&mut Transform, &HidesStars), Without<SkyFollower>>,
 ) {
     if let Ok(camera) = camera.single() {
+        let large = area.is_some_and(|a| a.def.tiles);
+        let wider = if large { WIDER } else { 1.0 };
         if let Some(now) = now {
             for (mut at, which) in &mut hiders {
                 let moon = if which.vesper { &now.vesper } else { &now.luma };
-                at.translation = camera.translation + moon.way * 240.0;
+                at.translation = camera.translation + moon.way * 240.0 * wider;
                 // A hair small, so its corners never show.
-                at.scale = Vec3::splat(240.0 * moon.wide().sin() * 0.985);
+                at.scale = Vec3::splat(240.0 * wider * moon.wide().sin() * 0.985);
             }
         }
         for mut transform in &mut sky {
             transform.translation.x = camera.translation.x;
             transform.translation.z = camera.translation.z;
+            if large {
+                transform.translation.y = camera.translation.y;
+            }
+            transform.scale = Vec3::splat(wider);
         }
     }
 }

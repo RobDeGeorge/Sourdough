@@ -10,8 +10,9 @@ use bevy::shader::ShaderRef;
 use bevy::world_serialization::WorldInstanceReady;
 
 use super::air::Air;
+use super::origin::Origin;
 use super::ripples::Pool;
-use super::surf::Surf;
+use super::surf::{Surf, Water};
 use super::tide::Tide;
 use crate::area::CurrentArea;
 
@@ -73,6 +74,7 @@ pub struct Sea<'w> {
     pub tide: Res<'w, Tide>,
     time: Res<'w, Time<Virtual>>,
     surf: Res<'w, Surf>,
+    origin: Res<'w, Origin>,
 }
 
 impl Sea<'_> {
@@ -83,7 +85,7 @@ impl Sea<'_> {
     /// Height of the water at a place, or `None` where there is no sea.
     pub fn surface(&self, p: Vec3) -> Option<f32> {
         let level = self.level()?;
-        let (at, t) = (p.xz(), self.time.elapsed_secs_wrapped());
+        let (at, t) = (p.xz() + self.origin.patterns(), self.time.elapsed_secs_wrapped());
         let deep = self.surf.spot(at).map_or(4.0, |s| s.deep + self.tide.height);
         let k = (deep / 4.0).clamp(0.0, 1.0);
         Some(level + swell(at, t) * SWELL * k * k * (3.0 - 2.0 * k) - 0.01 + self.surf.lift(at, self.tide.height, t))
@@ -98,6 +100,10 @@ fn swell(p: Vec2, t: f32) -> f32 {
         + (p.x * 0.13 - p.y * 0.11 + t * 0.41).sin() * 0.3
         + (p.x * 0.33 + p.y * 0.27 + t * 0.8).sin() * 0.2
 }
+
+/// The sea of this area, for whoever makes more of it later: `tiles.rs`.
+#[derive(Resource)]
+pub struct SeaPaint(pub Handle<OceanMaterial>);
 
 pub struct WaterPlugin;
 
@@ -157,6 +163,7 @@ fn pour_sea(
         slopes: None,
         air: Air::of(&area),
     });
+    commands.insert_resource(SeaPaint(sea.clone()));
     // The far sea is another object, coarser: the waves there go straight on.
     let water: Vec<_> = children.iter_descendants(ready.entity).filter(|p| names.get(*p).is_ok_and(|n| n.0 == "Sea")).collect();
     let near = |part: Entity| parents.get(part).ok().and_then(|p| objects.get(p.parent()).ok()).is_some_and(|n| n.as_str() == "Sea");
@@ -169,7 +176,7 @@ fn pour_sea(
         .unwrap_or_default();
     for part in water {
         if let Some(mut mesh) = parts.get(part).ok().and_then(|m| meshes.get_mut(&m.0)) {
-            surf.teach(&mut mesh, near(part));
+            surf.teach(&mut mesh, if near(part) { Water::Near } else { Water::Far }, Vec2::ZERO);
         }
         {
             commands

@@ -30,13 +30,22 @@ fn main() -> AppExit {
                 canvas: Some("#mindtide-canvas".into()),
                 fit_canvas_to_parent: true,
                 prevent_default_event_handling: false,
+                // Measuring: as many frames as the machine can make.
+                present_mode: if std::env::var("MINDTIDE_SURVEY").is_ok() { bevy::window::PresentMode::AutoNoVsync } else { default() },
                 ..default()
             }),
             ..default()
         });
     #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
     let plugins = if autotest::blind() { autotest::without_drawing(plugins) } else { plugins };
-
+    #[cfg(not(target_arch = "wasm32"))]
+    let plugins = if world::offscreen::asked() {
+        plugins
+            .set(WindowPlugin { primary_window: None, exit_condition: bevy::window::ExitCondition::DontExit, ..default() })
+            .disable::<bevy::winit::WinitPlugin>()
+    } else {
+        plugins
+    };
     app.insert_resource(ClearColor(Color::srgb(0.06, 0.06, 0.12)))
         .add_plugins(plugins)
         .add_plugins(PhysicsPlugins::default())
@@ -49,6 +58,11 @@ fn main() -> AppExit {
             interaction::InteractionPlugin,
             ui::UiPlugin,
         ));
+
+    #[cfg(not(target_arch = "wasm32"))]
+    if world::offscreen::asked() {
+        app.add_plugins(world::offscreen::OffscreenPlugin);
+    }
 
     #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
     app.add_plugins(autotest::AutotestPlugin);

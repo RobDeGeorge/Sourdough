@@ -12,6 +12,7 @@ use super::{MoveMode, Player, PlayerIntent};
 use crate::area::InArea;
 use crate::messages::ToGame;
 use crate::state::AppState;
+use crate::world::tiles::VIEW;
 
 /// Eyes above the soles.
 pub const EYE_HEIGHT: f32 = 1.62;
@@ -70,7 +71,7 @@ fn light_grid() -> ClusterConfig {
     }
 }
 
-fn spawn_camera(mut commands: Commands) {
+fn spawn_camera(mut commands: Commands, area: Res<crate::area::CurrentArea>) {
     let camera = commands.spawn((
         InArea,
         PlayerCamera::default(),
@@ -89,7 +90,7 @@ fn spawn_camera(mut commands: Commands) {
         Projection::Perspective(PerspectiveProjection {
             fov: DEFAULT_FOV_DEG.to_radians(),
             near: 0.1,
-            far: 650.0,
+            far: if area.def.tiles { VIEW } else { 650.0 },
             ..default()
         }),
     )).id();
