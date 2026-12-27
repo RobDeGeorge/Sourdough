@@ -1468,6 +1468,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let through = pow(max(dot(-pbr.V, air.moon.xyz), 0.0), 3.0);
             fill += air.moon_color.rgb * through * 0.35;
         }
+        if surface.kind.w == 6.0 {
+            // A single thin leaf, lit from its far side: the thorn's (src/world/hawthorn.rs).
+            let far_side = max(-dot(pbr.N, air.moon.xyz) * sign(dot(pbr.N, pbr.V) + 0.0001), 0.0);
+            fill += air.moon_color.rgb * vec3<f32>(1.5, 1.25, 0.35) * far_side * 0.7;
+        }
         @if(VERTEX_COLORS) {
             if surface.kind.x == 13.0 && in.color.b < 0.8 {
                 // Lit from the far side, a leaf glows yellow-green.

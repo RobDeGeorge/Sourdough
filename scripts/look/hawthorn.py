@@ -214,11 +214,11 @@ def carry_of(t):
 
 
 def from_game(tree):
-    """The three ways of drawing one tree, as `drawn` gives them."""
+    """The four ways of drawing one tree, the one for who stands under it first, as `drawn` gives them."""
     out = []
     for simple, (leaves, wood) in enumerate(tree):
         tris, nor, col = [], [], []
-        for (at, up, color, index), bark in ((wood, simple == 0), (leaves, False)):
+        for (at, up, color, index), bark in ((wood, simple < 2), (leaves, False)):
             if not index:
                 continue
             f = np.array(index).reshape(-1, 3)
@@ -253,7 +253,7 @@ if __name__ == "__main__":
     game = "--game" in sys.argv
     trees = json.load(open("target/hawthorn.json"))[:4] if game else [grow(s) for s in (3, 11, 27, 42)]
     for k, t in enumerate(trees):
-        g = from_game(t) if game else [drawn(t, simple) for simple in range(3)]
+        g = from_game(t)[1:] if game else [drawn(t, simple) for simple in range(3)]
         print("tree", k, "tall %.1f wide %.1f" % tuple(np.ptp(g[0][0][:, :, i]) for i in (1, 0)), "wood+leaves:", [(w, len(a) - w) for a, _, _, w in g])
         if k == 0:
             look(im, (0, 0, 820 * K, 560 * K), g[0], 0.0)

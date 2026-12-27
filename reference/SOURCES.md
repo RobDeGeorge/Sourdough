@@ -125,6 +125,8 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `hawthorn/01.jpg` | [Windswept hawthorn above Holywell, Eastbourne.jpg](https://commons.wikimedia.org/wiki/File:Windswept_hawthorn_above_Holywell,_Eastbourne.jpg) | Simon Burchell | CC BY-SA 4.0 |
 | `hawthorn/02.jpg` | [Windswept Hawthorn tree, on Stoke Pero Common - geograph.org](https://commons.wikimedia.org/wiki/File:Windswept_Hawthorn_tree,_on_Stoke_Pero_Common_-_geograph.org.uk_-_2563329.jpg) | Roger Cornfoot | CC BY-SA 2.0 |
 | `hawthorn/03.jpg` | [Crataegus-laevigata-bark.jpg](https://commons.wikimedia.org/wiki/File:Crataegus-laevigata-bark.jpg) | Sten Porse | CC BY-SA 3.0 |
+| `hawthorn/04.jpg` | [(MHNT) Crataegus monogyna - Leaves and stipules.jpg](https://commons.wikimedia.org/wiki/File:(MHNT)_Crataegus_monogyna_-_Leaves_and_stipules.jpg) | Didier Descouens (Archaeodontosaurus) | CC BY-SA 4.0 |
+| `hawthorn/05.jpg` | [Crataegus - Bernhausen - 20090909-04.jpg](https://commons.wikimedia.org/wiki/File:Crataegus_-_Bernhausen_-_20090909-04.jpg) | Speifensender | CC BY-SA 3.0 |
 | `foxglove/01.jpg` | [Digitalis purpurea kz14.jpg](https://commons.wikimedia.org/wiki/File:Digitalis_purpurea_kz14.jpg) | Krzysztof Ziarnek, Kenraiz | CC BY 4.0 |
 | `foxglove/02.jpg` | [Digitalis purpurea LC0101.jpg](https://commons.wikimedia.org/wiki/File:Digitalis_purpurea_LC0101.jpg) | Jörg Hempel | CC BY-SA 3.0 de |
 | `foxglove/03.jpg` | [Een Digitalis in ontwikkeling. Locatie. De Famberhorst. 26-0](https://commons.wikimedia.org/wiki/File:Een_Digitalis_in_ontwikkeling._Locatie._De_Famberhorst._26-04-2020._(actm.)_01.jpg) | Agnes Monkelbaan | CC BY-SA 4.0 |
