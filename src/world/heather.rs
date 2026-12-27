@@ -293,6 +293,34 @@ impl Bush {
     }
 }
 
+impl Bush {
+    /// From far off: a cushion without sprigs, in the colour they come to together. Fifteen triangles.
+    fn lump(&self, recipe: &HeatherRecipe, foot: Vec3, shape: &mut Shape) {
+        const SIDES: usize = 5;
+        let luck = &mut Luck(self.luck.wrapping_add(300_009));
+        let [green, flower_dark, flower] = [recipe.green, recipe.flower_dark, recipe.flower].map(Vec3::from);
+        let mut corner = |a: f32, low: f32, shape: &mut Shape| {
+            // As wide as with its sprigs.
+            let at = self.skin(a, low, 1.06);
+            let light = (0.25 + 0.75 * at.y / self.tall).clamp(0.0, 1.0);
+            let color = (green * (0.4 + 0.6 * light)).lerp(flower_dark.lerp(flower, light), 0.75 * recipe.flowering * self.full) * luck.from(0.75, 1.1);
+            shape.point(foot + at - Vec3::Y * 0.03, self.outward(a, low), color, 0.0, [0.0; 2]);
+        };
+        let first = shape.positions.len() as u32;
+        corner(0.0, 0.0, shape);
+        for (low, half) in [(0.5, 0.0), (1.0, 0.5)] {
+            for k in 0..SIDES {
+                corner((k as f32 + half) * TAU / SIDES as f32, low, shape);
+            }
+        }
+        for k in 0..SIDES as u32 {
+            let next = (k + 1) % SIDES as u32;
+            let (a, b, c, d) = (first + 1 + k, first + 1 + next, first + 6 + k, first + 6 + next);
+            shape.indices.extend([a, first, b, a, b, c, b, d, c]);
+        }
+    }
+}
+
 /// Where the bushes of a drift want to be and how large: crowded, larger in the middle, and in no order.
 fn drift(seed: u32, middle: Vec2, reach: f32, recipe: &HeatherRecipe) -> Vec<(Vec2, f32)> {
     let luck = &mut Luck(seed.wrapping_mul(104_729).wrapping_add(17));
@@ -370,10 +398,13 @@ fn grounds(mesh: &Mesh, faces: usize, spots: &[Vec2]) -> Vec<Option<Ground>> {
 /// How far the drifts go that are set down on land in tiles, one shape each: `heath.rs`.
 pub(super) const REACHES: [f32; 6] = [2.4, 1.4, 2.0, 1.6, 2.5, 1.2];
 
+/// From so many metres on, on open land where many are in view at once, a drift is no more than cushions.
+pub(super) const PATCH: f32 = 42.0;
+
 /// A drift on level ground round its own middle, to be set down wherever one is wanted.
 pub(super) struct Pattern {
-    /// Close by, some way off and far.
-    pub(super) meshes: [Mesh; 3],
+    /// Close by, some way off, far, and as a patch of colour: `PATCH`.
+    pub(super) meshes: [Mesh; 4],
     /// Where its bushes are and half their width, for the grass to make way.
     pub(super) bushes: Vec<(Vec2, f32)>,
 }
@@ -386,10 +417,11 @@ pub(super) fn pattern(kind: usize, recipe: &HeatherRecipe) -> Pattern {
         .enumerate()
         .map(|(i, (at, size))| (at, Bush::new((kind * 100 + i) as u32 + 5000, size, recipe)))
         .collect();
-    let meshes = [0, 1, 2].map(|simple| {
+    let meshes = [0, 1, 2, 3].map(|simple| {
         let mut shape = Shape::default();
         for (at, bush) in &bushes {
-            bush.draw(simple, recipe, Vec3::new(at.x, 0.0, at.y), Vec2::ZERO, &mut shape);
+            let foot = Vec3::new(at.x, 0.0, at.y);
+            if simple == 3 { bush.lump(recipe, foot, &mut shape) } else { bush.draw(simple, recipe, foot, Vec2::ZERO, &mut shape) }
         }
         shape.mesh(false, recipe.wind)
     });
@@ -559,6 +591,29 @@ mod tests {
     }
 
     #[test]
+    fn the_far_cushion_is_whole_and_as_large_as_the_bush() {
+        let recipe = crate::recipes::from_file::<HeatherRecipe>();
+        for seed in 1..30 {
+            let bush = Bush::new(seed, 1.0, &recipe);
+            let mut s = Shape::default();
+            bush.lump(&recipe, Vec3::ZERO, &mut s);
+            assert!(s.positions.iter().chain(&s.normals).flatten().chain(s.colors.iter().flatten()).all(|v| v.is_finite()));
+            assert!(s.indices.iter().all(|i| (*i as usize) < s.positions.len()));
+            let wide = |s: &Shape| s.positions.iter().map(|p| p[0].hypot(p[2])).fold(0.0, f32::max);
+            let near = drawn(seed, 1.0, 2, &recipe).1;
+            assert!((0.7..1.3).contains(&(wide(&s) / wide(&near))), "seed {seed}: {} against {}", wide(&s), wide(&near));
+            // All the way round, and no face twice: each edge but those at the ground belongs to two.
+            let mut edges = std::collections::HashMap::<(u32, u32), i32>::new();
+            for t in s.indices.chunks(3) {
+                for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                    *edges.entry((a.min(b), a.max(b))).or_default() += if a < b { 1 } else { -1 };
+                }
+            }
+            assert_eq!(edges.values().filter(|n| **n != 0).count(), 5, "seed {seed}: only its rim is open");
+        }
+    }
+
+    #[test]
     fn a_pattern_stays_within_its_reach() {
         let recipe = crate::recipes::from_file::<HeatherRecipe>();
         for (kind, reach) in REACHES.iter().enumerate() {
@@ -568,6 +623,7 @@ mod tests {
             let many = p.meshes.each_ref().map(|m| m.indices().unwrap().len() / 3);
             println!("pattern {kind}: {} bushes, {many:?} triangles", p.bushes.len());
             assert!(many[0] > many[1] && many[1] > many[2] && many[0] < 60_000);
+            assert_eq!(many[3], p.bushes.len() * 15);
         }
     }
 
