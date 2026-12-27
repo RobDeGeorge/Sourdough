@@ -127,6 +127,10 @@ pub fn let_go(
         NoAutoAngularInertia,
         NoAutoCenterOfMass,
         TransformInterpolation,
+        // Ground and dock are shells: a thing is through once its middle is, half its thickness in
+        // a step, which is what Avian measures by. It would look for that from half as far on, and
+        // a stick on the swell was swept through the whole shore all the time.
+        SweptCcd::default().with_threshold(0.9),
         LinearDamping(0.25),
         AngularDamping(3.5),
         // The usual limits put a thing to sleep half way through settling.
