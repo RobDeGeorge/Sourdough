@@ -120,10 +120,18 @@ earlier_one() {
 }
 # What is free once everybody who has just begun has taken all they are going to take. At 0:58 on 27 December a build had
 # begun, three worlds set out within 45 seconds, before it had grown, and 1.1 GB of kora's memory was left.
-spare_mb() { echo $(($(free_mb) - $(build_to_come) - $(worlds_to_come))); }
+spare_mb() { echo $(($(free_mb) - $(build_to_come) - $(web_to_come) - $(worlds_to_come))); }
+# A browser build takes 5.4 GB. It says so from when it is about to begin until the compiler is done: `big_build`.
+# Also seen by its process: a check in line brings its own copy of this script, perhaps from before this rule.
+web_runs() { ! flock -n "$COMPILING.web" true || [ -n "$(ps -eo args | awk '/[c]argo build --profile web/ {print "yes"; exit}')" ]; }
+web_to_come() {
+  web_runs || { echo 0; return; }
+  ps -eo rss,args | awk '/[r]ustc .*wasm32/ {n += $1} END {n = int(n / 1024); print (n < 5400 ? 5400 - n : 0)}'
+}
 # A native build that runs says what it needs at its height: whole builds of the game 4.2 GB, others 2.
 build_to_come() {
   local most=0 has
+  ! web_runs || { echo 0; return; } # then `web_to_come` has the numbers
   if ! flock -s -n "$COMPILING" true; then most=$(cat "$COMPILING.most" 2>/dev/null || true); [[ "$most" =~ ^[0-9]+$ ]] || most=2000; fi
   [ "$most" -gt 0 ] || { echo 0; return; }
   has=$(ps -eo rss,args | awk '/[r]ustc / && !/wasm32/ {n += $1} END {print int(n / 1024)}')
@@ -308,11 +316,11 @@ SHORT=/home/kora/mindtide-board/.memory-short
 yields() { [ -z "${MT_ALONE:-}" ] && [ "$SECONDS" -lt "$1" ] && ! flock -n "$SHORT" true; }
 busy() { ! flock -s -n "$1" true; }
 # Takes one of the places there are for walks and holds it in `place`, or fails at once. Three for all
-# of us together; two while somebody builds or a game is drawn; one beside a whole native build.
+# of us together; two while somebody builds or a game is drawn; one beside a whole native build or one for the browser.
 walk_place() {
   local n most=3 held=0 mine=""
   if busy "$LOCK" || busy "$BUILDING" || busy "$COMPILING"; then most=2; fi
-  if busy "$COMPILING" && [ "$(cat "$COMPILING.most" 2>/dev/null)" = 4200 ]; then most=1; fi
+  if busy "$COMPILING" && [ "$(cat "$COMPILING.most" 2>/dev/null)" = 4200 ] || web_runs; then most=1; fi
   for n in 1 2 3; do
     exec {place}>"$WALKING.$n"
     if ! flock -n "$place"; then held=$((held + 1)); exec {place}>&-
@@ -468,7 +476,7 @@ long_one() { ! flock -n "$BUILDING.long-runs" true; }
 room() {
   local need=${1:-5000} have i tries=${ROOM_TRIES:-61} short=""
   for i in $(seq "$tries"); do
-    have=$(awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)
+    have=$("${ROOM_OF:-free_mb}")
     [ "$have" -lt "$need" ] || { [ -z "$short" ] || exec {short}>&-; return 0; }
     # With the turn in hand: no new walk of anybody's begins until there is room.
     if [ -n "${MT_ALONE:-}" ] && [ -z "$short" ]; then exec {short}>"$SHORT"; flock -s "$short"; fi
@@ -481,14 +489,28 @@ room() {
   return 1
 }
 # Memory is looked at when it is really about to begin: before the wait says nothing about after it.
-with_room() { flock -s "$COMPILING" true; room; "$@"; }
+# And from then on until the compiler is done it holds, shared, the lock that a native build needs for itself: two
+# cargo jobs and a world once set out beside a browser build that had just begun, and kora ran out of memory. As if
+# it were a whole native build, it also leaves room for one world only.
+web_begins() {
+  exec {web}>"$COMPILING"; flock -s "$web" # after the native build that runs
+  exec {webs}>"$COMPILING.web"; flock -s "$webs"
+  echo 4200 >"$COMPILING.most"
+  # With what the worlds that have just begun will still take.
+  ROOM_OF=settled_mb room 5400 || { web_ends; return 1; }
+}
+web_ends() { exec {web}>&- {webs}>&-; }
+settled_mb() { echo $(($(free_mb) - $(worlds_to_come))); }
+with_room() { local rc=0 web webs; web_begins || return 1; "$@" || rc=$?; web_ends; return $rc; }
 big_build() {
-  local own=() first=with_room
-  if [ -n "${MT_ALONE:-}" ] && [ -z "${MT_QUIET:-}" ]; then with_room true; first=""; fi # `quiet` can start only programs then
+  local own=() first=with_room rc=0 web="" webs=""
+  if [ -n "${MT_ALONE:-}" ] && [ -z "${MT_QUIET:-}" ]; then web_begins || return 1; first=""; fi # `quiet` can start only programs then
   if systemctl --user show-environment >/dev/null 2>&1; then
     own=(systemd-run --user --scope --quiet --collect -p OOMPolicy=continue -p MemoryMax=11G -p MemorySwapMax=2G)
   fi
-  quiet $first "${own[@]}" bash -c 'echo 800 >/proc/self/oom_score_adj; exec "$@"' build "$@"
+  MT_COMPILING=1 quiet $first "${own[@]}" bash -c 'echo 800 >/proc/self/oom_score_adj; exec "$@"' build "$@" || rc=$?
+  [ -n "$first" ] || web_ends
+  return $rc
 }
 
 # Whether these are as in what is live, counting what is not committed yet.
@@ -584,6 +606,8 @@ one_build() {
     # Who measures stops all builds, and one that stands still keeps its memory. So none begins just before.
     elif [ -z "${MT_ALONE:-}" ] && ! { flock -s -n "$MEASURING.wanted" true && flock -s -n "$MEASURING" true; }; then
       [ "$said" = measuring ] || { echo "first in line for a native build; somebody measures, or is about to" >&2; said=measuring; }
+    elif web_runs; then
+      [ "$said" = web ] || { echo "first in line for a native build; a build for the browser is running" >&2; said=web; }
     elif [ "$(free_mb)" -ge "$need" ]; then
       exec {compiling}>"$COMPILING"
       if flock -n "$compiling" && [ "$(free_mb)" -ge "$need" ]; then
@@ -594,7 +618,7 @@ one_build() {
         exec {compiling}>&-; return $rc
       fi
       exec {compiling}>&-
-      [ "$said" = busy ] || { echo "first in line; another agent's native build is still running" >&2; said=busy; }
+      [ "$said" = busy ] || { echo "first in line; another build is still running, native or for the browser" >&2; said=busy; }
     else
       # With the turn in hand: no new walk begins until there is room, or the card would stand idle behind walk after walk.
       if [ -n "${MT_ALONE:-}" ] && [ -z "$few" ]; then exec {few}>"$SHORT"; flock -s "$few"; fi
