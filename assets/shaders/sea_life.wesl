@@ -85,7 +85,7 @@ fn rings_gather(curved: f32, under: f32, strong: f32) -> f32 {
 // wide ones hurry ahead, the fine ones follow, and there are ever more of them. `r` metres from the
 // middle and `t` seconds after, the waves are k = g t^2 / 4 r^2 close, and the phase is k r.
 const RINGS_CLOSE: f32 = 11.0;    // which waves a stone makes most of: 2 pi over their length in metres
-const RINGS_REFLECT: f32 = 1.5;   // how steep they are for the eye above
+const RINGS_REFLECT: f32 = 2.4;   // how steep they are for the eye above
 const RINGS_LIGHT: f32 = 2.2;     // how much they gather the light below: 1 is what lenses of water do
 const RINGS_BEND: f32 = 2.5;      // how far they push the net of light aside; 1 is true
 
@@ -106,8 +106,24 @@ fn ring_wave(p: vec2<f32>, ring: vec4<f32>, far: f32) -> vec3<f32> {
 // The light under the narrow rings: a thin bright line below each crest and a broad dimmer
 // band between, as under a lens. The patch the rays fall on shrinks towards nothing there.
 fn ring_light(curved: f32, under: f32) -> f32 {
-    let spread = 0.25 * min(under, 1.2) * RINGS_LIGHT * curved;
+    // By the depth alone nothing would be left knee deep, where one stands and looks.
+    let spread = 0.25 * 1.2 * smoothstep(0.02, 0.45, under) * RINGS_LIGHT * curved;
     return 1.0 / clamp(1.0 + spread, 0.30, 2.2);
+}
+
+// The most that all of them together add, where several cross; 1 is as much again as lies there anyway.
+const RINGS_CROSSED: f32 = 0.9;
+// What they gather is sunlight on pale sand, not the blue-green of the water, or it glows like neon.
+const RINGS_PALE: vec3<f32> = vec3<f32>(1.18, 1.0, 0.72);
+
+fn rings_capped(light: f32) -> f32 {
+    if light <= 1.0 { return max(light, 0.45); }
+    return 1.0 + RINGS_CROSSED * (1.0 - exp((1.0 - light) / RINGS_CROSSED));
+}
+
+// `color` under so much light, 1 as it is: what is more than that comes in the colour of the sand.
+fn rings_tinted(color: vec3<f32>, light: f32) -> vec3<f32> {
+    return color * min(light, 1.0) + max(light - 1.0, 0.0) * mix(color, RINGS_PALE * dot(color, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.8);
 }
 
 // Where on the surface the light came in that falls on a place `under` metres down.

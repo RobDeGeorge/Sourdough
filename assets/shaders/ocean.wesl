@@ -5,7 +5,7 @@ import bevy_pbr::render::mesh_functions;
 import bevy_pbr::render::view_transformations::position_world_to_clip;
 import bevy_pbr::render::mesh_view_bindings::{view, globals};
 import super::air::{air, eye_under, open_water, through_sea, sky_at, through_air, noise2, fbm2, walls2};
-import super::sea_life::{came_in, ring_light, ring_wave, rings_gather, RINGS_IN_WATER, RINGS_REFLECT};
+import super::sea_life::{came_in, ring_light, ring_wave, rings_capped, rings_gather, rings_tinted, RINGS_IN_WATER, RINGS_REFLECT};
 
 struct Ocean {
     deep: vec4<f32>,
@@ -151,7 +151,7 @@ fn lit_by_rings(p: vec2<f32>, V: vec3<f32>, depth: f32) -> f32 {
         narrow += ring_wave(entry, rings[i], 3.0).z;
     }
     let some = smoothstep(0.0, 0.06, rim) * smoothstep(0.04, 0.35, air.moon.y) * (1.0 - smoothstep(1.4, 3.8, depth));
-    return mix(1.0, rings_gather(curved, under, RINGS_IN_WATER) * ring_light(narrow, under), some);
+    return mix(1.0, rings_capped(rings_gather(curved, under, RINGS_IN_WATER) * ring_light(narrow, under)), some);
 }
 
 @fragment
@@ -178,11 +178,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     let rim = min(min(in_pool.x, in_pool.y), min(1.0 - in_pool.x, 1.0 - in_pool.y));
     let answer = textureSampleLevel(slopes, slopes_sampler, in_pool, 0.0).xyz * pool.w * smoothstep(0.0, 0.06, rim);
     var stirred = answer.xy;
+    var narrow = vec2<f32>(0.0);
     if pool.w > 0.0 {
         for (var i = 0; i < 16; i++) {
             if rings[i].w <= 0.0 { break; }
-            stirred += ring_wave(p.xz, rings[i], dist).xy * RINGS_REFLECT;
+            narrow += ring_wave(p.xz, rings[i], dist).xy * RINGS_REFLECT;
         }
+        stirred += narrow;
     }
     let still = in.color.r * 9.0 - 1.0 + ocean.foam.w;
     let w = wave(place, still, in.uv.x, in.uv.y * seen_from(dist), t);
@@ -209,7 +211,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     let depth = max(sheet, 0.0);
     // The beach falls about a metre in five.
     let shore = (in.color.g - 0.25) * 40.0 + ocean.foam.w * 5.0;
-    let body = mix(ocean.shallow.rgb, ocean.deep.rgb, smoothstep(0.1, 3.5, depth)) * air.hour.y * lit_by_rings(p.xz, V, depth);
+    let body = rings_tinted(mix(ocean.shallow.rgb, ocean.deep.rgb, smoothstep(0.1, 3.5, depth)) * air.hour.y, lit_by_rings(p.xz, V, depth));
     // A crest about to fall is thin, and the light comes through it.
     let thin = clamp(w.lift * 2.6, 0.0, 1.0) * smoothstep(-w.face * 1.8, -w.face * 0.3, w.since) * (1.0 - smoothstep(0.0, 0.6, w.since))
         // Out where it is deep a swell is a smooth hill, and nothing shines through that.
@@ -217,7 +219,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     var color = mix(mix(body, ocean.shallow.rgb * 1.5 * air.hour.y, thin * 0.6), mirror, fresnel);
 
     // Each ripple has a side towards the bright horizon and a side away from it.
-    color *= 1.0 + clamp(stirred.y * 3.2 - stirred.x * 0.8, -0.55, 1.6);
+    let broad = stirred - narrow;
+    color *= 1.0 + clamp(broad.y * 3.2 - broad.x * 0.8, -0.55, 1.6);
+    let side = narrow.y * 3.2 - narrow.x * 0.8;
+    color = rings_tinted(color, 1.0 + 0.45 * side / (0.45 + abs(side)));
 
     // A road of moonlight, broken by the ripples into flakes.
     // Close by, finer ripples break it into sparks; without them each flake
