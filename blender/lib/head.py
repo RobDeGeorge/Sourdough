@@ -13,7 +13,7 @@ from mathutils.bvhtree import BVHTree
 
 import rings
 from face import bump, strands
-from sculpt import mix, noise3, smooth
+from sculpt import mix, noise3, paint_material, smooth
 
 WIDE, HIGH = 2048, 1024
 NECK = 0.0, -0.014, 0.0535  # its middle, x and y, and how thick
@@ -90,9 +90,12 @@ class Head:
         n = len(points)
         self.to_mouth = rings.rings(f2, self.mouth, n)
         self.to_lids = np.minimum(*[rings.rings(f2, l, n) for l in self.lids])
-        # Not the inside of the mouth: nobody opens it yet.
-        inner = lambda k: k not in seen and (lambda c: abs(c[0]) < 0.045 and -0.03 < c[1] < 0.090 and 1.48 < c[2] < 1.575)(self.P[faces[k]].mean(0))
-        self.faces = [f for k, f in enumerate(faces) if not inner(k)]
+        # Not the inside of the mouth: nobody opens it yet. It hangs on the edge of the lips, in a piece of its own.
+        edge, inner = set(self.mouth), set()
+        for k, f in enumerate(faces):
+            if k not in seen and k not in inner and edge & set(f):
+                inner |= set(rings.island(faces, maps, k))
+        self.faces = [f for k, f in enumerate(faces) if k not in inner]
         self.close_mouth()
         self.places()
 
@@ -452,30 +455,33 @@ class Head:
     # --- hairs
 
     def lashes(self):
-        r, hairs = np.random.default_rng(4), []
-        dark = np.array(self.who.get("hair", {}).get("lashes", (0.022, 0.014, 0.011)))
-        for k, l in enumerate(self.lids):
+        """One dark fringe along each upper lid, uneven at its tips: single hairs are rows of dots in the game."""
+        r, v, f = np.random.default_rng(4), [], []
+        dark = np.array(self.who.get("hair", {}).get("lashes", (0.030, 0.019, 0.015)))
+        for l in self.lids:
             q = self.P[l]
-            line = self._line(q)
-            for up, many, long in ((True, 17, 0.0062),):  # tufts: a single hair is a row of dots in the game
-                rim = q[(q[:, 2] > np.interp(q[:, 0], *line)) == up]
-                rim = rim[np.argsort(np.abs(rim[:, 0]))]
-                s = np.sign(rim[0, 0])
-                for t in np.linspace(0.10, 0.99, many):
-                    t = np.clip(t + r.normal(0, 0.006), 0.04, 1)
-                    i = t * (len(rim) - 1)
-                    root = np.array([np.interp(i, np.arange(len(rim)), rim[:, j]) for j in range(3)])
-                    root += (0, 0.0009, 0.0007 if up else -0.0006)
-                    fan = (t - 0.42) * 1.15 + r.normal(0, 0.10)
-                    size = long * r.uniform(0.72, 1.08) * np.interp(t, (0, 0.3, 0.8, 1), (0.55, 0.9, 1.1, 0.95))
-                    way = np.array((s * math.sin(fan), 0.95 * math.cos(fan), 0.05 if up else -0.35))
-                    curl = np.array((0, -0.20, 0.95 if up else -0.30))
-                    hit = self.tree.ray_cast(Vector((root[0], 0.3, root[2])), Vector((0, -1, 0)))
-                    if hit[0]:  # from the edge of the lid, not from inside it
-                        root[1] = max(root[1], hit[0].y - 0.0002)
-                    pts = [root + size * (way * h + curl * h * h * 0.75) for h in (0, 0.35, 0.7, 1.0)]
-                    hairs.append((pts, (0, 0.5, 1) if up else (0, 0.6, -1), np.array((0.0021, 0.0015, 0.0008, 0.0001)), dark))
-        return strands("lashes", hairs)
+            rim = q[q[:, 2] > np.interp(q[:, 0], *self._line(q))]
+            rim = rim[np.argsort(np.abs(rim[:, 0]))]
+            s, many, first = np.sign(rim[0, 0]), 44, len(v)
+            for k in range(many):
+                t = k / (many - 1)
+                root = np.array([np.interp((0.05 + 0.95 * t) * (len(rim) - 1), np.arange(len(rim)), rim[:, j]) for j in range(3)])
+                hit = self.tree.ray_cast(Vector((root[0], 0.3, root[2] + 0.0004)), Vector((0, -1, 0)))
+                if hit[0]:
+                    root[1] = max(root[1], hit[0].y)
+                fan = (t - 0.42) * 1.0
+                long = 0.0046 * np.interp(t, (0, 0.15, 0.7, 1), (0.15, 0.7, 1.0, 0.75)) * (r.uniform(0.80, 1.0) if k % 2 else r.uniform(0.42, 0.62))
+                way = np.array((s * math.sin(fan), math.cos(fan), 0.0))
+                v += [root + (0, -0.0006, 0.0005), root + way * long * 0.6 + (0, 0, 0.0002 + long * 0.10), root + way * long + (0, 0, long * 0.45)]
+            f += [(first + 3 * k + h, first + 3 * k + h + 1, first + 3 * k + h + 4, first + 3 * k + h + 3) for k in range(many - 1) for h in (0, 1)]
+        me = bpy.data.meshes.new("lashes")
+        me.from_pydata([tuple(q) for q in v], [], f)
+        me.shade_smooth()
+        layer = me.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
+        layer.data.foreach_set("color", np.tile((*dark, 1), len(v)).astype(np.float32))
+        me.color_attributes.active_color_index = me.color_attributes.render_color_index = 0
+        me.materials.append(paint_material("PaintWool"))
+        return me
 
     def brows(self):
         def on(x, z):
