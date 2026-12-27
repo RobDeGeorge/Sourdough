@@ -37,10 +37,15 @@ go() { # live|new, which start of it, the list of spots, folder for the pictures
   if grep -iE 'failed to process|failed to (create|compile|link)|pipeline.*(error|invalid)|validation error|panicked at' "$to" | cut -c1-400 | grep .; then
     echo "FAIL  the desktop version ($1) could not draw everything"; return 1; fi
 }
-lists() { python3 - "$spots" "$out" "$HERE/../look/walk.json" "$1" <<'P'
+lists() {
+  # A program from before the walks takes their first place for one more spot. Both walk, or neither, for both do the same.
+  local walk=$HERE/../look/walk.json p
+  for p in "$new" ${live:+"$live"}; do grep -q 'HITCH ' "$p/dist/desktop/mindtide" || walk=""; done
+  [ -n "$walk" ] || [ "$1" = start ] || echo "NOTE  no walks: one of the two programs is too old for them"
+  python3 - "$spots" "$out" "$walk" "$1" <<'P'
 import json, sys
 spots, out, walk, how = sys.argv[1:]
-s, walk = json.load(open(spots)), json.load(open(walk))
+s, walk = json.load(open(spots)), json.load(open(walk)) if walk else []
 start = lambda n: [{**s[0], "name": f"start-{i:02}"} for i in range(1, n + 1)]
 first = [{**s[0], "name": "first-" + s[0]["name"]}] + s[1:]
 walks = lambda name: [{**w, "name": name} for w in walk]
