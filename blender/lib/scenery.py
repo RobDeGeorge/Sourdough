@@ -511,7 +511,7 @@ def pine(name, rng):
     me = _finish(name, bm, "Leaf_Pine", True)
     me.materials.append(bpy.data.materials.get("Bark") or bpy.data.materials.new("Bark"))
     me.normals_split_custom_set_from_vertices([turned.get(v.index, v.normal) for v in me.vertices])
-    me["stout"], me["straight"] = stout * 1.15, max(1.2, 4.0 - 4.0 * lean)
+    me["stout"] = stout * 1.15
     return me
 
 
@@ -817,7 +817,9 @@ def plant(things):
             for k, v in SOLID[group.kind].items():
                 o[k] = v
             if group.kind == "pine":
-                o["trunk_radius"], o["trunk_height"] = shapes[key]["stout"] * size, shapes[key]["straight"]
+                # The height stays: lower than 2.5 m the game puts an upright post there (collision.rs), and a
+                # trunk that leans would be air. Mara is such a post.
+                o["trunk_radius"] = shapes[key]["stout"] * size
             col.objects.link(o)
             count += 1
     return count
