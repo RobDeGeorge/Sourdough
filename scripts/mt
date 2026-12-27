@@ -69,11 +69,11 @@ t_turn() {
   while :; do
     until can_begin "$need"; do
       # Not while memory is what it waits for: then no builder can help it.
-      if [ -n "$short" ] && [ $(($(free_mb) - $(build_to_come))) -ge "$need" ]; then exec 4>"$BUILDING.short-waits"; flock -s 4; else exec 4>&-; fi
-      if [ $(($(free_mb) - $(build_to_come))) -lt "$need" ]; then
+      if [ -n "$short" ] && [ $(turn_mb) -ge "$need" ]; then exec 4>"$BUILDING.short-waits"; flock -s 4; else exec 4>&-; fi
+      if [ $(turn_mb) -lt "$need" ]; then
         [ -n "$few" ] || { exec {few}>"$SHORT"; flock -s "$few"; } # no new walk begins until there is room
         exec 6>&-; told=""
-        [ "$said" = memory ] || { echo "not in line yet: waiting for memory, $(free_mb) MB free, $need needed"; said=memory; }
+        [ "$said" = memory ] || { echo "not in line yet: waiting for memory, $(turn_mb) MB free when all have what they need, $need needed"; said=memory; }
         sleep "${ROOM_WAIT:-10}"
       else
         [ -z "$few" ] || { exec {few}>&-; few=""; }
@@ -95,7 +95,11 @@ t_turn() {
     # The full check of what is live already comes last of all, but no later than in two hours.
     if [ -n "${MT_LAST:-}" ] && [ $((SECONDS - since)) -lt "${LAST_WAIT:-7200}" ] && ! flock -n "$LOCK.waits" true; then better=last; fi
     if [ -z "$better" ] && [ -n "$mine" ] && earlier_one "$mine" "$rank"; then better=earlier; fi
-    if [ -z "$better" ] && can_begin "$need"; then break; fi
+    if [ -z "$better" ]; then
+      echo "$(date +%s) $need" >"$LOCK.begun" # said before it looks, so of two who look at the same moment one sees the other
+      if can_begin "$need"; then break; fi
+      echo "0 0" >"$LOCK.begun"
+    fi
     exec 7>&- # and still says that it waits, unless it is for memory: above
     case "$better" in last) sleep "${LAST_LOOKS:-15}" ;; earlier) sleep 1 ;; *) sleep 0.2 ;; esac
   done
@@ -148,7 +152,7 @@ earlier_one() {
 # Whether a browser build runs is asked once for both: two who look at the same moment can take each other for one.
 spare_mb() {
   local web=no; ! web_runs || web=yes
-  echo $(($(free_mb) - $(build_to_come $web) - $(web_to_come $web) - $(worlds_to_come)))
+  echo $(($(free_mb) - $(build_to_come $web) - $(web_to_come $web) - $(worlds_to_come) - $(turn_to_come)))
 }
 # A browser build takes 5.4 GB. It says so from when it is about to begin until the compiler is done: `big_build`.
 # Also seen by its process: a check in line brings its own copy of this script, perhaps from before this rule.
@@ -189,7 +193,33 @@ worlds_to_come() {
   echo "$n"
 }
 free_mb() { awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo; }
-can_begin() { [ "$1" = 0 ] || { [ $(($(free_mb) - $(build_to_come))) -ge "$1" ] && flock -s -n "$BUILDING" true; }; }
+# What somebody who waits for the turn finds, once all who have begun have taken theirs. At 7:59 on 27 December a walk and
+# a turn's browser began four seconds apart, neither counted the other, and 1.6 GB was left.
+turn_mb() { echo $(($(free_mb) - $(build_to_come) - $(worlds_to_come) - $(setting_out))); }
+# A world that has its place and is about to begin: whoever sets out holds the lock, and has written what it will take.
+setting_out() {
+  local takes=0
+  if ! flock -s -n "$WALKING.start" true && ! ps -eo etimes,args | awk '$1 < 180 && $2 ~ /(^|\/)mindtide[^\/.]*$/ && $2 !~ /\/deps\/|\/mindtide-[0-9a-f]{16}$/ {n = 1} END {exit !n}'; then
+    takes=$(cat "$WALKING.takes" 2>/dev/null) || true; [[ "$takes" =~ ^[0-9]+$ ]] || takes=2000
+  fi
+  echo "$takes"
+}
+# What the turn that has just begun was given, until its browser or its game is there and `worlds_to_come` counts that;
+# two minutes at most, for some only build or wait first. Not for what belongs to the turn itself.
+turn_to_come() {
+  local at=0 need=0 age pid
+  if [ -n "${MT_ALONE:-}" ] || flock -s -n "$LOCK" true; then echo 0; return; fi
+  read -r at need 2>/dev/null <"$LOCK.begun" || true
+  [[ "$at $need" =~ ^[0-9]+\ [0-9]+$ ]] || { echo 0; return; }
+  age=$(($(date +%s) - at))
+  [ "$age" -lt 120 ] || { echo 0; return; }
+  while read -r pid; do
+    # A walk of somebody else's draws nothing, and says so.
+    if ! tr '\0' '\n' 2>/dev/null <"/proc/$pid/environ" | grep -q '^MINDTIDE_BLIND='; then echo 0; return; fi
+  done < <(ps -eo pid,etimes,args | awk -v age="$age" '$2 <= age && ($3 ~ /(^|\/)mindtide[^\/.]*$/ && $3 !~ /\/deps\/|\/mindtide-[0-9a-f]{16}$/ || $3 ~ /chrom/ && / --user-data-dir=[^ ]*\/(mt|mindtide-web)-/ && !/ --type=/) {print $1}')
+  echo "$need"
+}
+can_begin() { [ "$1" = 0 ] || { [ "$(turn_mb)" -ge "$1" ] && flock -s -n "$BUILDING" true; }; }
 
 # Checks run here, on a copy of the commit, so the agent's own folder stays free to work in.
 CHECKING=$WORK/.check
@@ -385,10 +415,12 @@ walk_place() {
 # the memory only after this one has begun: from then on `worlds_to_come` counts it.
 is_world() { [[ ! "$1" =~ /deps/|/mindtide-[0-9a-f]{16}$ ]] || return 1; case "${1##*/}" in *.*) return 1 ;; mindtide*) [ -f "$1" ] && [ -x "$1" ] ;; *) return 1 ;; esac; }
 world_place() { # area
-  local said="" starting need; need=$(($(world_takes "${1:-}") + 1500))
+  local said="" starting need until=$((SECONDS + ${YIELD:-600})); need=$(($(world_takes "${1:-}") + 1500))
   while :; do
     exec {starting}>"$WALKING.start"; flock "$starting"
-    if [ "$(spare_mb)" -ge "$need" ] && walk_place; then ( sleep "${WORLD_SEEN:-3}" ) >/dev/null 2>&1 & break; fi
+    echo $((need - 1500)) >"$WALKING.takes"
+    # As a walk does, it lets whoever has the turn or waits for it go first with the memory.
+    if ! yields "$until" && [ "$(spare_mb)" -ge "$need" ] && walk_place; then ( sleep "${WORLD_SEEN:-3}" ) >/dev/null 2>&1 & break; fi
     exec {starting}>&-
     [ -n "$said" ] || { echo "a world waits for a place and $need MB: $(spare_mb) MB free, when all have what they need" >&2; said=1; }
     sleep "${ROOM_WAIT:-5}"
@@ -457,6 +489,7 @@ t_walk() {
       # Looked at again below, with our share in hand: whoever comes after that waits for this one walk, and for no other.
       if measure_waits; then sleep 1; continue; fi
       exec {starting}>"$WALKING.start"; flock "$starting"
+      echo $((need - 1500)) >"$WALKING.takes"
       if walk_place; then
         exec {quietly}>"$MEASURING"
         if ! yields "$until" && flock -s -n "$quietly" && ! measure_waits && [ "$(spare_mb)" -ge "$need" ]; then break; fi
@@ -697,7 +730,7 @@ one_build() {
   while [ $((SECONDS - began)) -lt "${BUILD_PATIENCE:-10800}" ]; do
     # Nobody has an engine that fits: ten of its parts at once took 5.3 GB, where the game alone takes 2.
     most=$usual; ! engine_at "$@" || engine_from >/dev/null || most=5400
-    need=$(($(build_needs) + most - 2000 + $(worlds_to_come)))
+    need=$(($(build_needs) + most - 2000 + $(worlds_to_come) + $(turn_to_come)))
     # With the turn in hand nobody else sets out, and the turn was given for 5000: the card does not stand idle for more.
     [ -z "${MT_ALONE:-}" ] || [ "$most" != 5400 ] || need=$((need - 1200))
     if ! first_in_line "$me"; then
