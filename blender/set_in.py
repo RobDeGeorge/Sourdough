@@ -33,6 +33,9 @@ BROUGHT = [("workshop", "Prop_", "workshop", (-0.1, 3.8))]  # beside the path, n
 JOIN = [(1.2, -2.8), (-0.4, -6.0), (-2.0, -9.5), (-2.4, -12.5), (-1.7, -16.5), (-1.9, -19.5), (-1.5, -22.5), (-0.6, -25.5), (0.2, -28.5), (2.0, -32.5),
         (3.3, -36.0), (3.6, -40.0), (3.3, -44.5), (2.5, -48.0), (2.4, -51.5), (1.2, -55.0), (-0.7, -57.8), (-2.0, -60.0)]
 JOIN_WIDE = 1.25
+# Bare earth where people work, in an open place: metres north and east of its middle, half its
+# length and width that way, and how far it runs out into the turf. blender/yard.py has what stands there.
+TRODDEN = {"workshop": [(-4.1, 6.6, 4.6, 3.6, 0.9), (-7.6, 1.6, 1.5, 1.7, 1.2), (6.9, -6.5, 3.05, 3.05, 0.5)]}
 LEFT_BEHIND = ("Ground_Far", "Sea_Far", "Woods_Far")
 
 
@@ -206,6 +209,11 @@ def main():
     # The land's own paths run on to the very edge, whatever else gives way.
     outside = np.concatenate([round_about * (1 - path), cover[..., 3:] * (1 - t) + grown_over[j, i][..., 3:] * t], -1)
     cover = np.where((away == 0)[..., None], own_cover[j, i], outside)
+    for p in plan.get("places", []):
+        for north, east, long, wide, soft in TRODDEN.get(p["name"], []):
+            dx, dy = np.abs(X - p["at"][0] - north), np.abs(Y + p["at"][1] + east)
+            k = 1 - np.clip((((dx / long) ** 4 + (dy / wide) ** 4) ** 0.25 - 1) * min(long, wide) / soft, 0, 1)
+            cover[..., :3] *= (1 - k * k * (3 - 2 * k))[..., None]
     gy, gx = np.gradient(z, step)
     slope = np.stack([-gx, -gy], -1) / np.sqrt(1 + gx * gx + gy * gy)[..., None]
     up[changed] = slope[changed]

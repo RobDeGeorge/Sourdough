@@ -48,7 +48,8 @@ fn solid(name: &str) -> Option<Option<SolidDef>> {
         // The roof is solid as its boards are; the slates on it need not be.
         n if n.starts_with("Slates_") => None,
         "Shed_Hook" | "Shed_Ridge" | "Shed_Laths" | "Bench_Tools" => None,
-        "Bench_Frame" | "Bench_Vice" | "Timber_Stack" => Some(Some(SolidDef::Hull)),
+        // The paving one walks over as one flat round, with no gaps to stumble in.
+        "Bench_Frame" | "Bench_Vice" | "Timber_Stack" | "Grindstone_Frame" | "Grindstone_Stone" | "Paving_Round" => Some(Some(SolidDef::Hull)),
         _ => Some(None),
     }
 }

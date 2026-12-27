@@ -10,13 +10,14 @@ import math
 import sys
 from pathlib import Path
 
+import bmesh
 import bpy
 from mathutils import Matrix
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "lib"))
+import shade as shading
 from grain import grain
-from shade import shade
 from slim import slim
 
 TO = HERE.parent / "assets/things/yard.glb"
@@ -26,9 +27,12 @@ PLACES = [
     ("open-shed", SHED),
     ("workbench", SHED @ Matrix.Translation((1.85, 1.3, 0))),
     ("timber-stack", Matrix.Translation((-10.4, -2.6, 0)) @ Matrix.Rotation(math.radians(84), 4, "Z")),
+    ("grindstone", Matrix.Translation((1.9, -5.4, 0)) @ Matrix.Rotation(math.radians(12), 4, "Z")),
+    ("handcart", Matrix.Translation((4.6, -7.6, 0)) @ Matrix.Rotation(math.radians(-62), 4, "Z")),
+    ("paving", Matrix.Translation((6.9, 6.5, 0))),  # the trial spot: new things stand here first
     ("sawhorses", Matrix.Translation((-7.6, -1.2, 0)) @ Matrix.Rotation(math.radians(20), 4, "Z")),
 ]
-GAME = {"Wood": "PBR_DarkTimber", "Tarred": "PBR_DarkTimber", "Board": "PBR_DockPlanks", "Stone": "Rock", "Iron": "Iron_Forged", "Slate": "Roof_SlateShingle"}
+GAME = {"Wood": "PBR_DarkTimber", "Tarred": "PBR_DarkTimber", "Board": "PBR_DockPlanks", "Stone": "Rock", "Iron": "Iron_Forged", "Rock_Wet": "Rock", "Slate": "Roof_SlateShingle"}
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 for name, at in PLACES:
@@ -54,10 +58,33 @@ for name, at in PLACES:
         print(o.name, [round(v, 2) for v in low], [round(v, 2) for v in high], len(o.data.loop_triangles) or len(o.data.polygons))
 
 built = [o for o in bpy.data.objects if o.type == "MESH"]
+
+
+def cut(me, every):
+    """Across, every so many metres along x, y, z. Shade is kept in the corners of faces, and
+    over a board three metres long it would run in slanting wedges."""
+    b = bmesh.new()
+    b.from_mesh(me)
+    bmesh.ops.remove_doubles(b, verts=b.verts, dist=1e-5)
+    for axis, step in enumerate(every):
+        if not step:
+            continue
+        along = [v.co[axis] for v in b.verts]
+        n = [float(k == axis) for k in range(3)]
+        for k in range(math.floor(min(along) / step) + 1, math.ceil(max(along) / step)):
+            bmesh.ops.bisect_plane(b, geom=[*b.verts, *b.edges, *b.faces], dist=1e-4, plane_co=[k * step * c for c in n], plane_no=n)
+    b.to_mesh(me)
+    b.free()
+
+
+for o in built:
+    if o.name in ("Shed_Boards", "Shed_Frame", "Shed_Laths", "Shed_Roof"):
+        cut(o.data, (0, 0, 0.45) if o.name == "Shed_Boards" else (0.8, 0.8, 0.8))
+shading.FAR = 4.5  # under a roof the sky is further off than between two boards
 print("grain on", sum(grain(o.data, ("PBR_DarkTimber", "PBR_DockPlanks")) for o in built), "boards")
 bpy.ops.mesh.primitive_plane_add(size=60)
 bpy.context.object.name = "Ground"  # darkens what is close above it, and stays here
-print("shaded", shade(list(bpy.data.objects)), "shapes")
+print("shaded", shading.shade(list(bpy.data.objects)), "shapes")
 for o in bpy.data.objects:
     o.select_set(o in built)
 bpy.ops.export_scene.gltf(filepath=str(TO), export_format="GLB", use_selection=True, export_yup=True, export_texcoords=True, export_normals=True,
