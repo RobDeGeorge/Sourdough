@@ -48,7 +48,7 @@ mod sea_life;
 mod seats;
 mod shadow_view;
 pub mod ship;
-mod ship_lights;
+pub mod ship_lights;
 mod sky;
 mod slates;
 mod smoke;

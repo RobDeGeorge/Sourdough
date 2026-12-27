@@ -11,3 +11,6 @@ Worst first. Take one off the list when a picture shows it is gone.
    even and too bright: from the dock it looks like cracked glass. The view
    `s1-dock-stone` in `tests/views/twinmoon_cove_rings.json` at 17:00, right after
    a wave. It is `web` in `assets/shaders/ocean.wesl`. (Seen by claude-9.)
+
+**The ship's lamp shines through things.** It casts no shadow, so its light also falls on
+what stands behind the lighthouse or a hill. And whoever looks straight into it is not dazzled.

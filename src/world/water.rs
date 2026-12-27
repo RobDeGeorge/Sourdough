@@ -30,6 +30,10 @@ struct Ocean {
     /// The colour, then how high the tide stands.
     foam: Vec4,
     other: Vec4,
+    /// The ship's lamp: where, and how strong; which way, and how wide; its colour.
+    beam: Vec4,
+    beam_way: Vec4,
+    beam_color: Vec4,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -53,6 +57,15 @@ impl OceanMaterial {
     /// The moon that is not lighting the world makes a road too.
     pub fn set_other(&mut self, moon: Vec4) {
         self.ocean.other = moon;
+    }
+
+    /// The ship's lamp on the water; all zero when it is out.
+    pub fn beam(&self) -> [Vec4; 3] {
+        [self.ocean.beam, self.ocean.beam_way, self.ocean.beam_color]
+    }
+
+    pub fn set_beam(&mut self, [at, way, color]: [Vec4; 3]) {
+        (self.ocean.beam, self.ocean.beam_way, self.ocean.beam_color) = (at, way, color);
     }
 }
 
@@ -202,6 +215,9 @@ fn pour_sea(
             shallow: c(look.shallow_water),
             foam: Vec3::from(look.foam).extend(0.0),
             other: Vec4::Y,
+            beam: Vec4::ZERO,
+            beam_way: Vec4::ZERO,
+            beam_color: Vec4::ZERO,
         },
         pool: Vec4::ZERO,
         slopes: None, rings: [Vec4::ZERO; RINGS],
