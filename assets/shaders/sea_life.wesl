@@ -62,6 +62,20 @@ fn carried(stands: vec3<f32>, lies: vec4<f32>, color: vec4<f32>, foot: vec2<f32>
     return Carried(at, level);
 }
 
+// --- Light under rings and wakes. Change a number, reload the page: this file is not compiled in.
+const RINGS_ON_BED: f32 = 1.5;    // on the sand and stones: 1 is what lenses of water do, 0 is off
+const RINGS_IN_WATER: f32 = 1.5;  // in the water between, which hides most of the bed from a metre down
+const RINGS_DARKEST: f32 = 0.45;  // the least light a trough leaves
+const RINGS_BRIGHTEST: f32 = 2.4; // the most a crest gathers
+
+// How much light there is `under` metres below water that is `curved` so (`Pool::slopes`).
+// A ray is bent by a quarter of the slope (1 - 1/1.333). ocean.wesl draws these waves 1.6 times
+// as steep as they are. Where rays land closer together it is brighter by as much as their
+// patch has shrunk: crests gather, troughs scatter, and a ring draws a ring.
+fn rings_gather(curved: f32, under: f32, strong: f32) -> f32 {
+    return 1.0 / clamp(1.0 + 0.25 * 1.6 * under * strong * curved, 1.0 / RINGS_BRIGHTEST, 1.0 / RINGS_DARKEST);
+}
+
 // Where on the surface the light came in that falls on a place `under` metres down.
 fn came_in(at: vec2<f32>, under: f32) -> vec2<f32> {
     let bent = air.moon.xz / 1.333;

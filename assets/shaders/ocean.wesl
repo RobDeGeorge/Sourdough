@@ -5,6 +5,7 @@ import bevy_pbr::render::mesh_functions;
 import bevy_pbr::render::view_transformations::position_world_to_clip;
 import bevy_pbr::render::mesh_view_bindings::{view, globals};
 import super::air::{air, sky_at, through_air, noise2, fbm2, walls2};
+import super::sea_life::{came_in, rings_gather, RINGS_IN_WATER};
 
 struct Ocean {
     deep: vec4<f32>,
@@ -97,6 +98,22 @@ fn height(p: vec2<f32>, t: f32) -> f32 {
         + noise2(p * vec2<f32>(3.1, 4.3) + vec2<f32>(t * 0.6, t * 0.5)) * 0.11;
 }
 
+// The light that rings and wakes gather lies on the bed, and painted.wesl draws it there. But from
+// a metre down hardly a third of the bed is seen, the rest is the colour of the water. The
+// light goes through that as well, so it carries the same rings, where the eye meets them.
+fn lit_by_rings(p: vec2<f32>, V: vec3<f32>, depth: f32) -> f32 {
+    if pool.w <= 0.0 || depth <= 0.02 { return 1.0; }
+    let down = -V.xz / 1.333;
+    let under = min(depth, 2.5);
+    let entry = came_in(p + down / sqrt(max(1.0 - dot(down, down), 0.1)) * under, under);
+    let at = (entry - pool.xy) / max(pool.z, 0.001);
+    let rim = min(min(at.x, at.y), min(1.0 - at.x, 1.0 - at.y));
+    if rim <= 0.0 { return 1.0; }
+    let curved = textureSampleLevel(slopes, slopes_sampler, at, 0.0).w;
+    let some = smoothstep(0.0, 0.06, rim) * smoothstep(0.04, 0.35, air.moon.y) * (1.0 - smoothstep(2.0, 5.0, depth));
+    return mix(1.0, rings_gather(curved, under, RINGS_IN_WATER), some);
+}
+
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let t = globals.time;
@@ -132,7 +149,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let depth = max(sheet, 0.0);
     // The beach falls about a metre in five.
     let shore = (in.color.g - 0.25) * 40.0 + ocean.foam.w * 5.0;
-    let body = mix(ocean.shallow.rgb, ocean.deep.rgb, smoothstep(0.1, 3.5, depth)) * air.hour.y;
+    let body = mix(ocean.shallow.rgb, ocean.deep.rgb, smoothstep(0.1, 3.5, depth)) * air.hour.y * lit_by_rings(p.xz, V, depth);
     // A crest about to fall is thin, and the light comes through it.
     let thin = clamp(w.lift * 2.6, 0.0, 1.0) * smoothstep(-w.face * 1.8, -w.face * 0.3, w.since) * (1.0 - smoothstep(0.0, 0.6, w.since))
         // Out where it is deep a swell is a smooth hill, and nothing shines through that.

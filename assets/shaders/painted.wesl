@@ -7,7 +7,7 @@ import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
 import super::air::{air, sky_light, window_light, sky_at, through_air, room_of, unsteady, hash2, noise2, fbm2, walls2};
-import super::sea_life::{carried, thing, light_net, came_in};
+import super::sea_life::{carried, thing, light_net, came_in, rings_gather, RINGS_ON_BED};
 
 struct Surface {
     kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark, 10 burning wood, 11 coals, 12 driftwood, 13 low plants, 14 a slate roof, 15 a pane of the house, 16 weed in the sea, 17 shells and wrack. y: sway in metres. z: water level. w: 1 for the glass of lamps lit at dusk
@@ -45,9 +45,8 @@ fn stirred_light(entry: vec2<f32>, under: f32) -> vec3<f32> {
         mix(textureLoad(ripples, base + vec2<i32>(0, 1), 0), textureLoad(ripples, base + vec2<i32>(1, 1), 0), f.x), f.y);
     // ocean.wesl draws these waves 1.6 times as steep as they are.
     let bends = 0.25 * 1.6 * under;
-    let gathers = bends * 1.5; // beside the net the true amount is hard to see
     let some = smoothstep(1.0, 10.0, rim) * smoothstep(0.04, 0.35, air.moon.y) * (1.0 - smoothstep(2.5, 4.5, under));
-    let gathered = 1.0 / clamp(1.0 + gathers * w.w, 0.36, 3.0);
+    let gathered = rings_gather(w.w, under, RINGS_ON_BED);
     return vec3<f32>(-w.xy * bends * some, mix(1.0, gathered, some));
 }
 
