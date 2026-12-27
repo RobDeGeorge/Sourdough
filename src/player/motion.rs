@@ -246,8 +246,11 @@ fn walk(m: &mut Motion, solids: &Solids, flat: Vec3, up: Vec3, dt: Duration) {
         let lift = solids.clearance(start, Vec3::Y, STEP_HEIGHT);
         let (over, over_vel) = solids.slide_past(&things, start + Vec3::Y * lift, flat, dt, true);
         if progress(over) > progress(pos) + wanted * 0.05
-            && let Some((drop, _)) = solids.ground_below(over, lift + GROUND_REACH)
-            && !solids.gives_way(over, drop + 0.02)
+            && let Some((drop, _)) = firm.ground_below(over, lift + GROUND_REACH)
+            // A step is ground that lies higher there. Beside a barrel it does not.
+            && (things.is_empty() || over.y - drop > start.y + 0.01)
+            // Well past where the soles would come to rest: a slanted face is met later than a flat one.
+            && !solids.gives_way(over, drop + 0.1)
         {
             pos = over - Vec3::Y * drop;
             vel = over_vel;
@@ -392,9 +395,12 @@ pub(super) mod tests {
     #[test]
     fn nobody_climbs_a_barrel_by_pushing_it() {
         let mut highest = Vec::new();
-        for i in 0..15 {
-            let aside = (i as f32 - 7.0) * 0.045;
-            let mut app = world([]);
+        // Walking and running, in the open and where the barrel comes up against a wall.
+        for i in 0..60 {
+            let aside = ((i % 15) as f32 - 7.0) * 0.045;
+            let pace = if i / 15 % 2 == 0 { 4.6 } else { 8.4 };
+            let walled = i >= 30;
+            let mut app = world(walled.then(|| block(Vec3::new(0.4, 3.0, 20.0), Vec3::new(1.6, 1.5, 0.0))));
             app.world_mut().spawn((
                 RigidBody::Dynamic,
                 (Collider::cylinder(0.28, 0.80), Transform::from_xyz(0.0, 0.40, 0.0)),
@@ -413,7 +419,7 @@ pub(super) mod tests {
                     .run_system_once(move |query: MoveAndSlide, player: Single<&Motion>| {
                         let (shape, filter) = (body_collider(), SpatialQueryFilter::from_excluded_entities([me]));
                         let mut m = **player;
-                        advance(&mut m, &Solids { query: &query, shape: &shape, filter: &filter }, Vec3::X * 4.6, false, TICK);
+                        advance(&mut m, &Solids { query: &query, shape: &shape, filter: &filter }, Vec3::X * pace, false, TICK);
                         m
                     })
                     .map(|m| {
@@ -424,10 +430,10 @@ pub(super) mod tests {
                 app.world_mut().run_system_once(lean(Vec3::X)).unwrap();
                 app.update();
             }
-            highest.push((aside, most, walked));
+            highest.push((aside, most, walked, pace, walled));
         }
-        assert!(highest.iter().all(|h| h.1 < 0.08), "aside, highest, walked to: {highest:.2?}");
-        assert!(highest.iter().all(|h| h.2 > 0.5), "the barrel stops them: {highest:.2?}");
+        assert!(highest.iter().all(|h| h.1 < 0.08), "aside, highest, walked to, pace, wall: {highest:.2?}");
+        assert!(highest.iter().all(|h| h.2 > if h.4 { 0.0 } else { 0.5 }), "the barrel stops them: {highest:.2?}");
     }
 
     /// A plank against a rock, one of the things that give: thin, so it is a way up.
