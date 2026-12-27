@@ -47,6 +47,8 @@ mod wind;
 
 use bevy::prelude::*;
 
+pub use indoors::TOWER;
+
 pub struct WorldPlugin;
 
 impl Plugin for WorldPlugin {
