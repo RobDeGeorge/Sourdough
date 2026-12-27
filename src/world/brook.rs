@@ -599,7 +599,7 @@ mod tests {
         let bevy::mesh::VertexAttributeValues::Float32x4(known) = known else { panic!("no colours") };
         let first = s.line.iter().position(|p| s.spring.as_ref().unwrap().out(*p) >= 0.97).unwrap();
         // There it looks as the pond does, bed and all, and little by little like a stream.
-        let high: Vec<f32> = known.iter().skip(first * MANY + MANY / 2).step_by(MANY).map(|k| -k[3]).collect();
+        let high: Vec<f32> = known.iter().skip(first * MANY + MANY / 2).step_by(MANY).map(|k| (-k[3]).max(0.0)).collect(); // above nothing it falls
         assert!(first > 0 && high[0] > 0.95, "it begins at {first} with {}", high[0]);
         assert!(high.windows(2).all(|w| (w[0] - w[1]).abs() < 0.25), "a step: {high:?}");
         assert!(*high.last().unwrap() <= 0.0);

@@ -129,8 +129,10 @@ fn bed_of(at: vec2<f32>, far: f32) -> vec3<f32> {
     if far > 0.0 {
         let large = pebble(at * 3.1 + 0.25 * vec2<f32>(noise2(at * 4.0), noise2(at * 4.0 + 19.0)), 0.25 + 0.65 * many);
         let small = pebble(at * 8.3 + 40.0, 0.25 + 0.70 * many);
-        var near = mix(silt * (1.0 - 0.45 * small.y), small.x * vec3<f32>(0.200, 0.185, 0.155), small.z);
-        near = mix(near * (1.0 - 0.55 * large.y), large.x * vec3<f32>(0.205, 0.192, 0.165) * (0.85 + 0.3 * fine), large.z);
+        var near = mix(silt * (1.0 - 0.30 * small.y), small.x * vec3<f32>(0.200, 0.185, 0.155), small.z);
+        near = mix(near * (1.0 - 0.36 * large.y), large.x * vec3<f32>(0.205, 0.192, 0.165) * (0.7 + 0.6 * fine), large.z);
+        // Silt has settled on them too, here more and there less.
+        near = mix(near, silt * 1.15, 0.55 * smoothstep(0.35, 0.8, some(at * 1.7 + 13.0) * 0.6 + fine * 0.4));
         color = mix(color, near, far);
     }
     return color;
@@ -153,11 +155,14 @@ fn pebble(at: vec2<f32>, share: f32) -> vec3<f32> {
             let turn = vec2<f32>(cos(a * 6.3), sin(a * 6.3));
             let own = vec2<f32>(dot(off, turn), dot(off, vec2<f32>(-turn.y, turn.x)) * (1.15 + 0.6 * b));
             let size = 0.24 + 0.30 * corner(c + 401.0);
-            let r = length(own) / size;
+            // Some worn round, some still with corners, none of them even.
+            let flat = abs(own);
+            let r = mix(length(own), max(max(flat.x, flat.y), (flat.x + flat.y) * 0.74), 0.25 + 0.7 * a) / size
+                * (1.0 + 0.20 * noise2(off / size * 1.3 + c * 7.0) + 0.09 * noise2(off / size * 3.7 + c * 5.0));
             let there = 1.0 - smoothstep(0.86, 1.0, r);
-            let shade = (1.0 - smoothstep(0.9, 1.5, r)) * (1.0 - there);
-            // Round on top, and lit off one side.
-            let light = (0.45 + 0.85 * b) * (1.0 - 0.45 * r * r - 0.22 * (off.x + off.y) / size);
+            let shade = (1.0 - smoothstep(0.9, 1.28, r)) * (1.0 - there);
+            // Round on top, and lit from one side.
+            let light = (0.45 + 0.85 * b) * (1.0 - 0.28 * r * r * r - 0.18 * (off.x + off.y) / size) * (0.80 + 0.40 * some(at * 4.7 + c));
             if there > best.z {
                 best = vec3<f32>(light, best.y, there);
             }
