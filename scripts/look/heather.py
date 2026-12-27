@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Heather from its recipe, drawn plainly beside the photographs, without the game:
-python3 scripts/look/heather.py out.jpg
+python3 scripts/look/heather.py out.jpg [--game]
 
 A bush is a low round cushion, coloured as its sprigs are, and short sprigs stand all over
 it, pointing away from its surface, so they all end near one outline: green below, a spike of
@@ -61,7 +61,7 @@ def bush(seed, simple):
                     tri.append(w @ p); nor.append(unit(m @ n)); col.append(m @ x)
 
     # The cushion itself: nearly as large as the bush and of its colour, so a gap shows heather.
-    sides, rings, bloom = R["sides"][simple], R["rings"][simple], [0.26, 0.46, 0.56][simple]
+    sides, rings, bloom = R["sides"][simple], R["rings"][simple], R["bloom"][simple]
     def spot(a, low):
         at = skin(a, low, R["core"] * rng.uniform(0.96, 1.04) * (1 - 0.08 * max(low - 0.6, 0) / 0.4))
         return at, outward(a, low), tone(at[1], bloom * rng.uniform(0.3, 1.5)) * rng.uniform(0.42, 0.92)
@@ -110,7 +110,32 @@ def bush(seed, simple):
     return np.array(tri), np.array(nor), np.clip(np.array(col), 0, 1), count[0]
 
 
-if __name__ == "__main__":
+def from_game(path="target/heather.json"):
+    """The first drift as the game grows it, near, further and far: `drawn_to_a_file` in heather.rs writes it."""
+    out = []
+    for at, nor, col, idx in json.load(open(path)):
+        at, nor, col, idx = np.array(at), np.array(nor), np.array(col)[:, :3], np.array(idx).reshape(-1, 3)
+        # Halved twice, since `look` paints a triangle in one colour.
+        p, n, c = at[idx], nor[idx], col[idx]
+        for _ in range(2):
+            cut = lambda v: np.concatenate([np.stack([v[:, a], (v[:, a] + v[:, b]) / 2, (v[:, a] + v[:, d]) / 2], 1) for a, b, d in ((0, 1, 2), (1, 2, 0), (2, 0, 1))] + [np.stack([(v[:, 0] + v[:, 1]) / 2, (v[:, 1] + v[:, 2]) / 2, (v[:, 2] + v[:, 0]) / 2], 1)])
+            p, n, c = cut(p), cut(n), cut(c)
+        n = n.mean(1)
+        out.append((p, n / np.maximum(np.linalg.norm(n, axis=1), 1e-9)[:, None], c.mean(1), len(idx)))
+    return out
+
+
+if __name__ == "__main__" and "--game" in sys.argv:
+    K = 2
+    im = Image.new("RGB", (1640 * K, 1400 * K), (128, 142, 82))
+    for k, g in enumerate(from_game()):
+        print("triangles", g[3])
+        look(im, (0, k * 466 * K, 1640 * K, (k + 1) * 466 * K), g, 0.5, 1.35)
+    im = im.resize((1640, 1400), Image.LANCZOS)
+    for y, name in ((0, "heather/02"), (466, "heather/01")):
+        ph = Image.open(f"reference/{name}.jpg").convert("RGB"); ph.thumbnail((470, 330)); im.paste(ph, (1640 - ph.width, y))
+    im.save(sys.argv[1], quality=90)
+elif __name__ == "__main__":
     K, W, H = 2, 1640, 1290
     im = Image.new("RGB", (W * K, H * K), (150, 158, 108))
     for k, s in enumerate((9, 4, 17, 30)):

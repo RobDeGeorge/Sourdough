@@ -151,24 +151,24 @@ impl Plugin for HawthornPlugin {
 }
 
 /// Luck, one number after another.
-struct Luck(u32);
+pub(super) struct Luck(pub(super) u32);
 
 impl Luck {
-    fn next(&mut self) -> f32 {
+    pub(super) fn next(&mut self) -> f32 {
         self.0 = self.0.wrapping_add(1);
         pseudo_rand(self.0)
     }
 
-    fn from(&mut self, least: f32, most: f32) -> f32 {
+    pub(super) fn from(&mut self, least: f32, most: f32) -> f32 {
         least + (most - least) * self.next()
     }
 
     /// Mostly near 0, one in three further than 1.
-    fn stray(&mut self) -> f32 {
+    pub(super) fn stray(&mut self) -> f32 {
         (-2.0 * self.next().max(1e-6).ln()).sqrt() * (self.next() * TAU).cos()
     }
 
-    fn astray(&mut self) -> Vec3 {
+    pub(super) fn astray(&mut self) -> Vec3 {
         Vec3::new(self.stray(), self.stray(), self.stray())
     }
 }
@@ -471,16 +471,16 @@ impl Tree {
 }
 
 #[derive(Default)]
-struct Shape {
-    positions: Vec<[f32; 3]>,
-    normals: Vec<[f32; 3]>,
-    colors: Vec<[f32; 4]>,
-    uvs: Vec<[f32; 2]>,
-    indices: Vec<u32>,
+pub(super) struct Shape {
+    pub(super) positions: Vec<[f32; 3]>,
+    pub(super) normals: Vec<[f32; 3]>,
+    pub(super) colors: Vec<[f32; 4]>,
+    pub(super) uvs: Vec<[f32; 2]>,
+    pub(super) indices: Vec<u32>,
 }
 
 impl Shape {
-    fn point(&mut self, at: Vec3, up: Vec3, color: Vec3, sway: f32, uv: [f32; 2]) {
+    pub(super) fn point(&mut self, at: Vec3, up: Vec3, color: Vec3, sway: f32, uv: [f32; 2]) {
         self.positions.push(at.to_array());
         self.normals.push(up.to_array());
         self.colors.push(color.extend(sway).to_array());
@@ -495,7 +495,7 @@ impl Shape {
         self.indices.extend([first, first + 1, first + 2]);
     }
 
-    fn mesh(self, bark: bool, wind: f32) -> Mesh {
+    pub(super) fn mesh(self, bark: bool, wind: f32) -> Mesh {
         let colors: Vec<[f32; 4]> = self.colors.into_iter().map(|[r, g, b, a]| [r, g, b, (a * wind).min(1.0)]).collect();
         let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)

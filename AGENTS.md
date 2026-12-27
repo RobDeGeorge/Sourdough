@@ -279,9 +279,10 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/people.rs`, `birds.rs` | people breathing, blinking, looking at you; gulls |
 | `src/world/airspace.rs` | how far every place in the air is from the nearest thing, from all that is drawn; the gulls steer by it |
 | `src/world/hanging.rs` | lanterns that swing in the wind |
-| `src/recipes.rs`, `assets/recipes/` | the numbers behind what grows, in files: change one, reload the page, nothing is compiled. Bracken, mullein, grass, herbs and hawthorn so far |
+| `src/recipes.rs`, `assets/recipes/` | the numbers behind what grows, in files: change one, reload the page, nothing is compiled. Bracken, mullein, grass, herbs, hawthorn and heather so far |
 | `src/world/bracken.rs` | fern under the pines: its shape, and where the thickets are. `scripts/look/bracken.py` draws it without the game |
 | `src/world/hawthorn.rs` | thorn trees bent by the wind, where `places` in their recipe says; switch `hawthorn`. `scripts/look/hawthorn.py` draws them without the game: change both |
+| `src/world/heather.rs` | low cushions of heather in drifts, where `drifts` in their recipe says; switch `heather`. `scripts/look/heather.py` draws one without the game: change both |
 | `src/world/` | also scene, collision, lights, sky |
 | `src/player/input.rs` | keys and mouse into `PlayerIntent` |
 | `src/player/motion.rs` | how a body moves through solid things, with tests |

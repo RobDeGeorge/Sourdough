@@ -33,6 +33,7 @@ mod marks;
 mod merge;
 pub mod moons;
 pub mod hawthorn;
+pub mod heather;
 pub mod mullein;
 mod orders;
 mod painted;
@@ -72,7 +73,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(beam::BeamPlugin);
         app.add_plugins(birds::BirdsPlugin);
         app.add_plugins(boat::BoatPlugin);
-        app.add_plugins((bracken::BrackenPlugin, hawthorn::HawthornPlugin));
+        app.add_plugins((bracken::BrackenPlugin, hawthorn::HawthornPlugin, heather::HeatherPlugin));
         app.add_plugins(burning::BurningPlugin);
         app.add_plugins(contact::ContactPlugin);
         app.add_plugins(day::DayPlugin);
