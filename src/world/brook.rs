@@ -80,6 +80,74 @@ struct Foot {
 #[derive(Component)]
 struct Brook;
 
+/// What a stream sounds like, in the axes of its parent: where it runs, a metre apart, with how
+/// loud it is there, and from where to where it falls.
+#[derive(Component, Default)]
+pub(super) struct Voice {
+    runs: Vec<(Vec3, f32)>,
+    falls: Vec<(Vec3, Vec3)>,
+}
+
+/// Running water as it is heard from one place, 0..1.
+#[derive(Default, Clone, Copy, Debug)]
+pub(super) struct Murmur {
+    pub fall: f32,
+    pub fall_way: Vec3,
+    pub brook: f32,
+    pub brook_way: Vec3,
+    /// 0 when it all lies one way, 1 when it is all round.
+    pub brook_wide: f32,
+}
+
+impl Voice {
+    fn of(s: &Stream) -> Self {
+        let mut voice = Self::default();
+        let mut from: Option<Vec3> = None;
+        for (i, w) in s.line.windows(2).enumerate() {
+            let steep = drop(w[0], w[1]);
+            if steep > 0.85 {
+                from.get_or_insert(w[0]);
+                continue;
+            }
+            if let Some(lip) = from.take() {
+                voice.falls.push((lip, w[0]));
+            }
+            // On the flat it only talks to itself; in the pool it is still.
+            if i % 4 == 0 && s.pool.out(w[0]) > 1.0 {
+                voice.runs.push((w[0], 0.35 + 0.65 * smooth(steep * 1.7)));
+            }
+        }
+        voice
+    }
+
+    /// `ear` in the same axes. A fall carries far: half as loud at six metres, and a murmur
+    /// a hundred metres off. A stream is heard from beside it.
+    pub(super) fn from(&self, ear: Vec3) -> Murmur {
+        let mut all = Murmur::default();
+        for (lip, foot) in &self.falls {
+            // Most of it comes from below, where the water strikes.
+            let low = Vec3::new(foot.x, ear.y.clamp(foot.y, foot.y.lerp(lip.y, 0.4)), foot.z);
+            let far = low.distance(ear);
+            let high = ((lip.y - foot.y) / 8.0).clamp(0.0, 1.0).sqrt();
+            let loud = high / (1.0 + far / 6.0) * smooth((260.0 - far) / 120.0);
+            if loud > all.fall {
+                (all.fall, all.fall_way) = (loud, (low - ear).normalize_or(Vec3::NEG_Y));
+            }
+        }
+        let (mut sum, mut lean) = (0.0, Vec3::ZERO);
+        for (at, strong) in &self.runs {
+            let off = *at - ear;
+            let loud = strong / (1.0 + (off.length() / 2.5).powi(2));
+            sum += loud;
+            lean += loud * off.normalize_or(Vec3::NEG_Y);
+            all.brook = all.brook.max(loud);
+        }
+        all.brook_way = lean.normalize_or(Vec3::NEG_Y);
+        all.brook_wide = 1.0 - (lean / f32::max(sum, 1e-6)).length().min(1.0);
+        all
+    }
+}
+
 pub struct BrookPlugin;
 
 impl Plugin for BrookPlugin {
@@ -106,7 +174,7 @@ fn flow(
     let middle = origin.here(IVec2::ZERO);
     for s in &plan.streams {
         let paint = paints.add(BrookMaterial { air: Air::of(&area) });
-        let mut brook = commands.spawn((InArea, Brook, Name::new("Brook"), Transform::from_xyz(middle.x, 0.0, middle.y), Visibility::default()));
+        let mut brook = commands.spawn((InArea, Brook, Name::new("Brook"), Voice::of(s), Transform::from_xyz(middle.x, 0.0, middle.y), Visibility::default()));
         for mesh in [running(s), standing(s)] {
             brook.with_child((Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint.clone()), NotShadowCaster));
         }
@@ -315,6 +383,25 @@ mod tests {
             let m = f.iter().map(|&v| Vec3::from(at[v])).sum::<Vec3>() / 3.0;
             assert!(m.y > 1.1 || s.pool.out(m) > 0.75, "twice water at {m}");
         }
+    }
+
+    #[test]
+    fn a_fall_is_loud_beside_it_and_a_murmur_far_off() {
+        let voice = Voice::of(&stream());
+        assert_eq!(voice.falls.len(), 1, "one fall, not many pieces: {:?}", voice.falls);
+        let from = |x: f32, z: f32| voice.from(Vec3::new(x, 2.0, z));
+        let (near, off, far, gone) = (from(0.5, 1.0), from(-1.5, 20.0), from(-1.5, 100.0), from(-1.5, 300.0));
+        assert!(near.fall > 0.6 && off.fall < 0.4 * near.fall, "{near:?} {off:?}");
+        assert!((0.02..0.1).contains(&far.fall) && gone.fall == 0.0, "{far:?} {gone:?}");
+        assert!(off.fall_way.dot(Vec3::NEG_Z) > 0.9, "{off:?}");
+    }
+
+    #[test]
+    fn a_stream_is_heard_from_beside_it() {
+        let voice = Voice::of(&stream());
+        let (beside, off) = (voice.from(Vec3::new(12.0, 2.5, 2.0)), voice.from(Vec3::new(12.0, 2.5, 25.0)));
+        assert!(beside.brook > 0.1 && off.brook < 0.1 * beside.brook, "{beside:?} {off:?}");
+        assert!(beside.brook_way.z < -0.4 && (0.0..1.0).contains(&beside.brook_wide), "{beside:?}");
     }
 
     #[test]
