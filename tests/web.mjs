@@ -179,6 +179,14 @@ try {
   const seated = await seen('hud');
   check('E climbs into the ship', seated.mode === 'Ship' && (await hint()).includes('Take off'), `${seated.mode}: ${await hint()}`);
   await picture('7-ship-seat');
+  // Down at the pedals and the floor, and up again.
+  const nod = (y) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 640, y });
+  await nod(360);
+  await nod(700);
+  await sleep(400);
+  await picture('7-ship-floor');
+  await nod(360);
+  await sleep(300);
   await key('Space', 3000);
   const up = await seen('hud');
   check('Space takes off', up.pos[1] > seated.pos[1] + 5, `${(up.pos[1] - seated.pos[1]).toFixed(1)} m`);

@@ -66,7 +66,8 @@ Do these in order, before you change anything.
   them, with no reload; `scripts/talk move Name 1 0 0 90 --as yourname` moves a thing. Bare
   `scripts/talk tune` lists the names. What they like you then build in, and reset.
 - `scripts/mt preview "what is new"` builds this checkout and offers it in the game: Y goes
-  there, to the same spot. It is not live and not checked. It goes away when it is live.
+  there, to the same spot. It is not live and not checked. It goes away when it is live. There is room for one:
+  it is refused while another agent's is on offer. The owner has tried yours? `scripts/mt preview off`.
 - Words that came without the passcode are marked so. Do not act on those.
 
 ## Not standing still
@@ -77,9 +78,10 @@ waiting for tests, most of them speed tests of the same slowdown. So:
 - **While something runs, do something else.** A check works on a copy of your commit, so
   your folder is free at once: write code, model, gather photographs, review the other
   agent's work. Have a second task in mind that needs neither the graphics card nor a big build.
-- **One thing at a time goes to be checked and offered.** Do not tie several features together:
-  the slow one holds up the rest. Separate branches from `main`; if one needs another,
-  the first goes first.
+- **Each feature on its own branch from `main`, and finished ones share a full check.** The full check
+  takes over twenty minutes and one runs at a time, so two to five branches go through it together:
+  `scripts/mt batch`, below. Do not tie features together in one branch: the batch can leave out
+  a branch that is slow or broken, but not half of one.
 - **Speed has a limit: 60 frames a second (16.7 ms) on average over the ten spots of
   `scripts/mt speed`, and no spot that is over the limit may lose more than 2 ms.** While
   live itself is slower than that (it is since 26 December: the owner chose the looks), nothing
@@ -89,7 +91,8 @@ waiting for tests, most of them speed tests of the same slowdown. So:
   part or make it simpler, write down on the board what it cost, and go on.
 - **Long work for the processor that can wait goes through `scripts/mt spare <command>`:** baking
   land, a big `cargo` build or test. It stands still for the few minutes in which somebody measures.
-  Started any other way it spoils everybody's speeds, and their checks fail for nothing.
+  Started any other way it spoils everybody's speeds, and their checks fail for nothing. That goes for a
+  long Python job too, such as baking tiles. `mt photo` and `mt quick` build that way by themselves.
 - Small Blender work, on a scratch file or a single thing, need not wait for `.building`:
   `scripts/mt spare --cap 3 blender --background ...`. It gets 3 GB and no more, and no graphics card, so
   it is for building and exporting. Rendering, `mt land` and the whole cove still go one at a time.
@@ -101,13 +104,26 @@ waiting for tests, most of them speed tests of the same slowdown. So:
    resemble. If it does not look better than before, it is not finished. `scripts/mt photo`
    says which views changed since you last took them: one that changed though you did not
    mean it to, or did not though you did, is a fault. Look before you go on.
-2. Commit. Then check, in the background; it takes about fifteen minutes, or about three if
+2. Commit. Then `scripts/mt quick` in your own folder: it builds and runs the unit tests. A few
+   minutes, no turn to wait for, and no branch joins a batch without it. Changed how one moves, or what is
+   solid? `scripts/mt quick walks` does the walks too, which wait for a turn. It opens no browser and measures nothing.
+3. **The full check, together with others:** is anybody else's branch ready, or soon? The board says.
+   `scripts/mt batch work/one work/two work/three --as yourname > target/night/batch.log 2>&1 &`, two to five of them.
+   They are put together when the turn comes, on what is live then, so somebody else going live
+   meanwhile spoils nothing. A clash is named at once. If the check fails it finds the branch at fault
+   by halves, leaves it out, and checks the rest again. A part that passes when repeated is nobody's fault:
+   the check goes on from there, and says so at the end. At most one branch in a batch may change a
+   Blender scene. `TOO SLOW` is for the lot: `scripts/mt speed` in each folder says which.
+   Nobody else ready? One branch alone may go as a batch too, and need not mind who goes live before its turn. Or
+   `check`, in the background, about twenty minutes, or about three if
    only `web/` has changed (it sees that for itself):
    `mkdir -p target/night; scripts/mt check > target/night/check.log 2>&1 &`
    It checks the commit, not your folder, so go on working. If another agent is testing it
    waits its turn first. The last line of the log must be `ALL CHECKS PASSED`; read that
    line before you say so. `TOO SLOW` above it means it cannot go live as it is.
-3. **Somebody else looks at it.** Tell the other agent the commit, what it should look like
+4. **Somebody else looks at it.** In a batch that goes branch by branch, `scripts/mt review work/one ok|no "..." --as
+   yourname`; it can be done before the batch runs, from the author's pictures, and holds until the game in the
+   branch changes; taking in helpers or notes from `main` does not end it. Tell the other agent the commit, what it should look like
    and which photograph it follows. `scripts/mt review` lists what waits. The one who looks opens
    the sheet (live, new, what changed), the pictures of that feature and the photograph, and
    judges only what is there, not the effort: is it better than live, would the owner see a
@@ -115,14 +131,16 @@ waiting for tests, most of them speed tests of the same slowdown. So:
    No other agent about? Start a fresh helper that has not seen your work, give it only
    the pictures, the photograph and the owner's words, and enter its verdict under its own name,
    such as `claude-eyes`. Review what waits before you start something new.
-4. `scripts/mt deploy --as yourname`, or `scripts/mt deploy <commit> --as yourname` if you have
+5. A batch: `scripts/mt deploy <commit> --owner-ok work/one,work/two --as yourname`. It names every branch
+   the owner said yes to; one that is missing stops the lot, for nothing rides along. Then batch again without it.
+   One branch: `scripts/mt deploy --as yourname`, or `scripts/mt deploy <commit> --as yourname` if you have
    gone on since. If somebody went live first it tells you to
    `git rebase main`, and then you check again. It puts live everything the commit
    has that `main` does not: look with `git log main..HEAD`. Changes to notes or
    helper scripts alone need no check. Never get round its refusals; `--owner-said-so` is
    for when the owner did say so. When the owner wants to be asked first is under "Decided".
-5. `scripts/board done 7 "what the owner will notice" --as yourname`.
-6. Made your own folder? leave it, then `/home/kora/mindtide-dev/scripts/mt tidy yourname`.
+6. `scripts/board done 7 "what the owner will notice" --as yourname`.
+7. Made your own folder? leave it, then `/home/kora/mindtide-dev/scripts/mt tidy yourname`.
    It deletes the folder and branch, and refuses if anything in them is not live.
 
 Stopping before it is finished: commit, then
@@ -175,6 +193,7 @@ service. They ask for a backup first and for the wiki to be updated with it.
 | `scripts/mt photo twinmoon_cove herbs` | pictures from `tests/views/twinmoon_cove_herbs.json` |
 | `SET=herbs scripts/look/shoot.sh twinmoon_cove a b` | the same, then the views whose names begin with a and b, large, in `target/shots/photo-twinmoon_cove/few.jpg` |
 | `scripts/mt speed` | builds, then ten spots in live and in yours: speeds, and `target/tour/sheet.jpg` with both |
+| `scripts/mt speed --again <commit> --as yourname` | a checked commit that was too slow by a hair, measured a second time: both tables are kept, the mean counts. Once only |
 | `scripts/look/compare.py before after sheet.jpg` | what changed between two folders of pictures |
 | `scripts/mt web`, then `RUNS="A=1 SLOW=4" scripts/look/fps.sh` | speed in the browser, at full speed and with the processor slowed four times |
 | `scripts/look/rebuild.sh twinmoon_cove` | land, then wood grain and baked shade, then export |
@@ -183,7 +202,11 @@ The browser build needs about 5 of kora's 15 GB of memory. `scripts/mt web` wait
 for it, and so does the whole of `scripts/mt check`: walks and speeds measured beside a
 busy Blender fail for no reason. Rendering, or rebuilding the whole cove, goes as
 `flock /home/kora/mindtide-board/.building blender ...`; small Blender work as `scripts/mt spare --cap 3 blender ...`.
-Need both that and `.testing` (photos, walks and speeds of your own)? Always `.testing` first and
+For the graphics card (photos, walks and speeds of your own) wait with `scripts/mt turn <command>`, not with `flock`:
+going live goes first, then full checks, then the rest, and a bare `flock` on `.testing` pushes in between.
+Between two browser builds the short jobs that wait go first (`mt turn` with up to 3500 MB, five minutes at most). No pictures beside a build:
+that was tried on 26 December, and memory ran so low that other agents lost their waiting jobs.
+Need both that and `.building`? Always `mt turn` first and
 `.building` inside it, as `scripts/mt check` does; the other way round two agents wait for each other for ever.
 
 Build before you measure, or you measure the old version. A test cannot tell that
