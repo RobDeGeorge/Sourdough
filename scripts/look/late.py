@@ -67,7 +67,7 @@ def tell_walks(new, old):
         def words(w):
             return f"{w[4]} of {w[3]} pictures over {LATE} ms, worst {float(w[2]):.0f}, 99 in 100 under {float(w[1]):.1f}, mean {float(w[0]):.1f}"
         w, hitches = new[name]
-        beside = f"; live in its own check: {words(old[name][0])}" if name in old else ""
+        beside = f"; live: {words(old[name][0])}" if name in old else ""
         halted = f"; STUCK {w[7]} times, {w[6]} places reached" if w[7] != "0" else ""
         print(f"{'NOTE  ' if w[4] != '0' or halted else ''}desktop, walking {w[5]} s {how}: {words(w)}{halted}{beside}")
         for ms, after, x, z, *to in hitches:
@@ -99,7 +99,7 @@ if sys.argv[1] == "--desktop":
         rows = [(n, was.get(n), v) for n, v in now.items()]
         if rows:
             table(rows, f"desktop, {part}")
-            verdict(rows, f"desktop, {part}", " (measured in its own check, at another hour)")
+            verdict(rows, f"desktop, {part}")
     tell_walks(walks(sys.argv[2]), walks(sys.argv[3]) if len(sys.argv) > 3 else {})
 else:
     data = json.load(open(sys.argv[1]))

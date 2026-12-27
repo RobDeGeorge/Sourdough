@@ -761,6 +761,9 @@ struct BiquadFilterRenderer {
     xy: ArrayVec<[f64; 4], MAX_CHANNELS>,
 }
 
+/// What is left in a filter that nobody can hear any more.
+const INAUDIBLE: f64 = 1e-10;
+
 impl AudioProcessor for BiquadFilterRenderer {
     fn process(
         &mut self,
@@ -778,16 +781,19 @@ impl AudioProcessor for BiquadFilterRenderer {
         if input.is_silent() {
             let mut ended = true;
 
+            // Mindtide: 200 dB down is the end. To wait for zero can take for ever: where tiny
+            // numbers are cut to zero, some filters go round and round at 1e-307.
             if self
                 .xy
                 .iter()
-                .any(|v| v.iter().copied().any(f64::is_normal))
+                .any(|v| v.iter().any(|v| v.abs() > INAUDIBLE))
             {
                 ended = false;
             }
 
             // input is silent and filter history is clean
             if ended {
+                self.xy.iter_mut().for_each(|v| *v = [0.; 4]);
                 output.make_silent();
                 return false;
             }
