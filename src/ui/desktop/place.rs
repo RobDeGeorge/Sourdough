@@ -131,6 +131,7 @@ fn hear(mut events: MessageReader<ToUi>, mut numbers: Single<&mut Text, With<Num
 fn slide(
     mut events: MessageReader<ToUi>,
     window: Option<Single<&Window, With<PrimaryWindow>>>,
+    scale: Res<UiScale>,
     kept: Res<Kept>,
     mut marks: Query<(&Mark, &mut UiTransform, &mut Visibility, Option<&mut BackgroundColor>, Option<&Children>)>,
     mut letters: Query<&mut TextColor, Without<Point>>,
@@ -147,7 +148,7 @@ fn slide(
         return;
     }
     // Without a window it is drawn as wide as `offscreen.rs` draws.
-    let wide = (window.map_or(1280.0, |w| w.width()) * 0.72).min(1200.0);
+    let wide = (window.map_or(1280.0, |w| w.width()) / scale.0 * 0.72).min(1200.0);
     if drawn.replace((*turn, wide)) == Some((*turn, wide)) {
         return;
     }
