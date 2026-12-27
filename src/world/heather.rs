@@ -434,7 +434,7 @@ type Standing = (Vec3, Vec2, Bush);
 fn drifts(mesh: &Mesh, shaped: &Shaped, area: &CurrentArea, switches: &Switches) -> Vec<Vec<Standing>> {
     let recipe = &area.recipes.heather;
     // The recipe's drifts are in the cove.
-    if !switches.on("heather") || area.id != "twinmoon_cove" || recipe.drifts.is_empty() {
+    if !switches.on("heather") || !area.def.has(&area.id, "twinmoon_cove") || recipe.drifts.is_empty() {
         return vec![];
     }
     // Whether or not the trees are there today.
@@ -492,6 +492,14 @@ impl Taken {
     }
 }
 
+/// The same drawing as the leaves of trees: each corner has a colour of its own, which that of the grass has no room for.
+pub(super) fn paint(area: &CurrentArea, painted: &mut Assets<Painted>) -> Handle<Painted> {
+    painted.add(Painted {
+        base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, perceptual_roughness: 0.85, reflectance: 0.15, ..default() },
+        extension: PaintedLight::new(area, Kind::Leaf),
+    })
+}
+
 fn plant(
     ready: On<Add<Shaped>>,
     mut commands: Commands,
@@ -508,11 +516,7 @@ fn plant(
     if drifts.iter().all(|b| b.is_empty()) {
         return;
     }
-    // The same drawing as the leaves of trees: each corner has a colour of its own, which that of the grass has no room for.
-    let leaf = painted.add(Painted {
-        base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, perceptual_roughness: 0.85, reflectance: 0.15, ..default() },
-        extension: PaintedLight::new(&area, Kind::Leaf),
-    });
+    let leaf = paint(&area, &mut painted);
     let [near, middling, far] = recipe.seen;
     // In order, whatever the file says.
     let seen = [0.0, near, middling.max(near), far.max(middling).max(near)];

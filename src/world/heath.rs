@@ -4,9 +4,31 @@
 //! As in `strewn.rs` the world is laid out in cells, and each may hold one heath: the place of
 //! a tree and a few drifts about it. All of it follows from the number of the cell and the
 //! ground there, never from a tile, so it may lie across the edge of one and no seam shows.
+//!
+//! There are a few shapes of each, made once while the place is built, and set down again and
+//! again: turned, sized and tilted as the ground lies.
 
+use std::sync::Arc;
+
+use avian3d::prelude::*;
+use bevy::camera::primitives::{Aabb, MeshAabb};
+use bevy::camera::visibility::{NoAutoAabb, VisibilityRange};
+use bevy::light::NotShadowCaster;
+use bevy::platform::collections::HashMap;
+use bevy::platform::time::Instant;
 use bevy::prelude::*;
 use serde::Deserialize;
+
+use super::heather::{self, Taken};
+use super::lights::SHADOW_ONLY;
+use super::origin::{Origin, frame};
+use super::painted::Painted;
+use super::tiles::{Kept, Land, Plan, Raw, SMALLEST, Square, eye};
+use super::hawthorn;
+use crate::area::{CurrentArea, InArea};
+use crate::player::motion::Motion;
+use crate::state::AppState;
+use crate::switches::Switches;
 
 use super::strewn::{Rule, Spot, number, share, strewn};
 
@@ -32,8 +54,8 @@ impl Default for HeathRule {
     }
 }
 
-/// Nothing of a heath is further than this from its tree, whole metres.
-pub(super) const REACH: i32 = 9;
+/// No bush of a heath reaches further than this from its tree, whole metres.
+pub(super) const REACH: i32 = 10;
 /// So far round it other things that grow are looked at.
 const ROUND: i32 = 12;
 /// How uneven the ground under a drift may be, in metres: its bushes stand on one plane.
@@ -58,7 +80,7 @@ pub(super) struct Heath {
     pub(super) drifts: Vec<Stand>,
 }
 
-/// How much bigger the numbers of `luck` are than anything they are added to.
+/// In steps that add up exactly.
 fn fine(v: f32) -> f32 {
     (v * 256.0).floor() / 256.0
 }
@@ -138,7 +160,7 @@ pub(super) fn heath(rule: &HeathRule, cell: IVec2, trees: usize, reaches: &[f32]
             let size = 0.88 + 0.24 * luck(1);
             let reach = reaches[kind] * size;
             // The first at the foot of the tree, the others round about.
-            let away = if d == 0 { 1.2 + luck(2) } else { 3.0 + luck(2) * 3.0 }.min(REACH as f32 - reach - 0.5);
+            let away = if d == 0 { 1.2 + luck(2) } else { 3.0 + luck(2) * 3.0 }.min(REACH as f32 - reach - 1.5);
             let p = at + Vec2::from_angle(luck(3) * std::f32::consts::TAU) * away;
             let (high, slope, off) = plane(p, reach * 0.75, &ground);
             let on_turf = (0..6).all(|k| turf(&ground(p + Vec2::from_angle(k as f32 * 1.047) * reach * 0.8))) && turf(&ground(p));
@@ -153,6 +175,237 @@ pub(super) fn heath(rule: &HeathRule, cell: IVec2, trees: usize, reaches: &[f32]
         }
     }
     Some(Heath { tree, drifts })
+}
+
+/// How far off a drift can be made out on open land, and the tree: heaths nearer than that are there.
+const DRIFTS: f32 = 130.0;
+/// Seconds a frame for finding out what stands where.
+const PER_FRAME: f32 = 0.001;
+
+/// A mesh to be drawn from so far to so far, and how large it is, for nobody can measure it later.
+struct Part {
+    mesh: Handle<Mesh>,
+    size: Option<Aabb>,
+    paint: Handle<Painted>,
+    seen: [f32; 2],
+    /// Only its shadow.
+    shadow: bool,
+}
+
+impl Part {
+    fn put(&self, commands: &mut Commands, at: Transform) -> Entity {
+        let mut part = commands.spawn((InArea, Mesh3d(self.mesh.clone()), MeshMaterial3d(self.paint.clone()), at, VisibilityRange::abrupt(self.seen[0], self.seen[1])));
+        if let Some(size) = self.size {
+            part.insert((size, NoAutoAabb));
+        }
+        if self.shadow { part.insert(SHADOW_ONLY) } else { part.insert(NotShadowCaster) };
+        part.id()
+    }
+}
+
+/// The shapes, and what is known of the heaths near by.
+#[derive(Resource)]
+pub(super) struct Heaths {
+    rule: HeathRule,
+    /// None of either where its switch is off.
+    trees: Vec<(Vec<Part>, Option<Collider>)>,
+    drifts: Vec<Vec<Part>>,
+    /// The bushes of each drift, for the grass.
+    bushes: Vec<Vec<(Vec2, f32)>>,
+    /// By cell, once the ground there had come.
+    known: HashMap<IVec2, Option<Arc<Heath>>>,
+    up: HashMap<IVec2, Vec<Entity>>,
+}
+
+/// What one has to have to find out what stands somewhere.
+pub(super) struct Sower<'a> {
+    pub(super) land: &'a Land,
+    pub(super) plan: &'a Plan,
+    pub(super) raws: &'a Assets<Raw>,
+    pub(super) area: &'a CurrentArea,
+}
+
+impl Sower<'_> {
+    /// The ground under a cell and round it. None if some of it is still on its way.
+    fn ground(&self, rule: &HeathRule, cell: IVec2) -> Option<impl Fn(Vec2) -> Spot> {
+        let apart = rule.apart.max(1);
+        let least = cell * apart;
+        let (from, to) = ((least - ROUND - 1).div_euclid(IVec2::splat(SMALLEST)), (least + apart + ROUND + 1).div_euclid(IVec2::splat(SMALLEST)));
+        let mut kept: Vec<(IVec2, Option<Kept>)> = vec![];
+        for x in from.x..=to.x {
+            for z in from.y..=to.y {
+                let s = Square { wide: SMALLEST, x, y: -z - 1 };
+                // Past the edge of the map there is nothing to wait for.
+                let here = if Land::on_map(self.plan, s) { Some(self.land.keep(self.plan, self.raws, s)?) } else { None };
+                kept.push((IVec2::new(x, z), here));
+            }
+        }
+        let (plan, own) = (self.plan, self.area.def.own_ground);
+        Some(move |p: Vec2| {
+            let nothing = Spot { high: -1000.0, up: Vec3::Y, cover: [0.0; 3] };
+            let whole = p.floor();
+            let there = least + whole.as_ivec2();
+            let world = there.as_vec2() + (p - whole);
+            // What was set into the land has its own, and nothing may hang over its edge.
+            if own.is_some_and(|half| world.abs().max_element() < half + 1.0) || plan.kept_free(world) {
+                return nothing;
+            }
+            let which = there.div_euclid(IVec2::splat(SMALLEST));
+            let Some((_, Some(kept))) = kept.iter().find(|k| k.0 == which) else { return nothing };
+            kept.points().spot((there - which * SMALLEST).as_vec2() + (p - whole), SMALLEST as f32, plan.patch)
+        })
+    }
+}
+
+/// Every bush that may reach into a square, in the numbers patterns are made with, and half its width.
+/// `None` as soon as one of the cells is not known yet.
+fn bushes(rule: &HeathRule, shapes: &[Vec<(Vec2, f32)>], least: IVec2, wide: i32, mut known: impl FnMut(IVec2) -> Option<Option<Arc<Heath>>>) -> Option<Vec<(Vec2, f32)>> {
+    let mut all = vec![];
+    for cell in cells(rule, least, wide) {
+        let Some(heath) = known(cell)? else { continue };
+        let corner = frame(least) + (cell * rule.apart.max(1) - least).as_vec2();
+        for d in &heath.drifts {
+            let foot = |p: Vec2| (d.turn * Vec3::new(p.x, 0.0, p.y) * d.size + d.at).xz() + corner;
+            all.extend(shapes[d.kind].iter().map(|(p, half)| (foot(*p), half * d.size)));
+        }
+    }
+    Some(all)
+}
+
+impl Heaths {
+    /// What stands in a cell; the outer none is for not knowing yet.
+    fn look(&mut self, sower: &Sower, cell: IVec2) -> Option<Option<Arc<Heath>>> {
+        if let Some(known) = self.known.get(&cell) {
+            return Some(known.clone());
+        }
+        let ground = sower.ground(&self.rule, cell)?;
+        let found = heath(&self.rule, cell, hawthorn::KINDS, &heather::REACHES, &sower.area.def.strewn, ground).map(Arc::new);
+        self.known.insert(cell, found.clone());
+        Some(found)
+    }
+
+    /// Where the grass of a square has to make way; none if that is not known yet.
+    pub(super) fn taken(&mut self, sower: &Sower, s: Square) -> Option<Taken> {
+        if self.drifts.is_empty() {
+            return Some(Taken::default());
+        }
+        let (rule, shapes) = (self.rule.clone(), std::mem::take(&mut self.bushes));
+        let all = bushes(&rule, &shapes, s.least(), s.wide, |cell| self.look(sower, cell));
+        self.bushes = shapes;
+        Some(Taken::by(all?.into_iter()))
+    }
+}
+
+pub struct HeathPlugin;
+
+impl Plugin for HeathPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Heaths>())
+            .add_systems(OnEnter(AppState::Building), begin)
+            .add_systems(
+                Update,
+                stand.after(super::tiles::fall_behind).run_if(resource_exists::<Heaths>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)),
+            );
+    }
+}
+
+/// All the shapes, before anybody arrives.
+fn begin(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, mut meshes: ResMut<Assets<Mesh>>, mut painted: ResMut<Assets<Painted>>) {
+    let Some(rule) = area.def.heaths.clone().filter(|_| area.def.tiles) else { return };
+    let began = Instant::now();
+    let mut part = |mesh: Mesh, paint: &Handle<Painted>, seen: [f32; 2], shadow: bool| Part { size: mesh.get_aabb(), mesh: meshes.add(mesh), paint: paint.clone(), seen, shadow };
+    let mut all = Heaths { rule, trees: vec![], drifts: vec![], bushes: vec![], known: default(), up: default() };
+    if switches.on("hawthorn") {
+        let recipe = &area.recipes.hawthorn;
+        let [leaf, bark] = hawthorn::paints(&area, &mut painted);
+        let [near, middling, far] = recipe.seen;
+        let ends = [0.0, near, middling.max(near), far.max(middling).max(near)];
+        for kind in 0..hawthorn::KINDS {
+            let model = hawthorn::model(kind, recipe);
+            let mut parts = vec![part(model.wood, &bark, [0.0, ends[1]], false)];
+            for (simple, mesh) in model.leaves.into_iter().enumerate() {
+                let drawn = part(mesh, &leaf, [ends[simple], ends[simple + 1]], false);
+                if simple == 1 && recipe.shadow {
+                    parts.push(Part { mesh: drawn.mesh.clone(), size: drawn.size, paint: leaf.clone(), seen: [0.0, ends[2]], shadow: true });
+                }
+                parts.push(drawn);
+            }
+            all.trees.push((parts, model.solid));
+        }
+    }
+    if switches.on("heather") {
+        let recipe = &area.recipes.heather;
+        let leaf = heather::paint(&area, &mut painted);
+        let [near, middling, _] = recipe.seen;
+        let ends = [0.0, near, middling.max(near), heather::PATCH.max(middling).max(near), DRIFTS];
+        for kind in 0..heather::REACHES.len() {
+            let pattern = heather::pattern(kind, recipe);
+            let mut parts = vec![];
+            for (simple, mesh) in pattern.meshes.into_iter().enumerate() {
+                let drawn = part(mesh, &leaf, [ends[simple], ends[simple + 1].max(ends[simple])], false);
+                if simple == 2 && recipe.shadow {
+                    parts.push(Part { mesh: drawn.mesh.clone(), size: drawn.size, paint: leaf.clone(), seen: [0.0, ends[2]], shadow: true });
+                }
+                parts.push(drawn);
+            }
+            all.drifts.push(parts);
+            all.bushes.push(pattern.bushes);
+        }
+    }
+    info!("heaths: {} trees and {} drifts to set down, made in {:.0} ms", all.trees.len(), all.drifts.len(), began.elapsed().as_secs_f32() * 1000.0);
+    commands.insert_resource(all);
+}
+
+/// Put up the heaths that can be seen from here, nearest first, and take away those far behind.
+fn stand(origin: Res<Origin>, mut commands: Commands, mut heaths: ResMut<Heaths>, land: Res<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>) {
+    let _watch = super::survey::watch("heaths");
+    let Some(plan) = plans.get(&land.plan) else { return };
+    let heaths = &mut *heaths;
+    let far = if heaths.trees.is_empty() { DRIFTS } else { area.recipes.hawthorn.seen[2].max(DRIFTS) };
+    let apart = heaths.rule.apart.max(1);
+    let at = eye(&area, &player);
+    // From its middle; a heath lies within that and `REACH`.
+    let half = Vec2::splat(apart as f32 * 0.5);
+    let away = |cell: IVec2| (origin.here(cell * apart) + half - at.xz()).length() - half.length() - REACH as f32;
+    heaths.up.retain(|cell, parts| {
+        let stays = away(*cell) < far * 1.1;
+        if !stays {
+            parts.drain(..).for_each(|e| commands.entity(e).despawn());
+        }
+        stays
+    });
+    heaths.known.retain(|cell, _| away(*cell) < far * 1.5);
+    let here = origin.square(at.xz(), apart);
+    let round = (far + REACH as f32) as i32 / apart + 2;
+    let mut missing: Vec<IVec2> = (-round..=round)
+        .flat_map(|x| (-round..=round).map(move |z| here + IVec2::new(x, z)))
+        .filter(|cell| away(*cell) < far && !heaths.up.contains_key(cell))
+        .collect();
+    missing.sort_by(|a, b| away(*a).total_cmp(&away(*b)));
+    let sower = Sower { land: &land, plan, raws: &raws, area: &area };
+    let began = Instant::now();
+    for cell in missing {
+        if began.elapsed().as_secs_f32() > PER_FRAME {
+            break;
+        }
+        let Some(found) = heaths.look(&sower, cell) else { continue };
+        let mut parts = vec![];
+        if let Some(heath) = found {
+            let corner = origin.here(cell * apart);
+            let place = |s: &Stand| Transform { translation: s.at + Vec3::new(corner.x, 0.0, corner.y), rotation: s.turn, scale: Vec3::splat(s.size) };
+            if let Some((shapes, solid)) = heaths.trees.get(heath.tree.kind) {
+                let at = place(&heath.tree);
+                parts.extend(shapes.iter().map(|p| p.put(&mut commands, at)));
+                parts.extend(solid.clone().map(|solid| commands.spawn((InArea, RigidBody::Static, solid, at)).id()));
+            }
+            for d in &heath.drifts {
+                if let Some(shapes) = heaths.drifts.get(d.kind) {
+                    parts.extend(shapes.iter().map(|p| p.put(&mut commands, place(d))));
+                }
+            }
+        }
+        heaths.up.insert(cell, parts);
+    }
 }
 
 #[cfg(test)]
@@ -215,6 +468,31 @@ mod tests {
                 assert!(far <= REACH as f32, "{far}");
             }
         }
+    }
+
+    #[test]
+    fn grass_makes_way_alike_on_both_sides_of_an_edge() {
+        let rule = HeathRule::default();
+        // One shape for all, wide enough to reach over any edge near by.
+        let shapes: Vec<Vec<(Vec2, f32)>> = REACHES.iter().map(|r| (0..12).map(|k| (Vec2::from_angle(k as f32 * 0.52) * *r, 0.6)).chain([(Vec2::ZERO, 0.7)]).collect()).collect();
+        let look = |cell: IVec2| Some(here(&rule, cell, &[]).map(Arc::new));
+        let mut over = 0;
+        for x in -8..8 {
+            for z in -8..8 {
+                let least = IVec2::new(x, z) * SMALLEST;
+                let of = |least| Taken::by(bushes(&rule, &shapes, least, SMALLEST, look).unwrap().into_iter());
+                let (left, right) = (of(least), of(least + IVec2::X * SMALLEST));
+                // Along their common edge both say the same.
+                for k in 0..=64 {
+                    let p = least.as_vec2() + Vec2::new(SMALLEST as f32, k as f32 * 0.5);
+                    let [a, b] = [&left, &right].map(|t| t.room(Vec3::new(p.x, 0.0, p.y)));
+                    assert_eq!(a, b, "at {p}");
+                    over += (a < 1.0) as usize;
+                }
+            }
+        }
+        assert!(over > 10, "no bush lay on any edge: nothing was tried");
+        assert!(bushes(&rule, &shapes, IVec2::ZERO, SMALLEST, |_| None).is_none(), "it has to wait for the ground");
     }
 
     #[test]

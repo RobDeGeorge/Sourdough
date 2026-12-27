@@ -222,7 +222,9 @@ def main():
                                                     "target": [x, round(float(ground_at(x, -z)) + 1.0, 2), z]}
     (new / "lore.json").write_text(json.dumps(lore, indent=1) + "\n")
     about = json.loads((place / "area.json").read_text())
-    about |= {"name": name, "tiles": True, "own_ground": half, "holds": place.name, "strewn": json.loads((land / "area.json").read_text())["strewn"]}
+    about |= {"name": name, "tiles": True, "own_ground": half, "holds": place.name}
+    # What grows on the land comes with the land.
+    about |= {k: v for k, v in json.loads((land / "area.json").read_text()).items() if k in ("strewn", "heaths")}
     (new / "area.json").write_text(json.dumps(about, indent=1) + "\n")
     print(f"{len(drop)} far parts left behind; {name} is in {new}")
 

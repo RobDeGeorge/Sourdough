@@ -554,6 +554,17 @@ fn ground(mesh: &Mesh, corners: &[usize], faces: usize, spot: Vec2) -> Option<f3
     heights.reduce(f32::max)
 }
 
+/// Of the leaves, and of the wood close by.
+pub(super) fn paints(area: &CurrentArea, painted: &mut Assets<Painted>) -> [Handle<Painted>; 2] {
+    let recipe = &area.recipes.hawthorn;
+    [(Kind::Leaf, 0.75), (Kind::Bark, 0.95)].map(|(kind, rough)| {
+        painted.add(Painted {
+            base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, perceptual_roughness: rough, reflectance: 0.2, ..default() },
+            extension: if kind == Kind::Bark { PaintedLight::thorn(area, [recipe.bark_dark, recipe.bark_light, recipe.moss]) } else { PaintedLight::new(area, kind) },
+        })
+    })
+}
+
 fn plant(
     ready: On<Add<Shaped>>,
     mut commands: Commands,
@@ -565,7 +576,7 @@ fn plant(
 ) {
     let recipe = &area.recipes.hawthorn;
     // The recipe's places are in the cove.
-    if !switches.on("hawthorn") || area.id != "twinmoon_cove" {
+    if !switches.on("hawthorn") || !area.def.has(&area.id, "twinmoon_cove") {
         return;
     }
     let Ok(shaped) = parts.get(ready.entity) else { return };
@@ -581,12 +592,7 @@ fn plant(
     if spots.is_empty() {
         return;
     }
-    let [leaf, bark] = [(Kind::Leaf, 0.75), (Kind::Bark, 0.95)].map(|(kind, rough)| {
-        painted.add(Painted {
-            base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, perceptual_roughness: rough, reflectance: 0.2, ..default() },
-            extension: if kind == Kind::Bark { PaintedLight::thorn(&area, [recipe.bark_dark, recipe.bark_light, recipe.moss]) } else { PaintedLight::new(&area, kind) },
-        })
-    });
+    let [leaf, bark] = paints(&area, &mut painted);
     let [near, middling, far] = recipe.seen;
     // In order, whatever the file says.
     let seen = [0.0, near, middling.max(near), far.max(middling).max(near)];

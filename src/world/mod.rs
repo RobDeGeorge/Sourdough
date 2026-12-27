@@ -82,7 +82,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(birds::BirdsPlugin);
         app.add_plugins(boat::BoatPlugin);
         app.add_plugins(brook::BrookPlugin);
-        app.add_plugins((bracken::BrackenPlugin, hawthorn::HawthornPlugin, heather::HeatherPlugin));
+        app.add_plugins((bracken::BrackenPlugin, hawthorn::HawthornPlugin, heath::HeathPlugin, heather::HeatherPlugin));
         app.add_plugins(burning::BurningPlugin);
         app.add_plugins(contact::ContactPlugin);
         app.add_plugins(day::DayPlugin);

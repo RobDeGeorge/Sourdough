@@ -286,6 +286,7 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/bracken.rs` | fern under the pines: its shape, and where the thickets are. `scripts/look/bracken.py` draws it without the game |
 | `src/world/hawthorn.rs` | thorn trees bent by the wind, where `places` in their recipe says; switch `hawthorn`. `scripts/look/hawthorn.py` draws them without the game: change both |
 | `src/world/heather.rs` | low cushions of heather in drifts, where `drifts` in their recipe says; switch `heather`. `scripts/look/heather.py` draws one without the game: change both |
+| `src/world/heath.rs` | thorn trees and heather on land in tiles: where, by the number of a cell of the world and never by the tile; `heaths` in `area.json` turns them on. Their shapes are from the two above |
 | `src/world/` | also scene, collision, lights, sky |
 | `src/player/input.rs` | keys and mouse into `PlayerIntent` |
 | `src/player/motion.rs` | how a body moves through solid things, with tests |

@@ -23,6 +23,7 @@ use super::painted::{Kind, LandPaint, Painted, PaintedLight};
 use super::edges::Shaped;
 use super::loose::Loose;
 use super::grass::{GrassPaint, Grown, Piece, grow_on};
+use super::heath::{Heaths, Sower};
 use super::heather::Taken;
 use super::surf::{Surf, Water};
 use super::water::SeaPaint;
@@ -334,6 +335,8 @@ struct Meadow {
     /// With how big each is, if that was found out on the way.
     left: Option<Box<dyn Iterator<Item = (Piece, Option<Aabb>)> + Send + Sync>>,
     parts: Vec<Entity>,
+    /// What the heather on it takes; none until that is known.
+    taken: Option<Arc<Taken>>,
     done: bool,
 }
 
@@ -391,7 +394,7 @@ impl Land {
         self.points(plan, raws, here).map_or(0.0, |p| (at.y - p.height(half, half) - 10.0).max(0.0))
     }
 
-    fn on_map(plan: &Plan, s: Square) -> bool {
+    pub(super) fn on_map(plan: &Plan, s: Square) -> bool {
         let c = s.corner();
         let half = plan.size / 2;
         c.min_element() >= -half && c.max_element() + s.wide <= half
@@ -646,7 +649,7 @@ pub(super) fn fall_behind(origin: Res<Origin>, land: Res<Land>, area: Res<Curren
 }
 
 /// Grass, nearest first, a few milliseconds of it each frame.
-fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut meshes: ResMut<Assets<Mesh>>) {
+fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, mut heaths: Option<ResMut<Heaths>>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut meshes: ResMut<Assets<Mesh>>) {
     let _watch = super::survey::watch("plant");
     let Some(plan) = plans.get(&land.plan) else { return };
     let at = eye(&area, &player);
@@ -675,13 +678,20 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, ar
         let Some(points) = land.points(plan, &raws, s) else { continue };
         let meadow = meadows.entry(s).or_default();
         let across = SMALLEST as usize / BED;
+        if meadow.taken.is_none() {
+            // A bush may reach over from the next square, and that may lie in a tile that has not come.
+            let sower = Sower { land: &land, plan, raws: &raws, area: &area };
+            let Some(taken) = heaths.as_mut().map_or(Some(Taken::default()), |h| h.taken(&sower, s)) else { continue };
+            meadow.taken = Some(Arc::new(taken));
+        }
+        let taken = meadow.taken.clone().unwrap_or_default();
         if !one_thread && meadow.left.is_none() {
             let Some(task) = &mut meadow.coming else {
                 if coming < MEADOWS_AT_ONCE && let Some(kept) = land.keep(plan, &raws, s) {
                     let (patch, own, paint, recipes) = (plan.patch, Own::seen_from(&area, s), land.grass_paint.clone(), area.recipes.clone());
                     meadow.coming = Some(AsyncComputeTaskPool::get().spawn(async move {
                         let mut grown = Grown::default();
-                        (0..across * across).for_each(|k| sprout(&kept.points(), patch, s, k, own, &recipes, &mut grown));
+                        (0..across * across).for_each(|k| sprout(&kept.points(), patch, s, k, own, &recipes, &taken, &mut grown));
                         grown.pieces(&paint).map(|piece| { let size = piece.0.get_aabb(); (piece, size) }).collect()
                     }));
                     coming += 1;
@@ -696,7 +706,7 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, ar
         while !meadow.done {
             if meadow.beds_done < across * across {
                 let _watch = super::survey::watch("one bed");
-                sprout(&points, plan.patch, s, meadow.beds_done, Own::seen_from(&area, s), &area.recipes, &mut meadow.grown);
+                sprout(&points, plan.patch, s, meadow.beds_done, Own::seen_from(&area, s), &area.recipes, &taken, &mut meadow.grown);
                 meadow.beds_done += 1;
             } else {
                 let left = meadow.left.get_or_insert_with(|| Box::new(std::mem::take(&mut meadow.grown).pieces(&land.grass_paint).map(|piece| (piece, None))));
@@ -725,12 +735,12 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, ar
 }
 
 /// What grows on one bed of a square. Knows nothing of the world as it is now, so any thread can do it.
-fn sprout(points: &Points, patch: usize, s: Square, k: usize, own: Own, recipes: &Recipes, grown: &mut Grown) {
+fn sprout(points: &Points, patch: usize, s: Square, k: usize, own: Own, recipes: &Recipes, taken: &Taken, grown: &mut Grown) {
     let across = SMALLEST as usize / BED;
     // Every plant in the world has a number of its own.
     let first = (s.x as usize).wrapping_mul(0x9E37_79B1) ^ (s.y as usize).wrapping_mul(0x85EB_CA77) ^ (k * 0x1_0001);
     if let Some(bed) = bed(points, patch, s, (k % across, k / across), patch / across, own) {
-        grow_on(&bed, &Shaped { lips: vec![], faces_from: usize::MAX, whole: default() }, first & 0x3FFF_FFFF, &recipes.grass, &recipes.herbs, &Taken::default(), grown);
+        grow_on(&bed, &Shaped { lips: vec![], faces_from: usize::MAX, whole: default() }, first & 0x3FFF_FFFF, &recipes.grass, &recipes.herbs, taken, grown);
     }
 }
 
