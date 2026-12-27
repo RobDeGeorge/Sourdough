@@ -735,6 +735,7 @@ t_tour() {
   sleep 1
   node "$TOOLS/scripts/look/tour.mjs" "http://127.0.0.1:$TEST_PORT/" "http://127.0.0.1:$((TEST_PORT + 1))/" "$TOOLS/scripts/look/spots.json" "$out"
   kill "${SERVING[@]}" 2>/dev/null || true
+  python3 "$TOOLS/scripts/look/late.py" "$out/frames.json" | tee "$out/late.txt" || echo "NOTE  late.py broke off"
   echo "pictures, live beside this:"
   python3 "$TOOLS/scripts/look/compare.py" "$out/live" "$out/new" "$out/sheet.jpg"
   if [ -d "$out/see" ]; then
@@ -890,9 +891,9 @@ t_check-here() {
   cp -a --reflink=auto dist "$to/dist"
   [ -z "${MT_MEMBERS:-}" ] || echo "$MT_MEMBERS" >"$to/members"
   echo "$MT_COMMIT" >"$to/commit"; echo "$MT_FROM" >"$to/from"; echo "$kind" >"$to/kind"
-  if [ "$kind" != page ]; then cp target/tour/speed.txt target/tour/sheet.jpg "$to/"; cp -a target/tour/new "$to/pictures"; fi
+  if [ "$kind" != page ]; then cp target/tour/speed.txt target/tour/sheet.jpg target/tour/late.txt target/tour/frames.json "$to/"; cp -a target/tour/new "$to/pictures"; fi
   if [ -f target/desktoptest/sheet.jpg ]; then
-    cp target/desktoptest/sheet.jpg "$to/desktop.jpg"; cp target/desktoptest/last.log "$to/desktop.log" 2>/dev/null || true; cp -a target/desktoptest/pictures "$to/desktop"
+    cp target/desktoptest/sheet.jpg "$to/desktop.jpg"; cp target/desktoptest/last.log "$to/desktop.log" 2>/dev/null || true; cp target/desktoptest/arrived.txt "$to/" 2>/dev/null || true; cp -a target/desktoptest/pictures "$to/desktop"
     echo "browser beside desktop: $to/desktop.jpg"
     # Walls that are missing are no picture of one colour. So beside live's own: what stands out is named, no more than that.
     local was; was=$RESULTS/$(vouched main)/desktop
@@ -1274,7 +1275,7 @@ t_desktoptest() {
   (
     trap go_on EXIT
     hush; calm
-    BESIDE=$beside bash "$TOOLS/scripts/desktop/check.sh" "$PWD" "$TOOLS/scripts/look/spots.json" target/desktoptest
+    LIVE_CHECK=$RESULTS/$(vouched main) BESIDE=$beside bash "$TOOLS/scripts/desktop/check.sh" "$PWD" "$TOOLS/scripts/look/spots.json" target/desktoptest
   )
 }
 # Apart from whoever calls, in a session of its own, so that nobody's time limit cuts it in the middle: once the packing
