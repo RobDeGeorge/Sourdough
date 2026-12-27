@@ -137,14 +137,16 @@ def read_windows(meshes):
         bm.from_mesh(o.data)
         bm.transform(o.matrix_world)
         middle = sum((o.matrix_world @ Vector(c) for c in o.bound_box), Vector()) / 8
-        todo = {f for f in bm.faces if f.material_index in lit}
+        todo = dict.fromkeys(f for f in bm.faces if f.material_index in lit)
         while todo:
-            pane = [todo.pop()]
+            pane = [todo.popitem()[0]]
             for f in pane:
-                for g in {g for e in f.edges for g in e.link_faces} & todo:
-                    todo.remove(g)
+                for g in [g for e in f.edges for g in e.link_faces]:
+                    if g not in todo:
+                        continue
+                    del todo[g]
                     pane.append(g)
-            points = {v.co.copy().freeze() for f in pane for v in f.verts}
+            points = dict.fromkeys(v.co.copy().freeze() for f in pane for v in f.verts)
             n = max(pane, key=lambda f: f.calc_area()).normal.copy()
             n.z = 0
             if n.length < 0.5:

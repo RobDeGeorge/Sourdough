@@ -23,7 +23,7 @@ import numpy as np
 from mathutils import Euler, Matrix, Vector
 
 HERE = Path(__file__).resolve().parent
-BLENDER = next(p for p in (HERE, Path("/home/kora/mindtide-dev/blender")) if (p / "lib" / "mindtide.py").is_file())
+BLENDER = HERE
 sys.path.insert(0, str(BLENDER / "lib"))
 from grain import grain
 from mindtide import material

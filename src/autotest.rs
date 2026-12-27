@@ -39,6 +39,9 @@ struct Leg {
     /// Walk towards this x, z.
     #[serde(default)]
     to: [f32; 2],
+    /// On the way there, past each of these, without stopping: up a winding stair.
+    #[serde(default)]
+    through: Vec<[f32; 2]>,
     /// Instead of `from` and `to`: walk at the first object whose name starts
     /// with this, from 2.5 m to its left. Keeps working when the land moves.
     #[serde(default)]
@@ -77,6 +80,9 @@ struct Leg {
     /// On arrival, press E and expect to end up sitting.
     #[serde(default)]
     sit: bool,
+    /// On arrival, press E: for a door. `linger` while it swings.
+    #[serde(default)]
+    press: bool,
     /// Swim there this far under the water.
     #[serde(default)]
     dive: Option<f32>,
@@ -143,6 +149,8 @@ struct Run {
     start: Vec3,
     last: Vec3,
     furthest: f32,
+    /// How many of the leg's `through` are behind us.
+    past: usize,
     /// Most it was pushed to one side of the straight line.
     aside: f32,
     rescued: bool,
@@ -392,7 +400,9 @@ impl Plugin for AutotestPlugin {
             elapsed: 0.0,
             start: Vec3::ZERO,
             last: Vec3::ZERO,
-            furthest: 0.0, aside: 0.0,
+            furthest: 0.0,
+            past: 0,
+            aside: 0.0,
             rescued: false,
             thing_was: None,
             failures: 0,
@@ -614,6 +624,9 @@ fn drive(
         let start = if leg.grab { THROW_FRAME + GRAB_TIME } else { THROW_FRAME };
         intent.grab = leg.grab && *frames == start - 2;
         intent.throw = leg.throw && *frames == THROW_FRAME;
+        if leg.press && *frames == SETTLE_FRAMES - 5 {
+            intent.interact = true;
+        }
         if leg.climb {
             intent.jump = *frames == SETTLE_FRAMES - 5;
             if *frames == 5 {
@@ -676,6 +689,7 @@ fn drive(
         run.start = motion.pos;
         run.last = motion.pos;
         run.furthest = 0.0;
+        run.past = 0;
         run.aside = 0.0;
         run.rescued = false;
         run.thing_was = thing;
@@ -688,15 +702,20 @@ fn drive(
     run.rescued |= motion.pos.distance(run.last) > 1.5;
     run.last = motion.pos;
 
-    let goal = Vec3::new(leg.to[0], motion.pos.y, leg.to[1]);
-    let left = goal.distance(motion.pos);
+    if leg.through.get(run.past).is_some_and(|p| Vec2::from(*p).distance(motion.pos.xz()) < 0.3) {
+        run.past += 1;
+    }
+    let to = leg.through.get(run.past).unwrap_or(&leg.to);
+    let goal = Vec3::new(to[0], motion.pos.y, to[1]);
+    let left = Vec2::from(leg.to).distance(motion.pos.xz()) + (leg.through.len() - run.past) as f32;
+    let time_limit = TIME_LIMIT + leg.through.len() as f32;
     let arrived = left < ARRIVED;
     // A step down into something afloat is longer at low water: land first.
-    if arrived && leg.afloat && motion.ground.is_none() && *swim == Swim::No && run.elapsed < TIME_LIMIT {
+    if arrived && leg.afloat && motion.ground.is_none() && *swim == Swim::No && run.elapsed < time_limit {
         intent.travel = Vec3::ZERO;
         return;
     }
-    if !arrived && !run.rescued && run.elapsed < TIME_LIMIT {
+    if !arrived && !run.rescued && run.elapsed < time_limit {
         let from = motion.pos;
         let down = leg.dive.map_or(0.0, |d| (from.y - (tide.height - d)).clamp(-2.0, 2.0));
         intent.look_towards(from, goal - Vec3::Y * down);

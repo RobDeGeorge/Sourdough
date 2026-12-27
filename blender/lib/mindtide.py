@@ -35,6 +35,12 @@ def spawn(name, at, look_at, col, id="start"):
     return o
 
 
+def each(things):
+    """Every one once, in the order they came. A set of mesh parts has another order in every run,
+    and with it the build would come out a little different each time."""
+    return list(dict.fromkeys(things))
+
+
 def material(name, color, rough=0.8, metal=0.0, glow=None):
     m = bpy.data.materials.get(name)
     if m:

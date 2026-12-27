@@ -11,11 +11,13 @@ mod burning;
 mod collision;
 mod contact;
 pub mod day;
+mod doors;
 mod edges;
 mod fire;
 pub mod flight;
 mod footprints;
 mod geometry;
+mod glass;
 mod grass;
 mod grove;
 pub mod hand_lamp;
@@ -43,6 +45,7 @@ mod seats;
 pub mod ship;
 mod ship_lights;
 mod sky;
+mod slates;
 mod smoke;
 mod stones;
 mod surf;
@@ -55,7 +58,11 @@ pub mod tune;
 pub mod water;
 mod wind;
 
+pub use collision::physics;
+
 use bevy::prelude::*;
+
+pub use indoors::TOWER;
 
 pub struct WorldPlugin;
 
@@ -75,10 +82,12 @@ impl Plugin for WorldPlugin {
         app.add_plugins(burning::BurningPlugin);
         app.add_plugins(contact::ContactPlugin);
         app.add_plugins(day::DayPlugin);
+        app.add_plugins(doors::DoorsPlugin);
         app.add_plugins(edges::EdgesPlugin);
         app.add_plugins(fire::FirePlugin);
         app.add_plugins(footprints::FootprintsPlugin);
         app.add_plugins(geometry::GeometryPlugin);
+        app.add_plugins(glass::GlassPlugin);
         app.add_plugins(grass::GrassPlugin);
         app.add_plugins(grove::GrovePlugin);
         app.add_plugins(hand_lamp::HandLampPlugin);
@@ -99,6 +108,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(ship::ShipPlugin);
         app.add_plugins(ship_lights::ShipLightsPlugin);
         app.add_plugins(sky::SkyPlugin);
+        app.add_plugins(slates::SlatesPlugin);
         app.add_plugins(smoke::SmokePlugin);
         app.add_plugins(stones::StonesPlugin);
         app.add_plugins(survey::SurveyPlugin);

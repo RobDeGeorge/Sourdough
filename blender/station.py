@@ -21,7 +21,9 @@ import bpy
 from mathutils import Matrix, Vector, noise
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-from mindtide import material
+from mindtide import each, material
+import porch_steps
+import tower_inside
 
 # --- where things stand. furnish.py uses the same numbers for the house.
 CENTRE, TURN, FLOOR = (18.60, -33.60), math.radians(6), 6.80
@@ -87,7 +89,7 @@ def tint(code):
 
 PLAIN = {
     "Indoor_Limewash": ("E4DDCB", 0.9), "Indoor_SeaPaint": ("6F8A8C", 0.7), "Indoor_SeaPaintDark": ("40585C", 0.6),
-    "Indoor_BonePaint": ("D3CAB4", 0.6), "Indoor_Slate": ("4B5058", 0.75), "Indoor_Soot": ("1B1816", 0.98),
+    "Indoor_BonePaint": ("D3CAB4", 0.6), "Indoor_Slate": ("4B5058", 0.75), "Indoor_Soot": ("1B1816", 0.98), "Indoor_IronPaint": ("7F8583", 0.5),
     "Station_Lead": ("5D6166", 0.6), "Glass_House": ("2A343C", 0.06), "Glass_HouseLit": ("2A343C", 0.06),
     "Emissive_WindowFar": ("F9D49E", 0.45), "Rain_Water": ("0E1416", 0.05),
 }
@@ -163,7 +165,7 @@ class Shape:
                     continue
                 self.face([corner(a, c), corner(b, c), corner(b, d), corner(a, d)], mat, toward(u, v) if callable(toward) else toward)
 
-    def lathe(self, profile, sides, mat, middle=(0, 0), phase=0.0, closed=False):
+    def lathe(self, profile, sides, mat, middle=(0, 0), phase=0.0, closed=False, skip=()):
         """(radius, height) points, listed upwards along the outside."""
         rings = []
         for r, z in profile:
@@ -174,24 +176,25 @@ class Shape:
         pairs = list(zip(rings, rings[1:])) + ([(rings[-1], rings[0])] if closed else [])
         for a, b in pairs:
             for k in range(sides):
-                n = (k + 1) % sides
-                self.face([a[k], a[n], b[n], b[k]], mat)
+                if k not in skip:
+                    n = (k + 1) % sides
+                    self.face([a[k], a[n], b[n], b[k]], mat)
 
     def board(self, size, at, turn=None, bevel=0.004, mat="PBR_DarkTimber", rough=0.0018, shade=1.0):
         """One board or stone, its corners nudged so no two are alike."""
         made = bmesh.ops.create_cube(self.bm, size=1.0)["verts"]
         for v in made:
             v.co = Vector(v.co[i] * size[i] + dice.uniform(-1, 1) * rough for i in range(3))
-        verts = set(made)
+        verts = made
         if bevel:
-            out = bmesh.ops.bevel(self.bm, geom=list({e for v in made for e in v.link_edges}), offset=bevel, segments=1, affect="EDGES")
-            verts = {v for f in out["faces"] for v in f.verts} | {v for v in made if v.is_valid}
+            out = bmesh.ops.bevel(self.bm, geom=each(e for v in made for e in v.link_edges), offset=bevel, segments=1, affect="EDGES")
+            verts = each([v for f in out["faces"] for v in f.verts] + [v for v in made if v.is_valid])
         m = Matrix.Translation(at) @ (turn or Matrix())
         for v in verts:
             v.co = m @ v.co
             if self.tone:
                 v[self.tone] = (shade, shade, shade, 1)
-        for f in {f for v in verts for f in v.link_faces}:
+        for f in each(f for v in verts for f in v.link_faces):
             f.material_index = self.slot(mat)
 
     def prism(self, section, ways, mat, shade=1.0):
@@ -233,16 +236,16 @@ class Shape:
 
     def done(self, name, matrix, angle=35, **tags):
         """Closed pieces are turned the right way out; sheets already look where they should."""
-        bm, left = self.bm, set(self.bm.faces)
+        bm, left = self.bm, dict.fromkeys(self.bm.faces)
         while left:
-            piece = [left.pop()]
+            piece = [left.popitem()[0]]
             whole = True
             for f in piece:
                 for e in f.edges:
                     whole &= len(e.link_faces) == 2
                     for g in e.link_faces:
                         if g in left:
-                            left.remove(g)
+                            del left[g]
                             piece.append(g)
             if whole:
                 bmesh.ops.recalc_face_normals(bm, faces=piece)
@@ -310,14 +313,14 @@ def take_down():
     bm = bmesh.new()
     bm.from_mesh(o.data)
     names = [m.name for m in o.data.materials]
-    todo, cut, count = set(bm.verts), [], {}
+    todo, cut, count = dict.fromkeys(bm.verts), [], {}
     while todo:
-        piece = [todo.pop()]
+        piece = [todo.popitem()[0]]
         for v in piece:
             for e in v.link_edges:
                 w = e.other_vert(v)
                 if w in todo:
-                    todo.remove(w)
+                    del todo[w]
                     piece.append(w)
         low = min((o.matrix_world @ v.co).z for v in piece)
         mats = {names[f.material_index] for v in piece for f in v.link_faces}
@@ -369,7 +372,8 @@ def tower_wall(s):
     """64 sides. The columns of points part to make room for the windows, which stand over each other a quarter turn apart."""
     zs = [LOW - 0.12]
     zs += [LOW + 1.06 * i for i in range(1, 20)] + [HIGH, 28.45, 28.80]
-    zs = cuts(zs, [(z - HOLE[1], z + HOLE[1]) for _, z in TOWER_WINDOWS])
+    door = tower_inside.FLOOR + tower_inside.TALL
+    zs = cuts(zs, [(z - HOLE[1], z + HOLE[1]) for _, z in TOWER_WINDOWS] + [(LOW - 0.12, door)])
 
     def column(k, z):
         quarter, i = divmod(k, 16)
@@ -390,6 +394,8 @@ def tower_wall(s):
         for k in range(64):
             if k % 16 == 0 and any(abs(math.radians(w) - math.radians(58.5 + 90 * (k // 16))) < 0.01 and abs((a + b) / 2 - z) < HOLE[1] for w, z in TOWER_WINDOWS):
                 continue
+            if k == 16 and a < door - 0.01:
+                continue  # the way in from the oil room
             n = (k + 1) % 64
             s.face([rows[j][k], rows[j][n], rows[j + 1][n], rows[j + 1][k]], "PBR_LighthouseStucco")
 
@@ -453,56 +459,64 @@ def build_tower():
         out = Vector((math.cos(FACE + k * eight), math.sin(FACE + k * eight), 0))
         stone.sheet(steps(0, 1, 0.12), [4.3, 5.6, 6.2, 6.45, 6.72, 6.98],
                     lambda u, z: edge(k, u, 0.05 * (6.98 - min(z, 6.98)) / 0.5 if z > 6.4 else 0.055, z)
-                    + out * (0.012 * rough(u * 9 + k * 7, z * 4) if 0.01 < u < 0.99 else 0), "PBR_StoneSlates", out)
+                    + out * (0.012 * rough(u * 9 + k * 7, z * 4) if 0.01 < u < 0.99 else 0), "PBR_StoneSlates", out,
+                    [(0.375, 0.625, tower_inside.FLOOR - 0.02, 6.98)] if k == 0 else ())
+        if k == 0:
+            dice.random()  # for the third stone that was here, so all that is made later stays as it was
         # Coping stones, three to a side, with a fall to shed the rain.
-        for i in range(3):
-            t0, t1 = i / 3 + (0.004 if i else 0), (i + 1) / 3 - (0.004 if i < 2 else 0)
+        # On the side of the porch, two, with the way in between them.
+        for t0, t1 in ((0, 0.375), (0.625, 1)) if k == 0 else [(i / 3 + (0.004 if i else 0), (i + 1) / 3 - (0.004 if i < 2 else 0)) for i in range(3)]:
             lift = dice.uniform(-0.006, 0.006)
-            pts = [edge(k, t, off, z) for z, off in ((6.97, 0.05), (7.09 + lift, 0.045)) for t in (t0, t1)]
-            inner = [edge(k, t, -0.62, z) for z in (6.97, 7.155) for t in (t0, t1)]
+            # Beside the way in they are cut square to it, not to the middle of the tower.
+            square = lambda t, off: t if t in (0, 1) or k else 0.5 + math.copysign(0.418 / (2 * (corner + off) * math.sin(eight / 2)), t - 0.5)
+            pts = [edge(k, square(t, off), off, z) for z, off in ((6.97, 0.05), (7.09 + lift, 0.045)) for t in (t0, t1)]
+            inner = [edge(k, square(t, -0.62), -0.62, z) for z in (6.97, 7.155) for t in (t0, t1)]
             ring = [stone.vert(p) for p in (pts[0], pts[1], inner[1], inner[0], pts[2], pts[3], inner[3], inner[2])]
             first = len(stone.bm.faces)
             fs = [stone.face([ring[j] for j in q], "PBR_StoneSlates") for q in ((0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7))]
-            bmesh.ops.bevel(stone.bm, geom=list({e for f in fs for e in f.edges}), offset=0.014, segments=1, affect="EDGES")
+            bmesh.ops.bevel(stone.bm, geom=each(e for f in fs for e in f.edges), offset=0.014, segments=1, affect="EDGES")
     # A band under the brackets, the brackets, and the deck they carry.
     stone.lathe([(2.30, 27.80), (2.42, 27.82), (2.47, 27.88), (2.47, 27.97), (2.40, 28.04), (2.30, 28.06)], 48, "PBR_StoneSlates", closed=True)
     curl = [(2.28, 28.06), (2.44, 28.10), (2.56, 28.20), (2.66, 28.36), (2.84, 28.46), (3.02, 28.52), (3.12, 28.62), (3.14, 28.81), (2.28, 28.81)]
     for k in range(16):
         turn = spin(FACE + (k + 0.5) * math.tau / 16)
         stone.prism(curl, [lambda a, b, w=w: turn @ Vector((a, w, b)) for w in (-0.125, 0.125)], "PBR_StoneSlates")
-    stone.lathe([(2.30, 28.80), (3.16, 28.80), (3.19, 28.84), (3.27, 28.86), (3.35, 28.90), (3.35, 28.97), (3.32, 29.00), (1.80, 29.02), (1.80, 28.80)], 48, "PBR_StoneSlates", closed=True)
+    stone.lathe([(2.30, 28.80), (3.16, 28.80), (3.19, 28.84), (3.27, 28.86), (3.35, 28.90), (3.35, 28.97), (3.32, 29.00), (1.955, 29.02), (1.955, 28.80)], 48, "PBR_StoneSlates", closed=True)
     wall.done("Station_Tower", AT_TOWER, 30)
     stone.done("Station_Tower_Stone", AT_TOWER)
     wood.done("Station_Tower_Sashes", AT_TOWER, solid="none")
 
 
 def build_lantern():
-    iron, glass, lens, copper = Shape(), Shape(), Shape(), Shape()
+    iron, glass, lens, copper, fence = Shape(), Shape(), Shape(), Shape(), Shape()
+    door = (tower_inside.GALLERY,)
     ring = lambda r, z, n=48: [(r * math.cos(k * math.tau / n), r * math.sin(k * math.tau / n), z) for k in range(n)]
     # The gallery rail.
     for k in range(16):
         a = FACE + k * math.tau / 16
         p = Vector((3.22 * math.cos(a), 3.22 * math.sin(a), 0))
-        iron.tube([p + Vector((0, 0, z)) for z in (28.98, 30.07)], 0.021, "Iron_Forged", 6)
-        iron.lathe([(0, 30.05), (0.037, 30.09), (0, 30.14)], 6, "Iron_Forged", p[:2])
+        fence.tube([p + Vector((0, 0, z)) for z in (28.98, 30.07)], 0.021, "Iron_Forged", 6)
+        fence.lathe([(0, 30.05), (0.037, 30.09), (0, 30.14)], 6, "Iron_Forged", p[:2])
         for i in (1, 2, 3):
             b = a + i * math.tau / 64
-            iron.tube([(3.22 * math.cos(b), 3.22 * math.sin(b), z) for z in (29.10, 30.03)], 0.0085, "Iron_Forged", 4)
+            fence.tube([(3.22 * math.cos(b), 3.22 * math.sin(b), z) for z in (29.10, 30.03)], 0.0085, "Iron_Forged", 4)
     for z, r in ((29.10, 0.013), (30.04, 0.020)):
-        iron.tube(ring(3.22, z), r, "Iron_Forged", 4, closed=True)
+        fence.tube(ring(3.22, z), r, "Iron_Forged", 4, closed=True)
     # Iron wall of sixteen plates, with a door on the side away from the sea path.
     turn = FACE + math.tau / 32
-    iron.lathe([(1.97, 29.0), (1.97, 29.10), (1.93, 29.13), (1.93, 29.93), (1.99, 29.97), (2.03, 30.02), (2.03, 30.07), (1.84, 30.10)], 16, "Iron_Forged", phase=turn)
+    iron.lathe([(1.97, 29.0), (1.97, 29.10), (1.93, 29.13), (1.93, 29.93), (1.99, 29.97), (2.03, 30.02), (2.03, 30.07), (1.84, 30.10)], 16, "Iron_Forged", phase=turn, skip=door)
     corner = lambda k, r, z: Vector((r * math.cos(turn + k * math.tau / 16), r * math.sin(turn + k * math.tau / 16), z))
     for k in range(16):
         iron.tube([corner(k, 1.935, 29.1), corner(k, 1.935, 29.95)], 0.024, "Iron_Forged", 5)
         iron.tube([corner(k, 1.845, 30.08), corner(k, 1.845, 33.02)], 0.026, "Iron_Forged", 5)
-    away = FACE + math.pi
-    face = Matrix.Rotation(away, 4, "Z")
-    iron.board((0.05, 0.60, 0.80), face @ Vector((1.92, 0, 29.53)), face, 0.008, "Iron_Forged")
     for z in (30.10, 31.06, 32.03, 32.98):
-        iron.tube([corner(k, 1.845, z) for k in range(16)], 0.022, "Iron_Forged", 5, closed=True)
-    glass.lathe([(1.835, 30.09), (1.835, 33.0)], 16, "Glass_LanternRoom", phase=turn)
+        if z > 30.5:
+            iron.tube([corner(k, 1.845, z) for k in range(16)], 0.022, "Iron_Forged", 5, closed=True)
+        else:
+            iron.tube([corner(door[0] + 1 + k, 1.845, z) for k in range(16)], 0.022, "Iron_Forged", 5)
+    glass.lathe([(1.835, 30.09), (1.835, 31.06)], 16, "Glass_LanternRoom", phase=turn, skip=door)
+    glass.lathe([(1.835, 31.06), (1.835, 33.0)], 16, "Glass_LanternRoom", phase=turn)
+    tower_inside.lantern_inside(sys.modules[__name__], iron, glass, corner)
     # Under the roof, a plate; over the glass, the gutter.
     iron.lathe([(0, 33.0), (1.90, 32.99), (2.08, 33.0), (2.15, 33.05), (2.17, 33.14), (2.12, 33.17), (2.05, 33.15), (0, 33.20)], 16, "Iron_Forged", phase=turn)
     copper.lathe([(2.10, 33.15), (1.86, 33.30), (1.52, 33.55), (1.12, 33.88), (0.76, 34.20), (0.46, 34.44), (0.27, 34.56), (0.20, 34.62)], 16, "Copper_Patina", phase=turn)
@@ -512,22 +526,29 @@ def build_lantern():
                  + [(0.265 * math.sin(t), 35.195 - 0.265 * math.cos(t)) for t in (0.75, 1.1, 1.5, 1.9, 2.3, 2.7, 2.95)] + [(0, 35.46)], 14, "Copper_Patina")
     iron.tube([(0, 0, 35.44), (0, 0, 36.05), (0, 0, 36.66)], 0.016, "Iron_Forged", 5)
     # A first order lens, taller than a man: rings of glass stepped like a beehive.
-    out, z = [(0.70, 30.30)], 30.30
+    out, z, peaks = [(0.66, 30.30)], 30.30, [(0.79, 30.26)]
     for r, high, bulge in ((0.76, 0.17, 0.05), (0.81, 0.17, 0.05), (0.86, 0.17, 0.05), (0.90, 0.16, 0.045), (0.92, 0.16, 0.05), (0.93, 0.20, 0.06), (0.92, 0.16, 0.05),
                            (0.89, 0.15, 0.05), (0.84, 0.15, 0.055), (0.78, 0.15, 0.055), (0.71, 0.15, 0.055), (0.63, 0.15, 0.055), (0.54, 0.15, 0.055), (0.45, 0.14, 0.05)):
-        out += [(r, z + 0.015), (r + bulge, z + high * 0.45), (r + bulge * 0.2, z + high - 0.012)]
+        # A prism with one long face and one short, and a dark gap to the next.
+        out += [(r - 0.02, z + 0.006), (r + bulge, z + high * 0.36), (r + bulge * 0.35, z + high - 0.016), (r - 0.03, z + high - 0.006)]
+        peaks.append((r + bulge + 0.013, z + high * 0.36))
         z += high
     out.append((0.30, z))
-    lens.lathe(out, 16, "Emissive_Fresnel")
+    lens.lathe(out, 48, "Emissive_Fresnel")
+    lens.lathe([(0.37, z - 0.01), (0.36, z + 0.04), (0.14, z + 0.09), (0.05, z + 0.19), (0, z + 0.20)], 16, "Brass_Aged")
+    peaks.append((0.34, z + 0.03))
     for k in range(8):
         a = k * math.tau / 8
-        lens.tube([(math.cos(a) * (r + 0.02), math.sin(a) * (r + 0.02), h) for r, h in ((0.74, 30.28), (0.90, 30.78), (0.975, 31.15), (0.99, 31.42), (0.94, 31.75), (0.80, 32.10), (0.60, 32.42), (0.32, z))], 0.016, "Brass_Aged", 4)
-    for r, h in ((0.985, 31.12), (0.985, 31.56)):
-        lens.tube([(r * math.cos(k * math.tau / 16), r * math.sin(k * math.tau / 16), h) for k in range(16)], 0.022, "Brass_Aged", 4, closed=True)
-    lens.lathe([(0.55, 29.02), (0.55, 29.12), (0.30, 29.20), (0.26, 29.9), (0.34, 30.12), (0.74, 30.22), (0.74, 30.29), (0, 30.30)], 16, "Brass_Aged")
-    iron.done("Station_Lantern_Iron", AT_TOWER, solid="none")
-    glass.done("Station_Lantern_Glass", AT_TOWER, 10, solid="none")
-    lens.done("Station_Lens", AT_TOWER, 50, solid="none")
+        # The frame holds the glass from outside: reference/lighthouse-inside/10.jpg.
+        lens.tube([(math.cos(a) * r, math.sin(a) * r, h) for r, h in peaks], 0.015, "Indoor_SeaPaintDark", 6)
+    for n in (5, 7):
+        r, h = peaks[n][0] + 0.013, peaks[n][1]
+        lens.tube([(r * math.cos(k * math.tau / 48), r * math.sin(k * math.tau / 48), h) for k in range(48)], 0.017, "Indoor_SeaPaintDark", 5, closed=True)
+    lens.lathe([(0.55, 29.02), (0.55, 29.12), (0.30, 29.20), (0.26, 29.9), (0.34, 30.12), (0.80, 30.20), (0.82, 30.22), (0.82, 30.27), (0.80, 30.29), (0, 30.30)], 32, "Brass_Aged")
+    fence.done("Station_Gallery_Rail", AT_TOWER)
+    iron.done("Station_Lantern_Iron", AT_TOWER)
+    glass.done("Station_Lantern_Glass", AT_TOWER, 10)
+    lens.done("Station_Lens", AT_TOWER, 50)
     copper.done("Station_Lantern_Roof", AT_TOWER, 20, solid="none")
     for name, by in (("Light_BeaconCore", None), ("Light_BeaconSpot", None), ("Lighthouse_BeaconMist", None)):
         o = bpy.data.objects.get(name)
@@ -542,7 +563,77 @@ def build_lantern():
 
 # --- roofs, for the house and for the entry room
 
-def slate_roof(slates, wood, x0, x1, mid, half, plate, pitch, over, thick, sag, tails=None, gap=None, cols=12):
+def lay_slates(name, matrix, slopes, seed):
+    """Real slates over a roof, laid from the eaves up: broad and long below, small
+    by the ridge. Each has its own width, thickness, chips and lie, and a few have
+    slipped. A slope is (x0, x1, how far it runs down, at, bare): `at(x, d)` is the
+    place `d` metres down from the ridge, `bare(x, d)` where none lie.
+    u is 30 and the slate's own number; v is metres below the tail of the one above,
+    and 1 on the broken edges: kind 14 in painted.wesl."""
+    r = random.Random(seed)
+    P, F, U = [], [], []
+
+    def face(points, uvs):
+        F.append(tuple(range(len(P), len(P) + len(points))))
+        P.extend(points)
+        U.extend((u, 1.0 - v) for u, v in uvs)  # glTF counts from the other end
+
+    for x0, x1, run, at, bare in slopes:
+        tail, first = run + 0.025, True
+        while tail > 0.10:
+            show = (0.135 + 0.085 * tail / run) * r.uniform(0.95, 1.05)
+            x = x0 - r.uniform(0.0, 0.12)
+            while x < x1 - 0.03:
+                w = r.uniform(0.15, 0.33) * (0.75 + 0.35 * tail / run)
+                a, b = max(x, x0), min(x + w, x1)
+                x += w
+                if b - a < 0.05 or bare(a, b, tail):
+                    continue
+                middle = (a + b) / 2
+                down = (at(middle, tail) - at(middle, tail - 0.2)).normalized()
+                over = Vector((0, 1, 0)) if abs(down.x) > 0.5 else Vector((1, 0, 0))
+                up = over.cross(down).normalized()
+                # On one slope of two the corners run the other way round, and would look down.
+                turned = up.z < 0
+                up = -up if turned else up
+                slid = r.uniform(0.02, 0.07) if r.random() < 0.02 else r.uniform(-0.009, 0.009)
+                skew = r.gauss(0, 0.012) + (r.uniform(-0.10, 0.10) if slid > 0.02 else 0)
+                thick, lift = r.uniform(0.009, 0.019), r.uniform(0.003, 0.012) + (0.012 if first else 0) + (r.uniform(0.006, 0.020) if r.random() < 0.10 else 0)
+                roll = r.gauss(0, 0.012)
+                gap = r.uniform(0.001, 0.005)
+                long = min(show * 1.25, tail)
+                half = (b - a) / 2 - gap
+                own = 30.0 + r.random()
+
+                def spot(e, back, high):
+                    """`e` across it from -1 to 1, `back` metres up from its tail."""
+                    t = back / long
+                    q = at(middle, tail - back) + over * (e * half + skew * back) + down * (slid + skew * e * half)
+                    return q + up * (0.006 + high + (lift + thick * 0.8) * (1 - t) + roll * e * half * (1 - t))
+
+                nick = [r.uniform(0.012, 0.045) if r.random() < 0.22 else 0.002 for _ in range(2)]
+                edge = [(-1, nick[0]), (-1 + 2 * nick[0] / half * r.uniform(0.3, 0.6), r.uniform(0, 0.004)), (r.uniform(-0.3, 0.3), r.uniform(-0.004, 0.006)),
+                        (1 - 2 * nick[1] / half * r.uniform(0.3, 0.6), r.uniform(0, 0.004)), (1, nick[1])]
+                rim = [(-1, long)] + edge + [(1, long)]
+                top = [spot(e, k, 0.0) for e, k in rim]
+                low = [spot(e, k, -thick) for e, k in rim]
+                way = -1 if turned else 1
+                face(top[::way], [(own, show - k) for _, k in rim][::way])
+                for i in range(len(rim) - 1):
+                    face([top[i + 1], top[i], low[i], low[i + 1]][::way], [(own, 1.0)] * 4)
+            tail, first = tail - show, False
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(P, [], F)
+    me.uv_layers.new(name="UVMap").data.foreach_set("uv", [c for uv in U for c in uv])
+    # The outside of each: tops look up, and the rest follow from the winding.
+    if sum(p.normal.z for p in me.polygons if len(p.vertices) == 7) < 0:
+        me.flip_normals()
+    me.materials.append(paint("Roof_SlateShingle"))
+    print(f"{name}: {sum(len(f) == 7 for f in F)} slates")
+    return put(name, me, matrix, solid="none")
+
+
+def slate_roof(slates, wood, x0, x1, mid, half, plate, pitch, over, thick, sag, tails=None, gap=None, cols=12, lay=None):
     """Two slopes over walls `half` from the ridge, whose tops are at `plate`. It
     sags in the middle and waves a little, as old rafters let it. `gap` leaves
     the eaves off between two places on the far side, for a hood."""
@@ -586,6 +677,14 @@ def slate_roof(slates, wood, x0, x1, mid, half, plate, pitch, over, thick, sag, 
             a, b = half - 0.10, out - 0.03
             pts = [(s, under(x, s) + d) for s, d in ((a, 0.01), (b, 0.01), (b, -0.075), (b - 0.05, -0.10), (a, -0.10))]
             wood.prism([(way * s, z) for s, z in pts], [lambda p, q, e=e: Vector((x + e, mid + p, q)) for e in (-0.032, 0.032)], "PBR_DarkTimber")
+    if lay:
+        name, matrix, seed = lay
+
+        def slope_at(way):
+            return lambda x, d: Vector((x, mid + way * d / slope, under(x, d / slope) + thick * slope))
+
+        lay_slates(name, matrix, [(x0 + 0.004, x1 - 0.004, out * slope, slope_at(way),
+                                   lambda a, b, d, way=way: bool(gap) and way == 1 and d > (out - 0.12) * slope and a < gap[1] and b > gap[0]) for way in (-1, 1)], seed)
     # Ridge stones, bedded in lime, no two quite in line.
     n = max(2, round((x1 - x0) / 0.46))
     for i in range(n):
@@ -616,7 +715,9 @@ def build_entry():
     lime = "PBR_LighthouseStucco"
     rows = steps(foot, 6.5, 0.6) + steps(6.5, plate, 0.45)[1:]
     # The front stays dead flat: the old door and window frames stand in it.
-    wall.sheet(steps(-half + r, half - r, 0.4), rows, lambda y, z: (front, y, z), lime, (1, 0, 0))
+    # Behind the door and the window it is open, now that there is a room.
+    wall.sheet(steps(-half + r, half - r, 0.4), rows, lambda y, z: (front, y, z), lime, (1, 0, 0),
+               [(0.09, 1.07, tower_inside.FLOOR - 0.01, 8.74), (-1.56, -0.48, 7.50, 8.62)])
     for way in (-1, 1):
         wall.sheet(steps(back, front - r, 0.4), rows,
                    lambda x, z: (x, way * (half + 0.012 * rough(x, z, 5 + way) * min(1, 3 * (front - r - x))), z), lime, (0, way, 0))
@@ -624,7 +725,7 @@ def build_entry():
                    lambda a, z: (front - r + r * math.sin(a), way * (half - r + r * math.cos(a)), z), lime, lambda a, z: (math.sin(a), way * math.cos(a), 0))
     top = lambda y: plate + (half - abs(y)) * pitch
     wall.sheet(steps(-half, half, 0.35), [0, 0.35, 0.7, 1], lambda y, f: (front, y, plate + f * (top(y) - plate)), lime, (1, 0, 0))
-    under = slate_roof(slates, wood, -1.30, front + 0.17, 0, half, plate, pitch, 0.25, 0.10, 0.015, [0.1 + 0.55 * i for i in range(5)], cols=6)
+    under = slate_roof(slates, wood, -1.30, front + 0.17, 0, half, plate, pitch, 0.25, 0.10, 0.015, [0.1 + 0.55 * i for i in range(5)], cols=6, lay=("Slates_Entry", ENTRY, 41))
     bargeboards(wood, front + 0.17, 0, half, 0.25, plate, pitch, 0.16)
     # Lead, where the slates meet the round of the tower.
     away = math.hypot(TOWER[0] - PORCH[0], TOWER[1] - PORCH[1])
@@ -656,6 +757,8 @@ def build_entry():
         a = a1 - 0.09 + dice.uniform(0, 0.022)
         slates.board((0.25, w - 0.006, 0.014), (a, y + w / 2, mid(a) - droop(a, y) + 0.071), lie, 0, skin, 0.003)
         y += w
+    flat = math.sqrt(1 + tilt * tilt)
+    lay_slates("Slates_Porch", ENTRY, [(-2.485, 2.485, (a1 - a0) * flat, lambda y, d: Vector((a0 + d / flat, y, mid(a0 + d / flat) - droop(a0 + d / flat, y) + 0.06)), lambda a, b, d: False)], 43)
     slates.tube([(front + 0.02, y, mid(front) + 0.075) for y in steps(-2.45, 2.45, 0.6)], 0.032, "Station_Lead", 6)
     # Rafters on show below it, clear of the lantern's hook.
     for y in (-2.30, -1.62, -0.92, -0.25, 0.30, 1.0, 1.65, 2.30):
@@ -1041,7 +1144,7 @@ HOOD = (5.00, 7.00)
 def build_roof():
     slates, wood, iron = Shape(), Shape(), Shape()
     tails = [0.25 + 0.6145 * i for i in range(22)]
-    under = slate_roof(slates, wood, -0.20, LONG + 0.20, DEEP / 2, DEEP / 2, PLATE, PITCH, 0.30, 0.115, 0.045, tails, HOOD)
+    under = slate_roof(slates, wood, -0.20, LONG + 0.20, DEEP / 2, DEEP / 2, PLATE, PITCH, 0.30, 0.115, 0.045, tails, HOOD, lay=("Slates_House", HOUSE, 42))
     for x, face in ((-0.20, -1), (LONG + 0.20, 1)):
         bargeboards(wood, x, DEEP / 2, DEEP / 2, 0.30, PLATE, PITCH, 0.19, face)
     # Over the front door the slates run on at a flatter pitch, on two brackets.
@@ -1268,6 +1371,8 @@ def main():
     for build in (build_tower, build_lantern, build_entry, build_walls, build_windows, build_rooms, build_floors, build_doors,
                   build_roof, build_chimney, build_outside, build_lamps):
         build()
+    tower_inside.build(sys.modules[__name__])
+    porch_steps.build(sys.modules[__name__])
     look_up()
     bpy.context.view_layer.update()
     total = 0

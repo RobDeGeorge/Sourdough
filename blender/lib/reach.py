@@ -17,6 +17,11 @@ SIDE = 96
 FARTHEST = 40.0
 # Light goes through these, or they give it.
 CLEAR = ("Leaf", "Glass", "Emissive", "Grass", "Sea")
+# Hollow and round, so it never shades itself: light ends this far inside it, not on its
+# face. A lamp close to such a wall lights most of it at a flat slant, where one square
+# covers metres, and what was measured in its middle drew rings on the plaster.
+HOLLOW = ("Station_Well",)
+INSIDE = 0.25
 
 
 def directions():
@@ -34,7 +39,7 @@ def directions():
 
 def solid_shapes(meshes, lamps):
     graph = bpy.context.evaluated_depsgraph_get()
-    points, faces = [], []
+    points, faces, hollow = [], [], []
     for o in meshes:
         if o.get("solid") in ("loose", "boat") or "antern_" in o.name + "_" and max(o.dimensions) < 1.5 or o.name.startswith(("Sea", "Woods_Far", "Fire_Logs", "Fire_Coals")):
             continue
@@ -48,8 +53,9 @@ def solid_shapes(meshes, lamps):
         first = len(points)
         points.extend(o.matrix_world @ v.co for v in me.vertices)
         faces.extend([first + v for v in p.vertices] for p in me.polygons if p.material_index not in clear)
+        hollow.extend([o.name.split(".")[0] in HOLLOW] * (len(faces) - len(hollow)))
         e.to_mesh_clear()
-    return BVHTree.FromPolygons(points, faces)
+    return BVHTree.FromPolygons(points, faces), hollow
 
 
 def reach(meshes, lamps):
@@ -58,7 +64,7 @@ def reach(meshes, lamps):
     fixed = [(at, far) for at, far, _ in filter(None, lamps)]
     if not fixed:
         return ""
-    shapes = solid_shapes(meshes, fixed)
+    shapes, hollow = solid_shapes(meshes, fixed)
     ways = directions()
     out = np.full((len(lamps), SIDE * SIDE), 65535, ">u2")
     for i, lamp in enumerate(lamps):
@@ -66,7 +72,9 @@ def reach(meshes, lamps):
             continue
         at, far, skip = lamp
         for k, way in enumerate(ways):
-            _, _, _, gone = shapes.ray_cast(at + way * skip, way, far)
+            _, normal, face, gone = shapes.ray_cast(at + way * skip, way, far)
             if gone is not None:
+                if hollow[face]:
+                    gone += (INSIDE + (gone + skip) * 2.5 / SIDE) / max(abs(way.dot(normal)), 0.03)
                 out[i, k] = min(65535, round((gone + skip) / FARTHEST * 65535))
     return base64.b64encode(out.tobytes()).decode()
