@@ -20,6 +20,7 @@ struct Surface {
     path: vec4<f32>,
     prints: array<vec4<f32>, 24>, // footprints: x, z, and which way the foot pointed
     near: array<vec4<f32>, 12>, // loose things: middle and size; the nearest come first
+    roof: vec4<f32>, // an open shed, all of it below 9 m: its middle, and half its size along x and z; 0 is none
     wood: vec4<f32>, // where needles lie: x, z and how far it reaches; 0 is none
 }
 
@@ -1224,9 +1225,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 c = mix(c, c * vec3<f32>(0.42, 0.34, 0.30), smoothstep(0.35, 0.85, near_knot));
                 // Weather opens long cracks along the grain.
                 let line = noise2(vec2<f32>(u * 0.8 + 9.0, v * 34.0 + own * 3.0));
-                let crack = (1.0 - smoothstep(0.0, 0.055, abs(line - 0.05))) * smoothstep(0.05, 0.40, noise2(vec2<f32>(u * 1.1, v * 6.0 + own)));
+                // Thinner than a pixel it broke up into dashes, like stitching: there it is drawn wider, and fainter.
+                let wider = foot * 40.0;
+                let crack = (1.0 - smoothstep(0.0, 0.055 + wider, abs(line - 0.05))) * 0.055 / (0.055 + wider * 0.7) * smoothstep(0.05, 0.40, noise2(vec2<f32>(u * 1.1, v * 6.0 + own)));
                 c *= 1.0 - crack * 0.62 * mid;
-                h = rings * 0.0005 * mid + fibre * 0.0004 * fine - crack * 0.003 * (1.0 - smoothstep(0.0008, 0.0028, foot));
+                h = rings * 0.0005 * (1.0 - smoothstep(0.0010, 0.0032, foot)) + fibre * 0.0004 * (1.0 - smoothstep(0.0004, 0.0016, foot)) - crack * 0.003 * (1.0 - smoothstep(0.0005, 0.0018, foot));
             }
             // Sun and salt turn boards silver, most where they face the sky.
             let grey = dot(c, vec3<f32>(0.35, 0.45, 0.20));
@@ -1540,6 +1543,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             fill += air.ground.rgb * air.ground.w * 0.9 * (1.0 - pbr.N.y * pbr.N.y);
             // Slate in shade is grey: under the whole blue dome it came out like painted tin.
             if surface.kind.x == 14.0 { fill = mix(fill, vec3<f32>(dot(fill, vec3<f32>(0.2126, 0.7152, 0.0722))), 0.5); }
+            if surface.roof.z > 0.0 && surface.kind.x != 14.0 {
+                // Under a roof the blue overhead is shut out. What comes in at the open side has been on the ground before.
+                let within = surface.roof.zw - abs(place.xz - surface.roof.xy);
+                let under = smoothstep(-0.3, 1.0, min(within.x, within.y));
+                fill = mix(fill, dot(fill, vec3<f32>(0.2126, 0.7152, 0.0722)) * vec3<f32>(1.12, 1.0, 0.86), under * 0.85);
+            }
         }
         @if(!MULLEIN)
         if surface.kind.x == 2.0 || surface.kind.x == 3.0 {
