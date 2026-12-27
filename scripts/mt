@@ -2,6 +2,8 @@
 # Mindtide's one build tool. It works on the checkout you stand in, whichever checkout's copy of it you call;
 # standing in none, on the one it lies in. MT_HERE names another.
 set -euo pipefail
+# Only `quick --dist` may set this, further down, once it has looked at the program: never whoever calls.
+unset MT_PROGRAM
 TOOLS=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 if [ -z "${MT_HERE:-}" ]; then
   # Live's copy, called from another folder, once built in live's own folder without a word.
@@ -941,7 +943,7 @@ from_elsewhere() { # its folder
   tested=$(sed -n "s/^tests \([1-9][0-9]*\) passed, of $all\$/\1/p" "$mine/what.txt")
 }
 t_quick() {
-  local walks="" dist="" tested="" MT_PROGRAM=${MT_PROGRAM:-}
+  local walks="" dist="" tested=""
   while [ $# -gt 0 ]; do case "$1" in walks) walks=1 ;; --dist) dist=${2:?scripts/mt quick [walks] --dist <folder>}; shift ;; *) echo "scripts/mt quick [walks] [--dist <folder>]"; exit 1 ;; esac; shift; done
   [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "commit your work first"; exit 1; }
   local key f id all="" routes=()
