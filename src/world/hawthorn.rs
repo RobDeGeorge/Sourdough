@@ -99,16 +99,16 @@ impl Default for HawthornRecipe {
             sprays: [3300.0, 760.0, 190.0],
             spray: [0.072, 0.165, 0.330],
             under: [2600.0, 430.0, 130.0],
-            under_wide: [0.110, 0.32, 0.52],
+            under_wide: [0.090, 0.32, 0.52],
             finest: [0.0085, 0.028, 0.060],
             strips: [0.029, 0.044, 0.070],
             bark_dark: [0.026, 0.023, 0.018],
             bark_light: [0.105, 0.094, 0.074],
             moss: [0.052, 0.066, 0.018],
-            leaf_dark: [0.020, 0.027, 0.012],
-            leaf_mid: [0.080, 0.088, 0.032],
-            leaf_sunny: [0.205, 0.198, 0.088],
-            under_it: 6.0,
+            leaf_dark: [0.018, 0.031, 0.010],
+            leaf_mid: [0.067, 0.091, 0.027],
+            leaf_sunny: [0.168, 0.190, 0.068],
+            under_it: 8.0,
             leaf: 0.050,
             tuft: 3.6,
             seen: [16.0, 42.0, 160.0],
@@ -402,7 +402,7 @@ impl Tree {
             let y = out.cross(x);
             let root = at - out * (0.05 + 0.28 * wide) + (x * luck.stray() + y * luck.stray()) * 0.10;
             // Close by one looks in among them, and light does get there.
-            let lit = (self.light(root, out) * if simple == 0 { 0.75 } else { 0.42 } + luck.stray() * 0.06).clamp(0.0, 1.0);
+            let lit = (self.light(root, out) * if simple == 0 { 0.95 } else { 0.42 } + luck.stray() * 0.06).clamp(0.0, 1.0);
             let turn = luck.next() * TAU;
             let corners = [0.0, 2.1, 4.2].map(|a| root + (x * (a + turn).cos() + y * (a + turn).sin()) * wide * luck.from(0.35, 0.72));
             shape.leaf(corners, out, dark.lerp(mid, lit), self.sway(root));
@@ -437,18 +437,17 @@ impl Tree {
                 let root = at + luck.astray() * 0.09 - out * deep * luck.from(0.2, 1.3);
                 let lit = (self.light(root, out) + 0.10 - deep.max(0.0) + luck.stray() * 0.08).clamp(0.08, 1.0);
                 let tone = dark.lerp(mid, (lit * 2.0).min(1.0)) + (sunny - mid) * (lit * 2.0 - 1.0).max(0.0);
-                // The shoot they sit on, and round it, one after another, the leaves.
+                // The twig they sit on. It begins at the wood, or it would hang in the air, and has a bend, for none is straight.
                 let shoot = (out.cross(luck.astray()) + Vec3::new(0.5, 0.05, 0.0) + out * 0.45).normalize_or(Vec3::X);
                 let start = luck.next() * TAU;
-                // Its stalk comes from within, where the wood is.
-                let (stalk, tip) = (root - (out + luck.astray() * 0.3) * 0.13, root + shoot * recipe.leaf * 2.4);
-                let thin = shoot.any_orthonormal_vector() * 0.0022;
+                let (bend, tip) = (root + luck.astray() * 0.012, root + (shoot + luck.astray() * 0.2) * recipe.leaf * 2.4);
+                let thin = shoot.any_orthonormal_vector() * 0.0016;
                 // It draws in with the leaves, or it would be a black bar right before the eye. Dark, or it would glow as they do.
-                let (first, uv) = (shape.positions.len() as u32, Shape::fixed_at(root));
-                for at in [stalk - thin, tip, stalk + thin] {
-                    shape.point(at, out, dark * 0.5, self.sway(root) + 0.03, uv);
+                let (first, uv) = (shape.positions.len() as u32, Shape::fixed_at(bend));
+                for p in [at - thin, at + thin, bend - thin * 0.8, bend + thin * 0.8, tip] {
+                    shape.point(p, out, dark * 0.5, self.sway(root) + 0.03, uv);
                 }
-                shape.indices.extend([first, first + 1, first + 2]);
+                shape.indices.extend([0, 2, 1, 1, 2, 3, 2, 4, 3].map(|i| first + i));
                 let leaves = (recipe.tuft * luck.from(0.7, 1.3)).round() as usize;
                 for k in 0..leaves {
                     let share = (k as f32 + 0.5) / leaves as f32;
@@ -456,8 +455,9 @@ impl Tree {
                     let go = (shoot * (0.35 + 0.8 * share) + beside + luck.astray() * 0.15).normalize_or(shoot);
                     // Leaves turn their faces to the light.
                     let face = (out * 0.7 + Vec3::Y * 0.7 + luck.astray() * 0.45).reject_from_normalized(go).normalize_or(go.any_orthonormal_vector());
-                    let foot = root + shoot * share * recipe.leaf * 2.4 + go * recipe.leaf * 0.35;
-                    shape.lobed(foot, go, face, recipe.leaf * luck.from(0.65, 1.2), tone * luck.from(0.78, 1.22), self.sway(root) + 0.03);
+                    // On the twig itself, the last at its tip.
+                    let foot = bend.lerp(tip, (k as f32 + 0.3) / (leaves as f32 - 0.7).max(0.3));
+                    shape.lobed(foot, go, face, recipe.leaf * luck.from(0.75, 1.4), tone * luck.from(0.78, 1.22), self.sway(root) + 0.03);
                 }
             }
         }
@@ -555,17 +555,17 @@ impl Shape {
         self.indices.extend([first, first + 1, first + 2]);
     }
 
-    /// A thorn's leaf: three deep lobes, the outer two folded up a little. Six corners, four triangles.
-    /// Uv says where its foot is, for it draws in there when the eye comes too near: `leaf_foot` in painted.wesl.
     /// Where a leaf is fixed, for `leaf_foot` in painted.wesl.
     fn fixed_at(foot: Vec3) -> [f32; 2] {
         let whole = |v: f32| ((v + 8.0) * 256.0).round().clamp(0.0, 4095.0);
         [whole(foot.x) * 4096.0 + whole(foot.z), foot.y / 8.0]
     }
 
+    /// A thorn's leaf: a wedge that runs out into its stalk, and three deep lobes, the outer two folded up.
+    /// Six corners, four triangles. It draws in to its foot when the eye comes too near.
     fn lobed(&mut self, foot: Vec3, go: Vec3, face: Vec3, long: f32, color: Vec3, sway: f32) {
         let (side, first, uv) = (go.cross(face), self.positions.len() as u32, Self::fixed_at(foot));
-        for (x, y, up) in [(0.0f32, 0.0, 0.0), (-0.46, 0.66, 0.15), (-0.21, 0.70, 0.03), (0.0, 1.0, -0.06), (0.21, 0.70, 0.03), (0.46, 0.66, 0.15)] {
+        for (x, y, up) in [(0.0f32, 0.0, 0.0), (-0.40, 0.76, 0.17), (-0.14, 0.60, 0.02), (0.0, 1.0, -0.08), (0.14, 0.60, 0.02), (0.40, 0.76, 0.17)] {
             let normal = (face - side * x * 0.55).normalize_or(face);
             // Paler towards the stalk, along the veins.
             self.point(foot + (side * x + go * y + face * up) * long, normal, color * (1.12 - 0.22 * y), sway, uv);
