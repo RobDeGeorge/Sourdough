@@ -21,6 +21,14 @@ Worst first. Take one off the list when a picture shows it is gone.
    about 20 times. On the board under Next, with a way to see it.
 6. A bluish fringe where the trunks of the near pines meet the ground: `pines-3-note9-day`
    and `pines-4-note10-day` in `twinmoon_cove_wood.json`. (Seen by Jr.)
+7. A greenish stone in the middle of the cove's beach looks like draped cloth: the view
+   `models-01-boulder` in `tests/views/twinmoon_cove_models.json`. (Seen by Jr; claude-6
+   looks at it with the new boulder.)
+8. Once, and never again, the game's memory grew by 59 MB between minute 9 and 15 of a walk
+   on zion (e6a6445, its very first start, 27 December: 3180 to 3239 MB). Not explained. A
+   walk of 20 minutes in the same way was level (3234 to 3237 MB), so was live. A recorder
+   that starts in minute 10 adds 38 MB by itself. If the game grows like that again: the
+   tables are in `_MindtideJobs/results/sound-15min/`, `e6a6445` and `e6a6445-20min`.
 
 **The ship's lamp shines through things.** It casts no shadow, so its light also falls on
 what stands behind the lighthouse or a hill. And whoever looks straight into it is not dazzled.
