@@ -268,7 +268,13 @@ fn move_along(pool: Option<ResMut<Pool>>, mut shifts: MessageReader<Shifted>) {
 
 /// Keep the square around the player, moving it by whole cells so waves stay
 /// put. Newly covered water is still, and is checked for things standing in it.
-fn follow(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, space: SpatialQuery, grounds: Query<Entity, With<Heights>>, mut nearest: Local<Vec<u32>>) {
+fn follow(
+    pool: Option<ResMut<Pool>>,
+    player: Query<&Transform, With<Player>>,
+    space: SpatialQuery,
+    grounds: Query<Entity, With<Heights>>,
+    mut nearest: Local<Vec<u32>>,
+) {
     let (Some(mut pool), Ok(player)) = (pool, player.single()) else { return };
     if (player.translation.y - pool.level).abs() > TOO_HIGH {
         // Begin anew on coming down.
@@ -626,6 +632,20 @@ mod tests {
         assert_eq!(pool.unseen, 0);
         assert!(pool.solid[91 * N + 78]);
         assert_eq!(pool.solid.iter().filter(|s| **s).count(), 1);
+    }
+
+    #[test]
+    fn coming_down_from_above_begins_anew_even_at_the_same_place() {
+        let (mut pool, nearest) = (still(), from_the_middle());
+        (pool.solid[5], pool.height[7]) = (true, 0.3);
+        // What `follow` does while the player is high above the water.
+        pool.fresh = true;
+        pool.shift(IVec2::ZERO);
+        assert_eq!((pool.unseen, pool.fresh, pool.height[7]), (N * N, false, 0.0));
+        while pool.unseen > 0 {
+            pool.look(&nearest, post);
+        }
+        assert!(pool.solid.iter().all(|s| !s));
     }
 
     fn after(pool: &mut Pool, steps: usize) -> f32 {
