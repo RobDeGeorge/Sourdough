@@ -36,6 +36,7 @@ mod merge;
 pub mod moons;
 pub mod hawthorn;
 pub mod heather;
+pub mod heath;
 pub mod mullein;
 mod order;
 mod orders;

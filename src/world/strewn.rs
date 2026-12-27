@@ -65,7 +65,7 @@ pub struct Stands {
 }
 
 /// Well mixed, from whole numbers of any size.
-fn number(x: i32, z: i32, salt: u32) -> u32 {
+pub(super) fn number(x: i32, z: i32, salt: u32) -> u32 {
     let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (z as u32).wrapping_mul(0x85EB_CA77).rotate_left(13) ^ salt.wrapping_mul(0xC2B2_AE3D);
     for _ in 0..2 {
         h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
@@ -74,7 +74,7 @@ fn number(x: i32, z: i32, salt: u32) -> u32 {
     h ^ (h >> 15)
 }
 
-fn share(n: u32) -> f32 {
+pub(super) fn share(n: u32) -> f32 {
     (n >> 8) as f32 / (1u32 << 24) as f32
 }
 
