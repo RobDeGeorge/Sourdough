@@ -223,7 +223,32 @@ def trunk(bark, top, brown, stout=1.0):
     return Shape(ring, np.tile(side, (4, 1)), np.tile(brown, (12, 1)), np.zeros((12, 2)), np.array(faces))
 
 
-def crown(leaves, bark, many):
+def limbs(stem, leaves, many):
+    """Of a pine from afar: a branch from the trunk to each of its shelves, three faces round.
+    Without them the shelves hang in the air."""
+    pads = clumps(leaves, many)
+    line = stem.at.reshape(-1, 3, 3).mean(1)
+    out = []
+    for k in range(many):
+        if not (pads == k).any():
+            continue
+        end = leaves[pads == k].mean(0)
+        # It leaves the trunk well below its shelf: the further out, the lower.
+        out_ = np.linalg.norm((end - line[-1])[[0, 2]])
+        high = np.clip(end[1] - 0.45 * out_ - 0.3, line[1][1], line[-1][1])
+        start = np.array([np.interp(high, line[:, 1], line[:, c]) for c in range(3)])
+        way = (end - start) / max(np.linalg.norm(end - start), 1e-3)
+        side = np.cross(way, (0.0, 1.0, 0.0) if abs(way[1]) < 0.9 else (1.0, 0.0, 0.0))
+        side /= np.linalg.norm(side)
+        turn = np.arange(3) * 2.0944
+        round_ = side * np.cos(turn)[:, None] + np.cross(way, side) * np.sin(turn)[:, None]
+        at = np.vstack([start + round_ * 0.075, end + round_ * 0.03])
+        faces = [f for a, b in ((0, 1), (1, 2), (2, 0)) for f in ([a, a + 3, b], [b, a + 3, b + 3])]
+        out.append(Shape(at, np.vstack([round_, round_]), np.tile(BROWN, (6, 1)), np.zeros((6, 2)), np.array(faces)))
+    return out
+
+
+def crown(leaves, bark, many, full=1.0, arms=0):
     """A crown from afar: ragged tufts turned every way, each a low tent of five
     faces. Balls were cheaper and looked it: a wood of balloons."""
     rng = np.random.default_rng(3)
@@ -239,7 +264,7 @@ def crown(leaves, bark, many):
         if mine.sum() < 6:
             continue
         heart = at[mine].mean(0)
-        wide = np.sqrt(((at[mine] - heart) ** 2).sum(1).mean()) * 1.2
+        wide = np.sqrt(((at[mine] - heart) ** 2).sum(1).mean()) * 1.2 * full
         away = (heart - middle) / max(np.linalg.norm(heart - middle), 1e-3)
         face = away + rng.normal(0, 0.55, 3) + (0, 0.25, 0)
         face /= np.linalg.norm(face)
@@ -259,6 +284,8 @@ def crown(leaves, bark, many):
         out.append(Shape(points, up, paint, np.zeros((6, 2)), np.array([[0, a + 1, (a + 1) % 5 + 1] for a in range(5)])))
     if bark is not None:
         out.append(trunk(bark, middle, BROWN))
+        if arms:
+            out += limbs(out[-1], at, arms)
     return Shape.join(out)
 
 
@@ -322,7 +349,7 @@ def levels(parts):
         # Of another material, for only the cards have holes, and holes are dear.
         far = strokes(s)
         bare = lambda c: Shape(c.at, c.up, c.color, None, c.faces)
-        out = {leaf: {0: s}, "Leaf_Needles": {1: far, 2: bare(crown(far, bark, 84)), 3: bare(crown(far, bark, 12))}}
+        out = {leaf: {0: s}, "Leaf_Needles": {1: far, 2: bare(crown(far, bark, 104, 1.3, 7)), 3: bare(crown(far, bark, 14, 1.15))}}
     elif leaf == "Leaf_Birch":
         out = {leaf: [s, slivers(s), sprays(s, bark, 380, 0.66, 0.43, 0.95), sprays(s, bark, 84, 1.35, 0.95, 1.4)]}
     else:
