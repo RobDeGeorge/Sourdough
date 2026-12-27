@@ -155,18 +155,21 @@ impl Solids<'_, '_, '_> {
             .is_some()
     }
 
-    /// Things near by that give when pushed, and are both thicker and higher above the soles than
-    /// one walks over: a barrel or a crate, not driftwood, nor what one has jumped on.
+    /// Things near by that give when pushed and are higher above the soles than one walks over: a
+    /// barrel or a crate, not driftwood, nor what one has jumped on. A thin one is a way up if one
+    /// end of it is down here, like a plank against a rock; a tray that lies on a crate is not.
     fn to_push(&self, from: Vec3) -> Vec<Entity> {
         let me = self.shape.aabb(from.real(), Quat::IDENTITY, 0.5);
         let soles = me.min.y as f32 + 0.5;
         let mut near = self.query.spatial_query.aabb_intersections_with_aabb(me);
         near.retain(|thing| {
             self.query.colliders.get(*thing).is_ok_and(|(shape, at, turn, layers)| {
+                let now = shape.aabb(at.0, *turn, 0.0);
+                let thick = shape.aabb(RVector::ZERO, Quat::IDENTITY, 0.0).size().min_element() as f32 > WALKED_OVER;
                 layers.is_some_and(|l| l.memberships.has_all(MOVABLE))
                     && !self.filter.excluded_entities.contains(thing)
-                    && shape.aabb(at.0, *turn, 0.0).max.y as f32 > soles + WALKED_OVER
-                    && shape.aabb(RVector::ZERO, Quat::IDENTITY, 0.0).size().min_element() as f32 > WALKED_OVER
+                    && now.max.y as f32 > soles + WALKED_OVER
+                    && (thick || now.min.y as f32 > soles + 0.1)
             })
         });
         near
@@ -596,6 +599,14 @@ pub(super) mod tests {
         }
         let end = *walk_for(&mut app, Vec3::ZERO, Vec3::X * 3.0, 0.9, false).last().unwrap();
         assert!(end.feet().y > 0.4, "{end:?}");
+        // Up onto a crate, that itself is none.
+        let crate_ = (Collider::cuboid(0.8, 0.7, 1.2), Transform::from_xyz(2.75, 0.35, 0.0));
+        app.world_mut().spawn((RigidBody::Static, crate_, CollisionLayers::new(MOVABLE, LayerMask::ALL)));
+        for _ in 0..5 {
+            app.update();
+        }
+        let end = *walk_for(&mut app, Vec3::ZERO, Vec3::X * 3.0, 0.9, false).last().unwrap();
+        assert!(end.feet().y > 0.4, "with a crate under it: {end:?}");
     }
 
     /// Lying about, solid but light: a branch, one 8 cm high and 20 wide.
