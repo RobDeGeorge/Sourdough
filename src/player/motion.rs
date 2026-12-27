@@ -155,27 +155,37 @@ impl Solids<'_, '_, '_> {
             .is_some()
     }
 
-    /// Something that gives when pushed, and stands higher above the soles than one walks over:
-    /// a barrel or a crate, not driftwood.
-    fn to_push(&self, thing: Entity, soles: f32) -> bool {
-        self.query.colliders.get(thing).is_ok_and(|(shape, at, turn, layers)| {
-            layers.is_some_and(|l| l.memberships.has_all(MOVABLE)) && shape.aabb(at.0, *turn, 0.0).max.y as f32 > soles + WALKED_OVER
-        })
+    /// Things near by that give when pushed, and are both thicker and higher above the soles than
+    /// one walks over: a barrel or a crate, not driftwood, nor what one has jumped on.
+    fn to_push(&self, from: Vec3) -> Vec<Entity> {
+        let me = self.shape.aabb(from.real(), Quat::IDENTITY, 0.5);
+        let soles = me.min.y as f32 + 0.5;
+        let mut near = self.query.spatial_query.aabb_intersections_with_aabb(me);
+        near.retain(|thing| {
+            self.query.colliders.get(*thing).is_ok_and(|(shape, at, turn, layers)| {
+                layers.is_some_and(|l| l.memberships.has_all(MOVABLE))
+                    && !self.filter.excluded_entities.contains(thing)
+                    && shape.aabb(at.0, *turn, 0.0).max.y as f32 > soles + WALKED_OVER
+                    && shape.aabb(RVector::ZERO, Quat::IDENTITY, 0.0).size().min_element() as f32 > WALKED_OVER
+            })
+        });
+        near
     }
 
-    /// The same, if it is underfoot.
-    fn stands_on_one(&self, from: Vec3, soles: f32) -> bool {
-        let filter = self.filter.clone().with_mask(MOVABLE);
-        self.query
-            .cast_move(self.shape, from.real(), Quat::IDENTITY, Vec3::NEG_Y * GROUND_REACH, SKIN, &filter)
-            .is_some_and(|hit| self.to_push(hit.entity, soles))
+    /// Is one of these things here? Avian says only which one it met first, not whose the
+    /// other faces are that it slides along.
+    fn belongs_to(&self, things: &[Entity], point: RVector) -> bool {
+        things.iter().any(|t| self.query.colliders.get(*t).is_ok_and(|(shape, at, turn, _)| shape.distance_to_point(at.0, *turn, point, true) < 0.04))
     }
 
     /// Slide along whatever is in the way. With `wall_steep`, slopes too steep
-    /// to walk act as upright walls, so pushing at one does not climb it. So does
-    /// any slope of a thing to push: a barrel that tips over is not a ramp.
+    /// to walk act as upright walls, so pushing at one does not climb it.
     pub(super) fn slide(&self, from: Vec3, vel: Vec3, dt: Duration, wall_steep: bool) -> (Vec3, Vec3) {
-        let soles = from.y + self.shape.aabb(Vec3::ZERO.real(), Quat::IDENTITY, 0.0).min.y as f32;
+        self.slide_past(&[], from, vel, dt, wall_steep)
+    }
+
+    /// The same, where any slope of these things is a wall too: a barrel that tips over is not a ramp.
+    fn slide_past(&self, things: &[Entity], from: Vec3, vel: Vec3, dt: Duration, wall_steep: bool) -> (Vec3, Vec3) {
         let out = self.query.move_and_slide(
             self.shape,
             from.real(),
@@ -188,7 +198,7 @@ impl Solids<'_, '_, '_> {
                 let normal = **hit.normal;
                 if wall_steep
                     && normal.y > 0.01
-                    && (!walkable(normal) || normal.y < 0.97 && self.to_push(hit.entity, soles))
+                    && (!walkable(normal) || normal.y < 0.97 && self.belongs_to(things, hit.point))
                     && let Ok(upright) = Dir3::new(normal.with_y(0.0))
                 {
                     *hit.normal = upright;
@@ -219,18 +229,22 @@ fn walk(m: &mut Motion, solids: &Solids, flat: Vec3, up: Vec3, dt: Duration) {
     let secs = dt.as_secs_f32();
     let start = m.pos;
 
-    // The side of a thing that tips over is no way up, though the soles touch it.
-    let up = if up.y < 0.97 && solids.stands_on_one(start, m.feet().y) { Vec3::Y } else { up };
+    // What gives when pushed is no ground to walk on, unless one is on top of it already. Where it
+    // comes up against the body it lifts it, a little each time: so ask for the ground without it.
+    let things = solids.to_push(start);
+    let mut firm = solids.filter.clone();
+    firm.excluded_entities.extend(things.iter().copied());
+    let firm = Solids { filter: &firm, ..*solids };
     // Follow the slope, so walking downhill does not become a series of hops.
     let along = flat.with_y(-(up.x * flat.x + up.z * flat.z) / up.y);
-    let (mut pos, mut vel) = solids.slide(start, along, dt, true);
+    let (mut pos, mut vel) = solids.slide_past(&things, start, along, dt, true);
 
     // Blocked? See whether stepping up gets further.
     let wanted = flat.length() * secs;
     let progress = |p: Vec3| (p - start).with_y(0.0).dot(flat.normalize_or_zero());
     if wanted > 1e-4 && progress(pos) < wanted * 0.9 {
         let lift = solids.clearance(start, Vec3::Y, STEP_HEIGHT);
-        let (over, over_vel) = solids.slide(start + Vec3::Y * lift, flat, dt, true);
+        let (over, over_vel) = solids.slide_past(&things, start + Vec3::Y * lift, flat, dt, true);
         if progress(over) > progress(pos) + wanted * 0.05
             && let Some((drop, _)) = solids.ground_below(over, lift + GROUND_REACH)
             && !solids.gives_way(over, drop + 0.02)
@@ -241,7 +255,7 @@ fn walk(m: &mut Motion, solids: &Solids, flat: Vec3, up: Vec3, dt: Duration) {
     }
 
     // Stay on the ground over crests and down steps; past that, fall.
-    match solids.ground_below(pos, STEP_HEIGHT) {
+    match firm.ground_below(pos, STEP_HEIGHT) {
         Some((drop, normal)) => {
             m.pos = pos - Vec3::Y * drop;
             m.vel = vel.with_y(0.0);
@@ -277,6 +291,8 @@ pub(super) mod tests {
     use bevy::ecs::system::RunSystemOnce;
     use bevy::mesh::MeshPlugin;
     use bevy::time::TimeUpdateStrategy;
+
+    use crate::world::loose::SHOVE;
 
     pub const TICK: Duration = Duration::from_micros(15_625);
 
@@ -355,6 +371,77 @@ pub(super) mod tests {
         let (fixed, movable) = (highest(LayerMask::DEFAULT), highest(MOVABLE));
         assert!(fixed > 0.5, "a slab that stays put can be walked up: {fixed}");
         assert!(movable < 0.05, "went up it: {movable}");
+    }
+
+    /// As `shove` in loose.rs does it: lean on the barrel, a little above its middle.
+    fn lean(way: Vec3) -> impl FnMut(Single<&Motion>, Query<(&Mass, Forces)>) {
+        move |player, mut things| {
+            for (mass, mut barrel) in &mut things {
+                let middle = barrel.position().f32();
+                let off = (middle - player.pos).with_y(0.0);
+                if off.length() < 0.75 && off.dot(way) > 0.0 && middle.y > player.feet().y - 0.3 {
+                    let short = (2.6 - barrel.linear_velocity().dot(way)).max(0.0);
+                    let hold = middle + Vec3::Y * 0.12_f32.min(player.pos.y - middle.y).max(0.0);
+                    barrel.apply_linear_impulse_at_point(way * (SHOVE * TICK.as_secs_f32()).min(short * mass.0 * 0.5), hold.real());
+                }
+            }
+        }
+    }
+
+    /// A real barrel that slides, tips and rolls, met a little off its middle each time.
+    #[test]
+    fn nobody_climbs_a_barrel_by_pushing_it() {
+        let mut highest = Vec::new();
+        for i in 0..15 {
+            let aside = (i as f32 - 7.0) * 0.045;
+            let mut app = world([]);
+            app.world_mut().spawn((
+                RigidBody::Dynamic,
+                (Collider::cylinder(0.28, 0.80), Transform::from_xyz(0.0, 0.40, 0.0)),
+                (Mass(38.0), AngularInertia::new(Vec3::new(3.2, 2.1, 3.2)), NoAutoMass, NoAutoAngularInertia),
+                (LinearDamping(0.25), AngularDamping(3.5), Friction::new(0.6), Restitution::new(0.12)),
+                CollisionLayers::new(MOVABLE, LayerMask::ALL),
+            ));
+            let motion = Motion::standing_at(Vec3::new(-1.2, 0.0, aside));
+            let me = app.world_mut().spawn((motion, Transform::from_translation(motion.pos), body_collider(), RigidBody::Kinematic, CustomPositionIntegration)).id();
+            for _ in 0..5 {
+                app.update();
+            }
+            let (mut most, mut walked) = (0.0f32, 0.0f32);
+            for _ in 0..(3.0 / TICK.as_secs_f32()) as usize {
+                app.world_mut()
+                    .run_system_once(move |query: MoveAndSlide, player: Single<&Motion>| {
+                        let (shape, filter) = (body_collider(), SpatialQueryFilter::from_excluded_entities([me]));
+                        let mut m = **player;
+                        advance(&mut m, &Solids { query: &query, shape: &shape, filter: &filter }, Vec3::X * 4.6, false, TICK);
+                        m
+                    })
+                    .map(|m| {
+                        app.world_mut().entity_mut(me).insert((m, Transform::from_translation(m.pos)));
+                        (most, walked) = (most.max(m.feet().y), m.pos.x);
+                    })
+                    .unwrap();
+                app.world_mut().run_system_once(lean(Vec3::X)).unwrap();
+                app.update();
+            }
+            highest.push((aside, most, walked));
+        }
+        assert!(highest.iter().all(|h| h.1 < 0.08), "aside, highest, walked to: {highest:.2?}");
+        assert!(highest.iter().all(|h| h.2 > 0.5), "the barrel stops them: {highest:.2?}");
+    }
+
+    /// A plank against a rock, one of the things that give: thin, so it is a way up.
+    #[test]
+    fn a_leaning_plank_is_still_a_ramp() {
+        let mut app = world([]);
+        let turn = Quat::from_rotation_z(20f32.to_radians());
+        let plank = (Collider::cuboid(4.0, 0.06, 1.2), Transform::from_translation(turn * Vec3::new(2.0, 0.0, 0.0) + Vec3::X * 0.5).with_rotation(turn));
+        app.world_mut().spawn((RigidBody::Static, plank, CollisionLayers::new(MOVABLE, LayerMask::ALL)));
+        for _ in 0..5 {
+            app.update();
+        }
+        let end = *walk_for(&mut app, Vec3::ZERO, Vec3::X * 3.0, 0.9, false).last().unwrap();
+        assert!(end.feet().y > 0.4, "{end:?}");
     }
 
     /// Lying about, solid but light: a branch, one 8 cm high and 20 wide.
