@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use super::air::unsteady;
 use super::collision;
 use super::day::Now;
+use super::lights::FIRELIT;
 use super::origin::Origin;
 use super::painted::{Painted, dressed};
 use super::slates;
@@ -154,6 +155,9 @@ fn set_up(
         ShedLamp,
         Name::new("Shed_Lamp"),
         PointLight { color: Color::linear_rgb(1.0, 0.56, 0.15), intensity: 0.0, range: 12.0, radius: 0.05, shadow_maps_enabled: false, shadow_depth_bias: 0.06, ..default() },
+        // Only what stands in the yard throws shadows from it: with all the grass and the trees round
+        // about it cost more than the rest of the yard. The fire has this layer too, out of reach.
+        FIRELIT,
         Transform::from_translation(LAMP),
         ChildOf(yard),
     ));
@@ -164,7 +168,7 @@ fn set_up(
         for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
             let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
             let shell = meshes.get(&part.mesh).and_then(|mesh| shell(name, mesh));
-            let piece = commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), Transform::default(), ChildOf(object))).id();
+            let piece = commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), Transform::default(), FIRELIT.with(0), ChildOf(object))).id();
             if let Some(shell) = shell {
                 commands.entity(piece).insert((RigidBody::Static, shell));
                 count += 1;

@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use avian3d::prelude::*;
 use bevy::asset::{AssetLoader, LoadContext, RenderAssetUsages, io::Reader};
+use bevy::ecs::system::SystemParam;
 use bevy::camera::{primitives::{Aabb, MeshAabb}, visibility::NoAutoAabb};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology};
@@ -301,7 +302,7 @@ fn trodden(cover: [f32; 4]) -> [f32; 4] {
 }
 
 #[derive(Resource)]
-pub(super) struct Land {
+pub struct Land {
     pub(super) plan: Handle<Plan>,
     far: Handle<Raw>,
     tiles: HashMap<IVec2, Handle<Raw>>,
@@ -405,6 +406,32 @@ impl Land {
         let c = s.corner();
         let half = plan.size / 2;
         c.min_element() >= -half && c.max_element() + s.wide <= half
+    }
+}
+
+/// Whether there is solid ground somewhere, for whoever is about to be put there. It is laid only
+/// round the player, a piece a frame: after a jump it comes a moment later.
+#[derive(SystemParam)]
+pub struct Firm<'w> {
+    land: Option<Res<'w, Land>>,
+    area: Option<Res<'w, CurrentArea>>,
+    origin: Res<'w, Origin>,
+    plans: Res<'w, Assets<Plan>>,
+    raws: Res<'w, Assets<Raw>>,
+}
+
+impl Firm<'_> {
+    /// Always, where land is not in tiles, and on ground that the place set into it brought along.
+    pub fn at(&self, at: Vec3) -> bool {
+        let (Some(land), Some(area)) = (&self.land, &self.area) else { return true };
+        !area.def.tiles || on_own_ground(at, area.def.own_ground) || land.solid.contains_key(&Square::holding(at, SMALLEST, *self.origin))
+    }
+
+    /// How high the land is about there, if that part of it is loaded.
+    pub fn height(&self, at: Vec3) -> Option<f32> {
+        let (land, plan) = (self.land.as_ref()?, self.plans.get(&self.land.as_ref()?.plan)?);
+        let half = plan.patch / 2;
+        land.points(plan, &self.raws, Square::holding(at, SMALLEST, *self.origin)).map(|p| p.height(half, half))
     }
 }
 
