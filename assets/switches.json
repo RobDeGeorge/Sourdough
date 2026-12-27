@@ -1,0 +1,4 @@
+{
+  "ship_jets": { "on": true, "what": "the blue jets behind the ship's engines" },
+  "ship_lamp": { "on": false, "what": "the lamp in the ship's nose at night: its beam, and its light on the ground" }
+}

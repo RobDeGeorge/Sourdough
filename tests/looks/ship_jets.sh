@@ -1,6 +1,7 @@
 #!/bin/bash
 # night pictures of the ship: the lamp from six places, then a flight with the jets
 cd "$(dirname "$(readlink -f "$0")")/../.."; mkdir -p target/night; [ -f ~/.cargo/env ] && source ~/.cargo/env
+export MINDTIDE_ON=ship_lamp
 scripts/mt photo twinmoon_cove shiplamp > target/night/photo.log 2>&1; echo "photos $?"
 for h in ${HOURS:-22 14}; do
   out=target/shots/jets-$h; rm -rf $out; mkdir -p $out

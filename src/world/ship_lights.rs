@@ -23,6 +23,7 @@ use super::ship::Ship;
 use super::water::Sea;
 use crate::player::Player;
 use crate::state::AppState;
+use crate::switches::{Switch, switched_on};
 
 /// The lip of the nozzle, in a pod, and how wide it is open.
 const LIP: Vec3 = Vec3::new(0.0, 0.0, 0.93);
@@ -160,9 +161,9 @@ pub struct ShipLightsPlugin;
 impl Plugin for ShipLightsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((MaterialPlugin::<JetMaterial>::default(), MaterialPlugin::<ShineMaterial>::default()))
-            .add_systems(Update, (fit, shine.run_if(resource_exists::<Now>)).run_if(in_state(AppState::Playing)))
+            .add_systems(Update, (fit, shine.run_if(resource_exists::<Now>).run_if(switched_on("ship_lamp"))).run_if(in_state(AppState::Playing)))
             // Where the pods have just been turned to, or the jets would trail behind.
-            .add_systems(PostUpdate, (blow, hang).after(TransformSystems::Propagate).run_if(in_state(AppState::Playing)));
+            .add_systems(PostUpdate, (blow.run_if(switched_on("ship_jets")), hang.run_if(switched_on("ship_lamp"))).after(TransformSystems::Propagate).run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -201,7 +202,7 @@ fn fit(
             // Its scale is a measure and must not shrink what hangs on it.
             let place = places.get(nozzle).copied().unwrap_or(aft);
             let wide = if place.scale.x < 0.9 { place.scale.x } else { WIDE };
-            commands.entity(nozzle).insert((Jet { paint, wide, room: space, light }, place.with_scale(Vec3::ONE)));
+            commands.entity(nozzle).insert((Switch::new("ship_jets"), Jet { paint, wide, room: space, light }, place.with_scale(Vec3::ONE)));
         }
 
         let mut lamps = called("Ship_Lamp_");
@@ -220,7 +221,7 @@ fn fit(
                 ))
                 .id();
             let beam = commands.spawn((NotShadowCaster, Mesh3d(cone.clone()), MeshMaterial3d(paint.clone()), Transform::default(), Visibility::Inherited, ChildOf(pivot))).id();
-            commands.entity(pivot).insert(NoseLamp { light, beam, paint, high: 0.0 });
+            commands.entity(pivot).insert((Switch::new("ship_lamp"), NoseLamp { light, beam, paint, high: 0.0 }));
         }
     }
 }
