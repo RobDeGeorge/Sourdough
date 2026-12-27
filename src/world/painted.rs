@@ -269,6 +269,7 @@ fn paint_scene(
     let mut done: HashMap<AssetId<StandardMaterial>, Handle<Painted>> = HashMap::default();
     let mut land = None;
     let mut whole = None;
+    let mut strokes: HashMap<AssetId<Mesh>, Handle<Mesh>> = HashMap::default();
     for part in children.iter_descendants(ready.entity) {
         let Ok((material, name, mesh)) = parts.get(part) else { continue };
         if name.is_some_and(|n| n.0 == "Sea") {
@@ -350,11 +351,19 @@ fn paint_scene(
         }
         if name.is_some_and(|n| n.0 == "Leaf_Pine") {
             let needles = &area.recipes.needles;
-            let Some(made) = meshes.get(&mesh.0).and_then(|m| solid(m, needles)) else {
-                warn!("needles without cards to make them from");
-                continue;
+            // The pines at the edge of the woods are the near ones over again: one mesh, many trees.
+            let solid = match strokes.get(&mesh.0.id()) {
+                Some(made) => Mesh3d(made.clone()),
+                None => {
+                    let Some(made) = meshes.get(&mesh.0).and_then(|m| solid(m, needles)) else {
+                        warn!("needles without cards to make them from");
+                        continue;
+                    };
+                    let made = meshes.add(made);
+                    strokes.insert(mesh.0.id(), made.clone());
+                    Mesh3d(made)
+                }
             };
-            let solid = Mesh3d(meshes.add(made));
             let paint = whole.get_or_insert_with(|| {
                 let mut paint = painted.get(&*handle).expect("just made").clone();
                 paint.base.alpha_mode = AlphaMode::Opaque;
