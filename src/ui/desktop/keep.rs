@@ -4,6 +4,7 @@
 use bevy::app::OnAppExitSystems;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -30,11 +31,13 @@ pub struct Kept {
     pub running: f32,
     /// The last thing Claude said that was heard.
     pub heard: u64,
+    /// Lamps that were put out (false) or lit by hand, by name.
+    pub lamps: BTreeMap<String, bool>,
 }
 
 impl Default for Kept {
     fn default() -> Self {
-        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, compass: true, full_screen: false, hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0 }
+        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, compass: true, full_screen: false, hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, lamps: BTreeMap::new() }
     }
 }
 
@@ -136,6 +139,7 @@ impl Plugin for KeepPlugin {
 
 fn tell(kept: Res<Kept>, mut game: MessageWriter<ToGame>) {
     game.write(kept.settings());
+    game.write(ToGame::Lamps { set: kept.lamps.clone() });
     game.write(ToGame::Clock { hour: Some(kept.hour), minutes: Some(kept.minutes), day: Some(kept.day) });
 }
 
@@ -145,6 +149,9 @@ fn hear_clock(mut events: MessageReader<ToUi>, mut kept: ResMut<Kept>, mut headi
             heading.there(*hour);
             kept.bypass_change_detection().hour = *hour;
             kept.bypass_change_detection().day = *day;
+        }
+        if let ToUi::Lamps { set } = event {
+            kept.lamps = set.clone();
         }
     }
 }
@@ -203,7 +210,7 @@ mod tests {
 
     #[test]
     fn what_was_kept_comes_back() {
-        let kept = Kept { fov: 72.0, compass: false, day: 5, ..default() };
+        let kept = Kept { fov: 72.0, compass: false, day: 5, lamps: [("house_table".to_string(), false)].into(), ..default() };
         assert_eq!(Kept::read(&serde_json::to_string(&kept).unwrap()), kept);
     }
 
