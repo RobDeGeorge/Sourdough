@@ -14,3 +14,8 @@ __pycache__/
 # made by scripts/mt for the web server
 *.gz
 *.gz.new
+assets/areas/*/tiles/
+/assets/areas/*/tiles
+# made by blender/set_in.py
+/assets/areas/cove_land/
+/assets/areas/island_cove/

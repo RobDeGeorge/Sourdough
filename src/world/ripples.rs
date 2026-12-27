@@ -8,7 +8,9 @@ use bevy::image::{ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
+use super::origin::Shifted;
 use super::tide::Tide;
+use super::tiles::Heights;
 use super::{Drips, Splash, Spray, Stir, pseudo_rand};
 use crate::area::CurrentArea;
 use crate::player::motion::Motion;
@@ -24,6 +26,31 @@ const STEP: f32 = 1.0 / 30.0;
 /// Cells looked at in one picture, for things standing in the water. All of them at once, after a
 /// jump to another place, held the world up for 35 to 65 ms. Walking asks for some 320 now and then.
 const LOOKS: usize = 700;
+
+/// Metres above the water from which no ripple can be made out.
+const TOO_HIGH: f32 = 20.0;
+
+/// Whether something stands in the water, or the ground comes up through it.
+struct Feeler {
+    probe: Collider,
+    things: SpatialQueryFilter,
+}
+
+impl Feeler {
+    fn new(grounds: &Query<Entity, With<Heights>>) -> Self {
+        let loose = crate::player::motion::LOOSE | crate::player::motion::MOVABLE | super::boat::BOAT;
+        Self { probe: Collider::sphere(CELL * 0.55), things: SpatialQueryFilter::from_mask(!loose).with_excluded_entities(grounds) }
+    }
+
+    fn solid(&self, at: Vec3, space: &SpatialQuery, grounds: &Query<Entity, With<Heights>>) -> bool {
+        const HIGH: f32 = 500.0;
+        let ground = || {
+            let reach = HIGH + CELL * 0.55;
+            space.cast_ray_predicate(at + Vec3::Y * HIGH, Dir3::NEG_Y, reach, true, &default(), &|e| grounds.contains(e)).is_some()
+        };
+        !grounds.is_empty() && ground() || !space.shape_intersections(&self.probe, at, Quat::IDENTITY, &self.things).is_empty()
+    }
+}
 
 /// The simulated square.
 #[derive(Resource)]
@@ -187,7 +214,7 @@ pub struct RipplesPlugin;
 impl Plugin for RipplesPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(AppState::Building), fill_pool)
-            .add_systems(Update, (follow, look_again, disturb, lap, run, publish).chain().run_if(in_state(AppState::Playing)));
+            .add_systems(Update, (move_along, follow, look_again, disturb, lap, run, publish).chain().run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -224,10 +251,38 @@ fn fill_pool(mut commands: Commands, area: Res<CurrentArea>, mut images: ResMut<
     });
 }
 
+/// The middle of the numbers moves by whole cells, so every wave stays where it is.
+fn cells(off: Vec3) -> IVec2 {
+    (off.xz() / CELL).round().as_ivec2()
+}
+
+fn move_along(pool: Option<ResMut<Pool>>, mut shifts: MessageReader<Shifted>) {
+    let off: Vec3 = shifts.read().map(|s| s.0).sum();
+    let Some(mut pool) = pool else { return };
+    if off != Vec3::ZERO && !pool.fresh {
+        pool.corner -= cells(off);
+        // Or the player would seem to have waded half a kilometre in one step.
+        pool.last_player -= off;
+    }
+}
+
 /// Keep the square around the player, moving it by whole cells so waves stay
 /// put. Newly covered water is still, and is checked for things standing in it.
-fn follow(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, space: SpatialQuery, mut nearest: Local<Vec<u32>>) {
+fn follow(
+    pool: Option<ResMut<Pool>>,
+    player: Query<&Transform, With<Player>>,
+    space: SpatialQuery,
+    grounds: Query<Entity, With<Heights>>,
+    mut nearest: Local<Vec<u32>>,
+) {
     let (Some(mut pool), Ok(player)) = (pool, player.single()) else { return };
+    if (player.translation.y - pool.level).abs() > TOO_HIGH {
+        // Begin anew on coming down.
+        if !pool.fresh {
+            (pool.fresh, pool.stirring, pool.changed) = (true, false, true);
+        }
+        return;
+    }
     let want = (player.translation.xz() / CELL).round().as_ivec2() - IVec2::splat(N as i32 / 2);
     // Often, so that the checks come in small batches: a big one is a hitch.
     if pool.fresh || (want - pool.corner).abs().max_element() >= 2 {
@@ -239,13 +294,12 @@ fn follow(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, s
     if nearest.is_empty() {
         *nearest = from_the_middle();
     }
-    let probe = Collider::sphere(CELL * 0.55);
-    let filter = SpatialQueryFilter::from_mask(!(crate::player::motion::LOOSE | crate::player::motion::MOVABLE | super::boat::BOAT));
+    let feeler = Feeler::new(&grounds);
     let level = pool.level;
     pool.look(&nearest, |cell| {
         let at = cell.as_vec2() * CELL;
         // The player is not something the water has to go round.
-        at.distance(player.translation.xz()) > 0.7 && !space.shape_intersections(&probe, Vec3::new(at.x, level, at.y), Quat::IDENTITY, &filter).is_empty()
+        at.distance(player.translation.xz()) > 0.7 && feeler.solid(Vec3::new(at.x, level, at.y), &space, &grounds)
     });
 }
 
@@ -259,10 +313,10 @@ fn from_the_middle() -> Vec<u32> {
 
 /// The tide covers some things and bares others: go over the square again, a
 /// row or two a frame, whenever it has moved a hand's breadth.
-fn look_again(pool: Option<ResMut<Pool>>, tide: Res<Tide>, area: Res<CurrentArea>, player: Query<&Transform, With<Player>>, space: SpatialQuery) {
+fn look_again(pool: Option<ResMut<Pool>>, tide: Res<Tide>, area: Res<CurrentArea>, player: Query<&Transform, With<Player>>, space: SpatialQuery, grounds: Query<Entity, With<Heights>>) {
     let (Some(mut pool), Ok(player), Some(level)) = (pool, player.single(), tide.level(&area)) else { return };
     pool.level = level;
-    if pool.unseen > 0 {
+    if pool.fresh || pool.unseen > 0 {
         return;
     }
     if pool.row == 0 {
@@ -271,14 +325,13 @@ fn look_again(pool: Option<ResMut<Pool>>, tide: Res<Tide>, area: Res<CurrentArea
         }
         pool.looked_at = level;
     }
-    let probe = Collider::sphere(CELL * 0.55);
-    let filter = SpatialQueryFilter::from_mask(!(crate::player::motion::LOOSE | crate::player::motion::MOVABLE | super::boat::BOAT));
+    let feeler = Feeler::new(&grounds);
     for _ in 0..2 {
         let y = pool.row;
         for x in 0..N {
             let at = (pool.corner + IVec2::new(x as i32, y as i32)).as_vec2() * CELL;
             let at = Vec3::new(at.x, level, at.y);
-            let solid = at.xz().distance(player.translation.xz()) > 0.7 && !space.shape_intersections(&probe, at, Quat::IDENTITY, &filter).is_empty();
+            let solid = at.xz().distance(player.translation.xz()) > 0.7 && feeler.solid(at, &space, &grounds);
             let i = y * N + x;
             if solid != pool.solid[i] {
                 (pool.solid[i], pool.height[i], pool.speed[i]) = (solid, 0.0, 0.0);
@@ -318,7 +371,13 @@ const ROWS: usize = 4;
 
 /// Waves come in and break on whatever stands in them. Big rocks throw them
 /// up in spray; round a post they only slap.
-fn lap(pool: Option<ResMut<Pool>>, time: Res<Time>, space: SpatialQuery, mut known: Local<Breakers>, mut sprays: MessageWriter<Spray>) {
+fn lap(pool: Option<ResMut<Pool>>, time: Res<Time>, space: SpatialQuery, mut known: Local<Breakers>, mut sprays: MessageWriter<Spray>, mut shifts: MessageReader<Shifted>) {
+    let off: Vec3 = shifts.read().map(|s| s.0).sum();
+    if off != Vec3::ZERO {
+        known.of.0 -= cells(off);
+        let known = &mut *known;
+        known.found.iter_mut().chain(&mut known.next).for_each(|b| b.at -= off.xz());
+    }
     let Some(mut pool) = pool else { return };
     let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
     if known.done && (known.of.0 != pool.corner || (known.of.1 - pool.level).abs() > 0.03) {
@@ -561,6 +620,20 @@ mod tests {
         assert_eq!(pool.solid.iter().filter(|s| **s).count(), 1);
     }
 
+    #[test]
+    fn coming_down_from_above_begins_anew_even_at_the_same_place() {
+        let (mut pool, nearest) = (still(), from_the_middle());
+        (pool.solid[5], pool.height[7]) = (true, 0.3);
+        // What `follow` does while the player is high above the water.
+        pool.fresh = true;
+        pool.shift(IVec2::ZERO);
+        assert_eq!((pool.unseen, pool.fresh, pool.height[7]), (N * N, false, 0.0));
+        while pool.unseen > 0 {
+            pool.look(&nearest, post);
+        }
+        assert!(pool.solid.iter().all(|s| !s));
+    }
+
     fn after(pool: &mut Pool, steps: usize) -> f32 {
         let mut most = 0.0f32;
         for _ in 0..steps {
@@ -580,6 +653,24 @@ mod tests {
         assert!(ring > 0.0001, "nothing reached 1.4 m out: {ring}");
         after(&mut pool, 1500);
         assert!(!pool.stirring);
+    }
+
+    #[test]
+    fn waves_stay_where_they_are_when_the_middle_moves() {
+        let off = Vec3::new(super::super::origin::STEP as f32, 0.0, -3.0 * super::super::origin::STEP as f32);
+        assert_eq!(cells(off).as_vec2() * CELL, off.xz());
+        let mut world = World::new();
+        world.init_resource::<Messages<Shifted>>();
+        let mut pool = still();
+        pool.corner = IVec2::new(2500, -300);
+        pool.last_player = Vec3::new(412.8, 0.0, -35.2);
+        let away = pool.place().xy() - pool.last_player.xz();
+        world.insert_resource(pool);
+        world.write_message(Shifted(off));
+        world.run_system_cached(move_along).unwrap();
+        let pool = world.resource::<Pool>();
+        assert_eq!(pool.last_player, Vec3::new(412.8, 0.0, -35.2) - off);
+        assert!((pool.place().xy() - pool.last_player.xz() - away).length() < 0.001);
     }
 
     #[test]

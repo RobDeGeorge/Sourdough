@@ -94,7 +94,7 @@ fn window() -> Window {
         resolution: WindowResolution::new(1280, 720),
         mode: if std::env::args().any(|a| a == "--full") { WindowMode::BorderlessFullscreen(MonitorSelection::Current) } else { WindowMode::Windowed },
         // Waits for the screen, so nothing tears. `AutoVsync` would tear when a frame is late.
-        present_mode: if world::rounds::asked() { PresentMode::AutoNoVsync } else { PresentMode::Fifo },
+        present_mode: if world::rounds::asked() || std::env::var("MINDTIDE_SURVEY").is_ok() { PresentMode::AutoNoVsync } else { PresentMode::Fifo },
         ..default()
     }
 }
