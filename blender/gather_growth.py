@@ -9,6 +9,7 @@ shapes change, run it again; where things stand is not decided here but in
 src/world/strewn.rs.
 
 Birches are not in any scene: `birch.py` grows them, if the area's `strewn` asks.
+So do redwoods and all else with a recipe in `tree_kinds/`: `trees.py`.
 
 Meshes are named kind_number.Material.level.
 """
@@ -18,6 +19,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import birch
+import trees
 from lib.slim import slim
 
 # Which shapes, and how many different ones of each: every one costs memory.
@@ -298,8 +300,14 @@ def main():
     asked = {r["kind"] for r in json.loads((here / sys.argv[2] / "area.json").read_text())["strewn"]}
     if "birch" in asked:
         shapes |= {f"birch_{k + 1}": {m: Shape(*p) for m, p in birch.birch(k).items()} for k in range(birch.MANY)}
-    for name, parts in shapes.items():
-        for material, all in levels(parts).items():
+    made = {name: levels(parts) for name, parts in shapes.items()}
+    # Whatever has a recipe in tree_kinds/ comes with all its levels.
+    for kind in sorted(asked):
+        if (trees.KINDS / f"{kind}.json").exists():
+            for k, r in enumerate(trees.recipes(kind)):
+                made[f"{kind}_{k + 1}"] = {m: [Shape(*s) for s in all] for m, all in trees.grow(r, r["seed"]).items()}
+    for name, parts in made.items():
+        for material, all in parts.items():
             print(f"{name:10} {material:11}", "  ".join(f"{len(s.faces):6}" for s in all))
             for k, s in enumerate(all):
                 assert np.isfinite(s.at).all() and np.isfinite(s.up).all(), (name, material, k)

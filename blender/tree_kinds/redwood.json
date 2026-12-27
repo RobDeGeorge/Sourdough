@@ -1,0 +1,15 @@
+{
+ "_about": "Coast redwoods for the headland (the owner's note 36). `all` counts for every one; each tree changes what makes it itself. Metres. foot: how far it spreads; flutes: how deep the folds; crown.from: where it begins, as a share of the height.",
+ "all": {
+  "tall": 42, "stout": 1.35, "taper": 0.85, "foot": 0.62, "flutes": 1.0, "twist": 0.004, "crooked": 0.35, "lean": 0.006, "burls": 2, "sway": 0.55, "sides": 84, "stubs": 9,
+  "crown": {"from": 0.42, "many": 120, "wide": 4.6, "gaps": 0.10, "droop": -0.09, "sprays": 13, "long": 1.05, "broad": 0.66, "far": 0.30, "far_size": 1.75, "last": 0.075, "last_size": 2.9},
+  "leaf": [[0.020, 0.036, 0.016], [0.060, 0.092, 0.032], [0.120, 0.150, 0.050]], "brown": 0.02, "far_bark": [0.120, 0.056, 0.036]
+ },
+ "trees": [
+  {"name": "the great one, burnt hollow", "seed": 3, "tall": 45, "stout": 1.95, "foot": 0.58, "burls": 4, "crooked": 0.5, "hollow": {"side": 0.6, "high": 3.6, "wide": 0.42, "wall": 0.42}, "crown": {"wide": 5.6, "many": 130, "gaps": 0.16, "sprays": 11, "long": 1.2}},
+  {"name": "tall and straight", "seed": 5, "tall": 43, "stout": 1.20, "crown": {"from": 0.50, "wide": 4.0}},
+  {"name": "two from one foot", "seed": 8, "tall": 39, "stout": 1.08, "stems": 2, "sides": 60, "crown": {"from": 0.44, "wide": 3.7, "many": 84}},
+  {"name": "old, its top broken off", "seed": 13, "tall": 33, "stout": 1.62, "taper": 0.62, "broken": true, "burls": 5, "stubs": 18, "crooked": 0.55, "crown": {"from": 0.34, "wide": 5.0, "many": 84, "gaps": 0.28}},
+  {"name": "young, green nearly to the ground", "seed": 21, "tall": 21, "stout": 0.42, "foot": 0.45, "flutes": 0.6, "burls": 0, "sides": 40, "stubs": 3, "crown": {"from": 0.12, "wide": 3.3, "many": 100, "sprays": 15, "long": 0.8}}
+ ]
+}

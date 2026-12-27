@@ -1498,6 +1498,25 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 c = mix(vec3<f32>(0.070, 0.040, 0.034), mix(white, rough, dark), smoothstep(0.08, 0.20, stout));
                 deep = -dash * 0.0012 - cracks * (0.002 + furrow * 0.010) - scar * 0.002;
             }
+            @if(VERTEX_COLORS && !SMALL)
+            if in.color.b > 0.2 && in.color.b < 0.4 && surface.kind.w != 5.0 {
+                // Redwood: soft red strands that run on for metres and part round long
+                // furrows, greyer where the weather gets at them; black where it burnt. blender/trees.py.
+                let along = in.uv.y + noise2(in.uv * vec2<f32>(1.1, 0.35)) * 0.6;
+                let part = in.uv.x + noise2(vec2<f32>(in.uv.x * 1.7, along * 0.42)) * 0.16;
+                let cord = noise2(vec2<f32>(part * 8.5, along * 0.50));
+                let strand = noise2(vec2<f32>(part * 27.0, along * 1.1 + 5.0));
+                let cleft = 1.0 - smoothstep(0.0, 0.17, abs(cord + 0.10));
+                var fibre = 0.0;
+                if seen > 0.0 { fibre = noise2(vec2<f32>(part * 95.0, along * 2.6)); }
+                let weather = smoothstep(-0.1, 0.55, noise2(in.uv * vec2<f32>(0.9, 0.21) + 13.0));
+                c = mix(vec3<f32>(0.172, 0.076, 0.045), vec3<f32>(0.150, 0.104, 0.080), weather * 0.75);
+                c *= 1.0 + cord * 0.45 + strand * 0.28 + fibre * 0.22 * seen;
+                c = mix(c, vec3<f32>(0.034, 0.016, 0.012), cleft * 0.78);
+                let soot = smoothstep(0.30, 0.75, in.color.g + strand * 0.18 + cord * 0.14);
+                c = mix(c, vec3<f32>(0.016, 0.014, 0.014) * (1.0 + strand * 0.5), soot);
+                deep = cord * 0.010 - cleft * 0.016 + strand * 0.004 + fibre * 0.0012;
+            }
             pbr.material.base_color = vec4<f32>(c, 1.0);
             pbr.material.perceptual_roughness = 0.95;
             pbr.material.reflectance = vec3<f32>(0.15);
