@@ -24,9 +24,12 @@ colours() { import -window root "$OUT/now.png"; magick "$OUT/now.png" -unique-co
 # Not until the game itself says so: the loader too can look like many colours for a moment.
 ups=0; world() { ups=$((ups + 1)); for _ in $(seq 900); do [ "$(grep -c 'start: all can be drawn' "$OUT/game.log")" -ge $ups ] && break; sleep 0.1; done
   [ "$(grep -c 'start: all can be drawn' "$OUT/game.log")" -ge $ups ] || echo "FAIL  the world never came"; sleep 0.3; }
+# FILM=1: the start as a film, ten pictures a second, to see whether something shows that should not.
+[ -z "${FILM:-}" ] || ffmpeg -loglevel error -f x11grab -framerate 10 -video_size "${SCREEN:-1280x720}" -i "$DISPLAY" -t 60 -vf scale=320:-1 "$OUT/film-%03d.png" >/dev/null 2>&1 & FILMING=$!
 play; window; since "a window"
 for _ in $(seq 100); do [ "$(colours)" -gt 3 ] && break; sleep 0.05; done; since "something in it"; shot 00-loading 0.1
 world; since "the world"
+[ -z "${FILM:-}" ] || { sleep 1; kill $FILMING; }
 shot 01-playing 3
 if [ "${1:-}" = starts ]; then
   for n in 2 3; do key F10; wait $GAME_IS; began=$(date +%s%N); play; window
