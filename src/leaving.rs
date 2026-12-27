@@ -44,6 +44,8 @@ pub fn wait_for_the_driver(exit: AppExit) -> AppExit {
 /// Whether every thread of the pool has laid down its work, waiting at most so long. Work still
 /// queued went with the world; what a thread is in the middle of cannot be called back. So each
 /// thread is given a meeting to come to, and when all are there, none is doing anything else.
+/// When the time is up the meeting is over: a thread that leaves it then finds the invitation of
+/// one that is still busy, and must not count for that one too.
 fn all_done(pool: &TaskPool, most: Duration) -> bool {
     let (all, until) = (pool.thread_num(), Instant::now() + most);
     let meeting = Arc::new((Mutex::new(0), Condvar::new()));
@@ -55,9 +57,11 @@ fn all_done(pool: &TaskPool, most: Duration) -> bool {
     for _ in 0..all {
         let meeting = meeting.clone();
         pool.spawn(async move {
-            *meeting.0.lock().unwrap() += 1;
-            meeting.1.notify_all();
-            wait(&meeting);
+            if Instant::now() < until {
+                *meeting.0.lock().unwrap() += 1;
+                meeting.1.notify_all();
+                wait(&meeting);
+            }
         })
         .detach();
     }
@@ -92,10 +96,25 @@ mod tests {
         assert!(again.elapsed().as_millis() < 100);
     }
 
+    /// Many times over: which thread wakes first when the time is up is a matter of luck.
     #[test]
     fn gives_up_in_the_end() {
-        let (pool, began) = (busy_for(1500), Instant::now());
-        assert!(!all_done(&pool, Duration::from_millis(100)));
-        assert!(began.elapsed().as_millis() < 1000);
+        for round in 0..200 {
+            let pool = TaskPoolBuilder::new().num_threads(3).build();
+            let (begun, has_begun) = std::sync::mpsc::channel();
+            let (stop, stopped) = std::sync::mpsc::channel::<()>();
+            pool.spawn(async move {
+                begun.send(()).unwrap();
+                _ = stopped.recv();
+            })
+            .detach();
+            has_begun.recv().unwrap();
+            let began = Instant::now();
+            let done = all_done(&pool, Duration::from_millis(5));
+            let took = began.elapsed();
+            drop(stop); // before anything can fail, or the pool would wait for its thread for ever
+            assert!(!done, "round {round}: one thread was busy all the time");
+            assert!(took < Duration::from_secs(1), "round {round}: {took:?}");
+        }
     }
 }
