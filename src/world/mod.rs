@@ -34,7 +34,7 @@ mod ripples;
 mod sea_life;
 mod seats;
 pub mod ship;
-mod ship_lights;
+pub mod ship_lights;
 mod sky;
 mod smoke;
 mod stones;

@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::world::bracken::BrackenRecipe;
+use crate::world::ship_lights::ShipLampRecipe;
 
 /// What a file held, before anybody has made sense of it.
 #[derive(Asset, TypePath, Deserialize)]
@@ -28,21 +29,23 @@ pub trait Recipe: Default + Serialize + DeserializeOwned {
 #[derive(Clone, Debug, Default)]
 pub struct Recipes {
     pub bracken: BrackenRecipe,
+    pub ship_lamp: ShipLampRecipe,
 }
 
 /// On their way. An area waits for them, but not for one that will not come.
 pub struct RecipeHandles {
     bracken: Handle<RecipeFile>,
+    ship_lamp: Handle<RecipeFile>,
 }
 
 impl RecipeHandles {
     pub fn ask(assets: &AssetServer) -> Self {
-        Self { bracken: ask::<BrackenRecipe>(assets) }
+        Self { bracken: ask::<BrackenRecipe>(assets), ship_lamp: ask::<ShipLampRecipe>(assets) }
     }
 
     /// `None` while one is still on its way.
     pub fn here(&self, assets: &AssetServer, files: &Assets<RecipeFile>) -> Option<Recipes> {
-        Some(Recipes { bracken: here(&self.bracken, assets, files)? })
+        Some(Recipes { bracken: here(&self.bracken, assets, files)?, ship_lamp: here(&self.ship_lamp, assets, files)? })
     }
 }
 
