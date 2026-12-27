@@ -92,6 +92,13 @@ impl Stream {
         self.line.iter().step_by(4).any(|l| l.xz().distance_squared(p) < (HALF + beside) * (HALF + beside))
     }
 
+    /// Where it runs and nothing can grow: places (x and z) with how far that goes round each. It spreads at its mouth.
+    pub(super) fn bare(&self) -> impl Iterator<Item = Vec3> + '_ {
+        let open = move |i: usize| self.mouth.map_or(0.0, |m| smooth((i as f32 + 12.0 - m as f32) / 24.0));
+        let ends = self.line.len().saturating_sub(SOAKS as usize / 2);
+        self.line.iter().enumerate().take(ends).step_by(3).map(move |(i, p)| p.xz().extend(1.15f32.lerp(1.75, open(i))))
+    }
+
     /// Where the water is and `beside` metres more: places (x and z) with how far that goes round each.
     pub(super) fn wet(&self, beside: f32) -> impl Iterator<Item = Vec3> + '_ {
         // Every fourth point is one metre on.
@@ -308,12 +315,19 @@ fn running(s: &Stream) -> Mesh {
     let mut flat = Vec3::X;
     let mut hidden = true;
     let mut fallen = 0.0f32;
+    // Metres since it left the pool.
+    let mut since = f32::MAX;
     for i in 0..line.len() {
         let (a, b) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
         let along = (b - a).normalize_or(Vec3::X);
         flat = Vec3::new(along.x, 0.0, along.z).normalize_or(flat);
         let steep = drop(a, b);
         let long = line[i].distance(a);
+        // In the pool there is the pool's own water; what falls goes down into it.
+        let under = s.pool.out(line[i]) < 0.88 && line[i].y < s.pool.middle.y + 0.04;
+        since = if under { 0.0 } else { since + long };
+        // It leaves as clear and pale as the pool is there, and not along a line. A fall is white to its foot.
+        let own_look = if steep.max(drop(a, line[i])) > 0.5 { 1.0 } else { smooth((since - long) / 2.4) };
         // It gathers speed as it falls, and loses it again on the flat.
         let want = 0.55 + 2.0 * steep.sqrt();
         pace = if steep > 0.6 { (pace * pace + 2.0 * 9.8 * (a.y - line[i].y).max(0.0)).sqrt() } else { pace + (want - pace) * (long * 1.5).min(1.0) };
@@ -331,18 +345,17 @@ fn running(s: &Stream) -> Mesh {
             let k = n as f32 / (MANY - 1) as f32 * 2.0 - 1.0;
             let own = 0.25 * (1.0 - k * k);
             let full = s.deep.get(i).map_or(own, |d| d[n].lerp(own, lip));
-            let deep = if full > 0.0 { full * s.left(i, k) } else { full };
+            let lies = if full > 0.0 { full * s.left(i, k) } else { full };
+            let deep = if full > 0.0 { lies * own_look } else { lies };
             let off = side * k * REACH.lerp(HALF * narrow, lip);
             // Thicker in the middle where it goes over.
-            let at = line[i] + off + up * 0.10 * smooth(steep) * (1.0 - k * k) - Vec3::Y * (full - deep);
+            let at = line[i] + off + up * 0.10 * smooth(steep) * (1.0 - k * k) - Vec3::Y * (full - lies);
             sheet.at.push(at.into());
             sheet.up.push((up + side * k * 0.5 * smooth(steep)).normalize().into());
-            sheet.known.push([deep * 0.5, torn, 0.0, if falls { (0.1 + fallen * 0.1).min(1.0) } else { 0.0 }]);
+            sheet.known.push([deep * 0.5, torn, 0.45 * (1.0 - own_look), if falls { (0.1 + fallen * 0.1).min(1.0) } else { 0.0 }]);
             sheet.uv.push([k * wide, late]);
             sheet.way.push([flat.x, flat.z]);
         }
-        // In the pool there is the pool's own water; what falls goes down into it.
-        let under = s.pool.out(line[i]) < 0.88 && line[i].y < s.pool.middle.y + 0.04;
         if !hidden && (!under || drop(a, line[i]) > 0.7) {
             let (w, n) = (MANY as u32, i as u32);
             for k in 0..w - 1 {
@@ -470,6 +483,21 @@ mod tests {
         let (beside, off) = (voice.from(Vec3::new(12.0, 2.5, 2.0)), voice.from(Vec3::new(12.0, 2.5, 25.0)));
         assert!(beside.brook > 0.1 && off.brook < 0.1 * beside.brook, "{beside:?} {off:?}");
         assert!(beside.brook_way.z < -0.4 && (0.0..1.0).contains(&beside.brook_wide), "{beside:?}");
+    }
+
+    #[test]
+    fn it_leaves_the_pool_without_a_line() {
+        let s = stream();
+        let mesh = running(&s);
+        let known = mesh.attribute(Mesh::ATTRIBUTE_COLOR).unwrap();
+        let bevy::mesh::VertexAttributeValues::Float32x4(known) = known else { panic!("no colours") };
+        let first = s.line.iter().rposition(|p| s.pool.out(*p) < 0.88).unwrap() + 1;
+        let deep = |i: usize| known[i * MANY + MANY / 2][0];
+        assert!(deep(first) < 0.01, "it begins {} deep", deep(first));
+        assert!((first..first + 6).all(|i| deep(i + 1) >= deep(i)) && deep(first + 7) > 0.1, "it does not grow into a stream");
+        // The fall keeps all of its water.
+        let foot = s.line.iter().position(|p| p.distance(foot(&s).unwrap()) < 0.01).unwrap();
+        assert!(deep(foot) > 0.1 && deep(foot - 3) > 0.1, "the fall fades at its foot");
     }
 
     /// Between banks first, then out over a shore that falls faster than the line does.
