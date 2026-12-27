@@ -6,6 +6,7 @@ use crate::area::{CurrentArea, InteractableDef};
 use crate::messages::{ToGame, ToUi};
 use crate::player::{PlayerCamera, PlayerIntent};
 use crate::state::AppState;
+use crate::world::TOWER;
 
 /// The interactable in reach, if any.
 #[derive(Resource, Default)]
@@ -51,6 +52,8 @@ fn find_nearby(
         .map(|i| (eye.distance(i.pos.into()), i))
         .filter(|(distance, i)| *distance <= i.radius)
         // Not through a wall. What hangs on one may count as inside it.
+        // The lighthouse has nothing on its walls, and Mara stands just outside.
+        .filter(|(_, i)| room != Some(TOWER) || area.room_at(i.pos.into()) == room)
         .filter(|(_, i)| room.is_none() || area.room_at(i.pos.into()).is_none_or(|its| Some(its) == room))
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, i)| i.clone());

@@ -42,13 +42,14 @@ struct Held {
     boat: Option<&'static str>,
     ship: Option<&'static str>,
     seat: Option<&'static str>,
+    door: Option<&'static str>,
     body: Option<&'static str>,
 }
 
 impl Held {
     /// The same words, in the same order of weight, as `showHands` in web/index.html.
     fn hint(&self) -> &'static str {
-        if let Some(ship) = self.ship.filter(|s| *s != "beside" || (self.seat.is_none() && self.hands.is_none() && self.boat.is_none())) {
+        if let Some(ship) = self.ship.filter(|s| *s != "beside" || (self.seat.is_none() && self.door.is_none() && self.hands.is_none() && self.boat.is_none())) {
             return match ship {
                 "ladder" => "[E] Climb aboard",
                 "beside" => "The ladder is on her left side, by the hood",
@@ -64,7 +65,7 @@ impl Held {
         let state = match (self.hands, self.boat) {
             (Some("carrying"), Some("near")) => Some("loading"),
             (Some("carrying"), _) => Some("carrying"),
-            _ => self.seat.or(self.hands).or(self.boat).or(self.body),
+            _ => self.seat.or(self.door).or(self.hands).or(self.boat).or(self.body),
         };
         match state.unwrap_or_default() {
             "within_reach" => "[G] Pick up",
@@ -75,6 +76,8 @@ impl Held {
             "landing" => "[W A S D] Row   [E] Step out",
             "seat" => "[E] Sit down",
             "seated" => "[E] Get up",
+            "shut" => "[E] Open the door",
+            "open" => "[E] Shut the door",
             "low" => "[Ctrl] Stand up",
             "swimming" => "[Q] Dive   [Shift] Faster",
             "under" => "[Space] Up   [Q] Down",
@@ -147,6 +150,7 @@ fn hear_game(
             ToUi::Boat { state } => held.boat = *state,
             ToUi::Ship { state } => held.ship = *state,
             ToUi::Seat { state } => held.seat = *state,
+            ToUi::Door { state } => held.door = *state,
             ToUi::Body { state } => held.body = *state,
             ToUi::Ready { .. } | ToUi::Facing { .. } | ToUi::Hud { .. } | ToUi::Engine { .. } | ToUi::Sound { .. } | ToUi::Clock { .. } | ToUi::Air { .. } | ToUi::Answer { .. } | ToUi::Things { .. } => {}
         }

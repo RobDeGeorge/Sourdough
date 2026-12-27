@@ -1,0 +1,151 @@
+//! Doors that open with E. Each is an object of its own with its origin on the
+//! hinge, left standing open in Blender; here it starts shut. A door waits for
+//! whoever stands in its way.
+
+use bevy::prelude::*;
+use bevy::world_serialization::WorldInstanceReady;
+
+use crate::interaction::{Claimed, Noticing};
+use crate::messages::ToUi;
+use crate::player::motion::{BODY_RADIUS, Motion};
+use crate::player::{MoveMode, PlayerCamera, PlayerIntent};
+use crate::state::AppState;
+
+/// Name, how far it has been turned open in the scene, in degrees, and how wide it is.
+const DOORS: [(&str, f32, f32); 1] = [("Porch_Door", 97.0, 0.975)];
+/// From the eye to the middle of the leaf.
+const REACH: f32 = 1.9;
+const HIGH: f32 = 1.1;
+/// Seconds to swing.
+const TAKES: f32 = 1.1;
+
+/// Whether any door stands open, or a little.
+#[derive(Resource, Default)]
+pub struct Ajar(pub bool);
+
+pub fn is_door(name: &str) -> bool {
+    DOORS.iter().any(|d| d.0 == name)
+}
+
+#[derive(Component)]
+struct Door {
+    shut: Quat,
+    opens: f32,
+    wide: f32,
+    /// 0 shut, 1 open.
+    now: f32,
+    wanted: bool,
+}
+
+impl Door {
+    fn turned(&self, now: f32) -> Quat {
+        // Slow to start and slow to stop.
+        self.shut * Quat::from_rotation_y((self.opens * now * now * (3.0 - 2.0 * now)).to_radians())
+    }
+
+    /// From the hinge to the far edge.
+    fn leaf(&self, now: f32) -> Vec3 {
+        self.turned(now) * Vec3::NEG_Z * self.wide
+    }
+}
+
+/// How far, on the level, `p` is from the line out of `hinge` along `leaf`.
+fn off(p: Vec3, hinge: Vec3, leaf: Vec3) -> f32 {
+    let (p, leaf) = ((p - hinge).xz(), leaf.xz());
+    p.distance(leaf * (p.dot(leaf) / leaf.length_squared().max(1e-6)).clamp(0.0, 1.0))
+}
+
+pub struct DoorsPlugin;
+
+impl Plugin for DoorsPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Ajar>()
+            .add_observer(hang)
+            .add_systems(Update, open.after(super::seats::Choosing).before(Noticing).run_if(in_state(AppState::Playing)))
+            .add_systems(FixedUpdate, swing.after(crate::player::MoveSystems).run_if(in_state(AppState::Playing)));
+    }
+}
+
+fn hang(ready: On<WorldInstanceReady>, mut commands: Commands, children: Query<&Children>, mut named: Query<(&Name, &mut Transform)>) {
+    for thing in children.iter_descendants(ready.entity) {
+        let Ok((name, mut at)) = named.get_mut(thing) else { continue };
+        if let Some(&(_, opens, wide)) = DOORS.iter().find(|d| d.0 == name.as_str()) {
+            let shut = at.rotation * Quat::from_rotation_y(-opens.to_radians());
+            at.rotation = shut;
+            commands.entity(thing).insert(Door { shut, opens, wide, now: 0.0, wanted: false });
+        }
+    }
+}
+
+fn open(
+    intent: Res<PlayerIntent>,
+    mut claimed: ResMut<Claimed>,
+    mode: Single<&MoveMode>,
+    eye: Single<&Transform, (With<PlayerCamera>, Without<Door>)>,
+    mut doors: Query<(&mut Door, &Transform)>,
+    mut ui: MessageWriter<ToUi>,
+    mut told: Local<Option<&'static str>>,
+) {
+    let mut state = None;
+    if !claimed.0 && **mode == MoveMode::Walk {
+        let near = doors
+            .iter_mut()
+            .filter_map(|(door, at)| {
+                // The leaf itself, or the opening it belongs in.
+                let far = [door.now, 0.0].map(|n| {
+                    let to = at.translation + door.leaf(n) * 0.5 + Vec3::Y * HIGH - eye.translation;
+                    let sees = to.with_y(0.0).normalize_or_zero().dot(eye.forward().with_y(0.0).normalize_or_zero()) > 0.6;
+                    if sees || to.xz().length() < 0.5 { to.length() } else { f32::MAX }
+                });
+                let far = far[0].min(far[1]);
+                (far < REACH).then_some((far, door))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, mut door)) = near {
+            if intent.interact {
+                door.wanted = !door.wanted;
+                ui.write(ToUi::Sound { what: "knock_light", gain: 0.3, way: [0.0, 0.0, 0.0] });
+            }
+            state = Some(if door.wanted { "open" } else { "shut" });
+            claimed.0 = true;
+        }
+    }
+    if *told != state {
+        *told = state;
+        ui.write(ToUi::Door { state });
+    }
+}
+
+fn swing(time: Res<Time>, body: Single<&Motion>, mut ajar: ResMut<Ajar>, mut doors: Query<(&mut Door, &mut Transform)>) {
+    ajar.0 = doors.iter().any(|(d, _)| d.wanted || d.now > 0.0);
+    for (mut door, mut at) in &mut doors {
+        let goal = if door.wanted { 1.0 } else { 0.0 };
+        if door.now == goal {
+            continue;
+        }
+        let step = time.delta_secs() / TAKES;
+        let next = door.now + (goal - door.now).clamp(-step, step);
+        let hinge = at.translation;
+        let (was, will) = (off(body.pos, hinge, door.leaf(door.now)), off(body.pos, hinge, door.leaf(next)));
+        let level = (body.pos.y - hinge.y - HIGH).abs() < 1.8;
+        if level && will < BODY_RADIUS + 0.12 && will < was {
+            continue;
+        }
+        door.now = next;
+        at.rotation = door.turned(next);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_leaf_swings_from_its_hinge() {
+        let door = Door { shut: Quat::IDENTITY, opens: 90.0, wide: 1.0, now: 0.0, wanted: false };
+        assert!(door.leaf(0.0).distance(Vec3::NEG_Z) < 1e-4);
+        assert!(door.leaf(1.0).distance(Vec3::NEG_X) < 1e-4);
+        assert!((off(Vec3::new(0.5, 9.0, -0.5), Vec3::ZERO, door.leaf(0.0)) - 0.5).abs() < 1e-4);
+        assert!((off(Vec3::new(0.0, 0.0, -3.0), Vec3::ZERO, door.leaf(0.0)) - 2.0).abs() < 1e-4);
+    }
+}
