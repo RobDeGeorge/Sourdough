@@ -5,7 +5,7 @@
 use avian3d::prelude::*;
 use bevy::camera::primitives::MeshAabb;
 use bevy::camera::visibility::{NoAutoAabb, VisibilityRange};
-use bevy::gltf::GltfAssetLabel;
+use bevy::gltf::{Gltf, GltfAssetLabel, GltfMesh};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
@@ -16,7 +16,7 @@ use super::heather;
 use super::lights::SHADOW_ONLY;
 use super::collision;
 use super::origin::Origin;
-use super::painted::{Painted, PaintedLight};
+use super::painted::{Kind, Painted, PaintedLight};
 use super::strewn::{number, share};
 use super::tiles::{Land, Plan};
 use crate::area::{CurrentArea, InArea, SolidDef};
@@ -46,8 +46,12 @@ pub struct BanksPlugin;
 
 impl Plugin for BanksPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Shapes>())
+        app.add_systems(OnEnter(AppState::Loading), |mut commands: Commands| {
+            commands.remove_resource::<Shapes>();
+            commands.remove_resource::<Birches>();
+        })
             .add_systems(OnEnter(AppState::Building), begin)
+            .add_systems(Update, plant.run_if(resource_exists::<Birches>.and_then(resource_exists::<CurrentArea>)))
             .add_systems(Update, set_down.run_if(resource_exists::<Shapes>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)));
     }
 }
@@ -63,7 +67,7 @@ fn begin(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>
 }
 
 /// All of them at once, when the land's plan and every shape are here.
-fn set_down(mut commands: Commands, shapes: Res<Shapes>, land: Res<Land>, plans: Res<Assets<Plan>>, area: Res<CurrentArea>, origin: Res<Origin>, switches: Res<Switches>, mut meshes: ResMut<Assets<Mesh>>, mut painted: ResMut<Assets<Painted>>) {
+fn set_down(mut commands: Commands, shapes: Res<Shapes>, land: Res<Land>, plans: Res<Assets<Plan>>, area: Res<CurrentArea>, origin: Res<Origin>, switches: Res<Switches>, assets: Res<AssetServer>, mut meshes: ResMut<Assets<Mesh>>, mut painted: ResMut<Assets<Painted>>) {
     let Some(plan) = plans.get(&land.plan) else { return };
     let Some(all) = shapes.0.iter().map(|h| meshes.get(h)).collect::<Option<Vec<_>>>() else { return };
     commands.remove_resource::<Shapes>();
@@ -77,6 +81,10 @@ fn set_down(mut commands: Commands, shapes: Res<Shapes>, land: Res<Land>, plans:
     });
     let middle = origin.here(IVec2::ZERO);
     let mut green = vec![];
+    if switches.on("stream_birches") {
+        let places: Vec<Green> = plan.streams.iter().flat_map(|s| birches(s, &plan.ways)).collect();
+        commands.insert_resource(Birches { file: assets.load(format!("areas/{}/tiles/growing.glb", area.id)), places });
+    }
     for s in &plan.streams {
         let mut stones = around(&s.pool, foot(s));
         stones.extend(along(s, &plan.ways));
@@ -129,7 +137,103 @@ fn set_down(mut commands: Commands, shapes: Res<Shapes>, land: Res<Land>, plans:
     }
 }
 
-/// A fern on the bank.
+/// Birches still to be planted: their shapes are those of the island's woods (`grove.rs`).
+#[derive(Resource)]
+struct Birches {
+    file: Handle<Gltf>,
+    places: Vec<Green>,
+}
+
+const BIRCHES: usize = 5;
+/// How far off each way of drawing one ends.
+const BIRCH_SEEN: [f32; 4] = [13.0, 46.0, 140.0, 420.0];
+
+#[allow(clippy::too_many_arguments)]
+fn plant(mut commands: Commands, birches: Res<Birches>, area: Res<CurrentArea>, origin: Res<Origin>, files: Res<Assets<Gltf>>, shapes: Res<Assets<GltfMesh>>, meshes: Res<Assets<Mesh>>, mut painted: ResMut<Assets<Painted>>) {
+    let Some(file) = files.get(&birches.file) else { return };
+    let mut paint = |kind: Kind| {
+        let cull_mode = if kind == Kind::Leaf { None } else { StandardMaterial::default().cull_mode };
+        painted.add(Painted {
+            base: StandardMaterial { fog_enabled: false, perceptual_roughness: 0.92, cull_mode, ..default() },
+            extension: PaintedLight::new(&area, kind),
+        })
+    };
+    // All of it, or wait.
+    let mut found = vec![];
+    for tree in 1..=BIRCHES {
+        for (material, level) in [("Leaf_Birch", 0), ("Leaf_Birch", 1), ("Leaf_Birch", 2), ("Leaf_Birch", 3), ("Bark", 0), ("Bark", 1)] {
+            let name = format!("birch_{tree}.{material}.{level}");
+            let Some(shape) = file.named_meshes.get(name.as_str()) else {
+                error!("nothing in growing.glb is called {name}: no birches by the stream");
+                commands.remove_resource::<Birches>();
+                return;
+            };
+            let Some(mesh) = shapes.get(shape).and_then(|m| m.primitives.first()).map(|p| p.mesh.clone()).filter(|m| meshes.contains(m)) else { return };
+            found.push((tree - 1, material == "Bark", level, mesh));
+        }
+    }
+    commands.remove_resource::<Birches>();
+    let (leaf, bark) = (paint(Kind::Leaf), paint(Kind::Bark));
+    let middle = origin.here(IVec2::ZERO);
+    info!("banks: {} birches", birches.places.len());
+    for b in &birches.places {
+        let at = Transform {
+            translation: b.at + Vec3::new(middle.x, 0.0, middle.y),
+            rotation: Quat::from_rotation_arc(Vec3::Y, b.up) * Quat::from_rotation_y(b.turn),
+            scale: Vec3::splat(b.size),
+        };
+        for (_, wood, level, mesh) in found.iter().filter(|f| f.0 == b.kind) {
+            let paint = if *wood { &bark } else { &leaf };
+            let from = if *level == 0 { 0.0 } else { BIRCH_SEEN[level - 1] };
+            let mut part = commands.spawn((InArea, Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), at, VisibilityRange::abrupt(from, BIRCH_SEEN[*level])));
+            if *level != 1 {
+                part.insert(NotShadowCaster);
+            }
+            // Near by the next simpler one throws the shadow.
+            if *level == 1 {
+                commands.spawn((InArea, Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), at, VisibilityRange::abrupt(0.0, from), SHADOW_ONLY));
+            }
+        }
+        commands.spawn((InArea, RigidBody::Static, Collider::capsule_endpoints(0.11, Vec3::ZERO, Vec3::Y * 4.0), at));
+    }
+}
+
+/// Birches on the banks below the ford, by ones, twos and threes, young ones, each leaning out over
+/// the water to the light.
+fn birches(s: &Stream, ways: &[Vec2]) -> Vec<Green> {
+    let ford = (0..s.line.len()).min_by(|a, b| nearest(ways, s.line[*a]).total_cmp(&nearest(ways, s.line[*b])));
+    let (mut all, mut i, mut n): (Vec<Green>, _, _) = (vec![], ford.unwrap_or(0) + 28, 9000);
+    let mut right = true;
+    loop {
+        n += 1;
+        // Four points to a metre. A company, then a gap, then mostly the other bank.
+        let close = luck(n, 30) < 0.5;
+        i += if close { 7 + (luck(n, 31) * 7.0) as usize } else { 42 + (luck(n, 31) * 40.0) as usize };
+        right ^= !close && luck(n, 32) < 0.75;
+        let (Some(at), Some(next), Some(deep)) = (s.line.get(i), s.line.get(i + 1), s.deep.get(i)) else { return all };
+        if at.y < 0.75 {
+            return all;
+        }
+        let side = (*next - *at).with_y(0.0).normalize_or(Vec3::X).cross(Vec3::Y);
+        let k = if right { deep.len() - 1 - (n & 1) } else { n & 1 };
+        let high = -deep[k];
+        let out = k as f32 / (deep.len() - 1) as f32 * 2.0 * REACH - REACH;
+        let place = *at + side * out + Vec3::Y * (high + 0.02);
+        if !(0.25..1.4).contains(&high) || nearest(ways, place) < 2.4 {
+            continue;
+        }
+        let lean = 0.08 + 0.17 * luck(n, 33);
+        let up = (Vec3::Y - side * out.signum() * lean + (*next - *at).normalize_or_zero() * (luck(n, 34) - 0.5) * 0.12).normalize();
+        all.push(Green { kind: number(n as i32, 2, 9) as usize % BIRCHES, at: place, up, turn: luck(n, 35) * std::f32::consts::TAU, size: 0.46 + 0.36 * luck(n, 36) });
+    }
+}
+
+/// Metres from a place to the nearest path.
+fn nearest(ways: &[Vec2], p: Vec3) -> f32 {
+    ways.iter().map(|w| w.distance(p.xz())).fold(f32::MAX, f32::min)
+}
+
+/// Something green on the bank.
 #[derive(Debug, Clone, Copy)]
 struct Green {
     kind: usize,
@@ -365,6 +469,19 @@ mod tests {
             assert!(ways.iter().all(|w| w.distance(f.at.xz()) > 1.6), "in the path: {f:?}");
             // The ground rises away from the water, so its up leans to it.
             assert!(f.up.z * f.at.z <= 0.001, "{f:?}");
+        }
+    }
+
+    #[test]
+    fn birches_lean_over_the_water() {
+        let (_, deep, ways) = ford();
+        let long: Vec<Vec3> = (0..600).map(|i| Vec3::new(i as f32 * 0.25, 2.9 - i as f32 * 0.003, 0.0)).collect();
+        let s = Stream { deep: vec![deep[0]; long.len()], pool: pool(long[0]), line: long };
+        let trees = birches(&s, &ways);
+        assert!((5..=30).contains(&trees.len()), "{} birches", trees.len());
+        assert!(trees.iter().any(|t| t.at.z > 0.0) && trees.iter().any(|t| t.at.z < 0.0), "all on one bank");
+        for t in &trees {
+            assert!(t.at.x > 15.0 && t.at.z.abs() > 2.0 && t.up.z * t.at.z < 0.0 && t.up.y > 0.94, "{t:?}");
         }
     }
 
