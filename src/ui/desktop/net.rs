@@ -10,9 +10,10 @@ use bevy::prelude::*;
 use serde_json::Value;
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::{Arc, Mutex};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::keep::folder;
 use super::unattended;
@@ -46,6 +47,8 @@ pub struct Net {
     key: Option<String>,
     send: Sender<Heard>,
     back: Mutex<Receiver<Heard>>,
+    /// How many things that were said are still on their way.
+    saying: Arc<AtomicUsize>,
 }
 
 impl Net {
@@ -81,7 +84,21 @@ impl Net {
 
     pub fn post(&self, path: &str, body: Value, heard: fn(Result<Value, String>) -> Heard) {
         let (door, path) = (self.door(), path.to_string());
-        self.apart(move |send| _ = send.send(heard(door.json("POST", &path, Some(body), 20))));
+        let saying = self.saying.clone();
+        saying.fetch_add(1, SeqCst);
+        self.apart(move |send| {
+            let said = door.json("POST", &path, Some(body), 20);
+            saying.fetch_sub(1, SeqCst);
+            _ = send.send(heard(said));
+        });
+    }
+
+    /// The game ends, and its threads with it: waits for what was said to arrive, but not longer than this.
+    pub fn finish(&self, longest: Duration) {
+        let began = Instant::now();
+        while self.saying.load(SeqCst) > 0 && began.elapsed() < longest {
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     pub fn fetch(&self, path: &str, heard: fn(Result<Vec<u8>, String>) -> Heard) {
@@ -197,7 +214,7 @@ impl Plugin for NetPlugin {
         let key = folder().filter(|_| !unattended()).and_then(|f| std::fs::read_to_string(f.join(KEY_FILE)).ok());
         let key = key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty() && k.chars().all(|c| c.is_ascii_graphic()));
         let server = address(&std::env::var("MINDTIDE_SERVER").unwrap_or_default());
-        app.insert_resource(Net { server, key, send, back: Mutex::new(back) }).add_message::<Heard>().add_systems(PreUpdate, hear);
+        app.insert_resource(Net { server, key, send, back: Mutex::new(back), saying: default() }).add_message::<Heard>().add_systems(PreUpdate, hear);
     }
 }
 

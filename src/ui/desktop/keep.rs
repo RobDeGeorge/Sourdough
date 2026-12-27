@@ -1,9 +1,11 @@
 //! What is remembered from one visit to the next: settings, and the hour it was.
 //! `~/.config/mindtide/settings.json`. A damaged file means the usual settings, never a stop.
 
+use bevy::app::OnAppExitSystems;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use super::unattended;
@@ -14,7 +16,7 @@ use crate::messages::{ToGame, ToUi};
 pub struct Kept {
     pub sensitivity: f32,
     pub fov: f32,
-    /// 0 to 100. Nothing sounds yet on the desktop.
+    /// 0 to 100.
     pub volume: f32,
     pub dot: bool,
     pub compass: bool,
@@ -126,7 +128,7 @@ impl Plugin for KeepPlugin {
             return;
         }
         let kept = folder().and_then(|f| std::fs::read_to_string(f.join("settings.json")).ok()).map(|text| Kept::read(&text)).unwrap_or_default();
-        app.insert_resource(kept).add_systems(Startup, tell).add_systems(Update, hear_clock).add_systems(Last, save);
+        app.insert_resource(kept).add_systems(Startup, tell).add_systems(Update, hear_clock).add_systems(Last, save.in_set(OnAppExitSystems));
     }
 }
 
@@ -145,20 +147,52 @@ fn hear_clock(mut events: MessageReader<ToUi>, mut kept: ResMut<Kept>, mut headi
     }
 }
 
-/// Every so often, and when the game ends.
-fn save(kept: Res<Kept>, time: Res<Time<Real>>, mut ends: MessageReader<AppExit>, mut last: Local<Option<(Kept, Duration)>>) {
+/// What was changed is kept soon; the hour, which always changes, only now and then.
+const SOON: Duration = Duration::from_secs(5);
+const NOW_AND_THEN: Duration = Duration::from_secs(180);
+
+impl Kept {
+    /// Whether `old`, written so long ago, should be written anew.
+    fn due(&self, old: &Self, ago: Duration) -> bool {
+        let same_but_later = Self { hour: self.hour, day: self.day, ..old.clone() };
+        *self != *old && ago > if *self == same_but_later { NOW_AND_THEN } else { SOON }
+    }
+}
+
+/// A disk can be slow, so a thread does it while one plays. At the end it is done on the spot,
+/// after the window's own system has said that it is the end.
+fn save(kept: Res<Kept>, time: Res<Time<Real>>, mut ends: MessageReader<AppExit>, mut last: Local<Option<(Kept, Duration, u32)>>) {
     let now = time.elapsed();
-    let (old, when) = last.get_or_insert_with(|| (kept.clone(), now));
+    let (old, when, turn) = last.get_or_insert_with(|| (kept.clone(), now, 0));
     let ending = ends.read().count() > 0;
-    if *old == *kept || !(ending || now - *when > Duration::from_secs(10)) {
+    if !kept.due(old, now - *when) && !(ending && *old != *kept) {
         return;
     }
-    (*old, *when) = (kept.clone(), now);
+    (*old, *when, *turn) = (kept.clone(), now, *turn + 1);
     let Some(path) = folder().map(|f| f.join("settings.json")) else { return };
-    let done = serde_json::to_string_pretty(&*kept).map_err(std::io::Error::from).and_then(|text| write(&path, &text));
-    if let Err(err) = done {
-        warn!("the settings could not be kept: {err}");
+    let Ok(text) = serde_json::to_string_pretty(&*kept) else { return };
+    let turn = *turn;
+    let work = move || {
+        if let Err(err) = in_turn(turn, || write(&path, &text)) {
+            warn!("the settings could not be kept: {err}");
+        }
+    };
+    if ending {
+        work();
+    } else {
+        _ = std::thread::Builder::new().name("settings".into()).spawn(work);
     }
+}
+
+/// One at a time, and never an older one over a newer.
+fn in_turn(turn: u32, work: impl FnOnce() -> std::io::Result<()>) -> std::io::Result<()> {
+    static DONE: Mutex<u32> = Mutex::new(0);
+    let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
+    if turn <= *done {
+        return Ok(());
+    }
+    *done = turn;
+    work()
 }
 
 #[cfg(test)]
@@ -180,6 +214,25 @@ mod tests {
         assert_eq!(kept, Kept { sensitivity: 2.0, hour: 23.0, minutes: 1440.0, ..default() });
         // Fits its kind, but not the number the game wants: then all of it is the usual.
         assert_eq!(Kept::read(r#"{"day":1.5}"#), Kept::default());
+    }
+
+    #[test]
+    fn the_hour_alone_is_no_reason_to_write_all_the_time() {
+        let old = Kept::default();
+        let later = Kept { hour: 20.0, day: 1, ..default() };
+        let changed = Kept { fov: 70.0, ..later.clone() };
+        let after = Duration::from_secs;
+        assert!(!old.due(&old, after(9999)) && !later.due(&old, after(60)) && later.due(&old, after(200)));
+        assert!(!changed.due(&old, after(1)) && changed.due(&old, after(6)));
+    }
+
+    #[test]
+    fn a_late_writer_does_not_undo_the_last() {
+        let wrote = Mutex::new(vec![]);
+        for turn in [1, 3, 2] {
+            in_turn(turn, || Ok(wrote.lock().unwrap().push(turn))).unwrap();
+        }
+        assert_eq!(*wrote.lock().unwrap(), [1, 3]);
     }
 
     #[test]

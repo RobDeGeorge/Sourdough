@@ -78,11 +78,17 @@ pub fn since(iso: &str) -> Option<i64> {
 
 /// What the clock on the wall is ahead of UTC, in seconds: the computer knows, Rust does not say.
 fn ahead() -> i64 {
-    static AHEAD: OnceLock<i64> = OnceLock::new();
-    *AHEAD.get_or_init(|| {
+    AHEAD.get().copied().unwrap_or(0)
+}
+
+static AHEAD: OnceLock<i64> = OnceLock::new();
+
+/// Once, at the start and beside the game: no picture waits for it.
+fn learn_ahead() {
+    _ = std::thread::Builder::new().name("time zone".into()).spawn(|| {
         let said = std::process::Command::new("date").arg("+%z").output().ok();
-        said.and_then(|o| zone(String::from_utf8_lossy(&o.stdout).trim())).unwrap_or(0)
-    })
+        AHEAD.get_or_init(|| said.and_then(|o| zone(String::from_utf8_lossy(&o.stdout).trim())).unwrap_or(0));
+    });
 }
 
 fn zone(text: &str) -> Option<i64> {
@@ -203,6 +209,8 @@ impl Plugin for NotesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Book>().init_resource::<Leaving>().add_systems(Startup, setup);
         if !unattended() {
+            learn_ahead();
+            app.add_systems(Last, last_words.in_set(bevy::app::OnAppExitSystems).run_if(on_message::<AppExit>));
             app.add_systems(Update, (note_box, send, hear, acts, ask, page, stakes, by_the_way).chain().after(super::press_keys));
         }
     }
@@ -324,6 +332,15 @@ fn send(net: Res<Net>, seen: Res<Seen>, time: Res<Time<Real>>, mut book: ResMut<
         book.from_console = from_console;
         net.post("/api/notes", here.say(&text, hour, seen.picture.as_deref()), |said| Heard::Left(said.map(|s| s["note"]["id"].as_u64().unwrap_or(0))));
     }
+}
+
+/// Whoever leaves the game right after leaving a note has still left it: it goes now, with
+/// its picture or without, and what is on its way gets a moment to arrive.
+fn last_words(net: Res<Net>, seen: Res<Seen>, mut leaving: ResMut<Leaving>) {
+    if let Some((here, hour, text, _)) = leaving.note.take() {
+        net.post("/api/notes", here.say(&text, hour, seen.picture.as_deref().filter(|_| !seen.on_its_way)), |said| Heard::Left(said.map(|_| 0)));
+    }
+    net.finish(Duration::from_secs(2));
 }
 
 fn hear(

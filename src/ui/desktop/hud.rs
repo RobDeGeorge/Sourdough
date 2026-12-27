@@ -245,10 +245,18 @@ fn toast(
 #[derive(Component)]
 struct Stopgap;
 
-fn stopgap(mut commands: Commands, world: Query<(), With<Camera3d>>, own: Query<Entity, With<Stopgap>>) {
-    match (world.is_empty(), own.iter().next()) {
-        (true, None) => _ = commands.spawn((Stopgap, Camera2d)),
-        (false, Some(own)) => commands.entity(own).despawn(),
+fn stopgap(mut commands: Commands, panel: Res<Panel>, world: Query<(), With<Camera3d>>, own: Query<Entity, With<Stopgap>>, loader: Single<Entity, With<Loader>>) {
+    // While arriving it lies over the world's own picture: the world's camera needs drawing
+    // programs of its own for the loader, and would show the bare world until it has them.
+    match (world.is_empty() || matches!(*panel, Panel::Arriving), own.iter().next()) {
+        (true, None) => {
+            let own = commands.spawn((Stopgap, Camera2d, Camera { order: 10, ..default() })).id();
+            commands.entity(*loader).insert(UiTargetCamera(own));
+        }
+        (false, Some(own)) => {
+            commands.entity(*loader).remove::<UiTargetCamera>();
+            commands.entity(own).despawn();
+        }
         _ => {}
     }
 }
