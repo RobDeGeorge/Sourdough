@@ -91,6 +91,7 @@ class Clay:
             m.ratio = faces / (len(quads) * 2)
             thin = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
             bpy.data.objects.remove(o)
+            thin.validate()
             bpy.data.meshes.remove(me)
             me = thin
             me.name = name

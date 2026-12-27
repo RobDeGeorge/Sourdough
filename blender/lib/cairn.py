@@ -20,6 +20,8 @@ def cairn(name, seed):
         if TOP-(z+h)<.055: h=TOP-z
         last=z+h>=TOP-1e-6
         R=(r*(1-.36*rise)*rng.uniform(.88,1.12)) if not last else .178
+        # What is underground stays under the stones above it: on a slope a corner of it showed.
+        if z<-.05: R*=.78
         cx,cy=(rng.uniform(-.028,.028),rng.uniform(-.028,.028)) if not last else (0,0)
         tx,ty=(rng.uniform(-.10,.10),rng.uniform(-.10,.10)) if not last else (0,0)
         x,y=s.x-cx,s.y-cy

@@ -20,7 +20,7 @@ use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use super::collision;
 use super::lights::SHADOW_ONLY;
 use super::origin::Origin;
-use super::painted::{Kind, Painted, PaintedLight};
+use super::painted::{Painted, dressed};
 use super::timber::Timber;
 use super::strewn::{Rule, Stands, strewn};
 use super::tiles::{Behind, Kept, Land, Plan, Raw, Square, eye};
@@ -170,16 +170,8 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                 let paint = paints
                     .entry(material.to_string())
                     .or_insert_with(|| {
-                        let kind = match material {
-                            "Rock" => Kind::Rock,
-                            "Bark" => Kind::Bark,
-                            _ => Kind::Leaf,
-                        };
-                        let cull_mode = if kind == Kind::Leaf { None } else { StandardMaterial::default().cull_mode };
-                        painted.add(Painted {
-                            base: StandardMaterial { fog_enabled: false, perceptual_roughness: 0.92, cull_mode, ..default() },
-                            extension: PaintedLight::new(&area, kind),
-                        })
+                        // As in a scene: "Leaf_Pine" has holes between its needles, "Leaf_Needles" has none.
+                        painted.add(dressed(material, StandardMaterial::default(), &area))
                     })
                     .clone();
                 if level == 0 {

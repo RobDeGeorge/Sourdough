@@ -60,6 +60,7 @@ fn make_solid(
     let mut solid = 0;
     let mut loose: HashMap<Entity, Vec<(Entity, Collider, Aabb3)>> = default();
     let mut trunks: HashMap<Entity, (Entity, f32)> = default();
+    let mut pieces: HashMap<Entity, usize> = default();
     for part in children.iter_descendants(ready.entity) {
         let Some(mesh) = parts.get(part).ok().and_then(|m| meshes.get(&m.0)) else {
             continue;
@@ -68,6 +69,17 @@ fn make_solid(
         let Ok(object) = parents.get(part).map(|p| p.get()) else { continue };
         let name = names.get(object).map_or("", |n| n.as_str());
         let shape = area.layout.solids.get(name).copied();
+        // Something worn may be solid as a plainer shape: its pieces go to its parts in turn.
+        let plain = match area.layout.shell_of(name) {
+            Some(shell) => {
+                let next = pieces.entry(object).or_default();
+                *next += 1;
+                let Some(piece) = shell.get(*next - 1) else { continue };
+                Some(piece.mesh())
+            }
+            None => None,
+        };
+        let mesh = plain.as_ref().unwrap_or(mesh);
         // A tree is split into bark and needles: the trunk is whichever stands on the ground.
         if matches!(shape, Some(SolidDef::Trunk { .. })) {
             let foot = Aabb3::of(mesh).min.y;

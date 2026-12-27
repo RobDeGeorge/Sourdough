@@ -149,3 +149,15 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `willow/01.jpg` | [Salix cinerea habitus in spring Germany.jpg](https://commons.wikimedia.org/wiki/File:Salix_cinerea_habitus_in_spring_Germany.jpg) | BCB | Public domain |
 | `willow/02.jpg` | [Salix cinerea kz15.jpg](https://commons.wikimedia.org/wiki/File:Salix_cinerea_kz15.jpg) | Krzysztof Ziarnek, Kenraiz | CC BY-SA 4.0 |
 | `willow/03.jpg` | [Salix cinerea kz19.jpg](https://commons.wikimedia.org/wiki/File:Salix_cinerea_kz19.jpg) | Krzysztof Ziarnek, Kenraiz | CC BY-SA 4.0 |
+| `boat-shed/01.jpg` | [Forfall.JPG](https://commons.wikimedia.org/wiki/File:Forfall.JPG) | Bjørn som tegner | CC BY-SA 3.0 |
+| `boat-shed/02.jpg` | [Boathouse on the Storavatnet lake, Fitjar, Norway julesverne](https://commons.wikimedia.org/wiki/File:Boathouse_on_the_Storavatnet_lake,_Fitjar,_Norway_julesvernex2-4.jpg) | Jules Verne Times Two | CC BY-SA 4.0 |
+| `boat-shed/03.jpg` | [Eigerøy Boathouse.jpg](https://commons.wikimedia.org/wiki/File:Eiger%C3%B8y_Boathouse.jpg) | Vogler | CC BY-SA 4.0 |
+| `fallen-tree/01.jpg` | [Białowieski Park Narodowy 09.jpg](https://commons.wikimedia.org/wiki/File:Bia%C5%82owieski_Park_Narodowy_09.jpg) | Konrad Kurzacz | CC BY-SA 3.0 |
+| `fallen-tree/02.jpg` | [Conifer Roots - Oslo, Norway 2020-08-30 (02).jpg](https://commons.wikimedia.org/wiki/File:Conifer_Roots_-_Oslo,_Norway_2020-08-30_(02).jpg) | Ryan Hodnett | CC BY-SA 4.0 |
+| `fallen-tree/03.jpg` | [Conifer Roots - Oslo, Norway 2020-08-30 (01).jpg](https://commons.wikimedia.org/wiki/File:Conifer_Roots_-_Oslo,_Norway_2020-08-30_(01).jpg) | Ryan Hodnett | CC BY-SA 4.0 |
+| `fallen-tree/04.jpg` | [Wortelkunst.jpg](https://commons.wikimedia.org/wiki/File:Wortelkunst.jpg) | Hikerbiker | CC BY-SA 4.0 |
+| `wet-stones/01.jpg` | [Moss boulders and water streams (Unsplash).jpg](https://commons.wikimedia.org/wiki/File:Moss_boulders_and_water_streams_(Unsplash).jpg) | Jonathan Bean jonathanbean | CC0 |
+| `wet-stones/02.jpg` | [Time To Become Mossy (32969729).jpeg](https://commons.wikimedia.org/wiki/File:Time_To_Become_Mossy_(32969729).jpeg) | Kotaro Takahashi | CC BY-SA 3.0 |
+| `wet-stones/03.jpg` | [Waldbillig (LU), Schiessentümpel -- 2015 -- 6033.jpg](https://commons.wikimedia.org/wiki/File:Waldbillig_(LU),_Schiessent%C3%BCmpel_--_2015_--_6033.jpg) | Dietmar Rabich | CC BY-SA 4.0 |
+| `wet-stones/04.jpg` | [Fringes of Black a Tor Copse.jpg](https://commons.wikimedia.org/wiki/File:Fringes_of_Black_a_Tor_Copse.jpg) | Msemmett | CC BY-SA 4.0 |
+| `tide-pool/01.jpg` | [Cape Elizabeth Tidal Pool.JPG](https://commons.wikimedia.org/wiki/File:Cape_Elizabeth_Tidal_Pool.JPG) | Photo by and (c)2014 Derek Ramsey ( Ram-Man ) | CC BY-SA 4.0 |

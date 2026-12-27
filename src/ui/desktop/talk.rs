@@ -19,16 +19,10 @@ use crate::messages::ToGame;
 pub struct Talk {
     /// Lines typed at the terminal, not dealt with yet.
     pub asked: Vec<String>,
-    /// The server knows this player.
-    pub known: bool,
     pub listening: bool,
-    /// Which run of questions counts: a new passcode begins a new one.
-    turn: u32,
     rev: String,
     /// When to ask again.
     next: Option<Duration>,
-    /// A passcode that is being tried.
-    trying: Option<String>,
     /// Waits for its picture.
     waiting: Option<String>,
     tuned: Value,
@@ -39,13 +33,6 @@ pub struct Talk {
 /// The terminal shows bold and code; here they are only stars and ticks.
 fn plain(text: &str) -> String {
     text.replace("**", "").replace('`', "")
-}
-
-fn passcode_in(text: &str) -> String {
-    let text = text.trim().trim_start_matches('/');
-    let cut = |text: &str, word: &str| text.get(..word.len()).filter(|t| t.eq_ignore_ascii_case(word)).map(|_| text[word.len()..].trim_start().to_string());
-    let text = cut(text, "claude ").unwrap_or(text.to_string());
-    cut(&text, "passcode").unwrap_or(text).split_whitespace().collect()
 }
 
 #[derive(Component)]
@@ -67,16 +54,14 @@ impl Plugin for TalkPlugin {
     }
 }
 
-fn setup(mut commands: Commands, net: Res<Net>, mut talk: ResMut<Talk>, mut terminals: ResMut<Terminals>) {
+fn setup(mut commands: Commands, mut talk: ResMut<Talk>, mut terminals: ResMut<Terminals>) {
     commands.spawn((
         Stack,
         GlobalZIndex(26),
         Node { position_type: PositionType::Absolute, left: px(24), bottom: px(64), width: px(520), max_width: percent(94), flex_direction: FlexDirection::Column, row_gap: px(6), ..default() },
     ));
-    talk.known = net.has_key();
     talk.next = Some(Duration::ZERO);
-    let hello = if talk.known { "This is the Claude session that is building the world. Type anything." } else { "Type the passcode once, and this game can talk to Claude." };
-    terminals.say(Which::Claude, Kind::Said, hello);
+    terminals.say(Which::Claude, Kind::Said, "This is the Claude session that is building the world. Type anything.");
 }
 
 fn ask(net: Res<Net>, time: Res<Time<Real>>, kept: Res<Kept>, mut talk: ResMut<Talk>) {
@@ -86,9 +71,9 @@ fn ask(net: Res<Net>, time: Res<Time<Real>>, kept: Res<Kept>, mut talk: ResMut<T
     talk.next = None;
     let signs = |c: char| if c.is_ascii_alphanumeric() || c == '-' { c.to_string() } else { c.to_string().bytes().map(|b| format!("%{b:02X}")).collect() };
     let path = format!("/api/live?rev={}&after={}", talk.rev.chars().map(signs).collect::<String>(), kept.heard);
-    let (door, turn) = (net.open(), talk.turn);
+    let door = net.open();
     // The server holds it open for 25 seconds.
-    net.apart(move |send| _ = send.send(Heard::Live(turn, door.json("GET", &path, None, 40))));
+    net.apart(move |send| _ = send.send(Heard::Live(door.json("GET", &path, None, 40))));
 }
 
 /// The settings that were changed from outside, as the game takes them.
@@ -100,7 +85,6 @@ fn tuned(settings: &Value) -> Value {
 fn hear(
     mut commands: Commands,
     mut heard: MessageReader<Heard>,
-    mut net: ResMut<Net>,
     time: Res<Time<Real>>,
     panel: Res<Panel>,
     stack: Single<(Entity, Option<&Children>), With<Stack>>,
@@ -110,17 +94,13 @@ fn hear(
 ) {
     for one in heard.read() {
         match one {
-            Heard::Live(turn, _) if *turn != talk.turn => {}
-            Heard::Live(_, Err(_)) => {
+            Heard::Live(Err(_)) => {
                 talk.listening = false;
                 talk.next = Some(time.elapsed() + Duration::from_secs(8));
             }
-            Heard::Live(_, Ok(news)) => {
+            Heard::Live(Ok(news)) => {
                 talk.next = Some(time.elapsed() + Duration::from_secs(1));
                 talk.listening = news["listening"] == true;
-                if net.has_key() {
-                    talk.known = news["key"] == "ok" || news["key"] == "wait";
-                }
                 if let Some(rev) = news["rev"].as_str().filter(|rev| *rev != talk.rev) {
                     talk.rev = rev.into();
                     if talk.sounds != news["settings"]["sounds"] {
@@ -177,17 +157,6 @@ fn hear(
                 let gone = (old + fresh.len()).saturating_sub(3);
                 there.into_iter().flatten().take(gone).for_each(|&e| commands.entity(e).try_despawn());
             }
-            Heard::Key(said) => {
-                let Some(key) = talk.trying.take() else { continue };
-                match said {
-                    Ok(()) => {
-                        net.set_key(key);
-                        (talk.known, talk.rev, talk.turn, talk.next) = (true, String::new(), talk.turn + 1, Some(time.elapsed()));
-                        terminals.say(Which::Claude, Kind::Said, "This game knows you now. Type anything and press Enter: it goes straight to Claude, with what you see.");
-                    }
-                    Err(why) => terminals.say(Which::Claude, Kind::Wrong, why.clone()),
-                }
-            }
             Heard::Told(Err(why)) => terminals.say(Which::Claude, Kind::Wrong, format!("Not sent: {why}.")),
             Heard::Told(Ok(())) if !talk.listening => terminals.say(Which::Claude, Kind::Said, "Kept. Nobody is listening just now."),
             _ => {}
@@ -218,7 +187,7 @@ fn fade(mut commands: Commands, time: Res<Time<Real>>, panel: Res<Panel>, rows: 
     stack.set_if_neq(if hidden { Visibility::Hidden } else { Visibility::Inherited });
 }
 
-/// What was typed at the terminal: a passcode, or words for Claude.
+/// What was typed at the terminal: words for Claude.
 fn send(
     mut commands: Commands,
     net: Res<Net>,
@@ -232,25 +201,6 @@ fn send(
     let now = time.elapsed_secs();
     if talk.waiting.is_none() && !talk.asked.is_empty() {
         let text = talk.asked.remove(0);
-        if !talk.known || text.trim_start().to_lowercase().starts_with("passcode") {
-            let key = passcode_in(&text);
-            if key.is_empty() || !key.chars().all(|c| c.is_ascii_graphic()) {
-                terminals.say(Which::Claude, Kind::Wrong, "Type the passcode.");
-                return;
-            }
-            let door = net.with_key(key.clone());
-            talk.trying = Some(key);
-            net.apart(move |send| {
-                let said = door.json("GET", "/api/live", None, 15).map_err(|why| format!("It could not be asked: {why}."));
-                let said = said.and_then(|news| match news["key"].as_str() {
-                    Some("ok") => Ok(()),
-                    Some("wait") => Err("Too many wrong passcodes. Try again in ten minutes.".into()),
-                    _ => Err("That is not the passcode.".into()),
-                });
-                _ = send.send(Heard::Key(said));
-            });
-            return;
-        }
         if !here.known {
             terminals.say(Which::Claude, Kind::Wrong, "Not in the world yet.");
             return;
@@ -271,15 +221,6 @@ fn send(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_passcode_however_it_is_given() {
-        for text in ["ab12", "passcode ab12", "/claude passcode ab 12", " Passcode  ab12 "] {
-            assert_eq!(passcode_in(text), "ab12");
-        }
-        assert_eq!(passcode_in("passcode"), "");
-        assert_eq!(passcode_in("é"), "é");
-    }
 
     #[test]
     fn settings_from_the_server_are_what_the_game_takes() {

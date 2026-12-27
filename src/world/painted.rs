@@ -4,6 +4,7 @@
 //! A material named "Land" is coloured from the amounts the land tool painted.
 //! Names starting "Leaf" move in the wind.
 
+use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
 use bevy::gltf::GltfMaterialName;
 use bevy::mesh::MeshVertexBufferLayoutRef;
@@ -14,7 +15,10 @@ use bevy::render::render_resource::{AsBindGroup, Face, RenderPipelineDescriptor,
 use bevy::shader::ShaderRef;
 use bevy::world_serialization::WorldInstanceReady;
 
+use super::ripples::RINGS;
 use super::air::Air;
+use super::lights::SHADOW_ONLY;
+use super::needles::solid;
 use super::slates;
 use crate::area::CurrentArea;
 use crate::state::AppState;
@@ -30,6 +34,9 @@ pub struct PaintedLight {
     pub surface: Surface,
     #[texture(102)]
     pub lamp_map: Handle<Image>,
+    /// `Pool::slopes`: what stirred water does to the light on the sea bed. Only the land has it.
+    #[texture(103)]
+    pub ripples: Option<Handle<Image>>,
 }
 
 /// What needs a pipeline of its own.
@@ -39,6 +46,8 @@ pub struct Variant {
     hides: bool,
     /// Its lines in the shader are for it alone: in the shader of all, all surfaces pay.
     mullein: bool,
+    /// The ground alone shows the light that rings and wakes throw on the sea bed.
+    bed: bool,
     /// So are those of the stones in fresh water.
     wet: bool,
     /// So are those of the lighthouse: its lens, its walls, and the lit panes, which look out from inside.
@@ -51,7 +60,7 @@ pub struct Variant {
 impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
         let kind = paint.surface.kind;
-        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, wet: kind.x == 4.0 && kind.w == 6.0, tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0 }
+        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && kind.w == 6.0, tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0 }
     }
 }
 
@@ -81,6 +90,10 @@ pub struct Surface {
     pub prints: [Vec4; PRINTS],
     /// Loose things close by: middle, and how big they are.
     pub near: [Vec4; NEAR],
+    /// `Pool::place`: where the stirred water is, and whether it moves.
+    pub pool: Vec4,
+    /// `Pool::rings`.
+    pub rings: [Vec4; RINGS],
     /// An open shed: its middle, and half its size along x and z; 0 is none.
     roof: Vec4,
     /// The dense wood: x, z and how far it reaches; 0 is none.
@@ -178,6 +191,7 @@ impl PaintedLight {
         let c = |v: [f32; 3]| Vec3::from(v).extend(1.0);
         Self {
             lamp_map: area.lamp_map.clone(),
+            ripples: None,
             air: Air::of(area),
             surface: Surface {
                 kind: Vec4::new(code, sway, area.def.water_level_y.unwrap_or(-1000.0), 0.0),
@@ -190,6 +204,8 @@ impl PaintedLight {
                 path: c(look.path),
                 prints: [Vec4::ZERO; PRINTS],
                 near: [Vec4::ZERO; NEAR],
+                pool: Vec4::ZERO,
+                rings: [Vec4::ZERO; RINGS],
                 roof: Vec4::ZERO,
                 wood: area.def.wood.map_or(Vec4::ZERO, |w| Vec4::new(w.at.x, w.at.y, w.wide, 0.0)),
             },
@@ -242,10 +258,13 @@ impl MaterialExtension for PaintedLight {
         if key.bind_group_data.wet && let Some(fragment) = &mut descriptor.fragment {
             fragment.shader_defs.push("WET".into());
         }
-        if key.bind_group_data.mullein {
-            descriptor.vertex.shader_defs.push("MULLEIN".into());
+        for (wanted, name) in [(key.bind_group_data.mullein, "MULLEIN"), (key.bind_group_data.bed, "SEA_BED")] {
+            if !wanted {
+                continue;
+            }
+            descriptor.vertex.shader_defs.push(name.into());
             if let Some(fragment) = &mut descriptor.fragment {
-                fragment.shader_defs.push("MULLEIN".into());
+                fragment.shader_defs.push(name.into());
             }
         }
         if key.bind_group_data.small {
@@ -312,6 +331,11 @@ pub(super) fn dressed(name: &str, mut base: StandardMaterial, area: &CurrentArea
     }
     if kind == Kind::Leaf {
         base.cull_mode = None;
+        if name == "Leaf_Pine" {
+            // Only needles are drawn; the shader throws away what is between them.
+            // Nothing goes by alpha, which says how much a leaf moves: hence 0.
+            base.alpha_mode = AlphaMode::Mask(0.0);
+        }
     }
     if kind == Kind::Pane {
         // Seen from inside it is not there at all.
@@ -344,19 +368,21 @@ fn paint_scene(
     ready: On<WorldInstanceReady>,
     mut commands: Commands,
     children: Query<&Children>,
-    parts: Query<(&MeshMaterial3d<StandardMaterial>, Option<&GltfMaterialName>)>,
-    shapes: Query<(&Mesh3d, &ChildOf)>,
+    parts: Query<(&MeshMaterial3d<StandardMaterial>, Option<&GltfMaterialName>, &Mesh3d)>,
+    shapes: Query<&ChildOf>,
     names: Query<&Name>,
-    mut meshes: ResMut<Assets<Mesh>>,
     standard: Res<Assets<StandardMaterial>>,
     mut painted: ResMut<Assets<Painted>>,
+    mut meshes: ResMut<Assets<Mesh>>,
     mut lands: ResMut<LandPaint>,
     area: Res<CurrentArea>,
 ) {
     let mut done: HashMap<AssetId<StandardMaterial>, Handle<Painted>> = HashMap::default();
     let mut land = None;
+    let mut whole = None;
+    let mut strokes: HashMap<AssetId<Mesh>, Handle<Mesh>> = HashMap::default();
     for part in children.iter_descendants(ready.entity) {
-        let Ok((material, name)) = parts.get(part) else { continue };
+        let Ok((material, name, mesh)) = parts.get(part) else { continue };
         if name.is_some_and(|n| n.0 == "Sea") {
             continue;
         }
@@ -376,7 +402,38 @@ fn paint_scene(
             // Further off than any shadow is drawn; or glass, which has none.
             commands.entity(part).insert(NotShadowCaster);
         }
-        if let Ok((mesh, object)) = shapes.get(part)
+        if name.is_some_and(|n| n.0 == "Leaf_Pine") {
+            let needles = &area.recipes.needles;
+            // The pines at the edge of the woods are the near ones over again: one mesh, many trees.
+            let solid = match strokes.get(&mesh.0.id()) {
+                Some(made) => Mesh3d(made.clone()),
+                None => {
+                    let Some(made) = meshes.get(&mesh.0).and_then(|m| solid(m, needles)) else {
+                        warn!("needles without cards to make them from");
+                        continue;
+                    };
+                    let made = meshes.add(made);
+                    strokes.insert(mesh.0.id(), made.clone());
+                    Mesh3d(made)
+                }
+            };
+            let paint = whole.get_or_insert_with(|| {
+                let mut paint = painted.get(&*handle).expect("just made").clone();
+                paint.base.alpha_mode = AlphaMode::Opaque;
+                // Lit as part of their tuft, whichever side of a stroke this is.
+                paint.base.double_sided = false;
+                painted.add(paint)
+            });
+            let paint = MeshMaterial3d(paint.clone());
+            let range = |from, to| VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(from, to) };
+            commands.entity(part).insert((NotShadowCaster, range(0.0, needles.needles_to)));
+            commands.spawn((ChildOf(part), solid.clone(), paint.clone(), NotShadowCaster, range(needles.needles_to, 10_000.0)));
+            // A shadow does not show single needles: the strokes throw it, unseen.
+            if needles.shadow {
+                commands.spawn((ChildOf(part), solid, paint, SHADOW_ONLY));
+            }
+        }
+        if let Ok(object) = shapes.get(part)
             && names.get(object.parent()).is_ok_and(|n| n.starts_with("Slates_"))
         {
             slates::lay(&mut commands, &mut meshes, part, &mesh.0, &handle);

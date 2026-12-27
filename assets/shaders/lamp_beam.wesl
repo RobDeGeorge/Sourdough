@@ -7,7 +7,7 @@ import super::air::over_the_sea;
 struct Shine {
     lamp: vec4<f32>,  // the point of the cone, w how strong
     along: vec4<f32>, // which way, w how far
-    size: vec4<f32>,  // cosine of how wide, how high the ground is where it lands
+    size: vec4<f32>,  // cosine of how wide, how high the ground is where it lands, what is left along it, within it
     color: vec4<f32>,
 }
 
@@ -75,10 +75,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         sum += x * x * (0.6 + 0.4 * x) * pow(r, 0.75) * end * mist;
     }
     // Looking along it there is so much of it that it would hide what it lights.
-    let along = 0.1 + 0.9 * sqrt(max(1.0 - da * da, 0.0));
+    // From the seat even its rim is only a few degrees off: so by the square, and there it all but goes.
+    let along = mix(shine.size.z, 1.0, max(1.0 - da * da, 0.0));
     // Standing in it, one is dazzled by the lamp, not lost in fog.
     let deep = (wa / sqrt(max(ww, 0.0001)) - edge) / (1.0 - edge);
-    let veil = mix(1.0, 0.3, smoothstep(0.0, 0.35, deep));
+    let veil = mix(1.0, shine.size.w, smoothstep(0.0, 0.35, deep));
     let much = 1.0 - exp(-sum * turn / off * along * veil * shine.lamp.w);
     // Zero alpha adds to what is behind; anything more would darken it.
     return vec4<f32>(shine.color.rgb * much * over_the_sea(in.world_position.xyz, eye), 0.0);

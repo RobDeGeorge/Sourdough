@@ -19,7 +19,7 @@ use super::boat::Boat;
 use super::hanging::OfLamp;
 use super::merge::Together;
 use super::hearing::heard;
-use super::lights::{Flickers, LAMPLIT, Turn};
+use super::lights::{Flickers, LAMPLIT, SHADOW_ONLY, Turn};
 use super::loose::{Hands, Loose};
 use super::painted::Painted;
 use super::sky::SkyMaterial;
@@ -355,6 +355,10 @@ fn cast(
     }
     *wait = 0.3;
     for (thing, at, bounds, layers, together) in &things {
+        // A copy made for its shadow alone must not be seen.
+        if layers == Some(&SHADOW_ONLY) {
+            continue;
+        }
         let size = at.radius_vec3a(bounds.half_extents);
         let near = (size < 8.0 || together)
             && at.transform_point(bounds.center.into()).distance(wick) - size < ROUND_THE_LAMP

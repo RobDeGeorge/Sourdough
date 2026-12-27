@@ -7,7 +7,7 @@ import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
 import super::air::{air, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, room_of, in_tower, unsteady, hash2, noise2, fbm2, walls2};
-import super::sea_life::{carried, thing, light_net};
+import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
 
 struct Surface {
     kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark, 10 burning wood, 11 coals, 12 driftwood, 13 low plants, 14 a slate roof, 15 a pane of the house, 16 weed in the sea, 17 shells and wrack. y: sway in metres. z: water level. w: 1 for the glass of lamps lit at dusk
@@ -20,6 +20,8 @@ struct Surface {
     path: vec4<f32>,
     prints: array<vec4<f32>, 24>, // footprints: x, z, and which way the foot pointed
     near: array<vec4<f32>, 12>, // loose things: middle and size; the nearest come first
+    pool: vec4<f32>, // the stirred water of src/world/ripples.rs: corner x and z, width, in use
+    rings: array<vec4<f32>, 16>, // sea_life.wesl: ring_wave
     roof: vec4<f32>, // an open shed, all of it below 9 m: its middle, and half its size along x and z; 0 is none
     wood: vec4<f32>, // where needles lie: x, z and how far it reaches; 0 is none
 }
@@ -27,6 +29,40 @@ struct Surface {
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var<uniform> surface: Surface;
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var lamp_map: texture_2d<f32>;
+
+// --- Trunks of the far woods. Change a number, reload the page: this file is not compiled in.
+const FAR_BARK_PLATES: f32 = 0.75;  // how strongly plates of bark stand out
+const FAR_BARK_SHADE: f32 = 0.58;   // light in the deepest dapples of the crown; 1 is none
+const FAR_NEEDLES: f32 = 0.75;      // how strongly tufts stand out in their crowns
+const FAR_BARK_GREY: vec3<f32> = vec3<f32>(1.10, 1.28, 1.42);  // what turns the brown grey in places
+@if(SEA_BED) @group(constants::MATERIAL_BIND_GROUP) @binding(103) var ripples: texture_2d<f32>;
+
+// What stirred water does to the light that came in at `entry` and falls `under` metres
+// below: by how much its net is pushed aside, and how much of it is gathered here.
+// A ray is bent by a quarter of the surface's slope (1 - 1/1.333), so it lands aside by that
+// times the depth; where neighbouring rays land closer together it is brighter by as much as
+// their patch has shrunk. Crests gather, troughs scatter, and a ring draws a ring.
+@if(SEA_BED)
+fn stirred_light(entry: vec2<f32>, under: f32) -> vec3<f32> {
+    let cells = f32(textureDimensions(ripples).x);
+    let at = (entry - surface.pool.xy) / max(surface.pool.z, 0.001) * cells;
+    let rim = min(min(at.x, at.y), min(cells - 1.0 - at.x, cells - 1.0 - at.y));
+    if rim <= 1.0 { return vec3<f32>(0.0, 0.0, 1.0); }
+    let base = vec2<i32>(floor(at));
+    let f = at - floor(at);
+    let w = mix(mix(textureLoad(ripples, base, 0), textureLoad(ripples, base + vec2<i32>(1, 0), 0), f.x),
+        mix(textureLoad(ripples, base + vec2<i32>(0, 1), 0), textureLoad(ripples, base + vec2<i32>(1, 1), 0), f.x), f.y);
+    var narrow = vec3<f32>(0.0);
+    for (var i = 0; i < 16; i++) {
+        if surface.rings[i].w <= 0.0 { break; }
+        narrow += ring_wave(entry, surface.rings[i], 3.0);
+    }
+    // ocean.wesl draws these waves 1.6 times as steep as they are.
+    let bends = 0.25 * 1.6 * under;
+    let some = smoothstep(1.0, 10.0, rim) * smoothstep(0.04, 0.35, air.moon.y) * (1.0 - smoothstep(2.5, 4.5, under));
+    let gathered = rings_capped(rings_gather(w.w, under, RINGS_ON_BED) * ring_light(narrow.z, under));
+    return vec3<f32>(-(w.xy + narrow.xy * RINGS_BEND) * bends * some, mix(1.0, gathered, some));
+}
 
 // Directions to a side of a lamp's square: blender/lib/reach.py folds them so.
 const LAMP_SIDE: f32 = 96.0;
@@ -534,21 +570,31 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
         }
         if surface.kind.x == 4.0 {
             // Boulders, as in reference/mine/lake-shore: some grey, some tan,
-            // broken along flat faces, and eaten into hollows on top.
+            // and eaten into hollows on top. Their flat faces are in the mesh; drawn here they had straight edges.
             let kin = smoothstep(-0.25, 0.25, noise2(p.xz * 0.31 + 12.0));
             c *= mix(vec3<f32>(0.92, 0.97, 1.05), vec3<f32>(1.22, 1.02, 0.80), kin);
-            let hollow = smoothstep(0.02, 0.48, noise2(q * 4.3 + 2.0) + noise2(q2 * 9.0) * 0.35);
+            // From the place itself, not `q`: that changes over from one slice to the other, and
+            // whatever hangs on it alone gets a straight edge there.
+            let eaten = noise3(p * 3.7 + 2.0);
+            let hollow = smoothstep(0.02, 0.48, eaten + noise3(p * 8.3) * 0.35);
             var holes = 0.0;
-            if close > 0.0 { holes = smoothstep(0.30, 0.75, noise2(q * 17.0 + 6.0) + noise2(q2 * 41.0) * 0.2) * close; }
-            relief -= mid_far * hollow * 0.026 + holes * 0.006;
-            c *= 1.0 - mid_far * hollow * 0.20 - holes * 0.20;
+            if close > 0.0 {
+                // Few, in patches, and of every size: all alike they look like hammered clay.
+                let where_ = smoothstep(0.05, 0.40, noise3(p * 1.4 + 23.0)) * close;
+                if where_ > 0.0 { holes = smoothstep(0.25, 0.70, noise3(p * 12.0 + 6.0) + noise3(p * 29.0) * 0.45) * where_; }
+            }
+            // Cracks along the beds, as in reference/rock-turf: a few long ones, that end somewhere.
+            let bed = (p.y + p.x * 0.11 - p.z * 0.08 + noise2(p.xz * 0.9 + 3.0) * 0.10 + noise2(p.xz * 6.0) * 0.012) * 3.1;
+            let thin = 0.004 + dist * 0.0012;
+            let ends = smoothstep(0.0, 0.25, noise2(vec2<f32>((p.x + p.z) * 0.8, floor(bed) * 5.3)));
+            // As wide on a slope as on a wall; and none on a flat top, where a bed would show as a broad band.
+            let steep = sqrt(max(1.0 - facet.y * facet.y, 0.0001));
+            let crack = (1.0 - smoothstep(thin, thin * 2.5, abs(fract(bed) - 0.5) / (3.1 * steep))) * ends * smoothstep(0.35, 0.65, steep) * mid_far;
+            relief -= mid_far * hollow * 0.018 + holes * 0.003 + crack * 0.010;
+            c *= 1.0 - mid_far * hollow * 0.20 - holes * 0.14 - crack * 0.45;
             // Rust in the hollows, pale on the worn ridges between.
             c = mix(c, vec3<f32>(0.190, 0.110, 0.066), hollow * kin * 0.35 * mid_far);
-            c *= 1.0 + mid_far * 0.28 * smoothstep(0.05, 0.40, -noise2(q * 4.3 + 2.0));
-            let a = (p + vec3<f32>(noise2(p.zy * 1.3), noise2(p.xz * 1.3), noise2(p.xy * 1.3)) * 0.10) * vec3<f32>(1.3, 1.9, 1.3);
-            let chunk = floor(a);
-            let luck = hash2(chunk.xz + chunk.y * 7.7);
-            lean = mid_far * (vec3<f32>(luck, fract(luck * 13.1), fract(luck * 7.3)) - 0.5) * vec3<f32>(0.50, 0.30, 0.50);
+            c *= 1.0 + mid_far * 0.28 * smoothstep(0.05, 0.40, -eaten);
         }
         // Lichen and salt in pale blots.
         if mid_far > 0.0 {
@@ -826,6 +872,39 @@ fn bumped(n: vec3<f32>, p: vec3<f32>, h: f32) -> vec3<f32> {
     return tilted / size;
 }
 
+// A shoot of pine: x across it from -1 to 1, y from root to tip, `own` its number.
+// Gives how much light its needles hold there, or less than nothing between them.
+fn needles(at: vec2<f32>, own: f32, foot: f32) -> vec2<f32> {
+    let side = abs(at.x);
+    let hand = select(0.0, 1.0, at.x > 0.0);
+    var best = vec2<f32>(-1.0, 0.0);
+    if side < 0.035 + foot && at.y < 0.80 { best = vec2<f32>(0.30, -1.0); }
+    // Too far to see single needles, draw fewer and stouter ones: all of them, only
+    // wider, close up into a smooth leaf.
+    let fewer = select(1.0, select(0.55, 0.32, foot > 0.055), foot > 0.022);
+    // Two combs over each other: one alone looks like a feather.
+    for (var k = 0.0; k < 2.0; k += 1.0) {
+        let steep = 0.52 + 0.22 * k;
+        let rows = (15.0 - 3.0 * k) * fewer;
+        let t = (at.y - side * steep + side * side * 0.14) * rows + hand * 0.5 + own * 0.37;
+        let row = floor(t);
+        let luck = hash2(vec2<f32>(row + own * 13.0, hand + k * 7.0 + own));
+        let start = (row + 0.5 - hand * 0.5 - own * 0.37) / rows;
+        if start < 0.0 || start > 0.86 { continue; }
+        // They grow in bundles, some long and some short: that is what frays the
+        // outline when single needles are too fine to see.
+        let bundle = hash2(vec2<f32>(floor((row + k) / 2.0) + own * 5.0, hand + 3.0));
+        let long = (0.70 + 0.30 * luck) * mix(0.38, 1.0, bundle) * smoothstep(-0.12, 0.16, start) * (1.0 - 0.60 * smoothstep(0.40, 0.86, start));
+        let off = abs(fract(t) - 0.5 + (luck - 0.5) * 0.35) / rows;
+        let wide = max(0.0095 * (1.0 - 0.6 * side / long), min(foot * 0.55, 0.25 / rows) * (1.15 - 0.75 * side / long));
+        if side < long && off < wide {
+            let bright = 0.62 + 0.55 * side / long + (luck - 0.5) * 0.45;
+            if bright > best.x { best = vec2<f32>(bright, luck); }
+        }
+    }
+    return best;
+}
+
 fn hash_step(x: f32) -> f32 {
     let i = floor(x);
     let a = fract(sin(i * 12.9898) * 437.585);
@@ -850,6 +929,23 @@ fn frosted(c: vec3<f32>, drawn: vec3<f32>, n: vec3<f32>, thick: f32) -> vec3<f32
 
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
+    // Pine needles: `pine` in blender/lib/scenery.py. First of all, so that what lies
+    // between them costs nothing more.
+    var needle = vec2<f32>(0.0);
+    @if(VERTEX_UVS_A) {
+        // Before the question what this is: beside another answer they are not defined.
+        let uv_x = dpdx(in.uv);
+        let uv_y = dpdy(in.uv);
+        if surface.kind.x == 2.0 && in.uv.x > 18.0 {
+            let own = floor((in.uv.x - 18.0) / 4.0);
+            let at = vec2<f32>(in.uv.x - 20.0 - own * 4.0, in.uv.y);
+            let long = vec2<f32>(0.46, 1.0); // so that both ways are in lengths of the shoot
+            needle = needles(at, own, max(length(uv_x * long), length(uv_y * long)) * 0.5);
+            @if(MAY_DISCARD) {
+                if needle.x < 0.0 { discard; }
+            }
+        }
+    }
     var pbr = pbr_input_from_standard_material(in, is_front);
     pbr.material.base_color = alpha_discard(pbr.material.flags, pbr.material.alpha_cutoff, pbr.material.base_color);
     let p = in.world_position.xyz;
@@ -906,6 +1002,20 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         } else if surface.kind.x == 2.0 {
             // Leaves carry their shading in the colour, and alpha is for the wind.
             pbr.material.base_color.a = 1.0;
+            @if(VERTEX_UVS_A) {
+                if in.uv.x > 18.0 {
+                    let n = needle;
+                    var c = pbr.material.base_color.rgb * max(n.x, 0.3) * 1.35;
+                    c *= mix(vec3<f32>(0.90, 1.0, 1.12), vec3<f32>(1.16, 1.02, 0.80), max(n.y, 0.0));
+                    c *= vec3<f32>(1.05, 1.02, 0.74);
+                    if n.y < 0.0 { c = vec3<f32>(0.075, 0.048, 0.030); }
+                    pbr.material.base_color = vec4<f32>(frosted(c, p, in.world_normal, 0.5), 1.0);
+                    pbr.material.perceptual_roughness = 0.75;
+                    pbr.material.reflectance = vec3<f32>(0.2);
+                    // Lit as part of its cloud, whichever side of the leaf this is.
+                    pbr.N = normalize(in.world_normal + vec3<f32>(0.0, 0.0001, 0.0));
+                }
+            }
             @if(MULLEIN && VERTEX_UVS_A) {
                 // Mullein (src/world/mullein.rs). Uv: out from the rib, along the leaf; stem and buds have 2 more.
                 pbr.material.reflectance = vec3<f32>(0.02);
@@ -942,7 +1052,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             }
             @if(!MULLEIN && VERTEX_UVS_A) {
                 // Lantana: `bush` in blender/lib/scenery.py says where on it this is.
-                if in.uv.y > 3.5 {
+                if in.uv.x < 18.0 && in.uv.y > 3.5 {
                     // One small flower: four or five round petals about a gold eye.
                     let q = vec2<f32>(in.uv.x, in.uv.y - 5.0);
                     let out_from = length(q);
@@ -951,7 +1061,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     c = mix(c, vec3<f32>(0.80, 0.34, 0.03), 1.0 - smoothstep(0.20, 0.36, out_from));
                     c *= mix(1.0, 0.45, smoothstep(0.80, 1.0, out_from + (1.0 - petals) * 0.34));
                     pbr.material.base_color = vec4<f32>(c, 1.0);
-                } else if in.uv.y > 1.9 {
+                } else if in.uv.x < 18.0 && in.uv.y > 1.9 {
                     let along = in.uv.y - 2.0;
                     let across = abs(in.uv.x);
                     // Veins run forward from the rib to the teeth. Too fine to
@@ -972,6 +1082,26 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     pbr.material.base_color = vec4<f32>(frosted(c, p, pbr.N, 0.3 + 0.5 * smoothstep(0.7, 1.0, across)), 1.0);
                     pbr.material.perceptual_roughness = 0.62;
                     pbr.N = bumped(pbr.N, p, quilt * 0.0016);
+                }
+            }
+            @if(!VERTEX_UVS_A && VERTEX_COLORS) {
+                // The far woods are one mesh, needles and trunks, and only wood is red
+                // (`woods_mesh` in blender/make_land.py). Plates of bark, and the crown's dapples.
+                if in.color.r > in.color.g * 1.25 {
+                    let q = vec2<f32>((p.x + p.z) * 7.0, p.y * 2.6);
+                    let plate = noise2(q + noise2(q * 0.6) * 0.8);
+                    let dapple = smoothstep(-0.25, 0.35, noise2(vec2<f32>(p.x - p.z, p.y * 0.8) * 0.9 + 4.0));
+                    let mossy = mix(vec3<f32>(1.0), FAR_BARK_GREY, smoothstep(0.0, 0.4, noise2(q * 0.23 + 9.0)));
+                    let c = pbr.material.base_color.rgb * mossy * (1.0 + plate * FAR_BARK_PLATES) * mix(FAR_BARK_SHADE, 1.08, dapple);
+                    pbr.material.base_color = vec4<f32>(c, 1.0);
+                } else if in.color.a < 0.002 {
+                    // Their needles, which no wind moves: tufts and gaps, finer ones only while they can be seen.
+                    let away = distance(p, view.world_position.xyz);
+                    let q = vec2<f32>(p.x * 1.9 + p.y * 1.1, p.z * 1.9 - p.y * 1.3);
+                    var tuft = noise2(q);
+                    if away < 110.0 { tuft += noise2(q * 3.3 + 5.0) * 0.8 * (1.0 - smoothstep(60.0, 110.0, away)); }
+                    if away < 45.0 { tuft += noise2(vec2<f32>(q.x * 13.0 + q.y * 4.0, q.y * 5.0)) * 0.9 * (1.0 - smoothstep(20.0, 45.0, away)); }
+                    pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * clamp(1.0 + tuft * FAR_NEEDLES, 0.35, 1.6), 1.0);
                 }
             }
         } else if surface.kind.x == 3.0 {
@@ -1217,7 +1347,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 let years = noise2(vec2<f32>(out * 90.0 + noise2(q * 14.0) * 0.5, own));
                 let ray = atan2(q.y, q.x) * 2.2 + luck * 6.0;
                 let split = (1.0 - smoothstep(0.02, 0.10, abs(fract(ray) - 0.5) * (0.3 + out * 9.0))) * step(0.45, hash2(vec2<f32>(floor(ray), own))) * smoothstep(0.0, 0.03, out);
-                c *= (0.80 + 0.13 * ring * fine) * (1.0 + years * 0.30 * mid) * (1.0 - 0.30 * exp(-out * 28.0) - split * 0.6 * mid);
+                // Cut wood is paler than the weathered side, whatever board it is.
+                c *= (1.18 - 0.30 * luck) * (1.0 + 0.13 * ring * fine) * (1.0 + years * 0.30 * mid) * (1.0 - 0.30 * exp(-out * 28.0) - split * 0.6 * mid);
                 h = ring * 0.0004 * fine;
             } else {
                 let u = in.uv.x + luck * 40.0;
@@ -1532,7 +1663,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // So far that is the sun or moon alone, its shadows taken out, for no light
         // here comes from all sides. The waves gather only that into a net.
         let sunk = surface.kind.z + air.sky[0].w - p.y;
-        if sunk > 0.0 && sunk < 4.5 && surface.kind.y >= 0.0 { out.color = vec4<f32>(out.color.rgb * light_net(place.xz, sunk), out.color.a); }
+        if sunk > 0.0 && sunk < 4.5 && surface.kind.y >= 0.0 {
+            let entry = came_in(p.xz, sunk);
+            var stirred = vec3<f32>(0.0, 0.0, 1.0);
+            @if(SEA_BED)
+            if surface.pool.w > 0.0 { stirred = stirred_light(entry, sunk); }
+            out.color = vec4<f32>(out.color.rgb * light_net(entry + place.xz - p.xz + stirred.xy, sunk) * stirred.z, out.color.a);
+        }
         @if(MULLEIN) { pbr.material.base_color = vec4<f32>(shaded, 1.0); }
         let metal = pbr.material.metallic;
         // The panes round the great lamp let its light out; they are not lit up by it.

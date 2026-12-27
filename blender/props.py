@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 from cairn import cairn
 from grain import grain
 from shade import shade
+import worn
 from mindtide import each, finish, material
 
 WOOD = {"PBR_DockPlanks", "PBR_DarkTimber"}
@@ -46,26 +47,30 @@ def wood(name):
 
 
 def crate(seed=1, size=(0.62, 0.44, 0.36)):
-    """A slatted fish crate: gaps between the boards, battens inside the ends."""
-    r = random.Random(seed)
-    bm = bmesh.new()
-    x, y, z = size
-    t = 0.016
-    for side in (-1, 1):
-        for i in range(3):  # long sides
-            h = z / 3 - 0.018
-            board(bm, (x, t, h), (0, side * (y - t) / 2, z * (i + 0.5) / 3 + r.uniform(-1, 1) * 0.003),
-                  Matrix.Rotation(r.uniform(-1, 1) * 0.008, 4, "Y"), wear=r)
-        for i in range(3):  # ends
-            h = z / 3 - 0.012
-            board(bm, (t, y - 2 * t - 0.002, h), (side * (x / 2 - t / 2 - 0.022), 0, z * (i + 0.5) / 3), wear=r)
-        for e in (-1, 1):
-            board(bm, (0.030, 0.030, z - 0.012), (side * (x / 2 - 0.055), e * (y / 2 - t - 0.016), z / 2 + 0.004), mat=1, wear=r)
-    for i in range(4):  # floor
-        w = (y - 2 * t) / 4
-        board(bm, (x - 0.08, w - 0.012, t), (0, -y / 2 + t + w * (i + 0.5), 0.022), wear=r)
-    me = finish(f"Own_Crate_{seed}", bm, [wood("PBR_DockPlanks"), wood("PBR_DarkTimber")], 25)
-    return me
+    return worn.crate(f"Own_Crate_{seed}", seed, size, wood("PBR_DockPlanks"), wood("PBR_DarkTimber"), material("Iron_Forged", (0.02, 0.02, 0.022), 0.6, 0.8))
+
+
+def plain(o, name):
+    """Solid as its unworn self. Staves and boards that stick out by a finger's width made a
+    pushed barrel tip and lift whoever pushed it. The file keeps these meshes for that alone."""
+    if name in bpy.data.meshes:
+        o["solid_as"] = name
+    elif Path(bpy.data.filepath).stem == "twinmoon_cove":
+        raise ValueError(f"the mesh {name} is gone, and {o.name} would be solid as drawn")
+    else:
+        print(f"note: no mesh {name} here, so {o.name} is solid as drawn")
+
+
+def barrels():
+    """Every barrel its own."""
+    for n, o in enumerate(sorted((o for o in bpy.data.objects if o.type == "MESH" and "Barrel" in o.name), key=lambda o: o.name)):
+        old, name = o.data, f"Own_Barrel_{n}"
+        if name in bpy.data.meshes:
+            bpy.data.meshes[name].name = name + "_old"
+        o.data = worn.barrel(name, n + 1, wood("PBR_DockPlanks"), material("Iron_Forged", (0.02, 0.02, 0.022), 0.6, 0.8))
+        plain(o, "Plain_Barrel")
+        if not old.users:
+            bpy.data.meshes.remove(old)
 
 
 def tube(bm, points, radius, mat, sides=6, closed=False):
@@ -773,6 +778,20 @@ def main():
     round_tower()
     if "LanternDock_Structure" in bpy.data.objects:
         brackets(bpy.data.objects["LanternDock_Structure"])
+    if "LanternDock_Planks" in bpy.data.objects:
+        deck = bpy.data.objects["LanternDock_Planks"]
+        if "Plain_Deck" in bpy.data.meshes:  # worn afresh from the plain boards, so this can be run again and again
+            old, deck.data = deck.data, bpy.data.meshes["Plain_Deck"].copy()
+            deck["deck_worn"] = 0
+            if not old.users:
+                bpy.data.meshes.remove(old)
+            deck.data.name = "LanternDock_Planks"
+        boards = worn.wear_deck(deck)
+        if not boards:
+            raise ValueError("no board of the dock was found to wear")
+        print(f"wore {boards} deck boards")
+        plain(deck, "Plain_Deck")
+    barrels()
     made = {
         "crate1": crate(1), "crate2": crate(2, (0.56, 0.42, 0.33)), "crate3": crate(3, (0.60, 0.40, 0.17)), "bucket": bucket(),
         "green": glass_float("Green", (0.035, 0.17, 0.12), 0.17), "amber": glass_float("Amber", (0.34, 0.115, 0.018), 0.13),
@@ -789,6 +808,8 @@ def main():
             o.rotation_euler = (up.to_track_quat("Z", "Y").to_matrix() @ Matrix.Rotation(turn, 3, "Z")).to_euler()
         o["solid"] = "loose"
         o["density"] = DENSITY[what.rstrip("123")]
+        if what.startswith("crate"):
+            plain(o, f"Plain_Crate_{what[-1]}")
         world.objects.link(o)
     for name, x, y, z, turn, wide in SEATS.get(area, []):
         place_seat(world, name, (x, y, ground(x, y) if z is None else z), turn, wide)
