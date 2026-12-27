@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""What the owner should look at goes on their dashboard: http://192.168.0.165:8800/dashboard
+
+  scripts/dash ask "One plain sentence: what you ask, what a Yes sets going" --kind look|model|plan|live
+        --picture now.jpg [--before before.jpg] [--commit abc1234] --as NAME
+        --kind live needs --commit, the very commit that would go live. Needs their Yes or No. At most ten are open at a time. A Yes counts for exactly this: words, commit, pictures
+  scripts/dash show "What there is to see" --picture now.jpg [--before before.jpg] --as NAME
+        only to look at. No test shots, nothing they have seen nearly the same
+  scripts/dash rhea [--name "Lobster pot"] [--step "3 of 5: ropes"] [--state working|waiting|stopped]
+        [--temperature 71] [--picture preview.jpg] --as NAME       the panel "Rhea now"; what is left out stays
+  scripts/dash answers [N]          their answers, newest first. changed = not the thing they said Yes to: ask again
+  scripts/dash free zion|rhea       what the owner has set: BUSY ends with 1. FREE, or not set, ends with 0, and
+                                    then you look for a running game there first: one that runs always means BUSY
+  scripts/dash withdraw N "why" --as NAME     your own, no longer to be answered or looked at
+
+Deleting, money, security, permissions and the rulebook are not asked here: the owner says those in chat.
+Only the owner answers, on the page, with their passcode. Nobody answers for them.
+"""
+import datetime, fcntl, json, os, re, subprocess, sys, tempfile, urllib.request
+
+DIR = os.environ.get("MINDTIDE_DASHBOARD", "/home/kora/mindtide-board/dashboard")
+REPO = os.environ.get("MINDTIDE_DIR", "/home/kora/mindtide")
+SERVER = os.environ.get("MINDTIDE_DASH_SERVER", "http://127.0.0.1:8800")
+KINDS, STATES, MOST_OPEN = ("look", "model", "plan", "live"), ("working", "waiting", "stopped"), 10
+
+
+def stop(why):
+    sys.exit("dash: " + why)
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def everything():
+    try:
+        with urllib.request.urlopen(SERVER + "/api/dashboard", timeout=10) as r:
+            return json.load(r)
+    except (OSError, ValueError) as e:
+        stop(f"the server does not answer ({e}). Nothing was read, so take every machine as BUSY and nothing as answered")
+
+
+def write(path, data):
+    fd, name = tempfile.mkstemp(prefix=".new_", dir=os.path.dirname(path))
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.chmod(name, 0o644)
+    os.replace(name, path)
+
+
+def jpeg(path):
+    if not os.path.isfile(path):
+        stop(f"no such picture: {path}")
+    made = subprocess.run(["magick", path + "[0]", "-auto-orient", "-resize", "2000x2000>", "-strip", "-quality", "88", "jpg:-"], capture_output=True)
+    if made.returncode or not made.stdout.startswith(b"\xff\xd8"):
+        stop(f"not a picture: {path}")
+    return made.stdout
+
+
+def options(args, known):
+    rest, got = [], {}
+    while args:
+        a = args.pop(0)
+        if a.startswith("--"):
+            if a[2:] not in known or not args:
+                stop(f"{a}: not known here, or nothing after it. Bare scripts/dash says what there is")
+            got[a[2:]] = args.pop(0)
+        else:
+            rest.append(a)
+    return rest, got
+
+
+def post(asks, args):
+    rest, got = options(args, ("picture", "before", "as") + (("kind", "commit") if asks else ()))
+    if len(rest) != 1 or not rest[0].strip():
+        stop("one sentence, in quotes")
+    text = " ".join(rest[0].split())
+    if len(text) > 200:
+        stop(f"{len(text)} letters; 200 at most. One plain sentence")
+    if "picture" not in got and got.get("kind") != "plan":
+        stop("it needs --picture")
+    if asks and got.get("kind") not in KINDS:
+        stop("--kind look, model, plan or live. Anything else the owner is asked in chat")
+    commit = got.get("commit", "")
+    if got.get("kind") == "live" and not re.fullmatch(r"[0-9a-f]{7,40}", commit):
+        stop("--kind live needs --commit with the number of the commit. A branch goes on, and the Yes would not know")
+    if commit:
+        found = subprocess.run(["git", "-C", REPO, "rev-parse", "--verify", "--quiet", commit + "^{commit}"], capture_output=True, text=True)
+        commit = found.stdout.strip()
+        if found.returncode or not commit:
+            stop("no such commit")
+    pictures = {name: jpeg(got[arg]) for arg, name in (("before", "before"), ("picture", "now")) if arg in got}
+    folder = os.path.join(DIR, "items")
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(DIR, ".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if asks:
+            waiting = everything()["needs"]
+            if len(waiting) >= MOST_OPEN:
+                stop(f"{len(waiting)} questions wait for the owner already, and ten are the most. Withdraw one of yours, or wait")
+        number = max([int(m[1]) for m in (re.match(r"(\d+)[.-]", n) for n in os.listdir(folder)) if m], default=0) + 1
+        for name, data in pictures.items():
+            write(os.path.join(folder, f"{number}-{name}.jpg"), data)
+        item = {"id": number, "ask": asks, "kind": got.get("kind", "look"), "text": text, "who": got["as"], "commit": commit, "at_iso": now()}
+        write(os.path.join(folder, f"{number}.json"), (json.dumps(item, indent=2, ensure_ascii=False) + "\n").encode())
+    print(f"{number}: on the dashboard" + (". Their answer: scripts/dash answers " + str(number) if asks else ""))
+
+
+def rhea(args):
+    rest, got = options(args, ("name", "step", "state", "temperature", "picture", "as"))
+    if rest or not set(got) - {"as"}:
+        stop("rhea takes --name, --step, --state, --temperature, --picture")
+    if got.get("state", "working") not in STATES:
+        stop("--state working, waiting or stopped")
+    path = os.path.join(DIR, "rhea.json")
+    os.makedirs(DIR, exist_ok=True)
+    with open(os.path.join(DIR, ".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            with open(path, encoding="utf-8") as f:
+                told = json.load(f)
+        except (OSError, ValueError):
+            told = {}
+        told.update({k: got[k] for k in ("name", "step", "state") if k in got})
+        if "temperature" in got:
+            try:
+                told["temperature"] = round(float(got["temperature"]))
+            except ValueError:
+                stop("--temperature takes a number")
+        if "picture" in got:
+            write(os.path.join(DIR, "rhea.jpg"), jpeg(got["picture"]))
+        told.update(who=got["as"], at_iso=now())
+        write(path, (json.dumps(told, indent=2, ensure_ascii=False) + "\n").encode())
+    print("Rhea now: told")
+
+
+def main():
+    args = sys.argv[1:]
+    if not args:
+        print(__doc__.strip())
+        return
+    what = args.pop(0)
+    if what in ("ask", "show", "rhea", "withdraw") and "--as" not in args:
+        stop("say who you are: --as NAME")
+    if what in ("ask", "show"):
+        post(what == "ask", args)
+    elif what == "rhea":
+        rhea(args)
+    elif what == "free":
+        if args not in (["zion"], ["rhea"]):
+            stop("free zion, or free rhea")
+        free = everything()["machines"][args[0]]["free"]
+        print({True: "FREE. Look for a running game there first", False: "BUSY"}.get(free, "NOT SET, so free while no game runs there. Look for one first"))
+        sys.exit(1 if free is False else 0)
+    elif what == "answers":
+        if args and not args[0].isdigit():
+            stop("answers, or answers N")
+        d = everything()
+        some = [i for i in {i["id"]: i for i in d["needs"] + d["history"]}.values() if not args or i["id"] == int(args[0])]
+        for i in sorted(some, key=lambda i: i["id"], reverse=True):
+            print(f"{i['id']}  {i['state'].upper()}  {i['who']}: {i['text']}{'  ' + i['commit'] if i['commit'] else ''}")
+            for a in i["said"]:
+                print(f"      {a['at_iso'][:16].replace('T', ' ')} UTC  {a['answer']}{': ' + a['comment'] if a['comment'] else ''}")
+        if not some:
+            print("nothing there")
+    elif what == "withdraw":
+        rest, got = options(args, ("as",))
+        if len(rest) != 2 or not rest[0].isdigit():
+            stop('withdraw N "why" --as NAME')
+        path = os.path.join(DIR, "items", f"{int(rest[0])}.json")
+        if not os.path.isfile(path):
+            stop("no such number")
+        with open(path, encoding="utf-8") as f:
+            item = json.load(f)
+        if item["who"] != got["as"]:
+            stop(f"that one is {item['who']}'s")
+        item["withdrawn"] = rest[1]
+        write(path, (json.dumps(item, indent=2, ensure_ascii=False) + "\n").encode())
+        print(f"{rest[0]}: withdrawn")
+    else:
+        stop("did not understand that. Bare scripts/dash says what there is")
+
+
+main()
