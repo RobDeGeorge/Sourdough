@@ -153,6 +153,7 @@ waiting for tests, most of them speed tests of the same slowdown. So:
    such as `claude-eyes`. Review what waits before you start something new.
 5. A batch: `scripts/mt deploy <commit> --owner-ok work/one,work/two --as yourname`. It names every branch
    the owner said yes to; one that is missing stops the lot, for nothing rides along. Then batch again without it.
+   Add `--news "The ship has lamps"`: up to 120 letters in the owner's words, no full stop. Whoever plays on the desktop reads it when the new version is offered.
    Who passed first goes live first: it stops when somebody else has passed within the hour and still waits. Ask them; then `--go-first`.
    One branch: `scripts/mt deploy --as yourname`, or `scripts/mt deploy <commit> --as yourname` if you have
    gone on since. If somebody went live first it tells you to

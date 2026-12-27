@@ -168,7 +168,7 @@ build_to_come() {
   echo $((has < most ? most - has : 0))
 }
 # A world takes 2 GB, within its first minute; afterwards it has what it needs. The large land takes 3.7. Trials are called mindtide-few and the like;
-# what cargo calls so in deps/ are the unit tests.
+# the unit tests cargo calls mindtide-<16 letters>, in deps/ or in build/.../out/.
 # A browser with the game in it takes 3.4, within 20 seconds: on 27 December at 4:43 one had just begun and a world on the
 # large land was counted as a small one, a third set out, and 1.4 GB was left.
 world_takes() { case "${1:-}" in island*) echo 4000 ;; *) echo 2000 ;; esac; } # area
@@ -184,7 +184,7 @@ worlds_to_come() {
       [[ "$has" =~ ^[0-9]+$ ]] || has=0
     fi
     [ "$has" -ge "$takes" ] || n=$((n + takes - has))
-  done < <(ps -eo pid,etimes,rss,args | awk '$2 < 60 && $4 ~ /(^|\/)mindtide[^\/.]*$/ && $4 !~ /\/deps\// {print "world", $1, int($3 / 1024)}
+  done < <(ps -eo pid,etimes,rss,args | awk '$2 < 60 && $4 ~ /(^|\/)mindtide[^\/.]*$/ && $4 !~ /\/deps\/|\/mindtide-[0-9a-f]{16}$/ {print "world", $1, int($3 / 1024)}
     $2 < 60 && $4 ~ /chrom/ && / --user-data-dir=[^ ]*\/(mt|mindtide-web)-/ && !/ --type=/ {print "browser", $1, 0}')
   echo "$n"
 }
@@ -383,7 +383,7 @@ walk_place() {
 }
 # For a world that is no walk: waits for room and a place, which it holds in `place` until it ends. The next one looks at
 # the memory only after this one has begun: from then on `worlds_to_come` counts it.
-is_world() { case "$1" in */deps/*) return 1 ;; esac; case "${1##*/}" in *.*) return 1 ;; mindtide*) [ -f "$1" ] && [ -x "$1" ] ;; *) return 1 ;; esac; }
+is_world() { [[ ! "$1" =~ /deps/|/mindtide-[0-9a-f]{16}$ ]] || return 1; case "${1##*/}" in *.*) return 1 ;; mindtide*) [ -f "$1" ] && [ -x "$1" ] ;; *) return 1 ;; esac; }
 world_place() { # area
   local said="" starting need; need=$(($(world_takes "${1:-}") + 1500))
   while :; do
@@ -1393,7 +1393,7 @@ t_desktop() {
     cp target/release/mindtide dist/desktop/mindtide
   fi
   find web/desktop -maxdepth 1 -type f -exec cp {} dist/desktop/ \;
-  python3 "$TOOLS/scripts/desktop_list.py" dist "$(vouched)" "$(git log -1 --no-merges --format=%s)"
+  python3 "$TOOLS/scripts/desktop_list.py" dist "$(vouched)" "" # what is new: `deploy --news`
   squeeze dist/desktop # the program too: it is most of what travels
 }
 # As a player's computer gets it: installed from this build by the launcher, started, round the ten spots.
@@ -1544,8 +1544,9 @@ t_after() {
 }
 
 t_deploy() {
-  local who="" said="" commit="" d tried yes="" b sha past="" others
-  while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; --owner-said-so) said=1 ;; --owner-ok) yes=${2:-}; shift ;; --go-first) past=1 ;; *) commit=$1 ;; esac; shift; done
+  local who="" said="" commit="" d tried yes="" b sha past="" others news=""
+  while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; --owner-said-so) said=1 ;; --owner-ok) yes=${2:-}; shift ;; --go-first) past=1 ;; --news) news=${2:-}; shift ;; *) commit=$1 ;; esac; shift; done
+  [ "${#news}" -le 120 ] || { echo "the news has ${#news} letters; there is room for 120"; exit 1; }
   if [ -z "$commit" ]; then [ -z "$(git status --porcelain)" ] || { echo "commit your work first, or name the commit to put live"; exit 1; }; fi
   # Called by the live copy's own path it stands in the live folder, where there is nothing to put live.
   if [ "$PWD" = "$LIVE" ] && [ -n "$commit$who" ]; then echo "nothing went live: this is the live folder. Use scripts/mt deploy in your own"; exit 1; fi
@@ -1591,6 +1592,15 @@ t_deploy() {
       echo "passed before this one, and not live yet:"; echo "$others"
       [ -n "$past" ] || { echo "if this goes live first they must be checked all over again. Ask them; if they agree, or cannot go live soon: --go-first"; exit 1; }
     fi
+    # For whoever plays on the desktop, beside "A new version is there". Without it only that is said.
+    [ -z "$news" ] || python3 - "$d/dist/desktop/version.json" "$news" <<'P'
+import json, os, sys
+at, news = sys.argv[1:]
+said = json.load(open(at)); said["what"] = news
+with open(at + ".new", "w") as f:
+    json.dump(said, f)
+os.replace(at + ".new", at)
+P
     if [ "$(cat "$d/kind")" != files ]; then put_live "$commit" "$d/dist"
     else
       put_live "$commit" "$d/dist" "$who"
