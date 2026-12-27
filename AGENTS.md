@@ -106,7 +106,10 @@ waiting for tests, most of them speed tests of the same slowdown. So:
    mean it to, or did not though you did, is a fault. Look before you go on.
 2. Commit. Then `scripts/mt quick` in your own folder: it builds and runs the unit tests. A few
    minutes, no turn to wait for, and no branch joins a batch without it. Changed how one moves, or what is
-   solid? `scripts/mt quick walks` does the walks too, which wait for a turn. It opens no browser and measures nothing.
+   solid? `scripts/mt quick walks` does the walks too. Neither waits for a turn: nothing is drawn. So a walk
+   does not see that something looks wrong or is not drawn at all; `scripts/mt turn scripts/mt walk --drawn <route>`
+   takes pictures. Changed how the ship flies or looks? Do that with `tests/routes/cove_ship.json`, and show
+   those pictures for the review. `quick` opens no browser and measures nothing.
 3. **The full check, together with others:** is anybody else's branch ready, or soon? The board says.
    `scripts/mt batch work/one work/two work/three --as yourname > target/night/batch.log 2>&1 &`, two to five of them.
    They are put together when the turn comes, on what is live then, so somebody else going live

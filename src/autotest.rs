@@ -3,9 +3,22 @@
 //! `MINDTIDE_ROUTE=tests/routes/x.json mindtide` drives `PlayerIntent`, the
 //! same thing the keyboard drives, then exits 0 if every leg went as expected.
 //! Screenshots land in `MINDTIDE_SHOTS`.
+//!
+//! With `MINDTIDE_BLIND=1` as well nothing is drawn: no window, no graphics
+//! card, no pictures. Every frame is a sixtieth of a second of the world's time
+//! however long it took, so the walk goes as fast as the processor can.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use bevy::app::{PluginGroupBuilder, ScheduleRunnerPlugin};
 use bevy::prelude::*;
+use bevy::render::render_resource::{CachedPipelineState, PipelineCache};
+use bevy::render::settings::WgpuSettings;
+use bevy::render::{Render, RenderApp, RenderPlugin, RenderSystems};
+use bevy::time::TimeUpdateStrategy;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use bevy::window::ExitCondition;
 use serde::Deserialize;
 
 use crate::area::CurrentArea;
@@ -129,6 +142,7 @@ struct Run {
     /// Where the thing that should move was.
     thing_was: Option<Vec3>,
     failures: u32,
+    begun: bool,
     shots: Option<String>,
     /// Counts down after the walk so the picture settles before it is taken.
     settling: Option<u32>,
@@ -137,6 +151,8 @@ struct Run {
     passed: usize,
     lingered: f32,
     heard: String,
+    /// Frames waited for shaders before closing.
+    waited: u32,
 }
 
 /// A place to take a picture from: eye and target.
@@ -169,6 +185,25 @@ struct View {
     splash: Option<[f32; 4]>,
 }
 
+/// How many shaders are still being built, on other threads. What waits for one is not drawn,
+/// and the graphics driver crashes if the game closes meanwhile.
+static UNBUILT: AtomicUsize = AtomicUsize::new(0);
+
+fn count_unbuilt(cache: Res<PipelineCache>) {
+    let unbuilt = cache.pipelines().filter(|p| matches!(p.state, CachedPipelineState::Queued | CachedPipelineState::Creating(_)));
+    UNBUILT.store(unbuilt.count() + cache.waiting_pipelines().count(), Ordering::Relaxed);
+}
+
+/// Whether to wait for shaders, `waited` frames so far. Not for ever: one may be broken.
+fn unbuilt(waited: &mut u32) -> bool {
+    let wait = UNBUILT.load(Ordering::Relaxed) > 0 && *waited < 1200;
+    *waited = if wait { *waited + 1 } else { 0 };
+    wait
+}
+
+/// Every picture comes out the same, however fast the machine.
+const TICK: Duration = Duration::from_micros(16_667);
+
 #[derive(Resource)]
 struct Photos {
     views: Vec<View>,
@@ -181,6 +216,8 @@ fn take_photos(
     mut commands: Commands,
     mut photos: ResMut<Photos>,
     mut settled: Local<u32>,
+    mut waited: Local<u32>,
+    mut clock: ResMut<TimeUpdateStrategy>,
     mut requests: MessageWriter<crate::messages::ToGame>,
     mut hands: ResMut<crate::world::loose::Hands>,
     tide: Res<crate::world::tide::Tide>,
@@ -194,6 +231,15 @@ fn take_photos(
         return;
     }
     let (index, step) = (photos.frame / PHOTO_FRAMES, photos.frame % PHOTO_FRAMES);
+    // The world stands still while something is not ready to be drawn.
+    let wait = step > 2 && unbuilt(&mut waited);
+    *clock = TimeUpdateStrategy::ManualDuration(if wait { Duration::ZERO } else { TICK });
+    if wait {
+        return;
+    }
+    if index >= photos.views.len() && unbuilt(&mut waited) {
+        return;
+    }
     photos.frame += 1;
     let Some(view) = photos.views.get(index) else {
         exit.write(AppExit::Success);
@@ -236,15 +282,31 @@ const THROW_FRAME: u32 = 75;
 /// How long a thing is carried before it is thrown.
 const GRAB_TIME: u32 = 60;
 
+/// Whether to walk without drawing anything.
+pub fn blind() -> bool {
+    std::env::var("MINDTIDE_BLIND").is_ok() && std::env::var("MINDTIDE_ROUTE").is_ok()
+}
+
+/// The engine without a window or a renderer.
+pub fn without_drawing(plugins: PluginGroupBuilder) -> PluginGroupBuilder {
+    plugins
+        .set(WindowPlugin { primary_window: None, exit_condition: ExitCondition::DontExit, ..default() })
+        .set(RenderPlugin { render_creation: WgpuSettings { backends: None, ..default() }.into(), ..default() })
+        .disable::<bevy::winit::WinitPlugin>()
+        .add(ScheduleRunnerPlugin::run_loop(Duration::ZERO))
+}
+
 pub struct AutotestPlugin;
 
 impl Plugin for AutotestPlugin {
     fn build(&self, app: &mut App) {
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            render.add_systems(Render, count_unbuilt.in_set(RenderSystems::Cleanup));
+        }
         if let Ok(path) = std::env::var("MINDTIDE_PHOTOS") {
             let text = std::fs::read_to_string(&path).expect("MINDTIDE_PHOTOS should be readable");
             let views: Vec<View> = serde_json::from_str(&text).expect("views should be valid");
-            // Every picture comes out the same, however fast the machine.
-            app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_micros(16_667)));
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(TICK));
             app.insert_resource(Photos { views, frame: 0 }).add_systems(
                 Update,
                 (
@@ -257,6 +319,9 @@ impl Plugin for AutotestPlugin {
         let Ok(path) = std::env::var("MINDTIDE_ROUTE") else { return };
         let text = std::fs::read_to_string(&path).expect("MINDTIDE_ROUTE should be readable");
         let route: Route = serde_json::from_str(&text).expect("route should be valid");
+        if blind() {
+            app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(TICK));
+        }
         app.insert_resource(Run {
             legs: route.legs,
             index: 0,
@@ -267,29 +332,51 @@ impl Plugin for AutotestPlugin {
             rescued: false,
             thing_was: None,
             failures: 0,
-            shots: std::env::var("MINDTIDE_SHOTS").ok(),
+            begun: false,
+            shots: std::env::var("MINDTIDE_SHOTS").ok().filter(|_| !blind()),
             settling: None,
  rowing: 0.0,
  passed: 0,
             lingered: 0.0,
             heard: String::new(),
+            waited: 0,
         })
         .add_systems(
             PreUpdate,
             drive.after(IntentSystems).run_if(in_state(AppState::Playing)),
         )
-        .add_systems(Update, give_up.run_if(not(in_state(AppState::Playing))));
+        .add_systems(Update, (give_up.run_if(not(in_state(AppState::Playing))), hurry_up));
     }
 }
 
-fn give_up(
-    time: Res<Time<Real>>,
-    mut waited: Local<f32>,
-    mut exit: MessageWriter<AppExit>,
-) {
-    *waited += time.delta_secs();
-    if *waited > 180.0 {
+/// Seconds by the clock on the wall, which the world's time need not follow. A
+/// frame counts for a second at most: `mt spare` may have had us stand still.
+#[derive(Default)]
+struct Stopwatch(Option<Instant>, f32);
+
+impl Stopwatch {
+    fn read(&mut self) -> f32 {
+        let since = self.0.replace(Instant::now()).map_or(0.0, |t| t.elapsed().as_secs_f32());
+        self.1 += since.min(1.0);
+        self.1
+    }
+}
+
+fn give_up(mut watch: Local<Stopwatch>, mut exit: MessageWriter<AppExit>) {
+    if watch.read() > 180.0 {
         println!("FAIL  the area never finished loading");
+        exit.write(AppExit::error());
+    }
+    // With nothing to draw this would go round thousands of times a second.
+    if blind() {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// Each leg has a limit in the world's time; this is for a world that hangs or crawls.
+fn hurry_up(mut watch: Local<Stopwatch>, run: Res<Run>, mut exit: MessageWriter<AppExit>) {
+    if watch.read() > 900.0 {
+        println!("FAIL  not done after fifteen minutes, at leg {} of {}", run.index + 1, run.legs.len());
         exit.write(AppExit::error());
     }
 }
@@ -310,6 +397,11 @@ fn drive(
     mut told: MessageReader<ToUi>,
     mut exit: MessageWriter<AppExit>,
 ) {
+    if !run.begun {
+        run.begun = true;
+        // `mt walk` waits for this line before it starts the next one: everything is loaded.
+        println!("the walk begins");
+    }
     let (mut motion, mut mode) = player.into_inner();
     let run = &mut *run;
     intent.travel = Vec3::ZERO;
@@ -321,6 +413,9 @@ fn drive(
     }
 
     let Some(mut leg) = run.legs.get(run.index).cloned() else {
+        if unbuilt(&mut run.waited) {
+            return;
+        }
         println!("{} legs, {} failed", run.legs.len(), run.failures);
         exit.write(if run.failures == 0 { AppExit::Success } else { AppExit::error() });
         return;
