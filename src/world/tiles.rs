@@ -627,16 +627,23 @@ fn set_down(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>,
 }
 
 /// Loose things lie still while there is no solid ground under them, or they
-/// would be through the land before anybody comes near.
-fn hold(origin: Res<Origin>, mut commands: Commands, land: Res<Land>, things: Query<(Entity, &Transform, Has<RigidBodyDisabled>), With<Loose>>) {
+/// would be through the land before anybody comes near. The ground of a place that is set into the land
+/// came with it, dock and all: there they drop and settle at once, as they do in that place alone.
+/// Held first and let go later, the lantern on the dock fell over, and lay between two planks.
+fn hold(origin: Res<Origin>, area: Res<CurrentArea>, mut commands: Commands, land: Res<Land>, things: Query<(Entity, &Transform, Has<RigidBodyDisabled>), With<Loose>>) {
     for (thing, at, held) in &things {
-        let bare = !land.solid.contains_key(&Square::holding(at.translation, SMALLEST, *origin));
+        let bare = !on_own_ground(at.translation, area.def.own_ground) && !land.solid.contains_key(&Square::holding(at.translation, SMALLEST, *origin));
         if bare && !held {
             commands.entity(thing).insert(RigidBodyDisabled);
         } else if held && !bare {
             commands.entity(thing).remove::<RigidBodyDisabled>();
         }
     }
+}
+
+/// A metre from its edge the land's own pieces count again: what lies there may roll onto them.
+fn on_own_ground(at: Vec3, half: Option<f32>) -> bool {
+    half.is_some_and(|half| at.xz().abs().max_element() < half - 1.0)
 }
 
 pub(super) fn fall_behind(origin: Res<Origin>, land: Res<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut behind: ResMut<Behind>) {
@@ -951,6 +958,13 @@ mod tests {
 
     fn points(raw: &[u8]) -> Points<'_> {
         Points { raw, row: STEPS + 1, all: (STEPS + 1) * (STEPS + 1), from: (0, 0), every: 1, low: 0.0, span: 65.535 }
+    }
+
+    #[test]
+    fn only_things_on_land_in_tiles_wait_for_it() {
+        let lantern = Vec3::new(-2.95, 1.32, -10.55);
+        assert!(on_own_ground(lantern, Some(60.0)) && !on_own_ground(lantern, None));
+        assert!(!on_own_ground(Vec3::new(59.5, 4.0, 0.0), Some(60.0)) && !on_own_ground(Vec3::new(0.0, 4.0, 104.0), Some(60.0)));
     }
 
     /// Not a test but a list, of a land that is there: where its heaths stand.
