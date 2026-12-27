@@ -65,6 +65,7 @@ pub mod tiles;
 pub mod tune;
 pub mod water;
 mod wind;
+mod yard;
 
 pub use collision::physics;
 
@@ -130,6 +131,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tiles::TilesPlugin);
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
+        app.add_plugins(yard::YardPlugin);
     }
 }
 

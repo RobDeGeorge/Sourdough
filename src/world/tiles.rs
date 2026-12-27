@@ -74,6 +74,11 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// The middle of an open place, by its name.
+    pub(super) fn place(&self, name: &str) -> Option<Vec2> {
+        self.places.iter().find(|p| p.name == name).map(|p| p.at)
+    }
+
     /// Whether something that grows would be in the way here.
     pub(super) fn kept_free(&self, p: Vec2) -> bool {
         self.places.iter().any(|place| place.holds(p)) || self.ways.iter().any(|w| w.distance_squared(p) < 1.9 * 1.9)
@@ -82,6 +87,8 @@ impl Plan {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Place {
+    #[serde(default)]
+    name: String,
     at: Vec2,
     wide: f32,
 }

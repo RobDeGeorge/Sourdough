@@ -7,5 +7,6 @@
   "island": { "on": false, "what": "the desktop version opens on the whole island instead of the cove alone; from the next arrival on" },
   "shadow_view": { "on": true, "what": "the shadow map leaves out what cannot shade anything in view; nothing should look different" },
   "ship_jets": { "on": true, "what": "the blue jets behind the ship's engines" },
-  "ship_lamp": { "on": false, "what": "the lamp in the ship's nose at night: its beam, and its light on the ground" }
+  "ship_lamp": { "on": false, "what": "the lamp in the ship's nose at night: its beam, and its light on the ground" },
+  "yard": { "on": true, "reload": true, "what": "the open shed, the workbench, the timber and the sawhorses in the workshop yard of the island" }
 }
