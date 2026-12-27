@@ -798,8 +798,11 @@ SOLID = {
 def great_boulder():
     """The big stone on the cove's beach, modelled by itself after reference/mine/lake-shore/02. In metres;
     its zero is where the sand is."""
-    if "Boulder_Great" in bpy.data.meshes:
-        return bpy.data.meshes["Boulder_Great"]
+    # The one from the last build is not taken again: the model may have changed since.
+    if old := bpy.data.meshes.get("Boulder_Great"):
+        old.name = "Boulder_Great_old"
+        if not old.users:
+            bpy.data.meshes.remove(old)
     file = Path(__file__).resolve().parents[1] / "models/great_boulder.blend"
     with bpy.data.libraries.load(str(file)) as (inside, wanted):
         wanted.objects = [n for n in inside.objects if n == "Boulder_Great"]
