@@ -66,10 +66,10 @@ pub fn wading(deep: f32) -> f32 {
 pub fn advance(m: &mut Motion, swim: &mut Swim, solids: &Solids, intent: &PlayerIntent, jump: bool, surface: Option<f32>, dt: Duration) -> bool {
     let secs = dt.as_secs_f32();
     if let Swim::Climbing { from, clear, to, done } = swim {
-        *done = (*done + secs / CLIMB).min(1.0);
+        *done = (*done + secs / (CLIMB + 0.4 * from.distance(*clear))).min(1.0);
         // Off from under the edge, up, then over it.
         let ease = |t: f32| t.clamp(0.0, 1.0).powi(2) * (3.0 - 2.0 * t.clamp(0.0, 1.0));
-        let (off, up, over) = (ease(*done / 0.25), ease((*done - 0.1) / 0.6), ease((*done - 0.6) / 0.4));
+        let (off, up, over) = (ease(*done / 0.3), ease((*done - 0.12) / 0.58), ease((*done - 0.6) / 0.4));
         m.pos = from.lerp(*clear, off).lerp(*to, over).with_y(from.y + (to.y - from.y) * up);
         m.vel = Vec3::ZERO;
         m.ground = None;
@@ -156,7 +156,7 @@ fn shelf(from: Vec3, ahead: Vec3, surface: f32, solids: &Solids) -> Option<(Vec3
             return None;
         }
         // A dock stands on legs, and who swims up to it is under its edge.
-        [0.0, 0.2, 0.4, 0.6, 0.8].into_iter().find_map(|back| {
+        [0.0, 0.25, 0.5, 0.75, 1.0, 1.2].into_iter().find_map(|back| {
             let clear = from - ahead * back;
             let way = (back == 0.0 || solids.clearance(from, -ahead, back) > back - 0.03)
                 && solids.clearance(clear, Vec3::Y, rises) > rises - 0.05
