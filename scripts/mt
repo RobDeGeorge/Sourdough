@@ -795,6 +795,16 @@ calm() {
 }
 go_on() { systemctl --user thaw "$SPARE" 2>/dev/null || true; systemctl --user stop mt-go-on.timer 2>/dev/null || true; }
 
+# Only a measurement of the desktop version with a verdict counts; what is missing, empty or the browser's is none.
+measured() { grep -q '^desktop version' "$1" 2>/dev/null && tail -n 1 "$1" | grep -qE '^(SPEED OK$|TOO SLOW)'; }
+# What live's own check said, for speed.py. Not when it is live itself that is measured. Asked in live's folder: a build that
+# is measured apart stands in one that git does not know.
+live_speed() {
+  local now; now=$(cd "$LIVE" && vouched main) || return 1
+  if [ "$(vouched HEAD 2>/dev/null)" = "$now" ]; then echo /dev/null; else echo "$RESULTS/$now/speed.txt"; fi
+}
+fast_enough() { measured "$1" && [ "$(tail -n 1 "$1")" = "SPEED OK" ]; }
+how_fast() { if measured "$1"; then tail -n 1 "$1"; else echo "it was not measured in the desktop version: check it again"; fi; }
 # Live and this folder's build, both installed as a player gets them, by turns round the same ten spots: speeds, what came
 # late, pictures. `start` only sees whether it can be fetched, installed and started, and draws.
 t_tour() { # [start]; in brackets, so that what it stopped goes on again
@@ -809,7 +819,7 @@ t_tour() { # [start]; in brackets, so that what it stopped goes on again
   go_on
   [ -n "$live" ] || return 0
   cp "$out/new/one.log" "$out/desktop.log"; cp "$out/live/one.log" "$out/desktop-live.log"
-  python3 "$TOOLS/scripts/desktop/speed.py" "$TOOLS/scripts/look/spots.json" "$out/speed.txt" \
+  python3 "$TOOLS/scripts/desktop/speed.py" "$TOOLS/scripts/look/spots.json" "$out/speed.txt" "$(live_speed)" \
     --live "$out"/live/{one,two}.log --new "$out"/new/{one,two}.log || return 1
   { python3 "$TOOLS/scripts/look/late.py" --desktop "$out/desktop.log" "$out/desktop-live.log" || echo "NOTE  late.py broke off"
     # How long until all of the world is there: live first, for the other to be laid beside.
@@ -847,7 +857,7 @@ t_again() {
   GIT_DIR=$(git rev-parse --absolute-git-dir) python3 "$TOOLS/scripts/made.py" put "$room" "$commit" || { rm -rf "$room"; exit 1; }
   mkdir "$room/dist"; cp -a --reflink=auto "$d/dist/desktop" "$room/dist/"
   if ! ( cd "$room"; t_tour ); then rm -rf "$room"; echo "FAIL  it was not measured; the first result stands"; exit 1; fi
-  python3 "$TOOLS/scripts/desktop/speed.py" --mean "$d/speed.txt" "$room/target/tour/speed.txt" "$room/both.txt" || { rm -rf "$room"; exit 1; }
+  python3 "$TOOLS/scripts/desktop/speed.py" --mean "$d/speed.txt" "$room/target/tour/speed.txt" "$room/both.txt" "$(live_speed)" || { rm -rf "$room"; exit 1; }
   cp "$d/speed.txt" "$d/speed-1.txt"; cp "$room/target/tour/speed.txt" "$d/speed-2.txt"
   cp "$room/both.txt" "$d/speed.txt.new"; mv "$d/speed.txt.new" "$d/speed.txt"
   rm -rf "$room"
@@ -969,6 +979,7 @@ t_check-here() {
   [ -z "${MT_MEMBERS:-}" ] || echo "$MT_MEMBERS" >"$to/members"
   echo "$MT_COMMIT" >"$to/commit"; echo "$MT_FROM" >"$to/from"; echo "$kind" >"$to/kind"
   if [ "$kind" != page ]; then
+    measured target/tour/speed.txt || { echo "FAIL  there is no verdict on the speed"; exit 1; }
     cp target/tour/{speed.txt,sheet.jpg,compare.txt,late.txt,desktop.log,desktop-live.log} "$to/"
     cp target/tour/new/arrived.txt "$to/" 2>/dev/null || true
     cp -a target/tour/new/pictures "$to/pictures"; cp -a target/tour/live/pictures "$to/pictures-live"
@@ -986,7 +997,7 @@ t_check-here() {
   ls -1dt "$RESULTS"/*/ | tail -n +9 | grep -vF "${keep:-nothing}" | xargs -r rm -rf || true
   echo "to look at: $to (the check took $(( (SECONDS - began + 30) / 60 )) min with the turn in hand)"
   if [ "$kind" != page ]; then
-    grep -q '^TOO SLOW' "$to/speed.txt" && echo "$(tail -1 "$to/speed.txt"). It cannot go live like this unless the owner says so"
+    fast_enough "$to/speed.txt" || echo "$(how_fast "$to/speed.txt"). It cannot go live like this unless the owner says so"
     if [ -f "$to/members" ]; then echo "next: another agent looks at each branch: scripts/mt review <branch> ok|no \"what you saw\" --as NAME"
     else echo "next: another agent looks at it: scripts/mt review ${MT_COMMIT:0:7} ok|no \"what you saw\" --as NAME"; fi
   fi
@@ -1091,7 +1102,7 @@ t_batch() {
     : >"$MT_PART"; : >"$MT_FAILED"
     put_there "$MT_COMMIT"
     if MT_HERE=$CHECKING quiet "$TOOLS/scripts/mt" check-here batch; then
-      if grep -q '^TOO SLOW' "$RESULTS/$(vouched "$MT_COMMIT")/speed.txt"; then echo "too slow together: scripts/mt speed in each folder says which"; fi
+      if [ "$(cat "$RESULTS/$(vouched "$MT_COMMIT")/kind")" != page ] && ! fast_enough "$RESULTS/$(vouched "$MT_COMMIT")/speed.txt"; then echo "too slow together: scripts/mt speed in each folder says which"; fi
       echo "then, with the owner's yes for each: scripts/mt deploy ${MT_COMMIT:0:7} --owner-ok <branch,branch,...> --as NAME"
       return 0
     fi
@@ -1271,7 +1282,7 @@ passed_before() { # the commit to put live, its result
     [ -f "$d/passed" ] && [ ! "$d" -ef "$2" ] || continue
     c=$(cat "$d/commit"); local at; at=$(date -d "$(cat "$d/passed")" +%s)
     [ "$at" -lt "$mine" ] && [ $(($(date +%s) - at)) -lt 3600 ] || continue
-    ! grep -q '^TOO SLOW' "$d/speed.txt" 2>/dev/null || continue
+    [ "$(cat "$d/kind")" = page ] || fast_enough "$d/speed.txt" || continue
     # Made on the game that is live now (helpers may have come since), not live itself, and not part of this one.
     [ "$(vouched "$(git merge-base "$c" main)")" = "$(vouched main)" ] && ! git merge-base --is-ancestor "$c" main || continue
     ! git merge-base --is-ancestor "$c" "$1" || continue
@@ -1453,7 +1464,7 @@ t_after() {
     echo "$(date '+%F %T') full check of what is live, ${MT_COMMIT:0:7}, time $n"
     put_there "$MT_COMMIT"
     if MT_HERE=$CHECKING quiet "$TOOLS/scripts/mt" check-here full; then
-      if ! grep '^TOO SLOW' "$RESULTS/$key/speed.txt"; then echo "$(date '+%F %T') what is live has passed the full check"; return; fi
+      if ! fast_enough "$RESULTS/$key/speed.txt"; then how_fast "$RESULTS/$key/speed.txt"; else echo "$(date '+%F %T') what is live has passed the full check"; return; fi
     fi
   done
   echo "$(date '+%F %T') WHAT IS LIVE FAILS THE FULL CHECK"
@@ -1495,9 +1506,9 @@ t_deploy() {
         [[ ",$yes," == *",$b,"* ]] || { echo "$b is in this batch. Did the owner say yes to it? Then name it: --owner-ok $(cut -d' ' -f1 "$d/members" | paste -sd,)"; exit 1; }
         [ -n "$said" ] || [ "$(verdict "$b" "$sha")" = ok ] || { echo "nobody else has looked at $b and said ok: scripts/mt review $b ok|no \"what you saw\" --as NAME"; exit 1; }
       done <"$d/members"
-      if [ -z "$said" ] && grep '^TOO SLOW' "$d/speed.txt"; then echo "leave the dear branch out, or ask the owner, then --owner-said-so"; exit 1; fi
+      if [ "$(cat "$d/kind")" != page ] && [ -z "$said" ] && ! fast_enough "$d/speed.txt"; then how_fast "$d/speed.txt"; echo "leave the dear branch out, or ask the owner, then --owner-said-so"; exit 1; fi
     elif [ "$(cat "$d/kind")" != page ] && [ -z "$said" ]; then
-      if grep '^TOO SLOW' "$d/speed.txt"; then echo "make it faster or leave the dear part out; or ask the owner, then --owner-said-so"; exit 1; fi
+      if ! fast_enough "$d/speed.txt"; then how_fast "$d/speed.txt"; echo "make it faster or leave the dear part out; or ask the owner, then --owner-said-so"; exit 1; fi
       # The last word of somebody other than whoever puts it live; given to the branch before the check, or to the check.
       if [ "$({ reviews_of "$commit"; cat "$d/reviews" 2>/dev/null || true; } | awk -v me="$who" '$1 != me {v=$2} END {print v}')" != ok ]; then
         echo "nobody else has looked at it and said ok: scripts/mt review"; reviews_of "$commit"; cat "$d/reviews" 2>/dev/null || true; exit 1
@@ -1523,6 +1534,10 @@ P
     else
       put_live "$commit" "$d/dist" "$who"
       echo "live after the short check. The full check of what is live follows by itself, when nobody else needs the turn: $WORK/.after.log"
+    fi
+    # A spot that was let through is slower for good unless somebody sees to it.
+    if grep '^NOTE  LET THROUGH' "$d/speed.txt" 2>/dev/null; then
+      "$LIVE/scripts/board" add next "Make faster, ${commit:0:7} went live a little slower where live is over 16.7 ms already, and the next one may not be slower there: $(sed -n 's/^NOTE  LET THROUGH[^:]*: //p' "$d/speed.txt")" --as "$who" || true
     fi
     # What was being tried is live now, or older than what is.
     tried=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["commit"])' "$PREVIEW/preview.json" 2>/dev/null || true)
