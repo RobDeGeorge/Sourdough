@@ -187,6 +187,8 @@ def update() -> bool:
             print(file=sys.stderr)
         with open(os.path.join(new, "files.json"), "w") as out:
             json.dump(live, out)
+        with open(os.path.join(new, "VERSION"), "w") as out:  # the game notes it in its log of starts
+            out.write(live["version"] + "\n")
         os.chmod(new, 0o755)
         if os.path.isdir(folder):  # an older one of the same number, not whole
             shutil.rmtree(folder)
