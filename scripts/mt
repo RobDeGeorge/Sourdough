@@ -258,6 +258,7 @@ t_photo() {
   t_spare cargo build -q --features autotest # it stands still while somebody measures
   local last="target/pictures/$1_${2:-all}"
   # Not while somebody measures speed. Several may take pictures at once.
+  while measure_waits; do sleep 1; done
   exec 8>"$MEASURING"; flock -s 8
   room 3500 # the game itself takes 2.5 GB
   rm -rf "$out"; mkdir -p "$out"
@@ -407,11 +408,12 @@ t_walk() {
         sleep "${ROOM_WAIT:-5}"; continue
       fi
       ROOM_TRIES=${ROOM_TRIES:-181} room 3500 || { echo "FAIL  no memory to walk $route"; pids+=(none); continue 2; }
-      flock -s "$MEASURING.wanted" true
+      # Looked at again below, with our share in hand: whoever comes after that waits for this one walk, and for no other.
+      if measure_waits; then sleep 1; continue; fi
       exec {starting}>"$WALKING.start"; flock "$starting"
       if walk_place; then
         exec {quietly}>"$MEASURING"
-        if ! yields "$until" && flock -s -n "$MEASURING.wanted" true && flock -s -n "$quietly" && [ "$(spare_mb)" -ge 3500 ]; then break; fi
+        if ! yields "$until" && flock -s -n "$quietly" && ! measure_waits && [ "$(spare_mb)" -ge 3500 ]; then break; fi
         exec {quietly}>&- {place}>&-
       fi
       exec {starting}>&-
@@ -545,6 +547,12 @@ only_page() { as_live src assets Cargo.toml Cargo.lock tests ':!tests/web.mjs'; 
 # `scripts/mt spare`, and stand still while something is measured. Pictures wait for it too.
 SPARE=mindtide-spare.slice
 MEASURING=/home/kora/mindtide-board/.measuring
+# Is somebody waiting to measure? `hush` says so by a lock of its own. Scripts of our own only do `exec 8>.measuring; flock 8`,
+# and the system lets everybody who shares a lock go past one who wants it alone: with walks that overlapped, a job
+# with the turn once waited nine minutes beside an idle card. So look who stands in that line.
+measure_waits() {
+  ! flock -s -n "$MEASURING.wanted" true || awk -v i=":$(stat -c %i "$MEASURING" 2>/dev/null)$" '/-> FLOCK .* WRITE / && $7 ~ i {n = 1} END {exit !n}' /proc/locks
+}
 # A native build takes up to 2 GB, and four at once came beside a browser build: 1.8 GB were left.
 # So one at a time, whoever's it is, and only with room for it and for what a browser build
 # that runs has yet to take. While it waits for memory it holds nothing.
@@ -612,7 +620,7 @@ one_build() {
     if ! first_in_line "$me"; then
       [ "$said" = other ] || { echo "waiting in line for a native build, $(ls "$LINE" | wc -l) in it" >&2; said=other; }
     # Who measures stops all builds, and one that stands still keeps its memory. So none begins just before.
-    elif [ -z "${MT_ALONE:-}" ] && ! { flock -s -n "$MEASURING.wanted" true && flock -s -n "$MEASURING" true; }; then
+    elif [ -z "${MT_ALONE:-}" ] && { measure_waits || ! flock -s -n "$MEASURING" true; }; then
       [ "$said" = measuring ] || { echo "first in line for a native build; somebody measures, or is about to" >&2; said=measuring; }
     elif web_runs; then
       [ "$said" = web ] || { echo "first in line for a native build; a build for the browser is running" >&2; said=web; }
