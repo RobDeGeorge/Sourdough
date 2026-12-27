@@ -428,14 +428,21 @@ def oil_room(st):
     while x < 2.2:  # oil tins, some with their spouts, none quite straight
         r, h = dice.uniform(0.055, 0.085), dice.uniform(0.17, 0.27)
         y, z = wall_y + 0.12 + dice.uniform(-0.015, 0.02), 8.068
-        metal = dice.choice(["Brass_Aged", "Iron_Forged", "Copper_Patina"])
-        things.lathe([(0, z), (r, z), (r * 1.03, z + 0.008), (r, z + 0.016), (r, z + h * 0.72), (r * 0.9, z + h * 0.78), (r * 0.34, z + h * 0.92), (r * 0.30, z + h), (r * 0.36, z + h + 0.008), (0, z + h + 0.012)], 14, metal, (x, y))
+        metal = dice.choice(["Brass_Aged", "Indoor_IronPaint", "Copper_Patina"])
+        neck = r * 0.32
+        things.lathe([(0, z), (r, z), (r * 1.03, z + 0.008), (r, z + 0.016), (r, z + h * 0.70), (r * 1.025, z + h * 0.71), (r * 1.025, z + h * 0.725), (r * 0.985, z + h * 0.74)]
+                     + [(neck + (r * 0.985 - neck) * math.cos(t), z + h * (0.74 + 0.17 * math.sin(t))) for t in (0.3, 0.6, 0.9, 1.2, 1.45)]
+                     + [(neck, z + h * 0.93), (neck, z + h * 0.985), (neck * 1.22, z + h * 0.99), (neck * 1.25, z + h * 1.01), (neck * 1.1, z + h * 1.03), (0, z + h * 1.035)], 28, metal, (x, y))
         x += 2 * r + dice.uniform(0.03, 0.16)
     # The can that was carried up every night, with its long spout.
     c, z = (1.95, wall_y + 0.25), 7.378
-    things.lathe([(0, z), (0.12, z), (0.125, z + 0.01), (0.12, z + 0.22), (0.10, z + 0.27), (0.05, z + 0.31), (0.045, z + 0.36), (0, z + 0.365)], 18, "Brass_Aged", c)
-    things.tube([(c[0] - 0.11, c[1], z + 0.05), (c[0] - 0.21, c[1], z + 0.17), (c[0] - 0.27, c[1], z + 0.33), (c[0] - 0.32, c[1], z + 0.36)], 0.012, "Brass_Aged", 7)
-    things.tube([(c[0] + 0.05, c[1], z + 0.33), (c[0] + 0.13, c[1], z + 0.35), (c[0] + 0.18, c[1], z + 0.24), (c[0] + 0.12, c[1], z + 0.08)], 0.009, "Brass_Aged", 6)
+    things.lathe([(0, z), (0.12, z), (0.125, z + 0.01), (0.12, z + 0.205), (0.124, z + 0.21), (0.124, z + 0.22), (0.118, z + 0.226)]
+                 + [(0.046 + 0.072 * math.cos(t), z + 0.226 + 0.085 * math.sin(t)) for t in (0.25, 0.5, 0.75, 1.0, 1.25, 1.45)]
+                 + [(0.045, z + 0.33), (0.045, z + 0.355), (0.052, z + 0.358), (0.052, z + 0.372), (0.04, z + 0.380), (0.012, z + 0.384), (0.012, z + 0.394), (0.017, z + 0.402), (0.010, z + 0.412), (0, z + 0.414)], 40, "Brass_Aged", c)
+    bent = lambda ps: [tuple(0.5 * (2 * b[i] + (d[i] - a[i]) * t + (2 * a[i] - 5 * b[i] + 4 * d[i] - e[i]) * t * t + (3 * b[i] - a[i] - 3 * d[i] + e[i]) * t ** 3) for i in range(3))
+                       for a, b, d, e in zip([ps[0]] + ps, ps, ps[1:], ps[2:] + [ps[-1]]) for t in (0, 0.2, 0.4, 0.6, 0.8)] + [ps[-1]]
+    things.tube(bent([(c[0] - 0.11, c[1], z + 0.05), (c[0] - 0.21, c[1], z + 0.17), (c[0] - 0.27, c[1], z + 0.33), (c[0] - 0.32, c[1], z + 0.36)]), 0.012, "Brass_Aged", 12)
+    things.tube(bent([(c[0] + 0.046, c[1], z + 0.33), (c[0] + 0.13, c[1], z + 0.35), (c[0] + 0.18, c[1], z + 0.24), (c[0] + 0.12, c[1], z + 0.08)]), 0.009, "Brass_Aged", 10)
     # Pegs by the way through, and a coil of line on one.
     wood.board((0.022, 0.95, 0.11), (FRONT - 0.012, 1.52, 8.36), None, 0.004)
     for y in (1.18, 1.52, 1.86):

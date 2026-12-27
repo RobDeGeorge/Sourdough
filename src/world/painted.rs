@@ -266,6 +266,7 @@ fn paint_scene(
                 Some("Lantern_Glass") => 1.0,
                 Some("Emissive_Fresnel") => 2.0,
                 Some("Glass_LanternRoom") => 3.0,
+                Some("Indoor_Limewash") => 4.0,
                 _ => 0.0,
             };
             let paint = painted.add(Painted { base, extension });

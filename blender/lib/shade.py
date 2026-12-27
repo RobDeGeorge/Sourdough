@@ -146,6 +146,7 @@ def shade(objects):
             if p.material_index in clear:
                 continue
             n = (turn @ p.normal).normalized()
+            flat = n
             middle = m @ p.center
             room = indoors(middle + n * 0.05)
             for k in p.loop_indices:
@@ -157,6 +158,9 @@ def shade(objects):
                 elif tree is not world:
                     a[k * 4 + 3] = 0.15 * _open(tree, spot, n)  # it may be carried anywhere
                 else:
+                    # What is round is judged as round: by the flat of each side a tin looks cut from wood.
+                    n = (turn @ me.corner_normals[k].vector).normalized()
+                    n = n if n.dot(flat) > 0.5 else flat
                     key = (*(round(c, 3) for c in corner), *(round(c, 1) for c in n))
                     if key not in seen:
                         # Close corners are darker than the windows alone make them.
