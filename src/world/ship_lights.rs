@@ -21,12 +21,12 @@ use super::beam::beam_mesh;
 use super::day::Now;
 use super::flight::FASTEST;
 use super::ship::Ship;
-use super::water::Sea;
+use super::water::{OceanMaterial, Sea};
 use crate::area::CurrentArea;
 use crate::player::Player;
 use crate::recipes::Recipe;
 use crate::state::AppState;
-use crate::switches::{Switch, switched_on};
+use crate::switches::{Switch, Switches, switched_on};
 
 /// The lip of the nozzle, in a pod, and how wide it is open.
 const LIP: Vec3 = Vec3::new(0.0, 0.0, 0.93);
@@ -64,6 +64,8 @@ pub struct ShipLampRecipe {
     /// nearly how one looks. And what is left standing in it.
     pub haze_along: f32,
     pub haze_within: f32,
+    /// How bright the sea gets where it lands.
+    pub on_water: f32,
     pub warm: [f32; 3],
     /// Warmer in the air, for there it is laid over a blue night.
     pub haze_color: [f32; 3],
@@ -72,7 +74,7 @@ pub struct ShipLampRecipe {
 impl Default for ShipLampRecipe {
     fn default() -> Self {
         Self {
-            lands: [1800.0, 14000.0],
+            lands: [1800.0, 11000.0],
             tip: [0.10, 0.14],
             ahead: 80.0,
             far: 230.0,
@@ -80,8 +82,9 @@ impl Default for ShipLampRecipe {
             cone: [0.08, 0.25],
             beam: 110.0,
             haze: 2.2,
-            haze_along: 0.4,
+            haze_along: 0.12,
             haze_within: 0.3,
+            on_water: 1.0,
             warm: [1.0, 0.80, 0.52],
             haze_color: [1.0, 0.69, 0.40],
         }
@@ -94,7 +97,7 @@ impl Recipe for ShipLampRecipe {
     fn bounds(&mut self) -> Vec<(&mut f32, f32, f32)> {
         let mut all = vec![
             (&mut self.ahead, 10.0, 400.0), (&mut self.far, 14.0, 400.0), (&mut self.reach, 30.0, 600.0), (&mut self.beam, 5.0, 300.0),
-            (&mut self.haze, 0.0, 20.0), (&mut self.haze_along, 0.0, 1.0), (&mut self.haze_within, 0.0, 1.0),
+            (&mut self.haze, 0.0, 20.0), (&mut self.haze_along, 0.0, 1.0), (&mut self.haze_within, 0.0, 1.0), (&mut self.on_water, 0.0, 10.0),
         ];
         all.extend(self.lands.iter_mut().map(|v| (v, 0.0, 60_000.0)));
         all.extend(self.tip.iter_mut().map(|v| (v, 0.02, 1.2)));
@@ -222,6 +225,8 @@ struct NoseLamp {
     paint: Handle<ShineMaterial>,
     /// How high it is above what is under it.
     high: f32,
+    /// How far off it lands, and how strong it is made for that: a wall close by is not burnt white.
+    lands: f32,
 }
 
 pub struct ShipLightsPlugin;
@@ -231,7 +236,7 @@ impl Plugin for ShipLightsPlugin {
         app.add_plugins((MaterialPlugin::<JetMaterial>::default(), MaterialPlugin::<ShineMaterial>::default()))
             .add_systems(Update, (fit, shine.run_if(resource_exists::<Now>).run_if(switched_on("ship_lamp"))).run_if(in_state(AppState::Playing)))
             // Where the pods have just been turned to, or the jets would trail behind.
-            .add_systems(PostUpdate, (blow.run_if(switched_on("ship_jets")), hang.run_if(switched_on("ship_lamp"))).after(TransformSystems::Propagate).run_if(in_state(AppState::Playing)));
+            .add_systems(PostUpdate, (blow.run_if(switched_on("ship_jets")), hang.run_if(switched_on("ship_lamp")), on_the_sea).after(TransformSystems::Propagate).run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -293,7 +298,7 @@ fn fit(
                 ))
                 .id();
             let beam = commands.spawn((NotShadowCaster, Mesh3d(cone.clone()), MeshMaterial3d(paint.clone()), Transform::default(), Visibility::Inherited, ChildOf(pivot))).id();
-            commands.entity(pivot).insert((Switch::new("ship_lamp"), NoseLamp { light, beam, paint, high: 0.0 }));
+            commands.entity(pivot).insert((Switch::new("ship_lamp"), NoseLamp { light, beam, paint, high: 0.0, lands: 14.0 }));
         }
     }
 }
@@ -307,7 +312,7 @@ fn shine(
     space: SpatialQuery,
     sea: Sea,
     player: Single<Entity, With<Player>>,
-    mut lamps: Query<(&mut NoseLamp, &mut Transform, &mut Visibility)>,
+    mut lamps: Query<(&mut NoseLamp, &mut Transform, &GlobalTransform, &mut Visibility)>,
     mut lights: Query<&mut SpotLight>,
     mut beams: Query<&mut Visibility, Without<NoseLamp>>,
 ) {
@@ -316,7 +321,7 @@ fn shine(
     let lit = now.lamps[0];
     let from = craft.pos + Vec3::Y;
     let filter = SpatialQueryFilter::from_excluded_entities([*player]).with_mask(LayerMask::DEFAULT);
-    for (mut lamp, mut at, mut seen) in &mut lamps {
+    for (mut lamp, mut at, was, mut seen) in &mut lamps {
         seen.set_if_neq(if lit > 0.02 { Visibility::Inherited } else { Visibility::Hidden });
         if lit <= 0.02 {
             continue;
@@ -328,6 +333,12 @@ fn shine(
         lamp.high = high;
         let (tip, far) = recipe.aim(high);
         at.rotation = Quat::from_rotation_x(-tip);
+        // What stands in its way is nearer than the ground. It dims quickly and recovers slowly,
+        // so that passing between trees does not make it flicker.
+        let nearest = space.cast_ray(was.translation(), was.forward(), far, true, &filter).map_or(far, |h| h.distance).max(14.0);
+        let quick = if nearest < lamp.lands { 6.0 } else { 1.2 };
+        lamp.lands += (nearest - lamp.lands) * (1.0 - (-quick * time.delta_secs()).exp());
+        let far = lamp.lands;
         if let Ok(mut light) = lights.get_mut(lamp.light) {
             let lands = recipe.lands[0].lerp(recipe.lands[1], ((high - 3.0) / 12.0).clamp(0.0, 1.0));
             light.intensity = 4.0 * std::f32::consts::PI * lands * far * far * lit;
@@ -358,6 +369,35 @@ fn hang(now: Option<Res<Now>>, area: Res<CurrentArea>, lamps: Query<(&NoseLamp, 
             size: Vec4::new(none.cos(), at.translation().y - lamp.high - 1.0, recipe.haze_along, recipe.haze_within),
             color: LinearRgba::rgb(red, green, blue),
         };
+    }
+}
+
+/// The sea is lit in its own shader, which has to be told; also when the lamp goes out.
+fn on_the_sea(
+    now: Option<Res<Now>>,
+    area: Option<Res<CurrentArea>>,
+    switches: Res<Switches>,
+    lamps: Query<(&NoseLamp, &GlobalTransform)>,
+    mut seas: ResMut<Assets<OceanMaterial>>,
+) {
+    let lit = now.map_or(0.0, |n| n.lamps[0]);
+    let mut beam = [Vec4::ZERO; 3];
+    if let (Some(area), Some((lamp, at))) = (area, lamps.iter().next())
+        && lit > 0.02
+        && switches.on("ship_lamp")
+    {
+        let recipe = &area.recipes.ship_lamp;
+        beam = [
+            at.translation().extend(lamp.lands * lamp.lands * lit * recipe.on_water),
+            at.forward().as_vec3().extend(recipe.cone().1.cos()),
+            Vec3::from(recipe.warm).extend(0.0),
+        ];
+    }
+    let old: Vec<_> = seas.iter().filter(|(_, sea)| sea.beam() != beam).map(|(id, _)| id).collect();
+    for id in old {
+        if let Some(mut sea) = seas.get_mut(id) {
+            sea.set_beam(beam);
+        }
     }
 }
 
