@@ -891,6 +891,13 @@ t_check-here() {
   if [ -f target/desktoptest/sheet.jpg ]; then
     cp target/desktoptest/sheet.jpg "$to/desktop.jpg"; cp target/desktoptest/last.log "$to/desktop.log" 2>/dev/null || true; cp -a target/desktoptest/pictures "$to/desktop"
     echo "browser beside desktop: $to/desktop.jpg"
+    # Walls that are missing are no picture of one colour. So beside live's own: what stands out is named, no more than that.
+    local was; was=$RESULTS/$(vouched main)/desktop
+    if [ -d "$was" ] && [ ! "$was" -ef "$to/desktop" ]; then
+      echo "desktop, live beside this:"
+      python3 "$TOOLS/scripts/look/compare.py" "$was" "$to/desktop" "$to/desktop-live.jpg" | tee "$to/desktop-live.txt"
+      stands_out "$to/desktop-live.txt" "$to/desktop-live.jpg"
+    fi
   fi
   if [ -d target/tour/see ]; then cp -a target/tour/see "$to/see"; echo "look at these too before you say ok: $to/see"; fi
   local last="$MT_FROM/target/last-check"
@@ -1114,6 +1121,8 @@ t_review() {
   [ ${#args[@]} -eq 3 ] && [[ "${args[1]}" =~ ^(ok|no)$ ]] && [ -n "${args[2]}" ] || { echo 'scripts/mt review <commit> ok|no "what you saw" --as NAME'; exit 1; }
   named "$who"
   d="$RESULTS/$(vouched "${args[0]}")"
+  # Helpers alone: the game is live's, and what was found out about live says nothing of them.
+  if git rev-parse --verify -q "refs/heads/${args[0]}" >/dev/null && [ "$(vouched "${args[0]}")" = "$(vouched main)" ]; then d=$RESULTS/none; fi
   if [ -f "$d/members" ]; then echo "that is a batch: review its branches one by one, by name"; exit 1; fi
   if git rev-parse --verify -q "refs/heads/${args[0]}" >/dev/null; then
     b=${args[0]}; sha=$(git rev-parse "refs/heads/$b")
@@ -1136,6 +1145,13 @@ t_review() {
   ! is_own "$(cat "$d/from")" "$who" || { echo "that is your own work: somebody else has to look"; exit 1; }
   echo "$who ${args[1]} $(tr '\n' ' ' <<<"${args[2]}")" >>"$d/reviews"
   tail -1 "$d/reviews"
+}
+
+# Pictures that changed far more than the others: over 12%, and three times what is usual among them.
+stands_out() { # what compare.py said, its sheet
+  awk '/^changed/ {n++; sub("%", "", $2); share[n] = $2 + 0; name[n] = $3}
+    END { usual = share[int((n + 1) / 2)]; for (i = 1; i <= n; i++) if (share[i] > 12 && share[i] > 3 * usual) all = all " " name[i] " (" share[i] "%)"
+      if (all) print "NOTE  look at these before you say ok, they differ from live far more than the others:" all ". " sheet }' sheet="$2" "$1"
 }
 
 # Seen by the owner before it is checked, so it never touches the live copy.
@@ -1237,13 +1253,14 @@ t_desktoptest() {
 }
 # Apart from whoever calls, in a session of its own, so that nobody's time limit cuts it in the middle: once the packing
 # was cut off, and it could as well have been the second in which `dist` is changed over.
-put_live() { # commit, its browser build
+put_live() { # commit, its browser build; after the short check also who puts it live
   setsid --wait bash -c "set -euo pipefail; trap '' TERM INT HUP
-    LIVE=$(printf %q "$LIVE") GOING_LIVE=$(printf %q "$GOING_LIVE") TMPDIR=$(printf %q "$TMPDIR"); $(declare -f squeeze repack change_over); change_over \"\$@\"" put_live "$1" "$2"
+    WORK=$(printf %q "$WORK") LIVE=$(printf %q "$LIVE") GOING_LIVE=$(printf %q "$GOING_LIVE") TMPDIR=$(printf %q "$TMPDIR"); $(declare -f squeeze repack change_over); change_over \"\$@\"" put_live "$@"
 }
 change_over() {
   local gate packed f
   exec {gate}>"$GOING_LIVE"; flock "$gate"
+  git -C "$LIVE" merge-base --is-ancestor HEAD "$1" || { echo "FAIL  live has moved on meanwhile: nothing was changed"; exit 1; }
   # All that takes long comes first: the copy of the build, and the scenes that change, packed for the browser.
   rm -rf "$LIVE/dist.new"; cp -a --reflink=auto "$2" "$LIVE/dist.new"
   packed=$(mktemp -d "$TMPDIR/packed-XXXXXX")
@@ -1252,14 +1269,19 @@ change_over() {
     [ "$(git -C "$LIVE" cat-file -s "$1:$f")" -gt 2048 ] || continue
     mkdir -p "$packed/${f%/*}"; git -C "$LIVE" cat-file blob "$1:$f" | gzip -9nc >"$packed/$f.gz"
   done < <(git -C "$LIVE" diff --name-only --no-renames --diff-filter=AM HEAD "$1" -- assets/areas)
-  git -C "$LIVE" merge -q --ff-only "$1" || { rm -rf "$LIVE/dist.new" "$packed"; echo "FAIL  live has moved on meanwhile: nothing was changed"; exit 1; }
-  rm -rf "$LIVE/dist.old"; [ ! -d "$LIVE/dist" ] || mv "$LIVE/dist" "$LIVE/dist.old"
-  mv "$LIVE/dist.new" "$LIVE/dist"
+  rm -rf "$LIVE/dist.old" # before the merge: from there on only what takes no time and no room
+  git -C "$LIVE" merge -q --ff-only "$1" || { rm -rf "$LIVE/dist.new" "$packed"; echo "FAIL  git would not take it in: nothing was changed"; exit 1; }
+  if ! { { [ ! -d "$LIVE/dist" ] || mv "$LIVE/dist" "$LIVE/dist.old"; } && mv "$LIVE/dist.new" "$LIVE/dist"; }; then
+    [ -d "$LIVE/dist" ] || mv "$LIVE/dist.old" "$LIVE/dist" || true
+    echo "FAIL  LIVE IS HALF CHANGED: the new sources and scenes with the build of before. At once: scripts/mt back --why 'half changed' --as ${3:-<name>}, then look at $LIVE"; exit 1
+  fi
   # Younger than what they were made from, or the server does not trust them.
   (cd "$packed"; find . -name '*.gz' -print0) | while IFS= read -r -d '' f; do touch "$packed/$f"; mv "$packed/$f" "$LIVE/$f"; done
   rm -rf "$packed"
   repack
   exec {gate}>&-
+  # In here, so that it begins whatever has become of the caller.
+  [ -z "${3:-}" ] || ( MT_ALONE="" MT_QUIET="" MT_HERE=$LIVE setsid nohup "$LIVE/scripts/mt" after --as "$3" >>"$WORK/.after.log" 2>&1 </dev/null & )
 }
 # Whatever is not packed yet or was left half packed. Only with the gate in hand.
 repack() { find "$LIVE/assets/areas" "$LIVE/dist" -name '*.gz.new' -delete; squeeze "$LIVE/assets/areas" "$LIVE/dist"; }
@@ -1409,10 +1431,10 @@ t_deploy() {
       echo "passed before this one, and not live yet:"; echo "$others"
       [ -n "$past" ] || { echo "if this goes live first they must be checked all over again. Ask them; if they agree, or cannot go live soon: --go-first"; exit 1; }
     fi
-    put_live "$commit" "$d/dist"
-    if [ "$(cat "$d/kind")" = files ]; then
+    if [ "$(cat "$d/kind")" != files ]; then put_live "$commit" "$d/dist"
+    else
+      put_live "$commit" "$d/dist" "$who"
       echo "live after the short check. The full check of what is live follows by itself, when nobody else needs the turn: $WORK/.after.log"
-      ( MT_ALONE="" MT_QUIET="" MT_HERE=$LIVE setsid nohup "$TOOLS/scripts/mt" after --as "$who" >>"$WORK/.after.log" 2>&1 </dev/null 7>&- & )
     fi
     # What was being tried is live now, or older than what is.
     tried=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["commit"])' "$PREVIEW/preview.json" 2>/dev/null || true)
