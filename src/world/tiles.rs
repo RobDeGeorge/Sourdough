@@ -953,6 +953,47 @@ mod tests {
         Points { raw, row: STEPS + 1, all: (STEPS + 1) * (STEPS + 1), from: (0, 0), every: 1, low: 0.0, span: 65.535 }
     }
 
+    /// Not a test but a list, of a land that is there: where its heaths stand.
+    /// `MINDTIDE_LAND=<folder of the area> cargo test --features autotest where_the_heaths_stand -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn where_the_heaths_stand() {
+        use crate::world::{hawthorn, heath, heather};
+        let folder = std::env::var("MINDTIDE_LAND").expect("MINDTIDE_LAND: the folder of an area with tiles");
+        let read = |name: &str| std::fs::read(format!("{folder}/{name}")).unwrap_or_else(|e| panic!("{folder}/{name}: {e}"));
+        let def: crate::area::AreaDef = serde_json::from_slice(&read("area.json")).unwrap();
+        let plan: Plan = serde_json::from_slice(&read("tiles/tiles.json")).unwrap();
+        let rule = def.heaths.clone().unwrap_or_default();
+        let files = std::cell::RefCell::new(HashMap::<IVec2, Arc<Vec<u8>>>::default());
+        // As `find` does it.
+        let keep = |s: Square| {
+            let (corner, tile) = (s.corner(), s.corner().div_euclid(IVec2::splat(plan.tile)));
+            let file = files.borrow_mut().entry(tile).or_insert_with(|| Arc::new(read(&format!("tiles/{}_{}.land", tile.x, tile.y)))).clone();
+            let from = (corner - tile * plan.tile) * ((plan.points - 1) as i32 / plan.tile);
+            let every = s.wide as usize * (plan.points - 1) / plan.tile as usize / plan.patch;
+            let part = 0..file.len();
+            Some(Kept { file, part, row: plan.points, all: plan.points * plan.points, from: (from.x as usize, from.y as usize), every: every.max(1), low: plan.low, span: plan.high - plan.low })
+        };
+        let round = plan.size / 2 / rule.apart + 1;
+        let (mut trees, mut drifts, mut slowest, mut turf) = (0, 0, 0.0f32, 0);
+        for cell in (-round..round).flat_map(|x| (-round..round).map(move |z| IVec2::new(x, z))) {
+            let began = bevy::platform::time::Instant::now();
+            let ground = heath::ground(&rule, cell, &plan, def.own_ground, keep).unwrap();
+            let found = heath::heath(&rule, cell, hawthorn::KINDS, &heather::REACHES, &def.strewn, &ground);
+            slowest = slowest.max(began.elapsed().as_secs_f32() * 1000.0);
+            turf += (0..36).filter(|k| ground(Vec2::new((k % 6) as f32 + 0.5, (k / 6) as f32 + 0.5) * rule.apart as f32 / 6.0).cover[1] > 0.85).count();
+            let Some(h) = found else { continue };
+            let at = |p: Vec3| p + Vec3::new((cell.x * rule.apart) as f32, 0.0, (cell.y * rule.apart) as f32);
+            trees += 1;
+            drifts += h.drifts.len();
+            let t = at(h.tree.at);
+            println!("HEATH tree {} at {:.1} {:.1} {:.1}; drifts {}", h.tree.kind, t.x, t.y, t.z, h.drifts.iter().map(|d| { let p = at(d.at); format!("{}: {:.1} {:.1} {:.1}", d.kind, p.x, p.y, p.z) }).collect::<Vec<_>>().join(" | "));
+        }
+        let coves = turf as f32 / 36.0 * (rule.apart as f32 / 120.0).powi(2);
+        println!("HEATHS {trees} trees and {drifts} drifts on turf for {coves:.1} coves; the slowest cell took {slowest:.1} ms");
+        assert!(trees > 0);
+    }
+
     #[test]
     fn a_path_does_not_come_and_go_far_off() {
         // One point wide, slanting, over grass.

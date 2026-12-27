@@ -225,36 +225,33 @@ pub(super) struct Sower<'a> {
     pub(super) area: &'a CurrentArea,
 }
 
-impl Sower<'_> {
-    /// The ground under a cell and round it. None if some of it is still on its way.
-    fn ground(&self, rule: &HeathRule, cell: IVec2) -> Option<impl Fn(Vec2) -> Spot> {
-        let apart = rule.apart.max(1);
-        let least = cell * apart;
-        let (from, to) = ((least - ROUND - 1).div_euclid(IVec2::splat(SMALLEST)), (least + apart + ROUND + 1).div_euclid(IVec2::splat(SMALLEST)));
-        let mut kept: Vec<(IVec2, Option<Kept>)> = vec![];
-        for x in from.x..=to.x {
-            for z in from.y..=to.y {
-                let s = Square { wide: SMALLEST, x, y: -z - 1 };
-                // Past the edge of the map there is nothing to wait for.
-                let here = if Land::on_map(self.plan, s) { Some(self.land.keep(self.plan, self.raws, s)?) } else { None };
-                kept.push((IVec2::new(x, z), here));
-            }
+/// The ground under a cell and round it, from the squares `keep` hands out. None if one of them is still on its way.
+pub(super) fn ground(rule: &HeathRule, cell: IVec2, plan: &Plan, own: Option<f32>, keep: impl Fn(Square) -> Option<Kept>) -> Option<impl Fn(Vec2) -> Spot> {
+    let apart = rule.apart.max(1);
+    let least = cell * apart;
+    let (from, to) = ((least - ROUND - 1).div_euclid(IVec2::splat(SMALLEST)), (least + apart + ROUND + 1).div_euclid(IVec2::splat(SMALLEST)));
+    let mut kept: Vec<(IVec2, Option<Kept>)> = vec![];
+    for x in from.x..=to.x {
+        for z in from.y..=to.y {
+            let s = Square { wide: SMALLEST, x, y: -z - 1 };
+            // Past the edge of the map there is nothing to wait for.
+            let here = if Land::on_map(plan, s) { Some(keep(s)?) } else { None };
+            kept.push((IVec2::new(x, z), here));
         }
-        let (plan, own) = (self.plan, self.area.def.own_ground);
-        Some(move |p: Vec2| {
-            let nothing = Spot { high: -1000.0, up: Vec3::Y, cover: [0.0; 3] };
-            let whole = p.floor();
-            let there = least + whole.as_ivec2();
-            let world = there.as_vec2() + (p - whole);
-            // What was set into the land has its own, and nothing may hang over its edge.
-            if own.is_some_and(|half| world.abs().max_element() < half + 1.0) || plan.kept_free(world) {
-                return nothing;
-            }
-            let which = there.div_euclid(IVec2::splat(SMALLEST));
-            let Some((_, Some(kept))) = kept.iter().find(|k| k.0 == which) else { return nothing };
-            kept.points().spot((there - which * SMALLEST).as_vec2() + (p - whole), SMALLEST as f32, plan.patch)
-        })
     }
+    Some(move |p: Vec2| {
+        let nothing = Spot { high: -1000.0, up: Vec3::Y, cover: [0.0; 3] };
+        let whole = p.floor();
+        let there = least + whole.as_ivec2();
+        let world = there.as_vec2() + (p - whole);
+        // What was set into the land has its own, and nothing may hang over its edge.
+        if own.is_some_and(|half| world.abs().max_element() < half + 1.0) || plan.kept_free(world) {
+            return nothing;
+        }
+        let which = there.div_euclid(IVec2::splat(SMALLEST));
+        let Some((_, Some(kept))) = kept.iter().find(|k| k.0 == which) else { return nothing };
+        kept.points().spot((there - which * SMALLEST).as_vec2() + (p - whole), SMALLEST as f32, plan.patch)
+    })
 }
 
 /// Every bush that may reach into a square, in the numbers patterns are made with, and half its width.
@@ -278,7 +275,7 @@ impl Heaths {
         if let Some(known) = self.known.get(&cell) {
             return Some(known.clone());
         }
-        let ground = sower.ground(&self.rule, cell)?;
+        let ground = ground(&self.rule, cell, sower.plan, sower.area.def.own_ground, |s| sower.land.keep(sower.plan, sower.raws, s))?;
         let found = heath(&self.rule, cell, hawthorn::KINDS, &heather::REACHES, &sower.area.def.strewn, ground).map(Arc::new);
         self.known.insert(cell, found.clone());
         Some(found)
