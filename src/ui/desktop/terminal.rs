@@ -12,7 +12,7 @@ use super::console::{Desk, Does, Marks, use_of};
 use super::here::{Here, Seen, look};
 use super::keep::{Heading, Kept, folder, write};
 use super::look::{Act, BORDER, GOLD, MUTED, PEARL, words};
-use super::menu::{Menu, Scrolls, areas};
+use super::menu::{Menu, Scrolls, areas, scroll_bar};
 use super::notes::{Leaving, leave};
 use super::talk::Talk;
 use super::typing::{Typed, line, set_words, take_keys};
@@ -188,6 +188,7 @@ fn setup(mut commands: Commands) {
         },
         children![
             (Log, Scrolls, Node { flex_direction: FlexDirection::Column, min_height: px(0), flex_shrink: 1.0, overflow: Overflow::scroll_y(), ..default() }),
+            scroll_bar(),
             (
                 Node { column_gap: px(8), border: UiRect::top(px(1)), padding: UiRect::top(px(8)), flex_shrink: 0.0, ..default() },
                 BorderColor::from(Color::srgba(1.0, 1.0, 1.0, 0.10)),

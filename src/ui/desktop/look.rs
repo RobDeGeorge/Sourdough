@@ -44,7 +44,8 @@ pub fn low_row(bottom: f32) -> Node {
 
 /// Text in which `*so*` is gold and bold, as the keys in the hints are.
 pub fn write(commands: &mut Commands, into: Entity, text: &str, size: f32) {
-    commands.entity(into).despawn_children();
+    // The text anew too: the engine does not see that the last word has gone.
+    commands.entity(into).despawn_children().insert(Text::default());
     for (i, part) in text.split('*').enumerate().filter(|(_, part)| !part.is_empty()) {
         let key = i % 2 == 1;
         let face = if key { bold(size) } else { font(size) };
@@ -93,7 +94,7 @@ pub fn link(act: Act, text: &str, size: f32) -> impl Bundle {
 
 /// Pieces of text one after the other, each in its colour, exactly as they are.
 pub fn write_plain(commands: &mut Commands, into: Entity, parts: &[(&str, Color)], size: f32) {
-    commands.entity(into).despawn_children();
+    commands.entity(into).despawn_children().insert(Text::default());
     for (text, color) in parts.iter().filter(|(text, _)| !text.trim().is_empty()) {
         commands.spawn((ChildOf(into), TextSpan::new(*text), font(size), TextColor(*color)));
     }

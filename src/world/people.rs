@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
 use super::pseudo_rand;
+use crate::interaction::Somebody;
 use crate::player::PlayerCamera;
 use crate::state::AppState;
 
@@ -58,7 +59,7 @@ fn meet(
             continue;
         };
         commands.entity(*lids).insert(Visibility::Hidden);
-        commands.entity(*body).insert(Person {
+        commands.entity(*body).insert((Somebody, Person {
             head: *head,
             lids: *lids,
             home: *home,
@@ -68,7 +69,7 @@ fn meet(
             watching: false,
             next_blink: 2.0,
             seed: 1,
-        });
+        }));
     }
 }
 

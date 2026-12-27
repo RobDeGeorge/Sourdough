@@ -2,7 +2,7 @@
 # desktop.sh: uses the desktop game as a player would, on a screen that is not there, and takes a picture of
 # every panel into target/seen/. With a server, notes, passcode and settings of its own: nobody's are touched.
 # `scripts/mt spare cargo build` first; then: scripts/mt turn --rank 1 --need 3500 scripts/look/desktop.sh
-[ -n "${ON_SCREEN:-}" ] || ON_SCREEN=1 exec xvfb-run -a -s '-screen 0 1280x720x24' "$0" "$@"
+[ -n "${ON_SCREEN:-}" ] || ON_SCREEN=1 exec xvfb-run -a -s "-screen 0 ${SCREEN:-1280x720}x24" "$0" "$@"
 cd "$(dirname "$(readlink -f "$0")")/../.."
 OUT=$PWD/target/seen; rm -rf "$OUT"; mkdir -p "$OUT/own/notes" "$OUT/own/talk" "$OUT/own/preview" "$OUT/config"
 PORT=${TEST_PORT:-8817}; echo open-sesame > "$OUT/own/passcode"
@@ -12,7 +12,7 @@ cat > "$OUT/own/notes/1.json" <<'N'
 N
 PORT=$PORT MINDTIDE_DIR=$PWD MINDTIDE_NOTES=$OUT/own/notes MINDTIDE_TALK=$OUT/own/talk MINDTIDE_PREVIEW=$OUT/own/preview \
   MINDTIDE_PASSCODE=$OUT/own/passcode python3 "$SERVER" >"$OUT/server.log" 2>&1 & SERVED=$!
-play() { XDG_CONFIG_HOME=$OUT/config MINDTIDE_SERVER=http://127.0.0.1:$PORT XDG_STATE_HOME=$OUT/state BEVY_ASSET_ROOT=$PWD RUST_LOG=${RUST_LOG:-warn} "${GAME:-target/debug/mindtide}" >>"$OUT/game.log" 2>&1 & GAME_IS=$!; }
+play() { XDG_CONFIG_HOME=$OUT/config MINDTIDE_SERVER=http://127.0.0.1:$PORT XDG_STATE_HOME=$OUT/state BEVY_ASSET_ROOT=${ASSETS_AT:-$PWD} RUST_LOG=${RUST_LOG:-warn} "${GAME:-target/debug/mindtide}" $GAME_ARGS >>"$OUT/game.log" 2>&1 & GAME_IS=$!; }
 trap 'kill $GAME_IS $SERVED 2>/dev/null' EXIT
 shot() { sleep "${2:-0.6}"; import -window root "$OUT/$1.png"; }
 key() { for k in "$@"; do xdotool key --clearmodifiers "$k"; sleep 0.25; done; }
@@ -24,9 +24,17 @@ play; window; since "a window"
 for _ in $(seq 100); do [ "$(colours)" -gt 3 ] && break; sleep 0.05; done; since "something in it"; shot 00-loading 0.1
 for _ in $(seq 180); do [ "$(colours)" -gt 5000 ] && break; sleep 0.5; done; since "the world"
 shot 01-playing 3
+if [ "${1:-}" = size ]; then
+  key Escape; shot 50-menu; key 3; shot 51-keys; xdotool keydown Down; sleep 1; xdotool keyup Down; shot 52-keys-below; key Escape
+  key t; say "help"; key Return; shot 53-console; key Escape n; shot 54-note; key Escape F10; exit
+fi
 if [ "${1:-}" = more ]; then
-  key t; say "tp porch"; key Return Escape; shot 30-porch 1.5
+  key t; say "tp 10.4 10.9 63"; key Return Escape; shot 30-porch 1.5
   key e; shot 31-talking 1; key e; shot 32-next; key Escape; shot 33-after
+  key t; say "tp hearth"; key Return Escape; shot 33a-hearth 1.5; key e; shot 33b-hearth; key Escape Escape Escape
+  turned() { key t; say "pos"; key Return; sleep 0.3; import -window root "$OUT/33-sens-$1.png"; key Escape; }
+  turned 1; xdotool mousemove_relative 20 0; sleep 0.2; xdotool mousemove_relative 100 0; sleep 0.5; turned 2
+  key t; say "sens 2"; key Return Escape; xdotool mousemove_relative 20 0; sleep 0.2; xdotool mousemove_relative 100 0; sleep 0.5; turned 3
   key t; say "note seen from the porch"; key Return; sleep 3; say "tp dock"; key Return Escape; sleep 1
   key b 5; sleep 1.5; xdotool mousemove 411 268; sleep 0.3; shot 34-over-picture; xdotool click 1; shot 35-picture 2
   key Escape; shot 36-back-on-notes 1; xdotool mousemove 324 268; sleep 0.3; xdotool click 1; shot 37-went-there 1.5

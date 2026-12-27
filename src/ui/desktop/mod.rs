@@ -4,6 +4,7 @@
 //! is free and the player stands still. The gallery of renders is only in the browser.
 
 mod console;
+mod curtain;
 mod here;
 mod hud;
 mod keep;
@@ -74,12 +75,19 @@ impl Plugin for DesktopUiPlugin {
         app.init_resource::<Panel>()
             .init_resource::<Soon>()
             .add_plugins((look::LookPlugin, keep::KeepPlugin, net::NetPlugin, here::HerePlugin, typing::TypingPlugin))
-            .add_plugins((hud::HudPlugin, place::PlacePlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin))
+            .add_plugins((hud::HudPlugin, place::PlacePlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin, curtain::CurtainPlugin))
             .add_systems(Startup, setup)
+            .add_observer(draw_here)
             // By itself and first of all, so that no panel can stand in the way of leaving.
             .add_systems(PreUpdate, way_out.after(InputSystems))
             .add_systems(Update, (hear_game, press_keys, open_soon, show, hold_mouse, window_size).chain());
     }
+}
+
+/// The interface is drawn with the world also where there is no window (`offscreen.rs`), so that
+/// what is measured there is what is played.
+fn draw_here(camera: On<Add<Camera3d>>, mut commands: Commands) {
+    commands.entity(camera.entity).insert(IsDefaultUiCamera);
 }
 
 /// F10 ends the game, F11 goes to full screen and back, whatever is open. It hears the
@@ -158,7 +166,11 @@ fn hear_game(
             }
             ToUi::Failed { message } => *panel = Panel::Failed(message.clone()),
             ToUi::Arriving { .. } => *panel = Panel::Arriving,
-            ToUi::Ready { .. } => *panel = Panel::None,
+            // `MINDTIDE_OPEN=menu`: to measure what the menu costs.
+            ToUi::Ready { .. } if unattended() && std::env::var("MINDTIDE_OPEN").is_ok_and(|v| v == "menu") => *panel = Panel::Paused,
+            ToUi::Ready { .. } if unattended() => *panel = Panel::None,
+            // The curtain says when: `curtain.rs`.
+            ToUi::Ready { .. } => {}
             _ => {}
         }
     }

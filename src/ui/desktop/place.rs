@@ -112,7 +112,7 @@ fn setup(mut commands: Commands) {
 }
 
 fn show(kept: Res<Kept>, panel: Res<Panel>, mut place: Single<&mut Visibility, With<Place>>) {
-    let shown = kept.compass && !matches!(*panel, Panel::Arriving | Panel::Failed(_));
+    let shown = kept.compass && !matches!(*panel, Panel::Arriving | Panel::Failed(_) | Panel::Paused | Panel::Picture);
     place.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
 }
 
@@ -143,8 +143,11 @@ fn slide(
             *turn = *now;
         }
     }
-    let Some(window) = window.filter(|_| kept.compass) else { return };
-    let wide = (window.width() * 0.72).min(1200.0);
+    if !kept.compass {
+        return;
+    }
+    // Without a window it is drawn as wide as `offscreen.rs` draws.
+    let wide = (window.map_or(1280.0, |w| w.width()) * 0.72).min(1200.0);
     if drawn.replace((*turn, wide)) == Some((*turn, wide)) {
         return;
     }

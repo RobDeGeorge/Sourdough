@@ -1,0 +1,118 @@
+//! The loader stays until all that can be seen here can be drawn. Outside the browser the engine
+//! gets its programs for the graphics card ready beside the game, and leaves out what still waits
+//! for one: the world would begin black, and grass come up as one turns round. So behind the
+//! loader the camera looks about once at every named place, and then we wait for what it asked for.
+
+use bevy::prelude::*;
+use bevy::render::render_resource::PipelineCache;
+use bevy::render::{Render, RenderApp, RenderSystems};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+use super::{Panel, unattended};
+use crate::area::{AreaHandles, Lore};
+use crate::messages::ToUi;
+use crate::player::{CameraSystems, PlayerCamera};
+
+/// Pictures in a row with nothing left to wait for: the card is told of a view some pictures late.
+const QUIET: u32 = 12;
+/// Rather a thing that comes late than a loader for ever.
+const LONGEST: f32 = 40.0;
+
+/// How many programs are still being made.
+#[derive(Resource, Clone, Default)]
+struct Waiting(Arc<AtomicUsize>);
+
+/// The views still to be had, and since when we wait.
+#[derive(Resource, Default)]
+struct Curtain {
+    views: Vec<Transform>,
+    down: bool,
+    since: f32,
+    quiet: u32,
+}
+
+pub struct CurtainPlugin;
+
+impl Plugin for CurtainPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Curtain>();
+        if unattended() {
+            return;
+        }
+        let waiting = Waiting::default();
+        app.insert_resource(waiting.clone())
+            .add_systems(Update, look_about.after(CameraSystems).after(super::hear_game));
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            render.insert_resource(waiting).add_systems(Render, count.in_set(RenderSystems::Cleanup));
+        }
+    }
+}
+
+fn count(cache: Res<PipelineCache>, waiting: Res<Waiting>) {
+    waiting.0.store(cache.waiting_pipelines().count(), Relaxed);
+}
+
+/// From each place its own view, and the three to the sides and behind.
+fn views(places: impl Iterator<Item = ([f32; 3], [f32; 3])>) -> Vec<Transform> {
+    places
+        .flat_map(|(pos, target)| {
+            let ahead = Transform::from_translation(pos.into()).looking_at(target.into(), Vec3::Y);
+            (0..4).map(move |i| Transform { rotation: Quat::from_rotation_y(i as f32 * std::f32::consts::FRAC_PI_2) * ahead.rotation, ..ahead })
+        })
+        .collect()
+}
+
+fn look_about(
+    mut events: MessageReader<ToUi>,
+    waiting: Res<Waiting>,
+    time: Res<Time<Real>>,
+    lore: Res<Assets<Lore>>,
+    handles: Option<Res<AreaHandles>>,
+    mut curtain: ResMut<Curtain>,
+    mut panel: ResMut<Panel>,
+    mut camera: Query<&mut Transform, With<PlayerCamera>>,
+) {
+    let now = time.elapsed_secs();
+    for event in events.read() {
+        if matches!(event, ToUi::Ready { .. }) {
+            let places = handles.as_ref().and_then(|h| lore.get(&h.lore)).map(|l| &l.places);
+            let spots = places.into_iter().flat_map(|p| p.values()).map(|s| (s.pos, s.target));
+            *curtain = Curtain { views: views(spots), down: true, since: now, quiet: 0 };
+        }
+    }
+    if !curtain.down {
+        return;
+    }
+    let Ok(mut camera) = camera.single_mut() else { return };
+    if let Some(view) = curtain.views.pop() {
+        *camera = view;
+        return;
+    }
+    // From here on it is where the player stands.
+    curtain.quiet = if waiting.0.load(Relaxed) == 0 { curtain.quiet + 1 } else { 0 };
+    let late = now - curtain.since > LONGEST;
+    if curtain.quiet >= QUIET || late {
+        if late {
+            warn!("{} drawing programs are still not ready", waiting.0.load(Relaxed));
+        }
+        curtain.down = false;
+        if matches!(*panel, Panel::Arriving) {
+            *panel = Panel::None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_looks_all_round() {
+        let views = views([([1.0, 2.0, 3.0], [1.0, 2.0, 9.0])].into_iter());
+        let ahead: Vec<Vec3> = views.iter().map(|v| v.forward().round()).collect();
+        assert!(views.iter().all(|v| v.translation == Vec3::new(1.0, 2.0, 3.0)));
+        assert_eq!(ahead.iter().copied().sum::<Vec3>(), Vec3::ZERO);
+        assert_eq!(ahead[0], Vec3::Z);
+    }
+}

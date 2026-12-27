@@ -212,6 +212,47 @@ struct Here;
 #[derive(Component)]
 pub struct Scrolls;
 
+/// The thin bar beside a page that is longer than its frame.
+#[derive(Component)]
+pub struct ScrollBar;
+
+/// To be put beside the `Scrolls`, in the same frame.
+pub fn scroll_bar() -> impl Bundle {
+    let node = Node { position_type: PositionType::Absolute, right: px(3), width: px(5), ..default() };
+    (ScrollBar, Visibility::Hidden, BackgroundColor(BORDER), node)
+}
+
+/// Where the bar begins and how long it is, in a frame so high; nothing if all can be seen.
+fn thumb(high: f32, all: f32, at: f32) -> Option<(f32, f32)> {
+    (all > high + 1.0 && high > 0.0).then(|| {
+        let long = (high * high / all).max(24.0).min(high);
+        ((high - long) * (at / (all - high)).clamp(0.0, 1.0), long)
+    })
+}
+
+fn show_bars(
+    panes: Query<(&ScrollPosition, &ComputedNode, &UiGlobalTransform, &ChildOf), With<Scrolls>>,
+    frames: Query<(&ComputedNode, &UiGlobalTransform, &Children)>,
+    mut bars: Query<(&mut Node, &mut Visibility), With<ScrollBar>>,
+) {
+    for (scroll, node, place, frame) in &panes {
+        let Ok((outer, outer_place, beside)) = frames.get(frame.parent()) else { continue };
+        let scale = node.inverse_scale_factor;
+        let top = (place.translation.y - node.size.y / 2.0 - outer_place.translation.y + outer.size.y / 2.0 - outer.border.min_inset.y) * scale;
+        let shown = thumb(node.size.y * scale, node.content_size.y * scale, scroll.0.y);
+        let mut beside = bars.iter_many_mut(beside);
+        while let Some(Ok((mut bar, mut seen))) = beside.fetch_next() {
+            seen.set_if_neq(if shown.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+            if let Some((from, long)) = shown {
+                let (top, height) = (px((top + from).round()), px(long.round()));
+                if bar.top != top || bar.height != height {
+                    (bar.top, bar.height) = (top, height);
+                }
+            }
+        }
+    }
+}
+
 pub struct MenuPlugin;
 
 impl Plugin for MenuPlugin {
@@ -219,7 +260,7 @@ impl Plugin for MenuPlugin {
         app.init_resource::<Menu>()
             .add_systems(Startup, setup)
             .add_systems(Update, (hear, sky::name, keys.before(super::press_keys), (fill, paint).chain().after(super::press_keys)))
-            .add_systems(PostUpdate, (mouse, wheel).after(UiSystems::PostLayout));
+            .add_systems(PostUpdate, (mouse, wheel, show_bars).chain().after(UiSystems::PostLayout));
     }
 }
 
@@ -263,6 +304,7 @@ fn setup(mut commands: Commands, mut pictures: ResMut<Assets<Image>>) {
         Scrolls,
         Node { flex_grow: 1.0, flex_basis: px(0), min_height: px(0), overflow: Overflow::scroll_y(), padding: UiRect::axes(px(20), px(16)), flex_direction: FlexDirection::Column, ..default() },
     ));
+    commands.spawn((ChildOf(card), scroll_bar()));
     commands.spawn((
         ChildOf(card),
         BorderColor::from(BORDER),
@@ -597,6 +639,14 @@ fn paint(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bar_tells_how_far_one_is() {
+        assert_eq!(thumb(400.0, 400.0, 0.0), None);
+        assert_eq!(thumb(400.0, 800.0, 0.0), Some((0.0, 200.0)));
+        assert_eq!(thumb(400.0, 800.0, 400.0), Some((200.0, 200.0)));
+        assert_eq!(thumb(100.0, 100_000.0, 99_900.0), Some((76.0, 24.0)));
+    }
 
     #[test]
     fn a_bar_is_always_as_long() {
