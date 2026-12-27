@@ -310,6 +310,8 @@ fn through_sea(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>, deep: f32) -> ve
     if air.moon.y > 0.05 {
         let bent = air.moon.xz / 1.333;
         let lean = bent / sqrt(max(1.0 - dot(bent, bent), 0.1));
+        // The sun does this. A moon leaves a gleam that one has to look for.
+        let by_sun = mix(0.05, 1.0, smoothstep(0.02, 0.25, air.sun.y));
         var shafts = 0.0;
         for (var i = 0; i < 4; i++) {
             let far = 1.2 + f32(i) * (1.3 + f32(i) * 0.5);
@@ -321,7 +323,7 @@ fn through_sea(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>, deep: f32) -> ve
             // Softly where the curtain meets a thing.
             shafts += smoothstep(0.12, 0.75, n) * exp(-down * 0.28 - far * 0.10) * smoothstep(0.0, 1.2, wet - far);
         }
-        c += min(air.moon_color.rgb, vec3<f32>(1.5)) * vec3<f32>(0.6, 1.0, 0.95) * shafts * 0.045 * smoothstep(0.05, 0.35, air.moon.y);
+        c += min(air.moon_color.rgb, vec3<f32>(1.5)) * vec3<f32>(0.6, 1.0, 0.95) * shafts * 0.045 * smoothstep(0.05, 0.35, air.moon.y) * by_sun;
     }
     // By night the eye gets used to the dark down there, or posts, weed and bottom would be lost in it.
     c *= 1.0 + 1.4 * (1.0 - smoothstep(0.45, 1.0, air.hour.y));
