@@ -197,7 +197,7 @@ fn move_player(
     if *was_low != motion.low {
         *was_low = motion.low;
         // Not by `&mut Collider`: `query` reads everybody's, and Bevy refuses both in one system.
-        commands.entity(entity).insert(if motion.low { motion::low_collider() } else { motion::body_collider() });
+        commands.entity(entity).try_insert(if motion.low { motion::low_collider() } else { motion::body_collider() });
     }
     transform.translation = motion.pos;
 }
