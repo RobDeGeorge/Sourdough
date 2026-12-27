@@ -480,21 +480,29 @@ fn ground_at(weights: vec4<f32>, p: vec3<f32>, facet: vec3<f32>, lie: f32, joins
         }
         if surface.kind.x == 4.0 {
             // Boulders, as in reference/mine/lake-shore: some grey, some tan,
-            // broken along flat faces, and eaten into hollows on top.
+            // and eaten into hollows on top. Their flat faces are in the mesh; drawn here they had straight edges.
             let kin = smoothstep(-0.25, 0.25, noise2(p.xz * 0.31 + 12.0));
             c *= mix(vec3<f32>(0.92, 0.97, 1.05), vec3<f32>(1.22, 1.02, 0.80), kin);
-            let hollow = smoothstep(0.02, 0.48, noise2(q * 4.3 + 2.0) + noise2(q2 * 9.0) * 0.35);
+            // From the place itself, not `q`: that changes over from one slice to the other, and
+            // whatever hangs on it alone gets a straight edge there.
+            let eaten = noise3(p * 3.7 + 2.0);
+            let hollow = smoothstep(0.02, 0.48, eaten + noise3(p * 8.3) * 0.35);
             var holes = 0.0;
-            if close > 0.0 { holes = smoothstep(0.30, 0.75, noise2(q * 17.0 + 6.0) + noise2(q2 * 41.0) * 0.2) * close; }
-            relief -= mid_far * hollow * 0.026 + holes * 0.006;
-            c *= 1.0 - mid_far * hollow * 0.20 - holes * 0.20;
+            if close > 0.0 {
+                // Few, in patches, and of every size: all alike they look like hammered clay.
+                let where_ = smoothstep(0.05, 0.40, noise3(p * 1.4 + 23.0)) * close;
+                if where_ > 0.0 { holes = smoothstep(0.25, 0.70, noise3(p * 12.0 + 6.0) + noise3(p * 29.0) * 0.45) * where_; }
+            }
+            // Cracks along the beds, as in reference/rock-turf: a few long ones, that end somewhere.
+            let bed = (p.y + p.x * 0.11 - p.z * 0.08 + noise2(p.xz * 0.9 + 3.0) * 0.10 + noise2(p.xz * 6.0) * 0.012) * 3.1;
+            let thin = 0.004 + dist * 0.0012;
+            let ends = smoothstep(0.0, 0.25, noise2(vec2<f32>((p.x + p.z) * 0.8, floor(bed) * 5.3)));
+            let crack = (1.0 - smoothstep(thin, thin * 2.5, abs(fract(bed) - 0.5) / 3.1)) * ends * mid_far;
+            relief -= mid_far * hollow * 0.018 + holes * 0.003 + crack * 0.010;
+            c *= 1.0 - mid_far * hollow * 0.20 - holes * 0.14 - crack * 0.45;
             // Rust in the hollows, pale on the worn ridges between.
             c = mix(c, vec3<f32>(0.190, 0.110, 0.066), hollow * kin * 0.35 * mid_far);
-            c *= 1.0 + mid_far * 0.28 * smoothstep(0.05, 0.40, -noise2(q * 4.3 + 2.0));
-            let a = (p + vec3<f32>(noise2(p.zy * 1.3), noise2(p.xz * 1.3), noise2(p.xy * 1.3)) * 0.10) * vec3<f32>(1.3, 1.9, 1.3);
-            let chunk = floor(a);
-            let luck = hash2(chunk.xz + chunk.y * 7.7);
-            lean = mid_far * (vec3<f32>(luck, fract(luck * 13.1), fract(luck * 7.3)) - 0.5) * vec3<f32>(0.50, 0.30, 0.50);
+            c *= 1.0 + mid_far * 0.28 * smoothstep(0.05, 0.40, -eaten);
         }
         // Lichen and salt in pale blots.
         if mid_far > 0.0 {

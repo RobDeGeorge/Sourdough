@@ -244,7 +244,14 @@ def _split(name, rng):
         return -melt(-whole, sign * crack, 0.014)
 
     rock = np.minimum(half(-1), half(1))
-    rock = _skin(s, rock, rng, 0.045, 0.018, 0.07)
+    # Laid down in beds like the cliff it came from: they weather at different speeds, so ledges run
+    # along it. Without them a big one is a smooth lump of clay.
+    z = s.z + s.x * rng.uniform(-0.25, 0.25) + s.y * rng.uniform(-0.2, 0.2) + s.noise(0.8, seed + 5) * 0.05
+    bed = noise3(z / rng.uniform(0.15, 0.22), s.x * 0.3, s.y * 0.3, seed + 6)
+    # Not close under the top: there a ledge leaves a knob on a thin neck.
+    crown = s.z[rock < 0].max()
+    rock = rock + np.sign(bed) * np.minimum(np.abs(bed) * 3, 1) * 0.036 * np.clip((crown - 0.16 - s.z) / 0.14, 0, 1)
+    rock = _skin(s, rock, rng, 0.045, 0.018, 0.0)
     return _skyward(s.mesh(name, rock, lambda p, n: np.full((len(p), 3), 0.5), "Rock", faces=1900), -0.4, 0.7)
 
 
@@ -756,6 +763,11 @@ def plant(things):
             # Trees keep to the wind; stones lie any way up they like.
             spin = (turn - math.pi) * 0.13 if group.kind == "pine" else turn
             tip = 0.0 if group.kind in ("crag", "pine", "bush", "driftwood", "stick", "slab") else (turn % 0.5) - 0.25
+            if group.kind == "boulder" and (which + 1) % 8 == 4:
+                # A split stone whose top hardly shows is a thin pale tip in the sand, like a piece of glass.
+                # 0.3 of its size is under the ground (`scatter`).
+                top = (max(v.co.z for v in shapes[key].vertices) - 0.3) * size
+                z += max(0.0, min(0.55 * size, 0.30) - top)
             o.matrix_world = Matrix.LocRotScale(Vector((x, y, z)), Matrix.Rotation(spin, 3, "Z") @ Matrix.Rotation(tip, 3, "X"), Vector((size,) * 3))
             for k, v in SOLID[group.kind].items():
                 o[k] = v
