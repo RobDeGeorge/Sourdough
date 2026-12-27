@@ -4,7 +4,8 @@
 //! command, though, and that costs more than it wins, unless the processor writes the draw lists: so both or neither.
 //!
 //! 27 December, the same minute on foot over the island: 7.8 ms and 1 to 3 pictures over 33 ms as Bevy does it,
-//! 9.2 to 11.1 ms with small blocks alone, 6.9 ms and none late with both, and 500 MB less on the card.
+//! 9.2 to 11.1 ms with small blocks alone, 6.8 to 7.0 ms and none late with both, four times out of four, and 500 MB less on the card. The lists alone: 7.0 ms,
+//! none late in one walk, and 245 MB more than both.
 //!
 //! Switch `blocks`, read when the game starts. For measuring, MINDTIDE_ROOM=<megabytes> and MINDTIDE_DIRECT=2 set
 //! either alone.
