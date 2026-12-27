@@ -4,6 +4,7 @@ mod air;
 mod airspace;
 mod beam;
 mod boat;
+mod bracken;
 mod burning;
 mod contact;
 pub mod day;
@@ -64,6 +65,7 @@ impl Plugin for WorldPlugin {
             stones::StonesPlugin,
             water::WaterPlugin,
         ));
+        app.add_plugins(bracken::BrackenPlugin);
         app.add_plugins((edges::EdgesPlugin, birds::BirdsPlugin, people::PeoplePlugin, hanging::HangingPlugin, boat::BoatPlugin, hand_lamp::HandLampPlugin, burning::BurningPlugin, contact::ContactPlugin, seats::SeatsPlugin, orders::OrdersPlugin, tide::TidePlugin, ship::ShipPlugin, ship_lights::ShipLightsPlugin, tune::TunePlugin, sea_life::SeaLifePlugin));
     }
 }
