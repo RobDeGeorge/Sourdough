@@ -62,6 +62,25 @@ fn carried(stands: vec3<f32>, lies: vec4<f32>, color: vec4<f32>, foot: vec2<f32>
     return Carried(at, level);
 }
 
+// How much of the light from the sun or moon the waves send to a place `under` metres
+// down: 1 on the whole, more along bright lines and less between them.
+// https://www.cemyuksel.com/research/heightfield_caustics/ follows light down from
+// each wave; this goes back up from the place to where its light came in, so the
+// net lies aslant when the sun is low, and runs up a post as it runs over sand.
+fn light_net(at: vec2<f32>, under: f32) -> f32 {
+    let bent = air.moon.xz / 1.333;
+    let p = at + bent / sqrt(max(1.0 - dot(bent, bent), 0.1)) * under;
+    let t = globals.time;
+    let w = p * 1.9 + vec2<f32>(noise2(p * 0.9 + t * 0.34), noise2(p * 0.9 - t * 0.29 + 9.0)) * 0.5; // more, and it combs the net into ferns
+    // Out of focus right under the surface and again far down.
+    let wide = 0.34 + 0.26 * (1.0 - smoothstep(0.0, 0.5, under)) + 0.30 * smoothstep(1.2, 4.0, under);
+    let net = pow(1.0 - smoothstep(0.0, wide, walls2(w * 0.8 + t * 0.10)), 2.0) + pow(1.0 - smoothstep(0.0, wide * 1.2, walls2(w * 1.1 - t * 0.13)), 2.0) * 0.5;
+    let some = smoothstep(0.01, 0.32, under) * (1.0 - smoothstep(2.0, 4.5, under)) * smoothstep(0.04, 0.35, air.moon.y);
+    // What the net comes to on the whole, measured: it moves light, and makes none.
+    let mean = wide * (1.50 - 0.47 * wide);
+    return max(1.0 + some * 1.5 * (net - mean), 0.0);
+}
+
 struct Thing {
     color: vec3<f32>,
     rough: f32,
@@ -226,12 +245,8 @@ fn thing(p: vec3<f32>, color: vec4<f32>, uv: vec2<f32>, wet_to: f32, eye: vec3<f
     }
 
     if under > 0.0 {
-        // No sky to mirror down there; instead the light the waves bend.
+        // No sky to mirror down there.
         out.shine *= 1.0 - smoothstep(0.0, 0.015, under);
-        let t = globals.time;
-        let w = p.xz * 1.9 + vec2<f32>(noise2(p.xz * 0.9 + t * 0.21), noise2(p.xz * 0.9 - t * 0.17 + 9.0)) * 0.9;
-        let net = pow(1.0 - smoothstep(0.0, 0.42, walls2(w * 0.8 + t * 0.10)), 2.0);
-        out.color *= 1.0 + net * 1.1 * smoothstep(0.0, 0.2, under) * (1.0 - smoothstep(1.0, 3.0, under));
         if plant {
             // Drawn over a sea that is there already: let through as much of
             // that as lies between this and the eye, and the sky on top of it.
