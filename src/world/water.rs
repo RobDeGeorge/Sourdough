@@ -73,6 +73,12 @@ impl Material for OceanMaterial {
         _: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         descriptor.primitive.cull_mode = None;
+        // The ripples shine by their slope, so the noise under them may not jump where its cells meet: it drew
+        // straight dashes on the water (the owner's note 39). `corner` in air.wesl.
+        descriptor.vertex.shader_defs.push("LARGE".into());
+        if let Some(fragment) = &mut descriptor.fragment {
+            fragment.shader_defs.push("LARGE".into());
+        }
         Ok(())
     }
 
