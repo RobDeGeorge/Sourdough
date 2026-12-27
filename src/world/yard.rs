@@ -70,15 +70,47 @@ fn burn(now: Res<Now>, area: Res<CurrentArea>, time: Res<Time>, eye: Query<&Glob
     }
 }
 
-/// What it is to walk into: `None` for what nobody should be stopped by.
-fn solid(name: &str) -> Option<Option<SolidDef>> {
+/// Metres that nobody steps on to.
+const TOO_HIGH: f32 = 1.0;
+
+/// What a thing is to walk into.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Body {
+    /// Nobody should be stopped by it.
+    Air,
+    /// Every board and post of it.
+    AsItLooks,
+    /// Skin-tight around the outside.
+    Hull,
+    /// Straight up and down all round, and `TOO_HIGH` at the least. The body is round below, so it
+    /// steps on to anything up to some 72 cm: on to a cart, and over a grindstone.
+    Upright,
+}
+
+fn body(name: &str) -> Body {
     match name {
         // The roof is solid as its boards are; the slates on it need not be.
-        n if n.starts_with("Slates_") => None,
-        "Shed_Hook" | "Shed_Lantern" | "Shed_Ridge" | "Shed_Laths" | "Bench_Tools" => None,
+        n if n.starts_with("Slates_") => Body::Air,
+        "Shed_Hook" | "Shed_Lantern" | "Shed_Ridge" | "Shed_Laths" | "Bench_Tools" => Body::Air,
         // The paving one walks over as one flat round, with no gaps to stumble in.
-        "Bench_Frame" | "Bench_Vice" | "Timber_Stack" | "Grindstone_Frame" | "Grindstone_Stone" | "Paving_Round" => Some(Some(SolidDef::Hull)),
-        _ => Some(None),
+        "Paving_Round" | "Timber_Stack" => Body::Hull,
+        "Bench_Frame" | "Bench_Vice" | "Grindstone_Frame" | "Grindstone_Stone" | "Handcart_Frame" | "Handcart_Boards" => Body::Upright,
+        _ => Body::AsItLooks,
+    }
+}
+
+fn shell(name: &str, mesh: &Mesh) -> Option<Collider> {
+    match body(name) {
+        Body::Air => None,
+        Body::AsItLooks => collision::collider(None, mesh),
+        Body::Hull => collision::collider(Some(SolidDef::Hull), mesh),
+        Body::Upright => {
+            let points = mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?;
+            let top = points.iter().map(|p| p[1]).fold(TOO_HIGH, f32::max);
+            // From the ground, or one could get under what hangs above it.
+            let sides: Vec<Vec3> = points.iter().flat_map(|p| [Vec3::new(p[0], 0.0, p[2]), Vec3::new(p[0], top, p[2])]).collect();
+            Collider::convex_hull(&sides)
+        }
     }
 }
 
@@ -131,7 +163,7 @@ fn set_up(
         let object = commands.spawn((Name::new(node.name.clone()), node.transform, Visibility::default(), ChildOf(yard))).id();
         for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
             let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
-            let shell = solid(name).and_then(|how| meshes.get(&part.mesh).and_then(|mesh| collision::collider(how, mesh)));
+            let shell = meshes.get(&part.mesh).and_then(|mesh| shell(name, mesh));
             let piece = commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), Transform::default(), ChildOf(object))).id();
             if let Some(shell) = shell {
                 commands.entity(piece).insert((RigidBody::Static, shell));
@@ -156,9 +188,12 @@ mod tests {
 
     #[test]
     fn one_can_walk_in_and_not_through_the_boards() {
-        assert_eq!(solid("Shed_Boards"), Some(None), "as they look, or the open side would be shut");
-        assert_eq!(solid("Shed_Frame"), Some(None));
-        assert_eq!(solid("Slates_Shed"), None);
-        assert!(solid("Timber_Stack").is_some());
+        assert_eq!(body("Shed_Boards"), Body::AsItLooks, "or the open side would be shut");
+        assert_eq!(body("Shed_Frame"), Body::AsItLooks);
+        assert_eq!(body("Slates_Shed"), Body::Air);
+        // Low, with legs that slant outwards, as the grindstone's do.
+        let legs = Mesh::from(ConicalFrustum { radius_top: 0.2, radius_bottom: 0.5, height: 0.7 }).translated_by(Vec3::Y * 0.35);
+        let shell = shell("Grindstone_Frame", &legs).unwrap();
+        assert!(shell.contains_point(Vec3::ZERO, Quat::IDENTITY, Vec3::new(0.45, 0.95, 0.0)), "upright to the top");
     }
 }
