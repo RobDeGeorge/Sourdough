@@ -13,7 +13,7 @@ N
 PORT=$PORT MINDTIDE_DIR=$PWD MINDTIDE_NOTES=$OUT/own/notes MINDTIDE_TALK=$OUT/own/talk MINDTIDE_PREVIEW=$OUT/own/preview \
   MINDTIDE_PASSCODE=$OUT/own/passcode python3 "$SERVER" >"$OUT/server.log" 2>&1 & SERVED=$!
 # Its own cache for the card's programs too, so that the first start is truly a first.
-play() { MESA_SHADER_CACHE_DIR=$OUT/cache __GL_SHADER_DISK_CACHE_PATH=$OUT/cache XDG_CACHE_HOME=$OUT/cache XDG_CONFIG_HOME=$OUT/config MINDTIDE_SERVER=http://127.0.0.1:$PORT XDG_STATE_HOME=$OUT/state BEVY_ASSET_ROOT=${ASSETS_AT:-$PWD} RUST_LOG=${RUST_LOG:-warn} "${GAME:-target/debug/mindtide}" $GAME_ARGS >>"$OUT/game.log" 2>&1 & GAME_IS=$!; }
+play() { MESA_SHADER_CACHE_DIR=$OUT/cache __GL_SHADER_DISK_CACHE_PATH=$OUT/cache XDG_CACHE_HOME=$OUT/cache XDG_CONFIG_HOME=$OUT/config MINDTIDE_SERVER=http://127.0.0.1:$PORT XDG_STATE_HOME=$OUT/state BEVY_ASSET_ROOT=${ASSETS_AT:-$PWD} RUST_LOG=${RUST_LOG:-warn,mindtide=info} "${GAME:-target/debug/mindtide}" $GAME_ARGS >>"$OUT/game.log" 2>&1 & GAME_IS=$!; }
 trap 'kill $GAME_IS $SERVED 2>/dev/null' EXIT
 shot() { sleep "${2:-0.6}"; import -window root "$OUT/$1.png"; }
 key() { for k in "$@"; do xdotool key --clearmodifiers "$k"; sleep 0.25; done; }
@@ -21,14 +21,16 @@ say() { xdotool type --delay 40 -- "$1"; sleep 0.3; }
 window() { for _ in $(seq 60); do W=$(xdotool search --name '^Mindtide$' 2>/dev/null | head -1); [ -n "$W" ] && break; sleep 0.5; done; xdotool windowfocus "$W"; }
 began=$(date +%s%N); since() { echo "$(( ($(date +%s%N) - began) / 1000000 )) ms: $1"; }
 colours() { import -window root "$OUT/now.png"; magick "$OUT/now.png" -unique-colors txt:- | wc -l; }
-world() { for _ in $(seq 400); do [ "$(colours)" -gt 5000 ] && break; sleep 0.1; done; sleep 0.5; }
+# Not until the game itself says so: the loader too can look like many colours for a moment.
+ups=0; world() { ups=$((ups + 1)); for _ in $(seq 900); do [ "$(grep -c 'start: all can be drawn' "$OUT/game.log")" -ge $ups ] && break; sleep 0.1; done
+  [ "$(grep -c 'start: all can be drawn' "$OUT/game.log")" -ge $ups ] || echo "FAIL  the world never came"; sleep 0.3; }
 play; window; since "a window"
 for _ in $(seq 100); do [ "$(colours)" -gt 3 ] && break; sleep 0.05; done; since "something in it"; shot 00-loading 0.1
-for _ in $(seq 180); do [ "$(colours)" -gt 5000 ] && break; sleep 0.5; done; since "the world"
+world; since "the world"
 shot 01-playing 3
 if [ "${1:-}" = starts ]; then
   for n in 2 3; do key F10; wait $GAME_IS; began=$(date +%s%N); play; window
-    for _ in $(seq 400); do [ "$(colours)" -gt 5000 ] && break; sleep 0.1; done; since "the world, start $n"; done
+    world; since "the world, start $n"; done
   key F10; exit
 fi
 # How loud it is, recorded from the made-up card CARD_NAME: under the menu, and at each place of the slider.
