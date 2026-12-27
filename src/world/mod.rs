@@ -33,6 +33,7 @@ mod people;
 mod ripples;
 mod sea_life;
 mod seats;
+mod shadow_view;
 pub mod ship;
 mod ship_lights;
 mod sky;
@@ -83,6 +84,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(ripples::RipplesPlugin);
         app.add_plugins(sea_life::SeaLifePlugin);
         app.add_plugins(seats::SeatsPlugin);
+        app.add_plugins(shadow_view::ShadowViewPlugin);
         app.add_plugins(ship::ShipPlugin);
         app.add_plugins(ship_lights::ShipLightsPlugin);
         app.add_plugins(sky::SkyPlugin);
