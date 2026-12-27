@@ -271,14 +271,19 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
         let from_lamp = p - ocean.beam.xyz;
         let far2 = max(dot(from_lamp, from_lamp), 1.0);
         let way = from_lamp / sqrt(far2);
-        let into = smoothstep(ocean.beam_way.w, mix(ocean.beam_way.w, 1.0, 0.8), dot(way, ocean.beam_way.xyz));
+        // Brightest in the middle and gone well before the rim: with an even middle it lay on the sea like a box.
+        let inside = clamp((dot(way, ocean.beam_way.xyz) - ocean.beam_way.w) / max(1.0 - ocean.beam_way.w, 0.0001), 0.0, 1.0);
+        let into = inside * inside;
         if into > 0.0 {
             lamp = ocean.beam_color.rgb * into * min(ocean.beam.w / max(far2, 60.0), 3.0);
             // Far off the ripples are smaller than a dot of the picture: what they do is evened out.
             let side = vec3<f32>(-lean.x * 1.6 - fine.x, 1.0, -lean.y * 1.6 - fine.y);
             let turned = max(dot(normalize(side), -way), 0.0);
             let glint = pow(max(dot(normalize(side), normalize(V - way)), 0.0), 60.0);
-            color += lamp * ((ocean.shallow.rgb * 1.3 + 0.03) * (0.10 + 1.7 * turned) + 0.35 * glint * (1.0 - smoothstep(60.0, 220.0, dist)));
+            // Mostly the lamp's own warm colour: times the green of the sea alone it was a green patch.
+            let body = ocean.shallow.rgb * 1.3 + 0.03;
+            let pale = mix(body, vec3<f32>(dot(body, vec3<f32>(0.2126, 0.7152, 0.0722))), 0.75);
+            color += lamp * (pale * (0.10 + 1.7 * turned) + 0.9 * glint * (1.0 - smoothstep(80.0, 260.0, dist)));
         }
     }
 
