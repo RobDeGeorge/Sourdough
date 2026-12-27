@@ -66,6 +66,8 @@ def build(commit, release=False, beside=False):
 
 def drawn(name, settings, log, limit):
     """The game on a screen nobody sees. True if it ended well and drew everything."""
+    # The hour, and how shapes change (src/world/soft.rs), as whoever calls has set them.
+    settings = settings | {k: os.environ[k] for k in ("MINDTIDE_HOUR", "MINDTIDE_STEPS") if k in os.environ}
     words = " ".join(f"{k}={shlex.quote(v)}" for k, v in settings.items())
     said = []
 

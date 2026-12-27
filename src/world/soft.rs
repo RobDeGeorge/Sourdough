@@ -91,7 +91,7 @@ fn soften(steps: Res<Steps>, mut commands: Commands, mut new: Query<(Entity, &mu
         *range = how.over(&range);
         commands.entity(entity).insert(Softened);
         if let Some(middle) = middle {
-            commands.entity(entity).insert(MeshTag(middle));
+            commands.entity(entity).insert(MeshTag { value: middle, ..default() });
         }
     }
 }
@@ -114,7 +114,7 @@ mod tests {
     #[test]
     fn a_short_step_still_goes_forward() {
         let r = Steps::asked(None).over(&VisibilityRange::abrupt(10.0, 11.0));
-        assert!(r.start_margin.start <= r.start_margin.end && r.start_margin.end <= r.end_margin.start && r.end_margin.start <= r.end_margin.end, "{r:?}");
+        assert!(r.start_margin.start <= r.start_margin.end && r.start_margin.end <= r.end_margin.start && r.end_margin.start <= r.end_margin.end);
         assert!(Steps::asked(Some("hard")).over(&VisibilityRange::abrupt(10.0, 11.0)).is_abrupt());
         assert_eq!(Steps::asked(Some("1.5")).over(&VisibilityRange::abrupt(10.0, 12.0)).end_margin, 18.0..18.0);
     }
