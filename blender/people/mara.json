@@ -9,7 +9,7 @@
   "head/head-oval": 0.35,
   "head/head-fat": -0.15,
   "head/head-scale-vert": 0.1,
-  "chin/chin-width": -0.3,
+  "chin/chin-width": -0.45,
   "chin/chin-prominent": 0.15,
   "chin/chin-bones": -0.1,
   "cheek/cheek-bones": 0.35,
@@ -43,7 +43,7 @@
   "red": 0.55,
   "freckles": 0.45,
   "lines": 0.55,
-  "tired": 0.5,
+  "tired": 0.3,
   "moles": 3
  },
  "eyes": {

@@ -16,6 +16,7 @@ from face import bump, strands
 from sculpt import mix, noise3, smooth
 
 WIDE, HIGH = 2048, 1024
+NECK = 0.0, -0.014, 0.0535  # its middle, x and y, and how thick
 EYES_AT = 1.604  # where cap, hair and scarf expect the eyes
 
 
@@ -61,6 +62,12 @@ class Head:
         self.P = points + (0, 0.0776 - front, EYES_AT - mid[2])
         self.S = shut + (0, 0.0776 - front, EYES_AT - mid[2])
         self.eyes = [(self.P[e].mean(0), np.ptp(self.P[e], 0).mean() / 2) for e in eyes]
+        for p in (self.P, self.S):  # from under the jaw down it is the neck our collars and scarves were made for
+            share = smooth(1.522, 1.482, p[:, 2]) * (np.hypot(p[:, 0], p[:, 1] + 0.02) < 0.16)
+            way = np.c_[p[:, 0], p[:, 1] - NECK[1]]
+            way /= np.linalg.norm(way, axis=1)[:, None] + 1e-9
+            for k in (0, 1):
+                p[:, k] = mix(p[:, k], NECK[k] + way[:, k] * NECK[2], share)
         self.under_hair = bool(who.get("hair", {}).get("over_ears"))
         if self.under_hair:  # ears lie flat beneath it
             for p in (self.P, self.S):
@@ -68,7 +75,7 @@ class Head:
                 far &= p[:, 2] > 1.52
                 p[far, 0] = np.sign(p[far, 0]) * (0.066 + (np.abs(p[far, 0]) - 0.066) * 0.2)
         hides = lambda q: "cap" in who.get("wears", []) and (q[2] > 1.672 or self.under_hair and q[1] < -0.045 and q[2] > 1.50)
-        neck = lambda q: q[2] > 1.485 or abs(q[0]) < 0.072 and -0.085 < q[1] < 0.045
+        neck = lambda q: True
         keep = [k for k, f in enumerate(faces) if (lambda q: q[2] > 1.440 and neck(q) and not hides(q))(self.P[f].mean(0))]
         faces, maps = [faces[k] for k in keep], [maps[k] for k in keep]
         nose = max(range(len(faces)), key=lambda k: self.P[faces[k]][:, 1].mean())
@@ -249,7 +256,7 @@ class Head:
         c = mix(c, tone * np.array((0.95, 0.42, 0.42)), vein * 0.40 * lines)
         # Round the eyes the skin is thin.
         under = bump(lid - 4.0, 3.2) * smooth(0.0030, -0.0040, z - EYES_AT)
-        c = mix(c, tone * np.array((0.74, 0.60, 0.68)), under * 0.55 * tired)
+        c = mix(c, tone * np.array((0.80, 0.65, 0.66)), under * 0.55 * tired)
         c = mix(c, tone * np.array((0.88, 0.70, 0.66)), smooth(6, 1, lid) * smooth(-0.002, 0.004, z - EYES_AT) * 0.55)
         c = mix(c, np.array((0.50, 0.235, 0.190)), smooth(1.4, 0.3, lid) * 0.75)  # the wet rim
         c = mix(c, np.array((0.055, 0.032, 0.024)), bump(lid - 1.7, 0.75) * smooth(-0.0012, 0.0016, z - EYES_AT) * 0.80)  # roots of the lashes
@@ -275,7 +282,7 @@ class Head:
 
         # Pores and the fine net of the skin.
         rough = 0.55 + 0.45 * front
-        lift += rough * (0.000050 * g(0.00095, 41) + 0.000040 * g(0.0017, 42)) * (1 - red)
+        lift += rough * (0.000032 * g(0.00095, 41) + 0.000028 * g(0.0017, 42)) * (1 - red)
         pore = smooth(0.45, 0.80, g(0.0013, 43)) * (0.4 + 0.9 * np.clip(tip + cheek, 0, 1)) * front * (1 - red)
         lift -= 0.00007 * pore
         c = c * (1 - 0.10 * pore)
@@ -312,7 +319,7 @@ class Head:
             s = np.sign(self.corners[side][0][0])
             here = np.interp(ax, bx, t)
             shade = bump(z - np.interp(ax, bx, bz) - 0.0008, 0.0031 * (1 - 0.45 * here)) * smooth(bx[0] - 0.003, bx[0] + 0.006, ax) * smooth(bx[-1] + 0.001, bx[-1] - 0.010, ax) * (x * s > 0) * front
-            c = mix(c, hair * 0.95, np.clip(shade * (0.55 + 0.25 * g(0.0016, 33)), 0, 1))
+            c = mix(c, hair * 0.95, np.clip(shade * (0.80 + 0.20 * g(0.0016, 33)), 0, 1))
         # Hair begins under the cap.
         line = self.top + 0.062 - 0.55 * np.maximum(ax - 0.030, 0)
         scalp = np.where(y > 0.0, smooth(0.0, 0.012, z - line + 0.003 * g(0.004, 55)), smooth(-0.02, 0.0, z - EYES_AT + 0.02)) * (1 - ear)
@@ -381,7 +388,7 @@ class Head:
     def balls(self):
         out = []
         for middle, r in self.eyes:
-            rows, n = 18, 36
+            rows, n = 14, 28
             v, f = [], []
             for i in range(rows + 1):
                 a = (i / rows) ** 1.15 * math.radians(112)
@@ -450,7 +457,7 @@ class Head:
         for k, l in enumerate(self.lids):
             q = self.P[l]
             line = self._line(q)
-            for up, many, long in ((True, 46, 0.0072), (False, 26, 0.0038)):
+            for up, many, long in ((True, 17, 0.0062),):  # tufts: a single hair is a row of dots in the game
                 rim = q[(q[:, 2] > np.interp(q[:, 0], *line)) == up]
                 rim = rim[np.argsort(np.abs(rim[:, 0]))]
                 s = np.sign(rim[0, 0])
@@ -467,7 +474,7 @@ class Head:
                     if hit[0]:  # from the edge of the lid, not from inside it
                         root[1] = max(root[1], hit[0].y - 0.0002)
                     pts = [root + size * (way * h + curl * h * h * 0.75) for h in (0, 0.35, 0.7, 1.0)]
-                    hairs.append((pts, (0, 0.5, 1) if up else (0, 0.6, -1), np.array((0.00055, 0.00050, 0.00034, 0.00010)) * (1 if up else 0.75), dark))
+                    hairs.append((pts, (0, 0.5, 1) if up else (0, 0.6, -1), np.array((0.0021, 0.0015, 0.0008, 0.0001)), dark))
         return strands("lashes", hairs)
 
     def brows(self):
@@ -480,7 +487,7 @@ class Head:
         thick = self.who.get("brow_thick", 1.0)
         for side in (0, 1):
             s = np.sign(self.corners[side][0][0])
-            for i in range(int(150 * thick)):
+            for i in range(int(85 * thick)):
                 t = r.beta(1.10, 1.30)
                 x, z = self.arch(side, t)
                 z = z + r.uniform(-1, 1) * 0.0027 * (1 - 0.62 * t) * min(1, 0.55 + 2 * t)
@@ -490,5 +497,5 @@ class Head:
                 for k in (0, 0.5, 1.0):
                     a, b = x + math.sin(lean) * long * k, z + math.cos(lean) * long * k * (1 - 0.25 * k)
                     pts.append((s * a, on(s * a, b) + 0.0002 + 0.0007 * k * (1 - 0.5 * k), b))
-                hairs.append((pts, (0, 1, 0), (0.00055, 0.00050, 0.00018), colour * r.uniform(0.75, 1.5)))
+                hairs.append((pts, (0, 1, 0), (0.00125, 0.00110, 0.00035), colour * r.uniform(0.85, 1.25)))
         return strands("brows", hairs)
