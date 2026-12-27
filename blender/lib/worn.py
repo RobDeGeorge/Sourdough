@@ -8,7 +8,7 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector, noise
 
-from mindtide import finish
+from mindtide import each, finish
 
 
 def barrel(name, seed, wood, iron, height=0.82, belly=0.29, ends=0.225):
@@ -176,14 +176,14 @@ def wear_deck(o, seed=7):
     bm = bmesh.new()
     bm.from_mesh(me)
     bm.transform(o.matrix_world)
-    left, boards = {f for f in bm.faces if f.material_index in plank}, []
+    left, boards = dict.fromkeys(f for f in bm.faces if f.material_index in plank), []
     while left:
-        part = [left.pop()]
+        part = [left.popitem()[0]]
         for f in part:
-            for g in {g for e in f.edges for g in e.link_faces} & left:
-                left.remove(g)
+            for g in each(g for e in f.edges for g in e.link_faces if g in left):
+                del left[g]
                 part.append(g)
-        verts = {v for f in part for v in f.verts}
+        verts = each(v for f in part for v in f.verts)
         lo = Vector([min(v.co[i] for v in verts) for i in range(3)])
         hi = Vector([max(v.co[i] for v in verts) for i in range(3)])
         d = hi - lo
@@ -201,13 +201,13 @@ def wear_deck(o, seed=7):
         long = 0 if hi.x - lo.x > hi.y - lo.y else 1
         wide = 1 - long
         span = hi[long] - lo[long]
-        geom = set(part) | {e for f in part for e in f.edges} | {v for f in part for v in f.verts}
+        geom = each([*part, *(e for f in part for e in f.edges), *(v for f in part for v in f.verts)])
         n = max(3, round(span / 0.30))
         for i in range(1, n):
             at, way = Vector((0, 0, 0)), Vector((0, 0, 0))
             at[long], way[long] = lo[long] + span * i / n, 1
             cut = bmesh.ops.bisect_plane(bm, geom=[g for g in geom if g.is_valid], plane_co=at, plane_no=way)
-            geom = {g for g in geom if g.is_valid} | set(cut["geom"]) | set(cut["geom_cut"])
+            geom = each([*(g for g in geom if g.is_valid), *cut["geom"], *cut["geom_cut"]])
         middle, own = (lo + hi) / 2, r.uniform(0, 99)
         yaw, roll, lift = r.gauss(0, 0.0045), r.gauss(0, 0.018), r.gauss(0, 0.0025)
         narrow, ends = r.uniform(0.90, 1.0), (r.gauss(0, 0.022), r.gauss(0, 0.022))
