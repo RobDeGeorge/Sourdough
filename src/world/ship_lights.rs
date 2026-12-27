@@ -82,9 +82,9 @@ impl Default for ShipLampRecipe {
             cone: [0.08, 0.25],
             beam: 110.0,
             haze: 2.2,
-            haze_along: 0.12,
+            haze_along: 0.03,
             haze_within: 0.3,
-            on_water: 1.0,
+            on_water: 2.5,
             warm: [1.0, 0.80, 0.52],
             haze_color: [1.0, 0.69, 0.40],
         }
@@ -303,6 +303,14 @@ fn fit(
     }
 }
 
+/// How far off the lamp should think its light lands: by what is in the middle of it, and more
+/// by what is nearest at its sides. A wall in half of it must not burn white, and what lies
+/// behind that wall must not go dark.
+fn in_its_way(middle: f32, beside: [f32; 4]) -> f32 {
+    let side = beside.into_iter().fold(middle, f32::min).max(1.0);
+    (side.powf(0.7) * middle.max(1.0).powf(0.3)).max(14.0)
+}
+
 /// Her lamp burns when the others do, and looks for the ground.
 fn shine(
     now: Res<Now>,
@@ -335,7 +343,11 @@ fn shine(
         at.rotation = Quat::from_rotation_x(-tip);
         // What stands in its way is nearer than the ground. It dims quickly and recovers slowly,
         // so that passing between trees does not make it flicker.
-        let nearest = space.cast_ray(was.translation(), was.forward(), far, true, &filter).map_or(far, |h| h.distance).max(14.0);
+        let ray = |way: Dir3| space.cast_ray(was.translation(), way, far, true, &filter).map_or(far, |h| h.distance);
+        let aside = recipe.cone().1 * 0.5;
+        let beside = [Quat::from_rotation_y(aside), Quat::from_rotation_y(-aside), Quat::from_rotation_x(aside), Quat::from_rotation_x(-aside)]
+            .map(|turn| ray(Dir3::new(was.rotation() * turn * Vec3::NEG_Z).unwrap_or(was.forward())));
+        let nearest = in_its_way(ray(was.forward()), beside);
         let quick = if nearest < lamp.lands { 6.0 } else { 1.2 };
         lamp.lands += (nearest - lamp.lands) * (1.0 - (-quick * time.delta_secs()).exp());
         let far = lamp.lands;
@@ -461,5 +473,14 @@ mod tests {
         let (r, _) = crate::recipes::read::<ShipLampRecipe>(&serde_json::json!({ "cone": [0.7, 0.05], "tip": [1.0, 0.1], "beam": 0 }));
         let (full, none) = r.cone();
         assert!(full >= 0.0 && full < none && r.beam > 0.0 && r.aim(20.0).1.is_finite());
+    }
+
+    #[test]
+    fn a_wall_at_the_side_dims_it_and_leaves_what_is_behind() {
+        let open = in_its_way(230.0, [230.0; 4]);
+        assert!((open - 230.0).abs() < 0.1);
+        let wall = in_its_way(230.0, [230.0, 40.0, 230.0, 230.0]);
+        assert!(wall > 40.0 && wall < 80.0, "{wall}");
+        assert!(in_its_way(2.0, [1.0; 4]) >= 14.0);
     }
 }

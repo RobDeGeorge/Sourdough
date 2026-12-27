@@ -8,9 +8,9 @@
   "cone": [0.08, 0.25],
   "beam": 110,
   "haze": 2.2,
-  "haze_along": 0.12,
+  "haze_along": 0.03,
   "haze_within": 0.3,
-  "on_water": 1.0,
+  "on_water": 2.5,
   "warm": [1.0, 0.80, 0.52],
   "haze_color": [1.0, 0.69, 0.40]
 }

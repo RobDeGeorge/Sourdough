@@ -75,7 +75,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         sum += x * x * (0.6 + 0.4 * x) * pow(r, 0.75) * end * mist;
     }
     // Looking along it there is so much of it that it would hide what it lights.
-    let along = mix(shine.size.z, 1.0, sqrt(max(1.0 - da * da, 0.0)));
+    // From the seat even its rim is only a few degrees off: so by the square, and there it all but goes.
+    let along = mix(shine.size.z, 1.0, max(1.0 - da * da, 0.0));
     // Standing in it, one is dazzled by the lamp, not lost in fog.
     let deep = (wa / sqrt(max(ww, 0.0001)) - edge) / (1.0 - edge);
     let veil = mix(1.0, shine.size.w, smoothstep(0.0, 0.35, deep));
