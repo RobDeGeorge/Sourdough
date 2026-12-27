@@ -71,7 +71,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let bent = q + 0.30 * vec2<f32>(noise2(q * 2.1 + 3.0), noise2(q * 1.9 + 21.0)) + 0.10 * vec2<f32>(noise2(q * 6.3 + 9.0), noise2(q * 5.7 + 33.0));
     let turned = vec2<f32>(bent.x * 0.80 - bent.y * 0.60, bent.x * 0.60 + bent.y * 0.80);
     let stones = some(turned * 1.2 + 2.0) * 0.65 + some(turned * 3.3 + 7.0) * 0.35;
-    let riffle = smoothstep(0.60, 0.80, stones) * smoothstep(0.42, 0.72, threads) * (1.0 - still) * (1.0 - falling);
+    let torn_up = some(vec2<f32>(bent.x * 5.0 + bent.y * 1.1, (bent.y - t) * 1.9)) * 0.55 + some(vec2<f32>(bent.x * 13.0 - bent.y * 2.0, (bent.y - t) * 4.3 + 5.0)) * 0.45;
+    let riffle = smoothstep(0.60, 0.80, stones) * smoothstep(0.42, 0.72, torn_up) * (1.0 - still) * (1.0 - falling);
     let foam = max(smoothstep(0.42, 0.95, torn * 1.05 + (grain - 0.5) * 1.1 * smoothstep(0.0, 0.15, torn)) * mix(1.0, 0.45 + 0.55 * smoothstep(0.30, 0.60, grain), falling), riffle * 0.75);
     let sky = air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04;
     let white = mix(sky, vec3<f32>(dot(sky, vec3<f32>(0.33))) * vec3<f32>(1.0, 1.0, 1.03), 0.6) * (0.70 + 0.55 * grain);
