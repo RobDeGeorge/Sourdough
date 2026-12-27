@@ -1,17 +1,17 @@
 #!/bin/bash
 # desktop.sh: uses the desktop game as a player would, on a screen that is not there, and takes a picture of
-# every panel into target/seen/. With a server, notes, passcode and settings of its own: nobody's are touched.
+# every panel into target/seen/. With a server, notes and settings of its own: nobody's are touched.
 # `scripts/mt spare cargo build` first; then: scripts/mt turn --rank 1 --need 3500 scripts/look/desktop.sh
 [ -n "${ON_SCREEN:-}" ] || ON_SCREEN=1 exec xvfb-run -a -s "-screen 0 ${SCREEN:-1280x720}x24" "$0" "$@"
 cd "$(dirname "$(readlink -f "$0")")/../.."
 OUT=$PWD/target/seen; rm -rf "$OUT"; mkdir -p "$OUT/own/notes" "$OUT/own/talk" "$OUT/own/preview" "$OUT/config"
-PORT=${TEST_PORT:-8817}; echo open-sesame > "$OUT/own/passcode"
+PORT=${TEST_PORT:-8817}
 SERVER=/home/kora/Dropbox/Oasis/_MyServer/_Mindtide/server.py
 cat > "$OUT/own/notes/1.json" <<'N'
 {"id": 1, "text": "An invented note: this step is a little too high.", "area": "twinmoon_cove", "near": "dock", "pos": [-2, 2.8, -13.5], "target": [0, 4, 6], "mode": "Walk", "hour": 19.2, "left_iso": "2026-12-20T18:00:00Z", "done": false, "replies": [{"who": "nobody", "text": "An invented answer."}]}
 N
 PORT=$PORT MINDTIDE_DIR=$PWD MINDTIDE_NOTES=$OUT/own/notes MINDTIDE_TALK=$OUT/own/talk MINDTIDE_PREVIEW=$OUT/own/preview \
-  MINDTIDE_PASSCODE=$OUT/own/passcode python3 "$SERVER" >"$OUT/server.log" 2>&1 & SERVED=$!
+  python3 "$SERVER" >"$OUT/server.log" 2>&1 & SERVED=$!
 # Its own cache for the card's programs too, so that the first start is truly a first.
 play() { MESA_SHADER_CACHE_DIR=$OUT/cache __GL_SHADER_DISK_CACHE_PATH=$OUT/cache XDG_CACHE_HOME=$OUT/cache XDG_CONFIG_HOME=$OUT/config MINDTIDE_SERVER=http://127.0.0.1:$PORT XDG_STATE_HOME=$OUT/state BEVY_ASSET_ROOT=${ASSETS_AT:-$PWD} RUST_LOG=${RUST_LOG:-warn,mindtide=info} "${GAME:-target/debug/mindtide}" $GAME_ARGS >>"$OUT/game.log" 2>&1 & GAME_IS=$!; }
 scripts/look/little_wm.py > "$OUT/wm.log" 2>&1 & MANAGER=$!
@@ -114,7 +114,7 @@ xdotool mousemove_relative -- 0 260; shot 13b-stake 0.8; xdotool mousemove_relat
 key n; sleep 0.4; say "A note with"; key shift+Return; say "two lines, left by a test."; shot 14-note
 key Return; shot 15-left 1.5
 key Return; sleep 0.4; shot 16-claude
-say "wrong"; key Return; sleep 1.5; shot 16b-refused; say "open-sesame"; key Return; sleep 2; say "hello from a test"; key Return; shot 17-told 2.5
+say "hello from a test"; key Return; shot 17-told 2.5
 key Escape; echo '{"id": 900, "who": "claude", "kind": "said", "text": "An invented **answer** on the screen.", "at_iso": "'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'"}' >> "$OUT/own/talk/talk.jsonl"
 shot 18-answer 3
 key b; shot 19-board-by-key 1.5
@@ -124,6 +124,6 @@ kill $SERVED; key Escape p; shot 20-no-compass
 key t; say "note while nobody is home"; key Return; shot 21-server-away 5
 key Escape F11; shot 22-full 1.5
 key n F10; sleep 3; if kill -0 $GAME_IS 2>/dev/null; then echo "FAIL  F10 did not end it"; else wait $GAME_IS; echo "F10 ended it, with $?"; fi
-ls -l "$OUT/config/mindtide"; grep -c open-sesame "$OUT/config/mindtide/player-key"; grep -rl open-sesame "$OUT" | grep -v "own/passcode\|player-key"
+ls -l "$OUT/config/mindtide"
 cat "$OUT/config/mindtide/settings.json"; ls "$OUT/own/notes" "$OUT/own/talk"
 grep -vE "^\s*$" "$OUT/game.log" | sort | uniq -c | sort -rn | head -20

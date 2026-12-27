@@ -12,13 +12,13 @@ declare -A home port
 
 serve_and_install() { # live|new, its folder, port
   local own=$out/$1; port[$1]=$3; home[$1]=$own/home
-  mkdir -p "$own/home" "$own/pictures" "$own/serve/notes"; echo 314159 >"$own/serve/passcode"
+  mkdir -p "$own/home" "$own/pictures" "$own/serve/notes"
   grep -q MINDTIDE_SPOTS "$2/dist/desktop/mindtide" || { echo "FAIL  the program of $1 cannot go round by itself"; return 1; }
   # The owner's notes stand in the world, so they are measured with it: a copy, the same for both.
   cp /home/kora/mindtide-board/notes/*.json "$own/serve/notes/" 2>/dev/null || true
   if curl -s -o /dev/null "http://127.0.0.1:$3/"; then echo "FAIL  something else is using port $3"; return 1; fi
   PORT=$3 MINDTIDE_DIR=$2 MINDTIDE_NOTES=$own/serve/notes MINDTIDE_TALK=$own/serve/talk MINDTIDE_PREVIEW=$own/serve/preview \
-    MINDTIDE_PASSCODE=$own/serve/passcode python3 /home/kora/Dropbox/Oasis/_MyServer/_Mindtide/server.py >"$own/server.log" 2>&1 &
+    python3 /home/kora/Dropbox/Oasis/_MyServer/_Mindtide/server.py >"$own/server.log" 2>&1 &
   servers+=($!)
   for _ in $(seq 50); do curl -s -o /dev/null "http://127.0.0.1:$3/" && break; sleep 0.1; done
   curl -fsS "http://127.0.0.1:$3/desktop/mindtide.py" >"$own/launcher.py"

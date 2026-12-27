@@ -80,15 +80,6 @@ impl Terminals {
     }
 }
 
-/// Neither shown nor remembered.
-fn secret(which: Which, text: &str, known: bool) -> bool {
-    let text = text.trim().trim_start_matches('/').to_lowercase();
-    match which {
-        Which::Console => text.strip_prefix("claude").is_some_and(|rest| rest.trim_start().starts_with("passcode")),
-        Which::Claude => !known || text.starts_with("passcode"),
-    }
-}
-
 /// Steps to an older line (1) or a newer one (-1).
 fn turn_back(term: &mut Term, line: &str, by: isize) -> String {
     if term.back == 0 {
@@ -238,7 +229,6 @@ fn work(
         typed.clear();
         return;
     };
-    let known = talk.known;
     for key in typed.read().copied() {
         let text = line.value().to_string();
         match key {
@@ -267,11 +257,10 @@ fn work(
             Typed::Enter if text.trim().is_empty() => *panel = Panel::None,
             Typed::Enter => {
                 let text = text.trim().to_string();
-                let hidden = secret(which, &text, known);
                 line.clear();
                 let term = terminals.of(which);
                 (term.back, term.cycle) = (0, None);
-                if !hidden && term.past.last() != Some(&text) {
+                if term.past.last() != Some(&text) {
                     term.past.push(text.clone());
                     let from = term.past.len().saturating_sub(50);
                     term.past.drain(..from);
@@ -279,7 +268,7 @@ fn work(
                         save("console.json", &term.past);
                     }
                 }
-                terminals.say(which, Kind::Asked, format!("> {}", if hidden { "••••••" } else { &text }));
+                terminals.say(which, Kind::Asked, format!("> {text}"));
                 if which == Which::Claude {
                     talk.asked.push(text);
                     continue;
@@ -305,8 +294,7 @@ fn work(
                         }
                         Does::Claude(text) => {
                             if !text.is_empty() {
-                                let hidden = secret(Which::Claude, &text, known);
-                                terminals.say(Which::Claude, Kind::Asked, format!("> {}", if hidden { "••••••" } else { &text }));
+                                terminals.say(Which::Claude, Kind::Asked, format!("> {text}"));
                                 talk.asked.push(text);
                             }
                             acts.write(Act::OpenClaude);
@@ -429,7 +417,6 @@ fn hints(
     let Some(which) = open(&panel) else { return };
     let text = line.value().to_string();
     let said = match which {
-        Which::Claude if !talk.known => "the passcode · Esc closes".into(),
         Which::Claude => format!("{} · Enter sends · Esc closes", if talk.listening { "Claude is listening" } else { "nobody is listening just now; what you say is kept" }),
         Which::Console => match &terminals.bypass_change_detection().console.cycle {
             Some((all, at)) => choices(all, Some(*at)),
@@ -449,13 +436,6 @@ fn hints(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_passcode_is_neither_shown_nor_remembered() {
-        assert!(secret(Which::Claude, "whatever it is", false));
-        assert!(secret(Which::Claude, "Passcode abc", true) && secret(Which::Console, "/claude passcode abc", true));
-        assert!(!secret(Which::Claude, "hello", true) && !secret(Which::Console, "claude hello", true));
-    }
 
     #[test]
     fn older_lines_come_back_and_so_does_the_half_typed_one() {
