@@ -277,7 +277,7 @@ scripts/mt <command>
   back      live as it was before, within a minute, when what went live is broken: nothing is built, no turn
             to wait for: scripts/mt back [commit] --why "what is broken" --as <your-name>; back --list
   workspace make a working copy of your own: scripts/mt workspace <your-name>
-  tidy      remove that copy once its work is live: scripts/mt tidy <your-name>
+  tidy      remove that copy once its work is live: scripts/mt tidy <your-name>. Without a name: which could go
 H
 }
 
@@ -1733,14 +1733,45 @@ t_workspace() {
   echo "now: cd $to"
 }
 
+# Why a folder cannot go, or nothing. The folder itself is asked, not a branch of its name: many hold another one by now.
+keeps() { # folder
+  local n
+  [ -z "$(git -C "$1" status --porcelain)" ] || { echo "it has work that is not committed"; return; }
+  n=$(git rev-list --count "main..$(git -C "$1" rev-parse HEAD)")
+  [ "$n" = 0 ] || { echo "$n commits of $(git -C "$1" branch --show-current | grep . || echo "no branch, detached,") are not live"; return; }
+  n=$(who_uses "$1"); [ -z "$n" ] || echo "in use by $n"
+}
+# Programs that stand in it, run something from it or name it, waiting ones too; not this one and what called it.
+who_uses() {
+  local p c mine=" " at; at=$(realpath "$1")
+  p=$BASHPID; while [ "${p:-0}" -gt 1 ]; do mine+="$p "; p=$(awk '/^PPid/ {print $2}' "/proc/$p/status" 2>/dev/null) || break; done
+  for p in /proc/[0-9]*; do
+    p=${p#/proc/}; case "$mine" in *" $p "*) continue ;; esac
+    c=$( { readlink "/proc/$p/cwd"; readlink "/proc/$p/exe"; tr '\0' ' ' <"/proc/$p/cmdline"; } 2>/dev/null | tr '\n' ' ') || true
+    case "$c " in *"$at/"*|*"$at "*) echo "$p ($(cut -c1-60 "/proc/$p/comm" 2>/dev/null || true))"; return ;; esac
+  done
+}
 t_tidy() {
-  local at="$WORK/${1:?scripts/mt tidy <your-name>}"
-  [ -d "$at" ] || { echo "no $at"; exit 1; }
-  [ -z "$(git -C "$at" status --porcelain)" ] || { echo "$at has work that is not committed"; exit 1; }
-  git merge-base --is-ancestor "work/$1" main || { echo "work/$1 has commits that are not live"; exit 1; }
+  local at why b
+  if [ -z "${1:-}" ]; then
+    echo "wholly live, and nobody uses them: scripts/mt tidy <name> removes one, its target/ with it. Ask whose it is"
+    for at in "$WORK"/*/; do
+      at=${at%/}; [ -e "$at/.git" ] && [ -z "$(keeps "$at")" ] || continue
+      echo "  $(du -sh "$at" 2>/dev/null | cut -f1)  ${at##*/}  $(git -C "$at" branch --show-current)"
+    done
+    return
+  fi
+  at="$WORK/$1"
+  [ -e "$at/.git" ] || { echo "no folder $at"; exit 1; }
+  why=$(keeps "$at"); [ -z "$why" ] || { echo "$at stays: $why"; exit 1; }
+  b=$(git -C "$at" branch --show-current)
   git worktree remove "$at"
-  git branch -q -d "work/$1" 2>/dev/null || git branch -q -D "work/$1"
-  echo "removed $at; all of it is live"
+  # Live, as was seen: so -D loses nothing, and -d would compare it with this folder's branch.
+  [ -z "$b" ] || [ "$b" = main ] || git branch -q -D "$b"
+  echo "removed $at${b:+ and its branch $b}; all of it is live"
+  if [ "$b" != "work/$1" ] && git rev-parse -q --verify "refs/heads/work/$1" >/dev/null; then
+    echo "the branch work/$1 is still there, $(git rev-list --count "main..work/$1") commits of it not live"
+  fi
 }
 
 case "${1:-}" in
