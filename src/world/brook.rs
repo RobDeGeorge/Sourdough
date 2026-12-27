@@ -11,7 +11,7 @@ use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, Speci
 use bevy::shader::ShaderRef;
 use serde::Deserialize;
 
-use super::Spray;
+use super::{Dust, Spray};
 use super::air::Air;
 use super::origin::Origin;
 use super::tiles::{Land, Plan};
@@ -74,6 +74,8 @@ impl Material for BrookMaterial {
 #[derive(Component)]
 struct Foot {
     at: Vec3,
+    /// Away from the cliff.
+    out: Vec3,
     due: f32,
 }
 
@@ -179,7 +181,7 @@ fn flow(
             brook.with_child((Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint.clone()), NotShadowCaster));
         }
         if let Some(at) = foot(s) {
-            brook.insert(Foot { at, due: 0.0 });
+            brook.insert(Foot { at, out: (s.pool.middle - at).with_y(0.0).normalize_or_zero(), due: 0.0 });
         }
     }
 }
@@ -328,7 +330,7 @@ fn standing(s: &Stream) -> Mesh {
 }
 
 /// Drops and mist at the foot of a fall, for somebody near enough to see them.
-fn splash(time: Res<Time>, player: Query<&Motion>, mut feet: Query<(&mut Foot, &Transform)>, mut sprays: MessageWriter<Spray>) {
+fn splash(time: Res<Time>, player: Query<&Motion>, mut feet: Query<(&mut Foot, &Transform)>, mut sprays: MessageWriter<Spray>, mut mists: MessageWriter<Dust>) {
     let Ok(player) = player.single() else { return };
     for (mut foot, base) in &mut feet {
         let at = base.translation + foot.at;
@@ -337,7 +339,9 @@ fn splash(time: Res<Time>, player: Query<&Motion>, mut feet: Query<(&mut Foot, &
             continue;
         }
         foot.due = 0.16;
-        sprays.write(Spray { at: at + Vec3::Y * 0.1, push: Vec3::Y * 1.5, drops: 5, wide: 0.9, mist: 0.7 });
+        sprays.write(Spray { at: at + Vec3::Y * 0.1, push: Vec3::Y * 2.1, drops: 10, wide: 1.3, mist: 1.0 });
+        // And a slow white breath that rolls out over the pool: the falling water drives the air before it.
+        mists.write(Dust { at: at + Vec3::Y * 0.25, push: foot.out * 0.9 + Vec3::Y * 0.7, puffs: 2, wide: 1.8 });
     }
 }
 

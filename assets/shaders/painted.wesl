@@ -850,11 +850,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 // Moss ends in tufts, not along a line, and drinks what runs over it.
                 let moss = smoothstep(0.35, 0.62, in.color.g + tufts * 0.16 * near);
                 let damp = in.color.r * (1.0 - moss);
-                var stone = pbr.material.base_color.rgb * mix(0.82, 1.18, in.color.b) * mix(1.0, 0.40, damp);
-                let green = mix(vec3<f32>(0.036, 0.050, 0.014), vec3<f32>(0.098, 0.112, 0.030), hue) * (1.0 + 0.6 * tufts * near) * mix(1.0, 0.62, in.color.r);
+                let stone = pbr.material.base_color.rgb * mix(0.62, 0.98, in.color.b) * mix(1.0, 0.36, damp);
+                let green = mix(vec3<f32>(0.026, 0.037, 0.011), vec3<f32>(0.076, 0.086, 0.026), hue) * (1.0 + 0.6 * tufts * near) * mix(1.0, 0.62, in.color.r);
                 pbr.material.base_color = vec4<f32>(mix(stone, green, moss), 1.0);
                 pbr.material.perceptual_roughness = mix(mix(g.rough, 0.42, damp), 0.95, moss);
-                wet_shine = max(wet_shine, damp * 0.7);
+                // Under the water it has no edge for light to run along.
+                wet_shine = damp * 0.6 * (1.0 - smoothstep(0.90, 0.99, in.color.r));
                 relief = mix(relief, tufts * 0.0035 * near, moss);
             }
             // Stone keeps its cut faces; everything else is soft.

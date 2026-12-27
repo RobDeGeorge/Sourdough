@@ -91,18 +91,24 @@ fn set_down(mut commands: Commands, shapes: Res<Shapes>, land: Res<Land>, plans:
 
 /// Round the pool, seen from its middle: how far round from where the fall comes down, in
 /// degrees, how far out, which shape and how large. The stream goes out about opposite the fall.
-const ROUND: [(f32, f32, usize, f32); 10] = [
-    (38.0, 0.97, 0, 1.0),
-    (58.0, 1.00, 3, 0.95),
-    (69.0, 0.93, 5, 1.1),
-    (98.0, 0.98, 4, 1.05),
-    (132.0, 1.02, FLAT, 1.0),
-    (-33.0, 0.98, 2, 1.1),
-    (-52.0, 1.01, 1, 1.15),
-    (-64.0, 0.94, 4, 0.9),
-    (-96.0, 1.00, 5, 1.25),
-    (-128.0, 1.01, 3, 0.8),
+const ROUND: [(f32, f32, usize, f32); 14] = [
+    (34.0, 0.98, 0, 1.55),
+    (49.0, 0.92, 5, 1.2),
+    (58.0, 1.02, 3, 1.3),
+    (70.0, 0.96, 4, 1.2),
+    (81.0, 1.00, 5, 1.0),
+    (98.0, 0.99, 2, 1.0),
+    (111.0, 0.94, 5, 0.85),
+    (132.0, 1.02, FLAT, 1.15),
+    (-34.0, 0.98, 2, 1.5),
+    (-54.0, 1.02, 1, 1.6),
+    (-67.0, 0.93, 4, 1.1),
+    (-78.0, 1.00, 5, 1.5),
+    (-100.0, 1.00, 3, 1.1),
+    (-128.0, 1.01, 4, 0.9),
 ];
+/// The plainest side of each boulder, in degrees from x to z: that one looks away from the pool.
+const BACK: [f32; FLAT] = [85.0, -125.0, -10.0, 110.0, -10.0, -150.0];
 
 fn around(pool: &Still, foot: Option<Vec3>) -> Vec<Stone> {
     let Some(foot) = foot.filter(|_| !pool.edge.is_empty()) else { return vec![] };
@@ -116,7 +122,10 @@ fn around(pool: &Still, foot: Option<Vec3>) -> Vec<Stone> {
             let edge = pool.edge.iter().max_by(|a, b| to(**a).dot(way).total_cmp(&to(**b).dot(way))).unwrap();
             let at = middle + way * edge.distance(middle) * out;
             // The flat rock looks over the water with its long side.
-            let turn = if kind == FLAT { way.y.atan2(-way.x) + std::f32::consts::FRAC_PI_2 } else { luck(n, 11) * std::f32::consts::TAU };
+            let turn = match BACK.get(kind) {
+                Some(back) => back.to_radians() - way.to_angle() + (luck(n, 11) - 0.5) * 0.8,
+                None => way.y.atan2(-way.x) + std::f32::consts::FRAC_PI_2,
+            };
             Stone { kind, at: Vec3::new(at.x, pool.middle.y - 0.08, at.y), turn, size }
         })
         .collect()

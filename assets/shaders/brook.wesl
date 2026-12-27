@@ -3,7 +3,7 @@
 // white, and how many seconds it has been on its way.
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{globals, view};
-import super::air::{air, noise2, sky_at, through_air};
+import super::air::{air, sky_at, through_air};
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
@@ -75,6 +75,23 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let least = mix(0.10, 0.70, smoothstep(0.30, 1.0, side)) + fallen * 0.16;
     let whole = smoothstep(least - 0.13, least + 0.13, strand * 0.55 + drops * 0.45);
     return vec4<f32>(color, sheet * edge * above * mix(1.0, whole * 0.94, falling));
+}
+
+// As noise2 in air.wesl, but there the number of a corner jumps from 1 to 0 where it wraps, and two cells
+// that work out the corner they share a hair differently part along a straight line. Here it folds back.
+fn corner(p: vec2<f32>) -> f32 {
+    var q = fract(vec3<f32>(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return abs(fract((q.x + q.y) * q.z) * 2.0 - 1.0);
+}
+
+fn noise2(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = p - i;
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = mix(corner(i), corner(i + vec2<f32>(1.0, 0.0)), u.x);
+    let b = mix(corner(i + vec2<f32>(0.0, 1.0)), corner(i + vec2<f32>(1.0, 1.0)), u.x);
+    return mix(a, b, u.y) * 2.0 - 1.0;
 }
 
 // As noise2, from 0 to 1.
