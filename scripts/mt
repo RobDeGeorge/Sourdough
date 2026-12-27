@@ -84,7 +84,7 @@ t_turn() {
     [ -z "$few" ] || { exec {few}>&-; few=""; }
     if [ "$rank" -lt 2 ] && [ -z "$told" ]; then exec 6>"$LOCK.$rank"; flock -s 6; told=1; fi
     if [ -z "$mine" ] && [ -z "${MT_LAST:-}" ]; then
-      mkdir -p "$LOCK.line"; mine=$LOCK.line/$rank-$kind$(date +%s%N)-$need-$$; exec {place}>"$mine"; flock "$place"
+      mkdir -p "$LOCK.line"; mine=$LOCK.line/$rank-$kind$(date +%s%N)-$need-$$; exec {place}>"$LOCK.line/.$$"; flock "$place"; mv "$LOCK.line/.$$" "$mine" # held before it can be seen
       [ -z "$said" ] || echo "in line since $(date +%H:%M)"; fi
     for ((r = 0; r < rank; r++)); do flock "$LOCK.$r" true; done
     exec 7>"$LOCK"; flock 7
@@ -1118,6 +1118,13 @@ t_review() {
   if git rev-parse --verify -q "refs/heads/${args[0]}" >/dev/null; then
     b=${args[0]}; sha=$(git rev-parse "refs/heads/$b")
     ! is_own "$b" "$who" || { echo "that is your own work: somebody else has to look"; exit 1; }
+    # The author may have gone on since you looked: words that name one of the branch's commits have to name the last.
+    local named_one="" w
+    for w in $(grep -oE '\b[0-9a-f]{7,40}\b' <<<"${args[2]}"); do
+      git merge-base --is-ancestor "$w" "$sha" 2>/dev/null && ! git merge-base --is-ancestor "$w" main 2>/dev/null || continue
+      named_one=$w; [ "$(vouched "$w")" != "$(vouched "$sha")" ] || { named_one=""; break; }
+    done
+    [ -z "$named_one" ] || { echo "you looked at $named_one, but $b is at ${sha:0:7} now, with another game in it. Look at that, and name it"; exit 1; }
     mkdir -p "$REVIEWS"
     echo "$who ${args[1]} $(tr '\n' ' ' <<<"${args[2]}")" >>"$REVIEWS/$sha"
     echo "$b ${sha:0:7}: $(tail -1 "$REVIEWS/$sha")"
