@@ -26,6 +26,7 @@ def ingredients():
     out += [HERE / AREAS / "workshop" / n for n in ("scene.glb", "layout.json")]
     out.append(HERE / AREAS / LAND / "area.json")
     out += sorted((HERE / "blender/tree_kinds").glob("*.json"))
+    out.append(HERE / "blender/shapes/forage.glb")
     out.append(HERE / "assets/recipes/needles.json")  # what the far pines are made by, as in the game
     return sorted(f.relative_to(HERE).as_posix() for f in out)
 

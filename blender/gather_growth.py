@@ -9,7 +9,7 @@ shapes change, run it again; where things stand is not decided here but in
 src/world/strewn.rs.
 
 Birches are not in any scene: `birch.py` grows them, if the area's `strewn` asks,
-and `sea_holly.py` sea holly. So do redwoods and all else with a recipe in `tree_kinds/`: `trees.py`.
+and `sea_holly.py` sea holly. Mushrooms and pine cones lie ready in `shapes/forage.glb`: `forage.py`. So do redwoods and all else with a recipe in `tree_kinds/`: `trees.py`.
 
 Meshes are named kind_number.Material.level.
 """
@@ -42,7 +42,8 @@ class Shape:
                      np.vstack([s.faces + f for s, f in zip(all, first)]))
 
 
-def read(path):
+def read(path, levels=False):
+    """Shapes of KINDS by name and material; or, with `levels`, all that `write` wrote: by name, material and level."""
     raw = path.read_bytes()
     n = struct.unpack("<I", raw[12:16])[0]
     g, b = json.loads(raw[20:20 + n]), raw[28 + n:]
@@ -56,6 +57,13 @@ def read(path):
 
     found = {}
     for m in g["meshes"]:
+        if levels:
+            name, material, level = m["name"].split(".")
+            a = m["primitives"][0]["attributes"]
+            s = Shape(numbers(a["POSITION"]), numbers(a["NORMAL"]), numbers(a["COLOR_0"]), None, numbers(m["primitives"][0]["indices"])[:, 0].astype(int).reshape(-1, 3))
+            s.up = s.up / np.maximum(np.linalg.norm(s.up, axis=1, keepdims=True), 1e-9)
+            found.setdefault(name, {}).setdefault(material, {})[int(level)] = s
+            continue
         kind, _, number = m["name"].rpartition("_")
         if kind not in KINDS or not number.isdigit() or int(number) > KINDS[kind]:
             continue
@@ -410,6 +418,9 @@ def main():
     made = {name: levels(parts) for name, parts in shapes.items()}
     if "holly" in asked:
         made |= {f"holly_{k + 1}": {m: [Shape(*s) for s in all] for m, all in sea_holly.grow(k).items()} for k in range(len(sea_holly.KINDS))}
+    small = asked & {"cone", "bun", "agaric"}
+    if small:
+        made |= {k: m for k, m in read(Path(__file__).resolve().parent / "shapes/forage.glb", True).items() if k.rpartition("_")[0] in small}
     # Whatever has a recipe in tree_kinds/ comes with all its levels.
     for kind in sorted(asked):
         if (trees.KINDS / f"{kind}.json").exists():
@@ -427,4 +438,5 @@ def main():
     print(path, round(path.stat().st_size / 1e6, 1), "MB")
 
 
-main()
+if __name__ == "__main__":
+    main()
