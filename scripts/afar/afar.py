@@ -10,10 +10,10 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 SCRIPTS = os.path.dirname(HERE)
 WORK = "/home/kora/mindtide-work"
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"]
-HOT = {"zion": 85, "rhea": 92}  # card or processor: there we stand still, and go on below ten less
+HOT = {"zion": 85, "rhea": 92}  # card or processor: there we stand still, and go on below ten less. The owner's numbers (rhea: "yes rhea to 92", 27 December)
 # Which threads are ours, six for each kind of work. On rhea all of ours share two of the slow
 # ones, and that is its limit (measured 27 December): four of them went from 45 to 91 C within two seconds, twenty threads to 100.
-CORES = {"zion": {"build": "0-2,8-10", "game": "3-5,11-13", "bake": "0-2,8-10", "blender": "0-2,8-10"},
+CORES = {"zion": {"build": "0-2,8-10", "game": "3-5,11-13", "bake": "0-2,8-10", "blender": "3-5,11-13"},
          "rhea": {"build": "12,13", "game": "12,13", "blender": "12,13", "pictures": "12,13"}}
 LEAST_GB = {"zion": 15, "rhea": 20}
 SIDE_BY_SIDE = 2  # so many games of ours at once on zion, and one build beside them

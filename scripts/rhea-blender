@@ -27,6 +27,7 @@ import afar
 from line import HOSTS, PLACE, Line
 
 DASH = os.path.join(afar.SCRIPTS, "dash")
+ON = os.path.join(afar.WORK, ".blender-on")  # a file for each of us that has a place: which machine. The dashboard reads it
 NOISE = re.compile(r"^Fra:|Time:|ALSOFT|DeprecationWarning|use_nodes = |libbf_intern_|INFO: |^Blender |Read blend")
 CARD = re.compile(rb"""['"](CYCLES|OPTIX|CUDA)['"]|\.cycles\b|object\.bake""")
 KILLED = (137, -9, 143)  # on kora: more than its 3 GB
@@ -132,6 +133,8 @@ def main():
         afar.stop(f"{got['name']!r} is being built already; wait for it, or give this one another --name")
     room = tempfile.mkdtemp(prefix="blender-", dir=os.path.join(afar.WORK, ".tmp"))
     told, out = Told(got["name"], got["as"]), os.path.join(room, "job", "out")
+    os.makedirs(ON, exist_ok=True)
+    on = os.path.join(ON, str(os.getpid()))
     told.preview = os.path.join(room, "preview")
 
     def say(text):
@@ -162,6 +165,8 @@ def main():
         while True:
             with queue.turn() as host:
                 print(f"{step} on {host}", flush=True)
+                with open(on, "w") as f:
+                    f.write(host)
                 if kind == "build":
                     shutil.rmtree(out, ignore_errors=True)
                 os.makedirs(out, exist_ok=True)
@@ -175,7 +180,7 @@ def main():
                         told.begin(kind, step)
                     code = 1
                     try:
-                        code = afar.run(host, f"cd {place} && {command}", f"{place}/out" if host == "rhea" else "-", told.hear if host == "rhea" else lambda *_: None, say,
+                        code = afar.run(host, f"cd {place} && {command}", f"{place}/out" if host == "rhea" else "-", told.hear if host == "rhea" else lambda *_: None, say, low=4,
                                         cores="pictures" if kind == "pictures" and "pictures" in afar.CORES[host] else "blender")
                         if code == 0:
                             afar.sync(host, [f"{place}/out/"], out + "/", back=True, more=["--exclude=*.blend1"])
@@ -183,6 +188,7 @@ def main():
                         if host == "rhea":
                             told.tell(state="stopped", step="Finished" if code == 0 else "Ended, because rhea is in use" if code == afar.BUSY else "Stopped with an error")
                             told.kind = ""
+            os.remove(on)
             if code == afar.BUSY or (host == "kora" and code in KILLED):
                 where.pop("built", None)
                 if host == "kora":
@@ -217,10 +223,13 @@ def main():
                 if pictures and host == "rhea":
                     told.tell(picture=os.path.join(out, pictures[0]))
         if code == 0:
-            for there in used:  # it is all here now; after an error it stays there to be looked at
-                afar.ssh(there, f"rm -rf {place}")
             print("brought back to " + to + ": " + ", ".join(sorted(os.listdir(to))))
     finally:
+        for there in used:  # it is all here now. After an error it stays on rhea to be looked at; zion's disk is small
+            if code == 0 or there == "zion":
+                afar.ssh(there, f"rm -rf {place}")
+        if os.path.exists(on):
+            os.remove(on)
         shutil.rmtree(room, ignore_errors=True)
         mine.close()
     sys.exit(code if code or done else 1)
