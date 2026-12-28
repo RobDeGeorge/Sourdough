@@ -2,6 +2,10 @@
 // one looks at is up, with a mark for each place, for the ship and in the middle for whoever plays.
 // Used by src/ui/desktop/chart.rs.
 import bevy_ui_render::ui_vertex_output::UiVertexOutput;
+import super::metal::{metal, rivet};
+
+// How wide the frame is, in points.
+const FRAME: f32 = 7.0;
 
 struct Chart {
     here: vec4<f32>, // where one is, x and z; which way one looks, from north to east; how far it is to the edge, in metres
@@ -106,11 +110,19 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     color = over(color, vec3<f32>(0.01), 0.8 * smoothstep(1.3 + soft, 1.3 - soft, me));
     color = over(color, GOLD, smoothstep(soft, -soft, me));
 
-    // The ring, and a dark line on either side of it.
-    let ring = abs(r - radius) - 0.7;
-    let case_ = abs(r - radius) - 2.4;
-    color = over(color, vec3<f32>(0.004), 0.75 * smoothstep(soft, -soft, case_));
-    color = over(color, GOLD, 0.85 * smoothstep(soft, -soft, ring));
-    let whole = mix(0.94, 0.75, smoothstep(radius, radius + 1.0, r));
-    return vec4<f32>(color, whole * smoothstep(radius + 2.4 + soft, radius + 2.4 - soft, r));
+    // Its frame, of the same worn metal as the card: gold outside, a fine line inside, a rivet in each corner.
+    let half = chart.size.y * 0.5;
+    let up = vec2<f32>(p.x, -p.y);
+    let deep = half - 0.6 - r;
+    color = mix(color, metal(up + half, 0.5 + 0.5 * up.y / half, deep), smoothstep(-soft, soft, r - (half - FRAME)));
+    // The frame throws a little shade on the picture under it.
+    color *= 1.0 - 0.5 * smoothstep(5.0, 0.0, half - FRAME - r) * step(r, half - FRAME);
+    color = mix(color, vec3<f32>(0.30, 0.15, 0.045), 0.85 * smoothstep(soft, -soft, abs(r - half + FRAME) - 0.35));
+    let corner = rivet(up, sign(up) * (half - 0.5 * FRAME - 1.2), 1.6, soft);
+    color = color * (1.0 - corner.w) + corner.rgb;
+    // One side is a little stouter than the next, as on the card.
+    let stout = select(select(0.8, 1.2, -up.x > abs(up.y)), select(0.65, 0.95, up.y > 0.0), abs(up.y) > abs(up.x));
+    color = mix(color, GOLD, 0.95 * smoothstep(soft, -soft, abs(r - half + 1.5) - stout));
+    let whole = mix(0.94, 1.0, smoothstep(half - FRAME - 1.0, half - FRAME, r));
+    return vec4<f32>(color, whole * smoothstep(half - 0.2, half - 0.2 - 2.0 * soft, r));
 }

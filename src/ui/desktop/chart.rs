@@ -25,7 +25,7 @@ const SEEN: f32 = 95.0;
 /// and how far map and card stay from the edges of the screen.
 pub(super) const WIDE: f32 = 184.0;
 const RADIUS: f32 = 89.0;
-const INSET: f32 = 11.0;
+const INSET: f32 = 15.0;
 pub(super) const EDGE: f32 = 8.0;
 /// As many as `chart.wesl` has room for.
 const MOST: usize = 40;
