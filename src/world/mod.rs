@@ -30,6 +30,7 @@ mod hanging;
 mod hearing;
 pub mod herbs;
 mod indoors;
+mod lamps;
 mod lights;
 pub mod loose;
 #[cfg(not(target_arch = "wasm32"))]
@@ -110,6 +111,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(hearing::HearingPlugin);
         app.add_plugins(indoors::IndoorsPlugin);
         app.add_plugins(lights::LightsPlugin);
+        app.add_plugins(lamps::LampsPlugin);
         app.add_plugins(loose::LoosePlugin);
         app.add_plugins(marks::MarksPlugin);
         app.add_plugins(merge::MergePlugin);

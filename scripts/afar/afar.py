@@ -4,14 +4,15 @@ Both are the owner's own machines. We are `mindtide` there, without admin rights
 `guard.sh`, which stands still while a game runs, while the owner's toggle says BUSY, or while the card is too hot.
 Never send anything to the owner's dashboard from zion: what comes from there counts as the owner's own answer.
 """
-import fcntl, os, shlex, subprocess, sys, threading, time
+import contextlib, fcntl, os, shlex, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 SCRIPTS = os.path.dirname(HERE)
 WORK = "/home/kora/mindtide-work"
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"]
 HOT = {"zion": 0, "rhea": 85}
-LEAST_GB = {"zion": 8, "rhea": 8}
+LEAST_GB = {"zion": 15, "rhea": 8}
+SIDE_BY_SIDE = 2  # so many games of ours at once on zion, and one build beside them
 BUSY = 75  # what we end with when it is not our turn: build on kora instead, or wait
 
 
@@ -79,15 +80,50 @@ def alone(host):
     return lock
 
 
+def grab(name, how=fcntl.LOCK_EX):
+    """The open lock, or None if somebody has it."""
+    lock = open(os.path.join(WORK, name), "a")
+    try:
+        fcntl.flock(lock, how | fcntl.LOCK_NB)
+        return lock
+    except OSError:
+        lock.close()
+
+
+def together(host):
+    """The other side of `alone`: many of us at once, but never beside a scripts/zion of before, which takes it alone."""
+    lock = open(os.path.join(WORK, f".{host}.lock"), "a")
+    if not grab(f".{host}.lock", fcntl.LOCK_SH):
+        print(f"waiting: an older scripts/{host} is at work", flush=True)
+    fcntl.flock(lock, fcntl.LOCK_SH)
+    return lock
+
+
+@contextlib.contextmanager
+def place(host, what, many=1):
+    """One of so many places for `what` on that machine; gives its number, and waits while all are taken."""
+    told = False
+    while not (got := next(((n, lock) for n in range(many) if (lock := grab(f".{host}-{what}-{n}.lock"))), None)):
+        if not told:
+            print(f"waiting: {'another ' + what + ' goes' if many == 1 else f'{many} {what}s go'} on {host} already", flush=True)
+            told = True
+        time.sleep(1)
+    try:
+        yield got[0]
+    finally:
+        got[1].close()
+
+
 def look(host, beside=False):
     """What the machine says of itself: free, temp, room."""
     said = ssh(host, f"{'BESIDE=1 ' if beside else ''}bash .guard/guard.sh 0 0 - --look", timeout=40).stdout
     return dict(line[2:].split(" ", 1) for line in said.splitlines() if line.startswith("@@") and " " in line)
 
 
-def run(host, command, pictures="-", hear=lambda what, words: None, say=print, beside=False, limit=0):
+def run(host, command, pictures="-", hear=lambda what, words: None, say=print, beside=False, limit=0, low=3):
     """Inside the guard. `hear` gets what it tells; the rest goes to `say`. Gives the command's own end."""
-    line = f"touch ~/.free; {'BESIDE=1 ' if beside else ''}LIMIT={int(limit)} exec bash .guard/guard.sh {HOT[host]} {LEAST_GB[host]} {shlex.quote(pictures)} bash -c {shlex.quote(command)}"
+    heard = f".free-{os.getpid()}"  # our own: what another job of ours says of kora says nothing about this one
+    line = f"touch ~/.free ~/{heard}; {'BESIDE=1 ' if beside else ''}HEARD={heard} LIMIT={int(limit)} LOW={int(low)} exec bash .guard/guard.sh {HOT[host]} {LEAST_GB[host]} {shlex.quote(pictures)} bash -c {shlex.quote(command)}"
     job = subprocess.Popen([*SSH, host, line], text=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, errors="replace")
     ended = threading.Event()
 
@@ -97,7 +133,7 @@ def run(host, command, pictures="-", hear=lambda what, words: None, say=print, b
         while True:
             try:
                 word = "rm -f ~/.hold" if toggle(host) else "echo 'the owner has set BUSY' > ~/.hold"
-                ssh(host, f"{word}; touch ~/.free", timeout=20)
+                ssh(host, f"{word}; touch ~/.free ~/{heard}", timeout=20)
             except Exception as wrong:  # whatever it was: again in ten seconds
                 print(f"{host}: {type(wrong).__name__} while telling it that kora is here", file=sys.stderr, flush=True)
             if ended.wait(10):
@@ -121,3 +157,5 @@ def run(host, command, pictures="-", hear=lambda what, words: None, say=print, b
         if job.poll() is None:
             job.terminate()
         watcher.join()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            ssh(host, f"rm -f ~/{heard}", timeout=20)

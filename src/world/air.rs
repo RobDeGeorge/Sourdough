@@ -50,6 +50,8 @@ pub struct Air {
     pub room_light: [Vec4; MAX_ROOMS],
     /// Which room each lamp is in, four to a row; -1 outdoors.
     pub lamp_rooms: [Vec4; MAX_LAMPS / 4],
+    /// How far each lamp is lit, four to a row: for its glass.
+    pub lamp_lit: [Vec4; MAX_LAMPS / 4],
     /// The tower, as `TowerDef::for_shader` gives it.
     pub tower: [Vec4; 3],
     /// x and z: metres to add to a drawn position for the place that patterns go
@@ -119,11 +121,15 @@ impl Air {
             lamp_lights[first + i] = (gives.truncate() * indoors * now.lamps[first + i]).extend(gives.w + how);
         }
         // Indoors they light up a little before the lamps outside.
-        let lit = now.lamps[first.min(MAX_LAMPS - 1)];
+        let lit = now.by_hour[first.min(MAX_LAMPS - 1)];
         let mut windows = [Vec4::ZERO; MAX_WINDOWS];
         let mut window_faces = [Vec4::ZERO; MAX_WINDOWS];
         for (i, w) in area.layout.windows.iter().take(MAX_WINDOWS).enumerate() {
             windows[i] = Vec3::from(w.pos).extend(w.size[0] * 0.5);
+            // A window is as bright as the lamps in the room behind it.
+            let behind = area.room_at(Vec3::from(w.pos) - Vec3::from(w.out) * 0.6);
+            let its = area.layout.lights.iter().enumerate().take(MAX_LAMPS - first).filter(|(_, l)| l.fixed && !l.is_fire() && behind.is_some() && area.room_at(l.pos.into()) == behind);
+            let lit = its.map(|(n, _)| now.lamps[first + n]).reduce(f32::max).unwrap_or(lit);
             window_faces[i] = Vec4::new(w.out[0], w.size[1] * 0.5, w.out[2], look.window_light * lit);
         }
         let mut screens = [Vec4::ZERO; 4];
@@ -160,6 +166,7 @@ impl Air {
             rooms,
             room_light: room_light(area, now),
             lamp_rooms,
+            lamp_lit: std::array::from_fn(|r| Vec4::from_array(std::array::from_fn(|k| now.lamps[r * 4 + k]))),
             tower: area.def.house.as_ref().map(|h| h.tower_for_shader()).unwrap_or_default(),
             origin: Vec4::W * area.def.tiles as u8 as f32,
         }
