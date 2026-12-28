@@ -176,6 +176,18 @@ impl Animal {
         }
     }
 
+    /// How far the mermaid has come to trust you, and the last evening that counted: to be kept between two games.
+    pub fn trust(&self) -> Option<(u32, Option<u32>)> {
+        if let Body::Mermaid(m) = &self.body { Some(m.trust()) } else { None }
+    }
+
+    /// Give her back what `trust` said.
+    pub fn remember(&mut self, kept: (u32, Option<u32>)) {
+        if let Body::Mermaid(m) = &mut self.body {
+            m.remember(kept);
+        }
+    }
+
     pub fn step(&mut self, world: &impl World, seen: &Seen, dt: f32) -> Vec<Event> {
         let mut events = Vec::new();
         self.step_into(world, seen, dt, &mut events);
@@ -2819,6 +2831,17 @@ impl Mermaid {
         }
     }
 
+    /// How far she has come to trust you, 0 to 8, and the last evening that counted: to be kept between two games.
+    fn trust(&self) -> (u32, Option<u32>) {
+        (self.calm_visits, self.credited_evening)
+    }
+
+    /// Give her back what `trust` said.
+    fn remember(&mut self, (visits, evening): (u32, Option<u32>)) {
+        self.calm_visits = visits.min(8);
+        self.credited_evening = evening;
+    }
+
     /// Closest distance she will swim to when you sit still with the light out (`>= 6.0 m`).
     fn trusted_approach_dist(&self) -> f32 {
         match self.calm_visits {
@@ -4295,5 +4318,16 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn she_remembers_who_sat_still() {
+        let mut mermaid = Mermaid::new(Vec3::ZERO, 7);
+        let shy = mermaid.trusted_approach_dist();
+        mermaid.remember((4, Some(12)));
+        assert_eq!(mermaid.trust(), (4, Some(12)));
+        assert!(mermaid.trusted_approach_dist() < shy - 10.0);
+        mermaid.remember((900, None));
+        assert_eq!(mermaid.trust().0, 8);
     }
 }

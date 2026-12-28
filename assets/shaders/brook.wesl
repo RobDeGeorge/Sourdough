@@ -231,18 +231,18 @@ fn running_waves(at: vec2<f32>, goes: vec2<f32>, t: f32, dist: f32, rough: f32) 
         let n = t / lasts + f32(i) * 0.5;
         let age = fract(n);
         let own = vec2<f32>(corner(vec2<f32>(floor(n) % 997.0, f32(i))), corner(vec2<f32>(floor(n) % 997.0, f32(i) + 9.0))) * 40.0;
-        let from = at - goes * (age - 0.5) * lasts + own;
+        let origin_at = at - goes * (age - 0.5) * lasts + own;
         let share = 1.0 - abs(age * 2.0 - 1.0);
-        let a = slope_noise(from * 1.5);
-        let b = slope_noise(vec2<f32>(from.x * 0.8 - from.y * 0.6, from.x * 0.6 + from.y * 0.8) * 3.9 + a.z * 0.5);
+        let a = slope_noise(origin_at * 1.5);
+        let b = slope_noise(vec2<f32>(origin_at.x * 0.8 - origin_at.y * 0.6, origin_at.x * 0.6 + origin_at.y * 0.8) * 3.9 + a.z * 0.5);
         var w = vec4<f32>(a.xy * 1.5 * 0.050 + vec2<f32>(b.x * 0.8 + b.y * 0.6, b.y * 0.8 - b.x * 0.6) * 3.9 * 0.016, a.z * 0.6 + b.z * 0.4, 0.0);
         if small > 0.0 {
-            let c = slope_noise(from * 10.7 + b.z);
+            let c = slope_noise(origin_at * 10.7 + b.z);
             w += vec4<f32>(c.xy * 10.7 * 0.0042 * small, c.z * 0.15 * small, 0.0);
         }
         // Bubbles: clumps, and holes in them.
-        let fine = noise2(from * 13.0 + b.xy * 0.3) * small;
-        w.w = 0.5 + 0.5 * (a.z * 0.40 + b.z * 0.55 + noise2(from * 7.1 + 3.0) * 0.40 + fine * 0.45);
+        let fine = noise2(origin_at * 13.0 + b.xy * 0.3) * small;
+        w.w = 0.5 + 0.5 * (a.z * 0.40 + b.z * 0.55 + noise2(origin_at * 7.1 + 3.0) * 0.40 + fine * 0.45);
         sum += w * share;
     }
     // Two copies laid over each other are flatter than one.
