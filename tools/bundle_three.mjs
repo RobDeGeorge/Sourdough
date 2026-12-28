@@ -1,0 +1,2 @@
+import {build} from 'esbuild'; import path from 'path'; const E=path.resolve('../lib/ez/package/src/lib');
+await build({entryPoints:['entry.js'],bundle:true,minify:true,format:'iife',globalName:'THREE',outfile:'../three.min.js',nodePaths:[path.resolve('node_modules')],loader:{'.jpg':'empty','.png':'empty'},alias:{eztree:E},legalComments:'none',banner:{js:'/*! three.js 0.187.0 and add-ons, (c) three.js authors, MIT | EZ-Tree generator 1.1.0, (c) Daniel Greenheck, MIT */'}});

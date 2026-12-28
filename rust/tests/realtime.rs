@@ -1,0 +1,60 @@
+//! The audio thread must never ask the system for memory, because that can make the sound stutter.
+use nature_sound::*;
+use std::{alloc::{GlobalAlloc, Layout, System}, cell::Cell};
+
+thread_local!(static WATCH: Cell<Option<u32>> = const { Cell::new(None) });
+struct Watched;
+fn count() {
+    let _ = WATCH.try_with(|w| w.set(w.get().map(|n| n + 1)));
+}
+unsafe impl GlobalAlloc for Watched {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 { count(); System.alloc(l) }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) { count(); System.dealloc(p, l) }
+    unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 { count(); System.realloc(p, l, n) }
+}
+#[global_allocator]
+static A: Watched = Watched;
+
+#[test]
+fn the_audio_thread_never_touches_memory_management() {
+    let mut bank = Bank::new();
+    for p in ["rain", "wind", "fire", "footsteps"] {
+        bank.add(&std::fs::read(format!("packs/{p}.nspk")).unwrap()).unwrap();
+    }
+    let (mut c, mut m) = engine(Config::default(), bank);
+    let mut ids = std::collections::VecDeque::new();
+    let mut out = vec![0.0; 1600];
+    let (mut worst, mut total) = (0.0f64, 0.0);
+    for f in 0..1800 {
+        let p = Place::at([(f % 40) as f32 - 20.0, 0.0, -3.0]);
+        if f % 10 == 0 {
+            let s = match f / 10 % 4 {
+                0 => Sound::Rain(Rain { intensity: 1.0, drips: 1.0, on: RainOn::Roof }),
+                1 => Sound::Wind(Wind { whistle: 1.0, ..Wind::default() }),
+                2 => Sound::Fire(Fire { size: 1.0, crackle: 1.0 }),
+                _ => Sound::Walker(Step { pace: 180.0, gear: 1.0, ..Step::default() }),
+            };
+            ids.push_back(c.play(s, p).unwrap());
+            if ids.len() > 12 {
+                c.stop(ids.pop_front().unwrap());
+            }
+        }
+        if f % 6 == 0 {
+            let _ = c.step_at(p, Step { surface: Surface::Wood, ..Step::default() });
+        }
+        if f % 25 == 0 {
+            c.space(Space::ALL[f / 25 % 10]);
+        }
+        c.place(ids[f % ids.len()], p);
+        c.update();
+        let t = std::time::Instant::now();
+        WATCH.with(|w| w.set(Some(0)));
+        m.render(&mut out);
+        let n = WATCH.with(|w| w.take()).unwrap();
+        assert_eq!(n, 0, "frame {f}");
+        let t = t.elapsed().as_secs_f64();
+        worst = worst.max(t);
+        total += t;
+    }
+    println!("about 13 sounds at once: {:.0}% of one core on average, slowest 16.7 ms frame took {:.1} ms", total / 30.0 * 100.0, worst * 1e3);
+}

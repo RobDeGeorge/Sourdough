@@ -1,0 +1,45 @@
+//! How much of one processor core each sound takes: cargo run --release --example cost
+use nature_sound::*;
+use std::time::Instant;
+fn main() {
+    let mut bank = Bank::new();
+    for p in ["rain", "wind", "fire", "footsteps"] {
+        bank.add(&std::fs::read(format!("packs/{p}.nspk")).unwrap()).unwrap();
+    }
+    let t = Instant::now();
+    let _ = engine(Config::default(), bank.clone());
+    println!("getting ready: {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
+    let fire = Sound::Fire(Fire::default());
+    let walk = Sound::Walker(Step::default());
+    let run = Sound::Walker(Step { pace: 180.0, gear: 1.0, ..Step::default() });
+    let (rain, wind) = (Sound::Rain(Rain::default()), Sound::Wind(Wind::default()));
+    let storm = Sound::Rain(Rain { intensity: 1.0, drips: 1.0, on: RainOn::Roof });
+    let mixes: [(&str, Vec<Sound>); 9] = [
+        ("nothing (echo only)", vec![]), ("rain", vec![rain]), ("heaviest rain", vec![storm]), ("wind", vec![wind]), ("fire", vec![fire]), ("walker", vec![walk]), ("runner", vec![run]),
+        ("a camp: rain, wind, 2 fires, 6 walkers", [vec![rain, wind, fire, fire], vec![walk; 6]].concat()),
+        ("32 fires", vec![fire; 32]),
+    ];
+    for (name, sounds) in mixes {
+        // the same sound three times, keeping the quickest time for each buffer, so that other programs
+        // on this computer do not count
+        let mut best = vec![f64::INFINITY; 700];
+        let mut start = f64::INFINITY;
+        for _ in 0..3 {
+            let (mut c, mut m) = engine(Config { space: Space::Forest, ..Config::default() }, bank.clone());
+            let t = Instant::now();
+            for (i, s) in sounds.iter().enumerate() {
+                c.play(*s, Place::at([i as f32 * 0.5, 0.0, -2.0])).unwrap();
+            }
+            start = start.min(t.elapsed().as_secs_f64() * 1e3 / sounds.len().max(1) as f64);
+            let mut out = [0.0; 1024];
+            for b in &mut best {
+                c.update();
+                let t = Instant::now();
+                m.render(&mut out);
+                *b = b.min(t.elapsed().as_secs_f64());
+            }
+        }
+        let (total, worst, n) = (best.iter().sum::<f64>(), best.iter().skip(2).cloned().fold(0.0, f64::max), best.len());
+        println!("{name:40} {:5.1}% of a core, slowest {:.2} of {:.1} ms, starting one takes {start:.2} ms", total / (n as f64 * 512.0 / 48000.0) * 100.0, worst * 1e3, 512.0 / 48.0);
+    }
+}

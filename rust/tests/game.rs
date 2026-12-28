@@ -1,0 +1,334 @@
+//! What a game relies on.
+use nature_sound::*;
+
+fn bank() -> Bank {
+    let mut b = Bank::new();
+    for p in ["rain", "wind", "fire", "footsteps"] {
+        b.add(&std::fs::read(format!("packs/{p}.nspk")).unwrap()).unwrap();
+    }
+    b
+}
+fn start(cfg: Config) -> (Control, Mixer) {
+    engine(cfg, bank())
+}
+/// Plays `sec` seconds the way a game does: a frame, then some audio.
+fn run(c: &mut Control, m: &mut Mixer, sec: f64) -> Vec<f32> {
+    let frames = (sec * 60.0).round() as usize;
+    let n = m.sample_rate() as usize / 60 * 2;
+    let mut out = vec![0.0; frames * n];
+    for f in out.chunks_mut(n) {
+        c.update();
+        m.render(f);
+    }
+    assert!(out.iter().all(|x| x.is_finite() && x.abs() <= 1.0));
+    out
+}
+fn rms(x: impl Iterator<Item = f32>) -> f64 {
+    let (n, s) = x.fold((0, 0.0), |(n, s), x| (n + 1, s + x as f64 * x as f64));
+    (s / n as f64).sqrt()
+}
+fn ears(x: &[f32]) -> (f64, f64) {
+    (rms(x.iter().step_by(2).copied()), rms(x.iter().skip(1).step_by(2).copied()))
+}
+/// Energy of the fast changes, as a share of the whole.
+fn bright(x: &[f32]) -> f64 {
+    let l: Vec<f32> = x.iter().step_by(2).copied().collect();
+    rms(l.windows(2).map(|w| w[1] - w[0])) / rms(l.iter().copied())
+}
+const FIRE: Sound = Sound::Fire(Fire { size: 0.5, crackle: 0.6 });
+
+/// Without the background air, so that only the sounds are measured.
+const BARE: Config = Config { sample_rate: 48000, seed: 1, max_active: 32, max_sounds: 256, space: Space::OpenAir, air: 0.0, ear_delay: true };
+
+fn fire_at(p: Place) -> Vec<f32> {
+    let (mut c, mut m) = start(BARE);
+    c.play(FIRE, p).unwrap();
+    run(&mut c, &mut m, 0.5);
+    run(&mut c, &mut m, 4.0)
+}
+
+#[test]
+fn sounds_come_from_where_they_are() {
+    let (l, r) = ears(&fire_at(Place::at([5.0, 0.0, 0.0])));
+    assert!(r > l * 2.0, "right side: {l} {r}");
+    let (l, r) = ears(&fire_at(Place::at([-5.0, 0.0, 0.0])));
+    assert!(l > r * 2.0, "left side: {l} {r}");
+    let (l, r) = ears(&fire_at(Place::at([0.0, 0.0, -5.0])));
+    assert!((l / r - 1.0).abs() < 0.25, "ahead: {l} {r}");
+    // look the other way and right becomes left
+    let (mut c, mut m) = start(Config::default());
+    c.listener(Listener { forward: [0.0, 0.0, 1.0], ..Listener::default() });
+    c.play(FIRE, Place::at([5.0, 0.0, 0.0])).unwrap();
+    run(&mut c, &mut m, 0.5);
+    let (l, r) = ears(&run(&mut c, &mut m, 3.0));
+    assert!(l > r * 2.0, "turned round: {l} {r}");
+}
+
+#[test]
+fn far_is_quieter_and_duller_and_walls_muffle() {
+    let near = fire_at(Place::at([0.0, 0.0, -2.0]));
+    let far = fire_at(Place::at([0.0, 0.0, -25.0]));
+    let walled = fire_at(Place::at([0.0, 0.0, -2.0]).blocked(1.0));
+    let gone = fire_at(Place::at([0.0, 0.0, -110.0]));
+    assert!(ears(&near).0 > ears(&far).0 * 3.0);
+    assert!(bright(&near) > bright(&far) * 1.5, "{} {}", bright(&near), bright(&far));
+    assert!(ears(&near).0 > ears(&walled).0 * 3.0);
+    assert!(bright(&near) > bright(&walled) * 2.0);
+    assert!(ears(&gone).0 < 1e-6, "{}", ears(&gone).0);
+}
+
+#[test]
+fn a_step_is_heard_at_once() {
+    for surface in [Surface::Gravel, Surface::Wood, Surface::Snow, Surface::DryLeaves, Surface::Pavement, Surface::Sand] {
+        let mut late: Vec<f64> = vec![];
+        for seed in 1..13 {
+            let (mut c, mut m) = start(Config { seed, ..Config::default() });
+            let feet = c.play(Sound::Feet, Place::at([0.0, -1.7, 0.0])).unwrap();
+            run(&mut c, &mut m, 1.0); // standing still first
+            c.step(feet, Step { surface, cloth: 0.0, gear: 0.0, ..Step::default() });
+            let x = run(&mut c, &mut m, 0.5);
+            let e: Vec<f64> = x.chunks(96).map(|w| rms(w.iter().copied())).collect(); // 1 ms each
+            let peak = e.iter().cloned().fold(0.0, f64::max);
+            assert!(peak > 0.01, "{surface:?} cannot be heard: {peak}");
+            // some crunches swell slowly, so look for the beginning and not for the loudest part
+            late.push(e.iter().position(|&v| v > peak * 0.12).unwrap() as f64);
+        }
+        late.sort_by(f64::total_cmp);
+        println!("{surface:?}: usually {} ms, at most {} ms", late[6], late[11]);
+        assert!(late[6] <= 25.0 && late[11] <= 50.0, "{surface:?} {late:?}");
+    }
+}
+
+#[test]
+fn a_crowd_can_walk_at_once() {
+    let (mut c, mut m) = start(Config::default());
+    let all: Vec<_> = (0..10)
+        .map(|i| {
+            let a = i as f32 * 0.6;
+            let s = Step { pace: 90.0 + 8.0 * i as f32, ..Step::default() };
+            c.play(Sound::Walker(s), Place::at([a.cos() * 5.0, 0.0, a.sin() * 5.0])).unwrap()
+        })
+        .collect();
+    let mut steps = std::collections::HashMap::new();
+    for _ in 0..600 {
+        for cue in c.update() {
+            if let CueKind::Step { .. } = cue.kind {
+                *steps.entry(cue.id).or_insert(0) += 1;
+            }
+        }
+        m.render(&mut [0.0; 1600]);
+    }
+    for (i, id) in all.iter().enumerate() {
+        let (n, want) = (steps[id] as f32, (90.0 + 8.0 * i as f32) / 6.0);
+        assert!((n - want).abs() <= 2.0, "walker {i}: {n} steps, expected {want}");
+    }
+}
+
+#[test]
+fn many_sounds_stay_within_the_limits() {
+    let (mut c, mut m) = start(Config { max_active: 12, max_sounds: 100, ..Config::default() });
+    let mut ids = vec![];
+    for i in 0..100 {
+        ids.push(c.play(FIRE, Place::at([i as f32, 0.0, 1.0])).unwrap());
+    }
+    assert_eq!(c.play(FIRE, Place::everywhere()), Err(PlayError::TooMany));
+    let x = run(&mut c, &mut m, 3.0);
+    assert_eq!(m.load(), (12, 100));
+    assert!(ears(&x).0 > 0.02);
+    for id in ids.drain(..) {
+        c.stop(id);
+    }
+    run(&mut c, &mut m, 1.5);
+    c.update();
+    assert_eq!(m.load(), (0, 0));
+    assert!(c.play(FIRE, Place::everywhere()).is_ok());
+}
+
+#[test]
+fn single_steps_clean_up_after_themselves() {
+    let (mut c, mut m) = start(Config::default());
+    for i in 0..300 {
+        let _ = c.step_at(Place::at([(i % 7) as f32, 0.0, -2.0]), Step::default());
+        run(&mut c, &mut m, 0.05);
+    }
+    run(&mut c, &mut m, 3.0);
+    assert_eq!(m.load(), (0, 0));
+}
+
+#[test]
+fn steps_nobody_could_hear_are_not_played_later() {
+    let (mut c, mut m) = start(BARE);
+    let id = c.play(Sound::Feet, Place::at([500.0, 0.0, 0.0])).unwrap();
+    for _ in 0..20 {
+        c.step(id, Step::default());
+        run(&mut c, &mut m, 0.1);
+    }
+    c.place(id, Place::at([1.0, 0.0, 0.0]));
+    let x = run(&mut c, &mut m, 1.0);
+    assert!(ears(&x).0 < 1e-6, "{}", ears(&x).0);
+    c.step(id, Step::default());
+    assert!(ears(&run(&mut c, &mut m, 0.4)).0 > 4e-3);
+}
+
+#[test]
+fn pausing_freezes_and_resumes() {
+    let (mut c, mut m) = start(Config::default());
+    c.play(FIRE, Place::at([1.0, 0.0, 0.0])).unwrap();
+    let before = ears(&run(&mut c, &mut m, 3.0)).0;
+    c.pause(true);
+    run(&mut c, &mut m, 1.0);
+    c.update();
+    let t = c.time();
+    assert!(run(&mut c, &mut m, 1.0).iter().all(|&x| x == 0.0));
+    c.update();
+    assert_eq!(c.time(), t);
+    c.pause(false);
+    run(&mut c, &mut m, 0.3);
+    let after = ears(&run(&mut c, &mut m, 3.0)).0;
+    assert!((after / before - 1.0).abs() < 0.5, "{before} {after}");
+}
+
+#[test]
+fn moving_and_changing_places_never_clicks() {
+    let jolt = |x: &[f32]| x.windows(3).map(|w| (w[2] - w[0]).abs()).fold(0.0, f32::max);
+    let wind = Sound::Wind(Wind { leaves: 0.0, whistle: 0.0, strength: 0.4, ..Wind::default() });
+    let (mut c, mut m) = start(Config::default());
+    let id = c.play(wind, Place::at([3.0, 0.0, 0.0])).unwrap();
+    run(&mut c, &mut m, 1.0);
+    let still = jolt(&run(&mut c, &mut m, 4.0));
+    let mut worst = 0f32;
+    for i in 0..40 {
+        c.place(id, Place::at([if i % 2 == 0 { -3.0 } else { 3.0 }, 0.0, 0.0]));
+        c.space(Space::ALL[i % 10]);
+        c.listener(Listener { at: [0.0, i as f32 * 0.05, 0.0], ..Listener::default() });
+        worst = worst.max(jolt(&run(&mut c, &mut m, 0.1)));
+    }
+    println!("largest jump: still {still}, moving {worst}");
+    assert!(worst < still * 3.0);
+}
+
+#[test]
+fn a_stalled_game_or_audio_device_does_no_harm() {
+    let (mut c, mut m) = start(Config::default());
+    let id = c.play(Sound::Walker(Step { pace: 180.0, ..Step::default() }), Place::everywhere()).unwrap();
+    // the audio device is gone, and the game carries on
+    for i in 0..20_000 {
+        c.place(id, Place::at([i as f32 * 0.001, 0.0, 0.0]));
+        c.listener(Listener::default());
+        c.step(id, Step::default());
+        c.set(id, Sound::Walker(Step::default()));
+        c.update();
+    }
+    run(&mut c, &mut m, 2.0);
+    // the game hangs, and the audio carries on
+    let mut out = vec![0.0; 960];
+    for _ in 0..12_000 {
+        m.render(&mut out);
+    }
+    assert!(ears(&out).0 > 0.0);
+    c.stop(id);
+    run(&mut c, &mut m, 2.0);
+    c.update();
+    assert!(!c.is_playing(id));
+}
+
+#[test]
+fn nonsense_from_the_game_is_harmless() {
+    let (mut c, mut m) = start(Config { sample_rate: 0, max_active: 0, ..Config::default() });
+    let nan = f32::NAN;
+    let id = c.play(Sound::Fire(Fire { size: nan, crackle: 1e30 }), Place { at: Some([nan; 3]), volume: nan, reach: 0.0, size: -1.0, blocked: 9.0 }).unwrap();
+    let w = c.play(Sound::Walker(Step { pace: f32::INFINITY, weight: -5.0, ..Step::default() }), Place::at([0.0; 3]).volume(1e9)).unwrap();
+    c.listener(Listener { at: [nan; 3], forward: [0.0; 3], up: [0.0; 3] });
+    c.listener(Listener { at: [0.0; 3], forward: [0.0; 3], up: [0.0; 3] });
+    c.step_in(w, Step { force: nan, ..Step::default() }, f64::NAN);
+    c.step_in(w, Step { force: nan, ..Step::default() }, -3.0);
+    c.pop(id, nan);
+    c.set(id, Sound::Rain(Rain::default()));
+    c.place(w, Place::at([f32::MAX; 3]));
+    run(&mut c, &mut m, 2.0);
+    c.place(w, Place::at([0.0; 3]));
+    c.stop(id);
+    c.stop(id);
+    assert!(ears(&run(&mut c, &mut m, 2.0)).0 > 0.0);
+}
+
+#[test]
+fn the_same_seed_gives_the_same_sound_in_any_buffer_size() {
+    let go = |size: usize| {
+        let (mut c, mut m) = start(Config { sample_rate: 44100, ..Config::default() });
+        c.play(FIRE, Place::at([2.0, 0.0, 1.0])).unwrap();
+        c.play(Sound::Rain(Rain::default()), Place::everywhere()).unwrap();
+        c.update();
+        let mut out = vec![0.0; 88200];
+        for f in out.chunks_mut(size) {
+            m.render(f);
+        }
+        out
+    };
+    let a = go(1024);
+    assert!(a == go(1024) && a == go(74) && a == go(8192));
+}
+
+#[test]
+fn damaged_packs_are_refused() {
+    let good = std::fs::read("packs/fire.nspk").unwrap();
+    let mut b = Bank::new();
+    assert!(b.add(b"").is_err() && b.add(b"not a pack").is_err() && b.add(&good[..good.len() / 2]).is_err());
+    assert_eq!(engine(Config::default(), b).0.play(FIRE, Place::everywhere()), Err(PlayError::NeedsPack("fire")));
+    // the same damage, but hidden inside a valid archive
+    use flate2::{read::GzDecoder, write::GzEncoder, Compression};
+    use std::io::{Read, Write};
+    let mut raw = vec![];
+    GzDecoder::new(&good[..]).read_to_end(&mut raw).unwrap();
+    let zip = |raw: &[u8]| {
+        let mut z = GzEncoder::new(vec![], Compression::fast());
+        z.write_all(raw).unwrap();
+        z.finish().unwrap()
+    };
+    for i in 0..24 {
+        assert!(Bank::new().add(&zip(&raw[..raw.len() * i / 24])).is_err());
+    }
+    for i in 0..120 {
+        let mut bad = raw[..].to_vec();
+        bad[(i * 7) % 600] ^= 1 << (i % 8) | 0x40;
+        let mut b = Bank::new();
+        if b.add(&zip(&bad)).is_ok() {
+            // still readable, so it must at least play without trouble
+            let (mut c, mut m) = engine(Config::default(), b);
+            if c.play(FIRE, Place::everywhere()).is_ok() && i % 6 == 0 {
+                run(&mut c, &mut m, 0.5);
+            }
+        }
+    }
+}
+
+#[test]
+fn loud_scenes_are_turned_down_together_but_pops_do_not_dip_the_rest() {
+    let (mut c, mut m) = start(BARE);
+    for _ in 0..40 {
+        c.play(Sound::Rain(Rain { intensity: 1.0, ..Rain::default() }), Place::everywhere().volume(1.0)).unwrap();
+    }
+    run(&mut c, &mut m, 1.0);
+    let x = run(&mut c, &mut m, 2.0);
+    let flat = x.iter().filter(|x| x.abs() > 0.9).count() as f64 / x.len() as f64;
+    assert!(ears(&x).0 > 0.1 && ears(&x).0 < 0.35 && flat < 0.002, "{} {flat}", ears(&x).0);
+
+    // wind on its own, then the same wind while a fire far to the right pops hard
+    let go = |pops: bool| {
+        let (mut c, mut m) = start(BARE);
+        c.play(Sound::Wind(Wind::default()), Place::everywhere()).unwrap();
+        let f = c.play(Sound::Fire(Fire { size: 0.0, crackle: 0.0 }), Place::at([1.0, 0.0, 0.0]).volume(1.0)).unwrap();
+        run(&mut c, &mut m, 1.0);
+        let mut quiet = vec![];
+        for _ in 0..10 {
+            if pops {
+                c.pop(f, 1.0);
+            }
+            run(&mut c, &mut m, 0.25); // the pop itself
+            quiet.extend(run(&mut c, &mut m, 0.15)); // just after it
+        }
+        ears(&quiet).0
+    };
+    let (alone, popping) = (go(false), go(true));
+    assert!((popping / alone - 1.0).abs() < 0.15, "{alone} {popping}");
+}
