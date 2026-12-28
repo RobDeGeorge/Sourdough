@@ -420,17 +420,25 @@ class Head:
         self.lay(me)
         self.hollows(me, [])
         me.materials.append(self.look)
-        # The lashes lie along the line where the lids meet: the points of that line are dark.
+        # The lashes lie along the line where the lids meet: the edge of the upper lid, once it has come down.
+        # The innermost ring of the hole is no use for that: it lies behind the lids and never moves.
         at = np.empty(len(me.vertices) * 3)
         me.vertices.foreach_get("co", at)
         at = at.reshape(-1, 3)
-        rim = np.concatenate([out[l] for l in self.lids])
-        far = np.array([np.linalg.norm((rim - q)[:, [0, 2]], axis=1).min() for q in at])
+        far = np.full(len(at), 1.0)
+        for l in self.lids:
+            hole = self.P[l]
+            left, right, middle = hole[:, 0].min(), hole[:, 0].max(), hole[:, 2].mean()
+            edge = np.where((self.to_lids == 3) & (self.P[:, 0] > left) & (self.P[:, 0] < right) & (self.P[:, 2] > middle))[0]
+            edge = out[edge[np.argsort(out[edge, 0])]]
+            line = np.interp(at[:, 0], edge[:, 0], edge[:, 2])
+            inside = (at[:, 0] > left) & (at[:, 0] < right) & (at[:, 1] > np.interp(at[:, 0], edge[:, 0], edge[:, 1]) - 0.002)
+            far = np.where(inside, np.minimum(far, np.abs(at[:, 2] - line)), far)
         layer = me.color_attributes["Color"]
         c = np.empty(len(at) * 4)
         layer.data.foreach_get("color", c)
         c = c.reshape(-1, 4)
-        c[:, :3] *= (1 - 0.82 * smooth(0.0011, 0.0003, far))[:, None]
+        c[:, :3] *= (1 - 0.8 * smooth(0.0013, 0.0004, far))[:, None]
         layer.data.foreach_set("color", c.astype(np.float32).ravel())
         return me
 
