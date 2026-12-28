@@ -737,6 +737,10 @@ fn drive(
             }
             return;
         }
+        // What waits for its shader is missing from the picture: the pond stood empty in the first ones of a walk.
+        if *frames == 16 && run.shots.is_some() && unbuilt(&mut run.waited) {
+            return;
+        }
         *frames -= 1;
         if *frames == 15
             && let Some(dir) = &run.shots
