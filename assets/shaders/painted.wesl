@@ -577,28 +577,28 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
         let come = smoothstep(rough_from, further(52.0), from_eye) * (1.0 - smoothstep(600.0, 1000.0, from_eye)) * smoothstep(0.30, 0.75, weights.g) * smoothstep(0.62, 0.78, lie);
         let across = from_eye * 0.0011 / max(abs(dot(facet, drawn - view.world_position.xyz)) / from_eye, 0.20);
         let wide = 1.0 - smoothstep(0.16, 0.50, across * 0.26);
-        let mean = 1.0 - smoothstep(0.16, 0.50, across * 0.80);
-        let small = 1.0 - smoothstep(0.16, 0.50, across * 2.3);
-        let sunward = p.xz + air.moon.xz / max(length(air.moon.xz), 0.05) * 0.40;
+        let mean = 1.0 - smoothstep(0.16, 0.50, across * 1.25);
+        let small = 1.0 - smoothstep(0.16, 0.50, across * 3.1);
+        let sunward = p.xz + air.moon.xz / max(length(air.moon.xz), 0.05) * 0.22;
         var side = 0.0;
         var tops = 0.0;
-        if wide > 0.0 { side += (noise2(p.xz * 0.26 + 3.0) - noise2(sunward * 0.26 + 3.0)) * 2.2 * wide; }
+        if wide > 0.0 { side += (noise2(p.xz * 0.26 + 3.0) - noise2(sunward * 0.26 + 3.0)) * 0.50 * wide; }
         if mean > 0.0 {
-            let clump = noise2(p.xz * 0.80 + 21.0);
-            side += (clump - noise2(sunward * 0.80 + 21.0)) * 0.95 * mean;
+            let clump = noise2(p.xz * 1.25 + 21.0);
+            side += (clump - noise2(sunward * 1.25 + 21.0)) * 0.70 * mean;
             tops = clump;
         }
         if small > 0.0 {
-            let tuft = noise2(p.xz * 2.3 + 47.0);
-            side += (tuft - noise2(sunward * 2.3 + 47.0)) * 0.40 * small;
-            tops += tuft * 0.55 * small;
+            let tuft = noise2(p.xz * 3.1 + 47.0);
+            side += (tuft - noise2(sunward * 3.1 + 47.0)) * 0.40 * small;
+            tops += tuft * 0.75 * small;
         }
         // Where no single one shows any more, their mean stays, or the slope would change its colour with the distance.
         let company = smoothstep(-0.25, 0.45, noise2(p.xz * 0.075 + 12.0) + 0.35 * mid);
         let dry = mix(0.30, smoothstep(0.12, 0.62, tops), mean) * company;
         let foot = mix(0.30, smoothstep(0.05, -0.55, tops), mean);
-        c = mix(c, vec3<f32>(0.190, 0.172, 0.082), dry * 0.55 * come);
-        c *= 1.0 + come * (clamp(side * 0.75, -0.42, 0.45) - 0.34 * foot);
+        c = mix(c, vec3<f32>(0.190, 0.172, 0.082), dry * 0.38 * come);
+        c *= 1.0 + come * (clamp(side * 0.70, -0.24, 0.26) - 0.24 * foot);
     }
     // Under close pines: brown needles, red where they are fresh, grey where old, with moss in the hollows.
     var needles = needles_at(p.xz, surface.wood);
