@@ -582,8 +582,8 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
         // Far off, where no single leaf shows, a patch thins out over a wider, broken rim.
         let rim = smoothstep(5.0, 16.0, from_eye);
         let grows = noise2(p.xz * 0.34 + 17.0) + 0.5 * noise2(p.xz * 1.3 + 4.0) + fine * (0.18 + 0.30 * rim);
-        let leafy = smoothstep(0.10 - 0.16 * rim, 0.34 + 0.40 * rim, grows);
-        if leafy > 0.0 {
+        let overgrown = smoothstep(0.10 - 0.16 * rim, 0.34 + 0.40 * rim, grows);
+        if overgrown > 0.0 {
             var leaf = vec2<f32>(0.62, 0.86); // what the leaves come to where they are too small to see
             if beside > 0.0 {
                 // Three storeys, each turned against the others, or the rows they stand in show.
@@ -595,7 +595,7 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
                 tone = mix(tone, over.y * 1.05, over.x);
                 leaf = mix(leaf, vec2<f32>(max(low.x, max(mean.x, over.x)), tone), beside);
             }
-            bed = mix(bed * (1.0 - 0.35 * leafy), vec3<f32>(0.086, 0.142, 0.044) * leaf.y, leafy * leaf.x);
+            bed = mix(bed * (1.0 - 0.35 * overgrown), vec3<f32>(0.086, 0.142, 0.044) * leaf.y, overgrown * leaf.x);
         }
         thatch = mix(thatch, lying * 0.8, duff);
         c = mix(c, bed, duff);
