@@ -287,8 +287,7 @@ fn take_photos(
     mut exit: MessageWriter<AppExit>,
     behind: Res<crate::world::tiles::Behind>,
     mut patience: Local<u32>,
-    picture: Option<Res<crate::world::offscreen::Picture>>,
-    shoal: Res<crate::world::shoal::Heart>,
+    (picture, shoal): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>),
 ) {
     // Pictures are only fair once everything has arrived.
     if *settled < 90 {
