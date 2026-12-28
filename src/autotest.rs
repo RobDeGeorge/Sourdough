@@ -827,8 +827,22 @@ fn drive(
     run.furthest = run.furthest.max((motion.pos - run.start).with_y(0.0).length());
     let line = (Vec3::new(leg.to[0], 0.0, leg.to[1]) - run.start).with_y(0.0).normalize_or_zero();
     run.aside = run.aside.max((motion.pos - run.start).with_y(0.0).cross(line).y.abs());
-    // Nothing but a rescue moves the body this far in one frame.
-    run.rescued |= motion.pos.distance(run.last) > 1.5;
+    // Nothing but a rescue moves the body this far in one frame, unless that took long at a run.
+    let leapt = motion.pos.distance(run.last) > 1.5f32.max(20.0 * time.delta_secs());
+    if leapt {
+        println!("      from {:.2} to {:.2} in one frame of {:.0} ms", run.last, motion.pos, time.delta_secs() * 1000.0);
+    }
+    run.rescued |= leapt;
+    if leg.sprint.is_some() && (run.elapsed / 0.1) as u32 != ((run.elapsed - time.delta_secs()) / 0.1) as u32 {
+        let (f, v) = (motion.feet(), motion.vel);
+        let how = match (motion.low, motion.ground.is_some()) {
+            (true, true) => "low",
+            (true, false) => "low, in the air",
+            (false, true) => "upright",
+            (false, false) => "in the air",
+        };
+        println!("      {:.1} s  {:.2} {:.2} {:.2}  {:.1} m/s  {how}", run.elapsed, f.x, f.y, f.z, v.with_y(0.0).length());
+    }
     run.last = motion.pos;
 
     if leg.through.get(run.past).is_some_and(|p| Vec2::from(*p).distance(motion.pos.xz()) < 0.3) {

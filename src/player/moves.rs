@@ -111,16 +111,20 @@ pub struct Moves {
     /// Seconds since the last slide, and for how long a Ctrl in the air still counts.
     rested: f32,
     wants: f32,
+    /// How fast one was a moment ago: whoever climbs a wall has just run into it.
+    had: Vec3,
 }
 
 impl Default for Moves {
     fn default() -> Self {
-        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0 }
+        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0, had: Vec3::ZERO }
     }
 }
 
-/// A Ctrl pressed before landing counts for so long.
+/// A Ctrl pressed in the air counts until landing, and for so long after it.
 const EARLY: f32 = 0.9;
+/// What a wall takes of the speed is forgotten so quickly, in metres a second each second.
+const FORGETS: f32 = 10.0;
 
 /// What is asked for in this tick.
 #[derive(Clone, Copy)]
@@ -158,7 +162,14 @@ impl Moves {
     pub fn advance(&mut self, m: &mut Motion, solids: &Both, ask: Ask, r: &MovesRecipe, dt: Duration) -> bool {
         let secs = dt.as_secs_f32();
         self.rested += secs;
-        self.wants = if ask.crouch && ask.sprint && m.ground.is_none() { EARLY } else { (self.wants - secs).max(0.0) };
+        self.wants = match (ask.sprint, m.ground.is_none()) {
+            (false, _) => 0.0,
+            (true, true) if ask.crouch => EARLY,
+            (true, true) => self.wants,
+            (true, false) => (self.wants - secs).max(0.0),
+        };
+        let (now, had) = (m.vel.with_y(0.0), self.had.clamp_length_max((self.had.length() - FORGETS * secs).max(0.0)));
+        self.had = if now.length() >= had.length() { now } else { had };
         self.bent &= m.low;
         match self.doing {
             Doing::Over { from, by, to, done, takes, then } => {
@@ -189,7 +200,7 @@ impl Moves {
         // From the ground only when asked to, in the air by itself, once one no longer shoots up.
         let high = if m.ground.is_some() { r.vault } else { r.reach };
         if (if m.ground.is_some() { ask.jump } else { m.vel.y < 2.5 })
-            && let Some(over) = over(m, &solids.low, ask.way, high, r)
+            && let Some(over) = over(m, self.had, &solids.low, ask.way, high, r)
         {
             m.crouch();
             (self.doing, self.bent) = (over, true);
@@ -244,7 +255,7 @@ pub fn carried(m: &Motion, ask: Ask, wish: Vec3) -> Vec3 {
 }
 
 /// Something in the way that one can get over, or up on.
-fn over(m: &Motion, low: &Solids, way: Vec3, high: f32, r: &MovesRecipe) -> Option<Doing> {
+fn over(m: &Motion, had: Vec3, low: &Solids, way: Vec3, high: f32, r: &MovesRecipe) -> Option<Doing> {
     let way = way.with_y(0.0);
     if way.length() < 0.3 {
         return None;
@@ -279,7 +290,7 @@ fn over(m: &Motion, low: &Solids, way: Vec3, high: f32, r: &MovesRecipe) -> Opti
     let top_at = |far: f32| (feet + way * far).with_y(feet.y + top + 0.04);
     let by = top_at((face - BODY_RADIUS - 0.03).max(0.0));
 
-    let speed = m.vel.with_y(0.0).dot(way).max(0.0);
+    let speed = had.dot(way).max(0.0);
     let clear = |to: Vec3| {
         let parts = |a: Vec3, b: Vec3| (1..=(a.distance(b) / 0.2).ceil() as usize).map(move |i| a.move_towards(b, i as f32 * 0.2));
         parts(feet, by).chain(parts(by, to)).all(free)
@@ -405,6 +416,21 @@ mod tests {
             let up = path.iter().any(|(m, _)| m.ground.is_some() && (m.feet().y - high).abs() < 0.05 && !m.low);
             assert_eq!(up, gets_up, "{high}: {:?}", path.last());
         }
+    }
+
+    #[test]
+    fn on_top_one_runs_on() {
+        let path = run(&mut world([wall(2.6, 8.0)]), Vec3::X * -3.0, 2.0, true, |m, _| (m.pos.x > -1.2 && m.ground.is_some() && m.feet().y < 0.1, false));
+        let up = path.iter().find(|(m, s)| m.feet().y > 2.55 && s.doing == Doing::Nothing).unwrap().0;
+        assert!(up.vel.with_y(0.0).length() > 3.0, "{up:?}");
+    }
+
+    #[test]
+    fn a_ctrl_in_a_long_fall_is_a_slide_on_landing() {
+        let deck = block(Vec3::new(10.0, 6.0, 6.0), Vec3::new(-10.0, 3.0, 0.0));
+        let path = run(&mut world([deck]), Vec3::new(-8.0, 6.0, 0.0), 2.2, true, |m, _| (false, m.ground.is_none() && m.feet().y > 5.8));
+        let lands = path.iter().position(|(m, _)| m.ground.is_some() && m.feet().y < 0.1).unwrap();
+        assert!(path[lands + 2].1.sliding(), "{:?}", path[lands + 2]);
     }
 
     #[test]

@@ -64,10 +64,10 @@ const BITS: [Bit; 25] = [
     bit("Course_Step_3", [-88.80, 12.21, 62.08], [-89.90, 12.21, 62.28], Shape::Block { wide: 1.0, from: 11.9, to: 14.16 }),
     one("Course_Rock", [-88.32, 12.21, 67.67], Shape::Post(2.6, 0.8)),
     bit("Course_Deck_2", [-96.47, 11.89, 65.90], [-98.93, 11.27, 66.35], Shape::Block { wide: 3.4, from: 10.4, to: 14.41 }),
-    // It leans as the slope does, so that there is as much room below it all along.
-    bit("Course_Slide", [-103.98, 10.56, 69.30], [-104.70, 9.48, 65.37], Shape::Trunk(0.20)),
-    one("Course_Slide_Post_1", [-103.98, 9.11, 69.30], Shape::Post(1.35, 0.10)),
-    one("Course_Slide_Post_2", [-104.70, 8.03, 65.37], Shape::Post(1.35, 0.10)),
+    // Beyond where one lands who runs off the deck, and who jumps off it. It leans a little, as the ground does.
+    bit("Course_Slide", [-113.82, 9.42, 71.10], [-114.54, 9.06, 67.16], Shape::Trunk(0.20)),
+    one("Course_Slide_Post_1", [-113.82, 7.93, 71.10], Shape::Post(1.49, 0.10)),
+    one("Course_Slide_Post_2", [-114.54, 7.44, 67.16], Shape::Post(1.62, 0.10)),
     one("Course_Bell_Post", [-120.08, 7.60, 70.20], Shape::Post(2.2, 0.08)),
 ];
 
