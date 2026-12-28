@@ -16,6 +16,9 @@ use super::Label;
 use crate::graphics::What;
 use crate::player::PlayerCamera;
 
+/// Until the board has been read, or when nobody answers.
+pub const NO_NEWS: &str = "No news";
+
 /// What the menu is laid out for, in points; letters shrink and grow with the window so that it always fits.
 pub const NEEDS: Vec2 = Vec2::new(1280.0, 720.0);
 /// How high a line of the page is, and how many blocks a bar has.
@@ -134,7 +137,7 @@ pub fn setup(commands: &mut Commands, pictures: &mut Assets<Image>) {
     swatches(commands, facts, 28.0, 14.0);
 
     let board = side(commands, right, "board", &[Page::Main], Node { width: px(500), height: px(196), ..default() });
-    commands.spawn((ChildOf(board), InShort, Node { flex_direction: FlexDirection::Column, overflow: Overflow::clip(), ..default() }));
+    commands.spawn((ChildOf(board), InShort, Node { flex_direction: FlexDirection::Column, overflow: Overflow::clip(), ..default() }, children![words(NO_NEWS, 14.0, muted())]));
 
     let theme = side(commands, right, "theme", &[Page::Settings], Node { width: px(500), ..default() });
     commands.spawn((ChildOf(theme), Fact::Theme, words("", 14.0, gold())));

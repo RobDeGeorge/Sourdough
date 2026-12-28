@@ -30,9 +30,9 @@ fn off(mark: f32, turn: f32) -> f32 {
     (mark - turn + 180.0).rem_euclid(360.0) - 180.0
 }
 
-/// How wide the band is on a page so wide: it ends before the map begins.
+/// How wide the band is on a page so wide: it ends well before the map begins.
 fn wide(page: f32) -> f32 {
-    (page * 0.72).min(page - 2.0 * (EDGE + WIDE + 10.0)).clamp(320.0, 1200.0)
+    (page * 0.72).min(page - 2.0 * (EDGE + WIDE + 24.0)).clamp(320.0, 1200.0)
 }
 
 /// Whole in the middle, gone at both ends.

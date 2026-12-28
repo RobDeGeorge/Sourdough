@@ -13,7 +13,7 @@ use super::here::{Here, Seen, clock_face};
 use super::hud::Tell;
 use super::keep::Kept;
 use super::look::{Act, rim, gold, muted, glass, pearl, link, write_plain, words};
-use super::menu::tiles::InShort;
+use super::menu::tiles::{InShort, NO_NEWS};
 use super::menu::{Menu, Page, Pane, title};
 use super::net::{Heard, Net};
 use super::terminal::{Terminals, Which};
@@ -540,7 +540,7 @@ fn in_short(mut commands: Commands, menu: Res<Menu>, panel: Res<Panel>, book: Re
     *shown = Some(now);
     commands.entity(into).despawn_children();
     let Some(board) = &book.board else {
-        commands.spawn((ChildOf(into), words("The board has not been read yet", 14.0, muted())));
+        commands.spawn((ChildOf(into), words(NO_NEWS, 14.0, muted())));
         return;
     };
     let parts = read_board(board["text"].as_str().unwrap_or_default());
