@@ -143,6 +143,9 @@ fn settle(
         // Trees that are still growing would pop up before the eyes of whoever arrives.
         Some(0) if behind.0 && *waited < LONGEST_GROWING => *waited += 1,
         Some(0) => {
+            if behind.0 {
+                warn!("begins although not everything has grown, after {} ticks", *waited);
+            }
             *waited = 0;
             settling.0 = None;
             next.set(AppState::Playing);

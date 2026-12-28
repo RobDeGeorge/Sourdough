@@ -788,7 +788,10 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
             // A bush may reach over from the next square, and that may lie in a tile that has not come.
             let sower = Sower { land: &land, plan, raws: &raws, area: &area };
             let Some(taken) = heaths.as_mut().map_or(Some(Taken::default()), |h| h.taken(&sower, s)) else { continue };
-            meadow.taken = Some(Arc::new(taken));
+            // Nor does anything grow in the tent, or reach into it.
+            let corner = frame(s.least()) - s.least().as_vec2();
+            let tent = super::camp::kept_bare(&area).filter(|(at, _)| (*at - s.least().as_vec2()).cmpge(Vec2::splat(-3.0)).all() && (*at - s.least().as_vec2()).cmple(Vec2::splat(s.wide as f32 + 3.0)).all());
+            meadow.taken = Some(Arc::new(taken.and(tent.map(|(at, wide)| (at + corner, wide)))));
         }
         let taken = meadow.taken.clone().unwrap_or_default();
         if !one_thread && meadow.left.is_none() {

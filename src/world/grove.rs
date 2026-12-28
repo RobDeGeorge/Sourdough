@@ -125,6 +125,21 @@ struct Grown {
     ones: Vec<((usize, usize), Transform)>,
     heaps: Vec<(Handle<Painted>, Mesh, Option<Aabb>)>,
     points: usize,
+    /// Seconds of work.
+    took: f32,
+    /// When it was done.
+    done: Option<Instant>,
+}
+
+/// Until all of them stand for the first time: when it began, lots, seconds of work, the longest, and how long finished ones waited.
+#[derive(Default)]
+struct Tally {
+    began: Option<Instant>,
+    lots: usize,
+    work: f32,
+    longest: f32,
+    waited: f32,
+    told: bool,
 }
 
 pub struct GrovePlugin;
@@ -280,6 +295,7 @@ fn lots(land: &Land, plan: &Plan, raws: &Assets<Raw>, at: Vec3, origin: Origin) 
 
 /// Everything on one lot. Knows nothing of the world as it is now, so any thread can do it.
 fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways) -> Grown {
+    let began = Instant::now();
     let points = land.points();
     let least = lot.square.least();
     let offset = (least - over.least()).as_vec2();
@@ -334,6 +350,7 @@ fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways)
         let size = mesh.get_aabb();
         grown.heaps.push((paint, mesh, size));
     }
+    (grown.took, grown.done) = (began.elapsed().as_secs_f32(), Some(Instant::now()));
     grown
 }
 
@@ -357,6 +374,7 @@ fn stand(
     raws: Res<Assets<Raw>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut behind: ResMut<Behind>,
+    mut tally: Local<Tally>,
 ) {
     let _watch = super::survey::watch("stand");
     let Some(plan) = plans.get(&land.plan) else { return };
@@ -369,6 +387,9 @@ fn stand(
     let at = eye(&area, &player);
     let wanted = lots(&land, plan, &raws, at, *origin);
     let began = Instant::now();
+    if growing.lots.is_empty() && growing.coming.is_empty() {
+        *tally = Tally { began: Some(began), ..default() };
+    }
     let one_thread = *ONE_THREAD;
     let mut handed = 0;
     let mut late: Vec<Lot> = vec![];
@@ -413,6 +434,10 @@ fn stand(
             continue;
         }
         handed += grown.points;
+        tally.lots += 1;
+        tally.work += grown.took;
+        tally.longest = tally.longest.max(grown.took);
+        tally.waited = tally.waited.max(grown.done.map_or(0.0, |d| d.elapsed().as_secs_f32()));
         let corner = origin.here(lot.square.least());
         let corner = Vec3::new(corner.x, 0.0, corner.y);
         let ones = grown.ones.into_iter().map(|(model, place)| One { model, at: place.with_translation(place.translation + corner), level: usize::MAX, parts: vec![], solid: None });
@@ -426,6 +451,10 @@ fn stand(
             made.drawn.push(part);
         }
         growing.lots.insert(*lot, made);
+    }
+    if late.is_empty() && !tally.told {
+        tally.told = true;
+        info!("grove: {} lots stand after {:.1} s; {:.1} s of work, the longest {:.2} s, finished ones waited {:.2} s at most", tally.lots, tally.began.map_or(0.0, |b| b.elapsed().as_secs_f32()), tally.work, tally.longest, tally.waited);
     }
     let keep: HashSet<Lot> = wanted.iter().copied().collect();
     if let Some(bare) = late.iter().filter(|l| !growing.lots.keys().any(|k| k.square.overlaps(l.square))).map(|l| l.square.away(at, *origin)).min_by(f32::total_cmp) {
