@@ -34,7 +34,7 @@ struct Dolphins {
     before: Option<Vec3>,
 }
 
-/// Where the first of them is, and whether somebody wants them here at once, for a picture.
+/// Where the first of them is, on the surface over it, and whether somebody wants them here at once, for a picture.
 #[derive(Resource, Default)]
 pub struct PodAt {
     pub at: Vec3,
@@ -140,7 +140,7 @@ fn live(
         }
     }
     let poses = dolphins.pod.pose();
-    known.at = poses[0].at;
+    known.at = poses[0].at.with_y(level);
     for (one, parts, mut at, mut shown) in &mut whole {
         let pose = &poses[one.0];
         let far = pose.at.distance(who);

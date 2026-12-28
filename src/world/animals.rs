@@ -243,6 +243,8 @@ impl Animal {
 pub struct Pod {
     home: Vec3,
     dolphins: [Animal; 4],
+    /// They come whatever the day and the hour: for pictures.
+    rehearses: bool,
 }
 
 /// Metres from the middle of one to the middle of the next that they like to keep.
@@ -268,7 +270,7 @@ impl Pod {
                 body: Body::Dolphin(d),
             }
         });
-        Self { home, dolphins }
+        Self { home, dolphins, rehearses: false }
     }
 
     pub fn step(&mut self, world: &impl World, seen: &Seen, dt: f32) -> Vec<Event> {
@@ -322,7 +324,7 @@ impl Pod {
             let p = a.pose().at;
             Column::sample(world, p.x, p.z).water.is_some()
         });
-        let wants_visit = has_all_sea && comes_today && is_evening;
+        let wants_visit = has_all_sea && (self.rehearses || comes_today && is_evening);
         let any_visible = self.dolphins.iter().any(|a| a.pose().visible);
         let all_can_hide = self.dolphins.iter().all(|a| match &a.body {
             Body::Dolphin(d) => {
@@ -357,6 +359,7 @@ impl Pod {
 
     /// They are at home now, whatever the hour: for pictures.
     pub fn rehearse(&mut self, water: f32) {
+        self.rehearses = true;
         for (i, a) in self.dolphins.iter_mut().enumerate() {
             a.settled = true;
             if let Body::Dolphin(d) = &mut a.body {
@@ -1333,6 +1336,14 @@ impl Seal {
                 let sz = (gz1 - gz0) / (2.0 * e);
                 let slope = (sx * sx + sz * sz).sqrt();
                 if slope > 0.095 {
+                    continue;
+                }
+                // Room for the whole of it: no edge and no hole within a metre and a bit.
+                let whole = (0..8).all(|k| {
+                    let way = Vec2::from_angle(k as f32 * TAU / 8.0) * 1.1;
+                    world.ground(x + way.x, z + way.y).is_some_and(|v| (v - g).abs() < 0.24)
+                });
+                if !whole {
                     continue;
                 }
 

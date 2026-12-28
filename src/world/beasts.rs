@@ -117,6 +117,8 @@ struct Beasts {
     /// 1 where it lies on land, and where it hangs upright in the water to look about.
     lies: f32,
     hangs: f32,
+    /// How far the rock under it leans up ahead, and how high it is there against its middle.
+    lie: Vec2,
 }
 
 /// Where the seal is, for whoever wants to look at it.
@@ -168,21 +170,21 @@ fn begin(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>
         seal.spawn((Shape::Shade, shape(3, 0), MeshMaterial3d(paints[0].clone()), SHADOW_ONLY));
     });
     let at = (home - origin.patterns()).extend(middle).xzy();
-    commands.insert_resource(Beasts { seal: Animal::new(Beast::Seal, at, 35), paints, heights: Heights::default(), before: None, lies: 0.0, hangs: 0.0 });
+    commands.insert_resource(Beasts { seal: Animal::new(Beast::Seal, at, 35), paints, heights: Heights::default(), before: None, lies: 0.0, hangs: 0.0, lie: Vec2::ZERO });
 }
 
 /// Where the straight model goes, and how its spine runs: three times four numbers for `spine` in painted.wesl.
-fn posed(pose: &Pose, lies: f32, hangs: f32, water: f32) -> (Transform, [Vec4; 3]) {
+fn posed(pose: &Pose, lies: f32, hangs: f32, water: f32, (tilt, rise): (f32, f32)) -> (Transform, [Vec4; 3]) {
     let turn = pose.turn * Quat::from_rotation_y(std::f32::consts::PI);
     // A seal that looks about hangs in the water like a bottle, nose and eyes over it.
     let up = 0.95 * hangs;
-    let mut at = pose.at + Vec3::Y * BELLY * lies;
+    let mut at = pose.at + Vec3::Y * (BELLY + rise) * lies;
     at.y += (water + 0.06 - 0.80 * up.sin() - at.y) * hangs;
     let [left, right, scull, lift, look, breath] = pose.parts;
     // Lying down it holds head and tail up, as they do when the sea has just left them. The head stays level when it hangs.
-    let neck = lift + 0.22 * lies - up * 0.95;
-    let spine = [Vec4::new(neck, look, 0.55 * lies, breath), Vec4::from(pose.bend), Vec4::new(left, right, scull, 0.0)];
-    (Transform::from_translation(at).with_rotation(turn * Quat::from_rotation_x(up)), spine)
+    let neck = lift + (0.16 - tilt * 0.6) * lies - up * 0.95;
+    let spine = [Vec4::new(neck, look, 0.20 * lies, breath), Vec4::from(pose.bend), Vec4::new(left, right, scull, 0.0)];
+    (Transform::from_translation(at).with_rotation(turn * Quat::from_rotation_x(up + tilt * lies)), spine)
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -244,7 +246,14 @@ fn live(
     let ease = 1.0 - (-dt * 2.2).exp();
     beasts.lies += (f32::from(ashore) - beasts.lies) * ease;
     beasts.hangs += (f32::from(looks) - beasts.hangs) * ease;
-    let (at, spine) = posed(&pose, beasts.lies, beasts.hangs, water);
+    // It lies along the rock, not level over it.
+    let ahead = (pose.turn * Vec3::Z).with_y(0.0).normalize_or(Vec3::Z) * 0.55;
+    let rock = |way: Vec3| here.ground(pose.at.x + way.x, pose.at.z + way.z).unwrap_or(ground);
+    let (front, back) = (rock(ahead), rock(-ahead));
+    let wanted = if ashore { Vec2::new(((front - back) / 1.1).atan().clamp(-0.4, 0.4), ((front + back) * 0.5 - ground).clamp(-0.10, 0.15)) } else { Vec2::ZERO };
+    let lie = beasts.lie.lerp(wanted, ease);
+    beasts.lie = lie;
+    let (at, spine) = posed(&pose, beasts.lies, beasts.hangs, water, lie.into());
     (*whole, known.0) = (at, at.translation);
     shown.set_if_neq(if pose.visible { Visibility::Inherited } else { Visibility::Hidden });
     for (shape, mut shown) in &mut shapes {
@@ -273,9 +282,9 @@ mod tests {
     #[test]
     fn it_looks_where_it_goes_and_hangs_with_its_head_out() {
         // Ahead is +Z for `animals.rs`, and the model's nose is at -Z.
-        let (at, _) = posed(&pose(Vec3::ZERO), 0.0, 0.0, 0.0);
+        let (at, _) = posed(&pose(Vec3::ZERO), 0.0, 0.0, 0.0, (0.0, 0.0));
         assert!((at.transform_point(Vec3::NEG_Z) - Vec3::Z).length() < 1e-4);
-        let (at, _) = posed(&pose(Vec3::new(0.0, -0.3, 0.0)), 0.0, 1.0, 0.0);
+        let (at, _) = posed(&pose(Vec3::new(0.0, -0.3, 0.0)), 0.0, 1.0, 0.0, (0.0, 0.0));
         let eyes = at.transform_point(Vec3::new(0.0, 0.05, -0.86));
         assert!((0.0..0.25).contains(&eyes.y), "its eyes are at {:.2}", eyes.y);
         assert!(at.transform_point(Vec3::Z).y < -1.0, "its tail hangs down");
@@ -283,7 +292,10 @@ mod tests {
 
     #[test]
     fn on_land_its_belly_is_on_the_ground() {
-        let (at, _) = posed(&pose(Vec3::Y), 1.0, 0.0, 0.0);
+        let (at, _) = posed(&pose(Vec3::Y), 1.0, 0.0, 0.0, (0.0, 0.0));
         assert!((at.transform_point(Vec3::NEG_Y * BELLY).y - 1.0).abs() < 1e-4);
+        // Where the rock rises ahead of it, so does its nose.
+        let (at, _) = posed(&pose(Vec3::Y), 1.0, 0.0, 0.0, (0.2, 0.0));
+        assert!(at.transform_point(Vec3::NEG_Z).y > at.transform_point(Vec3::Z).y + 0.3);
     }
 }
