@@ -75,6 +75,9 @@ const PIECES: [(&str, bool); 13] = [
 /// The cleft for them is in blender/land/island.py.
 const EDGE: Vec3 = Vec3::new(-155.2, 9.4, 6.5);
 const FLIGHT: Vec3 = Vec3::new(-4.6, -3.0, 0.0);
+/// So wide are the treads between the stones at their sides, and so fine they are measured from back to front.
+const TREAD: f32 = 1.4;
+const SLICE: f32 = 0.05;
 const FLIGHTS: [&str; 3] = ["Rock_Steps_A", "Rock_Steps_B", "Rock_Steps_C"];
 
 pub struct PlacesPlugin;
@@ -164,6 +167,37 @@ fn shell(name: &str, mesh: &Mesh) -> Option<Collider> {
     }
 }
 
+/// What feet meet on a flight: level treads with clean edges, so close over the stone that nobody
+/// sees it. The edges of the stone are worn round, and a foot takes that for a slope too steep to stand on.
+/// From back to front (-z is the way down): (from z, to z, height), none lower than one further down.
+fn treads(points: &[Vec3]) -> Vec<(f32, f32, f32)> {
+    let Some((low, high)) = points.iter().map(|p| (p.z, p.z)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else { return Vec::new() };
+    let mut tops = vec![f32::MIN; ((high - low) / SLICE).ceil().max(1.0) as usize];
+    let last = tops.len() - 1;
+    for p in points.iter().filter(|p| p.x.abs() < TREAD * 0.4) {
+        let n = (((p.z - low) / SLICE) as usize).min(last);
+        tops[n] = tops[n].max(p.y);
+    }
+    let mut all: Vec<(f32, f32, f32)> = Vec::new();
+    for (n, &top) in tops.iter().enumerate() {
+        let (from, to) = (low + n as f32 * SLICE, low + (n + 1) as f32 * SLICE);
+        match all.last_mut() {
+            Some(before) if top < before.2 + 0.03 => *before = (before.0, to, before.2.max(top)),
+            _ if top > f32::MIN => all.push((from, to, top)),
+            _ => {}
+        }
+    }
+    all
+}
+
+fn flight(points: &[Vec3]) -> Option<Collider> {
+    let parts: Vec<_> = treads(points)
+        .into_iter()
+        .map(|(from, to, top)| (Vec3::new(0.0, top + 0.005 - 0.25, (from + to) * 0.5), Quat::IDENTITY, Collider::cuboid(TREAD, 0.5, to - from)))
+        .collect();
+    (!parts.is_empty()).then(|| Collider::compound(parts))
+}
+
 /// One a frame, or a hitch would tell where they are.
 fn set_down(
     mut commands: Commands,
@@ -237,6 +271,7 @@ fn set_down(
         if name == "Stone_Seat" {
             commands.spawn((Seat { wide: 1.1, reach: super::seats::REACH }, Transform::from_xyz(0.0, 0.49, -0.04), ChildOf(whole)));
         }
+        let mut stone = Vec::new();
         for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
             let Some(mut paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
             if switch == "hill_stones" {
@@ -248,6 +283,12 @@ fn set_down(
             if !iron && let Some(shell) = meshes.get(&part.mesh).and_then(|mesh| shell(name, mesh)) {
                 commands.entity(piece).insert((RigidBody::Static, shell));
             }
+            if switch == "rock_steps" && let Some(at) = meshes.get(&part.mesh).and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION)).and_then(|a| a.as_float3()) {
+                stone.extend(at.iter().map(|&p| Vec3::from(p)));
+            }
+        }
+        if let Some(shell) = flight(&stone) {
+            commands.spawn((RigidBody::Static, shell, Transform::default(), ChildOf(whole)));
         }
         info!("places: {name} at {:.1}", place.translation);
     }
@@ -256,6 +297,26 @@ fn set_down(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn worn_edges_get_clean_treads() {
+        // Three treads 40 cm deep and 25 cm high, their edges rounded, a stone at the side, uneven by a centimetre.
+        let mut points = vec![Vec3::new(1.2, 3.0, -0.5)];
+        for n in 0..120 {
+            let z = -0.01 * n as f32;
+            let (tread, along) = ((n / 40) as f32, (n % 40) as f32 * 0.01);
+            let worn = 0.12 * ((along - 0.34) / 0.06).max(0.0).powi(2);
+            points.extend([-0.3, 0.0, 0.3].map(|x| Vec3::new(x, -0.25 * tread - worn + 0.01 * (n % 2) as f32, z)));
+        }
+        let found = treads(&points);
+        assert!(found.windows(2).all(|w| w[1].2 > w[0].2 && (w[1].0 - w[0].1).abs() < 1e-4), "they climb, without gaps: {found:?}");
+        assert!(found.windows(2).all(|w| w[1].2 - w[0].2 < 0.3), "none too high: {found:?}");
+        assert!((found.last().unwrap().2 - 0.01).abs() < 1e-4, "the stone at the side is none: {found:?}");
+        for p in &points[1..] {
+            let over = found.iter().find(|t| p.z >= t.0 - 1e-4 && p.z <= t.1 + 1e-4).unwrap().2;
+            assert!(over > p.y - 1e-4, "stone stands out at {p}: {found:?}");
+        }
+    }
 
     #[test]
     fn fronts_look_where_they_should() {
