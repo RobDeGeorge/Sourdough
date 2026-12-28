@@ -1,0 +1,62 @@
+[
+{
+"name": "1-both-on-their-stands",
+"hour": 15,
+"pos": [
+-132.6,
+10.1,
+-0.9
+],
+"target": [
+-130.4,
+9.5,
+-3.4
+],
+"sword": "rack"
+},
+{
+"name": "2-portal-gun",
+"hour": 15,
+"pos": [
+-131.2,
+10.0,
+-1.2
+],
+"target": [
+-129.69,
+9.6,
+-2.16
+],
+"sword": "rack"
+},
+{
+"name": "3-rifle",
+"hour": 15,
+"pos": [
+-132.6,
+10.0,
+-3.7
+],
+"target": [
+-131.14,
+9.6,
+-4.67
+],
+"sword": "rack"
+},
+{
+"name": "4-smithy-without",
+"hour": 15,
+"pos": [
+63.0,
+6.4,
+99.6
+],
+"target": [
+64.6,
+5.8,
+101.0
+],
+"sword": "rack"
+}
+]

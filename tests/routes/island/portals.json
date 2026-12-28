@@ -2,15 +2,38 @@
  "area": "island_cove",
  "legs": [
   {
-   "name": "take the portal gun",
+   "name": "down the way to the laboratory",
    "from": [
-    63.2,
-    5.6,
-    102.6
+    -141.49,
+    10.1,
+    5.0
    ],
    "to": [
-    63.9,
-    101.3
+    -134.91,
+    1.2
+   ],
+   "expect": "reach",
+   "look": [
+    -128.5,
+    9.9,
+    -2.5
+   ],
+   "linger": 2.0
+  },
+  {
+   "name": "through the round door",
+   "to": [
+    -132.04,
+    -0.23
+   ],
+   "expect": "reach",
+   "height": 8.4
+  },
+  {
+   "name": "take the portal gun from its place in the laboratory",
+   "to": [
+    -130.9,
+    -1.1
    ],
    "expect": "reach",
    "take": "Portal_Gun"
@@ -33,7 +56,13 @@
      6.3,
      99.0
     ]
+   ],
+   "from": [
+    63.2,
+    5.6,
+    102.6
    ]
   }
- ]
+ ],
+ "needs": "lab"
 }
