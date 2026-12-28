@@ -520,6 +520,8 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
     var bare = smoothstep(0.50 - soft, 0.50 + soft, weights.r / max(1.0 - path, 0.05) + edge);
     var worn = smoothstep(0.475 - soft * 1.2, 0.475 + soft * 1.2, path + edge * 0.8);
     var rocky = smoothstep(0.42, 0.54, weights.b + edge * 0.9);
+    // Where nothing green or trodden was painted, what is not sand is rock: between the two turf came through.
+    rocky = max(rocky, (1.0 - bare) * (1.0 - smoothstep(0.0, 0.06, weights.g + path)));
     // Turf stands a little proud, and shades what lies along it.
     var turf_shade = 0.38 * here * bare * (1.0 - smoothstep(0.50, 0.60, weights.r / max(1.0 - path, 0.05) + edge)) * smoothstep(0.02, 0.2, weights.g);
     var worn_shade = 0.34 * here * worn * (1.0 - smoothstep(0.48, 0.60, path + edge * 0.8)) * smoothstep(0.02, 0.2, weights.g);
