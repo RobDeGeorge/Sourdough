@@ -58,7 +58,8 @@ while kill -0 $job 2>/dev/null; do
     [ -n "$held" ] || since=$SECONDS
     [ "$why" = "$held" ] || echo "@@waiting $why"
     if [ "$far" -gt 300 ]; then over; exit 143; fi
-    if [[ "$why" != "too hot"* ]] && [ $((SECONDS - since)) -gt 600 ]; then echo "@@busy ended after ten minutes of waiting: $why"; over; exit 75; fi
+    # A build has kora to go to, and keeps others from building here: it does not wait for the heat for ever either.
+    if { [[ "$why" != "too hot"* ]] || [ "${KIND:-}" = build ]; } && [ $((SECONDS - since)) -gt "${PATIENCE:-600}" ]; then echo "@@busy ended after ten minutes of waiting: $why"; over; exit 75; fi
   else
     if [ -n "$held" ]; then all -CONT; echo "@@working"; else worked=$((worked + SECONDS - last)); fi
     if [ "${LIMIT:-0}" -gt 0 ] && [ "$worked" -gt "$LIMIT" ]; then echo "@@refused not done after $LIMIT seconds of work, so this was ended"; over; exit 124; fi

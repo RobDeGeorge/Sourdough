@@ -94,7 +94,7 @@ def send(commit, src):
         afar.ssh(HOST, f"mkdir -p {src} out")
         made = subprocess.run(["rsync", "-rlpc", "--delete", "-e", " ".join(afar.SSH), room + "/", f"{HOST}:{src}/"], text=True, capture_output=True)
         if made.returncode:
-            afar.stop(f"rsync with {HOST}: {made.stderr.strip()}")
+            afar.stop(f"rsync with {HOST}: {made.stderr.strip()}", afar.BUSY)
     finally:
         shutil.rmtree(room, ignore_errors=True)
     # The very compiler of kora, or what is built there does not count here.
@@ -300,11 +300,14 @@ def cargo(words):
     with afar.place(HOST, place):
         send(commit, src)
         sent = f"target/zion/program.{os.getpid()}"
+        if built:  # not every build makes a program (--tests): the last agent's must not pass for this one's
+            afar.ssh(HOST, f"rm -f target/{folder}/mindtide")
         code = afar.run(HOST, first + "cargo " + shlex.join(words), low=5, cores="build")
-        if code == 0 and built:
+        built = built and code == 0 and there(f"test -x target/{folder}/mindtide")
+        if built:
             afar.sync(HOST, [f"target/{folder}/mindtide"], sent, back=True)
     lock.close()
-    if code == 0 and built:
+    if built:
         # Cargo here goes by its own notes on what it built. They speak of another program now, so they go.
         for note in glob.glob(f"target/{folder}/.fingerprint/mindtide-*") + glob.glob(f"target/{folder}/build/mindtide/*/fingerprint"):
             shutil.rmtree(note, ignore_errors=True)
