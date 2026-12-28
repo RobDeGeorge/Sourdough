@@ -106,6 +106,13 @@ pub struct Surface {
     grove: Vec4,
 }
 
+impl Surface {
+    /// It glows by what it is told, not by the nearest of the area's lamps.
+    pub fn by_itself(&mut self) {
+        self.kind.w = 0.0;
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     Plain,
