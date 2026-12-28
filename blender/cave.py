@@ -305,7 +305,7 @@ def furnished(at, up, light):
             p, q, c, t = model(file)
             a = np.radians(turn)
             r = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]])
-            c, much = c.copy(), lit(x, y)
+            c, much = c.copy(), min(1.5 * lit(x, y), 1.0)
             if name != "Ashes":
                 # Moss wants light: some by the mouth, none farther in.
                 c[:, 1] *= np.clip((8.0 - x) / 5.0, 0, 1)
