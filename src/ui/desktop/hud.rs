@@ -186,7 +186,7 @@ fn hear(
             }
             // Named one by one, so that a new message cannot be forgotten: the files beside
             // this one hear these. `Sound` and `Air` are for `ui/sound.rs`.
-            ToUi::Ready { .. } | ToUi::Failed { .. } | ToUi::Facing { .. } | ToUi::Hud { .. } | ToUi::Interact { .. } | ToUi::Sound { .. } | ToUi::Air { .. } | ToUi::Clock { .. } | ToUi::Lamps { .. } | ToUi::Bookmark { .. } | ToUi::Things { .. } | ToUi::Answer { .. } => {}
+            ToUi::Ready { .. } | ToUi::Failed { .. } | ToUi::Facing { .. } | ToUi::Chart { .. } | ToUi::Hud { .. } | ToUi::Interact { .. } | ToUi::Sound { .. } | ToUi::Air { .. } | ToUi::Clock { .. } | ToUi::Lamps { .. } | ToUi::Bookmark { .. } | ToUi::Things { .. } | ToUi::Answer { .. } => {}
         }
     }
     if hint(&before) != hint(&held) {

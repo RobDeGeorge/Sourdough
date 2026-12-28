@@ -23,6 +23,9 @@ pub struct Kept {
     pub dot: bool,
     /// The row of keys at the bottom of the screen. Off, unless asked for (note 71).
     pub hints: bool,
+    /// The round map and the card (H), and the open notes on the map.
+    pub chart: bool,
+    pub chart_notes: bool,
     pub compass: bool,
     pub full_screen: bool,
     #[serde(deserialize_with = "crate::graphics::read")]
@@ -46,7 +49,7 @@ pub struct Kept {
 
 impl Default for Kept {
     fn default() -> Self {
-        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, hints: false, compass: true, full_screen: false, graphics: Graphics::default(), finer: true, further: 0.0, hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, lamps: BTreeMap::new() }
+        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, hints: false, chart: true, chart_notes: false, compass: true, full_screen: false, graphics: Graphics::default(), finer: true, further: 0.0, hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, lamps: BTreeMap::new() }
     }
 }
 
@@ -144,8 +147,9 @@ impl Plugin for KeepPlugin {
         // is what is played: with the compass.
         let full = std::env::args().any(|a| a == "--full");
         if unattended() {
-            let playing = std::env::var_os("MINDTIDE_SPOTS").is_some();
-            app.insert_resource(Kept { dot: playing, compass: playing, full_screen: full, ..default() });
+            // `MINDTIDE_OPEN=play`: a picture with all that lies over the world.
+            let playing = std::env::var_os("MINDTIDE_SPOTS").is_some() || std::env::var("MINDTIDE_OPEN").is_ok_and(|v| v == "play");
+            app.insert_resource(Kept { dot: playing, compass: playing, chart: playing, full_screen: full, ..default() });
             return;
         }
         let mut kept = folder().and_then(|f| std::fs::read_to_string(f.join("settings.json")).ok()).map(|text| Kept::read(&text)).unwrap_or_default();

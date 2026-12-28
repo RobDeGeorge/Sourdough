@@ -103,6 +103,9 @@ pub enum ToUi {
     /// Degrees clockwise from north, every frame that it changes: the compass
     /// slides by it.
     Facing { turn: f32 },
+    /// Where one is, x and z, which way one looks and where the ship is and points, both from north to
+    /// east in radians: whenever any of it changes, for the map.
+    Chart { at: [f32; 2], turn: f32, ship: Option<[f32; 3]> },
     /// Sent about ten times a second.
     Hud {
         mode: &'static str,
@@ -112,6 +115,8 @@ pub enum ToUi {
         feet: f32,
         grounded: bool,
         nearby_id: Option<String>,
+        /// The name of what one carries.
+        hand: Option<String>,
     },
     Interact { id: String },
     /// Something made a noise. `web/sound.js` knows the names.
