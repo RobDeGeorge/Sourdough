@@ -159,9 +159,9 @@ impl PaintedLight {
         stone
     }
 
-    /// The ground of land in tiles: where its rock lies between high and low water it is dark, and green weed grows on it.
-    pub fn tidal_land(area: &CurrentArea) -> Self {
-        let mut land = Self::new(area, Kind::Land);
+    /// Ground and loose stones of land in tiles: dark between high and low water, with green weed on the ground's rock.
+    pub fn tidal(area: &CurrentArea, kind: Kind) -> Self {
+        let mut land = Self::new(area, kind);
         land.surface.kind.w = 7.0;
         land
     }
