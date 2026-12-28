@@ -93,6 +93,19 @@ fn bed(deep: &[f32; MANY]) -> std::ops::Range<usize> {
     from * FINER..to * FINER + 1
 }
 
+/// The bed and its banks, as far as the ground rises on either side: where it sinks again behind a bank, that is the cliff.
+fn banks(deep: &[f32; MANY]) -> std::ops::Range<usize> {
+    let bed = bed(deep);
+    let (mut from, mut to) = (bed.start / FINER, (bed.end - 1) / FINER);
+    while from > 0 && deep[from - 1] < deep[from] + 0.08 {
+        from -= 1;
+    }
+    while to < MANY - 1 && deep[to + 1] < deep[to] + 0.08 {
+        to += 1;
+    }
+    from * FINER..to * FINER + 1
+}
+
 /// How wide a fall is against `HALF`: as narrow at its edge as the bed it comes from, then wider the further it has fallen.
 fn spread(fallen: f32) -> f32 {
     0.60 * (1.0 + 0.13 * fallen.min(11.0))
@@ -672,7 +685,11 @@ fn running(s: &Stream) -> Mesh {
         let steps = smooth((steep - 0.08) / 0.25) * (1.0 - lip) * smooth(since / 3.0);
         let wide = REACH.lerp(HALF, gather);
         // Just before the edge the cliff falls away beside the bed as well. No water stands out there in the air.
-        let bed = s.deep.get(i).filter(|_| gather > 0.0 && gather < 0.95).map_or(0..WIDE, bed);
+        let bed = match s.deep.get(i) {
+            Some(deep) if gather > 0.0 && gather < 0.95 => bed(deep),
+            Some(deep) if gather == 0.0 && !under && before_fall(&line, i, 4.0).is_some() => banks(deep),
+            _ => 0..WIDE,
+        };
         for n in 0..WIDE {
             let k = n as f32 / (WIDE - 1) as f32 * 2.0 - 1.0;
             let own = 0.25 * (1.0 - k * k);
@@ -740,17 +757,22 @@ const FALLEN: f32 = 0.08;
 /// How far the stream has drawn together at this point of its line: 0 far from a fall, 1 where one begins.
 fn gathers(line: &[Vec3], i: usize) -> f32 {
     const BEFORE: f32 = 1.8;
+    before_fall(line, i, BEFORE).map_or(0.0, |far| smooth(1.0 - far / BEFORE))
+}
+
+/// Metres from here to where it next falls, if that is no further than `most`.
+fn before_fall(line: &[Vec3], i: usize, most: f32) -> Option<f32> {
     let mut far = 0.0;
     for n in i + 1..line.len() {
         if drop(line[n - 1], line[n]) > 0.85 {
-            return smooth(1.0 - far / BEFORE);
+            return Some(far);
         }
         far += line[n].distance(line[n - 1]);
-        if far > BEFORE {
+        if far > most {
             break;
         }
     }
-    0.0
+    None
 }
 
 fn strands(sheet: &mut Sheet, falling: &[(Vec3, Vec3, Vec3, f32, f32)]) {
@@ -972,6 +994,13 @@ mod tests {
         let deep = [1.0, -0.48, -0.36, -0.14, 0.08, 0.21, 0.25, 0.26, 0.19, -0.02, -0.21, -0.37, -0.46, -0.26];
         assert_eq!(bed(&deep), 3 * FINER..9 * FINER + 1);
         assert_eq!(bed(&[1.0; MANY]), 0..WIDE);
+        // Points 290 to 293, before it draws together: the banks stay, what sinks behind the left one does not.
+        let whole = [-0.69, -0.71, -0.59, -0.48, -0.37, -0.04, 0.27, 0.28, -0.08, -0.35, -0.48, -0.59, -0.7, -0.83];
+        assert_eq!(banks(&whole), 0..WIDE);
+        let sinks = [-0.28, -0.62, -0.5, -0.39, -0.25, 0.1, 0.32, 0.31, 0.1, -0.21, -0.4, -0.5, -0.6, -0.6];
+        assert_eq!(banks(&sinks), FINER..WIDE);
+        let gone = [0.21, -0.56, -0.43, -0.26, -0.06, 0.17, 0.28, 0.29, 0.2, -0.1, -0.31, -0.43, -0.52, -0.55];
+        assert_eq!(banks(&gone), FINER..WIDE);
     }
 
     #[test]
