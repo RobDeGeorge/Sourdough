@@ -323,7 +323,7 @@ pub struct Land {
     far: Handle<Raw>,
     tiles: HashMap<IVec2, Handle<Raw>>,
     folder: String,
-    paint: Handle<Painted>,
+    pub(super) paint: Handle<Painted>,
     /// Whether the sea round it all is there.
     open_sea: bool,
     drawn: HashMap<Square, Entity>,
