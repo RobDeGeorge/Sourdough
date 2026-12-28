@@ -493,7 +493,7 @@ pub(super) fn far_tussocks(least: Vec2, wide: i32, recipe: &GrassRecipe, spot: i
         let cell = least.as_ivec2() / FAR_CELL + IVec2::new(i, j);
         let seed = (cell.x as u32).wrapping_mul(73_856_093) ^ (cell.y as u32).wrapping_mul(19_349_663);
         let r = |k: u32| pseudo_rand(seed.wrapping_mul(131).wrapping_add(k));
-        for n in 0..2 {
+        for n in 0..3 {
             let at = (Vec2::new(i as f32, j as f32) + Vec2::new(r(n * 40), r(n * 40 + 1))) * FAR_CELL as f32;
             let p = least + at;
             // Cheapest first: most places have none.
@@ -508,7 +508,9 @@ pub(super) fn far_tussocks(least: Vec2, wide: i32, recipe: &GrassRecipe, spot: i
                 continue;
             }
             let edge = ((1.0 - cover) * 2.2).min(1.0);
-            if r(n * 40 + 2) >= (edge * 1.1).max(strays * recipe.strays) * company * recipe.tussocks * 0.11 {
+            // More of them than of the true ones out in the meadow: each stands for the shaggy turf about it too,
+            // whose blades are far thinner than a point of the picture.
+            if r(n * 40 + 2) >= (0.30 + 0.70 * strays).max(edge * 1.1) * company * 0.62 {
                 continue;
             }
             let [low, spots, rim] = recipe.tussock_tall;
@@ -519,11 +521,11 @@ pub(super) fn far_tussocks(least: Vec2, wide: i32, recipe: &GrassRecipe, spot: i
                 let k = n * 40 + 6 + b * 4;
                 let way = Vec2::from_angle(turn + b as f32 * 1.26 + r(k) * 0.7);
                 let long = tall * (0.65 + 0.45 * r(k + 1));
-                let (lies, half) = (way * long * (0.25 + 0.45 * r(k + 2)), Vec2::new(-way.y, way.x) * (0.045 + 0.05 * tall));
+                let (lies, half) = (way * long * (0.35 + 0.55 * r(k + 2)), Vec2::new(-way.y, way.x) * (0.09 + 0.11 * tall));
                 let faces = (here.up + Vec3::new(way.x, 0.0, way.y) * 0.45).normalize_or(Vec3::Y).to_array();
                 let shade = if r(k + 3) < 0.35 { 0.18 * r(k + 3) / 0.35 } else { 0.22 + 0.78 * r(k + 3) };
                 let first = all.positions.len() as u32;
-                for (over, high, red) in [(way * 0.05 + half, -0.05, 0.16), (way * 0.05 - half, -0.05, 0.16), (lies, long * 0.88, 0.80)] {
+                for (over, high, red) in [(way * 0.05 + half, -0.05, 0.07), (way * 0.05 - half, -0.05, 0.07), (lies, long * 0.88, 0.80)] {
                     all.positions.push((foot + Vec3::new(over.x, high, over.y)).to_array());
                     all.normals.push(faces);
                     all.colors.push([red, shade, FAR + tall * 1.2, red * red * tall * 0.3]);
