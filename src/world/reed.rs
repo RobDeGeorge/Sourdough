@@ -28,6 +28,8 @@ use crate::state::AppState;
 use crate::switches::Switches;
 
 const KINDS: usize = 4;
+/// Shapes of a tuft of rushes; they come after the reeds.
+const RUSHES: usize = 4;
 /// Close by every leaf with its bend and the threads of the plumes, then leaves as mere blades,
 /// then a few broad strokes: how far off each of them ends.
 const SEEN: [f32; 3] = [9.0, 30.0, 150.0];
@@ -52,7 +54,7 @@ struct Reed {
 
 /// One stand, its middle at the origin; the wind has come from -x.
 fn mesh(kind: usize, simple: usize) -> Mesh {
-    let reed = Reed::grown(kind, simple);
+    let reed = if kind < KINDS { Reed::grown(kind, simple) } else { Reed::tuft(kind, simple) };
     let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, reed.at)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, reed.up)
@@ -68,6 +70,67 @@ impl Reed {
             reed.stem(n);
         }
         reed
+    }
+
+    /// Soft rush, as it stands round hill ponds: a tuft of smooth round stems without a leaf, dark green, upright in the
+    /// middle and leaning out all round, each with a small brown tassel at its side a little below the tip.
+    fn tuft(kind: usize, simple: usize) -> Self {
+        let mut reed = Self { kind, simple, at: vec![], up: vec![], color: vec![], faces: vec![] };
+        const MANY: usize = 72;
+        let tall = 0.62 + 0.30 * reed.luck(900, 0);
+        for n in (0..MANY).step_by([1, 2, 5][simple]) {
+            let out = ((n as f32 + 0.5) / MANY as f32).sqrt();
+            let round = n as f32 * 2.399_963 + reed.luck(n, 21) * 1.3;
+            let way = Vec3::new(round.cos(), 0.0, round.sin());
+            let foot = way * out * 0.13 - Vec3::Y * 0.06;
+            let high = tall * (0.62 + 0.48 * reed.luck(n, 22)) * (1.0 - 0.22 * out * out);
+            // The outer ones lie further over, and all of them bow a little with the wind.
+            let lean = out * (0.16 + 0.34 * reed.luck(n, 23));
+            let on = |t: f32| foot + Vec3::Y * high * t * (1.0 - 0.22 * lean * t) + way * high * lean * t * (0.55 + 0.45 * t) + Vec3::X * high * 0.10 * t * t;
+            let old = reed.luck(n, 24) < 0.16;
+            let own = reed.luck(n, 25);
+            let tint = if old { STRAW * (0.55 + 0.35 * own) } else { Vec3::new(0.045, 0.092, 0.030).lerp(Vec3::new(0.090, 0.150, 0.045), own) };
+            let thick = [0.0021, 0.0034, 0.0085][simple] * if old { 0.85 } else { 1.0 };
+            let bits = [5, 3, 2][simple];
+            for across in [Vec3::Z, Vec3::X].into_iter().take(if simple == 0 { 2 } else { 1 }) {
+                // Further off each stands broadside to its own lean, so that the tuft is as wide from any side.
+                let across = if simple == 0 { across } else { Quat::from_rotation_y(own * TAU) * across };
+                for i in 0..bits {
+                    let (a, b) = (i as f32 / bits as f32, (i + 1) as f32 / bits as f32);
+                    let first = reed.at.len() as u32;
+                    for (t, side) in [(a, -1.0), (a, 1.0), (b, -1.0), (b, 1.0)] {
+                        let round = (across * side + Vec3::Y * 0.5 + way * 0.3).normalize();
+                        // They run out to a point, often a dry one.
+                        let color = tint.lerp(STRAW * 0.8, ((t - 0.88) * 5.0).clamp(0.0, 0.6));
+                        reed.blade(on(t) + across * side * thick * (1.0 - t * t * 0.85), round, color, t, high);
+                    }
+                    reed.faces.extend([first, first + 1, first + 2, first + 1, first + 3, first + 2]);
+                }
+            }
+            if simple < 2 && !old && reed.luck(n, 26) < 0.6 {
+                let (at, wide) = (on(0.80), 0.011 + 0.008 * own);
+                let side = Vec3::new(round.sin(), 0.0, -round.cos());
+                for k in 0..if simple == 0 { 5 } else { 2 } {
+                    let turn = Quat::from_rotation_y(k as f32 * 1.26 + own * 6.0) * (side + Vec3::Y * (0.5 - 0.22 * k as f32));
+                    let first = reed.at.len() as u32;
+                    let brown = Vec3::new(0.105, 0.066, 0.030) * (0.75 + 0.6 * reed.luck(n, 30 + k));
+                    let flat = turn.cross(Vec3::Y).normalize_or(Vec3::X) * wide * 0.32;
+                    for p in [at, at + turn * wide * 0.8 + flat, at + turn * wide * 1.7, at + turn * wide * 0.8 - flat] {
+                        reed.blade(p, (turn + Vec3::Y * 0.4).normalize(), brown, 0.8, high);
+                    }
+                    reed.faces.extend([first, first + 1, first + 2, first, first + 2, first + 3]);
+                }
+            }
+        }
+        reed
+    }
+
+    /// A point of a rush, at the share `t` of its height: dark down in the tuft.
+    fn blade(&mut self, at: Vec3, normal: Vec3, color: Vec3, t: f32, high: f32) {
+        let c = color * (0.30 + 0.70 * (t * 1.6).min(1.0));
+        self.at.push(at.to_array());
+        self.up.push(normal.to_array());
+        self.color.push([c.x, c.y, c.z, 0.07 * high * t * t]);
     }
 
     /// The same number for the same stem, however simply it is drawn.
@@ -227,7 +290,7 @@ fn begin(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>
     if !area.def.tiles || !switches.on("reeds") {
         return;
     }
-    let shapes = (0..KINDS)
+    let shapes = (0..KINDS + RUSHES)
         .map(|kind| {
             [0, 1, 2].map(|simple| {
                 let mesh = mesh(kind, simple);
@@ -250,7 +313,7 @@ fn set_down(mut commands: Commands, mut reeds: ResMut<Reeds>, land: Res<Land>, p
     let Reeds { shapes, paint, left } = &mut *reeds;
     let left = left.get_or_insert_with(|| {
         let mut all: Vec<(Square, Vec<Place>)> = vec![];
-        for place in plan.streams.iter().flat_map(|s| beside(s, &plan.ways)) {
+        for place in plan.streams.iter().flat_map(|s| beside(s, &plan.ways).into_iter().chain(shore(s, &plan.ways))) {
             let s = square(place.at);
             match all.iter_mut().find(|a| a.0 == s) {
                 Some(a) => a.1.push(place),
@@ -269,14 +332,15 @@ fn set_down(mut commands: Commands, mut reeds: ResMut<Reeds>, land: Res<Land>, p
     let mut many = 0;
     for p in places {
         let ground = points.spot(p.at - s.least().as_vec2(), SMALLEST as f32, plan.patch);
-        if !likes(ground.high, p.at) {
+        let rush = p.kind >= KINDS;
+        if !rush && !likes(ground.high, p.at) {
             continue;
         }
         many += 1;
         let at = Transform {
             translation: Vec3::new(p.at.x + middle.x, ground.high, p.at.y + middle.y),
             rotation: Quat::from_rotation_y(p.turn),
-            scale: Vec3::new(p.size, p.size * if ground.high > 0.25 { 0.82 } else { 1.0 }, p.size),
+            scale: Vec3::new(p.size, p.size * if !rush && ground.high > 0.25 { 0.82 } else { 1.0 }, p.size),
         };
         // The simplest shape throws the shadow of all of them, near by.
         let drawn = [(0, 0.0, SEEN[0], false), (1, SEEN[0], SEEN[1], false), (2, SEEN[1], SEEN[2], false), (2, 0.0, 32.0, true)];
@@ -296,6 +360,37 @@ fn set_down(mut commands: Commands, mut reeds: ResMut<Reeds>, land: Res<Land>, p
 fn likes(high: f32, at: Vec2) -> bool {
     let ragged = (patchy(at.x / 2.3, at.y / 2.3, 91) - 0.5) * 0.3;
     (-0.62..0.42).contains(&(high + ragged))
+}
+
+/// Rushes round the pond on the hill: some tufts with their feet in the water, more on the wet ground behind, in groups
+/// with open shore between them. Not where the stream leaves, nor where a path comes to the water.
+fn shore(s: &Stream, ways: &[Vec2]) -> Vec<Place> {
+    let Some(pond) = &s.spring else { return vec![] };
+    let mut all = vec![];
+    let (many, middle) = (pond.edge.len(), pond.middle.xz());
+    for i in 0..many {
+        let (a, b) = (pond.edge[i], pond.edge[(i + 1) % many]);
+        let bits = (a.distance(b) / 0.42).ceil() as i32;
+        for j in 0..bits {
+            for row in 0..3 {
+                let luck = |what: u32| share(number(i as i32 * 64 + j, row, 0x4EED_D0 + what));
+                let on = a.lerp(b, (j as f32 + luck(0)) / bits as f32);
+                let out = (on - middle).normalize_or(Vec2::X);
+                let at = on + out * (-0.45 + 0.62 * row as f32 + 0.5 * luck(1));
+                // Thick in some places, and none for metres in others; fewer the further from the water.
+                let group = patchy(at.x / 3.4, at.y / 3.4, 58) - 0.05 * row as f32;
+                if luck(2) > ((group - 0.42) * 5.0).clamp(0.0, 0.62) {
+                    continue;
+                }
+                let free = |p: Vec2, room: f32| p.distance_squared(at) > room * room;
+                let runs = s.line.iter().all(|p| pond.holds(p.xz() + (p.xz() - middle).normalize_or_zero() * 1.5, 0.0) || free(p.xz(), 2.6));
+                if runs && ways.iter().all(|w| free(*w, 1.4)) {
+                    all.push(Place { at, kind: KINDS + number(i as i32, j * 3 + row, 0x4EEE) as usize % RUSHES, turn: (luck(3) - 0.5) * 1.8, size: 0.7 + 0.55 * luck(4) });
+                }
+            }
+        }
+    }
+    all
 }
 
 /// To both sides of the mouth in beds with gaps between them, clear of the running water and of paths.
@@ -348,6 +443,27 @@ mod tests {
             assert!(top.iter().sum::<f32>() / top.len() as f32 > 0.1, "it does not lean away from the wind");
             assert!(reed.at.iter().chain(&reed.up).flatten().all(|v| v.is_finite()));
         }
+    }
+
+    #[test]
+    fn a_tuft_of_rushes_is_knee_high_and_cheap() {
+        for kind in KINDS..KINDS + RUSHES {
+            let high = Reed::tuft(kind, 0).at.iter().map(|p| p[1]).fold(0.0, f32::max);
+            assert!((0.5..1.1).contains(&high), "kind {kind} is {high} m high");
+            let [a, b, c] = [0, 1, 2].map(|simple| Reed::tuft(kind, simple).faces.len() / 3);
+            assert!(a < 2300 && b < 500 && c < 70, "{a} {b} {c}");
+        }
+    }
+
+    #[test]
+    fn rushes_stand_in_groups_round_the_pond_and_leave_its_way_out_free() {
+        let edge: Vec<Vec2> = (0..72).map(|k| Vec2::from_angle(-k as f32 / 72.0 * TAU) * Vec2::new(17.0, 9.0)).collect();
+        let pond = Still { middle: Vec3::Y * 39.0, edge, rings: vec![] };
+        let line: Vec<Vec3> = (0..80).map(|i| Vec3::new(10.0 + i as f32 * 0.25, 39.0, 0.0)).collect();
+        let s = Stream { mouth: None, deep: vec![], pool: pond.clone(), spring: Some(pond), line };
+        let all = shore(&s, &[]);
+        assert!((40..260).contains(&all.len()), "{} tufts", all.len());
+        assert!(all.iter().all(|p| p.at.x < 14.5 || p.at.y.abs() > 2.0), "in the way of the water");
     }
 
     #[test]
