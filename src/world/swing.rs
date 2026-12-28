@@ -106,7 +106,7 @@ fn held() -> Pose {
 }
 
 fn blocks() -> Pose {
-    Pose::of([0.24, -0.20, -0.50], [-0.93, 0.36, -0.10], [0.0, 0.1, -1.0])
+    Pose::of([0.46, -0.32, -0.50], [-0.90, 0.42, -0.10], [0.0, 0.1, -1.0])
 }
 
 /// Drawn back, half way through, and where it ends.
