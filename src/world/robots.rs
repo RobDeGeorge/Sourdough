@@ -46,6 +46,10 @@ const NEXT: f32 = 0.35;
 /// How bright coals and eyes are, before the eye has got used to it; how much more when the furnace is hit.
 const EMBER: f32 = 1500.0;
 const FLASH: f32 = 3.0;
+/// The light of the coals on ribs and door: how strong, how far, and where, from the furnace's own joint.
+const SHINE: f32 = 900.0;
+const SHINES: f32 = 0.9;
+const SHINE_AT: Vec3 = Vec3::new(0.0, -0.03, -0.27);
 /// The furnace's mouth seen from the waist, and how far from its middle counts as hit.
 const MOUTH: Vec3 = Vec3::new(0.0, 0.345, -0.27);
 const MOUTH_HALF: Vec3 = Vec3::new(0.12, 0.14, 0.14);
@@ -190,6 +194,7 @@ struct Robot {
     quiet: f32,
     fallen: bool,
     ember: Option<Handle<Painted>>,
+    shine: Entity,
     /// The fire: 1 burns, 0 is out; and what a hit adds for a moment.
     fire: f32,
     flash: f32,
@@ -315,7 +320,7 @@ fn stand(
         });
         let robot = commands.spawn((InArea, Name::new("Stoker"))).id();
         let at = pose(&rest, |_| Vec3::ZERO, Vec3::ZERO);
-        let parts = (0..MANY)
+        let parts: Vec<Member> = (0..MANY)
             .map(|part| {
                 let mut body = commands.spawn((
                     InArea,
@@ -345,6 +350,13 @@ fn stand(
                 Member { body, hold: Hold::Fast, hurt: 0.0, bend: Vec3::ZERO, speed: Vec3::ZERO }
             })
             .collect();
+        let shine = commands
+            .spawn((
+                PointLight { color: Color::linear_rgb(1.0, 0.36, 0.08), intensity: SHINE, range: SHINES, radius: 0.05, shadow_maps_enabled: false, ..default() },
+                Transform::from_translation(SHINE_AT),
+                ChildOf(parts[FURNACE].body),
+            ))
+            .id();
         commands.entity(robot).insert(Robot {
             stands: *stands,
             parts,
@@ -356,6 +368,7 @@ fn stand(
             quiet: 100.0,
             fallen: false,
             ember,
+            shine,
             fire: 1.0,
             flash: 0.0,
             shown: -1.0,
@@ -645,11 +658,12 @@ fn step(
 
 /// How bright the coals are: they breathe a little, flare up when hit, and hardly glimmer when the fire is out.
 fn ember(fire: f32, flash: f32, t: f32) -> f32 {
-    let breath = 0.88 + 0.08 * (t * 1.9).sin() + 0.04 * (t * 5.3 + 1.0).sin();
+    // Three slow waves that never meet the same way twice, so that nobody can count along.
+    let breath = 0.80 + 0.11 * (t * 0.83).sin() + 0.06 * (t * 2.17 + 1.0).sin() + 0.03 * (t * 5.3 + 2.0).sin();
     (0.015 + 0.985 * fire * fire) * breath + FLASH * flash
 }
 
-fn glow(time: Res<Time>, mut painted: ResMut<Assets<Painted>>, eye: Query<&GlobalTransform, With<PlayerCamera>>, mut robots: Query<&mut Robot>) {
+fn glow(time: Res<Time>, mut painted: ResMut<Assets<Painted>>, eye: Query<&GlobalTransform, With<PlayerCamera>>, mut lights: Query<&mut PointLight>, mut robots: Query<&mut Robot>) {
     let Ok(eye) = eye.single() else { return };
     for mut robot in &mut robots {
         if robot.shown >= 0.0 && eye.translation().distance(robot.stands.translation) > ASLEEP {
@@ -661,6 +675,9 @@ fn glow(time: Res<Time>, mut painted: ResMut<Assets<Painted>>, eye: Query<&Globa
             continue;
         }
         robot.shown = now;
+        if let Ok(mut light) = lights.get_mut(robot.shine) {
+            light.intensity = SHINE * now;
+        }
         if let Some(mut paint) = robot.ember.as_ref().and_then(|p| painted.get_mut(p)) {
             paint.base.emissive = LinearRgba::rgb(1.0, 1.0, 1.0) * (EMBER * now);
         }
@@ -747,13 +764,13 @@ mod tests {
         }
         let robot = app.world_mut().spawn_empty().id();
         let at = pose(&rest, |_| Vec3::ZERO, Vec3::ZERO);
-        let parts = (0..MANY)
+        let parts: Vec<Member> = (0..MANY)
             .map(|part| {
                 let body = (Belongs { robot, part }, at[part], RigidBody::Kinematic, Collider::cuboid(0.12, 0.2, 0.12), ColliderDensity(1500.0), standing());
                 Member { body: app.world_mut().spawn(body).id(), hold: Hold::Fast, hurt: 0.0, bend: Vec3::ZERO, speed: Vec3::ZERO }
             })
             .collect();
-        let whole = Robot { stands: Transform::IDENTITY, parts, joints: vec![], rest, off: Vec3::ZERO, pace: Vec3::ZERO, looks: Vec2::ZERO, quiet: 100.0, fallen: false, ember: None, fire: 1.0, flash: 0.0, shown: -1.0, own: 1 };
+        let whole = Robot { stands: Transform::IDENTITY, parts, joints: vec![], rest, off: Vec3::ZERO, pace: Vec3::ZERO, looks: Vec2::ZERO, quiet: 100.0, fallen: false, ember: None, shine: Entity::PLACEHOLDER, fire: 1.0, flash: 0.0, shown: -1.0, own: 1 };
         app.world_mut().entity_mut(robot).insert(whole);
         app.update();
         (app, robot)
