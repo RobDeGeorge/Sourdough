@@ -1,2 +1,2 @@
 # Folders of the world too big for git: name and number, scripts/made.py. A new land: made.py keep <its folder>, and its number here.
-island_cove 127f1f1c37e64d79
+island_cove 99afdfd5a6732e5f
