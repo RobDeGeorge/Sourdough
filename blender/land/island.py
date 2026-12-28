@@ -214,11 +214,11 @@ def pond(land):
         return
     edge = pond_edge(np.arctan2(land.y - y, land.x - x))
     # Metres out from the shore. It wanders: as the outline alone draws it, it ran straight for eight metres (note 42).
-    out = (far - 1) * edge + (land.noise(4.5, 2, 93) * 0.75 + land.noise(1.6, 2, 94) * 0.35) * smooth(0.55, 0.85, far)
+    out = (far - 1) * edge + (land.noise(6.5, 2, 93) * 1.1 + land.noise(1.8, 2, 94) * 0.5) * smooth(0.55, 0.85, far)
     c = course()
     by = land.along(c[:57])[0]
     # First a wet rim, nearly flat, then the bank, higher here and lower there.
-    rim = 0.9 + land.noise(6, 2, 95) * 0.9
+    rim = 1.2 + land.noise(6, 2, 95) * 1.3
     past = np.maximum(out - np.maximum(rim, 0.25), 0)
     rise = np.interp(out, [-3.2, -1.6, -0.6, 0, 1.5], [-0.62, -0.24, -0.07, 0, 0.12]) + np.interp(past, [0, 1.2, 3.0, 5.0], [0, 0.18, 0.75, 1.6])
     bank = POND_LEVEL + np.minimum(rise, 0.36) + land.noise(4, 2, 97) * 0.08 * smooth(0.5, 1.5, out) - 1.9 * smooth(1.25, 2.4, far)
@@ -231,9 +231,9 @@ def pond(land):
     if land.stone is not None:
         # Here a shelf of stone, there turf down to the water: one width all round looked like a kerb.
         shelf = smooth(1.07, 0.99, far + land.noise(7, 3, 99) * 0.17 + 0.03)
-        land.stone = np.maximum(land.stone, np.maximum(shelf * smooth(1.2, 0.3, out), smooth(-0.1, -0.5, out)))
+        land.stone = np.maximum(land.stone, np.maximum(shelf * smooth(2.2, 1.0, out), smooth(-0.8, -1.6, out)))
         # Between them wet earth and gravel, and the turf thins out over it.
-        thin = smooth(1.0, -0.1, out - np.maximum(rim, 0.25) * 0.7 + land.noise(1.1, 2, 96) * 0.45)
+        thin = smooth(1.0, -0.1, out - np.maximum(rim, 0.3) + land.noise(1.4, 2, 96) * 0.8)
         land.path_weight = np.maximum(land.path_weight, thin * 0.95)
 
 
@@ -272,7 +272,7 @@ def waters(ground):
         spot = lambda out: (ox + out * pond_edge(v) * np.cos(v), oy + out * pond_edge(v) * np.sin(v))
         # How deep the baked ground lies under the water, in rings from the middle outwards; below zero it stands out.
         rings = [{"out": out, "deep": [round(float(d), 3) for d in np.clip(POND_LEVEL - ground(*spot(out)), -3, 3)]}
-                 for out in (0.0, 0.2, 0.4, 0.55, 0.7, 0.8, 0.88, 0.95, 1.03, 1.12)]
+                 for out in (0.0, 0.2, 0.4, 0.55, 0.7, 0.8, 0.88, 0.95, 1.04, 1.2)]
         spring = {"spring": {"middle": three([(ox, POND_LEVEL, -oy)])[0], "edge": three([(x, -y) for x, y in zip(*spot(1.0))]), "rings": rings}}
     p = np.array(points)
     way = np.gradient(p[:, [0, 2]], axis=0)
@@ -489,7 +489,7 @@ def giants(land):
     """Bare broken ground round the feet of the great stones, more of it downhill, and tongues of scree."""
     if land.stone is None or not near(land, -140, -155, 45):
         return
-    ragged = land.noise(2.2, 3, 101) * 0.8 + land.noise(0.9, 2, 102) * 0.35
+    ragged = land.noise(3.2, 3, 101) * 1.7 + land.noise(1.1, 2, 102) * 0.8
     broken = np.zeros_like(land.z)
     for x, y, turn, long, wide in GIANTS:
         a = np.radians(turn)
