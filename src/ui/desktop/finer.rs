@@ -7,6 +7,7 @@
 //! there is room: `AIM` says how much of it is left to be smooth. "Finer Picture" in the settings turns it off.
 //!
 //! `MINDTIDE_FINER=2` (or 1.5, or 1) says how much finer and stays there, for pictures.
+//! `MINDTIDE_FINER=auto` lets a test build choose as a player's does, on a screen nobody sees, and tells every five seconds how fast it is.
 use bevy::camera::RenderTarget;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
@@ -50,6 +51,8 @@ struct Finer {
     still: f32,
     /// What was too much, and for how many seconds that still counts.
     not: Option<(usize, f32)>,
+    /// On a screen nobody sees, where no window ever has the keyboard.
+    unseen: bool,
 }
 
 impl Finer {
@@ -109,6 +112,7 @@ impl Plugin for FinerPlugin {
         // Where speed is measured every picture is drawn as it always was.
         let measured = ["MINDTIDE_OFFSCREEN", "MINDTIDE_SURVEY"].iter().any(|v| std::env::var(v).is_ok()) || crate::world::rounds::asked();
         let finer = match std::env::var("MINDTIDE_FINER") {
+            Ok(by) if by == "auto" && !measured => Finer { unseen: true, ..default() },
             Ok(by) if !measured => Finer::asked(&by),
             _ if measured || cfg!(feature = "autotest") => Finer::asked("1"),
             _ => Finer::default(),
@@ -133,14 +137,25 @@ fn notice(
     eye: Option<Single<&GlobalTransform, With<Camera3d>>>,
     mut finer: ResMut<Finer>,
     mut last: Local<Option<(Vec3, Quat)>>,
+    mut told: Local<(f32, u32, f32)>,
 ) {
     // Behind other windows a game may be drawn seldom.
-    let (Some(_), Some(eye)) = (window.filter(|w| w.focused), eye) else { return };
+    let (Some(_), Some(eye)) = (window.filter(|w| w.focused || finer.unseen), eye) else { return };
     let (dt, now) = (time.delta_secs(), (eye.translation(), eye.rotation()));
+    if finer.unseen {
+        *told = (told.0 + dt, told.1 + 1, told.2.max(dt));
+        if told.0 >= 5.0 {
+            println!("finer at {:.0} s: {:.0} pictures a second, the longest {:.1} ms, {} times", time.elapsed_secs(), told.1 as f32 / told.0, told.2 * 1000.0, SIZES[finer.step]);
+            *told = default();
+        }
+    }
     // Breathing and the swell move the eye a little too.
     let moving = last.replace(now).is_none_or(|was| was.0.distance(now.0) > 0.25 * dt || was.1.angle_between(now.1) > 0.06 * dt + 0.0005);
     let was = finer.step;
     if let Some(each) = finer.bypass_change_detection().went(dt, moving) {
+        if finer.unseen {
+            println!("finer at {:.0} s: CHANGES, {:.0} a second at {} times, now {}", time.elapsed_secs(), 1.0 / each, SIZES[was], SIZES[finer.step]);
+        }
         info!("finer: {:.0} pictures a second at {} times the window, now {} times", 1.0 / each, SIZES[was], SIZES[finer.step]);
     }
 }
