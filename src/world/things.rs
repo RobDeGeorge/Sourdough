@@ -10,6 +10,7 @@
 
 use avian3d::prelude::*;
 use bevy::camera::visibility::VisibilityRange;
+use bevy::light::NotShadowCaster;
 use bevy::gltf::{Gltf, GltfMaterial, GltfMesh, GltfNode};
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
@@ -18,8 +19,9 @@ use serde_json::Value;
 
 use super::collision;
 use super::day::Now;
+use super::lights::{FarShade, SHADOW_ONLY};
 use super::origin::Origin;
-use super::painted::Painted;
+use super::painted::{Painted, PaintedLight};
 use super::tiles::Firm;
 use super::yard;
 use crate::area::{CurrentArea, InArea, SolidDef};
@@ -32,9 +34,6 @@ use crate::switches::assets_folder;
 
 /// More than this in one area is a slip of the pen. As in build.py.
 const MOST: usize = 500;
-/// Metres at the usual size from which the coarser shapes are enough; only trees and such have them.
-const FAR: f32 = 38.0;
-const FARTHER: f32 = 100.0;
 /// A lantern's flame, as the one in the yard.
 const LUMENS: f32 = 30_000.0;
 
@@ -209,6 +208,11 @@ pub struct Put {
 }
 
 impl Put {
+    /// How far it reaches from its foot, at size 1: what the grove goes by too.
+    fn large(&self) -> f32 {
+        self.reach[0].abs().max(self.reach[1].abs()).max_element()
+    }
+
     pub fn solid_now(&self) -> bool {
         !self.shells.is_empty()
     }
@@ -320,19 +324,11 @@ fn clear(commands: &mut Commands, put: &mut Put) {
     }
 }
 
-/// `X`, `X_Far`, `X_Farther`: from where to where each is drawn, at size 1.
-fn drawn(name: &str, all: &HashSet<&str>) -> (f32, f32) {
-    let has = |end: &str| {
-        let plain = name.strip_suffix("_Farther").or(name.strip_suffix("_Far")).unwrap_or(name);
-        all.contains(format!("{plain}{end}").as_str())
-    };
-    if name.ends_with("_Farther") {
-        (FARTHER, f32::INFINITY)
-    } else if name.ends_with("_Far") {
-        (FAR, if has("_Farther") { FARTHER } else { f32::INFINITY })
-    } else {
-        (0.0, if has("_Far") { FAR } else { f32::INFINITY })
-    }
+/// Which of the shapes this is, 0 the finest, and whether there is none after it.
+fn which(name: &str, all: &HashSet<&str>) -> Shape {
+    let (plain, nth) = name.strip_suffix("_Farther").map(|n| (n, 2)).or(name.strip_suffix("_Far").map(|n| (n, 1))).unwrap_or((name, 0));
+    let last = nth == 2 || !all.contains(format!("{plain}{}", ["_Far", "_Farther"][nth]).as_str());
+    Shape { nth, last, shade: false }
 }
 
 /// The paints and the shapes to walk into of every file, kept: the second boulder costs next to nothing.
@@ -370,27 +366,38 @@ fn arrive(
         *ready = Ready { area: area.id.clone(), ..default() };
     }
     ready.files.insert(path.clone(), file.clone());
-    let paints = ready.paints.entry(path.clone()).or_insert_with(|| yard::paints(&path, gltf, &assets, &looks, &mut painted, &area)).clone();
-    let thing_size = thing.size;
+    let paints = ready.paints.entry(path.clone()).or_insert_with(|| {
+        let mut paints = yard::paints(&path, gltf, &assets, &looks, &mut painted, &area);
+        // Its colours are no colours: they say where it is wet and mossy. As in places.rs, away from the sea.
+        if let Some(paint) = gltf.named_materials.get("Rock_Wet").and_then(|m| paints.get_mut(&m.id())) {
+            *paint = painted.add(Painted { base: StandardMaterial { fog_enabled: false, perceptual_roughness: 0.92, ..default() }, extension: PaintedLight::grey_stone(&area) });
+        }
+        paints
+    }).clone();
     let root = commands.spawn((InArea, Name::new(format!("Thing_{name}")), Transform::default(), Visibility::Hidden)).id();
     let mut put = Put { name: name.clone(), foot: thing.high, thing, path, shapes: vec![], shells: vec![], reach: [Vec3::INFINITY, Vec3::NEG_INFINITY] };
     let names: HashSet<&str> = gltf.nodes.iter().filter_map(|n| nodes.get(n)).map(|n| n.name.as_str()).collect();
     let (mut lit, mut pieces) = (None, 0);
     for (node, place) in all_nodes(gltf, &nodes) {
         let Some(shape) = node.mesh.as_ref().and_then(|m| shapes.get(m)) else { continue };
-        let (from, to) = drawn(&node.name, &names);
+        let shape_is = which(&node.name, &names);
         for part in &shape.primitives {
             let kind = part.material.as_ref().and_then(|m| gltf.named_materials.iter().find(|(_, its)| *its == m)).map_or("", |(k, _)| k);
             // Whatever came without a paint of ours is plain grey, and not missing.
             let paint = part.material.as_ref().and_then(|m| paints.get(&m.id())).cloned().unwrap_or_else(|| painted.add(super::painted::dressed("", StandardMaterial::default(), &area)));
-            let mut piece = commands.spawn((Name::new(node.name.clone()), Mesh3d(part.mesh.clone()), MeshMaterial3d(paint), place, ChildOf(root)));
-            if from > 0.0 || to.is_finite() {
-                piece.insert(Level(from, to));
-                piece.insert(range(from, to, thing_size));
+            // The finest throw the shadow of the next: nobody counts the leaves of a shadow.
+            if shape_is.nth == 1 {
+                commands.spawn((Shape { shade: true, ..shape_is }, Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), place, SHADOW_ONLY, ChildOf(root)));
+            }
+            let mut piece = commands.spawn((shape_is, Name::new(node.name.clone()), Mesh3d(part.mesh.clone()), MeshMaterial3d(paint), place, ChildOf(root)));
+            match shape_is.nth {
+                0 if !shape_is.last => _ = piece.insert(NotShadowCaster),
+                2 => _ = piece.insert(FarShade),
+                _ => {}
             }
             pieces += 1;
             let Some(mesh) = meshes.get(&part.mesh) else { continue };
-            if from > 0.0 {
+            if shape_is.nth > 0 {
                 continue;
             }
             if let Some(points) = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()) {
@@ -428,13 +435,28 @@ fn arrive(
     commands.entity(root).insert(put);
 }
 
-/// From where to where a piece is drawn, at size 1.
-#[derive(Component)]
-struct Level(f32, f32);
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+struct Shape {
+    nth: usize,
+    last: bool,
+    /// Only throws the shadow, for the finest.
+    shade: bool,
+}
 
-fn range(from: f32, to: f32, size: f32) -> VisibilityRange {
-    let size = size.max(0.3);
-    VisibilityRange::abrupt(from * size, if to.is_finite() { to * size } else { 1e6 })
+impl Shape {
+    /// From where to where it is drawn, for something so large: as the grove does it, and nothing that is too small to be seen.
+    fn drawn(self, large: f32) -> [f32; 2] {
+        let l = large.min(14.0);
+        let ends = [0.0, 5.0 + l * 1.5, 16.0 + l * 5.5];
+        let nth = if self.shade { 0 } else { self.nth };
+        let gone = (large * 260.0).max(ends[2]);
+        [ends[nth], if self.last && !self.shade { gone } else { ends[nth + 1] }]
+    }
+
+    fn range(self, large: f32) -> VisibilityRange {
+        let [from, to] = self.drawn(large);
+        VisibilityRange::abrupt(from, to)
+    }
 }
 
 /// All that a file holds, and where each part is in it.
@@ -472,8 +494,9 @@ fn settle(
     firm: Firm,
     space: SpatialQuery,
     (names, parents): (Query<&Name>, Query<&ChildOf>),
+    mut commands: Commands,
     mut things: Query<(&mut Put, &mut Transform, &mut Visibility, &Children)>,
-    mut levels: Query<(&Level, &mut VisibilityRange)>,
+    shapes: Query<&Shape>,
 ) {
     // Most frames nothing was changed, and then this is one look at each that has no ground yet.
     for (mut put, mut at, mut shown, parts) in &mut things {
@@ -486,10 +509,11 @@ fn settle(
             continue;
         }
         let to = put.thing.pose(put.foot.unwrap_or(0.0), &origin);
-        if at.scale != to.scale {
+        if at.scale != to.scale || *shown == Visibility::Hidden {
+            let large = put.large() * put.thing.size;
             for part in parts {
-                if let Ok((level, mut seen)) = levels.get_mut(*part) {
-                    *seen = range(level.0, level.1, put.thing.size);
+                if let Ok(shape) = shapes.get(*part) {
+                    commands.entity(*part).insert(shape.range(large));
                 }
             }
         }
@@ -604,9 +628,12 @@ mod tests {
     #[test]
     fn far_shapes_take_over_from_near_ones() {
         let names: HashSet<&str> = ["pine", "pine_Far", "pine_Farther", "log", "log_Far", "crate"].into_iter().collect();
-        assert_eq!(["pine", "pine_Far", "pine_Farther"].map(|n| drawn(n, &names)), [(0.0, FAR), (FAR, FARTHER), (FARTHER, f32::INFINITY)]);
-        assert_eq!(drawn("log_Far", &names), (FAR, f32::INFINITY));
-        assert_eq!(drawn("crate", &names), (0.0, f32::INFINITY));
+        let ways = |n: &str, large: f32| which(n, &names).drawn(large);
+        let [near, far, farther] = ["pine", "pine_Far", "pine_Farther"].map(|n| ways(n, 8.0));
+        assert_eq!((near, far[0], farther[0]), ([0.0, 17.0], near[1], far[1]));
+        assert_eq!((ways("log", 2.0)[1], ways("log_Far", 2.0)), (8.0, [8.0, 520.0]));
+        assert_eq!(ways("crate", 0.5), [0.0, 130.0]);
+        assert_eq!(Shape { shade: true, ..which("pine_Far", &names) }.drawn(8.0), near, "its shadow while the fine one is drawn");
     }
 
     #[test]
