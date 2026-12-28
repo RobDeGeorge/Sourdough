@@ -2,7 +2,9 @@
 // src/world/brook.rs, whose mesh knows how deep the water is, where it is torn
 // white, and how many seconds it has been on its way.
 import bevy_pbr::render::forward_io::VertexOutput;
-import bevy_pbr::render::mesh_view_bindings::{globals, view, view_transmission_texture};
+import bevy_pbr::render::mesh_view_bindings::{globals, view};
+@if(VIEW_TRANSMISSION_TEXTURE)
+import bevy_pbr::render::mesh_view_bindings::view_transmission_texture;
 import super::air::{air, eye_under, open_water, sky_at, through_air, through_sea};
 import super::bed::{bed_of, corner, noise2, some};
 import super::sea_life::{ring_light, ring_wave, rings_capped, rings_gather, rings_tinted, RINGS_IN_WATER, RINGS_REFLECT};
@@ -113,6 +115,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let gone = exp(-depth * (1.0 + 1.0 / max(-down.y, 0.3)) * vec3<f32>(1.25, 0.80, 0.95));
         under = mix(body, water + (ground - water) * gone, bedded);
     }
+    @if(VIEW_TRANSMISSION_TEXTURE)
     if still > 0.99 {
         // What stands in it or lies on its bed: a strut, a hull, legs, a stone. Dimmer and greener the more water is between.
         let seen = behind(in.position.xy, (tilt + stirred) * min(max(depth, 0.0), 1.0) * 0.4, dist);
@@ -229,10 +232,15 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let least = mix(0.36, 0.72, smoothstep(0.25, 1.0, side)) + fallen * 0.10;
     let ends = smoothstep(0.0, 0.055, in.color.r);
     let whole = smoothstep(least - 0.15, least + 0.17, strand * 0.38 + drops * 0.36 + gusts * 0.26) * ends * select(0.86, 0.68, in.uv_b.y > 50.0);
+    // Seen along its own sheet a strand would be a stiff rod. And a stream has no underside: from below its lip one sees air.
+    let flat = cross(dpdx(p), dpdy(p));
+    let along_it = smoothstep(0.06, 0.42, abs(dot(flat / max(length(flat), 1e-9), V)));
+    let sheer = mix(select(0.45, 0.0, in.uv_b.y > 50.0), 1.0, along_it);
+    let seen_above = mix(1.0, smoothstep(-0.03, 0.03, dot(up, V)), runs);
     // The bed is in the colour already, so nothing of the rock below shows but at the very shore.
     let whole_bed = mix(sheet, 1.0, bedded);
-    let covers = whole_bed * edge * above * mix(1.0, whole, falling);
-    let film = soaked(p.xz + air.origin.xz, depth) * runs * above;
+    let covers = whole_bed * edge * above * mix(1.0, whole * sheer, falling) * seen_above;
+    let film = soaked(p.xz + air.origin.xz, depth) * runs * above * seen_above;
     if film <= 0.0 { return vec4<f32>(color, covers); }
     // Under the thin edge of the water and beside it: earth, dark with wet, that keeps a little of the sky.
     let earth = through_air(vec3<f32>(0.020, 0.016, 0.010) * air.hour.y + sky_at(vec3<f32>(0.0, 1.0, 0.0)) * 0.012, p, eye);
@@ -263,6 +271,7 @@ fn from_below(p: vec3<f32>, eye: vec3<f32>, D: vec3<f32>, N: vec3<f32>, dist: f3
 
 // What was drawn at this place before the water: its colour, and 1 + how far off it is; just 1 for the ground, which is
 // painted here. `painted.wesl` writes that. `lean` is how far the ripples push the look aside, in metres.
+@if(VIEW_TRANSMISSION_TEXTURE)
 fn behind(at: vec2<f32>, lean: vec2<f32>, dist: f32) -> vec4<f32> {
     let size = vec2<f32>(textureDimensions(view_transmission_texture));
     let aside = vec3<f32>(lean.x, 0.0, lean.y);
@@ -317,17 +326,21 @@ fn boiling(in: VertexOutput) -> vec4<f32> {
     let slope = vec2<f32>(froth_at(q + vec2<f32>(e, 0.0), out, far, t) - here, froth_at(q + vec2<f32>(0.0, e), out, far, t) - here) / e;
     // Whole in the middle, then lace, then shreds that go out.
     let least = mix(0.28, 0.98, pow(clamp(r, 0.0, 1.0), 0.55));
-    let foam = smoothstep(least - 0.07, least + 0.13, here) * (1.0 - smoothstep(0.55, 1.0, r));
+    // It is made of bubbles: up close one sees them, and where it thins out they lie singly.
+    let close = 1.0 - smoothstep(4.0, 14.0, distance(p, eye));
+    let adrift = q - out * 0.55 * exp(-far * 0.35) * t;
+    let fizz = mix(0.5, some(adrift * 34.0) * 0.55 + some(adrift * 83.0 + 7.0) * 0.45, close);
+    let foam = smoothstep(least - 0.10, least + 0.20, here + (fizz - 0.5) * 0.30) * (1.0 - smoothstep(0.55, 1.0, r));
     let hides = foam * clamp(in.color.r, 0.0, 1.0);
     if hides < 0.004 { discard; }
     let sky = air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04;
     let white = mix(sky, vec3<f32>(dot(sky, vec3<f32>(0.33))) * vec3<f32>(1.0, 1.0, 1.03), 0.6);
     // Lumps have a light and a dark side, and between them one looks down into the water.
-    let N = normalize(vec3<f32>(-slope.x * 0.16, 1.0, -slope.y * 0.16));
+    let N = normalize(vec3<f32>(-slope.x * 0.07, 1.0, -slope.y * 0.07));
     let turned = clamp(0.5 + 0.9 * dot(N.xz, normalize(air.moon.xz + vec2<f32>(0.001, 0.0))), 0.0, 1.0);
-    let lit = 0.50 + 0.38 * turned + 0.45 * (here - 0.55) + air.moon_color.rgb * 0.10 * turned;
+    let lit = 0.56 + 0.30 * turned + 0.30 * (here - 0.55) + 0.34 * (fizz - 0.5) + air.moon_color.rgb * 0.10 * turned;
     let color = through_air(white * max(lit, vec3<f32>(0.2)), p, eye);
-    return vec4<f32>(color, hides * mix(0.94, 0.70, clamp(r, 0.0, 1.0)));
+    return vec4<f32>(color, hides * mix(0.92, 0.55, smoothstep(0.1, 0.7, r)));
 }
 
 fn rim_place(p: vec3<f32>) -> vec2<f32> { return p.xz + air.origin.xz; }

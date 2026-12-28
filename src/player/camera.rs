@@ -103,6 +103,11 @@ fn spawn_camera(
         }),
     )).id();
     commands.entity(camera).insert(light_grid());
+    // Still water is handed the picture of what stands in it: `behind` in brook.wesl.
+    #[cfg(not(target_arch = "wasm32"))]
+    if switches.on("pond_sees") {
+        commands.entity(camera).insert(bevy::pbr::ScreenSpaceTransmission::default());
+    }
     // The processor writes the draw lists, not the card: `world/blocks.rs`.
     #[cfg(not(target_arch = "wasm32"))]
     if crate::world::blocks::lists(&switches) {
