@@ -46,9 +46,9 @@ for k, hh in enumerate((.022, .030, .0385, .047, .0555)):
 for s in (-1, 1): fold += bump(x - s * .0058 - .0015 * s * (z - h.top) * 60, .0009) * bump(z - h.top - .012, .0075) * .55 * front
 for k, hh in enumerate((.046, .052, .060, .069, .079)): fold += bump(z - (h.lip_z - hh) - .006 * np.cos(x * 22) - .0015 * g(.02, 95 + k), .0013) * (.25, .55, .35, .55, .35)[k] * front
 for k in range(9):   # down over the lips
-    x0 = (k - 4) * .0052 + .0006 * math.sin(k * 5); fold += bump(x - x0 * (1 - 6 * (z - h.lip_z)) - .0004 * g(.004, 130 + k), .00045) * bump(z - h.lip_z - .0105, .0045) * .40 * front * (1 - red)
-net = 1 - np.abs(noise3((x[..., 0] + .5 * z[..., 0]) / .0032, y[..., 0] / .005, (z[..., 0] - .4 * ax[..., 0]) / .0075, 140))[..., None]; net2 = 1 - np.abs(noise3(x[..., 0] / .006, y[..., 0] / .006, z[..., 0] / .0026, 141))[..., None]
-fold += (smooth(.86, 1., net) * .30 + smooth(.88, 1., net2) * .22) * np.clip(front * smooth(9, 14, lip) * smooth(3, 8, lid) * smooth(.012, .040, ax), 0, 1) * (z < EYES_AT + .01)
+    x0 = (k - 4) * .0052 + .0006 * math.sin(k * 5); fold += bump(x - x0 * (1 - 6 * (z - h.lip_z)) - .0004 * g(.004, 130 + k), .00045) * bump(z - h.lip_z - .0105, .0045) * .20 * front * (1 - red)
+net = 1 - np.abs(noise3((x[..., 0] + .5 * z[..., 0]) / .0017, y[..., 0] / .0030, (z[..., 0] - .4 * ax[..., 0]) / .0060, 140))[..., None]; net2 = 1 - np.abs(noise3(x[..., 0] / .0070, y[..., 0] / .0070, z[..., 0] / .0016, 141))[..., None]
+fold += (smooth(.72, 1., net) * .10 + smooth(.70, 1., net2) * .11) * np.clip(front * smooth(9, 14, lip) * smooth(3, 8, lid) * smooth(.012, .040, ax), 0, 1) * (z < EYES_AT + .01)
 fold = np.clip(fold, 0, 1) * (1 - red)
 # --- what is hair
 paper, _ = h.brow(np.ones(3) * np.ones_like(x), lift * 0, x, z, front); own = np.array(who.get("hair", {}).get("brows", (.085, .052, .035))); brow = np.clip((1 - paper[..., :1]) / (1 - own[0]), 0, 1)

@@ -205,7 +205,13 @@ impl Person {
             into.retain(|_, v| *v != 0.0);
         }
         let pick = |t: f32, tones: &[Tone]| tones[((t * tones.len() as f32) as usize).min(tones.len() - 1)];
-        (who.skin, who.hair) = (pick(throw(), &TONES), pick(throw(), &MANES));
+        who.skin = pick(throw(), &TONES);
+        // Dark skin and light hair do meet, but seldom.
+        let light = who.skin.iter().map(|c| *c as u32).sum::<u32>() > 480;
+        who.hair = pick(throw(), if light || throw() > 0.9 { &MANES[..] } else { &MANES[..4] });
+        if throw() < 0.45 {
+            who.beard = "none".into();
+        }
         // Red hair and freckles, dark skin and dark eyes go together more often than not.
         let dark = who.skin.iter().map(|c| *c as u32).sum::<u32>() < 400;
         who.eyes = Some(if dark { EYES[(throw() * 3.0) as usize] } else { pick(throw(), &EYES) });

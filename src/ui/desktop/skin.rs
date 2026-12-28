@@ -59,13 +59,45 @@ impl Wish {
         }
         let own = own(&who.from);
         let eye = who.eyes.map_or(own.eye.map(Vec3::from), |t| [linear(t) * 0.70, linear(t) * 1.75]);
-        Self { head: who.from.clone(), tone: linear(who.skin), hair: linear(who.hair), much, eye }
+        Self { head: who.from.clone(), tone: skin_tone(who.skin), hair: linear(who.hair), much, eye }
     }
 
     /// Whether the light falls as on the other, so that its picture can stay.
     pub fn same_relief(&self, other: &Self) -> bool {
         self.head == other.head && self.much[2] == other.much[2]
     }
+}
+
+/// What one picks is how a skin looks in good light. Under lamps as bright as a day it must itself be darker, the
+/// palest most of all, or it is chalk; and with more color.
+fn skin_tone(tone: super::someone::Tone) -> Vec3 {
+    let t = linear(tone);
+    let light = t.dot(Vec3::new(0.21, 0.72, 0.07));
+    let t = Vec3::splat(light) + (t - Vec3::splat(light)) * 1.18;
+    (t * (1.0 - 0.38 * smooth(0.10, 0.75, light))).max(Vec3::splat(0.004))
+}
+
+/// Works out a picture in four strips side by side, `each` bytes for every four of the first of `from`.
+fn strips(dots: usize, each: usize, work: impl Fn(std::ops::Range<usize>, &mut Vec<u8>) + Sync) -> Vec<u8> {
+    let mut out = Vec::with_capacity(dots * each * 4 / 3 + 64);
+    std::thread::scope(|s| {
+        let part = dots.div_ceil(4);
+        let work = &work;
+        let all: Vec<_> = (0..4)
+            .map(|i| {
+                s.spawn(move || {
+                    let range = (i * part).min(dots)..((i + 1) * part).min(dots);
+                    let mut strip = Vec::with_capacity(range.len() * each);
+                    work(range, &mut strip);
+                    strip
+                })
+            })
+            .collect();
+        for strip in all {
+            out.extend(strip.join().expect("a strip of a picture"));
+        }
+    });
+    out
 }
 
 /// The pictures of a head as bytes, four to a dot.
@@ -151,14 +183,15 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
     let vein = tone * Vec3::new(0.95, 0.42, 0.42);
     let under = tone * Vec3::new(0.80, 0.65, 0.66);
     let mole = tone * Vec3::new(0.30, 0.20, 0.17);
-    let (brow, root) = (wish.hair * 0.80, wish.hair * 0.90);
+    // Between the hairs of a brow the skin is seen: gray ones would else be blue on it.
+    let (brow, root) = ((wish.hair * 0.72).lerp(tone * 0.45, 0.30), (wish.hair * 0.90).lerp(tone * 0.5, 0.20));
     // Hair that has just been cut shows its skin between.
     let shadow = tone * 0.35 + wish.hair * 0.45;
     let to = |v: f32| v / 255.0;
     let [a, b, c, d] = &from.skin;
-    let mut out = Vec::with_capacity(a.len() * 4 / 3 + 64);
-    for (((a, b), c), d) in a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0).zip(c.as_chunks::<4>().0).zip(d.as_chunks::<4>().0) {
-        let [a, b, c, d] = [a, b, c, d].map(|q| q.map(|v| to(v as f32)));
+    let [a, b, c, d] = [a, b, c, d].map(|l| l.as_chunks::<4>().0);
+    let out = strips(a.len(), 4, |range, out| for i in range {
+        let [a, b, c, d] = [a[i], b[i], c[i], d[i]].map(|q| q.map(|v| to(v as f32)));
         let mut q = tone * Vec3::new(a[0], a[1], a[2]) * 2.0;
         q = q.lerp(flush, b[0] * red);
         q = q.lerp(vein, b[1] * 0.5 * lines * red);
@@ -174,19 +207,19 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
         q = q.lerp(Vec3::new(0.055, 0.028, 0.022), d[1]);
         let q = (q.clamp(Vec3::ZERO, Vec3::ONE) * 4096.0).as_uvec3();
         out.extend([table[q.x as usize], table[q.y as usize], table[q.z as usize], 255]);
-    }
+    });
     picture(out, from.size, 4, TextureFormat::Rgba8UnormSrgb)
 }
 
 /// Two numbers to a dot: how far it leans to the side and up. The engine works out the third.
 fn relief(from: &Layers, lines: f32) -> Image {
     let slope = |v: u8| v as f32 * (2.0 / 255.0) - 1.0;
-    let mut out = Vec::with_capacity(from.relief.len() * 2 / 3 + 64);
-    for r in from.relief.as_chunks::<4>().0 {
+    let all = from.relief.as_chunks::<4>().0;
+    let out = strips(all.len(), 2, |range, out| for r in &all[range] {
         let lean = Vec2::new(slope(r[0]) + slope(r[2]) * lines, slope(r[1]) + slope(r[3]) * lines);
         let lean = lean / (1.0 + lean.length_squared()).sqrt();
         out.extend([byte(lean.x * 0.5 + 0.5), byte(lean.y * 0.5 + 0.5)]);
-    }
+    });
     picture(out, from.fine, 2, TextureFormat::Rg8Unorm)
 }
 

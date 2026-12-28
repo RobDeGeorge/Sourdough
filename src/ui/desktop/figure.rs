@@ -50,6 +50,8 @@ pub struct Figure {
     portrait: Option<Person>,
     /// Who is seen now, and how many milliseconds their shape took.
     pub shown: Option<(Person, f32)>,
+    /// Whether all of them can be seen: the first time the card needs a while.
+    pub ready: bool,
 }
 
 impl Figure {
@@ -219,7 +221,7 @@ impl Plugin for FigurePlugin {
 
 pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let picture = images.add(Image::new_target_texture(LARGE.x, LARGE.y, TextureFormat::Bgra8UnormSrgb, None));
-    commands.insert_resource(Figure { picture, sits: None, turn: 0.0, near: 0.0, day: false, portrait: None, shown: None });
+    commands.insert_resource(Figure { picture, sits: None, turn: 0.0, near: 0.0, day: false, portrait: None, shown: None, ready: false });
 }
 
 /// A name changes nobody's shape.
@@ -282,9 +284,9 @@ fn open_room(
 fn light(commands: &mut Commands, day: bool) {
     let lamps: &[(Vec3, [f32; 3], f32, f32)] = if day {
         &[
-            (Vec3::new(1.1, 2.9, -1.7), [1.0, 0.97, 0.92], 190_000.0, 0.45),
-            (Vec3::new(-1.6, 2.2, -1.5), [0.80, 0.90, 1.0], 95_000.0, 0.50),
-            (Vec3::new(0.2, 0.8, -2.4), [0.90, 0.95, 1.0], 75_000.0, 0.50),
+            (Vec3::new(1.2, 2.8, -1.7), [1.0, 0.95, 0.87], 200_000.0, 0.45),
+            (Vec3::new(-1.6, 2.2, -1.5), [0.84, 0.92, 1.0], 62_000.0, 0.50),
+            (Vec3::new(0.2, 0.8, -2.4), [0.94, 0.96, 1.0], 56_000.0, 0.50),
             (Vec3::new(-0.6, 2.4, 1.6), [0.85, 0.92, 1.0], 80_000.0, 0.30),
         ]
     } else {
@@ -455,6 +457,10 @@ fn shape(
         let before = bench.coat.as_ref().map(|c| c.0.clone());
         bench.asked = Some(who.clone());
         bench.work = Some(AsyncComputeTaskPool::get().spawn(async move { work_out(&kit, who, parts, layers, before) }));
+    }
+    let ready = bench.seen && programs.as_ref().is_none_or(|p| p.over());
+    if figure.ready != ready && (ready || !bench.seen) {
+        figure.ready = ready;
     }
     // Taken too early it would be an empty room: right after a start the card is still busy.
     if !bench.seen || bench.work.is_some() || programs.is_some_and(|p| !p.over()) {

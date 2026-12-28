@@ -74,7 +74,7 @@ fn take(mut commands: Commands, mut album: ResMut<Album>, mut draft: ResMut<Draf
     };
     album.stands += 1;
     // The first ones wait for what the card has never drawn before.
-    let settled = if album.at == 0 { 150 } else { 12 };
+    let settled = if album.at == 0 { 500 } else { 12 };
     if album.stands == settled {
         info!("{}: shaped in {took:.1} ms", shot.name);
         let of = if shot.page { picture.map_or_else(Screenshot::primary_window, |p| Screenshot::image(p.0.clone())) } else { Screenshot::image(figure.picture.clone()) };

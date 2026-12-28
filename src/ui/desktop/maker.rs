@@ -223,6 +223,10 @@ impl Pick {
 }
 
 impl Slide {
+    fn from_nothing(self) -> bool {
+        matches!(self, Slide::Skin(_) | Slide::Worn(_))
+    }
+
     fn now(self, who: &Person) -> f32 {
         match self {
             Slide::Kit(name, body) => if body { &who.body } else { &who.face }.get(name).copied().unwrap_or(0.0),
@@ -369,6 +373,9 @@ struct Fill(usize);
 struct Knob(usize);
 #[derive(Component)]
 struct Number(usize);
+/// Over the picture while there is nobody in it yet.
+#[derive(Component)]
+struct Coming;
 /// The words before a line.
 #[derive(Component)]
 struct Label(usize);
@@ -412,6 +419,7 @@ fn setup(mut commands: Commands, figure: &Figure) {
         .id();
     let left = window(&mut commands, whole, "you", false, Node { height: px(HIGH), ..default() });
     commands.spawn((ChildOf(left), Hold, ImageNode::new(figure.picture.clone()), Node { width: px(PICTURE.x), height: px(PICTURE.y), flex_shrink: 0.0, ..default() }));
+    commands.spawn((ChildOf(left), Coming, words("Getting ready ...", 14.0, muted()), Node { position_type: PositionType::Absolute, top: px(PICTURE.y / 2.0), left: px(0), right: px(0), justify_self: JustifySelf::Center, ..default() }, TextLayout::justify(Justify::Center)));
     let under = commands.spawn((ChildOf(left), Node { margin: UiRect::top(px(8)), column_gap: px(6), align_items: AlignItems::Center, ..default() })).id();
     for (press, says) in [(Press::Near(0.0), "Body"), (Press::Near(0.62), "Chest"), (Press::Near(1.0), "Face")] {
         button(&mut commands, under, press, says, false, 26.0);
@@ -764,7 +772,7 @@ fn mouse(
         && let Some(point) = node.normalize_point(*place, at)
     {
         let to = point.x * 2.0;
-        let to = if to.abs() < 0.03 { 0.0 } else { to };
+        let to = if to.abs() < 0.03 && !slide.from_nothing() { 0.0 } else { to };
         if let Some(who) = draft.folk.now() {
             let mut next = who.clone();
             slide.put(&mut next, to);
@@ -813,7 +821,7 @@ fn name(entry: Single<(Entity, &EditableText), With<NameLine>>, focus: Res<Input
 /// The lines of a group, laid out anew for another group or when there are more people.
 fn lay_out(mut commands: Commands, assets: Res<AssetServer>, draft: Res<Draft>, into: Single<Entity, With<Pane>>, mut shown: Local<Option<(Entity, usize, Vec<String>)>>) {
     let into = *into;
-    let people: Vec<String> = if draft.group == 0 { draft.folk.all.iter().map(|p| if p.name.is_empty() { "nobody".into() } else { p.name.clone() }).collect() } else { vec![] };
+    let people: Vec<String> = if draft.group == 0 { draft.folk.all.iter().map(|p| if p.name.is_empty() { "no name".into() } else { p.name.clone() }).collect() } else { vec![] };
     let now = draft.open.then_some((into, draft.group, people));
     if *shown == now {
         return;
@@ -829,11 +837,13 @@ fn lay_out(mut commands: Commands, assets: Res<AssetServer>, draft: Res<Draft>, 
         let (Row::Pick(says, _) | Row::Slide(says, _)) = row;
         commands.spawn((ChildOf(line), Node { width: px(124), flex_shrink: 0.0, ..default() }, children![(Label(i), words(says, 14.0, pearl()))]));
         match row {
-            Row::Slide(..) => {
+            Row::Slide(_, slide) => {
                 // Higher than the line one sees, so that it is easily hit.
                 let bar = commands.spawn((ChildOf(line), Bar(i), Node { width: px(330), height: px(26), align_items: AlignItems::Center, ..default() })).id();
                 commands.spawn((ChildOf(bar), BackgroundColor(rim()), Node { position_type: PositionType::Absolute, left: px(0), right: px(0), top: px(11), height: px(4), ..default() }));
-                commands.spawn((ChildOf(bar), BackgroundColor(muted()), Node { position_type: PositionType::Absolute, left: percent(50), margin: UiRect::left(px(-1)), top: px(6), width: px(2), height: px(14), ..default() }));
+                if !slide.from_nothing() {
+                    commands.spawn((ChildOf(bar), BackgroundColor(muted()), Node { position_type: PositionType::Absolute, left: percent(50), margin: UiRect::left(px(-1)), top: px(6), width: px(2), height: px(14), ..default() }));
+                }
                 commands.spawn((ChildOf(bar), Fill(i), BackgroundColor(gold()), Node { position_type: PositionType::Absolute, top: px(11), height: px(4), ..default() }));
                 commands.spawn((ChildOf(bar), Knob(i), BackgroundColor(gold()), Node { position_type: PositionType::Absolute, top: px(4), width: px(8), height: px(18), margin: UiRect::left(px(-4)), ..default() }));
                 commands.spawn((ChildOf(line), Node { width: px(52), justify_content: JustifyContent::FlexEnd, ..default() }, children![(Number(i), words("", 14.0, muted()))]));
@@ -888,9 +898,13 @@ fn fill(
     mut knobs: Query<(&Knob, &mut Node), Without<Fill>>,
     mut numbers: Query<(&Number, &mut Text)>,
     mut labels: Query<(&Label, &mut TextColor)>,
+    (figure, mut coming): (Res<Figure>, Query<&mut Visibility, With<Coming>>),
 ) {
     if !draft.open {
         return;
+    }
+    for mut words in &mut coming {
+        words.set_if_neq(if figure.ready { Visibility::Hidden } else { Visibility::Inherited });
     }
     let Some(who) = draft.folk.now() else { return };
     let all = rows(draft.group);
@@ -899,8 +913,10 @@ fn fill(
         _ => None,
     };
     for (fill, mut node) in &mut fills {
-        let Some(v) = slide(fill.0).map(|s| s.now(who)) else { continue };
-        let (left, width) = (percent(50.0 + v.min(0.0) * 50.0), percent(v.abs() * 50.0));
+        let Some(slide) = slide(fill.0) else { continue };
+        let v = slide.now(who);
+        // What goes from nothing to all is filled from the left, the others from the middle.
+        let (left, width) = if slide.from_nothing() { (percent(0), percent((v + 1.0) * 50.0)) } else { (percent(50.0 + v.min(0.0) * 50.0), percent(v.abs() * 50.0)) };
         if node.left != left || node.width != width {
             (node.left, node.width) = (left, width);
         }
