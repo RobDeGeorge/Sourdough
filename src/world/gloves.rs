@@ -191,4 +191,50 @@ mod tests {
             }
         }
     }
+
+    /// Not even at the widest view, with the arm stretched out, does one see where the sleeve ends.
+    #[test]
+    fn the_end_of_the_sleeve_is_never_in_the_picture() {
+        use super::super::in_hand::REACHES_OUT;
+        use super::super::swing::{AXE, HAMMER, SWORD, Swing, Told};
+        let file = std::fs::read(format!("assets/{FILE}")).unwrap();
+        let long = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
+        let model: serde_json::Value = serde_json::from_slice(&file[20..20 + long]).unwrap();
+        let points = |name: &str| -> Vec<Vec3> {
+            let node = model["nodes"].as_array().unwrap().iter().find(|n| n["name"] == name).unwrap();
+            let parts = model["meshes"][node["mesh"].as_u64().unwrap() as usize]["primitives"].as_array().unwrap();
+            let mut all = vec![];
+            for part in parts {
+                let of = &model["accessors"][part["attributes"]["POSITION"].as_u64().unwrap() as usize];
+                let view = &model["bufferViews"][of["bufferView"].as_u64().unwrap() as usize];
+                let from = 28 + long + (view["byteOffset"].as_u64().unwrap_or(0) + of["byteOffset"].as_u64().unwrap_or(0)) as usize;
+                let number = |at: usize| f32::from_le_bytes(file[at..at + 4].try_into().unwrap());
+                all.extend((0..of["count"].as_u64().unwrap() as usize).map(|i| Vec3::new(number(from + i * 12), number(from + i * 12 + 4), number(from + i * 12 + 8))));
+            }
+            all
+        };
+        // 95 degrees up and down, the most the settings allow.
+        let (up, side) = (47.5_f32.to_radians().tan(), 47.5_f32.to_radians().tan() * 16.0 / 9.0);
+        for (hand, heft) in [("Hand_R_Sword", SWORD), ("Hand_R_Axe", AXE), ("Hand_R_Hammer", HAMMER)] {
+            let points = points(hand);
+            let most = points.iter().map(|p| p.length()).fold(0.0, f32::max);
+            let arm = {
+                let far: Vec<Vec3> = points.iter().copied().filter(|p| p.length() > most * 0.85).collect();
+                round(far.iter().sum::<Vec3>() / far.len() as f32)
+            };
+            let end: Vec<Vec3> = points.iter().copied().filter(|p| p.length() > most * 0.97).collect();
+            for held in [1, 30, 90] {
+                let mut swing = Swing::default();
+                for i in 0..200 {
+                    swing.step(&heft, Told { pressed: i == 0 || i == 45, held: i < held, ..default() }, 1.0 / 60.0);
+                    let pose = swing.pose();
+                    let out = if swing.striking() { REACHES_OUT } else { 0.0 };
+                    let tool = Transform { translation: pose.at - Vec3::Z * out, rotation: pose.turn, scale: Vec3::ONE };
+                    let Some(turned) = wants(&tool, arm) else { continue };
+                    let seen = end.iter().map(|p| tool.transform_point(Quat::from_rotation_y(turned) * *p)).filter(|p| p.z < -0.02 && p.y.abs() < -p.z * up && p.x.abs() < -p.z * side).count();
+                    assert_eq!(seen, 0, "{hand}, held for {held}, step {i}: of {} points", end.len());
+                }
+            }
+        }
+    }
 }
