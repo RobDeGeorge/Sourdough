@@ -172,7 +172,7 @@ def bring(g, layout, places, ground):
     models = {m["name"]: k for k, m in enumerate(g["meshes"])}
     count = 0
     for source, begin, to, (cx, cz) in BROUGHT:
-        spot = next((p for p in places if p["name"] == to), None)
+        spot = next((p for p in places if p.get("name") == to), None)
         if spot is None:
             continue
         for n in json.loads((AREAS.parents[1] / "blender/shapes" / source).read_text()):
@@ -339,7 +339,7 @@ def main():
     cover = np.where((away == 0)[..., None], own_cover[j, i], outside)
     cover = np.where((away == 0)[..., None], cover, less_turf(cover, X, Y))
     for p in plan.get("places", []):
-        for north, east, long, wide, soft in TRODDEN.get(p["name"], []):
+        for north, east, long, wide, soft in TRODDEN.get(p.get("name"), []):
             dx, dy = np.abs(X - p["at"][0] - north), np.abs(Y + p["at"][1] + east)
             k = 1 - np.clip((((dx / long) ** 4 + (dy / wide) ** 4) ** 0.25 - 1) * min(long, wide) / soft, 0, 1)
             cover[..., :3] *= (1 - k * k * (3 - 2 * k))[..., None]
@@ -378,6 +378,8 @@ def main():
     (new / "layout.json").write_text(json.dumps(layout) + "\n")
     lore = json.loads((place / "lore.json").read_text())
     for p in places:
+        if "name" not in p:  # ground kept free, and no more
+            continue
         x, z = p["at"]
         # From its edge on the cove's side, looking over it.
         away = np.array([x, z]) / max(np.hypot(x, z), 1) * (p["wide"] - 2)
