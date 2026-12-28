@@ -35,9 +35,15 @@ JOIN = [(1.2, -2.8), (-0.4, -6.0), (-2.0, -9.5), (-2.4, -12.5), (-1.7, -16.5), (
 JOIN_WIDE = 1.25
 # Bare earth where people work, in an open place: metres north and east of its middle, half its
 # length and width that way, and how far it runs out into the turf. blender/yard.py has what stands there.
-FROM = {"cave": ((-14.5, 201.0), [-16.0, 5.8, 189.0])}  # where one arrives, and what one looks at then
+FROM = {"cave": ((-14.5, 201.0), [-16.0, 5.8, 189.0]), "camp": ((118.1, 221.4), [126.0, 7.9, 220.5])}  # where one arrives, and what one looks at then
 SEAMS = [((58, 60), 19, 0.75)]  # north and east, how far round, how much less turf
 TRODDEN = {"workshop": [(-4.1, 6.6, 4.6, 3.6, 0.9), (-7.6, 1.6, 1.5, 1.7, 1.2), (6.9, -6.5, 3.05, 3.05, 0.5)]}
+# Note 46: the camp fire over the eastern sea is the cove's, laid once more: stones, coals and logs. Where, x and z
+# (CAMP_FIRE in blender/land/island.py), and how far it is turned, so that nobody sees the two are alike.
+CAMP_FIRE, CAMP_TURN = (126.2, 221.7), 2.4
+# Driftwood to put on it: which stick, x and z from the fire, how high, how it is turned, how large.
+CAMP_WOOD = [(1, 1.75, -1.10, 0.03, 0.3, 1.2), (3, 1.85, -0.94, 0.03, 0.4, 1.25), (5, 1.68, -0.78, 0.03, 0.2, 1.05), (2, 1.80, -1.02, 0.12, 0.5, 1.2),
+             (6, 1.74, -0.86, 0.12, 0.25, 1.0), (4, 1.78, -0.94, 0.21, 0.35, 1.25), (1, 1.30, -1.35, 0.03, 1.5, 0.9)]
 LEFT_BEHIND = ("Ground_Far", "Sea_Far", "Woods_Far")
 
 
@@ -182,6 +188,49 @@ def bring(g, layout, places, ground):
     return count
 
 
+def camp(g, layout, ground):
+    """The cove's camp fire once more: see CAMP_FIRE. Its models are the cove's own, so nothing is stored twice."""
+    hearth = next(l for l in layout["lights"] if l["name"] == "hearth_campfire")
+    hx, _, hz = hearth["pos"]
+    (cx, cz), c, s = CAMP_FIRE, np.cos(CAMP_TURN), np.sin(CAMP_TURN)
+
+    def put(name, node, solid):
+        layout["solids"][name] = solid
+        g["scenes"][0]["nodes"].append(len(g["nodes"]))
+        g["nodes"].append(node | {"name": name})
+
+    def spun(turn, q=(0, 0, 0, 1)):
+        """That turn about the upright, after the turn `q`."""
+        (x, y, z, w), a, b = q, np.sin(turn / 2), np.cos(turn / 2)
+        return [float(v) for v in (b * x + a * z, b * y + a * w, b * z - a * x, b * w - a * y)]
+
+    count = 0
+    for n in list(g["nodes"]):
+        name = n.get("name", "")
+        if not name.startswith(("Fire_Stone_", "Fire_Coals", "Fire_Logs")):
+            continue
+        x, y, z = n.get("translation", [0, 0, 0])
+        # Coals and logs have their numbers from the middle of the cove, the stones from their own.
+        far_ = "translation" not in n
+        ox, oz = (hx, hz) if far_ else (x, z)
+        rise = -float(ground(ox, -oz)) + (0 if far_ else y)
+        dx, dz = x - hx, z - hz
+        tx, tz = cx + c * dx + s * dz, cz - s * dx + c * dz
+        own = float(ground(*((cx, -cz) if far_ else (tx, -tz))))
+        put("Camp_" + name, {"mesh": n["mesh"], "translation": [tx, own + rise, tz], "rotation": spun(CAMP_TURN, n.get("rotation", (0, 0, 0, 1)))}
+            | ({"scale": n["scale"]} if "scale" in n else {}), layout["solids"][name])
+        count += 1
+    models = {m["name"]: k for k, m in enumerate(g["meshes"])}
+    for k, (which, north, east, up, turn, size) in enumerate(CAMP_WOOD):
+        x, z = cx + north, cz + east
+        put(f"stick_camp_{k}", {"mesh": models[f"stick_{which}"], "translation": [x, float(ground(x, -z)) + up, z], "rotation": spun(turn), "scale": [size] * 3},
+            {"shape": "loose", "density": 500.0})
+    # Last of all: the 24 lamps painted.wesl knows are given away, and this one is the engine's (src/world/lights.rs).
+    high = hearth["pos"][1] - float(ground(hx, -hz))
+    layout["lights"].append(hearth | {"name": "camp_fire", "pos": [cx, round(float(ground(cx, -cz)) + high, 3), cz]})
+    return count + len(CAMP_WOOD)
+
+
 def main():
     place, land, new, name = AREAS / sys.argv[1], AREAS / sys.argv[2], AREAS / sys.argv[3], sys.argv[4]
     plan = json.loads((land / "tiles/tiles.json").read_text())
@@ -277,6 +326,7 @@ def main():
     layout["bounds"] = json.loads((land / "layout.json").read_text())["bounds"]
     places, ground_at = plan.get("places", []), baked(new / "tiles", plan["size"], points)
     print(f"{bring(g, layout, places, ground_at)} things brought from elsewhere")
+    print(f"{camp(g, layout, ground_at)} things at the camp")
     (new / "scene.glb").write_bytes(borrow(g, place / "scene.glb", paint))
     (new / "layout.json").write_text(json.dumps(layout) + "\n")
     lore = json.loads((place / "lore.json").read_text())
