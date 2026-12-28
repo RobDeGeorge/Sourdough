@@ -36,6 +36,12 @@ fn main() {
     for (name, what, apart) in [("run-slide_soft", "slide_soft", 3), ("run-slide_hard", "slide_hard", 3), ("run-step_grass", "step_grass", 6), ("run-step_stone", "step_stone", 6)] {
         write(&format!("{out}/{name}.f32"), 6.0, &|s, t| { let n = (t / 0.05).round() as u32; if n % apart == 0 && n % 60 < 30 { s.play(what, 0.8, [0.0, -1.0, 0.0]); } });
     }
+    // What hums in one place, close by, beside the fire and the sea as they are close by.
+    for (what, _, _) in synth::HUMS { write(&format!("{out}/hum-{what}.f32"), 30.0, &|s, _| s.hum(what, 1.0, [0.7, 0.0, 0.7])); }
+    // In the rock: a step and a blow, with its answer.
+    for what in ["step_stone", "clang"] { write(&format!("{out}/hollow-{what}.f32"), 36.0, &|s, t| { s.hum("hollow", 1.0, [0.0, 1.0, 0.0]); if (t / 0.05).round() as u32 % 60 == 10 { s.play(what, 1.0, [1.0, 0.0, 0.0]); } }); }
+    // Comes and goes: afterwards it must be silent, and cost nothing.
+    write(&format!("{out}/leave-portal.f32"), 30.0, &|s, t| s.hum("portal", if t % 12.0 < 4.0 { 1.0 } else { 0.0 }, [0.7, 0.0, 0.7]));
     // One every three seconds, twelve of them.
     for name in synth::SOUNDS { write(&format!("{out}/{name}.f32"), 36.0, &|s, t| { if (t / 0.05).round() as u32 % 60 == 10 { s.play(name, 1.0, [1.0, 0.0, 0.0]); } }); }
 }

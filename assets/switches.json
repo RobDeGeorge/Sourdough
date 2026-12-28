@@ -60,5 +60,6 @@
   "wood_fern": { "on": true, "reload": true, "what": "fern in thickets in the dense pine wood of the island; its numbers are in recipes/bracken.json" },
   "tree_shade": { "on": true, "reload": true, "what": "soft shade on the ground under the trees and bushes of the island" },
   "yard": { "on": true, "reload": true, "what": "the workshop yard of the island: the open shed with its bench and lantern, timber, sawhorses, grindstone, cart and the round paving" },
-  "yard_lantern": { "on": true, "reload": true, "what": "the second lantern of the yard, on the handcart; only with yard" }
+  "yard_lantern": { "on": true, "reload": true, "what": "the second lantern of the yard, on the handcart; only with yard" },
+  "place_sounds": { "on": true, "reload": false, "what": "what the new places sound like: forge, fishing boat, laboratory, portals, robots, and the answer of the rock in the cave" }
 }

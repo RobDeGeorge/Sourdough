@@ -126,6 +126,9 @@ pub enum ToUi {
     /// `facing` is the way the player looks; `sea_wide` how far round them the surf is, 0..1,
     /// and `brook_wide` the same of running water. `fall` is water that comes down.
     Air { facing: [f32; 3], sea: f32, sea_way: [f32; 3], sea_wide: f32, fall: f32, fall_way: [f32; 3], brook: f32, brook_way: [f32; 3], brook_wide: f32, fire: f32, fire_way: [f32; 3], pan: f32, wind: f32, grass: f32, crickets: f32, indoors: f32 },
+    /// A lasting sound of one place, twenty times a second while it is to be heard, and once with `gain` 0 when it is not
+    /// any more: `forge`, `hull`, `lab`, `portal`, `coals`. `hollow` is no sound: it says how much rock answers all others.
+    Hum { what: &'static str, gain: f32, way: [f32; 3] },
     /// `within_reach`, `carrying`, or nothing to pick up.
     Hands { state: Option<&'static str> },
     /// `near` a boat, rowing `afloat`, rowing beside a `landing`, or none.

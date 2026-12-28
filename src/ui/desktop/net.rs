@@ -22,6 +22,8 @@ pub enum Heard {
     Left(Result<u64, String>),
     Settled(Result<(), String>),
     Board(Result<Value, String>),
+    /// All of the dashboard, for the next bus in it.
+    Bus(Result<Value, String>),
     Bookmarked(Result<(), String>),
     /// A picture that belongs to a note, still as a file.
     Picture(Result<Vec<u8>, String>),

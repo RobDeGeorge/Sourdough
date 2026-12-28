@@ -41,7 +41,7 @@ impl Plugin for HearingPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<GroundMap>().add_observer(survey).add_systems(
             Update,
-            (air, footsteps, splashes, knocks).run_if(in_state(AppState::Playing)),
+            (air, hums, footsteps, splashes, knocks).run_if(in_state(AppState::Playing)),
         );
     }
 }
@@ -95,6 +95,7 @@ fn air(
     now: Option<Res<Now>>,
     brooks: Query<(&Voice, &Transform), Without<PlayerCamera>>,
     caves: Query<&Transform, (With<super::cave::Hollow>, Without<PlayerCamera>)>,
+    labs: Query<&Transform, (With<super::lab::Lab>, Without<PlayerCamera>)>,
     switches: Res<Switches>,
     mut wait: Local<f32>,
     mut ui: MessageWriter<ToUi>,
@@ -140,7 +141,8 @@ fn air(
         indoors: area.room_at(here).map_or(0.0, |_| {
             let out = (0..8).filter(|i| area.room_at(here + Vec3::new((*i as f32 * std::f32::consts::FRAC_PI_4).cos(), 0.0, (*i as f32 * std::f32::consts::FRAC_PI_4).sin()) * 0.9).is_none()).count();
             1.0 - out as f32 * 0.06
-        }).max(caves.iter().map(|at| 0.9 * super::cave::Hollow::inside(here - at.translation)).fold(0.0, f32::max)),
+        }).max(caves.iter().map(|at| 0.9 * super::cave::Hollow::inside(here - at.translation)).fold(0.0, f32::max))
+        .max(labs.iter().filter(|_| switches.on("lab") && switches.on("place_sounds")).map(|at| 0.85 * smooth(1.0 - super::lab::out(at, here) / 1.5)).fold(0.0, f32::max)),
         facing: ear.forward().to_array(),
         sea,
         sea_way: lean.normalize_or(Vec3::NEG_Z).to_array(),
@@ -157,6 +159,87 @@ fn air(
         wind: wind_at(here, time.elapsed_secs_wrapped()).xz().length() * 0.5 + (here.y * 0.02).clamp(0.0, 0.6),
         grass: map.amounts.get(&square).map_or(0.0, |c| c.y),
     });
+}
+
+fn smooth(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// Something in the world that goes on sounding: as loud as `loud` close by, half of it `reach` metres off, and gone at six
+/// times that. `at` is seen from its transform. The names are in `HUMS` in synth.rs.
+#[derive(Component)]
+pub(super) struct Hum {
+    pub what: &'static str,
+    pub at: Vec3,
+    pub reach: f32,
+    pub loud: f32,
+}
+
+fn hum_heard(ear: &Transform, at: Vec3, reach: f32) -> (f32, [f32; 3]) {
+    let (gain, way) = heard(ear, at, reach);
+    (gain * smooth((6.0 - at.distance(ear.translation) / reach) / 3.0), way)
+}
+
+/// Of each kind the loudest, as often as the air.
+fn hums(
+    time: Res<Time>,
+    ear: Single<&Transform, With<PlayerCamera>>,
+    placed: Query<(&Hum, &Transform, &InheritedVisibility), Without<PlayerCamera>>,
+    robots: Query<(&super::robots::Robot, &InheritedVisibility)>,
+    labs: Query<&Transform, (With<super::lab::Lab>, Without<PlayerCamera>)>,
+    caves: Query<&Transform, (With<super::cave::Hollow>, Without<PlayerCamera>)>,
+    open: Res<super::see_through::Portals>,
+    switches: Res<Switches>,
+    mut wait: Local<f32>,
+    mut before: Local<Vec<&'static str>>,
+    mut ui: MessageWriter<ToUi>,
+) {
+    *wait -= time.delta_secs();
+    if *wait > 0.0 {
+        return;
+    }
+    *wait = 1.0 / AIR_RATE;
+    let mut now: Vec<(&'static str, f32, [f32; 3])> = Vec::new();
+    if switches.on("place_sounds") {
+        let mut add = |what: &'static str, loud: f32, (gain, way): (f32, [f32; 3])| {
+            let gain = gain * loud;
+            match now.iter_mut().find(|n| n.0 == what) {
+                Some(n) if n.1 < gain => (n.1, n.2) = (gain, way),
+                Some(_) => {}
+                None if gain > 0.004 => now.push((what, gain, way)),
+                None => {}
+            }
+        };
+        for (hum, at, _) in placed.iter().filter(|(_, _, shown)| shown.get()) {
+            add(hum.what, hum.loud, hum_heard(&ear, at.transform_point(hum.at), hum.reach));
+        }
+        for (robot, _) in robots.iter().filter(|(_, shown)| shown.get()) {
+            let (at, fire) = robot.coals();
+            add("coals", fire, hum_heard(&ear, at, 1.6));
+        }
+        for portal in open.0.iter().flatten() {
+            add("portal", 1.0, hum_heard(&ear, portal.at, 1.8));
+        }
+        for at in labs.iter().filter(|_| switches.on("lab")) {
+            // The whole room hums; outside it comes from where the hall is.
+            let out = super::lab::out(at, ear.translation);
+            let way = if out > 0.0 { (at.translation - ear.translation).normalize_or(Vec3::Y) } else { Vec3::Y };
+            add("lab", 1.0, (smooth((12.0 - out) / 6.0) / (1.0 + (out / 2.0).powi(2)), way.to_array()));
+        }
+        for at in &caves {
+            add("hollow", 1.0, (super::cave::Hollow::rock(ear.translation - at.translation), [0.0, 1.0, 0.0]));
+        }
+    }
+    // What has gone is told once that it has.
+    for what in before.iter().filter(|b| now.iter().all(|n| n.0 != **b)) {
+        ui.write(ToUi::Hum { what, gain: 0.0, way: [0.0, -1.0, 0.0] });
+    }
+    before.clear();
+    before.extend(now.iter().map(|n| n.0));
+    for (what, gain, way) in now {
+        ui.write(ToUi::Hum { what, gain, way });
+    }
 }
 
 /// Beyond this nothing of it is heard.
@@ -297,6 +380,12 @@ fn knocks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_hums_is_loud_beside_it_and_silent_further_off() {
+        let far = |d: f32| hum_heard(&Transform::from_xyz(d, 0.0, 0.0), Vec3::ZERO, 3.0).0;
+        assert!(far(0.5) > 0.9 && far(3.0) > 0.45 && far(9.0) < 0.12 && far(18.0) == 0.0);
+    }
 
     #[test]
     fn the_pan_is_heard_beside_it_and_not_from_the_beach() {
