@@ -44,9 +44,10 @@ CAMP_FIRE, CAMP_TURN = (126.2, 221.7), 2.4
 # Driftwood to put on it: which stick, x and z from the fire, how high, how it is turned, how large.
 CAMP_WOOD = [(1, 1.75, -1.10, 0.03, 0.3, 1.2), (3, 1.85, -0.94, 0.03, 0.4, 1.25), (5, 1.68, -0.78, 0.03, 0.2, 1.05), (2, 1.80, -1.02, 0.12, 0.5, 1.2),
              (6, 1.74, -0.86, 0.12, 0.25, 1.0), (4, 1.78, -0.94, 0.21, 0.35, 1.25), (1, 1.30, -1.35, 0.03, 1.5, 0.9)]
-# Plan 5: the cove's rowing boat once more, pulled up on the sand of the lagoon: x and z, how far it is turned, how far it
-# leans on its bilge. The bow, its -z, looks up the beach. The highest tide comes to 0.52 m; here the sand lies at 0.75.
-BEACHED = ((130.0, 105.0), 0.32, 0.20)
+# Plan 5: the cove's rowing boat once more, pulled up on the lagoon's north shore: x and z, how far it is turned, how far it
+# leans on its bilge. The bow, its -z, looks up the beach. There the sand is dry above the highest tide, 0.52 m; further
+# west turf comes down as far as the water, and it lay in the grass.
+BEACHED = ((174.5, 102.8), 0.2, 0.20)
 LEFT_BEHIND = ("Ground_Far", "Sea_Far", "Woods_Far")
 
 
@@ -264,7 +265,7 @@ def beach(g, rest, layout, ground):
     pose = slope @ turned([0, np.sin(way / 2), 0, np.cos(way / 2)]) @ turned([0, 0, np.sin(lean / 2), np.cos(lean / 2)])
     points = np.concatenate([numbers(g, rest, p["attributes"]["POSITION"]) for p in g["meshes"][boat["mesh"]]["primitives"]]) @ pose.T
     # Let down until the keel has pressed itself a hand's breadth into the sand.
-    high = max(float(ground(x + a, -z - b)) - h for a, h, b in points[:: max(1, len(points) // 1500)]) - 0.07
+    high = max(float(ground(x + a, -z - b)) - h for a, h, b in points[:: max(1, len(points) // 1500)]) - 0.12
     at = np.array([x, high, z])
     for name, new in (("Moored_Rowboat", "Beached_Boat"), ("Oar_L", "Beached_Oar_1"), ("Oar_R", "Beached_Oar_2")):
         n = named[name]
