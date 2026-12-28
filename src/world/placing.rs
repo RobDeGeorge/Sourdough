@@ -15,7 +15,7 @@ use serde_json::json;
 
 use super::day::Now;
 use super::origin::Origin;
-use super::things::{Placed, Put, Shell, Thing};
+use super::things::{Placed, Put, Shell, Thing, is_land};
 use crate::area::{CurrentArea, InArea};
 use crate::messages::{ToGame, ToUi};
 use crate::player::{CameraSystems, IntentSystems, Player, PlayerCamera, PlayerIntent};
@@ -115,13 +115,13 @@ fn tell(placing: &mut Placing, all: &mut Placed, area: &str, now: f32, ui: &mut 
 }
 
 /// What the look falls on: how far off it is, and the thing, if it is one of ours.
-fn looked_at(eye: &Transform, space: &SpatialQuery, body: Entity, not: Option<&str>, shells: &Query<&Shell>, things: &Query<(&Put, &GlobalTransform)>) -> (Option<f32>, Option<String>) {
+fn looked_at(eye: &Transform, space: &SpatialQuery, body: Entity, not: Option<&str>, shells: &Query<&Shell>, things: &Query<(&Put, &GlobalTransform)>) -> (Option<f32>, Option<String>, Option<Entity>) {
     let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT).with_excluded_entities([body]);
     let mine = |e: Entity| shells.get(e).ok().and_then(|s| things.get(s.0).ok()).map(|(p, _)| p.name.as_str());
     let hit = space.cast_ray_predicate(eye.translation, eye.forward(), REACH, true, &filter, &|e| not.is_none() || mine(e) != not);
     let wall = hit.map(|h| h.distance);
     if let Some(name) = hit.and_then(|h| mine(h.entity)) {
-        return (wall, Some(name.into()));
+        return (wall, Some(name.into()), None);
     }
     // A bush stops nobody: then its box counts.
     let soft = things.iter().filter(|(p, _)| p.soft() && Some(p.name.as_str()) != not).filter_map(|(p, at)| {
@@ -131,7 +131,7 @@ fn looked_at(eye: &Transform, space: &SpatialQuery, body: Entity, not: Option<&s
         Some((through(from, way, p.reach)?, p.name.clone()))
     });
     let soft = soft.filter(|(far, _)| *far < wall.unwrap_or(REACH)).min_by(|a, b| a.0.total_cmp(&b.0));
-    (wall, soft.map(|s| s.1))
+    (wall, soft.map(|s| s.1), hit.map(|h| h.entity))
 }
 
 /// Where a ray enters a box; 0 from inside it.
@@ -182,7 +182,7 @@ fn work(
     let now = time.elapsed_secs();
 
     let carried = all.carried.as_ref().map(|c| c.0.clone());
-    let (wall, aimed) = looked_at(&eye, &space, *body, carried.as_deref(), &shells, &things);
+    let (wall, aimed, _) = looked_at(&eye, &space, *body, carried.as_deref(), &shells, &things);
     let at = eye.translation + *eye.forward() * wall.unwrap_or(HELD);
     let spot = |up: f32| {
         let off = origin.here(IVec2::ZERO);
@@ -333,18 +333,19 @@ fn point(
     space: SpatialQuery,
     (eye, body): (Single<&Transform, With<PlayerCamera>>, Single<(Entity, &crate::player::motion::Motion), With<Player>>),
     (shells, things): (Query<&Shell>, Query<(&Put, &GlobalTransform)>),
+    (names, parents): (Query<&Name>, Query<&ChildOf>),
     mut ui: MessageWriter<ToUi>,
 ) {
     let Some(ask) = asked.read().filter_map(|a| if let ToGame::Point { ask } = a { Some(*ask) } else { None }).last() else { return };
     let (player, motion) = *body;
     let off = origin.here(IVec2::ZERO);
-    let world = |p: Vec3| [p.x - off.x, p.y, p.z - off.y].map(|v| (v * 100.0).round() / 100.0);
-    let (wall, aimed) = looked_at(&eye, &space, player, None, &shells, &things);
+    let world = |p: Vec3| [p.x - off.x, p.y, p.z - off.y].map(|v| (f64::from(v) * 100.0).round() / 100.0);
+    let (wall, aimed, what) = looked_at(&eye, &space, player, None, &shells, &things);
     let standing: serde_json::Map<String, serde_json::Value> = things.iter().filter(|(p, _)| !all.coming(&p.name)).map(|(p, at)| (p.name.clone(), json!({ "thing": p.thing, "foot": at.translation().y, "solid": p.solid_now() }))).collect();
     let here = json!({
         "area": area.id, "feet": world(motion.pos - Vec3::Y * motion.half()), "eye": world(eye.translation),
         "turn": eye.forward().z.atan2(eye.forward().x).to_degrees().rem_euclid(360.0).round(),
-        "looks_at": wall.map(|far| world(eye.translation + *eye.forward() * far)), "far": wall, "thing": aimed,
+        "looks_at": wall.map(|far| world(eye.translation + *eye.forward() * far)), "far": wall, "thing": aimed, "on_ground": what.is_some_and(|e| is_land(e, &names, &parents)),
         "standing": standing, "faults": all.faults, "hour": now.map(|n| n.hour),
     });
     ui.write(ToUi::Pointed { ask, here });

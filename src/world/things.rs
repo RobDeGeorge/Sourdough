@@ -1,6 +1,6 @@
 //! Things placed by hand while the game runs, or by a file: a model and a few words each (note: build mode, #115).
 //! What stands is one list, name by name. It comes from kora with the news (`src/ui/desktop/build.rs`), which also keeps the
-//! last good one beside the game; where nobody has built yet, from `assets/areas/<id>/things.json`. How to place them: `placing.rs`.
+//! last good one beside the game; where nobody has built yet, from `assets/things/placed/<id>.json`. How to place them: `placing.rs`.
 //!
 //! Nothing in the list can stop the game. What makes no sense is left out by itself, one whose model will not come keeps
 //! standing as it was, and `Placed::faults` says why.
@@ -239,7 +239,7 @@ impl Plugin for ThingsPlugin {
 
 /// What the game was shipped with. A file that cannot be read is told of, and nothing stands.
 fn shipped(area: &str) -> HashMap<String, Value> {
-    let path = assets_folder().join("areas").join(area).join("things.json");
+    let path = assets_folder().join("things/placed").join(format!("{area}.json"));
     let Ok(text) = std::fs::read(&path) else { return default() };
     serde_json::from_slice(&text).unwrap_or_else(|err| {
         error!("{}: {err}. Nothing of it stands", path.display());
@@ -454,6 +454,12 @@ fn all_nodes<'a>(gltf: &Gltf, nodes: &'a Assets<GltfNode>) -> Vec<(&'a GltfNode,
     out
 }
 
+/// The land itself, not what lies or stands on it.
+pub fn is_land(e: Entity, names: &Query<&Name>, parents: &Query<&ChildOf>) -> bool {
+    let is = |e: Entity| names.get(e).is_ok_and(|n| n.as_str() == "Ground");
+    is(e) || parents.get(e).is_ok_and(|p| is(p.parent()))
+}
+
 /// The ground there, and not what lies on it: `None` while nobody knows.
 fn ground(at: Vec3, firm: &Firm, space: &SpatialQuery, names: &Query<&Name>, parents: &Query<&ChildOf>) -> Option<f32> {
     if !firm.at(at) {
@@ -461,8 +467,7 @@ fn ground(at: Vec3, firm: &Firm, space: &SpatialQuery, names: &Query<&Name>, par
     }
     let from = at.with_y(300.0);
     let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
-    let is = |e: Entity| names.get(e).is_ok_and(|n| n.as_str() == "Ground");
-    let land = |e: Entity| is(e) || parents.get(e).is_ok_and(|p| is(p.parent()));
+    let land = |e: Entity| is_land(e, names, parents);
     space.cast_ray_predicate(from, Dir3::NEG_Y, 600.0, true, &filter, &land).or_else(|| space.cast_ray(from, Dir3::NEG_Y, 600.0, true, &filter)).map(|h| from.y - h.distance)
 }
 

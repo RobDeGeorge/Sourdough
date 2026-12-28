@@ -22,7 +22,6 @@ the last line says whether it stands in the game, and after how many seconds.
 import json, os, re, shutil, sys, time, urllib.error, urllib.request
 
 SERVER = os.environ.get("MINDTIDE_SERVER", "127.0.0.1:8800").removeprefix("http://").rstrip("/")
-KEPT = os.environ.get("MINDTIDE_BUILD", "/home/kora/mindtide-board/build")
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 ASSETS = os.path.join(ROOT, "assets")
 
@@ -43,6 +42,14 @@ def ask(path, body=None):
             stop(f"the server said {err.code}")
     except OSError as err:
         stop(f"the server does not answer: {err}")
+
+
+def kept():
+    """Where this server keeps it all."""
+    folder = ask("/api/build").get("folder")
+    if not folder or not os.path.isdir(folder):
+        stop("this works on kora only, where the server keeps its files")
+    return folder
 
 
 def heres():
@@ -138,7 +145,7 @@ def spot(args, h=None):
         import math
         ahead = math.radians(h["turn"])
         n, y, e = h["looks_at"]
-        return [n - back * math.cos(ahead) - right * math.sin(ahead), e - back * math.sin(ahead) + right * math.cos(ahead)], None if right or back else y + up
+        return [n - back * math.cos(ahead) - right * math.sin(ahead), e - back * math.sin(ahead) + right * math.cos(ahead)], None if (right or back) and h.get("on_ground") else y + up
     if at:
         return [number(v, "--at") for v in at], None if high is None else number(high, "--high") + up
     return None, None
@@ -163,7 +170,7 @@ def main():
 
     if what == "where":
         for h in heres() or stop("no game answers"):
-            print(f"{h['host']}: {h['area']}, stands at {h['feet'][0]} {h['feet'][2]}, height {h['feet'][1]}, looks {h['turn']:.0f} degrees from north, " + (f"at {h['looks_at'][0]} {h['looks_at'][2]}, height {h['looks_at'][1]}, {h['far']:.1f} m off" if h["looks_at"] else "into the sky") + (f", which is {h['thing']}" if h["thing"] else ""))
+            print(f"{h['host']}: {h['area']}, stands at {h['feet'][0]} {h['feet'][2]}, height {h['feet'][1]:.2f}, looks {h['turn']:.0f} degrees from north, " + (f"at {h['looks_at'][0]:.2f} {h['looks_at'][2]:.2f}, height {h['looks_at'][1]:.2f}, {h['far']:.1f} m off" if h["looks_at"] else "into the sky") + (f", which is {h['thing']}" if h["thing"] else ""))
             for n, why in h["faults"].items():
                 print(f"  FAULT {n}: {why}")
     elif what == "list":
@@ -230,13 +237,16 @@ def main():
             raw = fh.read()
         if raw[:4] != b"glTF" or len(raw) > 32 << 20:
             stop("that is no .glb of at most 32 MB")
-        to = os.path.join(KEPT, "models", name + ".glb")
+        if len(raw) < 20 or int.from_bytes(raw[8:12], "little") != len(raw):
+            stop("that .glb is cut short or damaged")
+        to = os.path.join(kept(), "models", name + ".glb")
         os.makedirs(os.path.dirname(to), exist_ok=True)
         with open(to + ".new", "wb") as fh:
             fh.write(raw)
         os.replace(to + ".new", to)
         print(f"{name}: {len(raw) >> 10} KB, for every game that runs")
     elif what == "pack":
+        KEPT = kept()
         for f in sorted(os.listdir(KEPT)):
             if f.endswith(".things.json"):
                 its = f[:-len(".things.json")]
@@ -246,7 +256,8 @@ def main():
                     print(f"NOTE there is no area {its} in this folder")
                     continue
                 models = {t["model"] for t in things.values()} & {m[:-4] for m in os.listdir(os.path.join(KEPT, "models")) if m.endswith(".glb")} if os.path.isdir(os.path.join(KEPT, "models")) else set()
-                shutil.copyfile(os.path.join(KEPT, f), os.path.join(ASSETS, "areas", its, "things.json"))
+                os.makedirs(os.path.join(ASSETS, "things/placed"), exist_ok=True)
+                shutil.copyfile(os.path.join(KEPT, f), os.path.join(ASSETS, "things/placed", its + ".json"))
                 for m in sorted(models):
                     shutil.copyfile(os.path.join(KEPT, "models", m + ".glb"), os.path.join(ASSETS, "things/kit", m + ".glb"))
                 print(f"{its}: {len(things)} things" + (f", and the models {', '.join(sorted(models))}" if models else ""))
