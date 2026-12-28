@@ -14,6 +14,8 @@
                                         textures, land, views and routes as they lie here, committed or not. Rust of your own is not in it
   photo and walk without it, from 28 December 00:30: refused where they would compile, for first looks happen on the bus.
         --alone "why" does it all the same (a crash, a hang, the engine); the why is written down for `scripts/desk builds`
+  photo and walk --drawn draw as Automatic ends up on zion: shapes 2.5 times as far, shadows to 240 m. --plain draws kora's level,
+        and MINDTIDE_FAR or MINDTIDE_LEVEL, if set, decides. MINDTIDE_ON=a,b and MINDTIDE_OFF=c turn switches for one run
   build --bus                           this one is the bus: the refusal above names it
   ... --on zion|rhea                    only there. Pictures to be compared belong on one machine
   ... --as-is                           with what is not committed yet. A trial: it counts for no check
@@ -47,6 +49,7 @@ def builder(release):
     return "release" if release else "build", src, (f"export PATH=$HOME/rust/bin:$PATH CARGO_TARGET_DIR=$HOME/target BEVY_ASSET_ROOT=$HOME/{src}; "
                                                     f"{'renice -n 19 $$ >/dev/null; ' if release else ''}cd ~/{src} && ")
 COMPILES = os.path.join(os.environ.get("MINDTIDE_DASHBOARD", "/home/kora/mindtide-board/dashboard"), "compiles.log")
+AUTOMATIC = "2.5"  # times as far: what Automatic (src/ui/desktop/finer.rs) reaches on zion; with it comes the second shadow map (lights.rs)
 HOST = "zion"  # or rhea, see `choose`
 KEEP, FEW, ROOM = 6, 3, 30  # so many commits stay there, besides those in use; only FEW when less than ROOM GB of disk are free
 BAD = ("failed to process", "shaders are still not built", "panicked at")
@@ -286,11 +289,24 @@ def build(what, commit, lies, release=False, beside=False):
                     print(f.read().rstrip())
 
 
+def seen_as(plain):
+    """What a drawn run is told about how much is to be seen: as whoever calls has set it, else what Automatic reaches on zion."""
+    if "MINDTIDE_FAR" in os.environ or "MINDTIDE_LEVEL" in os.environ:
+        return {}  # `game` passes them on
+    return {"MINDTIDE_FAR": "1" if plain else AUTOMATIC}
+
+
+def where(settings):
+    """The machine and what was to be seen there: only pictures of which both agree can be laid side by side."""
+    told = {k: settings.get(k, os.environ.get(k)) for k in ("MINDTIDE_LEVEL", "MINDTIDE_FAR", "MINDTIDE_ON", "MINDTIDE_OFF")}
+    return ", ".join([HOST] + [f"{k[9:].lower()} {v}" for k, v in told.items() if v])
+
+
 def game(program, at, settings, limit, screen=False, say=print):
     """One run in a folder of its own, with a journal and settings of its own. Gives its end."""
     room = f"$HOME/runs/{os.getpid()}"
-    # The hour, how shapes change (src/world/soft.rs), an open menu and what the picture may cost, as whoever calls has set them.
-    settings = {k: os.environ[k] for k in ("MINDTIDE_HOUR", "MINDTIDE_STEPS", "MINDTIDE_OPEN", "MINDTIDE_FINER", "MINDTIDE_FAR", "MINDTIDE_SHADOWS") if k in os.environ} | settings
+    # Switches, the hour, how shapes change (src/world/soft.rs), an open menu and what the picture may cost, as whoever calls has set them.
+    settings = {k: os.environ[k] for k in ("MINDTIDE_HOUR", "MINDTIDE_STEPS", "MINDTIDE_OPEN", "MINDTIDE_FINER", "MINDTIDE_FAR", "MINDTIDE_LEVEL", "MINDTIDE_SHADOWS", "MINDTIDE_ON", "MINDTIDE_OFF") if k in os.environ} | settings
     words = " ".join(f"{k}={shlex.quote(v)}" for k, v in settings.items())
     with afar.place(HOST, "game", afar.SIDE_BY_SIDE) as place:
         # Two hidden screens begun at the same moment must not take the same number.
@@ -319,6 +335,8 @@ def drawn(program, at, settings, to, limit):
     if os.path.isdir(to):
         os.rename(to, before)
     afar.sync(HOST, [f"{room}/shots/"], to + "/", back=True)
+    with open(to + "/where.txt", "w") as f:  # another card draws a little differently, another level very much so
+        f.write(where(settings))
     afar.ssh(HOST, f"rm -rf {room}")
     bad = [line for line in said if any(b in line.lower() for b in BAD)]
     if bad:
@@ -589,7 +607,7 @@ def main():
         del words[at:at + 2]
     flags = [w for w in words if w.startswith("--")]
     words = [w for w in words if not w.startswith("--")]
-    if set(flags) - {"build": {"--release", "--beside", "--bus"}, "walk": {"--drawn"}}.get(what, set()) - {"--as-is"} or (what == "photo") != (len(words) in (1, 2) and what == "photo"):
+    if set(flags) - {"build": {"--release", "--beside", "--bus"}, "walk": {"--drawn", "--plain"}, "photo": {"--plain"}}.get(what, set()) - {"--as-is"} or (what == "photo") != (len(words) in (1, 2) and what == "photo"):
         afar.stop(__doc__.strip())
     if "--as-is" not in flags and not bus and git("status", "--porcelain", "--", *THINGS, ":!tests/views", ":!tests/routes"):
         afar.stop("commit your work first, they get the last commit; or --as-is, for a trial")
@@ -620,10 +638,10 @@ def main():
     if what == "photo":
         views = "_".join(words)
         here = f"target/zion/photo-{views}"
-        well = drawn(program, at, {"MINDTIDE_AREA": words[0], "MINDTIDE_PHOTOS": bring(f"tests/views/{views}.json"), "RUST_LOG": "warn"}, here, 400)
+        well = drawn(program, at, {"MINDTIDE_AREA": words[0], "MINDTIDE_PHOTOS": bring(f"tests/views/{views}.json"), "RUST_LOG": "warn"} | seen_as("--plain" in flags), here, 400)
         before = here + ".before"
-        with open(here + "/where.txt", "w") as f:  # another card draws a little differently
-            f.write(HOST)
+        with open(here + "/where.txt") as f:
+            now = f.read()
         shots = sorted(os.path.join(here, f) for f in os.listdir(here) if f.endswith(".png"))
         if not shots:
             afar.stop("no pictures came: " + here + ".log")
@@ -632,10 +650,10 @@ def main():
         last = "zion"
         with contextlib.suppress(OSError), open(before + "/where.txt") as f:
             last = f.read()
-        if os.path.isdir(before) and last != HOST:
-            print(f"not compared: the last ones were taken on {last}, these on {HOST}")
+        if os.path.isdir(before) and last != now:
+            print(f"not compared: the last ones were taken on {last}; these on {now}")
         elif os.path.isdir(before):
-            print(f"beside the last time these were taken on {HOST}:")
+            print(f"beside the last time these were taken on {now}:")
             subprocess.run([sys.executable, os.path.join(afar.SCRIPTS, "look/compare.py"), before, here, here + "/changed.jpg"])
         sys.exit(0 if well else 1)
     if what == "walk":
@@ -644,7 +662,7 @@ def main():
             short = os.path.basename(route)[:-5]
             print("== " + route, flush=True)
             if "--drawn" in flags:
-                well = drawn(program, at, {"MINDTIDE_AREA": area_of(route), "MINDTIDE_ROUTE": bring(route), "RUST_LOG": "error"}, f"target/zion/{short}", 600)
+                well = drawn(program, at, {"MINDTIDE_AREA": area_of(route), "MINDTIDE_ROUTE": bring(route), "RUST_LOG": "error"} | seen_as("--plain" in flags), f"target/zion/{short}", 600)
             else:
                 well = game(program, at, {"MINDTIDE_BLIND": "1", "MINDTIDE_AREA": area_of(route), "MINDTIDE_ROUTE": bring(route), "RUST_LOG": "error,bevy_extract=off"}, 900) == 0
             if not well:
