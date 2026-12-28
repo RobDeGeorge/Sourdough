@@ -14,6 +14,7 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
 use super::boat::BOAT;
+use super::timber::{self, Timber};
 use super::day::Now;
 use super::flight::{Craft, EDGE, FASTEST, Felt, Footing, Helm, Rest};
 use super::lights::SHADOW_ONLY;
@@ -479,9 +480,8 @@ fn fly(
     sea: Sea,
     player: Single<(Entity, &Motion), With<Player>>,
     mut ships: Query<(Entity, &mut Ship, &mut Transform)>,
-    mut splashes: MessageWriter<Splash>,
-    mut dusts: MessageWriter<Dust>,
-    mut ui: MessageWriter<ToUi>,
+    (mut splashes, mut dusts, mut ui): (MessageWriter<Splash>, MessageWriter<Dust>, MessageWriter<ToUi>),
+    trees: Query<(&Timber, &GlobalTransform)>,
 ) {
     let (me, body) = *player;
     let (dt, t) = (time.delta_secs(), time.elapsed_secs());
@@ -497,7 +497,7 @@ fn fly(
         let water = sea.surface(ship.craft.pos);
         // Parked and cold, she needs looking after only when the sea comes in.
         let rest = footing(&space, me, &ship.craft, 260.0);
-        let was = ship.craft.vel;
+        let (was, came) = (ship.craft.vel, ship.craft.pos);
         let felt: Felt = ship.craft.step(&helm, rest, water, dt);
         let under = rest.map_or(f32::MIN, |r| r.height).max(water.unwrap_or(f32::MIN));
         ship.high = if under == f32::MIN { 0.0 } else { (ship.craft.pos.y - under).max(0.0) };
@@ -523,6 +523,18 @@ fn fly(
                     }
                 }
             }
+            let (round, reach) = (ship.craft.pos, timber::REACH + 1.0);
+            let mut wood = vec![];
+            for (tree, at) in &trees {
+                if at.translation().distance(round) < 30.0 {
+                    wood.extend(tree.near(&at.compute_transform(), round, reach));
+                }
+            }
+            let struck = timber::stop(&mut ship.craft, came, &wood);
+            if struck > 1.2 {
+                info!("ship: against wood at {:.1}, {struck:.1} m/s", ship.craft.pos);
+            }
+            hard = hard.max(struck);
             if hard > 1.2 {
                 ship.shaken = (hard * 0.12).min(1.0);
                 ui.write(ToUi::Sound { what: "clang", gain: (hard * 0.09).min(1.0) * near, way: hear(ship.craft.pos) });

@@ -23,6 +23,14 @@ impl BeamMaterial {
     pub fn beam(color: LinearRgba) -> Self {
         Self { glow: Glow { color, shape: Vec4::new(2.2, 1.0, 0.0, 0.0) } }
     }
+
+    pub fn strength(&self) -> f32 {
+        self.glow.color.alpha
+    }
+
+    pub fn set_strength(&mut self, strength: f32) {
+        self.glow.color.alpha = strength;
+    }
 }
 
 impl Material for BeamMaterial {

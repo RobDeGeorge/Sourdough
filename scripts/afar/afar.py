@@ -4,21 +4,31 @@ Both are the owner's own machines. We are `mindtide` there, without admin rights
 `guard.sh`, which stands still while a game runs, while the owner's toggle says BUSY, or while the card is too hot.
 Never send anything to the owner's dashboard from zion: what comes from there counts as the owner's own answer.
 """
-import contextlib, fcntl, os, shlex, subprocess, sys, threading, time
+import contextlib, fcntl, os, re, shlex, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 SCRIPTS = os.path.dirname(HERE)
 WORK = "/home/kora/mindtide-work"
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"]
-HOT = {"zion": 0, "rhea": 85}
+HOT = {"zion": 85, "rhea": 85}  # card or processor: there we stand still, and go on below ten less
+# Which threads are ours, six for each kind of work. On rhea all of ours share two of the slow
+# ones, and that is its limit (measured 27 December): four of them went from 45 to 91 C within two seconds, twenty threads to 100.
+CORES = {"zion": {"build": "0-2,8-10", "game": "3-5,11-13", "bake": "0-2,8-10"}, "rhea": {"build": "12,13", "game": "12,13"}}
 LEAST_GB = {"zion": 15, "rhea": 20}
 SIDE_BY_SIDE = 2  # so many games of ours at once on zion, and one build beside them
+TOLD = re.compile(r"@@(waiting|working|temp|busy|refused|picture)\b")
 BUSY = 75  # what we end with when it is not our turn: build on kora instead, or wait
+
+
+class Stopped(SystemExit):
+    def __init__(self, why, code):
+        super().__init__(code)
+        self.why = why
 
 
 def stop(why, code=1):
     print(why, file=sys.stderr)
-    sys.exit(code)
+    raise Stopped(why, code)
 
 
 def ssh(host, command, **more):
@@ -43,14 +53,24 @@ def toggle(host):
     return said.returncode == 0
 
 
-def ready(host, beside=False):
-    """Before anything is sent there: is it us, is it free, is there room?"""
+def ready(host, beside=False, tell=False, kind="game"):
+    """Before anything is sent there: is it us, is it free, is there room? If not it ends, or with `tell` says why.
+    That we are somebody else there always ends it."""
+    try:
+        ready_or_stop(host, beside, kind)
+    except Stopped as no:
+        if not tell or no.code == 77:
+            raise
+        return no.why
+
+
+def ready_or_stop(host, beside, kind):
     ours(host)
     sync(host, [os.path.join(HERE, "guard.sh")], ".guard/")
     if not toggle(host):
         stop(f"{host} is BUSY: the owner has set it so, or the dashboard does not answer", BUSY)
     ssh(host, "rm -f ~/.hold; touch ~/.free", timeout=25)
-    seen = look(host, beside)
+    seen = look(host, beside, kind)
     if seen.get("free") != "yes":
         stop(f"{host}: {seen.get('free', 'does not say whether it is free')}", BUSY)
     if int(seen.get("room") or 0) < LEAST_GB[host]:
@@ -65,7 +85,7 @@ def sync(host, what, to, back=False, more=()):
     ends = [f"{host}:{w}" for w in what] + [to] if back else [*what, f"{host}:{to}"]
     made = subprocess.run(["rsync", "-a", "-e", " ".join(SSH), *more, *ends], text=True, capture_output=True)
     if made.returncode:
-        stop(f"rsync with {host}: {made.stderr.strip()}")
+        stop(f"rsync with {host}: {made.stderr.strip()}", BUSY)  # not the work's fault: somewhere else, or later
 
 
 def alone(host):
@@ -99,6 +119,17 @@ def together(host):
     return lock
 
 
+def taken(name):
+    lock = grab(name)
+    if lock:
+        lock.close()
+    return not lock
+
+
+def full(host, what, many=1):
+    return all(taken(f".{host}-{what}-{n}.lock") for n in range(many))
+
+
 @contextlib.contextmanager
 def place(host, what, many=1):
     """One of so many places for `what` on that machine; gives its number, and waits while all are taken."""
@@ -114,16 +145,16 @@ def place(host, what, many=1):
         got[1].close()
 
 
-def look(host, beside=False):
+def look(host, beside=False, kind="game"):
     """What the machine says of itself: free, temp, room."""
-    said = ssh(host, f"{'BESIDE=1 ' if beside else ''}bash .guard/guard.sh 0 0 - --look", timeout=40).stdout
+    said = ssh(host, f"{'BESIDE=1 ' if beside else ''}KIND={kind} bash .guard/guard.sh 0 0 - --look", timeout=40).stdout
     return dict(line[2:].split(" ", 1) for line in said.splitlines() if line.startswith("@@") and " " in line)
 
 
-def run(host, command, pictures="-", hear=lambda what, words: None, say=print, beside=False, limit=0, low=3):
+def run(host, command, pictures="-", hear=lambda what, words: None, say=print, beside=False, limit=0, low=3, cores="game"):
     """Inside the guard. `hear` gets what it tells; the rest goes to `say`. Gives the command's own end."""
     heard = f".free-{os.getpid()}"  # our own: what another job of ours says of kora says nothing about this one
-    line = f"touch ~/.free ~/{heard}; {'BESIDE=1 ' if beside else ''}HEARD={heard} LIMIT={int(limit)} LOW={int(low)} exec bash .guard/guard.sh {HOT[host]} {LEAST_GB[host]} {shlex.quote(pictures)} bash -c {shlex.quote(command)}"
+    line = f"touch ~/.free ~/{heard}; {'BESIDE=1 ' if beside else ''}HEARD={heard} LIMIT={int(limit)} LOW={int(low)} KIND={cores} CORES={CORES[host][cores]} exec bash .guard/guard.sh {HOT[host]} {LEAST_GB[host]} {shlex.quote(pictures)} bash -c {shlex.quote(command)}"
     job = subprocess.Popen([*SSH, host, line], text=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, errors="replace")
     ended = threading.Event()
 
@@ -139,18 +170,28 @@ def run(host, command, pictures="-", hear=lambda what, words: None, say=print, b
             if ended.wait(10):
                 return
 
+    warm, hot = 0, False  # how often it has stood still for the heat: told once, and how often at the end
     watcher = threading.Thread(target=watch)
     watcher.start()
     try:
         for text in job.stdout:
             text = text.rstrip("\n")
+            inside = TOLD.search(text)
+            if inside and inside.start():  # the guard spoke in the middle of a line, as among the dots of the unit tests
+                say(text[:inside.start()])
+                text = text[inside.start():]
             if text.startswith("@@"):
                 what, _, words = text[2:].partition(" ")
-                if what in ("busy", "refused", "waiting", "working"):
+                if what in ("waiting", "busy", "refused"):  # "working" ends the pause, not what is said about it
+                    hot = what == "waiting" and words.startswith("too hot")
+                warm += hot and what == "waiting"
+                if what in ("busy", "refused", "waiting", "working") and (not hot or (warm == 1 and what == "waiting")):
                     print(f"{host}: {what} {words}".rstrip(), flush=True)
                 hear(what, words)
             else:
                 say(text)
+        if warm > 1:
+            print(f"{host}: stood still {warm} times because it was too hot", flush=True)
         return job.wait()
     finally:
         ended.set()
