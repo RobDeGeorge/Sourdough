@@ -59,7 +59,7 @@ mod surf;
 mod tables;
 pub mod tide;
 pub mod strewn;
-mod shoal;
+pub mod shoal;
 mod survey;
 pub mod tiles;
 pub mod tune;

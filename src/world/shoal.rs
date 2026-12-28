@@ -27,7 +27,7 @@ use crate::player::PlayerCamera;
 use crate::state::AppState;
 use crate::switches::Switches;
 
-const MANY: usize = 64;
+const MANY: usize = 80;
 /// Roughly where a shoal lives, x and z: over the weed, a little way out from the dock.
 const HOMES: [Vec2; 1] = [Vec2::new(5.5, -14.0)];
 /// How deep they like it at the middle of the tide, and the least they put up with.
@@ -274,11 +274,16 @@ impl Material for FishMaterial {
     }
 }
 
+/// The middle of the first shoal, for whoever wants to look at it.
+#[derive(Resource, Default)]
+pub struct Heart(pub Vec3);
+
 pub struct ShoalPlugin;
 
 impl Plugin for ShoalPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<FishMaterial>::default())
+        app.init_resource::<Heart>()
+            .add_plugins(MaterialPlugin::<FishMaterial>::default())
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Shoals>())
             .add_systems(OnEnter(AppState::Building), begin)
             .add_systems(Update, (live, light).chain().run_if(resource_exists::<Shoals>.and_then(resource_exists::<CurrentArea>).and_then(in_state(AppState::Playing))));
@@ -358,6 +363,7 @@ fn live(
     time: Res<Time>,
     eye: Single<&Transform, With<PlayerCamera>>,
     mut shifts: MessageReader<Shifted>,
+    mut heart: ResMut<Heart>,
     mut fish: Query<(&OfShoal, &mut Transform, &mut MeshTag, &mut Mesh3d, &mut Visibility), Without<PlayerCamera>>,
 ) {
     let (Some(level), Some(middle)) = (sea.level(), area.def.water_level_y) else { return };
@@ -388,7 +394,9 @@ fn live(
     }
     let who = eye.translation;
     let dt = time.delta_secs().min(0.05);
-    let fast = shoals.before.map_or(0.0, |b| (who + moved - b).length() / dt.max(1e-3)).min(3.0);
+    // Who has just been put here from elsewhere did not swim here.
+    let fast = shoals.before.map_or(0.0, |b| (who + moved - b).length() / dt.max(1e-3));
+    let fast = if fast > 12.0 { 0.0 } else { fast };
     shoals.before = Some(who);
     // Wading counts too: legs are in the water, a metre and a half below the eyes.
     let threat = (who.y < level + 1.5 && water.at(who.xz()).is_some()).then(|| (who.with_y(who.y.min(level - 0.35)), fast));
@@ -396,6 +404,9 @@ fn live(
         if dt > 0.0 && school.home.distance(who.xz()) < SEEN + ROAM {
             school.swim(&water, threat, dt);
         }
+    }
+    if let Some(school) = shoals.schools.iter().flatten().next() {
+        heart.0 = school.fish.iter().map(|f| f.at).sum::<Vec3>() / school.fish.len() as f32;
     }
     for (of, mut at, mut tag, mut shape, mut shown) in &mut fish {
         let Some(Some(school)) = shoals.schools.get(of.0) else { continue };
