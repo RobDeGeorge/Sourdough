@@ -119,7 +119,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let water = vec3<f32>(0.014, 0.036, 0.032) * air.hour.y;
         // The way down and up again: red goes first.
         let gone = exp(-depth * (1.0 + 1.0 / max(-down.y, 0.3)) * vec3<f32>(1.25, 0.80, 0.95));
-        under = mix(body, water + (ground - water) * gone, bedded);
+        // Where it bends down over an edge there is no bed under it any more, only water.
+        let lies = max(high, 1.0 - smoothstep(0.22, 0.60, steep));
+        under = mix(body, water + (ground - water) * gone, bedded * lies);
     }
     @if(VIEW_TRANSMISSION_TEXTURE)
     if still > 0.99 {
