@@ -1,0 +1,109 @@
+"""Closes the ground over the way in behind the waterfall (notes 50, 67, 78).
+
+    python3 blender/fall_lip.py [cave.glb]
+
+The land leaves `back` of its plan open from top to bottom; the cliff in things/cave.glb fills that only to
+just under the bed of the stream, so the banks on both sides of the lip stood open to the sky. This puts the
+ground's own squares back there, above the passage, into `Cave_3`. Run it after blender/cave.py and after
+the tiles are baked. Running it twice is refused.
+"""
+import json, struct, sys
+from pathlib import Path
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+GLB = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "assets/things/cave.glb"
+TILES = ROOT / "assets/areas/island_cove/tiles"
+PART, MARK = "Cave_3", "lip"
+UNDER = 1.6  # metres it goes down behind the cliff's upper edge, whose sides are ragged
+
+plan = json.loads((TILES / "tiles.json").read_text())
+N, WIDE = plan["points"], plan["tile"]
+STEP = WIDE / (N - 1)
+files = {}
+
+
+def point(x, z):
+    """Height, normal and cover of the land at one of its points, as `Points` in src/world/tiles.rs reads them."""
+    tx, ty = int(np.floor(x / WIDE)), int(np.floor(-z / WIDE))
+    raw = files.setdefault((tx, ty), (TILES / f"at_{tx}_{ty}.land").read_bytes())
+    k = round((-z - ty * WIDE) / STEP) * N + round((x - tx * WIDE) / STEP)
+    high = plan["low"] + struct.unpack_from("<H", raw, k * 2)[0] / 65535 * (plan["high"] - plan["low"])
+    a, b = (v / 32767 for v in struct.unpack_from("<2h", raw, N * N * 2 + k * 4))
+    cover = [v / 255 for v in raw[N * N * 6 + k * 4: N * N * 6 + k * 4 + 4]]
+    return np.array([x, high, z, a, max(0, 1 - a * a - b * b) ** 0.5, -b, *cover])
+
+
+def above(corners, low):
+    """What of a triangle lies above a height."""
+    out = []
+    for p, q in zip(corners, corners[1:] + corners[:1]):
+        if p[1] >= low:
+            out.append(p)
+        if (p[1] >= low) != (q[1] >= low):
+            out.append(p + (q - p) * (low - p[1]) / (q[1] - p[1]))
+    return [(out[0], out[i], out[i + 1]) for i in range(1, len(out) - 1)]
+
+
+west, _, east, front = plan["hole"]
+mouth = np.array([(west + east) / 2, 0, front])
+mouth[1] = point(mouth[0], front + 2)[1]
+
+raw = GLB.read_bytes()
+size = struct.unpack_from("<I", raw, 12)[0]
+g, data = json.loads(raw[20:20 + size]), bytearray(raw[28 + size:])
+mesh = next(m for m in g["meshes"] if m["name"] == PART)
+if (mesh.get("extras") or {}).get(MARK):
+    sys.exit("it is in there already")
+part = mesh["primitives"][0]
+
+
+def read(number, kind, wide):
+    a = g["accessors"][number]
+    v = g["bufferViews"][a["bufferView"]]
+    return np.frombuffer(bytes(data), kind, a["count"] * wide, v.get("byteOffset", 0) + a.get("byteOffset", 0)).reshape(-1, wide)
+
+
+names = part["attributes"]
+at, up, cover = read(names["POSITION"], "<f4", 3), read(names["NORMAL"], "<f4", 3), read(names["COLOR_0"], "<u2", 4)
+faces = read(part["indices"], "<u2", 1).ravel()
+low = mouth[1] + at[:, 1].max() - UNDER
+
+x0, z0, x1, z1 = plan["back"]
+new = []
+for i in range(round((x1 - x0) / STEP)):
+    for j in range(round((z1 - z0) / STEP)):
+        x, z = x0 + i * STEP, z1 - j * STEP
+        a, b, c, d = point(x, z), point(x + STEP, z), point(x + STEP, z - STEP), point(x, z - STEP)
+        # The same diagonal as `ground` in tiles.rs.
+        two = [[a, b, d], [b, c, d]] if abs(a[1] - c[1]) > abs(b[1] - d[1]) else [[a, b, c], [a, c, d]]
+        new += [t for three in two for t in above(three, low)]
+new = np.array(new).reshape(-1, 10)
+assert len(new), "nothing lies above the cliff"
+at = np.vstack([at, new[:, :3] - mouth])
+up = np.vstack([up, new[:, 3:6] / np.linalg.norm(new[:, 3:6], axis=1, keepdims=True)])
+cover = np.vstack([cover, np.round(new[:, 6:] * 65535)])
+faces = np.concatenate([faces, np.arange(len(at) - len(new), len(at))])
+assert len(at) < 65535
+
+
+def put(number, values, kind):
+    a = g["accessors"][number]
+    data.extend(b"\0" * (-len(data) % 4))
+    v = g["bufferViews"][a["bufferView"]]
+    values = values.astype(kind)
+    v["byteOffset"], v["byteLength"] = len(data), values.nbytes
+    a["count"], a["byteOffset"] = (values.size if values.ndim == 1 else len(values)), 0
+    if "min" in a and values.ndim == 2:
+        a["min"], a["max"] = values.min(0).tolist(), values.max(0).tolist()
+    data.extend(values.tobytes())
+
+
+put(names["POSITION"], at, "<f4"); put(names["NORMAL"], up, "<f4"); put(names["COLOR_0"], cover, "<u2"); put(part["indices"], faces, "<u2")
+mesh["extras"] = {MARK: True}
+data.extend(b"\0" * (-len(data) % 4))
+g["buffers"][0]["byteLength"] = len(data)
+text = json.dumps(g, separators=(",", ":")).encode()
+text += b" " * (-len(text) % 4)
+GLB.write_bytes(struct.pack("<4sII", b"glTF", 2, 28 + len(text) + len(data)) + struct.pack("<I4s", len(text), b"JSON") + text + struct.pack("<I4s", len(data), b"BIN\0") + data)
+print(f"{len(new) // 3} triangles over the way in, from {low:.1f} to {new[:, 1].max():.1f} m; the mouth lies at {mouth.round(2).tolist()}")
