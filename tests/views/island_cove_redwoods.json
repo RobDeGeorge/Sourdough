@@ -11,4 +11,6 @@
 {"name": "10-oaks-over", "hour": 15, "pos": [20, 40, 110], "target": [52, 22, 155]},
 {"name": "11-crown-near", "pos": [-96, 34, -22], "target": [-106, 30, -14], "hour": 14},
 {"name": "12-bark-touch", "pos": [-104, 9.6, -20], "stand": [-101, -21], "target": [-104, 9.8, -17], "hour": 10},
-{"name": "13-oak-leaves", "pos": [50, 12, 152], "target": [58, 14, 158], "hour": 14}]
+{"name": "13-oak-leaves", "pos": [50, 12, 152], "target": [58, 14, 158], "hour": 14},
+{"name": "14-slope", "pos": [40, 9, 143], "stand": [41, 143], "target": [54, 11, 158], "hour": 15},
+{"name": "15-stream", "pos": [46, 9, 150], "stand": [47, 150], "target": [34, 7, 138], "hour": 17}]

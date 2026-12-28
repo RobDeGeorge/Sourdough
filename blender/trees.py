@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 
 KINDS = Path(__file__).resolve().parent / "tree_kinds"
-BARKS = {"redwood": 0.30, "oak": 0.45}  # in blue: which bark
+BARKS = {"redwood": 0.30, "oak": 0.45, "smooth": 0.15}  # in blue: which bark
 ROOM = 63000  # points one mesh may have
 
 
@@ -266,6 +266,35 @@ def bunches(r, rng, limbs):
     return [np.concatenate(x) for x in (root, way, long)] + [None]
 
 
+BALL = np.array([[1.0, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]])
+BALL_FACES = np.array([[2, 4, 0], [2, 0, 5], [2, 5, 1], [2, 1, 4], [3, 0, 4], [3, 5, 0], [3, 1, 5], [3, 4, 1]])
+
+
+def berries(r, rng, limbs, leaf):
+    """Clusters hanging from the outer twigs, each a flat dome of berries; from further off one lump, then a fleck. How many points."""
+    b = r["berries"]
+    ends = np.array([line[-1] + unit(line[-1] - line[0]) * 0.16 for deep, line, _, _ in limbs if deep == 3])
+    # Where the sun is: the outer ends, most of all.
+    heart = np.median(ends, 0)
+    ends = ends[np.argsort(-np.linalg.norm((ends - heart) * [1, 0.8, 1], axis=1) * rng.uniform(0.55, 1.0, len(ends)))[: b["many"]]]
+    ends = ends[rng.permutation(len(ends))]
+    ends = ends + [0, -0.09, 0] + rng.normal(0, 0.04, ends.shape)
+    red, sway = np.array(b["colour"]), 0.12 + r["sway"] * 0.5
+    points = 0
+    for level, one, size, share in ((0, b["each"], b["size"], 1.0), (1, 1, b["wide"] * 0.8, 1.0), (2, 1, b["wide"] * 1.1, 0.6), (3, 1, b["wide"] * 1.7, 0.2)):
+        heart = np.repeat(ends[: max(1, int(len(ends) * share))], one, 0)
+        n = len(heart)
+        if one > 1:
+            a, q = rng.uniform(0, 6.283, n), np.sqrt(rng.random(n)) * b["wide"]
+            heart = heart + np.stack([np.cos(a) * q, -q * q / b["wide"] * 0.7 + rng.normal(0, size * 0.7, n), np.sin(a) * q], 1)
+        at = heart[:, None] + BALL[None] * size * ([1, 1, 1] if one > 1 else [1, 0.6, 1])
+        tone = red * np.exp(rng.normal(0, 0.16, (n, 1, 1))) * (0.78 + 0.35 * BALL[None, :, 1:2])
+        shape = np.concatenate([np.broadcast_to(tone, at.shape), np.full(at.shape[:2] + (1,), sway)], 2)
+        leaf[level].add(at.reshape(-1, 3), np.tile(BALL, (n, 1)), shape.reshape(-1, 4), np.zeros((n * 6, 2)), (np.arange(n)[:, None, None] * 6 + BALL_FACES).reshape(-1, 3))
+        points = max(points, n * 6)
+    return points
+
+
 def branches(r, rng, trunk):
     """Where each begins, its line, how thick. Short and level, hanging at the ends; longest low in the crown."""
     out = []
@@ -328,14 +357,14 @@ BUNCH_FACES = np.array([f for a, b, c, d in ((0, 1, 5, 6), (1, 0, 8, 7), (1, 2, 
 SLIVER = np.array([[-0.26, 0.10], [0.36, 0.42], [-0.04, 1.0]])
 
 
-def foliage(r, rng, trunk, all_, take, grow, form, faces, seen=1.0):
+def foliage(r, rng, trunk, all_, take, grow, form, faces, seen=1.0, room=ROOM):
     root, way, long, shade = all_
     n = len(root)
     broad = shade is None
     if broad:
         heart, half = (np.percentile(root, 96, axis=0) + np.percentile(root, 4, axis=0)) / 2, (np.percentile(root, 96, axis=0) - np.percentile(root, 4, axis=0)) / 2
         shade = np.zeros(n)
-    pick = np.sort(rng.permutation(n)[: max(8, min(int(n * take), ROOM // len(form)))])
+    pick = np.sort(rng.permutation(n)[: max(8, min(int(n * take), room // len(form)))])
     root, way, long, shade = root[pick], way[pick], long[pick] * grow, shade[pick]
     root = root - way * (long * (1 - 1 / grow) * 0.5)[:, None]  # larger about its own middle, or the crown would grow with it
     n = len(pick)
@@ -368,15 +397,16 @@ def foliage(r, rng, trunk, all_, take, grow, form, faces, seen=1.0):
     color = np.concatenate([tone[:, None] * edge, sway[..., None]], 2)
     m = len(form)
     f = (np.arange(n)[:, None, None] * m + faces[None]).reshape(-1, 3)
-    return at.reshape(-1, 3), np.repeat(up, m, 0), color.reshape(-1, 4), cut(form, n), f
+    return at.reshape(-1, 3), np.repeat(up, m, 0), color.reshape(-1, 4), cut(form, n, 100 * r["crown"].get("cards", 1)), f
 
 
-def cut(form, n):
-    """Where on its frond a corner is, for the shader: across 0 at 20, 24, 28 .. one number for each of fifty different ones, and along."""
+def cut(form, n, first):
+    """Where on its frond a corner is, for the shader: across 0 at 20, 24, 28 .. one number for each of fifty different ones, and along.
+    From 100 on they are fronds of redwood, from 200 on leaves of rowan, 300 twigs of oak, 400 of alder: `leafy` there."""
     if form is not FROND:
         return np.zeros((n * len(form), 2))
     uv = np.repeat(form[None] * [2.0, 1.0], n, 0)
-    uv[..., 0] += 20 + 4 * (100 + np.arange(n) * 7 % 50)[:, None]
+    uv[..., 0] += 20 + 4 * (first + np.arange(n) * 7 % 50)[:, None]
     return uv.reshape(-1, 2)
 
 
@@ -424,8 +454,10 @@ def broad(r, rng, bark, leaf):
             k = [np.arange(len(line)), np.array([0, 2, 4, 6]), np.array([0, 4])][deep]
             limb(bark[1], line[k], radii[k], (5, 3, 3)[deep], trunk.sway(line[k, 1]), trunk.kind)
     few = r["crown"]
-    leaf[0].add(*foliage(r, rng, trunk, needles, 1.0, 1.0, BUNCH, BUNCH_FACES))
-    leaf[1].add(*foliage(r, rng, trunk, needles, few["mid"], few["mid_size"], LANCE, LANCE_FACES))
+    fruit = berries(r, rng, limbs, leaf) if "berries" in r else 0
+    near, mid = ((FROND, FROND_FACES),) * 2 if few.get("cards") else ((BUNCH, BUNCH_FACES), (LANCE, LANCE_FACES))
+    leaf[0].add(*foliage(r, rng, trunk, needles, 1.0, 1.0, *near, room=ROOM - fruit))
+    leaf[1].add(*foliage(r, rng, trunk, needles, few["mid"], few["mid_size"], *mid))
     for level, take, big, sides, rows in ((2, few["far"], few["far_size"], 7, 6), (3, few["last"], few["last_size"], 4, 5)):
         leaf[level].add(*foliage(r, rng, trunk, needles, take, big, SLIVER, np.array([[0, 1, 2]]), 0.95))
         plain = Shape()

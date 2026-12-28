@@ -931,6 +931,41 @@ fn frond(at: vec2<f32>, own: f32, foot: f32) -> vec2<f32> {
     return vec2<f32>(0.60 + 0.26 * edge + 0.22 * k + (luck - 0.5) * 0.30, luck);
 }
 
+// Leaves to both sides of one stalk and one at the tip, on the same cards. sort 2: a leaf of rowan, its leaflets in
+// close pairs, toothed. 3: a twig of oak, lobed leaves. 4: a twig of alder, round ones.
+fn leafy(at: vec2<f32>, sort: f32, own: f32, foot: f32) -> vec2<f32> {
+    let out = abs(at.x) * 0.33;
+    let twig = sort > 2.5;
+    if out < select(0.008, 0.005, twig) + foot * 0.3 && at.y < 0.80 { return select(vec2<f32>(0.80, 0.4), vec2<f32>(0.35, -1.0), twig); }
+    let hand = select(0.0, 1.0, at.x > 0.0);
+    let rows = select(7.5, 3.3, twig);
+    let wide = select(0.052, select(0.082, 0.105, sort > 3.5), twig);
+    // Along a leaf, and across it; the last one points straight on.
+    var k = (at.y - select(0.80, 0.68, twig)) / select(0.26, 0.36, twig);
+    var off = out;
+    var luck = hash2(vec2<f32>(own, 5.0));
+    if k < 0.0 || off > wide * 1.2 {
+        let t = (at.y - out * select(0.42, 0.62, twig)) * rows + select(0.0, hand * 0.45, twig);
+        let row = floor(t);
+        luck = hash2(vec2<f32>(row + own * 11.0, hand + own));
+        if row < select(1.0, 0.0, twig) || row > select(6.0, 2.0, twig) { return vec2<f32>(-1.0, 0.0); }
+        let bow = row - select(3.0, 1.2, twig);
+        k = (out - select(0.0, 0.012, twig)) / (0.31 * (0.82 + 0.18 * luck) * (1.0 - select(0.035, 0.10, twig) * bow * bow));
+        off = abs(fract(t) - 0.5 + select(0.0, (luck - 0.5) * 0.2, twig)) / rows * 0.90;
+    }
+    if k < 0.0 || k > 1.0 { return vec2<f32>(-1.0, 0.0); }
+    let fine = 1.0 - smoothstep(0.004, 0.014, foot);
+    var edge = wide * pow(max(4.0 * k * (1.0 - k), 0.0), 0.55) * (1.12 - 0.30 * k) + (abs(fract(k * 9.0) - 0.5) - 0.25) * 0.010 * fine;
+    if twig { // broadest beyond the middle
+        edge = wide * pow(max(sin(3.1416 * pow(k, 1.35)), 0.0), 0.62);
+        if sort < 3.5 { edge *= 0.86 + 0.24 * sin(k * 22.0 + 0.8); }
+    }
+    if off > edge + foot * 0.2 { return vec2<f32>(-1.0, 0.0); }
+    let vein = select(0.0, 1.0 - smoothstep(0.0, 0.16, abs(fract((k - off * 3.0) * 6.0) - 0.5)), twig) * 0.10;
+    let rib = (1.0 - smoothstep(0.0, 0.007, off)) * 0.18 + vein;
+    return vec2<f32>(0.74 + 0.10 * k + rib * fine + (luck - 0.5) * 0.26, luck * 0.6);
+}
+
 fn hash_step(x: f32) -> f32 {
     let i = floor(x);
     let a = fract(sin(i * 12.9898) * 437.585);
@@ -967,7 +1002,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let at = vec2<f32>(in.uv.x - 20.0 - own * 4.0, in.uv.y);
             let long = vec2<f32>(0.46, 1.0); // so that both ways are in lengths of the shoot
             let foot = max(length(uv_x * long), length(uv_y * long)) * 0.5;
-            if own > 99.0 { needle = frond(at, own - 100.0, foot); } else { needle = needles(at, own, foot); }
+            if own > 199.0 { needle = leafy(at, floor(own / 100.0), own % 100.0, foot); } else if own > 99.0 { needle = frond(at, own - 100.0, foot); } else { needle = needles(at, own, foot); }
             @if(MAY_DISCARD) {
                 if needle.x < 0.0 { discard; }
             }
@@ -1618,6 +1653,19 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 deep = cord * 0.010 - cleft * 0.016 + strand * 0.004 + fibre * 0.0018 + thread * 0.0011;
             }
             @if(VERTEX_COLORS && !SMALL)
+            if in.color.b > 0.1 && in.color.b < 0.2 && surface.kind.w != 5.0 {
+                // Rowan: a smooth silver-grey skin, short brown pores across it, grey-green lichen, a few cracks at the foot.
+                let sheen = noise2(in.uv * vec2<f32>(4.0, 1.4) + 3.0);
+                c = mix(vec3<f32>(0.150, 0.132, 0.112), vec3<f32>(0.232, 0.220, 0.200), smoothstep(-0.4, 0.5, sheen));
+                let pore = smoothstep(0.42, 0.62, noise2(in.uv * vec2<f32>(26.0, 120.0))) * seen;
+                let lichen = smoothstep(0.20, 0.42, noise2(in.uv * vec2<f32>(9.0, 6.0) + 31.0) + noise2(in.uv * 40.0) * 0.25);
+                let split = (1.0 - smoothstep(0.0, 0.10, abs(noise2(in.uv * vec2<f32>(11.0, 1.6) + 5.0)))) * smoothstep(0.35, 0.8, stout);
+                c = mix(c, vec3<f32>(0.075, 0.052, 0.038), pore * 0.6);
+                c = mix(c, vec3<f32>(0.205, 0.225, 0.160), lichen * 0.45);
+                c = mix(c, vec3<f32>(0.045, 0.036, 0.030), split * 0.7);
+                deep = -split * 0.006 - pore * 0.0008 + lichen * 0.0008;
+            }
+            @if(VERTEX_COLORS && !SMALL)
             if in.color.b > 0.4 && in.color.b < 0.5 && surface.kind.w != 5.0 {
                 // Oak: short grey ridges that split and join again like a net, and moss where
                 // the rain runs and nobody dries it: on top of the limbs and to the north.
@@ -1639,6 +1687,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.material.reflectance = vec3<f32>(0.15);
             let near = 1.0 - smoothstep(4.0, 14.0, dist);
             pbr.N = bumped(pbr.N, p, near * deep);
+            @if(VERTEX_COLORS && !SMALL)
+            if in.color.b > 0.1 && in.color.b < 0.5 {
+                // Deep folds: where the drawn slope turns its back to the eye, the light of the sky's rim runs down it in dots.
+                let to_eye = normalize(view.world_position.xyz - p);
+                pbr.N = normalize(pbr.N + to_eye * max(0.30 - dot(pbr.N, to_eye), 0.0));
+            }
         }
     }
     let dist_pane = distance(p, view.world_position.xyz);
