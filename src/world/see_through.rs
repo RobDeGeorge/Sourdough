@@ -71,8 +71,18 @@ impl Plugin for SeeThroughPlugin {
         app.add_plugins(MaterialPlugin::<PortalMaterial>::default())
             .init_resource::<Portals>()
             .add_systems(OnEnter(AppState::Building), |mut open: ResMut<Portals>| *open = default())
+            // Before the body takes its next step: `through.rs` asks where they are.
+            .add_systems(PreUpdate, move_along)
             .add_systems(Update, set_up.run_if(resource_exists::<CurrentArea>))
             .add_systems(PostUpdate, look.after(CameraSystems).before(TransformSystems::Propagate));
+    }
+}
+
+/// The middle of the numbers has moved, and they stay where they are in the land.
+fn move_along(mut open: ResMut<Portals>, mut shifts: MessageReader<super::origin::Shifted>) {
+    let off: Vec3 = shifts.read().map(|s| s.0).sum();
+    if off != Vec3::ZERO {
+        open.0.iter_mut().flatten().for_each(|one| one.at -= off);
     }
 }
 
@@ -198,6 +208,19 @@ fn in_view(portal: &Portal, eye: &Transform, lens: &PerspectiveProjection) -> bo
 mod tests {
     use super::*;
     use bevy::camera::CameraProjection;
+
+    #[test]
+    fn open_portals_stay_where_they_are_in_the_land() {
+        let mut app = App::new();
+        app.add_message::<crate::world::origin::Shifted>().add_systems(Update, move_along);
+        app.insert_resource(Portals([Some(Portal::on(Vec3::new(500.0, 2.0, 30.0), Vec3::X, Vec3::X)), None]));
+        app.world_mut().write_message(crate::world::origin::Shifted(Vec3::new(512.0, 0.0, 0.0)));
+        app.update();
+        app.update();
+        let open = app.world().resource::<Portals>().0;
+        assert_eq!(open[0].unwrap().at, Vec3::new(-12.0, 2.0, 30.0), "moved once, and not again");
+        assert!(open[1].is_none());
+    }
 
     #[test]
     fn the_wall_one_looks_out_of_is_cut_away_and_the_room_is_not() {

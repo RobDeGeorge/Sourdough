@@ -130,7 +130,7 @@ pub struct InHandPlugin;
 
 impl Plugin for InHandPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(AppState::Building), send_for).add_systems(
+        app.add_systems(PreUpdate, move_along).add_systems(OnEnter(AppState::Building), send_for).add_systems(
             Update,
             (
                 set_up.run_if(resource_exists::<Models>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)),
@@ -138,6 +138,14 @@ impl Plugin for InHandPlugin {
                 (show.in_set(Shows), wield, shake, fly).chain().after(CameraSystems).run_if(in_state(AppState::Playing)),
             ),
         );
+    }
+}
+
+/// Where each thing belongs is kept as a place, so it moves with the middle of the numbers.
+fn move_along(mut things: Query<&mut Carried>, mut shifts: MessageReader<super::origin::Shifted>) {
+    let off: Vec3 = shifts.read().map(|s| s.0).sum();
+    if off != Vec3::ZERO {
+        things.iter_mut().filter_map(|t| t.into_inner().rack.as_mut()).for_each(|rack| rack.translation -= off);
     }
 }
 
