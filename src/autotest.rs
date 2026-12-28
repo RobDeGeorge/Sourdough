@@ -796,8 +796,9 @@ fn drive(
             }
         }
         if now > 7.0 {
-            let ok = run.passed == 1;
-            println!("{}  through a portal: from {:.1?} to {:.1?}, now at {:.1?}", if ok { "ok  " } else { "FAIL" }, first.at, second.at, motion.pos);
+            // And the orange one is where it was shot to, not where an earlier shot had left it.
+            let ok = run.passed == 1 && second.at.distance(orange) < 1.5;
+            println!("{}  through a portal: from {:.1?} to {:.1?} (shot at {orange:.1?}), now at {:.1?}", if ok { "ok  " } else { "FAIL" }, first.at, second.at, motion.pos);
             run.failures += !ok as u32;
             (run.settling, run.rowing, run.passed, run.index) = (None, 0.0, 0, run.index + 1);
         }

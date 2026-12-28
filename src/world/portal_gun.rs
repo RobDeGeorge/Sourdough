@@ -237,6 +237,13 @@ fn takes(paint: &str) -> bool {
     !paint.starts_with("Lab_") || paint == "Lab_Portal_Wall"
 }
 
+/// Whether the button went down just now. It has to be told of the letting go too: `down && !replace(..)` skipped
+/// that, and the orange portal could be shot only once in a whole game.
+fn clicked(was: &mut bool, down: bool) -> bool {
+    let before = std::mem::replace(was, down);
+    down && !before
+}
+
 fn wield(
     mut commands: Commands,
     time: Res<Time>,
@@ -251,7 +258,7 @@ fn wield(
     mut ui: MessageWriter<ToUi>,
 ) {
     let (me, motion, mode) = *player;
-    let second = intent.second && !std::mem::replace(&mut *pressed, intent.second);
+    let second = clicked(&mut pressed, intent.second);
     let dt = time.delta_secs();
     for (carried, mut gun, mut at) in &mut guns {
         gun.rests -= dt;
@@ -376,6 +383,13 @@ mod tests {
     #[test]
     fn in_the_laboratory_only_its_white_walls_take_one() {
         assert!(takes("Lab_Portal_Wall") && takes("Rock") && !takes("Lab_Pane_Front") && !takes("Lab_Floor"));
+    }
+
+    #[test]
+    fn every_press_of_the_right_button_shoots_once() {
+        let mut was = false;
+        let shots = [false, true, true, true, false, false, true, false, true, true].map(|down| clicked(&mut was, down));
+        assert_eq!(shots, [false, true, false, false, false, false, true, false, true, false]);
     }
 
     #[test]
