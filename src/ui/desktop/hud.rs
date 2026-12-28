@@ -46,6 +46,7 @@ struct Held {
     lamp: Option<&'static str>,
     body: Option<&'static str>,
     ship: Option<&'static str>,
+    worn: Option<&'static str>,
 }
 
 const STEER: &str = "*W S* Ahead, back   *A D* or mouse Steer   *Space Q* Up, down   *Shift* Faster   *V* View";
@@ -77,7 +78,7 @@ fn hint(held: &Held) -> &'static str {
         (Some(_), _) => return "*E* Light the lamp",
         _ => {}
     }
-    match carrying.or(held.seat).or(held.door).or(held.hands).or(held.boat).or(held.body) {
+    match carrying.or(held.seat).or(held.door).or(held.hands).or(held.boat).or(held.body).or(held.worn) {
         Some("within_reach") => "*G* Pick up",
         Some("carrying") => "*F* Throw   *G* Put down",
         Some("loading") => "*E* Take the oars with it   *F* Throw   *G* Put down",
@@ -92,6 +93,7 @@ fn hint(held: &Held) -> &'static str {
         Some("swimming") => "*Q* Dive   *Shift* Faster",
         Some("under") => "*Space* Up   *Q* Down",
         Some("ledge") => "*Space* Climb out",
+        Some("dark") => "*F* Light",
         _ => "",
     }
 }
@@ -196,6 +198,7 @@ fn hear(
             ToUi::Door { state } => held.door = *state,
             ToUi::Lamp { state } => held.lamp = *state,
             ToUi::Body { state } => held.body = *state,
+            ToUi::Worn { state } => held.worn = *state,
             ToUi::Ship { state } => held.ship = *state,
             ToUi::Arriving { .. } => {
                 *held = default();

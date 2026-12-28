@@ -138,6 +138,8 @@ pub enum ToUi {
     Lamp { state: Option<&'static str> },
     /// Which lamps the player has put out or lit, by name: to be remembered.
     Lamps { set: std::collections::BTreeMap<String, bool> },
+    /// `dark` round whoever has not yet switched on the lamp they wear, or none.
+    Worn { state: Option<&'static str> },
     /// `low` when crouching; in the water `swimming`, `under`, or at a `ledge` to climb.
     Body { state: Option<&'static str> },
     /// The hour, 0 to 24. Sent twice a second.
