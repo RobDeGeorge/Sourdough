@@ -655,19 +655,21 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
     if surface.kind.w == 7.0 && rocky > 0.01 {
         let up_shore = p.y - surface.kind.z + mid * 0.14 + broad * 0.10;
         if up_shore < 1.0 && dist < 160.0 {
-            c *= 1.0 - rocky * (1.0 - wet) * 0.45 * (1.0 - smoothstep(0.50, 0.95, up_shore));
+            c *= 1.0 - rocky * (1.0 - wet) * 0.58 * (1.0 - smoothstep(0.45, 0.95, up_shore));
             let patches = noise2(p.xz * 0.42 + 9.0) * 0.75 + noise2(p.xz * 1.6 + 31.0) * 0.40 + fine * 0.22;
             var strand = 0.0;
             if close > 0.0 {
-                let bent = noise2(p.xz * 1.1 + 17.0) * 0.9;
-                strand = (noise2(vec2<f32>(p.x * 0.8 + p.z * 0.6 + bent * 0.35, (p.z * 0.8 - p.x * 0.6) * 0.12 + bent) * vec2<f32>(46.0, 30.0))
-                    + noise2(vec2<f32>(p.x * 0.7 + p.z * 0.7 + bent * 0.3, (p.z * 0.7 - p.x * 0.7) * 0.10 + bent) * vec2<f32>(105.0, 60.0)) * 0.7 * closer) * close;
+                // Fine threads in a slippery film, lying this way and that, with the stone's own grain between them.
+                let bent = vec2<f32>(noise2(p.xz * 2.3 + 17.0), noise2(p.xz * 2.3 + 53.0)) * 0.16;
+                let q = p.xz + bent;
+                strand = (noise2(vec2<f32>(q.x * 0.8 + q.y * 0.6, (q.y * 0.8 - q.x * 0.6) * 0.30) * 58.0) * 0.6
+                    + noise2(vec2<f32>(q.x * 0.5 + q.y * 0.87, (q.y * 0.5 - q.x * 0.87) * 0.25) * 135.0) * 0.7 * closer + noise2(p.xz * 13.0) * 0.8) * close;
             }
             let grown = rocky * smoothstep(0.45, 0.80, lie) * (1.0 - smoothstep(0.30, 0.62, up_shore))
-                * smoothstep(0.10, 0.34, patches + strand * 0.16 - max(up_shore, 0.0) * 0.55);
-            let hue = clamp(0.45 + patches * 0.5 + strand * 0.55, 0.0, 1.0);
-            c = mix(c, mix(vec3<f32>(0.034, 0.062, 0.014), vec3<f32>(0.150, 0.215, 0.036), hue) * (1.0 - 0.25 * wet), grown * 0.88);
-            relief += grown * close * (0.004 + strand * 0.0022);
+                * smoothstep(0.06, 0.42, patches + strand * 0.26 - max(up_shore, 0.0) * 0.55);
+            let hue = clamp(0.30 + patches * 0.55 + strand * 0.30, 0.0, 1.0);
+            c = mix(c, mix(vec3<f32>(0.022, 0.032, 0.013), vec3<f32>(0.098, 0.122, 0.034), hue) * (1.0 - 0.25 * wet), grown * 0.82);
+            relief += grown * close * (0.002 + strand * 0.0010);
             rough = mix(rough, 0.60, grown);
         }
     }

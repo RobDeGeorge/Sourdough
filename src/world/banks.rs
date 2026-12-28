@@ -108,7 +108,7 @@ fn set_down(mut commands: Commands, shapes: Res<Shapes>, land: Res<Land>, plans:
             if stone.kind == FLAT {
                 let mut seat = seat_on(&stone, s.pool.middle);
                 seat.translation += Vec3::new(middle.x, 0.0, middle.y);
-                commands.spawn((InArea, Name::new("flat-rock-seat"), Seat { wide: 1.1 }, seat));
+                commands.spawn((InArea, Name::new("flat-rock-seat"), Seat { wide: 1.1, reach: 1.85 }, seat));
             }
         }
     }

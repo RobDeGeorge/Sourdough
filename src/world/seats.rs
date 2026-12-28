@@ -33,6 +33,8 @@ struct Sitting {
 #[derive(Component)]
 pub struct Seat {
     pub wide: f32,
+    /// From how far off one can sit down: further on something deep, such as a rock.
+    pub reach: f32,
 }
 
 /// When seats say whether they want the E key.
@@ -87,14 +89,14 @@ fn choose(
                 .layout
                 .seats
                 .iter()
-                .map(|s| (Vec3::from(s.pos), Vec3::from(s.facing), s.wide))
-                .chain(set_down.iter().map(|(at, seat)| (at.translation, *at.forward(), seat.wide)))
-                .map(|(middle, out, wide)| {
+                .map(|s| (Vec3::from(s.pos), Vec3::from(s.facing), s.wide, REACH))
+                .chain(set_down.iter().map(|(at, seat)| (at.translation, *at.forward(), seat.wide, seat.reach)))
+                .map(|(middle, out, wide, reach)| {
                     let along = Vec3::new(-out.z, 0.0, out.x);
                     let spot = middle + along * (feet - middle).dot(along).clamp(-wide * 0.5, wide * 0.5);
-                    (spot.with_y(0.0).distance(feet.with_y(0.0)), spot, out)
+                    (spot.with_y(0.0).distance(feet.with_y(0.0)) - reach, spot, out)
                 })
-                .filter(|(far, spot, _)| *far < REACH && (spot.y - feet.y).abs() < 0.9)
+                .filter(|(far, spot, _)| *far < 0.0 && (spot.y - feet.y).abs() < 0.9)
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             if let (true, Some((_, spot, out))) = (intent.interact, near) {
                 *mode = MoveMode::Sit;
