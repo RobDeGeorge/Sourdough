@@ -77,7 +77,7 @@ impl Plugin for LightsPlugin {
             (setup_sky_light, setup_lanterns, setup_beacon),
         )
         .init_resource::<Turn>()
-        .insert_resource(ShadowReach(std::env::var("MINDTIDE_SHADOWS").ok().and_then(|m| m.parse().ok()).unwrap_or(0.0)))
+        .insert_resource(ShadowReach(std::env::var("MINDTIDE_SHADOWS").ok().and_then(|m| m.parse().ok()).unwrap_or_else(|| crate::graphics::asked().map_or(0.0, |g| g.shadows))))
         .add_systems(PostUpdate, shade_far_off)
         .add_systems(OnEnter(AppState::Playing), gather_round)
         .add_systems(Update, (flicker.in_set(Flickers), turn_beacon, ease_moon, wheel_heaven, turn_heaven.run_if(resource_exists::<Now>)))

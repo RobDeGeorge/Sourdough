@@ -9,6 +9,7 @@
 //! too much. On the page "graphics" in the menu that is "by itself"; anything else there is done as it says.
 //!
 //! `MINDTIDE_FINER=2` (or 1.5, or 1) says how much finer and stays there, for pictures.
+//! `MINDTIDE_LEVEL=high` takes all of a level (`graphics.rs`), also where speeds are measured.
 //! `MINDTIDE_FINER=auto` lets a test build choose as a player's does, on a screen nobody sees, and tells every five seconds how fast it is.
 use bevy::camera::RenderTarget;
 use bevy::prelude::*;
@@ -196,7 +197,9 @@ impl Plugin for FinerPlugin {
         // Where speed is measured every picture is drawn as it always was.
         let offscreen = crate::world::offscreen::asked();
         let measured = std::env::var("MINDTIDE_SURVEY").is_ok() || crate::world::rounds::asked();
+        let level = crate::graphics::asked();
         let finer = match std::env::var("MINDTIDE_FINER") {
+            _ if let Some(level) = level => Finer { fixed: level.sharp, settled: true, ..default() },
             Ok(by) if by == "auto" && !measured => Finer { unseen: true, ..default() },
             Ok(by) if !measured => Finer { unseen: offscreen, ..Finer::asked(&by) },
             _ if measured || offscreen || cfg!(feature = "autotest") => Finer::asked("1"),

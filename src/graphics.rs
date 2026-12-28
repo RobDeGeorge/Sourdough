@@ -204,6 +204,18 @@ impl Graphics {
     }
 }
 
+/// `MINDTIDE_LEVEL=low` (or medium, high, ultra) for pictures and for measuring, where the player's settings are left alone.
+pub fn asked() -> Option<Graphics> {
+    named(&std::env::var("MINDTIDE_LEVEL").ok()?)
+}
+
+fn named(word: &str) -> Option<Graphics> {
+    let level = Level::ALL.into_iter().find(|l| l.name().eq_ignore_ascii_case(word)).filter(|l| l.values().is_some_and(|v| v[0] > 0.0))?;
+    let mut graphics = Graphics::default();
+    graphics.choose(level);
+    Some(graphics)
+}
+
 fn next<T: Copy>(all: &[T], here: impl Fn(&T) -> bool, on: bool) -> T {
     let at = all.iter().position(here).unwrap_or(0);
     all[(at + if on { 1 } else { all.len() - 1 }) % all.len()]
@@ -255,6 +267,12 @@ mod tests {
             choice.steps.iter().for_each(|_| round.step(choice, true));
             assert_eq!(round.get(choice.what), g.get(choice.what), "{} comes round", choice.name);
         }
+    }
+
+    #[test]
+    fn a_level_is_asked_for_by_name() {
+        assert_eq!((named("low"), named("Ultra")), (Some(Graphics::of(Level::Low)), Some(Graphics::of(Level::Ultra))));
+        assert_eq!((named("automatic"), named("custom"), named("best")), (None, None, None));
     }
 
     #[test]
