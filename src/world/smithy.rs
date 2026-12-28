@@ -98,6 +98,14 @@ fn set_up(
         own.base.emissive_exposure_weight = 1.0;
         own.base.emissive = LinearRgba::rgb(1.0, 1.0, 1.0) * EMBER;
     }
+    // The water in the tub has the coal's paint in the file. As dull as that it shone like milk in low light: water is
+    // smooth, and mirrors the dark roof over it, not the sky.
+    let water = gltf.named_materials.get("Smithy_Coal").and_then(|m| paints.get(&m.id())).and_then(|p| painted.get(p)).cloned();
+    let water = water.map(|mut own| {
+        own.base.base_color = Color::linear_rgb(0.25, 0.30, 0.32);
+        (own.base.perceptual_roughness, own.base.reflectance) = (0.12, 0.15);
+        painted.add(own)
+    });
     let smithy = commands.spawn((InArea, Name::new("Smithy"), Switch::new("smithy"), Transform::from_translation(place), Visibility::default())).id();
     let mut solid = 0;
     for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
@@ -137,6 +145,7 @@ fn set_up(
                 continue;
             }
             let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
+            let paint = water.as_ref().filter(|_| name == "Quench_Water").unwrap_or(paint);
             let mut piece = commands.spawn((Name::new(node.name.clone()), Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), node.transform, FIRELIT.with(0), ChildOf(smithy)));
             if small(name) {
                 piece.insert((VisibilityRange::abrupt(0.0, SMALL), NotShadowCaster));

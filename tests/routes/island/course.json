@@ -101,18 +101,18 @@
    ]
   },
   {
-   "name": "along one wall and across to the other",
+   "name": "along one wall, across to the other and up on the deck",
    "from": [
     -73.82,
     12.31,
     60.76
    ],
    "to": [
-    -88.53,
-    65.38
+    -90.57,
+    64.83
    ],
    "expect": "reach",
-   "height": 12.21,
+   "height": 14.81,
    "sprint": [
     [
      "jump",
