@@ -112,5 +112,9 @@ pub fn moves(area: &CurrentArea, name: &str) -> bool {
     matches!(area.layout.solids.get(name), Some(SolidDef::Loose { .. } | SolidDef::Boat))
         || super::doors::is_door(name)
         || area.layout.hangs.iter().any(|h| h == name)
+<<<<<<< HEAD
         || ["Oar", "Boat", "Mara", "Ship_", "Sword", "Axe", "Hammer", "Practice_Post"].iter().any(|n| name.starts_with(n))
+=======
+        || ["Oar", "Boat", "Mara", "Ship_", "Sword", "Practice_Post", "Fishing_Boat", "Stoker"].iter().any(|n| name.starts_with(n))
+>>>>>>> work/claude-7-wood
 }
