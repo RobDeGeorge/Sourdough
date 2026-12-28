@@ -278,7 +278,7 @@ for which, (y0, long_, hue, lean_) in enumerate(((0.62, 0.30, (0.42, 0.36, 0.26)
         mesh(f"In_Peg_{which}_{'a' if q_ < 0 else 'b'}", p, fa, colour=np.ones((len(p), 3)) * (0.34, 0.235, 0.125), material=WOOD_)
 
 # What claude makes is put here as it comes: file, where, turned how far.
-for file, (x_, y_, z_), turn in (("boots.glb", (-0.80, -1.10, 0.034), 2.7), ("jumper.glb", (-0.26, 1.00, 0.60), 0.28), ("book.glb", (0.02, 0.16, 0.036), 0.5)):
+for file, (x_, y_, z_), turn in (("boots.glb", (-0.80, -1.10, 0.034), 2.7), ("jumper.glb", (-0.26, 1.00, 0.60), 0.28), ("book.glb", (-0.25, 0.13, 0.040), 0.35)):
     found = next((q_ for q_ in (HERE / file, HERE / "tent" / file) if q_.exists()), None)
     if not found:
         print("not here yet:", file)
