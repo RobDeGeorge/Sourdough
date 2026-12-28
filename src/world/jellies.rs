@@ -26,9 +26,11 @@ use crate::switches::Switches;
 
 /// Where they gather: x and z of the middle, how far round it, how many.
 fn swarms(area: &str) -> &'static [(Vec2, f32, usize)] {
+    // The cove is a part of the island; the lagoon is not a part of the cove.
+    const ALL: [(Vec2, f32, usize); 2] = [(Vec2::new(-8.0, -25.0), 4.0, 5), (Vec2::new(164.0, 164.0), 4.5, 9)];
     match area {
-        "twinmoon_cove" => &[(Vec2::new(-8.0, -25.0), 4.0, 5)],
-        "island_cove" => &[(Vec2::new(-8.0, -25.0), 4.0, 5), (Vec2::new(164.0, 164.0), 4.5, 9)],
+        "twinmoon_cove" => &ALL[..1],
+        "island_cove" => &ALL,
         _ => &[],
     }
 }

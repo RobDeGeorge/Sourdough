@@ -847,7 +847,7 @@ mod tests {
 
     #[test]
     fn one_wades_in_a_stream_but_not_beside_it_nor_in_its_fall() {
-        let ponds = Ponds::of(&[stream()]);
+        let ponds = Ponds::of(&[stream()], &[]);
         // Below the pool it runs along x at 0.98.
         let (body, level) = ponds.here(Vec3::new(12.0, 0.8, 0.3)).expect("water");
         assert!(body == Body::Runs && (level - 0.98).abs() < 0.3, "{level}");
@@ -858,7 +858,7 @@ mod tests {
         // As steep as on the hill of the island one still wades, and the water has no steps.
         let mut hill = stream();
         hill.line = (0..60).map(|i| Vec3::new(i as f32 * 0.21, 30.0 - i as f32 * 0.13, 0.0)).collect();
-        let hill = Ponds::of(&[hill]);
+        let hill = Ponds::of(&[hill], &[]);
         for i in 0..100 {
             let x = 1.0 + i as f32 * 0.1;
             let (_, level) = hill.here(Vec3::new(x, 30.0 - x * 0.62, 0.2)).expect("water on the hill");
@@ -874,7 +874,7 @@ mod tests {
 
     #[test]
     fn it_flows_down_its_bed_and_over_the_edge() {
-        let ponds = Ponds::of(&[stream()]);
+        let ponds = Ponds::of(&[stream()], &[]);
         let middle = ponds.flow(Vec3::new(12.0, 0.9, 0.0));
         let side = ponds.flow(Vec3::new(12.0, 0.9, 2.0));
         assert!(middle.x > 0.4 && middle.z.abs() < 0.01, "{middle}");
