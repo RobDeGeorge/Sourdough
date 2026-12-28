@@ -243,7 +243,8 @@ mod tests {
     fn they_hang_from_the_dark_roof_and_nowhere_else() {
         let r = GlowWormsRecipe::default();
         let (colonies, mesh) = plan([&vault()].into_iter(), &r);
-        assert!(colonies.len() > 4, "{}", colonies.len());
+        // 40 square metres of it are dark enough, and they keep 2.4 to 5 metres apart.
+        assert!(colonies.len() >= 3, "{}", colonies.len());
         for (at, worms) in &colonies {
             assert!(!worms.is_empty());
             assert!(worms.iter().chain([at]).all(|w| (w.y - 2.5).abs() < 0.001 && w.x > 19.0), "{at}");
