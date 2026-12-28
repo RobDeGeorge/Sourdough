@@ -264,6 +264,11 @@ fn between(h: f32, from: f32, to: f32, slide: f32) -> f32 {
     if from < to { step(h - from) * step(to - h) } else { step((h - from).max(0.0)).max(step((to - h).max(0.0))) }
 }
 
+/// By day the sun drowns a fire, but not wholly.
+fn fire_at(hour: f32) -> f32 {
+    0.08 + 0.92 * between(hour, 17.4, 7.4, 1.2)
+}
+
 impl Now {
     pub fn at(day: i32, hour: f32, area: &CurrentArea) -> Self {
         let dusk = Hour::dusk(&area.def.look);
@@ -322,12 +327,17 @@ impl Now {
             let indoors = i >= first && area.layout.lights.get(i - first).is_some_and(|l| area.room_at(l.pos.into()).is_some());
             // By day the sun drowns the light of a fire, and the shadows it throws.
             // Not in a room, where the sun does not come.
-            *lamp = if fire && indoors { 1.0 } else if fire { 0.08 + 0.92 * between(hour, 17.4, 7.4, 1.2) } else { between(hour, 18.1 + round, 7.0 + round, 0.05) };
+            *lamp = if fire && indoors { 1.0 } else if fire { fire_at(hour) } else { between(hour, 18.1 + round, 7.0 + round, 0.05) };
         }
         let stars = between(hour, 17.9, 6.6, 2.4);
         let other = if by_day { luma } else { other };
         let other = other.way.extend(other.gives() * (0.25 + 0.75 * stars));
         Self { hour, day, t, sky, sun, luma, vesper, other, light, lux: sky.lux * shown, stars, lamps, by_hour: lamps, turned: moons::stars(t), rush: false }
+    }
+
+    /// How bright a fire out of doors is, for one that is not among `lamps`.
+    pub(super) fn camp_fire(&self) -> f32 {
+        fire_at(self.hour)
     }
 
     /// Somebody turned a lamp up or down: everything has to follow in the same frame.

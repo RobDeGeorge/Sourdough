@@ -195,6 +195,8 @@ pub enum Body {
 pub struct Ponds {
     still: Vec<Still>,
     streams: Vec<Stream>,
+    /// The black pool in the cave: `cave.rs`.
+    dark: Option<Still>,
 }
 
 /// Steeper than this, as the sine of its slope, it falls and nobody stands in it. The stream on the hill has 0.53.
@@ -206,22 +208,35 @@ const BANK: f32 = 4.0;
 /// How much of its pace is left where it goes through still water.
 const THROUGH: f32 = 0.3;
 
+/// The number of the black pool, and how high its room is.
+const DARK: usize = usize::MAX;
+const ROOM: f32 = 5.0;
+
 impl Ponds {
     fn of(streams: &[Stream]) -> Self {
         let still = streams.iter().flat_map(|s| [Some(&s.pool), s.spring.as_ref()]).flatten().filter(|p| !p.edge.is_empty()).cloned().collect();
-        Self { still, streams: streams.to_vec() }
+        Self { still, streams: streams.to_vec(), dark: None }
+    }
+
+    pub(super) fn set_dark(&mut self, pool: Still) {
+        self.dark = Some(pool);
+    }
+
+    /// Still water here or `beside` metres off. The black pool only as far up as its room goes: the hill lies over it.
+    fn stands(&self, p: Vec3, beside: f32) -> Option<(Body, f32)> {
+        let open = self.still.iter().enumerate();
+        let dark = self.dark.iter().map(|s| (DARK, s)).filter(|(_, s)| p.y < s.middle.y + ROOM);
+        open.chain(dark).find(|(_, s)| s.reaches_down_to(p.y) && s.holds(p.xz(), beside)).map(|(i, s)| (Body::Still(i), s.middle.y))
     }
 
     /// The water at a place, and how high it stands there, if there is any.
     pub(super) fn here(&self, p: Vec3) -> Option<(Body, f32)> {
-        let still = self.still.iter().position(|s| s.reaches_down_to(p.y) && s.holds(p.xz(), 0.0));
-        still.map(|i| (Body::Still(i), self.still[i].middle.y)).or_else(|| self.streams.iter().find_map(|s| s.level(p)).map(|y| (Body::Runs, y)))
+        self.stands(p, 0.0).or_else(|| self.streams.iter().find_map(|s| s.level(p)).map(|y| (Body::Runs, y)))
     }
 
     /// Fresh water no more than `beside` metres off, a stream at most `BANK`, and how high it stands.
     pub(super) fn near(&self, p: Vec3, beside: f32) -> Option<(Body, f32)> {
-        let still = self.still.iter().position(|s| s.reaches_down_to(p.y) && s.holds(p.xz(), beside)).map(|i| (Body::Still(i), self.still[i].middle.y));
-        still.or_else(|| {
+        self.stands(p, beside).or_else(|| {
             let at = self.streams.iter().filter_map(|s| s.nearest(p)).map(|(s, i)| s.line[i]).min_by(|a, b| a.distance_squared(p).total_cmp(&b.distance_squared(p)))?;
             (at.distance(p) < REACH + BANK).then_some((Body::Runs, at.y))
         })
@@ -247,6 +262,12 @@ pub struct BrookMaterial {
     pub rings: [Vec4; super::ripples::RINGS],
     #[uniform(100)]
     pub air: Air,
+}
+
+impl BrookMaterial {
+    pub fn new(area: &CurrentArea) -> Self {
+        Self { pool: Vec4::ZERO, slopes: None, rings: [Vec4::ZERO; super::ripples::RINGS], air: Air::of(area) }
+    }
 }
 
 impl Material for BrookMaterial {
@@ -356,7 +377,7 @@ impl Plugin for BrookPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<BrookMaterial>::default())
             .init_resource::<Ponds>()
-            .add_systems(OnEnter(AppState::Loading), |mut ponds: ResMut<Ponds>| *ponds = Ponds::default())
+            .add_systems(OnEnter(AppState::Loading), |mut ponds: ResMut<Ponds>| *ponds = default())
             .add_systems(Update, (flow, splash).run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
     }
 }
@@ -377,9 +398,10 @@ fn flow(
     }
     let Some(plan) = plans.get(&land.plan) else { return };
     let middle = origin.here(IVec2::ZERO);
-    *ponds = Ponds::of(&plan.streams);
+    let Ponds { still, streams, .. } = Ponds::of(&plan.streams);
+    (ponds.still, ponds.streams) = (still, streams); // the cave's pool stays: it may have come first
     for s in &plan.streams {
-        let paint = paints.add(BrookMaterial { pool: Vec4::ZERO, slopes: None, rings: [Vec4::ZERO; super::ripples::RINGS], air: Air::of(&area) });
+        let paint = paints.add(BrookMaterial::new(&area));
         let mut brook = commands.spawn((InArea, Brook, Name::new("Brook"), Voice::of(s), Transform::from_xyz(middle.x, 0.0, middle.y), Visibility::default()));
         for mesh in [running(s), standing(&s.pool, foot(s), false)].into_iter().chain(s.spring.as_ref().map(|p| standing(p, None, true))) {
             brook.with_child((Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint.clone()), NotShadowCaster));
@@ -401,6 +423,12 @@ pub(super) fn foot(s: &Stream) -> Option<Vec3> {
 }
 
 impl Still {
+    pub(super) fn moved(mut self, by: Vec3) -> Self {
+        self.middle += by;
+        self.edge.iter_mut().for_each(|e| *e += by.xz());
+        self
+    }
+
     /// Whether a place (x and z) is in it, or no more than `beside` metres from its edge.
     pub(super) fn holds(&self, p: Vec2, beside: f32) -> bool {
         let off = p.distance(self.middle.xz());
@@ -543,8 +571,19 @@ fn smooth(x: f32) -> f32 {
     x * x * (3.0 - 2.0 * x)
 }
 
-/// The pool or the pond, in rings, white where a fall comes down. `high`: under the open sky, not between banks.
+/// Still water under a roof, seen from its own middle: it mirrors no sky.
+pub(super) fn dark(s: &Still) -> Mesh {
+    let mut sheet = still_sheet(&Still { middle: Vec3::ZERO, edge: s.edge.iter().map(|e| e - s.middle.xz()).collect(), rings: s.rings.clone() }, None, false);
+    sheet.known.iter_mut().for_each(|k| k[2] = 2.0);
+    sheet.mesh()
+}
+
 fn standing(s: &Still, foot: Option<Vec3>, high: bool) -> Mesh {
+    still_sheet(s, foot, high).mesh()
+}
+
+/// The pool or the pond, in rings, white where a fall comes down. `high`: under the open sky, not between banks.
+fn still_sheet(s: &Still, foot: Option<Vec3>, high: bool) -> Sheet {
     const RINGS: [(f32, f32); 9] = [(0.0, POOL_DEEP), (0.2, 1.22), (0.4, 1.09), (0.55, 1.0), (0.7, 0.68), (0.8, 0.46), (0.9, 0.25), (0.96, 0.10), (1.0, 0.0)];
     let mut sheet = Sheet::default();
     let (middle, many) = (s.middle, s.edge.len());
@@ -572,7 +611,7 @@ fn standing(s: &Still, foot: Option<Vec3>, high: bool) -> Mesh {
             sheet.faces.extend([a, b, c, a, c, d]);
         }
     }
-    sheet.mesh()
+    sheet
 }
 
 /// Drops and mist at the foot of a fall, for somebody near enough to see them.
@@ -729,6 +768,12 @@ mod tests {
         assert_eq!(ponds.here(Vec3::new(-38.0, 2.0, 1.0)), None);
         assert_eq!(ponds.near(Vec3::new(-26.0, 13.0, 10.0), 5.0), Some((Body::Still(1), 12.0)));
         assert_eq!(ponds.near(Vec3::new(-26.0, 13.0, 40.0), 5.0), None);
+        // The cave's pool lies under the hill, and is water only down there.
+        let mut ponds = ponds;
+        ponds.set_dark(Still { middle: Vec3::new(40.0, 1.0, 0.0), ..s.pool.clone() });
+        ponds.dark.as_mut().unwrap().edge.iter_mut().for_each(|e| e.x += 40.0);
+        assert_eq!(ponds.here(Vec3::new(41.0, 0.5, 0.5)), Some((Body::Still(DARK), 1.0)));
+        assert_eq!(ponds.here(Vec3::new(41.0, 20.0, 0.5)), None);
         assert!(s.runs(Vec2::new(-30.0, 5.0), 0.5) && !s.runs(Vec2::new(-30.0, 14.0), 0.5));
         // No grass in it, and none missing far off.
         let bare: Vec<Vec3> = s.bare().collect();
