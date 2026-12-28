@@ -21,21 +21,21 @@
    "climb": true
   },
   {
-   "name": "back at the rail: it holds",
-   "to": [
-    24.3,
-    243.0
-   ],
-   "expect": "blocked",
-   "afloat": true,
-   "height": 0.8,
-   "linger": 2.0
-  },
-  {
    "name": "aft past the fisherman to the stern, and ride there",
    "to": [
     29.5,
     247.8
+   ],
+   "expect": "blocked",
+   "afloat": true,
+   "height": 1.0,
+   "linger": 2.0
+  },
+  {
+   "name": "from the stern against the rail, and ride there: it holds",
+   "to": [
+    24.3,
+    243.0
    ],
    "expect": "blocked",
    "afloat": true,
