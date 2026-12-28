@@ -3,6 +3,7 @@
 //! `Panel` says which panel is open; only this file changes it. While one is, the mouse
 //! is free and the player stands still. The gallery of renders is only in the browser.
 
+mod chart;
 mod console;
 mod curtain;
 mod here;
@@ -80,7 +81,7 @@ impl Plugin for DesktopUiPlugin {
         app.init_resource::<Panel>()
             .init_resource::<Soon>()
             .add_plugins((look::LookPlugin, keep::KeepPlugin, net::NetPlugin, here::HerePlugin, typing::TypingPlugin))
-            .add_plugins((finer::FinerPlugin, pace::PacePlugin, hud::HudPlugin, place::PlacePlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin, curtain::CurtainPlugin))
+            .add_plugins((finer::FinerPlugin, pace::PacePlugin, hud::HudPlugin, place::PlacePlugin, chart::ChartPlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin, curtain::CurtainPlugin))
             .add_systems(Startup, setup)
             .add_observer(draw_here)
             // By itself and first of all, so that no panel can stand in the way of leaving.
@@ -239,6 +240,8 @@ fn press_keys(
                 *panel = Panel::Paused;
             } else if keys.just_pressed(KeyCode::KeyP) {
                 kept.compass = !kept.compass;
+            } else if keys.just_pressed(KeyCode::KeyH) {
+                kept.chart = !kept.chart;
             } else {
                 let step = keys.just_pressed(KeyCode::BracketRight) as i8 - keys.just_pressed(KeyCode::BracketLeft) as i8;
                 if step != 0 {
@@ -373,7 +376,7 @@ mod tests {
     }
 
     fn talk(lines: usize) -> Panel {
-        Panel::Talking { entry: LoreEntry { speaker: "Mara".into(), prompt: String::new(), lines: vec!["so".into(); lines] }, line: 0 }
+        Panel::Talking { entry: LoreEntry { speaker: "Mara".into(), lines: vec!["so".into(); lines] }, line: 0 }
     }
 
     #[test]

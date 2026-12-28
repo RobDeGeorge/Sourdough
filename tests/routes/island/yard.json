@@ -28,6 +28,59 @@
    ]
   },
   {
+   "name": "under the shed's lantern",
+   "to": [
+    58.3,
+    111.2
+   ],
+   "expect": "reach",
+   "look": [
+    59.23,
+    6.54,
+    111.78
+   ],
+   "linger": 1,
+   "burns": {
+    "shed_lantern": true
+   }
+  },
+  {
+   "name": "E puts it out",
+   "to": [
+    58.35,
+    111.25
+   ],
+   "expect": "reach",
+   "look": [
+    59.23,
+    6.54,
+    111.78
+   ],
+   "press": true,
+   "linger": 3,
+   "burns": {
+    "shed_lantern": false
+   }
+  },
+  {
+   "name": "and lights it again",
+   "to": [
+    58.3,
+    111.2
+   ],
+   "expect": "reach",
+   "look": [
+    59.23,
+    6.54,
+    111.78
+   ],
+   "press": true,
+   "linger": 3,
+   "burns": {
+    "shed_lantern": true
+   }
+  },
+  {
    "name": "the bench is solid",
    "to": [
     59.2,
@@ -80,6 +133,52 @@
      111.4
     ]
    ]
+  },
+  {
+   "name": "E puts out the lantern on the handcart",
+   "to": [
+    68.1,
+    111.6
+   ],
+   "expect": "reach",
+   "through": [
+    [
+     71.5,
+     105
+    ],
+    [
+     71,
+     110
+    ]
+   ],
+   "look": [
+    66.6,
+    5.56,
+    111.6
+   ],
+   "press": true,
+   "linger": 3,
+   "burns": {
+    "yard_lantern": false
+   }
+  },
+  {
+   "name": "and lights that one again",
+   "to": [
+    68.15,
+    111.5
+   ],
+   "expect": "reach",
+   "look": [
+    66.6,
+    5.56,
+    111.6
+   ],
+   "press": true,
+   "linger": 3,
+   "burns": {
+    "yard_lantern": true
+   }
   },
   {
    "name": "the sawhorses are solid",

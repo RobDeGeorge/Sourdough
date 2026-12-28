@@ -22,8 +22,18 @@ use crate::state::AppState;
 use crate::switches::{Switch, Switches};
 
 const MODEL: &str = "things/camp.glb";
+/// The pan on its grate and the kettle's stone, about the middle of the fire: blender/pan.py.
+const PAN: &str = "things/pan.glb";
+/// What lies in the tent, about its middle: blender/tent_in.py. A piece named like one of camp.glb takes its place.
+const WITHIN: &str = "things/tent_in.glb";
+/// The kettle was modelled hanging 0.66 m over the fire. It stands on that stone now.
+const KETTLE_DOWN: Vec3 = Vec3::new(-0.40, -0.568, -0.99);
+/// Over the pan, from the fire's light: AT in blender/pan.py; the light hangs 0.53 m over the ground.
+pub(super) const PAN_STEAMS: Vec3 = Vec3::new(0.468, -0.25, 0.189);
+/// Half the tent, x and z: WIDE and LONG in blender/camp.py.
+const HALF: Vec2 = Vec2::new(1.2, 1.35);
 /// The light in the layout that is its fire; without it the land knows nothing of a camp.
-const FIRE: &str = "camp_fire";
+pub(super) const FIRE: &str = "camp_fire";
 /// From the fire to the middle of the tent, x and z: CAMP_FIRE and CAMP_TENT in blender/land/island.py.
 const TENT: Vec2 = Vec2::new(-0.2, -4.8);
 /// The lantern's flame from the middle of the tent: LAMP in blender/camp.py, whose y is our -z.
@@ -45,12 +55,23 @@ impl Plugin for CampPlugin {
     }
 }
 
+/// Rounds (x and z on the map, and how wide) where nothing grows: under the tent and so far about it that no leaf of
+/// a mallow, which reaches out half a metre, comes near the cloth.
+pub(super) fn kept_bare(area: &CurrentArea) -> impl Iterator<Item = (Vec2, f32)> {
+    const WIDE: f32 = 1.3;
+    let fire = area.layout.lights.iter().find(|l| l.name == FIRE).map(|l| Vec2::new(l.pos[0], l.pos[2]));
+    fire.into_iter().flat_map(|fire| {
+        let out = HALF - 0.33;
+        (0..15).map(move |k| (fire + TENT + out * Vec2::new((k % 3) as f32 - 1.0, (k / 3) as f32 * 0.5 - 1.0), WIDE))
+    })
+}
+
 #[derive(Resource)]
-struct Coming(Handle<Gltf>);
+struct Coming(Handle<Gltf>, Option<Handle<Gltf>>, Option<Handle<Gltf>>);
 
 fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
     if area.def.tiles && switches.on("camp") && area.layout.lights.iter().any(|l| l.name == FIRE) {
-        commands.insert_resource(Coming(assets.load(MODEL)));
+        commands.insert_resource(Coming(assets.load(MODEL), switches.on("pan").then(|| assets.load(PAN)), switches.on("tent_in").then(|| assets.load(WITHIN))));
     }
 }
 
@@ -59,11 +80,24 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
 pub(super) struct TentLight {
     canvas: Option<Handle<Painted>>,
     glass: Option<Handle<Painted>>,
+    lumens: f32,
     shown: f32,
 }
 
+/// What the lit canvas gives back.
+#[derive(Component)]
+struct FromTheCanvas;
+
+/// Of the lantern's light.
+const BACK: f32 = 0.22;
+
 /// A small lantern's light at `flame` on `parent`: E and the hour turn it, `burn` does the rest.
 pub(super) fn light_up(commands: &mut Commands, painted: &mut Assets<Painted>, parent: Entity, name: &'static str, flame: Vec3, canvas: Option<Handle<Painted>>, glass: Option<Handle<Painted>>) {
+    light_as(commands, painted, parent, name, flame, [canvas, glass], (LUMENS, 5.0));
+}
+
+/// The same for one as bright as `lumens`, which reaches `range` metres.
+pub(super) fn light_as(commands: &mut Commands, painted: &mut Assets<Painted>, parent: Entity, name: &'static str, flame: Vec3, [canvas, glass]: [Option<Handle<Painted>>; 2], (lumens, range): (f32, f32)) {
     // Its glass goes by its own flame, not by the nearest of the lamps that painted.wesl knows.
     if let Some(mut glass) = glass.as_ref().and_then(|g| painted.get_mut(g)) {
         glass.extension.surface.by_itself();
@@ -77,9 +111,9 @@ pub(super) fn light_up(commands: &mut Commands, painted: &mut Assets<Painted>, p
     }
     commands.spawn((
         StandingLamp::new(name),
-        TentLight { canvas, glass, shown: -1.0 },
+        TentLight { canvas, glass, lumens, shown: -1.0 },
         Name::new(name),
-        PointLight { color: Color::linear_rgb(1.0, 0.56, 0.15), intensity: 0.0, range: 5.0, radius: 0.03, shadow_maps_enabled: false, shadow_depth_bias: 0.04, ..default() },
+        PointLight { color: Color::linear_rgb(1.0, 0.56, 0.15), intensity: 0.0, range, radius: 0.03, shadow_maps_enabled: false, shadow_depth_bias: 0.04, ..default() },
         FIRELIT,
         Transform::from_translation(flame),
         Visibility::default(),
@@ -117,7 +151,7 @@ fn set_down(
     (meshes, looks): (Res<Assets<Mesh>>, Res<Assets<StandardMaterial>>),
     mut painted: ResMut<Assets<Painted>>,
 ) {
-    if !assets.is_loaded_with_dependencies(&coming.0) {
+    if !assets.is_loaded_with_dependencies(&coming.0) || [&coming.1, &coming.2].into_iter().flatten().any(|more| !assets.is_loaded_with_dependencies(more)) {
         return;
     }
     let (Some(gltf), Some(plan), Some(fire)) = (gltfs.get(&coming.0), plans.get(&land.plan), area.layout.lights.iter().find(|l| l.name == FIRE)) else { return };
@@ -125,6 +159,9 @@ fn set_down(
     let high = |at: Vec2| land.spot(plan, &raws, at).map(|s| s.high);
     // The land comes in pieces; not before the ground under both is there.
     let (Some(by_fire), Some(by_tent)) = (high(fire), high(fire + TENT)) else { return };
+    let pan = coming.1.as_ref().and_then(|pan| gltfs.get(pan));
+    let within = coming.2.as_ref().and_then(|within| gltfs.get(within));
+    let anew: Vec<&str> = within.into_iter().flat_map(|g| &g.nodes).filter_map(|n| nodes.get(n)).map(|n| n.name.as_str()).collect();
     commands.remove_resource::<Coming>();
     let paints = yard::paints(MODEL, gltf, &assets, &looks, &mut painted, &area);
     let named = |name: &str| gltf.named_materials.get(name).and_then(|m| paints.get(&m.id())).cloned();
@@ -135,10 +172,23 @@ fn set_down(
     };
     let (tent, kettle) = (spot(fire + TENT, by_tent, "Tent"), spot(fire, by_fire, "Camp_Kettle"));
     light_up(&mut commands, &mut painted, tent, "tent_lantern", LAMP, canvas, glass);
+    // The canvas sends much of its light back, from everywhere at once: without that the floor was a black hole.
+    commands.spawn((
+        FromTheCanvas,
+        Name::new("Tent_Canvas_Light"),
+        PointLight { color: Color::linear_rgb(1.0, 0.50, 0.17), intensity: 0.0, range: 2.6, radius: 0.3, shadow_maps_enabled: false, ..default() },
+        FIRELIT,
+        Transform::from_xyz(0.0, 1.05, 0.0),
+        ChildOf(tent),
+    ));
     let mut count = 0;
     for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
         let name = node.name.as_str();
+        if pan.is_some() && name == "Kettle_Irons" || anew.contains(&name) {
+            continue;
+        }
         let whole = if name.starts_with("Kettle") { kettle } else { tent };
+        let place = if pan.is_some() && name == "Kettle" { Transform::from_translation(KETTLE_DOWN) * node.transform } else { node.transform };
         for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
             if let Body::Shell(solid) = body(name) {
                 if let Some(shell) = meshes.get(&part.mesh).and_then(|mesh| collision::collider(solid, mesh)) {
@@ -148,13 +198,23 @@ fn set_down(
                 continue;
             }
             let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
-            let piece = commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), node.transform, FIRELIT.with(0), ChildOf(whole))).id();
+            let piece = commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), place, FIRELIT.with(0), ChildOf(whole))).id();
             if small(name) {
                 commands.entity(piece).insert(VisibilityRange::abrupt(0.0, SMALL));
             }
             if name.starts_with("Tent_Lantern") || name == "Tent_Lining" {
                 // Or its own tin would stand in its light; and the cloth throws one shadow, not two.
                 commands.entity(piece).insert(NotShadowCaster);
+            }
+        }
+    }
+    for (file, model, whole) in [(PAN, pan, kettle), (WITHIN, within, tent)] {
+        let Some(model) = model else { continue };
+        let paints = yard::paints(file, model, &assets, &looks, &mut painted, &area);
+        for node in model.nodes.iter().filter_map(|n| nodes.get(n)) {
+            for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
+                let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
+                commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), node.transform, FIRELIT.with(0), VisibilityRange::abrupt(0.0, SMALL), ChildOf(whole)));
             }
         }
     }
@@ -166,10 +226,16 @@ fn burn(
     eye: Query<&GlobalTransform, With<PlayerCamera>>,
     mut painted: ResMut<Assets<Painted>>,
     mut lamps: Query<(&StandingLamp, &mut TentLight, &mut PointLight, &GlobalTransform)>,
+    mut back: Query<&mut PointLight, (With<FromTheCanvas>, Without<StandingLamp>)>,
 ) {
     for (lamp, mut its, mut light, at) in &mut lamps {
         let lit = lamp.lit;
-        light.intensity = LUMENS * lit * unsteady(33, 1.0, time.elapsed_secs_wrapped());
+        light.intensity = its.lumens * lit * unsteady(33, 1.0, time.elapsed_secs_wrapped());
+        if its.canvas.is_some() {
+            for mut back in &mut back {
+                back.intensity = light.intensity * BACK;
+            }
+        }
         let near = lit > 0.0 && eye.single().is_ok_and(|e| e.translation().distance(at.translation()) < SHADOWS_WITHIN);
         if light.shadow_maps_enabled != near {
             light.shadow_maps_enabled = near;

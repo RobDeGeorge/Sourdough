@@ -186,3 +186,7 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `small-fall/04.jpg` | [Bergtocht van Gimillan (1805m.) naar Colle Tsa Sètse in Cogn](https://commons.wikimedia.org/wiki/File:Bergtocht_van_Gimillan_(1805m.)_naar_Colle_Tsa_S%C3%A8tse_in_Cogne_Valley_(Itali%C3%AB)._Waterval_boven_Gimillan_gedeeltelijk_in_de_mist_03.jpg) | Dominicus Johannes Bergsma | CC BY-SA 4.0 |
 | `small-fall/05.jpg` | [Cascada Huecar.jpg](https://commons.wikimedia.org/wiki/File:Cascada_Huecar.jpg) | Rafa Esteve | CC BY-SA 4.0 |
 | `small-fall/06.jpg` | [Cascade d'Autoire 01.jpg](https://commons.wikimedia.org/wiki/File:Cascade_d%27Autoire_01.jpg) | Krzysztof Golik | CC BY-SA 4.0 |
+| `steak/01.jpg` | [2019-10-04 – 45 Day Dry Aged Reverse Seared Bone In Rib Eye ](https://commons.wikimedia.org/wiki/File:2019-10-04_%E2%80%93_45_Day_Dry_Aged_Reverse_Seared_Bone_In_Rib_Eye_02.jpg) | Key West Wedding Photography | CC BY 2.0 |
+| `steak/02.jpg` | [2019-10-04 – 45 Day Dry Aged Reverse Seared Bone In Rib Eye ](https://commons.wikimedia.org/wiki/File:2019-10-04_%E2%80%93_45_Day_Dry_Aged_Reverse_Seared_Bone_In_Rib_Eye_03.jpg) | Key West Wedding Photography | CC BY 2.0 |
+| `steak/03.jpg` | [4 rib eye steaks cooked.JPG](https://commons.wikimedia.org/wiki/File:4_rib_eye_steaks_cooked.JPG) | BrokenSphere | CC BY-SA 3.0 |
+| `steak/04.jpg` | [MCB-grilled-strip-steak.jpg](https://commons.wikimedia.org/wiki/File:MCB-grilled-strip-steak.jpg) | Michael C. Berch | CC BY-SA 2.5 |

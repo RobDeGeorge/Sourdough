@@ -68,6 +68,8 @@ class Line:
         self.no.pop(host, None)
         if host == "kora" and not afar.free_to_share(MEASURING):
             return None
+        if host == "rhea" and afar.taken(".rhea-first.lock"):  # pictures for the bus, see PICTURES_FIRST
+            return None
         # An older copy of these scripts takes a machine alone; then there is no place beside it.
         old = None if host == "kora" else afar.grab(f".{host}.lock", fcntl.LOCK_SH)
         if host != "kora" and not old:
