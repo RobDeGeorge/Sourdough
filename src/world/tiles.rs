@@ -21,6 +21,7 @@ use serde::Deserialize;
 
 use super::wood::Floors;
 use super::origin::{Origin, frame};
+use super::soft::Further;
 use super::strewn::Spot;
 use super::painted::{Kind, LandPaint, Painted, PaintedLight};
 use super::edges::Shaped;
@@ -43,6 +44,7 @@ pub const SMALLEST: i32 = 32;
 /// Solid ground reaches at least this far round the player.
 const SOLID: f32 = 40.0;
 /// Grass is grown on squares this near, a little before it can be seen.
+/// `Further` moves it out, and the ground there must then be drawn in its smallest patches.
 const GRASS: f32 = 66.0;
 /// Grown so many metres at a time, to spread the work over frames.
 const BED: usize = 4;
@@ -528,13 +530,13 @@ fn move_along(mut land: ResMut<Land>, mut shifts: MessageReader<super::origin::S
 }
 
 /// Which squares to draw from here, and which tiles that needs.
-fn choose(origin: Res<Origin>, mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, assets: Res<AssetServer>, mut short: Local<bool>) {
+fn choose(origin: Res<Origin>, mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, assets: Res<AssetServer>, further: Res<Further>, mut short: Local<bool>) {
     let _watch = super::survey::watch("choose");
     let Some(plan) = plans.get(&land.plan) else { return };
     let at = eye(&area, &player);
     // Where something was still on its way the land stayed coarse: look again until
     // it has come, or whoever stands still never gets it.
-    if land.looked.is_some_and(|was| was.distance(at) < 3.0) && !*short {
+    if land.looked.is_some_and(|was| was.distance(at) < 3.0) && !*short && !further.is_changed() {
         return;
     }
     *short = false;
@@ -546,7 +548,7 @@ fn choose(origin: Res<Origin>, mut land: ResMut<Land>, area: Res<CurrentArea>, p
     while let Some(s) = open.pop() {
         // Height above it counts as distance too.
         let away = s.away(at, *origin).hypot((at.y - 30.0).max(0.0));
-        if s.wide > SMALLEST && away < s.wide as f32 * SPLIT {
+        if s.wide > SMALLEST && (away < s.wide as f32 * SPLIT || further.0 > 1.0 && away < further.at(GRASS)) {
             let parts = s.quarters();
             if parts[0].wide == plan.tile {
                 asks.extend(parts.map(|p| IVec2::new(p.x, p.y)));
@@ -720,25 +722,27 @@ pub(super) fn fall_behind(origin: Res<Origin>, land: Res<Land>, area: Res<Curren
 }
 
 /// Grass, nearest first, a few milliseconds of it each frame.
-fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, mut heaths: Option<ResMut<Heaths>>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut meshes: ResMut<Assets<Mesh>>) {
+fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands, mut land: ResMut<Land>, mut heaths: Option<ResMut<Heaths>>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut meshes: ResMut<Assets<Mesh>>) {
     let _watch = super::survey::watch("plant");
     let Some(plan) = plans.get(&land.plan) else { return };
     let at = eye(&area, &player);
     // From high up there is none to see.
     let high = land.high(plan, &raws, at, *origin);
     let away = |s: &Square| s.away(at, *origin).hypot(high);
+    let reach = further.at(GRASS);
     let mut meadows = std::mem::take(&mut land.grass);
     meadows.retain(|s, meadow| {
-        let keep = away(s) < GRASS * 1.3;
+        let keep = away(s) < reach * 1.3;
         if !keep {
             meadow.parts.drain(..).for_each(|part| commands.entity(part).despawn());
         }
         keep
     });
     let here = Square::holding(at, SMALLEST, *origin);
-    let mut near: Vec<Square> = (-3..=3)
-        .flat_map(|x| (-3..=3).map(move |y| Square { x: here.x + x, y: here.y + y, ..here }))
-        .filter(|s| Land::on_map(plan, *s) && away(s) < GRASS && land.drawn.contains_key(s) && !meadows.get(s).is_some_and(|m| m.done))
+    let most = (reach / SMALLEST as f32).ceil() as i32;
+    let mut near: Vec<Square> = (-most..=most)
+        .flat_map(|x| (-most..=most).map(move |y| Square { x: here.x + x, y: here.y + y, ..here }))
+        .filter(|s| Land::on_map(plan, *s) && away(s) < reach && land.drawn.contains_key(s) && !meadows.get(s).is_some_and(|m| m.done))
         .collect();
     near.sort_by(|a, b| away(a).total_cmp(&away(b)));
     let one_thread = *super::grove::ONE_THREAD;

@@ -178,6 +178,9 @@ fn middle_of(instance: u32, model: mat4x4<f32>) -> vec4<f32> {
     return model * vec4<f32>(steps * 0.25, 1.0);
 }
 
+// Details end further away on a fast machine: `Further::at` in src/world/soft.rs.
+fn further(metres: f32) -> f32 { return metres + min(metres, 30.0) * (max(air.sky[2].w, 1.0) - 1.0); }
+
 @vertex
 fn vertex(raw: Vertex) -> VertexOutput {
     let v = decompress_vertex(raw, raw.instance_index);
@@ -200,9 +203,9 @@ fn vertex(raw: Vertex) -> VertexOutput {
                 let far = distance(out.world_position.xz, view.world_position.xz);
                 // Short turf, which says at most 0.3, goes first: `blade` in grass.rs.
                 if v.color.b < 0.315 {
-                    out.world_position.y -= v.color.b * 2.2 * smoothstep(17.0, 28.0, far);
+                    out.world_position.y -= v.color.b * 2.2 * smoothstep(further(17.0), further(28.0), far);
                 } else {
-                    out.world_position.y -= v.color.b * smoothstep(30.0, 52.0, far);
+                    out.world_position.y -= v.color.b * smoothstep(further(30.0), further(52.0), far);
                 }
             }
             if surface.kind.x == 13.0 {
@@ -211,7 +214,7 @@ fn vertex(raw: Vertex) -> VertexOutput {
                 let early = abs(v.color.b - 0.45) < 0.02 || abs(v.color.b - 0.95) < 0.02;
                 let small = select(vec2<f32>(7.5, 11.0), vec2<f32>(4.5, 7.0), early);
                 let gone = select(small, vec2<f32>(20.0, 27.0), v.color.b < 0.4 || abs(v.color.b - 0.7) < 0.1);
-                out.world_position.y -= 0.16 * smoothstep(gone.x, gone.y, far);
+                out.world_position.y -= 0.16 * smoothstep(further(gone.x), further(gone.y), far);
             }
             out.world_position.x += push;
             out.world_position.z += push * 0.35;

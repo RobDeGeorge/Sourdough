@@ -61,7 +61,7 @@ pub mod ship_lights;
 mod sky;
 mod slates;
 mod smoke;
-mod soft;
+pub mod soft;
 mod stones;
 mod surf;
 mod tables;
