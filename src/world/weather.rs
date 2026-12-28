@@ -124,7 +124,7 @@ impl Weather {
     /// How much cloud there is, when usually there is `usual`.
     pub fn clouds(&self, usual: f32) -> f32 {
         // It does not rain out of a hole in the clouds.
-        usual + (1.30 - usual).max(0.0) * self.grey + 0.45 * self.rain
+        usual + (1.62 - usual).max(0.0) * self.grey + 0.20 * self.rain
     }
 
     /// How much of the sun's own disc is seen.
@@ -153,14 +153,14 @@ impl Weather {
     }
 
     pub fn touch(&self, sky: &mut Hour) {
-        let dull = |c: Vec3| Vec3::splat(c.dot(Vec3::new(0.30, 0.55, 0.15))) * Vec3::new(0.93, 1.0, 1.10);
+        let dull = |c: Vec3| Vec3::splat(c.dot(Vec3::new(0.30, 0.55, 0.15))) * Vec3::new(0.96, 1.0, 1.07);
         // In fog there is one colour all round, and it is that of the light in it:
         // white by day, blue when the sun has gone (reference/fog/04.jpg).
         let light = dull(sky.horizon * 0.35 + sky.low * 0.35 + sky.mid * 0.30);
         let dim = 1.0 - (light.y / 0.30).clamp(0.0, 1.0);
         let inside = light * Vec3::ONE.lerp(Vec3::new(0.60, 0.88, 1.38), dim);
         for c in [&mut sky.horizon, &mut sky.low, &mut sky.mid, &mut sky.zenith] {
-            *c = c.lerp(dull(*c) * 0.86, self.grey * 0.62).lerp(inside, self.fog);
+            *c = c.lerp(dull(*c) * 0.84, self.grey * 0.84).lerp(inside, self.fog);
         }
         sky.sunset *= (1.0 - 0.85 * self.fog) * (1.0 - 0.75 * self.grey) * (1.0 - 0.35 * self.rain);
         sky.lopsided *= 1.0 - self.fog;
