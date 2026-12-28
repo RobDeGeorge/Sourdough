@@ -210,7 +210,7 @@ fn live(
     let moved: Vec3 = shifts.read().map(|s| s.0).sum();
     beasts.seal.shift(moved);
     let (who, dt) = (eye.translation, time.delta_secs().min(0.05));
-    let speed = beasts.before.map_or(Vec3::ZERO, |b| (who - moved - b) / dt.max(1e-3));
+    let speed = beasts.before.map_or(Vec3::ZERO, |b| (who + moved - b) / dt.max(1e-3));
     let speed = if speed.length() > 30.0 { Vec3::ZERO } else { speed };
     beasts.before = Some(who);
     let (mut whole, mut shown) = whole.into_inner();

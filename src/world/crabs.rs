@@ -516,7 +516,7 @@ fn live(
     let shore = Around { level, middle, surf: &surf, off: origin.patterns(), space: &space };
     let (who, dt) = (eye.translation, time.delta_secs().min(0.05));
     // Who has just been put here from elsewhere did not walk here.
-    let fast = crabs.before.map_or(0.0, |b| (who - moved - b).length() / dt.max(1e-3));
+    let fast = crabs.before.map_or(0.0, |b| (who + moved - b).length() / dt.max(1e-3));
     let fast = if fast > 12.0 { 0.0 } else { fast };
     crabs.before = Some(who);
     crabs.looks -= dt;

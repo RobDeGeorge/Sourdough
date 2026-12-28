@@ -119,7 +119,7 @@ fn live(
     let moved: Vec3 = shifts.read().map(|s| s.0).sum();
     dolphins.pod.shift(moved);
     let (who, dt) = (eye.translation, time.delta_secs().min(0.05));
-    let speed = dolphins.before.map_or(Vec3::ZERO, |b| (who - moved - b) / dt.max(1e-3));
+    let speed = dolphins.before.map_or(Vec3::ZERO, |b| (who + moved - b) / dt.max(1e-3));
     let speed = if speed.length() > 30.0 { Vec3::ZERO } else { speed };
     dolphins.before = Some(who);
     let level = sea.level().unwrap_or(middle);
