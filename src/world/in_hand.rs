@@ -279,6 +279,36 @@ fn hang(mut commands: Commands, pegs: Query<(&Peg, &Transform), Without<Carried>
     }
 }
 
+/// What has a stand of its own in the laboratory, and what it lies on until that is there.
+pub(super) trait Kept: Component {
+    const STAND: &'static str;
+    type Until: Component;
+}
+
+/// Each to its stand, whichever of the two comes first: all stands are looked through when the thing is new, later only
+/// what has moved.
+#[allow(clippy::type_complexity)]
+pub(super) fn stand<G: Kept>(
+    mut commands: Commands,
+    moved: Query<(&Name, &GlobalTransform), (Changed<GlobalTransform>, Without<Carried>)>,
+    all: Query<(&Name, &GlobalTransform), Without<Carried>>,
+    new: Query<(), Added<G>>,
+    mut things: Query<(&mut Carried, &mut Transform), With<G>>,
+    until: Query<Entity, With<G::Until>>,
+) {
+    let its = |(name, _): &(&Name, &GlobalTransform)| name.as_str() == G::STAND;
+    let found = if new.is_empty() { moved.iter().find(its) } else { all.iter().find(its) };
+    let Some((_, at)) = found else { return };
+    let place = at.compute_transform();
+    for (mut thing, mut now) in &mut things {
+        thing.rack = Some(place);
+        if thing.place == Place::Rack {
+            *now = place;
+        }
+        until.iter().for_each(|old| commands.entity(old).despawn());
+    }
+}
+
 /// What is on one's back or belongs nowhere is not seen, nor is what one holds while one sits or rides.
 fn show(mode: Single<&MoveMode, With<Player>>, mut tools: Query<(&Carried, &mut Visibility)>) {
     let free = matches!(**mode, MoveMode::Walk | MoveMode::Fly);
@@ -553,5 +583,41 @@ mod tests {
         _ = IntoSystem::into_system(take).initialize(&mut world);
         _ = IntoSystem::into_system(wield).initialize(&mut world);
         _ = IntoSystem::into_system(shake).initialize(&mut world);
+    }
+
+    #[derive(Component)]
+    struct Gun;
+    #[derive(Component)]
+    struct Pole;
+    impl Kept for Gun {
+        const STAND: &'static str = "Stand_Gun";
+        type Until = Pole;
+    }
+
+    /// Now the laboratory is there first and now the gun: once it stayed in the yard on every other start.
+    #[test]
+    fn a_gun_gets_to_its_stand_whichever_comes_first() {
+        let there = Transform::from_xyz(-129.0, 9.6, -2.0);
+        for gun_first in [true, false] {
+            for frames in 0..3 {
+                let mut app = App::new();
+                app.add_plugins((MinimalPlugins, TransformPlugin)).add_systems(Update, stand::<Gun>);
+                for gun in [gun_first, !gun_first] {
+                    if gun {
+                        app.world_mut().spawn((Gun, Carried { name: "Gun", one: 3, place: Place::Rack, rack: Some(default()) }, Transform::default()));
+                        app.world_mut().spawn(Pole);
+                    } else {
+                        let hall = app.world_mut().spawn(there).id();
+                        app.world_mut().spawn((Name::new("Stand_Gun"), Transform::default(), ChildOf(hall)));
+                    }
+                    (0..frames).for_each(|_| app.update());
+                }
+                (0..3).for_each(|_| app.update());
+                let world = app.world_mut();
+                let (gun, at) = world.query::<(&Carried, &Transform)>().single(world).unwrap();
+                assert!(gun.rack == Some(there) && *at == there, "gun first: {gun_first}, {frames} frames between: {at:?}");
+                assert_eq!(world.query::<&Pole>().iter(world).count(), 0);
+            }
+        }
     }
 }

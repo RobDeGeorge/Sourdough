@@ -2,15 +2,38 @@
  "area": "island_cove",
  "legs": [
   {
-   "name": "take the laser rifle",
+   "name": "down the way to the laboratory",
    "from": [
-    65.0,
-    5.6,
-    101.6
+    -141.49,
+    10.1,
+    5.0
    ],
    "to": [
-    65.4,
-    100.9
+    -134.91,
+    1.2
+   ],
+   "expect": "reach",
+   "look": [
+    -128.5,
+    9.9,
+    -2.5
+   ],
+   "linger": 2.0
+  },
+  {
+   "name": "through the round door",
+   "to": [
+    -132.04,
+    -0.23
+   ],
+   "expect": "reach",
+   "height": 8.4
+  },
+  {
+   "name": "take the laser rifle from its place in the laboratory",
+   "to": [
+    -131.9,
+    -3.6
    ],
    "expect": "reach",
    "take": "Laser_Rifle"
@@ -24,22 +47,28 @@
    "expect": "reach",
    "aim": [
     65.4,
-    6.9,
+    6.0,
     101.6
+   ],
+   "from": [
+    61.5,
+    5.6,
+    99.0
    ]
   },
   {
-   "name": "shoot at the hill",
+   "name": "shoot into the turf",
    "to": [
     61.0,
     97.0
    ],
    "expect": "reach",
    "aim": [
-    20.0,
-    14.0,
-    120.0
+    56.0,
+    4.6,
+    92.0
    ]
   }
- ]
+ ],
+ "needs": "lab"
 }

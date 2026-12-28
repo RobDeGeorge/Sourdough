@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use super::hearing::heard;
-use super::in_hand::{Carried, POST, Place, dark_wood, pieces};
+use super::in_hand::{Carried, Kept, POST, Place, dark_wood, pieces, stand};
 use super::loose::Loose;
 use super::origin::Origin;
 use super::painted::Painted;
@@ -106,7 +106,7 @@ pub struct RiflePlugin;
 impl Plugin for RiflePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(AppState::Building), send_for)
-            .add_systems(Update, (set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)), stand))
+            .add_systems(Update, (set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)), stand::<Rifle>))
             .add_systems(Update, (wield, fade).chain().after(CameraSystems).after(super::in_hand::Shows).run_if(in_state(AppState::Playing)));
     }
 }
@@ -211,17 +211,10 @@ fn set_up(
         });
 }
 
-/// The laboratory keeps a place for it.
-fn stand(mut commands: Commands, new: Query<(&Name, &GlobalTransform), (Changed<GlobalTransform>, Without<Carried>)>, mut guns: Query<(&mut Carried, &mut Transform), With<Rifle>>, old: Query<Entity, With<Trestle>>) {
-    let Some((_, at)) = new.iter().find(|(name, _)| name.as_str() == STAND) else { return };
-    for (mut gun, mut now) in &mut guns {
-        let place = at.compute_transform();
-        gun.rack = Some(place);
-        if gun.place == Place::Rack {
-            *now = place;
-        }
-        old.iter().for_each(|e| commands.entity(e).despawn());
-    }
+/// The laboratory keeps a place for it: that is its own from then on.
+impl Kept for Rifle {
+    const STAND: &'static str = STAND;
+    type Until = Trestle;
 }
 
 /// Where a straight line next goes into an open portal, no further than `far`: how far that is, and the way on.
