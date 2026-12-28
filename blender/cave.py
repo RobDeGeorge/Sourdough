@@ -224,7 +224,8 @@ def main():
     where = at[faces].mean(1)[:, 0]
     game = lambda v: np.stack([v[:, 1], v[:, 2], -v[:, 0]], 1)
     parts = {f"Cave_{k}": faces[(where >= a) & (where < b)] for k, (a, b) in enumerate([(-9, 18), (18, 30), (30, 99)])}
-    write(OUT, {n: (game(at), game(up), cover, t) for n, t in parts.items()})
+    # The game's axes are the mirror image of these, so the faces turn round.
+    write(OUT, {n: (game(at), game(up), cover, t[:, ::-1]) for n, t in parts.items()})
     print({n: len(t) for n, t in parts.items()}, "triangles;", round(OUT.stat().st_size / 1e6, 2), "MB")
 
 

@@ -363,14 +363,14 @@ def cave(land):
     into, aside = land.y - CAVE[1], np.abs(land.x - CAVE[0])  # metres into the hill, and to the side
     ragged = land.noise(3.2, 3, 101) * 0.55 + land.noise(0.9, 2, 102) * 0.12
     # Wider in front, like the mouth of a small quarry.
-    wide = 3.0 + 1.8 * smooth(0, -7, into)
+    wide = 3.0 + 1.8 * smooth(0, -7, into) + land.noise(4.5, 2, 109) * 0.9 * smooth(-0.8, -3, into)
     beside = np.maximum(aside - wide + ragged * smooth(-0.3, 1.2, aside - wide), 0)
     back = np.maximum(into + ragged * smooth(2.0, 3.4, aside), 0)
     cut = CAVE_FLOOR + 1.9 * beside + 3.0 * back
     before = land.z.copy()
     land.z = np.minimum(land.z, cut + land.noise(2.5, 2, 103) * 0.05)
     # Where the slope falls away in front it is made up, and runs out into the grass.
-    out = np.hypot(np.maximum(aside - wide, 0), np.maximum(-into - CAVE_LANDING, 0)) + 50 * (into > 0)
+    out = np.hypot(np.maximum(aside - wide, 0), np.maximum(-into - CAVE_LANDING + land.noise(5, 2, 110) * 1.2, 0)) + 50 * (into > 0)
     land.z = np.maximum(land.z, CAVE_FLOOR - 0.03 - 0.42 * out)
     if land.stone is not None:
         deep = before - land.z
@@ -378,6 +378,9 @@ def cave(land):
         # The rock looks out of the grass above the mouth as well.
         rock = np.maximum(rock, smooth(4.6, 2.6, np.hypot(aside * 0.7, into - 1.5) + land.noise(3, 2, 104) * 1.6) * (into > -0.3))
         land.stone = np.maximum(land.stone, rock)
+    # Trodden earth and gravel before the mouth; the grass comes back towards the slope.
+    trod = smooth(wide + 0.2, wide - 1.6, aside + land.noise(1.8, 3, 111) * 0.8) * smooth(-CAVE_LANDING + 1, -CAVE_LANDING + 5, into + land.noise(3, 2, 112) * 1.5) * (into < 0.3)
+    land.path_weight = np.maximum(land.path_weight, trod * 0.9)
 
 
 def hole():
