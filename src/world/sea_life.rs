@@ -1060,12 +1060,20 @@ fn settle(
         }
     }
 
-    show(&mut commands, &mut meshes, &mut painted, &area, grown, Vec3::ZERO);
+    let paints = paints(&mut painted, &area);
+    for patch in pack(grown) {
+        show(&mut commands, &mut meshes, &paints, patch, Vec3::ZERO);
+    }
     info!("sea life took {:?}", begin.elapsed());
 }
 
-/// Draws all of it; `moved` is from the world to where it is drawn now.
-fn show(commands: &mut Commands, meshes: &mut Assets<Mesh>, painted: &mut Assets<Painted>, area: &CurrentArea, grown: Grown, moved: Vec3) {
+/// What it is painted with: what floats in the water, and what lies on the shore.
+struct Paints {
+    water: Handle<Painted>,
+    shore: Handle<Painted>,
+}
+
+fn paints(painted: &mut Assets<Painted>, area: &CurrentArea) -> Paints {
     let mut paint = |afloat: bool| {
         let base = StandardMaterial {
             fog_enabled: false,
@@ -1076,27 +1084,29 @@ fn show(commands: &mut Commands, meshes: &mut Assets<Mesh>, painted: &mut Assets
         };
         painted.add(Painted { base, extension: PaintedLight::new(area, if afloat { Kind::SeaPlant } else { Kind::Shore }) })
     };
-    let (water, shore) = (paint(true), paint(false));
+    Paints { water: paint(true), shore: paint(false) }
+}
+
+/// One patch, ready to be drawn.
+struct Patch {
+    layer: Layer,
+    /// In the world, not where it is drawn now.
+    middle: Vec3,
+    points: usize,
+    mesh: Mesh,
+}
+
+fn pack(grown: Grown) -> Vec<Patch> {
     let mut count: HashMap<Layer, (usize, usize)> = default();
+    let mut patches = vec![];
     for ((layer, x, z), bunch) in grown.0 {
-        let (wide, reach) = layer.reach();
+        let points = bunch.positions.len();
         let sum = count.entry(layer).or_default();
-        *sum = (sum.0 + 1, sum.1 + bunch.positions.len());
-        let mesh = match bunch.mesh(layer.afloat()) {
-            Ok(mesh) => mesh,
-            Err(why) => {
-                error!("a patch of sea life would not pack: {why}");
-                continue;
-            }
-        };
-        commands.spawn((
-            InArea,
-            NotShadowCaster,
-            Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(if layer.afloat() { water.clone() } else { shore.clone() }),
-            Transform::from_translation(Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5) * wide + moved),
-            VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, reach) },
-        ));
+        *sum = (sum.0 + 1, sum.1 + points);
+        match bunch.mesh(layer.afloat()) {
+            Ok(mesh) => patches.push(Patch { layer, middle: Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5) * layer.reach().0, points, mesh }),
+            Err(why) => error!("a patch of sea life would not pack: {why}"),
+        }
     }
     for (layer, what) in [
         (Layer::Meadow, "eelgrass"), (Layer::MeadowNear, "eelgrass close by"), (Layer::Kelp, "kelp"), (Layer::OnRocks, "weed on rocks"),
@@ -1105,16 +1115,33 @@ fn show(commands: &mut Commands, meshes: &mut Assets<Mesh>, painted: &mut Assets
         let Some((patches, points)) = count.get(&layer) else { continue };
         info!("{what}: {points} points in {patches} patches");
     }
+    patches
+}
+
+/// `moved` is from the world to where it is drawn now.
+fn show(commands: &mut Commands, meshes: &mut Assets<Mesh>, paints: &Paints, patch: Patch, moved: Vec3) {
+    commands.spawn((
+        InArea,
+        NotShadowCaster,
+        Mesh3d(meshes.add(patch.mesh)),
+        MeshMaterial3d(if patch.layer.afloat() { paints.water.clone() } else { paints.shore.clone() }),
+        Transform::from_translation(patch.middle + moved),
+        VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, patch.layer.reach().1) },
+    ));
 }
 
 /// The lagoon of the island: its bed is in tiles, so it cannot be grown before they have come. The middle, x and z, and how far to each side.
 const LAGOON: (Vec2, f32) = (Vec2::new(166.0, 147.0), 52.0);
 
-/// Eelgrass there: waiting for the bed, then on its way on another thread.
+/// Points of it handed to the graphics card in one picture. All four and a half million at once held one up for a quarter of a second.
+const HANDED: usize = 160_000;
+
+/// Eelgrass there: waiting for the bed, then on its way on another thread, then put down a few patches at a time.
 #[derive(Resource)]
 enum Lagoon {
     Waiting,
-    Growing(Task<Grown>),
+    Growing(Task<Vec<Patch>>),
+    Coming(Vec<Patch>, Paints),
 }
 
 fn begin_lagoon(mut commands: Commands, area: Res<CurrentArea>) {
@@ -1135,12 +1162,27 @@ fn grow_lagoon(
     mut painted: ResMut<Assets<Painted>>,
 ) {
     let Some(sea) = area.def.water_level_y else { return };
-    if let Lagoon::Growing(task) = &mut *lagoon {
-        let Some(grown) = check_ready(task) else { return };
-        let to = origin.here(IVec2::ZERO);
-        show(&mut commands, &mut meshes, &mut painted, &area, grown, Vec3::new(to.x, 0.0, to.y));
-        commands.remove_resource::<Lagoon>();
-        return;
+    match &mut *lagoon {
+        Lagoon::Growing(task) => {
+            if let Some(patches) = check_ready(task) {
+                *lagoon = Lagoon::Coming(patches, paints(&mut painted, &area));
+            }
+            return;
+        }
+        Lagoon::Coming(patches, paints) => {
+            let to = origin.here(IVec2::ZERO);
+            let mut handed = 0;
+            while handed < HANDED {
+                let Some(patch) = patches.pop() else {
+                    commands.remove_resource::<Lagoon>();
+                    return;
+                };
+                handed += patch.points;
+                show(&mut commands, &mut meshes, paints, patch, Vec3::new(to.x, 0.0, to.y));
+            }
+            return;
+        }
+        Lagoon::Waiting => {}
     }
     let Some(plan) = plans.get(&land.plan) else { return };
     let (middle, half) = LAGOON;
@@ -1178,7 +1220,7 @@ fn grow_lagoon(
                 along_the_tide(&mut grown, &lie, f, sea);
             }
         }
-        grown
+        pack(grown)
     }));
 }
 
