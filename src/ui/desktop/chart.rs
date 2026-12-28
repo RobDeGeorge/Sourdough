@@ -197,7 +197,7 @@ fn show(
     mut hand: Single<(&mut Text, &mut Node), With<InHand>>,
     mut talk: Single<&mut Node, (With<Stack>, Without<InHand>)>,
 ) {
-    let wanted = kept.chart && switches.is_none_or(|s| s.on("chart")) && !known.area.is_empty();
+    let wanted = kept.chart && switches.is_none_or(|switches| switches.on("chart")) && !known.area.is_empty();
     // As the compass: not under the menu. The card makes way for whatever is open at the bottom.
     let map = wanted && MAPS.contains(&known.area.as_str()) && !matches!(*panel, Panel::Arriving | Panel::Failed(_) | Panel::Paused | Panel::Picture);
     let card = wanted && matches!(*panel, Panel::None);
