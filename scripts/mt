@@ -792,6 +792,25 @@ one_build() {
 }
 # For scripts/guard/cargo only.
 t_compile() { one_build "$@"; }
+# Agents build and test with `mt spare cargo ...`: that goes to zion too, as it stands, and only else runs here.
+# Not what reads or writes beside the game's own files, for that lies here: other target folders, settings, trials.
+cargo_away() {
+  local to=$PWD words=() rc=0
+  [ -z "${MT_ALONE:-}${MT_QUIET:-}${MT_STAY:-}${BEVY_ASSET_ROOT:-}${CARGO_TARGET_DIR:-}${RUSTFLAGS:-}" ] && ! env | grep -q '^MINDTIDE_' || return 75
+  shift
+  case "${1:-}" in test|t|check|c|clippy|build|b) ;; *) return 75 ;; esac
+  while [ $# -gt 0 ]; do case "$1" in
+    --manifest-path) to=$(realpath "$(dirname "${2:-}")") || return 75; shift ;;
+    --target*|--profile*|--manifest-path=*|--config*|--ignored|--include-ignored|--example*|--bench*|-p|--package*|-C|trial*) return 75 ;;
+    *) words+=("$1") ;; esac; shift; done
+  cd "$to" && [ -d src ] && [ -f Cargo.lock ] && [ "$(git rev-parse --show-toplevel 2>/dev/null)" = "$PWD" ] || return 75
+  mkdir -p target
+  "$TOOLS/scripts/zion" cargo "${words[@]}" || rc=$?
+  case "$rc" in 75|78|143|255) ;; *) return "$rc" ;; esac
+  echo "not on zion now, so here" >&2
+  printf '%s  %s  %s  %s\n' "$(date '+%F %T')" "$(basename "$PWD")" "cargo ${words[*]}" "ended with $rc" >>"$HERE_LOG"
+  return 75
+}
 t_spare() {
   local PATH="$TOOLS/scripts/guard:$PATH"; export PATH
   if [ "${1:-}" = cargo ] && [ -z "${MT_COMPILING:-}" ]; then one_build t_spare "$@"; return; fi
@@ -1648,7 +1667,7 @@ t_tidy() { # [name] [--lose]
 words=() taking=""
 for a in "$@"; do
   if [ "$taking" = 1 ]; then export MT_STAY=$a; taking=2
-  elif [ "$a" = --here ] && [ -z "$taking" ] && [[ "${1:-}" =~ ^(photo|walk|test|quick)$ ]]; then taking=1
+  elif [ "$a" = --here ] && [ -z "$taking" ] && [[ "${1:-}" =~ ^(photo|walk|test|quick|spare)$ ]]; then taking=1
   else words+=("$a"); fi
 done
 [ "$taking" != 1 ] || { echo 'scripts/mt ... --here "<why it has to be on kora>"'; exit 1; }
@@ -1661,6 +1680,7 @@ case "${1:-}" in
     if [ "$PWD" = "$LIVE" ] && [ $# -gt 1 ]; then echo "nothing went live: this is the live folder. Call it from your own, or MT_HERE=<your folder> before it"; exit 1; fi
     alone "$@" ;;
 esac
+if [ "${1:-} ${2:-}" = "spare cargo" ]; then rc=0; (cargo_away "${@:2}") || rc=$?; [ "$rc" = 75 ] || exit "$rc"; fi
 case "${1:-}" in
   export|land|photo|new-area|test|walk|speed|turn|spare|compile|desktop|quick|batch|part-here|check|check-here|after|review|preview|deploy|back|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
   run) cargo run ;;
