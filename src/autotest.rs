@@ -74,6 +74,9 @@ struct Leg {
     /// On arrival, take the oars, row through these x, z points and step out.
     #[serde(default)]
     row: Vec<[f32; 2]>,
+    /// On arrival, take the sword from its place and strike the practice post: twice lightly, once with all one has.
+    #[serde(default)]
+    strike: bool,
     /// On arrival, hold these keys one after another: for the ship.
     #[serde(default)]
     fly: Vec<Hold>,
@@ -583,6 +586,7 @@ fn drive(
     mut told: MessageReader<ToUi>,
     mut exit: MessageWriter<AppExit>,
     now: Option<Res<crate::world::day::Now>>,
+    mut struck: MessageReader<crate::world::Struck>,
 ) {
     if !run.begun {
         run.begun = true;
@@ -622,6 +626,43 @@ fn drive(
     }
 
     let thing = leg.moves.as_ref().and_then(|w| things.iter().find(|(n, _)| n.as_str() == w)).map(|(_, t)| t.translation());
+    if run.settling.is_some() && leg.strike {
+        let place = |name: &str| things.iter().find(|(n, _)| n.as_str() == name).map(|(_, t)| t.translation());
+        let (Some(sword), Some(post)) = (place("Sword"), place("Practice_Post")) else {
+            println!("FAIL  no sword or no post at {}", leg.name);
+            run.failures += 1;
+            (run.settling, run.index) = (None, run.index + 1);
+            return;
+        };
+        // Seconds since arriving; what was struck so far is counted in `passed`.
+        let before = run.rowing;
+        run.rowing += time.delta_secs();
+        let now = run.rowing;
+        let at = |t: f32| before < t && now >= t;
+        intent.look_towards(motion.pos + Vec3::Y * 0.75, if now < 0.8 { sword } else { post + Vec3::Y * 1.2 });
+        intent.grab = at(0.5);
+        intent.use_hand = [1.2, 2.2, 3.2].into_iter().any(at);
+        intent.using = (3.2..4.0).contains(&now);
+        for hit in struck.read() {
+            println!("      struck at {:.2?}, as hard as {:.2}, {now:.2} s after arriving", hit.at, hit.push.length());
+            run.passed += 1;
+        }
+        if let Some(dir) = &run.shots {
+            for (t, name) in [(1.0, "in-the-hand"), (1.42, "light"), (3.9, "lifted"), (4.12, "heavy"), (4.3, "after")] {
+                if at(t) {
+                    commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{dir}/{:02}-{name}.png", run.index)));
+                }
+            }
+        }
+        if now > 5.5 {
+            let ok = run.passed == 3;
+            println!("{}  the post was struck {} times of 3", if ok { "ok  " } else { "FAIL" }, run.passed);
+            run.failures += !ok as u32;
+            (run.settling, run.rowing, run.passed, run.index) = (None, 0.0, 0, run.index + 1);
+        }
+        return;
+    }
+    struck.clear();
     if run.settling.is_some() && !leg.fly.is_empty() {
         let Some(hold) = leg.fly.get(run.passed) else {
             (run.settling, run.rowing, run.passed) = (None, 0.0, 0);
