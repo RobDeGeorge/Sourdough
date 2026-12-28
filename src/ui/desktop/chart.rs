@@ -328,4 +328,15 @@ mod tests {
             assert_eq!(image::image_dimensions(&picture).unwrap(), (HALF as u32 * 4, HALF as u32 * 4), "{area}");
         }
     }
+
+    /// Two parameters that want the same thing stop the game only when it starts: so it is asked here.
+    #[test]
+    fn no_system_is_in_its_own_way() {
+        let mut world = World::new();
+        _ = IntoSystem::into_system(hear).initialize(&mut world);
+        _ = IntoSystem::into_system(show).initialize(&mut world);
+        _ = IntoSystem::into_system(breathe).initialize(&mut world);
+        _ = IntoSystem::into_system(portray).initialize(&mut world);
+        _ = IntoSystem::into_system(turn).initialize(&mut world);
+    }
 }

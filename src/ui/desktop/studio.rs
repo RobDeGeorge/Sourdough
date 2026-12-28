@@ -231,4 +231,14 @@ mod tests {
         let who = Someone { long: false, ..default() };
         assert_eq!(pieces(&who).len() + LONG.len(), pieces(&Someone { long: true, ..who.clone() }).len());
     }
+
+    /// Two parameters that want the same thing stop the game only when it starts: so it is asked here.
+    #[test]
+    fn no_system_is_in_its_own_way() {
+        let mut world = World::new();
+        _ = IntoSystem::into_system(setup).initialize(&mut world);
+        _ = IntoSystem::into_system(sit).initialize(&mut world);
+        _ = IntoSystem::into_system(dye).initialize(&mut world);
+        _ = IntoSystem::into_system(turn).initialize(&mut world);
+    }
 }

@@ -477,4 +477,13 @@ mod tests {
             .collect();
         assert_eq!(hours, [20.0, 21.0]);
     }
+
+    /// Two parameters that want the same thing stop the game only when it starts: so it is asked here.
+    #[test]
+    fn no_system_is_in_its_own_way() {
+        let mut world = World::new();
+        _ = IntoSystem::into_system(grow).initialize(&mut world);
+        _ = IntoSystem::into_system(press_keys).initialize(&mut world);
+        _ = IntoSystem::into_system(show).initialize(&mut world);
+    }
 }

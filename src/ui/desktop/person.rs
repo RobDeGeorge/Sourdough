@@ -389,4 +389,16 @@ mod tests {
             assert!(wide == high && wide >= 210, "{}", head.id);
         }
     }
+
+    /// Two parameters that want the same thing stop the game only when it starts: so it is asked here.
+    #[test]
+    fn no_system_is_in_its_own_way() {
+        let mut world = World::new();
+        _ = IntoSystem::into_system(arrive).initialize(&mut world);
+        _ = IntoSystem::into_system(open).initialize(&mut world);
+        _ = IntoSystem::into_system(mouse).initialize(&mut world);
+        _ = IntoSystem::into_system(name).initialize(&mut world);
+        _ = IntoSystem::into_system(lay_out).initialize(&mut world);
+        _ = IntoSystem::into_system(setup).initialize(&mut world);
+    }
 }
