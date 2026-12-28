@@ -38,7 +38,7 @@ fn shine(p: vec3<f32>) -> vec3<f32> {
         let d2 = dot(to, to) + 0.6;
         c += tint.rgb * air.lamps[i].w * 0.20 / d2;
         // By a fire or a strong lamp every drop that falls through its light is a spark.
-        c += air.lamp_lights[i].rgb * view.exposure * 0.22 / d2 * (1.0 - smoothstep(20.0, 80.0, d2));
+        c += air.lamp_lights[i].rgb * view.exposure * 0.60 / d2 * (1.0 - smoothstep(20.0, 80.0, d2));
     }
     return c;
 }
