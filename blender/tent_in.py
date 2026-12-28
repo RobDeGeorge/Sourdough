@@ -146,7 +146,7 @@ u, v = np.meshgrid(np.arange(M) / M, np.arange(M) / M)
 wrap = lambda cells, s: sum(np.sin(2 * np.pi * (round(kx) * u + round(ky) * v) + ph_) for kx, ky, ph_ in zip(*(lambda g_: (g_.normal(0, cells, 26), g_.normal(0, cells, 26), g_.uniform(0, 6.28, 26)))(np.random.default_rng(s)))) / 5
 twill = 0.5 + 0.5 * np.sin(2 * np.pi * (u * 40 + v * 40))
 felt = wrap(24, 1)
-WOOL = paint("In_Twill", rough=0.97, both=True, image=picture("twill_colour", np.clip(0.72 + 0.12 * twill + 0.09 * felt, 0, 1)[..., None] * np.ones(3)), normal=picture("twill_bumps", bumps(0.0007 * twill + 0.0005 * felt, (0.16, 0.16)), data=True))
+WOOL = paint("In_Twill", rough=0.97, both=True, image=picture("twill_colour", np.clip(0.72 + 0.05 * twill + 0.09 * felt, 0, 1)[..., None] * np.ones(3)), normal=picture("twill_bumps", bumps(0.00022 * twill + 0.0004 * felt, (0.16, 0.16)), data=True))
 BLUEGREY, CREAM = np.array([0.120, 0.150, 0.180]), np.array([0.60, 0.52, 0.38])
 
 
@@ -183,7 +183,7 @@ leg = np.minimum(np.abs(cx - (0.27 + 0.0 * cy)), np.abs(cx - 0.73))
 slant = lambda mid, sgn: np.maximum(0, 1 - ((cx - mid) / 0.25) ** 2) * (0.72 + 0.28 * np.cos(2 * np.pi * (cy - sgn * (cx - mid) * 1.5)))
 stitch = np.maximum(slant(0.25, -1), slant(0.75, 1)) ** 0.6
 fuzz = wrap(46, 2)
-KNIT = paint("In_Knit", rough=0.98, both=True, image=picture("knit_colour", np.clip(0.30 + 0.62 * stitch + 0.06 * fuzz, 0, 1)[..., None] * np.ones(3)), normal=picture("knit_bumps", bumps(0.0021 * stitch + 0.0003 * fuzz, (0.08, 0.08)), data=True))
+KNIT = paint("In_Knit", rough=0.98, both=True, image=picture("knit_colour", np.clip(0.42 + 0.42 * stitch + 0.06 * fuzz, 0, 1)[..., None] * np.ones(3)), normal=picture("knit_bumps", bumps(0.0008 * stitch + 0.0003 * fuzz, (0.08, 0.08)), data=True))
 
 
 def knitted(s, t):
@@ -229,19 +229,20 @@ crease_ = sum(np.exp(-(np.abs(q_ + 0.003 * n(5, 2, 84)) / 0.004) ** 2) for q_ in
 stain = np.exp(-((np.hypot(pu - 0.80, pv - 0.22) - 0.085 + 0.004 * n(6, 3, 85)) / 0.007) ** 2)  # where a mug stood
 edge_ = soft(0.05, 0.0, np.minimum(np.minimum(pu, 1 - pu), np.minimum(pv, 1 - pv)) + 0.02 * n(12, 3, 86))
 paper = paper * (1 - 0.16 * crease_ - 0.28 * stain - 0.30 * edge_)[..., None]
-MAP = paint("In_Map", rough=0.92, both=True, image=picture("map_colour", np.clip(paper, 0, 1)), normal=picture("map_bumps", bumps(0.0012 * crease_ + 0.0006 * n(9, 4, 87), (0.36, 0.36)), data=True))
+MAP = paint("In_Map", rough=0.92, both=True, image=picture("map_colour", np.clip(paper, 0, 1)), normal=picture("map_bumps", bumps(0.0007 * crease_ + 0.0002 * n(9, 4, 87), (0.36, 0.36)), data=True))
 k = round(34 * FINE)
 a, b = np.meshgrid(np.linspace(0, 1, k), np.linspace(0, 1, k), indexing="ij")
 tent_ = lambda q_, at_: np.abs(((q_ - at_) + 0.5) % 1 - 0.5)
 # It lies as it was folded: up along one crease, down along the next, and will not be quite flat.
-gz = 0.018 * np.abs(((a * 3) % 2) - 1) * 1.0 + 0.010 * np.abs(b * 2 - 1) + 0.004 * lie(a, b, 3, 88) + 0.018 * soft(0.75, 1, a) * soft(0.7, 1, b)
+# Low folds: the lantern stands so near the ground that higher ones left whole strips of it black.
+gz = 0.005 * np.abs(((a * 3) % 2) - 1) + 0.003 * np.abs(b * 2 - 1) + 0.002 * lie(a, b, 3, 88) + 0.010 * soft(0.75, 1, a) * soft(0.7, 1, b)
 px, py = (a - 0.5) * 0.355, (b - 0.5) * 0.36
 turn = -0.38
 mx, my = -0.66, 0.46
 gx, gy = mx + px * math.cos(turn) - py * math.sin(turn), my + px * math.sin(turn) + py * math.cos(turn)
 cloth_of("In_Map", np.stack([gx, gy, 0.040 + gz], -1), np.stack([a, b], -1), MAP)
-pencil = tube([(-0.72, 0.36, 0.072), (-0.585, 0.40, 0.074)], 0.0036, 6)
-tip = tube([(-0.585, 0.40, 0.074), (-0.571, 0.4041, 0.0742)], [0.0036, 0.0005], 6)
+pencil = tube([(-0.72, 0.36, 0.053), (-0.585, 0.40, 0.055)], 0.0036, 6)
+tip = tube([(-0.585, 0.40, 0.055), (-0.571, 0.4041, 0.0552)], [0.0036, 0.0005], 6)
 WOOD_ = paint("In_Pencil", rough=0.55)
 join("In_Pencil", [pencil, tip], WOOD_, [(0.42, 0.130, 0.020), (0.45, 0.30, 0.16)])
 
@@ -295,11 +296,54 @@ for file, (x_, y_, z_), turn in (("boots.glb", (-0.80, -1.10, 0.034), 2.7), ("ju
         if o.type != "MESH":
             bpy.data.objects.remove(o)
 
+for m_ in bpy.data.materials:
+    if m_.name.startswith("Tent_Book"):  # some of its leaves face inwards: the game is to draw both sides
+        m_.use_backface_culling = False
+# The rucksack of camp.glb, which takes the place of the one there: it stood on a round bottom and seemed to float.
+# Now it is broad and heavy below, and dark where it meets the ground.
+camp_ = next(q_ for q_ in (HERE / "camp.glb", HERE.parent / "assets" / "things" / "camp.glb") if q_.exists())
+before = set(bpy.data.objects)
+bpy.ops.import_scene.gltf(filepath=str(camp_))
+bpy.context.view_layer.update()
+RX, RY = -0.20, 1.02
+for o in set(bpy.data.objects) - before:
+    if o.type == "MESH" and o.name.startswith("Ruck_"):
+        o.data.transform(o.matrix_world); o.parent, o.matrix_world = None, Matrix()
+        m_ = len(o.data.vertices); p_ = np.empty(m_ * 3); o.data.vertices.foreach_get("co", p_); p_ = p_.reshape(-1, 3)
+        low = soft(0.17, 0.02, p_[:, 2])
+        p_[:, 0] = RX + (p_[:, 0] - RX) * (1 + 0.20 * low); p_[:, 1] = RY + (p_[:, 1] - RY) * (1 + 0.26 * low)
+        p_[:, 2] -= 0.012 * low
+        o.data.vertices.foreach_set("co", p_.ravel())
+        layer = o.data.color_attributes[0]; c_ = np.empty(len(layer.data) * 4); layer.data.foreach_get("color", c_); c_ = c_.reshape(-1, 4)
+        if layer.domain == "CORNER":
+            v_ = np.empty(len(o.data.loops), int); o.data.loops.foreach_get("vertex_index", v_)
+        else:
+            v_ = np.arange(m_)
+        c_[:, :3] *= (0.30 + 0.70 * soft(0.030, 0.115, p_[v_, 2]))[:, None]
+        by_ = np.ones((m_, 4)); by_[v_] = c_
+        o.data.color_attributes.remove(layer)  # one to a point: kept by faces, shade.py would paint them white
+        o.data.color_attributes.new("Color", "FLOAT_COLOR", "POINT").data.foreach_set("color", by_.astype(np.float32).ravel())
+        if o.name.startswith("Ruck_Cloth"):
+            foot = p_[(p_[:, 2] < 0.05)]
+    else:
+        bpy.data.objects.remove(o)
+from mathutils.kdtree import KDTree
+tree_ = KDTree(len(foot))
+for i, q_ in enumerate(foot):
+    tree_.insert((q_[0], q_[1], 0), i)
+tree_.balance()
+near_ = lambda x, y: 0.0 if ((x - RX) / 0.17) ** 2 + ((y - RY) / 0.11) ** 2 < 1 else tree_.find((x, y, 0))[2]
+
 step("5 of 5: shade")
 for o in scene.objects:
     if not o.data.color_attributes:
         o.data.color_attributes.new("Color", "FLOAT_COLOR", "POINT").data.foreach_set("color", np.ones(len(o.data.vertices) * 4, np.float32))
     o.data.color_attributes.active_color = o.data.color_attributes[0]
+    if o.name == "Tent_Groundsheet":
+        layer = o.data.color_attributes[0]
+        for q_ in o.data.vertices:
+            k_ = 0.30 + 0.70 * float(soft(0.0, 0.11, near_(q_.co.x, q_.co.y)))
+            layer.data[q_.index].color = [w_ * k_ for w_ in layer.data[q_.index].color[:3]] + [1]
 # The bed itself is in camp.glb: something of its size stands in for it.
 p, f, d = ball((BX, BY, 0.075), (0.32, 0.93, 0.055), rings=8, sides=14, power=(0.5, 0.5))
 bed_in = mesh("Stand_In", p, f)

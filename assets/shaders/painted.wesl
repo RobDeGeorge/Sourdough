@@ -870,10 +870,10 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
         let dry = 1.0 - wet;
         // Wind draws the sand up in long wandering ridges.
         let ridge = sin((p.x * 0.35 + p.z) * 21.0 + noise2(p.xz * 0.9) * 5.0 + noise2(p.xz * 2.6) * 1.6);
-        relief += sandy * dry * close * ridge * 0.0035 * smoothstep(-0.3, 0.3, broad + 0.15);
+        relief += sandy * dry * close * ridge * 0.0020 * smoothstep(-0.3, 0.3, broad + 0.15);
         let grain = noise2(p.xz * 95.0) + noise2(p.xz * 41.0);
         c *= 1.0 + sandy * closer * grain * 0.075;
-        relief += sandy * closer * grain * 0.0006;
+        relief += sandy * closer * grain * 0.00018;
         for (var i = 0; i < 24; i++) {
             let print = surface.prints[i];
             let off = drawn.xz - print.xy;
