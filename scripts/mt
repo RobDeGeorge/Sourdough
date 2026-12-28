@@ -587,11 +587,12 @@ only_page() { as_live src assets Cargo.toml Cargo.lock tests ':!tests/web.mjs'; 
 # Speeds measured beside a busy processor are wrong. Long jobs that can wait are started with
 # `scripts/mt spare`, and stand still while something is measured. Pictures wait for it too.
 SPARE=mindtide-spare.slice
-# Inside it: what does not belong to the turn. This one alone stands still while the processor is hot (guard/cool.sh).
-SIDE=${MT_SIDE:-mindtide-spare-side.slice}
+# What does not belong to the turn has one of its own beside it, which also stands still while the processor is hot
+# (guard/cool.sh). Never one inside the other: frozen twice over, systemd 262 leaves jobs frozen for good (Jr).
+SIDE=${MT_SIDE:-mindtide-side.slice}
 keep_cool() {
   [ -z "${MT_ALONE:-}" ] && ! systemctl --user -q is-active mt-cool.service || return 0
-  systemd-run --user --quiet --collect --unit=mt-cool -p ExecStopPost="-/usr/bin/systemctl --user thaw $SIDE" \
+  systemd-run --user --quiet --collect --unit=mt-cool -p ExecStopPost="-$TOOLS/scripts/guard/cool.sh $SIDE - --thaw" \
     "$TOOLS/scripts/guard/cool.sh" "$SIDE" "$WORK/.cool.log" 2>/dev/null || true # somebody else was quicker
 }
 MEASURING=/home/kora/mindtide-board/.measuring
@@ -782,8 +783,8 @@ hush() { # MB that have to be free
   room "${1:-5000}" || return 1 # before all else stands still: what stands still gives no memory back
   # Should this be killed before it can say go on, a timer says it.
   systemctl --user stop mt-go-on.timer 2>/dev/null || true
-  systemd-run --user --quiet --collect --unit=mt-go-on --on-active=15m systemctl --user thaw "$SPARE" 2>/dev/null || true
-  systemctl --user freeze "$SPARE" 2>/dev/null || true
+  systemd-run --user --quiet --collect --unit=mt-go-on --on-active=15m systemctl --user thaw "$SPARE" "$SIDE" 2>/dev/null || true
+  systemctl --user freeze "$SPARE" "$SIDE" 2>/dev/null || true
 }
 # What was not started with `spare` cannot be made to stand still, and after a big build the machine
 # is still fetching things back from swap. Wait two minutes at most, and say what is busy.
@@ -801,7 +802,7 @@ calm() {
   done
   echo "NOTE  measured beside other work: a slow result may be that"
 }
-go_on() { systemctl --user thaw "$SPARE" 2>/dev/null || true; systemctl --user stop mt-go-on.timer 2>/dev/null || true; }
+go_on() { systemctl --user thaw "$SPARE" "$SIDE" 2>/dev/null || true; systemctl --user stop mt-go-on.timer 2>/dev/null || true; }
 
 # Only a measurement of the desktop version with a verdict counts; what is missing, empty or the browser's is none.
 measured() { grep -q '^desktop version' "$1" 2>/dev/null && tail -n 1 "$1" | grep -qE '^(SPEED OK$|TOO SLOW)'; }
