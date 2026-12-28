@@ -165,9 +165,13 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // and where it thins out against the bank a little of it is always caught.
     let caught = smoothstep(0.11, 0.03, depth) * smoothstep(0.05, 0.3, steep) * 0.35;
     let net = smoothstep(0.0, 0.24, max(torn, caught) * 1.10 - (1.0 - waves.w) * 0.98);
-    foam = mix(foam, max(froth, net), runs);
+    // The current pulls it out into rags, some longer than others, that bend round what stands in the way.
+    let bow = 0.55 * noise2(rim_place(p) * 0.9 + 17.0) + 0.16 * noise2(rim_place(p) * 3.7);
+    let rags = some(vec2<f32>((q.x + bow) * 5.5, way * 2.1)) * 0.46 + some(vec2<f32>((q.x + bow) * 14.0 + 3.0, way * 5.2)) * 0.32 + some(vec2<f32>((q.x + bow) * 33.0, way * 12.0 + 9.0)) * 0.22;
+    let thinned = net * smoothstep(0.40, 0.66, rags + 0.22 * net) * (0.45 + 0.55 * rags);
+    foam = mix(foam, max(froth, thinned), runs);
     let sky = air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04;
-    let white = mix(sky, vec3<f32>(dot(sky, vec3<f32>(0.33))) * vec3<f32>(1.0, 1.0, 1.03), 0.6) * (0.70 + 0.55 * grain);
+    let white = mix(sky, vec3<f32>(dot(sky, vec3<f32>(0.33))) * vec3<f32>(1.0, 1.0, 1.03), 0.6) * (0.70 + 0.55 * mix(grain, rags, runs));
     color = mix(color, white, foam * 0.9);
     if dark > 0.0 {
         // Black water: what little it shows is a lamp's light, broken by the ripples of a drop.
@@ -227,6 +231,8 @@ fn from_below(p: vec3<f32>, eye: vec3<f32>, D: vec3<f32>, N: vec3<f32>, dist: f3
     }
     return vec4<f32>(through_sea(color, p, eye, deep), max(hides, 1.0 - exp(-dist * 0.10)));
 }
+
+fn rim_place(p: vec3<f32>) -> vec2<f32> { return p.xz + air.origin.xz; }
 
 // How dark the bank is with wet: most at the water's edge, gone a hand or two above it, higher here than there.
 fn soaked(at: vec2<f32>, depth: f32) -> f32 {
