@@ -862,6 +862,18 @@ mod tests {
     /// The usual recipes give the grass as it was when recipes came in. Changed how it
     /// grows, on purpose? Then this is the new number.
     #[test]
+    fn far_tussocks_stand_in_the_meadow_and_nowhere_else() {
+        let recipe = GrassRecipe::default();
+        let over = |cover: [f32; 3], up: Vec3| far_tussocks(Vec2::new(-64.0, 96.0), 64, &recipe, |at| Spot { high: at.x * 0.1, up, cover });
+        let mesh = over([0.0, 0.95, 0.0], Vec3::Y).expect("a meadow has some");
+        let many = mesh.count_vertices() / 15;
+        assert!((20..1500).contains(&many), "{many} on 64 by 64 metres");
+        assert!(over([1.0, 0.0, 0.0], Vec3::Y).is_none(), "none on sand");
+        assert!(over([0.0, 0.0, 1.0], Vec3::Y).is_none(), "none on rock");
+        assert!(over([0.0, 0.95, 0.0], Vec3::new(0.8, 0.6, 0.0)).is_none(), "none on a wall");
+    }
+
+    #[test]
     fn the_usual_recipe_is_the_usual_grass() {
         const USUAL: u64 = 0xdea6_88fa_01ee_4d1d;
         let (mut grass, mut herbs) = (GrassRecipe::default(), HerbRecipe::default());

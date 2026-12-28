@@ -1273,6 +1273,21 @@ mod tests {
     }
 
     #[test]
+    fn a_meadow_hands_over_what_is_seen_from_furthest_first_and_waits_with_the_rest() {
+        use bevy::camera::visibility::VisibilityRange;
+        let piece = |to: f32| ((Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::MAIN_WORLD), Handle::default(), Vec3::ZERO, VisibilityRange::abrupt(0.0, to), None), None);
+        let mut meadow = Meadow { left: Some(in_line([15.0, 62.0, 37.0].map(piece).into_iter())), ..default() };
+        let slow = Further(1.0);
+        assert!(!meadow.enough(70.0, slow), "blades are seen from 62 m");
+        meadow.left.as_mut().unwrap().pop();
+        assert!(meadow.enough(70.0, slow) && !meadow.enough(45.0, slow), "short turf comes at 37 m");
+        assert!(!meadow.enough(70.0, Further(2.5)), "and sooner on a fast machine");
+        meadow.left.as_mut().unwrap().clear();
+        assert!(meadow.enough(0.0, slow));
+        assert!(!Meadow::default().enough(500.0, slow), "nothing has grown yet");
+    }
+
+    #[test]
     fn a_square_stays_put_when_the_middle_moves() {
         let s = Square { wide: 32, x: 40, y: -7 };
         let moved = Origin(IVec2::new(1024, 512));
