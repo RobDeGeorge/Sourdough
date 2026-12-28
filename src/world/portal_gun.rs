@@ -31,7 +31,7 @@ const FILE: &str = "things/portal-gun.glb";
 /// Where it lies until the laboratory has a stand for it, from the middle of the workshop's round.
 const LIES: Vec2 = Vec2::new(POST.x - 0.6, POST.y - 1.3);
 /// How high its grip hangs over that stand.
-const OVER: f32 = 1.12;
+const OVER: f32 = 1.03;
 /// The stand's name in the laboratory's file.
 const STAND: &str = "Stand_Portal_Gun";
 /// In the hand: right of the eye, below it and before it.

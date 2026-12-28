@@ -31,7 +31,7 @@ use crate::switches::{Switch, Switches};
 const FILE: &str = "things/laser-rifle.glb";
 /// Where it lies until the laboratory has a stand for it, from the middle of the workshop's round.
 const LIES: Vec2 = Vec2::new(POST.x + 0.9, POST.y - 1.6);
-const OVER: f32 = 1.14;
+const OVER: f32 = 1.03;
 const STAND: &str = "Stand_Laser_Rifle";
 /// At the hip; and with the eye behind the scope, whose eyepiece is 15 cm over the grip.
 const HIP: Vec3 = Vec3::new(0.18, -0.20, -0.26);
