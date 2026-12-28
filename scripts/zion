@@ -191,6 +191,10 @@ def build(what, commit, lies, release=False, beside=False):
     ready = f"{whole} && test -d at/{at}"
     use(what, name, program, at)
     made = False
+    if program != "out/" + name:
+        # The tests of this very commit were built there: that is the program that walks and takes pictures too.
+        with tidying():
+            afar.ssh(HOST, f"test -x {program}/mindtide || {{ grep -q '^tests [1-9]' out/{name}/what.txt && mkdir -p {program} && ln -f out/{name}/mindtide {program}/mindtide; }} 2>/dev/null")
     place, src, first = builder(release)
     if not there(ready):
         with afar.place(HOST, place):
