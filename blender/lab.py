@@ -547,34 +547,48 @@ for x_ in (W0 + 0.7, W1 - 0.7):
 had = set(bpy.data.objects)
 bpy.ops.import_scene.gltf(filepath=str(next(q for q in (HERE / "robot.glb", pathlib.Path.cwd() / "robot.glb", HERE.parent / "assets/things/robot.glb") if q.exists())))
 loose = {o.name: o for o in bpy.data.objects if o not in had}
-# Its colours are kept in the vertices, where the laboratory keeps its light: so three paints instead, by the mean of each face.
-for name_, colour_ in (("Iron", (0.085, 0.080, 0.076)), ("Worn", (0.33, 0.32, 0.31)), ("Rust", (0.17, 0.066, 0.026))):
-    M["Lab_Robot_" + name_] = paint("Lab_Robot_" + name_, colour_, 0.46, 0.45)
+# Its colours are kept in the vertices, where the laboratory keeps its light. So a page holds them all: brighter to the right, rustier upwards.
+v_, u_ = np.meshgrid(np.linspace(0, 1, 128), np.linspace(0, 1, 128), indexing="ij")
+PAGE = picture("lab_robot", 0.80 * np.maximum(u_, 0.12)[..., None] ** 2 * np.stack([np.ones_like(v_), 1 - 0.70 * v_, 1 - v_], -1))
+M["Lab_Robot"] = paint("Lab_Robot", rough=0.46, metal=0.45, image=PAGE)
 
 
-def lay(name, at, turn=Matrix.Identity(3), coals="Lab_Dark", less=0.40):
-    o = loose["Robot_" + name]
-    if less:
-        o.modifiers.new("less", "DECIMATE").ratio = less
-    me = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
+def lay(name, at, turn=Matrix.Identity(3), coals="Lab_Dark"):
+    """Every point as it is there: they are double at hard edges, so thinning would tear it."""
+    me = loose["Robot_" + name].data
     P = np.array([v.co for v in me.vertices]) @ np.array(turn).T + at
-    c = np.empty(len(me.loops) * 4, np.float32); me.color_attributes[0].data.foreach_get("color", c); c = c.reshape(-1, 4)[:, :3]
-    c = np.array([c[f.loop_start:f.loop_start + f.loop_total].mean(0) for f in me.polygons])
-    of = np.where((c[:, 0] > 1.7 * c[:, 2] + 0.02), 2, np.where(c.mean(1) > 0.21, 1, 0))
-    for i, slot in enumerate(o.material_slots):
-        for k, kind in enumerate(("Iron", "Worn", "Rust")):
-            faces = [tuple(f.vertices) for f in me.polygons if f.material_index == i and of[f.index] == k]
-            if faces:
-                used, faces_ = np.unique(np.concatenate(faces), return_inverse=True)
-                faces_ = np.split(faces_, np.cumsum([len(f) for f in faces])[:-1])
-                gear.add(P[used], faces_, coals if slot.name.startswith("Robot_Ember") else "Lab_Robot_" + kind, soft=True)
-    o.to_mesh_clear()
+    c, of = np.empty(len(me.loops) * 4, np.float32), np.empty(len(me.loops), np.int32)
+    me.color_attributes[0].data.foreach_get("color", c); me.loops.foreach_get("vertex_index", of)
+    own = np.zeros((len(P), 3)); np.add.at(own, of, c.reshape(-1, 4)[:, :3]); own /= np.maximum(np.bincount(of, minlength=len(P)), 1)[:, None]
+    most = np.maximum(own.max(1), 1e-3)
+    U = np.clip(np.stack([np.sqrt(most), (own[:, 0] - own[:, 2]) / most], -1), 0.02, 0.98)
+    # Pieces that hang together, and are inside out there (the head is), are turned: only light from the right side falls on them.
+    _, one = np.unique(np.round(P, 4), axis=0, return_inverse=True); one = one.ravel()
+    chief = list(range(one.max() + 1))
+    def top(k):
+        while chief[k] != k:
+            chief[k] = chief[chief[k]]; k = chief[k]
+        return k
+    for f in me.polygons:
+        for k in f.vertices[1:]:
+            chief[top(one[k])] = top(one[f.vertices[0]])
+    full, mid = {}, P.mean(0)
+    for f in me.polygons:
+        k, w = top(one[f.vertices[0]]), P[list(f.vertices)] - mid
+        full[k] = full.get(k, 0) + sum(np.dot(w[0], np.cross(w[h], w[h + 1])) for h in range(1, len(w) - 1))
+    way = lambda f: tuple(f.vertices) if full[top(one[f.vertices[0]])] >= 0 else tuple(f.vertices)[::-1]
+    print(name, "turned:", sum(v < 0 for v in full.values()), "of", len(full), flush=True)
+    for i, q in enumerate(me.materials):
+        faces = [way(f) for f in me.polygons if f.material_index == i]
+        if faces:
+            used, new = np.unique(np.concatenate(faces), return_inverse=True)
+            gear.add(P[used], np.split(new, np.cumsum([len(f) for f in faces])[:-1]), coals if q.name.startswith("Robot_Ember") else "Lab_Robot", U[used], True)
 
 
 bpy.context.view_layer.update()
 back = Matrix(((0, 0, 1), (1, 0, 0), (0, 1, 0)))  # on its back, head towards the door
 yaw = lambda a: Matrix.Rotation(a, 3, "Z")
-lay("Chest", (-3.62, -8.55, TOP + 0.185), back, less=0.33)
+lay("Chest", (-3.62, -8.55, TOP + 0.185), back)
 lay("Plate_L", (-2.78, -8.36, TOP + 0.004), yaw(0.5)); lay("Plate_R", (-2.70, -8.74, TOP + 0.004), yaw(2.3))
 lay("Furnace", (-2.42, -8.62, TOP + 0.175), yaw(-0.5)); lay("Door", (-2.52, -8.28, TOP + 0.035), yaw(0.4) @ Matrix.Rotation(1.35, 3, "X"))
 lay("Head", (-2.02, -8.60, TOP + 0.045), yaw(-0.35), "Lab_Glow_Amber")
@@ -747,6 +761,11 @@ scene.cycles.samples = 4 if DRY else 128 if QUICK else 1024
 scene.cycles.max_bounces, scene.cycles.diffuse_bounces, scene.cycles.sample_clamp_indirect = 8, 6, 4.0
 scene.world = bpy.data.worlds.new("night"); scene.world.color = (0, 0, 0)
 scene.render.bake.target = "VERTEX_COLORS"
+# What glows is mild to look at, so at the two benches a lamp that is only here helps the light down.
+helpers = []
+for at_, long_, watts in (((-3.40, -8.31, 2.28), 2.3, 26), ((3.0, -7.40, 1.91), 2.6, 9)):
+    lamp = bpy.data.lights.new("Helper", "AREA"); lamp.shape, lamp.size, lamp.size_y, lamp.energy, lamp.color = "RECTANGLE", long_, 0.10, watts, (1.0, 0.93, 0.82)
+    helpers.append(bpy.data.objects.new("Helper", lamp)); helpers[-1].location = at_; scene.collection.objects.link(helpers[-1])
 scene.render.bake.use_pass_direct, scene.render.bake.use_pass_indirect, scene.render.bake.use_pass_color = True, True, False
 for o in lit:
     # Glass and what glows keep their own colour; only alpha is asked of them.
@@ -772,7 +791,8 @@ for o in lit:
     # Kept as a root, so that dark corners keep their steps; the most that fits is 4.
     root = np.tile((0.0, 1.0, 0.0), (n, 1)) if o.name == "Lab_Turf" else np.clip(np.sqrt(np.clip(c / 4.0, 0, 1)), 0.02, 1)  # turf: all grass, no sand
     o.data.color_attributes[0].data.foreach_set("color", np.concatenate([root, sky[o.name][:, None]], 1).astype(np.float32).ravel())
-bpy.data.objects.remove(land)
+for o in [land] + helpers:
+    bpy.data.objects.remove(o)
 for o in lit:  # glass and what glows keep their own colour
     own_ = [i for i, q in enumerate(o.data.materials) if q.name.startswith(("Lab_Glow", "Lab_Screen", "Lab_Pane"))]
     for v_ in {v_ for q in o.data.polygons if q.material_index in own_ for v_ in q.vertices}:
