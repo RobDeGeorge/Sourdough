@@ -16,7 +16,7 @@ use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
-use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
+use bevy::tasks::{Task, TaskPool, TaskPoolBuilder, futures::check_ready};
 use serde::Deserialize;
 
 use super::wood::Floors;
@@ -60,6 +60,16 @@ const LEAD: f32 = 1.6;
 const LEAD_MOST: f32 = 64.0;
 /// Pieces of meadow are handed over so many metres before they can be seen.
 const SOONER: f32 = 14.0;
+/// Who grows the meadows. Not Bevy's own pool of four: the shaders are built there, for seconds each, and
+/// while one flies over new land a hundred of them stand before the grass (28 December 2026: up to 28 s).
+static MEADOW_HANDS: std::sync::LazyLock<TaskPool> = std::sync::LazyLock::new(|| hands("Meadows"));
+
+/// A few threads for one sort of work that must wait for no other.
+pub(super) fn hands(name: &str) -> TaskPool {
+    let many = std::thread::available_parallelism().map_or(1, |all| all.get() / 6).clamp(1, 3);
+    TaskPoolBuilder::new().num_threads(many).thread_name(name.to_string()).build()
+}
+
 /// Tussocks for far off go on squares this near, and no wider.
 const FAR_TUSSOCKS: f32 = 290.0;
 const FAR_SQUARE: i32 = 128;
@@ -832,7 +842,7 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
         if !one_thread && meadow.left.is_none() {
             if meadow.coming.is_none() && coming < MEADOWS_AT_ONCE && let Some(kept) = land.keep(plan, &raws, s) {
                 let (patch, own, floors, paint, recipes) = (plan.patch, Own::seen_from(&area, plan, s), Floors::of(&area.def), land.grass_paint.clone(), area.recipes.clone());
-                meadow.coming = Some(AsyncComputeTaskPool::get().spawn(async move {
+                meadow.coming = Some(MEADOW_HANDS.spawn(async move {
                     let mut grown = Grown::default();
                     (0..across * across).for_each(|k| sprout(&kept.points(), patch, s, k, own, floors, &recipes, &paint, &taken, &mut grown));
                     in_line(grown.pieces(&paint).map(|piece| { let size = piece.0.get_aabb(); (piece, size) }))

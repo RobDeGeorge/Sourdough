@@ -15,7 +15,7 @@ use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
-use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
+use bevy::tasks::{Task, TaskPool, futures::check_ready};
 
 use super::collision;
 use super::lights::{FarShade, SHADOW_ONLY};
@@ -42,6 +42,8 @@ const PER_FRAME: f32 = 0.002;
 pub(super) static ONE_THREAD: LazyLock<bool> = LazyLock::new(|| cfg!(target_arch = "wasm32") || super::survey::asked("onethread").is_some());
 /// Elsewhere they grow beside the pictures, so many lots at a time.
 const AT_ONCE: usize = 8;
+/// Who grows them: see `hands` in tiles.rs.
+static HANDS: LazyLock<TaskPool> = LazyLock::new(|| super::tiles::hands("Trees"));
 /// Points handed to the graphics card in one picture; a lot that has more goes alone.
 pub(super) const HANDED: usize = 60_000;
 
@@ -397,7 +399,7 @@ fn stand(
                         return Some(grow(*lot, over, &kept, &growing.models, &ways));
                     }
                     let (lot, models, ways) = (*lot, growing.models.clone(), ways.clone());
-                    let task = AsyncComputeTaskPool::get().spawn(async move { grow(lot, over, &kept, &models, &ways) });
+                    let task = HANDS.spawn(async move { grow(lot, over, &kept, &models, &ways) });
                     growing.coming.insert(lot, Coming::Growing(task));
                     None
                 })
