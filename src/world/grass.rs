@@ -137,7 +137,7 @@ pub struct GrassPlugin;
 
 impl Plugin for GrassPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(grow);
+        app.add_observer(grow).add_systems(Update, flowers::come_close.run_if(resource_exists::<CurrentArea>));
     }
 }
 
@@ -334,7 +334,7 @@ fn grow(
     let mut flowers = vec![];
     if switches.on("flowers") {
         let pines: Vec<Vec2> = things.iter().filter(|(name, _)| name.starts_with("pine_")).map(|(_, at)| at.translation.xz()).collect();
-        flowers = flowers::spots(mesh, shaped, &area.recipes.flowers, &taken, &pines);
+        flowers = flowers::spots(mesh, shaped, 0, flowers::REACH, &area.recipes.flowers, &taken, &pines);
         info!("flowers: thinner under {} pines", pines.len());
         taken = taken.and(flowers.iter().filter_map(flowers::Spot::low));
     }
@@ -342,7 +342,13 @@ fn grow(
     grow_on(mesh, shaped, 0, &area.recipes.grass, &area.recipes.herbs, &taken, &mut grown);
     let patches = &grown.patches;
     info!("grass: {} points in the short, {} in the long", patches.iter().filter(|p| p.0.2).map(|p| p.1.positions.len()).sum::<usize>(), patches.iter().filter(|p| !p.0.2).map(|p| p.1.positions.len()).sum::<usize>());
-    flowers::plant(&mut commands, &mut meshes, &mut painted, &area, &flowers);
+    let paint = flowers::paint(&area, &mut painted);
+    for (mesh, at, seen, close) in flowers::pieces(&flowers, &area.recipes.flowers, f32::MAX) {
+        let mut part = commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint.clone()), Transform::from_translation(at), seen));
+        if let Some(close) = close {
+            part.insert(close);
+        }
+    }
     let paints = GrassPaint::new(&area, &mut painted);
     for (mesh, paint, at, seen) in grown.pieces(&paints) {
         commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen));
