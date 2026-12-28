@@ -246,7 +246,8 @@ mod tests {
         assert_eq!(f, Finer::default());
         let f = Finer::asked("2");
         assert_eq!(f.times(Vec2::new(2560.0, 1440.0)), 2.0);
-        assert_eq!(f.times(Vec2::new(3840.0, 2160.0)), 1.0);
+        assert_eq!(f.times(Vec2::new(3840.0, 2160.0)), 1.25);
+        assert_eq!(f.times(Vec2::new(5120.0, 2880.0)), 1.0);
         assert_eq!(Finer::asked("7").times(Vec2::new(800.0, 600.0)), 1.0);
     }
 }
