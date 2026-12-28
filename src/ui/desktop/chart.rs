@@ -295,13 +295,12 @@ mod tests {
         assert_eq!(marks([Vec2::ZERO; 12].into_iter(), &[]).0, 12);
     }
 
-    /// The picture and the numbers here were made by two programs.
+    /// The picture and the number here are made by two programs. Two dots to a metre.
     #[test]
-    fn every_map_is_there() {
+    fn every_map_is_there_and_as_wide_as_is_said_here() {
         for area in MAPS {
-            assert!(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/maps/{area}.jpg")).exists(), "{area}");
+            let picture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/maps/{area}.jpg"));
+            assert_eq!(image::image_dimensions(&picture).unwrap(), (HALF as u32 * 4, HALF as u32 * 4), "{area}");
         }
-        let maker = include_str!("../../../scripts/look/minimap.py");
-        assert!(maker.contains(&format!("HALF, PER_METRE, FINE = {HALF:.0},")), "minimap.py has another size");
     }
 }
