@@ -332,7 +332,7 @@ pub(super) fn paint(
                 _ => continue,
             },
             Fact::Costs => match menu.items.get(menu.row) {
-                Some(Item::Level) => kept.graphics.level.about().into(),
+                Some(Item::Level) => kept.graphics.about(pace.0),
                 Some(Item::Graphic(i)) => CHOICES[*i].costs.into(),
                 _ => continue,
             },
