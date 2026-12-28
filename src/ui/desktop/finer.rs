@@ -24,7 +24,7 @@ use crate::world::soft::Further;
 /// So many times as many points each way.
 const SIZES: [f32; 5] = [1.0, 1.25, 1.5, 1.75, 2.0];
 /// How much further details are seen, `Further` in soft.rs. What room there is goes into this first.
-const FARS: [f32; 4] = [1.0, 1.5, 2.0, 2.5];
+const FARS: [f32; 6] = [1.0, 1.5, 2.0, 2.5, 3.0, 4.0];
 /// What the next of them costs, about.
 const DEARER: f32 = 1.15;
 /// The largest that is chosen by itself.
@@ -355,9 +355,9 @@ mod tests {
         // In flight too. Then the size, once it is quiet.
         let mut f = Finer { screen: 240.0, ..default() };
         walk(&mut f, 0.002, 1.1, 60.0);
-        assert_eq!((FARS[f.wide], SIZES[f.step]), (2.5, 1.0));
+        assert_eq!((FARS[f.wide], SIZES[f.step]), (4.0, 1.0));
         play(&mut f, 240.0, 0.002, 30.0, false);
-        assert_eq!((FARS[f.wide], SIZES[f.step]), (2.5, 1.5));
+        assert_eq!((FARS[f.wide], SIZES[f.step]), (4.0, 1.5));
         // The owner's 204 a second leaves room for some of it; a slow machine gets none.
         let mut f = Finer { screen: 240.0, ..default() };
         walk(&mut f, 1.0 / 204.0, 1.1, 60.0);
