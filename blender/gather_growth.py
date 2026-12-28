@@ -29,7 +29,7 @@ TYPES = {5120: "i1", 5121: "u1", 5122: "i2", 5123: "u2", 5125: "u4", 5126: "f4"}
 WIDE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 BROWN = (0.050, 0.036, 0.027, 0.0)
 # Black and cracked at the foot, dark twigs above: white all the way up it vanished before a bright sky.
-BIRCH_RINGS = (0.30, 0.62, 0.55, 0.25)
+BIRCH_RINGS = (0.20, 0.38, 0.36, 0.18)
 
 
 class Shape:
