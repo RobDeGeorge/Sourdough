@@ -24,6 +24,8 @@ const JUMP_SPEED: f32 = 5.4;
 const TERMINAL_SPEED: f32 = 40.0;
 const GROUND_ACCEL: f32 = 45.0;
 const AIR_ACCEL: f32 = 9.0;
+/// Enough to steer by, too little to spoil a long flight.
+const FLUNG_ACCEL: f32 = 3.0;
 const SKIN: f32 = 0.015;
 /// Loose things up to this high are walked over; higher ones are pushed.
 const WALKED_OVER: f32 = 0.25;
@@ -53,6 +55,8 @@ pub struct Motion {
     pub ground: Option<Vec3>,
     /// Crouching: the body is lower, and so is its middle.
     pub low: bool,
+    /// Thrown out of a portal: until one stands again the air hardly slows one down.
+    pub flung: bool,
 }
 
 impl Motion {
@@ -62,6 +66,7 @@ impl Motion {
             vel: Vec3::ZERO,
             ground: None,
             low: false,
+            flung: false,
         }
     }
 
@@ -217,7 +222,8 @@ impl Solids<'_, '_, '_> {
 pub fn advance(m: &mut Motion, solids: &Solids, wish: Vec3, jump: bool, dt: Duration) {
     let secs = dt.as_secs_f32();
 
-    let accel = if m.ground.is_some() { GROUND_ACCEL } else { AIR_ACCEL };
+    m.flung &= m.ground.is_none();
+    let accel = if m.ground.is_some() { GROUND_ACCEL } else if m.flung { FLUNG_ACCEL } else { AIR_ACCEL };
     let flat = m.vel.with_y(0.0).move_towards(wish.with_y(0.0), accel * secs);
 
     if let (Some(up), false) = (m.ground, jump) {

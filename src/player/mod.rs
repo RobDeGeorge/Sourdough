@@ -6,6 +6,7 @@ mod camera;
 mod input;
 pub mod motion;
 pub mod swim;
+mod through;
 
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -16,6 +17,7 @@ pub use input::{IntentSystems, PlayerIntent};
 use crate::area::{CurrentArea, InArea};
 use crate::messages::{ToGame, ToUi};
 use crate::state::AppState;
+use crate::world::see_through::Portals;
 use crate::world::tide::Tide;
 use crate::world::tiles::{CEILING, Firm};
 use crate::world::water::Sea;
@@ -134,7 +136,7 @@ fn move_player(
     time: Res<Time>,
     area: Res<CurrentArea>,
     water: Sea,
-    camp: Res<Camp>,
+    (camp, portals): (Res<Camp>, Res<Portals>),
     mut intent: ResMut<PlayerIntent>,
     query: MoveAndSlide,
     firm: Firm,
@@ -195,6 +197,12 @@ fn move_player(
                 let speed = if motion.low { LOW_SPEED } else if intent.sprint { SPRINT_SPEED } else { WALK_SPEED };
                 let wish = intent.walk_direction() * speed * intent.pace * swim::wading(deep) + flow.with_y(0.0) * swim::pushed(deep);
                 motion::advance(&mut motion, &solids, wish, jump, time.delta());
+                if let Some(way) = through::pass(&portals.0, &mut motion, before.vel, wish) {
+                    let look = way.look(intent.look() * Vec3::NEG_Z);
+                    intent.look_along(look);
+                    // There at once, not across the land between.
+                    player.previous = motion.pos + Vec3::Y * (HALF_HEIGHT - motion.half());
+                }
             }
 
             let b = area.layout.bounds;
