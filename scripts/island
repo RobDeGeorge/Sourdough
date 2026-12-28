@@ -19,7 +19,7 @@ AREAS = "assets/areas/"
 
 
 def ingredients():
-    out = [HERE / "blender" / n for n in ("bake_tiles.py", "gather_growth.py", "set_in.py", "birch.py", "trees.py", f"land/{LAND}.py")]
+    out = [HERE / "blender" / n for n in ("bake_tiles.py", "gather_growth.py", "set_in.py", "birch.py", "trees.py", "sea_holly.py", f"land/{LAND}.py")]
     # What these read of the helpers; one that is missing here stops the work.
     out += [HERE / "blender/lib" / n for n in ("land.py", "slim.py")]
     out += [HERE / AREAS / PLACE / n for n in ("scene.glb", "layout.json", "lore.json", "area.json")]
