@@ -584,10 +584,14 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
     }
     // Past the last blades the ground carries them in paint: hummocks with a lit and a shaded side, dry tussocks in company.
     // Each size goes before a point of the screen gets as wide as half of it, or it would flicker for whoever flies.
-    let rough_from = further(14.0);
+    // Blades hide the ground from whoever stands on it. From above they are thin lines with the ground between them, so there
+    // the paint begins close by, however far out blades are drawn (the owner's note 77, 34 m up).
+    let steep = abs(dot(facet, drawn - view.world_position.xyz)) / max(from_eye, 0.01);
+    let above = smoothstep(0.22, 0.55, steep) * smoothstep(9.0, 20.0, from_eye);
+    let rough_from = mix(further(14.0), 12.0, above);
     if weights.g > 0.3 && from_eye > rough_from && from_eye < 1000.0 && lie > 0.62 {
-        let come = smoothstep(rough_from, further(52.0), from_eye) * (1.0 - smoothstep(600.0, 1000.0, from_eye)) * smoothstep(0.30, 0.75, weights.g) * smoothstep(0.62, 0.78, lie);
-        let across = from_eye * 0.0011 / max(abs(dot(facet, drawn - view.world_position.xyz)) / from_eye, 0.20);
+        let come = smoothstep(rough_from, mix(further(52.0), 34.0, above), from_eye) * (1.0 - smoothstep(600.0, 1000.0, from_eye)) * smoothstep(0.30, 0.75, weights.g) * smoothstep(0.62, 0.78, lie);
+        let across = from_eye * 0.0011 / max(steep, 0.20);
         let wide = 1.0 - smoothstep(0.16, 0.50, across * 0.26);
         let mean = 1.0 - smoothstep(0.16, 0.50, across * 1.25);
         let small = 1.0 - smoothstep(0.16, 0.50, across * 3.1);
@@ -605,12 +609,19 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             side += (tuft - noise2(sunward * 3.1 + 47.0)) * 0.40 * small;
             tops += tuft * 0.75 * small;
         }
+        // Single tufts, a hand wide: only where a point of the screen is finer than that, on a sharp screen or low over the ground.
+        let single = above * (1.0 - smoothstep(0.16, 0.50, across * 6.7));
+        if single > 0.0 {
+            let one = noise2(p.xz * 6.7 + 83.0);
+            side += (one - noise2(sunward * 6.7 + 83.0)) * 0.34 * single;
+            tops += one * 0.55 * single;
+        }
         // Where no single one shows any more, their mean stays, or the slope would change its colour with the distance.
         let company = smoothstep(-0.25, 0.45, noise2(p.xz * 0.075 + 12.0) + 0.35 * mid);
         let dry = mix(0.30, smoothstep(0.12, 0.62, tops), mean) * company;
         let foot = mix(0.30, smoothstep(0.05, -0.55, tops), mean);
         c = mix(c, vec3<f32>(0.190, 0.172, 0.082), dry * 0.38 * come);
-        c *= 1.0 + come * (clamp(side * 0.70, -0.24, 0.26) - 0.24 * foot);
+        c *= 1.0 + come * (clamp(side * mix(0.70, 0.95, above), -0.30, 0.32) - mix(0.24, 0.32, above) * foot);
     }
     // Under close pines: brown needles, red where they are fresh, grey where old, with moss in the hollows.
     var needles = needles_at(p.xz, surface.wood);
