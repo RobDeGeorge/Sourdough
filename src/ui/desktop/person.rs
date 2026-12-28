@@ -147,7 +147,7 @@ fn arrive(switches: Res<Switches>, kept: Res<Kept>, mut events: MessageReader<To
     }
     // `MINDTIDE_OPEN=person`, `person-hair`, `person-name`: for a picture.
     if unattended() {
-        if ready && std::env::var("MINDTIDE_OPEN").is_ok_and(|v| v.starts_with("person")) {
+        if ready && std::env::var("MINDTIDE_OPEN").is_ok_and(|v| v.starts_with("person") && v != "person-done") {
             *panel = Panel::Person;
         }
     } else if !*asked && matches!(*panel, Panel::None) {

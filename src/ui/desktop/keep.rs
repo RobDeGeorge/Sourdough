@@ -152,8 +152,11 @@ impl Plugin for KeepPlugin {
         let full = std::env::args().any(|a| a == "--full");
         if unattended() {
             // `MINDTIDE_OPEN=play`: a picture with all that lies over the world.
-            let playing = std::env::var_os("MINDTIDE_SPOTS").is_some() || std::env::var("MINDTIDE_OPEN").is_ok_and(|v| v == "play");
-            app.insert_resource(Kept { dot: playing, compass: playing, chart: playing, full_screen: full, ..default() });
+            let playing = std::env::var_os("MINDTIDE_SPOTS").is_some() || std::env::var("MINDTIDE_OPEN").is_ok_and(|v| v == "play" || v == "person-done");
+            // `person-done`: the same with somebody already made, for a picture of their card.
+            let made = std::env::var("MINDTIDE_OPEN").is_ok_and(|v| v == "person-done");
+            let someone = if made { Someone { made, name: "Wren".into(), head: "sailor".into(), skin: 4, hair: 0, long: true } } else { default() };
+            app.insert_resource(Kept { dot: playing, compass: playing, chart: playing, someone, full_screen: full, ..default() });
             return;
         }
         let mut kept = folder().and_then(|f| std::fs::read_to_string(f.join("settings.json")).ok()).map(|text| Kept::read(&text)).unwrap_or_default();
