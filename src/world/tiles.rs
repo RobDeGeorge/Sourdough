@@ -879,7 +879,8 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
                         meadow.points += mesh.count_vertices();
                         // From the numbers of patterns to here.
                         let off = origin.here(s.least()) - frame(s.least());
-                        let late = away(&s) > RISES_FROM;
+                        // Only what one would see spring up; what comes in time stands at once, or a flyer is past before it is up.
+                        let late = away(&s) > RISES_FROM && away(&s) < further.at(seen.end_margin.end);
                         let at = at + Vec3::new(off.x, if late { -RISES.0 } else { 0.0 }, off.y);
                         let part = commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen)).id();
                         if late {
