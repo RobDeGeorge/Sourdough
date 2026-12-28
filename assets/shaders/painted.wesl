@@ -627,11 +627,14 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
     // Under close pines: brown needles, red where they are fresh, grey where old, with moss in the hollows.
     var needles = needles_torn(p.xz, surface.wood);
     if needles > 0.0 {
-        needles = smoothstep(0.30, 0.70, needles + fringe * 2.0 + fine * 0.35);
-        var bed = mix(vec3<f32>(0.066, 0.044, 0.029), vec3<f32>(0.128, 0.076, 0.041), smoothstep(-0.4, 0.45, mid + fine * 0.4));
-        bed = mix(bed, vec3<f32>(0.048, 0.060, 0.022), smoothstep(0.28, 0.55, noise2(p.xz * 0.9 + 60.0) + fine * 0.3) * 0.6);
         var lying = 0.0;
         if beside > 0.0 { lying = needle_bed(p.xz) * beside; }
+        // Out in the grass lie the old ones, thinly, and single needles reach across the rim.
+        let astray = 1.0 - smoothstep(0.15, 0.75, needles_at(p.xz, surface.wood));
+        needles = smoothstep(0.30, 0.70 + 0.10 * astray, needles + fringe * 2.0 + fine * 0.35 + 0.16 * lying * astray) * (1.0 - 0.12 * astray);
+        let fresh = smoothstep(-0.4, 0.45, mid + fine * 0.4) * (1.0 - 0.75 * astray);
+        var bed = mix(vec3<f32>(0.066, 0.044, 0.029), vec3<f32>(0.128, 0.076, 0.041), fresh);
+        bed = mix(bed, vec3<f32>(0.048, 0.060, 0.022), smoothstep(0.28, 0.55, noise2(p.xz * 0.9 + 60.0) + fine * 0.3) * 0.6);
         bed *= 1.0 + 0.30 * lying + 0.22 * noise2(p.xz * 13.0) * here;
         thatch = mix(thatch, lying * 0.8, needles);
         c = mix(c, bed, needles);
