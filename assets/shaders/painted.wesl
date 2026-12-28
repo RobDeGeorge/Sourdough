@@ -505,6 +505,18 @@ fn needles_at(p: vec2<f32>, wood: vec4<f32>) -> f32 {
     return 1.0 - smoothstep(-1.2, 1.2, beyond + ragged);
 }
 
+// The same under the pines, but there they thin out on both sides of that line and lie in handfuls beyond it, or the
+// floor looks cut out. The redwoods' sorrel and duff have a torn rim without this.
+fn needles_torn(p: vec2<f32>, wood: vec4<f32>) -> f32 {
+    let beyond = distance(p, wood.xy) - wood.z;
+    if wood.z <= 0.0 || beyond > 6.2 { return 0.0; }
+    let ragged = 1.8 * sin(p.x * 0.31 + 1.3 * sin(p.y * 0.23)) + 1.1 * sin(p.y * 0.47 + p.x * 0.19 + 2.0) + 0.5 * sin(p.x * 1.3 + p.y * 0.9);
+    let lies = 1.0 - smoothstep(-2.4, 2.8, beyond + ragged);
+    let torn = 4.0 * lies * (1.0 - lies);
+    if torn <= 0.0 { return lies; }
+    return lies + torn * (0.42 * noise2(p * 0.95 + 71.0) + 0.38 * noise2(p * 2.7 + 13.0) + 0.24 * noise2(p * 7.3 + 5.0));
+}
+
 // Needles lying every way, each a thin line; layers of them, the lower the darker.
 fn needle_bed(p: vec2<f32>) -> f32 {
     return straws(p * 9.0) + straws(vec2<f32>(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) * 11.0 + 5.3)
@@ -613,9 +625,9 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
         c *= 1.0 + come * (clamp(side * 0.70, -0.24, 0.26) - 0.24 * foot);
     }
     // Under close pines: brown needles, red where they are fresh, grey where old, with moss in the hollows.
-    var needles = needles_at(p.xz, surface.wood);
+    var needles = needles_torn(p.xz, surface.wood);
     if needles > 0.0 {
-        needles = smoothstep(0.35, 0.65, needles + fringe * 2.0 + fine * 0.35);
+        needles = smoothstep(0.30, 0.70, needles + fringe * 2.0 + fine * 0.35);
         var bed = mix(vec3<f32>(0.066, 0.044, 0.029), vec3<f32>(0.128, 0.076, 0.041), smoothstep(-0.4, 0.45, mid + fine * 0.4));
         bed = mix(bed, vec3<f32>(0.048, 0.060, 0.022), smoothstep(0.28, 0.55, noise2(p.xz * 0.9 + 60.0) + fine * 0.3) * 0.6);
         var lying = 0.0;
