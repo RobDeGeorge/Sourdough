@@ -1,6 +1,6 @@
 """Note 68: the laboratory under the hill, beside the redwoods. The owner's yes: dashboard 49, docs/plans/lab-1.jpg.
 
-    scripts/rhea-blender blender/lab.py --name "Laboratory" --to <folder> --with blender/lib --look blender/lab_look.py --as NAME -- [quick]
+    scripts/rhea-blender blender/lab.py --name "Laboratory" --to <folder> --with blender/lib --with blender/lab --with assets/things/robot.glb --no-pictures --as NAME -- [quick]
 
 Origin: the middle of the hall on its floor. +x runs out of the door (u in docs/plans/lab_ground.py), +y to the left of who comes
 out (v), z up. The land makes the pit and the flanks (lab_ground.py); this is all the rest, with the turf on the roof.
@@ -129,15 +129,17 @@ M = {
     "Lab_Portal_Wall": paint("Lab_Portal_Wall", rough=0.38, image=TILE, normal=TILE_N), "Lab_White": paint("Lab_White", (0.70, 0.71, 0.72), 0.36),
     "Lab_Dark": paint("Lab_Dark", (0.030, 0.034, 0.038), 0.42), "Lab_Steel": paint("Lab_Steel", (0.40, 0.41, 0.43), 0.34, 0.9),
     "Lab_Glow_Cyan": paint("Lab_Glow_Cyan", (0.16, 0.78, 1.0), glow=9), "Lab_Glow_Warm": paint("Lab_Glow_Warm", (1.0, 0.72, 0.42), glow=7),
-    "Lab_Glow_Soft": paint("Lab_Glow_Soft", (1.0, 0.91, 0.78), glow=5.0), "Lab_Glow_Amber": paint("Lab_Glow_Amber", (1.0, 0.38, 0.06), glow=9),
+    "Lab_Glow_Soft": paint("Lab_Glow_Soft", (1.0, 0.91, 0.78), glow=5.0), "Lab_Glow_Work": paint("Lab_Glow_Work", (1.0, 0.93, 0.82), glow=11.0), "Lab_Glow_Amber": paint("Lab_Glow_Amber", (1.0, 0.38, 0.06), glow=9),
     "Lab_Screen": paint("Lab_Screen", rough=0.25, image=SCREENS, glow=5.0), "Lab_Pane": paint("Lab_Pane", (0.55, 0.70, 0.70), 0.03, alpha=0.16),
-    "Lab_Turf": paint("Lab_Turf", (0.06, 0.09, 0.03), 1.0), "Leaf_Ivy": paint("Leaf_Ivy", (0.045, 0.085, 0.030), 0.6), "Lab_Stem": paint("Lab_Stem", (0.10, 0.065, 0.04), 0.9),
+    "Lab_Turf": paint("Lab_Turf", (0.06, 0.09, 0.03), 1.0), "Lab_Board": paint("Lab_Board", (0.13, 0.15, 0.16), 0.6), "Lab_Cloth": paint("Lab_Cloth", (0.62, 0.62, 0.58), 0.9), "Lab_Orange": paint("Lab_Orange", (0.62, 0.17, 0.03), 0.5), "Leaf_Ivy": paint("Leaf_Ivy", (0.045, 0.085, 0.030), 0.6), "Lab_Stem": paint("Lab_Stem", (0.10, 0.065, 0.04), 0.9),
 }
 
 
 # ---- shapes ----
 class Part:
     """One object. Every face has points of its own at sharp edges, so that light and shade do not run round a corner."""
+
+    rounds = 2 if QUICK else 3  # flat strips to a rounded edge
 
     def __init__(self, name):
         self.name, self.p, self.f, self.uv, self.m, self.sm, self.slots, self.n = name, [], [], [], [], [], [], 0
@@ -185,7 +187,7 @@ class Part:
         lo, hi = np.array(lo, float), np.array(hi, float)
         for v in b.verts:
             v.co = Vector((lo + hi) / 2 + np.array(v.co) * (hi - lo))
-        bmesh.ops.bevel(b, geom=b.edges[:], offset=edge, segments=2 if QUICK else 3, affect="EDGES", profile=0.5)
+        bmesh.ops.bevel(b, geom=b.edges[:], offset=edge, segments=self.rounds, affect="EDGES", profile=0.5)
         b.verts.index_update()
         p = np.array([v.co for v in b.verts]); f = [[v.index for v in q.verts] for q in b.faces]
         b.free()
@@ -455,6 +457,142 @@ for x_ in (-4.1, 1.0, 3.6):
     gear.box((x_ - 0.05, -8.4, HALL - 0.012), (x_ + 0.05, 2.9, HALL + 0.002), "Lab_Glow_Soft", skip="Z", grid=0.6)
 for y_, x0, x1 in ((4.25, A + 0.6, C - 0.6), (8.25, A + 0.6, C - 0.6)):  # and over the white room, off the free patch
     gear.box((x0, y_ - 0.04, WHITE_HIGH - 0.010), (x1, y_ + 0.04, WHITE_HIGH + 0.002), "Lab_Glow_Soft", skip="Z", grid=0.6)
+
+gear.rounds = 1
+# What tells of work: lockers beside the bays, a tray of cables under the ceiling, and a robot half taken apart.
+def tube(points, r, kind, n=5):
+    p = np.array(points, float)
+    along = np.gradient(p, axis=0); along /= np.linalg.norm(along, axis=1)[:, None]
+    side = np.cross(along, (0.31, 0.17, 0.93)); side /= np.linalg.norm(side, axis=1)[:, None]
+    up = np.cross(along, side); a = np.arange(n + 1) * 2 * np.pi / n
+    rings = p[:, None] + r * (np.cos(a)[None, :, None] * side[:, None] + np.sin(a)[None, :, None] * up[:, None])
+    k = np.arange(len(p) * (n + 1)).reshape(len(p), n + 1)
+    gear.add(rings, np.stack([k[:-1, :-1], k[:-1, 1:], k[1:, 1:], k[1:, :-1]], -1).reshape(-1, 4), kind, soft=True)
+
+
+LOCK, WIDE, DEEP = 0.78, 0.44, -5.52  # where the row begins, one locker, its front
+for i in range(6):
+    y = LOCK + i * WIDE
+    gear.round_box((-5.995, y - 0.012, 0.09), (DEEP, y + 0.012, 1.98), "Lab_White", 0.004)
+gear.round_box((-5.995, LOCK - 0.012, 1.98), (DEEP + 0.025, LOCK + 5 * WIDE + 0.012, 2.01), "Lab_White", 0.006)
+gear.round_box((-5.995, LOCK, 0.0), (DEEP - 0.03, LOCK + 5 * WIDE, 0.10), "Lab_Dark", 0.006)
+def flat(lo, hi, kind, q, at):
+    """The front and the edges of something small on a door."""
+    (a, b, c), (d, e, f) = lo, hi
+    p = np.array([(d, b, c), (d, e, c), (d, e, f), (d, b, f), (a, b, c), (a, e, c), (a, e, f), (a, b, f)]) @ np.array(q.to_3x3()).T + at
+    for f_ in ((0, 1, 2, 3), (4, 0, 3, 7), (1, 5, 6, 2), (3, 2, 6, 7), (4, 5, 1, 0)):
+        gear.add(p[list(f_)], [(0, 1, 2, 3)], kind)
+
+
+for i in range(5):
+    y, open_ = LOCK + i * WIDE, i == 3
+    # Hinged at its left edge, seen from the hall; one stands open.
+    q, hinge = Matrix.Rotation(1.25 if open_ else 0.0, 4, "Z"), (DEEP + 0.002, y + WIDE - 0.014, 0)
+    gear.round_box((0, -WIDE + 0.026, 0.105), (0.020, 0, 1.972), "Lab_White", 0.005, q, hinge)
+    for z in (1.70, 1.735, 1.77, 1.805):
+        flat((0.0195, -WIDE + 0.12, z), (0.0225, -0.10, z + 0.013), "Lab_Dark", q, hinge)
+    flat((0.020, -WIDE + 0.050, 0.98), (0.046, -WIDE + 0.068, 1.16), "Lab_Steel", q, hinge)
+    flat((0.0195, -WIDE + 0.055, 1.22), (0.0230, -WIDE + 0.063, 1.24), "Lab_Glow_Amber" if open_ else "Lab_Glow_Cyan", q, hinge)
+    if open_:
+        gear.box((-5.985, y + 0.012, 0.10), (-5.975, y + WIDE - 0.012, 1.98), "Lab_Dark", grid=0.2, skip="xyYzZ")
+        gear.box((-5.985, y + 0.012, 0.09), (DEEP - 0.01, y + WIDE - 0.012, 0.115), "Lab_White", grid=0.2, skip="xyYz")
+        gear.round_box((-5.98, y + 0.013, 1.70), (DEEP - 0.02, y + WIDE - 0.013, 1.715), "Lab_White", 0.003)
+        gear.rod((-5.76, y + 0.012, 1.62), (-5.76, y + WIDE - 0.012, 1.62), 0.008, "Lab_Steel", n=8)
+        # A coat on its hook: folds that open downwards.
+        t, a = np.linspace(0, 1, 11), np.linspace(0, 2 * np.pi, 36)
+        wide_ = np.interp(t, (0, 0.05, 0.14, 0.5, 1), (0.025, 0.09, 0.165, 0.150, 0.175)); thick_ = np.interp(t, (0, 0.14, 1), (0.02, 0.065, 0.095))
+        fold = 1 + (0.02 + 0.13 * t[:, None]) * np.sin(a * 7 + 0.8 * np.sin(t[:, None] * 5))
+        fold[:, -1] = fold[:, 0]
+        coat = np.stack([-5.76 + thick_[:, None] * np.cos(a) * fold, y + WIDE / 2 + wide_[:, None] * np.sin(a) * fold, np.broadcast_to((1.58 - 0.98 * t)[:, None], fold.shape)], -1)
+        k = np.arange(coat.size // 3).reshape(coat.shape[:2])
+        gear.add(coat, np.stack([k[1:, :-1], k[1:, 1:], k[:-1, 1:], k[:-1, :-1]], -1).reshape(-1, 4), "Lab_Cloth", soft=True)
+        for s in (0, 1):  # boots under it
+            gear.round_box((-5.86, y + 0.09 + s * 0.14, 0.115), (-5.60, y + 0.19 + s * 0.14, 0.20), "Lab_Dark", 0.03)
+            gear.round_box((-5.87, y + 0.09 + s * 0.14, 0.13), (-5.74, y + 0.19 + s * 0.14, 0.36), "Lab_Dark", 0.03)
+gear.round_box((-5.90, LOCK + 0.30, 2.01), (-5.58, LOCK + 0.86, 2.22), "Lab_Steel", 0.02)  # a case left on top
+gear.round_box((-5.585, LOCK + 0.50, 2.10), (-5.555, LOCK + 0.66, 2.12), "Lab_Dark", 0.006)
+
+# The tray runs along the back and the south end.
+for a, b in (((-5.985, -8.985), (-5.965, 3.50)), ((-5.765, -8.765), (-5.745, 3.50)), ((-5.985, -8.985), (5.80, -8.965)), ((-5.765, -8.765), (5.80, -8.745))):
+    gear.box((*a, 2.43), (*b, 2.50), "Lab_Steel", grid=0.5)
+for q in np.arange(-8.6, 3.5, 0.40):
+    gear.box((-5.97, q, 2.435), (-5.75, q + 0.025, 2.45), "Lab_Steel", grid=9, skip="xXZ")
+for q in np.arange(-5.5, 5.8, 0.40):
+    gear.box((q, -8.97, 2.435), (q + 0.025, -8.75, 2.45), "Lab_Steel", grid=9, skip="yYZ")
+for i, (r_, kind) in enumerate(((0.022, "Lab_Dark"), (0.014, "Lab_White"), (0.017, "Lab_Dark"), (0.011, "Lab_Orange"))):
+    o_ = 0.055 + 0.042 * i
+    way = [(-6 + o_, y_) for y_ in np.linspace(3.45, -8.6, 22)] + [(-6 + o_ + 0.06, -9 + o_ + 0.06)] + [(x_, -9 + o_) for x_ in np.linspace(-5.6, 5.75, 21)]
+    tube([(x_ + 0.007 * math.sin(j * 1.7 + i), y_ + 0.007 * math.sin(j * 2.3 + i), 2.452 + r_ + 0.005 * math.sin(j + 2 * i)) for j, (x_, y_) in enumerate(way)], r_, kind)
+for i in range(3):  # and three come down to the workbench
+    x_ = -1.62 + 0.045 * i
+    tube([(x_, -8.86, 2.49), (x_, -8.74, 2.52), (x_, -8.715, 2.44), (x_, -8.80, 2.30), (x_, -8.95, 2.10)] + [(x_ + 0.012 * math.sin(z * 4 + i), -8.965, z) for z in np.linspace(1.9, 1.02, 6)], 0.010, ("Lab_Dark", "Lab_Orange", "Lab_White")[i])
+gear.round_box((-1.68, -8.995, 0.98), (-1.47, -8.93, 1.16), "Lab_Steel", 0.01)
+gear.round_box((-1.60, -8.932, 1.10), (-1.55, -8.928, 1.115), "Lab_Glow_Cyan", 0.001)
+
+# The workbench, a board over it for what waits, and a long lamp.
+W0, W1, TOP = -4.95, -1.85, 0.90
+gear.round_box((W0, -8.98, TOP - 0.05), (W1, -8.18, TOP), "Lab_White", 0.012)
+for x_ in (W0 + 0.22, W1 - 0.22):
+    gear.round_box((x_ - 0.03, -8.90, 0), (x_ + 0.03, -8.28, TOP - 0.05), "Lab_Dark", 0.012)
+gear.round_box((W0 + 0.25, -8.88, 0.22), (W1 - 0.25, -8.34, 0.25), "Lab_Steel", 0.006)
+for x_, w_, h_ in ((-4.35, 0.50, 0.26), (-3.72, 0.42, 0.20), (-2.62, 0.62, 0.30)):  # cases on the shelf below
+    gear.round_box((x_ - w_ / 2, -8.80, 0.25), (x_ + w_ / 2, -8.42, 0.25 + h_), "Lab_Dark", 0.02)
+    gear.round_box((x_ - 0.07, -8.42, 0.25 + h_ * 0.6), (x_ + 0.07, -8.40, 0.27 + h_ * 0.6), "Lab_Steel", 0.004)
+gear.round_box((W0 + 0.15, -8.995, 1.16), (W1 - 0.10, -8.965, 2.30), "Lab_Board", 0.008)
+gear.round_box((W0 + 0.35, -8.36, 2.300), (W1 - 0.35, -8.26, 2.340), "Lab_Dark", 0.010)
+gear.box((W0 + 0.38, -8.345, 2.294), (W1 - 0.38, -8.275, 2.301), "Lab_Glow_Work", skip="Z", grid=0.5)
+for x_ in (W0 + 0.7, W1 - 0.7):
+    gear.rod((x_, -8.31, 2.33), (x_, -8.31, HALL), 0.006, "Lab_Steel", n=8)
+# The robot is the game's own; its parts as they come from its file: z up, +y where it looks.
+had = set(bpy.data.objects)
+bpy.ops.import_scene.gltf(filepath=str(next(q for q in (HERE / "robot.glb", pathlib.Path.cwd() / "robot.glb", HERE.parent / "assets/things/robot.glb") if q.exists())))
+loose = {o.name: o for o in bpy.data.objects if o not in had}
+# Its colours are kept in the vertices, where the laboratory keeps its light: so three paints instead, by the mean of each face.
+for name_, colour_ in (("Iron", (0.085, 0.080, 0.076)), ("Worn", (0.33, 0.32, 0.31)), ("Rust", (0.17, 0.066, 0.026))):
+    M["Lab_Robot_" + name_] = paint("Lab_Robot_" + name_, colour_, 0.46, 0.45)
+
+
+def lay(name, at, turn=Matrix.Identity(3), coals="Lab_Dark", less=0.40):
+    o = loose["Robot_" + name]
+    if less:
+        o.modifiers.new("less", "DECIMATE").ratio = less
+    me = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
+    P = np.array([v.co for v in me.vertices]) @ np.array(turn).T + at
+    c = np.empty(len(me.loops) * 4, np.float32); me.color_attributes[0].data.foreach_get("color", c); c = c.reshape(-1, 4)[:, :3]
+    c = np.array([c[f.loop_start:f.loop_start + f.loop_total].mean(0) for f in me.polygons])
+    of = np.where((c[:, 0] > 1.7 * c[:, 2] + 0.02), 2, np.where(c.mean(1) > 0.21, 1, 0))
+    for i, slot in enumerate(o.material_slots):
+        for k, kind in enumerate(("Iron", "Worn", "Rust")):
+            faces = [tuple(f.vertices) for f in me.polygons if f.material_index == i and of[f.index] == k]
+            if faces:
+                used, faces_ = np.unique(np.concatenate(faces), return_inverse=True)
+                faces_ = np.split(faces_, np.cumsum([len(f) for f in faces])[:-1])
+                gear.add(P[used], faces_, coals if slot.name.startswith("Robot_Ember") else "Lab_Robot_" + kind, soft=True)
+    o.to_mesh_clear()
+
+
+bpy.context.view_layer.update()
+back = Matrix(((0, 0, 1), (1, 0, 0), (0, 1, 0)))  # on its back, head towards the door
+yaw = lambda a: Matrix.Rotation(a, 3, "Z")
+lay("Chest", (-3.62, -8.55, TOP + 0.185), back, less=0.33)
+lay("Plate_L", (-2.78, -8.36, TOP + 0.004), yaw(0.5)); lay("Plate_R", (-2.70, -8.74, TOP + 0.004), yaw(2.3))
+lay("Furnace", (-2.42, -8.62, TOP + 0.175), yaw(-0.5)); lay("Door", (-2.52, -8.28, TOP + 0.035), yaw(0.4) @ Matrix.Rotation(1.35, 3, "X"))
+lay("Head", (-2.02, -8.60, TOP + 0.045), yaw(-0.35), "Lab_Glow_Amber")
+limb = back  # the arm lies as it would hang, beside the chest and still in one row
+for n_, x_, z_ in (("UpperArm_R", -3.80, 0.125), ("Forearm_R", -4.17, 0.090), ("Hand_L", -4.55, 0.060)):
+    lay(n_, (x_, -8.60, TOP + z_), limb)
+for n_, z_, y_ in (("Thigh_L", 2.14, -8.80), ("Shin_L", 1.76, -8.70), ("Foot_L", 1.36, -8.80)):  # a leg on the board
+    lay(n_, (-4.40, y_, z_))
+lay("Forearm_L", (-3.55, -8.80, 2.05)); lay("Claw_R", (-3.10, -8.80, 2.02)); lay("Pipe_L", (-2.70, -8.85, 1.62)); lay("Pipe_R", (-2.45, -8.85, 1.62))
+for x_, z_ in ((-4.40, 2.21), (-3.55, 2.12), (-3.10, 2.10), (-2.70, 2.05), (-2.45, 2.05)):  # their hooks
+    gear.rod((x_, -8.97, z_), (x_, -8.74, z_ + 0.02), 0.007, "Lab_Steel", n=8)
+for o in loose.values():
+    bpy.data.objects.remove(o)
+for i in range(16):  # screws and small parts
+    x_, y_ = rng.uniform(-3.6, -2.2), rng.uniform(-8.30, -8.22)
+    t, L = rng.uniform(0, 3.14), rng.uniform(0.008, 0.03)
+    gear.rod((x_ - math.cos(t) * L, y_ - math.sin(t) * L, TOP + 0.008), (x_ + math.cos(t) * L, y_ + math.sin(t) * L, TOP + 0.008), 0.006, ("Lab_Steel", "Lab_Dark")[i % 2], n=6)
+gear.rod((-4.75, -8.28, TOP + 0.014), (-4.52, -8.33, TOP + 0.014), 0.013, "Lab_Orange", n=10); gear.rod((-4.52, -8.33, TOP + 0.014), (-4.36, -8.365, TOP + 0.012), 0.005, "Lab_Steel", n=8)  # a screwdriver
 
 print("STEP 5 of 7: turf and ivy", flush=True)
 turf = Part("Lab_Turf")
