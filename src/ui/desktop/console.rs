@@ -73,7 +73,7 @@ const COMMANDS: [Command; 26] = [
     command("fov", "[48 to 88]", "how wide you see"),
     command("sens", "[0.3 to 2.5]", "mouse sensitivity"),
     command("volume", "[0 to 100]", "how loud it is"),
-    command("fps", "", "how many frames a second"),
+    command("fps", "[on | off]", "how many frames a second; on shows it top right"),
     command("claude", "[words]", "open the Claude terminal, or press Enter"),
     command("note", "<words>", "leave a note here for whoever is building"),
     command("notes", "", "the notes you have left"),
@@ -391,10 +391,20 @@ impl Desk<'_> {
                 Ok(said)
             }
             "volume" => self.slider(first, "Volume", (0.0, 100.0), |d| &mut d.kept.volume, "%"),
-            "fps" => {
-                self.does.push(Does::Fps);
-                quiet
-            }
+            "fps" => match first {
+                Some("on") => {
+                    self.kept.fps = true;
+                    Ok(if self.kept.chart { "Frames a second are showing, top right." } else { "They show top right as soon as the map does: H." }.into())
+                }
+                Some("off") => {
+                    self.kept.fps = false;
+                    Ok("Frames a second are hidden.".into())
+                }
+                _ => {
+                    self.does.push(Does::Fps);
+                    quiet
+                }
+            },
             "claude" => {
                 self.does.push(Does::Claude(typed.join(" ")));
                 quiet
@@ -488,7 +498,7 @@ impl Desk<'_> {
             "night" => some(&["1", "7", "10"]),
             "weather" => some(&["rain", "fog", "clouds", "wind", "clear", "auto"]),
             "speed" => some(&["1", "2", "5"]),
-            "pos" => some(&["on", "off"]),
+            "pos" | "fps" => some(&["on", "off"]),
             "tp" => self.marks_here().chain(self.here.places.keys()).cloned().collect(),
             "unmark" => self.marks_here().cloned().collect(),
             "travel" => self.areas.keys().cloned().collect(),

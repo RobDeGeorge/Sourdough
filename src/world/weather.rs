@@ -37,18 +37,20 @@ pub struct Weather {
     pub rain: f32,
     /// How wet everything is. It dries more slowly than it gets wet.
     pub wet: f32,
+    /// How far the usual clouds have gone: 1 is a blue sky.
+    pub blue: f32,
 }
 
 impl From<Kind> for Weather {
     fn from(kind: Kind) -> Self {
         let none = Self::default();
         match kind {
-            Kind::Clear => none,
+            Kind::Clear => Self { blue: 1.0, ..none },
             Kind::Fog => Self { fog: 1.0, ..none },
             // Wind brings cloud with it.
             Kind::Wind => Self { wind: 1.0, grey: 0.35, ..none },
             Kind::Clouds => Self { grey: 1.0, wind: 0.2, ..none },
-            Kind::Rain => Self { fog: 0.22, wind: 0.45, grey: 1.0, rain: 1.0, wet: 1.0 },
+            Kind::Rain => Self { fog: 0.22, wind: 0.45, grey: 1.0, rain: 1.0, wet: 1.0, blue: 0.0 },
         }
     }
 }
@@ -73,6 +75,9 @@ impl Weather {
         // The sun burns fog off the land.
         let noon = 1.0 - ((hour - 13.0).abs() / 4.0).min(1.0);
         now.fog *= 1.0 - 0.75 * noon;
+        // By itself it is hardly ever quite blue: now more, now fewer of the usual clouds.
+        let few = |n: f32| if n < 0.0 { 0.0 } else { pseudo_rand((n as u32).wrapping_mul(613).wrapping_add(9)).powi(2) };
+        now.blue *= few(n - 1.0) + (few(n) - few(n - 1.0)) * into * into * (3.0 - 2.0 * into);
         now.under_cloud()
     }
 
@@ -94,12 +99,12 @@ impl Weather {
     /// The most that any one thing differs.
     pub fn gap(&self, to: &Self) -> f32 {
         let far = |a: f32, b: f32| (a - b).abs();
-        far(self.fog, to.fog).max(far(self.wind, to.wind)).max(far(self.grey, to.grey)).max(far(self.rain, to.rain)).max(far(self.wet, to.wet))
+        far(self.fog, to.fog).max(far(self.wind, to.wind)).max(far(self.grey, to.grey)).max(far(self.rain, to.rain)).max(far(self.wet, to.wet)).max(far(self.blue, to.blue))
     }
 
     pub fn mix(self, to: Self, k: f32) -> Self {
         let f = |a: f32, b: f32| a + (b - a) * k;
-        Self { fog: f(self.fog, to.fog), wind: f(self.wind, to.wind), grey: f(self.grey, to.grey), rain: f(self.rain, to.rain), wet: f(self.wet, to.wet) }
+        Self { fog: f(self.fog, to.fog), wind: f(self.wind, to.wind), grey: f(self.grey, to.grey), rain: f(self.rain, to.rain), wet: f(self.wet, to.wet), blue: f(self.blue, to.blue) }
     }
 
     /// The nearest it can come to `to` when it may change by no more than `most`.
@@ -113,6 +118,7 @@ impl Weather {
             // It has to wait for the clouds, and is there when they are.
             rain: self.rain + (to.rain - self.rain).clamp(-most * 2.3, most * 2.3),
             wet: self.wet + (to.wet - self.wet).clamp(-dries, most),
+            blue: f(self.blue, to.blue),
         }
         .under_cloud()
     }
@@ -130,6 +136,7 @@ impl Weather {
     /// How much cloud there is, when usually there is `usual`.
     pub fn clouds(&self, usual: f32) -> f32 {
         // It does not rain out of a hole in the clouds.
+        let usual = usual * (1.0 - self.blue);
         usual + (1.62 - usual).max(0.0) * self.grey + 0.20 * self.rain
     }
 

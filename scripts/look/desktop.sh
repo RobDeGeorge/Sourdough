@@ -12,6 +12,8 @@ cat > "$OUT/own/notes/1.json" <<'N'
 N
 PORT=$PORT MINDTIDE_DIR=$PWD MINDTIDE_NOTES=$OUT/own/notes MINDTIDE_TALK=$OUT/own/talk MINDTIDE_PREVIEW=$OUT/own/preview \
   python3 "$SERVER" >"$OUT/server.log" 2>&1 & SERVED=$!
+# For the weather it is somebody who has played before: else the character page has the keys first.
+if [ "${1:-}" = weather ]; then mkdir -p "$OUT/config/mindtide"; echo '{"someone": {"made": true, "name": "Wren", "head": "sailor"}, "hour": 11.0}' > "$OUT/config/mindtide/settings.json"; fi
 # Its own cache for the card's programs too, so that the first start is truly a first.
 play() { MESA_SHADER_CACHE_DIR=$OUT/cache __GL_SHADER_DISK_CACHE_PATH=$OUT/cache XDG_CACHE_HOME=$OUT/cache XDG_CONFIG_HOME=$OUT/config MINDTIDE_SERVER=http://127.0.0.1:$PORT XDG_STATE_HOME=$OUT/state BEVY_ASSET_ROOT=${ASSETS_AT:-$PWD} RUST_LOG=${RUST_LOG:-warn,mindtide=info} "${GAME:-target/debug/mindtide}" $GAME_ARGS >>"$OUT/game.log" 2>&1 & GAME_IS=$!; }
 scripts/look/little_wm.py > "$OUT/wm.log" 2>&1 & MANAGER=$!
@@ -46,11 +48,17 @@ if [ "${1:-}" = loud ]; then
 fi
 # The weather asked for at the console, by keys: a picture every three seconds while it changes. It takes about twenty.
 if [ "${1:-}" = weather ]; then
-  key t; say "tp path"; key Return; say "time 11"; key Return; say "weather clear"; key Return Escape; sleep 24; shot 70-clear
-  for kind in ${2:-rain fog clear}; do
-    key t; say "weather $kind"; key Return; shot "71-$kind-said" 0.2; key Escape
-    for n in 01 02 03 04 05 06 07 08 09; do shot "72-$kind-$n" 2.6; done; done
-  key t; say "weather auto"; key Return; say "weather snow"; key Return; shot 73-auto; key Escape F10; wait $GAME_IS; echo "F10: $?"; exit
+  tell() { key t; for w in "$@"; do say "$w"; key Return; done; key Escape; }
+  shot 70-start; tell "time 11" "tp dock" "weather clear"; sleep 24; shot 70-clear
+  for kind in ${2:-rain fog wind clouds clear}; do
+    tell "weather $kind"
+    for n in 1 2 3 4 5 6 7 8; do shot "72-$kind-$n" 2.6; done; done
+  tell "weather rain" "tp hearth"; sleep 24; shot 74-house; tell "tp porch"; shot 74-porch 2; tell "tp cave"; shot 74-cave 3
+  # On foot out of the cave into the rain and back in.
+  xdotool keydown s; for n in 1 2 3 4; do shot "75-out-$n" 1.2; done; xdotool keyup s; xdotool keydown w; for n in 1 2 3 4; do shot "76-in-$n" 1.2; done; xdotool keyup w
+  tell "tp dock"; key m; shot 77-build 1.5; key m; shot 77-build-left 1.5
+  tell "fps"; tell "fps off"; shot 78-fps-off; tell "fps on"; key h; shot 78-h 1; key h; shot 78-h-again 1; key Escape 2; shot 78-settings 1; key Escape
+  tell "weather auto" "weather snow"; key t; shot 79-words; key Escape F10; wait $GAME_IS; echo "F10: $?"; cat "$OUT/config/mindtide/settings.json" | tr ',' '\n' | grep fps; exit
 fi
 # How long it takes to be really gone, each way of leaving; with CARD the sound card is pulled out first.
 if [ "${1:-}" = leave ]; then
