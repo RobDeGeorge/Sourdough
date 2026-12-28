@@ -38,11 +38,12 @@ fn voices_match_the_original() {
             _ => {
                 use Surface::*;
                 let surface = [Gravel, Wood, Snow, DryLeaves, Pavement, Sand][p[5] as usize];
-                Sound::Walker(Step { pace: p[0], weight: p[1], cloth: p[2], gear: p[3], boots: p[4] == 1.0, surface, force: 0.6 })
+                Sound::Walker(Step { pace: p[0], weight: p[1], cloth: p[2], gear: p[3], boots: p[4] == 1.0, surface, force: 0.6, ..Step::default() })
             }
         };
         let c = &made[(v[0] == 48000.0) as usize];
         let mut voice = Voice::new(&sound, &bank, c, v[2] as u32).unwrap();
+        voice.plain = true;
         let (mut left, mut right) = (vec![], vec![]);
         for _ in 0..v[1] as usize {
             let (mut l, mut r) = ([0.0; BLOCK], [0.0; BLOCK]);

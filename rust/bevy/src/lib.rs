@@ -21,7 +21,7 @@ mod walk;
 
 use bevy::{platform::collections::HashMap, prelude::*, time::Real, transform::TransformSystems};
 use device::Device;
-pub use nature_sound::{self as core, packs, CueKind, Fire, Hearing, Rain, RainOn, Sound, Space, Step, Surface, Wind};
+pub use nature_sound::{self as core, packs, CueKind, Fire, Hearing, Motion, Rain, RainOn, Sound, Space, Step, Surface, Wind};
 use nature_sound::{Bank, Config, Control, Cue, Listener, Mixer, Place, PlayError, SoundId};
 use std::sync::{Arc, Mutex, PoisonError};
 pub use walk::WalkSteps;

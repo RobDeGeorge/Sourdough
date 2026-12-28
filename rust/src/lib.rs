@@ -36,4 +36,4 @@ pub mod packs {
 pub use bank::{Bank, PackError};
 pub use mixer::{engine, Config, Control, Cue, Hearing, Listener, Mixer, Place, PlayError, SoundId};
 pub use space::Space;
-pub use voices::{CueKind, Fire, Rain, RainOn, Sound, Step, Surface, Wind};
+pub use voices::{CueKind, Fire, Motion, Rain, RainOn, Sound, Step, Surface, Wind};

@@ -12,21 +12,33 @@ const EYES: f32 = 1.7;
 const HUT: Vec3 = Vec3::new(9.0, 0.0, -7.0);
 const HUT_HALF: Vec2 = Vec2::new(2.6, 2.2);
 const FIRE: Vec3 = Vec3::new(0.0, 0.0, -5.0);
-/// Centres of the six floors, 5 metres square.
-const FLOORS: [(Surface, &str, Vec2, Color); 6] = [
+/// Centres of the floors, 5 metres square.
+const FLOORS: [(Surface, &str, Vec2, Color); 9] = [
     (Surface::Gravel, "gravel", Vec2::new(-12.5, 6.0), Color::srgb(0.42, 0.41, 0.39)),
     (Surface::Wood, "wood", Vec2::new(-7.5, 6.0), Color::srgb(0.42, 0.26, 0.14)),
     (Surface::Snow, "snow", Vec2::new(-2.5, 6.0), Color::srgb(0.85, 0.89, 0.95)),
-    (Surface::DryLeaves, "dry leaves", Vec2::new(2.5, 6.0), Color::srgb(0.55, 0.30, 0.10)),
+    (Surface::DryLeaves, "leaves", Vec2::new(2.5, 6.0), Color::srgb(0.55, 0.30, 0.10)),
     (Surface::Pavement, "pavement", Vec2::new(7.5, 6.0), Color::srgb(0.24, 0.25, 0.27)),
     (Surface::Sand, "sand", Vec2::new(12.5, 6.0), Color::srgb(0.76, 0.64, 0.42)),
+    (Surface::Grass, "grass", Vec2::new(-12.5, 11.5), Color::srgb(0.16, 0.34, 0.10)),
+    (Surface::Mud, "mud", Vec2::new(-7.5, 11.5), Color::srgb(0.15, 0.10, 0.06)),
+    (Surface::Water, "shallow water", Vec2::new(-2.5, 11.5), Color::srgb(0.12, 0.24, 0.32)),
 ];
+/// Wooden stairs up to a landing and down again: where they start, and their size.
+const STAIRS: Vec2 = Vec2::new(3.0, 11.5);
+const STAIR: Vec2 = Vec2::new(0.32, 0.18);
+const FLIGHT: usize = 9;
+const LANDING: f32 = 2.4;
+const HALF_WIDTH: f32 = 1.2;
 
 #[derive(Component, Default)]
 struct Player {
     yaw: f32,
     pitch: f32,
     up: f32,
+    in_air: bool,
+    /// How wet the ground is outside.
+    soaked: f32,
 }
 #[derive(Component)]
 struct Feet;
@@ -79,6 +91,16 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     commands.spawn((Mesh3d(meshes.add(Plane3d::default().mesh().size(120.0, 120.0))), MeshMaterial3d(paint(Color::srgb(0.17, 0.15, 0.09)))));
     for (_, _, at, color) in FLOORS {
         commands.spawn((Mesh3d(cube.clone()), MeshMaterial3d(paint(color)), Transform::from_xyz(at.x, 0.01, at.y).with_scale(Vec3::new(4.8, 0.04, 4.8))));
+    }
+
+    let tread = paint(Color::srgb(0.36, 0.24, 0.14));
+    let flight = FLIGHT as f32 * STAIR.x;
+    for i in 0..=FLIGHT {
+        let top = (i + 1).min(FLIGHT) as f32 * STAIR.y;
+        let (x, wide) = (STAIRS.x + i as f32 * STAIR.x, if i == FLIGHT { LANDING } else { STAIR.x });
+        for x in [x, STAIRS.x + 2.0 * flight + LANDING - (x - STAIRS.x) - wide] {
+            commands.spawn((Mesh3d(cube.clone()), MeshMaterial3d(tread.clone()), Transform::from_xyz(x + wide / 2.0, top - 0.05, STAIRS.y).with_scale(Vec3::new(wide + 0.03, 0.1, HALF_WIDTH * 2.0))));
+        }
     }
 
     // the fire
@@ -182,7 +204,18 @@ fn ground(p: Vec3) -> (Surface, &'static str) {
     if inside(p) {
         return (Surface::Wood, "wood");
     }
+    if height(p) > 0.0 {
+        return (Surface::Wood, "stairs");
+    }
     FLOORS.iter().find(|f| (p.xz() - f.2).abs().max_element() < 2.5).map_or((Surface::DryLeaves, "forest floor"), |f| (f.0, f.1))
+}
+
+/// How high the ground is.
+fn height(p: Vec3) -> f32 {
+    let flight = FLIGHT as f32 * STAIR.x;
+    let x = p.x - STAIRS.x;
+    let x = x.min(2.0 * flight + LANDING - x);
+    if x < 0.0 || (p.z - STAIRS.y).abs() > HALF_WIDTH { 0.0 } else { (x / STAIR.x + 1.0).floor().min(FLIGHT as f32) * STAIR.y }
 }
 
 /// Walls you cannot walk through, except at the door.
@@ -195,7 +228,7 @@ fn hits_wall(from: Vec3, to: Vec3) -> bool {
     !door && near(to) && !near(from)
 }
 
-fn step_out(keys: Res<ButtonInput<KeyCode>>, time: Res<Time>, mut you: Single<(&mut Player, &mut Transform)>, mut feet: Single<&mut WalkSteps, With<Feet>>) {
+fn step_out(keys: Res<ButtonInput<KeyCode>>, time: Res<Time>, sky: Query<&NatureSound, With<Weather>>, mut you: Single<(&mut Player, &mut Transform)>, mut feet: Single<&mut WalkSteps, With<Feet>>) {
     let (p, t) = &mut *you;
     let axis = |a: KeyCode, b: KeyCode| (keys.pressed(a) as i32 - keys.pressed(b) as i32) as f32;
     let go = Quat::from_rotation_y(p.yaw) * Vec3::new(axis(KeyCode::KeyD, KeyCode::KeyA), 0.0, axis(KeyCode::KeyS, KeyCode::KeyW)).normalize_or_zero();
@@ -203,19 +236,36 @@ fn step_out(keys: Res<ButtonInput<KeyCode>>, time: Res<Time>, mut you: Single<(&
     let dt = time.delta_secs().min(0.05);
     for axis in [Vec3::X, Vec3::Z] {
         let to = t.translation + go * axis * speed * dt;
-        if !hits_wall(t.translation, to) && to.xz().length() < 45.0 {
+        if !hits_wall(t.translation, to) && height(to) < t.translation.y - EYES + 0.4 && to.xz().length() < 45.0 {
             t.translation = to;
         }
     }
-    if keys.just_pressed(KeyCode::Space) && t.translation.y <= EYES {
+    let floor = height(t.translation) + EYES;
+    if keys.just_pressed(KeyCode::Space) && !p.in_air {
         p.up = 3.6;
+        p.in_air = true;
     }
-    p.up -= 9.8 * dt;
-    t.translation.y = (t.translation.y + p.up * dt).max(EYES);
-    if t.translation.y <= EYES {
+    if !p.in_air && t.translation.y - floor < 0.4 {
+        // up and down stairs without falling
+        t.translation.y += (floor - t.translation.y).clamp(-2.5 * dt, 2.5 * dt);
         p.up = 0.0;
+    } else {
+        p.in_air = true;
+        p.up -= 9.8 * dt;
+        t.translation.y += p.up * dt;
+        if t.translation.y <= floor {
+            t.translation.y = floor;
+            p.in_air = false;
+        }
     }
-    feet.grounded = t.translation.y <= EYES + 0.01;
+    feet.grounded = !p.in_air;
+    // rain soaks the ground outside, which then dries slowly
+    let rain = sky.iter().find_map(|s| if let Sound::Rain(r) = s.0 { Some(r.intensity) } else { None });
+    p.soaked = match rain {
+        Some(i) => (p.soaked + 0.06 * dt).min(p.soaked.max(i * 0.8)),
+        None => (p.soaked - 0.01 * dt).max(0.0),
+    };
+    feet.step.wet = if inside(t.translation) { 0.0 } else { p.soaked };
     feet.step.surface = ground(t.translation).0;
     feet.step.force = if keys.pressed(KeyCode::ControlLeft) { 0.3 } else { 0.6 };
 }
@@ -230,7 +280,7 @@ fn weather(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, time: Res<Ti
     let raining = sky.iter().find_map(|(e, s)| if let Sound::Rain(r) = s.0 { Some((e, r.intensity)) } else { None });
     if keys.just_pressed(KeyCode::KeyR) {
         match raining {
-            None => drop(commands.spawn((Weather, NatureSound(Sound::Rain(Rain { intensity: 0.4, ..default() })), SoundSettings { volume: 0.7, ..default() }))),
+            None => drop(commands.spawn((Weather, NatureSound(Sound::Rain(Rain { intensity: 0.5, ..default() })), SoundSettings { volume: 0.7, ..default() }))),
             Some((_, i)) if i < 0.9 => {
                 for (_, mut s) in &mut sky {
                     if let Sound::Rain(r) = &mut s.0 {
@@ -301,15 +351,16 @@ fn flames(time: Res<Time>, mut cues: MessageReader<SoundCue>, mut flames: Query<
     }
 }
 
-fn help(you: Single<&Transform, With<Player>>, scape: Res<Soundscape>, audio: Res<NatureAudio>, sky: Query<&NatureSound, With<Weather>>, mut text: Single<&mut Text, With<Help>>) {
+fn help(you: Single<&Transform, With<Player>>, scape: Res<Soundscape>, audio: Res<NatureAudio>, feet: Single<&WalkSteps, With<Feet>>, sky: Query<&NatureSound, With<Weather>>, mut text: Single<&mut Text, With<Help>>) {
     let rain = sky.iter().find_map(|s| if let Sound::Rain(r) = s.0 { Some(r.intensity) } else { None });
     let wind = sky.iter().find_map(|s| if let Sound::Wind(w) = s.0 { Some(w.strength) } else { None }).unwrap_or(0.0);
     let now = format!(
-        "WASD walk, Shift run, Ctrl sneak, Space jump\nClick then mouse, or arrows: look around. Esc frees the mouse\nR rain: {}\nT wind: {:.0}%\nH listening with: {}\nP pause{}\nYou are on: {}\nSounds: {}",
+        "WASD walk, Shift run, Ctrl sneak, Space jump\nClick then mouse, or arrows: look around. Esc frees the mouse\nR rain: {}\nT wind: {:.0}%\nH listening with: {}\nP pause{}\nYou are on: {}{}\nSounds: {}",
         match rain { None => "off", Some(i) if i < 0.9 => "light", _ => "heavy" },
         wind * 100.0,
         if scape.hearing == Hearing::Headphones { "headphones" } else { "speakers" },
         if scape.paused { " (paused)" } else { "" },
+        if feet.step.wet > 0.1 { "wet " } else { "" },
         ground(you.translation).1,
         audio.len(),
     );

@@ -1,8 +1,9 @@
 //! A listening test for headphones: cargo run --release --example around
 //! Writes around.wav. Seconds 0-14: someone walks round you once, from ahead to your right, behind you and back.
 //! 15-25: a fire passes over your head from ahead to behind. 26-40: the walk again, made for speakers.
+mod common;
 use nature_sound::*;
-use std::{f32::consts::PI, io::Write};
+use std::f32::consts::PI;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut bank = Bank::new();
@@ -33,19 +34,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     c.hearing(Hearing::Speakers);
     part(&mut c, walk, 14.0, &circle);
 
-    let mut f = std::io::BufWriter::new(std::fs::File::create("around.wav")?);
-    let n = out.len() as u32 * 2;
-    f.write_all(b"RIFF")?;
-    f.write_all(&(36 + n).to_le_bytes())?;
-    f.write_all(b"WAVEfmt ")?;
-    for v in [16u32, 2 << 16 | 1, 48000, 48000 * 4, 16 << 16 | 4] {
-        f.write_all(&v.to_le_bytes())?;
-    }
-    f.write_all(b"data")?;
-    f.write_all(&n.to_le_bytes())?;
-    for x in out {
-        f.write_all(&((x * 32767.0) as i16).to_le_bytes())?;
-    }
+    common::wav("around.wav", &out)?;
     println!("wrote around.wav");
     Ok(())
 }

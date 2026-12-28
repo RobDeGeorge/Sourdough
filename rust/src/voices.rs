@@ -25,6 +25,30 @@ pub enum Surface {
     DryLeaves,
     Pavement,
     Sand,
+    Grass,
+    Mud,
+    /// Shallow water, up to the ankles.
+    Water,
+}
+
+/// What the foot does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum Motion {
+    /// Heel, roll, toe.
+    #[default]
+    Walk,
+    /// Up a stair or a steep slope: the ball of the foot lands and pushes.
+    Up,
+    /// Down a stair or a steep slope: the ball lands, then the heel drops with the full weight.
+    Down,
+    /// Turning on the spot: the sole twists on the ground.
+    Turn,
+    /// The sole drags along the ground.
+    Scuff,
+    /// Pushing off for a jump.
+    Jump,
+    /// Coming down on both feet.
+    Land,
 }
 
 /// All values run 0..1.
@@ -82,10 +106,13 @@ pub struct Step {
     /// Rustling clothes and jingling gear, 0..1.
     pub cloth: f32,
     pub gear: f32,
+    /// How wet the ground is: 0 dry, 0.3 after rain, 1 in a puddle.
+    pub wet: f32,
+    pub motion: Motion,
 }
 impl Default for Step {
     fn default() -> Self {
-        Step { surface: Surface::Gravel, boots: true, weight: 0.6, force: 0.6, pace: 104.0, cloth: 0.4, gear: 0.1 }
+        Step { surface: Surface::Gravel, boots: true, weight: 0.6, force: 0.6, pace: 104.0, cloth: 0.4, gear: 0.1, wet: 0.0, motion: Motion::Walk }
     }
 }
 
@@ -137,7 +164,7 @@ impl Step {
     pub(crate) fn tidy(self) -> Self {
         let u = |x: f32| if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.0 };
         let pace = if self.pace.is_finite() { self.pace.clamp(50.0, 180.0) } else { 104.0 };
-        Step { weight: u(self.weight), force: u(self.force), cloth: u(self.cloth), gear: u(self.gear), pace, ..self }
+        Step { weight: u(self.weight), force: u(self.force), cloth: u(self.cloth), gear: u(self.gear), wet: u(self.wet), pace, ..self }
     }
 }
 
@@ -160,6 +187,10 @@ pub(crate) struct Voice {
     /// Seconds per block.
     dt: f64,
     kind: Kind,
+    /// Chance for the details added to a step, so that they leave the step itself as it was.
+    extra: Rng,
+    /// Leaves those details out, to compare with the original engine.
+    pub plain: bool,
 }
 
 enum Kind {
@@ -182,10 +213,10 @@ impl Voice {
                 &["hearth", "fire", "pop"],
                 &[(0, Weave { lo: 3.0, hi: 6.0, ..WEAVE }), (1, Weave { lo: 1.5, hi: 3.8, x: 0.5, sway: 0.06 }), (1, Weave { x: 0.5, sway: 0.08, ..WEAVE })],
             ),
-            Sound::Walker(_) | Sound::Feet => (&["shoe", "plank", "creak", "sconc", "stone", "gravel", "snow", "leaves", "sand", "cloth", "gear"], &[]),
+            Sound::Walker(_) | Sound::Feet => (&["shoe", "plank", "creak", "sconc", "stone", "gravel", "snow", "leaves", "sand", "cloth", "gear", "splash", "squelch"], &[]),
         };
         let sets = names.iter().map(|n| bank.get(n)).collect::<Option<Vec<Set>>>()?;
-        if names.len() == 11 && sets[5..9].iter().any(|s| s.iter().any(|m| m.cut.len() < 2)) {
+        if names.len() == 13 && sets[5..9].iter().any(|s| s.iter().any(|m| m.cut.len() < 2)) {
             return None;
         }
         let sr = c.sr;
@@ -198,7 +229,7 @@ impl Voice {
             Sound::Walker(_) | Sound::Feet => Kind::Feet { side: 1.0, mood: Drift::new(&mut r, sr, 4.0), wait: 0.1, was: None },
         };
         let flows = layers.iter().map(|&(s, w)| [Flow::new(&mut k, s, w), Flow::new(&mut k, s, w)]).collect();
-        Some(Voice { r, k, flows, dt: BLOCK as f64 / sr, kind })
+        Some(Voice { r, k, extra: Rng::new(seed ^ 0x5eed), plain: false, flows, dt: BLOCK as f64 / sr, kind })
     }
 
     pub fn quiet(&self) -> bool {
@@ -286,6 +317,9 @@ impl Voice {
     /// that makes it land later; otherwise the scrape is shortened so that the heel is on time.
     /// Returns the side of the foot: -1 left, 1 right.
     pub fn foot(&mut self, p: Step, lead: f64, full: bool) -> f64 {
+        if p.motion != Motion::Walk || matches!(p.surface, Surface::Grass | Surface::Mud | Surface::Water) {
+            return self.other_foot(p, lead);
+        }
         let Kind::Feet { side, was, .. } = &mut self.kind else { return 0.0 };
         *side = -*side;
         let (side, mut last) = (*side, *was);
@@ -293,7 +327,8 @@ impl Voice {
         let (pace, w, cloth, gear) = (p.pace as f64, p.weight as f64, p.cloth as f64, p.gear as f64);
         // landing harder than usual is louder, landing softer is also duller
         let force = p.force as f64 / 0.6;
-        let duller = |lp: f64| if force >= 0.999 { lp } else { (if lp > 0.0 { lp } else { 16000.0 }).min(2000.0 + 14000.0 * force) };
+        let wet = p.wet as f64;
+        let duller = |lp: f64| if force >= 0.999 && wet == 0.0 { lp } else { (if lp > 0.0 { lp } else { 16000.0 }).min((2000.0 + 14000.0 * force) * (1.0 - wet * 0.55)) };
         let run = ((pace - 125.0) / 45.0).clamp(0.0, 1.0);
         let (boots, pan) = (p.boots, side * 0.08);
         let a = (0.5 + w * 0.5) * (1.0 + run * 0.25) * r.range(0.86, 1.1) * if (force - 1.0).abs() < 1e-3 { 1.0 } else { force.powf(1.2) };
@@ -396,7 +431,305 @@ impl Voice {
         if let Kind::Feet { was, .. } = &mut self.kind {
             *was = last;
         }
+        if !self.plain {
+            let s = Sole { p, a, pitch, walk, pan };
+            let (at, x) = (h + toe, self.extra.next());
+            if p.surface == Surface::Wood {
+                // on hard floors the toe slaps down as bright as the heel
+                self.touch(&s, STONE, Part::Toe, at, 0.42, Opts { hp: 1400.0, lp: 9000.0, fout: 0.04, ..Opts::default() });
+            }
+            // now and then the sole drags a little on pushing off
+            if x < 0.09 {
+                self.slide(&s, at + 0.13 / walk, 0.12, 0.25);
+            }
+            self.wetness(&s, h, toe);
+        }
         side
+    }
+
+    /// Every step that is not plain walking on one of the first six grounds.
+    fn other_foot(&mut self, p: Step, h: f64) -> f64 {
+        let Kind::Feet { side, .. } = &mut self.kind else { return 0.0 };
+        *side = -*side;
+        let side = *side;
+        let r = &mut self.extra;
+        let (pace, w) = (p.pace as f64, p.weight as f64);
+        let run = ((pace - 125.0) / 45.0).clamp(0.0, 1.0);
+        let walk = (pace / 104.0).clamp(0.8, 1.45);
+        let s = Sole {
+            p,
+            a: (0.5 + w * 0.5) * (1.0 + run * 0.25) * r.range(0.86, 1.1) * (p.force as f64 / 0.6).powf(1.2),
+            pitch: lerp(1.08, 0.92, w) * (1.0 + side * 0.012),
+            walk,
+            pan: side * 0.08,
+        };
+        let toe = lerp(0.125, 0.05, run) / walk * r.range(0.9, 1.1);
+        // how much cloth and gear move
+        let mut stir = 1.0;
+        match p.motion {
+            Motion::Walk => {
+                self.ground(&s, Part::Heel, h, 1.0);
+                self.ground(&s, Part::Toe, h + toe, 0.85);
+                self.body(&s, h, 1.0);
+            }
+            Motion::Up => {
+                stir = 1.3;
+                self.ground(&s, Part::Toe, h, 0.95);
+                self.body(&s, h, 0.6);
+                if self.extra.next() < 0.6 {
+                    self.ground(&s, Part::Heel, h + 0.09 / walk, 0.22);
+                }
+                let push = self.extra.range(0.1, 0.3);
+                self.slide(&s, h + 0.24 / walk, 0.12, push);
+            }
+            Motion::Down => {
+                self.ground(&s, Part::Toe, h, 0.65);
+                let drop = h + self.extra.range(0.06, 0.09) / walk;
+                self.ground(&s, Part::Heel, drop, 1.1);
+                self.body(&s, drop, 1.5);
+            }
+            Motion::Turn => {
+                stir = 1.6;
+                self.ground(&s, Part::Toe, h, 0.3);
+                let t = self.extra.range(0.2, 0.32);
+                self.slide(&s, h + 0.02, t, 0.7);
+            }
+            Motion::Scuff => {
+                let t = self.extra.range(0.14, 0.26);
+                self.slide(&s, h, t, 1.0);
+                self.ground(&s, Part::Toe, h + t * 0.8, 0.35);
+            }
+            Motion::Jump => {
+                stir = 2.0;
+                self.slide(&s, h, 0.1, 0.55);
+                self.ground(&s, Part::Toe, h + 0.03, 0.8);
+                self.body(&s, h, 0.5);
+            }
+            Motion::Land => {
+                stir = 2.5;
+                let gap = self.extra.range(0.012, 0.045);
+                for (t, pan, g) in [(h, s.pan * 1.6, 1.1), (h + gap, -s.pan * 1.6, 0.95)] {
+                    let one = Sole { pan, ..s };
+                    self.ground(&one, Part::Heel, t, g);
+                    self.ground(&one, Part::Toe, t + 0.045, g * 0.8);
+                }
+                self.body(&s, h, 2.2);
+            }
+        }
+        self.wetness(&s, h, toe);
+        let r = &mut self.extra;
+        let (cloth, gear) = (p.cloth as f64, p.gear as f64);
+        if cloth > 0.01 {
+            let delay = if stir > 1.4 { h } else { 60.0 / pace * r.range(0.3, 0.42) };
+            let v = Opts { delay, gain: cloth * r.range(0.05, 0.13) * stir, rate: r.range(0.8, 1.1), pitch: r.range(0.85, 1.05), pan: -s.pan, lp: 5000.0, fin: 0.05, fout: 0.1, ..Opts::default() };
+            self.k.event(r, CLOTH, v);
+        }
+        if r.next() < gear * 0.8 * stir {
+            let v = Opts { delay: h + 0.02 + r.next() * 0.07, gain: gear * r.range(0.1, 0.3) * stir.min(2.0), rate: r.range(0.9, 1.15), pitch: r.range(0.9, 1.15), pan: r.bi() * 0.12, ..Opts::default() };
+            self.k.event(r, GEAR, v);
+        }
+        side
+    }
+
+    /// One part of the foot meets the ground, loudest at `at`.
+    fn ground(&mut self, s: &Sole, part: Part, at: f64, g: f64) {
+        // going up or jumping, the ball of the foot carries the weight
+        let heel = part == Part::Heel || matches!(s.p.motion, Motion::Up | Motion::Jump);
+        let (o, boots) = (Opts::default(), s.p.boots);
+        let soft = if boots { 0.0 } else { 7500.0 };
+        match s.p.surface {
+            Surface::Gravel => self.touch(s, GRAVEL, part, at, 1.1 * g, Opts { lp: soft, ..o }),
+            Surface::Snow => self.touch(s, SNOW, part, at, 1.15 * g, Opts { lp: soft, ..o }),
+            Surface::DryLeaves => self.touch(s, LEAVES, part, at, 1.1 * g, Opts { lp: soft, ..o }),
+            Surface::Sand => self.touch(s, SAND, part, at, 1.1 * g, Opts { lp: soft, ..o }),
+            Surface::Wood => {
+                let r = &mut self.extra;
+                let w = s.p.weight as f64;
+                let v = s.vary(Opts { delay: at - 0.02, rate: s.walk, lp: if boots { 9000.0 } else { 3200.0 }, body: 0.8, fout: 0.05, ..o }, g * if boots { 1.15 } else { 0.7 } * if heel { 1.0 } else { 0.5 }, r);
+                self.k.event(r, SHOE, v);
+                let pitch = s.pitch * r.range(0.85, 1.15) * if heel { 1.0 } else { 1.1 };
+                let v = s.vary(Opts { delay: at - 0.01, pitch, damp: r.range(0.8, 1.2), ..o }, g * (0.6 + w * 0.8), r);
+                self.k.event(r, PLANK, v);
+                if !heel {
+                    self.touch(s, STONE, part, at, 0.42 * g, Opts { hp: 1400.0, lp: 9000.0, fout: 0.04, ..o });
+                }
+                let climbing = matches!(s.p.motion, Motion::Up | Motion::Down | Motion::Land);
+                let r = &mut self.extra;
+                if r.next() < if climbing { 0.22 } else { 0.1 } {
+                    let v = Opts { delay: at + 0.05, gain: s.a * r.range(0.05, 0.13), rate: r.range(0.7, 1.1), pitch: r.range(0.8, 1.1), lp: 3500.0, ..o };
+                    self.k.event(r, CREAK, v);
+                }
+            }
+            Surface::Pavement => {
+                let r = &mut self.extra;
+                let v = s.vary(Opts { delay: at - 0.02, rate: s.walk, lp: if boots { 9000.0 } else { 3200.0 }, body: 0.8, fout: 0.05, ..o }, g * if boots { 1.15 } else { 0.7 } * if heel { 1.0 } else { 0.55 }, r);
+                self.k.event(r, SHOE, v);
+                self.touch(s, STONE, part, at, g * if boots { 0.5 } else { 0.34 }, Opts { lp: 8000.0, hp: 400.0, ..o });
+            }
+            Surface::Grass => {
+                self.touch(s, SAND, part, at, 1.15 * g, Opts { lp: 5200.0, pitch: s.pitch * 0.94, ..o });
+                // blades brushing past the shoe
+                self.brush(s, LEAVES, at - 0.03, 0.16, 0.45 * g, Opts { hp: 1800.0, lp: 8500.0, ..o });
+            }
+            Surface::Mud => {
+                let lp = if heel { 6500.0 } else { 9000.0 };
+                let r = &mut self.extra;
+                let v = s.vary(Opts { delay: at - 0.015, rate: s.walk * r.range(0.8, 1.05), pitch: s.pitch * r.range(0.72, 0.95), lp, fin: 0.006, ..o }, g * if heel { 0.6 } else { 0.4 }, r);
+                self.k.burst(r, SQUELCH, v);
+                self.touch(s, SAND, part, at, 0.35 * g, Opts { lp: 1800.0, ..o });
+                if !heel {
+                    // the mud lets go of the sole
+                    let r = &mut self.extra;
+                    let v = s.vary(Opts { delay: at + r.range(0.2, 0.3) / s.walk, rate: 1.2, pitch: s.pitch * r.range(1.0, 1.3), lp: 7000.0, fin: 0.03, ..o }, 0.26 * g, r);
+                    self.k.event(r, SQUELCH, v);
+                }
+            }
+            Surface::Water => {
+                let r = &mut self.extra;
+                let v = s.vary(Opts { delay: at - 0.01, rate: s.walk * r.range(0.85, 1.1), pitch: s.pitch * r.range(0.75, 1.0), lp: 6500.0, fin: 0.004, fout: 0.15, ..o }, g * if heel { 0.45 } else { 0.27 }, r);
+                self.k.burst(r, SPLASH, v);
+                if !heel {
+                    // the foot leaves the water, and drips
+                    let v = s.vary(Opts { delay: at + r.range(0.2, 0.3) / s.walk, rate: 0.9, pitch: s.pitch * r.range(1.05, 1.3), hp: 500.0, fin: 0.07, fout: 0.2, ..o }, 0.17 * g, r);
+                    self.k.event(r, SPLASH, v);
+                }
+            }
+        }
+    }
+
+    /// The weight of the body, felt more than heard.
+    fn body(&mut self, s: &Sole, at: f64, g: f64) {
+        let hard = matches!(s.p.surface, Surface::Wood | Surface::Pavement);
+        let v = s.vary(Opts {
+            delay: at,
+            lp: if hard { 1100.0 } else { 260.0 },
+            pitch: s.pitch * if hard { 0.9 } else { 0.75 },
+            ..Opts::default()
+        }, g * (0.05 + s.p.weight as f64 * 0.2) * if hard { 1.6 } else { 1.0 }, &mut self.extra);
+        self.k.event(&mut self.extra, SCONC, v);
+    }
+
+    /// Plays the heel or the toe of a real step so that it is loudest at `at`.
+    fn touch(&mut self, s: &Sole, set: usize, part: Part, at: f64, g: f64, o: Opts) {
+        let r = &mut self.extra;
+        // the first sand steps were taken on grassy ground
+        let n = if s.p.surface == Surface::Grass { 6 } else { usize::MAX }.min(self.k.sets[set].len());
+        let i = self.k.pick(r, set, n);
+        let rate = s.walk * r.range(0.95, 1.08);
+        let m = self.k.model(set, i);
+        let c = m.cut[if part == Part::Heel { 0 } else { 1 }];
+        let (peak, loud, _) = self.k.peak(set, i, c[0], c[1]);
+        // a toe that lands first carries the weight a heel would, so it is brought up towards its heel
+        let g = if part == Part::Toe && s.p.motion != Motion::Walk {
+            let heel = self.k.peak(set, i, 0.0, c[0]).1;
+            g * (heel * 0.75 / loud.max(1e-9)).powf(0.85).clamp(0.4, 12.0)
+        } else {
+            g
+        };
+        // the swell before it is kept as far as there is time
+        let from = (peak - at * rate).max(peak - 0.06).max(c[0]);
+        let v = s.vary(Opts { delay: at - (peak - from) / rate, rate, fin: if from > c[0] { 0.004 } else { 0.012 }, fout: o.fout.max(0.03), ..o }, g, r);
+        self.k.play(r, set, i, from, c[1] - from + 0.03, v);
+    }
+
+    /// Something brushes along for `t` seconds, without any impact.
+    fn brush(&mut self, s: &Sole, set: usize, at: f64, t: f64, g: f64, o: Opts) {
+        let r = &mut self.extra;
+        let n = self.k.sets[set].len();
+        let i = self.k.pick(r, set, n);
+        let rate = r.range(0.6, 0.8);
+        // the roll from heel to toe is the part with no impact in it
+        let (mid, dur) = (self.k.model(set, i).cut[0][1], self.k.model(set, i).dur);
+        let d = (t * rate).min(dur * 0.8);
+        let from = (mid - d * 0.45).clamp(0.0, dur - d);
+        // an even level, whichever step it is taken from
+        let (heel, drag) = (self.k.peak(set, i, 0.0, mid).1, self.k.peak(set, i, from, from + d).2);
+        let g = g * (heel * 0.22 / drag.max(1e-9)).powf(0.95).clamp(0.2, 25.0);
+        let v = s.vary(Opts { delay: at.max(0.0), rate, fin: t * 0.4, fout: t * 0.5, ..o }, g, r);
+        self.k.play(r, set, i, from, d, v);
+    }
+
+    /// The sole drags or twists on the ground.
+    fn slide(&mut self, s: &Sole, at: f64, t: f64, g: f64) {
+        let o = Opts::default();
+        match s.p.surface {
+            Surface::Gravel => self.brush(s, GRAVEL, at, t, 1.5 * g, o),
+            Surface::Snow => self.brush(s, SNOW, at, t, 1.4 * g, Opts { lp: 7000.0, ..o }),
+            Surface::DryLeaves => self.brush(s, LEAVES, at, t, 1.5 * g, o),
+            Surface::Sand => self.brush(s, SAND, at, t, 1.4 * g, o),
+            Surface::Grass => {
+                self.brush(s, SAND, at, t, 0.8 * g, Opts { lp: 4500.0, ..o });
+                self.brush(s, LEAVES, at, t, 0.45 * g, Opts { hp: 1800.0, lp: 8500.0, ..o });
+            }
+            // grit between the sole and a hard floor
+            Surface::Wood => self.brush(s, SAND, at, t, 1.3 * g, Opts { hp: 700.0, lp: 5500.0, ..o }),
+            Surface::Pavement => self.brush(s, GRAVEL, at, t, 1.9 * g, Opts { hp: 1100.0, lp: 9000.0, ..o }),
+            Surface::Mud | Surface::Water => {
+                let (set, r) = (if s.p.surface == Surface::Mud { SQUELCH } else { SPLASH }, &mut self.extra);
+                let v = s.vary(Opts { delay: at, rate: 0.7, pitch: s.pitch * r.range(0.8, 1.0), lp: 6000.0, fin: t * 0.4, fout: 0.12, ..o }, 0.5 * g, r);
+                self.k.burst(r, set, v);
+            }
+        }
+    }
+
+    /// What wet ground adds: a film of water spat out under the sole, up to the splash of a puddle.
+    fn wetness(&mut self, s: &Sole, h: f64, toe: f64) {
+        let wet = s.p.wet as f64;
+        if wet < 0.01 || matches!(s.p.surface, Surface::Mud | Surface::Water) {
+            return;
+        }
+        let (o, r) = (Opts::default(), &mut self.extra);
+        let quick = if matches!(s.p.motion, Motion::Up | Motion::Turn | Motion::Scuff) { 0.5 } else { 1.0 };
+        let puddle = ((wet - 0.45) / 0.55).max(0.0);
+        if matches!(s.p.surface, Surface::Wood | Surface::Pavement | Surface::Snow) {
+            for (at, g) in [(h, 0.34), (h + toe, 0.24)] {
+                let v = s.vary(Opts { delay: at, rate: r.range(1.5, 2.1), pitch: s.pitch * r.range(1.05, 1.35), hp: 1300.0, fin: 0.003, fout: 0.06, ..o }, g * wet.sqrt() * quick, r);
+                self.k.burst(r, SPLASH, v);
+            }
+            // the sole peels off the wet floor
+            let v = s.vary(Opts { delay: h + toe + r.range(0.16, 0.24) / s.walk, rate: 1.7, pitch: s.pitch * r.range(1.1, 1.4), hp: 2000.0, fin: 0.01, ..o }, 0.1 * wet.sqrt() * quick, r);
+            self.k.event(r, SQUELCH, v);
+        } else {
+            for (at, g) in [(h, 0.42), (h + toe, 0.28)] {
+                let v = s.vary(Opts { delay: at, rate: r.range(1.0, 1.3), pitch: s.pitch * r.range(0.8, 1.05), lp: 6500.0, fin: 0.005, ..o }, g * wet * quick, r);
+                self.k.burst(r, SQUELCH, v);
+            }
+        }
+        if puddle > 0.0 {
+            let v = s.vary(Opts { delay: h, rate: s.walk * r.range(0.9, 1.15), pitch: s.pitch * r.range(0.8, 1.05), lp: 7500.0, fin: 0.004, fout: 0.15, ..o }, 0.42 * puddle * quick, r);
+            self.k.burst(r, SPLASH, v);
+        }
+    }
+}
+
+/// Which half of a foot.
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Heel,
+    Toe,
+}
+
+/// What all parts of one step share.
+#[derive(Clone, Copy)]
+struct Sole {
+    p: Step,
+    /// Overall loudness.
+    a: f64,
+    pitch: f64,
+    /// Speed compared with a normal walk.
+    walk: f64,
+    pan: f64,
+}
+
+impl Sole {
+    /// Level and pitch wander a little from sound to sound. Soft or wet steps are duller.
+    fn vary(&self, o: Opts, g: f64, r: &mut Rng) -> Opts {
+        let force = self.p.force as f64 / 0.6;
+        let wet = if o.hp > 0.0 { 0.0 } else { self.p.wet as f64 };
+        let top = (2000.0 + 14000.0 * force.min(1.0)) * (1.0 - wet * 0.45);
+        let lp = if force >= 0.999 && wet == 0.0 { o.lp } else if o.lp > 0.0 { o.lp.min(top) } else { top };
+        let pitch = if o.pitch == 1.0 { self.pitch * r.range(0.97, 1.03) } else { o.pitch };
+        Opts { gain: self.a * g * r.range(0.88, 1.1), pitch, pan: self.pan, lp, ..o }
     }
 }
 
@@ -411,3 +744,5 @@ const LEAVES: usize = 7;
 const SAND: usize = 8;
 const CLOTH: usize = 9;
 const GEAR: usize = 10;
+const SPLASH: usize = 11;
+const SQUELCH: usize = 12;

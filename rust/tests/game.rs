@@ -384,3 +384,57 @@ fn loud_scenes_are_turned_down_together_but_pops_do_not_dip_the_rest() {
     let (alone, popping) = (go(false), go(true));
     assert!((popping / alone - 1.0).abs() < 0.15, "{alone} {popping}");
 }
+
+const GROUNDS: [Surface; 9] = [Surface::Gravel, Surface::Wood, Surface::Snow, Surface::DryLeaves, Surface::Pavement, Surface::Sand, Surface::Grass, Surface::Mud, Surface::Water];
+
+/// Left ear of eight single steps, half a second each.
+fn steps(step: Step) -> Vec<f32> {
+    let (mut c, mut m) = start(Config { air: 0.0, hearing: Hearing::Speakers, ..Config::default() });
+    let feet = c.play(Sound::Feet, Place::at([0.0, 0.0, -1.0])).unwrap();
+    let mut out = vec![];
+    for _ in 0..8 {
+        c.step(feet, Step { cloth: 0.0, gear: 0.0, ..step });
+        out.extend(run(&mut c, &mut m, 0.5).iter().step_by(2));
+    }
+    out
+}
+
+#[test]
+fn every_movement_is_heard_at_once_on_every_ground() {
+    use Motion::*;
+    for surface in GROUNDS {
+        for motion in [Walk, Up, Down, Turn, Scuff, Jump, Land] {
+            for wet in [0.0, 1.0] {
+                let x = steps(Step { surface, motion, wet, ..Step::default() });
+                let what = format!("{surface:?} {motion:?} wet {wet}");
+                assert!(x.iter().all(|v| v.is_finite() && v.abs() <= 1.0), "{what}");
+                for (i, one) in x.chunks_exact(x.len() / 8).enumerate() {
+                    let level = rms(one.iter().copied());
+                    assert!(level > 0.0008, "{what}: step {i} is lost at {level}");
+                    let top = one.iter().fold(0.0f32, |a, v| a.max(v.abs()));
+                    let first = one.iter().position(|v| v.abs() > top * 0.1).unwrap() as f32 / 48.0;
+                    let late = if matches!(motion, Turn | Scuff) { 170.0 } else { 90.0 };
+                    assert!(first < late, "{what}: step {i} starts after {first} ms");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn movements_differ_the_way_they_do_in_life() {
+    for surface in GROUNDS {
+        let level = |motion| rms(steps(Step { surface, motion, ..Step::default() }).into_iter());
+        let (up, walk, down, turn, land) = (level(Motion::Up), level(Motion::Walk), level(Motion::Down), level(Motion::Turn), level(Motion::Land));
+        assert!(up < down && land > walk * 1.15 && turn < walk * 0.75, "{surface:?}: up {up} walk {walk} down {down} turn {turn} land {land}");
+    }
+}
+
+#[test]
+fn wet_ground_splashes() {
+    for surface in [Surface::Pavement, Surface::Wood] {
+        let hiss = |wet| bright(&steps(Step { surface, wet, ..Step::default() }).iter().flat_map(|&v| [v, v]).collect::<Vec<_>>());
+        let (dry, damp, puddle) = (hiss(0.0), hiss(0.3), hiss(1.0));
+        assert!(damp > dry * 1.1 && puddle > damp * 1.2, "{surface:?}: {dry} {damp} {puddle}");
+    }
+}

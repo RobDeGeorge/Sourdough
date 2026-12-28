@@ -21,14 +21,22 @@ mixer.render(&mut buffer);                                   // in the audio cal
 ## Files
 - `src/voices.rs`: the sounds. `maker.rs` builds sound from learned models, `space.rs` is the echo, `mixer.rs` places and mixes, `bank.rs` reads packs.
 - `packs/*.nspk`: learned measurements, one file per sound. Made from `models.js` by `node tools/pack_rust.js`.
-- `tests/golden`: output of the JavaScript engine, made by `node tools/golden_rust.js`. Voices must agree with it to 80 dB, echoes to 120 dB.
+- `tests/golden`: output of the JavaScript engine, made by `node tools/golden_rust.js`. Voices must agree with it to 80 dB, echoes to 120 dB. The details that only this version adds to footsteps are switched off for that.
 
 ## Commands
 - `cargo test`: all checks. `cargo test --release --test realtime` proves that the audio thread never allocates memory.
 - `cargo run --release --example camp -- camp.wav`: a 36-second scene.
+- `cargo run --release --example steps`: writes `steps.wav`, a listening test of grounds, wetness and movements.
 - `cargo run --release --example cost`: how much of a processor core each sound takes.
 
 `RUSTFLAGS="-C target-cpu=native"` lets the compiler use newer processor instructions, but the program may then not run on older computers.
+
+## Footsteps
+A `Step` says what the foot does as well as what it lands on:
+- `surface`: gravel, wood, snow, dry leaves, pavement, sand, grass, mud or shallow water.
+- `motion`: `Walk`, `Up` and `Down` (stairs, steep slopes), `Turn`, `Scuff`, `Jump`, `Land`.
+- `wet`: 0 is dry, 0.3 is after rain, 1 is a puddle. Mud and water are always wet.
+- `force`, `weight`, `pace`, `boots`, `cloth` and `gear` shape it further.
 
 ## Good to know
 - Beyond `max_active` sounds (24), the quietest wait silently. Raise it on fast computers.

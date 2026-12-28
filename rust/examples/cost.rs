@@ -14,8 +14,8 @@ fn main() {
     let run = Sound::Walker(Step { pace: 180.0, gear: 1.0, ..Step::default() });
     let (rain, wind) = (Sound::Rain(Rain::default()), Sound::Wind(Wind::default()));
     let storm = Sound::Rain(Rain { intensity: 1.0, drips: 1.0, on: RainOn::Roof });
-    let mixes: [(&str, Vec<Sound>); 9] = [
-        ("nothing (echo only)", vec![]), ("rain", vec![rain]), ("heaviest rain", vec![storm]), ("wind", vec![wind]), ("fire", vec![fire]), ("walker", vec![walk]), ("runner", vec![run]),
+    let mixes: [(&str, Vec<Sound>); 11] = [
+        ("nothing (echo only)", vec![]), ("rain", vec![rain]), ("heaviest rain", vec![storm]), ("wind", vec![wind]), ("fire", vec![fire]), ("walker", vec![walk]), ("runner", vec![run]), ("walker in puddles", vec![Sound::Walker(Step { wet: 1.0, ..Step::default() })]), ("walker in mud", vec![Sound::Walker(Step { surface: Surface::Mud, ..Step::default() })]),
         ("a camp: rain, wind, 2 fires, 6 walkers", [vec![rain, wind, fire, fire], vec![walk; 6]].concat()),
         ("32 fires", vec![fire; 32]),
     ];

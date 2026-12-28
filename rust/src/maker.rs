@@ -326,6 +326,44 @@ impl Maker {
         });
     }
 
+    /// One of the first `n` models, but not the same one twice running.
+    pub fn pick(&mut self, r: &mut Rng, set: usize, n: usize) -> usize {
+        let mut i = r.below(n);
+        for _ in 0..9 {
+            if i != self.last[set] || n < 2 {
+                break;
+            }
+            i = r.below(n);
+        }
+        self.last[set] = i;
+        i
+    }
+
+    /// Where a model is loudest between two times, in seconds, then how loud it is there and on average.
+    pub fn peak(&self, set: usize, i: usize, from: f64, to: f64) -> (f64, f64, f64) {
+        let m = &self.sets[set][i];
+        let end = m.env.len() / NB;
+        let (a, b) = ((from / m.hop) as usize, ((to / m.hop) as usize).min(end));
+        let loud = |n: usize| m.env[n * NB..][..NB].iter().map(|&v| self.c.level[v as usize]).map(|v| v * v).sum::<f32>() as f64;
+        let (mut at, mut top, mut sum, mut count) = (a, 0.0, 0.0, 0.0);
+        for n in (a..b).step_by(4) {
+            let e = loud(n);
+            sum += e;
+            count += 1.0;
+            if e > top {
+                (at, top) = (n, e);
+            }
+        }
+        (at as f64 * m.hop, top.sqrt() * m.g, (sum / f64::max(count, 1.0)).sqrt() * m.g)
+    }
+
+    /// Like `event`, but without a slow rise before the loudest moment, so that it is heard at once.
+    pub fn burst(&mut self, r: &mut Rng, set: usize, o: Opts) {
+        let i = self.pick(r, set, self.sets[set].len());
+        let (peak, ..) = self.peak(set, i, 0.0, 99.0);
+        self.play(r, set, i, (peak - 0.03).max(0.0), 99.0, o);
+    }
+
     /// Plays a whole model chosen at random, but not the same one twice running.
     pub fn event(&mut self, r: &mut Rng, set: usize, o: Opts) {
         let n = self.sets[set].len();

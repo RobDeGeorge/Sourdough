@@ -40,7 +40,9 @@ fn the_audio_thread_never_touches_memory_management() {
             }
         }
         if f % 6 == 0 {
-            let _ = c.step_at(p, Step { surface: Surface::Wood, ..Step::default() });
+            let surface = [Surface::Wood, Surface::Mud, Surface::Gravel, Surface::Water, Surface::Grass][f / 6 % 5];
+            let motion = [Motion::Walk, Motion::Up, Motion::Down, Motion::Turn, Motion::Scuff, Motion::Jump, Motion::Land][f / 6 % 7];
+            let _ = c.step_at(p, Step { surface, motion, wet: (f % 4) as f32 / 2.0, ..Step::default() });
         }
         if f % 25 == 0 {
             c.space(Space::ALL[f / 25 % 10]);

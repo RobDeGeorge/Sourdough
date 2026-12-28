@@ -41,6 +41,11 @@ A('sand',FT+'sand_footsteps_0.wav','n','steps',dn=1.4,h=32)
 A('gravel',FT+'_kdd_DifferentSteps_0_gravel.wav','n','whole',h=32,fo=.1)
 for i in (1,2): A('leaves',FT+f'_kdd_DifferentSteps_0_leaves0{i}.wav','n','whole',h=32,fo=.08)
 for i in (1,2,3): A('plank',FT+f'_kdd_DifferentSteps_0_wood0{i}.wav','n','whole',h=32,md=1)
+# Wet and muddy steps: CC0 splashes and squelches on OpenGameArt by rubberduck (40 CC0 water / splash / slime SFX) and ezwa (6 short water splashes), mud by TinyWorlds
+SL='wet/w/slime_'; EZ='wet/w/ezwa_ezwa-water_splash_water_splash-'
+for f in (SL+'splash_01',SL+'splash_03',SL+'splash_05',SL+'splash_06',SL+'splash_08',SL+'splash_12',SL+'splash_13',SL+'splash_14',SL+'splash_15',EZ+'02',EZ+'04',EZ+'05'): A('splash',f+'.wav','water','whole',h=32,fo=.1)
+for f in ('01','02','03','04','05','06','07','08','09','11','12','16'): A('squelch',SL+f'slime_{f}.wav','n','whole',h=32,fo=.06)
+A('squelch',FT+'_kdd_DifferentSteps_0_mud02.wav','n','whole',h=32,fo=.06)
 for f in ['1-81001-A','1-103999-A']: A('knock',f'raw/p_{f}*','n','auto',gap=.15,h=32,md=1)
 for i in (1,2,3,4): A('door',f'raw/k_door_close_{i}.wav','n','whole',h=32,md=2)
 for f in ('book_close','book_place_1','book_place_2','book_place_3'): A('book',f'raw/k_{f}.wav','n','whole',h=32,md=1)

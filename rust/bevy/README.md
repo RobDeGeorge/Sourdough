@@ -27,7 +27,9 @@ The sound packs are part of the program, so there are no files to copy.
 | Change a sound while it plays | edit its `NatureSound`, for example the rain's `intensity` |
 | Set volume, how far it carries, or walls in between | `SoundSettings` on the same entity |
 | Change the ground | `walk_steps.step.surface = Surface::Snow` |
-| Jump and land | set `walk_steps.grounded` |
+| Wet ground | `walk_steps.step.wet`, from 0 to 1 |
+| Jump and land | set `walk_steps.grounded`; a longer fall lands harder |
+| Stairs, turning on the spot, stopping short | nothing, `WalkSteps` notices them. Set `moves: false` for plain steps only |
 | Match footsteps to an animation | `NatureSound::feet()` and write `Footstep` messages |
 | React to a step or a popping log | read `Footstep` and `SoundCue` messages |
 | Caves, rooms, forests | `Soundscape::space` |
