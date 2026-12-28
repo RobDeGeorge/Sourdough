@@ -59,6 +59,8 @@ const UP: Claw = ([0.0, -24.0, 34.0], [-20.0, -38.0, 28.0], -38.0);
 trait Shore {
     /// The ground just under a place, and which way it faces. None: nothing there, or something in the way.
     fn ground(&self, p: Vec3) -> Option<(f32, Vec3)>;
+    /// Nothing solid that way, for so many metres.
+    fn clear(&self, from: Vec3, way: Vec2, far: f32) -> bool;
     /// Metres of water there now; below zero is dry.
     fn deep(&self, p: Vec2) -> Option<f32>;
 }
@@ -208,7 +210,7 @@ impl Crab {
         let to = self.at + (way * far).extend(0.0).xzy();
         let deep = |p: Vec3| shore.deep(p.xz()).unwrap_or(-9.0);
         let fine = |d: f32| (-0.5..1.2).contains(&d);
-        shore.ground(to).is_some_and(|(y, up)| (y - self.at.y).abs() < far * 0.9 && up.y > 0.7) && (fine(deep(to)) || !fine(deep(self.at)))
+        shore.clear(self.at + Vec3::Y * 0.04, way, far + 0.05) && shore.ground(to).is_some_and(|(y, up)| (y - self.at.y).abs() < far * 0.9 && up.y > 0.7) && (fine(deep(to)) || !fine(deep(self.at)))
     }
 
     /// The best way out: away from them, rather into the water, and not into a wall.
@@ -271,7 +273,8 @@ impl Crab {
         } else {
             0.0
         };
-        self.yaw = nearest(self.yaw + off.clamp(-haste * dt, haste * dt));
+        let spin = off.clamp(-haste * dt, haste * dt);
+        self.yaw = nearest(self.yaw + spin);
         let wanted = wanted * self.size.sqrt() * off.cos().max(0.0).powi(4);
         self.speed += (wanted - self.speed) * (1.0 - (-dt * 12.0).exp());
         let going = way * self.speed;
@@ -281,7 +284,7 @@ impl Crab {
             self.at.y += (y - self.at.y) * ease;
             self.up = self.up.lerp(up, ease * 0.6).normalize_or(Vec3::Y);
         }
-        self.walk(going.extend(0.0).xzy(), dt);
+        self.walk(going.extend(0.0).xzy(), spin / dt, dt);
         let up = f32::from(matches!(self.mood, Mood::Threat(_)));
         self.claws += (up - self.claws) * (1.0 - (-dt * 9.0).exp());
         if matches!(self.mood, Mood::Rest(_)) {
@@ -289,14 +292,19 @@ impl Crab {
         }
     }
 
-    fn walk(&mut self, going: Vec3, dt: f32) {
-        let takes = (0.028 * self.size / (going.length() + 0.05)).clamp(0.055, 0.2);
+    /// `going` in metres a second, `spin` in radians.
+    fn walk(&mut self, going: Vec3, spin: f32, dt: f32) {
         let rests: [Vec3; 8] = std::array::from_fn(|leg| self.rest(leg));
+        // How fast the ground goes by under each foot: a turning body moves them too.
+        let at = self.at;
+        let goes = |leg: usize| going + Vec3::Y.cross(rests[leg] - at) * spin;
+        let most = (0..8).map(|leg| goes(leg).length()).fold(0.0, f32::max);
+        let takes = (0.028 * self.size / (most + 0.05)).clamp(0.055, 0.2);
         for (leg, foot) in self.feet.iter_mut().enumerate() {
             let Some((from, along, takes)) = &mut foot.step else { continue };
             *along += dt / *takes;
             // It comes down ahead, as far as the body will go while it stands there.
-            let to = rests[leg] + going * (*takes * (0.5 + (1.0 - *along).max(0.0)));
+            let to = rests[leg] + goes(leg) * (*takes * (0.5 + (1.0 - *along).max(0.0)));
             let k = along.clamp(0.0, 1.0);
             foot.at = from.lerp(to, k * k * (3.0 - 2.0 * k)) + self.up * ((k * PI).sin() * 0.011 * self.size);
             if *along >= 1.0 {
@@ -461,6 +469,11 @@ impl Shore for Around<'_, '_, '_> {
         (hit.distance > 1e-4).then_some((p.y + 0.2 - hit.distance, hit.normal))
     }
 
+    fn clear(&self, from: Vec3, way: Vec2, far: f32) -> bool {
+        let solid = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
+        Dir3::new(way.extend(0.0).xzy()).is_ok_and(|way| self.space.cast_ray(from, way, far, true, &solid).is_none())
+    }
+
     fn deep(&self, p: Vec2) -> Option<f32> {
         Some(self.surf.spot(p + self.off)?.deep + self.level - self.middle)
     }
@@ -472,7 +485,10 @@ impl Around<'_, '_, '_> {
         (0..500).map(|i| rough + Vec2::from_angle(i as f32 * 2.399_963) * (i as f32).sqrt() * 0.45).find_map(|p| {
             let deep = self.deep(p).filter(|d| (LIKED.start..0.14).contains(d))?;
             let (y, up) = self.ground(p.extend(self.level - deep).xzy())?;
-            (up.y > 0.85).then_some((Vec3::new(p.x, y, p.y), up))
+            // A rock is hollow to a ray that begins in it. From well above one sees that something is there.
+            let solid = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
+            let open = self.space.cast_ray(Vec3::new(p.x, y + 3.0, p.y), Dir3::NEG_Y, 2.95, true, &solid).is_none();
+            (up.y > 0.85 && open).then_some((Vec3::new(p.x, y, p.y), up))
         })
     }
 }
@@ -565,6 +581,10 @@ mod tests {
     impl Shore for Beach {
         fn ground(&self, p: Vec3) -> Option<(f32, Vec3)> {
             (p.x < 3.0).then_some((p.z * 0.12, Vec3::new(0.0, 1.0, -0.12).normalize()))
+        }
+
+        fn clear(&self, from: Vec3, way: Vec2, far: f32) -> bool {
+            from.x + way.x * far < 3.0
         }
 
         fn deep(&self, p: Vec2) -> Option<f32> {
