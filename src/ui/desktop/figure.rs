@@ -404,7 +404,8 @@ fn same_shape(of: &Piece, a: &Person, b: &Person) -> bool {
             Dye::Legs(_) => a.legs == b.legs,
             Dye::Feet(_) => a.feet == b.feet,
             Dye::Hand => a.skin == b.skin,
-            _ => true,
+            // The shirt under a waistcoat is the shirt that a moment ago was dyed.
+            _ => a.top == b.top,
         },
         _ => body && a.from == b.from && a.face == b.face,
     }
@@ -527,7 +528,9 @@ fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shap
         match (piece.dye, coat) {
             (Dye::Skin, Some([skin, relief, _])) if piece.called == "Head" => {
                 (paint.base_color_texture, paint.normal_map_texture) = (Some(skin.clone()), Some(relief.clone()));
-                (paint.metallic_roughness_texture, paint.perceptual_roughness, paint.metallic) = (bench.shine.get(&done.who.from).cloned(), 1.0, 0.0);
+                (paint.metallic_roughness_texture, paint.perceptual_roughness, paint.metallic) = (bench.shine.get(&done.who.from).cloned(), 1.18, 0.0);
+                // Skin mirrors less than most things: else a lamp draws a white line down a dark nose.
+                paint.reflectance = 0.34;
             }
             (Dye::Eye, Some([.., eye])) => paint.base_color_texture = Some(eye.clone()),
             _ => {}
@@ -601,6 +604,19 @@ mod tests {
     }
 
     /// The numbers here and the files are made by two programs: the names tell whether they still agree.
+    #[test]
+    fn a_dyed_shirt_is_undyed_under_a_waistcoat() {
+        let wears = |is: &str, dye| Person { top: Garment { is: is.into(), dye, worn: 0.5 }, ..default() };
+        let (red, vest) = (wears("shirt", Some([138, 48, 44])), wears("waistcoat", None));
+        let shirt = |who: &Person| pieces(who).into_iter().find(|p| p.called == "Top_Shirt").unwrap();
+        assert_eq!(key(&shirt(&red)), key(&shirt(&vest)));
+        assert!(!same_shape(&shirt(&vest), &red, &vest) && !same_shape(&shirt(&red), &vest, &red));
+        assert!(same_shape(&shirt(&red), &red, &Person { name: "Ann".into(), ..red.clone() }));
+        // A face moves no cloth.
+        let face = Person { face: [("nose_long".to_string(), 0.5)].into(), ..red.clone() };
+        assert!(same_shape(&shirt(&red), &red, &face) && !same_shape(&pieces(&red)[0], &red, &face));
+    }
+
     #[test]
     fn every_piece_is_in_its_file() {
         for (h, i) in (0..HEADS.len()).flat_map(|h| (0..14).map(move |i| (h, i))) {

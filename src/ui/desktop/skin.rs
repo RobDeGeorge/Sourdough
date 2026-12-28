@@ -57,6 +57,10 @@ impl Wish {
         for (i, by) in [(2, 0.85), (3, 0.45)] {
             much[i] = if age > 0.0 { much[i] + (1.0 - much[i]) * by * age } else { much[i] * (1.0 + 0.9 * age) };
         }
+        // Under a beard the skin is dark too, and thins out where that ends: else it has an edge as if glued on.
+        if who.beard != "none" {
+            much[4] = much[4].max(0.9);
+        }
         let own = own(&who.from);
         let eye = who.eyes.map_or(own.eye.map(Vec3::from), |t| [linear(t) * 0.70, linear(t) * 1.75]);
         Self { head: who.from.clone(), tone: skin_tone(who.skin), hair: linear(who.hair), much, eye }

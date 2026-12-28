@@ -1,5 +1,5 @@
 //! What is remembered from one visit to the next: settings, and the hour it was.
-//! `~/.config/mindtide/settings.json`. A damaged file means the usual settings, never a stop.
+//! `~/.config/mindtide/settings.json`, and beside it `people.json`. A damaged file means the usual settings, never a stop.
 
 use bevy::app::OnAppExitSystems;
 use bevy::prelude::*;
@@ -53,7 +53,8 @@ pub struct Kept {
     #[serde(deserialize_with = "super::someone::read")]
     pub someone: Someone,
     /// The same from the page after it, and all others one has made.
-    #[serde(deserialize_with = "super::folk::read")]
+    /// In a file of its own, `people.json`: a game from before that page leaves lines it does not know out of the settings.
+    #[serde(skip)]
     pub folk: Folk,
 }
 
@@ -81,6 +82,23 @@ impl Kept {
             kept.graphics = Graphics { level: Level::Custom, sharp: if kept.finer { 0.0 } else { 1.0 }, far: kept.further, ..default() };
         }
         kept.within()
+    }
+
+    /// Whoever was made on the character page, from their own file. If a game from before that page has made
+    /// somebody else since, they join the others, and one is them.
+    fn meet(&mut self, text: &str) {
+        let mut said = serde_json::Deserializer::from_str(text);
+        self.folk = super::folk::read(&mut said).unwrap_or_default();
+        if self.someone.made && self.folk.now().is_some_and(|who| who.someone() != self.someone) {
+            let new = super::folk::Person::of(&self.someone);
+            if self.folk.all.len() < super::folk::MOST {
+                self.folk.all.push(new);
+                self.folk.who = self.folk.all.len() - 1;
+            } else {
+                let who = self.folk.who;
+                self.folk.all[who] = new;
+            }
+        }
     }
 
     /// Nothing the game could not live with, whoever wrote the file.
@@ -166,6 +184,9 @@ impl Plugin for KeepPlugin {
             return;
         }
         let mut kept = folder().and_then(|f| std::fs::read_to_string(f.join("settings.json")).ok()).map(|text| Kept::read(&text)).unwrap_or_default();
+        if let Some(text) = folder().and_then(|f| std::fs::read_to_string(f.join(PEOPLE)).ok()) {
+            kept.meet(&text);
+        }
         kept.full_screen |= full;
         app.insert_resource(kept).add_systems(Startup, tell).add_systems(Update, hear_clock).add_systems(Last, save.in_set(OnAppExitSystems));
     }
@@ -191,6 +212,7 @@ fn hear_clock(mut events: MessageReader<ToUi>, mut kept: ResMut<Kept>, mut headi
 }
 
 /// What was changed is kept soon; the hour, which always changes, only now and then.
+const PEOPLE: &str = "people.json";
 const SOON: Duration = Duration::from_secs(5);
 const NOW_AND_THEN: Duration = Duration::from_secs(180);
 
@@ -211,12 +233,16 @@ fn save(kept: Res<Kept>, time: Res<Time<Real>>, mut ends: MessageReader<AppExit>
     if !kept.due(old, now - *when) && !(ending && *old != *kept) {
         return;
     }
+    let people = (old.folk != kept.folk).then(|| serde_json::to_string_pretty(&kept.folk).ok()).flatten();
     (*old, *when, *turn) = (kept.clone(), now, *turn + 1);
-    let Some(path) = folder().map(|f| f.join("settings.json")) else { return };
+    let Some(folder) = folder() else { return };
+    let path = folder.join("settings.json");
     let Ok(text) = serde_json::to_string_pretty(&kept.clone().within()) else { return };
     let turn = *turn;
     let work = move || {
-        if let Err(err) = in_turn(turn, || write(&path, &text)) {
+        // People first: were only the settings written, whoever one is would seem to come from an older game.
+        let both = || people.map_or(Ok(()), |p| write(&folder.join(PEOPLE), &p)).and_then(|()| write(&path, &text));
+        if let Err(err) = in_turn(turn, both) {
             warn!("the settings could not be kept: {err}");
         }
     };
@@ -241,6 +267,28 @@ fn in_turn(turn: u32, work: impl FnOnce() -> std::io::Result<()>) -> std::io::Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn people_outlive_a_game_that_does_not_know_them() {
+        use super::super::folk::Person;
+        let folk = Folk { who: 1, all: vec![Person::anybody(3), Person::anybody(4)] };
+        let kept = Kept { someone: folk.all[1].someone(), folk: folk.clone(), ..default() };
+        let people = serde_json::to_string(&kept.folk).unwrap();
+        // What the older game writes has no line about them.
+        let settings = serde_json::to_string(&kept).unwrap();
+        assert!(!settings.contains("folk"));
+        let mut again = Kept::read(&settings);
+        again.meet(&people);
+        assert_eq!(again.folk, folk);
+        // Somebody made there joins them.
+        again.someone = Person::anybody(9).someone();
+        again.meet(&people);
+        assert_eq!((again.folk.all.len(), again.folk.who), (3, 2));
+        assert_eq!(again.folk.all[..2], folk.all[..]);
+        // A damaged file is nobody, and no stop.
+        again.meet("{ not");
+        assert!(again.folk.all.is_empty());
+    }
 
     #[test]
     fn what_was_kept_comes_back() {
