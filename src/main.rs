@@ -12,6 +12,7 @@ mod interaction;
 mod journal;
 #[cfg(not(target_arch = "wasm32"))]
 mod leaving;
+mod memory;
 mod messages;
 mod player;
 mod recipes;
@@ -26,6 +27,7 @@ use bevy::asset::AssetMetaCheck;
 use bevy::prelude::*;
 
 fn main() -> AppExit {
+    memory::give_back();
     let mut app = App::new();
     let plugins = DefaultPlugins
         .set(AssetPlugin {
