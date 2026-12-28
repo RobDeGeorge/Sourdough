@@ -39,6 +39,25 @@
    "take": "Portal_Gun"
   },
   {
+   "name": "to the round by the smithy",
+   "from": [
+    63.2,
+    5.6,
+    102.6
+   ],
+   "to": [
+    62.6,
+    103.0
+   ],
+   "expect": "reach",
+   "linger": 4.0,
+   "look": [
+    61.0,
+    4.81,
+    101.0
+   ]
+  },
+  {
    "name": "two portals in the grass, and in",
    "to": [
     62.6,
@@ -56,11 +75,6 @@
      6.3,
      99.0
     ]
-   ],
-   "from": [
-    63.2,
-    5.6,
-    102.6
    ]
   }
  ],
