@@ -101,7 +101,7 @@ fn setup_sky_light(mut commands: Commands, area: Res<CurrentArea>) {
         .build()
     } else {
         // One cascade has to cover everything: keep it near, where it shows.
-        moon_shadows(MOON_SHADOWS[0])
+        moon_shadows(MOON_SHADOWS[0], false)
     };
     let [r, g, b] = area.def.look.moonlight;
     commands.spawn((
@@ -227,8 +227,16 @@ pub struct Flickers;
 /// How far off the moon's shadows are drawn in the browser.
 const MOON_SHADOWS: [f32; 2] = [45.0, 20.0];
 
-fn moon_shadows(far: f32) -> CascadeShadowConfig {
-    CascadeShadowConfigBuilder { num_cascades: 1, minimum_distance: 0.1, maximum_distance: far, ..default() }.build()
+/// And on a fast machine a second, coarser map from there to here. Where the last one ends every shadow stops at
+/// once, in a straight line across the land: far enough off for nobody to see it.
+const FAR_SHADOWS: f32 = 240.0;
+
+fn moon_shadows(far: f32, more: bool) -> CascadeShadowConfig {
+    let near = CascadeShadowConfigBuilder { num_cascades: 1, minimum_distance: 0.1, maximum_distance: far, ..default() };
+    if !more {
+        return near.build();
+    }
+    CascadeShadowConfigBuilder { num_cascades: 2, first_cascade_far_bound: far, maximum_distance: FAR_SHADOWS, ..near }.build()
 }
 
 fn turn_heaven(
@@ -308,7 +316,7 @@ fn grid_slides(before: Quat, after: Quat, place: Vec3) -> Vec2 {
 /// Without shadows the sun would shine through the roof, so in a house they stay.
 fn ease_moon(
     mut commands: Commands,
-    ease: Res<Ease>,
+    (ease, further): (Res<Ease>, Res<super::soft::Further>),
     area: Option<Res<CurrentArea>>,
     eye: Query<&Transform, With<PlayerCamera>>,
     mut was_in: Local<bool>,
@@ -317,7 +325,7 @@ fn ease_moon(
     let inside = area.zip(eye.single().ok()).is_some_and(|(area, e)| area.room_at(e.translation).is_some());
     let moved = std::mem::replace(&mut *was_in, inside) != inside && ease.0 >= 3;
     for (moon, light) in &mut moons {
-        if FULL_LIGHTING || !(ease.is_changed() || moved || light.is_added()) {
+        if FULL_LIGHTING || !(ease.is_changed() || further.is_changed() || moved || light.is_added()) {
             continue;
         }
         let shaded = ease.0 < 3 || inside;
@@ -325,7 +333,7 @@ fn ease_moon(
             .entity(moon)
             .entry::<DirectionalLight>()
             .and_modify(move |mut l| l.shadow_maps_enabled = shaded);
-        commands.entity(moon).insert(moon_shadows(MOON_SHADOWS[(ease.0 >= 2) as usize]));
+        commands.entity(moon).insert(moon_shadows(MOON_SHADOWS[(ease.0 >= 2) as usize], ease.0 == 0 && further.0 > 1.2));
     }
 }
 
