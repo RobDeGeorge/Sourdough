@@ -382,6 +382,36 @@ fn turf(broad: f32, mid: f32) -> vec3<f32> {
     return mix(surface.grass.rgb, surface.grass_dry.rgb, smoothstep(-0.50, 0.62, broad + mid * 0.45));
 }
 
+// On large land the meadow is not one cloth: heath on some of it, brown and thin, lush hollows elsewhere, in patches of
+// twenty to forty metres with frayed rims. Ground and blades ask the same, so nothing changes as one comes near.
+@if(LARGE)
+fn country(c: vec3<f32>, p: vec2<f32>, broad: f32, mid: f32) -> vec3<f32> {
+    let lies = noise2(p * 0.034 + vec2<f32>(9.0, 71.0)) + broad * 0.55 + mid * 0.22;
+    let heath = smoothstep(0.16, 0.44, lies);
+    let lush = smoothstep(0.14, 0.52, -lies);
+    let brown = mix(vec3<f32>(0.098, 0.078, 0.046), vec3<f32>(0.088, 0.058, 0.056), smoothstep(-0.2, 0.3, mid));
+    return mix(c, brown, heath * 0.46) * mix(vec3<f32>(1.0), vec3<f32>(0.62, 0.80, 0.66), lush * 0.75);
+}
+
+// Clumps of grass seen from far off, one to a cell at most and no two alike: how much of one is here, how far this
+// side of it looks to the sun, -1..1, whether it is dark or dry, 0..1, and the shade it throws. `point` is how wide a point of the picture is.
+@if(LARGE)
+fn tussock(p: vec2<f32>, sun: vec2<f32>, dense: f32, point: f32) -> vec4<f32> {
+    let cell = floor(p);
+    let luck = hash2(cell + 0.5);
+    if luck > dense + 0.35 { return vec4<f32>(0.0); }
+    let turn = luck * 57.0;
+    let size = 0.20 + 0.17 * hash2(cell + 7.1);
+    let middle = vec2<f32>(0.5) + (vec2<f32>(hash2(cell + 3.3), hash2(cell + 9.7)) - 0.5) * (0.96 - 2.0 * size);
+    let off = p - cell - middle;
+    let ragged = 1.0 + 0.28 * noise2(p * 5.3 + luck * 90.0);
+    let q = vec2<f32>(off.x * cos(turn) - off.y * sin(turn), (off.x * sin(turn) + off.y * cos(turn)) * 1.4) * ragged;
+    let soft = 0.10 + 0.8 * point / size;
+    let here = 1.0 - smoothstep(1.0 - soft, 1.0 + soft, length(q) / size);
+    let behind = length(off + sun * size * 0.55) / (size * 1.05);
+    return vec4<f32>(here, clamp(dot(off, sun) / size, -1.0, 1.0), step(0.55, fract(luck * 31.7)), 1.0 - smoothstep(0.75, 1.10, behind));
+}
+
 // Scattered round stones, one to a cell at most: height of the stone here,
 // its own shade, and the dark ring where it meets the ground. All 0..1.
 fn pebbles(p: vec2<f32>) -> vec3<f32> {
@@ -587,6 +617,7 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
 
     // Brush strokes run along the slope in two tones.
     var c = turf(broad, mid);
+    @if(LARGE) { c = country(c, p.xz, broad, mid); }
     c *= 1.0 + 0.10 * smoothstep(0.1, 0.35, fine) - 0.08 * smoothstep(-0.1, -0.4, fine);
     // Thatch between the blades.
     var thatch = 0.0;
@@ -632,6 +663,7 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
     let steep = abs(dot(facet, drawn - view.world_position.xyz)) / max(from_eye, 0.01);
     let above = smoothstep(0.22, 0.55, steep) * smoothstep(9.0, 20.0, from_eye);
     let rough_from = mix(further(14.0), 12.0, above);
+    var juts = 0.0;
     if weights.g > 0.3 && from_eye > rough_from && from_eye < 1000.0 && lie > 0.62 {
         let come = smoothstep(rough_from, mix(further(52.0), 34.0, above), from_eye) * (1.0 - smoothstep(600.0, 1000.0, from_eye)) * smoothstep(0.30, 0.75, weights.g) * smoothstep(0.62, 0.78, lie);
         let across = from_eye * 0.0011 / max(steep, 0.20);
@@ -670,6 +702,44 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
         c = mix(c, c * vec3<f32>(0.56, 0.68, 0.58), smoothstep(0.05, 0.50, growth) * 0.75 * come * wide);
         c = mix(c, c * vec3<f32>(1.42, 1.26, 1.02), smoothstep(0.05, 0.55, -growth) * 0.65 * come * wide);
         c *= 1.0 + come * (clamp(side * 0.70, -0.24, 0.26) - mix(0.24, 0.13, above) * foot);
+        @if(LARGE) {
+            // Tussocks, each with a rim of its own, a sunny side and its shade on the ground: soft blotches alone look like cloth.
+            let sun = air.moon.xz / max(length(air.moon.xz), 0.05);
+            let dense = 0.30 + 0.35 * noise2(p.xz * 0.12 + 55.0) + 0.25 * mid;
+            if mean > 0.0 {
+                let big = tussock(p.xz * 0.62, sun, dense, across * 0.62);
+                c = mix(c, c * mix(vec3<f32>(0.46, 0.58, 0.50), vec3<f32>(1.60, 1.36, 0.94), big.z) * (1.0 + 0.55 * big.y), big.x * 0.80 * mean * come);
+                c *= 1.0 - 0.42 * big.w * (1.0 - big.x) * mean * come;
+            }
+            if small > 0.0 {
+                let little = tussock(p.xz * 1.45 + 17.3, sun, dense + 0.12, across * 1.45);
+                c = mix(c, c * mix(vec3<f32>(0.54, 0.66, 0.56), vec3<f32>(1.50, 1.32, 0.96), little.z) * (1.0 + 0.50 * little.y), little.x * 0.75 * small * come);
+                c *= 1.0 - 0.36 * little.w * (1.0 - little.x) * small * come;
+            }
+            // Past the last real shadows the shade under trees and in hollows lies on the ground itself.
+            c *= 1.0 - 0.55 * smoothstep(0.96, 0.62, weights.a) * smoothstep(40.0, 110.0, from_eye);
+        }
+    }
+    // Where it is steep the beds of rock come out in ledges, broken off here and there; below, `rocky` draws them
+    // like the cliffs. Between them the earth is bare in places. The plants know nothing
+    // of the ledges, so near by, where one sees what grows, they shrink into the turf.
+    @if(LARGE)
+    if weights.g > 0.3 && lie < 0.945 && from_eye < 1000.0 {
+        let steeper = smoothstep(0.945, 0.82, lie) * smoothstep(0.30, 0.75, weights.g) * (1.0 - smoothstep(600.0, 1000.0, from_eye));
+        let across = from_eye * 0.0011 / max(steep, 0.20);
+        let along = p.x * 0.8 + p.z * 0.6;
+        let beds = p.y + p.x * 0.07 - p.z * 0.05 + noise2(p.xz * 0.13) * 1.1 + noise2(p.xz * 0.6 + 4.0) * 0.22;
+        let there = noise2(p.xz * 0.075 + 40.0) * 0.70 + mid * 0.40 + 0.40 * steeper - 0.80 - 1.1 * (1.0 - smoothstep(20.0, 60.0, from_eye));
+        let afar = smoothstep(20.0, 32.0, from_eye);
+        let frays = fine * 0.10 * (1.0 - smoothstep(0.05, 0.16, across)) + noise2(p.xz * 6.3) * 0.08 * (1.0 - smoothstep(0.025, 0.08, across)) + fringe * 0.8;
+        let sharp = 0.03 + min(across * 0.10, 0.15);
+        let row = noise2(vec2<f32>(beds * 1.25, along * 0.10)) * 1.35 + there + frays;
+        let higher = noise2(vec2<f32>(beds * 1.25 + 0.36, along * 0.10)) * 1.35 + there + frays;
+        juts = smoothstep(0.10 - sharp, 0.10 + sharp, row) * smoothstep(0.0, 0.45, steeper) * afar;
+        let shadow = clamp(smoothstep(0.10 - sharp, 0.10 + sharp, higher) * steeper * afar - juts, 0.0, 1.0);
+        let bare_earth = smoothstep(0.22, 0.34, noise2(p.xz * 0.21 + 63.0) * 0.7 + 0.4 * mid + 0.12 * fine + fringe) * steeper;
+        c = mix(c, vec3<f32>(0.150, 0.112, 0.072) * (1.0 + 0.25 * fine), bare_earth * mix(0.24, 0.62, afar));
+        c *= 1.0 - shadow * mix(0.62, 0.40, here);
     }
     // Under close pines: brown needles, red where they are fresh, grey where old, with moss in the hollows.
     var needles = needles_torn(p.xz, surface.wood);
@@ -758,6 +828,7 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             c = mix(c, vec3<f32>(0.088, 0.060, 0.038) * (1.0 + 0.55 * roots * here), earth);
         }
     }
+    rocky = max(rocky, juts * (1.0 - worn) * (1.0 - bare));
     c = mix(c, sand, bare);
     c *= 1.0 - turf_shade;
 
@@ -826,7 +897,8 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
         c *= 1.0 - rocky * mid_far * s.crack * 0.55;
         relief += rocky * closer_rock * (s.speck * 0.0006 - s.pit * 0.0018) - rocky * close * s.crack * 0.006;
         if surface.kind.x == 1.0 {
-            let face = rocky * (1.0 - smoothstep(0.55, 0.78, lie));
+            // A ledge in a slope is a small wall, however gently the land about it lies.
+            let face = max(rocky * (1.0 - smoothstep(0.55, 0.78, lie)), juts);
             // Edges are chipped, coarse and fine.
             let chips = lumps * 0.05 + noise2(q * 7.0) * 0.018 + noise2(q2 * 19.0) * 0.009 * close;
             var b = Strata(0.0, 0.0, 0.5, 0.5, 0.0);
@@ -1534,7 +1606,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             }
         } else if surface.kind.x == 3.0 {
             // Red: height up the blade. Green: this blade's own shade. Colours from its recipe, `tinted` in painted.rs.
-            let tone = turf(fbm2(place.xz * 0.11), fbm2(place.xz * 0.55 + 31.0));
+            let broad = fbm2(place.xz * 0.11);
+            let mid = fbm2(place.xz * 0.55 + 31.0);
+            var tone = turf(broad, mid);
+            @if(LARGE) { tone = country(tone, place.xz, broad, mid); }
             let own = in.color.g;
             let hue = fract(own * 7.3);
             let lengthy = smoothstep(0.26, 0.55, in.color.b);
