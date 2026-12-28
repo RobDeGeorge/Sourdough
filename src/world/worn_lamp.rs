@@ -15,9 +15,10 @@ use crate::messages::ToUi;
 use crate::player::{PlayerCamera, PlayerIntent};
 use crate::state::AppState;
 
-/// What it gives where it lands, in lux, straight ahead; and at one's feet.
-const LANDS: f32 = 620.0;
-const FEET: f32 = 70.0;
+/// What it gives where it lands, in lux, straight ahead; and at one's feet. The moons give up to 2700, and beside them
+/// it has to show; the ship's lamp gives 1800 standing and 11000 in the air.
+const LANDS: f32 = 6500.0;
+const FEET: f32 = 750.0;
 /// It ends here, in metres; and grows no stronger for what is further off than this.
 const REACH: f32 = 26.0;
 const FAR: f32 = 11.0;
@@ -35,6 +36,8 @@ pub struct Worn {
     used: bool,
     /// How far off that is which one looks at, eased.
     away: f32,
+    /// Where the eye was.
+    was: Vec3,
 }
 
 #[derive(Component)]
@@ -96,7 +99,10 @@ fn shine(
     let dt = time.delta_secs();
     let hit = space.cast_ray(eye.translation, eye.forward(), REACH, true, &SpatialQueryFilter::from_mask(LayerMask::DEFAULT));
     let away = hit.map_or(REACH, |h| h.distance);
-    let ease = |rate: f32| if fresh { 1.0 } else { 1.0 - (-dt * rate).exp() };
+    // Put somewhere else at once, or while the clock stands still for a picture, there is nothing to follow slowly.
+    let jumped = worn.was.distance(eye.translation) > 2.0 || dt <= 0.0;
+    worn.was = eye.translation;
+    let ease = |rate: f32| if fresh || jumped { 1.0 } else { 1.0 - (-dt * rate).exp() };
     worn.away += (away - worn.away) * ease(6.0);
     light.intensity = strength(worn.away);
     // It follows the look a moment late, as a thing one wears does.
@@ -107,7 +113,7 @@ fn shine(
 
 /// Tells the screen while it is dark round whoever has not found the lamp yet.
 fn tell(
-    time: Res<Time>,
+    time: Res<Time<Real>>,
     worn: Res<Worn>,
     now: Option<Res<Now>>,
     area: Option<Res<CurrentArea>>,
