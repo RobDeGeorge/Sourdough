@@ -273,7 +273,7 @@ def main():
     about = json.loads((place / "area.json").read_text())
     about |= {"name": name, "tiles": True, "own_ground": half, "holds": place.name, "made_with": f"{number((place / 'scene.glb').read_bytes()):016x}"}
     # What grows on the land comes with the land.
-    about |= {k: v for k, v in json.loads((land / "area.json").read_text()).items() if k in ("strewn", "heaths", "wood")}
+    about |= {k: v for k, v in json.loads((land / "area.json").read_text()).items() if k in ("strewn", "heaths", "wood", "grove")}
     (new / "area.json").write_text(json.dumps(about, indent=1) + "\n")
     print(f"{len(drop)} far parts left behind; {name} is in {new}")
 

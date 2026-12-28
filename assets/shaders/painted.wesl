@@ -26,6 +26,7 @@ struct Surface {
     rings: array<vec4<f32>, 16>, // sea_life.wesl: ring_wave
     roof: vec4<f32>, // an open shed, all of it below 9 m: its middle, and half its size along x and z; 0 is none
     wood: vec4<f32>, // where needles lie: x, z and how far it reaches; 0 is none
+    grove: vec4<f32>, // the same for the floor under the redwoods
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var<uniform> surface: Surface;
@@ -372,9 +373,9 @@ struct Joins {
 // Turns the four amounts painted by the land tool into colour, with crisp,
 // hand-cut edges between them however coarse the mesh is.
 // How much of the ground is under needles: `needles` in src/world/wood.rs is the same sum.
-fn needles_at(p: vec2<f32>) -> f32 {
-    let beyond = distance(p, surface.wood.xy) - surface.wood.z;
-    if surface.wood.z <= 0.0 || beyond > 5.0 { return 0.0; }
+fn needles_at(p: vec2<f32>, wood: vec4<f32>) -> f32 {
+    let beyond = distance(p, wood.xy) - wood.z;
+    if wood.z <= 0.0 || beyond > 5.0 { return 0.0; }
     let ragged = 1.8 * sin(p.x * 0.31 + 1.3 * sin(p.y * 0.23)) + 1.1 * sin(p.y * 0.47 + p.x * 0.19 + 2.0) + 0.5 * sin(p.x * 1.3 + p.y * 0.9);
     return 1.0 - smoothstep(-1.2, 1.2, beyond + ragged);
 }
@@ -385,6 +386,18 @@ fn needle_bed(p: vec2<f32>) -> f32 {
         + straws(vec2<f32>(p.x * 0.5 + p.y * 0.87, p.y * 0.5 - p.x * 0.87) * 13.0 + 11.9)
         + straws(vec2<f32>(p.x * 0.3 + p.y * 0.95, p.y * 0.3 - p.x * 0.95) * 10.0 + 31.0)
         + straws(vec2<f32>(p.x * 0.95 + p.y * 0.3, p.y * 0.95 - p.x * 0.3) * 15.0 + 47.0);
+}
+
+// Redwood sorrel: three round leaflets to a leaf, notched outside, many to a patch. x: how much leaf is there, y: its tone.
+fn sorrel(p: vec2<f32>) -> vec2<f32> {
+    let cell = floor(p);
+    let middle = vec2<f32>(0.5) + (vec2<f32>(hash2(cell + 5.3), hash2(cell + 8.9)) - 0.5) * 0.30;
+    let off = p - cell - middle;
+    let turn = atan2(off.y, off.x + 0.0001) + hash2(cell + 2.1) * 6.283;
+    let third = abs(fract(turn / 2.0944) - 0.5) * 2.0; // 0 in the middle of a leaflet, 1 between two
+    let size = 0.30 + 0.16 * hash2(cell + 6.7);
+    let rim = size * (1.0 - 0.75 * smoothstep(0.62, 1.0, third) - 0.16 * (1.0 - smoothstep(0.0, 0.22, third)));
+    return vec2<f32>(1.0 - smoothstep(rim - 0.06, rim, length(off)), 0.62 + 0.5 * hash2(cell + 1.7) - 0.3 * (1.0 - smoothstep(0.0, 0.10, third)));
 }
 
 fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, joins: Joins) -> Ground {
@@ -433,7 +446,7 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
         }
     }
     // Under close pines: brown needles, red where they are fresh, grey where old, with moss in the hollows.
-    var needles = needles_at(p.xz);
+    var needles = needles_at(p.xz, surface.wood);
     if needles > 0.0 {
         needles = smoothstep(0.35, 0.65, needles + fringe * 2.0 + fine * 0.35);
         var bed = mix(vec3<f32>(0.066, 0.044, 0.029), vec3<f32>(0.128, 0.076, 0.041), smoothstep(-0.4, 0.45, mid + fine * 0.4));
@@ -443,6 +456,28 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
         bed *= 1.0 + 0.30 * lying + 0.22 * noise2(p.xz * 13.0) * here;
         thatch = mix(thatch, lying * 0.8, needles);
         c = mix(c, bed, needles);
+    }
+    // Under the redwoods: their red-brown sprays, dark duff between, and sorrel in patches.
+    var duff = needles_at(p.xz, surface.grove);
+    if duff > 0.0 {
+        duff = smoothstep(0.35, 0.65, duff + fringe * 2.0 + fine * 0.35);
+        var bed = mix(vec3<f32>(0.052, 0.031, 0.021), vec3<f32>(0.140, 0.066, 0.036), smoothstep(-0.45, 0.5, mid + fine * 0.5));
+        var lying = 0.0;
+        if beside > 0.0 { lying = needle_bed(p.xz * 0.62) * beside; }
+        bed *= 1.0 + 0.34 * lying + 0.24 * noise2(p.xz * 11.0) * here;
+        let patchy = smoothstep(0.10, 0.34, noise2(p.xz * 0.34 + 17.0) + 0.5 * noise2(p.xz * 1.3 + 4.0) + fine * 0.18);
+        if patchy > 0.0 {
+            var leaf = vec2<f32>(0.62, 0.86); // what the leaves come to where they are too small to see
+            if beside > 0.0 {
+                let low = sorrel(p.xz * 13.0);
+                let over = sorrel(p.xz * 10.0 + 23.7);
+                let seen = mix(vec2<f32>(low.x, low.y * 0.62), over, over.x);
+                leaf = mix(leaf, vec2<f32>(max(low.x, over.x), seen.y), beside);
+            }
+            bed = mix(bed * (1.0 - 0.35 * patchy), vec3<f32>(0.050, 0.098, 0.026) * leaf.y, patchy * leaf.x);
+        }
+        thatch = mix(thatch, lying * 0.8, duff);
+        c = mix(c, bed, duff);
     }
     var rough = 0.97;
 

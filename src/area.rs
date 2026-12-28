@@ -56,6 +56,9 @@ pub struct AreaDef {
     /// Where trees stand so close that needles lie there and no grass grows: `world/wood.rs`.
     #[serde(default)]
     pub wood: Option<crate::world::wood::Wood>,
+    /// The floor under the redwoods: their litter, sorrel and fern instead of turf.
+    #[serde(default)]
+    pub grove: Option<crate::world::wood::Wood>,
     /// Whether thorn trees and heather grow on that land: `world/heath.rs`.
     #[serde(default)]
     pub heaths: Option<crate::world::heath::HeathRule>,

@@ -100,6 +100,8 @@ pub struct Surface {
     roof: Vec4,
     /// The dense wood: x, z and how far it reaches; 0 is none.
     wood: Vec4,
+    /// The same for the floor under the redwoods.
+    grove: Vec4,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -224,6 +226,7 @@ impl PaintedLight {
                 rings: [Vec4::ZERO; RINGS],
                 roof: Vec4::ZERO,
                 wood: area.def.wood.map_or(Vec4::ZERO, |w| Vec4::new(w.at.x, w.at.y, w.wide, 0.0)),
+                grove: area.def.grove.map_or(Vec4::ZERO, |w| Vec4::new(w.at.x, w.at.y, w.wide, 0.0)),
             },
         }
     }

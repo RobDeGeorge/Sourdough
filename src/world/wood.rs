@@ -19,7 +19,7 @@ use super::origin::Origin;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::tiles::{Land, Plan, Raw};
 use super::yard;
-use crate::area::{CurrentArea, InArea, SolidDef};
+use crate::area::{AreaDef, CurrentArea, InArea, SolidDef};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
 
@@ -48,6 +48,21 @@ impl Wood {
     }
 }
 
+/// Where the ground is a wood's and no turf grows: under the pines, under the redwoods, under the giant.
+#[derive(Clone, Copy)]
+pub(super) struct Floors([Option<Wood>; 2]);
+
+impl Floors {
+    pub fn of(def: &AreaDef) -> Self {
+        Self([def.wood, def.grove])
+    }
+
+    pub fn bare(&self, p: Vec2) -> f32 {
+        let giant = if self.0[1].is_some() { under_giant(p) } else { 0.0 };
+        self.0.iter().flatten().map(|w| w.needles(p)).fold(giant, f32::max)
+    }
+}
+
 const PINE: &str = "things/fallen-pine.glb";
 const STUMPS: &str = "things/stumps.glb";
 const REDWOOD: &str = "things/fallen-redwood.glb";
@@ -73,19 +88,19 @@ const fn thing(file: &'static str, name: &'static str, at: [f32; 2], turn: f32, 
     Thing { file, name, at: Vec2::new(at[0], at[1]), turn, long, sunk }
 }
 
-/// The fallen giant in the redwood grove, hollow from its broken end, which opens on the way to the headland.
-/// Level ground, no tree nearer than 2.6 m.
-const GIANT: Thing = thing(REDWOOD, "Fallen_Redwood", [-126.0, -23.0], 90.0, 17.0, 0.05);
+/// The fallen giant in the heart of the redwoods, hollow from its broken end. Level ground, no tree nearer
+/// than 2.6 m; its floor lies 5 cm over the highest ground in it.
+const GIANT: Thing = thing(REDWOOD, "Fallen_Redwood", [-91.0, -13.0], 210.0, 17.0, 0.0);
 
 /// How much of the ground the giant lies on: no grass comes up through its floor.
-pub(super) fn under_giant(p: Vec2) -> f32 {
+fn under_giant(p: Vec2) -> f32 {
     let from = p - GIANT.at;
     let along = from.dot(Vec2::from_angle(GIANT.turn.to_radians())).clamp(0.5, 16.2);
     let aside = p.distance(GIANT.at + Vec2::from_angle(GIANT.turn.to_radians()) * along);
     1.0 - ((aside - 1.5) / 0.5).clamp(0.0, 1.0)
 }
 
-const THINGS: [Thing; 9] = [
+const THINGS: [Thing; 12] = [
     GIANT,
     // The roots towards the path from the clearing, the crown in the thick of the wood.
     thing(PINE, "Fallen_Pine", [-92.0, 40.5], -90.0, 8.0, 0.05),
@@ -96,6 +111,10 @@ const THINGS: [Thing; 9] = [
     thing(STUMPS, "Branch_2", [-101.0, 25.0], 60.0, 1.3, 0.0),
     thing(STUMPS, "Branch_3", [-90.0, 30.0], 250.0, 0.8, 0.0),
     thing(STUMPS, "Branch_4", [-110.0, 38.5], 20.0, 0.4, 0.0),
+    // Under the redwoods.
+    thing(STUMPS, "Branch_1", [-103.5, -13.0], 75.0, 2.0, 0.0),
+    thing(STUMPS, "Branch_2", [-111.5, -29.5], 200.0, 1.3, 0.0),
+    thing(STUMPS, "Branch_3", [-88.5, -22.0], 320.0, 0.8, 0.0),
 ];
 
 pub struct WoodPlugin;
@@ -148,27 +167,41 @@ fn fern(
     let (Some(wood), Some(plan)) = (area.def.wood, plans.get(&land.plan)) else { return };
     match &mut *fern {
         Fern::Waits => {
-            let reach = wood.wide + 4.0;
             let corners = [Vec2::NEG_ONE, Vec2::ONE, Vec2::new(-1.0, 1.0), Vec2::new(1.0, -1.0)];
-            if corners.iter().any(|c| land.spot(plan, &raws, wood.at + c * reach).is_none()) {
+            let woods: Vec<(Wood, bracken::BrackenRecipe)> = [(Some(wood), false), (area.def.grove, true)]
+                .into_iter()
+                .filter_map(|(w, red)| {
+                    let mut recipe = area.recipes.bracken.clone();
+                    // Last year's fronds lie on brown needles here, not on dark mould: black, they looked like wire.
+                    (recipe.litter_dark, recipe.litter_light) = ([0.075, 0.046, 0.026], [0.130, 0.078, 0.040]);
+                    recipe.litter = [14.0, 6.0, 0.0];
+                    if red {
+                        // Sword fern keeps its green, in stands with open floor between.
+                        (recipe.brown_share, recipe.yellow_share) = (0.02, 0.04);
+                        recipe.plants *= 0.6;
+                    }
+                    Some((w?, recipe))
+                })
+                .collect();
+            if woods.iter().any(|(w, _)| corners.iter().any(|c| land.spot(plan, &raws, w.at + c * (w.wide + 4.0)).is_none())) {
                 return;
             }
-            let mut recipe = area.recipes.bracken.clone();
-            // Last year's fronds lie on brown needles here, not on dark mould: black, they looked like wire.
-            (recipe.litter_dark, recipe.litter_light) = ([0.075, 0.046, 0.026], [0.130, 0.078, 0.040]);
-            recipe.litter = [14.0, 6.0, 0.0];
-            let stands = bracken::sown(wood.at, reach, &recipe, |p| {
-                let spot = land.spot(plan, &raws, p)?;
-                let clear = THINGS.iter().any(|t| {
-                    let way = Vec2::from_angle(t.turn.to_radians());
-                    let along = (p - t.at).dot(way).clamp(0.0, t.long);
-                    p.distance(t.at + way * along) < if t.name.starts_with("Stump_") { 2.2 } else { 0.9 }
+            let mut stands = vec![];
+            for (wood, recipe) in woods {
+                let sown = bracken::sown(wood.at, wood.wide + 4.0, &recipe, |p| {
+                    let spot = land.spot(plan, &raws, p)?;
+                    let clear = THINGS.iter().any(|t| {
+                        let way = Vec2::from_angle(t.turn.to_radians());
+                        let along = (p - t.at).dot(way).clamp(0.0, t.long);
+                        p.distance(t.at + way * along) < if t.name.starts_with("Stump_") || t.name == GIANT.name { 2.2 } else { 0.9 }
+                    });
+                    let grows = wood.needles(p) > 0.3 && spot.cover[1] > 0.9 && spot.up.y > 0.75 && plan.ways.iter().all(|w| w.distance_squared(p) > 1.7 * 1.7) && !clear;
+                    grows.then_some((Vec3::new(p.x, spot.high, p.y), spot.up))
                 });
-                let grows = wood.needles(p) > 0.3 && spot.cover[1] > 0.9 && spot.up.y > 0.75 && plan.ways.iter().all(|w| w.distance_squared(p) > 1.7 * 1.7) && !clear;
-                grows.then_some((Vec3::new(p.x, spot.high, p.y), spot.up))
-            });
-            info!("wood: {} ferns in {} stands", stands.iter().map(Vec::len).sum::<usize>(), stands.len());
-            let task = AsyncComputeTaskPool::get().spawn(async move { stands.iter().flat_map(|s| bracken::pieces(s, &recipe)).collect() });
+                stands.extend(sown.into_iter().map(|s| (s, recipe.clone())));
+            }
+            info!("wood: {} ferns in {} stands", stands.iter().map(|s| s.0.len()).sum::<usize>(), stands.len());
+            let task = AsyncComputeTaskPool::get().spawn(async move { stands.iter().flat_map(|(s, recipe)| bracken::pieces(s, recipe)).collect() });
             *fern = Fern::Grows(task);
         }
         Fern::Grows(task) => {
@@ -287,7 +320,6 @@ fn set_down(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::area::AreaDef;
 
     #[test]
     fn the_rules_name_the_same_wood() {

@@ -19,7 +19,7 @@ use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use serde::Deserialize;
 
-use super::wood::Wood;
+use super::wood::Floors;
 use super::origin::{Origin, frame};
 use super::strewn::Spot;
 use super::painted::{Kind, LandPaint, Painted, PaintedLight};
@@ -756,10 +756,10 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, mu
         if !one_thread && meadow.left.is_none() {
             let Some(task) = &mut meadow.coming else {
                 if coming < MEADOWS_AT_ONCE && let Some(kept) = land.keep(plan, &raws, s) {
-                    let (patch, own, wood, paint, recipes) = (plan.patch, Own::seen_from(&area, plan, s), area.def.wood, land.grass_paint.clone(), area.recipes.clone());
+                    let (patch, own, floors, paint, recipes) = (plan.patch, Own::seen_from(&area, plan, s), Floors::of(&area.def), land.grass_paint.clone(), area.recipes.clone());
                     meadow.coming = Some(AsyncComputeTaskPool::get().spawn(async move {
                         let mut grown = Grown::default();
-                        (0..across * across).for_each(|k| sprout(&kept.points(), patch, s, k, own, wood, &recipes, &taken, &mut grown));
+                        (0..across * across).for_each(|k| sprout(&kept.points(), patch, s, k, own, floors, &recipes, &taken, &mut grown));
                         grown.pieces(&paint).map(|piece| { let size = piece.0.get_aabb(); (piece, size) }).collect()
                     }));
                     coming += 1;
@@ -774,7 +774,7 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, mu
         while !meadow.done {
             if meadow.beds_done < across * across {
                 let _watch = super::survey::watch("one bed");
-                sprout(&points, plan.patch, s, meadow.beds_done, Own::seen_from(&area, plan, s), area.def.wood, &area.recipes, &taken, &mut meadow.grown);
+                sprout(&points, plan.patch, s, meadow.beds_done, Own::seen_from(&area, plan, s), Floors::of(&area.def), &area.recipes, &taken, &mut meadow.grown);
                 meadow.beds_done += 1;
             } else {
                 let left = meadow.left.get_or_insert_with(|| Box::new(std::mem::take(&mut meadow.grown).pieces(&land.grass_paint).map(|piece| (piece, None))));
@@ -803,17 +803,17 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, mu
 }
 
 /// What grows on one bed of a square. Knows nothing of the world as it is now, so any thread can do it.
-fn sprout(points: &Points, patch: usize, s: Square, k: usize, own: Own, wood: Option<Wood>, recipes: &Recipes, taken: &Taken, grown: &mut Grown) {
+fn sprout(points: &Points, patch: usize, s: Square, k: usize, own: Own, floors: Floors, recipes: &Recipes, taken: &Taken, grown: &mut Grown) {
     let across = SMALLEST as usize / BED;
     // Every plant in the world has a number of its own.
     let first = (s.x as usize).wrapping_mul(0x9E37_79B1) ^ (s.y as usize).wrapping_mul(0x85EB_CA77) ^ (k * 0x1_0001);
-    if let Some(bed) = bed(points, patch, s, (k % across, k / across), patch / across, own, wood) {
+    if let Some(bed) = bed(points, patch, s, (k % across, k / across), patch / across, own, floors) {
         grow_on(&bed, &Shaped { lips: vec![], faces_from: usize::MAX, whole: default() }, first & 0x3FFF_FFFF, &recipes.grass, &recipes.herbs, taken, grown);
     }
 }
 
 /// A piece of ground for grass to grow on, where it stands in the world; none if it is bare.
-fn bed(points: &Points, patch: usize, s: Square, which: (usize, usize), steps: usize, own: Own, wood: Option<Wood>) -> Option<Mesh> {
+fn bed(points: &Points, patch: usize, s: Square, which: (usize, usize), steps: usize, own: Own, floors: Floors) -> Option<Mesh> {
     let step = s.wide as f32 / patch as f32;
     let corner = frame(s.least());
     let (mut at, mut up, mut cover, mut inside) = (vec![], vec![], vec![], vec![]);
@@ -826,7 +826,7 @@ fn bed(points: &Points, patch: usize, s: Square, which: (usize, usize), steps: u
             let (x, z) = (i as f32 * step, s.wide as f32 - j as f32 * step);
             // Needles choke the turf. Hard ground, not sand, or marram would come up.
             let here = s.least().as_vec2() + Vec2::new(x, z);
-            let bare = wood.map_or(0.0, |w| w.needles(here).max(super::wood::under_giant(here))) * c[1];
+            let bare = floors.bare(here) * c[1];
             (c[1], c[2]) = (c[1] - bare, c[2] + bare);
             at.push([corner.x + x, points.height(i, j), corner.y + z]);
             up.push(points.up(i, j).to_array());
