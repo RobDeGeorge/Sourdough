@@ -98,12 +98,21 @@ struct Made {
     ones: Vec<One>,
 }
 
+impl Made {
+    fn clear(&mut self, commands: &mut Commands) {
+        self.drawn.drain(..).for_each(|e| commands.entity(e).despawn());
+        self.ones.drain(..).flat_map(|o| o.parts.into_iter().chain(o.solid)).for_each(|e| commands.entity(e).despawn());
+    }
+}
+
 #[derive(Resource)]
 pub(super) struct Growing {
     file: Handle<Gltf>,
     /// For each rule, the shapes of its kind. Empty until the file has come.
     models: Arc<Vec<Vec<Model>>>,
     lots: HashMap<Lot, Made>,
+    /// Where the ground was changed by hand: they stay until the new ones are there.
+    old: HashMap<Lot, Made>,
     /// What another thread is at.
     coming: HashMap<Lot, Coming>,
     /// What it needs to know, the same for every lot. None until the plan has come.
@@ -159,7 +168,7 @@ impl Plugin for GrovePlugin {
 
 fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>) {
     if area.def.tiles && !area.def.strewn.is_empty() {
-        commands.insert_resource(Growing { file: assets.load(format!("areas/{}/tiles/growing.glb", area.id)), models: default(), lots: default(), coming: default(), ways: None });
+        commands.insert_resource(Growing { file: assets.load(format!("areas/{}/tiles/growing.glb", area.id)), models: default(), lots: default(), old: default(), coming: default(), ways: None });
     }
 }
 
@@ -360,7 +369,8 @@ fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways)
 fn move_along(mut growing: ResMut<Growing>, mut shifts: MessageReader<super::origin::Shifted>) {
     let off: Vec3 = shifts.read().map(|s| s.0).sum();
     if off != Vec3::ZERO {
-        growing.lots.values_mut().flat_map(|m| &mut m.ones).for_each(|one| one.at.translation -= off);
+        let growing = &mut *growing;
+        growing.lots.values_mut().chain(growing.old.values_mut()).flat_map(|m| &mut m.ones).for_each(|one| one.at.translation -= off);
     }
 }
 
@@ -377,6 +387,7 @@ fn stand(
     mut meshes: ResMut<Assets<Mesh>>,
     mut behind: ResMut<Behind>,
     mut tally: Local<Tally>,
+    mut touched: Local<(u32, Option<Instant>)>,
 ) {
     let _watch = super::survey::watch("stand");
     let Some(plan) = plans.get(&land.plan) else { return };
@@ -388,6 +399,17 @@ fn stand(
     let ways = growing.ways.get_or_insert_with(|| Arc::new(Ways { rules: area.def.strewn.clone(), plan: plan.clone(), own_ground: area.def.own_ground })).clone();
     let at = eye(&area, &player);
     let wanted = lots(&land, plan, &raws, at, *origin);
+    if touched.0 != land.touches {
+        *touched = (land.touches, (land.touches > 0).then(Instant::now));
+        let under = |lot: &Lot| land.touched.iter().any(|s| s.overlaps(lot.square));
+        growing.coming.retain(|lot, _| !under(lot));
+        for (lot, made) in growing.lots.extract_if(|lot, _| under(lot)) {
+            // Changed twice before the first was done: the older ones still stand.
+            if let Some(mut twice) = growing.old.insert(lot, made) {
+                twice.clear(&mut commands);
+            }
+        }
+    }
     let began = Instant::now();
     if growing.lots.is_empty() && growing.coming.is_empty() {
         *tally = Tally { began: Some(began), ..default() };
@@ -453,6 +475,9 @@ fn stand(
             made.drawn.push(part);
         }
         growing.lots.insert(*lot, made);
+        if let Some(mut old) = growing.old.remove(lot) {
+            old.clear(&mut commands);
+        }
     }
     if late.is_empty() && !tally.told {
         tally.told = true;
@@ -469,11 +494,22 @@ fn stand(
         // What it gives way to may not be there yet.
         let stays = keep.contains(lot) || late.iter().any(|l| l.square.overlaps(lot.square));
         if !stays {
-            made.drawn.drain(..).for_each(|e| commands.entity(e).despawn());
-            made.ones.iter().flat_map(|o| o.parts.iter().chain(&o.solid)).for_each(|e| commands.entity(*e).despawn());
+            made.clear(&mut commands);
         }
         stays
     });
+    growing.old.retain(|lot, made| {
+        let stays = keep.contains(lot);
+        if !stays {
+            made.clear(&mut commands);
+        }
+        stays
+    });
+    if growing.old.is_empty()
+        && let Some(since) = touched.1.take()
+    {
+        info!("ground brush: trees stood {:.2} s after", since.elapsed().as_secs_f32());
+    }
     behind.0 |= late.iter().any(|l| l.square.away(at, *origin) < CLUMPS);
 }
 

@@ -302,6 +302,15 @@ impl Heaths {
         Some(found)
     }
 
+    /// The ground of these was changed by hand: whatever stands on it or looked at it is found anew.
+    pub(super) fn forget(&mut self, squares: &[Square], commands: &mut Commands) {
+        let round = ROUND.max(self.rule.rock.ceil() as i32) + 1;
+        for cell in squares.iter().flat_map(|s| cells(&self.rule, s.least() - round, s.wide + 2 * round)).collect::<Vec<_>>() {
+            self.known.remove(&cell);
+            self.up.remove(&cell).into_iter().flatten().for_each(|e| commands.entity(e).despawn());
+        }
+    }
+
     /// Where the grass of a square has to make way; none if that is not known yet.
     pub(super) fn taken(&mut self, sower: &Sower, s: Square) -> Option<Taken> {
         // Nothing takes root in running water either.

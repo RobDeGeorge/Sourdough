@@ -19,6 +19,8 @@ use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, TaskPool, TaskPoolBuilder, futures::check_ready};
 use serde::Deserialize;
 
+pub mod brush;
+
 use super::wood::Floors;
 use super::origin::{Origin, frame};
 use super::soft::Further;
@@ -373,6 +375,9 @@ pub struct Land {
     /// How far ahead one will be soon, for whoever flies fast, and where one was a moment ago.
     lead: Vec3,
     was: Option<Vec3>,
+    /// Squares whose ground was changed by hand the last time, and how often that was: what stands there stands anew.
+    pub(super) touched: Vec<Square>,
+    pub(super) touches: u32,
 }
 
 /// Whether there is ground to put the player on yet. Always, where land is not in tiles.
@@ -536,15 +541,18 @@ impl Plugin for TilesPlugin {
             .init_resource::<Behind>()
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands, mut under: ResMut<Underfoot>, mut behind: ResMut<Behind>, mut origin: ResMut<Origin>| {
                 commands.remove_resource::<Land>();
+                commands.insert_resource(brush::Layers::default());
                 behind.0 = false;
                 *origin = default();
                 under.0 = true;
             })
+            .init_resource::<brush::Brush>()
+            .init_resource::<brush::Layers>()
             .add_systems(OnEnter(AppState::Building), begin)
             .add_systems(PreUpdate, move_along.run_if(resource_exists::<Land>))
             // After the hour has been told to every surface, which does not know of this.
             .add_systems(PostUpdate, tell_the_grass.run_if(resource_exists::<Land>))
-            .add_systems(Update, (lead, choose, draw, set_down, hold, plant, rise, fall_behind).chain().run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
+            .add_systems(Update, (lead, choose, brush::paint, draw, set_down, brush::ring, hold, plant, rise, fall_behind).chain().run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
     }
 }
 
@@ -576,6 +584,8 @@ fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea
         wanted: vec![],
         lead: Vec3::ZERO,
         was: None,
+        touched: vec![],
+        touches: 0,
     });
 }
 
@@ -688,18 +698,7 @@ fn draw(
             .spawn((InArea, Name::new("Tile"), Transform::from_translation(s.middle(*origin)), Visibility::Hidden))
             .id();
         if let Some(mut mesh) = ground(&points, plan.patch, s.wide as f32, own) {
-            if switches.on("tree_shade") {
-                let left = sky_left(&area.def.strewn, s.least(), s.wide, plan.patch, |p| {
-                    let mut spot = points.spot(p, s.wide as f32, plan.patch);
-                    let place = s.least().as_vec2() + p;
-                    // No tree stands there: the same as in `grove.rs`.
-                    if plan.kept_free(place) || area.def.own_ground.is_some_and(|half| place.abs().max_element() < half + 1.0) {
-                        spot.high = f32::MIN;
-                    }
-                    spot
-                });
-                shade(&mut mesh, left, plan.patch);
-            }
+            shade(&mut mesh, shadow(&points, plan, &area, s, &switches), plan.patch);
             commands.entity(part).insert((Mesh3d(meshes.add(mesh)), MeshMaterial3d(land.paint.clone())));
         }
         if s.wide > SMALLEST * 2 {
@@ -1111,6 +1110,22 @@ fn water(points: &Points, steps: usize, wide: f32, level: f32, own: Own) -> Opti
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, known)
             .with_inserted_indices(Indices::U16(faces)),
     )
+}
+
+/// How much of the sky the trees leave to each point of a patch.
+fn shadow(points: &Points, plan: &Plan, area: &CurrentArea, s: Square, switches: &Switches) -> Option<Vec<f32>> {
+    if !switches.on("tree_shade") {
+        return None;
+    }
+    sky_left(&area.def.strewn, s.least(), s.wide, plan.patch, |p| {
+        let mut spot = points.spot(p, s.wide as f32, plan.patch);
+        let place = s.least().as_vec2() + p;
+        // No tree stands there: the same as in `grove.rs`.
+        if plan.kept_free(place) || area.def.own_ground.is_some_and(|half| place.abs().max_element() < half + 1.0) {
+            spot.high = f32::MIN;
+        }
+        spot
+    })
 }
 
 /// The shade under the trees, into the openness that the ground carries. The skirt has it from its rim.

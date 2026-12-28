@@ -17,6 +17,7 @@ use serde_json::json;
 
 use super::day::Now;
 use super::origin::Origin;
+use super::tiles::brush::Brush;
 use super::things::{Placed, Put, Shell, Thing, is_land};
 use crate::area::{CurrentArea, InArea};
 use crate::messages::{ToGame, ToUi};
@@ -96,12 +97,13 @@ fn changed(on: bool, mut was: Local<bool>) -> bool {
     std::mem::replace(&mut *was, on) || on
 }
 
-fn switch(mut asked: MessageReader<ToGame>, switches: Res<Switches>, mut placing: ResMut<Placing>, mut all: ResMut<Placed>, area: Res<CurrentArea>, mut ui: MessageWriter<ToUi>) {
+fn switch(mut commands: Commands, mut asked: MessageReader<ToGame>, switches: Res<Switches>, mut placing: ResMut<Placing>, mut all: ResMut<Placed>, area: Res<CurrentArea>, mut ui: MessageWriter<ToUi>) {
     for _ in asked.read().filter(|a| matches!(a, ToGame::Placing)) {
         placing.on = !placing.on && switches.on("build");
         if placing.on {
             placing.kinds = all.kinds();
         } else {
+            commands.insert_resource(Brush::default());
             let_go(&mut placing, &mut all);
             tell(&mut placing, &mut all, &area.id, 0.0, &mut ui);
         }
@@ -182,11 +184,14 @@ fn work(
     mut all: ResMut<Placed>,
     space: SpatialQuery,
     (eye, body): (Single<&Transform, With<PlayerCamera>>, Single<Entity, With<Player>>),
-    (shells, things): (Query<&Shell>, Query<(&Put, &GlobalTransform)>),
+    (shells, things, names, parents): (Query<&Shell>, Query<(&Put, &GlobalTransform)>, Query<&Name>, Query<&ChildOf>),
+    mut brush: ResMut<Brush>,
     mut ui: MessageWriter<ToUi>,
 ) {
     let placing = &mut *placing;
     let notches: f32 = wheel.read().map(|w| if w.y != 0.0 { w.y.signum() } else { -w.x.signum() * (w.x != 0.0) as u8 as f32 }).sum();
+    let pressed = buttons.as_ref().is_some_and(|b| b.pressed(MouseButton::Left));
+    (brush.at, brush.push) = (None, 0.0);
     if panel.0 {
         let_go(placing, &mut all);
         return;
@@ -199,12 +204,27 @@ fn work(
     let now = time.elapsed_secs();
 
     let carried = all.carried.as_ref().map(|c| c.0.clone());
-    let (wall, aimed, _) = looked_at(&eye, &space, *body, carried.as_deref(), &shells, &things);
+    let (wall, aimed, what) = looked_at(&eye, &space, *body, carried.as_deref(), &shells, &things);
     let at = eye.translation + *eye.forward() * wall.unwrap_or(HELD);
     let spot = |up: f32| {
         let off = origin.here(IVec2::ZERO);
         ([at.x - off.x, at.z - off.y], Some(at.y + up))
     };
+
+    // A first try, that keeps nothing: `tiles/brush.rs`.
+    if keys.just_pressed(KeyCode::KeyG) {
+        brush.on = !brush.on;
+        let_go(placing, &mut all);
+    }
+    if brush.on {
+        placing.aimed = None;
+        brush.at = Some(at).filter(|_| what.is_some_and(|e| is_land(e, &names, &parents)));
+        brush.push = if !pressed { 0.0 } else if shift { -1.0 } else { 1.0 };
+        if alt && notches != 0.0 {
+            brush.wide = (brush.wide + notches).clamp(2.0, 16.0);
+        }
+        return;
+    }
 
     if keys.just_pressed(KeyCode::F5) {
         tell(placing, &mut all, &area.id, 0.0, &mut ui);
