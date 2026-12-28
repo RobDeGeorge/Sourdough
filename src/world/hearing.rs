@@ -97,6 +97,7 @@ fn air(
     caves: Query<&Transform, (With<super::cave::Hollow>, Without<PlayerCamera>)>,
     labs: Query<&Transform, (With<super::lab::Lab>, Without<PlayerCamera>)>,
     switches: Res<Switches>,
+    space: SpatialQuery,
     mut wait: Local<f32>,
     mut ui: MessageWriter<ToUi>,
 ) {
@@ -134,7 +135,10 @@ fn air(
         / 16.0;
     let above = here.y - map.shore.first().map_or(here.y, |p| p.y);
     let crickets = turf.powf(1.5) * (1.0 - sea).max(0.0).powi(2) * (1.0 - (above - 9.0) / 12.0).clamp(0.0, 1.0);
-    let crickets = crickets * now.map_or(1.0, |n| 0.12 + 0.88 * n.dark());
+    let hard = now.as_ref().map_or(0.0, |n| n.weather.rain);
+    // They sit out the rain.
+    let crickets = crickets * now.map_or(1.0, |n| 0.12 + 0.88 * n.dark()) * (1.0 - hard);
+    let (open, roof) = if hard > 0.0 { overhead(&space, here) } else { (1.0, 0.0) };
     ui.write(ToUi::Air {
         crickets,
         // Fading over the last metre by the open door.
@@ -158,7 +162,30 @@ fn air(
         pan,
         wind: wind_at(here, time.elapsed_secs_wrapped()).xz().length() * 0.5 + (here.y * 0.02).clamp(0.0, 0.6),
         grass: map.amounts.get(&square).map_or(0.0, |c| c.y),
+        rain: hard * open,
+        roof: hard * roof,
     });
+}
+
+/// How much of the rain round about falls in the open, and how near over your head it drums on something. Felt
+/// out from high above, so a tower is as high as its top, and in the cave there is a whole hill to fall on.
+fn overhead(space: &SpatialQuery, ear: Vec3) -> (f32, f32) {
+    const ABOVE: f32 = 90.0;
+    let roof = |by: Vec2| {
+        let from = ear + Vec3::new(by.x, ABOVE, by.y);
+        // What is no higher than your hat is not a roof.
+        space.cast_ray(from, Dir3::NEG_Y, ABOVE - 0.35, true, &SpatialQueryFilter::default()).map(|hit| ABOVE - hit.distance)
+    };
+    let ring = |far: f32, n: usize| (0..n).map(move |i| Vec2::from_angle(i as f32 * std::f32::consts::TAU / n as f32) * far);
+    let near: Vec<_> = ring(0.0, 1).chain(ring(0.8, 4)).map(roof).collect();
+    let about: Vec<_> = ring(4.0, 6).chain(ring(9.0, 6)).map(roof).collect();
+    let free = |of: &[Option<f32>]| of.iter().filter(|r| r.is_none()).count() as f32 / of.len() as f32;
+    (0.55 * free(&near) + 0.45 * free(&about), near.iter().flatten().map(|high| drums(*high)).sum::<f32>() / near.len() as f32)
+}
+
+/// How well one hears the rain on a roof so many metres up.
+fn drums(high: f32) -> f32 {
+    1.0 - ((high - 1.5) / 9.0).clamp(0.0, 1.0)
 }
 
 fn smooth(x: f32) -> f32 {
@@ -380,6 +407,14 @@ fn knocks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_roof_drums_when_it_is_near() {
+        assert_eq!(drums(1.0), 1.0);
+        assert!(drums(3.5) > 0.7 && drums(3.5) < 1.0);
+        // From the foot of the lighthouse the top is too far to hear.
+        assert_eq!(drums(24.0), 0.0);
+    }
 
     #[test]
     fn what_hums_is_loud_beside_it_and_silent_further_off() {

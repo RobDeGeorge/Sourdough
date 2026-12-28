@@ -105,7 +105,8 @@ impl Weather {
             fog: f(self.fog, to.fog),
             wind: f(self.wind, to.wind),
             grey: f(self.grey, to.grey),
-            rain: f(self.rain, to.rain),
+            // It has to wait for the clouds, and is there when they are.
+            rain: self.rain + (to.rain - self.rain).clamp(-most * 2.3, most * 2.3),
             wet: self.wet + (to.wet - self.wet).clamp(-dries, most),
         }
         .under_cloud()

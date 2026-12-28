@@ -36,6 +36,9 @@ pub struct Air {
     pub grass: f32,
     pub crickets: f32,
     pub indoors: f32,
+    /// How hard it rains round about, and on a roof close overhead.
+    pub rain: f32,
+    pub roof: f32,
 }
 
 /// What `ToUi::Engine` says.
@@ -211,6 +214,32 @@ pub const HUMS: [(&str, f32, bool); 5] = [("forge", 0.30, true), ("coals", 0.16,
 
 /// How loud the pan is with one's nose in it: over the fire where the fire has least, from 3000 up.
 const PAN: f32 = 1.8;
+
+/// How loud rain is in the open, and on the roof over you.
+const RAIN: f32 = 0.30;
+const ROOF: f32 = 0.34;
+
+/// Drops that strike, `many` a second for `long` seconds, played round and round. Each rings for a moment at a pitch of its
+/// own between `pitch`, as long as `rings` says for the lowest; most are soft and a few hard, as big drops are rare.
+fn drops(dice: &Dice, rate: f32, long: f32, many: f32, pitch: [f32; 2], rings: f32) -> Vec<f32> {
+    let len = (rate * long) as usize;
+    let mut out = vec![0.0f32; len];
+    for _ in 0..(many * long) as usize {
+        let at = (dice.rand(0.0, 1.0) * len as f32) as usize;
+        let high = pitch[0] * (pitch[1] / pitch[0]).powf(dice.rand(0.0, 1.0));
+        let loud = 0.05 + 0.60 * dice.rand(0.0, 1.0).powi(5);
+        let (dies, turn) = (rings * (pitch[0] / high).sqrt() * dice.rand(0.7, 1.4), std::f32::consts::TAU * high / rate);
+        let mut rough = 0.0;
+        for n in 0..((dies * 6.0 * rate) as usize).min(len) {
+            let t = n as f32 / rate;
+            // The blow itself is a tick of noise; what it strikes answers.
+            rough += (dice.rand(-1.0, 1.0) - rough) * 0.5;
+            let struck = (t / 0.0004).min(1.0) * (-t / dies).exp();
+            out[(at + n) % len] += loud * struck * ((n as f32 * turn).sin() * 0.6 + rough * 0.9 * (-t / (dies * 0.35)).exp());
+        }
+    }
+    out
+}
 
 /// Fat round a steak: a fine wet hiss that swells and sinks, a hundred bubbles a second that burst in it,
 /// most of them tiny, and now and then one that spits. The end runs on into the beginning.
@@ -499,7 +528,8 @@ impl<C: BaseAudioContext> Synth<C> {
             at.push(p);
         }
         if at.is_empty() {
-            level.connect(&self.walls);
+            // The roof is on this side of the walls.
+            level.connect(if name == "roof" { &self.out } else { &self.walls });
         }
         self.beds.insert(name, Bed { level: level.gain().clone(), far: far.frequency().clone(), at, now: 0.0 });
         input
@@ -572,6 +602,26 @@ impl<C: BaseAudioContext> Synth<C> {
             let voice = self.looped(&talk, pace);
             chain(&[&voice, &self.gain(loud), &brook]);
         }
+    }
+
+    /// Rain, from the first time that it falls. Made of its drops: the many far ones run together into a soft rush,
+    /// the near ones are single. On a roof every drop knocks, and no two as hard.
+    fn start_rain(&mut self) {
+        let rate = self.ctx.sample_rate();
+        let close = AudioBuffer::from(vec![drops(&self.dice, rate, 7.0, 260.0, [900.0, 5200.0], 0.004)], rate);
+        let knocks = AudioBuffer::from(vec![drops(&self.dice, rate, 9.0, 170.0, [190.0, 980.0], 0.011)], rate);
+        let rain = self.bed("rain");
+        chain(&[&self.pink(1.0), &self.filter(Highpass, 420.0, 0.5), &self.filter(Lowpass, 7000.0, 0.3), &self.gain(0.34), &rain]);
+        chain(&[&self.noise(0.93), &self.filter(Bandpass, 3400.0, 0.3), &self.gain(0.05), &rain]);
+        // At two paces, so that it is long before the same moment comes again.
+        for (pace, loud) in [(1.0, 0.60), (0.77, 0.50)] {
+            chain(&[&self.looped(&close, pace), &self.gain(loud), &rain]);
+        }
+        let roof = self.bed("roof");
+        for (pace, loud) in [(1.0, 0.75), (0.71, 0.70), (1.31, 0.40)] {
+            chain(&[&self.looped(&knocks, pace), &self.gain(loud), &roof]);
+        }
+        chain(&[&self.pink(0.6), &self.filter(Bandpass, 330.0, 0.5), &self.gain(0.16), &roof]);
     }
 
     /// A steak in its fat, for whoever comes near the pan. It lies at the fire, so it is heard from there.
@@ -830,6 +880,15 @@ impl<C: BaseAudioContext> Synth<C> {
             }
         }
         self.set_bed("crickets", crickets * 0.42, None);
+        if a.rain.max(a.roof) > 0.004 && !self.beds.contains_key("rain") {
+            self.start_rain();
+        }
+        // It begins as single drops and a whisper; through walls it is only a murmur.
+        self.set_bed("rain", (0.10 + 0.90 * a.rain).min(a.rain * 8.0) * (1.0 - 0.45 * i) * RAIN, None);
+        self.set_bed("roof", a.roof.powf(1.3) * ROOF, None);
+        if let Some(bed) = self.beds.get("rain") {
+            bed.far.set_target_at_time(1200.0 + 13000.0 * a.rain, self.now, 0.4);
+        }
         self.set_bed("fire", a.fire * 0.55, Some((a.fire_way, 0.0)));
         if a.pan > 0.004 && self.pan.is_none() {
             self.start_pan();

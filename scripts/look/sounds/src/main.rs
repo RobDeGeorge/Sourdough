@@ -26,6 +26,10 @@ fn main() {
     for (name, air) in [("bed-sea", Air { sea: 0.8, ..still }), ("bed-wind", Air { wind: 0.8, grass: 0.8, ..still }), ("bed-crickets", Air { crickets: 0.8, ..still }), ("bed-fire", Air { fire: 0.8, ..still }), ("bed-indoors", Air { sea: 0.5, wind: 0.5, fire: 0.6, indoors: 1.0, ..still }), ("all", Air { sea: 0.6, wind: 0.6, grass: 0.6, crickets: 0.6, fire: 0.6, ..still })] {
         write(&format!("{out}/{name}.f32"), 40.0, &|s, _| { s.air(air); if name == "all" { s.engine(Engine { power: 0.6, burn: 0.0, speed: 15.0, near: 0.7, way: [0.0, 0.0, -1.0], inside: false }) } });
     }
+    // Rain: beginning, in the open, by the door of a house, in a tent, deep in a house, and in the cave.
+    for (name, rain, roof, indoors) in [("rain-few", 0.06, 0.0, 0.0), ("rain-open", 1.0, 0.0, 0.0), ("rain-shed", 0.55, 0.75, 0.0), ("rain-tent", 0.6, 1.0, 0.0), ("rain-house", 0.35, 0.8, 1.0), ("rain-cave", 0.02, 0.0, 0.9)] {
+        write(&format!("{out}/{name}.f32"), 24.0, &|s, _| s.air(Air { rain, roof, indoors, wind: 0.3, ..still }));
+    }
     write(&format!("{out}/bed-ship.f32"), 40.0, &|s, _| { s.air(still); s.engine(Engine { power: 0.6, burn: 0.0, speed: 15.0, near: 0.7, way: [0.0, 0.0, -1.0], inside: false }) });
     write(&format!("{out}/bed-ship-hurry.f32"), 40.0, &|s, _| { s.air(still); s.engine(Engine { power: 1.0, burn: 1.0, speed: 30.0, near: 0.7, way: [0.0, 0.0, -1.0], inside: false }) });
     // The pan by the camp fire from a metre and a half, as `fries` in hearing.rs has it, and the fire alone.
