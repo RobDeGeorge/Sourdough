@@ -15,6 +15,7 @@ use bevy::window::PrimaryWindow;
 
 use super::keep::Kept;
 use crate::state::AppState;
+use crate::world::offscreen::Picture;
 
 /// So many times as many points each way.
 const SIZES: [f32; 5] = [1.0, 1.25, 1.5, 1.75, 2.0];
@@ -110,17 +111,18 @@ pub struct FinerPlugin;
 impl Plugin for FinerPlugin {
     fn build(&self, app: &mut App) {
         // Where speed is measured every picture is drawn as it always was.
-        let measured = ["MINDTIDE_OFFSCREEN", "MINDTIDE_SURVEY"].iter().any(|v| std::env::var(v).is_ok()) || crate::world::rounds::asked();
+        let offscreen = crate::world::offscreen::asked();
+        let measured = std::env::var("MINDTIDE_SURVEY").is_ok() || crate::world::rounds::asked();
         let finer = match std::env::var("MINDTIDE_FINER") {
             Ok(by) if by == "auto" && !measured => Finer { unseen: true, ..default() },
             Ok(by) if !measured => Finer::asked(&by),
-            _ if measured || cfg!(feature = "autotest") => Finer::asked("1"),
+            _ if measured || offscreen || cfg!(feature = "autotest") => Finer::asked("1"),
             _ => Finer::default(),
         };
         if !finer.settled {
             app.add_systems(Update, (switched, notice.run_if(in_state(AppState::Playing))).chain().before(fit));
         }
-        app.insert_resource(finer).add_systems(Update, fit);
+        app.insert_resource(finer).add_systems(Update, (fit, fit_offscreen.run_if(resource_exists::<Picture>)));
     }
 }
 
@@ -133,14 +135,14 @@ fn switched(kept: Res<Kept>, mut finer: ResMut<Finer>, mut was: Local<Option<boo
 
 fn notice(
     time: Res<Time<Real>>,
-    window: Option<Single<&Window, With<PrimaryWindow>>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
     eye: Option<Single<&GlobalTransform, With<Camera3d>>>,
     mut finer: ResMut<Finer>,
     mut last: Local<Option<(Vec3, Quat)>>,
     mut told: Local<(f32, u32, f32)>,
 ) {
     // Behind other windows a game may be drawn seldom.
-    let (Some(_), Some(eye)) = (window.filter(|w| w.focused || finer.unseen), eye) else { return };
+    let Some(eye) = eye.filter(|_| finer.unseen || windows.iter().any(|w| w.focused)) else { return };
     let (dt, now) = (time.delta_secs(), (eye.translation(), eye.rotation()));
     if finer.unseen {
         *told = (told.0 + dt, told.1 + 1, told.2.max(dt));
@@ -157,6 +159,18 @@ fn notice(
             println!("finer at {:.0} s: CHANGES, {:.0} a second at {} times, now {}", time.elapsed_secs(), 1.0 / each, SIZES[was], SIZES[finer.step]);
         }
         info!("finer: {:.0} pictures a second at {} times the window, now {} times", 1.0 / each, SIZES[was], SIZES[finer.step]);
+    }
+}
+
+/// Without a window: just the large picture, to measure what it costs. Averaging it down is not in that.
+fn fit_offscreen(finer: Res<Finer>, world: Option<Single<Entity, With<Camera3d>>>, mut now: Local<Option<(Entity, UVec2)>>, mut images: ResMut<Assets<Image>>, mut commands: Commands) {
+    let Some(world) = world else { return };
+    let size = crate::world::offscreen::size().as_vec2();
+    let size = (size * finer.times(size)).round().as_uvec2();
+    if now.replace((*world, size)).is_none_or(|was| was != (*world, size)) {
+        let picture = images.add(Image::new_target_texture(size.x, size.y, TextureFormat::Bgra8UnormSrgb, None));
+        commands.entity(*world).insert(RenderTarget::Image(picture.clone().into()));
+        commands.insert_resource(Picture(picture));
     }
 }
 

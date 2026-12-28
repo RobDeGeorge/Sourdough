@@ -14,7 +14,13 @@ use bevy::render::renderer::{RenderDevice, RenderQueue};
 use bevy::render::{Render, RenderApp, RenderSystems};
 
 /// As large as the page in the browser's own test.
-const SIZE: (u32, u32) = (1280, 720);
+const SIZE: UVec2 = UVec2::new(1280, 720);
+
+/// `MINDTIDE_OFFSCREEN=2560x1440` asks for another size.
+pub fn size() -> UVec2 {
+    let asked = std::env::var("MINDTIDE_OFFSCREEN").ok();
+    asked.and_then(|by| by.split_once('x').and_then(|(x, y)| Some(UVec2::new(x.parse().ok()?, y.parse().ok()?)))).unwrap_or(SIZE)
+}
 /// Frames the card may be behind, as with a window. Without this the processor
 /// would run ahead, and only its share would be measured.
 const AHEAD: u32 = 2;
@@ -39,7 +45,7 @@ impl Plugin for OffscreenPlugin {
 pub struct Picture(pub Handle<Image>);
 
 fn aim(camera: On<Add<Camera3d>>, mut commands: Commands, mut images: ResMut<Assets<Image>>) {
-    let picture = images.add(Image::new_target_texture(SIZE.0, SIZE.1, TextureFormat::Bgra8UnormSrgb, None));
+    let picture = images.add(Image::new_target_texture(size().x, size().y, TextureFormat::Bgra8UnormSrgb, None));
     commands.insert_resource(Picture(picture.clone()));
     commands.entity(camera.entity).insert(RenderTarget::Image(picture.into()));
 }
