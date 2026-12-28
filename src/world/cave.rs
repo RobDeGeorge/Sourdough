@@ -10,7 +10,6 @@ use bevy::gltf::{Gltf, GltfMesh};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
-use super::air::Air;
 use super::brook::{self, BrookMaterial, Ponds, Still};
 use super::collision;
 use super::origin::Origin;
@@ -88,7 +87,7 @@ fn set_down(
     // One swims in it as in the ponds outside, so those have to know where it is, in the axes of the land.
     match serde_json::from_str::<Still>(POOL) {
         Ok(pool) => {
-            let sheet = (Mesh3d(sheets.add(brook::dark(&pool))), MeshMaterial3d(waters.add(BrookMaterial { air: Air::of(&area) })), NotShadowCaster);
+            let sheet = (Mesh3d(sheets.add(brook::dark(&pool))), MeshMaterial3d(waters.add(BrookMaterial::new(&area))), NotShadowCaster);
             commands.spawn((sheet, Transform::from_translation(pool.middle), VisibilityRange::abrupt(0.0, INSIDE), ChildOf(whole)));
             ponds.set_dark(pool.moved(Vec3::new(at.x, sill.high, at.y)));
         }

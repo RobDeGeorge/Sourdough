@@ -5,6 +5,13 @@ import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{globals, view};
 import super::air::{air, eye_under, open_water, sky_at, through_air, through_sea};
 import super::bed::{bed_of, noise2, some};
+import super::sea_life::{ring_light, ring_wave, rings_capped, rings_gather, rings_tinted, RINGS_IN_WATER, RINGS_REFLECT};
+
+// The simulated water around whoever stands in the pond or by it: `stir` in water.rs. As in ocean.wesl.
+@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> pool: vec4<f32>; // corner x and z, width, in use
+@group(constants::MATERIAL_BIND_GROUP) @binding(1) var slopes: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(2) var slopes_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(3) var<uniform> rings: array<vec4<f32>, 16>;
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
@@ -40,7 +47,22 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let across = vec2<f32>(-flow.y, flow.x);
     let tilt = across * lean.x + flow * lean.y;
     let up = normalize(in.world_normal + vec3<f32>(0.0, 0.0001, 0.0));
-    let N = normalize(up - vec3<f32>(tilt.x, 0.0, tilt.y));
+    // What legs, stones and swimmers do to it.
+    var answer = vec4<f32>(0.0);
+    var narrow = vec3<f32>(0.0);
+    if pool.w > 0.0 && falling < 0.5 {
+        let at = (p.xz - pool.xy) / max(pool.z, 0.001);
+        let rim = min(min(at.x, at.y), min(1.0 - at.x, 1.0 - at.y));
+        answer = textureSampleLevel(slopes, slopes_sampler, at, 0.0) * smoothstep(0.0, 0.06, rim) * clear;
+        for (var i = 0; i < 16; i++) {
+            if rings[i].w <= 0.0 { break; }
+            // Where it runs, rings are drawn out with it.
+            let off = p.xz - rings[i].xy;
+            narrow += ring_wave(p.xz - flow * dot(off, flow) * 0.35 * (1.0 - clear), rings[i], dist);
+        }
+    }
+    let stirred = answer.xy + narrow.xy * RINGS_REFLECT;
+    let N = normalize(up - vec3<f32>(tilt.x + stirred.x * 1.6, 0.0, tilt.y + stirred.y * 1.6));
 
     // Seen by somebody who swims in it, from below.
     let deep = eye_under(p);
@@ -61,7 +83,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         // The pond shows its bed, where a look bent by the water meets it: silt and small stones,
         // brown with peat, and further down only the dark.
         let down = refract(-V, up, 0.75);
-        let bed = p.xz + air.origin.xz + down.xz / max(-down.y, 0.3) * max(depth, 0.0);
+        let bed = p.xz + air.origin.xz + down.xz / max(-down.y, 0.3) * max(depth, 0.0) + stirred * min(max(depth, 0.0), 1.0) * 0.4;
         let far = 1.0 - smoothstep(5.0, 24.0, dist);
         let ground = bed_of(bed, far) * air.hour.y * (1.0 + 0.35 * here * smoothstep(0.02, 0.25, depth));
         let water = vec3<f32>(0.014, 0.036, 0.032) * air.hour.y;
@@ -69,7 +91,16 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let gone = exp(-depth * (1.0 + 1.0 / max(-down.y, 0.3)) * vec3<f32>(1.25, 0.80, 0.95));
         under = mix(body, water + (ground - water) * gone, high);
     }
+    if pool.w > 0.0 && falling < 0.5 {
+        // Crests gather the light on the bed and in the water, troughs scatter it.
+        let sunk = clamp(depth, 0.0, 1.5);
+        under = rings_tinted(under, rings_capped(rings_gather(answer.w, sunk, RINGS_IN_WATER) * ring_light(narrow.z, sunk)));
+    }
     var color = mix(under, mirror, fresnel);
+    // Each ripple has a side towards the bright horizon and a side away from it.
+    color *= 1.0 + clamp(answer.y * 3.2 - answer.x * 0.8, -0.55, 1.6);
+    let lit_side = (narrow.y * 3.2 - narrow.x * 0.8) * RINGS_REFLECT;
+    color = rings_tinted(color, 1.0 + 0.45 * lit_side / (0.45 + abs(lit_side)));
     // The sun lies on it in sparks, not in pools: small waves too fine to be seen break it up.
     let half = normalize(air.moon.xyz + V);
     let faces = max(dot(N, half), 0.0);
@@ -104,7 +135,15 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let torn_up = some(vec2<f32>(fray.x * 5.0 + fray.y * 0.9, (fray.y - t) * 1.9)) * 0.40 + some(vec2<f32>(fray.x * 12.0 - fray.y * 1.3, (fray.y - t) * 5.0 + 5.0)) * 0.33
         + some(vec2<f32>(fray.x * 29.0, (fray.y - t) * 14.0 + 9.0)) * 0.27;
     let riffle = smoothstep(0.58, 0.84, stones) * smoothstep(0.44, 0.74, torn_up) * (1.0 - still) * (1.0 - falling);
-    let foam = max(smoothstep(0.42, 0.95, torn * 1.05 + (grain - 0.5) * 1.1 * smoothstep(0.0, 0.15, torn)) * mix(1.0, 0.45 + 0.55 * smoothstep(0.30, 0.60, grain), falling), riffle * 0.75);
+    // Broken water froths, and that opens in holes.
+    let broken = clamp(answer.z + 0.7 * smoothstep(0.32, 0.9, length(stirred)), 0.0, 1.0);
+    var froth = 0.0;
+    if broken > 0.01 {
+        let drift = p.xz + air.origin.xz + stirred * 0.25;
+        let clumps = noise2(drift * 3.1) * 0.42 + noise2(drift * 8.3 + 4.0) * 0.30 + noise2(drift * 21.0) * 0.18 + noise2(drift * 47.0) * 0.10;
+        froth = smoothstep(0.50, 0.95, broken + clumps * 0.75 + 0.12) * (0.55 + 0.45 * smoothstep(-0.4, 0.5, clumps));
+    }
+    let foam = max(froth, max(smoothstep(0.42, 0.95, torn * 1.05 + (grain - 0.5) * 1.1 * smoothstep(0.0, 0.15, torn)) * mix(1.0, 0.45 + 0.55 * smoothstep(0.30, 0.60, grain), falling), riffle * 0.75));
     let sky = air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04;
     let white = mix(sky, vec3<f32>(dot(sky, vec3<f32>(0.33))) * vec3<f32>(1.0, 1.0, 1.03), 0.6) * (0.70 + 0.55 * grain);
     color = mix(color, white, foam * 0.9);

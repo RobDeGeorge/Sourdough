@@ -212,6 +212,12 @@ fn float(
 ) {
     let dt = time.delta_secs();
     for (mut thing, at, mass, mut forces) in &mut things {
+        // Running water takes things along, and over the edge.
+        let flow = sea.flow(at.translation);
+        if flow.y < -1.5 {
+            let pull = (flow - forces.linear_velocity()) * mass.0 * 1.5;
+            forces.apply_force(pull.with_y(pull.y.min(0.0)));
+        }
         let Some(level) = sea.surface(at.translation) else { continue };
         let thing = &mut *thing;
         let share = 1.0 / thing.points.len() as f32;
@@ -225,7 +231,7 @@ fn float(
             under += sunk * share;
             let lift = WATER_DENSITY * G * thing.volume * share * sunk;
             // Enough drag to settle in a second or two, never enough to reverse.
-            let drag = forces.velocity_at_point(p) * mass.0 * share * sunk;
+            let drag = (forces.velocity_at_point(p) - flow.with_y(0.0)) * mass.0 * share * sunk;
             let hold = Vec3::new(1.6, 4.0, 1.6).min(Vec3::splat(0.5 / dt));
             forces.apply_force_at_point(Vec3::Y * lift - drag * hold, p);
         }

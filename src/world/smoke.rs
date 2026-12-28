@@ -14,6 +14,8 @@ use bevy::shader::ShaderRef;
 
 use super::day::Now;
 use super::wind::wind_at;
+use super::brook::Ponds;
+use super::origin::Origin;
 use super::tide::Tide;
 use super::{Blaze, Burst, Drips, Dust, Splash, Spray, pseudo_rand};
 use crate::area::{CurrentArea, InArea};
@@ -249,12 +251,20 @@ fn splash(mut splashes: MessageReader<Splash>, mut sprays: MessageReader<Spray>,
                 ..Bit::NONE
             });
         }
-        if s > 0.6 {
-            for _ in 0..(s * 4.0) as u32 {
-                let seed = next();
-                let r = |i: u32| pseudo_rand(seed.wrapping_add(i));
-                air.bits.push(mist(seed, hit.at + Vec3::new(r(0) - 0.5, 0.2, r(1) - 0.5) * ring * 2.0, Vec3::Y * (0.8 + r(2)) * s.sqrt(), 0.10 + 0.10 * s));
-            }
+        // Drops too fine to be told apart: a fine veil that is gone at once. A cloud that hung over it looked like smoke.
+        for _ in 0..(10.0 + s * 26.0).min(90.0) as u32 {
+            let seed = next();
+            let r = |i: u32| pseudo_rand(seed.wrapping_add(i));
+            let turn = r(0) * std::f32::consts::TAU;
+            let vel = (Vec3::new(turn.cos(), 0.0, turn.sin()) * (0.3 + 0.8 * r(1)) + Vec3::Y * (0.9 + 1.7 * r(2))) * s.sqrt();
+            air.bits.push(Bit { kind: Kind::Drop, pos: hit.at + vel * 0.02, vel, heat: 0.0, age: -0.05 * r(3), life: 0.5, size: 0.0025 + 0.0035 * r(4), seed, ..Bit::NONE });
+        }
+        // Only what falls in heavily, a crate or somebody who jumps, throws up a little mist as well.
+        for _ in 0..((s - 1.4) * 4.0).clamp(0.0, 8.0) as u32 {
+            let seed = next();
+            let r = |i: u32| pseudo_rand(seed.wrapping_add(i));
+            let puff = mist(seed, hit.at + Vec3::new(r(0) - 0.5, 0.2, r(1) - 0.5) * ring * 2.0, Vec3::Y * (0.8 + r(2)) * s.sqrt(), 0.05 + 0.05 * s);
+            air.bits.push(Bit { life: 0.25 + 0.2 * r(3), ..puff });
         }
     }
     for spray in sprays.read() {
@@ -323,7 +333,7 @@ fn shower(mut bursts: MessageReader<Burst>, mut air: ResMut<Airborne>) {
     }
 }
 
-fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Option<Res<CurrentArea>>, mut drips: ResMut<Drips>, mut air: ResMut<Airborne>) {
+fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Option<Res<CurrentArea>>, fresh: Option<(Res<Ponds>, Res<Origin>)>, mut drips: ResMut<Drips>, mut air: ResMut<Airborne>) {
     // A long pause between frames must not throw everything out of the world.
     let dt = time.delta_secs().min(0.05);
     let t = time.elapsed_secs_wrapped();
@@ -406,10 +416,17 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Opti
     if let (Some(tide), Some(area)) = (tide, area) {
         air.floor = tide.level(&area).unwrap_or(-1000.0);
     }
-    let floor = air.floor;
+    let sea = air.floor;
+    let floor = |p: Vec3| {
+        let fresh = fresh.as_ref().and_then(|(ponds, origin)| {
+            let middle = origin.here(IVec2::ZERO);
+            ponds.here(p - Vec3::new(middle.x, 0.0, middle.y))
+        });
+        fresh.map_or(sea, |(_, level)| level.max(sea))
+    };
     drips.0.clear();
     air.bits.retain(|b| {
-        let home = b.kind == Kind::Drop && b.age > 0.0 && b.vel.y <= 0.0 && b.pos.y < floor;
+        let home = b.kind == Kind::Drop && b.age > 0.0 && b.vel.y <= 0.0 && b.pos.y < floor(b.pos);
         // The big ones leave rings of their own.
         if home && b.size > 0.012 && drips.0.len() < 12 {
             drips.0.push(b.pos);

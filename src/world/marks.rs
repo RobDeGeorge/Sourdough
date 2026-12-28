@@ -10,7 +10,7 @@ use bevy::prelude::*;
 
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
-use super::tide::Tide;
+use super::water::Sea;
 use super::wind::wind_at;
 use crate::area::{CurrentArea, InArea};
 use crate::messages::{Mark, ToGame};
@@ -62,7 +62,7 @@ fn plant(
     player: Query<Entity, With<Player>>,
     space: SpatialQuery,
     area: Res<CurrentArea>,
-    tide: Res<Tide>,
+    water: Sea,
     mut meshes: ResMut<Assets<Mesh>>,
     mut painted: ResMut<Assets<Painted>>,
 ) {
@@ -75,7 +75,6 @@ fn plant(
         return;
     }
     let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT).with_excluded_entities(player.iter());
-    let sea = tide.level(&area).unwrap_or(-1000.0);
     let wood = painted.add(Painted {
         base: StandardMaterial { fog_enabled: false, ..default() },
         extension: PaintedLight::new(&area, Kind::Drift),
@@ -93,7 +92,7 @@ fn plant(
         let Some(hit) = space.cast_ray(from, Dir3::NEG_Y, 60.0, true, &filter) else { continue };
         let foot = from - Vec3::Y * hit.distance;
         // Written over deep water: there is nothing to stand it in.
-        if foot.y < sea - 0.4 {
+        if water.here(foot).is_some_and(|(_, level)| foot.y < level - 0.4) {
             continue;
         }
         let r = |i: u32| pseudo_rand(mark.id.wrapping_mul(73).wrapping_add(i));

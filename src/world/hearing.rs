@@ -8,7 +8,7 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
-use super::tide::Tide;
+use super::water::Sea;
 use super::Splash;
 use super::brook::Voice;
 use super::day::Now;
@@ -153,8 +153,7 @@ fn air(
 
 fn footsteps(
     map: Res<GroundMap>,
-    area: Res<CurrentArea>,
-    tide: Res<Tide>,
+    water: Sea,
     space: SpatialQuery,
     player: Query<(Entity, &Motion), With<Player>>,
     ear: Single<&Transform, With<PlayerCamera>>,
@@ -185,7 +184,7 @@ fn footsteps(
     let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(!LOOSE);
     let under = space.cast_ray(feet + Vec3::Y * 0.3, Dir3::NEG_Y, 0.8, true, &filter);
     let name = under.and_then(|h| parents.get(h.entity).ok()).and_then(|p| names.get(p.get()).ok()).map_or("", |n| n.as_str());
-    let deep = tide.level(&area).is_some_and(|sea| feet.y < sea + 0.03);
+    let deep = water.here(feet).is_some_and(|(_, level)| feet.y < level + 0.03);
     let what = if deep && (name == "Ground" || name.is_empty()) {
         "step_water"
     } else if name == "Ground" {
@@ -226,13 +225,11 @@ fn splashes(
 /// Things that stop suddenly have hit something.
 fn knocks(
     ear: Single<&Transform, With<PlayerCamera>>,
-    area: Res<CurrentArea>,
-    tide: Res<Tide>,
+    water: Sea,
     things: Query<(Entity, &RigidBody, &Transform, &LinearVelocity, &ComputedMass, Has<super::loose::Loose>), Without<Sleeping>>,
     mut before: Local<HashMap<Entity, Vec3>>,
     mut ui: MessageWriter<ToUi>,
 ) {
-    let sea = tide.level(&area).unwrap_or(-1000.0);
     let was = std::mem::take(&mut *before);
     for (thing, kind, at, vel, mass, wooden) in &things {
         if *kind != RigidBody::Dynamic {
@@ -242,7 +239,7 @@ fn knocks(
         let Some(old) = was.get(&thing) else { continue };
         // A throw also changes the speed, but upwards in size, not down.
         let jolt = (*old - vel.0).length();
-        if jolt < 1.3 || vel.length() > old.length() || at.translation.y < sea {
+        if jolt < 1.3 || vel.length() > old.length() || water.here(at.translation).is_some_and(|(_, level)| at.translation.y < level) {
             continue;
         }
         let (gain, way) = heard(&ear, at.translation, 7.0);

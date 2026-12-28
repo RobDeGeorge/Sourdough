@@ -182,6 +182,7 @@ fn move_player(
             let with = |low_now: bool| Solids { query: &query, shape: if low_now { &low } else { &tall }, filter: &filter };
             let surface = water.surface(motion.pos);
             let deep = surface.map_or(0.0, |s| s - motion.feet().y);
+            let flow = water.flow(motion.pos.with_y(surface.unwrap_or(motion.pos.y)));
             // Jumping, and water to the chest, bring you up as well.
             if motion.low && (crouch || jump || deep > 0.9) {
                 motion.rise(&with(true));
@@ -190,9 +191,9 @@ fn move_player(
             }
             let jump = jump && !before.low;
             let solids = with(motion.low);
-            if motion.low || !swim::advance(&mut motion, &mut swim, &solids, &intent, jump, surface, time.delta()) {
+            if motion.low || !swim::advance(&mut motion, &mut swim, &solids, &intent, jump, surface, flow, time.delta()) {
                 let speed = if motion.low { LOW_SPEED } else if intent.sprint { SPRINT_SPEED } else { WALK_SPEED };
-                let wish = intent.walk_direction() * speed * intent.pace * swim::wading(deep);
+                let wish = intent.walk_direction() * speed * intent.pace * swim::wading(deep) + flow.with_y(0.0) * swim::pushed(deep);
                 motion::advance(&mut motion, &solids, wish, jump, time.delta());
             }
 

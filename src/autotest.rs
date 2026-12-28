@@ -286,7 +286,7 @@ fn take_photos(
     mut held: Local<u32>,
     mut requests: MessageWriter<crate::messages::ToGame>,
     mut hands: ResMut<crate::world::loose::Hands>,
-    tide: Res<crate::world::tide::Tide>,
+    sea: crate::world::water::Sea,
     mut splashes: MessageWriter<crate::world::Splash>,
     mut stirs: MessageWriter<crate::world::Stir>,
     mut lanterns: Query<(Entity, &mut Transform, &mut avian3d::prelude::LinearVelocity), With<crate::world::hand_lamp::HandLamp>>,
@@ -319,7 +319,7 @@ fn take_photos(
             *held += 1;
             if let Some([x, z, to_x, to_z, seconds]) = wake {
                 let way = Vec3::new(to_x - x, 0.0, to_z - z);
-                let at = Vec3::new(x, tide.height, z) + way * (*held as f32 / more as f32);
+                let at = Vec3::new(x, sea.tide.height, z) + way * (*held as f32 / more as f32);
                 if photos.views[index].waded {
                     let stride = (*held as f32 / 60.0 * 7.0).sin();
                     let aside = Vec3::new(-way.z, 0.0, way.x).normalize_or_zero() * 0.14 * stride.signum();
@@ -366,7 +366,9 @@ fn take_photos(
     if let Some([x, z, strength, ago]) = view.splash
         && step == PHOTO_FRAMES - 12 - (ago as usize).min(27)
     {
-        splashes.write(crate::world::Splash { at: Vec3::new(x, tide.height, z), strength });
+        // Whatever water is there: the sea, a pond, a stream.
+        let level = sea.here(Vec3::new(x, view.target[1] + 1.0, z)).map_or(sea.tide.height, |(_, level)| level);
+        splashes.write(crate::world::Splash { at: Vec3::new(x, level, z), strength });
     }
     if step == 0 {
         requests.write(crate::messages::ToGame::Teleport { pos: view.pos, target: view.target, walk: false });
@@ -525,7 +527,7 @@ fn drive(
     mut intent: ResMut<PlayerIntent>,
     panel: Res<PanelOpen>,
     area: Res<CurrentArea>,
-    tide: Res<crate::world::tide::Tide>,
+    sea: crate::world::water::Sea,
     player: Single<(&mut Motion, &mut MoveMode, &mut Swim)>,
     things: Query<(&Name, &GlobalTransform)>,
     mut lamps: Query<&mut crate::world::hand_lamp::HandLamp>,
@@ -718,6 +720,10 @@ fn drive(
             }
             return;
         }
+        // What waits for its shader is missing from the picture: the pond stood empty in the first ones of a walk.
+        if *frames == 16 && run.shots.is_some() && unbuilt(&mut run.waited) {
+            return;
+        }
         *frames -= 1;
         if *frames == 15
             && let Some(dir) = &run.shots
@@ -799,14 +805,14 @@ fn drive(
     }
     if !arrived && !run.rescued && run.elapsed < time_limit {
         let from = motion.pos;
-        let down = leg.dive.map_or(0.0, |d| (from.y - (tide.height - d)).clamp(-2.0, 2.0));
+        let down = leg.dive.map_or(0.0, |d| (from.y - (sea.here(from).map_or(sea.tide.height, |(_, level)| level) - d)).clamp(-2.0, 2.0));
         intent.look_towards(from, goal - Vec3::Y * down);
         intent.travel = Vec3::Z;
         return;
     }
 
     let feet = motion.feet();
-    let height_ok = leg.height.is_none_or(|h| (h + if leg.afloat { tide.height } else { 0.0 } - feet.y).abs() < 0.35);
+    let height_ok = leg.height.is_none_or(|h| (h + if leg.afloat { sea.tide.height } else { 0.0 } - feet.y).abs() < 0.35);
     let ok = !panel.0
         && height_ok
         && match leg.expect {

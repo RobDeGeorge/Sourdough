@@ -99,15 +99,14 @@ pub fn throw(
 }
 
 fn meet_water(
-    area: Res<CurrentArea>,
-    tide: Res<super::tide::Tide>,
+    water: super::water::Sea,
     mut stones: Query<(&Transform, &mut Stone, &mut LinearVelocity)>,
     mut splashes: MessageWriter<Splash>,
     time: Res<Time>,
 ) {
-    let Some(sea) = tide.level(&area) else { return };
     for (at, mut stone, mut vel) in &mut stones {
         let p = at.translation;
+        let Some((_, sea)) = water.here(p) else { continue };
         let below = p.y < sea;
         if below && !stone.under && vel.y < -0.2 {
             let flat = vel.xz().length();
