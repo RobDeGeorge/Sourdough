@@ -538,6 +538,9 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
     var fringe = 0.0;
     if here > 0.0 { fringe = noise2(p.xz * 12.0) * 0.09 * here; }
     if beside > 0.0 { fringe += (noise2(p.xz * 31.0) + noise2(vec2<f32>(p.x * 17.0 + p.z * 9.0, p.z * 70.0 - p.x * 40.0)) * 0.7 * smoothstep(0.80, 0.95, facet.y)) * 0.055 * beside; }
+    // From further off tufts hang over the rim of a path as well, else it is cut with scissors.
+    let tufted = smoothstep(9.0, 24.0, from_eye) * (1.0 - smoothstep(70.0, 130.0, from_eye));
+    if tufted > 0.0 { fringe += (noise2(p.xz * 2.3 + 7.0) + 0.6 * noise2(p.xz * 5.1 + 19.0)) * 0.20 * tufted; }
     let edge = mid * 0.30 + fine * 0.10 + fringe;
     let soft = mix(0.055, 0.018, beside);
     let path = clamp(1.0 - weights.r - weights.g - weights.b, 0.0, 1.0);
@@ -607,7 +610,7 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
         }
         if small > 0.0 {
             let tuft = noise2(p.xz * 3.1 + 47.0);
-            side += (tuft - noise2(sunward * 3.1 + 47.0)) * mix(0.40, 0.46, above) * small;
+            side += (tuft - noise2(sunward * 3.1 + 47.0)) * mix(0.40, 0.34, above) * small + tuft * 0.22 * above * small; // not all of it lit from one side, or it looks brushed
             tops += tuft * 0.75 * small;
         }
         // Single tufts, a hand wide: only where a point of the screen is finer than that, on a sharp screen or low over the ground.
@@ -622,6 +625,10 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
         let dry = mix(0.30, smoothstep(0.12, 0.62, tops), mean) * company;
         let foot = mix(0.30, smoothstep(0.05, -0.55, tops), mean);
         c = mix(c, vec3<f32>(0.190, 0.172, 0.082), dry * 0.38 * come);
+        // Growth in clumps of one to three metres: lush and dark here, thin and light there.
+        let growth = noise2(p.xz * 0.42 + 91.0) + 0.55 * noise2(p.xz * 0.95 + 33.0) * mean;
+        c = mix(c, c * vec3<f32>(0.56, 0.68, 0.58), smoothstep(0.05, 0.50, growth) * 0.75 * come * wide);
+        c = mix(c, c * vec3<f32>(1.42, 1.26, 1.02), smoothstep(0.05, 0.55, -growth) * 0.65 * come * wide);
         c *= 1.0 + come * (clamp(side * 0.70, -0.24, 0.26) - mix(0.24, 0.13, above) * foot);
     }
     // Under close pines: brown needles, red where they are fresh, grey where old, with moss in the hollows.
