@@ -116,12 +116,12 @@ def sawn(piece, middle, way, side, up, reach, seed):
     piece.add(points, faces, "Paint", tint)
 
 
-def trunk(piece, a, b, r0, r1=None, seed=0, bare=None, ends=(True, True), sides=None, bow=0.012):
+def trunk(piece, a, b, r0, r1=None, seed=0, bare=None, ends=(True, True), sides=None, bow=0.012, step=None):
     """A pine trunk. `bare`: where the bark is off, a function of (how far along in metres, upwards -1 to 1) from 0 to 1."""
     a, b, r1, sides = np.array(a, float), np.array(b, float), r1 or r0, sides or SIDES
     long = np.linalg.norm(b - a)
     way, side, up = frame(a, b)
-    rows = max(4, int(long / STEP) + 1)
+    rows = max(4, int(long / (step or STEP)) + 1)
     k = np.linspace(0, 1, rows)
     ang = np.arange(sides + 1) / sides * 2 * np.pi
     line = a + np.outer(k, b - a) + np.outer(np.sin(np.pi * k) * bow * np.sin(k * 4.3 + seed), side)
@@ -161,11 +161,11 @@ def trunk(piece, a, b, r0, r1=None, seed=0, bare=None, ends=(True, True), sides=
     return line
 
 
-def rope(piece, line, r=0.014, tint=(0.33, 0.255, 0.155)):
+def rope(piece, line, r=0.014, tint=(0.33, 0.255, 0.155), every=None):
     """Laid of three strands."""
     line = np.asarray(line, float)
     far = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))])
-    n, sides = max(4, int(far[-1] / (0.05 if QUICK else 0.022))), 9
+    n, sides = max(4, int(far[-1] / (every or (0.05 if QUICK else 0.022)))), 7 if every else 9
     even = np.linspace(0, far[-1], n)
     line = np.stack([np.interp(even, far, line[:, i]) for i in range(3)], -1)
     ahead = np.gradient(line, axis=0)
@@ -294,11 +294,11 @@ def fence(q, x0, x1, y0, y1, top, foot, seed, tops=False, r=0.118):
     for i, (x, y) in enumerate(around):
         wide = r * rng.uniform(0.93, 1.03)
         high = top - (rng.uniform(0.0, 0.035) if tops else 0)
-        trunk(q, (x, y, foot(x) if callable(foot) else foot), (x, y, high), wide * 1.02, wide * 0.96, seed * 100 + i, None, (False, tops), sides=10 if QUICK else 12, bow=0.004)
+        trunk(q, (x, y, foot(x) if callable(foot) else foot), (x, y, high), wide * 1.02, wide * 0.96, seed * 100 + i, None, (False, tops), sides=10 if QUICK else 12, bow=0.004, step=0.2)
     return around
 
 
-def belt(q, x0, x1, y0, y1, z, r=0.013, turns=3):
+def belt(q, x0, x1, y0, y1, z, r=0.016, turns=2):
     """Rope round the whole of it."""
     c = 0.10
     for k in range(turns):
@@ -306,7 +306,7 @@ def belt(q, x0, x1, y0, y1, z, r=0.013, turns=3):
         for cx, cy, a0 in ((x1 - c, y1 - c, 0), (x0 + c, y1 - c, 90), (x0 + c, y0 + c, 180), (x1 - c, y0 + c, 270)):
             for a in np.radians(np.linspace(a0, a0 + 90, 7)):
                 line.append((cx + math.cos(a) * (c + r * 0.6), cy + math.sin(a) * (c + r * 0.6), z + k * r * 2.1 + 0.006 * math.sin(a * 3 + k)))
-        rope(q, line + line[:1], r)
+        rope(q, line + line[:1], r, every=0.05)
 
 
 def deck(name, long, top, foot, seed):
