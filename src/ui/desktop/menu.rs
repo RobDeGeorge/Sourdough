@@ -7,7 +7,6 @@ use bevy::ui::{UiGlobalTransform, UiSystems};
 use bevy::window::PrimaryWindow;
 use std::collections::BTreeMap;
 
-use super::chart::CARDS;
 use super::keep::{Heading, Kept};
 use super::look::{Act, BORDER, GOLD, MUTED, PANEL, PEARL, bold, font, words};
 use super::place::{compass, whereabouts};
@@ -119,7 +118,6 @@ enum Item {
     Hints,
     Chart,
     ChartNotes,
-    CardShape,
     Compass,
     FullScreen,
     Level,
@@ -164,7 +162,6 @@ fn items(page: Page) -> Vec<Item> {
             Item::Hints,
             Item::Chart,
             Item::ChartNotes,
-            Item::CardShape,
             Item::Compass,
             Item::FullScreen,
         ],
@@ -385,7 +382,6 @@ fn use_item(item: &Item, step: f32, kept: &mut Kept, heading: &mut Heading, now:
         Item::Hints => kept.hints = !kept.hints,
         Item::Chart => kept.chart = !kept.chart,
         Item::ChartNotes => kept.chart_notes = !kept.chart_notes,
-        Item::CardShape => kept.card = (kept.card + if step >= 0.0 { 1 } else { CARDS.len() - 1 }) % CARDS.len(),
         Item::Compass => kept.compass = !kept.compass,
         Item::FullScreen => kept.full_screen = !kept.full_screen,
         Item::Level => kept.graphics.turn(step >= 0.0),
@@ -657,7 +653,6 @@ fn paint(
             Item::Hints => "Key Hints".into(),
             Item::Chart => "Map and Card (H)".into(),
             Item::ChartNotes => "Notes on the Map".into(),
-            Item::CardShape => "Card Shape".into(),
             Item::Compass => "Compass and Place".into(),
             Item::FullScreen => "Full Screen (F11)".into(),
             Item::Level => "All of It".into(),
@@ -675,7 +670,6 @@ fn paint(
             Some(Item::Hints) => on(kept.hints),
             Some(Item::Chart) => on(kept.chart),
             Some(Item::ChartNotes) => on(kept.chart_notes),
-            Some(Item::CardShape) => CARDS[kept.card.min(CARDS.len() - 1)].into(),
             Some(Item::Compass) => on(kept.compass),
             Some(Item::FullScreen) => on(kept.full_screen),
             Some(Item::Level) => format!("< {} >", kept.graphics.level.name()),

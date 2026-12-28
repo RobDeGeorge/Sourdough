@@ -26,8 +26,6 @@ pub struct Kept {
     /// The round map and the card (H), and the open notes on the map.
     pub chart: bool,
     pub chart_notes: bool,
-    /// Which of `CARDS` in chart.rs.
-    pub card: usize,
     pub compass: bool,
     pub full_screen: bool,
     #[serde(deserialize_with = "crate::graphics::read")]
@@ -51,7 +49,7 @@ pub struct Kept {
 
 impl Default for Kept {
     fn default() -> Self {
-        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, hints: false, chart: true, chart_notes: false, card: 2, compass: true, full_screen: false, graphics: Graphics::default(), finer: true, further: 0.0, hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, lamps: BTreeMap::new() }
+        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, hints: false, chart: true, chart_notes: false, compass: true, full_screen: false, graphics: Graphics::default(), finer: true, further: 0.0, hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, lamps: BTreeMap::new() }
     }
 }
 
