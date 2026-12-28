@@ -129,7 +129,7 @@ fn open(
         if let Some((_, mut door)) = near {
             if intent.interact {
                 door.wanted = !door.wanted;
-                ui.write(ToUi::Sound { what: "knock_light", gain: 0.3, way: [0.0, 0.0, 0.0] });
+                ui.write(ToUi::Sound { what: "creak", gain: 0.3, way: [0.0, 0.0, 0.0] });
             }
             state = Some(if door.wanted { "open" } else { "shut" });
             claimed.0 = true;
@@ -141,7 +141,7 @@ fn open(
     }
 }
 
-fn swing(time: Res<Time>, body: Single<&Motion>, mut ajar: ResMut<Ajar>, mut doors: Query<(&mut Door, &mut Transform)>) {
+fn swing(time: Res<Time>, body: Single<&Motion>, mut ajar: ResMut<Ajar>, mut doors: Query<(&mut Door, &mut Transform), Without<PlayerCamera>>, ear: Single<&Transform, With<PlayerCamera>>, mut ui: MessageWriter<ToUi>) {
     ajar.0 = doors.iter().any(|(d, _)| d.porch && (d.wanted || d.now > 0.0));
     for (mut door, mut at) in &mut doors {
         let goal = if door.wanted { 1.0 } else { 0.0 };
@@ -158,6 +158,10 @@ fn swing(time: Res<Time>, body: Single<&Motion>, mut ajar: ResMut<Ajar>, mut doo
         }
         door.now = next;
         at.rotation = door.turned(next);
+        if next == 0.0 {
+            let (gain, way) = super::hearing::heard(&ear, hinge + door.leaf(0.0) * 0.5, 7.0);
+            ui.write(ToUi::Sound { what: "door_shut", gain: gain * 0.5, way });
+        }
     }
 }
 

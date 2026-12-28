@@ -936,6 +936,54 @@ impl<C: BaseAudioContext> Synth<C> {
                 burst!(puff(Lowpass, 480.0, 110.0, 0.7, 0.22, 0.7 * loud + 0.2));
                 burst!(puff(Bandpass, 1900.0, 900.0, 0.8, 0.4, 0.12).attack(0.05).delay(0.05));
             }
+            // A blade through the air: it rises to where it is fastest and falls again. Whoever swings something heavy says so by `loud`.
+            "whoosh" => {
+                let f = 1150.0 - 650.0 * loud;
+                burst!(puff(Bandpass, f * 0.6, f * 1.7, 1.3, 0.12, 1.5).attack(0.07));
+                burst!(puff(Bandpass, f * 1.6, f * 0.5, 1.1, 0.18, 1.2).attack(0.04).delay(0.08));
+            }
+            // Straw round a post: a dull blow, and stalks that break after it.
+            "straw" => {
+                self.ring(to, 105.0, 70.0, 0.11, 0.4, 0.0);
+                burst!(puff(Lowpass, 620.0, 150.0, 0.7, 0.09, 0.8));
+                for i in 0..7 {
+                    let (f, g, d) = (r!(1900.0, 4800.0), r!(0.25, 0.8), 0.012 + i as f32 * 0.022 + r!(0.0, 0.02));
+                    burst!(puff(Bandpass, f, f * 0.7, 2.2, 0.03, g).delay(d));
+                }
+            }
+            // An old hinge: it catches and lets go, ever slower towards the end, and the wood round it hums.
+            "creak" => {
+                let (mut t, mut gap, f) = (0.0, r!(0.020, 0.028), r!(420.0, 560.0));
+                while t < 0.85 {
+                    let bow = (t / 0.85 * std::f32::consts::PI).sin().max(0.05);
+                    let f = f * (1.0 + 0.3 * bow) * r!(0.93, 1.07);
+                    self.ring(to, f, f * 0.94, 0.03, 0.26 * bow, t);
+                    self.ring(to, f * 2.7, f * 2.6, 0.018, 0.10 * bow, t);
+                    burst!(puff(Bandpass, f * 3.1, f * 2.4, 4.0, 0.014, 0.6 * bow).delay(t));
+                    t += gap * r!(0.65, 1.5);
+                    gap *= 1.02;
+                }
+            }
+            // The leaf meets its frame, and the latch falls in.
+            "door_shut" => {
+                self.ring(to, 92.0, 66.0, 0.16, 0.5, 0.0);
+                burst!(puff(Lowpass, 700.0, 140.0, 0.7, 0.08, 0.8));
+                burst!(puff(Bandpass, 2300.0, 1700.0, 3.0, 0.02, 0.9).delay(0.05));
+            }
+            // A dolphin comes up: out in a burst, and a short breath in.
+            "blow" => {
+                burst!(puff(Bandpass, 1050.0, 420.0, 0.9, 0.30, 1.1).attack(0.015));
+                burst!(puff(Bandpass, 2900.0, 1900.0, 0.8, 0.2, 0.22).attack(0.01));
+                burst!(puff(Bandpass, 800.0, 1500.0, 1.6, 0.18, 0.45).attack(0.09).delay(0.36));
+            }
+            // The seal, through wet nostrils: they flutter.
+            "snort" => {
+                for i in 0..6 {
+                    let d = i as f32 * r!(0.035, 0.045);
+                    burst!(puff(Bandpass, r!(480.0, 760.0), 330.0, 1.4, 0.05, 1.3 - 0.17 * i as f32).attack(0.008).delay(d));
+                }
+                burst!(puff(Bandpass, 1300.0, 700.0, 0.8, 0.3, 0.5).attack(0.03));
+            }
             "clang" => {
                 let f = r!(170.0, 230.0);
                 for (by, g, long) in [(1.0, 0.5, 0.7), (2.41, 0.3, 0.5), (3.87, 0.18, 0.34), (5.9, 0.1, 0.2)] {
@@ -1025,7 +1073,8 @@ impl<C: BaseAudioContext> Synth<C> {
 }
 
 /// Everything `play` knows.
-pub const SOUNDS: [&str; 29] = [
+pub const SOUNDS: [&str; 35] = [
+    "whoosh", "straw", "creak", "door_shut", "blow", "snort",
     "slide_soft", "slide_hard",
     "step_sand", "step_grass", "step_dirt", "step_stone", "step_wood", "step_water", "splash", "flare", "hiss", "catch", "oar", "gull", "rung", "hood", "legs", "touchdown", "clang", "laser", "portal_blue", "portal_orange", "portal_open", "portal_no", "portal_through", "knock_heavy", "knock_light", "knock_stone", "drip",
 ];
