@@ -356,7 +356,7 @@ fn take_photos(
     mut exit: MessageWriter<AppExit>,
     behind: Res<crate::world::tiles::Behind>,
     mut patience: Local<u32>,
-    (picture, shoal, crabs, seal, afloat, mut mermaid, mut pod, mut ships, mut tools, mut practice, mut portals): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>, ResMut<crate::world::mermaid::MermaidAt>, ResMut<crate::world::dolphins::PodAt>, Query<&mut crate::world::ship::Ship>, Query<(&mut crate::world::in_hand::Carried, Option<&mut crate::world::in_hand::Tool>)>, ResMut<crate::world::robots::Practice>, ResMut<crate::world::see_through::Portals>),
+    (picture, shoal, crabs, seal, afloat, mut mermaid, mut pod, mut ships, mut tools, mut practice, mut portals): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>, ResMut<crate::world::mermaid::MermaidAt>, ResMut<crate::world::dolphins::PodAt>, Query<&mut crate::world::ship::Ship>, Query<(&mut crate::world::in_hand::Carried, Option<&mut crate::world::in_hand::Tool>, &mut Transform), Without<crate::world::hand_lamp::HandLamp>>, ResMut<crate::world::robots::Practice>, ResMut<crate::world::see_through::Portals>),
 ) {
     // Pictures are only fair once everything has arrived.
     if *settled < 90 {
@@ -439,8 +439,8 @@ fn take_photos(
         portals.0 = two.map(|[at, out]| Some(crate::world::portal::Portal::on(at.into(), out.into(), Vec3::X)));
     }
     if step == PHOTO_FRAMES / 2 && let Some(what) = &view.sword {
-        tools.iter_mut().for_each(|(mut carried, tool)| {
-            carried.show(what);
+        tools.iter_mut().for_each(|(mut carried, tool, mut at)| {
+            carried.show(what, &mut at);
             if let Some(mut tool) = tool {
                 tool.show(what);
             }
