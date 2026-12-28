@@ -143,7 +143,6 @@ pub const CHOICES: [Choice; 5] = [
 ];
 
 impl Graphics {
-    #[cfg(test)]
     /// What the page says of the level. By what was measured, for a name says little: an older fast card
     /// draws "High" on a small screen and not on a large one.
     pub fn about(self, pace: f32) -> String {
@@ -155,6 +154,7 @@ impl Graphics {
         }
     }
 
+    #[cfg(test)]
     pub fn of(level: Level) -> Self {
         let mut new = Self::default();
         new.choose(level);
