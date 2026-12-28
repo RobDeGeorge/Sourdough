@@ -365,10 +365,10 @@ mod tests {
         assert_eq!((FARS[f.wide], SIZES[f.step]), (4.0, 1.0));
         play(&mut f, 240.0, 0.002, 30.0, false);
         assert_eq!((FARS[f.wide], SIZES[f.step]), (4.0, 1.5));
-        // The owner's 183 a second leaves room for some of it, down to 120; a slow machine gets none.
+        // The owner's 183 a second at 2.5 (note 77) leaves room for the rest, for 120 are enough; a slow machine gets none.
         let mut f = Finer { screen: 240.0, ..default() };
-        walk(&mut f, 1.0 / 183.0, 1.1, 60.0);
-        assert_eq!((FARS[f.wide], SIZES[f.step]), (3.0, 1.0));
+        walk(&mut f, 1.0 / (183.0 * 1.1f32.powi(3)), 1.1, 60.0);
+        assert_eq!((FARS[f.wide], SIZES[f.step]), (4.0, 1.0));
         // Dearer than thought: back one step, and there it stays for a good while.
         let mut f = Finer { screen: 240.0, wide: 4, trying: true, ..default() };
         walk(&mut f, 1.0 / 160.0, 1.1, 20.0);
