@@ -282,6 +282,7 @@ def main():
          "places": recipe.places() if hasattr(recipe, "places") else [],
          "ways": recipe.ways() if hasattr(recipe, "ways") else [],
          "hole": recipe.hole() if hasattr(recipe, "hole") else None,
+         "stills": recipe.stills(baked(a.out, recipe.SIZE, points)) if hasattr(recipe, "stills") else [],
          "streams": recipe.waters(baked(a.out, recipe.SIZE, points)) if hasattr(recipe, "waters") else []}) + "\n")
 
 
