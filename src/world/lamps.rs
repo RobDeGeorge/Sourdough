@@ -85,11 +85,18 @@ impl StandingLamp {
     pub fn new(name: &'static str) -> Self {
         Self { name, lit: 0.0, fresh: true }
     }
+
+    #[cfg(feature = "autotest")]
+    pub fn name(&self) -> &str {
+        self.name
+    }
 }
 
 fn burn_standing(time: Res<Time>, area: Res<CurrentArea>, hand: Res<ByHand>, now: Res<Now>, mut lamps: Query<&mut StandingLamp>) {
+    // The first lamp that is no fire says what the hour asks of them all.
+    let like = area.layout.lights.iter().position(|l| !l.is_fire()).map(|i| i + area.layout.beacons.len());
     for mut lamp in &mut lamps {
-        let hour = now.by_hour.get(area.layout.beacons.len()).copied().unwrap_or(0.0);
+        let hour = like.and_then(|i| now.by_hour.get(i)).copied().unwrap_or(0.0);
         let set = hand.set.get(lamp.name);
         let goal = set.map_or(hour, |&lit| lit as u8 as f32);
         let step = time.delta_secs().min(0.1) / TAKES;
