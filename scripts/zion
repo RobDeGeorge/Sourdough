@@ -347,9 +347,14 @@ def drawn(program, at, settings, to, limit):
 ZION_FROM = time.mktime((2026, 12, 28, 0, 25, 0, 0, 0, -1))  # until then somebody walks there with sound (claude-9)
 
 
-def usual(what):
+ZION_SPARED = time.mktime((2026, 12, 28, 9, 0, 0, 0, 0, -1))  # until then its disk is for the bus's release only (claude-9)
+
+
+def usual(what, release=False):
     """Which machines, the one to be asked first in front. The bus and its pictures on zion, checks and unit tests on rhea,
     and each lends the other a hand (the owner: zion is free at night, rhea stays on)."""
+    if time.time() < ZION_SPARED and (what == "cargo" or what == "build" and not release):
+        return ["rhea"]
     hosts = ["rhea", "zion"] if what == "cargo" else ["zion", "rhea"]
     return hosts if time.time() >= ZION_FROM else ["rhea"]
 
@@ -579,7 +584,7 @@ def main():
             afar.stop("it goes first: scripts/zion cargo --on zion|rhea check ...")
         sys.exit(cargo(words, only))
     global HOST
-    only = ["zion", "rhea"] if what == "look" else usual(what)
+    only = ["zion", "rhea"] if what == "look" else usual(what, "--release" in words)
     if "--on" in words[:-1]:
         at = words.index("--on")
         only = [words[at + 1]]
