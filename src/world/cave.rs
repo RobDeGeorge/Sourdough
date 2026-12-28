@@ -26,6 +26,10 @@ use crate::switches::{Switch, Switches};
 const FILE: &str = "things/cave.glb";
 /// The part with the mouth; the others are seen only from inside.
 const MOUTH: &str = "Cave_0";
+/// The part that comes out behind the waterfall (note 67), with the face of the cliff round it.
+const BACK: &str = "Cave_3";
+/// Where that is, to the side of the mouth.
+const BACK_AT: f32 = 14.5;
 /// Metres from the mouth that cover the farthest corner of the cave, and some.
 const INSIDE: f32 = 60.0;
 const SEEN: f32 = 500.0;
@@ -61,7 +65,9 @@ impl Hollow {
     pub(super) fn inside(p: Vec3) -> f32 {
         let deep = ((-p.z - 0.5) / 9.5).clamp(0.0, 1.0);
         // Not on the hill above it, nor beside it.
-        let within = p.z > -INSIDE && p.x.abs() < 25.0 && (-6.0..5.5).contains(&p.y);
+        let within = p.z > -INSIDE && p.x > -25.0 && (-6.0..5.5).contains(&p.y);
+        // Towards the way out behind the fall one hears that again.
+        let deep = deep.min(((BACK_AT - p.x) / 9.0).clamp(0.0, 1.0));
         if within { deep * deep * (3.0 - 2.0 * deep) } else { 0.0 }
     }
 }
@@ -141,14 +147,15 @@ fn set_down(
     for (name, shape) in &gltf.named_meshes {
         for part in shapes.get(shape).into_iter().flat_map(|s| &s.primitives) {
             let Some(mesh) = sheets.get(&part.mesh) else { continue };
-            let out = if **name == *MOUTH { SEEN } else { INSIDE };
+            let outside = [MOUTH, BACK].contains(&&**name);
+            let out = if outside { SEEN } else { INSIDE };
             let paint = match &**name {
                 STONES | COBBLES => &stone,
                 ASHES => &ash,
                 _ => &land.paint,
             };
             let mut piece = commands.spawn((Name::new(name.to_string()), Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), Transform::default(), VisibilityRange::abrupt(0.0, out), ChildOf(whole)));
-            if **name != *MOUTH {
+            if !outside {
                 piece.insert(NotShadowCaster);
             }
             if ![COBBLES, ASHES].contains(&&**name)
@@ -172,6 +179,9 @@ mod tests {
         assert_eq!(Hollow::inside(Vec3::new(0.0, 1.7, 2.0)), 0.0);
         assert!(Hollow::inside(Vec3::new(1.0, 1.7, -5.0)) > 0.2 && Hollow::inside(Vec3::new(-5.0, 0.0, -40.0)) == 1.0);
         assert_eq!(Hollow::inside(Vec3::new(0.0, 14.0, -20.0)), 0.0);
+        // Nor is the pool under the waterfall, and in the passage behind it one hears it come.
+        assert_eq!(Hollow::inside(Vec3::new(18.0, 0.4, -41.0)), 0.0);
+        assert!((0.1..0.9).contains(&Hollow::inside(Vec3::new(10.0, 0.4, -42.0))));
     }
 
     #[test]

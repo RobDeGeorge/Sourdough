@@ -433,6 +433,26 @@ def hole():
     return [x - 1.5, -(y + 1.0), x + 1.5, -y]
 
 
+def back():
+    """And where it has none behind the waterfall, for the passage to the same cave (note 67): the cliff is one
+    square of the finest grid thick there. `BACK` and `CLIFF` in blender/cave.py fill it."""
+    return [-2.5, 148.0, -1.0, 149.5]
+
+
+LEDGE = [(2.2, -154.0, 3.45), (1.0, -152.9, 3.25), (-0.1, -151.6, 3.2), (-0.8, -150.4, 3.18), (-1.2, -149.3, 3.15), (-1.25, -148.4, 3.15)]
+
+
+def ledge(land):
+    """A shelf of rock a step above the pool, along the foot of the cliff and in behind the water."""
+    if not near(land, -1, -150, 40):
+        return
+    dist, _, extra = land.along(curve(LEDGE, 12))
+    on = smooth(1.15, 0.70, dist + land.noise(1.6, 2, 113) * 0.22)
+    land.z = np.maximum(land.z, mix(land.z, extra[..., 0] + land.noise(1.1, 2, 114) * 0.03, on))
+    if land.stone is not None:
+        land.stone = np.maximum(land.stone, on)
+
+
 def bar(land):
     """From the green side to the islet: sand just under the water, that falls almost dry at low tide."""
     way_ = [(141, -107, -0.12), (147, -114, -0.30), (150, -122, -0.36), (154, -129, -0.30), (158, -134, 0.05)]
@@ -616,7 +636,7 @@ def after(land):
             worn = worn * smooth(land.sand_top - 0.1, land.sand_top + 0.9, land.z + land.noise(4, 2, 96) * 0.3)
             land.path_weight = np.maximum(before, worn)
     run(land)
-    for built in (cave, steps, boardwalk, bar, well, camp, giants, tide_pools):
+    for built in (cave, ledge, steps, boardwalk, bar, well, camp, giants, tide_pools):
         built(land)
 
 

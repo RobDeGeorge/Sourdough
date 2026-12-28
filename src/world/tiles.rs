@@ -89,6 +89,9 @@ pub struct Plan {
     /// Where the ground is left out, for the way into a cave: least x and z, most x and z.
     #[serde(default)]
     pub(super) hole: Option<[f32; 4]>,
+    /// And for the way in behind the waterfall, which leads to the same cave.
+    #[serde(default)]
+    pub(super) back: Option<[f32; 4]>,
 }
 
 impl Plan {
@@ -200,8 +203,8 @@ struct Own {
     half: f32,
     /// The middle of the square, in the world.
     from: Vec2,
-    /// `hole` of the land's plan.
-    hole: Option<[f32; 4]>,
+    /// `hole` and `back` of the land's plan.
+    holes: [Option<[f32; 4]>; 2],
     /// The middle level of the sea.
     sea: f32,
 }
@@ -211,13 +214,13 @@ const HOLE_STEP: f32 = 1.0;
 
 impl Own {
     fn seen_from(area: &CurrentArea, plan: &Plan, s: Square) -> Own {
-        Own { half: area.def.own_ground.unwrap_or(0.0), from: s.least().as_vec2() + s.wide as f32 * 0.5, hole: plan.hole, sea: area.def.water_level_y.unwrap_or(f32::MIN) }
+        Own { half: area.def.own_ground.unwrap_or(0.0), from: s.least().as_vec2() + s.wide as f32 * 0.5, holes: [plan.hole, plan.back], sea: area.def.water_level_y.unwrap_or(f32::MIN) }
     }
 
     /// Whether the piece of ground with this middle, `step` across, is left out for the cave.
     fn open(&self, x: f32, z: f32, step: f32) -> bool {
         let p = self.from + Vec2::new(x, z);
-        step <= HOLE_STEP && self.hole.is_some_and(|[a, b, c, d]| p.x > a && p.x < c && p.y > b && p.y < d)
+        step <= HOLE_STEP && self.holes.iter().flatten().any(|[a, b, c, d]| p.x > *a && p.x < *c && p.y > *b && p.y < *d)
     }
 
     /// How far inside its edge a spot is; `x` and `z` from the middle of the square.
@@ -1228,7 +1231,7 @@ mod tests {
     fn the_land_leaves_room_for_ground_of_the_scene() {
         let raw = file();
         // The place ends in the middle of the square, going along x.
-        let own = Own { half: 60.0, from: Vec2::new(60.0, 0.0), hole: None, sea: 0.0 };
+        let own = Own { half: 60.0, from: Vec2::new(60.0, 0.0), holes: [None; 2], sea: 0.0 };
         let mesh = ground(&points(&raw), STEPS, 8.0, own).unwrap();
         let shape = solid(&points(&raw), STEPS, 8.0, own);
         let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().to_vec();
@@ -1244,7 +1247,7 @@ mod tests {
         assert!(faces.chunks(3).take(STEPS * STEPS * 2).all(|f| f.iter().any(|&v| at[v][0] >= 0.0) || f.iter().any(|&v| v >= 25)));
         let (far, _) = shape.cast_ray(Vec3::ZERO, Quat::IDENTITY, Vec3::new(-3.9, 100.0, 0.0), Vec3::NEG_Y, 200.0, true).expect("ground");
         assert!(100.0 - far < whole.height(0, 2) - 0.5);
-        let inside = Own { half: 60.0, from: Vec2::ZERO, hole: None, sea: 0.0 };
+        let inside = Own { half: 60.0, from: Vec2::ZERO, holes: [None; 2], sea: 0.0 };
         assert!(ground(&points(&raw), STEPS, 8.0, inside).is_none());
     }
 
@@ -1252,11 +1255,11 @@ mod tests {
     fn the_way_into_the_cave_is_open() {
         let raw = file();
         // Squares of two metres; the hole is one of them, not in the middle.
-        let own = Own { half: 0.0, from: Vec2::new(100.0, 50.0), hole: Some([102.0, 48.0, 104.0, 50.0]), sea: 0.0 };
+        let own = Own { half: 0.0, from: Vec2::new(100.0, 50.0), holes: [None, Some([102.0, 48.0, 104.0, 50.0])], sea: 0.0 };
         let whole = |k: usize| k as f32 * 2.0 - 3.0;
         // As on the finest grid: the ground is asked for in pieces of a metre at most.
         assert!(!own.open(3.0, -1.0, 2.0) && own.open(3.0, -1.0, 1.0));
-        let small = Own { from: Vec2::new(100.0, 50.0), hole: Some([101.0, 49.0, 102.0, 50.0]), ..default() };
+        let small = Own { from: Vec2::new(100.0, 50.0), holes: [Some([101.0, 49.0, 102.0, 50.0]), None], ..default() };
         let shape = solid(&points(&raw), STEPS, 4.0, small);
         let drawn = ground(&points(&raw), STEPS, 4.0, small).unwrap().indices().unwrap().len();
         assert_eq!(ground(&points(&raw), STEPS, 4.0, Own::default()).unwrap().indices().unwrap().len() - drawn, 6);
