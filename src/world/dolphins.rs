@@ -15,6 +15,7 @@ use super::painted::{Kind, Painted, PaintedLight};
 use super::surf::Surf;
 use super::tiles::{Land, Plan, Raw};
 use super::water::Sea;
+use crate::messages::ToUi;
 use crate::area::{CurrentArea, InArea};
 use crate::player::{Player, PlayerCamera};
 use crate::state::AppState;
@@ -108,7 +109,7 @@ fn live(
     (time, clock): (Res<Time>, Res<Clock>),
     (eye, body): (Single<&Transform, With<PlayerCamera>>, Query<Entity, With<Player>>),
     mut shifts: MessageReader<Shifted>,
-    mut splashes: MessageWriter<crate::world::Splash>,
+    (mut splashes, mut ui): (MessageWriter<crate::world::Splash>, MessageWriter<ToUi>),
     mut known: ResMut<PodAt>,
     mut paints: ResMut<Assets<Painted>>,
     mut whole: Query<(&Dolphin, &Children, &mut Transform, &mut Visibility), (Without<PlayerCamera>, Without<Shape>)>,
@@ -140,8 +141,13 @@ fn live(
     let (steps, dt) = if called { (36, 1.0 / 30.0) } else { (usize::from(dt > 0.0), dt) };
     for _ in 0..steps {
         for event in dolphins.pod.step(&here, &seen, dt) {
-            if let Event::Splash { at, strength } = event {
-                splashes.write(crate::world::Splash { at, strength });
+            match event {
+                Event::Splash { at, strength } => _ = splashes.write(crate::world::Splash { at, strength }),
+                Event::Breath { at } => {
+                    let (gain, way) = super::hearing::heard(&eye, at, 2e+01);
+                    ui.write(ToUi::Sound { what: "blow", gain: gain * 0.55, way });
+                }
+                _ => {}
             }
         }
     }
