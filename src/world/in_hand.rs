@@ -32,10 +32,10 @@ const TALL: f32 = 1.75;
 /// As far as one reaches for it.
 const REACH: f32 = 2.3;
 /// What stands no further from the eye than this is struck, if one looks at it, give or take so much to the side.
-/// The arm goes out as far as the blade needs to get there.
+/// The arm goes out as far as the blade needs to get there, but no further than the sleeve is long: `gloves.rs`.
 const STRIKES: f32 = 2.0;
 const BESIDE: f32 = 0.24;
-const REACHES_OUT: f32 = 0.60;
+pub(super) const REACHES_OUT: f32 = 0.30;
 /// Where along the blade it is felt for what it meets.
 const FEELS: [f32; 4] = [0.30, 0.52, 0.72, 0.95];
 
