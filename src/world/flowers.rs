@@ -209,7 +209,7 @@ impl Spot {
 const PLOT: f32 = 8.0;
 /// Never more triangles than this all told, whatever the recipe asks for. Most of them are the
 /// drawings for close by, of which only a few plots are ever seen at once: they cost memory, 30 MB a million.
-const MOST_TRIANGLES: usize = 4_000_000;
+const MOST_TRIANGLES: usize = 4_500_000;
 /// Only where somebody can come near, as mullein.
 const REACH: f32 = 75.0;
 
@@ -439,10 +439,10 @@ impl<'a> Shape<'a> {
     fn leaves(&mut self, spot: &Spot, root: Vec3, spread: f32) {
         let r = |i: u32| pseudo_rand(spot.seed.wrapping_mul(211).wrapping_add(700 + i));
         let (many, long, wide, rise) = match spot.kind {
-            Kind::Thrift => ([22, 7], 0.085, 0.0028, 0.85),
-            Kind::Trefoil => ([20, 6], 0.026, 0.0092, 0.35),
-            Kind::Daisy => ([7, 3], 0.075, 0.0085, 0.55),
-            Kind::Buttercup => ([9, 4], 0.070, 0.0130, 0.70),
+            Kind::Thrift => ([14, 6], 0.085, 0.0038, 0.85),
+            Kind::Trefoil => ([12, 5], 0.030, 0.0110, 0.35),
+            Kind::Daisy => ([6, 3], 0.075, 0.0085, 0.55),
+            Kind::Buttercup => ([7, 3], 0.075, 0.0130, 0.70),
         };
         let green = Vec3::from(self.recipe.leaf);
         let grown = if self.simple == 0 { 1.0 } else { 1.7 };
