@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use avian3d::parry::shape::{HeightFieldCellStatus, SharedShape};
 use avian3d::prelude::*;
 use bevy::asset::{AssetLoader, LoadContext, RenderAssetUsages, io::Reader};
 use bevy::ecs::system::SystemParam;
@@ -73,6 +74,9 @@ pub struct Plan {
     /// Points along the paths, a step and a half apart.
     #[serde(default)]
     pub(super) ways: Vec<Vec2>,
+    /// Where the ground is left out, for the way into a cave: least x and z, most x and z.
+    #[serde(default)]
+    pub(super) hole: Option<[f32; 4]>,
 }
 
 impl Plan {
@@ -184,11 +188,22 @@ struct Own {
     half: f32,
     /// The middle of the square, in the world.
     from: Vec2,
+    /// `hole` of the land's plan.
+    hole: Option<[f32; 4]>,
 }
 
+/// Coarser ground than this has no hole: from so far off the mouth of the cave is painted on.
+const HOLE_STEP: f32 = 1.0;
+
 impl Own {
-    fn seen_from(area: &CurrentArea, s: Square) -> Own {
-        Own { half: area.def.own_ground.unwrap_or(0.0), from: s.least().as_vec2() + s.wide as f32 * 0.5 }
+    fn seen_from(area: &CurrentArea, plan: &Plan, s: Square) -> Own {
+        Own { half: area.def.own_ground.unwrap_or(0.0), from: s.least().as_vec2() + s.wide as f32 * 0.5, hole: plan.hole }
+    }
+
+    /// Whether the piece of ground with this middle, `step` across, is left out for the cave.
+    fn open(&self, x: f32, z: f32, step: f32) -> bool {
+        let p = self.from + Vec2::new(x, z);
+        step <= HOLE_STEP && self.hole.is_some_and(|[a, b, c, d]| p.x > a && p.x < c && p.y > b && p.y < d)
     }
 
     /// How far inside its edge a spot is; `x` and `z` from the middle of the square.
@@ -589,7 +604,7 @@ fn draw(
     let mut changed = false;
     for s in missing {
         let Some(points) = land.points(plan, &raws, s) else { continue };
-        let own = Own::seen_from(&area, s);
+        let own = Own::seen_from(&area, plan, s);
         let part = commands
             .spawn((InArea, Name::new("Tile"), Transform::from_translation(s.middle(*origin)), Visibility::Hidden))
             .id();
@@ -652,7 +667,7 @@ fn set_down(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>,
         };
         let part = commands
             .spawn((InArea, Heights, Name::new("Ground"), Transform::from_translation(s.middle(*origin)), Visibility::default()))
-            .with_child((RigidBody::Static, solid(&points, plan.patch, s.wide as f32, Own::seen_from(&area, *s)), Transform::default()))
+            .with_child((RigidBody::Static, solid(&points, plan.patch, s.wide as f32, Own::seen_from(&area, plan, *s)), Transform::default()))
             .id();
         land.solid.insert(*s, part);
         // One a frame, but all of them before anybody arrives.
@@ -741,7 +756,7 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, mu
         if !one_thread && meadow.left.is_none() {
             let Some(task) = &mut meadow.coming else {
                 if coming < MEADOWS_AT_ONCE && let Some(kept) = land.keep(plan, &raws, s) {
-                    let (patch, own, wood, paint, recipes) = (plan.patch, Own::seen_from(&area, s), area.def.wood, land.grass_paint.clone(), area.recipes.clone());
+                    let (patch, own, wood, paint, recipes) = (plan.patch, Own::seen_from(&area, plan, s), area.def.wood, land.grass_paint.clone(), area.recipes.clone());
                     meadow.coming = Some(AsyncComputeTaskPool::get().spawn(async move {
                         let mut grown = Grown::default();
                         (0..across * across).for_each(|k| sprout(&kept.points(), patch, s, k, own, wood, &recipes, &taken, &mut grown));
@@ -759,7 +774,7 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, mu
         while !meadow.done {
             if meadow.beds_done < across * across {
                 let _watch = super::survey::watch("one bed");
-                sprout(&points, plan.patch, s, meadow.beds_done, Own::seen_from(&area, s), area.def.wood, &area.recipes, &taken, &mut meadow.grown);
+                sprout(&points, plan.patch, s, meadow.beds_done, Own::seen_from(&area, plan, s), area.def.wood, &area.recipes, &taken, &mut meadow.grown);
                 meadow.beds_done += 1;
             } else {
                 let left = meadow.left.get_or_insert_with(|| Box::new(std::mem::take(&mut meadow.grown).pieces(&land.grass_paint).map(|piece| (piece, None))));
@@ -842,7 +857,17 @@ fn solid(points: &Points, steps: usize, wide: f32, own: Own) -> Collider {
     let step = wide / steps as f32;
     let place = |k: usize| k as f32 * step - wide * 0.5;
     let heights = (0..=steps).map(|i| (0..=steps).map(|k| points.height(i, steps - k) - own.dip(place(i), place(k), step)).collect()).collect();
-    Collider::heightfield(heights, Vec3::new(wide, 1.0, wide))
+    let whole = Collider::heightfield(heights, Vec3::new(wide, 1.0, wide));
+    let middle = |k: usize| place(k) + step * 0.5;
+    let open: Vec<(usize, usize)> = (0..steps).flat_map(|i| (0..steps).map(move |k| (i, k))).filter(|&(i, k)| own.open(middle(i), middle(k), step)).collect();
+    if open.is_empty() {
+        return whole;
+    }
+    let mut field = whole.shape_scaled().as_heightfield().expect("a field of heights").clone();
+    for (i, k) in open {
+        field.set_cell_status(k, i, HeightFieldCellStatus::CELL_REMOVED);
+    }
+    SharedShape::new(field).into()
 }
 
 /// Ground in tiles, a field of heights. Rays go through it quickly, but asking how near
@@ -943,6 +968,9 @@ fn ground(points: &Points, steps: usize, wide: f32, own: Own) -> Option<Mesh> {
         for i in 0..steps {
             let [a, b, c, d] = [p(i, j), p(i + 1, j), p(i + 1, j + 1), p(i, j + 1)];
             if [a, b, c, d].iter().all(|&v| own.dip(at[v as usize][0], at[v as usize][2], step) > 0.0) {
+                continue;
+            }
+            if own.open((i as f32 + 0.5) * step - wide * 0.5, wide * 0.5 - (j as f32 + 0.5) * step, step) {
                 continue;
             }
             // Along the flatter diagonal, as in blender/make_land.py: ridges stay crisp.
@@ -1115,7 +1143,7 @@ mod tests {
     fn the_land_leaves_room_for_ground_of_the_scene() {
         let raw = file();
         // The place ends in the middle of the square, going along x.
-        let own = Own { half: 60.0, from: Vec2::new(60.0, 0.0) };
+        let own = Own { half: 60.0, from: Vec2::new(60.0, 0.0), hole: None };
         let mesh = ground(&points(&raw), STEPS, 8.0, own).unwrap();
         let shape = solid(&points(&raw), STEPS, 8.0, own);
         let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().to_vec();
@@ -1131,8 +1159,29 @@ mod tests {
         assert!(faces.chunks(3).take(STEPS * STEPS * 2).all(|f| f.iter().any(|&v| at[v][0] >= 0.0) || f.iter().any(|&v| v >= 25)));
         let (far, _) = shape.cast_ray(Vec3::ZERO, Quat::IDENTITY, Vec3::new(-3.9, 100.0, 0.0), Vec3::NEG_Y, 200.0, true).expect("ground");
         assert!(100.0 - far < whole.height(0, 2) - 0.5);
-        let inside = Own { half: 60.0, from: Vec2::ZERO };
+        let inside = Own { half: 60.0, from: Vec2::ZERO, hole: None };
         assert!(ground(&points(&raw), STEPS, 8.0, inside).is_none());
+    }
+
+    #[test]
+    fn the_way_into_the_cave_is_open() {
+        let raw = file();
+        // Squares of two metres; the hole is one of them, not in the middle.
+        let own = Own { half: 0.0, from: Vec2::new(100.0, 50.0), hole: Some([102.0, 48.0, 104.0, 50.0]) };
+        let whole = |k: usize| k as f32 * 2.0 - 3.0;
+        // As on the finest grid: the ground is asked for in pieces of a metre at most.
+        assert!(!own.open(3.0, -1.0, 2.0) && own.open(3.0, -1.0, 1.0));
+        let small = Own { from: Vec2::new(100.0, 50.0), hole: Some([101.0, 49.0, 102.0, 50.0]), ..default() };
+        let shape = solid(&points(&raw), STEPS, 4.0, small);
+        let drawn = ground(&points(&raw), STEPS, 4.0, small).unwrap().indices().unwrap().len();
+        assert_eq!(ground(&points(&raw), STEPS, 4.0, Own::default()).unwrap().indices().unwrap().len() - drawn, 6);
+        for i in 0..STEPS {
+            for k in 0..STEPS {
+                let (x, z) = (whole(i) * 0.5, whole(k) * 0.5);
+                let hit = shape.cast_ray(Vec3::ZERO, Quat::IDENTITY, Vec3::new(x + 0.1, 100.0, z + 0.05), Vec3::NEG_Y, 200.0, true);
+                assert_eq!(hit.is_none(), (i, k) == (3, 1), "square {i} {k}");
+            }
+        }
     }
 
     #[test]

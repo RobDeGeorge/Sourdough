@@ -281,6 +281,7 @@ def main():
          "calm": calm(a.out, recipe.SIZE, points, recipe.WATER),
          "places": recipe.places() if hasattr(recipe, "places") else [],
          "ways": recipe.ways() if hasattr(recipe, "ways") else [],
+         "hole": recipe.hole() if hasattr(recipe, "hole") else None,
          "streams": recipe.waters(baked(a.out, recipe.SIZE, points)) if hasattr(recipe, "waters") else []}) + "\n")
 
 
