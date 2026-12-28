@@ -24,11 +24,18 @@ const LONGEST: f32 = 150.0;
 
 /// How many programs are still being made, and how many there are in all.
 #[derive(Resource, Clone, Default)]
-struct Waiting(Arc<AtomicUsize>, Arc<AtomicUsize>, Missing);
+pub(super) struct Waiting(Arc<AtomicUsize>, Arc<AtomicUsize>, Missing);
+
+impl Waiting {
+    /// Whether the graphics card has all it was asked for so far.
+    pub fn over(&self) -> bool {
+        self.0.load(Relaxed) == 0
+    }
+}
 
 /// Whether somebody wants to know what is missing, and then the names of it.
 #[derive(Clone, Default)]
-struct Missing(Arc<AtomicBool>, Arc<Mutex<Vec<String>>>);
+pub(super) struct Missing(Arc<AtomicBool>, Arc<Mutex<Vec<String>>>);
 
 /// Whether the window has shown anything yet.
 #[derive(Resource)]
