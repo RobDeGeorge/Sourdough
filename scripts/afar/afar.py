@@ -132,13 +132,19 @@ def full(host, what, many=1):
 
 @contextlib.contextmanager
 def place(host, what, many=1):
-    """One of so many places for `what` on that machine; gives its number, and waits while all are taken."""
-    told = False
-    while not (got := next(((n, lock) for n in range(many) if (lock := grab(f".{host}-{what}-{n}.lock"))), None)):
+    """One of so many places for `what` on that machine; gives its number, and waits while all are taken.
+    A full check (MT_FIRST) gets the next one that falls free: everybody's going live waits for it. What runs, runs on."""
+    told, name = False, f".{host}-{what}-first.lock"
+    first = open(os.path.join(WORK, name), "a") if os.environ.get("MT_FIRST") else None
+    if first:
+        fcntl.flock(first, fcntl.LOCK_SH)
+    while not (got := (first or not taken(name)) and next(((n, lock) for n in range(many) if (lock := grab(f".{host}-{what}-{n}.lock"))), None)):
         if not told:
             print(f"waiting: {'another ' + what + ' goes' if many == 1 else f'{many} {what}s go'} on {host} already", flush=True)
             told = True
         time.sleep(1)
+    if first:
+        first.close()
     try:
         yield got[0]
     finally:

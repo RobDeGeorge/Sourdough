@@ -1072,7 +1072,7 @@ prepare() { # commit
     [ -e "$at/.git" ] || git worktree add -q --detach "$at" "$c"
     git -C "$at" checkout -q --force --detach "$c" && git -C "$at" clean -fdq &&
       python3 "$TOOLS/scripts/made.py" ready "$at" "$c" && python3 "$TOOLS/scripts/made.py" swap "$at" "$c" || exit 0
-    cd "$at"; mkdir -p target "$QUICK"
+    cd "$at"; mkdir -p target "$QUICK"; export MT_FIRST=1
     ls -dt "$READY"/program-* 2>/dev/null | tail -n +7 | xargs -r rm -rf; find "$READY" -maxdepth 1 -name '*-tests' -mtime +7 -delete
     name=$(git rev-parse HEAD | cut -c1-9) jobs=()
     find target/zion -mindepth 1 -maxdepth 1 ! -name "$name*" -exec rm -rf {} + 2>/dev/null || true
