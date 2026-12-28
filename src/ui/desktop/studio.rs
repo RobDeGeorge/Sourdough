@@ -57,17 +57,10 @@ enum Dye {
 /// A piece of a file: the number of its shape and of its paint, how it is dyed, and its name there.
 type Piece = (usize, usize, Dye, &'static str);
 
-const HEAD: [Piece; 4] = [(9, 2, Dye::Skin, "Head"), (2, 1, Dye::None, "Eye_0"), (3, 1, Dye::None, "Eye_1"), (10, 0, Dye::None, "Lashes")];
-/// By `Someone::cut`, `beard` and `top`. Whoever is shaved or wears the cap has nothing more there.
-const GROWN: [(&str, Piece); 7] = [
-    ("crop", (4, 0, Dye::Hair, "Hair_Crop")),
-    ("curls", (5, 0, Dye::Hair, "Hair_Curls")),
-    ("long", (6, 0, Dye::Hair, "Hair_Long")),
-    ("swept", (7, 0, Dye::Hair, "Hair_Swept")),
-    ("tied", (8, 0, Dye::Hair, "Hair_Tied")),
-    ("full", (0, 0, Dye::Hair, "Beard_Full")),
-    ("short", (1, 0, Dye::Hair, "Beard_Short")),
-];
+const HEAD: [Piece; 4] = [(0, 0, Dye::Skin, "Head"), (1, 1, Dye::None, "Eye_0"), (2, 1, Dye::None, "Eye_1"), (3, 2, Dye::None, "Lashes")];
+/// What grows has a file each, by head and by `Someone::cut` or `beard`: a file is read whole, and all hair
+/// together is four times the head. `blender/people/split.py` cuts them. Shaved or under the cap there is none.
+const GROWN: [(&str, &str); 7] = [("crop", "Hair_Crop"), ("curls", "Hair_Curls"), ("long", "Hair_Long"), ("swept", "Hair_Swept"), ("tied", "Hair_Tied"), ("full", "Beard_Full"), ("short", "Beard_Short")];
 const TOPS: [(&str, &[Piece]); 4] = [
     ("gansey", &[(0, 0, Dye::None, "Top_Gansey")]),
     ("oilskin", &[(1, 0, Dye::None, "Top_Oilskin")]),
@@ -109,8 +102,8 @@ fn pieces(who: &Someone) -> Vec<(String, Piece, Vec3)> {
     let skin = linear(SKINS[who.skin]) / Vec3::from(head.tone);
     let hair = linear(HAIRS[who.hair]) / HAIR;
     let own = format!("page/{}", head.id);
-    let grown = GROWN.iter().filter(|(id, _)| *id == who.cut || *id == who.beard).map(|(_, p)| p);
-    let mut all: Vec<_> = HEAD.iter().chain(grown).map(|p| (own.clone(), *p)).collect();
+    let mut all: Vec<_> = HEAD.iter().map(|p| (own.clone(), *p)).collect();
+    all.extend(GROWN.iter().filter(|(id, _)| *id == who.cut || *id == who.beard).map(|(id, name)| (format!("{own}-{id}"), (0, 0, Dye::Hair, *name))));
     all.extend(TOPS.iter().filter(|(id, _)| *id == who.top).flat_map(|(_, p)| p.iter()).map(|p| ("page/tops".into(), *p)));
     if who.cut == "cap" {
         all.push(("mara".into(), CAP));
