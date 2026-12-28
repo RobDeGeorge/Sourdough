@@ -6,6 +6,7 @@
   "cave": { "on": true, "reload": true, "what": "the cave in the east foot of the island's hill; off, its hole in the ground stays open" },
   "fallen_pine": { "on": true, "reload": true, "what": "the fallen pine, the fallen redwood, the stumps and the dead branches in the pine wood of the island" },
   "anemones": { "on": true, "reload": true, "what": "red anemones on the walls of the tide pools" },
+  "comb": { "on": true, "reload": true, "what": "the shell comb on the ledge by the black pool, deep in the cave" },
   "crabs": { "on": true, "reload": true, "what": "the shore crabs at the tide line" },
   "dolphins": { "on": false, "reload": true, "what": "four dolphins off the cove on most evenings" },
   "mermaid": { "on": true, "reload": true, "what": "she who comes off the island's headland on one evening in five, from half past six until five" },
@@ -28,5 +29,6 @@
   "stream_ferns": { "on": true, "reload": true, "what": "ferns on the banks of the stream; only with stream_stones" },
   "stream_stones": { "on": true, "reload": true, "what": "the wet stones round the pool and in the banks of the stream, and the stepping stones at the ford" },
   "wood_fern": { "on": true, "reload": true, "what": "fern in thickets in the dense pine wood of the island; its numbers are in recipes/bracken.json" },
-  "yard": { "on": true, "reload": true, "what": "the workshop yard of the island: the open shed with its bench and lantern, timber, sawhorses, grindstone, cart and the round paving" }
+  "yard": { "on": true, "reload": true, "what": "the workshop yard of the island: the open shed with its bench and lantern, timber, sawhorses, grindstone, cart and the round paving" },
+  "yard_lantern": { "on": true, "reload": true, "what": "the second lantern of the yard, on the handcart; only with yard" }
 }
