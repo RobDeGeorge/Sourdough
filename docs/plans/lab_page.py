@@ -14,6 +14,7 @@ LOOKS = {
     3: ("Landed on six legs", "Round and white, more than three metres over the meadow, with a ring of windows and a ramp with lit edges.",
         ["The boldest: it looks as if it had just landed, like your ship", "The best view: over the cliff to the sea and into the trees", "One robot less, and the smallest portal room of the three"]),
 }
+SIZE = {1: "About 12 by 18 m", 2: "About 12 by 18 m", 3: "15 m across"}
 for k, (title, words, points) in LOOKS.items():
     page = Image.new("RGB", (1920, 2050), (20, 23, 27))
     d = ImageDraw.Draw(page)
@@ -26,7 +27,7 @@ for k, (title, words, points) in LOOKS.items():
     page.paste(inside, (0, 1140))
     d.text((50, 1140 + 672), "Inside, with the roof taken off", font=F(26), fill=(255, 255, 255), stroke_width=2, stroke_fill=(0, 0, 0))
     y = 1160
-    for head, lines in (("What is special", points), ("In all three", ["Robots in charging bays, to fetch for practice", "Stands for the portal gun and the laser rifle", "A white room to try portals: blue and orange", "About 12 by 18 m. No tree is felled, the nearest stands more than 6 m off", "Lit by glowing surfaces, no lamp is needed"])):
+    for head, lines in (("What is special", points), ("In all three", ["Robots in charging bays, to fetch for practice", "Stands for the portal gun and the laser rifle", "A white room to try portals: blue and orange", f"{SIZE[k]}. No tree is felled, the nearest stands more than 4 m off", "Lit by glowing surfaces, no lamp is needed"])):
         d.text((1320, y), head, font=F(32, True), fill=(120, 214, 240))
         y += 50
         for line in lines:
@@ -41,7 +42,7 @@ for k, (title, words, points) in LOOKS.items():
                     now = (now + " " + w).strip()
             y += 9
         y += 22
-    d.text((50, 1890), "Drawn at the real place beside the redwoods (your note 68), with the real ground, pines and redwoods, but no birches. The robots and weapons stand in for the ones you will pick.", font=F(25), fill=(150, 158, 162))
-    d.text((50, 1930), "A drawing in another program: the game will look a little different. Nothing is built before you say yes to one of them.", font=F(25), fill=(150, 158, 162))
+    d.text((50, 1890), "Drawn at the real place beside the redwoods (your note 68), with the real ground, pines and redwoods, but no birches.", font=F(25), fill=(150, 158, 162))
+    d.text((50, 1930), "The robots and weapons stand in for the ones you will pick. The game will look a little different. Nothing is built before your Yes.", font=F(25), fill=(150, 158, 162))
     page = page.crop((0, 0, 1920, 1985))
     page.save(TO / f"lab-{k}.jpg", quality=90)

@@ -10,7 +10,7 @@ words = sys.argv[sys.argv.index("--") + 1:]
 OUT, QUICK = pathlib.Path(words[0]).resolve(), "quick" in words
 OUT.mkdir(parents=True, exist_ok=True)
 WHICH = [int(w) for w in words if w in "123"] or [1, 2, 3]
-VIEWS = [w for w in words if w in ("out", "in")] or ["out", "in"]
+VIEWS = ("in",) if "in" in words else ("out", "in")  # "out" is always among the words: the folder
 scene = bpy.context.scene
 G = np.load(next(p for p in (pathlib.Path.cwd() / "ground.npz", pathlib.Path(__file__).resolve().parent / "ground.npz") if p.exists()))
 rng = np.random.default_rng(68)
