@@ -143,7 +143,7 @@ for k in range(rings):
         fatty = soft(-0.15, 0.35, math.sin(t - 0.35))
         tint.append(np.array([1.0, 1, 1]) + side_ * (np.array([3.4, 3.0, 2.8]) * (1 - fatty) + np.array([6.5, 7.0, 6.0]) * fatty) * (0.75 + 0.35 * noise.noise(Vector((x * 90, y * 90, down[k] * 2)))))
 turn_ = np.array(Matrix.Rotation(LEAN, 3, "Z")).T
-steak = mesh("Pan_Meat", turned_(np.array(pts) @ turn_ + (0.004, -0.004, 0.0062) + AT), [tuple(f) for f in grid_faces(rings, sides, True)], uvs, np.clip(np.array(tint), 0, 8), meat)
+steak = mesh("Pan_Meat", turned_(np.array(pts) @ turn_ + (0.004, -0.004, 0.0062) + AT), [tuple(f)[::-1] for f in grid_faces(rings, sides, True)], uvs, np.clip(np.array(tint), 0, 8), meat)
 
 # Fat in the pan, a film that has crept up round the meat, and the bubbles it throws there.
 film = []
