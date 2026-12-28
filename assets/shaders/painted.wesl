@@ -601,12 +601,13 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
         if wide > 0.0 { side += (noise2(p.xz * 0.26 + 3.0) - noise2(sunward * 0.26 + 3.0)) * 0.50 * wide; }
         if mean > 0.0 {
             let clump = noise2(p.xz * 1.25 + 21.0);
-            side += (clump - noise2(sunward * 1.25 + 21.0)) * 0.70 * mean;
-            tops = clump;
+            // From above big clumps look like camouflage: there the small ones carry it.
+            side += (clump - noise2(sunward * 1.25 + 21.0)) * mix(0.70, 0.22, above) * mean;
+            tops = clump * mix(1.0, 0.45, above);
         }
         if small > 0.0 {
             let tuft = noise2(p.xz * 3.1 + 47.0);
-            side += (tuft - noise2(sunward * 3.1 + 47.0)) * 0.40 * small;
+            side += (tuft - noise2(sunward * 3.1 + 47.0)) * mix(0.40, 0.46, above) * small;
             tops += tuft * 0.75 * small;
         }
         // Single tufts, a hand wide: only where a point of the screen is finer than that, on a sharp screen or low over the ground.
@@ -621,7 +622,7 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
         let dry = mix(0.30, smoothstep(0.12, 0.62, tops), mean) * company;
         let foot = mix(0.30, smoothstep(0.05, -0.55, tops), mean);
         c = mix(c, vec3<f32>(0.190, 0.172, 0.082), dry * 0.38 * come);
-        c *= 1.0 + come * (clamp(side * mix(0.70, 0.95, above), -0.30, 0.32) - mix(0.24, 0.32, above) * foot);
+        c *= 1.0 + come * (clamp(side * 0.70, -0.24, 0.26) - mix(0.24, 0.13, above) * foot);
     }
     // Under close pines: brown needles, red where they are fresh, grey where old, with moss in the hollows.
     var needles = needles_at(p.xz, surface.wood);
