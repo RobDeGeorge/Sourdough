@@ -27,7 +27,7 @@ use crate::state::AppState;
 use crate::switches::{Switch, Switches};
 
 const MODEL: &str = "things/robot.glb";
-/// Where the first of them stand, until the laboratory has them: in a row across this place, so far apart.
+/// Where three of them stand, by the smithy: in a row across this place, so far apart. The others have bays in the laboratory.
 const PLACE: &str = "green";
 const ROW: usize = 3;
 const APART: f32 = 2.4;
@@ -138,16 +138,17 @@ impl Plugin for RobotsPlugin {
     }
 }
 
+/// The model, and whether those on the green stand already.
 #[derive(Resource)]
-struct Coming(Handle<Gltf>);
+struct Coming(Handle<Gltf>, bool);
 
-/// Empties called `Robot_1` and so on, which the laboratory keeps for them: -z is where a robot looks.
+/// Empties called `Robot_1` and so on, which the laboratory keeps for them, as long as they are empty: -z is where a robot looks.
 #[derive(Resource, Default)]
 struct Bays(Vec<Entity>);
 
 fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
     if area.def.tiles && switches.on("robots") {
-        commands.insert_resource(Coming(assets.load(MODEL)));
+        commands.insert_resource(Coming(assets.load(MODEL), false));
     }
 }
 
@@ -242,7 +243,7 @@ fn pose(rest: &[Vec3; MANY], bend: impl Fn(usize) -> Vec3, off: Vec3) -> [Transf
 
 fn stand(
     mut commands: Commands,
-    coming: Res<Coming>,
+    mut coming: ResMut<Coming>,
     assets: Res<AssetServer>,
     (land, plans, raws, origin): (Res<Land>, Res<Assets<Plan>>, Res<Assets<Raw>>, Res<Origin>),
     (handles, lore): (Res<AreaHandles>, Res<Assets<Lore>>),
@@ -250,36 +251,45 @@ fn stand(
     (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
     (meshes, looks): (Res<Assets<Mesh>>, Res<Assets<StandardMaterial>>),
     mut painted: ResMut<Assets<Painted>>,
-    places: Query<&GlobalTransform>,
+    places: Query<Ref<GlobalTransform>>,
     mut paints: Local<Option<bevy::platform::collections::HashMap<AssetId<bevy::gltf::GltfMaterial>, Handle<Painted>>>>,
     mut count: Local<u32>,
 ) {
-    if !assets.is_loaded_with_dependencies(&coming.0) {
+    if coming.1 && bays.0.is_empty() || !assets.is_loaded_with_dependencies(&coming.0) {
         return;
     }
     let (Some(gltf), Some(plan), Some(lore)) = (gltfs.get(&coming.0), plans.get(&land.plan), lore.get(&handles.lore)) else { return };
-    // The land comes in pieces, and the laboratory when it is ready: whoever has a place by now stands there.
-    let playing = *state.get() == AppState::Playing;
-    let mut spots: Vec<Transform> = bays.0.iter().filter_map(|b| places.get(*b).ok()).map(|at| at.compute_transform().with_scale(Vec3::ONE)).collect();
-    if spots.is_empty() {
-        let (Some(at), Some(from)) = (plan.place(PLACE), lore.places.get(PLACE)) else {
-            commands.remove_resource::<Coming>();
-            return;
-        };
-        let off = origin.here(IVec2::ZERO);
-        // They look at whoever comes to the place.
-        let ahead = (Vec2::new(from.pos[0], from.pos[2]) - at).normalize_or(Vec2::NEG_Y);
-        for i in 0..ROW {
-            let spot = at + ahead.perp() * (i as f32 - (ROW - 1) as f32 * 0.5) * APART;
-            let Some(high) = land.spot(plan, &raws, spot).map(|s| s.high) else { return };
-            spots.push(Transform::from_xyz(spot.x + off.x, high, spot.y + off.y).with_rotation(Quat::from_rotation_y((-ahead.x).atan2(-ahead.y))));
+    // The land comes in pieces and the laboratory when it is ready, before them or after: each stands as soon as its place is there.
+    let mut spots: Vec<Transform> = vec![];
+    if !coming.1 {
+        if let (Some(at), Some(from)) = (plan.place(PLACE), lore.places.get(PLACE)) {
+            let off = origin.here(IVec2::ZERO);
+            // They look at whoever comes to the place.
+            let ahead = (Vec2::new(from.pos[0], from.pos[2]) - at).normalize_or(Vec2::NEG_Y);
+            let spot = |i: usize| at + ahead.perp() * (i as f32 - (ROW - 1) as f32 * 0.5) * APART;
+            let high: Option<Vec<f32>> = (0..ROW).map(|i| land.spot(plan, &raws, spot(i)).map(|s| s.high)).collect();
+            for (i, high) in high.into_iter().flatten().enumerate() {
+                spots.push(Transform::from_xyz(spot(i).x + off.x, high, spot(i).y + off.y).with_rotation(Quat::from_rotation_y((-ahead.x).atan2(-ahead.y))));
+            }
+            coming.1 = !spots.is_empty();
+        } else {
+            coming.1 = true;
         }
-    } else if !playing {
-        // Their places are only true once the whole of it has been laid out.
+    }
+    // A bay says where it is only in the picture after it has come, and after the middle of the numbers has moved.
+    if *state.get() == AppState::Playing && !origin.is_changed() {
+        bays.0.retain(|bay| match places.get(*bay) {
+            Ok(at) if at.is_added() => true,
+            Ok(at) => {
+                spots.push(at.compute_transform().with_scale(Vec3::ONE));
+                false
+            }
+            Err(_) => false,
+        });
+    }
+    if spots.is_empty() {
         return;
     }
-    commands.remove_resource::<Coming>();
-    bays.0.clear();
     let paints = paints.insert(yard::paints(MODEL, gltf, &assets, &looks, &mut painted, &area));
     let coals = gltf.named_materials.get("Robot_Ember").map(|m| m.id());
 
