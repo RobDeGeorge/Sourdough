@@ -825,7 +825,8 @@ fn bed(points: &Points, patch: usize, s: Square, which: (usize, usize), steps: u
             let mut c = if taken { [1.0, 0.0, 0.0, 1.0] } else { points.cover(i, j) };
             let (x, z) = (i as f32 * step, s.wide as f32 - j as f32 * step);
             // Needles choke the turf. Hard ground, not sand, or marram would come up.
-            let bare = wood.map_or(0.0, |w| w.needles(s.least().as_vec2() + Vec2::new(x, z))) * c[1];
+            let here = s.least().as_vec2() + Vec2::new(x, z);
+            let bare = wood.map_or(0.0, |w| w.needles(here).max(super::wood::under_giant(here))) * c[1];
             (c[1], c[2]) = (c[1] - bare, c[2] + bare);
             at.push([corner.x + x, points.height(i, j), corner.y + z]);
             up.push(points.up(i, j).to_array());

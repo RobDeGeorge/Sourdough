@@ -50,6 +50,8 @@ impl Wood {
 
 const PINE: &str = "things/fallen-pine.glb";
 const STUMPS: &str = "things/stumps.glb";
+const REDWOOD: &str = "things/fallen-redwood.glb";
+const FILES: [&str; 3] = [PINE, STUMPS, REDWOOD];
 
 /// Something that lies or stands in the wood. No tree grows there if the land's recipe says so:
 /// `KEPT` in blender/land/island.py.
@@ -71,7 +73,20 @@ const fn thing(file: &'static str, name: &'static str, at: [f32; 2], turn: f32, 
     Thing { file, name, at: Vec2::new(at[0], at[1]), turn, long, sunk }
 }
 
-const THINGS: [Thing; 8] = [
+/// The fallen giant in the redwood grove, hollow from its broken end, which opens on the way to the headland.
+/// Level ground, no tree nearer than 2.6 m.
+const GIANT: Thing = thing(REDWOOD, "Fallen_Redwood", [-126.0, -23.0], 90.0, 17.0, 0.05);
+
+/// How much of the ground the giant lies on: no grass comes up through its floor.
+pub(super) fn under_giant(p: Vec2) -> f32 {
+    let from = p - GIANT.at;
+    let along = from.dot(Vec2::from_angle(GIANT.turn.to_radians())).clamp(0.5, 16.2);
+    let aside = p.distance(GIANT.at + Vec2::from_angle(GIANT.turn.to_radians()) * along);
+    1.0 - ((aside - 1.5) / 0.5).clamp(0.0, 1.0)
+}
+
+const THINGS: [Thing; 9] = [
+    GIANT,
     // The roots towards the path from the clearing, the crown in the thick of the wood.
     thing(PINE, "Fallen_Pine", [-92.0, 40.5], -90.0, 8.0, 0.05),
     thing(STUMPS, "Stump_Snapped", [-101.5, 39.5], 40.0, 0.0, 0.06),
@@ -100,13 +115,13 @@ impl Plugin for WoodPlugin {
 /// The models, and which of `THINGS` have no ground under them yet.
 #[derive(Resource)]
 struct Coming {
-    files: [(&'static str, Handle<Gltf>); 2],
+    files: [(&'static str, Handle<Gltf>); 3],
     left: Vec<usize>,
 }
 
 fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
     if area.def.tiles && area.def.wood.is_some() && switches.on("fallen_pine") {
-        commands.insert_resource(Coming { files: [PINE, STUMPS].map(|f| (f, assets.load(f))), left: (0..THINGS.len()).collect() });
+        commands.insert_resource(Coming { files: FILES.map(|f| (f, assets.load(f))), left: (0..THINGS.len()).collect() });
     }
     if area.def.tiles && area.def.wood.is_some() && switches.on("wood_fern") {
         commands.insert_resource(Fern::Waits);
@@ -201,8 +216,9 @@ fn lies(turn: f32, long: f32, rise: f32) -> Quat {
 fn shell(name: &str, paint: Option<&str>, mesh: &Mesh) -> Option<Collider> {
     match (name, paint) {
         // One climbs over the trunk; roots, moss and twigs stop nobody.
-        ("Fallen_Pine", Some("Bark")) => collision::collider(None, mesh),
-        ("Fallen_Pine_Earth", _) => collision::collider(Some(SolidDef::Hull), mesh),
+        // One walks into the redwood too.
+        ("Fallen_Pine" | "Fallen_Redwood", Some("Bark")) => collision::collider(None, mesh),
+        ("Fallen_Pine_Earth" | "Fallen_Redwood_Earth", _) => collision::collider(Some(SolidDef::Hull), mesh),
         (n, _) if n.starts_with("Stump_") => collision::collider(Some(SolidDef::Hull), mesh),
         _ => None,
     }
@@ -218,7 +234,7 @@ fn set_down(
     (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
     (meshes, looks): (Res<Assets<Mesh>>, Res<Assets<StandardMaterial>>),
     mut painted: ResMut<Assets<Painted>>,
-    mut paints: Local<Option<[bevy::platform::collections::HashMap<AssetId<bevy::gltf::GltfMaterial>, Handle<Painted>>; 2]>>,
+    mut paints: Local<Option<[bevy::platform::collections::HashMap<AssetId<bevy::gltf::GltfMaterial>, Handle<Painted>>; 3]>>,
 ) {
     if coming.is_added() {
         *paints = None;
@@ -240,9 +256,9 @@ fn set_down(
     let Some((k, t, high, rise)) = ready else { return };
     coming.left.swap_remove(k);
     let paints = paints.get_or_insert_with(|| {
-        [0, 1].map(|i| gltfs.get(&coming.files[i].1).map(|g| yard::paints(coming.files[i].0, g, &assets, &looks, &mut painted, &area)).unwrap_or_default())
+        [0, 1, 2].map(|i| gltfs.get(&coming.files[i].1).map(|g| yard::paints(coming.files[i].0, g, &assets, &looks, &mut painted, &area)).unwrap_or_default())
     });
-    let file = usize::from(t.file == STUMPS);
+    let file = FILES.iter().position(|f| *f == t.file).expect("one of the files");
     let Some(gltf) = gltfs.get(&coming.files[file].1) else { return };
     let here = origin.here(IVec2::ZERO) + t.at;
     let place = Transform::from_xyz(here.x, high - t.sunk, here.y).with_rotation(lies(t.turn, t.long, rise));
@@ -284,6 +300,17 @@ mod tests {
         assert_eq!(area.strewn.iter().filter(common).count(), 3);
         assert!(area.strewn.iter().filter(common).all(|r| r.without.contains(&wood) && r.without.contains(&redwoods)));
         assert!(wood.at.distance(redwoods.at) >= wood.wide + redwoods.wide, "the two woods run into each other");
+    }
+
+    #[test]
+    fn the_giant_lies_among_the_redwoods_and_bare_ground_under_it_only() {
+        let area: AreaDef = serde_json::from_str(include_str!("../../assets/areas/island/area.json")).unwrap();
+        let grove = area.strewn.iter().find(|r| r.kind == "redwood").and_then(|r| r.within).unwrap();
+        let along = |t: f32| GIANT.at + Vec2::from_angle(GIANT.turn.to_radians()) * t;
+        assert!(grove.holds(along(8.0)));
+        assert_eq!(under_giant(along(8.0)), 1.0);
+        assert_eq!(under_giant(along(19.0)), 0.0);
+        assert_eq!(under_giant(along(8.0) + Vec2::X * 2.1), 0.0);
     }
 
     #[test]

@@ -1,0 +1,47 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "to the open end of the giant",
+   "from": [
+    -126,
+    10.6,
+    -1.5
+   ],
+   "to": [
+    -126,
+    -4.0
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "into it, upright",
+   "to": [
+    -126,
+    -14.5
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "and out again",
+   "to": [
+    -126,
+    -3.0
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "its side stops you",
+   "from": [
+    -121.5,
+    10.6,
+    -12.0
+   ],
+   "to": [
+    -130.5,
+    -12.0
+   ],
+   "expect": "blocked"
+  }
+ ]
+}
