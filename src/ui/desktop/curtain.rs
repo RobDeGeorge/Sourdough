@@ -24,7 +24,14 @@ const LONGEST: f32 = 40.0;
 
 /// How many programs are still being made, and how many there are in all.
 #[derive(Resource, Clone, Default)]
-struct Waiting(Arc<AtomicUsize>, Arc<AtomicUsize>);
+pub(super) struct Waiting(Arc<AtomicUsize>, Arc<AtomicUsize>);
+
+impl Waiting {
+    /// Whether the graphics card has all it was asked for so far.
+    pub fn over(&self) -> bool {
+        self.0.load(Relaxed) == 0
+    }
+}
 
 /// Whether the window has shown anything yet.
 #[derive(Resource)]
