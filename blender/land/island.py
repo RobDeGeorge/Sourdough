@@ -233,8 +233,10 @@ def pond(land):
         shelf = smooth(1.07, 0.99, far + land.noise(7, 3, 99) * 0.17 + 0.03)
         land.stone = np.maximum(land.stone, np.maximum(shelf * smooth(2.2, 1.0, out), smooth(-0.8, -1.6, out)))
         # Between them wet earth and gravel, and the turf thins out over it.
-        thin = smooth(1.0, -0.1, out - np.maximum(rim, 0.3) + land.noise(1.4, 2, 96) * 0.8)
-        land.path_weight = np.maximum(land.path_weight, thin * 0.95)
+        # and in places grows down to the water: gravel all round looked like a path.
+        here = smooth(-0.30, 0.22, land.noise(9, 2, 103) + land.noise(2.3, 2, 104) * 0.35)
+        thin = smooth(0.9, -0.5, out - np.maximum(rim, 0.3) * (0.35 + 0.65 * here) + land.noise(1.4, 3, 96) * 0.9)
+        land.path_weight = np.maximum(land.path_weight, thin * (0.25 + 0.6 * here))
 
 
 SHEET = np.linspace(-2.6, 2.6, 14)  # `REACH` and `MANY` in brook.rs
@@ -503,7 +505,10 @@ def giants(land):
     for points, half in SCREE:
         away = land.along(np.array(points, float))[0]
         broken = np.maximum(broken, 0.8 * smooth(half + 1.6, half - 0.4, away + ragged))
-    land.stone = np.maximum(land.stone, broken)
+    # Not one smooth slab: gravel and earth, rock looking through here and there, and turf holding on between.
+    lumps = land.noise(1.5, 3, 105) + land.noise(0.6, 2, 106) * 0.5
+    land.path_weight = np.maximum(land.path_weight, broken * smooth(-0.42, 0.12, lumps) * 0.95)
+    land.stone = np.maximum(land.stone, broken * smooth(0.12, 0.42, land.noise(2.4, 3, 107) + lumps * 0.4))
 
 
 # Pools the tide leaves on the shelf (plan 6), claude-5 fills them: x, y, half long, half wide, depth, turn from north towards west.
