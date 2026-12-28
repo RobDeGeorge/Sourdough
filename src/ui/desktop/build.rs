@@ -137,7 +137,7 @@ impl Book {
         match why {
             Failed::Later(why) => {
                 self.again = Some(now + Duration::from_secs(4));
-                (self.trouble.replace(why.clone()).as_ref() != Some(why)).then(|| format!("{why}. What you change is kept here, and goes there later"))
+                (self.trouble.replace(why.clone()).as_ref() != Some(why)).then(|| format!("Kora cannot take it now: {why}. It is safe here and goes there later"))
             }
             Failed::Never(why) => {
                 if !self.waiting.is_empty() {
