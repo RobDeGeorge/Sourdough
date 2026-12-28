@@ -208,6 +208,9 @@ struct View {
     /// That way was waded, not rowed: as hard as `ripples.rs` does it for two legs.
     #[serde(default)]
     waded: bool,
+    /// `pos` and `target` count from the middle of the first shoal, wherever it is by then.
+    #[serde(default)]
+    shoal: bool,
     /// As if notes had been left here: eye, then what it looked at.
     #[serde(default)]
     marks: Vec<[[f32; 3]; 2]>,
@@ -284,7 +287,7 @@ fn take_photos(
     mut exit: MessageWriter<AppExit>,
     behind: Res<crate::world::tiles::Behind>,
     mut patience: Local<u32>,
-    picture: Option<Res<crate::world::offscreen::Picture>>,
+    (picture, shoal): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>),
 ) {
     // Pictures are only fair once everything has arrived.
     if *settled < 90 {
@@ -348,6 +351,10 @@ fn take_photos(
     }
     *patience = 0;
     photos.frame += 1;
+    if step == 0 && photos.views[index].shoal {
+        let view = &mut photos.views[index];
+        (view.pos, view.target) = ((shoal.0 + Vec3::from(view.pos)).into(), (shoal.0 + Vec3::from(view.target)).into());
+    }
     let view = &photos.views[index];
     if let Some([x, z, strength, ago]) = view.splash
         && step == PHOTO_FRAMES - 12 - (ago as usize).min(27)
