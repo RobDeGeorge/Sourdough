@@ -4,7 +4,7 @@
   "fallen_pine": { "on": true, "reload": true, "what": "the fallen pine, the stumps and the dead branches in the pine wood of the island" },
   "fire_view": { "on": true, "what": "the camp fire's shadows drawn only on the sides whose light falls on something in view; nothing should look different" },
   "flowers": { "on": true, "reload": true, "what": "thrift, daisies, buttercups and trefoil in drifts behind the house; their numbers are in recipes/flowers.json" },
-  "hawthorn": { "on": false, "reload": true, "what": "the thorn trees bent by the wind, on the headland and by the meadow; their numbers are in recipes/hawthorn.json" },
+  "hawthorn": { "on": true, "reload": true, "what": "the thorn trees bent by the wind, on the headland and by the meadow; their numbers are in recipes/hawthorn.json" },
   "heather": { "on": true, "reload": true, "what": "drifts of heather on the headland and by the meadow; their numbers are in recipes/heather.json" },
   "island": { "on": false, "what": "the desktop version opens on the whole island instead of the cove alone; from the next arrival on" },
   "reeds": { "on": true, "reload": true, "what": "beds of reed where the stream meets the lagoon" },
