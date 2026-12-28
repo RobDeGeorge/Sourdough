@@ -19,7 +19,9 @@ The bus, one shared build for everybody. The hour is the next one by that name, 
   scripts/desk bus 23:00 part "what" --state coming|aboard|good|mend|next|out [--where "tp dock"] [--who NAME]
       the same words again change that part. An agent for itself (--as NAME); claude-9 for anybody
 
-Each ends in --as claude-9; bare, or `told` or `bus` alone, needs no name.
+  scripts/desk builds [2026-12-28]         who compiled what today and what for: whole builds and unit test runs
+
+Each ends in --as claude-9; bare, or `told`, `builds` or `bus` alone, needs no name.
 
 Plain words: the owner reads all of it, and why. "own" is your own judgement: say so, they can overrule it.
 What they send from the page counts for order, looks, building and going live. Deleting, money, security,
@@ -192,7 +194,28 @@ def stored():
         stop(f"{BUS} cannot be read. Nothing was changed; its last good state is in the board's history")
 
 
+def builds(day=""):
+    day, by, every = day or datetime.date.today().isoformat(), {}, []
+    try:
+        with open(os.path.join(os.environ.get("MINDTIDE_DASHBOARD", os.path.join(BOARD, "dashboard")), "compiles-who.tsv")) as f:
+            every = [line.rstrip("\n").split("\t") for line in f if line.startswith(day)]
+    except OSError:
+        pass
+    every = [e for e in every if len(e) == 6]
+    if not every:
+        return print(f"nothing is written down for {day}")
+    for _, kind, _, _, who, _ in every:
+        by.setdefault(who, {"build": 0, "tests": 0})[kind] += 1
+    print(f"{day}, from {every[0][0][11:16]}: {sum(b['build'] for b in by.values())} whole builds, {sum(b['tests'] for b in by.values())} unit test runs")
+    for who, b in sorted(by.items(), key=lambda w: -sum(w[1].values())):
+        print(f"  {who:<12} {b['build']:>3} builds {b['tests']:>3} tests")
+    for at, kind, host, folder, who, what in every:
+        print(f"{at[11:16]}  {who:<10} {kind:<5} {host:<4} {folder}: {what}")
+
+
 def main():
+    if sys.argv[1:2] == ["builds"]:
+        return builds(*sys.argv[2:3])
     if sys.argv[1:2] == ["bus"]:
         return bus(sys.argv[2:])
     args, opts, pairs, texts = sys.argv[1:], {}, [], []

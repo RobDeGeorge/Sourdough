@@ -12,13 +12,16 @@
                                         blender/bake_tiles.py does it; the whole is put together here at the end
   photo and walk with --build <commit>  no compiling: the program that was built there for everybody (the bus), with the shaders,
                                         textures, land, views and routes as they lie here, committed or not. Rust of your own is not in it
+  photo and walk without it, from 28 December 00:30: refused where they would compile, for first looks happen on the bus.
+        --alone "why" does it all the same (a crash, a hang, the engine); the why is written down for `scripts/desk builds`
+  build --bus                           this one is the bus: the refusal above names it
   ... --on zion|rhea                    only there. Pictures to be compared belong on one machine
   ... --as-is                           with what is not committed yet. A trial: it counts for no check
 
 `scripts/mt photo`, `walk`, `test` and `quick` come here by themselves. Views and routes are taken as they lie in your
 folder, routes from anywhere in it; and so is land that git leaves out (assets/areas/<name>/tiles and the like).
 
-By itself it takes zion only: rhea gets too hot with more than two slow threads, and is left to Blender. Results are in target/zion either way.
+By itself it takes zion only: rhea is left to Blender, and stands still at 92 C. Its builds have six big cores, its games two slow ones. Results are in target/zion either way.
 photo and walk build first if that commit has not been built there. On each, two games of ours go side by side, and one
 build beside them; whoever comes next waits. Each runs with the program and the files of its own commit.
 Unit tests and undrawn walks belong here rather than on kora. On rhea Blender goes first (scripts/rhea-blender).
@@ -26,7 +29,7 @@ Unit tests and undrawn walks belong here rather than on kora. On rhea Blender go
 If the owner starts a game or sets BUSY, the work stands still at once, and after ten minutes it is ended.
 Ends with 75 if neither is ours to use now: then build on kora (scripts/mt quick); pictures and walks wait.
 """
-import atexit, contextlib, fcntl, glob, hashlib, json, os, shlex, shutil, subprocess, sys, tempfile, time
+import atexit, contextlib, fcntl, glob, hashlib, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "afar"))
 sys.dont_write_bytecode = True
 import afar
@@ -356,8 +359,41 @@ def choose(what, lies, only, beside):
     return lock or (HOST == "zion" and afar.together(HOST))
 
 
+BUS_BUILT = os.path.join(os.path.dirname(os.path.dirname(COMPILES)), "bus-program.json")
+ALONE_ENDS = time.mktime((2026, 12, 28, 0, 30, 0, 0, 0, -1))
+purpose = ""  # what somebody compiles for, for `scripts/desk builds`
+
+
+def first_look(lies, only, why):
+    """First looks happen on the bus: nobody compiles the game for himself, or says why. What lies there finished is free."""
+    if why or time.time() < ALONE_ENDS or os.environ.get("MT_ALONE") or os.environ.get("MT_FIRST"):  # a full check is everybody's
+        return
+    global HOST
+    for HOST in only:
+        if there(f"test -x {lies[0]}/mindtide"):
+            return
+    try:
+        with open(BUS_BUILT) as f:
+            bus = json.load(f)
+        has = f"the bus has a program at {bus['commit'][:9]} on {bus['host']}, built {bus['when']}: git merge {bus['commit'][:9]}, then use --build {bus['commit'][:9]} --on {bus['host']}"
+    except (OSError, ValueError, KeyError):
+        has = "no bus has said yet which program it has: scripts/desk bus says when the next one goes"
+    afar.stop(f"not alone: this would compile the game for you only. {has}; or --alone \"why\"", 2)
+
+
+def who():
+    """Whose folder this is: by its branch, work/claude-5-drift, work/jr-tent."""
+    branch = git("branch", "--show-current")
+    known = re.match(r"work/(claude-\d+|claude|jr|codex|gemini)\b", branch)
+    return known[1] if known else branch or os.path.basename(os.getcwd())
+
+
 def count(*kinds):
-    """For the owner's dashboard: how many whole builds and runs of the unit tests a day has. mt counts kora's."""
+    """For the owner's dashboard: how many whole builds and runs of the unit tests a day has. mt counts kora's.
+    By whom and what for goes into a file of its own: the dashboard counts lines of four words."""
+    with contextlib.suppress(OSError), open(COMPILES.replace("compiles.log", "compiles-who.tsv"), "a") as f:
+        for kind in filter(None, kinds):
+            f.write("\t".join((time.strftime("%Y-%m-%dT%H:%M:%S%z"), kind, HOST, os.path.basename(os.getcwd()), who(), " ".join(purpose.split()))) + "\n")
     with contextlib.suppress(OSError), open(COMPILES, "a") as f:
         for kind in filter(None, kinds):
             f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} {kind} {HOST} {os.path.basename(os.getcwd())}\n")
@@ -446,6 +482,15 @@ def main():
     words = sys.argv[1:]
     if not words or words[0] not in ("look", "build", "photo", "walk", "cargo", "bake"):
         afar.stop(__doc__.strip())
+    global purpose
+    why = os.environ.get("MINDTIDE_ALONE", "")
+    if "--alone" in words:
+        at = words.index("--alone")
+        why = "".join(words[at + 1:at + 2]).strip()
+        del words[at:at + 2]
+        if not why or why.startswith("--"):
+            afar.stop('--alone "why": the why is missing')
+    purpose = " ".join(words) + (f" | alone: {why}" if why else "")
     what, words = words[0], words[1:]
     os.chdir(git("rev-parse", "--show-toplevel"))
     if what == "bake":
@@ -485,7 +530,7 @@ def main():
         del words[at:at + 2]
     flags = [w for w in words if w.startswith("--")]
     words = [w for w in words if not w.startswith("--")]
-    if set(flags) - {"build": {"--release", "--beside"}, "walk": {"--drawn"}}.get(what, set()) - {"--as-is"} or (what == "photo") != (len(words) in (1, 2) and what == "photo"):
+    if set(flags) - {"build": {"--release", "--beside", "--bus"}, "walk": {"--drawn"}}.get(what, set()) - {"--as-is"} or (what == "photo") != (len(words) in (1, 2) and what == "photo"):
         afar.stop(__doc__.strip())
     if "--as-is" not in flags and not bus and git("status", "--porcelain", "--", *THINGS, ":!tests/views", ":!tests/routes"):
         afar.stop("commit your work first, they get the last commit; or --as-is, for a trial")
@@ -496,12 +541,18 @@ def main():
     if bus:
         bus, program = ride(bus)
         lies = (program, *lies[1:])
+    elif what in ("photo", "walk"):
+        first_look(lies, only, why)
     program, at, _ = lies
     lock = choose(what, lies, only, "--beside" in flags)
     if bus:
         board(bus, commit, lies)
     else:
         build(what, commit, lies, "--release" in flags, "--beside" in flags)
+    if "--bus" in flags and "--release" not in flags:
+        with open(BUS_BUILT + ".part", "w") as f:
+            json.dump({"commit": git("rev-parse", commit), "host": HOST, "when": time.strftime("%H:%M")}, f)
+        os.replace(BUS_BUILT + ".part", BUS_BUILT)
     os.makedirs("target/zion", exist_ok=True)
     if what == "photo":
         views = "_".join(words)
