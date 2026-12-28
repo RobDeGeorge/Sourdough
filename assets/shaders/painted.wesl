@@ -124,8 +124,10 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
         var at = air.lamps[i].xyz;
         let straight = at - p;
         if dot(straight, straight) > reach * reach { continue; }
+        let hung = at;
         if how == 1.0 {
-            // It swings on its hook, and its pool of light with it.
+            // It swings on its hook, and its pool of light with it. The shadows were worked
+            // out for where it hangs at rest: asked from elsewhere, a wall close by shades itself in stripes.
             let t = globals.time;
             let own = f32(i) * 2.1;
             at += vec3<f32>(sin(t * 1.9 + own) + 0.5 * sin(t * 3.1 + own * 1.7), 0.0, sin(t * 2.3 + own * 1.3)) * 0.035;
@@ -142,11 +144,20 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
         let far = sqrt(d2);
         let l = to / far;
         let facing = dot(n, l);
+        var way = -l;
+        var deep = far;
+        var turned = facing;
+        if how == 1.0 {
+            let rest = hung - p;
+            deep = sqrt(max(dot(rest, rest), 0.0004));
+            way = -rest / deep;
+            turned = -dot(n, way);
+        }
         @if(SKIN) {
             // By rules of its own, and then on to the next lamp.
             if facing > DARK {
                 let ends = clamp(1.0 - pow(d2 / (reach * reach), 2.0), 0.0, 1.0);
-                sum += skin_by_lamp(lamp.rgb * (unsteady(i) * ends * ends / d2), facing, body, n, l, v) * reaches(i, -l, far, max(facing, 0.2));
+                sum += skin_by_lamp(lamp.rgb * (unsteady(i) * ends * ends / d2), facing, body, n, l, v) * reaches(i, way, deep, max(turned, 0.2));
             }
             if far > 0.0 { continue; }
         }
@@ -159,7 +170,7 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
         let a2 = rough * rough * rough * rough;
         let k = nh * nh * (a2 - 1.0) + 1.0;
         let gloss = a2 / (3.14159 * k * k) / (4.0 * max(pow(dot(l, h), 2.0), 0.1) * (rough + 0.5));
-        sum += gives * (body / 3.14159 + shine * gloss) * reaches(i, -l, far, facing);
+        sum += gives * (body / 3.14159 + shine * gloss) * reaches(i, way, deep, turned);
     }
     return sum * view.exposure;
 }

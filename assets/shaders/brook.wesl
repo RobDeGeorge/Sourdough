@@ -33,7 +33,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let fallen = max(in.color.a, 0.0); // 0 where it does not fall, 1 after eleven metres
     let bare = clamp(-in.color.a, 0.0, 1.0); // 1 on the bare hill, with no banks to mirror
     let high = clamp(-in.color.a - 1.0, 0.0, 1.0); // 1 on the pond up on the hill, with nothing round it but sky
-    let falling = smoothstep(0.0, 0.1, fallen);
+    // Where the bed ends over the edge its whole width bends down in one face. Seen from below that is falling water too, not a slab.
+    let face = cross(dpdx(in.world_position.xyz), dpdy(in.world_position.xyz));
+    let face_n = face / max(length(face), 1e-9);
+    let from_under = smoothstep(0.3, 0.8, in.world_position.y - view.world_position.y) * (1.0 - smoothstep(0.0, 0.45, still));
+    let over_edge = from_under * (1.0 - smoothstep(0.55, 0.75, abs(face_n.y)));
+    let falling = max(smoothstep(0.0, 0.1, fallen), over_edge);
     let clear = max(still, high);
 
     // Across the stream, and along it in seconds: so a pattern moves as fast as
@@ -97,7 +102,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // Where it lies thin, out on the shore, there are none.
     let thin = (1.0 - smoothstep(0.07, 0.20, depth)) * (1.0 - falling);
     let open = max(max(smoothstep(0.04, 0.26, R.y), still * 0.6), max(thin, bare));
-    let mirror = mix(bank, sky_at(normalize(vec3<f32>(R.x, abs(R.y) + 0.02, R.z))), open);
+    var mirror = mix(bank, sky_at(normalize(vec3<f32>(R.x, abs(R.y) + 0.02, R.z))), open);
     // Brown-green over stones, darker where it is deep.
     let body = mix(mix(vec3<f32>(0.042, 0.046, 0.028), vec3<f32>(0.115, 0.135, 0.095), still), mix(vec3<f32>(0.014, 0.022, 0.015), vec3<f32>(0.018, 0.050, 0.046), still), smoothstep(0.05, mix(0.35, 0.9, still), depth)) * air.hour.y;
     var under = body;
@@ -124,6 +129,14 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             let water = mix(body, vec3<f32>(0.014, 0.036, 0.032) * air.hour.y, high);
             let gone = exp(-max(through, 0.0) * (1.0 + V.y) * vec3<f32>(1.25, 0.80, 0.95));
             under = water + (seen.rgb - water) * gone;
+        }
+        // It also mirrors what stands in it, and lies in its shade: without that a ship hangs over the pond.
+        if dist < 60.0 {
+            let own = mirrored(p, R, dist);
+            mirror = mix(mirror, own.rgb, own.a);
+            let shade = 1.0 - 0.55 * crowded(p, eye);
+            under *= shade;
+            mirror *= mix(1.0, shade, 0.5);
         }
     }
     if pool.w > 0.0 && falling < 0.5 {
@@ -233,10 +246,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let ends = smoothstep(0.0, 0.055, in.color.r);
     let whole = smoothstep(least - 0.15, least + 0.17, strand * 0.38 + drops * 0.36 + gusts * 0.26) * ends * select(0.86, 0.68, in.uv_b.y > 50.0);
     // Seen along its own sheet a strand would be a stiff rod. And a stream has no underside: from below its lip one sees air.
-    let flat = cross(dpdx(p), dpdy(p));
-    let along_it = smoothstep(0.06, 0.42, abs(dot(flat / max(length(flat), 1e-9), V)));
+    let along_it = smoothstep(0.06, 0.42, abs(dot(face_n, V)));
     let sheer = mix(select(0.45, 0.0, in.uv_b.y > 50.0), 1.0, along_it);
-    let seen_above = mix(1.0, smoothstep(-0.03, 0.03, dot(up, V)), runs);
+    let seen_above = mix(1.0, smoothstep(-0.03, 0.03, dot(face_n * sign(face_n.y + 1e-6), V)), (1.0 - smoothstep(0.0, 0.45, still)) * (1.0 - smoothstep(0.14, 0.30, fallen)));
     // The bed is in the colour already, so nothing of the rock below shows but at the very shore.
     let whole_bed = mix(sheet, 1.0, bedded);
     let covers = whole_bed * edge * above * mix(1.0, whole * sheer, falling) * seen_above;
@@ -281,6 +293,52 @@ fn behind(at: vec2<f32>, lean: vec2<f32>, dist: f32) -> vec4<f32> {
     // Never something that stands before the water.
     if bent.a <= 1.0 || bent.a - 1.0 > dist { return bent; }
     return textureLoad(view_transmission_texture, vec2<i32>(clamp(at, vec2<f32>(0.0), size - 1.0)), 0);
+}
+
+// Where in the picture a place of the world is, in dots, and what was drawn there.
+@if(VIEW_TRANSMISSION_TEXTURE)
+fn drawn_at(place: vec3<f32>, size: vec2<f32>) -> vec4<f32> {
+    let clip = view.clip_from_world * vec4<f32>(place, 1.0);
+    if clip.w < 0.05 { return vec4<f32>(0.0); }
+    let at = clip.xy / clip.w * vec2<f32>(0.5, -0.5) + 0.5;
+    if any(at < vec2<f32>(0.0)) || any(at > vec2<f32>(1.0)) { return vec4<f32>(0.0); }
+    return textureLoad(view_transmission_texture, vec2<i32>(min(at * size, size - 1.0)), 0);
+}
+
+// What the water mirrors of the things in the picture, and how surely: along the mirrored look in steps that grow.
+@if(VIEW_TRANSMISSION_TEXTURE)
+fn mirrored(p: vec3<f32>, R: vec3<f32>, dist: f32) -> vec4<f32> {
+    let size = vec2<f32>(textureDimensions(view_transmission_texture));
+    let eye = view.world_position.xyz;
+    let way = normalize(vec3<f32>(R.x, max(R.y, 0.02), R.z));
+    var far = 0.04;
+    var last = 0.0;
+    for (var i = 0; i < 18; i++) {
+        let place = p + way * far;
+        let seen = drawn_at(place, size);
+        let behind_it = distance(place, eye) - (seen.a - 1.0);
+        if seen.a > 1.0 && behind_it > 0.0 && behind_it < (far - last) * 2.4 + 0.25 {
+            return vec4<f32>(seen.rgb, 1.0 - smoothstep(6.0, 11.0, far));
+        }
+        last = far;
+        far = far * 1.28 + 0.03;
+    }
+    return vec4<f32>(0.0);
+}
+
+// How closely things stand round this place of the water, 0 to 1.
+@if(VIEW_TRANSMISSION_TEXTURE)
+fn crowded(p: vec3<f32>, eye: vec3<f32>) -> f32 {
+    let size = vec2<f32>(textureDimensions(view_transmission_texture));
+    var sum = 0.0;
+    for (var i = 0; i < 12; i++) {
+        let turn = f32(i) * 2.4;
+        let place = p + vec3<f32>(cos(turn), 0.0, sin(turn)) * (0.08 + 0.055 * f32(i)) + vec3<f32>(0.0, 0.10, 0.0);
+        let seen = drawn_at(place, size);
+        let off = distance(place, eye) - (seen.a - 1.0);
+        if seen.a > 1.0 && off > -0.25 && off < 1.6 { sum += 1.0 - 0.045 * f32(i); }
+    }
+    return smoothstep(0.0, 6.5, sum);
 }
 
 // How much the water leans outward, `struck` as the pool's mesh tells it.
