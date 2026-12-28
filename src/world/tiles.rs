@@ -70,6 +70,8 @@ pub(super) fn hands(name: &str) -> TaskPool {
     TaskPoolBuilder::new().num_threads(many).thread_name(name.to_string()).build()
 }
 
+/// Short turf is seen no further than this: `Grown::pieces`.
+const SHORT_ENDS: f32 = 37.0;
 /// Points of grass handed to the graphics card in one picture. Where one comes down to land some twenty
 /// million are wanted at once; at 60 000 they took ten seconds.
 const HANDED: usize = 160_000;
@@ -836,7 +838,9 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
     let waiting = near.len();
     // Once this frame has handed over enough, the rest may still begin to grow.
     let mut full = false;
-    'all: for s in near {
+    // The long blades and the flowers of all squares first: a twentieth of the points, and what a flyer sees.
+    let long = further.at(SHORT_ENDS) + SOONER + 0.1;
+    'all: for (least, s) in [long, 0.0].into_iter().flat_map(|least| near.iter().map(move |s| (least, *s))) {
         if full && (one_thread || coming >= MEADOWS_AT_ONCE || meadows.get(&s).is_some_and(|m| m.coming.is_some() || m.left.is_some())) {
             continue;
         }
@@ -864,7 +868,7 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
             }
             continue;
         }
-        let near = away(&s).min(soon(&s));
+        let near = away(&s).min(soon(&s)).max(least);
         while !meadow.enough(near, *further) {
             if meadow.beds_done < across * across {
                 let _watch = super::survey::watch("one bed");
