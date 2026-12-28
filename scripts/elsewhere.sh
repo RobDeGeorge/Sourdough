@@ -23,6 +23,13 @@ cd "$from"
 find src assets Cargo.toml Cargo.lock -type f -exec touch {} +
 before=$(number . "${ALL[@]}") made=$(number . "${PROGRAM[@]}")
 if [ -n "$release" ]; then
+  # x11-dl writes into the program which X11 parts are installed where it is built. kora has them all; zion lacks this one,
+  # which the game never uses, and that alone made its program another one than kora's.
+  if ! pkg-config --exists xpresent; then
+    pc=$HOME/.guard/pkgconfig; mkdir -p "$pc"
+    printf 'libdir=/usr/lib\nName: Xpresent\nDescription: as on kora\nVersion: 1\n' >"$pc/xpresent.pc"
+    export PKG_CONFIG_PATH=$pc
+  fi
   RUSTFLAGS=$(flags) nice cargo build --locked --release
   [ "$(number . "${PROGRAM[@]}")" = "$made" ] || { echo "files changed while it was built: once more"; exit 1; }
   mkdir -p "$to.part"; cp "${CARGO_TARGET_DIR:-target}/release/mindtide" "$to.part/mindtide"
