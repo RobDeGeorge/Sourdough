@@ -80,14 +80,14 @@ impl Default for FlowersRecipe {
             by_path: [0.13, 4.0],
             shade: [0.3, 2.6],
             places: vec![[-14.0, 34.0, 30.0]],
-            elsewhere: 0.15,
+            elsewhere: 0.06,
             stem: [0.085, 0.14, 0.03],
             leaf: [0.026, 0.062, 0.012],
             wind: 1.0,
             thrift: FlowerRecipe {
                 plants: 4.0,
                 drift: 5.5,
-                open: 0.57,
+                open: 0.61,
                 tall: [0.14, 0.12],
                 heads: [5.0, 11.0],
                 wide: 0.0125,
@@ -100,7 +100,7 @@ impl Default for FlowersRecipe {
             daisy: FlowerRecipe {
                 plants: 7.5,
                 drift: 8.0,
-                open: 0.53,
+                open: 0.585,
                 tall: [0.3, 0.26],
                 heads: [2.0, 4.0],
                 wide: 0.024,
@@ -113,7 +113,7 @@ impl Default for FlowersRecipe {
             buttercup: FlowerRecipe {
                 plants: 7.0,
                 drift: 7.0,
-                open: 0.53,
+                open: 0.585,
                 tall: [0.26, 0.24],
                 heads: [3.0, 5.0],
                 wide: 0.0145,
@@ -126,7 +126,7 @@ impl Default for FlowersRecipe {
             trefoil: FlowerRecipe {
                 plants: 5.0,
                 drift: 4.0,
-                open: 0.57,
+                open: 0.61,
                 tall: [0.09, 0.09],
                 heads: [6.0, 10.0],
                 wide: 0.0135,
