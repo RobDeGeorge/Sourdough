@@ -24,6 +24,7 @@ use serde::Deserialize;
 use crate::area::CurrentArea;
 use crate::messages::{ToGame, ToUi};
 use crate::player::motion::Motion;
+use crate::player::moves::Moves;
 use crate::player::swim::Swim;
 use crate::player::{IntentSystems, MoveMode, PlayerIntent};
 use crate::state::{AppState, PanelOpen};
@@ -71,6 +72,9 @@ struct Leg {
     /// Sprint there, and press these as each point is passed: `["jump", [x, z]]` or `["crouch", [x, z]]`.
     #[serde(default)]
     sprint: Option<Vec<(String, [f32; 2])>>,
+    /// On the way there, so many walls must have been run along.
+    #[serde(default)]
+    walls: usize,
     /// By the end, the object with this name must have moved half a metre.
     #[serde(default)]
     moves: Option<String>,
@@ -174,6 +178,8 @@ struct Run {
     past: usize,
     /// And how many of the keys in its `sprint`.
     keyed: usize,
+    /// How many walls it ran along, and whether it is on one now.
+    walled: (usize, bool),
     /// Most it was pushed to one side of the straight line.
     aside: f32,
     rescued: bool,
@@ -547,6 +553,7 @@ impl Plugin for AutotestPlugin {
             furthest: 0.0,
             past: 0,
             keyed: 0,
+            walled: (0, false),
             aside: 0.0,
             rescued: false,
             thing_was: None,
@@ -610,7 +617,7 @@ fn drive(
     panel: Res<PanelOpen>,
     area: Res<CurrentArea>,
     sea: crate::world::water::Sea,
-    player: Single<(&mut Motion, &mut MoveMode, &mut Swim)>,
+    player: Single<(&mut Motion, &mut MoveMode, &mut Swim, &Moves)>,
     things: Query<(&Name, &GlobalTransform)>,
     (mut lamps, standing): (Query<&mut crate::world::hand_lamp::HandLamp>, Query<&crate::world::lamps::StandingLamp>),
     ships: Query<&crate::world::ship::Ship>,
@@ -625,7 +632,7 @@ fn drive(
         // `mt walk` waits for this line before it starts the next one: everything is loaded.
         println!("the walk begins");
     }
-    let (mut motion, mut mode, mut swim) = player.into_inner();
+    let (mut motion, mut mode, mut swim, moves) = player.into_inner();
     let run = &mut *run;
     intent.travel = Vec3::ZERO;
     for word in told.read() {
@@ -994,6 +1001,7 @@ fn drive(
         run.furthest = 0.0;
         run.past = 0;
         run.keyed = 0;
+        run.walled = (0, false);
         run.aside = 0.0;
         run.rescued = false;
         run.thing_was = thing;
@@ -1008,12 +1016,15 @@ fn drive(
         println!("      from {:.2} to {:.2} in one frame of {:.0} ms", run.last, motion.pos, time.delta_secs() * 1000.0);
     }
     run.rescued |= leapt;
+    let on_wall = moves.wall().is_some();
+    run.walled = (run.walled.0 + usize::from(on_wall && !run.walled.1), on_wall);
     if leg.sprint.is_some() && (run.elapsed / 0.1) as u32 != ((run.elapsed - time.delta_secs()) / 0.1) as u32 {
         let (f, v) = (motion.feet(), motion.vel);
         let how = match (motion.low, motion.ground.is_some()) {
             (true, true) => "low",
             (true, false) => "low, in the air",
             (false, true) => "upright",
+            _ if on_wall => "on the wall",
             (false, false) => "in the air",
         };
         println!("      {:.1} s  {:.2} {:.2} {:.2}  {:.1} m/s  {how}", run.elapsed, f.x, f.y, f.z, v.with_y(0.0).length());
@@ -1053,6 +1064,7 @@ fn drive(
     let height_ok = leg.height.is_none_or(|h| (h + if leg.afloat { sea.tide.height } else { 0.0 } - feet.y).abs() < 0.35);
     let ok = !panel.0
         && height_ok
+        && run.walled.0 >= leg.walls
         && match leg.expect {
             Expect::Reach => arrived,
             // It has to have walked up to the thing, not just stood still.

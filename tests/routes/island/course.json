@@ -99,6 +99,43 @@
      ]
     ]
    ]
+  },
+  {
+   "name": "along one wall and across to the other",
+   "from": [
+    -73.82,
+    12.31,
+    60.76
+   ],
+   "to": [
+    -88.53,
+    65.38
+   ],
+   "expect": "reach",
+   "height": 12.21,
+   "sprint": [
+    [
+     "jump",
+     [
+      -75.49,
+      61.07
+     ]
+    ],
+    [
+     "jump",
+     [
+      -79.24,
+      61.7
+     ]
+    ]
+   ],
+   "through": [
+    [
+     -79.24,
+     61.7
+    ]
+   ],
+   "walls": 2
   }
  ]
 }

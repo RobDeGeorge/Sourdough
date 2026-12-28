@@ -67,6 +67,20 @@ struct Moon(f32);
 #[derive(Component)]
 struct Trestle;
 
+/// What is on its way flies to the same place in the land, though the middle of the numbers has moved.
+fn move_along(mut bolts: Query<&mut Bolt>, mut shifts: MessageReader<super::origin::Shifted>) {
+    let off: Vec3 = shifts.read().map(|s| s.0).sum();
+    if off != Vec3::ZERO {
+        for mut bolt in &mut bolts {
+            bolt.from -= off;
+            bolt.to -= off;
+            if let Some(opens) = &mut bolt.opens {
+                opens.at -= off;
+            }
+        }
+    }
+}
+
 /// On its way to where it opens, or does not.
 #[derive(Component)]
 struct Bolt {
@@ -89,6 +103,7 @@ pub struct PortalGunPlugin;
 
 impl Plugin for PortalGunPlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(PreUpdate, move_along);
         app.add_systems(OnEnter(AppState::Building), send_for)
             .add_systems(Update, (set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)), stand))
             .add_systems(Update, (wield, fly, closes, heard_going).chain().after(CameraSystems).run_if(in_state(AppState::Playing)))

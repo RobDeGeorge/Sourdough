@@ -63,7 +63,7 @@ def slim(path):
 def inside_out(doc, data, body):
     """Say loudly which closed parts have their faces turned inwards. The game draws a face from its front only,
     Blender from both sides, so such a thing looks right there and is missing in the game (the steak, 28 December 2026)."""
-    kinds, found = {5121: "u1", 5123: "<u2", 5125: "<u4"}, []
+    kinds, found, dark = {5121: "u1", 5123: "<u2", 5125: "<u4"}, [], []
 
     def start(a):
         return body + doc["bufferViews"][a["bufferView"]].get("byteOffset", 0) + a.get("byteOffset", 0)
@@ -72,7 +72,7 @@ def inside_out(doc, data, body):
         for part in mesh["primitives"]:
             stuff = doc["materials"][part["material"]] if "material" in part else {}
             at, order = doc["accessors"][part["attributes"]["POSITION"]], doc["accessors"][part["indices"]] if "indices" in part else None
-            if stuff.get("doubleSided") or not order or part.get("mode", 4) != 4 or "bufferView" not in at or "bufferView" not in order:
+            if not order or part.get("mode", 4) != 4 or "bufferView" not in at or "bufferView" not in order:
                 continue
             if order["count"] > 1500000 or any(doc["bufferViews"][a["bufferView"]].get("byteStride") for a in (at, order)):
                 continue
@@ -101,8 +101,10 @@ def inside_out(doc, data, body):
             mid = np.stack([np.bincount(piece, q[:, :, k].mean(1), many) / count for k in range(3)], -1)
             q = q - mid[piece][:, None]
             room = np.bincount(piece, (q[:, 0] * np.cross(q[:, 1], q[:, 2])).sum(1) / 6, many)
-            wrong = (room < -1e-9) & (shut > 0.95)
+            wrong = (room < -1e-9) & (shut > (0.999 if stuff.get("doubleSided") else 0.95))
             if wrong.any():
-                found.append(f"{mesh.get('name', '?')} ({stuff.get('name', 'no material')}): {wrong.sum()} of {many}")
+                (dark if stuff.get("doubleSided") else found).append(f"{mesh.get('name', '?')} ({stuff.get('name', 'no material')}): {wrong.sum()} of {many}")
     if found:
         print("!!! INSIDE OUT, the game will not draw these from outside: " + "; ".join(found))
+    if dark:
+        print("!!! INSIDE OUT but drawn from both sides, so lit from the wrong side, dark: " + "; ".join(dark))
