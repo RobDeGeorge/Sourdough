@@ -3900,10 +3900,10 @@ mod tests {
             }
         }
 
-        // Dolphins: about two in five (~400 / 1000). Mermaid: about one in five (~200 / 1000).
+        // Dolphins: about three in four (~750 / 1000). Mermaid: about one in five (~200 / 1000).
         assert!(
-            (340..=460).contains(&dolphin_days),
-            "expected ~400 dolphin evenings in 1000 days, got {dolphin_days}"
+            (690..=810).contains(&dolphin_days),
+            "expected ~750 dolphin evenings in 1000 days, got {dolphin_days}"
         );
         assert!(
             (155..=245).contains(&mermaid_days),

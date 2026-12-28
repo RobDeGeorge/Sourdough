@@ -789,7 +789,9 @@ mod tests {
         let mesh = running(&s);
         for (v, at) in numbers(&mesh, Mesh::ATTRIBUTE_POSITION).iter().enumerate() {
             let (i, n) = (v / WIDE, v % WIDE);
-            let over = at[1] - ground(i, n);
+            // Between two measured places the ground is taken to run straight.
+            let (a, b) = (ground(i, n / FINER), ground(i, (n / FINER + 1).min(MANY - 1)));
+            let over = at[1] - a.lerp(b, (n % FINER) as f32 / FINER as f32);
             if i > mouth + LOW {
                 assert!(over < 0.12, "{over} m above the shore at {i}, {n}");
                 if n == 0 || n == WIDE - 1 || i == 199 {
