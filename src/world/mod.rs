@@ -69,6 +69,7 @@ pub mod strewn;
 pub mod shoal;
 mod survey;
 pub mod tiles;
+mod timber;
 pub mod tune;
 pub mod water;
 mod wind;
