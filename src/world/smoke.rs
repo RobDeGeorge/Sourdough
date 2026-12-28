@@ -211,7 +211,8 @@ fn tint(now: Res<Now>, mut air: ResMut<Airborne>) {
     let sky = &now.sky;
     let around = sky.low * 0.6 + sky.mid * 0.4 + sky.horizon * 0.12 + sky.light * now.lux * 0.000009;
     air.sky = around.lerp(Vec3::splat(around.element_sum() / 3.0), 0.6) * sky.sky_light;
-    air.dark = now.dark();
+    // Fireflies keep to their grass when it rains.
+    air.dark = now.dark() * (1.0 - now.weather.rain * 3.0).max(0.0);
 }
 
 /// A thing falls in: a crown of drops leaps up round it, and when the hole it

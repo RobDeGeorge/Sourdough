@@ -2196,7 +2196,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     let rim = smoothstep(-0.22, 0.0, brim);
                     pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * mix(1.0, 0.62, rim), 1.0);
                     film = mix(film, 0.60, rim);
-                    puddle = smoothstep(0.0, 0.05, brim);
+                    puddle = smoothstep(0.0, 0.11, brim);
                     if puddle > 0.0 {
                         let rings = rain_rings(place.xz, globals.time, distance(p, view.world_position.xyz));
                         pbr.N = normalize(mix(pbr.N, vec3<f32>(0.0, 1.0, 0.0), puddle) - vec3<f32>(rings.x, 0.0, rings.y) * 0.22 * puddle);
@@ -2280,8 +2280,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         if indoors < 0 { out.color = vec4<f32>(out.color.rgb + mirror * open * (graze * 0.10 + max(wet_shine, film) * (0.05 + graze * 0.8)), out.color.a); }
         if puddle > 0.0 {
             // Water: the colour of the sky it lies under, the more so the flatter one looks.
-            let gives = 0.03 + 0.97 * pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 5.0);
-            out.color = vec4<f32>(mix(out.color.rgb, mirror * mix(open, vec3<f32>(1.0), 0.5), puddle * clamp(gives * 1.35 + 0.04, 0.0, 0.88)), out.color.a);
+            let gives = 0.02 + 0.98 * pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 5.0);
+            out.color = vec4<f32>(mix(out.color.rgb, mirror * mix(open, vec3<f32>(1.0), 0.5) * 0.74, puddle * clamp(gives, 0.0, 0.80)), out.color.a);
         }
     }
     @if(TOWER) { out.color = vec4<f32>(mix(out.color.rgb, glassy.rgb, glassy.a), out.color.a); }

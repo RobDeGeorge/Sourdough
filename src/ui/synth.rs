@@ -884,8 +884,12 @@ impl<C: BaseAudioContext> Synth<C> {
             self.start_rain();
         }
         // It begins as single drops and a whisper; through walls it is only a murmur.
-        self.set_bed("rain", (0.10 + 0.90 * a.rain).min(a.rain * 8.0) * (1.0 - 0.45 * i) * RAIN, None);
-        self.set_bed("roof", a.roof.powf(1.3) * ROOF, None);
+        self.set_bed("rain", (0.10 + 0.90 * a.rain).min(a.rain * 8.0) * (1.0 - 0.60 * i) * RAIN, None);
+        // In a room there are boards, slates and air between: a soft drumming, no more. Under canvas or an open shed one hears each drop.
+        self.set_bed("roof", a.roof.powf(1.3) * (1.0 - 0.55 * i) * ROOF, None);
+        if let Some(bed) = self.beds.get("roof") {
+            bed.far.set_target_at_time(9000.0 * (420.0f32 / 9000.0).powf(i), self.now, 0.3);
+        }
         if let Some(bed) = self.beds.get("rain") {
             bed.far.set_target_at_time(1200.0 + 14000.0 * a.rain.sqrt(), self.now, 0.4);
         }
