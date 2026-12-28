@@ -32,6 +32,7 @@ pub mod hand_lamp;
 mod hanging;
 mod hearing;
 pub mod herbs;
+mod gloves;
 pub mod in_hand;
 pub mod portal;
 mod portal_gun;
@@ -146,7 +147,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(loose::LoosePlugin);
         app.add_plugins(marks::MarksPlugin);
         app.add_plugins(merge::MergePlugin);
-        app.add_plugins((see_through::SeeThroughPlugin, portal_gun::PortalGunPlugin, rifle::RiflePlugin));
+        app.add_plugins((see_through::SeeThroughPlugin, portal_gun::PortalGunPlugin, rifle::RiflePlugin, gloves::GlovesPlugin));
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(blocks::BlocksPlugin);
         app.add_plugins(order::OrderPlugin);
