@@ -510,6 +510,8 @@ impl Sheet {
 
 /// From one number of `deep` to the next the drawn water has this many points: so small waves have a shape.
 const FINER: usize = 3;
+/// So far up its banks, in metres of height, the earth is dark and wet: `soaked` in brook.wesl.
+const SOAKED: f32 = 0.30;
 const WIDE: usize = (MANY - 1) * FINER + 1;
 /// Metres from one little step to the next where the stream comes down a slope, and how high the water piles up over its lip.
 const STEPS: f32 = 1.7;
@@ -599,7 +601,9 @@ fn running(s: &Stream) -> Mesh {
             let heap = room * (over * steps * steep.min(0.8) * PILES + 0.018 * grain(k * wide * 1.7 + 50.0, gone * 1.3) * (1.0 - lip));
             let torn = torn.lerp(white * room.max(0.35) * (0.45 + 0.9 * steep).min(1.0), steps);
             // Thicker in the middle where it goes over.
-            let at = line[i] + off + up * 0.10 * lip * (1.0 - k * k) + Vec3::Y * (heap - (full - lies));
+            // Beside the water the sheet lies on the bank as a film; not where it spreads over the shore, nor in a fall.
+            let film = if full < 0.0 && full > -SOAKED * 1.6 && lip <= 0.0 && s.mouth.is_none_or(|m| i + 20 < m) { 0.03 - full } else { 0.0 };
+            let at = line[i] + off + up * 0.10 * lip * (1.0 - k * k) + Vec3::Y * (heap - (full - lies) + film);
             sheet.at.push(at.into());
             sheet.up.push((up + side * k * 0.5 * smooth(steep)).normalize().into());
             sheet.known.push([deep * 0.5, torn, 0.45 * (1.0 - own_look), if falls { (0.1 + fallen * 0.1).min(1.0) } else if upland { -1.0 - high } else { 0.0 }]);
@@ -611,7 +615,7 @@ fn running(s: &Stream) -> Mesh {
             let (w, n) = (WIDE as u32, i as u32);
             for k in 0..w - 1 {
                 // All of it under the bank: nothing to see.
-                let dry = |v: u32| sheet.known[v as usize][0] <= 0.0;
+                let dry = |v: u32| sheet.known[v as usize][0] <= -0.5 * SOAKED || lip > 0.0 && sheet.known[v as usize][0] <= 0.0;
                 let [a, b, c, d] = [(n - 1) * w + k, (n - 1) * w + k + 1, n * w + k + 1, n * w + k];
                 if ![a, b, c, d].into_iter().all(dry) {
                     sheet.faces.extend([a, b, c, a, c, d]);
