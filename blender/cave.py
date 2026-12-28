@@ -173,7 +173,7 @@ def daylight(at, up, f):
     got /= many
     # What the walls hand on dies away along the way in.
     into = np.maximum(at[:, 0], 0)
-    handed = 0.30 * np.exp(-into / 4.2) + 0.012
+    handed = 0.42 * np.exp(-into / 9.0) + 0.02
     open_ = np.clip(got * 1.9 + handed, 0, 1)
     return np.where(at[:, 0] < 1.0, np.maximum(open_, 0.85 * smooth(1.0, -0.6, at[:, 0])), open_)
 
@@ -217,9 +217,9 @@ def main():
     # Sand and earth lie where it is level; the rest is rock.
     level = smooth(0.80, 0.93, up[:, 2]) * smooth(0.5, 0.15, at[:, 2] - floor(at))
     wet = smooth(POOL_LEVEL + 0.25, POOL_LEVEL - 0.1, at[:, 2])
-    sand = level * (0.55 + 0.25 * noise(at, 1.4, 11)) * (1 - wet)
-    earth = level * 0.25 * (1 - wet)
-    cover = np.stack([sand, np.zeros_like(sand), 1 - sand - earth, light], 1)
+    # The two always add up to one: where they do not, the paint puts a path, or turf.
+    sand = level * (0.72 + 0.45 * noise(at, 1.4, 11)).clip(0, 1) * (1 - wet)
+    cover = np.stack([sand, np.zeros_like(sand), 1 - sand, light], 1)
     # Three lengths, so that not all of it is drawn from everywhere.
     where = at[faces].mean(1)[:, 0]
     game = lambda v: np.stack([v[:, 1], v[:, 2], -v[:, 0]], 1)

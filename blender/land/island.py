@@ -72,7 +72,7 @@ OPEN = {"workshop": ((62, -104), 13), "green": ((102, -92), 17), "clearing": ((-
 # over cove, yard, ford and lagoon, which its round top hides from the middle of it.
 KEPT = {"fallenpine": ((-92, -36), 5.5), "seaview": ((-142, 27), 12), "outlook": ((-60, -149), 8), "pond": (POND, 20),
         "cave": ((-16, -194), 9), "cairn": ((-73.5, -155), 2), "stoneseat": ((-92, -181), 3),
-        "ledge1": ((-107, -174), 4), "ledge2": ((-60, -172), 4), "ledge3": ((-103, -150), 4),
+        "ledge1": ((-113, -175), 4), "ledge2": ((-54, -172), 4), "ledge3": ((-107.5, -147), 4),
         "steps1": ((-147, -6.5), 6), "steps2": ((-155, -6.5), 6), "steps3": ((-163, -6.5), 6), "steps4": ((-171, -6.5), 5)}
 # Notes 41 and plan 8: a way into the hill from the bay. The face of the rock, in metres as they are;
 # one goes in towards the west. Before it a level landing, cut into the slope, so long.
