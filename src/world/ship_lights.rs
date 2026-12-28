@@ -117,6 +117,14 @@ impl ShipLampRecipe {
         (tip, (high / tip.sin()).clamp(14.0, self.far.max(14.0)))
     }
 
+    /// What it gives where it lands: the full strength only from high up and on something far off. A slope
+    /// close in front fills half the view, and would be a white disc in the night.
+    fn strength(&self, high: f32, far: f32) -> f32 {
+        let up = ((high - 3.0) / 12.0).clamp(0.0, 1.0);
+        let off = ((far - 25.0) / 115.0).clamp(0.0, 1.0);
+        self.lands[0].lerp(self.lands[1], up * off * off.sqrt())
+    }
+
     /// Never fuller than it is wide.
     fn cone(&self) -> (f32, f32) {
         (self.cone[0].min(self.cone[1] - 0.01), self.cone[1])
@@ -352,7 +360,7 @@ fn shine(
         lamp.lands += (nearest - lamp.lands) * (1.0 - (-quick * time.delta_secs()).exp());
         let far = lamp.lands;
         if let Ok(mut light) = lights.get_mut(lamp.light) {
-            let lands = recipe.lands[0].lerp(recipe.lands[1], ((high - 3.0) / 12.0).clamp(0.0, 1.0));
+            let lands = recipe.strength(high, far);
             light.intensity = 4.0 * std::f32::consts::PI * lands * far * far * lit;
         }
         if let Ok(mut beam) = beams.get_mut(lamp.beam) {
@@ -468,6 +476,16 @@ mod tests {
             assert!(tip < 0.17, "from behind, her nose hides it");
         }
         assert!((0..150).all(|h| r.aim(h as f32).1 < r.reach * 0.6));
+    }
+
+    #[test]
+    fn a_slope_close_in_front_is_no_white_disc() {
+        let r = crate::recipes::from_file::<ShipLampRecipe>();
+        assert_eq!(r.strength(20.0, r.aim(20.0).1), r.lands[1], "over the open sea as ever");
+        assert!(r.strength(20.0, 35.0) < r.lands[0] * 1.3, "{}", r.strength(20.0, 35.0));
+        assert!(r.strength(20.0, 70.0) < r.lands[1] * 0.45);
+        assert!((14..230).all(|m| r.strength(20.0, m as f32) <= r.strength(20.0, m as f32 + 1.0)));
+        assert_eq!(r.strength(1.5, 200.0), r.lands[0]);
     }
 
     #[test]
