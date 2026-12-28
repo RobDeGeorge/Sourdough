@@ -85,12 +85,33 @@ fn over_in_one(line: &mut [Vec3]) {
     }
 }
 
-/// From where to where of `WIDE` it is the bed round the middle, as far as its first bank on either side.
+/// From where to where of `WIDE` it is the bed round the middle, as far as its first bank on either side. Where the
+/// ground sinks away without a bank, that is the cliff: the bed ends before it.
 fn bed(deep: &[f32; MANY]) -> std::ops::Range<usize> {
-    let middle = (5..9).max_by(|a, b| deep[*a].total_cmp(&deep[*b])).expect("four of them");
-    let from = (0..middle).rev().find(|n| deep[*n] <= 0.0).unwrap_or(0);
-    let to = (middle..MANY).find(|n| deep[*n] <= 0.0).unwrap_or(MANY - 1);
+    // Where the cliff has begun already is not its middle, if there is any better.
+    let middle = (5..9).filter(|n| deep[*n] < 0.7).max_by(|a, b| deep[*a].total_cmp(&deep[*b])).unwrap_or(MANY / 2);
+    let sinks = |inner: usize, outer: usize| deep[outer] > deep[inner] + 0.25;
+    let (mut from, mut to) = (middle, middle);
+    while from > 0 && deep[from] > 0.0 && !sinks(from, from - 1) {
+        from -= 1;
+    }
+    while to < MANY - 1 && deep[to] > 0.0 && !sinks(to, to + 1) {
+        to += 1;
+    }
     from * FINER..to * FINER + 1
+}
+
+/// The same of a sheet that has drawn together to `wide` metres on either side. As wide as it will fall it may hang out
+/// over the edge; beside that only its bed holds it.
+fn held(deep: &[f32; MANY], wide: f32) -> std::ops::Range<usize> {
+    let bed = bed(deep);
+    let last = (WIDE - 1) as f32;
+    let aside = |n: usize| (n as f32 / last * 2.0 - 1.0) * REACH;
+    let own = HALF * spread(0.0);
+    let point = |x: f32| (x / wide + 1.0) * 0.5 * last;
+    let from = point(aside(bed.start).min(-own)).ceil().max(0.0) as usize;
+    let to = point(aside(bed.end - 1).max(own)).floor().min(last) as usize;
+    from..to + 1
 }
 
 /// The bed and its banks, as far as the ground rises on either side: where it sinks again behind a bank, that is the cliff.
@@ -686,7 +707,7 @@ fn running(s: &Stream) -> Mesh {
         let wide = REACH.lerp(HALF, gather);
         // Just before the edge the cliff falls away beside the bed as well. No water stands out there in the air.
         let bed = match s.deep.get(i) {
-            Some(deep) if gather > 0.0 && gather < 0.95 => bed(deep),
+            Some(deep) if gather > 0.0 && gather < 0.95 => held(deep, REACH.lerp(HALF * narrow, gather)),
             Some(deep) if gather == 0.0 && !under && before_fall(&line, i, 4.0).is_some() => banks(deep),
             _ => 0..WIDE,
         };
@@ -994,6 +1015,20 @@ mod tests {
         let deep = [1.0, -0.48, -0.36, -0.14, 0.08, 0.21, 0.25, 0.26, 0.19, -0.02, -0.21, -0.37, -0.46, -0.26];
         assert_eq!(bed(&deep), 3 * FINER..9 * FINER + 1);
         assert_eq!(bed(&[1.0; MANY]), 0..WIDE);
+        // Points 295 and 296, the last before the edge: no bank on the left, the cliff begins at once.
+        let last = [1.0, 1.0, 1.0, 0.82, 0.10, 0.20, 0.23, 0.22, 0.18, 0.02, -0.20, -0.36, -0.44, -0.15];
+        assert_eq!(bed(&last), 4 * FINER..10 * FINER + 1);
+        let edge = [1.0, 1.0, 1.0, 1.0, 0.79, 1.0, 0.27, 0.25, 0.18, 0.02, -0.20, -0.32, -0.40, -0.14];
+        assert_eq!(bed(&edge), 6 * FINER..10 * FINER + 1);
+        let over = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.86, 0.29, 1.0, 0.29, 0.09, -0.10, -0.31, -0.16];
+        assert_eq!(bed(&over), 7 * FINER..7 * FINER + 1);
+        // As wide as it falls it goes over, and no further beside that than its bed.
+        for (deep, wide) in [(last, 2.1), (edge, 1.6), (last, REACH)] {
+            let held = held(&deep, wide);
+            let aside = |n: usize| (n as f32 / (WIDE - 1) as f32 * 2.0 - 1.0) * wide;
+            assert!(aside(held.start) >= -1.01 && aside(held.start) <= -HALF * spread(0.0) + 0.15, "{held:?} of {wide}");
+            assert!(aside(held.end - 1) <= 1.41 && aside(held.end - 1) >= HALF * spread(0.0) - 0.15, "{held:?} of {wide}");
+        }
         // Points 290 to 293, before it draws together: the banks stay, what sinks behind the left one does not.
         let whole = [-0.69, -0.71, -0.59, -0.48, -0.37, -0.04, 0.27, 0.28, -0.08, -0.35, -0.48, -0.59, -0.7, -0.83];
         assert_eq!(banks(&whole), 0..WIDE);

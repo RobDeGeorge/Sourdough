@@ -21,18 +21,18 @@
    "climb": true
   },
   {
-   "name": "over the rail to her house, and ride there",
+   "name": "aft past the fisherman to the stern, and ride there",
    "to": [
-    24.3,
-    249.5
+    29.5,
+    247.8
    ],
    "expect": "blocked",
    "afloat": true,
-   "height": 0.8,
-   "linger": 25.0
+   "height": 1.0,
+   "linger": 2.0
   },
   {
-   "name": "still aboard after that: the rail holds",
+   "name": "from the stern against the rail, and ride there: it holds",
    "to": [
     24.3,
     243.0
@@ -40,7 +40,7 @@
    "expect": "blocked",
    "afloat": true,
    "height": 0.8,
-   "linger": 2.0
+   "linger": 25.0
   }
  ]
 }

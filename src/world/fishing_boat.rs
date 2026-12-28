@@ -224,8 +224,9 @@ fn ride(time: Res<Time>, sea: Sea, origin: Res<Origin>, player: Single<(&mut Mot
         let Some(rest) = sea.level() else { continue };
         let high = |x: f32, z: f32| sea.surface(place + way * Vec3::new(x, 0.0, z)).unwrap_or(rest);
         let (bow, stern, right, left) = (high(0.0, -HALF.y), high(0.0, HALF.y), high(HALF.x, 0.0), high(-HALF.x, 0.0));
+        // Her height is counted from the tide, so that she is with it at once when the clock is set to another hour.
         let mut want = Vec3::new(
-            (bow + stern + right + left) * 0.25 - DEEPER,
+            (bow + stern + right + left) * 0.25 - rest - DEEPER,
             (bow - stern) / (2.0 * HALF.y) * 0.6 + 0.010 * swing(t, 820.0, 0.0),
             (right - left) / (2.0 * HALF.x) + 0.026 * swing(t, 1010.0, 0.6) + 0.012 * swing(t, 640.0, 2.0),
         );
@@ -243,7 +244,7 @@ fn ride(time: Res<Time>, sea: Sea, origin: Res<Origin>, player: Single<(&mut Mot
         boat.pace += ((want - boat.lean) * Vec3::new(7.0, 5.0, 5.0) - boat.pace * Vec3::new(2.6, 1.8, 1.3)) * dt;
         boat.lean += boat.pace * dt;
         let was = *at;
-        at.translation = place + Vec3::Y * boat.lean.x;
+        at.translation = place + Vec3::Y * (rest + boat.lean.x);
         at.rotation = way * Quat::from_euler(EulerRot::YXZ, 0.0, boat.lean.y, boat.lean.z);
         boat.held &= *mode == MoveMode::Walk;
         let back = kept(&mut boat.held, feet, &player);

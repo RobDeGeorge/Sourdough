@@ -63,7 +63,10 @@ const ALL: usize = 5;
 impl Carried {
     /// For a picture: "Axe cut" is the axe in the hand; without a name it is the sword; "rack" puts all in their places.
     #[cfg(feature = "autotest")]
-    pub fn show(&mut self, what: &str) {
+    pub fn show(&mut self, what: &str, at: &mut Transform) {
+        if let (true, Some(rack)) = (what == "rack", self.rack) {
+            *at = rack;
+        }
         let name = what.split_once(' ').map_or("Sword", |(name, _)| name);
         self.place = if what == "rack" { Place::Rack } else if name == self.name { Place::Hand } else { Place::Belt };
     }
