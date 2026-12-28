@@ -10,6 +10,7 @@ use bevy::ui::{UiTransform, Val2};
 use super::Panel;
 use super::keep::Kept;
 use super::look::{GOLD, PEARL, bold, font, shadow};
+use super::studio::Studio;
 use super::talk::Stack;
 use crate::area::{AreaHandles, Lore};
 use crate::messages::{ToGame, ToUi};
@@ -104,7 +105,7 @@ impl Plugin for ChartPlugin {
         app.init_resource::<Known>()
             .add_plugins((UiMaterialPlugin::<Chart>::default(), UiMaterialPlugin::<CardPaint>::default()))
             .add_systems(Startup, setup)
-            .add_systems(Update, (hear, show, breathe).chain())
+            .add_systems(Update, (hear, show, breathe, portray).chain())
             .add_systems(PostUpdate, turn.after(crate::ui::report_chart).before(bevy::ui::UiSystems::Layout));
     }
 }
@@ -198,11 +199,11 @@ fn show(
     mut hand: Single<&mut Text, With<InHand>>,
     mut talk: Single<&mut Node, With<Stack>>,
 ) {
-    let wanted = kept.chart && switches.is_none_or(|switches| switches.on("chart")) && !known.area.is_empty();
+    let wanted = kept.chart && switches.as_ref().is_none_or(|switches| switches.on("chart")) && !known.area.is_empty();
     // Without its picture the map's letters would hang in the sky by themselves.
     let painted = charts.get(&island.0).is_some_and(|c| assets.is_loaded(&c.island));
     // As the compass: not under the menu. The card makes way for whatever is open at the bottom.
-    let map = wanted && painted && MAPS.contains(&known.area.as_str()) && !matches!(*panel, Panel::Arriving | Panel::Failed(_) | Panel::Paused | Panel::Picture);
+    let map = wanted && painted && MAPS.contains(&known.area.as_str()) && !matches!(*panel, Panel::Arriving | Panel::Failed(_) | Panel::Paused | Panel::Picture | Panel::Person);
     let card = wanted && matches!(*panel, Panel::None);
     let seen = |yes: bool| if yes { Visibility::Inherited } else { Visibility::Hidden };
     parts.p0().set_if_neq(seen(map));
@@ -211,17 +212,33 @@ fn show(
     if talk.bottom != up {
         talk.bottom = up;
     }
-    hand.set_if_neq(Text(known.hand.clone().unwrap_or_default()));
+    hand.set_if_neq(Text(known.hand.clone().or_else(|| mine(&kept, switches.as_deref())).unwrap_or_default()));
 }
 
-/// The bar is there for what it says: what one carries, and a line of breath under water.
-fn breathe(time: Res<Time>, known: Res<Known>, mut left: Local<Option<f32>>, card: Single<&MaterialNode<CardPaint>, With<Card>>, mut paints: ResMut<Assets<CardPaint>>) {
+/// The name one has given oneself, if the character page is on.
+fn mine(kept: &Kept, switches: Option<&Switches>) -> Option<String> {
+    (switches.is_some_and(|s| s.on("person_page")) && kept.someone.made && !kept.someone.name.is_empty()).then(|| kept.someone.name.clone())
+}
+
+/// The portrait, once it has been taken.
+fn portray(switches: Option<Res<Switches>>, studio: Res<Studio>, assets: Res<AssetServer>, card: Single<&MaterialNode<CardPaint>, With<Card>>, mut paints: ResMut<Assets<CardPaint>>, mut now: Local<bool>) {
+    let to = studio.taken && switches.is_some_and(|s| s.on("person_page"));
+    if to != *now
+        && let Some(mut paint) = paints.get_mut(&card.0)
+    {
+        *now = to;
+        paint.someone = if to { studio.small.clone() } else { assets.load("maps/nobody.png") };
+    }
+}
+
+/// The bar is there for what it says: what one carries, else one's name, and a line of breath under water.
+fn breathe(time: Res<Time>, known: Res<Known>, kept: Res<Kept>, switches: Option<Res<Switches>>, mut left: Local<Option<f32>>, card: Single<&MaterialNode<CardPaint>, With<Card>>, mut paints: ResMut<Assets<CardPaint>>) {
     let now = (left.unwrap_or(1.0) + time.delta_secs() * if known.under { -1.0 / BREATH[0] } else { 1.0 / BREATH[1] }).clamp(0.0, 1.0);
     *left = Some(now);
     let short = known.under || now < 1.0;
     // Nought means that there is nothing to show; in small steps, for every one is sent to the card anew.
     let breath = if short { (now * 160.0).round().max(1.0) / 160.0 } else { 0.0 };
-    let drawn = CARD.extend(f32::from(u8::from(short || known.hand.is_some()))).extend(breath);
+    let drawn = CARD.extend(f32::from(u8::from(short || known.hand.is_some() || mine(&kept, switches.as_deref()).is_some()))).extend(breath);
     if paints.get(&card.0).is_some_and(|p| p.drawn != drawn)
         && let Some(mut paint) = paints.get_mut(&card.0)
     {

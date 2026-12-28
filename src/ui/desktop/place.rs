@@ -118,7 +118,7 @@ fn setup(mut commands: Commands) {
 }
 
 fn show(kept: Res<Kept>, panel: Res<Panel>, mut place: Single<&mut Visibility, With<Place>>) {
-    let shown = kept.compass && !matches!(*panel, Panel::Arriving | Panel::Failed(_) | Panel::Paused | Panel::Picture);
+    let shown = kept.compass && !matches!(*panel, Panel::Arriving | Panel::Failed(_) | Panel::Paused | Panel::Picture | Panel::Person);
     place.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
 }
 
