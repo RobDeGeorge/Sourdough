@@ -7,6 +7,7 @@
   "anemones": { "on": true, "reload": true, "what": "red anemones on the walls of the tide pools" },
   "crabs": { "on": true, "reload": true, "what": "the shore crabs at the tide line" },
   "dolphins": { "on": true, "reload": true, "what": "four dolphins off the cove on most evenings" },
+  "mermaid": { "on": true, "reload": true, "what": "she who comes off the island's headland on one evening in five, from half past six until five" },
   "fire_view": { "on": true, "what": "the camp fire's shadows drawn only on the sides whose light falls on something in view; nothing should look different" },
   "flowers": { "on": true, "reload": true, "what": "thrift, daisies, buttercups and trefoil in drifts behind the house; their numbers are in recipes/flowers.json" },
   "hawthorn": { "on": true, "reload": true, "what": "the thorn trees bent by the wind, on the headland and by the meadow; their numbers are in recipes/hawthorn.json" },
