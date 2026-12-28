@@ -70,6 +70,7 @@ const REDWOOD: &str = "things/fallen-redwood.glb";
 const LOG: &str = "things/fallen-log.glb";
 const GIANTS: &str = "things/giants.glb";
 const DRIFT: &str = "things/driftwood.glb";
+const FAR: &str = "_Far";
 const FILES: [&str; 6] = [PINE, STUMPS, REDWOOD, LOG, GIANTS, DRIFT];
 
 /// Something that lies or stands in the wood. No tree grows there if the land's recipe says so:
@@ -114,7 +115,7 @@ fn under_giant(p: Vec2) -> f32 {
 /// A log to sit on, at the edge of the trees, with the open sea before it.
 const BENCH: Thing = thing(LOG, "Fallen_Log", [16.0, 68.0], 45.0, 0.0, 0.03);
 
-const THINGS: [Thing; 40] = [
+const THINGS: [Thing; 44] = [
     GIANT,
     BENCH,
     // And one by the camp fire, which it looks at, with the eastern sea behind: CAMP in blender/land/island.py.
@@ -138,11 +139,11 @@ const THINGS: [Thing; 40] = [
     thing(DRIFT, "Drift_Stick_1", [33.2, 44.4], 286.0, 0.8, 0.02),
     thing(DRIFT, "Drift_Stick_3", [38.9, 51.9], 283.0, 0.0, 0.02),
     thing(DRIFT, "Drift_Stick_2", [43.9, 53.9], 211.0, 0.5, 0.02),
-    thing(DRIFT, "Drift_Stump", [-161.6, 177.7], 93.0, 1.9, 0.06),
+    thing(DRIFT, "Drift_Stump", [-161.6, 177.7], 93.0, 1.9, 0.08),
     thing(DRIFT, "Drift_Bough", [-165.3, 170.9], 77.0, 2.4, 0.02),
     thing(DRIFT, "Drift_Stick_1", [-158.6, 182.7], 47.0, 0.8, 0.02),
     thing(DRIFT, "Drift_Stick_4", [-163.8, 174.1], 122.0, 0.0, 0.02),
-    thing(DRIFT, "Drift_Stump", [78.0, 60.0], 104.0, 1.9, 0.06),
+    thing(DRIFT, "Drift_Stump", [78.0, 60.0], 104.0, 1.9, 0.08),
     thing(DRIFT, "Drift_Stick_2", [79.0, 60.5], 193.0, 0.5, 0.02),
     thing(DRIFT, "Drift_Stick_5", [75.4, 58.3], 269.0, 0.0, 0.02),
     // Fallen from the ledges, note 45: tower and split block, the pile with a hollow by the shore, one alone over the path.
@@ -160,6 +161,11 @@ const THINGS: [Thing; 40] = [
     boulder("Giant_Monolith", [-119.0, 128.0], 30.0, 1.0, 0.5),
     boulder("Giant_Slab", [-124.0, 134.0], 200.0, 0.8, 0.2),
     boulder("Giant_Lump", [-121.0, 119.0], 10.0, 0.8, 0.2),
+    // Broken stones on the bare tongues between them, by the heights of the ground there: they do not turn.
+    boulder("Scree_A", [-128.5, 166.5], 0.0, 1.0, 0.0),
+    boulder("Scree_B", [-149.0, 159.5], 0.0, 1.0, 0.0),
+    boulder("Scree_C", [-151.5, 177.5], 0.0, 1.0, 0.0),
+    boulder("Scree_D", [-124.0, 124.5], 0.0, 1.0, 0.0),
 ];
 
 pub struct WoodPlugin;
@@ -344,20 +350,32 @@ fn set_down(
     let Some(gltf) = gltfs.get(&coming.files[file].1) else { return };
     let here = origin.here(IVec2::ZERO) + t.at;
     let place = Transform::from_xyz(here.x, high - t.sunk, here.y).with_rotation(lies(t.turn, t.long, rise)).with_scale(Vec3::splat(t.size));
-    let whole = commands.spawn((InArea, Name::new(t.name), Switch::new("fallen_pine"), place, Visibility::default())).id();
+    let whole = commands.spawn((InArea, Name::new(t.name), Switch::new(if t.file == GIANTS { "giants" } else { "fallen_pine" }), place, Visibility::default())).id();
     if t.name == BENCH.name {
         // Where the bark is worn off. It looks along its own -z.
         commands.spawn((Seat { wide: 1.1, reach: super::seats::REACH }, Transform::from_xyz(0.15, 0.42, 0.0), ChildOf(whole)));
     }
     let mut count = 0;
     for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)).filter(|n| n.name.starts_with(t.name)) {
+        // Some have a light shape for further off, named like themselves with `_Far` behind it.
+        let far = node.name.ends_with(FAR);
+        let light = !far && gltf.named_nodes.contains_key(format!("{}{FAR}", node.name).as_str());
         // In its file each stands beside the others; here at its own place.
         let object = commands.spawn((Name::new(node.name.clone()), node.transform.with_translation(Vec3::ZERO), Visibility::default(), ChildOf(whole))).id();
         for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
             let Some(paint) = part.material.as_ref().and_then(|m| paints[file].get(&m.id())) else { continue };
             let named = gltf.named_materials.iter().find(|(_, m)| Some(*m) == part.material.as_ref()).map(|(name, _)| &**name);
             let piece = commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), Transform::default(), ChildOf(object))).id();
-            if let Some((mesh, shell)) = meshes.get(&part.mesh).and_then(|mesh| Some((mesh, shell(&node.name, named, mesh)?))) {
+            let edge = if t.file == GIANTS { 85.0 } else { 38.0 };
+            if t.name.starts_with("Scree_") {
+                // Small stones: no shadows, and from the sea nobody misses them.
+                commands.entity(piece).insert((NotShadowCaster, VisibilityRange::abrupt(0.0, 110.0)));
+            } else if far {
+                commands.entity(piece).insert(VisibilityRange::abrupt(edge, 4000.0));
+            } else if light {
+                commands.entity(piece).insert(VisibilityRange::abrupt(0.0, edge));
+            }
+            if !far && let Some((mesh, shell)) = meshes.get(&part.mesh).and_then(|mesh| Some((mesh, shell(&node.name, named, mesh)?))) {
                 commands.entity(piece).insert((RigidBody::Static, shell));
                 if named == Some("Bark") {
                     // The ship finds its thick branches too.

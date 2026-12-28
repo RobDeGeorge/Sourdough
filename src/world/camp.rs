@@ -54,12 +54,37 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
     }
 }
 
-/// The light of the lantern, and what glows with it.
+/// The light of a lantern that stands by itself, and what glows with it. `yard.rs` has one too.
 #[derive(Component)]
-struct TentLight {
+pub(super) struct TentLight {
     canvas: Option<Handle<Painted>>,
     glass: Option<Handle<Painted>>,
     shown: f32,
+}
+
+/// A small lantern's light at `flame` on `parent`: E and the hour turn it, `burn` does the rest.
+pub(super) fn light_up(commands: &mut Commands, painted: &mut Assets<Painted>, parent: Entity, name: &'static str, flame: Vec3, canvas: Option<Handle<Painted>>, glass: Option<Handle<Painted>>) {
+    // Its glass goes by its own flame, not by the nearest of the lamps that painted.wesl knows.
+    if let Some(mut glass) = glass.as_ref().and_then(|g| painted.get_mut(g)) {
+        glass.extension.surface.by_itself();
+    }
+    // What they glow with is measured like all other light, before the eye has got used to it: left at 0, as a file from
+    // Blender has it, it came out a thousand times too bright.
+    for its in [&canvas, &glass].into_iter().flatten() {
+        if let Some(mut its) = painted.get_mut(its) {
+            its.base.emissive_exposure_weight = 1.0;
+        }
+    }
+    commands.spawn((
+        StandingLamp::new(name),
+        TentLight { canvas, glass, shown: -1.0 },
+        Name::new(name),
+        PointLight { color: Color::linear_rgb(1.0, 0.56, 0.15), intensity: 0.0, range: 5.0, radius: 0.03, shadow_maps_enabled: false, shadow_depth_bias: 0.04, ..default() },
+        FIRELIT,
+        Transform::from_translation(flame),
+        Visibility::default(),
+        ChildOf(parent),
+    ));
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -104,32 +129,12 @@ fn set_down(
     let paints = yard::paints(MODEL, gltf, &assets, &looks, &mut painted, &area);
     let named = |name: &str| gltf.named_materials.get(name).and_then(|m| paints.get(&m.id())).cloned();
     let (canvas, glass) = (named("Tent_Canvas"), named("Lantern_Glass"));
-    // Its glass goes by its own flame, not by the nearest of the lamps that painted.wesl knows.
-    if let Some(mut glass) = glass.as_ref().and_then(|g| painted.get_mut(g)) {
-        glass.extension.surface.by_itself();
-    }
-    // What they glow with is measured like all other light, before the eye has got used to it: left at 0, as a file from
-    // Blender has it, it came out a thousand times too bright.
-    for its in [&canvas, &glass].into_iter().flatten() {
-        if let Some(mut its) = painted.get_mut(its) {
-            its.base.emissive_exposure_weight = 1.0;
-        }
-    }
     let off = origin.here(IVec2::ZERO);
     let mut spot = |at: Vec2, high: f32, name: &str| {
         commands.spawn((InArea, Name::new(name.to_owned()), Switch::new("camp"), Transform::from_xyz(at.x + off.x, high, at.y + off.y), Visibility::default())).id()
     };
     let (tent, kettle) = (spot(fire + TENT, by_tent, "Tent"), spot(fire, by_fire, "Camp_Kettle"));
-    commands.spawn((
-        StandingLamp::new("tent_lantern"),
-        TentLight { canvas, glass, shown: -1.0 },
-        Name::new("Tent_Light"),
-        PointLight { color: Color::linear_rgb(1.0, 0.56, 0.15), intensity: 0.0, range: 5.0, radius: 0.03, shadow_maps_enabled: false, shadow_depth_bias: 0.04, ..default() },
-        FIRELIT,
-        Transform::from_translation(LAMP),
-        Visibility::default(),
-        ChildOf(tent),
-    ));
+    light_up(&mut commands, &mut painted, tent, "tent_lantern", LAMP, canvas, glass);
     let mut count = 0;
     for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
         let name = node.name.as_str();
