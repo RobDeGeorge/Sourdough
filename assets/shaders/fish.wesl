@@ -74,8 +74,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let under = max(water.level.x - p.y, 0.0);
     let left = exp(-vec3<f32>(0.42, 0.10, 0.08) * under);
     let deep = max(under, 0.02);
-    let from = came_in(p.xz + air.origin.xz, under);
-    let net = light_net(from, under);
+    let came = came_in(p.xz + air.origin.xz, under);
+    let net = light_net(came, under);
     let sun = air.moon_color.rgb * left * net;
     // The sun stands steeper in the water than over it.
     let bent = air.moon.xz / 1.333;
