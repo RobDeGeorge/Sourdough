@@ -694,7 +694,7 @@ fn speed(
     }
     for mut text in &mut line {
         let shade = reach.reaches(further.0, ease.0);
-        text.set_if_neq(Text(format!("Now: {:.0} frames a second, sharpness {:.0}%, details {} times as far, shadows {shade:.0} m", pace.0, drawn.0 * 100.0, further.0)));
+        text.set_if_neq(Text(format!("Now: {:.0} frames a second, sharpness {:.0}%, details {}, shadows {shade:.0} m", pace.0, drawn.0 * 100.0, if further.0 == 1.0 { "near by".into() } else { format!("{} times as far", further.0) })));
     }
 }
 

@@ -107,7 +107,9 @@ impl Finer {
 
     fn asked(by: &str) -> Self {
         let step = by.parse().ok().and_then(|f: f32| SIZES.iter().position(|s| *s == f)).unwrap_or(0);
-        Self { step, settled: true, ..default() }
+        // Coarser than the window, as on the level "low".
+        let fixed = by.parse().ok().filter(|f| (0.5..1.0).contains(f)).unwrap_or(0.0);
+        Self { step, fixed, settled: true, ..default() }
     }
 
     /// Another picture took `dt` seconds. Says what a picture takes whenever it changes the size for it.
@@ -459,6 +461,7 @@ mod tests {
         let chosen = |fixed| Finer { fixed, ..default() }.times(Vec2::new(2560.0, 1440.0));
         assert_eq!((chosen(0.75), chosen(1.0), chosen(1.25), chosen(2.0)), (0.75, 1.0, 1.25, 2.0));
         assert_eq!(Finer { fixed: 2.0, ..default() }.times(Vec2::new(3840.0, 2160.0)), 1.25);
+        assert_eq!(Finer::asked("0.75").times(Vec2::new(800.0, 600.0)), 0.75);
         assert_eq!(Finer::asked("7").times(Vec2::new(800.0, 600.0)), 1.0);
     }
 }
