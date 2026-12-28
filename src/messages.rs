@@ -60,6 +60,17 @@ pub enum ToGame {
         #[serde(default)]
         switches: bevy::platform::collections::HashMap<String, bool>,
     },
+    /// Everything that was placed by hand, area by area, and where the models lie that kora handed out: `things.rs`.
+    Things {
+        #[serde(default)]
+        areas: bevy::platform::collections::HashMap<String, bevy::platform::collections::HashMap<String, serde_json::Value>>,
+        #[serde(default)]
+        made: bevy::platform::collections::HashMap<String, String>,
+    },
+    /// Build mode on, or off again: `placing.rs`.
+    Placing,
+    /// Kora asks where the player is and what they look at.
+    Point { ask: u64 },
     /// Leave out dear things, 0 to 3: see `Ease` in `state.rs`.
     Ease { level: u8 },
     Bookmark,
@@ -161,6 +172,14 @@ pub enum ToUi {
     Bookmark { pos: [f32; 3], target: [f32; 3] },
     /// What the console can bring here. Sent on arriving.
     Things { names: Vec<&'static str> },
+    /// The answer to `Point`.
+    Pointed { ask: u64, here: serde_json::Value },
+    /// Changed by hand in build mode: whole things by name, none for one that was taken away.
+    Placed { area: String, set: HashMap<String, Option<crate::world::things::Thing>> },
+    UndoPlaced,
+    SavePlaced,
+    /// Build mode as it is now, whenever that changes; none when it is off.
+    Placing { now: Option<crate::world::placing::Shown> },
     /// What came of something asked in the console.
     Answer { text: String, ok: bool },
 }

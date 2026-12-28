@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Puts a test version on offer for the installed game: TEST on the card in Bigfoot's Cave, `mindtide test`.
 
-    scripts/desktop/test_version.py offer <folder> [--on switch,switch] --as NAME
+    scripts/desktop/test_version.py offer <folder> [--on switch,switch] [--what "what is in it"] --as NAME
         <folder> holds the program `mindtide`, `assets/`, and `what.txt` with a line "commit <hash>". All that is in assets/ goes.
         It takes the place of the one before, and whoever is on test versions gets it at the next start.
     scripts/desktop/test_version.py off      nothing on offer: they are back on the live game at the next start
@@ -90,7 +90,7 @@ def whole(folder, commit, here, names):
         print(f"not in git, {len(more)} files, built apart: {', '.join(places)}")
 
 
-def offer(folder, on, who):
+def offer(folder, on, who, what):
     folder = os.path.realpath(folder)
     try:
         with open(os.path.join(folder, "what.txt")) as f:
@@ -104,7 +104,7 @@ def offer(folder, on, who):
         no(f"git does not know the commit {commit}")
     if not ANY:
         with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as t:
-            packed = subprocess.run(["git", "-C", here, "archive", commit, "src", "Cargo.toml", "Cargo.lock"], capture_output=True, check=True).stdout
+            packed = subprocess.run(["git", "-C", here, "archive", commit, "src", "vendor", "assets/areas/index.json", "Cargo.toml", "Cargo.lock"], capture_output=True, check=True).stdout
             subprocess.run(["tar", "-x", "-C", t], input=packed, check=True)
             number = subprocess.run([os.path.join(here, "scripts/elsewhere.sh"), "--number", t, "program"], capture_output=True, text=True, check=True).stdout.strip()
         if f"program {number}" not in made.splitlines() or "features none, release" not in made.splitlines():
@@ -136,7 +136,7 @@ def offer(folder, on, who):
         # The commit first, for people; then what is in it, so that the same commit with another world is another version.
         version = commit[:7] + hashlib.sha256(json.dumps([files, on]).encode()).hexdigest()[:9]
         for name, words in (("files.json", {"version": version, "launcher": "0" * 64, "when": int(time.time()), "on": on, "files": files}),
-                            ("version.json", {"version": version, "what": "", "who": who, "when": time.strftime("%F %T")})):
+                            ("version.json", {"version": version, "what": what, "who": who, "when": time.strftime("%F %T")})):
             with open(os.path.join(desk, name), "w") as out:
                 json.dump(words, out)
         subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", KEY, "-n", "mindtide-desktop", os.path.join(desk, "files.json")], check=True, stderr=subprocess.DEVNULL)
@@ -161,6 +161,7 @@ def main():
             sys.exit(__doc__)
         words.pop(i)
         return words.pop(i)
+    what = after("--what")
     who, on = after("--as"), [w for w in after("--on").split(",") if w]
     if not words:
         print(told() or "nothing is on offer")
@@ -171,7 +172,7 @@ def main():
             shutil.rmtree(old)
         print("nothing on offer now")
     elif words[0] == "offer" and len(words) == 2 and who:
-        offer(words[1], on, who)
+        offer(words[1], on, who, what)
     else:
         sys.exit(__doc__)
 

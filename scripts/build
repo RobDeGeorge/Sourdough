@@ -1,0 +1,268 @@
+#!/usr/bin/env python3
+"""Build mode from kora: place things in the game while it runs (M in the game is the same with one's own hands).
+
+  scripts/build where                          where the player stands and what they look at
+  scripts/build list [--area A]                what stands there
+  scripts/build models                         what can be placed
+  scripts/build place MODEL --here [--turn 30] [--size 1.5] [--up 0.2] [--name N] --as NAME
+        --here: on the spot the player looks at. --at X Z [--high Y] instead: numbers as P shows them, on the ground without Y.
+        --solid no|roughly|exactly (exactly, if not said); --right M, --back M: so many metres beside or behind that spot
+  scripts/build move NAME --here               or --at X Z [--high Y], or --by NORTH UP EAST
+  scripts/build turn NAME DEGREES              by so much, clockwise from above; `to 90` for a fixed way
+  scripts/build size NAME TIMES                1.5 is half as large again; `to 2` for a fixed size
+  scripts/build delete NAME [NAME ...]
+  scripts/build undo                           the last change, whoever made it
+  scripts/build save                           into the file the game itself reads
+  scripts/build model FILE.glb [NAME]          a new model, or a better one of the same name: the game fetches it at once
+  scripts/build pack                           what is saved, and its models, into this folder's assets for the next build
+
+`it` for NAME is what the player looks at. Whatever changes something ends in --as yourname. Every change is asked after:
+the last line says whether it stands in the game, and after how many seconds.
+"""
+import json, os, re, shutil, sys, time, urllib.error, urllib.request
+
+SERVER = os.environ.get("MINDTIDE_SERVER", "127.0.0.1:8800").removeprefix("http://").rstrip("/")
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+ASSETS = os.path.join(ROOT, "assets")
+
+
+def stop(why):
+    sys.exit(f"build: {why}")
+
+
+def ask(path, body=None):
+    data = None if body is None else json.dumps(body).encode()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(f"http://{SERVER}{path}", data, {"Content-Type": "application/json"}), timeout=30) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as err:
+        try:
+            stop(json.load(err)["error"])
+        except (ValueError, KeyError):
+            stop(f"the server said {err.code}")
+    except OSError as err:
+        stop(f"the server does not answer: {err}")
+
+
+def kept():
+    """Where this server keeps it all."""
+    folder = ask("/api/build").get("folder")
+    if not folder or not os.path.isdir(folder):
+        stop("this works on kora only, where the server keeps its files")
+    return folder
+
+
+def heres():
+    return ask("/api/build/ask", {})["here"]
+
+
+def here(area=None):
+    """The player. If more than one game runs, the one that is not on kora itself."""
+    all_ = [h for h in heres() if area in (None, h["area"])]
+    if not all_:
+        stop("no game answers: is one running, in the world, and new enough?")
+    away = [h for h in all_ if h["host"] != "127.0.0.1"]
+    if len(away) > 1:
+        print("more than one game answers: " + ", ".join(h["host"] for h in away) + "; the first counts")
+    return (away or all_)[0]
+
+
+def take(args, name, count=1):
+    if name not in args:
+        return None
+    i = args.index(name)
+    got = args[i + 1:i + 1 + count]
+    del args[i:i + 1 + count]
+    if len(got) < count:
+        stop(f"{name} takes {count} more")
+    return got if count > 1 else got[0]
+
+
+def number(text, what):
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        stop(f"{what} takes a number, not {text!r}")
+
+
+def kinds(state):
+    kit = os.path.join(ASSETS, "things/kit")
+    own = [n[:-4] for n in os.listdir(kit) if n.endswith(".glb")] if os.path.isdir(kit) else []
+    return sorted({*own, *state["models"]})
+
+
+def shown(name, t):
+    high = f"{t['high']:.2f}" if t.get("high") is not None else "ground"
+    return f"{name}: {t['model']} at {t['at'][0]:.2f} {t['at'][1]:.2f}, high {high}, turn {t['turn']:.0f}, size {t['size']:.2f}" + (f", solid {t['solid']}" if "solid" in t else "")
+
+
+def as_wanted(want, it):
+    if want is None or it is None:
+        return want is None and it is None
+    got = it["thing"]
+    near = lambda a, b: abs(a - b) < 0.01
+    return got["model"] == want["model"] and all(map(near, got["at"], want["at"])) and near(got["size"], want["size"]) and near((got["turn"] - want["turn"] + 180) % 360, 180) \
+        and (want.get("high") is None or got.get("high") is not None and near(got["high"], want["high"]))
+
+
+def follow(area, wanted, since):
+    """Does it stand in the game as it should?"""
+    until, said = time.time() + 12, False
+    while time.time() < until:
+        games = [h for h in heres() if h["area"] == area]
+        if not games:
+            return print("done, but no game that runs in that area says so")
+        for h in sorted(games, key=lambda h: h["host"] == "127.0.0.1")[:1]:
+            if all(as_wanted(t, h["standing"].get(n)) for n, t in wanted.items()):
+                return print(f"it is so in the game on {h['host']}, after {time.time() - since:.1f} s")
+            for n in wanted:
+                if n in h["faults"] and time.time() - since > 1.5:
+                    stop(f"the game says of {n}: {h['faults'][n]}")
+        time.sleep(0.1)
+    print("done, but the game does not show it yet: far off, perhaps, or still loading")
+
+
+def change(who, area, **what):
+    since = time.time()
+    said = ask("/api/build", {"id": f"{who}-{time.time_ns()}", "by": who, "area": area, **what})
+    names = {n: ask("/api/build")["areas"].get(area, {}).get(n) for n in {**what.get("set", {}), **what.get("change", {})}}
+    for n, t in names.items():
+        print(shown(n, t) if t else f"{n} is gone")
+    if names:
+        follow(area, names, since)
+    return said
+
+
+def spot(args, h=None):
+    """at and high, from --here, or --at and --high."""
+    at, high, is_here = take(args, "--at", 2), take(args, "--high"), "--here" in args
+    right, back, up = (number(take(args, k) or 0, k) for k in ("--right", "--back", "--up"))
+    if is_here:
+        args.remove("--here")
+        h = h or here()
+        if not h["looks_at"]:
+            stop("they look into the sky: there is nothing to put it on")
+        import math
+        ahead = math.radians(h["turn"])
+        n, y, e = h["looks_at"]
+        return [n - back * math.cos(ahead) - right * math.sin(ahead), e - back * math.sin(ahead) + right * math.cos(ahead)], None if (right or back) and h.get("on_ground") else y + up
+    if at:
+        return [number(v, "--at") for v in at], None if high is None else number(high, "--high") + up
+    return None, None
+
+
+def main():
+    args = sys.argv[1:]
+    who, area = take(args, "--as"), take(args, "--area")
+    what, rest = (args[0], args[1:]) if args else ("", [])
+    if what in ("place", "move", "turn", "size", "delete", "undo", "save", "model") and not re.fullmatch(r"[a-z][a-z0-9-]*", who or ""):
+        stop("say who you are: --as yourname")
+    if what in ("place", "move", "turn", "size", "delete", "list", "save") and not area:
+        # Where the player is, or else where something stands.
+        found = heres()
+        area = (sorted(found, key=lambda h: h["host"] == "127.0.0.1")[0]["area"]) if found else next(iter(ask("/api/build")["areas"]), None) or stop("in which area? --area island_cove")
+
+    def called(name):
+        things = ask("/api/build")["areas"].get(area, {})
+        if name == "it":
+            name = here(area)["thing"] or stop("they look at nothing that was placed")
+        return (name, things[name]) if name in things else stop(f"nothing here is called {name}. scripts/build list")
+
+    if what == "where":
+        for h in heres() or stop("no game answers"):
+            print(f"{h['host']}: {h['area']}, stands at {h['feet'][0]} {h['feet'][2]}, height {h['feet'][1]:.2f}, looks {h['turn']:.0f} degrees from north, " + (f"at {h['looks_at'][0]:.2f} {h['looks_at'][2]:.2f}, height {h['looks_at'][1]:.2f}, {h['far']:.1f} m off" if h["looks_at"] else "into the sky") + (f", which is {h['thing']}" if h["thing"] else ""))
+            for n, why in h["faults"].items():
+                print(f"  FAULT {n}: {why}")
+    elif what == "list":
+        state = ask("/api/build")
+        for n, t in sorted(state["areas"].get(area, {}).items()):
+            print(shown(n, t))
+        print(f"{len(state['areas'].get(area, {}))} things in {area}" + (", not saved yet" if area in state["unsaved"] else ", saved") + (f"; undo takes back {', '.join(state['last']['names'])} by {state['last']['by']}" if state["last"] else ""))
+    elif what == "models":
+        print(", ".join(kinds(ask("/api/build"))))
+    elif what == "place" and rest:
+        state = ask("/api/build")
+        model = rest.pop(0).lower().replace("-", "_")
+        if model not in kinds(state):
+            stop(f"there is no model {model}. There are: {', '.join(kinds(state))}")
+        at, high = spot(rest)
+        if not at:
+            stop("where? --here, or --at NORTH EAST")
+        things = state["areas"].get(area, {})
+        name = take(rest, "--name") or next(f"{model}_{i}" for i in range(1, 9999) if f"{model}_{i}" not in things)
+        if name in things:
+            stop(f"{name} stands already")
+        thing = {"model": model, "at": at, "turn": number(take(rest, "--turn") or 0, "--turn"), "size": number(take(rest, "--size") or 1, "--size"), **({} if high is None else {"high": high})}
+        solid = take(rest, "--solid")
+        if solid:
+            thing["solid"] = solid
+        if rest:
+            stop(f"what is {rest[0]}?")
+        change(who, area, set={name: thing})
+    elif what == "move" and rest:
+        name, thing = called(rest.pop(0))
+        by = take(rest, "--by", 3)
+        if by:
+            north, up, east = (number(v, "--by") for v in by)
+            new = {"at": [thing["at"][0] + north, thing["at"][1] + east]}
+            if up or thing.get("high") is not None:
+                foot = thing.get("high")
+                if foot is None:
+                    foot = here(area)["standing"].get(name, {}).get("foot")
+                new["high"] = None if foot is None else foot + up
+        else:
+            at, high = spot(rest)
+            new = {"at": at or stop("where to? --here, --at NORTH EAST, or --by NORTH UP EAST"), "high": high}
+        change(who, area, change={name: new})
+    elif what in ("turn", "size") and len(rest) >= 2:
+        name, thing = called(rest[0])
+        to = number(rest[-1], what)
+        if rest[1] != "to":
+            to = thing["turn"] + to if what == "turn" else thing["size"] * to
+        change(who, area, change={name: {what: to}})
+    elif what == "delete" and rest:
+        change(who, area, set={called(n)[0]: None for n in rest})
+    elif what == "undo":
+        said = ask("/api/build", {"id": f"{who}-{time.time_ns()}", "by": who, "undo": True})
+        print(f"taken back: {', '.join(said['undone'])}, changed by {said['by']}")
+        follow(said["area"], {n: ask("/api/build")["areas"][said["area"]].get(n) for n in said["undone"]}, time.time())
+    elif what == "save":
+        said = ask("/api/build", {"id": f"{who}-{time.time_ns()}", "by": who, "area": area, "save": True})
+        print(f"{said['things']} things in {said['saved']}")
+    elif what == "model" and rest:
+        name = (rest[1] if len(rest) > 1 else os.path.splitext(os.path.basename(rest[0]))[0]).lower().replace("-", "_")
+        if not re.fullmatch(r"[a-z0-9_]{1,64}", name):
+            stop("a model's name takes small letters, digits and _")
+        with open(rest[0], "rb") as fh:
+            raw = fh.read()
+        if raw[:4] != b"glTF" or len(raw) > 32 << 20:
+            stop("that is no .glb of at most 32 MB")
+        if len(raw) < 20 or int.from_bytes(raw[8:12], "little") != len(raw):
+            stop("that .glb is cut short or damaged")
+        to = os.path.join(kept(), "models", name + ".glb")
+        os.makedirs(os.path.dirname(to), exist_ok=True)
+        with open(to + ".new", "wb") as fh:
+            fh.write(raw)
+        os.replace(to + ".new", to)
+        print(f"{name}: {len(raw) >> 10} KB, for every game that runs")
+    elif what == "pack":
+        KEPT = kept()
+        for f in sorted(os.listdir(KEPT)):
+            if f.endswith(".things.json"):
+                its = f[:-len(".things.json")]
+                with open(os.path.join(KEPT, f)) as fh:
+                    things = json.load(fh)
+                if not os.path.isdir(os.path.join(ASSETS, "areas", its)):
+                    print(f"NOTE there is no area {its} in this folder")
+                    continue
+                models = {t["model"] for t in things.values()} & {m[:-4] for m in os.listdir(os.path.join(KEPT, "models")) if m.endswith(".glb")} if os.path.isdir(os.path.join(KEPT, "models")) else set()
+                os.makedirs(os.path.join(ASSETS, "things/placed"), exist_ok=True)
+                shutil.copyfile(os.path.join(KEPT, f), os.path.join(ASSETS, "things/placed", its + ".json"))
+                for m in sorted(models):
+                    shutil.copyfile(os.path.join(KEPT, "models", m + ".glb"), os.path.join(ASSETS, "things/kit", m + ".glb"))
+                print(f"{its}: {len(things)} things" + (f", and the models {', '.join(sorted(models))}" if models else ""))
+    else:
+        stop(__doc__)
+
+
+main()

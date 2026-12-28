@@ -36,7 +36,7 @@ impl Page {
 
 const PAGES: [(Page, &str); 6] = [(Page::Main, "menu"), (Page::Settings, "settings"), (Page::Graphics, "graphics"), (Page::Keys, "keys"), (Page::Board, "board"), (Page::Notes, "notes")];
 
-const KEYS: [(&str, &str); 27] = [
+const KEYS: [(&str, &str); 28] = [
     ("W A S D", "Move"),
     ("Space", "Jump (up, when flying)"),
     ("F, or L", "The lamp you wear, or the ship's when aboard. Carrying something, F throws it"),
@@ -54,6 +54,7 @@ const KEYS: [(&str, &str); 27] = [
     ("T", "Console: type help for the commands"),
     ("N", "Leave a note here for whoever is building the world"),
     ("B", "The board: what is being worked on"),
+    ("M", "Build mode: place, move, turn and take away things. M again leaves it"),
     ("Backspace", "Back to where you arrived"),
     ("E, then Space", "At the ship's ladder: climb aboard and take off"),
     ("W A S D", "Aboard: ahead, back, and steer. The mouse steers too"),

@@ -93,6 +93,8 @@ pub mod fishes;
 pub mod shoal;
 mod survey;
 mod swing;
+pub mod things;
+pub mod placing;
 pub mod tiles;
 mod timber;
 mod rain;
@@ -176,6 +178,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(survey::SurveyPlugin);
         app.add_plugins(tables::TablesPlugin);
         app.add_plugins(tide::TidePlugin);
+        app.add_plugins((things::ThingsPlugin, placing::PlacingPlugin));
         app.add_plugins(tiles::TilesPlugin);
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
