@@ -232,8 +232,90 @@ def main():
     game = lambda v: np.stack([v[:, 1], v[:, 2], -v[:, 0]], 1)
     parts = {f"Cave_{k}": faces[(where >= a) & (where < b)] for k, (a, b) in enumerate([(-9, 18), (18, 30), (30, 99)])}
     # The game's axes are the mirror image of these, so the faces turn round.
-    write(OUT, {n: (game(at), game(up), cover, t[:, ::-1]) for n, t in parts.items()})
-    print({n: len(t) for n, t in parts.items()}, "triangles;", round(OUT.stat().st_size / 1e6, 2), "MB")
+    shapes = {n: (game(at), game(up), cover, t[:, ::-1]) for n, t in parts.items()} | furnished(at, up, light)
+    write(OUT, shapes)
+    OUT.with_name("cave_pool.json").write_text(json.dumps(pool()) + "\n")
+    print({n: len(s[3]) for n, s in shapes.items()}, "triangles;", round(OUT.stat().st_size / 1e6, 2), "MB")
+
+
+def pool():
+    """The still water, as `Still` in src/world/brook.rs wants it: its middle, its edge round about
+    counted from north towards west, and how deep it is in rings. The rock hides what is too much of it."""
+    turn = np.linspace(0, 2 * np.pi, 48, endpoint=False)
+    # North is to the side, west into the hill.
+    spot = lambda far: np.stack([POOL[0] + far * np.sin(turn), POOL[1] + far * np.cos(turn), np.zeros(48)], 1)
+    far = np.full(48, 0.0)
+    for r in np.arange(0.5, 9, 0.05):
+        wet = (floor(spot(np.full(48, r))) < POOL_LEVEL) & (np.abs(far - r) < 0.56)
+        far = np.where(wet, r, far)
+    three = lambda p: [round(float(v), 3) for v in p]
+    rings = [{"out": o, "deep": three(np.clip(POOL_LEVEL - floor(spot(far * o)), -3, 3))} for o in (0.0, 0.2, 0.4, 0.55, 0.7, 0.8, 0.88, 0.94, 1.0, 1.06)]
+    return {"middle": three([POOL[1], POOL_LEVEL, -POOL[0]]), "edge": [three([p[1], -p[0]]) for p in spot(far)], "rings": rings}
+
+
+# What lies in it, from blender/shapes/cave (claude's models): file, how far in, to the side, turned by
+# (degrees), how large, how deep in the sand. Seat and fire: `SEAT` in src/world/cave.rs is the same place.
+SOLID = [("cave-seat", 15.4, -1.0, 90, 1.0, 0.03), ("cave-fire-ring", 13.9, -0.9, 0, 1.0, 0.02),
+         ("cave-block-1", 9.9, -3.2, 20, 1.0, 0.10), ("cave-block-3", 10.9, -2.6, 140, 1.0, 0.06), ("cave-block-2", 11.4, 4.3, 65, 1.0, 0.08),
+         ("cave-block-4", 16.6, -2.9, 200, 1.0, 0.05), ("cave-block-1", 34.0, -8.0, 250, 1.15, 0.15), ("cave-block-2", 33.6, -1.6, 10, 1.1, 0.10),
+         ("cave-block-3", 35.2, -8.9, 300, 1.0, 0.06), ("cave-block-4", 42.6, -0.4, 80, 1.1, 0.06),
+         ("cave-block-2", -1.5, 3.6, 110, 0.95, 0.12), ("cave-block-4", -2.3, 2.9, 30, 1.0, 0.08), ("cave-block-3", -1.2, -2.9, 190, 0.9, 0.08)]
+WALKED = [(-6, 0), (0, 0), (6, 0.4), (12.5, 0.8), (16, 3.6), (20, 4.4), (23.5, 3.2), (27, 0.2), (31, -2.4), (35, -3.6)]
+
+
+def model(name):
+    """Corners, normals, colours and faces of a file with one thing in it, in this file's axes."""
+    d = (Path(__file__).resolve().parent / f"shapes/cave/{name}.glb").read_bytes()
+    n = struct.unpack_from("<I", d, 12)[0]
+    g, raw = json.loads(d[20:20 + n]), d[28 + n:]
+
+    def get(k):
+        a = g["accessors"][k]
+        v = g["bufferViews"][a["bufferView"]]
+        kind = {5126: "<f4", 5123: "<u2", 5121: "u1", 5125: "<u4"}[a["componentType"]]
+        wide = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}[a["type"]]
+        assert v.get("byteStride", 0) in (0, wide * np.dtype(kind).itemsize)
+        x = np.frombuffer(raw, kind, a["count"] * wide, v.get("byteOffset", 0) + a.get("byteOffset", 0)).reshape(-1, wide)
+        return x / np.iinfo(x.dtype).max if a.get("normalized") else x
+    p = g["meshes"][0]["primitives"][0]
+    ours = lambda v: np.stack([-v[:, 2], v[:, 0], v[:, 1]], 1).astype(float)
+    color = get(p["attributes"]["COLOR_0"])[:, :3]
+    return ours(get(p["attributes"]["POSITION"])), ours(get(p["attributes"]["NORMAL"])), color, get(p["indices"]).reshape(-1, 3).astype(int)
+
+
+def furnished(at, up, light):
+    """The stones as three things: solid ones, round ones one steps over, and the ashes. Each is as
+    dark as the floor it lies on: `Rock_Wet` keeps in blue how light it is, the ashes have plain colours."""
+    ground = up[:, 2] > 0.75
+    lit = lambda x, y: float(np.median(light[ground][np.argsort((at[ground][:, 0] - x) ** 2 + (at[ground][:, 1] - y) ** 2)[:12]]))
+    low = lambda x, y: float(floor(np.array([[x, y, 0.0]]))[0])
+    lots = {"Stones": list(SOLID), "Cobbles": [], "Ashes": [("cave-ashes", 13.9, -0.9, 0, 1.0, 0.02)]}
+    rng = np.random.default_rng(12)
+    walked = lambda x, y: min(np.hypot(*(np.array(a) + np.clip(np.dot(np.subtract((x, y), a), np.subtract(b, a)) / np.dot(np.subtract(b, a), np.subtract(b, a)), 0, 1) * np.subtract(b, a) - (x, y))) for a, b in zip(WALKED, WALKED[1:]))
+    while len(lots["Cobbles"]) < 34:
+        x, y = rng.uniform(3, 17) if len(lots["Cobbles"]) < 22 else rng.uniform(31, 44), rng.uniform(-11, 5.5)
+        room = -float(hollow(np.array([[x, y, low(x, y) + 0.5]]))[0])
+        # Along the walls, where water and feet have pushed them, and not where one walks; in heaps rather than strewn.
+        if 0.12 < room < 1.3 and walked(x, y) > 1.0 and noise(np.array([[x, y, 0.0]]), 1.6, 21)[0] > -0.1 and low(x, y) > -2.1:
+            lots["Cobbles"].append((f"cave-cobble-{rng.integers(1, 7)}", x, y, rng.uniform(0, 360), rng.uniform(0.8, 1.25), 0.03))
+    out = {}
+    for name, lot in lots.items():
+        parts, n = [], 0
+        for file, x, y, turn, size, sunk in lot:
+            p, q, c, t = model(file)
+            a = np.radians(turn)
+            r = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]])
+            c, much = c.copy(), lit(x, y)
+            if name == "Ashes":
+                c = c * much
+            else:
+                c[:, 2] *= much
+            parts.append((p @ r.T * size + [x, y, low(x, y) - sunk], q @ r.T, np.column_stack([c, np.ones(len(c))]), t + n))
+            n += len(p)
+        p, q, c, t = (np.concatenate(v) for v in zip(*parts))
+        g = lambda v: np.stack([v[:, 1], v[:, 2], -v[:, 0]], 1)
+        out[name] = (g(p), g(q), c, t)
+    return out
 
 
 def write(path, shapes):

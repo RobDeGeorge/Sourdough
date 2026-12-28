@@ -208,17 +208,29 @@ def pond(land):
     far = np.hypot(land.x - x, land.y - y) / pond_edge(np.arctan2(land.y - y, land.x - x))
     if far.min() > 2.7:
         return
+    edge = pond_edge(np.arctan2(land.y - y, land.x - x))
+    # Metres out from the shore. It wanders: as the outline alone draws it, it ran straight for eight metres (note 42).
+    out = (far - 1) * edge + (land.noise(4.5, 2, 93) * 0.75 + land.noise(1.6, 2, 94) * 0.35) * smooth(0.55, 0.85, far)
     c = course()
     by = land.along(c[:57])[0]
-    bank = POND_LEVEL + np.interp(far, [1.0, 1.05, 1.2, 2.4], [0, 0.14, 0.38, -1.5]) + land.noise(4, 2, 97) * 0.10 * (far > 1.04)
+    # First a wet rim, nearly flat, then the bank, higher here and lower there.
+    rim = 0.9 + land.noise(6, 2, 95) * 0.9
+    past = np.maximum(out - np.maximum(rim, 0.25), 0)
+    rise = np.interp(out, [-3.2, -1.6, -0.6, 0, 1.5], [-0.62, -0.24, -0.07, 0, 0.12]) + np.interp(past, [0, 1.2, 3.0, 5.0], [0, 0.18, 0.75, 1.6])
+    bank = POND_LEVEL + np.minimum(rise, 0.36) + land.noise(4, 2, 97) * 0.08 * smooth(0.5, 1.5, out) - 1.9 * smooth(1.25, 2.4, far)
     # Beyond the crest less and less of it, so that it runs out into the hillside however steep that is.
     add = np.maximum(bank - land.z, 0) * smooth(2.4, 1.15, far) * smooth(2.6, 5.5, by)
-    land.z = np.where(far > 1, land.z + add, land.z)
-    bed = POND_LEVEL + np.interp(far, [0, 0.4, 0.65, 0.84, 1.0, 1.08, 1.4], [-1.9, -1.75, -1.1, -0.3, 0, 0.22, 1.5]) + land.noise(5, 3, 98) * 0.14 * smooth(0.95, 0.7, far)
+    land.z = np.where(out > 0, land.z + add, land.z)
+    deep = np.interp(far, [0, 0.4, 0.65, 0.84, 1.0], [-1.9, -1.75, -1.1, -0.5, -0.3]) + land.noise(5, 3, 98) * 0.14 * smooth(0.95, 0.7, far)
+    bed = POND_LEVEL + mix(deep, rise, smooth(-3.2, -1.6, out))
     land.z = np.minimum(land.z, bed + 30 * smooth(1.35, 1.6, far))
     if land.stone is not None:
         # Here a shelf of stone, there turf down to the water: one width all round looked like a kerb.
-        land.stone = np.maximum(land.stone, smooth(1.07, 0.99, far + land.noise(7, 3, 99) * 0.17 + 0.03))
+        shelf = smooth(1.07, 0.99, far + land.noise(7, 3, 99) * 0.17 + 0.03)
+        land.stone = np.maximum(land.stone, np.maximum(shelf * smooth(1.2, 0.3, out), smooth(-0.1, -0.5, out)))
+        # Between them wet earth and gravel, and the turf thins out over it.
+        thin = smooth(1.0, -0.1, out - np.maximum(rim, 0.25) * 0.7 + land.noise(1.1, 2, 96) * 0.45)
+        land.path_weight = np.maximum(land.path_weight, thin * 0.95)
 
 
 SHEET = np.linspace(-2.6, 2.6, 14)  # `REACH` and `MANY` in brook.rs
@@ -256,7 +268,7 @@ def waters(ground):
         spot = lambda out: (ox + out * pond_edge(v) * np.cos(v), oy + out * pond_edge(v) * np.sin(v))
         # How deep the baked ground lies under the water, in rings from the middle outwards; below zero it stands out.
         rings = [{"out": out, "deep": [round(float(d), 3) for d in np.clip(POND_LEVEL - ground(*spot(out)), -3, 3)]}
-                 for out in (0.0, 0.2, 0.4, 0.55, 0.7, 0.8, 0.88, 0.94, 1.0, 1.05)]
+                 for out in (0.0, 0.2, 0.4, 0.55, 0.7, 0.8, 0.88, 0.95, 1.03, 1.12)]
         spring = {"spring": {"middle": three([(ox, POND_LEVEL, -oy)])[0], "edge": three([(x, -y) for x, y in zip(*spot(1.0))]), "rings": rings}}
     p = np.array(points)
     way = np.gradient(p[:, [0, 2]], axis=0)
