@@ -301,7 +301,7 @@ struct Shoals {
 struct OfShoal(usize, usize);
 
 fn begin(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>, mut paints: ResMut<Assets<FishMaterial>>) {
-    let here = area.is_here("twinmoon_cove");
+    let here = matches!(area.id.as_str(), "twinmoon_cove" | "island_cove");
     if area.def.water_level_y.is_none() || !here || !switches.on("shoal") {
         return;
     }
@@ -380,7 +380,7 @@ fn live(
             }
             for (i, f) in school.iter().flat_map(|s| s.fish.iter().enumerate()) {
                 // Bent out of its box by the shader, and too small to be worth asking about.
-                commands.spawn((InArea, OfShoal(n, i), NotShadowCaster, NoFrustumCulling, Mesh3d(shoals.shapes[1].clone()), MeshMaterial3d(shoals.paint.clone()), MeshTag(f.tag()), f.placed(), Visibility::Hidden));
+                commands.spawn((InArea, OfShoal(n, i), NotShadowCaster, NoFrustumCulling, Mesh3d(shoals.shapes[1].clone()), MeshMaterial3d(shoals.paint.clone()), MeshTag::new(f.tag()), f.placed(), Visibility::Hidden));
             }
             shoals.schools.push(school);
         }
@@ -405,7 +405,7 @@ fn live(
         if far > SEEN {
             continue;
         }
-        (*at, tag.0) = (f.placed(), f.tag());
+        (*at, tag.value) = (f.placed(), f.tag());
         // A little slack, or one at the edge would flicker between the two.
         let close = shape.0 == shoals.shapes[0];
         let wanted = far < if close { CLOSE + 0.4 } else { CLOSE };
