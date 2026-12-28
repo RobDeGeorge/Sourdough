@@ -75,7 +75,7 @@ class Head:
                 far &= p[:, 2] > 1.52
                 p[far, 0] = np.sign(p[far, 0]) * (0.066 + (np.abs(p[far, 0]) - 0.066) * 0.2)
         hides = lambda q: "cap" in who.get("wears", []) and (q[2] > 1.672 or self.under_hair and q[1] < -0.045 and q[2] > 1.50)
-        neck = lambda q: True
+        neck = lambda q: q[2] > 1.505 or np.hypot(q[0], q[1] - NECK[1]) < 0.085  # and no shoulders
         keep = [k for k, f in enumerate(faces) if (lambda q: q[2] > 1.440 and neck(q) and not hides(q))(self.P[f].mean(0))]
         faces, maps = [faces[k] for k in keep], [maps[k] for k in keep]
         nose = max(range(len(faces)), key=lambda k: self.P[faces[k]][:, 1].mean())
