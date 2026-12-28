@@ -134,7 +134,7 @@ impl Sea<'_> {
     pub fn here(&self, p: Vec3) -> Option<(Body, f32)> {
         let sea = self.level();
         // The tide comes up into the mouth of a stream.
-        let fresh = self.ponds.here(self.on_land(p)).filter(|(body, level)| *body != Body::Runs || sea.is_none_or(|sea| *level > sea));
+        let fresh = self.ponds.here(self.on_land(p)).filter(|(_, level)| sea.is_none_or(|sea| *level > sea));
         fresh.or(sea.map(|sea| (Body::Sea, sea)))
     }
 

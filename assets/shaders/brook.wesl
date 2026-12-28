@@ -23,7 +23,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let V = to_eye / max(dist, 0.001);
     let depth = in.color.r * 2.0;
     let torn = in.color.g;
-    let still = in.color.b; // 1 in the pool, 0 where it runs
+    let still = min(in.color.b, 1.0); // 1 in the pool, 0 where it runs
+    let dark = clamp(in.color.b - 1.0, 0.0, 1.0); // 1 in the cave, where no sky is to be mirrored
     let fallen = max(in.color.a, 0.0); // 0 where it does not fall, 1 after ten metres
     let bare = clamp(-in.color.a, 0.0, 1.0); // 1 on the bare hill, with no banks to mirror
     let high = clamp(-in.color.a - 1.0, 0.0, 1.0); // 1 on the pond up on the hill, with nothing round it but sky
@@ -166,6 +167,19 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let sky = air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04;
     let white = mix(sky, vec3<f32>(dot(sky, vec3<f32>(0.33))) * vec3<f32>(1.0, 1.0, 1.03), 0.6) * (0.70 + 0.55 * grain);
     color = mix(color, white, foam * 0.9);
+    if dark > 0.0 {
+        // Black water: what little it shows is a lamp's light, broken by the ripples of a drop.
+        var spark = vec3<f32>(0.0);
+        for (var i = 0; i < 24; i++) {
+            if air.lamps[i].w <= 0.0 { continue; }
+            let to_lamp = air.lamps[i].xyz - p;
+            let d2 = dot(to_lamp, to_lamp);
+            if d2 > 400.0 { continue; }
+            let H = normalize(to_lamp / sqrt(max(d2, 0.0001)) + V);
+            spark += air.lamp_colors[i].rgb * air.lamps[i].w * (pow(max(dot(N, H), 0.0), 420.0) * 1.6 + pow(max(dot(N, H), 0.0), 40.0) * 0.05) / (1.0 + d2 * 0.12);
+        }
+        color = mix(color, color * 0.012 + spark, dark);
+    }
     color = through_air(color, p, eye);
 
     // Gone before the sea begins, whatever the tide.

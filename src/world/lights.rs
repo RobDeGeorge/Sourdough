@@ -6,7 +6,7 @@ use bevy::camera::primitives::Aabb;
 use bevy::prelude::*;
 
 use super::day::Now;
-use super::air::unsteady;
+use super::air::{MAX_LAMPS, unsteady};
 use super::hanging::OfLamp;
 use super::beam::{BeamMaterial, beam_mesh};
 use crate::area::{CurrentArea, InArea};
@@ -26,12 +26,14 @@ pub struct Flicker {
     /// How far the brightest part of the flame wanders, and its shadows with it.
     dance: f32,
     pub casts: bool,
+    /// painted.wesl does not know it, so it shines from afar too, and without a hand-over.
+    alone: bool,
 }
 
 #[cfg(test)]
 impl Flicker {
     pub fn for_tests() -> Self {
-        Self { base_intensity: 1.0, lamp: 0, amount: 0.0, home: Vec3::ZERO, dance: 0.07, casts: true }
+        Self { base_intensity: 1.0, lamp: 0, amount: 0.0, home: Vec3::ZERO, dance: 0.07, casts: true, alone: false }
     }
 }
 
@@ -139,7 +141,9 @@ fn setup_sky_light(mut commands: Commands, area: Res<CurrentArea>) {
 fn setup_lanterns(mut commands: Commands, area: Res<CurrentArea>) {
     for (idx, lamp) in area.layout.lights.iter().enumerate() {
         let origin = Vec3::from(lamp.pos);
-        let fire = area.layout.first_fire() == Some(idx);
+        // A camp fire further down the list than painted.wesl reads is wholly the engine's.
+        let alone = lamp.is_fire() && idx + area.layout.beacons.len() >= MAX_LAMPS;
+        let fire = alone || area.layout.first_fire() == Some(idx);
         if lamp.fixed && !fire {
             continue;
         }
@@ -167,6 +171,7 @@ fn setup_lanterns(mut commands: Commands, area: Res<CurrentArea>) {
                 home: origin + if fire { Vec3::Y * 0.22 } else { Vec3::ZERO },
                 dance: if fire { 0.07 } else { 0.0 },
                 casts: fire,
+                alone,
             },
         ));
     }
@@ -345,18 +350,19 @@ fn flicker(
 ) {
     let eye = eye.single().map_or(Vec3::ZERO, |e| e.translation);
     let t = time.elapsed_secs_wrapped();
+    turn.by_the_fire = false;
     for (mut light, mut at, f) in &mut lights {
         light.intensity = f.base_intensity * unsteady(f.lamp, f.amount, t) * if f.dance > 0.0 { 1.0 + blaze.0 * 0.9 } else { 1.0 };
         if !f.casts {
             continue;
         }
-        light.intensity *= now.as_ref().map_or(1.0, |n| n.lamps[f.lamp]);
+        light.intensity *= now.as_ref().map_or(1.0, |n| if f.alone { n.camp_fire() } else { n.lamps[f.lamp] });
         let near = eye.distance(f.home) < SHADOWS_WITHIN;
-        turn.by_the_fire = near;
+        turn.by_the_fire |= near;
         // A slow computer has the ready-made shadows too, but they cannot
         // flare up with the fire when somebody feeds it.
         turn.fire_waits = turn.lantern || (ease.0 > 0 && blaze.0 < 0.05);
-        if !near || turn.fire_waits {
+        if !f.alone && (!near || turn.fire_waits) {
             // Now painted.wesl lights it, from what was worked out before.
             light.intensity = 0.0;
         }
@@ -391,8 +397,13 @@ fn gather_round(
     things: Query<(Entity, &GlobalTransform, &Aabb, Option<&RenderLayers>), (With<Mesh3d>, Without<NotShadowCaster>)>,
     camera: Query<Entity, With<PlayerCamera>>,
 ) {
-    let Some((fire, f)) = fires.iter().find(|(_, f)| f.casts) else { return };
-    commands.entity(fire).insert(FIRELIT);
+    let fires: Vec<_> = fires.iter().filter(|(_, f)| f.casts).collect();
+    if fires.is_empty() {
+        return;
+    }
+    for (fire, _) in &fires {
+        commands.entity(*fire).insert(FIRELIT);
+    }
     for eye in &camera {
         commands.entity(eye).insert(FIRELIT.with(0).with(LAMPLIT));
     }
@@ -403,7 +414,7 @@ fn gather_round(
         }
         let middle = at.transform_point(bounds.center.into());
         let size = at.radius_vec3a(bounds.half_extents);
-        if size < 8.0 && middle.distance(f.home) - size < ROUND_THE_FIRE {
+        if size < 8.0 && fires.iter().any(|(_, f)| middle.distance(f.home) - size < ROUND_THE_FIRE) {
             commands.entity(thing).insert(FIRELIT.with(0));
         }
     }

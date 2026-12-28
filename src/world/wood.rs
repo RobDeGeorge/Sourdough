@@ -105,9 +105,11 @@ fn under_giant(p: Vec2) -> f32 {
 /// A log to sit on, at the edge of the trees, with the open sea before it.
 const BENCH: Thing = thing(LOG, "Fallen_Log", [16.0, 68.0], 45.0, 0.0, 0.03);
 
-const THINGS: [Thing; 13] = [
+const THINGS: [Thing; 14] = [
     GIANT,
     BENCH,
+    // And one by the camp fire, which it looks at, with the eastern sea behind: CAMP in blender/land/island.py.
+    thing(LOG, "Fallen_Log", [124.1, 221.9], 120.0, 0.0, 0.03),
     // The roots towards the path from the clearing, the crown in the thick of the wood.
     thing(PINE, "Fallen_Pine", [-92.0, 40.5], -90.0, 8.0, 0.05),
     thing(STUMPS, "Stump_Snapped", [-101.5, 39.5], 40.0, 0.0, 0.06),
