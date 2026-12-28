@@ -27,7 +27,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let depth = in.color.r * 2.0;
     // In a pool under a fall it says how near that comes down, and the way (uv_b) is the way out from there.
     let struck = select(0.0, in.color.g, in.color.b > 0.99 && in.color.a > -0.5);
-    let torn = in.color.g - struck;
+    // Falling it turns white within its first metre.
+    let torn = max(in.color.g - struck, 0.95 * smoothstep(0.06, 0.17, max(in.color.a, 0.0)));
     let still = min(in.color.b, 1.0); // 1 in the pool, 0 where it runs
     let dark = clamp(in.color.b - 1.0, 0.0, 1.0); // 1 in the cave, where no sky is to be mirrored
     let fallen = max(in.color.a, 0.0); // 0 where it does not fall, 1 after eleven metres
@@ -244,7 +245,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let side = abs(q.x) / 1.27;
     // At the edge it is still one water, and only opens on the way down.
     let least = mix(0.36, 0.72, smoothstep(0.25, 1.0, side)) + fallen * 0.10 - 0.45 * (1.0 - smoothstep(0.08, 0.22, fallen)) * (1.0 - smoothstep(0.80, 1.0, side));
-    let ends = smoothstep(0.0, 0.055, in.color.r);
+    // The narrow veils come out of the sheet little by little: begun all at once they had a straight top edge.
+    let ragged = 0.035 * noise2(vec2<f32>(q.x * 9.0 + other, t * 0.7));
+    let ends = smoothstep(0.0, 0.055, in.color.r) * select(1.0, smoothstep(0.21, 0.36, fallen + ragged), in.uv_b.y > 50.0);
     let whole = smoothstep(least - 0.15, least + 0.17, strand * 0.38 + drops * 0.36 + gusts * 0.26) * ends * select(0.86, 0.68, in.uv_b.y > 50.0);
     // Seen along its own sheet a strand would be a stiff rod. And a stream has no underside: from below its lip one sees air.
     let along_it = smoothstep(0.06, 0.42, abs(dot(face_n, V)));

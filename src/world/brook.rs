@@ -85,6 +85,14 @@ fn over_in_one(line: &mut [Vec3]) {
     }
 }
 
+/// From where to where of `WIDE` it is the bed round the middle, as far as its first bank on either side.
+fn bed(deep: &[f32; MANY]) -> std::ops::Range<usize> {
+    let middle = (5..9).max_by(|a, b| deep[*a].total_cmp(&deep[*b])).expect("four of them");
+    let from = (0..middle).rev().find(|n| deep[*n] <= 0.0).unwrap_or(0);
+    let to = (middle..MANY).find(|n| deep[*n] <= 0.0).unwrap_or(MANY - 1);
+    from * FINER..to * FINER + 1
+}
+
 /// How wide a fall is against `HALF`: as narrow at its edge as the bed it comes from, then wider the further it has fallen.
 fn spread(fallen: f32) -> f32 {
     0.60 * (1.0 + 0.13 * fallen.min(11.0))
@@ -663,12 +671,15 @@ fn running(s: &Stream) -> Mesh {
         // Neither in a fall nor on the flat.
         let steps = smooth((steep - 0.08) / 0.25) * (1.0 - lip) * smooth(since / 3.0);
         let wide = REACH.lerp(HALF, gather);
+        // Just before the edge the cliff falls away beside the bed as well. No water stands out there in the air.
+        let bed = s.deep.get(i).filter(|_| gather > 0.0 && gather < 0.95).map_or(0..WIDE, bed);
         for n in 0..WIDE {
             let k = n as f32 / (WIDE - 1) as f32 * 2.0 - 1.0;
             let own = 0.25 * (1.0 - k * k);
             let full = s.deep.get(i).map_or(own, |d| d[n / FINER].lerp(d[(n / FINER + 1).min(MANY - 1)], (n % FINER) as f32 / FINER as f32).lerp(own, gather));
             let lies = if full > 0.0 { full * s.left(i, k) } else { full };
             let deep = if under && lip > 0.0 { 0.0 } else if full > 0.0 { lies * own_look } else { lies };
+            let deep = if bed.contains(&n) { deep } else { -0.5 };
             let off = side * k * REACH.lerp(HALF * narrow, gather);
             let (over, white) = stepped(k * wide, gone);
             // At the bank there is no water to pile up. And everywhere it goes over what lies on its bed.
@@ -953,6 +964,14 @@ mod tests {
         over_in_one(&mut line);
         assert_eq!(once, line, "and what is right is left alone");
         assert!(spread(0.0) < 0.65 && spread(11.0) > 1.4, "narrow at the edge, wide at the foot");
+    }
+
+    #[test]
+    fn beside_the_bed_no_water_stands_in_the_air() {
+        // Points 294 and 299 of the island's stream: a cliff beyond the left bank, and nothing under it at all.
+        let deep = [1.0, -0.48, -0.36, -0.14, 0.08, 0.21, 0.25, 0.26, 0.19, -0.02, -0.21, -0.37, -0.46, -0.26];
+        assert_eq!(bed(&deep), 3 * FINER..9 * FINER + 1);
+        assert_eq!(bed(&[1.0; MANY]), 0..WIDE);
     }
 
     #[test]
