@@ -1,9 +1,11 @@
 //! Small finds, each a file of its own set down on something bigger that is there already: the comb by the black pool in
-//! the cave (plan 8), the lantern on the handcart in the workshop's yard (plan 1).
+//! the cave (plan 8), the lantern on the handcart in the workshop's yard (plan 1), bottles on the shelf by the fireplace (note 73).
+
+use std::f32::consts::PI;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::VisibilityRange;
-use bevy::gltf::{Gltf, GltfMesh, GltfNode};
+use bevy::gltf::{Gltf, GltfMaterialName, GltfMesh, GltfNode};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
@@ -33,11 +35,13 @@ struct Find {
 }
 
 const LANTERN: f32 = 1.4;
-const FINDS: [Find; 2] = [
+const FINDS: [Find; 3] = [
     // Measured on the rock: 0.6 m from the water, on the side one comes from.
     Find { switch: || Switch::new("comb"), on_now: |switches| switches.on("comb"), file: "things/comb.glb", on: "Cave", at: Vec3::new(-7.95, -2.005, -36.26), turn: 0.7, size: 1.0, seen: 14.0, sky: 0.03, lamp: None },
     // On the boards of the cart; it hangs from its origin.
     Find { switch: || Switch::new("yard_lantern"), on_now: |switches| switches.on("yard_lantern"), file: "things/lantern.glb", on: "Yard", at: Vec3::new(4.6, 0.62 + 0.277 * LANTERN, 7.6), turn: 0.5, size: LANTERN, seen: 60.0, sky: 1.0, lamp: Some(("yard_lantern", Vec3::new(0.0, -0.18, 0.0))) },
+    // The middle of the shelf's board, `keepsake_shelf` in furnish.py; its left end keeps the two teal bottles.
+    Find { switch: || Switch::new("shelf_bottles"), on_now: |switches| switches.on("shelf_bottles"), file: "things/booze.glb", on: "Area", at: Vec3::new(12.362, 8.0803, 34.135), turn: 96.0 * PI / 180.0, size: 1.0, seen: 16.0, sky: 1.0, lamp: None },
 ];
 
 pub struct SmallPlugin;
@@ -87,7 +91,11 @@ fn set_down(
         for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)).filter(|n| !n.name.ends_with("_Far")) {
             for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
                 let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
-                commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), node.transform, NotShadowCaster, VisibilityRange::abrupt(0.0, find.seen), ChildOf(whole)));
+                let piece = commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), node.transform, NotShadowCaster, VisibilityRange::abrupt(0.0, find.seen), ChildOf(whole))).id();
+                // glass.rs knows by this what to draw as glass.
+                if let Some((name, _)) = gltf.named_materials.iter().find(|(name, m)| name.starts_with("Glass_") && part.material.as_ref() == Some(*m)) {
+                    commands.entity(piece).insert(GltfMaterialName(name.to_string()));
+                }
             }
         }
         if let Some((name, flame)) = find.lamp {
