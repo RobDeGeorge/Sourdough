@@ -115,7 +115,7 @@ fn under_giant(p: Vec2) -> f32 {
 /// A log to sit on, at the edge of the trees, with the open sea before it.
 const BENCH: Thing = thing(LOG, "Fallen_Log", [16.0, 68.0], 45.0, 0.0, 0.03);
 
-const THINGS: [Thing; 40] = [
+const THINGS: [Thing; 44] = [
     GIANT,
     BENCH,
     // And one by the camp fire, which it looks at, with the eastern sea behind: CAMP in blender/land/island.py.
@@ -134,16 +134,16 @@ const THINGS: [Thing; 40] = [
     thing(STUMPS, "Branch_2", [-111.5, -29.5], 200.0, 1.3, 0.0),
     thing(STUMPS, "Branch_3", [-88.5, -22.0], 320.0, 0.8, 0.0),
     // What high water left on the sand: below the log to sit on, under the giants, and further along.
-    thing(DRIFT, "Drift_Trunk", [36.2, 48.4], 231.0, 6.8, 0.06),
+    thing(DRIFT, "Drift_Trunk", [36.2, 48.4], 231.0, 6.8, 0.14),
     thing(DRIFT, "Drift_Bough", [43.7, 57.1], 188.0, 2.4, 0.02),
     thing(DRIFT, "Drift_Stick_1", [33.2, 44.4], 286.0, 0.8, 0.02),
     thing(DRIFT, "Drift_Stick_3", [38.9, 51.9], 283.0, 0.0, 0.02),
     thing(DRIFT, "Drift_Stick_2", [43.9, 53.9], 211.0, 0.5, 0.02),
-    thing(DRIFT, "Drift_Stump", [-161.6, 177.7], 93.0, 1.9, 0.06),
+    thing(DRIFT, "Drift_Stump", [-161.6, 177.7], 93.0, 1.9, 0.24),
     thing(DRIFT, "Drift_Bough", [-165.3, 170.9], 77.0, 2.4, 0.02),
     thing(DRIFT, "Drift_Stick_1", [-158.6, 182.7], 47.0, 0.8, 0.02),
     thing(DRIFT, "Drift_Stick_4", [-163.8, 174.1], 122.0, 0.0, 0.02),
-    thing(DRIFT, "Drift_Stump", [78.0, 60.0], 104.0, 1.9, 0.06),
+    thing(DRIFT, "Drift_Stump", [78.0, 60.0], 104.0, 1.9, 0.24),
     thing(DRIFT, "Drift_Stick_2", [79.0, 60.5], 193.0, 0.5, 0.02),
     thing(DRIFT, "Drift_Stick_5", [75.4, 58.3], 269.0, 0.0, 0.02),
     // Fallen from the ledges, note 45: tower and split block, the pile with a hollow by the shore, one alone over the path.
@@ -161,6 +161,11 @@ const THINGS: [Thing; 40] = [
     boulder("Giant_Monolith", [-119.0, 128.0], 30.0, 1.0, 0.5),
     boulder("Giant_Slab", [-124.0, 134.0], 200.0, 0.8, 0.2),
     boulder("Giant_Lump", [-121.0, 119.0], 10.0, 0.8, 0.2),
+    // Broken stones on the bare tongues between them, by the heights of the ground there: they do not turn.
+    boulder("Scree_A", [-128.5, 166.5], 0.0, 1.0, 0.0),
+    boulder("Scree_B", [-149.0, 159.5], 0.0, 1.0, 0.0),
+    boulder("Scree_C", [-151.5, 177.5], 0.0, 1.0, 0.0),
+    boulder("Scree_D", [-124.0, 124.5], 0.0, 1.0, 0.0),
 ];
 
 pub struct WoodPlugin;
@@ -362,7 +367,10 @@ fn set_down(
             let named = gltf.named_materials.iter().find(|(_, m)| Some(*m) == part.material.as_ref()).map(|(name, _)| &**name);
             let piece = commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), Transform::default(), ChildOf(object))).id();
             let edge = if t.file == GIANTS { 85.0 } else { 38.0 };
-            if far {
+            if t.name.starts_with("Scree_") {
+                // Small stones: no shadows, and from the sea nobody misses them.
+                commands.entity(piece).insert((NotShadowCaster, VisibilityRange::abrupt(0.0, 110.0)));
+            } else if far {
                 commands.entity(piece).insert(VisibilityRange::abrupt(edge, 4000.0));
             } else if light {
                 commands.entity(piece).insert(VisibilityRange::abrupt(0.0, edge));
