@@ -368,6 +368,20 @@ fn in_its_way(middle: f32, beside: [f32; 4]) -> f32 {
     (side.powf(0.7) * middle.max(1.0).powf(0.3)).max(NEAREST)
 }
 
+/// How far off something struck so squarely counts as standing in its way, of `far`: a wall where it is, ground that
+/// is only grazed not at all. The lowest ray always meets the sand a few metres before her nose, and dimmed the lot.
+fn stands_at(off: f32, square: f32, far: f32) -> f32 {
+    let wall = ((square - 0.3) / 0.3).clamp(0.0, 1.0);
+    far.lerp(off.min(far), wall * wall * (3.0 - 2.0 * wall))
+}
+
+/// What the engine leaves of a light `off` metres away that ends at `range` (getRangeFalloff in pbr_lighting.wesl).
+/// It is given on top, or most of it would be gone just where it lands; at most four times, for what is nearer gets it too.
+fn left_of_it(off: f32, range: f32) -> f32 {
+    let gone = (off / range.max(0.1)).powi(4);
+    (1.0 - gone).max(0.0).powi(2).max(0.25)
+}
+
 /// How much of the lamp is kept from somebody so `deep` in a cave (0 to 1), with rock between or not: all of it a few metres in.
 fn behind_rock(deep: f32, rock: bool) -> f32 {
     if rock { (deep / 0.25).min(1.0) } else { 0.0 }
@@ -412,7 +426,8 @@ fn shine(
         at.rotation = Quat::from_rotation_x(-tip);
         // What stands in its way is nearer than the ground. It dims quickly and recovers slowly,
         // so that passing between trees does not make it flicker.
-        let ray = |way: Dir3| space.cast_ray(was.translation(), way, far, true, &filter).map_or(far, |h| h.distance);
+        // Ground it only grazes is where it should land, and not in its way.
+        let ray = |way: Dir3| space.cast_ray(was.translation(), way, far, true, &filter).map_or(far, |h| stands_at(h.distance, h.normal.dot(*way).abs(), far));
         let aside = recipe.cone().1 * 0.5;
         let sides = [Quat::from_rotation_y(aside), Quat::from_rotation_y(-aside), Quat::from_rotation_x(aside), Quat::from_rotation_x(-aside)]
             .map(|turn| Dir3::new(was.rotation() * turn * Vec3::NEG_Z).unwrap_or(was.forward()));
@@ -444,7 +459,7 @@ fn shine(
         let lit = lit * (1.0 - lamp.shut);
         if let Ok(mut light) = lights.get_mut(lamp.light) {
             let lands = recipe.grazing(recipe.strength(high, far), lamp.square);
-            light.intensity = 4.0 * std::f32::consts::PI * lands * far * far * lit;
+            light.intensity = 4.0 * std::f32::consts::PI * lands * far * far * lit / left_of_it(far, lamp.gets);
             light.range = lamp.gets;
         }
         if let Ok(mut beam) = beams.get_mut(lamp.beam) {
@@ -624,6 +639,24 @@ mod tests {
         let (r, _) = crate::recipes::read::<ShipLampRecipe>(&serde_json::json!({ "cone": [0.7, 0.05], "tip": [1.0, 0.1], "beam": 0 }));
         let (full, none) = r.cone();
         assert!(full >= 0.0 && full < none && r.beam > 0.0 && r.aim(20.0).1.is_finite());
+    }
+
+    #[test]
+    fn sand_it_grazes_does_not_dim_it_and_a_wall_does() {
+        assert_eq!(stands_at(9.0, 0.27, 25.0), 25.0);
+        assert_eq!(stands_at(9.0, 1.0, 25.0), 9.0);
+        assert_eq!(stands_at(40.0, 1.0, 25.0), 25.0);
+        let slope = stands_at(9.0, 0.45, 25.0);
+        assert!(slope > 9.0 && slope < 25.0);
+    }
+
+    #[test]
+    fn what_the_range_takes_is_given_back_within_reason() {
+        assert!(left_of_it(20.0, 420.0) > 0.999);
+        let wall = left_of_it(12.0, 12.0 * 1.15 + 1.5);
+        assert!(wall > 0.3 && wall < 0.5, "{wall}");
+        assert_eq!(left_of_it(30.0, 10.0), 0.25);
+        assert_eq!(left_of_it(5.0, 0.0), 0.25);
     }
 
     #[test]
