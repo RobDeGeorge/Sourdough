@@ -42,6 +42,10 @@ pub struct HandLamp {
     lamp: usize,
     strength: f32,
     pub lit: bool,
+    /// Somebody wants it lit, or out.
+    pub asked: Option<bool>,
+    /// Put out by hand beside a flame, it does not catch again until it has been away from there.
+    kept_out: bool,
     /// What painted.wesl should light things with when its map is used.
     gives: Vec4,
     from: From,
@@ -49,6 +53,12 @@ pub struct HandLamp {
     told: (Vec3, bool, bool),
     glass: Option<Handle<Painted>>,
     glow: LinearRgba,
+}
+
+impl HandLamp {
+    pub fn flame(&self, at: &Transform) -> Vec3 {
+        at.transform_point(self.wick)
+    }
 }
 
 /// Where its shadows come from.
@@ -141,6 +151,8 @@ fn take_up(
                 // A strong light on the ground, but no more haze than its fellows.
                 strength: light.watts / 300.0,
                 lit: true,
+                asked: None,
+                kept_out: false,
                 gives: Air::gives(light),
                 from: From::Nowhere,
                 feeling: Feeling::default(),
@@ -166,15 +178,26 @@ fn soak_and_catch(
 ) {
     for (mut lamp, at) in &mut lamps {
         let wick = at.transform_point(lamp.wick);
-        let lit = if lamp.lit {
-            !sea.surface(wick).is_some_and(|top| top > wick.y) || boats.iter().any(|(boat, at)| boat.holds(at, wick))
+        let dry = !sea.surface(wick).is_some_and(|top| top > wick.y) || boats.iter().any(|(boat, at)| boat.holds(at, wick));
+        let asked = if lamp.asked.is_some() { lamp.asked.take() } else { None };
+        let lit = if let Some(want) = asked {
+            lamp.kept_out = !want;
+            want && dry
+        } else if lamp.lit {
+            dry
         } else {
             let fires = area.layout.lights.iter().filter(|l| l.embers > 0).map(|l| (Vec3::from(l.pos), 0.5));
-            others
+            let beside = others
                 .iter()
+                // A flame that is out has no size.
+                .filter(|o| o.scale.x > 0.01)
                 .map(|o| (o.translation, 0.0))
                 .chain(fires)
-                .any(|(flame, size)| flame.distance(wick) < CATCHES + size)
+                .any(|(flame, size)| flame.distance(wick) < CATCHES + size);
+            if lamp.kept_out && !beside {
+                lamp.kept_out = false;
+            }
+            beside && !lamp.kept_out
         };
         if lit == lamp.lit {
             continue;

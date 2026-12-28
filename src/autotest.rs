@@ -98,6 +98,9 @@ struct Leg {
     /// By the end, whether such a lantern should be alight.
     #[serde(default)]
     lamp: Option<bool>,
+    /// By the end, which lamps that stay put should be alight, by name.
+    #[serde(default)]
+    burns: std::collections::BTreeMap<String, bool>,
     /// On arrival, ask this of the game, as the console does.
     #[serde(default)]
     ask: Vec<ToGame>,
@@ -514,6 +517,7 @@ fn drive(
     mut asks: MessageWriter<ToGame>,
     mut told: MessageReader<ToUi>,
     mut exit: MessageWriter<AppExit>,
+    now: Option<Res<crate::world::day::Now>>,
 ) {
     if !run.begun {
         run.begun = true;
@@ -711,6 +715,13 @@ fn drive(
                 let lit = lamps.iter().any(|l| l.lit);
                 println!("{}  the lantern is {}", if lit == want { "ok  " } else { "FAIL" }, if lit { "alight" } else { "out" });
                 run.failures += (lit != want) as u32;
+            }
+            for (name, want) in &leg.burns {
+                let which = area.layout.lights.iter().position(|l| l.name == *name).map(|i| i + area.layout.beacons.len());
+                let bright = which.zip(now.as_ref()).map_or(-1.0, |(i, now)| now.lamps[i]);
+                let ok = bright == if *want { 1.0 } else { 0.0 };
+                println!("{}  {name} burns at {bright:.2}", if ok { "ok  " } else { "FAIL" });
+                run.failures += !ok as u32;
             }
             if let Some(words) = &leg.says {
                 let ok = run.heard.contains(words.as_str());
