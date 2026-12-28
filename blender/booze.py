@@ -82,7 +82,7 @@ def bottle(keys, full, drink, bare, dust, count=None):
 
 
 def label(which, keys, at, turn, low, wide, shift=0.0, tilt=0.0, face=-math.pi / 2):
-    """Lies 0.4 mm off the wall and goes round with it."""
+    """Lies a good millimetre off the wall, for blown glass is uneven, and goes round with it."""
     x0, y0, w_, h_ = AT[which]
     high = wide * h_ / w_
     k = np.array(keys, float)
@@ -91,7 +91,7 @@ def label(which, keys, at, turn, low, wide, shift=0.0, tilt=0.0, face=-math.pi /
     def round_(z):
         i = np.interp(z, k[:, 2][k[:, 2].argsort()], np.arange(len(k))[k[:, 2].argsort()])
         w, d, q = (np.interp(i, np.arange(len(k)), k[:, j]) for j in (0, 1, 3))
-        p = section(a, w + 0.0005, d + 0.0005, q)
+        p = section(a, w + 0.0012, d + 0.0012, q)
         far = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
         return p, far - np.interp(face, a, far)
     pts, uvs = [], []
@@ -206,7 +206,7 @@ p, f, _ = blown([(a_, a_, b_, 2, (1, 1, 1)) for a_, b_ in zip(w, z)], J_AT, 0.4,
 spots = np.array([(noise.noise(Vector(q) * 26), noise.noise(Vector(q) * 95), noise.noise(Vector(q) * 330)) for q in p])
 line_ = p[:, 2] + 0.0065 * spots[:, 0] + 0.002 * spots[:, 1]  # where it was dipped
 dip = soft(0.0915, 0.0945, line_)[:, None]
-hue = CREAM * (1 + 0.14 * spots[:, :1] + 0.10 * spots[:, 1:2]) * (1 - 0.75 * soft(0.32, 0.52, spots[:, 2]))[:, None]
+hue = CREAM * (1 + 0.16 * spots[:, :1] + 0.07 * spots[:, 1:2]) * (1 - 0.30 * np.exp(-p[:, 2:3] / 0.007))
 thin = np.clip(0.5 + 0.7 * spots[:, :1] + 0.45 * np.sin(p[:, 2:3] / 0.0062 * 2 * np.pi) * 0.35, 0, 1)
 hue = hue + ((DARK_ + (TAN - DARK_) * (0.45 + 0.75 * thin)) - hue) * dip
 hue = hue * (1 - 0.35 * np.exp(-((line_ - 0.0945) / 0.0022) ** 2))[:, None]
