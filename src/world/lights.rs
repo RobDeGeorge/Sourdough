@@ -256,7 +256,8 @@ pub struct FarShade;
 fn shade_far_off(mut commands: Commands, (ease, further, reach): (Res<Ease>, Res<super::soft::Further>, Res<ShadowReach>), new: Query<Entity, Added<FarShade>>, all: Query<Entity, With<FarShade>>, mut was: Local<bool>) {
     let on = reach.metres(further.0, ease.0) > MOON_SHADOWS[0];
     let mut tell = |e: Entity| {
-        if on { commands.entity(e).try_remove::<NotShadowCaster>() } else { commands.entity(e).try_insert(NotShadowCaster) };
+        let mut tree = commands.entity(e);
+        if on { tree.try_remove::<NotShadowCaster>() } else { tree.try_insert(NotShadowCaster) };
     };
     if std::mem::replace(&mut *was, on) != on {
         all.iter().for_each(&mut tell);
