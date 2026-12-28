@@ -529,4 +529,14 @@ mod tests {
         assert_eq!(next([true, false, true, false, false], Some(2)), None);
         assert_eq!(next([false; ALL], None), None);
     }
+
+    /// Two parameters that want the same thing stop the game only when it starts: so it is asked here.
+    #[test]
+    fn no_system_is_in_its_own_way() {
+        let mut world = World::new();
+        _ = IntoSystem::into_system(set_up).initialize(&mut world);
+        _ = IntoSystem::into_system(take).initialize(&mut world);
+        _ = IntoSystem::into_system(wield).initialize(&mut world);
+        _ = IntoSystem::into_system(shake).initialize(&mut world);
+    }
 }
