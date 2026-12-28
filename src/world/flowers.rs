@@ -213,7 +213,7 @@ const MOST_TRIANGLES: usize = 3_000_000;
 const REACH: f32 = 75.0;
 
 /// Where they stand. `taken` is where bushes are, `pines` where trunks are.
-pub fn spots(mesh: &Mesh, shaped: &Shaped, recipe: &FlowersRecipe, taken: &Taken, pines: &[Vec2]) -> Vec<Spot> {
+pub(super) fn spots(mesh: &Mesh, shaped: &Shaped, recipe: &FlowersRecipe, taken: &Taken, pines: &[Vec2]) -> Vec<Spot> {
     let mut spots = vec![];
     let (Some(VertexAttributeValues::Float32x3(at)), Some(color), Some(indices), Some(VertexAttributeValues::Float32x2(joins))) = (
         mesh.attribute(Mesh::ATTRIBUTE_POSITION),
@@ -272,7 +272,7 @@ pub fn spots(mesh: &Mesh, shaped: &Shaped, recipe: &FlowersRecipe, taken: &Taken
 }
 
 /// Makes them something to draw.
-pub fn plant(commands: &mut Commands, meshes: &mut Assets<Mesh>, painted: &mut Assets<Painted>, area: &CurrentArea, spots: &[Spot]) {
+pub(super) fn plant(commands: &mut Commands, meshes: &mut Assets<Mesh>, painted: &mut Assets<Painted>, area: &CurrentArea, spots: &[Spot]) {
     let recipe = &area.recipes.flowers;
     let paint = painted.add(Painted {
         base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, perceptual_roughness: 0.9, reflectance: 0.1, ..default() },
