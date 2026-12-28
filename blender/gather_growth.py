@@ -8,8 +8,8 @@ No Blender. Takes the shapes as they are in <from>/scene.glb and writes
 shapes change, run it again; where things stand is not decided here but in
 src/world/strewn.rs.
 
-Birches are not in any scene: `birch.py` grows them, if the area's `strewn` asks.
-So do redwoods and all else with a recipe in `tree_kinds/`: `trees.py`.
+Birches are not in any scene: `birch.py` grows them, if the area's `strewn` asks,
+and `sea_holly.py` sea holly. So do redwoods and all else with a recipe in `tree_kinds/`: `trees.py`.
 
 Meshes are named kind_number.Material.level.
 """
@@ -19,6 +19,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import birch
+import sea_holly
 import trees
 from lib.slim import slim
 
@@ -407,6 +408,8 @@ def main():
     if "birch" in asked:
         shapes |= {f"birch_{k + 1}": {m: Shape(*p) for m, p in birch.birch(k).items()} for k in range(birch.MANY)}
     made = {name: levels(parts) for name, parts in shapes.items()}
+    if "holly" in asked:
+        made |= {f"holly_{k + 1}": {m: [Shape(*s) for s in all] for m, all in sea_holly.grow(k).items()} for k in range(len(sea_holly.KINDS))}
     # Whatever has a recipe in tree_kinds/ comes with all its levels.
     for kind in sorted(asked):
         if (trees.KINDS / f"{kind}.json").exists():
