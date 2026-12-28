@@ -22,8 +22,8 @@ OUT, QUICK = pathlib.Path(words[0]).resolve(), "quick" in words
 OUT.mkdir(parents=True, exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
-SIDES, STEP = (14, 0.16) if QUICK else (20, 0.09)
-FINE = 0.13 if QUICK else 0.07  # how close the points of rock lie
+SIDES, STEP = 14, 0.16  # twice as fine showed nothing and cost 150,000 triangles
+FINE = 0.13 if QUICK else 0.10  # how close the points of rock lie
 
 
 def material(name, rgb, rough=0.9, metal=0.0):
@@ -118,10 +118,11 @@ def sawn(piece, middle, way, side, up, reach, seed):
 
 def trunk(piece, a, b, r0, r1=None, seed=0, bare=None, ends=(True, True), sides=None, bow=0.012, step=None):
     """A pine trunk. `bare`: where the bark is off, a function of (how far along in metres, upwards -1 to 1) from 0 to 1."""
-    a, b, r1, sides = np.array(a, float), np.array(b, float), r1 or r0, sides or SIDES
+    a, b, r1, sides = np.array(a, float), np.array(b, float), r1 or r0, sides or (SIDES if bare is None else 2 * SIDES)
+    step = step or (STEP if bare is None else 0.035)  # the edge of the bark is torn, and needs the points for it
     long = np.linalg.norm(b - a)
     way, side, up = frame(a, b)
-    rows = max(4, int(long / (step or STEP)) + 1)
+    rows = max(4, int(long / step) + 1)
     k = np.linspace(0, 1, rows)
     ang = np.arange(sides + 1) / sides * 2 * np.pi
     line = a + np.outer(k, b - a) + np.outer(np.sin(np.pi * k) * bow * np.sin(k * 4.3 + seed), side)
@@ -138,7 +139,7 @@ def trunk(piece, a, b, r0, r1=None, seed=0, bare=None, ends=(True, True), sides=
     off = np.zeros_like(grow)
     if bare is not None:
         facing = np.cos(h)[..., None] * side + np.sin(h)[..., None] * up
-        off = np.clip(bare(k[g] * long, facing[..., 2]) + rough(spot * 2.2, 1.0, seed + 5).reshape(rows, -1) * 0.35, 0, 1) if bare is not None else off
+        off = np.clip(bare(k[g] * long, facing[..., 2]) + rough(spot * (2.2, 2.2, 1.3), 1.0, seed + 5).reshape(rows, -1) * 0.55 + rough(spot * (6, 6, 3.0), 1.0, seed + 6).reshape(rows, -1) * 0.35, 0, 1) if bare is not None else off
     out = base[g] * (0.985 + grow * (1 - 0.75 * off)) - 0.009 * smooth(0.35, 0.65, off)
     points = (line[g] + (np.cos(h) * out)[..., None] * side + (np.sin(h) * out)[..., None] * up).reshape(-1, 3)
     points = points.reshape(rows, sides + 1, 3)
@@ -146,15 +147,43 @@ def trunk(piece, a, b, r0, r1=None, seed=0, bare=None, ends=(True, True), sides=
     points = points.reshape(-1, 3)
     uv = np.stack([h / (2 * np.pi) * round(2 * np.pi * r0 * 11) / 11 + seed * 1.7, k[g] * long + seed * 0.61], -1).reshape(-1, 2)
     faces = net(rows, sides + 1)
-    clean = off.reshape(-1)[faces].mean(1) > 0.5
+    if bare is not None:  # in halves, or the torn edge goes in square steps
+        faces = np.concatenate([faces[:, [0, 1, 2]], faces[:, [0, 2, 3]]])
     stout = np.zeros((len(points), 3)); stout[:, 0] = 0.62
-    piece.add(points, faces[~clean], "Bark", stout, uv, 0.0)
-    if clean.any():
+    if bare is None:
+        piece.add(points, faces, "Bark", stout, uv, 0.0)
+    else:
         grainy = rough(spot * (9, 9, 0.55), 1.0, seed + 8)
         wood = GREY * (1.05 + 0.32 * grainy[:, None]) + (PALE - GREY) * smooth(0.6, 1.0, off.reshape(-1))[:, None] * 0.55
         for at, w, big in knots:
             wood *= 1 - 0.55 * np.exp(-(((k[g] * long - at) / 0.03) ** 2) - (np.angle(np.exp(1j * (h - w))) * base[g] / 0.03) ** 2).reshape(-1)[:, None]
-        piece.add(points, faces[clean], "Paint", wood)
+        # Cut along the line where the bark is torn, through the faces.
+        have, level, cut, sides_ = np.concatenate([points, uv, wood], 1), off.reshape(-1) - 0.5, {}, ([], [])
+        more = []
+
+        def between(i, j):
+            key = (min(i, j), max(i, j))
+            if key not in cut:
+                t = level[key[0]] / (level[key[0]] - level[key[1]])
+                cut[key] = len(have) + len(more); more.append(have[key[0]] * (1 - t) + have[key[1]] * t)
+            return cut[key]
+
+        for f in faces:
+            for which, inside in ((0, level[f] <= 0), (1, level[f] > 0)):
+                ring = []
+                for q in range(3):
+                    i, j = f[q], f[(q + 1) % 3]
+                    if inside[q]:
+                        ring.append(i)
+                    if inside[q] != inside[(q + 1) % 3]:
+                        ring.append(between(i, j))
+                if len(ring) > 2:
+                    sides_[which].append(ring)
+        if more:
+            have = np.concatenate([have, more])
+        stout = np.zeros((len(have), 3)); stout[:, 0] = 0.62
+        piece.add(have[:, :3], sides_[0], "Bark", stout, have[:, 3:5], 0.0)
+        piece.add(have[:, :3], sides_[1], "Paint", have[:, 5:])
     for end, here, sign in ((ends[0], 0, -1), (ends[1], rows - 1, 1)):
         if end:
             sawn(piece, line[here] + way * sign * 0.002, way * sign, side, up, out[here, :-1] * 1.0, seed + here)
@@ -165,7 +194,7 @@ def rope(piece, line, r=0.014, tint=(0.33, 0.255, 0.155), every=None):
     """Laid of three strands."""
     line = np.asarray(line, float)
     far = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))])
-    n, sides = max(4, int(far[-1] / (every or (0.05 if QUICK else 0.022)))), 7 if every else 9
+    n, sides = max(4, int(far[-1] / (every or (0.05 if QUICK else 0.035)))), 7 if every else 9
     even = np.linspace(0, far[-1], n)
     line = np.stack([np.interp(even, far, line[:, i]) for i in range(3)], -1)
     ahead = np.gradient(line, axis=0)
@@ -234,7 +263,7 @@ def rock(piece, size, foot, seed, flat=0.0, round_=0.18, lumps=0.10, joints=0.05
     push = push * (1 - face * 0.80) - 0.015
     p = p + n * push[:, None]
     p[:, 2] += half[2] + foot
-    piece.add(p + np.array(at), faces, "Rock", (0.5, 0.5, 0.5))
+    piece.add(p + np.array(at), faces, "Rock", (0.5, 0.5, 1.0))  # blue: painted.wesl gives them one grey, no blots
 
 
 def weld(o, near=0.002):
@@ -276,11 +305,13 @@ for k, y in enumerate((0, -3.2)):
     trunk(q, (0, y, IN), (0, y, 1.30), 0.115, 0.105, 33 + k, None, (False, False))
     lashed(q, (0, y, 1.40), (0, 1, 0), (0, 0, 1), 0.190, k)
 
-q = piece("Course_Slide")  # leans with the slope: 1.08 m lower on the right
-trunk(q, (0, 0.12, 1.45 + 0.032), (0, -4.12, 1.45 - 1.08 - 0.032), 0.202, 0.19, 41)
-for k, (y, down) in enumerate(((0, 0), (-4.0, -1.08))):
-    trunk(q, (0, y, IN - 0.2 + down), (0, y, 1.30 + down), 0.115, 0.105, 43 + k, None, (False, False))
-    lashed(q, (0, y, 1.42 + down), (0, 1, -0.27), (0, 0, 1), 0.208, k)
+# On the level ground below the hill, where one still runs after the leap: claude-7's walk of 27 December. Its ends lie at
+# x z -113.82 71.10 and -114.54 67.16; the ground is 0.49 m lower on the right, the trunk 0.36.
+q = piece("Course_Slide")
+trunk(q, (0, 0.12, 1.49 + 0.011), (0, -4.12, 1.13 - 0.011), 0.205, 0.193, 41)
+for k, (y, ground_, axis_) in enumerate(((0, 0, 1.49), (-4.0, -0.49, 1.13))):
+    trunk(q, (0, y, IN - 0.2 + ground_), (0, y, axis_ - 0.15), 0.115, 0.105, 43 + k, None, (False, False))
+    lashed(q, (0, y, axis_ - 0.03), (0, 1, -0.09), (0, 0, 1), 0.211, k)
 
 
 def fence(q, x0, x1, y0, y1, top, foot, seed, tops=False, r=0.118):
@@ -294,7 +325,7 @@ def fence(q, x0, x1, y0, y1, top, foot, seed, tops=False, r=0.118):
     for i, (x, y) in enumerate(around):
         wide = r * rng.uniform(0.93, 1.03)
         high = top - (rng.uniform(0.0, 0.035) if tops else 0)
-        trunk(q, (x, y, foot(x) if callable(foot) else foot), (x, y, high), wide * 1.02, wide * 0.96, seed * 100 + i, None, (False, tops), sides=10 if QUICK else 12, bow=0.004, step=0.2)
+        trunk(q, (x, y, foot(x) if callable(foot) else foot), (x, y, high), wide * 1.02, wide * 0.96, seed * 100 + i, None, (False, tops), sides=10, bow=0.004, step=0.2)
     return around
 
 
@@ -323,11 +354,11 @@ def deck(name, long, top, foot, seed):
         x, w = 0.17 + (long - 0.34) * (i + 0.5) / n, (long - 0.34) / n - 0.007
         z, y0, y1 = top - rng.uniform(0.0, 0.009), 1.70 + rng.uniform(-0.03, 0.03), -1.70 + rng.uniform(-0.03, 0.03)
         ring = [(-0.5, -0.004), (-0.46, 0.0), (0.0, 0.002), (0.46, 0.0), (0.5, -0.004), (0.44, -0.05), (0.2, -0.085), (-0.2, -0.085), (-0.44, -0.05)]
-        rows = 5 if QUICK else 12
+        rows = 5 if QUICK else 6
         pts = [(x + a * w * (1 + 0.012 * math.sin(k * 1.9 + i)), y0 + (y1 - y0) * k / (rows - 1), z + b + 0.003 * math.sin(k * 1.3 + i * 2)) for k in range(rows) for a, b in ring]
         m = len(ring)
-        f = [(k * m + j, k * m + (j + 1) % m, (k + 1) * m + (j + 1) % m, (k + 1) * m + j) for k in range(rows - 1) for j in range(m)]
-        q.add(pts, f + [tuple(range(m))[::-1], tuple(range((rows - 1) * m, rows * m))], "PBR_DockPlanks", np.full(3, rng.uniform(0.82, 1.08)))
+        f = [(k * m + j, (k + 1) * m + j, (k + 1) * m + (j + 1) % m, k * m + (j + 1) % m) for k in range(rows - 1) for j in range(m)]
+        q.add(pts, f + [tuple(range(m)), tuple(range((rows - 1) * m, rows * m))[::-1]], "PBR_DockPlanks", np.full(3, rng.uniform(0.82, 1.08)))
 
 
 print("STEP 2 of 5: decks and steps", flush=True)
@@ -339,7 +370,7 @@ for k, (long, high) in enumerate(((0.81, 0.65), (0.81, 1.30), (1.12, 1.95)), 1):
     r = 0.118
     for i, x in enumerate(np.arange(3 * r, long - 2.4 * r, 2 * r)):  # those in the middle: only their tops are seen
         for j, y in enumerate(np.arange(-0.5 + 3 * r, 0.5 - 2.4 * r, 2 * r)):
-            trunk(q, (x, y, high - 0.30), (x, y, high - 0.01 * ((i + j) % 3)), r * 1.0, r, 900 + k * 40 + i * 7 + j, None, (False, True), sides=10 if QUICK else 12, bow=0)
+            trunk(q, (x, y, high - 0.30), (x, y, high - 0.01 * ((i + j) % 3)), r * 1.0, r, 900 + k * 40 + i * 7 + j, None, (False, True), sides=10, bow=0)
     belt(q, 0.0, long, -0.5, 0.5, high - 0.22, 0.011, 2)
 
 print("STEP 3 of 5: rock", flush=True)
@@ -360,7 +391,7 @@ q = piece("Course_Bell")  # origin where it hangs: it can swing about it. In the
 prof = [(0.0, -0.030), (0.030, -0.031), (0.055, -0.040), (0.070, -0.060), (0.076, -0.095), (0.080, -0.150), (0.090, -0.200), (0.110, -0.242), (0.132, -0.268), (0.137, -0.278), (0.133, -0.286),
         (0.122, -0.280), (0.100, -0.235), (0.080, -0.195), (0.070, -0.145), (0.064, -0.090), (0.045, -0.055), (0.0, -0.048)]
 far = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(np.array(prof), axis=0).T))])
-s = np.linspace(0, far[-1], 36 if QUICK else 84)
+s = np.linspace(0, far[-1], 36 if QUICK else 60)
 R, Z = np.interp(s, far, [a for a, _ in prof]), np.interp(s, far, [b for _, b in prof])
 R = R + 0.0022 * sum(np.exp(-(((Z + z) / 0.0035) ** 2)) for z in (0.105, 0.113, 0.225)) * (s < far[9])
 A = np.arange(49) / 48 * 2 * np.pi
@@ -385,7 +416,7 @@ for n, o in objects.items():
 # In their places, for shade and pictures; the runner starts at x 0.
 PLACE = {"Course_Start_1": (0, 1.55, 0), "Course_Start_2": (0, -1.55, 0.32), "Course_Rope": (0, 1.55, 0), "Course_Vault": (5, 1.6, 0), "Course_Low": (9, 1.6, 0), "Course_Wall_Right": (12, -1.75, 0), "Course_Wall_Left": (16.5, 1.75, 0),
          "Course_Boulder_1": (14, 0.5, 0), "Course_Boulder_2": (16, -0.4, 0), "Course_Boulder_3": (18.2, 0.4, 0), "Course_Boulder_4": (20, -0.5, 0), "Course_Boulder_5": (21.8, 0.3, 0), "Course_Deck_1": (25.5, 0, 0),
-         "Course_Step_1": (23.15, -2.4, 0), "Course_Step_2": (23.96, -2.4, 0), "Course_Step_3": (24.78, -2.4, 0), "Course_Rock": (25.3, 3.2, 0), "Course_Deck_2": (33, 0, -0.32), "Course_Slide": (41, 2, -3.10), "Course_Bell_Post": (57, 0, -4.61), "Course_Bell": (57, -0.47, -4.61 + 1.945)}
+         "Course_Step_1": (23.15, -2.4, 0), "Course_Step_2": (23.96, -2.4, 0), "Course_Step_3": (24.78, -2.4, 0), "Course_Rock": (25.3, 3.2, 0), "Course_Deck_2": (33, 0, -0.32), "Course_Slide": (51.0, 2, -4.28), "Course_Bell_Post": (57, 0, -4.61), "Course_Bell": (57, -0.47, -4.61 + 1.945)}
 assert set(PLACE) == set(objects), set(PLACE) ^ set(objects)
 for n, at in PLACE.items():
     objects[n].location = at

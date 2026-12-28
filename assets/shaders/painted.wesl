@@ -40,7 +40,7 @@ struct Surface {
 const FAR_BARK_PLATES: f32 = 0.75;  // how strongly plates of bark stand out
 const FAR_BARK_SHADE: f32 = 0.58;   // light in the deepest dapples of the crown; 1 is none
 const FAR_NEEDLES: f32 = 0.75;      // how strongly tufts stand out in their crowns
-const LAB_LIGHT: f32 = 1.4;           // the light kept in the laboratory's vertex colours: what Blender's 1 is here (src/world/lab.rs)
+const LAB_LIGHT: f32 = 3.0;           // the light kept in the laboratory's vertex colours: what Blender's 1 is here (src/world/lab.rs)
 const FAR_BARK_GREY: vec3<f32> = vec3<f32>(1.10, 1.28, 1.42);  // what turns the brown grey in places
 @if(SEA_BED) @group(constants::MATERIAL_BIND_GROUP) @binding(103) var ripples: texture_2d<f32>;
 
@@ -817,6 +817,8 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             var kin = smoothstep(-0.25, 0.25, noise2(p.xz * 0.31 + 12.0));
             // On the hill they came out of the grey rock they stand on: `grey_stone` in painted.rs.
             @if(WET) { if surface.kind.w > 6.5 { kin *= 0.12; c *= 1.35; } }
+            let one = joins.at.y;
+            kin = mix(kin, 0.25, one);
             c *= mix(vec3<f32>(0.92, 0.97, 1.05), vec3<f32>(1.22, 1.02, 0.80), kin);
             // From the place itself, not `q`: that changes over from one slice to the other, and
             // whatever hangs on it alone gets a straight edge there.
@@ -836,17 +838,17 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             let steep = sqrt(max(1.0 - facet.y * facet.y, 0.0001));
             let crack = (1.0 - smoothstep(thin, thin * 2.5, abs(fract(bed) - 0.5) / (3.1 * steep))) * ends * smoothstep(0.35, 0.65, steep) * mid_far;
             relief -= mid_far * hollow * 0.018 + holes * 0.003 + crack * 0.010;
-            c *= 1.0 - mid_far * hollow * 0.20 - holes * 0.14 - crack * 0.45;
+            c *= 1.0 - mid_far * hollow * 0.20 * (1.0 - 0.6 * one) - holes * 0.14 - crack * 0.45;
             // Rust in the hollows, pale on the worn ridges between.
-            c = mix(c, vec3<f32>(0.190, 0.110, 0.066), hollow * kin * 0.35 * mid_far);
-            c *= 1.0 + mid_far * 0.28 * smoothstep(0.05, 0.40, -eaten);
+            c = mix(c, vec3<f32>(0.190, 0.110, 0.066), hollow * kin * 0.35 * mid_far * (1.0 - one));
+            c *= 1.0 + mid_far * 0.28 * (1.0 - 0.75 * one) * smoothstep(0.05, 0.40, -eaten);
         }
         // Lichen and salt in pale blots.
         if mid_far > 0.0 {
             var specks = 0.0;
             if close > 0.0 { specks = noise3(p * 21.0) * 0.22 * close; }
             let blot = smoothstep(0.30, 0.55, noise3(p * 2.7 + 40.0) + specks) * smoothstep(0.2, 0.8, lie + 0.3);
-            c = mix(c, vec3<f32>(0.27, 0.255, 0.20), blot * rocky * mid_far * 0.35);
+            c = mix(c, vec3<f32>(0.27, 0.255, 0.20), blot * rocky * mid_far * 0.35 * (1.0 - 0.7 * select(joins.at.y, 0.0, joins.known)));
         }
         if (joins.known || joins.at.x > 0.0) && wet < 1.0 && lie > 0.15 {
             // As at reference/rock-turf/05.jpg: moss and soil creep out from the
@@ -866,6 +868,10 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             relief += moss * close * (0.010 + tufts * 0.0030);
         }
     }
+    // What looks out of sand is worn smooth by it: with its full shapes, light that strikes flat made hard black flecks there.
+    // Stones in fresh water (kind.w 6, `wet_stone`) are rolled smooth.
+    if surface.kind.x == 4.0 && surface.kind.w == 6.0 { relief *= 0.30; }
+    relief *= 1.0 - (1.0 - sandy) * smoothstep(0.03, 0.20, weights.r) * (1.0 - smoothstep(0.0, 0.10, weights.g));
     if sandy > 0.01 && dist < 16.0 {
         let dry = 1.0 - wet;
         // Wind draws the sand up in long wandering ridges.
@@ -1312,7 +1318,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 @if(WET) { held = 0.0; }
                 amounts = vec4<f32>(0.0, 0.0, 1.0, 1.0);
             }
-            var joins = Joins(false, vec4<f32>(held, 0.0, 0.0, 0.0));
+            // Stones that belong together say so with blue in their corners: one grey, and no blots.
+            let one = select(0.0, 1.0, surface.kind.x == 4.0 && in.color.b > in.color.r + 0.3);
+            var joins = Joins(false, vec4<f32>(held, one, 0.0, 0.0));
             @if(VERTEX_UVS_A && VERTEX_UVS_B)
             if surface.kind.x == 1.0 { joins = Joins(true, vec4<f32>(in.uv, in.uv_b)); }
             let g = ground_at(amounts, p, up, mix(up.y, pbr.N.y, 0.8), joins);
