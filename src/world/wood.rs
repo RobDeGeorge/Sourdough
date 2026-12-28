@@ -342,7 +342,7 @@ mod tests {
         assert!(grove.holds(along(8.0)));
         assert_eq!(under_giant(along(8.0)), 1.0);
         assert_eq!(under_giant(along(19.0)), 0.0);
-        assert_eq!(under_giant(along(8.0) + Vec2::X * 2.1), 0.0);
+        assert_eq!(under_giant(along(8.0) + Vec2::from_angle(GIANT.turn.to_radians()).perp() * 2.1), 0.0);
     }
 
     #[test]
