@@ -67,32 +67,39 @@ impl Plugin for SoftPlugin {
     }
 }
 
-/// Not yet looked at. Bounds are worked out only once the mesh is there.
-type New = (Without<Softened>, With<Mesh3d>);
+/// Not yet looked at, or set anew by whoever owns it, as flowers do when their fine shape has come.
+/// Bounds are worked out only once the mesh is there.
+type New = (With<Mesh3d>, Or<(Without<Softened>, Changed<VisibilityRange>)>);
 
+/// What was made of its range here: as long as it says that, nobody else has touched it.
 #[derive(Component)]
-struct Softened;
+struct Softened(VisibilityRange);
 
-fn soften(steps: Res<Steps>, mut commands: Commands, mut new: Query<(Entity, &mut VisibilityRange, Option<&Aabb>, Has<NotShadowCaster>, Has<NoFrustumCulling>), New>) {
-    for (entity, mut range, bounds, no_shadow, unbounded) in &mut new {
-        if !range.use_aabb {
-            *range = steps.over(&range);
-            commands.entity(entity).insert(Softened);
+fn soften(
+    steps: Res<Steps>,
+    mut commands: Commands,
+    mut new: Query<(Entity, &mut VisibilityRange, Option<&Softened>, Option<&Aabb>, Has<NotShadowCaster>, Has<NoFrustumCulling>), New>,
+) {
+    for (entity, mut range, done, bounds, no_shadow, unbounded) in &mut new {
+        if done.is_some_and(|done| done.0 == *range) {
             continue;
         }
-        if unbounded {
-            commands.entity(entity).insert(Softened);
-            continue;
+        let mut how = *steps;
+        if range.use_aabb {
+            if unbounded {
+                commands.entity(entity).insert(Softened(range.clone()));
+                continue;
+            }
+            let Some(bounds) = bounds else { continue };
+            // The engine's own shader for shadows would ask from the wrong place.
+            if let Some(middle) = tag(bounds.center.into()).filter(|_| no_shadow) {
+                commands.entity(entity).insert(MeshTag::new(middle));
+            } else {
+                how.width = 0.0;
+            }
         }
-        let Some(bounds) = bounds else { continue };
-        // The engine's own shader for shadows would ask from the wrong place.
-        let middle = tag(bounds.center.into()).filter(|_| no_shadow);
-        let how = if middle.is_some() { *steps } else { Steps { width: 0.0, ..*steps } };
         *range = how.over(&range);
-        commands.entity(entity).insert(Softened);
-        if let Some(middle) = middle {
-            commands.entity(entity).insert(MeshTag::new(middle));
-        }
+        commands.entity(entity).insert(Softened(range.clone()));
     }
 }
 
@@ -117,6 +124,23 @@ mod tests {
         assert!(r.start_margin.start <= r.start_margin.end && r.start_margin.end <= r.end_margin.start && r.end_margin.start <= r.end_margin.end);
         assert!(Steps::asked(Some("hard")).over(&VisibilityRange::abrupt(10.0, 11.0)).is_abrupt());
         assert_eq!(Steps::asked(Some("1.5")).over(&VisibilityRange::abrupt(10.0, 12.0)).end_margin, 18.0..18.0);
+    }
+
+    #[test]
+    fn set_anew_it_is_softened_anew_and_only_once() {
+        let mut app = App::new();
+        app.insert_resource(Steps::asked(None)).add_systems(Update, soften);
+        let piece = app.world_mut().spawn((Mesh3d(Handle::default()), VisibilityRange::abrupt(0.0, 40.0))).id();
+        let range = |app: &App| app.world().get::<VisibilityRange>(piece).unwrap().clone();
+        for _ in 0..4 {
+            app.update();
+        }
+        assert_eq!(range(&app).end_margin, 36.0..44.0, "once, however often it is looked at");
+        *app.world_mut().get_mut::<VisibilityRange>(piece).unwrap() = VisibilityRange::abrupt(20.0, 40.0);
+        for _ in 0..4 {
+            app.update();
+        }
+        assert_eq!((range(&app).start_margin, range(&app).end_margin), (18.0..22.0, 36.0..44.0));
     }
 
     #[test]
