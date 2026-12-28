@@ -32,6 +32,7 @@
   "shadow_view": { "on": true, "what": "the shadow map leaves out what cannot shade anything in view; nothing should look different" },
   "ship_jets": { "on": true, "what": "the blue jets behind the ship's engines" },
   "ship_lamp": { "on": true, "what": "the lamp in the ship's nose at night: its beam, and its light on the ground" },
+  "big_fish": { "on": false, "reload": true, "what": "mackerel off the dock, pollack below the headland, wrasse among the rocks, flounders on the sand" },
   "shoal": { "on": true, "reload": true, "what": "the shoal of small silver fish over the weed off the dock" },
   "stream_birches": { "on": true, "reload": true, "what": "young birches leaning over the stream below the ford; only with stream_stones" },
   "stream_ferns": { "on": true, "reload": true, "what": "ferns on the banks of the stream; only with stream_stones" },
