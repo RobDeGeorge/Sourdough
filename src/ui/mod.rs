@@ -20,6 +20,8 @@ use crate::messages::ToUi;
 use crate::player::motion::Motion;
 use crate::player::{MoveMode, PlayerCamera};
 use crate::state::AppState;
+use crate::world::loose::Hands;
+use crate::world::ship::Ship;
 
 pub struct UiPlugin;
 
@@ -31,7 +33,7 @@ impl Plugin for UiPlugin {
                 .run_if(in_state(AppState::Playing))
                 .run_if(on_timer(Duration::from_millis(100))),
         )
-        .add_systems(PostUpdate, report_facing.run_if(in_state(AppState::Playing)));
+        .add_systems(PostUpdate, (report_facing, report_chart).run_if(in_state(AppState::Playing)));
         #[cfg(target_arch = "wasm32")]
         app.add_plugins(web::WebUiPlugin);
         #[cfg(not(target_arch = "wasm32"))]
@@ -53,10 +55,21 @@ fn report_facing(camera: Single<&Transform, With<PlayerCamera>>, mut told: Local
     }
 }
 
+fn report_chart(camera: Single<&Transform, With<PlayerCamera>>, ships: Query<&Transform, (With<Ship>, Without<PlayerCamera>)>, mut told: Local<Option<([f32; 2], f32, Option<[f32; 3]>)>>, mut ui: MessageWriter<ToUi>) {
+    let turned = |t: &Transform| t.forward().z.atan2(t.forward().x);
+    let now = ([camera.translation.x, camera.translation.z], turned(&camera), ships.iter().next().map(|s| [s.translation.x, s.translation.z, turned(s)]));
+    if *told != Some(now) {
+        *told = Some(now);
+        ui.write(ToUi::Chart { at: now.0, turn: now.1, ship: now.2 });
+    }
+}
+
 fn report_hud(
     camera: Single<&Transform, With<PlayerCamera>>,
     player: Single<(&MoveMode, &Motion)>,
     nearby: Res<Nearby>,
+    hands: Res<Hands>,
+    names: Query<&Name>,
     mut ui: MessageWriter<ToUi>,
 ) {
     let (mode, motion) = *player;
@@ -67,5 +80,6 @@ fn report_hud(
         feet: motion.feet().y,
         grounded: motion.ground.is_some(),
         nearby_id: nearby.0.as_ref().map(|n| n.id.clone()),
+        hand: hands.0.and_then(|e| names.get(e).ok()).map(|n| n.as_str().into()),
     });
 }

@@ -71,7 +71,7 @@ OPEN = {"workshop": ((62, -104), 13), "green": ((102, -92), 17), "clearing": ((-
 # The other two keep a view open: from the headland to the sea, and from the hill's far shoulder
 # over cove, yard, ford and lagoon, which its round top hides from the middle of it.
 KEPT = {"fallenpine": ((-92, -36), 5.5), "seaview": ((-142, 27), 12), "outlook": ((-60, -149), 8), "pond": (POND, 20),
-        "cave": ((-16, -194), 9), "cairn": ((-73.5, -155), 2), "stoneseat": ((-92, -181), 3),
+        "cave": ((-16, -194), 9), "cairn": ((-73.5, -155), 2),
         "ledge1": ((-113, -175), 4), "ledge2": ((-54, -172), 4), "ledge3": ((-107.5, -147), 4),
         "steps1": ((-147, -6.5), 6), "steps2": ((-155, -6.5), 6), "steps3": ((-163, -6.5), 6), "steps4": ((-171, -6.5), 5),
         "camp": ((126, -219.8), 7), "giants": ((-148, -158), 15), "pile": ((-147, -182), 10), "monolith": ((-120, -128), 7)}

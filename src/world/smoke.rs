@@ -42,6 +42,8 @@ impl Material for SmokeMaterial {
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Smoke,
+    /// Off something hot: thin, and soon gone.
+    Steam,
     Spark,
     Drop,
     Mist,
@@ -110,6 +112,9 @@ struct Fire {
     /// Where its smoke comes out, if it burns under a roof.
     chimney: Option<Vec3>,
     sparks: f32,
+    /// A pan that steams, and when it does next.
+    pan: Option<Vec3>,
+    next_steam: f32,
     next_smoke: f32,
     next_spark: f32,
 }
@@ -147,6 +152,7 @@ fn clear_air(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<SmokeMaterial>>,
     area: Res<CurrentArea>,
+    switches: Res<crate::switches::Switches>,
 ) {
     air.bits.clear();
     air.fires = area
@@ -157,7 +163,7 @@ fn clear_air(
         .map(|l| Fire {
             at: l.pos.into(),
             chimney: area.room_at(l.pos.into()).and(area.def.house.as_ref()).and_then(|h| h.chimney).map(Vec3::from),
-            sparks: l.embers as f32 * 0.35, next_smoke: 0.0,
+            sparks: l.embers as f32 * 0.35, pan: (l.name == super::camp::FIRE && switches.on("pan") && switches.on("camp")).then(|| Vec3::from(l.pos) + super::camp::PAN_STEAMS), next_steam: 0.0, next_smoke: 0.0,
             next_spark: 0.0,
         })
         .collect();
@@ -361,6 +367,23 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Opti
                 ..Bit::NONE
             });
         }
+        fire.next_steam -= dt;
+        while let Some(pan) = fire.pan.filter(|_| fire.next_steam <= 0.0) {
+            air.count = air.count.wrapping_add(1);
+            let seed = air.count.wrapping_mul(97);
+            let r = |i: u32| pseudo_rand(seed.wrapping_add(i));
+            fire.next_steam += 0.10 + 0.10 * r(0);
+            air.bits.push(Bit {
+                kind: Kind::Steam,
+                pos: pan + Vec3::new(r(1) - 0.5, 0.0, r(2) - 0.5) * 0.13,
+                vel: Vec3::Y * (0.18 + 0.14 * r(3)),
+                heat: 0.35,
+                life: 1.1 + 0.9 * r(4),
+                size: 0.022 + 0.016 * r(5),
+                seed,
+                ..Bit::NONE
+            });
+        }
         while fire.next_spark <= 0.0 && fire.sparks > 0.0 {
             air.count = air.count.wrapping_add(1);
             let seed = air.count.wrapping_mul(97);
@@ -396,6 +419,7 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Opti
         // Heat lifts; the air drags towards its own speed; big puffs drag least.
         let (lift, drag, cooling) = match b.kind {
             Kind::Smoke => (1.9 * b.heat, 1.3 / (1.0 + b.size), 0.36),
+            Kind::Steam => (1.3 * b.heat, 1.6, 0.9),
             Kind::Spark => (3.4 * b.heat - 0.9, 1.5, 0.55),
             Kind::Drop | Kind::Fly => (-9.8, 0.25, 0.0),
             Kind::Mist => (-5.0, 2.2, 0.0),
@@ -408,6 +432,9 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Opti
         if b.kind == Kind::Smoke {
             // Mixing with clean air spreads it, fast at first.
             b.size += (0.15 * b.heat + 0.075) * dt;
+        }
+        if b.kind == Kind::Steam {
+            b.size += 0.06 * dt;
         }
         if b.kind == Kind::Mist {
             b.size += 0.45 * dt;
@@ -638,6 +665,11 @@ fn sheet(bits: &[Bit], right: Vec3, up: Vec3, sky: Vec3, fires: &[Vec3]) -> Mesh
                 let x = right * b.size * (1.0 + along.dot(right).abs().min(0.35));
                 let y = up * b.size * (1.0 + along.dot(up).abs().min(0.35));
                 (c.extend(0.44 * shown), x, y, 0.0)
+            }
+            Kind::Steam => {
+                let shown = (young * 5.0).min(1.0) * (1.0 - young).powf(1.4);
+                let glow: Vec3 = fires.iter().map(|f| Vec3::new(1.0, 0.36, 0.10) * (0.7 / (0.5 + f.distance_squared(b.pos)))).sum();
+                ((sky * 2.4 + glow * 0.75).extend(0.20 * shown), right * b.size, up * b.size * 1.35, 0.0)
             }
             Kind::Spark => {
                 // Drawn out along the way it is going.

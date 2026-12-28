@@ -15,11 +15,15 @@ The bus, one shared build for everybody. The hour is the next one by that name, 
   scripts/desk bus                         the buses as they stand
   scripts/desk bus add 23:00 [--closes 22:50]
   scripts/desk bus 23:00 state planned|collecting|building|looking|offered|left|cancelled [--version COMMIT] [--verdict "words"]
+  scripts/desk bus 00:30 roll              it has gone: what was not ready, coming, mend or next, goes to the front of the next
+                                           bus, in its order; and six buses always stand ahead, two hours apart
   scripts/desk bus every "every two hours by day"
   scripts/desk bus 23:00 part "what" --state coming|aboard|good|mend|next|out [--where "tp dock"] [--who NAME]
       the same words again change that part. An agent for itself (--as NAME); claude-9 for anybody
 
-Each ends in --as claude-9; bare, or `told` or `bus` alone, needs no name.
+  scripts/desk builds [2026-12-28]         who compiled what today and what for: whole builds and unit test runs
+
+Each ends in --as claude-9; bare, or `told`, `builds` or `bus` alone, needs no name.
 
 Plain words: the owner reads all of it, and why. "own" is your own judgement: say so, they can overrule it.
 What they send from the page counts for order, looks, building and going live. Deleting, money, security,
@@ -118,12 +122,12 @@ def bus(args):
                 print(f"    {p['state']:7} {p['who']}: {p['what']}{'  (' + p['where'] + ')' if p['where'] else ''}")
         return
     me = name(got.get("as") or stop("say who you are: --as NAME"))
-    do = {1: "", 2: said[0], 3: said[1]}.get(len(said)) or stop("did not understand that.\n\n" + __doc__)
-    if do not in ("add", "every", "state", "part") or (len(said) == 2) != (do in ("add", "every")):
+    do = {1: "", 2: "roll" if said[1] == "roll" and said[0] not in ("add", "every") else said[0], 3: said[1]}.get(len(said)) or stop("did not understand that.\n\n" + __doc__)
+    if do not in ("add", "every", "roll", "state", "part") or (len(said) == 2) != (do in ("add", "every", "roll")):
         stop("did not understand that.\n\n" + __doc__)
     if do != "part" and me != "claude-9":
         stop("only claude-9 says when a bus goes and how it stands; yours is: bus 23:00 part")
-    allowed = {"add": {"closes"}, "every": set(), "state": {"version", "verdict"}, "part": {"who", "where", "state"}}[do]
+    allowed = {"add": {"closes"}, "every": set(), "roll": set(), "state": {"version", "verdict"}, "part": {"who", "where", "state"}}[do]
     if set(got) - allowed - {"as"}:
         stop(f"not with {do}: --{', --'.join(sorted(set(got) - allowed - {'as'}))}")
     with open(os.path.join(BOARD, ".lock"), "a") as lock:
@@ -152,7 +156,9 @@ def bus(args):
         else:
             at = hour(said[0], [b["at"] for b in buses]).isoformat()
             one = next(b for b in buses if b["at"] == at)
-            if do == "state":
+            if do == "roll":
+                moved = roll(buses, one)
+            elif do == "state":
                 if said[2] not in BUS_STATES:
                     stop(" or ".join(BUS_STATES))
                 if "version" in got and not re.fullmatch(r"[0-9a-f]{7,40}", got["version"]):
@@ -179,7 +185,34 @@ def bus(args):
             done = subprocess.run(["git", "-C", BOARD, *order], capture_output=True, text=True)
             if done.returncode and "nothing" not in done.stdout:
                 stop(f"written, but not in the history: {done.stderr.strip()}")
-    print(f"bus {do}: written")
+    print(f"bus {do}: written" + (f", {moved}" if do == "roll" else ""))
+
+
+def roll(buses, gone):
+    """What `gone` left behind takes the next bus. Twice does no harm: then there is nothing left on it."""
+    when = lambda b: datetime.datetime.fromisoformat(b["at"])
+    here = datetime.datetime.now().astimezone()
+    fell_out = gone["state"] == "cancelled"
+    if not fell_out and datetime.datetime.fromisoformat(gone["closes"]) > here:
+        stop("that one has not closed yet: a part may still make it")
+    while sum(when(b) > max(here, when(gone)) and b["state"] != "cancelled" for b in buses) < 6:
+        at = max(map(when, buses)) + datetime.timedelta(hours=2)
+        while at <= here:
+            at += datetime.timedelta(hours=2)
+        closes = at - datetime.timedelta(minutes=10)
+        buses.append({"at": at.isoformat(), "closes": closes.isoformat(), "state": "planned", "version": "", "verdict": "", "parts": []})
+    after = min((b for b in buses if when(b) > max(here, when(gone)) and b["state"] in ("planned", "collecting")), key=when, default=None)
+    if not after:
+        stop("no bus after it takes anything on")
+    late = [p for p in gone["parts"] if p["state"] in ("coming", "mend", "next") or fell_out and p["state"] in ("aboard", "good")]
+    gone["parts"] = [p for p in gone["parts"] if p not in late]
+    # Told there already? Then that is newer, and only its place in the line changes.
+    there = {p["what"]: p for p in after["parts"]}
+    front = [there.get(p["what"], {**p, "state": "mend" if p["state"] == "mend" else "coming"}) for p in late]
+    after["parts"] = front + [p for p in after["parts"] if p["what"] not in {f["what"] for f in front}]
+    buses.sort(key=when)
+    del buses[:-12]
+    return f"{len(late)} parts to {after['at'][11:16]}"
 
 
 def stored():
@@ -192,7 +225,28 @@ def stored():
         stop(f"{BUS} cannot be read. Nothing was changed; its last good state is in the board's history")
 
 
+def builds(day=""):
+    day, by, every = day or datetime.date.today().isoformat(), {}, []
+    try:
+        with open(os.path.join(os.environ.get("MINDTIDE_DASHBOARD", os.path.join(BOARD, "dashboard")), "compiles-who.tsv")) as f:
+            every = [line.rstrip("\n").split("\t") for line in f if line.startswith(day)]
+    except OSError:
+        pass
+    every = [e for e in every if len(e) == 6]
+    if not every:
+        return print(f"nothing is written down for {day}")
+    for _, kind, _, _, who, _ in every:
+        by.setdefault(who, {"build": 0, "tests": 0})[kind] += 1
+    print(f"{day}, from {every[0][0][11:16]}: {sum(b['build'] for b in by.values())} whole builds, {sum(b['tests'] for b in by.values())} unit test runs")
+    for who, b in sorted(by.items(), key=lambda w: -sum(w[1].values())):
+        print(f"  {who:<12} {b['build']:>3} builds {b['tests']:>3} tests")
+    for at, kind, host, folder, who, what in every:
+        print(f"{at[11:16]}  {who:<10} {kind:<5} {host:<4} {folder}: {what}")
+
+
 def main():
+    if sys.argv[1:2] == ["builds"]:
+        return builds(*sys.argv[2:3])
     if sys.argv[1:2] == ["bus"]:
         return bus(sys.argv[2:])
     args, opts, pairs, texts = sys.argv[1:], {}, [], []

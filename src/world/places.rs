@@ -1,4 +1,4 @@
-//! What plans 4, 5 and 6 of the island put down: ledges, a cairn and a stone seat on the hill, a
+//! What plans 4, 5 and 6 of the island put down: ledges and a cairn on the hill, a
 //! boardwalk over the dunes, steps down the headland. One file, `assets/things/places.glb` from
 //! blender/places.py. Not part of the baked land: each comes to stand on the ground as it is, once
 //! that has loaded. Only the steps have heights of their own, for which the land has a cleft.
@@ -11,7 +11,6 @@ use bevy::prelude::*;
 use super::collision;
 use super::origin::Origin;
 use super::painted::{Painted, PaintedLight};
-use super::seats::Seat;
 use super::tiles::{Land, Plan, Raw};
 use super::yard;
 use crate::area::{CurrentArea, InArea, SolidDef};
@@ -44,15 +43,13 @@ const fn thing(name: &'static str, switch: &'static str, at: [f32; 2], front: Fr
     Thing { name, switch, at, front, sunk }
 }
 
-const THINGS: [Thing; 9] = [
+const THINGS: [Thing; 8] = [
     thing("Ledge_Long", "hill_stones", [-112.0, 177.0], Front::Down(8.0), 0.12),
     thing("Ledge_Low", "hill_stones", [-115.0, 171.5], Front::Down(-25.0), 0.05),
     thing("Ledge_Step", "hill_stones", [-55.5, 174.0], Front::Down(-10.0), 0.10),
     thing("Ledge_Low", "hill_stones", [-52.5, 169.0], Front::Down(30.0), 0.08),
     thing("Ledge_Step", "hill_stones", [-107.5, 147.0], Front::Down(12.0), 0.10),
     thing("Cairn", "hill_stones", [-73.5, 155.0], Front::To(20.0), 0.06),
-    // To the open sea, past the south beach.
-    thing("Stone_Seat", "hill_stones", [-92.0, 181.0], Front::To(-35.0), 0.03),
     thing("Old_Post_A", "boardwalk", [151.2, 60.6], Front::To(70.0), 0.0),
     thing("Old_Post_B", "boardwalk", [148.9, 93.2], Front::To(200.0), 0.0),
 ];
@@ -337,9 +334,6 @@ fn set_down(
         };
         place.translation += Vec3::new(off.x, 0.0, off.y);
         let whole = commands.spawn((InArea, Name::new(name.to_owned()), Switch::new(switch), place, Visibility::default())).id();
-        if name == "Stone_Seat" {
-            commands.spawn((Seat { wide: 1.1, reach: super::seats::REACH }, Transform::from_xyz(0.0, 0.49, -0.04), ChildOf(whole)));
-        }
         let mut stone = Vec::new();
         for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
             let Some(mut paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };

@@ -14,7 +14,7 @@ struct Ocean {
     other: vec4<f32>, // xyz towards the moon that is not lighting the world, w how bright it is
     beam: vec4<f32>,  // where the ship's lamp is, w how strong: as bright as it should be this far off, squared. 0 is out
     beam_way: vec4<f32>, // which way it shines, w cosine of how wide
-    beam_color: vec4<f32>,
+    beam_color: vec4<f32>, // w how far it gets before rock stops it
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> ocean: Ocean;
@@ -281,7 +281,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
         let inside = clamp((dot(way, ocean.beam_way.xyz) - ocean.beam_way.w) / max(1.0 - ocean.beam_way.w, 0.0001), 0.0, 1.0);
         let into = inside * inside;
         if into > 0.0 {
-            lamp = ocean.beam_color.rgb * into * min(ocean.beam.w / max(far2, 60.0), 3.0);
+            lamp = ocean.beam_color.rgb * into * min(ocean.beam.w / max(far2, 60.0), 3.0) * (1.0 - smoothstep(0.75, 1.0, sqrt(far2) / max(ocean.beam_color.w, 1.0)));
             // Far off the ripples are smaller than a dot of the picture: what they do is evened out.
             let side = vec3<f32>(-lean.x * 1.6 - fine.x, 1.0, -lean.y * 1.6 - fine.y);
             let turned = max(dot(normalize(side), -way), 0.0);

@@ -8,7 +8,7 @@ struct Shine {
     lamp: vec4<f32>,  // the point of the cone, w how strong
     along: vec4<f32>, // which way, w how far
     size: vec4<f32>,  // cosine of how wide, how high the ground is where it lands, what is left along it, within it
-    color: vec4<f32>,
+    color: vec4<f32>, // w how far until something solid stands in its way
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> shine: Shine;
@@ -22,6 +22,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let dir = (in.world_position.xyz - eye) / max(seen, 0.001);
     let aim = shine.along.xyz;
     let long = shine.along.w;
+    let stop = min(long, shine.color.w);
     let edge = shine.size.x;
     let k = edge * edge;
 
@@ -31,7 +32,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let ww = dot(w, w);
     let wd = dot(w, dir);
     // From outside it begins at the near face. From within, at the eye, and only the far face counts.
-    let within = wa > 0.0 && wa < long && wa * wa > k * ww;
+    let within = wa > 0.0 && wa < stop && wa * wa > k * ww;
     // By the way the cone itself faces here, worked out: the mesh's own normals point
     // straight to the side, and from behind the ship that cut a hard disc out of it.
     let here = in.world_position.xyz - shine.lamp.xyz;
@@ -52,7 +53,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             if two > first + 0.01 && wa + da * two > 0.0 { last = min(last, two); }
         }
     }
-    if da > 0.0001 { last = min(last, (long - wa) / da); }
+    // Behind a rock there is none of it, or it comes out on the other side.
+    if da > 0.0001 { last = min(last, (stop - wa) / da); }
+    else if da < -0.0001 { first = max(first, (stop - wa) / da); }
+    else if wa > stop { discard; }
     if dir.y < -0.0001 { last = min(last, (shine.size.y - eye.y) / dir.y); }
     if last <= first { discard; }
 

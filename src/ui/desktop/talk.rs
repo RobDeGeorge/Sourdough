@@ -36,7 +36,7 @@ fn plain(text: &str) -> String {
 }
 
 #[derive(Component)]
-struct Stack;
+pub(super) struct Stack;
 /// Gone after a while.
 #[derive(Component)]
 struct Fades(Duration);

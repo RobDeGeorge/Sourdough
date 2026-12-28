@@ -7,6 +7,7 @@ use bevy::ui::{UiGlobalTransform, UiSystems};
 use bevy::window::PrimaryWindow;
 use std::collections::BTreeMap;
 
+use super::chart::CARDS;
 use super::keep::{Heading, Kept};
 use super::look::{Act, BORDER, GOLD, MUTED, PANEL, PEARL, bold, font, words};
 use super::place::{compass, whereabouts};
@@ -26,18 +27,19 @@ pub enum Page {
 
 const PAGES: [(Page, &str); 6] = [(Page::Main, "menu"), (Page::Settings, "settings"), (Page::Graphics, "graphics"), (Page::Keys, "keys"), (Page::Board, "board"), (Page::Notes, "notes")];
 
-const KEYS: [(&str, &str); 26] = [
+const KEYS: [(&str, &str); 27] = [
     ("W A S D", "Move"),
     ("Space", "Jump (up, when flying)"),
-    ("F, or L", "The lamp you wear, on and off. Carrying something, F throws it"),
+    ("F, or L", "The lamp you wear, or the ship's when aboard. Carrying something, F throws it"),
     ("X", "Throw a stone (flat and fast skips it)"),
     ("G", "Pick up / put down"),
     ("[ ]", "An hour back, an hour on"),
     ("Shift", "Run"),
     ("Ctrl", "Crouch, and up again"),
     ("Mouse", "Look around; the arrow keys do too"),
-    ("E", "Talk / use"),
+    ("E", "Use: doors, lamps, seats, oars, the ship's ladder"),
     ("Tab", "Walk, or fly about"),
+    ("H", "Show or hide the map and the card"),
     ("P", "Show or hide the compass and coordinates"),
     ("Enter", "Talk to Claude, and see what it is doing"),
     ("T", "Console: type help for the commands"),
@@ -114,6 +116,10 @@ enum Item {
     Day,
     Mode,
     Dot,
+    Hints,
+    Chart,
+    ChartNotes,
+    CardShape,
     Compass,
     FullScreen,
     Level,
@@ -154,6 +160,10 @@ fn items(page: Page) -> Vec<Item> {
             Item::Day,
             Item::Mode,
             Item::Dot,
+            Item::Hints,
+            Item::Chart,
+            Item::ChartNotes,
+            Item::CardShape,
             Item::Compass,
             Item::FullScreen,
         ],
@@ -371,6 +381,10 @@ fn use_item(item: &Item, step: f32, kept: &mut Kept, heading: &mut Heading, now:
             game.write(ToGame::ToggleMode);
         }
         Item::Dot => kept.dot = !kept.dot,
+        Item::Hints => kept.hints = !kept.hints,
+        Item::Chart => kept.chart = !kept.chart,
+        Item::ChartNotes => kept.chart_notes = !kept.chart_notes,
+        Item::CardShape => kept.card = (kept.card + if step >= 0.0 { 1 } else { CARDS.len() - 1 }) % CARDS.len(),
         Item::Compass => kept.compass = !kept.compass,
         Item::FullScreen => kept.full_screen = !kept.full_screen,
         Item::Level => kept.graphics.turn(step >= 0.0),
@@ -639,6 +653,10 @@ fn paint(
             Item::Day => "A Day Lasts".into(),
             Item::Mode => "Camera Mode".into(),
             Item::Dot => "Center Dot".into(),
+            Item::Hints => "Key Hints".into(),
+            Item::Chart => "Map and Card (H)".into(),
+            Item::ChartNotes => "Notes on the Map".into(),
+            Item::CardShape => "Card Shape".into(),
             Item::Compass => "Compass and Place".into(),
             Item::FullScreen => "Full Screen (F11)".into(),
             Item::Level => "All of It".into(),
@@ -653,6 +671,10 @@ fn paint(
             Some(Item::Day) => day_words(kept.minutes),
             Some(Item::Mode) => menu.mode.to_string(),
             Some(Item::Dot) => on(kept.dot),
+            Some(Item::Hints) => on(kept.hints),
+            Some(Item::Chart) => on(kept.chart),
+            Some(Item::ChartNotes) => on(kept.chart_notes),
+            Some(Item::CardShape) => CARDS[kept.card.min(CARDS.len() - 1)].into(),
             Some(Item::Compass) => on(kept.compass),
             Some(Item::FullScreen) => on(kept.full_screen),
             Some(Item::Level) => format!("< {} >", kept.graphics.level.name()),
