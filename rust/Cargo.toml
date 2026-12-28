@@ -10,6 +10,10 @@ publish = false
 flate2 = "1"
 rtrb = "0.3"
 
+[workspace]
+members = ["bevy"]
+default-members = ["."]
+
 [profile.release]
 debug = 1
 

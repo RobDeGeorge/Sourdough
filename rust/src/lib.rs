@@ -4,7 +4,7 @@
 //! ```no_run
 //! use nature_sound::*;
 //! let mut bank = Bank::new();
-//! bank.add(&std::fs::read("packs/fire.nspk")?)?;
+//! bank.add(packs::FIRE)?;
 //! let (mut control, mut mixer) = engine(Config::default(), bank);
 //! let fire = control.play(Sound::Fire(Fire::default()), Place::at([4.0, 0.0, -2.0]))?;
 //! // every frame, in the game:
@@ -23,6 +23,14 @@ mod maker;
 mod mixer;
 mod space;
 mod voices;
+
+/// The sound packs, ready to hand to [`Bank::add`]. Only the ones you mention end up in your program.
+pub mod packs {
+    pub const RAIN: &[u8] = include_bytes!("../packs/rain.nspk");
+    pub const WIND: &[u8] = include_bytes!("../packs/wind.nspk");
+    pub const FIRE: &[u8] = include_bytes!("../packs/fire.nspk");
+    pub const FOOTSTEPS: &[u8] = include_bytes!("../packs/footsteps.nspk");
+}
 
 pub use bank::{Bank, PackError};
 pub use mixer::{engine, Config, Control, Cue, Listener, Mixer, Place, PlayError, SoundId};

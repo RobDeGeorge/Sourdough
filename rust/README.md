@@ -2,11 +2,11 @@
 
 The nature sound engine in Rust, for games. Every sound is generated live; nothing is a recording.
 
-So far: **rain, wind, fire and footsteps**. The Bevy plugin is the next step; this core does not depend on Bevy.
+So far: **rain, wind, fire and footsteps**. For Bevy, use the plugin in [`bevy/`](bevy/README.md); this core works without it.
 
 ```rust
 let mut bank = Bank::new();
-bank.add(&std::fs::read("packs/footsteps.nspk")?)?;          // load only the packs a level needs
+bank.add(packs::FOOTSTEPS)?;                                 // only the packs you need
 let (mut control, mut mixer) = engine(Config::default(), bank);
 
 let feet = control.play(Sound::Feet, Place::at([2.0, 0.0, -3.0]))?;

@@ -89,6 +89,10 @@ impl Carriers {
             c.extend_from_within(..SUB);
             c
         };
+        // browsers have no threads to share this work
+        #[cfg(target_family = "wasm")]
+        let noise = (0..NB).map(band).collect();
+        #[cfg(not(target_family = "wasm"))]
         let noise = std::thread::scope(|s| {
             let jobs: Vec<_> = (0..4).map(|j| { let band = &band; s.spawn(move || (j..NB).step_by(4).map(band).collect::<Vec<_>>()) }).collect();
             let mut parts: Vec<_> = jobs.into_iter().map(|j| j.join().expect("noise maker").into_iter()).collect();

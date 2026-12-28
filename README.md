@@ -31,4 +31,4 @@ Farm references: CC0 clips from Freesound via ESC-50 (each clip's own licence wa
 The controls are a tiling desktop. Each scene has its own palette (`PAL` in `index.html`). Keys 1 to 9, 0, - and = switch scenes, and the arrow keys or j/k move through the sound list.
 
 ## Rust version
-`rust/` holds the start of a Rust port for games (rain, wind, fire and footsteps so far). See `rust/README.md`.
+`rust/` holds the start of a Rust port for games (rain, wind, fire and footsteps so far). See `rust/README.md`, and `rust/bevy/README.md` for the Bevy plugin.
