@@ -1048,6 +1048,17 @@ keep_program() { # folder that elsewhere.sh --release made: only if it is whole,
   chmod 755 "$d/mindtide"; ! ldd "$d/mindtide" 2>&1 | grep 'not found' || return 1
   rm -rf "$at.part"; cp -r "$d" "$at.part" && rm -rf "$at" && mv "$at.part" "$at"
 }
+# Somebody measures there, or its owner plays: that says nothing about the walk. It waits, but not with the turn in hand.
+walk_on_zion() { # log, routes
+  local log=$1 rc until; shift
+  until=$((SECONDS + $([ -n "${MT_ALONE:-}" ] && echo 0 || echo "${WALK_PATIENCE:-900}")))
+  while :; do
+    rc=0; "$TOOLS/scripts/zion" walk "$@" >"$log" 2>&1 || rc=$?
+    case "$rc" in 0|1) return "$rc" ;; esac # walked, well or not
+    [ "$SECONDS" -lt "$until" ] || return "$rc"
+    sleep 15
+  done
+}
 prepare() { # commit
   local c=$1 key at=$WORK/.prepare began; key=$(vouched "$c"); began=$(date +%s)
   [ -z "${MT_NO_ZION:-}" ] || return 0
@@ -1072,9 +1083,9 @@ prepare() { # commit
       else took "$key" "zion: unit tests" "$t" "not passed: $(tail -1 target/zion.log)"; fi
       if [ -f "$READY/$key-tests" ] && [ ! -f "$QUICK/$key-walks" ]; then
         t=$(date +%s) routes=(tests/routes/*.json) walks=()
-        for n in $(seq 0 $((${SIDE:-2} - 1))); do
-          some=(); for i in "${!routes[@]}"; do [ $((i % ${SIDE:-2})) != "$n" ] || some+=("${routes[$i]}"); done
-          [ ${#some[@]} = 0 ] || { "$TOOLS/scripts/zion" walk "${some[@]}" >"target/walks-$n.log" 2>&1 & walks+=($!); }
+        for n in $(seq 0 $((${WALKS_ON_ZION:-2} - 1))); do
+          some=(); for i in "${!routes[@]}"; do [ $((i % ${WALKS_ON_ZION:-2})) != "$n" ] || some+=("${routes[$i]}"); done
+          [ ${#some[@]} = 0 ] || { walk_on_zion "target/walks-$n.log" "${some[@]}" & walks+=($!); }
         done
         well=1; for p in "${walks[@]}"; do wait "$p" || well=""; done
         # As many routes must have said that nothing failed as there are routes: an empty run is no walk.
