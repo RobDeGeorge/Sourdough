@@ -159,6 +159,13 @@ impl PaintedLight {
         stone
     }
 
+    /// The ground of land in tiles: where its rock lies between high and low water it is dark, and green weed grows on it.
+    pub fn tidal_land(area: &CurrentArea) -> Self {
+        let mut land = Self::new(area, Kind::Land);
+        land.surface.kind.w = 7.0;
+        land
+    }
+
     /// Bark in colours of its own, dark, light and moss, with no red in it: `kind.x` 9 in painted.wesl.
     pub fn thorn(area: &CurrentArea, [dark, light, moss]: [[f32; 3]; 3]) -> Self {
         let mut bark = Self::tinted(area, Kind::Bark, [dark, light, moss, light]);

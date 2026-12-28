@@ -16,6 +16,7 @@ use super::heather;
 use super::lights::SHADOW_ONLY;
 use super::collision;
 use super::origin::Origin;
+use super::seats::Seat;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::strewn::{number, share};
 use super::tiles::{Land, Plan};
@@ -103,6 +104,11 @@ fn set_down(mut commands: Commands, shapes: Res<Shapes>, land: Res<Land>, plans:
             let mut put = commands.spawn((InArea, Name::new(SHAPES[stone.kind].0), Mesh3d(shapes.0[stone.kind].clone()), MeshMaterial3d(paint.clone()), at, VisibilityRange::abrupt(0.0, SHAPES[stone.kind].1)));
             if let Some(solid) = solid[stone.kind].clone() {
                 put.insert((RigidBody::Static, solid));
+            }
+            if stone.kind == FLAT {
+                let mut seat = seat_on(&stone, s.pool.middle);
+                seat.translation += Vec3::new(middle.x, 0.0, middle.y);
+                commands.spawn((InArea, Name::new("flat-rock-seat"), Seat { wide: 1.1 }, seat));
             }
         }
     }
@@ -324,6 +330,15 @@ fn around(pool: &Still, foot: Option<Vec3>) -> Vec<Stone> {
         .collect()
 }
 
+/// How high the top of the flat rock lies above its origin.
+const FLAT_TOP: f32 = 0.45;
+
+/// Where one sits on the flat rock: near its edge towards the water, looking out over it.
+fn seat_on(stone: &Stone, water: Vec3) -> Transform {
+    let out = (water - stone.at).with_y(0.0).normalize_or(Vec3::X);
+    Transform::from_translation(stone.at + out * 0.35 * stone.size + Vec3::Y * FLAT_TOP * stone.size).looking_to(out, Vec3::Y)
+}
+
 /// Smaller ones in the banks below the pool, by ones and twos, clear of the paths.
 fn along(s: &Stream, ways: &[Vec2]) -> Vec<Stone> {
     let far = s.pool.edge.iter().map(|e| e.distance(s.pool.middle.xz())).fold(0.0, f32::max) + 2.0;
@@ -472,6 +487,17 @@ mod tests {
             assert!((30.0..150.0).contains(&round), "in the way of the water: {stone:?}");
             assert!(stones[..n].iter().all(|other| other.at.distance(stone.at) > 0.9), "one in another: {stone:?}");
         }
+    }
+
+    #[test]
+    fn one_sits_on_the_flat_rock_and_looks_over_the_pool() {
+        let middle = Vec3::new(3.0, 2.9, 147.0);
+        let stones = around(&pool(middle), Some(Vec3::new(1.0, 2.9, 148.0)));
+        let rock = stones.iter().find(|s| s.kind == FLAT).unwrap();
+        let seat = seat_on(rock, middle);
+        assert!(seat.translation.xz().distance(rock.at.xz()) < 0.6 * rock.size, "beside the rock: {seat:?}");
+        assert!(seat.forward().dot((middle - seat.translation).with_y(0.0).normalize()) > 0.99, "looks away: {seat:?}");
+        assert!((0.3..0.7).contains(&(seat.translation.y - middle.y)), "{seat:?}");
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! Places to sit: empties with `kind = "seat"` in Blender. E sits down and
-//! gets up; so does walking off. Sitting is only ever looking.
+//! gets up; so does walking off. Sitting is only ever looking. Code can set down
+//! a [`Seat`] of its own, as on the flat rock by the pool.
 
 use bevy::prelude::*;
 
@@ -28,6 +29,12 @@ struct Sitting {
     face: Option<Vec2>,
 }
 
+/// Somewhere to sit that is set down by code: its place is the middle of the seat, and it looks the way it faces.
+#[derive(Component)]
+pub struct Seat {
+    pub wide: f32,
+}
+
 /// When seats say whether they want the E key.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Choosing;
@@ -51,6 +58,7 @@ fn choose(
     player: Single<(&Motion, &mut MoveMode)>,
     camera: Single<&Transform, With<PlayerCamera>>,
     people: Query<&GlobalTransform, With<Somebody>>,
+    set_down: Query<(&Transform, &Seat)>,
     mut ui: MessageWriter<ToUi>,
     mut told: Local<Option<&'static str>>,
 ) {
@@ -79,10 +87,11 @@ fn choose(
                 .layout
                 .seats
                 .iter()
-                .map(|s| {
-                    let (middle, out) = (Vec3::from(s.pos), Vec3::from(s.facing));
+                .map(|s| (Vec3::from(s.pos), Vec3::from(s.facing), s.wide))
+                .chain(set_down.iter().map(|(at, seat)| (at.translation, *at.forward(), seat.wide)))
+                .map(|(middle, out, wide)| {
                     let along = Vec3::new(-out.z, 0.0, out.x);
-                    let spot = middle + along * (feet - middle).dot(along).clamp(-s.wide * 0.5, s.wide * 0.5);
+                    let spot = middle + along * (feet - middle).dot(along).clamp(-wide * 0.5, wide * 0.5);
                     (spot.with_y(0.0).distance(feet.with_y(0.0)), spot, out)
                 })
                 .filter(|(far, spot, _)| *far < REACH && (spot.y - feet.y).abs() < 0.9)

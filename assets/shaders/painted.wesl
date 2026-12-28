@@ -650,6 +650,27 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             c *= 1.0 - kept * hollow * 0.30;
         }
     }
+    // Rock between high and low water, on the island: dark from the sea, and green weed on what lies level and stays
+    // damp longest, combed the way the water runs off. It thins out upwards; `up_shore` is above the middle level.
+    if surface.kind.w == 7.0 && rocky > 0.01 {
+        let up_shore = p.y - surface.kind.z + mid * 0.14 + broad * 0.10;
+        if up_shore < 1.0 && dist < 160.0 {
+            c *= 1.0 - rocky * (1.0 - wet) * 0.45 * (1.0 - smoothstep(0.50, 0.95, up_shore));
+            let patches = noise2(p.xz * 0.42 + 9.0) * 0.75 + noise2(p.xz * 1.6 + 31.0) * 0.40 + fine * 0.22;
+            var strand = 0.0;
+            if close > 0.0 {
+                let bent = noise2(p.xz * 1.1 + 17.0) * 0.9;
+                strand = (noise2(vec2<f32>(p.x * 0.8 + p.z * 0.6 + bent * 0.35, (p.z * 0.8 - p.x * 0.6) * 0.12 + bent) * vec2<f32>(46.0, 30.0))
+                    + noise2(vec2<f32>(p.x * 0.7 + p.z * 0.7 + bent * 0.3, (p.z * 0.7 - p.x * 0.7) * 0.10 + bent) * vec2<f32>(105.0, 60.0)) * 0.7 * closer) * close;
+            }
+            let grown = rocky * smoothstep(0.45, 0.80, lie) * (1.0 - smoothstep(0.30, 0.62, up_shore))
+                * smoothstep(0.10, 0.34, patches + strand * 0.16 - max(up_shore, 0.0) * 0.55);
+            let hue = clamp(0.45 + patches * 0.5 + strand * 0.55, 0.0, 1.0);
+            c = mix(c, mix(vec3<f32>(0.034, 0.062, 0.014), vec3<f32>(0.150, 0.215, 0.036), hue) * (1.0 - 0.25 * wet), grown * 0.88);
+            relief += grown * close * (0.004 + strand * 0.0022);
+            rough = mix(rough, 0.60, grown);
+        }
+    }
     return Ground(c, rough, rocky, wet, relief, lean);
 }
 
