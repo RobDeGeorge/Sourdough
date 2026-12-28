@@ -200,6 +200,8 @@ struct Run {
     heard: String,
     /// Frames waited for shaders before closing.
     waited: u32,
+    /// Seconds waited for a thing to be where it belongs.
+    late: f32,
 }
 
 /// A place to take a picture from: eye and target.
@@ -570,6 +572,7 @@ impl Plugin for AutotestPlugin {
             ticked: None,
             heard: String::new(),
             waited: 0,
+            late: 0.0,
         })
         .add_systems(
             PreUpdate,
@@ -706,10 +709,16 @@ fn drive(
     }
     let hits = struck.read().copied().collect::<Vec<_>>();
     if run.settling.is_some() && let Some(name) = &leg.take {
+        let there = things.iter().find(|(n, _)| n.as_str() == name).map(|(_, t)| t.translation());
+        // Its stand may come later than the ground does. A minute of it is enough.
+        if run.rowing == 0.0 && run.late < 60.0 && there.is_none_or(|t| t.distance(motion.pos) > 5.0) {
+            run.late += time.delta_secs();
+            return;
+        }
         let before = run.rowing;
         run.rowing += time.delta_secs();
         let now = run.rowing;
-        let Some(there) = things.iter().find(|(n, _)| n.as_str() == name).map(|(_, t)| t.translation()) else {
+        let Some(there) = there else {
             println!("FAIL  there is no {name} at {}", leg.name);
             run.failures += 1;
             (run.settling, run.rowing, run.index) = (None, 0.0, run.index + 1);
