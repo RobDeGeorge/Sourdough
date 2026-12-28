@@ -8,4 +8,7 @@
 {"name": "07-beach-far", "hour": 15, "stand": [60, 60], "target": [-104, 45, -11], "pos": [60, 45, 60]},
 {"name": "08-note38", "hour": 15.6, "pos": [43.1, 30, 146.2], "target": [51.75, 23.5, 151.6]},
 {"name": "09-oak-under", "hour": 14, "stand": [50, 152], "target": [62, 30, 160], "pos": [50, 30, 152]},
-{"name": "10-oaks-over", "hour": 15, "pos": [20, 40, 110], "target": [52, 22, 155]}]
+{"name": "10-oaks-over", "hour": 15, "pos": [20, 40, 110], "target": [52, 22, 155]},
+{"name": "11-crown-near", "pos": [-96, 34, -22], "target": [-106, 30, -14], "hour": 14},
+{"name": "12-bark-touch", "pos": [-104, 9.6, -20], "stand": [-101, -21], "target": [-104, 9.8, -17], "hour": 10},
+{"name": "13-oak-leaves", "pos": [50, 12, 152], "target": [58, 14, 158], "hour": 14}]

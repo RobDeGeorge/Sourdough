@@ -905,6 +905,32 @@ fn needles(at: vec2<f32>, own: f32, foot: f32) -> vec2<f32> {
     return best;
 }
 
+// A frond of redwood, flat as a fern: twigs to both sides of a stalk, two rows of needles on each.
+// `at` as above; the frond is a third as wide to each side as it is long. blender/trees.py makes the cards.
+fn frond(at: vec2<f32>, own: f32, foot: f32) -> vec2<f32> {
+    let out = abs(at.x) * 0.33;
+    if out < 0.006 + foot * 0.4 && at.y < 0.93 { return vec2<f32>(0.35, -1.0); }
+    let hand = select(0.0, 0.5, at.x > 0.0);
+    let rows = select(9.0, 6.0, foot > 0.03);
+    let t = (at.y - out * (0.80 + out)) * rows + hand;
+    let row = floor(t);
+    let luck = hash2(vec2<f32>(row + own * 13.0, hand * 6.0 + own));
+    let start = (row + 0.5 - hand) / rows;
+    if start < 0.03 || start > 1.0 { return vec2<f32>(-1.0, 0.0); }
+    let long = 0.31 * (0.72 + 0.28 * luck) * smoothstep(-0.10, 0.26, start) * (1.0 - 0.80 * smoothstep(0.42, 1.0, start));
+    let off = (fract(t) - 0.5 + (luck - 0.5) * 0.16) / rows * 0.78;
+    let k = out / long;
+    if k > 1.0 { return vec2<f32>(-1.0, 0.0); }
+    // Needles are longest in the middle of a twig, and lean towards its tip.
+    let reach = (0.42 / rows) * (1.0 - 0.75 * k * k) * smoothstep(-0.25, 0.25, k) + foot * 0.25;
+    if abs(off) > reach { return vec2<f32>(-1.0, 0.0); }
+    let comb = abs(fract((out * 1.28 - abs(off) * 0.55) * 62.0 + luck) - 0.5) * 2.0;
+    let gap = mix(0.60, 1.2, smoothstep(0.002, 0.011, foot)); // no single needle is seen from there: the twig closes up
+    if comb > gap * (1.15 - 0.45 * abs(off) / reach) && abs(off) > 0.0035 { return vec2<f32>(-1.0, 0.0); }
+    let edge = abs(off) / reach;
+    return vec2<f32>(0.60 + 0.26 * edge + 0.22 * k + (luck - 0.5) * 0.30, luck);
+}
+
 fn hash_step(x: f32) -> f32 {
     let i = floor(x);
     let a = fract(sin(i * 12.9898) * 437.585);
@@ -940,7 +966,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let own = floor((in.uv.x - 18.0) / 4.0);
             let at = vec2<f32>(in.uv.x - 20.0 - own * 4.0, in.uv.y);
             let long = vec2<f32>(0.46, 1.0); // so that both ways are in lengths of the shoot
-            needle = needles(at, own, max(length(uv_x * long), length(uv_y * long)) * 0.5);
+            let foot = max(length(uv_x * long), length(uv_y * long)) * 0.5;
+            if own > 99.0 { needle = frond(at, own - 100.0, foot); } else { needle = needles(at, own, foot); }
             @if(MAY_DISCARD) {
                 if needle.x < 0.0 { discard; }
             }
@@ -1576,11 +1603,19 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 if seen > 0.0 { fibre = noise2(vec2<f32>(part * 95.0, along * 2.6)); }
                 let weather = smoothstep(-0.1, 0.55, noise2(in.uv * vec2<f32>(0.9, 0.21) + 13.0));
                 c = mix(vec3<f32>(0.172, 0.076, 0.045), vec3<f32>(0.150, 0.104, 0.080), weather * 0.75);
-                c *= 1.0 + cord * 0.45 + strand * 0.28 + fibre * 0.22 * seen;
+                // An arm's length away the bark is all threads, some of them loose.
+                let close = 1.0 - smoothstep(0.7, 4.0, dist);
+                var thread = 0.0;
+                if close > 0.0 {
+                    let wound = part + noise2(vec2<f32>(part * 6.0, along * 5.0)) * 0.012;
+                    thread = noise2(vec2<f32>(wound * 310.0, along * 7.0)) * 0.6 + noise2(vec2<f32>(wound * 620.0, along * 19.0)) * 0.4;
+                    thread = (thread - smoothstep(0.30, 0.55, noise2(vec2<f32>(wound * 140.0, along * 4.0 + 7.0))) * 0.9) * close;
+                }
+                c *= max(1.0 + cord * 0.45 + strand * 0.28 + fibre * 0.30 * seen + thread * 0.55, 0.25);
                 c = mix(c, vec3<f32>(0.034, 0.016, 0.012), cleft * 0.78);
                 let soot = smoothstep(0.30, 0.75, in.color.g + strand * 0.18 + cord * 0.14);
                 c = mix(c, vec3<f32>(0.016, 0.014, 0.014) * (1.0 + strand * 0.5), soot);
-                deep = cord * 0.010 - cleft * 0.016 + strand * 0.004 + fibre * 0.0012;
+                deep = cord * 0.010 - cleft * 0.016 + strand * 0.004 + fibre * 0.0018 + thread * 0.0011;
             }
             @if(VERTEX_COLORS && !SMALL)
             if in.color.b > 0.4 && in.color.b < 0.5 && surface.kind.w != 5.0 {

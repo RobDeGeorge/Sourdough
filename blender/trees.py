@@ -313,9 +313,11 @@ def sprays(r, rng, trunk, arms):
     return [np.concatenate(x) for x in (root, way, long, shade)]
 
 
-# A spray lies flat: across from -1 to 1, along from 0 to 1. A frond: leaflets to both sides of one stalk, nine triangles.
-FEATHER = np.array([[0, 0], [0, 0.22], [0, 0.42], [0, 0.62], [0, 0.80], [-0.40, 0.36], [0.36, 0.30], [-0.50, 0.60], [0.48, 0.54], [-0.42, 0.82], [0.44, 0.76], [-0.24, 0.98], [0.26, 0.94], [0.02, 1.12]])
-FEATHER_FACES = np.array([[0, 1, 5], [0, 6, 1], [1, 2, 7], [1, 8, 2], [2, 3, 9], [2, 10, 3], [3, 4, 11], [3, 12, 4], [3, 13, 4]])
+# A spray lies flat: across from -1 to 1, along from 0 to 1.
+# A card, for the needles that the shader cuts out of it (`frond` in painted.wesl).
+# A leaf that is what it seems is a plate of tin from close by.
+FROND = np.array([[-0.30, 0], [0.30, 0], [-0.50, 0.38], [0.50, 0.38], [-0.50, 0.74], [0.50, 0.74], [-0.20, 1.06], [0.20, 1.06]])
+FROND_FACES = np.array([[0, 1, 3], [0, 3, 2], [2, 3, 5], [2, 5, 4], [4, 5, 7], [4, 7, 6]])
 LANCE = np.array([[0, 0], [-0.34, 0.42], [0.30, 0.55], [0.0, 1.0]])
 LANCE_FACES = np.array([[0, 2, 1], [1, 2, 3]])
 # Broad leaves on one twig, overlapping: across, along, and how far each stands out of the flat.
@@ -366,7 +368,16 @@ def foliage(r, rng, trunk, all_, take, grow, form, faces, seen=1.0):
     color = np.concatenate([tone[:, None] * edge, sway[..., None]], 2)
     m = len(form)
     f = (np.arange(n)[:, None, None] * m + faces[None]).reshape(-1, 3)
-    return at.reshape(-1, 3), np.repeat(up, m, 0), color.reshape(-1, 4), np.zeros((n * m, 2)), f
+    return at.reshape(-1, 3), np.repeat(up, m, 0), color.reshape(-1, 4), cut(form, n), f
+
+
+def cut(form, n):
+    """Where on its frond a corner is, for the shader: across 0 at 20, 24, 28 .. one number for each of fifty different ones, and along."""
+    if form is not FROND:
+        return np.zeros((n * len(form), 2))
+    uv = np.repeat(form[None] * [2.0, 1.0], n, 0)
+    uv[..., 0] += 20 + 4 * (100 + np.arange(n) * 7 % 50)[:, None]
+    return uv.reshape(-1, 2)
 
 
 def recipes(kind):
@@ -447,8 +458,8 @@ def spire(r, rng, bark, leaf):
             long = own.uniform(0.6, 2.3)
             limb(bark[0], np.array([at, at + way * long * 0.5, at + way * long + own.normal(0, 0.12, 3)]), np.array([0.075, 0.05, 0.015]) * own.uniform(0.7, 1.3), 4, trunk.sway(np.full(3, h)), trunk.kind)
         few = r["crown"]
-        leaf[0].add(*foliage(r, own, trunk, needles, 1.0, 1.0, FEATHER, FEATHER_FACES))
-        leaf[1].add(*foliage(r, own, trunk, needles, 0.42, 1.38, LANCE, LANCE_FACES))
+        leaf[0].add(*foliage(r, own, trunk, needles, 1.0, 1.12, FROND, FROND_FACES))
+        leaf[1].add(*foliage(r, own, trunk, needles, 0.50, 1.45, FROND, FROND_FACES))
         for level, take, big, sides, rows in ((2, few["far"], few["far_size"], 8, 9), (3, few["last"], few["last_size"], 4, 5)):
             leaf[level].add(*foliage(r, own, trunk, needles, take, big, SLIVER, np.array([[0, 1, 2]]), 0.95))
             plain = Shape()
