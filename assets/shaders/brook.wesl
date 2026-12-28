@@ -242,7 +242,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let sheet = clamp(1.0 - exp(-depth * mix(6.0, 1.9, still)) + 0.05 + fresnel * 0.9 + foam, 0.0, 1.0);
     // Falling water has no straight sides, and holes, more of them further down.
     let side = abs(q.x) / 1.27;
-    let least = mix(0.36, 0.72, smoothstep(0.25, 1.0, side)) + fallen * 0.10;
+    // At the edge it is still one water, and only opens on the way down.
+    let least = mix(0.36, 0.72, smoothstep(0.25, 1.0, side)) + fallen * 0.10 - 0.45 * (1.0 - smoothstep(0.08, 0.22, fallen)) * (1.0 - smoothstep(0.80, 1.0, side));
     let ends = smoothstep(0.0, 0.055, in.color.r);
     let whole = smoothstep(least - 0.15, least + 0.17, strand * 0.38 + drops * 0.36 + gusts * 0.26) * ends * select(0.86, 0.68, in.uv_b.y > 50.0);
     // Seen along its own sheet a strand would be a stiff rod. And a stream has no underside: from below its lip one sees air.
