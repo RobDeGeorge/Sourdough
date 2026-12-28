@@ -24,10 +24,11 @@ pub enum Page {
 
 const PAGES: [(Page, &str); 5] = [(Page::Main, "menu"), (Page::Settings, "settings"), (Page::Keys, "keys"), (Page::Board, "board"), (Page::Notes, "notes")];
 
-const KEYS: [(&str, &str); 25] = [
+const KEYS: [(&str, &str); 26] = [
     ("W A S D", "Move"),
     ("Space", "Jump (up, when flying)"),
-    ("F", "Throw a stone (flat and fast skips it), or what you carry"),
+    ("F, or L", "The lamp you wear, on and off. Carrying something, F throws it"),
+    ("X", "Throw a stone (flat and fast skips it)"),
     ("G", "Pick up / put down"),
     ("[ ]", "An hour back, an hour on"),
     ("Shift", "Run"),

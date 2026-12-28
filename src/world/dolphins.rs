@@ -1,0 +1,164 @@
+//! Four dolphins that pass off the cove on most evenings, swim round, breathe and now and then leap.
+//! `Pod` in `animals.rs` moves them; this gives it the sea and draws them, bent by `spine` in painted.wesl.
+//! The model is `assets/things/sea_beasts/dolphin.glb`, from `models/sea-beasts`.
+
+use bevy::camera::visibility::NoFrustumCulling;
+use bevy::light::NotShadowCaster;
+use bevy::prelude::*;
+use avian3d::prelude::SpatialQuery;
+
+use super::animals::{Event, Pod, Pose, Seen};
+use super::beasts::{Heights, Here};
+use super::day::Clock;
+use super::origin::{Origin, Shifted};
+use super::painted::{Kind, Painted, PaintedLight};
+use super::surf::Surf;
+use super::tiles::{Land, Plan, Raw};
+use super::water::Sea;
+use crate::area::{CurrentArea, InArea};
+use crate::player::PlayerCamera;
+use crate::state::AppState;
+use crate::switches::Switches;
+
+/// Where they pass, x and z: off the mouth of the cove, in ten metres of water, in sight of the dock and the strand.
+const HOME: Vec2 = Vec2::new(-30.0, -100.0);
+const SEEN: f32 = 420.0;
+const CLOSE: f32 = 35.0;
+
+#[derive(Resource)]
+struct Dolphins {
+    pod: Pod,
+    /// Skin and eyes of each.
+    paints: [[Handle<Painted>; 2]; 4],
+    heights: Heights,
+    before: Option<Vec3>,
+}
+
+/// Where the first of them is, on the surface over it, and whether somebody wants them here at once, for a picture.
+#[derive(Resource, Default)]
+pub struct PodAt {
+    pub at: Vec3,
+    pub now: bool,
+}
+
+#[derive(Component)]
+struct Dolphin(usize);
+
+#[derive(Component, PartialEq, Clone, Copy)]
+enum Shape {
+    Near,
+    Far,
+}
+
+pub struct DolphinsPlugin;
+
+impl Plugin for DolphinsPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<PodAt>()
+            .add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Dolphins>())
+            .add_systems(OnEnter(AppState::Building), begin)
+            .add_systems(Update, live.run_if(resource_exists::<Dolphins>.and_then(resource_exists::<CurrentArea>).and_then(in_state(AppState::Playing))));
+    }
+}
+
+fn begin(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, origin: Res<Origin>, assets: Res<AssetServer>, mut paints: ResMut<Assets<Painted>>) {
+    let Some(middle) = area.def.water_level_y else { return };
+    if !matches!(area.id.as_str(), "twinmoon_cove" | "island_cove") || !switches.on("dolphins") {
+        return;
+    }
+    let file = "things/sea_beasts/dolphin.glb";
+    let shape = |mesh, primitive| Mesh3d(assets.load(GltfAssetLabel::Primitive { mesh, primitive }.from_asset(file)));
+    let paints: [[_; 2]; 4] = std::array::from_fn(|_| {
+        // Wet skin, eyes.
+        [0.33, 0.08].map(|rough| {
+            let base = StandardMaterial { perceptual_roughness: rough, fog_enabled: false, double_sided: true, cull_mode: None, ..default() };
+            let mut extension = PaintedLight::new(&area, Kind::Plain);
+            extension.bends();
+            paints.add(Painted { base, extension })
+        })
+    });
+    for (i, own) in paints.iter().enumerate() {
+        commands.spawn((InArea, Dolphin(i), Transform::default(), Visibility::Hidden)).with_children(|one| {
+            for (n, paint) in own.iter().enumerate() {
+                one.spawn((Shape::Near, shape(0, n), MeshMaterial3d(paint.clone()), NotShadowCaster, NoFrustumCulling));
+            }
+            one.spawn((Shape::Far, shape(1, 0), MeshMaterial3d(own[0].clone()), NotShadowCaster, NoFrustumCulling));
+        });
+    }
+    let home = (HOME - origin.patterns()).extend(middle - 1.2).xzy();
+    commands.insert_resource(Dolphins { pod: Pod::new(home, 4101), paints, heights: Heights::default(), before: None });
+}
+
+/// How its spine runs: three times four numbers for `spine` in painted.wesl. The last one says that it swings up and down.
+fn spine(pose: &Pose) -> [Vec4; 3] {
+    let [fluke, _, _, side, breath, arch] = pose.parts;
+    // In a leap head and tail hang down from the back.
+    [Vec4::new(-0.45 * arch, side * 0.6, fluke * 0.5 - 0.55 * arch, breath * 0.3), Vec4::from(pose.bend), Vec4::new(0.0, 0.0, 0.0, 1.0)]
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn live(
+    mut dolphins: ResMut<Dolphins>,
+    sea: Sea,
+    surf: Res<Surf>,
+    (land, plans, raws): (Option<Res<Land>>, Option<Res<Assets<Plan>>>, Option<Res<Assets<Raw>>>),
+    origin: Res<Origin>,
+    area: Res<CurrentArea>,
+    space: SpatialQuery,
+    (time, clock): (Res<Time>, Res<Clock>),
+    eye: Single<&Transform, With<PlayerCamera>>,
+    mut shifts: MessageReader<Shifted>,
+    mut splashes: MessageWriter<crate::world::Splash>,
+    mut known: ResMut<PodAt>,
+    mut paints: ResMut<Assets<Painted>>,
+    mut whole: Query<(&Dolphin, &Children, &mut Transform, &mut Visibility), (Without<PlayerCamera>, Without<Shape>)>,
+    mut shapes: Query<(&Shape, &mut Visibility), Without<Dolphin>>,
+) {
+    let Some(middle) = area.def.water_level_y else { return };
+    let dolphins = &mut *dolphins;
+    let moved: Vec3 = shifts.read().map(|s| s.0).sum();
+    dolphins.pod.shift(moved);
+    let (who, dt) = (eye.translation, time.delta_secs().min(0.05));
+    let speed = dolphins.before.map_or(Vec3::ZERO, |b| (who - moved - b) / dt.max(1e-3));
+    let speed = if speed.length() > 30.0 { Vec3::ZERO } else { speed };
+    dolphins.before = Some(who);
+    let level = sea.level().unwrap_or(middle);
+    if std::mem::take(&mut known.now) {
+        dolphins.pod.rehearse(level);
+    }
+    let first = dolphins.pod.pose()[0].at;
+    if dt <= 0.0 || first.distance(who) > SEEN + 150.0 {
+        return;
+    }
+    let land = land.as_deref().and_then(|l| Some((l, plans.as_deref()?.get(&l.plan)?, raws.as_deref()?)));
+    let here = Here { sea: &sea, middle, surf: &surf, land, off: origin.patterns(), space: &space, heights: &dolphins.heights };
+    let deep = here.bed(who.xz() + here.off).is_some_and(|bed| level - bed > 0.9);
+    let seen = Seen { player: who, speed, swimming: deep && who.y < level + 0.6, hour: clock.hour, day: clock.day.max(0) as u32, ..default() };
+    for event in dolphins.pod.step(&here, &seen, dt) {
+        if let Event::Splash { at, strength } = event {
+            splashes.write(crate::world::Splash { at, strength });
+        }
+    }
+    let poses = dolphins.pod.pose();
+    known.at = poses[0].at.with_y(level);
+    for (one, parts, mut at, mut shown) in &mut whole {
+        let pose = &poses[one.0];
+        let far = pose.at.distance(who);
+        shown.set_if_neq(if pose.visible && far < SEEN { Visibility::Inherited } else { Visibility::Hidden });
+        if !pose.visible || far >= SEEN {
+            continue;
+        }
+        // Ahead is +Z for `animals.rs`, and the model's nose is at -Z.
+        *at = Transform::from_translation(pose.at).with_rotation(pose.turn * Quat::from_rotation_y(std::f32::consts::PI));
+        for part in parts {
+            if let Ok((shape, mut shown)) = shapes.get_mut(*part) {
+                shown.set_if_neq(if (*shape == Shape::Near) == (far < CLOSE) { Visibility::Inherited } else { Visibility::Hidden });
+            }
+        }
+        for paint in &dolphins.paints[one.0][..if far < CLOSE { 2 } else { 1 }] {
+            if let Some(mut paint) = paints.get_mut(paint) {
+                paint.extension.spine(spine(pose));
+            }
+        }
+    }
+}

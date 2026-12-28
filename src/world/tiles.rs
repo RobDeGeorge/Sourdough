@@ -71,6 +71,9 @@ pub struct Plan {
     /// Fresh water: `brook.rs`.
     #[serde(default)]
     pub(super) streams: Vec<super::brook::Stream>,
+    /// Water that stands by itself: the tide pools.
+    #[serde(default)]
+    pub(super) stills: Vec<super::brook::Still>,
     /// Open ground, kept free for what will be built there.
     #[serde(default)]
     pub(super) places: Vec<Place>,
