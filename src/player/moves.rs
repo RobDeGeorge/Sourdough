@@ -141,14 +141,16 @@ pub struct Moves {
     wants: f32,
     /// How fast one was a moment ago: whoever climbs a wall has just run into it.
     had: Vec3,
-    /// Since the feet were last on the ground: which way the last wall looked, and whether the second jump is gone.
+    /// Since the feet were last on the ground: which way the last wall looked, how high the feet were at the first one,
+    /// and whether the second jump is gone.
     last_wall: Option<Vec3>,
+    caught: Option<f32>,
     leapt: bool,
 }
 
 impl Default for Moves {
     fn default() -> Self {
-        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0, had: Vec3::ZERO, last_wall: None, leapt: false }
+        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0, had: Vec3::ZERO, last_wall: None, caught: None, leapt: false }
     }
 }
 
@@ -161,6 +163,8 @@ const DOWN: f32 = 2.5;
 /// So far from the body a wall is still caught, and still held.
 const CATCHES: f32 = 0.30;
 const HOLDS: f32 = 0.50;
+/// No wall is caught higher than this above the first one of the same leap, or one climbs without end between two.
+const HIGHER: f32 = 1.0;
 
 /// What is asked for in this tick.
 #[derive(Clone, Copy)]
@@ -199,6 +203,7 @@ impl Moves {
     pub fn stop(&mut self) {
         self.doing = Doing::Nothing;
         self.wants = 0.0;
+        (self.last_wall, self.caught, self.leapt) = (None, None, false);
     }
 
     /// One tick. False when nothing of this is going on, and the body walks.
@@ -231,7 +236,7 @@ impl Moves {
             self.bent = false;
         }
         if m.ground.is_some() {
-            (self.last_wall, self.leapt) = (None, false);
+            (self.last_wall, self.caught, self.leapt) = (None, None, false);
         }
         if m.low || !ask.sprint {
             return false;
@@ -257,15 +262,18 @@ impl Moves {
         if !ask.air || m.ground.is_some() || self.wants > 0.0 {
             return false;
         }
-        // Not the same wall twice in one leap, or one would climb it hop by hop.
+        // Not the same wall twice in one leap, or one would climb it hop by hop; and the second jump does not come back.
+        let feet = m.feet().y;
         if flat.length() >= r.wall_from
             && let Some(out) = beside(m, &solids.tall, flat.normalize(), CATCHES)
             && self.last_wall.is_none_or(|last| last.dot(out) < 0.8)
+            && self.caught.is_none_or(|first| feet <= first + HIGHER)
             && flat.normalize().dot(out).abs() < 0.75
             && solids.tall.clearance(m.pos, Vec3::NEG_Y, 0.4) > 0.35
         {
             m.vel.y = m.vel.y.clamp(-0.5, 2.6);
-            (self.doing, self.last_wall, self.leapt) = (Doing::Along { out, left: r.wall_time }, Some(out), false);
+            (self.doing, self.last_wall) = (Doing::Along { out, left: r.wall_time }, Some(out));
+            self.caught.get_or_insert(feet);
             return self.along(m, solids, Ask { jump: false, ..ask }, (out, r.wall_time), r, dt);
         }
         if ask.jump && !self.leapt {
@@ -442,6 +450,14 @@ mod tests {
 
     /// The same, where walls and air carry one too.
     fn leap(app: &mut App, feet: Vec3, seconds: f32, sprint: bool, air: bool, keys: impl Fn(&Motion, usize) -> (bool, bool) + Send + Sync + 'static) -> Vec<(Motion, Moves)> {
+        steered(app, feet, seconds, sprint, air, move |m, _, i| {
+            let (jump, crouch) = keys(m, i);
+            (Vec3::X, jump, crouch)
+        })
+    }
+
+    /// The same, for whoever looks where they go: which way, jump and crouch.
+    fn steered(app: &mut App, feet: Vec3, seconds: f32, sprint: bool, air: bool, keys: impl Fn(&Motion, &Moves, usize) -> (Vec3, bool, bool) + Send + Sync + 'static) -> Vec<(Motion, Moves)> {
         app.world_mut()
             .run_system_once(move |query: MoveAndSlide| {
                 let (tall, short, filter) = (motion::body_collider(), motion::low_collider(), SpatialQueryFilter::default());
@@ -451,10 +467,10 @@ mod tests {
                 m.vel = if sprint { Vec3::X * RUN } else { Vec3::X * 4.6 };
                 (0..(seconds / TICK.as_secs_f32()) as usize)
                     .map(|i| {
-                        let (jump, crouch) = keys(&m, i);
-                        let ask = Ask { way: Vec3::X, sprint, jump, crouch, air };
+                        let (way, jump, crouch) = keys(&m, &moves, i);
+                        let ask = Ask { way, sprint, jump, crouch, air };
                         if !moves.advance(&mut m, &both, ask, &r, TICK) {
-                            let wish = carried(&m, ask, Vec3::X * if m.low { 2.0 } else if sprint { RUN } else { 4.6 });
+                            let wish = carried(&m, ask, way * if m.low { 2.0 } else if sprint { RUN } else { 4.6 });
                             let solids = if m.low { &both.low } else { &both.tall };
                             motion::advance(&mut m, solids, wish, jump, TICK);
                         }
@@ -639,6 +655,24 @@ mod tests {
         let after = path[52].0;
         assert!(after.vel.z < -3.0 && after.vel.y > 4.0 && after.vel.x > RUN - 0.5, "{after:?}");
         assert!(path[51..].iter().all(|(_, s)| s.wall().is_none()));
+    }
+
+    #[test]
+    fn nobody_climbs_without_end_between_two_walls() {
+        for gap in [1.6f32, 2.4, 3.2, 4.5] {
+            let wall = |z: f32| block(Vec3::new(200.0, 60.0, 0.5), Vec3::new(95.0, 30.0, z));
+            let mut app = world([wall(gap / 2.0 + 0.25), wall(-gap / 2.0 - 0.25)]);
+            // Always on to the other wall, and off each one soon after it is caught; in the air every press counts.
+            let path = steered(&mut app, Vec3::X * -4.0, 12.0, true, true, |m, s, i| {
+                let on = if let Doing::Along { left, .. } = s.doing { MovesRecipe::default().wall_time - left } else { 0.0 };
+                let side = if m.vel.z < 0.0 || s.last_wall.is_some_and(|w| w.z < 0.0) { -0.45 } else { 0.45 };
+                (Vec3::new(1.0, 0.0, side).normalize(), i == 12 || on > 0.12 || i % 40 == 39, false)
+            });
+            let highest = path.iter().fold(0.0f32, |most, (m, _)| most.max(m.feet().y));
+            assert!(highest < 6.0, "{highest} m up between walls {gap} m apart");
+            let walls = path.windows(2).filter(|p| p[0].1.wall().is_none() && p[1].1.wall().is_some()).count();
+            assert!(gap > 4.0 || walls > 1, "{walls} walls at {gap} m: this tests nothing");
+        }
     }
 
     #[test]
