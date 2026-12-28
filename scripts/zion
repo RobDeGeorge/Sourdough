@@ -609,10 +609,13 @@ def main():
     else:
         build(what, commit, lies, "--release" in flags, "--beside" in flags)
     if "--bus" in flags and "--release" not in flags:
-        hosts = hand_on(commit, laid("photo", commit, False)[0])
-        with open(BUS_BUILT + ".part", "w") as f:
-            json.dump({"commit": git("rev-parse", commit), "host": HOST, "hosts": hosts, "when": time.strftime("%H:%M")}, f)
-        os.replace(BUS_BUILT + ".part", BUS_BUILT)
+        has = [HOST]
+        for again in (False, True):  # told at once, and once more when the other has it too: it may take long, or hang
+            if again:
+                has = hand_on(commit, laid("photo", commit, False)[0])
+            with open(BUS_BUILT + ".part", "w") as f:
+                json.dump({"commit": git("rev-parse", commit), "host": HOST, "hosts": has, "when": time.strftime("%H:%M")}, f)
+            os.replace(BUS_BUILT + ".part", BUS_BUILT)
     os.makedirs("target/zion", exist_ok=True)
     if what == "photo":
         views = "_".join(words)
