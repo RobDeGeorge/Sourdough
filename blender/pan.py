@@ -122,7 +122,7 @@ for k in range(210):
 skin = skin + (np.array([0.010, 0.008, 0.006]) - skin) * (0.9 * pepper)[..., None]
 skin = skin + (np.array([0.60, 0.50, 0.40]) - skin) * (0.7 * salt)[..., None]
 lift = 0.00042 * grain + 0.0016 * coarse + 0.00016 * fine + 0.0005 * pepper + 0.0004 * salt + 0.0009 * soft(0.2, 0.9, fat) - 0.0005 * soft(0.5, 1, burnt) * n(40, 3, 15)
-meat = paint("Pan_Steak", rough=0.52, image=picture("steak_colour", skin), normal=picture("steak_bumps", bumps(lift * 0.28, (ACROSS, ACROSS)), data=True))
+meat = paint("Pan_Steak", rough=0.52, image=picture("steak_colour", skin * np.array([0.62, 0.50, 0.42])), normal=picture("steak_bumps", bumps(lift * 0.28, (ACROSS, ACROSS)), data=True))
 rings, sides = (30, 80) if QUICK else (46, 128)
 # From the middle over the edge and down the side; `down` is 0 on top and 1 in the pan.
 way_ = np.linspace(0, 1, rings)

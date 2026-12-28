@@ -51,9 +51,58 @@ def slim(path):
                 else:
                     continue
                 data[at:at + v.nbytes] = v.tobytes()
+    inside_out(doc, data, body)
     text = json.dumps(doc, separators=(",", ":")).encode()
     text += b" " * (-len(text) % 4)
     rest = bytes(data[20 + size:])
     whole = 20 + len(text) + len(rest)
     with open(path, "wb") as f:
         f.write(struct.pack("<4sII", b"glTF", 2, whole) + struct.pack("<I4s", len(text), b"JSON") + text + rest)
+
+
+def inside_out(doc, data, body):
+    """Say loudly which closed parts have their faces turned inwards. The game draws a face from its front only,
+    Blender from both sides, so such a thing looks right there and is missing in the game (the steak, 28 December 2026)."""
+    kinds, found = {5121: "u1", 5123: "<u2", 5125: "<u4"}, []
+
+    def start(a):
+        return body + doc["bufferViews"][a["bufferView"]].get("byteOffset", 0) + a.get("byteOffset", 0)
+
+    for mesh in doc.get("meshes", []):
+        for part in mesh["primitives"]:
+            stuff = doc["materials"][part["material"]] if "material" in part else {}
+            at, order = doc["accessors"][part["attributes"]["POSITION"]], doc["accessors"][part["indices"]] if "indices" in part else None
+            if stuff.get("doubleSided") or not order or part.get("mode", 4) != 4 or "bufferView" not in at or "bufferView" not in order:
+                continue
+            if order["count"] > 1500000 or any(doc["bufferViews"][a["bufferView"]].get("byteStride") for a in (at, order)):
+                continue
+            p = np.frombuffer(data, "<f4", at["count"] * 3, start(at)).reshape(-1, 3).astype(float)
+            t = np.frombuffer(data, kinds[order["componentType"]], order["count"], start(order)).astype(np.int64).reshape(-1, 3)
+            _, same = np.unique(np.round(p, 5), axis=0, return_inverse=True)
+            w = same.ravel()[t]
+            # Which faces hang together: every point takes the lowest number it can reach.
+            own = np.arange(w.max() + 1)
+            while True:
+                low, new = own[w].min(1), own.copy()
+                for k in range(3):
+                    np.minimum.at(new, w[:, k], low)
+                new = new[new]
+                if (new == own).all():
+                    break
+                own = new
+            _, piece = np.unique(own[w[:, 0]], return_inverse=True)
+            piece = piece.ravel()
+            many = piece.max() + 1
+            edges = np.sort(np.concatenate([w[:, [0, 1]], w[:, [1, 2]], w[:, [2, 0]]]), 1)
+            _, back, times = np.unique(edges, axis=0, return_inverse=True, return_counts=True)
+            shut = np.bincount(np.tile(piece, 3), times[back.ravel()] == 2, many) / np.bincount(np.tile(piece, 3), minlength=many)
+            q = p[t]
+            count = np.bincount(piece, minlength=many)
+            mid = np.stack([np.bincount(piece, q[:, :, k].mean(1), many) / count for k in range(3)], -1)
+            q = q - mid[piece][:, None]
+            room = np.bincount(piece, (q[:, 0] * np.cross(q[:, 1], q[:, 2])).sum(1) / 6, many)
+            wrong = (room < -1e-9) & (shut > 0.95)
+            if wrong.any():
+                found.append(f"{mesh.get('name', '?')} ({stuff.get('name', 'no material')}): {wrong.sum()} of {many}")
+    if found:
+        print("!!! INSIDE OUT, the game will not draw these from outside: " + "; ".join(found))
