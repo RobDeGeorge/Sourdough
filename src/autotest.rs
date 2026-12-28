@@ -263,7 +263,13 @@ fn unbuilt(waited: &mut u32) -> bool {
     if *waited >= LIMIT {
         return false;
     }
-    *waited = if left > 0 { *waited + 1 } else { 0 };
+    // A hot machine is slow at it, and that is no fault: only when none gets done any more does the time run.
+    static LEAST: AtomicUsize = AtomicUsize::new(usize::MAX);
+    let fewer = LEAST.fetch_min(left, Ordering::Relaxed) > left;
+    *waited = if left > 0 && !fewer { *waited + 1 } else { 0 };
+    if left == 0 {
+        LEAST.store(usize::MAX, Ordering::Relaxed);
+    }
     if left > 0 {
         // Frames alone are no time: with the menu open there are thousands a second.
         std::thread::sleep(Duration::from_millis(20));
