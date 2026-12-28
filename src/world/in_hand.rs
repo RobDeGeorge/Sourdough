@@ -133,6 +133,10 @@ struct Bundle {
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) struct Shows;
 
+/// When what one holds in the hand is where it belongs in this picture.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct Holds;
+
 pub struct InHandPlugin;
 
 impl Plugin for InHandPlugin {
@@ -142,7 +146,7 @@ impl Plugin for InHandPlugin {
             (
                 set_up.run_if(resource_exists::<Models>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)),
                 (hang, take).chain().before(super::stones::throw).run_if(in_state(AppState::Playing)),
-                (show.in_set(Shows), wield, shake, fly).chain().after(CameraSystems).run_if(in_state(AppState::Playing)),
+                (show.in_set(Shows), wield.in_set(Holds), shake, fly).chain().after(CameraSystems).run_if(in_state(AppState::Playing)),
             ),
         );
     }
@@ -154,6 +158,11 @@ fn move_along(mut things: Query<&mut Carried>, mut shifts: MessageReader<super::
     if off != Vec3::ZERO {
         things.iter_mut().filter_map(|t| t.into_inner().rack.as_mut()).for_each(|rack| rack.translation -= off);
     }
+}
+
+/// The dark wood of what the guns lie on.
+pub(super) fn dark_wood(area: &CurrentArea) -> Painted {
+    paint(area, Kind::Wood, [0.085, 0.058, 0.038], 0.85, 0.0)
 }
 
 fn paint(area: &CurrentArea, kind: Kind, [r, g, b]: [f32; 3], rough: f32, metal: f32) -> Painted {

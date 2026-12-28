@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use super::hearing::heard;
-use super::in_hand::{Carried, POST, Place, pieces};
+use super::in_hand::{Carried, POST, Place, dark_wood, pieces};
 use super::loose::Loose;
 use super::origin::Origin;
 use super::painted::Painted;
@@ -188,11 +188,10 @@ fn set_up(
     for (_, shape, paint, at) in pieces(gltf, &paints, &nodes, &shapes) {
         commands.spawn((Name::new("Laser_Rifle_Part"), Mesh3d(shape), MeshMaterial3d(paint), at, NotShadowCaster, ChildOf(rifle)));
     }
-    if let Some(dark) = gltf.named_materials.get("Gun_Dark").and_then(|m| paints.get(&m.id())).cloned() {
-        let pole = commands.spawn((InArea, Trestle, Name::new("Laser_Rifle_Stand"), Switch::new("rifle"), Transform::from_translation(foot), Visibility::default(), RigidBody::Static, Collider::compound(vec![(Vec3::Y * 0.45, Quat::IDENTITY, Collider::cylinder(0.16, 0.90))]))).id();
-        for (shape, high) in [(Cylinder::new(0.17, 0.05), 0.025), (Cylinder::new(0.045, 0.90), 0.45), (Cylinder::new(0.12, 0.04), 0.90)] {
-            commands.spawn((Name::new("Laser_Rifle_Part"), Mesh3d(meshes.add(shape)), MeshMaterial3d(dark.clone()), Transform::from_xyz(0.0, high, 0.0), ChildOf(pole)));
-        }
+    let dark = painted.add(dark_wood(&area));
+    let pole = commands.spawn((InArea, Trestle, Name::new("Laser_Rifle_Stand"), Switch::new("rifle"), Transform::from_translation(foot), Visibility::default(), RigidBody::Static, Collider::compound(vec![(Vec3::Y * 0.45, Quat::IDENTITY, Collider::cylinder(0.16, 0.90))]))).id();
+    for (shape, high) in [(Cylinder::new(0.17, 0.05), 0.025), (Cylinder::new(0.045, 0.90), 0.45), (Cylinder::new(0.12, 0.04), 0.90)] {
+        commands.spawn((Name::new("Laser_Rifle_Part"), Mesh3d(meshes.add(shape)), MeshMaterial3d(dark.clone()), Transform::from_xyz(0.0, high, 0.0), ChildOf(pole)));
     }
     let burnt = images.add(round(64, |p| {
         let turn = p.y.atan2(p.x);
