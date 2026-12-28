@@ -439,17 +439,19 @@ def back():
     return [-2.5, 147.5, -1.0, 150.0]
 
 
-SILL = [(2.4, -154.0, 3.45), (1.5, -152.9, 3.25), (0.8, -151.7, 3.2), (0.2, -150.7, 3.18), (-0.4, -149.8, 3.17), (-0.8, -148.9, 3.15), (-0.9, -148.3, 3.15)]
+SILL = [(2.4, -154.0, 3.45), (1.5, -152.9, 3.25), (0.8, -151.7, 3.2), (0.2, -150.7, 3.18), (-0.4, -149.8, 3.17), (-0.8, -148.9, 3.15), (-0.9, -148.3, 3.13),
+        (-0.8, -147.5, 2.95), (-0.6, -146.7, 2.55)]
 
 
 def sill(land):
-    """A shelf of rock a step above the pool, along the foot of the cliff and in behind the water."""
+    """A shelf of rock a step above the pool, along the foot of the cliff and in behind the water. It leans
+    towards the pool and goes under at its end: level to the very edge it lay there like a paving slab."""
     if not near(land, -1, -150, 40):
         return
     dist, _, extra = land.along(curve(SILL, 12))
     # It runs out under the water over two squares of the grid, or its corners stand up as points.
-    on = smooth(1.9, 0.65, dist + land.noise(1.6, 2, 113) * 0.22)
-    land.z = np.maximum(land.z, mix(land.z, extra[..., 0] + land.noise(1.1, 2, 114) * 0.03, on))
+    on = smooth(1.9, 0.65, dist + land.noise(1.6, 2, 113) * 0.38)
+    land.z = np.maximum(land.z, mix(land.z, extra[..., 0] + land.noise(1.1, 2, 114) * 0.05 - 0.16 * smooth(0.45, 1.5, dist), on))
     if land.stone is not None:
         land.stone = np.maximum(land.stone, on)
 
