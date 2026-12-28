@@ -35,5 +35,9 @@ fresh; JOB="sleep 77.7 & echo done"; go; sleep 3; end; t "nothing lives on after
 fresh; E=(env CORES=2-3); JOB="taskset -cp \$\$; sleep 2"; go; sleep 1.5; t "only the threads it was given" "grep -q ': 2,3$\|: 2-3$' out"; end; unset JOB; E=(env)
 fresh; JOB="exit 7"; go; sleep 2.5; end; t "its own code" "[ $code = 7 ]"; unset JOB
 fresh; JOB="while :; do bash -c 'echo x >> $R/ticks; sleep .1'; done"; go; sleep 2; touch game; sleep 3.5; t "newly born ones too" stands; end; t "ended while it stood" "! pgrep -f 'room/ticks'"; unset JOB
-fresh; sed "s/ -gt 600/ -gt 4/" $G > g10.sh; G=$R/g10.sh; go; sleep 2; touch game; sleep 10; t "ten minutes of a game end it" "! kill -0 $P 2>/dev/null"; end; t "code 75" "[ $code = 75 ]"
+fresh; E=(env PATIENCE=4); go; sleep 2; touch game; sleep 10; t "ten minutes of a game end it" "! kill -0 $P 2>/dev/null"; end; t "code 75" "[ $code = 75 ]"; E=(env)
+fresh; E=(env PATIENCE=4 KIND=build); go; sleep 2; cpu 90; sleep 10; t "a build does not wait for the heat for ever" "! kill -0 $P 2>/dev/null"; end; t "code 75 for it" "[ $code = 75 ]"
+fresh; E=(env PATIENCE=4 KIND=game); go; sleep 2; cpu 90; sleep 10; t "a game does" "kill -0 $P"; end; E=(env)
+fresh; touch m; E=(env KIND=build MEASURES=$R/m); go; sleep 1.5; end; t "no build beside a measuring" "[ $code = 75 ]"; echo build-ok > m; go; sleep 2; t "with build-ok there is" runs; :> m; sleep 2.5; t "and without again it stands" stands; end
+echo build-ok > m; mem 10; go; sleep 1.5; end; t "beside it 12 GB are needed" "[ $code = 78 ]"; mem 20; E=(env KIND=game MEASURES=$R/m); go; sleep 1.5; end; t "build-ok is for no game" "[ $code = 75 ]"; rm -f m; E=(env)
 echo "$ok right, $bad wrong"; rm -rf "$R"; [ $bad = 0 ]
