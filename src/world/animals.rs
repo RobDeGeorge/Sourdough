@@ -365,8 +365,8 @@ impl Pod {
             if let Body::Dolphin(d) = &mut a.body {
                 (d.visible, d.under, d.leap_timer, d.roll_timer) = (true, true, 0.4 + 0.5 * i as f32, 0.2);
                 // They may have been far out, on their way to the open sea.
-                let from = [Vec2::ZERO, Vec2::new(-1.7, -1.9), Vec2::new(1.8, -2.3), Vec2::new(0.25, -3.9)][i];
-                (d.called, d.swim.at) = (true, Vec3::new(a.home.x + from.x, water - 1.0, a.home.z + from.y));
+                let from = [Vec3::ZERO, Vec3::new(-1.7, 0.0, -1.9), Vec3::new(1.8, 0.0, -2.3), Vec3::new(0.25, 0.0, -3.9)][i];
+                (d.called, d.swim.at) = (true, (a.home + from).with_y(water - 1.0));
             }
         }
     }
