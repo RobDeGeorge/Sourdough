@@ -27,8 +27,8 @@ pub struct Kept {
     pub graphics: Graphics,
     /// The two there were before the page "graphics". Written still, for a game from before it reads the same
     /// file, and read where it says nothing else.
-    finer: bool,
-    further: f32,
+    pub(super) finer: bool,
+    pub(super) further: f32,
     pub hour: f32,
     /// Midnights since the first dusk.
     pub day: i32,
