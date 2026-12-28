@@ -479,7 +479,10 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
         var lying = 0.0;
         if beside > 0.0 { lying = needle_bed(p.xz * 0.62) * beside; }
         bed *= 1.0 + 0.34 * lying + 0.24 * noise2(p.xz * 11.0) * here;
-        let patchy = smoothstep(0.10, 0.34, noise2(p.xz * 0.34 + 17.0) + 0.5 * noise2(p.xz * 1.3 + 4.0) + fine * 0.18);
+        // Far off, where no single leaf shows, a patch thins out over a wider, broken rim.
+        let rim = smoothstep(5.0, 16.0, from_eye);
+        let grows = noise2(p.xz * 0.34 + 17.0) + 0.5 * noise2(p.xz * 1.3 + 4.0) + fine * (0.18 + 0.30 * rim);
+        let patchy = smoothstep(0.10 - 0.16 * rim, 0.34 + 0.40 * rim, grows);
         if patchy > 0.0 {
             var leaf = vec2<f32>(0.62, 0.86); // what the leaves come to where they are too small to see
             if beside > 0.0 {
