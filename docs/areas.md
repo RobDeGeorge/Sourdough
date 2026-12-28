@@ -58,6 +58,19 @@ user) for that alone: the barrels, the crates and the deck of the dock. Whatever
 
 A browser view has room for 17 lights, and a beacon counts as two.
 
+## A place set into a larger one
+
+The island (`island_cove`) holds the cove at the same coordinates. `scripts/island` makes it; its `area.json` says
+`holds` (whose place lies in it), `own_ground` (how far that one's own ground reaches) and `made_with` (the number of
+the cove's `scene.glb`). The island's `scene.glb` takes nearly all its numbers out of the cove's: **a changed cove needs
+a new island**. The desktop version sees when the two do not belong together and opens the cove.
+
+- The switch `island` opens the desktop version there instead of in the cove. Off until the island is ready.
+- Whatever is left on the cove's ground is filed under the cove's name, from wherever one stands: `Held` in `src/area.rs`,
+  `has` and `filed` in `src/ui/desktop/here.rs`. Notes, stakes, bookmarks, marks and the spot after a restart go by it.
+- **The browser does not do this**, for it opens the cove. Before it opens the island, the same rule has to go
+  into `web/notes.js`, and the check of `made_with` has to be made there too.
+
 ## Materials that mean something
 
 The game paints these itself, by Blender material name; everything else keeps

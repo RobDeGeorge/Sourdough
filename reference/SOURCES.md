@@ -124,6 +124,10 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `heather/02.jpg` | [Struikhei (Calluna vulgaris). Locatie, Stuttebosch in de len](https://commons.wikimedia.org/wiki/File:Struikhei_(Calluna_vulgaris)._Locatie,_Stuttebosch_in_de_lendevallei._Provincie_Friesland.jpg) | Dominicus Johannes Bergsma | CC BY-SA 4.0 |
 | `heather/03.jpg` | [Heather (Calluna vulgaris) (8131469180).jpg](https://commons.wikimedia.org/wiki/File:Heather_(Calluna_vulgaris)_(8131469180).jpg) | AnemoneProjectors ( talk ) ( Flickr ) | CC BY-SA 2.0 |
 | `heather/04.jpg` | [Erica cinerea (49103883563).jpg](https://commons.wikimedia.org/wiki/File:Erica_cinerea_(49103883563).jpg) | Umberto Ferrando | CC BY 2.0 |
+| `lady-fern/01.jpg` | [Paproc w lesie.JPG](https://commons.wikimedia.org/wiki/File:Paproc_w_lesie.JPG) | myself (User:Piotrus) | CC BY-SA 3.0 |
+| `lady-fern/02.jpg` | [Lady Fern (Athyrium filix-femina) - Oslo, Norway 2020-08-15.jpg](https://commons.wikimedia.org/wiki/File:Lady_Fern_(Athyrium_filix-femina)_-_Oslo,_Norway_2020-08-15.jpg) | Ryan Hodnett | CC BY-SA 4.0 |
+| `lady-fern/03.jpg` | [Dryopteris filix-mas TK 2021-05-09 1.jpg](https://commons.wikimedia.org/wiki/File:Dryopteris_filix-mas_TK_2021-05-09_1.jpg) | T. Kebert | CC BY-SA 4.0 |
+| `lady-fern/04.jpg` | [20220531 114545 Athyrium filix-femina.jpg](https://commons.wikimedia.org/wiki/File:20220531_114545_Athyrium_filix-femina.jpg) | Sdjurovic | CC0 |
 | `thrift/01.jpg` | [Armeria maritima (plants).jpg](https://commons.wikimedia.org/wiki/File:Armeria_maritima_(plants).jpg) | Hans Hillewaert | CC BY-SA 3.0 |
 | `thrift/02.jpg` | [Armeria maritima subsp. halleri kz01.jpg](https://commons.wikimedia.org/wiki/File:Armeria_maritima_subsp._halleri_kz01.jpg) | Krzysztof Ziarnek, Kenraiz | CC BY-SA 4.0 |
 | `thrift/03.jpg` | [Armeria maritima subsp. halleri kz06.jpg](https://commons.wikimedia.org/wiki/File:Armeria_maritima_subsp._halleri_kz06.jpg) | Krzysztof Ziarnek, Kenraiz | CC BY-SA 4.0 |
@@ -133,6 +137,8 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `hawthorn/01.jpg` | [Windswept hawthorn above Holywell, Eastbourne.jpg](https://commons.wikimedia.org/wiki/File:Windswept_hawthorn_above_Holywell,_Eastbourne.jpg) | Simon Burchell | CC BY-SA 4.0 |
 | `hawthorn/02.jpg` | [Windswept Hawthorn tree, on Stoke Pero Common - geograph.org](https://commons.wikimedia.org/wiki/File:Windswept_Hawthorn_tree,_on_Stoke_Pero_Common_-_geograph.org.uk_-_2563329.jpg) | Roger Cornfoot | CC BY-SA 2.0 |
 | `hawthorn/03.jpg` | [Crataegus-laevigata-bark.jpg](https://commons.wikimedia.org/wiki/File:Crataegus-laevigata-bark.jpg) | Sten Porse | CC BY-SA 3.0 |
+| `hawthorn/04.jpg` | [(MHNT) Crataegus monogyna - Leaves and stipules.jpg](https://commons.wikimedia.org/wiki/File:(MHNT)_Crataegus_monogyna_-_Leaves_and_stipules.jpg) | Didier Descouens (Archaeodontosaurus) | CC BY-SA 4.0 |
+| `hawthorn/05.jpg` | [Crataegus - Bernhausen - 20090909-04.jpg](https://commons.wikimedia.org/wiki/File:Crataegus_-_Bernhausen_-_20090909-04.jpg) | Speifensender | CC BY-SA 3.0 |
 | `foxglove/01.jpg` | [Digitalis purpurea kz14.jpg](https://commons.wikimedia.org/wiki/File:Digitalis_purpurea_kz14.jpg) | Krzysztof Ziarnek, Kenraiz | CC BY 4.0 |
 | `foxglove/02.jpg` | [Digitalis purpurea LC0101.jpg](https://commons.wikimedia.org/wiki/File:Digitalis_purpurea_LC0101.jpg) | Jörg Hempel | CC BY-SA 3.0 de |
 | `foxglove/03.jpg` | [Een Digitalis in ontwikkeling. Locatie. De Famberhorst. 26-0](https://commons.wikimedia.org/wiki/File:Een_Digitalis_in_ontwikkeling._Locatie._De_Famberhorst._26-04-2020._(actm.)_01.jpg) | Agnes Monkelbaan | CC BY-SA 4.0 |

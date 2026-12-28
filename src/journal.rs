@@ -1,6 +1,7 @@
 //! What can still be read after the computer froze: `~/.local/state/mindtide/starts.log`.
 //! A line for every start, with the card, its driver, the screen and the version; one every
-//! ten seconds while the game runs; and one when it was left as it should be. Each is on the
+//! ten seconds while the game runs; one when its window is left, hidden or taken up again; one for a
+//! picture that took longer than a tenth of a second; and one when it was left as it should be. Each is on the
 //! disk before the game goes on. Desktop only.
 
 use std::fs::{File, OpenOptions, create_dir_all};
@@ -13,7 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use bevy::prelude::*;
 use bevy::render::renderer::RenderAdapterInfo;
 use bevy::time::common_conditions::on_timer;
-use bevy::window::{Monitor, PrimaryWindow};
+use bevy::window::{Monitor, PrimaryWindow, WindowFocused, WindowOccluded};
 
 const EVERY: std::time::Duration = std::time::Duration::from_secs(10);
 /// Past this size the old lines go.
@@ -70,7 +71,7 @@ impl Plugin for JournalPlugin {
         journal.note(format!("starting, version {}, process {}", version(), std::process::id()));
         app.insert_resource(journal)
             .add_systems(PostStartup, begin)
-            .add_systems(Update, go_on.run_if(on_timer(EVERY)))
+            .add_systems(Update, (go_on.run_if(on_timer(EVERY)), window_left, long_pictures))
             .add_systems(Last, leave.run_if(on_message::<AppExit>).in_set(bevy::app::OnAppExitSystems));
     }
 }
@@ -103,6 +104,74 @@ fn go_on(journal: Res<Journal>, time: Res<Time<Real>>, screens: Query<&Monitor>,
     *before = now;
 }
 
+fn window_left(journal: Res<Journal>, time: Res<Time<Real>>, mut focus: MessageReader<WindowFocused>, mut hidden: MessageReader<WindowOccluded>) {
+    let now = time.elapsed_secs();
+    for f in focus.read() {
+        journal.note(format!("at {now:.1} s the window {}", if f.focused { "has the keyboard" } else { "was left for another" }));
+    }
+    for h in hidden.read() {
+        journal.note(format!("at {now:.1} s the window {}", if h.occluded { "is hidden" } else { "is to be seen" }));
+    }
+}
+
+/// A picture longer than this is written down, in seconds.
+const LONG: f32 = 0.1;
+/// So many of them in ten seconds one by one, the others only counted.
+const ONE_BY_ONE: u32 = 5;
+
+/// How many long pictures there were in these ten seconds, and when they began.
+#[derive(Default)]
+struct Long {
+    since: f32,
+    count: u32,
+}
+
+impl Long {
+    /// A picture took `dt`, and it is `now`. What to write, if anything.
+    fn went(&mut self, now: f32, dt: f32) -> Vec<String> {
+        let mut lines = vec![];
+        if now - self.since >= 10.0 {
+            if self.count > ONE_BY_ONE {
+                lines.push(format!("and {} more long pictures until {:.1} s", self.count - ONE_BY_ONE, self.since + 10.0));
+            }
+            *self = Self { since: now, count: 0 };
+        }
+        if dt > LONG {
+            self.count += 1;
+            if self.count <= ONE_BY_ONE {
+                lines.push(format!("at {now:.1} s a picture took {:.0} ms", dt * 1000.0));
+            }
+        }
+        lines
+    }
+}
+
+fn long_pictures(journal: Res<Journal>, time: Res<Time<Real>>, windows: Query<&Window, With<PrimaryWindow>>, mut long: Local<Long>) {
+    let away = windows.iter().any(|w| !w.focused);
+    for line in long.went(time.elapsed_secs(), time.delta_secs()) {
+        journal.note(if away { line + ", in the background" } else { line });
+    }
+}
+
 fn leave(journal: Res<Journal>) {
     journal.note("left as it should be".into());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_pictures_are_written_down_but_never_flood_the_disk() {
+        let mut long = Long::default();
+        let (mut now, mut lines) = (0.0, vec![]);
+        for _ in 0..100 {
+            now += 0.15;
+            lines.extend(long.went(now, 0.15));
+        }
+        assert_eq!(lines[0], "at 0.2 s a picture took 150 ms");
+        assert!(lines.len() <= 12 && lines.iter().any(|l| l.contains("more long pictures")), "{lines:?}");
+        let mut calm = Long::default();
+        assert!((0..1000).all(|n| calm.went(n as f32 * 0.02, 0.02).is_empty()));
+    }
 }

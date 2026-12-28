@@ -11,9 +11,10 @@ A recipe for `bake_tiles.py`: it may only use where a point is. y runs towards
 the sea (west), x north. The arch off the cape is no ground and comes later."""
 
 import os
+from functools import cache
 
 import numpy as np
-from land import curve, smooth
+from land import Land, curve, mix, smooth
 
 ACROSS = float(os.environ.get("ISLAND", 450))  # metres, 300 to 600
 WITHOUT = set(filter(None, os.environ.get("LEAVE_OUT", "").split(",")))
@@ -51,13 +52,48 @@ HILL = (-82, -165)
 # Where it springs, runs to the lip, falls into the pool, and goes on to the lagoon.
 STREAM = [(-44, -156), (-28, -152), (-11, -149), (-2, -147.5), (-0.6, -147), (13, -144), (24, -138), (44, -128), (72, -134), (98, -130), (124, -142)]
 POOL = (12, -144)
+# The owner's note 28: a large pond on the hill, and the stream comes out of it. Its middle, half its
+# length and width, and how high the water stands; then the way from it to where the stream sprang before.
+POND, POND_WIDE, POND_LEVEL = (-86, -166), (16, 9.5), 39.2
+BROW = [(-74, -164.4), (-70.5, -163.6), (-60, -161), (-52, -158.5)]
 LAGOON = [(128, -112), (150, -98), (176, -108), (200, -112), (206, -136), (186, -150), (192, -176), (170, -196), (150, -182),
           (140, -160), (112, -152), (108, -132)]
 ISLET = (160, -136)
 BAY = (-15, -214)
 # Where one should be able to go on foot: `look_land.py` tries it.
-PLACES = {"cove": (0, -12), "wood": (-70, -72), "meadow": (62, -92), "pool": (20, -132), "falls": (-9, -140), "hill": HILL, "bay": (-15, -204),
+PLACES = {"cove": (0, -12), "wood": (-70, -72), "meadow": (62, -92), "pool": (20, -132), "falls": (-9, -140), "hill": (-66, -152), "bay": (-15, -204),
           "lagoon": (104, -122), "dunes": (214, -150), "cape": (-138, 5), "tide pools": (-183, -20)}
+# Open, level ground where things will be built: name, middle, metres from there to
+# its edge. No tree, bush or rock grows on it. The game knows the names too (`tp green`).
+OPEN = {"workshop": ((62, -104), 13), "green": ((102, -92), 17), "clearing": ((-78, -74), 17), "headland": ((-128, 4), 15),
+        "strand": ((36, -196), 13), "eastfield": ((86, -190), 22), "hilltop": ((-66, -152), 5)}
+# Kept free as well, but left as uneven as it is: what lies there is set down by `THINGS` in wood.rs.
+# The other two keep a view open: from the headland to the sea, and from the hill's far shoulder
+# over cove, yard, ford and lagoon, which its round top hides from the middle of it.
+KEPT = {"fallenpine": ((-92, -36), 5.5), "seaview": ((-142, 27), 12), "outlook": ((-60, -149), 8), "pond": (POND, 20),
+        "cave": ((-16, -194), 9), "cairn": ((-73.5, -155), 2), "stoneseat": ((-92, -181), 3),
+        "ledge1": ((-113, -175), 4), "ledge2": ((-54, -172), 4), "ledge3": ((-107.5, -147), 4),
+        "steps1": ((-147, -6.5), 6), "steps2": ((-155, -6.5), 6), "steps3": ((-163, -6.5), 6), "steps4": ((-171, -6.5), 5)}
+# Notes 41 and plan 8: a way into the hill from the bay. The face of the rock, in metres as they are;
+# one goes in towards the west. Before it a level landing, cut into the slope, so long.
+CAVE, CAVE_FLOOR, CAVE_LANDING = (-16, -190), 4.3, 11.0
+# Plan 6: rock steps down the headland, along this y; (x, height) of the gully's two ends and of the steps' foot.
+STEPS_Y, STEPS = -6.5, [(-146, 12.2), (-155.2, 9.4), (-166.95, 1.74)]
+# Plan 5: boardwalk over the dunes, along this x, from y to y.
+BOARDS_X, BOARDS_Y = 150, (-60, -94)
+# Trodden ways from place to place. Where one meets the stream, one wades: `run` comes after.
+WAYS = {
+    "workshop": [(-1, -58), (-2.6, -62), (12, -74), (30, -88), (48, -98), (62, -104)],
+    "lagoon": [(62, -104), (78, -105), (90, -110), (104, -120)],
+    "bay": [(12, -74), (17, -92), (21, -112), (24, -130), (33, -139), (37, -152), (36, -174), (36, -196), (18, -201), (0, -205), (-12, -207)],
+    "eastfield": [(37, -152), (50, -164), (68, -178), (86, -190)],
+    "hill": [(-78, -74), (-104, -92), (-128, -118), (-130, -146), (-114, -150), (-100, -149.5), (-86, -151), (-75, -152), (-66, -152)],
+    "cave": [(2, -205), (-6, -204.5), (-12, -202), (-16, -198), (-16, -191)],
+    "cape": [(-2, -60), (-22, -66), (-50, -72), (-78, -74), (-100, -58), (-114, -30), (-128, 4)],
+}
+FORD = (29.4, -135.8, 2.3)  # where that way goes through the stream, and how high it lies there
+WELL_TROD = ("workshop", "lagoon")  # the others are narrower, and grass comes back into them
+PETERS_OUT = ("lagoon", "bay", "eastfield", "hill", "cape")  # these lead to a place, and end in its grass
 OUTLET = [(166, -164), (184, -177), (200, -186), (213, -204), (230, -218), (254, -238)]
 # The cove's own coast and rocks, as in far_shore.py.
 OWN_COAST = [(-420, 90), (-160, 62), (-70, 38), (-40, 29), (-24, 19), (-13, 8), (-3, 4.2), (6, 4.6), (13, 7), (20, 7), (27, 0),
@@ -118,16 +154,32 @@ def course():
     """The stream's bed, [(x, y, height), ...]: it only ever goes down."""
     lip = 5.4 + LEDGE_UP
     spring = max(lip + 2.2, lip + 0.6 + HILL_UP * hill(*far_off(STREAM[0])) * 0.9)
-    points = list(STREAM)
-    high = [spring, lip + (spring - lip) * 0.45, lip + 0.5, lip, POOL_BED, POOL_BED - 0.1, 2.4, 1.8, 1.2, 0.6, -0.1]
+    brow = BROW if there("hill") else []
+    points = brow + STREAM
+    high = [POND_LEVEL - FULL, POND_LEVEL - FULL, POND_LEVEL - FULL - 0.7, spring + (POND_LEVEL - spring) * 0.45][:len(brow)] + [spring, lip + (spring - lip) * 0.45, lip + 0.5, lip, POOL_BED, POOL_BED - 0.1, 2.4, 1.8, 1.2, 0.6, -0.1]
     if "lagoon" in WITHOUT:
         points += [(152, -152), *OUTLET]
         high += [-0.15, -0.2, -0.3, -0.4, -0.6]
     p = curve(line(points), 14)
-    return np.column_stack([p, np.interp(np.arange(len(p)), np.arange(len(points)) * 14, high)])
+    # The last column is 0 where the old stream sprang and 1 at its end: from there on it stays as it was.
+    first, last = 14 * len(brow), len(p) - 1
+    return np.column_stack([p, np.interp(np.arange(len(p)), np.arange(len(points)) * 14, high), (np.arange(len(p)) - first) / (last - first)])
 
 
-FULL = 0.25  # how high the water stands over the stream's bed
+FULL = 0.25  # how high the water stands over the line of the stream's course
+# The bank: metres from the water's edge, and how high above the water.
+BANK = [0, 0.4, 1.3, 5, 13], [0.03, 0.30, 0.55, 1.75, 7.25]
+
+
+def channel(gone):
+    """Half the stream's width and its depth, so far along it, 0 to 1: broad and
+    shallow here, narrow and deep there."""
+    m = gone * 180
+    half = 1.05 + 0.38 * np.sin(m * 0.23 + 1.0) + 0.26 * np.sin(m * 0.61 + 0.4) + 0.14 * np.sin(m * 1.37)
+    half = np.clip(half, 0.55, 1.9)
+    return half, np.clip(0.40 - 0.17 * (half - 1.05) + 0.10 * np.sin(m * 0.41 + 2.0), 0.14, 0.55)
+
+
 POOL_DEEP = lambda far: np.interp(far, [0, 0.55, 0.9, 1.0, 1.25, 2.0], [-1.1, -0.75, 0.0, FULL, 0.9, 4.5])
 
 
@@ -144,9 +196,37 @@ def pool_edge(angle):
     return 6.3 * (1 + 0.10 * np.sin(2 * angle + 0.7) + 0.06 * np.sin(3 * angle + 2.0) + 0.035 * np.sin(5 * angle))
 
 
-def waters():
+def pond_edge(angle):
+    """Metres from the pond's middle to its shore, that way: bays and a blunt point or two."""
+    oval = 1 / np.hypot(np.cos(angle) / (POND_WIDE[0] * S), np.sin(angle) / (POND_WIDE[1] * S))
+    return oval * (1 + 0.09 * np.sin(2 * angle + 0.9) + 0.08 * np.sin(3 * angle + 2.6) + 0.045 * np.sin(5 * angle + 1.0) + 0.02 * np.sin(9 * angle))
+
+
+def pond(land):
+    """The basin on the hill. Where the top is too low for the water it gets a low bank, but not where the stream runs out."""
+    x, y = far_off(POND)
+    far = np.hypot(land.x - x, land.y - y) / pond_edge(np.arctan2(land.y - y, land.x - x))
+    if far.min() > 2.7:
+        return
+    c = course()
+    by = land.along(c[:57])[0]
+    bank = POND_LEVEL + np.interp(far, [1.0, 1.05, 1.2, 2.4], [0, 0.14, 0.38, -1.5]) + land.noise(4, 2, 97) * 0.10 * (far > 1.04)
+    # Beyond the crest less and less of it, so that it runs out into the hillside however steep that is.
+    add = np.maximum(bank - land.z, 0) * smooth(2.4, 1.15, far) * smooth(2.6, 5.5, by)
+    land.z = np.where(far > 1, land.z + add, land.z)
+    bed = POND_LEVEL + np.interp(far, [0, 0.4, 0.65, 0.84, 1.0, 1.08, 1.4], [-1.9, -1.75, -1.1, -0.3, 0, 0.22, 1.5]) + land.noise(5, 3, 98) * 0.14 * smooth(0.95, 0.7, far)
+    land.z = np.minimum(land.z, bed + 30 * smooth(1.35, 1.6, far))
+    if land.stone is not None:
+        # Here a shelf of stone, there turf down to the water: one width all round looked like a kerb.
+        land.stone = np.maximum(land.stone, smooth(1.07, 0.99, far + land.noise(7, 3, 99) * 0.17 + 0.03))
+
+
+SHEET = np.linspace(-2.6, 2.6, 14)  # `REACH` and `MANY` in brook.rs
+
+
+def waters(ground):
     """The stream's surface for the game, in its own axes: x north, z east. Along the
-    middle: x, height, z. Where it falls it leaves the rock and drops as water does."""
+    middle: x, height, z; and how deep the baked `ground` lies under it, from side to side. Where it falls it leaves the rock and drops as water does."""
     if "stream" in WITHOUT:
         return []
     c = course()
@@ -169,7 +249,22 @@ def waters():
     px, py = fall()[2]
     edge = [(px + e * np.cos(v), -(py + e * np.sin(v))) for v, e in zip(a, pool_edge(a))]
     three = lambda ps: [[round(float(v), 3) for v in p] for p in ps]
-    return [{"line": three(points), "pool": {"middle": three([(px, POOL_BED + FULL, -py)])[0], "edge": three(edge)}}]
+    spring = {}
+    if there("hill"):
+        ox, oy = far_off(POND)
+        v = np.linspace(0, 2 * np.pi, 72, endpoint=False)
+        spot = lambda out: (ox + out * pond_edge(v) * np.cos(v), oy + out * pond_edge(v) * np.sin(v))
+        # How deep the baked ground lies under the water, in rings from the middle outwards; below zero it stands out.
+        rings = [{"out": out, "deep": [round(float(d), 3) for d in np.clip(POND_LEVEL - ground(*spot(out)), -3, 3)]}
+                 for out in (0.0, 0.2, 0.4, 0.55, 0.7, 0.8, 0.88, 0.94, 1.0, 1.05)]
+        spring = {"spring": {"middle": three([(ox, POND_LEVEL, -oy)])[0], "edge": three([(x, -y) for x, y in zip(*spot(1.0))]), "rings": rings}}
+    p = np.array(points)
+    way = np.gradient(p[:, [0, 2]], axis=0)
+    way /= np.maximum(np.hypot(*way.T), 1e-6)[:, None]
+    # To the right of the way it goes: `flat.cross(Y)` in brook.rs.
+    x, z = (p[:, [k]] + side * SHEET for k, side in ((0, -way[:, [1]]), (2, way[:, [0]])))
+    deep = np.clip(p[:, [1]] - ground(x, -z), -1, 1)
+    return [{"line": three(points), "deep": three(deep), "pool": {"middle": three([(px, POOL_BED + FULL, -py)])[0], "edge": three(edge)}, **spring}]
 
 
 def run(land):
@@ -177,15 +272,22 @@ def run(land):
     if "stream" in WITHOUT:
         return
     c = course()
-    by, _, rest = land.along(np.column_stack([c, np.linspace(0, 1, len(c))]))
-    bed, gone = rest[..., 0], rest[..., 1]
-    # The valley's sides come and go; at the water itself they keep to the bed.
-    wild = smooth(2.0, 5.0, by)
-    side = np.maximum(by + wild * (land.noise(11, 3, 73) * 4.5 + 0.8), by * 0.35)
-    land.z = np.minimum(land.z, np.where(by < 14, bed + np.interp(side, [0, 1.0, 2.2, 6, 14], [0, 0.1, 0.8, 2.0, 7.5]) + 30 * smooth(9, 14, by), np.inf))
+    by, _, rest = land.along(c)
+    level, gone = rest[..., 0] + FULL, rest[..., 1]
+    half, deep = channel(gone)
+    # The valley's sides come and go; the bank keeps to the water, but is never straight.
+    out = by - half + (land.noise(2.6, 3, 79) * 0.45 + land.noise(9, 2, 80) * 0.5) * smooth(0.2, 0.9, by)
+    wild = smooth(1.2, 4.2, out)
+    side = np.maximum(out + wild * (land.noise(11, 3, 73) * 4.5 + 0.8), out * 0.35)
+    bank = np.interp(side, BANK[0], BANK[1])
+    under = -deep * np.sqrt(np.clip(1 - (1 + np.minimum(out, 0) / half) ** 2, 0, 1)) * (1 + land.noise(1.8, 2, 81) * 0.35)
+    ground = level + np.where(out < 0, under, bank)
+    land.z = np.minimum(land.z, np.where(by < 14, ground + 30 * smooth(9, 14, by), np.inf))
     # Filled up too where the ground is too low; not in the lagoon.
-    full = smooth(3.0, 1.6, by) * smooth(0.9, 0.84, gone)
-    land.z = land.z * (1 - full) + full * (bed + np.interp(by, [0, 1.0, 3], [0, 0.1, 0.9]))
+    full = smooth(3.4, 2.4, by) * smooth(0.9, 0.84, gone)
+    land.z = land.z * (1 - full) + full * ground
+    if there("hill"):
+        pond(land)
     # The pool under the fall. After the bed, or that would run through it as a sill.
     edge, way, (x, y) = fall()
     far = np.hypot(land.x - x, land.y - y) / pool_edge(np.arctan2(land.y - y, land.x - x))
@@ -193,14 +295,225 @@ def run(land):
     aside = np.abs((land.x - edge[0]) * -way[1] + (land.y - edge[1]) * way[0])
     before = (land.x - edge[0]) * way[0] + (land.y - edge[1]) * way[1] + land.noise(5, 3, 74) * 1.6 * smooth(1.2, 3.0, aside)
     land.z = np.where((far < 2) & (before > 0.3), np.minimum(land.z, POOL_BED + POOL_DEEP(far) + 30 * smooth(1.7, 2.0, far)), land.z)
-    # Pebbles and bare rock, where nothing takes root.
+    # Pebbles where the water runs; turf comes down to it.
     if land.stone is not None:
-        land.stone = np.maximum(land.stone, np.maximum(smooth(1.75, 1.25, by + land.noise(3, 3, 78) * 0.9) * smooth(0.9, 0.84, gone), smooth(1.35, 1.1, far)))
+        wet = smooth(0.12, -0.12, out + land.noise(1.5, 2, 82) * 0.25) * smooth(0.9, 0.84, gone)
+        land.stone = np.maximum(land.stone, np.maximum(wet, smooth(1.14, 1.02, far + land.noise(3, 2, 83) * 0.12)))
+
+
+def before_rain(x, y):
+    """How high the land is at these places, without what is built on it."""
+    spot = Land(np.atleast_2d(np.asarray(x, float)), np.atleast_2d(np.asarray(y, float)), seed=SEED)
+    shape(spot)
+    return spot.z[0]
+
+
+@cache
+def floor(name):
+    """The height of an open place: the middle one of what is there."""
+    (x, y), wide = far_off(OPEN[name][0]), OPEN[name][1]
+    a = np.arange(24) * 2.4
+    r = wide * np.sqrt((np.arange(24) + 0.5) / 24)
+    return max(round(float(np.median(before_rain(x + r * np.cos(a), y + r * np.sin(a)))), 1), 1.6)
+
+
+@cache
+def way(name):
+    """A path as [(x, y, height), ...], a point every four metres or so. It follows
+    the land, but takes no notice of small bumps."""
+    p = curve(line(WAYS[name]), 8)
+    gone = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
+    at = np.linspace(0, gone[-1], max(int(gone[-1] / 4), 3))
+    x, y = (np.interp(at, gone, p[:, k]) for k in (0, 1))
+    high = before_rain(x, y)
+    for who, ((ox, oy), wide) in OPEN.items():
+        ox, oy = far_off((ox, oy))
+        high = np.where(np.hypot(x - ox, y - oy) < wide + 2, floor(who), high)
+    if name == "cave":
+        high = np.minimum(high, CAVE_FLOOR)
+    # Down to the ford by the valley the stream has made, not over its edge.
+    off = np.hypot(x - FORD[0], y - FORD[1])
+    high = np.minimum(high, FORD[2] + 0.24 * off + 0.20 * np.maximum(off - 8, 0))
+    for _ in range(3):
+        high[1:-1] = high[:-2] * 0.25 + high[1:-1] * 0.5 + high[2:] * 0.25
+    return tuple(map(tuple, np.column_stack([x, y, high])))
+
+
+def ways():
+    """For the game: points a step and a half apart along the paths, in its axes; no tree stands on them."""
+    out = []
+    for name in WAYS:
+        p = np.array(way(name))[:, :2]
+        gone = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
+        for s in np.arange(0, gone[-1], 1.5):
+            out.append([round(float(np.interp(s, gone, p[:, 0])), 1), round(-float(np.interp(s, gone, p[:, 1])), 1)])
+    return out + [[BOARDS_X, round(-float(y), 1)] for y in np.arange(BOARDS_Y[1], BOARDS_Y[0] + 0.1, 1.5)]
+
+
+def near(land, x, y, much):
+    """Whether any of this piece of land is that close to a place."""
+    return land.x.min() - much < x < land.x.max() + much and land.y.min() - much < y < land.y.max() + much
+
+
+def cave(land):
+    """The landing before the cave, cut level into the slope, and the face of rock at its back.
+    The hole itself is left out of the ground by the game: `hole`."""
+    if not near(land, *CAVE, 40):
+        return
+    into, aside = land.y - CAVE[1], np.abs(land.x - CAVE[0])  # metres into the hill, and to the side
+    ragged = land.noise(3.2, 3, 101) * 0.55 + land.noise(0.9, 2, 102) * 0.12
+    # Wider in front, like the mouth of a small quarry.
+    wide = 3.0 + 1.8 * smooth(0, -7, into) + land.noise(4.5, 2, 109) * 0.9 * smooth(-0.8, -3, into)
+    beside = np.maximum(aside - wide + ragged * smooth(-0.3, 1.2, aside - wide), 0)
+    back = np.maximum(into + ragged * smooth(2.0, 3.4, aside), 0)
+    cut = CAVE_FLOOR + 1.9 * beside + 3.0 * back
+    before = land.z.copy()
+    land.z = np.minimum(land.z, cut + land.noise(2.5, 2, 103) * 0.05)
+    # Where the slope falls away in front it is made up, and runs out into the grass.
+    out = np.hypot(np.maximum(aside - wide, 0), np.maximum(-into - CAVE_LANDING + land.noise(5, 2, 110) * 1.2, 0)) + 50 * (into > 0)
+    land.z = np.maximum(land.z, CAVE_FLOOR - 0.03 - 0.42 * out)
+    if land.stone is not None:
+        deep = before - land.z
+        rock = smooth(0.15, 0.7, deep) * smooth(0.0, 0.5, np.maximum(beside, back))
+        # The rock looks out of the grass above the mouth as well.
+        rock = np.maximum(rock, smooth(4.6, 2.6, np.hypot(aside * 0.7, into - 1.5) + land.noise(3, 2, 104) * 1.6) * (into > -0.3))
+        land.stone = np.maximum(land.stone, rock)
+    # Trodden earth and gravel before the mouth; the grass comes back towards the slope.
+    trod = smooth(wide + 0.2, wide - 1.6, aside + land.noise(1.8, 3, 111) * 0.8) * smooth(-CAVE_LANDING + 1, -CAVE_LANDING + 5, into + land.noise(3, 2, 112) * 1.5) * (into < 0.3)
+    land.path_weight = np.maximum(land.path_weight, trod * 0.9)
+
+
+def hole():
+    """Where the ground has none: [least x, least z, most x, most z], in the game's axes and on the lines
+    of its finest grid. The face rises three metres for each one in, so this mouth is three wide and three high."""
+    x, y = CAVE
+    return [x - 1.5, -(y + 1.0), x + 1.5, -y]
+
+
+def bar(land):
+    """From the green side to the islet: sand just under the water, that falls almost dry at low tide."""
+    way_ = [(141, -107, -0.12), (147, -114, -0.30), (150, -122, -0.36), (154, -129, -0.30), (158, -134, 0.05)]
+    if not near(land, 150, -121, 40):
+        return
+    dist, _, extra = land.along(curve(way_, 12))
+    on = smooth(3.6, 0.9, dist + land.noise(5, 3, 107) * 1.3)
+    land.z = np.maximum(land.z, mix(land.z, extra[..., 0] + land.noise(3, 2, 108) * 0.05, on))
+    land.sand_top = mix(land.sand_top, np.maximum(land.sand_top, 0.7), smooth(0.2, 0.7, on) * (land.z < 0.5))
+
+
+def steps(land):
+    """A cleft in the cliff for the rock steps, and a gully that leads down to them. All of it is cut."""
+    if not near(land, -158, STEPS_Y, 40):
+        return
+    x, high = np.array([p[0] for p in STEPS[::-1]]), np.array([p[1] for p in STEPS[::-1]])
+    line_ = np.interp(land.x, x, high) - 1.1 * smooth(-155.0, -155.6, land.x) * smooth(-167.6, -166.4, land.x)
+    trench = smooth(-154, -156.5, land.x)
+    ragged = land.noise(2.8, 3, 105) * 0.5
+    beside = np.maximum(np.abs(land.y - STEPS_Y) - (1.25 + 0.25 * trench) + np.minimum(ragged, 0.25) * smooth(0, 1.5, np.abs(land.y - STEPS_Y) - 1.6), 0)
+    cut = line_ + beside * (0.62 + 1.1 * trench) + 60 * (land.x < -171) + 0.9 * np.maximum(land.x - STEPS[0][0], 0)
+    before = land.z.copy()
+    land.z = np.minimum(land.z, cut)
+    if land.stone is not None:
+        land.stone = np.maximum(land.stone, smooth(0.1, 0.6, before - land.z) * trench)
+
+
+@cache
+def boards():
+    """The strip for the boardwalk: how high it lies along its way."""
+    y = np.arange(BOARDS_Y[1] - 6, BOARDS_Y[0] + 6.1, 0.5)
+    high = before_rain(np.full_like(y, BOARDS_X), y)
+    k = np.exp(-((np.arange(-12, 13) * 0.5) / 2.4) ** 2)
+    high = np.convolve(np.pad(high, 12, mode="edge"), k / k.sum(), "valid")
+    for _ in range(400):  # no steeper than one in three: what is too steep slides
+        d = np.diff(high)
+        over = np.sign(d) * np.maximum(np.abs(d) - 0.155, 0) * 0.5
+        if not over.any():
+            break
+        high[:-1] += over * 0.5
+        high[1:] -= over * 0.5
+    return y, high
+
+
+def boardwalk(land):
+    if not near(land, BOARDS_X, sum(BOARDS_Y) / 2, 30):
+        return
+    y, high = boards()
+    aside = np.abs(land.x - BOARDS_X) + land.noise(3, 2, 106) * 0.2
+    on = smooth(2.8, 0.95, aside) * smooth(BOARDS_Y[1] - 4, BOARDS_Y[1], land.y) * smooth(BOARDS_Y[0] + 4, BOARDS_Y[0], land.y)
+    land.z = mix(land.z, np.interp(land.y, y, high), on)
+    land.sand_top = mix(land.sand_top, np.maximum(land.sand_top, land.z + 1.5), smooth(0.3, 0.8, on))
+
+
+def places():
+    """For the game: [{name, at, wide}], in its axes; ground with nothing on it."""
+    return [{"name": n, "at": [round(x, 1), round(-y, 1)], "wide": wide} for n, (p, wide) in OPEN.items() for x, y in [far_off(p)]] \
+        + [{"name": n, "at": [float(x), float(-y)], "wide": wide, "level": False} for n, ((x, y), wide) in KEPT.items()]
 
 
 def after(land):
     """Called by `bake_tiles.py` when the rain has been."""
+    land.paths_fade_straight = True
+    for name, (at, wide) in OPEN.items():
+        x, y = far_off(at)
+        d = land.along_xy(x, y)
+        if d.min() < wide + 14:
+            t = smooth(wide, wide + 11, d + land.noise(9, 2, 90) * 1.5)
+            land.z = mix(floor(name) + land.noise(7, 2, 91) * 0.06, land.z, t)
+            if land.stone is not None:
+                land.stone = land.stone * smooth(wide - 1, wide + 4, d)
+            # Turf, not sand, unless it lies low by the sea.
+            land.sand_top = mix(np.minimum(land.sand_top, floor(name) - 1.4), land.sand_top, smooth(wide, wide + 5, d + land.noise(5, 2, 92) * 2))
+    for name in WAYS:
+        p = np.array(way(name))
+        if ((p[:, 0] > land.x.min() - 8) & (p[:, 0] < land.x.max() + 8) & (p[:, 1] > land.y.min() - 8) & (p[:, 1] < land.y.max() + 8)).any():
+            before, land.path_weight = land.path_weight, np.zeros_like(land.z)
+            trod = name in WELL_TROD
+            land.path([tuple(q) for q in p], width=1.25 if trod else 0.95, shoulder=2.6, fade=0)
+            worn = land.path_weight
+            if not trod:
+                worn = worn * (1 - 0.4 * smooth(0.1, 0.6, land.noise(6, 3, 94)))
+            if name in PETERS_OUT:
+                # People go on from there every way, so it is lost in the grass bit by bit.
+                left = land.along_xy(*p[-1][:2]) + land.noise(3.5, 2, 95) * 3
+                worn = worn * smooth(1, 13, left)
+            # On sand no way is worn: the wind and the sea take it.
+            worn = worn * smooth(land.sand_top - 0.1, land.sand_top + 0.9, land.z + land.noise(4, 2, 96) * 0.3)
+            land.path_weight = np.maximum(before, worn)
     run(land)
+    for built in (cave, steps, boardwalk, bar):
+        built(land)
+
+
+SHELF = {"dip": 28, "bed": 5.2, "step": 0.85, "rib": 0.2, "joint": 11, "above": -0.18}  # degrees, metres
+
+
+def luck(n, salt):
+    """The same number from 0 to 1 for the same whole number, always."""
+    return np.modf(np.abs(np.sin(n * 12.9898 + salt * 78.233)) * 43758.5453)[0]
+
+
+def shelf(land):
+    """Rock the sea has planed off: beds that dip, so each rises slowly and breaks off
+    at an edge; the edges run side by side, and water stands behind them."""
+    a = np.radians(SHELF["dip"])
+    over = land.x * np.sin(a) + land.y * np.cos(a) + land.noise(24, 2, 84) * 5 + land.noise(5, 3, 85) * 0.9
+    along = land.x * np.cos(a) - land.y * np.sin(a) + land.noise(8, 2, 86) * 1.6
+    # Thick beds and thin ones.
+    over = over / SHELF["bed"]
+    over = over + 0.30 * np.sin(over * 2.1) + 0.12 * np.sin(over * 5.3 + 1)
+    bed = np.floor(over)
+    up = over - bed
+    step = SHELF["step"] * (0.35 + 1.1 * luck(bed, 1))
+    high = step * np.where(up < 0.88, (up / 0.88) ** 1.4, (1 - up) / 0.12)
+    # Thinner layers within a bed stand out as ribs.
+    rib = over * 3 + land.noise(6, 2, 89) * 0.3
+    rib = rib - np.floor(rib)
+    high = high + SHELF["rib"] * np.where(rib < 0.7, rib / 0.7, (1 - rib) / 0.3) * (0.3 + luck(bed, 4))
+    # Cracks across the beds, not in every place, where blocks have come out.
+    crack = along / SHELF["joint"] + luck(bed, 2)
+    gap = np.abs(crack - np.round(crack)) * SHELF["joint"]
+    high = high - 0.22 * smooth(0.7, 0.2, gap + land.noise(3, 2, 88) * 0.3) * (luck(bed * 31 + np.round(crack), 3) > 0.7)
+    return SHELF["above"] + high + land.noise(26, 2, 71) * 0.45 + land.noise(1.7, 2, 87) * 0.05
 
 
 def shape(land):
@@ -243,10 +556,16 @@ def shape(land):
         land.bluff(bench, 3.4 + land.noise(13, 3, 14) * 0.9, lip=lip * 0.8, ledges=2)
         high = 7.2 + 5.0 * smooth(east(-85), east(-160), X) + land.noise(32, 3, 4) * 1.9 + land.noise(9, 2, 15) * 0.4
         land.bluff(cape, high, lip=lip, ledges=3)
+        # It rose towards the cliff, and from the open spot one saw grass and no sea. So towards the
+        # south-west a wide shallow dip runs out to the edge, lower the farther one looks.
+        (x, y), (u, v) = far_off(OPEN["headland"][0]), (-0.6, 0.8)
+        along, across = (X - x) * u + (Y - y) * v, np.abs((Y - y) * u - (X - x) * v)
+        dip = smooth(0, 12, along) * smooth(1.0, 0.55, across / (9 + 0.55 * np.maximum(along, 0)))
+        land.z = land.z * (1 - dip) + dip * np.minimum(land.z, 10.0 - 0.028 * along + land.noise(11, 2, 91) * 0.25)
         # Flat rock at its foot, full of pools at low tide.
         foot = smooth(-60 - 12 * S, -60 - 50 * S, X + land.noise(16, 2, 66) * 10) * smooth(-60 - 8 * S, -60 + 38 * S, Y + land.noise(16, 2, 67) * 10)
         foot = foot * smooth(-26, -16, d) * (cape < -1.5)
-        land.z = land.z * (1 - foot) + foot * (0.22 + land.noise(5, 3, 71) * 1.5)
+        land.z = land.z * (1 - foot) + foot * shelf(land)
         stone = np.maximum(stone, foot * smooth(-1.5, -4, cape))
 
     # The lagoon, the low wet ground round it, and its way out to the sea.
@@ -258,7 +577,7 @@ def shape(land):
         in_it = np.minimum(in_it, np.hypot(X - x, Y - y) - 7 * wide + land.noise(6, 2, 68) * 2)
         low = smooth(-46, -8, in_it) * 0.72 * (in_it < 0)
         land.z = land.z * (1 - low) + low * np.minimum(land.z, 0.55)
-        bed = np.interp(in_it, [-14, -7, -3, 0, 6, 13, 28], [9, 1.3, 0.4, 0.04, -0.28, -0.7, -1.4]) + 60 * (in_it < -14)
+        bed = np.interp(in_it, [-14, -7, -3, 0, 6, 13, 20, 28], [9, 1.3, 0.4, 0.04, -0.28, -0.9, -1.7, -2.2]) + 60 * (in_it < -14)
         land.z = np.minimum(land.z, bed)
     # Dunes on the bar towards the open sea; on the land side green down to the water, for reeds.
     outer = smooth(60 + 20 * S, 60 + 70 * S, X) * smooth(52, 30, d)

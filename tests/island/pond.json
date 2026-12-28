@@ -1,0 +1,36 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "in from the shore",
+   "from": [
+    -87,
+    41.5,
+    179
+   ],
+   "to": [
+    -87,
+    166
+   ],
+   "expect": "reach",
+   "look": [
+    -87,
+    39,
+    160
+   ]
+  },
+  {
+   "name": "across and out",
+   "to": [
+    -87,
+    153
+   ],
+   "expect": "reach",
+   "look": [
+    -87,
+    39,
+    150
+   ]
+  }
+ ]
+}

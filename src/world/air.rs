@@ -141,6 +141,7 @@ impl Air {
         let mut colors = [sky.horizon, sky.low, sky.mid, sky.zenith, sky.sunset].map(|c| c.extend(1.0));
         colors[0].w = super::tide::at(now.t);
         colors[1].w = super::tide::wet_to(now.t);
+        // colors[2].w: how much further details are seen, `air_now` in day.rs.
         let (house, house_up, rooms) = area.def.house.as_ref().map(|h| h.for_shader()).unwrap_or_default();
         let mut lamp_rooms = [Vec4::NEG_ONE; MAX_LAMPS / 4];
         for (i, l) in area.layout.lights.iter().enumerate().take(MAX_LAMPS - first).filter(|(_, l)| l.fixed) {

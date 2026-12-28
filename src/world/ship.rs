@@ -14,6 +14,7 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
 use super::boat::BOAT;
+use super::grove::Growing;
 use super::timber::{self, Timber};
 use super::day::Now;
 use super::flight::{Craft, EDGE, FASTEST, Felt, Footing, Helm, Rest};
@@ -481,7 +482,7 @@ fn fly(
     player: Single<(Entity, &Motion), With<Player>>,
     mut ships: Query<(Entity, &mut Ship, &mut Transform)>,
     (mut splashes, mut dusts, mut ui): (MessageWriter<Splash>, MessageWriter<Dust>, MessageWriter<ToUi>),
-    trees: Query<(&Timber, &GlobalTransform)>,
+    (grown, trees): (Option<Res<Growing>>, Query<(&Timber, &GlobalTransform)>),
 ) {
     let (me, body) = *player;
     let (dt, t) = (time.delta_secs(), time.elapsed_secs());
@@ -523,8 +524,9 @@ fn fly(
                     }
                 }
             }
+            // What grows on the land, and the trees that came with the scene.
             let (round, reach) = (ship.craft.pos, timber::REACH + 1.0);
-            let mut wood = vec![];
+            let mut wood: Vec<Vec4> = grown.iter().flat_map(|g| g.wood(round, reach)).collect();
             for (tree, at) in &trees {
                 if at.translation().distance(round) < 30.0 {
                     wood.extend(tree.near(&at.compute_transform(), round, reach));

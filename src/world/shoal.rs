@@ -21,6 +21,7 @@ use super::day::Now;
 use super::origin::{Origin, Shifted};
 use super::pseudo_rand;
 use super::surf::Surf;
+use super::tiles::{Land, Plan, Raw};
 use super::water::Sea;
 use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
@@ -28,8 +29,10 @@ use crate::state::AppState;
 use crate::switches::Switches;
 
 const MANY: usize = 80;
-/// Roughly where a shoal lives, x and z: over the weed, a little way out from the dock.
-const HOMES: [Vec2; 1] = [Vec2::new(5.5, -14.0)];
+/// Roughly where the shoals live, x and z: over the open sand off the end of the dock, where they stand out; and in the lagoon of the island.
+const HOMES: [Vec2; 2] = [Vec2::new(-1.0, -20.0), Vec2::new(150.0, 140.0)];
+/// How far round there a good place is looked for.
+const LOOKED: f32 = 20.0;
 /// How deep they like it at the middle of the tide, and the least they put up with.
 const LIKED: f32 = 1.9;
 const SHALLOW: f32 = 0.55;
@@ -207,7 +210,7 @@ impl School {
             let ease = 1.0 - (-dt * 9.0).exp();
             f.curl += ((turned * 0.22).clamp(-1.0, 1.0) - f.curl) * ease;
             // Into the turn, so that a whole flank shows the sky for a moment.
-            f.lean += ((turned * 0.16).clamp(-0.75, 0.75) - f.lean) * ease;
+            f.lean += ((turned * 0.30).clamp(-0.95, 0.95) - f.lean) * ease;
             // Small fish beat a few times, then glide.
             let glide = ((self.t * (0.9 + 0.5 * f.own[1]) + f.own[0] * TAU).sin() * 1.6 + 0.9).clamp(0.12, 1.0).max(f.fright);
             f.effort += ((0.45 + 0.5 * speed) * glide - f.effort) * (1.0 - (-dt * 7.0).exp());
@@ -222,7 +225,7 @@ fn r_start(seed: u32) -> f32 {
 
 impl Fish {
     fn size(&self) -> f32 {
-        0.75 + 0.35 * self.own[0]
+        1.05 + 0.45 * self.own[0]
     }
 
     fn placed(&self) -> Transform {
@@ -274,9 +277,9 @@ impl Material for FishMaterial {
     }
 }
 
-/// The middle of the first shoal, for whoever wants to look at it.
+/// The middle of each shoal, for whoever wants to look at it.
 #[derive(Resource, Default)]
-pub struct Heart(pub Vec3);
+pub struct Heart(pub [Vec3; HOMES.len()]);
 
 pub struct ShoalPlugin;
 
@@ -297,7 +300,8 @@ struct Shoals {
     paint: Handle<FishMaterial>,
     /// A home that turned out too shallow stays empty.
     schools: Vec<Option<School>>,
-    settled: bool,
+    /// Which homes have been looked for.
+    settled: [bool; HOMES.len()],
     before: Option<Vec3>,
 }
 
@@ -314,20 +318,32 @@ fn begin(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>
     let shape = |mesh| assets.load(GltfAssetLabel::Primitive { mesh, primitive: 0 }.from_asset(file));
     let picture = |n| assets.load(GltfAssetLabel::Texture(n).from_asset(file));
     let paint = paints.add(FishMaterial { sea: Vec4::ZERO, skin: picture(0), silver: picture(1), air: Air::of(&area) });
-    commands.insert_resource(Shoals { shapes: [shape(1), shape(0)], paint, schools: vec![], settled: false, before: None });
+    commands.insert_resource(Shoals { shapes: [shape(1), shape(0)], paint, schools: HOMES.iter().map(|_| None).collect(), settled: [false, area.id != "island_cove"], before: None });
 }
 
 struct Around<'a, 'w, 's> {
     level: f32,
     middle: f32,
     surf: &'a Surf,
+    /// Land in tiles knows the bed where the waves of the cove do not reach.
+    land: Option<(&'a Land, &'a Plan, &'a Assets<Raw>)>,
     off: Vec2,
     space: &'a SpatialQuery<'w, 's>,
 }
 
+impl Around<'_, '_, '_> {
+    /// Whether the bed all round a home can be asked for yet.
+    fn known(&self, home: Vec2) -> bool {
+        self.surf.spot(home).is_some()
+            || self.land.is_some_and(|(land, plan, raws)| (0..8).all(|i| land.spot(plan, raws, home + Vec2::from_angle(i as f32 * PI / 4.0) * (LOOKED + 4.0)).is_some()))
+    }
+}
+
 impl Water for Around<'_, '_, '_> {
     fn at(&self, p: Vec2) -> Option<(f32, f32)> {
-        let deep = self.surf.spot(p + self.off)?.deep;
+        let p = p + self.off;
+        let in_tiles = || self.land.and_then(|(land, plan, raws)| Some(self.middle - land.spot(plan, raws, p)?.high));
+        let deep = self.surf.spot(p).map(|s| s.deep).or_else(in_tiles)?;
         (self.level > self.middle - deep).then_some((self.middle - deep, self.level))
     }
 
@@ -357,6 +373,7 @@ fn live(
     mut shoals: ResMut<Shoals>,
     sea: Sea,
     surf: Res<Surf>,
+    (land, plans, raws): (Option<Res<Land>>, Option<Res<Assets<Plan>>>, Option<Res<Assets<Raw>>>),
     origin: Res<Origin>,
     area: Res<CurrentArea>,
     space: SpatialQuery,
@@ -370,32 +387,28 @@ fn live(
     let shoals = &mut *shoals;
     let moved: Vec3 = shifts.read().map(|s| s.0).sum();
     shoals.schools.iter_mut().flatten().for_each(|s| s.shift(moved));
-    let water = Around { level, middle, surf: &surf, off: origin.patterns(), space: &space };
-    if !shoals.settled {
-        // Until the sea bed has been measured nobody knows where it is deep.
-        if HOMES.iter().all(|h| surf.spot(*h).is_none()) {
-            return;
+    let land = land.as_deref().and_then(|l| Some((l, plans.as_deref()?.get(&l.plan)?, raws.as_deref()?)));
+    let water = Around { level, middle, surf: &surf, land, off: origin.patterns(), space: &space };
+    // Until the sea bed there has been measured nobody knows where it is deep.
+    if let Some(n) = (0..HOMES.len()).find(|n| !shoals.settled[*n] && water.known(HOMES[*n])) {
+        shoals.settled[n] = true;
+        let at_mean = Around { level: middle, ..water };
+        let school = settle(HOMES[n] - water.off, &at_mean).and_then(|home| School::new(home, &water, 77 + n as u32 * 991));
+        match &school {
+            Some(s) => info!("shoal: {} fish live near {:.1}", s.fish.len(), s.home + water.off),
+            None => warn!("shoal: nowhere deep enough near {}", HOMES[n]),
         }
-        shoals.settled = true;
-        for (n, rough) in HOMES.iter().enumerate() {
-            let at_mean = Around { level: middle, ..water };
-            let school = settle(*rough - water.off, &at_mean).and_then(|home| School::new(home, &water, 77 + n as u32 * 991));
-            match &school {
-                Some(s) => info!("shoal: {} fish live near {:.1}", s.fish.len(), s.home + water.off),
-                None => warn!("shoal: nowhere deep enough near {rough}"),
-            }
-            for (i, f) in school.iter().flat_map(|s| s.fish.iter().enumerate()) {
-                // Bent out of its box by the shader, and too small to be worth asking about.
-                commands.spawn((InArea, OfShoal(n, i), NotShadowCaster, NoFrustumCulling, Mesh3d(shoals.shapes[1].clone()), MeshMaterial3d(shoals.paint.clone()), MeshTag::new(f.tag()), f.placed(), Visibility::Hidden));
-            }
-            shoals.schools.push(school);
+        for (i, f) in school.iter().flat_map(|s| s.fish.iter().enumerate()) {
+            // Bent out of its box by the shader, and too small to be worth asking about.
+            commands.spawn((InArea, OfShoal(n, i), NotShadowCaster, NoFrustumCulling, Mesh3d(shoals.shapes[1].clone()), MeshMaterial3d(shoals.paint.clone()), MeshTag::new(f.tag()), f.placed(), Visibility::Hidden));
         }
+        shoals.schools[n] = school;
         return;
     }
     let who = eye.translation;
     let dt = time.delta_secs().min(0.05);
     // Who has just been put here from elsewhere did not swim here.
-    let fast = shoals.before.map_or(0.0, |b| (who + moved - b).length() / dt.max(1e-3));
+    let fast = shoals.before.map_or(0.0, |b| (who - moved - b).length() / dt.max(1e-3));
     let fast = if fast > 12.0 { 0.0 } else { fast };
     shoals.before = Some(who);
     // Wading counts too: legs are in the water, a metre and a half below the eyes.
@@ -405,8 +418,9 @@ fn live(
             school.swim(&water, threat, dt);
         }
     }
-    if let Some(school) = shoals.schools.iter().flatten().next() {
-        heart.0 = school.fish.iter().map(|f| f.at).sum::<Vec3>() / school.fish.len() as f32;
+    for (heart, school) in heart.0.iter_mut().zip(&shoals.schools) {
+        let Some(school) = school else { continue };
+        *heart = school.fish.iter().map(|f| f.at).sum::<Vec3>() / school.fish.len() as f32;
     }
     for (of, mut at, mut tag, mut shape, mut shown) in &mut fish {
         let Some(Some(school)) = shoals.schools.get(of.0) else { continue };

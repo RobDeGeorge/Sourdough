@@ -3,7 +3,8 @@
 // white, and how many seconds it has been on its way.
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{globals, view};
-import super::air::{air, noise2, sky_at, through_air};
+import super::air::{air, eye_under, open_water, sky_at, through_air, through_sea};
+import super::bed::{bed_of, noise2, some};
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
@@ -16,8 +17,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let depth = in.color.r * 2.0;
     let torn = in.color.g;
     let still = in.color.b; // 1 in the pool, 0 where it runs
-    let fallen = in.color.a; // 0 where it does not fall, 1 after ten metres
+    let fallen = max(in.color.a, 0.0); // 0 where it does not fall, 1 after ten metres
+    let bare = clamp(-in.color.a, 0.0, 1.0); // 1 on the bare hill, with no banks to mirror
+    let high = clamp(-in.color.a - 1.0, 0.0, 1.0); // 1 on the pond up on the hill, with nothing round it but sky
     let falling = smoothstep(0.0, 0.1, fallen);
+    let clear = max(still, high);
 
     // Across the stream, and along it in seconds: so a pattern moves as fast as
     // the water, and is drawn out where that falls. In the pool, metres.
@@ -26,24 +30,57 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     var lean = vec2<f32>(0.0);
     let here = ripples(q, t, still);
     lean = vec2<f32>(ripples(q + vec2<f32>(e, 0.0), t, still) - here, ripples(q + vec2<f32>(0.0, e), t, still) - here) / e;
-    lean *= mix(0.065, 0.05, still) / (1.0 + dist * 0.03);
+    // Nothing falls into the pond: only the wind stirs it, here more and there less.
+    let calm = mix(1.0, 0.22 + 0.5 * smoothstep(-0.2, 0.7, noise2((p.xz + air.origin.xz) * 0.11 + vec2<f32>(t * 0.05, t * 0.03))), high);
+    lean *= mix(0.065, 0.05, still) * calm / (1.0 + dist * 0.03);
+    // Thin water has no room for waves.
+    lean *= mix(1.0, 0.4 + 0.6 * smoothstep(0.03, 0.20, depth), 1.0 - still);
     let flow = in.uv_b;
     let across = vec2<f32>(-flow.y, flow.x);
     let tilt = across * lean.x + flow * lean.y;
     let up = normalize(in.world_normal + vec3<f32>(0.0, 0.0001, 0.0));
     let N = normalize(up - vec3<f32>(tilt.x, 0.0, tilt.y));
 
-    let fresnel = 0.03 + 0.97 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
+    // Seen by somebody who swims in it, from below.
+    let deep = eye_under(p);
+    if deep > 0.0 && p.y > eye.y && clear > 0.5 { return from_below(p, eye, -V, N, dist, deep); }
+
+    let fresnel = 0.03 + 0.97 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), mix(3.4, 5.0, clear));
     let R = reflect(-V, N);
     // A stream lies between its banks: low down it mirrors those, not the sky.
     let bank = vec3<f32>(0.020, 0.030, 0.014) * air.hour.y;
-    let open = max(smoothstep(0.08, 0.38, R.y), still * 0.6);
+    // Where it lies thin, out on the shore, there are none.
+    let thin = (1.0 - smoothstep(0.07, 0.20, depth)) * (1.0 - falling);
+    let open = max(max(smoothstep(0.04, 0.26, R.y), still * 0.6), max(thin, bare));
     let mirror = mix(bank, sky_at(normalize(vec3<f32>(R.x, abs(R.y) + 0.02, R.z))), open);
     // Brown-green over stones, darker where it is deep.
     let body = mix(mix(vec3<f32>(0.042, 0.046, 0.028), vec3<f32>(0.115, 0.135, 0.095), still), mix(vec3<f32>(0.014, 0.022, 0.015), vec3<f32>(0.018, 0.050, 0.046), still), smoothstep(0.05, mix(0.35, 0.9, still), depth)) * air.hour.y;
-    var color = mix(body, mirror, fresnel);
-    let glint = pow(max(dot(N, normalize(air.moon.xyz + V)), 0.0), 380.0);
-    color += air.moon_color.rgb * smoothstep(0.15, 0.6, glint) * 0.7;
+    var under = body;
+    if high > 0.0 {
+        // The pond shows its bed, where a look bent by the water meets it: silt and small stones,
+        // brown with peat, and further down only the dark.
+        let down = refract(-V, up, 0.75);
+        let bed = p.xz + air.origin.xz + down.xz / max(-down.y, 0.3) * max(depth, 0.0);
+        let far = 1.0 - smoothstep(5.0, 24.0, dist);
+        let ground = bed_of(bed, far) * air.hour.y * (1.0 + 0.35 * here * smoothstep(0.02, 0.25, depth));
+        let water = vec3<f32>(0.014, 0.036, 0.032) * air.hour.y;
+        // The way down and up again: red goes first.
+        let gone = exp(-depth * (1.0 + 1.0 / max(-down.y, 0.3)) * vec3<f32>(1.25, 0.80, 0.95));
+        under = mix(body, water + (ground - water) * gone, high);
+    }
+    var color = mix(under, mirror, fresnel);
+    // The sun lies on it in sparks, not in pools: small waves too fine to be seen break it up.
+    let half = normalize(air.moon.xyz + V);
+    let faces = max(dot(N, half), 0.0);
+    if faces > 0.94 {
+        let fine = 1.0 - smoothstep(6.0, 20.0, dist);
+        let w = vec2<f32>(q.x * 31.0, (q.y - t * (1.0 - still)) * 23.0 + t * 1.6 * still);
+        let small = vec2<f32>(noise2(w) + 0.6 * noise2(w * 2.3 + 11.0), noise2(w + 37.0) + 0.6 * noise2(w * 2.3 + 53.0)) * 0.17 * fine;
+        let M = normalize(N - vec3<f32>(small.x, 0.0, small.y));
+        let glint = pow(max(dot(M, half), 0.0), mix(260.0, 900.0, fine));
+        // No edge to a spark, and further off only a sheen.
+        color += air.moon_color.rgb * glint * mix(0.12, 0.45, fine);
+    }
 
     // White water: threads that hang together at the lip and come apart below;
     // round the foot of a fall, clumps that wander off and go out.
@@ -57,8 +94,15 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let drops = some(vec2<f32>(q.x * 8.0, way * 6.0)) * 0.55 + some(vec2<f32>(q.x * 21.0 + 3.0, way * 13.0)) * 0.45;
     let grain = mix(mix(threads, strand * 0.45 + drops * 0.55, falling), boil, still);
     // Where it runs over stones that lie shallow: small white water that stays in its place.
-    let stones = some(vec2<f32>(q.x * 1.5 + 2.0, q.y * 0.9)) * 0.65 + some(vec2<f32>(q.x * 4.1, q.y * 2.6)) * 0.35;
-    let riffle = smoothstep(0.60, 0.80, stones) * smoothstep(0.42, 0.72, threads) * (1.0 - still) * (1.0 - falling);
+    // Bent and turned, or the squares of the noise show.
+    let bent = q + 0.30 * vec2<f32>(noise2(q * 2.1 + 3.0), noise2(q * 1.9 + 21.0)) + 0.10 * vec2<f32>(noise2(q * 6.3 + 9.0), noise2(q * 5.7 + 33.0));
+    let turned = vec2<f32>(bent.x * 0.80 - bent.y * 0.60, bent.x * 0.60 + bent.y * 0.80);
+    let stones = some(turned * 1.2 + 2.0) * 0.65 + some(turned * 3.3 + 7.0) * 0.35;
+    // A little only: bent as much as the stones it curls like marbled paper.
+    let fray = q + 0.07 * vec2<f32>(noise2(q * 5.3 + 9.0), noise2(q * 4.7 + 33.0));
+    let torn_up = some(vec2<f32>(fray.x * 5.0 + fray.y * 0.9, (fray.y - t) * 1.9)) * 0.40 + some(vec2<f32>(fray.x * 12.0 - fray.y * 1.3, (fray.y - t) * 5.0 + 5.0)) * 0.33
+        + some(vec2<f32>(fray.x * 29.0, (fray.y - t) * 14.0 + 9.0)) * 0.27;
+    let riffle = smoothstep(0.58, 0.84, stones) * smoothstep(0.44, 0.74, torn_up) * (1.0 - still) * (1.0 - falling);
     let foam = max(smoothstep(0.42, 0.95, torn * 1.05 + (grain - 0.5) * 1.1 * smoothstep(0.0, 0.15, torn)) * mix(1.0, 0.45 + 0.55 * smoothstep(0.30, 0.60, grain), falling), riffle * 0.75);
     let sky = air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04;
     let white = mix(sky, vec3<f32>(dot(sky, vec3<f32>(0.33))) * vec3<f32>(1.0, 1.0, 1.03), 0.6) * (0.70 + 0.55 * grain);
@@ -74,12 +118,30 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let side = abs(q.x) / 1.27;
     let least = mix(0.10, 0.70, smoothstep(0.30, 1.0, side)) + fallen * 0.16;
     let whole = smoothstep(least - 0.13, least + 0.13, strand * 0.55 + drops * 0.45);
-    return vec4<f32>(color, sheet * edge * above * mix(1.0, whole * 0.94, falling));
+    // The bed is in the colour already, so nothing of the rock below shows but at the very shore.
+    let whole_bed = mix(sheet, 1.0, high);
+    return vec4<f32>(color, whole_bed * edge * above * mix(1.0, whole * 0.94, falling));
 }
 
-// As noise2, from 0 to 1.
-fn some(p: vec2<f32>) -> f32 {
-    return noise2(p) * 0.5 + 0.5;
+// As in ocean.wesl: straight up a window with the whole sky in it, and round that a mirror of the deep.
+fn from_below(p: vec3<f32>, eye: vec3<f32>, D: vec3<f32>, N: vec3<f32>, dist: f32, deep: f32) -> vec4<f32> {
+    let into = max(dot(D, N), 0.0);
+    let k = 1.0 - vec3<f32>(1.745, 1.777, 1.822) * (1.0 - into * into);
+    let back = reflect(D, N);
+    let mirror = open_water(vec3<f32>(back.x, -abs(back.y), back.z), deep) * 1.15;
+    var color = mirror;
+    var hides = 1.0;
+    if k.r > 0.0 {
+        let out = sqrt(max(k, vec3<f32>(0.0)));
+        let T = normalize(D * 1.333 + N * (out.g - 1.333 * into));
+        let sun = max(dot(T, air.moon.xyz), 0.0);
+        let sky = sky_at(normalize(vec3<f32>(T.x, abs(T.y) + 0.02, T.z)))
+            + min(air.moon_color.rgb, vec3<f32>(1.5)) * (pow(sun, 700.0) * 5.0 + pow(sun, 40.0) * 0.35);
+        let gets_in = (0.98 - 0.98 * pow(1.0 - out, vec3<f32>(5.0))) * smoothstep(vec3<f32>(0.0), vec3<f32>(0.16), k);
+        color = mix(mirror, sky * vec3<f32>(0.80, 0.97, 1.0), gets_in);
+        hides = mix(1.0, 0.62, gets_in.g);
+    }
+    return vec4<f32>(through_sea(color, p, eye, deep), max(hides, 1.0 - exp(-dist * 0.10)));
 }
 
 fn ripples(q: vec2<f32>, t: f32, still: f32) -> f32 {

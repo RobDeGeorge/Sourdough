@@ -214,9 +214,12 @@ struct View {
     /// That way was waded, not rowed: as hard as `ripples.rs` does it for two legs.
     #[serde(default)]
     waded: bool,
-    /// `pos` and `target` count from the middle of the first shoal, wherever it is by then.
+    /// `pos` and `target` count from the middle of this shoal, wherever it is by then. 0 is the cove's, 1 the lagoon's.
     #[serde(default)]
-    shoal: bool,
+    shoal: Option<usize>,
+    /// The same, from this crab: `crabs.rs`.
+    #[serde(default)]
+    crab: Option<usize>,
     /// As if notes had been left here: eye, then what it looked at.
     #[serde(default)]
     marks: Vec<[[f32; 3]; 2]>,
@@ -293,7 +296,7 @@ fn take_photos(
     mut exit: MessageWriter<AppExit>,
     behind: Res<crate::world::tiles::Behind>,
     mut patience: Local<u32>,
-    (picture, shoal): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>),
+    (picture, shoal, crabs): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>),
 ) {
     // Pictures are only fair once everything has arrived.
     if *settled < 90 {
@@ -357,9 +360,10 @@ fn take_photos(
     }
     *patience = 0;
     photos.frame += 1;
-    if step == 0 && photos.views[index].shoal {
+    let crab = photos.views[index].crab.map(|n| crabs.0.get(n).copied().unwrap_or_default().truncate());
+    if step == 0 && let Some(middle) = crab.or(photos.views[index].shoal.and_then(|n| shoal.0.get(n).copied())) {
         let view = &mut photos.views[index];
-        (view.pos, view.target) = ((shoal.0 + Vec3::from(view.pos)).into(), (shoal.0 + Vec3::from(view.target)).into());
+        (view.pos, view.target) = ((middle + Vec3::from(view.pos)).into(), (middle + Vec3::from(view.target)).into());
     }
     let view = &photos.views[index];
     if let Some([x, z, strength, ago]) = view.splash

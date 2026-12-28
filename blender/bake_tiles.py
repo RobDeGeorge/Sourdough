@@ -7,7 +7,7 @@ So it falls on regions that overlap, each with its own seed, and what each
 region wears away fades out towards its edge as its neighbour's fades in. A
 tile comes out the same whichever order, and whichever others, are baked.
 
-`<x>_<y>.land` is one tile: heights, then which
+`at_<x>_<y>.land` is one tile: heights, then which
 way is up, then sand, grass, rock and openness.
 `far.land` is the whole land again in coarser squares, for what is far away:
 all of it in one patch, then four, then so on down to twice a tile. A patch is
@@ -139,14 +139,27 @@ def pack(z, up, cover):
     return high.tobytes() + np.round(up * 32767).astype("<i2").tobytes() + np.round(np.clip(cover, 0, 1) * 255).astype(np.uint8).tobytes()
 
 
+def among(sums, side, every):
+    """What the land is made of round every so-manyeth point: a path is narrower than
+    they are apart, and would come and go. It shows a little wider than it is, as in
+    `trodden` of tiles.rs."""
+    at = np.arange(0, side, every)
+    low, top = np.maximum(at - every // 2, 0), np.minimum(at + every // 2, side - 1) + 1
+    pick = lambda a, b: sums[np.ix_(a, b)]
+    mean = (pick(top, top) - pick(low, top) - pick(top, low) + pick(low, low)) / ((top - low)[:, None, None] * (top - low)[None, :, None] * 255)
+    path = np.clip(1 - mean[..., :3].sum(-1, keepdims=True), 0, 1)
+    mean[..., :3] *= (1 - np.minimum(path * 1.6, 1)) / np.maximum(1 - path, 0.001)
+    return np.round(np.clip(mean, 0, 1) * 255).astype(np.uint8)
+
+
 def far(out, size, points):
     """Every so-manyeth point of the tiles, so distant land stands just where the near land will."""
     step = TILE / (points - 1)
     across = size // TILE
     side = across * (points - 1) + 1
     high, up, cover = np.zeros((side, side), "<u2"), np.zeros((side, side, 2), "<i2"), np.zeros((side, side, 4), np.uint8)
-    for f in out.glob("*_*.land"):
-        tx, ty = map(int, f.stem.split("_"))
+    for f in sorted(out.glob("at_*_*.land")):
+        tx, ty = map(int, f.stem.split("_")[1:])
         raw = f.read_bytes()
         x, y = ((v + across // 2) * (points - 1) for v in (tx, ty))
         at = np.s_[y:y + points, x:x + points]
@@ -154,15 +167,34 @@ def far(out, size, points):
         up[at] = np.frombuffer(raw[2 * points**2:6 * points**2], "<i2").reshape(points, points, 2)
         cover[at] = np.frombuffer(raw[6 * points**2:], np.uint8).reshape(points, points, 4)
     parts, wide = [], size
+    sums = np.pad(cover.astype(np.int64).cumsum(0).cumsum(1), ((1, 0), (1, 0), (0, 0)))
     while wide > TILE:
         every, reach = round(wide / PATCH / step), round(wide / step)
+        seen = among(sums, side, every)
         for y in range(0, side - 1, reach):
             for x in range(0, side - 1, reach):
                 at = np.s_[y:y + reach + 1:every, x:x + reach + 1:every]
-                parts.append(high[at].tobytes() + up[at].tobytes() + cover[at].tobytes())
+                parts.append(high[at].tobytes() + up[at].tobytes() + seen[y // every:(y + reach) // every + 1, x // every:(x + reach) // every + 1].tobytes())
         wide //= 2
     (out / "far.land").write_bytes(b"".join(parts))
     print(f"far land: {len(parts)} patches")
+
+
+def baked(out, size, points):
+    """The height of the baked land at any places: ground(x, y)."""
+    step, across = TILE / (points - 1), size // TILE
+    side = across * (points - 1) + 1
+    high = np.zeros((side, side), np.float32)
+    for f in sorted(out.glob("at_*_*.land")):
+        x, y = ((int(v) + across // 2) * (points - 1) for v in f.stem.split("_")[1:])
+        high[y:y + points, x:x + points] = np.frombuffer(f.read_bytes()[:2 * points**2], "<u2").reshape(points, points) / 65535 * (HIGH - LOW) + LOW
+
+    def ground(x, y):
+        x, y = (np.clip((np.asarray(v) + size / 2) / step, 0, side - 1.001) for v in (x, y))
+        i, j = x.astype(int), y.astype(int)
+        u, v = x - i, y - j
+        return (high[j, i] * (1 - u) + high[j, i + 1] * u) * (1 - v) + (high[j + 1, i] * (1 - u) + high[j + 1, i + 1] * u) * v
+    return ground
 
 
 def calm(out, size, points, water, step=8):
@@ -172,8 +204,8 @@ def calm(out, size, points, water, step=8):
     every, across = round(step / (TILE / (points - 1))), size // TILE
     side = size // step + 1
     dry = np.zeros((side, side), bool)
-    for f in out.glob("*_*.land"):
-        tx, ty = map(int, f.stem.split("_"))
+    for f in sorted(out.glob("at_*_*.land")):
+        tx, ty = map(int, f.stem.split("_")[1:])
         high = np.frombuffer(f.read_bytes()[:2 * points**2], "<u2").reshape(points, points)[::every, ::every]
         x, y = ((v + across // 2) * TILE // step for v in (tx, ty))
         dry[y:y + len(high), x:x + len(high)] = high / 65535 * (HIGH - LOW) + LOW > water
@@ -229,7 +261,7 @@ def main():
     rain = Rain(recipe)
     for ty in range(y0, y1):
         for tx in range(x0, x1):
-            file = a.out / f"{tx}_{ty}.land"
+            file = a.out / f"at_{tx}_{ty}.land"
             if a.missing and file.exists():
                 continue
             z, up, cover = tile(recipe, rain, tx, ty)
@@ -247,7 +279,10 @@ def main():
     (a.out / "tiles.json").write_text(json.dumps(
         {"size": recipe.SIZE, "patch": PATCH, "tile": TILE, "points": points, "low": LOW, "high": HIGH, "water": recipe.WATER,
          "calm": calm(a.out, recipe.SIZE, points, recipe.WATER),
-         "streams": recipe.waters() if hasattr(recipe, "waters") else []}) + "\n")
+         "places": recipe.places() if hasattr(recipe, "places") else [],
+         "ways": recipe.ways() if hasattr(recipe, "ways") else [],
+         "hole": recipe.hole() if hasattr(recipe, "hole") else None,
+         "streams": recipe.waters(baked(a.out, recipe.SIZE, points)) if hasattr(recipe, "waters") else []}) + "\n")
 
 
 if __name__ == "__main__":

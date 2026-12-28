@@ -1,0 +1,103 @@
+{
+ "_about": "Alder, dark and upright, with its feet by the water (note 38). As oak.json.",
+ "all": {
+  "bark": "oak",
+  "leaves": "Leaf_Alder",
+  "tall": 11.5,
+  "stout": 0.26,
+  "taper": 0.8,
+  "foot": 0.4,
+  "flutes": 0.4,
+  "twist": 0.02,
+  "crooked": 0.16,
+  "lean": 0.03,
+  "burls": 2,
+  "sway": 0.32,
+  "sides": 24,
+  "boughs": {
+   "many": 19,
+   "from": 0.18,
+   "to": 0.86,
+   "up": [
+    0.35,
+    1.6
+   ],
+   "long": 2.25,
+   "stout": [
+    0.3,
+    0.45
+   ],
+   "kink": 0.16,
+   "rise": 0.2,
+   "sag": 0.4,
+   "thin": 0.35,
+   "clear": 1.6,
+   "forks": [
+    5,
+    3,
+    3
+   ]
+  },
+  "crown": {
+   "from": 0.15,
+   "wide": 2.6,
+   "sprays": 26,
+   "loose": 0.13,
+   "hang": -0.05,
+   "long": 0.38,
+   "broad": 0.72,
+   "mid": 0.34,
+   "mid_size": 1.6,
+   "far": 0.34,
+   "far_size": 1.8,
+   "last": 0.09,
+   "last_size": 3.2,
+   "cards": 4
+  },
+  "leaf": [
+   [
+    0.016,
+    0.03,
+    0.012
+   ],
+   [
+    0.048,
+    0.08,
+    0.028
+   ],
+   [
+    0.105,
+    0.14,
+    0.045
+   ]
+  ],
+  "brown": 0.002,
+  "far_bark": [
+   0.06,
+   0.052,
+   0.045
+  ]
+ },
+ "trees": [
+  {
+   "name": "one stem",
+   "seed": 2
+  },
+  {
+   "name": "leaning over the water",
+   "seed": 6,
+   "tall": 9.0,
+   "lean": 0.13,
+   "crooked": 0.4
+  },
+  {
+   "name": "tall and thin",
+   "seed": 10,
+   "tall": 13.5,
+   "stout": 0.24,
+   "boughs": {
+    "long": 1.9
+   }
+  }
+ ]
+}

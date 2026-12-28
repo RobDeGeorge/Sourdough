@@ -12,7 +12,7 @@
    0
   ],
   "hour": 12,
-  "shoal": true
+  "shoal": 0
  },
  {
   "name": "2-close",
@@ -27,7 +27,7 @@
    0
   ],
   "hour": 12,
-  "shoal": true
+  "shoal": 0
  },
  {
   "name": "3-behind",
@@ -42,7 +42,7 @@
    0
   ],
   "hour": 14,
-  "shoal": true
+  "shoal": 0
  },
  {
   "name": "4-above",
@@ -57,7 +57,7 @@
    0
   ],
   "hour": 12,
-  "shoal": true
+  "shoal": 0
  },
  {
   "name": "5-dock-height",
@@ -72,7 +72,7 @@
    0
   ],
   "hour": 15,
-  "shoal": true
+  "shoal": 0
  },
  {
   "name": "6-dusk",
@@ -87,7 +87,7 @@
    0
   ],
   "hour": 19,
-  "shoal": true
+  "shoal": 0
  },
  {
   "name": "7-from-below",
@@ -102,7 +102,7 @@
    0
   ],
   "hour": 11,
-  "shoal": true
+  "shoal": 0
  },
  {
   "name": "8-night",
@@ -117,6 +117,35 @@
    0
   ],
   "hour": 23,
-  "shoal": true
+  "shoal": 0
+ },
+ {
+  "name": "9-from-the-dock",
+  "pos": [
+   -2.0,
+   2.7,
+   -15.8
+  ],
+  "target": [
+   -1,
+   -1.2,
+   -20.5
+  ],
+  "hour": 13
+ },
+ {
+  "name": "a-swimmer-5m",
+  "shoal": 0,
+  "pos": [
+   4.6,
+   0.5,
+   2.2
+  ],
+  "target": [
+   0,
+   0,
+   0
+  ],
+  "hour": 13
  }
 ]

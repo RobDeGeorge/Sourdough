@@ -1,0 +1,9 @@
+{
+ "area": "island_cove",
+ "legs": [
+  { "name": "to the ford", "from": [25.6, 3.6, 131.8], "to": [27.2, 134.1], "expect": "reach", "look": [29, 2.4, 136.6] },
+  { "name": "out on the stones", "to": [28.7, 136.2], "expect": "reach", "height": 2.68, "look": [30, 2.4, 138] },
+  { "name": "over to the other bank", "to": [30.4, 138.6], "expect": "reach", "look": [28.6, 2.4, 136] },
+  { "name": "back through the water beside them", "from": [32.0, 3.6, 137.4], "to": [29.0, 133.2], "expect": "reach", "look": [28.6, 2.4, 136] }
+ ]
+}
