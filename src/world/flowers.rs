@@ -76,7 +76,7 @@ impl Default for FlowersRecipe {
     fn default() -> Self {
         Self {
             seen: [7.0, 22.0, 130.0],
-            dots: [3.0, 1.0],
+            dots: [2.0, 1.0],
             by_path: [0.13, 4.0],
             shade: [0.3, 2.6],
             places: vec![[-14.0, 34.0, 30.0]],
@@ -85,9 +85,9 @@ impl Default for FlowersRecipe {
             leaf: [0.026, 0.062, 0.012],
             wind: 1.0,
             thrift: FlowerRecipe {
-                plants: 5.0,
+                plants: 4.0,
                 drift: 5.5,
-                open: 0.58,
+                open: 0.55,
                 tall: [0.14, 0.12],
                 heads: [5.0, 11.0],
                 wide: 0.0125,
@@ -100,7 +100,7 @@ impl Default for FlowersRecipe {
             daisy: FlowerRecipe {
                 plants: 7.5,
                 drift: 8.0,
-                open: 0.55,
+                open: 0.51,
                 tall: [0.3, 0.26],
                 heads: [2.0, 4.0],
                 wide: 0.024,
@@ -113,7 +113,7 @@ impl Default for FlowersRecipe {
             buttercup: FlowerRecipe {
                 plants: 7.0,
                 drift: 7.0,
-                open: 0.55,
+                open: 0.51,
                 tall: [0.26, 0.24],
                 heads: [3.0, 5.0],
                 wide: 0.0145,
@@ -126,7 +126,7 @@ impl Default for FlowersRecipe {
             trefoil: FlowerRecipe {
                 plants: 5.0,
                 drift: 4.0,
-                open: 0.59,
+                open: 0.55,
                 tall: [0.09, 0.09],
                 heads: [6.0, 10.0],
                 wide: 0.0135,
@@ -207,8 +207,9 @@ impl Spot {
 
 /// Plots this wide, each drawn three ways.
 const PLOT: f32 = 8.0;
-/// Never more triangles than this all told, whatever the recipe asks for.
-const MOST_TRIANGLES: usize = 3_000_000;
+/// Never more triangles than this all told, whatever the recipe asks for. Most of them are the
+/// drawings for close by, of which only a few plots are ever seen at once: they cost memory, 30 MB a million.
+const MOST_TRIANGLES: usize = 4_000_000;
 /// Only where somebody can come near, as mullein.
 const REACH: f32 = 75.0;
 
@@ -500,9 +501,9 @@ impl<'a> Shape<'a> {
             return;
         }
         self.dome(head, -size * 0.55, size * 0.62, size * 0.9, 6, [Vec3::from(f.dead) * 0.35, tones[0] * 0.8]);
-        for i in 0..10u32 {
+        for i in 0..8u32 {
             // Evenly over the upper two thirds of a ball.
-            let up = 1.0 - 1.25 * (i as f32 + 0.5) / 10.0;
+            let up = 1.0 - 1.25 * (i as f32 + 0.5) / 8.0;
             let out = head.out(i as f32 * 2.4 + own * 9.0) * (1.0 - up * up).max(0.0).sqrt() + head.face * up;
             let own = pseudo_rand(i.wrapping_mul(37).wrapping_add((own * 1e6) as u32));
             let side = out.cross(head.face + head.side * 0.3).normalize_or(head.side);
@@ -510,7 +511,7 @@ impl<'a> Shape<'a> {
             let at = head.at + out * size * (0.62 + 0.12 * own);
             for turn in [0.3 + own, 3.3 + own] {
                 let way = side * f32::cos(turn) + over_way * f32::sin(turn);
-                self.petal(at, at + (way * 0.60 + out * 0.42) * size, way.cross(out) * size * 0.34, out, [tones[0], tones[1] * (0.85 + 0.25 * own)], head.sway);
+                self.petal(at, at + (way * 0.60 + out * 0.42) * size, way.cross(out) * size * 0.42, out, [tones[0], tones[1] * (0.85 + 0.25 * own)], head.sway);
             }
         }
     }
@@ -597,7 +598,7 @@ impl<'a> Shape<'a> {
     /// From far one dot of its colour: a flat three-sided roof, seen from above and from the side.
     fn dot(&mut self, head: &Head, f: &FlowerRecipe, kind: Kind, size: f32, over: bool, own: f32) {
         // White carries by itself; as large as the others it lies there like scraps of paper.
-        let size = if kind == Kind::Daisy { size * 0.5 } else { size };
+        let size = if kind == Kind::Daisy { size * 0.65 } else { size };
         let tone = if over {
             Vec3::from(f.dead)
         } else if kind == Kind::Daisy {
