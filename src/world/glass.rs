@@ -1,6 +1,6 @@
 //! Glass you can hold: the bottle on the porch table. Its shape comes from
-//! `blender/bottle.py`; anything there with the material `Glass_Bottle` is
-//! drawn like this. Window panes are in `painted.wesl`.
+//! `blender/bottle.py`; anything there with the material `Glass_Bottle`, or
+//! another name in `tint_of`, is drawn like this. Window panes are in `painted.wesl`.
 
 use bevy::gltf::GltfMaterialName;
 use bevy::light::NotShadowCaster;
@@ -15,8 +15,16 @@ use super::day::Now;
 use super::painted::Painted;
 use crate::area::CurrentArea;
 
-/// What gets through where the wall is thickest: old sea-blue glass.
-const TINT: Vec3 = Vec3::new(0.06, 0.29, 0.68);
+/// What gets through where the wall is thickest, by the name of the material.
+fn tint_of(name: &str) -> Option<Vec3> {
+    match name {
+        // Old sea-blue glass.
+        "Glass_Bottle" => Some(Vec3::new(0.06, 0.29, 0.68)),
+        // Clear glass with kerosene behind it: "thick" is where the kerosene stands.
+        "Glass_Kerosene" => Some(Vec3::new(0.90, 0.76, 0.42)),
+        _ => None,
+    }
+}
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 #[bind_group_data(Wall)]
@@ -81,10 +89,8 @@ fn blow(
     things: Query<(Entity, &Mesh3d, &GltfMaterialName), Added<MeshMaterial3d<Painted>>>,
 ) {
     for (thing, shape, name) in &things {
-        if name.0 != "Glass_Bottle" {
-            continue;
-        }
-        let mut layer = |colours: f32| glasses.add(GlassMaterial { tint: TINT.extend(colours), air: Air::of(&area) });
+        let Some(tint) = tint_of(&name.0) else { continue };
+        let mut layer = |colours: f32| glasses.add(GlassMaterial { tint: tint.extend(colours), air: Air::of(&area) });
         let (shine, colour) = (layer(0.0), layer(1.0));
         commands
             .entity(thing)

@@ -1,0 +1,75 @@
+{
+ "name": "Sailor",
+ "_who": "A young sailor, twenty-four: dark skin, wide cheekbones, full lips.",
+ "woman": 1,
+ "age": 24,
+ "tall": 172,
+ "muscle": 0.6,
+ "weight": 0.45,
+ "roots": {
+  "african": 0.9,
+  "caucasian": 0.1
+ },
+ "face": {
+  "head/head-oval": 0.4,
+  "head/head-round": 0.15,
+  "chin/chin-width": -0.2,
+  "chin/chin-prominent": 0.1,
+  "cheek/cheek-bones": 0.45,
+  "nose/nose-point": 0.15,
+  "nose/nose-hump": -0.1,
+  "eyes/eye-scale": 0.4,
+  "eyes/eye-corner2": 0.25,
+  "mouth/mouth-upperlip-volume": 0.15,
+  "mouth/mouth-lowerlip-volume": 0.2,
+  "mouth/mouth-angles": 0.2,
+  "asym/asym-mouth-1-r": 0.2,
+  "asym/asym-brown-1-l": 0.2,
+  "expression/units/african/mouth-corner-puller": 0.25
+ },
+ "skin": {
+  "tone": [
+   0.155,
+   0.074,
+   0.043
+  ],
+  "red": 0.2,
+  "freckles": 0.05,
+  "lines": 0.08,
+  "tired": 0.1,
+  "moles": 2,
+  "lips": [
+   0.175,
+   0.06,
+   0.05
+  ]
+ },
+ "eyes": {
+  "outer": [
+   0.022,
+   0.011,
+   0.007
+  ],
+  "inner": [
+   0.055,
+   0.026,
+   0.013
+  ]
+ },
+ "hair": {
+  "colour": [
+   0.016,
+   0.012,
+   0.01
+  ],
+  "brows": [
+   0.018,
+   0.013,
+   0.011
+  ]
+ },
+ "wears": [
+  "cap",
+  "coat"
+ ]
+}

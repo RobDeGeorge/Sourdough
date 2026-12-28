@@ -6,6 +6,7 @@ import bevy_pbr::render::mesh_view_bindings::{view, globals};
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
+import super::skin::{DARK, hollow, skin_by_lamp};
 import super::air::{air, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, room_of, in_tower, unsteady, hash2, noise2, fbm2, walls2};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
 import super::bed::bed_of;
@@ -136,6 +137,14 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
         let far = sqrt(d2);
         let l = to / far;
         let facing = dot(n, l);
+        @if(SKIN) {
+            // By rules of its own, and then on to the next lamp.
+            if facing > DARK {
+                let ends = clamp(1.0 - pow(d2 / (reach * reach), 2.0), 0.0, 1.0);
+                sum += skin_by_lamp(lamp.rgb * (unsteady(i) * ends * ends / d2), facing, body, n, l, v) * reaches(i, -l, far, max(facing, 0.2));
+            }
+            if far > 0.0 { continue; }
+        }
         if facing <= 0.0 { continue; }
         let edge = clamp(1.0 - pow(d2 / (reach * reach), 2.0), 0.0, 1.0);
         let gives = lamp.rgb * (unsteady(i) * edge * edge * facing / d2);
@@ -1303,8 +1312,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     @if(TOWER) var glassy = vec4<f32>(0.0);
     var limed = false;
     // The glass of lamps that are out by day.
+    // The great light, which somebody may have put out.
+    let great = air.lamp_lit[0][0];
     if surface.kind.w == 1.0 || surface.kind.w == 2.0 {
-        var lit = air.hour.z;
+        var lit = great;
         // The glass of a lamp goes by the flame in it, which somebody may have put out.
         if surface.kind.w == 1.0 {
             var nearest = 0.36;
@@ -1350,16 +1361,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // Old glass is green, more so where you look along it.
             let green = mix(vec3<f32>(0.66, 0.84, 0.74), vec3<f32>(0.12, 0.30, 0.22), smoothstep(0.35, 0.95, 1.0 - facing));
             let glint = exp(-(ring - 0.5) * (ring - 0.5) * 40.0) * exp(-abs(q.y) * 1.8) * 0.05;
-            var through = (there * 0.75 + vec3<f32>(1.0, 0.72, 0.38) * glint * air.hour.z) * green * clear;
+            var through = (there * 0.75 + vec3<f32>(1.0, 0.72, 0.38) * glint * great) * green * clear;
             // Past the rings are the foot and the crown, in brass, lit by the flame between
             // them; and at night each ring over there catches a little of it.
             let brass = 1.0 - smoothstep(-1.24, -1.16, q.y) * (1.0 - smoothstep(1.02, 1.12, q.y));
-            let metal_far = vec3<f32>(0.42, 0.29, 0.13) * (exp(-abs(dot(q.xz, q.xz) - 0.25) * 2.0) * 0.16 * air.hour.z + dot(low, vec3<f32>(0.21, 0.72, 0.07)) * 0.45);
-            let ringed = vec3<f32>(1.0, 0.72, 0.38) * (0.012 + 0.030 * ring * ring) * (1.0 - bar) * air.hour.z;
+            let metal_far = vec3<f32>(0.42, 0.29, 0.13) * (exp(-abs(dot(q.xz, q.xz) - 0.25) * 2.0) * 0.16 * great + dot(low, vec3<f32>(0.21, 0.72, 0.07)) * 0.45);
+            let ringed = vec3<f32>(1.0, 0.72, 0.38) * (0.012 + 0.030 * ring * ring) * (1.0 - bar) * great;
             through += mix(ringed * green, metal_far, brass);
             let mirrored = sky_at(reflect(-pbr.V, n));
             let seen = mix(through, mirrored, 0.04 + 0.90 * pow(1.0 - facing, 5.0));
-            glassy = vec4<f32>(seen + vec3<f32>(1.0, 0.72, 0.38) * flame * air.hour.z, near);
+            glassy = vec4<f32>(seen + vec3<f32>(1.0, 0.72, 0.38) * flame * great, near);
         }
     }
 
@@ -1829,6 +1840,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             left = beside_things(p, pbr.N);
         }
         open *= left;
+        @if(SKIN) { open = hollow(open); }
         pbr.diffuse_occlusion = open;
         // Indoors the sky is only what the windows show of it.
         var indoors = -1;

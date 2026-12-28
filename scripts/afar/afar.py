@@ -11,7 +11,7 @@ SCRIPTS = os.path.dirname(HERE)
 WORK = "/home/kora/mindtide-work"
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"]
 HOT = {"zion": 0, "rhea": 85}
-LEAST_GB = {"zion": 15, "rhea": 8}
+LEAST_GB = {"zion": 15, "rhea": 20}
 SIDE_BY_SIDE = 2  # so many games of ours at once on zion, and one build beside them
 BUSY = 75  # what we end with when it is not our turn: build on kora instead, or wait
 

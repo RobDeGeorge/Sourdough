@@ -577,7 +577,7 @@ def shape(land):
         in_it = np.minimum(in_it, np.hypot(X - x, Y - y) - 7 * wide + land.noise(6, 2, 68) * 2)
         low = smooth(-46, -8, in_it) * 0.72 * (in_it < 0)
         land.z = land.z * (1 - low) + low * np.minimum(land.z, 0.55)
-        bed = np.interp(in_it, [-14, -7, -3, 0, 6, 13, 28], [9, 1.3, 0.4, 0.04, -0.28, -0.7, -1.4]) + 60 * (in_it < -14)
+        bed = np.interp(in_it, [-14, -7, -3, 0, 6, 13, 20, 28], [9, 1.3, 0.4, 0.04, -0.28, -0.9, -1.7, -2.2]) + 60 * (in_it < -14)
         land.z = np.minimum(land.z, bed)
     # Dunes on the bar towards the open sea; on the land side green down to the water, for reeds.
     outer = smooth(60 + 20 * S, 60 + 70 * S, X) * smooth(52, 30, d)
