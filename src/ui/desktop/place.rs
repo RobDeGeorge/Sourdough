@@ -8,7 +8,7 @@ use bevy::window::PrimaryWindow;
 use super::Panel;
 use super::chart::{EDGE, WIDE};
 use super::keep::Kept;
-use super::look::{GOLD, PEARL, bold, font, shadow};
+use super::look::{Theme, glass, rim, gold, pearl, bold, font, shadow};
 use crate::messages::ToUi;
 
 const LETTERS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
@@ -59,20 +59,29 @@ pub struct PlacePlugin;
 
 impl Plugin for PlacePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup).add_systems(Update, (hear, show)).add_systems(
+        app.add_systems(Startup, |commands: Commands| setup(commands, false)).add_systems(Update, (dress, hear, show).chain()).add_systems(
             PostUpdate,
             slide.after(crate::ui::report_facing).before(bevy::ui::UiSystems::Layout),
         );
     }
 }
 
-fn setup(mut commands: Commands) {
+/// On the terminal look the band is a window like the others: that is another frame, not only another color.
+fn dress(mut commands: Commands, theme: Res<Theme>, place: Query<Entity, With<Place>>, mut now: Local<bool>) {
+    if *now != theme.terminal() {
+        *now = theme.terminal();
+        place.iter().for_each(|e| commands.entity(e).despawn());
+        setup(commands, *now);
+    }
+}
+
+fn setup(mut commands: Commands, terminal: bool) {
     let top = commands
         .spawn((
             Place,
             GlobalZIndex(16),
             Visibility::Hidden,
-            Node { position_type: PositionType::Absolute, top: px(16), width: percent(100), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..default() },
+            Node { position_type: PositionType::Absolute, top: px(if terminal { EDGE } else { 16.0 }), width: percent(100), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..default() },
         ))
         .id();
     let dark = |at: f32, much: f32| ColorStop::percent(Color::srgba(0.03, 0.03, 0.05, much), at);
@@ -84,9 +93,13 @@ fn setup(mut commands: Commands) {
             BackgroundGradient::from(LinearGradient::to_right(vec![dark(0.0, 0.0), dark(18.0, 0.34), dark(82.0, 0.34), dark(100.0, 0.0)])),
         ))
         .id();
+    if terminal {
+        commands.entity(band).remove::<BackgroundGradient>().insert((BackgroundColor(glass()), BorderColor::from(rim())));
+        commands.entity(band).entry::<Node>().and_modify(|mut node| node.border = UiRect::all(px(1.5)));
+    }
     for mark in (0..360).step_by(5) {
         let (main, letter) = (mark % 90 == 0, mark % 45 == 0);
-        let color = if main { GOLD } else { PEARL };
+        let color = if main { gold() } else { pearl() };
         let high = if letter { 14.0 } else if mark % 15 == 0 { 10.0 } else { 5.0 };
         let node = Node { position_type: PositionType::Absolute, bottom: px(0), width: px(2), height: px(high), ..default() };
         commands.spawn((ChildOf(band), Mark(mark as f32), UiTransform::default(), node, BackgroundColor(color)));
@@ -104,21 +117,22 @@ fn setup(mut commands: Commands) {
         ChildOf(top),
         Node { position_type: PositionType::Absolute, top: px(-6), left: percent(50), margin: UiRect::left(px(-5)), width: px(10), height: px(10), ..default() },
         UiTransform::from_rotation(Rot2::degrees(45.0)),
-        BackgroundColor(GOLD),
+        BackgroundColor(gold()),
     ));
     // Both keep their width, or the line shifts about while you walk.
     commands.spawn((
         ChildOf(top),
-        Node { column_gap: px(20), margin: UiRect::top(px(2)), ..default() },
+        BackgroundColor(if terminal { glass() } else { Color::NONE }),
+        Node { column_gap: px(20), margin: UiRect::top(px(2)), padding: UiRect::horizontal(px(if terminal { 8.0 } else { 0.0 })), ..default() },
         children![
-            (Node { width: px(80), justify_content: JustifyContent::End, ..default() }, children![(Point, Text::new(""), bold(16.0), TextColor(GOLD), shadow())]),
-            (Node { width: px(320), ..default() }, children![(Numbers, Text::new(""), font(16.0), TextColor(PEARL), shadow())]),
+            (Node { width: px(80), justify_content: JustifyContent::End, ..default() }, children![(Point, Text::new(""), bold(16.0), TextColor(gold()), shadow())]),
+            (Node { width: px(320), ..default() }, children![(Numbers, Text::new(""), font(16.0), TextColor(pearl()), shadow())]),
         ],
     ));
 }
 
 fn show(kept: Res<Kept>, panel: Res<Panel>, mut place: Single<&mut Visibility, With<Place>>) {
-    let shown = kept.compass && !matches!(*panel, Panel::Arriving | Panel::Failed(_) | Panel::Paused | Panel::Picture);
+    let shown = kept.compass && !matches!(*panel, Panel::Arriving | Panel::Failed(_) | Panel::Paused | Panel::Picture | Panel::Person);
     place.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
 }
 

@@ -1,14 +1,17 @@
 //! The menu (Esc): lines and letters only. Number keys turn the page, arrows go from
 //! line to line and move what can be moved, Enter does it; the mouse can do all of that too.
 
+pub mod tiles;
+
 use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
+use bevy::text::LineHeight;
 use bevy::ui::{UiGlobalTransform, UiSystems};
 use bevy::window::PrimaryWindow;
 use std::collections::BTreeMap;
 
 use super::keep::{Heading, Kept};
-use super::look::{Act, BORDER, GOLD, MUTED, PANEL, PEARL, bold, font, words};
+use super::look::{Act, Theme, ink, next_theme, rim, gold, muted, glass, pearl, bold, font, words};
 use super::place::{compass, whereabouts};
 use super::{Panel, sky};
 use crate::graphics::CHOICES;
@@ -22,6 +25,13 @@ pub enum Page {
     Keys,
     Board,
     Notes,
+}
+
+impl Page {
+    /// By the name on its tab.
+    pub fn named(name: &str) -> Option<Self> {
+        PAGES.iter().find(|p| p.1 == name).map(|p| p.0)
+    }
 }
 
 const PAGES: [(Page, &str); 6] = [(Page::Main, "menu"), (Page::Settings, "settings"), (Page::Graphics, "graphics"), (Page::Keys, "keys"), (Page::Board, "board"), (Page::Notes, "notes")];
@@ -120,6 +130,8 @@ enum Item {
     ChartNotes,
     Compass,
     FullScreen,
+    /// Which colours: only with the terminal look.
+    Theme,
     Level,
     /// One of `CHOICES`.
     Graphic(usize),
@@ -140,7 +152,7 @@ fn items(page: Page) -> Vec<Item> {
         Page::Main => {
             let mut items = vec![
                 Item::Do(Act::Resume, "Resume"),
-                Item::Do(Act::Bookmark, "Bookmark Current View (C)"),
+                Item::Do(Act::Bookmark, "Bookmark This View (C)"),
                 Item::Do(Act::BackToStart, "Return to Where You Arrived"),
                 Item::Do(Act::OpenClaude, "Talk to Claude (Enter)"),
                 Item::Do(Act::OpenConsole, "Game Console (T)"),
@@ -186,6 +198,12 @@ fn at_bar(knob: Knob, along: f32) -> f32 {
     knob.on_a_step(least + part * (most - least))
 }
 
+/// The same on a bar of blocks, which has no brackets.
+fn along_blocks(knob: Knob, along: f32) -> f32 {
+    let (least, most, _) = knob.range();
+    knob.on_a_step(least + along.clamp(0.0, 1.0) * (most - least))
+}
+
 #[derive(Resource)]
 pub struct Menu {
     pub page: Page,
@@ -195,17 +213,27 @@ pub struct Menu {
     here: String,
     /// The bar the mouse holds.
     held: Option<usize>,
+    /// Whether there is a character page.
+    pub person: bool,
+    /// Whether it wears the terminal look.
+    terminal: bool,
 }
 
 impl Default for Menu {
     fn default() -> Self {
-        Self { page: Page::Main, row: 0, items: items(Page::Main), mode: "Walk", here: String::new(), held: None }
+        Self { page: Page::Main, row: 0, items: items(Page::Main), mode: "Walk", here: String::new(), held: None, person: false, terminal: false }
     }
 }
 
 impl Menu {
     pub fn turn_to(&mut self, page: Page) {
         (self.page, self.row, self.items, self.held) = (page, 0, items(page), None);
+        if page == Page::Main && self.person {
+            self.items.insert(3, Item::Do(Act::OpenPerson, "Who You Are"));
+        }
+        if page == Page::Settings && self.terminal {
+            self.items.insert(0, Item::Theme);
+        }
     }
 }
 
@@ -245,7 +273,7 @@ pub struct ScrollBar;
 /// To be put beside the `Scrolls`, in the same frame.
 pub fn scroll_bar() -> impl Bundle {
     let node = Node { position_type: PositionType::Absolute, right: px(3), width: px(5), ..default() };
-    (ScrollBar, Visibility::Hidden, BackgroundColor(BORDER), node)
+    (ScrollBar, Visibility::Hidden, BackgroundColor(rim()), node)
 }
 
 /// Where the bar begins and how long it is, in a frame so high; nothing if all can be seen.
@@ -286,9 +314,27 @@ pub struct MenuPlugin;
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Menu>()
+            .init_resource::<tiles::Paces>()
             .add_systems(Startup, setup)
+            .add_systems(Update, ((rebuild, tiles::fit, tiles::paint).chain().after(paint), tiles::remember, tiles::blur.after(super::press_keys)))
             .add_systems(Update, (hear, sky::name, keys.before(super::press_keys), (fill, paint).chain().after(super::press_keys), speed))
             .add_systems(PostUpdate, (mouse, wheel, show_bars).chain().after(UiSystems::PostLayout));
+    }
+}
+
+/// The other look has other parts: the menu is made anew when the look changes, not when only its colours do.
+fn rebuild(mut commands: Commands, theme: Res<Theme>, mut menu: ResMut<Menu>, mut pictures: ResMut<Assets<Image>>, cards: Query<Entity, With<Card>>) {
+    if menu.terminal == theme.terminal() {
+        return;
+    }
+    menu.terminal = theme.terminal();
+    let page = menu.page;
+    menu.turn_to(page);
+    cards.iter().for_each(|card| commands.entity(card).despawn());
+    if menu.terminal {
+        tiles::setup(&mut commands, &mut pictures);
+    } else {
+        setup(commands, pictures);
     }
 }
 
@@ -305,25 +351,25 @@ fn setup(mut commands: Commands, mut pictures: ResMut<Assets<Image>>) {
     let card = commands
         .spawn((
             ChildOf(veil),
-            BackgroundColor(PANEL),
-            BorderColor::from(GOLD),
+            BackgroundColor(glass()),
+            BorderColor::from(gold()),
             Node { width: px(sky::WIDE + 2.0), max_width: percent(96), height: px(680), max_height: percent(94), border: UiRect::all(px(1)), flex_direction: FlexDirection::Column, ..default() },
         ))
         .id();
     let line = |edge: UiRect| Node { border: edge, flex_shrink: 0.0, ..default() };
     let head = commands
-        .spawn((ChildOf(card), BorderColor::from(BORDER), Node { height: px(sky::HIGH), overflow: Overflow::clip(), ..line(UiRect::bottom(px(1))) }))
+        .spawn((ChildOf(card), BorderColor::from(rim()), Node { height: px(sky::HIGH), overflow: Overflow::clip(), ..line(UiRect::bottom(px(1))) }))
         .id();
     sky::spawn(&mut commands, head, &mut pictures);
-    let tabs = commands.spawn((ChildOf(card), BorderColor::from(BORDER), line(UiRect::bottom(px(1))))).id();
+    let tabs = commands.spawn((ChildOf(card), BorderColor::from(rim()), line(UiRect::bottom(px(1))))).id();
     for (page, name) in PAGES {
         commands.spawn((
             ChildOf(tabs),
             Tab(page),
-            BorderColor::from(BORDER),
+            BorderColor::from(rim()),
             BackgroundColor(Color::NONE),
             Node { padding: UiRect::axes(px(16), px(9)), ..line(UiRect::right(px(1))) },
-            children![(Text::new(name), font(14.0), TextColor(MUTED))],
+            children![(Text::new(name), font(14.0), TextColor(muted()))],
         ));
     }
     commands.spawn((
@@ -335,9 +381,9 @@ fn setup(mut commands: Commands, mut pictures: ResMut<Assets<Image>>) {
     commands.spawn((ChildOf(card), scroll_bar()));
     commands.spawn((
         ChildOf(card),
-        BorderColor::from(BORDER),
+        BorderColor::from(rim()),
         Node { justify_content: JustifyContent::SpaceBetween, padding: UiRect::axes(px(20), px(9)), ..line(UiRect::top(px(1))) },
-        children![(Here, words("", 12.0, MUTED)), words("1-6 pages · arrows move · Esc resumes", 12.0, MUTED)],
+        children![(Here, words("", 12.0, muted())), words("1-6 pages · arrows move · Esc resumes", 12.0, muted())],
     ));
 }
 
@@ -384,6 +430,7 @@ fn use_item(item: &Item, step: f32, kept: &mut Kept, heading: &mut Heading, now:
         Item::ChartNotes => kept.chart_notes = !kept.chart_notes,
         Item::Compass => kept.compass = !kept.compass,
         Item::FullScreen => kept.full_screen = !kept.full_screen,
+        Item::Theme => kept.theme = next_theme(&kept.theme, step >= 0.0).into(),
         Item::Level => kept.graphics.turn(step >= 0.0),
         Item::Graphic(i) => kept.graphics.step(&CHOICES[*i], step >= 0.0),
     }
@@ -501,13 +548,24 @@ fn mouse(
         return menu.turn_to(tab.0);
     }
     if let Some(held) = menu.held {
-        if let Item::Slide(knob, _) = menu.items[held]
-            && let Some((_, node, place)) = bars.iter().find(|(bar, ..)| bar.0 == held)
+        if let Some((_, node, place)) = bars.iter().find(|(bar, ..)| bar.0 == held)
             && let Some(point) = node.normalize_point(*place, at)
         {
-            let to = at_bar(knob, point.x + 0.5);
-            if to != value(knob, &kept, &heading, now) {
-                slide(knob, to, &mut kept, &mut heading, now, &mut game);
+            let along = point.x + 0.5;
+            match menu.items[held] {
+                Item::Slide(knob, _) => {
+                    let to = if menu.terminal { along_blocks(knob, along) } else { at_bar(knob, along) };
+                    if to != value(knob, &kept, &heading, now) {
+                        slide(knob, to, &mut kept, &mut heading, now, &mut game);
+                    }
+                }
+                Item::Graphic(i) => {
+                    let to = tiles::step_at(CHOICES[i].steps.len(), along);
+                    if CHOICES[i].steps[to].0 != kept.graphics.get(CHOICES[i].what) {
+                        kept.graphics.put(&CHOICES[i], to);
+                    }
+                }
+                _ => {}
             }
         }
         return;
@@ -521,8 +579,8 @@ fn mouse(
     if menu.row != row {
         menu.row = row;
     }
-    if click && matches!(item, Item::Slide(..)) {
-        let on_bar = bars.iter().any(|(bar, node, place)| bar.0 == row && node.contains_point(*place, at));
+    let on_bar = bars.iter().any(|(bar, node, place)| bar.0 == row && node.contains_point(*place, at));
+    if click && (matches!(item, Item::Slide(..)) || on_bar) {
         menu.held = on_bar.then_some(row);
     } else if click {
         use_item(&item, 1.0, &mut kept, &mut heading, now, &mut acts, &mut game);
@@ -547,8 +605,9 @@ pub fn wheel(
 }
 
 /// The lines of the page that is open.
-fn fill(mut commands: Commands, menu: Res<Menu>, mut pane: Single<(Entity, &mut ScrollPosition), With<Pane>>, mut shown: Local<Option<Page>>) {
-    if shown.replace(menu.page) == Some(menu.page) {
+fn fill(mut commands: Commands, menu: Res<Menu>, mut pane: Single<(Entity, &mut ScrollPosition), With<Pane>>, mut shown: Local<Option<(Page, usize, Entity)>>) {
+    let now = (menu.page, menu.items.len(), pane.0);
+    if shown.replace(now) == Some(now) {
         return;
     }
     let into = pane.0;
@@ -556,38 +615,42 @@ fn fill(mut commands: Commands, menu: Res<Menu>, mut pane: Single<(Entity, &mut 
     commands.entity(into).despawn_children();
     let wide = |width: f32| Node { width: px(width), flex_shrink: 0.0, ..default() };
     for (i, item) in menu.items.iter().enumerate() {
+        if menu.terminal {
+            tiles::row(&mut commands, into, i, item);
+            continue;
+        }
         let row = commands.spawn((ChildOf(into), Row(i), Node { padding: UiRect::vertical(px(5)), column_gap: px(12), flex_shrink: 0.0, ..default() })).id();
         let graphic = menu.page == Page::Graphics;
         let setting = graphic || menu.page == Page::Settings;
-        commands.spawn((ChildOf(row), Label(i), words("", 14.0, PEARL), wide(if setting { 215.0 } else { 600.0 })));
+        commands.spawn((ChildOf(row), Label(i), words("", 14.0, pearl()), wide(if setting { 215.0 } else { 600.0 })));
         if matches!(item, Item::Slide(..)) {
             commands.spawn((
                 ChildOf(row),
                 Bar(i),
-                words("", 14.0, GOLD),
-                children![(BarRest(i), TextSpan::new(""), font(14.0), TextColor(GOLD.with_alpha(0.35))), (TextSpan::new("]"), font(14.0), TextColor(GOLD))],
+                words("", 14.0, gold()),
+                children![(BarRest(i), TextSpan::new(""), font(14.0), TextColor(gold().with_alpha(0.35))), (TextSpan::new("]"), font(14.0), TextColor(gold()))],
             ));
             commands.spawn((ChildOf(row), Node { flex_grow: 1.0, ..default() }));
         }
         if setting {
-            commands.spawn((ChildOf(row), Value(i), words("", 14.0, GOLD), if graphic { wide(160.0) } else { default() }));
+            commands.spawn((ChildOf(row), Value(i), words("", 14.0, gold()), if graphic { wide(160.0) } else { default() }));
         }
         if graphic {
-            commands.spawn((ChildOf(row), Costs(i), words("", 12.0, MUTED), Node { flex_shrink: 1.0, ..default() }));
+            commands.spawn((ChildOf(row), Costs(i), words("", 12.0, muted()), Node { flex_shrink: 1.0, ..default() }));
         }
     }
-    if menu.page == Page::Graphics {
-        commands.spawn((ChildOf(into), Speed, words("", 14.0, PEARL), Node { margin: UiRect::top(px(18)), flex_shrink: 0.0, ..default() }));
-        commands.spawn((ChildOf(into), words("Everything changes at once. Close the menu to see the world as it is then.", 12.0, MUTED), Node { margin: UiRect::top(px(6)), flex_shrink: 0.0, ..default() }));
+    if menu.page == Page::Graphics && !menu.terminal {
+        commands.spawn((ChildOf(into), Speed, words("", 14.0, pearl()), Node { margin: UiRect::top(px(18)), flex_shrink: 0.0, ..default() }));
+        commands.spawn((ChildOf(into), words("Everything changes at once. Close the menu to see the world as it is then.", 12.0, muted()), Node { margin: UiRect::top(px(6)), flex_shrink: 0.0, ..default() }));
     }
     if matches!(menu.page, Page::Board | Page::Notes) {
-        commands.spawn((ChildOf(into), words("Reading…", 13.0, MUTED)));
+        commands.spawn((ChildOf(into), words("Reading…", 13.0, muted())));
     }
     if menu.page == Page::Keys {
         for (key, does) in KEYS {
             let row = commands.spawn((ChildOf(into), Node { column_gap: px(14), margin: UiRect::bottom(px(5)), flex_shrink: 0.0, ..default() })).id();
-            commands.spawn((ChildOf(row), Text::new(key), bold(14.0), TextColor(GOLD), wide(125.0)));
-            commands.spawn((ChildOf(row), words(does, 14.0, PEARL), Node { flex_shrink: 1.0, ..default() }));
+            commands.spawn((ChildOf(row), Text::new(key), bold(14.0), TextColor(gold()), wide(125.0)));
+            commands.spawn((ChildOf(row), words(does, 14.0, pearl()), Node { flex_shrink: 1.0, ..default() }));
         }
     }
 }
@@ -607,10 +670,10 @@ fn paint(
         Query<(&BarRest, &mut TextSpan)>,
         Query<(&Value, &mut Text)>,
         Query<&mut TextColor>,
-        Single<&mut Text, With<Here>>,
+        Query<&mut Text, With<Here>>,
     )>,
     mut lights: Query<(&sky::Light, &mut Node, &mut Visibility), Without<sky::Beam>>,
-    mut beam: Single<&mut Visibility, With<sky::Beam>>,
+    mut beam: Option<Single<&mut Visibility, With<sky::Beam>>>,
     mut drawn: Local<Option<f32>>,
 ) {
     let open = matches!(*panel, Panel::Paused);
@@ -621,11 +684,14 @@ fn paint(
     let now = time.elapsed_secs();
     let hour = (value(Knob::Hour, &kept, &heading, now) * 4.0).floor() / 4.0;
     if drawn.replace(hour) != Some(hour) {
-        sky::turn(hour, &mut lights, &mut beam);
+        // The drawing is only at the head of the old look.
+        if let Some(beam) = beam.as_mut() {
+            sky::turn(hour, &mut lights, beam);
+        }
     }
     for (tab, mut ground, below) in &mut tabs {
         let on = tab.0 == menu.page;
-        ground.set_if_neq(BackgroundColor(if on { GOLD } else { Color::NONE }));
+        ground.set_if_neq(BackgroundColor(if on { gold() } else { Color::NONE }));
         for &letters in below {
             if let Ok(mut face) = faces.get_mut(letters) {
                 let weight = if on { bold(14.0) } else { font(14.0) }.weight;
@@ -634,16 +700,19 @@ fn paint(
                 }
             }
             if let Ok(mut color) = texts.p4().get_mut(letters) {
-                color.set_if_neq(TextColor(if on { Color::srgb(0.043, 0.039, 0.047) } else { MUTED }));
+                color.set_if_neq(TextColor(if on { ink() } else { muted() }));
             }
         }
     }
-    texts.p5().set_if_neq(Text(menu.here.clone()));
+    for mut text in &mut texts.p5() {
+        text.set_if_neq(Text(menu.here.clone()));
+    }
     let on = |yes: bool| if yes { "[x] on" } else { "[ ] off" }.to_string();
     for (label, mut text, mut color) in &mut texts.p0() {
         let Some(item) = menu.items.get(label.0) else { continue };
         let here = menu.row == label.0;
         let name = match item {
+            Item::Do(_, name) if menu.terminal => tiles::label(name, here),
             Item::Do(_, name) => format!("{}{name}", if here { "> " } else { "  " }),
             Item::Travel { name, .. } => format!("{}Travel to {name}", if here { "> " } else { "  " }),
             Item::Slide(_, name) => name.to_string(),
@@ -655,11 +724,13 @@ fn paint(
             Item::ChartNotes => "Notes on the Map".into(),
             Item::Compass => "Compass and Place".into(),
             Item::FullScreen => "Full Screen (F11)".into(),
+            Item::Theme => "Theme".into(),
             Item::Level => "All of It".into(),
             Item::Graphic(i) => CHOICES[*i].name.into(),
         };
+        let name = if menu.terminal && !matches!(item, Item::Do(..) | Item::Travel { .. }) { tiles::label(&name, here) } else { name };
         text.set_if_neq(Text(name));
-        color.set_if_neq(TextColor(if here { GOLD } else { PEARL }));
+        color.set_if_neq(TextColor(if here { gold() } else { pearl() }));
     }
     for (value_of, mut text) in &mut texts.p3() {
         let words = match menu.items.get(value_of.0) {
@@ -672,6 +743,7 @@ fn paint(
             Some(Item::ChartNotes) => on(kept.chart_notes),
             Some(Item::Compass) => on(kept.compass),
             Some(Item::FullScreen) => on(kept.full_screen),
+            Some(Item::Theme) => format!("< {} >", kept.theme),
             Some(Item::Level) => format!("< {} >", kept.graphics.level.name()),
             Some(Item::Graphic(i)) => kept.graphics.words(&CHOICES[*i]),
             _ => continue,

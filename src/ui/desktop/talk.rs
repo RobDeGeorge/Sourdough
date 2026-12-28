@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use super::here::{Here, Seen, look};
 use super::keep::Kept;
-use super::look::{BORDER, GOLD, MUTED, PEARL, bold, font, words};
+use super::look::{rim, gold, muted, pearl, bold, font, words};
 use super::net::{Heard, Net};
 use super::notes::since;
 use super::terminal::{Kind, Terminals, Which};
@@ -168,12 +168,12 @@ fn show(commands: &mut Commands, into: Entity, text: &str, step: bool, until: Du
     let ground = (Fades(until), ChildOf(into), BackgroundColor(Color::srgba(0.043, 0.039, 0.047, 0.80)), TextLayout { linebreak: LineBreak::WordOrCharacter, ..default() });
     let frame = |x: f32, y: f32| Node { border: UiRect::left(px(2)), padding: UiRect::axes(px(x), px(y)), ..default() };
     if step {
-        commands.spawn((ground, Step, words(text, 12.0, MUTED), BorderColor::from(BORDER), Node { align_self: AlignSelf::FlexStart, ..frame(12.0, 3.0) }));
+        commands.spawn((ground, Step, words(text, 12.0, muted()), BorderColor::from(rim()), Node { align_self: AlignSelf::FlexStart, ..frame(12.0, 3.0) }));
         return;
     }
     let long = text.chars().count() > 600;
     let text = if long { format!("{}… Enter shows the rest", text.chars().take(560).collect::<String>()) } else { text.into() };
-    commands.spawn((ground, Text::new("claude "), bold(14.0), TextColor(GOLD), LineHeight::RelativeToFont(1.5), BorderColor::from(GOLD), frame(12.0, 8.0), children![(TextSpan::new(text), font(14.0), TextColor(PEARL))]));
+    commands.spawn((ground, Text::new("claude "), bold(14.0), TextColor(gold()), LineHeight::RelativeToFont(1.5), BorderColor::from(gold()), frame(12.0, 8.0), children![(TextSpan::new(text), font(14.0), TextColor(pearl()))]));
 }
 
 fn fade(mut commands: Commands, time: Res<Time<Real>>, panel: Res<Panel>, rows: Query<(Entity, &Fades)>, mut stack: Single<&mut Visibility, With<Stack>>) {

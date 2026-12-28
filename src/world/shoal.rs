@@ -44,7 +44,7 @@ const SEEN: f32 = 45.0;
 const CLOSE: f32 = 3.0;
 
 /// What a shoal may ask about where it is.
-trait Water {
+pub(super) trait Water {
     /// The bed and the surface there, if there is water.
     fn at(&self, p: Vec2) -> Option<(f32, f32)>;
     /// Something solid along this way within so many metres: how far, and which way it faces.
@@ -240,17 +240,17 @@ impl Fish {
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-struct FishMaterial {
-    /// The level of the water.
+pub(super) struct FishMaterial {
+    /// The level of the water; how long the fish is; 1 for one that lies on its side.
     #[uniform(0)]
-    sea: Vec4,
+    pub(super) sea: Vec4,
     #[texture(1)]
     #[sampler(2)]
-    skin: Handle<Image>,
+    pub(super) skin: Handle<Image>,
     #[texture(3)]
-    silver: Handle<Image>,
+    pub(super) silver: Handle<Image>,
     #[uniform(100)]
-    air: Air,
+    pub(super) air: Air,
 }
 
 impl Material for FishMaterial {
@@ -277,9 +277,17 @@ impl Material for FishMaterial {
     }
 }
 
-/// The middle of each shoal, for whoever wants to look at it.
-#[derive(Resource, Default)]
-pub struct Heart(pub [Vec3; HOMES.len()]);
+/// The middle of each shoal, for whoever wants to look at it; after them the larger fish (`fishes.rs`).
+#[derive(Resource)]
+pub struct Heart(pub Vec<Vec3>);
+
+impl Default for Heart {
+    fn default() -> Self {
+        Self(vec![Vec3::ZERO; HOMES.len() + super::fishes::GROUPS.len()])
+    }
+}
+
+pub(super) const SHOALS: usize = HOMES.len();
 
 pub struct ShoalPlugin;
 
@@ -317,23 +325,23 @@ fn begin(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>
     let file = "things/small_fish/small_fish.glb";
     let shape = |mesh| assets.load(GltfAssetLabel::Primitive { mesh, primitive: 0 }.from_asset(file));
     let picture = |n| assets.load(GltfAssetLabel::Texture(n).from_asset(file));
-    let paint = paints.add(FishMaterial { sea: Vec4::ZERO, skin: picture(0), silver: picture(1), air: Air::of(&area) });
+    let paint = paints.add(FishMaterial { sea: Vec4::new(0.0, 0.110, 0.0, 0.0), skin: picture(0), silver: picture(1), air: Air::of(&area) });
     commands.insert_resource(Shoals { shapes: [shape(1), shape(0)], paint, schools: HOMES.iter().map(|_| None).collect(), settled: [false, area.id != "island_cove"], before: None });
 }
 
-struct Around<'a, 'w, 's> {
-    level: f32,
-    middle: f32,
-    surf: &'a Surf,
+pub(super) struct Around<'a, 'w, 's> {
+    pub(super) level: f32,
+    pub(super) middle: f32,
+    pub(super) surf: &'a Surf,
     /// Land in tiles knows the bed where the waves of the cove do not reach.
-    land: Option<(&'a Land, &'a Plan, &'a Assets<Raw>)>,
-    off: Vec2,
-    space: &'a SpatialQuery<'w, 's>,
+    pub(super) land: Option<(&'a Land, &'a Plan, &'a Assets<Raw>)>,
+    pub(super) off: Vec2,
+    pub(super) space: &'a SpatialQuery<'w, 's>,
 }
 
 impl Around<'_, '_, '_> {
     /// Whether the bed all round a home can be asked for yet.
-    fn known(&self, home: Vec2) -> bool {
+    pub(super) fn known(&self, home: Vec2) -> bool {
         self.surf.spot(home).is_some()
             || self.land.is_some_and(|(land, plan, raws)| (0..8).all(|i| land.spot(plan, raws, home + Vec2::from_angle(i as f32 * PI / 4.0) * (LOOKED + 4.0)).is_some()))
     }

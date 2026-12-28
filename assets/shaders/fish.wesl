@@ -1,4 +1,4 @@
-// Small fish: src/world/shoal.rs. The body is bent here, and lit as something thin and silver that
+// Small fish: src/world/shoal.rs, and the larger ones: fishes.rs. The body is bent here, and lit as something thin and silver that
 // hangs in green water: the back dark, the flank a mirror that shows the water, and now and then the sun.
 import bevy_pbr::render::forward_io::{Vertex, VertexOutput, decompress_vertex};
 import bevy_pbr::render::mesh_functions;
@@ -8,15 +8,13 @@ import super::air::{air, eye_under, hash2, open_water, sky_at, sky_light, throug
 import super::sea_life::{came_in, light_net};
 
 struct Water {
-    level: vec4<f32>, // x: how high the sea stands
+    level: vec4<f32>, // x: how high the sea stands, y: metres from nose to tail, z: 1 for one that lies on its side
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> water: Water;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var skin: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var skin_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var silver: texture_2d<f32>;
-
-const LONG: f32 = 0.110; // metres from nose to tail
 
 // `sway` in blender/small_fish.py: how far to the side, in lengths of the fish, and how fast that grows
 // towards the tail. `u` 0 at the nose, 1 at the tip of the tail.
@@ -39,7 +37,7 @@ fn vertex(raw: Vertex) -> VertexOutput {
     let own = f32(tag >> 24u) / 255.0;
     let bent = sway(v.uv.x, beat, effort, curl);
     var at = v.position;
-    at.x += bent.x * LONG;
+    at.x += bent.x * water.level.y;
     // The skin turns with the bend; the tail lies at +z.
     let normal = normalize(vec3<f32>(v.normal.x, v.normal.y, v.normal.z - v.normal.x * bent.y) + vec3<f32>(0.0, 1e-5, 0.0));
     out.world_normal = mesh_functions::mesh_normal_local_to_world(normal, raw.instance_index);
@@ -62,7 +60,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let made = textureSample(silver, skin_sampler, in.uv);
     let solid = tint.a * color.a;
     // From some way off that would only sparkle, so there a fin is there or not.
-    let cut = mix(hash2(floor(in.position.xy) + 0.5) * 0.9 + 0.05, 0.55, smoothstep(0.8, 2.0, distance(p, eye)));
+    let large = water.level.y / 0.110;
+    let cut = mix(hash2(floor(in.position.xy) + 0.5) * 0.9 + 0.05, 0.55, smoothstep(0.8 * large, 2.0 * large, distance(p, eye)));
     if solid < 0.98 && solid < cut { discard; }
 
     let V = normalize(eye - p + vec3<f32>(0.0, 1e-5, 0.0));
@@ -100,7 +99,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let tips = smoothstep(0.10, 0.62, N.y) * step(0.3, mirror);
     c += (sky_light(vec3<f32>(0.0, 1.0, 0.0)) * left * 0.55 + sun * 0.42) * tips * mirror;
     // The back is darker than the water it is seen against.
-    c *= 1.0 - 0.72 * smoothstep(0.35, 0.85, N.y) * (1.0 - step(0.3, mirror));
+    c *= 1.0 - 0.72 * smoothstep(0.35, 0.85, N.y) * (1.0 - step(0.3, mirror)) * (1.0 - water.level.z);
 
     var alpha = 1.0;
     if eye_under(p) <= 0.0 {
