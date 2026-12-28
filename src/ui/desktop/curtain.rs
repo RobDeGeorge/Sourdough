@@ -54,6 +54,15 @@ pub struct Curtain {
     quiet: u32,
 }
 
+impl Curtain {
+    /// The world stands and the loader still hides it: whatever of the interface is seen while playing is shown
+    /// already, under the loader. It is drawn by the world's camera, by programs that would else be asked for only
+    /// once the loader has gone, and then the player stands there without map, card and menu until they are made.
+    pub fn hides(&self) -> bool {
+        self.down
+    }
+}
+
 pub struct CurtainPlugin;
 
 impl Plugin for CurtainPlugin {

@@ -7,6 +7,7 @@ use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
 use bevy::ui::{UiTransform, Val2};
 
+use super::curtain::Curtain;
 use super::Panel;
 use super::keep::Kept;
 use super::look::{Theme, glass, muted, rim, gold, pearl, bold, font, shadow};
@@ -242,7 +243,7 @@ fn marks(places: impl Iterator<Item = Vec2>, notes: &[Vec2]) -> (usize, [Vec4; M
 
 fn show(
     kept: Res<Kept>,
-    panel: Res<Panel>,
+    (panel, curtain): (Res<Panel>, Res<Curtain>),
     known: Res<Known>,
     switches: Option<Res<Switches>>,
     (charts, assets): (Res<Assets<Chart>>, Res<AssetServer>),
@@ -257,8 +258,8 @@ fn show(
     // Without its picture the map's letters would hang in the sky by themselves.
     let painted = charts.get(&island.0).is_some_and(|c| assets.is_loaded(&c.island));
     // As the compass: not under the menu. The card makes way for whatever is open at the bottom.
-    let map = wanted && painted && MAPS.contains(&known.area.as_str()) && !matches!(*panel, Panel::Arriving | Panel::Failed(_) | Panel::Paused | Panel::Picture | Panel::Person);
-    let card = wanted && matches!(*panel, Panel::None);
+    let map = wanted && painted && MAPS.contains(&known.area.as_str()) && (curtain.hides() || !matches!(*panel, Panel::Arriving | Panel::Failed(_) | Panel::Paused | Panel::Picture | Panel::Person));
+    let card = wanted && (curtain.hides() || matches!(*panel, Panel::None));
     let seen = |yes: bool| if yes { Visibility::Inherited } else { Visibility::Hidden };
     parts.p0().set_if_neq(seen(map));
     parts.p1().set_if_neq(seen(card));
