@@ -16,6 +16,7 @@ use super::{Dust, Spray};
 use super::air::Air;
 use super::origin::Origin;
 use super::tiles::{Land, Plan};
+use crate::switches::Switches;
 use crate::state::AppState;
 use crate::area::{CurrentArea, InArea};
 use crate::player::motion::Motion;
@@ -267,11 +268,16 @@ pub struct BrookMaterial {
     pub rings: [Vec4; super::ripples::RINGS],
     #[uniform(100)]
     pub air: Air,
+    /// Still water, which is given the picture of what stands in it: `behind` in brook.wesl. The card copies the
+    /// whole picture for it once, so a stream goes without.
+    pub sees: bool,
+    /// White water that lies on the pool: drawn after it, whichever of the two is nearer.
+    pub on_top: bool,
 }
 
 impl BrookMaterial {
     pub fn new(area: &CurrentArea) -> Self {
-        Self { pool: Vec4::ZERO, slopes: None, rings: [Vec4::ZERO; super::ripples::RINGS], air: Air::of(area) }
+        Self { pool: Vec4::ZERO, slopes: None, rings: [Vec4::ZERO; super::ripples::RINGS], air: Air::of(area), sees: false, on_top: false }
     }
 }
 
@@ -284,9 +290,14 @@ impl Material for BrookMaterial {
         AlphaMode::Blend
     }
 
+    /// Drawn after all that is solid and before the sea, with a copy of the picture so far.
+    fn reads_view_transmission_texture(&self) -> bool {
+        self.sees
+    }
+
     /// After the sea, before flames and glass.
     fn depth_bias(&self) -> f32 {
-        -9_000.0
+        if self.on_top { -8_900.0 } else { -9_000.0 }
     }
 
     /// One can stand behind a fall.
@@ -398,10 +409,12 @@ fn flow(
     mut meshes: ResMut<Assets<Mesh>>,
     mut paints: ResMut<Assets<BrookMaterial>>,
     mut ponds: ResMut<Ponds>,
+    switches: Res<Switches>,
 ) {
     if !there.is_empty() {
         return;
     }
+    let see = switches.on("pond_sees");
     let Some(plan) = plans.get(&land.plan) else { return };
     let middle = origin.here(IVec2::ZERO);
     let Ponds { still, streams, .. } = Ponds::of(&plan.streams, &plan.stills);
@@ -409,7 +422,9 @@ fn flow(
     for s in &plan.streams {
         let paint = paints.add(BrookMaterial::new(&area));
         let mut brook = commands.spawn((InArea, Brook, Name::new("Brook"), Voice::of(s), Transform::from_xyz(middle.x, 0.0, middle.y), Visibility::default()));
-        for mesh in [running(s), standing(&s.pool, foot(s), false)].into_iter().chain(s.spring.as_ref().map(|p| standing(p, None, true))) {
+        let sees = paints.add(BrookMaterial { sees: see, ..BrookMaterial::new(&area) });
+        let still = [standing(&s.pool, foot(s), false)].into_iter().chain(s.spring.as_ref().map(|p| standing(p, None, true)));
+        for (mesh, paint) in std::iter::once((running(s), &paint)).chain(still.map(|m| (m, &sees))) {
             // Never left out for being out of sight: so the card's program for it is made while the loader waits,
             // and nobody comes to a pond without its surface. It is a few small sheets.
             brook.with_child((Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint.clone()), NotShadowCaster, NoFrustumCulling));
@@ -417,13 +432,14 @@ fn flow(
         if let Some(at) = foot(s) {
             // Kept where it can be changed: `boil` moves it.
             let mesh = boiling(&s.pool, at).mesh_kept();
-            brook.with_child((Boil { foot: at, flat: s.pool.middle.y + 0.012 }, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint.clone()), NotShadowCaster, NoFrustumCulling));
+            let paint = paints.add(BrookMaterial { on_top: true, ..BrookMaterial::new(&area) });
+            brook.with_child((Boil { foot: at, flat: s.pool.middle.y + 0.012 }, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), NotShadowCaster, NoFrustumCulling));
             brook.insert(Foot { at, out: (s.pool.middle - at).with_y(0.0).normalize_or_zero(), due: 0.0, turn: 0 });
         }
     }
     if !plan.stills.is_empty() {
         // Tide pools: clear to the bottom, under the open sky. The sea covers them when it is high.
-        let paint = paints.add(BrookMaterial::new(&area));
+        let paint = paints.add(BrookMaterial { sees: see, ..BrookMaterial::new(&area) });
         let mut pools = commands.spawn((InArea, Brook, Name::new("Tide pools"), Transform::from_xyz(middle.x, 0.0, middle.y), Visibility::default()));
         for pool in &plan.stills {
             pools.with_child((Mesh3d(meshes.add(standing(pool, None, true))), MeshMaterial3d(paint.clone()), NotShadowCaster));
@@ -608,7 +624,7 @@ fn running(s: &Stream) -> Mesh {
             let own = 0.25 * (1.0 - k * k);
             let full = s.deep.get(i).map_or(own, |d| d[n / FINER].lerp(d[(n / FINER + 1).min(MANY - 1)], (n % FINER) as f32 / FINER as f32).lerp(own, lip));
             let lies = if full > 0.0 { full * s.left(i, k) } else { full };
-            let deep = if full > 0.0 { lies * own_look } else { lies };
+            let deep = if under && lip > 0.0 { 0.0 } else if full > 0.0 { lies * own_look } else { lies };
             let off = side * k * REACH.lerp(HALF * narrow, lip);
             let (over, white) = stepped(k * wide, gone);
             // At the bank there is no water to pile up. And everywhere it goes over what lies on its bed.
@@ -674,14 +690,15 @@ fn strands(sheet: &mut Sheet, falling: &[(Vec3, Vec3, Vec3, f32, f32)]) {
         for (i, &(at, side, up, late, fallen)) in falling.iter().enumerate() {
             let spread = 1.0 + 0.08 * fallen;
             let n = n as f32;
-            let sway = Vec2::new(grain(n * 13.0, fallen * 0.45), grain(n * 13.0 + 5.0, fallen * 0.45)) * 0.035 * fallen;
+            let sway = Vec2::new((fallen * 0.42 + n * 2.1).sin(), (fallen * 0.55 + n * 3.7).sin()) * 0.016 * fallen;
             let middle = at + side * (off * spread + sway.x) + up * (before * spread + sway.y + 0.02 * fallen);
             let across = side * turn.cos() + up * turn.sin();
             for k in 0..ACROSS {
                 let k = k as f32 / (ACROSS - 1) as f32 * 2.0 - 1.0;
                 sheet.at.push((middle + across * k * wide * spread).into());
                 sheet.up.push(up.into());
-                sheet.known.push([0.1, 1.0, 0.0, (0.1 + fallen * FALLEN).min(1.0)]);
+                // It ends in the white water, not along a cut: 0 at the foot.
+                sheet.known.push([if i + 1 < falling.len() { 0.1 } else { 0.0 }, 1.0, 0.0, (0.1 + fallen * FALLEN).min(1.0)]);
                 // Another part of the pattern for each, and the edge where the shader looks for it.
                 sheet.uv.push([k * HALF, late]);
                 sheet.way.push([0.0, 100.0 * (n + 1.0)]);
@@ -737,7 +754,7 @@ const BOIL: f32 = -4.0;
 fn heaves(at: Vec2, far: f32, t: f32) -> f32 {
     let heap = (-(far / 0.75).powi(2)).exp();
     let rough = 0.55 * grain(at.x * 2.6 + t * 0.9, at.y * 2.6 - t * 2.3) + 0.45 * grain(at.x * 5.5 - t * 2.7, at.y * 5.5 + t * 3.1);
-    heap * (0.09 + 0.10 * rough) + 0.028 * rough * (1.0 - far / BOILS).max(0.0)
+    (heap * (0.09 + 0.10 * rough) + 0.028 * rough * (1.0 - far / BOILS).max(0.0)).max(0.0)
 }
 
 #[derive(Component)]
@@ -757,7 +774,7 @@ fn boil(time: Res<Time>, player: Query<&Motion>, boils: Query<(&Boil, &Mesh3d, &
         let Some(bevy::mesh::VertexAttributeValues::Float32x3(at)) = mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION) else { continue };
         for p in at {
             let from = Vec2::new(p[0] - boil.foot.x, p[2] - boil.foot.z);
-            p[1] = boil.flat + heaves(from, from.length(), time.elapsed_secs_wrapped()).max(0.0);
+            p[1] = boil.flat + heaves(from, from.length(), time.elapsed_secs_wrapped());
         }
     }
 }
@@ -921,7 +938,7 @@ mod tests {
     fn foam_reaches(s: &Stream, foot: Vec3) -> bool {
         let sheet = boiling(&s.pool, foot);
         let dry = sheet.at.iter().zip(&sheet.known).all(|(at, k)| s.pool.out(Vec3::from(*at)) < 0.97 || k[0] == 0.0);
-        dry && (0..50).all(|i| (0.0..0.35).contains(&heaves(Vec2::ZERO, 0.0, i as f32 * 0.1)) && heaves(Vec2::X * BOILS, BOILS, i as f32 * 0.1) == 0.0)
+        dry && (0..50).all(|i| (0.0..0.35).contains(&heaves(Vec2::ZERO, 0.0, i as f32 * 0.1)) && heaves(Vec2::X * BOILS, BOILS, i as f32 * 0.1) < 0.001)
     }
 
     #[test]

@@ -85,6 +85,12 @@ impl Ship {
     pub fn craft(&self) -> &Craft {
         &self.craft
     }
+
+    /// Put down somewhere for a picture: x, y, z and where her bow points. In water she floats, on land she stands.
+    #[cfg(feature = "autotest")]
+    pub fn park(&mut self, [x, y, z, heading]: [f32; 4]) {
+        self.craft = Craft::resting(Vec3::new(x, y, z), heading.to_radians());
+    }
 }
 
 /// Something of hers that moves.

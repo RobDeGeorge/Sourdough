@@ -2,7 +2,7 @@
 // src/world/brook.rs, whose mesh knows how deep the water is, where it is torn
 // white, and how many seconds it has been on its way.
 import bevy_pbr::render::forward_io::VertexOutput;
-import bevy_pbr::render::mesh_view_bindings::{globals, view};
+import bevy_pbr::render::mesh_view_bindings::{globals, view, view_transmission_texture};
 import super::air::{air, eye_under, open_water, sky_at, through_air, through_sea};
 import super::bed::{bed_of, corner, noise2, some};
 import super::sea_life::{ring_light, ring_wave, rings_capped, rings_gather, rings_tinted, RINGS_IN_WATER, RINGS_REFLECT};
@@ -113,6 +113,16 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let gone = exp(-depth * (1.0 + 1.0 / max(-down.y, 0.3)) * vec3<f32>(1.25, 0.80, 0.95));
         under = mix(body, water + (ground - water) * gone, bedded);
     }
+    if still > 0.99 {
+        // What stands in it or lies on its bed: a strut, a hull, legs, a stone. Dimmer and greener the more water is between.
+        let seen = behind(in.position.xy, (tilt + stirred) * min(max(depth, 0.0), 1.0) * 0.4, dist);
+        let through = seen.a - 1.0 - dist;
+        if seen.a > 1.0 && through > -0.03 {
+            let water = mix(body, vec3<f32>(0.014, 0.036, 0.032) * air.hour.y, high);
+            let gone = exp(-max(through, 0.0) * (1.0 + V.y) * vec3<f32>(1.25, 0.80, 0.95));
+            under = water + (seen.rgb - water) * gone;
+        }
+    }
     if pool.w > 0.0 && falling < 0.5 {
         // Crests gather the light on the bed and in the water, troughs scatter it.
         let sunk = clamp(depth, 0.0, 1.5);
@@ -133,7 +143,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let M = normalize(N - vec3<f32>(small.x, 0.0, small.y));
         let glint = pow(max(dot(M, half), 0.0), mix(260.0, 900.0, fine));
         // No edge to a spark, and further off only a sheen.
-        color += air.moon_color.rgb * glint * mix(0.12, 0.45, fine);
+        color += air.moon_color.rgb * glint * mix(0.12, 0.20, fine);
     }
 
     // White water: threads that hang together at the lip and come apart below;
@@ -149,7 +159,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let other = select(0.0, in.uv_b.y * 0.077, in.uv_b.y > 50.0); // each of its narrow veils has a part of its own: `strands`
     let hangs = q.x + 0.22 * noise2(vec2<f32>(down_m * 0.55 - t * 1.7, other)) * (0.3 + 2.0 * fallen);
     let strand = some(vec2<f32>(hangs * 3.1 + 7.0 + other, down_m * 0.16 - t * 0.9));
-    let drops = some(vec2<f32>(hangs * 7.0 + other, down_m * 0.75 - t * 4.2)) * 0.50 + some(vec2<f32>(hangs * 17.0 + 3.0, down_m * 1.9 - t * 9.0)) * 0.50;
+    let drops = some(vec2<f32>(hangs * 7.0 + other, down_m * 1.3 - t * 8.0)) * 0.50 + some(vec2<f32>(hangs * 16.0 + 3.0, down_m * 3.6 - t * 21.0)) * 0.50;
+    // It comes down in gusts, thick and thin by turns.
+    let gusts = some(vec2<f32>(hangs * 1.7 + other + 40.0, down_m * 0.60 - t * 3.9));
     let grain = mix(mix(mix(threads, waves.w, runs), strand * 0.45 + drops * 0.55, falling), boil, still * (1.0 - runs));
     // Where it runs over stones that lie shallow: small white water that stays in its place.
     // Bent and turned, or the squares of the noise show.
@@ -183,7 +195,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let thinned = smoothstep(0.0, 0.35, net) * smoothstep(least_white, least_white + 0.13, rags) * (0.40 + 0.60 * bubbles) * 0.85;
     foam = mix(foam, max(froth, thinned), runs);
     let sky = air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04;
-    let white = mix(sky, vec3<f32>(dot(sky, vec3<f32>(0.33))) * vec3<f32>(1.0, 1.0, 1.03), 0.6) * (0.70 + 0.55 * mix(grain, rags, runs));
+    let white = mix(sky, vec3<f32>(dot(sky, vec3<f32>(0.33))) * vec3<f32>(1.0, 1.0, 1.03), 0.6) * mix(0.70 + 0.55 * mix(grain, rags, runs), 0.50 + 0.85 * grain, falling);
     color = mix(color, white, foam * 0.9);
     if dark > 0.0 {
         // Black water: what little it shows is a lamp's light, broken by the ripples of a drop.
@@ -214,11 +226,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let sheet = clamp(1.0 - exp(-depth * mix(6.0, 1.9, still)) + 0.05 + fresnel * 0.9 + foam, 0.0, 1.0);
     // Falling water has no straight sides, and holes, more of them further down.
     let side = abs(q.x) / 1.27;
-    let least = mix(0.22, 0.74, smoothstep(0.25, 1.0, side)) + fallen * 0.20;
-    let whole = smoothstep(least - 0.13, least + 0.13, strand * 0.55 + drops * 0.45);
+    let least = mix(0.36, 0.72, smoothstep(0.25, 1.0, side)) + fallen * 0.10;
+    let ends = smoothstep(0.0, 0.055, in.color.r);
+    let whole = smoothstep(least - 0.15, least + 0.17, strand * 0.38 + drops * 0.36 + gusts * 0.26) * ends * select(0.86, 0.68, in.uv_b.y > 50.0);
     // The bed is in the colour already, so nothing of the rock below shows but at the very shore.
     let whole_bed = mix(sheet, 1.0, bedded);
-    let covers = whole_bed * edge * above * mix(1.0, whole * 0.94, falling);
+    let covers = whole_bed * edge * above * mix(1.0, whole, falling);
     let film = soaked(p.xz + air.origin.xz, depth) * runs * above;
     if film <= 0.0 { return vec4<f32>(color, covers); }
     // Under the thin edge of the water and beside it: earth, dark with wet, that keeps a little of the sky.
@@ -246,6 +259,19 @@ fn from_below(p: vec3<f32>, eye: vec3<f32>, D: vec3<f32>, N: vec3<f32>, dist: f3
         hides = mix(1.0, 0.62, gets_in.g);
     }
     return vec4<f32>(through_sea(color, p, eye, deep), max(hides, 1.0 - exp(-dist * 0.10)));
+}
+
+// What was drawn at this place before the water: its colour, and 1 + how far off it is; just 1 for the ground, which is
+// painted here. `painted.wesl` writes that. `lean` is how far the ripples push the look aside, in metres.
+fn behind(at: vec2<f32>, lean: vec2<f32>, dist: f32) -> vec4<f32> {
+    let size = vec2<f32>(textureDimensions(view_transmission_texture));
+    let aside = vec3<f32>(lean.x, 0.0, lean.y);
+    let dots = view.clip_from_view[1][1] * size.y * 0.5 / max(dist, 0.3);
+    let moved = vec2<f32>(dot(aside, view.world_from_view[0].xyz), -dot(aside, view.world_from_view[1].xyz)) * dots;
+    let bent = textureLoad(view_transmission_texture, vec2<i32>(clamp(at + moved, vec2<f32>(0.0), size - 1.0)), 0);
+    // Never something that stands before the water.
+    if bent.a <= 1.0 || bent.a - 1.0 > dist { return bent; }
+    return textureLoad(view_transmission_texture, vec2<i32>(clamp(at, vec2<f32>(0.0), size - 1.0)), 0);
 }
 
 // How much the water leans outward, `struck` as the pool's mesh tells it.

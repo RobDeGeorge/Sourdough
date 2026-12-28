@@ -213,6 +213,9 @@ struct View {
     /// sixtieths of a second before the picture (27 at most).
     #[serde(default)]
     splash: Option<[f32; 4]>,
+    /// The ship lies here: x, y, z and where her bow points, in degrees. She stays for the views after.
+    #[serde(default)]
+    ship: Option<[f32; 4]>,
     /// The rowing boat's bow has just come this way: from x and z, to x and z, in so many seconds.
     /// The water is pushed as `boat.rs` does it; the boat itself stays at the dock.
     #[serde(default)]
@@ -315,7 +318,7 @@ fn take_photos(
     mut exit: MessageWriter<AppExit>,
     behind: Res<crate::world::tiles::Behind>,
     mut patience: Local<u32>,
-    (picture, shoal, crabs, seal, afloat, mut mermaid, mut pod): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>, ResMut<crate::world::mermaid::MermaidAt>, ResMut<crate::world::dolphins::PodAt>),
+    (picture, shoal, crabs, seal, afloat, mut mermaid, mut pod, mut ships): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>, ResMut<crate::world::mermaid::MermaidAt>, ResMut<crate::world::dolphins::PodAt>, Query<&mut crate::world::ship::Ship>),
 ) {
     // Pictures are only fair once everything has arrived.
     if *settled < 90 {
@@ -387,6 +390,9 @@ fn take_photos(
     let view = &photos.views[index];
     if step == 0 && view.mermaid == Some(true) {
         mermaid.now = true;
+    }
+    if step == PHOTO_FRAMES / 2 && let Some(place) = view.ship {
+        ships.iter_mut().for_each(|mut ship| ship.park(place));
     }
     if step == 0 && view.pod == Some(true) {
         pod.now = true;
