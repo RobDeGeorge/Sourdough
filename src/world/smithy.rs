@@ -1,0 +1,207 @@
+//! The smithy in the workshop's open shed (note 61): one file, `assets/things/smithy.glb`, in the yard's own measures,
+//! so it stands where the yard does. The fire on the hearth is `Hearth` (`fire.rs` draws it, `smoke.rs` sends its smoke
+//! up the pipe). What is called `Solid_...` is never drawn, only bumped into. The empties `Rack_...` say where a weapon
+//! hangs on the rack: whoever makes the weapons asks `Peg`.
+
+use avian3d::prelude::*;
+use bevy::camera::visibility::VisibilityRange;
+use bevy::gltf::{Gltf, GltfMesh, GltfNode};
+use bevy::light::NotShadowCaster;
+use bevy::prelude::*;
+
+use super::fire::Hearth;
+use super::tiles::{Land, Plan};
+use super::lights::FIRELIT;
+use super::origin::Origin;
+use super::painted::Painted;
+use super::yard;
+use crate::area::{AreaHandles, CurrentArea, InArea, Lore};
+use crate::state::AppState;
+use crate::switches::{Switch, Switches};
+
+const MODEL: &str = "things/smithy.glb";
+/// The mouth of the pipe over the roof, from the middle of the yard.
+const PIPE: Vec3 = Vec3::new(-0.60, 4.86, 7.35);
+/// How much the coals glow, and the light they throw.
+const EMBER: f32 = 1300.0;
+const LIGHT: (f32, f32) = (42_000.0, 9.0);
+/// Metres from which tongs and hammers cannot be made out.
+const SMALL: f32 = 45.0;
+
+pub struct SmithyPlugin;
+
+impl Plugin for SmithyPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Coming>())
+            .add_systems(OnEnter(AppState::Building), send_for)
+            .add_systems(Update, set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)))
+            .add_systems(Update, breathe);
+    }
+}
+
+/// A place on the rack, by the name of what hangs there: "Sword", "Axe", "Hammer", "Fourth". Its `Transform` is the
+/// weapon's own, in the world: up along the weapon, edge to the side.
+#[derive(Component, Debug)]
+#[allow(dead_code)]
+pub(super) struct Peg(pub String);
+
+/// The light of the coals, and what glows.
+#[derive(Component)]
+struct Coals(Handle<Painted>);
+
+#[derive(Resource)]
+struct Coming(Handle<Gltf>);
+
+fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
+    if area.def.tiles && switches.on("yard") && switches.on("smithy") {
+        commands.insert_resource(Coming(assets.load(MODEL)));
+    }
+}
+
+fn small(name: &str) -> bool {
+    matches!(name, "Forge_Tools" | "Anvil_Hammer" | "Smithy_Shovel" | "Smithy_Bars" | "Smithy_Wall")
+}
+
+fn set_up(
+    mut commands: Commands,
+    coming: Res<Coming>,
+    assets: Res<AssetServer>,
+    (land, plans, origin): (Res<Land>, Res<Assets<Plan>>, Res<Origin>),
+    (handles, lore): (Res<AreaHandles>, Res<Assets<Lore>>),
+    area: Res<CurrentArea>,
+    (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
+    (meshes, looks): (Res<Assets<Mesh>>, Res<Assets<StandardMaterial>>),
+    mut painted: ResMut<Assets<Painted>>,
+) {
+    if !assets.is_loaded_with_dependencies(&coming.0) {
+        return;
+    }
+    let (Some(gltf), Some(plan), Some(lore)) = (gltfs.get(&coming.0), plans.get(&land.plan), lore.get(&handles.lore)) else { return };
+    commands.remove_resource::<Coming>();
+    let Some((at, place)) = yard::stands(plan, lore, &origin) else { return };
+
+    let paints = yard::paints(MODEL, gltf, &assets, &looks, &mut painted, &area);
+    let ember = gltf.named_materials.get("Smithy_Ember").and_then(|m| paints.get(&m.id())).cloned();
+    for paint in paints.values() {
+        if let Some(mut paint) = painted.get_mut(paint) {
+            paint.extension.under_roof(at + yard::SHED[0], yard::SHED[1]);
+        }
+    }
+    if let Some(mut own) = ember.as_ref().and_then(|e| painted.get_mut(e)) {
+        own.extension.surface.by_itself();
+        own.base.emissive_exposure_weight = 1.0;
+        own.base.emissive = LinearRgba::rgb(1.0, 1.0, 1.0) * EMBER;
+    }
+    let smithy = commands.spawn((InArea, Name::new("Smithy"), Switch::new("smithy"), Transform::from_translation(place), Visibility::default())).id();
+    let mut solid = 0;
+    for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
+        let name = node.name.as_str();
+        if let Some(what) = name.strip_prefix("Rack_") {
+            commands.spawn((InArea, Name::new(node.name.clone()), Peg(what.into()), Transform::from_translation(place) * node.transform));
+        }
+        if let ("Forge_Flame", Some(ember)) = (name, &ember) {
+            let fire = place + node.transform.translation;
+            commands.spawn((
+                InArea,
+                Name::new("Forge_Flame"),
+                Switch::new("smithy"),
+                Hearth { chimney: place + PIPE, sparks: 0.7 },
+                Coals(ember.clone()),
+                PointLight { color: Color::linear_rgb(1.0, 0.42, 0.11), intensity: LIGHT.0, range: LIGHT.1, radius: 0.12, shadow_maps_enabled: false, ..default() },
+                FIRELIT,
+                Transform::from_translation(fire),
+                Visibility::default(),
+            ));
+        }
+        for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
+            if name.starts_with("Solid_") {
+                if let Some(shell) = meshes.get(&part.mesh).and_then(Collider::convex_hull_from_mesh) {
+                    commands.spawn((RigidBody::Static, shell, Name::new(node.name.clone()), node.transform, ChildOf(smithy)));
+                    solid += 1;
+                }
+                continue;
+            }
+            let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
+            let mut piece = commands.spawn((Name::new(node.name.clone()), Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), node.transform, FIRELIT.with(0), ChildOf(smithy)));
+            if small(name) {
+                piece.insert((VisibilityRange::abrupt(0.0, SMALL), NotShadowCaster));
+            } else if matches!(name, "Forge_Fire" | "Forge_Coal" | "Quench_Water") {
+                piece.insert(NotShadowCaster);
+            }
+        }
+    }
+    info!("smithy: stands at {place:.1}, {solid} solid parts");
+}
+
+/// Between 0.8 and 1.2: slow, as the draught in the pipe comes and goes, with a flutter on it.
+fn draught(t: f32) -> f32 {
+    1.0 + 0.09 * (t * 0.9).sin() + 0.05 * (t * 2.3 + 1.0).sin() + 0.035 * (t * 9.7).sin() + 0.025 * (t * 15.1 + 2.0).sin()
+}
+
+fn breathe(time: Res<Time>, mut painted: ResMut<Assets<Painted>>, mut coals: Query<(&Coals, &mut PointLight, &InheritedVisibility)>, mut told: Local<f32>) {
+    let now = draught(time.elapsed_secs_wrapped());
+    for (coals, mut light, shown) in &mut coals {
+        light.intensity = if shown.get() { LIGHT.0 * now } else { 0.0 };
+        // Telling a paint anew is dear, so only when one would see it.
+        if (now - *told).abs() > 0.03 {
+            *told = now;
+            if let Some(mut paint) = painted.get_mut(&coals.0) {
+                paint.base.emissive = LinearRgba::rgb(1.0, 1.0, 1.0) * (EMBER * now);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+
+    fn model() -> Value {
+        let file = std::fs::read(format!("assets/{MODEL}")).unwrap();
+        let long = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
+        serde_json::from_slice(&file[20..20 + long]).unwrap()
+    }
+
+    fn at(node: &Value) -> Vec3 {
+        let t: Vec<f32> = node["translation"].as_array().map(|a| a.iter().map(|v| v.as_f64().unwrap() as f32).collect()).unwrap_or(vec![0.0; 3]);
+        Vec3::new(t[0], t[1], t[2])
+    }
+
+    #[test]
+    fn the_file_has_what_the_game_asks_for() {
+        let model = model();
+        let nodes = model["nodes"].as_array().unwrap();
+        let find = |name: &str| nodes.iter().find(|n| n["name"] == name).unwrap_or_else(|| panic!("no {name}"));
+        for name in ["Forge_Fire", "Forge_Flame", "Rack_Sword", "Rack_Axe", "Rack_Hammer", "Solid_Forge", "Solid_Rack", "Forge_Tools", "Anvil_Hammer"] {
+            find(name);
+        }
+        assert!(model["materials"].as_array().unwrap().iter().any(|m| m["name"] == "Smithy_Ember"));
+        // In the shed, all of it.
+        let shed = [yard::SHED[0] - yard::SHED[1], yard::SHED[0] + yard::SHED[1]];
+        for name in ["Forge_Flame", "Rack_Sword", "Rack_Hammer"] {
+            let at = at(find(name)).xz();
+            assert!(at.cmpgt(shed[0]).all() && at.cmplt(shed[1]).all(), "{name} at {at}");
+        }
+        // The pipe stands over its own fire.
+        assert!(at(find("Forge_Flame")).xz().distance(PIPE.xz()) < 0.4);
+    }
+
+    #[test]
+    fn a_weapon_on_the_rack_stands_upright() {
+        for node in model()["nodes"].as_array().unwrap().iter().filter(|n| n["name"].as_str().is_some_and(|n| n.starts_with("Rack_"))) {
+            let q: Vec<f32> = node["rotation"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect();
+            let turned = Quat::from_xyzw(q[0], q[1], q[2], q[3]);
+            assert!((turned * Vec3::Y).y > 0.99);
+            // Broadside to whoever stands before it.
+            assert!((turned * Vec3::Z).x.abs() > 0.99);
+        }
+    }
+
+    #[test]
+    fn the_coals_never_go_out() {
+        for i in 0..5000 {
+            assert!((0.75..1.25).contains(&draught(i as f32 * 0.05)));
+        }
+    }
+}

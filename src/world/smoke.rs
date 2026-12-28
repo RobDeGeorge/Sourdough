@@ -142,7 +142,14 @@ impl Plugin for SmokePlugin {
         app.init_resource::<Airborne>()
             .add_plugins(MaterialPlugin::<SmokeMaterial>::default())
             .add_systems(OnEnter(AppState::Building), clear_air)
-            .add_systems(Update, (tint.run_if(resource_exists::<Now>), splash, dust, shower, drift, mix, deflect, flit, draw).chain());
+            .add_systems(Update, (tint.run_if(resource_exists::<Now>), take_up, splash, dust, shower, drift, mix, deflect, flit, draw).chain());
+    }
+}
+
+/// Fires that somebody else lit.
+fn take_up(mut air: ResMut<Airborne>, hearths: Query<(&Transform, &super::fire::Hearth), Added<super::fire::Hearth>>) {
+    for (at, hearth) in &hearths {
+        air.fires.push(Fire { at: at.translation, chimney: Some(hearth.chimney), sparks: hearth.sparks, pan: None, next_steam: 0.0, next_smoke: 0.0, next_spark: 0.0 });
     }
 }
 
