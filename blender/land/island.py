@@ -70,7 +70,17 @@ OPEN = {"workshop": ((62, -104), 13), "green": ((102, -92), 17), "clearing": ((-
 # Kept free as well, but left as uneven as it is: what lies there is set down by `THINGS` in wood.rs.
 # The other two keep a view open: from the headland to the sea, and from the hill's far shoulder
 # over cove, yard, ford and lagoon, which its round top hides from the middle of it.
-KEPT = {"fallenpine": ((-92, -36), 5.5), "seaview": ((-142, 27), 12), "outlook": ((-60, -149), 8), "pond": (POND, 20)}
+KEPT = {"fallenpine": ((-92, -36), 5.5), "seaview": ((-142, 27), 12), "outlook": ((-60, -149), 8), "pond": (POND, 20),
+        "cave": ((-16, -194), 9), "cairn": ((-73.5, -155), 2), "stoneseat": ((-92, -181), 3),
+        "ledge1": ((-107, -174), 4), "ledge2": ((-60, -172), 4), "ledge3": ((-103, -150), 4),
+        "steps1": ((-147, -6.5), 6), "steps2": ((-155, -6.5), 6), "steps3": ((-163, -6.5), 6), "steps4": ((-171, -6.5), 5)}
+# Notes 41 and plan 8: a way into the hill from the bay. The face of the rock, in metres as they are;
+# one goes in towards the west. Before it a level landing, cut into the slope, so long.
+CAVE, CAVE_FLOOR, CAVE_LANDING = (-16, -190), 4.3, 11.0
+# Plan 6: rock steps down the headland, along this y; (x, height) of the gully's two ends and of the steps' foot.
+STEPS_Y, STEPS = -6.5, [(-146, 12.2), (-155.2, 9.4), (-169, 0.4)]
+# Plan 5: boardwalk over the dunes, along this x, from y to y.
+BOARDS_X, BOARDS_Y = 150, (-60, -94)
 # Trodden ways from place to place. Where one meets the stream, one wades: `run` comes after.
 WAYS = {
     "workshop": [(-1, -58), (-2.6, -62), (12, -74), (30, -88), (48, -98), (62, -104)],
@@ -78,6 +88,7 @@ WAYS = {
     "bay": [(12, -74), (17, -92), (21, -112), (24, -130), (33, -139), (37, -152), (36, -174), (36, -196), (18, -201), (0, -205), (-12, -207)],
     "eastfield": [(37, -152), (50, -164), (68, -178), (86, -190)],
     "hill": [(-78, -74), (-104, -92), (-128, -118), (-130, -146), (-114, -150), (-100, -149.5), (-86, -151), (-75, -152), (-66, -152)],
+    "cave": [(2, -205), (-6, -204.5), (-12, -202), (-16, -198), (-16, -191)],
     "cape": [(-2, -60), (-22, -66), (-50, -72), (-78, -74), (-100, -58), (-114, -30), (-128, 4)],
 }
 FORD = (29.4, -135.8, 2.3)  # where that way goes through the stream, and how high it lies there
@@ -318,6 +329,8 @@ def way(name):
     for who, ((ox, oy), wide) in OPEN.items():
         ox, oy = far_off((ox, oy))
         high = np.where(np.hypot(x - ox, y - oy) < wide + 2, floor(who), high)
+    if name == "cave":
+        high = np.minimum(high, CAVE_FLOOR)
     # Down to the ford by the valley the stream has made, not over its edge.
     off = np.hypot(x - FORD[0], y - FORD[1])
     high = np.minimum(high, FORD[2] + 0.24 * off + 0.20 * np.maximum(off - 8, 0))
@@ -334,7 +347,98 @@ def ways():
         gone = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
         for s in np.arange(0, gone[-1], 1.5):
             out.append([round(float(np.interp(s, gone, p[:, 0])), 1), round(-float(np.interp(s, gone, p[:, 1])), 1)])
-    return out
+    return out + [[BOARDS_X, round(-float(y), 1)] for y in np.arange(BOARDS_Y[1], BOARDS_Y[0] + 0.1, 1.5)]
+
+
+def near(land, x, y, much):
+    """Whether any of this piece of land is that close to a place."""
+    return land.x.min() - much < x < land.x.max() + much and land.y.min() - much < y < land.y.max() + much
+
+
+def cave(land):
+    """The landing before the cave, cut level into the slope, and the face of rock at its back.
+    The hole itself is left out of the ground by the game: `hole`."""
+    if not near(land, *CAVE, 40):
+        return
+    into, aside = land.y - CAVE[1], np.abs(land.x - CAVE[0])  # metres into the hill, and to the side
+    ragged = land.noise(3.2, 3, 101) * 0.55 + land.noise(0.9, 2, 102) * 0.12
+    # Wider in front, like the mouth of a small quarry.
+    wide = 3.0 + 1.8 * smooth(0, -7, into)
+    beside = np.maximum(aside - wide + ragged * smooth(-0.3, 1.2, aside - wide), 0)
+    back = np.maximum(into + ragged * smooth(2.0, 3.4, aside), 0)
+    cut = CAVE_FLOOR + 1.9 * beside + 3.0 * back
+    before = land.z.copy()
+    land.z = np.minimum(land.z, cut + land.noise(2.5, 2, 103) * 0.05)
+    # Where the slope falls away in front it is made up, and runs out into the grass.
+    out = np.hypot(np.maximum(aside - wide, 0), np.maximum(-into - CAVE_LANDING, 0)) + 50 * (into > 0)
+    land.z = np.maximum(land.z, CAVE_FLOOR - 0.03 - 0.42 * out)
+    if land.stone is not None:
+        deep = before - land.z
+        rock = smooth(0.15, 0.7, deep) * smooth(0.0, 0.5, np.maximum(beside, back))
+        # The rock looks out of the grass above the mouth as well.
+        rock = np.maximum(rock, smooth(4.6, 2.6, np.hypot(aside * 0.7, into - 1.5) + land.noise(3, 2, 104) * 1.6) * (into > -0.3))
+        land.stone = np.maximum(land.stone, rock)
+
+
+def hole():
+    """Where the ground has none: [least x, least z, most x, most z], in the game's axes and on the lines
+    of its finest grid. The face rises three metres for each one in, so this mouth is three wide and three high."""
+    x, y = CAVE
+    return [x - 1.5, -(y + 1.0), x + 1.5, -y]
+
+
+def bar(land):
+    """From the green side to the islet: sand just under the water, that falls almost dry at low tide."""
+    way_ = [(141, -107, -0.12), (147, -114, -0.30), (150, -122, -0.36), (154, -129, -0.30), (158, -134, 0.05)]
+    if not near(land, 150, -121, 40):
+        return
+    dist, _, extra = land.along(curve(way_, 12))
+    on = smooth(3.6, 0.9, dist + land.noise(5, 3, 107) * 1.3)
+    land.z = np.maximum(land.z, mix(land.z, extra[..., 0] + land.noise(3, 2, 108) * 0.05, on))
+    land.sand_top = mix(land.sand_top, np.maximum(land.sand_top, 0.7), smooth(0.2, 0.7, on) * (land.z < 0.5))
+
+
+def steps(land):
+    """A cleft in the cliff for the rock steps, and a gully that leads down to them. All of it is cut."""
+    if not near(land, -158, STEPS_Y, 40):
+        return
+    x, high = np.array([p[0] for p in STEPS[::-1]]), np.array([p[1] for p in STEPS[::-1]])
+    line_ = np.interp(land.x, x, high) - 1.1 * smooth(-155.0, -155.6, land.x)
+    trench = smooth(-154, -156.5, land.x)
+    ragged = land.noise(2.8, 3, 105) * 0.5
+    beside = np.maximum(np.abs(land.y - STEPS_Y) - (1.25 + 0.25 * trench) + np.minimum(ragged, 0.25) * smooth(0, 1.5, np.abs(land.y - STEPS_Y) - 1.6), 0)
+    cut = line_ + beside * (0.62 + 1.1 * trench) + 60 * (land.x < STEPS[-1][0]) + 0.9 * np.maximum(land.x - STEPS[0][0], 0)
+    before = land.z.copy()
+    land.z = np.minimum(land.z, cut)
+    if land.stone is not None:
+        land.stone = np.maximum(land.stone, smooth(0.1, 0.6, before - land.z) * trench)
+
+
+@cache
+def boards():
+    """The strip for the boardwalk: how high it lies along its way."""
+    y = np.arange(BOARDS_Y[1] - 6, BOARDS_Y[0] + 6.1, 0.5)
+    high = before_rain(np.full_like(y, BOARDS_X), y)
+    k = np.exp(-((np.arange(-12, 13) * 0.5) / 2.4) ** 2)
+    high = np.convolve(np.pad(high, 12, mode="edge"), k / k.sum(), "valid")
+    for _ in range(400):  # no steeper than one in three: what is too steep slides
+        d = np.diff(high)
+        over = np.sign(d) * np.maximum(np.abs(d) - 0.155, 0) * 0.5
+        if not over.any():
+            break
+        high[:-1] += over * 0.5
+        high[1:] -= over * 0.5
+    return y, high
+
+
+def boardwalk(land):
+    if not near(land, BOARDS_X, sum(BOARDS_Y) / 2, 30):
+        return
+    y, high = boards()
+    aside = np.abs(land.x - BOARDS_X) + land.noise(3, 2, 106) * 0.2
+    on = smooth(2.8, 0.95, aside) * smooth(BOARDS_Y[1] - 4, BOARDS_Y[1], land.y) * smooth(BOARDS_Y[0] + 4, BOARDS_Y[0], land.y)
+    land.z = mix(land.z, np.interp(land.y, y, high), on)
+    land.sand_top = mix(land.sand_top, np.maximum(land.sand_top, land.z + 1.5), smooth(0.3, 0.8, on))
 
 
 def places():
@@ -373,6 +477,8 @@ def after(land):
             worn = worn * smooth(land.sand_top - 0.1, land.sand_top + 0.9, land.z + land.noise(4, 2, 96) * 0.3)
             land.path_weight = np.maximum(before, worn)
     run(land)
+    for built in (cave, steps, boardwalk, bar):
+        built(land)
 
 
 SHELF = {"dip": 28, "bed": 5.2, "step": 0.85, "rib": 0.2, "joint": 11, "above": -0.18}  # degrees, metres
