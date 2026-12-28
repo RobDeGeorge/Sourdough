@@ -115,11 +115,11 @@ impl Plugin for FinerPlugin {
         let measured = std::env::var("MINDTIDE_SURVEY").is_ok() || crate::world::rounds::asked();
         let finer = match std::env::var("MINDTIDE_FINER") {
             Ok(by) if by == "auto" && !measured => Finer { unseen: true, ..default() },
-            Ok(by) if !measured => Finer::asked(&by),
+            Ok(by) if !measured => Finer { unseen: offscreen, ..Finer::asked(&by) },
             _ if measured || offscreen || cfg!(feature = "autotest") => Finer::asked("1"),
             _ => Finer::default(),
         };
-        if !finer.settled {
+        if !finer.settled || finer.unseen {
             app.add_systems(Update, (switched, notice.run_if(in_state(AppState::Playing))).chain().before(fit));
         }
         app.insert_resource(finer).add_systems(Update, (fit, fit_offscreen.run_if(resource_exists::<Picture>)));
