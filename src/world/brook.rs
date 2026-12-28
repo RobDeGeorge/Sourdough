@@ -208,7 +208,7 @@ const BANK: f32 = 4.0;
 /// How much of its pace is left where it goes through still water.
 const THROUGH: f32 = 0.3;
 
-/// The number of the black pool, and how high its room is.
+/// The number of the black pool, and how high over still water one can be and still be told that it is there: its room.
 const DARK: usize = usize::MAX;
 const ROOM: f32 = 5.0;
 
@@ -222,24 +222,27 @@ impl Ponds {
         self.dark = Some(pool);
     }
 
-    /// Still water here or `beside` metres off. The black pool only as far up as its room goes: the hill lies over it.
-    fn stands(&self, p: Vec3, beside: f32) -> Option<(Body, f32)> {
-        let open = self.still.iter().enumerate();
+    /// Still water here or `beside` metres off, and no more than `high` below. Under the lip of a fall lies its pool, and over
+    /// the black pool a hill: whoever stands up there is not in them.
+    fn stands(&self, p: Vec3, beside: f32, high: f32) -> Option<(Body, f32)> {
+        let open = self.still.iter().enumerate().filter(|(_, s)| p.y < s.middle.y + high);
         let dark = self.dark.iter().map(|s| (DARK, s)).filter(|(_, s)| p.y < s.middle.y + ROOM);
         open.chain(dark).find(|(_, s)| s.reaches_down_to(p.y) && s.holds(p.xz(), beside)).map(|(i, s)| (Body::Still(i), s.middle.y))
     }
 
     /// The water at a place, and how high it stands there, if there is any.
     pub(super) fn here(&self, p: Vec3) -> Option<(Body, f32)> {
-        self.stands(p, 0.0).or_else(|| self.streams.iter().find_map(|s| s.level(p)).map(|y| (Body::Runs, y)))
+        self.stands(p, 0.0, ROOM).or_else(|| self.streams.iter().find_map(|s| s.level(p)).map(|y| (Body::Runs, y)))
     }
 
     /// Fresh water no more than `beside` metres off, a stream at most `BANK`, and how high it stands.
     pub(super) fn near(&self, p: Vec3, beside: f32) -> Option<(Body, f32)> {
-        self.stands(p, beside).or_else(|| {
+        let runs = || {
             let at = self.streams.iter().filter_map(|s| s.nearest(p)).map(|(s, i)| s.line[i]).min_by(|a, b| a.distance_squared(p).total_cmp(&b.distance_squared(p)))?;
             (at.distance(p) < REACH + BANK).then_some((Body::Runs, at.y))
-        })
+        };
+        // From above one sees the rings on a pond for a while yet. At the lip of a fall the stream is nearer than the pool.
+        self.stands(p, beside, 4.0 * ROOM).into_iter().chain(runs()).min_by(|a, b| (a.1 - p.y).abs().total_cmp(&(b.1 - p.y).abs()))
     }
 
     /// Which way the water goes at a place, and how fast, in metres a second: along a stream and down its falls,
@@ -806,6 +809,9 @@ mod tests {
         // From the bank its rings are still seen; on the shore below or far off they are not.
         assert_eq!(ponds.near(Vec3::new(12.0, 1.8, 4.0), 5.0).map(|n| n.0), Some(Body::Runs));
         assert_eq!(ponds.near(Vec3::new(12.0, 1.8, 14.0), 5.0), None);
+        // Over the edge of the pool, up at the lip: that is the stream's.
+        assert_eq!(ponds.here(Vec3::new(-3.5, 11.6, 0.0)).map(|h| h.0), Some(Body::Runs));
+        assert_eq!(ponds.near(Vec3::new(-3.5, 12.0, 3.2), 5.0).map(|h| h.0), Some(Body::Runs));
         // On the hill it slopes, and so does what is asked.
         let high = |x: f32| ponds.here(Vec3::new(x, 11.5, 0.0)).expect("water").1;
         assert!(high(-10.0) > high(-6.0) + 0.2, "{} {}", high(-10.0), high(-6.0));
