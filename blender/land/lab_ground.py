@@ -47,7 +47,8 @@ def shaped(x, z, ground):
     pit, way = cut(u, v)
     # The land has a point every half metre. Low right up to the walls' outer side, or its triangles look out at the foot of
     # the walls within (seen in the game, 28 December). The gap this leaves outside is covered by the model's turf.
-    down = BED + (MEADOW - FLOOR) * np.clip((u - 6.4) / 6.0, 0, 1)
+    along = np.clip((u - 6.4) / 6.0, 0, 1)
+    down = BED + (MEADOW - FLOOR) * along - 2.0 * along * (1 - along)  # well under the ramp, or the land looks out along its sides
     h = np.where(pit < 0.62, np.minimum(h, BED), h)
     return np.where((way < 0.62) & (u < 12.4), np.minimum(h, down), h)
 
