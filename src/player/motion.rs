@@ -530,11 +530,22 @@ pub(crate) mod tests {
     /// What the barrel knocks about is no staircase either (27 December: stood 0.46 m above the planks).
     #[test]
     fn nobody_climbs_what_the_barrel_knocks_over() {
+        pushed_down_the_dock(|| world([]), 0.0);
+    }
+
+    /// The same on planks with gaps between them, as on the dock: a gap under the soles is no reason to fall onto the barrel
+    /// (28 December: in one walk out of five one stood on it, 0.36 m up).
+    #[test]
+    fn nor_on_planks_with_gaps() {
+        pushed_down_the_dock(|| world((-24..24).map(|n| block(Vec3::new(0.19, 0.06, 4.0), Vec3::new(n as f32 * 0.21, 0.97, 0.0)))), 1.0);
+    }
+
+    fn pushed_down_the_dock(place: impl Fn() -> App, floor: f32) {
         let mut climbed = Vec::new();
         for i in 0..216 {
             let (aside, pace) = (((i % 27) as f32 - 13.0) * 0.015, if i / 27 % 2 == 0 { 4.6 } else { 8.4 });
             let turned = (i / 54) as f32 * 0.35;
-            let mut app = world([]);
+            let mut app = place();
             let things = [
                 ("barrel", Collider::cylinder(0.28, 0.82), Vec3::new(0.0, 0.41, 0.0), 0.4 + turned, 38.0),
                 ("crate 1", Collider::cuboid(0.44, 0.36, 0.62), Vec3::new(0.90, 0.18, 0.07), 0.24, 18.7),
@@ -549,7 +560,7 @@ pub(crate) mod tests {
                 app.world_mut()
                     .spawn((
                         RigidBody::Dynamic,
-                        (shape, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn))),
+                        (shape, Transform::from_translation(at + Vec3::Y * floor).with_rotation(Quat::from_rotation_y(turn))),
                         (Mass(mass), AngularInertia::new(inertia), NoAutoMass, NoAutoAngularInertia),
                         (LinearDamping(0.25), AngularDamping(3.5), Friction::new(0.6), Restitution::new(0.12)),
                         CollisionLayers::new(MOVABLE, LayerMask::ALL),
@@ -559,7 +570,7 @@ pub(crate) mod tests {
             for _ in 0..30 {
                 app.update();
             }
-            let motion = Motion::standing_at(Vec3::new(-1.55, 0.0, aside));
+            let motion = Motion::standing_at(Vec3::new(-1.55, floor, aside));
             let me = app.world_mut().spawn((motion, Transform::from_translation(motion.pos), body_collider(), RigidBody::Kinematic, CustomPositionIntegration)).id();
             app.update();
             let mut told = String::new();
@@ -577,14 +588,14 @@ pub(crate) mod tests {
                 app.world_mut().entity_mut(me).insert((m, Transform::from_translation(m.pos)));
                 app.world_mut().run_system_once(lean(Vec3::X)).unwrap();
                 app.update();
-                if most < 0.26 && m.feet().y >= 0.26 {
+                if most < 0.26 && m.feet().y - floor >= 0.26 {
                     told = format!("case {i}, aside {aside:.2}, pace {pace}, tick {t}: feet {:.2?}", m.feet());
                     for (name, thing) in names.iter().zip(all) {
                         let at = app.world().get::<Transform>(thing).unwrap();
                         told += &format!("; {name} at {:.2?}, its up {:.2?}", at.translation, at.rotation * Vec3::Y);
                     }
                 }
-                most = most.max(m.feet().y);
+                most = most.max(m.feet().y - floor);
             }
             if most >= 0.26 {
                 climbed.push(format!("{told}; highest {most:.2}"));

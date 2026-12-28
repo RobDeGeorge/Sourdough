@@ -264,7 +264,7 @@ struct View {
     /// `true`: the mermaid is here now. `false`: the same, measured from her throat: `mermaid.rs`.
     #[serde(default)]
     mermaid: Option<bool>,
-    /// Hit the robots now: "arm", "head", "furnace" or anything else for a push. The next views show what comes of it: `robots.rs`.
+    /// Hit the robots now: "arm", "head", "door", "furnace" or anything else for a push. The next views show what comes of it: `robots.rs`.
     #[serde(default)]
     robots: Option<String>,
     /// The same, from the seal: `beasts.rs`.

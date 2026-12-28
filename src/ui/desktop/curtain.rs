@@ -5,13 +5,13 @@
 //! `MINDTIDE_TOUR=all` goes on to every named place, to see in the log what they ask for beyond that.
 
 use bevy::prelude::*;
-use bevy::render::render_resource::PipelineCache;
+use bevy::render::render_resource::{CachedPipelineState, PipelineCache, PipelineDescriptor};
 use bevy::render::{Render, RenderApp, RenderSystems};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
 
 use super::keep::Kept;
-use super::{Panel, unattended};
+use super::{Panel, Tell, unattended};
 use crate::area::{AreaHandles, Lore};
 use crate::messages::ToUi;
 use crate::player::{CameraSystems, PlayerCamera};
@@ -20,11 +20,11 @@ use crate::state::NotYet;
 /// Pictures in a row with nothing left to wait for: the card is told of a view some pictures late.
 const QUIET: u32 = 12;
 /// Rather a thing that comes late than a loader for ever.
-const LONGEST: f32 = 40.0;
+const LONGEST: f32 = 150.0;
 
 /// How many programs are still being made, and how many there are in all.
 #[derive(Resource, Clone, Default)]
-pub(super) struct Waiting(Arc<AtomicUsize>, Arc<AtomicUsize>);
+pub(super) struct Waiting(Arc<AtomicUsize>, Arc<AtomicUsize>, Missing);
 
 impl Waiting {
     /// Whether the graphics card has all it was asked for so far.
@@ -32,6 +32,10 @@ impl Waiting {
         self.0.load(Relaxed) == 0
     }
 }
+
+/// Whether somebody wants to know what is missing, and then the names of it.
+#[derive(Clone, Default)]
+pub(super) struct Missing(Arc<AtomicBool>, Arc<Mutex<Vec<String>>>);
 
 /// Whether the window has shown anything yet.
 #[derive(Resource)]
@@ -48,6 +52,15 @@ pub struct Curtain {
     down: bool,
     since: f32,
     quiet: u32,
+}
+
+impl Curtain {
+    /// The world stands and the loader still hides it: whatever of the interface is seen while playing is shown
+    /// already, under the loader. It is drawn by the world's camera, by programs that would else be asked for only
+    /// once the loader has gone, and then the player stands there without map, card and menu until they are made.
+    pub fn hides(&self) -> bool {
+        self.down
+    }
 }
 
 pub struct CurtainPlugin;
@@ -91,6 +104,18 @@ fn loader_first(waiting: Res<Waiting>, time: Res<Time<Real>>, kept: Res<Kept>, m
 fn count(cache: Res<PipelineCache>, waiting: Res<Waiting>) {
     waiting.0.store(cache.waiting_pipelines().count(), Relaxed);
     waiting.1.store(cache.pipelines().count(), Relaxed);
+    if waiting.2.0.load(Relaxed) && let Ok(mut names) = waiting.2.1.lock() {
+        *names = cache.pipelines().filter(|p| matches!(p.state, CachedPipelineState::Queued | CachedPipelineState::Creating(_))).map(|p| name_of(&p.descriptor)).collect();
+        names.sort();
+        names.dedup();
+    }
+}
+
+/// The file it is drawn by, or what the engine calls it.
+fn name_of(of: &PipelineDescriptor) -> String {
+    let PipelineDescriptor::RenderPipelineDescriptor(of) = of else { return "a calculation".into() };
+    let file = of.fragment.as_ref().and_then(|f| f.shader.path()).and_then(|p| p.path().file_stem()).map(|s| s.to_string_lossy().into_owned());
+    file.or_else(|| of.label.as_ref().map(|l| l.to_string())).unwrap_or_else(|| "something without a name".into())
 }
 
 /// From each place its own view, and the three to the sides and behind.
@@ -112,6 +137,7 @@ fn look_about(
     mut curtain: ResMut<Curtain>,
     mut panel: ResMut<Panel>,
     mut camera: Query<&mut Transform, With<PlayerCamera>>,
+    mut tell: MessageWriter<Tell>,
 ) {
     let now = time.elapsed_secs();
     for event in events.read() {
@@ -144,10 +170,12 @@ fn look_about(
     // From here on it is where the player stands.
     curtain.quiet = if waiting.0.load(Relaxed) == 0 { curtain.quiet + 1 } else { 0 };
     let left = waiting.0.load(Relaxed);
-    // Not how many are left: ten of the hundred take nearly all the time, and the number would stand still.
+    // Both: ten of the hundred take nearly all the time, so how many are left may stand still, and the seconds never do.
     let seconds = (now - curtain.since) as u32;
-    curtain.doing = if left > 0 { format!("Getting the graphics card ready, {seconds} s. The first time takes longest") } else { "Opening the door".into() };
+    curtain.doing = if left > 0 { format!("Getting the graphics card ready: {left} to go, {seconds} s. The first time takes longest") } else { "Opening the door".into() };
     let late = now - curtain.since > LONGEST;
+    // Asked for in good time: the names come from the other world.
+    waiting.2.0.store(now - curtain.since > LONGEST - 5.0, Relaxed);
     if curtain.quiet >= QUIET && !curtain.later.is_empty() {
         info!("start: ready where one arrives after {now:.1} s, {} programs", waiting.1.load(Relaxed));
         curtain.views = std::mem::take(&mut curtain.later);
@@ -156,9 +184,13 @@ fn look_about(
     }
     if curtain.quiet >= QUIET || late {
         if late {
-            warn!("{} drawing programs are still not ready", waiting.0.load(Relaxed));
+            let names = waiting.2.1.lock().map(|n| n.join(", ")).unwrap_or_default();
+            warn!("{left} drawing programs are still not ready after {now:.1} s: {names}");
+            tell.write(Tell(format!("Not everything can be drawn yet and comes by itself: {names}")));
+        } else {
+            info!("start: all can be drawn after {now:.1} s, {} programs", waiting.1.load(Relaxed));
         }
-        info!("start: all can be drawn after {now:.1} s, {} programs", waiting.1.load(Relaxed));
+        waiting.2.0.store(false, Relaxed);
         curtain.down = false;
         if matches!(*panel, Panel::Arriving) {
             *panel = Panel::None;

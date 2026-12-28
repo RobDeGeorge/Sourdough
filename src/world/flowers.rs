@@ -85,7 +85,7 @@ impl Default for FlowersRecipe {
             dots: [1.85, 1.0],
             by_path: [0.13, 4.0],
             shade: [0.3, 2.6],
-            places: vec![[-14.0, 34.0, 30.0]],
+            places: vec![[-14.0, 34.0, 30.0], [-64.0, 50.0, 26.0]],
             elsewhere: 0.06,
             pinks: vec![[-120.0, -6.0, 15.0], [-141.0, -22.0, 16.0]],
             stem: [0.085, 0.14, 0.03],
