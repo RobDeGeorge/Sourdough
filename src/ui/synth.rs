@@ -30,6 +30,8 @@ pub struct Air {
     pub brook_wide: f32,
     pub fire: f32,
     pub fire_way: Way,
+    /// The pan at the fire's edge, 0 to 1.
+    pub pan: f32,
     pub wind: f32,
     pub grass: f32,
     pub crickets: f32,
@@ -149,6 +151,7 @@ pub struct Synth<C: BaseAudioContext> {
     beds: HashMap<&'static str, Bed>,
     surf: Option<Surf>,
     fire: Rc<GainNode>,
+    pan: Option<AudioParam>,
     crack: f64,
     crickets: Vec<Cricket>,
     wanders: Vec<Wander>,
@@ -189,6 +192,46 @@ fn close_the_loop(d: &mut [f32], n: usize) {
         let k = i as f32 / n as f32;
         d[i] = d[i] * k + d[long - n + i] * (1.0 - k);
     }
+}
+
+/// How loud the pan is with one's nose in it: over the fire where the fire has least, from 3000 up.
+const PAN: f32 = 1.8;
+
+/// Fat round a steak: a fine wet hiss that swells and sinks, a hundred bubbles a second that burst in it,
+/// most of them tiny, and now and then one that spits. The end runs on into the beginning.
+fn sputter(dice: &Dice, rate: f32, seconds: f32) -> Vec<f32> {
+    let len = (rate * seconds) as usize;
+    let turn = std::f32::consts::TAU / len as f32;
+    let (slow, quick) = (dice.rand(0.0, 6.28), dice.rand(0.0, 6.28));
+    // Whole turns in one round, so that it closes.
+    let lively = |i: usize| 0.66 + 0.22 * (turn * 3.0 * i as f32 + slow).sin() + 0.12 * (turn * 11.0 * i as f32 + quick).sin();
+    let (mut under, mut last) = (0.0f32, 0.0f32);
+    let mut out: Vec<f32> = (0..len)
+        .map(|i| {
+            let w = dice.rand(-1.0, 1.0);
+            under += (w - under) * 0.38;
+            last += (w - under - last) * 0.62;
+            last * 0.05 * lively(i)
+        })
+        .collect();
+    let mut burst = |at: usize, pitch: f32, fall: f32, loud: f32| {
+        let (step, mut phase) = (std::f32::consts::TAU / rate, 0.0f32);
+        for n in 0..(fall * 6.0 * rate) as usize {
+            let t = n as f32 / rate;
+            // A bubble's note climbs as it closes; noise in it keeps it from singing.
+            phase += step * pitch * (1.0 + 0.25 * (t / fall).min(2.0)) * (1.0 + 0.35 * dice.rand(-1.0, 1.0));
+            out[(at + n) % len] += phase.sin() * loud * (-t / fall).exp() * (t * 6000.0).min(1.0);
+        }
+    };
+    for _ in 0..(seconds * 100.0) as usize {
+        let at = (dice.roll() * (len - 1) as f32) as usize;
+        burst(at, dice.rand(2600.0, 8200.0), dice.rand(0.0006, 0.0028), lively(at) * (0.03 + 0.34 * dice.roll().powi(5)));
+    }
+    for _ in 0..(seconds * 0.7) as usize {
+        let at = (dice.roll() * (len - 1) as f32) as usize;
+        burst(at, dice.rand(1300.0, 2300.0), dice.rand(0.003, 0.007), dice.rand(0.25, 0.6));
+    }
+    out
 }
 
 /// Water that talks: hundreds of little bubbles, each a tone that leaps up and dies within a
@@ -266,6 +309,7 @@ impl<C: BaseAudioContext> Synth<C> {
             beds: HashMap::new(),
             surf: None,
             fire: Rc::new(fire),
+            pan: None,
             crack: 0.0,
             crickets: Vec::new(),
             wanders: Vec::new(),
@@ -494,6 +538,20 @@ impl<C: BaseAudioContext> Synth<C> {
         }
     }
 
+    /// A steak in its fat, for whoever comes near the pan. It lies at the fire, so it is heard from there.
+    /// Worked out once and played round and round: a patch at a time as it went, it cost as much as all the rest.
+    fn start_pan(&mut self) {
+        let rate = self.ctx.sample_rate();
+        let fat = AudioBuffer::from(vec![sputter(&self.dice, rate, 13.0)], rate);
+        let loud = self.gain(0.0);
+        // Twice, at two paces, so that it is long before the same moment comes again.
+        for pace in [1.0, 0.83] {
+            chain(&[&self.looped(&fat, pace), &loud]);
+        }
+        loud.connect(&*self.fire);
+        self.pan = Some(loud.gain().clone());
+    }
+
     /// What time it is, for what is asked next.
     pub fn at(&mut self, now: f64) {
         self.now = now;
@@ -606,6 +664,12 @@ impl<C: BaseAudioContext> Synth<C> {
         }
         self.set_bed("crickets", crickets * 0.42, None);
         self.set_bed("fire", a.fire * 0.55, Some((a.fire_way, 0.0)));
+        if a.pan > 0.004 && self.pan.is_none() {
+            self.start_pan();
+        }
+        if let Some(pan) = &self.pan {
+            pan.set_target_at_time(a.pan * PAN, self.now, 0.3);
+        }
         self.set_bed("wind", wind.min(1.0) * 0.16, None);
         self.set_bed("grass", grass * wind * 0.2, None);
         // Far off, only the low part arrives.
@@ -895,21 +959,6 @@ impl<C: BaseAudioContext> Synth<C> {
                     self.ring(to, f * 0.98, f * (1.8 - 0.12 * n as f32), 0.05 + 0.022 * n as f32, 0.30 * left, late);
                 }
             }
-            // Fat round a steak in a hot pan: a fine wet hiss, and in it the bubbles that burst one by one.
-            "sizzle" => {
-                let f = r!(4200.0, 6800.0);
-                burst!(puff(Bandpass, f, f * 0.92, 0.55, r!(0.35, 0.75), r!(0.05, 0.09)).attack(0.09));
-                for _ in 0..3 + (self.dice.roll() * 4.0) as u32 {
-                    let f = r!(2600.0, 7600.0);
-                    burst!(puff(Bandpass, f, f, 2.2, r!(0.003, 0.010), r!(0.06, 0.26)).delay(r!(0.0, 0.42)));
-                }
-            }
-            "fat_pop" => {
-                let f = r!(1500.0, 2400.0);
-                burst!(puff(Bandpass, f * 1.8, f, 1.2, 0.022, 0.65));
-                self.ring(to, f * 0.42, f * 0.30, 0.018, 0.12, 0.0);
-                burst!(puff(Highpass, 4200.0, 5200.0, 0.7, 0.16, 0.10).attack(0.01).delay(0.012));
-            }
             "knock_stone" => {
                 let f = r!(1700.0, 2600.0);
                 self.ring(to, f, f, 0.035, 0.25, 0.0);
@@ -935,8 +984,8 @@ impl<C: BaseAudioContext> Synth<C> {
 }
 
 /// Everything `play` knows.
-pub const SOUNDS: [&str; 23] = [
-    "step_sand", "step_grass", "step_dirt", "step_stone", "step_wood", "step_water", "splash", "flare", "hiss", "catch", "oar", "gull", "rung", "hood", "legs", "touchdown", "clang", "knock_heavy", "knock_light", "knock_stone", "drip", "sizzle", "fat_pop",
+pub const SOUNDS: [&str; 21] = [
+    "step_sand", "step_grass", "step_dirt", "step_stone", "step_wood", "step_water", "splash", "flare", "hiss", "catch", "oar", "gull", "rung", "hood", "legs", "touchdown", "clang", "knock_heavy", "knock_light", "knock_stone", "drip",
 ];
 
 

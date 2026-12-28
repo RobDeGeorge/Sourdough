@@ -12,6 +12,7 @@ use super::pseudo_rand;
 use super::water::Sea;
 use super::Splash;
 use super::brook::Voice;
+use super::camp::{FIRE, PAN_STEAMS};
 use super::day::Now;
 use super::wind::wind_at;
 use crate::area::CurrentArea;
@@ -19,7 +20,7 @@ use crate::messages::ToUi;
 use crate::player::motion::{LOOSE, Motion};
 use crate::player::{Player, PlayerCamera};
 use crate::state::AppState;
-use crate::switches::switched_on;
+use crate::switches::Switches;
 
 /// Metres to a square of the map of the ground.
 const SQUARE: f32 = 0.8;
@@ -40,7 +41,7 @@ impl Plugin for HearingPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<GroundMap>().add_observer(survey).add_systems(
             Update,
-            (air, footsteps, splashes, knocks, fries.run_if(switched_on("camp").and_then(switched_on("pan")))).run_if(in_state(AppState::Playing)),
+            (air, footsteps, splashes, knocks).run_if(in_state(AppState::Playing)),
         );
     }
 }
@@ -94,6 +95,7 @@ fn air(
     now: Option<Res<Now>>,
     brooks: Query<(&Voice, &Transform), Without<PlayerCamera>>,
     caves: Query<&Transform, (With<super::cave::Hollow>, Without<PlayerCamera>)>,
+    switches: Res<Switches>,
     mut wait: Local<f32>,
     mut ui: MessageWriter<ToUi>,
 ) {
@@ -115,6 +117,8 @@ fn air(
         .map(|l| heard(&ear, l.pos.into(), 3.2))
         .max_by(|a, b| a.0.total_cmp(&b.0))
         .unwrap_or_default();
+    let camp = area.layout.lights.iter().find(|l| l.name == FIRE && switches.on("camp") && switches.on("pan"));
+    let pan = camp.map_or(0.0, |l| pan_heard((Vec3::from(l.pos) + PAN_STEAMS).distance(ear.translation)));
     let here = ear.translation;
     let square = (here.xz() / SQUARE).round().as_ivec2();
     // The land has one stream; of several, the loudest.
@@ -149,44 +153,18 @@ fn air(
         brook_wide: water.brook_wide,
         fire,
         fire_way,
+        pan,
         wind: wind_at(here, time.elapsed_secs_wrapped()).xz().length() * 0.5 + (here.y * 0.02).clamp(0.0, 0.6),
         grass: map.amounts.get(&square).map_or(0.0, |c| c.y),
     });
 }
 
-/// The pan with the steak at the edge of the camp fire, from the fire's own light: `PAN_STEAMS` in camp.rs.
-const PAN: Vec3 = Vec3::new(0.468, -0.25, 0.189);
 /// Beyond this nothing of it is heard.
 const PAN_HEARD: f32 = 6.0;
 
 /// How loud the pan is so far off: well under the fire, plain within three metres and gone at six.
 fn pan_heard(far: f32) -> f32 {
     (1.0 / (1.0 + (far / 1.6).powi(2))) * ((PAN_HEARD - far) / 2.5).clamp(0.0, 1.0)
-}
-
-/// Wet fat: one patch of sputtering runs into the next, stronger for a while and then weaker, and now and then it pops.
-fn fries(time: Res<Time>, area: Res<CurrentArea>, ear: Single<&Transform, With<PlayerCamera>>, mut due: Local<f32>, mut count: Local<u32>, mut ui: MessageWriter<ToUi>) {
-    *due -= time.delta_secs();
-    if *due > 0.0 {
-        return;
-    }
-    let Some(fire) = area.layout.lights.iter().find(|l| l.name == "camp_fire") else { return };
-    let place = Vec3::from(fire.pos) + PAN;
-    let gain = pan_heard(place.distance(ear.translation));
-    if gain <= 0.0 {
-        *due = 0.5;
-        return;
-    }
-    *count = count.wrapping_add(1);
-    let luck = |n: u32| pseudo_rand(count.wrapping_mul(37).wrapping_add(n));
-    let t = time.elapsed_secs();
-    let lively = 0.62 + 0.24 * (t * 0.53).sin() + 0.14 * (t * 1.37 + 1.0).sin();
-    *due = 0.16 + 0.26 * luck(0);
-    let (_, way) = heard(&ear, place, 1.0);
-    ui.write(ToUi::Sound { what: "sizzle", gain: gain * lively * (0.55 + 0.45 * luck(1)), way });
-    if luck(2) < 0.07 {
-        ui.write(ToUi::Sound { what: "fat_pop", gain: gain * (0.5 + 0.5 * luck(3)), way });
-    }
 }
 
 fn footsteps(
