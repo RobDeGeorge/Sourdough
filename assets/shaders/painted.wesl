@@ -336,22 +336,32 @@ fn pseudo_rand(seed: u32) -> f32 {
     return f32(x) / 4294967295.0;
 }
 
-// Where chickweed grows, 0..1: the same sum as `Bed::at` and `straggling` in src/world/herbs.rs.
-fn chickweed_at(at: vec2<f32>, beside: f32) -> f32 {
-    let bent = at + 0.55 * sin(vec2<f32>(at.y * 1.15 + 1.3 * sin(at.x * 0.31), at.x * 1.27 + 1.3 * sin(at.y * 0.37) + 2.0));
-    let frayed = 0.06 * sin(at.x * 0.83 + at.y * 0.41 + 1.0) * sin(at.y * 0.77 - at.x * 0.36)
-        + 0.035 * sin(bent.x * 3.1 + bent.y * 1.7 + 2.6 * sin(at.y * 1.9 + at.x * 0.6));
-    let p = bent / 2.2 + vec2<f32>(40.0, 0.0);
+// `patchy` in src/world/herbs.rs.
+fn patchy(p: vec2<f32>, seed: u32) -> f32 {
     let i = floor(p);
     let f = p - i;
     let u = f * f * (3.0 - 2.0 * f);
     let x = vec2<u32>(vec2<i32>(i32(i.x), i32(i.x) + 1)) * 73856093u;
     let z = vec2<u32>(vec2<i32>(i32(i.y), i32(i.y) + 1)) * 19349663u;
-    let near = mix(pseudo_rand(x.x ^ z.x ^ 23u), pseudo_rand(x.y ^ z.x ^ 23u), u.x);
-    let far = mix(pseudo_rand(x.x ^ z.y ^ 23u), pseudo_rand(x.y ^ z.y ^ 23u), u.x);
+    let near = mix(pseudo_rand(x.x ^ z.x ^ seed), pseudo_rand(x.y ^ z.x ^ seed), u.x);
+    let far = mix(pseudo_rand(x.x ^ z.y ^ seed), pseudo_rand(x.y ^ z.y ^ seed), u.x);
+    return mix(near, far, u.y);
+}
+
+// Where mallow grows, 0..1: the same sum as `Bed::at` in src/world/herbs.rs.
+fn mallow_at(at: vec2<f32>, beside: f32) -> f32 {
+    return clamp((patchy(at / 2.9, 11u) + clamp((beside - 0.02) / 0.18, 0.0, 1.0) * 0.16 - 0.69) / 0.13, 0.0, 1.0);
+}
+
+// Where chickweed grows, 0..1: the same sum as `Bed::at` and `straggling` in src/world/herbs.rs.
+fn chickweed_at(at: vec2<f32>, beside: f32) -> f32 {
+    let bent = at + 0.55 * sin(vec2<f32>(at.y * 1.15 + 1.3 * sin(at.x * 0.31), at.x * 1.27 + 1.3 * sin(at.y * 0.37) + 2.0));
+    let frayed = 0.06 * sin(at.x * 0.83 + at.y * 0.41 + 1.0) * sin(at.y * 0.77 - at.x * 0.36)
+        + 0.035 * sin(bent.x * 3.1 + bent.y * 1.7 + 2.6 * sin(at.y * 1.9 + at.x * 0.6));
+    let mat = patchy(bent / 2.2 + vec2<f32>(40.0, 0.0), 23u);
     let edge = clamp((beside - 0.02) / 0.18, 0.0, 1.0) * 0.16;
     let gaps = sin(at.x * 2.1 + 1.7 * sin(at.y * 1.3)) * sin(at.y * 2.3 + 1.5 * sin(at.x * 1.1 + 0.8));
-    return clamp((mix(near, far, u.y) + frayed + edge * 0.6 - 0.68) / 0.24, 0.0, 1.0) * (1.0 - 0.75 * clamp((gaps - 0.05) / 0.5, 0.0, 1.0));
+    return clamp((mat + frayed + edge * 0.6 - 0.68) / 0.24, 0.0, 1.0) * (1.0 - 0.75 * clamp((gaps - 0.05) / 0.5, 0.0, 1.0));
 }
 
 // Small leaves seen from above, one to a cell: 0 between them, up to 1.
@@ -490,6 +500,17 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             let top = mix(vec3<f32>(0.046, 0.090, 0.038), c, 0.45) * (1.0 + 0.45 * noise2(p.xz * 13.0) * here + 0.25 * fine);
             let away = smoothstep(6.5, 11.0, from_eye);
             c = mix(c, mix(shade, top, away), mat * (1.0 - smoothstep(160.0, 320.0, from_eye)));
+        }
+    }
+    // Where the last mallow leaves go, the ground takes over their dark patches, or a line shows where they stop.
+    let leaves_end = ends(29.0, 1.0, p.xz);
+    if weights.g > 0.3 && from_eye > leaves_end * 0.5 && from_eye < 400.0 && lie > 0.66 {
+        let many = mallow_at(p.xz, 1.0 - weights.r - weights.g) * weights.g * smoothstep(0.66, 0.78, lie);
+        if many > 0.0 {
+            // Single leaves with turf between, as long as they can be told apart; then what they come to.
+            let apart = 1.0 - smoothstep(60.0, 130.0, from_eye);
+            let leafy = mix(0.52, smoothstep(-0.22, 0.20, noise2(p.xz * 5.3) + 0.6 * noise2(p.xz * 11.0)), apart);
+            c = mix(c, vec3<f32>(0.026, 0.066, 0.030), many * leafy * 0.85 * smoothstep(leaves_end * 0.5, leaves_end * 0.95, from_eye) * (1.0 - smoothstep(220.0, 400.0, from_eye)));
         }
     }
     // Under close pines: brown needles, red where they are fresh, grey where old, with moss in the hollows.
