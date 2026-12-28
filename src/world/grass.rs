@@ -633,7 +633,9 @@ pub(super) fn grow_on(mesh: &Mesh, shaped: &Shaped, first: usize, recipe: &Grass
         let slope = slope * slope.y.signum();
         let heart = (a + b + c) / 3.0;
         let bed = Bed::at(heart.x, heart.z, (hard[tri[0]] + hard[tri[1]] + hard[tri[2]]) / 3.0);
-        if slope.y > 0.72 {
+        // How steep it is here at large: by the single triangle whole ones stay bare on a hill, with sharp edges.
+        let lie = tri.iter().map(|&k| Vec3::from(normals[k]).normalize_or(Vec3::Y).y).sum::<f32>() / 3.0;
+        if lie > 0.72 {
             let mut sow = |each: f32, salt: u32, small: bool, plant: fn(&mut Herbs, Footing, u32)| {
                 let salt = (n as u32).wrapping_mul(512).wrapping_add(salt << 27);
                 for k in 0..(size * each + pseudo_rand(salt)) as u32 {

@@ -35,6 +35,7 @@ JOIN = [(1.2, -2.8), (-0.4, -6.0), (-2.0, -9.5), (-2.4, -12.5), (-1.7, -16.5), (
 JOIN_WIDE = 1.25
 # Bare earth where people work, in an open place: metres north and east of its middle, half its
 # length and width that way, and how far it runs out into the turf. blender/yard.py has what stands there.
+FROM = {"cave": ((-14.5, 201.0), [-16.0, 5.8, 189.0])}  # where one arrives, and what one looks at then
 SEAMS = [((58, 60), 19, 0.75)]  # north and east, how far round, how much less turf
 TRODDEN = {"workshop": [(-4.1, 6.6, 4.6, 3.6, 0.9), (-7.6, 1.6, 1.5, 1.7, 1.2), (6.9, -6.5, 3.05, 3.05, 0.5)]}
 LEFT_BEHIND = ("Ground_Far", "Sea_Far", "Woods_Far")
@@ -284,8 +285,11 @@ def main():
         # From its edge on the cove's side, looking over it.
         away = np.array([x, z]) / max(np.hypot(x, z), 1) * (p["wide"] - 2)
         fx, fz = x - away[0], z - away[1]
+        target = [x, round(float(ground_at(x, -z)) + 1.0, 2), z]
+        if p["name"] in FROM:  # what stands against a wall is not come upon from the cove
+            (fx, fz), target = FROM[p["name"]]
         lore.setdefault("places", {})[p["name"]] = {"pos": [round(fx, 1), round(float(ground_at(fx, -fz)) + 1.75, 2), round(fz, 1)],
-                                                    "target": [x, round(float(ground_at(x, -z)) + 1.0, 2), z]}
+                                                    "target": target}
     (new / "lore.json").write_text(json.dumps(lore, indent=1) + "\n")
     about = json.loads((place / "area.json").read_text())
     about |= {"name": name, "tiles": True, "own_ground": half, "holds": place.name, "made_with": f"{number((place / 'scene.glb').read_bytes()):016x}"}

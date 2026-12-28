@@ -463,8 +463,8 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
     // Under a mat of chickweed: deep shade with lower leaves in it. Past where
     // the plants are drawn (`vertex` above) the ground stands in for the mat.
     // Nothing is planted on steep faces: `grow_on` in grass.rs.
-    if weights.g > 0.3 && from_eye < 60.0 && facet.y > 0.66 {
-        let mat = smoothstep(0.08, 0.85, chickweed_at(p.xz, 1.0 - weights.r - weights.g) * weights.g + fringe) * smoothstep(0.66, 0.78, facet.y);
+    if weights.g > 0.3 && from_eye < 60.0 && lie > 0.66 {
+        let mat = smoothstep(0.08, 0.85, chickweed_at(p.xz, 1.0 - weights.r - weights.g) * weights.g + fringe) * smoothstep(0.66, 0.78, lie);
         if mat > 0.0 {
             let under = max(leaflets(p.xz * 27.0), leaflets(vec2<f32>(p.x * 0.8 - p.z * 0.6, p.x * 0.6 + p.z * 0.8) * 31.0 + 4.7) * 0.8);
             let shade = mix(vec3<f32>(0.010, 0.020, 0.010), vec3<f32>(0.030, 0.062, 0.028), under);
