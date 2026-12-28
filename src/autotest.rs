@@ -854,7 +854,14 @@ fn drive(
                 intent.interact = every(0.5);
                 (run.rowing > 5.0).then_some(false)
             } else {
-                let boat = things.iter().find(|(n, _)| n.contains("Rowboat")).map(|(_, t)| *t).unwrap_or_default();
+                // The one that is being rowed: on the island an old one lies ashore by the lagoon too.
+                let here = motion.feet();
+                let boat = things
+                    .iter()
+                    .filter(|(n, _)| n.contains("Rowboat"))
+                    .map(|(_, t)| *t)
+                    .min_by(|a, b| a.translation().distance_squared(here).total_cmp(&b.translation().distance_squared(here)))
+                    .unwrap_or_default();
                 let goal = Vec3::new(leg.row[run.passed][0], 0.0, leg.row[run.passed][1]);
                 let way = (goal - boat.translation()).with_y(0.0);
                 let off = boat.right().dot(way.normalize_or_zero());
