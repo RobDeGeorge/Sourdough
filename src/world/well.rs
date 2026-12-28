@@ -4,6 +4,7 @@
 //! out where the shaft is, so it can be swum in like any other sea, and stands as high as the tide. One file,
 //! `assets/things/well.glb`, set down on the place that the land calls `well`. A haze stands over the mouth, seen from the
 //! beach, and motes hang in it.
+
 use avian3d::prelude::*;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::VisibilityRange;
