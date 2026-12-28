@@ -60,7 +60,7 @@ pub struct Variant {
 impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
         let kind = paint.surface.kind;
-        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && kind.w == 6.0, tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0 }
+        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && kind.w >= 6.0, tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0 }
     }
 }
 
@@ -156,6 +156,13 @@ impl PaintedLight {
     pub fn wet_stone(area: &CurrentArea) -> Self {
         let mut stone = Self::new(area, Kind::Rock);
         stone.surface.kind.w = 6.0;
+        stone
+    }
+
+    /// The same, but all of it grey, as the bare rock of the hill.
+    pub fn grey_stone(area: &CurrentArea) -> Self {
+        let mut stone = Self::wet_stone(area);
+        stone.surface.kind.w = 7.0;
         stone
     }
 

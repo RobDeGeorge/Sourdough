@@ -45,11 +45,11 @@ const fn thing(name: &'static str, switch: &'static str, at: [f32; 2], front: Fr
 }
 
 const THINGS: [Thing; 9] = [
-    thing("Ledge_Long", "hill_stones", [-107.0, 174.0], Front::Down(8.0), 0.12),
-    thing("Ledge_Low", "hill_stones", [-111.0, 169.5], Front::Down(-25.0), 0.05),
-    thing("Ledge_Step", "hill_stones", [-60.0, 172.0], Front::Down(-10.0), 0.10),
-    thing("Ledge_Low", "hill_stones", [-56.5, 169.0], Front::Down(30.0), 0.08),
-    thing("Ledge_Step", "hill_stones", [-103.0, 150.0], Front::Down(12.0), 0.10),
+    thing("Ledge_Long", "hill_stones", [-112.0, 177.0], Front::Down(8.0), 0.12),
+    thing("Ledge_Low", "hill_stones", [-115.0, 171.5], Front::Down(-25.0), 0.05),
+    thing("Ledge_Step", "hill_stones", [-55.5, 174.0], Front::Down(-10.0), 0.10),
+    thing("Ledge_Low", "hill_stones", [-52.5, 169.0], Front::Down(30.0), 0.08),
+    thing("Ledge_Step", "hill_stones", [-107.5, 147.0], Front::Down(12.0), 0.10),
     thing("Cairn", "hill_stones", [-73.5, 155.0], Front::To(20.0), 0.06),
     // To the open sea, past the south beach.
     thing("Stone_Seat", "hill_stones", [-92.0, 181.0], Front::To(-35.0), 0.03),
@@ -98,6 +98,8 @@ struct Coming {
     file: Handle<Gltf>,
     left: Vec<Wait>,
     paints: Option<HashMap<AssetId<bevy::gltf::GltfMaterial>, Handle<Painted>>>,
+    /// The stones of the hill are grey like it, the steps warm like their cliff.
+    grey: Handle<Painted>,
 }
 
 fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
@@ -108,7 +110,7 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
     let mut left: Vec<Wait> = (0..THINGS.len()).filter(|&n| if THINGS[n].switch == "boardwalk" { walk } else { hill }).map(Wait::Thing).collect();
     left.extend(walk.then_some(Wait::Walk));
     left.extend(switches.on("rock_steps").then_some(Wait::Steps));
-    commands.insert_resource(Coming { file: assets.load(MODEL), left, paints: None });
+    commands.insert_resource(Coming { file: assets.load(MODEL), left, paints: None, grey: default() });
 }
 
 /// Its -z so many degrees from south towards west.
@@ -215,10 +217,9 @@ fn set_down(
         let mut paints = yard::paints(MODEL, gltf, &assets, &looks, &mut painted, &area);
         // The rock's own colours say where it is wet and mossy.
         if let Some(paint) = gltf.named_materials.get(ROCK).and_then(|m| paints.get_mut(&m.id())) {
-            *paint = painted.add(Painted {
-                base: StandardMaterial { fog_enabled: false, perceptual_roughness: 0.92, ..default() },
-                extension: PaintedLight::wet_stone(&area),
-            });
+            let stone = |extension| Painted { base: StandardMaterial { fog_enabled: false, perceptual_roughness: 0.92, ..default() }, extension };
+            *paint = painted.add(stone(PaintedLight::wet_stone(&area)));
+            coming.grey = painted.add(stone(PaintedLight::grey_stone(&area)));
         }
         coming.paints = Some(paints);
     }
@@ -235,7 +236,10 @@ fn set_down(
             commands.spawn((Seat { wide: 1.1 }, Transform::from_xyz(0.0, 0.49, -0.04), ChildOf(whole)));
         }
         for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
-            let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
+            let Some(mut paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
+            if switch == "hill_stones" {
+                paint = &coming.grey;
+            }
             let iron = gltf.named_materials.get("Iron_Forged") == part.material.as_ref();
             let piece = commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), Transform::default(), ChildOf(whole))).id();
             // Nails and rings stop nobody.
