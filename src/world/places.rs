@@ -395,7 +395,7 @@ mod tests {
         let lie = slabs(&high);
         assert!((30..50).contains(&lie.len()), "{}", lie.len());
         assert!(lie.windows(2).all(|w| high[w[1]] - high[w[0]] < 1.0 && high[w[1]] - high[w[0]] >= RISE), "{lie:?}");
-        assert_eq!(slabs(&vec![3.0; 200]), [], "none where it is level");
+        assert!(slabs(&vec![3.0; 200]).is_empty(), "none where it is level");
     }
 
     #[test]
