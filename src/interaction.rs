@@ -1,4 +1,5 @@
-//! Noticing the nearest thing worth talking to or looking at.
+//! Noticing the nearest thing that E does something with. What only had words to show (pages to read,
+//! things to look at, Mara's talk) is left alone: the owner wants none of it (note 71). The words are still in `lore.json`.
 
 use bevy::prelude::*;
 
@@ -47,6 +48,7 @@ pub fn in_reach<'a>(area: &'a CurrentArea, camera: &Transform) -> impl Iterator<
     area.layout
         .interactables
         .iter()
+        .filter(|i| i.to.is_some())
         .map(move |i| {
             let way = Vec3::from(i.pos) - eye;
             (way.length(), looks_at(ahead, way), i)
