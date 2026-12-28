@@ -82,13 +82,13 @@
   {
    "name": "tp sailor: on firm ground, and on from there",
    "from": [
-    174.4,
-    0.8,
-    103.4
+    177.4,
+    1.15,
+    103.2
    ],
    "to": [
-    175.21,
-    102.14
+    176.62,
+    101.92
    ],
    "expect": "reach"
   }
