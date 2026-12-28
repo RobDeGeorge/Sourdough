@@ -123,7 +123,7 @@ impl ShipLampRecipe {
     fn strength(&self, high: f32, far: f32) -> f32 {
         let up = ((high - 3.0) / 12.0).clamp(0.0, 1.0);
         let off = ((far - 25.0) / 115.0).clamp(0.0, 1.0);
-        self.lands[0].lerp(self.lands[1], up * off * off.sqrt())
+        self.lands[0].lerp(self.lands[1], up * off * off)
     }
 
     /// Never fuller than it is wide.
