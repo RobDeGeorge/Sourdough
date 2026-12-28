@@ -88,6 +88,7 @@ pub mod cave;
 pub mod places;
 pub mod wood;
 mod yard;
+mod course;
 pub mod worn_lamp;
 
 pub use collision::physics;
@@ -159,7 +160,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin));
-        app.add_plugins((yard::YardPlugin, camp::CampPlugin, small::SmallPlugin));
+        app.add_plugins((yard::YardPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin));
     }
 }
 
