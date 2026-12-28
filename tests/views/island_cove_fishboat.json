@@ -1,0 +1,10 @@
+[
+ { "name": "1-from-the-beach", "hour": 12, "stand": [38, 219], "target": [24, 1.2, 248] },
+ { "name": "2-near-day", "hour": 10, "pos": [18, 1.8, 238], "target": [24, 1.0, 248] },
+ { "name": "3-other-side", "hour": 15, "pos": [31, 2.4, 256], "target": [24.5, 1.0, 248] },
+ { "name": "4-dusk", "hour": 19.5, "pos": [33, 2.0, 240], "target": [24, 1.4, 248] },
+ { "name": "5-night", "hour": 22.5, "pos": [30, 2.0, 241], "target": [24, 1.4, 248] },
+ { "name": "6-the-owners-spot", "hour": 19.9, "pos": [29.8, 23.9, 200.6], "target": [25, 0, 248] },
+ { "name": "7-under", "hour": 12, "pos": [30, -2.5, 243], "target": [24, -0.3, 248] },
+ { "name": "8-on-deck", "hour": 17, "pos": [26.4, 2.4, 249.0], "target": [18, 1.6, 246] }
+]

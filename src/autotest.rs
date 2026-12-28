@@ -68,12 +68,18 @@ struct Leg {
     /// Before that, pick up what we are looking at.
     #[serde(default)]
     grab: bool,
+    /// Sprint there, and press these as each point is passed: `["jump", [x, z]]` or `["crouch", [x, z]]`.
+    #[serde(default)]
+    sprint: Option<Vec<(String, [f32; 2])>>,
     /// By the end, the object with this name must have moved half a metre.
     #[serde(default)]
     moves: Option<String>,
     /// On arrival, take the oars, row through these x, z points and step out.
     #[serde(default)]
     row: Vec<[f32; 2]>,
+    /// On arrival, take the sword from its place and strike the practice post: twice lightly, once with all one has.
+    #[serde(default)]
+    strike: bool,
     /// On arrival, hold these keys one after another: for the ship.
     #[serde(default)]
     fly: Vec<Hold>,
@@ -157,6 +163,8 @@ struct Run {
     furthest: f32,
     /// How many of the leg's `through` are behind us.
     past: usize,
+    /// And how many of the keys in its `sprint`.
+    keyed: usize,
     /// Most it was pushed to one side of the straight line.
     aside: f32,
     rescued: bool,
@@ -216,6 +224,9 @@ struct View {
     /// The ship lies here: x, y, z and where her bow points, in degrees. She stays for the views after.
     #[serde(default)]
     ship: Option<[f32; 4]>,
+    /// The sword in the hand, in one moment of a blow: `Tool::show` in in_hand.rs. It stays for the views after.
+    #[serde(default)]
+    sword: Option<String>,
     /// The rowing boat's bow has just come this way: from x and z, to x and z, in so many seconds.
     /// The water is pushed as `boat.rs` does it; the boat itself stays at the dock.
     #[serde(default)]
@@ -235,6 +246,9 @@ struct View {
     /// `true`: the mermaid is here now. `false`: the same, measured from her throat: `mermaid.rs`.
     #[serde(default)]
     mermaid: Option<bool>,
+    /// Hit the robots now: "arm", "head", "furnace" or anything else for a push. The next views show what comes of it: `robots.rs`.
+    #[serde(default)]
+    robots: Option<String>,
     /// The same, from the seal: `beasts.rs`.
     #[serde(default)]
     seal: bool,
@@ -260,7 +274,13 @@ fn unbuilt(waited: &mut u32) -> bool {
     if *waited >= LIMIT {
         return false;
     }
-    *waited = if left > 0 { *waited + 1 } else { 0 };
+    // A hot machine is slow at it, and that is no fault: only when none gets done any more does the time run.
+    static LEAST: AtomicUsize = AtomicUsize::new(usize::MAX);
+    let fewer = LEAST.fetch_min(left, Ordering::Relaxed) > left;
+    *waited = if left > 0 && !fewer { *waited + 1 } else { 0 };
+    if left == 0 {
+        LEAST.store(usize::MAX, Ordering::Relaxed);
+    }
     if left > 0 {
         // Frames alone are no time: with the menu open there are thousands a second.
         std::thread::sleep(Duration::from_millis(20));
@@ -318,7 +338,7 @@ fn take_photos(
     mut exit: MessageWriter<AppExit>,
     behind: Res<crate::world::tiles::Behind>,
     mut patience: Local<u32>,
-    (picture, shoal, crabs, seal, afloat, mut mermaid, mut pod, mut ships): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>, ResMut<crate::world::mermaid::MermaidAt>, ResMut<crate::world::dolphins::PodAt>, Query<&mut crate::world::ship::Ship>),
+    (picture, shoal, crabs, seal, afloat, mut mermaid, mut pod, mut ships, mut tools, mut practice): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>, ResMut<crate::world::mermaid::MermaidAt>, ResMut<crate::world::dolphins::PodAt>, Query<&mut crate::world::ship::Ship>, Query<&mut crate::world::in_hand::Tool>, ResMut<crate::world::robots::Practice>),
 ) {
     // Pictures are only fair once everything has arrived.
     if *settled < 90 {
@@ -388,11 +408,17 @@ fn take_photos(
         (view.pos, view.target) = ((middle + Vec3::from(view.pos)).into(), (middle + Vec3::from(view.target)).into());
     }
     let view = &photos.views[index];
+    if step == 0 && view.robots.is_some() {
+        practice.0 = view.robots.clone();
+    }
     if step == 0 && view.mermaid == Some(true) {
         mermaid.now = true;
     }
     if step == PHOTO_FRAMES / 2 && let Some(place) = view.ship {
         ships.iter_mut().for_each(|mut ship| ship.park(place));
+    }
+    if step == PHOTO_FRAMES / 2 && let Some(what) = &view.sword {
+        tools.iter_mut().for_each(|mut tool| tool.show(what));
     }
     if step == 0 && view.pod == Some(true) {
         pod.now = true;
@@ -500,6 +526,7 @@ impl Plugin for AutotestPlugin {
             last: Vec3::ZERO,
             furthest: 0.0,
             past: 0,
+            keyed: 0,
             aside: 0.0,
             rescued: false,
             thing_was: None,
@@ -571,6 +598,7 @@ fn drive(
     mut told: MessageReader<ToUi>,
     mut exit: MessageWriter<AppExit>,
     now: Option<Res<crate::world::day::Now>>,
+    mut struck: MessageReader<crate::world::Struck>,
 ) {
     if !run.begun {
         run.begun = true;
@@ -610,6 +638,43 @@ fn drive(
     }
 
     let thing = leg.moves.as_ref().and_then(|w| things.iter().find(|(n, _)| n.as_str() == w)).map(|(_, t)| t.translation());
+    if run.settling.is_some() && leg.strike {
+        let place = |name: &str| things.iter().find(|(n, _)| n.as_str() == name).map(|(_, t)| t.translation());
+        let (Some(sword), Some(post)) = (place("Sword"), place("Practice_Post")) else {
+            println!("FAIL  no sword or no post at {}", leg.name);
+            run.failures += 1;
+            (run.settling, run.index) = (None, run.index + 1);
+            return;
+        };
+        // Seconds since arriving; what was struck so far is counted in `passed`.
+        let before = run.rowing;
+        run.rowing += time.delta_secs();
+        let now = run.rowing;
+        let at = |t: f32| before < t && now >= t;
+        intent.look_towards(motion.pos + Vec3::Y * 0.75, if now < 0.8 { sword } else { post + Vec3::Y * 1.2 });
+        intent.grab = at(0.5);
+        intent.use_hand = [1.2, 2.2, 3.2].into_iter().any(at);
+        intent.using = (3.2..4.0).contains(&now);
+        for hit in struck.read() {
+            println!("      struck at {:.2?}, as hard as {:.2}, {now:.2} s after arriving", hit.at, hit.push.length());
+            run.passed += 1;
+        }
+        if let Some(dir) = &run.shots {
+            for (t, name) in [(1.0, "in-the-hand"), (1.42, "light"), (3.9, "lifted"), (4.12, "heavy"), (4.3, "after")] {
+                if at(t) {
+                    commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{dir}/{:02}-{name}.png", run.index)));
+                }
+            }
+        }
+        if now > 5.5 {
+            let ok = run.passed == 3;
+            println!("{}  the post was struck {} times of 3", if ok { "ok  " } else { "FAIL" }, run.passed);
+            run.failures += !ok as u32;
+            (run.settling, run.rowing, run.passed, run.index) = (None, 0.0, 0, run.index + 1);
+        }
+        return;
+    }
+    struck.clear();
     if run.settling.is_some() && !leg.fly.is_empty() {
         let Some(hold) = leg.fly.get(run.passed) else {
             (run.settling, run.rowing, run.passed) = (None, 0.0, 0);
@@ -818,6 +883,7 @@ fn drive(
         run.last = motion.pos;
         run.furthest = 0.0;
         run.past = 0;
+        run.keyed = 0;
         run.aside = 0.0;
         run.rescued = false;
         run.thing_was = thing;
@@ -826,8 +892,22 @@ fn drive(
     run.furthest = run.furthest.max((motion.pos - run.start).with_y(0.0).length());
     let line = (Vec3::new(leg.to[0], 0.0, leg.to[1]) - run.start).with_y(0.0).normalize_or_zero();
     run.aside = run.aside.max((motion.pos - run.start).with_y(0.0).cross(line).y.abs());
-    // Nothing but a rescue moves the body this far in one frame.
-    run.rescued |= motion.pos.distance(run.last) > 1.5;
+    // Nothing but a rescue moves the body this far in one frame, unless that took long at a run.
+    let leapt = motion.pos.distance(run.last) > 1.5f32.max(20.0 * time.delta_secs());
+    if leapt {
+        println!("      from {:.2} to {:.2} in one frame of {:.0} ms", run.last, motion.pos, time.delta_secs() * 1000.0);
+    }
+    run.rescued |= leapt;
+    if leg.sprint.is_some() && (run.elapsed / 0.1) as u32 != ((run.elapsed - time.delta_secs()) / 0.1) as u32 {
+        let (f, v) = (motion.feet(), motion.vel);
+        let how = match (motion.low, motion.ground.is_some()) {
+            (true, true) => "low",
+            (true, false) => "low, in the air",
+            (false, true) => "upright",
+            (false, false) => "in the air",
+        };
+        println!("      {:.1} s  {:.2} {:.2} {:.2}  {:.1} m/s  {how}", run.elapsed, f.x, f.y, f.z, v.with_y(0.0).length());
+    }
     run.last = motion.pos;
 
     if leg.through.get(run.past).is_some_and(|p| Vec2::from(*p).distance(motion.pos.xz()) < 0.3) {
@@ -848,6 +928,14 @@ fn drive(
         let down = leg.dive.map_or(0.0, |d| (from.y - (sea.here(from).map_or(sea.tide.height, |(_, level)| level) - d)).clamp(-2.0, 2.0));
         intent.look_towards(from, goal - Vec3::Y * down);
         intent.travel = Vec3::Z;
+        intent.sprint = leg.sprint.is_some();
+        if let Some((key, at)) = leg.sprint.as_ref().and_then(|keys| keys.get(run.keyed))
+            && Vec2::from(*at).distance(from.xz()) < 0.4
+        {
+            println!("      {key} at {:.1?}, feet at {:.2}, {:.1} m/s", from.xz(), motion.feet().y, motion.vel.with_y(0.0).length());
+            (intent.jump, intent.crouch) = (key == "jump", key == "crouch");
+            run.keyed += 1;
+        }
         return;
     }
 

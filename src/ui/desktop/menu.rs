@@ -146,7 +146,8 @@ fn items(page: Page) -> Vec<Item> {
                 Item::Do(Act::OpenConsole, "Game Console (T)"),
                 Item::Do(Act::OpenNote, "Leave a Note Here (N)"),
             ];
-            items.extend(areas().into_iter().map(|(area, name)| Item::Travel { area, name }));
+            // With a single one there is nowhere to go.
+            items.extend(Some(areas()).filter(|a| a.len() > 1).into_iter().flatten().map(|(area, name)| Item::Travel { area, name }));
             items.push(Item::Do(Act::Quit, "Leave the Game (F10)"));
             items
         }
@@ -760,7 +761,8 @@ mod tests {
         let items = items(Page::Main);
         assert_eq!(items.first(), Some(&Item::Do(Act::Resume, "Resume")));
         assert_eq!(items.last(), Some(&Item::Do(Act::Quit, "Leave the Game (F10)")));
-        assert!(items.iter().any(|i| matches!(i, Item::Travel { area, .. } if area == "twinmoon_cove")));
+        assert!(areas().contains_key("twinmoon_cove") && !areas().contains_key("workshop"));
+        assert!(!items.iter().any(|i| matches!(i, Item::Travel { .. })), "there is one place, so nowhere to go");
     }
 
     /// The page of keys is longer than its frame, whatever the screen: it can be moved to its end,

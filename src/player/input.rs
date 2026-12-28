@@ -42,6 +42,14 @@ pub struct PlayerIntent {
     pub grab: bool,
     /// True for the one frame the key went down.
     pub change_view: bool,
+    /// Uses what is held (`world/in_hand.rs`): true for the one frame the left mouse button went down.
+    pub use_hand: bool,
+    /// While it stays down.
+    pub using: bool,
+    /// The second use, a block or a look through the sight, while the right button is down.
+    pub second: bool,
+    /// True for the one frame: put away what is held, or draw the next.
+    pub next_tool: bool,
     pub sensitivity: f32,
     /// Times the usual speed, on foot and flying.
     pub pace: f32,
@@ -64,6 +72,10 @@ impl Default for PlayerIntent {
             pebble: false,
             grab: false,
             change_view: false,
+            use_hand: false,
+            using: false,
+            second: false,
+            next_tool: false,
             sensitivity: 1.0,
             pace: 1.0,
         }
@@ -119,6 +131,7 @@ fn read_input(
     time: Res<Time>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut mouse: MessageReader<MouseMotion>,
+    (buttons, mut wheel): (Option<Res<ButtonInput<MouseButton>>>, Option<MessageReader<bevy::input::mouse::MouseWheel>>),
     mut caught: Local<bool>,
     panel: Res<PanelOpen>,
     mut intent: ResMut<PlayerIntent>,
@@ -129,6 +142,8 @@ fn read_input(
     intent.light = false;
     intent.pebble = false;
     intent.grab = false;
+    (intent.use_hand, intent.using, intent.second, intent.next_tool) = (false, false, false, false);
+    let turned = wheel.as_mut().is_some_and(|w| w.read().count() > 0);
     if panel.0 {
         // In the browser a key let go while typing is never heard of: let go of them all now.
         // A window hears it, and the menu wants to know what is held down.
@@ -175,6 +190,12 @@ fn read_input(
     intent.pebble = keys.just_pressed(KeyX);
     intent.grab = keys.just_pressed(KeyG);
     intent.change_view = keys.just_pressed(KeyV);
+    if let Some(buttons) = buttons {
+        intent.use_hand = buttons.just_pressed(MouseButton::Left);
+        intent.using = buttons.pressed(MouseButton::Left);
+        intent.second = buttons.pressed(MouseButton::Right);
+    }
+    intent.next_tool = keys.just_pressed(KeyZ) || turned;
 }
 
 /// How far the mouse was moved by hand. The first movement after it is caught may be the

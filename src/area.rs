@@ -566,7 +566,8 @@ mod tests {
         let fits = || Ok(());
         assert_eq!(arrives("twinmoon_cove", false, fits), "twinmoon_cove");
         assert_eq!(arrives("twinmoon_cove", true, fits), "island_cove");
-        assert_eq!(arrives("workshop", true, fits), "workshop");
+        assert_eq!(arrives("far_shore", true, fits), "far_shore");
+        assert_eq!((arrives("workshop", true, fits), arrives("workshop", false, fits)), ("island_cove", "twinmoon_cove"), "it is gone");
         assert_eq!(arrives("island_cove", false, fits), "island_cove", "asked for by its own name");
         for (area, island) in [("twinmoon_cove", true), ("island_cove", false)] {
             assert_eq!(arrives(area, island, || Err("no".into())), "twinmoon_cove");
@@ -655,7 +656,7 @@ impl Plugin for AreaPlugin {
     }
 }
 
-/// `?area=workshop` in the address, or `MINDTIDE_AREA` on the desktop.
+/// `?area=far_shore` in the address, or `MINDTIDE_AREA` on the desktop.
 fn first_area() -> String {
     #[cfg(target_arch = "wasm32")]
     let asked = web_sys::window()
@@ -739,6 +740,8 @@ fn island_fits(areas: &std::path::Path) -> Result<(), String> {
 /// Where somebody bound for `area` arrives. If the island does not fit, the cove itself still opens.
 #[cfg(not(target_arch = "wasm32"))]
 fn arrives(area: &str, island: bool, fits: impl Fn() -> Result<(), String>) -> &str {
+    // The old workshop is gone (note 74): whoever is still bound for it begins at the beginning.
+    let area = if area == "workshop" { FIRST_AREA } else { area };
     if area != ISLAND && !(area == FIRST_AREA && island) {
         return area;
     }
