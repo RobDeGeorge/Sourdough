@@ -33,6 +33,10 @@ pub enum Heard {
     Live(Result<Value, String>),
     Told(Result<(), String>),
     Version(Result<Value, String>),
+    /// Kora took a change of what is placed, or did not: `build.rs`.
+    Built(Result<Value, String>),
+    /// A model has come and lies in its folder: name and stamp.
+    Model(String, String, Result<(), String>),
 }
 
 #[derive(Resource)]
@@ -109,7 +113,7 @@ impl Door {
     }
 
     /// One question in plain HTTP 1.0: the answer ends where the line does.
-    fn ask(&self, how: &str, path: &str, body: Option<String>, seconds: u64) -> Result<(u16, Vec<u8>), String> {
+    pub(super) fn ask(&self, how: &str, path: &str, body: Option<String>, seconds: u64) -> Result<(u16, Vec<u8>), String> {
         let away = |_| "the server does not answer".to_string();
         let at = self.server.to_socket_addrs().map_err(away)?.next().ok_or("the server does not answer")?;
         let mut line = TcpStream::connect_timeout(&at, Duration::from_secs(4)).map_err(away)?;

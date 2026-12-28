@@ -3,6 +3,7 @@
 //! `Panel` says which panel is open; only this file changes it. While one is, the mouse
 //! is free and the player stands still. The gallery of renders is only in the browser.
 
+mod build;
 mod chart;
 mod console;
 mod curtain;
@@ -38,6 +39,7 @@ use crate::messages::{ToGame, ToUi};
 use crate::player::PlayerCamera;
 use crate::state::PanelOpen;
 use crate::world::offscreen::Picture;
+pub use build::made_folder;
 use here::{Seen, look};
 use hud::Tell;
 use curtain::Drawn;
@@ -98,6 +100,7 @@ impl Plugin for DesktopUiPlugin {
             .init_resource::<Soon>()
             .add_plugins((look::LookPlugin, keep::KeepPlugin, net::NetPlugin, here::HerePlugin, typing::TypingPlugin))
             .add_plugins((finer::FinerPlugin, pace::PacePlugin, hud::HudPlugin, place::PlacePlugin, studio::StudioPlugin, person::PersonPlugin, chart::ChartPlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin, curtain::CurtainPlugin))
+            .add_plugins(build::BuildPlugin)
             .add_systems(Startup, setup)
             .add_observer(draw_here)
             // By itself and first of all, so that no panel can stand in the way of leaving.
@@ -267,6 +270,8 @@ fn press_keys(
             } else if keys.just_pressed(KeyCode::KeyB) {
                 menu.turn_to(Page::Board);
                 *panel = Panel::Paused;
+            } else if keys.just_pressed(KeyCode::KeyM) {
+                game.write(ToGame::Placing);
             } else if keys.just_pressed(KeyCode::KeyP) {
                 kept.compass = !kept.compass;
             } else if keys.just_pressed(KeyCode::KeyH) {

@@ -99,7 +99,8 @@ fn hear(
                 talk.next = Some(time.elapsed() + Duration::from_secs(8));
             }
             Heard::Live(Ok(news)) => {
-                talk.next = Some(time.elapsed() + Duration::from_secs(1));
+                // The server holds the next question open until there is news: a short pause is enough.
+                talk.next = Some(time.elapsed() + Duration::from_millis(100));
                 talk.listening = news["listening"] == true;
                 if let Some(rev) = news["rev"].as_str().filter(|rev| *rev != talk.rev) {
                     talk.rev = rev.into();
