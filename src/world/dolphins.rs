@@ -123,11 +123,13 @@ fn live(
     let speed = if speed.length() > 30.0 { Vec3::ZERO } else { speed };
     dolphins.before = Some(who);
     let level = sea.level().unwrap_or(middle);
-    if std::mem::take(&mut known.now) {
+    // For a picture the clock stands still: then they swim a second and a bit all at once.
+    let called = std::mem::take(&mut known.now);
+    if called {
         dolphins.pod.rehearse(level);
     }
     let first = dolphins.pod.pose()[0].at;
-    if dt <= 0.0 || first.distance(who) > SEEN + 150.0 {
+    if !called && first.distance(who) > SEEN + 150.0 {
         return;
     }
     let land = land.as_deref().and_then(|l| Some((l, plans.as_deref()?.get(&l.plan)?, raws.as_deref()?)));
@@ -135,9 +137,12 @@ fn live(
     let here = Here { solid: &solid, sea: &sea, middle, surf: &surf, land, off: origin.patterns(), space: &space, heights: &dolphins.heights };
     let deep = here.bed(who.xz() + here.off).is_some_and(|bed| level - bed > 0.9);
     let seen = Seen { player: who, speed, swimming: deep && who.y < level + 0.6, hour: clock.hour, day: clock.day.max(0) as u32, ..default() };
-    for event in dolphins.pod.step(&here, &seen, dt) {
-        if let Event::Splash { at, strength } = event {
-            splashes.write(crate::world::Splash { at, strength });
+    let (steps, dt) = if called { (36, 1.0 / 30.0) } else { (usize::from(dt > 0.0), dt) };
+    for _ in 0..steps {
+        for event in dolphins.pod.step(&here, &seen, dt) {
+            if let Event::Splash { at, strength } = event {
+                splashes.write(crate::world::Splash { at, strength });
+            }
         }
     }
     let poses = dolphins.pod.pose();
