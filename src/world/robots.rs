@@ -465,9 +465,10 @@ fn hit(
                 "arm" => (9, 2.6),
                 "head" => (HEAD, 2.6),
                 "furnace" => (CHEST, 4.4),
+                "door" => (CHEST, 1.2),
                 _ => (CHEST, 1.6),
             };
-            let from = robot.rest[part] + if what == "furnace" { MOUTH } else { Vec3::new(0.0, 0.08, -0.06) };
+            let from = robot.rest[part] + if matches!(what.as_str(), "furnace" | "door") { MOUTH } else { Vec3::new(0.0, 0.08, -0.06) };
             blows.push(Struck { body: robot.parts[part].body, at: robot.stands.transform_point(from), push: robot.stands.rotation * Vec3::new(0.5, 0.0, 0.85).normalize() * hard });
         }
     }
