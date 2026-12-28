@@ -1040,6 +1040,28 @@ walks_once() {
 # whatever reason, is done in the turn as it always was: so nothing here decides that a check has passed.
 READY=$WORK/.ready TIMES=$WORK/.check-times.log
 took() { printf '%s  %s  %-18s %4d s  %s\n' "$(date '+%F %T')" "$1" "$2" "$(($(date +%s) - $3))" "${4:-}" >>"$TIMES"; }
+# Every tenth of them kora builds as well, after it has gone live. Another one than zion's? Then zion's count no longer.
+SAMPLE=$WORK/.sample
+sample() { # commit that is live now
+  local c=$1 at n; [ -f "$READY/equal" ] || return 0
+  n=$(($(cat "$READY/count" 2>/dev/null || echo 0) + 1)); echo "$n" >"$READY/count"
+  [ $((n % ${SAMPLE_EVERY:-10})) = 0 ] || return 0
+  echo "this is the ${n}th from zion: kora builds it too, by the way, and compares: $READY/sample.log"
+  setsid "$LIVE/scripts/mt" sample "$c" >"$READY/sample.log" 2>&1 </dev/null &
+}
+t_sample() { # commit
+  local c at own; c=$(git rev-parse --verify "$1^{commit}")
+  [ -e "$SAMPLE/.git" ] || git worktree add -q --detach "$SAMPLE" "$c"
+  git -C "$SAMPLE" checkout -q --force --detach "$c" && git -C "$SAMPLE" clean -fdq || return 1
+  cd "$SAMPLE"; at=$(ready_program .) || { echo "zion's program for ${c:0:7} is no longer kept"; return 1; }
+  RUSTFLAGS=$("$TOOLS/scripts/elsewhere.sh" --flags) t_spare cargo build -q --locked --release || { echo "kora could not build it: nothing was compared"; return 1; }
+  own=$(sha256sum <target/release/mindtide | cut -c1-64)
+  if [ "$own" = "$(sha256sum <"$at/mindtide" | cut -c1-64)" ]; then echo "$(date '+%F %T') ${c:0:7} the same on zion and kora, $own" | tee -a "$READY/equal"; return; fi
+  mv "$READY/equal" "$READY/equal.no-longer"
+  echo "$(date '+%F %T') ${c:0:7} IS NOT THE SAME on zion and kora. From now on kora builds the players' program itself"
+  "$LIVE/scripts/board" add next "URGENT: zion and kora no longer build the same players' program (${c:0:7}); kora builds it itself until this is found: $READY/sample.log" --as claude-8
+  return 1
+}
 # Such a program reaches players only while $READY/equal is there: it says which one kora built too, the same to the byte.
 ready_program() { # folder: where the players' program made from its sources lies, whole
   local at; at=$READY/program-$("$TOOLS/scripts/elsewhere.sh" --number "$1" program | cut -c1-16)
@@ -1055,7 +1077,7 @@ keep_program() { # folder that elsewhere.sh --release made: only if it is whole,
 # Somebody measures there, or its owner plays: that says nothing about the walk. It waits, but not with the turn in hand.
 walk_on_zion() { # log, routes
   local log=$1 rc until; shift
-  until=$((SECONDS + $([ -n "${MT_ALONE:-}" ] && echo 0 || echo "${WALK_PATIENCE:-900}")))
+  until=$((SECONDS + $([ -n "${MT_ALONE:-}" ] && echo 0 || echo "${WALK_PATIENCE:-300}")))
   while :; do
     rc=0; "$TOOLS/scripts/zion" walk "$@" >"$log" 2>&1 || rc=$?
     case "$rc" in 0|1) return "$rc" ;; esac # walked, well or not
@@ -1137,7 +1159,7 @@ t_check-here() {
   part ""
   [ -z "$(git status --porcelain)" ] || { echo "FAIL  the check itself changed files:"; git status --short; exit 1; }
   rm -rf "$to"; mkdir -p "$to"
-  cp -a --reflink=auto dist "$to/dist"
+  cp -a --reflink=auto dist "$to/dist"; [ ! -f target/from-zion ] || cp target/from-zion "$to/"
   [ -z "${MT_MEMBERS:-}" ] || echo "$MT_MEMBERS" >"$to/members"
   echo "$MT_COMMIT" >"$to/commit"; echo "$MT_FROM" >"$to/from"; echo "$kind" >"$to/kind"
   if [ "$kind" != page ]; then
@@ -1280,7 +1302,8 @@ t_batch() {
     echo "== batch ${MT_COMMIT:0:7} on $(git log -1 --format='%h %s' main)"; sed 's/^/   /' <<<"$MT_MEMBERS"
     : >"$MT_PART"; : >"$MT_FAILED"
     # Nothing to do unless something else went live meanwhile.
-    [ -n "$MT_AFTER" ] || prepare "$MT_COMMIT"
+    # Then with the turn in hand, so eight minutes at most: what is missing after that, kora does.
+    [ -n "$MT_AFTER" ] || timeout -k 20 "${TURN_PATIENCE:-480}" "$TOOLS/scripts/mt" prepare "$MT_COMMIT" || echo "NOTE  not all of it was ready on zion in time"
     put_there "$MT_COMMIT"
     if MT_HERE=$CHECKING quiet "$TOOLS/scripts/mt" check-here batch; then
       if [ "$(cat "$RESULTS/$(vouched "$MT_COMMIT")/kind")" != page ] && ! fast_enough "$RESULTS/$(vouched "$MT_COMMIT")/speed.txt"; then echo "too slow together: scripts/mt speed in each folder says which"; fi
@@ -1479,16 +1502,17 @@ GOING_LIVE=/home/kora/mindtide-board/.going-live
 # there: web/desktop/mindtide.py.
 t_desktop() { # a program built elsewhere, for measuring only
   local new=dist.new/desktop ready
-  rm -rf dist.new; mkdir -p "$new"
+  rm -rf dist.new target/from-zion; mkdir -p "$new"
   if [ -n "${1:-}" ]; then cp "$1" "$new/mindtide"
   elif [ -z "${MT_OWN_PROGRAM:-}" ] && [ -f "$READY/equal" ] && ready=$(ready_program .); then
-    echo "the players' program was built $(sed -n '/^on /p' "$ready/what.txt")"; cp "$ready/mindtide" "$new/mindtide"; cp "$ready/mindtide.gz" "$new/"
+    echo "the players' program was built $(sed -n '/^on /p' "$ready/what.txt")"; cp "$ready/mindtide" "$new/mindtide"; cp "$ready/mindtide.gz" "$new/"; : >target/from-zion
   elif [ -f "$LIVE/dist/desktop/mindtide" ] && as_live src vendor assets/areas/index.json Cargo.toml Cargo.lock; then
     echo "the desktop program is as it is live"
     cp -a "$LIVE/dist/desktop/mindtide" "$new/mindtide"
     cp -a "$LIVE/dist/desktop/mindtide.gz" "$new/" 2>/dev/null || true
   else
-    local flags; flags=$("$TOOLS/scripts/elsewhere.sh" --flags)
+    # Without the folder's name in it, as zion builds it. Only where checks run: such parts are of no use to another folder.
+    local flags="${RUSTFLAGS:-}"; ! [[ "$PWD" -ef "$CHECKING" || "$PWD" -ef "$SAMPLE" ]] || flags=$("$TOOLS/scripts/elsewhere.sh" --flags)
     if [ -n "${MT_ALONE:-}" ]; then RUSTFLAGS=$flags one_build cargo build -q --release || return 1; else RUSTFLAGS=$flags t_spare cargo build -q --release || return 1; fi
     cp target/release/mindtide "$new/mindtide"
   fi
@@ -1716,7 +1740,7 @@ with open(at + ".new", "w") as f:
     json.dump(said, f)
 os.replace(at + ".new", at)
 P
-    if [ "$(cat "$d/kind")" != files ]; then put_live "$commit" "$d/dist"
+    if [ "$(cat "$d/kind")" != files ]; then put_live "$commit" "$d/dist"; [ ! -f "$d/from-zion" ] || sample "$commit"
     else
       put_live "$commit" "$d/dist" "$who"
       echo "live after the short check. The full check of what is live follows by itself, when nobody else needs the turn: $WORK/.after.log"
@@ -1771,7 +1795,8 @@ case "${1:-}" in
 esac
 if [ "${1:-} ${2:-}" = "spare cargo" ]; then rc=0; (cargo_away "${@:2}") || rc=$?; [ "$rc" = 75 ] || exit "$rc"; fi
 case "${1:-}" in
-  export|land|photo|new-area|test|walk|speed|turn|spare|compile|desktop|quick|batch|part-here|check|check-here|after|review|preview|deploy|back|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
+  export|land|photo|new-area|test|walk|speed|turn|spare|compile|desktop|quick|batch|part-here|check|check-here|after|review|preview|deploy|back|workspace|tidy|sample) cmd=$1; shift; "t_$cmd" "$@" ;;
+  prepare) prepare "${2:?which commit}" ;; # for `batch`, in its turn
   run) cargo run ;;
   ""|help|-h|--help) usage ;;
   # Said as a failure: a script that asked for something this copy lacks must not go on.
