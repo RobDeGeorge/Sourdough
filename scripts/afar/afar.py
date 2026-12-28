@@ -10,7 +10,9 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 SCRIPTS = os.path.dirname(HERE)
 WORK = "/home/kora/mindtide-work"
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"]
-HOT = {"zion": 0, "rhea": 85}
+HOT = {"zion": 85, "rhea": 85}  # card or processor: there we stand still, and go on below ten less
+# Which threads are ours, six for each kind of work. On rhea all of ours share six of the slow, cool ones: with twenty its processor went to 100 C.
+CORES = {"zion": {"build": "0-2,8-10", "game": "3-5,11-13"}, "rhea": {"build": "12-17", "game": "12-17"}}
 LEAST_GB = {"zion": 15, "rhea": 20}
 SIDE_BY_SIDE = 2  # so many games of ours at once on zion, and one build beside them
 BUSY = 75  # what we end with when it is not our turn: build on kora instead, or wait
@@ -120,10 +122,10 @@ def look(host, beside=False):
     return dict(line[2:].split(" ", 1) for line in said.splitlines() if line.startswith("@@") and " " in line)
 
 
-def run(host, command, pictures="-", hear=lambda what, words: None, say=print, beside=False, limit=0, low=3):
+def run(host, command, pictures="-", hear=lambda what, words: None, say=print, beside=False, limit=0, low=3, cores="game"):
     """Inside the guard. `hear` gets what it tells; the rest goes to `say`. Gives the command's own end."""
     heard = f".free-{os.getpid()}"  # our own: what another job of ours says of kora says nothing about this one
-    line = f"touch ~/.free ~/{heard}; {'BESIDE=1 ' if beside else ''}HEARD={heard} LIMIT={int(limit)} LOW={int(low)} exec bash .guard/guard.sh {HOT[host]} {LEAST_GB[host]} {shlex.quote(pictures)} bash -c {shlex.quote(command)}"
+    line = f"touch ~/.free ~/{heard}; {'BESIDE=1 ' if beside else ''}HEARD={heard} LIMIT={int(limit)} LOW={int(low)} CORES={CORES[host][cores]} exec bash .guard/guard.sh {HOT[host]} {LEAST_GB[host]} {shlex.quote(pictures)} bash -c {shlex.quote(command)}"
     job = subprocess.Popen([*SSH, host, line], text=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, errors="replace")
     ended = threading.Event()
 

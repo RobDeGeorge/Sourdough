@@ -1,13 +1,19 @@
 #!/bin/bash
 # guard.sh <hottest, or 0> <least free GB> <folder whose pictures are told, or -> <command ...>
 # Runs on zion or rhea, as mindtide, around everything we do there. The machine is the owner's: the command stands still
-# while a game runs, while the owner has said BUSY (~/.hold, from kora), while the card is too hot or does not say how
+# while a game runs, while the owner has said BUSY (~/.hold, from kora), while card or processor is too hot or does not say how
 # hot it is, and when kora has not been heard for 40 seconds (~/.free, or HEARD, touched from there every 10). It is ended after ten
 # minutes of BUSY or of a game, since what stands still keeps its memory; after five without kora; when the disk
 # runs low or less than LOW (3) GB of memory are left, since zion has nothing to fall back on; and after LIMIT seconds of work, if that is set. Lines that begin with @@ are for kora: scripts/afar/afar.py.
 [ "$(whoami)" = mindtide ] || { echo "@@refused not mindtide but $(whoami)"; exit 77; }
 hot=$1 least=$2 pics=$3; shift 3
-heat() { timeout -k 1 3 nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null | head -1 | cut -d. -f1 | grep -xE '[0-9]+'; }
+heat() { # the hottest of card and processor: rhea's processor once stood at 100 C while its card had 54. If one does not say, neither do we
+  local card cpu="" d f v; card=$(card)
+  for d in "${SENSORS:-/sys/class/hwmon}"/hwmon*; do v=""; read -r v 2>/dev/null <"$d/name"; case "$v" in coretemp|k10temp) for f in "$d"/temp*_input; do
+    v=""; read -r v 2>/dev/null <"$f"; [ -z "$v" ] || [ $((v / 1000)) -le "${cpu:-0}" ] || cpu=$((v / 1000)); done ;; esac; done
+  [ -z "$card" ] || [ -z "$cpu" ] || echo $((card > cpu ? card : cpu))
+}
+card() { timeout -k 1 3 nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null | head -1 | cut -d. -f1 | grep -xE '[0-9]+'; }
 room() { df --output=avail -BG ~ | tail -1 | tr -dc 0-9; }
 memory() { awk '/^MemAvailable/ {print int($2 / 1048576)}' "${MEMINFO:-/proc/meminfo}"; }
 unheard() { echo $(($(date +%s) - $(stat -c %Y ~/"${HEARD:-.free}" 2>/dev/null || echo 0))); }
@@ -27,7 +33,7 @@ fi
 why=$(taken); [ -z "$why" ] || { echo "@@busy $why"; exit 75; }
 [ "$(room)" -ge "$least" ] || { echo "@@refused only $(room) GB of disk left, $least must stay"; exit 78; }
 [ "$(memory)" -ge 6 ] || { echo "@@refused only $(memory) GB of memory free, 6 are needed to begin"; exit 78; }
-setsid "$@" & job=$!; parent=$PPID; held=""; since=0; worked=0; last=$SECONDS; told=""; n=0
+setsid nice ${CORES:+taskset -c "$CORES"} "$@" & job=$!; parent=$PPID; held=""; since=0; worked=0; last=$SECONDS; told=""; n=0
 all() { pkill "$1" -s $job; } # the whole session: some programs, timeout for one, make a group of their own
 over() { trap - EXIT; all -TERM; all -CONT; sleep 2; all -KILL; }
 trap 'over; exit 143' HUP INT TERM; trap over EXIT
@@ -38,9 +44,9 @@ while kill -0 $job 2>/dev/null; do
   if [ -n "$why" ]; then all -STOP; else # before the card is asked, which can take three seconds
     t=$(heat)
     if [ "$hot" -gt 0 ]; then
-      if [ -z "$t" ]; then why="the card does not say how hot it is"
+      if [ -z "$t" ]; then why="card or processor does not say how hot it is"
       elif [ "$t" -ge "$hot" ]; then why="too hot, $t C"
-      elif [[ "$held" == "too hot"* ]] && [ "$t" -gt $((hot - 12)) ]; then why=$held; fi
+      elif [[ "$held" == "too hot"* ]] && [ "$t" -ge $((hot - 10)) ]; then why=$held; fi
     fi
   fi
   if [ -n "$why" ]; then
