@@ -24,6 +24,8 @@ use crate::state::{AppState, PanelOpen};
 /// How far the hand reaches, and how far a thing is held where there is nothing to put it on.
 const REACH: f32 = 60.0;
 const HELD: f32 = 7.0;
+/// So many metres past its frame one still means it.
+const BESIDE: f32 = 0.15;
 /// One notch of the wheel: degrees, times the size, metres.
 const TURN: f32 = 15.0;
 const GROW: f32 = 1.1;
@@ -123,15 +125,18 @@ fn looked_at(eye: &Transform, space: &SpatialQuery, body: Entity, not: Option<&s
     if let Some(name) = hit.and_then(|h| mine(h.entity)) {
         return (wall, Some(name.into()), None);
     }
-    // A bush stops nobody: then its box counts.
-    let soft = things.iter().filter(|(p, _)| p.soft() && Some(p.name.as_str()) != not).filter_map(|(p, at)| {
+    // Beside it is near enough: what was just put down stands above the dot. And a bush stops nobody. Of several boxes the smallest
+    // counts, and not one that one stands in, or a big tree would be meant wherever one looked.
+    let near = things.iter().filter(|(p, _)| Some(p.name.as_str()) != not).filter_map(|(p, at)| {
         let back = at.affine().inverse();
         let (from, way) = (back.transform_point3(eye.translation), back.transform_vector3(*eye.forward()));
+        let [lo, hi] = [p.reach[0] - BESIDE / p.thing.size, p.reach[1] + BESIDE / p.thing.size];
         // The way keeps its length in the world's metres, so the answer is in them too.
-        Some((through(from, way, p.reach)?, p.name.clone()))
+        let far = through(from, way, [lo, hi]).filter(|far| *far > 0.0 && *far < wall.unwrap_or(REACH))?;
+        Some(((hi - lo).element_product() * p.thing.size.powi(3), far, p.name.clone()))
     });
-    let soft = soft.filter(|(far, _)| *far < wall.unwrap_or(REACH)).min_by(|a, b| a.0.total_cmp(&b.0));
-    (wall, soft.map(|s| s.1), hit.map(|h| h.entity))
+    let near = near.min_by(|a, b| a.0.total_cmp(&b.0));
+    (wall, near.map(|n| n.2), hit.map(|h| h.entity))
 }
 
 /// Where a ray enters a box; 0 from inside it.

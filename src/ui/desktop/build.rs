@@ -384,6 +384,7 @@ fn words(now: &Shown, waiting: usize, unsaved: bool) -> [String; ROWS] {
     out[2] = format!("{} things here, {}", now.standing, match (waiting, unsaved) {
         (0, false) => "saved".into(),
         (0, true) => "not saved yet".into(),
+        (1, _) => "1 change waits for kora".into(),
         (n, _) => format!("{n} changes wait for kora"),
     });
     let keys: &[&str] = if now.carried {

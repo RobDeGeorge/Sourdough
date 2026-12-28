@@ -209,11 +209,6 @@ pub struct Put {
 }
 
 impl Put {
-    /// Nothing of it stops anybody.
-    pub fn soft(&self) -> bool {
-        self.shapes.is_empty()
-    }
-
     pub fn solid_now(&self) -> bool {
         !self.shells.is_empty()
     }
