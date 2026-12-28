@@ -20,11 +20,17 @@ use crate::state::AppState;
 use crate::switches::{Switch, Switches};
 
 const MODEL: &str = "things/smithy.glb";
+const GLOW: Color = Color::linear_rgb(1.0, 0.42, 0.11);
 /// The mouth of the pipe over the roof, from the middle of the yard.
 const PIPE: Vec3 = Vec3::new(-0.60, 4.86, 7.35);
 /// How much the coals glow, and the light they throw.
 const EMBER: f32 = 1300.0;
-const LIGHT: (f32, f32) = (42_000.0, 9.0);
+const LIGHT: (f32, f32) = (42_000.0, 6.0);
+/// Neither light throws shadows, so neither may reach the far side of a wall. The larger is a cone out of the hearth into
+/// the shed, to the smith and the anvil; the lesser is for the hood and the wall by the fire.
+const WAY: Vec3 = Vec3::new(-0.80, 0.0, -0.60);
+const HALF_CONE: f32 = 0.93;
+const NEAR: (f32, f32) = (5_000.0, 1.05);
 /// Metres from which tongs and hammers cannot be made out.
 const SMALL: f32 = 45.0;
 
@@ -107,9 +113,18 @@ fn set_up(
                 Switch::new("smithy"),
                 Hearth { chimney: place + PIPE, sparks: 0.7 },
                 Coals(ember.clone()),
-                PointLight { color: Color::linear_rgb(1.0, 0.42, 0.11), intensity: LIGHT.0, range: LIGHT.1, radius: 0.12, shadow_maps_enabled: false, ..default() },
+                PointLight { color: GLOW, intensity: NEAR.0, range: NEAR.1, radius: 0.10, shadow_maps_enabled: false, ..default() },
                 FIRELIT,
                 Transform::from_translation(fire),
+                Visibility::default(),
+            ));
+            commands.spawn((
+                InArea,
+                Name::new("Forge_Glow"),
+                Switch::new("smithy"),
+                SpotLight { color: GLOW, intensity: LIGHT.0, range: LIGHT.1, radius: 0.12, inner_angle: 0.45, outer_angle: HALF_CONE, shadow_maps_enabled: false, ..default() },
+                FIRELIT,
+                Transform::from_translation(fire).looking_to(WAY, Vec3::Y),
                 Visibility::default(),
             ));
         }
@@ -138,10 +153,16 @@ fn draught(t: f32) -> f32 {
     1.0 + 0.09 * (t * 0.9).sin() + 0.05 * (t * 2.3 + 1.0).sin() + 0.035 * (t * 9.7).sin() + 0.025 * (t * 15.1 + 2.0).sin()
 }
 
-fn breathe(time: Res<Time>, mut painted: ResMut<Assets<Painted>>, mut coals: Query<(&Coals, &mut PointLight, &InheritedVisibility)>, mut told: Local<f32>) {
+fn breathe(time: Res<Time>, mut painted: ResMut<Assets<Painted>>, mut coals: Query<(&Coals, &mut PointLight, &InheritedVisibility)>, mut cones: Query<(&mut SpotLight, &InheritedVisibility, &Name)>, mut told: Local<f32>) {
+    if coals.is_empty() {
+        return;
+    }
     let now = draught(time.elapsed_secs_wrapped());
-    for (coals, mut light, shown) in &mut coals {
+    for (mut light, shown, _) in cones.iter_mut().filter(|(_, _, name)| name.as_str() == "Forge_Glow") {
         light.intensity = if shown.get() { LIGHT.0 * now } else { 0.0 };
+    }
+    for (coals, mut light, shown) in &mut coals {
+        light.intensity = if shown.get() { NEAR.0 * now } else { 0.0 };
         // Telling a paint anew is dear, so only when one would see it.
         if (now - *told).abs() > 0.03 {
             *told = now;
@@ -195,6 +216,25 @@ mod tests {
             assert!((turned * Vec3::Y).y > 0.99);
             // Broadside to whoever stands before it.
             assert!((turned * Vec3::Z).x.abs() > 0.99);
+        }
+    }
+
+    #[test]
+    fn no_light_falls_on_the_far_side_of_a_wall() {
+        let model = model();
+        let fire = at(model["nodes"].as_array().unwrap().iter().find(|n| n["name"] == "Forge_Flame").unwrap());
+        // Outside the boards, a hand's breadth on: the north wall, the back and the south wall. The front is open.
+        let (lo, hi) = (yard::SHED[0] - yard::SHED[1] - 0.1, yard::SHED[0] + yard::SHED[1] + 0.1);
+        for i in 0..2000 {
+            let t = i as f32 / 1999.0;
+            for spot in [Vec2::new(hi.x, lo.y + t * (hi.y - lo.y)), Vec2::new(lo.x + t * (hi.x - lo.x), hi.y), Vec2::new(lo.x, lo.y + t * (hi.y - lo.y))] {
+                for high in [0.0, 1.0, 2.0] {
+                    let to = Vec3::new(spot.x, high, spot.y) - fire;
+                    let lit = to.length() < LIGHT.1 && to.normalize().dot(WAY.normalize()) > HALF_CONE.cos();
+                    assert!(!lit, "the cone reaches {spot} at {high}");
+                    assert!(to.length() > NEAR.1 * 0.8, "the glow reaches {spot}");
+                }
+            }
         }
     }
 
