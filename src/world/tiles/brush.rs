@@ -1006,6 +1006,11 @@ mod tests {
         hold(&plan, &mut layers, Kind::Flatten, Vec2::splat(40.0), 8.0, 150);
         let level: Vec<f32> = (76..=84).map(|x| high(&plan, &layers, x, 80)).collect();
         assert!(level.iter().all(|h| (h - 28.0).abs() < 0.05), "{level:?}");
+        // As steep as a meadow hill gets, with a wide brush.
+        let mut layers = land(&plan, |p| 20.0 + p.x as f32 * 0.15);
+        let (_, why) = hold(&plan, &mut layers, Kind::Flatten, Vec2::splat(40.0), 7.0, 200);
+        let level: Vec<f32> = (76..=84).map(|x| high(&plan, &layers, x, 80)).collect();
+        assert!(level.iter().all(|h| (h - 32.0).abs() < 0.1), "{why:?} {level:?}");
     }
 
     #[test]
