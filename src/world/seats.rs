@@ -13,7 +13,7 @@ use crate::state::AppState;
 
 /// Eyes above the seat.
 const SEATED: f32 = 0.74;
-const REACH: f32 = 1.15;
+pub(super) const REACH: f32 = 1.15;
 /// Seconds to sit down or get up.
 const TAKES: f32 = 0.75;
 
@@ -60,7 +60,7 @@ fn choose(
     player: Single<(&Motion, &mut MoveMode)>,
     camera: Single<&Transform, With<PlayerCamera>>,
     people: Query<&GlobalTransform, With<Somebody>>,
-    set_down: Query<(&Transform, &Seat)>,
+    set_down: Query<(&GlobalTransform, &Seat)>,
     mut ui: MessageWriter<ToUi>,
     mut told: Local<Option<&'static str>>,
 ) {
@@ -90,7 +90,7 @@ fn choose(
                 .seats
                 .iter()
                 .map(|s| (Vec3::from(s.pos), Vec3::from(s.facing), s.wide, REACH))
-                .chain(set_down.iter().map(|(at, seat)| (at.translation, *at.forward(), seat.wide, seat.reach)))
+                .chain(set_down.iter().map(|(at, seat)| (at.translation(), at.forward().with_y(0.0).normalize_or(Vec3::NEG_Z), seat.wide, seat.reach)))
                 .map(|(middle, out, wide, reach)| {
                     let along = Vec3::new(-out.z, 0.0, out.x);
                     let spot = middle + along * (feet - middle).dot(along).clamp(-wide * 0.5, wide * 0.5);

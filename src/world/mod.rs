@@ -72,6 +72,7 @@ pub mod tune;
 pub mod water;
 mod wind;
 pub mod cave;
+pub mod places;
 pub mod wood;
 mod yard;
 
@@ -140,8 +141,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tiles::TilesPlugin);
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
-        app.add_plugins(wood::WoodPlugin);
-        app.add_plugins(cave::CavePlugin);
+        app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin));
         app.add_plugins(yard::YardPlugin);
     }
 }
