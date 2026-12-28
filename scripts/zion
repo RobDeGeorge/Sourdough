@@ -426,6 +426,11 @@ def main():
     if what == "bake":
         sys.exit(bake(words))
     if what == "cargo":
+        global HOST
+        if words[:1] == ["--on"] and words[1:2] and words[1] in afar.HOT:  # before cargo's own words
+            HOST, words = words[1], words[2:]
+        elif "--on" in words:
+            afar.stop("it goes first: scripts/zion cargo --on zion|rhea check ...")
         sys.exit(cargo(words))
     only = ["zion"]
     if "--on" in words[:-1]:
@@ -435,7 +440,6 @@ def main():
         if only[0] not in afar.HOT:
             afar.stop("--on zion, or --on rhea")
     if what == "look":
-        global HOST
         for HOST in only:
             try:
                 afar.ours(HOST)
