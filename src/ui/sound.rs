@@ -70,8 +70,8 @@ fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<L
     for event in events.read() {
         match *event {
             ToUi::Sound { what, gain, way } => say(Say::Play(what, gain, way)),
-            ToUi::Air { facing, sea, sea_way, sea_wide, fall, fall_way, brook, brook_way, brook_wide, fire, fire_way, wind, grass, crickets, indoors } => {
-                say(Say::Air(Air { facing, sea, sea_way, sea_wide, fall, fall_way, brook, brook_way, brook_wide, fire, fire_way, wind, grass, crickets, indoors }));
+            ToUi::Air { facing, sea, sea_way, sea_wide, fall, fall_way, brook, brook_way, brook_wide, fire, fire_way, pan, wind, grass, crickets, indoors } => {
+                say(Say::Air(Air { facing, sea, sea_way, sea_wide, fall, fall_way, brook, brook_way, brook_wide, fire, fire_way, pan, wind, grass, crickets, indoors }));
             }
             ToUi::Engine { power, burn, speed, near, way, inside, .. } => say(Say::Engine(Engine { power, burn, speed, near, way, inside })),
             _ => {}

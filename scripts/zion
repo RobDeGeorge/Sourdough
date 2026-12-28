@@ -12,13 +12,17 @@
                                         blender/bake_tiles.py does it; the whole is put together here at the end
   photo and walk with --build <commit>  no compiling: the program that was built there for everybody (the bus), with the shaders,
                                         textures, land, views and routes as they lie here, committed or not. Rust of your own is not in it
+  photo and walk without it, from 28 December 00:30: refused where they would compile, for first looks happen on the bus.
+        --alone "why" does it all the same (a crash, a hang, the engine); the why is written down for `scripts/desk builds`
+  build --bus                           this one is the bus: the refusal above names it
   ... --on zion|rhea                    only there. Pictures to be compared belong on one machine
   ... --as-is                           with what is not committed yet. A trial: it counts for no check
 
 `scripts/mt photo`, `walk`, `test` and `quick` come here by themselves. Views and routes are taken as they lie in your
 folder, routes from anywhere in it; and so is land that git leaves out (assets/areas/<name>/tiles and the like).
 
-By itself it takes zion only: rhea gets too hot with more than two slow threads, and is left to Blender. Results are in target/zion either way.
+By itself: cargo goes to rhea first, builds, pictures and walks to zion first, and each to the other when there is no place left.
+The bus's program lies on both. rhea stands still at 92 C; its builds have six big cores, its games two slow ones. Results are in target/zion either way.
 photo and walk build first if that commit has not been built there. On each, two games of ours go side by side, and one
 build beside them; whoever comes next waits. Each runs with the program and the files of its own commit.
 Unit tests and undrawn walks belong here rather than on kora. On rhea Blender goes first (scripts/rhea-blender).
@@ -26,7 +30,7 @@ Unit tests and undrawn walks belong here rather than on kora. On rhea Blender go
 If the owner starts a game or sets BUSY, the work stands still at once, and after ten minutes it is ended.
 Ends with 75 if neither is ours to use now: then build on kora (scripts/mt quick); pictures and walks wait.
 """
-import atexit, contextlib, fcntl, glob, hashlib, json, os, shlex, shutil, subprocess, sys, tempfile, time
+import atexit, contextlib, fcntl, glob, hashlib, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "afar"))
 sys.dont_write_bytecode = True
 import afar
@@ -285,8 +289,8 @@ def build(what, commit, lies, release=False, beside=False):
 def game(program, at, settings, limit, screen=False, say=print):
     """One run in a folder of its own, with a journal and settings of its own. Gives its end."""
     room = f"$HOME/runs/{os.getpid()}"
-    # The hour, and how shapes change (src/world/soft.rs), as whoever calls has set them.
-    settings = {k: os.environ[k] for k in ("MINDTIDE_HOUR", "MINDTIDE_STEPS") if k in os.environ} | settings
+    # The hour, how shapes change (src/world/soft.rs), an open menu and what the picture may cost, as whoever calls has set them.
+    settings = {k: os.environ[k] for k in ("MINDTIDE_HOUR", "MINDTIDE_STEPS", "MINDTIDE_OPEN", "MINDTIDE_FINER", "MINDTIDE_FAR", "MINDTIDE_SHADOWS") if k in os.environ} | settings
     words = " ".join(f"{k}={shlex.quote(v)}" for k, v in settings.items())
     with afar.place(HOST, "game", afar.SIDE_BY_SIDE) as place:
         # Two hidden screens begun at the same moment must not take the same number.
@@ -322,42 +326,144 @@ def drawn(program, at, settings, to, limit):
     return code == 0 and not bad
 
 
-def choose(what, lies, only, beside):
-    """zion if it is free and has a place left, else rhea, else whichever is free, and wait there. Gives its lock.
-    On rhea Blender comes first: nothing new of ours begins there while it works, and it never waits for us."""
+ZION_FROM = time.mktime((2026, 12, 28, 0, 25, 0, 0, 0, -1))  # until then somebody walks there with sound (claude-9)
+
+
+def usual(what):
+    """Which machines, the one to be asked first in front. The bus and its pictures on zion, checks and unit tests on rhea,
+    and each lends the other a hand (the owner: zion is free at night, rhea stays on)."""
+    hosts = ["rhea", "zion"] if what == "cargo" else ["zion", "rhea"]
+    return hosts if time.time() >= ZION_FROM else ["rhea"]
+
+
+def choose(what, lies, only, beside=False, full=""):
+    """The first of these machines that is free and has a place left; if none has, the one where a place falls free first.
+    Gives its lock. `full`: the commit whose finished program is wanted; then only a machine that has it.
+    On rhea Blender comes first: nothing new of ours begins there while it works, and it never waits for us.
+    But not until PICTURES_FIRST: then it begins nothing new, and whoever has only rhea waits for what it is at."""
     global HOST
-    why, free = {}, []
+    kind = "game" if what in ("photo", "walk") else "build"
+    pictures_first = time.time() < afar.PICTURES_FIRST
+
+    def has(host):
+        return there(f"test -x {lies[0]}/mindtide || test -x out/{full[:9]}/mindtide")
+
+    def taken(host, built):
+        return (kind == "build" or not built) and afar.full(host, "build") or kind == "game" and afar.full(host, "game", afar.SIDE_BY_SIDE)
+
+    if only == ["rhea"] and pictures_first and what != "cargo":
+        first, told = open(os.path.join(afar.WORK, ".rhea-first.lock"), "a"), False
+        fcntl.flock(first, fcntl.LOCK_SH)
+        while afar.blender_on_rhea():
+            if not told:
+                print("waiting: Blender finishes what it is at on rhea, then it is our turn", flush=True)
+                told = True
+            time.sleep(1)
+        HOST = "rhea"
+        no = afar.ready(HOST, beside, tell=True, kind=kind)
+        return afar.stop(no, afar.BUSY) if no else first  # held until we end
+    why, free, blender = {}, {}, False
     for HOST in only:
-        lock = afar.grab(".zion.lock", fcntl.LOCK_SH) if HOST == "zion" else None  # an older copy of this script takes it alone
-        why[HOST] = afar.ready(HOST, beside, tell=True, kind="build" if what == "build" else "game") or (HOST == "rhea" and afar.taken(".rhea.lock") and "Blender works there") or ""
+        why[HOST] = afar.ready(HOST, beside, tell=True, kind=kind) or ""
+        if not why[HOST] and full and not has(HOST):
+            why[HOST] = f"{HOST} has no program of {full[:9]}"
+        if not why[HOST] and what != "cargo" and HOST == "rhea" and afar.blender_on_rhea():
+            why[HOST], blender = "Blender works on rhea", True
         if not why[HOST]:
-            built = there(f"test -x {lies[0]}/mindtide && test -d at/{lies[1]}")
-            wait = (HOST == "zion" and not lock) or (not built and afar.full(HOST, "build")) or (what != "build" and afar.full(HOST, "game", afar.SIDE_BY_SIDE))
-            free.append((bool(wait), HOST, lock))
-            if not wait:
+            free[HOST] = bool(full) or what != "cargo" and there(f"test -x {lies[0]}/mindtide && test -d at/{lies[1]}")
+            if not taken(HOST, free[HOST]):
                 break
     if not free:
-        afar.stop("\n".join(why.values()), afar.BUSY)
-    wait, HOST, lock = min(free, key=lambda f: f[0])  # the first of those that are equal
+        if blender and pictures_first:
+            print(f"{why.get('zion') or 'zion is not asked'}: so rhea", flush=True)
+            return choose(what, lies, ["rhea"], beside, full)
+        afar.stop("\n".join(why.values()), 1 if full and all("no program" in w for w in why.values()) else afar.BUSY)
+    told = False
+    while not (open_now := [h for h in free if not taken(h, free[h])]):
+        if not told:
+            print(f"waiting: all places are taken on {' and '.join(free)}", flush=True)
+            told = True
+        time.sleep(1)
+    HOST = open_now[0]
     if len(only) > 1 and HOST != only[0]:
-        print(f"on {HOST}: {why[only[0]] or 'all places on zion are taken'}", flush=True)
-    return lock or (HOST == "zion" and afar.together(HOST))
+        print(f"on {HOST}: {why[only[0]] or f'all places on {only[0]} are taken'}", flush=True)
+    return afar.together(HOST)
+
+
+def hand_on(commit, program):
+    """The bus's program goes to the other machine as well, so that not everybody stands in line at one. Gives who has it."""
+    global HOST
+    built = HOST
+    hosts, own = [built], f"target/zion/{commit[:9]}/mindtide"
+    for other in [h for h in afar.HOT if h != built]:
+        if other == "zion" and time.time() < ZION_FROM:
+            continue
+        try:
+            no = afar.ready(other, tell=True, kind="build")
+            if not no:
+                HOST = other
+                afar.ssh(other, f"mkdir -p {program}.part")
+                afar.sync(other, [own], f"{program}.part/")
+                if there(f"test -x {program}.part/mindtide && mkdir -p {program} && mv -f {program}.part/mindtide {program}/mindtide && rmdir {program}.part"):
+                    hosts.append(other)
+                else:
+                    no = "the copy did not arrive whole"
+        except afar.Stopped as gone:
+            if gone.code == 77:  # we are somebody else there
+                raise
+            no = gone.why
+        finally:
+            HOST = built
+        print(f"the program lies on {other} too" if other in hosts else f"NOTE  not on {other}: {no}", flush=True)
+    return hosts
+
+
+BUS_BUILT = os.path.join(os.path.dirname(os.path.dirname(COMPILES)), "bus-program.json")
+ALONE_ENDS = time.mktime((2026, 12, 28, 0, 30, 0, 0, 0, -1))
+purpose = ""  # what somebody compiles for, for `scripts/desk builds`
+
+
+def first_look(lies, only, why):
+    """First looks happen on the bus: nobody compiles the game for himself, or says why. What lies there finished is free."""
+    if why or time.time() < ALONE_ENDS or os.environ.get("MT_ALONE") or os.environ.get("MT_FIRST"):  # a full check is everybody's
+        return
+    global HOST
+    for HOST in only:
+        if there(f"test -x {lies[0]}/mindtide"):
+            return
+    try:
+        with open(BUS_BUILT) as f:
+            bus = json.load(f)
+        has = f"the bus has a program at {bus['commit'][:9]} on {' and '.join(bus.get('hosts') or [bus['host']])}, built {bus['when']}: git merge {bus['commit'][:9]}, then use --build {bus['commit'][:9]}"
+    except (OSError, ValueError, KeyError):
+        has = "no bus has said yet which program it has: scripts/desk bus says when the next one goes"
+    afar.stop(f"not alone: this would compile the game for you only. {has}; or --alone \"why\"", 2)
+
+
+def who():
+    """Whose folder this is: by its branch, work/claude-5-drift, work/jr-tent."""
+    branch = git("branch", "--show-current")
+    known = re.match(r"work/(claude-\d+|claude|jr|codex|gemini)\b", branch)
+    return known[1] if known else branch or os.path.basename(os.getcwd())
 
 
 def count(*kinds):
-    """For the owner's dashboard: how many whole builds and runs of the unit tests a day has. mt counts kora's."""
+    """For the owner's dashboard: how many whole builds and runs of the unit tests a day has. mt counts kora's.
+    By whom and what for goes into a file of its own: the dashboard counts lines of four words."""
+    with contextlib.suppress(OSError), open(COMPILES.replace("compiles.log", "compiles-who.tsv"), "a") as f:
+        for kind in filter(None, kinds):
+            f.write("\t".join((time.strftime("%Y-%m-%dT%H:%M:%S%z"), kind, HOST, os.path.basename(os.getcwd()), who(), " ".join(purpose.split()))) + "\n")
     with contextlib.suppress(OSError), open(COMPILES, "a") as f:
         for kind in filter(None, kinds):
             f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} {kind} {HOST} {os.path.basename(os.getcwd())}\n")
 
 
-def cargo(words):
+def cargo(words, only):
     """Any cargo command, on what lies here. Only its words come back, and the program if it built one."""
     built = words[0] in ("build", "b")
     folder = "release" if {"--release", "-r"} & set(words) else "debug"
     commit = as_it_lies()
-    lock = afar.together(HOST)
-    afar.ready(HOST, kind="build")
+    lock = choose("cargo", (), only)
     use("cargo", commit[:9], "", commit[:9])
     place, src, first = builder(folder == "release")
     with afar.place(HOST, place):
@@ -434,18 +540,28 @@ def main():
     words = sys.argv[1:]
     if not words or words[0] not in ("look", "build", "photo", "walk", "cargo", "bake"):
         afar.stop(__doc__.strip())
+    global purpose
+    why = os.environ.get("MINDTIDE_ALONE", "")
+    if "--alone" in words:
+        at = words.index("--alone")
+        why = "".join(words[at + 1:at + 2]).strip()
+        del words[at:at + 2]
+        if not why or why.startswith("--"):
+            afar.stop('--alone "why": the why is missing')
+    purpose = " ".join(words) + (f" | alone: {why}" if why else "")
     what, words = words[0], words[1:]
     os.chdir(git("rev-parse", "--show-toplevel"))
     if what == "bake":
         sys.exit(bake(words))
     if what == "cargo":
-        global HOST
+        only = usual(what)
         if words[:1] == ["--on"] and words[1:2] and words[1] in afar.HOT:  # before cargo's own words
-            HOST, words = words[1], words[2:]
+            only, words = [words[1]], words[2:]
         elif "--on" in words:
             afar.stop("it goes first: scripts/zion cargo --on zion|rhea check ...")
-        sys.exit(cargo(words))
-    only = ["zion"]
+        sys.exit(cargo(words, only))
+    global HOST
+    only = ["zion", "rhea"] if what == "look" else usual(what)
     if "--on" in words[:-1]:
         at = words.index("--on")
         only = [words[at + 1]]
@@ -473,7 +589,7 @@ def main():
         del words[at:at + 2]
     flags = [w for w in words if w.startswith("--")]
     words = [w for w in words if not w.startswith("--")]
-    if set(flags) - {"build": {"--release", "--beside"}, "walk": {"--drawn"}}.get(what, set()) - {"--as-is"} or (what == "photo") != (len(words) in (1, 2) and what == "photo"):
+    if set(flags) - {"build": {"--release", "--beside", "--bus"}, "walk": {"--drawn"}}.get(what, set()) - {"--as-is"} or (what == "photo") != (len(words) in (1, 2) and what == "photo"):
         afar.stop(__doc__.strip())
     if "--as-is" not in flags and not bus and git("status", "--porcelain", "--", *THINGS, ":!tests/views", ":!tests/routes"):
         afar.stop("commit your work first, they get the last commit; or --as-is, for a trial")
@@ -484,12 +600,22 @@ def main():
     if bus:
         bus, program = ride(bus)
         lies = (program, *lies[1:])
+    elif what in ("photo", "walk"):
+        first_look(lies, only, why)
     program, at, _ = lies
-    lock = choose(what, lies, only, "--beside" in flags)
+    lock = choose(what, lies, only, "--beside" in flags, bus)
     if bus:
         board(bus, commit, lies)
     else:
         build(what, commit, lies, "--release" in flags, "--beside" in flags)
+    if "--bus" in flags and "--release" not in flags:
+        has = [HOST]
+        for again in (False, True):  # told at once, and once more when the other has it too: it may take long, or hang
+            if again:
+                has = hand_on(commit, laid("photo", commit, False)[0])
+            with open(BUS_BUILT + ".part", "w") as f:
+                json.dump({"commit": git("rev-parse", commit), "host": HOST, "hosts": has, "when": time.strftime("%H:%M")}, f)
+            os.replace(BUS_BUILT + ".part", BUS_BUILT)
     os.makedirs("target/zion", exist_ok=True)
     if what == "photo":
         views = "_".join(words)
