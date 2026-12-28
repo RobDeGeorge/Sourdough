@@ -31,7 +31,7 @@ const SEEN: f32 = 170.0;
 /// Closer than this it is drawn with eyes and whiskers.
 const CLOSE: f32 = 22.0;
 /// From the middle of its body to its belly.
-const BELLY: f32 = 0.26;
+const BELLY: f32 = 0.21;
 
 /// Where a seal lives, x and z: the quiet end of the cove's strand; the flat rock at the island's cape.
 fn home(area: &str) -> Option<Vec2> {
@@ -181,9 +181,9 @@ fn posed(pose: &Pose, lies: f32, hangs: f32, water: f32, (tilt, rise): (f32, f32
     let mut at = pose.at + Vec3::Y * (BELLY + rise) * lies;
     at.y += (water + 0.06 - 0.80 * up.sin() - at.y) * hangs;
     let [left, right, scull, lift, look, breath] = pose.parts;
-    // Lying down it holds head and tail up, as they do when the sea has just left them. The head stays level when it hangs.
+    // Lying down its thin end sinks to the rock as well; only the head is held up. The head stays level when it hangs.
     let neck = lift + (0.16 - tilt * 0.6) * lies - up * 0.95;
-    let spine = [Vec4::new(neck, look, 0.20 * lies, breath), Vec4::from(pose.bend), Vec4::new(left, right, scull, 0.0)];
+    let spine = [Vec4::new(neck, look, -0.17 * lies, breath), Vec4::from(pose.bend), Vec4::new(left, right, scull, 0.0)];
     (Transform::from_translation(at).with_rotation(turn * Quat::from_rotation_x(up + tilt * lies)), spine)
 }
 

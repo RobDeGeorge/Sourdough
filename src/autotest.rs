@@ -258,6 +258,10 @@ fn unbuilt(waited: &mut u32) -> bool {
         return false;
     }
     *waited = if left > 0 { *waited + 1 } else { 0 };
+    if left > 0 {
+        // Frames alone are no time: with the menu open there are thousands a second.
+        std::thread::sleep(Duration::from_millis(20));
+    }
     if *waited == LIMIT {
         println!("NOTE  {left} shaders are still not built after {LIMIT} frames: going on without. Is one broken?");
     }

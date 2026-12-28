@@ -240,7 +240,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     let road_n = normalize(vec3<f32>(-grad.x * 0.30 - fine.x, 1.0, -grad.y * 0.30 - fine.y));
     let luma = pow(max(dot(road_n, normalize(air.moon.xyz + V)), 0.0), 420.0);
     let other = pow(max(dot(road_n, normalize(ocean.other.xyz + V)), 0.0), 500.0);
-    color += air.moon_color.rgb * smoothstep(0.12, 0.55, luma) * 0.85 + vec3<f32>(0.55, 0.72, 1.0) * smoothstep(0.2, 0.6, other) * 0.35 * ocean.other.w;
+    // From a hill the far flakes are as small as a dot of the picture, and stood over the trees like a cloud of
+    // white dots. There they are evened out to the sheen that they make together. From the beach they stay flakes.
+    let even = smoothstep(70.0, 200.0, dist) * smoothstep(8.0, 25.0, eye.y);
+    let sheen = pow(max(normalize(air.moon.xyz + V).y, 0.0), 160.0) * 0.30;
+    let other_sheen = pow(max(normalize(ocean.other.xyz + V).y, 0.0), 180.0) * 0.30;
+    color += air.moon_color.rgb * mix(smoothstep(0.12, 0.55, luma), sheen, even) * 0.85
+        + vec3<f32>(0.55, 0.72, 1.0) * mix(smoothstep(0.2, 0.6, other), other_sheen, even) * 0.35 * ocean.other.w;
 
     // Steep little crests catch the light and froth.
     // Where water was broken the bubbles stay a while, in shreds.
