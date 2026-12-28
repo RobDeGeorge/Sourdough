@@ -214,11 +214,11 @@ def pond(land):
         return
     edge = pond_edge(np.arctan2(land.y - y, land.x - x))
     # Metres out from the shore. It wanders: as the outline alone draws it, it ran straight for eight metres (note 42).
-    out = (far - 1) * edge + (land.noise(4.5, 2, 93) * 0.75 + land.noise(1.6, 2, 94) * 0.35) * smooth(0.55, 0.85, far)
+    out = (far - 1) * edge + (land.noise(6.5, 2, 93) * 1.1 + land.noise(1.8, 2, 94) * 0.5) * smooth(0.55, 0.85, far)
     c = course()
     by = land.along(c[:57])[0]
     # First a wet rim, nearly flat, then the bank, higher here and lower there.
-    rim = 0.9 + land.noise(6, 2, 95) * 0.9
+    rim = 1.2 + land.noise(6, 2, 95) * 1.3
     past = np.maximum(out - np.maximum(rim, 0.25), 0)
     rise = np.interp(out, [-3.2, -1.6, -0.6, 0, 1.5], [-0.62, -0.24, -0.07, 0, 0.12]) + np.interp(past, [0, 1.2, 3.0, 5.0], [0, 0.18, 0.75, 1.6])
     bank = POND_LEVEL + np.minimum(rise, 0.36) + land.noise(4, 2, 97) * 0.08 * smooth(0.5, 1.5, out) - 1.9 * smooth(1.25, 2.4, far)
@@ -231,10 +231,12 @@ def pond(land):
     if land.stone is not None:
         # Here a shelf of stone, there turf down to the water: one width all round looked like a kerb.
         shelf = smooth(1.07, 0.99, far + land.noise(7, 3, 99) * 0.17 + 0.03)
-        land.stone = np.maximum(land.stone, np.maximum(shelf * smooth(1.2, 0.3, out), smooth(-0.1, -0.5, out)))
+        land.stone = np.maximum(land.stone, np.maximum(shelf * smooth(2.2, 1.0, out), smooth(-0.8, -1.6, out)))
         # Between them wet earth and gravel, and the turf thins out over it.
-        thin = smooth(1.0, -0.1, out - np.maximum(rim, 0.25) * 0.7 + land.noise(1.1, 2, 96) * 0.45)
-        land.path_weight = np.maximum(land.path_weight, thin * 0.95)
+        # and in places grows down to the water: gravel all round looked like a path.
+        here = smooth(-0.30, 0.22, land.noise(9, 2, 103) + land.noise(2.3, 2, 104) * 0.35)
+        thin = smooth(0.9, -0.5, out - np.maximum(rim, 0.3) * (0.35 + 0.65 * here) + land.noise(1.4, 3, 96) * 0.9)
+        land.path_weight = np.maximum(land.path_weight, thin * (0.25 + 0.6 * here))
 
 
 SHEET = np.linspace(-2.6, 2.6, 14)  # `REACH` and `MANY` in brook.rs
@@ -272,7 +274,7 @@ def waters(ground):
         spot = lambda out: (ox + out * pond_edge(v) * np.cos(v), oy + out * pond_edge(v) * np.sin(v))
         # How deep the baked ground lies under the water, in rings from the middle outwards; below zero it stands out.
         rings = [{"out": out, "deep": [round(float(d), 3) for d in np.clip(POND_LEVEL - ground(*spot(out)), -3, 3)]}
-                 for out in (0.0, 0.2, 0.4, 0.55, 0.7, 0.8, 0.88, 0.95, 1.03, 1.12)]
+                 for out in (0.0, 0.2, 0.4, 0.55, 0.7, 0.8, 0.88, 0.95, 1.04, 1.2)]
         spring = {"spring": {"middle": three([(ox, POND_LEVEL, -oy)])[0], "edge": three([(x, -y) for x, y in zip(*spot(1.0))]), "rings": rings}}
     p = np.array(points)
     way = np.gradient(p[:, [0, 2]], axis=0)
@@ -489,7 +491,7 @@ def giants(land):
     """Bare broken ground round the feet of the great stones, more of it downhill, and tongues of scree."""
     if land.stone is None or not near(land, -140, -155, 45):
         return
-    ragged = land.noise(2.2, 3, 101) * 0.8 + land.noise(0.9, 2, 102) * 0.35
+    ragged = land.noise(3.2, 3, 101) * 1.7 + land.noise(1.1, 2, 102) * 0.8
     broken = np.zeros_like(land.z)
     for x, y, turn, long, wide in GIANTS:
         a = np.radians(turn)
@@ -503,7 +505,10 @@ def giants(land):
     for points, half in SCREE:
         away = land.along(np.array(points, float))[0]
         broken = np.maximum(broken, 0.8 * smooth(half + 1.6, half - 0.4, away + ragged))
-    land.stone = np.maximum(land.stone, broken)
+    # Not one smooth slab: gravel and earth, rock looking through here and there, and turf holding on between.
+    lumps = land.noise(1.5, 3, 105) + land.noise(0.6, 2, 106) * 0.5
+    land.path_weight = np.maximum(land.path_weight, broken * smooth(-0.42, 0.12, lumps) * 0.95)
+    land.stone = np.maximum(land.stone, broken * smooth(0.12, 0.42, land.noise(2.4, 3, 107) + lumps * 0.4))
 
 
 # Pools the tide leaves on the shelf (plan 6), claude-5 fills them: x, y, half long, half wide, depth, turn from north towards west.
@@ -534,9 +539,9 @@ def tide_pools(land):
         edge = tide_edge(n, np.arctan2(dy, dx))
         out = np.hypot(dx, dy) - edge
         level = tide_level(n)
-        # A rim all round, nowhere lower than the water; then steep, a ledge at half its depth, and a flat bottom.
+        # A rim all round, nowhere lower than the water, and nothing raised farther off; then steep, a ledge at half its depth, and a flat bottom.
         rim = level + 0.07 + land.noise(1.1, 2, 110 + n) * 0.03
-        land.z = np.where(out > -0.05, np.maximum(land.z, rim - 1.2 * smooth(0.7, 1.9, out)), land.z)
+        land.z = np.where(out > -0.05, np.maximum(land.z, rim - 1.2 * smooth(0.7, 1.9, out) - 60 * smooth(1.6, 3.2, out)), land.z)
         r = np.hypot(dx, dy) / edge
         bed = level - deep * np.interp(r, [0, 0.52, 0.66, 0.84, 1.0, 1.05], [1, 0.95, 0.55, 0.48, 0.0, -0.1]) + 40 * smooth(1.0, 1.25, r)
         land.z = np.minimum(land.z, bed)

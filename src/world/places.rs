@@ -80,6 +80,19 @@ const TREAD: f32 = 1.4;
 const SLICE: f32 = 0.05;
 const FLIGHTS: [&str; 3] = ["Rock_Steps_A", "Rock_Steps_B", "Rock_Steps_C"];
 
+/// The hill's path where it is steepest, from below, x and z: `way("hill")` in blender/land/island.py.
+const CLIMB: [[f32; 2]; 10] = [
+    [-129.6, 148.4], [-128.0, 149.8], [-125.2, 150.7], [-123.3, 150.9], [-121.3, 151.0], [-119.3, 151.1], [-117.3, 151.1], [-115.3, 151.1],
+    [-113.3, 151.3], [-111.3, 151.3],
+];
+/// Worn slabs in it: one wherever the ground has risen so far, measured every so many metres.
+const RISE: f32 = 0.19;
+const BIT: f32 = 0.05;
+/// So many together, then so many metres of bare path.
+const TOGETHER: [usize; 5] = [9, 13, 6, 11, 8];
+const BARE: f32 = 1.3;
+const SLABS: [&str; 5] = ["Path_Step_A", "Path_Step_D", "Path_Step_B", "Path_Step_E", "Path_Step_C"];
+
 pub struct PlacesPlugin;
 
 impl Plugin for PlacesPlugin {
@@ -96,6 +109,7 @@ enum Wait {
     Thing(usize),
     Walk,
     Steps,
+    Climb,
 }
 
 #[derive(Resource)]
@@ -114,6 +128,7 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
     let (hill, walk) = (switches.on("hill_stones"), switches.on("boardwalk"));
     let mut left: Vec<Wait> = (0..THINGS.len()).filter(|&n| if THINGS[n].switch == "boardwalk" { walk } else { hill }).map(Wait::Thing).collect();
     left.extend(walk.then_some(Wait::Walk));
+    left.extend(hill.then_some(Wait::Climb));
     left.extend(switches.on("rock_steps").then_some(Wait::Steps));
     commands.insert_resource(Coming { file: assets.load(MODEL), left, paints: None, grey: default() });
 }
@@ -160,8 +175,45 @@ fn laid(from: f32, to: f32, high: impl Fn(f32) -> f32) -> Vec<(f32, f32, Quat)> 
     out
 }
 
+/// Points every `BIT` metres along a line.
+fn along(line: &[[f32; 2]]) -> Vec<Vec2> {
+    let mut out = vec![];
+    let mut over = 0.0;
+    for w in line.windows(2) {
+        let (a, b) = (Vec2::from(w[0]), Vec2::from(w[1]));
+        let long = a.distance(b);
+        while over < long {
+            out.push(a.lerp(b, over / long));
+            over += BIT;
+        }
+        over -= long;
+    }
+    out
+}
+
+/// At which of these points, whose heights these are, a slab lies.
+fn slabs(high: &[f32]) -> Vec<usize> {
+    let (mut out, mut from, mut n, mut flight, mut lying) = (vec![], high.first().copied().unwrap_or_default(), 0, 0, 0);
+    while n < high.len() {
+        if high[n] - from >= RISE {
+            out.push(n);
+            from = high[n];
+            lying += 1;
+            if lying == TOGETHER[flight % TOGETHER.len()] {
+                (lying, flight) = (0, flight + 1);
+                n += (BARE / BIT) as usize;
+                from = high.get(n).copied().unwrap_or(from);
+            }
+        }
+        n += 1;
+    }
+    out
+}
+
 fn shell(name: &str, mesh: &Mesh) -> Option<Collider> {
     match name {
+        // Level and clean, as the treads of the rock steps are.
+        _ if SLABS.contains(&name) => Some(Collider::compound(vec![(Vec3::new(0.0, -0.22, 0.0), Quat::IDENTITY, Collider::cuboid(1.2, 0.4, 0.6))])),
         "Cairn" | "Old_Post_A" | "Old_Post_B" => collision::collider(Some(SolidDef::Hull), mesh),
         _ => collision::collider(None, mesh),
     }
@@ -240,6 +292,23 @@ fn set_down(
                     .map(|((z, high, lies), (name, back))| (name, "boardwalk", Transform::from_xyz(x, high - BURIED, z).with_rotation(if back { lies * round } else { lies })))
                     .collect()
             }
+            Wait::Climb => {
+                let line = along(&CLIMB);
+                spot(line[0].x, line[0].y)?;
+                let ground: Vec<f32> = line.iter().map(|p| spot(p.x, p.y).map(|s| s.high)).collect::<Option<_>>()?;
+                slabs(&ground)
+                    .into_iter()
+                    .enumerate()
+                    .map(|(k, n)| {
+                        let down = line[n.saturating_sub(6)] - line[(n + 6).min(line.len() - 1)];
+                        // No two lie quite alike.
+                        let odd = |by: f32| (k as f32 * by).sin();
+                        let lies = Quat::from_rotation_y((-down.x).atan2(-down.y) + 0.07 * odd(2.4)) * Quat::from_rotation_z(0.012 * odd(4.1));
+                        let aside = down.normalize_or_zero().perp() * 0.06 * odd(1.7);
+                        (SLABS[k % SLABS.len()], "hill_stones", Transform::from_xyz(line[n].x + aside.x, ground[n] + 0.035, line[n].y + aside.y).with_rotation(lies))
+                    })
+                    .collect()
+            }
             Wait::Steps => {
                 spot(EDGE.x, EDGE.z)?;
                 FLIGHTS.iter().enumerate().map(|(n, name)| (*name, "rock_steps", Transform::from_translation(EDGE + FLIGHT * n as f32).with_rotation(turned(0.0)))).collect()
@@ -316,6 +385,17 @@ mod tests {
             let over = found.iter().find(|t| p.z >= t.0 - 1e-4 && p.z <= t.1 + 1e-4).unwrap().2;
             assert!(over > p.y - 1e-4, "stone stands out at {p}: {found:?}");
         }
+    }
+
+    #[test]
+    fn slabs_climb_with_the_path() {
+        let line = along(&CLIMB);
+        assert!(line.windows(2).all(|w| (w[0].distance(w[1]) - BIT).abs() < 0.01));
+        let high: Vec<f32> = (0..line.len()).map(|n| 25.0 + n as f32 * BIT * 0.55).collect();
+        let lie = slabs(&high);
+        assert!((30..50).contains(&lie.len()), "{}", lie.len());
+        assert!(lie.windows(2).all(|w| high[w[1]] - high[w[0]] < 1.0 && high[w[1]] - high[w[0]] >= RISE), "{lie:?}");
+        assert!(slabs(&vec![3.0; 200]).is_empty(), "none where it is level");
     }
 
     #[test]
