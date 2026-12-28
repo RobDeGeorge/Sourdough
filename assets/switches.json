@@ -12,7 +12,7 @@
   "comb": { "on": true, "reload": true, "what": "the shell comb on the ledge by the black pool, deep in the cave" },
   "crabs": { "on": true, "reload": true, "what": "the shore crabs at the tide line" },
   "dolphins": { "on": false, "reload": true, "what": "four dolphins off the cove on most evenings" },
-  "mermaid": { "on": false, "reload": true, "what": "she who comes off the island's headland on one evening in five, from half past six until five" },
+  "mermaid": { "on": true, "reload": true, "what": "she who comes off the island's headland on one evening in five, from half past six until five" },
   "fire_view": { "on": true, "what": "the camp fire's shadows drawn only on the sides whose light falls on something in view; nothing should look different" },
   "flowers": { "on": true, "reload": true, "what": "thrift, daisies, buttercups and trefoil in drifts behind the house; their numbers are in recipes/flowers.json" },
   "giants": { "on": true, "reload": true, "what": "the towering boulders on the south-west slope of the island's hill" },
