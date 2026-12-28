@@ -783,7 +783,7 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
                 // The thick courses, and thin dark partings while they are wider than a point.
                 let thick = noise2(vec2<f32>(bedding * 0.55 + 7.0, p.x * 0.01 - p.z * 0.013));
                 let parts = smoothstep(0.16, 0.0, abs(noise2(vec2<f32>(bedding * 3.4 + 31.0, p.x * 0.05 + p.z * 0.06)))) * (1.0 - smoothstep(0.10, 0.24, across));
-                c *= 1.0 + face * (gone * thick * 0.40 - (1.0 - still) * parts * 0.42);
+                c *= 1.0 + face * (gone * thick * 0.30 - (1.0 - still) * parts * 0.30);
                 // Bare slabs on the slope: worn and stained in patches, long cracks, the beds they cut across.
                 let slab = rocky * (1.0 - face) * gone;
                 if slab > 0.01 {
