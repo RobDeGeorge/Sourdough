@@ -16,6 +16,7 @@ use super::origin::Origin;
 use super::painted::Painted;
 use super::yard;
 use crate::area::{CurrentArea, InArea};
+use crate::player::PlayerCamera;
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
 
@@ -36,12 +37,37 @@ impl Plugin for LabPlugin {
                     commands.insert_resource(Coming(assets.load(MODEL)));
                 }
             })
-            .add_systems(Update, set_down.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)));
+            .add_systems(Update, set_down.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)))
+            .add_systems(Update, spare_the_roof.run_if(in_state(AppState::Playing)));
     }
 }
 
 #[derive(Resource)]
 struct Coming(Handle<Gltf>);
+
+/// The hall inside its walls, from its middle: how far to the back and to the door, to the sides, and up to the ceiling. As in blender/lab.py.
+const INSIDE: (Vec3, Vec3) = (Vec3::new(-6.0, -0.5, -9.0), Vec3::new(5.8, 2.7, 9.0));
+
+/// All of it, and the grass on its roof.
+#[derive(Component)]
+struct Lab;
+#[derive(Component)]
+struct OnRoof;
+
+/// `eye` as the laboratory sees it.
+fn inside(eye: Vec3) -> bool {
+    eye.cmpge(INSIDE.0).all() && eye.cmple(INSIDE.1).all()
+}
+
+/// Whoever stands in the hall has a ceiling over them, and the meadow on it need not be drawn.
+fn spare_the_roof(switches: Res<Switches>, eye: Single<&Transform, (With<PlayerCamera>, Without<Lab>)>, lab: Query<&Transform, With<Lab>>, mut grass: Query<&mut Visibility, With<OnRoof>>) {
+    // Switched off, all of it is hidden already, and stays so.
+    let (true, Ok(lab)) = (switches.on("lab"), lab.single()) else { return };
+    let hidden = inside(lab.to_matrix().inverse().transform_point3(eye.translation));
+    for mut seen in &mut grass {
+        seen.set_if_neq(if hidden { Visibility::Hidden } else { Visibility::Inherited });
+    }
+}
 
 /// Metres from which a part is no longer drawn; none for what one sees from afar.
 fn seen(name: &str) -> Option<f32> {
@@ -84,7 +110,7 @@ fn set_down(
     let off = origin.here(IVec2::ZERO);
     let mut place = whole();
     place.translation += Vec3::new(off.x, 0.0, off.y);
-    let lab = commands.spawn((InArea, Name::new("Lab"), Switch::new("lab"), place, Visibility::default())).id();
+    let lab = commands.spawn((InArea, Lab, Name::new("Lab"), Switch::new("lab"), place, Visibility::default())).id();
     let (mut count, mut grown) = (0, Grown::default());
     for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
         let name = node.name.as_str();
@@ -123,7 +149,7 @@ fn set_down(
     let green = GrassPaint::new(&area, &mut painted, &switches);
     let mut plots = 0;
     for (mesh, paint, at, seen, _) in grown.pieces(&green) {
-        commands.spawn((InArea, Name::new("Lab_Grass"), Switch::new("lab"), NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen));
+        commands.spawn((InArea, OnRoof, Name::new("Lab_Grass"), Switch::new("lab"), NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen));
         plots += 1;
     }
     info!("lab: stands at {:.1}, {count} solid parts, {plots} plots of grass on its roof", place.translation);
@@ -142,6 +168,14 @@ mod tests {
         // The first robot's place, as docs/plans/lab_places.txt has it.
         let robot = whole() * Vec3::new(-5.4, 0.0, 6.7);
         assert!((robot.xz() - Vec2::new(-127.17, -11.00)).length() < 0.02, "{robot}");
+    }
+
+    #[test]
+    fn the_roof_is_spared_only_from_inside() {
+        assert!(inside(Vec3::new(0.0, 1.7, 0.0)) && inside(Vec3::new(-4.0, 1.7, 6.0)));
+        // Before the door, on the roof, and beside the hall.
+        assert!(!inside(Vec3::new(7.5, 1.7, 0.0)) && !inside(Vec3::new(0.0, 5.4, 0.0)) && !inside(Vec3::new(0.0, 1.7, 11.0)));
+        _ = IntoSystem::into_system(spare_the_roof).initialize(&mut World::new());
     }
 
     #[test]
