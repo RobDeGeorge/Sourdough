@@ -1,8 +1,8 @@
 // The sky dome. Used by src/world/sky.rs.
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{view, globals};
-import super::air::{air, eye_under, open_water, through_sea, sky_at, lamp_glow, fbm2, noise2};
-import super::cloud::{on_the_sheet, sharp_at, thickness, gaps, hides};
+import super::air::{air, eye_under, open_water, through_sea, sky_at, lamp_glow, window_shafts, fbm2, noise2};
+import super::cloud::{on_the_sheet, sharp_at, thickness, gaps, hides, filled};
 
 // Matches `Sky` in src/world/sky.rs. Lengths are in world radii.
 struct Sky {
@@ -10,7 +10,7 @@ struct Sky {
     luma: vec4<f32>,   // from the middle of the world; w how big
     vesper: vec4<f32>,
     dust: vec4<f32>,   // square to its path; w how bright
-    eye: vec4<f32>,    // x how bright moons look at this hour
+    eye: vec4<f32>,    // x how bright moons look at this hour, y how much fog
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> heaven: Sky;
@@ -96,14 +96,14 @@ fn dust(dir: vec3<f32>) -> vec3<f32> {
 // rgb, and how much sky it hides in a.
 fn clouds(dir: vec3<f32>) -> vec4<f32> {
     let p = on_the_sheet(dir, heaven.clouds);
-    let here = thickness(p, sharp_at(dir));
+    let here = filled(thickness(p, sharp_at(dir)), heaven.clouds);
     let body = hides(here, dir, heaven.clouds);
     // Most of the sky is clear: do no more work there.
     if body <= 0.0 { return vec4<f32>(0.0); }
     // The same, a step towards the light: is this an edge that catches it?
     let sun = air.sun.xyz;
     let across = sun.xz / max(length(sun.xz), 0.2);
-    let ahead = thickness(p + across * 0.22, 0.0);
+    let ahead = filled(thickness(p + across * 0.22, 0.0), heaven.clouds);
     let deep = smoothstep(0.12, 0.70, here - gaps(heaven.clouds));
     let edge = clamp(0.5 + (here - ahead) * 1.3, 0.0, 1.0);
 
@@ -163,6 +163,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     if dir.y > 0.0 {
         let cloud = clouds(dir);
         c = mix(c, cloud.rgb, cloud.a);
+    }
+    // Fog lies over the lot, thinnest overhead, and thins out high up as in `through_air`.
+    if heaven.eye.y > 0.0 {
+        let lies = heaven.eye.y * exp(-max(eye.y - 60.0, 0.0) / 160.0);
+        c = mix(c, sky_at(dir), lies * mix(1.0, 0.80, smoothstep(0.0, 0.6, dir.y)));
+        c += window_shafts(eye, dir, 400.0) * smoothstep(0.0, 0.1, heaven.eye.y);
     }
     c += lamp_glow(eye, dir, 400.0);
     return vec4<f32>(c, 1.0);

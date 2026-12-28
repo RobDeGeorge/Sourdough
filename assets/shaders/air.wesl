@@ -27,6 +27,7 @@ struct Air {
     lamp_lit: array<vec4<f32>, 6>,     // how far each is lit, for its glass
     tower: array<vec4<f32>, 3>,        // its middle x and z, cos and sin of the way its door looks; floor, ceiling, radius, top of the way in; the room in front: from, to, half its width, top
     origin: vec4<f32>,                 // xz: add to a drawn position for the place patterns go by; zero in the cove. w 1 on a large land, in tiles
+    weather: vec4<f32>,                // how wet the rain has made everything, how hard it rains, how many times as hard as usual it blows, how much fog
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> air: Air;
@@ -165,6 +166,8 @@ fn lamp_glow(eye: vec3<f32>, dir: vec3<f32>, reach: f32) -> vec3<f32> {
     var c = vec3<f32>(0.0);
     // A wall stands between a lamp in another room and the air here.
     let here = f32(room_of(eye));
+    // Fog swallows the far ones: how much a metre of it takes.
+    let takes = air.weather.w * air.weather.w * 0.09;
     for (var i = 0; i < 24; i++) {
         let tint = air.lamp_colors[i];
         if tint.w == 0.0 { break; }
@@ -176,7 +179,7 @@ fn lamp_glow(eye: vec3<f32>, dir: vec3<f32>, reach: f32) -> vec3<f32> {
         let b = dot(to_lamp, dir);
         let off = sqrt(max(dot(to_lamp, to_lamp) - b * b, 0.0) + 0.05);
         let lit = (atan((reach - b) / off) + atan(b / off)) / off;
-        c += tint.rgb * (lit * air.lamps[i].w * unsteady(i));
+        c += tint.rgb * (lit * air.lamps[i].w * unsteady(i) / (1.0 + max(b, 0.0) * takes));
     }
     return c * air.haze.w;
 }

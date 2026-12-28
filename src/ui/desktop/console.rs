@@ -48,11 +48,12 @@ const fn command(name: &'static str, takes: &'static str, does: &'static str) ->
     Command { name, takes, does, also: &[], more: "" }
 }
 
-const COMMANDS: [Command; 25] = [
+const COMMANDS: [Command; 26] = [
     command("help", "[command]", "list the commands, or explain one"),
     Command { more: "names: midnight, night, dawn, sunrise, morning, day, noon, midday, afternoon, evening, sunset, dusk", ..command("time", "[noon | 7:30 | 9pm | +2]", "see or set the time of day") },
     command("day", "[minutes | stop]", "how many real minutes a day lasts"),
     command("night", "[1 to 9999]", "which night it is, or go to it"),
+    command("weather", "[clear | clouds | wind | fog | rain | auto]", "the weather; auto lets it come and go by itself"),
     command("fly", "", "fly: Space up, Q down"),
     command("walk", "", "come back to the ground"),
     command("speed", "[0.1 to 10]", "how fast you go: 1 is usual"),
@@ -278,6 +279,20 @@ impl Desk<'_> {
                 self.game.push(ToGame::Clock { hour: None, minutes: None, day: Some(n as i32 - before_midnight) });
                 Ok(format!("It is now night {n}."))
             }
+            "weather" => {
+                use crate::world::weather::Kind;
+                let (kind, said) = match first {
+                    Some("clear") => (Some(Kind::Clear), "It clears up."),
+                    Some("clouds" | "cloudy" | "grey" | "gray") => (Some(Kind::Clouds), "The sky clouds over."),
+                    Some("wind" | "windy") => (Some(Kind::Wind), "The wind gets up."),
+                    Some("fog" | "mist") => (Some(Kind::Fog), "Fog comes in off the sea."),
+                    Some("rain") => (Some(Kind::Rain), "It clouds over, and starts to rain."),
+                    Some("auto") => (None, "The weather goes its own way."),
+                    _ => return Err("Say weather clear, clouds, wind, fog, rain, or auto.".into()),
+                };
+                self.game.push(ToGame::Weather { kind });
+                Ok(said.into())
+            }
             "fly" => {
                 self.game.push(ToGame::Mode { fly: true });
                 Ok("Flying.".into())
@@ -471,6 +486,7 @@ impl Desk<'_> {
             "time" => HOURS.iter().map(|(n, _)| n.to_string()).chain(["stop".into(), "go".into()]).collect(),
             "day" => some(&["stop", "12", "48", "180", "real"]),
             "night" => some(&["1", "7", "10"]),
+            "weather" => some(&["rain", "fog", "clouds", "wind", "clear", "auto"]),
             "speed" => some(&["1", "2", "5"]),
             "pos" => some(&["on", "off"]),
             "tp" => self.marks_here().chain(self.here.places.keys()).cloned().collect(),

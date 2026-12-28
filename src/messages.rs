@@ -74,6 +74,11 @@ pub enum ToGame {
         #[serde(default)]
         day: Option<i32>,
     },
+    /// `clear`, `clouds`, `wind`, `fog` or `rain`; nothing leaves it to the hour.
+    Weather {
+        #[serde(default)]
+        kind: Option<crate::world::weather::Kind>,
+    },
     Settings {
         sensitivity: Option<f32>,
         fov_deg: Option<f32>,

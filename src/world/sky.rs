@@ -33,7 +33,7 @@ struct SkyFollower;
 /// Matches `Sky` in assets/shaders/sky.wesl.
 #[derive(Clone, Copy, Debug, ShaderType)]
 struct Sky {
-    /// How much, how fast.
+    /// How much, how fast; last, how much there usually is.
     clouds: Vec4,
     /// Where each moon is, in world radii from the middle of the world, and
     /// how big it is.
@@ -41,7 +41,7 @@ struct Sky {
     vesper: Vec4,
     /// Square to the path the dust lies along, then how bright the dust is.
     dust: Vec4,
-    /// How bright the moons are to an eye used to this hour.
+    /// How bright the moons are to an eye used to this hour; how much fog there is.
     eye: Vec4,
 }
 
@@ -68,7 +68,9 @@ impl SkyMaterial {
         self.sky.luma = place(&now.luma);
         self.sky.vesper = place(&now.vesper);
         self.sky.dust = now.luma.square.extend(now.stars * now.stars);
-        self.sky.eye.x = 0.4 + 2.2 * now.stars;
+        self.sky.eye.x = (0.4 + 2.2 * now.stars) * now.weather.moon_seen();
+        self.sky.eye.y = now.weather.fog;
+        self.sky.clouds.x = now.weather.clouds(self.sky.clouds.w);
     }
 }
 
@@ -136,7 +138,7 @@ fn setup_sky(
     area: Res<CurrentArea>,
 ) {
     // 1. Realistic twilight atmospheric sky dome (warm sunset amber-apricot over open sea -> dusk violet -> midnight blue)
-    let clouds = Vec4::new(area.def.look.clouds, 0.0025, 0.0, 0.0);
+    let clouds = Vec4::new(area.def.look.clouds, 0.0025, 0.0, area.def.look.clouds);
     let (luma, vesper) = moons::at(0.0);
     let relief = |name: &str| asset_server.load_builder().with_settings(|s: &mut ImageLoaderSettings| s.is_srgb = false).load(format!("textures/{name}_normal.png"));
     let dome = domes.add(SkyMaterial {
@@ -237,6 +239,7 @@ fn turn_heavens(
         if let Some(mut m) = materials.get_mut(&look.0) {
             let k = now.stars * now.stars * area.tune.stars;
             m.star.color = Vec4::new(6.0 * k, 6.3 * k, 7.2 * k, area.tune.twinkle);
+            m.star.clouds.x = now.weather.clouds(area.def.look.clouds);
         }
     }
 }

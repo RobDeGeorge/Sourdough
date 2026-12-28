@@ -48,6 +48,13 @@ fn gaps(how: vec4<f32>) -> f32 {
     return mix(0.55, -0.25, how.x);
 }
 
+// Under a rain sky the thin places are filled: grey, thicker here and there, but no holes.
+fn filled(thick: f32, how: vec4<f32>) -> f32 {
+    let full = smoothstep(1.2, 1.6, how.x);
+    let least = gaps(how) + 0.42;
+    return mix(thick, least + max(thick - least, (thick - least) * 0.12), full);
+}
+
 // How much sky the cloud hides, 0 to 1. Far off it melts into the haze.
 fn hides(thick: f32, dir: vec3<f32>, how: vec4<f32>) -> f32 {
     return smoothstep(gaps(how), gaps(how) + 0.32, thick) * mix(0.25, 0.88, smoothstep(0.0, 0.10, dir.y));

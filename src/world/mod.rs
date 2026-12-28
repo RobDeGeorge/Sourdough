@@ -96,6 +96,7 @@ mod swing;
 pub mod tiles;
 mod timber;
 pub mod tune;
+pub mod weather;
 pub mod water;
 mod well;
 mod wind;

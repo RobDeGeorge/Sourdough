@@ -200,3 +200,9 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `drink/02.jpg` | [A John Haig whisky flagon from Markinch, Fife Folk Museum.jpg](https://commons.wikimedia.org/wiki/File:A_John_Haig_whisky_flagon_from_Markinch,_Fife_Folk_Museum.jpg) | Stephencdickson | CC BY-SA 4.0 |
 | `drink/03.jpg` | [A bottle of Old Overholt Straight Rye Whiskey.jpg](https://commons.wikimedia.org/wiki/File:A_bottle_of_Old_Overholt_Straight_Rye_Whiskey.jpg) | User:kzirkel | CC0 |
 | `drink/04.jpg` | [A jug of McCormick Platte Valley 100% straight corn whiskey.JPG](https://commons.wikimedia.org/wiki/File:A_jug_of_McCormick_Platte_Valley_100%25_straight_corn_whiskey.JPG) | Ken444444 | CC BY-SA 3.0 |
+| `fog/01.jpg` | [Campsite at Mystic Beach, Vancouver Island, Canada.jpg](https://commons.wikimedia.org/wiki/File:Campsite_at_Mystic_Beach,_Vancouver_Island,_Canada.jpg) | Michal Klajban | CC BY-SA 4.0 |
+| `fog/02.jpg` | [Fog ot Ocean Beach in San Francisco is clearing up.jpg](https://commons.wikimedia.org/wiki/File:Fog_ot_Ocean_Beach_in_San_Francisco_is_clearing_up.jpg) | Brocken Inaglory | CC BY-SA 3.0 |
+| `fog/03.jpg` | [Old Crissy Field Coast Guard Station in the fog (December 20](https://commons.wikimedia.org/wiki/File:Old_Crissy_Field_Coast_Guard_Station_in_the_fog_(December_2015).jpg) | Frank Schulenburg | CC BY-SA 4.0 |
+| `fog/04.jpg` | [Seal Rocks and Point Bonita Lighthouse.jpg](https://commons.wikimedia.org/wiki/File:Seal_Rocks_and_Point_Bonita_Lighthouse.jpg) | Brocken Inaglory | CC BY-SA 3.0 |
+| `fog/05.jpg` | [20141105 Driehovenstraat Groningen NL.jpg](https://commons.wikimedia.org/wiki/File:20141105_Driehovenstraat_Groningen_NL.jpg) | Wutsje / Wikimedia Commons / CC-BY-SA 4.0 | CC BY-SA 4.0 |
+| `fog/06.jpg` | [2015-01-10 04 47 58 Fog at night on 12th Street in Elko, Nev](https://commons.wikimedia.org/wiki/File:2015-01-10_04_47_58_Fog_at_night_on_12th_Street_in_Elko,_Nevada.JPG) | Famartin | CC BY-SA 4.0 |

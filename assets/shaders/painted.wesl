@@ -263,7 +263,8 @@ fn vertex(raw: Vertex) -> VertexOutput {
             let t = globals.time;
             let gust = noise2(p.xz * 0.09 - vec2<f32>(t * 0.55, t * 0.2)) * 0.5 + 0.5;
             let flutter = sin(t * 3.1 + p.x * 1.7 + p.z * 1.3) * 0.18;
-            let push = surface.kind.y * v.color.a * (gust * 0.9 + flutter);
+            // In a wind everything leans further and trembles more; in fog the air stands still.
+            let push = surface.kind.y * min(air.weather.z, 2.4) * v.color.a * (gust * 0.9 + flutter);
             if surface.kind.x == 3.0 {
                 // Blades shrink into the ground before the eye can miss them.
                 let far = distance(out.world_position.xyz, view.world_position.xyz);

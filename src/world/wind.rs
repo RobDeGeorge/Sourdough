@@ -1,7 +1,16 @@
 //! One wind for everything that drifts. `painted.wesl` sways leaves by the
 //! same gusts, so smoke and grass lean together.
 
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
 use bevy::prelude::*;
+
+/// How many times as hard as usual it blows, as the bits of a number: `weather.rs`, by way of the clock.
+static BLOWS: AtomicU32 = AtomicU32::new(0x3f80_0000);
+
+pub fn blow(times: f32) {
+    BLOWS.store(times.to_bits(), Relaxed);
+}
 
 /// Air movement in metres a second at a place and time.
 pub fn wind_at(p: Vec3, t: f32) -> Vec3 {
@@ -16,5 +25,5 @@ pub fn wind_at(p: Vec3, t: f32) -> Vec3 {
         0.4 * ((q.z * 1.1 + q.x).sin() + (q.x * 2.1 + 0.4).cos()),
         (q.x * 1.2 + q.y * 0.9).cos() + 0.5 * (q.y * 2.5 + q.x + 2.1).sin(),
     );
-    steady + eddy * 0.22
+    (steady + eddy * 0.22) * f32::from_bits(BLOWS.load(Relaxed))
 }
