@@ -39,6 +39,9 @@ const GAP: Vec2 = Vec2::new(0.498, -0.867);
 const ELSEWHERE: f32 = 0.35;
 /// The haze over the mouth: how high its middle, how wide and high it is, and its light there.
 const HAZE: [f32; 3] = [0.95, 1.05, 0.85];
+/// Between these distances the haze grows by so much, wide and high, and so much brighter: it beckons across the lagoon.
+const FAR: [f32; 2] = [9.0, 26.0];
+const FARTHER: Vec3 = Vec3::new(1.5, 2.4, 3.2);
 const HAZE_LIGHT: Vec3 = Vec3::new(0.004, 0.030, 0.075);
 /// Metres from which rope, weed and bars are not made out, from which a lighter copy does, and as far as motes are seen.
 const SMALL: f32 = 40.0;
@@ -81,6 +84,8 @@ struct Well {
     air: Handle<StandardMaterial>,
     /// How far into the night they were last painted for.
     shown: f32,
+    /// How bright the haze and the sparks were last made.
+    airy: f32,
 }
 
 #[derive(Component)]
@@ -218,7 +223,7 @@ fn set_down(
             Switch::new("well"),
             Transform::from_translation(place),
             Visibility::default(),
-            Well { water, lit, air: air.clone(), shown: -1.0 },
+            Well { water, lit, air: air.clone(), shown: -1.0, airy: -1.0 },
         ))
         .id();
     // Round and closed, up to over the bars: nobody falls in. The body steps on to what is lower than 72 cm.
@@ -268,6 +273,10 @@ fn glow(
 ) {
     let Ok((mut well, at)) = wells.single_mut() else { return };
     let night = now.stars.clamp(0.0, 1.0);
+    let Ok(eye) = eye.single() else { return };
+    let from_here = eye.translation() - at.translation();
+    let far = ((from_here.length() - FAR[0]) / (FAR[1] - FAR[0])).clamp(0.0, 1.0);
+    let far = far * far * (3.0 - 2.0 * far);
     // A changed paint is sent to the card anew, so only as the night comes and goes.
     if (well.shown - night).abs() > 0.02 || (well.shown != night && (night == 0.0 || night == 1.0)) {
         well.shown = night;
@@ -276,12 +285,14 @@ fn glow(
                 paint.base.emissive = LinearRgba::rgb(1.0, 1.0, 1.0) * (full * strength(night));
             }
         }
-        if let Some(mut air) = looks.get_mut(&well.air) {
-            air.base_color = Color::linear_rgb(night, night, night);
+    }
+    let air = night * (1.0 + (FARTHER.z - 1.0) * far);
+    if (well.airy - air).abs() > 0.04 || (well.airy != air && air == 0.0) {
+        well.airy = air;
+        if let Some(mut paint) = looks.get_mut(&well.air) {
+            paint.base_color = Color::linear_rgb(air, air, air);
         }
     }
-    let Ok(eye) = eye.single() else { return };
-    let from_here = eye.translation() - at.translation();
     let near = from_here.length() < MOTES_SEEN;
     for (mut seen, is_mote) in &mut nightly {
         seen.set_if_neq(if night > 0.02 && (near || !is_mote) { Visibility::Inherited } else { Visibility::Hidden });
@@ -289,6 +300,10 @@ fn glow(
     // It turns about the upright only: a haze that leans would dip into the stones.
     for mut haze in &mut haze {
         haze.rotation = Quat::from_rotation_y(from_here.x.atan2(from_here.z));
+        let grown = Vec2::ONE.lerp(FARTHER.xy(), far);
+        haze.scale = Vec3::new(HAZE[1] * grown.x, HAZE[2] * grown.y, 1.0);
+        // Its foot stays where it is.
+        haze.translation.y = HAZE[0] + HAZE[2] * (grown.y - 1.0) * 0.8;
     }
     if !near {
         return;
