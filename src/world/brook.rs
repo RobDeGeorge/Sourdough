@@ -242,7 +242,8 @@ impl Ponds {
             (at.distance(p) < REACH + BANK).then_some((Body::Runs, at.y))
         };
         // From above one sees the rings on a pond for a while yet. At the lip of a fall the stream is nearer than the pool.
-        self.stands(p, beside, 4.0 * ROOM).into_iter().chain(runs()).min_by(|a, b| (a.1 - p.y).abs().total_cmp(&(b.1 - p.y).abs()))
+        let far = |(body, level): &(Body, f32)| (level - p.y).abs() + if *body == Body::Runs { 1.0 } else { 0.0 }; // a pool goes before the stream that leaves it
+        self.stands(p, beside, 4.0 * ROOM).into_iter().chain(runs()).min_by(|a, b| far(a).total_cmp(&far(b)))
     }
 
     /// Which way the water goes at a place, and how fast, in metres a second: along a stream and down its falls,
@@ -812,6 +813,8 @@ mod tests {
         // Over the edge of the pool, up at the lip: that is the stream's.
         assert_eq!(ponds.here(Vec3::new(-3.5, 11.6, 0.0)).map(|h| h.0), Some(Body::Runs));
         assert_eq!(ponds.near(Vec3::new(-3.5, 12.0, 3.2), 5.0).map(|h| h.0), Some(Body::Runs));
+        // On the bank between the pool and the stream that leaves it: the pool's, for on that waves run.
+        assert_eq!(ponds.near(Vec3::new(5.5, 1.8, 2.0), 5.0).map(|h| h.0), Some(Body::Still(0)));
         // On the hill it slopes, and so does what is asked.
         let high = |x: f32| ponds.here(Vec3::new(x, 11.5, 0.0)).expect("water").1;
         assert!(high(-10.0) > high(-6.0) + 0.2, "{} {}", high(-10.0), high(-6.0));
