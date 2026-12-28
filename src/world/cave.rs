@@ -12,7 +12,7 @@ use bevy::prelude::*;
 
 use super::brook::{self, BrookMaterial, Ponds, Still};
 use super::hearing::heard;
-use super::{Splash, collision, pseudo_rand};
+use super::{Splash, collision, glow_worms, pseudo_rand};
 use super::origin::Origin;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::seats::Seat;
@@ -61,6 +61,11 @@ pub(super) struct Hollow {
 }
 
 impl Hollow {
+    /// Whether somebody there can see anything of the inside: in it, or just before one of its two mouths.
+    pub(super) fn holds(p: Vec3) -> bool {
+        (-INSIDE..4.0).contains(&p.z) && (-25.0..BACK_AT + 4.0).contains(&p.x) && (-6.0..7.0).contains(&p.y)
+    }
+
     /// 0 outside, 1 from ten metres in. `p` from the middle of the mouth's sill; the hill is towards less z.
     pub(super) fn inside(p: Vec3) -> f32 {
         let deep = ((-p.z - 0.5) / 9.5).clamp(0.0, 1.0);
@@ -115,6 +120,7 @@ fn set_down(
     (land, plans, raws, origin): (Res<Land>, Res<Assets<Plan>>, Res<Assets<Raw>>, Res<Origin>),
     (area, mut painted): (Res<CurrentArea>, ResMut<Assets<Painted>>),
     (mut waters, mut sheets, mut ponds): (ResMut<Assets<BrookMaterial>>, ResMut<Assets<Mesh>>, ResMut<Ponds>),
+    (switches, mut looks): (Res<Switches>, ResMut<Assets<StandardMaterial>>),
 ) {
     let Some(plan) = plans.get(&land.plan) else { return };
     let Some(hole) = plan.hole else {
@@ -165,6 +171,12 @@ fn set_down(
             }
             faces += mesh.indices().map_or(0, |i| i.len() / 3);
         }
+    }
+    if switches.on("glow_worms") {
+        let r = &area.recipes.glow_worms;
+        let rock = gltf.named_meshes.iter().filter(|(name, _)| name.starts_with("Cave_")).filter_map(|(_, shape)| shapes.get(shape)).flat_map(|s| &s.primitives);
+        let planned = glow_worms::plan(rock.filter_map(|part| sheets.get(&part.mesh)), r);
+        glow_worms::hang(&mut commands, whole, planned, &mut sheets, &mut looks, r);
     }
     info!("cave: its mouth is at {:.1} {:.1}, {:.1} m high, {faces} triangles", at.x, at.y, sill.high);
     commands.remove_resource::<Coming>();

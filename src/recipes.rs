@@ -14,6 +14,7 @@ use serde_json::Value;
 use crate::player::moves::MovesRecipe;
 use crate::world::bracken::BrackenRecipe;
 use crate::world::flowers::FlowersRecipe;
+use crate::world::glow_worms::GlowWormsRecipe;
 use crate::world::needles::NeedlesRecipe;
 use crate::world::grass::GrassRecipe;
 use crate::world::herbs::HerbRecipe;
@@ -46,6 +47,7 @@ pub struct Recipes {
     pub flowers: FlowersRecipe,
     pub ship_lamp: ShipLampRecipe,
     pub moves: MovesRecipe,
+    pub glow_worms: GlowWormsRecipe,
 }
 
 /// On their way. An area waits for them, but not for one that will not come.
@@ -60,6 +62,7 @@ pub struct RecipeHandles {
     flowers: Handle<RecipeFile>,
     ship_lamp: Handle<RecipeFile>,
     moves: Handle<RecipeFile>,
+    glow_worms: Handle<RecipeFile>,
 }
 
 impl RecipeHandles {
@@ -75,6 +78,7 @@ impl RecipeHandles {
             flowers: ask::<FlowersRecipe>(assets),
             ship_lamp: ask::<ShipLampRecipe>(assets),
             moves: ask::<MovesRecipe>(assets),
+            glow_worms: ask::<GlowWormsRecipe>(assets),
         }
     }
 
@@ -91,6 +95,7 @@ impl RecipeHandles {
             flowers: here(&self.flowers, assets, files)?,
             ship_lamp: here(&self.ship_lamp, assets, files)?,
             moves: here(&self.moves, assets, files)?,
+            glow_worms: here(&self.glow_worms, assets, files)?,
         })
     }
 }
@@ -182,6 +187,6 @@ mod tests {
         fn within<T: Recipe>() -> bool {
             T::default().bounds().iter().all(|(v, least, most)| (*least..=*most).contains(&**v))
         }
-        assert!(within::<BrackenRecipe>() && within::<MulleinRecipe>() && within::<GrassRecipe>() && within::<HerbRecipe>() && within::<HawthornRecipe>() && within::<HeatherRecipe>() && within::<FlowersRecipe>() && within::<ShipLampRecipe>() && within::<MovesRecipe>());
+        assert!(within::<BrackenRecipe>() && within::<MulleinRecipe>() && within::<GrassRecipe>() && within::<HerbRecipe>() && within::<HawthornRecipe>() && within::<HeatherRecipe>() && within::<FlowersRecipe>() && within::<ShipLampRecipe>() && within::<MovesRecipe>() && within::<GlowWormsRecipe>());
     }
 }

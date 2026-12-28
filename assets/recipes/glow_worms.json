@@ -1,0 +1,12 @@
+{
+  "_about": "Glow-worms on the roof of the cave, where it is dark. Change a number and load the area again. What each one does: GlowWormsRecipe in src/world/glow_worms.rs.",
+  "colonies": 16,
+  "apart": 2.4,
+  "wide": 0.55,
+  "worms": 26,
+  "dark": 0.1,
+  "bright": 2.2,
+  "threads": 0.16,
+  "lumens": 1500,
+  "range": 4.5
+}

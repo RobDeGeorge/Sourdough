@@ -17,6 +17,8 @@
   "terminal_look": { "on": true, "what": "menus, map, card and compass as windows of a terminal, in the colors chosen on the settings page; off, the old frames" },
   "person_page": { "on": true, "what": "the character page: face, skin, hair and name, on the first start and from the menu; name and face on the card" },
   "chart": { "on": true, "what": "the map top left and the card bottom left of the screen; H hides them too" },
+  "glow_worms": { "on": true, "reload": true, "what": "glow-worms on the dark roof of the cave and of the passage behind the waterfall" },
+  "cave_lantern": { "on": true, "reload": true, "what": "an old lantern that burns at the bend of the passage behind the waterfall" },
   "comb": { "on": true, "reload": true, "what": "the shell comb on the ledge by the black pool, deep in the cave" },
   "crabs": { "on": true, "reload": true, "what": "the shore crabs at the tide line" },
   "dolphins": { "on": true, "reload": true, "what": "four dolphins off the cove on most evenings" },
