@@ -28,6 +28,8 @@ KINDS = {"pine": 12, "bush": 4, "boulder": 5, "slab": 4}  # the sixth boulder is
 TYPES = {5120: "i1", 5121: "u1", 5122: "i2", 5123: "u2", 5125: "u4", 5126: "f4"}
 WIDE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 BROWN = (0.050, 0.036, 0.027, 0.0)
+# Black and cracked at the foot, dark twigs above: white all the way up it vanished before a bright sky.
+BIRCH_RINGS = (0.30, 0.62, 0.55, 0.25)
 
 
 class Shape:
@@ -208,8 +210,9 @@ def clumps(points, many):
     return near
 
 
-def trunk(bark, top, brown, stout=1.0):
-    """Three-sided, along the real one: as thick as that is at chest height, not at its roots."""
+def trunk(bark, top, brown, stout=1.0, rings=(1, 1, 1, 1)):
+    """Three-sided, along the real one: as thick as that is at chest height, not at its roots.
+    `rings`: how bright it is at the foot, twice between, and up in the crown."""
     ground = 0.0
     at, hearts = bark.at, [np.array([0.0, bark.at[:, 1].min(), 0.0])]
     thick = None
@@ -231,7 +234,7 @@ def trunk(bark, top, brown, stout=1.0):
     side = np.stack([np.cos(turn), 0 * turn, np.sin(turn)], 1)
     ring = np.vstack([h + side * thick * k for h, k in zip(hearts, (1.35, 1.0, 0.8, 0.35))])
     faces = [f for r in range(0, 9, 3) for a, b in ((0, 1), (1, 2), (2, 0)) for f in ([r + a, r + a + 3, r + b], [r + b, r + a + 3, r + b + 3])]
-    return Shape(ring, np.tile(side, (4, 1)), np.tile(brown, (12, 1)), np.zeros((12, 2)), np.array(faces))
+    return Shape(ring, np.tile(side, (4, 1)), np.repeat([np.append(np.array(brown[:3]) * k, brown[3]) for k in rings], 3, 0), np.zeros((12, 2)), np.array(faces))
 
 
 def limbs(stem, leaves, many):
@@ -339,7 +342,7 @@ def sprays(s, bark, many, long, wide, stout):
     paint[..., :3] *= rng.uniform(0.85, 1.15, (many, 1, 1))
     paint[..., 3] *= 0.6
     crown = Shape(three.reshape(-1, 3), up.reshape(-1, 3), paint.reshape(-1, 4), np.zeros((many * 3, 2)), np.arange(many * 3).reshape(-1, 3))
-    return Shape.join([crown, trunk(bark, middle.mean(0) + [0, 1.5, 0], birch.FAR_BARK, stout)])
+    return Shape.join([crown, trunk(bark, middle.mean(0) + [0, 1.5, 0], birch.FAR_BARK, stout, BIRCH_RINGS)])
 
 
 def levels(parts):
