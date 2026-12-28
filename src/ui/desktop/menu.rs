@@ -29,7 +29,7 @@ const PAGES: [(Page, &str); 6] = [(Page::Main, "menu"), (Page::Settings, "settin
 const KEYS: [(&str, &str); 26] = [
     ("W A S D", "Move"),
     ("Space", "Jump (up, when flying)"),
-    ("F, or L", "The lamp you wear, on and off. Carrying something, F throws it"),
+    ("F, or L", "The lamp you wear, or the ship's when aboard. Carrying something, F throws it"),
     ("X", "Throw a stone (flat and fast skips it)"),
     ("G", "Pick up / put down"),
     ("[ ]", "An hour back, an hour on"),

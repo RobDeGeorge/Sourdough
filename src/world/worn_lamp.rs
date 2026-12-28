@@ -10,6 +10,7 @@ use bevy::transform::TransformSystems;
 
 use super::day::Now;
 use super::loose::Hands;
+use super::ship::Aboard;
 use crate::area::CurrentArea;
 use crate::messages::ToUi;
 use crate::player::{Player, PlayerCamera, PlayerIntent};
@@ -68,7 +69,11 @@ fn make(mut commands: Commands) {
     commands.spawn((Spill, PointLight { color, intensity: 4.0 * PI * FEET * 1.4 * 1.4, range: 5.0, shadow_maps_enabled: false, ..default() }, Transform::default(), Visibility::Hidden));
 }
 
-fn switch(intent: Res<PlayerIntent>, hands: Res<Hands>, mut worn: ResMut<Worn>, mut ui: MessageWriter<ToUi>) {
+fn switch(intent: Res<PlayerIntent>, aboard: Res<Aboard>, hands: Res<Hands>, mut worn: ResMut<Worn>, mut ui: MessageWriter<ToUi>) {
+    // At the ship's controls the same keys are for her lamp: `by_hand` in ship_lights.rs.
+    if aboard.seated() {
+        return;
+    }
     if intent.light || intent.throw && hands.0.is_none() {
         worn.on = !worn.on;
         worn.used = true;
@@ -90,6 +95,7 @@ fn strength(away: f32) -> f32 {
 fn shine(
     time: Res<Time>,
     mut worn: ResMut<Worn>,
+    aboard: Res<Aboard>,
     space: SpatialQuery,
     eye: Option<Single<&Transform, With<PlayerCamera>>>,
     body: Query<Entity, With<Player>>,
@@ -98,10 +104,12 @@ fn shine(
 ) {
     let (mut at, mut light, mut shown) = ahead.into_inner();
     let (mut low, mut low_shown) = spill.into_inner();
-    let see = if worn.on && eye.is_some() { Visibility::Visible } else { Visibility::Hidden };
+    // It waits while one flies, and is as it was on getting out.
+    let on = worn.on && !aboard.seated();
+    let see = if on && eye.is_some() { Visibility::Visible } else { Visibility::Hidden };
     let fresh = shown.set_if_neq(see);
     low_shown.set_if_neq(see);
-    let Some(eye) = eye.filter(|_| worn.on) else { return };
+    let Some(eye) = eye.filter(|_| on) else { return };
     let dt = time.delta_secs();
     let hit = space.cast_ray(eye.translation, eye.forward(), REACH, true, &around(&body));
     let away = hit.map_or(REACH, |h| h.distance);
