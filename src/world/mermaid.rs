@@ -3,13 +3,13 @@
 //! this gives her the sea and draws her, bent by `spine` in painted.wesl.
 //! The model is `assets/things/sea_beasts/mermaid.glb`, laid flat by `blender/mermaid_swims.py`.
 
-use avian3d::prelude::SpatialQuery;
+use avian3d::prelude::*;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::gltf::{Gltf, GltfMesh, GltfNode};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
-use super::animals::{Animal, Event, Kind as Beast, Pose, Seen};
+use super::animals::{Animal, Event, Kind as Beast, Pose, Seen, World as _};
 use super::beasts::{Heights, Here};
 use super::day::Clock;
 use super::origin::{Origin, Shifted};
@@ -19,7 +19,7 @@ use super::tiles::{Land, Plan, Raw};
 use super::water::Sea;
 use super::yard;
 use crate::area::{CurrentArea, InArea};
-use crate::player::PlayerCamera;
+use crate::player::{Player, PlayerCamera};
 use crate::state::AppState;
 use crate::switches::Switches;
 
@@ -27,7 +27,7 @@ const FILE: &str = "things/sea_beasts/mermaid.glb";
 /// Seven metres of water, sixty from the edge of the headland.
 const HOME: Vec2 = Vec2::new(-222.0, -72.0);
 /// Says which evenings are hers.
-const SEED: u64 = 4;
+const SEED: u64 = 6;
 const SEEN: f32 = 300.0;
 /// Closer than this she is drawn with every hair.
 const CLOSE: f32 = 13.0;
@@ -43,11 +43,16 @@ struct Her {
     before: Option<Vec3>,
     /// 1 where she stands upright in the water.
     stands: f32,
+    /// Called for a picture: this evening is hers.
+    evening: Option<u32>,
 }
 
-/// Where her head is, for whoever wants to look at it.
+/// Where her throat is, and whether somebody wants her here at once, for a picture.
 #[derive(Resource, Default)]
-pub struct MermaidAt(pub Vec3);
+pub struct MermaidAt {
+    pub at: Vec3,
+    pub now: bool,
+}
 
 #[derive(Component)]
 struct Mermaid;
@@ -76,7 +81,7 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
     }
     let home = (HOME - origin.patterns()).extend(middle - 1.0).xzy();
     commands.spawn((InArea, Mermaid, Transform::default(), Visibility::Hidden));
-    commands.insert_resource(Her { moves: Animal::new(Beast::Mermaid, home, SEED), file: assets.load(FILE), paints: Vec::new(), heights: Heights::default(), before: None, stands: 0.0 });
+    commands.insert_resource(Her { moves: Animal::new(Beast::Mermaid, home, SEED), file: assets.load(FILE), paints: Vec::new(), heights: Heights::default(), before: None, stands: 0.0, evening: None });
 }
 
 /// Once, when her file has come.
@@ -137,7 +142,7 @@ fn live(
     area: Res<CurrentArea>,
     space: SpatialQuery,
     (time, clock): (Res<Time>, Res<Clock>),
-    eye: Single<&Transform, With<PlayerCamera>>,
+    (eye, body): (Single<&Transform, With<PlayerCamera>>, Query<Entity, With<Player>>),
     mut shifts: MessageReader<Shifted>,
     mut splashes: MessageWriter<crate::world::Splash>,
     mut known: ResMut<MermaidAt>,
@@ -155,17 +160,40 @@ fn live(
     her.before = Some(who);
     let (mut at, mut shown) = whole.into_inner();
     let land = land.as_deref().and_then(|l| Some((l, plans.as_deref()?.get(&l.plan)?, raws.as_deref()?)));
-    let here = Here { sea: &sea, middle, surf: &surf, land, off: origin.patterns(), space: &space, heights: &her.heights };
+    let solid = SpatialQueryFilter::from_mask(LayerMask::DEFAULT).with_excluded_entities(body.iter());
+    let here = Here { solid: &solid, sea: &sea, middle, surf: &surf, land, off: origin.patterns(), space: &space, heights: &her.heights };
     // Until the sea bed has been measured nobody knows where the water is.
-    if dt <= 0.0 || her.moves.home().distance(who) > SEEN + 200.0 || here.bed(her.moves.home().xz() + here.off).is_none() {
+    if her.moves.home().distance(who) > SEEN + 200.0 || here.bed(her.moves.home().xz() + here.off).is_none() {
         return;
     }
     let level = sea.level().unwrap_or(middle);
     let deep = here.bed(who.xz() + here.off).is_some_and(|bed| level - bed > 0.9);
     let seen = Seen { player: who, speed, swimming: deep && who.y < level + 0.6, hour: clock.hour, day: clock.day.max(0) as u32, ..default() };
-    for event in her.moves.step(&here, &seen, dt) {
-        if let Event::Splash { at, strength } = event {
-            splashes.write(crate::world::Splash { at, strength });
+    if std::mem::take(&mut known.now) {
+        // The clock stands still for a picture: she comes at once, and has seen somebody a good way off.
+        let home = her.moves.home();
+        let from = Seen { player: home + (who - home).with_y(0.0).normalize_or(Vec3::X) * 34.0, speed: Vec3::ZERO, swimming: false, hour: 20.5, ..seen };
+        for day in 0..60 {
+            her.moves = Animal::new(Beast::Mermaid, home, SEED);
+            her.moves.step(&here, &Seen { day, ..from }, 0.0);
+            if her.moves.pose().visible {
+                her.evening = Some(day);
+                break;
+            }
+        }
+        for _ in 0..90 {
+            her.moves.step(&here, &Seen { day: her.evening.unwrap_or(0), ..from }, 1.0 / 30.0);
+        }
+        her.stands = 1.0;
+        let p = her.moves.pose();
+        info!("mermaid called: evening {:?}, visible {}, under {}, at {:.1}, home {:.1}, eye {:.1}, water {:?}, bed {:?}, parts {}", her.evening, p.visible, p.under, p.at, home, who, here.water(p.at.x, p.at.z), here.bed(p.at.xz() + here.off), her.paints.len());
+    }
+    let seen = Seen { day: her.evening.unwrap_or(seen.day), ..seen };
+    if dt > 0.0 {
+        for event in her.moves.step(&here, &seen, dt) {
+            if let Event::Splash { at, strength } = event {
+                splashes.write(crate::world::Splash { at, strength });
+            }
         }
     }
     let pose = her.moves.pose();
@@ -173,7 +201,7 @@ fn live(
     let stands = !pose.under;
     her.stands += (f32::from(stands) - her.stands) * (1.0 - (-dt * 1.8).exp());
     let (place, spine) = posed(&pose, her.stands);
-    (*at, known.0) = (place, pose.at);
+    (*at, known.at) = (place, pose.at);
     let see = pose.visible && far < SEEN;
     shown.set_if_neq(if see { Visibility::Inherited } else { Visibility::Hidden });
     if !see {
