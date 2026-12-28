@@ -83,6 +83,9 @@ struct Leg {
     /// On arrival, press E: for a door. `linger` while it swings.
     #[serde(default)]
     press: bool,
+    /// On arrival, press Ctrl: down, or up again.
+    #[serde(default)]
+    crouch: bool,
     /// Swim there this far under the water.
     #[serde(default)]
     dive: Option<f32>,
@@ -197,6 +200,12 @@ struct View {
     /// Carry it instead.
     #[serde(default)]
     held: bool,
+    /// The dolphins are off the cove now, and the place is measured from the first: `dolphins.rs`.
+    #[serde(default)]
+    pod: Option<bool>,
+    /// The lamp one wears is on.
+    #[serde(default)]
+    worn: bool,
     /// How much detail a slow computer has given up: `Ease`.
     #[serde(default)]
     ease: u8,
@@ -217,6 +226,15 @@ struct View {
     /// The same, from this crab: `crabs.rs`.
     #[serde(default)]
     crab: Option<usize>,
+    /// The same, from this one of the jellyfish that are about: `jellies.rs`.
+    #[serde(default)]
+    jelly: Option<usize>,
+    /// `true`: the mermaid is here now. `false`: the same, measured from her throat: `mermaid.rs`.
+    #[serde(default)]
+    mermaid: Option<bool>,
+    /// The same, from the seal: `beasts.rs`.
+    #[serde(default)]
+    seal: bool,
     /// As if notes had been left here: eye, then what it looked at.
     #[serde(default)]
     marks: Vec<[[f32; 3]; 2]>,
@@ -289,7 +307,7 @@ fn take_photos(
     mut clock: ResMut<TimeUpdateStrategy>,
     mut held: Local<u32>,
     mut requests: MessageWriter<crate::messages::ToGame>,
-    mut hands: ResMut<crate::world::loose::Hands>,
+    (mut hands, mut worn): (ResMut<crate::world::loose::Hands>, ResMut<crate::world::worn_lamp::Worn>),
     sea: crate::world::water::Sea,
     mut splashes: MessageWriter<crate::world::Splash>,
     mut stirs: MessageWriter<crate::world::Stir>,
@@ -297,7 +315,7 @@ fn take_photos(
     mut exit: MessageWriter<AppExit>,
     behind: Res<crate::world::tiles::Behind>,
     mut patience: Local<u32>,
-    (picture, shoal, crabs): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>),
+    (picture, shoal, crabs, seal, afloat, mut mermaid, mut pod): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>, ResMut<crate::world::mermaid::MermaidAt>, ResMut<crate::world::dolphins::PodAt>),
 ) {
     // Pictures are only fair once everything has arrived.
     if *settled < 90 {
@@ -362,11 +380,17 @@ fn take_photos(
     *patience = 0;
     photos.frame += 1;
     let crab = photos.views[index].crab.map(|n| crabs.0.get(n).copied().unwrap_or_default().truncate());
-    if step == 0 && let Some(middle) = crab.or(photos.views[index].shoal.and_then(|n| shoal.0.get(n).copied())) {
+    if step == 0 && let Some(middle) = crab.or(photos.views[index].shoal.and_then(|n| shoal.0.get(n).copied())).or(photos.views[index].seal.then_some(seal.0)).or(photos.views[index].mermaid.filter(|call| !call).map(|_| mermaid.at)).or(photos.views[index].pod.filter(|call| !call).map(|_| pod.at)).or(photos.views[index].jelly.and_then(|n| afloat.0.get(n).copied())) {
         let view = &mut photos.views[index];
         (view.pos, view.target) = ((middle + Vec3::from(view.pos)).into(), (middle + Vec3::from(view.target)).into());
     }
     let view = &photos.views[index];
+    if step == 0 && view.mermaid == Some(true) {
+        mermaid.now = true;
+    }
+    if step == 0 && view.pod == Some(true) {
+        pod.now = true;
+    }
     if let Some([x, z, strength, ago]) = view.splash
         && step == PHOTO_FRAMES - 12 - (ago as usize).min(27)
     {
@@ -382,6 +406,7 @@ fn take_photos(
         }
         requests.write(crate::messages::ToGame::Clock { hour: Some(view.hour.unwrap_or(19.0)), minutes: None, day: Some(view.day) });
         requests.write(crate::messages::ToGame::Ease { level: view.ease });
+        worn.on = view.worn;
         requests.write(crate::messages::ToGame::Marks {
             at: view.marks.iter().zip(1..).map(|([pos, target], id)| crate::messages::Mark { id, pos: *pos, target: *target }).collect(),
         });
@@ -534,7 +559,7 @@ fn drive(
     sea: crate::world::water::Sea,
     player: Single<(&mut Motion, &mut MoveMode, &mut Swim)>,
     things: Query<(&Name, &GlobalTransform)>,
-    mut lamps: Query<&mut crate::world::hand_lamp::HandLamp>,
+    (mut lamps, standing): (Query<&mut crate::world::hand_lamp::HandLamp>, Query<&crate::world::lamps::StandingLamp>),
     ships: Query<&crate::world::ship::Ship>,
     mut asks: MessageWriter<ToGame>,
     mut told: MessageReader<ToUi>,
@@ -693,9 +718,13 @@ fn drive(
         }
         let start = if leg.grab { THROW_FRAME + GRAB_TIME } else { THROW_FRAME };
         intent.grab = leg.grab && *frames == start - 2;
-        intent.throw = leg.throw && *frames == THROW_FRAME;
+        intent.throw = leg.throw && leg.grab && *frames == THROW_FRAME;
+        intent.pebble = leg.throw && !leg.grab && *frames == THROW_FRAME;
         if leg.press && *frames == SETTLE_FRAMES - 5 {
             intent.interact = true;
+        }
+        if leg.crouch && *frames == SETTLE_FRAMES - 5 {
+            intent.crouch = true;
         }
         if leg.climb {
             intent.jump = *frames == SETTLE_FRAMES - 5;
@@ -748,7 +777,8 @@ fn drive(
             }
             for (name, want) in &leg.burns {
                 let which = area.layout.lights.iter().position(|l| l.name == *name).map(|i| i + area.layout.beacons.len()).or((name == "great_light").then_some(0));
-                let bright = which.zip(now.as_ref()).map_or(-1.0, |(i, now)| now.lamps[i]);
+                let of_its_own = standing.iter().find(|l| l.name() == name).map(|l| l.lit);
+                let bright = of_its_own.or(which.zip(now.as_ref()).map(|(i, now)| now.lamps[i])).unwrap_or(-1.0);
                 let ok = bright == if *want { 1.0 } else { 0.0 };
                 println!("{}  {name} burns at {bright:.2}", if ok { "ok  " } else { "FAIL" });
                 run.failures += !ok as u32;

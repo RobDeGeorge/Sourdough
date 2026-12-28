@@ -32,8 +32,12 @@ pub struct PlayerIntent {
     pub interact: bool,
     /// True for the one frame the key went down.
     pub bookmark: bool,
-    /// True for the one frame the key went down.
+    /// True for the one frame the key went down: throws what is carried, or switches the lamp one wears.
     pub throw: bool,
+    /// True for the one frame the key went down.
+    pub light: bool,
+    /// True for the one frame the key went down.
+    pub pebble: bool,
     /// True for the one frame the key went down.
     pub grab: bool,
     /// True for the one frame the key went down.
@@ -56,6 +60,8 @@ impl Default for PlayerIntent {
             interact: false,
             bookmark: false,
             throw: false,
+            light: false,
+            pebble: false,
             grab: false,
             change_view: false,
             sensitivity: 1.0,
@@ -120,6 +126,8 @@ fn read_input(
     intent.interact = false;
     intent.bookmark = false;
     intent.throw = false;
+    intent.light = false;
+    intent.pebble = false;
     intent.grab = false;
     if panel.0 {
         // In the browser a key let go while typing is never heard of: let go of them all now.
@@ -163,6 +171,8 @@ fn read_input(
     intent.interact = keys.just_pressed(KeyE);
     intent.bookmark = keys.just_pressed(KeyC);
     intent.throw = keys.just_pressed(KeyF);
+    intent.light = keys.just_pressed(KeyL);
+    intent.pebble = keys.just_pressed(KeyX);
     intent.grab = keys.just_pressed(KeyG);
     intent.change_view = keys.just_pressed(KeyV);
 }

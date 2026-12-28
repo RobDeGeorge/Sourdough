@@ -182,6 +182,47 @@ fn middle_of(instance: u32, model: mat4x4<f32>) -> vec4<f32> {
 // Details end further away on a fast machine: `Further::at` in src/world/soft.rs.
 fn further(metres: f32) -> f32 { return metres + min(metres, 30.0) * (max(air.sky[2].w, 1.0) - 1.0); }
 
+// A straight animal with its nose at -z, bent along its length: `posed` in beasts.rs says how. Gives the place,
+// and the normal after it.
+@if(BENDS)
+fn spine(at: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>) -> array<vec3<f32>, 2> {
+    let rests = surface.prints[0]; // neck up, neck aside, tail up, breath
+    var wave = surface.prints[1];  // how far aside the body points at four places from head to tail
+    let fins = surface.prints[2];  // fore left, fore right, hind; 1 for a dolphin
+    var middle = vec3<f32>(0.0);
+    var side = vec3<f32>(1.0, 0.0, 0.0);
+    var up = vec3<f32>(0.0, 1.0, 0.0);
+    var along = vec3<f32>(0.0, 0.0, 1.0);
+    let step = at.z / 10.0;
+    for (var i = 0; i < 10; i++) {
+        let z = step * (f32(i) + 0.5);
+        let neck = 1.0 - smoothstep(-0.72, -0.22, z);
+        let tail = smoothstep(0.15, 0.95, z);
+        let k = clamp((z + 0.75) / 0.5, 0.0, 2.999);
+        let a = i32(floor(k));
+        let runs = mix(wave[a], wave[a + 1], fract(k));
+        // Seals swing from side to side, dolphins up and down.
+        let aside = runs * (1.0 - fins.w) + rests.y * neck;
+        let rise = runs * fins.w + rests.x * neck - rests.z * tail;
+        side = vec3<f32>(cos(aside), 0.0, -sin(aside));
+        along = vec3<f32>(sin(aside) * cos(rise), -sin(rise), cos(aside) * cos(rise));
+        up = cross(along, side);
+        middle += along * step;
+    }
+    // Breath: widest at the chest.
+    let chest = 1.0 + 0.035 * rests.w * smoothstep(-0.75, -0.25, at.z) * (1.0 - smoothstep(0.0, 0.55, at.z));
+    var flat_at = at.xy * chest;
+    var back = 0.0;
+    let out = clamp(uv.y, 0.0, 1.0);
+    if at.z < 0.5 {
+        // The fore flippers sweep back and forth; its left one is at -x.
+        back = select(fins.x, fins.y, at.x > 0.0) * 0.24 * out;
+    } else {
+        flat_at.x += fins.z * 0.16 * out;
+    }
+    return array<vec3<f32>, 2>(middle + side * flat_at.x + up * flat_at.y + along * back, side * normal.x + up * normal.y + along * normal.z);
+}
+
 // Where one plant is gone, each at a distance of its own over the last third, so that no line shows where all of
 // them end.
 fn ends(metres: f32, luck: f32, at: vec2<f32>) -> f32 {
@@ -191,7 +232,12 @@ fn sunk(end: f32, far: f32) -> f32 { return smoothstep(end * 0.80, end, far); }
 
 @vertex
 fn vertex(raw: Vertex) -> VertexOutput {
-    let v = decompress_vertex(raw, raw.instance_index);
+    var v = decompress_vertex(raw, raw.instance_index);
+    @if(BENDS && VERTEX_UVS_A) {
+        let bent = spine(v.position, v.normal, v.uv);
+        v.position = bent[0];
+        v.normal = bent[1];
+    }
     var out: VertexOutput;
     let model = mesh_functions::get_world_from_local(raw.instance_index);
     out.world_normal = mesh_functions::mesh_normal_local_to_world(v.normal, raw.instance_index);
@@ -547,8 +593,8 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
         // Far off, where no single leaf shows, a patch thins out over a wider, broken rim.
         let rim = smoothstep(5.0, 16.0, from_eye);
         let grows = noise2(p.xz * 0.34 + 17.0) + 0.5 * noise2(p.xz * 1.3 + 4.0) + fine * (0.18 + 0.30 * rim);
-        let patchy = smoothstep(0.10 - 0.16 * rim, 0.34 + 0.40 * rim, grows);
-        if patchy > 0.0 {
+        let overgrown = smoothstep(0.10 - 0.16 * rim, 0.34 + 0.40 * rim, grows);
+        if overgrown > 0.0 {
             var leaf = vec2<f32>(0.62, 0.86); // what the leaves come to where they are too small to see
             if beside > 0.0 {
                 // Three storeys, each turned against the others, or the rows they stand in show.
@@ -560,7 +606,7 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
                 tone = mix(tone, over.y * 1.05, over.x);
                 leaf = mix(leaf, vec2<f32>(max(low.x, max(mean.x, over.x)), tone), beside);
             }
-            bed = mix(bed * (1.0 - 0.35 * patchy), vec3<f32>(0.086, 0.142, 0.044) * leaf.y, patchy * leaf.x);
+            bed = mix(bed * (1.0 - 0.35 * overgrown), vec3<f32>(0.086, 0.142, 0.044) * leaf.y, overgrown * leaf.x);
         }
         thatch = mix(thatch, lying * 0.8, duff);
         c = mix(c, bed, duff);

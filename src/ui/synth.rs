@@ -883,6 +883,18 @@ impl<C: BaseAudioContext> Synth<C> {
                 self.ring(to, f * 2.6, f * 2.6, 0.05, 0.2, 0.0);
                 burst!(puff(Lowpass, 1800.0, 500.0, 0.7, 0.03, 0.35));
             }
+            // A drop into deep water in a cave: the bubble it takes down sings, rising; the rock gives it back, duller each time.
+            "drip" => {
+                let f = r!(620.0, 1050.0);
+                self.ring(to, f, f * 1.9, 0.055, 0.30, 0.0);
+                self.ring(to, f * 2.7, f * 2.9, 0.012, 0.10, 0.0);
+                let mut late = 0.0;
+                for (n, gap) in [0.093, 0.071, 0.118, 0.104, 0.151, 0.139].into_iter().enumerate() {
+                    late += gap;
+                    let left = 0.55f32.powi(n as i32 + 1);
+                    self.ring(to, f * 0.98, f * (1.8 - 0.12 * n as f32), 0.05 + 0.022 * n as f32, 0.30 * left, late);
+                }
+            }
             "knock_stone" => {
                 let f = r!(1700.0, 2600.0);
                 self.ring(to, f, f, 0.035, 0.25, 0.0);
@@ -908,8 +920,8 @@ impl<C: BaseAudioContext> Synth<C> {
 }
 
 /// Everything `play` knows.
-pub const SOUNDS: [&str; 20] = [
-    "step_sand", "step_grass", "step_dirt", "step_stone", "step_wood", "step_water", "splash", "flare", "hiss", "catch", "oar", "gull", "rung", "hood", "legs", "touchdown", "clang", "knock_heavy", "knock_light", "knock_stone",
+pub const SOUNDS: [&str; 21] = [
+    "step_sand", "step_grass", "step_dirt", "step_stone", "step_wood", "step_water", "splash", "flare", "hiss", "catch", "oar", "gull", "rung", "hood", "legs", "touchdown", "clang", "knock_heavy", "knock_light", "knock_stone", "drip",
 ];
 
 

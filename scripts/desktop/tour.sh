@@ -2,8 +2,8 @@
 # tour.sh <out> <spots.json> <folder with dist/desktop and assets/> [<live's folder>]: the desktop version as a player's
 # computer gets it. Installed by the launcher from a server of its own into an empty home, then started without a window,
 # round the spots, with a picture of each. `scripts/mt check` and `speed` run it, holding the turn at the graphics card.
-# With live's folder: both, by turns, live new new live, so that a machine warming up favours neither. speed.py has the
-# verdict. Without: only whether it can be fetched, installed and started, and draws.
+# With live's folder: new live new, so that a machine warming up favours neither; and live once more if anything hangs on
+# what live takes (speed.py --close). speed.py has the verdict. Without: only whether it can be fetched, installed and started, and draws.
 set -euo pipefail
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 mkdir -p "$1"; out=$(readlink -f "$1") spots=$(readlink -f "$2") new=$(readlink -f "$3") live=${4:+$(readlink -f "$4")}
@@ -72,10 +72,11 @@ if [ -z "$live" ]; then
 else
   serve_and_install live "$live" $((${DESKTOP_PORT:-8803} + 1))
   lists both
-  go live one "$out/one.json" "$out/live/pictures"
   go new one "$out/one.json" "$out/new/pictures"
+  go live one "$out/one.json" "$out/live/pictures"
   go new two "$out/two.json" "$out/new/again"
-  go live two "$out/two.json" "$out/live/again"
+  close=0; python3 "$HERE/speed.py" --close "$spots" --live "$out/live/one.log" --new "$out"/new/{one,two}.log || close=$?
+  [ "$close" = 3 ] || go live two "$out/two.json" "$out/live/again" # also when that broke
   n=$(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))))' "$spots")
   for who in live new; do
     mkdir -p "$out/$who/start"; mv "$out/$who"/pictures/{start,first}-*.png "$out/$who/start/"

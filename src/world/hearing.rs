@@ -91,6 +91,7 @@ fn air(
     ear: Single<&Transform, With<PlayerCamera>>,
     now: Option<Res<Now>>,
     brooks: Query<(&Voice, &Transform), Without<PlayerCamera>>,
+    caves: Query<&Transform, (With<super::cave::Hollow>, Without<PlayerCamera>)>,
     mut wait: Local<f32>,
     mut ui: MessageWriter<ToUi>,
 ) {
@@ -133,7 +134,7 @@ fn air(
         indoors: area.room_at(here).map_or(0.0, |_| {
             let out = (0..8).filter(|i| area.room_at(here + Vec3::new((*i as f32 * std::f32::consts::FRAC_PI_4).cos(), 0.0, (*i as f32 * std::f32::consts::FRAC_PI_4).sin()) * 0.9).is_none()).count();
             1.0 - out as f32 * 0.06
-        }),
+        }).max(caves.iter().map(|at| 0.9 * super::cave::Hollow::inside(here - at.translation)).fold(0.0, f32::max)),
         facing: ear.forward().to_array(),
         sea,
         sea_way: lean.normalize_or(Vec3::NEG_Z).to_array(),

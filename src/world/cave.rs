@@ -11,12 +11,15 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::brook::{self, BrookMaterial, Ponds, Still};
-use super::collision;
+use super::hearing::heard;
+use super::{Splash, collision, pseudo_rand};
 use super::origin::Origin;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::seats::Seat;
 use super::tiles::{Land, Plan, Raw};
 use crate::area::{CurrentArea, InArea};
+use crate::messages::ToUi;
+use crate::player::PlayerCamera;
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
 
@@ -41,7 +44,47 @@ impl Plugin for CavePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Coming>())
             .add_systems(OnEnter(AppState::Building), send_for)
+            .add_systems(Update, drip.run_if(in_state(AppState::Playing)))
             .add_systems(Update, set_down.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)));
+    }
+}
+
+/// Where the cave is, on the whole of it: how far in somebody is says how little of the outside they hear.
+#[derive(Component)]
+pub(super) struct Hollow {
+    /// The middle of the pool, from the middle of the mouth's sill.
+    pool: Vec3,
+}
+
+impl Hollow {
+    /// 0 outside, 1 from ten metres in. `p` from the middle of the mouth's sill; the hill is towards less z.
+    pub(super) fn inside(p: Vec3) -> f32 {
+        let deep = ((-p.z - 0.5) / 9.5).clamp(0.0, 1.0);
+        // Not on the hill above it, nor beside it.
+        let within = p.z > -INSIDE && p.x.abs() < 25.0 && (-6.0..5.5).contains(&p.y);
+        if within { deep * deep * (3.0 - 2.0 * deep) } else { 0.0 }
+    }
+}
+
+/// Now and then a drop falls from the roof into the black pool, and the rock answers. Never evenly.
+fn drip(time: Res<Time>, caves: Query<(&Hollow, &Transform)>, ear: Single<&Transform, (With<PlayerCamera>, Without<Hollow>)>, mut due: Local<f32>, mut count: Local<u32>, mut splashes: MessageWriter<Splash>, mut ui: MessageWriter<ToUi>) {
+    *due -= time.delta_secs();
+    if *due > 0.0 {
+        return;
+    }
+    *count = count.wrapping_add(1);
+    let luck = |n: u32| pseudo_rand(count.wrapping_mul(31).wrapping_add(n));
+    // Two close together, then nothing for a while.
+    *due = if luck(0) < 0.25 { 0.25 + 0.5 * luck(1) } else { 1.8 + 6.5 * luck(1) * luck(1) };
+    let Ok((hollow, at)) = caves.single() else { return };
+    if Hollow::inside(ear.translation - at.translation) <= 0.0 {
+        return;
+    }
+    let place = at.translation + hollow.pool + Vec3::new(luck(2) - 0.5, 0.0, luck(3) - 0.5) * 3.0;
+    let (gain, way) = heard(&ear, place, 14.0);
+    ui.write(ToUi::Sound { what: "drip", gain: gain * (0.45 + 0.55 * luck(4)), way });
+    if place.distance(ear.translation) < 20.0 {
+        splashes.write(Splash { at: place, strength: 0.05 });
     }
 }
 
@@ -83,12 +126,13 @@ fn set_down(
     // Their corners say how much light gets there, where the ground's paint would put sand, turf and rock.
     let mut own = |extension| painted.add(Painted { base: StandardMaterial { fog_enabled: false, perceptual_roughness: 0.92, ..default() }, extension });
     let (stone, ash) = (own(PaintedLight::wet_stone(&area)), own(PaintedLight::new(&area, Kind::Plain)));
-    commands.spawn((Seat { wide: 1.1, reach: super::seats::REACH }, Transform::from_translation(SEAT).with_rotation(Quat::from_rotation_y(PI)), ChildOf(whole)));
+    commands.spawn((Seat { wide: 1.1, reach: 1.5 }, Transform::from_translation(SEAT).with_rotation(Quat::from_rotation_y(PI)), ChildOf(whole)));
     // One swims in it as in the ponds outside, so those have to know where it is, in the axes of the land.
     match serde_json::from_str::<Still>(POOL) {
         Ok(pool) => {
             let sheet = (Mesh3d(sheets.add(brook::dark(&pool))), MeshMaterial3d(waters.add(BrookMaterial::new(&area))), NotShadowCaster);
             commands.spawn((sheet, Transform::from_translation(pool.middle), VisibilityRange::abrupt(0.0, INSIDE), ChildOf(whole)));
+            commands.entity(whole).insert(Hollow { pool: pool.middle });
             ponds.set_dark(pool.moved(Vec3::new(at.x, sill.high, at.y)));
         }
         Err(e) => error!("cave_pool.json: {e}"),
@@ -122,6 +166,13 @@ fn set_down(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hill_above_is_not_the_cave() {
+        assert_eq!(Hollow::inside(Vec3::new(0.0, 1.7, 2.0)), 0.0);
+        assert!(Hollow::inside(Vec3::new(1.0, 1.7, -5.0)) > 0.2 && Hollow::inside(Vec3::new(-5.0, 0.0, -40.0)) == 1.0);
+        assert_eq!(Hollow::inside(Vec3::new(0.0, 14.0, -20.0)), 0.0);
+    }
 
     #[test]
     fn the_pool_lies_in_the_last_room() {

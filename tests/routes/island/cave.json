@@ -71,6 +71,22 @@
    "expect": "reach"
   },
   {
+   "name": "into the black pool",
+   "to": [
+    -20.6,
+    151.6
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "and out of it",
+   "to": [
+    -18.5,
+    154.5
+   ],
+   "expect": "reach"
+  },
+  {
    "name": "up again",
    "to": [
     -15.8,
@@ -93,6 +109,21 @@
     178
    ],
    "expect": "reach"
+  },
+  {
+   "name": "sit: the flat stone in the cave",
+   "to": [
+    -17,
+    175.6
+   ],
+   "look": [
+    -16,
+    5.5,
+    195
+   ],
+   "expect": "reach",
+   "sit": true,
+   "linger": 1.0
   },
   {
    "name": "into the open",

@@ -44,6 +44,9 @@ CAMP_FIRE, CAMP_TURN = (126.2, 221.7), 2.4
 # Driftwood to put on it: which stick, x and z from the fire, how high, how it is turned, how large.
 CAMP_WOOD = [(1, 1.75, -1.10, 0.03, 0.3, 1.2), (3, 1.85, -0.94, 0.03, 0.4, 1.25), (5, 1.68, -0.78, 0.03, 0.2, 1.05), (2, 1.80, -1.02, 0.12, 0.5, 1.2),
              (6, 1.74, -0.86, 0.12, 0.25, 1.0), (4, 1.78, -0.94, 0.21, 0.35, 1.25), (1, 1.30, -1.35, 0.03, 1.5, 0.9)]
+# Plan 5: the cove's rowing boat once more, pulled up on the sand of the lagoon: x and z, how far it is turned, how far it
+# leans on its bilge. The bow, its -z, looks up the beach. The highest tide comes to 0.52 m; here the sand lies at 0.75.
+BEACHED = ((130.0, 105.0), 0.32, 0.20)
 LEFT_BEHIND = ("Ground_Far", "Sea_Far", "Woods_Far")
 
 
@@ -231,6 +234,50 @@ def camp(g, layout, ground):
     return count + len(CAMP_WOOD)
 
 
+def turned(q):
+    x, y, z, w = q
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                     [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+
+
+def as_turn(m):
+    """The quaternion of a turn, by its largest part."""
+    k = np.array([[m[0, 0] - m[1, 1] - m[2, 2], 0, 0, 0], [m[0, 1] + m[1, 0], m[1, 1] - m[0, 0] - m[2, 2], 0, 0],
+                  [m[0, 2] + m[2, 0], m[1, 2] + m[2, 1], m[2, 2] - m[0, 0] - m[1, 1], 0],
+                  [m[2, 1] - m[1, 2], m[0, 2] - m[2, 0], m[1, 0] - m[0, 1], m[0, 0] + m[1, 1] + m[2, 2]]]) / 3
+    return [float(v) for v in np.linalg.eigh(k)[1][:, -1]]
+
+
+def beach(g, rest, layout, ground):
+    """The boat on the lagoon's sand, its oars laid inside: see BEACHED."""
+    (x, z), way, lean = BEACHED
+    named = {n["name"]: n for n in g["nodes"] if "name" in n}
+    boat = named["Moored_Rowboat"]
+    own = turned(boat.get("rotation", (0, 0, 0, 1)))
+    # As the sand slopes there, over the length of the boat.
+    rise = np.array([float(ground(x + 1.5, -z)) - float(ground(x - 1.5, -z)), 0, float(ground(x, -z - 1.5)) - float(ground(x, -z + 1.5))]) / 3
+    up = np.array([-rise[0], 1.0, -rise[2]]) / np.sqrt(1 + (rise ** 2).sum())
+    axis = np.cross([0, 1, 0], up)
+    sine = max(float(np.linalg.norm(axis)), 1e-9)
+    slope = turned([*(axis / sine * np.sin(np.arcsin(sine) / 2)), np.cos(np.arcsin(sine) / 2)])
+    pose = slope @ turned([0, np.sin(way / 2), 0, np.cos(way / 2)]) @ turned([0, 0, np.sin(lean / 2), np.cos(lean / 2)])
+    points = np.concatenate([numbers(g, rest, p["attributes"]["POSITION"]) for p in g["meshes"][boat["mesh"]]["primitives"]]) @ pose.T
+    # Let down until the keel has pressed itself a hand's breadth into the sand.
+    high = max(float(ground(x + a, -z - b)) - h for a, h, b in points[:: max(1, len(points) // 1500)]) - 0.07
+    at = np.array([x, high, z])
+    for name, new in (("Moored_Rowboat", "Beached_Boat"), ("Oar_L", "Beached_Oar_1"), ("Oar_R", "Beached_Oar_2")):
+        n = named[name]
+        off = own.T @ (np.array(n["translation"]) - boat["translation"])
+        turn = pose @ own.T @ turned(n.get("rotation", (0, 0, 0, 1)))
+        thing = {"name": new, "mesh": n["mesh"], "translation": [float(v) for v in at + pose @ off], "rotation": as_turn(turn)}
+        g["scenes"][0]["nodes"].append(len(g["nodes"]))
+        g["nodes"].append(thing | ({"scale": n["scale"]} if "scale" in n else {}))
+        if name != "Moored_Rowboat":
+            layout["solids"][new] = {"shape": "none"}
+    print(f"the boat lies at {x:.0f}, {z:.0f}, its middle {high:.2f} m up, its lowest point {high + points[:, 1].min():.2f}")
+
+
 def main():
     place, land, new, name = AREAS / sys.argv[1], AREAS / sys.argv[2], AREAS / sys.argv[3], sys.argv[4]
     plan = json.loads((land / "tiles/tiles.json").read_text())
@@ -327,6 +374,7 @@ def main():
     places, ground_at = plan.get("places", []), baked(new / "tiles", plan["size"], points)
     print(f"{bring(g, layout, places, ground_at)} things brought from elsewhere")
     print(f"{camp(g, layout, ground_at)} things at the camp")
+    beach(g, rest, layout, ground_at)
     (new / "scene.glb").write_bytes(borrow(g, place / "scene.glb", paint))
     (new / "layout.json").write_text(json.dumps(layout) + "\n")
     lore = json.loads((place / "lore.json").read_text())

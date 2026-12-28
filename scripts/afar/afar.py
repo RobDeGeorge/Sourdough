@@ -4,16 +4,19 @@ Both are the owner's own machines. We are `mindtide` there, without admin rights
 `guard.sh`, which stands still while a game runs, while the owner's toggle says BUSY, or while the card is too hot.
 Never send anything to the owner's dashboard from zion: what comes from there counts as the owner's own answer.
 """
-import contextlib, fcntl, os, re, shlex, subprocess, sys, threading, time
+import contextlib, fcntl, os, re, shlex, stat, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 SCRIPTS = os.path.dirname(HERE)
 WORK = "/home/kora/mindtide-work"
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"]
-HOT = {"zion": 85, "rhea": 85}  # card or processor: there we stand still, and go on below ten less
+HOT = {"zion": 85, "rhea": 92}  # card or processor: there we stand still, and go on below ten less. The owner's numbers (rhea: "yes rhea to 92", 27 December)
 # Which threads are ours, six for each kind of work. On rhea all of ours share two of the slow
 # ones, and that is its limit (measured 27 December): four of them went from 45 to 91 C within two seconds, twenty threads to 100.
-CORES = {"zion": {"build": "0-2,8-10", "game": "3-5,11-13", "bake": "0-2,8-10"}, "rhea": {"build": "12,13", "game": "12,13"}}
+CORES = {"zion": {"build": "0-2,8-10", "game": "3-5,11-13", "bake": "0-2,8-10", "blender": "3-5,11-13"},
+         # Blender on rhea: one thread to a fast core is 4 times as quick as two slow ones, and a tenth of the time over the limit.
+         # Four of them came to the same 100 C. Builds and the game were not measured there, so they stay as they were.
+         "rhea": {"build": "12,13", "game": "12,13", "blender": "0,2,4,6,8,10", "pictures": "0,2,4,6,8,10"}}
 LEAST_GB = {"zion": 15, "rhea": 20}
 SIDE_BY_SIDE = 2  # so many games of ours at once on zion, and one build beside them
 TOLD = re.compile(r"@@(waiting|working|temp|busy|refused|picture)\b")
@@ -119,6 +122,14 @@ def together(host):
     return lock
 
 
+def free_to_share(path):
+    """Does nobody hold it alone?"""
+    lock = grab(path, fcntl.LOCK_SH)
+    if lock:
+        lock.close()
+    return bool(lock)
+
+
 def taken(name):
     lock = grab(name)
     if lock:
@@ -132,13 +143,23 @@ def full(host, what, many=1):
 
 @contextlib.contextmanager
 def place(host, what, many=1):
-    """One of so many places for `what` on that machine; gives its number, and waits while all are taken."""
-    told = False
-    while not (got := next(((n, lock) for n in range(many) if (lock := grab(f".{host}-{what}-{n}.lock"))), None)):
+    """One of so many places for `what` on that machine; gives its number, and waits while all are taken.
+    A full check (MT_FIRST) gets the next one that falls free: everybody's going live waits for it. What runs, runs on."""
+    told, name = False, f".{host}-{what}-first.lock"
+    first = open(os.path.join(WORK, name), "a") if os.environ.get("MT_FIRST") else None
+    if first:
+        fcntl.flock(first, fcntl.LOCK_SH)
+    while not (got := (first or not taken(name)) and next(((n, lock) for n in range(many) if (lock := grab(f".{host}-{what}-{n}.lock"))), None)):
         if not told:
             print(f"waiting: {'another ' + what + ' goes' if many == 1 else f'{many} {what}s go'} on {host} already", flush=True)
+            told = time.monotonic()
+        elif told is not True and time.monotonic() - told > 30 and not first and not stat.S_ISREG(os.fstat(1).st_mode):
+            # Into a file nobody stands by and waits. Half of four hours went by that way.
+            print("still in line: start me with run_in_background and go on with something else", flush=True)
             told = True
         time.sleep(1)
+    if first:
+        first.close()
     try:
         yield got[0]
     finally:
@@ -151,10 +172,10 @@ def look(host, beside=False, kind="game"):
     return dict(line[2:].split(" ", 1) for line in said.splitlines() if line.startswith("@@") and " " in line)
 
 
-def run(host, command, pictures="-", hear=lambda what, words: None, say=print, beside=False, limit=0, low=3, cores="game"):
+def run(host, command, pictures="-", hear=lambda what, words: None, say=print, beside=False, limit=0, low=3, cores="game", patience=600):
     """Inside the guard. `hear` gets what it tells; the rest goes to `say`. Gives the command's own end."""
     heard = f".free-{os.getpid()}"  # our own: what another job of ours says of kora says nothing about this one
-    line = f"touch ~/.free ~/{heard}; {'BESIDE=1 ' if beside else ''}HEARD={heard} LIMIT={int(limit)} LOW={int(low)} KIND={cores} CORES={CORES[host][cores]} exec bash .guard/guard.sh {HOT[host]} {LEAST_GB[host]} {shlex.quote(pictures)} bash -c {shlex.quote(command)}"
+    line = f"touch ~/.free ~/{heard}; {'BESIDE=1 ' if beside else ''}HEARD={heard} LIMIT={int(limit)} LOW={int(low)} PATIENCE={int(patience)} KIND={cores} CORES={CORES[host][cores]} exec bash .guard/guard.sh {HOT[host]} {LEAST_GB[host]} {shlex.quote(pictures)} bash -c {shlex.quote(command)}"
     job = subprocess.Popen([*SSH, host, line], text=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, errors="replace")
     ended = threading.Event()
 

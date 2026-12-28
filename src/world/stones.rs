@@ -68,7 +68,7 @@ pub fn throw(
     pebbles: Option<ResMut<Pebbles>>,
     stones: Query<(Entity, &Stone)>,
 ) {
-    if !intent.throw || hands.0.is_some() {
+    if !intent.pebble || hands.0.is_some() {
         return;
     }
     let (Some(mut pebbles), Ok(view)) = (pebbles, camera.single()) else { return };
