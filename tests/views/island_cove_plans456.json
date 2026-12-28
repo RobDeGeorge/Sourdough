@@ -15,5 +15,6 @@
  {"name": "22-steps-middle", "hour": 17, "pos": [-160.5, 8.1, 6.5], "target": [-172, 0.5, 6.5]},
  {"name": "23-steps-from-sea", "hour": 17, "pos": [-192, 9, 14], "target": [-160, 6, 6.5]},
  {"name": "07-ledge-close", "hour": 16, "stand": [-114.5, 179.5], "pos": [-114.5, 36.9, 179.5], "target": [-111.8, 36.6, 177]},
- {"name": "08-hill-from-below", "hour": 16, "stand": [-140, 195], "pos": [-140, 14, 195], "target": [-110, 36, 176]}
+ {"name": "08-hill-from-below", "hour": 16, "stand": [-140, 195], "pos": [-140, 14, 195], "target": [-110, 36, 176]},
+ {"name": "14-flight", "hour": 16, "pos": [-150, 46, 210], "target": [-95, 38, 170]}
 ]
