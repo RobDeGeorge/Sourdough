@@ -602,7 +602,7 @@ fn running(s: &Stream) -> Mesh {
             let torn = torn.lerp(white * room.max(0.35) * (0.45 + 0.9 * steep).min(1.0), steps);
             // Thicker in the middle where it goes over.
             // Beside the water the sheet lies on the bank as a film; not where it spreads over the shore, nor in a fall.
-            let film = if full < 0.0 && full > -SOAKED * 1.6 && lip <= 0.0 && s.mouth.is_none_or(|m| i + 20 < m) { 0.03 - full } else { 0.0 };
+            let film = if full < 0.0 && lip <= 0.0 && s.mouth.is_none_or(|m| i + 20 < m) { 0.03 - full } else { 0.0 };
             let at = line[i] + off + up * 0.10 * lip * (1.0 - k * k) + Vec3::Y * (heap - (full - lies) + film);
             sheet.at.push(at.into());
             sheet.up.push((up + side * k * 0.5 * smooth(steep)).normalize().into());
