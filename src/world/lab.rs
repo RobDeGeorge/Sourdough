@@ -50,13 +50,19 @@ const INSIDE: (Vec3, Vec3) = (Vec3::new(-6.0, -0.5, -9.0), Vec3::new(5.8, 2.7, 9
 
 /// All of it, and the grass on its roof.
 #[derive(Component)]
-struct Lab;
+pub(super) struct Lab;
 #[derive(Component)]
 struct OnRoof;
 
 /// `eye` as the laboratory sees it.
 fn inside(eye: Vec3) -> bool {
     eye.cmpge(INSIDE.0).all() && eye.cmple(INSIDE.1).all()
+}
+
+/// How far somebody is outside the hall that stands at `lab`; 0 in it.
+pub(super) fn out(lab: &Transform, eye: Vec3) -> f32 {
+    let eye = lab.to_matrix().inverse().transform_point3(eye);
+    (INSIDE.0 - eye).max(eye - INSIDE.1).max(Vec3::ZERO).length()
 }
 
 /// Whoever stands in the hall has a ceiling over them, and the meadow on it need not be drawn.

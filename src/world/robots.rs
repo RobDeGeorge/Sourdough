@@ -178,7 +178,7 @@ struct Member {
 }
 
 #[derive(Component)]
-struct Robot {
+pub(super) struct Robot {
     /// Between the feet, and the way it looks.
     stands: Transform,
     parts: Vec<Member>,
@@ -200,6 +200,15 @@ struct Robot {
     flash: f32,
     shown: f32,
     own: u32,
+    /// Its head is on the way to somewhere else.
+    turns: bool,
+}
+
+impl Robot {
+    /// Where its fire is, and how much of it burns.
+    pub(super) fn coals(&self) -> (Vec3, f32) {
+        (self.stands.transform_point(self.rest[FURNACE]), self.fire * self.fire)
+    }
 }
 
 #[derive(Component)]
@@ -572,6 +581,7 @@ fn step(
     mut robots: Query<&mut Robot>,
     mut bodies: Query<&mut Transform, With<Belongs>>,
     ear: Single<&Transform, (With<PlayerCamera>, Without<Belongs>)>,
+    switches: Res<Switches>,
     (mut bursts, mut ui): (MessageWriter<Burst>, MessageWriter<ToUi>),
 ) {
     let (t, dt) = (time.elapsed_secs_wrapped(), time.delta_secs());
@@ -593,7 +603,18 @@ fn step(
         let eye = robot.stands.compute_affine().inverse().transform_point3(ear.translation) - robot.rest[HEAD] - Vec3::Y * 0.12;
         let sees = far < LOOKS && eye.z < 0.3 && robot.fire > 0.5;
         let want = if sees { Vec2::new((-eye.x).atan2(-eye.z).clamp(-0.8, 0.8), (eye.y / eye.xz().length().max(0.3)).atan().clamp(-0.35, 0.3)) } else { Vec2::ZERO };
-        robot.looks += ((want - robot.looks) * 2.2 * dt).clamp_length_max(1.1 * dt);
+        let turn = ((want - robot.looks) * 2.2).clamp_length_max(1.1);
+        robot.looks += turn * dt;
+        // Heard when it sets out, and not again before it has come to rest.
+        if !robot.turns && turn.length() > 0.5 {
+            robot.turns = true;
+            if switches.on("place_sounds") {
+                let (gain, way) = heard(&ear, robot.stands.transform_point(robot.rest[HEAD]), 3.5);
+                ui.write(ToUi::Sound { what: "joint", gain: gain * 0.35, way });
+            }
+        } else if turn.length() < 0.08 {
+            robot.turns = false;
+        }
 
         let own = robot.own as f32 % 7.0;
         let breath = (t * 0.25 * TAU + own).sin() * robot.fire;
