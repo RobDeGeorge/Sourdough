@@ -50,8 +50,57 @@ impl From<Baked> for Stream {
     fn from(b: Baked) -> Self {
         let mut s = Self { line: b.line, deep: b.deep, pool: b.pool, spring: b.spring, mouth: None };
         s.run_out();
+        over_in_one(&mut s.line);
         s
     }
+}
+
+/// So far below the edge the baked fall is right again, in metres.
+const ROUNDS: f32 = 2.4;
+
+/// The recipe ends the bed with a small drop, then goes on level, and only then lets the water fall. Drawn so it went over
+/// twice: a roll of green water hung under the first edge, and the white began below that with a square top (notes 50 and 78).
+/// It goes over in one curve instead, as thrown: from the last of the bed, as steep as that is, into the fall.
+fn over_in_one(line: &mut [Vec3]) {
+    let steep = |line: &[Vec3], i: usize| drop(line[i - 1], line[i]);
+    let mut i = 3;
+    while i < line.len() {
+        let twice = steep(line, i) > 0.85 && steep(line, i - 1) < 0.5 && (i + 1..line.len().min(i + 8)).any(|n| steep(line, n) < 0.8 && line[n - 1].y > line[i - 1].y - 1.0);
+        let edge = i - 2;
+        let Some(last) = twice.then(|| (i..line.len()).find(|n| line[*n].y < line[edge].y - ROUNDS)).flatten() else {
+            i += 1;
+            continue;
+        };
+        let (from, to) = (line[edge], line[last]);
+        let across = to.xz() - from.xz();
+        let far = across.length();
+        let slope = (line[edge - 1].y - from.y).max(0.0) / line[edge - 1].xz().distance(from.xz()).max(0.01);
+        let falls = from.y - to.y - slope * far;
+        for n in edge + 1..last {
+            let k = (n - edge) as f32 / (last - edge) as f32;
+            let at = from.xz() + across * k;
+            line[n] = Vec3::new(at.x, from.y - slope * far * k - falls * k * k, at.y);
+        }
+        i = last + 1;
+    }
+}
+
+/// From where to where of `WIDE` it is the bed round the middle, as far as its first bank on either side.
+fn bed(deep: &[f32; MANY]) -> std::ops::Range<usize> {
+    let middle = (5..9).max_by(|a, b| deep[*a].total_cmp(&deep[*b])).expect("four of them");
+    let from = (0..middle).rev().find(|n| deep[*n] <= 0.0).unwrap_or(0);
+    let to = (middle..MANY).find(|n| deep[*n] <= 0.0).unwrap_or(MANY - 1);
+    from * FINER..to * FINER + 1
+}
+
+/// How wide a fall is against `HALF`: as narrow at its edge as the bed it comes from, then wider the further it has fallen.
+fn spread(fallen: f32) -> f32 {
+    0.60 * (1.0 + 0.13 * fallen.min(11.0))
+}
+
+/// How much of it falls, by its steepness, and not only runs down a slope: 0 to 1.
+fn thrown(steep: f32) -> f32 {
+    smooth((steep - 0.66) / 0.26)
 }
 
 /// Points before the mouth at which the water begins to come down to the ground, and after it when it is there.
@@ -612,7 +661,8 @@ fn running(s: &Stream) -> Mesh {
         // Drawn together at the lip, then wider and more torn the further it falls.
         let falls = steep > 0.85;
         fallen = if falls { fallen + (a.y - line[i].y).max(0.0) } else { 0.0 };
-        let narrow = (1.0 - 0.22 * smooth(steep)) * (1.0 + 0.08 * fallen.min(11.0));
+        let narrow = spread(fallen);
+        let thrown = thrown(steep);
         // Only where it truly falls; on a slope it keeps its bed.
         let lip = smooth((steep - 0.80) / 0.3);
         // It draws together before it goes over. As wide as its bed up to the edge it hung out there as a plate, with nothing under it.
@@ -621,12 +671,15 @@ fn running(s: &Stream) -> Mesh {
         // Neither in a fall nor on the flat.
         let steps = smooth((steep - 0.08) / 0.25) * (1.0 - lip) * smooth(since / 3.0);
         let wide = REACH.lerp(HALF, gather);
+        // Just before the edge the cliff falls away beside the bed as well. No water stands out there in the air.
+        let bed = s.deep.get(i).filter(|_| gather > 0.0 && gather < 0.95).map_or(0..WIDE, bed);
         for n in 0..WIDE {
             let k = n as f32 / (WIDE - 1) as f32 * 2.0 - 1.0;
             let own = 0.25 * (1.0 - k * k);
             let full = s.deep.get(i).map_or(own, |d| d[n / FINER].lerp(d[(n / FINER + 1).min(MANY - 1)], (n % FINER) as f32 / FINER as f32).lerp(own, gather));
             let lies = if full > 0.0 { full * s.left(i, k) } else { full };
             let deep = if under && lip > 0.0 { 0.0 } else if full > 0.0 { lies * own_look } else { lies };
+            let deep = if bed.contains(&n) { deep } else { -0.5 };
             let off = side * k * REACH.lerp(HALF * narrow, gather);
             let (over, white) = stepped(k * wide, gone);
             // At the bank there is no water to pile up. And everywhere it goes over what lies on its bed.
@@ -640,7 +693,7 @@ fn running(s: &Stream) -> Mesh {
             let at = line[i] + off + up * (0.10 + 0.05 * fallen) * lip * (1.0 - k * k) + Vec3::Y * (heap - (full - lies) + film);
             sheet.at.push(at.into());
             sheet.up.push((up + side * k * 0.5 * smooth(steep)).normalize().into());
-            sheet.known.push([deep * 0.5, torn, 0.45 * (1.0 - own_look), if falls { (0.1 + fallen * FALLEN).min(1.0) } else if upland { -1.0 - high } else { 0.0 }]);
+            sheet.known.push([deep * 0.5, torn, 0.45 * (1.0 - own_look), if thrown > 0.0 { (0.1 * thrown + fallen * FALLEN).min(1.0) } else if upland { -1.0 - high } else { 0.0 }]);
             sheet.uv.push([k * wide, late]);
             // Which way it runs, and as long as it is fast.
             sheet.way.push([flat.x * pace, flat.z * pace]);
@@ -706,7 +759,7 @@ fn strands(sheet: &mut Sheet, falling: &[(Vec3, Vec3, Vec3, f32, f32)]) {
     for (n, (turn, off, before, wide)) in [(1.05f32, -0.55f32, 0.10f32, 0.42f32), (-0.95, 0.15, 0.22, 0.50), (0.75, 0.80, 0.05, 0.38), (1.50, -0.15, 0.02, 0.34)].into_iter().enumerate() {
         let first = sheet.at.len() as u32;
         for (i, &(at, side, up, late, fallen)) in falling.iter().enumerate() {
-            let spread = 1.0 + 0.08 * fallen;
+            let spread = spread(fallen) / 0.78;
             let n = n as f32;
             let sway = Vec2::new((fallen * 0.42 + n * 2.1).sin(), (fallen * 0.55 + n * 3.7).sin()) * 0.016 * fallen;
             let middle = at + side * (off * spread + sway.x) + up * (before * spread + sway.y + 0.02 * fallen);
@@ -715,8 +768,8 @@ fn strands(sheet: &mut Sheet, falling: &[(Vec3, Vec3, Vec3, f32, f32)]) {
                 let k = k as f32 / (ACROSS - 1) as f32 * 2.0 - 1.0;
                 sheet.at.push((middle + across * k * wide * spread).into());
                 sheet.up.push(up.into());
-                // It ends in the white water, not along a cut: 0 at the foot.
-                sheet.known.push([if i + 1 < falling.len() { 0.1 } else { 0.0 }, 1.0, 0.0, (0.1 + fallen * FALLEN).min(1.0)]);
+                // It begins and ends in the white water, not along a cut: 0 at the top and at the foot.
+                sheet.known.push([if i + 1 < falling.len() { 0.1 * smooth((fallen - 0.3) / 1.2) } else { 0.0 }, 1.0, 0.0, (0.1 + fallen * FALLEN).min(1.0)]);
                 // Another part of the pattern for each, and the edge where the shader looks for it.
                 sheet.uv.push([k * HALF, late]);
                 sheet.way.push([0.0, 100.0 * (n + 1.0)]);
@@ -890,6 +943,35 @@ mod tests {
 
     fn numbers(mesh: &Mesh, of: bevy::mesh::MeshVertexAttribute) -> Vec<[f32; 3]> {
         mesh.attribute(of).unwrap().as_float3().unwrap().to_vec()
+    }
+
+    /// The edge as it is baked: down by half a metre, level, and only then the fall.
+    fn edge() -> Vec<Vec3> {
+        let points = [(-3.27, 14.81), (-3.02, 14.80), (-2.78, 14.78), (-2.53, 14.76), (-2.28, 14.73), (-2.04, 14.71), (-1.79, 14.14), (-1.72, 14.12), (-1.64, 14.06), (-1.57, 13.96), (-1.49, 13.83), (-1.42, 13.65),
+            (-1.34, 13.44), (-1.26, 13.19), (-1.19, 12.90), (-1.11, 12.56), (-1.04, 12.20), (-0.96, 11.79), (-0.89, 11.34), (-0.81, 10.86), (-0.74, 10.33), (-0.66, 9.77)];
+        points.map(|(x, y)| Vec3::new(x, y, 148.7)).to_vec()
+    }
+
+    #[test]
+    fn it_goes_over_the_edge_once_and_ever_steeper() {
+        let mut line = edge();
+        over_in_one(&mut line);
+        let steep = line.windows(2).map(|w| drop(w[0], w[1])).collect::<Vec<_>>();
+        assert!(steep.windows(2).skip(3).all(|w| w[1] > w[0] - 0.01), "{steep:?}");
+        assert!(steep.windows(2).all(|w| (w[1] - w[0]).abs() < 0.3), "no corner: {steep:?}");
+        assert_eq!((line[4], line[21]), (edge()[4], edge()[21]), "the bed and the fall stay");
+        let once = line.clone();
+        over_in_one(&mut line);
+        assert_eq!(once, line, "and what is right is left alone");
+        assert!(spread(0.0) < 0.65 && spread(11.0) > 1.4, "narrow at the edge, wide at the foot");
+    }
+
+    #[test]
+    fn beside_the_bed_no_water_stands_in_the_air() {
+        // Points 294 and 299 of the island's stream: a cliff beyond the left bank, and nothing under it at all.
+        let deep = [1.0, -0.48, -0.36, -0.14, 0.08, 0.21, 0.25, 0.26, 0.19, -0.02, -0.21, -0.37, -0.46, -0.26];
+        assert_eq!(bed(&deep), 3 * FINER..9 * FINER + 1);
+        assert_eq!(bed(&[1.0; MANY]), 0..WIDE);
     }
 
     #[test]
