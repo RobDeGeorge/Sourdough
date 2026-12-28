@@ -150,7 +150,8 @@ def run(host, command, pictures="-", hear=lambda what, words: None, say=print, b
             text = text.rstrip("\n")
             if text.startswith("@@"):
                 what, _, words = text[2:].partition(" ")
-                hot = words.startswith("too hot") if what == "waiting" else what == "working" and hot
+                if what in ("waiting", "busy", "refused"):  # "working" ends the pause, not what is said about it
+                    hot = what == "waiting" and words.startswith("too hot")
                 warm += hot and what == "waiting"
                 if what in ("busy", "refused", "waiting", "working") and (not hot or (warm == 1 and what == "waiting")):
                     print(f"{host}: {what} {words}".rstrip(), flush=True)
