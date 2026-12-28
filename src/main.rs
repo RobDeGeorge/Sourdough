@@ -27,7 +27,7 @@ use bevy::asset::AssetMetaCheck;
 use bevy::prelude::*;
 
 fn main() -> AppExit {
-    memory::give_back();
+    memory::few_heaps();
     let mut app = App::new();
     let plugins = DefaultPlugins
         .set(AssetPlugin {
