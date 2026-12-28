@@ -824,14 +824,15 @@ fn report_failure(
     mut reported: Local<Option<AssetId<Layout>>>,
 ) {
     let Some(handles) = handles else { return };
-    let states = [
-        ("description", assets.load_state(&handles.def)),
-        ("layout", assets.load_state(&handles.layout)),
-        ("scenery", assets.load_state(&handles.scene)),
-        ("light", assets.load_state(&handles.shaders[0])),
-        ("sky", assets.load_state(&handles.shaders[1])),
+    // Whatever `begin_area` waits for belongs here, or the loader stays for ever and says nothing.
+    // A recipe need not: without its file it is as the code has it.
+    let files = [
+        ("description".to_string(), assets.load_state(&handles.def)),
+        ("layout".to_string(), assets.load_state(&handles.layout)),
+        ("scenery".to_string(), assets.load_state(&handles.scene)),
     ];
-    for (what, state) in states {
+    let shaders = SHARED_SHADERS.iter().zip(&handles.shaders).map(|(file, handle)| (format!("light ({file})"), assets.load_state(handle)));
+    for (what, state) in files.into_iter().chain(shaders) {
         if state.is_failed() && *reported != Some(handles.layout.id()) {
             *reported = Some(handles.layout.id());
             error!("the {what} failed to load: {state:?}");

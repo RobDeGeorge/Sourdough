@@ -409,6 +409,11 @@ pub struct GrassPaint([Handle<Painted>; 2], Flowering);
 type Flowering = Option<(Handle<Painted>, FlowersRecipe)>;
 
 impl GrassPaint {
+    /// All that grows here wears one of these.
+    pub fn all(&self) -> impl Iterator<Item = &Handle<Painted>> {
+        self.0.iter().chain(self.1.as_ref().map(|(paint, _)| paint))
+    }
+
     pub fn new(area: &CurrentArea, painted: &mut Assets<Painted>, switches: &Switches) -> Self {
         let recipes = &area.recipes;
         let flowering = switches.on("flowers").then(|| (flowers::paint(area, painted), recipes.flowers.clone()));

@@ -83,6 +83,9 @@ struct Leg {
     /// On arrival, press E: for a door. `linger` while it swings.
     #[serde(default)]
     press: bool,
+    /// On arrival, press Ctrl: down, or up again.
+    #[serde(default)]
+    crouch: bool,
     /// Swim there this far under the water.
     #[serde(default)]
     dive: Option<f32>,
@@ -552,7 +555,7 @@ fn drive(
     sea: crate::world::water::Sea,
     player: Single<(&mut Motion, &mut MoveMode, &mut Swim)>,
     things: Query<(&Name, &GlobalTransform)>,
-    mut lamps: Query<&mut crate::world::hand_lamp::HandLamp>,
+    (mut lamps, standing): (Query<&mut crate::world::hand_lamp::HandLamp>, Query<&crate::world::lamps::StandingLamp>),
     ships: Query<&crate::world::ship::Ship>,
     mut asks: MessageWriter<ToGame>,
     mut told: MessageReader<ToUi>,
@@ -716,6 +719,9 @@ fn drive(
         if leg.press && *frames == SETTLE_FRAMES - 5 {
             intent.interact = true;
         }
+        if leg.crouch && *frames == SETTLE_FRAMES - 5 {
+            intent.crouch = true;
+        }
         if leg.climb {
             intent.jump = *frames == SETTLE_FRAMES - 5;
             if *frames == 5 {
@@ -767,7 +773,8 @@ fn drive(
             }
             for (name, want) in &leg.burns {
                 let which = area.layout.lights.iter().position(|l| l.name == *name).map(|i| i + area.layout.beacons.len()).or((name == "great_light").then_some(0));
-                let bright = which.zip(now.as_ref()).map_or(-1.0, |(i, now)| now.lamps[i]);
+                let of_its_own = standing.iter().find(|l| l.name() == name).map(|l| l.lit);
+                let bright = of_its_own.or(which.zip(now.as_ref()).map(|(i, now)| now.lamps[i])).unwrap_or(-1.0);
                 let ok = bright == if *want { 1.0 } else { 0.0 };
                 println!("{}  {name} burns at {bright:.2}", if ok { "ok  " } else { "FAIL" });
                 run.failures += !ok as u32;

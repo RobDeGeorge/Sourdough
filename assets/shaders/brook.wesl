@@ -198,7 +198,13 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let whole = smoothstep(least - 0.13, least + 0.13, strand * 0.55 + drops * 0.45);
     // The bed is in the colour already, so nothing of the rock below shows but at the very shore.
     let whole_bed = mix(sheet, 1.0, bedded);
-    return vec4<f32>(color, whole_bed * edge * above * mix(1.0, whole * 0.94, falling));
+    let covers = whole_bed * edge * above * mix(1.0, whole * 0.94, falling);
+    let film = soaked(p.xz + air.origin.xz, depth) * runs * above;
+    if film <= 0.0 { return vec4<f32>(color, covers); }
+    // Under the thin edge of the water and beside it: earth, dark with wet, that keeps a little of the sky.
+    let earth = through_air(vec3<f32>(0.020, 0.016, 0.010) * air.hour.y + sky_at(vec3<f32>(0.0, 1.0, 0.0)) * 0.012, p, eye);
+    let all = covers + film * (1.0 - covers);
+    return vec4<f32>((color * covers + earth * film * (1.0 - covers)) / max(all, 0.001), all);
 }
 
 // As in ocean.wesl: straight up a window with the whole sky in it, and round that a mirror of the deep.
@@ -220,6 +226,13 @@ fn from_below(p: vec3<f32>, eye: vec3<f32>, D: vec3<f32>, N: vec3<f32>, dist: f3
         hides = mix(1.0, 0.62, gets_in.g);
     }
     return vec4<f32>(through_sea(color, p, eye, deep), max(hides, 1.0 - exp(-dist * 0.10)));
+}
+
+// How dark the bank is with wet: most at the water's edge, gone a hand or two above it, higher here than there.
+fn soaked(at: vec2<f32>, depth: f32) -> f32 {
+    if depth > 0.06 { return 0.0; }
+    let ragged = noise2(at * 1.3 + 5.0) * 0.5 + noise2(at * 4.1) * 0.3 + noise2(at * 13.0 + 7.0) * 0.2;
+    return 0.72 * (1.0 - smoothstep(0.02, 0.19 + 0.10 * ragged, -depth + 0.05 * ragged));
 }
 
 // The surface of water that runs: how it leans in x and z, how high it stands, and how white water would lie

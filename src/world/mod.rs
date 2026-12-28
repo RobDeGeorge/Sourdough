@@ -13,6 +13,7 @@ mod boat;
 mod brook;
 pub mod bracken;
 mod burning;
+mod camp;
 mod collision;
 mod contact;
 pub mod day;
@@ -31,7 +32,7 @@ mod hanging;
 mod hearing;
 pub mod herbs;
 mod indoors;
-mod lamps;
+pub mod lamps;
 mod lights;
 pub mod loose;
 #[cfg(not(target_arch = "wasm32"))]
@@ -60,6 +61,7 @@ pub mod ship;
 pub mod ship_lights;
 mod sky;
 mod slates;
+mod small;
 mod smoke;
 pub mod soft;
 mod stones;
@@ -157,7 +159,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin));
-        app.add_plugins(yard::YardPlugin);
+        app.add_plugins((yard::YardPlugin, camp::CampPlugin, small::SmallPlugin));
     }
 }
 
