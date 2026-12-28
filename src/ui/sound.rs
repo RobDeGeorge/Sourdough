@@ -32,6 +32,7 @@ impl Default for Loudness {
 
 enum Say {
     Air(Air),
+    Hum(&'static str, f32, [f32; 3]),
     Engine(Engine),
     Play(&'static str, f32, [f32; 3]),
     Loudness(Loudness),
@@ -73,6 +74,7 @@ fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<L
             ToUi::Air { facing, sea, sea_way, sea_wide, fall, fall_way, brook, brook_way, brook_wide, fire, fire_way, pan, wind, grass, crickets, indoors } => {
                 say(Say::Air(Air { facing, sea, sea_way, sea_wide, fall, fall_way, brook, brook_way, brook_wide, fire, fire_way, pan, wind, grass, crickets, indoors }));
             }
+            ToUi::Hum { what, gain, way } => say(Say::Hum(what, gain, way)),
             ToUi::Engine { power, burn, speed, near, way, inside, .. } => say(Say::Engine(Engine { power, burn, speed, near, way, inside })),
             _ => {}
         }
@@ -168,6 +170,7 @@ fn keep_playing(told: Receiver<Say>) {
                     s.at(s.ctx.current_time());
                     match it {
                         Say::Air(a) => s.air(a),
+                        Say::Hum(what, gain, way) => s.hum(what, gain, way),
                         Say::Engine(e) => s.engine(e),
                         Say::Play(what, gain, way) => s.play(what, gain, way),
                         Say::Loudness(l) => {

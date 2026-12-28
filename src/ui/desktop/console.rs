@@ -211,8 +211,17 @@ impl Desk<'_> {
 
     fn spot(&self, name: &str) -> Option<&Spot> {
         let find = |name: &str| self.here.places.get(name).or_else(|| self.of_here().find(|(n, _)| *n == name).map(|(_, spot)| spot));
-        // What the smithy was called before.
-        find(name).or_else(|| find("smithy").filter(|_| name == "workshop"))
+        // Other words for the same; the smithy was called the workshop before.
+        let other = match name {
+            "workshop" | "forge" => "smithy",
+            "waterfall" | "fall" => "falls",
+            "laboratory" => "lab",
+            "glowworms" | "glow-worms" | "worms" => "glow worms",
+            "fisherman" | "fishingboat" => "fishing boat",
+            "parkour" => "course",
+            _ => return find(name),
+        };
+        find(name).or_else(|| find(other))
     }
 
     fn slider(&mut self, text: Option<&str>, what: &str, (low, high): (f32, f32), get: fn(&mut Self) -> &mut f32, unit: &str) -> Said {
@@ -570,6 +579,10 @@ mod tests {
         let (said, sent, _) = world.ask("tp dock");
         assert_eq!(said.unwrap(), "At dock.");
         assert_eq!(sent, ["Teleport { pos: [-2.0, 2.8, -13.5], target: [0.0, 4.0, 6.0], walk: true }"]);
+        for name in ["smithy", "falls"] {
+            world.here.places.insert(name.into(), Spot { pos: [9.0; 3], target: [8.0; 3], flying: false });
+        }
+        assert!(world.ask("tp forge").0.is_ok() && world.ask("tp waterfall north").0.is_ok() && world.ask("tp laboratory").0.is_err());
         assert!(world.ask("/go light room north").1[0].contains("target: [10.0, 2.8, -13.5]"));
         assert_eq!(world.ask("tp ~ ~-10").1, ["Stand { x: 1.0, z: -8.0, look: None }"]);
         assert_eq!(world.ask("tp 5, 10, 5").1, ["Teleport { pos: [5.0, 11.7, 5.0], target: [17.0, 11.7, 5.0], walk: true }"]);

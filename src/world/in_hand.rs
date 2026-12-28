@@ -388,7 +388,7 @@ fn wield(
     sea: Sea,
     (bodies, kinds): (Query<&ColliderOf>, Query<&RigidBody>),
     mut tools: Query<(&Carried, &mut Tool, &mut Transform), Without<PlayerCamera>>,
-    (mut things, posts): (Query<(&mut Loose, Forces), Without<Tool>>, Query<(), With<Post>>),
+    (mut things, posts, names): (Query<(&mut Loose, Forces), Without<Tool>>, Query<(), With<Post>>, Query<&Name>),
     (mut struck, mut splashes, mut bursts, mut dusts, mut ui): (MessageWriter<Struck>, MessageWriter<Splash>, MessageWriter<Burst>, MessageWriter<Dust>, MessageWriter<ToUi>),
 ) {
     let (me, motion, mode) = *player;
@@ -487,7 +487,7 @@ fn wield(
         } else {
             tool.swing.stop();
             bursts.write(Burst { at: place + normal * 0.03, sparks: (9.0 * hard) as u32 });
-            say("clang", 0.6);
+            say(if names.get(part).is_ok_and(|n| n.as_str() == "Solid_Anvil") { "anvil" } else { "clang" }, 0.6);
         }
     }
 }

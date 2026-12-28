@@ -16,10 +16,11 @@ use super::lights::FIRELIT;
 use super::origin::Origin;
 use super::painted::Painted;
 use super::water::Sea;
-use super::yard;
+use super::{pseudo_rand, yard};
 use crate::area::{CurrentArea, InArea};
 use crate::player::motion::Motion;
-use crate::player::{MoveMode, MoveSystems};
+use crate::messages::ToUi;
+use crate::player::{MoveMode, MoveSystems, PlayerCamera};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
 
@@ -55,6 +56,7 @@ impl Plugin for FishingBoatPlugin {
             .add_systems(OnEnter(AppState::Building), send_for)
             .add_systems(Update, moor.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)))
             .add_systems(Update, windows)
+            .add_systems(Update, sounds.run_if(in_state(AppState::Playing)))
             .add_systems(FixedUpdate, ride.after(MoveSystems).run_if(in_state(AppState::Playing)));
     }
 }
@@ -139,6 +141,7 @@ fn moor(
             Transform::from_xyz(at.x, 0.0, at.y).with_rotation(Quat::from_rotation_y(heading)),
             Visibility::default(),
             Moored::default(),
+            super::hearing::Hum { what: "hull", at: Vec3::Y * 0.2, reach: 4.5, loud: 0.6 },
             super::fisherman::HisBoat,
             RigidBody::Kinematic,
             TransformInterpolation,
@@ -248,6 +251,47 @@ fn ride(time: Res<Time>, sea: Sea, origin: Res<Origin>, player: Single<(&mut Mot
         if aboard || boat.held {
             let there = was.compute_affine().inverse().transform_point3(player.pos);
             player.pos = at.transform_point(there + back);
+        }
+    }
+}
+
+/// Her timbers groan when she has heeled as far as she will and comes back, a rope slaps the mast when the wind is up,
+/// and the water under her is livelier the more she moves.
+fn sounds(
+    time: Res<Time>,
+    switches: Res<Switches>,
+    ear: Single<&Transform, (With<PlayerCamera>, Without<Moored>)>,
+    mut boats: Query<(&Moored, &Transform, &mut super::hearing::Hum)>,
+    mut was: Local<Vec3>,
+    mut due: Local<(f32, f32)>,
+    mut count: Local<u32>,
+    mut ui: MessageWriter<ToUi>,
+) {
+    let dt = time.delta_secs();
+    for (boat, at, mut hum) in &mut boats {
+        let turned = boat.pace.z.signum() != was.z.signum() || boat.pace.y.signum() != was.y.signum();
+        *was = boat.pace;
+        hum.loud += (0.5 + (boat.pace.length() * 5.0).min(0.6) - hum.loud) * (1.0 - (-dt).exp());
+        *due = (due.0 - dt, due.1 - dt);
+        if !switches.on("place_sounds") || !switches.on("fishing_boat") || ear.translation.distance(at.translation) > 40.0 {
+            continue;
+        }
+        let mut luck = |n: u32| {
+            *count = count.wrapping_add(1);
+            pseudo_rand(count.wrapping_mul(29).wrapping_add(n))
+        };
+        if turned && due.0 <= 0.0 {
+            due.0 = 2.5 + 5.0 * luck(1);
+            let place = at.transform_point(Vec3::new(0.0, 0.5, (luck(2) - 0.5) * 5.0));
+            let (gain, way) = super::hearing::heard(&ear, place, 4.0);
+            ui.write(ToUi::Sound { what: "timber", gain: gain * (0.25 + 0.25 * luck(3)), way });
+        }
+        if due.1 <= 0.0 {
+            let mast = at.transform_point(Vec3::new(0.0, 3.6, -0.6));
+            let blows = super::wind::wind_at(mast, time.elapsed_secs_wrapped()).length();
+            due.1 = (1.5 + 7.0 * luck(4)) / blows.clamp(0.4, 2.0);
+            let (gain, way) = super::hearing::heard(&ear, mast, 5.0);
+            ui.write(ToUi::Sound { what: "rig", gain: gain * (0.12 + 0.16 * luck(5)), way });
         }
     }
 }

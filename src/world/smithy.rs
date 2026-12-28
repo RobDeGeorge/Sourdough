@@ -121,6 +121,7 @@ fn set_up(
                 Switch::new("smithy"),
                 Hearth { chimney: place + PIPE, sparks: 0.7 },
                 Coals(ember.clone()),
+                super::hearing::Hum { what: "forge", at: Vec3::ZERO, reach: 3.0, loud: 1.0 },
                 PointLight { color: GLOW, intensity: NEAR.0, range: NEAR.1, radius: 0.10, shadow_maps_enabled: false, ..default() },
                 FIRELIT,
                 Transform::from_translation(fire),
@@ -162,7 +163,7 @@ fn draught(t: f32) -> f32 {
     1.0 + 0.10 * (t * 0.9).sin() + 0.07 * (t * 2.3 + 1.0).sin() + 0.07 * (t * 9.7).sin() + 0.045 * (t * 15.1 + 2.0).sin()
 }
 
-fn breathe(time: Res<Time>, mut painted: ResMut<Assets<Painted>>, mut coals: Query<(&Coals, &mut PointLight, &InheritedVisibility)>, mut cones: Query<(&mut SpotLight, &InheritedVisibility, &Name)>, mut told: Local<f32>) {
+fn breathe(time: Res<Time>, mut painted: ResMut<Assets<Painted>>, mut coals: Query<(&Coals, &mut PointLight, &mut super::hearing::Hum, &InheritedVisibility)>, mut cones: Query<(&mut SpotLight, &InheritedVisibility, &Name)>, mut told: Local<f32>) {
     if coals.is_empty() {
         return;
     }
@@ -170,7 +171,9 @@ fn breathe(time: Res<Time>, mut painted: ResMut<Assets<Painted>>, mut coals: Que
     for (mut light, shown, _) in cones.iter_mut().filter(|(_, _, name)| name.as_str() == "Forge_Glow") {
         light.intensity = if shown.get() { LIGHT.0 * now } else { 0.0 };
     }
-    for (coals, mut light, shown) in &mut coals {
+    for (coals, mut light, mut hum, shown) in &mut coals {
+        // It roars as it glows.
+        hum.loud = 0.8 * now * now;
         light.intensity = if shown.get() { NEAR.0 * now } else { 0.0 };
         // Telling a paint anew is dear, so only when one would see it.
         if (now - *told).abs() > 0.03 {

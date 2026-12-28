@@ -76,6 +76,8 @@ struct Bed {
 
 /// A slow wander between two values, so nothing ever repeats exactly.
 struct Wander {
+    /// The hum it belongs to, or nothing if it stays for good.
+    of: &'static str,
     what: AudioParam,
     low: f32,
     high: f32,
@@ -158,6 +160,15 @@ pub struct Synth<C: BaseAudioContext> {
     /// Loops that must end some time after the sound they shake.
     ending: Vec<(f64, AudioBufferSourceNode)>,
     engines: Option<Engines>,
+    /// The hum that is being put together: what is made meanwhile is kept with its name, to be ended with it.
+    building: &'static str,
+    loops: Vec<(&'static str, AudioBufferSourceNode)>,
+    tones: Vec<(&'static str, OscillatorNode)>,
+    /// Since when a hum has been silent.
+    silent: HashMap<&'static str, f64>,
+    embers: Option<Rc<GainNode>>,
+    /// How much rock is round the listener, 0 to 1: it answers every sound.
+    hollow: f32,
     /// When a foot last fell.
     step: f64,
     /// The same thing never sounds the same twice. While a sound is being put
@@ -193,6 +204,10 @@ fn close_the_loop(d: &mut [f32], n: usize) {
         d[i] = d[i] * k + d[long - n + i] * (1.0 - k);
     }
 }
+
+/// What hums in one place, how loud it is close by, and whether the walls let it through as it is: that is so for what is
+/// in the same room as whoever hears it.
+pub const HUMS: [(&str, f32, bool); 5] = [("forge", 0.30, true), ("coals", 0.16, true), ("hull", 0.40, false), ("lab", 0.16, true), ("portal", 0.13, true)];
 
 /// How loud the pan is with one's nose in it: over the fire where the fire has least, from 3000 up.
 const PAN: f32 = 1.8;
@@ -315,6 +330,12 @@ impl<C: BaseAudioContext> Synth<C> {
             wanders: Vec::new(),
             ending: Vec::new(),
             engines: None,
+            building: "",
+            loops: Vec::new(),
+            tones: Vec::new(),
+            silent: HashMap::new(),
+            embers: None,
+            hollow: 0.0,
             step: -100.0,
             pitch: 1.0,
             long: 1.0,
@@ -430,11 +451,23 @@ impl<C: BaseAudioContext> Synth<C> {
             chain(&[&tremble, &late, &self.filter(Lowpass, soft, 0.7), &self.gain(faint), &across, &self.out]);
         }
         self.ending.push((self.now + 6.0, shake));
+        if self.hollow > 0.05 {
+            // Rock gives it back, later and duller each time.
+            let mut late = 0.0;
+            for n in 0..4 {
+                late += self.dice.rand(0.075, 0.150);
+                let (wait, across) = (self.ctx.create_delay(1.0), self.ctx.create_stereo_panner());
+                wait.delay_time().set_value(late);
+                across.pan().set_value(self.dice.rand(-0.8, 0.8));
+                let left = 0.26 * self.hollow * 0.62f32.powi(n);
+                chain(&[&tremble, &wait, &self.filter(Lowpass, 2600.0 * 0.72f32.powi(n), 0.6), &self.gain(left), &across, &self.out]);
+            }
+        }
         into
     }
 
     fn wander(&mut self, what: &AudioParam, low: f32, high: f32, period: f32) {
-        self.wanders.push(Wander { what: what.clone(), low, high, period, next: self.now });
+        self.wanders.push(Wander { of: self.building, what: what.clone(), low, high, period, next: self.now });
     }
 
     /// The surf and the fire lie somewhere: two places, close together or far apart. The rest
@@ -444,7 +477,9 @@ impl<C: BaseAudioContext> Synth<C> {
         // Steady sounds breathe too, each at its own pace.
         let (breath, deep) = (self.gain(1.0), self.gain(0.16));
         let pace = self.dice.rand(0.10, 0.22);
-        self.shiver(pace).connect(&deep);
+        let slow = self.shiver(pace);
+        slow.connect(&deep);
+        self.keep(slow);
         deep.connect(breath.gain());
         chain(&[&input, &breath, &far, &level]);
         let mut at = Vec::new();
@@ -453,10 +488,11 @@ impl<C: BaseAudioContext> Synth<C> {
             "fire" => &[0.0],
             "fall" => &[0.0, 0.013],
             "brook" => &[0.0, 0.017],
+            _ if HUMS.iter().any(|h| h.0 == name) => &[0.0],
             _ => &[],
         };
         for late in places {
-            let to: &dyn AudioNode = if name == "fire" { &self.out } else { &self.walls };
+            let to: &dyn AudioNode = if name == "fire" || HUMS.iter().any(|h| h.0 == name && h.2) { &self.out } else { &self.walls };
             let ((into, p), wait) = (self.place([0.0, 0.0, -1.0], to), self.ctx.create_delay(0.1));
             wait.delay_time().set_value(*late);
             chain(&[&level, &wait, &self.gain(if places.len() > 1 { 0.7 } else { 1.0 }), &into]);
@@ -552,6 +588,127 @@ impl<C: BaseAudioContext> Synth<C> {
         self.pan = Some(loud.gain().clone());
     }
 
+    /// Something that goes on by itself, kept if it is a hum's.
+    fn keep(&mut self, it: AudioBufferSourceNode) {
+        if !self.building.is_empty() {
+            self.loops.push((self.building, it));
+        }
+    }
+
+    /// Noise through one filter into a hum. Gives its filter and its loudness.
+    fn blow(&mut self, pink: bool, rate: f32, kind: BiquadFilterType, at: f32, q: f32, loud: f32, to: &GainNode) -> (AudioParam, AudioParam) {
+        let (from, f, v) = (if pink { self.pink(rate) } else { self.noise(rate) }, self.filter(kind, at, q), self.gain(loud));
+        chain(&[&from, &f, &v, to]);
+        self.keep(from);
+        (f.frequency().clone(), v.gain().clone())
+    }
+
+    fn drone(&mut self, at: f32, loud: f32, to: &GainNode) -> AudioParam {
+        let (mut o, v) = (self.tone(OscillatorType::Sine, at), self.gain(loud));
+        chain(&[&o, &v, to]);
+        o.start_at(self.now);
+        self.tones.push((self.building, o));
+        v.gain().clone()
+    }
+
+    /// The lasting sound of one place. It is made when somebody comes near, and taken apart again when they have gone:
+    /// what is silent costs as much as what is heard.
+    pub fn hum(&mut self, what: &str, gain: f32, way: Way) {
+        if what == "hollow" {
+            self.hollow = gain;
+            return;
+        }
+        let Some(&(name, level, _)) = HUMS.iter().find(|h| h.0 == what) else { return };
+        if !self.beds.contains_key(name) {
+            if gain < 0.004 {
+                return;
+            }
+            self.building = name;
+            self.start_hum(name);
+            self.building = "";
+        }
+        self.set_bed(name, gain * level, Some((way, 0.0)));
+        self.beds[name].far.set_target_at_time(700.0 + 15000.0 * gain.clamp(0.0, 1.0).sqrt(), self.now, 0.3);
+        if gain >= 0.004 {
+            self.silent.remove(name);
+        } else {
+            self.silent.entry(name).or_insert(self.now);
+        }
+    }
+
+    fn start_hum(&mut self, name: &'static str) {
+        let to = self.bed(name);
+        match name {
+            // Coals under a draught: a deep soft roar and the air that is drawn through them.
+            "forge" => {
+                self.blow(true, 0.6, Lowpass, 230.0, 0.7, 0.9, &to);
+                let (f, v) = self.blow(true, 0.9, Bandpass, 520.0, 0.8, 0.5, &to);
+                self.wander(&f, 380.0, 760.0, 2.2);
+                self.wander(&v, 0.25, 0.7, 1.3);
+                self.blow(false, 1.0, Bandpass, 2600.0, 0.5, 0.012, &to);
+                self.embers = Some(Rc::new(to));
+            }
+            // The same, small and shut in behind a grate.
+            "coals" => {
+                let (_, v) = self.blow(true, 0.7, Bandpass, 310.0, 1.1, 1.0, &to);
+                self.wander(&v, 0.6, 1.2, 0.9);
+                self.blow(false, 0.8, Bandpass, 1900.0, 0.7, 0.010, &to);
+            }
+            // Small water that slaps under the planks, comes and goes.
+            "hull" => {
+                let rate = self.ctx.sample_rate();
+                let laps = AudioBuffer::from(vec![babble(&self.dice, rate, 9.0, 36.0)], rate);
+                for (pace, low, high) in [(0.42, 0.15, 0.95), (0.29, 0.1, 0.8)] {
+                    let (lap, v) = (self.looped(&laps, pace), self.gain(low));
+                    chain(&[&lap, &self.filter(Lowpass, 1500.0, 0.6), &v, &to]);
+                    self.keep(lap);
+                    self.wander(v.gain(), low, high, 1.1);
+                }
+                let (_, v) = self.blow(true, 0.8, Bandpass, 420.0, 0.6, 0.2, &to);
+                self.wander(&v, 0.05, 0.45, 1.6);
+            }
+            // Mains, the second a hair off so that it beats slowly, and air in the ducts.
+            "lab" => {
+                for (f, g) in [(60.0, 0.26), (120.0, 0.20), (120.35, 0.12), (180.2, 0.05), (240.5, 0.03)] {
+                    self.drone(f, g, &to);
+                }
+                self.blow(true, 0.9, Bandpass, 480.0, 0.5, 0.22, &to);
+            }
+            // Three low notes that never quite agree, and a thin shimmer that wanders over them.
+            "portal" => {
+                for (f, g) in [(92.0, 0.24), (92.7, 0.20), (138.6, 0.16), (277.9, 0.04)] {
+                    self.drone(f, g, &to);
+                }
+                let (f, v) = self.blow(false, 1.0, Bandpass, 1500.0, 9.0, 0.10, &to);
+                self.wander(&f, 1050.0, 2300.0, 1.7);
+                self.wander(&v, 0.03, 0.16, 0.9);
+            }
+            _ => {}
+        }
+    }
+
+    fn end_hum(&mut self, name: &'static str) {
+        let now = self.now;
+        self.silent.remove(name);
+        self.beds.remove(name);
+        self.wanders.retain(|w| w.of != name);
+        self.loops.retain_mut(|(of, it)| {
+            if *of == name {
+                it.stop_at(now);
+            }
+            *of != name
+        });
+        self.tones.retain_mut(|(of, it)| {
+            if *of == name {
+                it.stop_at(now);
+            }
+            *of != name
+        });
+        if name == "forge" {
+            self.embers = None;
+        }
+    }
+
     /// What time it is, for what is asked next.
     pub fn at(&mut self, now: f64) {
         self.now = now;
@@ -589,6 +746,16 @@ impl<C: BaseAudioContext> Synth<C> {
             }
             self.crack = now + if self.dice.roll() < 0.3 { self.dice.rand(0.02, 0.08) } else { self.dice.rand(0.12, 0.9) } as f64;
         }
+        if let Some(embers) = self.embers.clone()
+            && self.dice.roll() < 0.035
+        {
+            // Coal cracks seldom, small and dry.
+            let from = self.dice.rand(1400.0, 4200.0);
+            let (length, loud) = (self.dice.rand(0.004, 0.014), self.dice.rand(0.15, 0.9));
+            self.burst(&embers, puff(Bandpass, from, from * 0.8, 1.8, length, loud));
+        }
+        let over: Vec<&'static str> = self.silent.iter().filter(|(_, since)| now - **since > 4.0).map(|(name, _)| *name).collect();
+        over.into_iter().for_each(|name| self.end_hum(name));
         for i in 0..self.crickets.len() {
             if now >= self.crickets[i].next {
                 self.sing(i);
@@ -984,6 +1151,47 @@ impl<C: BaseAudioContext> Synth<C> {
                 }
                 burst!(puff(Bandpass, 1300.0, 700.0, 0.8, 0.3, 0.5).attack(0.03));
             }
+            // The anvil: a short dull blow, and steel that rings on, high and clean.
+            "anvil" => {
+                let f = r!(1010.0, 1090.0);
+                for (by, g, long) in [(1.0, 0.42, 1.5), (1.006, 0.25, 1.2), (2.31, 0.30, 1.0), (3.74, 0.16, 0.6), (5.42, 0.08, 0.35)] {
+                    self.ring(to, f * by, f * by * 0.998, long * (0.6 + 0.4 * loud), g, 0.0);
+                }
+                self.ring(to, 210.0, 150.0, 0.08, 0.6, 0.0);
+                burst!(puff(Bandpass, 3800.0, 2200.0, 0.8, 0.02, 0.7));
+            }
+            // A boat's timbers take the strain: a low groan in small jerks.
+            "timber" => {
+                let (mut t, mut gap, f) = (0.0, r!(0.050, 0.075), r!(150.0, 235.0));
+                let whole = r!(0.6, 1.3);
+                while t < whole {
+                    let bow = (t / whole * std::f32::consts::PI).sin().max(0.05);
+                    let f = f * (1.0 + 0.22 * bow) * r!(0.95, 1.05);
+                    self.ring(to, f, f * 0.95, 0.06, 0.38 * bow, t);
+                    burst!(puff(Bandpass, f * 5.0, f * 4.0, 3.0, 0.02, 0.35 * bow).delay(t));
+                    t += gap * r!(0.6, 1.6);
+                    gap *= 1.015;
+                }
+            }
+            // A loose rope that slaps the mast, twice or three times.
+            "rig" => {
+                let mut t = 0.0;
+                for i in 0..if r!(0.0, 1.0) < 0.5 { 2 } else { 3 } {
+                    let (f, g) = (r!(520.0, 610.0), 0.5 / (1.0 + i as f32 * 0.6));
+                    self.ring(to, f, f * 0.96, 0.07, g * 0.6, t);
+                    burst!(puff(Bandpass, 1700.0, 900.0, 1.4, 0.025, g).delay(t));
+                    t += r!(0.16, 0.34);
+                }
+            }
+            // A robot turns its head: a dry joint, and the weight that comes to rest.
+            "joint" => {
+                for i in 0..9 {
+                    let (t, f) = (i as f32 * 0.045 + r!(0.0, 0.012), r!(640.0, 820.0));
+                    self.ring(to, f, f * 0.93, 0.03, 0.10, t);
+                    burst!(puff(Bandpass, 2300.0, 1700.0, 3.0, 0.012, 0.25).delay(t));
+                }
+                self.ring(to, 178.0, 160.0, 0.12, 0.35, 0.46);
+            }
             "clang" => {
                 let f = r!(170.0, 230.0);
                 for (by, g, long) in [(1.0, 0.5, 0.7), (2.41, 0.3, 0.5), (3.87, 0.18, 0.34), (5.9, 0.1, 0.2)] {
@@ -1073,7 +1281,8 @@ impl<C: BaseAudioContext> Synth<C> {
 }
 
 /// Everything `play` knows.
-pub const SOUNDS: [&str; 35] = [
+pub const SOUNDS: [&str; 39] = [
+    "anvil", "timber", "rig", "joint",
     "whoosh", "straw", "creak", "door_shut", "blow", "snort",
     "slide_soft", "slide_hard",
     "step_sand", "step_grass", "step_dirt", "step_stone", "step_wood", "step_water", "splash", "flare", "hiss", "catch", "oar", "gull", "rung", "hood", "legs", "touchdown", "clang", "laser", "portal_blue", "portal_orange", "portal_open", "portal_no", "portal_through", "knock_heavy", "knock_light", "knock_stone", "drip",
@@ -1121,6 +1330,8 @@ mod tests {
                 s.out = s.gain(1.0);
                 chain(&[&s.out, &probe, &s.ctx.destination()]);
                 s.at(when);
+                // Half of them in the cave, where the rock answers.
+                s.hum("hollow", (round % 2) as f32, [0.0, 1.0, 0.0]);
                 s.play(what, 1.0, [1.0, 0.0, 0.0]);
                 played.push((what, when, last));
             }
@@ -1133,5 +1344,31 @@ mod tests {
             .filter(|(_, long)| !(0.01..12.0).contains(long))
             .collect();
         assert!(left.is_empty(), "{} of {} never end, or never began: {left:?}", left.len(), played.len());
+    }
+    /// Whoever walks from place to place all evening must not take all their sounds along.
+    #[test]
+    fn a_place_one_has_left_is_let_go() {
+        const RATE: f32 = 48000.0;
+        let mut s = Synth::new(OfflineAudioContext::new(2, (RATE * 24.0) as usize, RATE), 4242);
+        let mut left = Vec::new();
+        for (what, _, _) in HUMS {
+            let last = Arc::new(AtomicU64::new(0));
+            let options = AudioWorkletNodeOptions { processor_options: last.clone(), ..Default::default() };
+            let probe = AudioWorkletNode::new::<Last>(&s.ctx, options);
+            (s.out, s.walls) = (s.gain(1.0), s.filter(Lowpass, 20000.0, 0.3));
+            chain(&[&s.out, &probe, &s.ctx.destination()]);
+            s.walls.connect(&probe);
+            // There for two seconds, then gone. All begin at nought: they are taken apart by their own clock.
+            for n in 0..200 {
+                s.tick(n as f64 * 0.05);
+                s.hum(what, if n < 40 { 1.0 } else { 0.0 }, [0.7, 0.0, 0.7]);
+            }
+            assert!(s.loops.is_empty() && s.tones.is_empty() && !s.beds.contains_key(what) && s.wanders.iter().all(|w| w.of != what), "{what} is still kept");
+            left.push((what, last));
+        }
+        (s.out, s.walls) = (s.gain(1.0), s.filter(Lowpass, 20000.0, 0.3));
+        let _ = s.ctx.start_rendering_sync();
+        let left: Vec<_> = left.iter().map(|(what, last)| (*what, last.load(Relaxed) as f64 / RATE as f64)).filter(|(_, till)| !(5.0..9.0).contains(till)).collect();
+        assert!(left.is_empty(), "never end, or never began: {left:?}");
     }
 }

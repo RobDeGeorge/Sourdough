@@ -155,7 +155,13 @@ impl Solids<'_, '_, '_> {
     /// rests on an edge with its soles lower than that.
     fn rests_at(&self, from: Vec3, reach: f32) -> Option<f32> {
         let hit = self.query.cast_move(self.shape, from.real(), Quat::IDENTITY, Vec3::NEG_Y * reach, SKIN, self.filter)?;
-        Some(hit.point1.f32().y)
+        // The touch is told a little below the edge now and then, on the face of the wall, and whoever keeps pushing
+        // gets such a one in the end. So look down on the tread just past it.
+        let point = hit.point1.f32();
+        let outward = (point - from).with_y(0.0).normalize_or_zero() * 0.03;
+        let above = point + outward + Vec3::Y * 0.3;
+        let tread = self.query.spatial_query.cast_ray(above.real(), Dir3::NEG_Y, 0.3, true, self.filter);
+        Some(tread.map_or(point.y, |ray| above.y - ray.distance as f32))
     }
 
     /// Is what is underfoot here something to push rather than to climb? It can
@@ -722,6 +728,37 @@ pub(crate) mod tests {
         assert!(end.pos.x < 0.75 && end.feet().y < 0.05, "{end:?}");
         let end = *walk_for(&mut app, Vec3::X * 0.2, Vec3::X * 4.0, 1.2, true).last().unwrap();
         assert!((end.feet().y - 0.8).abs() < 0.05, "{end:?}");
+    }
+
+    /// How high an edge may be that one walks over: the same for a wall, a rail as thin as a hand, one that leans out,
+    /// and at any angle.
+    #[test]
+    fn no_edge_much_higher_than_a_step_is_walked_over() {
+        let mut out = String::new();
+        for (what, wide, leans) in [("wall", 3.0f32, 0.0f32), ("rail", 0.12, 0.0), ("leaning rail", 0.12, 0.2), ("leaning in", 0.12, -0.2)] {
+            for speed in [1.5f32, 4.6, 8.4] {
+                for aside in [0.0f32, 0.5, 1.0] {
+                    let (mut most, mut at_there) = (0.0, Vec3::ZERO);
+                    for i in 30..90 {
+                        let high = i as f32 * 0.01;
+                        let (body, mut at) = block(Vec3::new(wide, 3.0, 120.0), Vec3::ZERO);
+                        // Its near upper edge is at x 1, so high.
+                        let turn = Quat::from_rotation_z(-leans);
+                        at.rotation = turn;
+                        at.translation = Vec3::new(1.0, high, 0.0) - turn * Vec3::new(-wide * 0.5, 1.5, 0.0);
+                        let wish = Vec3::new(1.0, 0.0, aside).normalize() * speed;
+                        let path = walk_for(&mut world([(body, at)]), Vec3::ZERO, wish, 3.0, false);
+                        if let Some(m) = path.iter().find(|m| m.pos.x > 1.1) {
+                            (most, at_there) = (high, m.feet());
+                        }
+                    }
+                    if most > 0.48 {
+                        out += &format!("{what}, {speed} m/s, {aside} aside: {most:.2} m, feet {at_there:.2}\n");
+                    }
+                }
+            }
+        }
+        assert!(out.is_empty(), "\n{out}");
     }
 
     #[test]

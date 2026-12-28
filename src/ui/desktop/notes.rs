@@ -173,10 +173,31 @@ pub fn leave(leaving: &mut Leaving, here: &Here, hour: f32, text: String, from_c
     *leaving = Leaving { note: Some((here.clone(), hour, text, from_console)), since: None };
 }
 
+#[derive(Debug, PartialEq, Clone)]
+struct Bus {
+    hour: String,
+    /// In the owner's words, and whether it is aboard already.
+    parts: Vec<(String, bool)>,
+}
+
+/// The first that has not left yet, as `scripts/desk bus` wrote it, without what will not come after all.
+fn next_bus(all: &Value) -> Option<Bus> {
+    let state = |v: &Value| v["state"].as_str().unwrap_or_default().to_string();
+    let bus = all["bus"]["buses"].as_array()?.iter().find(|b| !matches!(state(b).as_str(), "offered" | "left" | "cancelled"))?;
+    let parts = bus["parts"].as_array()?.iter().filter(|p| !matches!(state(p).as_str(), "out" | "next"));
+    Some(Bus {
+        // The hour on the wall at home, as it was written.
+        hour: bus["at"].as_str()?.get(11..16)?.into(),
+        parts: parts.filter_map(|p| Some((p["what"].as_str()?.to_string(), matches!(state(p).as_str(), "aboard" | "good")))).collect(),
+    })
+}
+
 #[derive(Resource, Default)]
 struct Book {
     notes: Vec<Note>,
     board: Option<Value>,
+    /// The next build everybody shares: its hour, and what comes with it.
+    bus: Option<Bus>,
     /// Sections of the board that were folded or unfolded by hand.
     turned: Vec<u8>,
     /// Where the stakes stand, as last told to the game.
@@ -370,6 +391,7 @@ fn hear(
                 book.board = said.clone().ok();
                 book.stale = true;
             }
+            Heard::Bus(said) => book.bus = said.as_ref().ok().and_then(next_bus),
             Heard::Left(said) => {
                 let words = said.clone().map(|id| format!("Note {id} left here."));
                 if said.is_ok() {
@@ -480,7 +502,8 @@ fn ask(
         book.stale = true;
         match now {
             Some(Page::Notes) => net.get("/api/notes", Heard::Notes),
-            Some(Page::Board | Page::Main) => net.get("/api/board", Heard::Board),
+            Some(Page::Board) => net.get("/api/board", Heard::Board),
+            Some(Page::Main) => net.get("/api/dashboard", Heard::Bus),
             _ => {}
         }
     }
@@ -530,27 +553,27 @@ fn by_the_way(
     }
 }
 
-/// What is being done and what comes next, a line each, for the menu's first page.
-fn in_short(mut commands: Commands, menu: Res<Menu>, panel: Res<Panel>, book: Res<Book>, into: Option<Single<Entity, With<InShort>>>, mut shown: Local<Option<(Entity, Option<String>)>>) {
+/// When the next build comes and what is in it, for the menu's first page.
+fn in_short(mut commands: Commands, menu: Res<Menu>, panel: Res<Panel>, book: Res<Book>, into: Option<Single<Entity, With<InShort>>>, mut shown: Local<Option<(Entity, Option<Bus>)>>) {
     let Some(into) = into.map(|i| *i).filter(|_| matches!(*panel, Panel::Paused) && menu.page == Page::Main) else { return };
-    let now = (into, book.board.as_ref().map(|b| b["updated_iso"].as_str().unwrap_or_default().to_string()));
-    if shown.as_ref() == Some(&now) {
+    if shown.as_ref().is_some_and(|(there, bus)| *there == into && *bus == book.bus) {
         return;
     }
-    *shown = Some(now);
+    *shown = Some((into, book.bus.clone()));
     commands.entity(into).despawn_children();
-    let Some(board) = &book.board else {
+    let Some(bus) = &book.bus else {
         commands.spawn((ChildOf(into), words(NO_NEWS, 14.0, muted())));
         return;
     };
-    let parts = read_board(board["text"].as_str().unwrap_or_default());
-    let of = |title: &'static str| parts.iter().filter(move |p| p.0 == title).flat_map(|p| &p.1).filter(|i| i.text != "Nothing right now.");
-    let doing = of("Doing now").map(|i| ("◐", gold(), pearl(), i)).take(4);
-    let next = of("Next").map(|i| ("○", muted(), muted(), i));
-    for (sign, color, letters, item) in doing.chain(next).take(6) {
+    commands.spawn((ChildOf(into), words(format!("Next bus {}", bus.hour), 14.0, gold()), Node { margin: UiRect::bottom(px(4)), flex_shrink: 0.0, ..default() }));
+    if bus.parts.is_empty() {
+        commands.spawn((ChildOf(into), words("Nothing aboard yet", 14.0, muted())));
+    }
+    for (what, aboard) in bus.parts.iter().take(4) {
+        let (sign, color, letters) = if *aboard { ("◐", gold(), pearl()) } else { ("○", muted(), muted()) };
         let row = commands.spawn((ChildOf(into), Node { column_gap: px(8), flex_shrink: 0.0, ..default() })).id();
         commands.spawn((ChildOf(row), words(sign, 14.0, color)));
-        commands.spawn((ChildOf(row), words(first_words(&item.text, 48), 14.0, letters), TextLayout::no_wrap()));
+        commands.spawn((ChildOf(row), words(first_words(what, 48), 14.0, letters), TextLayout::no_wrap()));
     }
 }
 
@@ -673,6 +696,20 @@ mod tests {
         assert_eq!(beside("cove", [1.0, 0.0, 1.8]), Some(0));
         assert_eq!(beside("cove", [-1.0, 0.0, 0.0]), None);
         assert_eq!(beside("elsewhere", [1.0, 0.0, 0.0]), None);
+    }
+
+    #[test]
+    fn the_next_bus_is_the_first_that_has_not_left() {
+        let part = |what: &str, state: &str| serde_json::json!({ "what": what, "state": state });
+        let bus = |at: &str, state: &str, parts: Vec<Value>| serde_json::json!({ "at": at, "state": state, "parts": parts });
+        let all = serde_json::json!({ "bus": { "buses": [
+            bus("2026-12-28T04:30:00-07:00", "offered", vec![part("Gone", "good")]),
+            bus("2026-12-28T06:30:00-07:00", "looking", vec![part("Not this one", "out"), part("Kelp", "aboard"), part("Boat", "coming")]),
+            bus("2026-12-28T08:30:00-07:00", "planned", vec![]),
+        ] } });
+        assert_eq!(next_bus(&all), Some(Bus { hour: "06:30".into(), parts: vec![("Kelp".into(), true), ("Boat".into(), false)] }));
+        assert_eq!(next_bus(&serde_json::json!({ "bus": null })), None);
+        assert_eq!(next_bus(&serde_json::json!({ "bus": { "buses": [] } })), None);
     }
 
     #[test]

@@ -66,6 +66,14 @@ impl Hollow {
         (-INSIDE..4.0).contains(&p.z) && (-25.0..BACK_AT + 4.0).contains(&p.x) && (-6.0..7.0).contains(&p.y)
     }
 
+    /// How much rock is all round somebody there, 0 to 1. In the passage too, up to its way out behind the fall.
+    pub(super) fn rock(p: Vec3) -> f32 {
+        if !Self::holds(p) || p.y > 5.5 {
+            return 0.0;
+        }
+        ((-p.z - 0.5) / 6.0).min((BACK_AT + 1.0 - p.x) / 4.0).clamp(0.0, 1.0)
+    }
+
     /// 0 outside, 1 from ten metres in. `p` from the middle of the mouth's sill; the hill is towards less z.
     pub(super) fn inside(p: Vec3) -> f32 {
         let deep = ((-p.z - 0.5) / 9.5).clamp(0.0, 1.0);
@@ -78,7 +86,7 @@ impl Hollow {
 }
 
 /// Now and then a drop falls from the roof into the black pool, and the rock answers. Never evenly.
-fn drip(time: Res<Time>, caves: Query<(&Hollow, &Transform)>, ear: Single<&Transform, (With<PlayerCamera>, Without<Hollow>)>, mut due: Local<f32>, mut count: Local<u32>, mut splashes: MessageWriter<Splash>, mut ui: MessageWriter<ToUi>) {
+fn drip(time: Res<Time>, switches: Res<Switches>, caves: Query<(&Hollow, &Transform)>, ear: Single<&Transform, (With<PlayerCamera>, Without<Hollow>)>, mut due: Local<f32>, mut count: Local<u32>, mut splashes: MessageWriter<Splash>, mut ui: MessageWriter<ToUi>) {
     *due -= time.delta_secs();
     if *due > 0.0 {
         return;
@@ -88,13 +96,19 @@ fn drip(time: Res<Time>, caves: Query<(&Hollow, &Transform)>, ear: Single<&Trans
     // Two close together, then nothing for a while.
     *due = if luck(0) < 0.25 { 0.25 + 0.5 * luck(1) } else { 1.8 + 6.5 * luck(1) * luck(1) };
     let Ok((hollow, at)) = caves.single() else { return };
-    if Hollow::inside(ear.translation - at.translation) <= 0.0 {
+    if Hollow::inside(ear.translation - at.translation) <= 0.0 && !(switches.on("place_sounds") && Hollow::rock(ear.translation - at.translation) > 0.3) {
         return;
     }
-    let place = at.translation + hollow.pool + Vec3::new(luck(2) - 0.5, 0.0, luck(3) - 0.5) * 3.0;
+    let mut place = at.translation + hollow.pool + Vec3::new(luck(2) - 0.5, 0.0, luck(3) - 0.5) * 3.0;
+    // The passage is wet as well, and too far from the pool: there one falls somewhere near.
+    let passage = switches.on("place_sounds") && place.distance(ear.translation) > 13.0;
+    if passage {
+        let (turn, far) = (luck(2) * std::f32::consts::TAU, 1.5 + 5.0 * luck(3));
+        place = ear.translation + Vec3::new(turn.cos() * far, -1.5, turn.sin() * far);
+    }
     let (gain, way) = heard(&ear, place, 14.0);
     ui.write(ToUi::Sound { what: "drip", gain: gain * (0.45 + 0.55 * luck(4)), way });
-    if place.distance(ear.translation) < 20.0 {
+    if !passage && place.distance(ear.translation) < 20.0 {
         splashes.write(Splash { at: place, strength: 0.05 });
     }
 }
@@ -194,6 +208,14 @@ mod tests {
         // Nor is the pool under the waterfall, and in the passage behind it one hears it come.
         assert_eq!(Hollow::inside(Vec3::new(18.0, 0.4, -41.0)), 0.0);
         assert!((0.1..0.9).contains(&Hollow::inside(Vec3::new(10.0, 0.4, -42.0))));
+    }
+
+    #[test]
+    fn the_rock_answers_in_the_passage_and_not_outside() {
+        assert!(Hollow::rock(Vec3::new(-5.0, 0.0, -40.0)) == 1.0 && Hollow::rock(Vec3::new(8.0, 0.4, -42.0)) == 1.0);
+        for outside in [Vec3::new(0.0, 1.7, 2.0), Vec3::new(18.0, 0.4, -41.0), Vec3::new(0.0, 14.0, -20.0)] {
+            assert_eq!(Hollow::rock(outside), 0.0, "{outside}");
+        }
     }
 
     #[test]

@@ -12,6 +12,27 @@ use crate::area::{AreaHandles, CurrentArea, Held, Lore, Spot};
 use crate::messages::ToUi;
 use crate::state::Ease;
 
+/// Places on the island that are younger than its land, whose own names are in its `lore.json`: the eye and what it looks at.
+/// tests/views/island_cove_named.json photographs them.
+const LATER: [(&str, [f32; 3], [f32; 3]); 7] = [
+    ("lab", [-141.5, 11.6, 5.0], [-132.9, 9.8, -0.2]),
+    ("falls", [3.8, 5.5, 153.7], [-1.7, 6.0, 145.0]),
+    ("glow worms", [-8.2, 4.5, 148.9], [-12.0, 5.2, 152.0]),
+    ("course", [-63.6, 14.5, 59.9], [-76.1, 12.8, 62.2]),
+    ("lagoon", [172.6, 2.6, 104.2], [160.0, 1.4, 128.0]),
+    ("fishing boat", [38.0, 3.0, 219.0], [24.0, 1.2, 248.0]),
+    ("sailor", [174.4, 2.5, 103.4], [176.0, 2.1, 100.9]),
+];
+
+fn named(area: &str, mut places: BTreeMap<String, Spot>) -> BTreeMap<String, Spot> {
+    if area == "island_cove" {
+        for (name, pos, target) in LATER {
+            places.entry(name.into()).or_insert(Spot { pos, target, flying: false });
+        }
+    }
+    places
+}
+
 #[derive(Resource, Default, Debug, Clone)]
 pub struct Here {
     pub area: String,
@@ -104,7 +125,7 @@ fn hear(
             ToUi::Ready { area, name } => {
                 (here.area, here.name) = (area.clone(), name.clone());
                 here.held = current.as_ref().and_then(|c| c.def.held());
-                here.places = handles.as_ref().and_then(|h| lore.get(&h.lore)).map(|l| l.places.clone()).unwrap_or_default();
+                here.places = named(area, handles.as_ref().and_then(|h| lore.get(&h.lore)).map(|l| l.places.clone()).unwrap_or_default());
             }
             ToUi::Facing { turn } => here.turn = *turn,
             ToUi::Hud { mode, pos, target, feet, .. } => {
@@ -155,6 +176,20 @@ mod tests {
     use super::*;
     use bevy::asset::RenderAssetUsages;
     use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+
+    #[test]
+    fn the_later_places_are_on_the_island_only_and_are_the_ones_photographed() {
+        let old: BTreeMap<String, Spot> = [("lab".to_string(), Spot { pos: [1.0; 3], target: [2.0; 3], flying: false })].into();
+        assert_eq!(named("twinmoon_cove", old.clone()), old);
+        let now = named("island_cove", old);
+        assert!(now.len() == LATER.len() && now["lab"].pos == [1.0; 3], "what the land itself says goes first");
+        let views: Value = serde_json::from_str(include_str!("../../../tests/views/island_cove_named.json")).unwrap();
+        for ((name, pos, target), view) in LATER.iter().zip(views.as_array().unwrap()) {
+            assert_eq!(view["name"].as_str(), Some(name.replace(' ', "-").as_str()));
+            assert_eq!(serde_json::from_value::<Spot>(view.clone()).unwrap(), Spot { pos: *pos, target: *target, flying: false }, "{name}");
+        }
+        assert_eq!(views.as_array().unwrap().len(), LATER.len());
+    }
 
     #[test]
     fn the_nearest_place_within_reach_is_named() {
