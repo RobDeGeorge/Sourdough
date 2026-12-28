@@ -77,6 +77,8 @@ impl Plugin for LightsPlugin {
             (setup_sky_light, setup_lanterns, setup_beacon),
         )
         .init_resource::<Turn>()
+        .insert_resource(ShadowReach(std::env::var("MINDTIDE_SHADOWS").ok().and_then(|m| m.parse().ok()).unwrap_or(0.0)))
+        .add_systems(PostUpdate, shade_far_off)
         .add_systems(OnEnter(AppState::Playing), gather_round)
         .add_systems(Update, (flicker.in_set(Flickers), turn_beacon, ease_moon, wheel_heaven, turn_heaven.run_if(resource_exists::<Now>)))
         .add_systems(
@@ -103,7 +105,7 @@ fn setup_sky_light(mut commands: Commands, area: Res<CurrentArea>) {
         .build()
     } else {
         // One cascade has to cover everything: keep it near, where it shows.
-        moon_shadows(MOON_SHADOWS[0], false)
+        moon_shadows(MOON_SHADOWS[0], 0.0)
     };
     let [r, g, b] = area.def.look.moonlight;
     commands.spawn((
@@ -232,16 +234,49 @@ pub struct Flickers;
 /// How far off the moon's shadows are drawn in the browser.
 const MOON_SHADOWS: [f32; 2] = [45.0, 20.0];
 
-/// And on a fast machine a second, coarser map from there to here. Where the last one ends every shadow stops at
-/// once, in a straight line across the land: far enough off for nobody to see it.
+/// How far off sun and moon still throw shadows, in metres: a second, coarser map takes over where the near one
+/// ends. 0: by itself, `FAR_SHADOWS` on a fast machine and only the near one on others. May change at any moment;
+/// 45 or less is the near one alone. `MINDTIDE_SHADOWS=240` for pictures.
+#[derive(Resource, Clone, Copy, PartialEq, Debug, Default)]
+pub struct ShadowReach(pub f32);
+
 const FAR_SHADOWS: f32 = 240.0;
 
-fn moon_shadows(far: f32, more: bool) -> CascadeShadowConfig {
+impl ShadowReach {
+    fn metres(self, further: f32, ease: u8) -> f32 {
+        match self.0 {
+            _ if ease > 0 => 0.0,
+            asked if asked > 0.0 => asked.min(600.0),
+            _ if further > 1.2 => FAR_SHADOWS,
+            _ => 0.0,
+        }
+    }
+}
+
+/// Throws a shadow only while the second map is drawn: it stands too far off for the near one.
+#[derive(Component)]
+#[require(NotShadowCaster)]
+pub struct FarShade;
+
+fn shade_far_off(mut commands: Commands, (ease, further, reach): (Res<Ease>, Res<super::soft::Further>, Res<ShadowReach>), new: Query<Entity, Added<FarShade>>, all: Query<Entity, With<FarShade>>, mut was: Local<bool>) {
+    let on = reach.metres(further.0, ease.0) > MOON_SHADOWS[0];
+    let mut tell = |e: Entity| {
+        let mut tree = commands.entity(e);
+        if on { tree.try_remove::<NotShadowCaster>() } else { tree.try_insert(NotShadowCaster) };
+    };
+    if std::mem::replace(&mut *was, on) != on {
+        all.iter().for_each(&mut tell);
+    } else if on {
+        new.iter().for_each(&mut tell);
+    }
+}
+
+fn moon_shadows(far: f32, to: f32) -> CascadeShadowConfig {
     let near = CascadeShadowConfigBuilder { num_cascades: 1, minimum_distance: 0.1, maximum_distance: far, ..default() };
-    if !more {
+    if to <= far {
         return near.build();
     }
-    CascadeShadowConfigBuilder { num_cascades: 2, first_cascade_far_bound: far, maximum_distance: FAR_SHADOWS, ..near }.build()
+    CascadeShadowConfigBuilder { num_cascades: 2, first_cascade_far_bound: far, maximum_distance: to, ..near }.build()
 }
 
 fn turn_heaven(
@@ -321,7 +356,7 @@ fn grid_slides(before: Quat, after: Quat, place: Vec3) -> Vec2 {
 /// Without shadows the sun would shine through the roof, so in a house they stay.
 fn ease_moon(
     mut commands: Commands,
-    (ease, further): (Res<Ease>, Res<super::soft::Further>),
+    (ease, further, reach): (Res<Ease>, Res<super::soft::Further>, Res<ShadowReach>),
     area: Option<Res<CurrentArea>>,
     eye: Query<&Transform, With<PlayerCamera>>,
     mut was_in: Local<bool>,
@@ -330,7 +365,7 @@ fn ease_moon(
     let inside = area.zip(eye.single().ok()).is_some_and(|(area, e)| area.room_at(e.translation).is_some());
     let moved = std::mem::replace(&mut *was_in, inside) != inside && ease.0 >= 3;
     for (moon, light) in &mut moons {
-        if FULL_LIGHTING || !(ease.is_changed() || further.is_changed() || moved || light.is_added()) {
+        if FULL_LIGHTING || !(ease.is_changed() || further.is_changed() || reach.is_changed() || moved || light.is_added()) {
             continue;
         }
         let shaded = ease.0 < 3 || inside;
@@ -338,7 +373,7 @@ fn ease_moon(
             .entity(moon)
             .entry::<DirectionalLight>()
             .and_modify(move |mut l| l.shadow_maps_enabled = shaded);
-        commands.entity(moon).insert(moon_shadows(MOON_SHADOWS[(ease.0 >= 2) as usize], ease.0 == 0 && further.0 > 1.2));
+        commands.entity(moon).insert(moon_shadows(MOON_SHADOWS[(ease.0 >= 2) as usize], reach.metres(further.0, ease.0)));
     }
 }
 
