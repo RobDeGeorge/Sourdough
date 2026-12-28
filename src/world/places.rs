@@ -59,8 +59,7 @@ const THINGS: [Thing; 9] = [
 
 /// The boardwalk: along this x, from z to z.
 const WALK: (f32, [f32; 2]) = (150.0, [60.0, 94.0]);
-/// How long a piece is, and what it takes up with the gap to the next.
-const PIECE: f32 = 3.0;
+/// A piece is 3 m long; this is what it takes up with the gap to the next.
 const STEP: f32 = 3.06;
 /// Sand stands this high over a piece's origin, and its boards 4 cm above that.
 const BURIED: f32 = 0.05;
@@ -105,8 +104,9 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
     if !area.def.tiles || area.def.wood.is_none() {
         return;
     }
-    let mut left: Vec<Wait> = (0..THINGS.len()).filter(|&n| switches.on(THINGS[n].switch)).map(Wait::Thing).collect();
-    left.extend(switches.on("boardwalk").then_some(Wait::Walk));
+    let (hill, walk) = (switches.on("hill_stones"), switches.on("boardwalk"));
+    let mut left: Vec<Wait> = (0..THINGS.len()).filter(|&n| if THINGS[n].switch == "boardwalk" { walk } else { hill }).map(Wait::Thing).collect();
+    left.extend(walk.then_some(Wait::Walk));
     left.extend(switches.on("rock_steps").then_some(Wait::Steps));
     commands.insert_resource(Coming { file: assets.load(MODEL), left, paints: None });
 }
@@ -270,7 +270,7 @@ mod tests {
         let dune = |z: f32| 1.2 + 3.6 * (((z - 60.0) / 12.0).clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2).sin();
         let pieces = laid(60.0, 94.0, dune);
         assert!((11..=13).contains(&pieces.len()), "{}", pieces.len());
-        let end = |(z, y, q): (f32, f32, Quat), way: f32| Vec3::new(0.0, y, z) + q * Vec3::Z * PIECE / 2.0 * way;
+        let end = |(z, y, q): (f32, f32, Quat), way: f32| Vec3::new(0.0, y, z) + q * Vec3::Z * 1.5 * way;
         for w in pieces.windows(2) {
             let gap = end(w[0], 1.0).distance(end(w[1], -1.0));
             assert!(gap < 0.2, "{gap}");
