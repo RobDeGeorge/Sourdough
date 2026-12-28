@@ -1657,7 +1657,7 @@ back_to() {
 # Live as it was before, within a minute: for when what went live is broken. Nothing is built, and it waits for no turn.
 # It is a new commit on top, with the game of before and the notes and helpers of now: no history is lost.
 t_back() {
-  local who="" why="" list="" to="" c k now from began_at="" tree idx new began=$SECONDS paths=(src assets web tests Cargo.toml Cargo.lock)
+  local who="" why="" list="" to="" c k now from began_at="" tree idx new began=$SECONDS paths=(src vendor assets web tests Cargo.toml Cargo.lock)
   while [ $# -gt 0 ]; do case "$1" in --as) who=${2:-}; shift ;; --why) why=${2:-}; shift ;; --list) list=1 ;; *) to=$1 ;; esac; shift; done
   now=$(vouched main)
   if [ -n "$list" ]; then
