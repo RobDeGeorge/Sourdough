@@ -16,7 +16,7 @@ use super::Label;
 use crate::graphics::What;
 use crate::player::PlayerCamera;
 
-/// Until the board has been read, or when nobody answers.
+/// Until the bus has been read, or when nobody answers.
 pub const NO_NEWS: &str = "No news";
 
 /// What the menu is laid out for, in points; letters shrink and grow with the window so that it always fits.
@@ -59,7 +59,7 @@ pub struct Block {
     row: usize,
     at: usize,
 }
-/// The few lines of the board on the first page: `notes.rs` writes them.
+/// The next bus on the first page: `notes.rs` writes them.
 #[derive(Component)]
 pub struct InShort;
 
