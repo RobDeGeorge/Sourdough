@@ -771,7 +771,7 @@ mod tests {
     /// Every number of every point that grows on it, in one.
     fn fingerprint(recipe: &GrassRecipe, herbs: &HerbRecipe) -> u64 {
         let (mesh, shaped) = meadow();
-        let Grown { patches, beds: plots } = grown(&mesh, &shaped, recipe, herbs);
+        let Grown { patches, beds: plots, .. } = grown(&mesh, &shaped, recipe, herbs);
         let mut all = 0xcbf2_9ce4_8422_2325u64;
         let mut take = |bits: u32| all = (all ^ bits as u64).wrapping_mul(0x0100_0000_01b3);
         let mut patches: Vec<_> = patches.into_iter().collect();
@@ -807,7 +807,7 @@ mod tests {
         extremes[1].0.bounds().into_iter().chain(extremes[1].1.bounds()).for_each(|(v, _, most)| *v = most);
         let files = (crate::recipes::from_file::<GrassRecipe>(), crate::recipes::from_file::<HerbRecipe>());
         for (grass, herbs) in extremes.iter().chain([&files]) {
-            let Grown { patches, beds: plots } = grown(&mesh, &shaped, grass, herbs);
+            let Grown { patches, beds: plots, .. } = grown(&mesh, &shaped, grass, herbs);
             assert!(patches.values().all(|p| p.positions.iter().chain(&p.normals).flatten().chain(p.colors.iter().flatten()).all(|v| v.is_finite())));
             assert!(plots.values().all(|b| b.is_empty() || b.span().is_finite()));
         }

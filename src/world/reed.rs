@@ -355,7 +355,7 @@ mod tests {
     #[test]
     fn beds_leave_the_stream_and_the_path_free() {
         let line: Vec<Vec3> = (0..200).map(|i| Vec3::new(i as f32 * 0.25, 1.0 - i as f32 * 0.005, 0.0)).collect();
-        let s = Stream { mouth: Some(120), deep: vec![], pool: Still { middle: Vec3::ZERO, edge: vec![] }, line };
+        let s = Stream { mouth: Some(120), deep: vec![], pool: Still { middle: Vec3::ZERO, edge: vec![], rings: vec![] }, spring: None, line };
         let ways: Vec<Vec2> = (0..20).map(|i| Vec2::new(38.0, i as f32 * 1.5 - 14.0)).collect();
         let all = beside(&s, &ways);
         assert!((60..500).contains(&all.len()), "{} stands", all.len());
