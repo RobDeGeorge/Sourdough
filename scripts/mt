@@ -293,13 +293,19 @@ blend() {
 
 # A gzipped twin beside every big file, for the web server to send instead.
 squeeze() {
-  local f
+  # What has been squeezed before is kept by its content, whoever's folder it lay in: a pack of 300 MB took a minute and more,
+  # nearly all of it on files that were the same as last time.
+  local kept=$WORK/.squeezed
+  mkdir -p "$kept"; find "$kept" -type f -mtime +7 -delete 2>/dev/null || true
   find "$@" -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.glb' -o -name '*.json' -o -name '*.html' -o -name '*.land' -o -path '*/desktop/mindtide' \) -size +2k -print0 |
-    while IFS= read -r -d '' f; do
-      if [ ! -f "$f.gz" ] || [ "$f" -nt "$f.gz" ]; then
-        gzip -9nc "$f" >"$f.gz.new" && mv "$f.gz.new" "$f.gz"
-      fi
-    done
+    xargs -0 -r -n 4 -P 4 bash -c 'set -e; kept=$1; shift
+      for f; do
+        if [ -f "$f.gz" ] && ! [ "$f" -nt "$f.gz" ]; then continue; fi
+        rm -f "$f.gz" # if packing fails there is none, rather than that of the file before
+        k=$kept/$(sha256sum <"$f" | cut -c1-64).gz
+        if gzip -t "$k" 2>/dev/null; then touch "$k"; else gzip -9nc "$f" >"$k.$$"; mv "$k.$$" "$k"; fi
+        cp --reflink=auto "$k" "$f.gz.new"; mv "$f.gz.new" "$f.gz"
+      done' squeeze "$kept" || echo "NOTE  not everything could be squeezed: it is sent as it is" # going live must not stop halfway for this
 }
 
 t_export() {
@@ -899,14 +905,17 @@ t_tour() { # [start]; in brackets, so that what it stopped goes on again
   [ -f dist/desktop/files.json ] || { echo "FAIL  nothing is built here: scripts/mt desktop"; return 1; }
   rm -rf "$out"; mkdir -p "$out"
   trap go_on EXIT
+  local t; t=$(date +%s)
   hush 3500 || return 1
+  took "$(vouched 2>/dev/null)" "turn: all still" "$t"; t=$(date +%s)
   calm
+  took "$(vouched 2>/dev/null)" "turn: calm" "$t"
   bash "$TOOLS/scripts/desktop/tour.sh" "$out" "$TOOLS/scripts/look/spots.json" "$PWD" $live || return 1
   go_on
   [ -n "$live" ] || return 0
   cp "$out/new/one.log" "$out/desktop.log"; cp "$out/live/one.log" "$out/desktop-live.log"
   python3 "$TOOLS/scripts/desktop/speed.py" "$TOOLS/scripts/look/spots.json" "$out/speed.txt" "$(live_speed)" \
-    --live "$out"/live/{one,two}.log --new "$out"/new/{one,two}.log || return 1
+    --live $(ls "$out"/live/{one,two}.log 2>/dev/null) --new "$out"/new/{one,two}.log || return 1
   { python3 "$TOOLS/scripts/look/late.py" --desktop "$out/desktop.log" "$out/desktop-live.log" || echo "NOTE  late.py broke off"
     # How long until all of the world is there: live first, for the other to be laid beside.
     local who first; first=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))[0]["name"])' "$TOOLS/scripts/look/spots.json")
@@ -1000,6 +1009,7 @@ t_check() {
     cp -a "$TOOLS/scripts" "$tools/"
     MT_HERE=$PWD exec "$tools/scripts/mt" check "$@"
   fi
+  [ -n "${MT_ALONE:-}" ] || prepare "$MT_COMMIT"
   alone check "$@"
   own_tools
   put_there "$MT_COMMIT"
@@ -1031,6 +1041,110 @@ walks_once() {
   if [ -z "${MT_ROUTES:-}" ] && [ -f "$QUICK/$1-walks" ]; then echo "these very files have walked every route already, $(cat "$QUICK/$1-walks")"; else t_walk; fi
 }
 
+# All of a check but the measuring, on zion and before the turn: unit tests, walks and the players' program, side by side.
+# What passed is written down by the number of the game, and the turn then finds it done. What is missing there, for
+# whatever reason, is done in the turn as it always was: so nothing here decides that a check has passed.
+READY=$WORK/.ready TIMES=$WORK/.check-times.log
+took() { printf '%s  %s  %-18s %4d s  %s\n' "$(date '+%F %T')" "$1" "$2" "$(($(date +%s) - $3))" "${4:-}" >>"$TIMES"; }
+# Every tenth of them kora builds as well, after it has gone live. Another one than zion's? Then zion's count no longer.
+SAMPLE=$WORK/.sample
+sample() { # commit that is live now
+  local c=$1 at n; [ -f "$READY/equal" ] || return 0
+  n=$(($(cat "$READY/count" 2>/dev/null || echo 0) + 1)); echo "$n" >"$READY/count"
+  # The first three, then every tenth, and again after one that came to nothing.
+  [ "$n" -le 3 ] || [ $((n % ${SAMPLE_EVERY:-10})) = 0 ] || [ -f "$READY/sample-due" ] || return 0
+  touch "$READY/sample-due"
+  echo "this is the ${n}th from zion: kora builds it too, by the way, and compares: $READY/sample.log"
+  setsid "$LIVE/scripts/mt" sample "$c" >"$READY/sample.log" 2>&1 </dev/null &
+}
+t_sample() { # commit
+  local c at own; c=$(git rev-parse --verify "$1^{commit}")
+  [ -e "$SAMPLE/.git" ] || git worktree add -q --detach "$SAMPLE" "$c"
+  git -C "$SAMPLE" checkout -q --force --detach "$c" && git -C "$SAMPLE" clean -fdq || return 1
+  cd "$SAMPLE"; at=$(ready_program .) || { echo "zion's program for ${c:0:7} is no longer kept"; return 1; }
+  RUSTFLAGS=$("$TOOLS/scripts/elsewhere.sh" --flags) t_spare cargo build -q --locked --release || { echo "kora could not build it: nothing was compared"; return 1; }
+  own=$(sha256sum <target/release/mindtide | cut -c1-64)
+  if [ "$own" = "$(sha256sum <"$at/mindtide" | cut -c1-64)" ]; then echo "$(date '+%F %T') ${c:0:7} the same on zion and kora, $own" | tee -a "$READY/equal"; rm -f "$READY/sample-due"; return; fi
+  mv "$READY/equal" "$READY/equal.no-longer"
+  echo "$(date '+%F %T') ${c:0:7} IS NOT THE SAME on zion and kora. From now on kora builds the players' program itself"
+  "$LIVE/scripts/board" add next "URGENT: zion and kora no longer build the same players' program (${c:0:7}); kora builds it itself until this is found: $READY/sample.log" --as claude-8
+  return 1
+}
+# Such a program reaches players only while $READY/equal is there: it says which one kora built too, the same to the byte.
+ready_program() { # folder: where the players' program made from its sources lies, whole
+  local at; at=$READY/program-$("$TOOLS/scripts/elsewhere.sh" --number "$1" program | cut -c1-16)
+  [ -f "$at/sums.txt" ] && ( cd "$at" && sha256sum --quiet -c sums.txt ) >/dev/null 2>&1 && [ -f "$at/mindtide.gz" ] && echo "$at"
+}
+keep_program() { # folder that elsewhere.sh --release made: only if it is whole, and made from what lies here, as here
+  local d=$1 number at; number=$("$TOOLS/scripts/elsewhere.sh" --number . program); at=$READY/program-${number:0:16}
+  ( cd "$d" && [ "$(awk '{print $2}' sums.txt | sort | tr '\n' ' ')" = "mindtide what.txt " ] && sha256sum --quiet -c sums.txt ) &&
+    grep -qx "program $number" "$d/what.txt" && grep -qx "features none, release" "$d/what.txt" && grep -qx "paths the same everywhere" "$d/what.txt" && grep -qxF "$(rustc --version)" "$d/what.txt" || return 1
+  chmod 755 "$d/mindtide"; ! ldd "$d/mindtide" 2>&1 | grep 'not found' || return 1
+  rm -rf "$at.part"; cp -r "$d" "$at.part" && gzip -9nk "$at.part/mindtide" && rm -rf "$at" && mv "$at.part" "$at"
+}
+# Somebody measures there, or its owner plays: that says nothing about the walk. It waits, but not with the turn in hand.
+walk_on_zion() { # log, routes
+  local log=$1 rc until; shift
+  until=$((SECONDS + $([ -n "${MT_ALONE:-}" ] && echo 0 || echo "${WALK_PATIENCE:-300}")))
+  while :; do
+    rc=0; "$TOOLS/scripts/zion" walk "$@" >"$log" 2>&1 || rc=$?
+    case "$rc" in 0|1) return "$rc" ;; esac # walked, well or not
+    [ "$SECONDS" -lt "$until" ] || return "$rc"
+    sleep 15
+  done
+}
+ran() { # file that is there once it passed, file with what failed, word: whether it passed, failed, or never came to an end
+  if [ -f "$1" ]; then echo passed; elif grep -q "^$3" "$2" 2>/dev/null; then echo FAILED; else echo "not run"; fi
+}
+prepare() { # commit
+  local c=$1 key at=$WORK/.prepare began; key=$(vouched "$c"); began=$(date +%s)
+  [ -z "${MT_NO_ZION:-}" ] || return 0
+  mkdir -p "$READY"
+  (
+    exec {mine}>"$READY/.lock"; flock -n "$mine" || { echo "waiting: another check is being prepared on zion"; flock "$mine"; }
+    [ -e "$at/.git" ] || git worktree add -q --detach "$at" "$c"
+    git -C "$at" checkout -q --force --detach "$c" && git -C "$at" clean -fdq &&
+      python3 "$TOOLS/scripts/made.py" ready "$at" "$c" && python3 "$TOOLS/scripts/made.py" swap "$at" "$c" || exit 0
+    cd "$at"; mkdir -p target "$QUICK"; export MT_FIRST=1
+    ls -dt "$READY"/program-* 2>/dev/null | tail -n +7 | xargs -r rm -rf; find "$READY" -maxdepth 1 \( -name '*-tests' -o -name '*-failed' \) -mtime +7 -delete
+    name=$(git rev-parse HEAD | cut -c1-9) jobs=()
+    find target/zion -mindepth 1 -maxdepth 1 ! -name "$name*" -exec rm -rf {} + 2>/dev/null || true
+    if ! ready_program . >/dev/null && ! as_live src vendor assets/areas/index.json Cargo.toml Cargo.lock; then
+      ( t=$(date +%s); "$TOOLS/scripts/zion" build --release >target/release.log 2>&1 && keep_program "target/zion/$name-release" && said=built || said="not built: $(tail -1 target/release.log)"
+        took "$key" "zion: program" "$t" "$said" ) & jobs+=($!)
+    fi
+    if [ ! -f "$READY/$key-tests" ] || [ ! -f "$QUICK/$key-walks" ]; then
+      t=$(date +%s) tested="" some=""; rm -rf target/elsewhere target/zion.log
+      if "$TOOLS/scripts/zion" build >target/zion.log 2>&1 && from_elsewhere "$PWD/target/zion/$name" >target/from.log && [ -n "$tested" ]; then
+        echo "$tested passed on $(sed -n 's/^on //p' target/elsewhere/what.txt)" >"$READY/$key-tests"; took "$key" "zion: unit tests" "$t" "$tested passed"
+      else
+        # What failed must not go live without a word because it passes when repeated in the turn.
+        some=$(sed -n 's/^test \(.*\) \.\.\. FAILED$/\1/p' target/zion.log target/elsewhere/tests.log 2>/dev/null | sort -u | paste -sd' ' | cut -c1-300 || true)
+        [ -z "$some" ] || echo "unit tests on zion ($some)" >>"$READY/$key-failed"
+        took "$key" "zion: unit tests" "$t" "$([ -n "$some" ] && echo "FAILED: $some" || echo "not run to the end: $(tail -1 target/zion.log)")"
+      fi
+      if [ -f "$READY/$key-tests" ] && [ ! -f "$QUICK/$key-walks" ]; then
+        t=$(date +%s) routes=(tests/routes/*.json) walks=(); rm -f target/walks-*.log
+        for n in $(seq 0 $((${WALKS_ON_ZION:-2} - 1))); do
+          some=(); for i in "${!routes[@]}"; do [ $((i % ${WALKS_ON_ZION:-2})) != "$n" ] || some+=("${routes[$i]}"); done
+          [ ${#some[@]} = 0 ] || { walk_on_zion "target/walks-$n.log" "${some[@]}" & walks+=($!); }
+        done
+        well=1; for p in "${walks[@]}"; do wait "$p" || well=""; done
+        # As many routes must have said that nothing failed as there are routes: an empty run is no walk.
+        [ "$(cat target/walks-*.log | grep -c ' legs, 0 failed$')" = "${#routes[@]}" ] || well=""
+        if [ -n "$well" ]; then date '+%F %T, on zion' >"$QUICK/$key-walks"; took "$key" "zion: walks" "$t" "${#routes[@]} routes"
+        else
+          some=$(cat target/walks-*.log | grep -h '^FAIL' | paste -sd' ' | cut -c1-300 || true)
+          [ -z "$some" ] || echo "walks on zion ($some)" >>"$READY/$key-failed"
+          took "$key" "zion: walks" "$t" "$([ -n "$some" ] && echo "FAILED: $some" || echo "not walked to the end")"
+        fi
+      fi
+    fi
+    [ ${#jobs[@]} = 0 ] || wait "${jobs[@]}" || true
+  ) || true
+  echo "on zion, in $((($(date +%s) - began + 30) / 60)) min$([ -z "${MT_ALONE:-}" ] && echo ", before the turn"): unit tests $(ran "$READY/$key-tests" "$READY/$key-failed" unit), walks $(ran "$QUICK/$key-walks" "$READY/$key-failed" walks). $TIMES"
+}
+
 t_check-here() {
   local key; key=$(vouched)
   local to="$RESULTS/$key" kind=full
@@ -1052,18 +1166,20 @@ t_check-here() {
     [ -f "$QUICK/$key" ] || parts="test $parts"
   else parts="test walk desktop tour"; fi
   local tested="" MT_PROGRAM=""
-  case " $parts " in *" test "*|*" walk "*) from_zion ;; esac
+  if [ -f "$READY/$key-tests" ]; then tested=$(cat "$READY/$key-tests"); fi
+  if [ -z "$tested" ] || [ ! -f "$QUICK/$key-walks" ]; then case " $parts " in *" test "*|*" walk "*) from_zion ;; esac; fi
   for p in $parts; do
     # `batch` goes on after a part that failed and passed when repeated.
     if [ -n "$after" ]; then [ "$p" != "$after" ] || after=""; continue; fi
-    part "$p"
+    part "$p"; local t; t=$(date +%s)
     # In brackets, so that each takes its servers down with it.
     case "$p" in start) ( t_tour start ) ;; tour) ( t_tour ) ;; walk) walks_once "$key" ;; test) test_once ;; *) "t_$p" ;; esac
+    took "$key" "turn: $p" "$t"
   done
   part ""
   [ -z "$(git status --porcelain)" ] || { echo "FAIL  the check itself changed files:"; git status --short; exit 1; }
   rm -rf "$to"; mkdir -p "$to"
-  cp -a --reflink=auto dist "$to/dist"
+  cp -a --reflink=auto dist "$to/dist"; [ ! -f target/from-zion ] || cp target/from-zion "$to/"
   [ -z "${MT_MEMBERS:-}" ] || echo "$MT_MEMBERS" >"$to/members"
   echo "$MT_COMMIT" >"$to/commit"; echo "$MT_FROM" >"$to/from"; echo "$kind" >"$to/kind"
   if [ "$kind" != page ]; then
@@ -1078,6 +1194,7 @@ t_check-here() {
     python3 "$TOOLS/scripts/look/compare.py" "$last" "$to/pictures" "$to/since-last.jpg"
   fi
   if [ "$kind" != page ]; then rm -rf "$last"; mkdir -p "$last"; cp "$to"/pictures/*.png "$last/"; fi
+  if [ -s "$READY/$key-failed" ]; then MT_REPEATED+="${MT_REPEATED:+, }$(sort -u "$READY/$key-failed" | paste -sd';')"; fi
   [ -z "${MT_REPEATED:-}" ] || echo "NOTE  failed once and passed when repeated: $MT_REPEATED" | tee "$to/repeated"
   date '+%F %T' >"$to/passed"
   # Eight are kept; each holds a whole build. So are the last four that were live, for `back`.
@@ -1125,7 +1242,7 @@ from_zion() {
     echo "built $(sed -n "/^on /p" target/elsewhere/what.txt): the program that walks$([ -z "$tested" ] || echo ", and $tested unit tests passed there")"
   else tested=""; echo "NOTE  nothing from zion or rhea this time, so kora builds: $(tail -1 target/zion.log)"; fi
 }
-test_once() { if [ -n "$tested" ]; then echo "unit tests: $tested passed on $(sed -n "s/^on //p" target/elsewhere/what.txt)"; else t_test; fi; }
+test_once() { if [[ "$tested" == *" passed on "* ]]; then echo "unit tests: $tested"; elif [ -n "$tested" ]; then echo "unit tests: $tested passed on $(sed -n "s/^on //p" target/elsewhere/what.txt)"; else t_test; fi; }
 t_quick() {
   local walks="" dist="" tested=""
   while [ $# -gt 0 ]; do case "$1" in walks) walks=1 ;; --dist) dist=${2:?scripts/mt quick [walks] --dist <folder>}; shift ;; *) echo "scripts/mt quick [walks] [--dist <folder>]"; exit 1 ;; esac; shift; done
@@ -1194,6 +1311,7 @@ t_batch() {
     cp -a "$TOOLS/scripts" "$tools/"
     MT_HERE=$PWD exec "$tools/scripts/mt" batch
   fi
+  [ -n "${MT_ALONE:-}" ] || prepare "$(assemble "$MT_MEMBERS")"
   alone batch
   own_tools
   export MT_PART MT_FAILED; MT_PART=$(mktemp) MT_FAILED=$(mktemp)
@@ -1204,6 +1322,9 @@ t_batch() {
     git for-each-ref --sort=-creatordate --format='%(refname)' refs/batches | tail -n +17 | while read -r b; do git update-ref -d "$b"; done
     echo "== batch ${MT_COMMIT:0:7} on $(git log -1 --format='%h %s' main)"; sed 's/^/   /' <<<"$MT_MEMBERS"
     : >"$MT_PART"; : >"$MT_FAILED"
+    # Nothing to do unless something else went live meanwhile.
+    # Then with the turn in hand, so eight minutes at most: what is missing after that, kora does.
+    [ -n "$MT_AFTER" ] || timeout -k 20 "${TURN_PATIENCE:-480}" "$TOOLS/scripts/mt" prepare "$MT_COMMIT" || echo "NOTE  not all of it was ready on zion in time"
     put_there "$MT_COMMIT"
     if MT_HERE=$CHECKING quiet "$TOOLS/scripts/mt" check-here batch; then
       if [ "$(cat "$RESULTS/$(vouched "$MT_COMMIT")/kind")" != page ] && ! fast_enough "$RESULTS/$(vouched "$MT_COMMIT")/speed.txt"; then echo "too slow together: scripts/mt speed in each folder says which"; fi
@@ -1401,15 +1522,19 @@ GOING_LIVE=/home/kora/mindtide-board/.going-live
 # All that is built: dist/desktop, the program and the list of files. The launcher on the player's computer fetches it from
 # there: web/desktop/mindtide.py.
 t_desktop() { # a program built elsewhere, for measuring only
-  local new=dist.new/desktop
-  rm -rf dist.new; mkdir -p "$new"
+  local new=dist.new/desktop ready
+  rm -rf dist.new target/from-zion; mkdir -p "$new"
   if [ -n "${1:-}" ]; then cp "$1" "$new/mindtide"
+  elif [ -z "${MT_OWN_PROGRAM:-}" ] && [ -f "$READY/equal" ] && ready=$(ready_program .); then
+    echo "the players' program was built $(sed -n '/^on /p' "$ready/what.txt")"; cp "$ready/mindtide" "$new/mindtide"; cp "$ready/mindtide.gz" "$new/"; : >target/from-zion
   elif [ -f "$LIVE/dist/desktop/mindtide" ] && as_live src vendor assets/areas/index.json Cargo.toml Cargo.lock; then
     echo "the desktop program is as it is live"
     cp -a "$LIVE/dist/desktop/mindtide" "$new/mindtide"
     cp -a "$LIVE/dist/desktop/mindtide.gz" "$new/" 2>/dev/null || true
   else
-    if [ -n "${MT_ALONE:-}" ]; then one_build cargo build -q --release || return 1; else t_spare cargo build -q --release || return 1; fi
+    # Without the folder's name in it, as zion builds it. Only where checks run: such parts are of no use to another folder.
+    local flags="${RUSTFLAGS:-}"; ! [[ "$PWD" -ef "$CHECKING" || "$PWD" -ef "$SAMPLE" ]] || flags=$("$TOOLS/scripts/elsewhere.sh" --flags)
+    if [ -n "${MT_ALONE:-}" ]; then RUSTFLAGS=$flags one_build cargo build -q --release || return 1; else RUSTFLAGS=$flags t_spare cargo build -q --release || return 1; fi
     cp target/release/mindtide "$new/mindtide"
   fi
   find web/desktop -maxdepth 1 -type f -exec cp {} "$new/" \;
@@ -1636,7 +1761,7 @@ with open(at + ".new", "w") as f:
     json.dump(said, f)
 os.replace(at + ".new", at)
 P
-    if [ "$(cat "$d/kind")" != files ]; then put_live "$commit" "$d/dist"
+    if [ "$(cat "$d/kind")" != files ]; then put_live "$commit" "$d/dist"; [ ! -f "$d/from-zion" ] || sample "$commit"
     else
       put_live "$commit" "$d/dist" "$who"
       echo "live after the short check. The full check of what is live follows by itself, when nobody else needs the turn: $WORK/.after.log"
@@ -1691,7 +1816,8 @@ case "${1:-}" in
 esac
 if [ "${1:-} ${2:-}" = "spare cargo" ]; then rc=0; (cargo_away "${@:2}") || rc=$?; [ "$rc" = 75 ] || exit "$rc"; fi
 case "${1:-}" in
-  export|land|photo|new-area|test|walk|speed|turn|spare|compile|desktop|quick|batch|part-here|check|check-here|after|review|preview|deploy|back|workspace|tidy) cmd=$1; shift; "t_$cmd" "$@" ;;
+  export|land|photo|new-area|test|walk|speed|turn|spare|compile|desktop|quick|batch|part-here|check|check-here|after|review|preview|deploy|back|workspace|tidy|sample) cmd=$1; shift; "t_$cmd" "$@" ;;
+  prepare) prepare "${2:?which commit}" ;; # for `batch`, in its turn
   run) cargo run ;;
   ""|help|-h|--help) usage ;;
   # Said as a failure: a script that asked for something this copy lacks must not go on.
