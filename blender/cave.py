@@ -95,11 +95,18 @@ def hollow(p):
 
 
 def gate(p):
-    """The rock the mouth is in stands out of the slope, and hides where the ground is left open."""
-    out = egg(p, (1.7, 0.2, 0.9), (2.9, 3.5, 3.7))
-    crag = noise(p, 1.9, 7) * 0.55 + noise(p, 0.8, 8) * 0.22 + noise(p, 0.4, 9) * 0.07
-    bed = p[..., 2] + 0.12 * p[..., 1] + noise(p, 3.0, 10) * 0.3
-    return out + crag + 0.12 * np.sin(bed * 6.1)
+    """The wall round the mouth, a little thicker than the ground draws it (`cave` in island.py: three
+    metres up for each one in). Its edge runs back into that wall, so the rock of both is one; it hides
+    where the ground is left open."""
+    into, side, up = p[..., 0], p[..., 1], p[..., 2]
+    ragged = noise(p, 1.9, 7) * 0.8 + noise(p, 0.8, 8) * 0.3
+    # Lower on the south side, with a foot that reaches out on the north one.
+    far = np.hypot(np.maximum(np.abs(side - 0.25) - 1.9, 0) / 2.3, np.maximum(up - 3.3 - 0.35 * side, 0) / 1.9) + ragged * 0.28
+    thick = 0.62 * smooth(1.0, 0.25, far) - 0.22
+    thick = thick + 0.55 * smooth(1.6, 0.0, up) * smooth(1.2, 2.2, side) * smooth(4.4, 2.6, side) + 0.25 * smooth(0.9, 0.0, up) * smooth(-1.2, -2.0, side) * smooth(-3.8, -2.6, side)
+    bed = up + 0.16 * into + noise(p, 5.0, 1) * 0.5
+    crag = 0.10 * np.sin(bed * 5.2 + 1.5 * np.sin(bed * 1.7)) + noise(p, 0.9, 9) * 0.10 + noise(p, 0.4, 10) * 0.04
+    return (up - 3.0 * (into + thick + crag * smooth(1.1, 0.5, far))) / 10**0.5
 
 
 def rock(p):
@@ -173,7 +180,7 @@ def daylight(at, up, f):
     got /= many
     # What the walls hand on dies away along the way in.
     into = np.maximum(at[:, 0], 0)
-    handed = 0.42 * np.exp(-into / 9.0) + 0.02
+    handed = 0.50 * np.exp(-into / 9.5) + 0.02
     open_ = np.clip(got * 1.9 + handed, 0, 1)
     return np.where(at[:, 0] < 1.0, np.maximum(open_, 0.85 * smooth(1.0, -0.6, at[:, 0])), open_)
 

@@ -839,13 +839,16 @@ fn bed(points: &Points, patch: usize, s: Square, which: (usize, usize), steps: u
         return None;
     }
     let side = steps as u32 + 1;
-    let faces = (0..steps as u32).flat_map(|j| (0..steps as u32).flat_map(move |i| {
+    // Along the same diagonal as `ground`, or that comes through what lies flat on it.
+    let faces = (0..steps as u32).flat_map(|j| (0..steps as u32).map(move |i| (i, j))).flat_map(|(i, j)| {
         let [a, b, c, d] = [j * side + i, j * side + i + 1, (j + 1) * side + i + 1, (j + 1) * side + i];
-        [a, b, c, a, c, d]
-    }));
+        let h = |v: u32| at[v as usize][1];
+        if (h(a) - h(c)).abs() > (h(b) - h(d)).abs() { [a, b, d, b, c, d] } else { [a, b, c, a, c, d] }
+    });
+    let faces: Vec<u32> = faces.collect();
     Some(
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::MAIN_WORLD)
-            .with_inserted_indices(Indices::U32(faces.collect()))
+            .with_inserted_indices(Indices::U32(faces))
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, up)
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, cover)
