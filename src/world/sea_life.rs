@@ -33,6 +33,7 @@ use super::pseudo_rand;
 use super::tiles::{Land, Plan, Raw};
 use crate::area::{CurrentArea, FIRST_SPAWN, InArea};
 use crate::state::AppState;
+use crate::switches::Switches;
 
 /// Nothing grows further than this from where the player starts.
 const REACH: f32 = 34.0;
@@ -1088,7 +1089,7 @@ fn grow_lagoon(
     mut commands: Commands,
     mut lagoon: ResMut<Lagoon>,
     (land, plans, raws): (Res<Land>, Res<Assets<Plan>>, Res<Assets<Raw>>),
-    origin: Res<Origin>,
+    (origin, switches): (Res<Origin>, Res<Switches>),
     area: Res<CurrentArea>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut painted: ResMut<Assets<Painted>>,
@@ -1108,6 +1109,7 @@ fn grow_lagoon(
         return;
     }
     const STEP: f32 = 0.5;
+    let shells = switches.on("lagoon_shells");
     let many = (half * 2.0 / STEP) as usize + 1;
     let place = move |i: usize, j: usize| middle - half + Vec2::new(i as f32, j as f32) * STEP;
     let Some(high) = (0..many * many).map(|k| Some(land.spot(plan, &raws, place(k % many, k / many))?.high)).collect::<Option<Vec<f32>>>() else { return };
@@ -1119,7 +1121,7 @@ fn grow_lagoon(
                 let p = |i: usize, j: usize| { let at = place(i, j); Vec3::new(at.x, high[j * many + i], at.y) };
                 let [a, b, c, d] = [p(i, j), p(i, j + 1), p(i + 1, j + 1), p(i + 1, j)];
                 for (k, corners) in [[a, b, c], [a, c, d]].into_iter().enumerate() {
-                    if corners.iter().any(|p| p.y < sea + 1.3) {
+                    if corners.iter().any(|p| p.y < sea + if shells { 1.3 } else { 0.0 }) {
                         lie.cover(corners, false);
                         faces.push(Face::new(corners, ((j * many + i) * 2 + k) as u32 ^ 0x1A60_0000));
                     }
@@ -1132,7 +1134,9 @@ fn grow_lagoon(
                 on_the_bed(&mut grown, &lie, f, sea, true);
             }
             // What the tide leaves on its sand: shells, and a thin line of weed.
-            along_the_tide(&mut grown, &lie, f, sea);
+            if shells {
+                along_the_tide(&mut grown, &lie, f, sea);
+            }
         }
         grown
     }));

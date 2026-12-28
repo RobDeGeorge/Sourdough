@@ -416,7 +416,11 @@ impl GrassPaint {
 
     pub fn new(area: &CurrentArea, painted: &mut Assets<Painted>, switches: &Switches) -> Self {
         let recipes = &area.recipes;
-        let flowering = switches.on("flowers").then(|| (flowers::paint(area, painted), recipes.flowers.clone()));
+        let mut recipe = recipes.flowers.clone();
+        if !switches.on("sea_pinks") {
+            recipe.pinks.clear();
+        }
+        let flowering = switches.on("flowers").then(|| (flowers::paint(area, painted), recipe));
         let green = [(Kind::Grass, recipes.grass.colours()), (Kind::Herb, recipes.herbs.colours())].map(|(kind, colours)| {
             painted.add(Painted {
                 base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, ..default() },

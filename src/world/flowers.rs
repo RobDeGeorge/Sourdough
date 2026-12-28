@@ -68,7 +68,7 @@ pub struct FlowersRecipe {
     places: Vec<[f32; 3]>,
     elsewhere: f32,
     /// Where thrift covers the turf in cushions and little else flowers, as on a headland in the salt wind: x, z, how far.
-    pinks: Vec<[f32; 3]>,
+    pub(super) pinks: Vec<[f32; 3]>,
     stem: [f32; 3],
     leaf: [f32; 3],
     wind: f32,
