@@ -127,6 +127,8 @@ fn go_round(
         let slowest = &frames[frames.len() - (frames.len() / 20).max(1)..];
         let late = frames.iter().filter(|ms| **ms > LATE).count();
         println!("SPOT {} {:.2} {:.2} {:.2} {} {late}", rounds.spots[rounds.at].name, of(&frames), of(slowest), frames[frames.len() - 1], frames.len());
+        // The middle one: what one late picture does not shift.
+        println!("MIDDLE {} {:.3}", rounds.spots[rounds.at].name, frames[frames.len() / 2]);
         rounds.means.push(of(&frames));
         if let Some(dir) = std::env::var("MINDTIDE_SHOTS").ok().filter(|d| !d.is_empty()) {
             let shot = picture.map_or_else(Screenshot::primary_window, |p| Screenshot::image(p.0.clone()));
