@@ -14,7 +14,9 @@ HOT = {"zion": 85, "rhea": 92}  # card or processor: there we stand still, and g
 # Which threads are ours, six for each kind of work. On rhea all of ours share two of the slow
 # ones, and that is its limit (measured 27 December): four of them went from 45 to 91 C within two seconds, twenty threads to 100.
 CORES = {"zion": {"build": "0-2,8-10", "game": "3-5,11-13", "bake": "0-2,8-10", "blender": "3-5,11-13"},
-         "rhea": {"build": "12,13", "game": "12,13", "blender": "12,13", "pictures": "12,13"}}
+         # Blender on rhea: one thread to a fast core is 4 times as quick as two slow ones, and a tenth of the time over the limit.
+         # Four of them came to the same 100 C. Builds and the game were not measured there, so they stay as they were.
+         "rhea": {"build": "12,13", "game": "12,13", "blender": "0,2,4,6,8,10", "pictures": "0,2,4,6,8,10"}}
 LEAST_GB = {"zion": 15, "rhea": 20}
 SIDE_BY_SIDE = 2  # so many games of ours at once on zion, and one build beside them
 TOLD = re.compile(r"@@(waiting|working|temp|busy|refused|picture)\b")
