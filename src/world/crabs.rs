@@ -379,9 +379,9 @@ enum Part {
 #[derive(Component)]
 struct Of(usize);
 
-/// Where the crabs are, for whoever wants to look at one. Those that found no place are missing.
+/// Where the crabs are and their size, for whoever wants to look at one, and for the shade under them. Those that found no place are missing.
 #[derive(Resource, Default)]
-pub struct Whereabouts(pub Vec<Vec3>);
+pub struct Whereabouts(pub Vec<Vec4>);
 
 #[derive(Resource)]
 struct Crabs {
@@ -545,7 +545,7 @@ fn live(
         }
     }
     known.0.clear();
-    known.0.extend(crabs.all.iter().flatten().map(|c| c.at));
+    known.0.extend(crabs.all.iter().flatten().map(|c| c.at.extend(c.size)));
     for (part, of, mut at, mut shown) in &mut parts {
         let Some(crab) = &crabs.all[of.0] else { continue };
         let far = crab.at.distance(who);

@@ -354,7 +354,7 @@ fn take_photos(
     }
     *patience = 0;
     photos.frame += 1;
-    let crab = photos.views[index].crab.map(|n| crabs.0.get(n).copied().unwrap_or_default());
+    let crab = photos.views[index].crab.map(|n| crabs.0.get(n).copied().unwrap_or_default().truncate());
     if step == 0 && let Some(middle) = crab.or(photos.views[index].shoal.then_some(shoal.0)) {
         let view = &mut photos.views[index];
         (view.pos, view.target) = ((middle + Vec3::from(view.pos)).into(), (middle + Vec3::from(view.target)).into());
