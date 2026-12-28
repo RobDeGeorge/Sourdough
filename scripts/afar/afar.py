@@ -4,7 +4,7 @@ Both are the owner's own machines. We are `mindtide` there, without admin rights
 `guard.sh`, which stands still while a game runs, while the owner's toggle says BUSY, or while the card is too hot.
 Never send anything to the owner's dashboard from zion: what comes from there counts as the owner's own answer.
 """
-import contextlib, fcntl, os, re, shlex, subprocess, sys, threading, time
+import contextlib, fcntl, os, re, shlex, stat, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 SCRIPTS = os.path.dirname(HERE)
@@ -132,13 +132,23 @@ def full(host, what, many=1):
 
 @contextlib.contextmanager
 def place(host, what, many=1):
-    """One of so many places for `what` on that machine; gives its number, and waits while all are taken."""
-    told = False
-    while not (got := next(((n, lock) for n in range(many) if (lock := grab(f".{host}-{what}-{n}.lock"))), None)):
+    """One of so many places for `what` on that machine; gives its number, and waits while all are taken.
+    A full check (MT_FIRST) gets the next one that falls free: everybody's going live waits for it. What runs, runs on."""
+    told, name = False, f".{host}-{what}-first.lock"
+    first = open(os.path.join(WORK, name), "a") if os.environ.get("MT_FIRST") else None
+    if first:
+        fcntl.flock(first, fcntl.LOCK_SH)
+    while not (got := (first or not taken(name)) and next(((n, lock) for n in range(many) if (lock := grab(f".{host}-{what}-{n}.lock"))), None)):
         if not told:
             print(f"waiting: {'another ' + what + ' goes' if many == 1 else f'{many} {what}s go'} on {host} already", flush=True)
+            told = time.monotonic()
+        elif told is not True and time.monotonic() - told > 30 and not first and not stat.S_ISREG(os.fstat(1).st_mode):
+            # Into a file nobody stands by and waits. Half of four hours went by that way.
+            print("still in line: start me with run_in_background and go on with something else", flush=True)
             told = True
         time.sleep(1)
+    if first:
+        first.close()
     try:
         yield got[0]
     finally:
