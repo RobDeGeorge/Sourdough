@@ -895,6 +895,21 @@ impl<C: BaseAudioContext> Synth<C> {
                     self.ring(to, f * 0.98, f * (1.8 - 0.12 * n as f32), 0.05 + 0.022 * n as f32, 0.30 * left, late);
                 }
             }
+            // Fat round a steak in a hot pan: a fine wet hiss, and in it the bubbles that burst one by one.
+            "sizzle" => {
+                let f = r!(4200.0, 6800.0);
+                burst!(puff(Bandpass, f, f * 0.92, 0.55, r!(0.35, 0.75), r!(0.05, 0.09)).attack(0.09));
+                for _ in 0..3 + (self.dice.roll() * 4.0) as u32 {
+                    let f = r!(2600.0, 7600.0);
+                    burst!(puff(Bandpass, f, f, 2.2, r!(0.003, 0.010), r!(0.06, 0.26)).delay(r!(0.0, 0.42)));
+                }
+            }
+            "fat_pop" => {
+                let f = r!(1500.0, 2400.0);
+                burst!(puff(Bandpass, f * 1.8, f, 1.2, 0.022, 0.65));
+                self.ring(to, f * 0.42, f * 0.30, 0.018, 0.12, 0.0);
+                burst!(puff(Highpass, 4200.0, 5200.0, 0.7, 0.16, 0.10).attack(0.01).delay(0.012));
+            }
             "knock_stone" => {
                 let f = r!(1700.0, 2600.0);
                 self.ring(to, f, f, 0.035, 0.25, 0.0);
@@ -920,8 +935,8 @@ impl<C: BaseAudioContext> Synth<C> {
 }
 
 /// Everything `play` knows.
-pub const SOUNDS: [&str; 21] = [
-    "step_sand", "step_grass", "step_dirt", "step_stone", "step_wood", "step_water", "splash", "flare", "hiss", "catch", "oar", "gull", "rung", "hood", "legs", "touchdown", "clang", "knock_heavy", "knock_light", "knock_stone", "drip",
+pub const SOUNDS: [&str; 23] = [
+    "step_sand", "step_grass", "step_dirt", "step_stone", "step_wood", "step_water", "splash", "flare", "hiss", "catch", "oar", "gull", "rung", "hood", "legs", "touchdown", "clang", "knock_heavy", "knock_light", "knock_stone", "drip", "sizzle", "fat_pop",
 ];
 
 
