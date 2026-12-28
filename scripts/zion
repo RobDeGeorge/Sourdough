@@ -26,7 +26,7 @@ Unit tests and undrawn walks belong here rather than on kora. On rhea Blender go
 If the owner starts a game or sets BUSY, the work stands still at once, and after ten minutes it is ended.
 Ends with 75 if neither is ours to use now: then build on kora (scripts/mt quick); pictures and walks wait.
 """
-import atexit, contextlib, fcntl, glob, hashlib, json, os, shlex, shutil, subprocess, sys, tempfile
+import atexit, contextlib, fcntl, glob, hashlib, json, os, shlex, shutil, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "afar"))
 sys.dont_write_bytecode = True
 import afar
@@ -42,6 +42,7 @@ def builder(release):
     src = "src-release" if release else "src"
     return "release" if release else "build", src, (f"export PATH=$HOME/rust/bin:$PATH CARGO_TARGET_DIR=$HOME/target BEVY_ASSET_ROOT=$HOME/{src}; "
                                                     f"{'renice -n 19 $$ >/dev/null; ' if release else ''}cd ~/{src} && ")
+COMPILES = os.path.join(os.environ.get("MINDTIDE_DASHBOARD", "/home/kora/mindtide-board/dashboard"), "compiles.log")
 HOST = "zion"  # or rhea, see `choose`
 KEEP, FEW, ROOM = 6, 3, 30  # so many commits stay there, besides those in use; only FEW when less than ROOM GB of disk are free
 BAD = ("failed to process", "shaders are still not built", "panicked at")
@@ -266,6 +267,7 @@ def build(what, commit, lies, release=False, beside=False):
                 if not there(whole):
                     afar.sync(HOST, [os.path.join(afar.SCRIPTS, "elsewhere.sh")], ".guard/")
                     afar.ssh(HOST, f"rm -rf out/{name} out/{name}.part")
+                    count("build", "tests")
                     code = afar.run(HOST, first + f"bash ~/.guard/elsewhere.sh {'--release ' if release else ''}. {commit} ~/out/{name}", beside=beside, low=5, cores="build")  # short of memory, the build goes before the games
                     made = True
                     if code:
@@ -342,6 +344,13 @@ def choose(what, lies, only, beside):
     return lock or (HOST == "zion" and afar.together(HOST))
 
 
+def count(*kinds):
+    """For the owner's dashboard: how many whole builds and runs of the unit tests a day has. mt counts kora's."""
+    with contextlib.suppress(OSError), open(COMPILES, "a") as f:
+        for kind in filter(None, kinds):
+            f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} {kind} {HOST} {os.path.basename(os.getcwd())}\n")
+
+
 def cargo(words):
     """Any cargo command, on what lies here. Only its words come back, and the program if it built one."""
     built = words[0] in ("build", "b")
@@ -356,6 +365,7 @@ def cargo(words):
         sent = f"target/zion/program.{os.getpid()}"
         if built:  # not every build makes a program (--tests): the last agent's must not pass for this one's
             afar.ssh(HOST, f"rm -f target/{folder}/mindtide")
+        count({"b": "build", "build": "build", "t": "tests", "test": "tests"}.get(words[0]))
         code = afar.run(HOST, first + "cargo " + shlex.join(words), low=5, cores="build")
         built = built and code == 0 and there(f"test -x target/{folder}/mindtide")
         if built:

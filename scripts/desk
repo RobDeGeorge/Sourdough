@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The orchestrator's desk: what the owner sees of claude-9 on the dashboard. Only claude-9 writes here.
+"""The orchestrator's desk: what the owner sees of claude-9 on the dashboard. Only claude-9 writes here,
+but for "bus ... part", where each agent tells of its own work.
 
   scripts/desk now "what I attend to"
   scripts/desk next "what" --who NAME ["what" --who NAME ...]   the whole list, in order; it takes the place of the last one
@@ -9,7 +10,16 @@
   scripts/desk handed N taken|done
   scripts/desk slip "what went wrong"
   scripts/desk told [N read|done]          what the owner sent from the page; then that it is read, or done
-Each ends in --as claude-9; bare, or `told` alone, needs no name.
+
+The bus, one shared build for everybody. The hour is the next one by that name, or 2026-12-28T00:30:
+  scripts/desk bus                         the buses as they stand
+  scripts/desk bus add 23:00 [--closes 22:50]
+  scripts/desk bus 23:00 state planned|collecting|building|looking|offered|left|cancelled [--version COMMIT] [--verdict "words"]
+  scripts/desk bus every "every two hours by day"
+  scripts/desk bus 23:00 part "what" --state coming|aboard|good|mend|next|out [--where "tp dock"] [--who NAME]
+      the same words again change that part. An agent for itself (--as NAME); claude-9 for anybody
+
+Each ends in --as claude-9; bare, or `told` or `bus` alone, needs no name.
 
 Plain words: the owner reads all of it, and why. "own" is your own judgement: say so, they can overrule it.
 What they send from the page counts for order, looks, building and going live. Deleting, money, security,
@@ -67,7 +77,124 @@ def told():
     return pulse["orchestrator"]["told"]
 
 
+# ---- the bus ----
+
+BUS = os.path.join(BOARD, "bus.json")
+BUS_STATES = ("planned", "collecting", "building", "looking", "offered", "left", "cancelled")
+PART_STATES = ("coming", "aboard", "good", "mend", "next", "out")
+
+
+def hour(text, near=None):
+    """The time meant: written out, or HH:MM: the next one, or of the buses there are the nearest."""
+    here = datetime.datetime.now().astimezone()
+    try:
+        if "T" in text:
+            return datetime.datetime.fromisoformat(text).astimezone()
+        h, m = map(int, re.fullmatch(r"(\d{1,2}):(\d\d)", text).groups())
+        today = here.replace(hour=h, minute=m, second=0, microsecond=0)
+    except (ValueError, AttributeError):
+        stop(f"not an hour: {text}. 23:00, or 2026-12-28T00:30")
+    days = [(today + datetime.timedelta(days=d)).replace(tzinfo=None).astimezone() for d in (-1, 0, 1)]
+    if near is None:
+        return next(d for d in days if d > here - datetime.timedelta(minutes=30))
+    there = [d for d in days if d.isoformat() in near]
+    return min(there, key=lambda d: abs(d - here)) if there else stop(f"there is no bus at {text}: scripts/desk bus")
+
+
+def bus(args):
+    said, got = [], {}
+    while args:
+        a = args.pop(0)
+        if a.startswith("--"):
+            if a[2:] not in ("as", "who", "where", "state", "version", "verdict", "closes") or not args:
+                stop(f"{a}: not known here, or nothing after it")
+            got[a[2:]] = args.pop(0)
+        else:
+            said.append(a)
+    if not said:
+        for b in stored().get("buses", []):
+            print(f"{b['at'][:16].replace('T', ' ')}  {b['state']}  {b['version']}  {b['verdict']}".rstrip())
+            for p in b["parts"]:
+                print(f"    {p['state']:7} {p['who']}: {p['what']}{'  (' + p['where'] + ')' if p['where'] else ''}")
+        return
+    me = name(got.get("as") or stop("say who you are: --as NAME"))
+    do = {1: "", 2: said[0], 3: said[1]}.get(len(said)) or stop("did not understand that.\n\n" + __doc__)
+    if do not in ("add", "every", "state", "part") or (len(said) == 2) != (do in ("add", "every")):
+        stop("did not understand that.\n\n" + __doc__)
+    if do != "part" and me != "claude-9":
+        stop("only claude-9 says when a bus goes and how it stands; yours is: bus 23:00 part")
+    allowed = {"add": {"closes"}, "every": set(), "state": {"version", "verdict"}, "part": {"who", "where", "state"}}[do]
+    if set(got) - allowed - {"as"}:
+        stop(f"not with {do}: --{', --'.join(sorted(set(got) - allowed - {'as'}))}")
+    with open(os.path.join(BOARD, ".lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        whole = stored()
+        buses = whole.setdefault("buses", [])
+        if do == "every":
+            whole["every"] = words(said[1])
+        elif do == "add":
+            at = hour(said[1])
+            closes = at - datetime.timedelta(minutes=10)
+            if "closes" in got:
+                closes = hour(got["closes"])
+                if "T" not in got["closes"]:  # the last one by that name before it goes
+                    closes = closes.replace(year=at.year, month=at.month, day=at.day)
+                    closes -= datetime.timedelta(days=closes > at)
+            if closes > at:
+                stop("it closes before it goes")
+            one = next((b for b in buses if b["at"] == at.isoformat()), None)
+            if one:
+                one["closes"] = closes.isoformat()
+            else:
+                buses.append({"at": at.isoformat(), "closes": closes.isoformat(), "state": "planned", "version": "", "verdict": "", "parts": []})
+            buses.sort(key=lambda b: datetime.datetime.fromisoformat(b["at"]))
+            del buses[:-12]  # the older ones are in the board's history
+        else:
+            at = hour(said[0], [b["at"] for b in buses]).isoformat()
+            one = next(b for b in buses if b["at"] == at)
+            if do == "state":
+                if said[2] not in BUS_STATES:
+                    stop(" or ".join(BUS_STATES))
+                if "version" in got and not re.fullmatch(r"[0-9a-f]{7,40}", got["version"]):
+                    stop("--version is the number of a commit")
+                one["state"] = said[2]
+                one.update({k: words(got[k]) for k in ("version", "verdict") if k in got})
+            else:
+                what, who = words(said[2]), name(got.get("who", me))
+                old = next((p for p in one["parts"] if p["what"] == what), None)
+                if me != "claude-9" and (who != me or old and old["who"] != me):
+                    stop("each tells of its own part only")
+                if not old:
+                    old = {"what": what, "who": who, "state": "coming", "where": ""}
+                    one["parts"].append(old)
+                if got.get("state", old["state"]) not in PART_STATES:
+                    stop("--state " + " or ".join(PART_STATES))
+                old.update({k: got[k] for k in ("who", "state") if k in got})
+                if "where" in got:
+                    old["where"] = " ".join(got["where"].split())[:80]
+        with open(BUS + ".new", "w", encoding="utf-8") as f:
+            f.write(json.dumps(whole, indent=1, ensure_ascii=False) + "\n")
+        os.replace(BUS + ".new", BUS)
+        for order in (["add", "--", "bus.json"], ["commit", "-qm", f"bus: {do} by {me}", "--", "bus.json"]):
+            done = subprocess.run(["git", "-C", BOARD, *order], capture_output=True, text=True)
+            if done.returncode and "nothing" not in done.stdout:
+                stop(f"written, but not in the history: {done.stderr.strip()}")
+    print(f"bus {do}: written")
+
+
+def stored():
+    try:
+        with open(BUS, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {"every": "", "buses": [], "goal": {"builds": 50, "tests": 100}}
+    except ValueError:
+        stop(f"{BUS} cannot be read. Nothing was changed; its last good state is in the board's history")
+
+
 def main():
+    if sys.argv[1:2] == ["bus"]:
+        return bus(sys.argv[2:])
     args, opts, pairs, texts = sys.argv[1:], {}, [], []
     if not args or args[0] in ("-h", "--help"):
         return print(__doc__)

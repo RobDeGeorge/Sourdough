@@ -760,6 +760,15 @@ room_for() {
   [ -z "${MT_ALONE:-}" ] || [ "$most" != 5400 ] || need=$((need - 1200))
   at_least "$need"
 }
+# For the owner's dashboard: whole builds and runs of the unit tests. scripts/zion counts zion's and rhea's.
+count_compile() {
+  local a
+  for a in "$@"; do case "$a" in
+    build|b) a=build ;; test|t) a=tests ;; check|c|clippy|--version) return 0 ;; *) continue ;;
+  esac
+  { echo "$(date +%Y-%m-%dT%H:%M:%S%z) $a kora ${PWD##*/}" >>"${MINDTIDE_DASHBOARD:-/home/kora/mindtide-board/dashboard}/compiles.log"; } 2>/dev/null || true
+  return 0; done
+}
 one_build() {
   local compiling mine rc=0 need said="" began=$SECONDS back=1200 a me usual=2000 most few="" at use
   for a in "$@"; do case "$a" in test|t|check|c|clippy|--version) back=0 ;; --release|-r) back=1200 usual=4200; break ;; --) break ;; esac; done
@@ -787,6 +796,7 @@ one_build() {
         echo "$most" >"$COMPILING.most"
         engine_parts "$@" || true
         a=$(mktemp "$TMPDIR/began-XXXXXX"); engine_key >"$a"
+        count_compile "$@"
         MT_COMPILING=1 "$@" || rc=$?
         engine_mark "$a" "$rc" "$@"; rm -f "$a"
         exec {compiling}>&-; return $rc
