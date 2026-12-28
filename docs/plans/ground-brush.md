@@ -23,7 +23,7 @@ and mark the 32 m patches under the brush as old. What has asked already must as
 | buildings, camp, yard, course, fixed things | They do not move, so the ground there is locked, with 3 m round them, fading out so that no step shows |
 | seams | A point on the rim of two tiles gets the same strokes in both, so they meet. The coarse land far off is worked out from the same strokes at its own points; the skirts that hide its cracks today are kept |
 | shade | Sunlight, moonlight and cast shadows are live and right at once. The soft baked shade in hollows stays as it was: a new pit is a little too light, a levelled one a little too dark. Mended later by working it out for the changed patches |
-| never under the ground | Drawn and solid ground change in the same frame; whoever stands there is lifted with it, and loose things too. A test drops a player on every kind of stroke. At most 1.5 m a second, and no steeper than 60 degrees |
+| never under the ground | Drawn and solid ground change in the same frame; whoever stands there is lifted with it, and loose things too. A test drops a player on every kind of stroke. At most 1.5 m a second, and no steeper than 43 degrees: past 44 no herbs grow and turf looks painted on, past 48 nobody walks. Higher hills take a wider brush |
 | limits | Between -16 and 60 m; steps of 4 mm; nothing finer than about a metre. No overhangs, no caves |
 
 **Where it does not work.** The largest gap first: **the cove itself**, a square 120 m wide round the lighthouse, dock and house. Its ground

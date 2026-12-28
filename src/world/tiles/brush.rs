@@ -13,8 +13,9 @@ use super::*;
 
 /// Metres a second in the middle of the brush.
 const RATE: f32 = 1.5;
-/// The steepest it makes: 60 degrees, as metres up to a metre along.
-const STEEPEST: f32 = 1.73;
+/// The steepest it makes, as metres up to a metre along: 43 degrees. Past 44 no herbs grow (`grass.rs`) and turf looks
+/// painted on; past 48 nobody walks. For more height, a wider brush.
+const STEEPEST: f32 = 0.94;
 /// It digs no deeper than this over the sea, and piles no higher than that.
 const LOWEST: f32 = 0.6;
 const HIGHEST: f32 = 60.0;
@@ -178,6 +179,17 @@ fn lay(layers: &mut HashMap<IVec2, Layer>, plan: &Plan, dab: Dab, mut write: imp
     true
 }
 
+/// How far a body goes along when the ground under it goes from one height to another. Who stands on it stays on it. Who
+/// hangs in the air is only pushed up, but never comes under it.
+fn along(feet: f32, was: f32, now: f32, stands: bool) -> f32 {
+    match feet - was {
+        // Under it already: in a cave, or below something.
+        above if above < -0.4 => 0.0,
+        above if stands && above < 0.4 => now - was,
+        _ => (now - feet).max(0.0),
+    }
+}
+
 /// Whether the brush may work there: its middle on the map.
 fn allowed(plan: &Plan, area: &CurrentArea, at: Vec2, half: f32) -> bool {
     let inside = area.def.own_ground.is_some_and(|own| at.abs().max_element() < own + OFF + half);
@@ -244,7 +256,7 @@ pub(super) fn paint(
             let place = |p: Vec3| p.xz() - a.origin.here(IVec2::ZERO);
             // Whoever and whatever stands there goes along.
             let high = |raws: &Assets<Raw>, p: Vec3| if place(p).distance(here) < dab.half { land.spot(plan, raws, place(p)).map(|s| s.high) } else { None };
-            let feet = player.iter().next().filter(|m| m.ground.is_some()).and_then(|m| Some((m.pos.y - m.half(), high(&a.raws, m.pos)?))).filter(|(feet, ground)| (feet - ground).abs() < 0.4);
+            let feet = player.iter().next().and_then(|m| Some((m.pos.y - m.half(), high(&a.raws, m.pos)?, m.ground.is_some())));
             let lying: Vec<(Entity, f32)> = loose.iter().filter_map(|(e, t)| Some((e, high(&a.raws, t.translation)?, t.translation.y))).filter(|(_, ground, y)| (-0.3..1.5).contains(&(y - ground))).map(|(e, ground, _)| (e, ground)).collect();
             let raws = &mut a.raws;
             worked = lay(&mut layers.tiles, plan, dab, |tile, layer, points| {
@@ -254,10 +266,10 @@ pub(super) fn paint(
             });
             if worked {
                 let high = |p: Vec3| land.spot(plan, &a.raws, place(p)).map(|s| s.high);
-                if let (Some((_, was)), Some(mut m)) = (feet, player.iter_mut().next())
+                if let (Some((feet, was, stands)), Some(mut m)) = (feet, player.iter_mut().next())
                     && let Some(now) = high(m.pos)
                 {
-                    m.pos.y += now - was;
+                    m.pos.y += along(feet, was, now, stands);
                 }
                 for (thing, was) in lying {
                     if let Ok((_, mut t)) = loose.get_mut(thing)
@@ -486,9 +498,19 @@ mod tests {
         let (layers, _, done) = hold(&plan, Vec2::new(40.0, 40.0), 0.025, 2000);
         assert!(done < 2000);
         let steepest = |l: &HashMap<IVec2, Layer>| (0..plan.points * plan.points).map(|k| l[&IVec2::ZERO].sum(&plan, k, [0.0; 3]).1.length()).fold(0.0, f32::max);
-        assert!((1.6..1.74).contains(&steepest(&layers)), "{}", steepest(&layers));
+        assert!((0.8..0.95).contains(&steepest(&layers)), "{}", steepest(&layers));
         let (layers, _, _) = hold(&plan, Vec2::new(40.0, 40.0), -0.025, 2000);
-        assert!(steepest(&layers) < 1.74);
+        assert!(steepest(&layers) < 0.95);
+    }
+
+    #[test]
+    fn nobody_comes_under_the_ground() {
+        assert_eq!(along(5.0, 5.0, 6.0, true), 1.0);
+        assert_eq!(along(5.0, 5.0, 4.0, true), -1.0, "goes down with it");
+        assert_eq!(along(5.2, 5.0, 6.0, false), 0.8000002, "in the air, and the ground comes up to the feet");
+        assert_eq!(along(9.0, 5.0, 6.0, false), 0.0, "high over it");
+        assert_eq!(along(5.2, 5.0, 4.0, false), 0.0, "whoever flies does not fall with it");
+        assert_eq!(along(2.0, 5.0, 6.0, true), 0.0, "in a hall under the hill");
     }
 
     #[test]
