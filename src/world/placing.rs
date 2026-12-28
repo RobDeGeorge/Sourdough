@@ -20,6 +20,7 @@ use crate::area::{CurrentArea, InArea};
 use crate::messages::{ToGame, ToUi};
 use crate::player::{CameraSystems, IntentSystems, Player, PlayerCamera, PlayerIntent};
 use crate::state::{AppState, PanelOpen};
+use crate::switches::Switches;
 
 /// How far the hand reaches, and how far a thing is held where there is nothing to put it on.
 const REACH: f32 = 60.0;
@@ -84,9 +85,9 @@ fn changed(on: bool, mut was: Local<bool>) -> bool {
     std::mem::replace(&mut *was, on) || on
 }
 
-fn switch(mut asked: MessageReader<ToGame>, mut placing: ResMut<Placing>, mut all: ResMut<Placed>, area: Res<CurrentArea>, mut ui: MessageWriter<ToUi>) {
+fn switch(mut asked: MessageReader<ToGame>, switches: Res<Switches>, mut placing: ResMut<Placing>, mut all: ResMut<Placed>, area: Res<CurrentArea>, mut ui: MessageWriter<ToUi>) {
     for _ in asked.read().filter(|a| matches!(a, ToGame::Placing)) {
-        placing.on = !placing.on;
+        placing.on = !placing.on && switches.on("build");
         if placing.on {
             placing.kinds = all.kinds();
         } else {

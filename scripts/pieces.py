@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Single things to place in build mode (M in the game, scripts/build on kora), lifted out of the files where many lie together:
-`assets/things/kit/<name>.glb`, one thing each, standing in the middle on its foot. No Blender, no textures: the game paints
+`assets/things/kit/<name>.glb`, one thing each, standing in the middle on its foot. No Blender: the game paints
 them by the names of their materials.
 
   scripts/pieces.py            makes all of PIECES anew
@@ -79,19 +79,30 @@ class Out:
         self.j["accessors"].append({**a, "bufferView": len(self.j["bufferViews"]) - 1})
         return len(self.j["accessors"]) - 1
 
-    def paint(self, look):
+    def picture(self, src, i):
+        texture, image = src.j["textures"][i], src.j["images"][src.j["textures"][i]["source"]]
+        view = src.j["bufferViews"][image["bufferView"]]
+        self.bin += b"\0" * (-len(self.bin) % 4)
+        self.j["bufferViews"].append({"buffer": 0, "byteOffset": len(self.bin), "byteLength": view["byteLength"]})
+        self.bin += src.bin[view.get("byteOffset", 0):view.get("byteOffset", 0) + view["byteLength"]]
+        self.j.setdefault("images", []).append({"mimeType": image["mimeType"], "bufferView": len(self.j["bufferViews"]) - 1})
+        self.j.setdefault("samplers", []).append(src.j["samplers"][texture["sampler"]] if "sampler" in texture else {})
+        self.j.setdefault("textures", []).append({"source": len(self.j["images"]) - 1, "sampler": len(self.j["samplers"]) - 1})
+        return len(self.j["textures"]) - 1
+
+    def paint(self, src, look):
         if look["name"] not in self.paints:
             look = json.loads(json.dumps(look))
             for part in (look, look.get("pbrMetallicRoughness", {}), *look.get("extensions", {}).values()):
                 for k in [k for k in part if k.endswith("Texture")]:
-                    del part[k]
+                    part[k]["index"] = self.picture(src, part[k]["index"])
             self.paints[look["name"]] = len(self.j["materials"])
             self.j["materials"].append(look)
         return self.paints[look["name"]]
 
     def node(self, src, name, parts, place=None):
         """`parts`: primitives and what each is painted with."""
-        prims = [{**{k: v for k, v in p.items() if k in ("mode",)}, "attributes": {k: self.accessor(src, i) for k, i in p["attributes"].items()}, "indices": self.accessor(src, p["indices"]), "material": self.paint(look)} for p, look in parts]
+        prims = [{**{k: v for k, v in p.items() if k in ("mode",)}, "attributes": {k: self.accessor(src, i) for k, i in p["attributes"].items()}, "indices": self.accessor(src, p["indices"]), "material": self.paint(src, look)} for p, look in parts]
         self.j["meshes"].append({"name": name, "primitives": prims})
         self.j["nodes"].append({"name": name, "mesh": len(self.j["meshes"]) - 1, **(place or {})})
         self.j["scenes"][0]["nodes"].append(len(self.j["nodes"]) - 1)
@@ -144,6 +155,8 @@ def make(name, src, what):
     foot = 0.0 if "translation" not in nodes[0] and lo[1] <= 0.05 < hi[1] else lo[1]
     if name == "cairn":
         foot = 0.0
+    # Roots and stones want to be in the ground a little, or one sees under them where it slopes.
+    foot += {"stump": 0.1, "stump_snapped": 0.1, "driftwood_stump": 0.08, "cairn": 0.06}.get(name, 0.0)
     middle = [(lo[0] + hi[0]) / 2, foot, (lo[2] + hi[2]) / 2]
     for x in nodes:
         t = x.get("translation", [0, 0, 0])
