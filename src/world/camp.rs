@@ -59,11 +59,17 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
 pub(super) struct TentLight {
     canvas: Option<Handle<Painted>>,
     glass: Option<Handle<Painted>>,
+    lumens: f32,
     shown: f32,
 }
 
 /// A small lantern's light at `flame` on `parent`: E and the hour turn it, `burn` does the rest.
 pub(super) fn light_up(commands: &mut Commands, painted: &mut Assets<Painted>, parent: Entity, name: &'static str, flame: Vec3, canvas: Option<Handle<Painted>>, glass: Option<Handle<Painted>>) {
+    light_as(commands, painted, parent, name, flame, [canvas, glass], (LUMENS, 5.0));
+}
+
+/// The same for one as bright as `lumens`, which reaches `range` metres.
+pub(super) fn light_as(commands: &mut Commands, painted: &mut Assets<Painted>, parent: Entity, name: &'static str, flame: Vec3, [canvas, glass]: [Option<Handle<Painted>>; 2], (lumens, range): (f32, f32)) {
     // Its glass goes by its own flame, not by the nearest of the lamps that painted.wesl knows.
     if let Some(mut glass) = glass.as_ref().and_then(|g| painted.get_mut(g)) {
         glass.extension.surface.by_itself();
@@ -77,9 +83,9 @@ pub(super) fn light_up(commands: &mut Commands, painted: &mut Assets<Painted>, p
     }
     commands.spawn((
         StandingLamp::new(name),
-        TentLight { canvas, glass, shown: -1.0 },
+        TentLight { canvas, glass, lumens, shown: -1.0 },
         Name::new(name),
-        PointLight { color: Color::linear_rgb(1.0, 0.56, 0.15), intensity: 0.0, range: 5.0, radius: 0.03, shadow_maps_enabled: false, shadow_depth_bias: 0.04, ..default() },
+        PointLight { color: Color::linear_rgb(1.0, 0.56, 0.15), intensity: 0.0, range, radius: 0.03, shadow_maps_enabled: false, shadow_depth_bias: 0.04, ..default() },
         FIRELIT,
         Transform::from_translation(flame),
         Visibility::default(),
@@ -169,7 +175,7 @@ fn burn(
 ) {
     for (lamp, mut its, mut light, at) in &mut lamps {
         let lit = lamp.lit;
-        light.intensity = LUMENS * lit * unsteady(33, 1.0, time.elapsed_secs_wrapped());
+        light.intensity = its.lumens * lit * unsteady(33, 1.0, time.elapsed_secs_wrapped());
         let near = lit > 0.0 && eye.single().is_ok_and(|e| e.translation().distance(at.translation()) < SHADOWS_WITHIN);
         if light.shadow_maps_enabled != near {
             light.shadow_maps_enabled = near;
