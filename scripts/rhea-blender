@@ -1,112 +1,242 @@
 #!/usr/bin/env python3
-"""Builds one model in Blender on rhea and brings it back: .blend, .glb and three pictures (OptiX).
+"""Builds one model in Blender and brings it back: .blend, .glb and three pictures (OptiX). On whichever machine is free
+first: zion, else rhea, else kora, which only builds; its pictures are drawn on one of the others.
 
   scripts/rhea-blender build.py --name "Lobster pot" --to <folder> --as NAME
         [--look look.py]        your own pictures; else scripts/afar/look.py: three sides, by day, on sand
         [--from thing.blend]    Blender opens this first
         [--with file or folder] goes along, beside build.py; as often as you like
         [--quick]               pictures small and coarse, for a first look
+        [--no-pictures]         only the model
+        [--on rhea|zion|kora]   only there
         [-- words for build.py]
+  scripts/rhea-blender line     who works, who waits
 
-build.py runs in a folder of its own on rhea and writes out/<something>.blend and .glb. After `--` it gets `out` and
-your words. What it prints as "STEP 2 of 5: the ropes" is the step in "Rhea now" on the owner's dashboard; every finished
+build.py runs in a folder of its own and writes out/<something>.blend and .glb. After `--` it gets `out` and
+your words. If it or what goes along uses Cycles, it needs a card and does not go to kora. On kora it has 3 GB; what needs
+more goes back into the line for the others. Building and pictures are two turns: while yours are drawn, the next is built.
+What it prints as "STEP 2 of 5: the ropes" is the step in "Rhea now" on the owner's dashboard, if it is on rhea; every finished
 picture in out/ is shown there, so save a small one after each big step.
-If the owner starts a game or sets BUSY, it stands still at once, but Blender keeps its memory on the card; so after ten
-minutes it is ended. Ends with 75 if rhea is off, BUSY or a game runs there: then Blender work waits.
+If the owner starts a game or sets BUSY, it stands still at once, but Blender keeps its memory on the card; so on zion
+after 40 seconds, on rhea after ten minutes, it is ended, and begins anew on another machine. Ends with 75 if none is ours to use: then Blender work waits.
 """
 import os, re, shlex, shutil, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "afar"))
 sys.dont_write_bytecode = True
 import afar
+from line import HOSTS, PLACE, Line
 
 DASH = os.path.join(afar.SCRIPTS, "dash")
+ON = os.path.join(afar.WORK, ".blender-on")  # a file for each of us that has a place: which machine. The dashboard reads it
+NOISE = re.compile(r"^Fra:|Time:|ALSOFT|DeprecationWarning|use_nodes = |libbf_intern_|INFO: |^Blender |Read blend|HIPEW init|render +\| Saved:")
+CARD = re.compile(rb"""['"](CYCLES|OPTIX|CUDA)['"]|\.cycles\b|object\.bake""")
+GONE = (afar.BUSY, 78, 143, 255)  # wanted back, no room or memory, the line to it cut: not the model's fault
+KILLED = (137, -9, 143)  # on kora: more than its 3 GB
+
+
+def line():
+    for (host, kind), name in PLACE.items():
+        if (host, kind) != ("zion", "pictures"):
+            old = host != "kora" and not afar.free_to_share(os.path.join(afar.WORK, f".{host}.lock"))
+            print(f"{host}, {kind}: {'at work' if afar.taken(name) else 'an older copy of this script is at work' if old else 'no job of ours'}")
+    for kind in HOSTS:
+        folder = os.path.join(afar.WORK, ".blender-line", kind)
+        names = sorted(n for n in os.listdir(folder) if n[0] != "." and afar.taken(os.path.join(folder, n))) if os.path.isdir(folder) else []
+        print(f"waiting, {kind}: {len(names)}" + "".join(f"\n  for {n.split('-', 2)[2]}" for n in names))
+
+
+def needs_card(files):
+    for f in files:
+        for at in [f] if os.path.isfile(f) else [os.path.join(d, n) for d, _, names in os.walk(f) for n in names]:
+            if at.endswith(".py"):
+                with open(at, "rb") as text:
+                    if CARD.search(text.read()):
+                        return True
+    return False
+
+
+class Told:
+    """"Rhea now" on the dashboard. It has room for one: with two jobs on rhea it is the one whose pictures are drawn."""
+
+    def __init__(self, name, who):
+        self.name, self.who, self.at, self.temperature, self.step, self.kind, self.preview = name, who, 0.0, None, "Building", "", ""
+
+    def tell(self, **what):
+        if self.kind == "build" and afar.taken(PLACE["rhea", "pictures"]):
+            return
+        self.at = time.monotonic()
+        subprocess.run([DASH, "rhea", *[x for k, v in {"name": self.name, **what}.items() for x in ("--" + k, str(v))], "--as", self.who], capture_output=True)
+
+    def hear(self, what, said):
+        if what == "temp" and said != self.temperature and time.monotonic() - self.at > 8:
+            self.temperature = said
+            self.tell(temperature=said)
+        elif what == "waiting":
+            self.tell(state="waiting", step=f"Waits: {said}")
+        elif what == "working":
+            self.tell(state="working", step=self.step)
+        elif what == "picture":
+            afar.sync("rhea", [said], self.preview + "/", back=True)
+            self.tell(picture=os.path.join(self.preview, os.path.basename(said)))
+
+    def begin(self, kind, step):
+        self.kind, self.step = kind, step
+        self.tell(state="working", step=step)
+
+
+def here(folder, command, say):
+    """On kora, with a small share of it and without its card. It stands still by itself while somebody measures."""
+    job = subprocess.Popen([os.path.join(afar.SCRIPTS, "mt"), "spare", "--cap", "3", "bash", "-c", f"cd {shlex.quote(folder)} && {command}"], cwd=os.path.dirname(afar.SCRIPTS),
+                           text=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, errors="replace")
+    try:
+        for text in job.stdout:
+            say(text.rstrip("\n"))
+        return job.wait()
+    finally:
+        if job.poll() is None:
+            job.terminate()
 
 
 def main():
     args, words = sys.argv[1:], []
+    if args == ["line"]:
+        return line()
     if "--" in args:
         at = args.index("--")
         args, words = args[:at], args[at + 1:]
-    got, along, rest, quick = {}, [], [], False
+    got, along, rest, quick, draws = {}, [], [], False, True
     while args:
         a = args.pop(0)
         if a == "--quick":
             quick = True
-        elif a in ("--name", "--to", "--as", "--look", "--from", "--with"):
+        elif a == "--no-pictures":
+            draws = False
+        elif a in ("--name", "--to", "--as", "--look", "--from", "--with", "--on"):
             if not args:
                 afar.stop(f"{a}: nothing after it")
             value = args.pop(0)
             along.append(value) if a == "--with" else got.__setitem__(a[2:], value)
         else:
             rest.append(a)
-    if len(rest) != 1 or not {"name", "to", "as"} <= set(got):
+    if len(rest) != 1 or not {"name", "to", "as"} <= set(got) or got.get("on", "rhea") not in HOSTS["build"]:
         afar.stop(__doc__.strip())
     build, look = os.path.abspath(rest[0]), os.path.abspath(got.get("look", os.path.join(afar.HERE, "look.py")))
-    for f in [build, look, *along] + ([got["from"]] if "from" in got else []):
+    goes = [f.rstrip("/") for f in along] + ([got["from"]] if "from" in got else []) + [build]
+    for f in [look, *goes]:
         if not os.path.exists(f):
             afar.stop(f"not there: {f}")
-    place = "work/" + (re.sub(r"[^a-z0-9]+", "-", got["name"].lower()).strip("-") or "thing")
-    to = os.path.abspath(got["to"])
+    slug = re.sub(r"[^a-z0-9]+", "-", got["name"].lower()).strip("-") or "thing"
+    place, to = "work/" + slug, os.path.abspath(got["to"])
     os.makedirs(to, exist_ok=True)
-    preview = tempfile.mkdtemp(prefix="rhea-", dir=os.path.join(afar.WORK, ".tmp"))
-    told = {"at": 0.0, "temperature": None}
+    # Two of one name would share a folder over there.
+    mine = afar.grab(f".blender-{slug}.lock")
+    if not mine:
+        afar.stop(f"{got['name']!r} is being built already; wait for it, or give this one another --name")
+    room = tempfile.mkdtemp(prefix="blender-", dir=os.path.join(afar.WORK, ".tmp"))
+    told, out = Told(got["name"], got["as"]), os.path.join(room, "job", "out")
+    os.makedirs(ON, exist_ok=True)
+    on = os.path.join(ON, str(os.getpid()))
+    told.preview = os.path.join(room, "preview")
 
-    def tell(**what):
-        told["at"] = time.monotonic()
-        subprocess.run([DASH, "rhea", *[x for k, v in what.items() for x in ("--" + k, str(v))], "--as", got["as"]], capture_output=True)
+    def say(text):
+        if text.startswith("STEP "):
+            told.step = text[5:160]
+            if told.kind:
+                told.tell(step=told.step, state="working")
+        if text.strip() and not NOISE.search(text):
+            print(text, flush=True)
 
-    def hear(what, said):
-        if what == "temp" and said != told["temperature"] and time.monotonic() - told["at"] > 8:
-            told["temperature"] = said
-            tell(temperature=said)
-        elif what == "waiting":
-            tell(state="waiting", step=f"Waits: {said}")
-        elif what == "working":
-            tell(state="working", step=told.get("step", "Goes on"))
-        elif what == "picture":
-            afar.sync("rhea", [said], preview + "/", back=True)
-            tell(picture=os.path.join(preview, os.path.basename(said)))
+    def bring(host):
+        """Everything it needs, into a folder of its own there; and what has been built, if it has."""
+        if host == "kora":
+            subprocess.run(["rsync", "-a", *goes, os.path.join(room, "job") + "/"], check=True)
+            return
+        size = int(afar.ssh(host, "mkdir -p ~/work; du -sm ~/work | cut -f1").stdout or 0)
+        if size > 20000:
+            afar.stop(f"~/work on {host} holds {size} MB, 20 GB is the most. Clear old things in ~/work there first")
+        used.add(host)
+        afar.ssh(host, f"rm -rf {place}; mkdir -p {place}/out")
+        afar.sync(host, goes, place + "/")
+        afar.sync(host, [look], place + "/.look/")
+        afar.sync(host, [out + "/"], place + "/out/")
 
-    def say(line):
-        if line.startswith("STEP "):
-            told["step"] = line[5:160]
-            tell(step=told["step"], state="working")
-        if line.strip() and not re.search(r"^Fra:|Time:|ALSOFT|DeprecationWarning|use_nodes = |libbf_intern_|INFO: |^Blender |Read blend", line):
-            print(line, flush=True)
+    def phase(kind, hosts, step, command):
+        """In line until a machine is free, and on to the next if that one is wanted back. Gives the end and where it was."""
+        queue = Line(kind, hosts)
+        while True:
+            with queue.turn() as host:
+                print(f"{step} on {host}", flush=True)
+                with open(on, "w") as f:
+                    f.write(host)
+                if kind == "build":
+                    shutil.rmtree(out, ignore_errors=True)
+                os.makedirs(out, exist_ok=True)
+                code = 1
+                try:
+                    if host == "kora":
+                        bring(host)
+                        code = here(os.path.join(room, "job"), command, say)
+                    else:
+                        if host != where.get("built"):
+                            bring(host)
+                        if host == "rhea":
+                            told.begin(kind, step)
+                        code = afar.run(host, f"cd {place} && {command}", f"{place}/out" if host == "rhea" else "-", told.hear if host == "rhea" else lambda *_: None, say, low=4,
+                                        patience=40 if host == "zion" and "on" not in got else 600,
+                                        cores="pictures" if kind == "pictures" and "pictures" in afar.CORES[host] else "blender")
+                        if code == 0:
+                            afar.sync(host, [f"{place}/out/"], out + "/", back=True, more=["--exclude=*.blend1"])
+                except afar.Stopped as cut:  # it went off while we sent or fetched
+                    if cut.code != afar.BUSY:
+                        raise
+                    code = afar.BUSY
+                finally:
+                    if host == "rhea" and told.kind:
+                        told.tell(state="stopped", step="Finished" if code == 0 else "Ended, because rhea is in use" if code == afar.BUSY else "Stopped with an error")
+                        told.kind = ""
+            os.remove(on)
+            if code in (KILLED if host == "kora" else GONE):
+                where.pop("built", None)
+                if host == "kora":
+                    print("more than the 3 GB it may have on kora", flush=True)
+                queue.never(host)  # with the time it had, so not at the end of the line
+                if queue.hosts:
+                    print(f"not on {host} now, so back in line", flush=True)
+                    continue
+                queue.leave()
+            return code, host
 
-    lock = afar.alone("rhea")
-    code, done = 1, False
-    afar.ready("rhea")  # not our turn? Then nothing is told on the dashboard either
+    where, used, code, done = {}, set(), 1, not draws
     try:
-        afar.ssh("rhea", f"mkdir -p {place}/out && find {place}/out -mindepth 1 -delete")
-        afar.sync("rhea", [f.rstrip("/") for f in along] + ([got["from"]] if "from" in got else []) + [build], place + "/")
-        afar.sync("rhea", [look], place + "/.look/")
-        size = int(afar.ssh("rhea", "du -sm ~/work | cut -f1").stdout or 0)
-        if size > 6000:
-            afar.stop(f"~/work on rhea holds {size} MB, 6 GB is the most. Clear old things in ~/work there first")
         first = shlex.quote(os.path.basename(got["from"])) if "from" in got else "--factory-startup"
-        blender = "nice blender --background"
-        end = "--python-exit-code 1 --python"
-        tell(name=got["name"], state="working", step="Building")
-        told["step"] = "Building"
-        command = (f"cd {place} && {blender} {first} {end} {shlex.quote(os.path.basename(build))} -- out {' '.join(map(shlex.quote, words))} && "
-                   f"b=$(ls out/*.blend | head -1) && ls out/*.glb >/dev/null && echo 'STEP Pictures from three sides' && "
-                   f"{blender} \"$b\" {end} .look/{shlex.quote(os.path.basename(look))} -- out{' quick' if quick else ''}")
-        code = afar.run("rhea", command, f"{place}/out", hear, say)
+        blender, end = "nice blender --background", "--python-exit-code 1 --python"
+        only = [got["on"]] if "on" in got else HOSTS["build"]
+        if needs_card(goes):
+            only = [h for h in only if h != "kora"] or afar.stop("this needs a card, and kora's is for measuring speeds")
+        code, host = phase("build", only, "Building", f"{blender} {first} {end} {shlex.quote(os.path.basename(build))} -- out {' '.join(map(shlex.quote, words))} && "
+                           "ls out/*.blend >/dev/null && ls out/*.glb >/dev/null")
         if code == 0:
-            afar.sync("rhea", [f"{place}/out/"], to + "/", back=True, more=["--exclude=*.blend1"])
-            pictures = sorted(f for f in os.listdir(to) if f.endswith((".png", ".jpg")))
+            shutil.copytree(out, to, dirs_exist_ok=True)  # so that it is here, whatever becomes of the pictures
+            where["built"] = host
+        if code == 0 and draws:
+            only = [got["on"]] if got.get("on", "kora") != "kora" else HOSTS["pictures"]
+            code, host = phase("pictures", only, "Pictures", f"{blender} \"$(ls out/*.blend | head -1)\" {end} .look/{shlex.quote(os.path.basename(look))} -- out{' quick' if quick else ''}")
+            if code == 0:
+                shutil.copytree(out, to, dirs_exist_ok=True)
+                pictures = sorted(f for f in os.listdir(out) if f.endswith((".png", ".jpg")))
+                done = len(pictures) >= 3 or bool(print("NOTE  fewer than three pictures"))
+                if pictures and host == "rhea":
+                    told.tell(picture=os.path.join(out, pictures[0]))
+        if code == 0:
             print("brought back to " + to + ": " + ", ".join(sorted(os.listdir(to))))
-            done = len(pictures) >= 3 or bool(print("NOTE  fewer than three pictures"))
-            if pictures:
-                tell(picture=os.path.join(to, pictures[0]))
     finally:
-        if code != afar.BUSY:
-            tell(state="stopped", step="Finished" if code == 0 else "Stopped with an error")
-        else:
-            tell(state="stopped", step="Ended, because rhea is in use")
-        shutil.rmtree(preview, ignore_errors=True)
-        lock.close()
+        for there in used:  # it is all here now. After an error it stays on rhea to be looked at; zion's disk is small
+            if code == 0 or there == "zion":
+                afar.ssh(there, f"rm -rf {place}")
+        if os.path.exists(on):
+            os.remove(on)
+        shutil.rmtree(room, ignore_errors=True)
+        mine.close()
     sys.exit(code if code or done else 1)
 
 

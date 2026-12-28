@@ -73,6 +73,6 @@ while kill -0 $job 2>/dev/null; do
     new=$(find "$pics" -maxdepth 2 \( -name '*.png' -o -name '*.jpg' \) -newermt '-1 day' -not -newermt '-2 seconds' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1)
     [ -z "$new" ] || [ "$new" = "$told" ] || { echo "@@picture ${new#* }"; told=$new; }
   fi
-  sleep 1
+  if [[ "$held" == "too hot"* ]]; then sleep .2; else sleep 1; fi # a processor is hot in a quarter of a second, and cool as quickly
 done
 wait $job; code=$?; trap - EXIT; all -KILL; exit $code
