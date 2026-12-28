@@ -68,6 +68,13 @@ pub(super) fn light_up(commands: &mut Commands, painted: &mut Assets<Painted>, p
     if let Some(mut glass) = glass.as_ref().and_then(|g| painted.get_mut(g)) {
         glass.extension.surface.by_itself();
     }
+    // What they glow with is measured like all other light, before the eye has got used to it: left at 0, as a file from
+    // Blender has it, it came out a thousand times too bright.
+    for its in [&canvas, &glass].into_iter().flatten() {
+        if let Some(mut its) = painted.get_mut(its) {
+            its.base.emissive_exposure_weight = 1.0;
+        }
+    }
     commands.spawn((
         StandingLamp::new(name),
         TentLight { canvas, glass, shown: -1.0 },
