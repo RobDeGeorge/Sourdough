@@ -199,7 +199,7 @@ fn work(
     let notches: f32 = wheel.read().map(|w| if w.y != 0.0 { w.y.signum() } else { -w.x.signum() * (w.x != 0.0) as u8 as f32 }).sum();
     let pressed = buttons.as_ref().is_some_and(|b| b.pressed(MouseButton::Left));
     let was_held = std::mem::take(&mut brush.held);
-    brush.at = None;
+    (brush.at, brush.look) = (None, None);
     if panel.0 {
         let_go(placing, &mut all);
         return;
@@ -231,6 +231,7 @@ fn work(
         let cove = area.def.own_ground.is_some_and(|half| wall.is_some() && (at.xz() - origin.here(IVec2::ZERO)).abs().max_element() < half);
         let land = || space.cast_ray_predicate(eye.translation, eye.forward(), REACH, true, &filter, &|e| is_land(e, &names, &parents)).map(|h| eye.translation + *eye.forward() * h.distance);
         brush.at = if cove { Some(at) } else { land() };
+        brush.look = Some((eye.translation, *eye.forward()));
         if notches != 0.0 && !pressed {
             if alt {
                 brush.wide = (brush.wide + notches).clamp(2.0, 16.0);

@@ -59,6 +59,8 @@ pub struct Brush {
     pub on: bool,
     /// Where one points, in the world as it is now.
     pub at: Option<Vec3>,
+    /// From where one looks, and which way.
+    pub look: Option<(Vec3, Vec3)>,
     pub wide: f32,
     pub kind: Kind,
     pub held: bool,
@@ -69,7 +71,7 @@ pub struct Brush {
 
 impl Default for Brush {
     fn default() -> Self {
-        Self { on: false, at: None, wide: 8.0, kind: Kind::Raise, held: false, why: None, strokes: 0 }
+        Self { on: false, at: None, look: None, wide: 8.0, kind: Kind::Raise, held: false, why: None, strokes: 0 }
     }
 }
 
@@ -186,6 +188,8 @@ struct Live {
     wide: f32,
     least: IVec2,
     most: IVec2,
+    /// Where the hand was last.
+    last: Vec2,
     /// What flatten makes of it.
     to: f32,
 }
@@ -311,6 +315,29 @@ impl Lie<'_> {
         let k = p.rem_euclid(IVec2::splat(side));
         let layer = self.tiles.get(&p.div_euclid(IVec2::splat(side)))?;
         Some(self.baked(layer, (k.y * (side + 1) + k.x) as usize) + self.by(p))
+    }
+
+    /// Where a look falls on the land as it was before the stroke in the hand: on the hill that rises there the brush would
+    /// climb towards whoever holds it. From x and z in the land's own numbers.
+    fn seen(&self, from: Vec3, way: Vec3, most: f32) -> Option<Vec3> {
+        let over = |far: f32| {
+            let at = from + way * far;
+            let p = Vec2::new(at.x, -at.z) * PER as f32;
+            let (i, t) = (p.floor().as_ivec2(), p - p.floor());
+            let was = |x: i32, y: i32| self.high(i + IVec2::new(x, y)).map(|h| h - self.now.at(i + IVec2::new(x, y)));
+            let ground = was(0, 0)?.lerp(was(1, 0)?, t.x).lerp(was(0, 1)?.lerp(was(1, 1)?, t.x), t.y);
+            Some(at.y - ground)
+        };
+        let mut last = (0.0, over(0.0)?);
+        for k in 1..(most / 0.25) as i32 {
+            let far = k as f32 * 0.25;
+            let now = over(far)?;
+            if now <= 0.0 && last.1 > 0.0 {
+                return Some(from + way * last.0.lerp(far, last.1 / (last.1 - now)));
+            }
+            last = (far, now);
+        }
+        None
     }
 
     /// Put the sum of the baked land and all strokes into a tile, from one point to another.
@@ -577,6 +604,11 @@ pub fn paint(
     let mut why = None;
     let held = brush.on && brush.held;
 
+    if let (Some(live), Some((from, way))) = (&layers.live, brush.look.filter(|_| held)) {
+        let lie = Lie { plan, tiles: &layers.tiles, sum: &layers.sum, now: &layers.now };
+        let shift = Vec3::new(off.x, 0.0, off.y);
+        brush.at = Some(lie.seen(from - shift, way, 60.0).map_or(Vec3::new(live.last.x, live.to, live.last.y) + shift, |p| p + shift));
+    }
     if let Some(at) = brush.at.filter(|_| brush.on) {
         let here = at.xz() - off;
         if layers.locks.is_none() {
@@ -606,8 +638,8 @@ pub fn paint(
                 Ok(points) if points.is_empty() => {}
                 Ok(points) => {
                     points.iter().for_each(|(p, by)| layers.now.add(*p, *by));
-                    let live = layers.live.get_or_insert(Live { kind: brush.kind, at: here, wide: brush.wide, least, most, to: dab.to });
-                    (live.least, live.most) = (live.least.min(least), live.most.max(most));
+                    let live = layers.live.get_or_insert(Live { kind: brush.kind, at: here, wide: brush.wide, least, most, last: here, to: dab.to });
+                    (live.least, live.most, live.last) = (live.least.min(least), live.most.max(most), here);
                     let size = most - least + 1;
                     let mut by = vec![0.0; (size.x * size.y) as usize];
                     points.iter().for_each(|(p, up)| by[((p.y - least.y) * size.x + p.x - least.x) as usize] = *up);
@@ -886,7 +918,7 @@ mod tests {
             match dab.lay(&lie, |_| 1.0) {
                 Ok(points) => {
                     points.iter().for_each(|(p, by)| layers.now.add(*p, *by));
-                    layers.live.get_or_insert(Live { kind, at, wide: half * 2.0, least, most, to: dab.to });
+                    layers.live.get_or_insert(Live { kind, at, wide: half * 2.0, least, most, last: at, to: dab.to });
                     did += 1;
                 }
                 Err(e) => why = Some(e),
@@ -974,6 +1006,20 @@ mod tests {
         hold(&plan, &mut layers, Kind::Flatten, Vec2::splat(40.0), 8.0, 150);
         let level: Vec<f32> = (76..=84).map(|x| high(&plan, &layers, x, 80)).collect();
         assert!(level.iter().all(|h| (h - 28.0).abs() < 0.05), "{level:?}");
+    }
+
+    #[test]
+    fn a_hill_does_not_climb_towards_whoever_raises_it() {
+        let plan = plan();
+        let mut layers = land(&plan, |_| 10.0);
+        let (from, way) = (Vec3::new(40.0, 11.7, -30.0), Vec3::new(0.0, -1.7, -10.0).normalize());
+        let seen = |l: &Layers| Lie { plan: &plan, tiles: &l.tiles, sum: &l.sum, now: &l.now }.seen(from, way, 60.0).unwrap();
+        assert!(seen(&layers).distance(Vec3::new(40.0, 10.0, -40.0)) < 0.02, "{}", seen(&layers));
+        hold(&plan, &mut layers, Kind::Raise, Vec2::splat(40.0), 5.0, 60);
+        assert!(seen(&layers).distance(Vec3::new(40.0, 10.0, -40.0)) < 0.02, "{}", seen(&layers));
+        finish(&mut layers);
+        assert!(seen(&layers).z > -38.5, "the next stroke begins on what is there");
+        assert!(Lie { plan: &plan, tiles: &layers.tiles, sum: &layers.sum, now: &layers.now }.seen(from, Vec3::Y, 60.0).is_none());
     }
 
     #[test]
