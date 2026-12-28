@@ -1,0 +1,127 @@
+{
+ "area": "twinmoon_cove",
+ "legs": [
+  {
+   "name": "the great light burns",
+   "to": [
+    18.149,
+    16.803
+   ],
+   "expect": "reach",
+   "from": [
+    18.149,
+    29.05,
+    16.803
+   ],
+   "look": [
+    17.796,
+    29.98,
+    16.501
+   ],
+   "ask": [
+    {
+     "type": "clock",
+     "hour": 22.0
+    }
+   ],
+   "linger": 0.5,
+   "burns": {
+    "great_light": true
+   }
+  },
+  {
+   "name": "turn it down",
+   "to": [
+    18.149,
+    16.803
+   ],
+   "expect": "reach",
+   "look": [
+    17.796,
+    29.98,
+    16.501
+   ],
+   "press": true,
+   "linger": 3.2,
+   "burns": {
+    "great_light": false,
+    "tower_stair": true
+   }
+  },
+  {
+   "name": "the lens is dark",
+   "to": [
+    18.149,
+    16.803
+   ],
+   "expect": "reach",
+   "look": [
+    17.07,
+    31.4,
+    15.88
+   ],
+   "linger": 0.5,
+   "burns": {
+    "great_light": false
+   }
+  },
+  {
+   "name": "it stays out over the next dusk",
+   "to": [
+    18.149,
+    16.803
+   ],
+   "expect": "reach",
+   "look": [
+    17.07,
+    31.4,
+    15.88
+   ],
+   "ask": [
+    {
+     "type": "clock",
+     "hour": 21.0
+    }
+   ],
+   "linger": 0.5,
+   "burns": {
+    "great_light": false
+   }
+  },
+  {
+   "name": "and light it again",
+   "to": [
+    18.149,
+    16.803
+   ],
+   "expect": "reach",
+   "look": [
+    17.796,
+    29.98,
+    16.501
+   ],
+   "press": true,
+   "linger": 3.2,
+   "burns": {
+    "great_light": true
+   }
+  },
+  {
+   "name": "the lens burns",
+   "to": [
+    18.149,
+    16.803
+   ],
+   "expect": "reach",
+   "look": [
+    17.07,
+    31.4,
+    15.88
+   ],
+   "linger": 0.5,
+   "burns": {
+    "great_light": true
+   }
+  }
+ ]
+}

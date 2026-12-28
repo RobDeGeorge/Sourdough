@@ -717,7 +717,7 @@ fn drive(
                 run.failures += (lit != want) as u32;
             }
             for (name, want) in &leg.burns {
-                let which = area.layout.lights.iter().position(|l| l.name == *name).map(|i| i + area.layout.beacons.len());
+                let which = area.layout.lights.iter().position(|l| l.name == *name).map(|i| i + area.layout.beacons.len()).or((name == "great_light").then_some(0));
                 let bright = which.zip(now.as_ref()).map_or(-1.0, |(i, now)| now.lamps[i]);
                 let ok = bright == if *want { 1.0 } else { 0.0 };
                 println!("{}  {name} burns at {bright:.2}", if ok { "ok  " } else { "FAIL" });
