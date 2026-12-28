@@ -192,8 +192,9 @@ def roll(buses, gone):
     """What `gone` left behind takes the next bus. Twice does no harm: then there is nothing left on it."""
     when = lambda b: datetime.datetime.fromisoformat(b["at"])
     here = datetime.datetime.now().astimezone()
-    if when(gone) > here + datetime.timedelta(minutes=30):
-        stop("that one has not gone yet")
+    fell_out = gone["state"] == "cancelled"
+    if not fell_out and datetime.datetime.fromisoformat(gone["closes"]) > here:
+        stop("that one has not closed yet: a part may still make it")
     while sum(when(b) > max(here, when(gone)) and b["state"] != "cancelled" for b in buses) < 6:
         at = max(map(when, buses)) + datetime.timedelta(hours=2)
         while at <= here:
@@ -203,11 +204,11 @@ def roll(buses, gone):
     after = min((b for b in buses if when(b) > max(here, when(gone)) and b["state"] in ("planned", "collecting")), key=when, default=None)
     if not after:
         stop("no bus after it takes anything on")
-    late = [p for p in gone["parts"] if p["state"] in ("coming", "mend", "next")]
+    late = [p for p in gone["parts"] if p["state"] in ("coming", "mend", "next") or fell_out and p["state"] in ("aboard", "good")]
     gone["parts"] = [p for p in gone["parts"] if p not in late]
     # Told there already? Then that is newer, and only its place in the line changes.
     there = {p["what"]: p for p in after["parts"]}
-    front = [there.get(p["what"], {**p, "state": "coming" if p["state"] == "next" else p["state"]}) for p in late]
+    front = [there.get(p["what"], {**p, "state": "mend" if p["state"] == "mend" else "coming"}) for p in late]
     after["parts"] = front + [p for p in after["parts"] if p["what"] not in {f["what"] for f in front}]
     buses.sort(key=when)
     del buses[:-12]
