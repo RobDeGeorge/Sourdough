@@ -22,7 +22,7 @@ use super::surf::Surf;
 use super::tiles::{Land, Plan, Raw};
 use super::water::Sea;
 use crate::area::{CurrentArea, InArea};
-use crate::player::PlayerCamera;
+use crate::player::{Player, PlayerCamera};
 use crate::state::AppState;
 use crate::switches::Switches;
 
@@ -58,6 +58,8 @@ pub(super) struct Here<'a, 'w, 's> {
     pub(super) off: Vec2,
     pub(super) space: &'a SpatialQuery<'w, 's>,
     pub(super) heights: &'a Heights,
+    /// What stands still, without the player: heights are kept for good.
+    pub(super) solid: &'a SpatialQueryFilter,
 }
 
 impl Here<'_, '_, '_> {
@@ -72,9 +74,8 @@ impl Here<'_, '_, '_> {
             return *y;
         }
         let p = cell.as_vec2() * STEP - self.off;
-        let solid = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
         let top = self.middle + 14.0;
-        match self.space.cast_ray(Vec3::new(p.x, top, p.y), Dir3::NEG_Y, 40.0, true, &solid) {
+        match self.space.cast_ray(Vec3::new(p.x, top, p.y), Dir3::NEG_Y, 40.0, true, self.solid) {
             Some(hit) => {
                 known.insert(cell, top - hit.distance);
                 top - hit.distance
@@ -102,8 +103,7 @@ impl Around for Here<'_, '_, '_> {
     }
 
     fn gap(&self, p: Vec3) -> f32 {
-        let solid = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
-        self.space.project_point(p, true, &solid).map_or(30.0, |on| on.point.distance(p))
+        self.space.project_point(p, true, self.solid).map_or(30.0, |on| on.point.distance(p))
     }
 }
 
@@ -197,7 +197,7 @@ fn live(
     area: Res<CurrentArea>,
     space: SpatialQuery,
     (time, clock): (Res<Time>, Res<Clock>),
-    eye: Single<&Transform, With<PlayerCamera>>,
+    (eye, body): (Single<&Transform, With<PlayerCamera>>, Query<Entity, With<Player>>),
     mut shifts: MessageReader<Shifted>,
     mut splashes: MessageWriter<crate::world::Splash>,
     mut known: ResMut<SealAt>,
@@ -217,7 +217,8 @@ fn live(
     let far = beasts.seal.pose().at.distance(who);
     // Until the sea bed has been measured nobody knows where the water is.
     let land = land.as_deref().and_then(|l| Some((l, plans.as_deref()?.get(&l.plan)?, raws.as_deref()?)));
-    let here = Here { sea: &sea, middle, surf: &surf, land, off: origin.patterns(), space: &space, heights: &beasts.heights };
+    let solid = SpatialQueryFilter::from_mask(LayerMask::DEFAULT).with_excluded_entities(body.iter());
+    let here = Here { solid: &solid, sea: &sea, middle, surf: &surf, land, off: origin.patterns(), space: &space, heights: &beasts.heights };
     if far > SEEN || dt <= 0.0 || here.bed(beasts.seal.home().xz() + here.off).is_none() {
         shown.set_if_neq(if far > SEEN { Visibility::Hidden } else { *shown });
         return;
