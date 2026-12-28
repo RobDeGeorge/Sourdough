@@ -82,6 +82,20 @@ const TURN: f32 = 1.15;
 const UP: f32 = 0.62;
 const DOWN: f32 = 0.10;
 
+/// What one bumps into of whoever sits on the boat, in the boat's own frame.
+#[cfg(test)]
+pub(super) fn aboard() -> Vec<(Collider, Transform)> {
+    PEOPLE
+        .iter()
+        .filter_map(|who| {
+            let Stands::Aboard(at) = who.at else { return None };
+            let [wide, high, deep, back] = who.solid;
+            let whole = Transform::from_translation(at).with_rotation(Quat::from_rotation_y(who.turn));
+            Some((Collider::cuboid(wide, high, deep), whole * Transform::from_xyz(0.0, high / 2.0, back)))
+        })
+        .collect()
+}
+
 pub struct FishermanPlugin;
 
 impl Plugin for FishermanPlugin {

@@ -140,6 +140,21 @@ fn moor(
     info!("fishing boat: at anchor at {:.1} {:.1}, {solid} solid parts", at.x, at.y);
 }
 
+/// The inside of her rail, from bow to stern: how far aft, and how far from the middle.
+const RAIL: [(f32, f32); 9] = [(-3.95, 0.0), (-3.65, 0.34), (-2.9, 0.73), (-1.88, 1.08), (-0.73, 1.26), (0.54, 1.26), (1.85, 1.20), (2.97, 0.88), (3.75, 0.30)];
+/// So near the rail the middle of a body comes that stands on her deck.
+const KEPT: f32 = 0.33;
+
+/// Whoever stands on her stays inside the rail; it takes a jump to go over. The rail is low, and a body steps up on
+/// what is lower than a table: without this one ran straight into the sea.
+fn inside(feet: Vec3) -> Vec3 {
+    let z = feet.z.clamp(-3.1, 3.05);
+    let i = RAIL.iter().rposition(|r| r.0 <= z).unwrap_or(0).min(RAIL.len() - 2);
+    let ((a, wide), (b, next)) = (RAIL[i], RAIL[i + 1]);
+    let room = (wide + (next - wide) * (z - a) / (b - a) - KEPT).max(0.05);
+    Vec3::new(feet.x.clamp(-room, room), feet.y, z)
+}
+
 /// She follows the water under her, and whoever stands on her goes along.
 fn ride(time: Res<Time>, sea: Sea, origin: Res<Origin>, player: Single<(&mut Motion, &MoveMode)>, mut boats: Query<(&mut Moored, &mut Transform)>) {
     let (mut player, mode) = player.into_inner();
@@ -175,7 +190,9 @@ fn ride(time: Res<Time>, sea: Sea, origin: Res<Origin>, player: Single<(&mut Mot
         at.rotation = way * Quat::from_euler(EulerRot::YXZ, 0.0, boat.lean.y, boat.lean.z);
         if aboard {
             let on_deck = was.compute_affine().inverse().transform_point3(player.pos);
-            player.pos = at.transform_point(on_deck);
+            // Quicker than one runs, and still no jerk for who has just climbed over.
+            let kept = on_deck.move_towards(inside(on_deck), 9.0 * dt);
+            player.pos = at.transform_point(kept);
         }
     }
 }
@@ -262,5 +279,60 @@ mod tests {
             out += &format!("{} along {along}, turned {turned}: her side at {side:.2}, then feet at {}\n", if aboard && side < 4.0 { "ok  " } else { "FAIL" }, last.feet());
         }
         assert!(!out.contains("FAIL"), "\n{out}");
+    }
+
+    /// From everywhere on the work deck, walking anywhere: nobody goes over the rail without a jump, also when she leans.
+    #[test]
+    fn the_rail_holds_with_the_fisherman_aboard() {
+        use crate::player::motion::tests::{TICK, world};
+        use crate::player::motion::{self, Solids};
+        use bevy::ecs::system::RunSystemOnce;
+        const SEA: f32 = 3.0;
+        let mut out = String::new();
+        for lean in [-0.05, 0.0, 0.05] {
+            let boat = Transform::from_xyz(0.0, SEA, 0.0).with_rotation(Quat::from_rotation_z(lean));
+            let hers = solids(Vec3::ZERO, 0.0).into_iter().chain(crate::world::fisherman::aboard()).map(|(c, t)| (c, boat * t));
+            let mut app = world(hers.collect::<Vec<_>>());
+            out += &app
+                .world_mut()
+                .run_system_once(move |query: MoveAndSlide| {
+                    let (shape, filter) = (motion::body_collider(), SpatialQueryFilter::default());
+                    let solids = Solids { query: &query, shape: &shape, filter: &filter };
+                    let mut out = String::new();
+                    // As `ride` does it.
+                    let keep = |m: &mut Motion| {
+                        if m.ground.is_some() {
+                            let on = boat.compute_affine().inverse().transform_point3(m.pos);
+                            m.pos = boat.transform_point(on.move_towards(inside(on), 9.0 * TICK.as_secs_f32()));
+                        }
+                    };
+                    for (x, z) in [(-0.9, 1.2), (0.95, 1.2), (-0.5, 1.9), (-0.6, 2.7), (0.6, 2.9), (0.0, 3.1)] {
+                        for way in 0..16 {
+                            let mut m = Motion::standing_at(boat.transform_point(Vec3::new(x, 1.05, z)));
+                            // As fast as one runs.
+                            let wish = Quat::from_rotation_y(way as f32 * std::f32::consts::TAU / 16.0) * Vec3::NEG_Z * 6.0;
+                            for i in 0..(6.0 / TICK.as_secs_f32()) as usize {
+                                motion::advance(&mut m, &solids, if i > 20 { wish } else { Vec3::ZERO }, false, TICK);
+                                keep(&mut m);
+                            }
+                            if m.feet().y < SEA + 0.4 {
+                                out += &format!("over the rail: lean {lean}, from {x} {z}, way {way}, feet at {}\n", m.feet());
+                            }
+                        }
+                    }
+                    // Past him on the other side of the deck, to the stern.
+                    let mut m = Motion::standing_at(boat.transform_point(Vec3::new(-0.9, 1.05, 1.2)));
+                    for _ in 0..(6.0 / TICK.as_secs_f32()) as usize {
+                        motion::advance(&mut m, &solids, Vec3::new(0.15, 0.0, 1.4), false, TICK);
+                        keep(&mut m);
+                    }
+                    if m.pos.z < 2.6 {
+                        out += &format!("no way past him: {}\n", m.feet());
+                    }
+                    out
+                })
+                .unwrap();
+        }
+        assert!(out.is_empty(), "\n{out}");
     }
 }
