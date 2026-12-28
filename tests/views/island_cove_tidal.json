@@ -1,0 +1,8 @@
+[{"name":"00-warm","hour":16,"pos":[-172,5,8],"target":[-200,2,-34]},
+ {"name":"01-shelf-low","hour":17,"pos":[-196,2.4,-22],"target":[-165,0.4,-52]},
+ {"name":"02-shelf-near","hour":17,"pos":[-190,2.3,-28],"target":[-187,0.3,-31]},
+ {"name":"03-shelf-morning","hour":10,"pos":[-150,2.3,-58],"target":[-185,0.6,-38]},
+ {"name":"04-shelf-high-water","hour":23.5,"pos":[-196,2.4,-22],"target":[-165,0.4,-52]},
+ {"name":"05-shelf-air","hour":15,"pos":[-222,45,-80],"target":[-172,0,-15]},
+ {"name":"06-flat-rock","hour":11,"pos":[9.88,4.6,142.92],"target":[5.38,3.0,141.42]},
+ {"name":"07-stream-mouth","hour":17,"pos":[113,2.0,133],"target":[122,-0.4,142]}]
