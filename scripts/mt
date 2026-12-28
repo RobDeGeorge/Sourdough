@@ -1078,7 +1078,7 @@ ready_program() { # folder: where the players' program made from its sources lie
 keep_program() { # folder that elsewhere.sh --release made: only if it is whole, and made from what lies here, as here
   local d=$1 number at; number=$("$TOOLS/scripts/elsewhere.sh" --number . program); at=$READY/program-${number:0:16}
   ( cd "$d" && [ "$(awk '{print $2}' sums.txt | sort | tr '\n' ' ')" = "mindtide what.txt " ] && sha256sum --quiet -c sums.txt ) &&
-    grep -qx "program $number" "$d/what.txt" && grep -qx "features none, release" "$d/what.txt" && grep -qxF "$(rustc --version)" "$d/what.txt" || return 1
+    grep -qx "program $number" "$d/what.txt" && grep -qx "features none, release" "$d/what.txt" && grep -qx "paths the same everywhere" "$d/what.txt" && grep -qxF "$(rustc --version)" "$d/what.txt" || return 1
   chmod 755 "$d/mindtide"; ! ldd "$d/mindtide" 2>&1 | grep 'not found' || return 1
   rm -rf "$at.part"; cp -r "$d" "$at.part" && gzip -9nk "$at.part/mindtide" && rm -rf "$at" && mv "$at.part" "$at"
 }

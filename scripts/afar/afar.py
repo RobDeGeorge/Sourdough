@@ -4,7 +4,7 @@ Both are the owner's own machines. We are `mindtide` there, without admin rights
 `guard.sh`, which stands still while a game runs, while the owner's toggle says BUSY, or while the card is too hot.
 Never send anything to the owner's dashboard from zion: what comes from there counts as the owner's own answer.
 """
-import contextlib, fcntl, os, re, shlex, subprocess, sys, threading, time
+import contextlib, fcntl, os, re, shlex, stat, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 SCRIPTS = os.path.dirname(HERE)
@@ -141,6 +141,10 @@ def place(host, what, many=1):
     while not (got := (first or not taken(name)) and next(((n, lock) for n in range(many) if (lock := grab(f".{host}-{what}-{n}.lock"))), None)):
         if not told:
             print(f"waiting: {'another ' + what + ' goes' if many == 1 else f'{many} {what}s go'} on {host} already", flush=True)
+            told = time.monotonic()
+        elif told is not True and time.monotonic() - told > 30 and not first and not stat.S_ISREG(os.fstat(1).st_mode):
+            # Into a file nobody stands by and waits. Half of four hours went by that way.
+            print("still in line: start me with run_in_background and go on with something else", flush=True)
             told = True
         time.sleep(1)
     if first:

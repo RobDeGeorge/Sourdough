@@ -33,7 +33,7 @@ if [ -n "$release" ]; then
   RUSTFLAGS=$(flags) nice cargo build --locked --release
   [ "$(number . "${PROGRAM[@]}")" = "$made" ] || { echo "files changed while it was built: once more"; exit 1; }
   mkdir -p "$to.part"; cp "${CARGO_TARGET_DIR:-target}/release/mindtide" "$to.part/mindtide"
-  printf '%s\n' "commit $commit" "program $made" "features none, release" "$(rustc --version)" "glibc $(ldd --version | head -1 | grep -oE '[0-9]+\.[0-9]+$')" "on $(uname -n), $(date '+%F %T')" >"$to.part/what.txt"
+  printf '%s\n' "commit $commit" "program $made" "features none, release" "paths the same everywhere" "$(rustc --version)" "glibc $(ldd --version | head -1 | grep -oE '[0-9]+\.[0-9]+$')" "on $(uname -n), $(date '+%F %T')" >"$to.part/what.txt"
   ( cd "$to.part"; sha256sum mindtide what.txt >sums.txt ); mv "$to.part" "$to"; cat "$to/what.txt"; exit
 fi
 log=$(mktemp); trap 'rm -f "$log"' EXIT

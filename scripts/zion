@@ -10,6 +10,8 @@
                                         target/debug or target/release, as if it had been built here
   scripts/zion bake <recipe.py> <out folder> [--only x0 y0 x1 y1] [--missing]   the tiles of a large land, six at a time, as
                                         blender/bake_tiles.py does it; the whole is put together here at the end
+  photo and walk with --build <commit>  no compiling: the program that was built there for everybody (the bus), with the shaders,
+                                        textures, land, views and routes as they lie here, committed or not. Rust of your own is not in it
   ... --on zion|rhea                    only there. Pictures to be compared belong on one machine
   ... --as-is                           with what is not committed yet. A trial: it counts for no check
 
@@ -77,8 +79,9 @@ def left_out():
     return sorted(names), total.hexdigest()[:8] if names else ""
 
 
-def send(commit, src):
-    """The commit, whole, in the folder where it is built. By content: what did not change keeps its time, and cargo leaves it alone."""
+def send(commit, src, like=""):
+    """The commit, whole, in the folder where it is built. By content: what did not change keeps its time, and cargo leaves it alone.
+    `like`: a folder beside it that has most of it already; what is the same there is linked, not sent."""
     os.makedirs(os.path.join(afar.WORK, ".tmp"), exist_ok=True)
     room = tempfile.mkdtemp(prefix="zion-", dir=os.path.join(afar.WORK, ".tmp"))
     try:
@@ -92,7 +95,7 @@ def send(commit, src):
             afar.stop("the made land of this commit cannot be sent")
         shutil.rmtree(os.path.join(room, "target"), ignore_errors=True)
         afar.ssh(HOST, f"mkdir -p {src} out")
-        made = subprocess.run(["rsync", "-rlpc", "--delete", "-e", " ".join(afar.SSH), room + "/", f"{HOST}:{src}/"], text=True, capture_output=True)
+        made = subprocess.run(["rsync", "-rlpc", "--delete", *([f"--link-dest=../{like}"] if like else []), "-e", " ".join(afar.SSH), room + "/", f"{HOST}:{src}/"], text=True, capture_output=True)
         if made.returncode:
             afar.stop(f"rsync with {HOST}: {made.stderr.strip()}", afar.BUSY)
     finally:
@@ -182,6 +185,40 @@ def fetch(name, anew):
         print("here: " + os.path.abspath(to))
 
 
+def ride(bus):
+    """The program that was built there for everybody, by the number of its sources. It must be there: nothing is compiled."""
+    full = subprocess.run(["git", "rev-parse", "--verify", "-q", bus + "^{commit}"], text=True, capture_output=True).stdout.strip()
+    if not full:
+        afar.stop(f"there is no commit {bus}")
+    return full, laid("photo", full, False)[0]
+
+
+def board(full, commit, lies):
+    """What lies here on top of a program that others had built: shaders, textures, land, views. In no line for a build."""
+    program, at, more = lies
+    use("ride", commit[:9], program, at)
+    # As in `build`: the unit tests of that commit may have been built there, and no game yet.
+    afar.ssh(HOST, f"test -x {program}/mindtide || {{ mkdir -p {program} && ln -f out/{full[:9]}/mindtide {program}/mindtide; }} 2>/dev/null || rmdir {program} 2>/dev/null")
+    if not there(f"test -x {program}/mindtide"):
+        afar.stop(f"the walking program of {full[:9]} is not on {HOST}: is the bus built, with `scripts/zion build`? A --release one takes no pictures")
+    changed = [f for f in git("diff", "--name-only", full, commit, "--", "src", "vendor", "Cargo.toml", "Cargo.lock").splitlines()]
+    if changed:
+        print(f"NOTE  not in this program, as it was built from {full[:9]}: {', '.join(changed[:6])}{' and more' if len(changed) > 6 else ''}", flush=True)
+    if not there(f"test -d at/{at}"):
+        clear()
+        part = f"{at}.{os.getpid()}.part"
+        like = afar.ssh(HOST, "ls -dt at/*/ 2>/dev/null | grep -v part | head -1").stdout.strip().rstrip("/")
+        send(commit, "at/" + part, os.path.basename(like))
+        if more:
+            with tempfile.NamedTemporaryFile("w", suffix=".txt") as names:
+                names.write("\n".join(more))
+                names.flush()
+                afar.sync(HOST, ["./"], f"at/{part}/", more=["-c", "--files-from=" + names.name, *([f"--link-dest=../{os.path.basename(like)}"] if like else [])])
+        afar.ssh(HOST, f"touch at/{part} && mv -T at/{part} at/{at} || rm -rf at/{part}")
+    if not there(f"test -d at/{at}"):
+        afar.stop(f"the files could not be laid out on {HOST}")
+
+
 def build(what, commit, lies, release=False, beside=False):
     """The program and its files, made only if they are not there."""
     program, at, more = lies
@@ -196,6 +233,16 @@ def build(what, commit, lies, release=False, beside=False):
         with tidying():
             afar.ssh(HOST, f"test -x {program}/mindtide || {{ grep -q '^tests [1-9]' out/{name}/what.txt && mkdir -p {program} && ln -f out/{name}/mindtide {program}/mindtide; }} 2>/dev/null")
     place, src, first = builder(release)
+    if release and not there(whole):
+        # The players' program does not know its commit. Was it built from the same sources for somebody else, it is ours too.
+        number = subprocess.run([os.path.join(afar.SCRIPTS, "elsewhere.sh"), "--number", ".", "program"], text=True, capture_output=True).stdout.strip()
+        if len(number) == 64 and git("rev-parse", "HEAD") == commit:
+            with tidying():
+                same = afar.ssh(HOST, f"for d in out/*-release; do grep -qx 'program {number}' $d/what.txt 2>/dev/null && grep -qx 'paths the same everywhere' $d/what.txt && (cd $d && sha256sum --quiet -c sums.txt) >/dev/null 2>&1 && rm -rf {program} && cp -al $d {program} && echo ${{d#out/}} && break; done").stdout.strip()
+            if same:
+                print(f"built already, from the same sources: {same}", flush=True)
+                fetch(name, True)
+                return
     if not there(ready):
         with afar.place(HOST, place):
             if not there(ready):  # the one before us may have built the same
@@ -402,19 +449,30 @@ def main():
             for doing, name, whose, *_ in using().values():
                 print(f"  at work or waiting: {doing} {name}, {whose}")
         return
+    bus = ""
+    if "--build" in words[:-1] and what in ("photo", "walk"):
+        at = words.index("--build")
+        bus = words[at + 1]
+        del words[at:at + 2]
     flags = [w for w in words if w.startswith("--")]
     words = [w for w in words if not w.startswith("--")]
     if set(flags) - {"build": {"--release", "--beside"}, "walk": {"--drawn"}}.get(what, set()) - {"--as-is"} or (what == "photo") != (len(words) in (1, 2) and what == "photo"):
         afar.stop(__doc__.strip())
-    if "--as-is" not in flags and git("status", "--porcelain", "--", *THINGS, ":!tests/views", ":!tests/routes"):
+    if "--as-is" not in flags and not bus and git("status", "--porcelain", "--", *THINGS, ":!tests/views", ":!tests/routes"):
         afar.stop("commit your work first, they get the last commit; or --as-is, for a trial")
-    commit = as_it_lies() if "--as-is" in flags else git("rev-parse", "HEAD")
+    commit = as_it_lies() if bus or "--as-is" in flags else git("rev-parse", "HEAD")
     if what == "photo" and not os.path.isfile(f"tests/views/{'_'.join(words)}.json"):
         afar.stop(f"there is no tests/views/{'_'.join(words)}.json")
     lies = laid(what, commit, "--release" in flags)
+    if bus:
+        bus, program = ride(bus)
+        lies = (program, *lies[1:])
     program, at, _ = lies
     lock = choose(what, lies, only, "--beside" in flags)
-    build(what, commit, lies, "--release" in flags, "--beside" in flags)
+    if bus:
+        board(bus, commit, lies)
+    else:
+        build(what, commit, lies, "--release" in flags, "--beside" in flags)
     os.makedirs("target/zion", exist_ok=True)
     if what == "photo":
         views = "_".join(words)
