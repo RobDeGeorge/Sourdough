@@ -6,6 +6,7 @@ import bevy_pbr::render::mesh_view_bindings::{view, globals};
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
+import super::skin::{DARK, hollow, skin_by_lamp};
 import super::air::{air, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, room_of, in_tower, unsteady, hash2, noise2, fbm2, walls2};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
 import super::bed::bed_of;
@@ -136,6 +137,14 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
         let far = sqrt(d2);
         let l = to / far;
         let facing = dot(n, l);
+        @if(SKIN) {
+            // By rules of its own, and then on to the next lamp.
+            if facing > DARK {
+                let ends = clamp(1.0 - pow(d2 / (reach * reach), 2.0), 0.0, 1.0);
+                sum += skin_by_lamp(lamp.rgb * (unsteady(i) * ends * ends / d2), facing, body, n, l, v) * reaches(i, -l, far, max(facing, 0.2));
+            }
+            if far > 0.0 { continue; }
+        }
         if facing <= 0.0 { continue; }
         let edge = clamp(1.0 - pow(d2 / (reach * reach), 2.0), 0.0, 1.0);
         let gives = lamp.rgb * (unsteady(i) * edge * edge * facing / d2);
@@ -197,7 +206,7 @@ fn vertex(raw: Vertex) -> VertexOutput {
         }
     }
     @if(VERTEX_UVS_A) {
-        if surface.kind.w == 7.0 && v.uv.x > 0.0 {
+        if surface.kind.w == 9.0 && v.uv.x > 0.0 {
             // A thorn's leaf right before the eye would fill the view: it draws in to its stalk.
             let foot = mesh_functions::mesh_position_local_to_world(model, vec4<f32>(leaf_foot(v.uv), 1.0)).xyz;
             out.world_position = vec4<f32>(mix(foot, out.world_position.xyz, smoothstep(0.35, 0.75, distance(foot, view.world_position.xyz))), 1.0);
@@ -585,7 +594,9 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
         if surface.kind.x == 4.0 {
             // Boulders, as in reference/mine/lake-shore: some grey, some tan,
             // and eaten into hollows on top. Their flat faces are in the mesh; drawn here they had straight edges.
-            let kin = smoothstep(-0.25, 0.25, noise2(p.xz * 0.31 + 12.0));
+            var kin = smoothstep(-0.25, 0.25, noise2(p.xz * 0.31 + 12.0));
+            // On the hill they came out of the grey rock they stand on: `grey_stone` in painted.rs.
+            @if(WET) { if surface.kind.w > 6.5 { kin *= 0.12; c *= 1.35; } }
             c *= mix(vec3<f32>(0.92, 0.97, 1.05), vec3<f32>(1.22, 1.02, 0.80), kin);
             // From the place itself, not `q`: that changes over from one slice to the other, and
             // whatever hangs on it alone gets a straight edge there.
@@ -661,6 +672,33 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             let kept = sandy * (1.0 - wet * 0.65);
             relief += kept * (rim * 0.0035 - hollow * 0.017);
             c *= 1.0 - kept * hollow * 0.30;
+        }
+    }
+    // Rock between high and low water, on the island: dark from the sea, and green weed on what lies level and stays
+    // damp longest, combed the way the water runs off. It thins out upwards; `up_shore` is above the middle level.
+    if surface.kind.w == 7.0 && rocky > 0.01 {
+        let up_shore = p.y - surface.kind.z + mid * 0.14 + broad * 0.10;
+        if up_shore < 1.0 {
+            c *= 1.0 - rocky * (1.0 - wet) * 0.58 * (1.0 - smoothstep(0.45, 0.95, up_shore));
+            // Weed only on the ground, and from far off it fades; the dark stays, or a line would travel with whoever flies.
+            let seen = select(0.0, 1.0 - smoothstep(110.0, 220.0, dist), surface.kind.x == 1.0);
+            if seen > 0.0 {
+            let patches = noise2(p.xz * 0.42 + 9.0) * 0.75 + noise2(p.xz * 1.6 + 31.0) * 0.40 + fine * 0.22;
+            var strand = 0.0;
+            if close > 0.0 {
+                // Fine threads in a slippery film, lying this way and that, with the stone's own grain between them.
+                let bent = vec2<f32>(noise2(p.xz * 2.3 + 17.0), noise2(p.xz * 2.3 + 53.0)) * 0.16;
+                let q = p.xz + bent;
+                strand = (noise2(vec2<f32>(q.x * 0.8 + q.y * 0.6, (q.y * 0.8 - q.x * 0.6) * 0.30) * 58.0) * 0.6
+                    + noise2(vec2<f32>(q.x * 0.5 + q.y * 0.87, (q.y * 0.5 - q.x * 0.87) * 0.25) * 135.0) * 0.7 * closer + noise2(p.xz * 13.0) * 0.8) * close;
+            }
+            let grown = seen * rocky * smoothstep(0.45, 0.80, lie) * (1.0 - smoothstep(0.30, 0.62, up_shore))
+                * smoothstep(0.06, 0.42, patches + strand * 0.26 - max(up_shore, 0.0) * 0.55);
+            let hue = clamp(0.30 + patches * 0.55 + strand * 0.30, 0.0, 1.0);
+            c = mix(c, mix(vec3<f32>(0.022, 0.032, 0.013), vec3<f32>(0.098, 0.122, 0.034), hue) * (1.0 - 0.25 * wet), grown * 0.82);
+            relief += grown * close * (0.002 + strand * 0.0010);
+            rough = mix(rough, 0.60, grown);
+            }
         }
     }
     return Ground(c, rough, rocky, wet, relief, lean);
@@ -1289,8 +1327,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     @if(TOWER) var glassy = vec4<f32>(0.0);
     var limed = false;
     // The glass of lamps that are out by day.
+    // The great light, which somebody may have put out.
+    let great = air.lamp_lit[0][0];
     if surface.kind.w == 1.0 || surface.kind.w == 2.0 {
-        var lit = air.hour.z;
+        var lit = great;
         // The glass of a lamp goes by the flame in it, which somebody may have put out.
         if surface.kind.w == 1.0 {
             var nearest = 0.36;
@@ -1336,16 +1376,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // Old glass is green, more so where you look along it.
             let green = mix(vec3<f32>(0.66, 0.84, 0.74), vec3<f32>(0.12, 0.30, 0.22), smoothstep(0.35, 0.95, 1.0 - facing));
             let glint = exp(-(ring - 0.5) * (ring - 0.5) * 40.0) * exp(-abs(q.y) * 1.8) * 0.05;
-            var through = (there * 0.75 + vec3<f32>(1.0, 0.72, 0.38) * glint * air.hour.z) * green * clear;
+            var through = (there * 0.75 + vec3<f32>(1.0, 0.72, 0.38) * glint * great) * green * clear;
             // Past the rings are the foot and the crown, in brass, lit by the flame between
             // them; and at night each ring over there catches a little of it.
             let brass = 1.0 - smoothstep(-1.24, -1.16, q.y) * (1.0 - smoothstep(1.02, 1.12, q.y));
-            let metal_far = vec3<f32>(0.42, 0.29, 0.13) * (exp(-abs(dot(q.xz, q.xz) - 0.25) * 2.0) * 0.16 * air.hour.z + dot(low, vec3<f32>(0.21, 0.72, 0.07)) * 0.45);
-            let ringed = vec3<f32>(1.0, 0.72, 0.38) * (0.012 + 0.030 * ring * ring) * (1.0 - bar) * air.hour.z;
+            let metal_far = vec3<f32>(0.42, 0.29, 0.13) * (exp(-abs(dot(q.xz, q.xz) - 0.25) * 2.0) * 0.16 * great + dot(low, vec3<f32>(0.21, 0.72, 0.07)) * 0.45);
+            let ringed = vec3<f32>(1.0, 0.72, 0.38) * (0.012 + 0.030 * ring * ring) * (1.0 - bar) * great;
             through += mix(ringed * green, metal_far, brass);
             let mirrored = sky_at(reflect(-pbr.V, n));
             let seen = mix(through, mirrored, 0.04 + 0.90 * pow(1.0 - facing, 5.0));
-            glassy = vec4<f32>(seen + vec3<f32>(1.0, 0.72, 0.38) * flame * air.hour.z, near);
+            glassy = vec4<f32>(seen + vec3<f32>(1.0, 0.72, 0.38) * flame * great, near);
         }
     }
 
@@ -1815,6 +1855,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             left = beside_things(p, pbr.N);
         }
         open *= left;
+        @if(SKIN) { open = hollow(open); }
         pbr.diffuse_occlusion = open;
         // Indoors the sky is only what the windows show of it.
         var indoors = -1;
@@ -1873,7 +1914,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let through = pow(max(dot(-pbr.V, air.moon.xyz), 0.0), 3.0);
             fill += air.moon_color.rgb * through * 0.35;
         }
-        if surface.kind.w == 7.0 {
+        if surface.kind.w == 9.0 {
             // A single thin leaf, lit from its far side: the thorn's (src/world/hawthorn.rs).
             let far_side = max(-dot(pbr.N, air.moon.xyz) * sign(dot(pbr.N, pbr.V) + 0.0001), 0.0);
             fill += air.moon_color.rgb * vec3<f32>(1.5, 1.25, 0.35) * far_side * 0.7;

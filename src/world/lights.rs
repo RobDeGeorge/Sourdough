@@ -43,6 +43,9 @@ struct Heaven;
 #[derive(Component)]
 struct GreatLamp(f32);
 
+/// How strong its beam is in the air when it burns.
+const BEAM: f32 = 0.42;
+
 #[derive(Component)]
 struct GreatBeam;
 
@@ -182,7 +185,7 @@ fn setup_beacon(
         // The beam in the air runs level, far out over the sea; the pool of light
         // it drags across the land comes from the spot lamp below.
         let cone_mesh = meshes.add(beam_mesh(Vec3::new(0.0, -1.6, -30.0), 150.0, 0.55, 6.5));
-        let cone_mat = beams.add(BeamMaterial::beam(LinearRgba::new(1.0, 0.80, 0.50, 0.42)));
+        let cone_mat = beams.add(BeamMaterial::beam(LinearRgba::new(1.0, 0.80, 0.50, BEAM)));
 
         commands
             .spawn((
@@ -232,7 +235,8 @@ fn turn_heaven(
     now: Res<Now>,
     mut heaven: Query<&mut DirectionalLight, With<Heaven>>,
     mut great: Query<(&mut SpotLight, &GreatLamp)>,
-    mut beams: Query<&mut Visibility, With<GreatBeam>>,
+    mut beams: Query<(&mut Visibility, &MeshMaterial3d<BeamMaterial>), With<GreatBeam>>,
+    mut mist: ResMut<Assets<BeamMaterial>>,
     fresh: Query<(), Added<Heaven>>,
 ) {
     if !now.is_changed() && fresh.is_empty() {
@@ -245,8 +249,14 @@ fn turn_heaven(
     for (mut lamp, full) in &mut great {
         lamp.intensity = full.0 * now.lamps[0];
     }
-    for mut beam in &mut beams {
-        beam.set_if_neq(if now.lamps[0] > 0.5 { Visibility::Inherited } else { Visibility::Hidden });
+    for (mut beam, paint) in &mut beams {
+        beam.set_if_neq(if now.lamps[0] > 0.01 { Visibility::Inherited } else { Visibility::Hidden });
+        let strength = BEAM * now.lamps[0];
+        if mist.get(paint).is_some_and(|m| m.strength() != strength)
+            && let Some(mut mist) = mist.get_mut(paint)
+        {
+            mist.set_strength(strength);
+        }
     }
 }
 

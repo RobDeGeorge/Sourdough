@@ -72,7 +72,7 @@ OPEN = {"workshop": ((62, -104), 13), "green": ((102, -92), 17), "clearing": ((-
 # over cove, yard, ford and lagoon, which its round top hides from the middle of it.
 KEPT = {"fallenpine": ((-92, -36), 5.5), "seaview": ((-142, 27), 12), "outlook": ((-60, -149), 8), "pond": (POND, 20),
         "cave": ((-16, -194), 9), "cairn": ((-73.5, -155), 2), "stoneseat": ((-92, -181), 3),
-        "ledge1": ((-107, -174), 4), "ledge2": ((-60, -172), 4), "ledge3": ((-103, -150), 4),
+        "ledge1": ((-113, -175), 4), "ledge2": ((-54, -172), 4), "ledge3": ((-107.5, -147), 4),
         "steps1": ((-147, -6.5), 6), "steps2": ((-155, -6.5), 6), "steps3": ((-163, -6.5), 6), "steps4": ((-171, -6.5), 5)}
 # Notes 41 and plan 8: a way into the hill from the bay. The face of the rock, in metres as they are;
 # one goes in towards the west. Before it a level landing, cut into the slope, so long.
@@ -363,14 +363,14 @@ def cave(land):
     into, aside = land.y - CAVE[1], np.abs(land.x - CAVE[0])  # metres into the hill, and to the side
     ragged = land.noise(3.2, 3, 101) * 0.55 + land.noise(0.9, 2, 102) * 0.12
     # Wider in front, like the mouth of a small quarry.
-    wide = 3.0 + 1.8 * smooth(0, -7, into)
+    wide = 3.0 + 1.8 * smooth(0, -7, into) + land.noise(4.5, 2, 109) * 0.9 * smooth(-0.8, -3, into)
     beside = np.maximum(aside - wide + ragged * smooth(-0.3, 1.2, aside - wide), 0)
     back = np.maximum(into + ragged * smooth(2.0, 3.4, aside), 0)
     cut = CAVE_FLOOR + 1.9 * beside + 3.0 * back
     before = land.z.copy()
     land.z = np.minimum(land.z, cut + land.noise(2.5, 2, 103) * 0.05)
     # Where the slope falls away in front it is made up, and runs out into the grass.
-    out = np.hypot(np.maximum(aside - wide, 0), np.maximum(-into - CAVE_LANDING, 0)) + 50 * (into > 0)
+    out = np.hypot(np.maximum(aside - wide, 0), np.maximum(-into - CAVE_LANDING + land.noise(5, 2, 110) * 1.2, 0)) + 50 * (into > 0)
     land.z = np.maximum(land.z, CAVE_FLOOR - 0.03 - 0.42 * out)
     if land.stone is not None:
         deep = before - land.z
@@ -378,6 +378,9 @@ def cave(land):
         # The rock looks out of the grass above the mouth as well.
         rock = np.maximum(rock, smooth(4.6, 2.6, np.hypot(aside * 0.7, into - 1.5) + land.noise(3, 2, 104) * 1.6) * (into > -0.3))
         land.stone = np.maximum(land.stone, rock)
+    # Trodden earth and gravel before the mouth; the grass comes back towards the slope.
+    trod = smooth(wide + 0.2, wide - 1.6, aside + land.noise(1.8, 3, 111) * 0.8) * smooth(-CAVE_LANDING + 1, -CAVE_LANDING + 5, into + land.noise(3, 2, 112) * 1.5) * (into < 0.3)
+    land.path_weight = np.maximum(land.path_weight, trod * 0.9)
 
 
 def hole():
@@ -574,7 +577,7 @@ def shape(land):
         in_it = np.minimum(in_it, np.hypot(X - x, Y - y) - 7 * wide + land.noise(6, 2, 68) * 2)
         low = smooth(-46, -8, in_it) * 0.72 * (in_it < 0)
         land.z = land.z * (1 - low) + low * np.minimum(land.z, 0.55)
-        bed = np.interp(in_it, [-14, -7, -3, 0, 6, 13, 28], [9, 1.3, 0.4, 0.04, -0.28, -0.7, -1.4]) + 60 * (in_it < -14)
+        bed = np.interp(in_it, [-14, -7, -3, 0, 6, 13, 20, 28], [9, 1.3, 0.4, 0.04, -0.28, -0.9, -1.7, -2.2]) + 60 * (in_it < -14)
         land.z = np.minimum(land.z, bed)
     # Dunes on the bar towards the open sea; on the land side green down to the water, for reeds.
     outer = smooth(60 + 20 * S, 60 + 70 * S, X) * smooth(52, 30, d)

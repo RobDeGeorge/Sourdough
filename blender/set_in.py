@@ -35,6 +35,7 @@ JOIN = [(1.2, -2.8), (-0.4, -6.0), (-2.0, -9.5), (-2.4, -12.5), (-1.7, -16.5), (
 JOIN_WIDE = 1.25
 # Bare earth where people work, in an open place: metres north and east of its middle, half its
 # length and width that way, and how far it runs out into the turf. blender/yard.py has what stands there.
+SEAMS = [((58, 60), 19, 0.75)]  # north and east, how far round, how much less turf
 TRODDEN = {"workshop": [(-4.1, 6.6, 4.6, 3.6, 0.9), (-7.6, 1.6, 1.5, 1.7, 1.2), (6.9, -6.5, 3.05, 3.05, 0.5)]}
 LEFT_BEHIND = ("Ground_Far", "Sea_Far", "Woods_Far")
 
@@ -127,6 +128,19 @@ def place_of(tx, ty, points):
     return np.s_[y:y + points, x:x + points]
 
 
+def less_turf(cover, x, y):
+    """Where the edge of the turf ran along the seam for twenty metres it changed there from a shaped
+    rim to a painted one, in a straight line. Moved outwards, it crosses the seam in one spot."""
+    out = cover.copy()
+    for (north, east), wide, much in SEAMS:
+        d = np.hypot(x - north, y + east) / wide
+        t = np.clip(1 - d, 0, 1)
+        gone = np.minimum(out[..., 1], much * t * t * (3 - 2 * t))
+        out[..., 1] -= gone
+        out[..., 0] += gone
+    return out
+
+
 def steps(tiles, points, low, high):
     """The highest step in the ground where two tiles meet, in metres."""
     n, worst = points * points, 0.0
@@ -174,6 +188,8 @@ def main():
     step = tile / (points - 1)
     g, rest = read(place / "scene.glb")
     half, own, own_cover = ground(g, rest, step)
+    line = np.arange(len(own_cover)) * step - half
+    own_cover = less_turf(own_cover, *np.meshgrid(line, line))
     grown_over = own_cover.copy()  # as it was, for what lies round about
     paint = join(half, step, own_cover)
     assert half + FADE + 2 < tile, "it would reach past the four tiles in the middle"
@@ -225,6 +241,7 @@ def main():
     # The land's own paths run on to the very edge, whatever else gives way.
     outside = np.concatenate([round_about * (1 - path), cover[..., 3:] * (1 - t) + grown_over[j, i][..., 3:] * t], -1)
     cover = np.where((away == 0)[..., None], own_cover[j, i], outside)
+    cover = np.where((away == 0)[..., None], cover, less_turf(cover, X, Y))
     for p in plan.get("places", []):
         for north, east, long, wide, soft in TRODDEN.get(p["name"], []):
             dx, dy = np.abs(X - p["at"][0] - north), np.abs(Y + p["at"][1] + east)

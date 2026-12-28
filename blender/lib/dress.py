@@ -181,7 +181,7 @@ def cap():
         turn = np.arctan2(p[:, 0:1], p[:, 1:2] + 0.012)
         return NAVY * (1 + g(p, 0.007) * 0.22 + g(p, 0.04, 6) * 0.14 + 0.34 * np.sin(turn * 58)) * (0.88 + 0.12 * np.sin(p[:, 2:3] * 1500)) * dark(p, n)
 
-    return s.mesh("cap", hat, wool, "PaintWool", faces=9500)
+    return s.mesh("cap", hat, wool, "PaintWool", faces=8000)
 
 
 def hair():
@@ -197,13 +197,14 @@ def hair():
     wave = np.sin(np.arctan2(s.x, s.y + 0.014) * 34 + 2.2 * np.sin(s.z * 52) + s.noise(0.030) * 2.5)
     mass = mass - wave * 0.0013
     mass = cut(mass, s.ball((0, 0.012, 1.560), (0.0640, 0.0790, 0.110)), 0.006)      # room for the face and the neck
+    mass = cut(mass, keep(keep(np.abs(s.x) - 0.057, -0.022 - s.y), s.z - 1.545), 0.004)      # and none below the chin
 
     def shade(p, n):
         turn = np.arctan2(p[:, 0:1], p[:, 1:2] + 0.014)
         c = HAIR * (0.80 + 0.30 * np.sin(turn * 34 + 2.2 * np.sin(p[:, 2:3] * 52)) + 0.25 * g(p, 0.012, 7))
         return c * mix(0.70, 1.0, smooth(1.665, 1.630, p[:, 2:3])) * dark(p, n)      # darker beneath the wool
 
-    under = s.mesh("hair", mass, shade, "PaintWool", faces=8000)
+    under = s.mesh("hair", mass, shade, "PaintWool", faces=5500)
     r, locks = np.random.default_rng(5), []
     for side in (-1, 1):
         for i in range(95):
