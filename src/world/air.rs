@@ -57,6 +57,10 @@ pub struct Air {
     /// x and z: metres to add to a drawn position for the place that patterns go
     /// by. Zero, but over land so large that what is drawn moves back under the player.
     pub origin: Vec4,
+    /// How wet the rain has made everything, how hard it rains, how many times as hard as usual it blows, how much fog.
+    pub weather: Vec4,
+    /// What lies dry under a roof that is no room: `rain::Shelter`, two for each.
+    pub dry: [Vec4; super::rain::SHELTERS * 2],
 }
 
 /// How bright an unsteady flame is at a moment, around 1. `unsteady` in
@@ -92,7 +96,7 @@ impl Air {
 
     /// As it is at dusk. `day.rs` turns it to the right hour before it is seen.
     pub fn of(area: &CurrentArea) -> Self {
-        Self::at(area, &Now::at(0, 19.0, area))
+        Self::at(area, &Now::at(0, 19.0, default(), area))
     }
 
     pub fn at(area: &CurrentArea, now: &Now) -> Self {
@@ -170,7 +174,9 @@ impl Air {
             lamp_rooms,
             lamp_lit: std::array::from_fn(|r| Vec4::from_array(std::array::from_fn(|k| now.lamps[r * 4 + k]))),
             tower: area.def.house.as_ref().map(|h| h.tower_for_shader()).unwrap_or_default(),
-            origin: Vec4::W * area.def.tiles as u8 as f32,
+            origin: Vec4::new(0.0, now.weather.grey, 0.0, area.def.tiles as u8 as f32),
+            weather: Vec4::new(now.weather.wet, now.weather.rain, now.weather.blows(), now.weather.fog),
+            dry: super::rain::dry(),
         }
     }
 }

@@ -148,7 +148,7 @@ fn set_down(
     // The landing is level: the height a little before the mouth is that of its sill.
     let (Some(gltf), Some(sill)) = (gltfs.get(&coming.0), land.spot(plan, &raws, at + Vec2::Y * 2.0)) else { return };
     let here = origin.here(IVec2::ZERO) + at;
-    let whole = commands.spawn((InArea, Name::new("Cave"), Switch::new("cave"), Transform::from_xyz(here.x, sill.high, here.y), Visibility::default())).id();
+    let whole = commands.spawn((InArea, Name::new("Cave"), super::rain::Shelter(Vec3::new(-14.0, -6.0, -40.0), Vec3::new(14.0, 4.5, -1.5)), Switch::new("cave"), Transform::from_xyz(here.x, sill.high, here.y), Visibility::default())).id();
     // Their corners say how much light gets there, where the ground's paint would put sand, turf and rock.
     let mut own = |extension| painted.add(Painted { base: StandardMaterial { fog_enabled: false, perceptual_roughness: 0.92, ..default() }, extension });
     let (stone, ash) = (own(PaintedLight::wet_stone(&area)), own(PaintedLight::new(&area, Kind::Plain)));

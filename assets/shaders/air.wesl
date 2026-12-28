@@ -27,6 +27,8 @@ struct Air {
     lamp_lit: array<vec4<f32>, 6>,     // how far each is lit, for its glass
     tower: array<vec4<f32>, 3>,        // its middle x and z, cos and sin of the way its door looks; floor, ceiling, radius, top of the way in; the room in front: from, to, half its width, top
     origin: vec4<f32>,                 // xz: add to a drawn position for the place patterns go by; zero in the cove. w 1 on a large land, in tiles
+    weather: vec4<f32>,                // how wet the rain has made everything, how hard it rains, how many times as hard as usual it blows, how much fog
+    dry: array<vec4<f32>, 12>,         // what lies dry under a roof: middle and half its size; floor, ceiling, which way it is turned
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> air: Air;
@@ -159,12 +161,54 @@ fn room_of(drawn: vec3<f32>) -> i32 {
     return -1;
 }
 
+// How far the rain gets there: 0 well under a roof, 1 in the open. It blows in a little way at the edge.
+fn rained_on(drawn: vec3<f32>) -> f32 {
+    var gets = 1.0;
+    for (var i = 0; i < 12; i += 2) {
+        let r = air.dry[i];
+        if r.z == 0.0 { break; }
+        let up = air.dry[i + 1];
+        if drawn.y < up.x || drawn.y > up.y { continue; }
+        let off = drawn.xz - r.xy;
+        let at = abs(vec2<f32>(off.x * up.z + off.y * up.w, off.y * up.z - off.x * up.w));
+        let within = min(r.z - at.x, r.w - at.y);
+        if within > -0.2 { gets = min(gets, 1.0 - smoothstep(-0.05, 0.45, within + 0.14 * noise2(drawn.xz * 3.7))); }
+    }
+    return gets;
+}
+
+// Rings where drops strike still water, or a puddle: which way its face leans there. `p` in metres, two drops to a spot by turns.
+fn rain_rings(p: vec2<f32>, t: f32, dist: f32) -> vec2<f32> {
+    let hard = air.weather.y;
+    var lean = vec2<f32>(0.0);
+    if hard <= 0.0 || dist > 15.0 { return lean; }
+    for (var k = 0; k < 3; k++) {
+        // Big ones and small ones, and none at the corners of a grid.
+        let size = 2.1 + 1.3 * f32(k);
+        let q = vec2<f32>(p.x * 0.88 + p.y * 0.47, p.y * 0.88 - p.x * 0.47) * size + f32(k) * vec2<f32>(5.37, 2.71);
+        let cell = floor(q);
+        let life = t * (1.25 + 0.25 * f32(k)) + hash2(cell + f32(k) * 9.0) * 7.0;
+        let turn = floor(life) % 911.0;
+        let age = fract(life);
+        if hash2(cell + turn * 0.71) > hard { continue; }
+        let luck = vec2<f32>(hash2(cell + turn * 0.37 + 1.3), hash2(cell - turn * 0.53 + 4.9));
+        let off = q - cell - 0.30 - 0.40 * luck;
+        let r = max(length(off), 0.001);
+        let wave = sin(clamp((r - age * 0.29) * 48.0, -4.7, 3.1416)) * (1.0 - age) * (1.0 - age) * smoothstep(0.30, 0.24, r);
+        lean += off / r * wave;
+    }
+    let turned = vec2<f32>(lean.x * 0.88 - lean.y * 0.47, lean.y * 0.88 + lean.x * 0.47);
+    return turned * hard * (1.0 - smoothstep(6.0, 15.0, dist));
+}
+
 // How much every lamp lights the mist along a line of sight: the exact answer
 // for a point light in even fog, so halos stop at whatever stands in front.
 fn lamp_glow(eye: vec3<f32>, dir: vec3<f32>, reach: f32) -> vec3<f32> {
     var c = vec3<f32>(0.0);
     // A wall stands between a lamp in another room and the air here.
     let here = f32(room_of(eye));
+    // Fog swallows the far ones: how much a metre of it takes.
+    let takes = air.weather.w * air.weather.w * 0.09;
     for (var i = 0; i < 24; i++) {
         let tint = air.lamp_colors[i];
         if tint.w == 0.0 { break; }
@@ -176,7 +220,7 @@ fn lamp_glow(eye: vec3<f32>, dir: vec3<f32>, reach: f32) -> vec3<f32> {
         let b = dot(to_lamp, dir);
         let off = sqrt(max(dot(to_lamp, to_lamp) - b * b, 0.0) + 0.05);
         let lit = (atan((reach - b) / off) + atan(b / off)) / off;
-        c += tint.rgb * (lit * air.lamps[i].w * unsteady(i));
+        c += tint.rgb * (lit * air.lamps[i].w * unsteady(i) / (1.0 + max(b, 0.0) * takes));
     }
     return c * air.haze.w;
 }

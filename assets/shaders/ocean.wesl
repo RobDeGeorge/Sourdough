@@ -4,7 +4,7 @@ import bevy_pbr::render::forward_io::{Vertex, VertexOutput, decompress_vertex};
 import bevy_pbr::render::mesh_functions;
 import bevy_pbr::render::view_transformations::position_world_to_clip;
 import bevy_pbr::render::mesh_view_bindings::{view, globals};
-import super::air::{air, eye_under, open_water, through_sea, sky_at, through_air, noise2, fbm2, walls2};
+import super::air::{air, eye_under, open_water, through_sea, sky_at, through_air, noise2, fbm2, walls2, rain_rings};
 import super::sea_life::{came_in, ring_light, ring_wave, rings_capped, rings_gather, rings_tinted, RINGS_IN_WATER, RINGS_REFLECT};
 
 struct Ocean {
@@ -207,6 +207,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
         }
         stirred += narrow;
     }
+    // Where the rain strikes it.
+    if air.weather.y > 0.0 && dist < 15.0 { stirred += rain_rings(place, t, dist) * 0.18; }
     let still = in.color.r * 9.0 - 1.0 + ocean.foam.w;
     let w = wave(place, still, in.uv.x, in.uv.y * seen_from(dist), t);
     // The way the sea itself leans: down ahead of a crest, down behind it.
@@ -232,7 +234,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     let depth = max(sheet, 0.0);
     // The beach falls about a metre in five.
     let shore = (in.color.g - 0.25) * 40.0 + ocean.foam.w * 5.0;
-    let body = rings_tinted(mix(ocean.shallow.rgb, ocean.deep.rgb, smoothstep(0.1, 3.5, depth)) * air.hour.y, lit_by_rings(p.xz, V, depth));
+    // Under a grey sky the sea is grey-green: no sun goes down into it.
+    let own = mix(ocean.shallow.rgb, ocean.deep.rgb, smoothstep(0.1, 3.5, depth));
+    let sunless = mix(own, vec3<f32>(dot(own, vec3<f32>(0.2126, 0.7152, 0.0722))) * vec3<f32>(0.80, 0.98, 0.96), 0.62 * air.origin.y) * (1.0 - 0.25 * air.origin.y);
+    let body = rings_tinted(sunless * air.hour.y, lit_by_rings(p.xz, V, depth));
     // A crest about to fall is thin, and the light comes through it.
     let thin = clamp(w.lift * 2.6, 0.0, 1.0) * smoothstep(-w.face * 1.8, -w.face * 0.3, w.since) * (1.0 - smoothstep(0.0, 0.6, w.since))
         // Out where it is deep a swell is a smooth hill, and nothing shines through that.

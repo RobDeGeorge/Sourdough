@@ -5,7 +5,7 @@ import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{globals, view};
 @if(VIEW_TRANSMISSION_TEXTURE)
 import bevy_pbr::render::mesh_view_bindings::view_transmission_texture;
-import super::air::{air, eye_under, open_water, sky_at, through_air, through_sea};
+import super::air::{air, eye_under, open_water, sky_at, through_air, through_sea, rain_rings, rained_on};
 import super::bed::{bed_of, corner, noise2, some};
 import super::sea_life::{ring_light, ring_wave, rings_capped, rings_gather, rings_tinted, RINGS_IN_WATER, RINGS_REFLECT};
 
@@ -87,7 +87,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             narrow += ring_wave(p.xz - flow * dot(off, flow) * 0.35 * (1.0 - clear), rings[i], dist);
         }
     }
-    let stirred = answer.xy + narrow.xy * RINGS_REFLECT;
+    var stirred = answer.xy + narrow.xy * RINGS_REFLECT;
+    // Where the rain strikes it; not in the cave.
+    if air.weather.y > 0.0 && dark < 0.5 && falling < 0.5 { stirred += rain_rings(p.xz + air.origin.xz, t, dist) * 0.20 * rained_on(p); }
     let leans = normalize(up - vec3<f32>(tilt.x + stirred.x * 1.6, 0.0, tilt.y + stirred.y * 1.6));
     // Where running water turns over an edge it faces away from who looks along it: there one sees its last rim, not the sky overhead.
     let N = normalize(leans + V * max(0.06 - dot(leans, V), 0.0) * runs);

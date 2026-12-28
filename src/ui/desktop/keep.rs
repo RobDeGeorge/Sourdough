@@ -28,6 +28,8 @@ pub struct Kept {
     pub chart: bool,
     pub chart_notes: bool,
     pub compass: bool,
+    /// How many pictures a second, top right.
+    pub fps: bool,
     pub full_screen: bool,
     #[serde(deserialize_with = "crate::graphics::read")]
     pub graphics: Graphics,
@@ -55,7 +57,7 @@ pub struct Kept {
 
 impl Default for Kept {
     fn default() -> Self {
-        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, hints: false, chart: true, chart_notes: false, compass: true, full_screen: false, graphics: Graphics::default(), finer: true, further: 0.0, theme: super::look::THEMES[0].1.into(), hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, lamps: BTreeMap::new(), someone: Someone::default() }
+        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, hints: false, chart: true, chart_notes: false, compass: true, fps: true, full_screen: false, graphics: Graphics::default(), finer: true, further: 0.0, theme: super::look::THEMES[0].1.into(), hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, lamps: BTreeMap::new(), someone: Someone::default() }
     }
 }
 
@@ -158,7 +160,7 @@ impl Plugin for KeepPlugin {
             // `person-done`: the same with somebody already made, for a picture of their card.
             let made = super::opened().0 == "person-done";
             let someone = if made { Someone { made, name: "Wren".into(), head: "sailor".into(), skin: 4, hair: 0, cut: "curls".into(), beard: "full".into(), top: "shirt".into() } } else { default() };
-            app.insert_resource(Kept { dot: playing, compass: playing, chart: playing, someone, full_screen: full, ..default() });
+            app.insert_resource(Kept { dot: playing, compass: playing, fps: playing, chart: playing, someone, full_screen: full, ..default() });
             return;
         }
         let mut kept = folder().and_then(|f| std::fs::read_to_string(f.join("settings.json")).ok()).map(|text| Kept::read(&text)).unwrap_or_default();

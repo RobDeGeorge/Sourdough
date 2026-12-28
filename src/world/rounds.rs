@@ -32,6 +32,14 @@ struct Spot {
     /// Hold the ground brush there: x, z, how wide, and which one. It tells the log how that went.
     #[serde(default)]
     brush: Option<(f32, f32, f32, Kind)>,
+    /// Measured in this weather; what the hour brings if it does not say.
+    #[serde(default)]
+    weather: Option<super::weather::Kind>,
+    /// So many seconds of film from here, twelve pictures a second: name-000.png and on. Nothing is measured then.
+    #[serde(default)]
+    film: f32,
+    #[serde(default)]
+    hour: Option<f32>,
 }
 
 #[derive(Resource)]
@@ -44,6 +52,7 @@ struct Rounds {
     frames: Vec<f32>,
     developing: u32,
     means: Vec<f32>,
+    filmed: u32,
 }
 
 pub fn asked() -> bool {
@@ -60,7 +69,7 @@ impl Plugin for RoundsPlugin {
             error!("no spots to measure in {file}");
             return;
         };
-        app.insert_resource(Rounds { spots, at: 0, since: None, last: Instant::now(), frames: vec![], developing: 0, means: vec![] })
+        app.insert_resource(Rounds { spots, at: 0, since: None, last: Instant::now(), frames: vec![], developing: 0, means: vec![], filmed: 0 })
             .add_systems(Last, go_round.run_if(in_state(AppState::Playing)));
     }
 }
@@ -85,6 +94,10 @@ fn go_round(
         if rounds.at == 0 {
             ask.write(ToGame::Clock { hour: Some(17.0), minutes: None, day: Some(0) });
         }
+        if spot.hour.is_some() {
+            ask.write(ToGame::Clock { hour: spot.hour, minutes: None, day: Some(0) });
+        }
+        ask.write(ToGame::Weather { kind: spot.weather });
         ask.write(ToGame::Teleport { pos: spot.pos, target: spot.target, walk: false });
         // The first spot also waits for what still arrives, as the page does.
         rounds.since = Some(now + std::time::Duration::from_secs_f32(if rounds.at == 0 { 3.0 } else { 0.0 }));
@@ -102,6 +115,23 @@ fn go_round(
     } else if gone < SETTLE {
         return;
     }
+    if spot.film > 0.0 && rounds.developing == 0 {
+        let (long, name) = (spot.film, spot.name.clone());
+        // Longer to settle: what still comes in would be seen.
+        let at = gone - SETTLE * 2.0;
+        if at >= rounds.filmed as f32 / 12.0
+            && let Ok(dir) = std::env::var("MINDTIDE_SHOTS")
+        {
+            let shot = picture.map_or_else(Screenshot::primary_window, |p| Screenshot::image(p.0.clone()));
+            commands.spawn(shot).observe(save_to_disk(format!("{dir}/{name}-{:03}.png", rounds.filmed)));
+            rounds.filmed += 1;
+        }
+        if at > long {
+            rounds.filmed = 0;
+            rounds.developing = DEVELOP;
+        }
+        return;
+    }
     if rounds.developing == 0 {
         rounds.frames.push(took);
         if gone < SETTLE + COUNT {
@@ -113,6 +143,8 @@ fn go_round(
         let slowest = &frames[frames.len() - (frames.len() / 20).max(1)..];
         let late = frames.iter().filter(|ms| **ms > LATE).count();
         println!("SPOT {} {:.2} {:.2} {:.2} {} {late}", rounds.spots[rounds.at].name, of(&frames), of(slowest), frames[frames.len() - 1], frames.len());
+        // The middle one: what one late picture does not shift.
+        println!("MIDDLE {} {:.3}", rounds.spots[rounds.at].name, frames[frames.len() / 2]);
         rounds.means.push(of(&frames));
         if let Some(dir) = std::env::var("MINDTIDE_SHOTS").ok().filter(|d| !d.is_empty()) {
             let shot = picture.map_or_else(Screenshot::primary_window, |p| Screenshot::image(p.0.clone()));
