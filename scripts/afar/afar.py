@@ -11,8 +11,9 @@ SCRIPTS = os.path.dirname(HERE)
 WORK = "/home/kora/mindtide-work"
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"]
 HOT = {"zion": 85, "rhea": 85}  # card or processor: there we stand still, and go on below ten less
-# Which threads are ours, six for each kind of work. On rhea all of ours share six of the slow, cool ones: with twenty its processor went to 100 C.
-CORES = {"zion": {"build": "0-2,8-10", "game": "3-5,11-13"}, "rhea": {"build": "12-17", "game": "12-17"}}
+# Which threads are ours, six for each kind of work. On rhea all of ours share two of the slow
+# ones, and that is its limit (measured 27 December): four of them went from 45 to 91 C within two seconds, twenty threads to 100.
+CORES = {"zion": {"build": "0-2,8-10", "game": "3-5,11-13"}, "rhea": {"build": "12,13", "game": "12,13"}}
 LEAST_GB = {"zion": 15, "rhea": 20}
 SIDE_BY_SIDE = 2  # so many games of ours at once on zion, and one build beside them
 BUSY = 75  # what we end with when it is not our turn: build on kora instead, or wait
@@ -141,6 +142,7 @@ def run(host, command, pictures="-", hear=lambda what, words: None, say=print, b
             if ended.wait(10):
                 return
 
+    warm, hot = 0, False  # how often it has stood still for the heat: told once, and how often at the end
     watcher = threading.Thread(target=watch)
     watcher.start()
     try:
@@ -148,11 +150,15 @@ def run(host, command, pictures="-", hear=lambda what, words: None, say=print, b
             text = text.rstrip("\n")
             if text.startswith("@@"):
                 what, _, words = text[2:].partition(" ")
-                if what in ("busy", "refused", "waiting", "working"):
+                hot = words.startswith("too hot") if what == "waiting" else what == "working" and hot
+                warm += hot and what == "waiting"
+                if what in ("busy", "refused", "waiting", "working") and (not hot or (warm == 1 and what == "waiting")):
                     print(f"{host}: {what} {words}".rstrip(), flush=True)
                 hear(what, words)
             else:
                 say(text)
+        if warm > 1:
+            print(f"{host}: stood still {warm} times because it was too hot", flush=True)
         return job.wait()
     finally:
         ended.set()

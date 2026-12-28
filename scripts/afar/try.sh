@@ -9,7 +9,7 @@ chmod +x bin/*; ok=0; bad=0
 t(){ if eval "$2"; then ok=$((ok+1)); else bad=$((bad+1)); echo "WRONG: $1"; cat out | tail -4; fi; }
 mem(){ echo "MemAvailable: $(($1 * 1048576)) kB" > mem; }; export MEMINFO=$R/mem
 fresh(){ rm -f hang game ticks out home/.hold; mem 20; cpu 50; echo 50.2 > heat; echo 50 > disk; touch home/.free; :> ticks; }
-go(){ (while [ ! -e $R/deaf ]; do touch $R/home/.free 2>/dev/null; sleep 5; done) & T=$!; HOME=$R/home PATH=$R/bin:$PATH "${E[@]}" bash $G ${HOT:-85} 8 - bash -c "${JOB:-for i in \$(seq 200); do echo x >> $R/ticks; sleep .2; done}" > out 2>&1 & P=$!; }
+go(){ (while [ ! -e $R/deaf ]; do touch $R/home/.free 2>/dev/null; sleep 5; done) & T=$!; HOME=$R/home PATH=$R/bin:$PATH "${E[@]}" bash $G ${HOT:-85} 8 - bash -c "${JOB:-for i in \$(seq 600); do echo x >> $R/ticks; sleep .2; done}" > out 2>&1 & P=$!; }
 stands(){ local a=$(wc -l < ticks); sleep 1.6; [ "$(wc -l < ticks)" = "$a" ]; }
 runs(){ ! stands; }
 end(){ kill $P 2>/dev/null; wait $P 2>/dev/null; code=$?; kill $T 2>/dev/null; rm -f deaf; sleep .3; }
