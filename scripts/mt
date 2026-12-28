@@ -178,17 +178,28 @@ at_least() { if [ -n "${MT_ALONE:-}" ] || [ "$1" -ge "${LEAST_FREE:-5000}" ]; th
 world_takes() { case "${1:-}" in island*) echo 4000 ;; twinmoon_cove) if on_island; then echo 4000; else echo 2000; fi ;; *) echo 2000 ;; esac; } # area
 # Does the game of the folder given, or of this one, open on the island? Then whoever is bound for the cove walks there as well.
 on_island() { grep -qs '^island_cove ' "${1:-.}/assets/made.txt" && python3 -c 'import json,sys;sys.exit(not json.load(open(sys.argv[1]))["island"]["on"])' "${1:-.}/assets/switches.json" 2>/dev/null; }
-# Every route a full check walks: the cove's, and the island's where the game opens on it. A route that `needs` a switch waits for that.
-all_routes() {
-  printf '%s\n' tests/routes/*.json
-  ! on_island || python3 - tests/routes/island/*.json <<'P'
-import json, sys
-on = json.load(open("assets/switches.json"))
-for f in sys.argv[1:]:
-    needs = json.load(open(f)).get("needs")
-    if needs is None or on[needs]["on"]:
-        print(f)
+# Every route a full check walks, into `every`: the cove's, and the island's where the game opens on it. A route that `needs`
+# a switch waits for that. Whatever cannot be read stops it: a check once would have passed with 26 walks missing.
+take_routes() {
+  local list
+  list=$(python3 - <<'P'
+import glob, json, os, re, sys
+routes = sorted(glob.glob("tests/routes/*.json"))
+made = open("assets/made.txt").read() if os.path.exists("assets/made.txt") else ""
+if re.search(r"^island_cove ", made, re.M):
+    on = json.load(open("assets/switches.json"))
+    if on["island"]["on"]:
+        land = sorted(glob.glob("tests/routes/island/*.json")) or sys.exit("no routes for the island")
+        for f in land:
+            needs = json.load(open(f)).get("needs")
+            if needs is None or on[needs]["on"]:
+                routes.append(f)
+for f in routes:
+    json.load(open(f))["legs"]
+print("\n".join(routes) if routes else sys.exit("no routes at all"))
 P
+  ) || { echo "FAIL  the list of routes to walk cannot be made"; return 1; }
+  mapfile -t every <<<"$list"
 }
 worlds_to_come() {
   local n=0 kind pid has takes area
@@ -487,13 +498,13 @@ world_place() { # area
 
 # All routes, or those named. Writes the ones that failed to the file MT_FAILED names.
 t_walk() {
-  local drawn= route out failed=0 rc=0 place="" all=()
+  local drawn= route out failed=0 rc=0 place="" every=()
   if [ "${1:-}" = --drawn ]; then drawn=1; shift; fi
   away walk --as-is ${drawn:+--drawn} "$@" || rc=$?
   [ "$rc" != 76 ] || return 75
   if [ "$rc" != 75 ]; then
     if [ -n "$drawn" ]; then
-      [ $# -gt 0 ] || mapfile -t all < <(all_routes); [ $# -gt 0 ] || set -- "${all[@]}"
+      [ $# -gt 0 ] || { take_routes || return 1; set -- "${every[@]}"; }
       for route in "$@"; do out=$(basename "$route" .json); rm -rf "${SHOTS:?}/$out"; mkdir -p "$SHOTS"; [ ! -d "target/zion/$out" ] || cp -r "target/zion/$out" "$SHOTS/$out"; done
       echo "pictures: $PWD/$SHOTS"
     fi
@@ -501,7 +512,7 @@ t_walk() {
   fi
   local key="" # stays empty unless everything is walked, just as it is committed
   if [ $# = 0 ] && [ -z "${BEVY_ASSET_ROOT:-}" ] && tidy_here; then key=$(vouched); fi
-  [ $# -gt 0 ] || mapfile -t all < <(all_routes); [ $# -gt 0 ] || set -- "${all[@]}"
+  [ $# -gt 0 ] || { take_routes || return 1; set -- "${every[@]}"; }
   # Built on another computer: walked with, but the full check walks once more with a program of its own.
   if [ -n "${MT_PROGRAM:-}" ]; then key=""; else t_spare cargo build --features autotest; fi
   if [ -n "$drawn" ]; then
@@ -1151,8 +1162,9 @@ prepare() { # commit
         [ -z "$some" ] || echo "unit tests on zion ($some)" >>"$READY/$key-failed"
         took "$key" "zion: unit tests" "$t" "$([ -n "$some" ] && echo "FAILED: $some" || echo "not run to the end: $(tail -1 target/zion.log)")"
       fi
-      if [ -f "$READY/$key-tests" ] && [ ! -f "$QUICK/$key-walks" ]; then
-        t=$(date +%s) routes=() walks=(); mapfile -t routes < <(all_routes); rm -f target/walks-*.log
+      every=() # without a list nothing is walked here, and the turn says why
+      if [ -f "$READY/$key-tests" ] && [ ! -f "$QUICK/$key-walks" ] && take_routes; then
+        t=$(date +%s) routes=("${every[@]}") walks=(); rm -f target/walks-*.log
         for n in $(seq 0 $((${WALKS_ON_ZION:-2} - 1))); do
           some=(); for i in "${!routes[@]}"; do [ $((i % ${WALKS_ON_ZION:-2})) != "$n" ] || some+=("${routes[$i]}"); done
           [ ${#some[@]} = 0 ] || { walk_on_zion "target/walks-$n.log" "${some[@]}" & walks+=($!); }
@@ -1275,8 +1287,9 @@ t_quick() {
   local walks="" dist="" tested=""
   while [ $# -gt 0 ]; do case "$1" in walks) walks=1 ;; --dist) dist=${2:?scripts/mt quick [walks] --dist <folder>}; shift ;; *) echo "scripts/mt quick [walks] [--dist <folder>]"; exit 1 ;; esac; shift; done
   [ -z "$(git status --porcelain -- src vendor assets web tests Cargo.toml Cargo.lock)" ] || { echo "commit your work first"; exit 1; }
-  local key f id all="" routes=()
+  local key f id all="" routes=() every=()
   key=$(vouched)
+  take_routes || exit 1
   if [ -z "$dist" ] && away build; then dist=target/zion/$(git rev-parse HEAD | cut -c1-9); fi
   if [ -n "$dist" ]; then from_elsewhere "$(realpath -e "$dist")" || exit 1; export MT_PROGRAM=$PWD/target/elsewhere/mindtide; fi
   while read -r f; do
@@ -1286,7 +1299,7 @@ t_quick() {
       tests/routes/*.json) [ ! -f "$f" ] || routes+=("$f") ;;
       assets/areas/*/*)
         id=${f#assets/areas/}; id=${id%%/*}
-        while read -r f; do routes+=("$f"); done < <(all_routes | xargs grep -lE "\"area\": *\"$id\"") ;;
+        while read -r f; do routes+=("$f"); done < <(grep -lE "\"area\": *\"$id\"" "${every[@]}") ;;
       *) all=1 ;;
     esac
   done < <(git diff --name-only "main...HEAD")
@@ -1297,7 +1310,7 @@ t_quick() {
   fi
   same_still() { [ "$(vouched)" = "$key" ] && [ -z "$(git status --porcelain -- src vendor assets web tests Cargo.toml Cargo.lock)" ] || { echo "FAIL  the folder changed meanwhile: once more"; exit 1; }; }
   if [ -z "$walks" ]; then all="" routes=(); fi
-  if [ -n "$all" ]; then mapfile -t routes < <(all_routes); fi
+  if [ -n "$all" ]; then routes=("${every[@]}"); fi
   if [ ${#routes[@]} -gt 0 ]; then
     mapfile -t routes < <(printf '%s\n' "${routes[@]}" | sort -u)
     # Walks stand still while anybody measures, and a finished branch once waited half an hour for its first. The batch
