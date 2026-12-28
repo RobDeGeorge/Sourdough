@@ -1,0 +1,151 @@
+[
+ {
+  "name": "p0-call",
+  "pod": true,
+  "pos": [
+   -30,
+   3,
+   -78
+  ],
+  "target": [
+   -30,
+   0,
+   -100
+  ],
+  "hour": 18
+ },
+ {
+  "name": "p1-pod",
+  "pod": false,
+  "pos": [
+   5,
+   -1.5,
+   3
+  ],
+  "target": [
+   0,
+   -1.2,
+   0
+  ],
+  "hour": 18
+ },
+ {
+  "name": "p2-pod",
+  "pod": false,
+  "pos": [
+   -3.5,
+   -2.6,
+   -3
+  ],
+  "target": [
+   0,
+   -1.0,
+   0
+  ],
+  "hour": 18
+ },
+ {
+  "name": "p4-pod",
+  "pod": false,
+  "pos": [
+   7,
+   1.8,
+   5
+  ],
+  "target": [
+   0,
+   0,
+   0
+  ],
+  "hour": 18
+ },
+ {
+  "name": "p5-pod",
+  "pod": false,
+  "pos": [
+   3,
+   5,
+   1
+  ],
+  "target": [
+   0,
+   -1,
+   0
+  ],
+  "hour": 18
+ },
+ {
+  "name": "p6-pod",
+  "pod": false,
+  "pos": [
+   14,
+   3,
+   16
+  ],
+  "target": [
+   0,
+   0,
+   0
+  ],
+  "hour": 18
+ },
+ {
+  "name": "s0-far",
+  "pos": [
+   -203,
+   3,
+   -44
+  ],
+  "target": [
+   -203,
+   0,
+   -14.5
+  ],
+  "hour": 17
+ },
+ {
+  "name": "s1-side",
+  "seal": true,
+  "pos": [
+   2.4,
+   0.8,
+   1.2
+  ],
+  "target": [
+   0,
+   0,
+   0
+  ],
+  "hour": 17
+ },
+ {
+  "name": "s2-front",
+  "seal": true,
+  "pos": [
+   -1.8,
+   0.7,
+   -1.8
+  ],
+  "target": [
+   0,
+   0,
+   0
+  ],
+  "hour": 17
+ },
+ {
+  "name": "s3-over",
+  "seal": true,
+  "pos": [
+   4,
+   6,
+   4
+  ],
+  "target": [
+   0,
+   0,
+   0
+  ],
+  "hour": 17
+ }
+]

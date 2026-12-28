@@ -364,7 +364,9 @@ impl Pod {
             a.settled = true;
             if let Body::Dolphin(d) = &mut a.body {
                 (d.visible, d.under, d.leap_timer, d.roll_timer) = (true, true, 0.4 + 0.5 * i as f32, 0.2);
-                d.swim.at.y = water - 1.0;
+                // They may have been far out, on their way to the open sea.
+                let from = [Vec2::ZERO, Vec2::new(-1.7, -1.9), Vec2::new(1.8, -2.3), Vec2::new(0.25, -3.9)][i];
+                (d.called, d.swim.at) = (true, Vec3::new(a.home.x + from.x, water - 1.0, a.home.z + from.y));
             }
         }
     }
@@ -1928,6 +1930,8 @@ struct Dolphin {
     schedule_seed: u64,
     slot: u8,
     pod_managed: bool,
+    /// Here whatever the evening: for pictures.
+    called: bool,
     company: Option<Company>,
     mood: DolphinMood,
     swim: Swimmer,
@@ -1961,6 +1965,7 @@ impl Dolphin {
             schedule_seed,
             slot,
             pod_managed: false,
+            called: false,
             company: None,
             mood: DolphinMood::Cruise,
             swim: Swimmer::new(home, yaw, phase),
@@ -2110,7 +2115,7 @@ impl Dolphin {
     ) {
         let is_evening = (16.5..20.5).contains(&seen.hour);
         let is_dark_night = seen.hour >= 21.0 || seen.hour < 4.5;
-        let comes_today = dolphin_comes(self.schedule_seed, seen.day);
+        let comes_today = self.called || dolphin_comes(self.schedule_seed, seen.day);
         let col_here = Column::sample(world, self.swim.at.x, self.swim.at.z);
         let has_sea = col_here.water.is_some();
         let wants_visit = has_sea && comes_today && is_evening;
