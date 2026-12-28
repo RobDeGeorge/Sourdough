@@ -10,14 +10,19 @@ and a place can be left out: hill, stream, lagoon, dunes, cape.
 A recipe for `bake_tiles.py`: it may only use where a point is. y runs towards
 the sea (west), x north. The arch off the cape is no ground and comes later."""
 
+import importlib.util
 import os
 from functools import cache
+from pathlib import Path
 
 import numpy as np
 from land import Land, curve, mix, smooth
 
 ACROSS = float(os.environ.get("ISLAND", 450))  # metres, 300 to 600
 WITHOUT = set(filter(None, os.environ.get("LEAVE_OUT", "").split(",")))
+# What is not in the game for everybody yet: LAND_WITH=lab. Its pit would lie open while the switch `lab` is off.
+WITH = set(filter(None, os.environ.get("LAND_WITH", "").split(",")))
+assert WITH <= {"lab"}, WITH
 assert WITHOUT <= {"hill", "stream", "lagoon", "dunes", "cape"}, WITHOUT
 SIZE = 1024
 STEP = 0.5
@@ -467,6 +472,23 @@ def bar(land):
     land.sand_top = mix(land.sand_top, np.maximum(land.sand_top, 0.7), smooth(0.2, 0.7, on) * (land.z < 0.5))
 
 
+def lab(land):
+    """Note 68: the pit, the way down and the flanks for the laboratory on the headland, as `lab_ground.py` has them."""
+    if "lab" not in WITH:
+        return
+    spec = importlib.util.spec_from_file_location("lab_ground", Path(__file__).with_name("lab_ground.py"))
+    ground = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ground)
+    if not near(land, ground.MIDDLE[0], -ground.MIDDLE[1], 30):
+        return
+    before = land.z.copy()
+    land.z = ground.shaped(land.x, -land.y, land.z)
+    # Bare under the house and on the way down, or grass would stand on the floor; turf on the flanks.
+    land.path_weight = np.where(ground.within(land.x, -land.y), 1.0, land.path_weight)
+    if land.stone is not None:
+        land.stone = np.where(np.abs(land.z - before) > 0.02, 0.0, land.stone)
+
+
 def well(land):
     """The top of the islet made level for the well, and turf round it down to the sand."""
     (x, y), _ = KEPT["well"]
@@ -639,7 +661,7 @@ def after(land):
             worn = worn * smooth(land.sand_top - 0.1, land.sand_top + 0.9, land.z + land.noise(4, 2, 96) * 0.3)
             land.path_weight = np.maximum(before, worn)
     run(land)
-    for built in (cave, sill, steps, boardwalk, bar, well, camp, giants, tide_pools):
+    for built in (cave, sill, steps, boardwalk, bar, well, camp, giants, tide_pools, lab):
         built(land)
 
 
