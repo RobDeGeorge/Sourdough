@@ -200,3 +200,11 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `drink/02.jpg` | [A John Haig whisky flagon from Markinch, Fife Folk Museum.jpg](https://commons.wikimedia.org/wiki/File:A_John_Haig_whisky_flagon_from_Markinch,_Fife_Folk_Museum.jpg) | Stephencdickson | CC BY-SA 4.0 |
 | `drink/03.jpg` | [A bottle of Old Overholt Straight Rye Whiskey.jpg](https://commons.wikimedia.org/wiki/File:A_bottle_of_Old_Overholt_Straight_Rye_Whiskey.jpg) | User:kzirkel | CC0 |
 | `drink/04.jpg` | [A jug of McCormick Platte Valley 100% straight corn whiskey.JPG](https://commons.wikimedia.org/wiki/File:A_jug_of_McCormick_Platte_Valley_100%25_straight_corn_whiskey.JPG) | Ken444444 | CC BY-SA 3.0 |
+| `face/01.jpg` | [2011-06-22-Cansu-Özdemir-by-RalfR-07.jpg](https://commons.wikimedia.org/wiki/File:2011-06-22-Cansu-%C3%96zdemir-by-RalfR-07.jpg) | Ralf Roletschek ( talk ) - Fahrradtechnik auf fahrradmonteur.de | CC BY-SA 3.0 de |
+| `face/02.jpg` | [2017-11-16 Niklas Schrader by Sandro Halank.jpg](https://commons.wikimedia.org/wiki/File:2017-11-16_Niklas_Schrader_by_Sandro_Halank.jpg) | Sandro Halank , Wikimedia Commons | CC BY-SA 3.0 |
+| `face/04.jpg` | [Andean Man.jpg](https://commons.wikimedia.org/wiki/File:Andean_Man.jpg) | Cacophony | CC BY-SA 4.0 |
+| `face/05.jpg` | [Anterior view of human male, retouched.jpg](https://commons.wikimedia.org/wiki/File:Anterior_view_of_human_male,_retouched.jpg) | Taken at City Studios in Stockholm (www.stockholmsfotografen.se), September 29,  | CC0 |
+| `face/06.jpg` | [Bahadur Singh, Jaura.jpg](https://commons.wikimedia.org/wiki/File:Bahadur_Singh,_Jaura.jpg) | Yann Forget | CC BY-SA 4.0 |
+| `face/07.jpg` | [Bernard Ramanantsoa HEC 12 juin 2015.jpg](https://commons.wikimedia.org/wiki/File:Bernard_Ramanantsoa_HEC_12_juin_2015.jpg) | Jebulon | CC0 |
+| `face/08.jpg` | [Bernard Ramanantsoa profile HEC Paris.jpg](https://commons.wikimedia.org/wiki/File:Bernard_Ramanantsoa_profile_HEC_Paris.jpg) | Jebulon | CC0 |
+| `face/09.jpg` | [Old man face.jpg](https://commons.wikimedia.org/wiki/File:Old_man_face.jpg) | Basile Morin | CC BY-SA 4.0 |

@@ -17,6 +17,12 @@ mod menu;
 mod net;
 mod notes;
 mod pace;
+#[cfg(feature = "autotest")]
+mod album;
+mod figure;
+mod folk;
+mod kit;
+mod maker;
 mod person;
 mod place;
 mod sky;
@@ -49,7 +55,7 @@ use menu::{Menu, Page};
 /// player's settings are left alone and nothing is asked of the server.
 pub fn unattended() -> bool {
     let asked = |v: &str| std::env::var_os(v).is_some();
-    cfg!(test) || asked("MINDTIDE_SPOTS") || asked("MINDTIDE_SURVEY") || (cfg!(feature = "autotest") && (asked("MINDTIDE_ROUTE") || asked("MINDTIDE_PHOTOS")))
+    cfg!(test) || asked("MINDTIDE_SPOTS") || asked("MINDTIDE_SURVEY") || (cfg!(feature = "autotest") && (asked("MINDTIDE_PEOPLE") || asked("MINDTIDE_ROUTE") || asked("MINDTIDE_PHOTOS")))
 }
 
 /// `MINDTIDE_OPEN=graphics` or `graphics+moonwater`: what a picture is to show open, and in which colours. Only where nobody plays.
@@ -98,11 +104,14 @@ impl Plugin for DesktopUiPlugin {
             .init_resource::<Soon>()
             .add_plugins((look::LookPlugin, keep::KeepPlugin, net::NetPlugin, here::HerePlugin, typing::TypingPlugin))
             .add_plugins((finer::FinerPlugin, pace::PacePlugin, hud::HudPlugin, place::PlacePlugin, studio::StudioPlugin, person::PersonPlugin, chart::ChartPlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin, curtain::CurtainPlugin))
+            .add_plugins((figure::FigurePlugin, maker::MakerPlugin))
             .add_systems(Startup, setup)
             .add_observer(draw_here)
             // By itself and first of all, so that no panel can stand in the way of leaving.
             .add_systems(PreUpdate, (way_out.after(InputSystems), grow))
             .add_systems(Update, (hear_game, press_keys, open_soon, show, hold_mouse, window_size).chain());
+        #[cfg(feature = "autotest")]
+        app.add_plugins(album::AlbumPlugin);
         #[cfg(not(feature = "autotest"))]
         app.add_plugins(loud::LoudPlugin);
     }

@@ -127,7 +127,8 @@ fn arrive(switches: Res<Switches>, kept: Res<Kept>, mut events: MessageReader<To
         menu.turn_to(page);
     }
     let ready = events.read().any(|e| matches!(e, ToUi::Ready { .. }));
-    if !on {
+    // Then `maker.rs` is the page.
+    if !on || super::maker::on(&switches) {
         return;
     }
     // `MINDTIDE_OPEN=person`: for a picture.
@@ -147,6 +148,7 @@ fn arrive(switches: Res<Switches>, kept: Res<Kept>, mut events: MessageReader<To
 }
 
 fn open(
+    switches: Res<Switches>,
     panel: Res<Panel>,
     kept: Res<Kept>,
     mut draft: ResMut<Draft>,
@@ -155,7 +157,7 @@ fn open(
     mut entry: Single<(Entity, &mut EditableText), With<NameLine>>,
     mut focus: ResMut<InputFocus>,
 ) {
-    let now = matches!(*panel, Panel::Person);
+    let now = matches!(*panel, Panel::Person) && !super::maker::on(&switches);
     if now != draft.open {
         draft.open = now;
         whole.set_if_neq(if now { Visibility::Inherited } else { Visibility::Hidden });

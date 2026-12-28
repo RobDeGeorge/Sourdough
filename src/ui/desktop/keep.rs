@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
+use super::folk::Folk;
 use super::someone::Someone;
 use super::unattended;
 use crate::graphics::{Graphics, Level};
@@ -51,11 +52,14 @@ pub struct Kept {
     /// Who one is: the character page.
     #[serde(deserialize_with = "super::someone::read")]
     pub someone: Someone,
+    /// The same from the page after it, and all others one has made.
+    #[serde(deserialize_with = "super::folk::read")]
+    pub folk: Folk,
 }
 
 impl Default for Kept {
     fn default() -> Self {
-        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, hints: false, chart: true, chart_notes: false, compass: true, full_screen: false, graphics: Graphics::default(), finer: true, further: 0.0, theme: super::look::THEMES[0].1.into(), hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, lamps: BTreeMap::new(), someone: Someone::default() }
+        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, hints: false, chart: true, chart_notes: false, compass: true, full_screen: false, graphics: Graphics::default(), finer: true, further: 0.0, theme: super::look::THEMES[0].1.into(), hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, lamps: BTreeMap::new(), someone: Someone::default(), folk: Folk::default() }
     }
 }
 

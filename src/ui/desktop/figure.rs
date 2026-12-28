@@ -1,0 +1,531 @@
+//! Draws somebody made of the kit (`folk.rs`, `kit.rs`) from head to foot, for the character page and the portrait
+//! on the card. As in `studio.rs`, a small room far under the world that is only there while somebody is looked at.
+//!
+//! Shapes are worked out beside the game, never in the way of a picture: while a slider is drawn the newest wish
+//! wins and those between are left out.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
+use bevy::camera::{ClearColorConfig, RenderTarget};
+use bevy::core_pipeline::tonemapping::Tonemapping;
+use bevy::gltf::GltfAssetLabel;
+use bevy::light::NotShadowCaster;
+use bevy::mesh::{Indices, VertexAttributeValues};
+use bevy::prelude::*;
+use bevy::render::render_resource::TextureFormat;
+use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
+
+use super::curtain::Waiting;
+use super::folk::Person;
+use super::kit::{Follows, Kit, KitFile, KitLoader, Part};
+use super::someone::{HEADS, linear};
+use super::studio::Studio;
+
+const ROOM: Vec3 = Vec3::new(0.0, -620.0, 0.0);
+const LAYER: RenderLayers = RenderLayers::layer(14);
+/// Dots of the picture on the page.
+pub const LARGE: UVec2 = UVec2::new(1000, 1400);
+const FOV: f32 = 24.0;
+/// The dark behind them by lamp light, `INSIDE` in card.wesl, and an overcast day.
+const DARK: Color = Color::linear_rgb(0.0085, 0.0068, 0.0105);
+const DAY: Color = Color::linear_rgb(0.17, 0.20, 0.235);
+/// So long the camera looks for the card once everything is there.
+const SITTING: f32 = 3.0;
+
+#[derive(Resource)]
+pub struct Figure {
+    pub picture: Handle<Image>,
+    /// Whoever stands there, while the page is open.
+    pub sits: Option<Person>,
+    /// Radians they are turned from facing us.
+    pub turn: f32,
+    /// From 0, all of them, to 1, the face.
+    pub near: f32,
+    pub day: bool,
+    portrait: Option<Person>,
+    /// Who is seen now, and how many milliseconds their shape took.
+    pub shown: Option<(Person, f32)>,
+}
+
+impl Figure {
+    pub fn portrait(&mut self, who: &Person) {
+        self.portrait = Some(who.clone());
+    }
+}
+
+/// What gives a piece its colour.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Dye {
+    Skin,
+    Hair,
+    Top(Vec3),
+    Legs(Vec3),
+    Feet(Vec3),
+    None,
+}
+
+/// A piece: its file, the number of its shape and its paint there, its name there, what it follows, its colour,
+/// and how rough it is if the paint does not say.
+#[derive(Clone, PartialEq, Debug)]
+struct Piece {
+    file: String,
+    shape: usize,
+    paint: usize,
+    called: &'static str,
+    follows: Follows,
+    dye: Dye,
+    rough: Option<f32>,
+}
+
+const WARDROBE: &str = "page/wardrobe";
+/// What was dyed how when it was made (blender/people/legs/bottoms.py, lib/tops.py): linear.
+const WOOL: Vec3 = Vec3::new(0.030, 0.052, 0.088);
+const LINEN: Vec3 = Vec3::new(0.52, 0.46, 0.36);
+const TWEED: Vec3 = Vec3::new(0.105, 0.078, 0.050);
+const OIL: Vec3 = Vec3::new(0.46, 0.235, 0.030);
+const WORK: Vec3 = Vec3::new(0.036, 0.050, 0.082);
+const RUBBER: Vec3 = Vec3::new(0.020, 0.021, 0.022);
+const LEATHER: Vec3 = Vec3::new(0.105, 0.046, 0.019);
+/// What all hair was painted in.
+const HAIR: Vec3 = Vec3::new(0.115, 0.07, 0.045);
+const GROWN: [(&str, &str); 7] = [("crop", "Hair_Crop"), ("curls", "Hair_Curls"), ("long", "Hair_Long"), ("swept", "Hair_Swept"), ("tied", "Hair_Tied"), ("full", "Beard_Full"), ("short", "Beard_Short")];
+
+fn pieces(who: &Person) -> Vec<Piece> {
+    let own = format!("page/{}", who.from);
+    let head = |shape, paint, called, follows, dye| Piece { file: own.clone(), shape, paint, called, follows, dye, rough: None };
+    let skin = || Follows::Skin(who.from.clone());
+    let mut all = vec![
+        head(0, 0, "Head", skin(), Dye::Skin),
+        head(1, 1, "Eye_0", Follows::Eye(who.from.clone(), 0), Dye::None),
+        head(2, 1, "Eye_1", Follows::Eye(who.from.clone(), 1), Dye::None),
+        head(3, 2, "Lashes", skin(), Dye::None),
+    ];
+    let hair = || Follows::Hair(who.from.clone());
+    for (id, called) in GROWN.iter().filter(|(id, _)| *id == who.cut || *id == who.beard) {
+        all.push(Piece { file: format!("{own}-{id}"), shape: 0, paint: 0, called, follows: hair(), dye: Dye::Hair, rough: None });
+    }
+    if who.cut == "cap" {
+        all.push(Piece { file: "mara".into(), shape: 0, paint: 0, called: "", follows: hair(), dye: Dye::None, rough: None });
+    }
+    let mut wear = |shape, paint, called, dye, rough| all.push(Piece { file: WARDROBE.into(), shape, paint, called, follows: Follows::Dress, dye, rough: Some(rough) });
+    let boots = who.feet.is == "sea_boots";
+    if who.legs.is == "oilskin_trousers" {
+        wear(0, 0, "Bottom_Oilskin", Dye::Legs(OIL), 0.42);
+    } else {
+        wear(1, 1, "Bottom_Work", Dye::Legs(WORK), 0.92);
+        // In high boots they end inside.
+        if !boots {
+            wear(2, 1, "Bottom_Work_Cuffs", Dye::Legs(WORK), 0.92);
+        }
+    }
+    if boots { wear(4, 0, "Feet_SeaBoot", Dye::Feet(RUBBER), 0.40) } else { wear(3, 2, "Feet_Laced", Dye::Feet(LEATHER), 0.55) }
+    wear(7, 2, "Glove_Rest_L", Dye::None, 0.80);
+    wear(8, 2, "Glove_Rest_R", Dye::None, 0.80);
+    match who.top.is.as_str() {
+        "oilskin" => wear(10, 1, "Top_Oilskin", Dye::Top(OIL), 0.42),
+        "shirt" => wear(11, 1, "Top_Shirt", Dye::Top(LINEN), 0.92),
+        "waistcoat" => {
+            wear(11, 1, "Top_Shirt", Dye::None, 0.92);
+            wear(12, 1, "Top_Waistcoat", Dye::Top(TWEED), 0.92);
+        }
+        _ => wear(9, 1, "Top_Gansey", Dye::Top(WOOL), 0.92),
+    }
+    all
+}
+
+/// Which shape it is, whatever colour it has.
+type Key = (String, usize, Follows);
+
+fn key(p: &Piece) -> Key {
+    (p.file.clone(), p.shape, p.follows.clone())
+}
+
+/// A piece on its way from the file to somebody's body.
+enum Slot {
+    Comes(Handle<Mesh>, Handle<StandardMaterial>),
+    Tied(Task<Option<(Part, Mesh)>>, Handle<StandardMaterial>),
+    Ready(Arc<(Part, Mesh)>, Handle<StandardMaterial>),
+    /// Not as it should be: left out, and said once.
+    Lost,
+}
+
+/// A piece as somebody wears it.
+struct Worn {
+    entity: Entity,
+    shape: Handle<Mesh>,
+    paint: Handle<StandardMaterial>,
+}
+
+struct Shaped {
+    who: Person,
+    pieces: Vec<(Piece, Mesh)>,
+    eyes: f32,
+    high: f32,
+    took: f32,
+}
+
+#[derive(Resource, Default)]
+struct Bench {
+    kit: Option<Handle<KitFile>>,
+    slots: HashMap<Key, Slot>,
+    worn: HashMap<Key, Worn>,
+    work: Option<Task<Option<Shaped>>>,
+    /// For whom the last work was begun, and whether that is what is seen.
+    asked: Option<Person>,
+    seen: bool,
+    large: Option<bool>,
+    lit: bool,
+    eyes: f32,
+    high: f32,
+    since: f32,
+    /// Where the camera is on its way between far and near.
+    near: Option<f32>,
+}
+
+#[derive(Component)]
+struct Room;
+#[derive(Component)]
+struct Eye;
+#[derive(Component)]
+struct Lamp;
+#[derive(Component)]
+struct Sitter;
+
+pub struct FigurePlugin;
+
+impl Plugin for FigurePlugin {
+    fn build(&self, app: &mut App) {
+        app.init_asset::<KitFile>().init_asset_loader::<KitLoader>().init_resource::<Bench>().add_systems(Startup, setup).add_systems(Update, (open_room, fetch, shape, look).chain());
+    }
+}
+
+pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+    let picture = images.add(Image::new_target_texture(LARGE.x, LARGE.y, TextureFormat::Bgra8UnormSrgb, None));
+    commands.insert_resource(Figure { picture, sits: None, turn: 0.0, near: 0.0, day: false, portrait: None, shown: None });
+}
+
+/// A name changes nobody's shape.
+fn nameless(who: &Person) -> Person {
+    Person { name: String::new(), ..who.clone() }
+}
+
+fn open_room(
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+    (figure, studio): (Res<Figure>, Res<Studio>),
+    mut bench: ResMut<Bench>,
+    rooms: Query<Entity, With<Room>>,
+    lamps: Query<Entity, With<Lamp>>,
+    (mut meshes, mut paints): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
+) {
+    let large = figure.sits.is_some();
+    let wanted = (large || figure.portrait.is_some()).then_some(large);
+    if bench.large != wanted {
+        rooms.iter().for_each(|e| commands.entity(e).despawn());
+        // What was read stays from the page to the portrait, and goes with the room.
+        let kept = std::mem::take(&mut *bench);
+        let Some(large) = wanted else { return };
+        *bench = Bench { kit: kept.kit.or_else(|| Some(assets.load("things/people/kit.folk"))), slots: kept.slots, large: wanted, eyes: 1.604, high: 1.72, ..default() };
+        commands.spawn((
+            Room,
+            Eye,
+            LAYER,
+            Camera3d::default(),
+            Camera { order: -2, clear_color: ClearColorConfig::Custom(DARK), ..default() },
+            RenderTarget::Image(if large { figure.picture.clone() } else { studio.small.clone() }.into()),
+            Projection::Perspective(PerspectiveProjection { fov: if large { FOV } else { 15.5 }.to_radians(), near: 0.1, far: 9.0, ..default() }),
+            Tonemapping::AcesFitted,
+            Msaa::Sample4,
+            Transform::from_translation(ROOM),
+        ));
+        commands.spawn((Room, Sitter, Transform::from_translation(ROOM), Visibility::default()));
+        if large {
+            // Something to stand on.
+            commands.spawn((
+                Room,
+                LAYER,
+                NotShadowCaster,
+                Mesh3d(meshes.add(Cylinder::new(0.46, 0.04).mesh().resolution(96))),
+                MeshMaterial3d(paints.add(StandardMaterial { base_color: Color::linear_rgb(0.045, 0.036, 0.030), perceptual_roughness: 0.85, ..default() })),
+                Transform::from_translation(ROOM - Vec3::Y * 0.021),
+            ));
+        }
+        light(&mut commands, large && figure.day);
+        bench.lit = large && figure.day;
+    } else if wanted == Some(true) && bench.lit != figure.day {
+        lamps.iter().for_each(|e| commands.entity(e).despawn());
+        light(&mut commands, figure.day);
+        bench.lit = figure.day;
+    }
+}
+
+/// By lamp: a warm one from the upper left, a cool one from the other side, one behind that draws the outline, and
+/// one low for the legs. By day: a wide white sky.
+fn light(commands: &mut Commands, day: bool) {
+    let lamps: &[(Vec3, [f32; 3], f32, f32)] = if day {
+        &[
+            (Vec3::new(1.1, 2.9, -1.7), [1.0, 0.97, 0.92], 190_000.0, 0.45),
+            (Vec3::new(-1.6, 2.2, -1.5), [0.80, 0.90, 1.0], 95_000.0, 0.50),
+            (Vec3::new(0.2, 0.8, -2.4), [0.90, 0.95, 1.0], 75_000.0, 0.50),
+            (Vec3::new(-0.6, 2.4, 1.6), [0.85, 0.92, 1.0], 80_000.0, 0.30),
+        ]
+    } else {
+        &[
+            (Vec3::new(0.75, 2.05, -1.0), [1.0, 0.80, 0.60], 60_000.0, 0.10),
+            (Vec3::new(-1.0, 1.55, -0.9), [0.55, 0.70, 1.0], 20_000.0, 0.20),
+            (Vec3::new(-0.55, 2.0, 0.85), [1.0, 0.62, 0.30], 30_000.0, 0.05),
+            (Vec3::new(0.70, 1.8, 0.80), [1.0, 0.66, 0.36], 16_000.0, 0.05),
+            (Vec3::new(0.85, 0.75, -1.35), [1.0, 0.80, 0.60], 42_000.0, 0.20),
+            (Vec3::new(-1.0, 0.6, 0.7), [0.75, 0.75, 1.0], 22_000.0, 0.10),
+        ]
+    };
+    for (at, color, much, size) in lamps {
+        commands.spawn((Room, Lamp, LAYER, PointLight { color: Color::linear_rgb(color[0], color[1], color[2]), intensity: *much, range: 7.0, radius: *size, shadow_maps_enabled: false, ..default() }, Transform::from_translation(ROOM + *at)));
+    }
+}
+
+/// Reads the pieces that are asked for and ties them to the body.
+fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>>, kits: Res<Assets<KitFile>>, mut bench: ResMut<Bench>) {
+    let Some(who) = figure.sits.as_ref().or(figure.portrait.as_ref()) else { return };
+    let bench = &mut *bench;
+    let kit = bench.kit.as_ref().and_then(|k| kits.get(k)).map(|k| k.0.clone());
+    for piece in pieces(who) {
+        let slot = bench.slots.entry(key(&piece)).or_insert_with(|| {
+            let file = format!("things/people/{}.glb", piece.file);
+            Slot::Comes(assets.load(GltfAssetLabel::Primitive { mesh: piece.shape, primitive: 0 }.from_asset(file.clone())), assets.load(format!("{file}#Material{}/std", piece.paint)))
+        });
+        match slot {
+            Slot::Comes(mesh, paint) => {
+                if assets.load_state(&*mesh).is_failed() || assets.load_state(&*paint).is_failed() {
+                    warn!("{} {} cannot be read: left out", piece.file, piece.called);
+                    *slot = Slot::Lost;
+                } else if let (Some(kit), Some(mesh), true) = (&kit, meshes.get(&*mesh), assets.is_loaded_with_dependencies(&*paint)) {
+                    let (kit, mesh, follows) = (kit.clone(), mesh.clone(), piece.follows.clone());
+                    *slot = Slot::Tied(AsyncComputeTaskPool::get().spawn(async move { tied(&kit, mesh, follows) }), paint.clone());
+                }
+            }
+            Slot::Tied(task, paint) => {
+                if let Some(done) = check_ready(task) {
+                    if done.is_none() {
+                        warn!("{} {} has no shape one could move: left out", piece.file, piece.called);
+                    }
+                    *slot = done.map_or(Slot::Lost, |part| Slot::Ready(Arc::new(part), paint.clone()));
+                }
+            }
+            Slot::Ready(..) | Slot::Lost => {}
+        }
+    }
+}
+
+fn tied(kit: &Kit, mut mesh: Mesh, follows: Follows) -> Option<(Part, Mesh)> {
+    let threes = |name| match mesh.attribute(name) {
+        Some(VertexAttributeValues::Float32x3(all)) => Some(all.iter().map(|v| Vec3::from(*v)).collect::<Vec<_>>()),
+        _ => None,
+    };
+    let (points, normals) = (threes(Mesh::ATTRIBUTE_POSITION)?, threes(Mesh::ATTRIBUTE_NORMAL)?);
+    let colors = match mesh.attribute(Mesh::ATTRIBUTE_COLOR) {
+        Some(VertexAttributeValues::Float32x4(c)) => c.iter().map(|c| Vec4::from(*c)).collect(),
+        Some(VertexAttributeValues::Unorm16x4(c)) => c.iter().map(|c| Vec4::from(c.map(|v| v as f32 / 65535.0))).collect(),
+        Some(VertexAttributeValues::Unorm8x4(c)) => c.iter().map(|c| Vec4::from(c.map(|v| v as f32 / 255.0))).collect(),
+        _ => vec![Vec4::ONE; points.len()],
+    };
+    let dye = match mesh.attribute(Mesh::ATTRIBUTE_UV_0) {
+        Some(VertexAttributeValues::Float32x2(uv)) if follows == Follows::Dress => uv.iter().map(|v| Vec2::from(*v)).collect(),
+        _ => vec![],
+    };
+    let flat: Vec<u32> = match mesh.indices()? {
+        Indices::U16(all) => all.iter().map(|i| *i as u32).collect(),
+        Indices::U32(all) => all.clone(),
+    };
+    if flat.iter().any(|i| *i as usize >= points.len()) {
+        return None;
+    }
+    // It stands still here: no bones.
+    mesh.remove_attribute(Mesh::ATTRIBUTE_JOINT_INDEX);
+    mesh.remove_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT);
+    Some((Part::new(kit, follows, points, normals, colors, dye, flat.as_chunks::<3>().0.to_vec()), mesh))
+}
+
+fn work_out(kit: &Kit, who: Person, parts: Vec<(Piece, Arc<(Part, Mesh)>)>) -> Option<Shaped> {
+    let begun = std::time::Instant::now();
+    let goes = kit.goes(&who)?;
+    let pieces: Vec<_> = parts
+        .into_iter()
+        .map(|(piece, part)| {
+            let (part, was) = &*part;
+            let (points, normals) = part.shaped(&goes);
+            let mut mesh = was.clone();
+            mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, points);
+            mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
+            if piece.follows == Follows::Dress {
+                let (made, garment) = match piece.dye {
+                    Dye::Top(made) => (made, Some(&who.top)),
+                    Dye::Legs(made) => (made, Some(&who.legs)),
+                    Dye::Feet(made) => (made, Some(&who.feet)),
+                    _ => (Vec3::ONE, None),
+                };
+                let to = garment.and_then(|g| g.dye).map_or(made, linear);
+                mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, part.dyed(made, to, garment.map_or(0.5, |g| g.worn)));
+            }
+            (piece, mesh)
+        })
+        .collect();
+    Some(Shaped { eyes: goes.eyes_at(), high: goes.high(), who, pieces, took: begun.elapsed().as_secs_f32() * 1000.0 })
+}
+
+/// Works out the newest wish, and puts on what was worked out.
+#[allow(clippy::too_many_arguments)]
+fn shape(
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    (mut figure, mut studio): (ResMut<Figure>, ResMut<Studio>),
+    mut bench: ResMut<Bench>,
+    kits: Res<Assets<KitFile>>,
+    (mut meshes, mut paints): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
+    sitter: Option<Single<Entity, With<Sitter>>>,
+    programs: Option<Res<Waiting>>,
+) {
+    let (Some(who), Some(sitter)) = (figure.sits.as_ref().or(figure.portrait.as_ref()).map(nameless), sitter) else { return };
+    let bench = &mut *bench;
+    if let Some(task) = &mut bench.work
+        && let Some(done) = check_ready(task)
+    {
+        bench.work = None;
+        if let Some(done) = done {
+            (bench.eyes, bench.high, bench.seen) = (done.eyes, done.high, true);
+            bench.since = time.elapsed_secs();
+            figure.shown = Some((done.who.clone(), done.took));
+            put_on(&mut commands, bench, *sitter, done, &mut meshes, &mut paints);
+        }
+    }
+    if bench.work.is_none() && bench.asked.as_ref() != Some(&who) {
+        let Some(kit) = bench.kit.as_ref().and_then(|k| kits.get(k)).map(|k| k.0.clone()) else { return };
+        let mut parts = vec![];
+        for piece in pieces(&who) {
+            match bench.slots.get(&key(&piece)) {
+                Some(Slot::Ready(part, _)) => parts.push((piece, part.clone())),
+                Some(Slot::Lost) => {}
+                // Whoever stands there stays until all of the new one has come.
+                _ => return,
+            }
+        }
+        bench.asked = Some(who.clone());
+        bench.work = Some(AsyncComputeTaskPool::get().spawn(async move { work_out(&kit, who, parts) }));
+    }
+    // Taken too early it would be an empty room: right after a start the card is still busy.
+    if !bench.seen || bench.work.is_some() || programs.is_some_and(|p| !p.over()) {
+        bench.since = time.elapsed_secs();
+    }
+    if bench.large == Some(false) && time.elapsed_secs() - bench.since > SITTING {
+        (figure.portrait, studio.taken) = (None, true);
+    }
+}
+
+fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shaped, meshes: &mut Assets<Mesh>, paints: &mut Assets<StandardMaterial>) {
+    let head = HEADS.iter().find(|h| h.id == done.who.from).unwrap_or(&HEADS[0]);
+    let keys: Vec<Key> = done.pieces.iter().map(|(p, _)| key(p)).collect();
+    bench.worn.retain(|k, worn| {
+        let stays = keys.contains(k);
+        if !stays {
+            commands.entity(worn.entity).despawn();
+        }
+        stays
+    });
+    for (piece, mesh) in done.pieces {
+        let key = key(&piece);
+        let Some(Slot::Ready(_, made)) = bench.slots.get(&key) else { continue };
+        let Some(mut paint) = paints.get(made).cloned() else { continue };
+        let times = match piece.dye {
+            Dye::Skin => linear(done.who.skin) / Vec3::from(head.tone),
+            Dye::Hair => linear(done.who.hair) / HAIR,
+            _ => Vec3::ONE,
+        };
+        let color = paint.base_color.to_linear().to_vec3() * times;
+        paint.base_color = Color::linear_rgb(color.x, color.y, color.z);
+        if let Some(rough) = piece.rough {
+            (paint.perceptual_roughness, paint.double_sided, paint.cull_mode) = (rough, true, None);
+        }
+        if let Some(worn) = bench.worn.get(&key) {
+            _ = meshes.insert(worn.shape.id(), mesh);
+            if paints.get(&worn.paint).is_some_and(|was| was.base_color != paint.base_color) {
+                _ = paints.insert(worn.paint.id(), paint);
+            }
+        } else {
+            let (shape, paint) = (meshes.add(mesh), paints.add(paint));
+            let entity = commands.spawn((ChildOf(sitter), LAYER, NotShadowCaster, NoFrustumCulling, Mesh3d(shape.clone()), MeshMaterial3d(paint.clone()), Transform::default())).id();
+            bench.worn.insert(key, Worn { entity, shape, paint });
+        }
+    }
+}
+
+fn look(time: Res<Time<Real>>, figure: Res<Figure>, mut bench: ResMut<Bench>, mut sitters: Query<&mut Transform, With<Sitter>>, eye: Option<Single<(&mut Transform, &mut Camera), (With<Eye>, Without<Sitter>)>>) {
+    let Some(eye) = eye else { return };
+    let (mut at, mut camera) = eye.into_inner();
+    let large = bench.large == Some(true);
+    // The card shows them a little from the side, always the same.
+    let turn = if large { figure.turn } else { 0.30 };
+    for mut sitter in &mut sitters {
+        sitter.set_if_neq(Transform::from_translation(ROOM).with_rotation(Quat::from_rotation_y(turn)));
+    }
+    if !large {
+        let eyes = Vec3::Y * bench.eyes;
+        at.set_if_neq(Transform::from_translation(ROOM + eyes - Vec3::new(0.0, 0.004, 1.25)).looking_at(ROOM + eyes - Vec3::Y * 0.014, Vec3::Y));
+        return;
+    }
+    let was = bench.near.unwrap_or(figure.near);
+    let near = if super::unattended() || (figure.near - was).abs() < 0.002 { figure.near } else { was + (figure.near - was) * (1.0 - (-9.0 * time.delta_secs()).exp()) };
+    bench.near = Some(near);
+    // All of them with some air around, or the face and the collar; how high the picture is grows evenly between.
+    let whole = bench.high + 0.26;
+    let high = whole * (0.44_f32 / whole).powf(near);
+    let share = (whole - high) / (whole - 0.44);
+    let mid = Vec3::Y * (bench.high * 0.5 - 0.01).lerp(bench.eyes - 0.035, share);
+    let far = high * 0.5 / (FOV.to_radians() * 0.5).tan() + 0.09 * share;
+    at.set_if_neq(Transform::from_translation(ROOM + mid - Vec3::Z * far + Vec3::Y * 0.03 * (1.0 - share)).looking_at(ROOM + mid, Vec3::Y));
+    let ground = if figure.day { DAY } else { DARK };
+    if !matches!(camera.clear_color, ClearColorConfig::Custom(c) if c == ground) {
+        camera.clear_color = ClearColorConfig::Custom(ground);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::folk::{FEET, Garment, LEGS};
+    use super::super::someone::{BEARDS, CUTS, TOPS};
+    use super::*;
+
+    fn glb(file: &str) -> (serde_json::Value, Vec<u8>) {
+        let glb = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/things/people/{file}.glb"))).unwrap();
+        let long = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        (serde_json::from_slice(&glb[20..20 + long]).unwrap(), glb[28 + long..].to_vec())
+    }
+
+    /// The numbers here and the files are made by two programs: the names tell whether they still agree.
+    #[test]
+    fn every_piece_is_in_its_file() {
+        for (h, i) in (0..HEADS.len()).flat_map(|h| (0..14).map(move |i| (h, i))) {
+            let wears = |is: &str| Garment { is: is.into(), dye: None, worn: 0.5 };
+            let who = Person { from: HEADS[h].id.into(), cut: CUTS[i % 7].id.into(), beard: BEARDS[i % 3].id.into(), top: wears(TOPS[i % 4].id), legs: wears(LEGS[i % 2].id), feet: wears(FEET[i / 7].id), ..default() };
+            let all = pieces(&who);
+            assert!(all.len() >= 9);
+            for piece in all {
+                let (said, _) = glb(&piece.file);
+                assert_eq!(said["meshes"][piece.shape]["primitives"][0]["material"], piece.paint, "{piece:?}");
+                assert!(piece.called.is_empty() || said["nodes"].as_array().unwrap().iter().any(|n| n["name"] == piece.called && n["mesh"] == piece.shape), "{piece:?}");
+            }
+        }
+    }
+
+    /// Two parameters that want the same thing stop the game only when it starts: so it is asked here.
+    #[test]
+    fn no_system_is_in_its_own_way() {
+        let mut world = World::new();
+        _ = IntoSystem::into_system(setup).initialize(&mut world);
+        _ = IntoSystem::into_system(open_room).initialize(&mut world);
+        _ = IntoSystem::into_system(fetch).initialize(&mut world);
+        _ = IntoSystem::into_system(shape).initialize(&mut world);
+        _ = IntoSystem::into_system(look).initialize(&mut world);
+    }
+}
