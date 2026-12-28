@@ -175,7 +175,21 @@ build_to_come() {
 # large land was counted as a small one, a third set out, and 1.4 GB was left.
 # Nothing of ours begins here with less than 5 GB free. With the turn in hand it was given for what it needs.
 at_least() { if [ -n "${MT_ALONE:-}" ] || [ "$1" -ge "${LEAST_FREE:-5000}" ]; then echo "$1"; else echo "${LEAST_FREE:-5000}"; fi; }
-world_takes() { case "${1:-}" in island*) echo 4000 ;; *) echo 2000 ;; esac; } # area
+world_takes() { case "${1:-}" in island*) echo 4000 ;; twinmoon_cove) if on_island; then echo 4000; else echo 2000; fi ;; *) echo 2000 ;; esac; } # area
+# Does the game of the folder given, or of this one, open on the island? Then whoever is bound for the cove walks there as well.
+on_island() { grep -qs '^island_cove ' "${1:-.}/assets/made.txt" && python3 -c 'import json,sys;sys.exit(not json.load(open(sys.argv[1]))["island"]["on"])' "${1:-.}/assets/switches.json" 2>/dev/null; }
+# Every route a full check walks: the cove's, and the island's where the game opens on it. A route that `needs` a switch waits for that.
+all_routes() {
+  printf '%s\n' tests/routes/*.json
+  ! on_island || python3 - tests/routes/island/*.json <<'P'
+import json, sys
+on = json.load(open("assets/switches.json"))
+for f in sys.argv[1:]:
+    needs = json.load(open(f)).get("needs")
+    if needs is None or on[needs]["on"]:
+        print(f)
+P
+}
 worlds_to_come() {
   local n=0 kind pid has takes area
   while read -r kind pid has; do
@@ -473,13 +487,13 @@ world_place() { # area
 
 # All routes, or those named. Writes the ones that failed to the file MT_FAILED names.
 t_walk() {
-  local drawn= route out failed=0 rc=0 place=""
+  local drawn= route out failed=0 rc=0 place="" all=()
   if [ "${1:-}" = --drawn ]; then drawn=1; shift; fi
   away walk --as-is ${drawn:+--drawn} "$@" || rc=$?
   [ "$rc" != 76 ] || return 75
   if [ "$rc" != 75 ]; then
     if [ -n "$drawn" ]; then
-      [ $# -gt 0 ] || set -- tests/routes/*.json
+      [ $# -gt 0 ] || mapfile -t all < <(all_routes); [ $# -gt 0 ] || set -- "${all[@]}"
       for route in "$@"; do out=$(basename "$route" .json); rm -rf "${SHOTS:?}/$out"; mkdir -p "$SHOTS"; [ ! -d "target/zion/$out" ] || cp -r "target/zion/$out" "$SHOTS/$out"; done
       echo "pictures: $PWD/$SHOTS"
     fi
@@ -487,7 +501,7 @@ t_walk() {
   fi
   local key="" # stays empty unless everything is walked, just as it is committed
   if [ $# = 0 ] && [ -z "${BEVY_ASSET_ROOT:-}" ] && tidy_here; then key=$(vouched); fi
-  [ $# -gt 0 ] || set -- tests/routes/*.json
+  [ $# -gt 0 ] || mapfile -t all < <(all_routes); [ $# -gt 0 ] || set -- "${all[@]}"
   # Built on another computer: walked with, but the full check walks once more with a program of its own.
   if [ -n "${MT_PROGRAM:-}" ]; then key=""; else t_spare cargo build --features autotest; fi
   if [ -n "$drawn" ]; then
@@ -928,6 +942,7 @@ t_tour() { # [start]; in brackets, so that what it stopped goes on again
   [ -n "$live" ] || return 0
   cp "$out/new/one.log" "$out/desktop.log"; cp "$out/live/one.log" "$out/desktop-live.log"
   python3 "$TOOLS/scripts/desktop/speed.py" "$TOOLS/scripts/look/spots.json" "$out/speed.txt" "$(live_speed)" \
+    $(! on_island || echo --isle "$TOOLS/scripts/look/spots-island.json") \
     --live $(ls "$out"/live/{one,two}.log 2>/dev/null) --new "$out"/new/{one,two}.log || return 1
   { python3 "$TOOLS/scripts/look/late.py" --desktop "$out/desktop.log" "$out/desktop-live.log" || echo "NOTE  late.py broke off"
     # How long until all of the world is there: live first, for the other to be laid beside.
@@ -1137,7 +1152,7 @@ prepare() { # commit
         took "$key" "zion: unit tests" "$t" "$([ -n "$some" ] && echo "FAILED: $some" || echo "not run to the end: $(tail -1 target/zion.log)")"
       fi
       if [ -f "$READY/$key-tests" ] && [ ! -f "$QUICK/$key-walks" ]; then
-        t=$(date +%s) routes=(tests/routes/*.json) walks=(); rm -f target/walks-*.log
+        t=$(date +%s) routes=() walks=(); mapfile -t routes < <(all_routes); rm -f target/walks-*.log
         for n in $(seq 0 $((${WALKS_ON_ZION:-2} - 1))); do
           some=(); for i in "${!routes[@]}"; do [ $((i % ${WALKS_ON_ZION:-2})) != "$n" ] || some+=("${routes[$i]}"); done
           [ ${#some[@]} = 0 ] || { walk_on_zion "target/walks-$n.log" "${some[@]}" & walks+=($!); }
@@ -1271,7 +1286,7 @@ t_quick() {
       tests/routes/*.json) [ ! -f "$f" ] || routes+=("$f") ;;
       assets/areas/*/*)
         id=${f#assets/areas/}; id=${id%%/*}
-        while read -r f; do routes+=("$f"); done < <(grep -lE "\"area\": *\"$id\"" tests/routes/*.json) ;;
+        while read -r f; do routes+=("$f"); done < <(all_routes | xargs grep -lE "\"area\": *\"$id\"") ;;
       *) all=1 ;;
     esac
   done < <(git diff --name-only "main...HEAD")
@@ -1282,7 +1297,7 @@ t_quick() {
   fi
   same_still() { [ "$(vouched)" = "$key" ] && [ -z "$(git status --porcelain -- src vendor assets web tests Cargo.toml Cargo.lock)" ] || { echo "FAIL  the folder changed meanwhile: once more"; exit 1; }; }
   if [ -z "$walks" ]; then all="" routes=(); fi
-  if [ -n "$all" ]; then routes=(tests/routes/*.json); fi
+  if [ -n "$all" ]; then mapfile -t routes < <(all_routes); fi
   if [ ${#routes[@]} -gt 0 ]; then
     mapfile -t routes < <(printf '%s\n' "${routes[@]}" | sort -u)
     # Walks stand still while anybody measures, and a finished branch once waited half an hour for its first. The batch

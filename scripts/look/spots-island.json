@@ -1,0 +1,12 @@
+[
+ {"name": "hill-cairn", "pos": [-84, 42.6, 152], "target": [-73.5, 40.5, 155]},
+ {"name": "hill-seat", "pos": [-95, 40.2, 183.5], "target": [-80, 38, 170]},
+ {"name": "hill-below", "pos": [-140, 6.6, 195], "target": [-105, 38, 170]},
+ {"name": "walk-beach", "pos": [150.5, 1.6, 55], "target": [150, 4, 72]},
+ {"name": "walk-close", "pos": [150, 6.7, 74], "target": [150, 5, 84]},
+ {"name": "walk-green", "pos": [149, 2.7, 98], "target": [150, 5, 80]},
+ {"name": "steps-top", "pos": [-147, 12.6, 6.5], "target": [-160, 6, 6.5]},
+ {"name": "steps-below", "pos": [-174, 2.5, 9], "target": [-160, 6, 6.5]},
+ {"name": "steps-sea", "pos": [-190, 4, 16], "target": [-160, 7, 6.5]},
+ {"name": "camp-steak", "pos": [128.55, 9.03, 222.56], "target": [126.2, 7.75, 221.75]}
+]
