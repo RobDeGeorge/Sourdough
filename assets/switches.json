@@ -5,5 +5,6 @@
   "heather": { "on": true, "reload": true, "what": "drifts of heather on the headland and by the meadow; their numbers are in recipes/heather.json" },
   "shadow_view": { "on": true, "what": "the shadow map leaves out what cannot shade anything in view; nothing should look different" },
   "ship_jets": { "on": true, "what": "the blue jets behind the ship's engines" },
-  "ship_lamp": { "on": true, "what": "the lamp in the ship's nose at night: its beam, and its light on the ground" }
+  "ship_lamp": { "on": true, "what": "the lamp in the ship's nose at night: its beam, and its light on the ground" },
+  "shoal": { "on": true, "reload": true, "what": "the shoal of small silver fish over the weed off the dock" }
 }
