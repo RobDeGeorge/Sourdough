@@ -1,63 +1,37 @@
-//! The character page: the first time one arrives, and from the menu. Somebody to turn on the left, three steps
-//! on the right, by mouse alone. Switch `person_page`.
+//! The character page: the first time one arrives, and from the menu. A window with somebody to turn on the left,
+//! and all there is to choose on the right, by mouse alone; only a name is typed. Switch `person_page`.
 //!
 //! What is chosen is `Someone` (`someone.rs`), drawn by `studio.rs`; here is only how the page looks. It shows
 //! nothing that has not been modelled.
 
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
-use bevy::render::render_resource::AsBindGroup;
-use bevy::shader::ShaderRef;
 use bevy::text::EditableText;
 use bevy::ui::UiGlobalTransform;
 use bevy::window::PrimaryWindow;
 
+use super::Panel;
 use super::keep::Kept;
-use super::look::{BORDER, GOLD, MUTED, PEARL, bold, font, shadow, words};
+use super::look::{Theme, bold, font, glass, gold, ink, muted, pearl, rim, window, words};
 use super::menu::Menu;
 use super::someone::{HAIRS, HEADS, LETTERS, SKINS, Someone, Tone, named};
 use super::studio::Studio;
 use super::typing::{Typed, line, set_words, take_keys};
-use super::{Panel, unattended};
 use crate::messages::ToUi;
 use crate::switches::Switches;
 
-/// The whole page, in points; its shape is in `person.wesl`. The letters shrink with the window so that it fits.
-const ROOM: Vec2 = Vec2::new(1784.0, 976.0);
-pub const NEEDS: Vec2 = Vec2::new(1840.0, 1040.0);
+/// What the page is laid out for, in points. The letters shrink and grow with the window so that it fits.
+pub const NEEDS: Vec2 = super::menu::tiles::NEEDS;
+/// Somebody's picture on the page: as `studio::LARGE`, smaller.
+const PICTURE: Vec2 = Vec2::new(440.0, 510.0);
 /// Radians somebody turns for a point the mouse is drawn.
 const TURN: f32 = 0.007;
 /// How they stand when the page opens.
 const STANDS: f32 = 0.25;
 
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-struct PagePaint {
-    #[uniform(0)]
-    room: Vec4,
-    #[texture(1)]
-    #[sampler(2)]
-    someone: Handle<Image>,
-}
-
-impl UiMaterial for PagePaint {
-    fn fragment_shader() -> ShaderRef {
-        "shaders/person.wesl".into()
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Step {
-    Face,
-    Hair,
-    Name,
-}
-
-const STEPS: [(Step, &str); 3] = [(Step::Face, "Face"), (Step::Hair, "Hair"), (Step::Name, "Name")];
-
 /// What a click on something does.
 #[derive(Component, Clone, Copy, PartialEq, Debug)]
 enum Press {
-    To(Step),
     Head(usize),
     Skin(usize),
     Hair(usize),
@@ -70,7 +44,6 @@ enum Press {
 #[derive(Resource)]
 struct Draft {
     who: Someone,
-    step: Step,
     /// The name was typed and not thrown: Random leaves it alone.
     own_name: bool,
     open: bool,
@@ -82,8 +55,6 @@ struct Whole;
 #[derive(Component)]
 struct Choices;
 #[derive(Component)]
-struct NameBox;
-#[derive(Component)]
 struct NameLine;
 /// Where the mouse takes hold of them.
 #[derive(Component)]
@@ -93,44 +64,56 @@ pub struct PersonPlugin;
 
 impl Plugin for PersonPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiMaterialPlugin::<PagePaint>::default())
-            .insert_resource(Draft { who: Someone::default(), step: Step::Face, own_name: false, open: false })
-            .add_systems(Startup, setup.after(super::studio::setup))
-            .add_systems(Update, (arrive, open, mouse, name, lay_out).chain().after(super::press_keys));
+        app.insert_resource(Draft { who: Someone::default(), own_name: false, open: false })
+            .add_systems(Startup, (|commands: Commands, studio: Res<Studio>| setup(commands, &studio)).after(super::studio::setup))
+            .add_systems(Update, (dress, arrive, open, mouse, name, lay_out).chain().after(super::press_keys));
     }
 }
 
-fn setup(mut commands: Commands, studio: Res<Studio>, mut paints: ResMut<Assets<PagePaint>>) {
-    let veil = commands
+/// Frames and letters are made for one look; for another they are made anew.
+fn dress(commands: Commands, theme: Res<Theme>, studio: Res<Studio>, whole: Query<Entity, With<Whole>>, mut draft: ResMut<Draft>, mut now: Local<Theme>) {
+    if *now == *theme {
+        return;
+    }
+    *now = *theme;
+    let mut commands = commands;
+    whole.iter().for_each(|e| commands.entity(e).despawn());
+    draft.open = false;
+    setup(commands, &studio);
+}
+
+fn setup(mut commands: Commands, studio: &Studio) {
+    let whole = commands
         .spawn((
             Whole,
             Visibility::Hidden,
             GlobalZIndex(43),
-            BackgroundColor(Color::srgba(0.024, 0.020, 0.027, 0.5)),
-            Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() },
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.22)),
+            Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, column_gap: px(14), ..default() },
         ))
         .id();
-    let paint = paints.add(PagePaint { room: ROOM.extend(0.0).extend(0.0), someone: studio.large.clone() });
-    let page = commands.spawn((ChildOf(veil), Node { width: px(ROOM.x), height: px(ROOM.y), flex_shrink: 0.0, ..default() }, MaterialNode(paint))).id();
-    commands.spawn((ChildOf(page), Hold, at(34.0, 34.0, 560.0, 850.0)));
-    commands.spawn((ChildOf(page), Node { justify_content: JustifyContent::Center, ..at(34.0, 902.0, 470.0, 30.0) }, children![(words("drag to turn", 17.0, MUTED), shadow())]));
-    commands.spawn((ChildOf(page), at(870.0, 26.0, 800.0, 50.0), children![(Text::new("Who are you?"), bold(34.0), TextColor(GOLD), shadow())]));
-    commands.spawn((ChildOf(page), Choices, at(0.0, 0.0, ROOM.x, ROOM.y)));
-    let name = commands
+    let left = window(&mut commands, whole, "you", false, Node { height: px(590), ..default() });
+    commands.spawn((ChildOf(left), Hold, ImageNode::new(studio.large.clone()), Node { width: px(PICTURE.x), height: px(PICTURE.y), flex_shrink: 0.0, ..default() }));
+    commands.spawn((ChildOf(left), words("drag to turn", 13.0, muted()), Node { margin: UiRect::top(px(6)), align_self: AlignSelf::Center, ..default() }));
+    let right = window(&mut commands, whole, "who are you?", true, Node { width: px(620), height: px(590), ..default() });
+    let named = row(&mut commands, right, "name");
+    let field = commands
         .spawn((
-            ChildOf(page),
-            NameBox,
-            Visibility::Hidden,
-            BorderColor::from(GOLD),
-            BackgroundColor(Color::srgb(0.052, 0.040, 0.062)),
-            Node { border: UiRect::all(px(2)), padding: UiRect::axes(px(20), px(12)), align_items: AlignItems::Center, ..at(870.0, 190.0, 560.0, 64.0) },
+            ChildOf(named),
+            BorderColor::from(gold()),
+            BackgroundColor(glass()),
+            Node { width: px(260), border: UiRect::all(px(1.5)), padding: UiRect::axes(px(12), px(5)), align_items: AlignItems::Center, ..default() },
         ))
         .id();
-    commands.spawn((ChildOf(name), NameLine, line(false, 26.0))).insert(EditableText { visible_lines: Some(1.0), max_characters: Some(LETTERS), ..default() });
+    commands.spawn((ChildOf(field), NameLine, line(false, 16.0))).insert(EditableText { visible_lines: Some(1.0), max_characters: Some(LETTERS), ..default() });
+    commands.spawn((ChildOf(right), Choices, Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, ..default() }));
 }
 
-fn at(left: f32, top: f32, width: f32, height: f32) -> Node {
-    Node { position_type: PositionType::Absolute, left: px(left), top: px(top), width: px(width), height: px(height), ..default() }
+/// A line of the page: what it is about, and then whatever is put into it.
+fn row(commands: &mut Commands, into: Entity, says: &str) -> Entity {
+    let row = commands.spawn((ChildOf(into), Node { align_items: AlignItems::Center, column_gap: px(8), margin: UiRect::bottom(px(18)), flex_shrink: 0.0, ..default() })).id();
+    commands.spawn((ChildOf(row), Node { width: px(76), flex_shrink: 0.0, ..default() }, children![words(says, 15.0, gold())]));
+    row
 }
 
 /// The first time one is here it opens by itself. Whoever has been made already gets their portrait on the card.
@@ -145,9 +128,9 @@ fn arrive(switches: Res<Switches>, kept: Res<Kept>, mut events: MessageReader<To
     if !on {
         return;
     }
-    // `MINDTIDE_OPEN=person`, `person-hair`, `person-name`: for a picture.
-    if unattended() {
-        if ready && std::env::var("MINDTIDE_OPEN").is_ok_and(|v| v.starts_with("person") && v != "person-done") {
+    // `MINDTIDE_OPEN=person`: for a picture.
+    if super::unattended() {
+        if ready && super::opened().0 == "person" {
             *panel = Panel::Person;
         }
     } else if !*asked && matches!(*panel, Panel::None) {
@@ -166,37 +149,26 @@ fn open(
     kept: Res<Kept>,
     mut draft: ResMut<Draft>,
     mut studio: ResMut<Studio>,
-    mut whole: Single<&mut Visibility, (With<Whole>, Without<NameBox>)>,
-    mut box_: Single<&mut Visibility, (With<NameBox>, Without<Whole>)>,
+    mut whole: Single<&mut Visibility, With<Whole>>,
     mut entry: Single<(Entity, &mut EditableText), With<NameLine>>,
     mut focus: ResMut<InputFocus>,
-    mut typing: Local<bool>,
 ) {
     let now = matches!(*panel, Panel::Person);
     if now != draft.open {
         draft.open = now;
         whole.set_if_neq(if now { Visibility::Inherited } else { Visibility::Hidden });
         if now {
-            let asked = if unattended() { std::env::var("MINDTIDE_OPEN").unwrap_or_default() } else { default() };
-            let step = STEPS.iter().find(|(_, name)| asked.ends_with(&name.to_lowercase())).map_or(Step::Face, |s| s.0);
-            (draft.who, draft.step, draft.own_name) = (kept.someone.clone(), step, !kept.someone.name.is_empty());
+            (draft.who, draft.own_name) = (kept.someone.clone(), !kept.someone.name.is_empty());
             set_words(&mut entry.1, &draft.who.name);
             studio.turn = STANDS;
+            take_keys(&mut focus, entry.0);
+        } else if focus.get() == Some(entry.0) {
+            focus.clear();
         }
     }
     let sits = now.then(|| draft.who.clone());
     if studio.sits != sits {
         studio.sits = sits;
-    }
-    let types = now && draft.step == Step::Name;
-    if types != *typing {
-        *typing = types;
-        box_.set_if_neq(if types { Visibility::Inherited } else { Visibility::Hidden });
-        if types {
-            take_keys(&mut focus, entry.0);
-        } else if focus.get() == Some(entry.0) {
-            focus.clear();
-        }
     }
 }
 
@@ -238,14 +210,13 @@ fn mouse(
     let mut pressed = None;
     for (press, node, place, mut edge) in &mut buttons {
         let under = node.contains_point(*place, at);
-        edge.set_if_neq(BorderColor::from(if under || chosen(*press, &draft) { GOLD } else { BORDER }));
+        edge.set_if_neq(BorderColor::from(if under || chosen(*press, &draft) { gold() } else { rim() }));
         if under && click {
             pressed = Some(*press);
         }
     }
     let Some(press) = pressed else { return };
     match press {
-        Press::To(step) => draft.step = step,
         Press::Head(i) => draft.who.wear(&HEADS[i]),
         Press::Skin(i) => draft.who.skin = i,
         Press::Hair(i) => draft.who.hair = i,
@@ -270,7 +241,7 @@ fn done(who: &Someone, kept: &mut Kept, studio: &mut Studio, panel: &mut Panel) 
 
 fn name(mut typed: MessageReader<Typed>, entry: Single<&EditableText, With<NameLine>>, mut draft: ResMut<Draft>, mut kept: ResMut<Kept>, mut studio: ResMut<Studio>, mut panel: ResMut<Panel>) {
     let keys: Vec<Typed> = typed.read().copied().collect();
-    if !draft.open || draft.step != Step::Name {
+    if !draft.open {
         return;
     }
     // The line takes in a key some time after it is told of it, so it is read every time.
@@ -288,7 +259,6 @@ fn name(mut typed: MessageReader<Typed>, entry: Single<&EditableText, With<NameL
 
 fn chosen(press: Press, draft: &Draft) -> bool {
     match press {
-        Press::To(step) => step == draft.step,
         Press::Head(i) => HEADS[i].id == draft.who.head,
         Press::Skin(i) => i == draft.who.skin,
         Press::Hair(i) => i == draft.who.hair,
@@ -297,83 +267,68 @@ fn chosen(press: Press, draft: &Draft) -> bool {
     }
 }
 
-/// The step's own things, laid out anew when something is chosen.
-fn lay_out(mut commands: Commands, assets: Res<AssetServer>, draft: Res<Draft>, into: Single<Entity, With<Choices>>, mut shown: Local<Option<(Step, Someone)>>) {
-    let now = draft.open.then(|| (draft.step, Someone { name: String::new(), ..draft.who.clone() }));
+/// All there is to choose, laid out anew when something is chosen.
+fn lay_out(mut commands: Commands, assets: Res<AssetServer>, draft: Res<Draft>, into: Single<Entity, With<Choices>>, mut shown: Local<Option<(Entity, Someone)>>) {
+    let into = *into;
+    let now = draft.open.then(|| (into, Someone { name: String::new(), ..draft.who.clone() }));
     if *shown == now {
         return;
     }
     shown.clone_from(&now);
-    commands.entity(*into).despawn_children();
+    commands.entity(into).despawn_children();
     if now.is_none() {
         return;
     }
-    let edge = |press: Press| BorderColor::from(if chosen(press, &draft) { GOLD } else { BORDER });
-    let row = |commands: &mut Commands, left: f32, top: f32, gap: f32| commands.spawn((ChildOf(*into), Node { position_type: PositionType::Absolute, left: px(left), top: px(top), column_gap: px(gap), align_items: AlignItems::Center, ..default() })).id();
+    let edge = |press: Press| BorderColor::from(if chosen(press, &draft) { gold() } else { rim() });
     let button = |commands: &mut Commands, row: Entity, press: Press, says: &str| {
         let main = press == Press::Done;
-        let on = chosen(press, &draft);
-        let color = if main { Color::srgb(0.10, 0.07, 0.04) } else if on { GOLD } else { PEARL };
-        let ground = if main { Color::srgb(0.90, 0.64, 0.36) } else if on { Color::srgb(0.17, 0.14, 0.125) } else { Color::srgb(0.10, 0.09, 0.114) };
+        let color = if main { ink() } else if chosen(press, &draft) { gold() } else { pearl() };
         commands.spawn((
             ChildOf(row),
             press,
             edge(press),
-            BackgroundColor(ground),
-            Node { height: px(58), padding: UiRect::horizontal(px(28)), border: UiRect::all(px(2)), align_items: AlignItems::Center, ..default() },
-            children![(Text::new(says), if main { bold(22.0) } else { font(22.0) }, TextColor(color))],
+            BackgroundColor(if main { gold() } else { Color::NONE }),
+            Node { height: px(34), padding: UiRect::horizontal(px(16)), border: UiRect::all(px(1.5)), align_items: AlignItems::Center, ..default() },
+            children![(Text::new(says), if main { bold(15.0) } else { font(15.0) }, TextColor(color))],
         ));
     };
-    let swatches = |commands: &mut Commands, top: f32, says: &str, tones: &[Tone], press: fn(usize) -> Press| {
-        let row = row(commands, 800.0, top, 12.0);
-        commands.spawn((ChildOf(row), Node { width: px(120), ..default() }, children![words(says, 21.0, PEARL)]));
+    let swatches = |commands: &mut Commands, says: &str, tones: &[Tone], press: fn(usize) -> Press| {
+        let row = row(commands, into, says);
         for (i, tone) in tones.iter().enumerate() {
             let press = press(i);
-            commands.spawn((ChildOf(row), press, edge(press), BackgroundColor(Color::srgb_u8(tone[0], tone[1], tone[2])), Node { width: px(58), height: px(58), border: UiRect::all(px(if chosen(press, &draft) { 4 } else { 2 })), ..default() }));
+            // The frame stands a little off, so that it is seen round a dark color too.
+            commands.spawn((
+                ChildOf(row),
+                press,
+                edge(press),
+                Node { width: px(46), height: px(34), border: UiRect::all(px(if chosen(press, &draft) { 2.0 } else { 1.0 })), padding: UiRect::all(px(3)), ..default() },
+                children![(BackgroundColor(Color::srgb_u8(tone[0], tone[1], tone[2])), Node { width: percent(100), height: percent(100), ..default() })],
+            ));
         }
     };
 
-    let tabs = row(&mut commands, 870.0, 96.0, 10.0);
-    for (i, (step, says)) in STEPS.iter().enumerate() {
-        button(&mut commands, tabs, Press::To(*step), &format!("{} {says}", i + 1));
+    let faces = row(&mut commands, into, "face");
+    for (i, head) in HEADS.iter().enumerate() {
+        let press = Press::Head(i);
+        commands.spawn((
+            ChildOf(faces),
+            press,
+            edge(press),
+            Node { width: px(118), height: px(118), border: UiRect::all(px(if chosen(press, &draft) { 3 } else { 1 })), ..default() },
+            children![(ImageNode::new(assets.load(format!("things/people/{}.jpg", head.id))), Node { width: percent(100), height: percent(100), ..default() })],
+        ));
     }
-    match draft.step {
-        Step::Face => {
-            let faces = row(&mut commands, 870.0, 190.0, 18.0);
-            for (i, head) in HEADS.iter().enumerate() {
-                let press = Press::Head(i);
-                commands.spawn((
-                    ChildOf(faces),
-                    press,
-                    edge(press),
-                    Node { width: px(210), height: px(210), border: UiRect::all(px(if chosen(press, &draft) { 4 } else { 2 })), ..default() },
-                    children![(ImageNode::new(assets.load(format!("things/people/{}.jpg", head.id))), Node { width: percent(100), height: percent(100), ..default() })],
-                ));
-            }
-            swatches(&mut commands, 690.0, "Skin", &SKINS, Press::Skin);
-        }
-        Step::Hair => {
-            let kinds = row(&mut commands, 870.0, 190.0, 18.0);
-            button(&mut commands, kinds, Press::Long(false), "Under the cap");
-            button(&mut commands, kinds, Press::Long(true), "Long");
-            if draft.who.long {
-                swatches(&mut commands, 690.0, "Colour", &HAIRS, Press::Hair);
-            }
-        }
-        Step::Name => {
-            let says = row(&mut commands, 800.0, 690.0, 0.0);
-            commands.spawn((ChildOf(says), words("It is written on your card. All of this can be changed later, from the menu.", 18.0, PEARL), Node { width: px(720), ..default() }));
-        }
+    swatches(&mut commands, "skin", &SKINS, Press::Skin);
+    let kinds = row(&mut commands, into, "hair");
+    button(&mut commands, kinds, Press::Long(true), "Long");
+    button(&mut commands, kinds, Press::Long(false), "Under the cap");
+    if draft.who.long {
+        swatches(&mut commands, "color", &HAIRS, Press::Hair);
     }
-    let feet = row(&mut commands, 690.0, 888.0, 16.0);
-    let here = STEPS.iter().position(|s| s.0 == draft.step).unwrap_or(0);
+    commands.spawn((ChildOf(into), Node { flex_grow: 1.0, ..default() }));
+    commands.spawn((ChildOf(into), words("All of this can be changed later, from the menu", 13.0, muted()), Node { margin: UiRect::bottom(px(12)), ..default() }));
+    let feet = commands.spawn((ChildOf(into), Node { column_gap: px(10), flex_shrink: 0.0, ..default() })).id();
     button(&mut commands, feet, Press::Random, "Random");
-    if here > 0 {
-        button(&mut commands, feet, Press::To(STEPS[here - 1].0), "Back");
-    }
-    if let Some((step, says)) = STEPS.get(here + 1) {
-        button(&mut commands, feet, Press::To(*step), &format!("Next: {says}"));
-    }
     button(&mut commands, feet, Press::Done, "Done");
 }
 
@@ -399,6 +354,6 @@ mod tests {
         _ = IntoSystem::into_system(mouse).initialize(&mut world);
         _ = IntoSystem::into_system(name).initialize(&mut world);
         _ = IntoSystem::into_system(lay_out).initialize(&mut world);
-        _ = IntoSystem::into_system(setup).initialize(&mut world);
+        _ = IntoSystem::into_system(dress).initialize(&mut world);
     }
 }

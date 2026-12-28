@@ -168,10 +168,21 @@ impl Graphics {
         self.choose(next(&Level::ALL, |l| *l == self.level, on));
     }
 
-    /// The next step of one of them. What belongs to a level is then no longer that level.
+    /// The next step of one of them.
     pub fn step(&mut self, choice: &Choice, on: bool) {
         let now = self.get(choice.what);
-        let to = next(choice.steps, |s| s.0 == now, on).0;
+        self.set(choice, next(choice.steps, |s| s.0 == now, on).0);
+    }
+
+    /// This one of its steps.
+    pub fn put(&mut self, choice: &Choice, step: usize) {
+        if let Some(step) = choice.steps.get(step) {
+            self.set(choice, step.0);
+        }
+    }
+
+    /// What belongs to a level is then no longer that level.
+    fn set(&mut self, choice: &Choice, to: f32) {
         self.at(choice.what, Some(to));
         if !matches!(choice.what, What::Frames | What::Sync) {
             self.level = Level::Custom;

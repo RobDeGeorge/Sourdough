@@ -42,7 +42,7 @@ use here::{Seen, look};
 use hud::Tell;
 use curtain::Drawn;
 use keep::{Heading, Kept};
-use look::{Act, GOLD, MUTED, PANEL, bold, button, low_row, words};
+use look::{Act, gold, muted, glass, bold, button, low_row, words};
 use menu::{Menu, Page};
 
 /// A test walks, a photograph is taken or speeds are measured: nobody is there to click, the
@@ -50,6 +50,15 @@ use menu::{Menu, Page};
 pub fn unattended() -> bool {
     let asked = |v: &str| std::env::var_os(v).is_some();
     cfg!(test) || asked("MINDTIDE_SPOTS") || asked("MINDTIDE_SURVEY") || (cfg!(feature = "autotest") && (asked("MINDTIDE_ROUTE") || asked("MINDTIDE_PHOTOS")))
+}
+
+/// `MINDTIDE_OPEN=graphics` or `graphics+moonwater`: what a picture is to show open, and in which colours. Only where nobody plays.
+pub fn opened() -> (String, Option<String>) {
+    let said = if unattended() { std::env::var("MINDTIDE_OPEN").unwrap_or_default() } else { String::new() };
+    match said.split_once('+') {
+        Some((page, theme)) => (page.into(), Some(theme.into())),
+        None => (said, None),
+    }
 }
 
 #[derive(Resource, Default, Debug)]
@@ -136,26 +145,31 @@ fn grown(wide: f32, high: f32) -> f32 {
     ((high / 1080.0).min(wide / 1440.0) * 12.0).round().clamp(12.0, 48.0) / 12.0
 }
 
-fn grow(window: Option<Single<&Window, With<PrimaryWindow>>>, panel: Res<Panel>, picture: Option<Res<Picture>>, images: Res<Assets<Image>>, mut scale: ResMut<UiScale>) {
-    let page = matches!(*panel, Panel::Person);
+fn grow(window: Option<Single<&Window, With<PrimaryWindow>>>, panel: Res<Panel>, theme: Res<look::Theme>, picture: Option<Res<Picture>>, images: Res<Assets<Image>>, mut scale: ResMut<UiScale>) {
+    let needs = match *panel {
+        Panel::Person => Some(person::NEEDS),
+        Panel::Paused | Panel::Picture if theme.terminal() => Some(menu::tiles::NEEDS),
+        _ => None,
+    };
     let to = match &window {
-        // The character page is one large sheet: all of it is to be seen, however small the window.
-        Some(window) if page => fitting(window.size()),
-        Some(window) => grown(window.width(), window.height()),
-        None if page => picture.and_then(|p| images.get(&p.0)).map_or(1.0, |p| fitting(p.size_f32())),
-        None => return,
+        // These are whole sheets: all of one is to be seen, however small the window.
+        Some(window) => needs.map_or_else(|| grown(window.width(), window.height()), |needs| fitting(window.size(), needs)),
+        None => match needs {
+            Some(needs) => picture.and_then(|p| images.get(&p.0)).map_or(1.0, |p| fitting(p.size_f32(), needs)),
+            None => 1.0,
+        },
     };
     if scale.0 != to {
         scale.0 = to;
     }
 }
 
-fn fitting(room: Vec2) -> f32 {
-    (room / person::NEEDS).min_element().clamp(0.2, 4.0)
+fn fitting(room: Vec2, needs: Vec2) -> f32 {
+    (room / needs).min_element().clamp(0.2, 4.0)
 }
 
 fn setup(mut commands: Commands) {
-    let framed = (BackgroundColor(PANEL), BorderColor::from(GOLD));
+    let framed = (BackgroundColor(glass()), BorderColor::from(gold()));
     commands.spawn((
         Dialogue,
         Visibility::Hidden,
@@ -165,12 +179,12 @@ fn setup(mut commands: Commands) {
             framed,
             Node { width: percent(92), max_width: px(640), padding: UiRect::axes(px(24), px(20)), border: UiRect::all(px(1)), flex_direction: FlexDirection::Column, ..default() },
             children![
-                (Speaker, Text::new(""), bold(13.0), TextColor(GOLD), Node { margin: UiRect::bottom(px(8)), ..default() }),
+                (Speaker, Text::new(""), bold(13.0), TextColor(gold()), Node { margin: UiRect::bottom(px(8)), ..default() }),
                 (Line, words("", 16.0, Color::srgb(0.965, 0.949, 1.0)), Node { margin: UiRect::bottom(px(16)), ..default() }),
                 (
                     Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() },
                     children![
-                        (Progress, words("", 13.0, MUTED)),
+                        (Progress, words("", 13.0, muted())),
                         (Node { column_gap: px(8), ..default() }, children![button(Act::CloseDialogue, "Close (Esc)", false), button(Act::Next, "Next (E)", true)]),
                     ],
                 ),
@@ -201,12 +215,10 @@ fn hear_game(
             }
             ToUi::Failed { message } => *panel = Panel::Failed(message.clone()),
             ToUi::Arriving { .. } => *panel = Panel::Arriving,
-            // `MINDTIDE_OPEN=menu`: to measure what the menu costs. `graphics`: that page of it, for a picture.
-            ToUi::Ready { .. } if unattended() && std::env::var("MINDTIDE_OPEN").is_ok_and(|v| v == "menu" || v == "graphics") => {
+            // `MINDTIDE_OPEN=menu`: to measure what the menu costs. `graphics`, or any other: that page of it, for a picture.
+            ToUi::Ready { .. } if Page::named(&opened().0).is_some() => {
                 *panel = Panel::Paused;
-                if std::env::var("MINDTIDE_OPEN").is_ok_and(|v| v == "graphics") {
-                    menu.turn_to(Page::Graphics);
-                }
+                menu.turn_to(Page::named(&opened().0).unwrap_or(Page::Main));
             }
             ToUi::Ready { .. } if unattended() => *panel = Panel::None,
             // The curtain says when: `curtain.rs`.

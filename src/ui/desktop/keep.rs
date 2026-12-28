@@ -35,6 +35,8 @@ pub struct Kept {
     /// file, and read where it says nothing else.
     pub(super) finer: bool,
     pub(super) further: f32,
+    /// The colours of menus, map and card: one of `look::THEMES`.
+    pub theme: String,
     pub hour: f32,
     /// Midnights since the first dusk.
     pub day: i32,
@@ -53,7 +55,7 @@ pub struct Kept {
 
 impl Default for Kept {
     fn default() -> Self {
-        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, hints: false, chart: true, chart_notes: false, compass: true, full_screen: false, graphics: Graphics::default(), finer: true, further: 0.0, hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, lamps: BTreeMap::new(), someone: Someone::default() }
+        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, hints: false, chart: true, chart_notes: false, compass: true, full_screen: false, graphics: Graphics::default(), finer: true, further: 0.0, theme: super::look::THEMES[0].1.into(), hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, lamps: BTreeMap::new(), someone: Someone::default() }
     }
 }
 
@@ -152,9 +154,9 @@ impl Plugin for KeepPlugin {
         let full = std::env::args().any(|a| a == "--full");
         if unattended() {
             // `MINDTIDE_OPEN=play`: a picture with all that lies over the world.
-            let playing = std::env::var_os("MINDTIDE_SPOTS").is_some() || std::env::var("MINDTIDE_OPEN").is_ok_and(|v| v == "play" || v == "person-done");
+            let playing = std::env::var_os("MINDTIDE_SPOTS").is_some() || matches!(super::opened().0.as_str(), "play" | "person-done");
             // `person-done`: the same with somebody already made, for a picture of their card.
-            let made = std::env::var("MINDTIDE_OPEN").is_ok_and(|v| v == "person-done");
+            let made = super::opened().0 == "person-done";
             let someone = if made { Someone { made, name: "Wren".into(), head: "sailor".into(), skin: 4, hair: 0, long: true } } else { default() };
             app.insert_resource(Kept { dot: playing, compass: playing, chart: playing, someone, full_screen: full, ..default() });
             return;
