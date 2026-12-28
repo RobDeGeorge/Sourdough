@@ -122,7 +122,7 @@ for k in range(210):
 skin = skin + (np.array([0.010, 0.008, 0.006]) - skin) * (0.9 * pepper)[..., None]
 skin = skin + (np.array([0.60, 0.50, 0.40]) - skin) * (0.7 * salt)[..., None]
 lift = 0.00042 * grain + 0.0016 * coarse + 0.00016 * fine + 0.0005 * pepper + 0.0004 * salt + 0.0009 * soft(0.2, 0.9, fat) - 0.0005 * soft(0.5, 1, burnt) * n(40, 3, 15)
-meat = paint("Pan_Steak", rough=0.30, image=picture("steak_colour", skin), normal=picture("steak_bumps", bumps(lift, (ACROSS, ACROSS)), data=True))
+meat = paint("Pan_Steak", rough=0.88, image=picture("steak_colour", skin * np.array([0.85, 0.74, 0.66])), normal=picture("steak_bumps", bumps(lift * 0.28, (ACROSS, ACROSS)), data=True))
 rings, sides = (30, 80) if QUICK else (46, 128)
 # From the middle over the edge and down the side; `down` is 0 on top and 1 in the pan.
 way_ = np.linspace(0, 1, rings)
@@ -143,7 +143,7 @@ for k in range(rings):
         fatty = soft(-0.15, 0.35, math.sin(t - 0.35))
         tint.append(np.array([1.0, 1, 1]) + side_ * (np.array([3.4, 3.0, 2.8]) * (1 - fatty) + np.array([6.5, 7.0, 6.0]) * fatty) * (0.75 + 0.35 * noise.noise(Vector((x * 90, y * 90, down[k] * 2)))))
 turn_ = np.array(Matrix.Rotation(LEAN, 3, "Z")).T
-steak = mesh("Pan_Meat", turned_(np.array(pts) @ turn_ + (0.004, -0.004, 0.0062) + AT), [tuple(f) for f in grid_faces(rings, sides, True)], uvs, np.clip(np.array(tint), 0, 8), meat)
+steak = mesh("Pan_Meat", turned_(np.array(pts) @ turn_ + (0.004, -0.004, 0.0062) + AT), [tuple(f)[::-1] for f in grid_faces(rings, sides, True)], uvs, np.clip(np.array(tint), 0, 8), meat)
 
 # Fat in the pan, a film that has crept up round the meat, and the bubbles it throws there.
 film = []
@@ -160,7 +160,7 @@ for k in range(320):
     size = 0.0007 + 0.0022 * r_.random() ** 2.5
     p, f, d = ball(b_, (size, size, size * 0.75), rings=5, sides=7)
     film.append((turned_(p + AT), f, np.ones((len(p), 3)) * np.array([0.30, 0.165, 0.055]) * r_.uniform(0.6, 1.15)))
-join("Pan_Fat", film, paint("Pan_Fat", rough=0.10))
+join("Pan_Fat", film, paint("Pan_Fat", (0.42, 0.40, 0.38), rough=0.50))
 # A sprig of rosemary beside it.
 leaf = []
 stem = np.array([(-0.050 + 0.082 * k / 11, -0.071 - 0.013 * math.sin(k / 11 * 2.6), 0.0125 + 0.004 * math.sin(k * 0.7)) for k in range(12)])

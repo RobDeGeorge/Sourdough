@@ -77,6 +77,9 @@ struct Leg {
     /// On arrival, take the oars, row through these x, z points and step out.
     #[serde(default)]
     row: Vec<[f32; 2]>,
+    /// On arrival, take the sword from its place and strike the practice post: twice lightly, once with all one has.
+    #[serde(default)]
+    strike: bool,
     /// On arrival, hold these keys one after another: for the ship.
     #[serde(default)]
     fly: Vec<Hold>,
@@ -221,6 +224,9 @@ struct View {
     /// The ship lies here: x, y, z and where her bow points, in degrees. She stays for the views after.
     #[serde(default)]
     ship: Option<[f32; 4]>,
+    /// The sword in the hand, in one moment of a blow: `Tool::show` in in_hand.rs. It stays for the views after.
+    #[serde(default)]
+    sword: Option<String>,
     /// The rowing boat's bow has just come this way: from x and z, to x and z, in so many seconds.
     /// The water is pushed as `boat.rs` does it; the boat itself stays at the dock.
     #[serde(default)]
@@ -240,6 +246,9 @@ struct View {
     /// `true`: the mermaid is here now. `false`: the same, measured from her throat: `mermaid.rs`.
     #[serde(default)]
     mermaid: Option<bool>,
+    /// Hit the robots now: "arm", "head", "furnace" or anything else for a push. The next views show what comes of it: `robots.rs`.
+    #[serde(default)]
+    robots: Option<String>,
     /// The same, from the seal: `beasts.rs`.
     #[serde(default)]
     seal: bool,
@@ -265,7 +274,13 @@ fn unbuilt(waited: &mut u32) -> bool {
     if *waited >= LIMIT {
         return false;
     }
-    *waited = if left > 0 { *waited + 1 } else { 0 };
+    // A hot machine is slow at it, and that is no fault: only when none gets done any more does the time run.
+    static LEAST: AtomicUsize = AtomicUsize::new(usize::MAX);
+    let fewer = LEAST.fetch_min(left, Ordering::Relaxed) > left;
+    *waited = if left > 0 && !fewer { *waited + 1 } else { 0 };
+    if left == 0 {
+        LEAST.store(usize::MAX, Ordering::Relaxed);
+    }
     if left > 0 {
         // Frames alone are no time: with the menu open there are thousands a second.
         std::thread::sleep(Duration::from_millis(20));
@@ -323,7 +338,7 @@ fn take_photos(
     mut exit: MessageWriter<AppExit>,
     behind: Res<crate::world::tiles::Behind>,
     mut patience: Local<u32>,
-    (picture, shoal, crabs, seal, afloat, mut mermaid, mut pod, mut ships): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>, ResMut<crate::world::mermaid::MermaidAt>, ResMut<crate::world::dolphins::PodAt>, Query<&mut crate::world::ship::Ship>),
+    (picture, shoal, crabs, seal, afloat, mut mermaid, mut pod, mut ships, mut tools, mut practice): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>, ResMut<crate::world::mermaid::MermaidAt>, ResMut<crate::world::dolphins::PodAt>, Query<&mut crate::world::ship::Ship>, Query<&mut crate::world::in_hand::Tool>, ResMut<crate::world::robots::Practice>),
 ) {
     // Pictures are only fair once everything has arrived.
     if *settled < 90 {
@@ -393,11 +408,17 @@ fn take_photos(
         (view.pos, view.target) = ((middle + Vec3::from(view.pos)).into(), (middle + Vec3::from(view.target)).into());
     }
     let view = &photos.views[index];
+    if step == 0 && view.robots.is_some() {
+        practice.0 = view.robots.clone();
+    }
     if step == 0 && view.mermaid == Some(true) {
         mermaid.now = true;
     }
     if step == PHOTO_FRAMES / 2 && let Some(place) = view.ship {
         ships.iter_mut().for_each(|mut ship| ship.park(place));
+    }
+    if step == PHOTO_FRAMES / 2 && let Some(what) = &view.sword {
+        tools.iter_mut().for_each(|mut tool| tool.show(what));
     }
     if step == 0 && view.pod == Some(true) {
         pod.now = true;
@@ -577,6 +598,7 @@ fn drive(
     mut told: MessageReader<ToUi>,
     mut exit: MessageWriter<AppExit>,
     now: Option<Res<crate::world::day::Now>>,
+    mut struck: MessageReader<crate::world::Struck>,
 ) {
     if !run.begun {
         run.begun = true;
@@ -616,6 +638,43 @@ fn drive(
     }
 
     let thing = leg.moves.as_ref().and_then(|w| things.iter().find(|(n, _)| n.as_str() == w)).map(|(_, t)| t.translation());
+    if run.settling.is_some() && leg.strike {
+        let place = |name: &str| things.iter().find(|(n, _)| n.as_str() == name).map(|(_, t)| t.translation());
+        let (Some(sword), Some(post)) = (place("Sword"), place("Practice_Post")) else {
+            println!("FAIL  no sword or no post at {}", leg.name);
+            run.failures += 1;
+            (run.settling, run.index) = (None, run.index + 1);
+            return;
+        };
+        // Seconds since arriving; what was struck so far is counted in `passed`.
+        let before = run.rowing;
+        run.rowing += time.delta_secs();
+        let now = run.rowing;
+        let at = |t: f32| before < t && now >= t;
+        intent.look_towards(motion.pos + Vec3::Y * 0.75, if now < 0.8 { sword } else { post + Vec3::Y * 1.2 });
+        intent.grab = at(0.5);
+        intent.use_hand = [1.2, 2.2, 3.2].into_iter().any(at);
+        intent.using = (3.2..4.0).contains(&now);
+        for hit in struck.read() {
+            println!("      struck at {:.2?}, as hard as {:.2}, {now:.2} s after arriving", hit.at, hit.push.length());
+            run.passed += 1;
+        }
+        if let Some(dir) = &run.shots {
+            for (t, name) in [(1.0, "in-the-hand"), (1.42, "light"), (3.9, "lifted"), (4.12, "heavy"), (4.3, "after")] {
+                if at(t) {
+                    commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{dir}/{:02}-{name}.png", run.index)));
+                }
+            }
+        }
+        if now > 5.5 {
+            let ok = run.passed == 3;
+            println!("{}  the post was struck {} times of 3", if ok { "ok  " } else { "FAIL" }, run.passed);
+            run.failures += !ok as u32;
+            (run.settling, run.rowing, run.passed, run.index) = (None, 0.0, 0, run.index + 1);
+        }
+        return;
+    }
+    struck.clear();
     if run.settling.is_some() && !leg.fly.is_empty() {
         let Some(hold) = leg.fly.get(run.passed) else {
             (run.settling, run.rowing, run.passed) = (None, 0.0, 0);

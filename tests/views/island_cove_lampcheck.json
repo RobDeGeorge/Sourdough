@@ -1,0 +1,4 @@
+[{"name":"l1-front","pos":[9,2.6,14],"target":[-5,2.5,2],"hour":21.36},
+{"name":"l2-side","pos":[-14,4.5,12],"target":[-2,2.5,8],"hour":21.36},
+{"name":"l3-above","pos":[-9,14,-4],"target":[2,2,10],"hour":21.36},
+{"name":"l4-open","ship":[60,9,60,90],"pos":[50,13,50],"target":[62,7,75],"hour":22}]

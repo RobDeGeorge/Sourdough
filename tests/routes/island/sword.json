@@ -1,0 +1,19 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "strike the post",
+   "from": [
+    63.7,
+    5.6,
+    103.4
+   ],
+   "to": [
+    64.9,
+    102.7
+   ],
+   "expect": "reach",
+   "strike": true
+  }
+ ]
+}

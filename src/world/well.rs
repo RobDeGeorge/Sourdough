@@ -1,7 +1,7 @@
 //! The old well on the islet in the lagoon (note 58), whose water glows blue by itself, as plankton does: soft by day, at
-//! night enough for the inside of its wall and the sand round it. One file, `assets/things/well.glb`, set down on the place
-//! that the land calls `well`. No lamp is spent on it: water and wall glow by their own paint, the sand by a thin ring laid
-//! over it, and a few motes hang in the air above.
+//! night enough for the inside of its wall, the edge of the rim, the bars, the rope and the beam over it: light goes up. One file, `assets/things/well.glb`, set down on the place
+//! that the land calls `well`. No lamp is spent on it: all these glow by their own paint. A breath of it lies on the
+//! sand, a haze stands over the mouth, seen from the beach, and a few motes hang in it.
 
 use avian3d::prelude::*;
 use bevy::asset::RenderAssetUsages;
@@ -28,15 +28,18 @@ const PLACE: &str = "well";
 const WALL: [f32; 2] = [0.94, 0.88];
 const POST: Vec2 = Vec2::new(-0.916, -0.524);
 /// How bright water and wall are at night, before the eye has got used to it, and what is left of that by day.
-const WATER: f32 = 950.0;
-const STONE: f32 = 420.0;
+const WATER: f32 = 1700.0;
+const STONE: f32 = 520.0;
 const BY_DAY: f32 = 0.42;
 /// The shimmer on the sand: from where to where, and its light by the wall. This is added to what is there.
 const SAND: [f32; 2] = [0.93, 2.9];
-const SHIMMER: Vec3 = Vec3::new(0.007, 0.045, 0.115);
+const SHIMMER: Vec3 = Vec3::new(0.0010, 0.0065, 0.017);
 /// Where a stone is gone from the ring on top, and most of the light comes out; elsewhere only this much of it.
 const GAP: Vec2 = Vec2::new(0.498, -0.867);
 const ELSEWHERE: f32 = 0.35;
+/// The haze over the mouth: how high its middle, how wide and high it is, and its light there.
+const HAZE: [f32; 3] = [0.95, 1.05, 0.85];
+const HAZE_LIGHT: Vec3 = Vec3::new(0.004, 0.030, 0.075);
 /// Metres from which rope, weed and bars are not made out, from which a lighter copy does, and as far as motes are seen.
 const SMALL: f32 = 40.0;
 const PLAIN: f32 = 32.0;
@@ -73,7 +76,8 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
 #[derive(Component)]
 struct Well {
     water: Option<Handle<Painted>>,
-    stone: Option<Handle<Painted>>,
+    /// All that the water lights: stone, wood, and iron with rope.
+    lit: Vec<Handle<Painted>>,
     air: Handle<StandardMaterial>,
     /// How far into the night they were last painted for.
     shown: f32,
@@ -88,6 +92,9 @@ struct ByNight;
 
 #[derive(Component)]
 struct Mote(usize);
+
+#[derive(Component)]
+struct Haze;
 
 /// How brightly the water glows: `night` is 0 in the day and 1 when the stars are out.
 fn strength(night: f32) -> f32 {
@@ -153,6 +160,16 @@ fn spark() -> Mesh {
     rings(10, &[(0.0, light), (0.30, light * 0.55), (0.60, light * 0.10), (1.0, Vec3::ZERO)], 0.0, |_| 1.0).rotated_by(Quat::from_rotation_x(TAU / 4.0))
 }
 
+/// Upright like a spark, and so soft that no edge shows.
+fn haze_mesh() -> Mesh {
+    const RINGS: usize = 8;
+    let stops: Vec<_> = (0..=RINGS)
+        .map(|k| k as f32 / RINGS as f32)
+        .map(|k| (k, HAZE_LIGHT * (1.0 - k * k).powi(3)))
+        .collect();
+    rings(32, &stops, 0.0, |_| 1.0).rotated_by(Quat::from_rotation_x(TAU / 4.0))
+}
+
 fn set_down(
     mut commands: Commands,
     coming: Res<Coming>,
@@ -178,8 +195,9 @@ fn set_down(
 
     let paints = yard::paints(MODEL, gltf, &assets, &looks, &mut painted, &area);
     let named = |name: &str| gltf.named_materials.get(name).and_then(|m| paints.get(&m.id())).cloned();
-    let (water, stone) = (named("Well_Water"), named("Well_Stone"));
-    for paint in [&water, &stone].into_iter().flatten() {
+    let water = named("Well_Water");
+    let lit: Vec<_> = ["Well_Stone", "Well_Wood", "Well_Iron"].into_iter().filter_map(named).collect();
+    for paint in water.iter().chain(&lit) {
         if let Some(mut paint) = painted.get_mut(paint) {
             // Measured like all other light: see `light_as` in camp.rs.
             paint.base.emissive_exposure_weight = 1.0;
@@ -200,7 +218,7 @@ fn set_down(
             Switch::new("well"),
             Transform::from_translation(place),
             Visibility::default(),
-            Well { water, stone, air: air.clone(), shown: -1.0 },
+            Well { water, lit, air: air.clone(), shown: -1.0 },
         ))
         .id();
     // Round and closed, up to over the bars: nobody falls in. The body steps on to what is lower than 72 cm.
@@ -227,6 +245,8 @@ fn set_down(
     }
     let unlit = (NotShadowCaster, NotShadowReceiver, Visibility::Hidden);
     commands.spawn((Name::new("Well_Shimmer"), ByNight, Mesh3d(meshes.add(shimmer())), MeshMaterial3d(air.clone()), Transform::from_xyz(0.0, 0.03, 0.0), unlit.clone(), ChildOf(well)));
+    let haze = Transform::from_xyz(0.0, HAZE[0], 0.0).with_scale(Vec3::new(HAZE[1], HAZE[2], 1.0));
+    commands.spawn((Haze, ByNight, Name::new("Well_Haze"), Mesh3d(meshes.add(haze_mesh())), MeshMaterial3d(air.clone()), haze, unlit.clone(), ChildOf(well)));
     let spark = meshes.add(spark());
     for i in 0..MOTES {
         commands.spawn((Mote(i), ByNight, Mesh3d(spark.clone()), MeshMaterial3d(air.clone()), Transform::from_scale(Vec3::ZERO), unlit.clone(), ChildOf(well)));
@@ -241,7 +261,8 @@ fn glow(
     mut painted: ResMut<Assets<Painted>>,
     mut looks: ResMut<Assets<StandardMaterial>>,
     mut wells: Query<(&mut Well, &GlobalTransform)>,
-    mut surfaces: Query<&mut Transform, (With<Surface>, Without<Mote>)>,
+    mut surfaces: Query<&mut Transform, (With<Surface>, Without<Mote>, Without<Haze>)>,
+    mut haze: Query<&mut Transform, (With<Haze>, Without<Mote>)>,
     mut nightly: Query<(&mut Visibility, Has<Mote>), With<ByNight>>,
     mut motes: Query<(&Mote, &mut Transform), Without<Surface>>,
 ) {
@@ -250,8 +271,8 @@ fn glow(
     // A changed paint is sent to the card anew, so only as the night comes and goes.
     if (well.shown - night).abs() > 0.02 || (well.shown != night && (night == 0.0 || night == 1.0)) {
         well.shown = night;
-        for (paint, full) in [(&well.water, WATER), (&well.stone, STONE)] {
-            if let Some(mut paint) = paint.as_ref().and_then(|p| painted.get_mut(p)) {
+        for (paint, full) in well.water.iter().map(|p| (p, WATER)).chain(well.lit.iter().map(|p| (p, STONE))) {
+            if let Some(mut paint) = painted.get_mut(paint) {
                 paint.base.emissive = LinearRgba::rgb(1.0, 1.0, 1.0) * (full * strength(night));
             }
         }
@@ -264,6 +285,10 @@ fn glow(
     let near = from_here.length() < MOTES_SEEN;
     for (mut seen, is_mote) in &mut nightly {
         seen.set_if_neq(if night > 0.02 && (near || !is_mote) { Visibility::Inherited } else { Visibility::Hidden });
+    }
+    // It turns about the upright only: a haze that leans would dip into the stones.
+    for mut haze in &mut haze {
+        haze.rotation = Quat::from_rotation_y(from_here.x.atan2(from_here.z));
     }
     if !near {
         return;
@@ -316,7 +341,7 @@ mod tests {
     fn the_shimmer_fades_out_before_its_edge() {
         let mesh = shimmer();
         let Some(bevy::mesh::VertexAttributeValues::Float32x4(colours)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR) else { panic!("no colours") };
-        assert!(colours.last().unwrap()[2] < 1e-4 && colours.iter().any(|c| c[2] > 0.1));
+        assert!(colours.last().unwrap()[2] < 1e-4 && colours.iter().any(|c| c[2] > 0.01));
         // Seen from above: its faces look up.
         let points = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().to_vec();
         let Some(Indices::U32(faces)) = mesh.indices() else { panic!("no faces") };

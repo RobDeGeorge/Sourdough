@@ -615,17 +615,19 @@ fn running(s: &Stream) -> Mesh {
         let narrow = (1.0 - 0.22 * smooth(steep)) * (1.0 + 0.08 * fallen.min(11.0));
         // Only where it truly falls; on a slope it keeps its bed.
         let lip = smooth((steep - 0.80) / 0.3);
+        // It draws together before it goes over. As wide as its bed up to the edge it hung out there as a plate, with nothing under it.
+        let gather = if under { lip } else { lip.max(gathers(line, i)) };
         gone += long;
         // Neither in a fall nor on the flat.
         let steps = smooth((steep - 0.08) / 0.25) * (1.0 - lip) * smooth(since / 3.0);
-        let wide = REACH.lerp(HALF, lip);
+        let wide = REACH.lerp(HALF, gather);
         for n in 0..WIDE {
             let k = n as f32 / (WIDE - 1) as f32 * 2.0 - 1.0;
             let own = 0.25 * (1.0 - k * k);
-            let full = s.deep.get(i).map_or(own, |d| d[n / FINER].lerp(d[(n / FINER + 1).min(MANY - 1)], (n % FINER) as f32 / FINER as f32).lerp(own, lip));
+            let full = s.deep.get(i).map_or(own, |d| d[n / FINER].lerp(d[(n / FINER + 1).min(MANY - 1)], (n % FINER) as f32 / FINER as f32).lerp(own, gather));
             let lies = if full > 0.0 { full * s.left(i, k) } else { full };
             let deep = if under && lip > 0.0 { 0.0 } else if full > 0.0 { lies * own_look } else { lies };
-            let off = side * k * REACH.lerp(HALF * narrow, lip);
+            let off = side * k * REACH.lerp(HALF * narrow, gather);
             let (over, white) = stepped(k * wide, gone);
             // At the bank there is no water to pile up. And everywhere it goes over what lies on its bed.
             let room = smooth(lies / 0.22);
@@ -633,7 +635,7 @@ fn running(s: &Stream) -> Mesh {
             let torn = torn.lerp(white * room.max(0.35) * (0.45 + 0.9 * steep).min(1.0), steps);
             // Thicker in the middle where it goes over.
             // Beside the water the sheet lies on the bank as a film; not where it spreads over the shore, nor in a fall.
-            let film = if full < 0.0 && lip <= 0.0 && s.mouth.is_none_or(|m| i + 20 < m) { 0.03 - full } else { 0.0 };
+            let film = if full < 0.0 && gather <= 0.0 && s.mouth.is_none_or(|m| i + 20 < m) { 0.03 - full } else { 0.0 };
             // A sheet that is flat is a thread to who stands beside it: it bends forward in the middle, more the further it falls.
             let at = line[i] + off + up * (0.10 + 0.05 * fallen) * lip * (1.0 - k * k) + Vec3::Y * (heap - (full - lies) + film);
             sheet.at.push(at.into());
@@ -647,7 +649,7 @@ fn running(s: &Stream) -> Mesh {
             let (w, n) = (WIDE as u32, i as u32);
             for k in 0..w - 1 {
                 // All of it under the bank: nothing to see.
-                let dry = |v: u32| sheet.known[v as usize][0] <= -0.5 * SOAKED || lip > 0.0 && sheet.known[v as usize][0] <= 0.0;
+                let dry = |v: u32| sheet.known[v as usize][0] <= -0.5 * SOAKED || gather > 0.0 && sheet.known[v as usize][0] <= 0.0;
                 let [a, b, c, d] = [(n - 1) * w + k, (n - 1) * w + k + 1, n * w + k + 1, n * w + k];
                 if ![a, b, c, d].into_iter().all(dry) {
                     sheet.faces.extend([a, b, c, a, c, d]);
@@ -682,6 +684,22 @@ const FALLEN: f32 = 0.08;
 
 /// Four narrow veils that turn every way round the middle of a fall, each on a path of its own. So it has a body
 /// from all sides, and gaps between its strands.
+/// How far the stream has drawn together at this point of its line: 0 far from a fall, 1 where one begins.
+fn gathers(line: &[Vec3], i: usize) -> f32 {
+    const BEFORE: f32 = 1.8;
+    let mut far = 0.0;
+    for n in i + 1..line.len() {
+        if drop(line[n - 1], line[n]) > 0.85 {
+            return smooth(1.0 - far / BEFORE);
+        }
+        far += line[n].distance(line[n - 1]);
+        if far > BEFORE {
+            break;
+        }
+    }
+    0.0
+}
+
 fn strands(sheet: &mut Sheet, falling: &[(Vec3, Vec3, Vec3, f32, f32)]) {
     const ACROSS: usize = 9;
     // How it is turned, where it hangs across the fall and how far before it, how wide.
@@ -872,6 +890,14 @@ mod tests {
 
     fn numbers(mesh: &Mesh, of: bevy::mesh::MeshVertexAttribute) -> Vec<[f32; 3]> {
         mesh.attribute(of).unwrap().as_float3().unwrap().to_vec()
+    }
+
+    #[test]
+    fn it_draws_together_before_it_falls() {
+        let line: Vec<Vec3> = (0..12).map(|n| Vec3::new(n as f32 * 0.5, 0.0, 0.0)).chain((1..5).map(|n| Vec3::new(5.6, -(n as f32), 0.0))).collect();
+        let all: Vec<f32> = (0..12).map(|i| gathers(&line, i)).collect();
+        assert_eq!((all[0], all[11]), (0.0, 1.0), "{all:?}");
+        assert!(all.windows(2).all(|w| w[0] <= w[1]), "{all:?}");
     }
 
     #[test]

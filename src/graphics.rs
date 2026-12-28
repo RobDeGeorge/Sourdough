@@ -51,7 +51,7 @@ impl Level {
             Self::Low => [0.75, 1.0, 45.0],
             Self::Medium => [1.0, 1.0, 45.0],
             Self::High => [1.25, 2.0, 240.0],
-            Self::Ultra => [2.0, 4.0, 400.0],
+            Self::Ultra => [1.5, 4.0, 400.0],
             Self::Custom => return None,
         })
     }

@@ -10,6 +10,7 @@ mod birds;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod blocks;
 mod boat;
+mod fishing_boat;
 mod brook;
 pub mod bracken;
 mod burning;
@@ -31,6 +32,7 @@ pub mod hand_lamp;
 mod hanging;
 mod hearing;
 pub mod herbs;
+pub mod in_hand;
 mod indoors;
 mod lab;
 pub mod lamps;
@@ -56,6 +58,7 @@ mod painted;
 mod people;
 mod ripples;
 mod sea_life;
+pub mod robots;
 mod seats;
 mod shadow_view;
 pub mod ship;
@@ -80,6 +83,7 @@ pub mod mermaid;
 pub mod jellies;
 pub mod shoal;
 mod survey;
+mod swing;
 pub mod tiles;
 mod timber;
 pub mod tune;
@@ -107,7 +111,8 @@ impl Plugin for WorldPlugin {
             .add_message::<Dust>()
             .add_message::<Splash>()
             .add_message::<Spray>()
-            .add_message::<Stir>();
+            .add_message::<Stir>()
+            .add_message::<Struck>();
         // One to a line and in this order, so that two branches that each add one merge by themselves.
         app.add_plugins(beam::BeamPlugin);
         app.add_plugins(birds::BirdsPlugin);
@@ -162,7 +167,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin));
-        app.add_plugins((yard::YardPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, lab::LabPlugin));
+        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, fishing_boat::FishingBoatPlugin, robots::RobotsPlugin, lab::LabPlugin));
     }
 }
 
@@ -199,6 +204,15 @@ pub struct Blaze(pub f32);
 pub struct Burst {
     pub at: Vec3,
     pub sparks: u32,
+}
+
+/// Something was struck by what somebody holds.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct Struck {
+    pub body: Entity,
+    pub at: Vec3,
+    /// Which way, and as long as it was hard: 1 is a quick cut with a sword.
+    pub push: Vec3,
 }
 
 /// Something moving through the water shoves it along.

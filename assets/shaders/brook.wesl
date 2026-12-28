@@ -311,8 +311,7 @@ fn mirrored(p: vec3<f32>, R: vec3<f32>, dist: f32) -> vec4<f32> {
     let size = vec2<f32>(textureDimensions(view_transmission_texture));
     let eye = view.world_position.xyz;
     let way = normalize(vec3<f32>(R.x, max(R.y, 0.02), R.z));
-    // Each dot begins a little elsewhere, or the steps show as stripes.
-    var far = 0.03 + 0.05 * fract(52.9829 * fract(dot(floor(p.xz * 90.0), vec2<f32>(0.06711, 0.00584))));
+    var far = 0.04;
     var last = 0.0;
     for (var i = 0; i < 18; i++) {
         let place = p + way * far;
