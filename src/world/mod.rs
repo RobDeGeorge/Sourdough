@@ -106,7 +106,8 @@ impl Plugin for WorldPlugin {
             .add_message::<Dust>()
             .add_message::<Splash>()
             .add_message::<Spray>()
-            .add_message::<Stir>();
+            .add_message::<Stir>()
+            .add_message::<Struck>();
         // One to a line and in this order, so that two branches that each add one merge by themselves.
         app.add_plugins(beam::BeamPlugin);
         app.add_plugins(birds::BirdsPlugin);
@@ -198,6 +199,15 @@ pub struct Blaze(pub f32);
 pub struct Burst {
     pub at: Vec3,
     pub sparks: u32,
+}
+
+/// Something was struck by what somebody holds.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct Struck {
+    pub body: Entity,
+    pub at: Vec3,
+    /// Which way, and as long as it was hard: 1 is a quick cut with a sword.
+    pub push: Vec3,
 }
 
 /// Something moving through the water shoves it along.

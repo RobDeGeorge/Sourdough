@@ -14,7 +14,7 @@ use super::painted::{Kind, Painted, PaintedLight};
 use super::swing::{Blow, Heft, SWORD, Sway, Swing, Told};
 use super::tiles::{Land, Plan, Raw};
 use super::water::Sea;
-use super::{Burst, Dust, Splash, pseudo_rand};
+use super::{Burst, Dust, Splash, Struck, pseudo_rand};
 use crate::area::{CurrentArea, InArea};
 use crate::messages::ToUi;
 use crate::player::motion::{LOOSE, MOVABLE, Motion};
@@ -31,15 +31,6 @@ const TALL: f32 = 1.75;
 const REACH: f32 = 2.3;
 /// Where along the blade it is felt for what it meets.
 const FEELS: [f32; 4] = [0.30, 0.52, 0.72, 0.95];
-
-/// Something was struck by what somebody holds.
-#[derive(Message, Debug, Clone, Copy)]
-pub struct Struck {
-    pub body: Entity,
-    pub at: Vec3,
-    /// Which way, and as long as it was hard: 1 is a quick cut with a sword.
-    pub push: Vec3,
-}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Place {
@@ -111,7 +102,7 @@ pub struct InHandPlugin;
 
 impl Plugin for InHandPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Struck>().add_systems(
+        app.add_systems(
             Update,
             (
                 set_up.run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)),
