@@ -30,6 +30,7 @@ DASH = os.path.join(afar.SCRIPTS, "dash")
 ON = os.path.join(afar.WORK, ".blender-on")  # a file for each of us that has a place: which machine. The dashboard reads it
 NOISE = re.compile(r"^Fra:|Time:|ALSOFT|DeprecationWarning|use_nodes = |libbf_intern_|INFO: |^Blender |Read blend|HIPEW init|render +\| Saved:")
 CARD = re.compile(rb"""['"](CYCLES|OPTIX|CUDA)['"]|\.cycles\b|object\.bake""")
+GONE = (afar.BUSY, 78, 143, 255)  # wanted back, no room or memory, the line to it cut: not the model's fault
 KILLED = (137, -9, 143)  # on kora: more than its 3 GB
 
 
@@ -170,31 +171,35 @@ def main():
                 if kind == "build":
                     shutil.rmtree(out, ignore_errors=True)
                 os.makedirs(out, exist_ok=True)
-                if host == "kora":
-                    bring(host)
-                    code = here(os.path.join(room, "job"), command, say)
-                else:
-                    if host != where.get("built"):
+                code = 1
+                try:
+                    if host == "kora":
                         bring(host)
-                    if host == "rhea":
-                        told.begin(kind, step)
-                    code = 1
-                    try:
+                        code = here(os.path.join(room, "job"), command, say)
+                    else:
+                        if host != where.get("built"):
+                            bring(host)
+                        if host == "rhea":
+                            told.begin(kind, step)
                         code = afar.run(host, f"cd {place} && {command}", f"{place}/out" if host == "rhea" else "-", told.hear if host == "rhea" else lambda *_: None, say, low=4,
                                         patience=40 if host == "zion" and "on" not in got else 600,
                                         cores="pictures" if kind == "pictures" and "pictures" in afar.CORES[host] else "blender")
                         if code == 0:
                             afar.sync(host, [f"{place}/out/"], out + "/", back=True, more=["--exclude=*.blend1"])
-                    finally:
-                        if host == "rhea":
-                            told.tell(state="stopped", step="Finished" if code == 0 else "Ended, because rhea is in use" if code == afar.BUSY else "Stopped with an error")
-                            told.kind = ""
+                except afar.Stopped as cut:  # it went off while we sent or fetched
+                    if cut.code != afar.BUSY:
+                        raise
+                    code = afar.BUSY
+                finally:
+                    if host == "rhea" and told.kind:
+                        told.tell(state="stopped", step="Finished" if code == 0 else "Ended, because rhea is in use" if code == afar.BUSY else "Stopped with an error")
+                        told.kind = ""
             os.remove(on)
-            if code == afar.BUSY or (host == "kora" and code in KILLED):
+            if code in (KILLED if host == "kora" else GONE):
                 where.pop("built", None)
                 if host == "kora":
                     print("more than the 3 GB it may have on kora", flush=True)
-                queue = Line(kind, [h for h in queue.hosts if h != host])
+                queue.never(host)  # with the time it had, so not at the end of the line
                 if queue.hosts:
                     print(f"not on {host} now, so back in line", flush=True)
                     continue
