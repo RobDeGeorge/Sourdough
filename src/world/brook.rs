@@ -130,12 +130,20 @@ pub(super) struct Ring {
 
 /// All still fresh water of this land, for whoever wades, swims or floats in it: `Sea::surface`.
 #[derive(Resource, Default)]
-pub struct Ponds(Vec<Still>);
+pub struct Ponds {
+    open: Vec<Still>,
+    /// The black pool in the cave: `cave.rs`.
+    dark: Option<Still>,
+}
 
 impl Ponds {
     /// How high it stands at a place (x and z, in the axes of the land), if there is any.
     pub(super) fn level(&self, p: Vec2) -> Option<f32> {
-        self.0.iter().find(|s| s.holds(p, 0.0)).map(|s| s.middle.y)
+        self.open.iter().chain(&self.dark).find(|s| s.holds(p, 0.0)).map(|s| s.middle.y)
+    }
+
+    pub(super) fn set_dark(&mut self, pool: Still) {
+        self.dark = Some(pool);
     }
 }
 
@@ -252,7 +260,7 @@ impl Plugin for BrookPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<BrookMaterial>::default())
             .init_resource::<Ponds>()
-            .add_systems(OnEnter(AppState::Loading), |mut ponds: ResMut<Ponds>| ponds.0.clear())
+            .add_systems(OnEnter(AppState::Loading), |mut ponds: ResMut<Ponds>| *ponds = default())
             .add_systems(Update, (flow, splash).run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
     }
 }
@@ -273,7 +281,7 @@ fn flow(
     }
     let Some(plan) = plans.get(&land.plan) else { return };
     let middle = origin.here(IVec2::ZERO);
-    ponds.0 = plan.streams.iter().flat_map(|s| [Some(&s.pool), s.spring.as_ref()]).flatten().filter(|p| !p.edge.is_empty()).cloned().collect();
+    ponds.open = plan.streams.iter().flat_map(|s| [Some(&s.pool), s.spring.as_ref()]).flatten().filter(|p| !p.edge.is_empty()).cloned().collect();
     for s in &plan.streams {
         let paint = paints.add(BrookMaterial { air: Air::of(&area) });
         let mut brook = commands.spawn((InArea, Brook, Name::new("Brook"), Voice::of(s), Transform::from_xyz(middle.x, 0.0, middle.y), Visibility::default()));
@@ -297,6 +305,12 @@ pub(super) fn foot(s: &Stream) -> Option<Vec3> {
 }
 
 impl Still {
+    pub(super) fn moved(mut self, by: Vec3) -> Self {
+        self.middle += by;
+        self.edge.iter_mut().for_each(|e| *e += by.xz());
+        self
+    }
+
     /// Whether a place (x and z) is in it, or no more than `beside` metres from its edge.
     pub(super) fn holds(&self, p: Vec2, beside: f32) -> bool {
         let off = p.distance(self.middle.xz());
@@ -431,8 +445,19 @@ fn smooth(x: f32) -> f32 {
     x * x * (3.0 - 2.0 * x)
 }
 
-/// The pool or the pond, in rings, white where a fall comes down. `high`: under the open sky, not between banks.
+/// Still water under a roof, seen from its own middle: it mirrors no sky.
+pub(super) fn dark(s: &Still) -> Mesh {
+    let mut sheet = still_sheet(&Still { middle: Vec3::ZERO, edge: s.edge.iter().map(|e| e - s.middle.xz()).collect(), rings: s.rings.clone() }, None, false);
+    sheet.known.iter_mut().for_each(|k| k[2] = 2.0);
+    sheet.mesh()
+}
+
 fn standing(s: &Still, foot: Option<Vec3>, high: bool) -> Mesh {
+    still_sheet(s, foot, high).mesh()
+}
+
+/// The pool or the pond, in rings, white where a fall comes down. `high`: under the open sky, not between banks.
+fn still_sheet(s: &Still, foot: Option<Vec3>, high: bool) -> Sheet {
     // `POOL_DEEP` in the recipe.
     const RINGS: [(f32, f32); 9] = [(0.0, 1.35), (0.2, 1.22), (0.4, 1.09), (0.55, 1.0), (0.7, 0.68), (0.8, 0.46), (0.9, 0.25), (0.96, 0.10), (1.0, 0.0)];
     let mut sheet = Sheet::default();
@@ -461,7 +486,7 @@ fn standing(s: &Still, foot: Option<Vec3>, high: bool) -> Mesh {
             sheet.faces.extend([a, b, c, a, c, d]);
         }
     }
-    sheet.mesh()
+    sheet
 }
 
 /// Drops and mist at the foot of a fall, for somebody near enough to see them.
@@ -610,7 +635,7 @@ mod tests {
     #[test]
     fn one_can_ask_how_high_a_pond_stands() {
         let s = from_a_pond();
-        let ponds = Ponds(vec![s.pool.clone(), s.spring.clone().unwrap()]);
+        let ponds = Ponds { open: vec![s.pool.clone(), s.spring.clone().unwrap()], dark: None };
         assert_eq!(ponds.level(Vec2::new(-38.0, 1.0)), Some(12.0));
         assert_eq!(ponds.level(Vec2::new(-26.0, 10.0)), None);
         assert_eq!(ponds.level(Vec2::new(1.0, 1.0)), Some(0.98));

@@ -205,7 +205,7 @@ mod tests {
             }
             assert_eq!(range(&app, 0).end_margin, range(&app, 1).start_margin);
             assert_eq!(range(&app, 1).end_margin, range(&app, 2).start_margin);
-            assert!((range(&app, 0).end_margin.start - 11.5 * far * 0.9).abs() < 1e-3, "{:?}", range(&app, 0));
+            assert!((range(&app, 0).end_margin.start - 11.5 * far * 0.9).abs() < 1e-3, "{:?}", range(&app, 0).end_margin);
             assert!((range(&app, 1).end_margin.start - (42.0 + 30.0 * (far - 1.0)) * 0.9).abs() < 1e-3);
             assert_eq!(range(&app, 2).end_margin, 10_000.0..10_000.0);
         }
@@ -218,7 +218,7 @@ mod tests {
         for _ in 0..3 {
             app.update();
         }
-        assert_eq!(before, [0, 1, 2, 3].map(|n| range(&app, n)));
+        assert!(before == [0, 1, 2, 3].map(|n| range(&app, n)));
     }
 
     #[test]
