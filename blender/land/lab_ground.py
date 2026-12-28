@@ -20,29 +20,42 @@ def frame(x, z):
     return dx * U[0] + dz * U[1], dx * V[0] + dz * V[1]
 
 
-def shaped(x, z, ground):
+def cut(u, v):
+    """Metres outside the pit and the way down; less than nothing within."""
+    pit = np.maximum.reduce([-6.05 - u, u - 5.95, np.abs(v) - 9.05])
+    # The way down: 3.9 m wide between walls 70 cm thick, from the meadow at u 12.4 to the door at u 6.4.
+    way = np.maximum.reduce([5.0 - u, u - 12.4, np.abs(v) - 2.0])
+    return pit, way
+
+
+def flank(x, z, ground):
+    """The mound without its pit. The model lays turf along this over the gap outside its walls."""
     u, v = frame(x, z)
     h = np.asarray(ground, float)
     # The flanks: the land climbs to the eaves of the turf roof, 11.25, against back and sides, and runs out in 5 m.
     off = np.hypot(np.maximum(np.maximum(-6.8 - u, u - 5.4), 0), np.maximum(np.abs(v) - 9.7, 0))
-    rise = (1 - smooth(0.0, 5.0, off)) * (1 - smooth(4.4, 6.6, u))
+    rise = (1 - smooth(1.5, 6.0, off)) * (1 - smooth(4.4, 6.6, u))
     h = h + np.maximum(11.25 - h, 0) * rise
     # Before the windows no higher than their sill (10.15).
     before = (u > 5.4) & (u < 9.5) & (np.abs(v) < 9.8)
-    h = np.where(before, np.minimum(h, 10.02), h)
-    # The pit, with its edges inside the model's walls, which are 70 cm thick (u -6.7..-6.0 and 5.9..6.6, |v| 9.0..9.7).
-    pit = np.maximum.reduce([-6.05 - u, u - 5.95, np.abs(v) - 9.05])
-    # The way down: 3.9 m wide between walls 70 cm thick, from the meadow at u 12.4 to the door at u 6.4.
-    way = np.maximum.reduce([5.0 - u, u - 12.4, np.abs(v) - 2.0])
+    return np.where(before, np.minimum(h, 10.02), h)
+
+
+def shaped(x, z, ground):
+    u, v = frame(x, z)
+    h = flank(x, z, ground)
+    pit, way = cut(u, v)
+    # The land has a point every half metre. Low right up to the walls' outer side, or its triangles look out at the foot of
+    # the walls within (seen in the game, 28 December). The gap this leaves outside is covered by the model's turf.
     down = BED + (MEADOW - FLOOR) * np.clip((u - 6.4) / 6.0, 0, 1)
-    h = np.where(pit < 0.6, np.minimum(h, BED + np.maximum(h - BED, 0) * np.clip(pit / 0.6, 0, 1)), h)
-    return np.where(way < 0.6, np.minimum(h, down + np.maximum(h - down, 0) * np.clip(way / 0.6, 0, 1)), h)
+    h = np.where(pit < 0.62, np.minimum(h, BED), h)
+    return np.where((way < 0.62) & (u < 12.4), np.minimum(h, down), h)
 
 
 def within(x, z):
     """No tree, bush, grass or stone: house, way down, and a step round them. The turf on the roof is the model's."""
     u, v = frame(x, z)
-    return ((np.abs(u) < 7.0) & (np.abs(v) < 10.0)) | ((u >= 6) & (u < 13.0) & (np.abs(v) < 2.9))
+    return ((np.abs(u) < 7.4) & (np.abs(v) < 10.4)) | ((u >= 6) & (u < 13.0) & (np.abs(v) < 3.3))
 
 
 if __name__ == "__main__":

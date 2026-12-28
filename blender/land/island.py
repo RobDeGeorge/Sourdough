@@ -626,7 +626,14 @@ def stills(ground):
 
 def places():
     """For the game: [{name, at, wide}], in its axes; ground with nothing on it."""
-    return [{"name": n, "at": [round(x, 1), round(-y, 1)], "wide": wide} | ({"level": False} if n == "headland" and "lab" in WITH else {}) for n, (p, wide) in OPEN.items() for x, y in [far_off(p)]] \
+    lab = "lab" in WITH
+    # The lab stands in the middle of the headland's open spot: that stays free without a name, and one arrives before its door.
+    spots = [{"name": "headland", "at": [-142.0, 5.0], "wide": 3, "level": False}] if lab else []
+    for n, (p, wide) in OPEN.items():
+        x, y = far_off(p)
+        spot = {"at": [round(float(x), 1), round(float(-y), 1)], "wide": wide}
+        spots.append(spot | {"level": False} if lab and n == "headland" else {"name": n} | spot)
+    return spots \
         + [{"name": n, "at": [float(x), float(-y)], "wide": wide, "level": False} for n, ((x, y), wide) in KEPT.items()] \
         + [{"at": [round(float(x), 1), round(float(-y), 1)], "wide": COURSE_WIDE, "level": False} for x, y in np.linspace(*COURSE, 24)]
 
