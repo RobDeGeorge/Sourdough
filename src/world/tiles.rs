@@ -379,6 +379,8 @@ struct Meadow {
     /// What the heather on it takes; none until that is known.
     taken: Option<Arc<Taken>>,
     done: bool,
+    t: [f32; 4],
+    from: f32,
 }
 
 impl Land {
@@ -780,9 +782,12 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
     let mut coming = meadows.values().filter(|m| m.coming.is_some()).count();
     let mut handed = 0;
     let began = bevy::platform::time::Instant::now();
+    let clock = PROBE.elapsed().as_secs_f32();
+    let waiting = near.len();
     'all: for s in near {
         let Some(points) = land.points(plan, &raws, s) else { continue };
         let meadow = meadows.entry(s).or_default();
+        if meadow.t[0] == 0.0 { meadow.t[0] = clock; meadow.from = away(&s); }
         let across = SMALLEST as usize / BED;
         if meadow.taken.is_none() {
             // A bush may reach over from the next square, and that may lie in a tile that has not come.
@@ -801,11 +806,13 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
                         grown.pieces(&paint).map(|piece| { let size = piece.0.get_aabb(); (piece, size) }).collect()
                     }));
                     coming += 1;
+                    meadow.t[1] = clock;
                 }
                 continue;
             };
             let Some(pieces) = check_ready(task) else { continue };
             meadow.coming = None;
+            meadow.t[2] = clock;
             meadow.left = Some(Box::new(pieces.into_iter()));
             meadow.beds_done = across * across;
         }
@@ -836,7 +843,11 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
                         }
                         meadow.parts.push(part);
                     }
-                    None => (meadow.left, meadow.done) = (None, true),
+                    None => {
+                        (meadow.left, meadow.done) = (None, true);
+                        let [a, b, c, _] = meadow.t;
+                        eprintln!("MEADOW {clock:.2} from {:.0} at {:.0} ahead {:.0} wait {:.2} grow {:.2} hand {:.2} queue {waiting} high {high:.0} lead {:.0} parts {}", meadow.from, away(&s), soon(&s), b - a, c - b, clock - c, land.lead.length(), meadow.parts.len());
+                    }
                 }
             }
             if began.elapsed().as_secs_f32() > PER_FRAME || !one_thread && handed > super::grove::HANDED {
@@ -846,6 +857,8 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
     }
     land.grass = meadows;
 }
+
+static PROBE: std::sync::LazyLock<std::time::Instant> = std::sync::LazyLock::new(std::time::Instant::now);
 
 /// A piece of meadow on its way up, and how much of the way it has gone.
 #[derive(Component)]
