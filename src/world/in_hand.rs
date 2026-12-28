@@ -24,7 +24,6 @@ use crate::player::{CameraSystems, MoveMode, Player, PlayerCamera, PlayerIntent}
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
 
-const SWITCH: &str = "sword";
 /// The post and the sword beside it, from the middle of the workshop's round.
 const POST: Vec2 = Vec2::new(3.4, -3.0);
 const RACK: Vec3 = Vec3::new(0.95, 0.0, 0.35);
@@ -129,7 +128,7 @@ const FILES: [&str; 2] = ["things/sword.glb", "things/post.glb"];
 
 fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
     commands.remove_resource::<Models>();
-    if area.def.tiles && switches.on(SWITCH) {
+    if area.def.tiles && switches.on("sword") {
         commands.insert_resource(Models(FILES.map(|file| assets.load(file))));
     }
 }
@@ -160,12 +159,12 @@ fn set_up(
     let mut mesh = |m: Mesh| meshes.add(m);
 
     let rack = Transform::from_translation(foot + RACK + Vec3::Y * 0.80).with_rotation(Quat::from_rotation_x(std::f32::consts::PI) * Quat::from_rotation_z(0.10));
-    commands.spawn((InArea, Name::new("Rack_Post"), Switch::new(SWITCH), Transform::from_translation(foot + RACK + Vec3::new(0.10, 0.40, 0.0)), Mesh3d(mesh(Cuboid::new(0.09, 0.90, 0.09).into())), MeshMaterial3d(wood.clone()), RigidBody::Static, Collider::cuboid(0.09, 0.90, 0.09)));
+    commands.spawn((InArea, Name::new("Rack_Post"), Switch::new("sword"), Transform::from_translation(foot + RACK + Vec3::new(0.10, 0.40, 0.0)), Mesh3d(mesh(Cuboid::new(0.09, 0.90, 0.09).into())), MeshMaterial3d(wood.clone()), RigidBody::Static, Collider::cuboid(0.09, 0.90, 0.09)));
     let sword = commands
         .spawn((
             InArea,
             Name::new("Sword"),
-            Switch::new(SWITCH),
+            Switch::new("sword"),
             Tool { heft: SWORD, place: Place::Rack, rack, swing: default(), sway: default(), edge: None, done: false, wet: false, still: false },
             rack,
             Visibility::default(),
@@ -187,7 +186,7 @@ fn set_up(
     }
 
     let post = commands
-        .spawn((InArea, Name::new("Practice_Post"), Switch::new(SWITCH), Post::default(), Transform::from_translation(foot), Visibility::default(), RigidBody::Static, Collider::compound(vec![(Vec3::Y * TALL / 2.0, Quat::IDENTITY, Collider::cylinder(0.13, TALL))])))
+        .spawn((InArea, Name::new("Practice_Post"), Switch::new("sword"), Post::default(), Transform::from_translation(foot), Visibility::default(), RigidBody::Static, Collider::compound(vec![(Vec3::Y * TALL / 2.0, Quat::IDENTITY, Collider::cylinder(0.13, TALL))])))
         .id();
     let shaking = commands.spawn((Shakes, Transform::default(), Visibility::default(), ChildOf(post))).id();
     for (shape, paint, at) in pieces(post_file, &paints[1]) {
