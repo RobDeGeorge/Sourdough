@@ -14,8 +14,8 @@ use bevy::prelude::*;
 
 /// How much of the way to the line lies on either side of it.
 const WIDTH: f32 = 0.10;
-/// Details are seen from so many times as far as on a slow machine, which draws them at 1: a setting, "See
-/// Details From Further Away", or by itself where there is room (`finer.rs`). `MINDTIDE_FAR=2.5` for pictures.
+/// Details are seen from so many times as far as on a slow machine, which draws them at 1: "Details
+/// Seen From" on the page "graphics" (`graphics.rs`), or by itself where there is room (`finer.rs`). `MINDTIDE_FAR=2.5` for pictures.
 #[derive(Resource, Clone, Copy, PartialEq, Debug)]
 pub struct Further(pub f32);
 

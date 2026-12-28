@@ -130,6 +130,7 @@ pub const CHOICES: [Choice; 5] = [
 ];
 
 impl Graphics {
+    #[cfg(test)]
     pub fn of(level: Level) -> Self {
         let mut new = Self::default();
         new.choose(level);
