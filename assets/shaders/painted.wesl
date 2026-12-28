@@ -1140,7 +1140,22 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     @if(TOWER) var glassy = vec4<f32>(0.0);
     var limed = false;
     // The glass of lamps that are out by day.
-    if surface.kind.w == 1.0 || surface.kind.w == 2.0 { pbr.material.emissive = vec4<f32>(pbr.material.emissive.rgb * air.hour.z, pbr.material.emissive.a); }
+    if surface.kind.w == 1.0 || surface.kind.w == 2.0 {
+        var lit = air.hour.z;
+        // The glass of a lamp goes by the flame in it, which somebody may have put out.
+        if surface.kind.w == 1.0 {
+            var nearest = 0.36;
+            for (var i = 0; i < 24; i++) {
+                let off = air.lamps[i].xyz - p;
+                let far = dot(off, off);
+                if air.lamp_colors[i].w > 0.0 && far < nearest {
+                    nearest = far;
+                    lit = air.lamp_lit[i / 4][i % 4];
+                }
+            }
+        }
+        pbr.material.emissive = vec4<f32>(pbr.material.emissive.rgb * lit, pbr.material.emissive.a);
+    }
     @if(TOWER)
     if surface.kind.w == 2.0 {
         // The great lens. From afar one light; to somebody beside it, whose eyes

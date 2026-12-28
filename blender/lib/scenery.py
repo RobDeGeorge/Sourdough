@@ -7,6 +7,7 @@ moves that point; in "Rock" it is how open to the sky it is.
 import math
 import random
 import re
+from pathlib import Path
 
 import bmesh
 import bpy
@@ -794,6 +795,26 @@ SOLID = {
 }
 
 
+def great_boulder():
+    """The big stone on the cove's beach, modelled by itself after reference/mine/lake-shore/02. In metres;
+    its zero is where the sand is."""
+    # The one from the last build is not taken again: the model may have changed since.
+    if old := bpy.data.meshes.get("Boulder_Great"):
+        old.name = "Boulder_Great_old"
+        if not old.users:
+            bpy.data.meshes.remove(old)
+    file = Path(__file__).resolve().parents[1] / "models/great_boulder.blend"
+    with bpy.data.libraries.load(str(file)) as (inside, wanted):
+        wanted.objects = [n for n in inside.objects if n == "Boulder_Great"]
+    o, = wanted.objects
+    me = o.data
+    me.name = "Boulder_Great"
+    me.materials.clear()
+    me.materials.append(bpy.data.materials.get("Rock") or bpy.data.materials.new("Rock"))
+    bpy.data.objects.remove(o)
+    return me
+
+
 def plant(things):
     """Replace everything planted last time. Each shape is one mesh, used many times."""
     col = bpy.data.collections.get("Scatter")
@@ -829,6 +850,12 @@ def plant(things):
                 top = (max(v.co.z for v in shapes[key].vertices) - 0.3) * size
                 z += max(0.0, min(0.55 * size, 0.30) - top)
             o.matrix_world = Matrix.LocRotScale(Vector((x, y, z)), Matrix.Rotation(spin, 3, "Z") @ Matrix.Rotation(tip, 3, "X"), Vector((size,) * 3))
+            if group.kind == "boulder" and which == 27 and size > 1.0:  # the one that lies in the middle of the beach
+                o.name, o.data = f"boulder_great_{count:03d}", great_boulder()
+                o.matrix_world = Matrix.LocRotScale(Vector((x, y, z + 0.3 * size)), Matrix.Rotation(turn, 3, "Z"), Vector((1, 1, 1)))
+                col.objects.link(o)  # solid as it is: a hull would close the notches between its blocks
+                count += 1
+                continue
             for k, v in SOLID[group.kind].items():
                 o[k] = v
             if group.kind == "pine":

@@ -16,6 +16,8 @@ use crate::world::tune::{Shift, Tune};
 pub enum ToGame {
     /// A panel opened or closed.
     Panel { open: bool },
+    /// Which lamps somebody put out or lit on an earlier visit.
+    Lamps { set: std::collections::BTreeMap<String, bool> },
     /// `pos` is where the eye goes. Flying there, unless `walk`.
     Teleport {
         pos: [f32; 3],
@@ -125,13 +127,17 @@ pub enum ToUi {
     /// `ladder` or `beside` the ship, `climbing`, and at the stick: `parked`,
     /// `hemmed` in, `adrift`, `flying`, over ground too `steep`, at the `edge`.
     Ship { state: Option<&'static str> },
-    /// The ship's engines, ten times a second while they run. `power` and `near`
-    /// are 0..1; `way` points to her from the player's head.
-    Engine { power: f32, speed: f32, high: f32, near: f32, way: [f32; 3], aboard: bool, inside: bool },
+    /// The ship's engines, ten times a second while they run. `power`, `burn`
+    /// (the long flame) and `near` are 0..1; `way` points to her from the player's head.
+    Engine { power: f32, burn: f32, speed: f32, high: f32, near: f32, way: [f32; 3], aboard: bool, inside: bool },
     /// A `seat` within reach, `seated`, or none.
     Seat { state: Option<&'static str> },
     /// A door within reach that is `shut` or `open`, or none.
     Door { state: Option<&'static str> },
+    /// A lamp one looks at within reach, `lit` or `out`, or none.
+    Lamp { state: Option<&'static str> },
+    /// Which lamps the player has put out or lit, by name: to be remembered.
+    Lamps { set: std::collections::BTreeMap<String, bool> },
     /// `low` when crouching; in the water `swimming`, `under`, or at a `ledge` to climb.
     Body { state: Option<&'static str> },
     /// The hour, 0 to 24. Sent twice a second.
