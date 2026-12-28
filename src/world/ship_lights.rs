@@ -75,7 +75,7 @@ pub struct ShipLampRecipe {
 impl Default for ShipLampRecipe {
     fn default() -> Self {
         Self {
-            lands: [2800.0, 11000.0],
+            lands: [3600.0, 11000.0],
             tip: [0.10, 0.14],
             ahead: 80.0,
             far: 230.0,
