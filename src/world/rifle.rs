@@ -38,7 +38,7 @@ const HIP: Vec3 = Vec3::new(0.18, -0.20, -0.26);
 const AIMED: Vec3 = Vec3::new(0.0, -0.15, -0.19);
 const MUZZLE: Vec3 = Vec3::new(0.0, 0.07, -0.862);
 /// How many times nearer the scope brings things, and how long it takes to be behind it.
-const NEARER: f32 = 8.0;
+pub(super) const NEARER: f32 = 8.0;
 const LIFTS: f32 = 0.16;
 /// From here on, of the way up, one sees through the glass and not the rifle.
 const BEHIND: f32 = 0.86;

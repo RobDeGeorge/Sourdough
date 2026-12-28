@@ -68,6 +68,24 @@
     4.6,
     92.0
    ]
+  },
+  {
+   "name": "look into the wood over the pond through the scope, where note 87 was left",
+   "from": [
+    -76.5,
+    40.7,
+    147.3
+   ],
+   "to": [
+    -76.9,
+    146.5
+   ],
+   "expect": "reach",
+   "aim": [
+    -114.6,
+    23.0,
+    75.0
+   ]
   }
  ],
  "needs": "lab"
