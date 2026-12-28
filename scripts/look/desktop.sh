@@ -53,9 +53,10 @@ if [ "${1:-}" = weather ]; then
   for kind in ${2:-rain fog wind clouds clear}; do
     tell "weather $kind"
     for n in 1 2 3 4 5 6 7 8; do shot "72-$kind-$n" 2.6; done; done
-  tell "weather rain" "tp hearth"; sleep 24; shot 74-house; tell "tp porch"; shot 74-porch 2; tell "tp cave"; shot 74-cave 3
+  tell "weather rain" "tp hearth"; sleep 24; shot 74-hearth; tell "tp porch"; shot 74-porch 2
+  tell "tp 19.97 6.7 32.25 north"; shot 74-room 3; tell "tp -16 4.2 180 east"; shot 74-cave 4
   # On foot out of the cave into the rain and back in.
-  xdotool keydown s; for n in 1 2 3 4; do shot "75-out-$n" 1.2; done; xdotool keyup s; xdotool keydown w; for n in 1 2 3 4; do shot "76-in-$n" 1.2; done; xdotool keyup w
+  xdotool keydown w; for n in 1 2 3 4 5 6; do shot "75-out-$n" 1; done; xdotool keyup w; xdotool keydown s; for n in 1 2 3 4 5 6; do shot "76-in-$n" 1; done; xdotool keyup s
   tell "tp dock"; key m; shot 77-build 1.5; key m; shot 77-build-left 1.5
   tell "fps"; tell "fps off"; shot 78-fps-off; tell "fps on"; key h; shot 78-h 1; key h; shot 78-h-again 1; key Escape 2; shot 78-settings 1; key Escape
   tell "weather auto" "weather snow"; key t; shot 79-words; key Escape F10; wait $GAME_IS; echo "F10: $?"; cat "$OUT/config/mindtide/settings.json" | tr ',' '\n' | grep fps; exit

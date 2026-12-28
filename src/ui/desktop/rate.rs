@@ -1,5 +1,5 @@
 //! Top right, small: how many pictures a second, how long one takes, and the slowest of the last seconds.
-//! Twice a second and no more often. `fps on` and `fps off`, or the settings; H hides it with the map.
+//! In two lines, so that it stays clear of the compass on a narrow screen. Twice a second and no more often. `fps on` and `fps off`, or the settings; H hides it with the map.
 
 use bevy::prelude::*;
 
@@ -26,7 +26,7 @@ impl Plugin for RatePlugin {
 
 fn setup(mut commands: Commands) {
     let node = Node { position_type: PositionType::Absolute, right: px(EDGE), top: px(EDGE), padding: UiRect::axes(px(8), px(2)), ..default() };
-    commands.spawn((Rate, GlobalZIndex(23), Visibility::Hidden, node, BackgroundColor(glass()), Text::new(""), font(13.0), TextColor(pearl()), shadow()));
+    commands.spawn((Rate, GlobalZIndex(23), Visibility::Hidden, node, BackgroundColor(glass()), Text::new(""), TextLayout::justify(Justify::Right), font(13.0), TextColor(pearl()), shadow()));
 }
 
 fn show(kept: Res<Kept>, panel: Res<Panel>, curtain: Res<Curtain>, mut rate: Single<&mut Visibility, With<Rate>>) {
@@ -59,7 +59,7 @@ impl Count {
         let each = self.long / self.pictures as f32;
         let worst = self.before.iter().copied().fold(0.0, f32::max);
         (self.long, self.pictures, self.slowest) = (0.0, 0, 0.0);
-        Some(format!("{:.0} fps  {:.1} ms  slowest {:.1}", 1.0 / each, each * 1000.0, worst * 1000.0))
+        Some(format!("{:.0} fps  {:.1} ms\nslowest {:.1}", 1.0 / each, each * 1000.0, worst * 1000.0))
     }
 }
 
