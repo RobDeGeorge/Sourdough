@@ -19,8 +19,10 @@ use crate::state::AppState;
 const STEPS: [f32; 3] = [2.0, 1.5, 1.0];
 /// Who draws faster than this has room to spare, in seconds a picture.
 const ROOM: f32 = 1.0 / 140.0;
-/// Slower than this, and it was too much.
+/// Slower than this, and it was too much; and so it is when more than a third of the pictures a second
+/// are gone: who flies at 240 would feel 100 more than the flicker.
 const TOO_MUCH: f32 = 1.0 / 100.0;
+const DEARER: f32 = 1.5;
 /// What is looked at before each decision, in seconds. The first pictures after a change do not count.
 const LOOK: f32 = 4.0;
 const SETTLE: f32 = 2.0;
@@ -36,11 +38,13 @@ struct Finer {
     settled: bool,
     waited: f32,
     pictures: u32,
+    /// Seconds a picture took before it was drawn finer: as fast as the screen, or the card.
+    plain: f32,
 }
 
 impl Default for Finer {
     fn default() -> Self {
-        Self { step: STEPS.len() - 1, settled: false, waited: 0.0, pictures: 0 }
+        Self { step: STEPS.len() - 1, settled: false, waited: 0.0, pictures: 0, plain: 0.0 }
     }
 }
 
@@ -50,25 +54,25 @@ impl Finer {
         Self { step, settled: true, ..default() }
     }
 
-    /// Another picture took `dt` seconds.
-    fn went(&mut self, dt: f32) {
+    /// Another picture took `dt` seconds. Gives back what a picture takes, whenever it has looked long enough.
+    fn went(&mut self, dt: f32) -> Option<f32> {
         // Somebody moved the window, or the game stood still: that says nothing.
         if self.settled || dt > 0.25 {
-            return;
+            return None;
         }
         self.waited += dt;
         if self.waited < SETTLE {
-            return;
+            return None;
         }
         self.pictures += 1;
         if self.waited < SETTLE + LOOK {
-            return;
+            return None;
         }
         let each = LOOK / self.pictures as f32;
         let plain = self.step == STEPS.len() - 1;
         match plain {
-            true if each < ROOM => self.step = 0,
-            false if each > TOO_MUCH => {
+            true if each < ROOM => (self.step, self.plain) = (0, each),
+            false if each > TOO_MUCH.min(self.plain * DEARER) => {
                 self.step += 1;
                 // Tried and too slow: it is not tried again, or the picture would change back and forth.
                 self.settled = self.step == STEPS.len() - 1;
@@ -76,6 +80,7 @@ impl Finer {
             _ => {}
         }
         (self.waited, self.pictures) = (0.0, 0);
+        Some(each)
     }
 
     fn times(&self, window: Vec2) -> f32 {
@@ -118,9 +123,9 @@ fn notice(time: Res<Time<Real>>, window: Option<Single<&Window, With<PrimaryWind
         return;
     }
     let was = finer.step;
-    finer.bypass_change_detection().went(time.delta_secs());
-    if finer.step != was {
-        info!("drawing {} times as fine as the window", STEPS[finer.step]);
+    let looked = finer.bypass_change_detection().went(time.delta_secs());
+    if let Some(each) = looked && finer.step != was {
+        info!("finer: {:.0} pictures a second at {} times the window, now {} times", 1.0 / each, STEPS[was], STEPS[finer.step]);
     }
 }
 
@@ -184,10 +189,20 @@ mod tests {
         assert_eq!(STEPS[f.step], 1.0);
         play(&mut f, 1.0 / 240.0, 7.0);
         assert_eq!(STEPS[f.step], 2.0);
-        play(&mut f, 1.0 / 120.0, 60.0);
+        play(&mut f, 1.0 / 170.0, 60.0);
         assert_eq!(STEPS[f.step], 2.0, "still quick: it stays");
-        play(&mut f, 1.0 / 90.0, 7.0);
+        play(&mut f, 1.0 / 120.0, 7.0);
         assert_eq!(STEPS[f.step], 1.5, "too slow: one step back");
+    }
+
+    #[test]
+    fn a_slower_screen_keeps_what_it_can_show() {
+        let mut f = Finer::default();
+        play(&mut f, 1.0 / 144.0, 7.0);
+        play(&mut f, 1.0 / 105.0, 60.0);
+        assert_eq!(STEPS[f.step], 2.0);
+        play(&mut f, 1.0 / 95.0, 7.0);
+        assert_eq!(STEPS[f.step], 1.5);
     }
 
     #[test]
