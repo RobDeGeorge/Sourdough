@@ -1,0 +1,92 @@
+[
+ {
+  "name": "1-above",
+  "mermaid": true,
+  "hour": 19,
+  "pos": [
+   -215,
+   9,
+   -67
+  ],
+  "target": [
+   -222,
+   0,
+   -72
+  ]
+ },
+ {
+  "name": "2-near",
+  "mermaid": true,
+  "hour": 19,
+  "pos": [
+   -217,
+   1.4,
+   -68.4
+  ],
+  "target": [
+   -222,
+   0.35,
+   -72
+  ]
+ },
+ {
+  "name": "6-under",
+  "mermaid": true,
+  "hour": 14,
+  "pos": [
+   -217.5,
+   -1.6,
+   -68.8
+  ],
+  "target": [
+   -222,
+   -1.0,
+   -72
+  ]
+ },
+ {
+  "name": "7-as-you-see-her",
+  "mermaid": true,
+  "hour": 20,
+  "pos": [
+   -194,
+   3.0,
+   -53
+  ],
+  "target": [
+   -222,
+   0.3,
+   -72
+  ]
+ },
+ {
+  "name": "8-dusk-22m",
+  "mermaid": true,
+  "hour": 19.3,
+  "pos": [
+   -206,
+   1.6,
+   -57
+  ],
+  "target": [
+   -222,
+   0.5,
+   -72
+  ]
+ },
+ {
+  "name": "9-moon-22m",
+  "mermaid": true,
+  "hour": 22.5,
+  "pos": [
+   -206,
+   1.6,
+   -57
+  ],
+  "target": [
+   -222,
+   0.5,
+   -72
+  ]
+ }
+]
