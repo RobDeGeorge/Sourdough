@@ -1,5 +1,6 @@
 {
   "bracken": { "on": false, "reload": true, "what": "the fern under the pines; its numbers are in recipes/bracken.json" },
+  "crabs": { "on": true, "reload": true, "what": "the shore crabs at the tide line" },
   "fire_view": { "on": true, "what": "the camp fire's shadows drawn only on the sides whose light falls on something in view; nothing should look different" },
   "flowers": { "on": true, "reload": true, "what": "thrift, daisies, buttercups and trefoil in drifts behind the house; their numbers are in recipes/flowers.json" },
   "hawthorn": { "on": false, "reload": true, "what": "the thorn trees bent by the wind, on the headland and by the meadow; their numbers are in recipes/hawthorn.json" },
