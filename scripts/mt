@@ -173,6 +173,8 @@ build_to_come() {
 # the unit tests cargo calls mindtide-<16 letters>, in deps/ or in build/.../out/.
 # A browser with the game in it takes 3.4, within 20 seconds: on 27 December at 4:43 one had just begun and a world on the
 # large land was counted as a small one, a third set out, and 1.4 GB was left.
+# Nothing of ours begins here with less than 5 GB free. With the turn in hand it was given for what it needs.
+at_least() { if [ -n "${MT_ALONE:-}" ] || [ "$1" -ge "${LEAST_FREE:-5000}" ]; then echo "$1"; else echo "${LEAST_FREE:-5000}"; fi; }
 world_takes() { case "${1:-}" in island*) echo 4000 ;; *) echo 2000 ;; esac; } # area
 worlds_to_come() {
   local n=0 kind pid has takes area
@@ -242,6 +244,8 @@ scripts/mt <command>
   photo     quick pictures from tests/views/<id>.json: scripts/mt photo <id> [set]
             [--dist <folder>: the program as zion built it, nothing is built here]
   new-area  start a new place: scripts/mt new-area <id> "<Name>"
+            photo, walk, test and quick go to zion or rhea by themselves, with what is not committed
+            too, and are done on kora only if neither has a place; --here "<why>" keeps them here
   test      movement and world rules, no graphics (seconds)
   walk      walk every route in tests/routes, or those named, through the real area without
             drawing it; walk --drawn [route ...] draws it and takes pictures
@@ -311,17 +315,45 @@ t_land() {
   t_export "$1"
 }
 
+# On kora are measured the speeds, walked and drawn the full check, and nothing else, if it can be helped: its memory is
+# short and its card is what everybody waits for. So walks, pictures and unit tests go to zion or rhea by themselves, with
+# what is not committed too, and are done here only when neither has a place for us, or with --here "<why>".
+# Ends with 75 if it is to be done here. All of those are in HERE_LOG, with the reason.
+HERE_LOG=$WORK/.done-here.log
+away() { # what scripts/zion is to do
+  local rc=0 why=""
+  [ -z "${MT_ALONE:-}${MT_QUIET:-}" ] || return 75 # inside a check, or with the turn in hand
+  if [ -n "${MT_STAY:-}" ]; then why="said: $MT_STAY"
+  elif [ -n "${BEVY_ASSET_ROOT:-}" ]; then why="with the files of another folder"
+  else
+    mkdir -p target
+    "$TOOLS/scripts/zion" "$@" 2>&1 | tee target/away.log || rc=${PIPESTATUS[0]}
+    case "$rc" in 75|78|255) why=$(tail -2 target/away.log | paste -sd' ') ;; *) return "$rc" ;; esac
+    echo "neither zion nor rhea now, so it is done here: $why"
+  fi
+  printf '%s  %s  %s  %s\n' "$(date '+%F %T')" "$(basename "$PWD")" "$*" "$why" >>"$HERE_LOG"
+  return 75
+}
 t_photo() { # area, set; --dist <folder>: the program as zion built it (elsewhere.sh)
   local args=() run=(cargo run -q --features autotest) dist="" tested=""
   while [ $# -gt 0 ]; do case "$1" in --dist) dist=${2:?scripts/mt photo <id> [set] --dist <folder>}; shift ;; *) args+=("$1") ;; esac; shift; done
   set -- "${args[@]}"
-  local out="$SHOTS/photo-${1:?scripts/mt photo <id> [set]}"
+  local out="$SHOTS/photo-${1:?scripts/mt photo <id> [set]}" rc=0 place="" there
+  if [ -z "$dist" ]; then
+    away photo --as-is "$@" || rc=$?
+    if [ "$rc" != 75 ]; then
+      there=target/zion/photo-$1${2:+_$2}
+      if [ "$rc" = 0 ]; then rm -rf "$out"; mkdir -p "$out"; cp "$there"/*.png "$there"/*.jpg "$out/"; echo "$PWD/$out/sheet.jpg"; fi
+      return "$rc"
+    fi
+  fi
   if [ -n "$dist" ]; then
     from_elsewhere "$(realpath -e "$dist")" || exit 1
     run=(env "BEVY_ASSET_ROOT=$PWD" "$PWD/target/elsewhere/mindtide")
   else t_spare cargo build -q --features autotest; fi # it stands still while somebody measures
   local last="target/pictures/$1_${2:-all}"
-  # Not while somebody measures speed. Several may take pictures at once.
+  [ -n "${MT_ALONE:-}" ] || world_place "$1" # one game at a time here
+  # Not while somebody measures speed.
   while measure_waits; do sleep 1; done
   exec 8>"$MEASURING"; flock -s 8
   room 3500 # the game itself takes 2.5 GB
@@ -348,7 +380,18 @@ t_new-area() {
   t_export "$1"
 }
 
-t_test() { one_build cargo test --quiet --features autotest; }
+t_test() {
+  local rc=0
+  mkdir -p target
+  away build --as-is >target/tests.log 2>&1 || rc=$?
+  if [ "$rc" != 75 ]; then
+    grep -E '^(test result|test .*FAILED|---- |error|thread .*panicked|tests |on )' target/tests.log || tail -20 target/tests.log
+    [ "$rc" = 0 ] && grep -qE '^tests [1-9][0-9]* passed' target/tests.log || { echo "FAIL  the unit tests: target/tests.log"; return 1; }
+    return 0
+  fi
+  tail -1 target/tests.log
+  one_build cargo test --quiet --features autotest
+}
 
 # A route needs no window, no graphics card and no lock: MINDTIDE_BLIND leaves the drawing
 # out, and the world's time goes as fast as the processor can. Several go side by side,
@@ -385,12 +428,10 @@ SHORT=/home/kora/mindtide-board/.memory-short
 # itself, nor for ever: what they lack may be more than walks can give back.
 yields() { [ -z "${MT_ALONE:-}" ] && [ "$SECONDS" -lt "$1" ] && ! flock -n "$SHORT" true; }
 busy() { ! flock -s -n "$1" true; }
-# Takes one of the places there are for walks and holds it in `place`, or fails at once. Three for all
-# of us together; two while somebody builds or a game is drawn; one beside a whole native build or one for the browser.
+# Takes one of the places there are for walks and holds it in `place`, or fails at once. One for all
+# of us together: the others are on zion and rhea.
 walk_place() {
-  local n most=3 held=0 mine=""
-  if busy "$LOCK" || busy "$BUILDING" || busy "$COMPILING"; then most=2; fi
-  if busy "$COMPILING" && [[ "$(cat "$COMPILING.most" 2>/dev/null)" =~ ^(4200|5400)$ ]] || web_runs; then most=1; fi
+  local n most=1 held=0 mine="" # one game at a time, since two islands left nothing for anybody (27 December, 16:55)
   for n in 1 2 3; do
     exec {place}>"$WALKING.$n"
     if ! flock -n "$place"; then held=$((held + 1)); exec {place}>&-
@@ -405,10 +446,10 @@ walk_place() {
 # the memory only after this one has begun: from then on `worlds_to_come` counts it.
 is_world() { [[ ! "$1" =~ /deps/|/mindtide-[0-9a-f]{16}$ ]] || return 1; case "${1##*/}" in *.*) return 1 ;; mindtide*) [ -f "$1" ] && [ -x "$1" ] ;; *) return 1 ;; esac; }
 world_place() { # area
-  local said="" starting need until=$((SECONDS + ${YIELD:-600})); need=$(($(world_takes "${1:-}") + 1500))
+  local said="" starting need until=$((SECONDS + ${YIELD:-600})); need=$(at_least $(($(world_takes "${1:-}") + 1500)))
   while :; do
     exec {starting}>"$WALKING.start"; flock "$starting"
-    echo "$((need - 1500)) $(date +%s)" >"$WALKING.takes"
+    echo "$(world_takes "${1:-}") $(date +%s)" >"$WALKING.takes"
     # As a walk does, it lets whoever has the turn or waits for it go first with the memory.
     if ! yields "$until" && [ "$(spare_mb)" -ge "$need" ] && walk_place; then ( sleep "${WORLD_SEEN:-3}" ) >/dev/null 2>&1 & break; fi
     exec {starting}>&-
@@ -420,8 +461,17 @@ world_place() { # area
 
 # All routes, or those named. Writes the ones that failed to the file MT_FAILED names.
 t_walk() {
-  local drawn= route out failed=0
+  local drawn= route out failed=0 rc=0
   if [ "${1:-}" = --drawn ]; then drawn=1; shift; fi
+  away walk --as-is ${drawn:+--drawn} "$@" || rc=$?
+  if [ "$rc" != 75 ]; then
+    if [ -n "$drawn" ]; then
+      [ $# -gt 0 ] || set -- tests/routes/*.json
+      for route in "$@"; do out=$(basename "$route" .json); rm -rf "${SHOTS:?}/$out"; mkdir -p "$SHOTS"; [ ! -d "target/zion/$out" ] || cp -r "target/zion/$out" "$SHOTS/$out"; done
+      echo "pictures: $PWD/$SHOTS"
+    fi
+    return "$rc"
+  fi
   local key="" # stays empty unless everything is walked, just as it is committed
   if [ $# = 0 ] && [ -z "${BEVY_ASSET_ROOT:-}" ] && tidy_here; then key=$(vouched); fi
   [ $# -gt 0 ] || set -- tests/routes/*.json
@@ -452,7 +502,7 @@ t_walk() {
     echo "pictures: $PWD/$SHOTS"
     return $failed
   fi
-  local logs=target/walks pids=() i place starting quietly until said="" own need
+  local logs=target/walks pids=() i place starting quietly until said="" own need takes
   # Two in one folder took each other's logs, and every route seemed to fail.
   exec {own}>target/walks.lock
   flock -n "$own" || { echo "waiting for the walks that already run in this folder"; flock "$own"; }
@@ -460,7 +510,7 @@ t_walk() {
   # Killed halfway, it takes its walks along: left alone they would go on and hold off whoever measures.
   trap 'trap - TERM INT HUP; fell "${pids[@]}"; exit 143' TERM INT HUP
   for route in "$@"; do
-    need=$(($(world_takes "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["area"])' "$route")") + 1500))
+    takes=$(world_takes "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["area"])' "$route")"); need=$(at_least $((takes + 1500)))
     # Each takes 2 GB, on the large land 4. Two at once for one agent, three for all of us together.
     while [ "$(jobs -rp | wc -l)" -ge "${WALKS:-2}" ]; do sleep 1; done
     # One sets out at a time, whoever's it is, and the next looks at the memory only
@@ -479,7 +529,7 @@ t_walk() {
       # Looked at again below, with our share in hand: whoever comes after that waits for this one walk, and for no other.
       if measure_waits; then sleep 1; continue; fi
       exec {starting}>"$WALKING.start"; flock "$starting"
-      echo "$((need - 1500)) $(date +%s)" >"$WALKING.takes"
+      echo "$takes $(date +%s)" >"$WALKING.takes"
       if walk_place; then
         exec {quietly}>"$MEASURING"
         if ! yields "$until" && flock -s -n "$quietly" && ! measure_waits && [ "$(spare_mb)" -ge "$need" ]; then break; fi
@@ -686,7 +736,7 @@ room_for() {
   local need=$(($(build_needs) + most - 2000 + $(worlds_to_come) + $(turn_to_come)))
   # With the turn in hand nobody else sets out, and the turn was given for 5000: the card does not stand idle for more.
   [ -z "${MT_ALONE:-}" ] || [ "$most" != 5400 ] || need=$((need - 1200))
-  echo "$need"
+  at_least "$need"
 }
 one_build() {
   local compiling mine rc=0 need said="" began=$SECONDS back=1200 a me usual=2000 most few="" at use
@@ -869,7 +919,7 @@ whole_build() { # folder; leaves it in target/elsewhere
   [ -f "$d/what.txt" ] && [ -f "$d/sums.txt" ] && [ -f "$d/mindtide" ] || { echo "$d is no folder made by scripts/elsewhere.sh --release, or has not arrived yet"; return 1; }
   rm -rf "$mine"; mkdir -p "$mine"; cp "$d"/{mindtide,what.txt,sums.txt} "$mine/" || return 1 # first here, then looked at: Dropbox may still write there
   ( cd "$mine" && [ "$(awk '{print $2}' sums.txt | sort | tr '\n' ' ')" = "mindtide what.txt " ] && sha256sum --quiet -c sums.txt ) || { echo "$d is not whole, or has not arrived yet"; return 1; }
-  room=$(mktemp -d "$TMPDIR/elsewhere-XXXXXX"); git archive HEAD src vendor Cargo.toml Cargo.lock | tar -x -C "$room"
+  room=$(mktemp -d "$TMPDIR/elsewhere-XXXXXX"); git archive HEAD src vendor assets/areas/index.json Cargo.toml Cargo.lock | tar -x -C "$room"
   program=$("$TOOLS/scripts/elsewhere.sh" --number "$room" program); rm -rf "$room"
   grep -qx "program $program" "$mine/what.txt" || { echo "built from other sources than $(git rev-parse --short HEAD):"; cat "$mine/what.txt"; return 1; }
   grep -qx "features none, release" "$mine/what.txt" && grep -qxF "$(rustc --version)" "$mine/what.txt" || { echo "built in another way than here:"; cat "$mine/what.txt"; return 1; }
@@ -1046,6 +1096,7 @@ t_quick() {
   [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "commit your work first"; exit 1; }
   local key f id all="" routes=()
   key=$(vouched)
+  if [ -z "$dist" ] && away build; then dist=target/zion/$(git rev-parse HEAD | cut -c1-9); fi
   if [ -n "$dist" ]; then from_elsewhere "$(realpath -e "$dist")" || exit 1; export MT_PROGRAM=$PWD/target/elsewhere/mindtide; fi
   while read -r f; do
     case "$f" in
@@ -1317,7 +1368,7 @@ t_desktop() { # a program built elsewhere, for measuring only
   local new=dist.new/desktop
   rm -rf dist.new; mkdir -p "$new"
   if [ -n "${1:-}" ]; then cp "$1" "$new/mindtide"
-  elif [ -f "$LIVE/dist/desktop/mindtide" ] && as_live src Cargo.toml Cargo.lock; then
+  elif [ -f "$LIVE/dist/desktop/mindtide" ] && as_live src vendor assets/areas/index.json Cargo.toml Cargo.lock; then
     echo "the desktop program is as it is live"
     cp -a "$LIVE/dist/desktop/mindtide" "$new/mindtide"
     cp -a "$LIVE/dist/desktop/mindtide.gz" "$new/" 2>/dev/null || true
@@ -1585,6 +1636,15 @@ t_tidy() { # [name] [--lose]
   python3 "${TIDY:-$TOOLS/scripts/tidy.py}" "$WORK" "$@"
 }
 
+# --here "<why>": not on zion or rhea.
+words=() taking=""
+for a in "$@"; do
+  if [ "$taking" = 1 ]; then export MT_STAY=$a; taking=2
+  elif [ "$a" = --here ] && [ -z "$taking" ] && [[ "${1:-}" =~ ^(photo|walk|test|quick)$ ]]; then taking=1
+  else words+=("$a"); fi
+done
+[ "$taking" != 1 ] || { echo 'scripts/mt ... --here "<why it has to be on kora>"'; exit 1; }
+set -- "${words[@]}"
 case "${1:-}" in
   # Built before the turn: nobody need wait for a compiler.
   speed) if [ "${2:-}" != --again ] && [ "${2:-}" != --dist ]; then [ -n "${MT_BUILT:-}" ] || t_desktop; export MT_BUILT=1; alone "$@"; fi ;;

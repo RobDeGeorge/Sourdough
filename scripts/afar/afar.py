@@ -81,7 +81,7 @@ def sync(host, what, to, back=False, more=()):
     ends = [f"{host}:{w}" for w in what] + [to] if back else [*what, f"{host}:{to}"]
     made = subprocess.run(["rsync", "-a", "-e", " ".join(SSH), *more, *ends], text=True, capture_output=True)
     if made.returncode:
-        stop(f"rsync with {host}: {made.stderr.strip()}")
+        stop(f"rsync with {host}: {made.stderr.strip()}", BUSY)  # not the work's fault: somewhere else, or later
 
 
 def alone(host):
