@@ -1545,7 +1545,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // Baked by blender/lib/shade.py: how much sky a built thing sees here.
             open = open * in.color.a;
         }
-        if surface.kind.w == 10.0 {
+        if surface.kind.w == 12.0 { // 10 and 11 are what bends its spine
             // The laboratory: the light its own glowing surfaces throw here, worked out by rays in blender/lab.py and kept
             // as a root, a quarter of it. The paint came multiplied with that.
             let root = max(in.color.rgb, vec3<f32>(0.02));
