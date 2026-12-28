@@ -61,7 +61,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let color = textureSample(skin, skin_sampler, in.uv);
     let made = textureSample(silver, skin_sampler, in.uv);
     let solid = tint.a * color.a;
-    if solid < 0.98 && solid < hash2(floor(in.position.xy) + 0.5) * 0.9 + 0.05 { discard; }
+    // From some way off that would only sparkle, so there a fin is there or not.
+    let cut = mix(hash2(floor(in.position.xy) + 0.5) * 0.9 + 0.05, 0.55, smoothstep(0.8, 2.0, distance(p, eye)));
+    if solid < 0.98 && solid < cut { discard; }
 
     let V = normalize(eye - p + vec3<f32>(0.0, 1e-5, 0.0));
     var N = normalize(in.world_normal + vec3<f32>(0.0, 1e-5, 0.0));
@@ -88,11 +90,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let above = sky_at(normalize(vec3<f32>(R.x, max(R.y, 0.05), R.z))) * left * smoothstep(0.55, 0.85, R.y);
     let facing = clamp(dot(N, V), 0.0, 1.0);
     let much = mirror * (0.72 + 0.28 * pow(1.0 - facing, 4.0));
-    c += (round * 1.35 + above * 0.5) * much * mix(vec3<f32>(1.0), base * 1.6, 0.45);
+    c += (round * 1.9 + above * 0.7 + sun * 0.035) * much * mix(vec3<f32>(1.0), base * 1.6, 0.45);
     // The hard glint when one turns: scales are many small mirrors that nearly agree.
     let H = normalize(L + V + vec3<f32>(0.0, 1e-5, 0.0));
     let nh = max(dot(N, H), 0.0);
-    c += sun * mirror * (pow(nh, 240.0 * (1.2 - rough)) * 3.2 + pow(nh, 22.0) * 0.16);
+    c += sun * mirror * (pow(nh, 240.0 * (1.2 - rough)) * 5.0 + pow(nh, 22.0) * 0.30);
 
     var alpha = 1.0;
     if eye_under(p) <= 0.0 {

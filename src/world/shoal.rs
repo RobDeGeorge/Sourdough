@@ -375,7 +375,7 @@ fn live(
             let at_mean = Around { level: middle, ..water };
             let school = settle(*rough - water.off, &at_mean).and_then(|home| School::new(home, &water, 77 + n as u32 * 991));
             match &school {
-                Some(s) => warn!("shoal: {} fish live near {:.1}, water {:?}", s.fish.len(), s.home + water.off, water.at(s.home)),
+                Some(s) => info!("shoal: {} fish live near {:.1}", s.fish.len(), s.home + water.off),
                 None => warn!("shoal: nowhere deep enough near {rough}"),
             }
             for (i, f) in school.iter().flat_map(|s| s.fish.iter().enumerate()) {
