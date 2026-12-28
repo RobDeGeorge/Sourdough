@@ -5,6 +5,7 @@ mod airspace;
 mod beam;
 mod banks;
 mod fern;
+mod reed;
 mod birds;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod blocks;
@@ -93,7 +94,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(beam::BeamPlugin);
         app.add_plugins(birds::BirdsPlugin);
         app.add_plugins(boat::BoatPlugin);
-        app.add_plugins((brook::BrookPlugin, banks::BanksPlugin));
+        app.add_plugins((brook::BrookPlugin, banks::BanksPlugin, reed::ReedPlugin));
         app.add_plugins((bracken::BrackenPlugin, hawthorn::HawthornPlugin, heath::HeathPlugin, heather::HeatherPlugin));
         app.add_plugins(burning::BurningPlugin);
         app.add_plugins(contact::ContactPlugin);
