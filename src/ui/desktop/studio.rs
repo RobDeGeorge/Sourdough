@@ -175,8 +175,8 @@ fn furnish(commands: &mut Commands, picture: Handle<Image>, large: bool) {
         Transform::from_translation(ROOM + from).looking_at(ROOM + at, Vec3::Y),
     ));
     for (at, color, much, size) in [
-        (Vec3::new(0.75, 2.05, -1.0), [1.0, 0.80, 0.60], 34_000.0, 0.10),
-        (Vec3::new(-1.0, 1.55, -0.9), [0.55, 0.70, 1.0], 9_000.0, 0.20),
+        (Vec3::new(0.75, 2.05, -1.0), [1.0, 0.80, 0.60], 60_000.0, 0.10),
+        (Vec3::new(-1.0, 1.55, -0.9), [0.55, 0.70, 1.0], 20_000.0, 0.20),
         (Vec3::new(-0.55, 2.0, 0.85), [1.0, 0.62, 0.30], 30_000.0, 0.05),
         (Vec3::new(0.70, 1.8, 0.80), [1.0, 0.66, 0.36], 16_000.0, 0.05),
     ] {

@@ -13,6 +13,7 @@ use super::super::look::{Theme, bold, font, gold, muted, palette, pearl, rim, wi
 use super::super::pace::Pace;
 use super::*;
 use super::Label;
+use crate::graphics::What;
 use crate::player::PlayerCamera;
 
 /// What the menu is laid out for, in points; letters shrink and grow with the window so that it always fits.
@@ -229,7 +230,8 @@ pub(super) fn row(commands: &mut Commands, into: Entity, i: usize, item: &Item) 
 fn has_bar(item: &Item) -> bool {
     match item {
         Item::Slide(..) => true,
-        Item::Graphic(i) => CHOICES[*i].steps.len() > 2,
+        // How many pictures a second is a number, not a more or less.
+        Item::Graphic(i) => CHOICES[*i].steps.len() > 2 && CHOICES[*i].what != What::Frames,
         _ => false,
     }
 }
@@ -275,7 +277,7 @@ pub fn fit(
         (node.width, node.height) = (px(wide), px(high));
     }
     // Its title is the only text in the frame around it.
-    for part in children.iter_descendants(outer.parent()).filter(|e| *e != main).take(6) {
+    for part in children.iter_descendants(outer.parent()).filter(|e| *e != main).take(12) {
         if let Ok(mut text) = texts.get_mut(part) {
             text.0 = PAGES.iter().find(|p| p.0 == menu.page).map_or("menu", |p| p.1).into();
             break;
@@ -355,7 +357,8 @@ pub(super) fn paint(
             Some(Item::Graphic(i)) => {
                 let steps = CHOICES[*i].steps;
                 let now = kept.graphics.get(CHOICES[*i].what);
-                (steps.iter().position(|s| s.0 == now).unwrap_or(0) + 1) as f32 / steps.len() as f32
+                // The first is "by itself": none is lit then.
+                steps.iter().position(|s| s.0 == now).unwrap_or(0) as f32 / (steps.len() - 1).max(1) as f32
             }
             _ => continue,
         };

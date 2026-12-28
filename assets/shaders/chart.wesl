@@ -118,9 +118,9 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     if chart.lit.w > 0.5 {
         // A window: a thin line outside, a little of its ground, and the map in it.
         color = mix(color, chart.ground.rgb, smoothstep(-soft, soft, r - (half - 5.0)));
-        color = mix(color, chart.line.rgb, smoothstep(-soft, soft, r - (half - 1.5)));
+        color = mix(color, chart.line.rgb, smoothstep(-soft, soft, r - (half - 2.0)));
         let glass = mix(1.0, chart.ground.w, smoothstep(-soft, soft, r - (half - 5.0)) * smoothstep(soft, -soft, r - (half - 1.5)));
-        return vec4<f32>(color, glass * smoothstep(half, half - 2.0 * soft, r));
+        return vec4<f32>(color, glass * smoothstep(half, half - soft, r));
     }
     let up = vec2<f32>(p.x, -p.y);
     let deep = half - 0.6 - r;
