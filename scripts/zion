@@ -201,6 +201,9 @@ def board(full, commit, lies):
     afar.ssh(HOST, f"test -x {program}/mindtide || {{ mkdir -p {program} && ln -f out/{full[:9]}/mindtide {program}/mindtide; }} 2>/dev/null || rmdir {program} 2>/dev/null")
     if not there(f"test -x {program}/mindtide"):
         afar.stop(f"the walking program of {full[:9]} is not on {HOST}: is the bus built, with `scripts/zion build`? A --release one takes no pictures")
+    if subprocess.run(["git", "merge-base", "--is-ancestor", full, commit]).returncode:
+        # Its shaders and models belong to it: with older ones it stops, or draws nothing.
+        afar.stop(f"{full[:9]} is not in this folder's history: git merge {full[:9]} first, then its program finds the files it knows")
     changed = [f for f in git("diff", "--name-only", full, commit, "--", "src", "vendor", "Cargo.toml", "Cargo.lock").splitlines()]
     if changed:
         print(f"NOTE  not in this program, as it was built from {full[:9]}: {', '.join(changed[:6])}{' and more' if len(changed) > 6 else ''}", flush=True)
