@@ -95,7 +95,7 @@ pub fn setup(commands: &mut Commands, pictures: &mut Assets<Image>) {
     let body = commands
         .spawn((
             ChildOf(whole),
-            Node { position_type: PositionType::Absolute, left: px(14), right: px(14), top: px(70), bottom: px(24), justify_content: JustifyContent::Center, align_items: AlignItems::FlexStart, column_gap: px(14), ..default() },
+            Node { position_type: PositionType::Absolute, left: px(14), right: px(14), top: px(70), bottom: px(24), justify_content: JustifyContent::Center, align_items: AlignItems::Center, column_gap: px(14), ..default() },
         ))
         .id();
     let column = |commands: &mut Commands| commands.spawn((ChildOf(body), Node { flex_direction: FlexDirection::Column, row_gap: px(8), flex_shrink: 0.0, ..default() })).id();
@@ -306,11 +306,12 @@ pub(super) fn paint(
     let hour = super::value(Knob::Hour, &kept, &heading, time.elapsed_secs());
     let near = place.near().map(|n| format!("near the {n}"));
     let island = if place.name.is_empty() { "Mindtide" } else { &place.name };
+    let on = island.replacen("The ", "the ", 1);
     for (fact, mut text) in &mut facts {
         let says = match fact {
             Fact::Who => match kept.someone.name.as_str() {
-                "" => format!("you on {island}"),
-                name => format!("{name} on {island}"),
+                "" => format!("You on {on}"),
+                name => format!("{name} on {on}"),
             },
             Fact::Place => near.clone().unwrap_or_else(|| "out in the open".into()),
             Fact::Hour => format!("{}, day {}", clock(hour), kept.day + 1),
