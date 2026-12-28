@@ -61,6 +61,7 @@ pub mod ship_lights;
 mod sky;
 mod slates;
 mod smoke;
+mod soft;
 mod stones;
 mod surf;
 mod tables;
@@ -137,6 +138,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(sky::SkyPlugin);
         app.add_plugins(slates::SlatesPlugin);
         app.add_plugins(smoke::SmokePlugin);
+        app.add_plugins(soft::SoftPlugin);
         app.add_plugins(stones::StonesPlugin);
         app.add_plugins(survey::SurveyPlugin);
         app.add_plugins(tables::TablesPlugin);

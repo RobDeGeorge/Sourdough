@@ -6,6 +6,7 @@
 mod console;
 mod curtain;
 mod here;
+mod finer;
 mod hud;
 mod keep;
 #[cfg(not(feature = "autotest"))]
@@ -78,7 +79,7 @@ impl Plugin for DesktopUiPlugin {
         app.init_resource::<Panel>()
             .init_resource::<Soon>()
             .add_plugins((look::LookPlugin, keep::KeepPlugin, net::NetPlugin, here::HerePlugin, typing::TypingPlugin))
-            .add_plugins((hud::HudPlugin, place::PlacePlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin, curtain::CurtainPlugin))
+            .add_plugins((finer::FinerPlugin, hud::HudPlugin, place::PlacePlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin, curtain::CurtainPlugin))
             .add_systems(Startup, setup)
             .add_observer(draw_here)
             // By itself and first of all, so that no panel can stand in the way of leaving.

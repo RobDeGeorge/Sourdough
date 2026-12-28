@@ -22,6 +22,8 @@ pub struct Kept {
     pub dot: bool,
     pub compass: bool,
     pub full_screen: bool,
+    /// Drawn finer than the window where there is room: `finer.rs`.
+    pub finer: bool,
     pub hour: f32,
     /// Midnights since the first dusk.
     pub day: i32,
@@ -37,7 +39,7 @@ pub struct Kept {
 
 impl Default for Kept {
     fn default() -> Self {
-        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, compass: true, full_screen: false, hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, lamps: BTreeMap::new() }
+        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, compass: true, full_screen: false, finer: true, hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, lamps: BTreeMap::new() }
     }
 }
 
