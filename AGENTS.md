@@ -108,7 +108,7 @@ TOOLS
 - 12. Two failed looks and a feature is parked. Tell me and move on.
 - 13. No work on tools, launcher or queue unless something is broken and blocking a feature, except the jobs below.
 - 14. Every feature gets one review from another agent.
-- 15. Before a game release, walk the real game for 15 minutes with sound on and check that sound load and memory don't keep climbing. For the sound fix, this goes to the front of the line.
+- 15. (Changed by me, 27 December, evening.) Small updates (models, plants, colours, places) go live straight after the full check and one review. The 15 minute walk of the real game with sound, checking that sound load and memory don't keep climbing, comes before going live only for changes to the sound or the engine and for big ones such as TEST 4. One long walk with sound each night covers what is live; if something climbs, the last good version comes back.
 - 16. If my top item hasn't moved in 2 hours, fix that first.
 - 17. New temp files, screenshots and test profiles go in ~/mindtide-work/.tmp, not /tmp. Don't move files a running job is using.
 - 18. Don't rewrite the queue. For one day, log how long each job waits and how long kora's card sits idle, then show me the numbers.
@@ -202,7 +202,7 @@ through `scripts/zion` and `scripts/rhea-blender`, which make way for the owner 
    No other agent about? Start a fresh helper that has not seen your work, give it only
    the pictures, the photograph and the owner's words, and enter its verdict under its own name,
    such as `claude-eyes`. Review what waits before you start something new.
-   The check does not do rule 15, the walk of 15 minutes with sound: that comes on top.
+   The check does not do the 15 minutes with sound. Rule 15 says when they are needed before going live: sound, engine, big updates.
 5. A batch: `scripts/mt deploy <commit> --owner-ok work/one,work/two --as yourname`. It names every branch
    the owner said yes to; one that is missing stops the lot, for nothing rides along. Then batch again without it.
    Add `--news "The ship has lamps"`: up to 120 letters in the owner's words, no full stop. Whoever plays on the desktop reads it when the new version is offered.
