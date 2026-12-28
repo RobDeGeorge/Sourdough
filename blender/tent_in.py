@@ -194,7 +194,8 @@ def knitted(s, t):
     return c_ * (1 + 0.12 * lie(s, t, 6, 64))[..., None]
 
 
-thrown("In_Throw", 0.125, 0.135, -0.30, 0.026, KNIT, 11, knitted, STEP_, 0.08)
+# The same number as the blanket under it, so the same folds, or that comes through.
+thrown("In_Throw", 0.125, 0.135, -0.30, 0.028, KNIT, 3, knitted, STEP_, 0.08)
 
 step("4 of 5: map and line")
 # The island as somebody drew it, from its own heights: blender/lib/island_chart.npy, every 3 m, [north, east] from -260.
