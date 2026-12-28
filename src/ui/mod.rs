@@ -9,6 +9,9 @@ pub use desktop::made_folder;
 pub mod sound;
 #[cfg(all(not(target_arch = "wasm32"), any(test, not(feature = "autotest"))))]
 #[cfg_attr(feature = "autotest", allow(dead_code))] // there only its tests use it
+mod nature;
+#[cfg(all(not(target_arch = "wasm32"), any(test, not(feature = "autotest"))))]
+#[cfg_attr(feature = "autotest", allow(dead_code))] // there only its tests use it
 mod synth;
 #[cfg(target_arch = "wasm32")]
 mod web;

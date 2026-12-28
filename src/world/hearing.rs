@@ -167,15 +167,17 @@ fn air(
     });
 }
 
+/// How high over `ear` something is that keeps the rain off.
+fn roof_over(space: &SpatialQuery, ear: Vec3) -> Option<f32> {
+    const ABOVE: f32 = 90.0;
+    // What is no higher than your hat is not a roof.
+    space.cast_ray(ear + Vec3::Y * ABOVE, Dir3::NEG_Y, ABOVE - 0.35, true, &SpatialQueryFilter::default()).map(|hit| ABOVE - hit.distance)
+}
+
 /// How much of the rain round about falls in the open, and how near over your head it drums on something. Felt
 /// out from high above, so a tower is as high as its top, and in the cave there is a whole hill to fall on.
 fn overhead(space: &SpatialQuery, ear: Vec3) -> (f32, f32) {
-    const ABOVE: f32 = 90.0;
-    let roof = |by: Vec2| {
-        let from = ear + Vec3::new(by.x, ABOVE, by.y);
-        // What is no higher than your hat is not a roof.
-        space.cast_ray(from, Dir3::NEG_Y, ABOVE - 0.35, true, &SpatialQueryFilter::default()).map(|hit| ABOVE - hit.distance)
-    };
+    let roof = |by: Vec2| roof_over(space, ear + Vec3::new(by.x, 0.0, by.y));
     let ring = |far: f32, n: usize| (0..n).map(move |i| Vec2::from_angle(i as f32 * std::f32::consts::TAU / n as f32) * far);
     let near: Vec<_> = ring(0.0, 1).chain(ring(0.8, 4)).map(roof).collect();
     let about: Vec<_> = ring(4.0, 6).chain(ring(9.0, 6)).map(roof).collect();
@@ -291,6 +293,7 @@ fn footsteps(
     mut last: Local<Vec3>,
     mut falling: Local<f32>,
     mut left: Local<bool>,
+    now: Option<Res<Now>>,
     mut ui: MessageWriter<ToUi>,
 ) {
     let Ok((me, body, moves)) = player.single() else { return };
@@ -360,7 +363,10 @@ fn footsteps(
         None if slides => Vec3::ZERO,
         None => *ear.right() * if *left { -0.15 } else { 0.15 },
     };
-    ui.write(ToUi::Sound { what, gain, way: (side - Vec3::Y).to_array() });
+    // Under a roof the ground stays dry, whatever the weather was.
+    let wet = now.map_or(0.0, |n| n.weather.wet);
+    let wet = if wet > 0.0 && roof_over(&space, ear.translation).is_some() { 0.0 } else { wet };
+    ui.write(ToUi::Foot { what, gain, way: (side - Vec3::Y).to_array(), speed: pace, landed: landed && !slides, wet });
 }
 
 fn splashes(

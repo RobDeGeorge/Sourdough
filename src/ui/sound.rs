@@ -10,8 +10,10 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use web_audio_api::context::{AudioContext, AudioContextLatencyCategory, AudioContextOptions, BaseAudioContext};
 
+use super::nature::Foot;
 use super::synth::{Air, Engine, Synth};
 use crate::messages::ToUi;
+use crate::switches::Switches;
 
 /// How loud everything is. Whoever draws the settings writes here.
 #[derive(Resource, Clone, PartialEq, Debug)]
@@ -35,6 +37,8 @@ enum Say {
     Hum(&'static str, f32, [f32; 3]),
     Engine(Engine),
     Play(&'static str, f32, [f32; 3]),
+    Foot(Foot),
+    Nature(bool),
     Loudness(Loudness),
     Hush(bool),
 }
@@ -57,7 +61,7 @@ impl Plugin for SoundPlugin {
     }
 }
 
-fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<Loudness>, mut hushed: Local<bool>) {
+fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<Loudness>, switches: Res<Switches>, mut hushed: Local<bool>, mut natural: Local<bool>) {
     let Ok(tell) = player.0.lock() else { return };
     // The thread can only be gone if it broke; the world does without it then.
     let say = |it| drop(tell.send(it));
@@ -68,9 +72,14 @@ fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<L
         *hushed = loudness.hushed;
         say(Say::Hush(loudness.hushed));
     }
+    if switches.on("nature_sound") != *natural {
+        *natural = !*natural;
+        say(Say::Nature(*natural));
+    }
     for event in events.read() {
         match *event {
             ToUi::Sound { what, gain, way } => say(Say::Play(what, gain, way)),
+            ToUi::Foot { what, gain, way, speed, landed, wet } => say(Say::Foot(Foot { what, gain, way, speed, landed, wet })),
             ToUi::Air { facing, sea, sea_way, sea_wide, fall, fall_way, brook, brook_way, brook_wide, fire, fire_way, pan, wind, grass, crickets, indoors, rain, roof } => {
                 say(Say::Air(Air { facing, sea, sea_way, sea_wide, fall, fall_way, brook, brook_way, brook_wide, fire, fire_way, pan, wind, grass, crickets, indoors, rain, roof }));
             }
@@ -121,6 +130,17 @@ impl Clock {
     }
 }
 
+/// `MINDTIDE_SOUND_LOAD=1`: every second into the log how much of its time the sound takes, and how often it came too late.
+/// For trials only.
+fn watch_load(card: &AudioContext) {
+    if std::env::var_os("MINDTIDE_SOUND_LOAD").is_none() {
+        return;
+    }
+    let load = card.render_capacity();
+    load.set_onupdate(|e| info!("sound load: mean {:.2}, most {:.2}, late {:.2}", e.average_load, e.peak_load, e.underrun_ratio));
+    load.start(Default::default());
+}
+
 /// Out of the way of the pictures: a sound card may be late by 30 ms without anybody noticing.
 fn open_card() -> Result<Synth<AudioContext>, String> {
     let options = AudioContextOptions { latency_hint: AudioContextLatencyCategory::Custom(0.03), ..Default::default() };
@@ -132,7 +152,7 @@ fn open_card() -> Result<Synth<AudioContext>, String> {
 
 fn keep_playing(told: Receiver<Say>) {
     let (mut synth, mut look, mut last_error) = (None::<Synth<AudioContext>>, Instant::now(), String::new());
-    let (mut loudness, mut hush) = (Loudness::default(), false);
+    let (mut loudness, mut hush, mut natural) = (Loudness::default(), false, false);
     let mut clock = Clock::new();
     let mut next = Instant::now();
     loop {
@@ -140,8 +160,10 @@ fn keep_playing(told: Receiver<Say>) {
             match open_card() {
                 Ok(mut s) => {
                     info!("sound: {} Hz, {:.0} ms behind", s.ctx.sample_rate(), s.ctx.base_latency() * 1000.0);
+                    watch_load(&s.ctx);
                     s.told = loudness.tuned.clone();
                     s.hush(hush);
+                    s.nature(natural);
                     s.set_volume(loudness.volume);
                     clock = Clock::new();
                     last_error.clear();
@@ -162,6 +184,7 @@ fn keep_playing(told: Receiver<Say>) {
                 match &it {
                     Say::Loudness(l) => loudness = l.clone(),
                     Say::Hush(h) => hush = *h,
+                    Say::Nature(on) => natural = *on,
                     _ => {}
                 }
                 if let Some(s) = &mut synth
@@ -178,6 +201,8 @@ fn keep_playing(told: Receiver<Say>) {
                             s.set_volume(l.volume);
                         }
                         Say::Hush(h) => s.hush(h),
+                        Say::Foot(foot) => s.step(foot),
+                        Say::Nature(on) => s.nature(on),
                     }
                 }
             }

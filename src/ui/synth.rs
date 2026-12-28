@@ -9,6 +9,7 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use super::nature::{Foot, Nature};
 use web_audio_api::context::BaseAudioContext;
 use web_audio_api::node::{AudioBufferSourceNode, AudioNode, AudioScheduledSourceNode, BiquadFilterNode, BiquadFilterType, DistanceModelType, GainNode, OscillatorNode, OscillatorType, PannerNode, PanningModelType};
 use web_audio_api::{AudioBuffer, AudioParam};
@@ -156,6 +157,10 @@ pub struct Synth<C: BaseAudioContext> {
     beds: HashMap<&'static str, Bed>,
     surf: Option<Surf>,
     fire: Rc<GainNode>,
+    /// The fire's wood, without the pan at its edge.
+    logs: Rc<GainNode>,
+    /// The owner's own engine, if it is switched on: then rain, wind, fire and steps are its.
+    nature: Option<Nature>,
     pan: Option<AudioParam>,
     crack: f64,
     crickets: Vec<Cricket>,
@@ -188,6 +193,12 @@ fn chain(nodes: &[&dyn AudioNode]) {
     for pair in nodes.windows(2) {
         pair[0].connect(pair[1]);
     }
+}
+
+/// How many times the usual a sound is wanted.
+fn times(told: &HashMap<String, f32>, name: &str) -> f32 {
+    let one = |n: &str| told.get(n).copied().unwrap_or(1.0);
+    one(name) * one("all")
 }
 
 fn turned([x, y, z]: Way, by: f32) -> Way {
@@ -352,6 +363,8 @@ impl<C: BaseAudioContext> Synth<C> {
             walls,
             beds: HashMap::new(),
             surf: None,
+            logs: Rc::new(ctx.create_gain()),
+            nature: None,
             fire: Rc::new(fire),
             pan: None,
             crack: 0.0,
@@ -577,10 +590,11 @@ impl<C: BaseAudioContext> Synth<C> {
 
         // Fire: a soft roar and wood that cracks when it feels like it.
         self.fire = Rc::new(self.bed("fire"));
+        self.logs.connect(&*self.fire);
         let roar = self.gain(0.5);
-        chain(&[&self.pink(0.7), &self.filter(Highpass, 110.0, 0.7), &self.filter(Lowpass, 420.0, 0.7), &roar, &*self.fire]);
+        chain(&[&self.pink(0.7), &self.filter(Highpass, 110.0, 0.7), &self.filter(Lowpass, 420.0, 0.7), &roar, &*self.logs]);
         self.wander(roar.gain(), 0.3, 0.7, 0.5);
-        chain(&[&self.noise(1.0), &self.filter(Bandpass, 3200.0, 0.4), &self.gain(0.022), &*self.fire]);
+        chain(&[&self.noise(1.0), &self.filter(Bandpass, 3200.0, 0.4), &self.gain(0.022), &*self.logs]);
     }
 
     /// Fresh water, for whoever comes near some: most places have none, and there it costs nothing.
@@ -767,6 +781,9 @@ impl<C: BaseAudioContext> Synth<C> {
     /// Whatever is due by `now`, in seconds of the context. Call it some ten times a second or more.
     pub fn tick(&mut self, now: f64) {
         self.now = now;
+        if let Some(nature) = &mut self.nature {
+            nature.tick();
+        }
         for i in 0..self.wanders.len() {
             if now >= self.wanders[i].next {
                 let (to, wait) = (self.dice.rand(self.wanders[i].low, self.wanders[i].high), self.dice.rand(0.6, 1.4));
@@ -788,11 +805,11 @@ impl<C: BaseAudioContext> Synth<C> {
             surf.next = now + self.dice.rand(5.6, 9.2) as f64; // about as often as the swash on the sand
         }
         if now >= self.crack {
-            if self.beds["fire"].now > 0.01 {
+            if self.nature.is_none() && self.beds["fire"].now > 0.01 {
                 let loud = self.dice.roll().powi(3);
                 let (from, length) = (self.dice.rand(900.0, 3800.0), self.dice.rand(0.006, 0.03) + loud * 0.03);
-                let fire = self.fire.clone();
-                self.burst(&fire, puff(Bandpass, from, from, 1.6, length, 0.35 + loud * 1.6));
+                let logs = self.logs.clone();
+                self.burst(&logs, puff(Bandpass, from, from, 1.6, length, 0.35 + loud * 1.6));
             }
             self.crack = now + if self.dice.roll() < 0.3 { self.dice.rand(0.02, 0.08) } else { self.dice.rand(0.12, 0.9) } as f64;
         }
@@ -842,8 +859,42 @@ impl<C: BaseAudioContext> Synth<C> {
     }
 
     fn times(&self, name: &str) -> f32 {
-        let one = |n: &str| self.told.get(n).copied().unwrap_or(1.0);
-        one(name) * one("all")
+        times(&self.told, name)
+    }
+
+    /// Rain, wind, fire and steps from the owner's own engine, or ours again.
+    pub fn nature(&mut self, on: bool) {
+        if on == self.nature.is_some() {
+            return;
+        }
+        self.nature = if on {
+            let seed = (self.dice.roll() * 1e9) as u32;
+            Nature::new(&self.ctx, &self.out, seed).inspect_err(|e| bevy::log::error!("nature_sound: {e}; ours goes on")).ok()
+        } else {
+            None
+        };
+        self.logs.gain().set_target_at_time(if self.nature.is_some() { 0.0 } else { 1.0 }, self.now, 0.2);
+    }
+
+    pub fn step(&mut self, foot: Foot) {
+        let times = self.times("steps");
+        if foot.gain >= 0.004 && self.nature.as_mut().is_some_and(|n| n.step(foot, times)) {
+            self.step = self.now;
+            return;
+        }
+        self.play(foot.what, foot.gain, foot.way);
+    }
+
+    /// The same at a time to come, in a sound that is written to a file.
+    #[cfg(test)]
+    pub fn step_at(&mut self, foot: Foot, when: f64) {
+        match &mut self.nature {
+            Some(n) => _ = n.step_in(foot, 1.0, when),
+            None => {
+                self.now = when;
+                self.play(foot.what, foot.gain, foot.way);
+            }
+        }
     }
 
     fn set_bed(&mut self, name: &'static str, level: f32, way: Option<(Way, f32)>) {
@@ -859,7 +910,12 @@ impl<C: BaseAudioContext> Synth<C> {
         }
     }
 
-    pub fn air(&mut self, a: Air) {
+    pub fn air(&mut self, mut a: Air) {
+        if let Some(nature) = &mut self.nature {
+            nature.air(&a, self.hollow, |name| times(&self.told, name));
+            // Those are its now. The fire stays: the pan is heard from there.
+            (a.rain, a.roof, a.wind, a.grass) = (0.0, 0.0, 0.0, 0.0);
+        }
         let ear = self.ctx.listener();
         for (axis, v) in [ear.forward_x(), ear.forward_y(), ear.forward_z()].into_iter().zip(a.facing) {
             axis.set_target_at_time(v, self.now, 0.03);

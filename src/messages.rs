@@ -138,6 +138,8 @@ pub enum ToUi {
     /// Something made a noise. `web/sound.js` knows the names.
     /// `way` points to it from the player's head, in the world.
     Sound { what: &'static str, gain: f32, way: [f32; 3] },
+    /// A foot of the player comes down on something, `step_sand`, or scrapes along it, `slide_soft`: `speed` in metres a second, `wet` 0..1.
+    Foot { what: &'static str, gain: f32, way: [f32; 3], speed: f32, landed: bool, wet: f32 },
     /// What the air is full of here, each 0..1. Sent twenty times a second.
     /// `facing` is the way the player looks; `sea_wide` how far round them the surf is, 0..1,
     /// and `brook_wide` the same of running water. `fall` is water that comes down.
