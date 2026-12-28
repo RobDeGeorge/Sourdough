@@ -301,6 +301,7 @@ squeeze() {
     xargs -0 -r -n 4 -P 4 bash -c 'set -e; kept=$1; shift
       for f; do
         if [ -f "$f.gz" ] && ! [ "$f" -nt "$f.gz" ]; then continue; fi
+        rm -f "$f.gz" # if packing fails there is none, rather than that of the file before
         k=$kept/$(sha256sum <"$f" | cut -c1-64).gz
         if gzip -t "$k" 2>/dev/null; then touch "$k"; else gzip -9nc "$f" >"$k.$$"; mv "$k.$$" "$k"; fi
         cp --reflink=auto "$k" "$f.gz.new"; mv "$f.gz.new" "$f.gz"
@@ -1050,7 +1051,9 @@ SAMPLE=$WORK/.sample
 sample() { # commit that is live now
   local c=$1 at n; [ -f "$READY/equal" ] || return 0
   n=$(($(cat "$READY/count" 2>/dev/null || echo 0) + 1)); echo "$n" >"$READY/count"
-  [ $((n % ${SAMPLE_EVERY:-10})) = 0 ] || return 0
+  # The first three, then every tenth, and again after one that came to nothing.
+  [ "$n" -le 3 ] || [ $((n % ${SAMPLE_EVERY:-10})) = 0 ] || [ -f "$READY/sample-due" ] || return 0
+  touch "$READY/sample-due"
   echo "this is the ${n}th from zion: kora builds it too, by the way, and compares: $READY/sample.log"
   setsid "$LIVE/scripts/mt" sample "$c" >"$READY/sample.log" 2>&1 </dev/null &
 }
@@ -1061,7 +1064,7 @@ t_sample() { # commit
   cd "$SAMPLE"; at=$(ready_program .) || { echo "zion's program for ${c:0:7} is no longer kept"; return 1; }
   RUSTFLAGS=$("$TOOLS/scripts/elsewhere.sh" --flags) t_spare cargo build -q --locked --release || { echo "kora could not build it: nothing was compared"; return 1; }
   own=$(sha256sum <target/release/mindtide | cut -c1-64)
-  if [ "$own" = "$(sha256sum <"$at/mindtide" | cut -c1-64)" ]; then echo "$(date '+%F %T') ${c:0:7} the same on zion and kora, $own" | tee -a "$READY/equal"; return; fi
+  if [ "$own" = "$(sha256sum <"$at/mindtide" | cut -c1-64)" ]; then echo "$(date '+%F %T') ${c:0:7} the same on zion and kora, $own" | tee -a "$READY/equal"; rm -f "$READY/sample-due"; return; fi
   mv "$READY/equal" "$READY/equal.no-longer"
   echo "$(date '+%F %T') ${c:0:7} IS NOT THE SAME on zion and kora. From now on kora builds the players' program itself"
   "$LIVE/scripts/board" add next "URGENT: zion and kora no longer build the same players' program (${c:0:7}); kora builds it itself until this is found: $READY/sample.log" --as claude-8
@@ -1090,6 +1093,9 @@ walk_on_zion() { # log, routes
     sleep 15
   done
 }
+ran() { # file that is there once it passed, file with what failed, word: whether it passed, failed, or never came to an end
+  if [ -f "$1" ]; then echo passed; elif grep -q "^$3" "$2" 2>/dev/null; then echo FAILED; else echo "not run"; fi
+}
 prepare() { # commit
   local c=$1 key at=$WORK/.prepare began; key=$(vouched "$c"); began=$(date +%s)
   [ -z "${MT_NO_ZION:-}" ] || return 0
@@ -1100,7 +1106,7 @@ prepare() { # commit
     git -C "$at" checkout -q --force --detach "$c" && git -C "$at" clean -fdq &&
       python3 "$TOOLS/scripts/made.py" ready "$at" "$c" && python3 "$TOOLS/scripts/made.py" swap "$at" "$c" || exit 0
     cd "$at"; mkdir -p target "$QUICK"; export MT_FIRST=1
-    ls -dt "$READY"/program-* 2>/dev/null | tail -n +7 | xargs -r rm -rf; find "$READY" -maxdepth 1 -name '*-tests' -mtime +7 -delete
+    ls -dt "$READY"/program-* 2>/dev/null | tail -n +7 | xargs -r rm -rf; find "$READY" -maxdepth 1 \( -name '*-tests' -o -name '*-failed' \) -mtime +7 -delete
     name=$(git rev-parse HEAD | cut -c1-9) jobs=()
     find target/zion -mindepth 1 -maxdepth 1 ! -name "$name*" -exec rm -rf {} + 2>/dev/null || true
     if ! ready_program . >/dev/null && ! as_live src vendor assets/areas/index.json Cargo.toml Cargo.lock; then
@@ -1108,12 +1114,17 @@ prepare() { # commit
         took "$key" "zion: program" "$t" "$said" ) & jobs+=($!)
     fi
     if [ ! -f "$READY/$key-tests" ] || [ ! -f "$QUICK/$key-walks" ]; then
-      t=$(date +%s) tested=""
+      t=$(date +%s) tested="" some=""; rm -rf target/elsewhere target/zion.log
       if "$TOOLS/scripts/zion" build >target/zion.log 2>&1 && from_elsewhere "$PWD/target/zion/$name" >target/from.log && [ -n "$tested" ]; then
         echo "$tested passed on $(sed -n 's/^on //p' target/elsewhere/what.txt)" >"$READY/$key-tests"; took "$key" "zion: unit tests" "$t" "$tested passed"
-      else took "$key" "zion: unit tests" "$t" "not passed: $(tail -1 target/zion.log)"; fi
+      else
+        # What failed must not go live without a word because it passes when repeated in the turn.
+        some=$(sed -n 's/^test \(.*\) \.\.\. FAILED$/\1/p' target/zion.log target/elsewhere/tests.log 2>/dev/null | sort -u | paste -sd' ' | cut -c1-300 || true)
+        [ -z "$some" ] || echo "unit tests on zion ($some)" >>"$READY/$key-failed"
+        took "$key" "zion: unit tests" "$t" "$([ -n "$some" ] && echo "FAILED: $some" || echo "not run to the end: $(tail -1 target/zion.log)")"
+      fi
       if [ -f "$READY/$key-tests" ] && [ ! -f "$QUICK/$key-walks" ]; then
-        t=$(date +%s) routes=(tests/routes/*.json) walks=()
+        t=$(date +%s) routes=(tests/routes/*.json) walks=(); rm -f target/walks-*.log
         for n in $(seq 0 $((${WALKS_ON_ZION:-2} - 1))); do
           some=(); for i in "${!routes[@]}"; do [ $((i % ${WALKS_ON_ZION:-2})) != "$n" ] || some+=("${routes[$i]}"); done
           [ ${#some[@]} = 0 ] || { walk_on_zion "target/walks-$n.log" "${some[@]}" & walks+=($!); }
@@ -1122,12 +1133,16 @@ prepare() { # commit
         # As many routes must have said that nothing failed as there are routes: an empty run is no walk.
         [ "$(cat target/walks-*.log | grep -c ' legs, 0 failed$')" = "${#routes[@]}" ] || well=""
         if [ -n "$well" ]; then date '+%F %T, on zion' >"$QUICK/$key-walks"; took "$key" "zion: walks" "$t" "${#routes[@]} routes"
-        else took "$key" "zion: walks" "$t" "not all passed: $(cat target/walks-*.log | grep -h '^FAIL' | paste -sd' ' | cut -c1-200)"; fi
+        else
+          some=$(cat target/walks-*.log | grep -h '^FAIL' | paste -sd' ' | cut -c1-300 || true)
+          [ -z "$some" ] || echo "walks on zion ($some)" >>"$READY/$key-failed"
+          took "$key" "zion: walks" "$t" "$([ -n "$some" ] && echo "FAILED: $some" || echo "not walked to the end")"
+        fi
       fi
     fi
     [ ${#jobs[@]} = 0 ] || wait "${jobs[@]}" || true
   ) || true
-  echo "on zion, in $((($(date +%s) - began + 30) / 60)) min$([ -z "${MT_ALONE:-}" ] && echo ", before the turn"): unit tests $([ -f "$READY/$key-tests" ] && echo passed || echo MISSING), walks $([ -f "$QUICK/$key-walks" ] && echo passed || echo MISSING). $TIMES"
+  echo "on zion, in $((($(date +%s) - began + 30) / 60)) min$([ -z "${MT_ALONE:-}" ] && echo ", before the turn"): unit tests $(ran "$READY/$key-tests" "$READY/$key-failed" unit), walks $(ran "$QUICK/$key-walks" "$READY/$key-failed" walks). $TIMES"
 }
 
 t_check-here() {
@@ -1179,6 +1194,7 @@ t_check-here() {
     python3 "$TOOLS/scripts/look/compare.py" "$last" "$to/pictures" "$to/since-last.jpg"
   fi
   if [ "$kind" != page ]; then rm -rf "$last"; mkdir -p "$last"; cp "$to"/pictures/*.png "$last/"; fi
+  if [ -s "$READY/$key-failed" ]; then MT_REPEATED+="${MT_REPEATED:+, }$(sort -u "$READY/$key-failed" | paste -sd';')"; fi
   [ -z "${MT_REPEATED:-}" ] || echo "NOTE  failed once and passed when repeated: $MT_REPEATED" | tee "$to/repeated"
   date '+%F %T' >"$to/passed"
   # Eight are kept; each holds a whole build. So are the last four that were live, for `back`.
