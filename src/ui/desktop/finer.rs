@@ -32,6 +32,10 @@ const LARGEST: usize = 2;
 /// Of the pictures the screen shows, so many must be left after a step up, and with fewer than that a size was too much.
 const LEFT: f32 = 0.83;
 const TOO_FEW: f32 = 0.66;
+/// Distance may go on while so many pictures a second are left, however many more the screen shows: the owner calls 145 to 200 smooth.
+const SMOOTH: f32 = 120.0;
+/// Once the distance has gone down, it stays there at least so long, in seconds.
+const STAYS: f32 = 300.0;
 /// So few that it does not wait for a quiet moment; and if none comes, it waits no longer than this, in seconds.
 const AT_ONCE: f32 = 0.5;
 const PATIENCE: f32 = 8.0;
@@ -136,11 +140,13 @@ impl Finer {
         }
         let rate = 1.0 / each;
         let (enough, few, very_few) = (self.share(LEFT, 0.95), self.share(TOO_FEW, 0.9), self.share(AT_ONCE, 0.75));
+        let smooth = few.min(SMOOTH);
         // The size is the first to go. Of the distance it takes more to be too much.
         let least = match (self.step > 0, self.trying) {
             (true, true) => enough,
-            (true, false) | (false, true) => few,
-            (false, false) => very_few,
+            (true, false) => few,
+            (false, true) => smooth,
+            (false, false) => very_few.min(smooth),
         };
         let too_much = (self.step > 0 || self.fars && self.wide > 0) && rate < least;
         self.strained = if too_much && rate < few { self.strained + dt } else { 0.0 };
@@ -153,13 +159,14 @@ impl Finer {
         }
         self.slowest = 0.0;
         if too_much {
-            self.failed += i32::from(self.trying);
-            self.rest = AGAIN * 2f32.powi((self.failed - 1).clamp(0, 5));
+            let nearer = self.step == 0;
+            self.failed += i32::from(self.trying || nearer);
+            self.rest = if nearer { STAYS } else { AGAIN } * 2f32.powi((self.failed - 1).clamp(0, 5));
             self.trying = false;
             if self.step > 0 { self.step -= 1 } else { self.wide -= 1 }
         } else {
             self.trying = false;
-            if further && (rate >= self.screen * ALL || rate / DEARER >= few) {
+            if further && (rate >= self.screen * ALL || rate / DEARER >= smooth) {
                 self.wide += 1;
             } else if grows && !further && self.sizes && self.step < LARGEST && self.room(rate) {
                 self.step += 1;
@@ -358,10 +365,16 @@ mod tests {
         assert_eq!((FARS[f.wide], SIZES[f.step]), (4.0, 1.0));
         play(&mut f, 240.0, 0.002, 30.0, false);
         assert_eq!((FARS[f.wide], SIZES[f.step]), (4.0, 1.5));
-        // The owner's 204 a second leaves room for some of it; a slow machine gets none.
+        // The owner's 183 a second leaves room for some of it, down to 120; a slow machine gets none.
         let mut f = Finer { screen: 240.0, ..default() };
-        walk(&mut f, 1.0 / 204.0, 1.1, 60.0);
-        assert_eq!((FARS[f.wide], SIZES[f.step]), (2.0, 1.0));
+        walk(&mut f, 1.0 / 183.0, 1.1, 60.0);
+        assert_eq!((FARS[f.wide], SIZES[f.step]), (3.0, 1.0));
+        // Dearer than thought: back one step, and there it stays for a good while.
+        let mut f = Finer { screen: 240.0, wide: 4, trying: true, ..default() };
+        walk(&mut f, 1.0 / 160.0, 1.1, 20.0);
+        assert_eq!(FARS[f.wide], 2.5);
+        walk(&mut f, 1.0 / 230.0, 1.1, 250.0);
+        assert_eq!(FARS[f.wide], 2.5);
         let mut f = Finer { screen: 60.0, ..default() };
         walk(&mut f, 1.0 / 52.0, 1.1, 60.0);
         assert_eq!((FARS[f.wide], SIZES[f.step]), (1.0, 1.0));
