@@ -688,18 +688,19 @@ impl<C: BaseAudioContext> Synth<C> {
     }
 
     fn end_hum(&mut self, name: &'static str) {
+        let now = self.now;
         self.silent.remove(name);
         self.beds.remove(name);
         self.wanders.retain(|w| w.of != name);
         self.loops.retain_mut(|(of, it)| {
             if *of == name {
-                it.stop();
+                it.stop_at(now);
             }
             *of != name
         });
         self.tones.retain_mut(|(of, it)| {
             if *of == name {
-                it.stop();
+                it.stop_at(now);
             }
             *of != name
         });
@@ -1161,13 +1162,12 @@ impl<C: BaseAudioContext> Synth<C> {
             }
             // A boat's timbers take the strain: a low groan in small jerks.
             "timber" => {
-                let (mut t, mut gap, f) = (0.0, r!(0.034, 0.052), r!(150.0, 235.0));
+                let (mut t, mut gap, f) = (0.0, r!(0.050, 0.075), r!(150.0, 235.0));
                 let whole = r!(0.6, 1.3);
                 while t < whole {
                     let bow = (t / whole * std::f32::consts::PI).sin().max(0.05);
                     let f = f * (1.0 + 0.22 * bow) * r!(0.95, 1.05);
-                    self.ring(to, f, f * 0.95, 0.05, 0.34 * bow, t);
-                    self.ring(to, f * 2.4, f * 2.3, 0.03, 0.14 * bow, t);
+                    self.ring(to, f, f * 0.95, 0.06, 0.38 * bow, t);
                     burst!(puff(Bandpass, f * 5.0, f * 4.0, 3.0, 0.02, 0.35 * bow).delay(t));
                     t += gap * r!(0.6, 1.6);
                     gap *= 1.015;
