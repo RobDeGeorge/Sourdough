@@ -277,8 +277,13 @@ mod tests {
     fn the_rules_name_the_same_wood() {
         let area: AreaDef = serde_json::from_str(include_str!("../../assets/areas/island/area.json")).unwrap();
         let wood = area.wood.expect("the island has a pine wood");
-        let named: Vec<Wood> = area.strewn.iter().flat_map(|r| r.within.into_iter().chain(r.without)).collect();
-        assert!(!named.is_empty() && named.iter().all(|w| *w == wood), "{named:?}");
+        // Each wood keeps out what grows everywhere, or birches would stand among its trees.
+        let common = |r: &&crate::world::strewn::Rule| r.within.is_none() && ["pine", "birch", "bush"].contains(&r.kind.as_str());
+        let redwoods = area.strewn.iter().find(|r| r.kind == "redwood").and_then(|r| r.within).expect("a grove of redwoods");
+        assert!(area.strewn.iter().any(|r| r.kind == "pine" && r.within == Some(wood)));
+        assert_eq!(area.strewn.iter().filter(common).count(), 3);
+        assert!(area.strewn.iter().filter(common).all(|r| r.without.contains(&wood) && r.without.contains(&redwoods)));
+        assert!(wood.at.distance(redwoods.at) >= wood.wide + redwoods.wide, "the two woods run into each other");
     }
 
     #[test]

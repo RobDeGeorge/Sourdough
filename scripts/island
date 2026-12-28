@@ -19,12 +19,13 @@ AREAS = "assets/areas/"
 
 
 def ingredients():
-    out = [HERE / "blender" / n for n in ("bake_tiles.py", "gather_growth.py", "set_in.py", "birch.py", f"land/{LAND}.py")]
+    out = [HERE / "blender" / n for n in ("bake_tiles.py", "gather_growth.py", "set_in.py", "birch.py", "trees.py", f"land/{LAND}.py")]
     # What these read of the helpers; one that is missing here stops the work.
     out += [HERE / "blender/lib" / n for n in ("land.py", "slim.py")]
     out += [HERE / AREAS / PLACE / n for n in ("scene.glb", "layout.json", "lore.json", "area.json")]
     out += [HERE / AREAS / "workshop" / n for n in ("scene.glb", "layout.json")]
     out.append(HERE / AREAS / LAND / "area.json")
+    out += sorted((HERE / "blender/tree_kinds").glob("*.json"))
     out.append(HERE / "assets/recipes/needles.json")  # what the far pines are made by, as in the game
     return sorted(f.relative_to(HERE).as_posix() for f in out)
 
