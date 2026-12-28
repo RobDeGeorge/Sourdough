@@ -183,7 +183,8 @@ struct Shine {
     /// The cosine of how wide; how high the ground is where it lands; what is left
     /// looking along it, and standing in it.
     size: Vec4,
-    color: LinearRgba,
+    /// Its colour, and how far until something solid stands in its way.
+    color: Vec4,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone, Default)]
