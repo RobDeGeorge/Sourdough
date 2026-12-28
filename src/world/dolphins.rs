@@ -5,7 +5,7 @@
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
-use avian3d::prelude::SpatialQuery;
+use avian3d::prelude::{LayerMask, SpatialQuery, SpatialQueryFilter};
 
 use super::animals::{Event, Pod, Pose, Seen};
 use super::beasts::{Heights, Here};
@@ -16,7 +16,7 @@ use super::surf::Surf;
 use super::tiles::{Land, Plan, Raw};
 use super::water::Sea;
 use crate::area::{CurrentArea, InArea};
-use crate::player::PlayerCamera;
+use crate::player::{Player, PlayerCamera};
 use crate::state::AppState;
 use crate::switches::Switches;
 
@@ -106,7 +106,7 @@ fn live(
     area: Res<CurrentArea>,
     space: SpatialQuery,
     (time, clock): (Res<Time>, Res<Clock>),
-    eye: Single<&Transform, With<PlayerCamera>>,
+    (eye, body): (Single<&Transform, With<PlayerCamera>>, Query<Entity, With<Player>>),
     mut shifts: MessageReader<Shifted>,
     mut splashes: MessageWriter<crate::world::Splash>,
     mut known: ResMut<PodAt>,
@@ -131,7 +131,8 @@ fn live(
         return;
     }
     let land = land.as_deref().and_then(|l| Some((l, plans.as_deref()?.get(&l.plan)?, raws.as_deref()?)));
-    let here = Here { sea: &sea, middle, surf: &surf, land, off: origin.patterns(), space: &space, heights: &dolphins.heights };
+    let solid = SpatialQueryFilter::from_mask(LayerMask::DEFAULT).with_excluded_entities(body.iter());
+    let here = Here { solid: &solid, sea: &sea, middle, surf: &surf, land, off: origin.patterns(), space: &space, heights: &dolphins.heights };
     let deep = here.bed(who.xz() + here.off).is_some_and(|bed| level - bed > 0.9);
     let seen = Seen { player: who, speed, swimming: deep && who.y < level + 0.6, hour: clock.hour, day: clock.day.max(0) as u32, ..default() };
     for event in dolphins.pod.step(&here, &seen, dt) {
