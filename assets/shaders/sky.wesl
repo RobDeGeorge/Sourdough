@@ -2,7 +2,7 @@
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{view, globals};
 import super::air::{air, eye_under, open_water, through_sea, sky_at, lamp_glow, window_shafts, fbm2, noise2};
-import super::cloud::{on_the_sheet, sharp_at, thickness, gaps, hides, filled};
+import super::cloud::{on_the_sheet, sharp_at, thickness, gaps, hides, filled, bellies};
 
 // Matches `Sky` in src/world/sky.rs. Lengths are in world radii.
 struct Sky {
@@ -129,7 +129,9 @@ fn clouds(dir: vec3<f32>) -> vec4<f32> {
     let bright = mix(plain, flame, burning * 0.9);
     // Thick cloud keeps the light out: its middle is blue-grey.
     let lit = mix(1.0, 0.10, deep) * mix(0.55, 1.15, edge);
-    let colour = mix(grey, bright, clamp(lit, 0.0, 1.0));
+    var colour = mix(grey, bright, clamp(lit, 0.0, 1.0));
+    let closed = smoothstep(1.25, 1.55, heaven.clouds.x);
+    if closed > 0.0 { colour = mix(colour, mix(colour, grey, 0.5) * mix(1.30, 0.66, bellies(p)), closed); }
     // Far off it melts into the haze.
     let melt = smoothstep(0.0, 0.10, dir.y);
     return vec4<f32>(mix(sky_at(dir), colour, melt), body);

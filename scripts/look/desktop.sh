@@ -44,6 +44,14 @@ if [ "${1:-}" = loud ]; then
   key Escape; level "70, menu open"; key Escape; level "70, playing again"; key t; level "70, typing"; key Escape
   for v in 100 35 0 70; do key t; say "volume $v"; key Return Escape; level "$v, playing"; done; key F10; exit
 fi
+# The weather asked for at the console, by keys: a picture every three seconds while it changes. It takes about twenty.
+if [ "${1:-}" = weather ]; then
+  key t; say "tp path"; key Return; say "time 11"; key Return; say "weather clear"; key Return Escape; sleep 24; shot 70-clear
+  for kind in ${2:-rain fog clear}; do
+    key t; say "weather $kind"; key Return; shot "71-$kind-said" 0.2; key Escape
+    for n in 01 02 03 04 05 06 07 08 09; do shot "72-$kind-$n" 2.6; done; done
+  key t; say "weather auto"; key Return; say "weather snow"; key Return; shot 73-auto; key Escape F10; wait $GAME_IS; echo "F10: $?"; exit
+fi
 # How long it takes to be really gone, each way of leaving; with CARD the sound card is pulled out first.
 if [ "${1:-}" = leave ]; then
   gone() { local t; t=$(date +%s%N); "${@:2}"; for _ in $(seq 200); do kill -0 $GAME_IS 2>/dev/null || break; sleep 0.05; done

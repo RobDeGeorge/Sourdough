@@ -117,7 +117,7 @@ fn set_down(
     let off = origin.here(IVec2::ZERO);
     let mut place = whole();
     place.translation += Vec3::new(off.x, 0.0, off.y);
-    let lab = commands.spawn((InArea, Lab, Name::new("Lab"), Switch::new("lab"), place, Visibility::default())).id();
+    let lab = commands.spawn((InArea, Lab, Name::new("Lab"), super::rain::Shelter(INSIDE.0, INSIDE.1), Switch::new("lab"), place, Visibility::default())).id();
     let (mut count, mut grown) = (0, Grown::default());
     for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
         let name = node.name.as_str();

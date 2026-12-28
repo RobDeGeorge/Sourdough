@@ -4,7 +4,7 @@ import bevy_pbr::render::forward_io::{Vertex, VertexOutput, decompress_vertex};
 import bevy_pbr::render::mesh_functions;
 import bevy_pbr::render::view_transformations::position_world_to_clip;
 import bevy_pbr::render::mesh_view_bindings::{view, globals};
-import super::air::{air, eye_under, open_water, through_sea, sky_at, through_air, noise2, fbm2, walls2};
+import super::air::{air, eye_under, open_water, through_sea, sky_at, through_air, noise2, fbm2, walls2, rain_rings};
 import super::sea_life::{came_in, ring_light, ring_wave, rings_capped, rings_gather, rings_tinted, RINGS_IN_WATER, RINGS_REFLECT};
 
 struct Ocean {
@@ -207,6 +207,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
         }
         stirred += narrow;
     }
+    // Where the rain strikes it.
+    if air.weather.y > 0.0 && dist < 15.0 { stirred += rain_rings(place, t, dist) * 0.12; }
     let still = in.color.r * 9.0 - 1.0 + ocean.foam.w;
     let w = wave(place, still, in.uv.x, in.uv.y * seen_from(dist), t);
     // The way the sea itself leans: down ahead of a crest, down behind it.

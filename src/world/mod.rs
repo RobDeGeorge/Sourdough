@@ -95,6 +95,7 @@ mod survey;
 mod swing;
 pub mod tiles;
 mod timber;
+mod rain;
 pub mod tune;
 pub mod weather;
 pub mod water;
@@ -144,6 +145,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(hand_lamp::HandLampPlugin);
         app.add_plugins(hanging::HangingPlugin);
         app.add_plugins(hearing::HearingPlugin);
+        app.add_plugins(rain::RainPlugin);
         app.add_plugins(indoors::IndoorsPlugin);
         app.add_plugins(lights::LightsPlugin);
         app.add_plugins(lamps::LampsPlugin);
