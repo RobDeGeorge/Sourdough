@@ -679,7 +679,16 @@ fn draw(
             .id();
         if let Some(mut mesh) = ground(&points, plan.patch, s.wide as f32, own) {
             if switches.on("tree_shade") {
-                shade(&mut mesh, sky_left(&area.def.strewn, s.least(), s.wide, plan.patch, |p| points.spot(p, s.wide as f32, plan.patch)), plan.patch);
+                let left = sky_left(&area.def.strewn, s.least(), s.wide, plan.patch, |p| {
+                    let mut spot = points.spot(p, s.wide as f32, plan.patch);
+                    let place = s.least().as_vec2() + p;
+                    // No tree stands there: the same as in `grove.rs`.
+                    if plan.kept_free(place) || area.def.own_ground.is_some_and(|half| place.abs().max_element() < half + 1.0) {
+                        spot.high = f32::MIN;
+                    }
+                    spot
+                });
+                shade(&mut mesh, left, plan.patch);
             }
             commands.entity(part).insert((Mesh3d(meshes.add(mesh)), MeshMaterial3d(land.paint.clone())));
         }
