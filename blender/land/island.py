@@ -626,7 +626,7 @@ def stills(ground):
 
 def places():
     """For the game: [{name, at, wide}], in its axes; ground with nothing on it."""
-    return [{"name": n, "at": [round(x, 1), round(-y, 1)], "wide": wide} for n, (p, wide) in OPEN.items() for x, y in [far_off(p)]] \
+    return [{"name": n, "at": [round(x, 1), round(-y, 1)], "wide": wide} | ({"level": False} if n == "headland" and "lab" in WITH else {}) for n, (p, wide) in OPEN.items() for x, y in [far_off(p)]] \
         + [{"name": n, "at": [float(x), float(-y)], "wide": wide, "level": False} for n, ((x, y), wide) in KEPT.items()] \
         + [{"at": [round(float(x), 1), round(float(-y), 1)], "wide": COURSE_WIDE, "level": False} for x, y in np.linspace(*COURSE, 24)]
 
