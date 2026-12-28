@@ -1330,6 +1330,8 @@ mod tests {
                 s.out = s.gain(1.0);
                 chain(&[&s.out, &probe, &s.ctx.destination()]);
                 s.at(when);
+                // Half of them in the cave, where the rock answers.
+                s.hum("hollow", (round % 2) as f32, [0.0, 1.0, 0.0]);
                 s.play(what, 1.0, [1.0, 0.0, 0.0]);
                 played.push((what, when, last));
             }
@@ -1342,5 +1344,31 @@ mod tests {
             .filter(|(_, long)| !(0.01..12.0).contains(long))
             .collect();
         assert!(left.is_empty(), "{} of {} never end, or never began: {left:?}", left.len(), played.len());
+    }
+    /// Whoever walks from place to place all evening must not take all their sounds along.
+    #[test]
+    fn a_place_one_has_left_is_let_go() {
+        const RATE: f32 = 48000.0;
+        let mut s = Synth::new(OfflineAudioContext::new(2, (RATE * 24.0) as usize, RATE), 4242);
+        let mut left = Vec::new();
+        for (what, _, _) in HUMS {
+            let last = Arc::new(AtomicU64::new(0));
+            let options = AudioWorkletNodeOptions { processor_options: last.clone(), ..Default::default() };
+            let probe = AudioWorkletNode::new::<Last>(&s.ctx, options);
+            (s.out, s.walls) = (s.gain(1.0), s.filter(Lowpass, 20000.0, 0.3));
+            chain(&[&s.out, &probe, &s.ctx.destination()]);
+            s.walls.connect(&probe);
+            // There for two seconds, then gone. All begin at nought: they are taken apart by their own clock.
+            for n in 0..200 {
+                s.tick(n as f64 * 0.05);
+                s.hum(what, if n < 40 { 1.0 } else { 0.0 }, [0.7, 0.0, 0.7]);
+            }
+            assert!(s.loops.is_empty() && s.tones.is_empty() && !s.beds.contains_key(what) && s.wanders.iter().all(|w| w.of != what), "{what} is still kept");
+            left.push((what, last));
+        }
+        (s.out, s.walls) = (s.gain(1.0), s.filter(Lowpass, 20000.0, 0.3));
+        let _ = s.ctx.start_rendering_sync();
+        let left: Vec<_> = left.iter().map(|(what, last)| (*what, last.load(Relaxed) as f64 / RATE as f64)).filter(|(_, till)| !(5.0..9.0).contains(till)).collect();
+        assert!(left.is_empty(), "never end, or never began: {left:?}");
     }
 }

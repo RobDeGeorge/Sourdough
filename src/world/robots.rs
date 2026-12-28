@@ -778,7 +778,7 @@ mod tests {
     /// One robot on a floor, of the real model's joints but with small boxes for bodies, and an eye beside it.
     fn yard() -> (App, Entity) {
         let mut app = world([]);
-        app.add_message::<Struck>().add_message::<Burst>().add_message::<ToUi>().init_resource::<Practice>();
+        app.add_message::<Struck>().add_message::<Burst>().add_message::<ToUi>().init_resource::<Practice>().init_resource::<Switches>();
         app.add_systems(FixedUpdate, (hit, mend, step).chain());
         app.world_mut().spawn((PlayerCamera::default(), Transform::from_xyz(0.0, 1.7, -4.0)));
         let mut rest = rest();

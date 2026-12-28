@@ -167,6 +167,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn one_is_in_the_hall_or_so_far_outside_it() {
+        assert_eq!(out(&whole(), MIDDLE + Vec3::Y * 1.7), 0.0);
+        let before_the_door = whole() * Vec3::new(INSIDE.1.x + 4.0, 1.7, 0.0);
+        assert!((out(&whole(), before_the_door) - 4.0).abs() < 0.01);
+    }
+
+    #[test]
     fn its_door_looks_to_the_head_of_the_cliff_steps() {
         let out = whole().rotation * Vec3::X;
         assert!((out - Vec3::new(-0.866, 0.0, 0.5)).length() < 0.001);

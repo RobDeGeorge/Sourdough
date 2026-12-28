@@ -211,6 +211,14 @@ mod tests {
     }
 
     #[test]
+    fn the_rock_answers_in_the_passage_and_not_outside() {
+        assert!(Hollow::rock(Vec3::new(-5.0, 0.0, -40.0)) == 1.0 && Hollow::rock(Vec3::new(8.0, 0.4, -42.0)) == 1.0);
+        for outside in [Vec3::new(0.0, 1.7, 2.0), Vec3::new(18.0, 0.4, -41.0), Vec3::new(0.0, 14.0, -20.0)] {
+            assert_eq!(Hollow::rock(outside), 0.0, "{outside}");
+        }
+    }
+
+    #[test]
     fn the_pool_lies_in_the_last_room() {
         let pool: Still = serde_json::from_str(POOL).unwrap();
         assert!(pool.middle.y < -2.0 && pool.middle.z < -35.0 && pool.middle.z > -46.0, "{:?}", pool.middle);

@@ -382,6 +382,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn what_hums_is_loud_beside_it_and_silent_further_off() {
+        let far = |d: f32| hum_heard(&Transform::from_xyz(d, 0.0, 0.0), Vec3::ZERO, 3.0).0;
+        assert!(far(0.5) > 0.9 && far(3.0) > 0.45 && far(9.0) < 0.12 && far(18.0) == 0.0);
+    }
+
+    #[test]
     fn the_pan_is_heard_beside_it_and_not_from_the_beach() {
         assert!(pan_heard(1.0) > 0.6 && pan_heard(3.0) > 0.12);
         assert!(pan_heard(5.0) < 0.05 && pan_heard(6.0) == 0.0 && pan_heard(40.0) == 0.0);
