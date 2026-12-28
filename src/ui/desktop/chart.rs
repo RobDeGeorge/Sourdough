@@ -362,7 +362,8 @@ mod tests {
             let n = drawn.size.z as usize;
             assert!((3..=CORNERS).contains(&n));
             for p in drawn.frame[..n].iter().chain(&drawn.bar) {
-                assert!(p.x >= 1.0 && p.y >= 1.0 && p.x <= CARD.x - 1.0 && p.y <= CARD.y - 1.0, "{p}");
+                // The gold line is 0.75 to either side. A hair less than 1, for the arc ends where cosine is not quite nought.
+                assert!(p.x > 0.99 && p.y > 0.99 && p.x <= CARD.x - 1.0 && p.y <= CARD.y - 1.0, "{p}");
             }
         }
     }
