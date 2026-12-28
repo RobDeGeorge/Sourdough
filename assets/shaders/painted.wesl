@@ -257,7 +257,12 @@ fn vertex(raw: Vertex) -> VertexOutput {
                 let far = distance(out.world_position.xyz, view.world_position.xyz);
                 let luck = fract(v.color.g * 57.31);
                 // Short turf, which says at most 0.3, goes first: `blade` in grass.rs.
-                if v.color.b < 0.315 {
+                if v.color.b > 2.5 {
+                    // A far tussock, `far_tussocks` in grass.rs: it comes up where the true ones go, and is gone where it is smaller than a point.
+                    let comes = ends(58.0, luck, p.xz);
+                    let stands = smoothstep(comes * 0.72, comes * 0.98, far) * (1.0 - smoothstep(190.0, 230.0 + 50.0 * luck, far));
+                    out.world_position.y -= (v.color.b - 3.0) * 1.1 * (1.0 - stands);
+                } else if v.color.b < 0.315 {
                     out.world_position.y -= v.color.b * 2.2 * sunk(ends(34.0, luck, p.xz), far);
                 } else {
                     out.world_position.y -= v.color.b * sunk(ends(58.0, luck, p.xz), far);

@@ -35,7 +35,7 @@ use crate::area::{CurrentArea, InArea};
 use crate::recipes::Recipes;
 use crate::player::motion::Motion;
 use crate::state::AppState;
-use crate::switches::Switches;
+use crate::switches::{Switches, switched_on};
 
 /// A patch is cut in four when the eye is nearer than this many times its width.
 const SPLIT: f32 = 1.5;
@@ -60,6 +60,9 @@ const LEAD: f32 = 1.6;
 const LEAD_MOST: f32 = 64.0;
 /// Pieces of meadow are handed over so many metres before they can be seen.
 const SOONER: f32 = 14.0;
+/// Tussocks for far off go on squares this near, and no wider.
+const FAR_TUSSOCKS: f32 = 290.0;
+const FAR_SQUARE: i32 = 128;
 /// Bytes to a point: height, which way is up, what it is made of.
 const POINT: usize = 10;
 
@@ -346,6 +349,8 @@ pub struct Land {
     solid: HashMap<Square, Entity>,
     grass: HashMap<Square, Meadow>,
     grass_paint: GrassPaint,
+    /// Squares that carry tussocks for far off; none where there were none to carry.
+    tussocks: HashMap<Square, Option<Entity>>,
     /// Where the eye was when it was last decided what to draw.
     looked: Option<Vec3>,
     wanted: Vec<Square>,
@@ -519,7 +524,7 @@ impl Plugin for TilesPlugin {
             .add_systems(PreUpdate, move_along.run_if(resource_exists::<Land>))
             // After the hour has been told to every surface, which does not know of this.
             .add_systems(PostUpdate, tell_the_grass.run_if(resource_exists::<Land>))
-            .add_systems(Update, (lead, choose, draw, set_down, hold, plant, rise, fall_behind).chain().run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
+            .add_systems(Update, (lead, choose, draw, set_down, hold, plant, rise, bristle.run_if(switched_on("far_tussocks")), fall_behind).chain().run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
     }
 }
 
@@ -548,6 +553,7 @@ fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea
         grass_paint: GrassPaint::new(&area, &mut painted, &switches),
         looked: None,
         wanted: vec![],
+        tussocks: default(),
         lead: Vec3::ZERO,
         was: None,
     });
@@ -884,6 +890,36 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
 }
 
 static PROBE: std::sync::LazyLock<std::time::Instant> = std::sync::LazyLock::new(std::time::Instant::now);
+
+/// Tussocks for far off on the drawn land itself, a square or so each frame, where there is room for more than a slow machine draws.
+fn bristle(origin: Res<Origin>, further: Res<Further>, mut commands: Commands, mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut meshes: ResMut<Assets<Mesh>>) {
+    let _watch = super::survey::watch("bristle");
+    let Some(plan) = plans.get(&land.plan) else { return };
+    let mut tussocks = std::mem::take(&mut land.tussocks);
+    let on = further.0 > 1.2;
+    // Whoever loses the land under them goes with it.
+    tussocks.retain(|s, part| {
+        let stays = land.drawn.contains_key(s);
+        if stays && !on && let Some(part) = part {
+            commands.entity(*part).despawn();
+        }
+        stays && on
+    });
+    if on {
+        let at = eye(&area, &player);
+        let near = |s: &Square| s.away(at, *origin);
+        let next = land.drawn.iter().filter(|(s, _)| s.wide <= FAR_SQUARE && near(s) < FAR_TUSSOCKS && !tussocks.contains_key(*s)).min_by(|a, b| near(a.0).total_cmp(&near(b.0)));
+        if let Some((s, part)) = next
+            && let Some(points) = land.points(plan, &raws, *s)
+        {
+            let wide = s.wide as f32;
+            let mesh = super::grass::far_tussocks(frame(s.least()), s.wide, &area.recipes.grass, |spot| points.spot(spot, wide, plan.patch));
+            let made = mesh.map(|mesh| commands.spawn((Name::new("Far tussocks"), Mesh3d(meshes.add(mesh)), MeshMaterial3d(land.grass_paint.blades()), NotShadowCaster, ChildOf(*part))).id());
+            tussocks.insert(*s, made);
+        }
+    }
+    land.tussocks = tussocks;
+}
 
 /// A piece of meadow on its way up, and how much of the way it has gone.
 #[derive(Component)]

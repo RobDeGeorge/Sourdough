@@ -4,6 +4,7 @@
   "bracken": { "on": false, "reload": true, "what": "the fern under the pines; its numbers are in recipes/bracken.json" },
   "camp": { "on": true, "reload": true, "what": "the camp on the knoll over the eastern sea: the tent and what is in it, and the kettle; the fire itself is part of the island" },
   "cave": { "on": true, "reload": true, "what": "the cave in the east foot of the island's hill; off, its hole in the ground stays open" },
+  "far_tussocks": { "on": true, "reload": true, "what": "tussocks on far slopes, on to 250 m, where the machine has room for more; true ones stand near by" },
   "fallen_pine": { "on": true, "reload": true, "what": "the fallen pine, the fallen redwood, the stumps and the dead branches in the pine wood of the island" },
   "anemones": { "on": true, "reload": true, "what": "red anemones on the walls of the tide pools" },
   "crabs": { "on": true, "reload": true, "what": "the shore crabs at the tide line" },

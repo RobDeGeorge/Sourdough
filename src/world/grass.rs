@@ -16,6 +16,7 @@ use super::herbs::{Bed, Footing, HerbRecipe, Herbs, patchy};
 use super::mullein::{LEAF, Mullein, MulleinRecipe};
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
+use super::strewn::Spot;
 use crate::area::{CurrentArea, InArea};
 use crate::recipes::Recipe;
 use crate::switches::Switches;
@@ -414,6 +415,11 @@ impl GrassPaint {
         self.0.iter().chain(self.1.as_ref().map(|(paint, _)| paint))
     }
 
+    /// What blades of grass wear.
+    pub fn blades(&self) -> Handle<Painted> {
+        self.0[0].clone()
+    }
+
     pub fn new(area: &CurrentArea, painted: &mut Assets<Painted>, switches: &Switches) -> Self {
         let recipes = &area.recipes;
         let flowering = switches.on("flowers").then(|| (flowers::paint(area, painted), recipes.flowers.clone()));
@@ -471,6 +477,62 @@ impl Grown {
         });
         turf.chain(low).chain(flowers)
     }
+}
+
+/// Metres between the places where a far tussock may stand.
+const FAR_CELL: i32 = 2;
+/// Added to the height of a far tussock's blades, by which `vertex` in painted.wesl knows them.
+const FAR: f32 = 3.0;
+
+/// Tussocks as they look from far off: a fan of a few broad blades for each, in the same companies as the true
+/// ones of `grow_on`, over a square of land whose least corner is `least` in the numbers of patterns. `spot` is
+/// asked for places in metres from there, and what comes back is measured from its middle.
+pub(super) fn far_tussocks(least: Vec2, wide: i32, recipe: &GrassRecipe, spot: impl Fn(Vec2) -> Spot) -> Option<Mesh> {
+    let mut all = Patch::default();
+    for (i, j) in (0..wide / FAR_CELL).flat_map(|i| (0..wide / FAR_CELL).map(move |j| (i, j))) {
+        let cell = least.as_ivec2() / FAR_CELL + IVec2::new(i, j);
+        let seed = (cell.x as u32).wrapping_mul(73_856_093) ^ (cell.y as u32).wrapping_mul(19_349_663);
+        let r = |k: u32| pseudo_rand(seed.wrapping_mul(131).wrapping_add(k));
+        for n in 0..2 {
+            let at = (Vec2::new(i as f32, j as f32) + Vec2::new(r(n * 40), r(n * 40 + 1))) * FAR_CELL as f32;
+            let p = least + at;
+            // Cheapest first: most places have none.
+            let company = ((patchy(p.x / 1.7, p.y / 1.7, 37) - 0.30) * 2.4).clamp(0.0, 1.3);
+            let strays = ((patchy(p.x / 7.0 + 9.0, p.y / 7.0, 41) - 0.36) * 2.4).clamp(0.0, 1.0);
+            if company <= 0.0 {
+                continue;
+            }
+            let here = spot(at);
+            let [sand, cover, _] = here.cover;
+            if cover < 0.35 || here.up.y < 0.72 || 1.0 - sand - cover > 0.25 {
+                continue;
+            }
+            let edge = ((1.0 - cover) * 2.2).min(1.0);
+            if r(n * 40 + 2) >= (edge * 1.1).max(strays * recipe.strays) * company * recipe.tussocks * 0.11 {
+                continue;
+            }
+            let [low, spots, rim] = recipe.tussock_tall;
+            let tall = (low + spots * patchy(p.x / 4.0, p.y / 4.0 + 5.0, 47) + rim * edge) * (0.55 + 0.50 * r(n * 40 + 3));
+            let foot = Vec3::new(at.x - wide as f32 * 0.5, here.high, at.y - wide as f32 * 0.5);
+            let turn = r(n * 40 + 4) * std::f32::consts::TAU;
+            for b in 0..5 {
+                let k = n * 40 + 6 + b * 4;
+                let way = Vec2::from_angle(turn + b as f32 * 1.26 + r(k) * 0.7);
+                let long = tall * (0.65 + 0.45 * r(k + 1));
+                let (lies, half) = (way * long * (0.25 + 0.45 * r(k + 2)), Vec2::new(-way.y, way.x) * (0.045 + 0.05 * tall));
+                let faces = (here.up + Vec3::new(way.x, 0.0, way.y) * 0.45).normalize_or(Vec3::Y).to_array();
+                let shade = if r(k + 3) < 0.35 { 0.18 * r(k + 3) / 0.35 } else { 0.22 + 0.78 * r(k + 3) };
+                let first = all.positions.len() as u32;
+                for (over, high, red) in [(way * 0.05 + half, -0.05, 0.16), (way * 0.05 - half, -0.05, 0.16), (lies, long * 0.88, 0.80)] {
+                    all.positions.push((foot + Vec3::new(over.x, high, over.y)).to_array());
+                    all.normals.push(faces);
+                    all.colors.push([red, shade, FAR + tall * 1.2, red * red * tall * 0.3]);
+                }
+                all.indices.extend([first, first + 1, first + 2]);
+            }
+        }
+    }
+    (!all.indices.is_empty()).then(|| all.mesh())
 }
 
 type Stands = HashMap<(i32, i32), Vec<(Vec3, u32)>>;
