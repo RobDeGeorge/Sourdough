@@ -17,15 +17,26 @@ import numpy as np
 OUT = Path(__file__).resolve().parent.parent / "assets/things/cave.glb"
 CELL = 0.22
 # (into the hill, to the side, up): the box all of it lies in.
-LOW, HIGH = np.array([-2.6, -13.0, -4.6]), np.array([48.0, 9.5, 9.0])
+LOW, HIGH = np.array([-2.6, -13.0, -4.6]), np.array([48.0, 17.0, 11.2])
 # The floor, by how far in: level at the mouth and in the first room, then down the passage.
 FLOOR = [(-9, 0.03), (0, 0.03), (17.5, 0.0), (29.5, -2.0), (60, -2.0)]
+# The way in behind the waterfall (note 67): `back` in blender/land/island.py. From the last room, (into, side,
+# up of its middle, half its width, half its height), to where it comes out of the cliff, whose face looks to the side.
+BACK = [(36.5, -0.5, -0.8, 1.15, 1.8), (37.6, 4.0, -0.7, 0.95, 1.7), (40.6, 7.6, -0.4, 0.90, 1.7), (42.5, 10.6, -0.1, 0.95, 1.65), (41.25, 13.6, 0.05, 0.80, 1.55), (41.25, 17.5, 0.15, 0.85, 1.7)]
+BACK_RISES = ([3.0, 11.5], [0.0, 0.85])  # how far to the side, and how much higher the floor is there
+CLIFF_TOP = 10.12  # just under the bed of the stream
+# The face of the cliff at its foot, as the ground draws it: how far in, and how far to the side.
+CLIFF = ([39.0, 40.5, 41.0, 41.5, 42.0, 42.5, 43.5], [14.75, 14.75, 14.45, 14.45, 14.45, 13.95, 13.95])
 POOL, POOL_WIDE, POOL_LEVEL = (40.5, -5.5), (4.6, 3.6), -2.2  # still water, for `brook.rs` later
 
 
 def smooth(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1)
     return t * t * (3 - 2 * t)
+
+
+def mix(a, b, t):
+    return a * (1 - t) + b * t
 
 
 def noise(p, size, seed):
@@ -73,6 +84,7 @@ def tunnel(p, points):
 def floor(p):
     into = p[..., 0]
     f = np.interp(into, *zip(*FLOOR))
+    f = f + np.interp(p[..., 1], *BACK_RISES) * smooth(30, 34, into)
     flat = p * [1, 1, 0]
     f = f + noise(flat, 1.7, 5) * 0.05 * smooth(1, 6, into)
     r = np.hypot((p[..., 0] - POOL[0]) / POOL_WIDE[0], (p[..., 1] - POOL[1]) / POOL_WIDE[1]) + noise(flat, 1.9, 6) * 0.12
@@ -85,12 +97,13 @@ def hollow(p):
     d = blend(d, egg(p, (12.6, 0.6, 0.9), (5.6, 5.0, 4.1)), 1.6)
     d = blend(d, tunnel(p, [(15, 3.0, 0.9, 1.3, 1.7), (19.5, 4.4, 0.7, 0.95, 1.65), (23.5, 3.2, 0.1, 0.9, 1.7), (27, 0.2, -0.6, 1.0, 1.75), (31, -2.4, -0.9, 1.4, 2.1)]), 0.9)
     d = blend(d, egg(p, (37.6, -4.2, -0.6), (7.6, 6.2, 6.6)), 1.4)
+    d = blend(d, tunnel(p, BACK), 0.8)
     # Beds of rock, thick and thin, that stand out; then what broke off, and what water rounded.
     bed = p[..., 2] + 0.16 * p[..., 0] + noise(p, 5.0, 1) * 0.5
     ledge = 0.13 * np.sin(bed * 5.2 + 1.5 * np.sin(bed * 1.7))
     rough = noise(p, 2.6, 2) * 0.42 + noise(p, 1.0, 3) * 0.17 + noise(p, 0.5, 4) * 0.05 + ledge
     calm = 0.45 + 0.55 * smooth(4, 9, p[..., 0])  # nobody may knock his head in the passage by the mouth
-    d = d + rough * calm
+    d = d + rough * np.where(p[..., 0] > 30, mix(1.0, 0.40, smooth(1.0, 5.0, p[..., 1])), calm)
     return np.maximum(d, floor(p) - p[..., 2])
 
 
@@ -109,11 +122,24 @@ def gate(p):
     return (up - 3.0 * (into + thick + crag * smooth(1.1, 0.5, far))) / 10**0.5
 
 
+def cliff(p):
+    """The face of the cliff round the way in behind the fall, a little prouder than the ground draws it, as that is
+    left open there from top to bottom. Its edges run back into the cliff."""
+    into, side, up = p[..., 0], p[..., 1], p[..., 2]
+    face = np.interp(into, *CLIFF) - 0.5 * np.clip((up + 2.0) / 12.0, 0, 1)
+    ragged = noise(p, 1.7, 17) * 0.35 + noise(p, 0.7, 18) * 0.12
+    thick = 0.62 * smooth(2.7, 1.5, np.abs(into - 41.25) + ragged) - 0.30
+    bed = up + 0.16 * into + noise(p, 5.0, 1) * 0.5
+    crag = 0.12 * np.sin(bed * 5.2 + 1.5 * np.sin(bed * 1.7)) + noise(p, 0.9, 9) * 0.10 + noise(p, 0.4, 10) * 0.04
+    return np.maximum(side - face - thick - crag * smooth(-0.3, 0.2, thick), up - CLIFF_TOP)
+
+
 def rock(p):
     """Below nothing where there is rock. By the mouth a block with a hole in it, further in all but the hollow."""
     inside = -hollow(p)
     near = np.maximum(inside, gate(p))
-    return np.where(p[..., 0] < 1.8, near, inside)
+    out = np.where(p[..., 0] < 1.8, near, inside)
+    return np.where(p[..., 1] > 11.5, np.maximum(inside, cliff(p)), out)
 
 
 def net(f):
@@ -182,6 +208,9 @@ def daylight(at, up, f):
     into = np.maximum(at[:, 0], 0)
     handed = 0.50 * np.exp(-into / 9.5) + 0.02
     open_ = np.clip(got * 1.9 + handed, 0, 1)
+    # And behind the fall: grey light through the water.
+    back = 0.55 * np.exp(-np.maximum(14.0 - at[:, 1], 0) / 3.2) * smooth(1.0, 5.0, at[:, 1]) * (at[:, 0] > 30)
+    open_ = np.maximum(open_, np.where(at[:, 1] > 13.9, 0.55, back))
     return np.where(at[:, 0] < 1.0, np.maximum(open_, 0.85 * smooth(1.0, -0.6, at[:, 0])), open_)
 
 
@@ -197,6 +226,11 @@ def main():
     # Where the block by the mouth ends inside the hill it has a back, which nobody sees.
     middle = at[faces].mean(1)
     faces = faces[(np.abs(middle[:, 0] - 1.8) > 0.4) | (gate(middle) < -0.25)]
+    # The same behind the fall: the top and the sides of that block lie in the hill.
+    middle = at[faces].mean(1)
+    behind = (middle[:, 1] > 11.0) & (cliff(middle) > -0.25)
+    hidden = (behind & ((middle[:, 1] < 13.3) | (np.abs(middle[:, 0] - 41.25) > 2.95))) | ((middle[:, 1] > 9.6) & (middle[:, 0] < 30)) | ((middle[:, 1] > 9.6) & (middle[:, 1] < 13.3) & (middle[:, 2] > 3.5))
+    faces = faces[~hidden]
     e = 0.12
     up = np.stack([(rock(at + np.eye(3)[k] * e) - rock(at - np.eye(3)[k] * e)) for k in range(3)], -1)
     flat = np.linalg.norm(up, axis=1, keepdims=True)
@@ -230,7 +264,10 @@ def main():
     # Three lengths, so that not all of it is drawn from everywhere.
     where = at[faces].mean(1)[:, 0]
     game = lambda v: np.stack([v[:, 1], v[:, 2], -v[:, 0]], 1)
-    parts = {f"Cave_{k}": faces[(where >= a) & (where < b)] for k, (a, b) in enumerate([(-9, 18), (18, 30), (30, 99)])}
+    beyond = at[faces].mean(1)[:, 1] > 6.0
+    beyond &= where > 30
+    parts = {f"Cave_{k}": faces[(where >= a) & (where < b) & ~beyond] for k, (a, b) in enumerate([(-9, 18), (18, 30), (30, 99)])}
+    parts["Cave_3"] = faces[beyond]  # this one is seen from the pool under the fall
     # The game's axes are the mirror image of these, so the faces turn round.
     shapes = {n: (game(at), game(up), cover, t[:, ::-1]) for n, t in parts.items()} | furnished(at, up, light)
     write(OUT, shapes)
@@ -260,7 +297,7 @@ SOLID = [("cave-seat", 15.4, -1.0, 90, 1.0, 0.03), ("cave-fire-ring", 13.9, -0.9
          ("cave-block-4", 16.6, -2.9, 200, 1.0, 0.05), ("cave-block-1", 34.0, -8.0, 250, 1.15, 0.15), ("cave-block-2", 33.6, -1.6, 10, 1.1, 0.10),
          ("cave-block-3", 35.2, -8.9, 300, 1.0, 0.06), ("cave-block-4", 42.6, -0.4, 80, 1.1, 0.06),
          ("cave-block-2", -1.5, 3.6, 110, 0.95, 0.12), ("cave-block-4", -2.3, 2.9, 30, 1.0, 0.08), ("cave-block-3", -1.2, -2.9, 190, 0.9, 0.08)]
-WALKED = [(-6, 0), (0, 0), (6, 0.4), (12.5, 0.8), (16, 3.6), (20, 4.4), (23.5, 3.2), (27, 0.2), (31, -2.4), (35, -3.6)]
+WALKED = [(-6, 0), (0, 0), (6, 0.4), (12.5, 0.8), (16, 3.6), (20, 4.4), (23.5, 3.2), (27, 0.2), (31, -2.4), (35, -3.6), (37.6, 4.0), (40.6, 7.6), (42.5, 10.6), (41.25, 13.6)]
 
 
 def model(name):

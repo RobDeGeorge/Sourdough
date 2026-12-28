@@ -11,5 +11,7 @@
   {"name": "09-corner", "hour": 15, "pos": [59.7, 6.45, 112.4], "target": [61.15, 5.5, 113.9]},
   {"name": "10-rack", "hour": 15, "pos": [55.9, 6.4, 111.4], "target": [55.3, 5.65, 113.8]},
   {"name": "11-pipe-smoke", "hour": 19, "stand": [50, 92], "target": [60.5, 8.8, 111], "pos": [50, 6.6, 92]},
-  {"name": "12-far-night", "hour": 23, "stand": [40, 88], "target": [60.5, 6, 111], "pos": [40, 6.6, 88]}
+  {"name": "12-far-night", "hour": 23, "stand": [40, 88], "target": [60.5, 6, 111], "pos": [40, 6.6, 88]},
+  {"name": "13-outside-north-night", "hour": 23, "stand": [66.5, 110.5], "target": [62.3, 5.6, 111.8], "pos": [66.5, 6.5, 110.5]},
+  {"name": "14-outside-back-night", "hour": 23, "stand": [59.0, 120.0], "target": [58.5, 5.6, 114.9], "pos": [59, 6.5, 120]}
 ]

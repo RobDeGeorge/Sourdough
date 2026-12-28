@@ -262,6 +262,12 @@ fn ferns(s: &Stream, ways: &[Vec2], stones: &[Stone]) -> Vec<Green> {
         if at.y > s.pool.middle.y - 0.01 || at.y < 0.9 {
             continue;
         }
+        // The line begins in the pool, and the ledge that leads in behind the fall is no bank of it.
+        let out = at.xz() - s.pool.middle.xz();
+        let shore = s.pool.edge.iter().map(|e| *e - s.pool.middle.xz()).max_by(|a, b| a.normalize_or_zero().dot(out).total_cmp(&b.normalize_or_zero().dot(out)));
+        if shore.is_some_and(|e| out.length() < e.length()) {
+            continue;
+        }
         let side = (*next - *at).with_y(0.0).normalize_or(Vec3::X).cross(Vec3::Y);
         for right in [0, 1] {
             let n = i * 2 + right + 5000;

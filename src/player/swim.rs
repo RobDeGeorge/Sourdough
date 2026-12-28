@@ -149,7 +149,8 @@ fn shelf(from: Vec3, ahead: Vec3, surface: f32, solids: &Solids) -> Option<(Vec3
     let space = &solids.query.spatial_query;
     let still = solids.filter;
     let free = |at: Vec3| space.shape_intersections(solids.shape, at.real(), Quat::IDENTITY, still).is_empty();
-    [0.35, 0.55, 0.85, 1.15].into_iter().find_map(|out| {
+    // The rail of a boat is no wider than a hand, and right overhead where her side leans out.
+    [0.35, 0.55, 0.85, 1.15, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.45, 0.50, 0.60, 0.70].into_iter().find_map(|out| {
         let over = (from + ahead * out).with_y(surface + PULLS_UP + 0.3);
         let hit = space.cast_ray(over.real(), Dir3::NEG_Y, (PULLS_UP + 0.2).real(), true, still)?;
         let top = over.y - hit.distance.f32();
