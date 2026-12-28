@@ -1,5 +1,5 @@
-//! What lies over the world while you play: the dot, what E would do, what the hands and
-//! the ship can do, speed and height, short messages, and the picture while loading.
+//! What lies over the world while you play: the dot, the row of keys for whoever wants it (off by default,
+//! note 71), speed and height, short messages, and the picture while loading.
 
 use bevy::prelude::*;
 use bevy::text::LetterSpacing;
@@ -8,9 +8,7 @@ use std::time::Duration;
 use super::Panel;
 use super::curtain::Curtain;
 use super::keep::Kept;
-use super::look::{BORDER, GOLD, MUTED, PANEL, PEARL, bold, font, low_row, shadow, words, write};
-use crate::area::{AreaHandles, Lore};
-use crate::interaction::Nearby;
+use super::look::{BORDER, GOLD, MUTED, PANEL, PEARL, font, low_row, shadow, words, write};
 use crate::messages::ToUi;
 
 /// Something short to read under the compass, for a few seconds.
@@ -19,10 +17,6 @@ pub struct Tell(pub String);
 
 #[derive(Component)]
 struct Dot;
-#[derive(Component)]
-struct Prompt;
-#[derive(Component)]
-struct PromptWords;
 #[derive(Component)]
 struct Hint;
 #[derive(Component)]
@@ -118,30 +112,11 @@ fn setup(mut commands: Commands) {
         children![(
             Dot,
             Visibility::Hidden,
-            Node { width: px(4), height: px(4), border_radius: BorderRadius::MAX, ..default() },
+            Node { width: px(DOT[0]), height: px(DOT[0]), border_radius: BorderRadius::MAX, ..default() },
             BackgroundColor(Color::srgba(1.0, 0.918, 0.761, 0.65)),
         )],
     ));
     let framed = |color: Color| (BackgroundColor(PANEL), BorderColor::from(color));
-    commands.spawn((
-        GlobalZIndex(25),
-        low_row(64.0),
-        children![(
-            Prompt,
-            Visibility::Hidden,
-            framed(GOLD.with_alpha(0.55)),
-            Node { padding: UiRect::axes(px(18), px(8)), border: UiRect::all(px(1)), column_gap: px(10), align_items: AlignItems::Center, ..default() },
-            children![
-                (
-                    Node { padding: UiRect::axes(px(7), px(1)), border: UiRect::all(px(1)), ..default() },
-                    BackgroundColor(GOLD.with_alpha(0.16)),
-                    BorderColor::from(GOLD),
-                    children![(Text::new("E"), bold(12.0), TextColor(GOLD))],
-                ),
-                (PromptWords, Text::new(""), font(14.0), TextColor(PEARL)),
-            ],
-        )],
-    ));
     commands.spawn((GlobalZIndex(24), low_row(28.0), children![(Hint, Text::new(""), font(13.0), shadow())]));
     let corner = Node { position_type: PositionType::Absolute, right: px(28), bottom: px(28), ..default() };
     commands.spawn((Gauges, GlobalZIndex(24), Visibility::Hidden, corner, Text::new(""), font(14.0), TextColor(PEARL), shadow()));
@@ -219,25 +194,34 @@ fn hear(
     }
 }
 
+/// The dot is so wide, and so wide where a key would do something: that is all that is said of it.
+const DOT: [f32; 2] = [4.0, 9.0];
+
+/// Whether E, or G for picking up, would do something with what one stands before. Getting up and out
+/// one can always do, and that would keep the dot wide all the while.
+fn of_use(held: &Held) -> bool {
+    let line = hint(held);
+    (line.contains("*E*") || line.contains("Pick up")) && !line.contains("Get up") && !line.contains("Climb out")
+}
+
 fn show(
     kept: Res<Kept>,
     panel: Res<Panel>,
-    nearby: Res<Nearby>,
-    lore: Res<Assets<Lore>>,
-    handles: Option<Res<AreaHandles>>,
-    mut dot: Single<&mut Visibility, (With<Dot>, Without<Prompt>)>,
-    mut prompt: Single<&mut Visibility, With<Prompt>>,
-    mut hints: Single<&mut Visibility, (With<Hint>, Without<Dot>, Without<Prompt>)>,
-    mut said: Single<&mut Text, With<PromptWords>>,
+    held: Res<Held>,
+    time: Res<Time<Real>>,
+    dot: Single<(&mut Visibility, &mut Node, &mut BackgroundColor), With<Dot>>,
+    mut hints: Single<&mut Visibility, (With<Hint>, Without<Dot>)>,
 ) {
     let free = matches!(*panel, Panel::None);
-    hints.set_if_neq(if free { Visibility::Inherited } else { Visibility::Hidden });
-    dot.set_if_neq(if free && kept.dot { Visibility::Inherited } else { Visibility::Hidden });
-    let thing = nearby.0.as_ref().filter(|_| free);
-    prompt.set_if_neq(if thing.is_some() { Visibility::Inherited } else { Visibility::Hidden });
-    if let Some(thing) = thing {
-        let entry = handles.as_ref().and_then(|h| lore.get(&h.lore)).and_then(|l| l.interactables.get(&thing.id));
-        said.set_if_neq(Text(entry.map_or_else(|| format!("Interact with {}", thing.id), |e| e.prompt.clone())));
+    hints.set_if_neq(if free && kept.hints { Visibility::Inherited } else { Visibility::Hidden });
+    let (mut seen, mut node, mut paint) = dot.into_inner();
+    seen.set_if_neq(if free && kept.dot { Visibility::Inherited } else { Visibility::Hidden });
+    let (Val::Px(wide), to) = (node.width, DOT[of_use(&held) as usize]) else { return };
+    if wide != to {
+        let next = wide + (to - wide) * (1.0 - (-time.delta_secs() * 14.0).exp());
+        let next = if (next - to).abs() < 0.1 { to } else { next };
+        (node.width, node.height) = (px(next), px(next));
+        paint.0.set_alpha(0.65 + 0.2 * (next - DOT[0]) / (DOT[1] - DOT[0]));
     }
 }
 
@@ -307,6 +291,24 @@ mod tests {
         assert_eq!(hint(&Held { ship: Some("climbing"), ..default() }), "");
         assert_eq!(hint(&Held { lamp: Some("lit"), seat: Some("seat"), ..default() }), "*E* Put out the light");
         assert_eq!(hint(&default()), "");
+    }
+
+    #[test]
+    fn the_dot_grows_only_before_something_to_use() {
+        for (held, want) in [
+            (Held { door: Some("shut"), ..default() }, true),
+            (Held { lamp: Some("lit"), ..default() }, true),
+            (Held { seat: Some("seat"), ..default() }, true),
+            (Held { hands: Some("within_reach"), ..default() }, true),
+            (Held { ship: Some("ladder"), ..default() }, true),
+            (Held { seat: Some("seated"), ..default() }, false),
+            (Held { ship: Some("parked"), ..default() }, false),
+            (Held { ship: Some("flying"), ..default() }, false),
+            (Held { worn: Some("dark"), ..default() }, false),
+            (default(), false),
+        ] {
+            assert_eq!(of_use(&held), want, "{}", hint(&held));
+        }
     }
 
     /// Whatever the game can say has to mean something here, or be left out on purpose.
