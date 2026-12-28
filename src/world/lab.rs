@@ -74,7 +74,8 @@ fn seen(name: &str) -> Option<f32> {
     match name {
         "Lab_Gear" => Some(60.0),
         "Lab_Ivy" => Some(35.0),
-        "Lab_Ivy_Leaves" => Some(110.0),
+        // In stretches along the front, so that those behind one's back are not drawn.
+        _ if name.starts_with("Lab_Ivy_Leaves") => Some(70.0),
         _ => None,
     }
 }
@@ -180,7 +181,8 @@ mod tests {
 
     #[test]
     fn one_walks_through_its_ivy_only() {
-        assert!(!solid("Lab_Ivy") && !solid("Lab_Ivy_Leaves"));
+        assert!(!solid("Lab_Ivy") && !solid("Lab_Ivy_Leaves_1"));
+        assert_eq!((seen("Lab_Ivy"), seen("Lab_Ivy_Leaves_1"), seen("Lab_Hall")), (Some(35.0), Some(70.0), None));
         assert!(["Lab_Hall", "Lab_Front", "Lab_White_Room", "Lab_Eyes", "Lab_Gear", "Lab_Turf"].into_iter().all(solid));
     }
 }
