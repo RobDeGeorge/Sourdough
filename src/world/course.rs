@@ -1,11 +1,15 @@
-//! The course in the clearing (note 60), of plain blocks for now: what stands where is from docs/plans/course.txt
-//! on work/jr-tent. Vault, low trunk, two walls, a deck to climb, a gap, and a slide downhill.
+//! The course in the clearing (note 60): vault, low trunk, two walls, a deck to climb, a gap, and a slide.
+//! What is solid are the plain shapes below; what is seen is `assets/things/course.glb` from blender/course.py,
+//! whose pieces go by the same names and stand where these do.
 
 use avian3d::prelude::*;
+use bevy::camera::visibility::VisibilityRange;
+use bevy::gltf::{Gltf, GltfMesh, GltfNode};
 use bevy::prelude::*;
 
 use super::origin::Origin;
-use super::painted::{Painted, dressed};
+use super::painted::Painted;
+use super::yard;
 use crate::area::{CurrentArea, InArea};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
@@ -22,8 +26,13 @@ enum Shape {
     Round(f32),
 }
 
-const WOOD: Color = Color::srgb(0.42, 0.29, 0.18);
-const ROCK: Color = Color::srgb(0.42, 0.41, 0.39);
+const MODEL: &str = "things/course.glb";
+/// Every piece of the model lies along +X; this turns that to the runner's way, in radians.
+const TURN: f32 = 190.3 * std::f32::consts::PI / 180.0;
+/// Where the bell hangs, from the foot of its post.
+const BELL: Vec3 = Vec3::new(0.0, 1.945, 0.47);
+/// From further off only what is big is drawn, in metres.
+const SMALL: f32 = 120.0;
 
 struct Bit {
     name: &'static str,
@@ -75,57 +84,98 @@ const BITS: [Bit; 25] = [
 const BURIED: f32 = 0.3;
 
 impl Bit {
-    fn made(&self) -> (Mesh, Collider, Transform, Color) {
+    fn made(&self) -> (Collider, Transform) {
         let line = self.to - self.from;
         let middle = (self.from + self.to) * 0.5;
         match self.shape {
-            Shape::Trunk(r) => (
-                Cylinder::new(r, line.length()).mesh().resolution(18).into(),
-                Collider::cylinder(r, line.length()),
-                Transform::from_translation(middle).with_rotation(Quat::from_rotation_arc(Vec3::Y, line.normalize())),
-                WOOD,
-            ),
-            Shape::Post(high, r) => {
-                let (tall, at) = (high + BURIED, self.from + Vec3::Y * (high - BURIED) * 0.5);
-                (Cylinder::new(r, tall).mesh().resolution(18).into(), Collider::cylinder(r, tall), Transform::from_translation(at), if r > 0.5 { ROCK } else { WOOD })
-            }
+            Shape::Trunk(r) => (Collider::cylinder(r, line.length()), Transform::from_translation(middle).with_rotation(Quat::from_rotation_arc(Vec3::Y, line.normalize()))),
+            Shape::Post(high, r) => (Collider::cylinder(r, high + BURIED), Transform::from_translation(self.from + Vec3::Y * (high - BURIED) * 0.5)),
             Shape::Block { wide, from, to } => {
                 let level = line.with_y(0.0);
-                let size = Vec3::new(level.length(), to - from, wide);
                 let turn = Quat::from_rotation_y((-level.z).atan2(level.x));
-                (
-                    Cuboid::from_size(size).into(),
-                    Collider::cuboid(size.x, size.y, size.z),
-                    Transform::from_translation(middle.with_y((from + to) * 0.5)).with_rotation(turn),
-                    if wide < 0.6 { ROCK } else { WOOD },
-                )
+                (Collider::cuboid(level.length(), to - from, wide), Transform::from_translation(middle.with_y((from + to) * 0.5)).with_rotation(turn))
             }
-            Shape::Round(r) => (Sphere::new(r).into(), Collider::sphere(r), Transform::from_translation(self.from), ROCK),
+            Shape::Round(r) => (Collider::sphere(r), Transform::from_translation(self.from)),
         }
     }
+}
+
+/// Where a piece of the model stands: on the ground at the first end of its shape.
+fn stands(name: &str) -> Option<Transform> {
+    let (of, off) = match name {
+        "Course_Rope" => ("Course_Start_1", Vec3::ZERO),
+        "Course_Bell" => ("Course_Bell_Post", BELL),
+        _ => (name, Vec3::ZERO),
+    };
+    let bit = BITS.iter().find(|b| b.name == of)?;
+    // A trunk's own height is its middle's: the ground is where its first post stands.
+    let foot = match bit.shape {
+        Shape::Trunk(_) => BITS.iter().find(|b| b.name.strip_prefix(of) == Some("_Post_1"))?.from.y,
+        _ => bit.from.y,
+    };
+    let turn = Quat::from_rotation_y(TURN);
+    Some(Transform::from_translation(bit.from.with_y(foot) + turn * off).with_rotation(turn))
+}
+
+/// The walls and the decks can be seen from the hill.
+fn big(name: &str) -> bool {
+    name.starts_with("Course_Wall") || name.starts_with("Course_Deck") || name == "Course_Rock"
 }
 
 pub struct CoursePlugin;
 
 impl Plugin for CoursePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(AppState::Playing), set_up);
+        app.add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Model>())
+            .add_systems(OnEnter(AppState::Building), send_for)
+            .add_systems(Update, set_up.run_if(resource_exists::<Model>.and_then(resource_exists::<CurrentArea>)));
     }
 }
 
-fn set_up(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, origin: Res<Origin>, mut meshes: ResMut<Assets<Mesh>>, mut painted: ResMut<Assets<Painted>>) {
-    if !area.def.tiles || !switches.on("course") {
+#[derive(Resource)]
+struct Model(Handle<Gltf>);
+
+fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
+    if area.def.tiles && switches.on("course") {
+        commands.insert_resource(Model(assets.load(MODEL)));
+    }
+}
+
+fn set_up(
+    mut commands: Commands,
+    model: Res<Model>,
+    (assets, area, origin): (Res<AssetServer>, Res<CurrentArea>, Res<Origin>),
+    (gltfs, nodes, shapes, looks): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>, Res<Assets<StandardMaterial>>),
+    mut painted: ResMut<Assets<Painted>>,
+) {
+    if !assets.is_loaded_with_dependencies(&model.0) {
         return;
     }
+    let Some(gltf) = gltfs.get(&model.0) else { return };
+    commands.remove_resource::<Model>();
     let off = origin.here(IVec2::ZERO);
-    let [wood, rock] = [WOOD, ROCK].map(|base_color| painted.add(dressed("Course", StandardMaterial { base_color, perceptual_roughness: 0.9, ..default() }, &area)));
+    let whole = commands.spawn((InArea, Name::new("Course"), Switch::new("course"), Transform::from_xyz(off.x, 0.0, off.y), Visibility::default())).id();
     for bit in &BITS {
-        let (mesh, solid, mut place, color) = bit.made();
-        place.translation += Vec3::new(off.x, 0.0, off.y);
-        let paint = if color == WOOD { &wood } else { &rock };
-        commands.spawn((InArea, Name::new(bit.name), Switch::new("course"), Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint.clone()), place, RigidBody::Static, solid));
+        let (solid, place) = bit.made();
+        commands.spawn((Name::new(bit.name), place, RigidBody::Static, solid, ChildOf(whole)));
     }
-    info!("course: {} pieces stand", BITS.len());
+    let paints = yard::paints(MODEL, gltf, &assets, &looks, &mut painted, &area);
+    let mut count = 0;
+    for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
+        let Some(place) = stands(&node.name) else {
+            warn!("course: nobody knows where {} stands", node.name);
+            continue;
+        };
+        for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
+            let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
+            let piece = commands.spawn((Name::new(node.name.clone()), Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), place, ChildOf(whole))).id();
+            if !big(&node.name) {
+                commands.entity(piece).insert(VisibilityRange::abrupt(0.0, SMALL));
+            }
+        }
+        count += 1;
+    }
+    info!("course: {} solid shapes, {count} pieces of the model", BITS.len());
 }
 
 #[cfg(test)]
@@ -137,7 +187,7 @@ mod tests {
 
     /// The lowest and the highest of it, as it stands.
     fn heights(name: &str) -> (f32, f32) {
-        let (_, solid, at, _) = BITS.iter().find(|b| b.name == name).unwrap().made();
+        let (solid, at) = BITS.iter().find(|b| b.name == name).unwrap().made();
         let around = solid.aabb(at.translation, at.rotation, 0.0);
         (around.min.y as f32, around.max.y as f32)
     }
@@ -160,9 +210,17 @@ mod tests {
                 _ => {}
             }
             if let Shape::Block { .. } = b.shape {
-                let turned = b.made().2.rotation * Vec3::X;
+                let turned = b.made().1.rotation * Vec3::X;
                 assert!(turned.dot(line) > 0.999, "{}: {turned}", b.name);
             }
         }
+    }
+
+    #[test]
+    fn the_model_goes_the_runners_way() {
+        assert!((Quat::from_rotation_y(TURN) * Vec3::X).dot(WAY) > 0.9999);
+        assert_eq!(stands("Course_Slide").unwrap().translation, Vec3::new(-113.82, 7.93, 71.10));
+        assert_eq!(stands("Course_Vault").unwrap().translation.y, 12.21);
+        assert!(stands("Course_Bell").is_some() && stands("Course_Rope").is_some() && stands("Something").is_none());
     }
 }
