@@ -173,3 +173,10 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `buttercup/03.jpg` | [Renoncule rampante (Ranunculus repens).jpg](https://commons.wikimedia.org/wiki/File:Renoncule_rampante_(Ranunculus_repens).jpg) | Gzen92 | CC BY-SA 4.0 |
 | `trefoil/01.jpg` | [20180605Lotus corniculatus2.jpg](https://commons.wikimedia.org/wiki/File:20180605Lotus_corniculatus2.jpg) | AnRo0002 | CC0 |
 | `trefoil/02.jpg` | [20180610Lotus corniculatus1.jpg](https://commons.wikimedia.org/wiki/File:20180610Lotus_corniculatus1.jpg) | AnRo0002 | CC0 |
+| `tent/01.jpg` | [ADK Museum - Platform Tent.jpg](https://commons.wikimedia.org/wiki/File:ADK_Museum_-_Platform_Tent.jpg) | Mwanner | CC BY-SA 3.0 |
+| `tent/02.jpg` | [Canvas Tent.jpg](https://commons.wikimedia.org/wiki/File:Canvas_Tent.jpg) | Deepak Official Id | CC BY-SA 4.0 |
+| `tent/03.jpg` | [Dutch army tent 1955.jpg](https://commons.wikimedia.org/wiki/File:Dutch_army_tent_1955.jpg) | Joost J. Bakker | CC BY 2.0 |
+| `tent/04.jpg` | [Military Camp in Křečhoř 11.jpg](https://commons.wikimedia.org/wiki/File:Military_Camp_in_K%C5%99e%C4%8Dho%C5%99_11.jpg) | Stribrohorak | CC BY-SA 3.0 |
+| `tent/05.jpg` | [Pup Tent at Fort Benning-Overstreet.jpg](https://commons.wikimedia.org/wiki/File:Pup_Tent_at_Fort_Benning-Overstreet.jpg) | IMLS Digital Collections &amp; Content | CC BY 2.0 |
+| `tent/06.jpg` | [Pup tent.jpg](https://commons.wikimedia.org/wiki/File:Pup_tent.jpg) | Doggybyte | CC BY-SA 4.0 |
+| `tent/07.jpg` | [Whymper tent.jpg](https://commons.wikimedia.org/wiki/File:Whymper_tent.jpg) | Edward Whymper | Public domain |
