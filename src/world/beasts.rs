@@ -36,7 +36,8 @@ const BELLY: f32 = 0.26;
 fn home(area: &str) -> Option<Vec2> {
     match area {
         "twinmoon_cove" => Some(Vec2::new(-37.0, -27.0)),
-        "island_cove" => Some(Vec2::new(-37.0, -27.0)),
+        // The level slab at the outer edge of the shelf under the headland: dry at most high waters, deep water beside it.
+        "island_cove" => Some(Vec2::new(-203.0, -14.5)),
         _ => None,
     }
 }
