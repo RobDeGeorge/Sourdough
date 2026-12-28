@@ -3,7 +3,7 @@
 // narrow column of small curling sheets, with holes, torn to scraps at the top.
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{globals, view};
-import super::air::over_the_sea;
+import super::air::no_sea_between;
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> fire: vec4<f32>; // x: its own beat, y: brightness, z: 1 for a lamp wick, else minus its height in metres, w: its width
 
@@ -23,6 +23,7 @@ fn noise(p: vec2<f32>) -> f32 {
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+    if no_sea_between(in.world_position.xyz, view.world_position.xyz) == 0.0 { discard; }
     let t = globals.time + fire.x;
     let up = 1.0 - in.uv.y;
     let x = (in.uv.x - 0.5) * 2.0;
@@ -66,5 +67,5 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     var c = mix(vec3<f32>(1.25, 0.15, 0.008), vec3<f32>(2.1, 0.58, 0.035), smoothstep(0.02, 0.34, heat));
     c = mix(c, vec3<f32>(2.9, 1.50, 0.24), smoothstep(0.36, 1.0, heat + (r2 - 0.5) * 0.45));
     // Burning gas mostly adds light; only the thick heart hides what is behind.
-    return vec4<f32>(c * fire.y * a, a * 0.35) * over_the_sea(in.world_position.xyz, view.world_position.xyz);
+    return vec4<f32>(c * fire.y * a, a * 0.35);
 }

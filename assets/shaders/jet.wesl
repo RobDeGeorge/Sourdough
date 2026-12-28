@@ -2,7 +2,7 @@
 // only the room it may fill, and the look goes through that in small steps.
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{globals, view};
-import super::air::noise2;
+import super::air::{noise2, over_the_sea};
 
 struct Blast {
     mouth: vec4<f32>,  // the middle of the nozzle, w how hard it blows
@@ -79,5 +79,5 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let breath = (0.94 + 0.06 * sin(t * 41.0 + blast.mouth.x)) * (0.45 + 0.55 * power) * mix(0.22, 1.0, burn);
     let light = (vec3<f32>(0.05, 0.24, 1.10) * body * 1.5 + vec3<f32>(0.55, 0.85, 1.25) * core * 2.6) * breath;
     // A little of what is behind goes, or by day it would only turn pale sand paler.
-    return vec4<f32>(light, 0.75 * (1.0 - exp(-body * 1.3 * breath)));
+    return vec4<f32>(light, 0.75 * (1.0 - exp(-body * 1.3 * breath))) * over_the_sea(in.world_position.xyz, eye);
 }

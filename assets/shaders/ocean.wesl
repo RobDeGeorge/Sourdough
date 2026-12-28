@@ -4,7 +4,7 @@ import bevy_pbr::render::forward_io::{Vertex, VertexOutput, decompress_vertex};
 import bevy_pbr::render::mesh_functions;
 import bevy_pbr::render::view_transformations::position_world_to_clip;
 import bevy_pbr::render::mesh_view_bindings::{view, globals};
-import super::air::{air, eye_under, open_water, through_sea, sky_at, through_air, noise2, hash2, fbm2, walls2, rain_rings};
+import super::air::{air, eye_under, open_water, through_sea, sky_at, through_air, unsteady, noise2, hash2, fbm2, walls2, rain_rings};
 import super::sea_life::{came_in, ring_light, ring_wave, rings_capped, rings_gather, rings_tinted, RINGS_IN_WATER, RINGS_REFLECT};
 
 struct Ocean {
@@ -110,6 +110,26 @@ fn height(p: vec2<f32>, t: f32) -> f32 {
         + noise2(p * vec2<f32>(3.1, 4.3) + vec2<f32>(t * 0.6, t * 0.5)) * 0.11;
 }
 
+// Lamps and fires over the sea, for an eye under it: each a soft spot where the bent look `T` meets it, and it trembles as
+// the waves lean. `through` is how much gets in there. Where none does there is still a glow in the water close under a lamp.
+fn lamps_from_below(p: vec3<f32>, T: vec3<f32>, through: f32, dist: f32) -> vec3<f32> {
+    var c = vec3<f32>(0.0);
+    for (var i = 0; i < 24; i++) {
+        let tint = air.lamp_colors[i];
+        if tint.w == 0.0 { break; }
+        // Those in a room stay there. The first is the tower's.
+        if air.lamps[i].w <= 0.0 || (i > 0 && air.lamp_rooms[i / 4][i % 4] >= 0.0) { continue; }
+        let to_lamp = air.lamps[i].xyz - p;
+        if to_lamp.y <= 0.0 { continue; }
+        let d2 = dot(to_lamp, to_lamp);
+        let off = 1.0 - dot(T, to_lamp) / sqrt(d2);
+        let spot = (exp(-off * 260.0) + 0.16 * exp(-off * 45.0)) * through / (1.0 + d2 * 0.012);
+        c += tint.rgb * air.lamps[i].w * unsteady(i) * (spot * 1.6 + 0.05 / (d2 + 2.5));
+    }
+    // Water takes the red first.
+    return c * vec3<f32>(0.72, 1.0, 0.82) * exp(-dist * vec3<f32>(0.34, 0.20, 0.23));
+}
+
 // The surface from below. Straight up it is a window: the whole sky, drawn together into a
 // round hole overhead. Beyond the edge of that no light gets in, and it mirrors the deep.
 fn from_below(p: vec3<f32>, eye: vec3<f32>, D: vec3<f32>, N: vec3<f32>, dist: f32, deep: f32) -> vec4<f32> {
@@ -120,6 +140,8 @@ fn from_below(p: vec3<f32>, eye: vec3<f32>, D: vec3<f32>, N: vec3<f32>, dist: f3
     let mirror = open_water(vec3<f32>(back.x, -abs(back.y), back.z), deep) * 1.15;
     var color = mirror;
     var hides = 1.0;
+    var look = D;
+    var through = 0.0;
     if k.r > 0.0 {
         let out = sqrt(max(k, vec3<f32>(0.0)));
         let T = normalize(D * 1.333 + N * (out.g - 1.333 * into));
@@ -130,7 +152,10 @@ fn from_below(p: vec3<f32>, eye: vec3<f32>, D: vec3<f32>, N: vec3<f32>, dist: f3
         color = mix(mirror, sky * vec3<f32>(0.80, 0.97, 1.0), gets_in);
         // What stands above shows through as a shade, where it is and not where it should be bent to.
         hides = mix(1.0, 0.62, gets_in.g);
+        look = T;
+        through = gets_in.g;
     }
+    color += lamps_from_below(p, look, through, dist);
     return vec4<f32>(through_sea(color, p, eye, deep), max(hides, 1.0 - exp(-dist * 0.10)));
 }
 
