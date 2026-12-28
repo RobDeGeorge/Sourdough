@@ -12,7 +12,7 @@
   "chart": { "on": true, "what": "the map top left and the card bottom left of the screen; H hides them too" },
   "comb": { "on": true, "reload": true, "what": "the shell comb on the ledge by the black pool, deep in the cave" },
   "crabs": { "on": true, "reload": true, "what": "the shore crabs at the tide line" },
-  "dolphins": { "on": true, "reload": true, "what": "four dolphins off the cove on most evenings" },
+  "dolphins": { "on": false, "reload": true, "what": "four dolphins off the cove on most evenings" },
   "course": { "on": true, "reload": true, "what": "the course in the clearing, of plain blocks: things to vault, slide under, climb and jump" },
   "moves": { "on": true, "what": "sliding, vaulting and pulling oneself up while sprinting; their numbers are in recipes/moves.json" },
   "mermaid": { "on": true, "reload": true, "what": "she who comes off the island's headland on one evening in five, from half past six until five" },

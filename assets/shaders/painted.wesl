@@ -124,8 +124,10 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
         var at = air.lamps[i].xyz;
         let straight = at - p;
         if dot(straight, straight) > reach * reach { continue; }
+        let hung = at;
         if how == 1.0 {
-            // It swings on its hook, and its pool of light with it.
+            // It swings on its hook, and its pool of light with it. The shadows were worked
+            // out for where it hangs at rest: asked from elsewhere, a wall close by shades itself in stripes.
             let t = globals.time;
             let own = f32(i) * 2.1;
             at += vec3<f32>(sin(t * 1.9 + own) + 0.5 * sin(t * 3.1 + own * 1.7), 0.0, sin(t * 2.3 + own * 1.3)) * 0.035;
@@ -142,11 +144,20 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
         let far = sqrt(d2);
         let l = to / far;
         let facing = dot(n, l);
+        var way = -l;
+        var deep = far;
+        var turned = facing;
+        if how == 1.0 {
+            let rest = hung - p;
+            deep = sqrt(max(dot(rest, rest), 0.0004));
+            way = -rest / deep;
+            turned = -dot(n, way);
+        }
         @if(SKIN) {
             // By rules of its own, and then on to the next lamp.
             if facing > DARK {
                 let ends = clamp(1.0 - pow(d2 / (reach * reach), 2.0), 0.0, 1.0);
-                sum += skin_by_lamp(lamp.rgb * (unsteady(i) * ends * ends / d2), facing, body, n, l, v) * reaches(i, -l, far, max(facing, 0.2));
+                sum += skin_by_lamp(lamp.rgb * (unsteady(i) * ends * ends / d2), facing, body, n, l, v) * reaches(i, way, deep, max(turned, 0.2));
             }
             if far > 0.0 { continue; }
         }
@@ -159,7 +170,7 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
         let a2 = rough * rough * rough * rough;
         let k = nh * nh * (a2 - 1.0) + 1.0;
         let gloss = a2 / (3.14159 * k * k) / (4.0 * max(pow(dot(l, h), 2.0), 0.1) * (rough + 0.5));
-        sum += gives * (body / 3.14159 + shine * gloss) * reaches(i, -l, far, facing);
+        sum += gives * (body / 3.14159 + shine * gloss) * reaches(i, way, deep, turned);
     }
     return sum * view.exposure;
 }
@@ -1864,13 +1875,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             var fine = 0.0;
             if near > 0.0 { fine = (noise2(vec2<f32>((u.x + u.y) * 190.0, g.z * 7.0)) + noise2(vec2<f32>((u.x - u.y) * 330.0 + 5.0, g.z * 13.0)) * 0.8) * holds; }
             // Drying opens it along the grain: few cracks, long, running out thin at both ends.
-            let line = noise2(vec2<f32>(u.x * 17.0 + 3.0, g.z * 0.9)) + noise2(vec2<f32>(u.y * 17.0, g.z * 0.8 + 4.0));
+            let line = noise2(vec2<f32>(u.x * 26.0 + 3.0, g.z * 0.55)) + noise2(vec2<f32>(u.y * 26.0, g.z * 0.5 + 4.0));
             let open = smoothstep(0.02, 0.60, noise2(vec2<f32>(g.z * 1.7, u.x * 7.0 + u.y * 6.0)));
             let wider = foot * 14.0;
-            let split = (1.0 - smoothstep(0.0, 0.085 * open + wider + 0.001, abs(line - 0.1))) * open * 0.085 / (0.085 + wider * 0.6);
+            let split = (1.0 - smoothstep(0.0, 0.028 * open + wider + 0.001, abs(line - 0.1))) * open * 0.028 / (0.028 + wider * 0.5);
             let old = smoothstep(0.0, 0.8, noise2(vec2<f32>(g.z * 1.3 + 7.0, u.x * 5.0 - u.y * 5.0)));
-            var c = mix(vec3<f32>(0.435, 0.405, 0.365), vec3<f32>(0.300, 0.240, 0.180), old * 0.70);
-            c *= 1.0 + wide * 0.10 * mid * (0.35 + 0.65 * rough) + fine * 0.17 * near * (0.4 + 0.6 * rough);
+            var c = mix(vec3<f32>(0.395, 0.368, 0.328), vec3<f32>(0.265, 0.210, 0.155), old * 0.75);
+            c *= 1.0 + wide * 0.19 * mid * (0.40 + 0.60 * rough) + fine * 0.22 * near * (0.4 + 0.6 * rough);
             c = mix(c, vec3<f32>(0.050, 0.037, 0.029), split * 0.88 * mid);
             // Sand stays lying in what looks up.
             let sand = smoothstep(0.45, 0.95, pbr.N.y) * smoothstep(0.25, 0.75, noise2(place.xz * 9.0) + noise2(place.xz * 41.0) * 0.45) * mid;

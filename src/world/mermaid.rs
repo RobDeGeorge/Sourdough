@@ -33,6 +33,8 @@ const SEEN: f32 = 300.0;
 const CLOSE: f32 = 13.0;
 /// From her hips, where the model has its middle, up to her throat.
 const THROAT: f32 = 0.52;
+/// So far she lifts her throat out of the water where she stands: shoulders and all, or from the headland one sees a seal.
+const RISE: f32 = 0.28;
 
 #[derive(Resource)]
 struct Her {
@@ -125,7 +127,7 @@ fn posed(pose: &Pose, stands: f32) -> (Transform, [Vec4; 3]) {
     let level = Quat::from_rotation_y((pose.turn * Vec3::Z).x.atan2((pose.turn * Vec3::Z).z) + look + std::f32::consts::PI);
     let turn = ahead.slerp(level * Quat::from_rotation_x(1.48), stands);
     // `at` is her throat when she stands, so that her head is over the water, and near her middle when she swims.
-    let at = pose.at - turn * Vec3::NEG_Z * THROAT * stands;
+    let at = pose.at + (Vec3::Y * RISE - turn * Vec3::NEG_Z * THROAT) * stands;
     // Swimming she holds her head up, to see where she goes.
     let neck = 0.30 * (1.0 - stands);
     let spine = [Vec4::new(neck, side * 0.5, fluke * 0.5, song * 0.3), Vec4::from(pose.bend) * (1.0 - 0.55 * stands), Vec4::new(0.0, 0.0, 0.0, 1.0)];
@@ -192,7 +194,11 @@ fn live(
     if dt > 0.0 {
         for event in her.moves.step(&here, &seen, dt) {
             if let Event::Splash { at, strength } = event {
-                splashes.write(crate::world::Splash { at, strength });
+                // Slipping under, not falling in: a few soft ones side by side. A hard one throws a jet straight up.
+                for (i, [x, z]) in [[0.0, 0.0], [0.24, 0.13], [-0.19, 0.22], [0.07, -0.27], [-0.26, -0.10]].into_iter().enumerate() {
+                    let share = 0.30 - 0.03 * i as f32;
+                    splashes.write(crate::world::Splash { at: at + Vec3::new(x, 0.0, z), strength: strength.min(1.0) * share });
+                }
             }
         }
     }
@@ -233,7 +239,7 @@ mod tests {
         let (at, _) = posed(&pose(Vec3::ZERO), 1.0);
         assert!((at.rotation * Vec3::NEG_Y).z > 0.95, "she looks ahead");
         // Eyes 0.66 m from her hips, the fin 1.8 the other way.
-        assert!((0.05..0.25).contains(&at.transform_point(Vec3::new(0.0, 0.0, -0.66)).y));
-        assert!(at.transform_point(Vec3::new(0.0, 0.0, 1.8)).y < -2.0);
+        assert!((0.05..0.25).contains(&(at.transform_point(Vec3::new(0.0, 0.0, -0.66)).y - RISE)));
+        assert!(at.transform_point(Vec3::new(0.0, 0.0, 1.8)).y < -1.8);
     }
 }
