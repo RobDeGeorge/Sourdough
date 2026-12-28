@@ -297,7 +297,7 @@ fn fly_through_air(m: &mut Motion, solids: &Solids, flat: Vec3, rise: f32, dt: D
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use super::*;
     use bevy::asset::AssetPlugin;
     use bevy::ecs::system::RunSystemOnce;

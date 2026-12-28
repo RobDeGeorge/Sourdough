@@ -246,6 +246,9 @@ struct View {
     /// `true`: the mermaid is here now. `false`: the same, measured from her throat: `mermaid.rs`.
     #[serde(default)]
     mermaid: Option<bool>,
+    /// Hit the robots now: "arm", "head", "furnace" or anything else for a push. The next views show what comes of it: `robots.rs`.
+    #[serde(default)]
+    robots: Option<String>,
     /// The same, from the seal: `beasts.rs`.
     #[serde(default)]
     seal: bool,
@@ -335,7 +338,7 @@ fn take_photos(
     mut exit: MessageWriter<AppExit>,
     behind: Res<crate::world::tiles::Behind>,
     mut patience: Local<u32>,
-    (picture, shoal, crabs, seal, afloat, mut mermaid, mut pod, mut ships, mut tools): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>, ResMut<crate::world::mermaid::MermaidAt>, ResMut<crate::world::dolphins::PodAt>, Query<&mut crate::world::ship::Ship>, Query<&mut crate::world::in_hand::Tool>),
+    (picture, shoal, crabs, seal, afloat, mut mermaid, mut pod, mut ships, mut tools, mut practice): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>, ResMut<crate::world::mermaid::MermaidAt>, ResMut<crate::world::dolphins::PodAt>, Query<&mut crate::world::ship::Ship>, Query<&mut crate::world::in_hand::Tool>, ResMut<crate::world::robots::Practice>),
 ) {
     // Pictures are only fair once everything has arrived.
     if *settled < 90 {
@@ -405,6 +408,9 @@ fn take_photos(
         (view.pos, view.target) = ((middle + Vec3::from(view.pos)).into(), (middle + Vec3::from(view.target)).into());
     }
     let view = &photos.views[index];
+    if step == 0 && view.robots.is_some() {
+        practice.0 = view.robots.clone();
+    }
     if step == 0 && view.mermaid == Some(true) {
         mermaid.now = true;
     }

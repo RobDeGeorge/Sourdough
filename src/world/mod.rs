@@ -58,6 +58,7 @@ mod painted;
 mod people;
 mod ripples;
 mod sea_life;
+pub mod robots;
 mod seats;
 mod shadow_view;
 pub mod ship;
@@ -166,7 +167,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin));
-        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, fishing_boat::FishingBoatPlugin, lab::LabPlugin));
+        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, fishing_boat::FishingBoatPlugin, robots::RobotsPlugin, lab::LabPlugin));
     }
 }
 
