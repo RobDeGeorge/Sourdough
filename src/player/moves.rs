@@ -1,0 +1,461 @@
+//! Fast ways to get about for whoever sprints: sliding, going over things, and pulling oneself up on them (note 60).
+//!
+//! Without sprint nothing in here has a say, and one walks as `motion.rs` has it. Ctrl at a run is a slide: it keeps
+//! the speed, gains downhill, and a jump out of it carries on. Space at a run, with something in the way, goes over
+//! it or up on it; in the air one gets hold of any edge within reach.
+
+use avian3d::math::*;
+use avian3d::prelude::*;
+use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
+use std::time::Duration;
+
+use super::motion::{self, BODY_RADIUS, GRAVITY, LOW_HALF, MOVABLE, Motion, Solids, walkable};
+use crate::recipes::Recipe;
+
+/// `assets/recipes/moves.json`. Metres, seconds, metres a second.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MovesRecipe {
+    /// A slide begins at this speed and ends below that one.
+    pub slide_from: f32,
+    pub slide_to: f32,
+    /// What it gives at the start; all of it again only after `slide_rest` seconds.
+    pub slide_push: f32,
+    pub slide_rest: f32,
+    /// What it loses each second on the level, and the most it reaches downhill.
+    pub slide_drag: f32,
+    pub slide_most: f32,
+    /// How far it can be steered in a second, in radians.
+    pub slide_steer: f32,
+    /// The lowest thing worth climbing, above the soles, and the highest edge the hands reach.
+    pub low: f32,
+    pub reach: f32,
+    /// Up to so high Space goes over or up on it straight from the ground.
+    pub vault: f32,
+    /// How far ahead it is seen.
+    pub ahead: f32,
+    /// A thing this thin is gone over; one that is longer is climbed on to.
+    pub thin: f32,
+    /// Seconds to pull oneself up, and that many more for each metre.
+    pub climb: f32,
+    pub climb_more: f32,
+    /// What is left of the speed on top.
+    pub climb_keeps: f32,
+}
+
+impl Default for MovesRecipe {
+    fn default() -> Self {
+        Self {
+            slide_from: 6.0,
+            slide_to: 3.0,
+            slide_push: 2.0,
+            slide_rest: 1.6,
+            slide_drag: 3.4,
+            slide_most: 17.0,
+            slide_steer: 1.5,
+            low: 0.5,
+            reach: 1.95,
+            vault: 1.3,
+            ahead: 1.4,
+            thin: 1.1,
+            climb: 0.2,
+            climb_more: 0.22,
+            climb_keeps: 0.7,
+        }
+    }
+}
+
+impl Recipe for MovesRecipe {
+    const NAME: &'static str = "moves";
+
+    fn bounds(&mut self) -> Vec<(&mut f32, f32, f32)> {
+        vec![
+            (&mut self.slide_from, 3.0, 12.0),
+            (&mut self.slide_to, 0.5, 6.0),
+            (&mut self.slide_push, 0.0, 8.0),
+            (&mut self.slide_rest, 0.0, 10.0),
+            (&mut self.slide_drag, 0.2, 20.0),
+            (&mut self.slide_most, 6.0, 30.0),
+            (&mut self.slide_steer, 0.0, 8.0),
+            (&mut self.low, 0.45, 1.0),
+            (&mut self.reach, 1.0, 2.6),
+            (&mut self.vault, 0.6, 1.8),
+            (&mut self.ahead, 0.5, 2.5),
+            (&mut self.thin, 0.2, 2.5),
+            (&mut self.climb, 0.05, 1.5),
+            (&mut self.climb_more, 0.0, 1.0),
+            (&mut self.climb_keeps, 0.0, 1.0),
+        ]
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Doing {
+    #[default]
+    Nothing,
+    Sliding,
+    /// Up along the first of these and along the second, given for the soles; then on at that velocity.
+    Over { from: Vec3, by: Vec3, to: Vec3, done: f32, takes: f32, then: Vec3 },
+}
+
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Moves {
+    doing: Doing,
+    /// Low because of what was done and not by one's own wish: up again as soon as there is room.
+    bent: bool,
+    /// Seconds since the last slide, and for how long a Ctrl in the air still counts.
+    rested: f32,
+    wants: f32,
+}
+
+impl Default for Moves {
+    fn default() -> Self {
+        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0 }
+    }
+}
+
+/// A Ctrl pressed before landing counts for so long.
+const EARLY: f32 = 0.5;
+
+/// What is asked for in this tick.
+#[derive(Clone, Copy)]
+pub struct Ask {
+    /// Where to, on the level; at most 1 long.
+    pub way: Vec3,
+    pub sprint: bool,
+    pub jump: bool,
+    pub crouch: bool,
+}
+
+/// The solid world for a body that stands, and for one that is low.
+pub struct Both<'a, 'w, 's> {
+    pub tall: Solids<'a, 'w, 's>,
+    pub low: Solids<'a, 'w, 's>,
+}
+
+impl Moves {
+    pub fn sliding(&self) -> bool {
+        self.doing == Doing::Sliding
+    }
+
+    /// Low by one's own wish.
+    pub fn bent(&self) -> bool {
+        self.bent
+    }
+
+    /// Somebody else decides now where the body is.
+    pub fn stop(&mut self) {
+        self.doing = Doing::Nothing;
+        self.wants = 0.0;
+    }
+
+    /// One tick. False when nothing of this is going on, and the body walks.
+    pub fn advance(&mut self, m: &mut Motion, solids: &Both, ask: Ask, r: &MovesRecipe, dt: Duration) -> bool {
+        let secs = dt.as_secs_f32();
+        self.rested += secs;
+        self.wants = if ask.crouch && ask.sprint && m.ground.is_none() { EARLY } else { (self.wants - secs).max(0.0) };
+        self.bent &= m.low;
+        match self.doing {
+            Doing::Over { from, by, to, done, takes, then } => {
+                let done = (done + secs / takes).min(1.0);
+                let feet = from.lerp(by, done).lerp(by.lerp(to, done), done);
+                m.pos = feet + Vec3::Y * m.half();
+                (m.vel, m.ground) = (then, None);
+                self.doing = if done < 1.0 { Doing::Over { from, by, to, done, takes, then } } else { Doing::Nothing };
+                return true;
+            }
+            Doing::Sliding => return self.slide(m, solids, ask, r, dt),
+            Doing::Nothing => {}
+        }
+        if self.bent && m.rise(&solids.low) {
+            self.bent = false;
+        }
+        if m.low || !ask.sprint {
+            return false;
+        }
+        let flat = m.vel.with_y(0.0);
+        if m.ground.is_some() && (ask.crouch || self.wants > 0.0) && flat.length() >= r.slide_from {
+            let push = r.slide_push * (self.rested / r.slide_rest.max(0.01)).min(1.0);
+            m.vel = flat.normalize() * (flat.length() + push).min(r.slide_most.max(flat.length()));
+            m.crouch();
+            (self.doing, self.bent, self.wants) = (Doing::Sliding, true, 0.0);
+            return self.slide(m, solids, Ask { crouch: false, ..ask }, r, dt);
+        }
+        // From the ground only when asked to, in the air by itself, once one no longer shoots up.
+        let high = if m.ground.is_some() { r.vault } else { r.reach };
+        if (if m.ground.is_some() { ask.jump } else { m.vel.y < 2.5 })
+            && let Some(over) = over(m, &solids.low, ask.way, high, r)
+        {
+            m.crouch();
+            (self.doing, self.bent) = (over, true);
+            return self.advance(m, solids, Ask { jump: false, crouch: false, ..ask }, r, dt);
+        }
+        false
+    }
+
+    fn slide(&mut self, m: &mut Motion, solids: &Both, ask: Ask, r: &MovesRecipe, dt: Duration) -> bool {
+        let secs = dt.as_secs_f32();
+        self.rested = 0.0;
+        let mut flat = m.vel.with_y(0.0);
+        if ask.jump && m.ground.is_some() && m.rise(&solids.low) {
+            (self.doing, self.bent) = (Doing::Nothing, false);
+            motion::advance(m, &solids.tall, flat, true, dt);
+            return true;
+        }
+        if let Some(up) = m.ground {
+            flat += up.with_y(0.0) * up.y * GRAVITY * secs;
+            let speed = flat.length();
+            // Whoever is faster already is not held back, only not driven further.
+            flat = flat.normalize_or_zero() * (speed - r.slide_drag * secs).clamp(0.0, r.slide_most.max(m.vel.with_y(0.0).length()));
+        }
+        if ask.way.length() > 0.1 && flat.length() > 0.1 {
+            // Backwards is no steering: that only brakes.
+            let turn = flat.xz().angle_to(ask.way.xz());
+            if turn.abs() < 2.0 {
+                let turn = turn.clamp(-r.slide_steer * secs, r.slide_steer * secs);
+                flat = Quat::from_rotation_y(-turn) * flat;
+            } else {
+                flat = flat.move_towards(Vec3::ZERO, 2.0 * r.slide_drag * secs);
+            }
+        }
+        // At its own velocity: `advance` has nothing left to pull at.
+        m.vel = flat.with_y(m.vel.y);
+        motion::advance(m, &solids.low, flat, false, dt);
+        if ask.crouch || m.vel.with_y(0.0).length() < r.slide_to {
+            self.doing = Doing::Nothing;
+            self.bent = !m.rise(&solids.low);
+        }
+        true
+    }
+}
+
+/// In the air a sprinter keeps what a slide has given; only the way can be changed.
+pub fn carried(m: &Motion, ask: Ask, wish: Vec3) -> Vec3 {
+    let (flat, level) = (m.vel.with_y(0.0), wish.with_y(0.0));
+    if ask.sprint && m.ground.is_none() && flat.dot(level) > 0.0 && flat.length() > level.length() {
+        return level.normalize() * flat.length();
+    }
+    wish
+}
+
+/// Something in the way that one can get over, or up on.
+fn over(m: &Motion, low: &Solids, way: Vec3, high: f32, r: &MovesRecipe) -> Option<Doing> {
+    let way = way.with_y(0.0);
+    if way.length() < 0.3 {
+        return None;
+    }
+    let way = way.normalize();
+    let feet = m.feet();
+    let space = &low.query.spatial_query;
+    // What gives when pushed does not hold still for it.
+    let mut firm = low.filter.clone();
+    firm.mask = LayerMask(firm.mask.0 & !MOVABLE.0);
+    let ray = |from: Vec3, dir: Dir3, far: f32| space.cast_ray(from.real(), dir, far.real(), true, &firm);
+    let free = |feet: Vec3| space.shape_intersections(low.shape, (feet + Vec3::Y * (LOW_HALF + 0.02)).real(), Quat::IDENTITY, low.filter).is_empty();
+    let along = Dir3::new(way).ok()?;
+
+    let ahead = if m.ground.is_some() { r.ahead } else { r.ahead.min(0.8) };
+    let steps = (ahead / 0.1) as usize;
+    let (out, top) = (3..=steps).map(|i| i as f32 * 0.1).find_map(|out| {
+        let hit = ray(feet + way * out + Vec3::Y * (high + 0.05), Dir3::NEG_Y, high + 0.05 - r.low)?;
+        // It began inside: too high.
+        (hit.distance.f32() > 0.01 && walkable(hit.normal.f32())).then_some((out, high + 0.05 - hit.distance.f32()))
+    })?;
+    // A hill rises too, and so do stairs: only what stands upright is in the way.
+    let face = ray(feet + Vec3::Y * (top - 0.12), along, out + 0.1);
+    let foot = ray(feet + Vec3::Y * (top * 0.25), along, out + 0.1);
+    if face.is_some_and(|f| walkable(f.normal.f32())) {
+        return None;
+    }
+    let face = face.map_or(out - 0.05, |f| f.distance.f32());
+    if foot.is_some_and(|f| walkable(f.normal.f32()) || f.distance.f32() < face - 0.35 * top.max(1.0)) {
+        return None;
+    }
+    let top_at = |far: f32| (feet + way * far).with_y(feet.y + top + 0.04);
+    let by = top_at((face - BODY_RADIUS - 0.03).max(0.0));
+
+    let speed = m.vel.with_y(0.0).dot(way).max(0.0);
+    let clear = |to: Vec3| {
+        let parts = |a: Vec3, b: Vec3| (1..=(a.distance(b) / 0.2).ceil() as usize).map(move |i| a.move_towards(b, i as f32 * 0.2));
+        parts(feet, by).chain(parts(by, to)).all(free)
+    };
+    // Past it, with room to come down there?
+    let past = top_at(face + r.thin + BODY_RADIUS + 0.05);
+    let drops = |far: f32| ray(top_at(far) + Vec3::Y * 0.05, Dir3::NEG_Y, 0.45).is_none();
+    if top <= r.vault && drops(face + r.thin) && drops(face + r.thin + BODY_RADIUS) && clear(past) {
+        // As soon as the body is past the far edge, and not later.
+        let edge = (1..).map(|i| face + i as f32 * 0.05).take_while(|f| *f < face + r.thin).find(|f| drops(*f)).unwrap_or(face + r.thin);
+        let to = top_at(edge + BODY_RADIUS + 0.05);
+        let speed = speed.max(4.5);
+        return Some(Doing::Over { from: feet, by, to, done: 0.0, takes: (feet.distance(by) + by.distance(to)) / speed / 1.1, then: way * speed });
+    }
+    let to = top_at(face + BODY_RADIUS + 0.1);
+    clear(to).then(|| Doing::Over { from: feet, by, to, done: 0.0, takes: r.climb + r.climb_more * top, then: way * speed * r.climb_keeps })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::motion::tests::{TICK, block, ramp, world};
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    const RUN: f32 = 8.4;
+
+    /// Some seconds at a run towards +X; `keys` says in each tick which of jump and crouch goes down.
+    fn run(app: &mut App, feet: Vec3, seconds: f32, sprint: bool, keys: impl Fn(&Motion, usize) -> (bool, bool) + Send + Sync + 'static) -> Vec<(Motion, Moves)> {
+        app.world_mut()
+            .run_system_once(move |query: MoveAndSlide| {
+                let (tall, short, filter) = (motion::body_collider(), motion::low_collider(), SpatialQueryFilter::default());
+                let both = Both { tall: Solids { query: &query, shape: &tall, filter: &filter }, low: Solids { query: &query, shape: &short, filter: &filter } };
+                let (mut m, mut moves, r) = (Motion::standing_at(feet), Moves::default(), MovesRecipe::default());
+                (0..10).for_each(|_| motion::advance(&mut m, &both.tall, Vec3::ZERO, false, TICK));
+                m.vel = if sprint { Vec3::X * RUN } else { Vec3::X * 4.6 };
+                (0..(seconds / TICK.as_secs_f32()) as usize)
+                    .map(|i| {
+                        let (jump, crouch) = keys(&m, i);
+                        let ask = Ask { way: Vec3::X, sprint, jump, crouch };
+                        if !moves.advance(&mut m, &both, ask, &r, TICK) {
+                            let wish = carried(&m, ask, Vec3::X * if m.low { 2.0 } else if sprint { RUN } else { 4.6 });
+                            motion::advance(&mut m, if m.low { &both.low } else { &both.tall }, wish, jump, TICK);
+                        }
+                        (m, moves)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap()
+    }
+
+    fn wall(high: f32, long: f32) -> (Collider, Transform) {
+        block(Vec3::new(long, high, 6.0), Vec3::new(long / 2.0, high / 2.0, 0.0))
+    }
+
+    #[test]
+    fn a_slide_keeps_its_speed_for_a_while_and_then_one_runs_on() {
+        let path = run(&mut world([]), Vec3::X * -15.0, 3.0, true, |_, i| (false, i == 0));
+        assert!(path[0].1.sliding() && path[0].0.low);
+        let half = path[32].0;
+        assert!(half.vel.length() > RUN - 0.2 && half.low, "{half:?}");
+        let ends = path.iter().position(|(_, s)| !s.sliding()).unwrap() as f32 * TICK.as_secs_f32();
+        assert!((1.5..2.8).contains(&ends), "it lasted {ends} s");
+        let end = path.last().unwrap().0;
+        assert!(!end.low && end.vel.length() > RUN - 0.1, "{end:?}");
+        assert!(path.iter().all(|(m, _)| m.feet().y.abs() < 0.05));
+    }
+
+    #[test]
+    fn downhill_it_gains_and_uphill_it_loses() {
+        let speed_after = |degrees: f32, from: Vec3| run(&mut world([ramp(degrees)]), from, 0.7, true, |_, i| (false, i == 0)).last().unwrap().0.vel.with_y(0.0).length();
+        // The ramp rises towards +X; turned round it falls that way.
+        let down = {
+            let turn = Quat::from_rotation_z(-20f32.to_radians());
+            let slope = (Collider::cuboid(30.0, 1.0, 6.0), Transform::from_translation(turn * Vec3::new(0.0, -0.5, 0.0) + Vec3::Y * 8.0).with_rotation(turn));
+            let feet = turn * Vec3::X * -12.0 + Vec3::Y * 8.05;
+            run(&mut world([slope]), feet, 1.0, true, |_, i| (false, i == 0)).last().unwrap().0
+        };
+        assert!(down.low && down.vel.with_y(0.0).length() > RUN + 2.5, "{down:?}");
+        assert!(speed_after(20.0, Vec3::X * 1.0 + Vec3::Y * 0.45) < RUN - 1.0);
+    }
+
+    #[test]
+    fn a_jump_out_of_a_slide_carries_on() {
+        let path = run(&mut world([]), Vec3::X * -15.0, 0.6, true, |_, i| (i == 15, i == 0));
+        let air = path[30].0;
+        assert!(air.ground.is_none() && !air.low && air.vel.with_y(0.0).length() > RUN + 0.5, "{air:?}");
+    }
+
+    #[test]
+    fn hopping_from_slide_to_slide_does_not_go_on_for_ever_faster() {
+        let path = run(&mut world([]), Vec3::X * -18.0, 3.6, true, |m, i| (m.low && i % 8 == 0, m.ground.is_some() && !m.low));
+        let most = path.iter().fold(0.0f32, |most, (m, _)| most.max(m.vel.with_y(0.0).length()));
+        assert!(most < RUN + 3.5, "{most}");
+    }
+
+    #[test]
+    fn under_a_beam_one_stays_low_until_there_is_room() {
+        let beam = block(Vec3::new(9.0, 0.4, 6.0), Vec3::new(4.5, 1.4, 0.0));
+        let path = run(&mut world([beam]), Vec3::X * -3.0, 6.0, true, |_, i| (false, i == 0));
+        assert!(path.iter().filter(|(m, _)| (0.0..9.0).contains(&m.pos.x)).all(|(m, _)| m.low));
+        let end = path.last().unwrap().0;
+        assert!(end.pos.x > 9.3 && !end.low, "{end:?}");
+    }
+
+    #[test]
+    fn over_a_low_wall_without_losing_speed() {
+        for high in [0.7, 1.0, 1.25] {
+            let path = run(&mut world([wall(high, 0.3)]), Vec3::X * -4.0, 1.4, true, |m, _| (m.pos.x > -1.3 && m.pos.x < 0.0 && m.ground.is_some(), false));
+            let end = path.last().unwrap().0;
+            assert!(end.pos.x > 3.0 && !end.low && end.feet().y < 0.05, "{high}: {end:?}");
+            let most = path.iter().fold(0.0f32, |most, (m, _)| most.max(m.feet().y));
+            assert!((high..high + 0.15).contains(&most), "{high}: {most}");
+            // No leap from one tick to the next.
+            assert!(path.windows(2).all(|p| p[0].0.feet().distance(p[1].0.feet()) < 0.35), "{high}");
+        }
+    }
+
+    #[test]
+    fn up_on_to_a_wall_that_a_jump_alone_does_not_clear() {
+        for (high, gets_up) in [(1.2, true), (2.0, true), (2.7, true), (3.6, false)] {
+            let path = run(&mut world([wall(high, 6.0)]), Vec3::X * -3.0, 2.0, true, |m, _| (m.pos.x > -1.2 && m.ground.is_some() && m.feet().y < 0.1, false));
+            let up = path.iter().any(|(m, _)| m.ground.is_some() && (m.feet().y - high).abs() < 0.05 && !m.low);
+            assert_eq!(up, gets_up, "{high}: {:?}", path.last());
+        }
+    }
+
+    #[test]
+    fn there_must_be_room_on_top() {
+        // A second wall stands on the first.
+        let path = run(&mut world([wall(1.1, 6.0), block(Vec3::new(6.0, 3.0, 6.0), Vec3::new(3.1, 2.6, 0.0))]), Vec3::X * -3.0, 1.5, true, |m, _| (m.pos.x > -1.2, false));
+        assert!(path.iter().all(|(m, _)| m.pos.x < -0.25), "{:?}", path.last());
+    }
+
+    #[test]
+    fn hills_and_stairs_are_no_walls() {
+        let stairs = (0..10).map(|i| {
+            let top = 0.2 * (i + 1) as f32;
+            block(Vec3::new(0.35, top, 4.0), Vec3::new(1.175 + 0.35 * i as f32, top / 2.0, 0.0))
+        });
+        for (what, mut app) in [("hill", world([ramp(35.0)])), ("stairs", world(stairs))] {
+            let path = run(&mut app, Vec3::X * -1.5, 0.7, true, |m, _| (m.ground.is_some(), false));
+            assert!(path.iter().all(|(m, s)| !m.low && s.doing == Doing::Nothing), "{what}");
+        }
+    }
+
+    /// Whoever does not sprint: tick for tick what `motion.rs` alone does.
+    #[test]
+    fn without_sprint_nothing_is_different() {
+        let mut app = world([wall(0.8, 0.3)]);
+        let keys = |m: &Motion, _: usize| (m.pos.x > -0.8 && m.ground.is_some(), false);
+        let with = run(&mut app, Vec3::X * -3.0, 2.0, false, keys);
+        let alone = app
+            .world_mut()
+            .run_system_once(move |query: MoveAndSlide| {
+                let (shape, filter) = (motion::body_collider(), SpatialQueryFilter::default());
+                let solids = Solids { query: &query, shape: &shape, filter: &filter };
+                let mut m = Motion::standing_at(Vec3::X * -3.0);
+                (0..10).for_each(|_| motion::advance(&mut m, &solids, Vec3::ZERO, false, TICK));
+                m.vel = Vec3::X * 4.6;
+                (0..with_ticks())
+                    .map(|i| {
+                        let jump = keys(&m, i).0;
+                        motion::advance(&mut m, &solids, Vec3::X * 4.6, jump, TICK);
+                        m.pos
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap();
+        assert!(with.iter().zip(&alone).all(|((m, _), pos)| m.pos == *pos));
+    }
+
+    fn with_ticks() -> usize {
+        (2.0 / TICK.as_secs_f32()) as usize
+    }
+
+    #[test]
+    fn a_crate_that_gives_way_is_not_climbed() {
+        let mut app = world([]);
+        app.world_mut().spawn((RigidBody::Static, wall(1.0, 0.8), CollisionLayers::new(MOVABLE, LayerMask::ALL)));
+        (0..5).for_each(|_| app.update());
+        let path = run(&mut app, Vec3::X * -3.0, 0.5, true, |m, _| (m.pos.x > -1.0, false));
+        assert!(path.iter().all(|(_, s)| s.doing == Doing::Nothing));
+    }
+}
