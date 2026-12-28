@@ -106,6 +106,7 @@ fn moor(
             Transform::from_xyz(at.x, 0.0, at.y).with_rotation(Quat::from_rotation_y(heading)),
             Visibility::default(),
             Moored::default(),
+            super::fisherman::HisBoat,
             RigidBody::Kinematic,
             TransformInterpolation,
         ))
