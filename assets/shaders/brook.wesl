@@ -186,6 +186,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         }
         color = mix(color, color * 0.012 + spark, dark);
     }
+    // A pool on the shore ends in wet dark rock, not in a pale line of its own bed.
+    let shore_pool = high * (1.0 - smoothstep(1.5, 3.0, p.y - air.sky[0].w));
+    let uneven = 0.5 + 0.5 * noise2(rim_place(p) * 6.0 + 2.0);
+    color *= mix(1.0, mix(0.38, 1.0, smoothstep(0.01, 0.07 + 0.07 * uneven, depth)), shore_pool);
     color = through_air(color, p, eye);
 
     // Gone before the sea begins, whatever the tide.

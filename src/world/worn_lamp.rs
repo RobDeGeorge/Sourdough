@@ -129,13 +129,16 @@ fn tell(
     mut ui: MessageWriter<ToUi>,
     mut wait: Local<f32>,
     mut said: Local<Option<&'static str>>,
+    mut was: Local<bool>,
 ) {
+    // Dusk and daylight at once, the rays that look for a cave twice a second.
+    let night = now.is_some_and(|n| n.lamps[0] > 0.6);
+    let turned = std::mem::replace(&mut *was, night) != night;
     *wait -= time.delta_secs();
-    if *wait > 0.0 && !worn.is_changed() {
+    if *wait > 0.0 && !worn.is_changed() && !turned {
         return;
     }
     *wait = 0.5;
-    let night = now.is_some_and(|n| n.lamps[0] > 0.6);
     let house = area.is_some_and(|a| a.room_at(eye.translation).is_some());
     // Rock on every side and overhead: a cave.
     let shut_in = || {
