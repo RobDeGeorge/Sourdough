@@ -92,6 +92,31 @@ impl Stream {
         1f32.lerp(sides, open) * smooth((self.line.len() - 1 - i) as f32 / SOAKS)
     }
 
+    /// How high the running water stands at a place, if there is any to put a foot in. In a fall there is none.
+    fn level(&self, p: Vec3) -> Option<f32> {
+        let far = |l: &Vec3| l.xz().distance_squared(p.xz());
+        let i = (0..self.line.len()).min_by(|a, b| far(&self.line[*a]).total_cmp(&far(&self.line[*b])))?;
+        let at = self.line[i];
+        if far(&at) > (REACH + 1.0) * (REACH + 1.0) {
+            return None;
+        }
+        let (a, b) = (self.line[i.saturating_sub(1)], self.line[(i + 1).min(self.line.len() - 1)]);
+        let along = (b - a).with_y(0.0).normalize_or_zero();
+        let off = (p - at).with_y(0.0);
+        // The same way across as `running` has it.
+        let k = off.dot(along.cross(Vec3::Y)) / REACH;
+        if drop(a, b) > 0.5 || k.abs() >= 1.0 || off.dot(along).abs() > 1.0 {
+            return None;
+        }
+        let full = self.deep.get(i).map_or(0.25 * (1.0 - k * k), |d| {
+            let n = (k + 1.0) * 0.5 * (MANY - 1) as f32;
+            d[n as usize].lerp(d[(n as usize + 1).min(MANY - 1)], n.fract())
+        });
+        let lies = full * self.left(i, k);
+        let level = at.y - (full - lies);
+        (full > 0.0 && lies > 0.02 && p.y > level - lies - BELOW).then_some(level)
+    }
+
     /// Whether running water or the pond, or `beside` metres next to it, is here. Not the pool.
     pub(super) fn runs(&self, p: Vec2, beside: f32) -> bool {
         self.line.iter().step_by(4).any(|l| l.xz().distance_squared(p) < (HALF + beside) * (HALF + beside)) || self.spring.as_ref().is_some_and(|s| s.holds(p, beside))
@@ -128,19 +153,57 @@ pub(super) struct Ring {
     deep: Vec<f32>,
 }
 
-/// All still fresh water of this land, for whoever wades, swims or floats in it: `Sea::surface`.
+/// Which water it is.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Body {
+    #[default]
+    Sea,
+    /// A pond or a pool: it stands still, and rings spread on it.
+    Still(usize),
+    /// A stream: one wades in it and it splashes, but it carries every ring away.
+    Runs,
+}
+
+/// All fresh water of this land. Whoever wades, swims, floats or splashes asks `Sea`, which knows both this and the sea.
+/// Places are in the axes of the land.
 #[derive(Resource, Default)]
-pub struct Ponds(Vec<Still>);
+pub struct Ponds {
+    still: Vec<Still>,
+    streams: Vec<Stream>,
+}
+
+/// So far under the bed of a water, and it is not that water any more: a cave may lie below a pond.
+const BELOW: f32 = 1.0;
 
 impl Ponds {
-    /// How high it stands at a place (x and z, in the axes of the land), if there is any.
-    pub(super) fn level(&self, p: Vec2) -> Option<f32> {
-        self.0.iter().find(|s| s.holds(p, 0.0)).map(|s| s.middle.y)
+    fn of(streams: &[Stream]) -> Self {
+        let still = streams.iter().flat_map(|s| [Some(&s.pool), s.spring.as_ref()]).flatten().filter(|p| !p.edge.is_empty()).cloned().collect();
+        Self { still, streams: streams.to_vec() }
+    }
+
+    /// The water at a place, and how high it stands there, if there is any.
+    pub(super) fn here(&self, p: Vec3) -> Option<(Body, f32)> {
+        let still = self.still.iter().position(|s| s.reaches_down_to(p.y) && s.holds(p.xz(), 0.0));
+        still.map(|i| (Body::Still(i), self.still[i].middle.y)).or_else(|| self.streams.iter().find_map(|s| s.level(p)).map(|y| (Body::Runs, y)))
+    }
+
+    /// Still water that is here or no more than `beside` metres off, and how high it stands.
+    pub(super) fn near(&self, p: Vec3, beside: f32) -> Option<(Body, f32)> {
+        self.still.iter().position(|s| s.reaches_down_to(p.y) && s.holds(p.xz(), beside)).map(|i| (Body::Still(i), self.still[i].middle.y))
     }
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 pub struct BrookMaterial {
+    /// Where the simulated water is, while it is a pond's and not the sea's, and the slopes of its surface: `stir` in water.rs.
+    #[uniform(0)]
+    pub pool: Vec4,
+    #[texture(1)]
+    #[sampler(2)]
+    pub slopes: Option<Handle<Image>>,
+    /// `Pool::rings`.
+    #[uniform(3)]
+    pub rings: [Vec4; super::ripples::RINGS],
     #[uniform(100)]
     pub air: Air,
 }
@@ -252,7 +315,7 @@ impl Plugin for BrookPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<BrookMaterial>::default())
             .init_resource::<Ponds>()
-            .add_systems(OnEnter(AppState::Loading), |mut ponds: ResMut<Ponds>| ponds.0.clear())
+            .add_systems(OnEnter(AppState::Loading), |mut ponds: ResMut<Ponds>| *ponds = Ponds::default())
             .add_systems(Update, (flow, splash).run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
     }
 }
@@ -273,9 +336,9 @@ fn flow(
     }
     let Some(plan) = plans.get(&land.plan) else { return };
     let middle = origin.here(IVec2::ZERO);
-    ponds.0 = plan.streams.iter().flat_map(|s| [Some(&s.pool), s.spring.as_ref()]).flatten().filter(|p| !p.edge.is_empty()).cloned().collect();
+    *ponds = Ponds::of(&plan.streams);
     for s in &plan.streams {
-        let paint = paints.add(BrookMaterial { air: Air::of(&area) });
+        let paint = paints.add(BrookMaterial { pool: Vec4::ZERO, slopes: None, rings: [Vec4::ZERO; super::ripples::RINGS], air: Air::of(&area) });
         let mut brook = commands.spawn((InArea, Brook, Name::new("Brook"), Voice::of(s), Transform::from_xyz(middle.x, 0.0, middle.y), Visibility::default()));
         for mesh in [running(s), standing(&s.pool, foot(s), false)].into_iter().chain(s.spring.as_ref().map(|p| standing(p, None, true))) {
             brook.with_child((Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint.clone()), NotShadowCaster));
@@ -305,6 +368,12 @@ impl Still {
         out < 1.0 || off - off / out < beside
     }
 
+    /// Whether something so high up is over it or in it, and not in the ground below.
+    fn reaches_down_to(&self, y: f32) -> bool {
+        let deepest = self.rings.iter().flat_map(|r| &r.deep).copied().fold(if self.rings.is_empty() { POOL_DEEP } else { 0.0 }, f32::max);
+        y > self.middle.y - deepest - BELOW
+    }
+
     /// Circles that cover it and `beside` metres more: places (x and z) with how far that goes round each.
     fn discs(&self, step: f32, beside: f32) -> impl Iterator<Item = Vec3> + '_ {
         let far = self.edge.iter().map(|e| e.distance(self.middle.xz())).fold(0.0, f32::max);
@@ -328,6 +397,8 @@ impl Still {
 /// known: `SHEET` in the recipe. The banks cover what is too much of it.
 pub(super) const REACH: f32 = 2.6;
 const MANY: usize = 14;
+/// The pool under a fall, in its middle; the same in the recipe.
+const POOL_DEEP: f32 = 1.35;
 /// Half as wide it goes over an edge.
 const HALF: f32 = 1.27;
 
@@ -433,8 +504,7 @@ fn smooth(x: f32) -> f32 {
 
 /// The pool or the pond, in rings, white where a fall comes down. `high`: under the open sky, not between banks.
 fn standing(s: &Still, foot: Option<Vec3>, high: bool) -> Mesh {
-    // `POOL_DEEP` in the recipe.
-    const RINGS: [(f32, f32); 9] = [(0.0, 1.35), (0.2, 1.22), (0.4, 1.09), (0.55, 1.0), (0.7, 0.68), (0.8, 0.46), (0.9, 0.25), (0.96, 0.10), (1.0, 0.0)];
+    const RINGS: [(f32, f32); 9] = [(0.0, POOL_DEEP), (0.2, 1.22), (0.4, 1.09), (0.55, 1.0), (0.7, 0.68), (0.8, 0.46), (0.9, 0.25), (0.96, 0.10), (1.0, 0.0)];
     let mut sheet = Sheet::default();
     let (middle, many) = (s.middle, s.edge.len());
     let baked = !s.rings.is_empty() && s.rings.iter().all(|r| r.deep.len() == many);
@@ -610,10 +680,14 @@ mod tests {
     #[test]
     fn one_can_ask_how_high_a_pond_stands() {
         let s = from_a_pond();
-        let ponds = Ponds(vec![s.pool.clone(), s.spring.clone().unwrap()]);
-        assert_eq!(ponds.level(Vec2::new(-38.0, 1.0)), Some(12.0));
-        assert_eq!(ponds.level(Vec2::new(-26.0, 10.0)), None);
-        assert_eq!(ponds.level(Vec2::new(1.0, 1.0)), Some(0.98));
+        let ponds = Ponds::of(std::slice::from_ref(&s));
+        assert_eq!(ponds.here(Vec3::new(-38.0, 11.0, 1.0)), Some((Body::Still(1), 12.0)));
+        assert_eq!(ponds.here(Vec3::new(-26.0, 11.0, 10.0)), None);
+        assert_eq!(ponds.here(Vec3::new(1.0, 0.0, 1.0)), Some((Body::Still(0), 0.98)));
+        // A cave under the pond is dry, and rings are ready before one steps in.
+        assert_eq!(ponds.here(Vec3::new(-38.0, 2.0, 1.0)), None);
+        assert_eq!(ponds.near(Vec3::new(-26.0, 13.0, 10.0), 5.0), Some((Body::Still(1), 12.0)));
+        assert_eq!(ponds.near(Vec3::new(-26.0, 13.0, 40.0), 5.0), None);
         assert!(s.runs(Vec2::new(-30.0, 5.0), 0.5) && !s.runs(Vec2::new(-30.0, 14.0), 0.5));
         // No grass in it, and none missing far off.
         let bare: Vec<Vec3> = s.bare().collect();
@@ -622,6 +696,21 @@ mod tests {
             assert!(covered(p), "grass in the pond at {p}");
         }
         assert!(!covered(Vec2::new(-26.0, 11.0)));
+    }
+
+    #[test]
+    fn one_wades_in_a_stream_but_not_beside_it_nor_in_its_fall() {
+        let ponds = Ponds::of(&[stream()]);
+        // Below the pool it runs along x at 0.98.
+        let (body, level) = ponds.here(Vec3::new(12.0, 0.8, 0.3)).expect("water");
+        assert!(body == Body::Runs && (level - 0.98).abs() < 0.3, "{level}");
+        assert_eq!(ponds.here(Vec3::new(12.0, 0.8, 3.0)), None, "on the bank");
+        assert_eq!(ponds.here(Vec3::new(12.0, -4.0, 0.3)), None, "far below it");
+        assert_eq!(ponds.here(Vec3::new(40.0, 0.8, 0.0)), None, "past its end");
+        assert_eq!(ponds.here(Vec3::new(-2.0, 6.0, 0.0)).filter(|(b, _)| *b == Body::Runs), None, "in the fall");
+        // On the hill it slopes, and so does what is asked.
+        let high = |x: f32| ponds.here(Vec3::new(x, 11.5, 0.0)).expect("water").1;
+        assert!(high(-10.0) > high(-6.0) + 0.2, "{} {}", high(-10.0), high(-6.0));
     }
 
     #[test]

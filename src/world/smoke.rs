@@ -14,6 +14,8 @@ use bevy::shader::ShaderRef;
 
 use super::day::Now;
 use super::wind::wind_at;
+use super::brook::Ponds;
+use super::origin::Origin;
 use super::tide::Tide;
 use super::{Blaze, Burst, Drips, Dust, Splash, Spray, pseudo_rand};
 use crate::area::{CurrentArea, InArea};
@@ -323,7 +325,7 @@ fn shower(mut bursts: MessageReader<Burst>, mut air: ResMut<Airborne>) {
     }
 }
 
-fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Option<Res<CurrentArea>>, mut drips: ResMut<Drips>, mut air: ResMut<Airborne>) {
+fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Option<Res<CurrentArea>>, fresh: Option<(Res<Ponds>, Res<Origin>)>, mut drips: ResMut<Drips>, mut air: ResMut<Airborne>) {
     // A long pause between frames must not throw everything out of the world.
     let dt = time.delta_secs().min(0.05);
     let t = time.elapsed_secs_wrapped();
@@ -406,10 +408,17 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Opti
     if let (Some(tide), Some(area)) = (tide, area) {
         air.floor = tide.level(&area).unwrap_or(-1000.0);
     }
-    let floor = air.floor;
+    let sea = air.floor;
+    let floor = |p: Vec3| {
+        let fresh = fresh.as_ref().and_then(|(ponds, origin)| {
+            let middle = origin.here(IVec2::ZERO);
+            ponds.here(p - Vec3::new(middle.x, 0.0, middle.y))
+        });
+        fresh.map_or(sea, |(_, level)| level.max(sea))
+    };
     drips.0.clear();
     air.bits.retain(|b| {
-        let home = b.kind == Kind::Drop && b.age > 0.0 && b.vel.y <= 0.0 && b.pos.y < floor;
+        let home = b.kind == Kind::Drop && b.age > 0.0 && b.vel.y <= 0.0 && b.pos.y < floor(b.pos);
         // The big ones leave rings of their own.
         if home && b.size > 0.012 && drips.0.len() < 12 {
             drips.0.push(b.pos);

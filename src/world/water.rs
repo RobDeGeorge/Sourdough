@@ -13,7 +13,7 @@ use bevy::shader::ShaderRef;
 use bevy::world_serialization::WorldInstanceReady;
 
 use super::air::Air;
-use super::brook::Ponds;
+use super::brook::{Body, BrookMaterial, Ponds};
 use super::origin::Origin;
 use super::painted::{LandPaint, Painted};
 use super::ripples::{Pool, RINGS};
@@ -107,7 +107,9 @@ impl Material for OceanMaterial {
     }
 }
 
-/// Where the sea's surface is. The twin of `swell` in ocean.wesl.
+/// What water is where, and how high it stands: the sea with its tide and waves, ponds, pools and streams. Whoever wades,
+/// swims, floats, splashes or looks from under water asks here, so that all of it is water in the same way.
+/// More of it, such as a pool in a cave, goes into `Ponds`. The twin of `swell` in ocean.wesl.
 #[derive(SystemParam)]
 pub struct Sea<'w> {
     area: Res<'w, CurrentArea>,
@@ -123,9 +125,36 @@ impl Sea<'_> {
         self.tide.level(&self.area)
     }
 
-    /// Height of the water at a place, the sea's or a pond's, or `None` where there is none.
+    fn on_land(&self, p: Vec3) -> Vec3 {
+        let middle = self.origin.here(IVec2::ZERO);
+        p - Vec3::new(middle.x, 0.0, middle.y)
+    }
+
+    /// Which water there is at a place, and how high it stands without its waves.
+    pub fn here(&self, p: Vec3) -> Option<(Body, f32)> {
+        let sea = self.level();
+        // The tide comes up into the mouth of a stream.
+        let fresh = self.ponds.here(self.on_land(p)).filter(|(body, level)| *body != Body::Runs || sea.is_none_or(|sea| *level > sea));
+        fresh.or(sea.map(|sea| (Body::Sea, sea)))
+    }
+
+    /// The water that rings can spread on round a place: the one that is there, else still water close by, else the sea.
+    pub fn around(&self, p: Vec3) -> Option<(Body, f32)> {
+        let sea = self.level().map(|sea| (Body::Sea, sea));
+        let near = self.ponds.near(self.on_land(p), RINGS_BESIDE);
+        let nearer = |a: (Body, f32), b: (Body, f32)| if (a.1 - p.y).abs() <= (b.1 - p.y).abs() { a } else { b };
+        match (self.ponds.here(self.on_land(p)), near, sea) {
+            (Some(still @ (Body::Still(_), _)), ..) => Some(still),
+            (_, Some(near), Some(sea)) => Some(nearer(near, sea)),
+            (_, near, sea) => near.or(sea),
+        }
+    }
+
+    /// Height of the water at a place, waves and all, or `None` where there is none.
     pub fn surface(&self, p: Vec3) -> Option<f32> {
-        if let Some(level) = self.ponds.level(p.xz() - self.origin.here(IVec2::ZERO)) {
+        if let Some((body, level)) = self.here(p)
+            && body != Body::Sea
+        {
             return Some(level);
         }
         let level = self.level()?;
@@ -136,6 +165,8 @@ impl Sea<'_> {
     }
 }
 
+/// So far from a pond its water is made ready: half the square that `ripples.rs` works out.
+const RINGS_BESIDE: f32 = 12.8;
 /// Matches the vertex shader.
 const SWELL: f32 = 0.08;
 
@@ -174,6 +205,7 @@ fn wet_eye(mut commands: Commands, sea: Sea, eye: Single<(Entity, &Transform), W
 fn stir(
     pool: Option<Res<Pool>>,
     mut seas: ResMut<Assets<OceanMaterial>>,
+    mut brooks: ResMut<Assets<BrookMaterial>>,
     land: Option<Res<LandPaint>>,
     mut painted: ResMut<Assets<Painted>>,
     mut was: Local<bool>,
@@ -183,15 +215,22 @@ fn stir(
         return;
     }
     *was = pool.stirring;
+    // Only the water that is stirred shows it; the sea may lie under the same place, far below a pond.
+    let (salt, fresh) = if pool.body == Body::Sea { (pool.place(), Vec4::ZERO) } else { (Vec4::ZERO, pool.place()) };
+    for (_, brook) in brooks.iter_mut() {
+        brook.pool = fresh;
+        brook.slopes = Some(pool.slopes.clone());
+        brook.rings = pool.rings();
+    }
     for (_, sea) in seas.iter_mut() {
-        sea.pool = pool.place();
+        sea.pool = salt;
         sea.slopes = Some(pool.slopes.clone());
         sea.rings = pool.rings();
     }
     // The ground of the scene, and that of the tiles.
     for ground in land.iter().flat_map(|l| &l.0) {
         if let Some(mut bed) = painted.get_mut(ground) {
-            bed.extension.surface.pool = pool.place();
+            bed.extension.surface.pool = salt;
             bed.extension.surface.rings = pool.rings();
             bed.extension.ripples = Some(pool.slopes.clone());
         }

@@ -12,7 +12,8 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use std::time::Duration;
 
 use super::origin::Shifted;
-use super::tide::Tide;
+use super::brook::Body;
+use super::water::Sea;
 use super::tiles::{Heights, SMALLEST};
 use super::{Drips, Splash, Spray, Stir, pseudo_rand};
 use crate::area::CurrentArea;
@@ -86,6 +87,8 @@ pub struct Pool {
     unseen: usize,
     /// World cell of the first corner.
     corner: IVec2,
+    /// Which water this is now, and how high it stands.
+    pub body: Body,
     level: f32,
     left_over: f32,
     last_player: Vec3,
@@ -112,6 +115,23 @@ impl Pool {
     pub fn place(&self) -> Vec4 {
         let c = self.corner.as_vec2() * CELL;
         Vec4::new(c.x, c.y, N as f32 * CELL, if self.stirring { 1.0 } else { 0.0 })
+    }
+
+    /// From now on it is another water: that lies still, and nobody has looked at it yet.
+    fn become_water(&mut self, body: Body, level: f32) {
+        (self.body, self.level, self.looked_at, self.again) = (body, level, level, 0);
+        for still in [&mut self.height, &mut self.speed, &mut self.foam] {
+            still.fill(0.0);
+        }
+        self.rings.clear();
+        self.fresh = true;
+        // For one more step, so that every shader hears of it.
+        self.stirring = true;
+    }
+
+    /// Whether something at this height is at the surface of this water, and not of another above or below it.
+    fn at_surface(&self, y: f32) -> bool {
+        (y - self.level).abs() < 1.5
     }
 
     /// For the shaders: middle, g t^2 / 4, and how high in metres. After the last one all are zero.
@@ -289,7 +309,7 @@ pub struct RipplesPlugin;
 impl Plugin for RipplesPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(AppState::Building), fill_pool)
-            .add_systems(Update, (move_along, follow, look_again, disturb, lap, run, publish).chain().run_if(in_state(AppState::Playing)));
+            .add_systems(Update, (move_along, choose, follow, look_again, disturb, lap, run, publish).chain().run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -314,6 +334,7 @@ fn fill_pool(mut commands: Commands, area: Res<CurrentArea>, mut images: ResMut<
         seen: vec![false; N * N],
         unseen: N * N,
         corner: IVec2::splat(i32::MIN / 2),
+        body: Body::Sea,
         level,
         again: 0,
         looked_at: level,
@@ -341,6 +362,16 @@ fn move_along(pool: Option<ResMut<Pool>>, mut shifts: MessageReader<Shifted>) {
         // Or the player would seem to have waded half a kilometre in one step.
         pool.last_player -= off;
         pool.rings.iter_mut().for_each(|r| r.at -= off.xz());
+    }
+}
+
+/// The sea, or the pond one comes to.
+fn choose(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, sea: Sea) {
+    let (Some(mut pool), Ok(player)) = (pool, player.single()) else { return };
+    if let Some((body, level)) = sea.around(player.translation)
+        && body != pool.body
+    {
+        pool.become_water(body, level);
     }
 }
 
@@ -386,15 +417,16 @@ fn from_the_middle() -> Vec<u32> {
 /// few cells a frame, whenever it has moved a hand's breadth.
 fn look_again(
     pool: Option<ResMut<Pool>>,
-    tide: Res<Tide>,
-    area: Res<CurrentArea>,
+    sea: Sea,
     player: Query<&Transform, With<Player>>,
     space: SpatialQuery,
     grounds: Query<Entity, With<Heights>>,
     late: Query<&Transform, (Added<Heights>, Without<Player>)>,
 ) {
     let _watch = super::survey::watch("water: look again");
-    let (Some(mut pool), Ok(player), Some(level)) = (pool, player.single(), tide.level(&area)) else { return };
+    let (Some(mut pool), Ok(player)) = (pool, player.single()) else { return };
+    // A pond knows no tide.
+    let Some(level) = (if pool.body == Body::Sea { sea.level() } else { Some(pool.level) }) else { return };
     pool.level = level;
     // After a jump the ground under the square is set down piece by piece, and what was looked at
     // before it came counts as open water. While one walks it lies there long before.
@@ -464,7 +496,8 @@ fn lap(pool: Option<ResMut<Pool>>, time: Res<Time>, space: SpatialQuery, mut kno
         known.found.iter_mut().chain(&mut known.next).for_each(|b| b.at -= off.xz());
     }
     let Some(mut pool) = pool else { return };
-    if pool.away {
+    // No surf on a pond.
+    if pool.away || pool.body != Body::Sea {
         return;
     }
     let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
@@ -547,17 +580,21 @@ fn disturb(
     mut step: Local<bool>,
     mut quiet: Local<f32>,
     mut stirs: MessageReader<Stir>,
+    sea: Sea,
 ) {
     let (Some(mut pool), Ok((player, mode, motion))) = (pool, player.single()) else { return };
     let dt = time.delta_secs().clamp(0.001, 0.05);
     let at = player.translation;
     let moved = at - pool.last_player;
     pool.last_player = at;
-    let deep = pool.level - (at.y - motion.half());
+    // In a stream legs splash as anywhere, but it carries the rings away.
+    let runs = sea.here(at).filter(|(body, _)| *body == Body::Runs).map(|(_, level)| level);
+    let level = runs.unwrap_or(pool.level);
+    let deep = level - (at.y - motion.half());
     let pace = moved.xz().length() / dt;
     *quiet += dt;
     // Swimming at the surface, or wading: a ring for every stroke or step.
-    let wet = *mode == MoveMode::Walk && deep > 0.0 && at.y + motion.half() > pool.level - 0.1;
+    let wet = *mode == MoveMode::Walk && deep > 0.0 && at.y + motion.half() > level - 0.1 && runs.is_none();
     if wet && pace > 0.4 && pace < 15.0 && *quiet > RING_EVERY {
         *quiet = 0.0;
         pool.ring(at.xz(), (0.22 + 0.10 * pace).min(0.7) * (deep / 0.2).clamp(0.2, 1.0));
@@ -569,32 +606,39 @@ fn disturb(
         let stride = (time.elapsed_secs() * 7.0).sin();
         let foot = at.xz() + way.perp() * 0.14 * stride.signum();
         let strength = pace.min(6.0) * 13.0 * dt * (0.5 + 0.5 * stride.abs());
-        pool.push(foot, 0.42, |off| off.dot(way) * strength);
+        if runs.is_none() {
+            pool.push(foot, 0.42, |off| off.dot(way) * strength);
+        }
         // Each leg kicks up its own as it comes down; running does it best.
         let down = stride > 0.0;
         if down != *step && pace > 1.5 && deep < 1.1 {
             *step = down;
             let hard = (pace / 5.0).min(1.7) * (deep / 0.15).min(1.0);
             sprays.write(Spray {
-                at: Vec3::new(foot.x, pool.level + 0.02, foot.y) + Vec3::new(way.x, 0.0, way.y) * 0.18,
+                at: Vec3::new(foot.x, level + 0.02, foot.y) + Vec3::new(way.x, 0.0, way.y) * 0.18,
                 push: Vec3::new(way.x, 0.0, way.y) * pace * 0.45 + Vec3::Y * (0.7 + 0.9 * hard),
                 drops: (5.0 + 15.0 * hard) as u32,
                 wide: 0.22,
                 mist: if hard > 1.0 { 0.25 } else { 0.0 },
             });
-            pool.whiten(foot, 0.35, 0.30 * hard);
+            if runs.is_none() {
+                pool.whiten(foot, 0.35, 0.30 * hard);
+            }
         }
     }
     // Jumping in.
     let feet_were = deep + moved.y;
     if *mode == MoveMode::Walk && deep > 0.05 && feet_were <= 0.05 && motion.vel.y < -1.8 && pace < 15.0 {
         let strength = (-motion.vel.y * 0.26).min(2.2);
-        splashes.p1().write(Splash { at: at.with_y(pool.level), strength });
+        splashes.p1().write(Splash { at: at.with_y(level), strength });
     }
-    for at in &drips.0 {
+    for at in drips.0.iter().filter(|at| pool.at_surface(at.y)).copied().collect::<Vec<_>>() {
         pool.push(at.xz(), 0.20, |_| -0.22);
     }
     for stir in stirs.read() {
+        if pool.body != Body::Sea && !pool.at_surface(stir.at.y) {
+            continue;
+        }
         let push = stir.push.xz();
         pool.push(stir.at.xz(), stir.radius, |off| off.dot(push));
         let hard = push.length() / dt;
@@ -607,6 +651,9 @@ fn disturb(
         }
     }
     for hit in splashes.p0().read() {
+        if !pool.at_surface(hit.at.y) || sea.here(hit.at).is_some_and(|(body, _)| body == Body::Runs) {
+            continue;
+        }
         let s = hit.strength;
         pool.ring(hit.at.xz(), s);
         pool.push(hit.at.xz(), 0.25 + 0.15 * s.min(2.0), |_| -2.6 * s);
@@ -674,6 +721,7 @@ mod tests {
             seen: vec![true; N * N],
             unseen: 0,
             corner: IVec2::ZERO,
+            body: Body::Sea,
             level: 0.0,
             again: 0,
             looked_at: 0.0,
@@ -807,6 +855,22 @@ mod tests {
             most = most.max(pool.height.iter().fold(0.0, |m, h| m.max(h.abs())));
         }
         most
+    }
+
+    #[test]
+    fn coming_to_a_pond_the_sea_is_forgotten() {
+        let mut pool = still();
+        pool.push(Vec2::splat(12.0), 0.6, |_| -2.0);
+        pool.ring(Vec2::splat(12.0), 1.0);
+        pool.step();
+        pool.become_water(Body::Still(1), 39.2);
+        assert!(pool.rings.is_empty() && pool.height.iter().chain(&pool.speed).all(|h| *h == 0.0));
+        assert!(pool.stirring && pool.at_surface(39.0) && !pool.at_surface(0.2));
+        // Looked at anew, and then as still as any.
+        pool.shift(IVec2::new(-600, 1000));
+        assert_eq!(pool.unseen, N * N);
+        pool.step();
+        assert!(!pool.stirring);
     }
 
     #[test]
