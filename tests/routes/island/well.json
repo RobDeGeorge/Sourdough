@@ -1,0 +1,42 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "up to the well",
+   "from": [
+    157.5,
+    1.6,
+    132.0
+   ],
+   "to": [
+    159.7,
+    134.4
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "round it",
+   "to": [
+    162.7,
+    133.9
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "and behind",
+   "to": [
+    162.7,
+    137.1
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "not through it",
+   "to": [
+    159.6,
+    134.0
+   ],
+   "expect": "blocked"
+  }
+ ]
+}

@@ -180,3 +180,9 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `tent/05.jpg` | [Pup Tent at Fort Benning-Overstreet.jpg](https://commons.wikimedia.org/wiki/File:Pup_Tent_at_Fort_Benning-Overstreet.jpg) | IMLS Digital Collections &amp; Content | CC BY 2.0 |
 | `tent/06.jpg` | [Pup tent.jpg](https://commons.wikimedia.org/wiki/File:Pup_tent.jpg) | Doggybyte | CC BY-SA 4.0 |
 | `tent/07.jpg` | [Whymper tent.jpg](https://commons.wikimedia.org/wiki/File:Whymper_tent.jpg) | Edward Whymper | Public domain |
+| `well/01.jpg` | [Bar Hill Fort 20090619 well in courtyard.jpg](https://commons.wikimedia.org/wiki/File:Bar_Hill_Fort_20090619_well_in_courtyard.jpg) | Otter | CC BY-SA 3.0 |
+| `well/02.jpg` | [Dunnotar Castle - the well.jpg](https://commons.wikimedia.org/wiki/File:Dunnotar_Castle_-_the_well.jpg) | MariuszMatuszewski | CC BY-SA 4.0 |
+| `well/03.jpg` | [Old Well - geograph.org.uk - 1276572.jpg](https://commons.wikimedia.org/wiki/File:Old_Well_-_geograph.org.uk_-_1276572.jpg) | Carol Walker | CC BY-SA 2.0 |
+| `well/04.jpg` | [Old Well on Fothringham Home Farm - geograph.org.uk - 157551](https://commons.wikimedia.org/wiki/File:Old_Well_on_Fothringham_Home_Farm_-_geograph.org.uk_-_157551.jpg) | Ian Cleland | CC BY-SA 2.0 |
+| `well/05.jpg` | [Pappert Well - geograph.org.uk - 1009877.jpg](https://commons.wikimedia.org/wiki/File:Pappert_Well_-_geograph.org.uk_-_1009877.jpg) | Lairich Rig | CC BY-SA 2.0 |
+| `well/06.jpg` | [Well (11470591624).jpg](https://commons.wikimedia.org/wiki/File:Well_(11470591624).jpg) | Mark Harkin | CC BY 2.0 |
