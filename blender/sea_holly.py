@@ -85,6 +85,10 @@ def grow(seed):
                 g = q.random() * 6.28; o = unit(np.cross(top, [np.cos(g), .2, np.sin(g)])); e = line[-2] + o * q.uniform(.045, .085) + top * q.uniform(.05, .10); crown.append((e, unit(e - line[-2] + top * .06), q.uniform(.6, .85)))
                 if level < 2: tube(S, np.array([line[-2], (line[-2] + e) / 2 + o * .008, e]), np.array([.0028, .0024, .0022]), 4 if level == 0 else 3, RED + (STEM - RED) * q.random() * .6, np.full(3, sw(e[1])))
             for p, up, z in crown[: (9, 9, 2, 1)[level]]:
+                if few: p = p * (.90, .86, .90)    # no stem is drawn here to hold it up
                 whorl(p, up, (6, 5, 4, 3)[level], .062 * z * (1, 1.05, 1.2, 1.8)[level], BLUE + (FRESH - BLUE) * q.random(), .55, 5, .74, q.random() * 6, "top"); head(S, q, level, p, up, .0135 * z * (1, 1.05, 1.3, 1)[level], sw(p[1]))
         at, up, c, uv, F = S.parts(); q = (np.cross(at[F[:, 1]] - at[F[:, 0]], at[F[:, 2]] - at[F[:, 0]]) * up[F].mean(1)).sum(1) < 0; F[q] = F[q][:, ::-1]; out.append((at, up, c, uv, F))    # every face looks the way it is lit
+    # From afar a leaf is one tone; it must be as light as the leaves, thorns and heads it stands for, or the drift darkens as one walks away.
+    def seen(p): at, _, c, _, F = p; a = np.linalg.norm(np.cross(at[F[:, 1]] - at[F[:, 0]], at[F[:, 2]] - at[F[:, 0]]), axis=1) * np.clip(at[F].mean(1)[:, 1] / k["tall"] - .25, 0, 1); return (c[F].mean(1)[:, :3] * a[:, None]).sum(0) / a.sum()
+    want = seen(out[2]) * .5 + seen(out[1]) * .5; out[3][2][:, :3] *= want / seen(out[3])
     return {"Leaf_Holly": out}
