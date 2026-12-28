@@ -408,7 +408,9 @@ fn flow(
         let paint = paints.add(BrookMaterial::new(&area));
         let mut brook = commands.spawn((InArea, Brook, Name::new("Brook"), Voice::of(s), Transform::from_xyz(middle.x, 0.0, middle.y), Visibility::default()));
         for mesh in [running(s), standing(&s.pool, foot(s), false)].into_iter().chain(s.spring.as_ref().map(|p| standing(p, None, true))) {
-            brook.with_child((Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint.clone()), NotShadowCaster));
+            // Never left out for being out of sight: so the card's program for it is made while the loader waits,
+            // and nobody comes to a pond without its surface. It is a few small sheets.
+            brook.with_child((Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint.clone()), NotShadowCaster, NoFrustumCulling));
         }
         if let Some(at) = foot(s) {
             brook.insert(Foot { at, out: (s.pool.middle - at).with_y(0.0).normalize_or_zero(), due: 0.0 });
