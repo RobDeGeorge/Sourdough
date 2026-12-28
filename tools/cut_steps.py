@@ -19,7 +19,7 @@ def single(z): # no second step in it
     e=np.convolve(np.sqrt(np.convolve(z*z,np.ones(441)/441,'same')),np.hanning(2205)/1102,'same'); p=int(e.argmax()); r=[e[b:c].max() for b,c in ((0,p-9000),(p+9000,len(e))) if c-b>200]; return not r or max(r)<e[p]*.4
 if __name__=='__main__':
     os.makedirs('fs/n',exist_ok=True); [os.remove(f) for f in glob.glob('fs/n/*.wav')]
-    for name,i,n in (('wade',861369,14),('stomp',861370,10),('splash',265582,16),('mud',770097,16)):
+    for name,i,n in (('wade',861369,14),('stomp',861370,10),('splash',265582,16),('mud',413935,18),('suck',167927,14)):
         U=[]
         for z in cut(f'fs/d/{i}.wav'):
             if (name!='mud' or single(z)) and not any(same(z,u) for u in U): U.append(z)

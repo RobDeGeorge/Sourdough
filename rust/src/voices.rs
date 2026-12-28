@@ -107,6 +107,7 @@ pub struct Step {
     pub cloth: f32,
     pub gear: f32,
     /// How wet the ground is: 0 dry, 0.3 after rain, 1 in a puddle.
+    /// For mud, how deep: 0 soggy ground, 1 mud that sucks at the boot.
     pub wet: f32,
     pub motion: Motion,
 }
@@ -574,18 +575,18 @@ impl Voice {
             Surface::Mud => {
                 let walking = s.p.motion == Motion::Walk;
                 let r = &mut self.extra;
-                // the whole step, from heel to toe, comes as one; the ball of the foot alone is lighter
+                // from soggy ground to deep mud that holds on to the boot
+                let deep = s.p.wet as f64;
                 if heel || !walking {
-                    let v = s.vary(Opts { delay: at - 0.02, rate: s.walk * r.range(0.93, 1.08) * if heel { 1.0 } else { 1.25 }, scatter: 0.05, fin: 0.01, lp: 9000.0, fout: 0.08, ..o }, g * if heel { 3.0 } else { 1.6 }, r);
+                    // the whole step, from heel to toe, comes as one; the ball of the foot alone is lighter
+                    let part: f64 = if heel { 1.0 } else { 0.5 };
+                    let v = s.vary(Opts { delay: at - 0.02, rate: s.walk * r.range(0.93, 1.08) / part.max(0.8), scatter: 0.05, fin: 0.01, fout: 0.08, ..o }, 2.4 * g * part * (1.0 - 0.7 * deep), r);
                     self.k.burst(r, MUD, 0.02, v);
-                    // wet mud squelches as it is pressed aside
-                    let v = s.vary(Opts { delay: at + r.range(0.0, 0.05), rate: r.range(0.8, 1.05), pitch: s.pitch * r.range(0.8, 1.05), scatter: 0.08, lp: 7000.0, fin: 0.01, ..o }, r.range(0.6, 1.2) * g, r);
-                    self.k.burst(r, SUCK, 0.02, v);
-                }
-                if (!heel || matches!(s.p.motion, Motion::Up | Motion::Jump)) && r.next() < 0.6 {
-                    // and lets go of the sole
-                    let v = s.vary(Opts { delay: at + r.range(0.2, 0.32) / s.walk, rate: r.range(0.85, 1.1), pitch: s.pitch * r.range(0.8, 1.05), scatter: 0.08, lp: 6500.0, fin: 0.03, ..o }, r.range(0.2, 0.6) * g, r);
-                    self.k.event(r, SUCK, v);
+                    if deep > 0.02 && heel {
+                        // pressed down, and then sucked out again
+                        let v = s.vary(Opts { delay: at - 0.01, rate: r.range(0.92, 1.05), pitch: s.pitch * r.range(0.9, 1.05), scatter: 0.05, fin: 0.008, fout: 0.08, ..o }, 2.4 * g * deep.powf(0.7), r);
+                        self.k.burst(r, SUCK, 0.02, v);
+                    }
                 }
             }
             Surface::Water => {
@@ -673,7 +674,7 @@ impl Voice {
             Surface::Mud | Surface::Water => {
                 let (set, r) = (if s.p.surface == Surface::Mud { MUD } else { WADE }, &mut self.extra);
                 let v = s.vary(Opts { delay: at, rate: 0.75, pitch: s.pitch * r.range(0.9, 1.1), lp: 6000.0, fin: t * 0.4, fout: 0.12, hp: 140.0, ..o }, 0.5 * g, r);
-                self.k.burst(r, set, t * 0.5, v);
+                self.k.burst(r, set, t * 0.25, v);
             }
         }
     }
@@ -727,7 +728,7 @@ impl Sole {
     /// Level and pitch wander a little from sound to sound. Soft or wet steps are duller.
     fn vary(&self, o: Opts, g: f64, r: &mut Rng) -> Opts {
         let force = self.p.force as f64 / 0.6;
-        let wet = if o.hp > 0.0 { 0.0 } else { self.p.wet as f64 };
+        let wet = if o.hp > 0.0 || self.p.surface == Surface::Mud { 0.0 } else { self.p.wet as f64 };
         let top = (2000.0 + 14000.0 * force.min(1.0)) * (1.0 - wet * 0.45);
         let lp = if force >= 0.999 && wet == 0.0 { o.lp } else if o.lp > 0.0 { o.lp.min(top) } else { top };
         let pitch = if o.pitch == 1.0 { self.pitch * r.range(0.97, 1.03) } else { o.pitch };

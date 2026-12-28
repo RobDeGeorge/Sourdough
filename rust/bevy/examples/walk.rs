@@ -267,6 +267,9 @@ fn step_out(keys: Res<ButtonInput<KeyCode>>, time: Res<Time>, sky: Query<&Nature
     };
     feet.step.wet = if inside(t.translation) { 0.0 } else { p.soaked };
     feet.step.surface = ground(t.translation).0;
+    if feet.step.surface == Surface::Mud {
+        feet.step.wet = feet.step.wet.max(0.6);
+    }
     feet.step.force = if keys.pressed(KeyCode::ControlLeft) { 0.3 } else { 0.6 };
 }
 
@@ -360,7 +363,7 @@ fn help(you: Single<&Transform, With<Player>>, scape: Res<Soundscape>, audio: Re
         wind * 100.0,
         if scape.hearing == Hearing::Headphones { "headphones" } else { "speakers" },
         if scape.paused { " (paused)" } else { "" },
-        if feet.step.wet > 0.1 { "wet " } else { "" },
+        if feet.step.wet > 0.1 && feet.step.surface != Surface::Mud { "wet " } else { "" },
         ground(you.translation).1,
         audio.len(),
     );
