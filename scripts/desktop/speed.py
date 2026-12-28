@@ -3,6 +3,8 @@
 
 speed.py <spots.json> <speed.txt> <live's speed.txt> --live <log> <log> --new <log> <log>
     the logs of tour.sh; of each its last round counts
+speed.py --close <spots.json> --live <log> --new <log> <log>
+    ends with 3 if live need not go round once more, for new is nowhere within 1 ms of the limit somewhere, or 2 ms dearer than live
 speed.py --mean <first speed.txt> <second speed.txt> <speed.txt> <live's speed.txt>
     two measurements of the same build: the mean counts
 
@@ -61,6 +63,9 @@ def table(path):
     return rows
 
 
+close = sys.argv[1] == "--close"
+if close:
+    sys.argv[1:3] = [sys.argv[2], "", ""]
 if sys.argv[1] == "--mean":
     one, two = table(sys.argv[2]), table(sys.argv[3])
     if not one or [r[0] for r in one] != [r[0] for r in two]:
@@ -78,8 +83,14 @@ else:
         return [v for _, v in ms]
     live, new = ([last_round(p) for p in part] for part in (sys.argv[5:at], sys.argv[at + 1:]))
     rows = [(n, mean([r[i] for r in live]), mean([r[i] for r in new])) for i, n in enumerate(names)]
-    apart = max(max(r[i] for r in live) - min(r[i] for r in live) for i in range(len(names)))
-    out = verdict(rows, [f"desktop version, {len(live)} rounds of each by turns; live differed from itself by up to {apart:.1f} ms at one spot"], sys.argv[3])
+    if close:
+        why = [n for n, a, b in rows if b > LIMIT - 1 or b - a > SLIP]
+        if why:
+            print("live goes round once more, for " + ", ".join(why))
+        sys.exit(0 if why else 3)
+    who, own = ("live", live) if len(live) > 1 else ("new", new)
+    apart = max(max(r[i] for r in own) - min(r[i] for r in own) for i in range(len(names)))
+    out = verdict(rows, [f"desktop version, by turns, {len(live)} of live and {len(new)} of new; {who} differed from itself by up to {apart:.1f} ms at one spot"], sys.argv[3])
 with open(to, "w") as f:
     f.write("\n".join(out) + "\n")
 print("\n".join(out))

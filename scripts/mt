@@ -899,14 +899,17 @@ t_tour() { # [start]; in brackets, so that what it stopped goes on again
   [ -f dist/desktop/files.json ] || { echo "FAIL  nothing is built here: scripts/mt desktop"; return 1; }
   rm -rf "$out"; mkdir -p "$out"
   trap go_on EXIT
+  local t; t=$(date +%s)
   hush 3500 || return 1
+  took "$(vouched 2>/dev/null)" "turn: all still" "$t"; t=$(date +%s)
   calm
+  took "$(vouched 2>/dev/null)" "turn: calm" "$t"
   bash "$TOOLS/scripts/desktop/tour.sh" "$out" "$TOOLS/scripts/look/spots.json" "$PWD" $live || return 1
   go_on
   [ -n "$live" ] || return 0
   cp "$out/new/one.log" "$out/desktop.log"; cp "$out/live/one.log" "$out/desktop-live.log"
   python3 "$TOOLS/scripts/desktop/speed.py" "$TOOLS/scripts/look/spots.json" "$out/speed.txt" "$(live_speed)" \
-    --live "$out"/live/{one,two}.log --new "$out"/new/{one,two}.log || return 1
+    --live $(ls "$out"/live/{one,two}.log 2>/dev/null) --new "$out"/new/{one,two}.log || return 1
   { python3 "$TOOLS/scripts/look/late.py" --desktop "$out/desktop.log" "$out/desktop-live.log" || echo "NOTE  late.py broke off"
     # How long until all of the world is there: live first, for the other to be laid beside.
     local who first; first=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))[0]["name"])' "$TOOLS/scripts/look/spots.json")
@@ -1039,14 +1042,14 @@ READY=$WORK/.ready TIMES=$WORK/.check-times.log
 took() { printf '%s  %s  %-18s %4d s  %s\n' "$(date '+%F %T')" "$1" "$2" "$(($(date +%s) - $3))" "${4:-}" >>"$TIMES"; }
 ready_program() { # folder: where the players' program made from its sources lies, whole
   local at; at=$READY/program-$("$TOOLS/scripts/elsewhere.sh" --number "$1" program | cut -c1-16)
-  [ -f "$at/sums.txt" ] && ( cd "$at" && sha256sum --quiet -c sums.txt ) >/dev/null 2>&1 && echo "$at"
+  [ -f "$at/sums.txt" ] && ( cd "$at" && sha256sum --quiet -c sums.txt ) >/dev/null 2>&1 && [ -f "$at/mindtide.gz" ] && echo "$at"
 }
 keep_program() { # folder that elsewhere.sh --release made: only if it is whole, and made from what lies here, as here
   local d=$1 number at; number=$("$TOOLS/scripts/elsewhere.sh" --number . program); at=$READY/program-${number:0:16}
   ( cd "$d" && [ "$(awk '{print $2}' sums.txt | sort | tr '\n' ' ')" = "mindtide what.txt " ] && sha256sum --quiet -c sums.txt ) &&
     grep -qx "program $number" "$d/what.txt" && grep -qx "features none, release" "$d/what.txt" && grep -qxF "$(rustc --version)" "$d/what.txt" || return 1
   chmod 755 "$d/mindtide"; ! ldd "$d/mindtide" 2>&1 | grep 'not found' || return 1
-  rm -rf "$at.part"; cp -r "$d" "$at.part" && rm -rf "$at" && mv "$at.part" "$at"
+  rm -rf "$at.part"; cp -r "$d" "$at.part" && gzip -9nk "$at.part/mindtide" && rm -rf "$at" && mv "$at.part" "$at"
 }
 # Somebody measures there, or its owner plays: that says nothing about the walk. It waits, but not with the turn in hand.
 walk_on_zion() { # log, routes
@@ -1478,7 +1481,7 @@ t_desktop() { # a program built elsewhere, for measuring only
   rm -rf dist.new; mkdir -p "$new"
   if [ -n "${1:-}" ]; then cp "$1" "$new/mindtide"
   elif ready=$(ready_program .); then
-    echo "the players' program was built $(sed -n '/^on /p' "$ready/what.txt")"; cp "$ready/mindtide" "$new/mindtide"
+    echo "the players' program was built $(sed -n '/^on /p' "$ready/what.txt")"; cp "$ready/mindtide" "$new/mindtide"; cp "$ready/mindtide.gz" "$new/"
   elif [ -f "$LIVE/dist/desktop/mindtide" ] && as_live src vendor assets/areas/index.json Cargo.toml Cargo.lock; then
     echo "the desktop program is as it is live"
     cp -a "$LIVE/dist/desktop/mindtide" "$new/mindtide"
