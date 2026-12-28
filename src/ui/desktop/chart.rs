@@ -64,6 +64,10 @@ struct CardPaint {
     /// How wide and high its room is; 1 with the bar; how much breath is left, 0 for nothing to show.
     #[uniform(0)]
     drawn: Vec4,
+    /// Who looks out of it: nobody in particular, until one has made somebody.
+    #[texture(1)]
+    #[sampler(2)]
+    someone: Handle<Image>,
 }
 
 impl UiMaterial for CardPaint {
@@ -105,7 +109,7 @@ impl Plugin for ChartPlugin {
     }
 }
 
-fn setup(mut commands: Commands, mut charts: ResMut<Assets<Chart>>, mut cards: ResMut<Assets<CardPaint>>) {
+fn setup(mut commands: Commands, assets: Res<AssetServer>, mut charts: ResMut<Assets<Chart>>, mut cards: ResMut<Assets<CardPaint>>) {
     let drawn = Drawn { here: Vec4::ZERO, ship: Vec4::ZERO, size: Vec4::new(HALF, WIDE, RADIUS, 0.0), marks: [Vec4::ZERO; MOST] };
     let map = commands
         .spawn((
@@ -120,7 +124,7 @@ fn setup(mut commands: Commands, mut charts: ResMut<Assets<Chart>>, mut cards: R
         let (face, color) = if at == 0.0 { (bold(16.0), GOLD) } else { (bold(13.0), PEARL) };
         commands.spawn((ChildOf(map), Letter(at), UiTransform::default(), Node { position_type: PositionType::Absolute, ..default() }, children![(Text::new(letter), face, TextColor(color), shadow())]));
     }
-    let shape = cards.add(CardPaint { drawn: CARD.extend(0.0).extend(0.0) });
+    let shape = cards.add(CardPaint { drawn: CARD.extend(0.0).extend(0.0), someone: assets.load("maps/nobody.png") });
     commands.spawn((
         Card,
         GlobalZIndex(16),

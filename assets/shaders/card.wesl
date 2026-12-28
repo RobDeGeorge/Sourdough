@@ -9,10 +9,11 @@ struct Card {
 }
 
 @group(1) @binding(0) var<uniform> card: Card;
+@group(1) @binding(1) var someone: texture_2d<f32>;
+@group(1) @binding(2) var someone_sampler: sampler;
 
 const GOLD: vec3<f32> = vec3<f32>(1.0, 0.479, 0.107);
 const INSIDE: vec3<f32> = vec3<f32>(0.0085, 0.0068, 0.0105);
-const CLAY: vec3<f32> = vec3<f32>(0.074, 0.056, 0.047);
 const WATER: vec3<f32> = vec3<f32>(0.156, 0.434, 0.516);
 
 // The shield, round the clock from its lower left corner; then how thick the gold is from each corner to the next.
@@ -57,23 +58,6 @@ fn over(under: vec4<f32>, color: vec3<f32>, much: f32) -> vec4<f32> {
     return vec4<f32>((color * m + under.rgb * under.w * (1.0 - m)) / max(whole, 0.0001), whole);
 }
 
-fn oval(q: vec2<f32>, at: vec2<f32>, r: vec2<f32>) -> f32 {
-    let d = (q - at) / r;
-    return (length(d) - 1.0) * min(r.x, r.y);
-}
-
-// Nobody in particular, until there is a person to stand here: head, hair, neck, a coat with its collar up.
-fn figure(q: vec2<f32>) -> f32 {
-    // A jaw, a cheek and hair that sits close; the neck widens into the shoulders.
-    let jaw = oval(q, vec2<f32>(0.0, 0.27), vec2<f32>(0.185, 0.24));
-    let skull = oval(q, vec2<f32>(0.0, 0.43), vec2<f32>(0.232, 0.255));
-    let head = min(jaw, min(skull, oval(q, vec2<f32>(0.025, 0.50), vec2<f32>(0.245, 0.215))));
-    let neck = max(abs(q.x) - 0.135 - 0.30 * max(0.0, -0.02 - q.y), abs(q.y) - 0.30);
-    let coat = min(oval(q, vec2<f32>(0.0, -0.98), vec2<f32>(0.80, 0.80)), max(oval(q, vec2<f32>(0.0, -0.86), vec2<f32>(0.70, 0.60)), -q.y - 2.0));
-    let collar = max(abs(abs(q.x) - 0.215 - 0.30 * (q.y + 0.16)) - 0.085, abs(q.y + 0.17) - 0.155 - 0.35 * (abs(q.x) - 0.2)) * 0.9;
-    return min(min(head, neck), min(coat, collar));
-}
-
 @fragment
 fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     let point = in.size.x / card.size.x; // dots of the screen to one of the page
@@ -101,14 +85,9 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     let within = smoothstep(-soft, soft, shield - 4.6);
     let up = clamp(p.y / 80.0, 0.0, 1.0);
     color = over(color, INSIDE * (0.8 + 1.1 * up), within);
-    let q = (p - vec2<f32>(32.0, 40.0)) / 40.0;
-    let body = figure(q);
-    // Light from the upper left lies along its edge.
-    let lit = smoothstep(-0.03, 0.035, figure(q + vec2<f32>(-0.034, 0.030)));
-    let shade = 0.80 + 0.45 * clamp(q.y * 0.5 + 0.5 - q.x * 0.35, 0.0, 1.0);
-    color = over(color, CLAY * shade + vec3<f32>(0.42, 0.20, 0.075) * lit, within * smoothstep(0.012, -0.012, body));
-    // The opening of the coat between the collar's wings.
-    color = over(color, CLAY * 0.45, 0.8 * within * smoothstep(0.02, -0.02, abs(q.x) * 1.5 + abs(q.y + 0.27) - 0.10));
+    let q = (p - vec2<f32>(32.0, 40.0)) / 80.0;
+    let body = textureSampleLevel(someone, someone_sampler, vec2<f32>(0.5 + q.x, 0.5 - q.y), 0.0);
+    color = over(color, body.rgb, within * body.a);
     color = over(color, vec3<f32>(0.30, 0.15, 0.045), 0.85 * smoothstep(soft, -soft, abs(shield - 4.6) - 0.3));
     for (var i = 0; i < N; i++) {
         // With the bar beside it the shield's foot is only a seam.
