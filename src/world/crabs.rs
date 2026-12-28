@@ -397,7 +397,10 @@ pub struct CrabsPlugin;
 impl Plugin for CrabsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Whereabouts>()
-            .add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Crabs>())
+            .add_systems(OnEnter(AppState::Loading), |mut commands: Commands, mut known: ResMut<Whereabouts>| {
+                commands.remove_resource::<Crabs>();
+                known.0.clear();
+            })
             .add_systems(OnEnter(AppState::Building), begin)
             .add_systems(Update, live.run_if(resource_exists::<Crabs>.and_then(resource_exists::<CurrentArea>).and_then(in_state(AppState::Playing))));
     }
@@ -513,7 +516,7 @@ fn live(
     let shore = Around { level, middle, surf: &surf, off: origin.patterns(), space: &space };
     let (who, dt) = (eye.translation, time.delta_secs().min(0.05));
     // Who has just been put here from elsewhere did not walk here.
-    let fast = crabs.before.map_or(0.0, |b| (who + moved - b).length() / dt.max(1e-3));
+    let fast = crabs.before.map_or(0.0, |b| (who - moved - b).length() / dt.max(1e-3));
     let fast = if fast > 12.0 { 0.0 } else { fast };
     crabs.before = Some(who);
     crabs.looks -= dt;
