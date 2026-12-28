@@ -4,7 +4,7 @@
 //! share it, and the picture stays quiet. The interface is drawn afterwards, as sharp as ever.
 //!
 //! The game waits for the screen, so only a screen of 144 pictures a second or more shows that
-//! there is room. "Finer Picture" in the settings turns it off.
+//! there is room: `AIM` says how much of it is left to be smooth. "Finer Picture" in the settings turns it off.
 //!
 //! `MINDTIDE_FINER=2` (or 1.5, or 1) says how much finer and stays there, for pictures.
 use bevy::camera::RenderTarget;
@@ -15,76 +15,86 @@ use bevy::window::PrimaryWindow;
 use super::keep::Kept;
 use crate::state::AppState;
 
-/// So many times as many points each way, the best first.
-const STEPS: [f32; 3] = [2.0, 1.5, 1.0];
-/// Who draws faster than this has room to spare, in seconds a picture.
-const ROOM: f32 = 1.0 / 140.0;
-/// Slower than this, and it was too much; and so it is when more than a third of the pictures a second
-/// are gone: who flies at 240 would feel 100 more than the flicker.
-const TOO_MUCH: f32 = 1.0 / 100.0;
-const DEARER: f32 = 1.5;
+/// So many times as many points each way.
+const SIZES: [f32; 5] = [1.0, 1.25, 1.5, 1.75, 2.0];
+/// What a picture may take, in seconds: 120 a second. All that a machine has left over goes into finer ones.
+const AIM: f32 = 1.0 / 120.0;
+/// Quicker than this, and the next size is tried; slower than that, and it was too much. Between the two
+/// it stays, and the first lets a screen of 144 pictures a second try as well.
+const ROOM: f32 = AIM * 0.87;
+const TOO_MUCH: f32 = AIM * 1.1;
+/// So slow that it does not wait for a quiet moment.
+const AT_ONCE: f32 = 1.0 / 70.0;
 /// What is looked at before each decision, in seconds. The first pictures after a change do not count.
-const LOOK: f32 = 4.0;
-const SETTLE: f32 = 2.0;
+const LOOK: f32 = 3.0;
+const SETTLE: f32 = 1.5;
+/// The size changes only when the eye has been still for so long, or one would see it.
+const STILL: f32 = 0.4;
+/// A size that was too much is not tried again for so long: by then one may be somewhere else.
+const AGAIN: f32 = 300.0;
 /// More points than this are not asked of any card.
 const MOST: f32 = 15.0e6;
 
 /// What was tried, and what came of it.
-#[derive(Resource, Debug, PartialEq)]
+#[derive(Resource, Debug, PartialEq, Default)]
 struct Finer {
-    /// Which of `STEPS`; the last draws just what the window shows.
+    /// Which of `SIZES`; the first draws just what the window shows.
     step: usize,
-    /// Nothing is tried any more: asked for from outside, or found out.
+    /// Asked for from outside: nothing is tried.
     settled: bool,
     waited: f32,
     pictures: u32,
-    /// Seconds a picture took before it was drawn finer: as fast as the screen, or the card.
-    plain: f32,
-}
-
-impl Default for Finer {
-    fn default() -> Self {
-        Self { step: STEPS.len() - 1, settled: false, waited: 0.0, pictures: 0, plain: 0.0 }
-    }
+    /// Seconds a picture took in the slowest look since the size last changed or was thought about.
+    slowest: f32,
+    /// How long the eye has been still.
+    still: f32,
+    /// What was too much, and for how many seconds that still counts.
+    not: Option<(usize, f32)>,
 }
 
 impl Finer {
     fn asked(by: &str) -> Self {
-        let step = by.parse().ok().and_then(|f: f32| STEPS.iter().position(|s| *s == f)).unwrap_or(STEPS.len() - 1);
+        let step = by.parse().ok().and_then(|f: f32| SIZES.iter().position(|s| *s == f)).unwrap_or(0);
         Self { step, settled: true, ..default() }
     }
 
-    /// Another picture took `dt` seconds. Gives back what a picture takes, whenever it has looked long enough.
-    fn went(&mut self, dt: f32) -> Option<f32> {
+    /// Another picture took `dt` seconds. Says what a picture takes whenever it changes the size for it.
+    fn went(&mut self, dt: f32, moving: bool) -> Option<f32> {
         // Somebody moved the window, or the game stood still: that says nothing.
         if self.settled || dt > 0.25 {
             return None;
         }
+        self.still = if moving { 0.0 } else { self.still + dt };
+        self.not = self.not.map(|(step, left)| (step, left - dt)).filter(|(_, left)| *left > 0.0);
         self.waited += dt;
-        if self.waited < SETTLE {
+        if self.waited >= SETTLE {
+            self.pictures += 1;
+        }
+        if self.waited >= SETTLE + LOOK {
+            self.slowest = self.slowest.max(LOOK / self.pictures as f32);
+            // The next look begins at once: only a change needs time to settle.
+            (self.waited, self.pictures) = (SETTLE, 0);
+        }
+        let each = self.slowest;
+        if each == 0.0 || self.still < STILL && !(each > AT_ONCE && self.step > 0) {
             return None;
         }
-        self.pictures += 1;
-        if self.waited < SETTLE + LOOK {
+        self.slowest = 0.0;
+        let step = if each > TOO_MUCH && self.step > 0 {
+            self.not = Some((self.step, AGAIN));
+            self.step - 1
+        } else if each < ROOM && self.step + 1 < SIZES.len() && self.not.is_none_or(|(step, _)| self.step + 1 < step) {
+            self.step + 1
+        } else {
             return None;
-        }
-        let each = LOOK / self.pictures as f32;
-        let plain = self.step == STEPS.len() - 1;
-        match plain {
-            true if each < ROOM => (self.step, self.plain) = (0, each),
-            false if each > TOO_MUCH.min(self.plain * DEARER) => {
-                self.step += 1;
-                // Tried and too slow: it is not tried again, or the picture would change back and forth.
-                self.settled = self.step == STEPS.len() - 1;
-            }
-            _ => {}
-        }
+        };
+        self.step = step;
         (self.waited, self.pictures) = (0.0, 0);
         Some(each)
     }
 
     fn times(&self, window: Vec2) -> f32 {
-        STEPS[self.step..].iter().copied().find(|s| (window * s).element_product() <= MOST && (window * s).max_element() <= 8192.0).unwrap_or(1.0)
+        SIZES[..=self.step].iter().rev().copied().find(|s| (window * s).element_product() <= MOST && (window * s).max_element() <= 8192.0).unwrap_or(1.0)
     }
 }
 
@@ -117,15 +127,21 @@ fn switched(kept: Res<Kept>, mut finer: ResMut<Finer>, mut was: Local<Option<boo
     }
 }
 
-fn notice(time: Res<Time<Real>>, window: Option<Single<&Window, With<PrimaryWindow>>>, mut finer: ResMut<Finer>) {
+fn notice(
+    time: Res<Time<Real>>,
+    window: Option<Single<&Window, With<PrimaryWindow>>>,
+    eye: Option<Single<&GlobalTransform, With<Camera3d>>>,
+    mut finer: ResMut<Finer>,
+    mut last: Local<Option<(Vec3, Quat)>>,
+) {
     // Behind other windows a game may be drawn seldom.
-    if window.is_none_or(|w| !w.focused) {
-        return;
-    }
+    let (Some(_), Some(eye)) = (window.filter(|w| w.focused), eye) else { return };
+    let (dt, now) = (time.delta_secs(), (eye.translation(), eye.rotation()));
+    // Breathing and the swell move the eye a little too.
+    let moving = last.replace(now).is_none_or(|was| was.0.distance(now.0) > 0.25 * dt || was.1.angle_between(now.1) > 0.06 * dt + 0.0005);
     let was = finer.step;
-    let looked = finer.bypass_change_detection().went(time.delta_secs());
-    if let Some(each) = looked && finer.step != was {
-        info!("finer: {:.0} pictures a second at {} times the window, now {} times", 1.0 / each, STEPS[was], STEPS[finer.step]);
+    if let Some(each) = finer.bypass_change_detection().went(dt, moving) {
+        info!("finer: {:.0} pictures a second at {} times the window, now {} times", 1.0 / each, SIZES[was], SIZES[finer.step]);
     }
 }
 
@@ -176,51 +192,44 @@ fn fit(
 mod tests {
     use super::*;
 
-    fn play(finer: &mut Finer, each: f32, seconds: f32) {
-        for _ in 0..(seconds / each) as u32 {
-            finer.went(each);
+    /// On a machine that takes so long for the plain picture, half of it by the number of points.
+    fn play(finer: &mut Finer, screen: f32, plain: f32, seconds: f32, moving: bool) -> usize {
+        let (mut gone, mut changes) = (0.0, 0);
+        while gone < seconds {
+            let dt = (plain * (0.5 + 0.5 * SIZES[finer.step].powi(2))).max(1.0 / screen);
+            changes += usize::from(finer.went(dt, moving).is_some());
+            gone += dt;
+        }
+        changes
+    }
+
+    #[test]
+    fn it_takes_what_is_left_above_120_and_then_stays() {
+        for (screen, plain, size) in [(240.0, 0.002, 2.0), (240.0, 0.0042, 1.5), (144.0, 0.003, 2.0), (60.0, 0.002, 1.0), (240.0, 0.0103, 1.0)] {
+            let mut f = Finer::default();
+            play(&mut f, screen, plain, 60.0, false);
+            assert_eq!(SIZES[f.step], size, "{screen} {plain}");
+            assert_eq!(play(&mut f, screen, plain, 200.0, false), 0, "{screen} {plain}: it holds still");
         }
     }
 
     #[test]
-    fn who_has_room_draws_finer_and_kora_never() {
+    fn nothing_changes_in_flight_unless_it_must() {
         let mut f = Finer::default();
-        play(&mut f, 1.0 / 60.0, 60.0);
-        assert_eq!(STEPS[f.step], 1.0);
-        play(&mut f, 1.0 / 240.0, 7.0);
-        assert_eq!(STEPS[f.step], 2.0);
-        play(&mut f, 1.0 / 170.0, 60.0);
-        assert_eq!(STEPS[f.step], 2.0, "still quick: it stays");
-        play(&mut f, 1.0 / 120.0, 7.0);
-        assert_eq!(STEPS[f.step], 1.5, "too slow: one step back");
-    }
-
-    #[test]
-    fn a_slower_screen_keeps_what_it_can_show() {
-        let mut f = Finer::default();
-        play(&mut f, 1.0 / 144.0, 7.0);
-        play(&mut f, 1.0 / 105.0, 60.0);
-        assert_eq!(STEPS[f.step], 2.0);
-        play(&mut f, 1.0 / 95.0, 7.0);
-        assert_eq!(STEPS[f.step], 1.5);
-    }
-
-    #[test]
-    fn too_slow_goes_back_and_does_not_try_again() {
-        let mut f = Finer::default();
-        play(&mut f, 1.0 / 200.0, 7.0);
-        play(&mut f, 1.0 / 50.0, 7.0);
-        assert_eq!(STEPS[f.step], 1.5);
-        play(&mut f, 1.0 / 60.0, 7.0);
-        assert_eq!(STEPS[f.step], 1.0);
-        play(&mut f, 1.0 / 240.0, 60.0);
-        assert_eq!(STEPS[f.step], 1.0);
+        assert_eq!(play(&mut f, 240.0, 0.002, 60.0, true), 0);
+        play(&mut f, 240.0, 0.002, 60.0, false);
+        assert_eq!(SIZES[f.step], 2.0);
+        // Dearer country: it waits for a quiet moment.
+        assert_eq!(play(&mut f, 240.0, 0.0045, 30.0, true), 0);
+        assert_eq!(play(&mut f, 240.0, 0.0045, 0.5, false), 1);
+        // Much too dear: at once.
+        assert!(play(&mut f, 240.0, 0.009, 6.0, true) > 0);
     }
 
     #[test]
     fn the_setting_turns_it_off_and_on() {
         let mut app = App::new();
-        app.insert_resource(Kept { finer: false, ..default() }).insert_resource(Finer { step: 0, ..default() }).add_systems(Update, switched);
+        app.insert_resource(Kept { finer: false, ..default() }).insert_resource(Finer { step: 4, ..default() }).add_systems(Update, switched);
         app.update();
         assert_eq!(*app.world().resource::<Finer>(), Finer::asked("1"));
         app.world_mut().resource_mut::<Kept>().finer = true;
@@ -232,7 +241,7 @@ mod tests {
     fn a_hitch_says_nothing_and_a_huge_window_gets_less() {
         let mut f = Finer::default();
         for _ in 0..100 {
-            f.went(0.5);
+            f.went(0.5, false);
         }
         assert_eq!(f, Finer::default());
         let f = Finer::asked("2");
