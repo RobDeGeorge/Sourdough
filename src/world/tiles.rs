@@ -493,7 +493,7 @@ fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea
     let folder = format!("areas/{}/tiles", area.id);
     let paint = painted.add(Painted {
         base: StandardMaterial { fog_enabled: false, perceptual_roughness: 0.92, ..default() },
-        extension: PaintedLight::new(&area, Kind::Land),
+        extension: PaintedLight::tidal(&area, Kind::Land),
     });
     lands.0.push(paint.clone());
     commands.insert_resource(Land {

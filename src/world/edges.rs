@@ -128,7 +128,7 @@ fn shape(
 
     let material = painted.add(Painted {
         base: StandardMaterial { fog_enabled: false, ..default() },
-        extension: PaintedLight::new(&area, Kind::Rock),
+        extension: if area.def.tiles { PaintedLight::tidal(&area, Kind::Rock) } else { PaintedLight::new(&area, Kind::Rock) },
     });
     let mut pebbled = 0;
     for ((x, z), heap) in stones {
