@@ -12,12 +12,13 @@ use super::day::Now;
 use super::loose::Hands;
 use crate::area::CurrentArea;
 use crate::messages::ToUi;
-use crate::player::{PlayerCamera, PlayerIntent};
+use crate::player::{Player, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
 
-/// What it gives where it lands, in lux, straight ahead; and at one's feet.
-const LANDS: f32 = 620.0;
-const FEET: f32 = 70.0;
+/// What it gives where it lands, in lux, straight ahead; and at one's feet. The moons give up to 2700, and beside them
+/// it has to show; the ship's lamp gives 1800 standing and 11000 in the air.
+const LANDS: f32 = 4500.0;
+const FEET: f32 = 750.0;
 /// It ends here, in metres; and grows no stronger for what is further off than this.
 const REACH: f32 = 26.0;
 const FAR: f32 = 11.0;
@@ -35,6 +36,8 @@ pub struct Worn {
     used: bool,
     /// How far off that is which one looks at, eased.
     away: f32,
+    /// Where the eye was.
+    was: Vec3,
 }
 
 #[derive(Component)]
@@ -73,6 +76,11 @@ fn switch(intent: Res<PlayerIntent>, hands: Res<Hands>, mut worn: ResMut<Worn>, 
     }
 }
 
+/// What stands still, but not one's own body: the eye is inside it, and every ray would end there at once.
+fn around(body: &Query<Entity, With<Player>>) -> SpatialQueryFilter {
+    SpatialQueryFilter::from_mask(LayerMask::DEFAULT).with_excluded_entities(body.iter())
+}
+
 /// So strong that it lands as wanted at that distance.
 fn strength(away: f32) -> f32 {
     4.0 * PI * LANDS * away.clamp(NEAR, FAR).powi(2)
@@ -84,6 +92,7 @@ fn shine(
     mut worn: ResMut<Worn>,
     space: SpatialQuery,
     eye: Option<Single<&Transform, With<PlayerCamera>>>,
+    body: Query<Entity, With<Player>>,
     ahead: Single<(&mut Transform, &mut SpotLight, &mut Visibility), (With<Ahead>, Without<PlayerCamera>)>,
     spill: Single<(&mut Transform, &mut Visibility), (With<Spill>, Without<Ahead>, Without<PlayerCamera>)>,
 ) {
@@ -94,9 +103,12 @@ fn shine(
     low_shown.set_if_neq(see);
     let Some(eye) = eye.filter(|_| worn.on) else { return };
     let dt = time.delta_secs();
-    let hit = space.cast_ray(eye.translation, eye.forward(), REACH, true, &SpatialQueryFilter::from_mask(LayerMask::DEFAULT));
+    let hit = space.cast_ray(eye.translation, eye.forward(), REACH, true, &around(&body));
     let away = hit.map_or(REACH, |h| h.distance);
-    let ease = |rate: f32| if fresh { 1.0 } else { 1.0 - (-dt * rate).exp() };
+    // Put somewhere else at once, or while the clock stands still for a picture, there is nothing to follow slowly.
+    let jumped = worn.was.distance(eye.translation) > 2.0 || dt <= 0.0;
+    worn.was = eye.translation;
+    let ease = |rate: f32| if fresh || jumped { 1.0 } else { 1.0 - (-dt * rate).exp() };
     worn.away += (away - worn.away) * ease(6.0);
     light.intensity = strength(worn.away);
     // It follows the look a moment late, as a thing one wears does.
@@ -107,12 +119,13 @@ fn shine(
 
 /// Tells the screen while it is dark round whoever has not found the lamp yet.
 fn tell(
-    time: Res<Time>,
+    time: Res<Time<Real>>,
     worn: Res<Worn>,
     now: Option<Res<Now>>,
     area: Option<Res<CurrentArea>>,
     space: SpatialQuery,
     eye: Single<&Transform, With<PlayerCamera>>,
+    body: Query<Entity, With<Player>>,
     mut ui: MessageWriter<ToUi>,
     mut wait: Local<f32>,
     mut said: Local<Option<&'static str>>,
@@ -126,7 +139,7 @@ fn tell(
     let house = area.is_some_and(|a| a.room_at(eye.translation).is_some());
     // Rock on every side and overhead: a cave.
     let shut_in = || {
-        let solid = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
+        let solid = around(&body);
         let sides = (0..6).map(|i| (Vec2::from_angle(i as f32 * PI / 3.0) * 0.9).extend(0.7).xzy());
         sides.chain([Vec3::Y]).all(|way| Dir3::new(way).is_ok_and(|way| space.cast_ray(eye.translation, way, 40.0, true, &solid).is_some()))
     };

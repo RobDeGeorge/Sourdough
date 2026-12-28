@@ -176,6 +176,18 @@ impl Animal {
         }
     }
 
+    /// How far the mermaid has come to trust you, and the last evening that counted: to be kept between two games.
+    pub fn trust(&self) -> Option<(u32, Option<u32>)> {
+        if let Body::Mermaid(m) = &self.body { Some(m.trust()) } else { None }
+    }
+
+    /// Give her back what `trust` said.
+    pub fn remember(&mut self, kept: (u32, Option<u32>)) {
+        if let Body::Mermaid(m) = &mut self.body {
+            m.remember(kept);
+        }
+    }
+
     pub fn step(&mut self, world: &impl World, seen: &Seen, dt: f32) -> Vec<Event> {
         let mut events = Vec::new();
         self.step_into(world, seen, dt, &mut events);
@@ -231,6 +243,8 @@ impl Animal {
 pub struct Pod {
     home: Vec3,
     dolphins: [Animal; 4],
+    /// They come whatever the day and the hour: for pictures.
+    rehearses: bool,
 }
 
 /// Metres from the middle of one to the middle of the next that they like to keep.
@@ -256,7 +270,7 @@ impl Pod {
                 body: Body::Dolphin(d),
             }
         });
-        Self { home, dolphins }
+        Self { home, dolphins, rehearses: false }
     }
 
     pub fn step(&mut self, world: &impl World, seen: &Seen, dt: f32) -> Vec<Event> {
@@ -310,7 +324,7 @@ impl Pod {
             let p = a.pose().at;
             Column::sample(world, p.x, p.z).water.is_some()
         });
-        let wants_visit = has_all_sea && comes_today && is_evening;
+        let wants_visit = has_all_sea && (self.rehearses || comes_today && is_evening);
         let any_visible = self.dolphins.iter().any(|a| a.pose().visible);
         let all_can_hide = self.dolphins.iter().all(|a| match &a.body {
             Body::Dolphin(d) => {
@@ -345,6 +359,7 @@ impl Pod {
 
     /// They are at home now, whatever the hour: for pictures.
     pub fn rehearse(&mut self, water: f32) {
+        self.rehearses = true;
         for (i, a) in self.dolphins.iter_mut().enumerate() {
             a.settled = true;
             if let Body::Dolphin(d) = &mut a.body {
@@ -1237,6 +1252,24 @@ impl Seal {
         let wants_rock = is_night || seen.low_tide >= 0.55;
 
         let here = Column::sample(world, self.swim.at.x, self.swim.at.z);
+        // Best of all on the flat place it has chosen (at low tide / night when safe) or in nearby water.
+        if wants_rock {
+            if let Some(rock) = self.rock {
+                if seen.player.distance(rock) > 13.5 {
+                    if let Some(g) = Column::sample(world, rock.x, rock.z).dry_ground() {
+                        self.swim.at = Vec3::new(rock.x, g, rock.z);
+                        self.on_land = true;
+                        self.under = false;
+                        self.mood = if seen.player.distance(self.swim.at) <= 25.0 {
+                            SealMood::HaulWatch
+                        } else {
+                            SealMood::HaulRest
+                        };
+                        return;
+                    }
+                }
+            }
+        }
         // If `home` is already on dry ground and the seal wants the rock, rest there if valid.
         if let Some(g) = here.dry_ground() {
             if (self.swim.at.y - g).abs() < 0.35 {
@@ -1262,24 +1295,6 @@ impl Seal {
                 return;
             }
         }
-        // Otherwise place cleanly on the rock (at low tide / night when safe) or in nearby water.
-        if wants_rock {
-            if let Some(rock) = self.rock {
-                if seen.player.distance(rock) > 13.5 {
-                    if let Some(g) = Column::sample(world, rock.x, rock.z).dry_ground() {
-                        self.swim.at = Vec3::new(rock.x, g, rock.z);
-                        self.on_land = true;
-                        self.under = false;
-                        self.mood = if seen.player.distance(self.swim.at) <= 25.0 {
-                            SealMood::HaulWatch
-                        } else {
-                            SealMood::HaulRest
-                        };
-                        return;
-                    }
-                }
-            }
-        }
         if let Some((spot, col)) = find_water_spot(world, home, 0.8)
             .or_else(|| find_water_spot(world, home, 0.25))
         {
@@ -1299,9 +1314,9 @@ impl Seal {
 
     fn refresh_rock(&mut self, world: &impl World, home: Vec3) {
         let mut best: Option<(f32, Vec3, Vec3)> = None;
-        let radii = [0.0, 2.0, 4.5, 8.0, 13.0, 19.0, 26.0];
+        let radii = [0.0, 1.2, 2.4, 3.8, 5.5, 8.0, 11.0, 15.0, 20.0, 26.0];
         for r in radii {
-            let steps = if r == 0.0 { 1 } else { 14 };
+            let steps = if r == 0.0 { 1 } else { 26 };
             for i in 0..steps {
                 let a = (i as f32) * (TAU / steps as f32);
                 let x = home.x + a.cos() * r;
@@ -1320,7 +1335,15 @@ impl Seal {
                 let sx = (gx1 - gx0) / (2.0 * e);
                 let sz = (gz1 - gz0) / (2.0 * e);
                 let slope = (sx * sx + sz * sz).sqrt();
-                if slope > 0.095 {
+                if slope > 0.14 {
+                    continue;
+                }
+                // Room for the whole of it: no edge and no hole within a metre and a bit.
+                let whole = (0..8).all(|k| {
+                    let (sin, cos) = (k as f32 * TAU / 8.0).sin_cos();
+                    world.ground(x + cos * 1.1, z + sin * 1.1).is_some_and(|v| (v - g).abs() < 0.24)
+                });
+                if !whole {
                     continue;
                 }
 
@@ -2819,6 +2842,17 @@ impl Mermaid {
         }
     }
 
+    /// How far she has come to trust you, 0 to 8, and the last evening that counted: to be kept between two games.
+    fn trust(&self) -> (u32, Option<u32>) {
+        (self.calm_visits, self.credited_evening)
+    }
+
+    /// Give her back what `trust` said.
+    fn remember(&mut self, (visits, evening): (u32, Option<u32>)) {
+        self.calm_visits = visits.min(8);
+        self.credited_evening = evening;
+    }
+
     /// Closest distance she will swim to when you sit still with the light out (`>= 6.0 m`).
     fn trusted_approach_dist(&self) -> f32 {
         match self.calm_visits {
@@ -4295,5 +4329,16 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn she_remembers_who_sat_still() {
+        let mut mermaid = Mermaid::new(Vec3::ZERO, 7);
+        let shy = mermaid.trusted_approach_dist();
+        mermaid.remember((4, Some(12)));
+        assert_eq!(mermaid.trust(), (4, Some(12)));
+        assert!(mermaid.trusted_approach_dist() < shy - 10.0);
+        mermaid.remember((900, None));
+        assert_eq!(mermaid.trust().0, 8);
     }
 }

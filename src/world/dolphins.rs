@@ -5,7 +5,7 @@
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
-use avian3d::prelude::SpatialQuery;
+use avian3d::prelude::{LayerMask, SpatialQuery, SpatialQueryFilter};
 
 use super::animals::{Event, Pod, Pose, Seen};
 use super::beasts::{Heights, Here};
@@ -16,7 +16,7 @@ use super::surf::Surf;
 use super::tiles::{Land, Plan, Raw};
 use super::water::Sea;
 use crate::area::{CurrentArea, InArea};
-use crate::player::PlayerCamera;
+use crate::player::{Player, PlayerCamera};
 use crate::state::AppState;
 use crate::switches::Switches;
 
@@ -34,7 +34,7 @@ struct Dolphins {
     before: Option<Vec3>,
 }
 
-/// Where the first of them is, and whether somebody wants them here at once, for a picture.
+/// Where the first of them is, on the surface over it, and whether somebody wants them here at once, for a picture.
 #[derive(Resource, Default)]
 pub struct PodAt {
     pub at: Vec3,
@@ -106,7 +106,7 @@ fn live(
     area: Res<CurrentArea>,
     space: SpatialQuery,
     (time, clock): (Res<Time>, Res<Clock>),
-    eye: Single<&Transform, With<PlayerCamera>>,
+    (eye, body): (Single<&Transform, With<PlayerCamera>>, Query<Entity, With<Player>>),
     mut shifts: MessageReader<Shifted>,
     mut splashes: MessageWriter<crate::world::Splash>,
     mut known: ResMut<PodAt>,
@@ -123,24 +123,30 @@ fn live(
     let speed = if speed.length() > 30.0 { Vec3::ZERO } else { speed };
     dolphins.before = Some(who);
     let level = sea.level().unwrap_or(middle);
-    if std::mem::take(&mut known.now) {
+    // For a picture the clock stands still: then they swim a second and a bit all at once.
+    let called = std::mem::take(&mut known.now);
+    if called {
         dolphins.pod.rehearse(level);
     }
     let first = dolphins.pod.pose()[0].at;
-    if dt <= 0.0 || first.distance(who) > SEEN + 150.0 {
+    if !called && first.distance(who) > SEEN + 150.0 {
         return;
     }
     let land = land.as_deref().and_then(|l| Some((l, plans.as_deref()?.get(&l.plan)?, raws.as_deref()?)));
-    let here = Here { sea: &sea, middle, surf: &surf, land, off: origin.patterns(), space: &space, heights: &dolphins.heights };
+    let solid = SpatialQueryFilter::from_mask(LayerMask::DEFAULT).with_excluded_entities(body.iter());
+    let here = Here { solid: &solid, sea: &sea, middle, surf: &surf, land, off: origin.patterns(), space: &space, heights: &dolphins.heights };
     let deep = here.bed(who.xz() + here.off).is_some_and(|bed| level - bed > 0.9);
     let seen = Seen { player: who, speed, swimming: deep && who.y < level + 0.6, hour: clock.hour, day: clock.day.max(0) as u32, ..default() };
-    for event in dolphins.pod.step(&here, &seen, dt) {
-        if let Event::Splash { at, strength } = event {
-            splashes.write(crate::world::Splash { at, strength });
+    let (steps, dt) = if called { (36, 1.0 / 30.0) } else { (usize::from(dt > 0.0), dt) };
+    for _ in 0..steps {
+        for event in dolphins.pod.step(&here, &seen, dt) {
+            if let Event::Splash { at, strength } = event {
+                splashes.write(crate::world::Splash { at, strength });
+            }
         }
     }
     let poses = dolphins.pod.pose();
-    known.at = poses[0].at;
+    known.at = poses[0].at.with_y(level);
     for (one, parts, mut at, mut shown) in &mut whole {
         let pose = &poses[one.0];
         let far = pose.at.distance(who);
