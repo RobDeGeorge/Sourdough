@@ -10,14 +10,19 @@ and a place can be left out: hill, stream, lagoon, dunes, cape.
 A recipe for `bake_tiles.py`: it may only use where a point is. y runs towards
 the sea (west), x north. The arch off the cape is no ground and comes later."""
 
+import importlib.util
 import os
 from functools import cache
+from pathlib import Path
 
 import numpy as np
 from land import Land, curve, mix, smooth
 
 ACROSS = float(os.environ.get("ISLAND", 450))  # metres, 300 to 600
 WITHOUT = set(filter(None, os.environ.get("LEAVE_OUT", "").split(",")))
+# What is not in the game for everybody yet: LAND_WITH=lab. Its pit would lie open while the switch `lab` is off.
+WITH = set(filter(None, os.environ.get("LAND_WITH", "").split(",")))
+assert WITH <= {"lab"}, WITH
 assert WITHOUT <= {"hill", "stream", "lagoon", "dunes", "cape"}, WITHOUT
 SIZE = 1024
 STEP = 0.5
@@ -467,6 +472,23 @@ def bar(land):
     land.sand_top = mix(land.sand_top, np.maximum(land.sand_top, 0.7), smooth(0.2, 0.7, on) * (land.z < 0.5))
 
 
+def lab(land):
+    """Note 68: the pit, the way down and the flanks for the laboratory on the headland, as `lab_ground.py` has them."""
+    if "lab" not in WITH:
+        return
+    spec = importlib.util.spec_from_file_location("lab_ground", Path(__file__).with_name("lab_ground.py"))
+    ground = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ground)
+    if not near(land, ground.MIDDLE[0], -ground.MIDDLE[1], 30):
+        return
+    before = land.z.copy()
+    land.z = ground.shaped(land.x, -land.y, land.z)
+    # Bare under the house and on the way down, or grass would stand on the floor; turf on the flanks.
+    land.path_weight = np.where(ground.within(land.x, -land.y), 1.0, land.path_weight)
+    if land.stone is not None:
+        land.stone = np.where(np.abs(land.z - before) > 0.02, 0.0, land.stone)
+
+
 def well(land):
     """The top of the islet made level for the well, and turf round it down to the sand."""
     (x, y), _ = KEPT["well"]
@@ -604,7 +626,14 @@ def stills(ground):
 
 def places():
     """For the game: [{name, at, wide}], in its axes; ground with nothing on it."""
-    return [{"name": n, "at": [round(x, 1), round(-y, 1)], "wide": wide} for n, (p, wide) in OPEN.items() for x, y in [far_off(p)]] \
+    lab = "lab" in WITH
+    # The lab stands in the middle of the headland's open spot: that stays free without a name, and one arrives before its door.
+    spots = [{"name": "headland", "at": [-142.0, 5.0], "wide": 3, "level": False}] if lab else []
+    for n, (p, wide) in OPEN.items():
+        x, y = far_off(p)
+        spot = {"at": [round(float(x), 1), round(float(-y), 1)], "wide": wide}
+        spots.append(spot | {"level": False} if lab and n == "headland" else {"name": n} | spot)
+    return spots \
         + [{"name": n, "at": [float(x), float(-y)], "wide": wide, "level": False} for n, ((x, y), wide) in KEPT.items()] \
         + [{"at": [round(float(x), 1), round(float(-y), 1)], "wide": COURSE_WIDE, "level": False} for x, y in np.linspace(*COURSE, 24)]
 
@@ -639,7 +668,7 @@ def after(land):
             worn = worn * smooth(land.sand_top - 0.1, land.sand_top + 0.9, land.z + land.noise(4, 2, 96) * 0.3)
             land.path_weight = np.maximum(before, worn)
     run(land)
-    for built in (cave, sill, steps, boardwalk, bar, well, camp, giants, tide_pools):
+    for built in (cave, sill, steps, boardwalk, bar, well, camp, giants, tide_pools, lab):
         built(land)
 
 
