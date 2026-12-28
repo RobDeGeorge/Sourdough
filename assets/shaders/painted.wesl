@@ -1792,22 +1792,32 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let near = 1.0 - smoothstep(3.0, 14.0, dist);
             let mid = 1.0 - smoothstep(12.0, 40.0, dist);
             let g = vec3<f32>(in.color.rg - 0.5, in.color.b * 8.0);
-            let sway = noise2(vec2<f32>(g.z * 1.6, g.x * 6.0)) * 0.022;
+            let sway = noise2(vec2<f32>(g.z * 1.6, g.x * 6.0)) * 0.022 + noise2(vec2<f32>(g.z * 5.0, g.y * 14.0 + g.x * 9.0)) * 0.007;
             let u = g.xy + sway;
-            // Grain in two directions across, so every side shows some.
-            let wide = noise2(vec2<f32>(u.x * 34.0, g.z * 1.1)) + noise2(vec2<f32>(u.y * 34.0 + 9.0, g.z * 1.1));
+            // How much of the fine detail one dot of the screen can hold: finer than that it broke up into pinstripes.
+            let foot = max(length(dpdx(g.xy)), length(dpdy(g.xy)));
+            let holds = 1.0 - smoothstep(0.0012, 0.0050, foot);
+            // Where the wood is rough and where the sea has rubbed it smooth: no stripe is as strong as the next.
+            let rough = smoothstep(-0.45, 0.55, noise2(vec2<f32>(g.z * 2.3 + 3.0, (u.x + u.y) * 11.0)));
+            let wide = noise2(vec2<f32>(u.x * 27.0, g.z * 1.7)) * 0.8 + noise2(vec2<f32>(u.y * 23.0 + 9.0, g.z * 1.4)) * 0.8 + noise2(vec2<f32>((u.x - u.y) * 61.0, g.z * 3.1)) * 0.5;
             var fine = 0.0;
-            if near > 0.0 { fine = noise2(vec2<f32>(u.x * 150.0, g.z * 3.0)) + noise2(vec2<f32>(u.y * 150.0 + 5.0, g.z * 3.0)); }
-            let line = noise2(vec2<f32>(u.x * 21.0 + 3.0, g.z * 0.7)) + noise2(vec2<f32>(u.y * 21.0, g.z * 0.7 + 4.0));
-            let split = (1.0 - smoothstep(0.0, 0.10, abs(line - 0.1))) * smoothstep(-0.1, 0.4, noise2(vec2<f32>(g.z * 2.2, u.x * 9.0 + u.y * 7.0)));
-            let old = smoothstep(0.1, 0.7, noise2(vec2<f32>(g.z * 1.3 + 7.0, u.x * 5.0 - u.y * 5.0)));
-            var c = mix(vec3<f32>(0.40, 0.355, 0.32), vec3<f32>(0.27, 0.205, 0.155), old * 0.75);
-            c *= 1.0 + wide * 0.15 * mid + fine * 0.11 * near;
-            c = mix(c, vec3<f32>(0.045, 0.032, 0.028), split * 0.85 * mid);
+            if near > 0.0 { fine = (noise2(vec2<f32>((u.x + u.y) * 190.0, g.z * 7.0)) + noise2(vec2<f32>((u.x - u.y) * 330.0 + 5.0, g.z * 13.0)) * 0.8) * holds; }
+            // Drying opens it along the grain: few cracks, long, running out thin at both ends.
+            let line = noise2(vec2<f32>(u.x * 17.0 + 3.0, g.z * 0.9)) + noise2(vec2<f32>(u.y * 17.0, g.z * 0.8 + 4.0));
+            let open = smoothstep(0.02, 0.60, noise2(vec2<f32>(g.z * 1.7, u.x * 7.0 + u.y * 6.0)));
+            let wider = foot * 14.0;
+            let split = (1.0 - smoothstep(0.0, 0.085 * open + wider + 0.001, abs(line - 0.1))) * open * 0.085 / (0.085 + wider * 0.6);
+            let old = smoothstep(0.0, 0.8, noise2(vec2<f32>(g.z * 1.3 + 7.0, u.x * 5.0 - u.y * 5.0)));
+            var c = mix(vec3<f32>(0.435, 0.405, 0.365), vec3<f32>(0.300, 0.240, 0.180), old * 0.70);
+            c *= 1.0 + wide * 0.10 * mid * (0.35 + 0.65 * rough) + fine * 0.17 * near * (0.4 + 0.6 * rough);
+            c = mix(c, vec3<f32>(0.050, 0.037, 0.029), split * 0.88 * mid);
+            // Sand stays lying in what looks up.
+            let sand = smoothstep(0.45, 0.95, pbr.N.y) * smoothstep(0.25, 0.75, noise2(place.xz * 9.0) + noise2(place.xz * 41.0) * 0.45) * mid;
+            c = mix(c, vec3<f32>(0.375, 0.300, 0.215) * (1.0 + noise2(place.xz * 170.0) * 0.2 * near), sand * 0.6);
             pbr.material.base_color = vec4<f32>(c, 1.0);
             pbr.material.perceptual_roughness = 0.92;
             pbr.material.reflectance = vec3<f32>(0.2);
-            pbr.N = bumped(pbr.N, p, near * (wide * 0.0016 + fine * 0.0006 - split * 0.006));
+            pbr.N = bumped(pbr.N, p, near * holds * (wide * 0.0010 * rough + fine * 0.0007 - split * 0.005));
         }
     }
     if surface.kind.x == 9.0 {
