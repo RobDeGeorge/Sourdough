@@ -1582,6 +1582,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         @if(VERTEX_UVS_A) {
             let dist = distance(p, view.world_position.xyz);
             let seen = 1.0 - smoothstep(10.0, 30.0, dist);
+            // How much of the way round one dot of the screen takes in: threads finer than that only flicker.
+            let dot_wide = max(abs(dpdx(in.uv.x)), abs(dpdy(in.uv.x)));
             // Plates are ragged, and each is a pile of thinner flakes.
             let torn = vec2<f32>(noise2(in.uv * 21.0), noise2(in.uv * 21.0 + 7.0)) * 0.30 + vec2<f32>(noise2(in.uv * 57.0), noise2(in.uv * 57.0 + 3.0)) * 0.13;
             let q = vec2<f32>(in.uv.x * 11.0, in.uv.y * 4.4) + vec2<f32>(noise2(in.uv * 5.0), noise2(in.uv * 5.0 + 7.0)) * 0.55 + torn;
@@ -1636,14 +1638,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 let along = in.uv.y + noise2(in.uv * vec2<f32>(1.1, 0.35)) * 0.6;
                 let part = in.uv.x + noise2(vec2<f32>(in.uv.x * 1.7, along * 0.42)) * 0.16;
                 let cord = noise2(vec2<f32>(part * 8.5, along * 0.50));
-                let strand = noise2(vec2<f32>(part * 27.0, along * 1.1 + 5.0));
+                let strand = noise2(vec2<f32>(part * 27.0, along * 1.1 + 5.0)) * (1.0 - smoothstep(0.25, 0.7, dot_wide * 27.0));
                 let cleft = 1.0 - smoothstep(0.0, 0.17, abs(cord + 0.10));
                 var fibre = 0.0;
-                if seen > 0.0 { fibre = noise2(vec2<f32>(part * 95.0, along * 2.6)); }
+                if seen > 0.0 { fibre = noise2(vec2<f32>(part * 95.0, along * 2.6)) * (1.0 - smoothstep(0.25, 0.7, dot_wide * 95.0)); }
                 let weather = smoothstep(-0.1, 0.55, noise2(in.uv * vec2<f32>(0.9, 0.21) + 13.0));
                 c = mix(vec3<f32>(0.172, 0.076, 0.045), vec3<f32>(0.150, 0.104, 0.080), weather * 0.75);
                 // An arm's length away the bark is all threads, some of them loose.
-                let close = 1.0 - smoothstep(0.7, 4.0, dist);
+                let close = (1.0 - smoothstep(0.7, 4.0, dist)) * (1.0 - smoothstep(0.25, 0.7, dot_wide * 310.0));
                 var thread = 0.0;
                 if close > 0.0 {
                     let wound = part + noise2(vec2<f32>(part * 6.0, along * 5.0)) * 0.012;
@@ -1660,12 +1662,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             if in.color.b > 0.1 && in.color.b < 0.2 && surface.kind.w != 5.0 {
                 // Rowan: a smooth silver-grey skin, short brown pores across it, grey-green lichen, a few cracks at the foot.
                 let sheen = noise2(in.uv * vec2<f32>(4.0, 1.4) + 3.0);
-                c = mix(vec3<f32>(0.150, 0.132, 0.112), vec3<f32>(0.232, 0.220, 0.200), smoothstep(-0.4, 0.5, sheen));
-                let pore = smoothstep(0.42, 0.62, noise2(in.uv * vec2<f32>(26.0, 120.0))) * seen;
+                c = mix(vec3<f32>(0.098, 0.082, 0.066), vec3<f32>(0.150, 0.138, 0.118), smoothstep(-0.4, 0.5, sheen));
+                let pore = smoothstep(0.42, 0.62, noise2(in.uv * vec2<f32>(34.0, 150.0))) * seen;
                 let lichen = smoothstep(0.20, 0.42, noise2(in.uv * vec2<f32>(9.0, 6.0) + 31.0) + noise2(in.uv * 40.0) * 0.25);
                 let split = (1.0 - smoothstep(0.0, 0.10, abs(noise2(in.uv * vec2<f32>(11.0, 1.6) + 5.0)))) * smoothstep(0.35, 0.8, stout);
-                c = mix(c, vec3<f32>(0.075, 0.052, 0.038), pore * 0.6);
-                c = mix(c, vec3<f32>(0.205, 0.225, 0.160), lichen * 0.45);
+                c = mix(c, vec3<f32>(0.075, 0.052, 0.038), pore * 0.35);
+                c = mix(c, vec3<f32>(0.130, 0.148, 0.098), lichen * 0.45);
                 c = mix(c, vec3<f32>(0.045, 0.036, 0.030), split * 0.7);
                 deep = -split * 0.006 - pore * 0.0008 + lichen * 0.0008;
             }
@@ -1674,8 +1676,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 // Oak: short grey ridges that split and join again like a net, and moss where
                 // the rain runs and nobody dries it: on top of the limbs and to the north.
                 let bent = in.uv + vec2<f32>(noise2(in.uv * vec2<f32>(6.0, 2.2)), noise2(in.uv * 4.0 + 9.0)) * vec2<f32>(0.05, 0.10);
-                let net = walls2(bent * vec2<f32>(15.0, 4.2));
-                let cleft = 1.0 - smoothstep(0.02, 0.26, net);
+                // Furrows run up the trunk, wander, part and die out; smaller ones between them. A net of cells would be a snake's skin.
+                let main = abs(noise2(bent * vec2<f32>(17.0, 2.6)) + 0.35 * noise2(bent * vec2<f32>(41.0, 9.0) + 3.0));
+                let small = abs(noise2(bent * vec2<f32>(38.0, 6.5) + 17.0));
+                let across = smoothstep(0.30, 0.55, noise2(bent * vec2<f32>(9.0, 27.0) + 8.0)) * 0.5;
+                let cleft = max(max(1.0 - smoothstep(0.0, 0.20, main), (1.0 - smoothstep(0.0, 0.14, small)) * 0.55), across * (1.0 - smoothstep(0.1, 0.5, main)));
                 var grain = 0.0;
                 if seen > 0.0 { grain = noise2(in.uv * vec2<f32>(70.0, 17.0)) + noise2(in.uv * 44.0) * 0.5; }
                 c = mix(vec3<f32>(0.128, 0.104, 0.082), vec3<f32>(0.176, 0.164, 0.144), smoothstep(-0.3, 0.45, noise2(in.uv * vec2<f32>(3.1, 1.2) + 4.0)));
