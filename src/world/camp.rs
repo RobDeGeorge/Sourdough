@@ -106,7 +106,7 @@ fn set_down(
     let (canvas, glass) = (named("Tent_Canvas"), named("Lantern_Glass"));
     // Its glass goes by its own flame, not by the nearest of the lamps that painted.wesl knows.
     if let Some(mut glass) = glass.as_ref().and_then(|g| painted.get_mut(g)) {
-        glass.extension.surface.kind.w = 0.0;
+        glass.extension.surface.by_itself();
     }
     let off = origin.here(IVec2::ZERO);
     let mut spot = |at: Vec2, high: f32, name: &str| {
@@ -188,7 +188,7 @@ mod tests {
             (Collider::cuboid(0.05, a.distance(b), 2.7), (a + b) / 2.0, Quat::from_rotation_arc(Vec3::Y, (b - a).normalize()))
         };
         let creeping = Collider::capsule(0.3, 0.5);
-        let hits = |x: f32| [-1.0, 1.0].map(slope).iter().any(|(c, at, turn)| contact_query::intersection_test(c, *at, *turn, &creeping, Vec3::new(x, 0.56, 0.0), Quat::IDENTITY).unwrap());
+        let hits = |x: f32| [-1.0, 1.0].map(slope).iter().any(|(c, at, turn)| avian3d::collision::collider::contact_query::intersection_test(c, *at, *turn, &creeping, Vec3::new(x, 0.56, 0.0), Quat::IDENTITY).unwrap());
         assert!(!hits(0.0) && !hits(0.15) && !hits(-0.15), "there is room to turn");
         assert!(hits(0.7), "the cloth holds one back");
         assert_eq!(body("Tent_Canvas"), Body::Air, "what is drawn has folds, and nobody is to be caught in them");
