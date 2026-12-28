@@ -61,6 +61,11 @@ pub struct Carried {
 const ALL: usize = 5;
 
 impl Carried {
+    /// What one would say of it, if it is in the hand.
+    pub fn held(&self) -> Option<&'static str> {
+        (self.place == Place::Hand).then_some(if self.name == "Hammer" { "War_Hammer" } else { self.name })
+    }
+
     /// For a picture: "Axe cut" is the axe in the hand; without a name it is the sword; "rack" puts all in their places.
     #[cfg(feature = "autotest")]
     pub fn show(&mut self, what: &str, at: &mut Transform) {
@@ -536,6 +541,14 @@ fn fly(mut commands: Commands, time: Res<Time>, mut straws: Query<(Entity, &mut 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_card_names_what_is_drawn_and_nothing_else() {
+        let held = |name, place| Carried { name, one: 0, place, rack: None }.held();
+        assert_eq!(held("Hammer", Place::Hand), Some("War_Hammer"));
+        assert_eq!(held("Portal_Gun", Place::Hand), Some("Portal_Gun"));
+        assert_eq!((held("Sword", Place::Belt), held("Axe", Place::Rack)), (None, None));
+    }
 
     #[test]
     fn one_goes_through_what_one_carries_and_then_has_empty_hands() {

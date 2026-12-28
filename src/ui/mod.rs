@@ -20,6 +20,7 @@ use crate::messages::ToUi;
 use crate::player::motion::Motion;
 use crate::player::{MoveMode, PlayerCamera};
 use crate::state::AppState;
+use crate::world::in_hand::Carried;
 use crate::world::loose::Hands;
 use crate::world::ship::Ship;
 
@@ -70,6 +71,7 @@ fn report_hud(
     nearby: Res<Nearby>,
     hands: Res<Hands>,
     names: Query<&Name>,
+    tools: Query<(&Carried, &Visibility)>,
     mut ui: MessageWriter<ToUi>,
 ) {
     let (mode, motion) = *player;
@@ -80,6 +82,10 @@ fn report_hud(
         feet: motion.feet().y,
         grounded: motion.ground.is_some(),
         nearby_id: nearby.0.as_ref().map(|n| n.id.clone()),
-        hand: hands.0.and_then(|e| names.get(e).ok()).map(|n| n.as_str().into()),
+        // Something picked up, or else the weapon that is drawn; put away in the ship's seat, it is not there.
+        hand: hands.0.and_then(|e| names.get(e).ok()).map(|n| n.as_str().into()).or_else(|| {
+            let drawn = tools.iter().filter(|(_, seen)| **seen != Visibility::Hidden);
+            drawn.filter_map(|(tool, _)| tool.held()).next().map(Into::into)
+        }),
     });
 }

@@ -363,6 +363,7 @@ mod tests {
     fn things_are_called_what_one_would_say() {
         assert_eq!(called("Loose_Oil_Can.002"), "Oil can");
         assert_eq!(called("Lantern"), "Lantern");
+        assert_eq!(called("War_Hammer"), "War hammer");
         assert_eq!(called("Crate_3"), "Crate");
         assert_eq!(called(""), "");
     }
