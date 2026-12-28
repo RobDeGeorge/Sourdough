@@ -278,7 +278,7 @@ H
 blend() {
   local log; log=$(mktemp)
   local status=0
-  blender --background "$@" >"$log" 2>&1 || status=$?
+  t_spare blender --background "$@" >"$log" 2>&1 || status=$?
   grep -E '^(note|PROBLEM|exported|created|Traceback|  File|[A-Za-z]*Error)' "$log" || true
   rm -f "$log"
   return $status
@@ -587,6 +587,13 @@ only_page() { as_live src assets Cargo.toml Cargo.lock tests ':!tests/web.mjs'; 
 # Speeds measured beside a busy processor are wrong. Long jobs that can wait are started with
 # `scripts/mt spare`, and stand still while something is measured. Pictures wait for it too.
 SPARE=mindtide-spare.slice
+# Inside it: what does not belong to the turn. This one alone stands still while the processor is hot (guard/cool.sh).
+SIDE=${MT_SIDE:-mindtide-spare-side.slice}
+keep_cool() {
+  [ -z "${MT_ALONE:-}" ] && ! systemctl --user -q is-active mt-cool.service || return 0
+  systemd-run --user --quiet --collect --unit=mt-cool -p ExecStopPost="-/usr/bin/systemctl --user thaw $SIDE" \
+    "$TOOLS/scripts/guard/cool.sh" "$SIDE" "$WORK/.cool.log" 2>/dev/null || true # somebody else was quicker
+}
 MEASURING=/home/kora/mindtide-board/.measuring
 # Is somebody waiting to measure? `hush` says so by a lock of its own. Scripts of our own only do `exec 8>.measuring; flock 8`,
 # and the system lets everybody who shares a lock go past one who wants it alone: with walks that overlapped, a job
@@ -749,7 +756,8 @@ t_spare() {
   [ $# -gt 0 ] || { echo "scripts/mt spare [--cap GB] <command ...>"; exit 1; }
   # While somebody measures, the slice is frozen and systemd starts nothing in it: it ends with 1
   # and says so only in the journal. So wait for that, and tell "never began" from "failed".
-  local began rc place="" starting="" area=${MINDTIDE_AREA:-}
+  local began rc place="" starting="" area=${MINDTIDE_AREA:-} slice=$SIDE
+  [ -z "${MT_ALONE:-}" ] || slice=$SPARE
   # A world of its own takes one of the places for walks, however it is started.
   if [ -z "${MT_PLACED:-}${MT_ALONE:-}" ]; then for a in "$@"; do
     case "$a" in MINDTIDE_AREA=*) area=${a#*=} ;; esac # as in: mt spare env MINDTIDE_AREA=... mindtide
@@ -758,12 +766,12 @@ t_spare() {
   began=$(mktemp -u "$TMPDIR/spare-XXXXXX")
   while :; do
     if ! flock -s -n "$MEASURING" true; then echo "somebody is measuring speed: this begins when they are done" >&2; flock -s "$MEASURING" true; fi
-    rc=0
-    systemd-run --user --scope --quiet --collect --slice="$SPARE" -p OOMPolicy=continue "${own[@]}" \
+    rc=0; keep_cool
+    systemd-run --user --scope --quiet --collect --slice="$slice" -p OOMPolicy=continue "${own[@]}" \
       nice -n 15 bash -c ': >"$0"; exec "$@"' "$began" "$@" || rc=$?
     if [ -e "$began" ]; then rm -f "$began"; return "$rc"; fi
     # The lock is let go a moment before the slice thaws, or somebody was quicker.
-    [ "$(systemctl --user show "$SPARE" -p FreezerState --value 2>/dev/null)" != running ] || { echo "FAIL  systemd did not start it ($rc): journalctl --user -n 5" >&2; return 1; }
+    [ "$(systemctl --user show "$slice" -p FreezerState --value 2>/dev/null)" != running ] || { echo "FAIL  systemd did not start it ($rc): journalctl --user -n 5" >&2; return 1; }
     sleep 2
   done
 }
