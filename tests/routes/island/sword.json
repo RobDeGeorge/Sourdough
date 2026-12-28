@@ -4,13 +4,13 @@
   {
    "name": "strike the post",
    "from": [
-    62.6,
-    5.4,
-    101.4
+    63.7,
+    5.6,
+    103.4
    ],
    "to": [
-    64.15,
-    101.9
+    64.9,
+    102.7
    ],
    "expect": "reach",
    "strike": true
