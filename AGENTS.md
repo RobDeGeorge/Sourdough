@@ -108,7 +108,7 @@ TOOLS
 - 12. Two failed looks and a feature is parked. Tell me and move on.
 - 13. No work on tools, launcher or queue unless something is broken and blocking a feature, except the jobs below.
 - 14. Every feature gets one review from another agent.
-- 15. (Changed by me, 27 December, evening.) Small updates (models, plants, colours, places) go live straight after the full check and one review. The 15 minute walk of the real game with sound, checking that sound load and memory don't keep climbing, comes before going live only for changes to the sound or the engine and for big ones such as TEST 4. One long walk with sound each night covers what is live; if something climbs, the last good version comes back.
+- 15. (Changed 27 December, evening, with the owner's yes in chat; the words are Maud's.) Small updates (models, plants, colours, places) go live straight after the full check and one review. The 15 minute walk of the real game with sound, checking that sound load and memory don't keep climbing, comes before going live only for changes to the sound or the engine and for big ones such as TEST 4. One long walk with sound each night covers what is live; if something climbs, the last good version comes back.
 - 16. If my top item hasn't moved in 2 hours, fix that first.
 - 17. New temp files, screenshots and test profiles go in ~/mindtide-work/.tmp, not /tmp. Don't move files a running job is using.
 - 18. Don't rewrite the queue. For one day, log how long each job waits and how long kora's card sits idle, then show me the numbers.
