@@ -296,8 +296,43 @@ for file, (x_, y_, z_), turn in (("boots.glb", (-0.80, -1.10, 0.034), 2.7), ("ju
         if o.type != "MESH":
             bpy.data.objects.remove(o)
 
+
+
+def towards_the_light(o):
+    """The pages came facing down: the game then lights them from below and they are black. Each piece is
+    turned to the side from which it can be seen freely."""
+    from mathutils.bvhtree import BVHTree
+    b = bmesh.new()
+    b.from_mesh(o.data)
+    tree = BVHTree.FromBMesh(b)
+    free = lambda f, way: tree.ray_cast(f.calc_center_median() + way * 0.0004, way)[0] is None
+    left, turned = set(b.faces), 0
+    while left:
+        part, edge = [], [left.pop()]
+        while edge:
+            f = edge.pop()
+            part.append(f)
+            for q_ in {q_ for e in f.edges for q_ in e.link_faces} & left:
+                left.discard(q_)
+                edge.append(q_)
+        if sum(f.calc_area() * (free(f, f.normal) - free(f, -f.normal)) for f in part) < 0:
+            bmesh.ops.reverse_faces(b, faces=part)
+            turned += 1
+    b.to_mesh(o.data)
+    b.free()
+    bpy.context.view_layer.objects.active = o
+    o.select_set(True)
+    bpy.ops.mesh.customdata_custom_splitnormals_clear()
+    o.data.shade_smooth()
+    o.data.set_sharp_from_angle(angle=math.radians(40))
+    print(o.name, "pieces turned", turned)
+
+
+for o in list(scene.objects):
+    if o.name.startswith("In_Book"):
+        towards_the_light(o)
 for m_ in bpy.data.materials:
-    if m_.name.startswith("Tent_Book"):  # some of its leaves face inwards: the game is to draw both sides
+    if m_.name.startswith("Tent_Book"):
         m_.use_backface_culling = False
 # The rucksack of camp.glb, which takes the place of the one there: it stood on a round bottom and seemed to float.
 # Now it is broad and heavy below, and dark where it meets the ground.
