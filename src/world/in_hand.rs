@@ -4,7 +4,9 @@
 //! Whoever wants to be struck reads `Struck`.
 
 use avian3d::prelude::*;
+use bevy::gltf::{Gltf, GltfMaterial, GltfMesh, GltfNode};
 use bevy::light::NotShadowCaster;
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
 use super::hearing::heard;
@@ -102,10 +104,10 @@ pub struct InHandPlugin;
 
 impl Plugin for InHandPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.add_systems(OnEnter(AppState::Building), send_for).add_systems(
             Update,
             (
-                set_up.run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)),
+                set_up.run_if(resource_exists::<Models>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)),
                 take.before(super::stones::throw).run_if(in_state(AppState::Playing)),
                 (wield, shake, fly).chain().after(CameraSystems).run_if(in_state(AppState::Playing)),
             ),
@@ -120,64 +122,30 @@ fn paint(area: &CurrentArea, kind: Kind, [r, g, b]: [f32; 3], rough: f32, metal:
     }
 }
 
-/// A stand-in until there is one from Blender: a blade with a ridge that narrows to its point.
-fn blade() -> Mesh {
-    let mut at: Vec<Vec3> = vec![];
-    let rows = [(0.10, 0.024), (0.40, 0.022), (0.72, 0.017), (0.82, 0.0)];
-    for pair in rows.windows(2) {
-        let ring = |(y, w): (f32, f32)| [Vec3::new(0.0, y, -w), Vec3::new(w * 0.16, y, 0.0), Vec3::new(0.0, y, w), Vec3::new(-w * 0.16, y, 0.0)];
-        let (a, b) = (ring(pair[0]), ring(pair[1]));
-        for k in 0..4 {
-            let n = (k + 1) % 4;
-            at.extend([a[k], b[n], a[n], a[k], b[k], b[n]]);
-        }
-    }
-    // Sides turned so that they face outward, each flat.
-    let mut up = vec![];
-    for face in at.chunks_mut(3) {
-        let middle = (face[0] + face[1] + face[2]) / 3.0;
-        let mut n = (face[1] - face[0]).cross(face[2] - face[0]).normalize_or_zero();
-        if n.dot(middle.with_y(0.0)) < 0.0 {
-            face.swap(1, 2);
-            n = -n;
-        }
-        up.extend([n; 3]);
-    }
-    let uv = at.iter().map(|p| [p.z, p.y]).collect::<Vec<_>>();
-    Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::RENDER_WORLD)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, up)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
-}
+/// The sword and the post it is tried on, from `models/weapons` (claude).
+#[derive(Resource)]
+struct Models([Handle<Gltf>; 2]);
+const FILES: [&str; 2] = ["things/sword.glb", "things/post.glb"];
 
-/// Stalks laid round the post and tied: `many` of them, between two heights.
-fn sheaf(many: u32, low: f32, high: f32) -> Mesh {
-    let mut all: Option<Mesh> = None;
-    for i in 0..many {
-        let r = |k: u32| pseudo_rand(i * 17 + k);
-        let (turn, far) = (r(0) * std::f32::consts::TAU, 0.075 + 0.055 * r(1));
-        let long = (high - low) * (0.80 + 0.35 * r(2));
-        let place = Transform::from_translation(Vec3::new(turn.cos() * far, (low + high) / 2.0 + (r(3) - 0.5) * 0.10, turn.sin() * far))
-            .with_rotation(Quat::from_euler(EulerRot::XYZ, (r(4) - 0.5) * 0.24, r(5) * 3.0, (r(6) - 0.5) * 0.24));
-        let one = Cuboid::new(0.009, long, 0.005).mesh().build().transformed_by(place);
-        match &mut all {
-            Some(all) => all.merge(&one).expect("all stalks are alike"),
-            None => all = Some(one),
-        }
+fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
+    commands.remove_resource::<Models>();
+    if area.def.tiles && switches.on(SWITCH) {
+        commands.insert_resource(Models(FILES.map(|file| assets.load(file))));
     }
-    all.expect("some straw")
 }
 
 fn set_up(
     mut commands: Commands,
     there: Query<(), With<Tool>>,
     (land, plans, raws, origin): (Res<Land>, Res<Assets<Plan>>, Res<Assets<Raw>>, Res<Origin>),
-    (area, switches): (Res<CurrentArea>, Res<Switches>),
+    (area, models, assets): (Res<CurrentArea>, Res<Models>, Res<AssetServer>),
+    (gltfs, nodes, shapes, looks): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>, Res<Assets<StandardMaterial>>),
     (mut meshes, mut painted): (ResMut<Assets<Mesh>>, ResMut<Assets<Painted>>),
 ) {
-    if !there.is_empty() || !area.def.tiles || !switches.on(SWITCH) {
+    if !there.is_empty() || !models.0.iter().all(|m| assets.is_loaded_with_dependencies(m)) {
         return;
     }
+    let [Some(sword_file), Some(post_file)] = [gltfs.get(&models.0[0]), gltfs.get(&models.0[1])] else { return };
     let Some(plan) = plans.get(&land.plan) else { return };
     let Some(middle) = plan.place("workshop") else { return };
     // Not before the ground there has come.
@@ -186,9 +154,9 @@ fn set_up(
     let foot = Vec3::new(middle.x + POST.x + off.x, ground.high, middle.y + POST.y + off.y);
 
     let mut look = |kind, colour, rough, metal| painted.add(paint(&area, kind, colour, rough, metal));
-    let (steel, brass) = (look(Kind::Plain, [0.52, 0.53, 0.55], 0.34, 0.9), look(Kind::Plain, [0.30, 0.20, 0.08], 0.45, 0.85));
-    let (leather, wood) = (look(Kind::Plain, [0.045, 0.024, 0.013], 0.75, 0.0), look(Kind::Wood, [0.16, 0.11, 0.07], 0.85, 0.0));
-    let (straw, rope) = (look(Kind::Plain, [0.40, 0.28, 0.10], 0.9, 0.0), look(Kind::Plain, [0.22, 0.16, 0.09], 0.95, 0.0));
+    let wood = look(Kind::Wood, [0.16, 0.11, 0.07], 0.85, 0.0);
+    let straw = look(Kind::Plain, [0.40, 0.28, 0.10], 0.9, 0.0);
+    let paints = [(FILES[0], sword_file), (FILES[1], post_file)].map(|(file, gltf)| super::yard::paints(file, gltf, &assets, &looks, &mut painted, &area));
     let mut mesh = |m: Mesh| meshes.add(m);
 
     let rack = Transform::from_translation(foot + RACK + Vec3::Y * 0.80).with_rotation(Quat::from_rotation_x(std::f32::consts::PI) * Quat::from_rotation_z(0.10));
@@ -203,28 +171,27 @@ fn set_up(
             Visibility::default(),
         ))
         .id();
-    for (shape, paint, at) in [
-        (blade(), &steel, Transform::default()),
-        (Cuboid::new(0.026, 0.020, 0.19).into(), &brass, Transform::from_xyz(0.0, 0.10, 0.0)),
-        (Cylinder::new(0.0145, 0.18).into(), &leather, Transform::from_xyz(0.0, 0.0, 0.0)),
-        (Sphere::new(0.024).into(), &brass, Transform::from_xyz(0.0, -0.105, 0.0)),
-    ] {
-        commands.spawn((Mesh3d(mesh(shape)), MeshMaterial3d(paint.clone()), at, NotShadowCaster, ChildOf(sword)));
+    let pieces = |gltf: &Gltf, paints: &HashMap<AssetId<GltfMaterial>, Handle<Painted>>| -> Vec<(Handle<Mesh>, Handle<Painted>, Transform)> {
+        let mut all = vec![];
+        for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
+            for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
+                if let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) {
+                    all.push((part.mesh.clone(), paint.clone(), node.transform));
+                }
+            }
+        }
+        all
+    };
+    for (shape, paint, at) in pieces(sword_file, &paints[0]) {
+        commands.spawn((Mesh3d(shape), MeshMaterial3d(paint), at, NotShadowCaster, ChildOf(sword)));
     }
 
     let post = commands
         .spawn((InArea, Name::new("Practice_Post"), Switch::new(SWITCH), Post::default(), Transform::from_translation(foot), Visibility::default(), RigidBody::Static, Collider::compound(vec![(Vec3::Y * TALL / 2.0, Quat::IDENTITY, Collider::cylinder(0.13, TALL))])))
         .id();
     let shaking = commands.spawn((Shakes, Transform::default(), Visibility::default(), ChildOf(post))).id();
-    for (shape, paint, at) in [
-        (Cylinder::new(0.075, TALL + 0.3).into(), &wood, Transform::from_xyz(0.0, TALL / 2.0 - 0.15, 0.0)),
-        (sheaf(230, 0.62, 1.12), &straw, Transform::default()),
-        (sheaf(200, 1.16, 1.60), &straw, Transform::default()),
-        (Torus::new(0.115, 0.137).into(), &rope, Transform::from_xyz(0.0, 0.76, 0.0)),
-        (Torus::new(0.115, 0.137).into(), &rope, Transform::from_xyz(0.0, 1.02, 0.0)),
-        (Torus::new(0.112, 0.134).into(), &rope, Transform::from_xyz(0.0, 1.38, 0.0)),
-    ] {
-        commands.spawn((Mesh3d(mesh(shape)), MeshMaterial3d(paint.clone()), at, ChildOf(shaking)));
+    for (shape, paint, at) in pieces(post_file, &paints[1]) {
+        commands.spawn((Mesh3d(shape), MeshMaterial3d(paint), at, ChildOf(shaking)));
     }
     commands.insert_resource(Bundle { straw: mesh(Cuboid::new(0.007, 0.16, 0.004).into()), look: straw });
 }
