@@ -49,7 +49,7 @@ enum Place {
 }
 
 #[derive(Component)]
-struct Tool {
+pub struct Tool {
     heft: Heft,
     place: Place,
     rack: Transform,
@@ -60,6 +60,25 @@ struct Tool {
     /// This blow has struck, or gone into water, already.
     done: bool,
     wet: bool,
+    /// For a picture: it stays as it is.
+    still: bool,
+}
+
+impl Tool {
+    /// Held for a picture as in one moment of a blow: "held", "drawn", "cut", "heavy" or "block"; anything else: in its place.
+    #[cfg(feature = "autotest")]
+    pub fn show(&mut self, what: &str) {
+        (self.swing, self.still, self.place) = (Swing::default(), true, if what == "rack" { Place::Rack } else { Place::Hand });
+        let mut run = |told: Told, steps: u32| (0..steps).for_each(|_| self.swing.step(&self.heft, told, 1.0 / 120.0));
+        let pressed = Told { pressed: true, held: true, ..default() };
+        match what {
+            "drawn" => { run(pressed, 1); run(Told { held: true, ..default() }, 16) }
+            "cut" => { run(pressed, 1); run(default(), 23) }
+            "heavy" => { run(pressed, 1); run(Told { held: true, ..default() }, 90) }
+            "block" => run(Told { block: true, ..default() }, 40),
+            _ => {}
+        }
+    }
 }
 
 #[derive(Component, Default)]
@@ -188,7 +207,7 @@ fn set_up(
             InArea,
             Name::new("Sword"),
             Switch::new(SWITCH),
-            Tool { heft: SWORD, place: Place::Rack, rack, swing: default(), sway: default(), edge: None, done: false, wet: false },
+            Tool { heft: SWORD, place: Place::Rack, rack, swing: default(), sway: default(), edge: None, done: false, wet: false, still: false },
             rack,
             Visibility::default(),
         ))
@@ -271,13 +290,15 @@ fn wield(
         }
         let dt = time.delta_secs();
         let was = tool.swing.cutting();
-        tool.swing.step(&tool.heft, Told { pressed: intent.use_hand, held: intent.using, block: intent.second }, dt);
+        if !tool.still {
+            tool.swing.step(&tool.heft, Told { pressed: intent.use_hand, held: intent.using, block: intent.second }, dt);
+        }
         let pace = if motion.ground.is_some() { motion.vel.with_y(0.0).length() } else { 0.0 };
         tool.sway.step(&tool.heft, Vec2::new(intent.yaw, intent.pitch), pace, dt);
         let pose = tool.sway.put_on(tool.swing.pose());
         *at = Transform { translation: camera.transform_point(pose.at), rotation: camera.rotation * pose.turn, scale: Vec3::ONE };
 
-        let Some(blow) = tool.swing.cutting() else {
+        let Some(blow) = tool.swing.cutting().filter(|_| !tool.still) else {
             tool.edge = None;
             continue;
         };

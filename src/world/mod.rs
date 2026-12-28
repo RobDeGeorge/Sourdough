@@ -31,7 +31,7 @@ pub mod hand_lamp;
 mod hanging;
 mod hearing;
 pub mod herbs;
-mod in_hand;
+pub mod in_hand;
 mod indoors;
 pub mod lamps;
 pub mod lights;
