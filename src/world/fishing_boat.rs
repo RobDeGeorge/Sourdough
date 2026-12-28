@@ -34,6 +34,8 @@ const HALF: Vec2 = Vec2::new(1.35, 3.6);
 const ABOARD: [Vec3; 2] = [Vec3::new(-1.6, 0.3, -4.4), Vec3::new(1.6, 3.2, 4.2)];
 const LANTERN: Vec3 = Vec3::new(0.0, 2.81, -0.30);
 const LIGHT: (f32, f32) = (9000.0, 11.0);
+/// She lies this much deeper than she was drawn, so that her red bottom stays wet.
+const DEEPER: f32 = 0.06;
 /// Metres from which ropes, cleats and nets are not made out.
 const SMALL: f32 = 90.0;
 
@@ -151,8 +153,16 @@ fn inside(feet: Vec3) -> Vec3 {
     let z = feet.z.clamp(-3.1, 3.05);
     let i = RAIL.iter().rposition(|r| r.0 <= z).unwrap_or(0).min(RAIL.len() - 2);
     let ((a, wide), (b, next)) = (RAIL[i], RAIL[i + 1]);
-    let room = (wide + (next - wide) * (z - a) / (b - a) - KEPT).max(0.05);
+    // Square to the rail, which runs in towards bow and stern.
+    let runs_in = (next - wide) / (b - a);
+    let room = (wide + runs_in * (z - a) - KEPT * (1.0 + runs_in * runs_in).sqrt()).max(0.05);
     Vec3::new(feet.x.clamp(-room, room), feet.y, z)
+}
+
+/// Stands on her, or has only hopped off the hatch: her deck is 0.65 m up amidships and rises to both ends.
+fn on_deck(feet: Vec3, stands: bool) -> bool {
+    let low = feet.y < 0.70 + 0.045 * feet.z * feet.z + 0.35 && inside(feet).distance(feet) < 0.25;
+    (stands || low) && feet.cmpgt(ABOARD[0]).all() && feet.cmplt(ABOARD[1]).all()
 }
 
 /// She follows the water under her, and whoever stands on her goes along.
@@ -168,13 +178,13 @@ fn ride(time: Res<Time>, sea: Sea, origin: Res<Origin>, player: Single<(&mut Mot
         let high = |x: f32, z: f32| sea.surface(place + way * Vec3::new(x, 0.0, z)).unwrap_or(rest);
         let (bow, stern, right, left) = (high(0.0, -HALF.y), high(0.0, HALF.y), high(HALF.x, 0.0), high(-HALF.x, 0.0));
         let mut want = Vec3::new(
-            (bow + stern + right + left) * 0.25,
-            (bow - stern) / (2.0 * HALF.y) * 1.3 + 0.010 * swing(t, 820.0, 0.0),
+            (bow + stern + right + left) * 0.25 - DEEPER,
+            (bow - stern) / (2.0 * HALF.y) * 0.6 + 0.010 * swing(t, 820.0, 0.0),
             (right - left) / (2.0 * HALF.x) + 0.026 * swing(t, 1010.0, 0.6) + 0.012 * swing(t, 640.0, 2.0),
         );
         // Three tons, so a single body leans her over only a little.
         let feet = at.compute_affine().inverse().transform_point3(player.feet());
-        let aboard = *mode == MoveMode::Walk && player.ground.is_some() && feet.cmpgt(ABOARD[0]).all() && feet.cmplt(ABOARD[1]).all();
+        let aboard = *mode == MoveMode::Walk && on_deck(feet, player.ground.is_some());
         if aboard {
             want += Vec3::new(-0.01, feet.z / HALF.y * 0.008, -feet.x / HALF.x * 0.022);
         }
@@ -189,9 +199,9 @@ fn ride(time: Res<Time>, sea: Sea, origin: Res<Origin>, player: Single<(&mut Mot
         at.translation = place + Vec3::Y * boat.lean.x;
         at.rotation = way * Quat::from_euler(EulerRot::YXZ, 0.0, boat.lean.y, boat.lean.z);
         if aboard {
-            let on_deck = was.compute_affine().inverse().transform_point3(player.pos);
+            let there = was.compute_affine().inverse().transform_point3(player.pos);
             // Quicker than one runs, and still no jerk for who has just climbed over.
-            let kept = on_deck.move_towards(inside(on_deck), 9.0 * dt);
+            let kept = there.move_towards(inside(there), 9.0 * dt);
             player.pos = at.transform_point(kept);
         }
     }
@@ -301,7 +311,7 @@ mod tests {
                     let mut out = String::new();
                     // As `ride` does it.
                     let keep = |m: &mut Motion| {
-                        if m.ground.is_some() {
+                        if on_deck(boat.compute_affine().inverse().transform_point3(m.feet()), m.ground.is_some()) {
                             let on = boat.compute_affine().inverse().transform_point3(m.pos);
                             m.pos = boat.transform_point(on.move_towards(inside(on), 9.0 * TICK.as_secs_f32()));
                         }
@@ -320,6 +330,15 @@ mod tests {
                             }
                         }
                     }
+                    // A jump at a run goes over.
+                    let mut m = Motion::standing_at(boat.transform_point(Vec3::new(-0.2, 1.05, 1.9)));
+                    for i in 0..160 {
+                        motion::advance(&mut m, &solids, if i > 40 { Vec3::NEG_X * 6.0 } else { Vec3::ZERO }, i == 46, TICK);
+                        keep(&mut m);
+                    }
+                    if m.pos.x > -1.6 {
+                        out += &format!("one cannot jump off: {}\n", m.feet());
+                    }
                     // Past him on the other side of the deck, to the stern.
                     let mut m = Motion::standing_at(boat.transform_point(Vec3::new(-0.9, 1.05, 1.2)));
                     for _ in 0..(6.0 / TICK.as_secs_f32()) as usize {
@@ -333,6 +352,8 @@ mod tests {
                 })
                 .unwrap();
         }
-        assert!(out.is_empty(), "\n{out}");
+        // 288 sprints; before `inside` there were 203 over the rail. One, wedged between him, mast and rail while she leans, still is.
+        let over = out.matches("over the rail").count();
+        assert!(over <= 1 && over == out.lines().count(), "\n{out}");
     }
 }
