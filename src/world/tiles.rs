@@ -52,9 +52,9 @@ const BED: usize = 4;
 const PER_FRAME: f32 = 0.002;
 /// Squares whose grass other threads grow at the same time.
 const MEADOWS_AT_ONCE: usize = 6;
-/// Metres a second by which grass comes and goes at its far end, when the land beyond has been grown, or has not.
-const COMES: f32 = 6.0;
-const GOES: f32 = 90.0;
+/// Grass that comes late, further than this from the eye, rises out of the ground: from so deep, in so many seconds.
+const RISES_FROM: f32 = 40.0;
+const RISES: (f32, f32) = (1.2, 1.5);
 /// Land is made ready where one will be in so many seconds, and no more metres ahead than this.
 const LEAD: f32 = 1.6;
 const LEAD_MOST: f32 = 64.0;
@@ -344,10 +344,6 @@ pub struct Land {
     /// Where the eye was when it was last decided what to draw.
     looked: Option<Vec3>,
     wanted: Vec<Square>,
-    /// So far from the eye everything has been grown, and so far it is shown: a square that is bare as
-    /// yet beside one that is not would stand out as one.
-    full: f32,
-    shown: f32,
     /// How far ahead one will be soon, for whoever flies fast, and where one was a moment ago.
     lead: Vec3,
     was: Option<Vec3>,
@@ -500,7 +496,7 @@ impl Plugin for TilesPlugin {
             .add_systems(PreUpdate, move_along.run_if(resource_exists::<Land>))
             // After the hour has been told to every surface, which does not know of this.
             .add_systems(PostUpdate, tell_the_grass.run_if(resource_exists::<Land>))
-            .add_systems(Update, (lead, choose, draw, set_down, hold, plant, fall_behind).chain().run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
+            .add_systems(Update, (lead, choose, draw, set_down, hold, plant, rise, fall_behind).chain().run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
     }
 }
 
@@ -529,8 +525,6 @@ fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea
         grass_paint: GrassPaint::new(&area, &mut painted, &switches),
         looked: None,
         wanted: vec![],
-        full: 0.0,
-        shown: 0.0,
         lead: Vec3::ZERO,
         was: None,
     });
@@ -779,12 +773,6 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
     // Whatever is or will be nearest first.
     let first = |s: &Square| away(s).min(soon(s));
     near.sort_by(|a, b| first(a).total_cmp(&first(b)));
-    // Those that have no ground yet count too.
-    let full = (-most..=most)
-        .flat_map(|x| (-most..=most).map(move |y| Square { x: here.x + x, y: here.y + y, ..here }))
-        .filter(|s| Land::on_map(plan, *s) && !meadows.get(s).is_some_and(|m| m.done))
-        .map(|s| away(&s))
-        .fold(reach, f32::min);
     let one_thread = *super::grove::ONE_THREAD;
     let mut coming = meadows.values().filter(|m| m.coming.is_some()).count();
     let mut handed = 0;
@@ -831,8 +819,12 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
                         handed += mesh.count_vertices();
                         // From the numbers of patterns to here.
                         let off = origin.here(s.least()) - frame(s.least());
-                        let at = at + Vec3::new(off.x, 0.0, off.y);
+                        let late = away(&s) > RISES_FROM;
+                        let at = at + Vec3::new(off.x, if late { -RISES.0 } else { 0.0 }, off.y);
                         let part = commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen)).id();
+                        if late {
+                            commands.entity(part).insert(Rising(0.0));
+                        }
                         if let Some(size) = size {
                             commands.entity(part).insert((size, NoAutoAabb));
                         }
@@ -850,22 +842,32 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
         }
     }
     land.grass = meadows;
-    land.full = full;
 }
 
-/// How far things grow all round, told to what grows, a little at a time.
-fn tell_the_grass(mut land: ResMut<Land>, time: Res<Time>, mut painted: ResMut<Assets<Painted>>) {
-    let by = time.delta_secs();
-    let shown = land.shown + (land.full - land.shown).clamp(-GOES * by, COMES * by);
-    land.shown = shown;
-    // Nought says that nothing is held back.
-    let says = shown.max(0.5);
+/// A piece of meadow on its way up, and how much of the way it has gone.
+#[derive(Component)]
+struct Rising(f32);
+
+fn rise(mut commands: Commands, time: Res<Time>, mut rising: Query<(Entity, &mut Rising, &mut Transform)>) {
+    let ease = |t: f32| t * t * (3.0 - 2.0 * t);
+    for (part, mut way, mut place) in &mut rising {
+        let next = (way.0 + time.delta_secs() / RISES.1).min(1.0);
+        // By steps, for the whole world may be moved meanwhile.
+        place.translation.y += RISES.0 * (ease(next) - ease(way.0));
+        way.0 = next;
+        if next >= 1.0 {
+            commands.entity(part).remove::<Rising>();
+        }
+    }
+}
+
+/// On land in tiles flowers too go under before the last square of them: `ends` in painted.wesl.
+fn tell_the_grass(land: Res<Land>, mut painted: ResMut<Assets<Painted>>) {
     for paint in land.grass_paint.all() {
-        // Asking to change it is dear, so only where it says something else.
-        if painted.get(paint).is_some_and(|m| (m.extension.air.sky[3].w - says).abs() > 0.4)
+        if painted.get(paint).is_some_and(|m| m.extension.air.sky[3].w == 0.0)
             && let Some(mut m) = painted.get_mut(paint)
         {
-            m.extension.air.sky[3].w = says;
+            m.extension.air.sky[3].w = 1.0;
         }
     }
 }

@@ -182,10 +182,9 @@ fn middle_of(instance: u32, model: mat4x4<f32>) -> vec4<f32> {
 fn further(metres: f32) -> f32 { return metres + min(metres, 30.0) * (max(air.sky[2].w, 1.0) - 1.0); }
 
 // Where one plant is gone, each at a distance of its own over the last third, so that no line shows where all of
-// them end. Nowhere beyond what has been grown all round: `Land::full` in src/world/tiles.rs.
+// them end.
 fn ends(metres: f32, luck: f32, at: vec2<f32>) -> f32 {
-    let full = select(100000.0, air.sky[3].w, air.sky[3].w > 0.0);
-    return min(further(metres), full) * clamp(mix(0.62, 1.0, luck) + 0.10 * noise2(at * 0.11), 0.55, 1.0);
+    return further(metres) * clamp(mix(0.62, 1.0, luck) + 0.10 * noise2(at * 0.11), 0.55, 1.0);
 }
 fn sunk(end: f32, far: f32) -> f32 { return smoothstep(end * 0.80, end, far); }
 
@@ -212,9 +211,9 @@ fn vertex(raw: Vertex) -> VertexOutput {
                 let luck = fract(v.color.g * 57.31);
                 // Short turf, which says at most 0.3, goes first: `blade` in grass.rs.
                 if v.color.b < 0.315 {
-                    out.world_position.y -= v.color.b * 2.2 * sunk(ends(30.0, luck, p.xz), far);
+                    out.world_position.y -= v.color.b * 2.2 * sunk(ends(34.0, luck, p.xz), far);
                 } else {
-                    out.world_position.y -= v.color.b * sunk(ends(54.0, luck, p.xz), far);
+                    out.world_position.y -= v.color.b * sunk(ends(58.0, luck, p.xz), far);
                 }
             }
             if surface.kind.x == 13.0 {
@@ -222,7 +221,7 @@ fn vertex(raw: Vertex) -> VertexOutput {
                 // `EARLY` in herbs.rs: half the small ones go first.
                 let early = abs(v.color.b - 0.45) < 0.02 || abs(v.color.b - 0.95) < 0.02;
                 let small = select(12.0, 8.0, early);
-                let gone = select(small, 29.0, v.color.b < 0.4 || abs(v.color.b - 0.7) < 0.1);
+                let gone = select(small, 33.0, v.color.b < 0.4 || abs(v.color.b - 0.7) < 0.1);
                 out.world_position.y -= 0.16 * sunk(ends(gone, fract(v.color.g * 57.31), p.xz), far);
             }
             out.world_position.x += push;
@@ -503,7 +502,7 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
         }
     }
     // Where the last mallow leaves go, the ground takes over their dark patches, or a line shows where they stop.
-    let leaves_end = ends(29.0, 1.0, p.xz);
+    let leaves_end = ends(33.0, 1.0, p.xz);
     if weights.g > 0.3 && from_eye > leaves_end * 0.5 && from_eye < 400.0 && lie > 0.66 {
         let many = mallow_at(p.xz, 1.0 - weights.r - weights.g) * weights.g * smoothstep(0.66, 0.78, lie);
         if many > 0.0 {
