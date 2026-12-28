@@ -115,7 +115,7 @@ impl Default for Moves {
 }
 
 /// A Ctrl pressed before landing counts for so long.
-const EARLY: f32 = 0.5;
+const EARLY: f32 = 0.9;
 
 /// What is asked for in this tick.
 #[derive(Clone, Copy)]

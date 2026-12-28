@@ -68,6 +68,9 @@ struct Leg {
     /// Before that, pick up what we are looking at.
     #[serde(default)]
     grab: bool,
+    /// Sprint there, and press these as each point is passed: `["jump", [x, z]]` or `["crouch", [x, z]]`.
+    #[serde(default)]
+    sprint: Option<Vec<(String, [f32; 2])>>,
     /// By the end, the object with this name must have moved half a metre.
     #[serde(default)]
     moves: Option<String>,
@@ -157,6 +160,8 @@ struct Run {
     furthest: f32,
     /// How many of the leg's `through` are behind us.
     past: usize,
+    /// And how many of the keys in its `sprint`.
+    keyed: usize,
     /// Most it was pushed to one side of the straight line.
     aside: f32,
     rescued: bool,
@@ -494,6 +499,7 @@ impl Plugin for AutotestPlugin {
             last: Vec3::ZERO,
             furthest: 0.0,
             past: 0,
+            keyed: 0,
             aside: 0.0,
             rescued: false,
             thing_was: None,
@@ -812,6 +818,7 @@ fn drive(
         run.last = motion.pos;
         run.furthest = 0.0;
         run.past = 0;
+        run.keyed = 0;
         run.aside = 0.0;
         run.rescued = false;
         run.thing_was = thing;
@@ -842,6 +849,14 @@ fn drive(
         let down = leg.dive.map_or(0.0, |d| (from.y - (sea.here(from).map_or(sea.tide.height, |(_, level)| level) - d)).clamp(-2.0, 2.0));
         intent.look_towards(from, goal - Vec3::Y * down);
         intent.travel = Vec3::Z;
+        intent.sprint = leg.sprint.is_some();
+        if let Some((key, at)) = leg.sprint.as_ref().and_then(|keys| keys.get(run.keyed))
+            && Vec2::from(*at).distance(from.xz()) < 0.4
+        {
+            println!("      {key} at {:.1?}, feet at {:.2}, {:.1} m/s", from.xz(), motion.feet().y, motion.vel.with_y(0.0).length());
+            (intent.jump, intent.crouch) = (key == "jump", key == "crouch");
+            run.keyed += 1;
+        }
         return;
     }
 
