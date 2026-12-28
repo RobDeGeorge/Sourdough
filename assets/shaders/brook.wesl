@@ -15,6 +15,7 @@ import super::sea_life::{ring_light, ring_wave, rings_capped, rings_gather, ring
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+    if in.color.a < -3.0 { return boiling(in); }
     let t = globals.time;
     let p = in.world_position.xyz;
     let eye = view.world_position.xyz;
@@ -22,10 +23,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let dist = length(to_eye);
     let V = to_eye / max(dist, 0.001);
     let depth = in.color.r * 2.0;
-    let torn = in.color.g;
+    // In a pool under a fall it says how near that comes down, and the way (uv_b) is the way out from there.
+    let struck = select(0.0, in.color.g, in.color.b > 0.99 && in.color.a > -0.5);
+    let torn = in.color.g - struck;
     let still = min(in.color.b, 1.0); // 1 in the pool, 0 where it runs
     let dark = clamp(in.color.b - 1.0, 0.0, 1.0); // 1 in the cave, where no sky is to be mirrored
-    let fallen = max(in.color.a, 0.0); // 0 where it does not fall, 1 after ten metres
+    let fallen = max(in.color.a, 0.0); // 0 where it does not fall, 1 after eleven metres
     let bare = clamp(-in.color.a, 0.0, 1.0); // 1 on the bare hill, with no banks to mirror
     let high = clamp(-in.color.a - 1.0, 0.0, 1.0); // 1 on the pond up on the hill, with nothing round it but sky
     let falling = smoothstep(0.0, 0.1, fallen);
@@ -59,7 +62,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // Thin water has no room for waves.
     lean *= mix(1.0, 0.4 + 0.6 * smoothstep(0.03, 0.20, depth), 1.0 - still);
     let across = vec2<f32>(-flow.y, flow.x);
-    let tilt = mix(across * lean.x + flow * lean.y, waves.xy * (0.35 + 0.65 * smoothstep(0.02, 0.20, depth)), runs);
+    let tilted = mix(across * lean.x + flow * lean.y, waves.xy * (0.35 + 0.65 * smoothstep(0.02, 0.20, depth)), runs);
+    // Rings go out from where a fall strikes, none of them quite round nor like the last.
+    let tilt = tilted + flow * rings_of_fall(struck, flow, t);
     // What legs, stones and swimmers do to it.
     var answer = vec4<f32>(0.0);
     var narrow = vec3<f32>(0.0);
@@ -138,9 +143,13 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         + some(vec2<f32>(q.x * 27.0, way * 6.0 + 9.0)) * 0.25;
     let boil = some(q * 1.7 + vec2<f32>(t * 0.35, -t * 0.28)) * 0.45 + some(q * 4.6 + vec2<f32>(-t * 0.8, t * 0.9)) * 0.33
         + some(q * 12.0 + vec2<f32>(t * 1.4, t * 1.1)) * 0.22;
-    // In a fall they are short, and hang in strands that part further down.
-    let strand = some(vec2<f32>(q.x * 2.3 + 7.0, way * 1.9));
-    let drops = some(vec2<f32>(q.x * 8.0, way * 6.0)) * 0.55 + some(vec2<f32>(q.x * 21.0 + 3.0, way * 13.0)) * 0.45;
+    // In a fall they are short, and hang in strands that part further down and wander. In metres, not in seconds:
+    // the water is so fast at the foot that whatever goes by seconds is drawn out there into straight stripes.
+    let down_m = max(fallen - 0.1, 0.0) * 12.5;
+    let other = select(0.0, in.uv_b.y * 0.077, in.uv_b.y > 50.0); // each of its narrow veils has a part of its own: `strands`
+    let hangs = q.x + 0.22 * noise2(vec2<f32>(down_m * 0.55 - t * 1.7, other)) * (0.3 + 2.0 * fallen);
+    let strand = some(vec2<f32>(hangs * 3.1 + 7.0 + other, down_m * 0.16 - t * 0.9));
+    let drops = some(vec2<f32>(hangs * 7.0 + other, down_m * 0.75 - t * 4.2)) * 0.50 + some(vec2<f32>(hangs * 17.0 + 3.0, down_m * 1.9 - t * 9.0)) * 0.50;
     let grain = mix(mix(mix(threads, waves.w, runs), strand * 0.45 + drops * 0.55, falling), boil, still * (1.0 - runs));
     // Where it runs over stones that lie shallow: small white water that stays in its place.
     // Bent and turned, or the squares of the noise show.
@@ -205,7 +214,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let sheet = clamp(1.0 - exp(-depth * mix(6.0, 1.9, still)) + 0.05 + fresnel * 0.9 + foam, 0.0, 1.0);
     // Falling water has no straight sides, and holes, more of them further down.
     let side = abs(q.x) / 1.27;
-    let least = mix(0.10, 0.70, smoothstep(0.30, 1.0, side)) + fallen * 0.16;
+    let least = mix(0.22, 0.74, smoothstep(0.25, 1.0, side)) + fallen * 0.20;
     let whole = smoothstep(least - 0.13, least + 0.13, strand * 0.55 + drops * 0.45);
     // The bed is in the colour already, so nothing of the rock below shows but at the very shore.
     let whole_bed = mix(sheet, 1.0, bedded);
@@ -237,6 +246,62 @@ fn from_below(p: vec3<f32>, eye: vec3<f32>, D: vec3<f32>, N: vec3<f32>, dist: f3
         hides = mix(1.0, 0.62, gets_in.g);
     }
     return vec4<f32>(through_sea(color, p, eye, deep), max(hides, 1.0 - exp(-dist * 0.10)));
+}
+
+// How much the water leans outward, `struck` as the pool's mesh tells it.
+fn rings_of_fall(struck: f32, out: vec2<f32>, t: f32) -> f32 {
+    if struck <= 0.0 { return 0.0; }
+    let far = (1.0 - struck) * 8.0;
+    let uneven = noise2(out * 1.7 + t * 0.21) * 1.3 + noise2(out * 4.1 - t * 0.33) * 0.6;
+    let weak = exp(-far * 0.42) * smoothstep(0.0, 0.12, struck);
+    return (cos(far * 7.5 - t * 6.4 + uneven) * 0.075 + cos(far * 13.0 - t * 9.7 + uneven * 2.0) * 0.045) * weak;
+}
+
+// How white water would lie here, 0 to 1, carried out from the foot of the fall in two copies as in `running_waves`.
+fn froth_at(q: vec2<f32>, out: vec2<f32>, far: f32, t: f32) -> f32 {
+    let lasts = 1.7;
+    let speed = 0.95 * exp(-far * 0.35);
+    var sum = 0.0;
+    for (var i = 0; i < 2; i++) {
+        let n = t / lasts + f32(i) * 0.5;
+        let age = fract(n);
+        let own = vec2<f32>(corner(vec2<f32>(floor(n) % 997.0, f32(i) + 3.0)), corner(vec2<f32>(floor(n) % 997.0, f32(i) + 12.0))) * 40.0;
+        var at = q - out * speed * (age - 0.5) * lasts + own;
+        at += 0.16 * vec2<f32>(noise2(at * 2.3), noise2(at * 2.1 + 9.0));
+        // Bubbles gather in lace: ridges of the noise, small ones among large.
+        let lace = (1.0 - abs(noise2(at * 2.4))) * 0.38 + (1.0 - abs(noise2(at * 6.1 + 5.0))) * 0.34 + (1.0 - abs(noise2(at * 15.0 + 2.0))) * 0.28;
+        sum += lace * (1.0 - abs(age * 2.0 - 1.0));
+    }
+    return sum;
+}
+
+// White water round the foot of a fall: `boiling` in brook.rs. Only the foam, for the pool lies under it.
+fn boiling(in: VertexOutput) -> vec4<f32> {
+    let t = globals.time;
+    let p = in.world_position.xyz;
+    let eye = view.world_position.xyz;
+    let q = in.uv;
+    let far = length(q);
+    let out = q / max(far, 0.05);
+    // It comes in gusts, further on one side than on the other.
+    let gust = 0.35 * noise2(out * 1.3 + vec2<f32>(t * 0.23, -t * 0.17));
+    let r = far * (1.0 + gust) / 3.6;
+    let here = froth_at(q, out, far, t);
+    let e = 0.035;
+    let slope = vec2<f32>(froth_at(q + vec2<f32>(e, 0.0), out, far, t) - here, froth_at(q + vec2<f32>(0.0, e), out, far, t) - here) / e;
+    // Whole in the middle, then lace, then shreds that go out.
+    let least = mix(0.28, 0.98, pow(clamp(r, 0.0, 1.0), 0.55));
+    let foam = smoothstep(least - 0.07, least + 0.13, here) * (1.0 - smoothstep(0.55, 1.0, r));
+    let hides = foam * clamp(in.color.r, 0.0, 1.0);
+    if hides < 0.004 { discard; }
+    let sky = air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04;
+    let white = mix(sky, vec3<f32>(dot(sky, vec3<f32>(0.33))) * vec3<f32>(1.0, 1.0, 1.03), 0.6);
+    // Lumps have a light and a dark side, and between them one looks down into the water.
+    let N = normalize(vec3<f32>(-slope.x * 0.16, 1.0, -slope.y * 0.16));
+    let turned = clamp(0.5 + 0.9 * dot(N.xz, normalize(air.moon.xz + vec2<f32>(0.001, 0.0))), 0.0, 1.0);
+    let lit = 0.50 + 0.38 * turned + 0.45 * (here - 0.55) + air.moon_color.rgb * 0.10 * turned;
+    let color = through_air(white * max(lit, vec3<f32>(0.2)), p, eye);
+    return vec4<f32>(color, hides * mix(0.94, 0.70, clamp(r, 0.0, 1.0)));
 }
 
 fn rim_place(p: vec3<f32>) -> vec2<f32> { return p.xz + air.origin.xz; }
