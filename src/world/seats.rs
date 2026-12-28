@@ -16,6 +16,12 @@ const REACH: f32 = 1.15;
 /// Seconds to sit down or get up.
 const TAKES: f32 = 0.75;
 
+/// A place to sit that came with a thing the game put down: where this stands, looking along its -z.
+#[derive(Component, Clone, Copy)]
+pub struct Seat {
+    pub wide: f32,
+}
+
 /// Where we are going, and where we stood.
 #[derive(Resource, Default)]
 struct Sitting {
@@ -51,6 +57,7 @@ fn choose(
     player: Single<(&Motion, &mut MoveMode)>,
     camera: Single<&Transform, With<PlayerCamera>>,
     people: Query<&GlobalTransform, With<Somebody>>,
+    set_down: Query<(&GlobalTransform, &Seat)>,
     mut ui: MessageWriter<ToUi>,
     mut told: Local<Option<&'static str>>,
 ) {
@@ -79,10 +86,11 @@ fn choose(
                 .layout
                 .seats
                 .iter()
-                .map(|s| {
-                    let (middle, out) = (Vec3::from(s.pos), Vec3::from(s.facing));
+                .map(|s| (Vec3::from(s.pos), Vec3::from(s.facing), s.wide))
+                .chain(set_down.iter().map(|(at, s)| (at.translation(), at.forward().with_y(0.0).normalize_or(Vec3::NEG_Z), s.wide)))
+                .map(|(middle, out, wide)| {
                     let along = Vec3::new(-out.z, 0.0, out.x);
-                    let spot = middle + along * (feet - middle).dot(along).clamp(-s.wide * 0.5, s.wide * 0.5);
+                    let spot = middle + along * (feet - middle).dot(along).clamp(-wide * 0.5, wide * 0.5);
                     (spot.with_y(0.0).distance(feet.with_y(0.0)), spot, out)
                 })
                 .filter(|(far, spot, _)| *far < REACH && (spot.y - feet.y).abs() < 0.9)
