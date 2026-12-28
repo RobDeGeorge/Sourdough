@@ -21,18 +21,7 @@
    "climb": true
   },
   {
-   "name": "over the rail to her house, and ride there",
-   "to": [
-    24.3,
-    249.5
-   ],
-   "expect": "blocked",
-   "afloat": true,
-   "height": 0.8,
-   "linger": 25.0
-  },
-  {
-   "name": "still aboard after that: the rail holds",
+   "name": "back at the rail: it holds",
    "to": [
     24.3,
     243.0
@@ -41,6 +30,17 @@
    "afloat": true,
    "height": 0.8,
    "linger": 2.0
+  },
+  {
+   "name": "across the deck to her house, and ride there",
+   "to": [
+    24.3,
+    249.5
+   ],
+   "expect": "blocked",
+   "afloat": true,
+   "height": 0.8,
+   "linger": 25.0
   }
  ]
 }
