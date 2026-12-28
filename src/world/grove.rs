@@ -20,7 +20,7 @@ use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use super::collision;
 use super::lights::SHADOW_ONLY;
 use super::origin::Origin;
-use super::painted::{Painted, dressed};
+use super::painted::{Kind, Painted, PaintedLight, dressed};
 use super::timber::Timber;
 use super::strewn::{Rule, Stands, strewn};
 use super::tiles::{Behind, Kept, Land, Plan, Raw, Square, eye};
@@ -173,7 +173,12 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                     .entry(material.to_string())
                     .or_insert_with(|| {
                         // As in a scene: "Leaf_Pine" has holes between its needles, "Leaf_Needles" has none.
-                        painted.add(dressed(material, StandardMaterial::default(), &area))
+                        let mut paint = dressed(material, StandardMaterial::default(), &area);
+                        if material == "Rock" {
+                            // Dark where the tide reaches, as the ground they lie on.
+                            paint.extension = PaintedLight::tidal(&area, Kind::Rock);
+                        }
+                        painted.add(paint)
                     })
                     .clone();
                 if level == 0 {
