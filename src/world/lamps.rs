@@ -27,6 +27,8 @@ use crate::state::AppState;
 const REACH: f32 = 2.3;
 /// How far beside the middle of the view a lamp may be, in metres, and still be meant.
 const BESIDE: f32 = 0.24;
+/// The same for the great light's wheel, which has to be found in the dark.
+const GROPING: f32 = 0.45;
 /// Seconds from lit to out.
 const TAKES: f32 = 0.5;
 
@@ -156,11 +158,11 @@ fn burn(time: Res<Time>, area: Res<CurrentArea>, mut hand: ResMut<ByHand>, mut n
 }
 
 /// How far beside the middle of the view a place is, in metres, if it is ahead and within reach.
-fn beside(eye: Vec3, ahead: Vec3, at: Vec3) -> Option<f32> {
+fn beside(eye: Vec3, ahead: Vec3, at: Vec3, by: f32) -> Option<f32> {
     let to = at - eye;
     let along = to.dot(ahead);
     let off = (to - ahead * along).length();
-    (along > 0.0 && to.length() < REACH && off < BESIDE).then_some(off)
+    (along > 0.0 && to.length() < REACH && off < by).then_some(off)
 }
 
 /// What the look is on.
@@ -190,14 +192,14 @@ fn reach(
         let (from, ahead) = (eye.translation, *eye.forward());
         let room = area.room_at(from);
         // Not through a wall.
-        let near = |at: Vec3| beside(from, ahead, at).filter(|_| area.room_at(at) == room);
+        let near = |at: Vec3| beside(from, ahead, at, BESIDE).filter(|_| area.room_at(at) == room);
         let still = fixed(&area).filter_map(|(i, l)| Some((near(l.pos.into())?, Target::Fixed(i))));
         let others = carried.iter().filter_map(|(e, lamp, at)| {
             // In the hand it need not be looked at, but then anything else that wants the key goes first.
             let held = hands.0 == Some(e) && !others.0.contains(&true) && in_reach(&area, &eye).next().is_none();
             near(lamp.flame(at)).or(held.then_some(BESIDE)).map(|off| (off, Target::Carried(e)))
         });
-        let great = great_valve(&area).and_then(|at| Some((near(at.translation)?, Target::Great)));
+        let great = great_valve(&area).and_then(|at| Some((beside(from, ahead, at.translation, GROPING)?, Target::Great)));
         let target = still.chain(great).chain(others).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, t)| t);
         let press = target.is_some() && std::mem::take(&mut intent.interact);
         let (lit, at) = match target {
@@ -262,7 +264,7 @@ fn build_valve(mut commands: Commands, area: Res<CurrentArea>, mut meshes: ResMu
         MeshMaterial3d(painted.add(Painted { base, extension: PaintedLight::new(&area, Kind::Plain) }))
     };
     // Brass gone brown, and red enamel rubbed dark by hands.
-    let (brass, enamel) = (paint([0.36, 0.23, 0.085], 1.0, 0.42), paint([0.20, 0.028, 0.018], 0.0, 0.45));
+    let (brass, enamel) = (paint([0.36, 0.23, 0.085], 1.0, 0.42), paint([0.30, 0.036, 0.022], 0.0, 0.40));
     let rod = |thick: f32, long: f32| Cylinder::new(thick, long).mesh().resolution(14).build();
     let lying = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
     // Seen from the wheel: up is y, and the pipe stands behind it.
@@ -346,10 +348,10 @@ mod tests {
     #[test]
     fn only_a_lamp_one_looks_at_within_reach() {
         let at = Vec3::new(1.5, 0.1, 0.0);
-        assert!(beside(Vec3::ZERO, Vec3::X, at).is_some());
-        assert!(beside(Vec3::ZERO, Vec3::Z, at).is_none());
-        assert!(beside(Vec3::ZERO, Vec3::NEG_X, at).is_none());
-        assert!(beside(Vec3::ZERO, Vec3::X, at * 2.0).is_none());
-        assert!(beside(Vec3::ZERO, Vec3::X, Vec3::new(1.5, 0.5, 0.0)).is_none());
+        assert!(beside(Vec3::ZERO, Vec3::X, at, BESIDE).is_some());
+        assert!(beside(Vec3::ZERO, Vec3::Z, at, BESIDE).is_none());
+        assert!(beside(Vec3::ZERO, Vec3::NEG_X, at, BESIDE).is_none());
+        assert!(beside(Vec3::ZERO, Vec3::X, at * 2.0, BESIDE).is_none());
+        assert!(beside(Vec3::ZERO, Vec3::X, Vec3::new(1.5, 0.5, 0.0), BESIDE).is_none());
     }
 }

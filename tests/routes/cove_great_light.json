@@ -89,9 +89,50 @@
    }
   },
   {
-   "name": "and light it again",
+   "name": "dark from the path",
+   "from": [
+    8.143,
+    6.0,
+    15.806
+   ],
    "to": [
-    18.149,
+    8.143,
+    15.806
+   ],
+   "expect": "reach",
+   "look": [
+    17.07,
+    24,
+    15.88
+   ],
+   "linger": 1.5,
+   "burns": {
+    "great_light": false
+   }
+  },
+  {
+   "name": "up again to the wheel",
+   "from": [
+    18.15,
+    29.05,
+    16.803
+   ],
+   "to": [
+    18.15,
+    16.803
+   ],
+   "expect": "reach",
+   "look": [
+    17.796,
+    29.98,
+    16.501
+   ],
+   "linger": 0.5
+  },
+  {
+   "name": "half way up",
+   "to": [
+    18.15,
     16.803
    ],
    "expect": "reach",
@@ -101,15 +142,12 @@
     16.501
    ],
    "press": true,
-   "linger": 3.2,
-   "burns": {
-    "great_light": true
-   }
+   "linger": 1.1
   },
   {
-   "name": "the lens burns",
+   "name": "and it burns",
    "to": [
-    18.149,
+    18.15,
     16.803
    ],
    "expect": "reach",
@@ -118,7 +156,29 @@
     31.4,
     15.88
    ],
-   "linger": 0.5,
+   "linger": 2.2,
+   "burns": {
+    "great_light": true
+   }
+  },
+  {
+   "name": "lit from the path",
+   "from": [
+    8.143,
+    6.0,
+    15.806
+   ],
+   "to": [
+    8.143,
+    15.806
+   ],
+   "expect": "reach",
+   "look": [
+    17.07,
+    24,
+    15.88
+   ],
+   "linger": 1.5,
    "burns": {
     "great_light": true
    }
