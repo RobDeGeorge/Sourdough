@@ -38,6 +38,7 @@ mod merge;
 pub mod needles;
 pub mod moons;
 pub mod hawthorn;
+pub mod flowers;
 pub mod heather;
 pub mod mullein;
 mod order;

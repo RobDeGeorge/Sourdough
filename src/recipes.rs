@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::world::bracken::BrackenRecipe;
+use crate::world::flowers::FlowersRecipe;
 use crate::world::needles::NeedlesRecipe;
 use crate::world::grass::GrassRecipe;
 use crate::world::herbs::HerbRecipe;
@@ -41,6 +42,7 @@ pub struct Recipes {
     pub herbs: HerbRecipe,
     pub hawthorn: HawthornRecipe,
     pub heather: HeatherRecipe,
+    pub flowers: FlowersRecipe,
     pub ship_lamp: ShipLampRecipe,
 }
 
@@ -53,6 +55,7 @@ pub struct RecipeHandles {
     herbs: Handle<RecipeFile>,
     hawthorn: Handle<RecipeFile>,
     heather: Handle<RecipeFile>,
+    flowers: Handle<RecipeFile>,
     ship_lamp: Handle<RecipeFile>,
 }
 
@@ -66,6 +69,7 @@ impl RecipeHandles {
             herbs: ask::<HerbRecipe>(assets),
             hawthorn: ask::<HawthornRecipe>(assets),
             heather: ask::<HeatherRecipe>(assets),
+            flowers: ask::<FlowersRecipe>(assets),
             ship_lamp: ask::<ShipLampRecipe>(assets),
         }
     }
@@ -80,6 +84,7 @@ impl RecipeHandles {
             herbs: here(&self.herbs, assets, files)?,
             hawthorn: here(&self.hawthorn, assets, files)?,
             heather: here(&self.heather, assets, files)?,
+            flowers: here(&self.flowers, assets, files)?,
             ship_lamp: here(&self.ship_lamp, assets, files)?,
         })
     }
@@ -172,6 +177,6 @@ mod tests {
         fn within<T: Recipe>() -> bool {
             T::default().bounds().iter().all(|(v, least, most)| (*least..=*most).contains(&**v))
         }
-        assert!(within::<BrackenRecipe>() && within::<MulleinRecipe>() && within::<GrassRecipe>() && within::<HerbRecipe>() && within::<HawthornRecipe>() && within::<HeatherRecipe>() && within::<ShipLampRecipe>());
+        assert!(within::<BrackenRecipe>() && within::<MulleinRecipe>() && within::<GrassRecipe>() && within::<HerbRecipe>() && within::<HawthornRecipe>() && within::<HeatherRecipe>() && within::<FlowersRecipe>() && within::<ShipLampRecipe>());
     }
 }
