@@ -163,9 +163,9 @@ def clear():
         afar.ssh(HOST, f"mkdir -p out prog at runs; (cd out && {old}); (cd prog && {old}); (cd at && {old}); cd runs && ls | grep -vxE '{runs}' | xargs -r rm -rf; find ~ -maxdepth 1 -name '.free-*' -mmin +60 -delete")
 
 
-def fetch(name):
+def fetch(name, anew):
     to = os.path.join("target/zion", name)
-    if not os.path.exists(to + "/what.txt"):
+    if anew or not os.path.exists(to + "/what.txt"):
         part = f"{to}.{os.getpid()}"
         afar.sync(HOST, [f"out/{name}/"], part + "/", back=True)
         shutil.rmtree(to, ignore_errors=True)
@@ -177,7 +177,9 @@ def build(what, commit, lies, release=False, beside=False):
     """The program and its files, made only if they are not there."""
     program, at, more = lies
     name = commit[:9] + ("-release" if release else "")
-    ready = f"test -x {program}/mindtide && test -d at/{at}"
+    # A unit test can fail by chance: what was built with one that failed is not kept, it is built and tested again.
+    whole = f"test -x {program}/mindtide" + (f" && grep -q '^tests [1-9]' {program}/what.txt" if what == "build" and not release else "")
+    ready = f"{whole} && test -d at/{at}"
     use(what, name, program, at)
     made = False
     if not there(ready):
@@ -197,7 +199,7 @@ def build(what, commit, lies, release=False, beside=False):
                     afar.ssh(HOST, f"touch at/{at}.part && mv at/{at}.part at/{at}")
                 if not there(f"test -d at/{at}"):
                     afar.stop(f"the files could not be laid out on {HOST}")
-                if not there(f"test -x {program}/mindtide"):
+                if not there(whole):
                     afar.sync(HOST, [os.path.join(afar.SCRIPTS, "elsewhere.sh")], ".guard/")
                     afar.ssh(HOST, f"rm -rf out/{name} out/{name}.part")
                     code = afar.run(HOST, BUILD + f"bash ~/.guard/elsewhere.sh {'--release ' if release else ''}. {commit} ~/out/{name}", beside=beside, low=5)  # short of memory, the build goes before the games
@@ -207,7 +209,7 @@ def build(what, commit, lies, release=False, beside=False):
                     if program != "out/" + name:
                         afar.ssh(HOST, f"mkdir -p {program} && ln -f out/{name}/mindtide {program}/mindtide")
     if what == "build":
-        fetch(name)
+        fetch(name, made)
         if not made:  # as if it had just been done: whoever reads this need not know
             for file in ("tests.log", "what.txt"):
                 with contextlib.suppress(OSError), open(f"target/zion/{name}/{file}") as f:
@@ -224,8 +226,9 @@ def game(program, at, settings, limit, screen=False, say=print):
         # Two hidden screens begun at the same moment must not take the same number.
         hidden = f"xvfb-run -n {110 + 10 * place} -a -s '-screen 0 1280x720x24' " if screen else ""
         code = afar.run(HOST, f"export BEVY_ASSET_ROOT=$HOME/at/{at} XDG_STATE_HOME={room}/state XDG_CONFIG_HOME={room}/config; cd ~/at/{at} && {words} {hidden}~/{program}/mindtide", say=say, limit=limit)
-    if code == afar.BUSY:
-        afar.stop("not now", code)
+    # Not the game's own end: not our turn, short of disk or memory, or the line was cut. That says nothing about the walk.
+    if code < 0 or code in (afar.BUSY, 78, 143, 255):
+        afar.stop(f"not now: the run on {HOST} was ended ({code})", code if code > 0 else 143)
     return code
 
 

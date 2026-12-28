@@ -233,7 +233,10 @@ find "$TMPDIR" -mindepth 1 -maxdepth 1 -mmin +720 -exec rm -rf {} + 2>/dev/null 
 RESULTS=$WORK/.checked
 
 # What a check vouches for. Notes and helpers are not in it.
-vouched() { local c=${1:-HEAD}; git rev-parse "$c:src" "$c:assets" "$c:web" "$c:tests" "$c:Cargo.toml" "$c:Cargo.lock" | sha256sum | cut -c1-16; }
+# Our sound library counts too, but only once it is another than on 27 December 2026: until then the numbers stay as they
+# were, and what has passed its check or was live is still found.
+VENDOR_THEN=4f54adb2732b76c33cef04d8d42f2c8a41865916
+vouched() { local c=${1:-HEAD} v; v=$(git rev-parse -q --verify "$c:vendor" || true); { [ -z "$v" ] || [ "$v" = $VENDOR_THEN ] || echo "$v"; git rev-parse "$c:src" "$c:assets" "$c:web" "$c:tests" "$c:Cargo.toml" "$c:Cargo.lock"; } | sha256sum | cut -c1-16; }
 
 usage() {
   cat <<'H'
@@ -318,7 +321,7 @@ t_land() {
 # On kora are measured the speeds, walked and drawn the full check, and nothing else, if it can be helped: its memory is
 # short and its card is what everybody waits for. So walks, pictures and unit tests go to zion or rhea by themselves, with
 # what is not committed too, and are done here only when neither has a place for us, or with --here "<why>".
-# Ends with 75 if it is to be done here. All of those are in HERE_LOG, with the reason.
+# Ends with 75 if it is to be done here, with 76 if it has to wait. All of those are in HERE_LOG, with the reason.
 HERE_LOG=$WORK/.done-here.log
 away() { # what scripts/zion is to do
   local rc=0 why=""
@@ -328,8 +331,10 @@ away() { # what scripts/zion is to do
   else
     mkdir -p target
     "$TOOLS/scripts/zion" "$@" 2>&1 | tee target/away.log || rc=${PIPESTATUS[0]}
-    case "$rc" in 75|78|255) why=$(tail -2 target/away.log | paste -sd' ') ;; *) return "$rc" ;; esac
-    echo "neither zion nor rhea now, so it is done here: $why"
+    case "$rc" in 75|78|143|255) why=$(tail -2 target/away.log | paste -sd' ') ;; *) return "$rc" ;; esac
+    echo "neither zion nor rhea now: $why"
+    # Pictures wait for them (the owner's rule 11); the rest falls back to kora.
+    case "$1$*" in photo*|*--drawn*) echo 'pictures wait for zion or rhea; if they cannot: --here "<why>"'; return 76 ;; esac
   fi
   printf '%s  %s  %s  %s\n' "$(date '+%F %T')" "$(basename "$PWD")" "$*" "$why" >>"$HERE_LOG"
   return 75
@@ -341,6 +346,7 @@ t_photo() { # area, set; --dist <folder>: the program as zion built it (elsewher
   local out="$SHOTS/photo-${1:?scripts/mt photo <id> [set]}" rc=0 place="" there
   if [ -z "$dist" ]; then
     away photo --as-is "$@" || rc=$?
+    [ "$rc" != 76 ] || return 75
     if [ "$rc" != 75 ]; then
       there=target/zion/photo-$1${2:+_$2}
       if [ "$rc" = 0 ]; then rm -rf "$out"; mkdir -p "$out"; cp "$there"/*.png "$there"/*.jpg "$out/"; echo "$PWD/$out/sheet.jpg"; fi
@@ -461,9 +467,10 @@ world_place() { # area
 
 # All routes, or those named. Writes the ones that failed to the file MT_FAILED names.
 t_walk() {
-  local drawn= route out failed=0 rc=0
+  local drawn= route out failed=0 rc=0 place=""
   if [ "${1:-}" = --drawn ]; then drawn=1; shift; fi
   away walk --as-is ${drawn:+--drawn} "$@" || rc=$?
+  [ "$rc" != 76 ] || return 75
   if [ "$rc" != 75 ]; then
     if [ -n "$drawn" ]; then
       [ $# -gt 0 ] || set -- tests/routes/*.json
@@ -481,7 +488,8 @@ t_walk() {
     for route in "$@"; do
       out="$SHOTS/$(basename "$route" .json)"
       echo "== $route"
-      room 3500
+      if [ -n "${MT_ALONE:-}" ]; then room 3500
+      elif [ -z "$place" ]; then world_place "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["area"])' "$route")"; fi # one game at a time here
       walk_drawn "$route" "$out" && continue
       # Now and then the driver refuses the game a graphics device before it has begun (Xid 32
       # in the kernel's log). That says nothing about the walk. Once more, for that alone.
@@ -564,7 +572,7 @@ t_walk() {
   fi
   return $failed
 }
-tidy_here() { [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ]; }
+tidy_here() { [ -z "$(git status --porcelain -- src vendor assets web tests Cargo.toml Cargo.lock)" ]; }
 
 # The browser build took 9 of kora's 15 GB (now 5). Two at once, or one beside Blender,
 # ran out twice, and took every agent in that terminal with it. So they take
@@ -629,10 +637,10 @@ only_files() {
       assets/recipes/*|assets/switches.json|assets/areas/*/area.json) walk=walk ;;
       *) return 1 ;;
     esac
-  done < <(git diff --name-only main "${1:-HEAD}" -- src assets web tests Cargo.toml Cargo.lock)
+  done < <(git diff --name-only main "${1:-HEAD}" -- src vendor assets web tests Cargo.toml Cargo.lock)
   echo "$walk"
 }
-only_page() { as_live src assets Cargo.toml Cargo.lock tests ':!tests/web.mjs'; }
+only_page() { as_live src vendor assets Cargo.toml Cargo.lock tests ':!tests/web.mjs'; }
 
 # Speeds measured beside a busy processor are wrong. Long jobs that can wait are started with
 # `scripts/mt spare`, and stand still while something is measured. Pictures wait for it too.
@@ -955,7 +963,7 @@ t_speed() {
 # committed meanwhile is not in it.
 t_check() {
   if [ -z "${MT_COMMIT:-}" ]; then
-    [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "commit your work first: only a commit is checked"; exit 1; }
+    [ -z "$(git status --porcelain -- src vendor assets web tests Cargo.toml Cargo.lock)" ] || { echo "commit your work first: only a commit is checked"; exit 1; }
     export MT_COMMIT=$(git rev-parse HEAD) MT_FROM=$PWD
     python3 "$TOOLS/scripts/made.py" fits "$MT_COMMIT"
     echo "checking $(git log -1 --format='%h %s'); this folder is free to work in"
@@ -1078,13 +1086,13 @@ from_elsewhere() { # its folder
 }
 # For a check: the unit tests and the walking program from zion or rhea, so that kora need not build them. Sets `tested` and
 # MT_PROGRAM. Whatever goes wrong there (off, BUSY, a failed test, other sources) says so, and kora does it itself.
-# The players' program is never taken from there.
+# The players' program is never taken from there. Three minutes at most: the turn is in our hands meanwhile.
 from_zion() {
   local name; name=$(git rev-parse HEAD); name=${name:0:9}
   tested="" MT_PROGRAM=""
   [ -z "${MT_NO_ZION:-}" ] || return 0
   mkdir -p target/zion; find target/zion -mindepth 1 -maxdepth 1 ! -name "$name" -exec rm -rf {} +
-  if timeout -k 30 "${ZION_WAIT:-900}" "$TOOLS/scripts/zion" build >target/zion.log 2>&1 && from_elsewhere "$PWD/target/zion/$name"; then
+  if timeout -k 30 "${ZION_WAIT:-180}" "$TOOLS/scripts/zion" build >target/zion.log 2>&1 && from_elsewhere "$PWD/target/zion/$name"; then
     MT_PROGRAM=$PWD/target/elsewhere/mindtide
     echo "built $(sed -n "/^on /p" target/elsewhere/what.txt): the program that walks$([ -z "$tested" ] || echo ", and $tested unit tests passed there")"
   else tested=""; echo "NOTE  nothing from zion or rhea this time, so kora builds: $(tail -1 target/zion.log)"; fi
@@ -1093,7 +1101,7 @@ test_once() { if [ -n "$tested" ]; then echo "unit tests: $tested passed on $(se
 t_quick() {
   local walks="" dist="" tested=""
   while [ $# -gt 0 ]; do case "$1" in walks) walks=1 ;; --dist) dist=${2:?scripts/mt quick [walks] --dist <folder>}; shift ;; *) echo "scripts/mt quick [walks] [--dist <folder>]"; exit 1 ;; esac; shift; done
-  [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "commit your work first"; exit 1; }
+  [ -z "$(git status --porcelain -- src vendor assets web tests Cargo.toml Cargo.lock)" ] || { echo "commit your work first"; exit 1; }
   local key f id all="" routes=()
   key=$(vouched)
   if [ -z "$dist" ] && away build; then dist=target/zion/$(git rev-parse HEAD | cut -c1-9); fi
@@ -1114,7 +1122,7 @@ t_quick() {
     [ -z "$dist" ] || echo "its unit tests do not count here (failed, or read other files than this commit has): once more"
     t_spare cargo test --quiet --features autotest
   fi
-  same_still() { [ "$(vouched)" = "$key" ] && [ -z "$(git status --porcelain -- src assets web tests Cargo.toml Cargo.lock)" ] || { echo "FAIL  the folder changed meanwhile: once more"; exit 1; }; }
+  same_still() { [ "$(vouched)" = "$key" ] && [ -z "$(git status --porcelain -- src vendor assets web tests Cargo.toml Cargo.lock)" ] || { echo "FAIL  the folder changed meanwhile: once more"; exit 1; }; }
   if [ -z "$walks" ]; then all="" routes=(); fi
   if [ -n "$all" ]; then routes=(tests/routes/*.json); fi
   if [ ${#routes[@]} -gt 0 ]; then
