@@ -810,7 +810,7 @@ impl<C: BaseAudioContext> Synth<C> {
         if gain < 0.004 || !SOUNDS.contains(&what) {
             return;
         }
-        let foot = what.starts_with("step_");
+        let foot = what.starts_with("step_") || what.starts_with("slide_");
         if foot {
             self.step = self.now;
         }
@@ -864,6 +864,15 @@ impl<C: BaseAudioContext> Synth<C> {
                     let (from, till) = (r!(380.0, 520.0), r!(300.0, 620.0));
                     self.ring(to, from, till, 0.22, 0.018, 0.0);
                 }
+            }
+            // A piece of a slide: swells and dies so slowly that the next one is there before it has gone.
+            "slide_soft" => {
+                burst!(puff(Bandpass, r!(1500.0, 2100.0), r!(1100.0, 1500.0), 0.5, 0.46, r!(0.13, 0.17)).attack(0.18));
+                burst!(puff(Lowpass, r!(300.0, 420.0), 220.0, 0.7, 0.42, 0.13).attack(0.16));
+            }
+            "slide_hard" => {
+                burst!(puff(Bandpass, r!(900.0, 1300.0), r!(750.0, 1000.0), 0.8, 0.46, r!(0.15, 0.19)).attack(0.18));
+                burst!(puff(Bandpass, r!(2600.0, 3400.0), 2300.0, 0.9, 0.40, r!(0.03, 0.06)).attack(0.16));
             }
             "step_water" => {
                 burst!(puff(Bandpass, r!(700.0, 1100.0), 1900.0, 0.8, 0.24, 0.45).attack(0.03));
@@ -1016,7 +1025,8 @@ impl<C: BaseAudioContext> Synth<C> {
 }
 
 /// Everything `play` knows.
-pub const SOUNDS: [&str; 27] = [
+pub const SOUNDS: [&str; 29] = [
+    "slide_soft", "slide_hard",
     "step_sand", "step_grass", "step_dirt", "step_stone", "step_wood", "step_water", "splash", "flare", "hiss", "catch", "oar", "gull", "rung", "hood", "legs", "touchdown", "clang", "laser", "portal_blue", "portal_orange", "portal_open", "portal_no", "portal_through", "knock_heavy", "knock_light", "knock_stone", "drip",
 ];
 

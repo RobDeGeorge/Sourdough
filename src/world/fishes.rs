@@ -534,7 +534,7 @@ fn live(
     }
     let dt = time.delta_secs().min(0.05);
     // Who has just been put here from elsewhere did not swim here.
-    let fast = fishes.before.map_or(0.0, |b| (who - moved - b).length() / dt.max(1e-3));
+    let fast = fishes.before.map_or(0.0, |b| (who + moved - b).length() / dt.max(1e-3));
     let fast = if fast > 12.0 { 0.0 } else { fast };
     fishes.before = Some(who);
     // Wading counts too: legs are in the water, a metre and a half below the eyes.
