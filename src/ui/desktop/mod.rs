@@ -94,7 +94,7 @@ impl Plugin for DesktopUiPlugin {
 
 /// The interface is drawn with the world also where there is no window (`offscreen.rs`), so that
 /// what is measured there is what is played.
-fn draw_here(camera: On<Add<Camera3d>>, mut commands: Commands) {
+fn draw_here(camera: On<Add<crate::player::PlayerCamera>>, mut commands: Commands) {
     commands.entity(camera.entity).insert(IsDefaultUiCamera);
 }
 

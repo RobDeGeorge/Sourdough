@@ -230,7 +230,7 @@ fn notice(
     windows: Query<&Window, With<PrimaryWindow>>,
     screens: Query<&Monitor>,
     on: Query<&OnMonitor, With<PrimaryWindow>>,
-    eye: Option<Single<&GlobalTransform, With<Camera3d>>>,
+    eye: Option<Single<&GlobalTransform, With<crate::player::PlayerCamera>>>,
     kept: Res<Kept>,
     mut screen: ResMut<Screen>,
     mut finer: ResMut<Finer>,
@@ -264,7 +264,7 @@ fn notice(
 }
 
 /// Without a window: just the large picture, to measure what it costs. Averaging it down is not in that.
-fn fit_offscreen(finer: Res<Finer>, world: Option<Single<Entity, With<Camera3d>>>, mut now: Local<Option<(Entity, UVec2)>>, mut images: ResMut<Assets<Image>>, mut commands: Commands) {
+fn fit_offscreen(finer: Res<Finer>, world: Option<Single<Entity, With<crate::player::PlayerCamera>>>, mut now: Local<Option<(Entity, UVec2)>>, mut images: ResMut<Assets<Image>>, mut commands: Commands) {
     let Some(world) = world else { return };
     let size = crate::world::offscreen::size().as_vec2();
     let size = (size * finer.times(size)).round().as_uvec2();
@@ -279,7 +279,7 @@ fn fit(
     finer: Res<Finer>,
     mut drawn: ResMut<Drawn>,
     window: Option<Single<&Window, With<PrimaryWindow>>>,
-    world: Option<Single<Entity, With<Camera3d>>>,
+    world: Option<Single<Entity, With<crate::player::PlayerCamera>>>,
     front: Query<Entity, With<Front>>,
     mut now: Local<Option<(Entity, UVec2)>>,
     mut images: ResMut<Assets<Image>>,

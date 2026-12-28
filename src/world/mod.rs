@@ -32,7 +32,8 @@ mod hanging;
 mod hearing;
 pub mod herbs;
 pub mod in_hand;
-mod portal;
+pub mod portal;
+pub mod see_through;
 mod indoors;
 pub mod lamps;
 pub mod lights;
@@ -136,6 +137,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(loose::LoosePlugin);
         app.add_plugins(marks::MarksPlugin);
         app.add_plugins(merge::MergePlugin);
+        app.add_plugins(see_through::SeeThroughPlugin);
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(blocks::BlocksPlugin);
         app.add_plugins(order::OrderPlugin);

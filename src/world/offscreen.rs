@@ -44,7 +44,7 @@ impl Plugin for OffscreenPlugin {
 #[derive(Resource)]
 pub struct Picture(pub Handle<Image>);
 
-fn aim(camera: On<Add<Camera3d>>, mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+fn aim(camera: On<Add<crate::player::PlayerCamera>>, mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let picture = images.add(Image::new_target_texture(size().x, size().y, TextureFormat::Bgra8UnormSrgb, None));
     commands.insert_resource(Picture(picture.clone()));
     commands.entity(camera.entity).insert(RenderTarget::Image(picture.into()));
