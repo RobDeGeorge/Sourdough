@@ -213,10 +213,10 @@ impl Voice {
                 &["hearth", "fire", "pop"],
                 &[(0, Weave { lo: 3.0, hi: 6.0, ..WEAVE }), (1, Weave { lo: 1.5, hi: 3.8, x: 0.5, sway: 0.06 }), (1, Weave { x: 0.5, sway: 0.08, ..WEAVE })],
             ),
-            Sound::Walker(_) | Sound::Feet => (&["shoe", "plank", "creak", "sconc", "stone", "gravel", "snow", "leaves", "sand", "cloth", "gear", "splash", "squelch"], &[]),
+            Sound::Walker(_) | Sound::Feet => (&["shoe", "plank", "creak", "sconc", "stone", "gravel", "snow", "leaves", "sand", "cloth", "gear", "splash", "wade", "mud", "suck"], &[]),
         };
         let sets = names.iter().map(|n| bank.get(n)).collect::<Option<Vec<Set>>>()?;
-        if names.len() == 13 && sets[5..9].iter().any(|s| s.iter().any(|m| m.cut.len() < 2)) {
+        if names.len() == 15 && sets[5..9].iter().any(|s| s.iter().any(|m| m.cut.len() < 2)) {
             return None;
         }
         let sr = c.sr;
@@ -572,26 +572,34 @@ impl Voice {
                 self.brush(s, LEAVES, at - 0.03, 0.16, 0.45 * g, Opts { hp: 1800.0, lp: 8500.0, ..o });
             }
             Surface::Mud => {
-                let lp = if heel { 6500.0 } else { 9000.0 };
                 let r = &mut self.extra;
-                let v = s.vary(Opts { delay: at - 0.015, rate: s.walk * r.range(0.8, 1.05), pitch: s.pitch * r.range(0.72, 0.95), lp, fin: 0.006, ..o }, g * if heel { 0.6 } else { 0.4 }, r);
-                self.k.burst(r, SQUELCH, v);
-                self.touch(s, SAND, part, at, 0.35 * g, Opts { lp: 1800.0, ..o });
-                if !heel {
+                if heel {
+                    // the foot sinks in: a low, wet squash
+                    let v = s.vary(Opts { delay: at - 0.02, rate: s.walk * r.range(0.9, 1.1), pitch: s.pitch * r.range(0.86, 1.05), lp: 6000.0, fin: 0.008, ..o }, 0.8 * g, r);
+                    self.k.burst(r, MUD, 0.05, v);
+                } else {
+                    let v = s.vary(Opts { delay: at - 0.02, rate: s.walk * r.range(1.1, 1.4), pitch: s.pitch * r.range(1.0, 1.2), lp: 5000.0, fin: 0.012, ..o }, 0.3 * g, r);
+                    self.k.burst(r, MUD, 0.05, v);
+                }
+                if (!heel || matches!(s.p.motion, Motion::Up | Motion::Jump)) && r.next() < 0.75 {
                     // the mud lets go of the sole
-                    let r = &mut self.extra;
-                    let v = s.vary(Opts { delay: at + r.range(0.2, 0.3) / s.walk, rate: 1.2, pitch: s.pitch * r.range(1.0, 1.3), lp: 7000.0, fin: 0.03, ..o }, 0.26 * g, r);
-                    self.k.event(r, SQUELCH, v);
+                    let v = s.vary(Opts { delay: at + r.range(0.2, 0.32) / s.walk, rate: r.range(0.85, 1.1), pitch: s.pitch * r.range(0.8, 1.05), lp: 5500.0, fin: 0.03, hp: 140.0, ..o }, r.range(0.1, 0.28) * g, r);
+                    self.k.event(r, SUCK, v);
                 }
             }
             Surface::Water => {
                 let r = &mut self.extra;
-                let v = s.vary(Opts { delay: at - 0.01, rate: s.walk * r.range(0.85, 1.1), pitch: s.pitch * r.range(0.75, 1.0), lp: 6500.0, fin: 0.004, fout: 0.15, ..o }, g * if heel { 0.45 } else { 0.27 }, r);
-                self.k.burst(r, SPLASH, v);
-                if !heel {
-                    // the foot leaves the water, and drips
-                    let v = s.vary(Opts { delay: at + r.range(0.2, 0.3) / s.walk, rate: 0.9, pitch: s.pitch * r.range(1.05, 1.3), hp: 500.0, fin: 0.07, fout: 0.2, ..o }, 0.17 * g, r);
-                    self.k.event(r, SPLASH, v);
+                if heel {
+                    // the foot goes in and pushes the water aside: one long gurgling swash from heel to toe
+                    let v = s.vary(Opts { delay: at - 0.03, rate: s.walk * r.range(0.9, 1.1), pitch: s.pitch * r.range(0.9, 1.08), lp: 9000.0, fin: 0.02, fout: 0.12, hp: 140.0, ..o }, 0.85 * g, r);
+                    self.k.burst(r, WADE, 0.09, v);
+                    // a few drops fly, more of them from a hard step
+                    let hard = (s.p.force as f64 / 0.6).min(1.6);
+                    let v = s.vary(Opts { delay: at + 0.01, rate: r.range(0.9, 1.2), pitch: s.pitch * r.range(0.8, 1.0), lp: 7000.0, fin: 0.01, fout: 0.15, ..o }, 0.09 * hard * g, r);
+                    self.k.burst(r, SPLASH, 0.03, v);
+                } else {
+                    let v = s.vary(Opts { delay: at, rate: s.walk * r.range(1.1, 1.3), pitch: s.pitch * r.range(1.0, 1.15), lp: 7000.0, fin: 0.04, fout: 0.12, hp: 140.0, ..o }, 0.3 * g, r);
+                    self.k.burst(r, WADE, 0.06, v);
                 }
             }
         }
@@ -665,9 +673,9 @@ impl Voice {
             Surface::Wood => self.brush(s, SAND, at, t, 1.3 * g, Opts { hp: 700.0, lp: 5500.0, ..o }),
             Surface::Pavement => self.brush(s, GRAVEL, at, t, 1.9 * g, Opts { hp: 1100.0, lp: 9000.0, ..o }),
             Surface::Mud | Surface::Water => {
-                let (set, r) = (if s.p.surface == Surface::Mud { SQUELCH } else { SPLASH }, &mut self.extra);
-                let v = s.vary(Opts { delay: at, rate: 0.7, pitch: s.pitch * r.range(0.8, 1.0), lp: 6000.0, fin: t * 0.4, fout: 0.12, ..o }, 0.5 * g, r);
-                self.k.burst(r, set, v);
+                let (set, r) = (if s.p.surface == Surface::Mud { MUD } else { WADE }, &mut self.extra);
+                let v = s.vary(Opts { delay: at, rate: 0.75, pitch: s.pitch * r.range(0.9, 1.1), lp: 6000.0, fin: t * 0.4, fout: 0.12, hp: 140.0, ..o }, 0.5 * g, r);
+                self.k.burst(r, set, t * 0.5, v);
             }
         }
     }
@@ -683,21 +691,23 @@ impl Voice {
         let puddle = ((wet - 0.45) / 0.55).max(0.0);
         if matches!(s.p.surface, Surface::Wood | Surface::Pavement | Surface::Snow) {
             for (at, g) in [(h, 0.34), (h + toe, 0.24)] {
-                let v = s.vary(Opts { delay: at, rate: r.range(1.5, 2.1), pitch: s.pitch * r.range(1.05, 1.35), hp: 1300.0, fin: 0.003, fout: 0.06, ..o }, g * wet.sqrt() * quick, r);
-                self.k.burst(r, SPLASH, v);
+                let v = s.vary(Opts { delay: at, rate: r.range(1.5, 2.1), pitch: s.pitch * r.range(1.05, 1.35), hp: 1300.0, fin: 0.003, fout: 0.06, ..o }, g * wet.sqrt() * (1.0 - puddle * 0.5) * quick, r);
+                self.k.burst(r, SPLASH, 0.03, v);
             }
             // the sole peels off the wet floor
             let v = s.vary(Opts { delay: h + toe + r.range(0.16, 0.24) / s.walk, rate: 1.7, pitch: s.pitch * r.range(1.1, 1.4), hp: 2000.0, fin: 0.01, ..o }, 0.1 * wet.sqrt() * quick, r);
-            self.k.event(r, SQUELCH, v);
+            self.k.event(r, SUCK, v);
         } else {
             for (at, g) in [(h, 0.42), (h + toe, 0.28)] {
                 let v = s.vary(Opts { delay: at, rate: r.range(1.0, 1.3), pitch: s.pitch * r.range(0.8, 1.05), lp: 6500.0, fin: 0.005, ..o }, g * wet * quick, r);
-                self.k.burst(r, SQUELCH, v);
+                self.k.burst(r, MUD, 0.03, v);
             }
         }
         if puddle > 0.0 {
-            let v = s.vary(Opts { delay: h, rate: s.walk * r.range(0.9, 1.15), pitch: s.pitch * r.range(0.8, 1.05), lp: 7500.0, fin: 0.004, fout: 0.15, ..o }, 0.42 * puddle * quick, r);
-            self.k.burst(r, SPLASH, v);
+            let v = s.vary(Opts { delay: h, rate: s.walk * r.range(1.15, 1.4), pitch: s.pitch * r.range(1.0, 1.15), lp: 9000.0, fin: 0.01, fout: 0.12, hp: 140.0, ..o }, 0.5 * puddle * quick, r);
+            self.k.burst(r, WADE, 0.05, v);
+            let v = s.vary(Opts { delay: h, rate: s.walk * r.range(0.9, 1.15), pitch: s.pitch * r.range(0.8, 1.05), lp: 7000.0, fin: 0.006, fout: 0.15, ..o }, 0.13 * puddle * quick, r);
+            self.k.burst(r, SPLASH, 0.03, v);
         }
     }
 }
@@ -745,4 +755,6 @@ const SAND: usize = 8;
 const CLOTH: usize = 9;
 const GEAR: usize = 10;
 const SPLASH: usize = 11;
-const SQUELCH: usize = 12;
+const WADE: usize = 12;
+const MUD: usize = 13;
+const SUCK: usize = 14;

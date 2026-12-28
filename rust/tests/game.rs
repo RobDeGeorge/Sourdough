@@ -430,11 +430,30 @@ fn movements_differ_the_way_they_do_in_life() {
     }
 }
 
+/// Level above and below a frequency, in the left ear of eight steps.
+fn split_at(hz: f32, x: &[f32]) -> (f64, f64) {
+    let (mut low, k) = (0.0, 1.0 - (-std::f32::consts::TAU * hz / 48000.0).exp());
+    let (a, b): (Vec<f32>, Vec<f32>) = x.iter().map(|&v| { low += (v - low) * k; (v - low, low) }).unzip();
+    (rms(a.into_iter()), rms(b.into_iter()))
+}
+
 #[test]
-fn wet_ground_splashes() {
+fn wet_ground_adds_water() {
     for surface in [Surface::Pavement, Surface::Wood] {
-        let hiss = |wet| bright(&steps(Step { surface, wet, ..Step::default() }).iter().flat_map(|&v| [v, v]).collect::<Vec<_>>());
-        let (dry, damp, puddle) = (hiss(0.0), hiss(0.3), hiss(1.0));
-        assert!(damp > dry * 1.1 && puddle > damp * 1.2, "{surface:?}: {dry} {damp} {puddle}");
+        let water = |wet| split_at(1500.0, &steps(Step { surface, wet, ..Step::default() })).0;
+        let (dry, damp, puddle) = (water(0.0), water(0.3), water(1.0));
+        assert!(damp > dry * 1.1 && puddle > damp * 1.15, "{surface:?}: {dry} {damp} {puddle}");
     }
+}
+
+#[test]
+fn mud_squashes_low_and_water_gurgles_without_hissing() {
+    // the balance of real steps in mud and in a shallow river
+    let share = |surface, hz| {
+        let (above, below) = split_at(hz, &steps(Step { surface, ..Step::default() }));
+        above * above / (above * above + below * below)
+    };
+    let (mud, water) = (share(Surface::Mud, 700.0), share(Surface::Water, 700.0));
+    let hiss = share(Surface::Water, 4000.0);
+    assert!(mud < water && hiss < 0.35, "above 700 Hz: mud {mud}, water {water}; water above 4 kHz {hiss}");
 }

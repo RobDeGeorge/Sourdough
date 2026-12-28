@@ -357,11 +357,11 @@ impl Maker {
         (at as f64 * m.hop, top.sqrt() * m.g, (sum / f64::max(count, 1.0)).sqrt() * m.g)
     }
 
-    /// Like `event`, but without a slow rise before the loudest moment, so that it is heard at once.
-    pub fn burst(&mut self, r: &mut Rng, set: usize, o: Opts) {
+    /// Like `event`, but starting `lead` seconds before the loudest moment, so that it is heard at once.
+    pub fn burst(&mut self, r: &mut Rng, set: usize, lead: f64, o: Opts) {
         let i = self.pick(r, set, self.sets[set].len());
         let (peak, ..) = self.peak(set, i, 0.0, 99.0);
-        self.play(r, set, i, (peak - 0.03).max(0.0), 99.0, o);
+        self.play(r, set, i, (peak - lead).max(0.0), 99.0, o);
     }
 
     /// Plays a whole model chosen at random, but not the same one twice running.

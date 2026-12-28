@@ -24,13 +24,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let wet = |surface, wet| Step { surface, wet, ..base };
     let on = |surface| Step { surface, ..base };
     // name, step, movements, seconds between them
-    let parts: [(&str, Step, &[Motion], f32); 14] = [
+    let parts: [(&str, Step, &[Motion], f32); 18] = [
         ("dry pavement", on(Pavement), &[Walk; 8], 0.55),
         ("pavement after rain", wet(Pavement, 0.3), &[Walk; 8], 0.55),
         ("pavement, puddles", wet(Pavement, 1.0), &[Walk; 8], 0.55),
         ("grass", on(Grass), &[Walk; 8], 0.55),
-        ("mud", on(Mud), &[Walk; 8], 0.62),
-        ("shallow water", on(Water), &[Walk; 8], 0.62),
+        ("mud", on(Mud), &[Walk; 10], 0.62),
+        ("running in mud", Step { pace: 160.0, force: 0.8, ..on(Mud) }, &[Walk; 8], 0.37),
+        ("jump and land, mud", on(Mud), &[Jump, Land, Jump, Land], 0.8),
+        ("shallow water", on(Water), &[Walk; 10], 0.62),
+        ("running in water", Step { pace: 160.0, force: 0.8, ..on(Water) }, &[Walk; 8], 0.37),
+        ("jump and land, water", on(Water), &[Jump, Land, Jump, Land], 0.8),
         ("wooden stairs, up", on(Wood), &[Up; 9], 0.5),
         ("wooden stairs, down", on(Wood), &[Down; 9], 0.42),
         ("turning on gravel", on(Gravel), &[Turn; 5], 0.5),
