@@ -164,7 +164,8 @@ const DOWN: f32 = 2.5;
 const CATCHES: f32 = 0.30;
 const HOLDS: f32 = 0.50;
 /// No wall is caught higher than this above the first one of the same leap, or one climbs without end between two.
-const HIGHER: f32 = 1.0;
+/// The run along the first and the jump off it lift one 1.6 m: with less, the next is caught only on the way down.
+const HIGHER: f32 = 1.8;
 
 /// What is asked for in this tick.
 #[derive(Clone, Copy)]
@@ -673,6 +674,28 @@ mod tests {
             let walls = path.windows(2).filter(|p| p[0].1.wall().is_none() && p[1].1.wall().is_some()).count();
             assert!(gap > 4.0 || walls > 1, "{walls} walls at {gap} m: this tests nothing");
         }
+    }
+
+    /// The two walls of the course (course.rs), laid along x: 6 m and 6.5 m long, 3 m between them.
+    #[test]
+    fn at_the_course_one_gets_from_the_first_wall_to_the_second() {
+        let mut said = String::new();
+        let mut reached = 0;
+        for on_it in [0.15f32, 0.3, 0.45] {
+            for slant in [0.5f32, 0.8, 1.2] {
+                let mut app = world([block(Vec3::new(6.0, 3.75, 0.5), Vec3::new(3.0, 1.52, 0.0)), block(Vec3::new(6.5, 3.75, 0.5), Vec3::new(7.75, 1.52, 3.5))]);
+                let path = steered(&mut app, Vec3::new(-4.0, 0.0, 0.62), 2.5, true, true, move |m, s, _| {
+                    let on = if let Doing::Along { left, .. } = s.doing { MovesRecipe::default().wall_time - left } else { 0.0 };
+                    let off = s.last_wall.is_some() && s.wall().is_none();
+                    let way = if off || on > on_it { Vec3::new(1.0, 0.0, slant).normalize() } else { Vec3::X };
+                    (way, (m.pos.x > -1.0 && m.ground.is_some() && m.pos.x < 1.0) || on > on_it, false)
+                });
+                let caught: Vec<_> = path.windows(2).filter(|p| p[0].1.wall().is_none() && p[1].1.wall().is_some()).map(|p| format!("{:.1} {:.2} {:.1}", p[1].0.pos.x, p[1].0.feet().y, p[1].0.pos.z)).collect();
+                reached += usize::from(caught.len() > 1);
+                said += &format!("\non it {on_it} slant {slant}: {caught:?}, most {:.2}", path.iter().fold(0.0f32, |most, (m, _)| most.max(m.feet().y)));
+            }
+        }
+        assert!(reached >= 6, "{reached} of 9{said}");
     }
 
     #[test]
