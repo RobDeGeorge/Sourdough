@@ -951,9 +951,9 @@ mod tests {
         let deep = |i: usize| known[i * WIDE + WIDE / 2][0];
         assert!(deep(first) < 0.01, "it begins {} deep", deep(first));
         assert!((first..first + 6).all(|i| deep(i + 1) >= deep(i)) && deep(first + 7) > 0.1, "it does not grow into a stream");
-        // The fall keeps all of its water.
+        // The fall keeps its water to the last step, and there goes over into the white water of `boiling`.
         let foot = s.line.iter().position(|p| p.distance(foot(&s).unwrap()) < 0.01).unwrap();
-        assert!(deep(foot) > 0.1 && deep(foot - 3) > 0.1, "the fall fades at its foot");
+        assert!(deep(foot) == 0.0 && deep(foot - 1) > 0.1 && deep(foot - 3) > 0.1, "it ends too high or in a cut");
     }
 
     /// Between banks first, then out over a shore that falls faster than the line does.
