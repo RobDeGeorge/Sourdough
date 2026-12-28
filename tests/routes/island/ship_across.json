@@ -56,7 +56,7 @@
      "hurry": true,
      "look": [
       81,
-      -9
+      -5
      ],
      "on": "Air",
      "shot": "flying-0"
@@ -67,7 +67,7 @@
      "hurry": true,
      "look": [
       81,
-      -9
+      -5
      ],
      "on": "Air",
      "shot": "flying-1"
@@ -78,7 +78,7 @@
      "hurry": true,
      "look": [
       81,
-      -9
+      -5
      ],
      "on": "Air",
      "shot": "flying-2"
@@ -89,7 +89,7 @@
      "hurry": true,
      "look": [
       81,
-      -9
+      -5
      ],
      "on": "Air",
      "shot": "flying-3"
@@ -100,7 +100,7 @@
      "hurry": true,
      "look": [
       81,
-      -9
+      -5
      ],
      "on": "Air",
      "shot": "flying-4"
@@ -111,7 +111,7 @@
      "hurry": true,
      "look": [
       81,
-      -9
+      -5
      ],
      "on": "Air",
      "shot": "flying-5"
@@ -122,7 +122,7 @@
      "hurry": true,
      "look": [
       81,
-      -9
+      -5
      ],
      "on": "Air",
      "shot": "flying-6"
@@ -133,7 +133,7 @@
      "hurry": true,
      "look": [
       81,
-      -9
+      -5
      ],
      "on": "Air",
      "shot": "flying-7"
@@ -143,7 +143,7 @@
      "ahead": 0,
      "look": [
       81,
-      -9
+      -5
      ],
      "on": "Air",
      "shot": "standing-in-the-air"
