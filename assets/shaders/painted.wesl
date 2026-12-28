@@ -40,6 +40,7 @@ struct Surface {
 const FAR_BARK_PLATES: f32 = 0.75;  // how strongly plates of bark stand out
 const FAR_BARK_SHADE: f32 = 0.58;   // light in the deepest dapples of the crown; 1 is none
 const FAR_NEEDLES: f32 = 0.75;      // how strongly tufts stand out in their crowns
+const LAB_LIGHT: f32 = 1.4;           // the light kept in the laboratory's vertex colours: what Blender's 1 is here (src/world/lab.rs)
 const FAR_BARK_GREY: vec3<f32> = vec3<f32>(1.10, 1.28, 1.42);  // what turns the brown grey in places
 @if(SEA_BED) @group(constants::MATERIAL_BIND_GROUP) @binding(103) var ripples: texture_2d<f32>;
 
@@ -1233,6 +1234,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Mullein has a shader of its own, or every surface would pay for it (`Variant` in painted.rs).
     // What colour it is where the sun does not reach.
     @if(MULLEIN) var shaded = vec3<f32>(0.0);
+    var kept = vec3<f32>(0.0);
 
     @if(VERTEX_COLORS) {
         if surface.kind.x == 1.0 || surface.kind.x == 4.0 {
@@ -1479,6 +1481,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         } else if surface.kind.x != 9.0 {
             // Baked by blender/lib/shade.py: how much sky a built thing sees here.
             open = open * in.color.a;
+        }
+        if surface.kind.w == 10.0 {
+            // The laboratory: the light its own glowing surfaces throw here, worked out by rays in blender/lab.py and kept
+            // as a root, a quarter of it. The paint came multiplied with that.
+            let root = max(in.color.rgb, vec3<f32>(0.02));
+            pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb / root, 1.0);
+            kept = pbr.material.base_color.rgb * root * root * 4.0 * LAB_LIGHT;
         }
     }
 
@@ -2103,6 +2112,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         if indoors < 0 { out.color = vec4<f32>(out.color.rgb + mirror * open * (graze * 0.10 + wet_shine * (0.05 + graze * 0.8)), out.color.a); }
     }
     @if(TOWER) { out.color = vec4<f32>(mix(out.color.rgb, glassy.rgb, glassy.a), out.color.a); }
+    out.color = vec4<f32>(out.color.rgb + kept, out.color.a);
     out.color = vec4<f32>(through_air(out.color.rgb * through_water(p, view.world_position.xyz), p, view.world_position.xyz), out.color.a * over_the_sea(p, view.world_position.xyz));
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     return out;

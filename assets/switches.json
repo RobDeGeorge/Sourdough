@@ -3,6 +3,7 @@
   "boardwalk": { "on": true, "reload": true, "what": "the boardwalk over the island's dunes and its two old posts" },
   "bracken": { "on": false, "reload": true, "what": "the fern under the pines; its numbers are in recipes/bracken.json" },
   "camp": { "on": true, "reload": true, "what": "the camp on the knoll over the eastern sea: the tent and what is in it, and the kettle; the fire itself is part of the island" },
+  "lab": { "on": false, "reload": true, "what": "the laboratory under the hill beside the redwoods; not finished: off until its model and its pit are there" },
   "pan": { "on": true, "reload": true, "what": "the pan with the steak at the edge of the camp fire, and the kettle beside it on a stone; off: the kettle hangs over the fire again" },
   "tent_in": { "on": true, "reload": true, "what": "the lighter groundsheet up to the cloth and what else lies in the tent; off: as it was on 27 December" },
   "cave": { "on": true, "reload": true, "what": "the cave in the east foot of the island's hill; off, its hole in the ground stays open" },
