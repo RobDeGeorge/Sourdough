@@ -73,7 +73,8 @@ OPEN = {"workshop": ((62, -104), 13), "green": ((102, -92), 17), "clearing": ((-
 KEPT = {"fallenpine": ((-92, -36), 5.5), "seaview": ((-142, 27), 12), "outlook": ((-60, -149), 8), "pond": (POND, 20),
         "cave": ((-16, -194), 9), "cairn": ((-73.5, -155), 2), "stoneseat": ((-92, -181), 3),
         "ledge1": ((-113, -175), 4), "ledge2": ((-54, -172), 4), "ledge3": ((-107.5, -147), 4),
-        "steps1": ((-147, -6.5), 6), "steps2": ((-155, -6.5), 6), "steps3": ((-163, -6.5), 6), "steps4": ((-171, -6.5), 5)}
+        "steps1": ((-147, -6.5), 6), "steps2": ((-155, -6.5), 6), "steps3": ((-163, -6.5), 6), "steps4": ((-171, -6.5), 5),
+        "camp": ((126, -219.8), 7)}
 # Notes 41 and plan 8: a way into the hill from the bay. The face of the rock, in metres as they are;
 # one goes in towards the west. Before it a level landing, cut into the slope, so long.
 CAVE, CAVE_FLOOR, CAVE_LANDING = (-16, -190), 4.3, 11.0
@@ -81,6 +82,9 @@ CAVE, CAVE_FLOOR, CAVE_LANDING = (-16, -190), 4.3, 11.0
 STEPS_Y, STEPS = -6.5, [(-146, 12.2), (-155.2, 9.4), (-166.95, 1.74)]
 # Plan 5: boardwalk over the dunes, along this x, from y to y.
 BOARDS_X, BOARDS_Y = 150, (-60, -94)
+# Note 46: a tent and a camp fire on the knoll over the eastern sea. The knoll is nearly level here; how high,
+# how far it is level, where the fire burns, and the tent: its middle and half its size. blender/set_in.py has the fire too.
+CAMP, CAMP_HIGH, CAMP_WIDE, CAMP_FIRE, CAMP_TENT = (126.0, -219.8), 7.4, 5.0, (126.2, -221.7), ((126.0, -216.9), (1.15, 1.4))
 # Trodden ways from place to place. Where one meets the stream, one wades: `run` comes after.
 WAYS = {
     "workshop": [(-1, -58), (-2.6, -62), (12, -74), (30, -88), (48, -98), (62, -104)],
@@ -395,6 +399,25 @@ def cave(land):
     land.path_weight = np.maximum(land.path_weight, trod * 0.9)
 
 
+def camp(land):
+    """The knoll a little more level, bare earth under the tent and round the fire, thin turf between."""
+    if not near(land, *CAMP, 20):
+        return
+    d = np.hypot(land.x - CAMP[0], land.y - CAMP[1])
+    t = smooth(CAMP_WIDE, CAMP_WIDE + 5, d + land.noise(4, 2, 121) * 0.8)
+    land.z = mix(CAMP_HIGH + land.noise(3, 2, 122) * 0.02, land.z, t)
+    ragged = land.noise(1.6, 3, 123)
+    fire = smooth(2.3, 1.0, np.hypot(land.x - CAMP_FIRE[0], land.y - CAMP_FIRE[1]) + ragged * 0.6)
+    (x, y), (wide, long) = CAMP_TENT
+    out = np.hypot(np.maximum(np.abs(land.x - x) - wide, 0), np.maximum(np.abs(land.y - y) - long, 0))
+    tent = smooth(0.5, 0.0, out)
+    # From the opening to the fire people go to and fro.
+    way = smooth(0.95, 0.3, np.abs(land.x - x) + ragged * 0.3) * (land.y < y) * (land.y > CAMP_FIRE[1])
+    land.path_weight = np.maximum(land.path_weight, np.maximum(np.maximum(fire, tent), way * 0.75))
+    if land.stone is not None:
+        land.stone = land.stone * t
+
+
 def hole():
     """Where the ground has none: [least x, least z, most x, most z], in the game's axes and on the lines
     of its finest grid. The face rises three metres for each one in, so this mouth is three wide and three high."""
@@ -492,7 +515,7 @@ def after(land):
             worn = worn * smooth(land.sand_top - 0.1, land.sand_top + 0.9, land.z + land.noise(4, 2, 96) * 0.3)
             land.path_weight = np.maximum(before, worn)
     run(land)
-    for built in (cave, steps, boardwalk, bar):
+    for built in (cave, steps, boardwalk, bar, camp):
         built(land)
 
 
