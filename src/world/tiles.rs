@@ -226,6 +226,8 @@ struct Own {
     from: Vec2,
     /// `hole` and `back` of the land's plan.
     holes: [Option<[f32; 4]>; 2],
+    /// A shaft that goes down through it: where its middle is, x and z, and how far out the land is left away.
+    shaft: Option<Vec3>,
     /// The middle level of the sea.
     sea: f32,
 }
@@ -234,14 +236,16 @@ struct Own {
 const HOLE_STEP: f32 = 1.0;
 
 impl Own {
-    fn seen_from(area: &CurrentArea, plan: &Plan, s: Square) -> Own {
-        Own { half: area.def.own_ground.unwrap_or(0.0), from: s.least().as_vec2() + s.wide as f32 * 0.5, holes: [plan.hole, plan.back], sea: area.def.water_level_y.unwrap_or(f32::MIN) }
+    fn seen_from(area: &CurrentArea, plan: &Plan, s: Square, shaft: bool) -> Own {
+        Own { half: area.def.own_ground.unwrap_or(0.0), from: s.least().as_vec2() + s.wide as f32 * 0.5, holes: [plan.hole, plan.back], shaft: if shaft { super::well::shaft(plan) } else { None }, sea: area.def.water_level_y.unwrap_or(f32::MIN) }
     }
 
-    /// Whether the piece of ground with this middle, `step` across, is left out for the cave.
+    /// Whether the piece of ground with this middle, `step` across, is left out for the cave or the well.
     fn open(&self, x: f32, z: f32, step: f32) -> bool {
         let p = self.from + Vec2::new(x, z);
-        step <= HOLE_STEP && self.holes.iter().flatten().any(|[a, b, c, d]| p.x > *a && p.x < *c && p.y > *b && p.y < *d)
+        step <= HOLE_STEP
+            && (self.holes.iter().flatten().any(|[a, b, c, d]| p.x > *a && p.x < *c && p.y > *b && p.y < *d)
+                || self.shaft.is_some_and(|w| p.distance_squared(w.xy()) < w.z * w.z))
     }
 
     /// How far inside its edge a spot is; `x` and `z` from the middle of the square.
@@ -364,6 +368,8 @@ pub struct Land {
     pub(super) paint: Handle<Painted>,
     /// Whether the sea round it all is there.
     open_sea: bool,
+    /// Whether the well has its shaft: the switch `well`.
+    shaft: bool,
     drawn: HashMap<Square, Entity>,
     solid: HashMap<Square, Entity>,
     grass: HashMap<Square, Meadow>,
@@ -583,6 +589,7 @@ fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea
         folder,
         paint,
         open_sea: false,
+        shaft: switches.on("well"),
         drawn: default(),
         solid: default(),
         grass: default(),
@@ -701,7 +708,7 @@ fn draw(
     let mut changed = false;
     for s in missing {
         let Some(points) = land.points(plan, &raws, s) else { continue };
-        let own = Own::seen_from(&area, plan, s);
+        let own = Own::seen_from(&area, plan, s, land.shaft);
         let part = commands
             .spawn((InArea, Name::new("Tile"), Transform::from_translation(s.middle(*origin)), Visibility::Hidden))
             .id();
@@ -765,7 +772,7 @@ fn set_down(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>,
         };
         let part = commands
             .spawn((InArea, Heights, Name::new("Ground"), Transform::from_translation(s.middle(*origin)), Visibility::default()))
-            .with_child((RigidBody::Static, solid(&points, plan.patch, s.wide as f32, Own::seen_from(&area, plan, *s)), Transform::default()))
+            .with_child((RigidBody::Static, solid(&points, plan.patch, s.wide as f32, Own::seen_from(&area, plan, *s, land.shaft)), Transform::default()))
             .id();
         land.solid.insert(*s, part);
         // One a frame, but all of them before anybody arrives.
@@ -888,7 +895,7 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
         let taken = meadow.taken.clone().unwrap_or_default();
         if !one_thread && meadow.left.is_none() {
             if meadow.coming.is_none() && coming < MEADOWS_AT_ONCE && let Some(kept) = land.keep(plan, &raws, s) {
-                let (patch, own, floors, paint, recipes) = (plan.patch, Own::seen_from(&area, plan, s), Floors::of(&area.def), land.grass_paint.clone(), area.recipes.clone());
+                let (patch, own, floors, paint, recipes) = (plan.patch, Own::seen_from(&area, plan, s, land.shaft), Floors::of(&area.def), land.grass_paint.clone(), area.recipes.clone());
                 meadow.coming = Some(if early { &*MEADOW_HANDS } else { AsyncComputeTaskPool::get() }.spawn(async move {
                     let mut grown = Grown::default();
                     (0..across * across).for_each(|k| sprout(&kept.points(), patch, s, k, own, floors, &recipes, &paint, &taken, &mut grown));
@@ -902,7 +909,7 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
         while !meadow.enough(near, *further) {
             if meadow.beds_done < across * across {
                 let _watch = super::survey::watch("one bed");
-                sprout(&points, plan.patch, s, meadow.beds_done, Own::seen_from(&area, plan, s), Floors::of(&area.def), &area.recipes, &land.grass_paint, &taken, &mut meadow.grown);
+                sprout(&points, plan.patch, s, meadow.beds_done, Own::seen_from(&area, plan, s, land.shaft), Floors::of(&area.def), &area.recipes, &land.grass_paint, &taken, &mut meadow.grown);
                 meadow.beds_done += 1;
             } else {
                 let left = meadow.left.get_or_insert_with(|| in_line(std::mem::take(&mut meadow.grown).pieces(&land.grass_paint).map(|piece| (piece, None))));
@@ -1359,7 +1366,7 @@ mod tests {
     fn the_land_leaves_room_for_ground_of_the_scene() {
         let raw = file();
         // The place ends in the middle of the square, going along x.
-        let own = Own { half: 60.0, from: Vec2::new(60.0, 0.0), holes: [None; 2], sea: 0.0 };
+        let own = Own { half: 60.0, from: Vec2::new(60.0, 0.0), holes: [None; 2], shaft: None, sea: 0.0 };
         let mesh = ground(&points(&raw), STEPS, 8.0, own).unwrap();
         let shape = solid(&points(&raw), STEPS, 8.0, own);
         let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().to_vec();
@@ -1375,7 +1382,7 @@ mod tests {
         assert!(faces.chunks(3).take(STEPS * STEPS * 2).all(|f| f.iter().any(|&v| at[v][0] >= 0.0) || f.iter().any(|&v| v >= 25)));
         let (far, _) = shape.cast_ray(Vec3::ZERO, Quat::IDENTITY, Vec3::new(-3.9, 100.0, 0.0), Vec3::NEG_Y, 200.0, true).expect("ground");
         assert!(100.0 - far < whole.height(0, 2) - 0.5);
-        let inside = Own { half: 60.0, from: Vec2::ZERO, holes: [None; 2], sea: 0.0 };
+        let inside = Own { half: 60.0, from: Vec2::ZERO, holes: [None; 2], shaft: None, sea: 0.0 };
         assert!(ground(&points(&raw), STEPS, 8.0, inside).is_none());
     }
 
@@ -1383,10 +1390,12 @@ mod tests {
     fn the_way_into_the_cave_is_open() {
         let raw = file();
         // Squares of two metres; the hole is one of them, not in the middle.
-        let own = Own { half: 0.0, from: Vec2::new(100.0, 50.0), holes: [None, Some([102.0, 48.0, 104.0, 50.0])], sea: 0.0 };
+        let own = Own { half: 0.0, from: Vec2::new(100.0, 50.0), holes: [None, Some([102.0, 48.0, 104.0, 50.0])], shaft: None, sea: 0.0 };
         let whole = |k: usize| k as f32 * 2.0 - 3.0;
         // As on the finest grid: the ground is asked for in pieces of a metre at most.
         assert!(!own.open(3.0, -1.0, 2.0) && own.open(3.0, -1.0, 1.0));
+        let round = Own { from: Vec2::new(100.0, 50.0), shaft: Some(Vec3::new(101.0, 50.0, 1.5)), ..default() };
+        assert!(round.open(2.4, 0.0, 0.5) && !round.open(2.6, 0.0, 0.5) && !round.open(1.0, 0.0, 2.0));
         let small = Own { from: Vec2::new(100.0, 50.0), holes: [Some([101.0, 49.0, 102.0, 50.0]), None], ..default() };
         let shape = solid(&points(&raw), STEPS, 4.0, small);
         let drawn = ground(&points(&raw), STEPS, 4.0, small).unwrap().indices().unwrap().len();
