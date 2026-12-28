@@ -32,6 +32,7 @@ mod hanging;
 mod hearing;
 pub mod herbs;
 mod indoors;
+mod lab;
 pub mod lamps;
 pub mod lights;
 pub mod loose;
@@ -161,7 +162,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin));
-        app.add_plugins((yard::YardPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin));
+        app.add_plugins((yard::YardPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, lab::LabPlugin));
     }
 }
 

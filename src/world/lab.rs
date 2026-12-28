@@ -1,0 +1,152 @@
+//! The laboratory under the hill beside the redwoods (note 68): `assets/things/lab.glb` from blender/lab.py. The land digs
+//! its pit and heaps the flanks (docs/plans/lab_ground.py); hall, front, glass and the turf on the roof are the model's.
+//! Its rooms take none of the area's lamps: what its glowing surfaces give is kept in the vertex colours.
+
+use avian3d::prelude::*;
+use bevy::camera::visibility::VisibilityRange;
+use bevy::gltf::{Gltf, GltfMaterialName, GltfMesh, GltfNode};
+use bevy::light::NotShadowCaster;
+use bevy::prelude::*;
+
+use super::collision;
+use super::edges::Shaped;
+use super::grass::{GrassPaint, Grown, grow_on};
+use super::heather::Taken;
+use super::origin::Origin;
+use super::painted::Painted;
+use super::yard;
+use crate::area::{CurrentArea, InArea};
+use crate::state::AppState;
+use crate::switches::{Switch, Switches};
+
+const MODEL: &str = "things/lab.glb";
+/// The middle of the hall on its floor, and how the whole is turned: its +x runs out of the door. As in lab_ground.py.
+const MIDDLE: Vec3 = Vec3::new(-128.5, 8.40, -2.5);
+const TURN: f32 = 210.0;
+/// What Blender's strength of a glowing surface is here; `LAB_LIGHT` in painted.wesl is the same for what it lights.
+const GLOW: f32 = 0.35;
+
+pub struct LabPlugin;
+
+impl Plugin for LabPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Coming>())
+            .add_systems(OnEnter(AppState::Building), |mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>, switches: Res<Switches>| {
+                if area.def.tiles && switches.on("lab") {
+                    commands.insert_resource(Coming(assets.load(MODEL)));
+                }
+            })
+            .add_systems(Update, set_down.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)));
+    }
+}
+
+#[derive(Resource)]
+struct Coming(Handle<Gltf>);
+
+/// Metres from which a part is no longer drawn; none for what one sees from afar.
+fn seen(name: &str) -> Option<f32> {
+    match name {
+        "Lab_Gear" => Some(60.0),
+        "Lab_Ivy" => Some(35.0),
+        "Lab_Ivy_Leaves" => Some(110.0),
+        _ => None,
+    }
+}
+
+/// Leaves and stems one walks through; all the rest is as solid as it looks.
+fn solid(name: &str) -> bool {
+    !name.starts_with("Lab_Ivy")
+}
+
+fn whole() -> Transform {
+    Transform::from_translation(MIDDLE).with_rotation(Quat::from_rotation_y(TURN.to_radians()))
+}
+
+fn set_down(
+    mut commands: Commands,
+    coming: Res<Coming>,
+    assets: Res<AssetServer>,
+    (area, origin, switches): (Res<CurrentArea>, Res<Origin>, Res<Switches>),
+    (gltfs, nodes, shapes, looks): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>, Res<Assets<StandardMaterial>>),
+    (mut meshes, mut painted): (ResMut<Assets<Mesh>>, ResMut<Assets<Painted>>),
+) {
+    if !assets.is_loaded_with_dependencies(&coming.0) {
+        return;
+    }
+    let Some(gltf) = gltfs.get(&coming.0) else { return };
+    commands.remove_resource::<Coming>();
+    let paints = yard::paints(MODEL, gltf, &assets, &looks, &mut painted, &area);
+    for paint in paints.values() {
+        if let Some(mut paint) = painted.get_mut(paint) {
+            paint.base.emissive = paint.base.emissive * GLOW;
+        }
+    }
+    let off = origin.here(IVec2::ZERO);
+    let mut place = whole();
+    place.translation += Vec3::new(off.x, 0.0, off.y);
+    let lab = commands.spawn((InArea, Name::new("Lab"), Switch::new("lab"), place, Visibility::default())).id();
+    let (mut count, mut grown) = (0, Grown::default());
+    for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
+        let name = node.name.as_str();
+        let Some(shape) = node.mesh.as_ref().and_then(|m| shapes.get(m)) else {
+            // A place kept for a robot, a weapon or a portal: -Z is where it looks.
+            commands.spawn((Name::new(name.to_owned()), node.transform, Visibility::default(), ChildOf(lab)));
+            continue;
+        };
+        for part in &shape.primitives {
+            let Some((kind, paint)) = part.material.as_ref().and_then(|m| {
+                let kind = gltf.named_materials.iter().find(|(_, its)| *its == m)?.0;
+                Some((kind, paints.get(&m.id())?))
+            }) else {
+                continue;
+            };
+            // Whoever aims at a wall learns from this what it is: a portal holds on "Lab_Portal_Wall" only.
+            let piece = commands.spawn((Name::new(name.to_owned()), GltfMaterialName(kind.to_string()), Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), node.transform, ChildOf(lab))).id();
+            if solid(name) && let Some(shell) = meshes.get(&part.mesh).and_then(|mesh| collision::collider(None, mesh)) {
+                commands.entity(piece).insert((RigidBody::Static, shell));
+                count += 1;
+            }
+            if let Some(far) = seen(name) {
+                commands.entity(piece).insert(VisibilityRange::abrupt(0.0, far));
+            }
+            if name == "Lab_Gear" || name.starts_with("Lab_Ivy") || kind.starts_with("Lab_Pane") || kind.starts_with("Lab_Glow") {
+                commands.entity(piece).insert(NotShadowCaster);
+            }
+            if name == "Lab_Turf" && let Some(turf) = meshes.get(&part.mesh) {
+                // The meadow goes on over the roof: the same grass, grown where the turf lies in the world.
+                let here = turf.clone().transformed_by(place * node.transform);
+                let shaped = Shaped { lips: Vec::new(), faces_from: usize::MAX, whole: Handle::default() };
+                grow_on(&here, &shaped, 0, &area.recipes.grass, &area.recipes.herbs, &Taken::default(), &mut grown);
+            }
+        }
+    }
+    let green = GrassPaint::new(&area, &mut painted, &switches);
+    let mut plots = 0;
+    for (mesh, paint, at, seen, _) in grown.pieces(&green) {
+        commands.spawn((InArea, Name::new("Lab_Grass"), Switch::new("lab"), NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen));
+        plots += 1;
+    }
+    info!("lab: stands at {:.1}, {count} solid parts, {plots} plots of grass on its roof", place.translation);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn its_door_looks_to_the_head_of_the_cliff_steps() {
+        let out = whole().rotation * Vec3::X;
+        assert!((out - Vec3::new(-0.866, 0.0, 0.5)).length() < 0.001);
+        let ahead = (Vec3::new(-147.0, MIDDLE.y, 8.5) - MIDDLE).normalize();
+        assert!(out.dot(ahead) > 0.98, "{ahead}");
+        // The first robot's place, as docs/plans/lab_places.txt has it.
+        let robot = whole() * Vec3::new(-5.4, 0.0, 6.7);
+        assert!((robot.xz() - Vec2::new(-127.17, -11.00)).length() < 0.02, "{robot}");
+    }
+
+    #[test]
+    fn one_walks_through_its_ivy_only() {
+        assert!(!solid("Lab_Ivy") && !solid("Lab_Ivy_Leaves"));
+        assert!(["Lab_Hall", "Lab_Front", "Lab_White_Room", "Lab_Eyes", "Lab_Gear", "Lab_Turf"].into_iter().all(solid));
+    }
+}
