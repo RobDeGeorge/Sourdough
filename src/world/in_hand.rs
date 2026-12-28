@@ -133,6 +133,10 @@ struct Bundle {
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) struct Shows;
 
+/// When what one holds in the hand is where it belongs in this picture.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct Holds;
+
 pub struct InHandPlugin;
 
 impl Plugin for InHandPlugin {
@@ -142,7 +146,7 @@ impl Plugin for InHandPlugin {
             (
                 set_up.run_if(resource_exists::<Models>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)),
                 (hang, take).chain().before(super::stones::throw).run_if(in_state(AppState::Playing)),
-                (show.in_set(Shows), wield, shake, fly).chain().after(CameraSystems).run_if(in_state(AppState::Playing)),
+                (show.in_set(Shows), wield.in_set(Holds), shake, fly).chain().after(CameraSystems).run_if(in_state(AppState::Playing)),
             ),
         );
     }
