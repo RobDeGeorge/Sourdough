@@ -157,7 +157,7 @@ impl Plugin for KeepPlugin {
             let playing = std::env::var_os("MINDTIDE_SPOTS").is_some() || matches!(super::opened().0.as_str(), "play" | "person-done");
             // `person-done`: the same with somebody already made, for a picture of their card.
             let made = super::opened().0 == "person-done";
-            let someone = if made { Someone { made, name: "Wren".into(), head: "sailor".into(), skin: 4, hair: 0, long: true } } else { default() };
+            let someone = if made { Someone { made, name: "Wren".into(), head: "sailor".into(), skin: 4, hair: 0, cut: "curls".into(), beard: "full".into(), top: "shirt".into() } } else { default() };
             app.insert_resource(Kept { dot: playing, compass: playing, chart: playing, someone, full_screen: full, ..default() });
             return;
         }

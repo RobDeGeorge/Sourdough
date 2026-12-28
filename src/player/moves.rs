@@ -726,4 +726,32 @@ mod tests {
         let path = run(&mut app, Vec3::X * -3.0, 0.5, true, |m, _| (m.pos.x > -1.0, false));
         assert!(path.iter().all(|(_, s)| s.doing == Doing::Nothing));
     }
+
+    /// The laboratory's bench: a thin top on legs, and a stool with a foot plate before it. Nobody gets on to it without jumping.
+    #[test]
+    fn nobody_ends_on_the_bench_by_walking_into_it() {
+        let mut told = vec![];
+        for stool in [false, true] {
+            for sprint in [false, true] {
+                for i in 0..13 {
+                    let aside = (i as f32 - 6.0) * 0.06;
+                    let mut things = vec![block(Vec3::new(0.78, 0.05, 3.3), Vec3::new(1.39, 0.885, aside)), block(Vec3::new(0.03, 0.35, 2.84), Vec3::new(1.725, 0.625, aside))];
+                    if stool {
+                        things.push((Collider::cylinder(0.215, 0.02), Transform::from_xyz(0.55, 0.01, aside)));
+                        things.push((Collider::cylinder(0.026, 0.54), Transform::from_xyz(0.55, 0.28, aside)));
+                        things.push((Collider::cylinder(0.183, 0.06), Transform::from_xyz(0.55, 0.57, aside)));
+                    }
+                    let mut app = world(things);
+                    let path = run(&mut app, Vec3::X * -0.8, 9.0, sprint, |_, _| (false, false));
+                    let most = path.iter().map(|(m, _)| m.feet().y).fold(0.0, f32::max);
+                    if most > 0.3 {
+                        let n = path.iter().position(|(m, _)| m.feet().y > 0.3).unwrap();
+                        let (m, s) = &path[n.saturating_sub(4)];
+                        told.push(format!("stool {stool}, sprint {sprint}, aside {aside:.2}: {most:.2} up after {n} ticks; before: feet {:.2?}, speed {:.2?}, ground {:?}, {:?}", m.feet(), m.vel, m.ground, s.doing));
+                    }
+                }
+            }
+        }
+        assert!(told.is_empty(), "{}", told.join("\n"));
+    }
 }

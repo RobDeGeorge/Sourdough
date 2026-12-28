@@ -1,5 +1,5 @@
 //! Small finds, each a file of its own set down on something bigger that is there already: the comb by the black pool in
-//! the cave (plan 8), the lantern on the handcart in the workshop's yard (plan 1), bottles on the shelf by the fireplace (note 73), swords over it (note 72).
+//! the cave (plan 8), the lantern on the handcart in the workshop's yard (plan 1), another in the passage behind the waterfall, bottles on the shelf by the fireplace (note 73), swords over it (note 72).
 
 use std::f32::consts::PI;
 
@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use super::painted::Painted;
+use super::lamps::EVER;
 use super::{camp, yard};
 use crate::area::CurrentArea;
 use crate::state::AppState;
@@ -46,11 +47,13 @@ struct Old {
 }
 
 const LANTERN: f32 = 1.4;
-const FINDS: [Find; 4] = [
+const FINDS: [Find; 5] = [
     // Measured on the rock: 0.6 m from the water, on the side one comes from.
     Find { switch: || Switch::new("comb"), on_now: |switches| switches.on("comb"), file: "things/comb.glb", on: "Cave", at: Vec3::new(-7.95, -2.005, -36.26), turn: 0.7, size: 1.0, seen: 14.0, sky: 0.03, lamp: None, instead: None },
     // On the boards of the cart; it hangs from its origin.
     Find { switch: || Switch::new("yard_lantern"), on_now: |switches| switches.on("yard_lantern"), file: "things/lantern.glb", on: "Yard", at: Vec3::new(4.6, 0.62 + 0.277 * LANTERN, 7.6), turn: 0.5, size: LANTERN, seen: 60.0, sky: 1.0, lamp: Some(("yard_lantern", Vec3::new(0.0, -0.18, 0.0))), instead: None },
+    // On the floor by the outer wall, where the passage behind the waterfall turns: whoever comes in sees that there is more.
+    Find { switch: || Switch::new("cave_lantern"), on_now: |switches| switches.on("cave_lantern"), file: "things/lantern.glb", on: "Cave", at: Vec3::new(8.9, -1.35 + 0.277 * LANTERN, -40.62), turn: 2.1, size: LANTERN, seen: 45.0, sky: 0.05, lamp: Some((EVER, Vec3::new(0.0, -0.18, 0.0))), instead: None },
     // The middle of the shelf's board, `keepsake_shelf` in furnish.py; its left end keeps the two teal bottles.
     Find { switch: || Switch::new("shelf_bottles"), on_now: |switches| switches.on("shelf_bottles"), file: "things/booze.glb", on: "Area", at: Vec3::new(12.362, 8.0803, 34.135), turn: 96.0 * PI / 180.0, size: 1.0, seen: 16.0, sky: 1.0, lamp: None, instead: None },
     // Over the middle of the mantel, its back on the stones. The old reflector (`reflector` in furnish.py) hung there, with its nail.

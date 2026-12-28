@@ -494,6 +494,8 @@ fn hold_under(photos: Res<Photos>, player: Single<&mut Motion>) {
 const ARRIVED: f32 = 0.45;
 const TIME_LIMIT: f32 = 9.0;
 const SETTLE_FRAMES: u32 = 45;
+/// Pulling oneself out of the water takes two seconds and more.
+const CLIMB_FRAMES: u32 = 130;
 /// Time for a stone to land and its rings to spread before the picture.
 const THROW_FRAME: u32 = 75;
 
@@ -915,7 +917,7 @@ fn drive(
             intent.crouch = true;
         }
         if leg.climb {
-            intent.jump = *frames == SETTLE_FRAMES - 5;
+            intent.jump = *frames == CLIMB_FRAMES - 5;
             if *frames == 5 {
                 let ok = motion.ground.is_some() && *swim == Swim::No;
                 println!("{}  climbed out at {}, feet at {:.2}", if ok { "ok  " } else { "FAIL" }, leg.name, motion.feet().y);
@@ -1081,5 +1083,5 @@ fn drive(
     run.elapsed = 0.0;
     run.heard.clear();
     asks.write_batch(leg.ask.iter().cloned());
-    run.settling = Some(if leg.grab { THROW_FRAME + GRAB_TIME } else if leg.throw || leg.moves.is_some() { THROW_FRAME + 1 } else { SETTLE_FRAMES });
+    run.settling = Some(if leg.grab { THROW_FRAME + GRAB_TIME } else if leg.throw || leg.moves.is_some() { THROW_FRAME + 1 } else if leg.climb { CLIMB_FRAMES } else { SETTLE_FRAMES });
 }

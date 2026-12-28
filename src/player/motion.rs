@@ -151,6 +151,13 @@ impl Solids<'_, '_, '_> {
         walkable(ray.normal).then_some((hit.distance, ray.normal))
     }
 
+    /// How high the edge or the floor is that a body put down here comes to rest on. Being round below it
+    /// rests on an edge with its soles lower than that.
+    fn rests_at(&self, from: Vec3, reach: f32) -> Option<f32> {
+        let hit = self.query.cast_move(self.shape, from.real(), Quat::IDENTITY, Vec3::NEG_Y * reach, SKIN, self.filter)?;
+        Some(hit.point1.f32().y)
+    }
+
     /// Is what is underfoot here something to push rather than to climb? It can
     /// still be jumped on.
     fn gives_way(&self, from: Vec3, reach: f32) -> bool {
@@ -262,6 +269,8 @@ fn walk(m: &mut Motion, solids: &Solids, flat: Vec3, up: Vec3, dt: Duration) {
         let (over, over_vel) = solids.slide_past(&things, start + Vec3::Y * lift, flat, dt, true);
         if progress(over) > progress(pos) + wanted * 0.05
             && let Some((drop, _)) = firm.ground_below(over, lift + GROUND_REACH)
+            // Or it gets up a stool in two halves, and from there on to the bench (28 December, in the laboratory).
+            && firm.rests_at(over, lift + GROUND_REACH).is_none_or(|top| top < start.y - m.half() + STEP_HEIGHT + 0.05)
             // A step is ground that lies higher there. Beside a barrel it does not.
             && (on_it || things.is_empty() || over.y - drop > start.y + 0.01)
             // Well past where the soles would come to rest: a slanted face is met later than a flat one.

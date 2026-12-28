@@ -54,14 +54,22 @@ enum Dye {
     None,
 }
 
-/// A piece of a file: the number of its shape and of its paint, how it is dyed, and how far up it hangs.
-type Piece = (usize, usize, Dye, f32);
+/// A piece of a file: the number of its shape and of its paint, how it is dyed, and its name there.
+type Piece = (usize, usize, Dye, &'static str);
 
-const MARA: [Piece; 4] = [(1, 1, Dye::None, 0.0), (2, 1, Dye::None, 0.0), (5, 2, Dye::Skin, 0.0), (6, 0, Dye::None, 0.0)];
-const OTHERS: [Piece; 4] = [(0, 0, Dye::None, 0.0), (1, 0, Dye::None, 0.0), (2, 1, Dye::Skin, 0.0), (3, 2, Dye::None, 0.0)];
-const WORN: [Piece; 2] = [(0, 0, Dye::None, 0.0), (8, 0, Dye::None, 0.026)];
-const LONG: [Piece; 2] = [(3, 0, Dye::Hair, 0.0), (4, 0, Dye::Hair, 0.0)];
-/// What Mara's hair was painted in: linear.
+const HEAD: [Piece; 4] = [(0, 0, Dye::Skin, "Head"), (1, 1, Dye::None, "Eye_0"), (2, 1, Dye::None, "Eye_1"), (3, 2, Dye::None, "Lashes")];
+/// What grows has a file each, by head and by `Someone::cut` or `beard`: a file is read whole, and all hair
+/// together is four times the head. `blender/people/split.py` cuts them. Shaved or under the cap there is none.
+const GROWN: [(&str, &str); 7] = [("crop", "Hair_Crop"), ("curls", "Hair_Curls"), ("long", "Hair_Long"), ("swept", "Hair_Swept"), ("tied", "Hair_Tied"), ("full", "Beard_Full"), ("short", "Beard_Short")];
+const TOPS: [(&str, &[Piece]); 4] = [
+    ("gansey", &[(0, 0, Dye::None, "Top_Gansey")]),
+    ("oilskin", &[(1, 0, Dye::None, "Top_Oilskin")]),
+    ("shirt", &[(2, 0, Dye::None, "Top_Shirt")]),
+    ("waistcoat", &[(2, 0, Dye::None, "Top_Shirt"), (3, 0, Dye::None, "Top_Waistcoat")]),
+];
+/// Mara's, from her file.
+const CAP: Piece = (0, 0, Dye::None, "");
+/// What all hair was painted in: linear.
 const HAIR: Vec3 = Vec3::new(0.115, 0.07, 0.045);
 
 /// The room and all in it.
@@ -89,15 +97,18 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
 }
 
 /// Every piece of somebody: its file and its place there, and what its paint is taken times.
-fn pieces(who: &Someone) -> Vec<(&'static str, Piece, Vec3)> {
+fn pieces(who: &Someone) -> Vec<(String, Piece, Vec3)> {
     let head = who.head();
     let skin = linear(SKINS[who.skin]) / Vec3::from(head.tone);
     let hair = linear(HAIRS[who.hair]) / HAIR;
-    let own = if head.id == HEADS[0].id { &MARA } else { &OTHERS };
-    let long: &[Piece] = if who.long { &LONG } else { &[] };
-    own.iter()
-        .map(|p| (head.id, *p))
-        .chain(WORN.iter().chain(long).map(|p| (HEADS[0].id, *p)))
+    let own = format!("page/{}", head.id);
+    let mut all: Vec<_> = HEAD.iter().map(|p| (own.clone(), *p)).collect();
+    all.extend(GROWN.iter().filter(|(id, _)| *id == who.cut || *id == who.beard).map(|(id, name)| (format!("{own}-{id}"), (0, 0, Dye::Hair, *name))));
+    all.extend(TOPS.iter().filter(|(id, _)| *id == who.top).flat_map(|(_, p)| p.iter()).map(|p| ("page/tops".into(), *p)));
+    if who.cut == "cap" {
+        all.push(("mara".into(), CAP));
+    }
+    all.into_iter()
         .map(|(file, p)| (file, p, match p.2 {
             Dye::Skin => skin,
             Dye::Hair => hair,
@@ -135,7 +146,7 @@ fn sit(
     if *shown != Some((who.clone(), large)) {
         sitters.iter().for_each(|e| commands.entity(e).despawn());
         let sitter = commands.spawn((Room, Sitter, Transform::from_translation(ROOM), Visibility::default())).id();
-        for (file, (shape, paint, _, up), times) in pieces(&who) {
+        for (file, (shape, paint, _, _), times) in pieces(&who) {
             let file = format!("things/people/{file}.glb");
             commands.spawn((
                 ChildOf(sitter),
@@ -143,7 +154,7 @@ fn sit(
                 NotShadowCaster,
                 Mesh3d(assets.load(GltfAssetLabel::Primitive { mesh: shape, primitive: 0 }.from_asset(file.clone()))),
                 Undyed(assets.load(format!("{file}#Material{paint}/std")), times),
-                Transform::from_xyz(0.0, up, 0.0),
+                Transform::default(),
             ));
         }
         *shown = Some((who, large));
@@ -162,8 +173,8 @@ fn sit(
 /// Camera and lamps: a warm one from the upper left, as on the drawn figure, a cool one from the other side,
 /// and one behind that draws the outline of cap and shoulders.
 fn furnish(commands: &mut Commands, picture: Handle<Image>, large: bool) {
-    // The face looks to -Z. The large picture shows cap and scarf, the small one the face.
-    let (from, at, fov) = if large { (Vec3::new(0.0, 1.575, -1.25), Vec3::new(0.0, 1.520, 0.0), 21.0_f32) } else { (Vec3::new(0.0, 1.60, -1.25), Vec3::new(0.0, 1.590, 0.0), 15.5) };
+    // The face looks to -Z. The large picture shows head and shoulders, the small one the face.
+    let (from, at, fov) = if large { (Vec3::new(0.0, 1.52, -1.25), Vec3::new(0.0, 1.475, 0.0), 27.0_f32) } else { (Vec3::new(0.0, 1.60, -1.25), Vec3::new(0.0, 1.590, 0.0), 15.5) };
     commands.spawn((
         Room,
         Eye,
@@ -211,27 +222,27 @@ fn turn(studio: Res<Studio>, mut sitters: Query<&mut Transform, With<Sitter>>) {
 mod tests {
     use super::*;
 
-    /// The numbers here and the files are made by two programs.
+    /// The numbers here and the files are made by two programs: the names tell whether they still agree.
     #[test]
     fn every_piece_is_in_its_file() {
-        for head in &HEADS {
-            let who = Someone { head: head.id.into(), long: true, ..default() };
-            for (file, (shape, paint, dye, _), times) in pieces(&who) {
+        use super::super::someone::{BEARDS, CUTS, TOPS};
+        let styles = (0..7).map(|i| (CUTS[i].id, BEARDS[i % 3].id, TOPS[i % 4].id));
+        for (head, (cut, beard, top)) in HEADS.iter().flat_map(|h| styles.clone().map(move |s| (h, s))) {
+            let who = Someone { head: head.id.into(), cut: cut.into(), beard: beard.into(), top: top.into(), ..default() };
+            let all = pieces(&who);
+            let grown = usize::from(cut != "shaved") + usize::from(beard != "none");
+            assert_eq!(all.len(), HEAD.len() + grown + if top == "waistcoat" { 2 } else { 1 }, "{cut} {beard} {top}");
+            for (file, (shape, paint, dye, called), times) in all {
                 let glb = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/things/people/{file}.glb"))).unwrap();
                 let long = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
                 let said: serde_json::Value = serde_json::from_slice(&glb[20..20 + long]).unwrap();
                 assert_eq!(said["meshes"][shape]["primitives"][0]["material"], paint, "{file} {shape}");
+                assert!(called.is_empty() || said["nodes"].as_array().unwrap().iter().any(|n| n["name"] == called && n["mesh"] == shape), "{file} {called}");
                 let name = said["materials"][paint]["name"].as_str().unwrap();
                 assert_eq!(name.starts_with("PaintSkin"), dye == Dye::Skin, "{file} {name}");
                 assert!(times.is_finite() && times.min_element() > 0.0);
             }
         }
-    }
-
-    #[test]
-    fn long_hair_is_worn_or_not() {
-        let who = Someone { long: false, ..default() };
-        assert_eq!(pieces(&who).len() + LONG.len(), pieces(&Someone { long: true, ..who.clone() }).len());
     }
 
     /// Two parameters that want the same thing stop the game only when it starts: so it is asked here.

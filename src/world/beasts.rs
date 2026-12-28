@@ -21,6 +21,7 @@ use super::painted::{Kind, Painted, PaintedLight};
 use super::surf::Surf;
 use super::tiles::{Land, Plan, Raw};
 use super::water::Sea;
+use crate::messages::ToUi;
 use crate::area::{CurrentArea, InArea};
 use crate::player::{Player, PlayerCamera};
 use crate::state::AppState;
@@ -199,7 +200,7 @@ fn live(
     (time, clock): (Res<Time>, Res<Clock>),
     (eye, body): (Single<&Transform, With<PlayerCamera>>, Query<Entity, With<Player>>),
     mut shifts: MessageReader<Shifted>,
-    mut splashes: MessageWriter<crate::world::Splash>,
+    (mut splashes, mut ui): (MessageWriter<crate::world::Splash>, MessageWriter<ToUi>),
     mut known: ResMut<SealAt>,
     mut paints: ResMut<Assets<Painted>>,
     whole: Single<(&mut Transform, &mut Visibility), (With<Seal>, Without<PlayerCamera>, Without<Shape>)>,
@@ -235,8 +236,13 @@ fn live(
         ..default()
     };
     for event in beasts.seal.step(&here, &seen, dt) {
-        if let Event::Splash { at, strength } = event {
-            splashes.write(crate::world::Splash { at, strength });
+        match event {
+            Event::Splash { at, strength } => _ = splashes.write(crate::world::Splash { at, strength }),
+            Event::Breath { at } => {
+                let (gain, way) = super::hearing::heard(&eye, at, 7e+00);
+                ui.write(ToUi::Sound { what: "snort", gain: gain * 0.4, way });
+            }
+            _ => {}
         }
     }
     let pose = beasts.seal.pose();

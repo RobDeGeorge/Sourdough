@@ -377,11 +377,11 @@ impl Bunch {
     fn kelp(&mut self, lie: &Lie, middle: Vec3, root: Vec3, tall: f32, seed: u32) {
         let r = |i: u32| pseudo_rand(seed.wrapping_mul(673).wrapping_add(i));
         let own = r(0);
-        let stalk = tall * (0.38 + 0.14 * r(1));
+        let stalk = tall * (0.34 + 0.14 * r(1));
         let lean = Vec3::new(r(2) - 0.5, 0.0, r(3) - 0.5) * 0.5 + Vec3::new(0.05, 0.0, 0.16);
         let falls = r(4) * TAU;
         let plant = Plant { what: What::KelpStalk, own, foot: root.y, long: tall, loose: tall * 0.30 };
-        const RINGS: u32 = 5;
+        const RINGS: u32 = 7;
         let (mut stands, mut lies) = (root - Vec3::Y * 0.03, root);
         let first = self.next();
         for ring in 0..RINGS {
@@ -391,7 +391,7 @@ impl Bunch {
                 lies = lie.fall(lies, Vec2::from_angle(falls), stalk / (RINGS - 1) as f32);
             }
             // The holdfast is a fist of roots.
-            let thick = if ring == 0 { 0.040 } else { 0.011 - 0.003 * t };
+            let thick = if ring == 0 { 0.042 } else { 0.015 - 0.004 * t };
             for corner in 0..=4 {
                 let a = corner as f32 * TAU / 4.0;
                 let off = Vec3::new(a.cos(), 0.0, a.sin()) * thick;
@@ -400,42 +400,82 @@ impl Bunch {
             }
         }
         self.sheet(first, 5, RINGS, false);
-        let straps = 5 + (r(5) * 4.0) as u32;
+        let straps = 5 + (r(5) * 3.0) as u32;
         let blade = tall - stalk;
         let plant = Plant { what: What::Kelp, ..plant };
         let (hand, hand_lies) = (stands, lies);
-        let faces = r(6) * PI;
+        let faces = r(6) * TAU;
         let across = Vec3::new(faces.cos(), 0.0, faces.sin());
+        let out = across.cross(Vec3::Y);
+        // The palm: one broad sheet, in which the straps lie edge to edge, before it tears.
+        let palm = 0.05 + blade * 0.13;
+        let bows = 0.5 + 0.7 * r(7);
+        let droops = 0.9 + 0.8 * r(8);
         for strap in 0..straps {
-            let k = 20 + strap * 9;
+            let k = 20 + strap * 11;
             let part = (strap as f32 + 0.5) / straps as f32 * 2.0 - 1.0;
-            let long = blade * (0.70 + 0.45 * r(k)) * (1.0 - 0.25 * part * part);
-            let wide = 0.030 + 0.030 * r(k + 1);
-            let spread = across * part * (0.55 + 0.4 * r(k + 2)) + across.cross(Vec3::Y) * (r(k + 3) - 0.5) * 0.9;
-            let droop = 0.5 + 1.4 * r(k + 4);
-            let (mut stands, mut lies) = (hand + across * part * 0.02, hand_lies);
+            let long = blade * (0.95 + 0.5 * r(k)) * (1.0 - 0.22 * part * part);
+            // Not every tear goes equally deep.
+            let torn = 0.26 + 0.20 * r(k + 10);
+            let own_way = across * (part * 0.30 + (r(k + 2) - 0.5) * 0.45) + out * (r(k + 3) - 0.5) * 0.7;
+            let droop = droops * (0.75 + 0.6 * r(k + 4));
+            let stout = 0.95 + 0.45 * r(k + 1);
+            let (mut stands, mut lies) = (hand, hand_lies);
             let mut turn = falls + part * 0.7;
-            const JOINTS: usize = 7;
-            let mut last = 0;
-            for joint in 0..JOINTS {
+            // The line it follows, coarsely; it is drawn through these as a curve.
+            const JOINTS: usize = 8;
+            let mut line = [(Vec3::ZERO, Vec3::ZERO); JOINTS];
+            for (joint, at) in line.iter_mut().enumerate() {
                 let t = joint as f32 / (JOINTS - 1) as f32;
                 if joint > 0 {
-                    // Up and out of the palm, then over.
-                    let way = (Vec3::Y * (1.0 - droop * t * t) + spread * (0.9 + t) + lean * t).normalize_or(Vec3::Y);
-                    stands += way * long / (JOINTS - 1) as f32;
-                    turn += (r(k + 5) - 0.5) * 0.5;
+                    let free = rise(torn, torn + 0.4, t);
+                    // One sheet has one way and one length, up to where it is torn.
+                    let droop = droops + (droop - droops) * free;
+                    let long = blade * 1.1 + (long - blade * 1.1) * free;
+                    let way = Vec3::Y * (1.0 - droop * t * t) + out * bows * (0.25 + t) + own_way * free * (0.7 + t) + lean * t;
+                    stands += way.normalize_or(Vec3::Y) * long / (JOINTS - 1) as f32;
+                    turn += (r(k + 5) - 0.5) * 0.45;
                     lies = lie.fall(lies, Vec2::from_angle(turn), long / (JOINTS - 1) as f32);
                 }
-                let w = wide * [0.55, 1.05, 1.15, 1.1, 0.95, 0.75, 0.22][joint];
-                let twist = Quat::from_rotation_y((r(k + 6) - 0.5) * 2.2 * t) * across;
-                let up = lie.up(lies.xz());
-                let at = Joint { stands: stands - middle, lies: lies + up * (0.01 + 0.03 * r(k + 7)) - middle, up };
-                let now = self.edges(at, twist * w, Vec3::new(-turn.sin(), 0.0, turn.cos()) * w, (stalk + long * t).min(tall) / tall, plant);
-                if joint > 0 {
-                    self.strip(last, now);
-                }
-                last = now;
+                let fan = across * part * palm * rise(-0.04, 0.34, t);
+                *at = (stands + fan, lies);
             }
+            let curve = |t: f32| {
+                let x = t * (JOINTS - 1) as f32;
+                let i = (x as usize).min(JOINTS - 2);
+                let f = x - i as f32;
+                let [a, b, c, d] = [i.saturating_sub(1), i, i + 1, (i + 2).min(JOINTS - 1)].map(|j| line[j].0);
+                let stands = 0.5 * (2.0 * b + (c - a) * f + (2.0 * a - 5.0 * b + 4.0 * c - d) * f * f + (3.0 * b - a - 3.0 * c + d) * f * f * f);
+                (stands, line[i].1.lerp(line[i + 1].1, f))
+            };
+            const ROWS: u32 = 13;
+            let first = self.next();
+            for row in 0..ROWS {
+                let t = row as f32 / (ROWS - 1) as f32;
+                let (stands, lies) = curve(t);
+                let ahead = (curve((t + 0.04).min(1.0)).0 - curve((t - 0.04).max(0.0)).0).normalize_or(Vec3::Y);
+                // Flat to its own way, or a strap that leans out sideways would be a thread.
+                let free = rise(torn, torn + 0.25, t);
+                let side = Quat::from_rotation_y((r(k + 6) - 0.5) * 1.8 * t * free) * across;
+                let side = across.lerp((side - ahead * side.dot(ahead)).normalize_or(across), free).normalize_or(across);
+                let face = side.cross(ahead).normalize_or(out);
+                // In the palm as wide as leaves no gap; then its own width, and a tapering end.
+                let shared = palm * rise(-0.04, 0.34, t) / straps as f32 * 1.10;
+                let w = shared * (1.0 + (stout - 1.0) * free) * (1.0 - 0.86 * rise(0.6, 1.0, t).powf(1.6));
+                let up = lie.up(lies.xz());
+                let lies_across = Vec3::new(-turn.sin(), 0.0, turn.cos()) * w;
+                for edge in [-1.0f32, 0.0, 1.0] {
+                    // Hollow along the middle, and its thin edges ripple.
+                    let ripple = (t * (11.0 + 7.0 * r(k + 8)) + edge * 1.3 + r(k + 9) * TAU).sin() * 0.34 * edge.abs() - 0.22 * (1.0 - edge.abs());
+                    let at = Joint {
+                        stands: stands + side * w * edge + face * w * ripple * free - middle,
+                        lies: lies + lies_across * edge + up * (0.01 + 0.03 * r(k + 7)) - middle,
+                        up,
+                    };
+                    self.point(at, (stalk + long * t).min(tall) / tall, edge, plant);
+                }
+            }
+            self.sheet(first, 3, ROWS, false);
         }
     }
 

@@ -402,6 +402,9 @@ fn wield(
         };
         if was.is_none() {
             (tool.done, tool.wet) = (false, false);
+            // Heavier is lower and louder: `synth.rs` makes both of the one number.
+            let gain = (0.22 + 0.16 * tool.heft.hard * if blow == Blow::Heavy { 1.6 } else { 1.0 }).min(0.9);
+            ui.write(ToUi::Sound { what: "whoosh", gain, way: camera.forward().to_array() });
         }
         let edge = FEELS.map(|k| at.transform_point(Vec3::new(0.0, tool.heft.long * k, if k > 0.8 { -tool.heft.head } else { 0.0 })));
         // At its first moment it has not come from anywhere yet.
@@ -440,7 +443,7 @@ fn wield(
             say("knock_light", 0.9);
         } else if posts.contains(body) {
             tool.swing.stop();
-            say("knock_heavy", 0.7);
+            say("straw", 0.8);
         } else if normal.y > 0.75 {
             // Into the ground.
             tool.swing.stop();

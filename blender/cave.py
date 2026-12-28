@@ -7,7 +7,7 @@ is and what the ground leaves open for it; `src/world/cave.rs` sets it down.
 
 The rooms are one hollow, worked out as distances to the rock and drawn round with a net. Everything is
 rock and earth in the ground's own paint, so it matches the cliff outside. Alpha is how much of the
-daylight at the mouth gets to a place."""
+daylight at the mouth gets to a place. Afterwards run blender/fall_lip.py and blender/cave_front.py."""
 
 import json, struct, sys
 from pathlib import Path

@@ -109,7 +109,8 @@ pub fn advance(m: &mut Motion, swim: &mut Swim, solids: &Solids, intent: &Player
     let mut want = if diving { intent.fly_direction() } else { intent.walk_direction() } * speed;
     let going_down = want.y < -0.5;
     let above = m.pos.y - floats;
-    if above > -0.30 && want.y > -0.2 {
+    let on_top = above > -0.30 && want.y > -0.2;
+    if on_top {
         // On top: up and down with the waves.
         want.y = (-above * 5.0).clamp(-3.0, 1.6);
     } else {
@@ -123,9 +124,16 @@ pub fn advance(m: &mut Motion, swim: &mut Swim, solids: &Solids, intent: &Player
         want.y = want.y.min(-above * 4.0);
     }
     let vel = m.vel.move_towards(want + flow.with_y(0.0), PULL * secs);
-    let (pos, vel) = solids.slide(m.pos, vel, dt, false);
+    let (mut pos, mut got) = solids.slide(m.pos, vel, dt, false);
+    // The side of a boat leans out: who swims on against it would be led down along it, and under her.
+    // On top it only stops one, or leads along it, and keeps one a little off.
+    let into = (vel - got).with_y(0.0).normalize_or_zero();
+    if on_top && into != Vec3::ZERO && pos.y < m.pos.y + vel.y.min(0.0) * secs - 1e-4 {
+        let along = vel.with_y(0.0) - into * vel.with_y(0.0).dot(into).max(0.0);
+        (pos, got) = solids.slide(m.pos, along - into * 0.3 + Vec3::Y * vel.y, dt, false);
+    }
     m.pos = pos;
-    m.vel = vel;
+    m.vel = got;
     m.ground = None;
 
     // Ground under the feet, and shallow enough to stand.

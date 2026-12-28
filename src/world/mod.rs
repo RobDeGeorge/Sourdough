@@ -11,6 +11,7 @@ mod birds;
 pub mod blocks;
 mod boat;
 mod fisherman;
+pub mod glow_worms;
 mod fishing_boat;
 mod brook;
 pub mod bracken;
@@ -175,7 +176,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tiles::TilesPlugin);
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
-        app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin));
+        app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin, glow_worms::GlowWormsPlugin));
         app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, fishing_boat::FishingBoatPlugin, fisherman::FishermanPlugin, robots::RobotsPlugin, lab::LabPlugin, smithy::SmithyPlugin));
     }
 }

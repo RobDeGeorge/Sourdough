@@ -14,7 +14,7 @@ use super::Panel;
 use super::keep::Kept;
 use super::look::{Theme, bold, font, glass, gold, ink, muted, pearl, rim, window, words};
 use super::menu::Menu;
-use super::someone::{HAIRS, HEADS, LETTERS, SKINS, Someone, Tone, named};
+use super::someone::{BEARDS, CUTS, HAIRS, HEADS, LETTERS, SKINS, Someone, Style, TOPS, Tone, named};
 use super::studio::Studio;
 use super::typing::{Typed, line, set_words, take_keys};
 use crate::messages::ToUi;
@@ -35,7 +35,9 @@ enum Press {
     Head(usize),
     Skin(usize),
     Hair(usize),
-    Long(bool),
+    Cut(usize),
+    Beard(usize),
+    Top(usize),
     Random,
     Done,
 }
@@ -111,7 +113,7 @@ fn setup(mut commands: Commands, studio: &Studio) {
 
 /// A line of the page: what it is about, and then whatever is put into it.
 fn row(commands: &mut Commands, into: Entity, says: &str) -> Entity {
-    let row = commands.spawn((ChildOf(into), Node { align_items: AlignItems::Center, column_gap: px(8), margin: UiRect::bottom(px(18)), flex_shrink: 0.0, ..default() })).id();
+    let row = commands.spawn((ChildOf(into), Node { align_items: AlignItems::Center, column_gap: px(6), margin: UiRect::bottom(px(12)), flex_shrink: 0.0, ..default() })).id();
     commands.spawn((ChildOf(row), Node { width: px(76), flex_shrink: 0.0, ..default() }, children![words(says, 15.0, gold())]));
     row
 }
@@ -220,7 +222,9 @@ fn mouse(
         Press::Head(i) => draft.who.wear(&HEADS[i]),
         Press::Skin(i) => draft.who.skin = i,
         Press::Hair(i) => draft.who.hair = i,
-        Press::Long(yes) => draft.who.long = yes,
+        Press::Cut(i) => draft.who.cut = CUTS[i].id.into(),
+        Press::Beard(i) => draft.who.beard = BEARDS[i].id.into(),
+        Press::Top(i) => draft.who.top = TOPS[i].id.into(),
         Press::Random => {
             let own = draft.own_name.then(|| draft.who.name.clone());
             draft.who.anybody(time.elapsed().as_nanos() as u64);
@@ -262,7 +266,9 @@ fn chosen(press: Press, draft: &Draft) -> bool {
         Press::Head(i) => HEADS[i].id == draft.who.head,
         Press::Skin(i) => i == draft.who.skin,
         Press::Hair(i) => i == draft.who.hair,
-        Press::Long(yes) => yes == draft.who.long,
+        Press::Cut(i) => CUTS[i].id == draft.who.cut,
+        Press::Beard(i) => BEARDS[i].id == draft.who.beard,
+        Press::Top(i) => TOPS[i].id == draft.who.top,
         Press::Random | Press::Done => false,
     }
 }
@@ -288,7 +294,7 @@ fn lay_out(mut commands: Commands, assets: Res<AssetServer>, draft: Res<Draft>, 
             press,
             edge(press),
             BackgroundColor(if main { gold() } else { Color::NONE }),
-            Node { height: px(34), padding: UiRect::horizontal(px(16)), border: UiRect::all(px(1.5)), align_items: AlignItems::Center, ..default() },
+            Node { height: px(34), padding: UiRect::horizontal(px(if main || press == Press::Random { 16 } else { 9 })), border: UiRect::all(px(1.5)), align_items: AlignItems::Center, ..default() },
             children![(Text::new(says), if main { bold(15.0) } else { font(15.0) }, TextColor(color))],
         ));
     };
@@ -319,12 +325,14 @@ fn lay_out(mut commands: Commands, assets: Res<AssetServer>, draft: Res<Draft>, 
         ));
     }
     swatches(&mut commands, "skin", &SKINS, Press::Skin);
-    let kinds = row(&mut commands, into, "hair");
-    button(&mut commands, kinds, Press::Long(true), "Long");
-    button(&mut commands, kinds, Press::Long(false), "Under the cap");
-    if draft.who.long {
-        swatches(&mut commands, "color", &HAIRS, Press::Hair);
-    }
+    let kinds = |commands: &mut Commands, says: &str, styles: &[Style], press: fn(usize) -> Press| {
+        let row = row(commands, into, says);
+        styles.iter().enumerate().for_each(|(i, style)| button(commands, row, press(i), style.says));
+    };
+    kinds(&mut commands, "hair", &CUTS, Press::Cut);
+    kinds(&mut commands, "beard", &BEARDS, Press::Beard);
+    swatches(&mut commands, "color", &HAIRS, Press::Hair);
+    kinds(&mut commands, "clothes", &TOPS, Press::Top);
     commands.spawn((ChildOf(into), Node { flex_grow: 1.0, ..default() }));
     commands.spawn((ChildOf(into), words("All of this can be changed later, from the menu", 13.0, muted()), Node { margin: UiRect::bottom(px(12)), ..default() }));
     let feet = commands.spawn((ChildOf(into), Node { column_gap: px(10), flex_shrink: 0.0, ..default() })).id();

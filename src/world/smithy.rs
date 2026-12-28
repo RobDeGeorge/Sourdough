@@ -25,12 +25,12 @@ const GLOW: Color = Color::linear_rgb(1.0, 0.42, 0.11);
 const PIPE: Vec3 = Vec3::new(-0.60, 4.86, 7.35);
 /// How much the coals glow, and the light they throw.
 const EMBER: f32 = 1300.0;
-const LIGHT: (f32, f32) = (42_000.0, 6.0);
+const LIGHT: (f32, f32) = (130_000.0, 6.0);
 /// Neither light throws shadows, so neither may reach the far side of a wall. The larger is a cone out of the hearth into
 /// the shed, to the smith and the anvil; the lesser is for the hood and the wall by the fire.
 const WAY: Vec3 = Vec3::new(-0.80, 0.0, -0.60);
-const HALF_CONE: f32 = 0.93;
-const NEAR: (f32, f32) = (5_000.0, 1.05);
+const HALF_CONE: f32 = 1.12;
+const NEAR: (f32, f32) = (8_000.0, 1.05);
 /// Metres from which tongs and hammers cannot be made out.
 const SMALL: f32 = 45.0;
 
@@ -98,6 +98,14 @@ fn set_up(
         own.base.emissive_exposure_weight = 1.0;
         own.base.emissive = LinearRgba::rgb(1.0, 1.0, 1.0) * EMBER;
     }
+    // The water in the tub has the coal's paint in the file. As dull as that it shone like milk in low light: water is
+    // smooth, and mirrors the dark roof over it, not the sky.
+    let water = gltf.named_materials.get("Smithy_Coal").and_then(|m| paints.get(&m.id())).and_then(|p| painted.get(p)).cloned();
+    let water = water.map(|mut own| {
+        own.base.base_color = Color::linear_rgb(0.25, 0.30, 0.32);
+        (own.base.perceptual_roughness, own.base.reflectance) = (0.12, 0.15);
+        painted.add(own)
+    });
     let smithy = commands.spawn((InArea, Name::new("Smithy"), Switch::new("smithy"), Transform::from_translation(place), Visibility::default())).id();
     let mut solid = 0;
     for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
@@ -137,6 +145,7 @@ fn set_up(
                 continue;
             }
             let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
+            let paint = water.as_ref().filter(|_| name == "Quench_Water").unwrap_or(paint);
             let mut piece = commands.spawn((Name::new(node.name.clone()), Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), node.transform, FIRELIT.with(0), ChildOf(smithy)));
             if small(name) {
                 piece.insert((VisibilityRange::abrupt(0.0, SMALL), NotShadowCaster));
@@ -148,9 +157,9 @@ fn set_up(
     info!("smithy: stands at {place:.1}, {solid} solid parts");
 }
 
-/// Between 0.8 and 1.2: slow, as the draught in the pipe comes and goes, with a flutter on it.
+/// Between 0.7 and 1.3: slow, as the draught in the pipe comes and goes, with a flutter on it.
 fn draught(t: f32) -> f32 {
-    1.0 + 0.09 * (t * 0.9).sin() + 0.05 * (t * 2.3 + 1.0).sin() + 0.035 * (t * 9.7).sin() + 0.025 * (t * 15.1 + 2.0).sin()
+    1.0 + 0.10 * (t * 0.9).sin() + 0.07 * (t * 2.3 + 1.0).sin() + 0.07 * (t * 9.7).sin() + 0.045 * (t * 15.1 + 2.0).sin()
 }
 
 fn breathe(time: Res<Time>, mut painted: ResMut<Assets<Painted>>, mut coals: Query<(&Coals, &mut PointLight, &InheritedVisibility)>, mut cones: Query<(&mut SpotLight, &InheritedVisibility, &Name)>, mut told: Local<f32>) {
@@ -241,7 +250,7 @@ mod tests {
     #[test]
     fn the_coals_never_go_out() {
         for i in 0..5000 {
-            assert!((0.75..1.25).contains(&draught(i as f32 * 0.05)));
+            assert!((0.7..1.3).contains(&draught(i as f32 * 0.05)));
         }
     }
 }
