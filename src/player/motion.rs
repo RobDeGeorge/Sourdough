@@ -155,7 +155,13 @@ impl Solids<'_, '_, '_> {
     /// rests on an edge with its soles lower than that.
     fn rests_at(&self, from: Vec3, reach: f32) -> Option<f32> {
         let hit = self.query.cast_move(self.shape, from.real(), Quat::IDENTITY, Vec3::NEG_Y * reach, SKIN, self.filter)?;
-        Some(hit.point1.f32().y)
+        // The touch is told a little below the edge now and then, on the face of the wall, and whoever keeps pushing
+        // gets such a one in the end. So look down on the tread just past it.
+        let point = hit.point1.f32();
+        let outward = (point - from).with_y(0.0).normalize_or_zero() * 0.03;
+        let above = point + outward + Vec3::Y * 0.3;
+        let tread = self.query.spatial_query.cast_ray(above.real(), Dir3::NEG_Y, 0.3, true, self.filter);
+        Some(tread.map_or(point.y, |ray| above.y - ray.distance as f32))
     }
 
     /// Is what is underfoot here something to push rather than to climb? It can
