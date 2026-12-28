@@ -444,7 +444,6 @@ pub struct Spot {
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub struct LoreEntry {
     pub speaker: String,
-    pub prompt: String,
     #[serde(default)]
     pub lines: Vec<String>,
 }
