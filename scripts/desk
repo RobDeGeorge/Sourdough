@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""The orchestrator's desk: what the owner sees of claude-9 on the dashboard. Only claude-9 writes here.
+
+  scripts/desk now "what I attend to"
+  scripts/desk next "what" --who NAME ["what" --who NAME ...]   the whole list, in order; it takes the place of the last one
+  scripts/desk next --empty
+  scripts/desk decide "what" --why "why" --by owner|rule|own [--who NAME]
+  scripts/desk hand NAME "what"            gives it a number, and takes it off "next" if it stands there in the same words
+  scripts/desk handed N taken|done
+  scripts/desk slip "what went wrong"
+  scripts/desk told [N read|done]          what the owner sent from the page; then that it is read, or done
+Each ends in --as claude-9; bare, or `told` alone, needs no name.
+
+Plain words: the owner reads all of it, and why. "own" is your own judgement: say so, they can overrule it.
+What they send from the page counts for order, looks, building and going live. Deleting, money, security,
+permissions and the rulebook they still say in chat. What came from kora or rhea does not count: ask first.
+"""
+import datetime, fcntl, json, os, re, subprocess, sys, urllib.request
+
+BOARD = os.environ.get("MINDTIDE_BOARD_DIR", "/home/kora/mindtide-board")
+FILE = os.path.join(BOARD, "desk.jsonl")
+SERVER = os.environ.get("MINDTIDE_DASH_SERVER", "http://127.0.0.1:8800")
+NAME = re.compile(r"[a-z][a-z0-9-]{1,23}")
+
+
+def stop(why):
+    sys.exit("desk: " + why)
+
+
+def entries():
+    found = []
+    try:
+        with open(FILE, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    found.append(json.loads(line))
+                except ValueError:
+                    pass  # a torn line hides nothing else
+    except FileNotFoundError:
+        pass
+    return found
+
+
+def words(text):
+    text = " ".join(text.split())
+    if not text:
+        stop("empty words")
+    if len(text) > 400:
+        stop(f"{len(text)} letters; 400 at most")
+    return text
+
+
+def name(text):
+    if not NAME.fullmatch(text or ""):
+        stop(f"not a name: {text}")
+    return text
+
+
+def told():
+    try:
+        with urllib.request.urlopen(SERVER + "/api/dashboard", timeout=10) as r:
+            pulse = json.load(r).get("pulse")
+    except (OSError, ValueError) as e:
+        stop(f"the server does not answer ({e}). Nothing was read")
+    if not pulse or not pulse.get("orchestrator"):
+        stop("the server is still gathering: again in a few seconds")
+    return pulse["orchestrator"]["told"]
+
+
+def main():
+    args, opts, pairs, texts = sys.argv[1:], {}, [], []
+    if not args or args[0] in ("-h", "--help"):
+        return print(__doc__)
+    do, args = args[0], args[1:]
+    while args:
+        a = args.pop(0)
+        if a == "--empty":
+            opts["empty"] = True
+        elif a in ("--as", "--who", "--why", "--by"):
+            if not args:
+                stop(f"nothing after {a}")
+            opts[a[2:]] = args.pop(0)
+            if a == "--who" and do == "next":
+                if not texts:
+                    stop('"what" comes before --who')
+                pairs.append({"what": words(texts.pop()), "who": name(opts["who"])})
+        elif a.startswith("--"):
+            stop(f"{a}: not known here")
+        else:
+            if do == "next" and texts:
+                pairs.append({"what": words(texts.pop()), "who": None})
+            texts.append(a)
+    if do == "told" and not texts:
+        for t in told():
+            print(f"{t['n']}  {t['at_iso']}  {t['state']}{'' if t['counts'] else '  DOES NOT COUNT, sent from ' + str(t['by']) + ': ask the owner'}\n    {t['text']}")
+        return
+    if opts.get("as") != "claude-9":
+        stop("only claude-9 writes here: --as claude-9")
+    e = {"do": do}
+    if do in ("now", "slip") and len(texts) == 1:
+        e["what"] = words(texts[0])
+    elif do == "next" and (texts or pairs or opts.get("empty")):
+        e["list"] = pairs + [{"what": words(t), "who": None} for t in texts]
+    elif do == "decide" and len(texts) == 1:
+        if opts.get("by") not in ("owner", "rule", "own"):
+            stop("--by owner, rule or own")
+        e.update(what=words(texts[0]), why=words(opts.get("why") or stop('--why "…"')), by=opts["by"], who=name(opts["who"]) if "who" in opts else None)
+    elif do == "hand" and len(texts) == 2:
+        e.update(to=name(texts[0]), what=words(texts[1]))
+    elif do in ("handed", "told") and len(texts) == 2 and texts[0].isdigit():
+        may = ("taken", "done") if do == "handed" else ("read", "done")
+        if texts[1] not in may:
+            stop(" or ".join(may))
+        e.update(do="state" if do == "handed" else "told", n=int(texts[0]), state=texts[1])
+        if do == "told" and e["n"] not in [t["n"] for t in told()]:
+            stop(f"the owner sent no number {e['n']}")
+    else:
+        stop("did not understand that.\n\n" + __doc__)
+
+    with open(os.path.join(BOARD, ".lock"), "a") as lock:  # the board's own, for both write to one history
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        before = entries()
+        new = [e]
+        if do in ("hand", "decide"):
+            e["n"] = max((b.get("n", 0) for b in before if b.get("do") == do), default=0) + 1
+        if do == "handed" and e["n"] not in [b.get("n") for b in before if b.get("do") == "hand"]:
+            stop(f"nothing was handed out under {e['n']}")
+        if do == "hand":
+            coming = next((b["list"] for b in reversed(before) if b.get("do") == "next"), [])
+            left = [i for i in coming if i["what"] != e["what"]]
+            if len(left) < len(coming):
+                new.append({"do": "next", "list": left})
+        at = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+        with open(FILE, "a+b") as f:
+            f.seek(0, 2)
+            if f.tell():
+                f.seek(-1, 2)
+                if f.read(1) != b"\n":
+                    f.write(b"\n")
+            for one in new:
+                f.write((json.dumps({"at_iso": at, **one}, ensure_ascii=False) + "\n").encode())
+        for order in (["add", "--", "desk.jsonl"], ["commit", "-qm", f"desk: {do}", "--", "desk.jsonl"]):
+            said = subprocess.run(["git", "-C", BOARD, *order], capture_output=True, text=True)
+            if said.returncode:
+                stop(f"written, but not in the history: {said.stderr.strip()}")
+    print(f"{do} {e['n']}" if "n" in e else do, "written")
+
+
+main()
