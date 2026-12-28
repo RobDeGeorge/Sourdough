@@ -79,6 +79,7 @@ pub mod cave;
 pub mod places;
 pub mod wood;
 mod yard;
+pub mod worn_lamp;
 
 pub use collision::physics;
 
@@ -131,7 +132,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(people::PeoplePlugin);
         app.add_plugins(ripples::RipplesPlugin);
         app.add_plugins(sea_life::SeaLifePlugin);
-        app.add_plugins(shoal::ShoalPlugin);
+        app.add_plugins((shoal::ShoalPlugin, worn_lamp::WornLampPlugin));
         app.add_plugins(crabs::CrabsPlugin);
         app.add_plugins(seats::SeatsPlugin);
         app.add_plugins(shadow_view::ShadowViewPlugin);

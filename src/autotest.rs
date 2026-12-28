@@ -197,6 +197,9 @@ struct View {
     /// Carry it instead.
     #[serde(default)]
     held: bool,
+    /// The lamp one wears is on.
+    #[serde(default)]
+    worn: bool,
     /// How much detail a slow computer has given up: `Ease`.
     #[serde(default)]
     ease: u8,
@@ -285,7 +288,7 @@ fn take_photos(
     mut clock: ResMut<TimeUpdateStrategy>,
     mut held: Local<u32>,
     mut requests: MessageWriter<crate::messages::ToGame>,
-    mut hands: ResMut<crate::world::loose::Hands>,
+    (mut hands, mut worn): (ResMut<crate::world::loose::Hands>, ResMut<crate::world::worn_lamp::Worn>),
     sea: crate::world::water::Sea,
     mut splashes: MessageWriter<crate::world::Splash>,
     mut stirs: MessageWriter<crate::world::Stir>,
@@ -378,6 +381,7 @@ fn take_photos(
         }
         requests.write(crate::messages::ToGame::Clock { hour: Some(view.hour.unwrap_or(19.0)), minutes: None, day: Some(view.day) });
         requests.write(crate::messages::ToGame::Ease { level: view.ease });
+        worn.on = view.worn;
         requests.write(crate::messages::ToGame::Marks {
             at: view.marks.iter().zip(1..).map(|([pos, target], id)| crate::messages::Mark { id, pos: *pos, target: *target }).collect(),
         });
@@ -689,7 +693,8 @@ fn drive(
         }
         let start = if leg.grab { THROW_FRAME + GRAB_TIME } else { THROW_FRAME };
         intent.grab = leg.grab && *frames == start - 2;
-        intent.throw = leg.throw && *frames == THROW_FRAME;
+        intent.throw = leg.throw && leg.grab && *frames == THROW_FRAME;
+        intent.pebble = leg.throw && !leg.grab && *frames == THROW_FRAME;
         if leg.press && *frames == SETTLE_FRAMES - 5 {
             intent.interact = true;
         }
