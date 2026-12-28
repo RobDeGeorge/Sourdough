@@ -36,9 +36,11 @@ The sound packs are part of the program, so there are no files to copy.
 
 It opens the sound device itself, next to Bevy's own audio, so music and other sounds can keep using `bevy_audio`. If the device is unplugged it moves to the next one, and without any device the game runs on silently.
 
+If your game has no other sounds, turn Bevy's own audio off with `DefaultPlugins.build().disable::<bevy::audio::AudioPlugin>()`. On Linux it keeps a processor core busy, and floods the log, if the sound server ever stops.
+
 ## Demo
 ```
-cargo run --release -p bevy-nature-sound --example camp
+cargo run --release -p bevy-nature-sound --example walk
 ```
 Run it in the `rust` folder. The first build takes several minutes, because it builds Bevy. On Linux, Bevy needs a few system packages: `sudo apt install libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev pkg-config`.
 

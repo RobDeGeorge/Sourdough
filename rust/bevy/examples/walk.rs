@@ -1,6 +1,7 @@
-//! Walk around a camp at dusk and listen: cargo run --release -p bevy-nature-sound --example camp
+//! Walk around a camp at dusk and listen: cargo run --release -p bevy-nature-sound --example walk
 use bevy::{
     input::mouse::AccumulatedMouseMotion,
+    light::NotShadowCaster,
     prelude::*,
     window::{CursorGrabMode, CursorOptions},
 };
@@ -45,11 +46,12 @@ struct Help;
 fn main() {
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowPlugin { primary_window: Some(Window { title: "Nature sound camp".into(), ..default() }), ..default() }),
+            // this demo has no other sounds, so Bevy's own audio can stay off
+            DefaultPlugins.set(WindowPlugin { primary_window: Some(Window { title: "Nature sound camp".into(), ..default() }), ..default() }).disable::<bevy::audio::AudioPlugin>(),
             NatureSoundPlugin::default(),
         ))
-        .insert_resource(ClearColor(Color::srgb(0.10, 0.13, 0.20)))
-        .insert_resource(GlobalAmbientLight { color: Color::srgb(0.6, 0.7, 1.0), brightness: 220.0, ..default() })
+        .insert_resource(ClearColor(Color::srgb(0.20, 0.24, 0.34)))
+        .insert_resource(GlobalAmbientLight { color: Color::srgb(0.8, 0.82, 1.0), brightness: 900.0, ..default() })
         .add_systems(Startup, setup)
         .add_systems(Update, (look, step_out, stranger, weather, indoors, flames, help).chain())
         .run();
@@ -57,7 +59,7 @@ fn main() {
 
 fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
     // these glow or shine through; everything else is plain and matt
-    let hot = [(1.0, 0.36, 0.06), (1.0, 0.55, 0.12), (1.0, 0.75, 0.3)].map(|(r, g, b)| materials.add(StandardMaterial { base_color: Color::BLACK, emissive: LinearRgba::rgb(r * 9.0, g * 5.0, b * 3.0), ..default() }));
+    let hot = [(1.6, 0.20, 0.01), (2.2, 0.55, 0.03), (2.6, 1.1, 0.12)].map(|(r, g, b)| materials.add(StandardMaterial { base_color: Color::BLACK, emissive: LinearRgba::rgb(r, g, b), ..default() }));
     let water = materials.add(StandardMaterial { base_color: Color::srgba(0.6, 0.7, 0.85, 0.35), alpha_mode: AlphaMode::Blend, unlit: true, ..default() });
     let mut paint = |c: Color| materials.add(StandardMaterial { base_color: c, perceptual_roughness: 0.95, ..default() });
     let cube = meshes.add(Cuboid::from_length(1.0));
@@ -69,11 +71,11 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
             NatureListener,
             Player::default(),
             Transform::from_xyz(0.0, EYES, 2.5),
-            DistanceFog { color: Color::srgb(0.10, 0.13, 0.20), falloff: FogFalloff::Linear { start: 14.0, end: 48.0 }, ..default() },
+            DistanceFog { color: Color::srgb(0.20, 0.24, 0.34), falloff: FogFalloff::Linear { start: 14.0, end: 48.0 }, ..default() },
         ))
         .with_child((Feet, WalkSteps::default(), SoundSettings { volume: 0.6, ..default() }, Transform::from_xyz(0.0, -EYES, 0.0)));
 
-    commands.spawn((DirectionalLight { color: Color::srgb(0.65, 0.72, 1.0), illuminance: 900.0, shadow_maps_enabled: true, ..default() }, Transform::default().looking_to(Vec3::new(0.5, -0.8, -0.4), Vec3::Y)));
+    commands.spawn((DirectionalLight { color: Color::srgb(0.85, 0.85, 1.0), illuminance: 2600.0, shadow_maps_enabled: true, ..default() }, Transform::default().looking_to(Vec3::new(0.5, -0.8, -0.4), Vec3::Y)));
     commands.spawn((Mesh3d(meshes.add(Plane3d::default().mesh().size(120.0, 120.0))), MeshMaterial3d(paint(Color::srgb(0.17, 0.15, 0.09)))));
     for (_, _, at, color) in FLOORS {
         commands.spawn((Mesh3d(cube.clone()), MeshMaterial3d(paint(color)), Transform::from_xyz(at.x, 0.01, at.y).with_scale(Vec3::new(4.8, 0.04, 4.8))));
@@ -92,7 +94,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
             let a = i as f32 * 2.4;
             c.spawn((Flame(i as f32), Mesh3d(flame.clone()), MeshMaterial3d(hot[i % 3].clone()), Transform::from_xyz(a.cos() * 0.045 * i as f32, 0.6, a.sin() * 0.045 * i as f32)));
         }
-        c.spawn((Glow(0.0), PointLight { color: Color::srgb(1.0, 0.55, 0.22), intensity: 160_000.0, range: 24.0, shadow_maps_enabled: true, ..default() }, Transform::from_xyz(0.0, 1.1, 0.0)));
+        c.spawn((Glow(0.0), PointLight { color: Color::srgb(1.0, 0.55, 0.22), intensity: 420_000.0, range: 24.0, shadow_maps_enabled: true, ..default() }, Transform::from_xyz(0.0, 1.1, 0.0)));
     });
 
     // someone walking around it
@@ -109,6 +111,10 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         (-1.6, 1.2, d, 2.0, 2.4, 0.12), (1.6, 1.2, d, 2.0, 2.4, 0.12), (0.0, 2.25, d, 1.4, 0.3, 0.12), (0.0, 0.02, 0.0, w * 2.0, 0.04, d * 2.0),
     ] {
         commands.spawn((Mesh3d(cube.clone()), MeshMaterial3d(plank.clone()), Transform::from_translation(HUT + Vec3::new(x, y, z)).with_scale(Vec3::new(sx, sy, sz))));
+    }
+    let gable = meshes.add(Extrusion::new(Triangle2d::new(Vec2::new(-w, 0.0), Vec2::new(w, 0.0), Vec2::new(0.0, 1.22)), 0.1));
+    for z in [-d, d] {
+        commands.spawn((Mesh3d(gable.clone()), MeshMaterial3d(plank.clone()), Transform::from_translation(HUT + Vec3::new(0.0, 2.4, z))));
     }
     for side in [-1.0, 1.0] {
         commands.spawn((Mesh3d(cube.clone()), MeshMaterial3d(roof.clone()), Transform::from_translation(HUT + Vec3::new(side * 1.5, 2.95, 0.0)).with_rotation(Quat::from_rotation_z(-side * 0.5)).with_scale(Vec3::new(3.6, 0.12, d * 2.0 + 0.8))));
@@ -135,7 +141,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     let drop = meshes.add(Cuboid::new(0.008, 0.45, 0.008));
     for i in 0..500 {
         let h = |k: f32| (i as f32 * k).sin().mul_add(43758.547, 0.0).rem_euclid(1.0);
-        commands.spawn((Drop, Mesh3d(drop.clone()), MeshMaterial3d(water.clone()), Transform::from_xyz(h(12.9) * 20.0 - 10.0, h(78.2) * 9.0, h(37.7) * 20.0 - 10.0), Visibility::Hidden));
+        commands.spawn((Drop, NotShadowCaster, Mesh3d(drop.clone()), MeshMaterial3d(water.clone()), Transform::from_xyz(h(12.9) * 20.0 - 10.0, h(78.2) * 9.0, h(37.7) * 20.0 - 10.0), Visibility::Hidden));
     }
 
     commands.spawn((
@@ -254,7 +260,7 @@ fn weather(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, time: Res<Ti
         for k in [0, 2] {
             t.translation[k] = you.translation[k] + (t.translation[k] - you.translation[k] + 10.0).rem_euclid(20.0) - 10.0;
         }
-        *v = if i < shown && !inside(t.translation) { Visibility::Inherited } else { Visibility::Hidden };
+        *v = if i < shown && !inside(t.translation) && t.translation.xz().distance(you.translation.xz()) > 1.5 { Visibility::Inherited } else { Visibility::Hidden };
     }
 }
 
@@ -284,7 +290,7 @@ fn flames(time: Res<Time>, mut cues: MessageReader<SoundCue>, mut flames: Query<
     }
     g.0 *= (-time.delta_secs() / 0.12).exp();
     let flicker = 1.0 + 0.12 * (t * 9.0).sin() * (t * 5.3).sin() + 0.08 * (t * 23.0).sin();
-    light.intensity = 160_000.0 * flicker * (1.0 + g.0 * 1.6);
+    light.intensity = 420_000.0 * flicker * (1.0 + g.0 * 1.6);
     for (f, mut at) in &mut flames {
         let s = 0.75 + 0.3 * (t * (7.0 + f.0) + f.0 * 1.9).sin() * (t * 3.1 + f.0).cos() + g.0 * 0.5;
         at.scale = Vec3::new(1.0, s, 1.0);

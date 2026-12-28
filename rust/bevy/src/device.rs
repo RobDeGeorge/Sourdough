@@ -7,7 +7,7 @@ use cpal::{
 };
 use nature_sound::Mixer;
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU32, Ordering},
     Arc, Mutex,
 };
 
@@ -15,13 +15,26 @@ use std::sync::{
 const BUFFER: u32 = 512;
 /// Seconds between attempts to find a sound device.
 const RETRY: f32 = 2.0;
+/// A device that has not asked for sound for this many seconds is gone, whatever it says.
+const SILENT: f32 = 1.5;
 
 #[derive(Default)]
 pub(crate) struct Device {
     stream: Option<cpal::Stream>,
-    lost: Arc<AtomicBool>,
+    seen: Arc<Seen>,
+    asked: u32,
+    quiet: f32,
     wait: f32,
     told: bool,
+}
+
+/// What the sound thread has noticed.
+#[derive(Default)]
+struct Seen {
+    lost: AtomicBool,
+    asked: AtomicU32,
+    /// Errors since the device last asked for sound.
+    errors: AtomicU32,
 }
 
 /// The rate the current device likes best.
@@ -31,20 +44,26 @@ pub(crate) fn usual_rate() -> Option<u32> {
 
 pub(crate) fn keep_open(device: Option<NonSendMut<Device>>, mut audio: ResMut<NatureAudio>, time: Option<Res<Time<Real>>>) {
     let Some(mut d) = device else { return };
-    if d.lost.swap(false, Ordering::Relaxed) {
+    let dt = real_seconds(time.as_deref());
+    let asked = d.seen.asked.load(Ordering::Relaxed);
+    d.quiet = if d.stream.is_none() || asked != d.asked { 0.0 } else { d.quiet + dt };
+    d.asked = asked;
+    if d.seen.lost.swap(false, Ordering::Relaxed) && d.stream.is_some() || d.quiet > SILENT {
         warn!("the sound device went away; looking for another");
+        d.quiet = 0.0;
+        d.seen = Arc::default(); // the old device may still be complaining
         d.stream = None;
         d.wait = 0.0;
     }
     if d.stream.is_some() {
         return;
     }
-    d.wait -= real_seconds(time.as_deref());
+    d.wait -= dt;
     if d.wait > 0.0 {
         return;
     }
     d.wait = RETRY;
-    match open(&mut audio, &d.lost) {
+    match open(&mut audio, &d.seen) {
         Ok((stream, name)) => {
             info!("nature sounds play on {name}");
             d.stream = Some(stream);
@@ -58,7 +77,7 @@ pub(crate) fn keep_open(device: Option<NonSendMut<Device>>, mut audio: ResMut<Na
     }
 }
 
-fn open(audio: &mut NatureAudio, lost: &Arc<AtomicBool>) -> Result<(cpal::Stream, String), String> {
+fn open(audio: &mut NatureAudio, seen: &Arc<Seen>) -> Result<(cpal::Stream, String), String> {
     let device = cpal::default_host().default_output_device().ok_or("there is no sound device")?;
     let best = device.default_output_config().map_err(|e| e.to_string())?;
     let have = audio.config.sample_rate;
@@ -85,13 +104,13 @@ fn open(audio: &mut NatureAudio, lost: &Arc<AtomicBool>) -> Result<(cpal::Stream
         c.buffer_size = BufferSize::Fixed(BUFFER.clamp(min, max.max(min)));
     }
     let make = |c: StreamConfig| match config.sample_format() {
-        SampleFormat::F32 => stream::<f32>(&device, c, audio.mixer.clone(), lost.clone()),
-        SampleFormat::F64 => stream::<f64>(&device, c, audio.mixer.clone(), lost.clone()),
-        SampleFormat::I16 => stream::<i16>(&device, c, audio.mixer.clone(), lost.clone()),
-        SampleFormat::U16 => stream::<u16>(&device, c, audio.mixer.clone(), lost.clone()),
-        SampleFormat::I24 => stream::<cpal::I24>(&device, c, audio.mixer.clone(), lost.clone()),
-        SampleFormat::I32 => stream::<i32>(&device, c, audio.mixer.clone(), lost.clone()),
-        SampleFormat::U8 => stream::<u8>(&device, c, audio.mixer.clone(), lost.clone()),
+        SampleFormat::F32 => stream::<f32>(&device, c, audio.mixer.clone(), seen.clone()),
+        SampleFormat::F64 => stream::<f64>(&device, c, audio.mixer.clone(), seen.clone()),
+        SampleFormat::I16 => stream::<i16>(&device, c, audio.mixer.clone(), seen.clone()),
+        SampleFormat::U16 => stream::<u16>(&device, c, audio.mixer.clone(), seen.clone()),
+        SampleFormat::I24 => stream::<cpal::I24>(&device, c, audio.mixer.clone(), seen.clone()),
+        SampleFormat::I32 => stream::<i32>(&device, c, audio.mixer.clone(), seen.clone()),
+        SampleFormat::U8 => stream::<u8>(&device, c, audio.mixer.clone(), seen.clone()),
         f => Err(format!("the sound format {f} is not supported")),
     };
     // some systems refuse a chosen buffer size, so fall back to theirs
@@ -100,17 +119,24 @@ fn open(audio: &mut NatureAudio, lost: &Arc<AtomicBool>) -> Result<(cpal::Stream
     Ok((stream, format!("{device} at {} Hz", config.sample_rate())))
 }
 
-fn stream<T: SizedSample + FromSample<f32>>(device: &cpal::Device, c: StreamConfig, mixer: Arc<Mutex<Mixer>>, lost: Arc<AtomicBool>) -> Result<cpal::Stream, String> {
+fn stream<T: SizedSample + FromSample<f32>>(device: &cpal::Device, c: StreamConfig, mixer: Arc<Mutex<Mixer>>, seen: Arc<Seen>) -> Result<cpal::Stream, String> {
     let channels = c.channels.max(1) as usize;
+    let asked = seen.clone();
     device
         .build_output_stream(
             c,
-            move |out: &mut [T], _: &cpal::OutputCallbackInfo| match mixer.try_lock() {
-                Ok(mut m) => fill(&mut m, out, channels),
-                Err(_) => out.fill(T::from_sample(0.0)), // only while the device is being changed
+            move |out: &mut [T], _: &cpal::OutputCallbackInfo| {
+                asked.asked.fetch_add(1, Ordering::Relaxed);
+                asked.errors.store(0, Ordering::Relaxed);
+                match mixer.try_lock() {
+                    Ok(mut m) => fill(&mut m, out, channels),
+                    Err(_) => out.fill(T::from_sample(0.0)), // only while the device is being changed
+                }
             },
             move |e: cpal::Error| match e.kind() {
-                ErrorKind::DeviceNotAvailable | ErrorKind::StreamInvalidated | ErrorKind::HostUnavailable | ErrorKind::BackendError => lost.store(true, Ordering::Relaxed),
+                ErrorKind::DeviceNotAvailable | ErrorKind::StreamInvalidated | ErrorKind::HostUnavailable => seen.lost.store(true, Ordering::Relaxed),
+                // a hiccup that passes by itself, unless it keeps coming back with no sound in between
+                ErrorKind::BackendError if seen.errors.fetch_add(1, Ordering::Relaxed) >= 20 => seen.lost.store(true, Ordering::Relaxed),
                 _ => {}
             },
             None,
@@ -164,6 +190,29 @@ pub(crate) fn without_device(device: Option<NonSend<Device>>, audio: Res<NatureA
 mod tests {
     use super::*;
     use nature_sound::*;
+
+    #[test]
+    fn sounds_carry_on_when_a_new_device_needs_another_rate() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TransformPlugin, crate::NatureSoundPlugin { output: crate::SoundOutput::Capture, air: 0.0, ..default() }));
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(10)));
+        app.insert_resource(crate::Soundscape { volume: 0.4, ..default() });
+        app.world_mut().spawn((crate::NatureSound::fire(), Transform::default()));
+        let mut hear = |rate: Option<u32>| {
+            if let Some(r) = rate {
+                app.world_mut().resource_mut::<NatureAudio>().restart(r);
+            }
+            app.world_mut().resource_mut::<CapturedSound>().0.clear();
+            for _ in 0..300 {
+                app.update();
+            }
+            let x = &app.world().resource::<CapturedSound>().0;
+            (x.len(), (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt())
+        };
+        let (a, b) = (hear(None), hear(Some(44_100)));
+        assert!((a.0 as i32 - 288_000).abs() < 4000 && (b.0 as i32 - 264_600).abs() < 4000, "{a:?} {b:?}");
+        assert!(a.1 > 0.002 && (0.5..2.0).contains(&(b.1 / a.1)), "{a:?} {b:?}");
+    }
 
     #[test]
     fn sound_fits_any_number_of_speakers() {
