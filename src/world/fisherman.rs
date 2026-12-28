@@ -1,6 +1,10 @@
-//! The old fisherman who sits on the deck of his boat (`fishing_boat.rs`) and mends a net. `assets/things/fisherman.glb`:
-//! body, net, head and shut eyelids, the last two with their origin in the neck, and plainer twins called `_Far`. He
-//! breathes, blinks, and bends over his work; now and then he looks at the sea, and up at whoever comes near.
+//! Two people who are busy with something: the old fisherman who sits on the deck of his boat (`fishing_boat.rs`) and
+//! mends a net, and the young sailor who stands by the rowing boat on the lagoon's sand and coils its rope.
+//! `assets/things/fisherman.glb` and `sailor.glb`: body, what they hold, head and shut eyelids, the last two with their
+//! origin in the neck, and plainer twins called `_Far`. They breathe, blink, and bend over their work; now and then they
+//! look at the sea, and up at whoever comes near.
+
+use std::f32::consts::PI;
 
 use avian3d::prelude::*;
 use bevy::camera::visibility::VisibilityRange;
@@ -10,15 +14,63 @@ use bevy::prelude::*;
 
 use super::lights::FIRELIT;
 use super::painted::Painted;
+use super::origin::Origin;
+use super::tiles::{Land, Plan, Raw};
 use super::{pseudo_rand, yard};
-use crate::area::CurrentArea;
+use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
 
-const MODEL: &str = "things/fisherman.glb";
-/// Between his boots' heels and his box, on her deck; he looks aft, at the heap of net.
-const SITS: Vec3 = Vec3::new(0.27, 0.795, 1.95);
+/// One of them, and where.
+struct Who {
+    /// In assets/switches.json; written out as a call, for that is how the test there finds the names in use.
+    switch: fn() -> Switch,
+    on_now: fn(&Switches) -> bool,
+    file: &'static str,
+    /// What the nodes in the file are called, before the underscore, and what is held in the hands.
+    named: &'static str,
+    holds: &'static str,
+    /// On the boat's deck, or on the land, x and z; and which way they face.
+    at: Stands,
+    turn: f32,
+    /// What one bumps into: wide, high, deep, and how far behind the middle.
+    solid: [f32; 4],
+    /// How far the head is modelled bent over the work.
+    bent: f32,
+}
+
+enum Stands {
+    Aboard(Vec3),
+    Ashore(Vec2),
+}
+
+const PEOPLE: [Who; 2] = [
+    // Between his boots' heels and his box; he looks aft, at the heap of net. One bumps into him and his box, not into the net.
+    Who {
+        switch: || Switch::new("fisherman"),
+        on_now: |switches| switches.on("fisherman") && switches.on("fishing_boat"),
+        file: "things/fisherman.glb",
+        named: "Fisher",
+        holds: "Net",
+        at: Stands::Aboard(Vec3::new(0.27, 0.795, 1.95)),
+        turn: PI,
+        solid: [0.46, 1.22, 0.62, -0.12],
+        bent: 0.30,
+    },
+    // By the bow of the boat that set_in.py pulls up there (BEACHED), the lagoon before her.
+    Who {
+        switch: || Switch::new("sailor"),
+        on_now: |switches| switches.on("sailor"),
+        file: "things/sailor.glb",
+        named: "Sailor",
+        holds: "Rope",
+        at: Stands::Ashore(Vec2::new(176.0, 100.9)),
+        turn: PI - 0.36,
+        solid: [0.44, 1.70, 0.34, 0.0],
+        bent: 0.16,
+    },
+];
 /// Metres from which his plainer twin is drawn, and from which nothing is.
 const PLAIN: f32 = 9.0;
 const GONE: f32 = 260.0;
@@ -30,13 +82,27 @@ const TURN: f32 = 1.15;
 const UP: f32 = 0.62;
 const DOWN: f32 = 0.10;
 
+/// What one bumps into of whoever sits on the boat, in the boat's own frame.
+#[cfg(test)]
+pub(super) fn aboard() -> Vec<(Collider, Transform)> {
+    PEOPLE
+        .iter()
+        .filter_map(|who| {
+            let Stands::Aboard(at) = who.at else { return None };
+            let [wide, high, deep, back] = who.solid;
+            let whole = Transform::from_translation(at).with_rotation(Quat::from_rotation_y(who.turn));
+            Some((Collider::cuboid(wide, high, deep), whole * Transform::from_xyz(0.0, high / 2.0, back)))
+        })
+        .collect()
+}
+
 pub struct FishermanPlugin;
 
 impl Plugin for FishermanPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Coming>())
             .add_systems(OnEnter(AppState::Building), send_for)
-            .add_systems(Update, (sit_down.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)), live.run_if(in_state(AppState::Playing))));
+            .add_systems(Update, (settle.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)), live.run_if(in_state(AppState::Playing))));
     }
 }
 
@@ -45,10 +111,11 @@ impl Plugin for FishermanPlugin {
 pub struct HisBoat;
 
 #[derive(Resource)]
-struct Coming(Handle<Gltf>);
+struct Coming(Vec<(usize, Handle<Gltf>)>);
 
 #[derive(Component)]
-struct Fisherman {
+struct Busy {
+    bent: f32,
     body: Entity,
     head: Entity,
     lids: Entity,
@@ -60,56 +127,78 @@ struct Fisherman {
 }
 
 fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
-    if area.def.tiles && switches.on("fishing_boat") && switches.on("fisherman") {
-        commands.insert_resource(Coming(assets.load(MODEL)));
+    if area.def.tiles {
+        commands.insert_resource(Coming(PEOPLE.iter().enumerate().filter(|(_, who)| (who.on_now)(&switches)).map(|(i, who)| (i, assets.load(who.file))).collect()));
     }
 }
 
-fn sit_down(
+fn settle(
     mut commands: Commands,
-    coming: Res<Coming>,
+    mut coming: ResMut<Coming>,
     assets: Res<AssetServer>,
     area: Res<CurrentArea>,
     boat: Query<Entity, With<HisBoat>>,
+    (land, plans, raws, origin): (Res<Land>, Res<Assets<Plan>>, Res<Assets<Raw>>, Res<Origin>),
     (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
     looks: Res<Assets<StandardMaterial>>,
     mut painted: ResMut<Assets<Painted>>,
 ) {
-    let Ok(boat) = boat.single() else { return };
-    if !assets.is_loaded_with_dependencies(&coming.0) {
-        return;
-    }
-    let Some(gltf) = gltfs.get(&coming.0) else { return };
-    commands.remove_resource::<Coming>();
-    let paints = yard::paints(MODEL, gltf, &assets, &looks, &mut painted, &area);
-    let whole = Transform::from_translation(SITS).with_rotation(Quat::from_rotation_y(std::f32::consts::PI));
-    let him = commands.spawn((Name::new("Fisherman"), Switch::new("fisherman"), whole, Visibility::default(), ChildOf(boat))).id();
-    // One bumps into him and his box, not into the net.
-    commands.spawn((Name::new("Solid_Fisherman"), Collider::cuboid(0.46, 1.22, 0.62), Transform::from_xyz(0.0, 0.61, -0.12), ChildOf(him)));
-    let mut group = |name: &str, at: Transform| commands.spawn((Name::new(name.to_string()), at, Visibility::default(), ChildOf(him))).id();
-    let named = |name: &str| gltf.named_nodes.get(name).and_then(|n| nodes.get(n));
-    let Some(neck) = named("Fisher_Head").map(|n| n.transform.translation) else {
-        warn!("{MODEL}: he has no head");
-        return;
-    };
-    let (body, head, lids) = (group("Fisher_Body", Transform::IDENTITY), group("Fisher_Neck", Transform::from_translation(neck)), group("Fisher_Eyelids", Transform::from_translation(neck)));
-    commands.entity(lids).insert(Visibility::Hidden);
-    for (name, on) in [("Fisher_Keeper", body), ("Fisher_Net", him), ("Fisher_Head", head), ("Fisher_Lids", lids)] {
-        for (name, near) in [(name.to_string(), true), (format!("{name}_Far"), false)] {
-            let Some(node) = named(&name) else { continue };
-            let seen = if near { VisibilityRange::abrupt(0.0, PLAIN) } else { VisibilityRange::abrupt(PLAIN, GONE) };
-            for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
-                let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
-                let mut piece = commands.spawn((Name::new(name.clone()), Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), Transform::IDENTITY, seen.clone(), FIRELIT.with(0), ChildOf(on)));
-                // Threads throw no shadow worth its price, and lids lie on the eyes.
-                if on == him || on == lids {
-                    piece.insert(NotShadowCaster);
+    coming.0.retain(|(i, file)| {
+        let who = &PEOPLE[*i];
+        if !assets.is_loaded_with_dependencies(file) {
+            return true;
+        }
+        let Some(gltf) = gltfs.get(file) else { return true };
+        // The deck, or the ground there, may not have come yet.
+        let (place, on) = match who.at {
+            Stands::Aboard(at) => match boat.single() {
+                Ok(boat) => (at, Some(boat)),
+                Err(_) => return true,
+            },
+            Stands::Ashore(at) => {
+                let Some(high) = plans.get(&land.plan).and_then(|plan| land.spot(plan, &raws, at)).map(|s| s.high) else { return true };
+                let off = origin.here(IVec2::ZERO);
+                (Vec3::new(at.x + off.x, high - 0.012, at.y + off.y), None)
+            }
+        };
+        let paints = yard::paints(who.file, gltf, &assets, &looks, &mut painted, &area);
+        let named = |part: &str, far: &str| gltf.named_nodes.get(format!("{}_{part}{far}", who.named).as_str()).and_then(|n| nodes.get(n));
+        let Some(neck) = named("Head", "").map(|n| n.transform.translation) else {
+            warn!("{}: no head", who.file);
+            return false;
+        };
+        let whole = Transform::from_translation(place).with_rotation(Quat::from_rotation_y(who.turn));
+        let one = commands.spawn((InArea, Name::new(who.named), (who.switch)(), whole, Visibility::default())).id();
+        let [wide, high, deep, back] = who.solid;
+        let solid = commands.spawn((Name::new(format!("Solid_{}", who.named)), Collider::cuboid(wide, high, deep), Transform::from_xyz(0.0, high / 2.0, back), ChildOf(one))).id();
+        match on {
+            Some(boat) => commands.entity(one).insert(ChildOf(boat)),
+            None => commands.entity(solid).insert(RigidBody::Static),
+        };
+        let mut group = |name: &str, at: Vec3| commands.spawn((Name::new(format!("{}_{name}", who.named)), Transform::from_translation(at), Visibility::default(), ChildOf(one))).id();
+        let (body, head, lids) = (group("Body", Vec3::ZERO), group("Neck", neck), group("Eyelids", neck));
+        commands.entity(lids).insert(Visibility::Hidden);
+        for (part, on) in [("Keeper", body), (who.holds, one), ("Head", head), ("Lids", lids)] {
+            for (far, seen) in [("", VisibilityRange::abrupt(0.0, PLAIN)), ("_Far", VisibilityRange::abrupt(PLAIN, GONE))] {
+                let Some(node) = named(part, far) else { continue };
+                for piece in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
+                    let Some(paint) = piece.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
+                    let mut drawn = commands.spawn((Name::new(format!("{}_{part}{far}", who.named)), Mesh3d(piece.mesh.clone()), MeshMaterial3d(paint.clone()), Transform::IDENTITY, seen.clone(), FIRELIT.with(0), ChildOf(on)));
+                    // Threads throw no shadow worth its price, and lids lie on the eyes.
+                    if on == one || on == lids {
+                        drawn.insert(NotShadowCaster);
+                    }
                 }
             }
         }
+        let seed = 5 + *i as u32 * 40;
+        commands.entity(one).insert(Busy { bent: who.bent, body, head, lids, neck, look: Vec2::ZERO, watching: false, next_blink: 2.0, seed });
+        info!("{} is there", who.named);
+        false
+    });
+    if coming.0.is_empty() {
+        commands.remove_resource::<Coming>();
     }
-    commands.entity(him).insert(Fisherman { body, head, lids, neck, look: Vec2::ZERO, watching: false, next_blink: 2.0, seed: 5 });
-    info!("fisherman: he sits on his boat");
 }
 
 /// Where he looks when nobody is near: mostly at his hands, now and then at the sea. Aside, and up from the work.
@@ -119,16 +208,15 @@ fn idles(t: f32) -> Vec2 {
 }
 
 /// Aside and up to whoever's eyes are there, seen from his neck in his own frame: -z is ahead.
-fn towards(to: Vec3) -> Vec2 {
+fn towards(to: Vec3, bent: f32) -> Vec2 {
     let flat = to.xz().length().max(0.2);
-    // The face is modelled bent over the work, by this much.
-    Vec2::new((-to.x).atan2(-to.z), (to.y - 0.12).atan2(flat) + 0.30)
+    Vec2::new((-to.x).atan2(-to.z), (to.y - 0.12).atan2(flat) + bent)
 }
 
 fn live(
     time: Res<Time>,
     eye: Single<&GlobalTransform, With<PlayerCamera>>,
-    mut people: Query<(&mut Fisherman, &GlobalTransform)>,
+    mut people: Query<(&mut Busy, &GlobalTransform)>,
     mut parts: Query<&mut Transform>,
     mut shown: Query<&mut Visibility>,
 ) {
@@ -139,10 +227,10 @@ fn live(
         if to.length() > 40.0 {
             continue;
         }
-        let want = towards(to);
+        let want = towards(to, one.bent);
         // He does not look over his shoulder.
         one.watching = to.length() < if one.watching { FORGET } else { NOTICE } && want.x.abs() < TURN * 1.6;
-        let want = if one.watching { want } else { idles(t) };
+        let want = if one.watching { want } else { idles(t + one.bent * 90.0) };
         let held = Vec2::new(want.x.clamp(-TURN, TURN), want.y.clamp(-DOWN, UP));
         one.look = one.look.lerp(held, 1.0 - (-if one.watching { 3.2 } else { 1.8 } * dt).exp());
         let breath = (t * 1.2).sin();
@@ -175,10 +263,10 @@ mod tests {
 
     #[test]
     fn he_looks_up_at_whoever_stands_before_him() {
-        let ahead = towards(Vec3::new(0.0, 0.5, -2.0));
+        let ahead = towards(Vec3::new(0.0, 0.5, -2.0), 0.3);
         assert!(ahead.x.abs() < 1e-4 && ahead.y > 0.3, "{ahead}");
         // His left is -x when he looks along -z, and turning left is a positive turn.
-        assert!(towards(Vec3::new(-1.0, 0.0, -1.0)).x > 0.7);
+        assert!(towards(Vec3::new(-1.0, 0.0, -1.0), 0.3).x > 0.7);
     }
 
     #[test]
