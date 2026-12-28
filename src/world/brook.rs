@@ -465,6 +465,37 @@ impl Sheet {
     }
 }
 
+/// From one number of `deep` to the next the drawn water has this many points: so small waves have a shape.
+const FINER: usize = 3;
+const WIDE: usize = (MANY - 1) * FINER + 1;
+/// Metres from one little step to the next where the stream comes down a slope, and how high the water piles up over its lip.
+const STEPS: f32 = 1.7;
+const PILES: f32 = 0.42;
+
+/// Down a slope water does not slide as one sheet: it goes level for a while, over a lip and down, and
+/// throws itself up at the foot. How much higher it stands here than an even slope, for each metre that
+/// one falls in a metre, and how white it is, 0 to 1. `x` metres across, `s` metres along.
+fn stepped(x: f32, s: f32) -> (f32, f32) {
+    // No lip runs straight across, and no two steps are equally long.
+    let s = s + 0.75 * grain(x * 0.62, s * 0.21) + 0.28 * grain(x * 1.9 + 7.0, s * 0.6);
+    let n = (s / STEPS).fract();
+    // Rises over the even slope as far as the lip, at three fifths, and is down again at nine tenths.
+    let (lip, foot) = (0.60, 0.90);
+    let over = if n < lip { smooth(n / lip) } else { 1.0 - smooth((n - lip) / (foot - lip)) };
+    let white = smooth((n - lip - 0.06) / 0.2).max(1.0 - smooth(n / 0.42));
+    // Some steps are hardly there.
+    let much = 0.55 + 0.45 * grain(x * 0.4 + 31.0, (s / STEPS).floor() * 3.7);
+    ((over - 0.45) * much, white * much)
+}
+
+/// Even noise, -1 to 1.
+fn grain(x: f32, y: f32) -> f32 {
+    let at = |i: f32, j: f32| super::pseudo_rand((i as i32).wrapping_mul(7919).wrapping_add((j as i32).wrapping_mul(104_729)) as u32) * 2.0 - 1.0;
+    let (i, j) = (x.floor(), y.floor());
+    let (u, v) = (smooth(x - i), smooth(y - j));
+    at(i, j).lerp(at(i + 1.0, j), u).lerp(at(i, j + 1.0).lerp(at(i + 1.0, j + 1.0), u), v)
+}
+
 /// The ribbon of the stream, falls and all.
 fn running(s: &Stream) -> Mesh {
     let mut sheet = Sheet::default();
@@ -476,6 +507,7 @@ fn running(s: &Stream) -> Mesh {
     // Metres since it left still water: the pool, or the pond it comes from.
     let mut since = f32::MAX;
     let mut upland = false;
+    let mut gone = 0.0f32;
     let within = |still: &Still, p: Vec3, much: f32| still.out(p) < much && p.y < still.middle.y + 0.04;
     for i in 0..line.len() {
         let (a, b) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
@@ -505,25 +537,35 @@ fn running(s: &Stream) -> Mesh {
         let falls = steep > 0.85;
         fallen = if falls { fallen + (a.y - line[i].y).max(0.0) } else { 0.0 };
         let narrow = (1.0 - 0.22 * smooth(steep)) * (1.0 + 0.07 * fallen.min(9.0));
-        let lip = smooth((steep - 0.45) / 0.4);
+        // Only where it truly falls; on a slope it keeps its bed.
+        let lip = smooth((steep - 0.80) / 0.3);
+        gone += long;
+        // Neither in a fall nor on the flat.
+        let steps = smooth((steep - 0.08) / 0.25) * (1.0 - lip) * smooth(since / 3.0);
         let wide = REACH.lerp(HALF, lip);
-        for n in 0..MANY {
-            let k = n as f32 / (MANY - 1) as f32 * 2.0 - 1.0;
+        for n in 0..WIDE {
+            let k = n as f32 / (WIDE - 1) as f32 * 2.0 - 1.0;
             let own = 0.25 * (1.0 - k * k);
-            let full = s.deep.get(i).map_or(own, |d| d[n].lerp(own, lip));
+            let full = s.deep.get(i).map_or(own, |d| d[n / FINER].lerp(d[(n / FINER + 1).min(MANY - 1)], (n % FINER) as f32 / FINER as f32).lerp(own, lip));
             let lies = if full > 0.0 { full * s.left(i, k) } else { full };
             let deep = if full > 0.0 { lies * own_look } else { lies };
             let off = side * k * REACH.lerp(HALF * narrow, lip);
+            let (over, white) = stepped(k * wide, gone);
+            // At the bank there is no water to pile up. And everywhere it goes over what lies on its bed.
+            let room = smooth(lies / 0.22);
+            let heap = room * (over * steps * steep.min(0.8) * PILES + 0.018 * grain(k * wide * 1.7 + 50.0, gone * 1.3) * (1.0 - lip));
+            let torn = torn.lerp(white * room.max(0.35) * (0.45 + 0.9 * steep).min(1.0), steps);
             // Thicker in the middle where it goes over.
-            let at = line[i] + off + up * 0.10 * smooth(steep) * (1.0 - k * k) - Vec3::Y * (full - lies);
+            let at = line[i] + off + up * 0.10 * lip * (1.0 - k * k) + Vec3::Y * (heap - (full - lies));
             sheet.at.push(at.into());
             sheet.up.push((up + side * k * 0.5 * smooth(steep)).normalize().into());
             sheet.known.push([deep * 0.5, torn, 0.45 * (1.0 - own_look), if falls { (0.1 + fallen * 0.1).min(1.0) } else if upland { -1.0 - high } else { 0.0 }]);
             sheet.uv.push([k * wide, late]);
-            sheet.way.push([flat.x, flat.z]);
+            // Which way it runs, and as long as it is fast.
+            sheet.way.push([flat.x * pace, flat.z * pace]);
         }
         if !hidden && (!under || drop(a, line[i]) > 0.7) {
-            let (w, n) = (MANY as u32, i as u32);
+            let (w, n) = (WIDE as u32, i as u32);
             for k in 0..w - 1 {
                 // All of it under the bank: nothing to see.
                 let dry = |v: u32| sheet.known[v as usize][0] <= 0.0;
@@ -534,6 +576,20 @@ fn running(s: &Stream) -> Mesh {
             }
         }
         hidden = under;
+    }
+    // Which way each place faces, now that it goes up and down. In a fall it stays as it was.
+    for i in 1..line.len().saturating_sub(1) {
+        for n in 1..WIDE - 1 {
+            let v = i * WIDE + n;
+            let at = |v: usize| Vec3::from(sheet.at[v]);
+            if sheet.known[v][3] > 0.0 {
+                continue;
+            }
+            let up = (at(v + 1) - at(v - 1)).cross(at(v + WIDE) - at(v - WIDE)).normalize_or_zero();
+            if up != Vec3::ZERO {
+                sheet.up[v] = (if up.y < 0.0 { -up } else { up }).into();
+            }
+        }
     }
     sheet.mesh()
 }
@@ -661,7 +717,7 @@ mod tests {
         let known = mesh.attribute(Mesh::ATTRIBUTE_COLOR).unwrap();
         let bevy::mesh::VertexAttributeValues::Float32x4(known) = known else { panic!("no colours") };
         let first = s.line.iter().rposition(|p| s.pool.out(*p) < 0.88).unwrap() + 1;
-        let deep = |i: usize| known[i * MANY + MANY / 2][0];
+        let deep = |i: usize| known[i * WIDE + WIDE / 2][0];
         assert!(deep(first) < 0.01, "it begins {} deep", deep(first));
         assert!((first..first + 6).all(|i| deep(i + 1) >= deep(i)) && deep(first + 7) > 0.1, "it does not grow into a stream");
         // The fall keeps all of its water.
@@ -686,11 +742,11 @@ mod tests {
         assert!(s.line.windows(2).all(|w| w[1].y <= w[0].y), "it runs uphill");
         let mesh = running(&s);
         for (v, at) in numbers(&mesh, Mesh::ATTRIBUTE_POSITION).iter().enumerate() {
-            let (i, n) = (v / MANY, v % MANY);
+            let (i, n) = (v / WIDE, v % WIDE);
             let over = at[1] - ground(i, n);
             if i > mouth + LOW {
                 assert!(over < 0.12, "{over} m above the shore at {i}, {n}");
-                if n == 0 || n == MANY - 1 || i == 199 {
+                if n == 0 || n == WIDE - 1 || i == 199 {
                     assert!(over < 0.001, "it ends with an edge {over} m high at {i}, {n}");
                 }
             }
@@ -711,7 +767,7 @@ mod tests {
         let bevy::mesh::VertexAttributeValues::Float32x4(known) = known else { panic!("no colours") };
         let first = s.line.iter().position(|p| s.spring.as_ref().unwrap().out(*p) >= 0.97).unwrap();
         // There it looks as the pond does, bed and all, and little by little like a stream.
-        let high: Vec<f32> = known.iter().skip(first * MANY + MANY / 2).step_by(MANY).map(|k| (-k[3] - 1.0).max(0.0)).collect(); // above nothing it falls
+        let high: Vec<f32> = known.iter().skip(first * WIDE + WIDE / 2).step_by(WIDE).map(|k| (-k[3] - 1.0).max(0.0)).collect(); // above nothing it falls
         assert!(first > 0 && high[0] > 0.95, "it begins at {first} with {}", high[0]);
         assert!(high.windows(2).all(|w| (w[0] - w[1]).abs() < 0.25), "a step: {high:?}");
         assert!(*high.last().unwrap() <= 0.0);
