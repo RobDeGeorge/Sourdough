@@ -6,6 +6,9 @@ import super::metal::{metal, rivet};
 
 struct Card {
     size: vec4<f32>,   // how wide and high the room is; 1 with the bar; what is left of the breath, 0 for nothing to show
+    lit: vec4<f32>,    // the look's own color; 1 as a window of a terminal, 0 in worn metal
+    line: vec4<f32>,
+    ground: vec4<f32>,
 }
 
 @group(1) @binding(0) var<uniform> card: Card;
@@ -51,6 +54,40 @@ fn in_bar(p: vec2<f32>) -> f32 {
     return deep;
 }
 
+// The same outline as a window of a terminal: thin lines, dark glass, and the breath as blocks.
+const TILE: array<vec2<f32>, 5> = array<vec2<f32>, 5>(vec2<f32>(1.5, 1.5), vec2<f32>(1.5, 106.5), vec2<f32>(77.0, 106.5), vec2<f32>(107.0, 56.0), vec2<f32>(72.0, 1.5));
+const ROWS: array<vec2<f32>, 4> = array<vec2<f32>, 4>(vec2<f32>(60.0, 1.5), vec2<f32>(60.0, 73.0), vec2<f32>(328.0, 73.0), vec2<f32>(304.0, 1.5));
+const BLOCKS: f32 = 14.0;
+
+fn tile(p: vec2<f32>, soft: f32) -> vec4<f32> {
+    var shield = 1000.0;
+    var edge = 1000.0;
+    for (var i = 0; i < N; i++) {
+        shield = min(shield, inside_of(p, TILE[i], TILE[(i + 1) % N]));
+        edge = min(edge, to_line(p, TILE[i], TILE[(i + 1) % N]));
+    }
+    var bar = 1000.0;
+    var rim = 1000.0;
+    for (var i = 0; i < 4; i++) {
+        bar = min(bar, inside_of(p, ROWS[i], ROWS[(i + 1) % 4]));
+        rim = min(rim, to_line(p, ROWS[i], ROWS[(i + 1) % 4]));
+    }
+    var color = vec4<f32>(0.0);
+    color = over(color, card.ground.rgb, card.ground.w * smoothstep(-soft, soft, bar));
+    color = over(color, card.line.rgb, smoothstep(soft, -soft, rim - 0.75));
+    // Each block is seven wide, with two between it and the next.
+    let along = (p.x - 176.0) / 9.0;
+    if along >= 0.0 && along < BLOCKS && fract(along) < 0.78 && p.y > 9.0 && p.y < 21.0 {
+        let full = floor(along) < round(card.size.w * BLOCKS);
+        color = over(color, select(card.line.rgb, card.lit.rgb, full), 1.0);
+    }
+    color = over(color, card.ground.rgb, smoothstep(-soft, soft, shield));
+    let q = (p - vec2<f32>(46.0, 54.0)) / 108.0;
+    let body = textureSampleLevel(someone, someone_sampler, clamp(vec2<f32>(0.5 + q.x, 0.5 - q.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0);
+    color = over(color, body.rgb, body.a * smoothstep(-soft, soft, shield - 4.0));
+    return over(color, card.lit.rgb, smoothstep(soft, -soft, edge - 0.9));
+}
+
 // One colour laid over what is there; w how solid.
 fn over(under: vec4<f32>, color: vec3<f32>, much: f32) -> vec4<f32> {
     let m = clamp(much, 0.0, 1.0);
@@ -63,6 +100,9 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     let point = in.size.x / card.size.x; // dots of the screen to one of the page
     let p = vec2<f32>(in.uv.x, 1.0 - in.uv.y) * card.size.xy;
     let soft = 0.6 / point;
+    if card.lit.w > 0.5 {
+        return tile(p, soft);
+    }
     let bar = card.size.z > 0.5;
     var color = vec4<f32>(0.0);
 
