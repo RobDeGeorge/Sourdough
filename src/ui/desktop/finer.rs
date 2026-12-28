@@ -155,7 +155,9 @@ fn fit(
     for old in &front {
         commands.entity(old).despawn();
     }
-    let camera = commands.spawn((Front, Camera2d, Camera { order: 5, ..default() }, Msaa::Off, bevy::ui::IsDefaultUiCamera)).id();
+    // As many samples as the loader's camera (`stopgap` in `hud.rs`): on one window they share a
+    // depth picture, and with any other number the graphics card refuses and the game ends.
+    let camera = commands.spawn((Front, Camera2d, Camera { order: 5, ..default() }, bevy::ui::IsDefaultUiCamera)).id();
     commands.spawn((
         Front,
         UiTargetCamera(camera),
