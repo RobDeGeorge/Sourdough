@@ -76,11 +76,11 @@ impl Default for FlowersRecipe {
     fn default() -> Self {
         Self {
             seen: [7.0, 22.0, 130.0],
-            dots: [2.1, 1.0],
+            dots: [3.0, 1.0],
             by_path: [0.13, 4.0],
             shade: [0.3, 2.6],
             places: vec![[-14.0, 34.0, 30.0]],
-            elsewhere: 0.22,
+            elsewhere: 0.15,
             stem: [0.085, 0.14, 0.03],
             leaf: [0.026, 0.062, 0.012],
             wind: 1.0,
@@ -89,11 +89,11 @@ impl Default for FlowersRecipe {
                 drift: 5.5,
                 open: 0.58,
                 tall: [0.14, 0.12],
-                heads: [6.0, 12.0],
+                heads: [5.0, 11.0],
                 wide: 0.0125,
                 withered: 0.14,
                 dark: [0.52, 0.16, 0.44],
-                light: [0.78, 0.36, 0.68],
+                light: [0.86, 0.34, 0.72],
                 heart: [0.55, 0.24, 0.48],
                 dead: [0.5, 0.35, 0.22],
             },
@@ -119,7 +119,7 @@ impl Default for FlowersRecipe {
                 wide: 0.0145,
                 withered: 0.06,
                 dark: [0.72, 0.36, 0.004],
-                light: [0.9, 0.62, 0.008],
+                light: [0.95, 0.66, 0.006],
                 heart: [0.66, 0.4, 0.01],
                 dead: [0.1, 0.14, 0.03],
             },
@@ -500,9 +500,9 @@ impl<'a> Shape<'a> {
             return;
         }
         self.dome(head, -size * 0.55, size * 0.62, size * 0.9, 6, [Vec3::from(f.dead) * 0.35, tones[0] * 0.8]);
-        for i in 0..12u32 {
+        for i in 0..10u32 {
             // Evenly over the upper two thirds of a ball.
-            let up = 1.0 - 1.25 * (i as f32 + 0.5) / 12.0;
+            let up = 1.0 - 1.25 * (i as f32 + 0.5) / 10.0;
             let out = head.out(i as f32 * 2.4 + own * 9.0) * (1.0 - up * up).max(0.0).sqrt() + head.face * up;
             let own = pseudo_rand(i.wrapping_mul(37).wrapping_add((own * 1e6) as u32));
             let side = out.cross(head.face + head.side * 0.3).normalize_or(head.side);
@@ -596,6 +596,8 @@ impl<'a> Shape<'a> {
 
     /// From far one dot of its colour: a flat three-sided roof, seen from above and from the side.
     fn dot(&mut self, head: &Head, f: &FlowerRecipe, kind: Kind, size: f32, over: bool, own: f32) {
+        // White carries by itself; as large as the others it lies there like scraps of paper.
+        let size = if kind == Kind::Daisy { size * 0.5 } else { size };
         let tone = if over {
             Vec3::from(f.dead)
         } else if kind == Kind::Daisy {
