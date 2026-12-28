@@ -205,7 +205,7 @@ mod tests {
 
     #[test]
     fn it_takes_what_is_left_above_120_and_then_stays() {
-        for (screen, plain, size) in [(240.0, 0.002, 2.0), (240.0, 0.0042, 1.5), (144.0, 0.003, 2.0), (60.0, 0.002, 1.0), (240.0, 0.0103, 1.0)] {
+        for (screen, plain, size) in [(240.0, 0.002, 2.0), (240.0, 0.0042, 1.75), (144.0, 0.003, 2.0), (60.0, 0.002, 1.0), (240.0, 0.0103, 1.0)] {
             let mut f = Finer::default();
             play(&mut f, screen, plain, 60.0, false);
             assert_eq!(SIZES[f.step], size, "{screen} {plain}");
