@@ -343,12 +343,15 @@ fn fit(
     }
 }
 
+/// Nearer than this it dims no further. At 14 m a slope 5 m off got eight times too much: a white disc (#194).
+const NEAREST: f32 = 3.0;
+
 /// How far off the lamp should think its light lands: by what is in the middle of it, and more
 /// by what is nearest at its sides. A wall in half of it must not burn white, and what lies
 /// behind that wall must not go dark.
 fn in_its_way(middle: f32, beside: [f32; 4]) -> f32 {
     let side = beside.into_iter().fold(middle, f32::min).max(1.0);
-    (side.powf(0.7) * middle.max(1.0).powf(0.3)).max(14.0)
+    (side.powf(0.7) * middle.max(1.0).powf(0.3)).max(NEAREST)
 }
 
 /// How far any of the light gets, of `whole`: as far as the freest of its rays, and a little into what stops that,
@@ -401,7 +404,8 @@ fn shine(
         let quick = if gets < lamp.gets { 6.0 } else { 1.2 };
         lamp.gets = if lamp.gets == 0.0 { gets } else { lamp.gets + (gets - lamp.gets) * (1.0 - (-quick * time.delta_secs()).exp()) };
         let nearest = in_its_way(ray(was.forward()), beside);
-        let quick = if nearest < lamp.lands { 6.0 } else { 1.2 };
+        // At 38 m a second a hillside comes six metres nearer in the time of 1 / 6.
+        let quick = if nearest < lamp.lands { 16.0 } else { 1.2 };
         lamp.lands += (nearest - lamp.lands) * (1.0 - (-quick * time.delta_secs()).exp());
         let far = lamp.lands;
         if let Ok(mut light) = lights.get_mut(lamp.light) {
@@ -573,6 +577,9 @@ mod tests {
         assert!((open - 230.0).abs() < 0.1);
         let wall = in_its_way(230.0, [230.0, 40.0, 230.0, 230.0]);
         assert!(wall > 40.0 && wall < 80.0, "{wall}");
-        assert!(in_its_way(2.0, [1.0; 4]) >= 14.0);
+        assert!(in_its_way(2.0, [1.0; 4]) >= NEAREST);
+        // A slope five metres off, square before it, gets what it would get further off, and no more than twice that.
+        let near = in_its_way(5.0, [5.2; 4]);
+        assert!((near / 5.0).powi(2) < 2.0, "{near}");
     }
 }
