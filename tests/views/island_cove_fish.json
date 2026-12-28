@@ -1,0 +1,12 @@
+[
+ {"name": "0-go", "pos": [-4, -1.2, -24], "target": [-4, -1.5, -31], "hour": 13},
+ {"name": "1-mackerel", "shoal": 2, "pos": [0.5, 0.1, 3.2], "target": [0, 0, 0], "hour": 13},
+ {"name": "2-mackerel-near", "shoal": 2, "pos": [-1.2, 0.15, 1.6], "target": [0, 0, 0], "hour": 13},
+ {"name": "3-pollack-go", "pos": [-150, -1.5, -76], "target": [-150, -2, -80], "hour": 13},
+ {"name": "4-pollack", "shoal": 3, "pos": [2.6, 0.3, 1.8], "target": [0, 0, 0], "hour": 13},
+ {"name": "5-wrasse-go", "pos": [10, -0.6, -13], "target": [12, -1.2, -16], "hour": 13},
+ {"name": "6-wrasse", "shoal": 4, "pos": [1.2, 0.3, 0.7], "target": [0, 0, 0], "hour": 13},
+ {"name": "7-flounder-go", "pos": [148, 1.6, 120], "target": [150, -1, 124], "hour": 13},
+ {"name": "8-flounder", "shoal": 5, "pos": [0.5, 0.55, 0.5], "target": [0, 0, 0], "hour": 13},
+ {"name": "9-from-the-dock", "pos": [-2, 2.8, -13.5], "target": [-4, -1, -31], "hour": 13}
+]
