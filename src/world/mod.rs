@@ -88,6 +88,7 @@ pub mod anemones;
 pub mod crabs;
 pub mod dolphins;
 pub mod mermaid;
+pub mod werewolf;
 pub mod jellies;
 pub mod fishes;
 pub mod shoal;
@@ -165,7 +166,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(ripples::RipplesPlugin);
         app.add_plugins(sea_life::SeaLifePlugin);
         app.add_plugins((shoal::ShoalPlugin, fishes::FishesPlugin, worn_lamp::WornLampPlugin));
-        app.add_plugins((crabs::CrabsPlugin, beasts::BeastsPlugin, jellies::JelliesPlugin, dolphins::DolphinsPlugin, mermaid::MermaidPlugin, anemones::AnemonesPlugin));
+        app.add_plugins((crabs::CrabsPlugin, beasts::BeastsPlugin, jellies::JelliesPlugin, dolphins::DolphinsPlugin, mermaid::MermaidPlugin, werewolf::WerewolfPlugin, anemones::AnemonesPlugin));
         app.add_plugins(seats::SeatsPlugin);
         app.add_plugins(shadow_view::ShadowViewPlugin);
         app.add_plugins(ship::ShipPlugin);

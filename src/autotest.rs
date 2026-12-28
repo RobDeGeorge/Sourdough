@@ -266,6 +266,9 @@ struct View {
     /// `true`: the mermaid is here now. `false`: the same, measured from her throat: `mermaid.rs`.
     #[serde(default)]
     mermaid: Option<bool>,
+    /// The werewolf stands here, in this moment of a gait: `werewolf.rs`.
+    #[serde(default)]
+    wolf: Option<crate::world::werewolf::Call>,
     /// Hit the robots now: "arm", "head", "door", "furnace" or anything else for a push. The next views show what comes of it: `robots.rs`.
     #[serde(default)]
     robots: Option<String>,
@@ -353,7 +356,7 @@ fn take_photos(
     mut clock: ResMut<TimeUpdateStrategy>,
     mut held: Local<u32>,
     mut requests: MessageWriter<crate::messages::ToGame>,
-    (mut hands, mut worn): (ResMut<crate::world::loose::Hands>, ResMut<crate::world::worn_lamp::Worn>),
+    (mut hands, mut worn, mut wolf): (ResMut<crate::world::loose::Hands>, ResMut<crate::world::worn_lamp::Worn>, ResMut<crate::world::werewolf::Called>),
     sea: crate::world::water::Sea,
     mut splashes: MessageWriter<crate::world::Splash>,
     mut stirs: MessageWriter<crate::world::Stir>,
@@ -433,6 +436,9 @@ fn take_photos(
     let view = &photos.views[index];
     if step == 0 && view.robots.is_some() {
         practice.0 = view.robots.clone();
+    }
+    if step == 0 && view.wolf.is_some() {
+        wolf.0 = view.wolf.clone();
     }
     if step == 0 && view.mermaid == Some(true) {
         mermaid.now = true;

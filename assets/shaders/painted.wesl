@@ -1,6 +1,8 @@
 // How every solid thing is lit. Used by src/world/painted.rs.
 import bevy_pbr::render::forward_io::{Vertex, VertexOutput, FragmentOutput, decompress_vertex};
 import bevy_pbr::render::mesh_functions;
+@if(SKINNED)
+import bevy_pbr::render::skinning;
 import bevy_pbr::render::view_transformations::position_world_to_clip;
 import bevy_pbr::render::mesh_view_bindings::{view, globals, lights};
 import bevy_pbr::render::mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT;
@@ -251,7 +253,14 @@ fn vertex(raw: Vertex) -> VertexOutput {
         v.normal = bent[1];
     }
     var out: VertexOutput;
+    // What hangs on bones (the werewolf) goes where they carry it.
+    @if(SKINNED)
+    let model = skinning::skin_model(v.joint_indices, v.joint_weights, raw.instance_index);
+    @if(SKINNED)
+    out.world_normal = skinning::skin_normals(model, v.normal);
+    @if(!SKINNED)
     let model = mesh_functions::get_world_from_local(raw.instance_index);
+    @if(!SKINNED)
     out.world_normal = mesh_functions::mesh_normal_local_to_world(v.normal, raw.instance_index);
     out.world_position = mesh_functions::mesh_position_local_to_world(model, vec4<f32>(v.position, 1.0));
     @if(VERTEX_COLORS)
