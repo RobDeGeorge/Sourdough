@@ -192,8 +192,8 @@ mod tests {
         let edge = (0..32).map(|k| Vec2::from_angle(k as f32 / 32.0 * TAU) * Vec2::new(1.4, 0.9) + Vec2::new(-178.0, 10.0)).collect();
         let pool = Still { middle: Vec3::new(-178.0, 1.0, 10.0), edge, rings: vec![] };
         let all = beside(&pool, 0);
-        assert!((9..70).contains(&all.len()), "{}", all.len());
-        assert!(all.iter().all(|p| pool.holds(p.at, 0.40)), "far out of the water");
+        assert!((25..130).contains(&all.len()), "{}", all.len());
+        assert!(all.iter().all(|p| pool.holds(p.at, 0.0)), "on dry rock");
         for (i, a) in all.iter().enumerate() {
             assert!(all[i + 1..].iter().all(|b| a.at.distance(b.at) > 0.06));
         }
