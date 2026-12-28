@@ -63,6 +63,8 @@ const WALK: (f32, [f32; 2]) = (150.0, [60.0, 94.0]);
 const STEP: f32 = 3.06;
 /// Sand stands this high over a piece's origin, and its boards 4 cm above that.
 const BURIED: f32 = 0.05;
+/// The most its ends may stand clear of the sand where the dune is sharp.
+const MOST_LIFT: f32 = 0.05;
 /// In no order that one would notice, and some turned round.
 const PIECES: [(&str, bool); 13] = [
     ("Boardwalk_C", false), ("Boardwalk_A", false), ("Boardwalk_B", true), ("Boardwalk_A", true), ("Boardwalk_D", false), ("Boardwalk_C", true), ("Boardwalk_A", false),
@@ -147,9 +149,9 @@ fn laid(from: f32, to: f32, high: impl Fn(f32) -> f32) -> Vec<(f32, f32, Quat)> 
             break;
         }
         let (a, b, middle) = (high(z), high(end), (z + end) / 2.0);
-        // It rests on what is highest under it, or a hump would come through the boards.
+        // Lifted a little over a hump, but no more: sand on the boards looks right, a piece in the air does not.
         let hump = [0.25_f32, 0.5, 0.75].map(|t| high(z + (end - z) * t) - (a + (b - a) * t)).into_iter().fold(0.0, f32::max);
-        out.push((middle, (a + b) / 2.0 + hump * 0.8, Quat::from_rotation_x(-((b - a) / (end - z)).atan())));
+        out.push((middle, (a + b) / 2.0 + hump.min(MOST_LIFT), Quat::from_rotation_x(-((b - a) / (end - z)).atan())));
         z = end;
     }
     out
@@ -283,5 +285,16 @@ mod tests {
             assert!((y - dune(*z)).abs() < 0.12, "{z}: {y} over {}", dune(*z));
         }
         assert!(pieces.last().unwrap().0 > 90.0);
+    }
+
+    #[test]
+    fn no_piece_juts_out_of_a_sharp_crest() {
+        let crest = |z: f32| 5.0 - ((z - 80.0).abs() * 0.6).min(3.0);
+        for (z, y, q) in laid(60.0, 94.0, crest) {
+            for way in [-1.0, 1.0] {
+                let end = Vec3::new(0.0, y, z) + q * Vec3::Z * 1.5 * way;
+                assert!(end.y - crest(end.z) < 0.12, "{z}: {} over the sand", end.y - crest(end.z));
+            }
+        }
     }
 }
