@@ -180,3 +180,9 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `tent/05.jpg` | [Pup Tent at Fort Benning-Overstreet.jpg](https://commons.wikimedia.org/wiki/File:Pup_Tent_at_Fort_Benning-Overstreet.jpg) | IMLS Digital Collections &amp; Content | CC BY 2.0 |
 | `tent/06.jpg` | [Pup tent.jpg](https://commons.wikimedia.org/wiki/File:Pup_tent.jpg) | Doggybyte | CC BY-SA 4.0 |
 | `tent/07.jpg` | [Whymper tent.jpg](https://commons.wikimedia.org/wiki/File:Whymper_tent.jpg) | Edward Whymper | Public domain |
+| `small-fall/01.jpg` | [2013-04-01 14-21-25-cascade.jpg](https://commons.wikimedia.org/wiki/File:2013-04-01_14-21-25-cascade.jpg) | Thomas Bresson | CC BY 3.0 |
+| `small-fall/02.jpg` | [2017 Fervenza de Ribasieira. Porto do Son. Galiza 2.jpg](https://commons.wikimedia.org/wiki/File:2017_Fervenza_de_Ribasieira._Porto_do_Son._Galiza_2.jpg) | Luis Miguel Bugallo Sánchez (Lmbuga) | CC BY-SA 4.0 |
+| `small-fall/03.jpg` | [Ayusai waterfall 2.jpg](https://commons.wikimedia.org/wiki/File:Ayusai_waterfall_2.jpg) | Amarkiev | CC BY-SA 4.0 |
+| `small-fall/04.jpg` | [Bergtocht van Gimillan (1805m.) naar Colle Tsa Sètse in Cogn](https://commons.wikimedia.org/wiki/File:Bergtocht_van_Gimillan_(1805m.)_naar_Colle_Tsa_S%C3%A8tse_in_Cogne_Valley_(Itali%C3%AB)._Waterval_boven_Gimillan_gedeeltelijk_in_de_mist_03.jpg) | Dominicus Johannes Bergsma | CC BY-SA 4.0 |
+| `small-fall/05.jpg` | [Cascada Huecar.jpg](https://commons.wikimedia.org/wiki/File:Cascada_Huecar.jpg) | Rafa Esteve | CC BY-SA 4.0 |
+| `small-fall/06.jpg` | [Cascade d'Autoire 01.jpg](https://commons.wikimedia.org/wiki/File:Cascade_d%27Autoire_01.jpg) | Krzysztof Golik | CC BY-SA 4.0 |
