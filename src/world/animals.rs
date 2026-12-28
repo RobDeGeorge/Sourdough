@@ -1340,8 +1340,8 @@ impl Seal {
                 }
                 // Room for the whole of it: no edge and no hole within a metre and a bit.
                 let whole = (0..8).all(|k| {
-                    let way = Vec2::from_angle(k as f32 * TAU / 8.0) * 1.1;
-                    world.ground(x + way.x, z + way.y).is_some_and(|v| (v - g).abs() < 0.24)
+                    let (sin, cos) = (k as f32 * TAU / 8.0).sin_cos();
+                    world.ground(x + cos * 1.1, z + sin * 1.1).is_some_and(|v| (v - g).abs() < 0.24)
                 });
                 if !whole {
                     continue;
