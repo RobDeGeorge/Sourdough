@@ -91,4 +91,6 @@ def grow(seed):
     # From afar a leaf is one tone; it must be as light as the leaves, thorns and heads it stands for, or the drift darkens as one walks away.
     def seen(p): at, _, c, _, F = p; a = np.linalg.norm(np.cross(at[F[:, 1]] - at[F[:, 0]], at[F[:, 2]] - at[F[:, 0]]), axis=1) * np.clip(at[F].mean(1)[:, 1] / k["tall"] - .25, 0, 1); return (c[F].mean(1)[:, :3] * a[:, None]).sum(0) / a.sum()
     want = seen(out[2]) * .5 + seen(out[1]) * .5; out[3][2][:, :3] *= want / seen(out[3])
+    # In the game's own light the first ones shone on the sand like pale blue paper. A leaf of it is grey-green and gives back about a seventh.
+    for p in out: p[2][:, :3] *= (.40, .42, .33)
     return {"Leaf_Holly": out}
