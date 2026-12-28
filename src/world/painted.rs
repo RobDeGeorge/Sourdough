@@ -163,6 +163,13 @@ impl PaintedLight {
         stone
     }
 
+    /// Single leaves, seen from close by, that glow with the sun behind them.
+    pub fn thin_leaf(area: &CurrentArea) -> Self {
+        let mut leaf = Self::new(area, Kind::Leaf);
+        leaf.surface.kind.w = 9.0;
+        leaf
+    }
+
     /// Ground and loose stones of land in tiles: dark between high and low water, with green weed on the ground's rock.
     pub fn tidal(area: &CurrentArea, kind: Kind) -> Self {
         let mut land = Self::new(area, kind);

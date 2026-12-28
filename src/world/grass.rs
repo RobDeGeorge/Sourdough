@@ -10,6 +10,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::edges::Shaped;
+use super::flowers::{self, FlowersRecipe};
 use super::heather::Taken;
 use super::herbs::{Bed, Footing, HerbRecipe, Herbs, patchy};
 use super::mullein::{LEAF, Mullein, MulleinRecipe};
@@ -136,7 +137,7 @@ pub struct GrassPlugin;
 
 impl Plugin for GrassPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(grow);
+        app.add_observer(grow).add_systems(Update, flowers::come_close.run_if(resource_exists::<CurrentArea>));
     }
 }
 
@@ -323,18 +324,33 @@ fn grow(
     mut painted: ResMut<Assets<Painted>>,
     area: Res<CurrentArea>,
     switches: Res<Switches>,
+    things: Query<(&Name, &Transform)>,
 ) {
     let Ok(shaped) = parts.get(ready.entity) else { return };
     let Some(mesh) = meshes.get(&shaped.whole) else { return };
     let recipe = &area.recipes.mullein;
     let stands = mulleins(mesh, shaped, recipe);
-    let taken = Taken::by_heather(mesh, shaped, &area, &switches);
+    let mut taken = Taken::by_heather(mesh, shaped, &area, &switches);
+    let mut flowers = vec![];
+    if switches.on("flowers") {
+        let pines: Vec<Vec2> = things.iter().filter(|(name, _)| name.starts_with("pine_")).map(|(_, at)| at.translation.xz()).collect();
+        flowers = flowers::spots(mesh, shaped, 0, flowers::REACH, &area.recipes.flowers, &taken, &pines);
+        info!("flowers: thinner under {} pines", pines.len());
+        taken = taken.and(flowers.iter().filter_map(flowers::Spot::low));
+    }
     let mut grown = Grown::default();
     grow_on(mesh, shaped, 0, &area.recipes.grass, &area.recipes.herbs, &taken, &mut grown);
     let patches = &grown.patches;
     info!("grass: {} points in the short, {} in the long", patches.iter().filter(|p| p.0.2).map(|p| p.1.positions.len()).sum::<usize>(), patches.iter().filter(|p| !p.0.2).map(|p| p.1.positions.len()).sum::<usize>());
-    let paints = GrassPaint::new(&area, &mut painted);
-    for (mesh, paint, at, seen) in grown.pieces(&paints) {
+    let paint = flowers::paint(&area, &mut painted);
+    for (mesh, at, seen, close) in flowers::pieces(&flowers, &area.recipes.flowers, f32::MAX) {
+        let mut part = commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint.clone()), Transform::from_translation(at), seen));
+        if let Some(close) = close {
+            part.insert(close);
+        }
+    }
+    let paints = GrassPaint::new(&area, &mut painted, &switches);
+    for (mesh, paint, at, seen, _) in grown.pieces(&paints) {
         commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen));
     }
     let material = painted.add(Painted {
@@ -381,30 +397,50 @@ fn grow(
 pub struct Grown {
     patches: Patches<Patch>,
     beds: Plots,
+    /// Only on land in tiles; the cove alone draws its own further off.
+    flowers: Vec<flowers::Spot>,
 }
 
 /// Grass, then the low plants.
 #[derive(Clone)]
-pub struct GrassPaint([Handle<Painted>; 2]);
+pub struct GrassPaint([Handle<Painted>; 2], Flowering);
+
+/// What flowers wear and their numbers; none while the switch is off.
+type Flowering = Option<(Handle<Painted>, FlowersRecipe)>;
 
 impl GrassPaint {
-    pub fn new(area: &CurrentArea, painted: &mut Assets<Painted>) -> Self {
+    pub fn new(area: &CurrentArea, painted: &mut Assets<Painted>, switches: &Switches) -> Self {
         let recipes = &area.recipes;
-        Self([(Kind::Grass, recipes.grass.colours()), (Kind::Herb, recipes.herbs.colours())].map(|(kind, colours)| {
+        let flowering = switches.on("flowers").then(|| (flowers::paint(area, painted), recipes.flowers.clone()));
+        let green = [(Kind::Grass, recipes.grass.colours()), (Kind::Herb, recipes.herbs.colours())].map(|(kind, colours)| {
             painted.add(Painted {
                 base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, ..default() },
                 extension: PaintedLight::tinted(area, kind, colours),
             })
-        }))
+        });
+        Self(green, flowering)
     }
 }
 
-pub type Piece = (Mesh, Handle<Painted>, Vec3, VisibilityRange);
+/// The last only on flowers, which are drawn finer once somebody comes near.
+pub type Piece = (Mesh, Handle<Painted>, Vec3, VisibilityRange, Option<flowers::UpClose>);
+
+/// On land in tiles they go where the long grass goes.
+const FLOWERS_SEEN: f32 = 62.0;
 
 impl Grown {
+    /// Flowers on a piece of land, before its grass; gives what they take of it.
+    pub(super) fn flower(&mut self, mesh: &Mesh, shaped: &Shaped, first: usize, paints: &GrassPaint, taken: &Taken) -> Option<Taken> {
+        let (_, recipe) = paints.1.as_ref()?;
+        let spots = flowers::spots(mesh, shaped, first, f32::MAX, recipe, taken, &[]);
+        let low: Vec<_> = spots.iter().filter_map(flowers::Spot::low).collect();
+        self.flowers.extend(spots);
+        (!low.is_empty()).then(|| taken.clone().and(low.into_iter()))
+    }
+
     /// One mesh after another, so that whoever is in a hurry can stop between them.
     pub fn pieces(self, paints: &GrassPaint) -> impl Iterator<Item = Piece> + Send + Sync + 'static {
-        let Self { patches, beds } = self;
+        let Self { patches, beds, flowers } = self;
         let [grass, herb] = paints.0.clone();
         // Every drawing of a plot changes over at the same step, so they measure
         // from one middle, at the height the plants stand.
@@ -418,14 +454,17 @@ impl Grown {
             let middle = Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5) * PATCH;
             // Sunk into the ground by then: `vertex` in painted.wesl.
             let seen = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, if short { 37.0 } else { 62.0 }) };
-            (patch.mesh(), grass.clone(), middle, seen)
+            (patch.mesh(), grass.clone(), middle, seen, None)
         });
         let low = beds.into_iter().filter(|(_, bed)| !bed.is_empty()).map(move |((x, z, sort), bed)| {
             let high = heights[&(x, z, matches!(sort, Sort::Broad(_)))].element_sum() * 0.5;
             let middle = Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5) * sort.plot() + Vec3::Y * high;
-            (bed.mesh(high), herb.clone(), middle, sort.drawn())
+            (bed.mesh(high), herb.clone(), middle, sort.drawn(), None)
         });
-        turf.chain(low)
+        let flowers = paints.1.clone().filter(|_| !flowers.is_empty()).into_iter().flat_map(move |(paint, recipe)| {
+            flowers::pieces(&flowers, &recipe, FLOWERS_SEEN).into_iter().map(move |(mesh, at, seen, close)| (mesh, paint.clone(), at, seen, close))
+        });
+        turf.chain(low).chain(flowers)
     }
 }
 
@@ -504,6 +543,14 @@ fn stand(plants: &[(Vec3, u32)], middle: Vec3, simple: usize, recipe: &MulleinRe
 /// Under half the bytes for each point: there are millions, and all of them
 /// stay on the graphics card.
 pub fn packed(mesh: Mesh, colors: AttributeQuantization) -> Mesh {
+    let mut mesh = packed_but_uv(mesh, colors);
+    // Grass has none, and says so.
+    let _ = mesh.quantize_float32_attribute(Mesh::ATTRIBUTE_UV_0, AttributeQuantization::Float16);
+    mesh
+}
+
+/// For uv that say more than Float16 holds, which knows nothing above 65504.
+pub(super) fn packed_but_uv(mesh: Mesh, colors: AttributeQuantization) -> Mesh {
     let small = MeshCompressionArgs {
         compress_indices: true,
         quantize_attributes: vec![(Mesh::ATTRIBUTE_COLOR.id, colors)].into(),
@@ -513,10 +560,7 @@ pub fn packed(mesh: Mesh, colors: AttributeQuantization) -> Mesh {
         // buffer to itself, and that is dear every picture (`tables.rs`).
         compress_attributes: MeshAttributeCompressionFlags::COMPRESS_NORMAL,
     };
-    let mut mesh = mesh.compressed_mesh(&small).unwrap_or_else(|(mesh, _)| mesh);
-    // Grass has none, and says so.
-    let _ = mesh.quantize_float32_attribute(Mesh::ATTRIBUTE_UV_0, AttributeQuantization::Float16);
-    mesh
+    mesh.compressed_mesh(&small).unwrap_or_else(|(mesh, _)| mesh)
 }
 
 /// Nothing falls where nothing grew.
@@ -531,7 +575,7 @@ type Plots = HashMap<(i32, i32, Sort), Herbs>;
 /// `first` is the number of its first triangle, which decides how each plant
 /// looks: land made in many meshes gives every one its own.
 pub(super) fn grow_on(mesh: &Mesh, shaped: &Shaped, first: usize, recipe: &GrassRecipe, herbs: &HerbRecipe, taken: &Taken, grown: &mut Grown) {
-    let Grown { patches, beds } = grown;
+    let Grown { patches, beds, .. } = grown;
     let (
         Some(VertexAttributeValues::Float32x3(at)),
         Some(VertexAttributeValues::Float32x3(normals)),
@@ -731,7 +775,7 @@ mod tests {
     /// Every number of every point that grows on it, in one.
     fn fingerprint(recipe: &GrassRecipe, herbs: &HerbRecipe) -> u64 {
         let (mesh, shaped) = meadow();
-        let Grown { patches, beds: plots } = grown(&mesh, &shaped, recipe, herbs);
+        let Grown { patches, beds: plots, .. } = grown(&mesh, &shaped, recipe, herbs);
         let mut all = 0xcbf2_9ce4_8422_2325u64;
         let mut take = |bits: u32| all = (all ^ bits as u64).wrapping_mul(0x0100_0000_01b3);
         let mut patches: Vec<_> = patches.into_iter().collect();
@@ -767,7 +811,7 @@ mod tests {
         extremes[1].0.bounds().into_iter().chain(extremes[1].1.bounds()).for_each(|(v, _, most)| *v = most);
         let files = (crate::recipes::from_file::<GrassRecipe>(), crate::recipes::from_file::<HerbRecipe>());
         for (grass, herbs) in extremes.iter().chain([&files]) {
-            let Grown { patches, beds: plots } = grown(&mesh, &shaped, grass, herbs);
+            let Grown { patches, beds: plots, .. } = grown(&mesh, &shaped, grass, herbs);
             assert!(patches.values().all(|p| p.positions.iter().chain(&p.normals).flatten().chain(p.colors.iter().flatten()).all(|v| v.is_finite())));
             assert!(plots.values().all(|b| b.is_empty() || b.span().is_finite()));
         }

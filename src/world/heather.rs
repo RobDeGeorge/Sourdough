@@ -459,12 +459,20 @@ fn drifts(mesh: &Mesh, shaped: &Shaped, area: &CurrentArea, switches: &Switches)
 }
 
 /// Where grass has to make way for the bushes.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Taken(HashMap<IVec2, Vec<(Vec2, f32)>>);
 
 impl Taken {
     pub(super) fn by_heather(mesh: &Mesh, shaped: &Shaped, area: &CurrentArea, switches: &Switches) -> Self {
         Self::by(drifts(mesh, shaped, area, switches).iter().flatten().map(|(foot, _, bush)| (foot.xz(), bush.wide)))
+    }
+
+    /// And by these as well.
+    pub(super) fn and(mut self, others: impl Iterator<Item = (Vec2, f32)>) -> Self {
+        for (square, more) in Self::by(others).0 {
+            self.0.entry(square).or_default().extend(more);
+        }
+        self
     }
 
     /// By metre squares: each blade asks.

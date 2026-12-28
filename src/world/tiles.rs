@@ -34,6 +34,7 @@ use crate::area::{CurrentArea, InArea};
 use crate::recipes::Recipes;
 use crate::player::motion::Motion;
 use crate::state::AppState;
+use crate::switches::Switches;
 
 /// A patch is cut in four when the eye is nearer than this many times its width.
 const SPLIT: f32 = 1.5;
@@ -190,6 +191,8 @@ struct Own {
     from: Vec2,
     /// `hole` of the land's plan.
     hole: Option<[f32; 4]>,
+    /// The middle level of the sea.
+    sea: f32,
 }
 
 /// Coarser ground than this has no hole: from so far off the mouth of the cave is painted on.
@@ -197,7 +200,7 @@ const HOLE_STEP: f32 = 1.0;
 
 impl Own {
     fn seen_from(area: &CurrentArea, plan: &Plan, s: Square) -> Own {
-        Own { half: area.def.own_ground.unwrap_or(0.0), from: s.least().as_vec2() + s.wide as f32 * 0.5, hole: plan.hole }
+        Own { half: area.def.own_ground.unwrap_or(0.0), from: s.least().as_vec2() + s.wide as f32 * 0.5, hole: plan.hole, sea: area.def.water_level_y.unwrap_or(f32::MIN) }
     }
 
     /// Whether the piece of ground with this middle, `step` across, is left out for the cave.
@@ -484,7 +487,7 @@ impl Plugin for TilesPlugin {
     }
 }
 
-fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>, mut painted: ResMut<Assets<Painted>>, mut lands: ResMut<LandPaint>, mut under: ResMut<Underfoot>) {
+fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>, mut painted: ResMut<Assets<Painted>>, mut lands: ResMut<LandPaint>, mut under: ResMut<Underfoot>, switches: Res<Switches>) {
     if !area.def.tiles {
         return;
     }
@@ -506,7 +509,7 @@ fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea
         drawn: default(),
         solid: default(),
         grass: default(),
-        grass_paint: GrassPaint::new(&area, &mut painted),
+        grass_paint: GrassPaint::new(&area, &mut painted, &switches),
         looked: None,
         wanted: vec![],
     });
@@ -759,7 +762,7 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, mu
                     let (patch, own, floors, paint, recipes) = (plan.patch, Own::seen_from(&area, plan, s), Floors::of(&area.def), land.grass_paint.clone(), area.recipes.clone());
                     meadow.coming = Some(AsyncComputeTaskPool::get().spawn(async move {
                         let mut grown = Grown::default();
-                        (0..across * across).for_each(|k| sprout(&kept.points(), patch, s, k, own, floors, &recipes, &taken, &mut grown));
+                        (0..across * across).for_each(|k| sprout(&kept.points(), patch, s, k, own, floors, &recipes, &paint, &taken, &mut grown));
                         grown.pieces(&paint).map(|piece| { let size = piece.0.get_aabb(); (piece, size) }).collect()
                     }));
                     coming += 1;
@@ -774,13 +777,13 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, mu
         while !meadow.done {
             if meadow.beds_done < across * across {
                 let _watch = super::survey::watch("one bed");
-                sprout(&points, plan.patch, s, meadow.beds_done, Own::seen_from(&area, plan, s), Floors::of(&area.def), &area.recipes, &taken, &mut meadow.grown);
+                sprout(&points, plan.patch, s, meadow.beds_done, Own::seen_from(&area, plan, s), Floors::of(&area.def), &area.recipes, &land.grass_paint, &taken, &mut meadow.grown);
                 meadow.beds_done += 1;
             } else {
                 let left = meadow.left.get_or_insert_with(|| Box::new(std::mem::take(&mut meadow.grown).pieces(&land.grass_paint).map(|piece| (piece, None))));
                 let _watch = super::survey::watch("one piece");
                 match left.next() {
-                    Some(((mesh, paint, at, seen), size)) => {
+                    Some(((mesh, paint, at, seen, close), size)) => {
                         handed += mesh.count_vertices();
                         // From the numbers of patterns to here.
                         let off = origin.here(s.least()) - frame(s.least());
@@ -788,6 +791,9 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, mu
                         let part = commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen)).id();
                         if let Some(size) = size {
                             commands.entity(part).insert((size, NoAutoAabb));
+                        }
+                        if let Some(close) = close {
+                            commands.entity(part).insert(close);
                         }
                         meadow.parts.push(part);
                     }
@@ -803,12 +809,14 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, mu
 }
 
 /// What grows on one bed of a square. Knows nothing of the world as it is now, so any thread can do it.
-fn sprout(points: &Points, patch: usize, s: Square, k: usize, own: Own, floors: Floors, recipes: &Recipes, taken: &Taken, grown: &mut Grown) {
+fn sprout(points: &Points, patch: usize, s: Square, k: usize, own: Own, floors: Floors, recipes: &Recipes, paints: &GrassPaint, taken: &Taken, grown: &mut Grown) {
     let across = SMALLEST as usize / BED;
     // Every plant in the world has a number of its own.
     let first = (s.x as usize).wrapping_mul(0x9E37_79B1) ^ (s.y as usize).wrapping_mul(0x85EB_CA77) ^ (k * 0x1_0001);
     if let Some(bed) = bed(points, patch, s, (k % across, k / across), patch / across, own, floors) {
-        grow_on(&bed, &Shaped { lips: vec![], faces_from: usize::MAX, whole: default() }, first & 0x3FFF_FFFF, &recipes.grass, &recipes.herbs, taken, grown);
+        let (first, shaped) = (first & 0x3FFF_FFFF, Shaped { lips: vec![], faces_from: usize::MAX, whole: default() });
+        let low = grown.flower(&bed, &shaped, first, paints, taken);
+        grow_on(&bed, &shaped, first, &recipes.grass, &recipes.herbs, low.as_ref().unwrap_or(taken), grown);
     }
 }
 
@@ -828,6 +836,9 @@ fn bed(points: &Points, patch: usize, s: Square, which: (usize, usize), steps: u
             let here = s.least().as_vec2() + Vec2::new(x, z);
             let bare = floors.bare(here) * c[1];
             (c[1], c[2]) = (c[1] - bare, c[2] + bare);
+            // Nor does it grow where the tide comes every day, though the paint runs on into the water.
+            let drowned = c[1] * (1.0 - ((points.height(i, j) - own.sea - 0.22) / 0.3).clamp(0.0, 1.0));
+            (c[1], c[2]) = (c[1] - drowned, c[2] + drowned);
             at.push([corner.x + x, points.height(i, j), corner.y + z]);
             up.push(points.up(i, j).to_array());
             // Metres inside the turf, as near as the paint tells.
@@ -1147,7 +1158,7 @@ mod tests {
     fn the_land_leaves_room_for_ground_of_the_scene() {
         let raw = file();
         // The place ends in the middle of the square, going along x.
-        let own = Own { half: 60.0, from: Vec2::new(60.0, 0.0), hole: None };
+        let own = Own { half: 60.0, from: Vec2::new(60.0, 0.0), hole: None, sea: 0.0 };
         let mesh = ground(&points(&raw), STEPS, 8.0, own).unwrap();
         let shape = solid(&points(&raw), STEPS, 8.0, own);
         let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().to_vec();
@@ -1163,7 +1174,7 @@ mod tests {
         assert!(faces.chunks(3).take(STEPS * STEPS * 2).all(|f| f.iter().any(|&v| at[v][0] >= 0.0) || f.iter().any(|&v| v >= 25)));
         let (far, _) = shape.cast_ray(Vec3::ZERO, Quat::IDENTITY, Vec3::new(-3.9, 100.0, 0.0), Vec3::NEG_Y, 200.0, true).expect("ground");
         assert!(100.0 - far < whole.height(0, 2) - 0.5);
-        let inside = Own { half: 60.0, from: Vec2::ZERO, hole: None };
+        let inside = Own { half: 60.0, from: Vec2::ZERO, hole: None, sea: 0.0 };
         assert!(ground(&points(&raw), STEPS, 8.0, inside).is_none());
     }
 
@@ -1171,7 +1182,7 @@ mod tests {
     fn the_way_into_the_cave_is_open() {
         let raw = file();
         // Squares of two metres; the hole is one of them, not in the middle.
-        let own = Own { half: 0.0, from: Vec2::new(100.0, 50.0), hole: Some([102.0, 48.0, 104.0, 50.0]) };
+        let own = Own { half: 0.0, from: Vec2::new(100.0, 50.0), hole: Some([102.0, 48.0, 104.0, 50.0]), sea: 0.0 };
         let whole = |k: usize| k as f32 * 2.0 - 3.0;
         // As on the finest grid: the ground is asked for in pieces of a metre at most.
         assert!(!own.open(3.0, -1.0, 2.0) && own.open(3.0, -1.0, 1.0));

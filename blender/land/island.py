@@ -78,7 +78,7 @@ KEPT = {"fallenpine": ((-92, -36), 5.5), "seaview": ((-142, 27), 12), "outlook":
 # one goes in towards the west. Before it a level landing, cut into the slope, so long.
 CAVE, CAVE_FLOOR, CAVE_LANDING = (-16, -190), 4.3, 11.0
 # Plan 6: rock steps down the headland, along this y; (x, height) of the gully's two ends and of the steps' foot.
-STEPS_Y, STEPS = -6.5, [(-146, 12.2), (-155.2, 9.4), (-169, 0.4)]
+STEPS_Y, STEPS = -6.5, [(-146, 12.2), (-155.2, 9.4), (-166.95, 1.74)]
 # Plan 5: boardwalk over the dunes, along this x, from y to y.
 BOARDS_X, BOARDS_Y = 150, (-60, -94)
 # Trodden ways from place to place. Where one meets the stream, one wades: `run` comes after.
@@ -406,11 +406,11 @@ def steps(land):
     if not near(land, -158, STEPS_Y, 40):
         return
     x, high = np.array([p[0] for p in STEPS[::-1]]), np.array([p[1] for p in STEPS[::-1]])
-    line_ = np.interp(land.x, x, high) - 1.1 * smooth(-155.0, -155.6, land.x)
+    line_ = np.interp(land.x, x, high) - 1.1 * smooth(-155.0, -155.6, land.x) * smooth(-167.6, -166.4, land.x)
     trench = smooth(-154, -156.5, land.x)
     ragged = land.noise(2.8, 3, 105) * 0.5
     beside = np.maximum(np.abs(land.y - STEPS_Y) - (1.25 + 0.25 * trench) + np.minimum(ragged, 0.25) * smooth(0, 1.5, np.abs(land.y - STEPS_Y) - 1.6), 0)
-    cut = line_ + beside * (0.62 + 1.1 * trench) + 60 * (land.x < STEPS[-1][0]) + 0.9 * np.maximum(land.x - STEPS[0][0], 0)
+    cut = line_ + beside * (0.62 + 1.1 * trench) + 60 * (land.x < -171) + 0.9 * np.maximum(land.x - STEPS[0][0], 0)
     before = land.z.copy()
     land.z = np.minimum(land.z, cut)
     if land.stone is not None:
