@@ -436,7 +436,7 @@ def hole():
 def back():
     """And where it has none behind the waterfall, for the passage to the same cave (note 67): the cliff is one
     square of the finest grid thick there. `BACK` and `CLIFF` in blender/cave.py fill it."""
-    return [-2.5, 148.0, -1.0, 149.5]
+    return [-2.5, 147.5, -1.0, 150.0]
 
 
 SILL = [(2.2, -154.0, 3.45), (1.0, -152.9, 3.25), (-0.1, -151.6, 3.2), (-0.8, -150.4, 3.18), (-1.2, -149.3, 3.15), (-1.25, -148.4, 3.15)]
@@ -447,7 +447,8 @@ def sill(land):
     if not near(land, -1, -150, 40):
         return
     dist, _, extra = land.along(curve(SILL, 12))
-    on = smooth(1.15, 0.70, dist + land.noise(1.6, 2, 113) * 0.22)
+    # It runs out under the water over two squares of the grid, or its corners stand up as points.
+    on = smooth(1.9, 0.65, dist + land.noise(1.6, 2, 113) * 0.22)
     land.z = np.maximum(land.z, mix(land.z, extra[..., 0] + land.noise(1.1, 2, 114) * 0.03, on))
     if land.stone is not None:
         land.stone = np.maximum(land.stone, on)

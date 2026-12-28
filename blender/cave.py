@@ -22,7 +22,7 @@ LOW, HIGH = np.array([-2.6, -13.0, -4.6]), np.array([48.0, 17.0, 11.2])
 FLOOR = [(-9, 0.03), (0, 0.03), (17.5, 0.0), (29.5, -2.0), (60, -2.0)]
 # The way in behind the waterfall (note 67): `back` in blender/land/island.py. From the last room, (into, side,
 # up of its middle, half its width, half its height), to where it comes out of the cliff, whose face looks to the side.
-BACK = [(36.5, -0.5, -0.8, 1.15, 1.8), (37.6, 4.0, -0.7, 0.95, 1.7), (40.6, 7.6, -0.4, 0.90, 1.7), (42.5, 10.6, -0.1, 0.95, 1.65), (41.25, 13.6, 0.05, 0.85, 1.55), (41.25, 17.5, 0.15, 1.0, 1.7)]
+BACK = [(36.5, -0.5, -0.8, 1.15, 1.8), (37.6, 4.0, -0.7, 0.95, 1.7), (40.6, 7.6, -0.4, 0.90, 1.7), (42.5, 10.6, -0.1, 0.95, 1.65), (41.25, 13.6, 0.05, 0.80, 1.55), (41.25, 17.5, 0.15, 0.85, 1.7)]
 BACK_RISES = ([3.0, 11.5], [0.0, 0.85])  # how far to the side, and how much higher the floor is there
 CLIFF_TOP = 10.12  # just under the bed of the stream
 # The face of the cliff at its foot, as the ground draws it: how far in, and how far to the side.
@@ -128,7 +128,7 @@ def cliff(p):
     into, side, up = p[..., 0], p[..., 1], p[..., 2]
     face = np.interp(into, *CLIFF) - 0.5 * np.clip((up + 2.0) / 12.0, 0, 1)
     ragged = noise(p, 1.7, 17) * 0.35 + noise(p, 0.7, 18) * 0.12
-    thick = 0.62 * smooth(2.1, 1.0, np.abs(into - 41.25) + ragged) - 0.30
+    thick = 0.62 * smooth(2.7, 1.5, np.abs(into - 41.25) + ragged) - 0.30
     bed = up + 0.16 * into + noise(p, 5.0, 1) * 0.5
     crag = 0.12 * np.sin(bed * 5.2 + 1.5 * np.sin(bed * 1.7)) + noise(p, 0.9, 9) * 0.10 + noise(p, 0.4, 10) * 0.04
     return np.maximum(side - face - thick - crag * smooth(-0.3, 0.2, thick), up - CLIFF_TOP)
@@ -209,8 +209,8 @@ def daylight(at, up, f):
     handed = 0.50 * np.exp(-into / 9.5) + 0.02
     open_ = np.clip(got * 1.9 + handed, 0, 1)
     # And behind the fall: grey light through the water.
-    back = 0.72 * np.exp(-np.maximum(14.0 - at[:, 1], 0) / 3.2) * smooth(1.0, 5.0, at[:, 1]) * (at[:, 0] > 30)
-    open_ = np.maximum(open_, np.where(at[:, 1] > 13.9, 0.85, back))
+    back = 0.55 * np.exp(-np.maximum(14.0 - at[:, 1], 0) / 3.2) * smooth(1.0, 5.0, at[:, 1]) * (at[:, 0] > 30)
+    open_ = np.maximum(open_, np.where(at[:, 1] > 13.9, 0.55, back))
     return np.where(at[:, 0] < 1.0, np.maximum(open_, 0.85 * smooth(1.0, -0.6, at[:, 0])), open_)
 
 
@@ -229,7 +229,7 @@ def main():
     # The same behind the fall: the top and the sides of that block lie in the hill.
     middle = at[faces].mean(1)
     behind = (middle[:, 1] > 11.0) & (cliff(middle) > -0.25)
-    hidden = (behind & ((middle[:, 1] < 13.3) | (np.abs(middle[:, 0] - 41.25) > 2.35))) | ((middle[:, 1] > 9.6) & (middle[:, 0] < 30)) | ((middle[:, 1] > 9.6) & (middle[:, 1] < 13.3) & (middle[:, 2] > 3.5))
+    hidden = (behind & ((middle[:, 1] < 13.3) | (np.abs(middle[:, 0] - 41.25) > 2.95))) | ((middle[:, 1] > 9.6) & (middle[:, 0] < 30)) | ((middle[:, 1] > 9.6) & (middle[:, 1] < 13.3) & (middle[:, 2] > 3.5))
     faces = faces[~hidden]
     e = 0.12
     up = np.stack([(rock(at + np.eye(3)[k] * e) - rock(at - np.eye(3)[k] * e)) for k in range(3)], -1)
