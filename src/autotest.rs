@@ -197,6 +197,9 @@ struct View {
     /// Carry it instead.
     #[serde(default)]
     held: bool,
+    /// The dolphins are off the cove now, and the place is measured from the first: `dolphins.rs`.
+    #[serde(default)]
+    pod: Option<bool>,
     /// The lamp one wears is on.
     #[serde(default)]
     worn: bool,
@@ -302,7 +305,7 @@ fn take_photos(
     mut exit: MessageWriter<AppExit>,
     behind: Res<crate::world::tiles::Behind>,
     mut patience: Local<u32>,
-    (picture, shoal, crabs, seal, afloat): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>),
+    (picture, shoal, crabs, seal, afloat, mut pod): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>, ResMut<crate::world::dolphins::PodAt>),
 ) {
     // Pictures are only fair once everything has arrived.
     if *settled < 90 {
@@ -367,11 +370,14 @@ fn take_photos(
     *patience = 0;
     photos.frame += 1;
     let crab = photos.views[index].crab.map(|n| crabs.0.get(n).copied().unwrap_or_default().truncate());
-    if step == 0 && let Some(middle) = crab.or(photos.views[index].shoal.and_then(|n| shoal.0.get(n).copied())).or(photos.views[index].seal.then_some(seal.0)).or(photos.views[index].jelly.and_then(|n| afloat.0.get(n).copied())) {
+    if step == 0 && let Some(middle) = crab.or(photos.views[index].shoal.and_then(|n| shoal.0.get(n).copied())).or(photos.views[index].seal.then_some(seal.0)).or(photos.views[index].pod.filter(|call| !call).map(|_| pod.at)).or(photos.views[index].jelly.and_then(|n| afloat.0.get(n).copied())) {
         let view = &mut photos.views[index];
         (view.pos, view.target) = ((middle + Vec3::from(view.pos)).into(), (middle + Vec3::from(view.target)).into());
     }
     let view = &photos.views[index];
+    if step == 0 && view.pod == Some(true) {
+        pod.now = true;
+    }
     if let Some([x, z, strength, ago]) = view.splash
         && step == PHOTO_FRAMES - 12 - (ago as usize).min(27)
     {

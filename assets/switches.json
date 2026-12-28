@@ -5,6 +5,7 @@
   "cave": { "on": true, "reload": true, "what": "the cave in the east foot of the island's hill; off, its hole in the ground stays open" },
   "fallen_pine": { "on": true, "reload": true, "what": "the fallen pine, the fallen redwood, the stumps and the dead branches in the pine wood of the island" },
   "crabs": { "on": true, "reload": true, "what": "the shore crabs at the tide line" },
+  "dolphins": { "on": true, "reload": true, "what": "four dolphins off the cove on most evenings" },
   "fire_view": { "on": true, "what": "the camp fire's shadows drawn only on the sides whose light falls on something in view; nothing should look different" },
   "flowers": { "on": true, "reload": true, "what": "thrift, daisies, buttercups and trefoil in drifts behind the house; their numbers are in recipes/flowers.json" },
   "hawthorn": { "on": true, "reload": true, "what": "the thorn trees bent by the wind, on the headland and by the meadow; their numbers are in recipes/hawthorn.json" },

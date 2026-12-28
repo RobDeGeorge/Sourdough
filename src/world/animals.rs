@@ -343,6 +343,17 @@ impl Pod {
         std::array::from_fn(|i| self.dolphins[i].pose())
     }
 
+    /// They are at home now, whatever the hour: for pictures.
+    pub fn rehearse(&mut self, water: f32) {
+        for (i, a) in self.dolphins.iter_mut().enumerate() {
+            a.settled = true;
+            if let Body::Dolphin(d) = &mut a.body {
+                (d.visible, d.under, d.leap_timer, d.roll_timer) = (true, true, 0.4 + 0.5 * i as f32, 0.2);
+                d.swim.at.y = water - 1.0;
+            }
+        }
+    }
+
     pub fn poses(&self) -> [Pose; 4] {
         self.pose()
     }
@@ -402,9 +413,9 @@ fn day_luck(seed: u64, day: u32, salt: u64) -> f32 {
     ((h >> 40) as u32 as f32) * (1.0 / ((1u32 << 24) as f32))
 }
 
-/// Dolphins come on about two evenings in five (`0.40`).
+/// Dolphins come on about three evenings in four.
 fn dolphin_comes(schedule_seed: u64, day: u32) -> bool {
-    day_luck(schedule_seed, day, 0xD01F_1400_5EA5_C3A1) < 0.40
+    day_luck(schedule_seed, day, 0xD01F_1400_5EA5_C3A1) < 0.75
 }
 
 /// The mermaid comes on about one evening in five (`0.20`).

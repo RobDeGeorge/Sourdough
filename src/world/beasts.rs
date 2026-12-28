@@ -19,6 +19,7 @@ use super::lights::SHADOW_ONLY;
 use super::origin::{Origin, Shifted};
 use super::painted::{Kind, Painted, PaintedLight};
 use super::surf::Surf;
+use super::tiles::{Land, Plan, Raw};
 use super::water::Sea;
 use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
@@ -44,20 +45,27 @@ fn home(area: &str) -> Option<Vec2> {
 
 /// How high the ground is, every half metre, once somebody has asked. By place in the world, not as drawn.
 #[derive(Default)]
-struct Heights(Mutex<HashMap<IVec2, f32>>);
+pub(super) struct Heights(Mutex<HashMap<IVec2, f32>>);
 
 const STEP: f32 = 0.5;
 
-struct Here<'a, 'w, 's> {
-    sea: &'a Sea<'w>,
-    middle: f32,
-    surf: &'a Surf,
-    off: Vec2,
-    space: &'a SpatialQuery<'w, 's>,
-    heights: &'a Heights,
+pub(super) struct Here<'a, 'w, 's> {
+    pub(super) sea: &'a Sea<'w>,
+    pub(super) middle: f32,
+    pub(super) surf: &'a Surf,
+    /// Land in tiles knows the bed where the waves of the cove do not reach.
+    pub(super) land: Option<(&'a Land, &'a Plan, &'a Assets<Raw>)>,
+    pub(super) off: Vec2,
+    pub(super) space: &'a SpatialQuery<'w, 's>,
+    pub(super) heights: &'a Heights,
 }
 
 impl Here<'_, '_, '_> {
+    /// As measured beforehand, by place in the world; `None` where nobody has yet.
+    pub(super) fn bed(&self, p: Vec2) -> Option<f32> {
+        self.surf.spot(p).map(|s| self.middle - s.deep).or_else(|| self.land.and_then(|(land, plan, raws)| Some(land.spot(plan, raws, p)?.high)))
+    }
+
     fn height(&self, cell: IVec2) -> f32 {
         let mut known = self.heights.0.lock().expect("nobody panics with it in hand");
         if let Some(y) = known.get(&cell) {
@@ -71,8 +79,8 @@ impl Here<'_, '_, '_> {
                 known.insert(cell, top - hit.distance);
                 top - hit.distance
             }
-            // Out at sea nothing is solid.
-            None => self.surf.spot(p + self.off).map_or(self.middle - 20.0, |s| self.middle - s.deep),
+            // Out at sea nothing is solid, nor is land that is far off.
+            None => self.bed(p + self.off).unwrap_or(self.middle - 20.0),
         }
     }
 }
@@ -182,6 +190,7 @@ fn live(
     mut beasts: ResMut<Beasts>,
     sea: Sea,
     surf: Res<Surf>,
+    (land, plans, raws): (Option<Res<Land>>, Option<Res<Assets<Plan>>>, Option<Res<Assets<Raw>>>),
     origin: Res<Origin>,
     area: Res<CurrentArea>,
     space: SpatialQuery,
@@ -205,13 +214,14 @@ fn live(
     let (mut whole, mut shown) = whole.into_inner();
     let far = beasts.seal.pose().at.distance(who);
     // Until the sea bed has been measured nobody knows where the water is.
-    if far > SEEN || dt <= 0.0 || surf.spot(beasts.seal.home().xz() + origin.patterns()).is_none() {
+    let land = land.as_deref().and_then(|l| Some((l, plans.as_deref()?.get(&l.plan)?, raws.as_deref()?)));
+    let here = Here { sea: &sea, middle, surf: &surf, land, off: origin.patterns(), space: &space, heights: &beasts.heights };
+    if far > SEEN || dt <= 0.0 || here.bed(beasts.seal.home().xz() + here.off).is_none() {
         shown.set_if_neq(if far > SEEN { Visibility::Hidden } else { *shown });
         return;
     }
-    let here = Here { sea: &sea, middle, surf: &surf, off: origin.patterns(), space: &space, heights: &beasts.heights };
     let level = sea.level().unwrap_or(middle);
-    let deep = surf.spot(who.xz() + here.off).is_some_and(|s| s.deep + level - middle > 0.9);
+    let deep = here.bed(who.xz() + here.off).is_some_and(|bed| level - bed > 0.9);
     let seen = Seen {
         player: who,
         speed,

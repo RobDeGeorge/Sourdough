@@ -187,7 +187,7 @@ fn further(metres: f32) -> f32 { return metres + min(metres, 30.0) * (max(air.sk
 fn spine(at: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>) -> array<vec3<f32>, 2> {
     let rests = surface.prints[0]; // neck up, neck aside, tail up, breath
     var wave = surface.prints[1];  // how far aside the body points at four places from head to tail
-    let fins = surface.prints[2];  // fore left, fore right, hind
+    let fins = surface.prints[2];  // fore left, fore right, hind; 1 for a dolphin
     var middle = vec3<f32>(0.0);
     var side = vec3<f32>(1.0, 0.0, 0.0);
     var up = vec3<f32>(0.0, 1.0, 0.0);
@@ -199,8 +199,10 @@ fn spine(at: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>) -> array<vec3<f32>, 2>
         let tail = smoothstep(0.15, 0.95, z);
         let k = clamp((z + 0.75) / 0.5, 0.0, 2.999);
         let a = i32(floor(k));
-        let aside = mix(wave[a], wave[a + 1], fract(k)) + rests.y * neck;
-        let rise = rests.x * neck - rests.z * tail;
+        let runs = mix(wave[a], wave[a + 1], fract(k));
+        // Seals swing from side to side, dolphins up and down.
+        let aside = runs * (1.0 - fins.w) + rests.y * neck;
+        let rise = runs * fins.w + rests.x * neck - rests.z * tail;
         side = vec3<f32>(cos(aside), 0.0, -sin(aside));
         along = vec3<f32>(sin(aside) * cos(rise), -sin(rise), cos(aside) * cos(rise));
         up = cross(along, side);
