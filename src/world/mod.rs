@@ -33,7 +33,7 @@ mod hearing;
 pub mod herbs;
 mod indoors;
 pub mod lamps;
-mod lights;
+pub mod lights;
 pub mod loose;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod offscreen;

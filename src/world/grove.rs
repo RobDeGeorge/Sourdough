@@ -18,7 +18,7 @@ use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
 use super::collision;
-use super::lights::SHADOW_ONLY;
+use super::lights::{FarShade, SHADOW_ONLY};
 use super::origin::Origin;
 use super::painted::{Kind, Painted, PaintedLight, dressed};
 use super::timber::Timber;
@@ -418,7 +418,7 @@ fn stand(
         let ones = grown.ones.into_iter().map(|(model, place)| One { model, at: place.with_translation(place.translation + corner), level: usize::MAX, parts: vec![], solid: None });
         let mut made = Made { drawn: vec![], ones: ones.collect() };
         for (paint, mesh, size) in grown.heaps {
-            let part = commands.spawn((InArea, Name::new("Grove"), NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(corner), Visibility::default())).id();
+            let part = commands.spawn((InArea, Name::new("Grove"), FarShade, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(corner), Visibility::default())).id();
             // Or Bevy measures it, twice, while everybody waits.
             if let Some(size) = size {
                 commands.entity(part).insert((size, NoAutoAabb));
@@ -475,8 +475,10 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
             one.parts.drain(..).for_each(|e| commands.entity(e).despawn());
             for (mesh, paint) in &model.levels[now] {
                 let mut part = commands.spawn((InArea, Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), one.at, Visibility::default()));
-                if now != 1 {
-                    part.insert(NotShadowCaster);
+                match now {
+                    0 => _ = part.insert(NotShadowCaster),
+                    1 => (),
+                    _ => _ = part.insert(FarShade),
                 }
                 one.parts.push(part.id());
             }

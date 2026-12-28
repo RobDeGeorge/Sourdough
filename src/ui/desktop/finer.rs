@@ -6,9 +6,10 @@
 //! Smooth comes first: how many pictures a second must be left goes by what the screen shows (the owner's
 //! shows 240, and 96 of them at twice the size were too few). The game waits for the screen, so while it
 //! keeps up nobody knows how much room there is: then the next size is tried, and taken back if it costs
-//! too much. "Finer Picture" in the settings turns it off.
+//! too much. On the page "graphics" in the menu that is "by itself"; anything else there is done as it says.
 //!
 //! `MINDTIDE_FINER=2` (or 1.5, or 1) says how much finer and stays there, for pictures.
+//! `MINDTIDE_LEVEL=high` takes all of a level (`graphics.rs`), also where speeds are measured.
 //! `MINDTIDE_FINER=auto` lets a test build choose as a player's does, on a screen nobody sees, and tells every five seconds how fast it is.
 use bevy::camera::RenderTarget;
 use bevy::prelude::*;
@@ -48,6 +49,10 @@ const AGAIN: f32 = 60.0;
 /// More points than this are not asked of any card.
 const MOST: f32 = 15.0e6;
 
+/// Pictures a second that the screen shows.
+#[derive(Resource)]
+pub struct Screen(pub f32);
+
 /// What was tried, and what came of it.
 #[derive(Resource, Debug, PartialEq)]
 struct Finer {
@@ -62,6 +67,8 @@ struct Finer {
     /// Whether the size and the distance are chosen here, or by the player.
     sizes: bool,
     fars: bool,
+    /// The size the player has chosen; 0 if it is chosen here.
+    fixed: f32,
     waited: f32,
     pictures: u32,
     /// Seconds a picture took in the slowest look since the size last changed or was thought about.
@@ -82,7 +89,7 @@ struct Finer {
 
 impl Default for Finer {
     fn default() -> Self {
-        Self { screen: PICTURES, step: 0, wide: 0, settled: false, sizes: true, fars: true, waited: 0.0, pictures: 0, slowest: 0.0, still: 0.0, trying: false, failed: 0, rest: 0.0, strained: 0.0, unseen: false }
+        Self { screen: PICTURES, step: 0, wide: 0, settled: false, sizes: true, fars: true, fixed: 0.0, waited: 0.0, pictures: 0, slowest: 0.0, still: 0.0, trying: false, failed: 0, rest: 0.0, strained: 0.0, unseen: false }
     }
 }
 
@@ -101,7 +108,9 @@ impl Finer {
 
     fn asked(by: &str) -> Self {
         let step = by.parse().ok().and_then(|f: f32| SIZES.iter().position(|s| *s == f)).unwrap_or(0);
-        Self { step, settled: true, ..default() }
+        // Coarser than the window, as on the level "low".
+        let fixed = by.parse().ok().filter(|f| (0.5..1.0).contains(f)).unwrap_or(0.0);
+        Self { step, fixed, settled: true, ..default() }
     }
 
     /// Another picture took `dt` seconds. Says what a picture takes whenever it changes the size for it.
@@ -165,9 +174,17 @@ impl Finer {
     }
 
     fn times(&self, window: Vec2) -> f32 {
-        SIZES[..=self.step].iter().rev().copied().find(|s| (window * s).element_product() <= MOST && (window * s).max_element() <= 8192.0).unwrap_or(1.0)
+        let fits = |s: &f32| (window * s).element_product() <= MOST && (window * s).max_element() <= 8192.0;
+        if self.fixed > 0.0 {
+            return SIZES.iter().rev().copied().filter(|s| *s <= self.fixed).find(fits).unwrap_or(self.fixed.min(1.0));
+        }
+        SIZES[..=self.step].iter().rev().copied().find(fits).unwrap_or(1.0)
     }
 }
+
+/// How many times as many points each way the world is drawn with now.
+#[derive(Resource, Default, PartialEq)]
+pub struct Drawn(pub f32);
 
 /// Draws the large picture into the window, and the interface over it.
 #[derive(Component)]
@@ -180,7 +197,9 @@ impl Plugin for FinerPlugin {
         // Where speed is measured every picture is drawn as it always was.
         let offscreen = crate::world::offscreen::asked();
         let measured = std::env::var("MINDTIDE_SURVEY").is_ok() || crate::world::rounds::asked();
+        let level = crate::graphics::asked();
         let finer = match std::env::var("MINDTIDE_FINER") {
+            _ if let Some(level) = level => Finer { fixed: level.sharp, settled: true, ..default() },
             Ok(by) if by == "auto" && !measured => Finer { unseen: true, ..default() },
             Ok(by) if !measured => Finer { unseen: offscreen, ..Finer::asked(&by) },
             _ if measured || offscreen || cfg!(feature = "autotest") => Finer::asked("1"),
@@ -189,21 +208,21 @@ impl Plugin for FinerPlugin {
         if !finer.settled || finer.unseen {
             app.add_systems(Update, (switched, notice.run_if(in_state(AppState::Playing)), go_further.run_if(|| std::env::var_os("MINDTIDE_FAR").is_none())).chain().before(fit));
         }
-        app.insert_resource(finer).add_systems(Update, (fit, fit_offscreen.run_if(resource_exists::<Picture>)));
+        app.insert_resource(Screen(PICTURES)).init_resource::<Drawn>().insert_resource(finer).add_systems(Update, (fit, fit_offscreen.run_if(resource_exists::<Picture>)));
     }
 }
 
 /// Something else in the settings: from the beginning again.
-fn switched(kept: Res<Kept>, mut finer: ResMut<Finer>, mut was: Local<Option<(bool, f32)>>) {
-    let now = (kept.finer, kept.further);
-    if was.replace(now).unwrap_or((true, 0.0)) != now {
-        let (sizes, fars) = (kept.finer, kept.further == 0.0);
-        *finer = Finer { sizes, fars, settled: !sizes && !fars, unseen: finer.unseen, screen: finer.screen, ..default() };
+fn switched(kept: Res<Kept>, mut finer: ResMut<Finer>, mut was: Local<Option<(f32, f32)>>) {
+    let now = (kept.graphics.sharp, kept.graphics.far);
+    if was.replace(now).unwrap_or((0.0, 0.0)) != now {
+        let (sizes, fars) = (now.0 == 0.0, now.1 == 0.0);
+        *finer = Finer { sizes, fars, fixed: now.0, settled: !sizes && !fars, unseen: finer.unseen, screen: finer.screen, ..default() };
     }
 }
 
 fn go_further(kept: Res<Kept>, finer: Res<Finer>, mut further: ResMut<Further>) {
-    further.set_if_neq(Further(if kept.further > 0.0 { kept.further } else { FARS[finer.wide] }));
+    further.set_if_neq(Further(if kept.graphics.far > 0.0 { kept.graphics.far } else { FARS[finer.wide] }));
 }
 
 fn notice(
@@ -212,6 +231,8 @@ fn notice(
     screens: Query<&Monitor>,
     on: Query<&OnMonitor, With<PrimaryWindow>>,
     eye: Option<Single<&GlobalTransform, With<Camera3d>>>,
+    kept: Res<Kept>,
+    mut screen: ResMut<Screen>,
     mut finer: ResMut<Finer>,
     mut last: Local<Option<(Vec3, Quat)>>,
     mut told: Local<(f32, u32, f32)>,
@@ -219,7 +240,9 @@ fn notice(
     // Behind other windows a game may be drawn seldom.
     let Some(eye) = eye.filter(|_| finer.unseen || windows.iter().any(|w| w.focused)) else { return };
     if let Some(shows) = on.single().ok().and_then(|on| screens.get(on.0).ok()).and_then(|s| s.refresh_rate_millihertz) {
-        finer.bypass_change_detection().screen = shows as f32 / 1000.0;
+        screen.0 = shows as f32 / 1000.0;
+        // Who wants no more than sixty has room to spare long before the screen's two hundred and forty.
+        finer.bypass_change_detection().screen = kept.graphics.limit(screen.0).unwrap_or(screen.0).min(screen.0);
     }
     let (dt, now) = (time.delta_secs(), (eye.translation(), eye.rotation()));
     if finer.unseen {
@@ -254,6 +277,7 @@ fn fit_offscreen(finer: Res<Finer>, world: Option<Single<Entity, With<Camera3d>>
 
 fn fit(
     finer: Res<Finer>,
+    mut drawn: ResMut<Drawn>,
     window: Option<Single<&Window, With<PrimaryWindow>>>,
     world: Option<Single<Entity, With<Camera3d>>>,
     front: Query<Entity, With<Front>>,
@@ -264,7 +288,8 @@ fn fit(
     let (Some(window), Some(world)) = (window, world) else { return };
     let size = window.physical_size();
     let times = finer.times(size.as_vec2());
-    if times <= 1.0 || size.min_element() == 0 {
+    drawn.set_if_neq(Drawn(times));
+    if times == 1.0 || size.min_element() == 0 {
         if now.take().is_some_and(|(camera, _)| camera == *world) {
             commands.entity(*world).insert((RenderTarget::default(), bevy::ui::IsDefaultUiCamera));
         }
@@ -298,6 +323,7 @@ fn fit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graphics::Graphics;
 
     /// On a machine that takes so long for the plain picture, half of it by the number of points.
     fn play(finer: &mut Finer, screen: f32, plain: f32, seconds: f32, moving: bool) -> usize {
@@ -404,7 +430,7 @@ mod tests {
     #[test]
     fn the_settings_turn_it_off_and_on() {
         let mut app = App::new();
-        app.insert_resource(Kept { finer: false, ..default() }).insert_resource(Finer { step: 2, wide: 1, ..default() }).init_resource::<Further>();
+        app.insert_resource(Kept { graphics: Graphics { sharp: 1.0, ..default() }, ..default() }).insert_resource(Finer { step: 2, wide: 1, ..default() }).init_resource::<Further>();
         app.add_systems(Update, (switched, go_further).chain());
         let says = |app: &App| {
             let f = app.world().resource::<Finer>();
@@ -412,7 +438,7 @@ mod tests {
         };
         app.update();
         assert_eq!(says(&app), (0, false, true, false, 1.0));
-        app.world_mut().resource_mut::<Kept>().further = 3.0;
+        app.world_mut().resource_mut::<Kept>().graphics.far = 3.0;
         app.update();
         assert_eq!(says(&app), (0, false, false, true, 3.0));
         *app.world_mut().resource_mut::<Kept>() = Kept::default();
@@ -435,6 +461,10 @@ mod tests {
         assert_eq!(f.times(Vec2::new(2560.0, 1440.0)), 2.0);
         assert_eq!(f.times(Vec2::new(3840.0, 2160.0)), 1.25);
         assert_eq!(f.times(Vec2::new(5120.0, 2880.0)), 1.0);
+        let chosen = |fixed| Finer { fixed, ..default() }.times(Vec2::new(2560.0, 1440.0));
+        assert_eq!((chosen(0.75), chosen(1.0), chosen(1.25), chosen(2.0)), (0.75, 1.0, 1.25, 2.0));
+        assert_eq!(Finer { fixed: 2.0, ..default() }.times(Vec2::new(3840.0, 2160.0)), 1.25);
+        assert_eq!(Finer::asked("0.75").times(Vec2::new(800.0, 600.0)), 0.75);
         assert_eq!(Finer::asked("7").times(Vec2::new(800.0, 600.0)), 1.0);
     }
 }
