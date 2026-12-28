@@ -52,12 +52,14 @@ pub struct Variant {
     /// Land without tiles, as the cove is: the lines for a large one (places far from the
     /// middle of the numbers, haze from high up, birches) are left out of every surface.
     small: bool,
+    /// People's skin: skin.wesl.
+    skin: bool,
 }
 
 impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
         let kind = paint.surface.kind;
-        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, bed: kind.x == 1.0, tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0 }
+        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, bed: kind.x == 1.0, tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: kind.x == 0.0 && kind.w == 6.0 }
     }
 }
 
@@ -248,6 +250,11 @@ impl MaterialExtension for PaintedLight {
                 fragment.shader_defs.push("SMALL".into());
             }
         }
+        if key.bind_group_data.skin
+            && let Some(fragment) = &mut descriptor.fragment
+        {
+            fragment.shader_defs.push("SKIN".into());
+        }
         if key.bind_group_data.tower
             && let Some(fragment) = &mut descriptor.fragment
         {
@@ -348,6 +355,8 @@ fn paint_scene(
                 Some("Lantern_Glass") => 1.0,
                 Some("Emissive_Fresnel") => 2.0,
                 Some("Glass_LanternRoom") => 3.0,
+                // Hands and such, and the faces, each with a picture of its own: "PaintSkin_Mara".
+                Some(n) if n.starts_with("PaintSkin") => 6.0,
                 Some("Indoor_Limewash") => 4.0,
                 _ => 0.0,
             };

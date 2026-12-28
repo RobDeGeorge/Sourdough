@@ -69,6 +69,8 @@ fn hint(held: &Held) -> &'static str {
     let carrying = (held.hands == Some("carrying")).then_some(if held.boat == Some("near") { "loading" } else { "carrying" });
     // Whoever looks straight at a lamp means it, whatever else is by.
     match (held.lamp, held.hands) {
+        (Some("beaming"), _) => return "*E* Put out the great light",
+        (Some("dark"), _) => return "*E* Light the great light",
         (Some("lit"), Some("carrying")) => return "*E* Put out the light   *F* Throw   *G* Put down",
         (Some(_), Some("carrying")) => return "*E* Light the lamp   *F* Throw   *G* Put down",
         (Some("lit"), _) => return "*E* Put out the light",

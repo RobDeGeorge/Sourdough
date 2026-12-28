@@ -406,6 +406,14 @@ impl Taken {
         Self::by(drifts(mesh, shaped, area, switches).iter().flatten().map(|(foot, _, bush)| (foot.xz(), bush.wide)))
     }
 
+    /// And by these as well.
+    pub(super) fn and(mut self, others: impl Iterator<Item = (Vec2, f32)>) -> Self {
+        for (square, more) in Self::by(others).0 {
+            self.0.entry(square).or_default().extend(more);
+        }
+        self
+    }
+
     /// By metre squares: each blade asks.
     pub(super) fn by(bushes: impl Iterator<Item = (Vec2, f32)>) -> Self {
         let mut squares: HashMap<IVec2, Vec<(Vec2, f32)>> = HashMap::default();

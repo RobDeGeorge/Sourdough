@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 
+use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::air::MAX_LAMPS;
@@ -14,8 +15,9 @@ use super::day::Now;
 use super::hand_lamp::HandLamp;
 use super::hearing::heard;
 use super::loose::Hands;
+use super::painted::{Kind, Painted, PaintedLight};
 use super::seats::Choosing;
-use crate::area::{CurrentArea, LightDef};
+use crate::area::{CurrentArea, InArea, LightDef};
 use crate::interaction::{Claimed, Noticing, Somebody, faces_somebody, in_reach};
 use crate::messages::{ToGame, ToUi};
 use crate::player::{MoveMode, PlayerCamera, PlayerIntent};
@@ -25,8 +27,17 @@ use crate::state::AppState;
 const REACH: f32 = 2.3;
 /// How far beside the middle of the view a lamp may be, in metres, and still be meant.
 const BESIDE: f32 = 0.24;
+/// The same for the great light's wheel, which has to be found in the dark.
+const GROPING: f32 = 0.45;
 /// Seconds from lit to out.
 const TAKES: f32 = 0.5;
+
+/// The great light has a flame as large as a fist and takes its time.
+const GREAT_TAKES: f32 = 2.5;
+/// Its name among those that somebody has set, and in the tests.
+pub const GREAT: &str = "great_light";
+/// Every surface there is hears of each step up or down, so none is smaller than this.
+const STEP: f32 = 0.025;
 
 /// Which lamps somebody has set, by name, and to what; and how bright each is just now.
 #[derive(Resource, Default)]
@@ -38,6 +49,7 @@ pub struct ByHand {
 impl ByHand {
     /// One step for one lamp: `hour` is what it would be if nobody had touched it.
     fn step(&mut self, lamp: usize, name: &str, hour: f32, dt: f32) -> f32 {
+        let takes = if name == GREAT { GREAT_TAKES } else { TAKES };
         let Some(&lit) = self.set.get(name) else {
             self.shown[lamp] = None;
             return hour;
@@ -45,7 +57,7 @@ impl ByHand {
         let goal = if lit { 1.0 } else { 0.0 };
         // Found so on arriving, it does not go out before one's eyes.
         let was = self.shown[lamp].unwrap_or(goal);
-        let now = was + (goal - was).clamp(-dt / TAKES, dt / TAKES);
+        let now = was + (goal - was).clamp(-dt / takes, dt / takes);
         self.shown[lamp] = Some(now);
         now
     }
@@ -89,6 +101,8 @@ impl Plugin for LampsPlugin {
         app.init_resource::<ByHand>()
             .init_resource::<Meant>()
             .init_resource::<Others>()
+            .add_systems(OnEnter(AppState::Building), build_valve)
+            .add_systems(Update, turn_valve.run_if(resource_exists::<Now>))
             .add_systems(PreUpdate, burn.after(super::day::Hours).run_if(resource_exists::<Now>.and_then(resource_exists::<CurrentArea>)))
             .add_systems(
                 Update,
@@ -124,12 +138,19 @@ fn burn(time: Res<Time>, area: Res<CurrentArea>, mut hand: ResMut<ByHand>, mut n
     let dt = time.delta_secs().min(0.1);
     let hand = hand.bypass_change_detection();
     let (before, mut lamps) = (hand.shown, now.by_hour);
+    if !area.layout.beacons.is_empty() {
+        lamps[0] = hand.step(0, GREAT, now.by_hour[0], dt);
+    }
     for (i, lamp) in fixed(&area) {
         lamps[i] = hand.step(i, &lamp.name, now.by_hour[i], dt);
     }
     // Only while one goes up or down: then every surface there is hears of it at once, which is dear.
     if before != hand.shown {
-        now.set_lamps(lamps);
+        let far = lamps.iter().zip(&now.lamps).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+        let there = hand.shown.iter().flatten().all(|s| *s == 0.0 || *s == 1.0);
+        if far >= STEP || there {
+            now.set_lamps(lamps);
+        }
     } else if lamps != now.lamps {
         // A new hour, which everybody hears of in turn.
         now.bypass_change_detection().lamps = lamps;
@@ -137,15 +158,16 @@ fn burn(time: Res<Time>, area: Res<CurrentArea>, mut hand: ResMut<ByHand>, mut n
 }
 
 /// How far beside the middle of the view a place is, in metres, if it is ahead and within reach.
-fn beside(eye: Vec3, ahead: Vec3, at: Vec3) -> Option<f32> {
+fn beside(eye: Vec3, ahead: Vec3, at: Vec3, by: f32) -> Option<f32> {
     let to = at - eye;
     let along = to.dot(ahead);
     let off = (to - ahead * along).length();
-    (along > 0.0 && to.length() < REACH && off < BESIDE).then_some(off)
+    (along > 0.0 && to.length() < REACH && off < by).then_some(off)
 }
 
 /// What the look is on.
 enum Target {
+    Great,
     Fixed(usize),
     Carried(Entity),
 }
@@ -170,14 +192,15 @@ fn reach(
         let (from, ahead) = (eye.translation, *eye.forward());
         let room = area.room_at(from);
         // Not through a wall.
-        let near = |at: Vec3| beside(from, ahead, at).filter(|_| area.room_at(at) == room);
+        let near = |at: Vec3| beside(from, ahead, at, BESIDE).filter(|_| area.room_at(at) == room);
         let still = fixed(&area).filter_map(|(i, l)| Some((near(l.pos.into())?, Target::Fixed(i))));
         let others = carried.iter().filter_map(|(e, lamp, at)| {
             // In the hand it need not be looked at, but then anything else that wants the key goes first.
             let held = hands.0 == Some(e) && !others.0.contains(&true) && in_reach(&area, &eye).next().is_none();
             near(lamp.flame(at)).or(held.then_some(BESIDE)).map(|off| (off, Target::Carried(e)))
         });
-        let target = still.chain(others).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, t)| t);
+        let great = great_valve(&area).and_then(|at| Some((beside(from, ahead, at.translation, GROPING)?, Target::Great)));
+        let target = still.chain(great).chain(others).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, t)| t);
         let press = target.is_some() && std::mem::take(&mut intent.interact);
         let (lit, at) = match target {
             Some(Target::Fixed(i)) => {
@@ -189,6 +212,14 @@ fn reach(
                 }
                 (Some(lit), Vec3::from(light.pos))
             }
+            Some(Target::Great) => {
+                let set = hand.set.get(GREAT).copied().unwrap_or(now.lamps[0] >= 0.5);
+                let lit = if press { hand.turn(0, GREAT, now.lamps[0]) } else { set };
+                if press {
+                    ui.write(ToUi::Lamps { set: hand.set.clone() });
+                }
+                (Some(lit), Vec3::from(area.layout.beacons[0].pos))
+            }
             Some(Target::Carried(e)) => carried.get_mut(e).map_or((None, from), |(_, mut lamp, at)| {
                 let place = lamp.flame(at);
                 if press {
@@ -198,9 +229,14 @@ fn reach(
             }),
             None => (None, from),
         };
-        state = lit.map(|lit| if lit { "lit" } else { "out" });
+        state = lit.map(|lit| match (&target, lit) {
+            (Some(Target::Great), true) => "beaming",
+            (Some(Target::Great), false) => "dark",
+            (_, true) => "lit",
+            (_, false) => "out",
+        });
         // The carried one makes its own sound.
-        if press && let (Some(lit), Some(Target::Fixed(_))) = (lit, target) {
+        if press && let (Some(lit), Some(Target::Fixed(_) | Target::Great)) = (lit, target) {
             let (gain, way) = heard(&eye, at, 6.0);
             ui.write(ToUi::Sound { what: if lit { "catch" } else { "hiss" }, gain: gain * 0.7, way });
         }
@@ -209,6 +245,63 @@ fn reach(
     if *told != state {
         *told = state;
         ui.write(ToUi::Lamp { state });
+    }
+}
+
+/// Where the wheel of the great light's oil cock is, z out of it towards whoever turns it: below
+/// the rim of the table the lens stands on, on the side where one comes up the stair.
+fn great_valve(area: &CurrentArea) -> Option<Transform> {
+    let lamp = Vec3::from(area.layout.beacons.first()?.pos);
+    // Only where there is a tower one can go up in. Its room ends at the lantern's floor, so `room_at` knows nothing of the lamp.
+    area.def.house.as_ref()?.tower.as_ref()?;
+    let out = Vec3::new(0.76, 0.0, 0.65).normalize();
+    Some(Transform::from_translation(lamp + out * 0.955 - Vec3::Y * 1.52).looking_to(-out, Vec3::Y))
+}
+
+#[derive(Component)]
+struct Wheel;
+
+/// The oil pipe up from the floor into the lamp's table, the cock in it, and its hand wheel.
+fn build_valve(mut commands: Commands, area: Res<CurrentArea>, mut meshes: ResMut<Assets<Mesh>>, mut painted: ResMut<Assets<Painted>>) {
+    let Some(at) = great_valve(&area) else { return };
+    let mut paint = |color: [f32; 3], metallic: f32, rough: f32| {
+        let base = StandardMaterial { base_color: Color::linear_rgb(color[0], color[1], color[2]), metallic, perceptual_roughness: rough, ..default() };
+        MeshMaterial3d(painted.add(Painted { base, extension: PaintedLight::new(&area, Kind::Plain) }))
+    };
+    // Brass gone brown, and red enamel rubbed dark by hands.
+    let (brass, enamel) = (paint([0.36, 0.23, 0.085], 1.0, 0.42), paint([0.30, 0.036, 0.022], 0.0, 0.40));
+    let rod = |thick: f32, long: f32| Cylinder::new(thick, long).mesh().resolution(14).build();
+    let lying = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+    // Seen from the wheel: up is y, and the pipe stands behind it.
+    const PIPE: f32 = -0.205;
+    let mut fixed = rod(0.016, 1.21).translated_by(Vec3::new(0.0, -0.355, PIPE));
+    for part in [
+        rod(0.030, 0.10).translated_by(Vec3::new(0.0, 0.0, PIPE)),
+        rod(0.037, 0.018).translated_by(Vec3::new(0.0, 0.052, PIPE)),
+        rod(0.037, 0.018).translated_by(Vec3::new(0.0, -0.052, PIPE)),
+        rod(0.045, 0.014).translated_by(Vec3::new(0.0, -0.952, PIPE)),
+        rod(0.026, 0.055).rotated_by(lying).translated_by(Vec3::new(0.0, 0.0, PIPE + 0.045)),
+        rod(0.031, 0.020).rotated_by(lying).translated_by(Vec3::new(0.0, 0.0, PIPE + 0.080)),
+        rod(0.009, 0.150).rotated_by(lying).translated_by(Vec3::new(0.0, 0.0, PIPE + 0.140)),
+    ] {
+        fixed.merge(&part).expect("made alike");
+    }
+    let mut wheel = Torus { minor_radius: 0.0105, major_radius: 0.088 }.mesh().minor_resolution(10).major_resolution(36).build().rotated_by(lying);
+    wheel.merge(&rod(0.021, 0.026).rotated_by(lying)).expect("made alike");
+    for k in 0..5 {
+        let way = Quat::from_rotation_z(k as f32 / 5.0 * std::f32::consts::TAU + 0.2);
+        wheel.merge(&rod(0.0068, 0.080).translated_by(Vec3::Y * 0.048).rotated_by(way)).expect("made alike");
+    }
+    commands.spawn((InArea, at, Visibility::default(), Name::new("Great_Light_Valve"))).with_children(|on| {
+        on.spawn((Mesh3d(meshes.add(fixed)), brass, NotShadowCaster));
+        on.spawn((Wheel, Mesh3d(meshes.add(wheel)), enamel, NotShadowCaster));
+    });
+}
+
+/// It turns while the flame comes up or dies away: once round and a bit.
+fn turn_valve(now: Res<Now>, mut wheels: Query<&mut Transform, With<Wheel>>) {
+    for mut at in &mut wheels {
+        at.set_if_neq(Transform::from_rotation(Quat::from_rotation_z(now.lamps[0] * 7.6)));
     }
 }
 
@@ -241,6 +334,17 @@ mod tests {
     }
 
     #[test]
+    fn the_great_light_takes_its_time() {
+        let mut hand = ByHand::default();
+        hand.turn(0, GREAT, 1.0);
+        (0..12).for_each(|_| _ = hand.step(0, GREAT, 1.0, 0.1));
+        let half = hand.step(0, GREAT, 1.0, 0.0);
+        assert!((0.4..0.6).contains(&half), "after 1.2 seconds {half}");
+        (0..14).for_each(|_| _ = hand.step(0, GREAT, 1.0, 0.1));
+        assert_eq!(hand.step(0, GREAT, 1.0, 0.1), 0.0);
+    }
+
+    #[test]
     fn what_was_left_out_is_out_on_coming_back() {
         let mut hand = ByHand { set: [("a".to_string(), false)].into(), ..default() };
         assert_eq!(hand.step(3, "a", 1.0, 0.01), 0.0);
@@ -249,10 +353,10 @@ mod tests {
     #[test]
     fn only_a_lamp_one_looks_at_within_reach() {
         let at = Vec3::new(1.5, 0.1, 0.0);
-        assert!(beside(Vec3::ZERO, Vec3::X, at).is_some());
-        assert!(beside(Vec3::ZERO, Vec3::Z, at).is_none());
-        assert!(beside(Vec3::ZERO, Vec3::NEG_X, at).is_none());
-        assert!(beside(Vec3::ZERO, Vec3::X, at * 2.0).is_none());
-        assert!(beside(Vec3::ZERO, Vec3::X, Vec3::new(1.5, 0.5, 0.0)).is_none());
+        assert!(beside(Vec3::ZERO, Vec3::X, at, BESIDE).is_some());
+        assert!(beside(Vec3::ZERO, Vec3::Z, at, BESIDE).is_none());
+        assert!(beside(Vec3::ZERO, Vec3::NEG_X, at, BESIDE).is_none());
+        assert!(beside(Vec3::ZERO, Vec3::X, at * 2.0, BESIDE).is_none());
+        assert!(beside(Vec3::ZERO, Vec3::X, Vec3::new(1.5, 0.5, 0.0), BESIDE).is_none());
     }
 }

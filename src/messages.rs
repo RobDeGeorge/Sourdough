@@ -134,7 +134,7 @@ pub enum ToUi {
     Seat { state: Option<&'static str> },
     /// A door within reach that is `shut` or `open`, or none.
     Door { state: Option<&'static str> },
-    /// A lamp one looks at within reach, `lit` or `out`, or none.
+    /// A lamp one looks at within reach, `lit` or `out`, or none; the great light is `beaming` or `dark`.
     Lamp { state: Option<&'static str> },
     /// Which lamps the player has put out or lit, by name: to be remembered.
     Lamps { set: std::collections::BTreeMap<String, bool> },
