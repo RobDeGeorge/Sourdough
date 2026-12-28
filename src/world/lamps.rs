@@ -71,6 +71,36 @@ impl ByHand {
     }
 }
 
+/// A lamp beyond the 24 of the area, lit by the engine and by whoever set it down: `camp.rs`. E and the hour turn it like the
+/// others. It is where its `GlobalTransform` is, and `fire.rs` gives it a flame.
+#[derive(Component)]
+pub struct StandingLamp {
+    name: &'static str,
+    /// How bright it is just now, 0 to 1.
+    pub lit: f32,
+    fresh: bool,
+}
+
+impl StandingLamp {
+    pub fn new(name: &'static str) -> Self {
+        Self { name, lit: 0.0, fresh: true }
+    }
+}
+
+fn burn_standing(time: Res<Time>, area: Res<CurrentArea>, hand: Res<ByHand>, now: Res<Now>, mut lamps: Query<&mut StandingLamp>) {
+    for mut lamp in &mut lamps {
+        let hour = now.by_hour.get(area.layout.beacons.len()).copied().unwrap_or(0.0);
+        let set = hand.set.get(lamp.name);
+        let goal = set.map_or(hour, |&lit| lit as u8 as f32);
+        let step = time.delta_secs().min(0.1) / TAKES;
+        // Found so on arriving, it does not go out before one's eyes.
+        let lit = if lamp.fresh { goal } else { lamp.lit + (goal - lamp.lit).clamp(-step, step) };
+        if lit != lamp.lit || lamp.fresh {
+            (lamp.lit, lamp.fresh) = (lit, false);
+        }
+    }
+}
+
 /// The lamp that E would turn now, if one is meant.
 #[derive(Resource, Default)]
 struct Meant(bool);
@@ -103,7 +133,7 @@ impl Plugin for LampsPlugin {
             .init_resource::<Others>()
             .add_systems(OnEnter(AppState::Building), build_valve)
             .add_systems(Update, turn_valve.run_if(resource_exists::<Now>))
-            .add_systems(PreUpdate, burn.after(super::day::Hours).run_if(resource_exists::<Now>.and_then(resource_exists::<CurrentArea>)))
+            .add_systems(PreUpdate, (burn, burn_standing).after(super::day::Hours).run_if(resource_exists::<Now>.and_then(resource_exists::<CurrentArea>)))
             .add_systems(
                 Update,
                 (
@@ -170,6 +200,7 @@ enum Target {
     Great,
     Fixed(usize),
     Carried(Entity),
+    Standing(Entity),
 }
 
 fn reach(
@@ -183,6 +214,7 @@ fn reach(
     mut hand: ResMut<ByHand>,
     mut meant: ResMut<Meant>,
     mut carried: Query<(Entity, &mut HandLamp, &Transform), Without<PlayerCamera>>,
+    standing: Query<(Entity, &StandingLamp, &GlobalTransform)>,
     mut ui: MessageWriter<ToUi>,
     mut told: Local<Option<&'static str>>,
 ) {
@@ -200,7 +232,8 @@ fn reach(
             near(lamp.flame(at)).or(held.then_some(BESIDE)).map(|off| (off, Target::Carried(e)))
         });
         let great = great_valve(&area).and_then(|at| Some((beside(from, ahead, at.translation, GROPING)?, Target::Great)));
-        let target = still.chain(great).chain(others).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, t)| t);
+        let stand = standing.iter().filter_map(|(e, _, at)| Some((near(at.translation())?, Target::Standing(e))));
+        let target = still.chain(great).chain(others).chain(stand).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, t)| t);
         let press = target.is_some() && std::mem::take(&mut intent.interact);
         let (lit, at) = match target {
             Some(Target::Fixed(i)) => {
@@ -227,6 +260,14 @@ fn reach(
                 }
                 (Some(lamp.lit != press), place)
             }),
+            Some(Target::Standing(e)) => standing.get(e).map_or((None, from), |(_, lamp, at)| {
+                let lit = hand.set.get(lamp.name).copied().unwrap_or(lamp.lit >= 0.5) != press;
+                if press {
+                    hand.set.insert(lamp.name.to_string(), lit);
+                    ui.write(ToUi::Lamps { set: hand.set.clone() });
+                }
+                (Some(lit), at.translation())
+            }),
             None => (None, from),
         };
         state = lit.map(|lit| match (&target, lit) {
@@ -236,7 +277,7 @@ fn reach(
             (_, false) => "out",
         });
         // The carried one makes its own sound.
-        if press && let (Some(lit), Some(Target::Fixed(_) | Target::Great)) = (lit, target) {
+        if press && let (Some(lit), Some(Target::Fixed(_) | Target::Great | Target::Standing(_))) = (lit, target) {
             let (gain, way) = heard(&eye, at, 6.0);
             ui.write(ToUi::Sound { what: if lit { "catch" } else { "hiss" }, gain: gain * 0.7, way });
         }

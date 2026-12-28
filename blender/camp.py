@@ -111,11 +111,10 @@ def mesh(name, points, faces, uvs=None, colour=None, material=None, smooth=True,
         at = np.zeros(len(me.loops), np.int32)
         me.loops.foreach_get("vertex_index", at)
         layer.data.foreach_set("uv", np.asarray(uvs, np.float32)[at].ravel())
-    c = me.color_attributes.new("Color", "BYTE_COLOR", "CORNER")
-    at = np.zeros(len(me.loops), np.int32)
-    me.loops.foreach_get("vertex_index", at)
+    # One to a point: kept by faces, shade.py would paint them white.
+    c = me.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
     rgb = np.ones((len(points), 3)) if colour is None else np.asarray(colour, float).reshape(-1, 3) * np.ones((len(points), 1))
-    c.data.foreach_set("color", np.concatenate([rgb[at], np.ones((len(at), 1))], 1).astype(np.float32).ravel())
+    c.data.foreach_set("color", np.concatenate([rgb, np.ones((len(points), 1))], 1).astype(np.float32).ravel())
     me.polygons.foreach_set("use_smooth", [smooth] * len(me.polygons))
     if material:
         me.materials.append(material)
@@ -227,7 +226,7 @@ def cloth(o, pins, frames, grow=0.0, stiff=18, bend=1.2, solids=(), damp=6, mass
 # ---- the canvas ----
 step("1 of 6: the canvas is cut and hung")
 SLOPE = math.hypot(WIDE, HIGH)
-STEP = 0.06 if QUICK else 0.032
+STEP = 0.06 if QUICK else 0.036
 # One picture for all of it. Its parts, in shares of the picture (left, bottom, wide, high); metres are what each stands for.
 SHEETS = {"roof": (0.0, 0.0, 1.0, 0.70, LONG, 2 * SLOPE), "back": (0.0, 0.70, 0.48, 0.30, 2 * WIDE, HIGH), "front": (0.50, 0.70, 0.48, 0.30, 2 * WIDE, HIGH)}
 
@@ -262,7 +261,7 @@ for k in range(6):  # loops at the hem, over pegs
 for c in range(cols):
     pins.setdefault(index[0, c], 0.55)
     pins.setdefault(index[-1, c], 0.8)
-hung = cloth(roof, pins, 24 if QUICK else 90, grow=0.016)
+hung = cloth(roof, pins, 24 if QUICK else 90, grow=0.030, bend=0.5)
 hung = hung.reshape(rows, cols, 3)
 print("roof hangs in by", float((np.abs(hung[..., 0]) - np.abs(x)).min()), "lowest", float(hung[..., 2].min()))
 
@@ -290,7 +289,7 @@ def wall(name, sheet, edge, flat_y, out, grow, frames):
 
 
 back, at, hold = wall("Tent_Back", "back", hung[-1], LONG / 2, 1, 0.01, 60)
-cloth(back, hold, 20 if QUICK else 70, grow=0.012)
+cloth(back, hold, 20 if QUICK else 70, grow=0.025, bend=0.5)
 
 # The flaps in front: the one on the left (south) hangs shut nearly, tied by its corner; the other is rolled back and tied.
 front, half = hung[0], cols // 2
@@ -318,7 +317,7 @@ flap = np.array(flap)
 shut = mesh("Tent_Flap_Shut", flap.reshape(-1, 3), grid_faces(len(up), n), on("front", (np.tile(b, len(up)) * np.repeat(1 - up, n) * 0.5 + np.repeat(up, n) * 0.5), np.repeat(up, n)))
 at = np.arange(len(up) * n).reshape(len(up), n)
 hold = {int(v): 1 for v in at[:, 0]} | {int(v): 1 for v in at[-1]} | {int(at[0, -1]): 1, int(at[0, -2]): 1, int(at[0, n // 2]): 1}
-cloth(shut, hold, 20 if QUICK else 70, grow=0.02, bend=0.8)
+cloth(shut, hold, 20 if QUICK else 70, grow=0.03, bend=0.5)
 
 # Gathered to the seam in pleats, tightest where the tape goes round it, and falling wider again below.
 TIE = 0.40  # of the height
@@ -354,7 +353,7 @@ W = 1024 if QUICK else 2048
 H = round(W * 1.0)
 u, v = np.meshgrid((np.arange(W) + 0.5) / W, (np.arange(H) + 0.5) / H)
 colour, height, glow = np.zeros((H, W, 3)), np.zeros((H, W)), np.zeros((H, W))
-LAMP = np.array([-0.10, 0.60, 0.17])  # the flame of the lantern: src/world/camp.rs has it too
+LAMP = np.array([-0.10, 0.60, 0.135])  # the flame of the lantern: src/world/camp.rs has it too
 for k, (name, (left, low, wide, high, mw, mh)) in enumerate(SHEETS.items()):
     x0, x1, y0, y1 = round(left * W), round((left + wide) * W), round(low * H), round((low + high) * H)
     w, h = x1 - x0, y1 - y0
@@ -381,7 +380,7 @@ for k, (name, (left, low, wide, high, mw, mh)) in enumerate(SHEETS.items()):
     base = base * (1 - 0.22 * wax)[..., None]
     # Where water has stood, a dark rim with a paler middle.
     tide = n(0.6, 4, 5)
-    rim = np.exp(-((tide - 0.32) / 0.035) ** 2) * 0.30 + soft(0.32, 0.5, tide) * 0.08
+    rim = np.exp(-((tide - 0.42 + 0.05 * mid_) / 0.05) ** 2) * 0.13 * soft(-0.5, 0.5, n(0.5, 3, 13)) + soft(0.36, 0.6, tide) * 0.07
     base = base * (1 - rim)[..., None]
     # Damp and earth from below, green in it, and splashes.
     wet = soft(0.34, 0.02, hem + 0.10 * mid_ + 0.05 * n(0.07, 3, 6))
@@ -390,6 +389,11 @@ for k, (name, (left, low, wide, high, mw, mh)) in enumerate(SHEETS.items()):
     base = base * (1 - 0.35 * drops)[..., None]
     # Weave, just there, a crumple of old folds, seams with two rows of stitches.
     lift = 0.0022 * n(0.16, 4, 8) + 0.0009 * n(0.045, 3, 9)
+    for size, much, k_ in ((0.55, 0.0050, 14), (0.24, 0.0024, 15), (0.10, 0.0009, 16)):  # crumpled, in long soft ridges
+        q = n(size, 3, k_) + 0.35 * n(size * 0.4, 2, k_ + 20)
+        ridge_ = np.exp(-(np.abs(q) / 0.16) ** 1.3)
+        lift = lift + much * ridge_
+        base = base * (1 + 0.09 * (ridge_ - 0.4))[..., None]
     for q in (0.25, 0.5, 0.75):  # it has been folded away for many winters
         crease = np.exp(-(np.abs(a - mw * q + 0.004 * n(0.3, 2, 11)) / 0.006) ** 2) + (np.exp(-(np.abs(c - mh * (0.1 + 0.8 * q)) / 0.006) ** 2))
         lift = lift + 0.0010 * crease
@@ -431,7 +435,7 @@ shines = glow / np.percentile(glow, 99.7)
 skin = picture("canvas_colour", colour)
 rough = picture("canvas_bumps", bumps(height, (LONG, 2 * SLOPE / 0.70)), data=True)
 lit = picture("canvas_glow", np.clip(shines, 0, 1)[..., None] ** 0.9 * np.array([1.0, 0.50, 0.16]))
-CANVAS = paint("Tent_Canvas", rough=0.82, image=skin, normal=rough, glow=lit, both=True)
+CANVAS = paint("Tent_Canvas", rough=0.82, image=skin, normal=rough, glow=lit)
 CANVAS.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 1.0
 for o in (roof, back, shut, tied):
     o.data.materials.append(CANVAS)
@@ -474,6 +478,15 @@ def rope(line, r=0.0045, sides=9):
     n = max(4, int(far[-1] / (0.03 if QUICK else 0.011)))
     even = np.linspace(0, far[-1], n)
     return tube(np.stack([np.interp(even, far, line[:, i]) for i in range(3)], -1), r, sides, 3, 0.055)
+
+
+def slack(line):
+    """The same, its corners rounded as rope rounds them."""
+    line = np.asarray(line, float)
+    for _ in range(3):
+        a, b = line[:-1], line[1:]
+        line = np.concatenate([line[:1], np.stack([a * 0.75 + b * 0.25, a * 0.25 + b * 0.75], 1).reshape(-1, 3), line[-1:]])
+    return line
 
 
 def winding(middle, axis, radius, turns, pitch, r=0.0045):
@@ -529,7 +542,7 @@ def guy(top, ground, sag=0.035):
     wood.append((p @ np.array(q).T + run, f, np.array([0.27, 0.18, 0.10]) * np.ones((len(p), 1))))
     # The end comes back from the peg through the runner, and hangs.
     side = np.cross(way, (0, 0, 1))
-    ropes.append(rope([hook + side * 0.008, run + side * 0.011 + way * 0.05, run + side * 0.010 - way * 0.05, run + side * 0.02 - way * 0.09 - np.array((0, 0, 0.05)), run + side * 0.03 - way * 0.08 - np.array((0, 0, 0.13))]))
+    ropes.append(rope(slack([hook + side * 0.008, run + side * 0.011 + way * 0.05, run + side * 0.010 - way * 0.05, run + side * 0.018 - way * 0.085 - np.array((0, 0, 0.02)), run + side * 0.03 - way * 0.08 - np.array((0, 0, 0.08)), run + side * 0.026 - way * 0.07 - np.array((0, 0, 0.15))])))
 
 
 guy((0, yf - 0.05, HIGH + 0.02), (0.95, yf - 1.35, 0))
@@ -540,14 +553,14 @@ for k in range(6):  # the hem's loops
         ty = yf + LONG * k / 5
         edge = np.array([side * WIDE, ty, 0.02])
         hook = peg((side * (WIDE + 0.075), ty + rng.normal() * 0.01, 0), (side * 0.42, rng.normal() * 0.08, 1), 0.011, 0.22, 0.075)
-        ropes.append(rope([edge + (0, -0.018, 0.004), (edge + hook) / 2 + (0, -0.017, 0.006), hook + (side * 0.012, -0.006, 0.0), hook + (side * 0.012, 0.006, 0.0), (edge + hook) / 2 + (0, 0.017, 0.006), edge + (0, 0.018, 0.004)], 0.0036, 7))
+        ropes.append(rope(slack([edge + (0, -0.018, 0.004), (edge + hook) / 2 + (0, -0.017, 0.006), hook + (side * 0.012, -0.006, 0.0), hook + (side * 0.012, 0.006, 0.0), (edge + hook) / 2 + (0, 0.017, 0.006), edge + (0, 0.018, 0.004)]), 0.0036, 7))
 # The tape round the flap that is tied back.
 mid, size = TAPE
 a = np.linspace(0, 6.283, 26)
 ring = np.stack([mid[0] + np.cos(a) * (size[0] + 0.012), mid[1] + np.sin(a) * (size[1] + 0.012), mid[2] + 0.012 * np.sin(a)], -1)
 ropes.append(rope(ring, 0.0055))
 for q in (-1, 1):
-    ropes.append(rope([ring[19] + (0, -0.004, 0), ring[19] + (q * 0.02, -0.018, 0.006), ring[19] + (q * 0.032, -0.016, -0.04), ring[19] + (q * 0.036, -0.012, -0.10 - 0.02 * q)], 0.004))
+    ropes.append(rope(slack([ring[19] + (0, -0.004, 0), ring[19] + (q * 0.02, -0.018, 0.006), ring[19] + (q * 0.032, -0.016, -0.04), ring[19] + (q * 0.036, -0.012, -0.10 - 0.02 * q)]), 0.004))
 poles = join("Tent_Poles", wood, ASH)
 lines = join("Tent_Ropes", [(p, f, np.asarray(d)) for p, f, d in ropes], ROPE)
 stakes = join("Tent_Pegs", pegs, ASH)
@@ -586,19 +599,38 @@ pillow = mesh("Tent_Pillow", p, f, colour=np.array([0.30, 0.265, 0.205]) * (0.85
 step_ = 0.045 if QUICK else 0.022
 nx, ny = round(1.02 / step_) + 1, round(1.50 / step_) + 1
 a, c = np.meshgrid(np.linspace(0, 1, nx), np.linspace(0, 1, ny), indexing="ij")
-bx, by = BED[0] - 0.55 + a * 1.02, BED[1] - LB - 0.05 + c * 1.50
-bz = 0.19 + 0.02 * np.sin(a * 9 + c * 3) + 0.012 * np.sin(c * 21 + a * 5)
-turned = by > BED[1] + 0.33
+bx, by = BED[0] - 0.49 + a * 0.89, BED[1] - LB - 0.05 + c * 1.50
 fold = BED[1] + 0.33
-bz = np.where(turned, 0.235 + 0.02 * np.sin(a * 9), bz)
-bz = np.where(np.abs(by - fold) < step_ * 0.6, 0.215, bz)
+turned = by > fold
 skew = 0.06 * (a - 0.5)
 by = np.where(turned, 2 * fold - by + skew * 2, by)
+# Laid on by hand, not by the reckoning of cloth, which let it sink through the straw: as high as what is under it, drooping
+# no steeper than wool does, with long soft folds, and twice as thick where it is turned back.
+from mathutils.bvhtree import BVHTree
+under = [BVHTree.FromPolygons([tuple(v_.co) for v_ in o_.data.vertices], [tuple(f_.vertices) for f_ in o_.data.polygons]) for o_ in (ground, sack)]
+
+
+def top(x, y):
+    hits = [t_.ray_cast(Vector((x, y, 1.0)), Vector((0, 0, -1)))[0] for t_ in under]
+    return max([h_.z for h_ in hits if h_] or [0.01])
+
+
+bz = np.array([top(x, y) for x, y in zip(bx.ravel(), by.ravel())]).reshape(nx, ny)
+for _ in range(round(0.3 / step_)):  # it spans what is hollow
+    for ax in (0, 1):
+        for way_ in (1, -1):
+            near_ = np.roll(bz, way_, ax)
+            edge_ = [slice(None)] * 2
+            edge_[ax] = 0 if way_ == 1 else -1
+            near_[tuple(edge_)] = -1
+            bz = np.maximum(bz, near_ - 1.5 * step_)
+ruck_ = 0.5 + 0.5 * np.sin(a * 13 + 3.0 * lie(a, c, 2.2, 31) * 2 + c * 4)
+bz = bz + 0.010 + 0.016 * ruck_**2 * (0.4 + 0.6 * np.clip(0.5 + lie(a, c, 3, 32), 0, 1)) + 0.006 * lie(a, c, 9, 33)
+bz = np.where(turned, bz + 0.020 + 0.012 * np.clip(1 - np.abs(by - fold) / 0.05, 0, 1), bz)
 stripes = np.ones((nx, ny, 3)) * np.array([0.085, 0.105, 0.125])
 stripes = np.where(((np.abs(c - 0.90) < 0.035) | (np.abs(c - 0.80) < 0.018) | (np.abs(c - 0.10) < 0.035))[..., None], np.array([0.46, 0.40, 0.29]), stripes)
 stripes = stripes * (1 + 0.16 * lie(a, c, 6, 6) + 0.10 * lie(a, c, 40, 7))[..., None]
 blanket = mesh("Tent_Blanket", np.stack([bx, by, bz], -1).reshape(-1, 3), grid_faces(nx, ny), colour=stripes.reshape(-1, 3), material=CLOTH)
-cloth(blanket, {}, 25 if QUICK else 80, stiff=10, bend=0.25, solids=(ground, sack), mass=0.45, self_hit=True)
 for o in (ground, sack):
     o.modifiers.clear()
 blanket.modifiers.new("smooth", "SMOOTH").iterations = 2
@@ -606,7 +638,7 @@ bpy.context.view_layer.objects.active = blanket
 bpy.ops.object.modifier_apply(modifier="smooth")
 
 # The rucksack leans in the back on the south side: waxed cotton gone green, two pockets, straps, a rolled coat on top.
-RS = np.array((-0.60, 0.98, 0.02))
+RS = np.array((-0.20, 1.02, 0.02))
 parts, hues, straps, buckles = [], [], [], []
 
 
@@ -798,11 +830,47 @@ for name_, parts_ in (("Tent_Canvas", [roof, back, shut, tied]),):
     bpy.context.view_layer.objects.active = roof
     bpy.ops.object.join()
     roof.name = roof.data.name = name_
+# The same cloth seen from within: a skin of its own just inside, or by day it would be as light in there as outside.
+inner = roof.copy()
+inner.data = roof.data.copy()
+inner.name = inner.data.name = "Tent_Lining"
+scene.collection.objects.link(inner)
+for o, way_ in ((roof, 1), (inner, -1)):
+    b_ = bmesh.new()
+    b_.from_mesh(o.data)
+    b_.normal_update()
+    out_ = [f for f in b_.faces if f.normal.dot(f.calc_center_median() - Vector((0, 0, 0.6))) * way_ < 0]
+    if out_:
+        # Whole parts at a time: a pleat may look inwards here and there.
+        seen_, turn_ = set(), []
+        wrong = set(out_)
+        for f in b_.faces:
+            if f in seen_:
+                continue
+            part_, todo_ = [], [f]
+            seen_.add(f)
+            while todo_:
+                g_ = todo_.pop()
+                part_.append(g_)
+                for e_ in g_.edges:
+                    for h_ in e_.link_faces:
+                        if h_ not in seen_:
+                            seen_.add(h_)
+                            todo_.append(h_)
+            if sum(g_ in wrong for g_ in part_) > len(part_) / 2:
+                turn_ += part_
+        bmesh.ops.reverse_faces(b_, faces=turn_)
+    b_.normal_update()
+    if way_ < 0:
+        for v_ in b_.verts:
+            v_.co += v_.normal * 0.003
+    b_.to_mesh(o.data)
+    b_.free()
 bpy.ops.mesh.primitive_plane_add(size=80)
 bpy.context.object.name = "Ground"
 for o in list(bpy.data.objects):
     if o.type == "MESH" and not o.data.color_attributes:
-        o.data.color_attributes.new("Color", "BYTE_COLOR", "CORNER").data.foreach_set("color", np.ones(len(o.data.loops) * 4, np.float32))
+        o.data.color_attributes.new("Color", "FLOAT_COLOR", "POINT").data.foreach_set("color", np.ones(len(o.data.vertices) * 4, np.float32))
     if o.type == "MESH" and o.data.color_attributes:
         o.data.color_attributes.active_color = o.data.color_attributes[0]
 shading.FAR = 3.5

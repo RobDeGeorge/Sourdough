@@ -13,6 +13,7 @@ mod boat;
 mod brook;
 pub mod bracken;
 mod burning;
+mod camp;
 mod collision;
 mod contact;
 pub mod day;
@@ -149,7 +150,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin));
-        app.add_plugins(yard::YardPlugin);
+        app.add_plugins((yard::YardPlugin, camp::CampPlugin));
     }
 }
 

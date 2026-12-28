@@ -2,6 +2,7 @@
   "blocks": { "on": true, "reload": true, "what": "shapes lie on the card in small blocks that are never copied, so that no picture comes late while walking; read when the game starts" },
   "boardwalk": { "on": true, "reload": true, "what": "the boardwalk over the island's dunes and its two old posts" },
   "bracken": { "on": false, "reload": true, "what": "the fern under the pines; its numbers are in recipes/bracken.json" },
+  "camp": { "on": true, "reload": true, "what": "the camp on the knoll over the eastern sea: the tent and what is in it, and the kettle; the fire itself is part of the island" },
   "cave": { "on": true, "reload": true, "what": "the cave in the east foot of the island's hill; off, its hole in the ground stays open" },
   "fallen_pine": { "on": true, "reload": true, "what": "the fallen pine, the fallen redwood, the stumps and the dead branches in the pine wood of the island" },
   "crabs": { "on": true, "reload": true, "what": "the shore crabs at the tide line" },

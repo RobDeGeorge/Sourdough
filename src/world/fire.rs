@@ -9,6 +9,7 @@ use bevy::shader::ShaderRef;
 use super::burning::Burning;
 use super::day::Now;
 use super::hanging::OfLamp;
+use super::lamps::StandingLamp;
 use super::loose::Loose;
 use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
@@ -47,7 +48,7 @@ impl Plugin for FirePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<FireMaterial>::default())
             .add_systems(OnEnter(AppState::Building), (light_fires, light_wicks))
-            .add_systems(Update, (leap, set_alight, cling, trim.run_if(resource_exists::<Now>)))
+            .add_systems(Update, (leap, set_alight, cling, give_wick, tend, trim.run_if(resource_exists::<Now>)))
             .add_systems(PostUpdate, face_viewer.before(TransformSystems::Propagate));
     }
 }
@@ -129,6 +130,38 @@ fn trim(now: Res<Now>, mut wicks: Query<(&Wick, &mut Transform)>) {
     for (wick, mut at) in &mut wicks {
         let lit = if wick.carried { 1.0 } else { now.lamps.get(wick.lamp).copied().unwrap_or(1.0) };
         at.scale = (wick.size * lit).extend(1.0);
+    }
+}
+
+/// The flame of a lamp that is not in the layout.
+#[derive(Component)]
+struct WickOf(Entity);
+
+fn give_wick(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut fires: ResMut<Assets<FireMaterial>>, fresh: Query<Entity, Added<StandingLamp>>) {
+    for lamp in &fresh {
+        commands.spawn((
+            InArea,
+            WickOf(lamp),
+            FacesYou,
+            NotShadowCaster,
+            Mesh3d(meshes.add(Rectangle::new(1.0, 1.0))),
+            MeshMaterial3d(fires.add(FireMaterial { fire: Vec4::new(5.3, 1.0, 1.0, 0.0) })),
+            Transform::from_scale(Vec3::ZERO),
+        ));
+    }
+}
+
+fn tend(mut commands: Commands, lamps: Query<(&StandingLamp, &GlobalTransform)>, mut wicks: Query<(Entity, &WickOf, &mut Transform)>) {
+    for (wick, of, mut at) in &mut wicks {
+        let Ok((lamp, place)) = lamps.get(of.0) else {
+            commands.entity(wick).despawn();
+            continue;
+        };
+        // A small lantern: a flame half the size of those on the dock.
+        let (scale, place) = ((WICK * 0.5 * lamp.lit).extend(1.0), place.translation());
+        if at.scale != scale || at.translation != place {
+            (at.scale, at.translation) = (scale, place);
+        }
     }
 }
 
