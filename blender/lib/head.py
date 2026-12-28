@@ -12,7 +12,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 import rings
-from face import bump, strands
+from face import bump
 from sculpt import mix, noise3, paint_material, smooth
 
 WIDE, HIGH = 2048, 1024
@@ -262,8 +262,9 @@ class Head:
         c = mix(c, tone * np.array((0.80, 0.65, 0.66)), under * 0.55 * tired)
         c = mix(c, tone * np.array((0.88, 0.70, 0.66)), smooth(6, 1, lid) * smooth(-0.002, 0.004, z - EYES_AT) * 0.55)
         c = mix(c, np.array((0.50, 0.235, 0.190)), smooth(1.4, 0.3, lid) * 0.75)  # the wet rim
-        c = mix(c, np.array((0.055, 0.032, 0.024)), bump(lid - 1.7, 0.75) * smooth(-0.0012, 0.0016, z - EYES_AT) * 0.80)  # roots of the lashes
+        c = mix(c, np.array((0.055, 0.032, 0.024)), bump(lid - 1.7, 0.9) * smooth(-0.0012, 0.0016, z - EYES_AT) * 0.85)  # roots of the lashes
         c = mix(c, tone * 0.42, bump(lid - 1.8, 0.7) * smooth(0.001, -0.002, z - EYES_AT) * 0.35)
+        c, lift = self.brow(c, lift, x, z, front)
         # Freckles, and two or three moles.
         speck = smooth(0.52, 0.74, noise3(x[..., 0] / 0.0019, y[..., 0] / 0.0030, z[..., 0] / 0.0019, 21)[..., None] + 0.30 * g(0.0060, 22)) * front * bump(z - (nose[2] + 0.016), 0.026) * bump(ax, 0.055)
         c = mix(c, c * np.array((0.64, 0.50, 0.40)), speck * look.get("freckles", 0.3) * (lip > 7))
@@ -328,6 +329,41 @@ class Head:
         scalp = np.where(y > 0.0, smooth(0.0, 0.012, z - line + 0.003 * g(0.004, 55)), smooth(-0.02, 0.0, z - EYES_AT + 0.02)) * (1 - ear)
         c = mix(c, hair * (0.8 + 0.3 * g(0.002, 56)), scalp * 0.9)
         return np.clip(c, 0.002, 1), lift[..., 0], p
+
+    def brow(self, c, lift, x, z, front):
+        """The brows, hair by hair, in the skin itself: strips of their own look like torn paper close by.
+        Upright by the nose, then combed outwards; sparse at both ends, and the skin shows between them."""
+        hair = self.who.get("hair", {})
+        colour, thick = np.array(hair.get("brows", (0.085, 0.052, 0.035))), self.who.get("brow_thick", 1.0)
+        near = (np.abs(z - self.arch(0, 0.5)[1]) < 0.022) & (front > 0)  # the rest of the skin has none
+        whole, x, z = (c, lift), x[near], z[near]
+        r, ink, shade = np.random.default_rng(8), np.zeros_like(x), np.zeros_like(x)
+        for side in (0, 1):
+            s = np.sign(self.corners[side][0][0])
+            ends = self.arch(side, 0.0)[0], self.arch(side, 1.0)[0]
+            t = (x * s - ends[0]) / (ends[1] - ends[0])
+            half = 0.0034 * np.interp(t, (-0.05, 0.12, 0.45, 0.75, 1.05), (0.55, 1.0, 0.95, 0.62, 0.20))
+            shade = np.maximum(shade, smooth(1.25, 0.1, np.abs(z - self.arch(side, np.clip(t, 0, 1))[1]) / half) * smooth(-0.06, 0.16, t) * smooth(1.06, 0.72, t))
+            for _ in range(int(210 * thick)):
+                a = r.beta(1.15, 1.35)
+                x0, z0 = self.arch(side, a)
+                wide = 0.0034 * np.interp(a, (0, 0.12, 0.45, 0.75, 1), (0.55, 1.0, 0.95, 0.62, 0.20))
+                up = r.uniform(-1, 1)
+                z0 += up * wide * 0.8 - 0.0012
+                lean = np.clip(0.25 + 1.30 * a + 0.30 * up * (a > 0.2) + r.normal(0, 0.13), 0.05, 1.9)
+                long = r.uniform(0.0045, 0.0080) * (1 - 0.30 * a)
+                dx, dz = x * s - x0, z - z0
+                along = dx * np.sin(lean) + dz * np.cos(lean)
+                k = np.clip(along / long, 0, 1)
+                off = np.hypot(dx - np.sin(lean) * k * long - 0.0005 * k * k, dz - np.cos(lean) * k * long)
+                ink = np.maximum(ink, smooth(1.35, 0.35, off / (0.00034 * (1 - 0.65 * k))) * r.uniform(0.55, 1.0) * (1 - 0.35 * k))
+        c, lift = whole[0].copy(), whole[1] + 0.0
+        at = near[..., 0]
+        ink, shade = (ink * front[near])[:, None], (shade * front[near])[:, None]
+        skin = mix(c[at], c[at] * 0.45 + colour * 0.55, shade * 0.42)
+        c[at] = mix(skin, colour, ink * 0.88)
+        lift[at] += 0.00012 * ink
+        return c, lift
 
     def relief(self, lift, p):
         """How the light falls on `lift`: the usual blue picture."""
@@ -455,14 +491,14 @@ class Head:
     # --- hairs
 
     def lashes(self):
-        """One dark fringe along each upper lid, uneven at its tips: single hairs are rows of dots in the game."""
+        """One dark fringe along each upper lid, nearly even: single hairs, and deep notches too, are crumbs in the game."""
         r, v, f = np.random.default_rng(4), [], []
         dark = np.array(self.who.get("hair", {}).get("lashes", (0.030, 0.019, 0.015)))
         for l in self.lids:
             q = self.P[l]
             rim = q[q[:, 2] > np.interp(q[:, 0], *self._line(q))]
             rim = rim[np.argsort(np.abs(rim[:, 0]))]
-            s, many, first = np.sign(rim[0, 0]), 44, len(v)
+            s, many, first = np.sign(rim[0, 0]), 40, len(v)
             for k in range(many):
                 t = k / (many - 1)
                 root = np.array([np.interp((0.05 + 0.95 * t) * (len(rim) - 1), np.arange(len(rim)), rim[:, j]) for j in range(3)])
@@ -470,9 +506,9 @@ class Head:
                 if hit[0]:
                     root[1] = max(root[1], hit[0].y)
                 fan = (t - 0.42) * 1.0
-                long = 0.0046 * np.interp(t, (0, 0.15, 0.7, 1), (0.15, 0.7, 1.0, 0.75)) * (r.uniform(0.80, 1.0) if k % 2 else r.uniform(0.42, 0.62))
+                long = 0.0036 * np.interp(t, (0, 0.15, 0.7, 1), (0.05, 0.55, 1.0, 0.10)) * r.uniform(0.86, 1.0)
                 way = np.array((s * math.sin(fan), math.cos(fan), 0.0))
-                v += [root + (0, -0.0006, 0.0005), root + way * long * 0.6 + (0, 0, 0.0002 + long * 0.10), root + way * long + (0, 0, long * 0.45)]
+                v += [root + (0, -0.0006, 0.0005), root + way * long * 0.6 + (0, 0, long * 0.04), root + way * long + (0, 0, long * 0.20)]
             f += [(first + 3 * k + h, first + 3 * k + h + 1, first + 3 * k + h + 4, first + 3 * k + h + 3) for k in range(many - 1) for h in (0, 1)]
         me = bpy.data.meshes.new("lashes")
         me.from_pydata([tuple(q) for q in v], [], f)
@@ -482,26 +518,3 @@ class Head:
         me.color_attributes.active_color_index = me.color_attributes.render_color_index = 0
         me.materials.append(paint_material("PaintWool"))
         return me
-
-    def brows(self):
-        def on(x, z):
-            hit = self.tree.ray_cast(Vector((x, 0.3, z)), Vector((0, -1, 0)))
-            return hit[0].y if hit[0] else 0.0
-
-        r, hairs = np.random.default_rng(8), []
-        colour = np.array(self.who.get("hair", {}).get("brows", (0.085, 0.052, 0.035)))
-        thick = self.who.get("brow_thick", 1.0)
-        for side in (0, 1):
-            s = np.sign(self.corners[side][0][0])
-            for i in range(int(85 * thick)):
-                t = r.beta(1.10, 1.30)
-                x, z = self.arch(side, t)
-                z = z + r.uniform(-1, 1) * 0.0027 * (1 - 0.62 * t) * min(1, 0.55 + 2 * t)
-                lean = np.clip(0.30 + 1.35 * t + 0.35 * np.sign(z - self.arch(side, t)[1]) * (t > 0.2) + r.normal(0, 0.16), 0.10, 1.95)
-                long = r.uniform(0.0050, 0.0085) * (1 - 0.25 * t)
-                pts = []
-                for k in (0, 0.5, 1.0):
-                    a, b = x + math.sin(lean) * long * k, z + math.cos(lean) * long * k * (1 - 0.25 * k)
-                    pts.append((s * a, on(s * a, b) + 0.0002 + 0.0007 * k * (1 - 0.5 * k), b))
-                hairs.append((pts, (0, 1, 0), (0.00125, 0.00110, 0.00035), colour * r.uniform(0.85, 1.25)))
-        return strands("brows", hairs)

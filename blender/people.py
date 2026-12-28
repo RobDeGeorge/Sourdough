@@ -39,7 +39,7 @@ def mara(whose):
     parts = [cloth, dress.buttons(clay, shape), dress.scarf(), *dress.hands(), *dress.legs()]
     del clay, shape
     skin = whose.skin()
-    for me in (skin, *whose.eyeballs(), whose.lashes(), whose.brows(), dress.cap(), *dress.hair()):
+    for me in (skin, *whose.eyeballs(), whose.lashes(), dress.cap(), *dress.hair()):
         me.transform(LOWER)
         parts.append(me)
     return parts
