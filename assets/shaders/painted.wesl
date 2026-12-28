@@ -510,7 +510,7 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             // Single leaves with turf between, as long as they can be told apart; then what they come to.
             let apart = 1.0 - smoothstep(60.0, 130.0, from_eye);
             let leafy = mix(0.52, smoothstep(-0.22, 0.20, noise2(p.xz * 5.3) + 0.6 * noise2(p.xz * 11.0)), apart);
-            c = mix(c, vec3<f32>(0.026, 0.066, 0.030), many * leafy * 0.85 * smoothstep(leaves_end * 0.5, leaves_end * 0.95, from_eye) * (1.0 - smoothstep(220.0, 400.0, from_eye)));
+            c = mix(c, vec3<f32>(0.038, 0.080, 0.038), many * leafy * 0.85 * smoothstep(leaves_end * 0.5, leaves_end * 0.95, from_eye) * (1.0 - smoothstep(220.0, 400.0, from_eye)));
         }
     }
     // Under close pines: brown needles, red where they are fresh, grey where old, with moss in the hollows.
