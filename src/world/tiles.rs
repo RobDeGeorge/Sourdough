@@ -548,6 +548,11 @@ impl Plugin for TilesPlugin {
             })
             .init_resource::<brush::Brush>()
             .init_resource::<brush::Layers>()
+            .init_resource::<brush::Strokes>()
+            .add_message::<brush::Moved>()
+            .add_message::<brush::Stroke>()
+            .add_systems(PreUpdate, brush::arrive.after(bevy::asset::AssetTrackingSystems).run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)))
+            .add_systems(Update, brush::listen.before(brush::paint))
             .add_systems(OnEnter(AppState::Building), begin)
             .add_systems(PreUpdate, move_along.run_if(resource_exists::<Land>))
             // After the hour has been told to every surface, which does not know of this.

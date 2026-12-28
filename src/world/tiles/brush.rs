@@ -1,15 +1,26 @@
-//! The ground brush, a first try (docs/plans/ground-brush.md): raise and lower the land in tiles by hand. Nothing is kept.
-//! What is changed lies in a layer of its own over the baked land: that comes in steps of 4 mm, and many
-//! small strokes would round it to stairs. The sum of both goes into the tile in memory, where all else reads it.
+//! The ground brush (docs/building.md): raise, lower, smooth and flatten the land in tiles by hand.
+//!
+//! What is kept of a stroke is not the way of the hand but what came of it: by how many millimetres the land is higher or
+//! lower than it was baked, every half metre. Such sums come out the same in any order and on every tile, and taking one
+//! back leaves nothing behind. They lie in the same list on kora as the things that were placed (`_ground_` and a number:
+//! `src/ui/desktop/build.rs`), so undo, save and what is kept beside the game are the same too.
+//!
+//! The sum goes into the tile in memory, where all else reads it. Whatever stands on the land goes along by `Moved`.
 
 use std::sync::Arc;
 
+use base64::Engine;
 use bevy::ecs::system::SystemParam;
 use bevy::light::NotShadowCaster;
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::platform::time::Instant;
+use serde::Serialize;
+use serde_json::{Value, json};
 
 use super::*;
+use crate::messages::ToGame;
+use crate::world::boat::Boat;
+use crate::world::ship::Ship;
 
 /// Metres a second in the middle of the brush.
 const RATE: f32 = 1.5;
@@ -19,40 +30,184 @@ const STEEPEST: f32 = 0.94;
 /// It digs no deeper than this over the sea, and piles no higher than that.
 const LOWEST: f32 = 0.6;
 const HIGHEST: f32 = 60.0;
-/// So far it stays away from ground that is not the land's own, and from fresh water.
-const OFF: f32 = 3.0;
+/// So far round what is built it does nothing, and over so many metres more it comes to its full strength.
+const OFF: f32 = 2.0;
 const OFF_WATER: f32 = 6.0;
+const FADES: f32 = 3.0;
 const RING: usize = 64;
+/// Points to a metre of the land, and the most to a side of one stroke: a longer one goes on as the next. As in build.py.
+const PER: i32 = 2;
+const SIDE: i32 = 160;
+/// Names in the list that are strokes.
+pub const GROUND: &str = "_ground_";
+/// Open ground on the land's plan (`places`), where one may dig. On all the others something stands.
+const OPEN: [&str; 7] = ["green", "clearing", "strand", "eastfield", "outlook", "seaview", "hilltop"];
 
-/// What the hand does: `placing.rs`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    #[default]
+    Raise,
+    Lower,
+    Smooth,
+    Flatten,
+}
+
+/// What the hand does: `placing.rs`. And what comes of it, for the panel.
 #[derive(Resource)]
 pub struct Brush {
     pub on: bool,
     /// Where one points, in the world as it is now.
     pub at: Option<Vec3>,
     pub wide: f32,
-    /// Up, down, or nothing.
-    pub push: f32,
+    pub kind: Kind,
+    pub held: bool,
+    /// Why it does nothing here.
+    pub why: Option<&'static str>,
+    pub strokes: usize,
 }
 
 impl Default for Brush {
     fn default() -> Self {
-        Self { on: false, at: None, wide: 8.0, push: 0.0 }
+        Self { on: false, at: None, wide: 8.0, kind: Kind::Raise, held: false, why: None, strokes: 0 }
     }
 }
 
-/// What has been done to one tile.
-struct Layer {
-    /// As it was baked, and the file it came in.
-    base: Arc<Vec<u8>>,
-    file: AssetId<Raw>,
-    /// Metres up, and how much steeper towards x and towards y, in Blender's directions.
-    by: Vec<[f32; 3]>,
+/// The land was made higher or lower here: whoever keeps a height goes along. Points as in a stroke.
+#[derive(Message, Clone)]
+pub struct Moved {
+    least: IVec2,
+    size: IVec2,
+    /// Metres, and how high it is there now.
+    by: Vec<f32>,
+    now: Vec<f32>,
+    /// By this hand, a little each picture; else all at once, by the list from kora.
+    pub hand: bool,
 }
 
+impl Moved {
+    /// How much higher the land became at a place in it (x and z), and how high it is.
+    pub fn at(&self, land: Vec2) -> Option<(f32, f32)> {
+        let p = Vec2::new(land.x, -land.y) * PER as f32 - self.least.as_vec2();
+        let most = (self.size - 1).as_vec2();
+        if p.min_element() < 0.0 || p.x > most.x || p.y > most.y {
+            return None;
+        }
+        let first = p.min(most - 1.0).max(Vec2::ZERO).floor();
+        let (i, t) = (first.as_ivec2(), p - first);
+        let read = |v: &[f32]| {
+            let one = |x: i32, y: i32| v[((i.y + y).min(self.size.y - 1) * self.size.x + (i.x + x).min(self.size.x - 1)) as usize];
+            one(0, 0).lerp(one(1, 0), t.x).lerp(one(0, 1).lerp(one(1, 1), t.x), t.y)
+        };
+        let by = read(&self.by);
+        (by != 0.0).then(|| (by, read(&self.now)))
+    }
+}
+
+/// A stroke is done: `things.rs` adds what stood there, and sends both on their way.
+#[derive(Message, Clone)]
+pub struct Stroke(pub String, pub Value);
+
+/// Numbers for the points of the land, in squares, as far as anybody was there.
+struct Field<T>(HashMap<IVec2, Box<[T]>>);
+
+impl<T> Default for Field<T> {
+    fn default() -> Self {
+        Self(default())
+    }
+}
+
+const PIECE: i32 = 64;
+
+impl<T: Copy + Default + std::ops::AddAssign> Field<T> {
+    fn at(&self, p: IVec2) -> T {
+        let k = p.rem_euclid(IVec2::splat(PIECE));
+        self.0.get(&p.div_euclid(IVec2::splat(PIECE))).map_or(T::default(), |f| f[(k.y * PIECE + k.x) as usize])
+    }
+
+    fn add(&mut self, p: IVec2, by: T) {
+        let k = p.rem_euclid(IVec2::splat(PIECE));
+        self.0.entry(p.div_euclid(IVec2::splat(PIECE))).or_insert_with(|| vec![T::default(); (PIECE * PIECE) as usize].into())[(k.y * PIECE + k.x) as usize] += by;
+    }
+
+    fn touches(&self, least: IVec2, most: IVec2) -> bool {
+        let of = |p: IVec2| p.div_euclid(IVec2::splat(PIECE));
+        let (from, to) = (of(least), of(most));
+        (from.x..=to.x).any(|x| (from.y..=to.y).any(|y| self.0.contains_key(&IVec2::new(x, y))))
+    }
+}
+
+/// Millimetres up, by points of the land in Blender's directions.
+#[derive(Clone, Debug, PartialEq)]
+struct Patch {
+    least: IVec2,
+    size: IVec2,
+    by: Vec<i16>,
+}
+
+impl Patch {
+    fn points(&self) -> impl Iterator<Item = (IVec2, i32)> + '_ {
+        self.by.iter().enumerate().map(|(k, by)| (self.least + IVec2::new(k as i32 % self.size.x, k as i32 / self.size.x), *by as i32))
+    }
+
+    fn read(words: &Value) -> Option<Self> {
+        let two = |key: &str, least: i64, most: i64| {
+            let v = words[key].as_array().filter(|v| v.len() == 2)?;
+            let one = |k: usize| v[k].as_i64().filter(|n| (least..=most).contains(n)).map(|n| n as i32);
+            Some(IVec2::new(one(0)?, one(1)?))
+        };
+        let (least, size) = (two("least", -6000, 6000)?, two("size", 1, SIDE as i64)?);
+        let packed = base64::engine::general_purpose::STANDARD.decode(words["by"].as_str()?).ok()?;
+        let mut raw = vec![];
+        let long = (size.x * size.y * 2) as u64;
+        std::io::Read::read_to_end(&mut std::io::Read::take(flate2::read::ZlibDecoder::new(&packed[..]), long + 1), &mut raw).ok()?;
+        (raw.len() as u64 == long).then(|| Self { least, size, by: raw.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect() })
+    }
+
+    fn write(&self, kind: Kind, at: Vec2, wide: f32) -> Value {
+        let raw: Vec<u8> = self.by.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let mut packer = flate2::write::ZlibEncoder::new(vec![], flate2::Compression::default());
+        let packed = std::io::Write::write_all(&mut packer, &raw).and_then(|()| packer.finish()).unwrap_or_default();
+        let round = |v: f32| (f64::from(v) * 100.0).round() / 100.0;
+        json!({ "brush": kind, "at": [round(at.x), round(at.y)], "wide": round(wide), "least": [self.least.x, self.least.y], "size": [self.size.x, self.size.y], "by": base64::engine::general_purpose::STANDARD.encode(packed) })
+    }
+}
+
+/// A tile as it was baked, and the file it came in.
+struct Layer {
+    base: Arc<Vec<u8>>,
+    file: AssetId<Raw>,
+}
+
+/// The stroke in the hand.
+struct Live {
+    kind: Kind,
+    at: Vec2,
+    wide: f32,
+    least: IVec2,
+    most: IVec2,
+    /// What flatten makes of it.
+    to: f32,
+}
+
+/// The strokes of every area, as they came; none for one nobody has built in.
 #[derive(Resource, Default)]
-pub(super) struct Layers {
+pub struct Strokes(HashMap<String, HashMap<String, Value>>);
+
+#[derive(Resource)]
+pub struct Layers {
     tiles: HashMap<IVec2, Layer>,
+    /// All strokes that count, by name; and what they come to, in millimetres.
+    strokes: HashMap<String, (Value, Patch)>,
+    sum: Field<i32>,
+    /// What the hand has done since, in metres.
+    now: Field<f32>,
+    live: Option<Live>,
+    /// Made here and not yet seen in the list: what comes without them is older.
+    fresh: HashMap<String, Instant>,
+    stale: bool,
+    count: u32,
+    locks: Option<Vec<Lock>>,
     /// The shade under trees of the patches one is at, worked out once.
     left: HashMap<Square, Option<Vec<f32>>>,
     held: HashSet<Square>,
@@ -62,6 +217,13 @@ pub(super) struct Layers {
     late: Vec<Square>,
     old_grass: Vec<(Square, Meadow)>,
     told: Told,
+}
+
+impl Default for Layers {
+    fn default() -> Self {
+        let (tiles, strokes, sum, now, left, held, under) = default();
+        Self { tiles, strokes, sum, now, live: None, fresh: default(), stale: true, count: 0, locks: None, left, held, under, late: vec![], old_grass: vec![], told: default() }
+    }
 }
 
 /// How it went, for the log.
@@ -75,41 +237,50 @@ struct Told {
     let_go: Option<Instant>,
 }
 
-/// One touch: where, in Blender's directions, half as wide as the brush, and metres up in its middle.
+/// Ground that is not to be moved: round a place (x and z), and why.
 #[derive(Clone, Copy)]
-struct Dab {
+struct Lock {
     at: Vec2,
-    half: f32,
-    up: f32,
+    round: f32,
+    why: &'static str,
 }
 
-impl Dab {
-    /// Metres up at a place, and how much steeper it gets there. Every tile asks for its own points, rim and all, and
-    /// two that share one come to the same.
-    fn by(self, p: Vec2) -> [f32; 3] {
-        let off = p - self.at;
-        let left = 1.0 - off.length_squared() / (self.half * self.half);
-        if left <= 0.0 {
-            return [0.0; 3];
-        }
-        let steeper = off * (-4.0 * left * self.up / (self.half * self.half));
-        [self.up * left * left, steeper.x, steeper.y]
-    }
+const BUILT: &str = "Something stands here that cannot move";
+const WATER: &str = "Too near the water";
+const COVE: &str = "Not in the cove: its ground is made in one piece";
+const CAVE: &str = "The cave is under here";
+const WOOD: &str = "Not in this old wood";
+const SHIP: &str = "The ship stands here";
+const BOAT: &str = "A boat lies here";
+const SEA: &str = "Too near the sea";
+const HIGH: &str = "It gets no higher than this";
+const STEEP: &str = "As steep as it gets: a wider brush goes on";
+const COMING: &str = "The land here is still coming";
+const EDGE: &str = "Here the map ends";
 
-    fn tiles(self, tile: i32) -> impl Iterator<Item = IVec2> {
-        let on = |p: Vec2| (p / tile as f32).floor().as_ivec2();
-        // Whole steps wide of it: the points on a rim belong to both tiles.
-        let (from, to) = (on(self.at - self.half - 0.5), on(self.at + self.half + 0.5));
-        (from.x..=to.x).flat_map(move |x| (from.y..=to.y).map(move |y| IVec2::new(x, y)))
+fn locks(plan: &Plan, area: &CurrentArea) -> Vec<Lock> {
+    let mut all: Vec<Lock> = plan.places.iter().filter(|p| !OPEN.contains(&p.name.as_str()) && p.name != "pond").map(|p| Lock { at: p.at, round: p.wide + OFF, why: if p.name == "cave" { CAVE } else { BUILT } }).collect();
+    all.extend(crate::world::places::built().chain(crate::world::wood::built()).map(|(at, round)| Lock { at, round: round + OFF, why: BUILT }));
+    all.extend([&area.def.wood, &area.def.grove].into_iter().flatten().map(|w| Lock { at: w.at, round: w.wide + 4.0, why: WOOD }));
+    for s in &plan.streams {
+        all.extend(s.bare().map(|p| Lock { at: p.xy(), round: p.z + OFF_WATER, why: WATER }));
     }
+    for s in plan.streams.iter().flat_map(|s| s.spring.iter().chain([&s.pool])).chain(&plan.stills) {
+        let round = s.edge.iter().map(|e| e.distance(s.middle.xz())).fold(0.0, f32::max);
+        all.push(Lock { at: s.middle.xz(), round: round + OFF_WATER, why: WATER });
+    }
+    all.extend([plan.hole, plan.back].into_iter().flatten().map(|[a, b, c, d]| Lock { at: Vec2::new(a + c, b + d) * 0.5, round: 14.0, why: CAVE }));
+    all
+}
 
-    /// The points of a tile that it may reach: least and most of either way.
-    fn reach(self, tile: IVec2, wide: i32, points: usize) -> [std::ops::RangeInclusive<usize>; 2] {
-        let step = wide as f32 / (points - 1) as f32;
-        let at = (self.at - (tile * wide).as_vec2()) / step;
-        let range = |v: f32| ((v - self.half / step).ceil().max(0.0) as usize)..=((v + self.half / step).floor().clamp(-1.0, (points - 1) as f32) as i32).max(0) as usize;
-        [range(at.x), range(at.y)]
-    }
+/// How strong the brush is at a place, 0 to 1, and what is in its way.
+fn strength(locks: &[Lock], own: Option<f32>, p: Vec2) -> (f32, Option<&'static str>) {
+    let cove = own.map(|half| (p.abs().max_element() - half - OFF, COVE));
+    let near = locks.iter().map(|l| (l.at.distance(p) - l.round, l.why)).chain(cove).min_by(|a, b| a.0.total_cmp(&b.0));
+    near.map_or((1.0, None), |(off, why)| {
+        let t = (off / FADES).clamp(0.0, 1.0);
+        (t * t * (3.0 - 2.0 * t), (off <= 0.5).then_some(why))
+    })
 }
 
 fn slope_of(raw: &[u8], all: usize, k: usize) -> Vec2 {
@@ -118,70 +289,148 @@ fn slope_of(raw: &[u8], all: usize, k: usize) -> Vec2 {
     -n / (1.0 - n.length_squared()).max(0.0025).sqrt()
 }
 
-impl Layer {
-    fn new(file: AssetId<Raw>, raw: &Raw, all: usize) -> Self {
-        Self { base: raw.0.clone(), file, by: vec![[0.0; 3]; all] }
+/// The land as the brush sees it: points everywhere, whichever tile they lie in.
+struct Lie<'a> {
+    plan: &'a Plan,
+    tiles: &'a HashMap<IVec2, Layer>,
+    sum: &'a Field<i32>,
+    now: &'a Field<f32>,
+}
+
+impl Lie<'_> {
+    fn by(&self, p: IVec2) -> f32 {
+        self.sum.at(p) as f32 * 0.001 + self.now.at(p)
     }
 
-    /// The sum of the baked land and this at a point: metres up, and the slope.
-    fn sum(&self, plan: &Plan, k: usize, more: [f32; 3]) -> (f32, Vec2) {
-        let all = plan.points * plan.points;
-        let [up, x, y] = self.by[k];
-        let baked = plan.low + u16::from_le_bytes([self.base[k * 2], self.base[k * 2 + 1]]) as f32 / 65535.0 * (plan.high - plan.low);
-        (baked + up + more[0], slope_of(&self.base, all, k) + Vec2::new(x + more[1], y + more[2]))
+    fn baked(&self, layer: &Layer, k: usize) -> f32 {
+        self.plan.low + u16::from_le_bytes([layer.base[k * 2], layer.base[k * 2 + 1]]) as f32 / 65535.0 * (self.plan.high - self.plan.low)
     }
 
-    fn write(&self, plan: &Plan, raw: &mut [u8], k: usize) {
+    fn high(&self, p: IVec2) -> Option<f32> {
+        let side = self.plan.points as i32 - 1;
+        let k = p.rem_euclid(IVec2::splat(side));
+        let layer = self.tiles.get(&p.div_euclid(IVec2::splat(side)))?;
+        Some(self.baked(layer, (k.y * (side + 1) + k.x) as usize) + self.by(p))
+    }
+
+    /// Put the sum of the baked land and all strokes into a tile, from one point to another.
+    fn write(&self, tile: IVec2, layer: &Layer, raw: &mut Arc<Vec<u8>>, least: IVec2, most: IVec2) {
+        let raw = Arc::make_mut(raw).as_mut_slice();
+        let (plan, side) = (self.plan, self.plan.points as i32);
+        let corner = tile * (side - 1);
+        let (from, to) = ((least - corner).max(IVec2::ZERO), (most - corner).min(IVec2::splat(side - 1)));
         let all = plan.points * plan.points;
-        let (high, slope) = self.sum(plan, k, [0.0; 3]);
-        let high = ((high - plan.low) / (plan.high - plan.low) * 65535.0).round().clamp(0.0, 65535.0) as u16;
-        raw[k * 2..][..2].copy_from_slice(&high.to_le_bytes());
-        let up = Vec3::new(-slope.x, -slope.y, 1.0).normalize();
-        for (o, v) in [(0, up.x), (2, up.y)] {
-            raw[all * 2 + k * 4 + o..][..2].copy_from_slice(&((v * 32767.0).round() as i16).to_le_bytes());
+        for j in from.y..=to.y {
+            for i in from.x..=to.x {
+                let (p, k) = (corner + IVec2::new(i, j), (j * side + i) as usize);
+                let high = ((self.baked(layer, k) + self.by(p) - plan.low) / (plan.high - plan.low) * 65535.0).round().clamp(0.0, 65535.0) as u16;
+                raw[k * 2..][..2].copy_from_slice(&high.to_le_bytes());
+                // Both tiles that share a rim find the same: they ask the same points.
+                let steeper = Vec2::new(self.by(p + IVec2::X) - self.by(p - IVec2::X), self.by(p + IVec2::Y) - self.by(p - IVec2::Y)) * (PER as f32 * 0.5);
+                if steeper == Vec2::ZERO {
+                    raw[all * 2 + k * 4..][..4].copy_from_slice(&layer.base[all * 2 + k * 4..][..4]);
+                    continue;
+                }
+                let slope = slope_of(&layer.base, all, k) + steeper;
+                let up = Vec3::new(-slope.x, -slope.y, 1.0).normalize();
+                for (o, v) in [(0, up.x), (2, up.y)] {
+                    raw[all * 2 + k * 4 + o..][..2].copy_from_slice(&((v * 32767.0).round() as i16).to_le_bytes());
+                }
+            }
         }
     }
 }
 
-/// Lay a touch over the tiles, or none of it where it would get too steep, too low or too high.
-fn lay(layers: &mut HashMap<IVec2, Layer>, plan: &Plan, dab: Dab, mut write: impl FnMut(IVec2, &Layer, &[usize])) -> bool {
-    let step = plan.tile as f32 / (plan.points - 1) as f32;
-    let mut all = vec![];
-    for tile in dab.tiles(plan.tile) {
-        // One of them is not there yet: then nothing, or a step would show at its rim.
-        let Some(layer) = layers.get(&tile) else { return false };
-        let [across, along] = dab.reach(tile, plan.tile, plan.points);
-        for j in along {
-            for i in across.clone() {
-                let by = dab.by((tile * plan.tile).as_vec2() + Vec2::new(i as f32, j as f32) * step);
-                if by[0] == 0.0 {
-                    continue;
-                }
-                let k = j * plan.points + i;
-                let ((_, was), (high, slope)) = (layer.sum(plan, k, [0.0; 3]), layer.sum(plan, k, by));
-                if slope.length() > STEEPEST && slope.length() > was.length() || high < LOWEST || dab.up > 0.0 && high > HIGHEST {
-                    return false;
-                }
-                all.push((tile, k, by));
+fn tiles_of(plan: &Plan, least: IVec2, most: IVec2) -> impl Iterator<Item = IVec2> + use<> {
+    let side = IVec2::splat(plan.points as i32 - 1);
+    // One on a rim belongs to both.
+    let (from, to) = ((least - 1).div_euclid(side), most.div_euclid(side));
+    (from.x..=to.x).flat_map(move |x| (from.y..=to.y).map(move |y| IVec2::new(x, y)))
+}
+
+/// One touch: its middle in points of the land, half as wide as the brush in points, and how long it lasts.
+struct Dab {
+    kind: Kind,
+    at: Vec2,
+    half: f32,
+    time: f32,
+    to: f32,
+}
+
+impl Dab {
+    /// How far it looks past what it changes.
+    fn looks(&self) -> i32 {
+        if self.kind == Kind::Smooth { (self.half * 0.25).round().max(2.0) as i32 } else { 1 }
+    }
+
+    fn bounds(&self) -> (IVec2, IVec2) {
+        ((self.at - self.half).ceil().as_ivec2(), (self.at + self.half).floor().as_ivec2())
+    }
+
+    /// What it changes, by points, or why nothing.
+    fn lay(&self, lie: &Lie, strong: impl Fn(IVec2) -> f32) -> Result<Vec<(IVec2, f32)>, &'static str> {
+        let (least, most) = self.bounds();
+        let far = self.looks();
+        let wide = most.x - least.x + 1 + 2 * far;
+        let mut high = vec![];
+        for y in least.y - far..=most.y + far {
+            for x in least.x - far..=most.x + far {
+                high.push(lie.high(IVec2::new(x, y)).ok_or(COMING)?);
             }
         }
-    }
-    for (tile, k, by) in &all {
-        let layer = layers.get_mut(tile).expect("looked at above");
-        (0..3).for_each(|n| layer.by[*k][n] += by[n]);
-    }
-    for tile in dab.tiles(plan.tile) {
-        let points: Vec<usize> = all.iter().filter(|a| a.0 == tile).map(|a| a.1).collect();
-        if !points.is_empty() {
-            write(tile, &layers[&tile], &points);
+        let k = |p: IVec2| ((p.y - least.y + far) * wide + p.x - least.x + far) as usize;
+        let mut new = high.clone();
+        let mut all = vec![];
+        for y in least.y..=most.y {
+            for x in least.x..=most.x {
+                let p = IVec2::new(x, y);
+                let out = p.as_vec2().distance(self.at) / self.half;
+                if out >= 1.0 {
+                    continue;
+                }
+                let was = high[k(p)];
+                let soft = (1.0 - out * out) * (1.0 - out * out);
+                let most = RATE * self.time;
+                let by = strong(p) * match self.kind {
+                    Kind::Raise => soft * most,
+                    Kind::Lower => -soft * most,
+                    Kind::Smooth => {
+                        let round = [IVec2::X, IVec2::Y, IVec2::ONE, IVec2::new(1, -1)].into_iter().flat_map(|w| [w, -w]).map(|w| high[k(p + w * far)]).sum::<f32>();
+                        (round / 8.0 - was) * (1.0 - (-8.0 * self.time).exp()) * soft.sqrt()
+                    }
+                    Kind::Flatten => {
+                        let t = ((1.0 - out) / 0.6).clamp(0.0, 1.0);
+                        ((self.to - was) * (1.0 - (-5.0 * self.time).exp())).clamp(-2.0 * most, 2.0 * most) * t * t * (3.0 - 2.0 * t)
+                    }
+                };
+                if by.abs() < 1e-6 {
+                    continue;
+                }
+                let now = was + by;
+                if was < LOWEST || now < LOWEST {
+                    return Err(SEA);
+                }
+                if by > 0.0 && now > HIGHEST {
+                    return Err(HIGH);
+                }
+                new[k(p)] = now;
+                all.push((p, by));
+            }
         }
+        // Smoothing makes nothing steeper than it is close by.
+        if self.kind != Kind::Smooth {
+            let steep = |v: &[f32], p: IVec2| Vec2::new(v[k(p + IVec2::X)] - v[k(p - IVec2::X)], v[k(p + IVec2::Y)] - v[k(p - IVec2::Y)]).length() * PER as f32 * 0.5;
+            if all.iter().any(|(p, _)| steep(&new, *p) > STEEPEST && steep(&new, *p) > steep(&high, *p) + 1e-5) {
+                return Err(STEEP);
+            }
+        }
+        Ok(all)
     }
-    true
 }
 
 /// How far a body goes along when the ground under it goes from one height to another. Who stands on it stays on it. Who
 /// hangs in the air is only pushed up, but never comes under it.
-fn along(feet: f32, was: f32, now: f32, stands: bool) -> f32 {
+pub fn along(feet: f32, was: f32, now: f32, stands: bool) -> f32 {
     match feet - was {
         // Under it already: in a cave, or below something.
         above if above < -0.4 => 0.0,
@@ -190,16 +439,106 @@ fn along(feet: f32, was: f32, now: f32, stands: bool) -> f32 {
     }
 }
 
-/// Whether the brush may work there: its middle on the map.
-fn allowed(plan: &Plan, area: &CurrentArea, at: Vec2, half: f32) -> bool {
-    let inside = area.def.own_ground.is_some_and(|own| at.abs().max_element() < own + OFF + half);
-    let cave = [plan.hole, plan.back].iter().flatten().any(|[a, b, c, d]| at.cmpge(Vec2::new(*a, *b) - half - 12.0).all() && at.cmple(Vec2::new(*c, *d) + half + 12.0).all());
-    let wet = plan.streams.iter().any(|s| s.runs(at, OFF_WATER + half)) || plan.stills.iter().any(|s| s.middle.xz().distance(at) < 6.0 + OFF_WATER + half);
-    !inside && !cave && !wet && at.abs().max_element() + half < plan.size as f32 * 0.5
+/// The list as it is now, from kora or from beside the game. Only the last counts: each is the whole.
+pub(super) fn listen(mut messages: MessageReader<ToGame>, mut strokes: ResMut<Strokes>, mut layers: ResMut<Layers>) {
+    let Some(ToGame::Things { areas, .. }) = messages.read().filter(|m| matches!(m, ToGame::Things { .. })).last() else { return };
+    let new: HashMap<String, HashMap<String, Value>> = areas.iter().map(|(a, list)| (a.clone(), list.iter().filter(|(n, _)| n.starts_with(GROUND)).map(|(n, w)| (n.clone(), w.clone())).collect())).collect();
+    if strokes.0 != new {
+        strokes.0 = new;
+        layers.stale = true;
+    }
+    // Also where nothing is new: then it has seen what was made here.
+    if !layers.fresh.is_empty() {
+        layers.stale = true;
+    }
+}
+
+/// Which strokes went and came, and what that comes to at every point. None if nothing changed.
+fn sort_out(layers: &mut Layers, strokes: &Strokes, area: &str) -> Option<(IVec2, IVec2, Field<i32>)> {
+    let shipped;
+    let wanted = match strokes.0.get(area) {
+        Some(list) => list,
+        None => {
+            shipped = crate::world::things::shipped(area).into_iter().filter(|(n, _)| n.starts_with(GROUND)).collect();
+            &shipped
+        }
+    };
+    layers.fresh.retain(|name, since| !wanted.contains_key(name) && since.elapsed().as_secs_f32() < 10.0);
+    let gone: Vec<String> = layers.strokes.iter().filter(|(n, (words, _))| !layers.fresh.contains_key(*n) && wanted.get(*n) != Some(words)).map(|(n, _)| n.clone()).collect();
+    let mut net = Field::<i32>::default();
+    let (mut least, mut most) = (IVec2::MAX, IVec2::MIN);
+    let mut lay = |patch: &Patch, sign: i32| {
+        patch.points().filter(|(_, by)| *by != 0).for_each(|(p, by)| net.add(p, by * sign));
+        (least, most) = (least.min(patch.least), most.max(patch.least + patch.size - 1));
+    };
+    for name in &gone {
+        if let Some((_, patch)) = layers.strokes.remove(name) {
+            lay(&patch, -1);
+        }
+    }
+    for (name, words) in wanted {
+        if layers.strokes.contains_key(name) {
+            continue;
+        }
+        let Some(patch) = Patch::read(words) else {
+            if !gone.is_empty() || layers.sum.0.is_empty() {
+                warn!("{name}: this stroke of the ground cannot be read, and is left out");
+            }
+            continue;
+        };
+        lay(&patch, 1);
+        layers.strokes.insert(name.clone(), (words.clone(), patch));
+    }
+    if least.x > most.x {
+        return None;
+    }
+    // Strokes that became one on kora change nothing here: only where something is left.
+    let (mut from, mut to) = (IVec2::MAX, IVec2::MIN);
+    for (at, piece) in &net.0 {
+        for (k, by) in piece.iter().enumerate().filter(|(_, by)| **by != 0) {
+            let p = *at * PIECE + IVec2::new(k as i32 % PIECE, k as i32 / PIECE);
+            (from, to) = (from.min(p), to.max(p));
+            layers.sum.add(p, *by);
+        }
+    }
+    (from.x <= to.x).then_some((from, to, net))
+}
+
+/// A tile that comes is changed before anybody reads it.
+pub(super) fn arrive(mut layers: ResMut<Layers>, strokes: Res<Strokes>, area: Res<CurrentArea>, land: Res<Land>, plans: Res<Assets<Plan>>, mut raws: ResMut<Assets<Raw>>) {
+    let Some(plan) = plans.get(&land.plan) else { return };
+    // Nothing is drawn yet: all strokes there are go in with the tiles.
+    if layers.stale && land.drawn.is_empty() && layers.tiles.is_empty() {
+        layers.stale = false;
+        _ = sort_out(&mut layers, &strokes, &area.id);
+        info!("ground: {} strokes count", layers.strokes.len());
+    }
+    for (tile, handle) in &land.tiles {
+        prepare(&mut layers, plan, *tile, handle, &mut raws);
+    }
+    layers.tiles.retain(|t, _| land.tiles.contains_key(t));
+}
+
+/// Keep the baked land of a tile, and put into it what was done there. Whether it is there.
+fn prepare(layers: &mut Layers, plan: &Plan, tile: IVec2, handle: &Handle<Raw>, raws: &mut Assets<Raw>) -> bool {
+    if layers.tiles.get(&tile).is_some_and(|l| l.file == handle.id()) {
+        return true;
+    }
+    let Some(raw) = raws.get(handle).filter(|r| r.0.len() == plan.points * plan.points * POINT) else { return false };
+    let layer = Layer { base: raw.0.clone(), file: handle.id() };
+    let side = plan.points as i32 - 1;
+    let (least, most) = (tile * side, tile * side + side);
+    if layers.sum.touches(least - 1, most + 1)
+        && let Some(mut raw) = raws.get_mut(handle)
+    {
+        Lie { plan, tiles: &layers.tiles, sum: &layers.sum, now: &layers.now }.write(tile, &layer, &mut raw.0, least, most);
+    }
+    layers.tiles.insert(tile, layer);
+    true
 }
 
 #[derive(SystemParam)]
-pub(super) struct Around<'w, 's> {
+pub struct Around<'w, 's> {
     commands: Commands<'w, 's>,
     origin: Res<'w, Origin>,
     area: Res<'w, CurrentArea>,
@@ -211,107 +550,166 @@ pub(super) struct Around<'w, 's> {
     switches: Res<'w, Switches>,
     time: Res<'w, Time<Real>>,
     further: Res<'w, Further>,
+    strokes: Res<'w, Strokes>,
+    moved: MessageWriter<'w, Moved>,
+    done: MessageWriter<'w, Stroke>,
 }
 
-#[allow(clippy::type_complexity)]
-pub(super) fn paint(
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+pub fn paint(
     mut a: Around,
-    brush: Res<Brush>,
+    mut brush: ResMut<Brush>,
     mut layers: ResMut<Layers>,
     mut land: ResMut<Land>,
     mut heaths: Option<ResMut<Heaths>>,
     mut player: Query<&mut Motion>,
     mut loose: Query<(Entity, &mut Transform), With<Loose>>,
+    mut ships: Query<&mut Ship>,
+    boats: Query<&GlobalTransform, With<Boat>>,
 ) {
     let began = Instant::now();
     let _watch = crate::world::survey::watch("brush");
     let Some(plan) = a.plans.get(&land.plan) else { return };
-    let layers = &mut *layers;
-    // A tile that went and came again is as it was baked.
-    for (tile, layer) in &mut layers.tiles {
-        if let Some(handle) = land.tiles.get(tile)
-            && handle.id() != layer.file
-            && let Some(mut raw) = a.raws.get_mut(handle)
-            && raw.0.len() == plan.points * plan.points * POINT
-        {
-            (layer.file, layer.base) = (handle.id(), raw.0.clone());
-            let bytes = Arc::make_mut(&mut raw.0);
-            (0..layer.by.len()).filter(|k| layer.by[*k][0] != 0.0).for_each(|k| layer.write(plan, bytes, k));
+    let (layers, land) = (&mut *layers, &mut *land);
+    let off = a.origin.here(IVec2::ZERO);
+    let by_time = a.time.delta_secs();
+    let mut worked = None;
+    let mut why = None;
+    let held = brush.on && brush.held;
+
+    if let Some(at) = brush.at.filter(|_| brush.on) {
+        let here = at.xz() - off;
+        if layers.locks.is_none() {
+            layers.locks = Some(locks(plan, &a.area));
+        }
+        let half = brush.wide * 0.5;
+        let own = a.area.def.own_ground;
+        let mut near: Vec<Lock> = layers.locks.iter().flatten().filter(|l| l.at.distance(here) < l.round + half + FADES).copied().collect();
+        near.extend(ships.iter().map(|s| Lock { at: s.craft().pos.xz() - off, round: 5.5, why: SHIP }).filter(|l| l.at.distance(here) < 30.0));
+        near.extend(boats.iter().map(|b| Lock { at: b.translation().xz() - off, round: 4.0, why: BOAT }).filter(|l| l.at.distance(here) < 30.0));
+        why = strength(&near, own, here).1;
+        if here.abs().max_element() + half + 2.0 > plan.size as f32 * 0.5 {
+            why = Some(EDGE);
+        }
+        if held && why.is_none() {
+            let mut dab = Dab { kind: brush.kind, at: Vec2::new(here.x, -here.y) * PER as f32, half: half * PER as f32, time: by_time.min(0.05), to: 0.0 };
+            let (least, most) = dab.bounds();
+            for tile in tiles_of(plan, least - dab.looks(), most + dab.looks()) {
+                if let Some(handle) = land.tiles.get(&tile) {
+                    prepare(layers, plan, tile, handle, &mut a.raws);
+                }
+            }
+            let lie = Lie { plan, tiles: &layers.tiles, sum: &layers.sum, now: &layers.now };
+            dab.to = layers.live.as_ref().map(|l| l.to).or_else(|| lie.high(dab.at.round().as_ivec2())).unwrap_or(0.0);
+            match dab.lay(&lie, |p| strength(&near, own, Vec2::new(p.x as f32, -p.y as f32) / PER as f32).0) {
+                Err(reason) => why = Some(reason),
+                Ok(points) if points.is_empty() => {}
+                Ok(points) => {
+                    points.iter().for_each(|(p, by)| layers.now.add(*p, *by));
+                    let live = layers.live.get_or_insert(Live { kind: brush.kind, at: here, wide: brush.wide, least, most, to: dab.to });
+                    (live.least, live.most) = (live.least.min(least), live.most.max(most));
+                    let size = most - least + 1;
+                    let mut by = vec![0.0; (size.x * size.y) as usize];
+                    points.iter().for_each(|(p, up)| by[((p.y - least.y) * size.x + p.x - least.x) as usize] = *up);
+                    worked = Some((least, most, by));
+                }
+            }
         }
     }
-    let by = a.time.delta_secs();
-    let mut worked = false;
-    if let Some(at) = brush.at.filter(|_| brush.on && brush.push != 0.0) {
-        let here = at.xz() - a.origin.here(IVec2::ZERO);
-        let dab = Dab { at: Vec2::new(here.x, -here.y), half: brush.wide * 0.5, up: RATE * brush.push * by.min(0.05) };
-        if allowed(plan, &a.area, here, dab.half) {
-            for tile in dab.tiles(plan.tile) {
-                if let (false, Some(handle)) = (layers.tiles.contains_key(&tile), land.tiles.get(&tile))
-                    && let Some(raw) = a.raws.get(handle)
-                    && raw.0.len() == plan.points * plan.points * POINT
-                {
-                    layers.tiles.insert(tile, Layer::new(handle.id(), raw, plan.points * plan.points));
-                }
-            }
-            let place = |p: Vec3| p.xz() - a.origin.here(IVec2::ZERO);
-            // Whoever and whatever stands there goes along.
-            let high = |raws: &Assets<Raw>, p: Vec3| if place(p).distance(here) < dab.half { land.spot(plan, raws, place(p)).map(|s| s.high) } else { None };
-            let feet = player.iter().next().and_then(|m| Some((m.pos.y - m.half(), high(&a.raws, m.pos)?, m.ground.is_some())));
-            let lying: Vec<(Entity, f32)> = loose.iter().filter_map(|(e, t)| Some((e, high(&a.raws, t.translation)?, t.translation.y))).filter(|(_, ground, y)| (-0.3..1.5).contains(&(y - ground))).map(|(e, ground, _)| (e, ground)).collect();
-            let raws = &mut a.raws;
-            worked = lay(&mut layers.tiles, plan, dab, |tile, layer, points| {
-                let Some(mut raw) = land.tiles.get(&tile).and_then(|h| raws.get_mut(h)) else { return };
-                let bytes = Arc::make_mut(&mut raw.0);
-                points.iter().for_each(|k| layer.write(plan, bytes, *k));
-            });
-            if worked {
-                let high = |p: Vec3| land.spot(plan, &a.raws, place(p)).map(|s| s.high);
-                if let (Some((feet, was, stands)), Some(mut m)) = (feet, player.iter_mut().next())
-                    && let Some(now) = high(m.pos)
-                {
-                    m.pos.y += along(feet, was, now, stands);
-                }
-                for (thing, was) in lying {
-                    if let Ok((_, mut t)) = loose.get_mut(thing)
-                        && let Some(now) = high(t.translation)
-                    {
-                        t.translation.y += now - was;
-                        a.commands.entity(thing).remove::<Sleeping>();
-                    }
-                }
-                let reach = |s: &Square| {
-                    let least = s.least().as_vec2();
-                    (here - here.clamp(least, least + s.wide as f32)).length() < dab.half + 0.5
-                };
-                let on = |v: f32| (v / SMALLEST as f32).floor() as i32;
-                let (from, to) = (dab.at - dab.half - 0.5, dab.at + dab.half + 0.5);
-                layers.under.extend((on(from.x)..=on(to.x)).flat_map(|x| (on(from.y)..=on(to.y)).map(move |y| Square { wide: SMALLEST, x, y })));
-                let under: Vec<Square> = land.drawn.keys().copied().filter(|s| s.wide <= plan.tile && reach(s)).collect();
-                for s in under {
-                    let left = layers.left.entry(s).or_insert_with(|| land.points(plan, &a.raws, s).and_then(|p| shadow(&p, plan, &a.area, s, &a.switches)));
-                    redraw(&mut a.meshes, &a.drawn, &land, plan, &a.raws, &a.area, s, left.clone());
-                    layers.held.insert(s);
-                }
-                for (s, part) in land.solid.iter().filter(|(s, _)| reach(s)) {
-                    if let (Some(points), Ok(inner)) = (land.points(plan, &a.raws, *s), a.children.get(*part)) {
-                        a.commands.entity(inner[0]).insert(solid(&points, plan.patch, s.wide as f32, Own::seen_from(&a.area, plan, *s)));
-                    }
-                }
-            }
+    if brush.why != why {
+        brush.why = why;
+    }
+    // Let go, or so long that it goes on as the next.
+    let long = |l: &Live| (l.most - l.least).max_element() + 2 * (brush.wide * PER as f32) as i32 > SIDE;
+    if layers.live.as_ref().is_some_and(|l| !held || long(l) || l.kind != brush.kind)
+        && let Some((name, words)) = finish(layers)
+    {
+        a.done.write(Stroke(name, words));
+    }
+    // By hand first: what comes from kora waits until the hand rests.
+    let by_hand = worked.is_some();
+    if worked.is_none() && layers.stale && layers.live.is_none() {
+        layers.stale = false;
+        worked = sort_out(layers, &a.strokes, &a.area.id).map(|(least, most, net)| {
+            let size = most - least + 1;
+            (least, most, (0..size.x * size.y).map(|k| net.at(least + IVec2::new(k % size.x, k / size.x)) as f32 * 0.001).collect())
+        });
+        if worked.is_some() {
+            info!("ground: {} strokes count", layers.strokes.len());
         }
+    }
+    if brush.strokes != layers.strokes.len() {
+        brush.strokes = layers.strokes.len();
     }
 
-    let told = &mut layers.told;
-    if worked {
+    if let Some((least, most, by)) = worked {
+        // The slope of the points beside it changes too.
+        let (from, to) = (least - 1, most + 1);
+        for tile in tiles_of(plan, from, to) {
+            let Some(handle) = land.tiles.get(&tile) else { continue };
+            if !prepare(layers, plan, tile, handle, &mut a.raws) {
+                continue;
+            }
+            if let Some(mut raw) = a.raws.get_mut(handle) {
+                Lie { plan, tiles: &layers.tiles, sum: &layers.sum, now: &layers.now }.write(tile, &layers.tiles[&tile], &mut raw.0, from, to);
+            }
+        }
+        let size = most - least + 1;
+        let lie = Lie { plan, tiles: &layers.tiles, sum: &layers.sum, now: &layers.now };
+        let now = (0..size.x * size.y).map(|k| lie.high(least + IVec2::new(k % size.x, k / size.x)).unwrap_or(f32::MIN)).collect();
+        let moved = Moved { least, size, by, now, hand: by_hand };
+        for mut m in &mut player {
+            if let Some((by, now)) = moved.at(m.pos.xz() - off) {
+                m.pos.y += along(m.pos.y - m.half(), now - by, now, m.ground.is_some());
+            }
+        }
+        for (thing, mut t) in &mut loose {
+            if let Some((by, now)) = moved.at(t.translation.xz() - off)
+                && (-0.3..1.5).contains(&(t.translation.y - now + by))
+            {
+                t.translation.y += by;
+                a.commands.entity(thing).remove::<avian3d::prelude::Sleeping>();
+            }
+        }
+        for mut ship in &mut ships {
+            let pos = ship.craft().pos;
+            if let Some((by, now)) = moved.at(pos.xz() - off) {
+                ship.lift(along(pos.y, now - by, now, true));
+            }
+        }
+        // In metres of the world.
+        let (low, high) = (Vec2::new(from.x as f32, -to.y as f32) / PER as f32, Vec2::new(to.x as f32, -from.y as f32) / PER as f32);
+        let reach = |s: &Square| {
+            let least = s.least().as_vec2();
+            least.cmple(high).all() && (least + s.wide as f32).cmpge(low).all()
+        };
+        let on = |v: i32| v.div_euclid(SMALLEST * PER);
+        layers.under.extend((on(from.x)..=on(to.x)).flat_map(|x| (on(from.y)..=on(to.y)).map(move |y| Square { wide: SMALLEST, x, y })));
+        let patches: Vec<Square> = land.drawn.keys().copied().filter(|s| s.wide <= plan.tile && reach(s)).collect();
+        for s in patches {
+            let left = layers.left.entry(s).or_insert_with(|| land.points(plan, &a.raws, s).and_then(|p| shadow(&p, plan, &a.area, s, &a.switches)));
+            redraw(&mut a.meshes, &a.drawn, land, plan, &a.raws, &a.area, s, left.clone());
+            layers.held.insert(s);
+        }
+        for (s, part) in land.solid.iter().filter(|(s, _)| reach(s)) {
+            if let (Some(points), Ok(inner)) = (land.points(plan, &a.raws, *s), a.children.get(*part)) {
+                a.commands.entity(inner[0]).insert(solid(&points, plan.patch, s.wide as f32, Own::seen_from(&a.area, plan, *s)));
+            }
+        }
+        a.moved.write(moved);
+        let told = &mut layers.told;
         if told.let_go.take().is_some() {
             (told.after, told.holding, told.work) = default();
             told.before.clear();
         }
-        told.holding.push(by * 1000.0);
+        told.holding.push(by_time * 1000.0);
         told.work.push(began.elapsed().as_secs_f32() * 1000.0);
-        return;
+        if by_hand {
+            return;
+        }
     }
-    if brush.push == 0.0 && !layers.held.is_empty() {
+
+    if layers.live.is_none() && !layers.held.is_empty() {
         // Let go: what grows there grows anew. The old stays until then.
         let held: Vec<Square> = layers.held.drain().collect();
         let squares: Vec<Square> = layers.under.drain().collect();
@@ -332,7 +730,7 @@ pub(super) fn paint(
         layers.left.remove(&s);
         if let Some(points) = land.points(plan, &a.raws, s) {
             let left = shadow(&points, plan, &a.area, s, &a.switches);
-            redraw(&mut a.meshes, &a.drawn, &land, plan, &a.raws, &a.area, s, left);
+            redraw(&mut a.meshes, &a.drawn, land, plan, &a.raws, &a.area, s, left);
         }
     }
     let at = player.iter().next().map_or(Vec3::ZERO, |m| m.pos);
@@ -346,13 +744,13 @@ pub(super) fn paint(
     });
     let told = &mut layers.told;
     if told.let_go.is_none() {
-        told.before.push_back(by * 1000.0);
+        told.before.push_back(by_time * 1000.0);
         if told.before.len() > 100 {
             told.before.pop_front();
         }
     }
     if let Some(since) = told.let_go {
-        told.after.push(by * 1000.0);
+        told.after.push(by_time * 1000.0);
         if layers.old_grass.is_empty() && layers.late.is_empty() {
             let sum = |v: &mut Vec<f32>| {
                 v.sort_by(f32::total_cmp);
@@ -363,6 +761,27 @@ pub(super) fn paint(
             *told = default();
         }
     }
+}
+
+/// The stroke in the hand becomes one like the others.
+fn finish(layers: &mut Layers) -> Option<(String, Value)> {
+    let live = layers.live.take()?;
+    let size = live.most - live.least + 1;
+    let by: Vec<i16> = (0..size.x * size.y).map(|k| (layers.now.at(live.least + IVec2::new(k % size.x, k / size.x)) * 1000.0).round() as i16).collect();
+    layers.now.0.clear();
+    let patch = Patch { least: live.least, size, by };
+    if patch.by.iter().all(|by| *by == 0) {
+        return None;
+    }
+    patch.points().filter(|(_, by)| *by != 0).for_each(|(p, by)| layers.sum.add(p, by));
+    layers.count += 1;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
+    // The later ones come later by name, also on kora.
+    let name = format!("{GROUND}{now:013}_{}_{}", std::process::id(), layers.count);
+    let words = patch.write(live.kind, live.at, live.wide);
+    layers.strokes.insert(name.clone(), (words.clone(), patch));
+    layers.fresh.insert(name.clone(), Instant::now());
+    Some((name, words))
 }
 
 /// The same mesh with new points: what draws it knows of nothing, and no picture is without ground.
@@ -382,7 +801,7 @@ pub(super) struct Ring;
 #[allow(clippy::too_many_arguments)]
 pub(super) fn ring(
     mut commands: Commands,
-    (brush, land, plans, raws, origin, area): (Res<Brush>, Res<Land>, Res<Assets<Plan>>, Res<Assets<Raw>>, Res<Origin>, Res<CurrentArea>),
+    (brush, land, plans, raws, origin): (Res<Brush>, Res<Land>, Res<Assets<Plan>>, Res<Assets<Raw>>, Res<Origin>),
     (mut meshes, mut looks): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
     mut ring: Query<(&Mesh3d, &MeshMaterial3d<StandardMaterial>, &mut Visibility), With<Ring>>,
     player: Query<&Motion>,
@@ -423,7 +842,7 @@ pub(super) fn ring(
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; many])
         .with_inserted_indices(Indices::U32(faces));
     _ = meshes.insert(mesh.id(), new);
-    let color = if allowed(plan, &area, at.xz() - off, half) { Color::linear_rgb(2.0, 0.95, 0.2) } else { Color::linear_rgb(2.0, 0.08, 0.04) };
+    let color = if brush.why.is_none() { Color::linear_rgb(2.0, 0.95, 0.2) } else { Color::linear_rgb(2.0, 0.08, 0.04) };
     if looks.get(&look.0).is_some_and(|l| l.base_color != color)
         && let Some(mut l) = looks.get_mut(&look.0)
     {
@@ -440,67 +859,171 @@ mod tests {
         serde_json::from_str(r#"{"size": 1024, "tile": 128, "patch": 64, "points": 257, "low": -40.0, "high": 215.0}"#).unwrap()
     }
 
-    /// Level ground ten metres up.
-    fn flat(plan: &Plan) -> Raw {
-        let all = plan.points * plan.points;
-        let high = ((10.0 - plan.low) / (plan.high - plan.low) * 65535.0) as u16;
-        let mut raw = vec![0; all * POINT];
-        (0..all).for_each(|k| raw[k * 2..][..2].copy_from_slice(&high.to_le_bytes()));
-        Raw(Arc::new(raw))
-    }
-
-    /// Hold it so many pictures long at a place, over the four tiles round the middle.
-    fn hold(plan: &Plan, at: Vec2, up: f32, pictures: usize) -> (HashMap<IVec2, Layer>, HashMap<IVec2, Vec<u8>>, usize) {
-        let raw = flat(plan);
-        let tiles = [(-1, -1), (0, -1), (-1, 0), (0, 0)].map(|(x, y)| IVec2::new(x, y));
-        let mut layers: HashMap<IVec2, Layer> = tiles.iter().map(|t| (*t, Layer::new(AssetId::default(), &raw, plan.points * plan.points))).collect();
-        let mut files: HashMap<IVec2, Vec<u8>> = tiles.iter().map(|t| (*t, raw.0.to_vec())).collect();
-        let done = (0..pictures).filter(|_| lay(&mut layers, plan, Dab { at, half: 4.0, up }, |t, layer, points| points.iter().for_each(|k| layer.write(plan, files.get_mut(&t).unwrap(), *k)))).count();
-        (layers, files, done)
-    }
-
-    #[test]
-    fn two_tiles_agree_on_their_rim() {
-        let plan = plan();
-        let (_, files, done) = hold(&plan, Vec2::new(0.3, 40.2), 0.02, 60);
-        assert_eq!(done, 60);
-        let (side, all) = (plan.points, plan.points * plan.points);
-        let (left, right) = (&files[&IVec2::new(-1, 0)], &files[&IVec2::new(0, 0)]);
-        let mut changed = 0;
-        for j in 0..side {
-            let (a, b) = (j * side + side - 1, j * side);
-            assert_eq!(left[a * 2..][..2], right[b * 2..][..2], "height at {j}");
-            assert_eq!(left[all * 2 + a * 4..][..4], right[all * 2 + b * 4..][..4], "slope at {j}");
-            changed += (left[a * 2..][..2] != flat(&plan).0[a * 2..][..2]) as usize;
+    /// Four tiles round the middle, as high as `high` says of every point.
+    fn land(plan: &Plan, high: impl Fn(IVec2) -> f32) -> Layers {
+        let mut layers = Layers::default();
+        for tile in [(-1, -1), (0, -1), (-1, 0), (0, 0)].map(|(x, y)| IVec2::new(x, y)) {
+            let side = plan.points as i32;
+            let mut raw = vec![0; (side * side) as usize * POINT];
+            for k in 0..side * side {
+                let h = high(tile * (side - 1) + IVec2::new(k % side, k / side));
+                let h = ((h - plan.low) / (plan.high - plan.low) * 65535.0).round() as u16;
+                raw[k as usize * 2..][..2].copy_from_slice(&h.to_le_bytes());
+            }
+            layers.tiles.insert(tile, Layer { base: Arc::new(raw), file: AssetId::default() });
         }
-        assert!(changed > 10, "only {changed} points of the rim moved");
+        layers
+    }
+
+    /// Hold it so many pictures long, 20 ms each; how many of them did something, and what stopped it.
+    fn hold(plan: &Plan, layers: &mut Layers, kind: Kind, at: Vec2, half: f32, pictures: usize) -> (usize, Option<&'static str>) {
+        let (mut did, mut why) = (0, None);
+        for _ in 0..pictures {
+            let lie = Lie { plan, tiles: &layers.tiles, sum: &layers.sum, now: &layers.now };
+            let mut dab = Dab { kind, at: at * 2.0, half: half * 2.0, time: 0.02, to: 0.0 };
+            dab.to = layers.live.as_ref().map(|l| l.to).or_else(|| lie.high(dab.at.round().as_ivec2())).unwrap_or(0.0);
+            let (least, most) = dab.bounds();
+            match dab.lay(&lie, |_| 1.0) {
+                Ok(points) => {
+                    points.iter().for_each(|(p, by)| layers.now.add(*p, *by));
+                    layers.live.get_or_insert(Live { kind, at, wide: half * 2.0, least, most, to: dab.to });
+                    did += 1;
+                }
+                Err(e) => why = Some(e),
+            }
+        }
+        (did, why)
+    }
+
+    fn high(plan: &Plan, layers: &Layers, x: i32, y: i32) -> f32 {
+        Lie { plan, tiles: &layers.tiles, sum: &layers.sum, now: &layers.now }.high(IVec2::new(x, y)).unwrap()
+    }
+
+    fn file(plan: &Plan, layers: &Layers, tile: IVec2) -> Vec<u8> {
+        let layer = &layers.tiles[&tile];
+        let mut raw = layer.base.clone();
+        let side = plan.points as i32 - 1;
+        Lie { plan, tiles: &layers.tiles, sum: &layers.sum, now: &layers.now }.write(tile, layer, &mut raw, tile * side, tile * side + side);
+        raw.to_vec()
+    }
+
+    fn bumpy(p: IVec2) -> f32 {
+        10.0 + (p.x as f32 * 0.7).sin() * 0.3 + (p.y as f32 * 0.9).cos() * 0.3
     }
 
     #[test]
-    fn small_touches_add_up_and_the_slope_is_that_of_the_ground() {
+    fn two_tiles_agree_on_their_rim_whatever_the_brush() {
         let plan = plan();
-        let (layers, files, _) = hold(&plan, Vec2::new(40.0, 40.0), 0.001, 1000);
-        let (side, all) = (plan.points, plan.points * plan.points);
-        let raw = &files[&IVec2::ZERO];
-        let high = |i: usize, j: usize| u16::from_le_bytes([raw[(j * side + i) * 2], raw[(j * side + i) * 2 + 1]]) as f32 / 65535.0 * 255.0 - 40.0;
-        assert!((high(80, 80) - 11.0).abs() < 0.01, "{}", high(80, 80));
+        for kind in [Kind::Raise, Kind::Lower, Kind::Smooth, Kind::Flatten] {
+            let mut layers = land(&plan, bumpy);
+            assert!(hold(&plan, &mut layers, kind, Vec2::new(0.3, 40.2), 5.0, 30).0 > 5, "{kind:?}");
+            finish(&mut layers).unwrap();
+            let (side, all) = (plan.points, plan.points * plan.points);
+            let (left, right) = (file(&plan, &layers, IVec2::new(-1, 0)), file(&plan, &layers, IVec2::ZERO));
+            let mut changed = 0;
+            for j in 0..side {
+                let (a, b) = (j * side + side - 1, j * side);
+                assert_eq!(left[a * 2..][..2], right[b * 2..][..2], "height at {j}");
+                assert_eq!(left[all * 2 + a * 4..][..4], right[all * 2 + b * 4..][..4], "slope at {j}");
+                changed += (left[a * 2..][..2] != layers.tiles[&IVec2::new(-1, 0)].base[a * 2..][..2]) as usize;
+            }
+            assert!(changed > 10, "{kind:?}: only {changed} points of the rim moved");
+        }
+    }
+
+    #[test]
+    fn the_slope_is_that_of_the_ground() {
+        let plan = plan();
+        let mut layers = land(&plan, |_| 10.0);
+        hold(&plan, &mut layers, Kind::Raise, Vec2::splat(40.0), 4.0, 40);
+        assert!((high(&plan, &layers, 80, 80) - 11.2).abs() < 0.01, "{}", high(&plan, &layers, 80, 80));
+        let raw = file(&plan, &layers, IVec2::ZERO);
         for i in 73..88 {
-            let there = (high(i + 1, 80) - high(i - 1, 80)) / 1.0;
-            let told = slope_of(raw, all, 80 * side + i).x;
-            assert!((there - told).abs() < 0.03, "{i}: {there} and {told}");
+            let there = high(&plan, &layers, i + 1, 80) - high(&plan, &layers, i - 1, 80);
+            let told = slope_of(&raw, plan.points * plan.points, 80 * plan.points + i as usize).x;
+            assert!((there - told).abs() < 0.01, "{i}: {there} and {told}");
         }
-        assert!(layers[&IVec2::ZERO].by[0] == [0.0; 3]);
     }
 
     #[test]
     fn it_stops_before_it_is_too_steep_or_too_deep() {
         let plan = plan();
-        let (layers, _, done) = hold(&plan, Vec2::new(40.0, 40.0), 0.025, 2000);
-        assert!(done < 2000);
-        let steepest = |l: &HashMap<IVec2, Layer>| (0..plan.points * plan.points).map(|k| l[&IVec2::ZERO].sum(&plan, k, [0.0; 3]).1.length()).fold(0.0, f32::max);
-        assert!((0.8..0.95).contains(&steepest(&layers)), "{}", steepest(&layers));
-        let (layers, _, _) = hold(&plan, Vec2::new(40.0, 40.0), -0.025, 2000);
-        assert!(steepest(&layers) < 0.95);
+        for kind in [Kind::Raise, Kind::Lower] {
+            let mut layers = land(&plan, |_| 10.0);
+            assert_eq!(hold(&plan, &mut layers, kind, Vec2::splat(40.0), 4.0, 400).1, Some(STEEP));
+            let steepest = (60..100).map(|x| (high(&plan, &layers, x + 1, 80) - high(&plan, &layers, x - 1, 80)).abs()).fold(0.0, f32::max);
+            assert!((0.85..0.941).contains(&steepest), "{steepest}");
+        }
+        let mut layers = land(&plan, |_| 1.0);
+        assert_eq!(hold(&plan, &mut layers, Kind::Lower, Vec2::splat(40.0), 8.0, 400).1, Some(SEA));
+        assert!(high(&plan, &layers, 80, 80) >= LOWEST);
+        assert_eq!(hold(&plan, &mut land(&plan, |_| 0.4), Kind::Raise, Vec2::splat(40.0), 8.0, 3), (0, Some(SEA)), "the beach stays");
+        assert_eq!(hold(&plan, &mut land(&plan, |_| 9.0), Kind::Raise, Vec2::new(-128.0, 10.0), 8.0, 3), (0, Some(COMING)));
+    }
+
+    #[test]
+    fn smooth_takes_the_bumps_and_flatten_the_slope() {
+        let plan = plan();
+        let mut layers = land(&plan, bumpy);
+        let rough = |l: &Layers| (74..86).map(|x| (high(&plan, l, x + 1, 80) - high(&plan, l, x, 80)).abs()).fold(0.0, f32::max);
+        let before = rough(&layers);
+        hold(&plan, &mut layers, Kind::Smooth, Vec2::splat(40.0), 6.0, 100);
+        assert!(rough(&layers) < before * 0.25, "{} of {before}", rough(&layers));
+        // A hillside of eleven degrees.
+        let mut layers = land(&plan, |p| 20.0 + p.x as f32 * 0.1);
+        hold(&plan, &mut layers, Kind::Flatten, Vec2::splat(40.0), 8.0, 150);
+        let level: Vec<f32> = (76..=84).map(|x| high(&plan, &layers, x, 80)).collect();
+        assert!(level.iter().all(|h| (h - 28.0).abs() < 0.05), "{level:?}");
+    }
+
+    #[test]
+    fn a_stroke_goes_to_kora_and_back_and_undo_leaves_nothing() {
+        let plan = plan();
+        let mut layers = land(&plan, bumpy);
+        let as_baked = file(&plan, &layers, IVec2::ZERO);
+        hold(&plan, &mut layers, Kind::Raise, Vec2::splat(40.0), 4.0, 30);
+        let (name, words) = finish(&mut layers).unwrap();
+        let made = file(&plan, &layers, IVec2::ZERO);
+        assert_ne!(made, as_baked);
+        let text = serde_json::to_string(&words).unwrap();
+        assert!(text.len() < 2500, "{} letters", text.len());
+        // The list came before the stroke was in it: it stays. Then with it, then after an undo.
+        let area = |list: &[(&str, &Value)]| Strokes(HashMap::from([("isle".to_string(), list.iter().map(|(n, w)| (n.to_string(), (*w).clone())).collect())]));
+        assert!(sort_out(&mut layers, &area(&[]), "isle").is_none());
+        assert!(sort_out(&mut layers, &area(&[(&name, &words)]), "isle").is_none());
+        assert_eq!(file(&plan, &layers, IVec2::ZERO), made);
+        assert!(sort_out(&mut layers, &area(&[]), "isle").is_some());
+        assert_eq!(file(&plan, &layers, IVec2::ZERO), as_baked);
+        // Another game hears of it for the first time.
+        let mut other = land(&plan, bumpy);
+        assert!(sort_out(&mut other, &area(&[(&name, &serde_json::from_str(&text).unwrap())]), "isle").is_some());
+        assert_eq!(file(&plan, &other, IVec2::ZERO), made);
+        // Under another name it is the same ground, and what cannot be read is nothing.
+        assert!(sort_out(&mut other, &area(&[("_ground_0_0500_0500", &words), ("_ground_9", &json!({ "by": "?" }))]), "isle").is_none());
+        assert_eq!((file(&plan, &other, IVec2::ZERO), other.strokes.len()), (made, 1));
+    }
+
+    #[test]
+    fn what_is_built_stays_and_no_step_shows_beside_it() {
+        let locks = [Lock { at: Vec2::ZERO, round: 5.0, why: BUILT }];
+        assert_eq!(strength(&locks, None, Vec2::new(4.0, 0.0)), (0.0, Some(BUILT)));
+        assert_eq!(strength(&locks, None, Vec2::new(9.0, 0.0)), (1.0, None));
+        let mut last = 0.0;
+        for k in 0..40 {
+            let s = strength(&locks, None, Vec2::new(5.0 + k as f32 * 0.1, 0.0)).0;
+            assert!(s >= last && s - last < 0.06);
+            last = s;
+        }
+        assert_eq!(strength(&[], Some(60.0), Vec2::new(-61.0, 20.0)).1, Some(COVE));
+        assert_eq!(strength(&[], None, Vec2::ZERO), (1.0, None));
+    }
+
+    #[test]
+    fn whoever_keeps_a_height_hears_how_much() {
+        let moved = Moved { least: IVec2::new(10, 20), size: IVec2::new(3, 2), by: vec![0.0, 1.0, 2.0, 0.0, 1.0, 2.0], now: vec![5.0; 6], hand: true };
+        assert_eq!(moved.at(Vec2::new(5.75, -10.25)), Some((1.5, 5.0)));
+        assert_eq!(moved.at(Vec2::new(5.0, -10.0)), None, "nothing changed there");
+        assert_eq!(moved.at(Vec2::new(5.75, 10.25)), None);
     }
 
     #[test]
@@ -511,11 +1034,5 @@ mod tests {
         assert_eq!(along(9.0, 5.0, 6.0, false), 0.0, "high over it");
         assert_eq!(along(5.2, 5.0, 4.0, false), 0.0, "whoever flies does not fall with it");
         assert_eq!(along(2.0, 5.0, 6.0, true), 0.0, "in a hall under the hill");
-    }
-
-    #[test]
-    fn a_tile_that_is_not_there_stops_it() {
-        let plan = plan();
-        assert_eq!(hold(&plan, Vec2::new(-128.0, 10.0), 0.02, 3).2, 0);
     }
 }

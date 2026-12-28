@@ -11,7 +11,7 @@ use serde::Deserialize;
 
 use super::offscreen::Picture;
 use super::origin::Origin;
-use super::tiles::brush::Brush;
+use super::tiles::brush::{Brush, Kind};
 use crate::messages::ToGame;
 use crate::state::AppState;
 
@@ -29,9 +29,9 @@ struct Spot {
     name: String,
     pos: [f32; 3],
     target: [f32; 3],
-    /// Hold the ground brush there: x, z, how wide, and up or down. It tells the log how that went.
+    /// Hold the ground brush there: x, z, how wide, and which one. It tells the log how that went.
     #[serde(default)]
-    brush: Option<[f32; 4]>,
+    brush: Option<(f32, f32, f32, Kind)>,
 }
 
 #[derive(Resource)]
@@ -91,11 +91,11 @@ fn go_round(
         return;
     };
     let gone = now.saturating_duration_since(since).as_secs_f32();
-    if let Some([x, z, wide, push]) = spot.brush {
+    if let Some((x, z, wide, kind)) = spot.brush {
         let off = origin.here(IVec2::ZERO);
         let [settle, hold, rest] = BRUSH;
         let held = (settle..settle + hold).contains(&gone);
-        *brush = Brush { on: gone < settle + hold + rest, at: Some(Vec3::new(x + off.x, spot.pos[1], z + off.y)), wide, push: if held { push } else { 0.0 } };
+        *brush = Brush { on: gone < settle + hold + rest, at: Some(Vec3::new(x + off.x, spot.pos[1], z + off.y)), wide, kind, held, ..default() };
         if gone < settle + hold + rest {
             return;
         }

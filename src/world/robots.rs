@@ -132,7 +132,7 @@ impl Plugin for RobotsPlugin {
             .add_systems(OnEnter(AppState::Building), send_for)
             .add_systems(
                 Update,
-                (find_bays, stand.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)), glow).chain(),
+                (find_bays, stand.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)), lift.after(super::tiles::brush::paint), glow).chain(),
             )
             .add_systems(FixedUpdate, (hit, mend, step).chain().run_if(in_state(AppState::Playing)));
     }
@@ -396,6 +396,23 @@ fn stand(
         });
     }
     info!("robots: {} stand, the first at {:.1}", spots.len(), spots[0].translation);
+}
+
+/// The ground under them rises or sinks: `tiles/brush.rs`.
+fn lift(origin: Res<Origin>, mut moved: MessageReader<super::tiles::brush::Moved>, mut robots: Query<&mut Robot>, mut parts: Query<&mut Transform, With<Belongs>>) {
+    let off = origin.here(IVec2::ZERO);
+    for m in moved.read() {
+        for mut robot in &mut robots {
+            let up = m.at(robot.stands.translation.xz() - off).map_or(0.0, |(by, _)| by);
+            robot.stands.translation.y += up;
+            for part in &robot.parts {
+                let Ok(mut at) = parts.get_mut(part.body) else { continue };
+                // Whole ones go with their feet; what lies about goes with the ground it lies on.
+                let by = if matches!(part.hold, Hold::Fast | Hold::Back(..)) { up } else { m.at(at.translation.xz() - off).map_or(0.0, |(by, _)| by) };
+                at.translation.y += by;
+            }
+        }
+    }
 }
 
 /// One bumps into what stands, and it does not mind what lies about.

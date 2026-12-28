@@ -222,7 +222,7 @@ impl Part {
 
 /// The shapes, and what is known of the heaths near by.
 #[derive(Resource)]
-pub(super) struct Heaths {
+pub struct Heaths {
     rule: HeathRule,
     /// None of either where its switch is off.
     trees: Vec<(Vec<Part>, Option<Collider>)>,

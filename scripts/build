@@ -91,7 +91,12 @@ def kinds(state):
     return sorted({*own, *state["models"]})
 
 
+GROUND = "_ground_"  # strokes of the ground brush: they stand in the same list
+
+
 def shown(name, t):
+    if name.startswith(GROUND):
+        return f"a stroke of the ground: {t['brush']} at {t['at'][0]:.0f} {t['at'][1]:.0f}, {t['wide']:.0f} m wide"
     high = f"{t['high']:.2f}" if t.get("high") is not None else "ground"
     return f"{name}: {t['model']} at {t['at'][0]:.2f} {t['at'][1]:.2f}, high {high}, turn {t['turn']:.0f}, size {t['size']:.2f}" + (f", solid {t['solid']}" if "solid" in t else "")
 
@@ -175,9 +180,11 @@ def main():
                 print(f"  FAULT {n}: {why}")
     elif what == "list":
         state = ask("/api/build")
-        for n, t in sorted(state["areas"].get(area, {}).items()):
+        all_ = state["areas"].get(area, {})
+        for n, t in sorted(all_.items()):
             print(shown(n, t))
-        print(f"{len(state['areas'].get(area, {}))} things in {area}" + (", not saved yet" if area in state["unsaved"] else ", saved") + (f"; undo takes back {', '.join(state['last']['names'])} by {state['last']['by']}" if state["last"] else ""))
+        strokes = sum(n.startswith(GROUND) for n in all_)
+        print(f"{len(all_) - strokes} things in {area}, {strokes} strokes of the ground" + (", not saved yet" if area in state["unsaved"] else ", saved") + (f"; undo takes back {', '.join(state['last']['names'])} by {state['last']['by']}" if state["last"] else ""))
     elif what == "models":
         print(", ".join(kinds(ask("/api/build"))))
     elif what == "place" and rest:
@@ -255,12 +262,13 @@ def main():
                 if not os.path.isdir(os.path.join(ASSETS, "areas", its)):
                     print(f"NOTE there is no area {its} in this folder")
                     continue
-                models = {t["model"] for t in things.values()} & {m[:-4] for m in os.listdir(os.path.join(KEPT, "models")) if m.endswith(".glb")} if os.path.isdir(os.path.join(KEPT, "models")) else set()
+                models = {t["model"] for t in things.values() if "model" in t} & {m[:-4] for m in os.listdir(os.path.join(KEPT, "models")) if m.endswith(".glb")} if os.path.isdir(os.path.join(KEPT, "models")) else set()
                 os.makedirs(os.path.join(ASSETS, "things/placed"), exist_ok=True)
                 shutil.copyfile(os.path.join(KEPT, f), os.path.join(ASSETS, "things/placed", its + ".json"))
                 for m in sorted(models):
                     shutil.copyfile(os.path.join(KEPT, "models", m + ".glb"), os.path.join(ASSETS, "things/kit", m + ".glb"))
-                print(f"{its}: {len(things)} things" + (f", and the models {', '.join(sorted(models))}" if models else ""))
+                strokes = sum(n.startswith(GROUND) for n in things)
+                print(f"{its}: {len(things) - strokes} things, {strokes} strokes of the ground" + (f", and the models {', '.join(sorted(models))}" if models else ""))
     else:
         stop(__doc__)
 

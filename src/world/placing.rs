@@ -5,6 +5,8 @@
 //! kind while nothing is held or looked at. Wheel: turn, with Shift the size, with Alt the height. X away with it, Z undo, F5 save.
 //! The right button, or Esc by way of the menu, lets go: what was carried is back where it was.
 //!
+//! G: the ground brush (`tiles/brush.rs`) instead of things, and back. Hold the button; the wheel chooses which, with Alt how wide.
+//!
 //! It is also asked where the player stands and what they look at, for `scripts/build --here` on kora.
 
 use avian3d::prelude::*;
@@ -17,7 +19,7 @@ use serde_json::json;
 
 use super::day::Now;
 use super::origin::Origin;
-use super::tiles::brush::Brush;
+use super::tiles::brush::{Brush, Kind};
 use super::things::{Placed, Put, Shell, Thing, is_land};
 use crate::area::{CurrentArea, InArea};
 use crate::messages::{ToGame, ToUi};
@@ -25,6 +27,8 @@ use crate::player::{CameraSystems, IntentSystems, Player, PlayerCamera, PlayerIn
 use crate::state::{AppState, PanelOpen};
 use crate::switches::Switches;
 
+/// Lower is raise with Shift.
+const KINDS: [Kind; 3] = [Kind::Raise, Kind::Smooth, Kind::Flatten];
 /// How far the hand reaches, and how far a thing is held where there is nothing to put it on.
 const REACH: f32 = 60.0;
 const HELD: f32 = 7.0;
@@ -43,6 +47,7 @@ struct Placing {
     on: bool,
     kinds: Vec<String>,
     kind: usize,
+    brush: usize,
     carry: Option<Carry>,
     /// What one looks at.
     aimed: Option<String>,
@@ -68,6 +73,8 @@ pub struct Shown {
     pub fault: Option<String>,
     /// Big ones close by, that cost time.
     pub heavy: usize,
+    /// The ground brush, while it is in the hand: which, how wide, how many strokes there are, and why it does nothing here.
+    pub ground: Option<(Kind, f32, usize, Option<&'static str>)>,
 }
 
 /// One of the edges of the frame round what one looks at or carries; the dark ones lie behind the bright, so that it shows
@@ -191,7 +198,8 @@ fn work(
     let placing = &mut *placing;
     let notches: f32 = wheel.read().map(|w| if w.y != 0.0 { w.y.signum() } else { -w.x.signum() * (w.x != 0.0) as u8 as f32 }).sum();
     let pressed = buttons.as_ref().is_some_and(|b| b.pressed(MouseButton::Left));
-    (brush.at, brush.push) = (None, 0.0);
+    let was_held = std::mem::take(&mut brush.held);
+    brush.at = None;
     if panel.0 {
         let_go(placing, &mut all);
         return;
@@ -204,24 +212,44 @@ fn work(
     let now = time.elapsed_secs();
 
     let carried = all.carried.as_ref().map(|c| c.0.clone());
-    let (wall, aimed, what) = looked_at(&eye, &space, *body, carried.as_deref(), &shells, &things);
+    let (wall, aimed, _) = looked_at(&eye, &space, *body, carried.as_deref(), &shells, &things);
     let at = eye.translation + *eye.forward() * wall.unwrap_or(HELD);
     let spot = |up: f32| {
         let off = origin.here(IVec2::ZERO);
         ([at.x - off.x, at.z - off.y], Some(at.y + up))
     };
 
-    // A first try, that keeps nothing: `tiles/brush.rs`.
     if keys.just_pressed(KeyCode::KeyG) {
         brush.on = !brush.on;
         let_go(placing, &mut all);
+        tell(placing, &mut all, &area.id, 0.0, &mut ui);
     }
     if brush.on {
         placing.aimed = None;
-        brush.at = Some(at).filter(|_| what.is_some_and(|e| is_land(e, &names, &parents)));
-        brush.push = if !pressed { 0.0 } else if shift { -1.0 } else { 1.0 };
-        if alt && notches != 0.0 {
-            brush.wide = (brush.wide + notches).clamp(2.0, 16.0);
+        // What stands in the way does not matter: the ground behind or under it is meant. The cove has another ground.
+        let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
+        let cove = area.def.own_ground.is_some_and(|half| wall.is_some() && (at.xz() - origin.here(IVec2::ZERO)).abs().max_element() < half);
+        let land = || space.cast_ray_predicate(eye.translation, eye.forward(), REACH, true, &filter, &|e| is_land(e, &names, &parents)).map(|h| eye.translation + *eye.forward() * h.distance);
+        brush.at = if cove { Some(at) } else { land() };
+        if notches != 0.0 && !pressed {
+            if alt {
+                brush.wide = (brush.wide + notches).clamp(2.0, 16.0);
+            } else {
+                placing.brush = (placing.brush as i32 - notches as i32).rem_euclid(KINDS.len() as i32) as usize;
+            }
+        }
+        // Never another one in the middle of a stroke.
+        if !(pressed && was_held) {
+            brush.kind = match KINDS[placing.brush] {
+                Kind::Raise if shift => Kind::Lower,
+                kind => kind,
+            };
+        }
+        brush.held = pressed;
+        if !pressed && keys.just_pressed(KeyCode::F5) {
+            ui.write(ToUi::SavePlaced);
+        } else if !pressed && keys.just_pressed(KeyCode::KeyZ) {
+            ui.write(ToUi::UndoPlaced);
         }
         return;
     }
@@ -318,7 +346,7 @@ fn work(
 #[allow(clippy::too_many_arguments)]
 fn show(
     mut commands: Commands,
-    placing: Res<Placing>,
+    (placing, brush): (Res<Placing>, Res<Brush>),
     all: Res<Placed>,
     eye: Single<&Transform, (With<PlayerCamera>, Without<Frame>)>,
     things: Query<(&Put, &Transform), (Without<Frame>, Without<PlayerCamera>)>,
@@ -337,6 +365,7 @@ fn show(
         fault: name.and_then(|n| all.faults.get(n)).cloned().or_else(|| all.faults.iter().min().map(|(n, why)| format!("{n}: {why}"))),
         heavy: things.iter().filter(|(p, at)| p.weight >= BIG && at.translation.distance(eye.translation) < CLOSE).count(),
         thing,
+        ground: brush.on.then(|| (brush.kind, brush.wide, brush.strokes, brush.why)),
     });
     if *told != now {
         ui.write(ToUi::Placing { now: now.clone() });

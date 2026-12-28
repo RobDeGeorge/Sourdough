@@ -161,7 +161,7 @@ impl Plugin for GrovePlugin {
             .add_systems(OnEnter(AppState::Building), begin)
             .add_systems(
                 Update,
-                (gather, (move_along, stand, step).chain().after(super::tiles::fall_behind)).run_if(resource_exists::<Growing>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)),
+                (gather, (move_along, lift, stand, step).chain().after(super::tiles::fall_behind)).run_if(resource_exists::<Growing>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)),
             );
     }
 }
@@ -371,6 +371,23 @@ fn move_along(mut growing: ResMut<Growing>, mut shifts: MessageReader<super::ori
     if off != Vec3::ZERO {
         let growing = &mut *growing;
         growing.lots.values_mut().chain(growing.old.values_mut()).flat_map(|m| &mut m.ones).for_each(|one| one.at.translation -= off);
+    }
+}
+
+/// The ground rises or sinks under them by hand: they go along until they are grown anew.
+fn lift(mut growing: ResMut<Growing>, origin: Res<Origin>, mut moved: MessageReader<super::tiles::brush::Moved>, mut drawn: Query<&mut Transform>) {
+    let off = origin.here(IVec2::ZERO);
+    for m in moved.read() {
+        let growing = &mut *growing;
+        for one in growing.lots.values_mut().chain(growing.old.values_mut()).flat_map(|m| &mut m.ones) {
+            let Some((by, _)) = m.at(one.at.translation.xz() - off) else { continue };
+            one.at.translation.y += by;
+            for part in one.parts.iter().chain(&one.solid) {
+                if let Ok(mut at) = drawn.get_mut(*part) {
+                    at.translation.y += by;
+                }
+            }
+        }
     }
 }
 

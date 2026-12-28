@@ -18,6 +18,7 @@ use super::net::{Failed, Heard, Net};
 use super::{Panel, keep, unattended};
 use crate::messages::{ToGame, ToUi};
 use crate::world::placing::Shown;
+use crate::world::tiles::brush::{GROUND, Kind};
 use crate::world::things::{Thing, plain};
 
 type Things = HashMap<String, Value>;
@@ -179,6 +180,10 @@ impl Book {
         }
         let was: Things = serde_json::from_value(said["set"].clone()).unwrap_or_default();
         lay(&mut self.areas, said["area"].as_str().unwrap_or(&change.area), &was);
+        // One of the ground: what stood there went along with it.
+        if was.keys().any(|n| n.starts_with(GROUND)) {
+            return Some("Taken back: one stroke of the ground".into());
+        }
         let names: Vec<&String> = was.keys().collect();
         let who = match said["by"].as_str() {
             Some("game") | None => String::new(),
@@ -241,6 +246,7 @@ fn hear_game(mut events: MessageReader<ToUi>, mut book: ResMut<Book>, here: Res<
                 let words = |t: &Option<Thing>| t.as_ref().and_then(|t| serde_json::to_value(t).ok()).unwrap_or(Value::Null);
                 book.note(area, set.iter().map(|(n, t)| (n.clone(), words(t))).collect(), false, false);
             }
+            ToUi::Shaped { area, set } => book.note(area, set.iter().map(|(n, w)| (n.clone(), w.clone())).collect(), false, false),
             ToUi::UndoPlaced => book.note(&here.area.clone(), default(), true, false),
             ToUi::SavePlaced => book.note(&here.area.clone(), default(), false, true),
             ToUi::Pointed { ask, here } => {
@@ -415,6 +421,32 @@ fn tell_panel(book: Option<Res<Book>>, mut events: MessageReader<ToUi>, panel: R
 
 fn words(now: &Shown, waiting: usize, unsaved: bool) -> [String; ROWS] {
     let mut out: [String; ROWS] = default();
+    let kept = match (waiting, unsaved) {
+        (0, false) => "saved".to_string(),
+        (0, true) => "not saved yet".into(),
+        (1, _) => "1 change waits for kora".into(),
+        (n, _) => format!("{n} changes wait for kora"),
+    };
+    if let Some((kind, wide, strokes, why)) = now.ground {
+        out[0] = format!("ground: {}", format!("{kind:?}").to_lowercase());
+        out[1] = format!("{wide:.0} m wide");
+        out[2] = match strokes {
+            0 => "nothing shaped here yet".into(),
+            1 => format!("1 stroke here, {kept}"),
+            n => format!("{n} strokes here, {kept}"),
+        };
+        let hold = match kind {
+            Kind::Raise => "Hold click  raise, with Shift lower",
+            Kind::Lower => "Hold click  lower",
+            Kind::Smooth => "Hold click  smooth the bumps",
+            Kind::Flatten => "Hold click  as high as where you begin",
+        };
+        for (line, keys) in out[3..].iter_mut().zip([hold, "Wheel       raise, smooth, flatten", "Alt+wheel   wider or narrower", "Z undo    F5 save    G things    M leave"]) {
+            *line = keys.into();
+        }
+        out[ROWS - 2] = why.unwrap_or_default().into();
+        return out;
+    }
     match &now.thing {
         Some((name, t)) => {
             out[0] = if now.carried { format!("carrying {name}") } else { name.clone() };
@@ -425,18 +457,13 @@ fn words(now: &Shown, waiting: usize, unsaved: bool) -> [String; ROWS] {
             out[1] = format!("{} of {}, the wheel chooses", now.which[0], now.which[1]);
         }
     }
-    out[2] = format!("{} things here, {}", now.standing, match (waiting, unsaved) {
-        (0, false) => "saved".into(),
-        (0, true) => "not saved yet".into(),
-        (1, _) => "1 change waits for kora".into(),
-        (n, _) => format!("{n} changes wait for kora"),
-    });
+    out[2] = format!("{} things here, {kept}", now.standing);
     let keys: &[&str] = if now.carried {
         &["Click       put it down", "Wheel       turn it", "Shift+wheel size    Alt+wheel height", "Right click let go    X away with it"]
     } else if now.thing.is_some() {
         &["Click       take it up", "Wheel       turn it", "Shift+wheel size    Alt+wheel height", "X away with it    E a new one", "Z undo    F5 save    M leave"]
     } else {
-        &["E           a new one in the hand", "Z undo    F5 save    M leave"]
+        &["E           a new one in the hand", "G           the ground itself", "Z undo    F5 save    M leave"]
     };
     for (line, keys) in out[3..].iter_mut().zip(keys) {
         *line = (*keys).into();

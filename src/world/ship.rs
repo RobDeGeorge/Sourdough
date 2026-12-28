@@ -86,6 +86,11 @@ impl Ship {
         &self.craft
     }
 
+    /// The ground under her rose or sank: `tiles/brush.rs`.
+    pub fn lift(&mut self, by: f32) {
+        self.craft.pos.y += by;
+    }
+
     /// Put down somewhere for a picture: x, y, z and where her bow points. In water she floats, on land she stands.
     #[cfg(feature = "autotest")]
     pub fn park(&mut self, [x, y, z, heading]: [f32; 4]) {
