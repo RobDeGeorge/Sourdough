@@ -827,7 +827,12 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
     let began = bevy::platform::time::Instant::now();
     let clock = PROBE.elapsed().as_secs_f32();
     let waiting = near.len();
+    // Once this frame has handed over enough, the rest may still begin to grow.
+    let mut full = false;
     'all: for s in near {
+        if full && (one_thread || coming >= MEADOWS_AT_ONCE || meadows.get(&s).is_some_and(|m| m.coming.is_some() || m.left.is_some())) {
+            continue;
+        }
         let Some(points) = land.points(plan, &raws, s) else { continue };
         let meadow = meadows.entry(s).or_default();
         if meadow.t[0] == 0.0 { meadow.t[0] = clock; meadow.from = away(&s); }
@@ -892,7 +897,8 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
                 println!("MEADOW {clock:.2} from {:.0} at {:.0} ahead {:.0} wait {:.2} grow {:.2} hand {:.2} queue {waiting} high {high:.0} lead {:.0} parts {} points {} left {}", meadow.from, away(&s), soon(&s), b - a, c - b, clock - c, land.lead.length(), meadow.parts.len(), meadow.points, meadow.left.as_ref().map_or(0, |l| l.len()));
             }
             if began.elapsed().as_secs_f32() > PER_FRAME || !one_thread && handed > super::grove::HANDED {
-                break 'all;
+                full = true;
+                continue 'all;
             }
         }
     }
