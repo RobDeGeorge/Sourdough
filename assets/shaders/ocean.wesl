@@ -14,7 +14,7 @@ struct Ocean {
     other: vec4<f32>, // xyz towards the moon that is not lighting the world, w how bright it is
     beam: vec4<f32>,  // where the ship's lamp is, w how strong: as bright as it should be this far off, squared. 0 is out
     beam_way: vec4<f32>, // which way it shines, w cosine of how wide
-    beam_color: vec4<f32>,
+    beam_color: vec4<f32>, // w how far it gets before rock stops it
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> ocean: Ocean;
@@ -281,7 +281,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
         let inside = clamp((dot(way, ocean.beam_way.xyz) - ocean.beam_way.w) / max(1.0 - ocean.beam_way.w, 0.0001), 0.0, 1.0);
         let into = inside * inside;
         if into > 0.0 {
-            lamp = ocean.beam_color.rgb * into * min(ocean.beam.w / max(far2, 60.0), 3.0);
+            lamp = ocean.beam_color.rgb * into * min(ocean.beam.w / max(far2, 60.0), 3.0) * (1.0 - smoothstep(0.75, 1.0, sqrt(far2) / max(ocean.beam_color.w, 1.0)));
             // Far off the ripples are smaller than a dot of the picture: what they do is evened out.
             let side = vec3<f32>(-lean.x * 1.6 - fine.x, 1.0, -lean.y * 1.6 - fine.y);
             let turned = max(dot(normalize(side), -way), 0.0);
@@ -324,7 +324,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     let near = 1.0 - smoothstep(1.5, 9.0, shore);
     // The edge of the sheet carries a thin bright line of bubbles.
     let edge = sheet + noise2(place * 3.0) * 0.006;
-    let lip = smoothstep(0.0, 0.006, edge) * (1.0 - smoothstep(0.008, 0.040 + 0.02 * noise2(place * 1.1), edge));
+    var lip = smoothstep(0.0, 0.006, edge) * (1.0 - smoothstep(0.008, 0.040 + 0.02 * noise2(place * 1.1), edge));
+    // Bubbles come from waves: none where hardly any get in, in a tide pool, a still lagoon or in the lee of the island.
+    lip *= smoothstep(0.30, 0.60, in.uv.y);
     let foam = clamp(front * 0.95 + trail * web * 0.75 * near + lip * (0.55 + 0.4 * web) + froth * 0.9, 0.0, 1.0);
     let foam_light = ocean.foam.rgb * (air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04 + lamp * 0.55);
     // Foam is white; the evening only tints it.

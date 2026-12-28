@@ -9,15 +9,13 @@ use bevy::light::NotShadowCaster;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
-use super::air::unsteady;
+use super::camp;
 use super::collision;
-use super::day::Now;
 use super::lights::FIRELIT;
 use super::origin::Origin;
 use super::painted::{LandPaint, Painted, dressed};
 use super::slates;
 use super::tiles::{Land, Plan};
-use crate::player::PlayerCamera;
 use crate::area::{AreaHandles, CurrentArea, InArea, Lore, SolidDef};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
@@ -27,13 +25,12 @@ const PLACE: &str = "workshop";
 /// Metres from which tools and shavings cannot be made out.
 const SMALL: f32 = 45.0;
 /// The flame of the lantern on its hook, from the middle of the yard: blender/yard.py. The area's own
-/// lamps are all given away (`MAX_LAMPS`), so this is one of the engine's.
+/// lamps are all given away (`MAX_LAMPS`), so this is one of the engine's;
+/// E and the hour turn it: `camp.rs`.
 const LAMP: Vec3 = Vec3::new(-2.77, 1.74, 7.78);
 /// The shed: its middle from the middle of the yard, and half its size.
 const SHED: [Vec2; 2] = [Vec2::new(-4.1, 7.1), Vec2::new(4.3, 3.0)];
 const LUMENS: f32 = 60_000.0;
-/// Metres within which its light throws shadows.
-const SHADOWS_WITHIN: f32 = 16.0;
 
 pub struct YardPlugin;
 
@@ -41,7 +38,6 @@ impl Plugin for YardPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Model>())
             .add_systems(OnEnter(AppState::Building), send_for)
-            .add_systems(Update, burn.run_if(resource_exists::<Now>.and_then(resource_exists::<CurrentArea>)))
             .add_systems(Update, set_up.run_if(resource_exists::<Model>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)));
     }
 }
@@ -52,24 +48,6 @@ struct Model(Handle<Gltf>);
 fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
     if area.def.tiles && switches.on("yard") {
         commands.insert_resource(Model(assets.load(MODEL)));
-    }
-}
-
-#[derive(Component)]
-struct ShedLamp;
-
-/// It is lit with the lanterns of the dock.
-fn burn(now: Res<Now>, area: Res<CurrentArea>, time: Res<Time>, eye: Query<&GlobalTransform, With<PlayerCamera>>, mut lamps: Query<(&mut PointLight, &GlobalTransform, &mut Visibility), With<ShedLamp>>) {
-    for (mut light, at, mut seen) in &mut lamps {
-        let lit = now.lamps.get(area.layout.beacons.len()).copied().unwrap_or(0.0);
-        seen.set_if_neq(if lit > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
-        if lit > 0.0 {
-            light.intensity = LUMENS * lit * unsteady(31, 1.0, time.elapsed_secs_wrapped());
-            let near = eye.single().is_ok_and(|e| e.translation().distance(at.translation()) < SHADOWS_WITHIN);
-            if light.shadow_maps_enabled != near {
-                light.shadow_maps_enabled = near;
-            }
-        }
     }
 }
 
@@ -172,16 +150,8 @@ fn set_up(
         }
     }
     let yard = commands.spawn((InArea, Name::new("Yard"), Switch::new("yard"), Transform::from_translation(place), Visibility::default())).id();
-    commands.spawn((
-        ShedLamp,
-        Name::new("Shed_Lamp"),
-        PointLight { color: Color::linear_rgb(1.0, 0.56, 0.15), intensity: 0.0, range: 12.0, radius: 0.05, shadow_maps_enabled: false, shadow_depth_bias: 0.06, ..default() },
-        // Only what stands in the yard throws shadows from it: with all the grass and the trees round
-        // about it cost more than the rest of the yard. The fire has this layer too, out of reach.
-        FIRELIT,
-        Transform::from_translation(LAMP),
-        ChildOf(yard),
-    ));
+    let glass = gltf.named_materials.get("Lantern_Glass").and_then(|m| paints.get(&m.id())).cloned();
+    camp::light_as(&mut commands, &mut painted, yard, "shed_lantern", LAMP, [None, glass], (LUMENS, 12.0));
     let mut count = 0;
     for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
         let name = node.name.as_str();

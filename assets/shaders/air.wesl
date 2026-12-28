@@ -313,6 +313,17 @@ fn open_water(dir: vec3<f32>, deep: f32) -> vec3<f32> {
         + min(air.moon_color.rgb, vec3<f32>(1.5)) * vec3<f32>(0.05, 0.11, 0.10) * near) * left;
 }
 
+// The pattern of the light shafts. The sky is not told LARGE as sea and ground are, so by `noise2` it had other
+// shafts than they: a hard band between the end of the bed and the surface. This is the same for all of them.
+fn shafts_at(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = p - i;
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = mix(hash2(i), hash2(i + vec2<f32>(1.0, 0.0)), u.x);
+    let b = mix(hash2(i + vec2<f32>(0.0, 1.0)), hash2(i + vec2<f32>(1.0, 1.0)), u.x);
+    return mix(a, b, u.y) * 2.0 - 1.0;
+}
+
 // What the sea does to a thing seen from under water, and the light that comes down in it.
 fn through_sea(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>, deep: f32) -> vec3<f32> {
     let line = at - eye;
@@ -335,7 +346,7 @@ fn through_sea(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>, deep: f32) -> ve
             let q = eye + dir * far;
             let down = max(deep - dir.y * far, 0.0);
             let top = q.xz + lean * down;
-            let n = noise2(top * 1.3 + globals.time * 0.13) * 0.6 + noise2(top * 3.1 - globals.time * 0.17) * 0.4;
+            let n = shafts_at(top * 1.3 + globals.time * 0.13) * 0.6 + shafts_at(top * 3.1 - globals.time * 0.17) * 0.4;
             // Softly where the curtain meets a thing.
             shafts += smoothstep(0.12, 0.75, n) * exp(-down * 0.28 - far * 0.10) * smoothstep(0.0, 1.2, wet - far);
         }
