@@ -138,7 +138,7 @@ mod tests {
     /// The lowest and the highest of it, as it stands.
     fn heights(name: &str) -> (f32, f32) {
         let (_, solid, at, _) = BITS.iter().find(|b| b.name == name).unwrap().made();
-        let around = solid.aabb(at.translation, at.rotation);
+        let around = solid.aabb(at.translation, at.rotation, 0.0);
         (around.min.y as f32, around.max.y as f32)
     }
 

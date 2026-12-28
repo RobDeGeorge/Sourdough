@@ -21,6 +21,9 @@ pub struct MovesRecipe {
     pub slide_to: f32,
     /// What it gives at the start; all of it again only after `slide_rest` seconds.
     pub slide_push: f32,
+    /// The push drives nobody past this speed, or hopping from slide to slide would go faster for ever.
+    /// What a slope has given on top of it stays.
+    pub slide_push_to: f32,
     pub slide_rest: f32,
     /// What it loses each second on the level, and the most it reaches downhill.
     pub slide_drag: f32,
@@ -49,6 +52,7 @@ impl Default for MovesRecipe {
             slide_from: 6.0,
             slide_to: 3.0,
             slide_push: 2.0,
+            slide_push_to: 10.4,
             slide_rest: 1.6,
             slide_drag: 3.4,
             slide_most: 17.0,
@@ -73,6 +77,7 @@ impl Recipe for MovesRecipe {
             (&mut self.slide_from, 3.0, 12.0),
             (&mut self.slide_to, 0.5, 6.0),
             (&mut self.slide_push, 0.0, 8.0),
+            (&mut self.slide_push_to, 3.0, 20.0),
             (&mut self.slide_rest, 0.0, 10.0),
             (&mut self.slide_drag, 0.2, 20.0),
             (&mut self.slide_most, 6.0, 30.0),
@@ -176,7 +181,7 @@ impl Moves {
         let flat = m.vel.with_y(0.0);
         if m.ground.is_some() && (ask.crouch || self.wants > 0.0) && flat.length() >= r.slide_from {
             let push = r.slide_push * (self.rested / r.slide_rest.max(0.01)).min(1.0);
-            m.vel = flat.normalize() * (flat.length() + push).min(r.slide_most.max(flat.length()));
+            m.vel = flat.normalize() * (flat.length() + push).min(r.slide_push_to.max(flat.length()));
             m.crouch();
             (self.doing, self.bent, self.wants) = (Doing::Sliding, true, 0.0);
             return self.slide(m, solids, Ask { crouch: false, ..ask }, r, dt);
@@ -316,7 +321,8 @@ mod tests {
                         let ask = Ask { way: Vec3::X, sprint, jump, crouch };
                         if !moves.advance(&mut m, &both, ask, &r, TICK) {
                             let wish = carried(&m, ask, Vec3::X * if m.low { 2.0 } else if sprint { RUN } else { 4.6 });
-                            motion::advance(&mut m, if m.low { &both.low } else { &both.tall }, wish, jump, TICK);
+                            let solids = if m.low { &both.low } else { &both.tall };
+                            motion::advance(&mut m, solids, wish, jump, TICK);
                         }
                         (m, moves)
                     })
@@ -403,9 +409,11 @@ mod tests {
 
     #[test]
     fn there_must_be_room_on_top() {
-        // A second wall stands on the first.
+        // A second wall stands on the first, its face 0.1 further in: so far one may come, and no further.
         let path = run(&mut world([wall(1.1, 6.0), block(Vec3::new(6.0, 3.0, 6.0), Vec3::new(3.1, 2.6, 0.0))]), Vec3::X * -3.0, 1.5, true, |m, _| (m.pos.x > -1.2, false));
-        assert!(path.iter().all(|(m, _)| m.pos.x < -0.25), "{:?}", path.last());
+        // A plain jump may still set the round of the feet on that ledge; that is `motion.rs` and no climbing.
+        let bad = path.iter().position(|(m, s)| m.pos.x > 0.1 - BODY_RADIUS + 0.02 || s.doing != Doing::Nothing);
+        assert!(bad.is_none(), "{:?}", bad.map(|i| (i, &path[i.saturating_sub(3)..=i])));
     }
 
     #[test]
