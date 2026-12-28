@@ -3,20 +3,24 @@
 //! now this one falls on the point, now its neighbour. With four looks for every point they
 //! share it, and the picture stays quiet. The interface is drawn afterwards, as sharp as ever.
 //!
+//! The game waits for the screen, so only a screen of 144 pictures a second or more shows that
+//! there is room. "Finer Picture" in the settings turns it off.
+//!
 //! `MINDTIDE_FINER=2` (or 1.5, or 1) says how much finer and stays there, for pictures.
 use bevy::camera::RenderTarget;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::window::PrimaryWindow;
 
+use super::keep::Kept;
 use crate::state::AppState;
 
 /// So many times as many points each way, the best first.
 const STEPS: [f32; 3] = [2.0, 1.5, 1.0];
 /// Who draws faster than this has room to spare, in seconds a picture.
-const ROOM: f32 = 1.0 / 110.0;
+const ROOM: f32 = 1.0 / 140.0;
 /// Slower than this, and it was too much.
-const TOO_MUCH: f32 = 1.0 / 80.0;
+const TOO_MUCH: f32 = 1.0 / 100.0;
 /// What is looked at before each decision, in seconds. The first pictures after a change do not count.
 const LOOK: f32 = 4.0;
 const SETTLE: f32 = 2.0;
@@ -94,7 +98,17 @@ impl Plugin for FinerPlugin {
             _ if measured || cfg!(feature = "autotest") => Finer::asked("1"),
             _ => Finer::default(),
         };
-        app.insert_resource(finer).add_systems(Update, (notice.run_if(in_state(AppState::Playing)), fit).chain());
+        if !finer.settled {
+            app.add_systems(Update, (switched, notice.run_if(in_state(AppState::Playing))).chain().before(fit));
+        }
+        app.insert_resource(finer).add_systems(Update, fit);
+    }
+}
+
+/// Turned off or on in the settings: from the beginning again.
+fn switched(kept: Res<Kept>, mut finer: ResMut<Finer>, mut was: Local<Option<bool>>) {
+    if was.replace(kept.finer).unwrap_or(true) != kept.finer {
+        *finer = if kept.finer { Finer::default() } else { Finer::asked("1") };
     }
 }
 
@@ -170,6 +184,8 @@ mod tests {
         assert_eq!(STEPS[f.step], 2.0);
         play(&mut f, 1.0 / 120.0, 60.0);
         assert_eq!(STEPS[f.step], 2.0, "still quick: it stays");
+        play(&mut f, 1.0 / 90.0, 7.0);
+        assert_eq!(STEPS[f.step], 1.5, "too slow: one step back");
     }
 
     #[test]
@@ -182,6 +198,17 @@ mod tests {
         assert_eq!(STEPS[f.step], 1.0);
         play(&mut f, 1.0 / 240.0, 60.0);
         assert_eq!(STEPS[f.step], 1.0);
+    }
+
+    #[test]
+    fn the_setting_turns_it_off_and_on() {
+        let mut app = App::new();
+        app.insert_resource(Kept { finer: false, ..default() }).insert_resource(Finer { step: 0, ..default() }).add_systems(Update, switched);
+        app.update();
+        assert_eq!(*app.world().resource::<Finer>(), Finer::asked("1"));
+        app.world_mut().resource_mut::<Kept>().finer = true;
+        app.update();
+        assert_eq!(*app.world().resource::<Finer>(), Finer::default());
     }
 
     #[test]

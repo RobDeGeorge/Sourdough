@@ -113,6 +113,7 @@ enum Item {
     Dot,
     Compass,
     FullScreen,
+    Finer,
 }
 
 /// The areas there are, and what they are called.
@@ -150,6 +151,7 @@ fn items(page: Page) -> Vec<Item> {
             Item::Dot,
             Item::Compass,
             Item::FullScreen,
+            Item::Finer,
         ],
         Page::Keys | Page::Board | Page::Notes => vec![],
     }
@@ -360,6 +362,7 @@ fn use_item(item: &Item, step: f32, kept: &mut Kept, heading: &mut Heading, now:
         Item::Dot => kept.dot = !kept.dot,
         Item::Compass => kept.compass = !kept.compass,
         Item::FullScreen => kept.full_screen = !kept.full_screen,
+        Item::Finer => kept.finer = !kept.finer,
     }
 }
 
@@ -618,6 +621,7 @@ fn paint(
             Item::Dot => "Center Dot".into(),
             Item::Compass => "Compass and Place".into(),
             Item::FullScreen => "Full Screen (F11)".into(),
+            Item::Finer => "Finer Picture on a Fast Machine".into(),
         };
         text.set_if_neq(Text(name));
         color.set_if_neq(TextColor(if here { GOLD } else { PEARL }));
@@ -630,6 +634,7 @@ fn paint(
             Some(Item::Dot) => on(kept.dot),
             Some(Item::Compass) => on(kept.compass),
             Some(Item::FullScreen) => on(kept.full_screen),
+            Some(Item::Finer) => on(kept.finer),
             _ => continue,
         };
         text.set_if_neq(Text(words));
