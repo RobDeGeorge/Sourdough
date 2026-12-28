@@ -13,7 +13,7 @@ use bevy::asset::{AssetLoader, LoadContext, RenderAssetUsages, io::Reader};
 use bevy::ecs::system::SystemParam;
 use bevy::camera::{primitives::{Aabb, MeshAabb}, visibility::NoAutoAabb};
 use bevy::light::NotShadowCaster;
-use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, TaskPool, TaskPoolBuilder, futures::check_ready};
@@ -22,7 +22,7 @@ use serde::Deserialize;
 use super::wood::Floors;
 use super::origin::{Origin, frame};
 use super::soft::Further;
-use super::strewn::Spot;
+use super::strewn::{Spot, sky_left};
 use super::painted::{Kind, LandPaint, Painted, PaintedLight};
 use super::edges::Shaped;
 use super::loose::Loose;
@@ -654,6 +654,7 @@ fn draw(
     raws: Res<Assets<Raw>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut seen: Query<&mut Visibility>,
+    switches: Res<Switches>,
 ) {
     let _watch = super::survey::watch("draw");
     let (Some(plan), Some(sea)) = (plans.get(&land.plan), sea) else { return };
@@ -676,7 +677,10 @@ fn draw(
         let part = commands
             .spawn((InArea, Name::new("Tile"), Transform::from_translation(s.middle(*origin)), Visibility::Hidden))
             .id();
-        if let Some(mesh) = ground(&points, plan.patch, s.wide as f32, own) {
+        if let Some(mut mesh) = ground(&points, plan.patch, s.wide as f32, own) {
+            if switches.on("tree_shade") {
+                shade(&mut mesh, sky_left(&area.def.strewn, s.least(), s.wide, plan.patch, |p| points.spot(p, s.wide as f32, plan.patch)), plan.patch);
+            }
             commands.entity(part).insert((Mesh3d(meshes.add(mesh)), MeshMaterial3d(land.paint.clone())));
         }
         if s.wide > SMALLEST * 2 {
@@ -1082,6 +1086,17 @@ fn water(points: &Points, steps: usize, wide: f32, level: f32, own: Own) -> Opti
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, known)
             .with_inserted_indices(Indices::U16(faces)),
     )
+}
+
+/// The shade under the trees, into the openness that the ground carries. The skirt has it from its rim.
+fn shade(mesh: &mut Mesh, left: Option<Vec<f32>>, steps: usize) {
+    let Some(left) = left else { return };
+    let Some(VertexAttributeValues::Float32x4(cover)) = mesh.attribute_mut(Mesh::ATTRIBUTE_COLOR) else { return };
+    let side = steps + 1;
+    let rims = (0..side).chain((0..side).map(|j| j * side + steps)).chain((0..side).rev().map(|i| steps * side + i)).chain((0..side).rev().map(|j| j * side));
+    for (c, k) in cover.iter_mut().zip((0..side * side).chain(rims)) {
+        c[3] *= left[k];
+    }
 }
 
 /// A patch of ground round its own middle, with a skirt that hides the crack

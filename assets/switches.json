@@ -49,6 +49,7 @@
   "well": { "on": true, "reload": true, "what": "the old well with the blue glowing water on the islet in the lagoon" },
   "sword": { "on": true, "reload": true, "what": "the practice post at the workshop and the sword beside it, to take with G" },
   "wood_fern": { "on": true, "reload": true, "what": "fern in thickets in the dense pine wood of the island; its numbers are in recipes/bracken.json" },
+  "tree_shade": { "on": true, "reload": true, "what": "soft shade on the ground under the trees and bushes of the island" },
   "yard": { "on": true, "reload": true, "what": "the workshop yard of the island: the open shed with its bench and lantern, timber, sawhorses, grindstone, cart and the round paving" },
   "yard_lantern": { "on": true, "reload": true, "what": "the second lantern of the yard, on the handcart; only with yard" }
 }
