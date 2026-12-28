@@ -89,7 +89,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     var stirred = answer.xy + narrow.xy * RINGS_REFLECT;
     // Where the rain strikes it; not in the cave.
-    if air.weather.y > 0.0 && dark < 0.5 && falling < 0.5 { stirred += rain_rings(p.xz + air.origin.xz, t, dist) * 0.13 * rained_on(p); }
+    if air.weather.y > 0.0 && dark < 0.5 && falling < 0.5 { stirred += rain_rings(p.xz + air.origin.xz, t, dist) * 0.20 * rained_on(p); }
     let leans = normalize(up - vec3<f32>(tilt.x + stirred.x * 1.6, 0.0, tilt.y + stirred.y * 1.6));
     // Where running water turns over an edge it faces away from who looks along it: there one sees its last rim, not the sky overhead.
     let N = normalize(leans + V * max(0.06 - dot(leans, V), 0.0) * runs);

@@ -17,6 +17,7 @@ use bevy::shader::ShaderRef;
 use super::air::Air;
 use super::day::Now;
 use super::loose::Loose;
+use super::origin::Shifted;
 use super::pseudo_rand;
 use super::tide::Tide;
 use super::wind::wind_at;
@@ -35,7 +36,7 @@ const BOX: f32 = 48.0;
 /// The graphics card is told anew this often, and not at every frame.
 const TELL: f32 = 0.12;
 /// Drops within three metres, within eight, and strands of them within twenty-four; then splashes.
-const MANY: [u32; 4] = [700, 3000, 2200, 1100];
+const MANY: [u32; 4] = [900, 5200, 3000, 1300];
 /// Rays to a frame. All of it is known half a second after it starts.
 const RAYS: usize = 72;
 /// Over whatever is not known yet: no rain there.
@@ -177,9 +178,16 @@ fn fall(
     not_these: Query<Entity, Or<(With<Player>, With<Loose>)>>,
     mut rain: Query<(&mut Rain, &mut Visibility, &MeshMaterial3d<RainMaterial>)>,
     mut rains: ResMut<Assets<RainMaterial>>,
+    mut shifts: MessageReader<Shifted>,
     (mut wait, mut since, mut told): (Local<f32>, Local<f32>, Local<f32>),
 ) {
+    let shifted = shifts.read().count() > 0;
     for (mut rain, mut seen, paint) in &mut rain {
+        if shifted {
+            // Every spot has other numbers now.
+            rain.spots.fill(None);
+            rain.heights.fill(UNKNOWN);
+        }
         let much = now.weather.rain;
         seen.set_if_neq(if much > 0.01 { Visibility::Inherited } else { Visibility::Hidden });
         if much <= 0.01 {
@@ -218,7 +226,7 @@ fn fall(
         *wait = TELL;
         *told = t;
         let Some(mut paint) = rains.get_mut(&paint.0) else { continue };
-        let blown = wind_at(eye + Vec3::Y * 6.0, t * 0.2) * 0.9;
+        let blown = wind_at(eye + Vec3::Y * 6.0, t * 0.2) * 1.5;
         // Turned slowly, or every streak would swing at once.
         let k = 1.0 - (-std::mem::take(&mut *since) * 0.6).exp();
         let was = paint.rain.falls.xy();

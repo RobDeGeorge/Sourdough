@@ -184,7 +184,7 @@ fn rain_rings(p: vec2<f32>, t: f32, dist: f32) -> vec2<f32> {
     if hard <= 0.0 || dist > 15.0 { return lean; }
     for (var k = 0; k < 3; k++) {
         // Big ones and small ones, and none at the corners of a grid.
-        let size = 3.1 + 1.9 * f32(k);
+        let size = 2.1 + 1.3 * f32(k);
         let q = vec2<f32>(p.x * 0.88 + p.y * 0.47, p.y * 0.88 - p.x * 0.47) * size + f32(k) * vec2<f32>(5.37, 2.71);
         let cell = floor(q);
         let life = t * (1.25 + 0.25 * f32(k)) + hash2(cell + f32(k) * 9.0) * 7.0;

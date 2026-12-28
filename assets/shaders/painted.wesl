@@ -2180,11 +2180,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 let was = pbr.material.base_color.rgb;
                 let grey = dot(was, vec3<f32>(0.2126, 0.7152, 0.0722));
                 // Darker, and deeper in colour.
-                let deep = max(mix(vec3<f32>(grey), was, 1.22), vec3<f32>(0.0)) * takes;
+                // Whitewash hardly takes any, and stays white.
+                let pale = smoothstep(0.30, 0.60, grey);
+                let deep = max(mix(vec3<f32>(grey), was, mix(1.22, 1.0, pale)), vec3<f32>(0.0)) * mix(takes, 0.84, pale);
                 pbr.material.base_color = vec4<f32>(mix(was, deep, blots), pbr.material.base_color.a);
                 pbr.material.perceptual_roughness = mix(pbr.material.perceptual_roughness, min(pbr.material.perceptual_roughness, mix(0.30, 0.55, drinks)), blots);
                 // A thin skin of water on what lies flat and does not drink.
-                film = blots * smoothstep(0.25, 0.90, up) * select(mix(0.75, 0.22, drinks), 0.30, leafy);
+                film = blots * smoothstep(0.25, 0.90, up) * select(mix(0.30, 0.16, drinks), 0.12, leafy);
                 if surface.kind.x == 1.0 && up > 0.94 && path_here > 0.15 {
                     // It stands in the hollows of a trodden path: few long shallow puddles, that grow while it rains.
                     let lies = fbm2(place.xz * 0.62 + 71.0) + 0.16 * noise2(place.xz * 3.3) + 0.05 * noise2(place.xz * 11.0);
@@ -2193,11 +2195,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     // Mud round it, soaked black.
                     let rim = smoothstep(-0.22, 0.0, brim);
                     pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * mix(1.0, 0.62, rim), 1.0);
-                    film = mix(film, 0.75, rim);
-                    puddle = smoothstep(0.0, 0.035, brim);
+                    film = mix(film, 0.60, rim);
+                    puddle = smoothstep(0.0, 0.05, brim);
                     if puddle > 0.0 {
                         let rings = rain_rings(place.xz, globals.time, distance(p, view.world_position.xyz));
-                        pbr.N = normalize(mix(pbr.N, vec3<f32>(0.0, 1.0, 0.0), puddle) - vec3<f32>(rings.x, 0.0, rings.y) * 0.16 * puddle);
+                        pbr.N = normalize(mix(pbr.N, vec3<f32>(0.0, 1.0, 0.0), puddle) - vec3<f32>(rings.x, 0.0, rings.y) * 0.22 * puddle);
                         pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * mix(1.0, 0.55, puddle), 1.0);
                     }
                 }
@@ -2279,7 +2281,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         if puddle > 0.0 {
             // Water: the colour of the sky it lies under, the more so the flatter one looks.
             let gives = 0.03 + 0.97 * pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 5.0);
-            out.color = vec4<f32>(mix(out.color.rgb, mirror * mix(open, vec3<f32>(1.0), 0.5), puddle * clamp(gives * 1.6 + 0.05, 0.0, 0.95)), out.color.a);
+            out.color = vec4<f32>(mix(out.color.rgb, mirror * mix(open, vec3<f32>(1.0), 0.5), puddle * clamp(gives * 1.35 + 0.04, 0.0, 0.88)), out.color.a);
         }
     }
     @if(TOWER) { out.color = vec4<f32>(mix(out.color.rgb, glassy.rgb, glassy.a), out.color.a); }

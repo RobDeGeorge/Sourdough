@@ -35,7 +35,7 @@ fn shine(p: vec3<f32>) -> vec3<f32> {
         let tint = air.lamp_colors[i];
         if tint.w == 0.0 { break; }
         let to = air.lamps[i].xyz - p;
-        c += tint.rgb * air.lamps[i].w * 0.07 / (dot(to, to) + 0.5);
+        c += tint.rgb * air.lamps[i].w * 0.20 / (dot(to, to) + 0.6);
     }
     return c;
 }
@@ -77,12 +77,12 @@ fn vertex(raw: Vertex) -> VertexOutput {
         let way = normalize(speed);
         let across = normalize(cross(way, drop - eye) + vec3<f32>(1e-5, 0.0, 0.0));
         // Never thinner than about a pixel, but fainter instead. Right before the eye it is a blur.
-        let wide = max(thick, far * 0.00085) + 0.0022 * (1.0 - smoothstep(0.4, 1.6, far));
+        let wide = max(thick, far * 0.00085) + 0.0016 * (1.0 - smoothstep(0.4, 1.6, far));
         p = drop - way * up * long + across * v.uv.x * wide;
         // A few catch the light, most hardly do.
-        let bright = 0.16 + 0.62 * pow(fract(seed.z * 71.9 + seed.y * 3.1), 3.0);
-        strength = bright * smoothstep(near, near * 1.5, far) * (1.0 - smoothstep(end * 0.72, end, far));
-        if sort < 2 { strength *= min(thick * 1.6 / wide + 0.25, 1.0); } else { strength *= 0.62; }
+        let bright = 0.17 + 0.40 * pow(fract(seed.z * 71.9 + seed.y * 3.1), 3.0);
+        strength = bright * smoothstep(near, near * 1.5 + 0.5, far) * (1.0 - smoothstep(end * 0.72, end, far));
+        if sort < 2 { strength *= min(thick * 1.6 / wide + 0.25, 1.0); } else { strength *= 1.05; }
     } else {
         // Where one strikes: a third of a second, each time somewhere else, and more of them close by.
         let life = t / 0.30 + seed.y * 7.0;

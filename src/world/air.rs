@@ -174,7 +174,7 @@ impl Air {
             lamp_rooms,
             lamp_lit: std::array::from_fn(|r| Vec4::from_array(std::array::from_fn(|k| now.lamps[r * 4 + k]))),
             tower: area.def.house.as_ref().map(|h| h.tower_for_shader()).unwrap_or_default(),
-            origin: Vec4::W * area.def.tiles as u8 as f32,
+            origin: Vec4::new(0.0, now.weather.grey, 0.0, area.def.tiles as u8 as f32),
             weather: Vec4::new(now.weather.wet, now.weather.rain, now.weather.blows(), now.weather.fog),
             dry: super::rain::dry(),
         }
