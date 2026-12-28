@@ -31,6 +31,7 @@ pub mod hand_lamp;
 mod hanging;
 mod hearing;
 pub mod herbs;
+mod in_hand;
 mod indoors;
 pub mod lamps;
 pub mod lights;
@@ -79,6 +80,7 @@ pub mod mermaid;
 pub mod jellies;
 pub mod shoal;
 mod survey;
+mod swing;
 pub mod tiles;
 mod timber;
 pub mod tune;
@@ -159,7 +161,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin));
-        app.add_plugins((yard::YardPlugin, camp::CampPlugin, small::SmallPlugin));
+        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, camp::CampPlugin, small::SmallPlugin));
     }
 }
 
