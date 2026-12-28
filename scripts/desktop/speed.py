@@ -4,7 +4,7 @@
 speed.py <spots.json> <speed.txt> <live's speed.txt> --live <log> <log> --new <log> <log>
     the logs of tour.sh; of each its last round counts
 speed.py --close <spots.json> --live <log> --new <log> <log>
-    ends with 3 if live need not go round once more, for new is nowhere within 1 ms of the limit somewhere, or 2 ms dearer than live
+    ends with 3 if live need not go round once more, for new is nowhere within 1 ms of the limit, or 2 ms dearer than live
 speed.py --mean <first speed.txt> <second speed.txt> <speed.txt> <live's speed.txt>
     two measurements of the same build: the mean counts
 

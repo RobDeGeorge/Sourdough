@@ -1040,6 +1040,7 @@ walks_once() {
 # whatever reason, is done in the turn as it always was: so nothing here decides that a check has passed.
 READY=$WORK/.ready TIMES=$WORK/.check-times.log
 took() { printf '%s  %s  %-18s %4d s  %s\n' "$(date '+%F %T')" "$1" "$2" "$(($(date +%s) - $3))" "${4:-}" >>"$TIMES"; }
+# Such a program reaches players only while $READY/equal is there: it says which one kora built too, the same to the byte.
 ready_program() { # folder: where the players' program made from its sources lies, whole
   local at; at=$READY/program-$("$TOOLS/scripts/elsewhere.sh" --number "$1" program | cut -c1-16)
   [ -f "$at/sums.txt" ] && ( cd "$at" && sha256sum --quiet -c sums.txt ) >/dev/null 2>&1 && [ -f "$at/mindtide.gz" ] && echo "$at"
@@ -1480,7 +1481,7 @@ t_desktop() { # a program built elsewhere, for measuring only
   local new=dist.new/desktop ready
   rm -rf dist.new; mkdir -p "$new"
   if [ -n "${1:-}" ]; then cp "$1" "$new/mindtide"
-  elif ready=$(ready_program .); then
+  elif [ -z "${MT_OWN_PROGRAM:-}" ] && [ -f "$READY/equal" ] && ready=$(ready_program .); then
     echo "the players' program was built $(sed -n '/^on /p' "$ready/what.txt")"; cp "$ready/mindtide" "$new/mindtide"; cp "$ready/mindtide.gz" "$new/"
   elif [ -f "$LIVE/dist/desktop/mindtide" ] && as_live src vendor assets/areas/index.json Cargo.toml Cargo.lock; then
     echo "the desktop program is as it is live"
