@@ -285,7 +285,7 @@ def model(name):
 
 def furnished(at, up, light):
     """The stones as three things: solid ones, round ones one steps over, and the ashes. Each is as
-    dark as the floor it lies on: `Rock_Wet` keeps in blue how light it is, the ashes have plain colours."""
+    dark as the floor it lies on: alpha is how much daylight gets there, as in the rock, the ashes have plain colours."""
     ground = up[:, 2] > 0.75
     lit = lambda x, y: float(np.median(light[ground][np.argsort((at[ground][:, 0] - x) ** 2 + (at[ground][:, 1] - y) ** 2)[:12]]))
     low = lambda x, y: float(floor(np.array([[x, y, 0.0]]))[0])
@@ -308,9 +308,7 @@ def furnished(at, up, light):
             c, much = c.copy(), lit(x, y)
             if name == "Ashes":
                 c = c * much
-            else:
-                c[:, 2] *= much
-            parts.append((p @ r.T * size + [x, y, low(x, y) - sunk], q @ r.T, np.column_stack([c, np.ones(len(c))]), t + n))
+            parts.append((p @ r.T * size + [x, y, low(x, y) - sunk], q @ r.T, np.column_stack([c, np.full(len(c), 1.0 if name == "Ashes" else much)]), t + n))
             n += len(p)
         p, q, c, t = (np.concatenate(v) for v in zip(*parts))
         g = lambda v: np.stack([v[:, 1], v[:, 2], -v[:, 0]], 1)
