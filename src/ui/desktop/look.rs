@@ -89,6 +89,8 @@ pub enum Act {
     OpenNote,
     OpenConsole,
     OpenClaude,
+    /// The character page.
+    OpenPerson,
     /// To where a note was left.
     GoTo(u32),
     Settle(u32, bool),

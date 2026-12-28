@@ -13,6 +13,8 @@ use bevy::render::render_resource::{PollType, TextureFormat};
 use bevy::render::renderer::{RenderDevice, RenderQueue};
 use bevy::render::{Render, RenderApp, RenderSystems};
 
+use crate::player::PlayerCamera;
+
 /// As large as the page in the browser's own test.
 const SIZE: UVec2 = UVec2::new(1280, 720);
 
@@ -44,7 +46,7 @@ impl Plugin for OffscreenPlugin {
 #[derive(Resource)]
 pub struct Picture(pub Handle<Image>);
 
-fn aim(camera: On<Add<Camera3d>>, mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+fn aim(camera: On<Add<PlayerCamera>>, mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let picture = images.add(Image::new_target_texture(size().x, size().y, TextureFormat::Bgra8UnormSrgb, None));
     commands.insert_resource(Picture(picture.clone()));
     commands.entity(camera.entity).insert(RenderTarget::Image(picture.into()));

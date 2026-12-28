@@ -17,8 +17,11 @@ mod menu;
 mod net;
 mod notes;
 mod pace;
+mod person;
 mod place;
 mod sky;
+mod someone;
+mod studio;
 mod talk;
 mod terminal;
 mod typing;
@@ -32,7 +35,9 @@ use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindo
 
 use crate::area::{AreaHandles, Lore, LoreEntry};
 use crate::messages::{ToGame, ToUi};
+use crate::player::PlayerCamera;
 use crate::state::PanelOpen;
+use crate::world::offscreen::Picture;
 use here::{Seen, look};
 use hud::Tell;
 use curtain::Drawn;
@@ -61,6 +66,8 @@ pub enum Panel {
     Claude,
     /// A note's picture, over the menu.
     Picture,
+    /// Who one is: `person.rs`.
+    Person,
     Talking { entry: LoreEntry, line: usize },
     Failed(String),
 }
@@ -81,7 +88,7 @@ impl Plugin for DesktopUiPlugin {
         app.init_resource::<Panel>()
             .init_resource::<Soon>()
             .add_plugins((look::LookPlugin, keep::KeepPlugin, net::NetPlugin, here::HerePlugin, typing::TypingPlugin))
-            .add_plugins((finer::FinerPlugin, pace::PacePlugin, hud::HudPlugin, place::PlacePlugin, chart::ChartPlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin, curtain::CurtainPlugin))
+            .add_plugins((finer::FinerPlugin, pace::PacePlugin, hud::HudPlugin, place::PlacePlugin, studio::StudioPlugin, person::PersonPlugin, chart::ChartPlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin, curtain::CurtainPlugin))
             .add_systems(Startup, setup)
             .add_observer(draw_here)
             // By itself and first of all, so that no panel can stand in the way of leaving.
@@ -94,7 +101,7 @@ impl Plugin for DesktopUiPlugin {
 
 /// The interface is drawn with the world also where there is no window (`offscreen.rs`), so that
 /// what is measured there is what is played.
-fn draw_here(camera: On<Add<Camera3d>>, mut commands: Commands) {
+fn draw_here(camera: On<Add<PlayerCamera>>, mut commands: Commands) {
     commands.entity(camera.entity).insert(IsDefaultUiCamera);
 }
 
@@ -129,12 +136,22 @@ fn grown(wide: f32, high: f32) -> f32 {
     ((high / 1080.0).min(wide / 1440.0) * 12.0).round().clamp(12.0, 48.0) / 12.0
 }
 
-fn grow(window: Option<Single<&Window, With<PrimaryWindow>>>, mut scale: ResMut<UiScale>) {
-    let Some(window) = window else { return };
-    let to = grown(window.width(), window.height());
+fn grow(window: Option<Single<&Window, With<PrimaryWindow>>>, panel: Res<Panel>, picture: Option<Res<Picture>>, images: Res<Assets<Image>>, mut scale: ResMut<UiScale>) {
+    let page = matches!(*panel, Panel::Person);
+    let to = match &window {
+        // The character page is one large sheet: all of it is to be seen, however small the window.
+        Some(window) if page => fitting(window.size()),
+        Some(window) => grown(window.width(), window.height()),
+        None if page => picture.and_then(|p| images.get(&p.0)).map_or(1.0, |p| fitting(p.size_f32())),
+        None => return,
+    };
     if scale.0 != to {
         scale.0 = to;
     }
+}
+
+fn fitting(room: Vec2) -> f32 {
+    (room / person::NEEDS).min_element().clamp(0.2, 4.0)
 }
 
 fn setup(mut commands: Commands) {
@@ -252,6 +269,7 @@ fn press_keys(
             }
         }
         Panel::Paused if escape => asked.push(Act::Resume),
+        Panel::Person if escape => *panel = Panel::None,
         Panel::Picture if escape || mouse.just_pressed(MouseButton::Left) => *panel = Panel::Paused,
         Panel::Talking { .. } if escape => asked.push(Act::CloseDialogue),
         // The key press that opened the dialogue must not also advance it.
@@ -261,6 +279,7 @@ fn press_keys(
     for act in asked {
         match (act, &mut *panel) {
             (Act::Resume, Panel::Paused) => *panel = Panel::None,
+            (Act::OpenPerson, Panel::Paused) => *panel = Panel::Person,
             (Act::BackToStart, Panel::Paused) => {
                 game.write(ToGame::ReturnToSpawn);
                 *panel = Panel::None;
@@ -423,7 +442,7 @@ mod tests {
 
     #[test]
     fn whatever_is_open_f10_leaves_and_f11_changes_the_window() {
-        for panel in [Panel::Arriving, Panel::None, Panel::Paused, Panel::Note, Panel::Console, Panel::Claude, Panel::Picture, talk(1), Panel::Failed("broken".into())] {
+        for panel in [Panel::Arriving, Panel::None, Panel::Paused, Panel::Note, Panel::Console, Panel::Claude, Panel::Picture, Panel::Person, talk(1), Panel::Failed("broken".into())] {
             let mut app = game();
             app.insert_resource(panel);
             for key_code in [KeyCode::F11, KeyCode::F10] {
@@ -457,5 +476,14 @@ mod tests {
             })
             .collect();
         assert_eq!(hours, [20.0, 21.0]);
+    }
+
+    /// Two parameters that want the same thing stop the game only when it starts: so it is asked here.
+    #[test]
+    fn no_system_is_in_its_own_way() {
+        let mut world = World::new();
+        _ = IntoSystem::into_system(grow).initialize(&mut world);
+        _ = IntoSystem::into_system(press_keys).initialize(&mut world);
+        _ = IntoSystem::into_system(show).initialize(&mut world);
     }
 }

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
+use super::someone::Someone;
 use super::unattended;
 use crate::graphics::{Graphics, Level};
 use crate::messages::{ToGame, ToUi};
@@ -45,11 +46,14 @@ pub struct Kept {
     pub heard: u64,
     /// Lamps that were put out (false) or lit by hand, by name.
     pub lamps: BTreeMap<String, bool>,
+    /// Who one is: the character page.
+    #[serde(deserialize_with = "super::someone::read")]
+    pub someone: Someone,
 }
 
 impl Default for Kept {
     fn default() -> Self {
-        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, hints: false, chart: true, chart_notes: false, compass: true, full_screen: false, graphics: Graphics::default(), finer: true, further: 0.0, hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, lamps: BTreeMap::new() }
+        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, hints: false, chart: true, chart_notes: false, compass: true, full_screen: false, graphics: Graphics::default(), finer: true, further: 0.0, hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, lamps: BTreeMap::new(), someone: Someone::default() }
     }
 }
 
@@ -244,6 +248,14 @@ mod tests {
         assert_eq!(kept, Kept { sensitivity: 2.0, hour: 23.0, minutes: 1440.0, ..default() });
         // Fits its kind, but not the number the game wants: then all of it is the usual.
         assert_eq!(Kept::read(r#"{"day":1.5}"#), Kept::default());
+    }
+
+    #[test]
+    fn who_one_is_is_kept_and_a_bad_word_costs_only_that() {
+        let someone = Someone { made: true, name: "Wren".into(), head: "sailor".into(), skin: 3, ..default() };
+        let kept = Kept { fov: 70.0, someone, ..default() };
+        assert_eq!(Kept::read(&serde_json::to_string(&kept).unwrap()), kept);
+        assert_eq!(Kept::read(r#"{"fov":70.0,"someone":{"made":true,"skin":"blue"}}"#), Kept { fov: 70.0, ..default() });
     }
 
     #[test]

@@ -10,6 +10,7 @@ use super::curtain::Curtain;
 use super::keep::Kept;
 use super::look::{BORDER, GOLD, MUTED, PANEL, PEARL, font, low_row, shadow, words, write};
 use crate::messages::ToUi;
+use crate::player::PlayerCamera;
 
 /// Something short to read under the compass, for a few seconds.
 #[derive(Message)]
@@ -244,7 +245,7 @@ fn toast(
 #[derive(Component)]
 struct Stopgap;
 
-fn stopgap(mut commands: Commands, panel: Res<Panel>, world: Query<(), With<Camera3d>>, own: Query<Entity, With<Stopgap>>, loader: Single<Entity, With<Loader>>) {
+fn stopgap(mut commands: Commands, panel: Res<Panel>, world: Query<(), With<PlayerCamera>>, own: Query<Entity, With<Stopgap>>, loader: Single<Entity, With<Loader>>) {
     // While arriving it lies over the world's own picture: the world's camera needs drawing
     // programs of its own for the loader, and would show the bare world until it has them.
     match (world.is_empty() || matches!(*panel, Panel::Arriving), own.iter().next()) {

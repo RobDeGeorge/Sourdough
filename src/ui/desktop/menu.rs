@@ -195,17 +195,22 @@ pub struct Menu {
     here: String,
     /// The bar the mouse holds.
     held: Option<usize>,
+    /// Whether there is a character page.
+    pub person: bool,
 }
 
 impl Default for Menu {
     fn default() -> Self {
-        Self { page: Page::Main, row: 0, items: items(Page::Main), mode: "Walk", here: String::new(), held: None }
+        Self { page: Page::Main, row: 0, items: items(Page::Main), mode: "Walk", here: String::new(), held: None, person: false }
     }
 }
 
 impl Menu {
     pub fn turn_to(&mut self, page: Page) {
         (self.page, self.row, self.items, self.held) = (page, 0, items(page), None);
+        if page == Page::Main && self.person {
+            self.items.insert(3, Item::Do(Act::OpenPerson, "Who You Are"));
+        }
     }
 }
 
