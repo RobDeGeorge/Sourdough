@@ -2,7 +2,8 @@
 import bevy_pbr::render::forward_io::{Vertex, VertexOutput, FragmentOutput, decompress_vertex};
 import bevy_pbr::render::mesh_functions;
 import bevy_pbr::render::view_transformations::position_world_to_clip;
-import bevy_pbr::render::mesh_view_bindings::{view, globals};
+import bevy_pbr::render::mesh_view_bindings::{view, globals, lights};
+import bevy_pbr::render::mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT;
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
 @if(VISIBILITY_RANGE_DITHER)
@@ -277,6 +278,17 @@ struct Ground {
     relief: f32,
     // How a block of rock leans, on its own.
     lean: vec3<f32>, // height of small bumps, in metres
+}
+
+// Where the shadows of sun and moon end, all at the same distance, they are gone by degrees: else a straight line
+// runs over the land, ahead of whoever walks. 0 where they are whole, 1 from their end on. `moon_shadows` in lights.rs.
+fn shadows_fade(p: vec3<f32>) -> f32 {
+    if lights.n_directional_lights == 0u { return 0.0; }
+    let maps = lights.directional_lights[0].num_cascades;
+    if maps == 0u { return 0.0; }
+    let end = lights.directional_lights[0].cascades[maps - 1u].far_bound;
+    let deep = -(view.view_from_world * vec4<f32>(p, 1.0)).z;
+    return smoothstep(end * 0.70, end * 0.99, deep);
 }
 
 // Two greens in broad drifts, shared by the ground and the blades on it.
@@ -1970,7 +1982,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // Flags and boards in the lighthouse are dry, and pale where feet have gone.
             pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * mix(1.9, 3.0, smoothstep(0.5, 0.9, pbr.N.y)), 1.0);
         }
-        out.color = apply_pbr_lighting(pbr);
+        let fades = shadows_fade(p);
+        out.color = vec4<f32>(0.0);
+        if fades < 1.0 { out.color = apply_pbr_lighting(pbr); }
+        if fades > 0.0 {
+            pbr.flags &= ~MESH_FLAGS_SHADOW_RECEIVER_BIT;
+            out.color = mix(apply_pbr_lighting(pbr), out.color, 1.0 - fades);
+        }
         // So far that is the sun or moon alone, its shadows taken out, for no light
         // here comes from all sides. The waves gather only that into a net.
         let sunk = surface.kind.z + air.sky[0].w - p.y;
