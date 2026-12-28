@@ -31,6 +31,8 @@ use crate::state::AppState;
 const FAR: i32 = 128;
 /// Metres within which each is a thing of its own, and within which there are clumps.
 const EACH: f32 = 64.0;
+/// Nothing counts as larger than this in choosing its level, metres.
+const TALL: f32 = 14.0;
 const CLUMPS: f32 = 230.0;
 /// Metres within which they can be walked into.
 const SOLID: f32 = 36.0;
@@ -224,6 +226,8 @@ impl Plain {
 
 /// Which level is right this far off, for something so large.
 fn level(away: f32, large: f32, was: Option<usize>) -> usize {
+    // A redwood is no finer for being high: what you see close by is its foot.
+    let large = large.min(TALL);
     let ends = [5.0 + large * 1.5, 16.0 + large * 5.5];
     // It changes a little later than it would have been made, or it flickers.
     let slack = |k: usize| match was {

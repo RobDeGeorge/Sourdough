@@ -331,7 +331,7 @@ pub(super) fn dressed(name: &str, mut base: StandardMaterial, area: &CurrentArea
     }
     if kind == Kind::Leaf {
         base.cull_mode = None;
-        if name == "Leaf_Pine" {
+        if matches!(name, "Leaf_Pine" | "Leaf_Redwood" | "Leaf_Rowan" | "Leaf_Oak" | "Leaf_Alder") {
             // Only needles are drawn; the shader throws away what is between them.
             // Nothing goes by alpha, which says how much a leaf moves: hence 0.
             base.alpha_mode = AlphaMode::Mask(0.0);
