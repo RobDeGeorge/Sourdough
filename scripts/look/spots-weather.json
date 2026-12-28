@@ -1,6 +1,6 @@
 [
 {
-"name": "warm-hill",
+"name": "arrive-hill",
 "pos": [
 -84,
 42.6,
@@ -14,63 +14,7 @@
 "weather": "clear"
 },
 {
-"name": "warm-camp",
-"pos": [
-128.55,
-9.03,
-222.56
-],
-"target": [
-126.2,
-7.75,
-221.75
-],
-"weather": "clear"
-},
-{
-"name": "warm-wood",
-"pos": [
-2,
-5,
-10
-],
-"target": [
--8,
-9,
-60
-],
-"weather": "clear"
-},
-{
-"name": "warm-house",
-"pos": [
-10.5,
-8,
-17.5
-],
-"target": [
-18.2,
-9.6,
-29.5
-],
-"weather": "clear"
-},
-{
-"name": "warm-path",
-"pos": [
--1.5,
-2.9,
-1.5
-],
-"target": [
-9,
-7,
-12
-],
-"weather": "clear"
-},
-{
-"name": "warm-hill",
+"name": "arrive-hill",
 "pos": [
 -84,
 42.6,
@@ -84,63 +28,7 @@
 "weather": "clouds"
 },
 {
-"name": "warm-camp",
-"pos": [
-128.55,
-9.03,
-222.56
-],
-"target": [
-126.2,
-7.75,
-221.75
-],
-"weather": "clouds"
-},
-{
-"name": "warm-wood",
-"pos": [
-2,
-5,
-10
-],
-"target": [
--8,
-9,
-60
-],
-"weather": "clouds"
-},
-{
-"name": "warm-house",
-"pos": [
-10.5,
-8,
-17.5
-],
-"target": [
-18.2,
-9.6,
-29.5
-],
-"weather": "clouds"
-},
-{
-"name": "warm-path",
-"pos": [
--1.5,
-2.9,
-1.5
-],
-"target": [
-9,
-7,
-12
-],
-"weather": "clouds"
-},
-{
-"name": "warm-hill",
+"name": "arrive-hill",
 "pos": [
 -84,
 42.6,
@@ -151,133 +39,7 @@
 8,
 20
 ],
-"weather": "fog"
-},
-{
-"name": "warm-camp",
-"pos": [
-128.55,
-9.03,
-222.56
-],
-"target": [
-126.2,
-7.75,
-221.75
-],
-"weather": "fog"
-},
-{
-"name": "warm-wood",
-"pos": [
-2,
-5,
-10
-],
-"target": [
--8,
-9,
-60
-],
-"weather": "fog"
-},
-{
-"name": "warm-house",
-"pos": [
-10.5,
-8,
-17.5
-],
-"target": [
-18.2,
-9.6,
-29.5
-],
-"weather": "fog"
-},
-{
-"name": "warm-path",
-"pos": [
--1.5,
-2.9,
-1.5
-],
-"target": [
-9,
-7,
-12
-],
-"weather": "fog"
-},
-{
-"name": "warm-hill",
-"pos": [
--84,
-42.6,
-152
-],
-"target": [
-0,
-8,
-20
-],
-"weather": "rain"
-},
-{
-"name": "warm-camp",
-"pos": [
-128.55,
-9.03,
-222.56
-],
-"target": [
-126.2,
-7.75,
-221.75
-],
-"weather": "rain"
-},
-{
-"name": "warm-wood",
-"pos": [
-2,
-5,
-10
-],
-"target": [
--8,
-9,
-60
-],
-"weather": "rain"
-},
-{
-"name": "warm-house",
-"pos": [
-10.5,
-8,
-17.5
-],
-"target": [
-18.2,
-9.6,
-29.5
-],
-"weather": "rain"
-},
-{
-"name": "warm-path",
-"pos": [
--1.5,
-2.9,
-1.5
-],
-"target": [
-9,
-7,
-12
-],
-"weather": "rain"
+"weather": "wind"
 },
 {
 "name": "hill-clear-0",
@@ -350,6 +112,48 @@
 "weather": "rain"
 },
 {
+"name": "arrive-camp",
+"pos": [
+128.55,
+9.03,
+222.56
+],
+"target": [
+126.2,
+7.75,
+221.75
+],
+"weather": "clear"
+},
+{
+"name": "arrive-camp",
+"pos": [
+128.55,
+9.03,
+222.56
+],
+"target": [
+126.2,
+7.75,
+221.75
+],
+"weather": "clouds"
+},
+{
+"name": "arrive-camp",
+"pos": [
+128.55,
+9.03,
+222.56
+],
+"target": [
+126.2,
+7.75,
+221.75
+],
+"weather": "wind"
+},
+{
 "name": "camp-clear-0",
 "pos": [
 128.55,
@@ -418,6 +222,48 @@
 221.75
 ],
 "weather": "rain"
+},
+{
+"name": "arrive-wood",
+"pos": [
+2,
+5,
+10
+],
+"target": [
+-8,
+9,
+60
+],
+"weather": "clear"
+},
+{
+"name": "arrive-wood",
+"pos": [
+2,
+5,
+10
+],
+"target": [
+-8,
+9,
+60
+],
+"weather": "clouds"
+},
+{
+"name": "arrive-wood",
+"pos": [
+2,
+5,
+10
+],
+"target": [
+-8,
+9,
+60
+],
+"weather": "wind"
 },
 {
 "name": "wood-clear-0",
@@ -490,6 +336,48 @@
 "weather": "rain"
 },
 {
+"name": "arrive-house",
+"pos": [
+10.5,
+8,
+17.5
+],
+"target": [
+18.2,
+9.6,
+29.5
+],
+"weather": "clear"
+},
+{
+"name": "arrive-house",
+"pos": [
+10.5,
+8,
+17.5
+],
+"target": [
+18.2,
+9.6,
+29.5
+],
+"weather": "clouds"
+},
+{
+"name": "arrive-house",
+"pos": [
+10.5,
+8,
+17.5
+],
+"target": [
+18.2,
+9.6,
+29.5
+],
+"weather": "wind"
+},
+{
 "name": "house-clear-0",
 "pos": [
 10.5,
@@ -558,6 +446,48 @@
 29.5
 ],
 "weather": "rain"
+},
+{
+"name": "arrive-path",
+"pos": [
+-1.5,
+2.9,
+1.5
+],
+"target": [
+9,
+7,
+12
+],
+"weather": "clear"
+},
+{
+"name": "arrive-path",
+"pos": [
+-1.5,
+2.9,
+1.5
+],
+"target": [
+9,
+7,
+12
+],
+"weather": "clouds"
+},
+{
+"name": "arrive-path",
+"pos": [
+-1.5,
+2.9,
+1.5
+],
+"target": [
+9,
+7,
+12
+],
+"weather": "wind"
 },
 {
 "name": "path-clear-0",
@@ -630,7 +560,7 @@
 "weather": "rain"
 },
 {
-"name": "hill-clear-1",
+"name": "arrive-hill",
 "pos": [
 -84,
 42.6,
@@ -641,7 +571,21 @@
 8,
 20
 ],
-"weather": "clear"
+"weather": "clouds"
+},
+{
+"name": "arrive-hill",
+"pos": [
+-84,
+42.6,
+152
+],
+"target": [
+0,
+8,
+20
+],
+"weather": "wind"
 },
 {
 "name": "hill-clouds-1",
@@ -700,7 +644,21 @@
 "weather": "rain"
 },
 {
-"name": "camp-clear-1",
+"name": "hill-clear-1",
+"pos": [
+-84,
+42.6,
+152
+],
+"target": [
+0,
+8,
+20
+],
+"weather": "clear"
+},
+{
+"name": "arrive-camp",
 "pos": [
 128.55,
 9.03,
@@ -711,7 +669,21 @@
 7.75,
 221.75
 ],
-"weather": "clear"
+"weather": "clouds"
+},
+{
+"name": "arrive-camp",
+"pos": [
+128.55,
+9.03,
+222.56
+],
+"target": [
+126.2,
+7.75,
+221.75
+],
+"weather": "wind"
 },
 {
 "name": "camp-clouds-1",
@@ -770,7 +742,21 @@
 "weather": "rain"
 },
 {
-"name": "wood-clear-1",
+"name": "camp-clear-1",
+"pos": [
+128.55,
+9.03,
+222.56
+],
+"target": [
+126.2,
+7.75,
+221.75
+],
+"weather": "clear"
+},
+{
+"name": "arrive-wood",
 "pos": [
 2,
 5,
@@ -781,7 +767,21 @@
 9,
 60
 ],
-"weather": "clear"
+"weather": "clouds"
+},
+{
+"name": "arrive-wood",
+"pos": [
+2,
+5,
+10
+],
+"target": [
+-8,
+9,
+60
+],
+"weather": "wind"
 },
 {
 "name": "wood-clouds-1",
@@ -840,7 +840,21 @@
 "weather": "rain"
 },
 {
-"name": "house-clear-1",
+"name": "wood-clear-1",
+"pos": [
+2,
+5,
+10
+],
+"target": [
+-8,
+9,
+60
+],
+"weather": "clear"
+},
+{
+"name": "arrive-house",
 "pos": [
 10.5,
 8,
@@ -851,7 +865,21 @@
 9.6,
 29.5
 ],
-"weather": "clear"
+"weather": "clouds"
+},
+{
+"name": "arrive-house",
+"pos": [
+10.5,
+8,
+17.5
+],
+"target": [
+18.2,
+9.6,
+29.5
+],
+"weather": "wind"
 },
 {
 "name": "house-clouds-1",
@@ -910,7 +938,21 @@
 "weather": "rain"
 },
 {
-"name": "path-clear-1",
+"name": "house-clear-1",
+"pos": [
+10.5,
+8,
+17.5
+],
+"target": [
+18.2,
+9.6,
+29.5
+],
+"weather": "clear"
+},
+{
+"name": "arrive-path",
 "pos": [
 -1.5,
 2.9,
@@ -921,7 +963,21 @@
 7,
 12
 ],
-"weather": "clear"
+"weather": "clouds"
+},
+{
+"name": "arrive-path",
+"pos": [
+-1.5,
+2.9,
+1.5
+],
+"target": [
+9,
+7,
+12
+],
+"weather": "wind"
 },
 {
 "name": "path-clouds-1",
@@ -980,21 +1036,21 @@
 "weather": "rain"
 },
 {
-"name": "hill-clear-2",
+"name": "path-clear-1",
 "pos": [
--84,
-42.6,
-152
+-1.5,
+2.9,
+1.5
 ],
 "target": [
-0,
-8,
-20
+9,
+7,
+12
 ],
 "weather": "clear"
 },
 {
-"name": "hill-clouds-2",
+"name": "arrive-hill",
 "pos": [
 -84,
 42.6,
@@ -1005,7 +1061,21 @@
 8,
 20
 ],
-"weather": "clouds"
+"weather": "wind"
+},
+{
+"name": "arrive-hill",
+"pos": [
+-84,
+42.6,
+152
+],
+"target": [
+0,
+8,
+20
+],
+"weather": "fog"
 },
 {
 "name": "hill-wind-2",
@@ -1050,21 +1120,35 @@
 "weather": "rain"
 },
 {
-"name": "camp-clear-2",
+"name": "hill-clear-2",
 "pos": [
-128.55,
-9.03,
-222.56
+-84,
+42.6,
+152
 ],
 "target": [
-126.2,
-7.75,
-221.75
+0,
+8,
+20
 ],
 "weather": "clear"
 },
 {
-"name": "camp-clouds-2",
+"name": "hill-clouds-2",
+"pos": [
+-84,
+42.6,
+152
+],
+"target": [
+0,
+8,
+20
+],
+"weather": "clouds"
+},
+{
+"name": "arrive-camp",
 "pos": [
 128.55,
 9.03,
@@ -1075,7 +1159,21 @@
 7.75,
 221.75
 ],
-"weather": "clouds"
+"weather": "wind"
+},
+{
+"name": "arrive-camp",
+"pos": [
+128.55,
+9.03,
+222.56
+],
+"target": [
+126.2,
+7.75,
+221.75
+],
+"weather": "fog"
 },
 {
 "name": "camp-wind-2",
@@ -1120,21 +1218,35 @@
 "weather": "rain"
 },
 {
-"name": "wood-clear-2",
+"name": "camp-clear-2",
 "pos": [
-2,
-5,
-10
+128.55,
+9.03,
+222.56
 ],
 "target": [
--8,
-9,
-60
+126.2,
+7.75,
+221.75
 ],
 "weather": "clear"
 },
 {
-"name": "wood-clouds-2",
+"name": "camp-clouds-2",
+"pos": [
+128.55,
+9.03,
+222.56
+],
+"target": [
+126.2,
+7.75,
+221.75
+],
+"weather": "clouds"
+},
+{
+"name": "arrive-wood",
 "pos": [
 2,
 5,
@@ -1145,7 +1257,21 @@
 9,
 60
 ],
-"weather": "clouds"
+"weather": "wind"
+},
+{
+"name": "arrive-wood",
+"pos": [
+2,
+5,
+10
+],
+"target": [
+-8,
+9,
+60
+],
+"weather": "fog"
 },
 {
 "name": "wood-wind-2",
@@ -1190,21 +1316,35 @@
 "weather": "rain"
 },
 {
-"name": "house-clear-2",
+"name": "wood-clear-2",
 "pos": [
-10.5,
-8,
-17.5
+2,
+5,
+10
 ],
 "target": [
-18.2,
-9.6,
-29.5
+-8,
+9,
+60
 ],
 "weather": "clear"
 },
 {
-"name": "house-clouds-2",
+"name": "wood-clouds-2",
+"pos": [
+2,
+5,
+10
+],
+"target": [
+-8,
+9,
+60
+],
+"weather": "clouds"
+},
+{
+"name": "arrive-house",
 "pos": [
 10.5,
 8,
@@ -1215,7 +1355,21 @@
 9.6,
 29.5
 ],
-"weather": "clouds"
+"weather": "wind"
+},
+{
+"name": "arrive-house",
+"pos": [
+10.5,
+8,
+17.5
+],
+"target": [
+18.2,
+9.6,
+29.5
+],
+"weather": "fog"
 },
 {
 "name": "house-wind-2",
@@ -1260,21 +1414,35 @@
 "weather": "rain"
 },
 {
-"name": "path-clear-2",
+"name": "house-clear-2",
 "pos": [
--1.5,
-2.9,
-1.5
+10.5,
+8,
+17.5
 ],
 "target": [
-9,
-7,
-12
+18.2,
+9.6,
+29.5
 ],
 "weather": "clear"
 },
 {
-"name": "path-clouds-2",
+"name": "house-clouds-2",
+"pos": [
+10.5,
+8,
+17.5
+],
+"target": [
+18.2,
+9.6,
+29.5
+],
+"weather": "clouds"
+},
+{
+"name": "arrive-path",
 "pos": [
 -1.5,
 2.9,
@@ -1285,7 +1453,21 @@
 7,
 12
 ],
-"weather": "clouds"
+"weather": "wind"
+},
+{
+"name": "arrive-path",
+"pos": [
+-1.5,
+2.9,
+1.5
+],
+"target": [
+9,
+7,
+12
+],
+"weather": "fog"
 },
 {
 "name": "path-wind-2",
@@ -1328,5 +1510,1013 @@
 12
 ],
 "weather": "rain"
+},
+{
+"name": "path-clear-2",
+"pos": [
+-1.5,
+2.9,
+1.5
+],
+"target": [
+9,
+7,
+12
+],
+"weather": "clear"
+},
+{
+"name": "path-clouds-2",
+"pos": [
+-1.5,
+2.9,
+1.5
+],
+"target": [
+9,
+7,
+12
+],
+"weather": "clouds"
+},
+{
+"name": "arrive-hill",
+"pos": [
+-84,
+42.6,
+152
+],
+"target": [
+0,
+8,
+20
+],
+"weather": "fog"
+},
+{
+"name": "arrive-hill",
+"pos": [
+-84,
+42.6,
+152
+],
+"target": [
+0,
+8,
+20
+],
+"weather": "rain"
+},
+{
+"name": "hill-fog-3",
+"pos": [
+-84,
+42.6,
+152
+],
+"target": [
+0,
+8,
+20
+],
+"weather": "fog"
+},
+{
+"name": "hill-rain-3",
+"pos": [
+-84,
+42.6,
+152
+],
+"target": [
+0,
+8,
+20
+],
+"weather": "rain"
+},
+{
+"name": "hill-clear-3",
+"pos": [
+-84,
+42.6,
+152
+],
+"target": [
+0,
+8,
+20
+],
+"weather": "clear"
+},
+{
+"name": "hill-clouds-3",
+"pos": [
+-84,
+42.6,
+152
+],
+"target": [
+0,
+8,
+20
+],
+"weather": "clouds"
+},
+{
+"name": "hill-wind-3",
+"pos": [
+-84,
+42.6,
+152
+],
+"target": [
+0,
+8,
+20
+],
+"weather": "wind"
+},
+{
+"name": "arrive-camp",
+"pos": [
+128.55,
+9.03,
+222.56
+],
+"target": [
+126.2,
+7.75,
+221.75
+],
+"weather": "fog"
+},
+{
+"name": "arrive-camp",
+"pos": [
+128.55,
+9.03,
+222.56
+],
+"target": [
+126.2,
+7.75,
+221.75
+],
+"weather": "rain"
+},
+{
+"name": "camp-fog-3",
+"pos": [
+128.55,
+9.03,
+222.56
+],
+"target": [
+126.2,
+7.75,
+221.75
+],
+"weather": "fog"
+},
+{
+"name": "camp-rain-3",
+"pos": [
+128.55,
+9.03,
+222.56
+],
+"target": [
+126.2,
+7.75,
+221.75
+],
+"weather": "rain"
+},
+{
+"name": "camp-clear-3",
+"pos": [
+128.55,
+9.03,
+222.56
+],
+"target": [
+126.2,
+7.75,
+221.75
+],
+"weather": "clear"
+},
+{
+"name": "camp-clouds-3",
+"pos": [
+128.55,
+9.03,
+222.56
+],
+"target": [
+126.2,
+7.75,
+221.75
+],
+"weather": "clouds"
+},
+{
+"name": "camp-wind-3",
+"pos": [
+128.55,
+9.03,
+222.56
+],
+"target": [
+126.2,
+7.75,
+221.75
+],
+"weather": "wind"
+},
+{
+"name": "arrive-wood",
+"pos": [
+2,
+5,
+10
+],
+"target": [
+-8,
+9,
+60
+],
+"weather": "fog"
+},
+{
+"name": "arrive-wood",
+"pos": [
+2,
+5,
+10
+],
+"target": [
+-8,
+9,
+60
+],
+"weather": "rain"
+},
+{
+"name": "wood-fog-3",
+"pos": [
+2,
+5,
+10
+],
+"target": [
+-8,
+9,
+60
+],
+"weather": "fog"
+},
+{
+"name": "wood-rain-3",
+"pos": [
+2,
+5,
+10
+],
+"target": [
+-8,
+9,
+60
+],
+"weather": "rain"
+},
+{
+"name": "wood-clear-3",
+"pos": [
+2,
+5,
+10
+],
+"target": [
+-8,
+9,
+60
+],
+"weather": "clear"
+},
+{
+"name": "wood-clouds-3",
+"pos": [
+2,
+5,
+10
+],
+"target": [
+-8,
+9,
+60
+],
+"weather": "clouds"
+},
+{
+"name": "wood-wind-3",
+"pos": [
+2,
+5,
+10
+],
+"target": [
+-8,
+9,
+60
+],
+"weather": "wind"
+},
+{
+"name": "arrive-house",
+"pos": [
+10.5,
+8,
+17.5
+],
+"target": [
+18.2,
+9.6,
+29.5
+],
+"weather": "fog"
+},
+{
+"name": "arrive-house",
+"pos": [
+10.5,
+8,
+17.5
+],
+"target": [
+18.2,
+9.6,
+29.5
+],
+"weather": "rain"
+},
+{
+"name": "house-fog-3",
+"pos": [
+10.5,
+8,
+17.5
+],
+"target": [
+18.2,
+9.6,
+29.5
+],
+"weather": "fog"
+},
+{
+"name": "house-rain-3",
+"pos": [
+10.5,
+8,
+17.5
+],
+"target": [
+18.2,
+9.6,
+29.5
+],
+"weather": "rain"
+},
+{
+"name": "house-clear-3",
+"pos": [
+10.5,
+8,
+17.5
+],
+"target": [
+18.2,
+9.6,
+29.5
+],
+"weather": "clear"
+},
+{
+"name": "house-clouds-3",
+"pos": [
+10.5,
+8,
+17.5
+],
+"target": [
+18.2,
+9.6,
+29.5
+],
+"weather": "clouds"
+},
+{
+"name": "house-wind-3",
+"pos": [
+10.5,
+8,
+17.5
+],
+"target": [
+18.2,
+9.6,
+29.5
+],
+"weather": "wind"
+},
+{
+"name": "arrive-path",
+"pos": [
+-1.5,
+2.9,
+1.5
+],
+"target": [
+9,
+7,
+12
+],
+"weather": "fog"
+},
+{
+"name": "arrive-path",
+"pos": [
+-1.5,
+2.9,
+1.5
+],
+"target": [
+9,
+7,
+12
+],
+"weather": "rain"
+},
+{
+"name": "path-fog-3",
+"pos": [
+-1.5,
+2.9,
+1.5
+],
+"target": [
+9,
+7,
+12
+],
+"weather": "fog"
+},
+{
+"name": "path-rain-3",
+"pos": [
+-1.5,
+2.9,
+1.5
+],
+"target": [
+9,
+7,
+12
+],
+"weather": "rain"
+},
+{
+"name": "path-clear-3",
+"pos": [
+-1.5,
+2.9,
+1.5
+],
+"target": [
+9,
+7,
+12
+],
+"weather": "clear"
+},
+{
+"name": "path-clouds-3",
+"pos": [
+-1.5,
+2.9,
+1.5
+],
+"target": [
+9,
+7,
+12
+],
+"weather": "clouds"
+},
+{
+"name": "path-wind-3",
+"pos": [
+-1.5,
+2.9,
+1.5
+],
+"target": [
+9,
+7,
+12
+],
+"weather": "wind"
+},
+{
+"name": "arrive-hill",
+"pos": [
+-84,
+42.6,
+152
+],
+"target": [
+0,
+8,
+20
+],
+"weather": "rain"
+},
+{
+"name": "arrive-hill",
+"pos": [
+-84,
+42.6,
+152
+],
+"target": [
+0,
+8,
+20
+],
+"weather": "clear"
+},
+{
+"name": "hill-rain-4",
+"pos": [
+-84,
+42.6,
+152
+],
+"target": [
+0,
+8,
+20
+],
+"weather": "rain"
+},
+{
+"name": "hill-clear-4",
+"pos": [
+-84,
+42.6,
+152
+],
+"target": [
+0,
+8,
+20
+],
+"weather": "clear"
+},
+{
+"name": "hill-clouds-4",
+"pos": [
+-84,
+42.6,
+152
+],
+"target": [
+0,
+8,
+20
+],
+"weather": "clouds"
+},
+{
+"name": "hill-wind-4",
+"pos": [
+-84,
+42.6,
+152
+],
+"target": [
+0,
+8,
+20
+],
+"weather": "wind"
+},
+{
+"name": "hill-fog-4",
+"pos": [
+-84,
+42.6,
+152
+],
+"target": [
+0,
+8,
+20
+],
+"weather": "fog"
+},
+{
+"name": "arrive-camp",
+"pos": [
+128.55,
+9.03,
+222.56
+],
+"target": [
+126.2,
+7.75,
+221.75
+],
+"weather": "rain"
+},
+{
+"name": "arrive-camp",
+"pos": [
+128.55,
+9.03,
+222.56
+],
+"target": [
+126.2,
+7.75,
+221.75
+],
+"weather": "clear"
+},
+{
+"name": "camp-rain-4",
+"pos": [
+128.55,
+9.03,
+222.56
+],
+"target": [
+126.2,
+7.75,
+221.75
+],
+"weather": "rain"
+},
+{
+"name": "camp-clear-4",
+"pos": [
+128.55,
+9.03,
+222.56
+],
+"target": [
+126.2,
+7.75,
+221.75
+],
+"weather": "clear"
+},
+{
+"name": "camp-clouds-4",
+"pos": [
+128.55,
+9.03,
+222.56
+],
+"target": [
+126.2,
+7.75,
+221.75
+],
+"weather": "clouds"
+},
+{
+"name": "camp-wind-4",
+"pos": [
+128.55,
+9.03,
+222.56
+],
+"target": [
+126.2,
+7.75,
+221.75
+],
+"weather": "wind"
+},
+{
+"name": "camp-fog-4",
+"pos": [
+128.55,
+9.03,
+222.56
+],
+"target": [
+126.2,
+7.75,
+221.75
+],
+"weather": "fog"
+},
+{
+"name": "arrive-wood",
+"pos": [
+2,
+5,
+10
+],
+"target": [
+-8,
+9,
+60
+],
+"weather": "rain"
+},
+{
+"name": "arrive-wood",
+"pos": [
+2,
+5,
+10
+],
+"target": [
+-8,
+9,
+60
+],
+"weather": "clear"
+},
+{
+"name": "wood-rain-4",
+"pos": [
+2,
+5,
+10
+],
+"target": [
+-8,
+9,
+60
+],
+"weather": "rain"
+},
+{
+"name": "wood-clear-4",
+"pos": [
+2,
+5,
+10
+],
+"target": [
+-8,
+9,
+60
+],
+"weather": "clear"
+},
+{
+"name": "wood-clouds-4",
+"pos": [
+2,
+5,
+10
+],
+"target": [
+-8,
+9,
+60
+],
+"weather": "clouds"
+},
+{
+"name": "wood-wind-4",
+"pos": [
+2,
+5,
+10
+],
+"target": [
+-8,
+9,
+60
+],
+"weather": "wind"
+},
+{
+"name": "wood-fog-4",
+"pos": [
+2,
+5,
+10
+],
+"target": [
+-8,
+9,
+60
+],
+"weather": "fog"
+},
+{
+"name": "arrive-house",
+"pos": [
+10.5,
+8,
+17.5
+],
+"target": [
+18.2,
+9.6,
+29.5
+],
+"weather": "rain"
+},
+{
+"name": "arrive-house",
+"pos": [
+10.5,
+8,
+17.5
+],
+"target": [
+18.2,
+9.6,
+29.5
+],
+"weather": "clear"
+},
+{
+"name": "house-rain-4",
+"pos": [
+10.5,
+8,
+17.5
+],
+"target": [
+18.2,
+9.6,
+29.5
+],
+"weather": "rain"
+},
+{
+"name": "house-clear-4",
+"pos": [
+10.5,
+8,
+17.5
+],
+"target": [
+18.2,
+9.6,
+29.5
+],
+"weather": "clear"
+},
+{
+"name": "house-clouds-4",
+"pos": [
+10.5,
+8,
+17.5
+],
+"target": [
+18.2,
+9.6,
+29.5
+],
+"weather": "clouds"
+},
+{
+"name": "house-wind-4",
+"pos": [
+10.5,
+8,
+17.5
+],
+"target": [
+18.2,
+9.6,
+29.5
+],
+"weather": "wind"
+},
+{
+"name": "house-fog-4",
+"pos": [
+10.5,
+8,
+17.5
+],
+"target": [
+18.2,
+9.6,
+29.5
+],
+"weather": "fog"
+},
+{
+"name": "arrive-path",
+"pos": [
+-1.5,
+2.9,
+1.5
+],
+"target": [
+9,
+7,
+12
+],
+"weather": "rain"
+},
+{
+"name": "arrive-path",
+"pos": [
+-1.5,
+2.9,
+1.5
+],
+"target": [
+9,
+7,
+12
+],
+"weather": "clear"
+},
+{
+"name": "path-rain-4",
+"pos": [
+-1.5,
+2.9,
+1.5
+],
+"target": [
+9,
+7,
+12
+],
+"weather": "rain"
+},
+{
+"name": "path-clear-4",
+"pos": [
+-1.5,
+2.9,
+1.5
+],
+"target": [
+9,
+7,
+12
+],
+"weather": "clear"
+},
+{
+"name": "path-clouds-4",
+"pos": [
+-1.5,
+2.9,
+1.5
+],
+"target": [
+9,
+7,
+12
+],
+"weather": "clouds"
+},
+{
+"name": "path-wind-4",
+"pos": [
+-1.5,
+2.9,
+1.5
+],
+"target": [
+9,
+7,
+12
+],
+"weather": "wind"
+},
+{
+"name": "path-fog-4",
+"pos": [
+-1.5,
+2.9,
+1.5
+],
+"target": [
+9,
+7,
+12
+],
+"weather": "fog"
 }
 ]

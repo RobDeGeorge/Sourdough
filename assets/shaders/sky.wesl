@@ -125,7 +125,7 @@ fn clouds(dir: vec3<f32>) -> vec4<f32> {
     // At night nothing lights them but the sky itself.
     let day = (low * 0.55 + air.sky[0].rgb * 0.75) * mix(0.42, 1.0, smoothstep(0.08, 0.30, air.sky[0].b + air.sky[0].r));
     let plain = day * mix(0.75, 1.25, edge) + air.moon_color.rgb * moonlit * 0.05;
-    let grey = mix(low, mid, 0.55) * vec3<f32>(0.92, 0.90, 0.98);
+    let grey = mix(low, mid, 0.55) * mix(vec3<f32>(0.92, 0.90, 0.98), vec3<f32>(0.96, 0.99, 1.0), smoothstep(1.25, 1.55, heaven.clouds.x));
     let bright = mix(plain, flame, burning * 0.9);
     // Thick cloud keeps the light out: its middle is blue-grey.
     let lit = mix(1.0, 0.10, deep) * mix(0.55, 1.15, edge);
