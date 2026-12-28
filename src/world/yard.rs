@@ -22,6 +22,8 @@ use crate::switches::{Switch, Switches};
 
 const MODEL: &str = "things/yard.glb";
 const PLACE: &str = "workshop";
+/// And what the game calls that place: `CALLED` in blender/set_in.py.
+const CALLED: &str = "smithy";
 /// Metres from which tools and shavings cannot be made out.
 const SMALL: f32 = 45.0;
 /// The flame of the lantern on its hook, from the middle of the yard: blender/yard.py. The area's own
@@ -134,7 +136,7 @@ fn set_up(
     }
     let (Some(gltf), Some(plan), Some(lore)) = (gltfs.get(&model.0), plans.get(&land.plan), lore.get(&handles.lore)) else { return };
     commands.remove_resource::<Model>();
-    let (Some(at), Some(spot)) = (plan.place(PLACE), lore.places.get(PLACE)) else {
+    let (Some(at), Some(spot)) = (plan.place(PLACE), lore.places.get(CALLED)) else {
         warn!("no {PLACE} on this land, so no yard");
         return;
     };
@@ -180,6 +182,11 @@ fn set_up(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_land_calls_it_as_this_file_does() {
+        assert!(include_str!("../../blender/set_in.py").contains(&format!("CALLED = {{\"{PLACE}\": \"{CALLED}\"}}")));
+    }
 
     #[test]
     fn one_can_walk_in_and_not_through_the_boards() {

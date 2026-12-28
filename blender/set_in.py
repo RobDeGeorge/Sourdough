@@ -25,9 +25,11 @@ from bake_tiles import baked, far, pack
 AREAS = Path(__file__).resolve().parents[1] / "assets/areas"
 FADE = 52.0
 ROUND_IT = 14.0  # metres in which an open place runs out into the land about it
-# The loose things of the old workshop, a beach for trying things out, stand in its yard:
-# from which place, names that begin so, the open place they go to, what lay in their middle.
-BROUGHT = [("workshop", "Prop_", "workshop", (-0.1, 3.8))]  # beside the path, not on it
+# Loose things that stand in the yard of the smithy; they were the old workshop's, a place of its own until note 74.
+# The file, names that begin so, the open place they go to, what lay in their middle.
+BROUGHT = [("yard_things.json", "Prop_", "workshop", (-0.1, 3.8))]  # beside the path, not on it
+# What a place is called in the game, where that is not its name in the land's recipe.
+CALLED = {"workshop": "smithy"}
 # From the beach path to where the land's own path begins, between the trees; in Blender's
 # directions. Found by target/scratch/join.py: the most level way that misses every trunk.
 JOIN = [(1.2, -2.8), (-0.4, -6.0), (-2.0, -9.5), (-2.4, -12.5), (-1.7, -16.5), (-1.9, -19.5), (-1.5, -22.5), (-0.6, -25.5), (0.2, -28.5), (2.0, -32.5),
@@ -170,24 +172,20 @@ def bring(g, layout, places, ground):
     models = {m["name"]: k for k, m in enumerate(g["meshes"])}
     count = 0
     for source, begin, to, (cx, cz) in BROUGHT:
-        spot = next((p for p in places if p["name"] == to), None)
+        spot = next((p for p in places if p.get("name") == to), None)
         if spot is None:
             continue
-        other, _ = read(AREAS / source / "scene.glb")
-        solids = json.loads((AREAS / source / "layout.json").read_text())["solids"]
-        for n in other["nodes"]:
-            if not n.get("name", "").startswith(begin):
-                continue
+        for n in json.loads((AREAS.parents[1] / "blender/shapes" / source).read_text()):
             x, high, z = n["translation"]
             x, z = x - cx + spot["at"][0], z - cz + spot["at"][1]
             # Those that lay on others stay on them; the lot is let down on the ground.
             thing = {k: v for k, v in n.items() if k in ("rotation", "scale")}
             name = f"{begin}{to}_{n['name'][len(begin):]}"
-            thing |= {"name": name, "mesh": models[other["meshes"][n["mesh"]]["name"]],
+            thing |= {"name": name, "mesh": models[n["model"]],
                       "translation": [x, float(ground(x, -z)) + 0.32 + max(high, 0), z]}
             g["scenes"][0]["nodes"].append(len(g["nodes"]))
             g["nodes"].append(thing)
-            layout["solids"][name] = solids[n["name"]]
+            layout["solids"][name] = n["solid"]
             count += 1
     return count
 
@@ -341,7 +339,7 @@ def main():
     cover = np.where((away == 0)[..., None], own_cover[j, i], outside)
     cover = np.where((away == 0)[..., None], cover, less_turf(cover, X, Y))
     for p in plan.get("places", []):
-        for north, east, long, wide, soft in TRODDEN.get(p["name"], []):
+        for north, east, long, wide, soft in TRODDEN.get(p.get("name"), []):
             dx, dy = np.abs(X - p["at"][0] - north), np.abs(Y + p["at"][1] + east)
             k = 1 - np.clip((((dx / long) ** 4 + (dy / wide) ** 4) ** 0.25 - 1) * min(long, wide) / soft, 0, 1)
             cover[..., :3] *= (1 - k * k * (3 - 2 * k))[..., None]
@@ -380,6 +378,8 @@ def main():
     (new / "layout.json").write_text(json.dumps(layout) + "\n")
     lore = json.loads((place / "lore.json").read_text())
     for p in places:
+        if "name" not in p:  # ground kept free, and no more
+            continue
         x, z = p["at"]
         # From its edge on the cove's side, looking over it.
         away = np.array([x, z]) / max(np.hypot(x, z), 1) * (p["wide"] - 2)
@@ -387,7 +387,7 @@ def main():
         target = [x, round(float(ground_at(x, -z)) + 1.0, 2), z]
         if p["name"] in FROM:  # what stands against a wall is not come upon from the cove
             (fx, fz), target = FROM[p["name"]]
-        lore.setdefault("places", {})[p["name"]] = {"pos": [round(fx, 1), round(float(ground_at(fx, -fz)) + 1.75, 2), round(fz, 1)],
+        lore.setdefault("places", {})[CALLED.get(p["name"], p["name"])] = {"pos": [round(fx, 1), round(float(ground_at(fx, -fz)) + 1.75, 2), round(fz, 1)],
                                                     "target": target}
     (new / "lore.json").write_text(json.dumps(lore, indent=1) + "\n")
     about = json.loads((place / "area.json").read_text())
