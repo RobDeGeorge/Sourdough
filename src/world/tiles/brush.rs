@@ -426,7 +426,8 @@ impl Dab {
                         (round / 8.0 - was) * (1.0 - (-8.0 * self.time).exp()) * soft.sqrt()
                     }
                     Kind::Flatten => {
-                        let t = ((1.0 - out) / 0.6).clamp(0.0, 1.0);
+                        // Half as wide as the ring it is a level shelf. Wider, and its edge would be too steep on a hillside.
+                        let t = ((1.0 - out) / 0.5).clamp(0.0, 1.0);
                         ((self.to - was) * (1.0 - (-5.0 * self.time).exp())).clamp(-2.0 * most, 2.0 * most) * t * t * (3.0 - 2.0 * t)
                     }
                 };
@@ -706,7 +707,8 @@ pub fn paint(
         for mut ship in &mut ships {
             let pos = ship.craft().pos;
             if let Some((by, now)) = moved.at(pos.xz() - off) {
-                ship.lift(along(pos.y, now - by, now, true));
+                let up = along(ship.feet(), now - by, now, true);
+                ship.lift(up);
             }
         }
         // In metres of the world.
@@ -1009,7 +1011,7 @@ mod tests {
         // As steep as a meadow hill gets, with a wide brush.
         let mut layers = land(&plan, |p| 20.0 + p.x as f32 * 0.15);
         let (_, why) = hold(&plan, &mut layers, Kind::Flatten, Vec2::splat(40.0), 7.0, 200);
-        let level: Vec<f32> = (76..=84).map(|x| high(&plan, &layers, x, 80)).collect();
+        let level: Vec<f32> = (73..=87).map(|x| high(&plan, &layers, x, 80)).collect();
         assert!(level.iter().all(|h| (h - 32.0).abs() < 0.1), "{why:?} {level:?}");
     }
 

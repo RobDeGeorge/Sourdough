@@ -32,6 +32,9 @@ struct Spot {
     /// Hold the ground brush there: x, z, how wide, and which one. It tells the log how that went.
     #[serde(default)]
     brush: Option<(f32, f32, f32, Kind)>,
+    /// Put the ship there before: x, y, z and where her bow points.
+    #[serde(default)]
+    ship: Option<[f32; 4]>,
     /// Measured in this weather; what the hour brings if it does not say.
     #[serde(default)]
     weather: Option<super::weather::Kind>,
@@ -80,7 +83,7 @@ fn go_round(
     mut ask: MessageWriter<ToGame>,
     picture: Option<Res<Picture>>,
     mut exit: MessageWriter<AppExit>,
-    (mut brush, origin): (ResMut<Brush>, Res<Origin>),
+    (mut brush, origin, mut ships): (ResMut<Brush>, Res<Origin>, Query<&mut super::ship::Ship>),
 ) {
     let now = Instant::now();
     let took = now.duration_since(std::mem::replace(&mut rounds.last, now)).as_secs_f32() * 1000.0;
@@ -96,6 +99,10 @@ fn go_round(
         }
         if spot.hour.is_some() {
             ask.write(ToGame::Clock { hour: spot.hour, minutes: None, day: Some(0) });
+        }
+        if let Some([x, y, z, bow]) = spot.ship {
+            let off = origin.here(IVec2::ZERO);
+            ships.iter_mut().for_each(|mut ship| ship.park([x + off.x, y, z + off.y, bow]));
         }
         ask.write(ToGame::Weather { kind: spot.weather });
         ask.write(ToGame::Teleport { pos: spot.pos, target: spot.target, walk: false });
