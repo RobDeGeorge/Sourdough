@@ -2,14 +2,13 @@
 //! player's stands here, and everything between it and that portal's wall is cut away. The arithmetic is in `portal.rs`.
 //! Dear: whatever is in view there is drawn a second time. So an eye only draws while its portal is seen.
 
-use bevy::camera::{Exposure, RenderTarget};
+use bevy::camera::{Exposure, Hdr, RenderTarget};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureFormat};
-use bevy::render::view::Hdr;
 use bevy::shader::ShaderRef;
 use bevy::transform::TransformSystems;
 
@@ -190,6 +189,7 @@ fn in_view(portal: &Portal, eye: &Transform, lens: &PerspectiveProjection) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::camera::CameraProjection;
 
     #[test]
     fn the_wall_one_looks_out_of_is_cut_away_and_the_room_is_not() {
