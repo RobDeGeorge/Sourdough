@@ -298,6 +298,56 @@ mod tests {
         assert!(out.is_empty(), "\n{out}");
     }
 
+    /// She drifts against whoever swims at her side, up and down with the sea, and must not press them under.
+    #[test]
+    fn whoever_swims_against_her_side_stays_on_top_and_gets_aboard() {
+        use crate::player::motion::tests::{TICK, world};
+        use crate::player::motion::{self, Solids};
+        use crate::player::swim::{self, Swim};
+        use bevy::ecs::system::RunSystemOnce;
+        const SEA: f32 = 3.0;
+        let mut out = String::new();
+        for turned in [0.0, 0.3, -0.3, 0.6, -0.6] {
+            for along in [-2.0, 0.0, 2.0] {
+                for drift in [-0.2f32, 0.0, 0.2] {
+                    let (last, swims, deepest) = world(solids(Vec3::new(4.0, SEA, along), turned))
+                        .world_mut()
+                        .run_system_once(move |query: MoveAndSlide| {
+                            let (shape, filter) = (motion::body_collider(), SpatialQueryFilter::default());
+                            let solids = Solids { query: &query, shape: &shape, filter: &filter };
+                            let (mut m, mut swims) = (Motion::standing_at(Vec3::new(0.0, 1.5, 0.0)), Swim::No);
+                            let mut deepest = 0.0f32;
+                            for i in 0..(14.0 / TICK.as_secs_f32()) as usize {
+                                let t = i as f32 * TICK.as_secs_f32();
+                                // It is the same whether she comes nearer and bobs or the sea with the swimmer does.
+                                let bob = 0.10 * (t * 1.9).sin();
+                                if matches!(swims, Swim::Yes { .. }) {
+                                    m.pos += Vec3::new(drift, 0.19 * (t * 1.9).cos(), 0.0) * TICK.as_secs_f32();
+                                }
+                                let mut intent = crate::player::PlayerIntent::default();
+                                intent.yaw = -std::f32::consts::FRAC_PI_2;
+                                intent.travel.z = if t < 9.5 { 1.0 } else { 0.0 };
+                                if t > 3.0 && t < 9.5 {
+                                    deepest = deepest.max(SEA + bob - m.feet().y - 1.62);
+                                }
+                                if !swim::advance(&mut m, &mut swims, &solids, &intent, i == (9.5 / TICK.as_secs_f32()) as usize, Some(SEA + bob), Vec3::ZERO, TICK) {
+                                    motion::advance(&mut m, &solids, Vec3::ZERO, false, TICK);
+                                }
+                            }
+                            (m, swims, deepest)
+                        })
+                        .unwrap();
+                    // Beside her bow or stern one glides past her: then only that one stays on top.
+                    let past = last.pos.x > 5.5 && last.feet().y < SEA;
+                    if deepest > 0.30 || !past && (swims != Swim::No || last.feet().y < SEA + 0.3) || past && along == 0.0 && turned == 0.0 {
+                        out += &format!("turned {turned}, along {along}, drift {drift}: eyes {deepest:.2} under, then feet at {:.2}\n", last.feet());
+                    }
+                }
+            }
+        }
+        assert!(out.is_empty(), "\n{out}");
+    }
+
     #[test]
     fn one_swims_up_to_her_side_and_climbs_aboard() {
         use crate::player::motion::tests::{TICK, world};
