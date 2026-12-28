@@ -31,7 +31,7 @@ const SMALL: f32 = 45.0;
 /// E and the hour turn it: `camp.rs`.
 const LAMP: Vec3 = Vec3::new(-2.77, 1.74, 7.78);
 /// The shed: its middle from the middle of the yard, and half its size.
-const SHED: [Vec2; 2] = [Vec2::new(-4.1, 7.1), Vec2::new(4.3, 3.0)];
+pub(super) const SHED: [Vec2; 2] = [Vec2::new(-4.1, 7.1), Vec2::new(4.3, 3.0)];
 const LUMENS: f32 = 60_000.0;
 
 pub struct YardPlugin;
@@ -120,6 +120,14 @@ pub(super) fn paints(
     paints
 }
 
+/// The middle of the yard on the land, and in the world as it is now.
+pub(super) fn stands(plan: &Plan, lore: &Lore, origin: &Origin) -> Option<(Vec2, Vec3)> {
+    let (at, spot) = (plan.place(PLACE)?, lore.places.get(CALLED)?);
+    let middle = origin.here(IVec2::ZERO);
+    // set_in.py has whoever goes there look at a point one metre above the middle.
+    Some((at, Vec3::new(at.x + middle.x, spot.target[1] - 1.0, at.y + middle.y)))
+}
+
 fn set_up(
     mut commands: Commands,
     model: Res<Model>,
@@ -136,13 +144,10 @@ fn set_up(
     }
     let (Some(gltf), Some(plan), Some(lore)) = (gltfs.get(&model.0), plans.get(&land.plan), lore.get(&handles.lore)) else { return };
     commands.remove_resource::<Model>();
-    let (Some(at), Some(spot)) = (plan.place(PLACE), lore.places.get(CALLED)) else {
+    let Some((at, place)) = stands(plan, lore, &origin) else {
         warn!("no {PLACE} on this land, so no yard");
         return;
     };
-    let middle = origin.here(IVec2::ZERO);
-    // set_in.py has whoever goes there look at a point one metre above the middle.
-    let place = Vec3::new(at.x + middle.x, spot.target[1] - 1.0, at.y + middle.y);
 
     let paints = paints(MODEL, gltf, &assets, &looks, &mut painted, &area);
     // The yard's own things, and the ground they stand on.

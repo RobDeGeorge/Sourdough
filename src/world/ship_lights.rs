@@ -18,13 +18,14 @@ use bevy::transform::TransformSystems;
 use serde::{Deserialize, Serialize};
 
 use super::beam::beam_mesh;
+use super::cave::Hollow;
 use super::day::Now;
 use super::flight::FASTEST;
 use super::ship::{Aboard, Ship};
 use super::water::{OceanMaterial, Sea};
 use crate::area::CurrentArea;
 use crate::messages::ToUi;
-use crate::player::{Player, PlayerIntent};
+use crate::player::{Player, PlayerCamera, PlayerIntent};
 use crate::recipes::Recipe;
 use crate::state::AppState;
 use crate::switches::{Switch, Switches, switched_on};
@@ -239,6 +240,8 @@ struct NoseLamp {
     lands: f32,
     /// How far any of it gets at all: its light does not go on behind a cliff.
     gets: f32,
+    /// How much of it is kept from whoever stands in a cave with rock between, 0 to 1.
+    shut: f32,
 }
 
 /// Her lamp burns with the others, by the hour, until somebody at the controls says otherwise.
@@ -338,17 +341,25 @@ fn fit(
                 ))
                 .id();
             let beam = commands.spawn((NotShadowCaster, Mesh3d(cone.clone()), MeshMaterial3d(paint.clone()), Transform::default(), Visibility::Inherited, ChildOf(pivot))).id();
-            commands.entity(pivot).insert((Switch::new("ship_lamp"), NoseLamp { light, beam, paint, high: 0.0, lands: 14.0, gets: 0.0 }));
+            commands.entity(pivot).insert((Switch::new("ship_lamp"), NoseLamp { light, beam, paint, high: 0.0, lands: 14.0, gets: 0.0, shut: 0.0 }));
         }
     }
 }
+
+/// Nearer than this it dims no further. At 14 m a slope 5 m off got eight times too much: a white disc (#194).
+const NEAREST: f32 = 3.0;
 
 /// How far off the lamp should think its light lands: by what is in the middle of it, and more
 /// by what is nearest at its sides. A wall in half of it must not burn white, and what lies
 /// behind that wall must not go dark.
 fn in_its_way(middle: f32, beside: [f32; 4]) -> f32 {
     let side = beside.into_iter().fold(middle, f32::min).max(1.0);
-    (side.powf(0.7) * middle.max(1.0).powf(0.3)).max(14.0)
+    (side.powf(0.7) * middle.max(1.0).powf(0.3)).max(NEAREST)
+}
+
+/// How much of the lamp is kept from somebody so `deep` in a cave (0 to 1), with rock between or not: all of it a few metres in.
+fn behind_rock(deep: f32, rock: bool) -> f32 {
+    if rock { (deep / 0.25).min(1.0) } else { 0.0 }
 }
 
 /// How far any of the light gets, of `whole`: as far as the freest of its rays, and a little into what stops that,
@@ -369,6 +380,7 @@ fn shine(
     mut lamps: Query<(&mut NoseLamp, &mut Transform, &GlobalTransform, &mut Visibility)>,
     mut lights: Query<&mut SpotLight>,
     mut beams: Query<&mut Visibility, Without<NoseLamp>>,
+    (eye, caves): (Query<&Transform, (With<PlayerCamera>, Without<NoseLamp>)>, Query<(&Hollow, &Transform), (Without<PlayerCamera>, Without<NoseLamp>)>),
 ) {
     let Some(craft) = ships.iter().next().map(Ship::craft) else { return };
     let recipe = &area.recipes.ship_lamp;
@@ -401,9 +413,19 @@ fn shine(
         let quick = if gets < lamp.gets { 6.0 } else { 1.2 };
         lamp.gets = if lamp.gets == 0.0 { gets } else { lamp.gets + (gets - lamp.gets) * (1.0 - (-quick * time.delta_secs()).exp()) };
         let nearest = in_its_way(ray(was.forward()), beside);
-        let quick = if nearest < lamp.lands { 6.0 } else { 1.2 };
+        // At 38 m a second a hillside comes six metres nearer in the time of 1 / 6.
+        let quick = if nearest < lamp.lands { 16.0 } else { 1.2 };
         lamp.lands += (nearest - lamp.lands) * (1.0 - (-quick * time.delta_secs()).exp());
         let far = lamp.lands;
+        // It throws no shadows, so it shone through the hill into the cave, and its haze stood there with straight edges (note 76).
+        let shut = eye.single().map_or(0.0, |eye| {
+            let deep = caves.iter().map(|(_, at)| Hollow::inside(eye.translation - at.translation)).fold(0.0, f32::max);
+            let to = eye.translation - was.translation();
+            let rock = deep > 0.0 && Dir3::new(to).is_ok_and(|way| space.cast_ray(was.translation(), way, (to.length() - 0.5).max(0.0), true, &filter).is_some());
+            behind_rock(deep, rock)
+        });
+        lamp.shut = if time.delta_secs() <= 0.0 { shut } else { lamp.shut + (shut - lamp.shut) * (1.0 - (-5.0 * time.delta_secs()).exp()) };
+        let lit = lit * (1.0 - lamp.shut);
         if let Ok(mut light) = lights.get_mut(lamp.light) {
             let lands = recipe.strength(high, far);
             light.intensity = 4.0 * std::f32::consts::PI * lands * far * far * lit;
@@ -432,7 +454,7 @@ fn hang(now: Option<Res<Now>>, by_hand: Res<ByHand>, area: Res<CurrentArea>, lam
         let point = at.translation() - along * (GLASS / none.tan());
         paint.shine = Shine {
             // By day the air shows next to nothing of it.
-            lamp: point.extend(recipe.haze * (lit - 0.3) / 0.7 * (0.12 + 0.88 * hour.clamp(0.0, 1.0))),
+            lamp: point.extend(recipe.haze * (1.0 - lamp.shut) * (lit - 0.3) / 0.7 * (0.12 + 0.88 * hour.clamp(0.0, 1.0))),
             along: along.extend(recipe.beam),
             size: Vec4::new(none.cos(), at.translation().y - lamp.high - 1.0, recipe.haze_along, recipe.haze_within),
             // It ends where the lamp lands, a little into it, so that no gap shows before a slope.
@@ -514,6 +536,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rock_keeps_the_lamp_out_of_the_cave_but_not_the_open_mouth() {
+        assert_eq!((behind_rock(1.0, true), behind_rock(0.3, true)), (1.0, 1.0));
+        assert_eq!((behind_rock(1.0, false), behind_rock(0.0, true)), (0.0, 0.0));
+        let step = behind_rock(0.1, true);
+        assert!(step > 0.0 && step < 1.0, "not at one stroke: {step}");
+    }
+
+    #[test]
     fn the_key_turns_it_the_other_way_whatever_the_hour() {
         let mut lamp = ByHand::default();
         assert_eq!((lamp.lit(1.0), lamp.lit(0.0)), (1.0, 0.0));
@@ -573,6 +603,9 @@ mod tests {
         assert!((open - 230.0).abs() < 0.1);
         let wall = in_its_way(230.0, [230.0, 40.0, 230.0, 230.0]);
         assert!(wall > 40.0 && wall < 80.0, "{wall}");
-        assert!(in_its_way(2.0, [1.0; 4]) >= 14.0);
+        assert!(in_its_way(2.0, [1.0; 4]) >= NEAREST);
+        // A slope five metres off, square before it, gets what it would get further off, and no more than twice that.
+        let near = in_its_way(5.0, [5.2; 4]);
+        assert!((near / 5.0).powi(2) < 2.0, "{near}");
     }
 }

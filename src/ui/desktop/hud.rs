@@ -8,8 +8,9 @@ use std::time::Duration;
 use super::Panel;
 use super::curtain::Curtain;
 use super::keep::Kept;
-use super::look::{BORDER, GOLD, MUTED, PANEL, PEARL, font, low_row, shadow, words, write};
+use super::look::{rim, gold, muted, glass, pearl, font, low_row, shadow, words, write};
 use crate::messages::ToUi;
+use crate::player::PlayerCamera;
 
 /// Something short to read under the compass, for a few seconds.
 #[derive(Message)]
@@ -116,10 +117,10 @@ fn setup(mut commands: Commands) {
             BackgroundColor(Color::srgba(1.0, 0.918, 0.761, 0.65)),
         )],
     ));
-    let framed = |color: Color| (BackgroundColor(PANEL), BorderColor::from(color));
+    let framed = |color: Color| (BackgroundColor(glass()), BorderColor::from(color));
     commands.spawn((GlobalZIndex(24), low_row(28.0), children![(Hint, Text::new(""), font(13.0), shadow())]));
     let corner = Node { position_type: PositionType::Absolute, right: px(28), bottom: px(28), ..default() };
-    commands.spawn((Gauges, GlobalZIndex(24), Visibility::Hidden, corner, Text::new(""), font(14.0), TextColor(PEARL), shadow()));
+    commands.spawn((Gauges, GlobalZIndex(24), Visibility::Hidden, corner, Text::new(""), font(14.0), TextColor(pearl()), shadow()));
     commands.spawn((
         // Under the compass.
         GlobalZIndex(55),
@@ -127,9 +128,9 @@ fn setup(mut commands: Commands) {
         children![(
             Toast,
             Visibility::Hidden,
-            framed(GOLD),
+            framed(gold()),
             Node { padding: UiRect::axes(px(18), px(10)), border: UiRect::all(px(1)), max_width: percent(90), ..default() },
-            children![(ToastWords, words("", 14.0, PEARL))],
+            children![(ToastWords, words("", 14.0, pearl()))],
         )],
     ));
     let middle = TextLayout::justify(Justify::Center);
@@ -149,10 +150,10 @@ fn setup(mut commands: Commands) {
             ..default()
         },
         children![
-            (Text::new("MINDTIDE"), font(32.0), TextColor(GOLD), LetterSpacing::Px(5.0)),
-            (words("Arriving beneath Luma & Vesper", 14.0, MUTED), middle),
-            (LoaderWords, words("", 13.0, PEARL), middle, Node { max_width: px(760), ..default() }),
-            words("F10 leaves the game", 12.0, BORDER),
+            (Text::new("MINDTIDE"), font(32.0), TextColor(gold()), LetterSpacing::Px(5.0)),
+            (words("Arriving beneath Luma & Vesper", 14.0, muted()), middle),
+            (LoaderWords, words("", 13.0, pearl()), middle, Node { max_width: px(760), ..default() }),
+            words("F10 leaves the game", 12.0, rim()),
         ],
     ));
 }
@@ -244,7 +245,7 @@ fn toast(
 #[derive(Component)]
 struct Stopgap;
 
-fn stopgap(mut commands: Commands, panel: Res<Panel>, world: Query<(), With<Camera3d>>, own: Query<Entity, With<Stopgap>>, loader: Single<Entity, With<Loader>>) {
+fn stopgap(mut commands: Commands, panel: Res<Panel>, world: Query<(), With<PlayerCamera>>, own: Query<Entity, With<Stopgap>>, loader: Single<Entity, With<Loader>>) {
     // While arriving it lies over the world's own picture: the world's camera needs drawing
     // programs of its own for the loader, and would show the bare world until it has them.
     match (world.is_empty() || matches!(*panel, Panel::Arriving), own.iter().next()) {

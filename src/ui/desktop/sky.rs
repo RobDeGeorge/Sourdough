@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::text::LetterSpacing;
 
-use super::look::{GOLD, MUTED, bold, font};
+use super::look::{gold, muted, bold, font};
 use crate::messages::ToUi;
 
 /// The drawing's own measure, and how wide the menu shows it.
@@ -141,7 +141,7 @@ pub struct AreaName;
 
 pub fn spawn(commands: &mut Commands, into: Entity, pictures: &mut Assets<Image>) {
     let whole = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
-    let mut show = |canvas: Canvas| ImageNode { color: GOLD, image: pictures.add(canvas.picture()), ..default() };
+    let mut show = |canvas: Canvas| ImageNode { color: gold(), image: pictures.add(canvas.picture()), ..default() };
     commands.spawn((ChildOf(into), whole.clone(), show(headland())));
     commands.spawn((ChildOf(into), Beam, whole, show(beam())));
     let side = px(2.0 * REACH * SCALE);
@@ -149,8 +149,8 @@ pub fn spawn(commands: &mut Commands, into: Entity, pictures: &mut Assets<Image>
     commands.spawn((ChildOf(into), Light { day: true }, small.clone(), show(sun())));
     commands.spawn((ChildOf(into), Light { day: false }, small, show(moons())));
     let at = |top: f32| Node { position_type: PositionType::Absolute, left: px(24.0 * SCALE), top: px(top), ..default() };
-    commands.spawn((ChildOf(into), at(18.0), Text::new("MINDTIDE"), bold(19.0), TextColor(GOLD), LetterSpacing::Px(5.7)));
-    commands.spawn((ChildOf(into), at(46.0), AreaName, Text::new(""), font(15.0), TextColor(MUTED)));
+    commands.spawn((ChildOf(into), at(18.0), Text::new("MINDTIDE"), bold(19.0), TextColor(gold()), LetterSpacing::Px(5.7)));
+    commands.spawn((ChildOf(into), at(46.0), AreaName, Text::new(""), font(15.0), TextColor(muted())));
 }
 
 /// Told by the menu whenever the hour it shows is another.

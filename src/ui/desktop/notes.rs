@@ -12,7 +12,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use super::here::{Here, Seen, clock_face};
 use super::hud::Tell;
 use super::keep::Kept;
-use super::look::{Act, BORDER, GOLD, MUTED, PANEL, PEARL, link, write_plain, words};
+use super::look::{Act, rim, gold, muted, glass, pearl, link, write_plain, words};
+use super::menu::tiles::InShort;
 use super::menu::{Menu, Page, Pane, title};
 use super::net::{Heard, Net};
 use super::terminal::{Terminals, Which};
@@ -212,7 +213,7 @@ impl Plugin for NotesPlugin {
         if !unattended() {
             learn_ahead();
             app.add_systems(Last, last_words.in_set(bevy::app::OnAppExitSystems).run_if(on_message::<AppExit>));
-            app.add_systems(Update, (note_box, send, hear, acts, ask, page, stakes, by_the_way).chain().after(super::press_keys));
+            app.add_systems(Update, (note_box, send, hear, acts, ask, page, in_short, stakes, by_the_way).chain().after(super::press_keys));
         }
     }
 }
@@ -224,8 +225,8 @@ fn setup(mut commands: Commands) {
         NoteBox,
         Visibility::Hidden,
         GlobalZIndex(44),
-        BackgroundColor(PANEL),
-        BorderColor::from(GOLD),
+        BackgroundColor(glass()),
+        BorderColor::from(gold()),
         Node {
             position_type: PositionType::Absolute,
             left: px(24),
@@ -239,9 +240,9 @@ fn setup(mut commands: Commands) {
             ..default()
         },
         children![
-            (Where, words("", 13.0, MUTED)),
+            (Where, words("", 13.0, muted())),
             (Node { height: px(90), ..default() }, children![(NoteLine, line(true, 14.0), TextLayout { linebreak: LineBreak::WordOrCharacter, ..default() })]),
-            (Says, words(SAYS, 13.0, MUTED)),
+            (Says, words(SAYS, 13.0, muted())),
         ],
     ));
     commands.spawn((
@@ -250,10 +251,10 @@ fn setup(mut commands: Commands) {
         children![(
             Beside,
             Visibility::Hidden,
-            BackgroundColor(PANEL.with_alpha(0.8)),
-            BorderColor::from(GOLD),
+            BackgroundColor(glass().with_alpha(0.8)),
+            BorderColor::from(gold()),
             Node { max_width: px(460), max_height: vh(30), overflow: Overflow::clip(), border: UiRect::left(px(2)), padding: UiRect::axes(px(14), px(8)), ..default() },
-            children![(BesideWords, words("", 14.0, PEARL))],
+            children![(BesideWords, words("", 14.0, pearl()))],
         )],
     ));
     commands.spawn((
@@ -410,7 +411,7 @@ fn hear(
                         let image = pictures.add(Image::from_dynamic(picture, true, bevy::asset::RenderAssetUsages::RENDER_WORLD));
                         commands.entity(*large).despawn_children();
                         commands.spawn((ChildOf(*large), ImageNode::new(image), Node { max_width: percent(94), height: percent(86), aspect_ratio: Some(shape), ..default() }));
-                        commands.spawn((ChildOf(*large), words("Esc or a click goes back", 13.0, MUTED)));
+                        commands.spawn((ChildOf(*large), words("Esc or a click goes back", 13.0, muted())));
                         *panel = Panel::Picture;
                     }
                     Err(why) => _ = tell.write(Tell(format!("No picture: {why}."))),
@@ -479,7 +480,7 @@ fn ask(
         book.stale = true;
         match now {
             Some(Page::Notes) => net.get("/api/notes", Heard::Notes),
-            Some(Page::Board) => net.get("/api/board", Heard::Board),
+            Some(Page::Board | Page::Main) => net.get("/api/board", Heard::Board),
             _ => {}
         }
     }
@@ -525,8 +526,54 @@ fn by_the_way(
     *shown = near.map(|n| n.id);
     frame.set_if_neq(if near.is_some() { Visibility::Inherited } else { Visibility::Hidden });
     if let Some(note) = near {
-        write_plain(&mut commands, *text, &[(&format!("Note {}  {}\n", note.id, day(&note.left_iso, ahead())), MUTED), (&note.text, PEARL)], 14.0);
+        write_plain(&mut commands, *text, &[(&format!("Note {}  {}\n", note.id, day(&note.left_iso, ahead())), muted()), (&note.text, pearl())], 14.0);
     }
+}
+
+/// What is being done and what comes next, a line each, for the menu's first page.
+fn in_short(mut commands: Commands, menu: Res<Menu>, panel: Res<Panel>, book: Res<Book>, into: Option<Single<Entity, With<InShort>>>, mut shown: Local<Option<(Entity, Option<String>)>>) {
+    let Some(into) = into.map(|i| *i).filter(|_| matches!(*panel, Panel::Paused) && menu.page == Page::Main) else { return };
+    let now = (into, book.board.as_ref().map(|b| b["updated_iso"].as_str().unwrap_or_default().to_string()));
+    if shown.as_ref() == Some(&now) {
+        return;
+    }
+    *shown = Some(now);
+    commands.entity(into).despawn_children();
+    let Some(board) = &book.board else {
+        commands.spawn((ChildOf(into), words("The board has not been read yet", 14.0, muted())));
+        return;
+    };
+    let parts = read_board(board["text"].as_str().unwrap_or_default());
+    let of = |title: &'static str| parts.iter().filter(move |p| p.0 == title).flat_map(|p| &p.1).filter(|i| i.text != "Nothing right now.");
+    let doing = of("Doing now").map(|i| ("◐", gold(), pearl(), i)).take(4);
+    let next = of("Next").map(|i| ("○", muted(), muted(), i));
+    for (sign, color, letters, item) in doing.chain(next).take(6) {
+        let row = commands.spawn((ChildOf(into), Node { column_gap: px(8), flex_shrink: 0.0, ..default() })).id();
+        commands.spawn((ChildOf(row), words(sign, 14.0, color)));
+        commands.spawn((ChildOf(row), words(first_words(&item.text, 48), 14.0, letters), TextLayout::no_wrap()));
+    }
+}
+
+/// As many whole words as there is room for.
+fn first_words(text: &str, room: usize) -> String {
+    let text = text.replace('`', "");
+    if text.chars().count() <= room {
+        return text;
+    }
+    let mut short = String::new();
+    for word in text.split_whitespace() {
+        if short.chars().count() + word.chars().count() + 2 > room {
+            break;
+        }
+        if !short.is_empty() {
+            short.push(' ');
+        }
+        short.push_str(word);
+    }
+    if short.is_empty() {
+        short = text.chars().take(room - 1).collect();
+    }
+    short + "…"
 }
 
 /// Writes the page of notes or the board.
@@ -543,22 +590,22 @@ fn page(mut commands: Commands, menu: Res<Menu>, panel: Res<Panel>, here: Res<He
     }
     if menu.page == Page::Notes {
         if book.notes.is_empty() {
-            return say("No notes yet. Press N anywhere in the world to leave one.", MUTED);
+            return say("No notes yet. Press N anywhere in the world to leave one.", muted());
         }
         for note in &book.notes {
             let row = commands
                 .spawn((
                     ChildOf(into),
-                    BorderColor::from(if note.done { BORDER } else { GOLD }),
+                    BorderColor::from(if note.done { rim() } else { gold() }),
                     Node { border: UiRect::left(px(2)), padding: UiRect::new(px(14), px(0), px(2), px(2)), margin: UiRect::bottom(px(12)), flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..default() },
                 ))
                 .id();
             let place = note.near.as_deref().filter(|n| !n.is_empty()).map_or_else(|| title(&note.area), |near| format!("near {near}"));
             let head = format!("{} {}  {}  {place}  {}", if note.done { "[x]" } else { "[ ]" }, note.id, day(&note.left_iso, ahead()), clock_face(note.hour));
-            commands.spawn((ChildOf(row), words(head, 13.0, MUTED)));
-            commands.spawn((ChildOf(row), words(note.text.clone(), 14.0, if note.done { MUTED } else { PEARL }), wrap));
+            commands.spawn((ChildOf(row), words(head, 13.0, muted())));
+            commands.spawn((ChildOf(row), words(note.text.clone(), 14.0, if note.done { muted() } else { pearl() }), wrap));
             for reply in &note.replies {
-                commands.spawn((ChildOf(row), words(format!("{}: {}", reply.who, reply.text), 14.0, GOLD), wrap));
+                commands.spawn((ChildOf(row), words(format!("{}: {}", reply.who, reply.text), 14.0, gold()), wrap));
             }
             let does = commands.spawn((ChildOf(row), Node { column_gap: px(14), ..default() })).id();
             if note.pos.is_some_and(|at| here.has(&note.area, at)) {
@@ -571,21 +618,21 @@ fn page(mut commands: Commands, menu: Res<Menu>, panel: Res<Panel>, here: Res<He
         }
         return;
     }
-    let Some(board) = &book.board else { return say("Reading…", MUTED) };
-    say(&format!("changed {}", day(board["updated_iso"].as_str().unwrap_or_default(), ahead())), MUTED);
+    let Some(board) = &book.board else { return say("Reading…", muted()) };
+    say(&format!("changed {}", day(board["updated_iso"].as_str().unwrap_or_default(), ahead())), muted());
     for (part, (title, items)) in read_board(board["text"].as_str().unwrap_or_default()).iter().enumerate() {
         let part = part as u8;
         // The first three stand open, until somebody folds them.
         let open = ORDER[..3].contains(&title.as_str()) != book.turned.contains(&part);
         let many = items.iter().filter(|i| i.text != "Nothing right now.").count();
-        let head = commands.spawn((ChildOf(into), BorderColor::from(BORDER), Node { border: UiRect::bottom(px(1)), margin: UiRect::top(px(10)), flex_shrink: 0.0, ..default() })).id();
+        let head = commands.spawn((ChildOf(into), BorderColor::from(rim()), Node { border: UiRect::bottom(px(1)), margin: UiRect::top(px(10)), flex_shrink: 0.0, ..default() })).id();
         commands.spawn((ChildOf(head), link(Act::Fold(part), &format!("{} {title} ({many})", if open { "-" } else { "+" }), 14.0)));
         for item in items.iter().filter(|_| open) {
             let row = commands.spawn((ChildOf(into), Node { padding: UiRect::vertical(px(6)), column_gap: px(8), flex_shrink: 0.0, ..default() })).id();
-            commands.spawn((ChildOf(row), words("·", 14.0, GOLD)));
-            let text = commands.spawn((ChildOf(row), words("", 14.0, PEARL), wrap, Node { flex_shrink: 1.0, ..default() })).id();
+            commands.spawn((ChildOf(row), words("·", 14.0, gold())));
+            let text = commands.spawn((ChildOf(row), words("", 14.0, pearl()), wrap, Node { flex_shrink: 1.0, ..default() })).id();
             let latest = if item.latest.is_empty() { String::new() } else { format!("\n{}", item.latest.replace('`', "")) };
-            write_plain(&mut commands, text, &[(&item.text.replace('`', ""), PEARL), (&format!(" {}", item.who), GOLD), (&latest, MUTED)], 14.0);
+            write_plain(&mut commands, text, &[(&item.text.replace('`', ""), pearl()), (&format!(" {}", item.who), gold()), (&latest, muted())], 14.0);
         }
     }
 }
@@ -593,6 +640,13 @@ fn page(mut commands: Commands, menu: Res<Menu>, panel: Res<Panel>, here: Res<He
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_words_are_cut_between_words() {
+        assert_eq!(first_words("The smithy", 20), "The smithy");
+        assert_eq!(first_words("The smithy with its `forge` by the road", 24), "The smithy with its…");
+        assert_eq!(first_words(&"x".repeat(60), 10).chars().count(), 10);
+    }
 
     #[test]
     fn dates_are_told_by_the_clock_on_the_wall() {

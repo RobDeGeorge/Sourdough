@@ -11,7 +11,7 @@ use super::Panel;
 use super::console::{Desk, Does, Marks, use_of};
 use super::here::{Here, Seen, look};
 use super::keep::{Heading, Kept, folder, write};
-use super::look::{Act, BORDER, GOLD, MUTED, PEARL, words};
+use super::look::{Act, rim, gold, muted, pearl, words};
 use super::menu::{Menu, Scrolls, areas, scroll_bar};
 use super::notes::{Leaving, leave};
 use super::talk::Talk;
@@ -163,7 +163,7 @@ fn setup(mut commands: Commands) {
         Visibility::Hidden,
         GlobalZIndex(44),
         BackgroundColor(Color::srgba(0.043, 0.039, 0.047, 0.86)),
-        BorderColor::from(BORDER),
+        BorderColor::from(rim()),
         Node {
             position_type: PositionType::Absolute,
             left: px(24),
@@ -183,9 +183,9 @@ fn setup(mut commands: Commands) {
             (
                 Node { column_gap: px(8), border: UiRect::top(px(1)), padding: UiRect::top(px(8)), flex_shrink: 0.0, ..default() },
                 BorderColor::from(Color::srgba(1.0, 1.0, 1.0, 0.10)),
-                children![(Sign, words(">", 13.0, GOLD)), (Entry, line(false, 13.0))],
+                children![(Sign, words(">", 13.0, gold())), (Entry, line(false, 13.0))],
             ),
-            (HintLine, words("", 12.0, MUTED), Node { min_height: px(18), flex_shrink: 0.0, ..default() }),
+            (HintLine, words("", 12.0, muted()), Node { min_height: px(18), flex_shrink: 0.0, ..default() }),
         ],
     ));
 }
@@ -373,8 +373,8 @@ fn show(
     let below = most - place.0.y < 40.0;
     for (kind, text) in &term.log[term.log.len() - new..] {
         let color = match kind {
-            Kind::Said => PEARL,
-            Kind::Asked | Kind::Step => MUTED,
+            Kind::Said => pearl(),
+            Kind::Asked | Kind::Step => muted(),
             Kind::Wrong => Color::srgb(1.0, 0.612, 0.541),
         };
         let row = commands.spawn((ChildOf(into), words(text.clone(), 13.0, color), TextLayout { linebreak: LineBreak::WordOrCharacter, ..default() }, Node { flex_shrink: 0.0, ..default() })).id();

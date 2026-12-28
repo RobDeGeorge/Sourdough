@@ -59,6 +59,7 @@ mod people;
 mod ripples;
 mod sea_life;
 pub mod robots;
+mod smithy;
 mod seats;
 mod shadow_view;
 pub mod ship;
@@ -81,6 +82,7 @@ pub mod crabs;
 pub mod dolphins;
 pub mod mermaid;
 pub mod jellies;
+pub mod fishes;
 pub mod shoal;
 mod survey;
 mod swing;
@@ -149,7 +151,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(people::PeoplePlugin);
         app.add_plugins(ripples::RipplesPlugin);
         app.add_plugins(sea_life::SeaLifePlugin);
-        app.add_plugins((shoal::ShoalPlugin, worn_lamp::WornLampPlugin));
+        app.add_plugins((shoal::ShoalPlugin, fishes::FishesPlugin, worn_lamp::WornLampPlugin));
         app.add_plugins((crabs::CrabsPlugin, beasts::BeastsPlugin, jellies::JelliesPlugin, dolphins::DolphinsPlugin, mermaid::MermaidPlugin, anemones::AnemonesPlugin));
         app.add_plugins(seats::SeatsPlugin);
         app.add_plugins(shadow_view::ShadowViewPlugin);
@@ -167,7 +169,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin));
-        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, fishing_boat::FishingBoatPlugin, robots::RobotsPlugin, lab::LabPlugin));
+        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, fishing_boat::FishingBoatPlugin, robots::RobotsPlugin, lab::LabPlugin, smithy::SmithyPlugin));
     }
 }
 

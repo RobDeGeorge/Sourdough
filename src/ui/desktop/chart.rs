@@ -9,7 +9,8 @@ use bevy::ui::{UiTransform, Val2};
 
 use super::Panel;
 use super::keep::Kept;
-use super::look::{GOLD, PEARL, bold, font, shadow};
+use super::look::{Theme, glass, muted, rim, gold, pearl, bold, font, shadow};
+use super::studio::Studio;
 use super::talk::Stack;
 use crate::area::{AreaHandles, Lore};
 use crate::messages::{ToGame, ToUi};
@@ -32,7 +33,7 @@ const MOST: usize = 40;
 /// Which of the named places get a mark: those one goes to, not every step and ledge on the way.
 const SHOWN: [&str; 12] = ["dock", "porch", "workshop", "clearing", "headland", "strand", "eastfield", "seaview", "pond", "cave", "camp", "giants"];
 /// How far up the agents' words stand, with the card under them and without.
-const TALK: [f32; 2] = [64.0, 100.0];
+const TALK: [f32; 2] = [64.0, 124.0];
 /// So many seconds a breath lasts, and so many it takes to catch it again. Nobody drowns here: it is only shown.
 const BREATH: [f32; 2] = [45.0, 4.0];
 
@@ -42,6 +43,30 @@ struct Drawn {
     ship: Vec4,
     size: Vec4,
     marks: [Vec4; MOST],
+    look: Look,
+}
+
+/// The colors of the look, as the shaders want them.
+#[derive(ShaderType, Debug, Clone, Copy, PartialEq)]
+struct Look {
+    /// What is lit; and 1 with the terminal look, 0 with the frames of worn metal.
+    lit: Vec4,
+    line: Vec4,
+    ground: Vec4,
+}
+
+impl Look {
+    fn now(terminal: bool) -> Self {
+        let color = |c: Color| c.to_linear().to_vec4();
+        Self { lit: color(gold()).truncate().extend(f32::from(u8::from(terminal))), line: color(rim()), ground: color(glass()) }
+    }
+}
+
+#[derive(ShaderType, Debug, Clone, PartialEq)]
+struct CardDrawn {
+    /// How wide and high its room is; 1 with the bar; how much breath is left, 0 for nothing to show.
+    size: Vec4,
+    look: Look,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -61,9 +86,8 @@ impl UiMaterial for Chart {
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 struct CardPaint {
-    /// How wide and high its room is; 1 with the bar; how much breath is left, 0 for nothing to show.
     #[uniform(0)]
-    drawn: Vec4,
+    drawn: CardDrawn,
     /// Who looks out of it: nobody in particular, until one has made somebody.
     #[texture(1)]
     #[sampler(2)]
@@ -96,6 +120,8 @@ struct Letter(f32);
 struct Card;
 #[derive(Component)]
 struct InHand;
+#[derive(Component)]
+struct Name;
 
 pub struct ChartPlugin;
 
@@ -104,13 +130,13 @@ impl Plugin for ChartPlugin {
         app.init_resource::<Known>()
             .add_plugins((UiMaterialPlugin::<Chart>::default(), UiMaterialPlugin::<CardPaint>::default()))
             .add_systems(Startup, setup)
-            .add_systems(Update, (hear, show, breathe).chain())
+            .add_systems(Update, (dress, hear, show, breathe, portray).chain())
             .add_systems(PostUpdate, turn.after(crate::ui::report_chart).before(bevy::ui::UiSystems::Layout));
     }
 }
 
 fn setup(mut commands: Commands, assets: Res<AssetServer>, mut charts: ResMut<Assets<Chart>>, mut cards: ResMut<Assets<CardPaint>>) {
-    let drawn = Drawn { here: Vec4::ZERO, ship: Vec4::ZERO, size: Vec4::new(HALF, WIDE, RADIUS, 0.0), marks: [Vec4::ZERO; MOST] };
+    let drawn = Drawn { here: Vec4::ZERO, ship: Vec4::ZERO, size: Vec4::new(HALF, WIDE, RADIUS, 0.0), marks: [Vec4::ZERO; MOST], look: Look::now(false) };
     let map = commands
         .spawn((
             Map,
@@ -121,18 +147,42 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>, mut charts: ResMut<As
         ))
         .id();
     for (at, letter) in [(0.0, "N"), (90.0, "E"), (180.0, "S"), (270.0, "W")] {
-        let (face, color) = if at == 0.0 { (bold(16.0), GOLD) } else { (bold(13.0), PEARL) };
+        let (face, color) = if at == 0.0 { (bold(16.0), gold()) } else { (bold(13.0), pearl()) };
         commands.spawn((ChildOf(map), Letter(at), UiTransform::default(), Node { position_type: PositionType::Absolute, ..default() }, children![(Text::new(letter), face, TextColor(color), shadow())]));
     }
-    let shape = cards.add(CardPaint { drawn: CARD.extend(0.0).extend(0.0), someone: assets.load("maps/nobody.png") });
-    commands.spawn((
-        Card,
-        GlobalZIndex(16),
-        Visibility::Hidden,
-        Node { position_type: PositionType::Absolute, left: px(EDGE), bottom: px(EDGE), width: px(CARD.x), height: px(CARD.y), ..default() },
-        MaterialNode(shape),
-        children![(InHand, Text::new(""), font(14.0), TextColor(PEARL), shadow(), Node { position_type: PositionType::Absolute, left: px(WORDS.x), bottom: px(WORDS.y), ..default() })],
-    ));
+    card(&mut commands, &assets, &mut cards, false);
+}
+
+/// The other look has a larger card with more to read on it.
+fn dress(mut commands: Commands, theme: Res<Theme>, assets: Res<AssetServer>, mut cards: ResMut<Assets<CardPaint>>, old: Query<Entity, With<Card>>, mut now: Local<bool>) {
+    if *now != theme.terminal() {
+        *now = theme.terminal();
+        old.iter().for_each(|e| commands.entity(e).despawn());
+        card(&mut commands, &assets, &mut cards, *now);
+    }
+}
+
+fn card(commands: &mut Commands, assets: &AssetServer, cards: &mut Assets<CardPaint>, terminal: bool) {
+    let room = if terminal { TILE } else { CARD };
+    let shape = cards.add(CardPaint { drawn: CardDrawn { size: room.extend(0.0).extend(0.0), look: Look::now(terminal) }, someone: assets.load("maps/nobody.png") });
+    let card = commands
+        .spawn((
+            Card,
+            GlobalZIndex(16),
+            Visibility::Hidden,
+            Node { position_type: PositionType::Absolute, left: px(EDGE), bottom: px(EDGE), width: px(room.x), height: px(room.y), ..default() },
+            MaterialNode(shape),
+        ))
+        .id();
+    let at = |left: f32, bottom: f32| Node { position_type: PositionType::Absolute, left: px(left), bottom: px(bottom), ..default() };
+    if !terminal {
+        commands.spawn((ChildOf(card), InHand, Text::new(""), font(14.0), TextColor(pearl()), shadow(), at(WORDS.x, WORDS.y)));
+        return;
+    }
+    commands.spawn((ChildOf(card), Name, Text::new(""), bold(15.0), TextColor(gold()), at(ROWS.x, ROWS.y + 40.0)));
+    commands.spawn((ChildOf(card), Text::new("holds"), font(14.0), TextColor(muted()), at(ROWS.x, ROWS.y + 20.0)));
+    commands.spawn((ChildOf(card), InHand, Text::new(""), font(14.0), TextColor(pearl()), TextLayout::no_wrap(), at(ROWS.x + 60.0, ROWS.y + 20.0)));
+    commands.spawn((ChildOf(card), Text::new("breath"), font(14.0), TextColor(muted()), at(ROWS.x, ROWS.y)));
 }
 
 /// Along the square's edge, a little in, that way from its middle.
@@ -144,6 +194,9 @@ fn along(way: f32) -> Vec2 {
 /// The card's room, in points, and where the words in its bar begin: from its lower left corner. Its shape is in `card.wesl`.
 const CARD: Vec2 = Vec2::new(250.0, 84.0);
 const WORDS: Vec2 = Vec2::new(83.0, 8.0);
+/// The same of the terminal look: three lines, the lowest one here.
+const TILE: Vec2 = Vec2::new(330.0, 108.0);
+const ROWS: Vec2 = Vec2::new(116.0, 7.0);
 
 /// What a thing is called in Blender, as one would say it: `Loose_Oil_Can.002` is an oil can.
 fn called(name: &str) -> String {
@@ -195,14 +248,16 @@ fn show(
     (charts, assets): (Res<Assets<Chart>>, Res<AssetServer>),
     island: Single<&MaterialNode<Chart>, With<Map>>,
     mut parts: ParamSet<(Single<&mut Visibility, With<Map>>, Single<&mut Visibility, With<Card>>)>,
+    theme: Res<Theme>,
     mut hand: Single<&mut Text, With<InHand>>,
+    mut name: Query<&mut Text, (With<Name>, Without<InHand>)>,
     mut talk: Single<&mut Node, With<Stack>>,
 ) {
-    let wanted = kept.chart && switches.is_none_or(|switches| switches.on("chart")) && !known.area.is_empty();
+    let wanted = kept.chart && switches.as_ref().is_none_or(|switches| switches.on("chart")) && !known.area.is_empty();
     // Without its picture the map's letters would hang in the sky by themselves.
     let painted = charts.get(&island.0).is_some_and(|c| assets.is_loaded(&c.island));
     // As the compass: not under the menu. The card makes way for whatever is open at the bottom.
-    let map = wanted && painted && MAPS.contains(&known.area.as_str()) && !matches!(*panel, Panel::Arriving | Panel::Failed(_) | Panel::Paused | Panel::Picture);
+    let map = wanted && painted && MAPS.contains(&known.area.as_str()) && !matches!(*panel, Panel::Arriving | Panel::Failed(_) | Panel::Paused | Panel::Picture | Panel::Person);
     let card = wanted && matches!(*panel, Panel::None);
     let seen = |yes: bool| if yes { Visibility::Inherited } else { Visibility::Hidden };
     parts.p0().set_if_neq(seen(map));
@@ -211,17 +266,42 @@ fn show(
     if talk.bottom != up {
         talk.bottom = up;
     }
-    hand.set_if_neq(Text(known.hand.clone().unwrap_or_default()));
+    if theme.terminal() {
+        for mut name in &mut name {
+            name.set_if_neq(Text(mine(&kept, switches.as_deref()).unwrap_or_else(|| "you".into())));
+        }
+        hand.set_if_neq(Text(known.hand.as_deref().map_or("nothing".into(), str::to_lowercase)));
+        return;
+    }
+    hand.set_if_neq(Text(known.hand.clone().or_else(|| mine(&kept, switches.as_deref())).unwrap_or_default()));
 }
 
-/// The bar is there for what it says: what one carries, and a line of breath under water.
-fn breathe(time: Res<Time>, known: Res<Known>, mut left: Local<Option<f32>>, card: Single<&MaterialNode<CardPaint>, With<Card>>, mut paints: ResMut<Assets<CardPaint>>) {
+/// The name one has given oneself, if the character page is on.
+fn mine(kept: &Kept, switches: Option<&Switches>) -> Option<String> {
+    (switches.is_some_and(|s| s.on("person_page")) && kept.someone.made && !kept.someone.name.is_empty()).then(|| kept.someone.name.clone())
+}
+
+/// The portrait, once it has been taken.
+fn portray(switches: Option<Res<Switches>>, studio: Res<Studio>, assets: Res<AssetServer>, card: Single<&MaterialNode<CardPaint>, With<Card>>, mut paints: ResMut<Assets<CardPaint>>, mut now: Local<Option<AssetId<CardPaint>>>) {
+    let to = studio.taken && switches.is_some_and(|s| s.on("person_page"));
+    if to != (*now == Some(card.0.id()))
+        && let Some(mut paint) = paints.get_mut(&card.0)
+    {
+        *now = to.then(|| card.0.id());
+        paint.someone = if to { studio.small.clone() } else { assets.load("maps/nobody.png") };
+    }
+}
+
+/// The bar is there for what it says: what one carries, else one's name, and a line of breath under water.
+fn breathe(time: Res<Time>, known: Res<Known>, kept: Res<Kept>, switches: Option<Res<Switches>>, theme: Res<Theme>, mut left: Local<Option<f32>>, card: Single<&MaterialNode<CardPaint>, With<Card>>, mut paints: ResMut<Assets<CardPaint>>) {
     let now = (left.unwrap_or(1.0) + time.delta_secs() * if known.under { -1.0 / BREATH[0] } else { 1.0 / BREATH[1] }).clamp(0.0, 1.0);
     *left = Some(now);
+    let terminal = theme.terminal();
     let short = known.under || now < 1.0;
     // Nought means that there is nothing to show; in small steps, for every one is sent to the card anew.
-    let breath = if short { (now * 160.0).round().max(1.0) / 160.0 } else { 0.0 };
-    let drawn = CARD.extend(f32::from(u8::from(short || known.hand.is_some()))).extend(breath);
+    let breath = if short || terminal { (now * 160.0).round().max(1.0) / 160.0 } else { 0.0 };
+    let size = if terminal { TILE } else { CARD }.extend(f32::from(u8::from(terminal || short || known.hand.is_some() || mine(&kept, switches.as_deref()).is_some()))).extend(breath);
+    let drawn = CardDrawn { size, look: Look::now(terminal) };
     if paints.get(&card.0).is_some_and(|p| p.drawn != drawn)
         && let Some(mut paint) = paints.get_mut(&card.0)
     {
@@ -233,7 +313,7 @@ fn breathe(time: Res<Time>, known: Res<Known>, mut left: Local<Option<f32>>, car
 fn turn(
     mut events: MessageReader<ToUi>,
     mut known: ResMut<Known>,
-    kept: Res<Kept>,
+    (kept, theme): (Res<Kept>, Res<Theme>),
     lore: Res<Assets<Lore>>,
     handles: Option<Res<AreaHandles>>,
     map: Single<(&MaterialNode<Chart>, &Visibility), With<Map>>,
@@ -257,6 +337,7 @@ fn turn(
         ship: known.ship.map_or(Vec4::ZERO, |s| Vec3::from(s).extend(1.0)),
         size: Vec4::new(HALF, WIDE, RADIUS, n as f32),
         marks,
+        look: Look::now(theme.terminal()),
     };
     if charts.get(&chart.0).is_some_and(|c| c.drawn != drawn)
         && let Some(mut chart) = charts.get_mut(&chart.0)
@@ -310,5 +391,17 @@ mod tests {
             let picture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/maps/{area}.jpg"));
             assert_eq!(image::image_dimensions(&picture).unwrap(), (HALF as u32 * 4, HALF as u32 * 4), "{area}");
         }
+    }
+
+    /// Two parameters that want the same thing stop the game only when it starts: so it is asked here.
+    #[test]
+    fn no_system_is_in_its_own_way() {
+        let mut world = World::new();
+        _ = IntoSystem::into_system(hear).initialize(&mut world);
+        _ = IntoSystem::into_system(dress).initialize(&mut world);
+        _ = IntoSystem::into_system(show).initialize(&mut world);
+        _ = IntoSystem::into_system(breathe).initialize(&mut world);
+        _ = IntoSystem::into_system(portray).initialize(&mut world);
+        _ = IntoSystem::into_system(turn).initialize(&mut world);
     }
 }

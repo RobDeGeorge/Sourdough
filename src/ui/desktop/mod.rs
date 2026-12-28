@@ -17,8 +17,11 @@ mod menu;
 mod net;
 mod notes;
 mod pace;
+mod person;
 mod place;
 mod sky;
+mod someone;
+mod studio;
 mod talk;
 mod terminal;
 mod typing;
@@ -32,12 +35,14 @@ use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindo
 
 use crate::area::{AreaHandles, Lore, LoreEntry};
 use crate::messages::{ToGame, ToUi};
+use crate::player::PlayerCamera;
 use crate::state::PanelOpen;
+use crate::world::offscreen::Picture;
 use here::{Seen, look};
 use hud::Tell;
 use curtain::Drawn;
 use keep::{Heading, Kept};
-use look::{Act, GOLD, MUTED, PANEL, bold, button, low_row, words};
+use look::{Act, gold, muted, glass, bold, button, low_row, words};
 use menu::{Menu, Page};
 
 /// A test walks, a photograph is taken or speeds are measured: nobody is there to click, the
@@ -45,6 +50,15 @@ use menu::{Menu, Page};
 pub fn unattended() -> bool {
     let asked = |v: &str| std::env::var_os(v).is_some();
     cfg!(test) || asked("MINDTIDE_SPOTS") || asked("MINDTIDE_SURVEY") || (cfg!(feature = "autotest") && (asked("MINDTIDE_ROUTE") || asked("MINDTIDE_PHOTOS")))
+}
+
+/// `MINDTIDE_OPEN=graphics` or `graphics+moonwater`: what a picture is to show open, and in which colours. Only where nobody plays.
+pub fn opened() -> (String, Option<String>) {
+    let said = if unattended() { std::env::var("MINDTIDE_OPEN").unwrap_or_default() } else { String::new() };
+    match said.split_once('+') {
+        Some((page, theme)) => (page.into(), Some(theme.into())),
+        None => (said, None),
+    }
 }
 
 #[derive(Resource, Default, Debug)]
@@ -61,6 +75,8 @@ pub enum Panel {
     Claude,
     /// A note's picture, over the menu.
     Picture,
+    /// Who one is: `person.rs`.
+    Person,
     Talking { entry: LoreEntry, line: usize },
     Failed(String),
 }
@@ -81,7 +97,7 @@ impl Plugin for DesktopUiPlugin {
         app.init_resource::<Panel>()
             .init_resource::<Soon>()
             .add_plugins((look::LookPlugin, keep::KeepPlugin, net::NetPlugin, here::HerePlugin, typing::TypingPlugin))
-            .add_plugins((finer::FinerPlugin, pace::PacePlugin, hud::HudPlugin, place::PlacePlugin, chart::ChartPlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin, curtain::CurtainPlugin))
+            .add_plugins((finer::FinerPlugin, pace::PacePlugin, hud::HudPlugin, place::PlacePlugin, studio::StudioPlugin, person::PersonPlugin, chart::ChartPlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin, curtain::CurtainPlugin))
             .add_systems(Startup, setup)
             .add_observer(draw_here)
             // By itself and first of all, so that no panel can stand in the way of leaving.
@@ -94,7 +110,7 @@ impl Plugin for DesktopUiPlugin {
 
 /// The interface is drawn with the world also where there is no window (`offscreen.rs`), so that
 /// what is measured there is what is played.
-fn draw_here(camera: On<Add<Camera3d>>, mut commands: Commands) {
+fn draw_here(camera: On<Add<PlayerCamera>>, mut commands: Commands) {
     commands.entity(camera.entity).insert(IsDefaultUiCamera);
 }
 
@@ -129,16 +145,31 @@ fn grown(wide: f32, high: f32) -> f32 {
     ((high / 1080.0).min(wide / 1440.0) * 12.0).round().clamp(12.0, 48.0) / 12.0
 }
 
-fn grow(window: Option<Single<&Window, With<PrimaryWindow>>>, mut scale: ResMut<UiScale>) {
-    let Some(window) = window else { return };
-    let to = grown(window.width(), window.height());
+fn grow(window: Option<Single<&Window, With<PrimaryWindow>>>, panel: Res<Panel>, theme: Res<look::Theme>, picture: Option<Res<Picture>>, images: Res<Assets<Image>>, mut scale: ResMut<UiScale>) {
+    let needs = match *panel {
+        Panel::Person => Some(person::NEEDS),
+        Panel::Paused | Panel::Picture if theme.terminal() => Some(menu::tiles::NEEDS),
+        _ => None,
+    };
+    let to = match &window {
+        // These are whole sheets: all of one is to be seen, however small the window.
+        Some(window) => needs.map_or_else(|| grown(window.width(), window.height()), |needs| fitting(window.size(), needs)),
+        None => match needs {
+            Some(needs) => picture.and_then(|p| images.get(&p.0)).map_or(1.0, |p| fitting(p.size_f32(), needs)),
+            None => 1.0,
+        },
+    };
     if scale.0 != to {
         scale.0 = to;
     }
 }
 
+fn fitting(room: Vec2, needs: Vec2) -> f32 {
+    (room / needs).min_element().clamp(0.2, 4.0)
+}
+
 fn setup(mut commands: Commands) {
-    let framed = (BackgroundColor(PANEL), BorderColor::from(GOLD));
+    let framed = (BackgroundColor(glass()), BorderColor::from(gold()));
     commands.spawn((
         Dialogue,
         Visibility::Hidden,
@@ -148,12 +179,12 @@ fn setup(mut commands: Commands) {
             framed,
             Node { width: percent(92), max_width: px(640), padding: UiRect::axes(px(24), px(20)), border: UiRect::all(px(1)), flex_direction: FlexDirection::Column, ..default() },
             children![
-                (Speaker, Text::new(""), bold(13.0), TextColor(GOLD), Node { margin: UiRect::bottom(px(8)), ..default() }),
+                (Speaker, Text::new(""), bold(13.0), TextColor(gold()), Node { margin: UiRect::bottom(px(8)), ..default() }),
                 (Line, words("", 16.0, Color::srgb(0.965, 0.949, 1.0)), Node { margin: UiRect::bottom(px(16)), ..default() }),
                 (
                     Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() },
                     children![
-                        (Progress, words("", 13.0, MUTED)),
+                        (Progress, words("", 13.0, muted())),
                         (Node { column_gap: px(8), ..default() }, children![button(Act::CloseDialogue, "Close (Esc)", false), button(Act::Next, "Next (E)", true)]),
                     ],
                 ),
@@ -184,12 +215,10 @@ fn hear_game(
             }
             ToUi::Failed { message } => *panel = Panel::Failed(message.clone()),
             ToUi::Arriving { .. } => *panel = Panel::Arriving,
-            // `MINDTIDE_OPEN=menu`: to measure what the menu costs. `graphics`: that page of it, for a picture.
-            ToUi::Ready { .. } if unattended() && std::env::var("MINDTIDE_OPEN").is_ok_and(|v| v == "menu" || v == "graphics") => {
+            // `MINDTIDE_OPEN=menu`: to measure what the menu costs. `graphics`, or any other: that page of it, for a picture.
+            ToUi::Ready { .. } if Page::named(&opened().0).is_some() => {
                 *panel = Panel::Paused;
-                if std::env::var("MINDTIDE_OPEN").is_ok_and(|v| v == "graphics") {
-                    menu.turn_to(Page::Graphics);
-                }
+                menu.turn_to(Page::named(&opened().0).unwrap_or(Page::Main));
             }
             ToUi::Ready { .. } if unattended() => *panel = Panel::None,
             // The curtain says when: `curtain.rs`.
@@ -252,6 +281,7 @@ fn press_keys(
             }
         }
         Panel::Paused if escape => asked.push(Act::Resume),
+        Panel::Person if escape => *panel = Panel::None,
         Panel::Picture if escape || mouse.just_pressed(MouseButton::Left) => *panel = Panel::Paused,
         Panel::Talking { .. } if escape => asked.push(Act::CloseDialogue),
         // The key press that opened the dialogue must not also advance it.
@@ -261,6 +291,7 @@ fn press_keys(
     for act in asked {
         match (act, &mut *panel) {
             (Act::Resume, Panel::Paused) => *panel = Panel::None,
+            (Act::OpenPerson, Panel::Paused) => *panel = Panel::Person,
             (Act::BackToStart, Panel::Paused) => {
                 game.write(ToGame::ReturnToSpawn);
                 *panel = Panel::None;
@@ -423,7 +454,7 @@ mod tests {
 
     #[test]
     fn whatever_is_open_f10_leaves_and_f11_changes_the_window() {
-        for panel in [Panel::Arriving, Panel::None, Panel::Paused, Panel::Note, Panel::Console, Panel::Claude, Panel::Picture, talk(1), Panel::Failed("broken".into())] {
+        for panel in [Panel::Arriving, Panel::None, Panel::Paused, Panel::Note, Panel::Console, Panel::Claude, Panel::Picture, Panel::Person, talk(1), Panel::Failed("broken".into())] {
             let mut app = game();
             app.insert_resource(panel);
             for key_code in [KeyCode::F11, KeyCode::F10] {
@@ -457,5 +488,14 @@ mod tests {
             })
             .collect();
         assert_eq!(hours, [20.0, 21.0]);
+    }
+
+    /// Two parameters that want the same thing stop the game only when it starts: so it is asked here.
+    #[test]
+    fn no_system_is_in_its_own_way() {
+        let mut world = World::new();
+        _ = IntoSystem::into_system(grow).initialize(&mut world);
+        _ = IntoSystem::into_system(press_keys).initialize(&mut world);
+        _ = IntoSystem::into_system(show).initialize(&mut world);
     }
 }

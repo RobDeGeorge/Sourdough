@@ -45,9 +45,15 @@ pub struct Heft {
     pub hard: f32,
     /// How far it lags behind hand and eye: 1 is a sword.
     pub lags: f32,
+    /// How far its head reaches out before the shaft, at the end; a blade has none.
+    pub head: f32,
 }
 
-pub const SWORD: Heft = Heft { long: 0.82, wind: 0.12, cut: 0.13, back: 0.30, heave: 0.40, hard: 1.0, lags: 1.0 };
+pub const SWORD: Heft = Heft { long: 0.82, wind: 0.12, cut: 0.13, back: 0.30, heave: 0.40, hard: 1.0, lags: 1.0 , head: 0.0 };
+/// Its head bites hard and sits far out: slower to lift, and it carries on through.
+pub const AXE: Heft = Heft { long: 0.56, wind: 0.24, cut: 0.20, back: 0.42, heave: 0.62, hard: 1.5, lags: 1.35, head: 0.16 };
+/// Slowest of the three, and nothing stays where it was.
+pub const HAMMER: Heft = Heft { long: 0.62, wind: 0.32, cut: 0.23, back: 0.52, heave: 0.78, hard: 2.2, lags: 1.7, head: 0.10 };
 
 /// Held down longer than this it is a heavy blow.
 const HELD: f32 = 0.20;

@@ -16,7 +16,7 @@ use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
-use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
+use bevy::tasks::{AsyncComputeTaskPool, Task, TaskPool, TaskPoolBuilder, futures::check_ready};
 use serde::Deserialize;
 
 use super::wood::Floors;
@@ -58,6 +58,24 @@ const RISES: (f32, f32) = (1.2, 1.5);
 /// Land is made ready where one will be in so many seconds, and no more metres ahead than this.
 const LEAD: f32 = 1.6;
 const LEAD_MOST: f32 = 64.0;
+/// Pieces of meadow are handed over so many metres before they can be seen.
+const SOONER: f32 = 14.0;
+/// Who grows the meadows. Not Bevy's own pool of four: the shaders are built there, for seconds each, and
+/// while one flies over new land a hundred of them stand before the grass (28 December 2026: up to 28 s).
+static MEADOW_HANDS: std::sync::LazyLock<TaskPool> = std::sync::LazyLock::new(|| hands("Meadows"));
+
+/// A few threads for one sort of work that must wait for no other.
+pub(super) fn hands(name: &str) -> TaskPool {
+    let many = std::thread::available_parallelism().map_or(1, |all| all.get() / 6).clamp(1, 3);
+    TaskPoolBuilder::new().num_threads(many).thread_name(name.to_string()).build()
+}
+
+/// Short turf is seen no further than this: `Grown::pieces`.
+const SHORT_ENDS: f32 = 37.0;
+/// Points of grass handed to the graphics card in one picture. Where one comes down to land some twenty
+/// million are wanted at once; at 60 000 they took ten seconds.
+const HANDED: usize = 160_000;
+
 /// Bytes to a point: height, which way is up, what it is made of.
 const POINT: usize = 10;
 
@@ -347,6 +365,8 @@ pub struct Land {
     solid: HashMap<Square, Entity>,
     grass: HashMap<Square, Meadow>,
     grass_paint: GrassPaint,
+    /// Meadows grow on threads of their own, and further ahead: the switch `early_meadows`.
+    early: bool,
     /// Where the eye was when it was last decided what to draw.
     looked: Option<Vec3>,
     wanted: Vec<Square>,
@@ -377,11 +397,26 @@ struct Meadow {
     beds_done: usize,
     grown: Grown,
     /// With how big each is, if that was found out on the way.
-    left: Option<Box<dyn Iterator<Item = (Piece, Option<Aabb>)> + Send + Sync>>,
+    /// What can be seen from furthest comes last here, and is handed over first.
+    left: Option<Vec<(Piece, Option<Aabb>)>>,
     parts: Vec<Entity>,
     /// What the heather on it takes; none until that is known.
     taken: Option<Arc<Taken>>,
     done: bool,
+}
+
+impl Meadow {
+    /// All is there that can be seen of it from so far, and from a little nearer.
+    fn enough(&self, away: f32, further: Further) -> bool {
+        self.done || self.left.as_ref().is_some_and(|left| left.last().is_none_or(|((_, _, _, seen, _), _)| away > further.at(seen.end_margin.end) + SOONER))
+    }
+}
+
+/// What is seen from furthest at the end.
+fn in_line(pieces: impl Iterator<Item = (Piece, Option<Aabb>)>) -> Vec<(Piece, Option<Aabb>)> {
+    let mut line: Vec<_> = pieces.collect();
+    line.sort_by(|a, b| a.0.3.end_margin.end.total_cmp(&b.0.3.end_margin.end));
+    line
 }
 
 impl Land {
@@ -437,11 +472,11 @@ impl Land {
         Some((raw, 0, Points { raw, row: plan.points, all, from: (from.x as usize, from.y as usize), every: every.max(1), low, span }))
     }
 
-    /// Metres from the eye down to the ground, roughly; a little less, for hills near by.
-    fn high(&self, plan: &Plan, raws: &Assets<Raw>, at: Vec3, origin: Origin) -> f32 {
-        let here = Square::holding(at, SMALLEST, origin);
+    /// Metres from the eye down to the ground of this square, roughly and a little less. Of the square itself, not
+    /// of the ground under the eye: over a valley the hill ahead is near.
+    fn high(&self, plan: &Plan, raws: &Assets<Raw>, at: Vec3, s: Square) -> f32 {
         let half = plan.patch / 2;
-        self.points(plan, raws, here).map_or(0.0, |p| (at.y - p.height(half, half) - 10.0).max(0.0))
+        self.points(plan, raws, s).map_or(0.0, |p| (at.y - p.height(half, half) - 10.0).max(0.0))
     }
 
     pub(super) fn on_map(plan: &Plan, s: Square) -> bool {
@@ -529,6 +564,7 @@ fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea
         solid: default(),
         grass: default(),
         grass_paint: GrassPaint::new(&area, &mut painted, &switches),
+        early: switches.on("early_meadows"),
         looked: None,
         wanted: vec![],
         lead: Vec3::ZERO,
@@ -742,27 +778,31 @@ fn on_own_ground(at: Vec3, half: Option<f32>) -> bool {
     half.is_some_and(|half| at.xz().abs().max_element() < half - 1.0)
 }
 
-pub(super) fn fall_behind(origin: Res<Origin>, land: Res<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut behind: ResMut<Behind>) {
+pub(super) fn fall_behind(origin: Res<Origin>, land: Res<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, further: Res<Further>, mut behind: ResMut<Behind>) {
     let at = eye(&area, &player);
-    let high = plans.get(&land.plan).map_or(0.0, |plan| land.high(plan, &raws, at, *origin));
+    let plan = plans.get(&land.plan);
+    let off = |s: &Square| s.away(at, *origin).hypot(plan.map_or(0.0, |plan| land.high(plan, &raws, at, *s)));
     let near = |s: &Square| s.away(at, *origin) < 100.0;
     behind.0 = land.wanted.iter().any(|s| near(s) && !land.drawn.contains_key(s))
         || land.tiles.iter().any(|(t, raw)| near(&Square { wide: 128, x: t.x, y: t.y }) && !raws.contains(raw))
-        || land.wanted.iter().any(|s| s.wide == SMALLEST && s.away(at, *origin).hypot(high) < 30.0 && !land.grass.get(s).is_some_and(|m| m.done));
+        || land.wanted.iter().any(|s| s.wide == SMALLEST && s.away(at, *origin) < 30.0 && off(s) < 30.0 && !land.grass.get(s).is_some_and(|m| m.enough(off(s), *further)));
 }
 
 /// Grass, nearest first, a few milliseconds of it each frame.
-fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands, mut land: ResMut<Land>, mut heaths: Option<ResMut<Heaths>>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut meshes: ResMut<Assets<Mesh>>) {
+fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands, mut whole: ResMut<Land>, mut heaths: Option<ResMut<Heaths>>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut meshes: ResMut<Assets<Mesh>>) {
     let _watch = super::survey::watch("plant");
-    let Some(plan) = plans.get(&land.plan) else { return };
+    let Some(plan) = plans.get(&whole.plan) else { return };
     let at = eye(&area, &player);
+    // Grass takes longer than land, so it looks further ahead.
+    let early = whole.early;
+    let lead = whole.lead * if early { 1.5 } else { 1.0 };
+    let ahead = at + lead;
+    let mut meadows = std::mem::take(&mut whole.grass);
+    let land = &*whole;
     // From high up there is none to see.
-    let high = land.high(plan, &raws, at, *origin);
-    let away = |s: &Square| s.away(at, *origin).hypot(high);
-    let ahead = at + land.lead;
-    let soon = |s: &Square| s.away(ahead, *origin).hypot(high);
+    let away = |s: &Square| s.away(at, *origin).hypot(land.high(plan, &raws, at, *s));
+    let soon = |s: &Square| s.away(ahead, *origin).hypot(land.high(plan, &raws, at, *s));
     let reach = further.at(GRASS);
-    let mut meadows = std::mem::take(&mut land.grass);
     meadows.retain(|s, meadow| {
         let keep = away(s).min(soon(s)) < reach * 1.3;
         if !keep {
@@ -771,25 +811,41 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
         keep
     });
     let here = Square::holding(at, SMALLEST, *origin);
-    let most = ((reach + land.lead.length()) / SMALLEST as f32).ceil() as i32;
+    let most = ((reach + lead.length()) / SMALLEST as f32).ceil() as i32;
     let mut near: Vec<Square> = (-most..=most)
         .flat_map(|x| (-most..=most).map(move |y| Square { x: here.x + x, y: here.y + y, ..here }))
-        .filter(|s| Land::on_map(plan, *s) && away(s).min(soon(s)) < reach && land.drawn.contains_key(s) && !meadows.get(s).is_some_and(|m| m.done))
+        .filter(|s| Land::on_map(plan, *s) && away(s).min(soon(s)) < reach && land.drawn.contains_key(s) && !meadows.get(s).is_some_and(|m| m.enough(away(s).min(soon(s)), *further)))
         .collect();
     // Whatever is or will be nearest first.
     let first = |s: &Square| away(s).min(soon(s));
     near.sort_by(|a, b| first(a).total_cmp(&first(b)));
     let one_thread = *super::grove::ONE_THREAD;
+    // What has grown makes room for the next, also where there is no time to hand it over yet.
+    for meadow in meadows.values_mut() {
+        if let Some(pieces) = meadow.coming.as_mut().and_then(check_ready) {
+            meadow.coming = None;
+            meadow.left = Some(pieces);
+            meadow.beds_done = (SMALLEST as usize / BED).pow(2);
+        }
+    }
     let mut coming = meadows.values().filter(|m| m.coming.is_some()).count();
     let mut handed = 0;
     let began = bevy::platform::time::Instant::now();
-    'all: for s in near {
+    // Once this frame has handed over enough, the rest may still begin to grow.
+    let mut full = false;
+    // The long blades and the flowers of all squares first: a twentieth of the points, and what a flyer sees.
+    let long = if early { further.at(SHORT_ENDS) + SOONER + 0.1 } else { 0.0 };
+    let portion = if early { HANDED } else { super::grove::HANDED };
+    'all: for (least, s) in [long, 0.0].into_iter().flat_map(|least| near.iter().map(move |s| (least, *s))) {
+        if full && (one_thread || coming >= MEADOWS_AT_ONCE || meadows.get(&s).is_some_and(|m| m.coming.is_some() || m.left.is_some())) {
+            continue;
+        }
         let Some(points) = land.points(plan, &raws, s) else { continue };
         let meadow = meadows.entry(s).or_default();
         let across = SMALLEST as usize / BED;
         if meadow.taken.is_none() {
             // A bush may reach over from the next square, and that may lie in a tile that has not come.
-            let sower = Sower { land: &land, plan, raws: &raws, area: &area };
+            let sower = Sower { land, plan, raws: &raws, area: &area };
             let Some(taken) = heaths.as_mut().map_or(Some(Taken::default()), |h| h.taken(&sower, s)) else { continue };
             // Nor does anything grow in the tent, or reach into it.
             let corner = frame(s.least()) - s.least().as_vec2();
@@ -798,37 +854,33 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
         }
         let taken = meadow.taken.clone().unwrap_or_default();
         if !one_thread && meadow.left.is_none() {
-            let Some(task) = &mut meadow.coming else {
-                if coming < MEADOWS_AT_ONCE && let Some(kept) = land.keep(plan, &raws, s) {
-                    let (patch, own, floors, paint, recipes) = (plan.patch, Own::seen_from(&area, plan, s), Floors::of(&area.def), land.grass_paint.clone(), area.recipes.clone());
-                    meadow.coming = Some(AsyncComputeTaskPool::get().spawn(async move {
-                        let mut grown = Grown::default();
-                        (0..across * across).for_each(|k| sprout(&kept.points(), patch, s, k, own, floors, &recipes, &paint, &taken, &mut grown));
-                        grown.pieces(&paint).map(|piece| { let size = piece.0.get_aabb(); (piece, size) }).collect()
-                    }));
-                    coming += 1;
-                }
-                continue;
-            };
-            let Some(pieces) = check_ready(task) else { continue };
-            meadow.coming = None;
-            meadow.left = Some(Box::new(pieces.into_iter()));
-            meadow.beds_done = across * across;
+            if meadow.coming.is_none() && coming < MEADOWS_AT_ONCE && let Some(kept) = land.keep(plan, &raws, s) {
+                let (patch, own, floors, paint, recipes) = (plan.patch, Own::seen_from(&area, plan, s), Floors::of(&area.def), land.grass_paint.clone(), area.recipes.clone());
+                meadow.coming = Some(if early { &*MEADOW_HANDS } else { AsyncComputeTaskPool::get() }.spawn(async move {
+                    let mut grown = Grown::default();
+                    (0..across * across).for_each(|k| sprout(&kept.points(), patch, s, k, own, floors, &recipes, &paint, &taken, &mut grown));
+                    in_line(grown.pieces(&paint).map(|piece| { let size = piece.0.get_aabb(); (piece, size) }))
+                }));
+                coming += 1;
+            }
+            continue;
         }
-        while !meadow.done {
+        let near = away(&s).min(soon(&s)).max(least);
+        while !meadow.enough(near, *further) {
             if meadow.beds_done < across * across {
                 let _watch = super::survey::watch("one bed");
                 sprout(&points, plan.patch, s, meadow.beds_done, Own::seen_from(&area, plan, s), Floors::of(&area.def), &area.recipes, &land.grass_paint, &taken, &mut meadow.grown);
                 meadow.beds_done += 1;
             } else {
-                let left = meadow.left.get_or_insert_with(|| Box::new(std::mem::take(&mut meadow.grown).pieces(&land.grass_paint).map(|piece| (piece, None))));
+                let left = meadow.left.get_or_insert_with(|| in_line(std::mem::take(&mut meadow.grown).pieces(&land.grass_paint).map(|piece| (piece, None))));
                 let _watch = super::survey::watch("one piece");
-                match left.next() {
+                match left.pop() {
                     Some(((mesh, paint, at, seen, close), size)) => {
                         handed += mesh.count_vertices();
                         // From the numbers of patterns to here.
                         let off = origin.here(s.least()) - frame(s.least());
-                        let late = away(&s) > RISES_FROM;
+                        // Only what one would see spring up; what comes in time stands at once, or a flyer is past before it is up.
+                        let late = away(&s) > RISES_FROM && away(&s) < further.at(seen.end_margin.end);
                         let at = at + Vec3::new(off.x, if late { -RISES.0 } else { 0.0 }, off.y);
                         let part = commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen)).id();
                         if late {
@@ -845,12 +897,13 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
                     None => (meadow.left, meadow.done) = (None, true),
                 }
             }
-            if began.elapsed().as_secs_f32() > PER_FRAME || !one_thread && handed > super::grove::HANDED {
-                break 'all;
+            if began.elapsed().as_secs_f32() > PER_FRAME || !one_thread && handed > portion {
+                full = true;
+                continue 'all;
             }
         }
     }
-    land.grass = meadows;
+    whole.grass = meadows;
 }
 
 /// A piece of meadow on its way up, and how much of the way it has gone.
@@ -1202,6 +1255,21 @@ mod tests {
             let (far, _) = shape.cast_ray(Vec3::ZERO, Quat::IDENTITY, from, Vec3::NEG_Y, 200.0, true).expect("ground");
             assert!((100.0 - far - p[1]).abs() < 0.3, "{p:?} but solid at {}", 100.0 - far);
         }
+    }
+
+    #[test]
+    fn a_meadow_hands_over_what_is_seen_from_furthest_first_and_waits_with_the_rest() {
+        use bevy::camera::visibility::VisibilityRange;
+        let piece = |to: f32| ((Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::MAIN_WORLD), Handle::default(), Vec3::ZERO, VisibilityRange::abrupt(0.0, to), None), None);
+        let mut meadow = Meadow { left: Some(in_line([15.0, 62.0, 37.0].map(piece).into_iter())), ..default() };
+        let slow = Further(1.0);
+        assert!(!meadow.enough(70.0, slow), "blades are seen from 62 m");
+        meadow.left.as_mut().unwrap().pop();
+        assert!(meadow.enough(70.0, slow) && !meadow.enough(45.0, slow), "short turf comes at 37 m");
+        assert!(!meadow.enough(70.0, Further(2.5)), "and sooner on a fast machine");
+        meadow.left.as_mut().unwrap().clear();
+        assert!(meadow.enough(0.0, slow));
+        assert!(!Meadow::default().enough(500.0, slow), "nothing has grown yet");
     }
 
     #[test]
