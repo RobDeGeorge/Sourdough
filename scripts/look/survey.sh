@@ -17,10 +17,10 @@ SPARE=mindtide-spare.slice
 hush() {
   exec 8>/home/kora/mindtide-board/.measuring; flock 8
   systemctl --user stop mt-go-on.timer 2>/dev/null
-  systemd-run --user --quiet --collect --unit=mt-go-on --on-active=15m systemctl --user thaw $SPARE 2>/dev/null
-  systemctl --user freeze $SPARE 2>/dev/null
+  systemd-run --user --quiet --collect --unit=mt-go-on --on-active=15m systemctl --user thaw $SPARE mindtide-side.slice 2>/dev/null
+  systemctl --user freeze $SPARE mindtide-side.slice 2>/dev/null
 }
-go_on() { systemctl --user thaw $SPARE 2>/dev/null; systemctl --user stop mt-go-on.timer 2>/dev/null; exec 8>&-; }
+go_on() { systemctl --user thaw $SPARE mindtide-side.slice 2>/dev/null; systemctl --user stop mt-go-on.timer 2>/dev/null; exec 8>&-; }
 trap 'go_on; kill $P' EXIT; sleep 1
 
 for f in ${@:-8:2 30:40 60:90 120:90 250:200}; do

@@ -7,7 +7,7 @@
 set -euo pipefail
 # Files of a folder and what is in them, in one number. Packed twins (.gz) are no part of a commit.
 number() { ( cd "$1"; shift; find "$@" -type f ! -name '*.gz' ! -name '*.gz.new' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-64 ); }
-PROGRAM=(src Cargo.toml Cargo.lock) ALL=(src assets web tests Cargo.toml Cargo.lock)
+PROGRAM=(src vendor assets/areas/index.json Cargo.toml Cargo.lock) ALL=(src vendor assets web tests Cargo.toml Cargo.lock)
 if [ "${1:-}" = --number ]; then # for kora: folder, program|all
   if [ "$3" = all ]; then number "$2" "${ALL[@]}"; else number "$2" "${PROGRAM[@]}"; fi; exit
 fi
