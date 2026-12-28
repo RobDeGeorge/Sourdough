@@ -340,7 +340,10 @@ fn mirrored(p: vec3<f32>, R: vec3<f32>, dist: f32) -> vec4<f32> {
         let seen = drawn_at(place, size);
         let behind_it = distance(place, eye) - (seen.a - 1.0);
         if seen.a > 1.0 && behind_it > 0.0 && behind_it < (far - last) * 2.4 + 0.25 {
-            return vec4<f32>(seen.rgb, 1.0 - smoothstep(6.0, 11.0, far));
+            // A burning lamp would lie on the water as a hard yellow box, for the steps are coarse: it only gives a gleam.
+            let bright = max(seen.r, max(seen.g, seen.b));
+            let most = 0.10 + 0.9 * air.hour.y;
+            return vec4<f32>(seen.rgb * min(1.0, most / max(bright, 0.001)), (1.0 - smoothstep(6.0, 11.0, far)) * mix(1.0, 0.35, smoothstep(most, most * 2.0, bright)));
         }
         last = far;
         far = far * 1.28 + 0.03;
