@@ -18,15 +18,15 @@ pub const LAYERS: [&str; 7] = ["a", "b", "c", "d", "r", "e", "i"];
 /// What a head was modelled with, 0 to 1: `people/*.json`.
 pub struct Own {
     id: &'static str,
-    /// As `SKIN` in `folk.rs`: redness, freckles, wrinkles, tired, stubble.
-    much: [f32; 5],
+    /// As `SKIN` in `folk.rs`: redness, freckles, wrinkles, tired, stubble, moles.
+    much: [f32; 6],
     eye: [[f32; 3]; 2],
 }
 
 const OWN: [Own; 3] = [
-    Own { id: "mara", much: [0.55, 0.45, 0.35, 0.30, 0.0], eye: [[0.055, 0.088, 0.085], [0.14, 0.135, 0.085]] },
-    Own { id: "fisher", much: [0.90, 0.25, 0.70, 0.50, 0.0], eye: [[0.045, 0.085, 0.125], [0.11, 0.16, 0.19]] },
-    Own { id: "sailor", much: [0.20, 0.05, 0.05, 0.10, 0.0], eye: [[0.022, 0.011, 0.007], [0.055, 0.026, 0.013]] },
+    Own { id: "mara", much: [0.55, 0.45, 0.35, 0.30, 0.0, 0.0], eye: [[0.055, 0.088, 0.085], [0.14, 0.135, 0.085]] },
+    Own { id: "fisher", much: [0.90, 0.25, 0.70, 0.50, 0.0, 0.0], eye: [[0.045, 0.085, 0.125], [0.11, 0.16, 0.19]] },
+    Own { id: "sailor", much: [0.20, 0.05, 0.05, 0.10, 0.0, 0.0], eye: [[0.022, 0.011, 0.007], [0.055, 0.026, 0.013]] },
 ];
 
 fn own(head: &str) -> &'static Own {
@@ -45,13 +45,13 @@ pub struct Wish {
     tone: Vec3,
     hair: Vec3,
     /// Whether hair grows on the head at all, or it is shaved: then only a shadow is left.
-    much: [f32; 5],
+    much: [f32; 6],
     eye: [Vec3; 2],
 }
 
 impl Wish {
     pub fn of(who: &Person) -> Self {
-        let mut much: [f32; 5] = std::array::from_fn(|i| who.skin_part(i));
+        let mut much: [f32; 6] = std::array::from_fn(|i| who.skin_part(i));
         // Years write themselves into a face, and take themselves out of it.
         let age = who.face.get("age").copied().unwrap_or(0.0);
         for (i, by) in [(2, 0.85), (3, 0.45)] {
@@ -70,11 +70,13 @@ impl Wish {
 
 /// What one picks is how a skin looks in good light. Under lamps as bright as a day it must itself be darker, the
 /// palest most of all, or it is chalk; and with more color.
-fn skin_tone(tone: super::someone::Tone) -> Vec3 {
+pub fn skin_tone(tone: super::someone::Tone) -> Vec3 {
     let t = linear(tone);
     let light = t.dot(Vec3::new(0.21, 0.72, 0.07));
-    let t = Vec3::splat(light) + (t - Vec3::splat(light)) * 1.18;
-    (t * (1.0 - 0.38 * smooth(0.10, 0.75, light))).max(Vec3::splat(0.004))
+    // Brown skin has less color than one picks for it, or it is a flowerpot; the palest has blood in it.
+    let t = Vec3::splat(light) + (t - Vec3::splat(light)) * (0.74 + 0.40 * smooth(0.22, 0.60, light));
+    let blood = Vec3::ONE.lerp(Vec3::new(1.03, 0.90, 0.84), smooth(0.35, 0.75, light));
+    (t * blood * (1.0 - 0.46 * smooth(0.10, 0.75, light))).max(Vec3::splat(0.004))
 }
 
 /// Works out a picture in four strips side by side, `each` bytes for every four of the first of `from`.
@@ -173,8 +175,30 @@ pub fn paint(from: &Layers, wish: &Wish, before: Option<&Wish>) -> Painted {
     Painted { skin: skin(from, wish), relief, eye: eye(from, wish) }
 }
 
+/// Where moles sit in the picture of the skin and how large they are, by chance: another number, other places. They
+/// keep away from eyes and lips. Every head is laid out alike there: a radian round it is 0.2075, a metre up 3.4.
+fn moles(much: f32) -> Vec<(Vec2, f32)> {
+    let many = (much * 7.0).ceil() as u32;
+    let mut n = (much * 100.0).round() as u32 * 7919 + 17;
+    let mut throw = || {
+        n = (n ^ (n >> 15)).wrapping_mul(0x2C1B_3C6D);
+        n = (n ^ (n >> 12)).wrapping_mul(0x297A_2D39) ^ (n >> 15);
+        (n >> 8) as f32 / (1u32 << 24) as f32
+    };
+    let mut all = vec![];
+    for _ in 0..many * 20 {
+        let (at, size) = (Vec2::new(0.31 + 0.38 * throw(), 0.31 + 0.41 * throw()), 0.0007 + 0.0006 * throw());
+        let side = (at.x - 0.5).abs();
+        let (eye, lips) = ((0.03..0.13).contains(&side) && (0.35..0.48).contains(&at.y), side < 0.075 && (0.57..0.70).contains(&at.y));
+        if !eye && !lips && all.len() < many as usize {
+            all.push((at, size));
+        }
+    }
+    all
+}
+
 fn skin(from: &Layers, wish: &Wish) -> Image {
-    let [red, freckles, lines, tired, stubble] = wish.much;
+    let [red, freckles, lines, tired, stubble, _] = wish.much;
     let (tone, table) = (wish.tone, table());
     // The darker a skin, the less of the blood under it is seen, and the nearer its lips are to it.
     let light = smooth(0.02, 0.40, tone.dot(Vec3::new(0.21, 0.72, 0.07)));
@@ -190,14 +214,13 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
     let to = |v: f32| v / 255.0;
     let [a, b, c, d] = &from.skin;
     let [a, b, c, d] = [a, b, c, d].map(|l| l.as_chunks::<4>().0);
-    let out = strips(a.len(), 4, |range, out| for i in range {
+    let mut out = strips(a.len(), 4, |range, out| for i in range {
         let [a, b, c, d] = [a[i], b[i], c[i], d[i]].map(|q| q.map(|v| to(v as f32)));
         let mut q = tone * Vec3::new(a[0], a[1], a[2]) * 2.0;
         q = q.lerp(flush, b[0] * red);
         q = q.lerp(vein, b[1] * 0.5 * lines * red);
         q = q.lerp(under, b[2] * 0.7 * tired);
         q *= Vec3::ONE - Vec3::new(0.36, 0.50, 0.60) * (b[3] * freckles);
-        q = q.lerp(mole, d[2]);
         q = q.lerp(lips * (d[3] * 2.0), a[3]);
         q *= Vec3::ONE - Vec3::new(0.24, 0.32, 0.32) * (c[3] * lines);
         q = q.lerp(shadow, c[2] * stubble * 0.85);
@@ -208,6 +231,21 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
         let q = (q.clamp(Vec3::ZERO, Vec3::ONE) * 4096.0).as_uvec3();
         out.extend([table[q.x as usize], table[q.y as usize], table[q.z as usize], 255]);
     });
+    let size = from.size.as_vec2();
+    for (at, wide) in moles(wish.much[5]) {
+        let (mid, reach) = (at * size, Vec2::new(size.x * 0.2075 / 0.085, size.y * 3.4) * wide);
+        let (low, high) = ((mid - reach * 1.6).max(Vec2::ZERO).as_uvec2(), (mid + reach * 1.6).min(size - 1.0).as_uvec2());
+        for y in low.y..=high.y {
+            for x in low.x..=high.x {
+                let far = ((Vec2::new(x as f32, y as f32) + 0.5 - mid) / reach).length();
+                let (i, much) = (((y * from.size.x + x) * 4) as usize, 0.85 * smooth(1.45, 0.55, far));
+                for k in 0..3 {
+                    let to = byte(Color::linear_rgb(mole[k], 0.0, 0.0).to_srgba().red) as f32;
+                    out[i + k] = (out[i + k] as f32 + (to - out[i + k] as f32) * much) as u8;
+                }
+            }
+        }
+    }
     picture(out, from.size, 4, TextureFormat::Rgba8UnormSrgb)
 }
 
@@ -260,6 +298,16 @@ mod tests {
         let (data, many) = smaller(vec![7; 64 * 32 * 2], UVec2::new(64, 32), 2);
         assert_eq!((data.len(), many), ((64 * 32 + 32 * 16 + 16 * 8 + 8 * 4) * 2, 4));
         assert!(data.iter().all(|v| *v == 7));
+    }
+
+    #[test]
+    fn moles_are_few_and_never_on_eyes_or_lips() {
+        assert!(moles(0.0).is_empty());
+        for i in 1..=100 {
+            let all = moles(i as f32 / 100.0);
+            assert!((1..=7).contains(&all.len()) && all.iter().all(|(at, _)| (0.3..0.7).contains(&at.x) && (0.3..0.73).contains(&at.y)));
+        }
+        assert_ne!(moles(0.20), moles(0.21));
     }
 
     #[test]

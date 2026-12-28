@@ -86,7 +86,7 @@ def oilskin():
     side = 0
     for k in (-1, 1): a = np.abs(around(s, k)) - np.pi / 2; side = side + (bump(a - .10, .030) + bump(a + .02, .030)) * (k * s.x > .10)
     b = b - .0020 * side; b = b - .0034 * bump(s.z - hem - .010, .009); b = keep(b, s.z - .988); t = np.arctan2(s.x, s.y + .012); gather = np.cos(t * 26 + s.noise(.05, 7) * 2) * smooth(.90, .955, s.z); b = b - .0024 * gather + .0050 * bump(s.z - .964, .006)
-    cord = join(s.limb([(-.010, .126, .964), (-.020, .137, .930), (-.026, .139, .880)], [.0030] * 3), s.limb([(.008, .126, .964), (.020, .137, .925), (.022, .139, .862)], [.0030] * 3), s.ball((0, .126, .964), (.013, .008, .008))); cord_ = cord; b = melt(b, cord, .002)
+    cord = join(s.limb([(-.010, .126, .964), (-.018, .1265, .945), (-.022, .1265, .925)], [.0030] * 3), s.limb([(.008, .126, .964), (.017, .1265, .943), (.020, .1265, .920)], [.0030] * 3), s.ball((0, .126, .964), (.013, .008, .008))); cord_ = cord; b = melt(b, cord, .002)
     def dye(p, n, base, worn_):
         z = p[:, 2:3]; c = base * (1 + .12 * g(p, .10) + .07 * g(p, .012, 3)); c = mix(c, c * V(.46, .42, .5), smooth(.25, .8, g(p, .07, 19) + .4 * g(p, .025, 20)) * np.minimum(.7 * worn_, 1)); c = c * (1 - .42 * np.clip(near_(s, side, p), 0, 1) * (.6 + .4 * np.sin(z * 2 * np.pi / .007)))
         c = np.where(near_(s, cord_, p) < .0018, V(.42, .36, .26) * (1 + .25 * np.sin(z * 2 * np.pi / .006)), c); c = c * (1 - .4 * np.exp(-((z - hem - .0205) / .002) ** 2)); c = mix(c, c * V(.40, .42, .50), smooth(.32, .08, z) * smooth(-.5, .6, g(p, .05, 23)) * np.minimum(.75 * worn_, 1)); return c * dark(p, n)

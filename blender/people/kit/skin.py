@@ -1,6 +1,7 @@
 """The skin of a head in layers, for the game to colour (src/ui/desktop/skin.rs): the same skin as Head.paint, but every thing that may be more
 or less, or have another colour, by itself. <who>-a.png: the skin over its tone, half; alpha: how much lips. -b: blood, veins, tired, freckles.
 -c: brow, scalp, stubble, folds. -d: rim of the lids, dark (roots of lashes, mouth), moles, fine lines on the lips. -r: slopes of pores, slopes of folds.
+-s.png: how rough (green), for the engine as it is.
 <who>-e.png: the eye without its iris, alpha: iris. -i: outer colour's share, brightness (half), pupil and rim.
 blender ... --python skin.py -- <out> <who>"""
 import bpy, sys, json, pathlib, math; import numpy as np
@@ -8,7 +9,7 @@ H = pathlib.Path(__file__).resolve().parent; sys.path.insert(0, str(H / "lib"));
 import body, head; from head import mix, smooth, bump, noise3, EYES_AT
 a = sys.argv[sys.argv.index("--") + 1:]; OUT = pathlib.Path(a[0]); OUT.mkdir(exist_ok=True, parents=True); WHO = a[1]
 for o in list(bpy.data.objects): bpy.data.objects.remove(o)
-b = body.Base(H / "data"); who = json.load(open(H / "people" / f"{WHO}.json")); who["wears"] = []; P, S = body.person(b, who); h = head.Head(b, who, P, S)
+b = body.Base(H / "data"); who = json.load(open(H / "people" / f"{WHO}.json")); who["wears"] = []; who["skin"] = {**who.get("skin", {}), "moles": 0}; P, S = body.person(b, who); h = head.Head(b, who, P, S)
 def save(name, q):
     q = np.clip(np.nan_to_num(q), 0, 1); im = bpy.data.images.new(name, q.shape[1], q.shape[0], alpha=True, is_data=True); im.alpha_mode = "CHANNEL_PACKED"
     im.pixels.foreach_set(q.astype(np.float32).ravel()); im.filepath_raw = str(OUT / f"{WHO}-{name}.png"); im.file_format = "PNG"; im.save(); print("FILE", name, (OUT / f"{WHO}-{name}.png").stat().st_size >> 10, "KB", flush=True)
@@ -63,6 +64,10 @@ def slopes(q):
     step = lambda a, k: (np.roll(a, -1, k) - np.roll(a, 1, k)) / 2; du, dv = [np.clip(np.linalg.norm(step(p, k), axis=-1), .00012, .002) for k in (1, 0)]; q = q[..., 0]; out = np.stack([-step(q, 1) / du, -step(q, 0) / dv], -1); out[:2] = out[-2:] = 0; return out / 2 + .5   # -1..1
 save("r", np.concatenate([slopes(lift + .00010 * (brow - np.roll(brow, 2, 0))), slopes(-.00062 * fold)], -1))
 save("a", half(np.concatenate([c / 2, red * .84], -1))); save("b", half(np.concatenate([blood, vein, under, speck], -1))); save("c", half(np.concatenate([brow, scalp, beard, fold], -1))); save("d", half(np.concatenate([rim, dark, mole, lines / 2], -1)))
+oily = np.clip(.9 * bump(x, .016) * smooth(h.top - .004, h.top + .010, z) * smooth(h.top + .060, h.top + .035, z) + 1.0 * bump(np.linalg.norm((p - nose - (0, -.004, .006)) / (1, 1, 2.2), axis=-1, keepdims=True), .0135) + .55 * bump(np.hypot((ax - .044) / 1.4, z - (nose[2] + .024)), .011) + .35 * bump(np.hypot(x / 1.3, z - (h.lip_z - .030)), .0120), 0, 1) * front
+rough_ = .60 - .24 * oily * (1 + .25 * g(.0022, 44)) + .05 * g(.006, 45); rough_ = mix(rough_, ONE[:1] * .42, red); rough_ = mix(rough_, ONE[:1] * .74, np.maximum(scalp, beard * .3)); save("s", half(np.concatenate([np.ones_like(x), rough_, np.zeros_like(x), np.ones_like(x)], -1)))
+far_ = lambda a, z_: np.unravel_index(np.argmin(np.where(y[..., 0] > h.axis, ((np.arctan2(x, y - h.axis)[..., 0] - a) * .085) ** 2 + (z[..., 0] - z_) ** 2, 9.)), x.shape[:2])
+print("PLACES", [(a, dz, [round(float(v), 4) for v in (far_(a, h.lip_z + dz)[1] / x.shape[1], 1 - far_(a, h.lip_z + dz)[0] / x.shape[0])]) for a in (-1, 0, 1) for dz in (-.03, .02, .1)], x.shape, flush=True)
 # --- the eye
 look = who.get("eyes", {}); N = 512; r = h.eyes[0][1]; s = (np.arange(N) + .5) / N * 2 - 1; X, Z = np.meshgrid(s * r, s * r); X, Z = X[..., None], Z[..., None]; d, turn = np.hypot(X, Z), np.arctan2(Z, X); g = lambda size, seed=1: noise3(X[..., 0] / size, Z[..., 0] / size, np.zeros_like(X[..., 0]) + seed, seed)[..., None]
 big = .00585 * look.get("iris", 1.); c = np.array((.56, .49, .44)) * (1 + .04 * g(.003)); c = mix(c, np.array((.50, .25, .20)), smooth(.0075, .0135, np.abs(X)) * .55); c = mix(c, np.array((.48, .10, .08)), smooth(.86, .99, 1 - np.abs(g(.0021, 5) + .5 * g(.0009, 6))) * smooth(.0068, .0110, d) * .30); q = d / big

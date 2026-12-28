@@ -112,7 +112,7 @@ impl Plugin for DesktopUiPlugin {
             .add_systems(PreUpdate, (way_out.after(InputSystems), grow))
             .add_systems(Update, (hear_game, press_keys, open_soon, show, hold_mouse, window_size).chain());
         #[cfg(feature = "autotest")]
-        app.add_plugins(album::AlbumPlugin);
+        app.add_plugins((album::AlbumPlugin, maker::hand::HandPlugin));
         #[cfg(not(feature = "autotest"))]
         app.add_plugins(loud::LoudPlugin);
     }

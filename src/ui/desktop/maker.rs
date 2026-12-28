@@ -13,7 +13,7 @@ use bevy::window::PrimaryWindow;
 
 use super::Panel;
 use super::figure::{Figure, LARGE};
-use super::folk::{BODY, DYES, EYES, FACE, FEET, Folk, Garment, LEGS, MANES, MOST, Person, SKIN, TONES};
+use super::folk::{BODY, DYES, EYES, FACE, FEET, Folk, Garment, HANDS, LEGS, MANES, MOST, Person, SKIN, TONES};
 use super::keep::Kept;
 use super::look::{Theme, bold, font, glass, gold, ink, muted, pearl, rim, window, words};
 use super::menu::Menu;
@@ -22,6 +22,10 @@ use super::studio::Studio;
 use super::typing::{Typed, line, set_words, take_keys};
 use crate::messages::ToUi;
 use crate::switches::Switches;
+
+#[cfg(feature = "autotest")]
+#[path = "hand.rs"]
+pub mod hand;
 
 /// Both windows, side by side in `menu::tiles::NEEDS`.
 const HIGH: f32 = 664.0;
@@ -43,6 +47,7 @@ enum Wears {
     Top,
     Legs,
     Feet,
+    Hands,
 }
 
 /// One out of a few.
@@ -112,7 +117,7 @@ fn rows(group: usize) -> Vec<Row> {
     match group {
         0 => vec![Row::Pick("People", Pick::Who), Row::Pick("Face", Pick::Head), Row::Pick("Skin", Pick::Skin), Row::Slide("Age", Slide::Kit("age", false)), Row::Slide("Build", Slide::Kit("build", true)), Row::Slide("Height", Slide::Kit("height", true))],
         i if i <= FACE.len() => FACE[i - 1].sliders.iter().map(|(name, says)| Row::Slide(says, Slide::Kit(name, false))).collect(),
-        i if i == clothes => [("Top", Wears::Top), ("Pants", Wears::Legs), ("Boots", Wears::Feet)].iter().flat_map(|(says, w)| [Row::Pick(says, Pick::Is(*w)), Row::Pick("  Color", Pick::Dye(*w)), Row::Slide("  Wear", Slide::Worn(*w))]).collect(),
+        i if i == clothes => [("Top", Wears::Top), ("Pants", Wears::Legs), ("Boots", Wears::Feet)].iter().flat_map(|(says, w)| [Row::Pick(says, Pick::Is(*w)), Row::Pick("  Color", Pick::Dye(*w)), Row::Slide("  Wear", Slide::Worn(*w))]).chain([Row::Pick("Hands", Pick::Is(Wears::Hands))]).collect(),
         i if i == clothes - 1 => BODY.sliders.iter().map(|(name, says)| Row::Slide(says, Slide::Kit(name, true))).collect(),
         i if i == FACE.len() + 1 => [Row::Pick("Skin", Pick::Skin)].into_iter().chain(SKIN.iter().enumerate().map(|(k, (_, says))| Row::Slide(says, Slide::Skin(k)))).chain([Row::Pick("Eyes", Pick::Eyes)]).collect(),
         _ => vec![Row::Pick("Hair", Pick::Cut), Row::Pick("Color", Pick::Hair), Row::Pick("Beard", Pick::Beard)],
@@ -129,6 +134,7 @@ fn garment(who: &Person, w: Wears) -> &Garment {
         Wears::Top => &who.top,
         Wears::Legs => &who.legs,
         Wears::Feet => &who.feet,
+        Wears::Hands => &who.hands,
     }
 }
 
@@ -137,6 +143,7 @@ fn garment_mut(who: &mut Person, w: Wears) -> &mut Garment {
         Wears::Top => &mut who.top,
         Wears::Legs => &mut who.legs,
         Wears::Feet => &mut who.feet,
+        Wears::Hands => &mut who.hands,
     }
 }
 
@@ -162,6 +169,7 @@ impl Pick {
             Pick::Is(Wears::Top) => Offer::Styles(&TOPS),
             Pick::Is(Wears::Legs) => Offer::Styles(&LEGS),
             Pick::Is(Wears::Feet) => Offer::Styles(&FEET),
+            Pick::Is(Wears::Hands) => Offer::Styles(&HANDS),
             Pick::Dye(_) => Offer::Dyes,
         }
     }
@@ -190,6 +198,7 @@ impl Pick {
             Pick::Is(Wears::Top) => style(&TOPS, &who.top.is),
             Pick::Is(Wears::Legs) => style(&LEGS, &who.legs.is),
             Pick::Is(Wears::Feet) => style(&FEET, &who.feet.is),
+            Pick::Is(Wears::Hands) => style(&HANDS, &who.hands.is),
             Pick::Dye(w) => garment(who, w).dye.map_or(Some(0), |d| DYES.iter().position(|t| *t == d).map(|i| i + 1)),
         }
     }
@@ -214,6 +223,7 @@ impl Pick {
                     Wears::Top => TOPS[i].id,
                     Wears::Legs => LEGS[i].id,
                     Wears::Feet => FEET[i].id,
+                    Wears::Hands => HANDS[i].id,
                 };
                 garment_mut(who, w).is = id.into();
             }

@@ -16,7 +16,7 @@ def hang(me, W, own):
         for i in np.nonzero(W[:, b])[0]: gs[n].add([int(i)], float(W[i, b]), "REPLACE")
     m = o.modifiers.new("bones", "ARMATURE"); m.object = ao; print("PART", me.name, len(me.vertices), "points", sum(len(p.vertices) - 2 for p in me.polygons), "triangles", flush=True)
 # the tops were painted in one colour each: painted once more in twice that colour, they tell where it is
-FACES = {"Top_Gansey": 17000, "Top_Oilskin": 13000, "Top_Shirt": 13000, "Top_Waistcoat": 8000}; ROUGH = {"Top_Oilskin": .42}; plain = sculpt.Clay.mesh; DYES = ("WOOL", "LINEN", "TWEED", "OILC")
+FACES = {"Top_Gansey": 17000, "Top_Oilskin": 13000, "Top_Shirt": 19000, "Top_Waistcoat": 8000}; ROUGH = {"Top_Oilskin": .42}; plain = sculpt.Clay.mesh; DYES = ("WOOL", "LINEN", "TWEED", "OILC")
 def mesh(s, name, field, color, material="Paint", faces=None):
     if not name.startswith("Top_"): return plain(s, name, field, color, material, faces)
     keep = {}
@@ -42,7 +42,8 @@ def over(me, trees, where, gap, name):
                 p = P[i] + go[i]; q, n, _, far = t.find_nearest(p, .07)
                 if q is None: continue
                 d = float((p - np.array(q)) @ np.array(n))
-                if d < gap: go[i] += (gap - d) * np.array(n); worst = max(worst, gap - d)
+                if d < gap: go[i] += (gap - d) * np.array(n) * (1, 1, 0);   # outwards, never down: a hem stays a hem
+                if d < gap: worst = max(worst, gap - d)
         return worst
     for turn in range(5):
         first = push()
@@ -68,4 +69,11 @@ for k in ("gansey", "oilskin", "shirt"):
     t = time.time(); got = upper.make(k)
     for me in got: me.validate(); over(me, UNDER, lambda P: (P[:, 2] < 1.12) & (np.abs(P[:, 0]) < .235), GAP[me.name], me.name); over(me, HANDS, cuff, .003, me.name + " cuffs") if me.name != "Top_Waistcoat" else None; hang(me, upper.weights(numbers(me)), upper.NAMES)
     print("TIME", k, round(time.time() - t), flush=True)
+import barehands
+MADE = .4   # the skin that bare hands were painted in: the game dyes it to anybody's
+skin_ = bpy.data.materials.new("PaintSkin"); skin_.use_nodes = True; bs = skin_.node_tree.nodes["Principled BSDF"]; bs.inputs["Roughness"].default_value = .55; vc = skin_.node_tree.nodes.new("ShaderNodeVertexColor"); vc.layer_name = "Color"; skin_.node_tree.links.new(vc.outputs[0], bs.inputs["Base Color"])
+for k, Q, F, light in barehands.hands(H / "data", H.parent / "kit/out/posed.npy"):
+    me = bpy.data.meshes.new(f"Hand_Bare_{upper.S[k].upper()}"); me.from_pydata(Q.tolist(), [], [list(dict.fromkeys(map(int, q))) for q in F]); q = me.color_attributes.new("Color", "FLOAT_COLOR", "POINT"); q.data.foreach_set("color", np.c_[np.clip(light * MADE, 0, 1), np.ones(len(Q))].astype(np.float32).ravel())
+    o = bpy.data.objects.new("fine", me); sc.collection.objects.link(o); m = o.modifiers.new("s", "SUBSURF"); m.levels = 1; m = o.modifiers.new("d", "DECIMATE"); m.ratio = .36; fine = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(o); fine.name = f"Hand_Bare_{upper.S[k].upper()}"; bpy.data.meshes.remove(me); fine.name = f"Hand_Bare_{upper.S[k].upper()}"
+    fine.shade_smooth(); fine.color_attributes.active_color_index = 0; uv = fine.uv_layers.new(name="Dye"); uv.data.foreach_set("uv", np.tile((1., .25), len(fine.loops)).astype(np.float32)); fine.materials.append(skin_); hang(fine, glove(k)(numbers(fine)), upper.NAMES)
 bpy.ops.export_scene.gltf(filepath=str(OUT / "wardrobe.glb"), export_yup=True, export_vertex_color="ACTIVE", export_all_vertex_colors=False, export_skins=True, export_animations=False); bpy.ops.wm.save_as_mainfile(filepath=str(OUT / "wardrobe.blend"), compress=True); print("FILE", (OUT / "wardrobe.glb").stat().st_size >> 10, "KB")

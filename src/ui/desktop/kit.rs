@@ -28,6 +28,11 @@ const FRONT: f32 = 0.0776;
 
 /// So many sliders of one group may be at their ends at once, counted as the square root of their squares.
 const TOGETHER: f32 = 1.5;
+/// Where there is little room and much to fold, fewer.
+const CLOSE: f32 = 1.1;
+/// Heads were modelled 7.6 to a body and photographs of people have nearer 7: so much larger, from the neck up.
+const LARGER: f32 = 1.055;
+const NECK: Vec3 = Vec3::new(0.0, 1.475, 0.014);
 /// Where the arms hang from, and how far they are brought in from how clothes are cut: radians.
 const SHOULDER: Vec3 = Vec3::new(0.165, 1.345, 0.016);
 const ARMS_IN: f32 = 0.27;
@@ -259,7 +264,8 @@ impl Kit {
         let known = || sliders.iter().filter_map(|(name, v)| self.sliders.get(name).filter(|s| s.body == body && v.is_finite()).map(|s| (s, v.clamp(-1.0, 1.0))));
         known().for_each(|(s, v)| *much.entry(&s.group).or_default() += v * v);
         for (slider, v) in known() {
-            let v = v / (much[slider.group.as_str()].sqrt() / TOGETHER).max(1.0);
+            let most = if matches!(slider.group.as_str(), "Nose" | "Mouth" | "Jaw") { CLOSE } else { TOGETHER };
+            let v = v / (much[slider.group.as_str()].sqrt() / most).max(1.0);
             let end = if v > 0.0 { &slider.more } else { &slider.less };
             end.at.iter().zip(&end.by).for_each(|(i, by)| into[*i as usize] += *by * v.abs());
         }
@@ -359,7 +365,9 @@ impl Kit {
         let low = if matches!(to, Follows::Dress) { -1.0 } else { 1.38 };
         let tris: Vec<[u16; 3]> = self.quads.iter().filter(|q| wants(q) && skin[q[0] as usize].y > low).flat_map(|q| [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]).filter(|t| t[0] != t[2] && t[1] != t[2]).collect();
         let net = Net::new(skin, &tris);
-        points.iter().map(|p| net.nearest(skin, &tris, *p)).collect()
+        // Hair that hangs beside the neck goes with the head it hangs from: else a lock is torn between the two.
+        let hangs = |p: Vec3| matches!(to, Follows::Hair(_)) && (p.x.abs() > 0.07 || p.z > 0.02);
+        points.iter().map(|p| net.nearest(skin, &tris, if hangs(*p) { p.with_y(p.y.max(1.565)) } else { *p })).collect()
     }
 }
 
@@ -424,6 +432,11 @@ pub struct Goes {
     arms_in: f32,
 }
 
+/// A place of the head as large as heads are.
+fn larger(p: Vec3) -> Vec3 {
+    NECK + (p - NECK) * (1.0 + (LARGER - 1.0) * smooth(1.470, 1.525, p.y))
+}
+
 impl Goes {
     /// How much higher the neck is than it was modelled: the head goes with it, unchanged in size.
     fn neck(&self) -> Vec3 {
@@ -433,11 +446,11 @@ impl Goes {
 
     /// The top of somebody's head, about.
     pub fn high(&self) -> f32 {
-        TALL + self.neck().y
+        larger(Vec3::Y * TALL).y + self.neck().y
     }
 
     pub fn eyes_at(&self) -> f32 {
-        EYES + self.neck().y
+        larger(Vec3::Y * EYES).y + self.neck().y
     }
 
     /// A piece's points where they are for this person.
@@ -447,15 +460,19 @@ impl Goes {
             Follows::Eye(..) => {
                 let mid = points.iter().sum::<Vec3>() / points.len().max(1) as f32;
                 let eye = if self.eyes[0].was.distance_squared(mid) < self.eyes[1].was.distance_squared(mid) { &self.eyes[0] } else { &self.eyes[1] };
-                points.iter().map(|p| eye.is + (*p - eye.was) * eye.size + self.neck()).collect()
+                points.iter().map(|p| larger(eye.is + (*p - eye.was) * eye.size) + self.neck()).collect()
             }
-            Follows::Skin(_) | Follows::Hair(_) => points.iter().zip(knots).map(|(p, k)| *p + by(&self.face, k) + self.neck()).collect(),
+            Follows::Skin(_) | Follows::Hair(_) => points.iter().zip(knots).map(|(p, k)| larger(*p + by(&self.face, k)) + self.neck()).collect(),
             Follows::Dress => points
                 .iter()
                 .zip(knots)
                 .map(|(p, k)| {
                     let collar = smooth(1.385, 1.445, p.y) * smooth(0.135, 0.095, Vec2::new(p.x, p.z).length());
-                    let d = by(&self.body, k).lerp(self.collar, collar);
+                    let mut d = by(&self.body, k).lerp(self.collar, collar);
+                    // Thin legs are thinner on the outside: else the seat of the trousers hangs between them.
+                    if d.x * p.x > 0.0 {
+                        d.x *= 1.0 - smooth(0.42, 0.62, p.y) * smooth(0.93, 0.86, p.y) * smooth(0.085, 0.030, p.x.abs());
+                    }
                     let wide = self.wide + (1.0 - self.wide) * collar;
                     let q = *p + d;
                     let side = p.x.signum();
@@ -647,7 +664,21 @@ mod tests {
             let points = &kit.heads[head.id].points[..200];
             let follows = Follows::Skin(head.id.into());
             let knots = kit.tie(points, &follows);
-            goes.moved(points, &knots, &follows).iter().zip(points).for_each(|(a, b)| assert!(a.distance(*b) < 1e-5));
+            goes.moved(points, &knots, &follows).iter().zip(points).for_each(|(a, b)| assert!(a.distance(larger(*b)) < 1e-5));
+        }
+    }
+
+    #[test]
+    fn a_hanging_lock_stays_in_one_piece() {
+        let kit = kit();
+        let follows = Follows::Hair("mara".into());
+        let lock: Vec<Vec3> = (0..24).map(|i| Vec3::new(0.10, 1.62 - i as f32 * 0.01, 0.0)).collect();
+        let knots = kit.tie(&lock, &follows);
+        for end in [-1.0, 1.0] {
+            let head = FACE.iter().find(|g| g.name == "Head").unwrap().sliders.iter().map(|s| (s.0.to_string(), end)).collect();
+            let goes = kit.goes(&Person { from: "mara".into(), face: head, ..default() }).unwrap();
+            let moved = goes.moved(&lock, &knots, &follows);
+            assert!(moved.windows(2).all(|w| w[0].distance(w[1]) < 0.02), "{moved:?}");
         }
     }
 

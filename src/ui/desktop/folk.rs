@@ -41,10 +41,11 @@ pub struct Person {
     pub top: Garment,
     pub legs: Garment,
     pub feet: Garment,
+    pub hands: Garment,
 }
 
 /// How the skin is: the name in a file, and how the page calls it. In the order of `skin.rs`.
-pub const SKIN: [(&str, &str); 5] = [("redness", "Redness"), ("freckles", "Freckles"), ("wrinkles", "Wrinkles"), ("tired", "Tired eyes"), ("stubble", "Stubble")];
+pub const SKIN: [(&str, &str); 6] = [("redness", "Redness"), ("freckles", "Freckles"), ("wrinkles", "Wrinkles"), ("tired", "Tired eyes"), ("stubble", "Stubble"), ("moles", "Moles")];
 pub const EYES: [Tone; 10] = [[52, 32, 22], [88, 56, 34], [122, 82, 44], [134, 104, 58], [108, 112, 68], [84, 116, 88], [92, 126, 128], [92, 128, 162], [66, 98, 144], [128, 138, 146]];
 
 const fn style(id: &'static str, says: &'static str) -> Style {
@@ -53,6 +54,7 @@ const fn style(id: &'static str, says: &'static str) -> Style {
 
 pub const LEGS: [Style; 2] = [style("work_trousers", "Work pants"), style("oilskin_trousers", "Rain pants")];
 pub const FEET: [Style; 2] = [style("sea_boots", "Rubber boots"), style("laced_boots", "Laced boots")];
+pub const HANDS: [Style; 2] = [style("bare_hands", "Bare"), style("leather_gloves", "Leather gloves")];
 
 /// Of every age and place: between the six of the old page lie some more.
 pub const TONES: [Tone; 10] = [[247, 224, 206], SKINS[0], [232, 192, 162], SKINS[1], SKINS[2], [179, 122, 86], SKINS[3], SKINS[4], [98, 62, 46], SKINS[5]];
@@ -110,6 +112,7 @@ impl Person {
             top: Garment::new(&who.top),
             legs: Garment::new(LEGS[0].id),
             feet: Garment::new(feet),
+            hands: Garment::new(HANDS[0].id),
         }
     }
 
@@ -151,7 +154,7 @@ impl Person {
         who.cut = one_of(&hair["cut"], &CUTS).unwrap_or(who.cut);
         who.beard = one_of(&hair["beard"], &BEARDS).unwrap_or(who.beard);
         for worn in said["wears"].as_array().into_iter().flatten() {
-            for (at, styles) in [(&mut who.top, &TOPS[..]), (&mut who.legs, &LEGS[..]), (&mut who.feet, &FEET[..])] {
+            for (at, styles) in [(&mut who.top, &TOPS[..]), (&mut who.legs, &LEGS[..]), (&mut who.feet, &FEET[..]), (&mut who.hands, &HANDS[..])] {
                 if let Some(is) = one_of(&worn["is"], styles) {
                     *at = Garment { is, dye: tone(&worn["dye"]), worn: worn["worn"].as_f64().map_or(0.5, |w| (w as f32).clamp(0.0, 1.0)) };
                 }
@@ -164,7 +167,7 @@ impl Person {
         let sliders = |all: &BTreeMap<String, f32>| -> serde_json::Map<String, Value> { all.iter().filter(|(_, v)| **v != 0.0).map(|(n, v)| (n.clone(), json!((*v as f64 * 100.0).round() / 100.0))).collect() };
         let mut face = sliders(&self.face);
         face.insert("from".into(), json!(self.from));
-        let wears: Vec<Value> = [&self.top, &self.legs, &self.feet]
+        let wears: Vec<Value> = [&self.top, &self.legs, &self.feet, &self.hands]
             .iter()
             .map(|g| {
                 let mut said = json!({ "is": g.is, "worn": (g.worn as f64 * 100.0).round() / 100.0 });
@@ -217,7 +220,7 @@ impl Person {
         who.eyes = Some(if dark { EYES[(throw() * 3.0) as usize] } else { pick(throw(), &EYES) });
         let two = |t: f32| (t * 50.0).round() / 50.0;
         let beard = who.beard == "none" && throw() > 0.55;
-        for (name, v) in [("redness", 0.1 + 0.6 * throw()), ("freckles", throw().powi(3)), ("wrinkles", 0.05 + 0.5 * throw() * throw()), ("tired", 0.6 * throw() * throw()), ("stubble", if beard { throw() * 0.7 } else { 0.0 })] {
+        for (name, v) in [("redness", 0.1 + 0.6 * throw()), ("freckles", throw().powi(3)), ("wrinkles", 0.05 + 0.5 * throw() * throw()), ("tired", 0.6 * throw() * throw()), ("stubble", if beard { throw() * 0.7 } else { 0.0 }), ("moles", (throw() - 0.7).max(0.0))] {
             who.skin_is.insert(name.into(), two(v));
         }
         for g in [&mut who.top, &mut who.legs] {
@@ -225,6 +228,7 @@ impl Person {
         }
         who.legs.is = LEGS[usize::from(throw() > 0.75)].id.into();
         who.feet.is = FEET[usize::from(throw() > 0.5)].id.into();
+        who.hands.is = HANDS[usize::from(throw() > 0.8)].id.into();
         for g in [&mut who.top, &mut who.legs, &mut who.feet] {
             g.worn = (throw() * 20.0).round() / 20.0;
         }

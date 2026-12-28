@@ -21,7 +21,7 @@ use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
 use super::curtain::Waiting;
 use super::folk::Person;
-use super::skin::{LAYERS, Layers, Painted, Wish, paint};
+use super::skin::{LAYERS, Layers, Painted, Wish, skin_tone, paint};
 use super::kit::{Follows, Kit, KitFile, KitLoader, Part};
 use super::someone::{HEADS, linear};
 use super::studio::Studio;
@@ -69,6 +69,8 @@ enum Dye {
     Top(Vec3),
     Legs(Vec3),
     Feet(Vec3),
+    /// Bare: as the face is.
+    Hand,
     None,
 }
 
@@ -94,6 +96,8 @@ const OIL: Vec3 = Vec3::new(0.46, 0.235, 0.030);
 const WORK: Vec3 = Vec3::new(0.036, 0.050, 0.082);
 const RUBBER: Vec3 = Vec3::new(0.020, 0.021, 0.022);
 const LEATHER: Vec3 = Vec3::new(0.105, 0.046, 0.019);
+/// What bare hands were painted in, to be anybody's.
+const HAND: Vec3 = Vec3::splat(0.4);
 /// What all hair was painted in.
 const HAIR: Vec3 = Vec3::new(0.115, 0.07, 0.045);
 const GROWN: [(&str, &str); 7] = [("crop", "Hair_Crop"), ("curls", "Hair_Curls"), ("long", "Hair_Long"), ("swept", "Hair_Swept"), ("tied", "Hair_Tied"), ("full", "Beard_Full"), ("short", "Beard_Short")];
@@ -127,16 +131,21 @@ fn pieces(who: &Person) -> Vec<Piece> {
         }
     }
     if boots { wear(4, 0, "Feet_SeaBoot", Dye::Feet(RUBBER), 0.40) } else { wear(3, 2, "Feet_Laced", Dye::Feet(LEATHER), 0.55) }
-    wear(7, 2, "Glove_Rest_L", Dye::None, 0.80);
-    wear(8, 2, "Glove_Rest_R", Dye::None, 0.80);
+    if who.hands.is == "leather_gloves" {
+        wear(7, 2, "Glove_Rest_L", Dye::None, 0.80);
+        wear(8, 2, "Glove_Rest_R", Dye::None, 0.80);
+    } else {
+        wear(9, 3, "Hand_Bare_L", Dye::Hand, 0.55);
+        wear(10, 3, "Hand_Bare_R", Dye::Hand, 0.55);
+    }
     match who.top.is.as_str() {
-        "oilskin" => wear(10, 1, "Top_Oilskin", Dye::Top(OIL), 0.42),
-        "shirt" => wear(11, 1, "Top_Shirt", Dye::Top(LINEN), 0.92),
+        "oilskin" => wear(12, 1, "Top_Oilskin", Dye::Top(OIL), 0.42),
+        "shirt" => wear(13, 1, "Top_Shirt", Dye::Top(LINEN), 0.92),
         "waistcoat" => {
-            wear(11, 1, "Top_Shirt", Dye::None, 0.92);
-            wear(12, 1, "Top_Waistcoat", Dye::Top(TWEED), 0.92);
+            wear(13, 1, "Top_Shirt", Dye::None, 0.92);
+            wear(14, 1, "Top_Waistcoat", Dye::Top(TWEED), 0.92);
         }
-        _ => wear(9, 1, "Top_Gansey", Dye::Top(WOOL), 0.92),
+        _ => wear(11, 1, "Top_Gansey", Dye::Top(WOOL), 0.92),
     }
     all
 }
@@ -174,7 +183,8 @@ struct Worn {
 struct Shaped {
     who: Person,
     painted: Option<(Wish, Painted)>,
-    pieces: Vec<(Piece, Mesh)>,
+    /// None: its shape is as it was.
+    pieces: Vec<(Piece, Option<Mesh>)>,
     eyes: f32,
     high: f32,
     took: f32,
@@ -187,6 +197,8 @@ struct Bench {
     worn: HashMap<Key, Worn>,
     /// The skin of a head in layers: on its way, and as bytes.
     layers: HashMap<String, Coat>,
+    /// Where the skin of a head shines and where not.
+    shine: HashMap<String, Handle<Image>>,
     /// What skin and eyes look like now: the skin, its relief, the eyes.
     coat: Option<(Wish, [Handle<Image>; 3])>,
     work: Option<Task<Option<Shaped>>>,
@@ -245,7 +257,7 @@ fn open_room(
         // What was read stays from the page to the portrait, and goes with the room.
         let kept = std::mem::take(&mut *bench);
         let Some(large) = wanted else { return };
-        *bench = Bench { kit: kept.kit.or_else(|| Some(assets.load("things/people/kit.folk"))), slots: kept.slots, layers: kept.layers, large: wanted, eyes: 1.604, high: 1.72, ..default() };
+        *bench = Bench { kit: kept.kit.or_else(|| Some(assets.load("things/people/kit.folk"))), slots: kept.slots, layers: kept.layers, shine: kept.shine, large: wanted, eyes: 1.604, high: 1.72, ..default() };
         commands.spawn((
             Room,
             Eye,
@@ -314,11 +326,12 @@ fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>
         let load = |l: &str| assets.load_builder().with_settings(|s: &mut ImageLoaderSettings| (s.is_srgb, s.asset_usage) = (false, RenderAssetUsages::MAIN_WORLD)).load(format!("things/people/skin/{}-{l}.png", who.from));
         Coat::Comes(LAYERS.map(load))
     });
+    let shine = bench.shine.entry(who.from.clone()).or_insert_with(|| assets.load_builder().with_settings(|s: &mut ImageLoaderSettings| s.is_srgb = false).load(format!("things/people/skin/{}-s.png", who.from)));
     if let Coat::Comes(all) = coat {
-        if all.iter().any(|h| assets.load_state(h).is_failed()) {
+        if all.iter().chain([&*shine]).any(|h| assets.load_state(h).is_failed()) {
             warn!("the skin of {} cannot be read: it stays as it was painted", who.from);
             *coat = Coat::Lost;
-        } else if all.iter().all(|h| images.contains(h)) {
+        } else if all.iter().chain([&*shine]).all(|h| images.contains(h)) {
             let read = Layers::read(all.each_ref().map(|h| images.get(h).expect("just seen")));
             *coat = read.map_or(Coat::Lost, |l| Coat::Ready(Arc::new(l)));
         }
@@ -381,7 +394,23 @@ fn tied(kit: &Kit, mut mesh: Mesh, follows: Follows) -> Option<(Part, Mesh)> {
     Some((Part::new(kit, follows, points, normals, colors, dye, flat.as_chunks::<3>().0.to_vec()), mesh))
 }
 
-fn work_out(kit: &Kit, who: Person, parts: Vec<(Piece, Arc<(Part, Mesh)>)>, layers: Option<Arc<Layers>>, before: Option<Wish>) -> Option<Shaped> {
+/// Whether a piece looks the same on both, but for its paint: then what the card has of it can stay.
+fn same_shape(of: &Piece, a: &Person, b: &Person) -> bool {
+    // Years also bend a back, and whoever is stouter is so in the face.
+    let body = a.body == b.body && a.face.get("age") == b.face.get("age");
+    match of.follows {
+        Follows::Dress => body && match of.dye {
+            Dye::Top(_) => a.top == b.top,
+            Dye::Legs(_) => a.legs == b.legs,
+            Dye::Feet(_) => a.feet == b.feet,
+            Dye::Hand => a.skin == b.skin,
+            _ => true,
+        },
+        _ => body && a.from == b.from && a.face == b.face,
+    }
+}
+
+fn work_out(kit: &Kit, who: Person, parts: Vec<(Piece, Option<Arc<(Part, Mesh)>>)>, layers: Option<Arc<Layers>>, before: Option<Wish>) -> Option<Shaped> {
     let begun = std::time::Instant::now();
     let wish = Wish::of(&who);
     let painted = layers.filter(|_| before.as_ref() != Some(&wish)).map(|l| {
@@ -392,6 +421,7 @@ fn work_out(kit: &Kit, who: Person, parts: Vec<(Piece, Arc<(Part, Mesh)>)>, laye
     let pieces: Vec<_> = parts
         .into_iter()
         .map(|(piece, part)| {
+            let Some(part) = part else { return (piece, None) };
             let (part, was) = &*part;
             let (points, normals) = part.shaped(&goes);
             let mut mesh = was.clone();
@@ -405,9 +435,10 @@ fn work_out(kit: &Kit, who: Person, parts: Vec<(Piece, Arc<(Part, Mesh)>)>, laye
                     _ => (Vec3::ONE, None),
                 };
                 let to = garment.and_then(|g| g.dye).map_or(made, linear);
+                let (made, to) = if matches!(piece.dye, Dye::Hand) { (HAND, skin_tone(who.skin)) } else { (made, to) };
                 mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, part.dyed(made, to, garment.map_or(0.5, |g| g.worn)));
             }
-            (piece, mesh)
+            (piece, Some(mesh))
         })
         .collect();
     Some(Shaped { eyes: goes.eyes_at(), high: goes.high(), who, painted, pieces, took: begun.elapsed().as_secs_f32() * 1000.0 })
@@ -443,7 +474,10 @@ fn shape(
         let mut parts = vec![];
         for piece in pieces(&who) {
             match bench.slots.get(&key(&piece)) {
-                Some(Slot::Ready(part, _)) => parts.push((piece, part.clone())),
+                Some(Slot::Ready(part, _)) => {
+                    let stays = bench.worn.contains_key(&key(&piece)) && figure.shown.as_ref().is_some_and(|(was, _)| same_shape(&piece, was, &who));
+                    parts.push((piece, (!stays).then(|| part.clone())));
+                }
                 Some(Slot::Lost) => {}
                 // Whoever stands there stays until all of the new one has come.
                 _ => return,
@@ -491,7 +525,10 @@ fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shap
         let Some(Slot::Ready(_, made)) = bench.slots.get(&key) else { continue };
         let Some(mut paint) = paints.get(made).cloned() else { continue };
         match (piece.dye, coat) {
-            (Dye::Skin, Some([skin, relief, _])) if piece.called == "Head" => (paint.base_color_texture, paint.normal_map_texture) = (Some(skin.clone()), Some(relief.clone())),
+            (Dye::Skin, Some([skin, relief, _])) if piece.called == "Head" => {
+                (paint.base_color_texture, paint.normal_map_texture) = (Some(skin.clone()), Some(relief.clone()));
+                (paint.metallic_roughness_texture, paint.perceptual_roughness, paint.metallic) = (bench.shine.get(&done.who.from).cloned(), 1.0, 0.0);
+            }
             (Dye::Eye, Some([.., eye])) => paint.base_color_texture = Some(eye.clone()),
             _ => {}
         }
@@ -507,11 +544,13 @@ fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shap
             (paint.perceptual_roughness, paint.double_sided, paint.cull_mode) = (rough, true, None);
         }
         if let Some(worn) = bench.worn.get(&key) {
-            _ = meshes.insert(worn.shape.id(), mesh);
+            if let Some(mesh) = mesh {
+                _ = meshes.insert(worn.shape.id(), mesh);
+            }
             if paints.get(&worn.paint).is_some_and(|was| was.base_color != paint.base_color || was.base_color_texture != paint.base_color_texture || was.normal_map_texture != paint.normal_map_texture) {
                 _ = paints.insert(worn.paint.id(), paint);
             }
-        } else {
+        } else if let Some(mesh) = mesh {
             let (shape, paint) = (meshes.add(mesh), paints.add(paint));
             let entity = commands.spawn((ChildOf(sitter), LAYER, NotShadowCaster, NoFrustumCulling, Mesh3d(shape.clone()), MeshMaterial3d(paint.clone()), Transform::default())).id();
             bench.worn.insert(key, Worn { entity, shape, paint });
@@ -551,7 +590,7 @@ fn look(time: Res<Time<Real>>, figure: Res<Figure>, mut bench: ResMut<Bench>, mu
 
 #[cfg(test)]
 mod tests {
-    use super::super::folk::{FEET, Garment, LEGS};
+    use super::super::folk::{FEET, Garment, HANDS, LEGS};
     use super::super::someone::{BEARDS, CUTS, TOPS};
     use super::*;
 
@@ -566,7 +605,7 @@ mod tests {
     fn every_piece_is_in_its_file() {
         for (h, i) in (0..HEADS.len()).flat_map(|h| (0..14).map(move |i| (h, i))) {
             let wears = |is: &str| Garment { is: is.into(), dye: None, worn: 0.5 };
-            let who = Person { from: HEADS[h].id.into(), cut: CUTS[i % 7].id.into(), beard: BEARDS[i % 3].id.into(), top: wears(TOPS[i % 4].id), legs: wears(LEGS[i % 2].id), feet: wears(FEET[i / 7].id), ..default() };
+            let who = Person { from: HEADS[h].id.into(), cut: CUTS[i % 7].id.into(), beard: BEARDS[i % 3].id.into(), top: wears(TOPS[i % 4].id), legs: wears(LEGS[i % 2].id), feet: wears(FEET[i / 7].id), hands: wears(HANDS[i % 2].id), ..default() };
             let all = pieces(&who);
             assert!(all.len() >= 9);
             for piece in all {
