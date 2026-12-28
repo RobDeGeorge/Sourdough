@@ -2173,7 +2173,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             if soaked > 0.0 {
                 let leafy = surface.kind.x == 2.0 || surface.kind.x == 3.0 || surface.kind.x == 13.0;
                 // It does not dry, nor darken, all at once: in blots, and what stands upright stays paler under its ledges.
-                let blots = clamp(soaked * 1.7 - 0.35 - 0.35 * noise2(place.xz * 1.9 + place.y * 1.3) * (1.0 - soaked), 0.0, 1.0);
+                var blots = 1.0;
+                if soaked < 0.97 { blots = clamp(soaked * 1.7 - 0.35 - 0.35 * noise2(place.xz * 1.9 + place.y * 1.3) * (1.0 - soaked), 0.0, 1.0); }
+                // Gleam and puddles only as far as one can make them out; beyond that it is just darker.
+                let far_off = distance(p, view.world_position.xyz);
+                let gleams = 1.0 - smoothstep(45.0, 70.0, far_off);
                 var takes = select(select(0.52, 0.42, drinks > 0.5), 0.80, leafy); // what is left of its light
                 if surface.kind.x == 9.0 || surface.kind.x == 10.0 || surface.kind.x == 11.0 { takes = 0.85; }
                 takes = mix(takes, 1.0, pbr.material.metallic * 0.6);
@@ -2186,8 +2190,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 pbr.material.base_color = vec4<f32>(mix(was, deep, blots), pbr.material.base_color.a);
                 pbr.material.perceptual_roughness = mix(pbr.material.perceptual_roughness, min(pbr.material.perceptual_roughness, mix(0.30, 0.55, drinks)), blots);
                 // A thin skin of water on what lies flat and does not drink.
-                film = blots * smoothstep(0.25, 0.90, up) * select(mix(0.30, 0.16, drinks), 0.12, leafy);
-                if surface.kind.x == 1.0 && up > 0.94 && path_here > 0.15 {
+                film = blots * smoothstep(0.25, 0.90, up) * select(mix(0.30, 0.16, drinks), 0.12, leafy) * gleams;
+                @if(SEA_BED)
+                if gleams > 0.0 && up > 0.94 && path_here > 0.15 {
                     // It stands in the hollows of a trodden path: few long shallow puddles, that grow while it rains.
                     let lies = fbm2(place.xz * 0.62 + 71.0) + 0.16 * noise2(place.xz * 3.3) + 0.05 * noise2(place.xz * 11.0);
                     let full = mix(0.62, 0.10, blots * blots);
@@ -2196,9 +2201,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     let rim = smoothstep(-0.22, 0.0, brim);
                     pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * mix(1.0, 0.62, rim), 1.0);
                     film = mix(film, 0.60, rim);
-                    puddle = smoothstep(0.0, 0.11, brim);
+                    puddle = smoothstep(0.0, 0.11, brim) * gleams;
                     if puddle > 0.0 {
-                        let rings = rain_rings(place.xz, globals.time, distance(p, view.world_position.xyz));
+                        let rings = rain_rings(place.xz, globals.time, far_off);
                         pbr.N = normalize(mix(pbr.N, vec3<f32>(0.0, 1.0, 0.0), puddle) - vec3<f32>(rings.x, 0.0, rings.y) * 0.22 * puddle);
                         pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * mix(1.0, 0.55, puddle), 1.0);
                     }
