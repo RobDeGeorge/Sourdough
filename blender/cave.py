@@ -279,14 +279,13 @@ def model(name):
         return x / np.iinfo(x.dtype).max if a.get("normalized") else x
     p = g["meshes"][0]["primitives"][0]
     ours = lambda v: np.stack([-v[:, 2], v[:, 0], v[:, 1]], 1).astype(float)
-    color = get(p["attributes"]["COLOR_0"])
-    own = color[:, 3] if color.shape[1] > 3 else np.ones(len(color))
-    return ours(get(p["attributes"]["POSITION"])), ours(get(p["attributes"]["NORMAL"])), color[:, :3], own, get(p["indices"]).reshape(-1, 3).astype(int)
+    color = get(p["attributes"]["COLOR_0"])[:, :3]
+    return ours(get(p["attributes"]["POSITION"])), ours(get(p["attributes"]["NORMAL"])), color, get(p["indices"]).reshape(-1, 3).astype(int)
 
 
 def furnished(at, up, light):
     """The stones as three things: solid ones, round ones one steps over, and the ashes. Each is as
-    dark as the floor it lies on: alpha says how much daylight gets there, times what the stone keeps from itself."""
+    dark as the floor it lies on: alpha says how much daylight comes there, as on the walls."""
     ground = up[:, 2] > 0.75
     lit = lambda x, y: float(np.median(light[ground][np.argsort((at[ground][:, 0] - x) ** 2 + (at[ground][:, 1] - y) ** 2)[:12]]))
     low = lambda x, y: float(floor(np.array([[x, y, 0.0]]))[0])
@@ -303,12 +302,14 @@ def furnished(at, up, light):
     for name, lot in lots.items():
         parts, n = [], 0
         for file, x, y, turn, size, sunk in lot:
-            p, q, c, own, t = model(file)
+            p, q, c, t = model(file)
             a = np.radians(turn)
             r = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]])
-            much = lit(x, y)
-            open_ = much * own * (0.55 + 0.45 * np.clip((q @ r.T)[:, 2] + 0.5, 0, 1))
-            parts.append((p @ r.T * size + [x, y, low(x, y) - sunk], q @ r.T, np.column_stack([c, open_]), t + n))
+            c, much = c.copy(), min(1.5 * lit(x, y), 1.0)
+            if name != "Ashes":
+                # Moss wants light: some by the mouth, none farther in.
+                c[:, 1] *= np.clip((8.0 - x) / 5.0, 0, 1)
+            parts.append((p @ r.T * size + [x, y, low(x, y) - sunk], q @ r.T, np.column_stack([c, np.full(len(c), much)]), t + n))
             n += len(p)
         p, q, c, t = (np.concatenate(v) for v in zip(*parts))
         g = lambda v: np.stack([v[:, 1], v[:, 2], -v[:, 0]], 1)
