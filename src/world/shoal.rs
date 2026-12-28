@@ -29,12 +29,12 @@ use crate::switches::Switches;
 
 const MANY: usize = 64;
 /// Roughly where a shoal lives, x and z: over the weed, a little way out from the dock.
-const HOMES: [Vec2; 1] = [Vec2::new(5.0, -20.0)];
+const HOMES: [Vec2; 1] = [Vec2::new(5.5, -14.0)];
 /// How deep they like it at the middle of the tide, and the least they put up with.
 const LIKED: f32 = 1.9;
 const SHALLOW: f32 = 0.55;
 /// How far their wanderings take them from there.
-const ROAM: f32 = 5.0;
+const ROAM: f32 = 3.0;
 /// Further off than this nobody sees them, and they stand still.
 const SEEN: f32 = 45.0;
 /// Closer than this they are drawn with every fin.
