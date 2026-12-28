@@ -14,8 +14,8 @@ use bevy::prelude::*;
 
 /// How much of the way to the line lies on either side of it.
 const WIDTH: f32 = 0.10;
-/// Details are seen from so many times as far as on a slow machine, which draws them at 1: a setting, "See
-/// Details From Further Away", or by itself where there is room (`finer.rs`). `MINDTIDE_FAR=2.5` for pictures.
+/// Details are seen from so many times as far as on a slow machine, which draws them at 1: "Details
+/// Seen From" on the page "graphics" (`graphics.rs`), or by itself where there is room (`finer.rs`). `MINDTIDE_FAR=2.5` for pictures.
 #[derive(Resource, Clone, Copy, PartialEq, Debug)]
 pub struct Further(pub f32);
 
@@ -85,7 +85,7 @@ pub struct SoftPlugin;
 
 impl Plugin for SoftPlugin {
     fn build(&self, app: &mut App) {
-        let far = std::env::var("MINDTIDE_FAR").ok().and_then(|by| by.parse().ok()).unwrap_or(1.0f32);
+        let far = std::env::var("MINDTIDE_FAR").ok().and_then(|by| by.parse().ok()).unwrap_or_else(|| crate::graphics::asked().map_or(1.0f32, |g| g.far));
         app.insert_resource(Further(far.clamp(1.0, 4.0))).insert_resource(Steps::asked(std::env::var("MINDTIDE_STEPS").ok().as_deref()))
             .add_systems(PostUpdate, (go_further, soften).chain().after(VisibilitySystems::CalculateBounds).before(VisibilitySystems::CheckVisibility));
     }

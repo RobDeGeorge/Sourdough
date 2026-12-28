@@ -6,6 +6,7 @@
 mod area;
 #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
 mod autotest;
+mod graphics;
 mod interaction;
 #[cfg(not(target_arch = "wasm32"))]
 mod journal;
