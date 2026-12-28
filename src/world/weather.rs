@@ -86,6 +86,11 @@ impl Weather {
         }
     }
 
+    /// With the switch `rain` off it only clouds over.
+    pub fn without_rain(self) -> Self {
+        Self { rain: 0.0, wet: 0.0, ..self }
+    }
+
     /// The most that any one thing differs.
     pub fn gap(&self, to: &Self) -> f32 {
         let far = |a: f32, b: f32| (a - b).abs();

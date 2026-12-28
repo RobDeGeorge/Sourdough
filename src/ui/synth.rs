@@ -227,7 +227,7 @@ fn drops(dice: &Dice, rate: f32, long: f32, many: f32, pitch: [f32; 2], rings: f
     for _ in 0..(many * long) as usize {
         let at = (dice.rand(0.0, 1.0) * len as f32) as usize;
         let high = pitch[0] * (pitch[1] / pitch[0]).powf(dice.rand(0.0, 1.0));
-        let loud = 0.05 + 0.60 * dice.rand(0.0, 1.0).powi(5);
+        let loud = 0.05 + 0.35 * dice.rand(0.0, 1.0).powi(4) + 1.5 * dice.rand(0.0, 1.0).powi(24);
         let (dies, turn) = (rings * (pitch[0] / high).sqrt() * dice.rand(0.7, 1.4), std::f32::consts::TAU * high / rate);
         let mut rough = 0.0;
         for n in 0..((dies * 6.0 * rate) as usize).min(len) {
@@ -887,7 +887,7 @@ impl<C: BaseAudioContext> Synth<C> {
         self.set_bed("rain", (0.10 + 0.90 * a.rain).min(a.rain * 8.0) * (1.0 - 0.45 * i) * RAIN, None);
         self.set_bed("roof", a.roof.powf(1.3) * ROOF, None);
         if let Some(bed) = self.beds.get("rain") {
-            bed.far.set_target_at_time(1200.0 + 13000.0 * a.rain, self.now, 0.4);
+            bed.far.set_target_at_time(1200.0 + 14000.0 * a.rain.sqrt(), self.now, 0.4);
         }
         self.set_bed("fire", a.fire * 0.55, Some((a.fire_way, 0.0)));
         if a.pan > 0.004 && self.pan.is_none() {

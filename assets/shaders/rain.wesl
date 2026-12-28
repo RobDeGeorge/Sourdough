@@ -57,7 +57,7 @@ fn vertex(raw: Vertex) -> VertexOutput {
     var shown = false;
     if sort < 3 {
         var box = vec3<f32>(6.0, 7.0, 6.0);
-        var near = 0.45; // where they begin and end
+        var near = 0.8; // where they begin and end
         var end = 3.0;
         // How long one is while the eye keeps it, and how thick.
         var long = mix(0.16, 0.42, own * own);

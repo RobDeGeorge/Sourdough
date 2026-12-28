@@ -444,6 +444,7 @@ fn run_clock(
     }
     let t = time.elapsed_secs();
     let want = if switches.on("weather") { clock.asked.unwrap_or_else(|| Weather::at(moons::since(clock.day, clock.hour), clock.hour)) } else { Weather::default() };
+    let want = if switches.on("rain") { want } else { want.without_rain() };
     clock.weather = clock.weather.step(want, time.delta_secs(), clock.towards.is_some());
     // Small steps, for they are dear; but the last one is taken.
     let drifts = now.as_ref().is_some_and(|n| {
