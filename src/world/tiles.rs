@@ -45,13 +45,19 @@ pub const SMALLEST: i32 = 32;
 const SOLID: f32 = 40.0;
 /// Grass is grown on squares this near, a little before it can be seen.
 /// `Further` moves it out, and the ground there must then be drawn in its smallest patches.
-const GRASS: f32 = 66.0;
+const GRASS: f32 = 74.0;
 /// Grown so many metres at a time, to spread the work over frames.
 const BED: usize = 4;
 /// Seconds of new land to make in one frame, at most; one patch at the least.
 const PER_FRAME: f32 = 0.002;
 /// Squares whose grass other threads grow at the same time.
-const MEADOWS_AT_ONCE: usize = 4;
+const MEADOWS_AT_ONCE: usize = 6;
+/// Grass that comes late, further than this from the eye, rises out of the ground: from so deep, in so many seconds.
+const RISES_FROM: f32 = 40.0;
+const RISES: (f32, f32) = (1.2, 1.5);
+/// Land is made ready where one will be in so many seconds, and no more metres ahead than this.
+const LEAD: f32 = 1.6;
+const LEAD_MOST: f32 = 64.0;
 /// Bytes to a point: height, which way is up, what it is made of.
 const POINT: usize = 10;
 
@@ -338,6 +344,9 @@ pub struct Land {
     /// Where the eye was when it was last decided what to draw.
     looked: Option<Vec3>,
     wanted: Vec<Square>,
+    /// How far ahead one will be soon, for whoever flies fast, and where one was a moment ago.
+    lead: Vec3,
+    was: Option<Vec3>,
 }
 
 /// Whether there is ground to put the player on yet. Always, where land is not in tiles.
@@ -485,7 +494,9 @@ impl Plugin for TilesPlugin {
             })
             .add_systems(OnEnter(AppState::Building), begin)
             .add_systems(PreUpdate, move_along.run_if(resource_exists::<Land>))
-            .add_systems(Update, (choose, draw, set_down, hold, plant, fall_behind).chain().run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
+            // After the hour has been told to every surface, which does not know of this.
+            .add_systems(PostUpdate, tell_the_grass.run_if(resource_exists::<Land>))
+            .add_systems(Update, (lead, choose, draw, set_down, hold, plant, rise, fall_behind).chain().run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
     }
 }
 
@@ -514,7 +525,19 @@ fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea
         grass_paint: GrassPaint::new(&area, &mut painted, &switches),
         looked: None,
         wanted: vec![],
+        lead: Vec3::ZERO,
+        was: None,
     });
+}
+
+/// Which way one is going, and how fast, by foot, on wings or in the ship.
+fn lead(mut land: ResMut<Land>, time: Res<Time>, area: Res<CurrentArea>, player: Query<&Motion>) {
+    let (at, by) = (eye(&area, &player), time.delta_secs());
+    let went = at - land.was.replace(at).unwrap_or(at);
+    // Nobody flies that far in one picture: a jump.
+    let ahead = if by <= 0.0 || went.length() > 20.0 { Vec3::ZERO } else { (went / by * LEAD).with_y(0.0).clamp_length_max(LEAD_MOST) };
+    let ease = 1.0 - (-by * 3.0).exp();
+    land.lead = land.lead + (ahead - land.lead) * ease;
 }
 
 /// The player's place, or where they are about to be.
@@ -526,6 +549,7 @@ pub(super) fn eye(area: &CurrentArea, player: &Query<&Motion>) -> Vec3 {
 fn move_along(mut land: ResMut<Land>, mut shifts: MessageReader<super::origin::Shifted>) {
     for by in shifts.read() {
         land.looked = land.looked.map(|at| at - by.0);
+        land.was = land.was.map(|at| at - by.0);
     }
 }
 
@@ -547,7 +571,7 @@ fn choose(origin: Res<Origin>, mut land: ResMut<Land>, area: Res<CurrentArea>, p
     let mut open: Vec<Square> = [(-1, -1), (0, -1), (-1, 0), (0, 0)].map(|(x, y)| Square { wide: half, x, y }).into();
     while let Some(s) = open.pop() {
         // Height above it counts as distance too.
-        let away = s.away(at, *origin).hypot((at.y - 30.0).max(0.0));
+        let away = s.away(at, *origin).min(s.away(at + land.lead, *origin)).hypot((at.y - 30.0).max(0.0));
         if s.wide > SMALLEST && (away < s.wide as f32 * SPLIT || further.0 > 1.0 && away < further.at(GRASS)) {
             let parts = s.quarters();
             if parts[0].wide == plan.tile {
@@ -729,22 +753,26 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
     // From high up there is none to see.
     let high = land.high(plan, &raws, at, *origin);
     let away = |s: &Square| s.away(at, *origin).hypot(high);
+    let ahead = at + land.lead;
+    let soon = |s: &Square| s.away(ahead, *origin).hypot(high);
     let reach = further.at(GRASS);
     let mut meadows = std::mem::take(&mut land.grass);
     meadows.retain(|s, meadow| {
-        let keep = away(s) < reach * 1.3;
+        let keep = away(s).min(soon(s)) < reach * 1.3;
         if !keep {
             meadow.parts.drain(..).for_each(|part| commands.entity(part).despawn());
         }
         keep
     });
     let here = Square::holding(at, SMALLEST, *origin);
-    let most = (reach / SMALLEST as f32).ceil() as i32;
+    let most = ((reach + land.lead.length()) / SMALLEST as f32).ceil() as i32;
     let mut near: Vec<Square> = (-most..=most)
         .flat_map(|x| (-most..=most).map(move |y| Square { x: here.x + x, y: here.y + y, ..here }))
-        .filter(|s| Land::on_map(plan, *s) && away(s) < reach && land.drawn.contains_key(s) && !meadows.get(s).is_some_and(|m| m.done))
+        .filter(|s| Land::on_map(plan, *s) && away(s).min(soon(s)) < reach && land.drawn.contains_key(s) && !meadows.get(s).is_some_and(|m| m.done))
         .collect();
-    near.sort_by(|a, b| away(a).total_cmp(&away(b)));
+    // Whatever is or will be nearest first.
+    let first = |s: &Square| away(s).min(soon(s));
+    near.sort_by(|a, b| first(a).total_cmp(&first(b)));
     let one_thread = *super::grove::ONE_THREAD;
     let mut coming = meadows.values().filter(|m| m.coming.is_some()).count();
     let mut handed = 0;
@@ -791,8 +819,12 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
                         handed += mesh.count_vertices();
                         // From the numbers of patterns to here.
                         let off = origin.here(s.least()) - frame(s.least());
-                        let at = at + Vec3::new(off.x, 0.0, off.y);
+                        let late = away(&s) > RISES_FROM;
+                        let at = at + Vec3::new(off.x, if late { -RISES.0 } else { 0.0 }, off.y);
                         let part = commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen)).id();
+                        if late {
+                            commands.entity(part).insert(Rising(0.0));
+                        }
                         if let Some(size) = size {
                             commands.entity(part).insert((size, NoAutoAabb));
                         }
@@ -810,6 +842,34 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
         }
     }
     land.grass = meadows;
+}
+
+/// A piece of meadow on its way up, and how much of the way it has gone.
+#[derive(Component)]
+struct Rising(f32);
+
+fn rise(mut commands: Commands, time: Res<Time>, mut rising: Query<(Entity, &mut Rising, &mut Transform)>) {
+    let ease = |t: f32| t * t * (3.0 - 2.0 * t);
+    for (part, mut way, mut place) in &mut rising {
+        let next = (way.0 + time.delta_secs() / RISES.1).min(1.0);
+        // By steps, for the whole world may be moved meanwhile.
+        place.translation.y += RISES.0 * (ease(next) - ease(way.0));
+        way.0 = next;
+        if next >= 1.0 {
+            commands.entity(part).remove::<Rising>();
+        }
+    }
+}
+
+/// On land in tiles flowers too go under before the last square of them: `ends` in painted.wesl.
+fn tell_the_grass(land: Res<Land>, mut painted: ResMut<Assets<Painted>>) {
+    for paint in land.grass_paint.all() {
+        if painted.get(paint).is_some_and(|m| m.extension.air.sky[3].w == 0.0)
+            && let Some(mut m) = painted.get_mut(paint)
+        {
+            m.extension.air.sky[3].w = 1.0;
+        }
+    }
 }
 
 /// What grows on one bed of a square. Knows nothing of the world as it is now, so any thread can do it.
