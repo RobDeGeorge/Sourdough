@@ -1,4 +1,5 @@
-"""One line for all Blender jobs. The first in it takes the first machine that is free: rhea, else zion, else kora.
+"""One line for all Blender jobs. The first in it takes the first machine that is free: zion, which is about
+four times as quick, else rhea, else kora.
 
 Two kinds of work, each with a line of its own: `build` makes the model, `pictures` draws it. rhea has a place for each, side by
 side, since the one keeps its processor busy and the other its card. zion has one place for both, beside our builds and
@@ -7,7 +8,7 @@ games there. kora only builds, with 3 GB at most, and never what needs a card: i
 import contextlib, fcntl, os, time
 import afar
 
-HOSTS = {"build": ("rhea", "zion", "kora"), "pictures": ("rhea", "zion")}
+HOSTS = {"build": ("zion", "rhea", "kora"), "pictures": ("zion", "rhea")}
 PLACE = {("rhea", "build"): ".rhea-blender.lock", ("rhea", "pictures"): ".rhea-pictures.lock", ("zion", "build"): ".zion-blender.lock",
          ("zion", "pictures"): ".zion-blender.lock", ("kora", "build"): ".kora-blender.lock"}
 MEASURING = "/home/kora/mindtide-board/.measuring"

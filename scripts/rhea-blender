@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Builds one model in Blender and brings it back: .blend, .glb and three pictures (OptiX). On whichever machine is free
-first: rhea, else zion, else kora, which only builds; its pictures are drawn on one of the others.
+first: zion, else rhea, else kora, which only builds; its pictures are drawn on one of the others.
 
   scripts/rhea-blender build.py --name "Lobster pot" --to <folder> --as NAME
         [--look look.py]        your own pictures; else scripts/afar/look.py: three sides, by day, on sand
@@ -17,8 +17,8 @@ your words. If it or what goes along uses Cycles, it needs a card and does not g
 more goes back into the line for the others. Building and pictures are two turns: while yours are drawn, the next is built.
 What it prints as "STEP 2 of 5: the ropes" is the step in "Rhea now" on the owner's dashboard, if it is on rhea; every finished
 picture in out/ is shown there, so save a small one after each big step.
-If the owner starts a game or sets BUSY, it stands still at once, but Blender keeps its memory on the card; so after ten
-minutes it is ended, and begins anew on another machine. Ends with 75 if none is ours to use: then Blender work waits.
+If the owner starts a game or sets BUSY, it stands still at once, but Blender keeps its memory on the card; so on zion
+after 40 seconds, on rhea after ten minutes, it is ended, and begins anew on another machine. Ends with 75 if none is ours to use: then Blender work waits.
 """
 import os, re, shlex, shutil, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "afar"))
@@ -181,6 +181,7 @@ def main():
                     code = 1
                     try:
                         code = afar.run(host, f"cd {place} && {command}", f"{place}/out" if host == "rhea" else "-", told.hear if host == "rhea" else lambda *_: None, say, low=4,
+                                        patience=40 if host == "zion" and "on" not in got else 600,
                                         cores="pictures" if kind == "pictures" and "pictures" in afar.CORES[host] else "blender")
                         if code == 0:
                             afar.sync(host, [f"{place}/out/"], out + "/", back=True, more=["--exclude=*.blend1"])
@@ -213,8 +214,7 @@ def main():
             shutil.copytree(out, to, dirs_exist_ok=True)  # so that it is here, whatever becomes of the pictures
             where["built"] = host
         if code == 0 and draws:
-            # Where it was built, if there is a place: then nothing has to be sent.
-            only = [got["on"]] if got.get("on", "kora") != "kora" else sorted(HOSTS["pictures"], key=lambda h: h != host)
+            only = [got["on"]] if got.get("on", "kora") != "kora" else HOSTS["pictures"]
             code, host = phase("pictures", only, "Pictures", f"{blender} \"$(ls out/*.blend | head -1)\" {end} .look/{shlex.quote(os.path.basename(look))} -- out{' quick' if quick else ''}")
             if code == 0:
                 shutil.copytree(out, to, dirs_exist_ok=True)
