@@ -905,7 +905,9 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
     // What looks out of sand is worn smooth by it: with its full shapes, light that strikes flat made hard black flecks there.
     // Stones in fresh water (kind.w 6, `wet_stone`) are rolled smooth.
     if surface.kind.x == 4.0 && surface.kind.w == 6.0 { relief *= 0.30; }
-    relief *= 1.0 - (1.0 - sandy) * smoothstep(0.03, 0.20, weights.r) * (1.0 - smoothstep(0.0, 0.10, weights.g));
+    // Also where a spot is half sand, half rock: half of the rock's shapes drew dotted lines and dents along the seam.
+    let sanded = smoothstep(0.03, 0.20, weights.r) * (1.0 - smoothstep(0.0, 0.10, weights.g));
+    relief *= 1.0 - sanded;
     if sandy > 0.01 && dist < 16.0 {
         let dry = 1.0 - wet;
         // Wind draws the sand up in long wandering ridges.
@@ -932,6 +934,11 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             let kept = sandy * (1.0 - wet * 0.65);
             relief += kept * (rim * 0.0035 - hollow * 0.017);
             c *= 1.0 - kept * hollow * 0.30;
+        }
+        // The sand's own ridges run out before the rock begins, where the ground does not know its borders in metres.
+        if !joins.known {
+            let to_rock = abs(weights.r / max(1.0 - path, 0.05) + edge - 0.50);
+            relief *= mix(1.0, smoothstep(soft * 0.5, soft + 0.10, to_rock), sanded);
         }
     }
     // Rock between high and low water, on the island: dark from the sea, and green weed on what lies level and stays
