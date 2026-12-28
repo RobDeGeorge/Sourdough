@@ -210,7 +210,7 @@ pub(super) fn hang(commands: &mut Commands, cave: Entity, (colonies, mesh): (Vec
     for (k, (at, worms)) in colonies.iter().enumerate() {
         let lumens = r.lumens * worms.len() as f32 / r.worms.max(1.0);
         let light = PointLight { color: COLOUR.into(), intensity: lumens, range: r.range, radius: 0.0, shadow_maps_enabled: false, ..default() };
-        commands.spawn((Name::new("Glow_Worms_Light"), Colony { lumens, beat: k as f32 * 1.7 }, light, Transform::from_translation(*at - Vec3::Y * 0.35), Visibility::Hidden, ChildOf(cave)));
+        commands.spawn((Name::new("Glow_Worms_Light"), Colony { lumens, beat: k as f32 * 1.7 }, light, Transform::from_translation(*at - Vec3::Y * 0.9), Visibility::Hidden, ChildOf(cave)));
     }
     let look = looks.add(StandardMaterial { base_color: Color::WHITE, unlit: true, fog_enabled: false, ..default() });
     let drawn = (Mesh3d(meshes.add(mesh)), MeshMaterial3d(look), NotShadowCaster, NotShadowReceiver, VisibilityRange::abrupt(0.0, SEEN));
