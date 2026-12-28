@@ -203,6 +203,8 @@ pub struct Put {
     shapes: Vec<(Collider, Transform)>,
     /// The same in the world, once nobody is in the way.
     shells: Vec<Entity>,
+    /// Triangles, when it is drawn at its finest.
+    pub weight: usize,
     /// The box round it, from its foot, at size 1.
     pub reach: [Vec3; 2],
 }
@@ -375,7 +377,7 @@ fn arrive(
         paints
     }).clone();
     let root = commands.spawn((InArea, Name::new(format!("Thing_{name}")), Transform::default(), Visibility::Hidden)).id();
-    let mut put = Put { name: name.clone(), foot: thing.high, thing, path, shapes: vec![], shells: vec![], reach: [Vec3::INFINITY, Vec3::NEG_INFINITY] };
+    let mut put = Put { name: name.clone(), foot: thing.high, thing, path, shapes: vec![], shells: vec![], weight: 0, reach: [Vec3::INFINITY, Vec3::NEG_INFINITY] };
     let names: HashSet<&str> = gltf.nodes.iter().filter_map(|n| nodes.get(n)).map(|n| n.name.as_str()).collect();
     let (mut lit, mut pieces) = (None, 0);
     for (node, place) in all_nodes(gltf, &nodes) {
@@ -400,6 +402,7 @@ fn arrive(
             if shape_is.nth > 0 {
                 continue;
             }
+            put.weight += mesh.indices().map_or(0, |i| i.len() / 3);
             if let Some(points) = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()) {
                 for p in points {
                     let p = place.transform_point(Vec3::from(*p));

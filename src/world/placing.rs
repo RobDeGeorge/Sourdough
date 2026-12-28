@@ -9,7 +9,9 @@
 
 use avian3d::prelude::*;
 use bevy::input::mouse::MouseWheel;
+use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
+use bevy::render::render_resource::Face;
 use serde::Serialize;
 use serde_json::json;
 
@@ -27,6 +29,9 @@ const REACH: f32 = 60.0;
 const HELD: f32 = 7.0;
 /// So many metres past its frame one still means it.
 const BESIDE: f32 = 0.15;
+/// Counts as big: a pine, not a bench. So near, all of them are drawn at once, or nearly.
+const BIG: usize = 10_000;
+const CLOSE: f32 = 40.0;
 /// One notch of the wheel: degrees, times the size, metres.
 const TURN: f32 = 15.0;
 const GROW: f32 = 1.1;
@@ -60,11 +65,17 @@ pub struct Shown {
     pub carried: bool,
     pub standing: usize,
     pub fault: Option<String>,
+    /// Big ones close by, that cost time.
+    pub heavy: usize,
 }
 
-/// The frame round what one looks at or carries.
+/// One of the edges of the frame round what one looks at or carries; the dark ones lie behind the bright, so that it shows
+/// before snow as well as before a night sky.
 #[derive(Component)]
-struct Frame;
+struct Frame {
+    edge: usize,
+    dark: bool,
+}
 
 pub struct PlacingPlugin;
 
@@ -284,12 +295,14 @@ fn work(
 }
 
 /// The frame round it, and the words for the panel.
+#[allow(clippy::too_many_arguments)]
 fn show(
     mut commands: Commands,
     placing: Res<Placing>,
     all: Res<Placed>,
-    things: Query<(&Put, &Transform), Without<Frame>>,
-    frame: Option<Single<(&mut Transform, &mut Visibility), With<Frame>>>,
+    eye: Single<&Transform, (With<PlayerCamera>, Without<Frame>)>,
+    things: Query<(&Put, &Transform), (Without<Frame>, Without<PlayerCamera>)>,
+    mut frame: Query<(&Frame, &mut Transform, &mut Visibility)>,
     (mut meshes, mut looks): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
     mut told: Local<Option<Shown>>,
     mut ui: MessageWriter<ToUi>,
@@ -302,33 +315,51 @@ fn show(
         carried: all.carried.is_some(),
         standing: all.wanted.len(),
         fault: name.and_then(|n| all.faults.get(n)).cloned().or_else(|| all.faults.iter().min().map(|(n, why)| format!("{n}: {why}"))),
+        heavy: things.iter().filter(|(p, at)| p.weight >= BIG && at.translation.distance(eye.translation) < CLOSE).count(),
         thing,
     });
     if *told != now {
         ui.write(ToUi::Placing { now: now.clone() });
         *told = now;
     }
-    let Some(frame) = frame else {
-        let look = StandardMaterial { base_color: Color::linear_rgb(1.6, 0.85, 0.25), unlit: true, fog_enabled: false, ..default() };
-        commands.spawn((InArea, Frame, Name::new("Build_Frame"), Mesh3d(meshes.add(edges_of_a_box())), MeshMaterial3d(looks.add(look)), bevy::light::NotShadowCaster, bevy::camera::visibility::NoFrustumCulling, Transform::default(), Visibility::Hidden));
+    if frame.is_empty() {
+        let beam = meshes.add(Cuboid::from_length(1.0));
+        let paint = |c: Color, side| StandardMaterial { base_color: c, unlit: true, fog_enabled: false, cull_mode: Some(side), ..default() };
+        // Of the dark ones only the far sides are drawn: a rim round the bright.
+        let paints = [paint(Color::linear_rgb(2.0, 0.95, 0.2), Face::Back), paint(Color::linear_rgb(0.012, 0.008, 0.005), Face::Front)].map(|p| looks.add(p));
+        for (edge, dark) in (0..12).flat_map(|e| [(e, false), (e, true)]) {
+            commands.spawn((InArea, Frame { edge, dark }, Name::new("Build_Frame"), Mesh3d(beam.clone()), MeshMaterial3d(paints[dark as usize].clone()), NotShadowCaster, Transform::default(), Visibility::Hidden));
+        }
         return;
-    };
-    let (mut at, mut seen) = frame.into_inner();
+    }
     let round = name.and_then(|n| things.iter().find(|(p, _)| p.name == *n));
-    seen.set_if_neq(if round.is_some() { Visibility::Visible } else { Visibility::Hidden });
-    if let Some((put, its)) = round {
-        let [lo, hi] = put.reach;
-        let to = Transform { translation: its.transform_point((lo + hi) / 2.0), rotation: its.rotation, scale: (hi - lo) * its.scale + 0.04 };
-        at.set_if_neq(to);
+    for (part, mut at, mut seen) in &mut frame {
+        seen.set_if_neq(if round.is_some() { Visibility::Visible } else { Visibility::Hidden });
+        if let Some((put, its)) = round {
+            let [lo, hi] = put.reach;
+            let middle = its.transform_point((lo + hi) / 2.0);
+            let (way, long) = edge(part.edge, (hi - lo) * its.scale + 0.04);
+            let place = middle + its.rotation * way;
+            // As wide on the screen near by as far off.
+            let along = its.rotation * long.normalize_or_zero();
+            let off = eye.translation - place;
+            let far = (off - along * off.dot(along).clamp(-long.length() / 2.0, long.length() / 2.0)).length().max(0.2);
+            let wide = far * if part.dark { 0.0085 } else { 0.0038 };
+            at.set_if_neq(Transform { translation: place, rotation: its.rotation, scale: long + wide });
+        }
     }
 }
 
-fn edges_of_a_box() -> Mesh {
-    use bevy::asset::RenderAssetUsages;
-    use bevy::mesh::PrimitiveTopology;
-    let corner = |i: usize| [0, 1, 2].map(|k| if i >> k & 1 == 1 { 0.5 } else { -0.5 });
-    let lines: Vec<[f32; 3]> = (0..8).flat_map(|i| (0..3).filter(move |k| i >> k & 1 == 0).flat_map(move |k| [corner(i), corner(i | 1 << k)])).collect();
-    Mesh::new(PrimitiveTopology::LineList, RenderAssetUsages::RENDER_WORLD).with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; lines.len()]).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, lines)
+/// Where the middle of one of the twelve edges of a box is, and which way and how far it runs.
+fn edge(nth: usize, size: Vec3) -> (Vec3, Vec3) {
+    let axis = nth / 4;
+    let mut way = Vec3::ZERO;
+    let mut long = Vec3::ZERO;
+    long[axis] = size[axis];
+    for (k, side) in [(axis + 1) % 3, (axis + 2) % 3].into_iter().enumerate() {
+        way[side] = size[side] * if nth >> k & 1 == 1 { 0.5 } else { -0.5 };
+    }
+    (way, long)
 }
 
 /// Where the player stands, what they look at, and how each placed thing is doing.
@@ -393,6 +424,13 @@ mod tests {
 
     #[test]
     fn a_box_has_twelve_edges() {
-        assert_eq!(edges_of_a_box().count_vertices(), 24);
+        let size = Vec3::new(2.0, 4.0, 6.0);
+        let all: Vec<(Vec3, Vec3)> = (0..12).map(|n| edge(n, size)).collect();
+        for (i, (way, long)) in all.iter().enumerate() {
+            // On two faces each, in the middle of the third way; and no two the same.
+            assert_eq!((0..3).filter(|&k| way[k].abs() == size[k] / 2.0).count(), 2);
+            assert!(way.dot(*long) == 0.0 && long.max_element() > 0.0);
+            assert!(all[..i].iter().all(|(w, _)| w != way));
+        }
     }
 }

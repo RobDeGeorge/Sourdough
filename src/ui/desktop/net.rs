@@ -34,9 +34,9 @@ pub enum Heard {
     Told(Result<(), String>),
     Version(Result<Value, String>),
     /// Kora took a change of what is placed, or did not: `build.rs`.
-    Built(Result<Value, String>),
+    Built(Result<Value, Failed>),
     /// A model has come and lies in its folder: name and stamp.
-    Model(String, String, Result<(), String>),
+    Model(String, String, Result<(), Failed>),
 }
 
 #[derive(Resource)]
@@ -96,6 +96,15 @@ impl Net {
     pub fn open(&self) -> Door {
         self.door()
     }
+}
+
+/// Why something did not work, and whether it can the next time.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Failed {
+    /// Nobody there, a full disk, a server that is older than this game: later.
+    Later(String),
+    /// Heard and refused, or no good: the same again changes nothing.
+    Never(String),
 }
 
 pub struct Door {

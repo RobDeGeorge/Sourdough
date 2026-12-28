@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use super::hud::Tell;
 use super::look::{Theme, bold, font, gold, muted, pearl, window};
-use super::net::{Heard, Net};
+use super::net::{Failed, Heard, Net};
 use super::{Panel, keep, unattended};
 use crate::messages::{ToGame, ToUi};
 use crate::world::placing::Shown;
@@ -69,9 +69,12 @@ struct Book {
     again: Option<Duration>,
     #[serde(skip)]
     fetching: Option<String>,
-    /// Models that would not come, by name and stamp: not asked for again and again.
+    /// Models that would not come, by name and stamp, and when to ask again: never, if it came and was none.
     #[serde(skip)]
-    missed: HashMap<String, String>,
+    missed: HashMap<String, (String, Option<Duration>)>,
+    /// Why kora cannot take changes just now; said once.
+    #[serde(skip)]
+    trouble: Option<String>,
     #[serde(skip)]
     wanted: HashMap<String, String>,
     #[serde(skip)]
@@ -129,14 +132,43 @@ impl Book {
         }
     }
 
+    /// It did not work: whether the first that waits goes again, and what to say to whoever plays.
+    fn failed(&mut self, why: &Failed, now: Duration) -> Option<String> {
+        match why {
+            Failed::Later(why) => {
+                self.again = Some(now + Duration::from_secs(4));
+                (self.trouble.replace(why.clone()).as_ref() != Some(why)).then(|| format!("{why}. What you change is kept here, and goes there later"))
+            }
+            Failed::Never(why) => {
+                if !self.waiting.is_empty() {
+                    let refused = self.waiting.remove(0);
+                    warn!("kora refused {refused:?}: {why}");
+                    self.changed = true;
+                }
+                Some(why.clone())
+            }
+        }
+    }
+
+    /// The next model to send for.
+    fn lacking(&self, now: Duration) -> Option<(String, String)> {
+        let missed = |name: &str, stamp: &str| self.missed.get(name).is_some_and(|(s, again)| s == stamp && again.is_none_or(|t| now < t));
+        self.wanted.iter().find(|(name, stamp)| self.made.get(*name) != Some(*stamp) && !missed(name, stamp)).map(|(n, s)| (n.clone(), s.clone()))
+    }
+
     /// What kora says to the first that waits.
     fn answered(&mut self, said: &Value) -> Option<String> {
         if self.waiting.is_empty() {
             return None;
         }
         let change = self.waiting.remove(0);
+        self.trouble = None;
         self.rev = said["rev"].as_u64().unwrap_or(self.rev);
         self.changed = true;
+        if said["again"] == true && (change.undo || change.save) {
+            // It was done the first time, and only the answer was lost: the news tell the rest.
+            return Some(if change.undo { "Taken back" } else { "Saved" }.into());
+        }
         if change.save {
             self.unsaved.retain(|a| *a != change.area);
             return Some(format!("Saved: {} things", said["things"]));
@@ -243,14 +275,8 @@ fn hear_kora(mut heard: MessageReader<Heard>, time: Res<Time<Real>>, mut book: R
             }
             Heard::Built(Err(why)) => {
                 book.sent = None;
-                if why.starts_with("the server") {
-                    book.again = Some(time.elapsed() + Duration::from_secs(4));
-                } else if !book.waiting.is_empty() {
-                    // It was heard and refused: asking again changes nothing.
-                    let refused = book.waiting.remove(0);
-                    warn!("kora refused {refused:?}: {why}");
-                    book.changed = true;
-                    tell.write(Tell(why.clone()));
+                if let Some(words) = book.failed(why, time.elapsed()) {
+                    tell.write(Tell(words));
                 }
             }
             Heard::Model(name, stamp, came) => {
@@ -264,8 +290,9 @@ fn hear_kora(mut heard: MessageReader<Heard>, time: Res<Time<Real>>, mut book: R
                         book.changed = true;
                     }
                     Err(why) => {
-                        warn!("the model {name} did not come: {why}");
-                        book.missed.insert(name.clone(), stamp.clone());
+                        warn!("the model {name} did not come: {why:?}");
+                        let again = matches!(why, Failed::Later(_)).then(|| time.elapsed() + Duration::from_secs(20));
+                        book.missed.insert(name.clone(), (stamp.clone(), again));
                     }
                 }
             }
@@ -285,28 +312,43 @@ fn send(net: Res<Net>, time: Res<Time<Real>>, mut book: ResMut<Book>) {
         (_, true) => json!({ "id": change.id, "by": "game", "area": change.area, "save": true }),
         _ => json!({ "id": change.id, "by": "game", "area": change.area, "set": change.set }),
     };
-    net.post("/api/build", body, Heard::Built);
+    let door = net.open();
+    net.apart(move |send| {
+        let said = match door.ask("POST", "/api/build", Some(body.to_string()), 20) {
+            Ok((code, body)) => sorted_out(code, &serde_json::from_slice(&body).unwrap_or_default()),
+            Err(why) => Err(Failed::Later(why)),
+        };
+        _ = send.send(Heard::Built(said));
+    });
     book.sent = Some(time.elapsed());
 }
 
+/// Only 400 is a no: all else is trouble that can pass, and no change may be lost to it.
+fn sorted_out(code: u16, said: &Value) -> Result<Value, Failed> {
+    match code {
+        200..300 if said["ok"] == true => Ok(said.clone()),
+        400 => Err(Failed::Never(said["error"].as_str().unwrap_or("kora refused it").into())),
+        _ => Err(Failed::Later(said["error"].as_str().map_or_else(|| format!("the server said {code}"), |why| why.trim_end_matches('.').into()))),
+    }
+}
+
 /// New models, one at a time.
-fn fetch(net: Res<Net>, mut book: ResMut<Book>) {
+fn fetch(net: Res<Net>, time: Res<Time<Real>>, mut book: ResMut<Book>) {
     if book.fetching.is_some() {
         return;
     }
-    let next = book.wanted.iter().find(|(name, stamp)| book.made.get(*name) != Some(*stamp) && book.missed.get(*name) != Some(*stamp));
-    let (Some((name, stamp)), Some(folder)) = (next.map(|(n, s)| (n.clone(), s.clone())), made_folder()) else { return };
+    let (Some((name, stamp)), Some(folder)) = (book.lacking(time.elapsed()), made_folder()) else { return };
     book.fetching = Some(name.clone());
     let door = net.open();
     net.apart(move |send| {
-        let got = door.ask("GET", &format!("/api/build/models/{name}.glb"), None, 30).and_then(|(code, body)| match code {
+        let got = door.ask("GET", &format!("/api/build/models/{name}.glb"), None, 30).map_err(Failed::Later).and_then(|(code, body)| match code {
             200 if body.starts_with(b"glTF") && body.len() <= LARGEST => {
                 let path = folder.join(file(&name, &stamp));
                 let fresh = path.with_extension("new");
-                std::fs::write(&fresh, &body).and_then(|()| std::fs::rename(&fresh, &path)).map_err(|e| e.to_string())
+                std::fs::write(&fresh, &body).and_then(|()| std::fs::rename(&fresh, &path)).map_err(|e| Failed::Later(e.to_string()))
             }
-            200 => Err("that is no model".into()),
-            _ => Err(format!("the server said {code}")),
+            200 => Err(Failed::Never("that is no model".into())),
+            _ => Err(Failed::Later(format!("the server said {code}"))),
         });
         _ = send.send(Heard::Model(name, stamp, got));
     });
@@ -330,7 +372,9 @@ struct Board;
 #[derive(Component)]
 struct Words(usize);
 
-const ROWS: usize = 9;
+/// So many big ones close together cost about 3 ms a picture, of the 16 there are: measured on kora, 56 trees 5.5 ms.
+const HEAVY: usize = 30;
+const ROWS: usize = 10;
 
 /// There only while build mode is on.
 fn dress(mut commands: Commands, mut events: MessageReader<ToUi>, theme: Res<Theme>, board: Query<Entity, With<Board>>, mut worn: Local<Theme>) {
@@ -347,7 +391,7 @@ fn dress(mut commands: Commands, mut events: MessageReader<ToUi>, theme: Res<The
     let into = window(&mut commands, top, "build", true, Node { width: percent(100), ..default() });
     for row in 0..ROWS {
         let face = if row == 0 { bold(15.0) } else { font(13.0) };
-        let color = if row == 0 { gold() } else if row < 3 { pearl() } else { muted() };
+        let color = if row == 0 { gold() } else if row < 3 || row == ROWS - 2 { pearl() } else { muted() };
         commands.spawn((Words(row), Text::new(""), face, TextColor(color), ChildOf(into)));
     }
 }
@@ -396,6 +440,9 @@ fn words(now: &Shown, waiting: usize, unsaved: bool) -> [String; ROWS] {
     };
     for (line, keys) in out[3..].iter_mut().zip(keys) {
         *line = (*keys).into();
+    }
+    if now.heavy >= HEAVY {
+        out[ROWS - 2] = format!("Heavy here: {} big things close by slow the game", now.heavy);
     }
     out[ROWS - 1] = now.fault.clone().unwrap_or_default();
     out
@@ -448,6 +495,37 @@ mod tests {
         assert_eq!(at(&book, "log_1"), Some(3.0), "kora knows what was before");
         let said = book.answered(&json!({ "rev": 10, "area": "isle", "set": { "log_1": null }, "by": "claude-9" })).unwrap();
         assert!(at(&book, "log_1").is_none() && said.contains("log_1") && said.contains("claude-9"), "{said}");
+    }
+
+    #[test]
+    fn trouble_at_koras_loses_nothing() {
+        let mut book = Book::default();
+        book.note("isle", set("log_g1", 1.0), false, false);
+        let full = sorted_out(500, &json!({ "ok": false, "error": "It could not be kept" })).unwrap_err();
+        assert!(book.failed(&full, Duration::ZERO).unwrap().contains("could not be kept"), "said once");
+        assert_eq!((book.failed(&full, Duration::ZERO), book.waiting.len(), at(&book, "log_g1")), (None, 1, Some(1.0)));
+        assert!(book.again.is_some());
+        for code in [403, 404, 502] {
+            assert!(matches!(sorted_out(code, &Value::Null), Err(Failed::Later(_))), "{code}");
+        }
+        assert!(matches!(sorted_out(200, &Value::Null), Err(Failed::Later(_))), "somebody else answers there");
+        let no = sorted_out(400, &json!({ "error": "at takes two numbers" })).unwrap_err();
+        assert_eq!((book.failed(&no, Duration::ZERO), book.waiting.len()), (Some("at takes two numbers".into()), 0));
+    }
+
+    #[test]
+    fn a_model_that_did_not_come_is_asked_for_again_and_a_bad_one_is_not() {
+        let mut book = Book::default();
+        book.hear(&json!({ "rev": 1, "areas": {}, "models": { "rock": "1a" } }));
+        let rock = Some(("rock".to_string(), "1a".to_string()));
+        let s = Duration::from_secs;
+        assert_eq!(book.lacking(s(0)), rock);
+        book.missed.insert("rock".into(), ("1a".into(), Some(s(20))));
+        assert_eq!((book.lacking(s(19)), book.lacking(s(21))), (None, rock));
+        book.missed.insert("rock".into(), ("1a".into(), None));
+        assert_eq!(book.lacking(s(9999)), None);
+        book.hear(&json!({ "rev": 2, "areas": {}, "models": { "rock": "2b" } }));
+        assert_eq!(book.lacking(s(9999)), Some(("rock".into(), "2b".into())), "a mended one is another");
     }
 
     #[test]
