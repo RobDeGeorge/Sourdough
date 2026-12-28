@@ -245,8 +245,8 @@ fn reach(
 /// the rim of the table the lens stands on, on the side where one comes up the stair.
 fn great_valve(area: &CurrentArea) -> Option<Transform> {
     let lamp = Vec3::from(area.layout.beacons.first()?.pos);
-    // Only where there is a tower round it.
-    area.room_at(lamp)?;
+    // Only where there is a tower one can go up in. Its room ends at the lantern's floor, so `room_at` knows nothing of the lamp.
+    area.def.house.as_ref()?.tower.as_ref()?;
     let out = Vec3::new(0.76, 0.0, 0.65).normalize();
     Some(Transform::from_translation(lamp + out * 0.955 - Vec3::Y * 1.52).looking_to(-out, Vec3::Y))
 }
