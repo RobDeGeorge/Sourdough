@@ -137,7 +137,7 @@ pub struct GrassPlugin;
 
 impl Plugin for GrassPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(grow);
+        app.add_observer(grow).add_systems(Update, flowers::come_close.run_if(resource_exists::<CurrentArea>));
     }
 }
 
@@ -343,11 +343,14 @@ fn grow(
     let patches = &grown.patches;
     info!("grass: {} points in the short, {} in the long", patches.iter().filter(|p| p.0.2).map(|p| p.1.positions.len()).sum::<usize>(), patches.iter().filter(|p| !p.0.2).map(|p| p.1.positions.len()).sum::<usize>());
     let paint = flowers::paint(&area, &mut painted);
-    for (mesh, at, seen) in flowers::pieces(&flowers, &area.recipes.flowers, f32::MAX) {
-        commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint.clone()), Transform::from_translation(at), seen));
+    for (mesh, at, seen, close) in flowers::pieces(&flowers, &area.recipes.flowers, f32::MAX) {
+        let mut part = commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint.clone()), Transform::from_translation(at), seen));
+        if let Some(close) = close {
+            part.insert(close);
+        }
     }
     let paints = GrassPaint::new(&area, &mut painted, &switches);
-    for (mesh, paint, at, seen) in grown.pieces(&paints) {
+    for (mesh, paint, at, seen, _) in grown.pieces(&paints) {
         commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen));
     }
     let material = painted.add(Painted {
@@ -419,7 +422,8 @@ impl GrassPaint {
     }
 }
 
-pub type Piece = (Mesh, Handle<Painted>, Vec3, VisibilityRange);
+/// The last only on flowers, which are drawn finer once somebody comes near.
+pub type Piece = (Mesh, Handle<Painted>, Vec3, VisibilityRange, Option<flowers::UpClose>);
 
 /// On land in tiles they go where the long grass goes.
 const FLOWERS_SEEN: f32 = 62.0;
@@ -450,15 +454,15 @@ impl Grown {
             let middle = Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5) * PATCH;
             // Sunk into the ground by then: `vertex` in painted.wesl.
             let seen = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, if short { 37.0 } else { 62.0 }) };
-            (patch.mesh(), grass.clone(), middle, seen)
+            (patch.mesh(), grass.clone(), middle, seen, None)
         });
         let low = beds.into_iter().filter(|(_, bed)| !bed.is_empty()).map(move |((x, z, sort), bed)| {
             let high = heights[&(x, z, matches!(sort, Sort::Broad(_)))].element_sum() * 0.5;
             let middle = Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5) * sort.plot() + Vec3::Y * high;
-            (bed.mesh(high), herb.clone(), middle, sort.drawn())
+            (bed.mesh(high), herb.clone(), middle, sort.drawn(), None)
         });
         let flowers = paints.1.clone().filter(|_| !flowers.is_empty()).into_iter().flat_map(move |(paint, recipe)| {
-            flowers::pieces(&flowers, &recipe, FLOWERS_SEEN).into_iter().map(move |(mesh, at, seen)| (mesh, paint.clone(), at, seen))
+            flowers::pieces(&flowers, &recipe, FLOWERS_SEEN).into_iter().map(move |(mesh, at, seen, close)| (mesh, paint.clone(), at, seen, close))
         });
         turf.chain(low).chain(flowers)
     }

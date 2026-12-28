@@ -781,7 +781,7 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, mu
                 let left = meadow.left.get_or_insert_with(|| Box::new(std::mem::take(&mut meadow.grown).pieces(&land.grass_paint).map(|piece| (piece, None))));
                 let _watch = super::survey::watch("one piece");
                 match left.next() {
-                    Some(((mesh, paint, at, seen), size)) => {
+                    Some(((mesh, paint, at, seen, close), size)) => {
                         handed += mesh.count_vertices();
                         // From the numbers of patterns to here.
                         let off = origin.here(s.least()) - frame(s.least());
@@ -789,6 +789,9 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, mu
                         let part = commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen)).id();
                         if let Some(size) = size {
                             commands.entity(part).insert((size, NoAutoAabb));
+                        }
+                        if let Some(close) = close {
+                            commands.entity(part).insert(close);
                         }
                         meadow.parts.push(part);
                     }

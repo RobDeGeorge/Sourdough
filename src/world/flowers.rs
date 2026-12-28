@@ -8,12 +8,15 @@
 //! a felted leaf.
 
 use std::f32::consts::TAU;
+use std::sync::Arc;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::VisibilityRange;
+use bevy::light::NotShadowCaster;
 use bevy::mesh::{AttributeQuantization, Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
+use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use serde::{Deserialize, Serialize};
 
 use super::edges::Shaped;
@@ -23,6 +26,7 @@ use super::herbs::patchy;
 use super::painted::{Painted, PaintedLight};
 use super::pseudo_rand;
 use crate::area::CurrentArea;
+use crate::player::PlayerCamera;
 use crate::recipes::Recipe;
 
 /// One kind.
@@ -191,6 +195,7 @@ pub enum Kind {
 const KINDS: [Kind; 4] = [Kind::Thrift, Kind::Daisy, Kind::Buttercup, Kind::Trefoil];
 
 /// One plant: where, what, and the number its shape comes from.
+#[derive(Clone, Copy)]
 pub struct Spot {
     at: Vec3,
     kind: Kind,
@@ -204,11 +209,8 @@ impl Spot {
     }
 }
 
-/// Plots this wide, each drawn three ways.
+/// Plots this wide, each drawn three ways: close by, some way off, and as dots.
 const PLOT: f32 = 8.0;
-/// Never more triangles than this all told, or so, whatever the recipe asks for. Most of them are the
-/// drawings for close by, of which only a few plots are ever seen at once: they cost memory, 30 MB a million.
-const MOST_TRIANGLES: usize = 4_500_000;
 /// Only where somebody can come near, as mullein.
 pub const REACH: f32 = 75.0;
 
@@ -280,44 +282,97 @@ pub fn paint(area: &CurrentArea, painted: &mut Assets<Painted>) -> Handle<Painte
     })
 }
 
-/// Makes them something to draw, seen no further than `far`.
-pub fn pieces(spots: &[Spot], recipe: &FlowersRecipe, far: f32) -> Vec<(Mesh, Vec3, VisibilityRange)> {
+/// A plot as it is drawn some way off, and all it takes to draw it for somebody who stands in it. That is
+/// ten times as much, so it is made on another thread when one comes near, and goes when one has left.
+#[derive(Component)]
+pub struct UpClose {
+    spots: Arc<[Spot]>,
+    recipe: Arc<FlowersRecipe>,
+    coming: Option<Task<Mesh>>,
+    /// The fine drawing, and pictures since it was put there: it needs a moment before it can take over.
+    here: Option<(Entity, u8)>,
+}
+
+/// How far before it is needed the fine drawing is asked for, and how far beyond that it is kept.
+const EARLY: f32 = 6.0;
+const KEPT: f32 = 4.0;
+
+/// Makes them something to draw, seen no further than `far`: each plot for some way off, then as dots.
+pub fn pieces(spots: &[Spot], recipe: &FlowersRecipe, far: f32) -> Vec<(Mesh, Vec3, VisibilityRange, Option<UpClose>)> {
     let mut pieces = vec![];
-    let mut plots: HashMap<IVec2, Vec<&Spot>> = HashMap::default();
+    let mut plots: HashMap<IVec2, Vec<Spot>> = HashMap::default();
     for spot in spots {
-        plots.entry((spot.at.xz() / PLOT).floor().as_ivec2()).or_default().push(spot);
+        plots.entry((spot.at.xz() / PLOT).floor().as_ivec2()).or_default().push(*spot);
     }
     let [near, middling, most] = recipe.seen;
-    let far = most.min(far);
-    let seen = [0.0, near, middling.max(near), far.max(middling).max(near)];
-    let mut drawn = [0; 3];
-    // The fullest first: should it get too much, the thin ones lose their drawing for close by, never their flowers.
-    let mut plots: Vec<_> = plots.into_iter().collect();
-    plots.sort_by_key(|(key, plants)| (std::cmp::Reverse(plants.len()), key.x, key.y));
-    let mut plain = 0;
-    for (key, plants) in &plots {
-        let full = drawn.iter().sum::<usize>() < MOST_TRIANGLES;
-        plain += usize::from(!full);
+    let middling = middling.max(near);
+    let mut drawn = [0; 2];
+    let numbers = Arc::new(recipe.clone());
+    for (key, mut plants) in plots {
         let high = plants.iter().map(|p| p.at.y).sum::<f32>() / plants.len() as f32 + 0.2;
         let middle = Vec3::new((key.x as f32 + 0.5) * PLOT, high, (key.y as f32 + 0.5) * PLOT);
-        for simple in usize::from(!full)..3 {
-            let from = if full || simple > 1 { seen[simple] } else { 0.0 };
-            let mut shape = Shape { recipe, simple, ..Shape::new(recipe) };
-            for spot in plants {
-                shape.plant(spot, spot.at - middle);
-            }
-            if shape.indices.is_empty() {
-                continue;
-            }
-            drawn[simple] += shape.indices.len() / 3;
-            pieces.push((shape.mesh(), middle, VisibilityRange::abrupt(from, seen[simple + 1])));
+        plants.iter_mut().for_each(|p| p.at -= middle);
+        let plants: Arc<[Spot]> = plants.into();
+        for (simple, seen) in [(1, VisibilityRange::abrupt(0.0, middling)), (2, VisibilityRange::abrupt(middling, most.min(far).max(middling)))] {
+            let Some(mesh) = plot(&plants, recipe, simple) else { continue };
+            drawn[simple - 1] += mesh.indices().map_or(0, |i| i.len() / 3);
+            let close = (simple == 1).then(|| UpClose { spots: plants.clone(), recipe: numbers.clone(), coming: None, here: None });
+            pieces.push((mesh, middle, seen, close));
         }
     }
-    if plain > 0 {
-        warn!("flowers: more than {MOST_TRIANGLES} triangles, so {plain} of {} plots are drawn more simply close by", plots.len());
-    }
-    debug!("flowers: {} plants in {} plots, {drawn:?} triangles", spots.len(), plots.len());
+    debug!("flowers: {} plants, {drawn:?} triangles", spots.len());
     pieces
+}
+
+/// Plants that stand round the middle of their plot, as one.
+fn plot(plants: &[Spot], recipe: &FlowersRecipe, simple: usize) -> Option<Mesh> {
+    let mut shape = Shape { recipe, simple, ..Shape::new(recipe) };
+    plants.iter().for_each(|p| shape.plant(p, p.at));
+    (!shape.indices.is_empty()).then(|| shape.mesh())
+}
+
+/// The fine drawing of the plots round the player.
+pub fn come_close(
+    mut commands: Commands,
+    eye: Single<&GlobalTransform, With<PlayerCamera>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut plots: Query<(Entity, &GlobalTransform, &MeshMaterial3d<Painted>, &mut VisibilityRange, &mut UpClose)>,
+) {
+    let mut busy = plots.iter().filter(|p| p.4.coming.is_some()).count();
+    for (plot_here, at, paint, mut seen, mut up) in &mut plots {
+        let [near, middling, _] = up.recipe.seen;
+        let middling = middling.max(near);
+        let far = at.translation().distance(eye.translation());
+        let wanted = far < near + EARLY;
+        if up.coming.is_none() && up.here.is_none() && !wanted {
+            continue;
+        }
+        if let Some((fine, age)) = up.here {
+            if far > near + EARLY + KEPT {
+                commands.entity(fine).despawn();
+                up.here = None;
+                *seen = VisibilityRange::abrupt(0.0, middling);
+            } else if age < 4 {
+                up.here = Some((fine, age + 1));
+                if age == 3 {
+                    // Both change in one picture.
+                    commands.entity(fine).insert(VisibilityRange::abrupt(0.0, near));
+                    *seen = VisibilityRange::abrupt(near, middling);
+                }
+            }
+        } else if let Some(task) = &mut up.coming {
+            let Some(mesh) = check_ready(task) else { continue };
+            up.coming = None;
+            busy -= 1;
+            // Drawn from so near that nobody sees it, until it has reached the graphics card.
+            let fine = commands.spawn((ChildOf(plot_here), NotShadowCaster, Mesh3d(meshes.add(mesh)), paint.clone(), Transform::default(), VisibilityRange::abrupt(0.0, 0.01))).id();
+            up.here = Some((fine, 0));
+        } else if busy < 2 {
+            let (spots, recipe) = (up.spots.clone(), up.recipe.clone());
+            up.coming = Some(AsyncComputeTaskPool::get().spawn(async move { plot(&spots, &recipe, 0).unwrap_or_else(|| Shape::new(&recipe).mesh()) }));
+            busy += 1;
+        }
+    }
 }
 
 struct Shape<'a> {
