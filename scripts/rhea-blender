@@ -28,7 +28,7 @@ from line import HOSTS, PLACE, Line
 
 DASH = os.path.join(afar.SCRIPTS, "dash")
 ON = os.path.join(afar.WORK, ".blender-on")  # a file for each of us that has a place: which machine. The dashboard reads it
-NOISE = re.compile(r"^Fra:|Time:|ALSOFT|DeprecationWarning|use_nodes = |libbf_intern_|INFO: |^Blender |Read blend")
+NOISE = re.compile(r"^Fra:|Time:|ALSOFT|DeprecationWarning|use_nodes = |libbf_intern_|INFO: |^Blender |Read blend|HIPEW init|render +\| Saved:")
 CARD = re.compile(rb"""['"](CYCLES|OPTIX|CUDA)['"]|\.cycles\b|object\.bake""")
 KILLED = (137, -9, 143)  # on kora: more than its 3 GB
 
