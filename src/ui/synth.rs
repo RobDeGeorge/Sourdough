@@ -920,7 +920,7 @@ impl<C: BaseAudioContext> Synth<C> {
 }
 
 /// Everything `play` knows.
-pub const SOUNDS: [&str; 20] = [
+pub const SOUNDS: [&str; 21] = [
     "step_sand", "step_grass", "step_dirt", "step_stone", "step_wood", "step_water", "splash", "flare", "hiss", "catch", "oar", "gull", "rung", "hood", "legs", "touchdown", "clang", "knock_heavy", "knock_light", "knock_stone", "drip",
 ];
 
