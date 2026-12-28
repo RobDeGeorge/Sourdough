@@ -55,6 +55,8 @@ pub(super) struct Layers {
     /// The shade under trees of the patches one is at, worked out once.
     left: HashMap<Square, Option<Vec<f32>>>,
     held: HashSet<Square>,
+    /// The smallest squares that it reached.
+    under: HashSet<Square>,
     /// Shades that must be worked out anew, one in a picture.
     late: Vec<Square>,
     old_grass: Vec<(Square, Meadow)>,
@@ -269,6 +271,9 @@ pub(super) fn paint(
                     let least = s.least().as_vec2();
                     (here - here.clamp(least, least + s.wide as f32)).length() < dab.half + 0.5
                 };
+                let on = |v: f32| (v / SMALLEST as f32).floor() as i32;
+                let (from, to) = (dab.at - dab.half - 0.5, dab.at + dab.half + 0.5);
+                layers.under.extend((on(from.x)..=on(to.x)).flat_map(|x| (on(from.y)..=on(to.y)).map(move |y| Square { wide: SMALLEST, x, y })));
                 let under: Vec<Square> = land.drawn.keys().copied().filter(|s| s.wide <= plan.tile && reach(s)).collect();
                 for s in under {
                     let left = layers.left.entry(s).or_insert_with(|| land.points(plan, &a.raws, s).and_then(|p| shadow(&p, plan, &a.area, s, &a.switches)));
@@ -297,7 +302,7 @@ pub(super) fn paint(
     if brush.push == 0.0 && !layers.held.is_empty() {
         // Let go: what grows there grows anew. The old stays until then.
         let held: Vec<Square> = layers.held.drain().collect();
-        let squares: Vec<Square> = held.iter().flat_map(|s| land.drawn.keys().copied().chain(land.grass.keys().copied()).filter(move |g| g.wide == SMALLEST && g.overlaps(*s))).collect::<HashSet<_>>().into_iter().collect();
+        let squares: Vec<Square> = layers.under.drain().collect();
         for s in &squares {
             if let Some(mut meadow) = land.grass.remove(s) {
                 (meadow.coming, meadow.left) = (None, None);
@@ -342,7 +347,7 @@ pub(super) fn paint(
                 let n = v.len().max(1);
                 format!("{} pictures, mean {:.1} ms, 99 in 100 under {:.1}, worst {:.1}", v.len(), v.iter().sum::<f32>() / n as f32, v.get(n * 99 / 100).unwrap_or(&0.0), v.last().unwrap_or(&0.0))
             };
-            info!("ground brush: before {}; held {}; its own work {}; grass stood {:.2} s after, {}", sum(&mut told.before.drain(..).collect()), sum(&mut told.holding), sum(&mut told.work), since.elapsed().as_secs_f32(), sum(&mut told.after));
+            info!("ground brush: {} squares; before {}; held {}; its own work {}; grass stood {:.2} s after, {}", land.touched.len(), sum(&mut told.before.drain(..).collect()), sum(&mut told.holding), sum(&mut told.work), since.elapsed().as_secs_f32(), sum(&mut told.after));
             *told = default();
         }
     }

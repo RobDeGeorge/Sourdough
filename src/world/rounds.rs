@@ -10,11 +10,15 @@ use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use serde::Deserialize;
 
 use super::offscreen::Picture;
+use super::origin::Origin;
+use super::tiles::brush::Brush;
 use crate::messages::ToGame;
 use crate::state::AppState;
 
 const SETTLE: f32 = 1.5;
 const COUNT: f32 = 1.5;
+/// The brush: until all has grown there, how long it is held, and how long one waits after.
+const BRUSH: [f32; 3] = [6.0, 2.0, 5.0];
 /// Milliseconds over which a picture comes late: two turns of a 60 Hz screen. `scripts/look/late.py` has the same.
 const LATE: f32 = 33.3;
 /// Frames that a picture may take to be written.
@@ -25,6 +29,9 @@ struct Spot {
     name: String,
     pos: [f32; 3],
     target: [f32; 3],
+    /// Hold the ground brush there: x, z, how wide, and up or down. It tells the log how that went.
+    #[serde(default)]
+    brush: Option<[f32; 4]>,
 }
 
 #[derive(Resource)]
@@ -64,6 +71,7 @@ fn go_round(
     mut ask: MessageWriter<ToGame>,
     picture: Option<Res<Picture>>,
     mut exit: MessageWriter<AppExit>,
+    (mut brush, origin): (ResMut<Brush>, Res<Origin>),
 ) {
     let now = Instant::now();
     let took = now.duration_since(std::mem::replace(&mut rounds.last, now)).as_secs_f32() * 1000.0;
@@ -83,7 +91,15 @@ fn go_round(
         return;
     };
     let gone = now.saturating_duration_since(since).as_secs_f32();
-    if gone < SETTLE {
+    if let Some([x, z, wide, push]) = spot.brush {
+        let off = origin.here(IVec2::ZERO);
+        let [settle, hold, rest] = BRUSH;
+        let held = (settle..settle + hold).contains(&gone);
+        *brush = Brush { on: gone < settle + hold + rest, at: Some(Vec3::new(x + off.x, spot.pos[1], z + off.y)), wide, push: if held { push } else { 0.0 } };
+        if gone < settle + hold + rest {
+            return;
+        }
+    } else if gone < SETTLE {
         return;
     }
     if rounds.developing == 0 {
