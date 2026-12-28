@@ -76,7 +76,7 @@ pub struct ShipLampRecipe {
 impl Default for ShipLampRecipe {
     fn default() -> Self {
         Self {
-            lands: [1800.0, 11000.0],
+            lands: [3600.0, 11000.0],
             tip: [0.10, 0.14],
             ahead: 80.0,
             far: 230.0,
@@ -124,7 +124,7 @@ impl ShipLampRecipe {
     fn strength(&self, high: f32, far: f32) -> f32 {
         let up = ((high - 3.0) / 12.0).clamp(0.0, 1.0);
         let off = ((far - 25.0) / 115.0).clamp(0.0, 1.0);
-        self.lands[0].lerp(self.lands[1], up * off * off.sqrt())
+        self.lands[0].lerp(self.lands[1], up * off * off)
     }
 
     /// Never fuller than it is wide.

@@ -13,7 +13,7 @@ use bevy::asset::{AssetLoader, LoadContext, RenderAssetUsages, io::Reader};
 use bevy::ecs::system::SystemParam;
 use bevy::camera::{primitives::{Aabb, MeshAabb}, visibility::NoAutoAabb};
 use bevy::light::NotShadowCaster;
-use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, TaskPool, TaskPoolBuilder, futures::check_ready};
@@ -22,7 +22,7 @@ use serde::Deserialize;
 use super::wood::Floors;
 use super::origin::{Origin, frame};
 use super::soft::Further;
-use super::strewn::Spot;
+use super::strewn::{Spot, sky_left};
 use super::painted::{Kind, LandPaint, Painted, PaintedLight};
 use super::edges::Shaped;
 use super::loose::Loose;
@@ -412,6 +412,13 @@ impl Meadow {
     }
 }
 
+impl Meadow {
+    /// Something of it has grown and is not handed over yet.
+    fn waits(&self) -> bool {
+        self.left.as_ref().is_some_and(|left| !left.is_empty())
+    }
+}
+
 /// What is seen from furthest at the end.
 fn in_line(pieces: impl Iterator<Item = (Piece, Option<Aabb>)>) -> Vec<(Piece, Option<Aabb>)> {
     let mut line: Vec<_> = pieces.collect();
@@ -657,6 +664,7 @@ fn draw(
     raws: Res<Assets<Raw>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut seen: Query<&mut Visibility>,
+    switches: Res<Switches>,
 ) {
     let _watch = super::survey::watch("draw");
     let (Some(plan), Some(sea)) = (plans.get(&land.plan), sea) else { return };
@@ -679,7 +687,19 @@ fn draw(
         let part = commands
             .spawn((InArea, Name::new("Tile"), Transform::from_translation(s.middle(*origin)), Visibility::Hidden))
             .id();
-        if let Some(mesh) = ground(&points, plan.patch, s.wide as f32, own) {
+        if let Some(mut mesh) = ground(&points, plan.patch, s.wide as f32, own) {
+            if switches.on("tree_shade") {
+                let left = sky_left(&area.def.strewn, s.least(), s.wide, plan.patch, |p| {
+                    let mut spot = points.spot(p, s.wide as f32, plan.patch);
+                    let place = s.least().as_vec2() + p;
+                    // No tree stands there: the same as in `grove.rs`.
+                    if plan.kept_free(place) || area.def.own_ground.is_some_and(|half| place.abs().max_element() < half + 1.0) {
+                        spot.high = f32::MIN;
+                    }
+                    spot
+                });
+                shade(&mut mesh, left, plan.patch);
+            }
             commands.entity(part).insert((Mesh3d(meshes.add(mesh)), MeshMaterial3d(land.paint.clone())));
         }
         if s.wide > SMALLEST * 2 {
@@ -835,7 +855,13 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
     let mut full = false;
     // The long blades and the flowers of all squares first: a twentieth of the points, and what a flyer sees.
     let long = if early { further.at(SHORT_ENDS) + SOONER + 0.1 } else { 0.0 };
-    let portion = if early { HANDED } else { super::grove::HANDED };
+    // Nothing wanted now? Then what has grown and cannot be seen yet goes to the graphics card too, a little at a
+    // time: waiting here it fills the game's own memory.
+    let idle = near.is_empty() && coming == 0;
+    if idle {
+        near.extend(meadows.iter().filter(|(_, m)| m.waits()).map(|(s, _)| *s).min_by(|a, b| away(a).total_cmp(&away(b))));
+    }
+    let portion = if idle { HANDED / 8 } else if early { HANDED } else { super::grove::HANDED };
     'all: for (least, s) in [long, 0.0].into_iter().flat_map(|least| near.iter().map(move |s| (least, *s))) {
         if full && (one_thread || coming >= MEADOWS_AT_ONCE || meadows.get(&s).is_some_and(|m| m.coming.is_some() || m.left.is_some())) {
             continue;
@@ -865,7 +891,7 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
             }
             continue;
         }
-        let near = away(&s).min(soon(&s)).max(least);
+        let near = if idle { 0.0 } else { away(&s).min(soon(&s)).max(least) };
         while !meadow.enough(near, *further) {
             if meadow.beds_done < across * across {
                 let _watch = super::survey::watch("one bed");
@@ -1087,6 +1113,17 @@ fn water(points: &Points, steps: usize, wide: f32, level: f32, own: Own) -> Opti
     )
 }
 
+/// The shade under the trees, into the openness that the ground carries. The skirt has it from its rim.
+fn shade(mesh: &mut Mesh, left: Option<Vec<f32>>, steps: usize) {
+    let Some(left) = left else { return };
+    let Some(VertexAttributeValues::Float32x4(cover)) = mesh.attribute_mut(Mesh::ATTRIBUTE_COLOR) else { return };
+    let side = steps + 1;
+    let rims = (0..side).chain((0..side).map(|j| j * side + steps)).chain((0..side).rev().map(|i| steps * side + i)).chain((0..side).rev().map(|j| j * side));
+    for (c, k) in cover.iter_mut().zip((0..side * side).chain(rims)) {
+        c[3] *= left[k];
+    }
+}
+
 /// A patch of ground round its own middle, with a skirt that hides the crack
 /// where it meets one with fewer points.
 /// None where the scene has all of it.
@@ -1263,12 +1300,12 @@ mod tests {
         let piece = |to: f32| ((Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::MAIN_WORLD), Handle::default(), Vec3::ZERO, VisibilityRange::abrupt(0.0, to), None), None);
         let mut meadow = Meadow { left: Some(in_line([15.0, 62.0, 37.0].map(piece).into_iter())), ..default() };
         let slow = Further(1.0);
-        assert!(!meadow.enough(70.0, slow), "blades are seen from 62 m");
+        assert!(!meadow.enough(70.0, slow) && meadow.waits(), "blades are seen from 62 m");
         meadow.left.as_mut().unwrap().pop();
         assert!(meadow.enough(70.0, slow) && !meadow.enough(45.0, slow), "short turf comes at 37 m");
         assert!(!meadow.enough(70.0, Further(2.5)), "and sooner on a fast machine");
         meadow.left.as_mut().unwrap().clear();
-        assert!(meadow.enough(0.0, slow));
+        assert!(meadow.enough(0.0, slow) && !meadow.waits());
         assert!(!Meadow::default().enough(500.0, slow), "nothing has grown yet");
     }
 
