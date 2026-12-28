@@ -79,7 +79,7 @@ impl Default for FlowersRecipe {
     fn default() -> Self {
         Self {
             seen: [7.0, 22.0, 130.0],
-            dots: [2.45, 1.0],
+            dots: [1.85, 1.0],
             by_path: [0.13, 4.0],
             shade: [0.3, 2.6],
             places: vec![[-14.0, 34.0, 30.0]],
