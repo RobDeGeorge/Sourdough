@@ -44,6 +44,16 @@ impl Level {
         }
     }
 
+    /// The next one down, for a computer that cannot keep up with this one.
+    fn easier(self) -> Option<Self> {
+        match self {
+            Self::Ultra => Some(Self::High),
+            Self::High => Some(Self::Medium),
+            Self::Medium => Some(Self::Low),
+            _ => None,
+        }
+    }
+
     /// Sharpness, details, shadows; nothing for `Custom`, which is whatever was chosen.
     fn values(self) -> Option<[f32; 3]> {
         Some(match self {
@@ -73,6 +83,9 @@ pub struct Graphics {
     /// Whether each picture waits for the screen. No part of a level either.
     pub sync: bool,
 }
+
+/// With fewer pictures a second than this one sees that it does not keep up.
+const SMOOTH: f32 = 55.0;
 
 impl Default for Graphics {
     fn default() -> Self {
@@ -131,6 +144,17 @@ pub const CHOICES: [Choice; 5] = [
 
 impl Graphics {
     #[cfg(test)]
+    /// What the page says of the level. By what was measured, for a name says little: an older fast card
+    /// draws "High" on a small screen and not on a large one.
+    pub fn about(self, pace: f32) -> String {
+        match self.level.easier() {
+            Some(easier) if pace > 1.0 && pace < SMOOTH => {
+                format!("{:.0} pictures a second here: {} would run smoother", pace, easier.name())
+            }
+            _ => self.level.about().into(),
+        }
+    }
+
     pub fn of(level: Level) -> Self {
         let mut new = Self::default();
         new.choose(level);
@@ -249,6 +273,16 @@ pub fn read<'de, D: Deserializer<'de>>(from: D) -> Result<Graphics, D::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn it_names_an_easier_level_only_when_this_one_is_too_much() {
+        let high = Graphics::of(Level::High);
+        assert!(high.about(41.0).contains("Medium"));
+        assert_eq!(high.about(60.0), Level::High.about());
+        assert_eq!(high.about(0.0), Level::High.about(), "nothing measured yet");
+        assert_eq!(Graphics::of(Level::Low).about(20.0), Level::Low.about(), "there is nothing easier");
+        assert!(Graphics { frames: 1.0, ..high }.about(41.0).contains("Medium"), "as many as the screen shows");
+    }
 
     #[test]
     fn every_level_stands_on_the_steps_that_can_be_chosen() {

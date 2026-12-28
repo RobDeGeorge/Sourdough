@@ -1,0 +1,442 @@
+//! The laser rifle (the owner's note 57). Left mouse button: a beam that is there at once as far as one sees, lights up
+//! what it passes and what it meets, and leaves a mark that glows and cools. Right button: through the scope, eight times
+//! nearer. What it strikes hears of it by `Struck`, dry wood catches fire, and an open portal lets the beam through.
+//! It is taken with G like all that one holds: `in_hand.rs`.
+
+use avian3d::prelude::*;
+use bevy::asset::RenderAssetUsages;
+use bevy::gltf::{Gltf, GltfMesh, GltfNode};
+use bevy::light::NotShadowCaster;
+use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+
+use super::hearing::heard;
+use super::in_hand::{Carried, POST, Place, pieces};
+use super::loose::Loose;
+use super::origin::Origin;
+use super::painted::Painted;
+use super::portal::{Portal, Way};
+use super::see_through::Portals;
+use super::swing::{Heft, Pose, SWORD, Sway};
+use super::tiles::{Land, Plan, Raw};
+use super::water::Sea;
+use super::{Burst, Dust, Ignite, Splash, Struck};
+use crate::area::{CurrentArea, InArea};
+use crate::messages::ToUi;
+use crate::player::motion::{LOOSE, MOVABLE, Motion};
+use crate::player::{CameraSystems, MoveMode, Player, PlayerCamera, PlayerIntent};
+use crate::state::AppState;
+use crate::switches::{Switch, Switches};
+
+const FILE: &str = "things/laser-rifle.glb";
+/// Where it lies until the laboratory has a stand for it, from the middle of the workshop's round.
+const LIES: Vec2 = Vec2::new(POST.x + 0.9, POST.y - 1.6);
+const OVER: f32 = 1.14;
+const STAND: &str = "Stand_Laser_Rifle";
+/// At the hip; and with the eye behind the scope, whose eyepiece is 15 cm over the grip.
+const HIP: Vec3 = Vec3::new(0.18, -0.20, -0.26);
+const AIMED: Vec3 = Vec3::new(0.0, -0.15, -0.19);
+const MUZZLE: Vec3 = Vec3::new(0.0, 0.07, -0.862);
+/// How many times nearer the scope brings things, and how long it takes to be behind it.
+const NEARER: f32 = 8.0;
+const LIFTS: f32 = 0.16;
+/// From here on, of the way up, one sees through the glass and not the rifle.
+const BEHIND: f32 = 0.86;
+const FAR: f32 = 600.0;
+const RESTS: f32 = 0.85;
+/// So hard it strikes: 1 is a quick blow with the sword.
+const HARD: f32 = 1.5;
+/// Seconds that a beam is seen, and that a mark glows and stays.
+const LASTS: f32 = 0.38;
+const GLOWS: f32 = 7.0;
+const STAYS: f32 = 60.0;
+const MARKS: usize = 24;
+const RED: LinearRgba = LinearRgba::rgb(1.0, 0.10, 0.045);
+
+#[derive(Resource)]
+struct Coming(Handle<Gltf>);
+
+#[derive(Component)]
+struct Rifle {
+    rests: f32,
+    kicked: f32,
+    /// 0 at the hip, 1 behind the scope.
+    raised: f32,
+    sway: Sway,
+}
+
+#[derive(Component)]
+struct Trestle;
+
+/// One piece of a beam: from wall to wall, or from portal to portal.
+#[derive(Component)]
+struct Beam {
+    age: f32,
+    /// Half as wide as when it is fresh.
+    wide: f32,
+    look: Handle<StandardMaterial>,
+    bright: f32,
+}
+
+#[derive(Component)]
+struct Flash {
+    age: f32,
+    bright: f32,
+}
+
+#[derive(Component)]
+struct Mark {
+    age: f32,
+    look: Handle<StandardMaterial>,
+}
+
+#[derive(Resource)]
+struct Kit {
+    rod: Handle<Mesh>,
+    sheet: Handle<Mesh>,
+    burnt: Handle<Image>,
+}
+
+/// The dark round of the scope, over the whole picture.
+#[derive(Component)]
+struct Round;
+
+pub struct RiflePlugin;
+
+impl Plugin for RiflePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(OnEnter(AppState::Building), send_for)
+            .add_systems(Update, (set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)), stand))
+            .add_systems(Update, (wield, fade).chain().after(CameraSystems).after(super::in_hand::Shows).run_if(in_state(AppState::Playing)));
+    }
+}
+
+fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
+    commands.remove_resource::<Coming>();
+    if area.def.tiles && switches.on("rifle") {
+        commands.insert_resource(Coming(assets.load(FILE)));
+    }
+}
+
+/// A round picture: `of` gives white and how much of it there is, by the distance from the middle, 0 to 1 at the rim.
+fn round(size: u32, of: impl Fn(Vec2) -> (u8, f32)) -> Image {
+    let mut data = Vec::with_capacity((size * size * 4) as usize);
+    for y in 0..size {
+        for x in 0..size {
+            let p = (Vec2::new(x as f32, y as f32) + 0.5) / size as f32 * 2.0 - 1.0;
+            let (white, much) = of(p);
+            data.extend([white, white, white, (much.clamp(0.0, 1.0) * 255.0) as u8]);
+        }
+    }
+    Image::new(Extent3d { width: size, height: size, depth_or_array_layers: 1 }, TextureDimension::D2, data, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD)
+}
+
+fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let x = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// What the scope lays over the picture: black but for a round, two hairs, and a small ring in the middle.
+fn glass(p: Vec2) -> (u8, f32) {
+    let r = p.length();
+    let dark = smooth(0.90, 0.965, r);
+    let hair = |across: f32, along: f32| (1.0 - smooth(0.0011, 0.0030, across.abs())) * smooth(0.035, 0.05, along.abs());
+    let thick = |across: f32, along: f32| (1.0 - smooth(0.0045, 0.0070, across.abs())) * smooth(0.42, 0.44, along.abs());
+    let ring = 1.0 - smooth(0.0012, 0.0032, (r - 0.022).abs());
+    let lines = hair(p.x, p.y).max(hair(p.y, p.x)).max(thick(p.x, p.y)).max(thick(p.y, p.x)).max(ring) * 0.85;
+    (0, dark.max(lines))
+}
+
+fn set_up(
+    mut commands: Commands,
+    coming: Res<Coming>,
+    assets: Res<AssetServer>,
+    (land, plans, raws, origin): (Res<Land>, Res<Assets<Plan>>, Res<Assets<Raw>>, Res<Origin>),
+    area: Res<CurrentArea>,
+    (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
+    (mut meshes, looks, mut painted, mut images): (ResMut<Assets<Mesh>>, Res<Assets<StandardMaterial>>, ResMut<Assets<Painted>>, ResMut<Assets<Image>>),
+) {
+    if !assets.is_loaded_with_dependencies(&coming.0) {
+        return;
+    }
+    let (Some(gltf), Some(plan)) = (gltfs.get(&coming.0), plans.get(&land.plan)) else { return };
+    let Some(middle) = plan.place("workshop") else { return };
+    // Not before the ground there has come.
+    let Some(ground) = land.spot(plan, &raws, middle + LIES) else { return };
+    commands.remove_resource::<Coming>();
+    let off = origin.here(IVec2::ZERO);
+    let foot = Vec3::new(middle.x + LIES.x + off.x, ground.high, middle.y + LIES.y + off.y);
+
+    let paints = super::yard::paints(FILE, gltf, &assets, &looks, &mut painted, &area);
+    if let Some(mut glow) = gltf.named_materials.get("Rifle_Glow").and_then(|m| paints.get(&m.id())).and_then(|p| painted.get_mut(p)) {
+        glow.extension.surface.by_itself();
+        glow.base.emissive_exposure_weight = 1.0;
+        glow.base.emissive = glow.base.emissive * 900.0;
+    }
+    let rack = Transform::from_translation(foot + Vec3::Y * OVER).with_rotation(Quat::from_rotation_y(2.6));
+    let rifle = commands
+        .spawn((
+            InArea,
+            Name::new("Laser_Rifle"),
+            Switch::new("rifle"),
+            Carried { name: "Laser_Rifle", one: 4, place: Place::Rack, rack: Some(rack) },
+            Rifle { rests: 0.0, kicked: 0.0, raised: 0.0, sway: default() },
+            rack,
+            Visibility::default(),
+        ))
+        .id();
+    for (_, shape, paint, at) in pieces(gltf, &paints, &nodes, &shapes) {
+        commands.spawn((Name::new("Laser_Rifle_Part"), Mesh3d(shape), MeshMaterial3d(paint), at, NotShadowCaster, ChildOf(rifle)));
+    }
+    if let Some(dark) = gltf.named_materials.get("Gun_Dark").and_then(|m| paints.get(&m.id())).cloned() {
+        let pole = commands.spawn((InArea, Trestle, Name::new("Laser_Rifle_Stand"), Switch::new("rifle"), Transform::from_translation(foot), Visibility::default(), RigidBody::Static, Collider::compound(vec![(Vec3::Y * 0.45, Quat::IDENTITY, Collider::cylinder(0.16, 0.90))]))).id();
+        for (shape, high) in [(Cylinder::new(0.17, 0.05), 0.025), (Cylinder::new(0.045, 0.90), 0.45), (Cylinder::new(0.12, 0.04), 0.90)] {
+            commands.spawn((Name::new("Laser_Rifle_Part"), Mesh3d(meshes.add(shape)), MeshMaterial3d(dark.clone()), Transform::from_xyz(0.0, high, 0.0), ChildOf(pole)));
+        }
+    }
+    let burnt = images.add(round(64, |p| {
+        let turn = p.y.atan2(p.x);
+        let ragged = 0.07 * (turn * 5.0).sin() + 0.05 * (turn * 11.0 + 1.0).sin();
+        (255, 1.0 - smooth(0.25, 0.92, p.length() + ragged))
+    }));
+    commands.insert_resource(Kit { rod: meshes.add(Cylinder::new(1.0, 1.0)), sheet: meshes.add(Rectangle::new(1.0, 1.0)), burnt });
+    // As high as the picture and as wide as high, with black on both sides.
+    let black = || (Node { flex_grow: 1.0, height: percent(100), ..default() }, BackgroundColor(Color::BLACK));
+    let scope = images.add(round(1024, glass));
+    commands
+        .spawn((InArea, Round, Name::new("Scope"), GlobalZIndex(-5), Visibility::Hidden, Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() }))
+        .with_children(|over| {
+            over.spawn(black());
+            over.spawn((ImageNode::new(scope), Node { height: percent(100), aspect_ratio: Some(1.0), flex_shrink: 0.0, ..default() }));
+            over.spawn(black());
+        });
+}
+
+/// The laboratory keeps a place for it.
+fn stand(mut commands: Commands, new: Query<(&Name, &GlobalTransform), (Changed<GlobalTransform>, Without<Carried>)>, mut guns: Query<(&mut Carried, &mut Transform), With<Rifle>>, old: Query<Entity, With<Trestle>>) {
+    let Some((_, at)) = new.iter().find(|(name, _)| name.as_str() == STAND) else { return };
+    for (mut gun, mut now) in &mut guns {
+        let place = at.compute_transform();
+        gun.rack = Some(place);
+        if gun.place == Place::Rack {
+            *now = place;
+        }
+        old.iter().for_each(|e| commands.entity(e).despawn());
+    }
+}
+
+/// Where a straight line next goes into an open portal, no further than `far`: how far that is, and the way on.
+fn enters(open: &Portals, from: Vec3, look: Vec3, far: f32) -> Option<(f32, Way)> {
+    let [Some(a), Some(b)] = open.0 else { return None };
+    let goes = |p: &Portal| p.crossed(from, from + look * far).map(|k| k * far);
+    [Way { from: a, to: b }, Way { from: b, to: a }].into_iter().filter_map(|w| Some((goes(&w.from)?, w))).min_by(|a, b| a.0.total_cmp(&b.0))
+}
+
+fn wield(
+    mut commands: Commands,
+    (time, kit, open): (Res<Time>, Option<Res<Kit>>, Res<Portals>),
+    mut intent: ResMut<PlayerIntent>,
+    player: Single<(Entity, &Motion, &MoveMode), With<Player>>,
+    camera: Single<&Transform, With<PlayerCamera>>,
+    (space, sea, bodies, fixed): (SpatialQuery, Sea, Query<&ColliderOf>, Query<&RigidBody>),
+    mut guns: Query<(&Carried, &mut Rifle, &mut Transform, &mut Visibility), (Without<PlayerCamera>, Without<Round>)>,
+    mut things: Query<(&mut Loose, Forces), Without<Rifle>>,
+    mut round: Query<&mut Visibility, With<Round>>,
+    marks: Query<(Entity, &Mark)>,
+    mut looks: ResMut<Assets<StandardMaterial>>,
+    (mut struck, mut splashes, mut bursts, mut dusts, mut ignites, mut ui): (MessageWriter<Struck>, MessageWriter<Splash>, MessageWriter<Burst>, MessageWriter<Dust>, MessageWriter<Ignite>, MessageWriter<ToUi>),
+) {
+    let (me, motion, mode) = *player;
+    let dt = time.delta_secs();
+    // On land without a rifle nothing brings it back.
+    if guns.is_empty() {
+        intent.zoom = 1.0;
+    }
+    for (carried, mut gun, mut at, mut seen) in &mut guns {
+        gun.rests -= dt;
+        gun.kicked *= (-7.0 * dt).exp();
+        let held = carried.place == Place::Hand && matches!(mode, MoveMode::Walk | MoveMode::Fly);
+        let up = if held && intent.second { 1.0 } else { 0.0 };
+        gun.raised = if held { gun.raised + (up - gun.raised).clamp(-dt / LIFTS, dt / LIFTS) } else { 0.0 };
+        let raised = smooth(0.0, 1.0, gun.raised);
+        let through = raised > BEHIND;
+        intent.zoom = if through { NEARER } else { 1.0 + 0.5 * raised };
+        for mut round in &mut round {
+            round.set_if_neq(if through { Visibility::Inherited } else { Visibility::Hidden });
+        }
+        if !held {
+            continue;
+        }
+        if through {
+            seen.set_if_neq(Visibility::Hidden);
+        }
+        let pace = if motion.ground.is_some() { motion.vel.with_y(0.0).length() } else { 0.0 };
+        gun.sway.step(&Heft { lags: 1.3, ..SWORD }, Vec2::new(intent.yaw, intent.pitch), pace, dt);
+        let kick = gun.kicked;
+        let hip = gun.sway.put_on(Pose { at: HIP, turn: Quat::from_rotation_y(0.03) });
+        let mut pose = hip.towards(Pose { at: AIMED, turn: Quat::IDENTITY }, raised);
+        pose.at += Vec3::new(0.0, 0.010, 0.075) * kick;
+        pose.turn *= Quat::from_rotation_x(0.07 * kick);
+        *at = Transform { translation: camera.transform_point(pose.at), rotation: camera.rotation * pose.turn, scale: Vec3::ONE };
+
+        let Some(kit) = kit.as_ref().filter(|_| intent.use_hand && gun.rests <= 0.0) else { continue };
+        (gun.rests, gun.kicked) = (RESTS, 1.0);
+        ui.write(ToUi::Sound { what: "laser", gain: 0.7, way: default() });
+        let muzzle = if through { camera.transform_point(Vec3::new(0.0, -0.06, -0.3)) } else { at.transform_point(MUZZLE) };
+        commands.spawn((InArea, Flash { age: 0.0, bright: 90_000.0 }, PointLight { color: RED.into(), range: 9.0, radius: 0.05, shadow_maps_enabled: false, ..default() }, Transform::from_translation(muzzle)));
+
+        let (mut from, mut look, mut starts, mut left) = (camera.translation, *camera.forward(), muzzle, FAR);
+        // In at one portal and out at the other, but not for ever between two that face each other.
+        for _ in 0..5 {
+            let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT | MOVABLE | LOOSE).with_excluded_entities([me]);
+            let Ok(way) = Dir3::new(look) else { break };
+            let hit = space.cast_ray(from, way, left, false, &filter);
+            let far = hit.map_or(left, |h| h.distance);
+            let goes_on = enters(&open, from, look, far + 0.3);
+            let to = from + look * goes_on.map_or(far, |(d, _)| d);
+            draw(&mut commands, &mut looks, kit, starts, to);
+            if let Some(top) = sea.surface(to) && to.y < top && from.y > top {
+                let p = from.lerp(to, (from.y - top) / (from.y - to.y));
+                splashes.write(Splash { at: p, strength: 0.30 });
+                dusts.write(Dust { at: p, push: Vec3::Y * 1.2, wide: 0.12, puffs: 3 });
+            }
+            if let Some((d, on)) = goes_on {
+                (starts, look) = (on.place(to), on.turns() * look);
+                from = starts + look * 0.02;
+                left -= d;
+                continue;
+            }
+            let Some(hit) = hit else { break };
+            let body = bodies.get(hit.entity).map_or(hit.entity, |c| c.body);
+            struck.write(Struck { body, at: to, push: look * HARD });
+            ignites.write(Ignite(body));
+            bursts.write(Burst { at: to + hit.normal * 0.03, sparks: 16 });
+            dusts.write(Dust { at: to, push: hit.normal * 0.5 + Vec3::Y * 0.4, wide: 0.05, puffs: 2 });
+            commands.spawn((InArea, Flash { age: 0.0, bright: 220_000.0 }, PointLight { color: RED.into(), range: 14.0, radius: 0.05, shadow_maps_enabled: false, ..default() }, Transform::from_translation(to + hit.normal * 0.25)));
+            let (gain, side) = heard(&camera, to, 22.0);
+            ui.write(ToUi::Sound { what: "hiss", gain: gain * 0.5, way: side });
+            if let Ok((mut thing, mut forces)) = things.get_mut(body) {
+                thing.taken();
+                forces.apply_linear_impulse_at_point(look * 7.0, to);
+            } else if fixed.get(body).is_ok_and(|b| b.is_static()) {
+                if marks.iter().len() >= MARKS && let Some((oldest, _)) = marks.iter().max_by(|a, b| a.1.age.total_cmp(&b.1.age)) {
+                    commands.entity(oldest).try_despawn();
+                }
+                let look = looks.add(StandardMaterial {
+                    base_color: Color::linear_rgba(0.004, 0.003, 0.003, 0.9),
+                    base_color_texture: Some(kit.burnt.clone()),
+                    emissive_texture: Some(kit.burnt.clone()),
+                    emissive_exposure_weight: 1.0,
+                    alpha_mode: AlphaMode::Blend,
+                    perceptual_roughness: 1.0,
+                    depth_bias: 40.0,
+                    ..default()
+                });
+                let flat = Transform::from_translation(to + hit.normal * 0.012).looking_to(-hit.normal, hit.normal.any_orthonormal_vector()).with_scale(Vec3::splat(0.17));
+                commands.spawn((InArea, Mark { age: 0.0, look: look.clone() }, Mesh3d(kit.sheet.clone()), MeshMaterial3d(look), flat, NotShadowCaster));
+            }
+            break;
+        }
+    }
+}
+
+/// White-hot in the middle, red round that, and a wide faint glow: the haze it lights on its way.
+fn draw(commands: &mut Commands, looks: &mut Assets<StandardMaterial>, kit: &Kit, from: Vec3, to: Vec3) {
+    let Ok((way, long)) = Dir3::new_and_length(to - from) else { return };
+    let turn = Quat::from_rotation_arc(Vec3::Y, *way);
+    for (wide, colour, bright) in [(0.006, LinearRgba::rgb(1.0, 0.72, 0.60), 30_000.0), (0.020, RED, 5_000.0), (0.085, RED, 260.0)] {
+        let look = looks.add(StandardMaterial { base_color: Color::BLACK, emissive: colour * bright, emissive_exposure_weight: 1.0, alpha_mode: AlphaMode::Add, fog_enabled: false, ..default() });
+        commands.spawn((
+            InArea,
+            Beam { age: 0.0, wide, look: look.clone(), bright },
+            Mesh3d(kit.rod.clone()),
+            MeshMaterial3d(look),
+            Transform { translation: from + *way * long / 2.0, rotation: turn, scale: Vec3::new(wide, long, wide) },
+            NotShadowCaster,
+        ));
+    }
+}
+
+/// How bright a mark still glows after so many seconds, and in which colour: yellow, then red, then only black.
+fn cools(age: f32) -> LinearRgba {
+    let hot = (1.0 - age / GLOWS).clamp(0.0, 1.0);
+    LinearRgba::rgb(1.0, 0.10 + 0.45 * hot * hot, 0.02 + 0.12 * hot.powi(4)) * (9_000.0 * hot.powi(3))
+}
+
+fn fade(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut looks: ResMut<Assets<StandardMaterial>>,
+    mut beams: Query<(Entity, &mut Beam, &mut Transform)>,
+    mut flashes: Query<(Entity, &mut Flash, &mut PointLight)>,
+    mut marks: Query<(Entity, &mut Mark)>,
+) {
+    let dt = time.delta_secs();
+    for (one, mut beam, mut at) in &mut beams {
+        beam.age += dt;
+        let left = (1.0 - beam.age / LASTS).max(0.0);
+        if left == 0.0 {
+            commands.entity(one).despawn();
+            continue;
+        }
+        at.scale = Vec3::new(beam.wide * (0.4 + 0.6 * left), at.scale.y, beam.wide * (0.4 + 0.6 * left));
+        let bright = beam.bright * left * left;
+        if let Some(mut look) = looks.get_mut(&beam.look) {
+            let was = look.emissive;
+            let most = was.red.max(1e-6);
+            look.emissive = LinearRgba::rgb(was.red / most, was.green / most, was.blue / most) * bright;
+        }
+    }
+    for (one, mut flash, mut light) in &mut flashes {
+        flash.age += dt;
+        let left = (1.0 - flash.age / LASTS).max(0.0);
+        light.intensity = flash.bright * left * left;
+        if left == 0.0 {
+            commands.entity(one).despawn();
+        }
+    }
+    for (one, mut mark) in &mut marks {
+        let was = mark.age;
+        mark.age += dt;
+        if mark.age > STAYS {
+            commands.entity(one).despawn();
+        } else if was < GLOWS || mark.age > STAYS - 4.0 {
+            if let Some(mut look) = looks.get_mut(&mark.look) {
+                look.emissive = cools(mark.age);
+                look.base_color.set_alpha(0.9 * ((STAYS - mark.age) / 4.0).min(1.0));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mark_cools_from_yellow_to_red_to_nothing() {
+        let (hot, warm, cold) = (cools(0.0), cools(3.5), cools(GLOWS));
+        assert!(hot.green / hot.red > 2.0 * warm.green / warm.red);
+        assert!(hot.red > 5.0 * warm.red && warm.red > 0.0 && cold.red == 0.0);
+    }
+
+    #[test]
+    fn a_beam_goes_in_at_one_portal_and_out_at_the_other() {
+        let open = Portals([Some(Portal::on(Vec3::new(0.0, 1.5, 0.0), Vec3::X, Vec3::X)), Some(Portal::on(Vec3::new(20.0, 1.5, 9.0), Vec3::NEG_X, Vec3::X))]);
+        let (far, way) = enters(&open, Vec3::new(5.0, 1.5, 0.2), Vec3::NEG_X, 30.0).expect("it is in the way");
+        assert!((far - 5.0).abs() < 1e-3);
+        assert!((way.turns() * Vec3::NEG_X).distance(Vec3::NEG_X) < 1e-3);
+        assert!(way.place(Vec3::new(0.0, 1.5, 0.2)).distance(Vec3::new(20.0, 1.5, 9.2)) < 1e-3);
+        assert!(enters(&open, Vec3::new(5.0, 1.5, 3.0), Vec3::NEG_X, 30.0).is_none(), "beside it");
+        assert!(enters(&open, Vec3::new(5.0, 1.5, 0.2), Vec3::NEG_X, 3.0).is_none(), "a wall stands before it");
+        assert!(enters(&Portals([open.0[0], None]), Vec3::new(5.0, 1.5, 0.2), Vec3::NEG_X, 30.0).is_none(), "one alone leads nowhere");
+    }
+
+    #[test]
+    fn the_scope_is_open_in_the_middle_and_dark_at_the_rim() {
+        assert_eq!(glass(Vec2::new(0.3, 0.2)).1, 0.0);
+        assert_eq!(glass(Vec2::new(0.9, 0.5)).1, 1.0);
+        assert!(glass(Vec2::new(0.0, 0.3)).1 > 0.5, "a hair");
+        assert_eq!(glass(Vec2::ZERO).1, 0.0, "nothing before the target itself");
+    }
+}

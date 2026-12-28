@@ -51,6 +51,7 @@ impl Plugin for BurningPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Blaze>()
             .add_message::<Burst>()
+            .add_message::<super::Ignite>()
             .add_systems(OnEnter(AppState::Building), |mut b: ResMut<Blaze>| b.0 = 0.0)
             .add_systems(Update, (catch, burn).chain().run_if(in_state(AppState::Playing)));
     }
@@ -75,7 +76,9 @@ fn catch(
     mut painted: ResMut<Assets<Painted>>,
     mut bursts: MessageWriter<Burst>,
     mut ui: MessageWriter<ToUi>,
+    mut ignites: MessageReader<super::Ignite>,
 ) {
+    let lit = ignites.read().map(|i| i.0).collect::<Vec<_>>();
     for (thing, name, at, loose, mass) in &things {
         if hands.0 == Some(thing) || !WOOD.iter().any(|w| name.starts_with(w)) {
             continue;
@@ -84,7 +87,7 @@ fn catch(
         let Some((heart, _)) = hearts(&area).find(|(h, near)| {
             let off = middle - *h;
             off.xz().length() < near + loose.half().max_element() * if *near < IN_IT { 0.3 } else { 0.8 } && off.y.abs() < 0.75
-        }) else {
+        }).or_else(|| lit.contains(&thing).then_some((middle, IN_IT))) else {
             continue;
         };
         let mut looks = Vec::new();
