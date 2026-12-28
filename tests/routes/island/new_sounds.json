@@ -74,25 +74,6 @@
    "linger": 50.0
   },
   {
-   "name": "robots: before the first on the green",
-   "from": [
-    96.0,
-    6.0,
-    88.0
-   ],
-   "to": [
-    99.5,
-    90.5
-   ],
-   "expect": "reach",
-   "look": [
-    102.6,
-    6.0,
-    92.4
-   ],
-   "linger": 50.0
-  },
-  {
    "name": "passage: behind the fall",
    "from": [
     -5.4,
@@ -113,21 +94,41 @@
    "linger": 50.0
   },
   {
-   "name": "lab: in the hall",
+   "name": "lab: just inside the door",
    "from": [
-    -132.04,
-    8.5,
-    -0.23
+    -141.49,
+    10.1,
+    5.0
    ],
    "to": [
-    -128.5,
-    -2.5
+    -131.0,
+    -0.6
    ],
    "expect": "reach",
    "look": [
     -125.67,
     9.8,
     -7.6
+   ],
+   "linger": 50.0,
+   "through": [
+    [
+     -134.91,
+     1.2
+    ]
+   ]
+  },
+  {
+   "name": "robots: at their bays in the lab",
+   "to": [
+    -125.69,
+    -6.43
+   ],
+   "expect": "reach",
+   "look": [
+    -124.55,
+    9.6,
+    -7.67
    ],
    "linger": 50.0
   },
