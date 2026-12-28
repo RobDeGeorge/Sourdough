@@ -206,7 +206,7 @@ impl Spot {
 
 /// Plots this wide, each drawn three ways.
 const PLOT: f32 = 8.0;
-/// Never more triangles than this all told, whatever the recipe asks for. Most of them are the
+/// Never more triangles than this all told, or so, whatever the recipe asks for. Most of them are the
 /// drawings for close by, of which only a few plots are ever seen at once: they cost memory, 30 MB a million.
 const MOST_TRIANGLES: usize = 4_500_000;
 /// Only where somebody can come near, as mullein.
@@ -291,14 +291,17 @@ pub fn pieces(spots: &[Spot], recipe: &FlowersRecipe, far: f32) -> Vec<(Mesh, Ve
     let far = most.min(far);
     let seen = [0.0, near, middling.max(near), far.max(middling).max(near)];
     let mut drawn = [0; 3];
+    // The fullest first: should it get too much, the thin ones lose their drawing for close by, never their flowers.
+    let mut plots: Vec<_> = plots.into_iter().collect();
+    plots.sort_by_key(|(key, plants)| (std::cmp::Reverse(plants.len()), key.x, key.y));
+    let mut plain = 0;
     for (key, plants) in &plots {
-        if drawn.iter().sum::<usize>() > MOST_TRIANGLES {
-            warn!("flowers: the recipe asks for more than {MOST_TRIANGLES} triangles; the rest is left out: {drawn:?} so far, {} plants in {} plots", spots.len(), plots.len());
-            break;
-        }
+        let full = drawn.iter().sum::<usize>() < MOST_TRIANGLES;
+        plain += usize::from(!full);
         let high = plants.iter().map(|p| p.at.y).sum::<f32>() / plants.len() as f32 + 0.2;
         let middle = Vec3::new((key.x as f32 + 0.5) * PLOT, high, (key.y as f32 + 0.5) * PLOT);
-        for simple in 0..3 {
+        for simple in usize::from(!full)..3 {
+            let from = if full || simple > 1 { seen[simple] } else { 0.0 };
             let mut shape = Shape { recipe, simple, ..Shape::new(recipe) };
             for spot in plants {
                 shape.plant(spot, spot.at - middle);
@@ -307,8 +310,11 @@ pub fn pieces(spots: &[Spot], recipe: &FlowersRecipe, far: f32) -> Vec<(Mesh, Ve
                 continue;
             }
             drawn[simple] += shape.indices.len() / 3;
-            pieces.push((shape.mesh(), middle, VisibilityRange::abrupt(seen[simple], seen[simple + 1])));
+            pieces.push((shape.mesh(), middle, VisibilityRange::abrupt(from, seen[simple + 1])));
         }
+    }
+    if plain > 0 {
+        warn!("flowers: more than {MOST_TRIANGLES} triangles, so {plain} of {} plots are drawn more simply close by", plots.len());
     }
     debug!("flowers: {} plants in {} plots, {drawn:?} triangles", spots.len(), plots.len());
     pieces
