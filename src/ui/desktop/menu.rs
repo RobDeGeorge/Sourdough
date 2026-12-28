@@ -97,6 +97,19 @@ fn day_words(minutes: f32) -> String {
     DAYS.iter().find(|(m, _)| *m == minutes).map_or_else(|| format!("{minutes} minutes"), |(_, words)| words.to_string())
 }
 
+/// How much further details are seen; the first is by itself.
+const FARS: [f32; 7] = [0.0, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0];
+
+fn next_far(far: f32, on: bool) -> f32 {
+    let at = FARS.iter().position(|f| *f == far).unwrap_or(0);
+    FARS[(at + if on { 1 } else { FARS.len() - 1 }) % FARS.len()]
+}
+
+/// What it is, and where it is by itself, what that comes to now.
+fn far_words(far: f32, now: f32) -> String {
+    if far == 0.0 { format!("by itself (now {now} times)") } else { format!("{far} times") }
+}
+
 /// The next length of a day in the list, whatever it was before.
 fn next_day(minutes: f32, on: bool) -> f32 {
     let mut lengths = DAYS.iter().map(|(m, _)| *m);
@@ -113,6 +126,7 @@ enum Item {
     Dot,
     Compass,
     FullScreen,
+    Further,
     Finer,
 }
 
@@ -151,6 +165,7 @@ fn items(page: Page) -> Vec<Item> {
             Item::Dot,
             Item::Compass,
             Item::FullScreen,
+            Item::Further,
             Item::Finer,
         ],
         Page::Keys | Page::Board | Page::Notes => vec![],
@@ -362,6 +377,7 @@ fn use_item(item: &Item, step: f32, kept: &mut Kept, heading: &mut Heading, now:
         Item::Dot => kept.dot = !kept.dot,
         Item::Compass => kept.compass = !kept.compass,
         Item::FullScreen => kept.full_screen = !kept.full_screen,
+        Item::Further => kept.further = next_far(kept.further, step >= 0.0),
         Item::Finer => kept.finer = !kept.finer,
     }
 }
@@ -566,6 +582,7 @@ fn paint(
     menu: Res<Menu>,
     kept: Res<Kept>,
     heading: Res<Heading>,
+    further: Res<crate::world::soft::Further>,
     time: Res<Time<Real>>,
     mut card: Single<&mut Visibility, (With<Card>, Without<sky::Light>, Without<sky::Beam>)>,
     mut tabs: Query<(&Tab, &mut BackgroundColor, &Children)>,
@@ -621,6 +638,7 @@ fn paint(
             Item::Dot => "Center Dot".into(),
             Item::Compass => "Compass and Place".into(),
             Item::FullScreen => "Full Screen (F11)".into(),
+            Item::Further => "See Details From Further Away".into(),
             Item::Finer => "Finer Picture on a Fast Machine".into(),
         };
         text.set_if_neq(Text(name));
@@ -634,6 +652,7 @@ fn paint(
             Some(Item::Dot) => on(kept.dot),
             Some(Item::Compass) => on(kept.compass),
             Some(Item::FullScreen) => on(kept.full_screen),
+            Some(Item::Further) => far_words(kept.further, further.0),
             Some(Item::Finer) => on(kept.finer),
             _ => continue,
         };

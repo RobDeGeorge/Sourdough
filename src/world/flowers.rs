@@ -25,6 +25,7 @@ use super::heather::Taken;
 use super::herbs::patchy;
 use super::painted::{Painted, PaintedLight};
 use super::pseudo_rand;
+use super::soft::Further;
 use crate::area::CurrentArea;
 use crate::player::PlayerCamera;
 use crate::recipes::Recipe;
@@ -335,6 +336,7 @@ fn plot(plants: &[Spot], recipe: &FlowersRecipe, simple: usize) -> Option<Mesh> 
 pub fn come_close(
     mut commands: Commands,
     eye: Single<&GlobalTransform, With<PlayerCamera>>,
+    further: Res<Further>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut plots: Query<(Entity, &GlobalTransform, &MeshMaterial3d<Painted>, &mut VisibilityRange, &mut UpClose)>,
 ) {
@@ -343,12 +345,13 @@ pub fn come_close(
         let [near, middling, _] = up.recipe.seen;
         let middling = middling.max(near);
         let far = at.translation().distance(eye.translation());
-        let wanted = far < near + EARLY;
+        let come = further.at(near) + EARLY;
+        let wanted = far < come;
         if up.coming.is_none() && up.here.is_none() && !wanted {
             continue;
         }
         if let Some((fine, age)) = up.here {
-            if far > near + EARLY + KEPT {
+            if far > come + KEPT {
                 commands.entity(fine).despawn();
                 up.here = None;
                 *seen = VisibilityRange::abrupt(0.0, middling);
