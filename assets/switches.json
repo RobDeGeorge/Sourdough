@@ -4,6 +4,7 @@
   "bracken": { "on": false, "reload": true, "what": "the fern under the pines; its numbers are in recipes/bracken.json" },
   "cave": { "on": true, "reload": true, "what": "the cave in the east foot of the island's hill; off, its hole in the ground stays open" },
   "fallen_pine": { "on": true, "reload": true, "what": "the fallen pine, the fallen redwood, the stumps and the dead branches in the pine wood of the island" },
+  "crabs": { "on": true, "reload": true, "what": "the shore crabs at the tide line" },
   "fire_view": { "on": true, "what": "the camp fire's shadows drawn only on the sides whose light falls on something in view; nothing should look different" },
   "flowers": { "on": true, "reload": true, "what": "thrift, daisies, buttercups and trefoil in drifts behind the house; their numbers are in recipes/flowers.json" },
   "hawthorn": { "on": true, "reload": true, "what": "the thorn trees bent by the wind, on the headland and by the meadow; their numbers are in recipes/hawthorn.json" },

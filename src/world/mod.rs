@@ -67,6 +67,7 @@ mod surf;
 mod tables;
 pub mod tide;
 pub mod strewn;
+pub mod crabs;
 pub mod shoal;
 mod survey;
 pub mod tiles;
@@ -131,6 +132,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(ripples::RipplesPlugin);
         app.add_plugins(sea_life::SeaLifePlugin);
         app.add_plugins(shoal::ShoalPlugin);
+        app.add_plugins(crabs::CrabsPlugin);
         app.add_plugins(seats::SeatsPlugin);
         app.add_plugins(shadow_view::ShadowViewPlugin);
         app.add_plugins(ship::ShipPlugin);
