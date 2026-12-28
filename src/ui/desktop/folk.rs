@@ -31,6 +31,10 @@ pub struct Person {
     pub face: BTreeMap<String, f32>,
     pub body: BTreeMap<String, f32>,
     pub skin: Tone,
+    /// `SKIN`, 0 to 1, where it is not as the head was modelled.
+    pub skin_is: BTreeMap<String, f32>,
+    /// Of the eyes, if not as modelled.
+    pub eyes: Option<Tone>,
     pub hair: Tone,
     pub cut: String,
     pub beard: String,
@@ -38,6 +42,10 @@ pub struct Person {
     pub legs: Garment,
     pub feet: Garment,
 }
+
+/// How the skin is: the name in a file, and how the page calls it. In the order of `skin.rs`.
+pub const SKIN: [(&str, &str); 5] = [("redness", "Redness"), ("freckles", "Freckles"), ("wrinkles", "Wrinkles"), ("tired", "Tired eyes"), ("stubble", "Stubble")];
+pub const EYES: [Tone; 10] = [[52, 32, 22], [88, 56, 34], [122, 82, 44], [134, 104, 58], [108, 112, 68], [84, 116, 88], [92, 126, 128], [92, 128, 162], [66, 98, 144], [128, 138, 146]];
 
 const fn style(id: &'static str, says: &'static str) -> Style {
     Style { id, says }
@@ -94,6 +102,8 @@ impl Person {
             face: BTreeMap::new(),
             body: BTreeMap::new(),
             skin: SKINS[who.skin],
+            skin_is: BTreeMap::new(),
+            eyes: None,
             hair: HAIRS[who.hair],
             cut: who.cut,
             beard: who.beard,
@@ -101,6 +111,11 @@ impl Person {
             legs: Garment::new(LEGS[0].id),
             feet: Garment::new(feet),
         }
+    }
+
+    /// How much of `SKIN[which]` shows, 0 to 1.
+    pub fn skin_part(&self, which: usize) -> f32 {
+        self.skin_is.get(SKIN[which].0).copied().unwrap_or_else(|| super::skin::as_modelled(&self.from, which))
     }
 
     /// The nearest the page before this one can show: for a game from before that reads the same settings.
@@ -128,6 +143,9 @@ impl Person {
         };
         (who.face, who.body) = (sliders(&said["face"]), sliders(&said["body"]));
         who.skin = tone(&said["skin"]["tone"]).unwrap_or(who.skin);
+        let parts = SKIN.iter().filter_map(|(name, _)| Some(((*name).to_owned(), (said["skin"][*name].as_f64()? as f32).clamp(0.0, 1.0))));
+        who.skin_is = parts.collect();
+        who.eyes = tone(&said["eyes"]["color"]);
         let hair = &said["hair"];
         who.hair = tone(&hair["color"]).unwrap_or(who.hair);
         who.cut = one_of(&hair["cut"], &CUTS).unwrap_or(who.cut);
@@ -156,8 +174,10 @@ impl Person {
                 said
             })
             .collect();
+        let mut skin = json!({ "tone": self.skin });
+        self.skin_is.iter().for_each(|(name, v)| skin[name] = json!((*v as f64 * 100.0).round() / 100.0));
         json!({
-            "kit": 1, "name": self.name, "face": face, "body": sliders(&self.body), "skin": { "tone": self.skin },
+            "kit": 1, "name": self.name, "face": face, "body": sliders(&self.body), "skin": skin, "eyes": { "color": self.eyes },
             "hair": { "cut": self.cut, "color": self.hair, "beard": self.beard }, "wears": wears,
         })
     }
@@ -184,10 +204,18 @@ impl Person {
             }
             into.retain(|_, v| *v != 0.0);
         }
-        let mut any = |tones: &[Tone]| tones[((throw() * tones.len() as f32) as usize).min(tones.len() - 1)];
-        (who.skin, who.hair) = (any(&TONES), any(&MANES));
+        let pick = |t: f32, tones: &[Tone]| tones[((t * tones.len() as f32) as usize).min(tones.len() - 1)];
+        (who.skin, who.hair) = (pick(throw(), &TONES), pick(throw(), &MANES));
+        // Red hair and freckles, dark skin and dark eyes go together more often than not.
+        let dark = who.skin.iter().map(|c| *c as u32).sum::<u32>() < 400;
+        who.eyes = Some(if dark { EYES[(throw() * 3.0) as usize] } else { pick(throw(), &EYES) });
+        let two = |t: f32| (t * 50.0).round() / 50.0;
+        let beard = who.beard == "none" && throw() > 0.55;
+        for (name, v) in [("redness", 0.1 + 0.6 * throw()), ("freckles", throw().powi(3)), ("wrinkles", 0.05 + 0.5 * throw() * throw()), ("tired", 0.6 * throw() * throw()), ("stubble", if beard { throw() * 0.7 } else { 0.0 })] {
+            who.skin_is.insert(name.into(), two(v));
+        }
         for g in [&mut who.top, &mut who.legs] {
-            g.dye = Some(any(&DYES));
+            g.dye = Some(pick(throw(), &DYES));
         }
         who.legs.is = LEGS[usize::from(throw() > 0.75)].id.into();
         who.feet.is = FEET[usize::from(throw() > 0.5)].id.into();

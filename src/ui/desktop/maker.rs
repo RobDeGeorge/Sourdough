@@ -13,7 +13,7 @@ use bevy::window::PrimaryWindow;
 
 use super::Panel;
 use super::figure::{Figure, LARGE};
-use super::folk::{BODY, DYES, FACE, FEET, Folk, Garment, LEGS, MANES, MOST, Person, TONES};
+use super::folk::{BODY, DYES, EYES, FACE, FEET, Folk, Garment, LEGS, MANES, MOST, Person, SKIN, TONES};
 use super::keep::Kept;
 use super::look::{Theme, bold, font, glass, gold, ink, muted, pearl, rim, window, words};
 use super::menu::Menu;
@@ -51,6 +51,7 @@ enum Pick {
     Who,
     Head,
     Skin,
+    Eyes,
     Cut,
     Hair,
     Beard,
@@ -62,6 +63,8 @@ enum Pick {
 enum Slide {
     /// By name in the kit; whether of the body.
     Kit(&'static str, bool),
+    /// `folk::SKIN`, by its place there.
+    Skin(usize),
     Worn(Wears),
 }
 
@@ -94,30 +97,31 @@ enum Press {
     Day(bool),
 }
 
-const GROUPS: usize = FACE.len() + 4;
+const GROUPS: usize = FACE.len() + 5;
 
 fn group_name(i: usize) -> &'static str {
     match i {
         0 => "Person",
         i if i <= FACE.len() => FACE[i - 1].name,
-        i => ["Hair", "Body", "Clothes"][i - FACE.len() - 1],
+        i => ["Skin", "Hair", "Body", "Clothes"][i - FACE.len() - 1],
     }
 }
 
 fn rows(group: usize) -> Vec<Row> {
-    let clothes = FACE.len() + 3;
+    let clothes = FACE.len() + 4;
     match group {
         0 => vec![Row::Pick("People", Pick::Who), Row::Pick("Face", Pick::Head), Row::Pick("Skin", Pick::Skin), Row::Slide("Age", Slide::Kit("age", false)), Row::Slide("Build", Slide::Kit("build", true)), Row::Slide("Height", Slide::Kit("height", true))],
         i if i <= FACE.len() => FACE[i - 1].sliders.iter().map(|(name, says)| Row::Slide(says, Slide::Kit(name, false))).collect(),
         i if i == clothes => [("Top", Wears::Top), ("Pants", Wears::Legs), ("Boots", Wears::Feet)].iter().flat_map(|(says, w)| [Row::Pick(says, Pick::Is(*w)), Row::Pick("  Color", Pick::Dye(*w)), Row::Slide("  Wear", Slide::Worn(*w))]).collect(),
         i if i == clothes - 1 => BODY.sliders.iter().map(|(name, says)| Row::Slide(says, Slide::Kit(name, true))).collect(),
+        i if i == FACE.len() + 1 => [Row::Pick("Skin", Pick::Skin)].into_iter().chain(SKIN.iter().enumerate().map(|(k, (_, says))| Row::Slide(says, Slide::Skin(k)))).chain([Row::Pick("Eyes", Pick::Eyes)]).collect(),
         _ => vec![Row::Pick("Hair", Pick::Cut), Row::Pick("Color", Pick::Hair), Row::Pick("Beard", Pick::Beard)],
     }
 }
 
 /// How near one looks at a group: the whole of them, or the face.
 fn nearness(group: usize) -> f32 {
-    if group == 0 || group > FACE.len() + 1 { 0.0 } else { 1.0 }
+    if group == 0 || group > FACE.len() + 2 { 0.0 } else { 1.0 }
 }
 
 fn garment(who: &Person, w: Wears) -> &Garment {
@@ -151,6 +155,7 @@ impl Pick {
             Pick::Who => Offer::People,
             Pick::Head => Offer::Heads,
             Pick::Skin => Offer::Tones(&TONES),
+            Pick::Eyes => Offer::Tones(&EYES),
             Pick::Hair => Offer::Tones(&MANES),
             Pick::Cut => Offer::Styles(&CUTS),
             Pick::Beard => Offer::Styles(&BEARDS),
@@ -177,6 +182,7 @@ impl Pick {
         match self {
             Pick::Who => Some(folk.who),
             Pick::Head => HEADS.iter().position(|h| h.id == who.from),
+            Pick::Eyes => EYES.iter().position(|t| Some(*t) == who.eyes),
             Pick::Skin => TONES.iter().position(|t| *t == who.skin),
             Pick::Hair => MANES.iter().position(|t| *t == who.hair),
             Pick::Cut => style(&CUTS, &who.cut),
@@ -199,6 +205,7 @@ impl Pick {
             Pick::Who => {}
             Pick::Head => who.from = HEADS[i].id.into(),
             Pick::Skin => who.skin = TONES[i],
+            Pick::Eyes => who.eyes = Some(EYES[i]),
             Pick::Hair => who.hair = MANES[i],
             Pick::Cut => who.cut = CUTS[i].id.into(),
             Pick::Beard => who.beard = BEARDS[i].id.into(),
@@ -219,6 +226,7 @@ impl Slide {
     fn now(self, who: &Person) -> f32 {
         match self {
             Slide::Kit(name, body) => if body { &who.body } else { &who.face }.get(name).copied().unwrap_or(0.0),
+            Slide::Skin(k) => who.skin_part(k) * 2.0 - 1.0,
             Slide::Worn(w) => garment(who, w).worn * 2.0 - 1.0,
         }
     }
@@ -235,6 +243,7 @@ impl Slide {
                     all.insert(name.into(), to);
                 }
             }
+            Slide::Skin(k) => _ = who.skin_is.insert(SKIN[k].0.into(), ((to + 1.0) * 50.0).round() / 100.0),
             Slide::Worn(w) => garment_mut(who, w).worn = (to + 1.0) / 2.0,
         }
     }
@@ -242,7 +251,7 @@ impl Slide {
     fn says(self, who: &Person) -> String {
         let v = (self.now(who) * 100.0).round() as i32;
         match self {
-            Slide::Worn(_) => format!("{}%", (v + 100) / 2),
+            Slide::Worn(_) | Slide::Skin(_) => format!("{}%", (v + 100) / 2),
             Slide::Kit("height", _) => {
                 // As one is measured here: in feet.
                 let inches = (172.0 * (1.0 + 0.11 * v as f32 / 100.0) / 2.54).round() as i32;
@@ -307,7 +316,9 @@ impl Draft {
         for row in rows(group) {
             match row {
                 Row::Slide(_, Slide::Worn(w)) => garment_mut(who, w).worn = 0.5,
+                Row::Slide(_, Slide::Skin(k)) => _ = who.skin_is.remove(SKIN[k].0),
                 Row::Slide(_, slide) => slide.put(who, 0.0),
+                Row::Pick(_, Pick::Eyes) => who.eyes = None,
                 Row::Pick(_, Pick::Skin) => who.skin = fresh.skin,
                 Row::Pick(_, Pick::Hair) => who.hair = fresh.hair,
                 Row::Pick(_, Pick::Cut) => who.cut.clone_from(&fresh.cut),
@@ -508,6 +519,8 @@ pub(super) fn pose(draft: &mut Draft, figure: &mut Figure, asked: &[String]) {
     }
     for word in asked {
         match word.as_str() {
+            // `turn-35`: so many degrees.
+            w if w.strip_prefix("turn").is_some_and(|n| n.parse::<f32>().is_ok()) => figure.turn = w[4..].parse::<f32>().unwrap_or(0.0).to_radians(),
             "day" => figure.day = true,
             "side" => figure.turn = 1.35,
             "back" => figure.turn = 2.8,
@@ -949,7 +962,7 @@ mod tests {
             let who = d.folk.now().unwrap().clone();
             let mine = rows(group);
             for row in &mine {
-                if let Row::Slide(_, slide) = row {
+                if let Row::Slide(_, slide @ (Slide::Kit(..) | Slide::Worn(_))) = row {
                     assert_eq!(slide.now(&who), 0.0);
                 }
             }

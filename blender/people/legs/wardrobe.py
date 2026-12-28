@@ -27,22 +27,45 @@ def mesh(s, name, field, color, material="Paint", faces=None):
     q = me.color_attributes[0]; c = np.empty(len(p) * 4, np.float32); q.data.foreach_get("color", c); c = c.reshape(-1, 4); own = ROUGH.get(name, .90); c[:, 3] = own + (.85 - own) * smooth(.75, .35, share); q.data.foreach_set("color", c.ravel())
     ix = np.empty(len(me.loops), int); me.loops.foreach_get("vertex_index", ix); uv = me.uv_layers.new(name="Dye"); uv.data.foreach_set("uv", np.c_[share, worn / 4][ix].astype(np.float32).ravel()); print("DYE", name, "takes %.2f" % share.mean(), flush=True); return me
 sculpt.Clay.mesh = mesh
-for k in ("gansey", "oilskin", "shirt"):
-    t = time.time(); got = upper.make(k)
-    for me in got: me.validate(); hang(me, upper.weights(numbers(me)), upper.NAMES)
-    print("TIME", k, round(time.time() - t), flush=True)
-def glove(k):
-    def W(P): w = np.zeros((len(P), len(upper.NAMES))); far = smooth(-.012, .012, (P - upper.WRI[k]) @ upper.FORE[k]); w[:, upper.AT["hand_" + upper.S[k]]] = far; w[:, upper.AT["fore_" + upper.S[k]]] = 1 - far; return w
-    return W
-for kind in ("grip", "rest"):
-    for k, me in zip((-1, 1), upper.gloves(kind)): hang(me, glove(k)(numbers(me)), upper.NAMES)
+from mathutils.bvhtree import BVHTree
+UNDER, HANDS = [], []
+def tree(me): return BVHTree.FromPolygons([tuple(v.co) for v in me.vertices], [tuple(f.vertices) for f in me.polygons])
+def normals_of(me): N = np.empty(len(me.vertices) * 3); me.vertices.foreach_get("normal", N); return N.reshape(-1, 3)
+def over(me, trees, where, gap, name):
+    """What is worn over something lies outside of it: pushed out where it does not, and softly so."""
+    P = numbers(me); N = np.array([tuple(c.vector) for c in me.corner_normals]); ix = np.empty(len(me.loops), int); me.loops.foreach_get("vertex_index", ix); own = np.zeros_like(P); own[ix] = N; flat = normals_of(me)
+    E = np.empty(len(me.edges) * 2, int); me.edges.foreach_get("vertices", E); E = E.reshape(-1, 2); many = np.maximum(np.bincount(E.ravel(), minlength=len(P)), 1)[:, None]; go = np.zeros_like(P); on = np.nonzero(where(P))[0]
+    def push():
+        worst = 0
+        for t in trees:
+            for i in on:
+                p = P[i] + go[i]; q, n, _, far = t.find_nearest(p, .07)
+                if q is None: continue
+                d = float((p - np.array(q)) @ np.array(n))
+                if d < gap: go[i] += (gap - d) * np.array(n); worst = max(worst, gap - d)
+        return worst
+    for turn in range(5):
+        first = push()
+        for _ in range(4): s = np.zeros_like(go); np.add.at(s, E[:, 0], go[E[:, 1]]); np.add.at(s, E[:, 1], go[E[:, 0]]); go = go * .5 + s / many * .5
+    push(); me.vertices.foreach_set("co", (P + go).ravel()); me.update(); n = own + normals_of(me) - flat; n /= np.maximum(np.linalg.norm(n, axis=1), 1e-9)[:, None]; me.normals_split_custom_set_from_vertices(n.tolist()); print("OVER", name, "pushed at most %.1f mm" % (np.linalg.norm(go, axis=1).max() * 1000), flush=True)
+GAP = dict(Top_Gansey=.008, Top_Oilskin=.012, Top_Shirt=.004, Top_Waistcoat=.011)
+def cuff(P): return np.any([np.linalg.norm(P - upper.WRI[k], axis=1) < .085 for k in (-1, 1)], axis=0)
 def split(me, z, below):
     import bmesh; N = np.empty(len(me.vertices) * 3); me.vertices.foreach_get("normal", N); N = N.reshape(-1, 3); P = numbers(me)
     mid = np.array([P[list(f.vertices)].mean(0)[2] for f in me.polygons]); gone = np.nonzero((mid < z) != below)[0]; new = me.copy(); b = bmesh.new(); b.from_mesh(new); L = b.verts.layers.int.new("was")
     for i, v in enumerate(b.verts): v[L] = i
     b.faces.ensure_lookup_table(); bmesh.ops.delete(b, geom=[b.faces[int(i)] for i in gone], context="FACES"); b.to_mesh(new); b.free(); was = np.empty(len(new.vertices), int); new.attributes["was"].data.foreach_get("value", was); new.normals_split_custom_set_from_vertices(N[was].tolist()); new.attributes.remove(new.attributes["was"]); return new
 for k, f in bottoms.ALL.items():
-    me = f(); ms = [me]
+    me = f(); ms = [me]; UNDER.append(tree(me)) if k in ("work", "oilskin") else None
     if k == "work": hi, lo = split(me, bottoms.CUT, False), split(me, bottoms.CUT, True); me.name = "old"; hi.name, lo.name = "Bottom_Work", "Bottom_Work_Cuffs"; ms = [hi, lo]
     for m in ms: hang(m, rig.weights(numbers(m), k in ("seaboots", "laced")), rig.NAMES)
+def glove(k):
+    def W(P): w = np.zeros((len(P), len(upper.NAMES))); far = smooth(-.012, .012, (P - upper.WRI[k]) @ upper.FORE[k]); w[:, upper.AT["hand_" + upper.S[k]]] = far; w[:, upper.AT["fore_" + upper.S[k]]] = 1 - far; return w
+    return W
+for kind in ("grip", "rest"):
+    for k, me in zip((-1, 1), upper.gloves(kind)): HANDS.append(tree(me)); hang(me, glove(k)(numbers(me)), upper.NAMES)
+for k in ("gansey", "oilskin", "shirt"):
+    t = time.time(); got = upper.make(k)
+    for me in got: me.validate(); over(me, UNDER, lambda P: (P[:, 2] < 1.12) & (np.abs(P[:, 0]) < .235), GAP[me.name], me.name); over(me, HANDS, cuff, .003, me.name + " cuffs") if me.name != "Top_Waistcoat" else None; hang(me, upper.weights(numbers(me)), upper.NAMES)
+    print("TIME", k, round(time.time() - t), flush=True)
 bpy.ops.export_scene.gltf(filepath=str(OUT / "wardrobe.glb"), export_yup=True, export_vertex_color="ACTIVE", export_all_vertex_colors=False, export_skins=True, export_animations=False); bpy.ops.wm.save_as_mainfile(filepath=str(OUT / "wardrobe.blend"), compress=True); print("FILE", (OUT / "wardrobe.glb").stat().st_size >> 10, "KB")

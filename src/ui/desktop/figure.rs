@@ -10,7 +10,9 @@ use std::sync::Arc;
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::camera::{ClearColorConfig, RenderTarget};
 use bevy::core_pipeline::tonemapping::Tonemapping;
+use bevy::asset::RenderAssetUsages;
 use bevy::gltf::GltfAssetLabel;
+use bevy::image::ImageLoaderSettings;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, VertexAttributeValues};
 use bevy::prelude::*;
@@ -19,6 +21,7 @@ use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
 use super::curtain::Waiting;
 use super::folk::Person;
+use super::skin::{LAYERS, Layers, Painted, Wish, paint};
 use super::kit::{Follows, Kit, KitFile, KitLoader, Part};
 use super::someone::{HEADS, linear};
 use super::studio::Studio;
@@ -59,6 +62,7 @@ impl Figure {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Dye {
     Skin,
+    Eye,
     Hair,
     Top(Vec3),
     Legs(Vec3),
@@ -98,8 +102,8 @@ fn pieces(who: &Person) -> Vec<Piece> {
     let skin = || Follows::Skin(who.from.clone());
     let mut all = vec![
         head(0, 0, "Head", skin(), Dye::Skin),
-        head(1, 1, "Eye_0", Follows::Eye(who.from.clone(), 0), Dye::None),
-        head(2, 1, "Eye_1", Follows::Eye(who.from.clone(), 1), Dye::None),
+        head(1, 1, "Eye_0", Follows::Eye(who.from.clone(), 0), Dye::Eye),
+        head(2, 1, "Eye_1", Follows::Eye(who.from.clone(), 1), Dye::Eye),
         head(3, 2, "Lashes", skin(), Dye::None),
     ];
     let hair = || Follows::Hair(who.from.clone());
@@ -151,6 +155,13 @@ enum Slot {
     Lost,
 }
 
+enum Coat {
+    Comes([Handle<Image>; 7]),
+    Ready(Arc<Layers>),
+    /// Then it stays as it is painted in the file of the head.
+    Lost,
+}
+
 /// A piece as somebody wears it.
 struct Worn {
     entity: Entity,
@@ -160,6 +171,7 @@ struct Worn {
 
 struct Shaped {
     who: Person,
+    painted: Option<(Wish, Painted)>,
     pieces: Vec<(Piece, Mesh)>,
     eyes: f32,
     high: f32,
@@ -171,6 +183,10 @@ struct Bench {
     kit: Option<Handle<KitFile>>,
     slots: HashMap<Key, Slot>,
     worn: HashMap<Key, Worn>,
+    /// The skin of a head in layers: on its way, and as bytes.
+    layers: HashMap<String, Coat>,
+    /// What skin and eyes look like now: the skin, its relief, the eyes.
+    coat: Option<(Wish, [Handle<Image>; 3])>,
     work: Option<Task<Option<Shaped>>>,
     /// For whom the last work was begun, and whether that is what is seen.
     asked: Option<Person>,
@@ -227,7 +243,7 @@ fn open_room(
         // What was read stays from the page to the portrait, and goes with the room.
         let kept = std::mem::take(&mut *bench);
         let Some(large) = wanted else { return };
-        *bench = Bench { kit: kept.kit.or_else(|| Some(assets.load("things/people/kit.folk"))), slots: kept.slots, large: wanted, eyes: 1.604, high: 1.72, ..default() };
+        *bench = Bench { kit: kept.kit.or_else(|| Some(assets.load("things/people/kit.folk"))), slots: kept.slots, layers: kept.layers, large: wanted, eyes: 1.604, high: 1.72, ..default() };
         commands.spawn((
             Room,
             Eye,
@@ -277,8 +293,9 @@ fn light(commands: &mut Commands, day: bool) {
             (Vec3::new(-1.0, 1.55, -0.9), [0.55, 0.70, 1.0], 20_000.0, 0.20),
             (Vec3::new(-0.55, 2.0, 0.85), [1.0, 0.62, 0.30], 30_000.0, 0.05),
             (Vec3::new(0.70, 1.8, 0.80), [1.0, 0.66, 0.36], 16_000.0, 0.05),
-            (Vec3::new(0.85, 0.75, -1.35), [1.0, 0.80, 0.60], 42_000.0, 0.20),
-            (Vec3::new(-1.0, 0.6, 0.7), [0.75, 0.75, 1.0], 22_000.0, 0.10),
+            (Vec3::new(0.85, 0.75, -1.35), [1.0, 0.82, 0.64], 120_000.0, 0.25),
+            (Vec3::new(-1.0, 0.6, 0.7), [0.70, 0.76, 1.0], 60_000.0, 0.10),
+            (Vec3::new(-1.5, 1.1, -2.0), [0.62, 0.74, 1.0], 70_000.0, 0.35),
         ]
     };
     for (at, color, much, size) in lamps {
@@ -287,9 +304,23 @@ fn light(commands: &mut Commands, day: bool) {
 }
 
 /// Reads the pieces that are asked for and ties them to the body.
-fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>>, kits: Res<Assets<KitFile>>, mut bench: ResMut<Bench>) {
+fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>>, kits: Res<Assets<KitFile>>, images: Res<Assets<Image>>, mut bench: ResMut<Bench>) {
     let Some(who) = figure.sits.as_ref().or(figure.portrait.as_ref()) else { return };
     let bench = &mut *bench;
+    let coat = bench.layers.entry(who.from.clone()).or_insert_with(|| {
+        // Numbers, not a picture to be drawn: they never go to the card.
+        let load = |l: &str| assets.load_builder().with_settings(|s: &mut ImageLoaderSettings| (s.is_srgb, s.asset_usage) = (false, RenderAssetUsages::MAIN_WORLD)).load(format!("things/people/skin/{}-{l}.png", who.from));
+        Coat::Comes(LAYERS.map(load))
+    });
+    if let Coat::Comes(all) = coat {
+        if all.iter().any(|h| assets.load_state(h).is_failed()) {
+            warn!("the skin of {} cannot be read: it stays as it was painted", who.from);
+            *coat = Coat::Lost;
+        } else if all.iter().all(|h| images.contains(h)) {
+            let read = Layers::read(all.each_ref().map(|h| images.get(h).expect("just seen")));
+            *coat = read.map_or(Coat::Lost, |l| Coat::Ready(Arc::new(l)));
+        }
+    }
     let kit = bench.kit.as_ref().and_then(|k| kits.get(k)).map(|k| k.0.clone());
     for piece in pieces(who) {
         let slot = bench.slots.entry(key(&piece)).or_insert_with(|| {
@@ -348,8 +379,13 @@ fn tied(kit: &Kit, mut mesh: Mesh, follows: Follows) -> Option<(Part, Mesh)> {
     Some((Part::new(kit, follows, points, normals, colors, dye, flat.as_chunks::<3>().0.to_vec()), mesh))
 }
 
-fn work_out(kit: &Kit, who: Person, parts: Vec<(Piece, Arc<(Part, Mesh)>)>) -> Option<Shaped> {
+fn work_out(kit: &Kit, who: Person, parts: Vec<(Piece, Arc<(Part, Mesh)>)>, layers: Option<Arc<Layers>>, before: Option<Wish>) -> Option<Shaped> {
     let begun = std::time::Instant::now();
+    let wish = Wish::of(&who);
+    let painted = layers.filter(|_| before.as_ref() != Some(&wish)).map(|l| {
+        let painted = paint(&l, &wish, before.as_ref());
+        (wish, painted)
+    });
     let goes = kit.goes(&who)?;
     let pieces: Vec<_> = parts
         .into_iter()
@@ -372,7 +408,7 @@ fn work_out(kit: &Kit, who: Person, parts: Vec<(Piece, Arc<(Part, Mesh)>)>) -> O
             (piece, mesh)
         })
         .collect();
-    Some(Shaped { eyes: goes.eyes_at(), high: goes.high(), who, pieces, took: begun.elapsed().as_secs_f32() * 1000.0 })
+    Some(Shaped { eyes: goes.eyes_at(), high: goes.high(), who, painted, pieces, took: begun.elapsed().as_secs_f32() * 1000.0 })
 }
 
 /// Works out the newest wish, and puts on what was worked out.
@@ -383,7 +419,7 @@ fn shape(
     (mut figure, mut studio): (ResMut<Figure>, ResMut<Studio>),
     mut bench: ResMut<Bench>,
     kits: Res<Assets<KitFile>>,
-    (mut meshes, mut paints): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
+    (mut meshes, mut paints, mut images): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>, ResMut<Assets<Image>>),
     sitter: Option<Single<Entity, With<Sitter>>>,
     programs: Option<Res<Waiting>>,
 ) {
@@ -397,7 +433,7 @@ fn shape(
             (bench.eyes, bench.high, bench.seen) = (done.eyes, done.high, true);
             bench.since = time.elapsed_secs();
             figure.shown = Some((done.who.clone(), done.took));
-            put_on(&mut commands, bench, *sitter, done, &mut meshes, &mut paints);
+            put_on(&mut commands, bench, *sitter, done, &mut meshes, &mut paints, &mut images);
         }
     }
     if bench.work.is_none() && bench.asked.as_ref() != Some(&who) {
@@ -411,8 +447,14 @@ fn shape(
                 _ => return,
             }
         }
+        let layers = match bench.layers.get(&who.from) {
+            Some(Coat::Ready(layers)) => Some(layers.clone()),
+            Some(Coat::Lost) => None,
+            _ => return,
+        };
+        let before = bench.coat.as_ref().map(|c| c.0.clone());
         bench.asked = Some(who.clone());
-        bench.work = Some(AsyncComputeTaskPool::get().spawn(async move { work_out(&kit, who, parts) }));
+        bench.work = Some(AsyncComputeTaskPool::get().spawn(async move { work_out(&kit, who, parts, layers, before) }));
     }
     // Taken too early it would be an empty room: right after a start the card is still busy.
     if !bench.seen || bench.work.is_some() || programs.is_some_and(|p| !p.over()) {
@@ -423,7 +465,12 @@ fn shape(
     }
 }
 
-fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shaped, meshes: &mut Assets<Mesh>, paints: &mut Assets<StandardMaterial>) {
+fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shaped, meshes: &mut Assets<Mesh>, paints: &mut Assets<StandardMaterial>, images: &mut Assets<Image>) {
+    if let Some((wish, new)) = done.painted {
+        let relief = new.relief.map(|r| images.add(r)).or_else(|| bench.coat.as_ref().map(|c| c.1[1].clone())).unwrap_or_default();
+        bench.coat = Some((wish, [images.add(new.skin), relief, images.add(new.eye)]));
+    }
+    let coat = bench.coat.as_ref().filter(|_| matches!(bench.layers.get(&done.who.from), Some(Coat::Ready(_)))).map(|c| &c.1);
     let head = HEADS.iter().find(|h| h.id == done.who.from).unwrap_or(&HEADS[0]);
     let keys: Vec<Key> = done.pieces.iter().map(|(p, _)| key(p)).collect();
     bench.worn.retain(|k, worn| {
@@ -437,7 +484,13 @@ fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shap
         let key = key(&piece);
         let Some(Slot::Ready(_, made)) = bench.slots.get(&key) else { continue };
         let Some(mut paint) = paints.get(made).cloned() else { continue };
+        match (piece.dye, coat) {
+            (Dye::Skin, Some([skin, relief, _])) if piece.called == "Head" => (paint.base_color_texture, paint.normal_map_texture) = (Some(skin.clone()), Some(relief.clone())),
+            (Dye::Eye, Some([.., eye])) => paint.base_color_texture = Some(eye.clone()),
+            _ => {}
+        }
         let times = match piece.dye {
+            Dye::Skin if coat.is_some() => Vec3::ONE,
             Dye::Skin => linear(done.who.skin) / Vec3::from(head.tone),
             Dye::Hair => linear(done.who.hair) / HAIR,
             _ => Vec3::ONE,
@@ -449,7 +502,7 @@ fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shap
         }
         if let Some(worn) = bench.worn.get(&key) {
             _ = meshes.insert(worn.shape.id(), mesh);
-            if paints.get(&worn.paint).is_some_and(|was| was.base_color != paint.base_color) {
+            if paints.get(&worn.paint).is_some_and(|was| was.base_color != paint.base_color || was.base_color_texture != paint.base_color_texture || was.normal_map_texture != paint.normal_map_texture) {
                 _ = paints.insert(worn.paint.id(), paint);
             }
         } else {

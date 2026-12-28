@@ -1,0 +1,237 @@
+//! Colours the skin and the eyes of somebody, from pictures that hold each thing by itself: how much blood shows, where
+//! freckles, folds, brows and stubble are (blender/people/kit/skin.py says which is in which). So a skin of any
+//! tone can be old, freckled or flushed, and brows are as the hair is.
+//!
+//! It is done beside the game, on the processor, and only when something of it changes: what is drawn is one ordinary picture.
+
+use bevy::asset::RenderAssetUsages;
+use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
+use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+
+use super::folk::Person;
+use super::someone::linear;
+
+/// The files of a head: `assets/things/people/skin/<head>-<this>.png`.
+pub const LAYERS: [&str; 7] = ["a", "b", "c", "d", "r", "e", "i"];
+
+/// What a head was modelled with, 0 to 1: `people/*.json`.
+pub struct Own {
+    id: &'static str,
+    /// As `SKIN` in `folk.rs`: redness, freckles, wrinkles, tired, stubble.
+    much: [f32; 5],
+    eye: [[f32; 3]; 2],
+}
+
+const OWN: [Own; 3] = [
+    Own { id: "mara", much: [0.55, 0.45, 0.35, 0.30, 0.0], eye: [[0.055, 0.088, 0.085], [0.14, 0.135, 0.085]] },
+    Own { id: "fisher", much: [0.90, 0.25, 0.70, 0.50, 0.0], eye: [[0.045, 0.085, 0.125], [0.11, 0.16, 0.19]] },
+    Own { id: "sailor", much: [0.20, 0.05, 0.05, 0.10, 0.0], eye: [[0.022, 0.011, 0.007], [0.055, 0.026, 0.013]] },
+];
+
+fn own(head: &str) -> &'static Own {
+    OWN.iter().find(|o| o.id == head).unwrap_or(&OWN[0])
+}
+
+/// How much of one of `folk::SKIN` shows if nobody has said.
+pub fn as_modelled(head: &str, which: usize) -> f32 {
+    own(head).much[which]
+}
+
+/// All that a picture depends on.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Wish {
+    head: String,
+    tone: Vec3,
+    hair: Vec3,
+    /// Whether hair grows on the head at all, or it is shaved: then only a shadow is left.
+    much: [f32; 5],
+    eye: [Vec3; 2],
+}
+
+impl Wish {
+    pub fn of(who: &Person) -> Self {
+        let mut much: [f32; 5] = std::array::from_fn(|i| who.skin_part(i));
+        // Years write themselves into a face, and take themselves out of it.
+        let age = who.face.get("age").copied().unwrap_or(0.0);
+        for (i, by) in [(2, 0.85), (3, 0.45)] {
+            much[i] = if age > 0.0 { much[i] + (1.0 - much[i]) * by * age } else { much[i] * (1.0 + 0.9 * age) };
+        }
+        let own = own(&who.from);
+        let eye = who.eyes.map_or(own.eye.map(Vec3::from), |t| [linear(t) * 0.70, linear(t) * 1.75]);
+        Self { head: who.from.clone(), tone: linear(who.skin), hair: linear(who.hair), much, eye }
+    }
+
+    /// Whether the light falls as on the other, so that its picture can stay.
+    pub fn same_relief(&self, other: &Self) -> bool {
+        self.head == other.head && self.much[2] == other.much[2]
+    }
+}
+
+/// The pictures of a head as bytes, four to a dot.
+pub struct Layers {
+    size: UVec2,
+    fine: UVec2,
+    eye: UVec2,
+    skin: [Vec<u8>; 4],
+    relief: Vec<u8>,
+    eyes: [Vec<u8>; 2],
+}
+
+impl Layers {
+    pub fn read(mut images: [&Image; 7]) -> Option<Self> {
+        let bytes = |i: &Image| i.data.clone().filter(|d| d.len() == (i.width() * i.height() * 4) as usize);
+        let [a, b, c, d, r, e, i] = &mut images;
+        if [&b, &c, &d].iter().any(|x| x.size() != a.size()) || e.size() != i.size() {
+            return None;
+        }
+        Some(Self { size: a.size(), fine: r.size(), eye: e.size(), skin: [bytes(a)?, bytes(b)?, bytes(c)?, bytes(d)?], relief: bytes(r)?, eyes: [bytes(e)?, bytes(i)?] })
+    }
+}
+
+fn byte(v: f32) -> u8 {
+    (v * 255.0 + 0.5) as u8
+}
+
+/// Light to the numbers of a picture, quickly: 4096 steps are finer than those have.
+fn table() -> Vec<u8> {
+    (0..=4096).map(|i| byte(Color::linear_rgb(i as f32 / 4096.0, 0.0, 0.0).to_srgba().red)).collect()
+}
+
+/// Each half as large as the one before, down to 4 dots, or fine things flicker from afar.
+fn smaller(mut data: Vec<u8>, size: UVec2, each: usize) -> (Vec<u8>, u32) {
+    let (mut wide, mut high, mut from, mut many) = (size.x as usize, size.y as usize, 0, 1);
+    while wide >= 8 && high >= 8 {
+        let (w, h) = (wide / 2, high / 2);
+        let next = data.len();
+        data.reserve(w * h * each);
+        for y in 0..h {
+            for x in 0..w {
+                for k in 0..each {
+                    let at = |x: usize, y: usize| data[from + (y * wide + x) * each + k] as u32;
+                    let sum = at(2 * x, 2 * y) + at(2 * x + 1, 2 * y) + at(2 * x, 2 * y + 1) + at(2 * x + 1, 2 * y + 1);
+                    data.push(((sum + 2) / 4) as u8);
+                }
+            }
+        }
+        (wide, high, from, many) = (w, h, next, many + 1);
+    }
+    (data, many)
+}
+
+fn picture(data: Vec<u8>, size: UVec2, each: usize, format: TextureFormat) -> Image {
+    let (data, many) = smaller(data, size, each);
+    let mut image = Image::new_uninit(Extent3d { width: size.x, height: size.y, depth_or_array_layers: 1 }, TextureDimension::D2, format, RenderAssetUsages::RENDER_WORLD);
+    image.texture_descriptor.mip_level_count = many;
+    image.data = Some(data);
+    // Once round the head: what goes over the edge begins anew.
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor { address_mode_u: ImageAddressMode::Repeat, mag_filter: ImageFilterMode::Linear, min_filter: ImageFilterMode::Linear, mipmap_filter: ImageFilterMode::Linear, anisotropy_clamp: 4, ..default() });
+    image
+}
+
+pub struct Painted {
+    pub skin: Image,
+    /// Not if the one of before still holds.
+    pub relief: Option<Image>,
+    pub eye: Image,
+}
+
+pub fn paint(from: &Layers, wish: &Wish, before: Option<&Wish>) -> Painted {
+    let relief = (!before.is_some_and(|b| b.same_relief(wish))).then(|| relief(from, wish.much[2]));
+    Painted { skin: skin(from, wish), relief, eye: eye(from, wish) }
+}
+
+fn skin(from: &Layers, wish: &Wish) -> Image {
+    let [red, freckles, lines, tired, stubble] = wish.much;
+    let (tone, table) = (wish.tone, table());
+    // The darker a skin, the less of the blood under it is seen, and the nearer its lips are to it.
+    let light = smooth(0.02, 0.40, tone.dot(Vec3::new(0.21, 0.72, 0.07)));
+    let lips = tone * Vec3::new(1.13, 0.81, 1.00).lerp(Vec3::new(0.78, 0.44, 0.52), light);
+    let flush = tone * Vec3::new(1.04, 0.70, 0.66).lerp(Vec3::new(1.02, 0.52, 0.49), light);
+    let vein = tone * Vec3::new(0.95, 0.42, 0.42);
+    let under = tone * Vec3::new(0.80, 0.65, 0.66);
+    let mole = tone * Vec3::new(0.30, 0.20, 0.17);
+    let (brow, root) = (wish.hair * 0.80, wish.hair * 0.90);
+    // Hair that has just been cut shows its skin between.
+    let shadow = tone * 0.35 + wish.hair * 0.45;
+    let to = |v: f32| v / 255.0;
+    let [a, b, c, d] = &from.skin;
+    let mut out = Vec::with_capacity(a.len() * 4 / 3 + 64);
+    for (((a, b), c), d) in a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0).zip(c.as_chunks::<4>().0).zip(d.as_chunks::<4>().0) {
+        let [a, b, c, d] = [a, b, c, d].map(|q| q.map(|v| to(v as f32)));
+        let mut q = tone * Vec3::new(a[0], a[1], a[2]) * 2.0;
+        q = q.lerp(flush, b[0] * red);
+        q = q.lerp(vein, b[1] * 0.5 * lines * red);
+        q = q.lerp(under, b[2] * 0.7 * tired);
+        q *= Vec3::ONE - Vec3::new(0.36, 0.50, 0.60) * (b[3] * freckles);
+        q = q.lerp(mole, d[2]);
+        q = q.lerp(lips * (d[3] * 2.0), a[3]);
+        q *= Vec3::ONE - Vec3::new(0.24, 0.32, 0.32) * (c[3] * lines);
+        q = q.lerp(shadow, c[2] * stubble * 0.85);
+        q = q.lerp(root, c[1] * 0.85);
+        q = q.lerp(brow, c[0]);
+        q = q.lerp(Vec3::new(0.50, 0.235, 0.190), d[0]);
+        q = q.lerp(Vec3::new(0.055, 0.028, 0.022), d[1]);
+        let q = (q.clamp(Vec3::ZERO, Vec3::ONE) * 4096.0).as_uvec3();
+        out.extend([table[q.x as usize], table[q.y as usize], table[q.z as usize], 255]);
+    }
+    picture(out, from.size, 4, TextureFormat::Rgba8UnormSrgb)
+}
+
+/// Two numbers to a dot: how far it leans to the side and up. The engine works out the third.
+fn relief(from: &Layers, lines: f32) -> Image {
+    let slope = |v: u8| v as f32 * (2.0 / 255.0) - 1.0;
+    let mut out = Vec::with_capacity(from.relief.len() * 2 / 3 + 64);
+    for r in from.relief.as_chunks::<4>().0 {
+        let lean = Vec2::new(slope(r[0]) + slope(r[2]) * lines, slope(r[1]) + slope(r[3]) * lines);
+        let lean = lean / (1.0 + lean.length_squared()).sqrt();
+        out.extend([byte(lean.x * 0.5 + 0.5), byte(lean.y * 0.5 + 0.5)]);
+    }
+    picture(out, from.fine, 2, TextureFormat::Rg8Unorm)
+}
+
+fn eye(from: &Layers, wish: &Wish) -> Image {
+    let ([outer, inner], table) = (wish.eye, table());
+    let mut out = Vec::with_capacity(from.eyes[0].len() * 4 / 3 + 64);
+    for (e, i) in from.eyes[0].as_chunks::<4>().0.iter().zip(from.eyes[1].as_chunks::<4>().0) {
+        let [e, i] = [e, i].map(|q| q.map(|v| v as f32 / 255.0));
+        let iris = (inner.lerp(outer, i[0]) * (i[1] * 2.0)).lerp(outer * 0.22, i[2]).lerp(Vec3::new(0.0035, 0.003, 0.003), i[3]);
+        let q = (Vec3::new(e[0], e[1], e[2]).lerp(iris, e[3]).clamp(Vec3::ZERO, Vec3::ONE) * 4096.0).as_uvec3();
+        out.extend([table[q.x as usize], table[q.y as usize], table[q.z as usize], 255]);
+    }
+    picture(out, from.eye, 4, TextureFormat::Rgba8UnormSrgb)
+}
+
+fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::someone::HEADS;
+    use super::*;
+
+    #[test]
+    fn every_head_has_its_pictures_and_numbers() {
+        for head in &HEADS {
+            assert_eq!(own(head.id).id, head.id);
+            let size = |l: &str| image::image_dimensions(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/things/people/skin/{}-{l}.png", head.id))).unwrap();
+            assert!(["b", "c", "d"].iter().all(|l| size(l) == size("a")));
+            assert_eq!(size("e"), size("i"));
+        }
+    }
+
+    #[test]
+    fn a_picture_and_all_smaller_ones_are_as_long_as_the_card_expects() {
+        let (data, many) = smaller(vec![7; 64 * 32 * 2], UVec2::new(64, 32), 2);
+        assert_eq!((data.len(), many), ((64 * 32 + 32 * 16 + 16 * 8 + 8 * 4) * 2, 4));
+        assert!(data.iter().all(|v| *v == 7));
+    }
+
+    #[test]
+    fn years_bring_lines_and_take_them() {
+        let with = |age: f32| Wish::of(&Person { face: [("age".to_string(), age)].into(), ..default() }).much[2];
+        assert!(with(1.0) > with(0.3) && with(0.3) > with(0.0) && with(0.0) > with(-1.0) && with(1.0) <= 1.0);
+    }
+}

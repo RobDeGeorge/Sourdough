@@ -73,13 +73,15 @@ fn take(mut commands: Commands, mut album: ResMut<Album>, mut draft: ResMut<Draf
         return;
     };
     album.stands += 1;
-    if album.stands == 12 {
+    // The first ones wait for what the card has never drawn before.
+    let settled = if album.at == 0 { 150 } else { 12 };
+    if album.stands == settled {
         info!("{}: shaped in {took:.1} ms", shot.name);
         let of = if shot.page { picture.map_or_else(Screenshot::primary_window, |p| Screenshot::image(p.0.clone())) } else { Screenshot::image(figure.picture.clone()) };
         let dir = std::env::var("MINDTIDE_SHOTS").unwrap_or_else(|_| "target/people".into());
         commands.spawn(of).observe(save_to_disk(format!("{dir}/{:03}-{}.png", album.at, shot.name)));
     }
-    if album.stands > 14 {
+    if album.stands > settled + 2 {
         (album.at, album.stands) = (album.at + 1, 0);
     }
 }

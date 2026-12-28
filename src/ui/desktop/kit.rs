@@ -26,6 +26,14 @@ const TALLER: f32 = 0.11;
 const EYES: f32 = 1.604;
 const FRONT: f32 = 0.0776;
 
+/// So many sliders of one group may be at their ends at once, counted as the square root of their squares.
+const TOGETHER: f32 = 1.5;
+/// Where the arms hang from, and how far they are brought in from how clothes are cut: radians.
+const SHOULDER: Vec3 = Vec3::new(0.165, 1.345, 0.016);
+const ARMS_IN: f32 = 0.27;
+/// The pieces that are arm, in `sliders.py: dressed`.
+const ARMS: [[u8; 3]; 2] = [[4, 5, 6], [10, 11, 12]];
+
 /// Which points a slider moves, and how far.
 #[derive(Default)]
 struct Move {
@@ -34,6 +42,7 @@ struct Move {
 }
 
 struct Slider {
+    group: String,
     body: bool,
     more: Move,
     less: Move,
@@ -72,6 +81,8 @@ pub struct Kit {
     piece: Vec<u8>,
     turns: Vec<Mat3>,
     beside: Vec<Vec<u16>>,
+    /// How much of each point hangs from a shoulder.
+    arm: Arc<Vec<Vec3>>,
 }
 
 #[derive(Deserialize)]
@@ -184,9 +195,11 @@ impl Kit {
         if piece.iter().any(|p| *p as usize >= turns.len()) {
             return None;
         }
-        Some(Self {
+        let arm = piece.iter().map(|p| Vec3::X * f32::from(u8::from(ARMS.iter().flatten().any(|a| a == p)))).collect();
+        let mut kit = Self {
+            arm: Arc::new(vec![]),
             base: points(info.base)?,
-            sliders: info.sliders.iter().map(|s| Some((s.name.clone(), Slider { body: s.group == "Body", more: end(&s.more)?, less: end(&s.less)? }))).collect::<Option<_>>()?,
+            sliders: info.sliders.iter().map(|s| Some((s.name.clone(), Slider { group: s.group.clone(), body: s.group == "Body", more: end(&s.more)?, less: end(&s.less)? }))).collect::<Option<_>>()?,
             corners: info.corners.iter().map(|c| Some((c.name.clone(), moves(&c.at)?))).collect::<Option<_>>()?,
             heads: info.heads.iter().map(|h| Some((h.id.clone(), Head { points: points(h.points)?, own: Macros { woman: h.woman, age: h.age, muscle: h.muscle, weight: h.weight, roots: h.roots } }))).collect::<Option<_>>()?,
             eyes: [group("eye_l")?, group("eye_r")?],
@@ -197,7 +210,11 @@ impl Kit {
             piece,
             turns,
             beside,
-        })
+        };
+        let mut arm: Vec<Vec3> = arm;
+        kit.calm(&mut arm, 8);
+        kit.arm = Arc::new(arm);
+        Some(kit)
     }
 
     /// Whether there is such a slider, of the face or of the body.
@@ -237,10 +254,14 @@ impl Kit {
 
     /// How far every point goes for the sliders of the kit alone.
     fn slid(&self, sliders: &BTreeMap<String, f32>, body: bool, into: &mut [Vec3]) {
-        for (name, v) in sliders {
-            let Some(slider) = self.sliders.get(name).filter(|s| s.body == body && v.is_finite()) else { continue };
-            let end = if *v > 0.0 { &slider.more } else { &slider.less };
-            end.at.iter().zip(&end.by).for_each(|(i, by)| into[*i as usize] += *by * v.abs().min(1.0));
+        // One or two may go to their ends. Many of one place together would fold it up, so they share.
+        let mut much: HashMap<&str, f32> = HashMap::new();
+        let known = || sliders.iter().filter_map(|(name, v)| self.sliders.get(name).filter(|s| s.body == body && v.is_finite()).map(|s| (s, v.clamp(-1.0, 1.0))));
+        known().for_each(|(s, v)| *much.entry(&s.group).or_default() += v * v);
+        for (slider, v) in known() {
+            let v = v / (much[slider.group.as_str()].sqrt() / TOGETHER).max(1.0);
+            let end = if v > 0.0 { &slider.more } else { &slider.less };
+            end.at.iter().zip(&end.by).for_each(|(i, by)| into[*i as usize] += *by * v.abs());
         }
     }
 
@@ -276,6 +297,7 @@ impl Kit {
             face.iter_mut().zip(is.iter().zip(&was)).for_each(|(d, (is, was))| *d = *is - *was);
         }
         self.slid(&who.face, false, &mut face);
+        self.calm(&mut face, 2);
         let eyes = self.eyes.each_ref().map(|eye| {
             let ball = |at: &dyn Fn(usize) -> Vec3| {
                 let mid = eye.iter().map(|i| at(*i as usize)).sum::<Vec3>() / eye.len().max(1) as f32;
@@ -310,7 +332,7 @@ impl Kit {
         let mut collar = (Vec3::ZERO, 0.0_f32);
         self.dressed.iter().zip(&body).filter(|(p, _)| ring(**p)).for_each(|(_, d)| collar = (collar.0 + *d, collar.1 + 1.0));
         let collar = Vec3::new(0.0, 1.0, 1.0) * collar.0 / collar.1.max(1.0);
-        Some(Goes { face, eyes, body, collar, size, wide })
+        Some(Goes { face, eyes, body, collar, size, wide, arm: self.arm.clone(), arms_in: ARMS_IN * (1.0 - 0.5 * build.max(0.0)) })
     }
 
     fn calm(&self, moves: &mut Vec<Vec3>, times: usize) {
@@ -398,6 +420,8 @@ pub struct Goes {
     collar: Vec3,
     size: f32,
     wide: f32,
+    arm: Arc<Vec<Vec3>>,
+    arms_in: f32,
 }
 
 impl Goes {
@@ -434,6 +458,9 @@ impl Goes {
                     let d = by(&self.body, k).lerp(self.collar, collar);
                     let wide = self.wide + (1.0 - self.wide) * collar;
                     let q = *p + d;
+                    let side = p.x.signum();
+                    let from = SHOULDER * Vec3::new(side, 1.0, 1.0);
+                    let q = from + Quat::from_rotation_z(-side * self.arms_in * by(&self.arm, k).x) * (q - from);
                     Vec3::new(q.x * wide, q.y * self.size, q.z * wide)
                 })
                 .collect(),

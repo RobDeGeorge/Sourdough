@@ -25,6 +25,7 @@ mod kit;
 mod maker;
 mod person;
 mod place;
+mod skin;
 mod sky;
 mod someone;
 mod studio;
