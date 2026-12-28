@@ -75,66 +75,66 @@ pub struct FlowersRecipe {
 impl Default for FlowersRecipe {
     fn default() -> Self {
         Self {
-            seen: [8.0, 24.0, 130.0],
-            dots: [1.35, 0.6],
-            by_path: [0.10, 4.0],
+            seen: [7.0, 22.0, 130.0],
+            dots: [2.1, 1.0],
+            by_path: [0.13, 4.0],
             shade: [0.3, 2.6],
             places: vec![[-14.0, 34.0, 30.0]],
-            elsewhere: 0.35,
-            stem: [0.085, 0.140, 0.030],
-            leaf: [0.045, 0.105, 0.018],
+            elsewhere: 0.22,
+            stem: [0.085, 0.14, 0.03],
+            leaf: [0.026, 0.062, 0.012],
             wind: 1.0,
             thrift: FlowerRecipe {
-                plants: 3.0,
+                plants: 5.0,
                 drift: 5.5,
-                open: 0.60,
+                open: 0.58,
                 tall: [0.14, 0.12],
-                heads: [6.0, 14.0],
+                heads: [6.0, 12.0],
                 wide: 0.0125,
                 withered: 0.14,
-                dark: [0.46, 0.17, 0.40],
-                light: [0.70, 0.38, 0.64],
+                dark: [0.52, 0.16, 0.44],
+                light: [0.78, 0.36, 0.68],
                 heart: [0.55, 0.24, 0.48],
-                dead: [0.50, 0.35, 0.22],
+                dead: [0.5, 0.35, 0.22],
             },
             daisy: FlowerRecipe {
-                plants: 4.5,
+                plants: 7.5,
                 drift: 8.0,
-                open: 0.54,
-                tall: [0.30, 0.26],
+                open: 0.55,
+                tall: [0.3, 0.26],
                 heads: [2.0, 4.0],
                 wide: 0.024,
                 withered: 0.05,
                 dark: [0.62, 0.62, 0.58],
-                light: [0.84, 0.84, 0.80],
-                heart: [0.80, 0.46, 0.012],
+                light: [0.84, 0.84, 0.8],
+                heart: [0.8, 0.46, 0.012],
                 dead: [0.22, 0.16, 0.07],
             },
             buttercup: FlowerRecipe {
-                plants: 4.0,
+                plants: 7.0,
                 drift: 7.0,
-                open: 0.56,
+                open: 0.55,
                 tall: [0.26, 0.24],
                 heads: [3.0, 5.0],
-                wide: 0.0125,
+                wide: 0.0145,
                 withered: 0.06,
                 dark: [0.72, 0.36, 0.004],
-                light: [0.90, 0.62, 0.008],
-                heart: [0.66, 0.40, 0.010],
-                dead: [0.10, 0.14, 0.03],
+                light: [0.9, 0.62, 0.008],
+                heart: [0.66, 0.4, 0.01],
+                dead: [0.1, 0.14, 0.03],
             },
             trefoil: FlowerRecipe {
-                plants: 3.5,
+                plants: 5.0,
                 drift: 4.0,
-                open: 0.60,
+                open: 0.59,
                 tall: [0.09, 0.09],
                 heads: [6.0, 10.0],
-                wide: 0.0125,
+                wide: 0.0135,
                 withered: 0.06,
-                dark: [0.84, 0.50, 0.006],
-                light: [0.92, 0.68, 0.020],
+                dark: [0.84, 0.5, 0.006],
+                light: [0.92, 0.68, 0.02],
                 heart: [0.72, 0.18, 0.012],
-                dead: [0.16, 0.10, 0.04],
+                dead: [0.16, 0.1, 0.04],
             },
         }
     }
@@ -287,7 +287,7 @@ pub(super) fn plant(commands: &mut Commands, meshes: &mut Assets<Mesh>, painted:
     let mut drawn = [0; 3];
     for (key, plants) in &plots {
         if drawn.iter().sum::<usize>() > MOST_TRIANGLES {
-            warn!("flowers: the recipe asks for more than {MOST_TRIANGLES} triangles; the rest is left out");
+            warn!("flowers: the recipe asks for more than {MOST_TRIANGLES} triangles; the rest is left out: {drawn:?} so far, {} plants in {} plots", spots.len(), plots.len());
             break;
         }
         let high = plants.iter().map(|p| p.at.y).sum::<f32>() / plants.len() as f32 + 0.2;
@@ -418,7 +418,7 @@ impl<'a> Shape<'a> {
         let thick = if self.simple == 0 { 0.0011 } else { 0.0022 };
         let side = Vec3::new((own * 40.0).cos(), 0.0, (own * 40.0).sin());
         let color = Vec3::from(self.recipe.stem) * (0.75 + 0.5 * own);
-        let steps = if self.simple == 0 { 3 } else { 1 };
+        let steps = if self.simple == 0 { 2 } else { 1 };
         let first = self.positions.len() as u32;
         for i in 0..=steps {
             let t = i as f32 / steps as f32;
@@ -438,8 +438,8 @@ impl<'a> Shape<'a> {
     fn leaves(&mut self, spot: &Spot, root: Vec3, spread: f32) {
         let r = |i: u32| pseudo_rand(spot.seed.wrapping_mul(211).wrapping_add(700 + i));
         let (many, long, wide, rise) = match spot.kind {
-            Kind::Thrift => ([34, 12], 0.085, 0.0020, 0.85),
-            Kind::Trefoil => ([30, 10], 0.022, 0.0075, 0.35),
+            Kind::Thrift => ([22, 7], 0.085, 0.0028, 0.85),
+            Kind::Trefoil => ([20, 6], 0.026, 0.0092, 0.35),
             Kind::Daisy => ([7, 3], 0.075, 0.0085, 0.55),
             Kind::Buttercup => ([9, 4], 0.070, 0.0130, 0.70),
         };
@@ -500,17 +500,17 @@ impl<'a> Shape<'a> {
             return;
         }
         self.dome(head, -size * 0.55, size * 0.62, size * 0.9, 6, [Vec3::from(f.dead) * 0.35, tones[0] * 0.8]);
-        for i in 0..16u32 {
+        for i in 0..12u32 {
             // Evenly over the upper two thirds of a ball.
-            let up = 1.0 - 1.25 * (i as f32 + 0.5) / 16.0;
+            let up = 1.0 - 1.25 * (i as f32 + 0.5) / 12.0;
             let out = head.out(i as f32 * 2.4 + own * 9.0) * (1.0 - up * up).max(0.0).sqrt() + head.face * up;
             let own = pseudo_rand(i.wrapping_mul(37).wrapping_add((own * 1e6) as u32));
             let side = out.cross(head.face + head.side * 0.3).normalize_or(head.side);
             let over_way = side.cross(out);
             let at = head.at + out * size * (0.62 + 0.12 * own);
-            for turn in [0.3 + own, 2.4 + own, 4.5 + own] {
+            for turn in [0.3 + own, 3.3 + own] {
                 let way = side * f32::cos(turn) + over_way * f32::sin(turn);
-                self.petal(at, at + (way * 0.52 + out * 0.42) * size, way.cross(out) * size * 0.24, out, [tones[0], tones[1] * (0.85 + 0.25 * own)], head.sway);
+                self.petal(at, at + (way * 0.60 + out * 0.42) * size, way.cross(out) * size * 0.34, out, [tones[0], tones[1] * (0.85 + 0.25 * own)], head.sway);
             }
         }
     }
@@ -527,8 +527,8 @@ impl<'a> Shape<'a> {
             self.dome(head, size * 0.07, eye * 1.1, eye * 0.35, 4, [gold * 0.8, gold]);
             return;
         }
-        self.dome(head, 0.0, eye, eye * 0.42, 8, [gold * 0.62, gold]);
-        let petals = 17 + (own * 6.0) as u32;
+        self.dome(head, 0.0, eye, eye * 0.42, 7, [gold * 0.62, gold]);
+        let petals = 13 + (own * 5.0) as u32;
         for i in 0..petals {
             let luck = pseudo_rand(i.wrapping_mul(53).wrapping_add((own * 1e6) as u32));
             let angle = (i as f32 + 0.35 * luck) * TAU / petals as f32;
@@ -536,7 +536,7 @@ impl<'a> Shape<'a> {
             // Some hang, some rise, no two alike.
             let lift = head.face * (0.16 * (luck - 0.65) + 0.05 * (i % 2) as f32) * size;
             let tip = head.at + out * size * (0.88 + 0.2 * luck) + lift;
-            self.petal(head.at + out * eye * 0.7, tip, out.cross(head.face) * size * 0.115, head.face - out * 0.25 * (luck - 0.3), [Vec3::from(f.dark), Vec3::from(f.light)], head.sway);
+            self.petal(head.at + out * eye * 0.7, tip, out.cross(head.face) * size * 0.145, head.face - out * 0.25 * (luck - 0.3), [Vec3::from(f.dark), Vec3::from(f.light)], head.sway);
         }
     }
 
@@ -637,6 +637,11 @@ mod tests {
                 assert!(triangles < [2200, 260, 60][simple], "{kind:?} {simple}: {triangles}");
             }
         }
+    }
+
+    #[test]
+    fn the_file_is_the_usual() {
+        assert_eq!(from_file::<FlowersRecipe>(), FlowersRecipe::default());
     }
 
     #[test]
