@@ -20,7 +20,7 @@ use crate::state::NotYet;
 /// Pictures in a row with nothing left to wait for: the card is told of a view some pictures late.
 const QUIET: u32 = 12;
 /// Rather a thing that comes late than a loader for ever.
-const LONGEST: f32 = 40.0;
+const LONGEST: f32 = 150.0;
 
 /// How many programs are still being made, and how many there are in all.
 #[derive(Resource, Clone, Default)]
