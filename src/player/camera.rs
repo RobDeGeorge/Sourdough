@@ -21,6 +21,7 @@ pub const EYE_HEIGHT: f32 = 1.62;
 const LOW_EYE: f32 = 0.92;
 /// The view leans so far in a slide, in radians.
 const SLIDE_TIPS: f32 = 0.035;
+const WALL_TIPS: f32 = 0.16;
 const DEFAULT_FOV_DEG: f32 = 60.0;
 
 #[derive(Component, Default)]
@@ -158,6 +159,8 @@ fn follow_player(
     eye.y += camera.lag - camera.down + camera.stride.sin() * camera.bob;
 
     let tip = if moves.sliding() { SLIDE_TIPS } else { 0.0 };
+    // Along a wall one leans away from it.
+    let tip = tip - moves.wall().map_or(0.0, |out| out.dot(Quat::from_rotation_y(intent.yaw) * Vec3::X) * WALL_TIPS);
     camera.tip += (tip - camera.tip) * (1.0 - (-9.0 * dt).exp());
 
     let look = intent.look();
