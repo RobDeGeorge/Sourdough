@@ -8,9 +8,11 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
+use super::pseudo_rand;
 use super::water::Sea;
 use super::Splash;
 use super::brook::Voice;
+use super::camp::{FIRE, PAN_STEAMS};
 use super::day::Now;
 use super::wind::wind_at;
 use crate::area::CurrentArea;
@@ -18,6 +20,7 @@ use crate::messages::ToUi;
 use crate::player::motion::{LOOSE, Motion};
 use crate::player::{Player, PlayerCamera};
 use crate::state::AppState;
+use crate::switches::Switches;
 
 /// Metres to a square of the map of the ground.
 const SQUARE: f32 = 0.8;
@@ -92,6 +95,7 @@ fn air(
     now: Option<Res<Now>>,
     brooks: Query<(&Voice, &Transform), Without<PlayerCamera>>,
     caves: Query<&Transform, (With<super::cave::Hollow>, Without<PlayerCamera>)>,
+    switches: Res<Switches>,
     mut wait: Local<f32>,
     mut ui: MessageWriter<ToUi>,
 ) {
@@ -113,6 +117,8 @@ fn air(
         .map(|l| heard(&ear, l.pos.into(), 3.2))
         .max_by(|a, b| a.0.total_cmp(&b.0))
         .unwrap_or_default();
+    let camp = area.layout.lights.iter().find(|l| l.name == FIRE && switches.on("camp") && switches.on("pan"));
+    let pan = camp.map_or(0.0, |l| pan_heard((Vec3::from(l.pos) + PAN_STEAMS).distance(ear.translation)));
     let here = ear.translation;
     let square = (here.xz() / SQUARE).round().as_ivec2();
     // The land has one stream; of several, the loudest.
@@ -147,9 +153,18 @@ fn air(
         brook_wide: water.brook_wide,
         fire,
         fire_way,
+        pan,
         wind: wind_at(here, time.elapsed_secs_wrapped()).xz().length() * 0.5 + (here.y * 0.02).clamp(0.0, 0.6),
         grass: map.amounts.get(&square).map_or(0.0, |c| c.y),
     });
+}
+
+/// Beyond this nothing of it is heard.
+const PAN_HEARD: f32 = 6.0;
+
+/// How loud the pan is so far off: well under the fire, plain within three metres and gone at six.
+fn pan_heard(far: f32) -> f32 {
+    (1.0 / (1.0 + (far / 1.6).powi(2))) * ((PAN_HEARD - far) / 2.5).clamp(0.0, 1.0)
 }
 
 fn footsteps(
@@ -250,5 +265,16 @@ fn knocks(
             _ => "knock_stone",
         };
         ui.write(ToUi::Sound { what, gain: gain * (jolt * 0.16).min(1.0), way });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pan_is_heard_beside_it_and_not_from_the_beach() {
+        assert!(pan_heard(1.0) > 0.6 && pan_heard(3.0) > 0.12);
+        assert!(pan_heard(5.0) < 0.05 && pan_heard(6.0) == 0.0 && pan_heard(40.0) == 0.0);
     }
 }
