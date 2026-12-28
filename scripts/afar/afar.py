@@ -15,8 +15,8 @@ HOT = {"zion": 85, "rhea": 92}  # card or processor: there we stand still, and g
 # ones, and that is its limit (measured 27 December): four of them went from 45 to 91 C within two seconds, twenty threads to 100.
 CORES = {"zion": {"build": "0-2,8-10", "game": "3-5,11-13", "bake": "0-2,8-10", "blender": "3-5,11-13"},
          # Blender on rhea: one thread to a fast core is 4 times as quick as two slow ones, and a tenth of the time over the limit.
-         # Four of them came to the same 100 C. Builds and the game were not measured there, so they stay as they were.
-         "rhea": {"build": "12,13", "game": "12,13", "blender": "0,2,4,6,8,10", "pictures": "0,2,4,6,8,10"}}
+         # Four of them came to the same 100 C, and the guard stands still at 92. The game was not measured there, so it stays as it was.
+         "rhea": {"build": "0,2,4,6,8,10", "game": "12,13", "blender": "0,2,4,6,8,10", "pictures": "0,2,4,6,8,10"}}
 LEAST_GB = {"zion": 15, "rhea": 20}
 SIDE_BY_SIDE = 2  # so many games of ours at once on zion, and one build beside them
 TOLD = re.compile(r"@@(waiting|working|temp|busy|refused|picture)\b")
@@ -135,6 +135,16 @@ def taken(name):
     if lock:
         lock.close()
     return not lock
+
+
+# Until then pictures and walks for the bus go before Blender on rhea: it begins nothing new there while one waits or runs.
+# After that Blender comes first there again. (claude-9, for the night to 28 December)
+PICTURES_FIRST = time.mktime((2026, 12, 28, 9, 0, 0, 0, 0, -1))
+
+
+def blender_on_rhea():
+    """Not `.rhea.lock`: our own builds hold that one too."""
+    return taken(".rhea-blender.lock") or taken(".rhea-pictures.lock")
 
 
 def full(host, what, many=1):

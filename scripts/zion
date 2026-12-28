@@ -324,12 +324,24 @@ def drawn(program, at, settings, to, limit):
 
 def choose(what, lies, only, beside):
     """zion if it is free and has a place left, else rhea, else whichever is free, and wait there. Gives its lock.
-    On rhea Blender comes first: nothing new of ours begins there while it works, and it never waits for us."""
+    On rhea Blender comes first: nothing new of ours begins there while it works, and it never waits for us.
+    But not until PICTURES_FIRST, for who asks for rhea by name: then it begins nothing new, and we wait for what it is at."""
     global HOST
+    if only == ["rhea"] and time.time() < afar.PICTURES_FIRST:
+        first, told = open(os.path.join(afar.WORK, ".rhea-first.lock"), "a"), False
+        fcntl.flock(first, fcntl.LOCK_SH)
+        while afar.blender_on_rhea():
+            if not told:
+                print("waiting: Blender finishes what it is at on rhea, then it is our turn", flush=True)
+                told = True
+            time.sleep(1)
+        HOST = "rhea"
+        no = afar.ready(HOST, beside, tell=True, kind="build" if what == "build" else "game")
+        return afar.stop(no, afar.BUSY) if no else first  # held until we end
     why, free = {}, []
     for HOST in only:
         lock = afar.grab(".zion.lock", fcntl.LOCK_SH) if HOST == "zion" else None  # an older copy of this script takes it alone
-        why[HOST] = afar.ready(HOST, beside, tell=True, kind="build" if what == "build" else "game") or (HOST == "rhea" and afar.taken(".rhea.lock") and "Blender works there") or ""
+        why[HOST] = afar.ready(HOST, beside, tell=True, kind="build" if what == "build" else "game") or (HOST == "rhea" and afar.blender_on_rhea() and "Blender works there") or ""
         if not why[HOST]:
             built = there(f"test -x {lies[0]}/mindtide && test -d at/{lies[1]}")
             wait = (HOST == "zion" and not lock) or (not built and afar.full(HOST, "build")) or (what != "build" and afar.full(HOST, "game", afar.SIDE_BY_SIDE))
