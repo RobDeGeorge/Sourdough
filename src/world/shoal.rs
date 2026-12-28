@@ -28,8 +28,8 @@ use crate::state::AppState;
 use crate::switches::Switches;
 
 const MANY: usize = 80;
-/// Roughly where a shoal lives, x and z: over the weed, a little way out from the dock.
-const HOMES: [Vec2; 1] = [Vec2::new(5.5, -14.0)];
+/// Roughly where a shoal lives, x and z: over the open sand off the end of the dock, where they stand out.
+const HOMES: [Vec2; 1] = [Vec2::new(-1.0, -20.0)];
 /// How deep they like it at the middle of the tide, and the least they put up with.
 const LIKED: f32 = 1.9;
 const SHALLOW: f32 = 0.55;
@@ -207,7 +207,7 @@ impl School {
             let ease = 1.0 - (-dt * 9.0).exp();
             f.curl += ((turned * 0.22).clamp(-1.0, 1.0) - f.curl) * ease;
             // Into the turn, so that a whole flank shows the sky for a moment.
-            f.lean += ((turned * 0.16).clamp(-0.75, 0.75) - f.lean) * ease;
+            f.lean += ((turned * 0.30).clamp(-0.95, 0.95) - f.lean) * ease;
             // Small fish beat a few times, then glide.
             let glide = ((self.t * (0.9 + 0.5 * f.own[1]) + f.own[0] * TAU).sin() * 1.6 + 0.9).clamp(0.12, 1.0).max(f.fright);
             f.effort += ((0.45 + 0.5 * speed) * glide - f.effort) * (1.0 - (-dt * 7.0).exp());
@@ -222,7 +222,7 @@ fn r_start(seed: u32) -> f32 {
 
 impl Fish {
     fn size(&self) -> f32 {
-        0.75 + 0.35 * self.own[0]
+        1.05 + 0.45 * self.own[0]
     }
 
     fn placed(&self) -> Transform {
@@ -395,7 +395,7 @@ fn live(
     let who = eye.translation;
     let dt = time.delta_secs().min(0.05);
     // Who has just been put here from elsewhere did not swim here.
-    let fast = shoals.before.map_or(0.0, |b| (who + moved - b).length() / dt.max(1e-3));
+    let fast = shoals.before.map_or(0.0, |b| (who - moved - b).length() / dt.max(1e-3));
     let fast = if fast > 12.0 { 0.0 } else { fast };
     shoals.before = Some(who);
     // Wading counts too: legs are in the water, a metre and a half below the eyes.
