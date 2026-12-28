@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::here::Here;
 use super::keep::{folder, write};
-use super::look::{BORDER, PANEL, PEARL, shadow, words};
+use super::look::{rim, glass, pearl, shadow, words};
 use super::net::{Heard, Net};
 use super::{Panel, unattended};
 use crate::area::{CurrentArea, Held};
@@ -91,10 +91,10 @@ fn setup(mut commands: Commands) {
         Offer,
         Visibility::Hidden,
         GlobalZIndex(26),
-        BackgroundColor(PANEL.with_alpha(0.72)),
-        BorderColor::from(BORDER),
+        BackgroundColor(glass().with_alpha(0.72)),
+        BorderColor::from(rim()),
         Node { position_type: PositionType::Absolute, right: px(24), top: px(104), max_width: px(420), border: UiRect::all(px(1)), padding: UiRect::axes(px(10), px(6)), ..default() },
-        children![words("", 12.0, PEARL)],
+        children![words("", 12.0, pearl())],
     ));
 }
 
@@ -103,7 +103,7 @@ fn say_which(mut commands: Commands, running: Res<Running>) {
         Which,
         GlobalZIndex(26),
         Node { position_type: PositionType::Absolute, right: px(28), bottom: px(8), ..default() },
-        children![(words(running.line(), 12.0, PEARL.with_alpha(0.75)), shadow())],
+        children![(words(running.line(), 12.0, pearl().with_alpha(0.75)), shadow())],
     ));
 }
 

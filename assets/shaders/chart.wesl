@@ -12,6 +12,9 @@ struct Chart {
     ship: vec4<f32>, // where she is, x and z; which way she points; 1 if there is one
     size: vec4<f32>, // half the picture, in metres; how wide this is on the page and half the map in it, both in points; how many marks
     marks: array<vec4<f32>, 40>, // x, z, and what it is: 0 a place, 1 a note
+    lit: vec4<f32>,  // the look's own color; 1 as a window of a terminal, 0 in worn metal
+    line: vec4<f32>,
+    ground: vec4<f32>,
 }
 
 @group(1) @binding(0) var<uniform> chart: Chart;
@@ -108,10 +111,17 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
 
     let me = arrow(p, 7.5);
     color = over(color, vec3<f32>(0.01), 0.8 * smoothstep(1.3 + soft, 1.3 - soft, me));
-    color = over(color, GOLD, smoothstep(soft, -soft, me));
+    color = over(color, chart.lit.rgb, smoothstep(soft, -soft, me));
 
     // Its frame, of the same worn metal as the card: gold outside, a fine line inside, a rivet in each corner.
     let half = chart.size.y * 0.5;
+    if chart.lit.w > 0.5 {
+        // A window: a thin line outside, a little of its ground, and the map in it.
+        color = mix(color, chart.ground.rgb, smoothstep(-soft, soft, r - (half - 5.0)));
+        color = mix(color, chart.line.rgb, smoothstep(-soft, soft, r - (half - 1.5)));
+        let glass = mix(1.0, chart.ground.w, smoothstep(-soft, soft, r - (half - 5.0)) * smoothstep(soft, -soft, r - (half - 1.5)));
+        return vec4<f32>(color, glass * smoothstep(half, half - 2.0 * soft, r));
+    }
     let up = vec2<f32>(p.x, -p.y);
     let deep = half - 0.6 - r;
     color = mix(color, metal(up + half, 0.5 + 0.5 * up.y / half, deep), smoothstep(-soft, soft, r - (half - FRAME)));

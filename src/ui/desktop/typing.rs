@@ -8,7 +8,7 @@ use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
 use bevy::text::{EditableText, LineHeight, TextCursorStyle, TextEdit};
 
-use super::look::{GOLD, PEARL, font};
+use super::look::{gold, pearl, font};
 
 /// Where one types. `many`: several lines, and the arrows walk about in them.
 #[derive(Component)]
@@ -34,9 +34,9 @@ pub fn line(many: bool, size: f32) -> impl Bundle {
         Line { many },
         EditableText { allow_newlines: many, visible_lines: Some(if many { 4.0 } else { 1.0 }), max_characters: Some(2000), ..default() },
         font(size),
-        TextColor(PEARL),
+        TextColor(pearl()),
         LineHeight::RelativeToFont(1.5),
-        TextCursorStyle { color: GOLD, selection_color: GOLD.with_alpha(0.3), ..default() },
+        TextCursorStyle { color: gold(), selection_color: gold().with_alpha(0.3), ..default() },
         Node { flex_grow: 1.0, min_width: px(0), ..default() },
     )
 }
