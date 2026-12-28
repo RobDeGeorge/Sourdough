@@ -52,6 +52,8 @@ pub struct Variant {
     /// Land without tiles, as the cove is: the lines for a large one (places far from the
     /// middle of the numbers, haze from high up, birches) are left out of every surface.
     small: bool,
+    /// Its spine is bent in the vertex shader.
+    bends: bool,
     /// People's skin: skin.wesl.
     skin: bool,
 }
@@ -59,7 +61,7 @@ pub struct Variant {
 impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
         let kind = paint.surface.kind;
-        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, bed: kind.x == 1.0, tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: kind.x == 0.0 && kind.w == 6.0 }
+        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, bed: kind.x == 1.0, tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, bends: kind.x == 0.0 && kind.w == 10.0, skin: kind.x == 0.0 && kind.w == 6.0 }
     }
 }
 
@@ -214,6 +216,16 @@ impl PaintedLight {
         self.surface.kind.y = -1.0;
     }
 
+    /// An animal whose spine the shader bends: `beasts.rs`.
+    pub fn bends(&mut self) {
+        self.surface.kind.w = 10.0;
+    }
+
+    /// How it runs now. In the places of the footprints, which only the ground shows.
+    pub fn spine(&mut self, runs: [Vec4; 3]) {
+        self.surface.prints[..3].copy_from_slice(&runs);
+    }
+
     /// Burning: black, with fire in the cracks.
     pub fn char_it(&mut self) {
         self.surface.kind.x = 10.0;
@@ -243,6 +255,9 @@ impl MaterialExtension for PaintedLight {
             if let Some(fragment) = &mut descriptor.fragment {
                 fragment.shader_defs.push(name.into());
             }
+        }
+        if key.bind_group_data.bends {
+            descriptor.vertex.shader_defs.push("BENDS".into());
         }
         if key.bind_group_data.small {
             descriptor.vertex.shader_defs.push("SMALL".into());

@@ -25,7 +25,7 @@
 
 use std::f32::consts::{PI, TAU};
 
-use glam::{Quat, Vec3};
+use bevy::math::{Quat, Vec3};
 
 /// Queries into the island terrain, sea surface, and nearby solid obstacles.
 pub trait World {

@@ -217,6 +217,9 @@ struct View {
     /// The same, from this crab: `crabs.rs`.
     #[serde(default)]
     crab: Option<usize>,
+    /// The same, from the seal: `beasts.rs`.
+    #[serde(default)]
+    seal: bool,
     /// As if notes had been left here: eye, then what it looked at.
     #[serde(default)]
     marks: Vec<[[f32; 3]; 2]>,
@@ -293,7 +296,7 @@ fn take_photos(
     mut exit: MessageWriter<AppExit>,
     behind: Res<crate::world::tiles::Behind>,
     mut patience: Local<u32>,
-    (picture, shoal, crabs): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>),
+    (picture, shoal, crabs, seal): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>),
 ) {
     // Pictures are only fair once everything has arrived.
     if *settled < 90 {
@@ -358,7 +361,7 @@ fn take_photos(
     *patience = 0;
     photos.frame += 1;
     let crab = photos.views[index].crab.map(|n| crabs.0.get(n).copied().unwrap_or_default().truncate());
-    if step == 0 && let Some(middle) = crab.or(photos.views[index].shoal.then_some(shoal.0)) {
+    if step == 0 && let Some(middle) = crab.or(photos.views[index].shoal.then_some(shoal.0)).or(photos.views[index].seal.then_some(seal.0)) {
         let view = &mut photos.views[index];
         (view.pos, view.target) = ((middle + Vec3::from(view.pos)).into(), (middle + Vec3::from(view.target)).into());
     }

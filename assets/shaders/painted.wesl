@@ -156,9 +156,53 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
     return sum * view.exposure;
 }
 
+// A straight animal with its nose at -z, bent along its length: `posed` in beasts.rs says how. Gives the place,
+// and the normal after it.
+@if(BENDS)
+fn spine(at: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>) -> array<vec3<f32>, 2> {
+    let rests = surface.prints[0]; // neck up, neck aside, tail up, breath
+    var wave = surface.prints[1];  // how far aside the body points at four places from head to tail
+    let fins = surface.prints[2];  // fore left, fore right, hind
+    var middle = vec3<f32>(0.0);
+    var side = vec3<f32>(1.0, 0.0, 0.0);
+    var up = vec3<f32>(0.0, 1.0, 0.0);
+    var along = vec3<f32>(0.0, 0.0, 1.0);
+    let step = at.z / 10.0;
+    for (var i = 0; i < 10; i++) {
+        let z = step * (f32(i) + 0.5);
+        let neck = 1.0 - smoothstep(-0.72, -0.22, z);
+        let tail = smoothstep(0.15, 0.95, z);
+        let k = clamp((z + 0.75) / 0.5, 0.0, 2.999);
+        let a = i32(floor(k));
+        let aside = mix(wave[a], wave[a + 1], fract(k)) + rests.y * neck;
+        let rise = rests.x * neck - rests.z * tail;
+        side = vec3<f32>(cos(aside), 0.0, -sin(aside));
+        along = vec3<f32>(sin(aside) * cos(rise), -sin(rise), cos(aside) * cos(rise));
+        up = cross(along, side);
+        middle += along * step;
+    }
+    // Breath: widest at the chest.
+    let chest = 1.0 + 0.035 * rests.w * smoothstep(-0.75, -0.25, at.z) * (1.0 - smoothstep(0.0, 0.55, at.z));
+    var flat_at = at.xy * chest;
+    var back = 0.0;
+    let out = clamp(uv.y, 0.0, 1.0);
+    if at.z < 0.5 {
+        // The fore flippers sweep back and forth; its left one is at -x.
+        back = select(fins.x, fins.y, at.x > 0.0) * 0.24 * out;
+    } else {
+        flat_at.x += fins.z * 0.16 * out;
+    }
+    return array<vec3<f32>, 2>(middle + side * flat_at.x + up * flat_at.y + along * back, side * normal.x + up * normal.y + along * normal.z);
+}
+
 @vertex
 fn vertex(raw: Vertex) -> VertexOutput {
-    let v = decompress_vertex(raw, raw.instance_index);
+    var v = decompress_vertex(raw, raw.instance_index);
+    @if(BENDS && VERTEX_UVS_A) {
+        let bent = spine(v.position, v.normal, v.uv);
+        v.position = bent[0];
+        v.normal = bent[1];
+    }
     var out: VertexOutput;
     let model = mesh_functions::get_world_from_local(raw.instance_index);
     out.world_normal = mesh_functions::mesh_normal_local_to_world(v.normal, raw.instance_index);
