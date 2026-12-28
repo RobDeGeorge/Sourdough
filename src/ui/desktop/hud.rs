@@ -49,7 +49,7 @@ struct Held {
     worn: Option<&'static str>,
 }
 
-const STEER: &str = "*W S* Ahead, back   *A D* or mouse Steer   *Space Q* Up, down   *Shift* Faster   *V* View";
+const STEER: &str = "*W S* Ahead, back   *A D* or mouse Steer   *Space Q* Up, down   *Shift* Faster   *F* Light   *V* View";
 
 /// The one line of keys that matter now; the names come from `ToUi`. `*so*` is a key.
 fn hint(held: &Held) -> &'static str {
@@ -58,9 +58,9 @@ fn hint(held: &Held) -> &'static str {
         return match ship {
             "ladder" => "*E* Climb aboard",
             "beside" => "The ladder is on her left side, by the hood",
-            "parked" => "*Space* Take off   *E* Climb out   *V* View",
-            "hemmed" => "*Space* Take off   No room to climb out here",
-            "adrift" => "*W* Taxi   *Space* Take off   Too deep to climb out",
+            "parked" => "*Space* Take off   *E* Climb out   *F* Light   *V* View",
+            "hemmed" => "*Space* Take off   *F* Light   No room to climb out here",
+            "adrift" => "*W* Taxi   *Space* Take off   *F* Light   Too deep to climb out",
             "flying" => STEER,
             "steep" => "Too steep to land here",
             "edge" => "The wind turns you back: that is as far as the world goes",
