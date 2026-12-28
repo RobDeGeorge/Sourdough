@@ -21,7 +21,7 @@
   "hill_stones": { "on": true, "reload": true, "what": "ledges and cairn on the island's hill" },
   "island": { "on": false, "what": "the desktop version opens on the whole island instead of the cove alone; from the next arrival on" },
   "reeds": { "on": true, "reload": true, "what": "beds of reed where the stream meets the lagoon" },
-  "pond_sees": { "on": false, "reload": true, "what": "things standing in ponds and pools are seen under water; off, the water hides them" },
+  "pond_sees": { "on": true, "reload": true, "what": "things standing in ponds and pools are seen under water; off, the water hides them" },
   "rock_steps": { "on": true, "reload": true, "what": "the steps in the rock from the island's headland down to the shelf" },
   "jellyfish": { "on": true, "reload": true, "what": "moon jellyfish off the dock and in the lagoon" },
   "sea_pinks": { "on": true, "reload": true, "what": "cushions of thrift on the island's headland; only with flowers" },
