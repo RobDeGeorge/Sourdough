@@ -15,5 +15,12 @@
   "thin": 1.1,
   "climb": 0.2,
   "climb_more": 0.22,
-  "climb_keeps": 0.7
+  "climb_keeps": 0.7,
+  "wall_from": 5,
+  "wall_speed": 9.4,
+  "wall_time": 1.5,
+  "wall_fall": 3.6,
+  "wall_off": 4.6,
+  "wall_up": 5.2,
+  "second": 5
 }

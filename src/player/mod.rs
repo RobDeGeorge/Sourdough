@@ -191,7 +191,7 @@ fn move_player(
             let surface = water.surface(motion.pos);
             let deep = surface.map_or(0.0, |s| s - motion.feet().y);
             let flow = water.flow(motion.pos.with_y(surface.unwrap_or(motion.pos.y)));
-            let ask = Ask { way: intent.walk_direction(), sprint: intent.sprint, jump, crouch };
+            let ask = Ask { way: intent.walk_direction(), sprint: intent.sprint, jump, crouch, air: switches.on("wall_run") };
             let quick = switches.on("moves") && *swim == Swim::No && deep < 0.6;
             if !quick {
                 moves.stop();
