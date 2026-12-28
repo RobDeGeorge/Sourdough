@@ -1,0 +1,8 @@
+[
+ {"name": "0-hilltop", "hour": 14, "stand": [-80, 153], "pos": [-80, 41.6, 153], "target": [-20, 10, 60]},
+ {"name": "1-hilltop-inland", "hour": 14, "stand": [-80, 153], "pos": [-80, 41.6, 153], "target": [40, 10, 170]},
+ {"name": "2-air-meadow", "hour": 14, "pos": [-20, 48, 120], "target": [60, 5, 150]},
+ {"name": "3-air-back", "hour": 14, "pos": [40, 35, 160], "target": [-10, 8, 80]},
+ {"name": "4-hilltop-dusk", "hour": 18.4, "stand": [-80, 153], "pos": [-80, 41.6, 153], "target": [-20, 10, 60]},
+ {"name": "5-air-dusk", "hour": 18.4, "pos": [-20, 48, 120], "target": [60, 5, 150]}
+]

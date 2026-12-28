@@ -45,13 +45,16 @@ pub const SMALLEST: i32 = 32;
 const SOLID: f32 = 40.0;
 /// Grass is grown on squares this near, a little before it can be seen.
 /// `Further` moves it out, and the ground there must then be drawn in its smallest patches.
-const GRASS: f32 = 66.0;
+const GRASS: f32 = 74.0;
 /// Grown so many metres at a time, to spread the work over frames.
 const BED: usize = 4;
 /// Seconds of new land to make in one frame, at most; one patch at the least.
 const PER_FRAME: f32 = 0.002;
 /// Squares whose grass other threads grow at the same time.
 const MEADOWS_AT_ONCE: usize = 4;
+/// Metres a second by which grass comes and goes at its far end, when the land beyond has been grown, or has not.
+const COMES: f32 = 18.0;
+const GOES: f32 = 60.0;
 /// Bytes to a point: height, which way is up, what it is made of.
 const POINT: usize = 10;
 
@@ -338,6 +341,10 @@ pub struct Land {
     /// Where the eye was when it was last decided what to draw.
     looked: Option<Vec3>,
     wanted: Vec<Square>,
+    /// So far from the eye everything has been grown, and so far it is shown: a square that is bare as
+    /// yet beside one that is not would stand out as one.
+    full: f32,
+    shown: f32,
 }
 
 /// Whether there is ground to put the player on yet. Always, where land is not in tiles.
@@ -485,6 +492,8 @@ impl Plugin for TilesPlugin {
             })
             .add_systems(OnEnter(AppState::Building), begin)
             .add_systems(PreUpdate, move_along.run_if(resource_exists::<Land>))
+            // After the hour has been told to every surface, which does not know of this.
+            .add_systems(PostUpdate, tell_the_grass.run_if(resource_exists::<Land>))
             .add_systems(Update, (choose, draw, set_down, hold, plant, fall_behind).chain().run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
     }
 }
@@ -514,6 +523,8 @@ fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea
         grass_paint: GrassPaint::new(&area, &mut painted, &switches),
         looked: None,
         wanted: vec![],
+        full: 0.0,
+        shown: 0.0,
     });
 }
 
@@ -745,6 +756,12 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
         .filter(|s| Land::on_map(plan, *s) && away(s) < reach && land.drawn.contains_key(s) && !meadows.get(s).is_some_and(|m| m.done))
         .collect();
     near.sort_by(|a, b| away(a).total_cmp(&away(b)));
+    // Those that have no ground yet count too.
+    let full = (-most..=most)
+        .flat_map(|x| (-most..=most).map(move |y| Square { x: here.x + x, y: here.y + y, ..here }))
+        .filter(|s| Land::on_map(plan, *s) && !meadows.get(s).is_some_and(|m| m.done))
+        .map(|s| away(&s))
+        .fold(reach, f32::min);
     let one_thread = *super::grove::ONE_THREAD;
     let mut coming = meadows.values().filter(|m| m.coming.is_some()).count();
     let mut handed = 0;
@@ -810,6 +827,24 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
         }
     }
     land.grass = meadows;
+    land.full = full;
+}
+
+/// How far things grow all round, told to what grows, a little at a time.
+fn tell_the_grass(mut land: ResMut<Land>, time: Res<Time>, mut painted: ResMut<Assets<Painted>>) {
+    let by = time.delta_secs();
+    let shown = land.shown + (land.full - land.shown).clamp(-GOES * by, COMES * by);
+    land.shown = shown;
+    // Nought says that nothing is held back.
+    let says = shown.max(0.5);
+    for paint in land.grass_paint.all() {
+        // Asking to change it is dear, so only where it says something else.
+        if painted.get(paint).is_some_and(|m| (m.extension.air.sky[3].w - says).abs() > 0.4)
+            && let Some(mut m) = painted.get_mut(paint)
+        {
+            m.extension.air.sky[3].w = says;
+        }
+    }
 }
 
 /// What grows on one bed of a square. Knows nothing of the world as it is now, so any thread can do it.

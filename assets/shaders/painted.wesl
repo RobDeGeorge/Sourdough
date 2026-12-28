@@ -181,6 +181,14 @@ fn middle_of(instance: u32, model: mat4x4<f32>) -> vec4<f32> {
 // Details end further away on a fast machine: `Further::at` in src/world/soft.rs.
 fn further(metres: f32) -> f32 { return metres + min(metres, 30.0) * (max(air.sky[2].w, 1.0) - 1.0); }
 
+// Where one plant is gone, each at a distance of its own over the last third, so that no line shows where all of
+// them end. Nowhere beyond what has been grown all round: `Land::full` in src/world/tiles.rs.
+fn ends(metres: f32, luck: f32, at: vec2<f32>) -> f32 {
+    let full = select(100000.0, air.sky[3].w, air.sky[3].w > 0.0);
+    return min(further(metres), full) * clamp(mix(0.62, 1.0, luck) + 0.10 * noise2(at * 0.11), 0.55, 1.0);
+}
+fn sunk(end: f32, far: f32) -> f32 { return smoothstep(end * 0.80, end, far); }
+
 @vertex
 fn vertex(raw: Vertex) -> VertexOutput {
     let v = decompress_vertex(raw, raw.instance_index);
@@ -200,25 +208,33 @@ fn vertex(raw: Vertex) -> VertexOutput {
             let push = surface.kind.y * v.color.a * (gust * 0.9 + flutter);
             if surface.kind.x == 3.0 {
                 // Blades shrink into the ground before the eye can miss them.
-                let far = distance(out.world_position.xz, view.world_position.xz);
+                let far = distance(out.world_position.xyz, view.world_position.xyz);
+                let luck = fract(v.color.g * 57.31);
                 // Short turf, which says at most 0.3, goes first: `blade` in grass.rs.
                 if v.color.b < 0.315 {
-                    out.world_position.y -= v.color.b * 2.2 * smoothstep(further(17.0), further(28.0), far);
+                    out.world_position.y -= v.color.b * 2.2 * sunk(ends(30.0, luck, p.xz), far);
                 } else {
-                    out.world_position.y -= v.color.b * smoothstep(further(30.0), further(52.0), far);
+                    out.world_position.y -= v.color.b * sunk(ends(54.0, luck, p.xz), far);
                 }
             }
             if surface.kind.x == 13.0 {
                 let far = distance(out.world_position.xyz, view.world_position.xyz);
                 // `EARLY` in herbs.rs: half the small ones go first.
                 let early = abs(v.color.b - 0.45) < 0.02 || abs(v.color.b - 0.95) < 0.02;
-                let small = select(vec2<f32>(7.5, 11.0), vec2<f32>(4.5, 7.0), early);
-                let gone = select(small, vec2<f32>(20.0, 27.0), v.color.b < 0.4 || abs(v.color.b - 0.7) < 0.1);
-                out.world_position.y -= 0.16 * smoothstep(further(gone.x), further(gone.y), far);
+                let small = select(12.0, 8.0, early);
+                let gone = select(small, 29.0, v.color.b < 0.4 || abs(v.color.b - 0.7) < 0.1);
+                out.world_position.y -= 0.16 * sunk(ends(gone, fract(v.color.g * 57.31), p.xz), far);
             }
             out.world_position.x += push;
             out.world_position.z += push * 0.35;
             out.world_position.y -= push * push * 0.45;
+        }
+    }
+    @if(VERTEX_COLORS) {
+        if surface.kind.w == 4.0 && air.sky[3].w > 0.0 {
+            // Flowers on land in tiles: a clump at a time, and all of it goes under.
+            let p = placed(out.world_position.xyz);
+            out.world_position.y -= 0.9 * sunk(ends(58.0, 0.5 + 0.5 * noise2(p.xz * 0.9), p.xz), distance(out.world_position.xyz, view.world_position.xyz));
         }
     }
     @if(VERTEX_UVS_A) {
@@ -466,14 +482,14 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
     // Under a mat of chickweed: deep shade with lower leaves in it. Past where
     // the plants are drawn (`vertex` above) the ground stands in for the mat.
     // Nothing is planted on steep faces: `grow_on` in grass.rs.
-    if weights.g > 0.3 && from_eye < 60.0 && lie > 0.66 {
+    if weights.g > 0.3 && from_eye < 320.0 && lie > 0.66 {
         let mat = smoothstep(0.08, 0.85, chickweed_at(p.xz, 1.0 - weights.r - weights.g) * weights.g + fringe) * smoothstep(0.66, 0.78, lie);
         if mat > 0.0 {
             let under = max(leaflets(p.xz * 27.0), leaflets(vec2<f32>(p.x * 0.8 - p.z * 0.6, p.x * 0.6 + p.z * 0.8) * 31.0 + 4.7) * 0.8);
             let shade = mix(vec3<f32>(0.010, 0.020, 0.010), vec3<f32>(0.030, 0.062, 0.028), under);
             let top = mix(vec3<f32>(0.046, 0.090, 0.038), c, 0.45) * (1.0 + 0.45 * noise2(p.xz * 13.0) * here + 0.25 * fine);
             let away = smoothstep(6.5, 11.0, from_eye);
-            c = mix(c, mix(shade, top, away), mat * (1.0 - smoothstep(35.0, 60.0, from_eye)));
+            c = mix(c, mix(shade, top, away), mat * (1.0 - smoothstep(160.0, 320.0, from_eye)));
         }
     }
     // Under close pines: brown needles, red where they are fresh, grey where old, with moss in the hollows.
