@@ -159,6 +159,8 @@ pub struct Synth<C: BaseAudioContext> {
     pan: Option<AudioParam>,
     crack: f64,
     crickets: Vec<Cricket>,
+    /// The last howl, for the hill to give back: its note against a middling one, how long, and how high it broke.
+    howled: [f32; 3],
     wanders: Vec<Wander>,
     /// Loops that must end some time after the sound they shake.
     ending: Vec<(f64, AudioBufferSourceNode)>,
@@ -356,6 +358,7 @@ impl<C: BaseAudioContext> Synth<C> {
             pan: None,
             crack: 0.0,
             crickets: Vec::new(),
+            howled: [1.0; 3],
             wanders: Vec::new(),
             ending: Vec::new(),
             engines: None,
@@ -1028,6 +1031,89 @@ impl<C: BaseAudioContext> Synth<C> {
         }
     }
 
+    /// The werewolf's howl. Beside a wolf's (Wolf_howls.ogg, Wikimedia Commons, public domain): the voice breaks upward at once,
+    /// then stays on one note for seconds, sinking a little, and is nearly a pure tone, the next ones 20 dB and more under it.
+    /// His is a third lower and longer, sags at the end like a man's, and has more throat in it close by.
+    fn howl(&mut self, to: &GainNode, loud: f32, back: bool) {
+        if !back {
+            self.howled = [self.dice.rand(0.92, 1.08), self.dice.rand(4.3, 5.4), self.dice.rand(1.30, 1.48)];
+        }
+        let [pitch, long, high] = self.howled;
+        let f = 262.0 * pitch;
+        // Share of the whole, and the note there.
+        let line = [(0.0, 0.62), (0.05, 0.86), (0.10, high), (0.17, high * 0.97), (0.215, 1.05), (0.45, 1.0), (0.70, 0.965), (0.86, 0.90), (1.0, 0.60)];
+        let swell = [(0.0, 0.0), (0.05, 0.35), (0.11, 0.9), (0.24, 0.8), (0.5, 1.0), (0.72, 0.8), (0.88, 0.35), (1.0, 0.0)];
+        let (rate, cents) = (self.dice.rand(1.6, 2.6), self.gain(130.0));
+        let mut waver = self.shiver(rate);
+        waver.connect(&cents);
+        // Off a hill it comes from many places, each a little later: the first is not even the loudest.
+        let from: &[(f32, f32)] = if back { &[(0.0, 0.45), (0.23, 0.55), (0.57, 0.30)] } else { &[(0.0, 1.0)] };
+        for &(late, share) in from {
+            let t = self.now + late as f64;
+            let end = t + long as f64;
+            let v = self.gain(0.0);
+            for (at, g) in swell {
+                v.gain().linear_ramp_to_value_at_time(0.42 * g * share, t + (at * long) as f64);
+            }
+            chain(&[&v, &self.filter(Lowpass, if back { 520.0 } else { 700.0 + 2600.0 * loud.min(1.0) }, 0.6), to]);
+            for (k, g) in [(1.0, 1.0), (2.0, 0.24), (3.0, 0.15), (4.0, 0.06)].into_iter().take(if back { 2 } else { 4 }) {
+                let (mut o, much) = (self.tone(OscillatorType::Sine, f * line[0].1 * k), self.gain(g));
+                o.frequency().set_value_at_time(f * line[0].1 * k, t);
+                for pair in line.windows(2) {
+                    // A throat turns no corners.
+                    for n in 1..=4 {
+                        let s = n as f32 / 4.0;
+                        let (at, by) = (pair[0].0 + (pair[1].0 - pair[0].0) * s, pair[0].1 + (pair[1].1 - pair[0].1) * s * s * (3.0 - 2.0 * s));
+                        o.frequency().linear_ramp_to_value_at_time(f * by * k, t + (at * long) as f64);
+                    }
+                }
+                cents.connect(o.detune());
+                chain(&[&o, &much, &v]);
+                o.start_at(t);
+                o.stop_at(end + 0.02);
+            }
+        }
+        waver.stop_at(self.now + long as f64 + 0.7);
+        if !back {
+            // Breath that goes along, and the last of it.
+            self.long = 1.0;
+            self.burst(to, puff(Bandpass, f * 2.2, f * 1.7, 1.4, long * 0.8, 0.06).attack(0.5));
+        }
+    }
+
+    /// A throat that rattles: a low note whose every other beat is weaker, heard through a chest and an open mouth.
+    fn growl(&mut self, to: &GainNode) {
+        let (t, long, f) = (self.now, self.dice.rand(1.5, 2.4) as f64, self.dice.rand(50.0, 62.0));
+        let end = t + long;
+        let (v, uneven, half) = (self.gain(0.0), self.gain(0.62), self.gain(0.38));
+        v.gain().linear_ramp_to_value_at_time(0.55, t + 0.35).linear_ramp_to_value_at_time(0.9, t + long * 0.6).exponential_ramp_to_value_at_time(0.0001, end);
+        let (rate, cents) = (self.dice.rand(3.0, 5.0), self.gain(170.0));
+        let mut waver = self.shiver(rate);
+        waver.connect(&cents);
+        let mut beat = self.tone(OscillatorType::Square, f * 0.5);
+        beat.connect(&half);
+        half.connect(uneven.gain());
+        for (at, q, g) in [(150.0, 1.2, 0.20), (410.0, 2.6, 0.62), (880.0, 3.2, 0.50), (1700.0, 2.5, 0.22)] {
+            chain(&[&uneven, &self.filter(Bandpass, at, q), &self.gain(g), &v]);
+        }
+        chain(&[&v, to]);
+        let mut all = vec![beat];
+        for by in [1.0, 1.017] {
+            let mut o = self.tone(OscillatorType::Sawtooth, f * by);
+            o.frequency().set_value_at_time(f * by, t).linear_ramp_to_value_at_time(f * by * 1.16, t + long * 0.55).linear_ramp_to_value_at_time(f * by * 0.86, end);
+            chain(&[&o, &self.gain(0.5), &uneven]);
+            all.push(o);
+        }
+        for mut o in all {
+            cents.connect(o.detune());
+            o.start_at(t);
+            o.stop_at(end + 0.02);
+        }
+        waver.stop_at(end + 0.02);
+        self.long = 1.0;
+        self.burst(to, puff(Bandpass, 700.0, 460.0, 0.9, long as f32 * 0.7, 0.16).attack(0.4));
+    }
+
     fn bubbles(&mut self, to: &GainNode, count: u32, loud: f32) {
         for _ in 0..count {
             let f = self.dice.rand(320.0, 900.0);
@@ -1325,6 +1411,47 @@ impl<C: BaseAudioContext> Synth<C> {
                 self.ring(to, f * 1.63, f * 1.63, 0.022, 0.15, 0.0);
                 burst!(puff(Bandpass, 1400.0, 1400.0, 1.0, 0.03, 0.5));
             }
+            "howl" => self.howl(to, loud, false),
+            "howl_back" => self.howl(to, loud, true),
+            "growl" => self.growl(to),
+            // Through a long wet snout: in, a catch, and out, with a little of the throat in it.
+            "wolf_breath" => {
+                burst!(puff(Bandpass, 760.0, 1350.0, 1.5, 0.42, 0.50).attack(0.22));
+                burst!(puff(Bandpass, 900.0, 430.0, 1.1, 0.75, 0.75).attack(0.12).delay(0.66));
+                burst!(puff(Lowpass, 260.0, 170.0, 0.8, 0.7, 0.5).attack(0.15).delay(0.68));
+                for i in 0..9 {
+                    burst!(puff(Bandpass, r!(300.0, 420.0), 260.0, 2.5, 0.022, r!(0.10, 0.35)).delay(0.72 + i as f32 * 0.055 + r!(0.0, 0.02)));
+                }
+            }
+            // Weight first; then the litter gives, needle by needle, and the claws come down through it.
+            "wolf_step" => {
+                let f = r!(58.0, 72.0);
+                self.ring(to, f, f * 0.68, 0.15, 0.20, 0.0);
+                burst!(puff(Lowpass, r!(300.0, 420.0), 110.0, 0.7, 0.11, 0.55).attack(0.012));
+                burst!(puff(Bandpass, r!(2300.0, 3100.0), 1500.0, 0.5, 0.16, 0.30).attack(0.05).delay(0.02));
+                for _ in 0..8 {
+                    let (f, g, d) = (r!(2200.0, 5200.0), r!(0.15, 0.80), r!(0.0, 0.20));
+                    burst!(puff(Bandpass, f, f * 0.75, 2.4, 0.012, g).delay(d));
+                }
+                for i in 0..4 {
+                    let f = r!(1500.0, 2300.0);
+                    burst!(puff(Bandpass, f, f * 0.8, 3.5, 0.010, r!(0.6, 1.3)).delay(0.035 + i as f32 * 0.013 + r!(0.0, 0.006)));
+                }
+            }
+            // Dead wood as thick as a thumb: it cracks, gives, and the fibres go after it.
+            "branch" => {
+                let (mut t, f) = (0.0, r!(620.0, 880.0));
+                for g in [0.45, 1.5, 0.7] {
+                    burst!(puff(Bandpass, r!(1500.0, 2400.0), 900.0, 0.8, 0.022, g).attack(0.001).delay(t));
+                    self.ring(to, f * r!(0.95, 1.05), f * 0.8, 0.045, 0.30 * g, t);
+                    t += r!(0.030, 0.085);
+                }
+                self.ring(to, 150.0, 105.0, 0.07, 0.12, 0.04);
+                for _ in 0..6 {
+                    let f = r!(1800.0, 4200.0);
+                    burst!(puff(Bandpass, f, f * 0.7, 2.2, 0.010, r!(0.08, 0.35)).delay(t + r!(0.0, 0.25)));
+                }
+            }
             _ => {}
         }
     }
@@ -1344,7 +1471,8 @@ impl<C: BaseAudioContext> Synth<C> {
 }
 
 /// Everything `play` knows.
-pub const SOUNDS: [&str; 39] = [
+pub const SOUNDS: [&str; 45] = [
+    "howl", "howl_back", "growl", "wolf_breath", "wolf_step", "branch",
     "anvil", "timber", "rig", "joint",
     "whoosh", "straw", "creak", "door_shut", "blow", "snort",
     "slide_soft", "slide_hard",

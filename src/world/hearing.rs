@@ -96,7 +96,7 @@ fn air(
     brooks: Query<(&Voice, &Transform), Without<PlayerCamera>>,
     caves: Query<&Transform, (With<super::cave::Hollow>, Without<PlayerCamera>)>,
     labs: Query<&Transform, (With<super::lab::Lab>, Without<PlayerCamera>)>,
-    switches: Res<Switches>,
+    (switches, hush): (Res<Switches>, Res<super::prowl::Hush>),
     space: SpatialQuery,
     mut wait: Local<f32>,
     mut ui: MessageWriter<ToUi>,
@@ -137,7 +137,7 @@ fn air(
     let crickets = turf.powf(1.5) * (1.0 - sea).max(0.0).powi(2) * (1.0 - (above - 9.0) / 12.0).clamp(0.0, 1.0);
     let hard = now.as_ref().map_or(0.0, |n| n.weather.rain);
     // They sit out the rain.
-    let crickets = crickets * now.map_or(1.0, |n| 0.12 + 0.88 * n.dark()) * (1.0 - hard);
+    let crickets = crickets * now.map_or(1.0, |n| 0.12 + 0.88 * n.dark()) * (1.0 - hard) * hush.0;
     let (open, roof) = if hard > 0.0 { overhead(&space, here) } else { (1.0, 0.0) };
     ui.write(ToUi::Air {
         crickets,
