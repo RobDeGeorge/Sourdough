@@ -149,4 +149,5 @@ def main():
     sheet.save(out)
 
 
-main()
+if __name__ == "__main__":
+    main()

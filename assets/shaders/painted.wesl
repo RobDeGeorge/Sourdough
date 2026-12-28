@@ -570,6 +570,36 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             c = mix(c, vec3<f32>(0.038, 0.080, 0.038), many * leafy * 0.85 * smoothstep(leaves_end * 0.5, leaves_end * 0.95, from_eye) * (1.0 - smoothstep(220.0, 400.0, from_eye)));
         }
     }
+    // Past the last blades the ground carries them in paint: hummocks with a lit and a shaded side, dry tussocks in company.
+    // Each size goes before a point of the screen gets as wide as half of it, or it would flicker for whoever flies.
+    let rough_from = further(14.0);
+    if weights.g > 0.3 && from_eye > rough_from && from_eye < 1000.0 && lie > 0.62 {
+        let come = smoothstep(rough_from, further(52.0), from_eye) * (1.0 - smoothstep(600.0, 1000.0, from_eye)) * smoothstep(0.30, 0.75, weights.g) * smoothstep(0.62, 0.78, lie);
+        let across = from_eye * 0.0011 / max(abs(dot(facet, drawn - view.world_position.xyz)) / from_eye, 0.20);
+        let wide = 1.0 - smoothstep(0.16, 0.50, across * 0.26);
+        let mean = 1.0 - smoothstep(0.16, 0.50, across * 1.25);
+        let small = 1.0 - smoothstep(0.16, 0.50, across * 3.1);
+        let sunward = p.xz + air.moon.xz / max(length(air.moon.xz), 0.05) * 0.22;
+        var side = 0.0;
+        var tops = 0.0;
+        if wide > 0.0 { side += (noise2(p.xz * 0.26 + 3.0) - noise2(sunward * 0.26 + 3.0)) * 0.50 * wide; }
+        if mean > 0.0 {
+            let clump = noise2(p.xz * 1.25 + 21.0);
+            side += (clump - noise2(sunward * 1.25 + 21.0)) * 0.70 * mean;
+            tops = clump;
+        }
+        if small > 0.0 {
+            let tuft = noise2(p.xz * 3.1 + 47.0);
+            side += (tuft - noise2(sunward * 3.1 + 47.0)) * 0.40 * small;
+            tops += tuft * 0.75 * small;
+        }
+        // Where no single one shows any more, their mean stays, or the slope would change its colour with the distance.
+        let company = smoothstep(-0.25, 0.45, noise2(p.xz * 0.075 + 12.0) + 0.35 * mid);
+        let dry = mix(0.30, smoothstep(0.12, 0.62, tops), mean) * company;
+        let foot = mix(0.30, smoothstep(0.05, -0.55, tops), mean);
+        c = mix(c, vec3<f32>(0.190, 0.172, 0.082), dry * 0.38 * come);
+        c *= 1.0 + come * (clamp(side * 0.70, -0.24, 0.26) - 0.24 * foot);
+    }
     // Under close pines: brown needles, red where they are fresh, grey where old, with moss in the hollows.
     var needles = needles_at(p.xz, surface.wood);
     if needles > 0.0 {
@@ -695,11 +725,11 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
     let sandy = bare * (1.0 - rocky) * (1.0 - worn);
     var lean = vec3<f32>(0.0);
     var relief = beside * ((1.0 - max(bare, worn)) * (0.012 + thatch * 0.0016) + worn * (grit_path * 0.0009 + chip * 0.009)) * (1.0 - rocky);
-    if rocky > 0.01 && dist < 70.0 {
+    if rocky > 0.01 && dist < 1500.0 {
         // Two slanted slices through the rock for its walls, and the plan for its
         // tops, so no face is ever smeared. One passes into the other: where they
         // changed over at once there was a line, and every triangle was a tile.
-        let mid_far = 1.0 - smoothstep(18.0, 45.0, dist);
+        let mid_far = 1.0 - smoothstep(further(18.0), further(45.0), dist);
         let closer_rock = 1.0 - smoothstep(2.5, 9.0, dist);
         let level = smoothstep(0.70, 0.86, lie);
         let q = select(vec2<f32>(p.x + p.z * 0.7, p.y * 1.5 + p.z * 0.35), p.xz, level > 0.5);
@@ -712,7 +742,9 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             let k = select(1.0 - level, level, other);
             s = Skin(mix(s.lumps, o.lumps, k), mix(s.grit, o.grit, k), mix(s.speck, o.speck, k), mix(s.pit, o.pit, k), mix(s.crack, o.crack, k));
         }
-        let lumps = s.lumps;
+        // Rock keeps its shapes to the far end of the island, each as long as a point of the screen is smaller than it.
+        let across = dist * 0.0011;
+        let lumps = s.lumps * (1.0 - smoothstep(0.08, 0.22, across));
         let grit = s.grit;
         relief += rocky * mid_far * lumps * 0.05 + rocky * close * grit * 0.0035;
         c *= 1.0 + rocky * (lumps * 0.20 * mid_far + grit * 0.10 * close);
@@ -724,8 +756,10 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             // Edges are chipped, coarse and fine.
             let chips = lumps * 0.05 + noise2(q * 7.0) * 0.018 + noise2(q2 * 19.0) * 0.009 * close;
             var b = Strata(0.0, 0.0, 0.5, 0.5, 0.0);
-            if face > 0.01 && dist < 80.0 { b = strata(p, facet, chips); }
-            let still = 1.0 - smoothstep(35.0, 80.0, dist);
+            let still = 1.0 - smoothstep(further(35.0), further(80.0), dist);
+            if face > 0.01 && still > 0.0 { b = strata(p, facet, chips); }
+            b.own = mix(0.5, b.own, still);
+            b.out = mix(0.5, b.out, still);
             // Hard beds are pale and warm; soft ones between are dark, and split fine.
             let hard = smoothstep(0.25, 0.70, b.out);
             let leaves = noise2(vec2<f32>((p.y + p.x * 0.07 - p.z * 0.05 + chips) * 38.0, dot(p.xz, vec2<f32>(0.8, 0.6)) * 1.3));
@@ -740,8 +774,26 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             c = mix(c, bedded, face * 0.88);
             c *= 1.0 + face * still * (b.light * 0.9 - b.dark * 0.78);
             // From far off the joints are gone, but the beds still show as bands.
-            let band = noise2(vec2<f32>((p.y + p.x * 0.07 - p.z * 0.05 + noise2(p.xz * 0.13) * 0.45) * 1.9, p.x * 0.02 + p.z * 0.03));
-            c *= 1.0 + face * smoothstep(12.0, 45.0, dist) * band * 0.75;
+            let bedding = p.y + p.x * 0.07 - p.z * 0.05 + noise2(p.xz * 0.13) * 0.45;
+            let band = noise2(vec2<f32>(bedding * 1.9, p.x * 0.02 + p.z * 0.03)) * (1.0 - smoothstep(0.25, 0.60, across));
+            let away = smoothstep(12.0, 45.0, dist);
+            c *= 1.0 + face * away * band * 0.75;
+            if dist > 30.0 {
+                let gone = 1.0 - mid_far;
+                // The thick courses, and thin dark partings while they are wider than a point.
+                let thick = noise2(vec2<f32>(bedding * 0.55 + 7.0, p.x * 0.01 - p.z * 0.013));
+                let parts = smoothstep(0.16, 0.0, abs(noise2(vec2<f32>(bedding * 3.4 + 31.0, p.x * 0.05 + p.z * 0.06)))) * (1.0 - smoothstep(0.10, 0.24, across));
+                c *= 1.0 + face * (gone * thick * 0.30 - (1.0 - still) * parts * 0.30);
+                // Bare slabs on the slope: worn and stained in patches, long cracks, the beds they cut across.
+                let slab = rocky * (1.0 - face) * gone;
+                if slab > 0.01 {
+                    let worn_down = noise2(p.xz * 0.22 + 5.0) * 0.6 + noise2(p.xz * 0.71 + 15.0) * 0.45 * (1.0 - smoothstep(0.25, 0.70, across));
+                    let line = abs(noise2(vec2<f32>(p.x * 0.8 + p.z * 0.6, (p.z * 0.8 - p.x * 0.6) * 0.45) * 0.62 + 9.0));
+                    let cracks = smoothstep(0.10 + across * 0.30, 0.0, line) * (1.0 - smoothstep(0.20, 0.55, across));
+                    c = mix(c, c * vec3<f32>(1.16, 1.02, 0.82), slab * smoothstep(-0.1, 0.4, worn_down));
+                    c *= 1.0 + slab * (worn_down * 0.38 + band * 0.50 + thick * 0.22 - cracks * 0.42);
+                }
+            }
             // Each block leans its own way. As a step in height it would draw
             // a dotted line wherever two blocks meet without a gap.
             lean = face * still * (vec3<f32>(b.own, fract(b.own * 13.1), fract(b.own * 7.3)) - 0.5) * vec3<f32>(0.55, 0.30, 0.55);
@@ -1792,22 +1844,32 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let near = 1.0 - smoothstep(3.0, 14.0, dist);
             let mid = 1.0 - smoothstep(12.0, 40.0, dist);
             let g = vec3<f32>(in.color.rg - 0.5, in.color.b * 8.0);
-            let sway = noise2(vec2<f32>(g.z * 1.6, g.x * 6.0)) * 0.022;
+            let sway = noise2(vec2<f32>(g.z * 1.6, g.x * 6.0)) * 0.022 + noise2(vec2<f32>(g.z * 5.0, g.y * 14.0 + g.x * 9.0)) * 0.007;
             let u = g.xy + sway;
-            // Grain in two directions across, so every side shows some.
-            let wide = noise2(vec2<f32>(u.x * 34.0, g.z * 1.1)) + noise2(vec2<f32>(u.y * 34.0 + 9.0, g.z * 1.1));
+            // How much of the fine detail one dot of the screen can hold: finer than that it broke up into pinstripes.
+            let foot = max(length(dpdx(g.xy)), length(dpdy(g.xy)));
+            let holds = 1.0 - smoothstep(0.0012, 0.0050, foot);
+            // Where the wood is rough and where the sea has rubbed it smooth: no stripe is as strong as the next.
+            let rough = smoothstep(-0.45, 0.55, noise2(vec2<f32>(g.z * 2.3 + 3.0, (u.x + u.y) * 11.0)));
+            let wide = noise2(vec2<f32>(u.x * 27.0, g.z * 1.7)) * 0.8 + noise2(vec2<f32>(u.y * 23.0 + 9.0, g.z * 1.4)) * 0.8 + noise2(vec2<f32>((u.x - u.y) * 61.0, g.z * 3.1)) * 0.5;
             var fine = 0.0;
-            if near > 0.0 { fine = noise2(vec2<f32>(u.x * 150.0, g.z * 3.0)) + noise2(vec2<f32>(u.y * 150.0 + 5.0, g.z * 3.0)); }
-            let line = noise2(vec2<f32>(u.x * 21.0 + 3.0, g.z * 0.7)) + noise2(vec2<f32>(u.y * 21.0, g.z * 0.7 + 4.0));
-            let split = (1.0 - smoothstep(0.0, 0.10, abs(line - 0.1))) * smoothstep(-0.1, 0.4, noise2(vec2<f32>(g.z * 2.2, u.x * 9.0 + u.y * 7.0)));
-            let old = smoothstep(0.1, 0.7, noise2(vec2<f32>(g.z * 1.3 + 7.0, u.x * 5.0 - u.y * 5.0)));
-            var c = mix(vec3<f32>(0.40, 0.355, 0.32), vec3<f32>(0.27, 0.205, 0.155), old * 0.75);
-            c *= 1.0 + wide * 0.15 * mid + fine * 0.11 * near;
-            c = mix(c, vec3<f32>(0.045, 0.032, 0.028), split * 0.85 * mid);
+            if near > 0.0 { fine = (noise2(vec2<f32>((u.x + u.y) * 190.0, g.z * 7.0)) + noise2(vec2<f32>((u.x - u.y) * 330.0 + 5.0, g.z * 13.0)) * 0.8) * holds; }
+            // Drying opens it along the grain: few cracks, long, running out thin at both ends.
+            let line = noise2(vec2<f32>(u.x * 17.0 + 3.0, g.z * 0.9)) + noise2(vec2<f32>(u.y * 17.0, g.z * 0.8 + 4.0));
+            let open = smoothstep(0.02, 0.60, noise2(vec2<f32>(g.z * 1.7, u.x * 7.0 + u.y * 6.0)));
+            let wider = foot * 14.0;
+            let split = (1.0 - smoothstep(0.0, 0.085 * open + wider + 0.001, abs(line - 0.1))) * open * 0.085 / (0.085 + wider * 0.6);
+            let old = smoothstep(0.0, 0.8, noise2(vec2<f32>(g.z * 1.3 + 7.0, u.x * 5.0 - u.y * 5.0)));
+            var c = mix(vec3<f32>(0.435, 0.405, 0.365), vec3<f32>(0.300, 0.240, 0.180), old * 0.70);
+            c *= 1.0 + wide * 0.10 * mid * (0.35 + 0.65 * rough) + fine * 0.17 * near * (0.4 + 0.6 * rough);
+            c = mix(c, vec3<f32>(0.050, 0.037, 0.029), split * 0.88 * mid);
+            // Sand stays lying in what looks up.
+            let sand = smoothstep(0.45, 0.95, pbr.N.y) * smoothstep(0.25, 0.75, noise2(place.xz * 9.0) + noise2(place.xz * 41.0) * 0.45) * mid;
+            c = mix(c, vec3<f32>(0.375, 0.300, 0.215) * (1.0 + noise2(place.xz * 170.0) * 0.2 * near), sand * 0.6);
             pbr.material.base_color = vec4<f32>(c, 1.0);
             pbr.material.perceptual_roughness = 0.92;
             pbr.material.reflectance = vec3<f32>(0.2);
-            pbr.N = bumped(pbr.N, p, near * (wide * 0.0016 + fine * 0.0006 - split * 0.006));
+            pbr.N = bumped(pbr.N, p, near * holds * (wide * 0.0010 * rough + fine * 0.0007 - split * 0.005));
         }
     }
     if surface.kind.x == 9.0 {

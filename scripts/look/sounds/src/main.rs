@@ -19,12 +19,19 @@ fn write(name: &str, seconds: f32, act: &dyn Fn(&mut Synth<OfflineAudioContext>,
 }
 fn main() {
     let out = std::env::args().nth(1).unwrap(); std::fs::create_dir_all(&out).unwrap();
+    // With a second word only what has that in its name.
+    let only = std::env::args().nth(2).unwrap_or_default();
+    let write = |name: &str, seconds: f32, act: &dyn Fn(&mut Synth<OfflineAudioContext>, f64)| if name.rsplit('/').next().unwrap().contains(&only) { write(name, seconds, act) };
     let still = Air { facing: [1.0, 0.0, 0.0], sea_way: [0.0, 0.0, -1.0], sea_wide: 0.4, fire_way: [0.7, 0.0, 0.7], ..Default::default() };
     for (name, air) in [("bed-sea", Air { sea: 0.8, ..still }), ("bed-wind", Air { wind: 0.8, grass: 0.8, ..still }), ("bed-crickets", Air { crickets: 0.8, ..still }), ("bed-fire", Air { fire: 0.8, ..still }), ("bed-indoors", Air { sea: 0.5, wind: 0.5, fire: 0.6, indoors: 1.0, ..still }), ("all", Air { sea: 0.6, wind: 0.6, grass: 0.6, crickets: 0.6, fire: 0.6, ..still })] {
         write(&format!("{out}/{name}.f32"), 40.0, &|s, _| { s.air(air); if name == "all" { s.engine(Engine { power: 0.6, burn: 0.0, speed: 15.0, near: 0.7, way: [0.0, 0.0, -1.0], inside: false }) } });
     }
     write(&format!("{out}/bed-ship.f32"), 40.0, &|s, _| { s.air(still); s.engine(Engine { power: 0.6, burn: 0.0, speed: 15.0, near: 0.7, way: [0.0, 0.0, -1.0], inside: false }) });
     write(&format!("{out}/bed-ship-hurry.f32"), 40.0, &|s, _| { s.air(still); s.engine(Engine { power: 1.0, burn: 1.0, speed: 30.0, near: 0.7, way: [0.0, 0.0, -1.0], inside: false }) });
+    // The pan by the camp fire from a metre and a half, as `fries` in hearing.rs has it, and the fire alone.
+    let near = Air { fire: 0.8, ..still };
+    write(&format!("{out}/pan-fire-alone.f32"), 30.0, &|s, _| s.air(near));
+    write(&format!("{out}/pan-with-fire.f32"), 30.0, &|s, _| s.air(Air { pan: 0.53, ..near }));
     // One every three seconds, twelve of them.
     for name in synth::SOUNDS { write(&format!("{out}/{name}.f32"), 36.0, &|s, t| { if (t / 0.05).round() as u32 % 60 == 10 { s.play(name, 1.0, [1.0, 0.0, 0.0]); } }); }
 }

@@ -135,7 +135,7 @@ struct Seen(f32, f32);
 
 /// Getting in or out. `at` runs along `WHEN`, one way or the other.
 #[derive(Resource, Default)]
-struct Aboard {
+pub(super) struct Aboard {
     ship: Option<Entity>,
     at: f32,
     leaving: bool,
@@ -147,7 +147,7 @@ struct Aboard {
 }
 
 impl Aboard {
-    fn seated(&self) -> bool {
+    pub(super) fn seated(&self) -> bool {
         self.ship.is_some() && !self.leaving && self.at >= WHEN[4]
     }
 }
@@ -375,6 +375,8 @@ fn ashore(space: &SpatialQuery, me: Entity, ship: &Transform, sea: Option<f32>) 
 /// Aboard, both hands are busy: nothing is thrown or picked up.
 fn hands_full(mut intent: ResMut<PlayerIntent>, mode: Single<&MoveMode, With<Player>>) {
     if **mode == MoveMode::Ride {
+        // F has nothing to throw here, so it is the key for light.
+        intent.light |= intent.throw;
         (intent.throw, intent.grab, intent.jump) = (false, false, false);
     }
 }
