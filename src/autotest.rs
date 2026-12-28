@@ -80,6 +80,15 @@ struct Leg {
     /// On arrival, take the sword from its place and strike the practice post: twice lightly, once with all one has.
     #[serde(default)]
     strike: bool,
+    /// On arrival, look at the thing of this name and take it with G: a weapon from its peg.
+    #[serde(default)]
+    take: Option<String>,
+    /// With the portal gun in the hand: the blue one there, the orange one there, and then into the blue one.
+    #[serde(default)]
+    shoot: Option<[[f32; 3]; 2]>,
+    /// With the rifle in the hand: at this place, once from the hip and once through the scope.
+    #[serde(default)]
+    aim: Option<[f32; 3]>,
     /// On arrival, hold these keys one after another: for the ship.
     #[serde(default)]
     fly: Vec<Hold>,
@@ -227,6 +236,9 @@ struct View {
     /// The sword in the hand, in one moment of a blow: `Tool::show` in in_hand.rs. It stays for the views after.
     #[serde(default)]
     sword: Option<String>,
+    /// Two portals, each its middle and the way it looks out of its wall: `see_through.rs`.
+    #[serde(default)]
+    portals: Option<[[[f32; 3]; 2]; 2]>,
     /// The rowing boat's bow has just come this way: from x and z, to x and z, in so many seconds.
     /// The water is pushed as `boat.rs` does it; the boat itself stays at the dock.
     #[serde(default)]
@@ -338,7 +350,7 @@ fn take_photos(
     mut exit: MessageWriter<AppExit>,
     behind: Res<crate::world::tiles::Behind>,
     mut patience: Local<u32>,
-    (picture, shoal, crabs, seal, afloat, mut mermaid, mut pod, mut ships, mut tools, mut practice): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>, ResMut<crate::world::mermaid::MermaidAt>, ResMut<crate::world::dolphins::PodAt>, Query<&mut crate::world::ship::Ship>, Query<&mut crate::world::in_hand::Tool>, ResMut<crate::world::robots::Practice>),
+    (picture, shoal, crabs, seal, afloat, mut mermaid, mut pod, mut ships, mut tools, mut practice, mut portals): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>, ResMut<crate::world::mermaid::MermaidAt>, ResMut<crate::world::dolphins::PodAt>, Query<&mut crate::world::ship::Ship>, Query<(&mut crate::world::in_hand::Carried, Option<&mut crate::world::in_hand::Tool>)>, ResMut<crate::world::robots::Practice>, ResMut<crate::world::see_through::Portals>),
 ) {
     // Pictures are only fair once everything has arrived.
     if *settled < 90 {
@@ -417,8 +429,16 @@ fn take_photos(
     if step == PHOTO_FRAMES / 2 && let Some(place) = view.ship {
         ships.iter_mut().for_each(|mut ship| ship.park(place));
     }
+    if step == 1 && let Some(two) = view.portals {
+        portals.0 = two.map(|[at, out]| Some(crate::world::portal::Portal::on(at.into(), out.into(), Vec3::X)));
+    }
     if step == PHOTO_FRAMES / 2 && let Some(what) = &view.sword {
-        tools.iter_mut().for_each(|mut tool| tool.show(what));
+        tools.iter_mut().for_each(|(mut carried, tool)| {
+            carried.show(what);
+            if let Some(mut tool) = tool {
+                tool.show(what);
+            }
+        });
     }
     if step == 0 && view.pod == Some(true) {
         pod.now = true;
@@ -598,7 +618,7 @@ fn drive(
     mut told: MessageReader<ToUi>,
     mut exit: MessageWriter<AppExit>,
     now: Option<Res<crate::world::day::Now>>,
-    mut struck: MessageReader<crate::world::Struck>,
+    (mut struck, portals): (MessageReader<crate::world::Struck>, Res<crate::world::see_through::Portals>),
 ) {
     if !run.begun {
         run.begun = true;
@@ -652,7 +672,8 @@ fn drive(
         let now = run.rowing;
         let at = |t: f32| before < t && now >= t;
         intent.look_towards(motion.pos + Vec3::Y * 0.75, if now < 0.8 { sword } else { post + Vec3::Y * 1.2 });
-        intent.grab = at(0.5);
+        // Unless it is in the hand already.
+        intent.grab = at(0.5) && sword.distance(motion.pos) > 1.2;
         intent.use_hand = [1.2, 2.2, 3.2].into_iter().any(at);
         intent.using = (3.2..4.0).contains(&now);
         for hit in struck.read() {
@@ -674,7 +695,96 @@ fn drive(
         }
         return;
     }
-    struck.clear();
+    let hits = struck.read().copied().collect::<Vec<_>>();
+    if run.settling.is_some() && let Some(name) = &leg.take {
+        let before = run.rowing;
+        run.rowing += time.delta_secs();
+        let now = run.rowing;
+        let Some(there) = things.iter().find(|(n, _)| n.as_str() == name).map(|(_, t)| t.translation()) else {
+            println!("FAIL  there is no {name} at {}", leg.name);
+            run.failures += 1;
+            (run.settling, run.rowing, run.index) = (None, 0.0, run.index + 1);
+            return;
+        };
+        if now < 0.7 {
+            intent.look_towards(motion.pos + Vec3::Y * 0.75, there);
+        }
+        intent.grab = before < 0.5 && now >= 0.5;
+        if now > 1.0 {
+            // What one holds is with one, wherever one looks.
+            let far = there.distance(motion.pos + Vec3::Y * 0.75);
+            let ok = far < 1.1;
+            println!("{}  {name} is {far:.2} m from the eye after G", if ok { "ok  " } else { "FAIL" });
+            run.failures += !ok as u32;
+            if let Some(dir) = &run.shots {
+                commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{dir}/{:02}-take-{name}.png", run.index)));
+            }
+            (run.settling, run.rowing, run.index) = (None, 0.0, run.index + 1);
+        }
+        return;
+    }
+    if run.settling.is_some() && let Some(target) = leg.aim.map(Vec3::from) {
+        let before = run.rowing;
+        run.rowing += time.delta_secs();
+        let now = run.rowing;
+        let at = |t: f32| before < t && now >= t;
+        intent.look_towards(motion.pos + Vec3::Y * 0.75, target);
+        intent.second = (2.0..5.0).contains(&now);
+        intent.use_hand = at(1.0) || at(3.5);
+        run.passed += hits.len();
+        if let Some(dir) = &run.shots {
+            for (t, name) in [(0.8, "held"), (1.05, "beam"), (1.9, "mark"), (3.2, "scope"), (3.56, "scope-beam"), (5.8, "marks")] {
+                if at(t) {
+                    commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{dir}/{:02}-{name}.png", run.index)));
+                }
+            }
+        }
+        if now > 6.0 {
+            let ok = run.passed == 2;
+            println!("{}  the beam struck {} times of 2 at {}", if ok { "ok  " } else { "FAIL" }, run.passed, leg.name);
+            run.failures += !ok as u32;
+            (run.settling, run.rowing, run.passed, run.index) = (None, 0.0, 0, run.index + 1);
+        }
+        return;
+    }
+    if run.settling.is_some() && let Some([blue, orange]) = leg.shoot.map(|two| two.map(Vec3::from)) {
+        let before = run.rowing;
+        run.rowing += time.delta_secs();
+        let now = run.rowing;
+        let at = |t: f32| before < t && now >= t;
+        let eye = motion.pos + Vec3::Y * 0.75;
+        if now < 5.0 {
+            intent.look_towards(eye, if (1.0..2.0).contains(&now) { orange } else { blue });
+        }
+        intent.use_hand = at(0.5);
+        intent.second = (1.5..1.6).contains(&now);
+        let [Some(first), Some(second)] = portals.0 else {
+            if now > 4.0 {
+                println!("FAIL  only {:?} opened at {}", portals.0.map(|p| p.map(|p| p.at)), leg.name);
+                run.failures += 1;
+                (run.settling, run.rowing, run.index) = (None, 0.0, run.index + 1);
+            }
+            return;
+        };
+        // In it goes, and stands still once it is through.
+        let through = motion.pos.distance(second.at) < motion.pos.distance(first.at);
+        run.passed |= through as usize;
+        intent.travel = if now > 3.5 && run.passed == 0 { Vec3::Z } else { Vec3::ZERO };
+        if let Some(dir) = &run.shots {
+            for (t, name) in [(0.6, "shot"), (3.4, "both-open"), (4.3, "going"), (6.9, "after")] {
+                if at(t) {
+                    commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{dir}/{:02}-{name}.png", run.index)));
+                }
+            }
+        }
+        if now > 7.0 {
+            let ok = run.passed == 1;
+            println!("{}  through a portal: from {:.1?} to {:.1?}, now at {:.1?}", if ok { "ok  " } else { "FAIL" }, first.at, second.at, motion.pos);
+            run.failures += !ok as u32;
+            (run.settling, run.rowing, run.passed, run.index) = (None, 0.0, 0, run.index + 1);
+        }
+        return;
+    }
     if run.settling.is_some() && !leg.fly.is_empty() {
         let Some(hold) = leg.fly.get(run.passed) else {
             (run.settling, run.rowing, run.passed) = (None, 0.0, 0);

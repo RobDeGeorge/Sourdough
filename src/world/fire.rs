@@ -48,7 +48,7 @@ impl Plugin for FirePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<FireMaterial>::default())
             .add_systems(OnEnter(AppState::Building), (light_fires, light_wicks))
-            .add_systems(Update, (leap, set_alight, cling, give_wick, tend, trim.run_if(resource_exists::<Now>)))
+            .add_systems(Update, (leap, kindle, set_alight, cling, give_wick, tend, trim.run_if(resource_exists::<Now>)))
             .add_systems(PostUpdate, face_viewer.before(TransformSystems::Propagate));
     }
 }
@@ -228,6 +228,36 @@ fn leap(blaze: Res<super::Blaze>, mut tongues: Query<(&Tongue, &mut Transform)>)
         let size = tongue.size * Vec2::new(1.0 + blaze.0 * 0.28, 1.0 + blaze.0 * 0.62);
         at.scale = size.extend(1.0);
         at.translation = tongue.root + Vec3::Y * size.y * 0.5;
+    }
+}
+
+/// A fire that does not come from the area's own list, such as the smith's: at its place it burns low among the coals,
+/// and its smoke goes up a pipe (`smoke.rs`).
+#[derive(Component)]
+pub(super) struct Hearth {
+    /// Where the pipe ends, in the world.
+    pub chimney: Vec3,
+    pub sparks: f32,
+}
+
+/// How far the coals lie under the middle of such a fire.
+const OVER_COALS: f32 = 0.20;
+
+fn kindle(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut fires: ResMut<Assets<FireMaterial>>, hearths: Query<&Transform, Added<Hearth>>) {
+    for hearth in &hearths {
+        let card = meshes.add(Rectangle::new(1.0, 1.0));
+        let root = hearth.translation - Vec3::Y * OVER_COALS;
+        for (at, wide, tall, beat) in [(Vec3::ZERO, 0.30, 0.40, 3.0), (Vec3::new(0.05, -0.01, 0.10), 0.22, 0.25, 11.7), (Vec3::new(-0.05, -0.01, -0.09), 0.23, 0.22, 19.3)] {
+            commands.spawn((
+                InArea,
+                FacesYou,
+                crate::switches::Switch::new("smithy"),
+                NotShadowCaster,
+                Mesh3d(card.clone()),
+                MeshMaterial3d(fires.add(FireMaterial { fire: Vec4::new(beat, 0.55, -tall, wide) })),
+                Transform::from_translation(root + at + Vec3::Y * tall * 0.5).with_scale(Vec3::new(wide, tall, 1.0)),
+            ));
+        }
     }
 }
 

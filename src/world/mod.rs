@@ -33,6 +33,10 @@ mod hanging;
 mod hearing;
 pub mod herbs;
 pub mod in_hand;
+pub mod portal;
+mod portal_gun;
+mod rifle;
+pub mod see_through;
 mod indoors;
 mod lab;
 pub mod lamps;
@@ -59,6 +63,7 @@ mod people;
 mod ripples;
 mod sea_life;
 pub mod robots;
+mod smithy;
 mod seats;
 mod shadow_view;
 pub mod ship;
@@ -141,6 +146,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(loose::LoosePlugin);
         app.add_plugins(marks::MarksPlugin);
         app.add_plugins(merge::MergePlugin);
+        app.add_plugins((see_through::SeeThroughPlugin, portal_gun::PortalGunPlugin, rifle::RiflePlugin));
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(blocks::BlocksPlugin);
         app.add_plugins(order::OrderPlugin);
@@ -168,7 +174,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin));
-        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, fishing_boat::FishingBoatPlugin, robots::RobotsPlugin, lab::LabPlugin));
+        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, fishing_boat::FishingBoatPlugin, robots::RobotsPlugin, lab::LabPlugin, smithy::SmithyPlugin));
     }
 }
 
@@ -206,6 +212,10 @@ pub struct Burst {
     pub at: Vec3,
     pub sparks: u32,
 }
+
+/// Fire was laid to this: dry wood catches (`burning.rs`), anything else does not mind.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct Ignite(pub Entity);
 
 /// Something was struck by what somebody holds.
 #[derive(Message, Debug, Clone, Copy)]

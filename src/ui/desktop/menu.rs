@@ -777,7 +777,7 @@ fn speed(
 ) {
     for (at, mut text) in &mut costs {
         text.set_if_neq(Text(match menu.items.get(at.0) {
-            Some(Item::Level) => kept.graphics.level.about().into(),
+            Some(Item::Level) => kept.graphics.about(pace.0),
             Some(Item::Graphic(i)) => CHOICES[*i].costs.into(),
             _ => continue,
         }));
