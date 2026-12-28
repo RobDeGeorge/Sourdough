@@ -10,6 +10,7 @@ mod birds;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod blocks;
 mod boat;
+mod fisherman;
 mod fishing_boat;
 mod brook;
 pub mod bracken;
@@ -175,7 +176,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin));
-        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, fishing_boat::FishingBoatPlugin, robots::RobotsPlugin, lab::LabPlugin, smithy::SmithyPlugin));
+        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, fishing_boat::FishingBoatPlugin, fisherman::FishermanPlugin, robots::RobotsPlugin, lab::LabPlugin, smithy::SmithyPlugin));
     }
 }
 
