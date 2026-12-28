@@ -16,7 +16,7 @@ use bevy::prelude::*;
 const WIDTH: f32 = 0.10;
 /// Details are seen from so many times as far as on a slow machine, which draws them at 1: "Details
 /// Seen From" on the page "graphics" (`graphics.rs`), or by itself where there is room (`finer.rs`). `MINDTIDE_FAR=2.5` for pictures.
-#[derive(Resource, Clone, Copy, PartialEq, Debug)]
+#[derive(Resource, Clone, Copy, PartialEq, PartialOrd, Debug)]
 pub struct Further(pub f32);
 
 impl Default for Further {
@@ -39,6 +39,11 @@ impl Further {
 /// Beyond this nothing ends: it only says "from here on".
 const NO_END: f32 = 5000.0;
 
+/// Up to here the lines stay lines: a machine that draws details no further than this has no time for soft ones.
+/// Whatever can fade is drawn by a shader with holes in it, all of the time and not only while it fades: 2 of 16 ms
+/// at three spots of the cove on kora, 28 December.
+const SOFT_FROM: Further = Further(1.0);
+
 /// How the lines are drawn in this run.
 #[derive(Resource, Clone, Copy)]
 struct Steps {
@@ -58,7 +63,7 @@ impl Steps {
     /// Two shapes that meet at a line must both get the same stretch from it.
     fn line(self, at: f32) -> std::ops::Range<f32> {
         let at = if at < NO_END { self.further.at(at) * self.times } else { at };
-        let wide = if at < NO_END { at * self.width } else { 0.0 };
+        let wide = if at < NO_END && self.further > SOFT_FROM { at * self.width } else { 0.0 };
         at - wide..at + wide
     }
 
@@ -152,9 +157,21 @@ fn soften(
 mod tests {
     use super::*;
 
+    /// A machine with room: details twice as far.
+    fn roomy() -> Steps {
+        Steps { further: Further(2.0), ..Steps::asked(None) }
+    }
+
+    #[test]
+    fn a_slow_machine_keeps_hard_lines() {
+        let r = Steps::asked(None).over(&VisibilityRange::abrupt(16.0, 42.0));
+        assert!(r.is_abrupt());
+        assert_eq!((r.start_margin.end, r.end_margin.start), (16.0, 42.0));
+    }
+
     #[test]
     fn two_shapes_share_the_stretch_where_they_meet() {
-        let s = Steps::asked(None);
+        let s = roomy();
         let (fine, plain, last) = (s.over(&VisibilityRange::abrupt(0.0, 16.0)), s.over(&VisibilityRange::abrupt(16.0, 42.0)), s.over(&VisibilityRange::abrupt(42.0, 10_000.0)));
         assert_eq!(fine.end_margin, plain.start_margin);
         assert_eq!(plain.end_margin, last.start_margin);
@@ -165,7 +182,7 @@ mod tests {
 
     #[test]
     fn a_short_step_still_goes_forward() {
-        let r = Steps::asked(None).over(&VisibilityRange::abrupt(10.0, 11.0));
+        let r = roomy().over(&VisibilityRange::abrupt(10.0, 11.0));
         assert!(r.start_margin.start <= r.start_margin.end && r.start_margin.end <= r.end_margin.start && r.end_margin.start <= r.end_margin.end);
         assert!(Steps::asked(Some("hard")).over(&VisibilityRange::abrupt(10.0, 11.0)).is_abrupt());
         assert_eq!(Steps::asked(Some("1.5")).over(&VisibilityRange::abrupt(10.0, 12.0)).end_margin, 18.0..18.0);
@@ -174,18 +191,18 @@ mod tests {
     #[test]
     fn set_anew_it_is_softened_anew_and_only_once() {
         let mut app = App::new();
-        app.insert_resource(Steps::asked(None)).add_systems(Update, soften);
+        app.insert_resource(roomy()).add_systems(Update, soften);
         let piece = app.world_mut().spawn((Mesh3d(Handle::default()), VisibilityRange::abrupt(0.0, 40.0))).id();
         let range = |app: &App| app.world().get::<VisibilityRange>(piece).unwrap().clone();
         for _ in 0..4 {
             app.update();
         }
-        assert_eq!(range(&app).end_margin, 36.0..44.0, "once, however often it is looked at");
+        assert_eq!(range(&app).end_margin, 63.0..77.0, "once, however often it is looked at");
         *app.world_mut().get_mut::<VisibilityRange>(piece).unwrap() = VisibilityRange::abrupt(20.0, 40.0);
         for _ in 0..4 {
             app.update();
         }
-        assert_eq!((range(&app).start_margin, range(&app).end_margin), (18.0..22.0, 36.0..44.0));
+        assert_eq!((range(&app).start_margin, range(&app).end_margin), (36.0..44.0, 63.0..77.0));
     }
 
     #[test]

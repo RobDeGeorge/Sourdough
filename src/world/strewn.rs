@@ -101,8 +101,13 @@ fn rise(from: f32, to: f32, x: f32) -> f32 {
 /// Everything that stands on one square of the world. `least` is its corner with
 /// the least x and z; `ground` answers for metres from there.
 pub fn strewn(rules: &[Rule], least: IVec2, wide: i32, ground: impl Fn(Vec2) -> Spot) -> Vec<Stands> {
+    strewn_of(rules, |_| true, least, wide, ground)
+}
+
+/// Only what `wanted` says, where it would stand among all the rest.
+fn strewn_of(rules: &[Rule], wanted: impl Fn(&Rule) -> bool, least: IVec2, wide: i32, ground: impl Fn(Vec2) -> Spot) -> Vec<Stands> {
     let mut all = vec![];
-    for (which, rule) in rules.iter().enumerate() {
+    for (which, rule) in rules.iter().enumerate().filter(|(_, rule)| wanted(rule)) {
         // Cells are whole half metres, so that they are counted exactly.
         let cell = ((rule.apart * 2.0).round() as i32).max(1);
         let (from, to) = ((least * 2).div_euclid(IVec2::splat(cell)), ((least + wide) * 2 - 1).div_euclid(IVec2::splat(cell)));
@@ -148,12 +153,77 @@ pub fn strewn(rules: &[Rule], least: IVec2, wide: i32, ground: impl Fn(Vec2) -> 
     all
 }
 
+/// How far the shade of one of these reaches at size 1, in metres, and how much of the sky it takes in the middle.
+fn shades(kind: &str) -> Option<(f32, f32)> {
+    match kind {
+        "pine" => Some((3.4, 0.55)),
+        "birch" => Some((2.5, 0.38)),
+        "bush" => Some((1.5, 0.45)),
+        "redwood" => Some((5.0, 0.60)),
+        _ => None,
+    }
+}
+
+/// How much of the sky the trees leave to each point of a square of ground, 0 to 1. The points go by x, then
+/// against z, as in `tiles.rs`. None where they lie too far apart to show the shade of one tree.
+/// The neighbours' trees count too, or a line would show where two squares meet.
+pub fn sky_left(rules: &[Rule], least: IVec2, wide: i32, steps: usize, ground: impl Fn(Vec2) -> Spot) -> Option<Vec<f32>> {
+    const BESIDE: i32 = 8;
+    let step = wide as f32 / steps as f32;
+    if step > 4.0 {
+        return None;
+    }
+    let side = steps + 1;
+    let mut left = vec![1.0f32; side * side];
+    for tree in strewn_of(rules, |r| shades(&r.kind).is_some(), least - BESIDE, wide + 2 * BESIDE, |p| ground(p - BESIDE as f32)) {
+        let Some((reach, most)) = shades(&rules[tree.rule].kind) else { continue };
+        let reach = (reach * tree.size).max(step);
+        // In points, from the corner with the least x and the most z.
+        let at = Vec2::new(tree.at.x - BESIDE as f32, wide as f32 - (tree.at.z - BESIDE as f32)) / step;
+        let from = (at - reach / step).ceil().max(Vec2::ZERO).as_uvec2();
+        let to = (at + reach / step).floor().min(Vec2::splat(steps as f32));
+        if to.min_element() < 0.0 {
+            continue;
+        }
+        for j in from.y..=to.y as u32 {
+            for i in from.x..=to.x as u32 {
+                let off = (Vec2::new(i as f32, j as f32) - at).length() * step / reach;
+                let much = (1.0 - off * off).max(0.0);
+                let one = &mut left[j as usize * side + i as usize];
+                *one = (*one * (1.0 - most * much)).max(0.25);
+            }
+        }
+    }
+    Some(left)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn pines() -> Rule {
         Rule { kind: "pine".into(), apart: 4.5, share: 1.0, on: [0.0, 1.0, 0.0], high: [2.0, 60.0], steep: 0.6, least_steep: 0.0, size: [0.75, 1.3], sunk: 0.0, groves: 0.0, within: None, without: vec![] }
+    }
+
+    #[test]
+    fn under_a_tree_it_is_darker_and_no_line_shows_between_two_squares() {
+        let rules = [pines()];
+        let least = IVec2::new(64, -96);
+        let left = sky_left(&rules, least, 32, 32, meadow).unwrap();
+        let trees = strewn(&rules, least, 32, meadow);
+        assert!(!trees.is_empty());
+        for t in &trees {
+            let (i, j) = (t.at.x.round() as usize, (32.0 - t.at.z).round() as usize);
+            assert!(left[j * 33 + i] < 0.62, "{} at {}", left[j * 33 + i], t.at);
+        }
+        assert!(left.iter().all(|l| (0.25..=1.0).contains(l)));
+        let next = sky_left(&rules, least + IVec2::X * 32, 32, 32, meadow).unwrap();
+        let beyond = sky_left(&rules, least + IVec2::Y * 32, 32, 32, meadow).unwrap();
+        for k in 0..33 {
+            assert!((left[k * 33 + 32] - next[k * 33]).abs() < 1e-4, "along z, {k}");
+            assert!((left[k] - beyond[32 * 33 + k]).abs() < 1e-4, "along x, {k}");
+        }
+        assert!(sky_left(&rules, least, 512, 32, meadow).is_none());
     }
 
     fn meadow(_: Vec2) -> Spot {

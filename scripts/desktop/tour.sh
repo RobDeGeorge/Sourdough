@@ -9,6 +9,9 @@ HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 mkdir -p "$1"; out=$(readlink -f "$1") spots=$(readlink -f "$2") new=$(readlink -f "$3") live=${4:+$(readlink -f "$4")}
 servers=(); trap 'kill "${servers[@]}" 2>/dev/null || true' EXIT
 declare -A home port
+# Clock (MHz), heat (C), use (%), why it is held back (0x20: heat), and how busy the processor is: a hot or busy machine measures itself.
+( while sleep 2; do echo "$(date +%T) $(nvidia-smi --query-gpu=clocks.gr,temperature.gpu,utilization.gpu,clocks_event_reasons.active --format=csv,noheader,nounits) load $(cut -d' ' -f1 /proc/loadavg)"; done >"$out/card.txt" 2>/dev/null ) &
+servers+=($!)
 
 serve_and_install() { # live|new, its folder, port
   local own=$out/$1; port[$1]=$3; home[$1]=$own/home
