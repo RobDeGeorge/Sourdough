@@ -70,6 +70,7 @@ const REDWOOD: &str = "things/fallen-redwood.glb";
 const LOG: &str = "things/fallen-log.glb";
 const GIANTS: &str = "things/giants.glb";
 const DRIFT: &str = "things/driftwood.glb";
+const FAR: &str = "_Far";
 const FILES: [&str; 6] = [PINE, STUMPS, REDWOOD, LOG, GIANTS, DRIFT];
 
 /// Something that lies or stands in the wood. No tree grows there if the land's recipe says so:
@@ -344,20 +345,29 @@ fn set_down(
     let Some(gltf) = gltfs.get(&coming.files[file].1) else { return };
     let here = origin.here(IVec2::ZERO) + t.at;
     let place = Transform::from_xyz(here.x, high - t.sunk, here.y).with_rotation(lies(t.turn, t.long, rise)).with_scale(Vec3::splat(t.size));
-    let whole = commands.spawn((InArea, Name::new(t.name), Switch::new("fallen_pine"), place, Visibility::default())).id();
+    let whole = commands.spawn((InArea, Name::new(t.name), Switch::new(if t.file == GIANTS { "giants" } else { "fallen_pine" }), place, Visibility::default())).id();
     if t.name == BENCH.name {
         // Where the bark is worn off. It looks along its own -z.
         commands.spawn((Seat { wide: 1.1, reach: super::seats::REACH }, Transform::from_xyz(0.15, 0.42, 0.0), ChildOf(whole)));
     }
     let mut count = 0;
     for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)).filter(|n| n.name.starts_with(t.name)) {
+        // Some have a light shape for further off, named like themselves with `_Far` behind it.
+        let far = node.name.ends_with(FAR);
+        let light = !far && gltf.named_nodes.contains_key(format!("{}{FAR}", node.name).as_str());
         // In its file each stands beside the others; here at its own place.
         let object = commands.spawn((Name::new(node.name.clone()), node.transform.with_translation(Vec3::ZERO), Visibility::default(), ChildOf(whole))).id();
         for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
             let Some(paint) = part.material.as_ref().and_then(|m| paints[file].get(&m.id())) else { continue };
             let named = gltf.named_materials.iter().find(|(_, m)| Some(*m) == part.material.as_ref()).map(|(name, _)| &**name);
             let piece = commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), Transform::default(), ChildOf(object))).id();
-            if let Some((mesh, shell)) = meshes.get(&part.mesh).and_then(|mesh| Some((mesh, shell(&node.name, named, mesh)?))) {
+            let edge = if t.file == GIANTS { 85.0 } else { 38.0 };
+            if far {
+                commands.entity(piece).insert(VisibilityRange::abrupt(edge, 4000.0));
+            } else if light {
+                commands.entity(piece).insert(VisibilityRange::abrupt(0.0, edge));
+            }
+            if !far && let Some((mesh, shell)) = meshes.get(&part.mesh).and_then(|mesh| Some((mesh, shell(&node.name, named, mesh)?))) {
                 commands.entity(piece).insert((RigidBody::Static, shell));
                 if named == Some("Bark") {
                     // The ship finds its thick branches too.
