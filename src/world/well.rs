@@ -30,6 +30,8 @@ const POST: Vec2 = Vec2::new(-0.916, -0.524);
 /// How bright water and wall are at night, before the eye has got used to it, and what is left of that by day.
 const WATER: f32 = 1700.0;
 const STONE: f32 = 520.0;
+/// The frame hangs in the middle of the light, and is what one sees of it from afar.
+const FRAME: f32 = 1150.0;
 const BY_DAY: f32 = 0.42;
 /// The shimmer on the sand: from where to where, and its light by the wall. This is added to what is there.
 const SAND: [f32; 2] = [0.93, 2.9];
@@ -39,6 +41,9 @@ const GAP: Vec2 = Vec2::new(0.498, -0.867);
 const ELSEWHERE: f32 = 0.35;
 /// The haze over the mouth: how high its middle, how wide and high it is, and its light there.
 const HAZE: [f32; 3] = [0.95, 1.05, 0.85];
+/// Between these distances the haze grows by so much, wide and high, and so much brighter: it beckons across the lagoon.
+const FAR: [f32; 2] = [9.0, 26.0];
+const FARTHER: Vec3 = Vec3::new(1.5, 2.4, 3.2);
 const HAZE_LIGHT: Vec3 = Vec3::new(0.004, 0.030, 0.075);
 /// Metres from which rope, weed and bars are not made out, from which a lighter copy does, and as far as motes are seen.
 const SMALL: f32 = 40.0;
@@ -77,10 +82,12 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
 struct Well {
     water: Option<Handle<Painted>>,
     /// All that the water lights: stone, wood, and iron with rope.
-    lit: Vec<Handle<Painted>>,
+    lit: Vec<(Handle<Painted>, f32)>,
     air: Handle<StandardMaterial>,
     /// How far into the night they were last painted for.
     shown: f32,
+    /// How bright the haze and the sparks were last made.
+    airy: f32,
 }
 
 #[derive(Component)]
@@ -196,8 +203,8 @@ fn set_down(
     let paints = yard::paints(MODEL, gltf, &assets, &looks, &mut painted, &area);
     let named = |name: &str| gltf.named_materials.get(name).and_then(|m| paints.get(&m.id())).cloned();
     let water = named("Well_Water");
-    let lit: Vec<_> = ["Well_Stone", "Well_Wood", "Well_Iron"].into_iter().filter_map(named).collect();
-    for paint in water.iter().chain(&lit) {
+    let lit: Vec<_> = [("Well_Stone", STONE), ("Well_Wood", FRAME), ("Well_Iron", STONE)].into_iter().filter_map(|(name, full)| Some((named(name)?, full))).collect();
+    for paint in water.iter().chain(lit.iter().map(|(p, _)| p)) {
         if let Some(mut paint) = painted.get_mut(paint) {
             // Measured like all other light: see `light_as` in camp.rs.
             paint.base.emissive_exposure_weight = 1.0;
@@ -218,7 +225,7 @@ fn set_down(
             Switch::new("well"),
             Transform::from_translation(place),
             Visibility::default(),
-            Well { water, lit, air: air.clone(), shown: -1.0 },
+            Well { water, lit, air: air.clone(), shown: -1.0, airy: -1.0 },
         ))
         .id();
     // Round and closed, up to over the bars: nobody falls in. The body steps on to what is lower than 72 cm.
@@ -268,20 +275,26 @@ fn glow(
 ) {
     let Ok((mut well, at)) = wells.single_mut() else { return };
     let night = now.stars.clamp(0.0, 1.0);
+    let Ok(eye) = eye.single() else { return };
+    let from_here = eye.translation() - at.translation();
+    let far = ((from_here.length() - FAR[0]) / (FAR[1] - FAR[0])).clamp(0.0, 1.0);
+    let far = far * far * (3.0 - 2.0 * far);
     // A changed paint is sent to the card anew, so only as the night comes and goes.
     if (well.shown - night).abs() > 0.02 || (well.shown != night && (night == 0.0 || night == 1.0)) {
         well.shown = night;
-        for (paint, full) in well.water.iter().map(|p| (p, WATER)).chain(well.lit.iter().map(|p| (p, STONE))) {
+        for (paint, full) in well.water.iter().map(|p| (p, WATER)).chain(well.lit.iter().map(|(p, full)| (p, *full))) {
             if let Some(mut paint) = painted.get_mut(paint) {
                 paint.base.emissive = LinearRgba::rgb(1.0, 1.0, 1.0) * (full * strength(night));
             }
         }
-        if let Some(mut air) = looks.get_mut(&well.air) {
-            air.base_color = Color::linear_rgb(night, night, night);
+    }
+    let air = night * (1.0 + (FARTHER.z - 1.0) * far);
+    if (well.airy - air).abs() > 0.04 || (well.airy != air && air == 0.0) {
+        well.airy = air;
+        if let Some(mut paint) = looks.get_mut(&well.air) {
+            paint.base_color = Color::linear_rgb(air, air, air);
         }
     }
-    let Ok(eye) = eye.single() else { return };
-    let from_here = eye.translation() - at.translation();
     let near = from_here.length() < MOTES_SEEN;
     for (mut seen, is_mote) in &mut nightly {
         seen.set_if_neq(if night > 0.02 && (near || !is_mote) { Visibility::Inherited } else { Visibility::Hidden });
@@ -289,6 +302,10 @@ fn glow(
     // It turns about the upright only: a haze that leans would dip into the stones.
     for mut haze in &mut haze {
         haze.rotation = Quat::from_rotation_y(from_here.x.atan2(from_here.z));
+        let grown = Vec2::ONE.lerp(FARTHER.xy(), far);
+        haze.scale = Vec3::new(HAZE[1] * grown.x, HAZE[2] * grown.y, 1.0);
+        // Its foot stays where it is.
+        haze.translation.y = HAZE[0] + HAZE[2] * (grown.y - 1.0) * 0.8;
     }
     if !near {
         return;
