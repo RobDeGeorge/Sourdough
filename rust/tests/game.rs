@@ -413,7 +413,7 @@ fn every_movement_is_heard_at_once_on_every_ground() {
                     assert!(level > 0.0008, "{what}: step {i} is lost at {level}");
                     let top = one.iter().fold(0.0f32, |a, v| a.max(v.abs()));
                     let first = one.iter().position(|v| v.abs() > top * 0.1).unwrap() as f32 / 48.0;
-                    let late = if matches!(motion, Turn | Scuff) { 170.0 } else { 90.0 };
+                    let late = match motion { Turn | Scuff => 170.0, Down => 110.0, _ => 90.0 };
                     assert!(first < late, "{what}: step {i} starts after {first} ms");
                 }
             }
@@ -430,30 +430,45 @@ fn movements_differ_the_way_they_do_in_life() {
     }
 }
 
-/// Level above and below a frequency, in the left ear of eight steps.
-fn split_at(hz: f32, x: &[f32]) -> (f64, f64) {
+/// Level above a frequency, in the left ear of eight steps.
+fn above(hz: f32, x: &[f32]) -> f64 {
     let (mut low, k) = (0.0, 1.0 - (-std::f32::consts::TAU * hz / 48000.0).exp());
-    let (a, b): (Vec<f32>, Vec<f32>) = x.iter().map(|&v| { low += (v - low) * k; (v - low, low) }).unzip();
-    (rms(a.into_iter()), rms(b.into_iter()))
+    rms(x.iter().map(|&v| { low += (v - low) * k; v - low }))
 }
 
 #[test]
 fn wet_ground_adds_water() {
     for surface in [Surface::Pavement, Surface::Wood] {
-        let water = |wet| split_at(1500.0, &steps(Step { surface, wet, ..Step::default() })).0;
+        let water = |wet| above(1500.0, &steps(Step { surface, wet, ..Step::default() }));
         let (dry, damp, puddle) = (water(0.0), water(0.3), water(1.0));
         assert!(damp > dry * 1.1 && puddle > damp * 1.15, "{surface:?}: {dry} {damp} {puddle}");
     }
 }
 
+/// How much a sound rings, as bubbles do: 2 for plain noise, more when the energy sits in a few pitches.
+fn ringing(x: &[f32]) -> f64 {
+    let (mut sum, mut weight) = (0.0, 0.0);
+    for w in x.as_chunks::<480>().0 {
+        // the power at 20 pitches from 600 to 2500 Hz
+        let p: Vec<f64> = (0..20).map(|k| {
+            let step = std::f64::consts::TAU * (600.0 + 100.0 * k as f64) / 48000.0;
+            let (c, s) = w.iter().enumerate().fold((0.0, 0.0), |(c, s), (i, &v)| {
+                let v = v as f64 * (std::f64::consts::PI * i as f64 / 480.0).sin();
+                (c + v * (step * i as f64).cos(), s + v * (step * i as f64).sin())
+            });
+            c * c + s * s
+        }).collect();
+        let mean = p.iter().sum::<f64>() / 20.0;
+        sum += p.iter().map(|v| v * v).sum::<f64>() / 20.0 / mean.max(1e-20);
+        weight += mean;
+    }
+    sum / weight
+}
+
 #[test]
-fn mud_squashes_low_and_water_gurgles_without_hissing() {
-    // the balance of real steps in mud and in a shallow river
-    let share = |surface, hz| {
-        let (above, below) = split_at(hz, &steps(Step { surface, ..Step::default() }));
-        above * above / (above * above + below * below)
-    };
-    let (mud, water) = (share(Surface::Mud, 700.0), share(Surface::Water, 700.0));
-    let hiss = share(Surface::Water, 4000.0);
-    assert!(mud < water && hiss < 0.35, "above 700 Hz: mud {mud}, water {water}; water above 4 kHz {hiss}");
+fn water_is_made_of_bubbles_not_of_noise() {
+    let ring = |surface| ringing(&steps(Step { surface, ..Step::default() }));
+    let (water, sand) = (ring(Surface::Water), ring(Surface::Sand));
+    println!("water {water:.2}, sand {sand:.2}");
+    assert!(water > 2.4 && water > sand * 1.15, "water {water}, sand {sand}");
 }

@@ -1,5 +1,7 @@
 from ana import *
 from voice import follow,harmonics,synth,band,HOP
+from bubbles import bubbles
+import os
 P=[] # (key, file, kind, mode, args)
 def A(key,f,kind,mode,**k): P.append((key,f,kind,mode,k))
 for f in ['5-188655','5-181766','4-180380','5-193339']: A('rain',f'cc0/{f}*','n','tex')
@@ -41,14 +43,11 @@ A('sand',FT+'sand_footsteps_0.wav','n','steps',dn=1.4,h=32)
 A('gravel',FT+'_kdd_DifferentSteps_0_gravel.wav','n','whole',h=32,fo=.1)
 for i in (1,2): A('leaves',FT+f'_kdd_DifferentSteps_0_leaves0{i}.wav','n','whole',h=32,fo=.08)
 for i in (1,2,3): A('plank',FT+f'_kdd_DifferentSteps_0_wood0{i}.wav','n','whole',h=32,md=1)
-# Splashes: CC0, by rubberduck (40 CC0 water / splash / slime SFX, OpenGameArt) and ezwa (6 short water splashes)
-SL='wet/w/slime_'; EZ='wet/w/ezwa_ezwa-water_splash_water_splash-'
-for f in (SL+'splash_01',SL+'splash_03',SL+'splash_05',SL+'splash_06',SL+'splash_08',SL+'splash_12',SL+'splash_13',SL+'splash_14',SL+'splash_15',EZ+'02',EZ+'04',EZ+'05'): A('splash',f+'.wav','water','whole',h=32,fo=.1)
-# Real steps in a shallow river and wading strides, and squelches made in real mud: all CC0, sources in README.md. All brought to the same loudness first (mw/n, made by level_steps.py)
-for i in range(1,11): A('wade',f'mw/n/river_step_{i:02d}.wav','water','whole',h=32,fo=.08)
-for i in range(1,6): A('wade',f'mw/n/wade_{i}.wav','water','whole',h=32,fo=.08)
-for i in (2,3,4,5,8,10,12,13,14,16,17,18,19,20,25): A('mud',f'mw/n/mud_{i:02d}.wav','n','whole',h=32,fo=.05)
-for i in (1,6,7,9,11,15,21,22,23,24): A('suck',f'mw/n/mud_{i:02d}.wav','n','whole',h=32,fo=.05)
+# Steps in shallow water, stamping in water, thin puddles and mud, one CC0 recording each so that all steps of a walk belong together; squelches from real mud. Sources in README.md, cut by cut_steps.py. Every bubble is followed by itself
+for k_,n_ in (('wade',14),('stomp',10),('splash',16),('mud',16)):
+    for i in range(n_):
+        if os.path.exists(f'fs/n/{k_}_{i:02d}.wav'): A(k_,f'fs/n/{k_}_{i:02d}.wav','n','whole',h=32,fo=.06,bub=1)
+for i in range(1,26): A('suck',f'mw/n/mud_{i:02d}.wav','n','whole',h=32,fo=.05,bub=1)
 for f in ['1-81001-A','1-103999-A']: A('knock',f'raw/p_{f}*','n','auto',gap=.15,h=32,md=1)
 for i in (1,2,3,4): A('door',f'raw/k_door_close_{i}.wav','n','whole',h=32,md=2)
 for f in ('book_close','book_place_1','book_place_2','book_place_3'): A('book',f'raw/k_{f}.wav','n','whole',h=32,md=1)
@@ -128,7 +127,13 @@ def job(q):
     if mode=='tex' and 'at' in k: a,b=k['at'][0]; x=x[int(a*SR):int(b*SR)]
     nz=np.flatnonzero(abs(x)>1e-3); x=x[nz[0] if mode=='whole' else 0:nz[-1]+1]; x=np.r_[np.zeros(64) if k.get('md') else [],x,np.zeros(512)]
     W,thr,mn,df=T_[kind]; tr,y=tones(x,W,thr,mn,df); y=y[:len(x)]
-    if k.get('ref'):
+    if k.get('bub'):
+        B,y=bubbles(x); tr=[]
+        for at,f,a,d,sl,g,ph in B:
+            s=at//h; m=max(5,min(int((a+d*4.5)*SR)//h+2,(len(x)-s*h)//h)); t=(np.arange(m)*h+s*h-at)/SR; u=np.maximum(t,0)
+            tr.append((s,f*(1+np.clip(sl*u,-.6,1.5)),g*np.where(t<=0,0,np.sin(np.pi/2*np.minimum(u/a,1))**2*np.exp(-np.maximum(u-a,0)/d)),(ph+np.pi/2-2*np.pi*f*(at-s*h)/SR)%(2*np.pi)))
+        tr.sort(key=lambda t:t[0])
+    elif k.get('ref'):
         tr,y=refine(x,tr,h); t2,_=tones(y,W,thr,mn,df); t2,y=refine(y,t2,h); top=max([t[2].max() for t in tr+t2] or [0]); tr=sorted([t for t in tr+t2 if t[2].max()>top*.0025],key=lambda t:t[0])
     else: tr=[(s,F,A_,-1) for s,F,A_ in tr]
     E0=envs(y,128)
@@ -186,7 +191,7 @@ def split(key,o): # the lull between heel and toe, so a step can be made of two 
     return o
 def jobc(q):
     import hashlib,pickle,os,inspect
-    os.makedirs('cache',exist_ok=True); f='cache/'+hashlib.md5((repr(q)+open('ana.py').read()+inspect.getsource(job)+repr(T_)).encode()).hexdigest()
+    os.makedirs('cache',exist_ok=True); f='cache/'+hashlib.md5((repr(q)+open('ana.py').read()+inspect.getsource(job)+repr(T_)+(hashlib.md5(open(q[1],'rb').read()).hexdigest() if q[4].get('bub') else '')).encode()).hexdigest()
     if os.path.exists(f): return q[0],*(lambda r:(r[1],r[2],split(q[0],r[3])))(pickle.load(open(f,'rb')))
     o=job(q); pickle.dump(o,open(f,'wb')); return o[0],o[1],o[2],split(q[0],o[3])
 if __name__=='__main__':

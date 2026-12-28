@@ -145,6 +145,8 @@ pub(crate) struct Opts {
     pub pan: f64,
     pub fin: f64,
     pub fout: f64,
+    /// How far each tone (a bubble, a drip) strays from its own pitch, as a share of it.
+    pub scatter: f64,
     /// Cutoffs in Hz; 0 leaves the sound alone.
     pub lp: f64,
     pub hp: f64,
@@ -155,7 +157,7 @@ pub(crate) struct Opts {
 
 impl Default for Opts {
     fn default() -> Self {
-        Opts { delay: 0.0, rate: 1.0, pitch: 1.0, gain: 1.0, pan: 0.0, fin: 0.002, fout: 0.02, lp: 0.0, hp: 0.0, damp: 1.0, body: 1.0, bus: None }
+        Opts { delay: 0.0, rate: 1.0, pitch: 1.0, gain: 1.0, pan: 0.0, fin: 0.002, fout: 0.02, lp: 0.0, hp: 0.0, damp: 1.0, body: 1.0, scatter: 0.0, bus: None }
     }
 }
 
@@ -203,6 +205,9 @@ struct Play {
     uf: f64,
     df: f64,
     st: [f32; 2],
+    hp: f64,
+    scatter: f64,
+    seed: f64,
     /// Phases of the tones sounding now.
     ph: Vec<(usize, f64)>,
 }
@@ -317,6 +322,9 @@ impl Maker {
             bus: o.bus,
             tg: o.gain,
             lp: o.lp,
+            hp: o.hp,
+            scatter: o.scatter,
+            seed: if o.scatter > 0.0 { r.next() } else { 0.0 },
             tp: 0,
             eg: 0.0,
             uf: t0 * 44100.0 / 128.0,
@@ -339,15 +347,22 @@ impl Maker {
         i
     }
 
+    /// How loud a model is at one frame, squared, before its own gain.
+    fn loud(&self, m: &Model, n: usize) -> f64 {
+        let noise = m.env[n * NB..][..NB].iter().map(|&v| self.c.level[v as usize]).map(|v| v * v).sum::<f32>() as f64;
+        let x = n as f64;
+        let tones: f64 = m.tones.iter().take_while(|t| t.s <= x).filter(|t| t.e > x).map(|t| (t.a[n - t.s as usize] as f64).powi(2)).sum();
+        noise + tones / (2.0 * m.g * m.g)
+    }
+
     /// Where a model is loudest between two times, in seconds, then how loud it is there and on average.
     pub fn peak(&self, set: usize, i: usize, from: f64, to: f64) -> (f64, f64, f64) {
         let m = &self.sets[set][i];
         let end = m.env.len() / NB;
         let (a, b) = ((from / m.hop) as usize, ((to / m.hop) as usize).min(end));
-        let loud = |n: usize| m.env[n * NB..][..NB].iter().map(|&v| self.c.level[v as usize]).map(|v| v * v).sum::<f32>() as f64;
         let (mut at, mut top, mut sum, mut count) = (a, 0.0, 0.0, 0.0);
         for n in (a..b).step_by(4) {
-            let e = loud(n);
+            let e = self.loud(m, n);
             sum += e;
             count += 1.0;
             if e > top {
@@ -357,11 +372,14 @@ impl Maker {
         (at as f64 * m.hop, top.sqrt() * m.g, (sum / f64::max(count, 1.0)).sqrt() * m.g)
     }
 
-    /// Like `event`, but starting `lead` seconds before the loudest moment, so that it is heard at once.
+    /// Like `event`, but starting `lead` seconds before it gets loud, so that it is heard at once.
     pub fn burst(&mut self, r: &mut Rng, set: usize, lead: f64, o: Opts) {
         let i = self.pick(r, set, self.sets[set].len());
-        let (peak, ..) = self.peak(set, i, 0.0, 99.0);
-        self.play(r, set, i, (peak - lead).max(0.0), 99.0, o);
+        let m = &self.sets[set][i];
+        let end = m.env.len() / NB;
+        let top = (0..end).step_by(4).map(|n| self.loud(m, n)).fold(0.0, f64::max);
+        let on = (0..end).step_by(4).find(|&n| self.loud(m, n) > top * 0.05).unwrap_or(0) as f64 * m.hop;
+        self.play(r, set, i, (on - lead).max(0.0), 99.0, o);
     }
 
     /// Plays a whole model chosen at random, but not the same one twice running.
@@ -543,7 +561,7 @@ impl Play {
             while self.tp < m.tones.len() && m.tones[self.tp].e < self.u - 2000.0 {
                 self.tp += 1;
             }
-            let (eg, w) = (e * self.tg, TAU / c.sr * self.pitch);
+            let eg = e * self.tg;
             for (k, t) in m.tones.iter().enumerate().skip(self.tp) {
                 if t.s >= u1 {
                     break;
@@ -551,12 +569,15 @@ impl Play {
                 if t.e <= self.u {
                     continue;
                 }
+                // the golden ratio spreads the tones evenly, and the seed differs from step to step
+                let own = self.pitch * (1.0 + self.scatter * (((self.seed + k as f64 * 0.618_034) % 1.0) * 2.0 - 1.0));
+                let w = TAU / c.sr * own;
                 let top = t.e - t.s - 0.001;
                 let (y0, y1) = ((self.u - t.s).clamp(0.0, top), (u1 - t.s).clamp(0.0, top));
                 let (p, q) = (y0 as usize, y1 as usize);
                 let at = |v: &[f32], i: usize, y: f64| lerp(v[i] as f64, v[i + 1] as f64, y - i as f64);
                 let (f0, f1) = (at(&t.f, p, y0) * w, at(&t.f, q, y1) * w);
-                let cut = below(t.f[p] as f64 * self.pitch, self.lp);
+                let cut = below(t.f[p] as f64 * own, self.lp) * above(t.f[p] as f64 * own, self.hp);
                 let (a0, a1) = (at(&t.a, p, y0) * self.eg * cut, at(&t.a, q, y1) * eg * cut);
                 let slot = self.ph.iter().position(|v| v.0 == k);
                 let mut h = match slot {
@@ -565,16 +586,36 @@ impl Play {
                     None => r.next() * TAU,
                 };
                 if f1 < TAU / 2.0 * 0.95 {
-                    for i in 0..s {
+                    if self.scatter > 0.0 {
+                        // bubbles come in hundreds, so these turn a pointer instead of asking for each sine
+                        let (mut y, mut x) = h.sin_cos();
+                        let (mut dy, mut dx) = f0.sin_cos();
+                        let (ey, ex) = ((f1 - f0) / s as f64).sin_cos();
+                        let da = (a1 - a0) / s as f64;
+                        let mut a = a0;
+                        for (l, r) in left[..s].iter_mut().zip(&mut right[..s]) {
+                            *l += (y * a * self.l) as f32;
+                            *r += (y * a * self.r) as f32;
+                            a += da;
+                            (x, y) = (x * dx - y * dy, x * dy + y * dx);
+                            (dx, dy) = (dx * ex - dy * ey, dx * ey + dy * ex);
+                        }
+                        h += s as f64 * f0 + (f1 - f0) * (s as f64 - 1.0) / 2.0;
+                    } else {
+                      for i in 0..s {
                         let v = i as f64 / s as f64;
                         let y = h.sin() * (a0 + (a1 - a0) * v);
                         h += f0 + (f1 - f0) * v;
                         left[i] = (left[i] as f64 + y * self.l) as f32;
                         right[i] = (right[i] as f64 + y * self.r) as f32;
+                      }
                     }
                 }
                 h %= TAU;
                 match slot {
+                    // over for good: keep the list short
+                    Some(i) if u1 >= t.e => drop(self.ph.swap_remove(i)),
+                    None if u1 >= t.e => {}
                     Some(i) => self.ph[i].1 = h,
                     None => self.ph.push((k, h)),
                 }
