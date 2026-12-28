@@ -229,7 +229,12 @@ fn reach(
             }),
             None => (None, from),
         };
-        state = lit.map(|lit| if lit { "lit" } else { "out" });
+        state = lit.map(|lit| match (&target, lit) {
+            (Some(Target::Great), true) => "beaming",
+            (Some(Target::Great), false) => "dark",
+            (_, true) => "lit",
+            (_, false) => "out",
+        });
         // The carried one makes its own sound.
         if press && let (Some(lit), Some(Target::Fixed(_) | Target::Great)) = (lit, target) {
             let (gain, way) = heard(&eye, at, 6.0);

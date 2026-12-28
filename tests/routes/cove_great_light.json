@@ -24,7 +24,7 @@
      "hour": 22.0
     }
    ],
-   "linger": 0.5,
+   "linger": 2.5,
    "burns": {
     "great_light": true
    }
@@ -42,7 +42,7 @@
     16.501
    ],
    "press": true,
-   "linger": 3.2,
+   "linger": 2.8,
    "burns": {
     "great_light": false,
     "tower_stair": true
@@ -60,7 +60,7 @@
     31.4,
     15.88
    ],
-   "linger": 0.5,
+   "linger": 2.5,
    "burns": {
     "great_light": false
    }
@@ -105,7 +105,7 @@
     22,
     15.88
    ],
-   "linger": 1.5,
+   "linger": 2.5,
    "burns": {
     "great_light": false
    }
@@ -178,7 +178,7 @@
     22,
     15.88
    ],
-   "linger": 1.5,
+   "linger": 2.5,
    "burns": {
     "great_light": true
    }

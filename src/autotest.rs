@@ -168,6 +168,9 @@ struct Run {
     rowing: f32,
     passed: usize,
     lingered: f32,
+    /// How long each picture took meanwhile, in milliseconds.
+    ticks: Vec<f32>,
+    ticked: Option<std::time::Instant>,
     heard: String,
     /// Frames waited for shaders before closing.
     waited: u32,
@@ -459,6 +462,8 @@ impl Plugin for AutotestPlugin {
  rowing: 0.0,
  passed: 0,
             lingered: 0.0,
+            ticks: vec![],
+            ticked: None,
             heard: String::new(),
             waited: 0,
         })
@@ -696,6 +701,10 @@ fn drive(
         }
         if *frames == 20 && run.lingered < leg.linger {
             run.lingered += time.delta_secs();
+            let now = std::time::Instant::now();
+            if let Some(before) = run.ticked.replace(now) {
+                run.ticks.push((now - before).as_secs_f32() * 1000.0);
+            }
             return;
         }
         *frames -= 1;
@@ -730,6 +739,13 @@ fn drive(
             }
             run.settling = None;
             run.lingered = 0.0;
+            run.ticked = None;
+            if run.ticks.len() > 20 {
+                let mut ticks = std::mem::take(&mut run.ticks);
+                ticks.sort_by(f32::total_cmp);
+                println!("      {} pictures meanwhile: {:.1} ms on average, one in twenty over {:.1}, the slowest {:.1}", ticks.len(), ticks.iter().sum::<f32>() / ticks.len() as f32, ticks[ticks.len() * 19 / 20], ticks[ticks.len() - 1]);
+            }
+            run.ticks.clear();
             run.index += 1;
         }
         return;
