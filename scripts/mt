@@ -293,13 +293,18 @@ blend() {
 
 # A gzipped twin beside every big file, for the web server to send instead.
 squeeze() {
-  local f
+  # What has been squeezed before is kept by its content, whoever's folder it lay in: a pack of 300 MB took a minute and more,
+  # nearly all of it on files that were the same as last time.
+  local kept=$WORK/.squeezed
+  mkdir -p "$kept"; find "$kept" -type f -mtime +7 -delete 2>/dev/null || true
   find "$@" -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.glb' -o -name '*.json' -o -name '*.html' -o -name '*.land' -o -path '*/desktop/mindtide' \) -size +2k -print0 |
-    while IFS= read -r -d '' f; do
-      if [ ! -f "$f.gz" ] || [ "$f" -nt "$f.gz" ]; then
-        gzip -9nc "$f" >"$f.gz.new" && mv "$f.gz.new" "$f.gz"
-      fi
-    done
+    xargs -0 -r -n 4 -P 4 bash -c 'set -e; kept=$1; shift
+      for f; do
+        if [ -f "$f.gz" ] && ! [ "$f" -nt "$f.gz" ]; then continue; fi
+        k=$kept/$(sha256sum <"$f" | cut -c1-64).gz
+        if gzip -t "$k" 2>/dev/null; then touch "$k"; else gzip -9nc "$f" >"$k.$$"; mv "$k.$$" "$k"; fi
+        cp --reflink=auto "$k" "$f.gz.new"; mv "$f.gz.new" "$f.gz"
+      done' squeeze "$kept" || echo "NOTE  not everything could be squeezed: it is sent as it is" # going live must not stop halfway for this
 }
 
 t_export() {
