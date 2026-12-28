@@ -30,6 +30,8 @@ const POST: Vec2 = Vec2::new(-0.916, -0.524);
 /// How bright water and wall are at night, before the eye has got used to it, and what is left of that by day.
 const WATER: f32 = 1700.0;
 const STONE: f32 = 520.0;
+/// The frame hangs in the middle of the light, and is what one sees of it from afar.
+const FRAME: f32 = 1150.0;
 const BY_DAY: f32 = 0.42;
 /// The shimmer on the sand: from where to where, and its light by the wall. This is added to what is there.
 const SAND: [f32; 2] = [0.93, 2.9];
@@ -80,7 +82,7 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
 struct Well {
     water: Option<Handle<Painted>>,
     /// All that the water lights: stone, wood, and iron with rope.
-    lit: Vec<Handle<Painted>>,
+    lit: Vec<(Handle<Painted>, f32)>,
     air: Handle<StandardMaterial>,
     /// How far into the night they were last painted for.
     shown: f32,
@@ -201,8 +203,8 @@ fn set_down(
     let paints = yard::paints(MODEL, gltf, &assets, &looks, &mut painted, &area);
     let named = |name: &str| gltf.named_materials.get(name).and_then(|m| paints.get(&m.id())).cloned();
     let water = named("Well_Water");
-    let lit: Vec<_> = ["Well_Stone", "Well_Wood", "Well_Iron"].into_iter().filter_map(named).collect();
-    for paint in water.iter().chain(&lit) {
+    let lit: Vec<_> = [("Well_Stone", STONE), ("Well_Wood", FRAME), ("Well_Iron", STONE)].into_iter().filter_map(|(name, full)| Some((named(name)?, full))).collect();
+    for paint in water.iter().chain(lit.iter().map(|(p, _)| p)) {
         if let Some(mut paint) = painted.get_mut(paint) {
             // Measured like all other light: see `light_as` in camp.rs.
             paint.base.emissive_exposure_weight = 1.0;
@@ -280,7 +282,7 @@ fn glow(
     // A changed paint is sent to the card anew, so only as the night comes and goes.
     if (well.shown - night).abs() > 0.02 || (well.shown != night && (night == 0.0 || night == 1.0)) {
         well.shown = night;
-        for (paint, full) in well.water.iter().map(|p| (p, WATER)).chain(well.lit.iter().map(|p| (p, STONE))) {
+        for (paint, full) in well.water.iter().map(|p| (p, WATER)).chain(well.lit.iter().map(|(p, full)| (p, *full))) {
             if let Some(mut paint) = painted.get_mut(paint) {
                 paint.base.emissive = LinearRgba::rgb(1.0, 1.0, 1.0) * (full * strength(night));
             }
