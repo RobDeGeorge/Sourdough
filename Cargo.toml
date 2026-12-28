@@ -79,3 +79,8 @@ codegen-units = 4
 strip = false
 debug = false
 panic = "abort"
+
+# As published but for one line in src/pass/compile.rs ("Mindtide"): the parts of a shader keep one order, so that the
+# graphics driver finds it in its cache at the next start. Away with it once wesl does that itself.
+[patch.crates-io]
+wesl = { path = "vendor/wesl" }
