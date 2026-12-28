@@ -1,0 +1,39 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "take the portal gun",
+   "from": [
+    63.2,
+    5.6,
+    102.6
+   ],
+   "to": [
+    63.9,
+    101.3
+   ],
+   "expect": "reach",
+   "take": "Portal_Gun"
+  },
+  {
+   "name": "two portals in the grass, and in",
+   "to": [
+    62.6,
+    103.0
+   ],
+   "expect": "reach",
+   "shoot": [
+    [
+     61.2,
+     5.7,
+     101.2
+    ],
+    [
+     56.5,
+     6.3,
+     99.0
+    ]
+   ]
+  }
+ ]
+}

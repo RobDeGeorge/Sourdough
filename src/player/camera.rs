@@ -67,7 +67,7 @@ impl Plugin for CameraPlugin {
 /// WebGL2 has 16384 slots for the answers, and every light may need one in
 /// every cell; past that, lights drop out. 960 cells always leave room for 17
 /// lights in view. An area with more needs fewer cells, or fewer lights.
-fn light_grid() -> ClusterConfig {
+pub fn light_grid() -> ClusterConfig {
     if cfg!(target_arch = "wasm32") {
         ClusterConfig::FixedZ {
             total: 960,
@@ -165,17 +165,28 @@ fn follow_player(
     transform.translation = eye + look * (Vec3::Z * outlook.behind + outlook.shake) + Vec3::Y * outlook.above;
 }
 
+/// How wide one sees with everything so many times nearer.
+fn zoomed(fov: f32, times: f32) -> f32 {
+    2.0 * ((fov / 2.0).tan() / times.max(1.0)).atan()
+}
+
 fn apply_fov(
     mut requests: MessageReader<ToGame>,
+    intent: Res<PlayerIntent>,
+    mut wide: Local<Option<f32>>,
     mut projections: Query<&mut Projection, With<PlayerCamera>>,
 ) {
     for request in requests.read() {
         if let ToGame::Settings { fov_deg: Some(fov), .. } = request {
-            for mut projection in &mut projections {
-                if let Projection::Perspective(p) = &mut *projection {
-                    p.fov = fov.clamp(45.0, 95.0).to_radians();
-                }
-            }
+            *wide = Some(fov.clamp(45.0, 95.0).to_radians());
+        }
+    }
+    let fov = zoomed(wide.unwrap_or(DEFAULT_FOV_DEG.to_radians()), intent.zoom);
+    for mut projection in &mut projections {
+        if matches!(&*projection, Projection::Perspective(p) if (p.fov - fov).abs() > 1e-5)
+            && let Projection::Perspective(p) = &mut *projection
+        {
+            p.fov = fov;
         }
     }
 }

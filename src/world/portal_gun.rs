@@ -1,0 +1,385 @@
+//! The portal gun (the owner's note 56): left mouse button the blue portal, right one the orange. Its bolt flies to where
+//! one looks; there a portal opens if wall, rock or ground is even enough, else it only sprays. What the two are to each
+//! other is in `portal.rs`, how one sees through them in `see_through.rs`, how one goes through in `player/through.rs`.
+//! It is taken with G like all that one holds (`in_hand.rs`); put back in its place it closes both.
+
+use avian3d::math::*;
+use avian3d::prelude::*;
+use bevy::ecs::system::SystemParam;
+use bevy::gltf::{Gltf, GltfMaterialName, GltfMesh, GltfNode};
+use bevy::light::NotShadowCaster;
+use bevy::prelude::*;
+
+use super::hearing::heard;
+use super::in_hand::{Carried, POST, Place, pieces};
+use super::loose::Loose;
+use super::origin::Origin;
+use super::painted::Painted;
+use super::portal::{self, HALF, Portal, Way};
+use super::see_through::Portals;
+use super::swing::{Heft, Pose, SWORD, Sway};
+use super::tiles::{Land, Plan, Raw};
+use super::{Burst, pseudo_rand};
+use crate::area::{CurrentArea, InArea};
+use crate::messages::ToUi;
+use crate::player::motion::Motion;
+use crate::player::{CameraSystems, MoveMode, Player, PlayerCamera, PlayerIntent};
+use crate::state::AppState;
+use crate::switches::{Switch, Switches};
+
+const FILE: &str = "things/portal-gun.glb";
+/// Where it lies until the laboratory has a stand for it, from the middle of the workshop's round.
+const LIES: Vec2 = Vec2::new(POST.x - 0.6, POST.y - 1.3);
+/// How high its grip hangs over that stand.
+const OVER: f32 = 1.12;
+/// The stand's name in the laboratory's file.
+const STAND: &str = "Stand_Portal_Gun";
+/// In the hand: right of the eye, below it and before it.
+const HELD: Vec3 = Vec3::new(0.17, -0.19, -0.36);
+/// The middle of its muzzle, from the grip.
+const MUZZLE: Vec3 = Vec3::new(0.0, 0.078, -0.277);
+/// As far as it shoots, and how fast a bolt flies there.
+const FAR: f32 = 90.0;
+const FAST: f32 = 85.0;
+/// From one shot to the next, in seconds.
+const RESTS: f32 = 0.28;
+/// How uneven a place may be for a portal, in metres either way.
+const UNEVEN: f32 = 0.17;
+const GLOW: f32 = 900.0;
+
+#[derive(Resource)]
+struct Coming(Handle<Gltf>);
+
+#[derive(Component)]
+struct Gun {
+    /// Seconds until it can shoot again.
+    rests: f32,
+    /// How far back the last shot has thrown it, 0 to 1.
+    kicked: f32,
+    sway: Sway,
+}
+
+/// One of the two moons about the core; the second turns the other way.
+#[derive(Component)]
+struct Moon(f32);
+
+/// The stand it lies on until there is another.
+#[derive(Component)]
+struct Trestle;
+
+/// On its way to where it opens, or does not.
+#[derive(Component)]
+struct Bolt {
+    which: usize,
+    from: Vec3,
+    to: Vec3,
+    /// Out of what it meets there.
+    out: Vec3,
+    age: f32,
+    opens: Option<Portal>,
+}
+
+#[derive(Resource)]
+struct Light {
+    ball: Handle<Mesh>,
+    looks: [Handle<StandardMaterial>; 2],
+}
+
+pub struct PortalGunPlugin;
+
+impl Plugin for PortalGunPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(OnEnter(AppState::Building), send_for)
+            .add_systems(Update, (set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)), stand))
+            .add_systems(Update, (wield, fly, closes, heard_going).chain().after(CameraSystems).run_if(in_state(AppState::Playing)))
+            .add_systems(FixedUpdate, things_go_through.run_if(in_state(AppState::Playing)));
+    }
+}
+
+fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
+    commands.remove_resource::<Coming>();
+    if area.def.tiles && switches.on("portals") {
+        commands.insert_resource(Coming(assets.load(FILE)));
+    }
+}
+
+fn set_up(
+    mut commands: Commands,
+    coming: Res<Coming>,
+    assets: Res<AssetServer>,
+    (land, plans, raws, origin): (Res<Land>, Res<Assets<Plan>>, Res<Assets<Raw>>, Res<Origin>),
+    area: Res<CurrentArea>,
+    (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
+    (mut meshes, mut looks, mut painted): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>, ResMut<Assets<Painted>>),
+) {
+    if !assets.is_loaded_with_dependencies(&coming.0) {
+        return;
+    }
+    let (Some(gltf), Some(plan)) = (gltfs.get(&coming.0), plans.get(&land.plan)) else { return };
+    let Some(middle) = plan.place("workshop") else { return };
+    // Not before the ground there has come.
+    let Some(ground) = land.spot(plan, &raws, middle + LIES) else { return };
+    commands.remove_resource::<Coming>();
+    let off = origin.here(IVec2::ZERO);
+    let foot = Vec3::new(middle.x + LIES.x + off.x, ground.high, middle.y + LIES.y + off.y);
+
+    let paints = super::yard::paints(FILE, gltf, &assets, &looks, &mut painted, &area);
+    for (name, one) in &gltf.named_materials {
+        if (name.starts_with("Portal_Glow") || &**name == "Portal_Core")
+            && let Some(mut paint) = paints.get(&one.id()).and_then(|p| painted.get_mut(p))
+        {
+            paint.extension.surface.by_itself();
+            paint.base.emissive_exposure_weight = 1.0;
+            paint.base.emissive = paint.base.emissive * GLOW;
+        }
+    }
+    let rack = Transform::from_translation(foot + Vec3::Y * OVER).with_rotation(Quat::from_rotation_y(2.2));
+    let gun = commands
+        .spawn((
+            InArea,
+            Name::new("Portal_Gun"),
+            Switch::new("portals"),
+            Carried { name: "Portal_Gun", one: 3, place: Place::Rack, rack: Some(rack) },
+            Gun { rests: 0.0, kicked: 0.0, sway: default() },
+            rack,
+            Visibility::default(),
+        ))
+        .id();
+    for (name, shape, paint, at) in pieces(gltf, &paints, &nodes, &shapes) {
+        let mut part = commands.spawn((Name::new("Portal_Gun_Part"), Mesh3d(shape), MeshMaterial3d(paint), at, NotShadowCaster, ChildOf(gun)));
+        match name.as_str() {
+            "Portal_Moon_A" => _ = part.insert(Moon(1.0)),
+            "Portal_Moon_B" => _ = part.insert(Moon(-0.7)),
+            _ => {}
+        }
+    }
+    // A foot, a pole and a plate, for the time being.
+    let wood = gltf.named_materials.get("Gun_Dark").and_then(|m| paints.get(&m.id())).cloned();
+    if let Some(wood) = wood {
+        let foot_of = commands.spawn((InArea, Trestle, Name::new("Portal_Gun_Stand"), Switch::new("portals"), Transform::from_translation(foot), Visibility::default(), RigidBody::Static, Collider::compound(vec![(Vec3::Y * 0.45, Quat::IDENTITY, Collider::cylinder(0.16, 0.90))]))).id();
+        for (shape, high) in [(Cylinder::new(0.17, 0.05), 0.025), (Cylinder::new(0.045, 0.90), 0.45), (Cylinder::new(0.12, 0.04), 0.90)] {
+            commands.spawn((Name::new("Portal_Gun_Part"), Mesh3d(meshes.add(shape)), MeshMaterial3d(wood.clone()), Transform::from_xyz(0.0, high, 0.0), ChildOf(foot_of)));
+        }
+    }
+    let glow = [LinearRgba::rgb(0.10, 0.45, 1.0), LinearRgba::rgb(1.0, 0.42, 0.06)].map(|c| looks.add(StandardMaterial { base_color: Color::BLACK, emissive: c * 6000.0, emissive_exposure_weight: 1.0, unlit: false, ..default() }));
+    commands.insert_resource(Light { ball: meshes.add(Sphere::new(0.05)), looks: glow });
+}
+
+/// The laboratory keeps a place for it: that is its own from then on.
+fn stand(mut commands: Commands, new: Query<(&Name, &GlobalTransform), (Changed<GlobalTransform>, Without<Carried>)>, mut guns: Query<(&mut Carried, &mut Transform), With<Gun>>, old: Query<Entity, With<Trestle>>) {
+    let Some((_, at)) = new.iter().find(|(name, _)| name.as_str() == STAND) else { return };
+    for (mut gun, mut now) in &mut guns {
+        let place = at.compute_transform();
+        gun.rack = Some(place);
+        if gun.place == Place::Rack {
+            *now = place;
+        }
+        old.iter().for_each(|e| commands.entity(e).despawn());
+    }
+}
+
+/// What a bolt meets, and whether a portal holds on it.
+#[derive(SystemParam)]
+struct Walls<'w, 's> {
+    space: SpatialQuery<'w, 's>,
+    owners: Query<'w, 's, &'static ColliderOf>,
+    bodies: Query<'w, 's, &'static RigidBody>,
+    paints: Query<'w, 's, &'static GltfMaterialName>,
+}
+
+impl Walls<'_, '_> {
+    /// Rock, ground and wall hold one; not a door or a ship, and in the laboratory only what was made for it.
+    fn holds(&self, what: Entity) -> bool {
+        let body = self.owners.get(what).map_or(what, |c| c.body);
+        self.bodies.get(body).is_ok_and(|b| b.is_static()) && self.paints.get(what).map_or(true, |paint| takes(&paint.0))
+    }
+
+    fn portal(&self, hit: Vec3, normal: Vec3, look: Vec3, filter: &SpatialQueryFilter) -> Option<Portal> {
+        const BEFORE: f32 = 0.45;
+        let depth = |p: Vec3, out: Vec3| {
+            let hit = self.space.cast_ray(p + out * BEFORE, Dir3::new(-out).ok()?, BEFORE + 0.6, false, filter)?;
+            self.holds(hit.entity).then_some((hit.distance - BEFORE, hit.normal))
+        };
+        // Rock faces every way within a hand's breadth: what counts is how the whole place lies.
+        let first = Portal::on(hit, normal, look);
+        let mut out = normal;
+        for i in 0..8 {
+            let (s, c) = (i as f32 / 8.0 * std::f32::consts::TAU).sin_cos();
+            if let Some((_, n)) = depth(hit + first.turn * (Vec2::new(c, s) * HALF * 0.7).extend(0.0), normal) {
+                out += n;
+            }
+        }
+        let wish = Portal::on(hit, out, look);
+        let out = wish.out();
+        let mut found = portal::fits(wish, 0.6, |p| depth(p, out).is_some_and(|(d, _)| d.abs() < UNEVEN))?;
+        // In front of whatever stands out of the wall there.
+        let mut proud = 0.0f32;
+        for ring in [0.0, 0.35, 0.7, 1.0] {
+            for i in 0..12 {
+                let (s, c) = (i as f32 / 12.0 * std::f32::consts::TAU).sin_cos();
+                let (d, _) = depth(found.at + found.turn * (Vec2::new(c, s) * HALF * ring).extend(0.0), out)?;
+                proud = proud.max(-d);
+            }
+        }
+        found.at += out * proud.min(UNEVEN);
+        Some(found)
+    }
+}
+
+/// By the name of its paint: everything out in the world, and of the laboratory its white walls only.
+fn takes(paint: &str) -> bool {
+    !paint.starts_with("Lab_") || paint == "Lab_Portal_Wall"
+}
+
+fn wield(
+    mut commands: Commands,
+    time: Res<Time>,
+    intent: Res<PlayerIntent>,
+    player: Single<(Entity, &Motion, &MoveMode), With<Player>>,
+    camera: Single<&Transform, With<PlayerCamera>>,
+    walls: Walls,
+    light: Option<Res<Light>>,
+    mut pressed: Local<bool>,
+    mut guns: Query<(&Carried, &mut Gun, &mut Transform), (Without<PlayerCamera>, Without<Moon>)>,
+    mut moons: Query<(&Moon, &mut Transform), Without<PlayerCamera>>,
+    mut ui: MessageWriter<ToUi>,
+) {
+    let (me, motion, mode) = *player;
+    let second = intent.second && !std::mem::replace(&mut *pressed, intent.second);
+    let dt = time.delta_secs();
+    for (carried, mut gun, mut at) in &mut guns {
+        gun.rests -= dt;
+        gun.kicked *= (-9.0 * dt).exp();
+        for (moon, mut at) in &mut moons {
+            at.rotate_local_z(moon.0 * (0.5 + 16.0 * gun.kicked) * dt);
+        }
+        if carried.place != Place::Hand || !matches!(mode, MoveMode::Walk | MoveMode::Fly) {
+            continue;
+        }
+        let pace = if motion.ground.is_some() { motion.vel.with_y(0.0).length() } else { 0.0 };
+        gun.sway.step(&Heft { lags: 0.9, ..SWORD }, Vec2::new(intent.yaw, intent.pitch), pace, dt);
+        let kick = gun.kicked;
+        let pose = gun.sway.put_on(Pose { at: HELD + Vec3::new(0.0, 0.012, 0.055) * kick, turn: Quat::from_rotation_y(0.05) * Quat::from_rotation_x(0.13 * kick) });
+        *at = Transform { translation: camera.transform_point(pose.at), rotation: camera.rotation * pose.turn, scale: Vec3::ONE };
+
+        let which = if intent.use_hand { 0 } else if second { 1 } else { continue };
+        let Some(light) = light.as_ref().filter(|_| gun.rests <= 0.0) else { continue };
+        (gun.rests, gun.kicked) = (RESTS, 1.0);
+        let look = *camera.forward();
+        let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT).with_excluded_entities([me]);
+        let hit = walls.space.cast_ray(camera.translation, camera.forward(), FAR, false, &filter);
+        let to = camera.translation + look * hit.map_or(FAR, |h| h.distance);
+        let opens = hit.filter(|h| walls.holds(h.entity)).and_then(|h| walls.portal(to, h.normal, look, &filter));
+        commands.spawn((
+            InArea,
+            Bolt { which, from: at.transform_point(MUZZLE), to, out: hit.map_or(-look, |h| h.normal), age: 0.0, opens },
+            Mesh3d(light.ball.clone()),
+            MeshMaterial3d(light.looks[which].clone()),
+            Transform::from_translation(at.transform_point(MUZZLE)),
+            NotShadowCaster,
+        ));
+        ui.write(ToUi::Sound { what: if which == 0 { "portal_blue" } else { "portal_orange" }, gain: 0.55, way: default() });
+    }
+}
+
+fn fly(
+    mut commands: Commands,
+    time: Res<Time>,
+    camera: Single<&Transform, With<PlayerCamera>>,
+    mut open: ResMut<Portals>,
+    mut bolts: Query<(Entity, &mut Bolt, &mut Transform), Without<PlayerCamera>>,
+    (mut bursts, mut ui): (MessageWriter<Burst>, MessageWriter<ToUi>),
+) {
+    for (one, mut bolt, mut at) in &mut bolts {
+        bolt.age += time.delta_secs();
+        let long = bolt.from.distance(bolt.to) / FAST;
+        let k = (bolt.age / long.max(0.02)).min(1.0);
+        at.translation = bolt.from.lerp(bolt.to, k);
+        // Drawn out along its way.
+        at.look_to(bolt.to - bolt.from, Vec3::Y);
+        at.scale = Vec3::new(1.0, 1.0, 5.0) * (0.8 + 0.3 * pseudo_rand((bolt.age * 400.0) as u32));
+        if k < 1.0 {
+            continue;
+        }
+        commands.entity(one).despawn();
+        let (gain, way) = heard(&camera, bolt.to, 16.0);
+        let other = open.0[1 - bolt.which];
+        match bolt.opens.filter(|new| other.is_none_or(|other| portal::apart(new, &other))) {
+            Some(new) => {
+                open.0[bolt.which] = Some(new);
+                ui.write(ToUi::Sound { what: "portal_open", gain, way });
+            }
+            None => {
+                bursts.write(Burst { at: bolt.to + bolt.out * 0.05, sparks: 14 });
+                ui.write(ToUi::Sound { what: "portal_no", gain: gain * 0.8, way });
+            }
+        }
+    }
+}
+
+/// Whoever goes through hears it.
+fn heard_going(player: Single<&Motion, With<Player>>, mut was: Local<bool>, mut ui: MessageWriter<ToUi>) {
+    if !std::mem::replace(&mut *was, player.flung) && player.flung {
+        ui.write(ToUi::Sound { what: "portal_through", gain: 0.6, way: default() });
+    }
+}
+
+/// Put back in its place, it takes its portals with it.
+fn closes(guns: Query<&Carried, With<Gun>>, mut open: ResMut<Portals>, mut had: Local<bool>) {
+    let has = guns.iter().any(|gun| gun.place != Place::Rack);
+    if std::mem::replace(&mut *had, has) && !has {
+        *open = default();
+    }
+}
+
+/// Whatever can be thrown goes through as well: a stone, a ball, a crate that fits.
+fn things_go_through(
+    time: Res<Time>,
+    open: Res<Portals>,
+    mut things: Query<(&mut Position, &mut Rotation, &mut LinearVelocity, &mut AngularVelocity), With<Loose>>,
+) {
+    let [Some(a), Some(b)] = open.0 else { return };
+    for (mut at, mut turn, mut speed, mut spin) in &mut things {
+        let Some(way) = [Way { from: a, to: b }, Way { from: b, to: a }].into_iter().find(|w| falls_in(&w.from, at.f32(), speed.0, time.delta_secs())) else { continue };
+        let turns = way.turns();
+        let out = way.to.out();
+        // As far before the other as it still was from this one, and a little more.
+        let before = -way.from.seen(at.f32()).z;
+        let place = way.place(at.f32());
+        let place = place + out * (before + 0.05 - (place - way.to.at).dot(out)).max(0.0);
+        at.0 = place.real();
+        turn.0 = turns * turn.0;
+        speed.0 = way.speed(speed.0);
+        spin.0 = turns * spin.0;
+    }
+}
+
+/// Asked before the wall is met: afterwards its speed is gone.
+fn falls_in(from: &Portal, at: Vec3, speed: Vec3, dt: f32) -> bool {
+    let (out, far) = (from.out(), -from.seen(at).z);
+    let into = -speed.dot(out);
+    // On the floor also what lies there.
+    let wants = into > 0.4 || out.y > 0.7;
+    wants && far > 0.0 && far < 0.26 + into.max(0.0) * dt * 2.0 && from.holds(at, 0.12)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn in_the_laboratory_only_its_white_walls_take_one() {
+        assert!(takes("Lab_Portal_Wall") && takes("Rock") && !takes("Lab_Pane_Front") && !takes("Lab_Floor"));
+    }
+
+    #[test]
+    fn a_thing_goes_in_before_the_wall_has_stopped_it() {
+        let wall = Portal::on(Vec3::new(0.0, 1.25, 0.0), Vec3::X, Vec3::X);
+        let at = |x: f32, z: f32| Vec3::new(x, 1.2, z);
+        assert!(falls_in(&wall, at(0.5, 0.0), Vec3::NEG_X * 12.0, 0.0156), "thrown");
+        assert!(!falls_in(&wall, at(1.5, 0.0), Vec3::NEG_X * 12.0, 0.0156), "not there yet");
+        assert!(!falls_in(&wall, at(0.2, 0.0), Vec3::X * 3.0, 0.0156), "it has just come out");
+        assert!(!falls_in(&wall, at(0.2, 0.5), Vec3::NEG_X * 3.0, 0.0156), "beside it");
+        assert!(!falls_in(&wall, at(0.2, 0.0), Vec3::ZERO, 0.0156), "it only lies there");
+    }
+}

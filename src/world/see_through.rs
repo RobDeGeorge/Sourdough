@@ -8,6 +8,7 @@ use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
+use bevy::render::view::NoIndirectDrawing;
 use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureFormat};
 use bevy::shader::ShaderRef;
 use bevy::transform::TransformSystems;
@@ -94,10 +95,11 @@ fn set_up(
     }
     let (lens, light) = *player;
     // A little larger than the opening: the glow goes past the rim.
+    let lists = super::blocks::lists(&switches);
     let sheet = meshes.add(Rectangle::from_size(HALF * 2.0 * 1.25));
     for i in 0..2 {
         let seen = images.add(picture(UVec2::new(960, 540)));
-        commands.spawn((
+        let mut eye = commands.spawn((
             InArea,
             Eye(i),
             Camera3d::default(),
@@ -107,7 +109,12 @@ fn set_up(
             (Hdr, Tonemapping::None, Msaa::Off),
             light.copied().unwrap_or_default(),
             lens.clone(),
+            crate::player::light_grid(),
         ));
+        // As the player's own eye has it: whatever is drawn is made ready for that.
+        if lists {
+            eye.insert(NoIndirectDrawing);
+        }
         let rim = COLOURS[i].extend(0.0);
         commands.spawn((InArea, Opening(i), Mesh3d(sheet.clone()), MeshMaterial3d(paints.add(PortalMaterial { rim, seen })), NotShadowCaster, Visibility::Hidden));
     }
@@ -166,7 +173,8 @@ fn cut(to: &Portal, eye: &Transform) -> Vec4 {
     if n.xy().length_squared() < 1e-6 {
         n = (n + Vec3::X * 1e-3).normalize();
     }
-    let p = back * (to.at - to.out() * 0.02 - eye.translation);
+    // Before its own sheet as well, or that is all one sees.
+    let p = back * (to.at + to.out() * (OFF + 0.03) - eye.translation);
     n.extend(-n.dot(p))
 }
 
@@ -198,6 +206,7 @@ mod tests {
         let plane = cut(&to, &eye);
         let side = |p: Vec3| plane.dot((eye.rotation.inverse() * (p - eye.translation)).extend(1.0));
         assert!(side(Vec3::new(6.0, 1.0, 3.0)) > 0.0, "the room is seen");
+        assert!(side(to.at + to.out() * OFF) < 0.0, "nor its own sheet");
         assert!(side(Vec3::new(9.0, 1.0, 3.0)) < 0.0, "what is behind the wall is not");
         // As the engine wants it: the eye itself is on the far side.
         assert!(plane.w < 0.0, "{plane}");

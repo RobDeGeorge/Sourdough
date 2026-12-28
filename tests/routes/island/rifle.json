@@ -1,0 +1,45 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "take the laser rifle",
+   "from": [
+    65.0,
+    5.6,
+    101.6
+   ],
+   "to": [
+    65.4,
+    100.9
+   ],
+   "expect": "reach",
+   "take": "Laser_Rifle"
+  },
+  {
+   "name": "shoot at the practice post",
+   "to": [
+    60.5,
+    97.5
+   ],
+   "expect": "reach",
+   "aim": [
+    65.4,
+    6.9,
+    101.6
+   ]
+  },
+  {
+   "name": "shoot at the hill",
+   "to": [
+    61.0,
+    97.0
+   ],
+   "expect": "reach",
+   "aim": [
+    20.0,
+    14.0,
+    120.0
+   ]
+  }
+ ]
+}

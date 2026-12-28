@@ -26,7 +26,7 @@ use crate::state::AppState;
 use crate::switches::{Switch, Switches};
 
 /// The post and the sword beside it, from the middle of the workshop's round.
-const POST: Vec2 = Vec2::new(3.4, -3.0);
+pub(super) const POST: Vec2 = Vec2::new(3.4, -3.0);
 const RACK: Vec3 = Vec3::new(0.95, 0.0, 0.35);
 const TALL: f32 = 1.75;
 /// As far as one reaches for it.
@@ -35,21 +35,38 @@ const REACH: f32 = 2.3;
 const FEELS: [f32; 4] = [0.30, 0.52, 0.72, 0.95];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Place {
+pub(super) enum Place {
     Rack,
     Hand,
     Belt,
 }
 
+/// Whatever one can take along: blades here, guns in `portal_gun.rs`.
+#[derive(Component)]
+pub struct Carried {
+    /// As its peg is called in the smithy, and which one it is, for the order in which they are drawn.
+    pub(super) name: &'static str,
+    pub(super) one: usize,
+    pub(super) place: Place,
+    /// Where it belongs. Axe and hammer have no place without a smithy, and then they are not there.
+    pub(super) rack: Option<Transform>,
+}
+
+/// So many different ones there are.
+const ALL: usize = 5;
+
+impl Carried {
+    /// For a picture: "Axe cut" is the axe in the hand; without a name it is the sword; "rack" puts all in their places.
+    #[cfg(feature = "autotest")]
+    pub fn show(&mut self, what: &str) {
+        let name = what.split_once(' ').map_or("Sword", |(name, _)| name);
+        self.place = if what == "rack" { Place::Rack } else if name == self.name { Place::Hand } else { Place::Belt };
+    }
+}
+
 #[derive(Component)]
 pub struct Tool {
     heft: Heft,
-    /// As its peg in the smithy is called, and which of the three it is.
-    name: &'static str,
-    one: usize,
-    place: Place,
-    /// Where it belongs. Axe and hammer have no place without a smithy, and then they are not there.
-    rack: Option<Transform>,
     swing: Swing,
     sway: Sway,
     /// Where the edge was a moment ago.
@@ -65,10 +82,8 @@ impl Tool {
     /// Held for a picture as in one moment of a blow: "held", "drawn", "cut", "heavy" or "block"; anything else: in its place.
     #[cfg(feature = "autotest")]
     pub fn show(&mut self, what: &str) {
-        // "Axe cut" is the axe; without a name it is the sword.
-        let (name, what) = what.split_once(' ').unwrap_or(("Sword", what));
-        let place = if what == "rack" { Place::Rack } else if name == self.name { Place::Hand } else { Place::Belt };
-        (self.swing, self.still, self.place) = (Swing::default(), true, place);
+        let what = what.split_once(' ').map_or(what, |(_, what)| what);
+        (self.swing, self.still) = (Swing::default(), true);
         let mut run = |told: Told, steps: u32| (0..steps).for_each(|_| self.swing.step(&self.heft, told, 1.0 / 120.0));
         let pressed = Told { pressed: true, held: true, ..default() };
         match what {
@@ -107,6 +122,10 @@ struct Bundle {
     look: Handle<Painted>,
 }
 
+/// When it is settled what is seen of all that one carries.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct Shows;
+
 pub struct InHandPlugin;
 
 impl Plugin for InHandPlugin {
@@ -116,7 +135,7 @@ impl Plugin for InHandPlugin {
             (
                 set_up.run_if(resource_exists::<Models>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)),
                 (hang, take).chain().before(super::stones::throw).run_if(in_state(AppState::Playing)),
-                (wield, shake, fly).chain().after(CameraSystems).run_if(in_state(AppState::Playing)),
+                (show.in_set(Shows), wield, shake, fly).chain().after(CameraSystems).run_if(in_state(AppState::Playing)),
             ),
         );
     }
@@ -144,6 +163,19 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
     if area.def.tiles && switches.on("sword") {
         commands.insert_resource(Models(FILES.map(|file| assets.load(file))));
     }
+}
+
+/// Everything a file draws, by the name of the thing it belongs to.
+pub(super) fn pieces(gltf: &Gltf, paints: &HashMap<AssetId<GltfMaterial>, Handle<Painted>>, nodes: &Assets<GltfNode>, shapes: &Assets<GltfMesh>) -> Vec<(String, Handle<Mesh>, Handle<Painted>, Transform)> {
+    let mut all = vec![];
+    for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
+        for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
+            if let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) {
+                all.push((node.name.clone(), part.mesh.clone(), paint.clone(), node.transform));
+            }
+        }
+    }
+    all
 }
 
 fn set_up(
@@ -174,17 +206,7 @@ fn set_up(
 
     let rack = Transform::from_translation(foot + RACK + Vec3::Y * 0.80).with_rotation(Quat::from_rotation_x(std::f32::consts::PI) * Quat::from_rotation_z(0.10));
     commands.spawn((InArea, Stand, Name::new("Sword_Stand"), Switch::new("sword"), Transform::from_translation(foot + RACK + Vec3::new(0.10, 0.40, 0.0)), Mesh3d(mesh(Cuboid::new(0.09, 0.90, 0.09).into())), MeshMaterial3d(wood.clone()), RigidBody::Static, Collider::cuboid(0.09, 0.90, 0.09)));
-    let pieces = |gltf: &Gltf, paints: &HashMap<AssetId<GltfMaterial>, Handle<Painted>>| -> Vec<(Handle<Mesh>, Handle<Painted>, Transform)> {
-        let mut all = vec![];
-        for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
-            for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
-                if let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) {
-                    all.push((part.mesh.clone(), paint.clone(), node.transform));
-                }
-            }
-        }
-        all
-    };
+    let pieces = |gltf: &Gltf, paints: &HashMap<AssetId<GltfMaterial>, Handle<Painted>>| pieces(gltf, paints, &nodes, &shapes).into_iter().map(|(_, mesh, paint, at)| (mesh, paint, at)).collect::<Vec<_>>();
     for (one, (name, heft)) in WEAPONS.into_iter().enumerate() {
         let rack = (one == 0).then_some(rack);
         let weapon = commands
@@ -192,7 +214,8 @@ fn set_up(
                 InArea,
                 Name::new(name),
                 Switch::new("sword"),
-                Tool { heft, name, one, place: Place::Rack, rack, swing: default(), sway: default(), edge: None, done: false, wet: false, still: false },
+                Carried { name, one, place: Place::Rack, rack },
+                Tool { heft, swing: default(), sway: default(), edge: None, done: false, wet: false, still: false },
                 rack.unwrap_or_default(),
                 Visibility::Hidden,
             ))
@@ -213,7 +236,7 @@ fn set_up(
 }
 
 /// Each to its peg in the smithy, once that stands.
-fn hang(mut commands: Commands, pegs: Query<(&Peg, &Transform), Without<Tool>>, mut tools: Query<(&mut Tool, &mut Transform)>, stands: Query<Entity, With<Stand>>) {
+fn hang(mut commands: Commands, pegs: Query<(&Peg, &Transform), Without<Carried>>, mut tools: Query<(&mut Carried, &mut Transform)>, stands: Query<Entity, With<Stand>>) {
     for (peg, at) in &pegs {
         let Some((mut tool, mut now)) = tools.iter_mut().find(|(t, _)| t.name == peg.0) else { continue };
         if tool.rack == Some(*at) {
@@ -229,9 +252,18 @@ fn hang(mut commands: Commands, pegs: Query<(&Peg, &Transform), Without<Tool>>, 
     }
 }
 
+/// What is on one's back or belongs nowhere is not seen, nor is what one holds while one sits or rides.
+fn show(mode: Single<&MoveMode, With<Player>>, mut tools: Query<(&Carried, &mut Visibility)>) {
+    let free = matches!(**mode, MoveMode::Walk | MoveMode::Fly);
+    for (tool, mut seen) in &mut tools {
+        let shown = tool.place == Place::Rack && tool.rack.is_some() || tool.place == Place::Hand && free;
+        seen.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
+    }
+}
+
 /// The next of what one carries, and after the last of them empty hands.
-fn next(carried: [bool; 3], now: Option<usize>) -> Option<usize> {
-    (now.map_or(0, |n| n + 1)..3).find(|n| carried[*n])
+fn next(carried: [bool; ALL], now: Option<usize>) -> Option<usize> {
+    (now.map_or(0, |n| n + 1)..ALL).find(|n| carried[*n])
 }
 
 /// Taken from its place and put back there, put away and drawn. One carries as many as one likes, and holds one.
@@ -239,7 +271,7 @@ fn take(
     mut intent: ResMut<PlayerIntent>,
     hands: Res<Hands>,
     camera: Single<&Transform, With<PlayerCamera>>,
-    mut tools: Query<(&mut Tool, &mut Transform), Without<PlayerCamera>>,
+    mut tools: Query<(&mut Carried, &mut Transform), Without<PlayerCamera>>,
 ) {
     let was = tools.iter().find(|(t, _)| t.place == Place::Hand).map(|(t, _)| t.one);
     let mut held = was;
@@ -269,7 +301,7 @@ fn take(
         // Two hands for a crate.
         held = None;
     } else if intent.next_tool {
-        let mut carried = [false; 3];
+        let mut carried = [false; ALL];
         tools.iter().for_each(|(t, _)| carried[t.one] = t.place != Place::Rack);
         held = next(carried, held);
     }
@@ -278,7 +310,7 @@ fn take(
     }
     for (mut tool, _) in &mut tools {
         if held == Some(tool.one) {
-            (tool.place, tool.swing, tool.edge) = (Place::Hand, Swing::default(), None);
+            tool.place = Place::Hand;
         } else if tool.place == Place::Hand {
             tool.place = Place::Belt;
         }
@@ -293,18 +325,20 @@ fn wield(
     space: SpatialQuery,
     sea: Sea,
     bodies: Query<&ColliderOf>,
-    mut tools: Query<(&mut Tool, &mut Transform, &mut Visibility), Without<PlayerCamera>>,
+    mut tools: Query<(&Carried, &mut Tool, &mut Transform), Without<PlayerCamera>>,
     (mut things, posts): (Query<(&mut Loose, Forces), Without<Tool>>, Query<(), With<Post>>),
     (mut struck, mut splashes, mut bursts, mut dusts, mut ui): (MessageWriter<Struck>, MessageWriter<Splash>, MessageWriter<Burst>, MessageWriter<Dust>, MessageWriter<ToUi>),
 ) {
     let (me, motion, mode) = *player;
     let free = matches!(mode, MoveMode::Walk | MoveMode::Fly);
-    for (mut tool, mut at, mut seen) in &mut tools {
+    for (carried, mut tool, mut at) in &mut tools {
         let tool = &mut *tool;
-        let shown = tool.place == Place::Rack && tool.rack.is_some() || tool.place == Place::Hand && free;
-        seen.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
-        if tool.place != Place::Hand || !free {
+        if carried.place != Place::Hand || !free {
+            // Taken up again it begins anew.
             tool.edge = None;
+            if !tool.still {
+                tool.swing = default();
+            }
             continue;
         }
         let dt = time.delta_secs();
@@ -455,9 +489,9 @@ mod tests {
 
     #[test]
     fn one_goes_through_what_one_carries_and_then_has_empty_hands() {
-        assert_eq!(next([true, false, true], None), Some(0));
-        assert_eq!(next([true, false, true], Some(0)), Some(2));
-        assert_eq!(next([true, false, true], Some(2)), None);
-        assert_eq!(next([false; 3], None), None);
+        assert_eq!(next([true, false, true, false, false], None), Some(0));
+        assert_eq!(next([true, false, true, false, false], Some(0)), Some(2));
+        assert_eq!(next([true, false, true, false, false], Some(2)), None);
+        assert_eq!(next([false; ALL], None), None);
     }
 }

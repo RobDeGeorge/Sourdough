@@ -12,7 +12,7 @@ mod through;
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
-pub use camera::{CameraSystems, EYE_HEIGHT, Outlook, PlayerCamera};
+pub use camera::{CameraSystems, EYE_HEIGHT, Outlook, PlayerCamera, light_grid};
 pub use input::{IntentSystems, PlayerIntent};
 
 use crate::area::{CurrentArea, InArea};

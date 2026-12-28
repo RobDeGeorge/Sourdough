@@ -34,6 +34,8 @@ mod hearing;
 pub mod herbs;
 pub mod in_hand;
 pub mod portal;
+mod portal_gun;
+mod rifle;
 pub mod see_through;
 mod indoors;
 mod lab;
@@ -144,7 +146,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(loose::LoosePlugin);
         app.add_plugins(marks::MarksPlugin);
         app.add_plugins(merge::MergePlugin);
-        app.add_plugins(see_through::SeeThroughPlugin);
+        app.add_plugins((see_through::SeeThroughPlugin, portal_gun::PortalGunPlugin, rifle::RiflePlugin));
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(blocks::BlocksPlugin);
         app.add_plugins(order::OrderPlugin);
@@ -210,6 +212,10 @@ pub struct Burst {
     pub at: Vec3,
     pub sparks: u32,
 }
+
+/// Fire was laid to this: dry wood catches (`burning.rs`), anything else does not mind.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct Ignite(pub Entity);
 
 /// Something was struck by what somebody holds.
 #[derive(Message, Debug, Clone, Copy)]
