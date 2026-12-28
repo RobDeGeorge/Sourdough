@@ -23,7 +23,7 @@ pub struct Someone {
 
 impl Default for Someone {
     fn default() -> Self {
-        let mut who = Self { made: false, name: String::new(), head: String::new(), skin: 0, hair: 0, cut: String::new(), beard: String::new(), top: TOPS[0].id.into() };
+        let mut who = Self { made: false, name: String::new(), head: String::new(), skin: 0, hair: 0, cut: String::new(), beard: String::new(), top: String::new() };
         who.wear(&HEADS[0]);
         who
     }
@@ -61,12 +61,13 @@ pub struct Head {
     pub hair: usize,
     pub cut: &'static str,
     pub beard: &'static str,
+    pub top: &'static str,
 }
 
 pub const HEADS: [Head; 3] = [
-    Head { id: "mara", tone: [0.5, 0.298, 0.205], skin: 1, hair: 2, cut: "tied", beard: "none" },
-    Head { id: "fisher", tone: [0.47, 0.255, 0.17], skin: 1, hair: 5, cut: "swept", beard: "full" },
-    Head { id: "sailor", tone: [0.155, 0.074, 0.043], skin: 4, hair: 0, cut: "curls", beard: "short" },
+    Head { id: "mara", tone: [0.5, 0.298, 0.205], skin: 1, hair: 2, cut: "long", beard: "none", top: "gansey" },
+    Head { id: "fisher", tone: [0.47, 0.255, 0.17], skin: 1, hair: 5, cut: "swept", beard: "full", top: "oilskin" },
+    Head { id: "sailor", tone: [0.155, 0.074, 0.043], skin: 4, hair: 0, cut: "curls", beard: "short", top: "waistcoat" },
 ];
 
 /// Somebody for whoever has no name in mind.
@@ -81,10 +82,10 @@ impl Someone {
         HEADS.iter().find(|h| h.id == self.head).unwrap_or(&HEADS[0])
     }
 
-    /// Another face, in the colours that suit it.
+    /// Another face, with the colours, hair and clothes that suit it.
     pub fn wear(&mut self, head: &Head) {
         (self.head, self.skin, self.hair) = (head.id.into(), head.skin, head.hair);
-        (self.cut, self.beard) = (head.cut.into(), head.beard.into());
+        (self.cut, self.beard, self.top) = (head.cut.into(), head.beard.into(), head.top.into());
     }
 
     /// Anybody at all. `dice` is another number each time.
@@ -114,7 +115,8 @@ impl Someone {
         self.skin = self.skin.min(SKINS.len() - 1);
         self.hair = self.hair.min(HAIRS.len() - 1);
         self.name = named(&self.name);
-        for (is, may, or) in [(&mut self.cut, &CUTS[..], self.head().cut), (&mut self.beard, &BEARDS[..], self.head().beard), (&mut self.top, &TOPS[..], TOPS[0].id)] {
+        let head = self.head();
+        for (is, may, or) in [(&mut self.cut, &CUTS[..], head.cut), (&mut self.beard, &BEARDS[..], head.beard), (&mut self.top, &TOPS[..], head.top)] {
             if !may.iter().any(|s| s.id == is.as_str()) {
                 *is = or.into();
             }
@@ -142,7 +144,7 @@ mod tests {
     fn a_damaged_person_is_somebody_all_the_same() {
         let who = Someone { head: "nobody".into(), skin: 99, hair: 99, cut: "none".into(), top: "crown".into(), name: "  A name\nfar too long for any card ".into(), ..default() }.within();
         assert_eq!((who.head.as_str(), who.skin, who.hair), (HEADS[0].id, SKINS.len() - 1, HAIRS.len() - 1));
-        assert_eq!((who.cut.as_str(), who.top.as_str()), (HEADS[0].cut, TOPS[0].id));
+        assert_eq!((who.cut.as_str(), who.top.as_str()), (HEADS[0].cut, HEADS[0].top));
         assert_eq!(who.name, "A namefar too lo");
         assert_eq!(named(" \n "), "");
     }
