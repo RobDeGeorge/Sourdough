@@ -48,6 +48,8 @@ pub struct ShipLampRecipe {
     /// What it gives where it lands, in lux. The moons give up to 2700, and it should
     /// cut through the dark: brighter than a true one.
     pub lands: [f32; 2],
+    /// What level ground gets at least, in lux. Parked she shines along it so flat that only a tenth of `lands` counts.
+    pub on_ground: f32,
     /// How far it is tipped down, in radians. From behind her one sees over her nose
     /// no lower than about 0.17 below the horizon.
     pub tip: [f32; 2],
@@ -77,6 +79,7 @@ impl Default for ShipLampRecipe {
     fn default() -> Self {
         Self {
             lands: [3600.0, 11000.0],
+            on_ground: 1600.0,
             tip: [0.10, 0.14],
             ahead: 80.0,
             far: 230.0,
@@ -99,7 +102,7 @@ impl Recipe for ShipLampRecipe {
     fn bounds(&mut self) -> Vec<(&mut f32, f32, f32)> {
         let mut all = vec![
             (&mut self.ahead, 10.0, 400.0), (&mut self.far, 14.0, 400.0), (&mut self.reach, 30.0, 600.0), (&mut self.beam, 5.0, 300.0),
-            (&mut self.haze, 0.0, 20.0), (&mut self.haze_along, 0.0, 1.0), (&mut self.haze_within, 0.0, 1.0), (&mut self.on_water, 0.0, 10.0),
+            (&mut self.haze, 0.0, 20.0), (&mut self.haze_along, 0.0, 1.0), (&mut self.haze_within, 0.0, 1.0), (&mut self.on_water, 0.0, 10.0), (&mut self.on_ground, 0.0, 6000.0),
         ];
         all.extend(self.lands.iter_mut().map(|v| (v, 0.0, 60_000.0)));
         all.extend(self.tip.iter_mut().map(|v| (v, 0.02, 1.2)));
@@ -125,6 +128,12 @@ impl ShipLampRecipe {
         let up = ((high - 3.0) / 12.0).clamp(0.0, 1.0);
         let off = ((far - 25.0) / 115.0).clamp(0.0, 1.0);
         self.lands[0].lerp(self.lands[1], up * off * off)
+    }
+
+    /// The same, and as much more as ground needs that it only grazes. `square` is how squarely it strikes: 1 is a wall,
+    /// which gets nothing on top.
+    fn grazing(&self, strength: f32, square: f32) -> f32 {
+        strength.max(self.on_ground / square.clamp(0.09, 1.0))
     }
 
     /// Never fuller than it is wide.
@@ -240,6 +249,8 @@ struct NoseLamp {
     lands: f32,
     /// How far any of it gets at all: its light does not go on behind a cliff.
     gets: f32,
+    /// How squarely it strikes what it lands on: 1 is a wall, level ground is a tenth.
+    square: f32,
     /// How much of it is kept from whoever stands in a cave with rock between, 0 to 1.
     shut: f32,
 }
@@ -341,7 +352,7 @@ fn fit(
                 ))
                 .id();
             let beam = commands.spawn((NotShadowCaster, Mesh3d(cone.clone()), MeshMaterial3d(paint.clone()), Transform::default(), Visibility::Inherited, ChildOf(pivot))).id();
-            commands.entity(pivot).insert((Switch::new("ship_lamp"), NoseLamp { light, beam, paint, high: 0.0, lands: 14.0, gets: 0.0, shut: 0.0 }));
+            commands.entity(pivot).insert((Switch::new("ship_lamp"), NoseLamp { light, beam, paint, high: 0.0, lands: 14.0, gets: 0.0, shut: 0.0, square: 1.0 }));
         }
     }
 }
@@ -417,6 +428,11 @@ fn shine(
         let quick = if nearest < lamp.lands { 16.0 } else { 1.2 };
         lamp.lands += (nearest - lamp.lands) * (1.0 - (-quick * time.delta_secs()).exp());
         let far = lamp.lands;
+        // Of all it strikes, what it strikes most squarely: a trunk or a wall in it must not burn white.
+        let squarely = |way: Dir3| space.cast_ray(was.translation(), way, recipe.reach, true, &filter).map_or(0.0, |h| h.normal.dot(*way).abs());
+        let square = sides.map(squarely).into_iter().fold(squarely(was.forward()), f32::max);
+        let quick = if square > lamp.square { 16.0 } else { 1.2 };
+        lamp.square += (square - lamp.square) * (1.0 - (-quick * time.delta_secs()).exp());
         // It throws no shadows, so it shone through the hill into the cave, and its haze stood there with straight edges (note 76).
         let shut = eye.single().map_or(0.0, |eye| {
             let deep = caves.iter().map(|(_, at)| Hollow::inside(eye.translation - at.translation)).fold(0.0, f32::max);
@@ -427,7 +443,7 @@ fn shine(
         lamp.shut = if time.delta_secs() <= 0.0 { shut } else { lamp.shut + (shut - lamp.shut) * (1.0 - (-5.0 * time.delta_secs()).exp()) };
         let lit = lit * (1.0 - lamp.shut);
         if let Ok(mut light) = lights.get_mut(lamp.light) {
-            let lands = recipe.strength(high, far);
+            let lands = recipe.grazing(recipe.strength(high, far), lamp.square);
             light.intensity = 4.0 * std::f32::consts::PI * lands * far * far * lit;
             light.range = lamp.gets;
         }
@@ -588,6 +604,19 @@ mod tests {
         assert!(r.strength(20.0, 70.0) < r.lands[1] * 0.45);
         assert!((14..230).all(|m| r.strength(20.0, m as f32) <= r.strength(20.0, m as f32 + 1.0)));
         assert_eq!(r.strength(1.5, 200.0), r.lands[0]);
+    }
+
+    #[test]
+    fn level_ground_before_a_parked_ship_is_lit_and_a_wall_is_no_brighter() {
+        let r = crate::recipes::from_file::<ShipLampRecipe>();
+        let (tip, far) = r.aim(1.5);
+        let parked = r.strength(1.5, far);
+        assert!(r.grazing(parked, tip.sin()) > parked * 3.0);
+        assert_eq!(r.grazing(parked, 1.0), parked);
+        // From the air the ground gets as much already.
+        let (tip, far) = r.aim(20.0);
+        assert!(r.grazing(r.strength(20.0, far), tip.sin()) < r.lands[1] * 1.1);
+        assert!(r.grazing(parked, 0.0).is_finite());
     }
 
     #[test]
