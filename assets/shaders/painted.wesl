@@ -583,7 +583,7 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             // and eaten into hollows on top. Their flat faces are in the mesh; drawn here they had straight edges.
             var kin = smoothstep(-0.25, 0.25, noise2(p.xz * 0.31 + 12.0));
             // On the hill they came out of the grey rock they stand on: `grey_stone` in painted.rs.
-            @if(WET) { if surface.kind.w > 6.5 { kin *= 0.12; } }
+            @if(WET) { if surface.kind.w > 6.5 { kin *= 0.12; c *= 1.35; } }
             c *= mix(vec3<f32>(0.92, 0.97, 1.05), vec3<f32>(1.22, 1.02, 0.80), kin);
             // From the place itself, not `q`: that changes over from one slice to the other, and
             // whatever hangs on it alone gets a straight edge there.
