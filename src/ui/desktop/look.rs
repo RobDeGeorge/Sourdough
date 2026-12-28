@@ -86,7 +86,7 @@ static TABLES: [Table; 3] = [
         gold: hex(0xf2a65a, 1.0),
         pearl: hex(0xeadcc3, 1.0),
         muted: hex(0xa89680, 1.0),
-        glass: hex(0x191512, 0.82),
+        glass: hex(0x191512, 0.90),
         rim: hex(0x5b4a3b, 1.0),
         ink: hex(0x0f0c0a, 1.0),
         good: hex(0x8fb573, 1.0),
@@ -98,7 +98,7 @@ static TABLES: [Table; 3] = [
         gold: hex(0x8fb6ff, 1.0),
         pearl: hex(0xd6deec, 1.0),
         muted: hex(0x8d9bb5, 1.0),
-        glass: hex(0x10151f, 0.82),
+        glass: hex(0x10151f, 0.90),
         rim: hex(0x34415c, 1.0),
         ink: hex(0x090c13, 1.0),
         good: hex(0x7fd0c0, 1.0),
@@ -219,7 +219,14 @@ pub fn window(commands: &mut Commands, into: Entity, title: &str, lit: bool, nod
         Node { position_type: PositionType::Absolute, left: px(0), right: px(0), top: px(0), height: px(HEAD), align_items: AlignItems::Center, ..default() },
         children![
             line(px(14), 0.0),
-            (Text::new(title), bold(13.0), TextColor(if lit { gold() } else { muted() }), TextLayout::no_wrap(), shadow(), Node { margin: UiRect::horizontal(px(7)), flex_shrink: 0.0, ..default() }),
+            (
+                Node { margin: UiRect::horizontal(px(2)), padding: UiRect::horizontal(px(5)), height: px(HEAD), align_items: AlignItems::Center, flex_shrink: 0.0, ..default() },
+                children![
+                    // The glass begins at the line: behind the upper half of the word it takes a piece of its own.
+                    (BackgroundColor(glass()), Node { position_type: PositionType::Absolute, left: px(0), right: px(0), top: px(0), height: px(HEAD / 2.0), ..default() }),
+                    (Text::new(title), bold(13.0), TextColor(if lit { gold() } else { muted() }), TextLayout::no_wrap()),
+                ],
+            ),
             line(auto(), 1.0),
         ],
     ));

@@ -13,7 +13,11 @@ use super::super::look::{Theme, bold, font, gold, muted, palette, pearl, rim, wi
 use super::super::pace::Pace;
 use super::*;
 use super::Label;
+use crate::graphics::What;
 use crate::player::PlayerCamera;
+
+/// Until the board has been read, or when nobody answers.
+pub const NO_NEWS: &str = "No news";
 
 /// What the menu is laid out for, in points; letters shrink and grow with the window so that it always fits.
 pub const NEEDS: Vec2 = Vec2::new(1280.0, 720.0);
@@ -95,7 +99,7 @@ pub fn setup(commands: &mut Commands, pictures: &mut Assets<Image>) {
     let body = commands
         .spawn((
             ChildOf(whole),
-            Node { position_type: PositionType::Absolute, left: px(14), right: px(14), top: px(70), bottom: px(24), justify_content: JustifyContent::Center, align_items: AlignItems::FlexStart, column_gap: px(14), ..default() },
+            Node { position_type: PositionType::Absolute, left: px(14), right: px(14), top: px(70), bottom: px(24), justify_content: JustifyContent::Center, align_items: AlignItems::Center, column_gap: px(14), ..default() },
         ))
         .id();
     let column = |commands: &mut Commands| commands.spawn((ChildOf(body), Node { flex_direction: FlexDirection::Column, row_gap: px(8), flex_shrink: 0.0, ..default() })).id();
@@ -133,7 +137,7 @@ pub fn setup(commands: &mut Commands, pictures: &mut Assets<Image>) {
     swatches(commands, facts, 28.0, 14.0);
 
     let board = side(commands, right, "board", &[Page::Main], Node { width: px(500), height: px(196), ..default() });
-    commands.spawn((ChildOf(board), InShort, Node { flex_direction: FlexDirection::Column, overflow: Overflow::clip(), ..default() }));
+    commands.spawn((ChildOf(board), InShort, Node { flex_direction: FlexDirection::Column, overflow: Overflow::clip(), ..default() }, children![words(NO_NEWS, 14.0, muted())]));
 
     let theme = side(commands, right, "theme", &[Page::Settings], Node { width: px(500), ..default() });
     commands.spawn((ChildOf(theme), Fact::Theme, words("", 14.0, gold())));
@@ -229,7 +233,8 @@ pub(super) fn row(commands: &mut Commands, into: Entity, i: usize, item: &Item) 
 fn has_bar(item: &Item) -> bool {
     match item {
         Item::Slide(..) => true,
-        Item::Graphic(i) => CHOICES[*i].steps.len() > 2,
+        // How many pictures a second is a number, not a more or less.
+        Item::Graphic(i) => CHOICES[*i].steps.len() > 2 && CHOICES[*i].what != What::Frames,
         _ => false,
     }
 }
@@ -275,7 +280,7 @@ pub fn fit(
         (node.width, node.height) = (px(wide), px(high));
     }
     // Its title is the only text in the frame around it.
-    for part in children.iter_descendants(outer.parent()).filter(|e| *e != main).take(6) {
+    for part in children.iter_descendants(outer.parent()).filter(|e| *e != main).take(12) {
         if let Ok(mut text) = texts.get_mut(part) {
             text.0 = PAGES.iter().find(|p| p.0 == menu.page).map_or("menu", |p| p.1).into();
             break;
@@ -306,11 +311,12 @@ pub(super) fn paint(
     let hour = super::value(Knob::Hour, &kept, &heading, time.elapsed_secs());
     let near = place.near().map(|n| format!("near the {n}"));
     let island = if place.name.is_empty() { "Mindtide" } else { &place.name };
+    let on = island.replacen("The ", "the ", 1);
     for (fact, mut text) in &mut facts {
         let says = match fact {
             Fact::Who => match kept.someone.name.as_str() {
-                "" => format!("you on {island}"),
-                name => format!("{name} on {island}"),
+                "" => format!("You on {on}"),
+                name => format!("{name} on {on}"),
             },
             Fact::Place => near.clone().unwrap_or_else(|| "out in the open".into()),
             Fact::Hour => format!("{}, day {}", clock(hour), kept.day + 1),
@@ -332,7 +338,7 @@ pub(super) fn paint(
                 _ => continue,
             },
             Fact::Costs => match menu.items.get(menu.row) {
-                Some(Item::Level) => kept.graphics.level.about().into(),
+                Some(Item::Level) => kept.graphics.about(pace.0),
                 Some(Item::Graphic(i)) => CHOICES[*i].costs.into(),
                 _ => continue,
             },
@@ -354,7 +360,8 @@ pub(super) fn paint(
             Some(Item::Graphic(i)) => {
                 let steps = CHOICES[*i].steps;
                 let now = kept.graphics.get(CHOICES[*i].what);
-                (steps.iter().position(|s| s.0 == now).unwrap_or(0) + 1) as f32 / steps.len() as f32
+                // The first is "by itself": none is lit then.
+                steps.iter().position(|s| s.0 == now).unwrap_or(0) as f32 / (steps.len() - 1).max(1) as f32
             }
             _ => continue,
         };

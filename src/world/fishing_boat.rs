@@ -106,6 +106,7 @@ fn moor(
             Transform::from_xyz(at.x, 0.0, at.y).with_rotation(Quat::from_rotation_y(heading)),
             Visibility::default(),
             Moored::default(),
+            super::fisherman::HisBoat,
             RigidBody::Kinematic,
             TransformInterpolation,
         ))
@@ -182,6 +183,7 @@ fn ride(time: Res<Time>, sea: Sea, origin: Res<Origin>, player: Single<(&mut Mot
 #[cfg(test)]
 mod tests {
     use super::*;
+    use avian3d::math::ToRealPrecision;
 
     #[test]
     fn she_lies_behind_her_anchor_with_the_bow_to_the_wind() {
@@ -203,5 +205,62 @@ mod tests {
         for t in 0..3600 {
             assert!(lies(t as f32).1.distance(lies(t as f32 + 1.0).1) < 0.25, "slow enough to swim after");
         }
+    }
+
+    /// What is solid of her, from the file, with her water line at this height and her middle here.
+    fn solids(at: Vec3, heading: f32) -> Vec<(Collider, Transform)> {
+        let glb = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(MODEL)).unwrap();
+        let long = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let said: serde_json::Value = serde_json::from_slice(&glb[20..20 + long]).unwrap();
+        let (bytes, number) = (&glb[28 + long..], |v: &serde_json::Value| v.as_u64().unwrap_or(0) as usize);
+        let named = said["nodes"].as_array().unwrap().iter().filter(|n| n["name"].as_str().unwrap().starts_with("Solid_"));
+        named
+            .map(|node| {
+                let of = &said["accessors"][number(&said["meshes"][number(&node["mesh"])]["primitives"][0]["attributes"]["POSITION"])];
+                let view = &said["bufferViews"][number(&of["bufferView"])];
+                let (from, step) = (number(&view["byteOffset"]) + number(&of["byteOffset"]), number(&view["byteStride"]).max(12));
+                let one = |i: usize, k: usize| f32::from_le_bytes(bytes[from + i * step + k * 4..][..4].try_into().unwrap());
+                let points = (0..number(&of["count"])).map(|i| Vec3::new(one(i, 0), one(i, 1), one(i, 2)).real()).collect::<Vec<_>>();
+                (Collider::convex_hull(&points).unwrap(), Transform::from_translation(at).with_rotation(Quat::from_rotation_y(heading)))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn one_swims_up_to_her_side_and_climbs_aboard() {
+        use crate::player::motion::tests::{TICK, world};
+        use crate::player::motion::{self, Solids};
+        use crate::player::swim::{self, Swim};
+        use bevy::ecs::system::RunSystemOnce;
+        const SEA: f32 = 3.0;
+        // Swimming towards +x at her side, she as she swings: to a place along her side, turned so far.
+        let mut out = String::new();
+        for (along, turned) in [(0.0, 0.0), (0.0, 0.35), (0.0, -0.35), (-1.5, 0.0), (1.5, 0.0), (2.4, 0.2), (0.0, std::f32::consts::PI)] {
+            let mut app = world(solids(Vec3::new(4.0, SEA, along), turned));
+            let (last, swims, side) = app
+                .world_mut()
+                .run_system_once(move |query: MoveAndSlide| {
+                    let (shape, filter) = (motion::body_collider(), SpatialQueryFilter::default());
+                    let solids = Solids { query: &query, shape: &shape, filter: &filter };
+                    let (mut m, mut swims) = (Motion::standing_at(Vec3::new(0.0, 1.5, 0.0)), Swim::No);
+                    let mut side = 0.0;
+                    for i in 0..(9.0 / TICK.as_secs_f32()) as usize {
+                        let mut intent = crate::player::PlayerIntent::default();
+                        intent.yaw = -std::f32::consts::FRAC_PI_2;
+                        intent.travel.z = if i < 320 { 1.0 } else { 0.0 };
+                        if i == 330 {
+                            side = m.pos.x;
+                        }
+                        if !swim::advance(&mut m, &mut swims, &solids, &intent, i == 340, Some(SEA), Vec3::ZERO, TICK) {
+                            motion::advance(&mut m, &solids, Vec3::ZERO, false, TICK);
+                        }
+                    }
+                    (m, swims, side)
+                })
+                .unwrap();
+            let aboard = last.ground.is_some() && last.feet().y > SEA + 0.4 && swims == Swim::No;
+            out += &format!("{} along {along}, turned {turned}: her side at {side:.2}, then feet at {}\n", if aboard && side < 4.0 { "ok  " } else { "FAIL" }, last.feet());
+        }
+        assert!(!out.contains("FAIL"), "\n{out}");
     }
 }

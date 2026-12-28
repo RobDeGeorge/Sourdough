@@ -25,6 +25,12 @@ use crate::state::AppState;
 
 pub type Painted = ExtendedMaterial<StandardMaterial, PaintedLight>;
 
+/// Numbers for `kind.w` that painted.wesl and this file must agree on: each only once. The laboratory had the
+/// number of what bends for one evening, and seal and dolphins shone white.
+const BENDS: f32 = 10.0;
+const BENDS_SKIN: f32 = 11.0;
+const LAB: f32 = 12.0;
+
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 #[bind_group_data(Variant)]
 pub struct PaintedLight {
@@ -64,7 +70,7 @@ pub struct Variant {
 impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
         let kind = paint.surface.kind;
-        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: kind.x == 0.0 && matches!(kind.w, 6.0 | 11.0), bends: kind.x == 0.0 && matches!(kind.w, 10.0 | 11.0) }
+        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: kind.x == 0.0 && matches!(kind.w, 6.0 | BENDS_SKIN), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN) }
     }
 }
 
@@ -272,7 +278,7 @@ impl PaintedLight {
     /// An animal whose spine the shader bends: `beasts.rs`.
     pub fn bends(&mut self) {
         // With the skin of people or without.
-        self.surface.kind.w = if self.surface.kind.w == 6.0 { 11.0 } else { 10.0 };
+        self.surface.kind.w = if self.surface.kind.w == 6.0 { BENDS_SKIN } else { BENDS };
     }
 
     /// How it runs now. In the places of the footprints, which only the ground shows.
@@ -417,7 +423,7 @@ pub(super) fn dressed(name: &str, mut base: StandardMaterial, area: &CurrentArea
         // Hands and such, and the faces, each with a picture of its own: "PaintSkin_Mara".
         n if n.starts_with("PaintSkin") => 6.0,
         // Its vertex colours are light: `LAB_LIGHT` in painted.wesl. What glows by itself or is glass has none.
-        n if n.starts_with("Lab_") && !["Lab_Glow", "Lab_Screen", "Lab_Pane", "Lab_Turf"].iter().any(|its| n.starts_with(its)) => 10.0,
+        n if n.starts_with("Lab_") && !["Lab_Glow", "Lab_Screen", "Lab_Pane", "Lab_Turf"].iter().any(|its| n.starts_with(its)) => LAB,
         _ => 0.0,
     };
     Painted { base, extension }

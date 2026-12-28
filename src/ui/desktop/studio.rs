@@ -12,6 +12,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 
+use super::curtain::Waiting;
 use super::someone::{HAIRS, HEADS, SKINS, Someone, linear};
 
 /// Under everything, where no lamp of the world reaches.
@@ -22,7 +23,7 @@ pub const LARGE: UVec2 = UVec2::new(1000, 1160);
 const SMALL: UVec2 = UVec2::splat(192);
 /// The dark behind them: `INSIDE` in card.wesl.
 const DARK: Color = Color::linear_rgb(0.0085, 0.0068, 0.0105);
-/// So long the camera looks for the card once all is loaded: its programs may still be on their way.
+/// So long the camera looks for the card once all is loaded and the graphics card is ready.
 const SITTING: f32 = 3.0;
 
 /// What is to be drawn. The page sets it, and the card's portrait is asked for with `portrait`.
@@ -113,7 +114,7 @@ fn sit(
     mut studio: ResMut<Studio>,
     rooms: Query<Entity, With<Room>>,
     sitters: Query<Entity, With<Sitter>>,
-    waiting: Query<(), With<Undyed>>,
+    (waiting, programs): (Query<(), With<Undyed>>, Option<Res<Waiting>>),
     mut shown: Local<Option<(Someone, bool)>>,
     mut since: Local<f32>,
 ) {
@@ -149,7 +150,8 @@ fn sit(
         *since = time.elapsed_secs();
         return;
     }
-    if !waiting.is_empty() {
+    // Taken too early it would be an empty room, and stay so: right after a start the card is still busy.
+    if !waiting.is_empty() || programs.is_some_and(|p| !p.over()) {
         *since = time.elapsed_secs();
     }
     if !large && time.elapsed_secs() - *since > SITTING {
@@ -175,8 +177,8 @@ fn furnish(commands: &mut Commands, picture: Handle<Image>, large: bool) {
         Transform::from_translation(ROOM + from).looking_at(ROOM + at, Vec3::Y),
     ));
     for (at, color, much, size) in [
-        (Vec3::new(0.75, 2.05, -1.0), [1.0, 0.80, 0.60], 34_000.0, 0.10),
-        (Vec3::new(-1.0, 1.55, -0.9), [0.55, 0.70, 1.0], 9_000.0, 0.20),
+        (Vec3::new(0.75, 2.05, -1.0), [1.0, 0.80, 0.60], 60_000.0, 0.10),
+        (Vec3::new(-1.0, 1.55, -0.9), [0.55, 0.70, 1.0], 20_000.0, 0.20),
         (Vec3::new(-0.55, 2.0, 0.85), [1.0, 0.62, 0.30], 30_000.0, 0.05),
         (Vec3::new(0.70, 1.8, 0.80), [1.0, 0.66, 0.36], 16_000.0, 0.05),
     ] {

@@ -1,0 +1,240 @@
+//! The gloved hands round whatever one holds: `assets/things/hands.glb` (claude, `models/hands`).
+//! Each hand in the file has the origin and the axes of its own thing, `Hand_R_Sword` those of the sword,
+//! so it hangs on that without a number of its own, and swings, kicks and sways along with it.
+//! Round a straight grip the hand turns, so that the arm always comes from where one's own elbow is.
+
+use bevy::gltf::{Gltf, GltfMesh, GltfNode};
+use bevy::light::NotShadowCaster;
+use bevy::prelude::*;
+
+use super::in_hand::{Carried, Holds, Place, pieces};
+use super::painted::Painted;
+use crate::player::PlayerCamera;
+use crate::area::{CurrentArea, InArea};
+use crate::state::AppState;
+use crate::switches::{Switch, Switches};
+
+const FILE: &str = "things/hands.glb";
+/// The right elbow, as the eye sees it.
+const ELBOW: Vec3 = Vec3::new(0.34, -0.58, 0.12);
+
+#[derive(Resource)]
+struct Coming(Handle<Gltf>);
+
+/// What there is to put on, by the name it has in the file.
+#[derive(Resource)]
+struct Pairs(Vec<(String, Handle<Mesh>, Handle<Painted>, Transform)>);
+
+/// It has been given its hands.
+#[derive(Component)]
+struct Gloved;
+
+/// The hands of one thing: seen only while one holds that.
+#[derive(Component)]
+struct Glove {
+    /// Which way its arm goes round the grip, as it was made; none for a gun, which is not round.
+    arm: Option<f32>,
+    /// How far it is turned now.
+    turned: f32,
+}
+
+/// Which way round the grip something lies, seen along it.
+fn round(at: Vec3) -> f32 {
+    at.x.atan2(at.z)
+}
+
+/// The shorter way from one direction to another.
+fn turn(from: f32, to: f32) -> f32 {
+    (to - from + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI
+}
+
+/// How far the hand is to be turned round the grip of `tool` for its arm to point to the elbow, all as the eye sees it.
+/// None while the grip itself points there: then every way is as good.
+fn wants(tool: &Transform, arm: f32) -> Option<f32> {
+    let to = tool.rotation.inverse() * (ELBOW - tool.translation);
+    (to.xz().length() > 0.12).then(|| turn(arm, round(to)))
+}
+
+/// Where the far end of the arm is, from the grip.
+fn far_end<'a>(meshes: impl Iterator<Item = &'a Mesh>) -> Vec3 {
+    let points: Vec<Vec3> = meshes.filter_map(|m| m.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()).flatten().map(|p| Vec3::from(*p)).collect();
+    let most = points.iter().map(|p| p.length()).fold(0.0, f32::max);
+    let far: Vec<Vec3> = points.into_iter().filter(|p| p.length() > most * 0.85).collect();
+    far.iter().sum::<Vec3>() / far.len().max(1) as f32
+}
+
+pub struct GlovesPlugin;
+
+impl Plugin for GlovesPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(OnEnter(AppState::Building), send_for).add_systems(
+            Update,
+            (
+                set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)),
+                (put_on.run_if(resource_exists::<Pairs>), show).chain().after(Holds).run_if(in_state(AppState::Playing)),
+            ),
+        );
+    }
+}
+
+fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
+    commands.remove_resource::<Coming>();
+    commands.remove_resource::<Pairs>();
+    if area.def.tiles && switches.on("gloves") {
+        commands.insert_resource(Coming(assets.load(FILE)));
+    }
+}
+
+fn set_up(
+    mut commands: Commands,
+    coming: Res<Coming>,
+    assets: Res<AssetServer>,
+    area: Res<CurrentArea>,
+    (gltfs, nodes, shapes, looks): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>, Res<Assets<StandardMaterial>>),
+    mut painted: ResMut<Assets<Painted>>,
+) {
+    if !assets.is_loaded_with_dependencies(&coming.0) {
+        return;
+    }
+    let Some(gltf) = gltfs.get(&coming.0) else { return };
+    commands.remove_resource::<Coming>();
+    let paints = super::yard::paints(FILE, gltf, &assets, &looks, &mut painted, &area);
+    commands.insert_resource(Pairs(pieces(gltf, &paints, &nodes, &shapes)));
+}
+
+/// `Hand_R_Portal_Gun` holds the `Portal_Gun`. The laser rifle's are called after a rifle.
+fn holds(hand: &str, thing: &str) -> bool {
+    let thing = if thing == "Laser_Rifle" { "Rifle" } else { thing };
+    ["Hand_R_", "Hand_L_"].iter().any(|side| hand.strip_prefix(side) == Some(thing))
+}
+
+/// The sword and the guns come in their own time, so each gets its hands when it is there.
+fn put_on(mut commands: Commands, pairs: Res<Pairs>, meshes: Res<Assets<Mesh>>, bare: Query<(Entity, &Carried), Without<Gloved>>) {
+    for (thing, carried) in &bare {
+        commands.entity(thing).insert(Gloved);
+        let own: Vec<_> = pairs.0.iter().filter(|p| holds(&p.0, carried.name)).collect();
+        let arm = matches!(carried.name, "Sword" | "Axe" | "Hammer").then(|| round(far_end(own.iter().filter_map(|p| meshes.get(&p.1)))));
+        // Called after the thing, so that `merge.rs` leaves them alone as it does the rest of it.
+        let hands = commands
+            .spawn((InArea, Glove { arm, turned: 0.0 }, Name::new(format!("{}_Gloves", carried.name)), Switch::new("gloves"), Transform::default(), Visibility::Hidden, ChildOf(thing)))
+            .id();
+        for (_, shape, paint, at) in own {
+            commands.spawn((Name::new(format!("{}_Glove", carried.name)), Mesh3d(shape.clone()), MeshMaterial3d(paint.clone()), *at, NotShadowCaster, ChildOf(hands)));
+        }
+    }
+}
+
+fn show(
+    time: Res<Time>,
+    camera: Single<&Transform, (With<PlayerCamera>, Without<Glove>)>,
+    things: Query<(&Carried, &Transform), Without<Glove>>,
+    mut hands: Query<(&ChildOf, &mut Glove, &mut Transform, &mut Visibility)>,
+) {
+    for (of, mut glove, mut at, mut seen) in &mut hands {
+        let held = things.get(of.parent()).ok().filter(|(t, _)| t.place == Place::Hand);
+        let was = *seen;
+        seen.set_if_neq(if held.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+        let (Some((_, tool)), Some(arm)) = (held, glove.arm) else { continue };
+        let back = camera.rotation.inverse();
+        let tool = Transform { translation: back * (tool.translation - camera.translation), rotation: back * tool.rotation, scale: Vec3::ONE };
+        if let Some(to) = wants(&tool, arm) {
+            // At once when it is taken up, else quickly: a hand does not jump.
+            let k = if was == Visibility::Hidden { 1.0 } else { 1.0 - (-35.0 * time.delta_secs()).exp() };
+            glove.turned += turn(glove.turned, to) * k;
+            at.rotation = Quat::from_rotation_y(glove.turned);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn everything_one_can_hold_has_a_hand_in_the_file() {
+        let file = std::fs::read(format!("assets/{FILE}")).unwrap();
+        let long = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
+        let model: serde_json::Value = serde_json::from_slice(&file[20..20 + long]).unwrap();
+        let names: Vec<&str> = model["nodes"].as_array().unwrap().iter().filter_map(|n| n["name"].as_str()).collect();
+        for (thing, hands) in [("Sword", 1), ("Axe", 1), ("Hammer", 1), ("Portal_Gun", 2), ("Laser_Rifle", 2)] {
+            assert_eq!(names.iter().filter(|n| holds(n, thing)).count(), hands, "{thing}: {names:?}");
+        }
+    }
+
+    /// Through every blow the arm comes from below and behind, never from ahead, and the hand does not spin.
+    #[test]
+    fn the_arm_comes_from_ones_own_side() {
+        use super::super::swing::{AXE, HAMMER, SWORD, Swing, Told};
+        // As `models/hands` has it. A cut takes an eighth of a second, so the hand turns fast in it.
+        let far = Vec3::new(0.10, -0.20, 0.255);
+        for heft in [SWORD, AXE, HAMMER] {
+            for held in [1, 90] {
+                let (mut swing, mut turned) = (Swing::default(), None::<f32>);
+                for i in 0..400 {
+                    swing.step(&heft, Told { pressed: i == 0, held: i < held, ..default() }, 1.0 / 60.0);
+                    let pose = swing.pose();
+                    let tool = Transform { translation: pose.at, rotation: pose.turn, scale: Vec3::ONE };
+                    let to = wants(&tool, round(far));
+                    let now = match (turned, to) {
+                        (None, to) => to.unwrap_or(0.0),
+                        (Some(was), Some(to)) => was + turn(was, to) * (1.0 - (-35.0_f32 / 60.0).exp()),
+                        (Some(was), None) => was,
+                    };
+                    if let Some(was) = turned {
+                        assert!(turn(was, now).abs() < 1.5, "{i}: it spins from {was} to {now}");
+                    }
+                    turned = Some(now);
+                    let elbow = tool.transform_point(Quat::from_rotation_y(now) * far);
+                    let way = (elbow - pose.at).normalize().dot((ELBOW - pose.at).normalize());
+                    assert!(way > 0.35, "{i}: the arm goes {:.2?} from {:.2?}, by {way:.2}", elbow - pose.at, pose.at);
+                }
+            }
+        }
+    }
+
+    /// Not even at the widest view, with the arm stretched out, does one see where the sleeve ends.
+    #[test]
+    fn the_end_of_the_sleeve_is_never_in_the_picture() {
+        use super::super::in_hand::REACHES_OUT;
+        use super::super::swing::{AXE, HAMMER, SWORD, Swing, Told};
+        let file = std::fs::read(format!("assets/{FILE}")).unwrap();
+        let long = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
+        let model: serde_json::Value = serde_json::from_slice(&file[20..20 + long]).unwrap();
+        let points = |name: &str| -> Vec<Vec3> {
+            let node = model["nodes"].as_array().unwrap().iter().find(|n| n["name"] == name).unwrap();
+            let parts = model["meshes"][node["mesh"].as_u64().unwrap() as usize]["primitives"].as_array().unwrap();
+            let mut all = vec![];
+            for part in parts {
+                let of = &model["accessors"][part["attributes"]["POSITION"].as_u64().unwrap() as usize];
+                let view = &model["bufferViews"][of["bufferView"].as_u64().unwrap() as usize];
+                let from = 28 + long + (view["byteOffset"].as_u64().unwrap_or(0) + of["byteOffset"].as_u64().unwrap_or(0)) as usize;
+                let number = |at: usize| f32::from_le_bytes(file[at..at + 4].try_into().unwrap());
+                all.extend((0..of["count"].as_u64().unwrap() as usize).map(|i| Vec3::new(number(from + i * 12), number(from + i * 12 + 4), number(from + i * 12 + 8))));
+            }
+            all
+        };
+        // 95 degrees up and down, the most the settings allow.
+        let (up, side) = (47.5_f32.to_radians().tan(), 47.5_f32.to_radians().tan() * 16.0 / 9.0);
+        for (hand, heft) in [("Hand_R_Sword", SWORD), ("Hand_R_Axe", AXE), ("Hand_R_Hammer", HAMMER)] {
+            let points = points(hand);
+            let most = points.iter().map(|p| p.length()).fold(0.0, f32::max);
+            let arm = {
+                let far: Vec<Vec3> = points.iter().copied().filter(|p| p.length() > most * 0.85).collect();
+                round(far.iter().sum::<Vec3>() / far.len() as f32)
+            };
+            let end: Vec<Vec3> = points.iter().copied().filter(|p| p.length() > most * 0.97).collect();
+            for held in [1, 30, 90] {
+                let mut swing = Swing::default();
+                for i in 0..200 {
+                    swing.step(&heft, Told { pressed: i == 0 || i == 45, held: i < held, ..default() }, 1.0 / 60.0);
+                    let pose = swing.pose();
+                    let out = if swing.striking() { REACHES_OUT } else { 0.0 };
+                    let tool = Transform { translation: pose.at - Vec3::Z * out, rotation: pose.turn, scale: Vec3::ONE };
+                    let Some(turned) = wants(&tool, arm) else { continue };
+                    let seen = end.iter().map(|p| tool.transform_point(Quat::from_rotation_y(turned) * *p)).filter(|p| p.z < -0.02 && p.y.abs() < -p.z * up && p.x.abs() < -p.z * side).count();
+                    assert_eq!(seen, 0, "{hand}, held for {held}, step {i}: of {} points", end.len());
+                }
+            }
+        }
+    }
+}

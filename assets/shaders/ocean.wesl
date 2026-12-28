@@ -157,6 +157,24 @@ fn lit_by_rings(p: vec2<f32>, V: vec3<f32>, depth: f32) -> f32 {
     return mix(1.0, rings_capped(rings_gather(curved, under, RINGS_IN_WATER) * ring_light(narrow, under)), some);
 }
 
+// What the flakes of a road of light come to when they are too small to be seen one by one: the share of the water
+// that is as steep as it takes to throw the light here. `half_way` lies between the light and the eye. The further
+// off, the more `height` is evened out, so the road grows narrower and closes. Measured with `height` itself, then made
+// wider and brighter for the eye. The swell breaks it into bands that glide, each many dots of the picture wide.
+fn flakes_together(half_way: vec3<f32>, dist: f32, up: f32, place: vec2<f32>, t: f32) -> f32 {
+    let steep = half_way.xz / max(half_way.y, 0.02);
+    let rough = 1.0 / (4.2 + 0.0352 * dist);
+    let uneven = rough * rough;
+    // How much of the sea one dot of the picture covers, away from the eye. A band thinner than that would flicker.
+    let covers = dist * dist * 0.0012 / max(up, 1.0);
+    let swell = noise2(place * vec2<f32>(0.19, 0.37) - vec2<f32>(t * 0.13, t * 0.07)) * 0.50 * (1.0 - smoothstep(1.2, 2.8, covers))
+        + noise2(place * vec2<f32>(0.085, 0.16) + vec2<f32>(t * 0.05, t * 0.11)) * 0.65 * (1.0 - smoothstep(3.0, 6.5, covers))
+        + noise2(place * vec2<f32>(0.045, 0.055) + vec2<f32>(t * 0.016, t * 0.035)) * 0.65 * smoothstep(1.2, 4.0, covers) * (1.0 - smoothstep(9.0, 18.0, covers))
+        + noise2(place * vec2<f32>(0.020, 0.021) + vec2<f32>(t * 0.006, t * 0.014)) * 0.65 * smoothstep(5.0, 11.0, covers);
+    let bands = mix(1.0, 0.30 + 1.6 * smoothstep(-0.25, 0.65, swell), 1.0 - smoothstep(22.0, 45.0, covers));
+    return 2.8 * 0.0034 / (0.0034 + uneven) * exp(-dot(steep, steep) / (2.0 * (uneven + 0.0045))) * bands;
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0) vec4<f32> {
     // Both sides are drawn, for the eye under water; from above the backs of the waves are not wanted.
@@ -243,8 +261,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     // From a hill the far flakes are as small as a dot of the picture, and stood over the trees like a cloud of
     // white dots. There they are evened out to the sheen that they make together. From the beach they stay flakes.
     let even = smoothstep(70.0, 200.0, dist) * smoothstep(8.0, 25.0, eye.y);
-    let sheen = pow(max(normalize(air.moon.xyz + V).y, 0.0), 160.0) * 0.30;
-    let other_sheen = pow(max(normalize(ocean.other.xyz + V).y, 0.0), 180.0) * 0.30;
+    let sheen = flakes_together(air.moon.xyz + V, dist, to_eye.y, place, t);
+    let other_sheen = flakes_together(ocean.other.xyz + V, dist, to_eye.y, place, t);
     color += air.moon_color.rgb * mix(smoothstep(0.12, 0.55, luma), sheen, even) * 0.85
         + vec3<f32>(0.55, 0.72, 1.0) * mix(smoothstep(0.2, 0.6, other), other_sheen, even) * 0.35 * ocean.other.w;
 

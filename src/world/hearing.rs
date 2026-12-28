@@ -17,6 +17,7 @@ use super::wind::wind_at;
 use crate::area::CurrentArea;
 use crate::messages::ToUi;
 use crate::player::motion::{LOOSE, Motion};
+use crate::player::moves::Moves;
 use crate::player::{Player, PlayerCamera};
 use crate::state::AppState;
 use crate::switches::Switches;
@@ -166,11 +167,14 @@ fn pan_heard(far: f32) -> f32 {
     (1.0 / (1.0 + (far / 1.6).powi(2))) * ((PAN_HEARD - far) / 2.5).clamp(0.0, 1.0)
 }
 
+/// Seconds from one piece of a slide's scrape to the next; each lasts longer than that (`slide_soft` in synth.rs).
+const SCRAPES: f32 = 0.14;
+
 fn footsteps(
     map: Res<GroundMap>,
     water: Sea,
     space: SpatialQuery,
-    player: Query<(Entity, &Motion), With<Player>>,
+    player: Query<(Entity, &Motion, Option<&Moves>), With<Player>>,
     ear: Single<&Transform, With<PlayerCamera>>,
     parents: Query<&ChildOf>,
     names: Query<&Name>,
@@ -179,16 +183,25 @@ fn footsteps(
     mut left: Local<bool>,
     mut ui: MessageWriter<ToUi>,
 ) {
-    let Ok((me, body)) = player.single() else { return };
+    let Ok((me, body, moves)) = player.single() else { return };
     let feet = body.feet();
-    if body.ground.is_none() {
+    let wall = moves.and_then(Moves::wall);
+    let slides = moves.is_some_and(Moves::sliding);
+    if body.ground.is_none() && wall.is_none() {
         *falling = falling.min(body.vel.y);
         return;
     }
     let landed = std::mem::take(&mut *falling) < -2.5;
     let gone = (feet - *last).xz().length();
     let pace = body.vel.xz().length();
-    if !landed && gone < STRIDE * if pace > 6.0 { 1.5 } else { 1.0 } {
+    // On a wall the steps come quick; a slide is one long scrape, made of pieces that overlap.
+    let apart = match wall {
+        Some(_) => 1.2,
+        None if slides => (pace * SCRAPES).max(0.25),
+        None if pace > 6.0 => 1.5,
+        None => 1.0,
+    };
+    if !landed && gone < if slides { apart } else { STRIDE * apart } {
         return;
     }
     *last = feet;
@@ -197,9 +210,13 @@ fn footsteps(
     }
     *left = !*left;
     let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(!LOOSE);
-    let under = space.cast_ray(feet + Vec3::Y * 0.3, Dir3::NEG_Y, 0.8, true, &filter);
+    let (from, to, far) = match wall.and_then(|out| Dir3::new(-out).ok()) {
+        Some(to) => (body.pos, to, 1.2),
+        None => (feet + Vec3::Y * 0.3, Dir3::NEG_Y, 0.8),
+    };
+    let under = space.cast_ray(from, to, far, true, &filter);
     let name = under.and_then(|h| parents.get(h.entity).ok()).and_then(|p| names.get(p.get()).ok()).map_or("", |n| n.as_str());
-    let deep = water.here(feet).is_some_and(|(_, level)| feet.y < level + 0.03);
+    let deep = wall.is_none() && water.here(feet).is_some_and(|(_, level)| feet.y < level + 0.03);
     let what = if deep && (name == "Ground" || name.is_empty()) {
         "step_water"
     } else if name == "Ground" {
@@ -221,8 +238,18 @@ fn footsteps(
     } else {
         "step_stone"
     };
-    let gain = if landed { 1.0 } else { (0.35 + pace * 0.06).min(0.9) };
-    let side = *ear.right() * if *left { -0.15 } else { 0.15 };
+    let what = match what {
+        "step_water" => what,
+        "step_wood" | "step_stone" if slides => "slide_hard",
+        _ if slides => "slide_soft",
+        _ => what,
+    };
+    let gain = if landed && !slides { 1.0 } else { (0.35 + pace * 0.06).min(0.9) };
+    let side = match wall {
+        Some(out) => -out * 0.4,
+        None if slides => Vec3::ZERO,
+        None => *ear.right() * if *left { -0.15 } else { 0.15 },
+    };
     ui.write(ToUi::Sound { what, gain, way: (side - Vec3::Y).to_array() });
 }
 

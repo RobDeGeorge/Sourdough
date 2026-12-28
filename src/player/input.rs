@@ -51,6 +51,8 @@ pub struct PlayerIntent {
     /// True for the one frame: put away what is held, or draw the next.
     pub next_tool: bool,
     pub sensitivity: f32,
+    /// How many times nearer everything is seen: through a scope. The hand is as much steadier.
+    pub zoom: f32,
     /// Times the usual speed, on foot and flying.
     pub pace: f32,
 }
@@ -77,6 +79,7 @@ impl Default for PlayerIntent {
             second: false,
             next_tool: false,
             sensitivity: 1.0,
+            zoom: 1.0,
             pace: 1.0,
         }
     }
@@ -214,7 +217,7 @@ fn hand(moves: impl Iterator<Item = Vec2>, caught: &mut bool) -> Vec2 {
 impl PlayerIntent {
     /// Turn by a mouse movement in pixels.
     pub fn turn(&mut self, pixels: Vec2) {
-        self.turn_radians(pixels * self.sensitivity * BASE_SENSITIVITY);
+        self.turn_radians(pixels * self.sensitivity * BASE_SENSITIVITY / self.zoom.max(1.0));
     }
 
     fn turn_radians(&mut self, by: Vec2) {

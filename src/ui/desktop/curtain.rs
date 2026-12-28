@@ -24,11 +24,18 @@ const LONGEST: f32 = 150.0;
 
 /// How many programs are still being made, and how many there are in all.
 #[derive(Resource, Clone, Default)]
-struct Waiting(Arc<AtomicUsize>, Arc<AtomicUsize>, Missing);
+pub(super) struct Waiting(Arc<AtomicUsize>, Arc<AtomicUsize>, Missing);
+
+impl Waiting {
+    /// Whether the graphics card has all it was asked for so far.
+    pub fn over(&self) -> bool {
+        self.0.load(Relaxed) == 0
+    }
+}
 
 /// Whether somebody wants to know what is missing, and then the names of it.
 #[derive(Clone, Default)]
-struct Missing(Arc<AtomicBool>, Arc<Mutex<Vec<String>>>);
+pub(super) struct Missing(Arc<AtomicBool>, Arc<Mutex<Vec<String>>>);
 
 /// Whether the window has shown anything yet.
 #[derive(Resource)]
@@ -45,6 +52,15 @@ pub struct Curtain {
     down: bool,
     since: f32,
     quiet: u32,
+}
+
+impl Curtain {
+    /// The world stands and the loader still hides it: whatever of the interface is seen while playing is shown
+    /// already, under the loader. It is drawn by the world's camera, by programs that would else be asked for only
+    /// once the loader has gone, and then the player stands there without map, card and menu until they are made.
+    pub fn hides(&self) -> bool {
+        self.down
+    }
 }
 
 pub struct CurtainPlugin;

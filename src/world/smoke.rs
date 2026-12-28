@@ -142,7 +142,14 @@ impl Plugin for SmokePlugin {
         app.init_resource::<Airborne>()
             .add_plugins(MaterialPlugin::<SmokeMaterial>::default())
             .add_systems(OnEnter(AppState::Building), clear_air)
-            .add_systems(Update, (tint.run_if(resource_exists::<Now>), splash, dust, shower, drift, mix, deflect, flit, draw).chain());
+            .add_systems(Update, (tint.run_if(resource_exists::<Now>), take_up, splash, dust, shower, drift, mix, deflect, flit, draw).chain());
+    }
+}
+
+/// Fires that somebody else lit.
+fn take_up(mut air: ResMut<Airborne>, hearths: Query<(&Transform, &super::fire::Hearth), Added<super::fire::Hearth>>) {
+    for (at, hearth) in &hearths {
+        air.fires.push(Fire { at: at.translation, chimney: Some(hearth.chimney), sparks: hearth.sparks, pan: None, next_steam: 0.0, next_smoke: 0.0, next_spark: 0.0 });
     }
 }
 
@@ -188,7 +195,7 @@ fn clear_air(
         }
     }
     air.floor = area.def.water_level_y.unwrap_or(-1000.0);
-    air.mesh = meshes.add(sheet(&[], Vec3::X, Vec3::Y, Vec3::ZERO, &[]));
+    air.mesh = meshes.add(sheet(&[], Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::ZERO, &[]));
     commands.spawn((
         InArea,
         NotShadowCaster,
@@ -329,7 +336,8 @@ fn shower(mut bursts: MessageReader<Burst>, mut air: ResMut<Airborne>) {
                 pos: burst.at,
                 vel: Vec3::new(turn.cos() * out, 1.4 + 3.2 * r(2), turn.sin() * out),
                 heat: 1.0,
-                age: 0.0,
+                // Not all in the same moment, or they stand there like a bunch of flowers.
+                age: -0.09 * r(5),
                 life: 1.0 + 2.6 * r(3),
                 size: 0.006 + 0.008 * r(4),
                 seed,
@@ -636,7 +644,7 @@ fn draw(
     // Far puffs first, so near ones lie over them.
     air.bits.sort_by(|a, b| (b.pos - eye).dot(ahead).total_cmp(&(a.pos - eye).dot(ahead)));
     let fires: Vec<Vec3> = air.fires.iter().map(|f| f.at).collect();
-    let built = sheet(&air.bits, camera.right().as_vec3(), camera.up().as_vec3(), air.sky, &fires);
+    let built = sheet(&air.bits, eye, camera.right().as_vec3(), camera.up().as_vec3(), air.sky, &fires);
     if let Some(mut mesh) = meshes.get_mut(&air.mesh) {
         *mesh = built;
     }
@@ -645,7 +653,7 @@ fn draw(
 
 /// A card for every bit. UV: the corner, plus twice a number of its own in U
 /// to vary the puff, and in V what it is: 0 smoke, 2 spark, 4 drop, 6 firefly.
-fn sheet(bits: &[Bit], right: Vec3, up: Vec3, sky: Vec3, fires: &[Vec3]) -> Mesh {
+fn sheet(bits: &[Bit], eye: Vec3, right: Vec3, up: Vec3, sky: Vec3, fires: &[Vec3]) -> Mesh {
     let n = bits.len().max(1);
     let (mut at, mut uvs, mut colors, mut indices) =
         (Vec::with_capacity(n * 4), Vec::with_capacity(n * 4), Vec::with_capacity(n * 4), Vec::with_capacity(n * 6));
@@ -673,8 +681,11 @@ fn sheet(bits: &[Bit], right: Vec3, up: Vec3, sky: Vec3, fires: &[Vec3]) -> Mesh
             }
             Kind::Spark => {
                 // Drawn out along the way it is going.
-                let way = (b.vel * 0.022).clamp_length_max(0.07) + up * b.size;
-                let across = way.cross(right.cross(up)).normalize_or(right) * b.size;
+                // Close to the eye it is a hot thread, not a leaf: a few pixels wide at any distance.
+                let far = b.pos.distance(eye);
+                let thin = b.size.min(0.0016 * far);
+                let way = (b.vel * 0.022).clamp_length_max((0.018 * far).min(0.07)) + up * thin;
+                let across = way.cross(right.cross(up)).normalize_or(right) * thin;
                 let heat = (1.0 - young).powi(2);
                 let c = Vec3::new(5.0, 1.6 * heat + 0.35, 0.35 * heat) * (0.25 + heat);
                 (c.extend(1.0), across, way, 2.0)

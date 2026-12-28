@@ -7,17 +7,19 @@ mod input;
 pub mod motion;
 pub mod moves;
 pub mod swim;
+mod through;
 
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
-pub use camera::{CameraSystems, EYE_HEIGHT, Outlook, PlayerCamera};
+pub use camera::{CameraSystems, EYE_HEIGHT, Outlook, PlayerCamera, light_grid};
 pub use input::{IntentSystems, PlayerIntent};
 
 use crate::area::{CurrentArea, InArea};
 use crate::messages::{ToGame, ToUi};
 use crate::state::AppState;
 use crate::switches::Switches;
+use crate::world::see_through::Portals;
 use crate::world::tide::Tide;
 use crate::world::tiles::{CEILING, Firm};
 use crate::world::water::Sea;
@@ -138,7 +140,7 @@ fn move_player(
     time: Res<Time>,
     area: Res<CurrentArea>,
     water: Sea,
-    camp: Res<Camp>,
+    (camp, portals): (Res<Camp>, Res<Portals>),
     mut intent: ResMut<PlayerIntent>,
     query: MoveAndSlide,
     firm: Firm,
@@ -189,7 +191,7 @@ fn move_player(
             let surface = water.surface(motion.pos);
             let deep = surface.map_or(0.0, |s| s - motion.feet().y);
             let flow = water.flow(motion.pos.with_y(surface.unwrap_or(motion.pos.y)));
-            let ask = Ask { way: intent.walk_direction(), sprint: intent.sprint, jump, crouch };
+            let ask = Ask { way: intent.walk_direction(), sprint: intent.sprint, jump, crouch, air: switches.on("wall_run") };
             let quick = switches.on("moves") && *swim == Swim::No && deep < 0.6;
             if !quick {
                 moves.stop();
@@ -204,11 +206,20 @@ fn move_player(
             }
             let jump = jump && !before.low;
             let solids = with(motion.low);
+            let mut wants = Vec3::ZERO;
             if !moved && (motion.low || !swim::advance(&mut motion, &mut swim, &solids, &intent, jump, surface, flow, time.delta())) {
                 let speed = if motion.low { LOW_SPEED } else if intent.sprint { SPRINT_SPEED } else { WALK_SPEED };
                 let wish = intent.walk_direction() * speed * intent.pace * swim::wading(deep) + flow.with_y(0.0) * swim::pushed(deep);
                 let wish = if quick { moves::carried(&motion, ask, wish) } else { wish };
                 motion::advance(&mut motion, &solids, wish, jump, time.delta());
+                wants = wish;
+            }
+            if let Some(way) = through::pass(&portals.0, &mut motion, before.vel, wants) {
+                let look = way.look(intent.look() * Vec3::NEG_Z);
+                intent.look_along(look);
+                moves.stop();
+                // There at once, not across the land between.
+                player.previous = motion.pos + Vec3::Y * (HALF_HEIGHT - motion.half());
             }
 
             let b = area.layout.bounds;

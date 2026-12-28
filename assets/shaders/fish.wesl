@@ -61,7 +61,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let solid = tint.a * color.a;
     // From some way off that would only sparkle, so there a fin is there or not.
     let large = water.level.y / 0.110;
-    let cut = mix(hash2(floor(in.position.xy) + 0.5) * 0.9 + 0.05, 0.55, smoothstep(0.8 * large, 2.0 * large, distance(p, eye)));
+    // The bigger kinds have fins one sees as fins, and backs with a color of their own.
+    let big = smoothstep(0.15, 0.25, water.level.y);
+    let cut = mix(mix(hash2(floor(in.position.xy) + 0.5) * 0.9 + 0.05, 0.55, smoothstep(0.8 * large, 2.0 * large, distance(p, eye))), 0.30, big);
     if solid < 0.98 && solid < cut { discard; }
 
     let V = normalize(eye - p + vec3<f32>(0.0, 1e-5, 0.0));
@@ -89,7 +91,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let above = sky_at(normalize(vec3<f32>(R.x, max(R.y, 0.05), R.z))) * left * smoothstep(0.55, 0.85, R.y);
     let facing = clamp(dot(N, V), 0.0, 1.0);
     let much = mirror * (0.72 + 0.28 * pow(1.0 - facing, 4.0));
-    c += (round * 1.9 + above * 0.7 + sun * 0.035) * much * mix(vec3<f32>(1.0), base * 1.6, 0.45);
+    c += (round * 1.9 + above * 0.7 + sun * 0.035) * much * mix(vec3<f32>(1.0), base * 1.6, mix(0.45, 0.80, big));
     // The hard glint when one turns: scales are many small mirrors that nearly agree.
     let H = normalize(L + V + vec3<f32>(0.0, 1e-5, 0.0));
     let nh = max(dot(N, H), 0.0);
@@ -97,7 +99,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // What one sees of a shoal: whoever leans over in a turn throws the light from above back at once, all its
     // side. Upright it stays dull; so the flash runs through them as they turn.
     let tips = smoothstep(0.10, 0.62, N.y) * step(0.3, mirror);
-    c += (sky_light(vec3<f32>(0.0, 1.0, 0.0)) * left * 0.55 + sun * 0.42) * tips * mirror;
+    c += (sky_light(vec3<f32>(0.0, 1.0, 0.0)) * left * 0.55 + sun * 0.42) * tips * mirror * mix(vec3<f32>(1.0), base * 1.5, big);
     // The back is darker than the water it is seen against.
     c *= 1.0 - 0.72 * smoothstep(0.35, 0.85, N.y) * (1.0 - step(0.3, mirror)) * (1.0 - water.level.z);
 
