@@ -167,8 +167,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let net = smoothstep(0.0, 0.24, max(torn, caught) * 1.10 - (1.0 - waves.w) * 0.98);
     // The current pulls it out into rags, some longer than others, that bend round what stands in the way.
     let bow = 0.55 * noise2(rim_place(p) * 0.9 + 17.0) + 0.16 * noise2(rim_place(p) * 3.7);
-    let rags = some(vec2<f32>((q.x + bow) * 5.5, way * 2.1)) * 0.46 + some(vec2<f32>((q.x + bow) * 14.0 + 3.0, way * 5.2)) * 0.32 + some(vec2<f32>((q.x + bow) * 33.0, way * 12.0 + 9.0)) * 0.22;
-    let thinned = net * smoothstep(0.40, 0.66, rags + 0.22 * net) * (0.45 + 0.55 * rags);
+    let rags = some(vec2<f32>((q.x + bow) * 8.0, way * 1.2)) * 0.42 + some(vec2<f32>((q.x + bow) * 21.0 + 3.0, way * 3.4)) * 0.34 + some(vec2<f32>((q.x + bow) * 47.0, way * 10.0 + 9.0)) * 0.24;
+    // Never a white sheet: even at the foot of a step the water shows between the streaks, and a streak is bubbles.
+    let least_white = mix(0.68, 0.53, net);
+    let bubbles = mix(0.62, smoothstep(0.25, 0.70, some(vec2<f32>((q.x + bow) * 95.0, way * 60.0))), 1.0 - smoothstep(2.5, 9.0, dist));
+    let thinned = smoothstep(0.0, 0.35, net) * smoothstep(least_white, least_white + 0.13, rags) * (0.40 + 0.60 * bubbles) * 0.85;
     foam = mix(foam, max(froth, thinned), runs);
     let sky = air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04;
     let white = mix(sky, vec3<f32>(dot(sky, vec3<f32>(0.33))) * vec3<f32>(1.0, 1.0, 1.03), 0.6) * (0.70 + 0.55 * mix(grain, rags, runs));
