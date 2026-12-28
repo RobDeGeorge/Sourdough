@@ -40,3 +40,20 @@ player on top stay on top; does a seam open between two tiles or to the coarse l
 since it changes code that all else stands on, so I count on about three hours.
 
 **What the owner decides:** yes or no to the first try; and whether it is worth it without the cove.
+
+## What the first try showed (28 Dec 2026, commit 87f11a98f, players' build on kora)
+
+It holds. Two rounds of six strokes, two seconds each, other agents' work running beside:
+
+| | without | while holding |
+|---|---|---|
+| on the green, at the rim of two tiles, a player on top | 7 to 21 ms on average, worst 11 to 47 | 8 to 18 ms on average, worst 12 to 29 |
+| in the thick wood | 33 to 36 ms, worst 34 to 44 | 32 to 36 ms, worst 33 to 42 |
+
+- The brush's own work: 0.3 to 0.8 ms a picture, 2.3 at worst. Drawn and solid ground change in the same picture.
+- Trees stand anew after 0.01 to 0.05 s. Grass after 0.5 to 0.7 s; up to 1.4 s in the wood or while kora is busy. Until then the old plants are buried in a hill, or hang over a hollow.
+- Two tiles agree to the last bit on their rim, in height and slope (a test).
+- A player on top goes up with it. One who flew came under the ground at first; mended, with a test.
+- No steeper than 43 degrees, not 60 as planned: see above.
+- Not done: the robots do not go along (one stands sunk, one floats); land further off than about 400 m, seen from there, stays as it was;
+  nothing is kept or undone; the panel does not speak of the ground; a stroke that is refused only shows in the ring.
