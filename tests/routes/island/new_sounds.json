@@ -21,59 +21,6 @@
    "linger": 50.0
   },
   {
-   "name": "take the portal gun",
-   "from": [
-    63.2,
-    5.6,
-    102.6
-   ],
-   "to": [
-    63.9,
-    101.3
-   ],
-   "expect": "reach",
-   "take": "Portal_Gun"
-  },
-  {
-   "name": "two portals in the grass, and in",
-   "to": [
-    62.6,
-    103.0
-   ],
-   "expect": "reach",
-   "shoot": [
-    [
-     61.0,
-     4.81,
-     101.0
-    ],
-    [
-     56.5,
-     6.3,
-     99.0
-    ]
-   ]
-  },
-  {
-   "name": "portal: beside the orange one",
-   "from": [
-    58.2,
-    6.2,
-    100.2
-   ],
-   "to": [
-    57.6,
-    99.7
-   ],
-   "expect": "reach",
-   "look": [
-    56.5,
-    6.3,
-    99.0
-   ],
-   "linger": 50.0
-  },
-  {
    "name": "passage: behind the fall",
    "from": [
     -5.4,
@@ -101,8 +48,8 @@
     5.0
    ],
    "to": [
-    -131.0,
-    -0.6
+    -132.04,
+    -0.23
    ],
    "expect": "reach",
    "look": [
@@ -119,6 +66,15 @@
    ]
   },
   {
+   "name": "take the portal gun from its stand in the lab",
+   "to": [
+    -130.6,
+    -1.2
+   ],
+   "expect": "reach",
+   "take": "Portal_Gun"
+  },
+  {
    "name": "robots: at their bays in the lab",
    "to": [
     -125.69,
@@ -129,6 +85,56 @@
     -124.55,
     9.6,
     -7.67
+   ],
+   "linger": 50.0,
+   "through": [
+    [
+     -132.04,
+     -0.23
+    ]
+   ]
+  },
+  {
+   "name": "two portals in the grass, and in",
+   "to": [
+    62.6,
+    103.0
+   ],
+   "expect": "reach",
+   "shoot": [
+    [
+     61.0,
+     4.81,
+     101.0
+    ],
+    [
+     56.5,
+     6.3,
+     99.0
+    ]
+   ],
+   "from": [
+    63.2,
+    5.6,
+    102.6
+   ]
+  },
+  {
+   "name": "portal: beside the orange one",
+   "from": [
+    58.2,
+    6.2,
+    100.2
+   ],
+   "to": [
+    57.6,
+    99.7
+   ],
+   "expect": "reach",
+   "look": [
+    56.5,
+    6.3,
+    99.0
    ],
    "linger": 50.0
   },
