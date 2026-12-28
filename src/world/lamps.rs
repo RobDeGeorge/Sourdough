@@ -101,7 +101,8 @@ fn burn_standing(time: Res<Time>, area: Res<CurrentArea>, hand: Res<ByHand>, now
         let goal = set.map_or(hour, |&lit| lit as u8 as f32);
         let step = time.delta_secs().min(0.1) / TAKES;
         // Found so on arriving, it does not go out before one's eyes.
-        let lit = if lamp.fresh { goal } else { lamp.lit + (goal - lamp.lit).clamp(-step, step) };
+        // One nobody has touched goes with the hour at once, as all the others do, even when the hour jumps.
+        let lit = if lamp.fresh || set.is_none() { goal } else { lamp.lit + (goal - lamp.lit).clamp(-step, step) };
         if lit != lamp.lit || lamp.fresh {
             (lamp.lit, lamp.fresh) = (lit, false);
         }
