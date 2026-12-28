@@ -511,8 +511,10 @@ p, f = p.copy(), f[keep]
 turf.add(p, f, "Lab_Turf", np.tile((6.0, 1.0), (len(p), 1)), True)
 print("turf along the walls:", len(f), "faces, from", p[f].reshape(-1, 3)[:, 2].min().round(2), "to", p[f].reshape(-1, 3)[:, 2].max().round(2))
 ivy, stems = Part("Lab_Ivy"), []
-OUTLINE = np.array([(0, 0), (0.30, -0.12), (0.62, 0.10), (0.40, 0.34), (0.44, 0.66), (0.17, 0.62), (0, 1.0), (-0.17, 0.62), (-0.44, 0.66), (-0.40, 0.34), (-0.62, 0.10), (-0.30, -0.12)]) - (0, 0.38)
-tints, leaf_p, leaf_f, count = [], [], [], 0
+# An ivy leaf of four triangles: base, right lobe, notch, tip, notch, left lobe; it is folded along base and tip.
+OUTLINE = np.array([(0, -0.06), (0.62, 0.04), (0.27, 0.42), (0, 1.0), (-0.27, 0.42), (-0.62, 0.04)]) - (0, 0.38)
+FRONTS = (-9.9, -5.0, 0.0, 5.0, 9.9)  # the leaves in four stretches along the front: what is behind one's back is not drawn
+bunches = [([], [], []) for _ in FRONTS[1:]]
 for q in range(110 if QUICK else 170):
     y = rng.uniform(-9.5, 9.5)
     if abs(y) < 1.3 and rng.random() < 0.75:
@@ -520,31 +522,36 @@ for q in range(110 if QUICK else 170):
     top, front_x = (3.06, F1) if abs(y) > 3.0 else (3.96, F1)
     L = min(rng.gamma(2.0, 0.36) * (1.6 if noise.noise(Vector((y * 0.7, 3, 1))) > 0.05 else 0.6), 0.95 if abs(y) > 3.0 else 1.9 - 1.15 * (abs(y) < 1.9))
     old, line_ = rng.uniform(0.6, 1.15), []
+    tints, leaf_p, leaf_f = bunches[int(np.searchsorted(FRONTS, y)) - 1]
     for t in np.arange(-0.55, L, 0.055):
         yy = y + 0.13 * noise.noise(Vector((y * 9, t * 2.0, 0)))
         out_ = front_x + 0.015 + 0.02 * noise.noise(Vector((y * 5, t * 3, 7))) if t > 0 else front_x + t
         line_.append((out_, yy, top - max(t, 0) + (0.012 if t < 0 else 0)))
-        for _ in range(1 + (rng.random() < 0.55)):
-            size = rng.uniform(0.030, 0.062) * (1.12 - 0.5 * max(t, 0) / max(L, 0.05))
+        for _ in range(1 + (rng.random() < 0.40)):
+            size = rng.uniform(0.034, 0.068) * (1.12 - 0.5 * max(t, 0) / max(L, 0.05))
             n_ = np.array([1.0, rng.normal(0, 0.45), rng.normal(0.35, 0.35)]) if t > 0 else np.array([0.35, rng.normal(0, 0.3), 1.0])
             n_ /= np.linalg.norm(n_)
             down = np.array([0.15, rng.normal(0, 0.55), -1.0]) if t > 0 else np.array([1.0, rng.normal(0, 0.8), 0.0])
             down -= n_ * down.dot(n_); down /= np.linalg.norm(down)
             side = np.cross(n_, down)
             c = np.array(line_[-1]) + (rng.uniform(0.012, 0.05) * n_) + side * rng.normal(0, 0.028)
-            pts = [c + n_ * size * 0.10] + [c + (side * a + down * b) * size - n_ * size * 0.22 * abs(a) for a, b in OUTLINE]
-            leaf_f += [(count, count + 1 + i, count + 1 + (i + 1) % 12) for i in range(12)]
-            leaf_p += pts; count += 13
+            count = len(leaf_p)
+            pts = [c + (side * a + down * b) * size - n_ * size * 0.22 * abs(a) for a, b in OUTLINE]
+            leaf_f += [(count, count + i, count + i + 1) for i in (1, 2, 3, 4)]
+            leaf_p += pts
             tint = np.array([0.036, 0.074, 0.026]) * old * rng.uniform(0.65, 1.35) + (np.array([0.05, 0.02, 0.0]) if rng.random() < 0.05 else 0)
-            tints += [np.append(tint * 1.25, 0.10)] + [np.append(tint, 0.25)] * 12
+            tints += [np.append(tint * 1.25, 0.10)] + [np.append(tint, 0.25)] * 5
     for p_, q_ in zip(line_[::2], line_[2::2]):
         p_, q_ = np.array(p_), np.array(q_)
         ivy.add([e_ + o_ for e_ in (p_, q_) for o_ in ((0.002, 0.0035, 0), (0.002, -0.0035, 0), (0.0065, 0, 0))], [(0, 3, 5, 2), (2, 5, 4, 1)], "Lab_Stem", None, True)
-leaves = Part("Lab_Ivy_Leaves")
-leaves.add(leaf_p, leaf_f, "Leaf_Ivy", None, True)
+leaves = []
+for k_, (tints, leaf_p, leaf_f) in enumerate(bunches, 1):
+    leaves.append(Part(f"Lab_Ivy_Leaves_{k_}")); leaves[-1].add(leaf_p, leaf_f, "Leaf_Ivy", None, True)
+print("ivy leaves:", sum(len(b[2]) for b in bunches), "triangles in", len(leaves), "stretches")
 
-objects = {q.name: q.done() for q in (hall, front, white, eyes, gear, turf, ivy, leaves)}
-objects["Lab_Ivy_Leaves"].data.color_attributes[0].data.foreach_set("color", np.array(tints, np.float32).ravel())
+objects = {q.name: q.done() for q in (hall, front, white, eyes, gear, turf, ivy, *leaves)}
+for k_, b in enumerate(bunches, 1):
+    objects[f"Lab_Ivy_Leaves_{k_}"].data.color_attributes[0].data.foreach_set("color", np.array(b[0], np.float32).ravel())
 for o in objects.values():
     o.data.calc_loop_triangles()
 
@@ -553,7 +560,7 @@ bpy.context.view_layer.update()
 from mathutils.bvhtree import BVHTree
 seen_ = {}
 for name_, o in objects.items():
-    if name_ in ("Lab_Ivy", "Lab_Ivy_Leaves"):
+    if name_.startswith("Lab_Ivy"):
         continue
     tree = BVHTree.FromObject(o, bpy.context.evaluated_depsgraph_get())
     seen_[name_] = (o, tree)
@@ -581,7 +588,7 @@ ground = Part("Ground"); k = np.arange(u.size).reshape(u.shape)
 M["Earth"] = paint("Earth", (0.08, 0.09, 0.04), 1.0)
 ground.add(np.stack([u, v, h], -1), np.stack([k[:-1, :-1], k[1:, :-1], k[1:, 1:], k[:-1, 1:]], -1).reshape(-1, 4), "Earth")
 land = ground.done()
-lit = [o for n, o in objects.items() if n not in ("Lab_Ivy_Leaves",)]
+lit = [o for n, o in objects.items() if not n.startswith("Lab_Ivy_Leaves")]
 sky = {}
 shading.FAR = 40.0
 shading.shade([o for o in lit] + [land])
