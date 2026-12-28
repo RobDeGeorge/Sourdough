@@ -846,7 +846,7 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
                     None => {
                         (meadow.left, meadow.done) = (None, true);
                         let [a, b, c, _] = meadow.t;
-                        eprintln!("MEADOW {clock:.2} from {:.0} at {:.0} ahead {:.0} wait {:.2} grow {:.2} hand {:.2} queue {waiting} high {high:.0} lead {:.0} parts {}", meadow.from, away(&s), soon(&s), b - a, c - b, clock - c, land.lead.length(), meadow.parts.len());
+                        println!("MEADOW {clock:.2} from {:.0} at {:.0} ahead {:.0} wait {:.2} grow {:.2} hand {:.2} queue {waiting} high {high:.0} lead {:.0} parts {}", meadow.from, away(&s), soon(&s), b - a, c - b, clock - c, land.lead.length(), meadow.parts.len());
                     }
                 }
             }
