@@ -251,6 +251,11 @@ impl ShadowReach {
             _ => 0.0,
         }
     }
+
+    /// As far as anything throws a shadow, for the menu.
+    pub fn reaches(self, further: f32, ease: u8) -> f32 {
+        self.metres(further, ease).max(MOON_SHADOWS[0])
+    }
 }
 
 /// Throws a shadow only while the second map is drawn: it stands too far off for the near one.

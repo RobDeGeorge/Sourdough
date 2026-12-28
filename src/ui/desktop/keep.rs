@@ -10,6 +10,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use super::unattended;
+use crate::graphics::{Graphics, Level};
 use crate::messages::{ToGame, ToUi};
 
 #[derive(Resource, Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -22,10 +23,12 @@ pub struct Kept {
     pub dot: bool,
     pub compass: bool,
     pub full_screen: bool,
-    /// Drawn finer than the window where there is room: `finer.rs`.
-    pub finer: bool,
-    /// So many times as far as usual details are seen; 0 is by itself, as far as the machine can: `finer.rs`.
-    pub further: f32,
+    #[serde(deserialize_with = "crate::graphics::read")]
+    pub graphics: Graphics,
+    /// The two there were before the page "graphics". Written still, for a game from before it reads the same
+    /// file, and read where it says nothing else.
+    finer: bool,
+    further: f32,
     pub hour: f32,
     /// Midnights since the first dusk.
     pub day: i32,
@@ -41,7 +44,7 @@ pub struct Kept {
 
 impl Default for Kept {
     fn default() -> Self {
-        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, compass: true, full_screen: false, finer: true, further: 0.0, hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, lamps: BTreeMap::new() }
+        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, compass: true, full_screen: false, graphics: Graphics::default(), finer: true, further: 0.0, hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, lamps: BTreeMap::new() }
     }
 }
 
@@ -49,14 +52,20 @@ impl Kept {
     /// Line by line, so that one bad line costs only itself.
     fn read(text: &str) -> Self {
         let mut kept = serde_json::to_value(Self::default()).unwrap_or_default();
+        let mut older = true;
         if let (Some(kept), Ok(serde_json::Value::Object(said))) = (kept.as_object_mut(), serde_json::from_str(text)) {
             for (name, value) in said {
+                older &= name != "graphics";
                 if let Some(old) = kept.get_mut(&name).filter(|old| std::mem::discriminant(*old) == std::mem::discriminant(&value)) {
                     *old = value;
                 }
             }
         }
-        serde_json::from_value::<Self>(kept).unwrap_or_default().within()
+        let mut kept = serde_json::from_value::<Self>(kept).unwrap_or_default();
+        if older && (!kept.finer || kept.further > 0.0) {
+            kept.graphics = Graphics { level: Level::Custom, sharp: if kept.finer { 0.0 } else { 1.0 }, far: kept.further, ..default() };
+        }
+        kept.within()
     }
 
     /// Nothing the game could not live with, whoever wrote the file.
@@ -64,7 +73,8 @@ impl Kept {
         self.sensitivity = self.sensitivity.clamp(0.3, 2.5);
         self.fov = self.fov.clamp(48.0, 88.0);
         self.volume = self.volume.clamp(0.0, 100.0);
-        self.further = if self.further > 0.0 { self.further.clamp(1.0, 4.0) } else { 0.0 };
+        self.graphics = self.graphics.within();
+        (self.finer, self.further) = (self.graphics.sharp != 1.0, self.graphics.far);
         self.hour = self.hour.rem_euclid(24.0);
         self.day = self.day.clamp(0, 9999);
         self.minutes = self.minutes.clamp(0.0, 1440.0);
@@ -184,7 +194,7 @@ fn save(kept: Res<Kept>, time: Res<Time<Real>>, mut ends: MessageReader<AppExit>
     }
     (*old, *when, *turn) = (kept.clone(), now, *turn + 1);
     let Some(path) = folder().map(|f| f.join("settings.json")) else { return };
-    let Ok(text) = serde_json::to_string_pretty(&*kept) else { return };
+    let Ok(text) = serde_json::to_string_pretty(&kept.clone().within()) else { return };
     let turn = *turn;
     let work = move || {
         if let Err(err) = in_turn(turn, || write(&path, &text)) {
@@ -228,6 +238,21 @@ mod tests {
         assert_eq!(kept, Kept { sensitivity: 2.0, hour: 23.0, minutes: 1440.0, ..default() });
         // Fits its kind, but not the number the game wants: then all of it is the usual.
         assert_eq!(Kept::read(r#"{"day":1.5}"#), Kept::default());
+    }
+
+    #[test]
+    fn a_file_from_before_the_page_graphics_is_still_understood() {
+        assert_eq!(Kept::read(r#"{"finer":true,"further":0.0}"#).graphics, Graphics::default());
+        let old = Kept::read(r#"{"finer":false,"further":3.0}"#).graphics;
+        assert_eq!((old.level, old.sharp, old.far), (Level::Custom, 1.0, 3.0));
+        // And one from today by a game from before it.
+        let today = Kept { graphics: old, ..default() }.within();
+        assert_eq!((today.finer, today.further), (false, 3.0));
+        // What it says itself counts, and one bad word costs only itself.
+        let kept = Kept::read(r#"{"fov":70.0,"further":3.0,"graphics":{"level":"dazzling","sync":false,"far":"wide","frames":61.0}}"#);
+        assert_eq!((kept.fov, kept.graphics), (70.0, Graphics { sync: false, frames: 60.0, ..default() }));
+        assert_eq!(Kept::read(r#"{"fov":70.0,"graphics":{"level":"high","far":1.0}}"#).graphics, Graphics::of(Level::High));
+        assert_eq!(Kept::read(r#"{"fov":70.0,"graphics":7}"#), Kept { fov: 70.0, ..default() });
     }
 
     #[test]
