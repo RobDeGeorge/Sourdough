@@ -2,6 +2,8 @@
 """Cuts the heads for the character page into what is worn: NAME.glb (head, eyes, lashes) and NAME-<hair or beard>.glb.
 The game reads a file whole, however little of it is drawn, and all hair together is four times the head.
 
+Long hair is still the first, fine one (commit 7c046e2): thinned to 30,000 triangles the crown looked chopped.
+
   blender/people/split.py <folder with mara.glb, fisher.glb, sailor.glb> assets/things/people/page"""
 import json, struct, sys, pathlib
 
