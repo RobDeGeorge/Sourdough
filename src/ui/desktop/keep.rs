@@ -90,13 +90,12 @@ impl Kept {
         let mut said = serde_json::Deserializer::from_str(text);
         self.folk = super::folk::read(&mut said).unwrap_or_default();
         if self.someone.made && self.folk.now().is_some_and(|who| who.someone() != self.someone) {
-            let new = super::folk::Person::of(&self.someone);
             if self.folk.all.len() < super::folk::MOST {
-                self.folk.all.push(new);
+                self.folk.all.push(super::folk::Person::of(&self.someone));
                 self.folk.who = self.folk.all.len() - 1;
-            } else {
-                let who = self.folk.who;
-                self.folk.all[who] = new;
+            } else if let Some(who) = self.folk.now() {
+                // No room: whoever was made with all the sliders is worth more than one from the older page.
+                self.someone = who.someone();
             }
         }
     }
@@ -211,8 +210,8 @@ fn hear_clock(mut events: MessageReader<ToUi>, mut kept: ResMut<Kept>, mut headi
     }
 }
 
-/// What was changed is kept soon; the hour, which always changes, only now and then.
 const PEOPLE: &str = "people.json";
+/// What was changed is kept soon; the hour, which always changes, only now and then.
 const SOON: Duration = Duration::from_secs(5);
 const NOW_AND_THEN: Duration = Duration::from_secs(180);
 
@@ -233,7 +232,8 @@ fn save(kept: Res<Kept>, time: Res<Time<Real>>, mut ends: MessageReader<AppExit>
     if !kept.due(old, now - *when) && !(ending && *old != *kept) {
         return;
     }
-    let people = (old.folk != kept.folk).then(|| serde_json::to_string_pretty(&kept.folk).ok()).flatten();
+    // Every time, not only when they changed: a later turn may overtake the one that had them, and that is then left out.
+    let people = (!kept.folk.all.is_empty()).then(|| serde_json::to_string_pretty(&kept.folk).ok()).flatten();
     (*old, *when, *turn) = (kept.clone(), now, *turn + 1);
     let Some(folder) = folder() else { return };
     let path = folder.join("settings.json");
@@ -285,6 +285,11 @@ mod tests {
         again.meet(&people);
         assert_eq!((again.folk.all.len(), again.folk.who), (3, 2));
         assert_eq!(again.folk.all[..2], folk.all[..]);
+        // Where there is no room, nobody has to go for them.
+        let full = Folk { who: 2, all: (0..super::super::folk::MOST as u64).map(Person::anybody).collect() };
+        again.someone = Person::anybody(99).someone();
+        again.meet(&serde_json::to_string(&full).unwrap());
+        assert_eq!((&again.folk, &again.someone), (&full, &full.all[2].someone()));
         // A damaged file is nobody, and no stop.
         again.meet("{ not");
         assert!(again.folk.all.is_empty());

@@ -603,7 +603,6 @@ mod tests {
         (serde_json::from_slice(&glb[20..20 + long]).unwrap(), glb[28 + long..].to_vec())
     }
 
-    /// The numbers here and the files are made by two programs: the names tell whether they still agree.
     #[test]
     fn a_dyed_shirt_is_undyed_under_a_waistcoat() {
         let wears = |is: &str, dye| Person { top: Garment { is: is.into(), dye, worn: 0.5 }, ..default() };
@@ -617,6 +616,7 @@ mod tests {
         assert!(same_shape(&shirt(&red), &red, &face) && !same_shape(&pieces(&red)[0], &red, &face));
     }
 
+    /// The numbers here and the files are made by two programs: the names tell whether they still agree.
     #[test]
     fn every_piece_is_in_its_file() {
         for (h, i) in (0..HEADS.len()).flat_map(|h| (0..14).map(move |i| (h, i))) {
