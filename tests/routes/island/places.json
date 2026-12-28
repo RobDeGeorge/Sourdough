@@ -46,18 +46,6 @@
    ],
    "expect": "blocked"
   },
-  {
-   "name": "over the long ledge",
-   "from": [
-    -116,
-    37.5,
-    179.5
-   ],
-   "to": [
-    -108,
-    174.5
-   ],
-   "expect": "reach"
-  }
+  {"name": "over the long ledge, which is too high for a step: with a jump", "from": [-116, 37.5, 179.5], "to": [-108, 174.5], "expect": "reach", "sprint": [["jump", [-114.0, 178.25]]]}
  ]
 }
