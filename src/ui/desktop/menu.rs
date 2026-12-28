@@ -11,29 +11,32 @@ use super::keep::{Heading, Kept};
 use super::look::{Act, BORDER, GOLD, MUTED, PANEL, PEARL, bold, font, words};
 use super::place::{compass, whereabouts};
 use super::{Panel, sky};
+use crate::graphics::CHOICES;
 use crate::messages::{ToGame, ToUi};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Main,
     Settings,
+    Graphics,
     Keys,
     Board,
     Notes,
 }
 
-const PAGES: [(Page, &str); 5] = [(Page::Main, "menu"), (Page::Settings, "settings"), (Page::Keys, "keys"), (Page::Board, "board"), (Page::Notes, "notes")];
+const PAGES: [(Page, &str); 6] = [(Page::Main, "menu"), (Page::Settings, "settings"), (Page::Graphics, "graphics"), (Page::Keys, "keys"), (Page::Board, "board"), (Page::Notes, "notes")];
 
-const KEYS: [(&str, &str); 25] = [
+const KEYS: [(&str, &str); 26] = [
     ("W A S D", "Move"),
     ("Space", "Jump (up, when flying)"),
-    ("F", "Throw a stone (flat and fast skips it), or what you carry"),
+    ("F, or L", "The lamp you wear, or the ship's when aboard. Carrying something, F throws it"),
+    ("X", "Throw a stone (flat and fast skips it)"),
     ("G", "Pick up / put down"),
     ("[ ]", "An hour back, an hour on"),
     ("Shift", "Run"),
     ("Ctrl", "Crouch, and up again"),
     ("Mouse", "Look around; the arrow keys do too"),
-    ("E", "Talk / use"),
+    ("E", "Use: doors, lamps, seats, oars, the ship's ladder"),
     ("Tab", "Walk, or fly about"),
     ("P", "Show or hide the compass and coordinates"),
     ("Enter", "Talk to Claude, and see what it is doing"),
@@ -47,7 +50,7 @@ const KEYS: [(&str, &str); 25] = [
     ("V", "Aboard: see her from outside, or from the seat"),
     ("C", "Bookmark this view"),
     ("Esc", "This menu"),
-    ("1 to 5", "In the menu: its pages"),
+    ("1 to 6", "In the menu: its pages"),
     ("F11", "Full screen, or a window"),
     ("F10", "Leave the game, whatever is open"),
 ];
@@ -111,8 +114,12 @@ enum Item {
     Day,
     Mode,
     Dot,
+    Hints,
     Compass,
     FullScreen,
+    Level,
+    /// One of `CHOICES`.
+    Graphic(usize),
 }
 
 /// The areas there are, and what they are called.
@@ -122,7 +129,7 @@ pub fn areas() -> BTreeMap<String, String> {
 
 /// What an area is called.
 pub fn title(area: &str) -> String {
-    areas().remove(area).unwrap_or_else(|| area.into())
+    areas().remove(area).unwrap_or_else(|| area.replace('_', " "))
 }
 
 fn items(page: Page) -> Vec<Item> {
@@ -148,9 +155,11 @@ fn items(page: Page) -> Vec<Item> {
             Item::Day,
             Item::Mode,
             Item::Dot,
+            Item::Hints,
             Item::Compass,
             Item::FullScreen,
         ],
+        Page::Graphics => std::iter::once(Item::Level).chain((0..CHOICES.len()).map(Item::Graphic)).collect(),
         Page::Keys | Page::Board | Page::Notes => vec![],
     }
 }
@@ -210,6 +219,12 @@ struct Bar(usize);
 struct BarRest(usize);
 #[derive(Component)]
 struct Value(usize);
+/// What a line of the page "graphics" costs.
+#[derive(Component)]
+struct Costs(usize);
+/// How fast it is now, and what "by itself" comes to.
+#[derive(Component)]
+struct Speed;
 #[derive(Component)]
 struct Here;
 
@@ -266,7 +281,7 @@ impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Menu>()
             .add_systems(Startup, setup)
-            .add_systems(Update, (hear, sky::name, keys.before(super::press_keys), (fill, paint).chain().after(super::press_keys)))
+            .add_systems(Update, (hear, sky::name, keys.before(super::press_keys), (fill, paint).chain().after(super::press_keys), speed))
             .add_systems(PostUpdate, (mouse, wheel, show_bars).chain().after(UiSystems::PostLayout));
     }
 }
@@ -316,7 +331,7 @@ fn setup(mut commands: Commands, mut pictures: ResMut<Assets<Image>>) {
         ChildOf(card),
         BorderColor::from(BORDER),
         Node { justify_content: JustifyContent::SpaceBetween, padding: UiRect::axes(px(20), px(9)), ..line(UiRect::top(px(1))) },
-        children![(Here, words("", 12.0, MUTED)), words("1-5 pages · arrows move · Esc resumes", 12.0, MUTED)],
+        children![(Here, words("", 12.0, MUTED)), words("1-6 pages · arrows move · Esc resumes", 12.0, MUTED)],
     ));
 }
 
@@ -358,8 +373,11 @@ fn use_item(item: &Item, step: f32, kept: &mut Kept, heading: &mut Heading, now:
             game.write(ToGame::ToggleMode);
         }
         Item::Dot => kept.dot = !kept.dot,
+        Item::Hints => kept.hints = !kept.hints,
         Item::Compass => kept.compass = !kept.compass,
         Item::FullScreen => kept.full_screen = !kept.full_screen,
+        Item::Level => kept.graphics.turn(step >= 0.0),
+        Item::Graphic(i) => kept.graphics.step(&CHOICES[*i], step >= 0.0),
     }
 }
 
@@ -397,7 +415,7 @@ fn keys(
     mut pane: Single<&mut ScrollPosition, With<Pane>>,
     mut held_since: Local<f32>,
 ) {
-    let numbers = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5];
+    let numbers = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6];
     let number = numbers.iter().position(|k| keys.just_pressed(*k)).map(|i| PAGES[i].0);
     if !matches!(*panel, Panel::Paused) {
         // It opens on its first page, unless another is asked for or a picture lies over it.
@@ -531,7 +549,8 @@ fn fill(mut commands: Commands, menu: Res<Menu>, mut pane: Single<(Entity, &mut 
     let wide = |width: f32| Node { width: px(width), flex_shrink: 0.0, ..default() };
     for (i, item) in menu.items.iter().enumerate() {
         let row = commands.spawn((ChildOf(into), Row(i), Node { padding: UiRect::vertical(px(5)), column_gap: px(12), flex_shrink: 0.0, ..default() })).id();
-        let setting = menu.page == Page::Settings;
+        let graphic = menu.page == Page::Graphics;
+        let setting = graphic || menu.page == Page::Settings;
         commands.spawn((ChildOf(row), Label(i), words("", 14.0, PEARL), wide(if setting { 215.0 } else { 600.0 })));
         if matches!(item, Item::Slide(..)) {
             commands.spawn((
@@ -543,8 +562,15 @@ fn fill(mut commands: Commands, menu: Res<Menu>, mut pane: Single<(Entity, &mut 
             commands.spawn((ChildOf(row), Node { flex_grow: 1.0, ..default() }));
         }
         if setting {
-            commands.spawn((ChildOf(row), Value(i), words("", 14.0, GOLD)));
+            commands.spawn((ChildOf(row), Value(i), words("", 14.0, GOLD), if graphic { wide(160.0) } else { default() }));
         }
+        if graphic {
+            commands.spawn((ChildOf(row), Costs(i), words("", 12.0, MUTED), Node { flex_shrink: 1.0, ..default() }));
+        }
+    }
+    if menu.page == Page::Graphics {
+        commands.spawn((ChildOf(into), Speed, words("", 14.0, PEARL), Node { margin: UiRect::top(px(18)), flex_shrink: 0.0, ..default() }));
+        commands.spawn((ChildOf(into), words("Everything changes at once. Close the menu to see the world as it is then.", 12.0, MUTED), Node { margin: UiRect::top(px(6)), flex_shrink: 0.0, ..default() }));
     }
     if matches!(menu.page, Page::Board | Page::Notes) {
         commands.spawn((ChildOf(into), words("Reading…", 13.0, MUTED)));
@@ -616,8 +642,11 @@ fn paint(
             Item::Day => "A Day Lasts".into(),
             Item::Mode => "Camera Mode".into(),
             Item::Dot => "Center Dot".into(),
+            Item::Hints => "Key Hints".into(),
             Item::Compass => "Compass and Place".into(),
             Item::FullScreen => "Full Screen (F11)".into(),
+            Item::Level => "All of It".into(),
+            Item::Graphic(i) => CHOICES[*i].name.into(),
         };
         text.set_if_neq(Text(name));
         color.set_if_neq(TextColor(if here { GOLD } else { PEARL }));
@@ -628,8 +657,11 @@ fn paint(
             Some(Item::Day) => day_words(kept.minutes),
             Some(Item::Mode) => menu.mode.to_string(),
             Some(Item::Dot) => on(kept.dot),
+            Some(Item::Hints) => on(kept.hints),
             Some(Item::Compass) => on(kept.compass),
             Some(Item::FullScreen) => on(kept.full_screen),
+            Some(Item::Level) => format!("< {} >", kept.graphics.level.name()),
+            Some(Item::Graphic(i)) => kept.graphics.words(&CHOICES[*i]),
             _ => continue,
         };
         text.set_if_neq(Text(words));
@@ -649,6 +681,26 @@ fn paint(
                 text.0 = rest;
             }
         }
+    }
+}
+
+fn speed(
+    kept: Res<Kept>,
+    menu: Res<Menu>,
+    (pace, drawn, further, reach, ease): (Res<super::pace::Pace>, Res<super::finer::Drawn>, Res<crate::world::soft::Further>, Res<crate::world::lights::ShadowReach>, Res<crate::state::Ease>),
+    mut costs: Query<(&Costs, &mut Text), Without<Speed>>,
+    mut line: Query<&mut Text, With<Speed>>,
+) {
+    for (at, mut text) in &mut costs {
+        text.set_if_neq(Text(match menu.items.get(at.0) {
+            Some(Item::Level) => kept.graphics.level.about().into(),
+            Some(Item::Graphic(i)) => CHOICES[*i].costs.into(),
+            _ => continue,
+        }));
+    }
+    for mut text in &mut line {
+        let shade = reach.reaches(further.0, ease.0);
+        text.set_if_neq(Text(format!("Now: {:.0} frames a second, sharpness {:.0}%, details {}, shadows {shade:.0} m", pace.0, drawn.0 * 100.0, if further.0 == 1.0 { "near by".into() } else { format!("{} times as far", further.0) })));
     }
 }
 
@@ -763,7 +815,8 @@ mod tests {
             app.update();
             app.world().resource::<Menu>().page
         };
-        assert!(page(&[KeyCode::Escape, KeyCode::Digit3]) == Page::Keys);
+        assert!(page(&[KeyCode::Escape, KeyCode::Digit3]) == Page::Graphics);
+        assert!(page(&[KeyCode::Escape, KeyCode::Digit4]) == Page::Keys);
         assert!(page(&[KeyCode::Digit3]) == Page::Main);
         assert!(page(&[KeyCode::Escape]) == Page::Main);
     }

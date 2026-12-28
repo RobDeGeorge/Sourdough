@@ -9,6 +9,7 @@ use bevy::shader::ShaderRef;
 use super::burning::Burning;
 use super::day::Now;
 use super::hanging::OfLamp;
+use super::lamps::StandingLamp;
 use super::loose::Loose;
 use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
@@ -47,7 +48,7 @@ impl Plugin for FirePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<FireMaterial>::default())
             .add_systems(OnEnter(AppState::Building), (light_fires, light_wicks))
-            .add_systems(Update, (leap, set_alight, cling, trim.run_if(resource_exists::<Now>)))
+            .add_systems(Update, (leap, set_alight, cling, give_wick, tend, trim.run_if(resource_exists::<Now>)))
             .add_systems(PostUpdate, face_viewer.before(TransformSystems::Propagate));
     }
 }
@@ -66,14 +67,15 @@ fn light_fires(
         let root = Vec3::from(light.pos) - Vec3::Y * BELOW_LIGHT;
         // One tall column, and low tongues all round the logs, each on its own beat.
         // On a hearth it has to stay under the lintel.
-        let small = if area.room_at(light.pos.into()).is_some() { 0.55 } else { 1.0 };
+        // The one at the camp is a cooking fire, a third lower: a pan stands at its edge.
+        let small = if area.room_at(light.pos.into()).is_some() { 0.55 } else if light.name == super::camp::FIRE { 0.67 } else { 1.0 };
         for (at, wide, tall, beat, bright) in [
             (Vec3::new(0.0, 0.03, 0.0), 0.95, 1.45, 0.0, 0.95),
             (Vec3::new(0.24, 0.0, 0.10), 0.62, 0.72, 7.3, 0.80),
             (Vec3::new(-0.25, 0.0, 0.06), 0.66, 0.66, 13.1, 0.80),
             (Vec3::new(0.05, 0.0, -0.25), 0.72, 0.80, 21.7, 0.75),
             (Vec3::new(-0.06, -0.02, 0.27), 0.60, 0.48, 31.9, 0.80),
-        ].map(|(at, wide, tall, beat, bright)| (at * small, wide * small, (if small < 1.0 { f32::min(tall, 1.15) } else { tall }) * small, beat, bright)) {
+        ].map(|(at, wide, tall, beat, bright)| (at * small, wide * small, (if small < 0.6 { f32::min(tall, 1.15) } else { tall }) * small, beat, bright)) {
             commands.spawn((
                 InArea,
                 FacesYou,
@@ -129,6 +131,38 @@ fn trim(now: Res<Now>, mut wicks: Query<(&Wick, &mut Transform)>) {
     for (wick, mut at) in &mut wicks {
         let lit = if wick.carried { 1.0 } else { now.lamps.get(wick.lamp).copied().unwrap_or(1.0) };
         at.scale = (wick.size * lit).extend(1.0);
+    }
+}
+
+/// The flame of a lamp that is not in the layout.
+#[derive(Component)]
+struct WickOf(Entity);
+
+fn give_wick(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut fires: ResMut<Assets<FireMaterial>>, fresh: Query<Entity, Added<StandingLamp>>) {
+    for lamp in &fresh {
+        commands.spawn((
+            InArea,
+            WickOf(lamp),
+            FacesYou,
+            NotShadowCaster,
+            Mesh3d(meshes.add(Rectangle::new(1.0, 1.0))),
+            MeshMaterial3d(fires.add(FireMaterial { fire: Vec4::new(5.3, 1.0, 1.0, 0.0) })),
+            Transform::from_scale(Vec3::ZERO),
+        ));
+    }
+}
+
+fn tend(mut commands: Commands, lamps: Query<(&StandingLamp, &GlobalTransform)>, mut wicks: Query<(Entity, &WickOf, &mut Transform)>) {
+    for (wick, of, mut at) in &mut wicks {
+        let Ok((lamp, place)) = lamps.get(of.0) else {
+            commands.entity(wick).despawn();
+            continue;
+        };
+        // A small lantern: a flame half the size of those on the dock.
+        let (scale, place) = ((WICK * 0.5 * lamp.lit).extend(1.0), place.translation());
+        if at.scale != scale || at.translation != place {
+            (at.scale, at.translation) = (scale, place);
+        }
     }
 }
 

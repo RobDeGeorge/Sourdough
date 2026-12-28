@@ -17,7 +17,7 @@ use crate::area::{CurrentArea, InArea};
 use crate::messages::{ToGame, ToUi};
 use crate::state::AppState;
 use crate::world::tide::Tide;
-use crate::world::tiles::CEILING;
+use crate::world::tiles::{CEILING, Firm};
 use crate::world::water::Sea;
 use motion::{HALF_HEIGHT, Motion, Solids};
 use swim::Swim;
@@ -66,12 +66,17 @@ impl MoveMode {
     }
 }
 
+/// Seconds one stands and waits for ground that should be there.
+const LONGEST_WAIT: f32 = 10.0;
+
 #[derive(Component)]
 pub struct Player {
     /// Body position one fixed tick ago, as if standing up, for smooth drawing between ticks.
     previous: Vec3,
     /// Feet position of the last safe, dry, solid footing.
     safe_feet: Vec3,
+    /// Seconds spent waiting for the ground to come.
+    waited: f32,
 }
 
 impl Player {
@@ -111,7 +116,7 @@ fn spawn_player(mut commands: Commands, area: Res<CurrentArea>, mut intent: ResM
     commands.spawn((
         InArea,
         Name::new("Player"),
-        Player { previous: motion.pos, safe_feet: feet },
+        Player { previous: motion.pos, safe_feet: feet, waited: 0.0 },
         MoveMode::Walk,
         Swim::No,
         motion,
@@ -132,6 +137,7 @@ fn move_player(
     camp: Res<Camp>,
     mut intent: ResMut<PlayerIntent>,
     query: MoveAndSlide,
+    firm: Firm,
     mut was_low: Local<bool>,
     player: Single<(Entity, &MoveMode, &mut Swim, &mut Player, &mut Motion, &mut Transform)>,
 ) {
@@ -157,12 +163,26 @@ fn move_player(
             motion.vel = Vec3::ZERO;
             motion.ground = None;
         }
+        // Put down where the ground has yet to come: wait for it, or one falls through the land.
+        MoveMode::Walk if !firm.at(motion.pos) => {
+            motion.vel = Vec3::ZERO;
+            player.waited += time.delta_secs();
+            // It never came: back to where one stood last, and if that is here, to the start.
+            if player.waited > LONGEST_WAIT {
+                let start = Vec3::from(area.spawn.pos) + Vec3::Y * 0.1;
+                let back = if player.safe_feet.distance(motion.feet()) > 1.0 { player.safe_feet } else { start };
+                *motion = Motion::standing_at(back + Vec3::Y * 0.05);
+                (player.previous, player.waited) = (motion.pos, 0.0);
+            }
+        }
         MoveMode::Walk => {
+            player.waited = 0.0;
             let filter = SpatialQueryFilter::from_excluded_entities([entity]).with_mask(!motion::LOOSE);
             let (tall, low) = (motion::body_collider(), motion::low_collider());
             let with = |low_now: bool| Solids { query: &query, shape: if low_now { &low } else { &tall }, filter: &filter };
             let surface = water.surface(motion.pos);
             let deep = surface.map_or(0.0, |s| s - motion.feet().y);
+            let flow = water.flow(motion.pos.with_y(surface.unwrap_or(motion.pos.y)));
             // Jumping, and water to the chest, bring you up as well.
             if motion.low && (crouch || jump || deep > 0.9) {
                 motion.rise(&with(true));
@@ -171,9 +191,9 @@ fn move_player(
             }
             let jump = jump && !before.low;
             let solids = with(motion.low);
-            if motion.low || !swim::advance(&mut motion, &mut swim, &solids, &intent, jump, surface, time.delta()) {
+            if motion.low || !swim::advance(&mut motion, &mut swim, &solids, &intent, jump, surface, flow, time.delta()) {
                 let speed = if motion.low { LOW_SPEED } else if intent.sprint { SPRINT_SPEED } else { WALK_SPEED };
-                let wish = intent.walk_direction() * speed * intent.pace * swim::wading(deep);
+                let wish = intent.walk_direction() * speed * intent.pace * swim::wading(deep) + flow.with_y(0.0) * swim::pushed(deep);
                 motion::advance(&mut motion, &solids, wish, jump, time.delta());
             }
 
@@ -220,6 +240,16 @@ fn hints(player: Single<&Swim, With<Player>>, motion: Single<&Motion>, mut ui: M
     }
 }
 
+/// Somebody on the way to a spot where the ground is not there yet: `ToGame::Stand`.
+struct Waits {
+    request: ToGame,
+    /// Frames before giving up, and for how many the ground has been there.
+    left: u32,
+    solid: u32,
+    /// Where to go back to if there is nowhere to stand.
+    back: (Motion, MoveMode),
+}
+
 /// Requests from the pause menu and the page around the game.
 fn obey_interface(
     mut requests: MessageReader<ToGame>,
@@ -231,10 +261,18 @@ fn obey_interface(
     mut intent: ResMut<PlayerIntent>,
     player: Single<(Entity, &mut Player, &mut Motion, &mut MoveMode, &mut Swim)>,
     mut ui: MessageWriter<ToUi>,
+    firm: Firm,
+    mut waits: Local<Option<Waits>>,
 ) {
     let (me, mut player, mut motion, mut mode, mut swim) = player.into_inner();
     let mut toggle = std::mem::take(&mut intent.toggle_mode);
-    for request in requests.read() {
+    let asked: Vec<ToGame> = requests.read().cloned().collect();
+    // Whoever asks to go elsewhere meanwhile does not go there any more.
+    if asked.iter().any(|r| matches!(r, ToGame::Teleport { .. } | ToGame::Stand { .. } | ToGame::ReturnToSpawn)) {
+        *waits = None;
+    }
+    let again = waits.as_ref().map(|w| w.request.clone());
+    for request in asked.iter().chain(&again) {
         if matches!(request, ToGame::Teleport { .. } | ToGame::Stand { .. } | ToGame::ReturnToSpawn) {
             *swim = Swim::No;
         }
@@ -255,10 +293,32 @@ fn obey_interface(
                 let (b, edge) = (area.layout.bounds, area.def.edge_margin);
                 let (in_x, in_z) = (x.clamp(b.min_x + edge, b.max_x - edge), z.clamp(b.min_z + edge, b.max_z - edge));
                 let sea = tide.level(&area).unwrap_or(NO_SEA);
+                // The ground there comes when somebody is there, so go ahead and wait above it.
+                let there = Vec3::new(in_x, motion.pos.y, in_z);
+                if waits.is_none() && !firm.at(there) {
+                    *waits = Some(Waits { request: request.clone(), left: 600, solid: 0, back: (*motion, *mode) });
+                }
+                if let Some(w) = waits.as_mut() {
+                    w.left -= 1;
+                    w.solid = if firm.at(there) { w.solid + 1 } else { 0 };
+                    let high = firm.height(there).map_or(motion.pos.y, |h| h.max(sea) + 3.0);
+                    *motion = Motion::standing_at(there.with_y(high));
+                    *mode = MoveMode::Fly;
+                    player.previous = motion.pos;
+                    // Solid, and the rest round it, and known to what looks for a place to stand.
+                    if w.solid < 12 && w.left > 0 {
+                        continue;
+                    }
+                }
+                let back = waits.take().map(|w| w.back);
                 // What is solid is a part of the thing that has the name.
                 let land = |part: Entity| parents.get(part).ok().and_then(|p: &ChildOf| names.get(p.parent()).ok()).is_some_and(|n| n.as_str() == "Ground");
                 let Some(feet) = arrive::stand(&space, &land, me, in_x, in_z, sea - WADE_DEPTH + 0.1) else {
                     ui.write(ToUi::Answer { text: format!("There is nowhere to stand near {in_x:.1} {in_z:.1}."), ok: false });
+                    if let Some((was, how)) = back {
+                        (*motion, *mode) = (was, how);
+                        player.previous = motion.pos;
+                    }
                     continue;
                 };
                 *motion = Motion::standing_at(feet + Vec3::Y * 0.05);

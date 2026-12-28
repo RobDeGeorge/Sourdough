@@ -22,13 +22,18 @@ use bevy::light::NotShadowCaster;
 use bevy::mesh::{AttributeQuantization, Indices, MeshAttributeCompressionError, PrimitiveTopology};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
+use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use bevy::world_serialization::WorldInstanceReady;
 
 use super::herbs::patchy;
 use super::merge::moves;
+use super::origin::Origin;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
+use super::tiles::{Land, Plan, Raw};
 use crate::area::{CurrentArea, FIRST_SPAWN, InArea};
+use crate::state::AppState;
+use crate::switches::Switches;
 
 /// Nothing grows further than this from where the player starts.
 const REACH: f32 = 34.0;
@@ -98,7 +103,9 @@ pub struct SeaLifePlugin;
 
 impl Plugin for SeaLifePlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(settle);
+        app.add_observer(settle)
+            .add_systems(OnEnter(AppState::Building), begin_lagoon)
+            .add_systems(Update, grow_lagoon.run_if(in_state(AppState::Playing).and_then(resource_exists::<Lagoon>).and_then(resource_exists::<Land>)));
     }
 }
 
@@ -113,9 +120,10 @@ struct Lie {
 const CELL: f32 = 0.06;
 
 impl Lie {
-    fn new(middle: Vec2) -> Self {
-        let wide = (2.0 * REACH / CELL) as usize + 2;
-        Self { corner: middle - REACH, wide, top: vec![f32::MIN; wide * wide], rock: vec![false; wide * wide] }
+    /// So far to each side of the middle.
+    fn new(middle: Vec2, reach: f32) -> Self {
+        let wide = (2.0 * reach / CELL) as usize + 2;
+        Self { corner: middle - reach, wide, top: vec![f32::MIN; wide * wide], rock: vec![false; wide * wide] }
     }
 
     fn cover(&mut self, corners: [Vec3; 3], rock: bool) {
@@ -716,7 +724,8 @@ fn ground_for(p: Vec3, wide: f32, share: f32, seed: u32) -> f32 {
 /// Eelgrass likes sand that is always under water, out past where the waves
 /// break, which would tear it up; oarweed
 /// stands in companies further out.
-fn on_the_bed(grown: &mut Grown, lie: &Lie, face: &Face, sea: f32) {
+/// In calm water, `sheltered`, it comes further up, grows in wider beds, and there is no oarweed.
+fn on_the_bed(grown: &mut Grown, lie: &Lie, face: &Face, sea: f32, sheltered: bool) {
     if !(-4.5..-0.2).contains(&(face.heart().y - sea)) {
         return;
     }
@@ -726,7 +735,7 @@ fn on_the_bed(grown: &mut Grown, lie: &Lie, face: &Face, sea: f32) {
         }
         let high = p.y - sea;
         let company = patchy(p.x / 4.6 + 3.0, p.z / 3.6, 61) * 0.72 + patchy(p.x / 1.1, p.z / 1.1, 67) * 0.28;
-        rise(0.44, 0.54, company) * rise(-0.72, -1.10, high) * rise(-2.5, -1.9, high) * ground_for(p, 11.0, 0.15, 151)
+        rise(0.44, 0.54, company) * if sheltered { rise(-0.55, -0.9, high) * ground_for(p, 13.0, 0.42, 151) } else { rise(-0.72, -1.10, high) * rise(-2.5, -1.9, high) * ground_for(p, 11.0, 0.15, 151) }
     };
     let falls = Vec2::new(0.35, -1.0).normalize();
     for (layer, what, each) in [(Layer::Meadow, What::Eelgrass, 27.0), (Layer::MeadowNear, What::EelgrassNear, 32.0)] {
@@ -748,6 +757,9 @@ fn on_the_bed(grown: &mut Grown, lie: &Lie, face: &Face, sea: f32) {
                 bunch.ribbon(lie, middle, root, way, over, falls, 0.0056 + 0.0034 * r(k + 5), 0.003 + 0.018 * r(k + 6), 5, plant, s.wrapping_add(blade));
             }
         });
+    }
+    if sheltered {
+        return;
     }
     let forest = |p: Vec3| {
         let high = p.y - sea;
@@ -954,7 +966,7 @@ fn settle(
     let middle = area.layout.spawns.get(FIRST_SPAWN).map_or(Vec2::ZERO, |s| Vec3::from(s.pos).xz());
     let near = |p: Vec3| (p.xz() - middle).abs().max_element() < REACH - 1.0;
     let (mut sand, mut stone, mut posts) = (vec![], vec![], vec![]);
-    let mut lie = Lie::new(middle);
+    let mut lie = Lie::new(middle, REACH);
     for part in children.iter_descendants(ready.entity) {
         let Ok((mesh, material)) = parts.get(part) else { continue };
         let Ok(parent) = parents.get(part) else { continue };
@@ -999,7 +1011,7 @@ fn settle(
     }
     let mut grown = Grown::default();
     for face in &sand {
-        on_the_bed(&mut grown, &lie, face, sea);
+        on_the_bed(&mut grown, &lie, face, sea, false);
         along_the_tide(&mut grown, &lie, face, sea);
     }
     for (faces, post) in [(&stone, false), (&posts, true)] {
@@ -1008,6 +1020,12 @@ fn settle(
         }
     }
 
+    show(&mut commands, &mut meshes, &mut painted, &area, grown, Vec3::ZERO);
+    info!("sea life took {:?}", begin.elapsed());
+}
+
+/// Draws all of it; `moved` is from the world to where it is drawn now.
+fn show(commands: &mut Commands, meshes: &mut Assets<Mesh>, painted: &mut Assets<Painted>, area: &CurrentArea, grown: Grown, moved: Vec3) {
     let mut paint = |afloat: bool| {
         let base = StandardMaterial {
             fog_enabled: false,
@@ -1016,7 +1034,7 @@ fn settle(
             alpha_mode: if afloat { AlphaMode::Blend } else { AlphaMode::Opaque },
             ..default()
         };
-        painted.add(Painted { base, extension: PaintedLight::new(&area, if afloat { Kind::SeaPlant } else { Kind::Shore }) })
+        painted.add(Painted { base, extension: PaintedLight::new(area, if afloat { Kind::SeaPlant } else { Kind::Shore }) })
     };
     let (water, shore) = (paint(true), paint(false));
     let mut count: HashMap<Layer, (usize, usize)> = default();
@@ -1036,7 +1054,7 @@ fn settle(
             NotShadowCaster,
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(if layer.afloat() { water.clone() } else { shore.clone() }),
-            Transform::from_translation(Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5) * wide),
+            Transform::from_translation(Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5) * wide + moved),
             VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, reach) },
         ));
     }
@@ -1044,10 +1062,84 @@ fn settle(
         (Layer::Meadow, "eelgrass"), (Layer::MeadowNear, "eelgrass close by"), (Layer::Kelp, "kelp"), (Layer::OnRocks, "weed on rocks"),
         (Layer::Drift, "wrack line"), (Layer::Shells, "shells"), (Layer::Tiny, "chips and barnacles"),
     ] {
-        let (patches, points) = count.get(&layer).copied().unwrap_or_default();
+        let Some((patches, points)) = count.get(&layer) else { continue };
         info!("{what}: {points} points in {patches} patches");
     }
-    info!("sea life took {:?}", begin.elapsed());
+}
+
+/// The lagoon of the island: its bed is in tiles, so it cannot be grown before they have come. The middle, x and z, and how far to each side.
+const LAGOON: (Vec2, f32) = (Vec2::new(166.0, 147.0), 52.0);
+
+/// Eelgrass there: waiting for the bed, then on its way on another thread.
+#[derive(Resource)]
+enum Lagoon {
+    Waiting,
+    Growing(Task<Grown>),
+}
+
+fn begin_lagoon(mut commands: Commands, area: Res<CurrentArea>) {
+    commands.remove_resource::<Lagoon>();
+    if area.id == "island_cove" {
+        commands.insert_resource(Lagoon::Waiting);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn grow_lagoon(
+    mut commands: Commands,
+    mut lagoon: ResMut<Lagoon>,
+    (land, plans, raws): (Res<Land>, Res<Assets<Plan>>, Res<Assets<Raw>>),
+    (origin, switches): (Res<Origin>, Res<Switches>),
+    area: Res<CurrentArea>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut painted: ResMut<Assets<Painted>>,
+) {
+    let Some(sea) = area.def.water_level_y else { return };
+    if let Lagoon::Growing(task) = &mut *lagoon {
+        let Some(grown) = check_ready(task) else { return };
+        let to = origin.here(IVec2::ZERO);
+        show(&mut commands, &mut meshes, &mut painted, &area, grown, Vec3::new(to.x, 0.0, to.y));
+        commands.remove_resource::<Lagoon>();
+        return;
+    }
+    let Some(plan) = plans.get(&land.plan) else { return };
+    let (middle, half) = LAGOON;
+    // Its rim says whether all has come; only then is every step of it asked for.
+    if (0..16).any(|i| land.spot(plan, &raws, middle + Vec2::new((i % 4) as f32 / 1.5 - 1.0, (i / 4) as f32 / 1.5 - 1.0) * half).is_none()) {
+        return;
+    }
+    const STEP: f32 = 0.5;
+    let shells = switches.on("lagoon_shells");
+    let many = (half * 2.0 / STEP) as usize + 1;
+    let place = move |i: usize, j: usize| middle - half + Vec2::new(i as f32, j as f32) * STEP;
+    let Some(high) = (0..many * many).map(|k| Some(land.spot(plan, &raws, place(k % many, k / many))?.high)).collect::<Option<Vec<f32>>>() else { return };
+    *lagoon = Lagoon::Growing(AsyncComputeTaskPool::get().spawn(async move {
+        let mut lie = Lie::new(middle, half);
+        let mut faces = vec![];
+        for j in 0..many - 1 {
+            for i in 0..many - 1 {
+                let p = |i: usize, j: usize| { let at = place(i, j); Vec3::new(at.x, high[j * many + i], at.y) };
+                let [a, b, c, d] = [p(i, j), p(i, j + 1), p(i + 1, j + 1), p(i + 1, j)];
+                for (k, corners) in [[a, b, c], [a, c, d]].into_iter().enumerate() {
+                    if corners.iter().any(|p| p.y < sea + if shells { 1.3 } else { 0.0 }) {
+                        lie.cover(corners, false);
+                        faces.push(Face::new(corners, ((j * many + i) * 2 + k) as u32 ^ 0x1A60_0000));
+                    }
+                }
+            }
+        }
+        let mut grown = Grown::default();
+        for f in &faces {
+            if f.corners.iter().any(|p| p.y < sea) {
+                on_the_bed(&mut grown, &lie, f, sea, true);
+            }
+            // What the tide leaves on its sand: shells, and a thin line of weed.
+            if shells {
+                along_the_tide(&mut grown, &lie, f, sea);
+            }
+        }
+        grown
+    }));
 }
 
 /// Posts are modelled in long faces; cut them up so that each piece knows how
@@ -1084,7 +1176,7 @@ mod tests {
 
 
     fn beach() -> Lie {
-        let mut lie = Lie::new(Vec2::ZERO);
+        let mut lie = Lie::new(Vec2::ZERO, REACH);
         let at = |x: f32, z: f32| Vec3::new(x, z * 0.2, z);
         lie.cover([at(-9.0, -9.0), at(9.0, -9.0), at(-9.0, 9.0)], false);
         lie.cover([at(9.0, -9.0), at(9.0, 9.0), at(-9.0, 9.0)], false);

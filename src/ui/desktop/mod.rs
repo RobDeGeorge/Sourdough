@@ -6,6 +6,7 @@
 mod console;
 mod curtain;
 mod here;
+mod finer;
 mod hud;
 mod keep;
 #[cfg(not(feature = "autotest"))]
@@ -14,6 +15,7 @@ mod look;
 mod menu;
 mod net;
 mod notes;
+mod pace;
 mod place;
 mod sky;
 mod talk;
@@ -78,7 +80,7 @@ impl Plugin for DesktopUiPlugin {
         app.init_resource::<Panel>()
             .init_resource::<Soon>()
             .add_plugins((look::LookPlugin, keep::KeepPlugin, net::NetPlugin, here::HerePlugin, typing::TypingPlugin))
-            .add_plugins((hud::HudPlugin, place::PlacePlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin, curtain::CurtainPlugin))
+            .add_plugins((finer::FinerPlugin, pace::PacePlugin, hud::HudPlugin, place::PlacePlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin, curtain::CurtainPlugin))
             .add_systems(Startup, setup)
             .add_observer(draw_here)
             // By itself and first of all, so that no panel can stand in the way of leaving.
@@ -164,6 +166,7 @@ fn hear_game(
     lore: Res<Assets<Lore>>,
     handles: Option<Res<AreaHandles>>,
     mut panel: ResMut<Panel>,
+    mut menu: ResMut<Menu>,
     mut tell: MessageWriter<Tell>,
 ) {
     for event in events.read() {
@@ -180,8 +183,13 @@ fn hear_game(
             }
             ToUi::Failed { message } => *panel = Panel::Failed(message.clone()),
             ToUi::Arriving { .. } => *panel = Panel::Arriving,
-            // `MINDTIDE_OPEN=menu`: to measure what the menu costs.
-            ToUi::Ready { .. } if unattended() && std::env::var("MINDTIDE_OPEN").is_ok_and(|v| v == "menu") => *panel = Panel::Paused,
+            // `MINDTIDE_OPEN=menu`: to measure what the menu costs. `graphics`: that page of it, for a picture.
+            ToUi::Ready { .. } if unattended() && std::env::var("MINDTIDE_OPEN").is_ok_and(|v| v == "menu" || v == "graphics") => {
+                *panel = Panel::Paused;
+                if std::env::var("MINDTIDE_OPEN").is_ok_and(|v| v == "graphics") {
+                    menu.turn_to(Page::Graphics);
+                }
+            }
             ToUi::Ready { .. } if unattended() => *panel = Panel::None,
             // The curtain says when: `curtain.rs`.
             ToUi::Ready { .. } => {}
@@ -365,7 +373,7 @@ mod tests {
     }
 
     fn talk(lines: usize) -> Panel {
-        Panel::Talking { entry: LoreEntry { speaker: "Mara".into(), prompt: String::new(), lines: vec!["so".into(); lines] }, line: 0 }
+        Panel::Talking { entry: LoreEntry { speaker: "Mara".into(), lines: vec!["so".into(); lines] }, line: 0 }
     }
 
     #[test]

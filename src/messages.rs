@@ -118,8 +118,9 @@ pub enum ToUi {
     /// `way` points to it from the player's head, in the world.
     Sound { what: &'static str, gain: f32, way: [f32; 3] },
     /// What the air is full of here, each 0..1. Sent twenty times a second.
-    /// `facing` is the way the player looks; `sea_wide` how far round them the surf is, 0..1.
-    Air { facing: [f32; 3], sea: f32, sea_way: [f32; 3], sea_wide: f32, fire: f32, fire_way: [f32; 3], wind: f32, grass: f32, crickets: f32, indoors: f32 },
+    /// `facing` is the way the player looks; `sea_wide` how far round them the surf is, 0..1,
+    /// and `brook_wide` the same of running water. `fall` is water that comes down.
+    Air { facing: [f32; 3], sea: f32, sea_way: [f32; 3], sea_wide: f32, fall: f32, fall_way: [f32; 3], brook: f32, brook_way: [f32; 3], brook_wide: f32, fire: f32, fire_way: [f32; 3], wind: f32, grass: f32, crickets: f32, indoors: f32 },
     /// `within_reach`, `carrying`, or nothing to pick up.
     Hands { state: Option<&'static str> },
     /// `near` a boat, rowing `afloat`, rowing beside a `landing`, or none.
@@ -138,6 +139,8 @@ pub enum ToUi {
     Lamp { state: Option<&'static str> },
     /// Which lamps the player has put out or lit, by name: to be remembered.
     Lamps { set: std::collections::BTreeMap<String, bool> },
+    /// `dark` round whoever has not yet switched on the lamp they wear, or none.
+    Worn { state: Option<&'static str> },
     /// `low` when crouching; in the water `swimming`, `under`, or at a `ledge` to climb.
     Body { state: Option<&'static str> },
     /// The hour, 0 to 24. Sent twice a second.

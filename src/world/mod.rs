@@ -3,11 +3,17 @@
 mod air;
 mod airspace;
 mod beam;
+mod banks;
+mod fern;
+mod reed;
 mod birds;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod blocks;
 mod boat;
 mod brook;
 pub mod bracken;
 mod burning;
+mod camp;
 mod collision;
 mod contact;
 pub mod day;
@@ -26,8 +32,8 @@ mod hanging;
 mod hearing;
 pub mod herbs;
 mod indoors;
-mod lamps;
-mod lights;
+pub mod lamps;
+pub mod lights;
 pub mod loose;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod offscreen;
@@ -40,6 +46,7 @@ pub mod moons;
 pub mod hawthorn;
 pub mod flowers;
 pub mod heather;
+pub mod heath;
 pub mod mullein;
 mod order;
 mod orders;
@@ -54,20 +61,34 @@ pub mod ship;
 pub mod ship_lights;
 mod sky;
 mod slates;
+mod small;
 mod smoke;
+pub mod soft;
 mod stones;
 mod surf;
 mod tables;
-mod timber;
 pub mod tide;
 pub mod strewn;
+#[allow(dead_code)] // dolphins, jellyfish and the mermaid are not joined to the game yet
+mod animals;
+pub mod beasts;
+pub mod anemones;
 pub mod crabs;
+pub mod dolphins;
+pub mod mermaid;
+pub mod jellies;
 pub mod shoal;
 mod survey;
 pub mod tiles;
+mod timber;
 pub mod tune;
 pub mod water;
 mod wind;
+pub mod cave;
+pub mod places;
+pub mod wood;
+mod yard;
+pub mod worn_lamp;
 
 pub use collision::physics;
 
@@ -88,8 +109,8 @@ impl Plugin for WorldPlugin {
         app.add_plugins(beam::BeamPlugin);
         app.add_plugins(birds::BirdsPlugin);
         app.add_plugins(boat::BoatPlugin);
-        app.add_plugins(brook::BrookPlugin);
-        app.add_plugins((bracken::BrackenPlugin, hawthorn::HawthornPlugin, heather::HeatherPlugin));
+        app.add_plugins((brook::BrookPlugin, banks::BanksPlugin, reed::ReedPlugin));
+        app.add_plugins((bracken::BrackenPlugin, hawthorn::HawthornPlugin, heath::HeathPlugin, heather::HeatherPlugin));
         app.add_plugins(burning::BurningPlugin);
         app.add_plugins(contact::ContactPlugin);
         app.add_plugins(day::DayPlugin);
@@ -111,6 +132,8 @@ impl Plugin for WorldPlugin {
         app.add_plugins(loose::LoosePlugin);
         app.add_plugins(marks::MarksPlugin);
         app.add_plugins(merge::MergePlugin);
+        #[cfg(not(target_arch = "wasm32"))]
+        app.add_plugins(blocks::BlocksPlugin);
         app.add_plugins(order::OrderPlugin);
         app.add_plugins(orders::OrdersPlugin);
         app.add_plugins(origin::OriginPlugin);
@@ -118,8 +141,8 @@ impl Plugin for WorldPlugin {
         app.add_plugins(people::PeoplePlugin);
         app.add_plugins(ripples::RipplesPlugin);
         app.add_plugins(sea_life::SeaLifePlugin);
-        app.add_plugins(shoal::ShoalPlugin);
-        app.add_plugins(crabs::CrabsPlugin);
+        app.add_plugins((shoal::ShoalPlugin, worn_lamp::WornLampPlugin));
+        app.add_plugins((crabs::CrabsPlugin, beasts::BeastsPlugin, jellies::JelliesPlugin, dolphins::DolphinsPlugin, mermaid::MermaidPlugin, anemones::AnemonesPlugin));
         app.add_plugins(seats::SeatsPlugin);
         app.add_plugins(shadow_view::ShadowViewPlugin);
         app.add_plugins(ship::ShipPlugin);
@@ -127,6 +150,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(sky::SkyPlugin);
         app.add_plugins(slates::SlatesPlugin);
         app.add_plugins(smoke::SmokePlugin);
+        app.add_plugins(soft::SoftPlugin);
         app.add_plugins(stones::StonesPlugin);
         app.add_plugins(survey::SurveyPlugin);
         app.add_plugins(tables::TablesPlugin);
@@ -134,6 +158,8 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tiles::TilesPlugin);
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
+        app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin));
+        app.add_plugins((yard::YardPlugin, camp::CampPlugin, small::SmallPlugin));
     }
 }
 

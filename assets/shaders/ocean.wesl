@@ -14,7 +14,7 @@ struct Ocean {
     other: vec4<f32>, // xyz towards the moon that is not lighting the world, w how bright it is
     beam: vec4<f32>,  // where the ship's lamp is, w how strong: as bright as it should be this far off, squared. 0 is out
     beam_way: vec4<f32>, // which way it shines, w cosine of how wide
-    beam_color: vec4<f32>,
+    beam_color: vec4<f32>, // w how far it gets before rock stops it
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> ocean: Ocean;
@@ -240,7 +240,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     let road_n = normalize(vec3<f32>(-grad.x * 0.30 - fine.x, 1.0, -grad.y * 0.30 - fine.y));
     let luma = pow(max(dot(road_n, normalize(air.moon.xyz + V)), 0.0), 420.0);
     let other = pow(max(dot(road_n, normalize(ocean.other.xyz + V)), 0.0), 500.0);
-    color += air.moon_color.rgb * smoothstep(0.12, 0.55, luma) * 0.85 + vec3<f32>(0.55, 0.72, 1.0) * smoothstep(0.2, 0.6, other) * 0.35 * ocean.other.w;
+    // From a hill the far flakes are as small as a dot of the picture, and stood over the trees like a cloud of
+    // white dots. There they are evened out to the sheen that they make together. From the beach they stay flakes.
+    let even = smoothstep(70.0, 200.0, dist) * smoothstep(8.0, 25.0, eye.y);
+    let sheen = pow(max(normalize(air.moon.xyz + V).y, 0.0), 160.0) * 0.30;
+    let other_sheen = pow(max(normalize(ocean.other.xyz + V).y, 0.0), 180.0) * 0.30;
+    color += air.moon_color.rgb * mix(smoothstep(0.12, 0.55, luma), sheen, even) * 0.85
+        + vec3<f32>(0.55, 0.72, 1.0) * mix(smoothstep(0.2, 0.6, other), other_sheen, even) * 0.35 * ocean.other.w;
 
     // Steep little crests catch the light and froth.
     // Where water was broken the bubbles stay a while, in shreds.
@@ -275,7 +281,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
         let inside = clamp((dot(way, ocean.beam_way.xyz) - ocean.beam_way.w) / max(1.0 - ocean.beam_way.w, 0.0001), 0.0, 1.0);
         let into = inside * inside;
         if into > 0.0 {
-            lamp = ocean.beam_color.rgb * into * min(ocean.beam.w / max(far2, 60.0), 3.0);
+            lamp = ocean.beam_color.rgb * into * min(ocean.beam.w / max(far2, 60.0), 3.0) * (1.0 - smoothstep(0.75, 1.0, sqrt(far2) / max(ocean.beam_color.w, 1.0)));
             // Far off the ripples are smaller than a dot of the picture: what they do is evened out.
             let side = vec3<f32>(-lean.x * 1.6 - fine.x, 1.0, -lean.y * 1.6 - fine.y);
             let turned = max(dot(normalize(side), -way), 0.0);
@@ -318,7 +324,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     let near = 1.0 - smoothstep(1.5, 9.0, shore);
     // The edge of the sheet carries a thin bright line of bubbles.
     let edge = sheet + noise2(place * 3.0) * 0.006;
-    let lip = smoothstep(0.0, 0.006, edge) * (1.0 - smoothstep(0.008, 0.040 + 0.02 * noise2(place * 1.1), edge));
+    var lip = smoothstep(0.0, 0.006, edge) * (1.0 - smoothstep(0.008, 0.040 + 0.02 * noise2(place * 1.1), edge));
+    // Bubbles come from waves: none where hardly any get in, in a tide pool, a still lagoon or in the lee of the island.
+    lip *= smoothstep(0.30, 0.60, in.uv.y);
     let foam = clamp(front * 0.95 + trail * web * 0.75 * near + lip * (0.55 + 0.4 * web) + froth * 0.9, 0.0, 1.0);
     let foam_light = ocean.foam.rgb * (air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04 + lamp * 0.55);
     // Foam is white; the evening only tints it.

@@ -4,20 +4,26 @@
 //! Near by each is a thing of its own, whole or thinned out. Further off a
 //! whole square of them is one mesh of clumps, and far off of specks.
 
+use std::sync::{Arc, LazyLock};
+
 use avian3d::prelude::*;
 use bevy::asset::RenderAssetUsages;
 use bevy::gltf::{Gltf, GltfMesh};
+use bevy::camera::{primitives::{Aabb, MeshAabb}, visibility::NoAutoAabb};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
+use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
 use super::collision;
+use super::lights::{FarShade, SHADOW_ONLY};
 use super::origin::Origin;
-use super::painted::{Kind, Painted, PaintedLight};
+use super::painted::{Kind, Painted, PaintedLight, dressed};
+use super::timber::Timber;
 use super::strewn::{Rule, Stands, strewn};
-use super::tiles::{Behind, Land, Plan, Raw, Square, eye};
+use super::tiles::{Behind, Kept, Land, Plan, Raw, Square, eye};
 use crate::area::{CurrentArea, InArea, SolidDef};
 use crate::player::motion::Motion;
 use crate::state::AppState;
@@ -25,11 +31,19 @@ use crate::state::AppState;
 const FAR: i32 = 128;
 /// Metres within which each is a thing of its own, and within which there are clumps.
 const EACH: f32 = 64.0;
+/// Nothing counts as larger than this in choosing its level, metres.
+const TALL: f32 = 14.0;
 const CLUMPS: f32 = 230.0;
 /// Metres within which they can be walked into.
 const SOLID: f32 = 36.0;
-/// Seconds a frame for making them.
+/// The browser has one thread: there they are made between two pictures, for so many seconds.
 const PER_FRAME: f32 = 0.002;
+/// MINDTIDE_ONETHREAD does the same elsewhere, to measure one against the other.
+pub(super) static ONE_THREAD: LazyLock<bool> = LazyLock::new(|| cfg!(target_arch = "wasm32") || super::survey::asked("onethread").is_some());
+/// Elsewhere they grow beside the pictures, so many lots at a time.
+const AT_ONCE: usize = 8;
+/// Points handed to the graphics card in one picture; a lot that has more goes alone.
+pub(super) const HANDED: usize = 60_000;
 
 /// One shape, at each of its levels: mesh, and what it is painted with.
 struct Model {
@@ -37,6 +51,8 @@ struct Model {
     /// The last two, for putting many together.
     far: [Option<Plain>; 2],
     solid: Option<Collider>,
+    /// Its thick wood, for the ship.
+    wood: Timber,
     /// From where it stands to its furthest point.
     reach: f32,
     paint: Handle<Painted>,
@@ -81,11 +97,49 @@ struct Made {
 }
 
 #[derive(Resource)]
-struct Growing {
+pub(super) struct Growing {
     file: Handle<Gltf>,
     /// For each rule, the shapes of its kind. Empty until the file has come.
-    models: Vec<Vec<Model>>,
+    models: Arc<Vec<Vec<Model>>>,
     lots: HashMap<Lot, Made>,
+    /// What another thread is at.
+    coming: HashMap<Lot, Coming>,
+    /// What it needs to know, the same for every lot. None until the plan has come.
+    ways: Option<Arc<Ways>>,
+}
+
+enum Coming {
+    Growing(Task<Grown>),
+    Ready(Grown),
+}
+
+struct Ways {
+    rules: Vec<Rule>,
+    plan: Plan,
+    own_ground: Option<f32>,
+}
+
+/// What stands on one lot, counted from its corner, before anything of it is in the world.
+#[derive(Default)]
+struct Grown {
+    ones: Vec<((usize, usize), Transform)>,
+    heaps: Vec<(Handle<Painted>, Mesh, Option<Aabb>)>,
+    points: usize,
+    /// Seconds of work.
+    took: f32,
+    /// When it was done.
+    done: Option<Instant>,
+}
+
+/// Until all of them stand for the first time: when it began, lots, seconds of work, the longest, and how long finished ones waited.
+#[derive(Default)]
+struct Tally {
+    began: Option<Instant>,
+    lots: usize,
+    work: f32,
+    longest: f32,
+    waited: f32,
+    told: bool,
 }
 
 pub struct GrovePlugin;
@@ -96,14 +150,14 @@ impl Plugin for GrovePlugin {
             .add_systems(OnEnter(AppState::Building), begin)
             .add_systems(
                 Update,
-                (gather, (stand, step).chain().after(super::tiles::fall_behind)).run_if(resource_exists::<Growing>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)),
+                (gather, (move_along, stand, step).chain().after(super::tiles::fall_behind)).run_if(resource_exists::<Growing>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)),
             );
     }
 }
 
 fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>) {
     if area.def.tiles && !area.def.strewn.is_empty() {
-        commands.insert_resource(Growing { file: assets.load(format!("areas/{}/tiles/growing.glb", area.id)), models: vec![], lots: default() });
+        commands.insert_resource(Growing { file: assets.load(format!("areas/{}/tiles/growing.glb", area.id)), models: default(), lots: default(), coming: default(), ways: None });
     }
 }
 
@@ -124,7 +178,7 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                 break;
             }
             names.sort();
-            let mut model = Model { levels: default(), far: default(), solid: None, reach: 0.0, paint: default(), upright: true };
+            let mut model = Model { levels: default(), far: default(), solid: None, wood: default(), reach: 0.0, paint: default(), upright: true };
             for name in names {
                 let Some((material, level)) = name[start.len()..].rsplit_once('.').and_then(|(m, l)| Some((m, l.parse::<usize>().ok().filter(|l| *l < 4)?))) else { continue };
                 // All of the file, or none of it.
@@ -133,16 +187,13 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                 let paint = paints
                     .entry(material.to_string())
                     .or_insert_with(|| {
-                        let kind = match material {
-                            "Rock" => Kind::Rock,
-                            "Bark" => Kind::Bark,
-                            _ => Kind::Leaf,
-                        };
-                        let cull_mode = if kind == Kind::Leaf { None } else { StandardMaterial::default().cull_mode };
-                        painted.add(Painted {
-                            base: StandardMaterial { fog_enabled: false, perceptual_roughness: 0.92, cull_mode, ..default() },
-                            extension: PaintedLight::new(&area, kind),
-                        })
+                        // As in a scene: "Leaf_Pine" has holes between its needles, "Leaf_Needles" has none.
+                        let mut paint = dressed(material, StandardMaterial::default(), &area);
+                        if material == "Rock" {
+                            // Dark where the tide reaches, as the ground they lie on.
+                            paint.extension = PaintedLight::tidal(&area, Kind::Rock);
+                        }
+                        painted.add(paint)
                     })
                     .clone();
                 if level == 0 {
@@ -153,6 +204,9 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                     };
                     if shape.is_some() {
                         model.solid = collision::collider(shape, mesh);
+                    }
+                    if material == "Bark" {
+                        model.wood = Timber::of(mesh);
                     }
                     model.upright &= material != "Rock";
                 }
@@ -174,7 +228,7 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
         }
         all.push(kind);
     }
-    growing.models = all;
+    growing.models = Arc::new(all);
 }
 
 impl Plain {
@@ -192,6 +246,8 @@ impl Plain {
 
 /// Which level is right this far off, for something so large.
 fn level(away: f32, large: f32, was: Option<usize>) -> usize {
+    // A redwood is no finer for being high: what you see close by is its foot.
+    let large = large.min(TALL);
     let ends = [5.0 + large * 1.5, 16.0 + large * 5.5];
     // It changes a little later than it would have been made, or it flickers.
     let slack = |k: usize| match was {
@@ -237,7 +293,76 @@ fn lots(land: &Land, plan: &Plan, raws: &Assets<Raw>, at: Vec3, origin: Origin) 
     all
 }
 
-/// Put up what is missing, nearest first, and take away what it replaces.
+/// Everything on one lot. Knows nothing of the world as it is now, so any thread can do it.
+fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways) -> Grown {
+    let began = Instant::now();
+    let points = land.points();
+    let least = lot.square.least();
+    let offset = (least - over.least()).as_vec2();
+    let here = strewn(&ways.rules, least, lot.square.wide, |p| {
+        let mut spot = points.spot(p + offset, over.wide as f32, ways.plan.patch);
+        if ways.plan.kept_free(least.as_vec2() + p) {
+            spot.high = f32::MIN;
+        }
+        // A step off the edge, or a crown would hang into what stands there.
+        if ways.own_ground.is_some_and(|half| (least.as_vec2() + p).abs().max_element() < half + 1.0) {
+            spot.high = f32::MIN;
+        }
+        spot
+    });
+    let mut grown = Grown::default();
+    let mut heaps: HashMap<Handle<Painted>, Plain> = default();
+    for s in &here {
+        let Some(kind) = models.get(s.rule).filter(|k| !k.is_empty()) else { continue };
+        let which = s.own as usize % kind.len();
+        let model = &kind[which];
+        // Dry rocks do not stand in a stream: `banks.rs` lays wet ones there.
+        if !model.upright && ways.plan.streams.iter().any(|w| w.runs(least.as_vec2() + s.at.xz(), 0.5)) {
+            continue;
+        }
+        let place = place(&ways.rules[s.rule], model, s);
+        if lot.how == How::Each {
+            grown.ones.push(((s.rule, which), place));
+            continue;
+        }
+        // By the square and not by the thing, so that none goes while you look.
+        let least_far = if lot.how == How::Clumps { EACH } else { CLUMPS };
+        if lost(model.reach * s.size) < least_far {
+            continue;
+        }
+        let Some(shape) = &model.far[(lot.how != How::Clumps) as usize] else { continue };
+        let heap = heaps.entry(model.paint.clone()).or_insert_with(|| Plain { at: vec![], up: vec![], color: vec![], faces: vec![] });
+        let first = heap.at.len() as u32;
+        // No two quite the same green.
+        let shade = if model.upright { 0.82 + (s.own % 1024) as f32 / 1024.0 * 0.36 } else { 1.0 };
+        heap.at.extend(shape.at.iter().map(|p| place.transform_point(*p)));
+        heap.up.extend(shape.up.iter().map(|n| place.rotation * *n));
+        heap.color.extend(shape.color.iter().map(|c| [c[0] * shade, c[1] * shade, c[2] * shade, c[3]]));
+        heap.faces.extend(shape.faces.iter().map(|f| f + first));
+    }
+    for (paint, heap) in heaps {
+        grown.points += heap.at.len();
+        let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, heap.at)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, heap.up)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, heap.color)
+            .with_inserted_indices(Indices::U32(heap.faces));
+        let size = mesh.get_aabb();
+        grown.heaps.push((paint, mesh, size));
+    }
+    (grown.took, grown.done) = (began.elapsed().as_secs_f32(), Some(Instant::now()));
+    grown
+}
+
+/// The things near by know where they are; before any new ones are put up, or those would be moved twice.
+fn move_along(mut growing: ResMut<Growing>, mut shifts: MessageReader<super::origin::Shifted>) {
+    let off: Vec3 = shifts.read().map(|s| s.0).sum();
+    if off != Vec3::ZERO {
+        growing.lots.values_mut().flat_map(|m| &mut m.ones).for_each(|one| one.at.translation -= off);
+    }
+}
+
+/// Have grown what is missing, nearest first, put it up when it is ready, and take away what it replaces.
 fn stand(
     mut commands: Commands,
     mut growing: ResMut<Growing>,
@@ -249,6 +374,7 @@ fn stand(
     raws: Res<Assets<Raw>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut behind: ResMut<Behind>,
+    mut tally: Local<Tally>,
 ) {
     let _watch = super::survey::watch("stand");
     let Some(plan) = plans.get(&land.plan) else { return };
@@ -257,78 +383,86 @@ fn stand(
         behind.0 = true;
         return;
     }
+    let ways = growing.ways.get_or_insert_with(|| Arc::new(Ways { rules: area.def.strewn.clone(), plan: plan.clone(), own_ground: area.def.own_ground })).clone();
     let at = eye(&area, &player);
     let wanted = lots(&land, plan, &raws, at, *origin);
     let began = Instant::now();
+    if growing.lots.is_empty() && growing.coming.is_empty() {
+        *tally = Tally { began: Some(began), ..default() };
+    }
+    let one_thread = *ONE_THREAD;
+    let mut handed = 0;
     let mut late: Vec<Lot> = vec![];
     for lot in &wanted {
         if growing.lots.contains_key(lot) {
             continue;
         }
-        if began.elapsed().as_secs_f32() > PER_FRAME {
-            late.push(*lot);
-            continue;
-        }
-        // Far off the ground is only known roughly, by larger squares.
-        let from = [lot.square.wide, FAR, FAR * 2].into_iter().find_map(|wide| {
-            let over = lot.square.under(wide);
-            Some((over, land.points(plan, &raws, over)?))
-        });
-        let Some((over, points)) = from else {
+        let ready = match growing.coming.remove(lot) {
+            Some(Coming::Ready(grown)) => Some(grown),
+            Some(Coming::Growing(mut task)) => {
+                let grown = check_ready(&mut task);
+                if grown.is_none() {
+                    growing.coming.insert(*lot, Coming::Growing(task));
+                }
+                grown
+            }
+            None if if one_thread { began.elapsed().as_secs_f32() > PER_FRAME } else { growing.coming.len() >= AT_ONCE } => None,
+            None => {
+                // Far off the ground is only known roughly, by larger squares.
+                let from = [lot.square.wide, FAR, FAR * 2].into_iter().find_map(|wide| {
+                    let over = lot.square.under(wide);
+                    Some((over, land.keep(plan, &raws, over)?))
+                });
+                from.and_then(|(over, kept)| {
+                    if one_thread {
+                        return Some(grow(*lot, over, &kept, &growing.models, &ways));
+                    }
+                    let (lot, models, ways) = (*lot, growing.models.clone(), ways.clone());
+                    let task = AsyncComputeTaskPool::get().spawn(async move { grow(lot, over, &kept, &models, &ways) });
+                    growing.coming.insert(lot, Coming::Growing(task));
+                    None
+                })
+            }
+        };
+        let Some(grown) = ready else {
             late.push(*lot);
             continue;
         };
-        let least = lot.square.least();
-        let offset = (least - over.least()).as_vec2();
-        let here = strewn(&area.def.strewn, least, lot.square.wide, |p| {
-            let mut spot = points.spot(p + offset, over.wide as f32, plan.patch);
-            // A step off the edge, or a crown would hang into what stands there.
-            if area.def.own_ground.is_some_and(|half| (least.as_vec2() + p).abs().max_element() < half + 1.0) {
-                spot.high = f32::MIN;
-            }
-            spot
-        });
-        let mut made = Made::default();
-        let corner = origin.here(least);
-        let corner = Vec3::new(corner.x, 0.0, corner.y);
-        let mut heaps: HashMap<Handle<Painted>, Plain> = default();
-        for s in &here {
-            let Some(kind) = growing.models.get(s.rule).filter(|k| !k.is_empty()) else { continue };
-            let which = s.own as usize % kind.len();
-            let model = &kind[which];
-            let mut place = place(&area.def.strewn[s.rule], model, s);
-            if lot.how == How::Each {
-                place.translation += corner;
-                made.ones.push(One { model: (s.rule, which), at: place, level: usize::MAX, parts: vec![], solid: None });
-                continue;
-            }
-            // By the square and not by the thing, so that none goes while you look.
-            let least_far = if lot.how == How::Clumps { EACH } else { CLUMPS };
-            if lost(model.reach * s.size) < least_far {
-                continue;
-            }
-            let Some(shape) = &model.far[(lot.how != How::Clumps) as usize] else { continue };
-            let heap = heaps.entry(model.paint.clone()).or_insert_with(|| Plain { at: vec![], up: vec![], color: vec![], faces: vec![] });
-            let first = heap.at.len() as u32;
-            // No two quite the same green.
-            let shade = if model.upright { 0.82 + (s.own % 1024) as f32 / 1024.0 * 0.36 } else { 1.0 };
-            heap.at.extend(shape.at.iter().map(|p| place.transform_point(*p)));
-            heap.up.extend(shape.up.iter().map(|n| place.rotation * *n));
-            heap.color.extend(shape.color.iter().map(|c| [c[0] * shade, c[1] * shade, c[2] * shade, c[3]]));
-            heap.faces.extend(shape.faces.iter().map(|f| f + first));
+        if !one_thread && handed > 0 && handed + grown.points > HANDED {
+            growing.coming.insert(*lot, Coming::Ready(grown));
+            late.push(*lot);
+            continue;
         }
-        for (paint, heap) in heaps {
-            let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
-                .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, heap.at)
-                .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, heap.up)
-                .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, heap.color)
-                .with_inserted_indices(Indices::U32(heap.faces));
-            let part = commands.spawn((InArea, Name::new("Grove"), NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(corner), Visibility::default())).id();
+        handed += grown.points;
+        tally.lots += 1;
+        tally.work += grown.took;
+        tally.longest = tally.longest.max(grown.took);
+        tally.waited = tally.waited.max(grown.done.map_or(0.0, |d| d.elapsed().as_secs_f32()));
+        let corner = origin.here(lot.square.least());
+        let corner = Vec3::new(corner.x, 0.0, corner.y);
+        let ones = grown.ones.into_iter().map(|(model, place)| One { model, at: place.with_translation(place.translation + corner), level: usize::MAX, parts: vec![], solid: None });
+        let mut made = Made { drawn: vec![], ones: ones.collect() };
+        for (paint, mesh, size) in grown.heaps {
+            let part = commands.spawn((InArea, Name::new("Grove"), FarShade, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(corner), Visibility::default())).id();
+            // Or Bevy measures it, twice, while everybody waits.
+            if let Some(size) = size {
+                commands.entity(part).insert((size, NoAutoAabb));
+            }
             made.drawn.push(part);
         }
         growing.lots.insert(*lot, made);
     }
+    if late.is_empty() && !tally.told {
+        tally.told = true;
+        info!("grove: {} lots stand after {:.1} s; {:.1} s of work, the longest {:.2} s, finished ones waited {:.2} s at most", tally.lots, tally.began.map_or(0.0, |b| b.elapsed().as_secs_f32()), tally.work, tally.longest, tally.waited);
+    }
     let keep: HashSet<Lot> = wanted.iter().copied().collect();
+    if let Some(bare) = late.iter().filter(|l| !growing.lots.keys().any(|k| k.square.overlaps(l.square))).map(|l| l.square.away(at, *origin)).min_by(f32::total_cmp) {
+        super::survey::bare(bare);
+        behind.0 = true;
+    }
+    // Nobody waits for these any more.
+    growing.coming.retain(|lot, _| keep.contains(lot));
     growing.lots.retain(|lot, made| {
         // What it gives way to may not be there yet.
         let stays = keep.contains(lot) || late.iter().any(|l| l.square.overlaps(lot.square));
@@ -341,15 +475,23 @@ fn stand(
     behind.0 |= late.iter().any(|l| l.square.away(at, *origin) < CLUMPS);
 }
 
+impl Growing {
+    /// The thick wood of what grows round a place, in the world.
+    pub(super) fn wood(&self, place: Vec3, reach: f32) -> impl Iterator<Item = Vec4> + '_ {
+        let ones = self.lots.values().flat_map(|m| &m.ones);
+        ones.map(|o| (&self.models[o.model.0][o.model.1], o))
+            .filter(move |(m, o)| o.at.translation.distance(place) < reach + m.reach * o.at.scale.x)
+            .flat_map(move |(m, o)| m.wood.near(&o.at, place, reach))
+    }
+}
+
 /// The near ones: how finely each is drawn, and whether it is solid.
-fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentArea>, player: Query<&Motion>, mut shifts: MessageReader<super::origin::Shifted>, mut turn: Local<usize>) {
+fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentArea>, player: Query<&Motion>, mut turn: Local<usize>) {
     let _watch = super::survey::watch("step");
-    let off: Vec3 = shifts.read().map(|s| s.0).sum();
     let at = eye(&area, &player);
     let Growing { models, lots, .. } = &mut *growing;
     *turn = turn.wrapping_add(1);
     for (k, one) in lots.values_mut().flat_map(|m| &mut m.ones).enumerate() {
-        one.at.translation -= off;
         // Newly made ones now, the rest by turns.
         if one.level != usize::MAX && !(k + *turn).is_multiple_of(8) {
             continue;
@@ -362,10 +504,19 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
             one.parts.drain(..).for_each(|e| commands.entity(e).despawn());
             for (mesh, paint) in &model.levels[now] {
                 let mut part = commands.spawn((InArea, Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), one.at, Visibility::default()));
-                if now == 2 {
-                    part.insert(NotShadowCaster);
+                match now {
+                    0 => _ = part.insert(NotShadowCaster),
+                    1 => (),
+                    _ => _ = part.insert(FarShade),
                 }
                 one.parts.push(part.id());
+            }
+            // The finest throw the shadow of the next: it is drawn once more for that,
+            // and nobody counts the leaves of a shadow.
+            if now == 0 {
+                for (mesh, paint) in &model.levels[1] {
+                    one.parts.push(commands.spawn((InArea, Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), one.at, SHADOW_ONLY)).id());
+                }
             }
             one.level = now;
         }

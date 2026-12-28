@@ -8,8 +8,9 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
-use super::tide::Tide;
+use super::water::Sea;
 use super::Splash;
+use super::brook::Voice;
 use super::day::Now;
 use super::wind::wind_at;
 use crate::area::CurrentArea;
@@ -89,6 +90,8 @@ fn air(
     map: Res<GroundMap>,
     ear: Single<&Transform, With<PlayerCamera>>,
     now: Option<Res<Now>>,
+    brooks: Query<(&Voice, &Transform), Without<PlayerCamera>>,
+    caves: Query<&Transform, (With<super::cave::Hollow>, Without<PlayerCamera>)>,
     mut wait: Local<f32>,
     mut ui: MessageWriter<ToUi>,
 ) {
@@ -112,6 +115,8 @@ fn air(
         .unwrap_or_default();
     let here = ear.translation;
     let square = (here.xz() / SQUARE).round().as_ivec2();
+    // The land has one stream; of several, the loudest.
+    let water = brooks.iter().map(|(voice, at)| voice.from(here - at.translation)).max_by(|a, b| (a.fall + a.brook).total_cmp(&(b.fall + b.brook))).unwrap_or_default();
     // Crickets sing where there is grass all round, out of the salt.
     let around = |r: f32| (0..8).map(move |i| (r, i as f32 * std::f32::consts::FRAC_PI_4));
     let turf: f32 = around(5.0)
@@ -129,12 +134,17 @@ fn air(
         indoors: area.room_at(here).map_or(0.0, |_| {
             let out = (0..8).filter(|i| area.room_at(here + Vec3::new((*i as f32 * std::f32::consts::FRAC_PI_4).cos(), 0.0, (*i as f32 * std::f32::consts::FRAC_PI_4).sin()) * 0.9).is_none()).count();
             1.0 - out as f32 * 0.06
-        }),
+        }).max(caves.iter().map(|at| 0.9 * super::cave::Hollow::inside(here - at.translation)).fold(0.0, f32::max)),
         facing: ear.forward().to_array(),
         sea,
         sea_way: lean.normalize_or(Vec3::NEG_Z).to_array(),
         // Short when it pulls every way at once.
         sea_wide: 1.0 - (lean / sum.max(1e-6)).length().min(1.0),
+        fall: water.fall,
+        fall_way: water.fall_way.to_array(),
+        brook: water.brook,
+        brook_way: water.brook_way.to_array(),
+        brook_wide: water.brook_wide,
         fire,
         fire_way,
         wind: wind_at(here, time.elapsed_secs_wrapped()).xz().length() * 0.5 + (here.y * 0.02).clamp(0.0, 0.6),
@@ -144,8 +154,7 @@ fn air(
 
 fn footsteps(
     map: Res<GroundMap>,
-    area: Res<CurrentArea>,
-    tide: Res<Tide>,
+    water: Sea,
     space: SpatialQuery,
     player: Query<(Entity, &Motion), With<Player>>,
     ear: Single<&Transform, With<PlayerCamera>>,
@@ -176,7 +185,7 @@ fn footsteps(
     let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(!LOOSE);
     let under = space.cast_ray(feet + Vec3::Y * 0.3, Dir3::NEG_Y, 0.8, true, &filter);
     let name = under.and_then(|h| parents.get(h.entity).ok()).and_then(|p| names.get(p.get()).ok()).map_or("", |n| n.as_str());
-    let deep = tide.level(&area).is_some_and(|sea| feet.y < sea + 0.03);
+    let deep = water.here(feet).is_some_and(|(_, level)| feet.y < level + 0.03);
     let what = if deep && (name == "Ground" || name.is_empty()) {
         "step_water"
     } else if name == "Ground" {
@@ -217,13 +226,11 @@ fn splashes(
 /// Things that stop suddenly have hit something.
 fn knocks(
     ear: Single<&Transform, With<PlayerCamera>>,
-    area: Res<CurrentArea>,
-    tide: Res<Tide>,
+    water: Sea,
     things: Query<(Entity, &RigidBody, &Transform, &LinearVelocity, &ComputedMass, Has<super::loose::Loose>), Without<Sleeping>>,
     mut before: Local<HashMap<Entity, Vec3>>,
     mut ui: MessageWriter<ToUi>,
 ) {
-    let sea = tide.level(&area).unwrap_or(-1000.0);
     let was = std::mem::take(&mut *before);
     for (thing, kind, at, vel, mass, wooden) in &things {
         if *kind != RigidBody::Dynamic {
@@ -233,7 +240,7 @@ fn knocks(
         let Some(old) = was.get(&thing) else { continue };
         // A throw also changes the speed, but upwards in size, not down.
         let jolt = (*old - vel.0).length();
-        if jolt < 1.3 || vel.length() > old.length() || at.translation.y < sea {
+        if jolt < 1.3 || vel.length() > old.length() || water.here(at.translation).is_some_and(|(_, level)| at.translation.y < level) {
             continue;
         }
         let (gain, way) = heard(&ear, at.translation, 7.0);

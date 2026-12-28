@@ -69,9 +69,12 @@ fn touch(
     }
     if (all || !same(&feet, &walked, 0.00003))
         && let Some(land) = land
-        && let Some(mut ground) = painted.get_mut(&land.0)
     {
         *walked = feet;
-        ground.extension.surface.near = feet;
+        for paint in &land.0 {
+            if let Some(mut ground) = painted.get_mut(paint) {
+                ground.extension.surface.near = feet;
+            }
+        }
     }
 }

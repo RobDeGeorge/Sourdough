@@ -20,10 +20,11 @@ use serde::{Deserialize, Serialize};
 use super::beam::beam_mesh;
 use super::day::Now;
 use super::flight::FASTEST;
-use super::ship::Ship;
+use super::ship::{Aboard, Ship};
 use super::water::{OceanMaterial, Sea};
 use crate::area::CurrentArea;
-use crate::player::Player;
+use crate::messages::ToUi;
+use crate::player::{Player, PlayerIntent};
 use crate::recipes::Recipe;
 use crate::state::AppState;
 use crate::switches::{Switch, Switches, switched_on};
@@ -117,6 +118,14 @@ impl ShipLampRecipe {
         (tip, (high / tip.sin()).clamp(14.0, self.far.max(14.0)))
     }
 
+    /// What it gives where it lands: the full strength only from high up and on something far off. A slope
+    /// close in front fills half the view, and would be a white disc in the night.
+    fn strength(&self, high: f32, far: f32) -> f32 {
+        let up = ((high - 3.0) / 12.0).clamp(0.0, 1.0);
+        let off = ((far - 25.0) / 115.0).clamp(0.0, 1.0);
+        self.lands[0].lerp(self.lands[1], up * off * off.sqrt())
+    }
+
     /// Never fuller than it is wide.
     fn cone(&self) -> (f32, f32) {
         (self.cone[0].min(self.cone[1] - 0.01), self.cone[1])
@@ -175,7 +184,8 @@ struct Shine {
     /// The cosine of how wide; how high the ground is where it lands; what is left
     /// looking along it, and standing in it.
     size: Vec4,
-    color: LinearRgba,
+    /// Its colour, and how far until something solid stands in its way.
+    color: Vec4,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone, Default)]
@@ -227,6 +237,26 @@ struct NoseLamp {
     high: f32,
     /// How far off it lands, and how strong it is made for that: a wall close by is not burnt white.
     lands: f32,
+    /// How far any of it gets at all: its light does not go on behind a cliff.
+    gets: f32,
+}
+
+/// Her lamp burns with the others, by the hour, until somebody at the controls says otherwise.
+#[derive(Resource, Default)]
+struct ByHand(Option<bool>);
+
+impl ByHand {
+    /// How bright it burns, 0 to 1, when the lamps of the hour burn so bright.
+    fn lit(&self, hour: f32) -> f32 {
+        self.0.map_or(hour, f32::from)
+    }
+
+    /// The other way from how it is. What the hour would do anyway is left to the hour again.
+    fn turn(&mut self, hour: f32) {
+        let by_itself = hour > 0.3;
+        let on = self.lit(hour) <= 0.3;
+        self.0 = (on != by_itself).then_some(on);
+    }
 }
 
 pub struct ShipLightsPlugin;
@@ -234,9 +264,19 @@ pub struct ShipLightsPlugin;
 impl Plugin for ShipLightsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((MaterialPlugin::<JetMaterial>::default(), MaterialPlugin::<ShineMaterial>::default()))
-            .add_systems(Update, (fit, shine.run_if(resource_exists::<Now>).run_if(switched_on("ship_lamp"))).run_if(in_state(AppState::Playing)))
+            .init_resource::<ByHand>()
+            .add_systems(OnEnter(AppState::Loading), |mut by_hand: ResMut<ByHand>| by_hand.0 = None)
+            .add_systems(Update, (fit, by_hand.before(shine).run_if(resource_exists::<Now>).run_if(switched_on("ship_lamp")), shine.run_if(resource_exists::<Now>).run_if(switched_on("ship_lamp"))).run_if(in_state(AppState::Playing)))
             // Where the pods have just been turned to, or the jets would trail behind.
             .add_systems(PostUpdate, (blow.run_if(switched_on("ship_jets")), hang.run_if(switched_on("ship_lamp")), on_the_sea).after(TransformSystems::Propagate).run_if(in_state(AppState::Playing)));
+    }
+}
+
+/// F, or L, at the controls: `hands_full` in ship.rs makes light of both.
+fn by_hand(intent: Res<PlayerIntent>, aboard: Res<Aboard>, now: Res<Now>, mut by_hand: ResMut<ByHand>, mut ui: MessageWriter<ToUi>) {
+    if aboard.seated() && intent.light {
+        by_hand.turn(now.lamps[0]);
+        ui.write(ToUi::Sound { what: "knock_light", gain: 0.14, way: [0.0, -1.0, 0.0] });
     }
 }
 
@@ -298,7 +338,7 @@ fn fit(
                 ))
                 .id();
             let beam = commands.spawn((NotShadowCaster, Mesh3d(cone.clone()), MeshMaterial3d(paint.clone()), Transform::default(), Visibility::Inherited, ChildOf(pivot))).id();
-            commands.entity(pivot).insert((Switch::new("ship_lamp"), NoseLamp { light, beam, paint, high: 0.0, lands: 14.0 }));
+            commands.entity(pivot).insert((Switch::new("ship_lamp"), NoseLamp { light, beam, paint, high: 0.0, lands: 14.0, gets: 0.0 }));
         }
     }
 }
@@ -311,9 +351,15 @@ fn in_its_way(middle: f32, beside: [f32; 4]) -> f32 {
     (side.powf(0.7) * middle.max(1.0).powf(0.3)).max(14.0)
 }
 
+/// How far any of the light gets, of `whole`: as far as the freest of its rays, and a little into what stops that,
+/// for a wall is lit unevenly deep. With one ray free it is as if nothing were there.
+fn gets_to(rays: [Option<f32>; 5], whole: f32) -> f32 {
+    rays.into_iter().map(|r| r.map_or(whole, |r| r * 1.15 + 1.5)).fold(0.0, f32::max).min(whole)
+}
+
 /// Her lamp burns when the others do, and looks for the ground.
 fn shine(
-    now: Res<Now>,
+    (now, by_hand): (Res<Now>, Res<ByHand>),
     area: Res<CurrentArea>,
     time: Res<Time>,
     ships: Query<&Ship>,
@@ -326,7 +372,7 @@ fn shine(
 ) {
     let Some(craft) = ships.iter().next().map(Ship::craft) else { return };
     let recipe = &area.recipes.ship_lamp;
-    let lit = now.lamps[0];
+    let lit = by_hand.lit(now.lamps[0]);
     let from = craft.pos + Vec3::Y;
     let filter = SpatialQueryFilter::from_excluded_entities([*player]).with_mask(LayerMask::DEFAULT);
     for (mut lamp, mut at, was, mut seen) in &mut lamps {
@@ -345,15 +391,23 @@ fn shine(
         // so that passing between trees does not make it flicker.
         let ray = |way: Dir3| space.cast_ray(was.translation(), way, far, true, &filter).map_or(far, |h| h.distance);
         let aside = recipe.cone().1 * 0.5;
-        let beside = [Quat::from_rotation_y(aside), Quat::from_rotation_y(-aside), Quat::from_rotation_x(aside), Quat::from_rotation_x(-aside)]
-            .map(|turn| ray(Dir3::new(was.rotation() * turn * Vec3::NEG_Z).unwrap_or(was.forward())));
+        let sides = [Quat::from_rotation_y(aside), Quat::from_rotation_y(-aside), Quat::from_rotation_x(aside), Quat::from_rotation_x(-aside)]
+            .map(|turn| Dir3::new(was.rotation() * turn * Vec3::NEG_Z).unwrap_or(was.forward()));
+        let beside = sides.map(ray);
+        let stops = |way: Dir3| space.cast_ray(was.translation(), way, recipe.reach, true, &filter).map(|h| h.distance);
+        let [a, b, c, d] = sides.map(stops);
+        let gets = gets_to([stops(was.forward()), a, b, c, d], recipe.reach);
+        // The first time at once. Then as it dims: quickly shorter, slowly longer.
+        let quick = if gets < lamp.gets { 6.0 } else { 1.2 };
+        lamp.gets = if lamp.gets == 0.0 { gets } else { lamp.gets + (gets - lamp.gets) * (1.0 - (-quick * time.delta_secs()).exp()) };
         let nearest = in_its_way(ray(was.forward()), beside);
         let quick = if nearest < lamp.lands { 6.0 } else { 1.2 };
         lamp.lands += (nearest - lamp.lands) * (1.0 - (-quick * time.delta_secs()).exp());
         let far = lamp.lands;
         if let Ok(mut light) = lights.get_mut(lamp.light) {
-            let lands = recipe.lands[0].lerp(recipe.lands[1], ((high - 3.0) / 12.0).clamp(0.0, 1.0));
+            let lands = recipe.strength(high, far);
             light.intensity = 4.0 * std::f32::consts::PI * lands * far * far * lit;
+            light.range = lamp.gets;
         }
         if let Ok(mut beam) = beams.get_mut(lamp.beam) {
             beam.set_if_neq(if lit > 0.3 { Visibility::Inherited } else { Visibility::Hidden });
@@ -362,8 +416,9 @@ fn shine(
 }
 
 /// Tell the beam where the lamp has just been turned to.
-fn hang(now: Option<Res<Now>>, area: Res<CurrentArea>, lamps: Query<(&NoseLamp, &GlobalTransform)>, mut paints: ResMut<Assets<ShineMaterial>>) {
-    let lit = now.map_or(0.0, |n| n.lamps[0]);
+fn hang(now: Option<Res<Now>>, by_hand: Res<ByHand>, area: Res<CurrentArea>, lamps: Query<(&NoseLamp, &GlobalTransform)>, mut paints: ResMut<Assets<ShineMaterial>>) {
+    let hour = now.map_or(0.0, |n| n.lamps[0]);
+    let lit = by_hand.lit(hour);
     if lit <= 0.3 {
         return;
     }
@@ -376,23 +431,25 @@ fn hang(now: Option<Res<Now>>, area: Res<CurrentArea>, lamps: Query<(&NoseLamp, 
         // The cone comes to a point a little behind the glass.
         let point = at.translation() - along * (GLASS / none.tan());
         paint.shine = Shine {
-            lamp: point.extend(recipe.haze * (lit - 0.3) / 0.7),
+            // By day the air shows next to nothing of it.
+            lamp: point.extend(recipe.haze * (lit - 0.3) / 0.7 * (0.12 + 0.88 * hour.clamp(0.0, 1.0))),
             along: along.extend(recipe.beam),
             size: Vec4::new(none.cos(), at.translation().y - lamp.high - 1.0, recipe.haze_along, recipe.haze_within),
-            color: LinearRgba::rgb(red, green, blue),
+            // It ends where the lamp lands, a little into it, so that no gap shows before a slope.
+            color: Vec4::new(red, green, blue, GLASS / none.tan() + lamp.lands * 1.06 + 0.5),
         };
     }
 }
 
 /// The sea is lit in its own shader, which has to be told; also when the lamp goes out.
 fn on_the_sea(
-    now: Option<Res<Now>>,
+    (now, by_hand): (Option<Res<Now>>, Res<ByHand>),
     area: Option<Res<CurrentArea>>,
     switches: Res<Switches>,
     lamps: Query<(&NoseLamp, &GlobalTransform)>,
     mut seas: ResMut<Assets<OceanMaterial>>,
 ) {
-    let lit = now.map_or(0.0, |n| n.lamps[0]);
+    let lit = by_hand.lit(now.map_or(0.0, |n| n.lamps[0]));
     let mut beam = [Vec4::ZERO; 3];
     if let (Some(area), Some((lamp, at))) = (area, lamps.iter().next())
         && lit > 0.02
@@ -402,7 +459,7 @@ fn on_the_sea(
         beam = [
             at.translation().extend(lamp.lands * lamp.lands * lit * recipe.on_water),
             at.forward().as_vec3().extend(recipe.cone().1.cos()),
-            Vec3::from(recipe.warm).extend(0.0),
+            Vec3::from(recipe.warm).extend(lamp.gets),
         ];
     }
     let old: Vec<_> = seas.iter().filter(|(_, sea)| sea.beam() != beam).map(|(id, _)| id).collect();
@@ -457,6 +514,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_key_turns_it_the_other_way_whatever_the_hour() {
+        let mut lamp = ByHand::default();
+        assert_eq!((lamp.lit(1.0), lamp.lit(0.0)), (1.0, 0.0));
+        lamp.turn(1.0);
+        assert_eq!(lamp.lit(1.0), 0.0);
+        lamp.turn(1.0);
+        // On again, and by day it goes out by itself.
+        assert_eq!((lamp.lit(1.0), lamp.lit(0.0)), (1.0, 0.0));
+        lamp.turn(0.0);
+        assert_eq!((lamp.lit(0.0), lamp.lit(1.0)), (1.0, 1.0));
+        lamp.turn(0.0);
+        assert_eq!(lamp.lit(0.0), 0.0);
+    }
+
+    #[test]
+    fn it_does_not_shine_through_a_cliff() {
+        let behind = gets_to([Some(12.0), Some(11.0), Some(14.0), Some(13.0), Some(9.0)], 420.0);
+        assert!((14.0..19.0).contains(&behind), "{behind}");
+        // Past a tree, or over flat ground, it goes on.
+        assert_eq!(gets_to([Some(12.0), None, Some(14.0), Some(300.0), Some(9.0)], 420.0), 420.0);
+    }
+
+    #[test]
     fn the_lamp_finds_the_ground_ahead() {
         let mut r = crate::recipes::from_file::<ShipLampRecipe>();
         assert!(r.bounds().iter().all(|(v, least, most)| (*least..=*most).contains(&**v)));
@@ -468,6 +548,16 @@ mod tests {
             assert!(tip < 0.17, "from behind, her nose hides it");
         }
         assert!((0..150).all(|h| r.aim(h as f32).1 < r.reach * 0.6));
+    }
+
+    #[test]
+    fn a_slope_close_in_front_is_no_white_disc() {
+        let r = crate::recipes::from_file::<ShipLampRecipe>();
+        assert_eq!(r.strength(20.0, r.aim(20.0).1), r.lands[1], "over the open sea as ever");
+        assert!(r.strength(20.0, 35.0) < r.lands[0] * 1.3, "{}", r.strength(20.0, 35.0));
+        assert!(r.strength(20.0, 70.0) < r.lands[1] * 0.45);
+        assert!((14..230).all(|m| r.strength(20.0, m as f32) <= r.strength(20.0, m as f32 + 1.0)));
+        assert_eq!(r.strength(1.5, 200.0), r.lands[0]);
     }
 
     #[test]

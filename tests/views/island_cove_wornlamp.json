@@ -1,0 +1,120 @@
+[
+ {
+  "name": "b-cave-off",
+  "pos": [
+   -15.6,
+   6.0,
+   180
+  ],
+  "target": [
+   -13,
+   5.3,
+   170
+  ],
+  "hour": 22
+ },
+ {
+  "name": "c-cave-lamp",
+  "pos": [
+   -15.6,
+   6.0,
+   180
+  ],
+  "target": [
+   -13,
+   5.3,
+   170
+  ],
+  "hour": 22,
+  "worn": true
+ },
+ {
+  "name": "d-deep-lamp",
+  "pos": [
+   -18,
+   4.0,
+   159
+  ],
+  "target": [
+   -21,
+   2.7,
+   150
+  ],
+  "hour": 22,
+  "worn": true
+ },
+ {
+  "name": "e-wall-lamp",
+  "pos": [
+   -16,
+   6.0,
+   187
+  ],
+  "target": [
+   -18.5,
+   5.7,
+   184
+  ],
+  "hour": 22,
+  "worn": true
+ },
+ {
+  "name": "f-night-path",
+  "pos": [
+   -14.5,
+   6,
+   201
+  ],
+  "target": [
+   -16,
+   5.2,
+   190
+  ],
+  "hour": 23,
+  "worn": true
+ },
+ {
+  "name": "g-by-day",
+  "pos": [
+   -14.5,
+   6,
+   201
+  ],
+  "target": [
+   -16,
+   5.2,
+   190
+  ],
+  "hour": 13
+ },
+ {
+  "name": "h-feet",
+  "pos": [
+   -15.6,
+   6.0,
+   180
+  ],
+  "target": [
+   -15.2,
+   4.3,
+   178.6
+  ],
+  "hour": 22,
+  "worn": true
+ },
+ {
+  "name": "i-wall-close",
+  "pos": [
+   -16.8,
+   5.9,
+   186
+  ],
+  "target": [
+   -18.5,
+   5.7,
+   184
+  ],
+  "hour": 22,
+  "worn": true
+ }
+]

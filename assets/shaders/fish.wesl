@@ -95,6 +95,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let H = normalize(L + V + vec3<f32>(0.0, 1e-5, 0.0));
     let nh = max(dot(N, H), 0.0);
     c += sun * mirror * (pow(nh, 240.0 * (1.2 - rough)) * 5.0 + pow(nh, 22.0) * 0.30);
+    // What one sees of a shoal: whoever leans over in a turn throws the light from above back at once, all its
+    // side. Upright it stays dull; so the flash runs through them as they turn.
+    let tips = smoothstep(0.10, 0.62, N.y) * step(0.3, mirror);
+    c += (sky_light(vec3<f32>(0.0, 1.0, 0.0)) * left * 0.55 + sun * 0.42) * tips * mirror;
+    // The back is darker than the water it is seen against.
+    c *= 1.0 - 0.72 * smoothstep(0.35, 0.85, N.y) * (1.0 - step(0.3, mirror));
 
     var alpha = 1.0;
     if eye_under(p) <= 0.0 {

@@ -9,6 +9,8 @@
 use bevy::prelude::*;
 use serde::Deserialize;
 
+use super::wood::Wood;
+
 /// What may stand where: `strewn` in an area's `area.json`.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Rule {
@@ -36,6 +38,11 @@ pub struct Rule {
     /// Groves with open land between, so many metres across; 0 is evenly.
     #[serde(default)]
     pub groves: f32,
+    /// Only in this wood, and in none of those.
+    #[serde(default)]
+    pub within: Option<Wood>,
+    #[serde(default)]
+    pub without: Vec<Wood>,
 }
 
 fn gentle() -> f32 {
@@ -65,7 +72,7 @@ pub struct Stands {
 }
 
 /// Well mixed, from whole numbers of any size.
-fn number(x: i32, z: i32, salt: u32) -> u32 {
+pub(super) fn number(x: i32, z: i32, salt: u32) -> u32 {
     let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (z as u32).wrapping_mul(0x85EB_CA77).rotate_left(13) ^ salt.wrapping_mul(0xC2B2_AE3D);
     for _ in 0..2 {
         h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
@@ -74,7 +81,7 @@ fn number(x: i32, z: i32, salt: u32) -> u32 {
     h ^ (h >> 15)
 }
 
-fn share(n: u32) -> f32 {
+pub(super) fn share(n: u32) -> f32 {
     (n >> 8) as f32 / (1u32 << 24) as f32
 }
 
@@ -113,6 +120,10 @@ pub fn strewn(rules: &[Rule], least: IVec2, wide: i32, ground: impl Fn(Vec2) -> 
                 if at.min_element() < 0.0 || at.max_element() >= wide as f32 {
                     continue;
                 }
+                let place = least.as_vec2() + at;
+                if rule.within.is_some_and(|w| !w.holds(place)) || rule.without.iter().any(|w| w.holds(place)) {
+                    continue;
+                }
                 let spot = ground(at);
                 let steep = spot.up.xz().length() / spot.up.y.max(0.01);
                 let likes: f32 = spot.cover.iter().zip(rule.on).map(|(there, wants)| there * wants).sum();
@@ -142,7 +153,7 @@ mod tests {
     use super::*;
 
     fn pines() -> Rule {
-        Rule { kind: "pine".into(), apart: 4.5, share: 1.0, on: [0.0, 1.0, 0.0], high: [2.0, 60.0], steep: 0.6, least_steep: 0.0, size: [0.75, 1.3], sunk: 0.0, groves: 0.0 }
+        Rule { kind: "pine".into(), apart: 4.5, share: 1.0, on: [0.0, 1.0, 0.0], high: [2.0, 60.0], steep: 0.6, least_steep: 0.0, size: [0.75, 1.3], sunk: 0.0, groves: 0.0, within: None, without: vec![] }
     }
 
     fn meadow(_: Vec2) -> Spot {

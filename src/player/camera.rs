@@ -75,7 +75,11 @@ fn light_grid() -> ClusterConfig {
     }
 }
 
-fn spawn_camera(mut commands: Commands, area: Res<crate::area::CurrentArea>) {
+fn spawn_camera(
+    mut commands: Commands,
+    area: Res<crate::area::CurrentArea>,
+    #[cfg(not(target_arch = "wasm32"))] switches: Res<crate::switches::Switches>,
+) {
     let camera = commands.spawn((
         InArea,
         PlayerCamera::default(),
@@ -99,6 +103,13 @@ fn spawn_camera(mut commands: Commands, area: Res<crate::area::CurrentArea>) {
         }),
     )).id();
     commands.entity(camera).insert(light_grid());
+    // The processor writes the draw lists, not the card: `world/blocks.rs`.
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::world::blocks::lists(&switches) {
+        commands.entity(camera).insert(bevy::render::view::NoIndirectDrawing);
+        // With a camera beside it that draws nothing, or the sizes for the lamps' shadows are not noted down.
+        commands.spawn((InArea, Camera { is_active: false, order: -1, ..default() }));
+    }
 }
 
 /// Movement runs at a fixed rate; draw the body partway between the last two

@@ -14,6 +14,7 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
 use super::boat::BOAT;
+use super::grove::Growing;
 use super::timber::{self, Timber};
 use super::day::Now;
 use super::flight::{Craft, EDGE, FASTEST, Felt, Footing, Helm, Rest};
@@ -128,7 +129,7 @@ struct Seen(f32, f32);
 
 /// Getting in or out. `at` runs along `WHEN`, one way or the other.
 #[derive(Resource, Default)]
-struct Aboard {
+pub(super) struct Aboard {
     ship: Option<Entity>,
     at: f32,
     leaving: bool,
@@ -140,7 +141,7 @@ struct Aboard {
 }
 
 impl Aboard {
-    fn seated(&self) -> bool {
+    pub(super) fn seated(&self) -> bool {
         self.ship.is_some() && !self.leaving && self.at >= WHEN[4]
     }
 }
@@ -368,6 +369,8 @@ fn ashore(space: &SpatialQuery, me: Entity, ship: &Transform, sea: Option<f32>) 
 /// Aboard, both hands are busy: nothing is thrown or picked up.
 fn hands_full(mut intent: ResMut<PlayerIntent>, mode: Single<&MoveMode, With<Player>>) {
     if **mode == MoveMode::Ride {
+        // F has nothing to throw here, so it is the key for light.
+        intent.light |= intent.throw;
         (intent.throw, intent.grab, intent.jump) = (false, false, false);
     }
 }
@@ -481,7 +484,7 @@ fn fly(
     player: Single<(Entity, &Motion), With<Player>>,
     mut ships: Query<(Entity, &mut Ship, &mut Transform)>,
     (mut splashes, mut dusts, mut ui): (MessageWriter<Splash>, MessageWriter<Dust>, MessageWriter<ToUi>),
-    trees: Query<(&Timber, &GlobalTransform)>,
+    (grown, trees): (Option<Res<Growing>>, Query<(&Timber, &GlobalTransform)>),
 ) {
     let (me, body) = *player;
     let (dt, t) = (time.delta_secs(), time.elapsed_secs());
@@ -523,8 +526,9 @@ fn fly(
                     }
                 }
             }
+            // What grows on the land, and the trees that came with the scene.
             let (round, reach) = (ship.craft.pos, timber::REACH + 1.0);
-            let mut wood = vec![];
+            let mut wood: Vec<Vec4> = grown.iter().flat_map(|g| g.wood(round, reach)).collect();
             for (tree, at) in &trees {
                 if at.translation().distance(round) < 30.0 {
                     wood.extend(tree.near(&at.compute_transform(), round, reach));

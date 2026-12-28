@@ -1,0 +1,149 @@
+{
+ "_about": "Old oaks for the slope beyond the stream (the owner's note 38). Metres. boughs.to: how high the trunk itself goes, as a share of the tree; from: where on it the first limb leaves; up: how steeply the lowest and the highest limbs rise; forks: how many from each limb, and from those, and so on; kink: how crooked.",
+ "all": {
+  "bark": "oak",
+  "leaves": "Leaf_Oak",
+  "tall": 12.5,
+  "stout": 0.62,
+  "taper": 0.55,
+  "foot": 0.5,
+  "flutes": 0.55,
+  "twist": 0.03,
+  "crooked": 0.22,
+  "lean": 0.02,
+  "burls": 5,
+  "sway": 0.3,
+  "sides": 40,
+  "boughs": {
+   "many": 7,
+   "from": 0.42,
+   "to": 0.46,
+   "up": [
+    0.3,
+    1.7
+   ],
+   "long": 6.6,
+   "stout": [
+    0.42,
+    0.62
+   ],
+   "kink": 0.24,
+   "rise": 0.3,
+   "sag": 0.35,
+   "thin": 0.42,
+   "clear": 2.3,
+   "forks": [
+    5,
+    4,
+    4
+   ]
+  },
+  "crown": {
+   "from": 0.3,
+   "wide": 8,
+   "sprays": 19,
+   "loose": 0.2,
+   "hang": 0.05,
+   "long": 0.46,
+   "broad": 0.7,
+   "mid": 0.36,
+   "mid_size": 1.6,
+   "far": 0.4,
+   "far_size": 1.7,
+   "last": 0.1,
+   "last_size": 3.0,
+   "cards": 3
+  },
+  "leaf": [
+   [
+    0.026,
+    0.042,
+    0.014
+   ],
+   [
+    0.082,
+    0.118,
+    0.032
+   ],
+   [
+    0.165,
+    0.19,
+    0.055
+   ]
+  ],
+  "brown": 0.006,
+  "far_bark": [
+   0.085,
+   0.07,
+   0.055
+  ]
+ },
+ "trees": [
+  {
+   "name": "the giant, to stand under",
+   "seed": 4,
+   "tall": 14.5,
+   "stout": 1.15,
+   "foot": 0.42,
+   "burls": 11,
+   "sides": 56,
+   "boughs": {
+    "many": 8,
+    "long": 8.6,
+    "from": 0.45,
+    "to": 0.36,
+    "up": [
+     0.12,
+     1.5
+    ],
+    "kink": 0.3
+   },
+   "crown": {
+    "wide": 11,
+    "long": 0.56,
+    "sprays": 11
+   }
+  },
+  {
+   "name": "broad and low",
+   "seed": 9,
+   "tall": 10,
+   "boughs": {
+    "up": [
+     0.1,
+     1.2
+    ],
+    "long": 7.2
+   }
+  },
+  {
+   "name": "upright, in its prime",
+   "seed": 14,
+   "tall": 15,
+   "stout": 0.55,
+   "boughs": {
+    "many": 9,
+    "to": 0.62,
+    "up": [
+     0.45,
+     2.2
+    ],
+    "long": 5.6,
+    "kink": 0.18
+   }
+  },
+  {
+   "name": "leaning, bent by the wind",
+   "seed": 23,
+   "tall": 9.5,
+   "stout": 0.48,
+   "lean": 0.16,
+   "crooked": 0.5,
+   "boughs": {
+    "many": 6,
+    "long": 5.6,
+    "kink": 0.32
+   }
+  }
+ ]
+}

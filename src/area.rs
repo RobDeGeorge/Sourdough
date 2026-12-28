@@ -20,10 +20,13 @@ use crate::switches::Switches;
 use crate::world::tune::{Tune, Tuned};
 
 const FIRST_AREA: &str = "twinmoon_cove";
+/// The island the cove lies in. With the switch `island` on, whoever goes to the cove comes here.
+#[cfg(not(target_arch = "wasm32"))]
+const ISLAND: &str = "island_cove";
 pub const FIRST_SPAWN: &str = "start";
 /// Shaders that others import. Nothing is drawn before these are here: a shader
 /// that cannot find its import complains, and what it paints comes late.
-const SHARED_SHADERS: [&str; 4] = ["shaders/air.wesl", "shaders/cloud.wesl", "shaders/sea_life.wesl", "shaders/skin.wesl"];
+const SHARED_SHADERS: [&str; 5] = ["shaders/air.wesl", "shaders/bed.wesl", "shaders/cloud.wesl", "shaders/sea_life.wesl", "shaders/skin.wesl"];
 
 /// `area.json`: what the place is called and how it feels.
 #[derive(Asset, TypePath, Debug, Clone, Deserialize)]
@@ -43,9 +46,22 @@ pub struct AreaDef {
     /// from its middle to its edges. Made by `blender/set_in.py`.
     #[serde(default)]
     pub own_ground: Option<f32>,
+    /// The place that was set into it, by its own name. It lies there with the same coordinates, so
+    /// what was left in that place is found here too: `is_here`.
+    #[serde(default)]
+    pub holds: Option<String>,
     /// What stands on that land, and where it likes to: `world/strewn.rs`.
     #[serde(default)]
     pub strewn: Vec<crate::world::strewn::Rule>,
+    /// Where trees stand so close that needles lie there and no grass grows: `world/wood.rs`.
+    #[serde(default)]
+    pub wood: Option<crate::world::wood::Wood>,
+    /// The floor under the redwoods: their litter, sorrel and fern instead of turf.
+    #[serde(default)]
+    pub grove: Option<crate::world::wood::Wood>,
+    /// Whether thorn trees and heather grow on that land: `world/heath.rs`.
+    #[serde(default)]
+    pub heaths: Option<crate::world::heath::HeathRule>,
     pub gulls: Option<GullsDef>,
     #[serde(default)]
     pub fireflies: Option<FirefliesDef>,
@@ -59,6 +75,51 @@ pub struct AreaDef {
     /// Where the ship stands: `src/world/ship.rs`.
     #[serde(default)]
     pub ship: Option<ShipDef>,
+}
+
+impl AreaDef {
+    /// Is this place, called `id`, `area` itself, or was that one set into it?
+    pub fn has(&self, id: &str, area: &str) -> bool {
+        id == area || self.holds.as_deref() == Some(area)
+    }
+
+    /// The place set into this one, if there is one.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub fn held(&self) -> Option<Held> {
+        Some(Held { area: self.holds.clone()?, half: self.own_ground? })
+    }
+}
+
+/// A place that lies within a larger one, at the same coordinates. What is left on its ground is
+/// written down under its own name, so it is found from there and from here, whichever one opens.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+#[derive(Debug, Clone, PartialEq)]
+pub struct Held {
+    pub area: String,
+    /// Metres from the middle to the edges of its ground. Past that it had other land.
+    half: f32,
+}
+
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+impl Held {
+    #[cfg(test)]
+    pub fn new(area: &str, half: f32) -> Self {
+        Self { area: area.into(), half }
+    }
+
+    fn ground(&self, at: [f32; 3]) -> bool {
+        at[0].abs().max(at[2].abs()) <= self.half
+    }
+
+    /// The name to write beside something left `at` a spot of the place `id`.
+    pub fn name<'a>(held: Option<&'a Self>, id: &'a str, at: [f32; 3]) -> &'a str {
+        held.filter(|h| h.ground(at)).map_or(id, |h| &h.area)
+    }
+
+    /// Does something with the name `area` beside it, left `at` a spot, belong to the place `id`?
+    pub fn is_here(held: Option<&Self>, id: &str, area: &str, at: [f32; 3]) -> bool {
+        area == id || held.is_some_and(|h| h.area == area && h.ground(at))
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -383,7 +444,6 @@ pub struct Spot {
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub struct LoreEntry {
     pub speaker: String,
-    pub prompt: String,
     #[serde(default)]
     pub lines: Vec<String>,
 }
@@ -455,6 +515,95 @@ fn unpack_base64(text: &str) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_left_in_the_cove_is_found_on_the_island() {
+        let held = island().held();
+        let here = |area: &str, x: f32| Held::is_here(held.as_ref(), "island_cove", area, [x, 5.0, -20.0]);
+        assert!(here("twinmoon_cove", 12.0) && here("island_cove", 180.0));
+        assert!(!here("twinmoon_cove", 90.0), "there is other land now");
+        assert!(!here("workshop", 12.0));
+    }
+
+    fn island() -> AreaDef {
+        serde_json::from_str(r#"{"name": "The Island", "own_ground": 60.0, "holds": "twinmoon_cove"}"#).unwrap()
+    }
+
+    /// Where the owner's 27 notes were left, until 27 December: x, height, z.
+    const NOTES: [[f32; 3]; 27] = [
+        [-8.0, 4.6, 16.4], [-19.3, 5.4, 14.6], [-10.0, 2.3, -2.7], [-1.7, 3.4, 7.9], [21.5, 8.2, 34.0], [16.3, 8.1, 26.9], [5.2, 4.8, 8.3],
+        [-14.0, 8.0, 3.4], [0.4, 8.0, 46.9], [0.6, 11.0, 38.8], [-10.2, 26.2, 4.8], [27.2, 13.1, 29.9], [-27.1, 6.5, -38.5], [10.7, 8.2, 12.2],
+        [12.3, 7.7, 10.2], [-13.2, 4.0, 9.2], [-1.3, 2.9, 3.3], [-0.3, 3.0, 2.9], [-8.7, 3.7, 9.4], [-5.5, 5.6, 7.2], [2.3, 3.9, 4.7],
+        [-2.0, 2.7, -15.1], [9.5, 8.2, 13.6], [-29.8, 10.3, 8.9], [-31.9, 63.0, -22.8], [-1.4, 18.2, 15.1], [0.2, 74.6, 42.2],
+    ];
+
+    /// The island's middle is the cove's own ground, point for point: `ground` in blender/set_in.py.
+    #[test]
+    fn every_note_so_far_lies_on_ground_that_is_the_same() {
+        let held = island().held();
+        for at in NOTES {
+            assert!(Held::is_here(held.as_ref(), "island_cove", "twinmoon_cove", at), "{at:?}");
+        }
+    }
+
+    /// Going over to the island and back again loses nothing that was left on the cove's ground.
+    #[test]
+    fn what_is_left_on_the_island_is_found_in_the_cove() {
+        let held = island().held();
+        let name = |at| Held::name(held.as_ref(), "island_cove", at);
+        for at in NOTES {
+            assert!(Held::is_here(None, "twinmoon_cove", name(at), at));
+        }
+        let far = [150.0, 8.0, -20.0];
+        assert_eq!(name(far), "island_cove");
+        assert!(!Held::is_here(None, "twinmoon_cove", name(far), far) && Held::is_here(held.as_ref(), "island_cove", name(far), far));
+        assert_eq!(Held::name(None, "workshop", [0.0; 3]), "workshop");
+    }
+
+    #[test]
+    fn one_switch_leads_to_the_island_and_back() {
+        let fits = || Ok(());
+        assert_eq!(arrives("twinmoon_cove", false, fits), "twinmoon_cove");
+        assert_eq!(arrives("twinmoon_cove", true, fits), "island_cove");
+        assert_eq!(arrives("workshop", true, fits), "workshop");
+        assert_eq!(arrives("island_cove", false, fits), "island_cove", "asked for by its own name");
+        for (area, island) in [("twinmoon_cove", true), ("island_cove", false)] {
+            assert_eq!(arrives(area, island, || Err("no".into())), "twinmoon_cove");
+        }
+    }
+
+    #[test]
+    fn an_island_made_with_another_cove_does_not_open() {
+        let areas = std::env::temp_dir().join(format!("mindtide-fits-{}", std::process::id()));
+        let cove = areas.join("twinmoon_cove/scene.glb");
+        std::fs::create_dir_all(cove.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(areas.join("island_cove/tiles")).unwrap();
+        std::fs::write(&cove, b"the cove's scene").unwrap();
+        for file in ["layout.json", "lore.json", "scene.glb", "tiles/tiles.json"] {
+            std::fs::write(areas.join("island_cove").join(file), "{}").unwrap();
+        }
+        let says = |text: &str| std::fs::write(areas.join("island_cove/area.json"), text).unwrap();
+        let open = || arrives("twinmoon_cove", true, || island_fits(&areas)).to_string();
+
+        assert_eq!(open(), "twinmoon_cove", "a file is missing");
+        says("{}");
+        assert_eq!(open(), "twinmoon_cove", "it does not say what it was made with");
+        // As blender/set_in.py reckons it.
+        says(r#"{"made_with": "95c19f8d79c6c1f9"}"#);
+        assert_eq!(island_fits(&areas), Ok(()));
+        assert_eq!(open(), "island_cove");
+        for other in ["the cove's scenf", "the cove's scene ", "the cove's scen", "ehe cove's scent", "e's scenethe cov"] {
+            std::fs::write(&cove, other).unwrap();
+            assert_eq!(open(), "twinmoon_cove", "{other}");
+        }
+        std::fs::remove_file(&cove).unwrap();
+        assert_eq!(open(), "twinmoon_cove", "no scene to take from");
+        std::fs::remove_dir_all(&areas).unwrap();
+        assert_eq!(number(b""), 0);
+        assert_eq!(number(b"more than eight"), 0x62c5ad56a1a1d0c6);
+    }
+
     #[test]
     fn base64_comes_back() {
         assert_eq!(super::unpack_base64("AP8QgA=="), [0, 255, 16, 128]);
@@ -552,12 +701,66 @@ fn clear_area(mut commands: Commands, old: Query<Entity, With<InArea>>) {
     commands.remove_resource::<CurrentArea>();
 }
 
+/// A number for all the bytes of a file, the same as `number` in blender/set_in.py. One byte changed,
+/// added or lost gives another.
+#[cfg(not(target_arch = "wasm32"))]
+fn number(bytes: &[u8]) -> u64 {
+    let mut sum = bytes.len() as u64;
+    let mut times = 1u64;
+    for eight in bytes.chunks(8) {
+        let mut word = [0; 8];
+        word[..eight.len()].copy_from_slice(eight);
+        sum = sum.wrapping_add(u64::from_le_bytes(word).wrapping_mul(times));
+        times = times.wrapping_add(2);
+    }
+    sum
+}
+
+/// Is the island whole, and was it made with the very cove that lies beside it? Its scene takes nearly
+/// all its numbers out of the cove's file, by place: out of any other it would take garbage.
+#[cfg(not(target_arch = "wasm32"))]
+fn island_fits(areas: &std::path::Path) -> Result<(), String> {
+    let island = areas.join(ISLAND);
+    for file in ["area.json", "layout.json", "lore.json", "scene.glb", "tiles/tiles.json"] {
+        if !island.join(file).is_file() {
+            return Err(format!("{file} is missing"));
+        }
+    }
+    let read = |file: std::path::PathBuf| std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()));
+    let about: serde_json::Value = serde_json::from_slice(&read(island.join("area.json"))?).map_err(|e| format!("area.json: {e}"))?;
+    let made_with = about["made_with"].as_str().ok_or("it does not say which cove it was made with")?;
+    let here = format!("{:016x}", number(&read(areas.join(FIRST_AREA).join("scene.glb"))?));
+    if made_with != here {
+        return Err(format!("it was made with the cove {made_with}, and this is {here}"));
+    }
+    Ok(())
+}
+
+/// Where somebody bound for `area` arrives. If the island does not fit, the cove itself still opens.
+#[cfg(not(target_arch = "wasm32"))]
+fn arrives(area: &str, island: bool, fits: impl Fn() -> Result<(), String>) -> &str {
+    if area != ISLAND && !(area == FIRST_AREA && island) {
+        return area;
+    }
+    if let Err(why) = fits() {
+        error!("the island cannot open, so the cove does: {why}");
+        return FIRST_AREA;
+    }
+    ISLAND
+}
+
 fn request_area(
     mut commands: Commands,
     assets: Res<AssetServer>,
-    to: Res<Destination>,
+    #[cfg_attr(target_arch = "wasm32", allow(unused_mut, unused_variables))] mut to: ResMut<Destination>,
+    #[cfg(not(target_arch = "wasm32"))] switches: Res<Switches>,
     mut ui: MessageWriter<ToUi>,
 ) {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let area = arrives(&to.area, switches.on("island"), || island_fits(&crate::switches::assets_folder().join("areas"))).to_string();
+        to.area = area;
+    }
     ui.write(ToUi::Arriving { area: to.area.clone() });
     let file = |name: &str| format!("areas/{}/{name}", to.area);
     commands.insert_resource(AreaHandles {
@@ -620,14 +823,15 @@ fn report_failure(
     mut reported: Local<Option<AssetId<Layout>>>,
 ) {
     let Some(handles) = handles else { return };
-    let states = [
-        ("description", assets.load_state(&handles.def)),
-        ("layout", assets.load_state(&handles.layout)),
-        ("scenery", assets.load_state(&handles.scene)),
-        ("light", assets.load_state(&handles.shaders[0])),
-        ("sky", assets.load_state(&handles.shaders[1])),
+    // Whatever `begin_area` waits for belongs here, or the loader stays for ever and says nothing.
+    // A recipe need not: without its file it is as the code has it.
+    let files = [
+        ("description".to_string(), assets.load_state(&handles.def)),
+        ("layout".to_string(), assets.load_state(&handles.layout)),
+        ("scenery".to_string(), assets.load_state(&handles.scene)),
     ];
-    for (what, state) in states {
+    let shaders = SHARED_SHADERS.iter().zip(&handles.shaders).map(|(file, handle)| (format!("light ({file})"), assets.load_state(handle)));
+    for (what, state) in files.into_iter().chain(shaders) {
         if state.is_failed() && *reported != Some(handles.layout.id()) {
             *reported = Some(handles.layout.id());
             error!("the {what} failed to load: {state:?}");

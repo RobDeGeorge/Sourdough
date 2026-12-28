@@ -5,38 +5,59 @@
 //!
 //! Tiles are counted as in Blender, x and y; y towards the sea is -z here.
 
+use std::sync::Arc;
+
+use avian3d::parry::shape::{HeightFieldCellStatus, SharedShape};
 use avian3d::prelude::*;
 use bevy::asset::{AssetLoader, LoadContext, RenderAssetUsages, io::Reader};
+use bevy::ecs::system::SystemParam;
+use bevy::camera::{primitives::{Aabb, MeshAabb}, visibility::NoAutoAabb};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
+use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use serde::Deserialize;
 
+use super::wood::Floors;
 use super::origin::{Origin, frame};
+use super::soft::Further;
 use super::strewn::Spot;
 use super::painted::{Kind, LandPaint, Painted, PaintedLight};
 use super::edges::Shaped;
+use super::loose::Loose;
 use super::grass::{GrassPaint, Grown, Piece, grow_on};
+use super::heath::{Heaths, Sower};
 use super::heather::Taken;
 use super::surf::{Surf, Water};
 use super::water::SeaPaint;
 use crate::area::{CurrentArea, InArea};
+use crate::recipes::Recipes;
 use crate::player::motion::Motion;
 use crate::state::AppState;
+use crate::switches::Switches;
 
 /// A patch is cut in four when the eye is nearer than this many times its width.
 const SPLIT: f32 = 1.5;
 /// Metres to a side of the smallest patch.
-pub(super) const SMALLEST: i32 = 32;
+pub const SMALLEST: i32 = 32;
 /// Solid ground reaches at least this far round the player.
 const SOLID: f32 = 40.0;
 /// Grass is grown on squares this near, a little before it can be seen.
-const GRASS: f32 = 66.0;
+/// `Further` moves it out, and the ground there must then be drawn in its smallest patches.
+const GRASS: f32 = 74.0;
 /// Grown so many metres at a time, to spread the work over frames.
 const BED: usize = 4;
 /// Seconds of new land to make in one frame, at most; one patch at the least.
 const PER_FRAME: f32 = 0.002;
+/// Squares whose grass other threads grow at the same time.
+const MEADOWS_AT_ONCE: usize = 6;
+/// Grass that comes late, further than this from the eye, rises out of the ground: from so deep, in so many seconds.
+const RISES_FROM: f32 = 40.0;
+const RISES: (f32, f32) = (1.2, 1.5);
+/// Land is made ready where one will be in so many seconds, and no more metres ahead than this.
+const LEAD: f32 = 1.6;
+const LEAD_MOST: f32 = 64.0;
 /// Bytes to a point: height, which way is up, what it is made of.
 const POINT: usize = 10;
 
@@ -56,10 +77,48 @@ pub struct Plan {
     /// Fresh water: `brook.rs`.
     #[serde(default)]
     pub(super) streams: Vec<super::brook::Stream>,
+    /// Water that stands by itself: the tide pools.
+    #[serde(default)]
+    pub(super) stills: Vec<super::brook::Still>,
+    /// Open ground, kept free for what will be built there.
+    #[serde(default)]
+    pub(super) places: Vec<Place>,
+    /// Points along the paths, a step and a half apart.
+    #[serde(default)]
+    pub(super) ways: Vec<Vec2>,
+    /// Where the ground is left out, for the way into a cave: least x and z, most x and z.
+    #[serde(default)]
+    pub(super) hole: Option<[f32; 4]>,
+}
+
+impl Plan {
+    /// The middle of an open place, by its name.
+    pub(super) fn place(&self, name: &str) -> Option<Vec2> {
+        self.places.iter().find(|p| p.name == name).map(|p| p.at)
+    }
+
+    /// Whether something that grows would be in the way here.
+    pub(super) fn kept_free(&self, p: Vec2) -> bool {
+        self.places.iter().any(|place| place.holds(p)) || self.ways.iter().any(|w| w.distance_squared(p) < 1.9 * 1.9)
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Place {
+    #[serde(default)]
+    name: String,
+    at: Vec2,
+    wide: f32,
+}
+
+impl Place {
+    fn holds(&self, p: Vec2) -> bool {
+        self.at.distance_squared(p) < self.wide * self.wide
+    }
 }
 
 #[derive(Asset, TypePath)]
-pub struct Raw(Vec<u8>);
+pub struct Raw(Arc<Vec<u8>>);
 
 #[derive(TypePath, Default)]
 struct RawLoader;
@@ -72,7 +131,7 @@ impl AssetLoader for RawLoader {
     async fn load(&self, reader: &mut dyn Reader, _: &(), _: &mut LoadContext<'_>) -> Result<Raw, Self::Error> {
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes).await?;
-        Ok(Raw(bytes))
+        Ok(Raw(Arc::new(bytes)))
     }
 
     fn extensions(&self) -> &[&str] {
@@ -141,11 +200,24 @@ struct Own {
     half: f32,
     /// The middle of the square, in the world.
     from: Vec2,
+    /// `hole` of the land's plan.
+    hole: Option<[f32; 4]>,
+    /// The middle level of the sea.
+    sea: f32,
 }
 
+/// Coarser ground than this has no hole: from so far off the mouth of the cave is painted on.
+const HOLE_STEP: f32 = 1.0;
+
 impl Own {
-    fn seen_from(area: &CurrentArea, s: Square) -> Own {
-        Own { half: area.def.own_ground.unwrap_or(0.0), from: s.least().as_vec2() + s.wide as f32 * 0.5 }
+    fn seen_from(area: &CurrentArea, plan: &Plan, s: Square) -> Own {
+        Own { half: area.def.own_ground.unwrap_or(0.0), from: s.least().as_vec2() + s.wide as f32 * 0.5, hole: plan.hole, sea: area.def.water_level_y.unwrap_or(f32::MIN) }
+    }
+
+    /// Whether the piece of ground with this middle, `step` across, is left out for the cave.
+    fn open(&self, x: f32, z: f32, step: f32) -> bool {
+        let p = self.from + Vec2::new(x, z);
+        step <= HOLE_STEP && self.hole.is_some_and(|[a, b, c, d]| p.x > a && p.x < c && p.y > b && p.y < d)
     }
 
     /// How far inside its edge a spot is; `x` and `z` from the middle of the square.
@@ -172,6 +244,25 @@ pub(super) struct Points<'a> {
     span: f32,
 }
 
+/// The same, to take along to another thread: the file stays for as long as somebody has this.
+pub(super) struct Kept {
+    file: Arc<Vec<u8>>,
+    part: std::ops::Range<usize>,
+    row: usize,
+    all: usize,
+    from: (usize, usize),
+    every: usize,
+    low: f32,
+    span: f32,
+}
+
+impl Kept {
+    pub(super) fn points(&self) -> Points<'_> {
+        let &Kept { row, all, from, every, low, span, .. } = self;
+        Points { raw: &self.file[self.part.clone()], row, all, from, every, low, span }
+    }
+}
+
 impl Points<'_> {
     fn index(&self, i: usize, j: usize) -> usize {
         (self.from.1 + j * self.every) * self.row + self.from.0 + i * self.every
@@ -190,7 +281,8 @@ impl Points<'_> {
     }
 
     /// The ground at a spot so many metres from the corner with the least x and
-    /// z of a square this wide, between the points it lies among.
+    /// z of a square this wide, between the points it lies among. From the points
+    /// alone, or what grows there would change as one comes near.
     pub(super) fn spot(&self, at: Vec2, wide: f32, steps: usize) -> Spot {
         let most = steps as f32;
         let p = (Vec2::new(at.x, wide - at.y) / wide * most).clamp(Vec2::ZERO, Vec2::splat(most));
@@ -200,26 +292,52 @@ impl Points<'_> {
         for (i, j, much) in [(i, j, (1.0 - t.x) * (1.0 - t.y)), (i + 1, j, t.x * (1.0 - t.y)), (i, j + 1, (1.0 - t.x) * t.y), (i + 1, j + 1, t.x * t.y)] {
             spot.high += self.height(i, j) * much;
             spot.up += self.up(i, j) * much;
-            let cover = self.cover(i, j);
+            let cover = self.just_here(i, j);
             (0..3).for_each(|k| spot.cover[k] += cover[k] * much);
         }
         spot.up = spot.up.normalize_or(Vec3::Y);
         spot
     }
 
-    fn cover(&self, i: usize, j: usize) -> [f32; 4] {
+    fn just_here(&self, i: usize, j: usize) -> [f32; 4] {
         let at = self.all * 6 + self.index(i, j) * 4;
         [0, 1, 2, 3].map(|k| self.raw[at + k] as f32 / 255.0)
     }
+
+    /// Of points left out, as further off, what lies among them counts too, or a
+    /// path would come and go. At the rim of a tile only what lies along it:
+    /// the next tile has to come to the same.
+    fn cover(&self, i: usize, j: usize) -> [f32; 4] {
+        let (x, y) = (self.from.0 + i * self.every, self.from.1 + j * self.every);
+        let reach = |v: usize| (self.every / 2).min(v).min(self.row - 1 - v);
+        let (rx, ry) = (reach(x), reach(y));
+        let mut sum = [0.0; 4];
+        for y in y - ry..=y + ry {
+            for x in x - rx..=x + rx {
+                let at = self.all * 6 + (y * self.row + x) * 4;
+                (0..4).for_each(|k| sum[k] += self.raw[at + k] as f32 / 255.0);
+            }
+        }
+        let cover = sum.map(|v| v / ((2 * rx + 1) * (2 * ry + 1)) as f32);
+        if self.every == 1 { cover } else { trodden(cover) }
+    }
+}
+
+/// A path is narrower than far points are apart. It shows a little wider than
+/// it is there, or it would be lost. `far` in `bake_tiles.py` does the same.
+fn trodden(cover: [f32; 4]) -> [f32; 4] {
+    let path = (1.0 - cover[0] - cover[1] - cover[2]).clamp(0.0, 1.0);
+    let rest = (1.0 - (path * 1.6).min(1.0)) / (1.0 - path).max(0.001);
+    [cover[0] * rest, cover[1] * rest, cover[2] * rest, cover[3]]
 }
 
 #[derive(Resource)]
-pub(super) struct Land {
+pub struct Land {
     pub(super) plan: Handle<Plan>,
     far: Handle<Raw>,
     tiles: HashMap<IVec2, Handle<Raw>>,
     folder: String,
-    paint: Handle<Painted>,
+    pub(super) paint: Handle<Painted>,
     /// Whether the sea round it all is there.
     open_sea: bool,
     drawn: HashMap<Square, Entity>,
@@ -229,6 +347,9 @@ pub(super) struct Land {
     /// Where the eye was when it was last decided what to draw.
     looked: Option<Vec3>,
     wanted: Vec<Square>,
+    /// How far ahead one will be soon, for whoever flies fast, and where one was a moment ago.
+    lead: Vec3,
+    was: Option<Vec3>,
 }
 
 /// Whether there is ground to put the player on yet. Always, where land is not in tiles.
@@ -248,20 +369,41 @@ impl Default for Underfoot {
 /// The grass on one square, and how far it has got.
 #[derive(Default)]
 struct Meadow {
+    /// What another thread is growing.
+    coming: Option<Task<Vec<(Piece, Option<Aabb>)>>>,
     beds_done: usize,
     grown: Grown,
-    left: Option<Box<dyn Iterator<Item = Piece> + Send + Sync>>,
+    /// With how big each is, if that was found out on the way.
+    left: Option<Box<dyn Iterator<Item = (Piece, Option<Aabb>)> + Send + Sync>>,
     parts: Vec<Entity>,
+    /// What the heather on it takes; none until that is known.
+    taken: Option<Arc<Taken>>,
     done: bool,
 }
 
 impl Land {
+    /// The ground at a place in the world, once the land there has come.
+    pub(super) fn spot(&self, plan: &Plan, raws: &Assets<Raw>, world: Vec2) -> Option<Spot> {
+        let s = Square::holding(Vec3::new(world.x, 0.0, world.y), SMALLEST, Origin::default());
+        Some(self.points(plan, raws, s)?.spot(world - s.least().as_vec2(), s.wide as f32, plan.patch))
+    }
+
     fn tile_file(&self, tile: IVec2) -> String {
-        format!("{}/{}_{}.land", self.folder, tile.x, tile.y)
+        format!("{}/at_{}_{}.land", self.folder, tile.x, tile.y)
     }
 
     /// The points of a square, if the file they are in has come.
     pub(super) fn points<'a>(&self, plan: &Plan, raws: &'a Assets<Raw>, s: Square) -> Option<Points<'a>> {
+        Some(self.find(plan, raws, s)?.2)
+    }
+
+    pub(super) fn keep(&self, plan: &Plan, raws: &Assets<Raw>, s: Square) -> Option<Kept> {
+        let (file, start, Points { raw, row, all, from, every, low, span }) = self.find(plan, raws, s)?;
+        Some(Kept { file: file.clone(), part: start..start + raw.len(), row, all, from, every, low, span })
+    }
+
+    /// The file, where in it the points begin, and the points.
+    fn find<'a>(&self, plan: &Plan, raws: &'a Assets<Raw>, s: Square) -> Option<(&'a Arc<Vec<u8>>, usize, Points<'a>)> {
         let (low, span) = (plan.low, plan.high - plan.low);
         if s.wide > plan.tile {
             let side = plan.patch + 1;
@@ -275,8 +417,9 @@ impl Land {
             // The whole land is one square, not four round the middle.
             let (x, y) = if across == 1 { (0, 0) } else { (s.x + across / 2, s.y + across / 2) };
             let at = (before + (y * across + x) as usize) * one;
-            let raw = raws.get(&self.far)?.0.get(at..at + one)?;
-            return Some(Points { raw, row: side, all: side * side, from: (0, 0), every: 1, low, span });
+            let file = &raws.get(&self.far)?.0;
+            let raw = file.get(at..at + one)?;
+            return Some((file, at, Points { raw, row: side, all: side * side, from: (0, 0), every: 1, low, span }));
         }
         let corner = s.corner();
         let tile = corner.div_euclid(IVec2::splat(plan.tile));
@@ -288,7 +431,7 @@ impl Land {
         let per_metre = (plan.points - 1) as i32 / plan.tile;
         let from = (corner - tile * plan.tile) * per_metre;
         let every = s.wide as usize * (plan.points - 1) / plan.tile as usize / plan.patch;
-        Some(Points { raw, row: plan.points, all, from: (from.x as usize, from.y as usize), every: every.max(1), low, span })
+        Some((raw, 0, Points { raw, row: plan.points, all, from: (from.x as usize, from.y as usize), every: every.max(1), low, span }))
     }
 
     /// Metres from the eye down to the ground, roughly; a little less, for hills near by.
@@ -298,10 +441,41 @@ impl Land {
         self.points(plan, raws, here).map_or(0.0, |p| (at.y - p.height(half, half) - 10.0).max(0.0))
     }
 
-    fn on_map(plan: &Plan, s: Square) -> bool {
+    pub(super) fn on_map(plan: &Plan, s: Square) -> bool {
         let c = s.corner();
         let half = plan.size / 2;
         c.min_element() >= -half && c.max_element() + s.wide <= half
+    }
+}
+
+/// Whether there is solid ground somewhere, for whoever is about to be put there. It is laid only
+/// round the player, a piece a frame: after a jump it comes a moment later.
+#[derive(SystemParam)]
+pub struct Firm<'w> {
+    land: Option<Res<'w, Land>>,
+    area: Option<Res<'w, CurrentArea>>,
+    origin: Res<'w, Origin>,
+    plans: Res<'w, Assets<Plan>>,
+    raws: Res<'w, Assets<Raw>>,
+}
+
+impl Firm<'_> {
+    /// Always, where land is not in tiles, and on ground that the place set into it brought along.
+    pub fn at(&self, at: Vec3) -> bool {
+        let (Some(land), Some(area)) = (&self.land, &self.area) else { return true };
+        let s = Square::holding(at, SMALLEST, *self.origin);
+        // Past the edge of the map there is only sea, and nothing to wait for.
+        !area.def.tiles
+            || on_own_ground(at, area.def.own_ground)
+            || land.solid.contains_key(&s)
+            || self.plans.get(&land.plan).is_some_and(|plan| !Land::on_map(plan, s))
+    }
+
+    /// How high the land is about there, if that part of it is loaded.
+    pub fn height(&self, at: Vec3) -> Option<f32> {
+        let (land, plan) = (self.land.as_ref()?, self.plans.get(&self.land.as_ref()?.plan)?);
+        let half = plan.patch / 2;
+        land.points(plan, &self.raws, Square::holding(at, SMALLEST, *self.origin)).map(|p| p.height(half, half))
     }
 }
 
@@ -315,18 +489,21 @@ impl Plugin for TilesPlugin {
             .register_asset_loader(crate::area::JsonLoader::<Plan>::default())
             .init_resource::<Underfoot>()
             .init_resource::<Behind>()
-            .add_systems(OnEnter(AppState::Loading), |mut commands: Commands, mut under: ResMut<Underfoot>, mut origin: ResMut<Origin>| {
+            .add_systems(OnEnter(AppState::Loading), |mut commands: Commands, mut under: ResMut<Underfoot>, mut behind: ResMut<Behind>, mut origin: ResMut<Origin>| {
                 commands.remove_resource::<Land>();
+                behind.0 = false;
                 *origin = default();
                 under.0 = true;
             })
             .add_systems(OnEnter(AppState::Building), begin)
             .add_systems(PreUpdate, move_along.run_if(resource_exists::<Land>))
-            .add_systems(Update, (choose, draw, set_down, plant, fall_behind).chain().run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
+            // After the hour has been told to every surface, which does not know of this.
+            .add_systems(PostUpdate, tell_the_grass.run_if(resource_exists::<Land>))
+            .add_systems(Update, (lead, choose, draw, set_down, hold, plant, rise, fall_behind).chain().run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
     }
 }
 
-fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>, mut painted: ResMut<Assets<Painted>>, mut under: ResMut<Underfoot>) {
+fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>, mut painted: ResMut<Assets<Painted>>, mut lands: ResMut<LandPaint>, mut under: ResMut<Underfoot>, switches: Res<Switches>) {
     if !area.def.tiles {
         return;
     }
@@ -335,9 +512,9 @@ fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea
     let folder = format!("areas/{}/tiles", area.id);
     let paint = painted.add(Painted {
         base: StandardMaterial { fog_enabled: false, perceptual_roughness: 0.92, ..default() },
-        extension: PaintedLight::new(&area, Kind::Land),
+        extension: PaintedLight::tidal(&area, Kind::Land),
     });
-    commands.insert_resource(LandPaint(paint.clone()));
+    lands.0.push(paint.clone());
     commands.insert_resource(Land {
         plan: assets.load(format!("{folder}/tiles.json")),
         far: assets.load(format!("{folder}/far.land")),
@@ -348,10 +525,22 @@ fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea
         drawn: default(),
         solid: default(),
         grass: default(),
-        grass_paint: GrassPaint::new(&area, &mut painted),
+        grass_paint: GrassPaint::new(&area, &mut painted, &switches),
         looked: None,
         wanted: vec![],
+        lead: Vec3::ZERO,
+        was: None,
     });
+}
+
+/// Which way one is going, and how fast, by foot, on wings or in the ship.
+fn lead(mut land: ResMut<Land>, time: Res<Time>, area: Res<CurrentArea>, player: Query<&Motion>) {
+    let (at, by) = (eye(&area, &player), time.delta_secs());
+    let went = at - land.was.replace(at).unwrap_or(at);
+    // Nobody flies that far in one picture: a jump.
+    let ahead = if by <= 0.0 || went.length() > 20.0 { Vec3::ZERO } else { (went / by * LEAD).with_y(0.0).clamp_length_max(LEAD_MOST) };
+    let ease = 1.0 - (-by * 3.0).exp();
+    land.lead = land.lead + (ahead - land.lead) * ease;
 }
 
 /// The player's place, or where they are about to be.
@@ -363,17 +552,18 @@ pub(super) fn eye(area: &CurrentArea, player: &Query<&Motion>) -> Vec3 {
 fn move_along(mut land: ResMut<Land>, mut shifts: MessageReader<super::origin::Shifted>) {
     for by in shifts.read() {
         land.looked = land.looked.map(|at| at - by.0);
+        land.was = land.was.map(|at| at - by.0);
     }
 }
 
 /// Which squares to draw from here, and which tiles that needs.
-fn choose(origin: Res<Origin>, mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, assets: Res<AssetServer>, mut short: Local<bool>) {
+fn choose(origin: Res<Origin>, mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, assets: Res<AssetServer>, further: Res<Further>, mut short: Local<bool>) {
     let _watch = super::survey::watch("choose");
     let Some(plan) = plans.get(&land.plan) else { return };
     let at = eye(&area, &player);
     // Where something was still on its way the land stayed coarse: look again until
     // it has come, or whoever stands still never gets it.
-    if land.looked.is_some_and(|was| was.distance(at) < 3.0) && !*short {
+    if land.looked.is_some_and(|was| was.distance(at) < 3.0) && !*short && !further.is_changed() {
         return;
     }
     *short = false;
@@ -384,8 +574,8 @@ fn choose(origin: Res<Origin>, mut land: ResMut<Land>, area: Res<CurrentArea>, p
     let mut open: Vec<Square> = [(-1, -1), (0, -1), (-1, 0), (0, 0)].map(|(x, y)| Square { wide: half, x, y }).into();
     while let Some(s) = open.pop() {
         // Height above it counts as distance too.
-        let away = s.away(at, *origin).hypot((at.y - 30.0).max(0.0));
-        if s.wide > SMALLEST && away < s.wide as f32 * SPLIT {
+        let away = s.away(at, *origin).min(s.away(at + land.lead, *origin)).hypot((at.y - 30.0).max(0.0));
+        if s.wide > SMALLEST && (away < s.wide as f32 * SPLIT || further.0 > 1.0 && away < further.at(GRASS)) {
             let parts = s.quarters();
             if parts[0].wide == plan.tile {
                 asks.extend(parts.map(|p| IVec2::new(p.x, p.y)));
@@ -446,7 +636,7 @@ fn draw(
     let mut changed = false;
     for s in missing {
         let Some(points) = land.points(plan, &raws, s) else { continue };
-        let own = Own::seen_from(&area, s);
+        let own = Own::seen_from(&area, plan, s);
         let part = commands
             .spawn((InArea, Name::new("Tile"), Transform::from_translation(s.middle(*origin)), Visibility::Hidden))
             .id();
@@ -509,7 +699,7 @@ fn set_down(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>,
         };
         let part = commands
             .spawn((InArea, Heights, Name::new("Ground"), Transform::from_translation(s.middle(*origin)), Visibility::default()))
-            .with_child((RigidBody::Static, solid(&points, plan.patch, s.wide as f32, Own::seen_from(&area, *s)), Transform::default()))
+            .with_child((RigidBody::Static, solid(&points, plan.patch, s.wide as f32, Own::seen_from(&area, plan, *s)), Transform::default()))
             .id();
         land.solid.insert(*s, part);
         // One a frame, but all of them before anybody arrives.
@@ -529,6 +719,26 @@ fn set_down(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>,
     }
 }
 
+/// Loose things lie still while there is no solid ground under them, or they
+/// would be through the land before anybody comes near. The ground of a place that is set into the land
+/// came with it, dock and all: there they drop and settle at once, as they do in that place alone.
+/// Held first and let go later, the lantern on the dock fell over, and lay between two planks.
+fn hold(origin: Res<Origin>, area: Res<CurrentArea>, mut commands: Commands, land: Res<Land>, things: Query<(Entity, &Transform, Has<RigidBodyDisabled>), With<Loose>>) {
+    for (thing, at, held) in &things {
+        let bare = !on_own_ground(at.translation, area.def.own_ground) && !land.solid.contains_key(&Square::holding(at.translation, SMALLEST, *origin));
+        if bare && !held {
+            commands.entity(thing).insert(RigidBodyDisabled);
+        } else if held && !bare {
+            commands.entity(thing).remove::<RigidBodyDisabled>();
+        }
+    }
+}
+
+/// A metre from its edge the land's own pieces count again: what lies there may roll onto them.
+fn on_own_ground(at: Vec3, half: Option<f32>) -> bool {
+    half.is_some_and(|half| at.xz().abs().max_element() < half - 1.0)
+}
+
 pub(super) fn fall_behind(origin: Res<Origin>, land: Res<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut behind: ResMut<Behind>) {
     let at = eye(&area, &player);
     let high = plans.get(&land.plan).map_or(0.0, |plan| land.high(plan, &raws, at, *origin));
@@ -539,58 +749,100 @@ pub(super) fn fall_behind(origin: Res<Origin>, land: Res<Land>, area: Res<Curren
 }
 
 /// Grass, nearest first, a few milliseconds of it each frame.
-fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut meshes: ResMut<Assets<Mesh>>) {
+fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands, mut land: ResMut<Land>, mut heaths: Option<ResMut<Heaths>>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut meshes: ResMut<Assets<Mesh>>) {
     let _watch = super::survey::watch("plant");
     let Some(plan) = plans.get(&land.plan) else { return };
     let at = eye(&area, &player);
     // From high up there is none to see.
     let high = land.high(plan, &raws, at, *origin);
     let away = |s: &Square| s.away(at, *origin).hypot(high);
+    let ahead = at + land.lead;
+    let soon = |s: &Square| s.away(ahead, *origin).hypot(high);
+    let reach = further.at(GRASS);
     let mut meadows = std::mem::take(&mut land.grass);
     meadows.retain(|s, meadow| {
-        let keep = away(s) < GRASS * 1.3;
+        let keep = away(s).min(soon(s)) < reach * 1.3;
         if !keep {
             meadow.parts.drain(..).for_each(|part| commands.entity(part).despawn());
         }
         keep
     });
     let here = Square::holding(at, SMALLEST, *origin);
-    let mut near: Vec<Square> = (-3..=3)
-        .flat_map(|x| (-3..=3).map(move |y| Square { x: here.x + x, y: here.y + y, ..here }))
-        .filter(|s| Land::on_map(plan, *s) && away(s) < GRASS && land.drawn.contains_key(s) && !meadows.get(s).is_some_and(|m| m.done))
+    let most = ((reach + land.lead.length()) / SMALLEST as f32).ceil() as i32;
+    let mut near: Vec<Square> = (-most..=most)
+        .flat_map(|x| (-most..=most).map(move |y| Square { x: here.x + x, y: here.y + y, ..here }))
+        .filter(|s| Land::on_map(plan, *s) && away(s).min(soon(s)) < reach && land.drawn.contains_key(s) && !meadows.get(s).is_some_and(|m| m.done))
         .collect();
-    near.sort_by(|a, b| away(a).total_cmp(&away(b)));
+    // Whatever is or will be nearest first.
+    let first = |s: &Square| away(s).min(soon(s));
+    near.sort_by(|a, b| first(a).total_cmp(&first(b)));
+    let one_thread = *super::grove::ONE_THREAD;
+    let mut coming = meadows.values().filter(|m| m.coming.is_some()).count();
+    let mut handed = 0;
     let began = bevy::platform::time::Instant::now();
     'all: for s in near {
         let Some(points) = land.points(plan, &raws, s) else { continue };
         let meadow = meadows.entry(s).or_default();
         let across = SMALLEST as usize / BED;
+        if meadow.taken.is_none() {
+            // A bush may reach over from the next square, and that may lie in a tile that has not come.
+            let sower = Sower { land: &land, plan, raws: &raws, area: &area };
+            let Some(taken) = heaths.as_mut().map_or(Some(Taken::default()), |h| h.taken(&sower, s)) else { continue };
+            // Nor does anything grow in the tent, or reach into it.
+            let corner = frame(s.least()) - s.least().as_vec2();
+            let tent = super::camp::kept_bare(&area).filter(|(at, _)| (*at - s.least().as_vec2()).cmpge(Vec2::splat(-3.0)).all() && (*at - s.least().as_vec2()).cmple(Vec2::splat(s.wide as f32 + 3.0)).all());
+            meadow.taken = Some(Arc::new(taken.and(tent.map(|(at, wide)| (at + corner, wide)))));
+        }
+        let taken = meadow.taken.clone().unwrap_or_default();
+        if !one_thread && meadow.left.is_none() {
+            let Some(task) = &mut meadow.coming else {
+                if coming < MEADOWS_AT_ONCE && let Some(kept) = land.keep(plan, &raws, s) {
+                    let (patch, own, floors, paint, recipes) = (plan.patch, Own::seen_from(&area, plan, s), Floors::of(&area.def), land.grass_paint.clone(), area.recipes.clone());
+                    meadow.coming = Some(AsyncComputeTaskPool::get().spawn(async move {
+                        let mut grown = Grown::default();
+                        (0..across * across).for_each(|k| sprout(&kept.points(), patch, s, k, own, floors, &recipes, &paint, &taken, &mut grown));
+                        grown.pieces(&paint).map(|piece| { let size = piece.0.get_aabb(); (piece, size) }).collect()
+                    }));
+                    coming += 1;
+                }
+                continue;
+            };
+            let Some(pieces) = check_ready(task) else { continue };
+            meadow.coming = None;
+            meadow.left = Some(Box::new(pieces.into_iter()));
+            meadow.beds_done = across * across;
+        }
         while !meadow.done {
             if meadow.beds_done < across * across {
-                let k = meadow.beds_done;
-                let bed = bed(&points, plan.patch, s, (k % across, k / across), plan.patch / across, Own::seen_from(&area, s));
-                // Every plant in the world has a number of its own.
-                let first = (s.x as usize).wrapping_mul(0x9E37_79B1) ^ (s.y as usize).wrapping_mul(0x85EB_CA77) ^ (k * 0x1_0001);
                 let _watch = super::survey::watch("one bed");
-                if let Some(bed) = bed {
-                    grow_on(&bed, &Shaped { lips: vec![], faces_from: usize::MAX, whole: default() }, first & 0x3FFF_FFFF, &area.recipes.grass, &area.recipes.herbs, &Taken::default(), &mut meadow.grown);
-                }
+                sprout(&points, plan.patch, s, meadow.beds_done, Own::seen_from(&area, plan, s), Floors::of(&area.def), &area.recipes, &land.grass_paint, &taken, &mut meadow.grown);
                 meadow.beds_done += 1;
             } else {
-                let left = meadow.left.get_or_insert_with(|| Box::new(std::mem::take(&mut meadow.grown).pieces(&land.grass_paint)));
+                let left = meadow.left.get_or_insert_with(|| Box::new(std::mem::take(&mut meadow.grown).pieces(&land.grass_paint).map(|piece| (piece, None))));
                 let _watch = super::survey::watch("one piece");
                 match left.next() {
-                    Some((mesh, paint, at, seen)) => {
+                    Some(((mesh, paint, at, seen, close), size)) => {
+                        handed += mesh.count_vertices();
                         // From the numbers of patterns to here.
                         let off = origin.here(s.least()) - frame(s.least());
-                        let at = at + Vec3::new(off.x, 0.0, off.y);
+                        let late = away(&s) > RISES_FROM;
+                        let at = at + Vec3::new(off.x, if late { -RISES.0 } else { 0.0 }, off.y);
                         let part = commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen)).id();
+                        if late {
+                            commands.entity(part).insert(Rising(0.0));
+                        }
+                        if let Some(size) = size {
+                            commands.entity(part).insert((size, NoAutoAabb));
+                        }
+                        if let Some(close) = close {
+                            commands.entity(part).insert(close);
+                        }
                         meadow.parts.push(part);
                     }
                     None => (meadow.left, meadow.done) = (None, true),
                 }
             }
-            if began.elapsed().as_secs_f32() > PER_FRAME {
+            if began.elapsed().as_secs_f32() > PER_FRAME || !one_thread && handed > super::grove::HANDED {
                 break 'all;
             }
         }
@@ -598,8 +850,48 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, ar
     land.grass = meadows;
 }
 
+/// A piece of meadow on its way up, and how much of the way it has gone.
+#[derive(Component)]
+struct Rising(f32);
+
+fn rise(mut commands: Commands, time: Res<Time>, mut rising: Query<(Entity, &mut Rising, &mut Transform)>) {
+    let ease = |t: f32| t * t * (3.0 - 2.0 * t);
+    for (part, mut way, mut place) in &mut rising {
+        let next = (way.0 + time.delta_secs() / RISES.1).min(1.0);
+        // By steps, for the whole world may be moved meanwhile.
+        place.translation.y += RISES.0 * (ease(next) - ease(way.0));
+        way.0 = next;
+        if next >= 1.0 {
+            commands.entity(part).remove::<Rising>();
+        }
+    }
+}
+
+/// On land in tiles flowers too go under before the last square of them: `ends` in painted.wesl.
+fn tell_the_grass(land: Res<Land>, mut painted: ResMut<Assets<Painted>>) {
+    for paint in land.grass_paint.all() {
+        if painted.get(paint).is_some_and(|m| m.extension.air.sky[3].w == 0.0)
+            && let Some(mut m) = painted.get_mut(paint)
+        {
+            m.extension.air.sky[3].w = 1.0;
+        }
+    }
+}
+
+/// What grows on one bed of a square. Knows nothing of the world as it is now, so any thread can do it.
+fn sprout(points: &Points, patch: usize, s: Square, k: usize, own: Own, floors: Floors, recipes: &Recipes, paints: &GrassPaint, taken: &Taken, grown: &mut Grown) {
+    let across = SMALLEST as usize / BED;
+    // Every plant in the world has a number of its own.
+    let first = (s.x as usize).wrapping_mul(0x9E37_79B1) ^ (s.y as usize).wrapping_mul(0x85EB_CA77) ^ (k * 0x1_0001);
+    if let Some(bed) = bed(points, patch, s, (k % across, k / across), patch / across, own, floors) {
+        let (first, shaped) = (first & 0x3FFF_FFFF, Shaped { lips: vec![], faces_from: usize::MAX, whole: default() });
+        let low = grown.flower(&bed, &shaped, first, paints, taken);
+        grow_on(&bed, &shaped, first, &recipes.grass, &recipes.herbs, low.as_ref().unwrap_or(taken), grown);
+    }
+}
+
 /// A piece of ground for grass to grow on, where it stands in the world; none if it is bare.
-fn bed(points: &Points, patch: usize, s: Square, which: (usize, usize), steps: usize, own: Own) -> Option<Mesh> {
+fn bed(points: &Points, patch: usize, s: Square, which: (usize, usize), steps: usize, own: Own, floors: Floors) -> Option<Mesh> {
     let step = s.wide as f32 / patch as f32;
     let corner = frame(s.least());
     let (mut at, mut up, mut cover, mut inside) = (vec![], vec![], vec![], vec![]);
@@ -608,8 +900,16 @@ fn bed(points: &Points, patch: usize, s: Square, which: (usize, usize), steps: u
             let (i, j) = (which.0 * steps + i, which.1 * steps + j);
             let half = s.wide as f32 * 0.5;
             let taken = own.half > 0.0 && own.inside(i as f32 * step - half, half - j as f32 * step) > -0.01;
-            let c = if taken { [1.0, 0.0, 0.0, 1.0] } else { points.cover(i, j) };
-            at.push([corner.x + i as f32 * step, points.height(i, j), corner.y + s.wide as f32 - j as f32 * step]);
+            let mut c = if taken { [1.0, 0.0, 0.0, 1.0] } else { points.cover(i, j) };
+            let (x, z) = (i as f32 * step, s.wide as f32 - j as f32 * step);
+            // Needles choke the turf. Hard ground, not sand, or marram would come up.
+            let here = s.least().as_vec2() + Vec2::new(x, z);
+            let bare = floors.bare(here) * c[1];
+            (c[1], c[2]) = (c[1] - bare, c[2] + bare);
+            // Nor does it grow where the tide comes every day, though the paint runs on into the water.
+            let drowned = c[1] * (1.0 - ((points.height(i, j) - own.sea - 0.22) / 0.3).clamp(0.0, 1.0));
+            (c[1], c[2]) = (c[1] - drowned, c[2] + drowned);
+            at.push([corner.x + x, points.height(i, j), corner.y + z]);
             up.push(points.up(i, j).to_array());
             // Metres inside the turf, as near as the paint tells.
             inside.push([(c[1] - 0.5) * 2.0, 0.0]);
@@ -620,13 +920,16 @@ fn bed(points: &Points, patch: usize, s: Square, which: (usize, usize), steps: u
         return None;
     }
     let side = steps as u32 + 1;
-    let faces = (0..steps as u32).flat_map(|j| (0..steps as u32).flat_map(move |i| {
+    // Along the same diagonal as `ground`, or that comes through what lies flat on it.
+    let faces = (0..steps as u32).flat_map(|j| (0..steps as u32).map(move |i| (i, j))).flat_map(|(i, j)| {
         let [a, b, c, d] = [j * side + i, j * side + i + 1, (j + 1) * side + i + 1, (j + 1) * side + i];
-        [a, b, c, a, c, d]
-    }));
+        let h = |v: u32| at[v as usize][1];
+        if (h(a) - h(c)).abs() > (h(b) - h(d)).abs() { [a, b, d, b, c, d] } else { [a, b, c, a, c, d] }
+    });
+    let faces: Vec<u32> = faces.collect();
     Some(
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::MAIN_WORLD)
-            .with_inserted_indices(Indices::U32(faces.collect()))
+            .with_inserted_indices(Indices::U32(faces))
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, up)
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, cover)
@@ -639,7 +942,17 @@ fn solid(points: &Points, steps: usize, wide: f32, own: Own) -> Collider {
     let step = wide / steps as f32;
     let place = |k: usize| k as f32 * step - wide * 0.5;
     let heights = (0..=steps).map(|i| (0..=steps).map(|k| points.height(i, steps - k) - own.dip(place(i), place(k), step)).collect()).collect();
-    Collider::heightfield(heights, Vec3::new(wide, 1.0, wide))
+    let whole = Collider::heightfield(heights, Vec3::new(wide, 1.0, wide));
+    let middle = |k: usize| place(k) + step * 0.5;
+    let open: Vec<(usize, usize)> = (0..steps).flat_map(|i| (0..steps).map(move |k| (i, k))).filter(|&(i, k)| own.open(middle(i), middle(k), step)).collect();
+    if open.is_empty() {
+        return whole;
+    }
+    let mut field = whole.shape_scaled().as_heightfield().expect("a field of heights").clone();
+    for (i, k) in open {
+        field.set_cell_status(k, i, HeightFieldCellStatus::CELL_REMOVED);
+    }
+    SharedShape::new(field).into()
 }
 
 /// Ground in tiles, a field of heights. Rays go through it quickly, but asking how near
@@ -742,6 +1055,9 @@ fn ground(points: &Points, steps: usize, wide: f32, own: Own) -> Option<Mesh> {
             if [a, b, c, d].iter().all(|&v| own.dip(at[v as usize][0], at[v as usize][2], step) > 0.0) {
                 continue;
             }
+            if own.open((i as f32 + 0.5) * step - wide * 0.5, wide * 0.5 - (j as f32 + 0.5) * step, step) {
+                continue;
+            }
             // Along the flatter diagonal, as in blender/make_land.py: ridges stay crisp.
             let h = |v: u32| at[v as usize][1];
             if (h(a) - h(c)).abs() > (h(b) - h(d)).abs() {
@@ -808,6 +1124,72 @@ mod tests {
     }
 
     #[test]
+    fn only_things_on_land_in_tiles_wait_for_it() {
+        let lantern = Vec3::new(-2.95, 1.32, -10.55);
+        assert!(on_own_ground(lantern, Some(60.0)) && !on_own_ground(lantern, None));
+        assert!(!on_own_ground(Vec3::new(59.5, 4.0, 0.0), Some(60.0)) && !on_own_ground(Vec3::new(0.0, 4.0, 104.0), Some(60.0)));
+    }
+
+    /// Not a test but a list, of a land that is there: where its heaths stand.
+    /// `MINDTIDE_LAND=<folder of the area> cargo test --features autotest where_the_heaths_stand -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn where_the_heaths_stand() {
+        use crate::world::{hawthorn, heath, heather};
+        let folder = std::env::var("MINDTIDE_LAND").expect("MINDTIDE_LAND: the folder of an area with tiles");
+        let read = |name: &str| std::fs::read(format!("{folder}/{name}")).unwrap_or_else(|e| panic!("{folder}/{name}: {e}"));
+        let def: crate::area::AreaDef = serde_json::from_slice(&read("area.json")).unwrap();
+        let plan: Plan = serde_json::from_slice(&read("tiles/tiles.json")).unwrap();
+        let rule = def.heaths.clone().unwrap_or_default();
+        let files = std::cell::RefCell::new(HashMap::<IVec2, Arc<Vec<u8>>>::default());
+        // As `find` does it.
+        let keep = |s: Square| {
+            let (corner, tile) = (s.corner(), s.corner().div_euclid(IVec2::splat(plan.tile)));
+            let file = files.borrow_mut().entry(tile).or_insert_with(|| Arc::new(read(&format!("tiles/at_{}_{}.land", tile.x, tile.y)))).clone();
+            let from = (corner - tile * plan.tile) * ((plan.points - 1) as i32 / plan.tile);
+            let every = s.wide as usize * (plan.points - 1) / plan.tile as usize / plan.patch;
+            let part = 0..file.len();
+            Some(Kept { file, part, row: plan.points, all: plan.points * plan.points, from: (from.x as usize, from.y as usize), every: every.max(1), low: plan.low, span: plan.high - plan.low })
+        };
+        let round = plan.size / 2 / rule.apart + 1;
+        let (mut heaths, mut trees, mut drifts, mut slowest, mut turf) = (0, 0, 0, 0.0f32, 0);
+        for cell in (-round..round).flat_map(|x| (-round..round).map(move |z| IVec2::new(x, z))) {
+            let began = bevy::platform::time::Instant::now();
+            let ground = heath::ground(&rule, cell, &plan, def.own_ground, keep).unwrap();
+            let found = heath::heath(&rule, cell, hawthorn::KINDS, &heather::REACHES, &def.strewn, &ground);
+            slowest = slowest.max(began.elapsed().as_secs_f32() * 1000.0);
+            turf += (0..36).filter(|k| ground(Vec2::new((k % 6) as f32 + 0.5, (k / 6) as f32 + 0.5) * rule.apart as f32 / 6.0).cover[1] > 0.85).count();
+            let Some(h) = found else { continue };
+            let at = |p: Vec3| p + Vec3::new((cell.x * rule.apart) as f32, 0.0, (cell.y * rule.apart) as f32);
+            trees += h.tree.is_some() as usize;
+            heaths += 1;
+            drifts += h.drifts.len();
+            let t = at(Vec3::new(h.at.x, ground(h.at).high, h.at.y));
+            println!("HEATH tree {:?} at {:.1} {:.1} {:.1}; drifts {}", h.tree.map(|t| t.kind), t.x, t.y, t.z, h.drifts.iter().map(|d| { let p = at(d.at); format!("{}: {:.1} {:.1} {:.1}", d.kind, p.x, p.y, p.z) }).collect::<Vec<_>>().join(" | "));
+        }
+        let coves = turf as f32 / 36.0 * (rule.apart as f32 / 120.0).powi(2);
+        println!("HEATHS {heaths}, with {trees} trees and {drifts} drifts on turf for {coves:.1} coves; the slowest cell took {slowest:.1} ms");
+        assert!(heaths > 0);
+    }
+
+    #[test]
+    fn a_path_does_not_come_and_go_far_off() {
+        // One point wide, slanting, over grass.
+        let side = 65;
+        let mut raw = vec![0; side * side * POINT];
+        for j in 0..side {
+            for i in 0..side {
+                raw[side * side * 6 + (j * side + i) * 4 + 1] = if (i as i32 - 20 - j as i32 / 3).abs() <= 1 { 0 } else { 255 };
+            }
+        }
+        let p = Points { raw: &raw, row: side, all: side * side, from: (0, 0), every: 4, low: 0.0, span: 1.0 };
+        for j in 1..16 {
+            let most = (0..17).map(|i| 1.0 - p.cover(i, j)[1]).fold(0.0, f32::max);
+            assert!(most > 0.45, "row {j}: {most}");
+        }
+    }
+
+    #[test]
     fn you_stand_on_what_you_see() {
         let raw = file();
         let shape = solid(&points(&raw), STEPS, 8.0, Own::default());
@@ -846,7 +1228,7 @@ mod tests {
     fn the_land_leaves_room_for_ground_of_the_scene() {
         let raw = file();
         // The place ends in the middle of the square, going along x.
-        let own = Own { half: 60.0, from: Vec2::new(60.0, 0.0) };
+        let own = Own { half: 60.0, from: Vec2::new(60.0, 0.0), hole: None, sea: 0.0 };
         let mesh = ground(&points(&raw), STEPS, 8.0, own).unwrap();
         let shape = solid(&points(&raw), STEPS, 8.0, own);
         let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().to_vec();
@@ -862,8 +1244,29 @@ mod tests {
         assert!(faces.chunks(3).take(STEPS * STEPS * 2).all(|f| f.iter().any(|&v| at[v][0] >= 0.0) || f.iter().any(|&v| v >= 25)));
         let (far, _) = shape.cast_ray(Vec3::ZERO, Quat::IDENTITY, Vec3::new(-3.9, 100.0, 0.0), Vec3::NEG_Y, 200.0, true).expect("ground");
         assert!(100.0 - far < whole.height(0, 2) - 0.5);
-        let inside = Own { half: 60.0, from: Vec2::ZERO };
+        let inside = Own { half: 60.0, from: Vec2::ZERO, hole: None, sea: 0.0 };
         assert!(ground(&points(&raw), STEPS, 8.0, inside).is_none());
+    }
+
+    #[test]
+    fn the_way_into_the_cave_is_open() {
+        let raw = file();
+        // Squares of two metres; the hole is one of them, not in the middle.
+        let own = Own { half: 0.0, from: Vec2::new(100.0, 50.0), hole: Some([102.0, 48.0, 104.0, 50.0]), sea: 0.0 };
+        let whole = |k: usize| k as f32 * 2.0 - 3.0;
+        // As on the finest grid: the ground is asked for in pieces of a metre at most.
+        assert!(!own.open(3.0, -1.0, 2.0) && own.open(3.0, -1.0, 1.0));
+        let small = Own { from: Vec2::new(100.0, 50.0), hole: Some([101.0, 49.0, 102.0, 50.0]), ..default() };
+        let shape = solid(&points(&raw), STEPS, 4.0, small);
+        let drawn = ground(&points(&raw), STEPS, 4.0, small).unwrap().indices().unwrap().len();
+        assert_eq!(ground(&points(&raw), STEPS, 4.0, Own::default()).unwrap().indices().unwrap().len() - drawn, 6);
+        for i in 0..STEPS {
+            for k in 0..STEPS {
+                let (x, z) = (whole(i) * 0.5, whole(k) * 0.5);
+                let hit = shape.cast_ray(Vec3::ZERO, Quat::IDENTITY, Vec3::new(x + 0.1, 100.0, z + 0.05), Vec3::NEG_Y, 200.0, true);
+                assert_eq!(hit.is_none(), (i, k) == (3, 1), "square {i} {k}");
+            }
+        }
     }
 
     #[test]

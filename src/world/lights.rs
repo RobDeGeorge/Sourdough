@@ -6,7 +6,7 @@ use bevy::camera::primitives::Aabb;
 use bevy::prelude::*;
 
 use super::day::Now;
-use super::air::unsteady;
+use super::air::{MAX_LAMPS, unsteady};
 use super::hanging::OfLamp;
 use super::beam::{BeamMaterial, beam_mesh};
 use crate::area::{CurrentArea, InArea};
@@ -26,12 +26,14 @@ pub struct Flicker {
     /// How far the brightest part of the flame wanders, and its shadows with it.
     dance: f32,
     pub casts: bool,
+    /// painted.wesl does not know it, so it shines from afar too, and without a hand-over.
+    alone: bool,
 }
 
 #[cfg(test)]
 impl Flicker {
     pub fn for_tests() -> Self {
-        Self { base_intensity: 1.0, lamp: 0, amount: 0.0, home: Vec3::ZERO, dance: 0.07, casts: true }
+        Self { base_intensity: 1.0, lamp: 0, amount: 0.0, home: Vec3::ZERO, dance: 0.07, casts: true, alone: false }
     }
 }
 
@@ -75,6 +77,8 @@ impl Plugin for LightsPlugin {
             (setup_sky_light, setup_lanterns, setup_beacon),
         )
         .init_resource::<Turn>()
+        .insert_resource(ShadowReach(std::env::var("MINDTIDE_SHADOWS").ok().and_then(|m| m.parse().ok()).unwrap_or_else(|| crate::graphics::asked().map_or(0.0, |g| g.shadows))))
+        .add_systems(PostUpdate, shade_far_off)
         .add_systems(OnEnter(AppState::Playing), gather_round)
         .add_systems(Update, (flicker.in_set(Flickers), turn_beacon, ease_moon, wheel_heaven, turn_heaven.run_if(resource_exists::<Now>)))
         .add_systems(
@@ -101,7 +105,7 @@ fn setup_sky_light(mut commands: Commands, area: Res<CurrentArea>) {
         .build()
     } else {
         // One cascade has to cover everything: keep it near, where it shows.
-        moon_shadows(MOON_SHADOWS[0])
+        moon_shadows(MOON_SHADOWS[0], 0.0)
     };
     let [r, g, b] = area.def.look.moonlight;
     commands.spawn((
@@ -139,7 +143,9 @@ fn setup_sky_light(mut commands: Commands, area: Res<CurrentArea>) {
 fn setup_lanterns(mut commands: Commands, area: Res<CurrentArea>) {
     for (idx, lamp) in area.layout.lights.iter().enumerate() {
         let origin = Vec3::from(lamp.pos);
-        let fire = area.layout.first_fire() == Some(idx);
+        // A camp fire further down the list than painted.wesl reads is wholly the engine's.
+        let alone = lamp.is_fire() && idx + area.layout.beacons.len() >= MAX_LAMPS;
+        let fire = alone || area.layout.first_fire() == Some(idx);
         if lamp.fixed && !fire {
             continue;
         }
@@ -167,6 +173,7 @@ fn setup_lanterns(mut commands: Commands, area: Res<CurrentArea>) {
                 home: origin + if fire { Vec3::Y * 0.22 } else { Vec3::ZERO },
                 dance: if fire { 0.07 } else { 0.0 },
                 casts: fire,
+                alone,
             },
         ));
     }
@@ -227,8 +234,54 @@ pub struct Flickers;
 /// How far off the moon's shadows are drawn in the browser.
 const MOON_SHADOWS: [f32; 2] = [45.0, 20.0];
 
-fn moon_shadows(far: f32) -> CascadeShadowConfig {
-    CascadeShadowConfigBuilder { num_cascades: 1, minimum_distance: 0.1, maximum_distance: far, ..default() }.build()
+/// How far off sun and moon still throw shadows, in metres: a second, coarser map takes over where the near one
+/// ends. 0: by itself, `FAR_SHADOWS` on a fast machine and only the near one on others. May change at any moment;
+/// 45 or less is the near one alone. `MINDTIDE_SHADOWS=240` for pictures.
+#[derive(Resource, Clone, Copy, PartialEq, Debug, Default)]
+pub struct ShadowReach(pub f32);
+
+const FAR_SHADOWS: f32 = 240.0;
+
+impl ShadowReach {
+    fn metres(self, further: f32, ease: u8) -> f32 {
+        match self.0 {
+            _ if ease > 0 => 0.0,
+            asked if asked > 0.0 => asked.min(600.0),
+            _ if further > 1.2 => FAR_SHADOWS,
+            _ => 0.0,
+        }
+    }
+
+    /// As far as anything throws a shadow, for the menu.
+    pub fn reaches(self, further: f32, ease: u8) -> f32 {
+        self.metres(further, ease).max(MOON_SHADOWS[0])
+    }
+}
+
+/// Throws a shadow only while the second map is drawn: it stands too far off for the near one.
+#[derive(Component)]
+#[require(NotShadowCaster)]
+pub struct FarShade;
+
+fn shade_far_off(mut commands: Commands, (ease, further, reach): (Res<Ease>, Res<super::soft::Further>, Res<ShadowReach>), new: Query<Entity, Added<FarShade>>, all: Query<Entity, With<FarShade>>, mut was: Local<bool>) {
+    let on = reach.metres(further.0, ease.0) > MOON_SHADOWS[0];
+    let mut tell = |e: Entity| {
+        let mut tree = commands.entity(e);
+        if on { tree.try_remove::<NotShadowCaster>() } else { tree.try_insert(NotShadowCaster) };
+    };
+    if std::mem::replace(&mut *was, on) != on {
+        all.iter().for_each(&mut tell);
+    } else if on {
+        new.iter().for_each(&mut tell);
+    }
+}
+
+fn moon_shadows(far: f32, to: f32) -> CascadeShadowConfig {
+    let near = CascadeShadowConfigBuilder { num_cascades: 1, minimum_distance: 0.1, maximum_distance: far, ..default() };
+    if to <= far {
+        return near.build();
+    }
+    CascadeShadowConfigBuilder { num_cascades: 2, first_cascade_far_bound: far, maximum_distance: to, ..near }.build()
 }
 
 fn turn_heaven(
@@ -308,7 +361,7 @@ fn grid_slides(before: Quat, after: Quat, place: Vec3) -> Vec2 {
 /// Without shadows the sun would shine through the roof, so in a house they stay.
 fn ease_moon(
     mut commands: Commands,
-    ease: Res<Ease>,
+    (ease, further, reach): (Res<Ease>, Res<super::soft::Further>, Res<ShadowReach>),
     area: Option<Res<CurrentArea>>,
     eye: Query<&Transform, With<PlayerCamera>>,
     mut was_in: Local<bool>,
@@ -317,7 +370,7 @@ fn ease_moon(
     let inside = area.zip(eye.single().ok()).is_some_and(|(area, e)| area.room_at(e.translation).is_some());
     let moved = std::mem::replace(&mut *was_in, inside) != inside && ease.0 >= 3;
     for (moon, light) in &mut moons {
-        if FULL_LIGHTING || !(ease.is_changed() || moved || light.is_added()) {
+        if FULL_LIGHTING || !(ease.is_changed() || further.is_changed() || reach.is_changed() || moved || light.is_added()) {
             continue;
         }
         let shaded = ease.0 < 3 || inside;
@@ -325,7 +378,7 @@ fn ease_moon(
             .entity(moon)
             .entry::<DirectionalLight>()
             .and_modify(move |mut l| l.shadow_maps_enabled = shaded);
-        commands.entity(moon).insert(moon_shadows(MOON_SHADOWS[(ease.0 >= 2) as usize]));
+        commands.entity(moon).insert(moon_shadows(MOON_SHADOWS[(ease.0 >= 2) as usize], reach.metres(further.0, ease.0)));
     }
 }
 
@@ -345,18 +398,19 @@ fn flicker(
 ) {
     let eye = eye.single().map_or(Vec3::ZERO, |e| e.translation);
     let t = time.elapsed_secs_wrapped();
+    turn.by_the_fire = false;
     for (mut light, mut at, f) in &mut lights {
         light.intensity = f.base_intensity * unsteady(f.lamp, f.amount, t) * if f.dance > 0.0 { 1.0 + blaze.0 * 0.9 } else { 1.0 };
         if !f.casts {
             continue;
         }
-        light.intensity *= now.as_ref().map_or(1.0, |n| n.lamps[f.lamp]);
+        light.intensity *= now.as_ref().map_or(1.0, |n| if f.alone { n.camp_fire() } else { n.lamps[f.lamp] });
         let near = eye.distance(f.home) < SHADOWS_WITHIN;
-        turn.by_the_fire = near;
+        turn.by_the_fire |= near;
         // A slow computer has the ready-made shadows too, but they cannot
         // flare up with the fire when somebody feeds it.
         turn.fire_waits = turn.lantern || (ease.0 > 0 && blaze.0 < 0.05);
-        if !near || turn.fire_waits {
+        if !f.alone && (!near || turn.fire_waits) {
             // Now painted.wesl lights it, from what was worked out before.
             light.intensity = 0.0;
         }
@@ -391,8 +445,13 @@ fn gather_round(
     things: Query<(Entity, &GlobalTransform, &Aabb, Option<&RenderLayers>), (With<Mesh3d>, Without<NotShadowCaster>)>,
     camera: Query<Entity, With<PlayerCamera>>,
 ) {
-    let Some((fire, f)) = fires.iter().find(|(_, f)| f.casts) else { return };
-    commands.entity(fire).insert(FIRELIT);
+    let fires: Vec<_> = fires.iter().filter(|(_, f)| f.casts).collect();
+    if fires.is_empty() {
+        return;
+    }
+    for (fire, _) in &fires {
+        commands.entity(*fire).insert(FIRELIT);
+    }
     for eye in &camera {
         commands.entity(eye).insert(FIRELIT.with(0).with(LAMPLIT));
     }
@@ -403,7 +462,7 @@ fn gather_round(
         }
         let middle = at.transform_point(bounds.center.into());
         let size = at.radius_vec3a(bounds.half_extents);
-        if size < 8.0 && middle.distance(f.home) - size < ROUND_THE_FIRE {
+        if size < 8.0 && fires.iter().any(|(_, f)| middle.distance(f.home) - size < ROUND_THE_FIRE) {
             commands.entity(thing).insert(FIRELIT.with(0));
         }
     }

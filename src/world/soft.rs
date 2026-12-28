@@ -1,0 +1,232 @@
+//! From fine to plain without a jump. Whoever draws a thing in steps says, with
+//! `VisibilityRange::abrupt`, where one shape takes over from the next. Here, in one
+//! place for all of them, that line becomes a stretch in which both are drawn, each
+//! with the points the other leaves out (`visibility_range_dither` in painted.wesl).
+//!
+//! `MINDTIDE_STEPS=hard` leaves the lines as they are, and `MINDTIDE_STEPS=1.03`
+//! sets them all so many times as far as well: two pictures from one place, with
+//! and without, show just what jumps while one flies that much nearer.
+use bevy::camera::primitives::Aabb;
+use bevy::camera::visibility::{NoFrustumCulling, VisibilityRange, VisibilitySystems};
+use bevy::light::NotShadowCaster;
+use bevy::mesh::MeshTag;
+use bevy::prelude::*;
+
+/// How much of the way to the line lies on either side of it.
+const WIDTH: f32 = 0.10;
+/// Details are seen from so many times as far as on a slow machine, which draws them at 1: "Details
+/// Seen From" on the page "graphics" (`graphics.rs`), or by itself where there is room (`finer.rs`). `MINDTIDE_FAR=2.5` for pictures.
+#[derive(Resource, Clone, Copy, PartialEq, Debug)]
+pub struct Further(pub f32);
+
+impl Default for Further {
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
+/// What is nearer than this goes so many times as far; what is further gains as many metres and no more,
+/// for a wood that is drawn twice as fine all the way out is more than any card can do.
+const SMALL: f32 = 30.0;
+
+impl Further {
+    /// Where a line at so many metres lies now. `further` in painted.wesl is the same sum.
+    pub fn at(self, metres: f32) -> f32 {
+        if metres < NO_END { metres + metres.min(SMALL) * (self.0 - 1.0) } else { metres }
+    }
+}
+
+/// Beyond this nothing ends: it only says "from here on".
+const NO_END: f32 = 5000.0;
+
+/// How the lines are drawn in this run.
+#[derive(Resource, Clone, Copy)]
+struct Steps {
+    width: f32,
+    times: f32,
+    further: Further,
+}
+
+impl Steps {
+    fn asked(by: Option<&str>) -> Self {
+        match by {
+            None => Self { width: WIDTH, times: 1.0, further: Further(1.0) },
+            Some(by) => Self { width: 0.0, times: by.parse().unwrap_or(1.0), further: Further(1.0) },
+        }
+    }
+
+    /// Two shapes that meet at a line must both get the same stretch from it.
+    fn line(self, at: f32) -> std::ops::Range<f32> {
+        let at = if at < NO_END { self.further.at(at) * self.times } else { at };
+        let wide = if at < NO_END { at * self.width } else { 0.0 };
+        at - wide..at + wide
+    }
+
+    fn over(self, was: &VisibilityRange) -> VisibilityRange {
+        let (start, end) = (self.line(was.start_margin.start), self.line(was.end_margin.end));
+        // Too short to come and go in: where the two would cross, they meet.
+        let start_end = start.end.min(end.start.max(start.start));
+        VisibilityRange { start_margin: start.start..start_end, end_margin: end.start.max(start_end)..end.end, use_aabb: was.use_aabb }
+    }
+}
+
+/// Where the middle of a shape is from its own origin, for the shader: a quarter
+/// of a metre to a step, ten bits each way. `middle_of` in painted.wesl.
+fn tag(middle: Vec3) -> Option<u32> {
+    let steps = (middle * 4.0).round();
+    if steps.abs().max_element() > 511.0 {
+        return None;
+    }
+    let [x, y, z] = steps.to_array().map(|v| (v as i32 + 512) as u32);
+    Some(1 << 30 | x << 20 | y << 10 | z)
+}
+
+pub struct SoftPlugin;
+
+impl Plugin for SoftPlugin {
+    fn build(&self, app: &mut App) {
+        let far = std::env::var("MINDTIDE_FAR").ok().and_then(|by| by.parse().ok()).unwrap_or_else(|| crate::graphics::asked().map_or(1.0f32, |g| g.far));
+        app.insert_resource(Further(far.clamp(1.0, 4.0))).insert_resource(Steps::asked(std::env::var("MINDTIDE_STEPS").ok().as_deref()))
+            .add_systems(PostUpdate, (go_further, soften).chain().after(VisibilitySystems::CalculateBounds).before(VisibilitySystems::CheckVisibility));
+    }
+}
+
+/// Not yet looked at, or set anew by whoever owns it, as flowers do when their fine shape has come.
+/// Bounds are worked out only once the mesh is there.
+type New = (With<Mesh3d>, Or<(Without<Softened>, Changed<VisibilityRange>)>);
+
+/// What was made of its range here: as long as it says that, nobody else has touched it. And what its owner
+/// had asked for, from which it is made again when details go further.
+#[derive(Component)]
+struct Softened {
+    made: VisibilityRange,
+    asked: VisibilityRange,
+    at: Further,
+}
+
+/// Details go further now, or less far: every line anew, from what its owner asked for.
+fn go_further(further: Res<Further>, mut steps: ResMut<Steps>, mut all: Query<(&mut VisibilityRange, &Softened)>) {
+    if steps.further == *further {
+        return;
+    }
+    steps.further = *further;
+    for (mut range, done) in &mut all {
+        // `soften` looks at what has changed.
+        range.set_changed();
+        if *range == done.made {
+            *range = done.asked.clone();
+        }
+    }
+}
+
+fn soften(
+    steps: Res<Steps>,
+    mut commands: Commands,
+    mut new: Query<(Entity, &mut VisibilityRange, Option<&Softened>, Option<&Aabb>, Has<NotShadowCaster>, Has<NoFrustumCulling>), New>,
+) {
+    for (entity, mut range, done, bounds, no_shadow, unbounded) in &mut new {
+        if done.is_some_and(|done| done.made == *range && done.at == steps.further) {
+            continue;
+        }
+        let mut how = *steps;
+        if range.use_aabb {
+            if unbounded {
+                commands.entity(entity).insert(Softened { made: range.clone(), asked: range.clone(), at: steps.further });
+                continue;
+            }
+            let Some(bounds) = bounds else { continue };
+            // The engine's own shader for shadows would ask from the wrong place.
+            if let Some(middle) = tag(bounds.center.into()).filter(|_| no_shadow) {
+                commands.entity(entity).insert(MeshTag::new(middle));
+            } else {
+                how.width = 0.0;
+            }
+        }
+        let asked = range.clone();
+        *range = how.over(&asked);
+        commands.entity(entity).insert(Softened { made: range.clone(), asked, at: steps.further });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_shapes_share_the_stretch_where_they_meet() {
+        let s = Steps::asked(None);
+        let (fine, plain, last) = (s.over(&VisibilityRange::abrupt(0.0, 16.0)), s.over(&VisibilityRange::abrupt(16.0, 42.0)), s.over(&VisibilityRange::abrupt(42.0, 10_000.0)));
+        assert_eq!(fine.end_margin, plain.start_margin);
+        assert_eq!(plain.end_margin, last.start_margin);
+        assert_eq!(fine.start_margin, 0.0..0.0);
+        assert_eq!(last.end_margin, 10_000.0..10_000.0);
+        assert!(!fine.is_abrupt() && !last.is_abrupt());
+    }
+
+    #[test]
+    fn a_short_step_still_goes_forward() {
+        let r = Steps::asked(None).over(&VisibilityRange::abrupt(10.0, 11.0));
+        assert!(r.start_margin.start <= r.start_margin.end && r.start_margin.end <= r.end_margin.start && r.end_margin.start <= r.end_margin.end);
+        assert!(Steps::asked(Some("hard")).over(&VisibilityRange::abrupt(10.0, 11.0)).is_abrupt());
+        assert_eq!(Steps::asked(Some("1.5")).over(&VisibilityRange::abrupt(10.0, 12.0)).end_margin, 18.0..18.0);
+    }
+
+    #[test]
+    fn set_anew_it_is_softened_anew_and_only_once() {
+        let mut app = App::new();
+        app.insert_resource(Steps::asked(None)).add_systems(Update, soften);
+        let piece = app.world_mut().spawn((Mesh3d(Handle::default()), VisibilityRange::abrupt(0.0, 40.0))).id();
+        let range = |app: &App| app.world().get::<VisibilityRange>(piece).unwrap().clone();
+        for _ in 0..4 {
+            app.update();
+        }
+        assert_eq!(range(&app).end_margin, 36.0..44.0, "once, however often it is looked at");
+        *app.world_mut().get_mut::<VisibilityRange>(piece).unwrap() = VisibilityRange::abrupt(20.0, 40.0);
+        for _ in 0..4 {
+            app.update();
+        }
+        assert_eq!((range(&app).start_margin, range(&app).end_margin), (18.0..22.0, 36.0..44.0));
+    }
+
+    #[test]
+    fn details_go_further_and_back_and_shapes_still_take_turns() {
+        let mut app = App::new();
+        app.insert_resource(Steps::asked(None)).insert_resource(Further(1.0)).add_systems(Update, (go_further, soften).chain());
+        let pieces = [(0.0, 11.5), (11.5, 42.0), (42.0, 10_000.0), (0.0, 0.01)].map(|(a, b)| app.world_mut().spawn((Mesh3d(Handle::default()), VisibilityRange::abrupt(a, b))).id());
+        let range = |app: &App, n: usize| app.world().get::<VisibilityRange>(pieces[n]).unwrap().clone();
+        for _ in 0..3 {
+            app.update();
+        }
+        let before = [0, 1, 2, 3].map(|n| range(&app, n));
+        for far in [2.5, 4.0, 1.5] {
+            app.insert_resource(Further(far));
+            for _ in 0..3 {
+                app.update();
+            }
+            assert_eq!(range(&app, 0).end_margin, range(&app, 1).start_margin);
+            assert_eq!(range(&app, 1).end_margin, range(&app, 2).start_margin);
+            assert!((range(&app, 0).end_margin.start - 11.5 * far * 0.9).abs() < 1e-3, "{:?}", range(&app, 0).end_margin);
+            assert!((range(&app, 1).end_margin.start - (42.0 + 30.0 * (far - 1.0)) * 0.9).abs() < 1e-3);
+            assert_eq!(range(&app, 2).end_margin, 10_000.0..10_000.0);
+        }
+        // Somebody sets one anew meanwhile, in the measure of a slow machine.
+        *app.world_mut().get_mut::<VisibilityRange>(pieces[3]).unwrap() = VisibilityRange::abrupt(0.0, 7.0);
+        app.update();
+        assert!((range(&app, 3).end_margin.end - 7.0 * 1.5 * 1.1).abs() < 1e-3);
+        *app.world_mut().get_mut::<VisibilityRange>(pieces[3]).unwrap() = VisibilityRange::abrupt(0.0, 0.01);
+        app.insert_resource(Further(1.0));
+        for _ in 0..3 {
+            app.update();
+        }
+        assert!(before == [0, 1, 2, 3].map(|n| range(&app, n)));
+    }
+
+    #[test]
+    fn the_middle_fits_in_a_tag() {
+        let t = tag(Vec3::new(1.5, -2.0, 100.25)).unwrap();
+        let back = |by: u32| ((t >> by & 1023) as f32 - 512.0) / 4.0;
+        assert_eq!([back(20), back(10), back(0)], [1.5, -2.0, 100.25]);
+        assert_eq!(t >> 30, 1);
+        assert!(tag(Vec3::X * 200.0).is_none());
+    }
+}

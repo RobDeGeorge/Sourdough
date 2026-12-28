@@ -14,6 +14,7 @@ use super::moons::{self, Moon};
 use super::origin::Origin;
 use super::painted::Painted;
 use super::sky::SkyMaterial;
+use super::soft::Further;
 use super::brook::BrookMaterial;
 use super::water::OceanMaterial;
 use crate::area::{CurrentArea, Look};
@@ -263,6 +264,11 @@ fn between(h: f32, from: f32, to: f32, slide: f32) -> f32 {
     if from < to { step(h - from) * step(to - h) } else { step((h - from).max(0.0)).max(step((to - h).max(0.0))) }
 }
 
+/// By day the sun drowns a fire, but not wholly.
+fn fire_at(hour: f32) -> f32 {
+    0.08 + 0.92 * between(hour, 17.4, 7.4, 1.2)
+}
+
 impl Now {
     pub fn at(day: i32, hour: f32, area: &CurrentArea) -> Self {
         let dusk = Hour::dusk(&area.def.look);
@@ -321,12 +327,17 @@ impl Now {
             let indoors = i >= first && area.layout.lights.get(i - first).is_some_and(|l| area.room_at(l.pos.into()).is_some());
             // By day the sun drowns the light of a fire, and the shadows it throws.
             // Not in a room, where the sun does not come.
-            *lamp = if fire && indoors { 1.0 } else if fire { 0.08 + 0.92 * between(hour, 17.4, 7.4, 1.2) } else { between(hour, 18.1 + round, 7.0 + round, 0.05) };
+            *lamp = if fire && indoors { 1.0 } else if fire { fire_at(hour) } else { between(hour, 18.1 + round, 7.0 + round, 0.05) };
         }
         let stars = between(hour, 17.9, 6.6, 2.4);
         let other = if by_day { luma } else { other };
         let other = other.way.extend(other.gives() * (0.25 + 0.75 * stars));
         Self { hour, day, t, sky, sun, luma, vesper, other, light, lux: sky.lux * shown, stars, lamps, by_hour: lamps, turned: moons::stars(t), rush: false }
+    }
+
+    /// How bright a fire out of doors is, for one that is not among `lamps`.
+    pub(super) fn camp_fire(&self) -> f32 {
+        fire_at(self.hour)
     }
 
     /// Somebody turned a lamp up or down: everything has to follow in the same frame.
@@ -449,20 +460,21 @@ pub fn light_from(day: i32, hour: f32) -> Vec3 {
 /// Real seconds in which every surface hears the new hour once, on the usual day.
 const ROUND: f32 = 1.5;
 
-fn air_now(area: &CurrentArea, now: &Now, origin: &Origin) -> Air {
+fn air_now(area: &CurrentArea, now: &Now, origin: &Origin, further: &Further) -> Air {
     let mut air = Air::at(area, now);
     (air.origin.x, air.origin.z) = origin.patterns().into();
+    air.sky[2].w = further.0;
     air
 }
 
 /// A surface is made in the light of the area's own evening. One that comes once the
 /// world is built, as the ship does, would stand in it until its turn: red at noon.
-fn paint_what_is_new(mut news: MessageReader<AssetEvent<Painted>>, now: Res<Now>, area: Res<CurrentArea>, origin: Res<Origin>, mut painted: ResMut<Assets<Painted>>) {
+fn paint_what_is_new(mut news: MessageReader<AssetEvent<Painted>>, now: Res<Now>, area: Res<CurrentArea>, (origin, further): (Res<Origin>, Res<Further>), mut painted: ResMut<Assets<Painted>>) {
     let mut fresh = None;
     for new in news.read() {
         let AssetEvent::Added { id } = new else { continue };
         let Some(mut m) = painted.get_mut(*id) else { continue };
-        m.extension.air.turn_to(fresh.get_or_insert_with(|| air_now(&area, &now, &origin)));
+        m.extension.air.turn_to(fresh.get_or_insert_with(|| air_now(&area, &now, &origin, &further)));
     }
 }
 
@@ -475,7 +487,7 @@ fn paint_the_air(
     clock: Res<Clock>,
     area: Res<CurrentArea>,
     state: Res<State<AppState>>,
-    origin: Res<Origin>,
+    (origin, further): (Res<Origin>, Res<Further>),
     mut painted: ResMut<Assets<Painted>>,
     mut seas: ResMut<Assets<OceanMaterial>>,
     mut brooks: ResMut<Assets<BrookMaterial>>,
@@ -484,11 +496,11 @@ fn paint_the_air(
     mut owed: Local<f32>,
 ) {
     // When everything moves over, patterns must stay on it in the same frame.
-    let all = (now.is_changed() && now.rush) || state.is_changed() || origin.is_changed();
+    let all = (now.is_changed() && now.rush) || state.is_changed() || origin.is_changed() || further.is_changed();
     if !now.is_changed() && !all && waiting.is_empty() {
         return;
     }
-    let fresh = air_now(&area, &now, &origin);
+    let fresh = air_now(&area, &now, &origin, &further);
     if now.is_changed() || all {
         for (_, sea) in seas.iter_mut() {
             sea.air.turn_to(&fresh);
@@ -546,7 +558,7 @@ mod tests {
         let (evening, noon) = (Air::of(&area), Air::at(&area, &now));
         assert!(evening.sun.distance(noon.sun) > 0.1, "or this shows nothing");
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default())).init_asset::<Painted>().init_resource::<Origin>();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default())).init_asset::<Painted>().init_resource::<Origin>().init_resource::<Further>();
         app.insert_resource(area).insert_resource(now);
         app.add_systems(Update, come).add_systems(PostUpdate, paint_what_is_new.after(AssetEventSystems));
         app.update();

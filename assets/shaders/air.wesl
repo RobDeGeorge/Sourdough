@@ -5,7 +5,7 @@
 import bevy_pbr::render::mesh_view_bindings::{globals, view};
 
 struct Air {
-    sky: array<vec4<f32>, 5>,  // horizon, low, middle, zenith, then the sunset glow; w of the first the tide, of the second how high the sand is wet
+    sky: array<vec4<f32>, 5>,  // horizon, low, middle, zenith, then the sunset glow; w of the first the tide, of the second how high the sand is wet, of the third how much further details are seen
     moon: vec4<f32>,           // xyz towards whichever lights the world, sun or moon; w 1 if the fire waits its turn for moving shadows
     moon_color: vec4<f32>,
     sun: vec4<f32>,            // xyz towards it, w how lopsided it makes the sky
@@ -37,13 +37,27 @@ fn hash2(p: vec2<f32>) -> f32 {
     return fract((q.x + q.y) * q.z);
 }
 
+// The number at a corner of the noise. What is lit by its slope from one pixel to the next must get the very
+// same one from either side, which hash2 does not promise: that drew rows of dashes over stone. On large land
+// it is worked out in whole numbers. The cove keeps its pattern: edges.rs and the bake know it.
+@if(LARGE)
+fn corner(p: vec2<f32>) -> f32 {
+    let i = vec2<u32>(vec2<i32>(p));
+    var h = (i.x * 0x9E3779B1u) ^ (i.y * 0x85EBCA77u);
+    h = (h ^ (h >> 15u)) * 0x2C1B3C6Du;
+    h = (h ^ (h >> 12u)) * 0x297A2D39u;
+    return f32((h ^ (h >> 15u)) >> 8u) / 16777216.0;
+}
+@if(!LARGE)
+fn corner(p: vec2<f32>) -> f32 { return hash2(p); }
+
 // Smooth value noise, -1..1, one feature per unit.
 fn noise2(p: vec2<f32>) -> f32 {
     let i = floor(p);
     let f = p - i;
     let u = f * f * (3.0 - 2.0 * f);
-    let a = mix(hash2(i), hash2(i + vec2<f32>(1.0, 0.0)), u.x);
-    let b = mix(hash2(i + vec2<f32>(0.0, 1.0)), hash2(i + vec2<f32>(1.0, 1.0)), u.x);
+    let a = mix(corner(i), corner(i + vec2<f32>(1.0, 0.0)), u.x);
+    let b = mix(corner(i + vec2<f32>(0.0, 1.0)), corner(i + vec2<f32>(1.0, 1.0)), u.x);
     return mix(a, b, u.y) * 2.0 - 1.0;
 }
 
@@ -110,7 +124,8 @@ fn unsteady(i: i32) -> f32 {
 }
 
 // `TowerDef::holds` in src/world/indoors.rs.
-fn in_tower(p: vec3<f32>) -> bool {
+fn in_tower(drawn: vec3<f32>) -> bool {
+    let p = drawn + vec3<f32>(air.origin.x, 0.0, air.origin.z);
     let up = air.tower[1];
     if p.y < up.x || p.y > up.y { return false; }
     let off = vec2<f32>(p.x - air.tower[0].x, air.tower[0].y - p.z);
@@ -130,8 +145,9 @@ fn in_tower(p: vec3<f32>) -> bool {
 }
 
 // Which room a place is in, or -1 outdoors: `room_at` in src/world/indoors.rs.
-fn room_of(p: vec3<f32>) -> i32 {
-    if in_tower(p) { return 5; }
+fn room_of(drawn: vec3<f32>) -> i32 {
+    if in_tower(drawn) { return 5; }
+    let p = drawn + vec3<f32>(air.origin.x, 0.0, air.origin.z);
     if air.house_up.z == 0.0 || p.y < air.house_up.x || p.y > air.house_up.y { return -1; }
     let off = vec2<f32>(p.x - air.house.x, air.house.y - p.z);
     if dot(off, off) > 100.0 { return -1; }
@@ -297,6 +313,17 @@ fn open_water(dir: vec3<f32>, deep: f32) -> vec3<f32> {
         + min(air.moon_color.rgb, vec3<f32>(1.5)) * vec3<f32>(0.05, 0.11, 0.10) * near) * left;
 }
 
+// The pattern of the light shafts. The sky is not told LARGE as sea and ground are, so by `noise2` it had other
+// shafts than they: a hard band between the end of the bed and the surface. This is the same for all of them.
+fn shafts_at(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = p - i;
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = mix(hash2(i), hash2(i + vec2<f32>(1.0, 0.0)), u.x);
+    let b = mix(hash2(i + vec2<f32>(0.0, 1.0)), hash2(i + vec2<f32>(1.0, 1.0)), u.x);
+    return mix(a, b, u.y) * 2.0 - 1.0;
+}
+
 // What the sea does to a thing seen from under water, and the light that comes down in it.
 fn through_sea(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>, deep: f32) -> vec3<f32> {
     let line = at - eye;
@@ -319,7 +346,7 @@ fn through_sea(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>, deep: f32) -> ve
             let q = eye + dir * far;
             let down = max(deep - dir.y * far, 0.0);
             let top = q.xz + lean * down;
-            let n = noise2(top * 1.3 + globals.time * 0.13) * 0.6 + noise2(top * 3.1 - globals.time * 0.17) * 0.4;
+            let n = shafts_at(top * 1.3 + globals.time * 0.13) * 0.6 + shafts_at(top * 3.1 - globals.time * 0.17) * 0.4;
             // Softly where the curtain meets a thing.
             shafts += smoothstep(0.12, 0.75, n) * exp(-down * 0.28 - far * 0.10) * smoothstep(0.0, 1.2, wet - far);
         }
