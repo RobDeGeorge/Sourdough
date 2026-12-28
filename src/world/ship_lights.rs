@@ -183,7 +183,8 @@ struct Shine {
     /// The cosine of how wide; how high the ground is where it lands; what is left
     /// looking along it, and standing in it.
     size: Vec4,
-    color: LinearRgba,
+    /// Its colour, and how far until something solid stands in its way.
+    color: Vec4,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone, Default)]
@@ -235,7 +236,7 @@ struct NoseLamp {
     high: f32,
     /// How far off it lands, and how strong it is made for that: a wall close by is not burnt white.
     lands: f32,
-    /// How far any of it gets at all: neither its light nor its beam goes on behind a cliff.
+    /// How far any of it gets at all: its light does not go on behind a cliff.
     gets: f32,
 }
 
@@ -401,7 +402,7 @@ fn hang(now: Option<Res<Now>>, area: Res<CurrentArea>, lamps: Query<(&NoseLamp, 
         let point = at.translation() - along * (GLASS / none.tan());
         paint.shine = Shine {
             lamp: point.extend(recipe.haze * (lit - 0.3) / 0.7),
-            along: along.extend(recipe.beam.min(lamp.gets)),
+            along: along.extend(recipe.beam),
             size: Vec4::new(none.cos(), at.translation().y - lamp.high - 1.0, recipe.haze_along, recipe.haze_within),
             // It ends where the lamp lands, a little into it, so that no gap shows before a slope.
             color: Vec4::new(red, green, blue, GLASS / none.tan() + lamp.lands * 1.06 + 0.5),
