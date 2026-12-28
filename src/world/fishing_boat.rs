@@ -11,6 +11,7 @@ use bevy::prelude::*;
 use std::f32::consts::TAU;
 
 use super::camp;
+use super::lamps::StandingLamp;
 use super::lights::FIRELIT;
 use super::origin::Origin;
 use super::painted::Painted;
@@ -46,6 +47,7 @@ impl Plugin for FishingBoatPlugin {
         app.add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Coming>())
             .add_systems(OnEnter(AppState::Building), send_for)
             .add_systems(Update, moor.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)))
+            .add_systems(Update, windows)
             .add_systems(FixedUpdate, ride.after(MoveSystems).run_if(in_state(AppState::Playing)));
     }
 }
@@ -66,6 +68,26 @@ struct Moored {
     pace: Vec3,
     /// She has been put on the water once.
     afloat: bool,
+}
+
+/// The panes of wheelhouse and cabin, and how far they were last lit: behind them burns a small lamp when the one on the roof does.
+#[derive(Component)]
+struct Panes(Handle<Painted>, f32);
+
+const BEHIND_PANES: LinearRgba = LinearRgba::rgb(95.0, 44.0, 11.0);
+
+fn windows(mut panes: Query<(&mut Panes, &Children)>, lamps: Query<&StandingLamp>, mut painted: ResMut<Assets<Painted>>) {
+    for (mut its, on_her) in &mut panes {
+        let Some(lit) = on_her.iter().find_map(|c| lamps.get(c).ok()).map(|l| l.lit) else { continue };
+        // A changed paint is sent to the card anew, so only while it comes up or dies away.
+        if its.1 == lit || (its.1 - lit).abs() < 0.02 && lit != 0.0 && lit != 1.0 {
+            continue;
+        }
+        if let Some(mut glass) = painted.get_mut(&its.0) {
+            glass.base.emissive = BEHIND_PANES * lit;
+            its.1 = lit;
+        }
+    }
 }
 
 /// So many whole swings in the hour after which the clock begins anew, so that she does not jump then.
@@ -115,6 +137,13 @@ fn moor(
         .id();
     let glass = gltf.named_materials.get("Boat_Lantern").and_then(|m| paints.get(&m.id())).cloned();
     camp::light_as(&mut commands, &mut painted, boat, "boat_lantern", LANTERN, [None, glass], LIGHT);
+    if let Some(panes) = gltf.named_materials.get("Boat_Panes").and_then(|m| paints.get(&m.id())).cloned() {
+        if let Some(mut panes) = painted.get_mut(&panes) {
+            // As in camp.rs: measured like all other light.
+            panes.base.emissive_exposure_weight = 1.0;
+        }
+        commands.entity(boat).insert(Panes(panes, -1.0));
+    }
     let mut solid = 0;
     for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
         let name = node.name.as_str();
