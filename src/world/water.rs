@@ -173,7 +173,7 @@ impl Sea<'_> {
         let (at, t) = (p.xz() + self.origin.patterns(), self.time.elapsed_secs_wrapped());
         let deep = self.surf.spot(at).map_or(4.0, |s| s.deep + self.tide.height);
         let k = (deep / 4.0).clamp(0.0, 1.0);
-        Some(level + swell(at, t) * SWELL * k * k * (3.0 - 2.0 * k) - 0.01 + self.surf.lift(at, self.tide.height, t))
+        Some(level + swell(at, t) * SWELL * (1.0 + 2.0 * super::wind::gale()) * k * k * (3.0 - 2.0 * k) - 0.01 + self.surf.lift(at, self.tide.height, t))
     }
 }
 
