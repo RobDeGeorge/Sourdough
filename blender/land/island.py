@@ -439,14 +439,14 @@ def back():
     return [-2.5, 148.0, -1.0, 149.5]
 
 
-LEDGE = [(2.2, -154.0, 3.45), (1.0, -152.9, 3.25), (-0.1, -151.6, 3.2), (-0.8, -150.4, 3.18), (-1.2, -149.3, 3.15), (-1.25, -148.4, 3.15)]
+SILL = [(2.2, -154.0, 3.45), (1.0, -152.9, 3.25), (-0.1, -151.6, 3.2), (-0.8, -150.4, 3.18), (-1.2, -149.3, 3.15), (-1.25, -148.4, 3.15)]
 
 
-def ledge(land):
+def sill(land):
     """A shelf of rock a step above the pool, along the foot of the cliff and in behind the water."""
     if not near(land, -1, -150, 40):
         return
-    dist, _, extra = land.along(curve(LEDGE, 12))
+    dist, _, extra = land.along(curve(SILL, 12))
     on = smooth(1.15, 0.70, dist + land.noise(1.6, 2, 113) * 0.22)
     land.z = np.maximum(land.z, mix(land.z, extra[..., 0] + land.noise(1.1, 2, 114) * 0.03, on))
     if land.stone is not None:
@@ -636,7 +636,7 @@ def after(land):
             worn = worn * smooth(land.sand_top - 0.1, land.sand_top + 0.9, land.z + land.noise(4, 2, 96) * 0.3)
             land.path_weight = np.maximum(before, worn)
     run(land)
-    for built in (cave, ledge, steps, boardwalk, bar, well, camp, giants, tide_pools):
+    for built in (cave, sill, steps, boardwalk, bar, well, camp, giants, tide_pools):
         built(land)
 
 
