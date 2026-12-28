@@ -32,6 +32,7 @@ mod hanging;
 mod hearing;
 pub mod herbs;
 pub mod in_hand;
+mod portal;
 mod indoors;
 pub mod lamps;
 pub mod lights;
