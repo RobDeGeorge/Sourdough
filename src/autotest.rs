@@ -227,6 +227,9 @@ struct View {
     /// The sword in the hand, in one moment of a blow: `Tool::show` in in_hand.rs. It stays for the views after.
     #[serde(default)]
     sword: Option<String>,
+    /// Two portals, each its middle and the way it looks out of its wall: `see_through.rs`.
+    #[serde(default)]
+    portals: Option<[[[f32; 3]; 2]; 2]>,
     /// The rowing boat's bow has just come this way: from x and z, to x and z, in so many seconds.
     /// The water is pushed as `boat.rs` does it; the boat itself stays at the dock.
     #[serde(default)]
@@ -338,7 +341,7 @@ fn take_photos(
     mut exit: MessageWriter<AppExit>,
     behind: Res<crate::world::tiles::Behind>,
     mut patience: Local<u32>,
-    (picture, shoal, crabs, seal, afloat, mut mermaid, mut pod, mut ships, mut tools, mut practice): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>, ResMut<crate::world::mermaid::MermaidAt>, ResMut<crate::world::dolphins::PodAt>, Query<&mut crate::world::ship::Ship>, Query<&mut crate::world::in_hand::Tool>, ResMut<crate::world::robots::Practice>),
+    (picture, shoal, crabs, seal, afloat, mut mermaid, mut pod, mut ships, mut tools, mut practice, mut portals): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>, ResMut<crate::world::mermaid::MermaidAt>, ResMut<crate::world::dolphins::PodAt>, Query<&mut crate::world::ship::Ship>, Query<&mut crate::world::in_hand::Tool>, ResMut<crate::world::robots::Practice>, ResMut<crate::world::see_through::Portals>),
 ) {
     // Pictures are only fair once everything has arrived.
     if *settled < 90 {
@@ -416,6 +419,9 @@ fn take_photos(
     }
     if step == PHOTO_FRAMES / 2 && let Some(place) = view.ship {
         ships.iter_mut().for_each(|mut ship| ship.park(place));
+    }
+    if step == 1 && let Some(two) = view.portals {
+        portals.0 = two.map(|[at, out]| Some(crate::world::portal::Portal::on(at.into(), out.into(), Vec3::X)));
     }
     if step == PHOTO_FRAMES / 2 && let Some(what) = &view.sword {
         tools.iter_mut().for_each(|mut tool| tool.show(what));

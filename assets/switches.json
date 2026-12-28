@@ -47,6 +47,7 @@
   "stream_birches": { "on": true, "reload": true, "what": "young birches leaning over the stream below the ford; only with stream_stones" },
   "stream_ferns": { "on": true, "reload": true, "what": "ferns on the banks of the stream; only with stream_stones" },
   "stream_stones": { "on": true, "reload": true, "what": "the wet stones round the pool and in the banks of the stream, and the stepping stones at the ford" },
+  "portals": { "on": true, "reload": true, "what": "two portals one sees through and walks through, for the portal gun" },
   "well": { "on": true, "reload": true, "what": "the old well with the blue glowing water on the islet in the lagoon" },
   "sword": { "on": true, "reload": true, "what": "the practice post at the workshop and the sword beside it, to take with G" },
   "wood_fern": { "on": true, "reload": true, "what": "fern in thickets in the dense pine wood of the island; its numbers are in recipes/bracken.json" },
