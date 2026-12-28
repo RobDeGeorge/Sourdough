@@ -167,6 +167,26 @@ fn picture(data: Vec<u8>, size: UVec2, each: usize, format: TextureFormat) -> Im
     image
 }
 
+/// The painted hairs that locks are cut from, with smaller ones for afar. Those have as much hair as the large one:
+/// a mean of fine hairs is thin everywhere, and a head would go bald as one steps back.
+pub fn strands(from: &Image) -> Option<Image> {
+    let data = from.data.clone().filter(|d| d.len() == (from.width() * from.height() * 4) as usize)?;
+    let mut image = picture(data, from.size(), 4, TextureFormat::Rgba8Unorm);
+    let covered = |all: &[u8]| all.as_chunks::<4>().0.iter().filter(|q| q[3] > 127).count() as f32 / (all.len() / 4) as f32;
+    let (many, data) = (image.texture_descriptor.mip_level_count, image.data.as_mut()?);
+    let (mut at, mut long) = (0, (from.width() * from.height() * 4) as usize);
+    let whole = covered(&data[..long]);
+    for _ in 1..many {
+        (at, long) = (at + long, long / 4);
+        let part = &mut data[at..at + long];
+        let was = part.to_vec();
+        let more = |by: f32| was.iter().enumerate().map(|(i, v)| if i % 4 == 3 { (*v as f32 * by).min(255.0) as u8 } else { *v }).collect::<Vec<u8>>();
+        let by = (0..40).map(|i| 1.0 + i as f32 * 0.1).find(|by| covered(&more(*by)) >= whole).unwrap_or(5.0);
+        part.copy_from_slice(&more(by));
+    }
+    Some(image)
+}
+
 pub struct Painted {
     pub skin: Image,
     /// Not if the one of before still holds.
@@ -302,6 +322,20 @@ mod tests {
         let (data, many) = smaller(vec![7; 64 * 32 * 2], UVec2::new(64, 32), 2);
         assert_eq!((data.len(), many), ((64 * 32 + 32 * 16 + 16 * 8 + 8 * 4) * 2, 4));
         assert!(data.iter().all(|v| *v == 7));
+    }
+
+    #[test]
+    fn hair_is_as_thick_from_afar() {
+        let file = image::open(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/things/people/page/strands.png")).unwrap().to_rgba8();
+        let size = Extent3d { width: file.width(), height: file.height(), depth_or_array_layers: 1 };
+        let made = strands(&Image::new(size, TextureDimension::D2, file.into_raw(), TextureFormat::Rgba8Unorm, RenderAssetUsages::MAIN_WORLD)).unwrap();
+        let (data, mut at, mut long) = (made.data.unwrap(), 0, (size.width * size.height * 4) as usize);
+        let share = |part: &[u8]| part.as_chunks::<4>().0.iter().filter(|q| q[3] > 127).count() as f32 / (part.len() / 4) as f32;
+        let first = share(&data[..long]);
+        for _ in 1..5 {
+            (at, long) = (at + long, long / 4);
+            assert!((share(&data[at..at + long]) - first).abs() < 0.12);
+        }
     }
 
     #[test]

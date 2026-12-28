@@ -21,7 +21,7 @@ use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
 use super::curtain::Waiting;
 use super::folk::Person;
-use super::skin::{LAYERS, Layers, Painted, Wish, skin_tone, paint};
+use super::skin::{LAYERS, Layers, Painted, Wish, paint, skin_tone, strands};
 use super::kit::{Follows, Kit, KitFile, KitLoader, Part};
 use super::someone::{HEADS, linear};
 use super::studio::Studio;
@@ -100,6 +100,8 @@ const LEATHER: Vec3 = Vec3::new(0.105, 0.046, 0.019);
 const HAND: Vec3 = Vec3::splat(0.4);
 /// What all hair was painted in.
 const HAIR: Vec3 = Vec3::new(0.115, 0.07, 0.045);
+/// Cuts of loose locks (blender/people/kit/curls.py): ribbons with hairs painted on.
+const LOOSE: [&str; 1] = ["curls"];
 const GROWN: [(&str, &str); 7] = [("crop", "Hair_Crop"), ("curls", "Hair_Curls"), ("long", "Hair_Long"), ("swept", "Hair_Swept"), ("tied", "Hair_Tied"), ("full", "Beard_Full"), ("short", "Beard_Short")];
 
 fn pieces(who: &Person) -> Vec<Piece> {
@@ -197,6 +199,8 @@ struct Bench {
     worn: HashMap<Key, Worn>,
     /// The skin of a head in layers: on its way, and as bytes.
     layers: HashMap<String, Coat>,
+    /// The painted hairs of loose locks: as they come from the file, and as the card gets them.
+    strands: Option<(Handle<Image>, Option<Handle<Image>>)>,
     /// Where the skin of a head shines and where not.
     shine: HashMap<String, Handle<Image>>,
     /// What skin and eyes look like now: the skin, its relief, the eyes.
@@ -257,7 +261,7 @@ fn open_room(
         // What was read stays from the page to the portrait, and goes with the room.
         let kept = std::mem::take(&mut *bench);
         let Some(large) = wanted else { return };
-        *bench = Bench { kit: kept.kit.or_else(|| Some(assets.load("things/people/kit.folk"))), slots: kept.slots, layers: kept.layers, shine: kept.shine, large: wanted, eyes: 1.604, high: 1.72, ..default() };
+        *bench = Bench { kit: kept.kit.or_else(|| Some(assets.load("things/people/kit.folk"))), slots: kept.slots, layers: kept.layers, shine: kept.shine, strands: kept.strands, large: wanted, eyes: 1.604, high: 1.72, ..default() };
         commands.spawn((
             Room,
             Eye,
@@ -318,7 +322,7 @@ fn light(commands: &mut Commands, day: bool) {
 }
 
 /// Reads the pieces that are asked for and ties them to the body.
-fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>>, kits: Res<Assets<KitFile>>, images: Res<Assets<Image>>, mut bench: ResMut<Bench>) {
+fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>>, kits: Res<Assets<KitFile>>, mut images: ResMut<Assets<Image>>, mut bench: ResMut<Bench>) {
     let Some(who) = figure.sits.as_ref().or(figure.portrait.as_ref()) else { return };
     let bench = &mut *bench;
     let coat = bench.layers.entry(who.from.clone()).or_insert_with(|| {
@@ -335,6 +339,11 @@ fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>
             let read = Layers::read(all.each_ref().map(|h| images.get(h).expect("just seen")));
             *coat = read.map_or(Coat::Lost, |l| Coat::Ready(Arc::new(l)));
         }
+    }
+    let (file, made) = bench.strands.get_or_insert_with(|| (assets.load_builder().with_settings(|s: &mut ImageLoaderSettings| (s.is_srgb, s.asset_usage) = (false, RenderAssetUsages::MAIN_WORLD)).load("things/people/page/strands.png"), None));
+    if made.is_none() {
+        let read = images.get(&*file).and_then(strands);
+        *made = read.map(|i| images.add(i));
     }
     let kit = bench.kit.as_ref().and_then(|k| kits.get(k)).map(|k| k.0.clone());
     for piece in pieces(who) {
@@ -484,6 +493,9 @@ fn shape(
                 _ => return,
             }
         }
+        if LOOSE.contains(&who.cut.as_str()) && !matches!(bench.strands, Some((_, Some(_)))) {
+            return;
+        }
         let layers = match bench.layers.get(&who.from) {
             Some(Coat::Ready(layers)) => Some(layers.clone()),
             Some(Coat::Lost) => None,
@@ -534,6 +546,11 @@ fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shap
             }
             (Dye::Eye, Some([.., eye])) => paint.base_color_texture = Some(eye.clone()),
             _ => {}
+        }
+        if LOOSE.iter().any(|cut| piece.file.ends_with(&format!("-{cut}"))) {
+            paint.base_color_texture = bench.strands.as_ref().and_then(|s| s.1.clone());
+            (paint.alpha_mode, paint.cull_mode, paint.double_sided) = (AlphaMode::AlphaToCoverage, None, false);
+            (paint.perceptual_roughness, paint.reflectance) = (0.52, 0.40);
         }
         let times = match piece.dye {
             Dye::Skin if coat.is_some() => Vec3::ONE,
