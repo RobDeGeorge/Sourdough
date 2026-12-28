@@ -28,6 +28,7 @@
   "moves": { "on": true, "what": "sliding, vaulting and pulling oneself up while sprinting; their numbers are in recipes/moves.json" },
   "wall_run": { "on": true, "what": "running along walls after a jump, jumping off them, and a second jump in the air; only while sprinting" },
   "mermaid": { "on": true, "reload": true, "what": "she who comes off the island's headland on one evening in five, from half past six until five" },
+  "werewolf": { "on": true, "reload": true, "what": "the werewolf at the edge of the woods by night, who watches, follows and is gone; and his sounds" },
   "fire_view": { "on": true, "what": "the camp fire's shadows drawn only on the sides whose light falls on something in view; nothing should look different" },
   "flowers": { "on": true, "reload": true, "what": "thrift, daisies, buttercups and trefoil in drifts behind the house; their numbers are in recipes/flowers.json" },
   "giants": { "on": true, "reload": true, "what": "the towering boulders on the south-west slope of the island's hill" },
