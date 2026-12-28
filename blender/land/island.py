@@ -74,7 +74,7 @@ KEPT = {"fallenpine": ((-92, -36), 5.5), "seaview": ((-142, 27), 12), "outlook":
         "cave": ((-16, -194), 9), "cairn": ((-73.5, -155), 2), "stoneseat": ((-92, -181), 3),
         "ledge1": ((-113, -175), 4), "ledge2": ((-54, -172), 4), "ledge3": ((-107.5, -147), 4),
         "steps1": ((-147, -6.5), 6), "steps2": ((-155, -6.5), 6), "steps3": ((-163, -6.5), 6), "steps4": ((-171, -6.5), 5),
-        "camp": ((126, -219.8), 7)}
+        "camp": ((126, -219.8), 7), "giants": ((-148, -158), 15), "pile": ((-147, -182), 10), "monolith": ((-120, -128), 7)}
 # Notes 41 and plan 8: a way into the hill from the bay. The face of the rock, in metres as they are;
 # one goes in towards the west. Before it a level landing, cut into the slope, so long.
 CAVE, CAVE_FLOOR, CAVE_LANDING = (-16, -190), 4.3, 11.0
@@ -214,11 +214,11 @@ def pond(land):
         return
     edge = pond_edge(np.arctan2(land.y - y, land.x - x))
     # Metres out from the shore. It wanders: as the outline alone draws it, it ran straight for eight metres (note 42).
-    out = (far - 1) * edge + (land.noise(4.5, 2, 93) * 0.75 + land.noise(1.6, 2, 94) * 0.35) * smooth(0.55, 0.85, far)
+    out = (far - 1) * edge + (land.noise(6.5, 2, 93) * 1.1 + land.noise(1.8, 2, 94) * 0.5) * smooth(0.55, 0.85, far)
     c = course()
     by = land.along(c[:57])[0]
     # First a wet rim, nearly flat, then the bank, higher here and lower there.
-    rim = 0.9 + land.noise(6, 2, 95) * 0.9
+    rim = 1.2 + land.noise(6, 2, 95) * 1.3
     past = np.maximum(out - np.maximum(rim, 0.25), 0)
     rise = np.interp(out, [-3.2, -1.6, -0.6, 0, 1.5], [-0.62, -0.24, -0.07, 0, 0.12]) + np.interp(past, [0, 1.2, 3.0, 5.0], [0, 0.18, 0.75, 1.6])
     bank = POND_LEVEL + np.minimum(rise, 0.36) + land.noise(4, 2, 97) * 0.08 * smooth(0.5, 1.5, out) - 1.9 * smooth(1.25, 2.4, far)
@@ -231,9 +231,9 @@ def pond(land):
     if land.stone is not None:
         # Here a shelf of stone, there turf down to the water: one width all round looked like a kerb.
         shelf = smooth(1.07, 0.99, far + land.noise(7, 3, 99) * 0.17 + 0.03)
-        land.stone = np.maximum(land.stone, np.maximum(shelf * smooth(1.2, 0.3, out), smooth(-0.1, -0.5, out)))
+        land.stone = np.maximum(land.stone, np.maximum(shelf * smooth(2.2, 1.0, out), smooth(-0.8, -1.6, out)))
         # Between them wet earth and gravel, and the turf thins out over it.
-        thin = smooth(1.0, -0.1, out - np.maximum(rim, 0.25) * 0.7 + land.noise(1.1, 2, 96) * 0.45)
+        thin = smooth(1.0, -0.1, out - np.maximum(rim, 0.3) + land.noise(1.4, 2, 96) * 0.8)
         land.path_weight = np.maximum(land.path_weight, thin * 0.95)
 
 
@@ -272,7 +272,7 @@ def waters(ground):
         spot = lambda out: (ox + out * pond_edge(v) * np.cos(v), oy + out * pond_edge(v) * np.sin(v))
         # How deep the baked ground lies under the water, in rings from the middle outwards; below zero it stands out.
         rings = [{"out": out, "deep": [round(float(d), 3) for d in np.clip(POND_LEVEL - ground(*spot(out)), -3, 3)]}
-                 for out in (0.0, 0.2, 0.4, 0.55, 0.7, 0.8, 0.88, 0.95, 1.03, 1.12)]
+                 for out in (0.0, 0.2, 0.4, 0.55, 0.7, 0.8, 0.88, 0.95, 1.04, 1.2)]
         spring = {"spring": {"middle": three([(ox, POND_LEVEL, -oy)])[0], "edge": three([(x, -y) for x, y in zip(*spot(1.0))]), "rings": rings}}
     p = np.array(points)
     way = np.gradient(p[:, [0, 2]], axis=0)
@@ -479,6 +479,86 @@ def boardwalk(land):
     land.sand_top = mix(land.sand_top, np.maximum(land.sand_top, land.z + 1.5), smooth(0.3, 0.8, on))
 
 
+# The giant boulders on the south-west slope (note 45), claude's: x, y, turn from north towards east, half long, half wide.
+# Only what lies round their feet is done here; the stones themselves come with the game.
+GIANTS = [(-139, -163, 200, 3.7, 3.0), (-146, -149, 60, 6.4, 4.9), (-145, -181, 205, 6.3, 4.2), (-119, -128, 30, 4.4, 3.7)]
+SCREE = [([(-124, -168), (-133, -165)], 2.5), ([(-145, -160), (-150, -158), (-157, -157)], 4), ([(-151, -177), (-156, -175)], 3), ([(-124, -125), (-128, -122)], 1.8)]
+
+
+def giants(land):
+    """Bare broken ground round the feet of the great stones, more of it downhill, and tongues of scree."""
+    if land.stone is None or not near(land, -140, -155, 45):
+        return
+    ragged = land.noise(3.2, 3, 101) * 1.7 + land.noise(1.1, 2, 102) * 0.8
+    broken = np.zeros_like(land.z)
+    for x, y, turn, long, wide in GIANTS:
+        a = np.radians(turn)
+        dx, dy = land.x - x, land.y - y
+        # Towards east is towards less y.
+        u, v = dx * np.cos(a) - dy * np.sin(a), dx * np.sin(a) + dy * np.cos(a)
+        r = np.hypot(u / long, v / wide)
+        out = (r - 1) * np.hypot(u, v) / np.maximum(r, 0.05)
+        downhill = smooth(0.2, 0.9, -(dx * 0.93 - dy * 0.0) / np.maximum(np.hypot(dx, dy), 0.1))
+        broken = np.maximum(broken, 0.6 * smooth(1.7 + 1.6 * downhill, 0.5, out + ragged))
+    for points, half in SCREE:
+        away = land.along(np.array(points, float))[0]
+        broken = np.maximum(broken, 0.8 * smooth(half + 1.6, half - 0.4, away + ragged))
+    land.stone = np.maximum(land.stone, broken)
+
+
+# Pools the tide leaves on the shelf (plan 6), claude-5 fills them: x, y, half long, half wide, depth, turn from north towards west.
+TIDE_POOLS = [(-178, -10, 1.4, 0.9, 0.45, 90), (-181, -2, 0.95, 0.7, 0.30, 35), (-184, -15, 1.8, 1.2, 0.60, 0)]
+
+
+def tide_edge(n, angle):
+    """Metres from a pool's middle to its rim, that way."""
+    _, _, long, wide, _, turn = TIDE_POOLS[n]
+    a = angle - np.radians(turn)
+    return (1 + 0.10 * np.sin(2 * a + n) + 0.09 * np.sin(3 * a + 1.7 * n) + 0.05 * np.sin(5 * a + 2.3 * n)) / np.hypot(np.cos(a) / long, np.sin(a) / wide)
+
+
+@cache
+def tide_level(n):
+    """How high the water stands: as the rock round it, so that the rim needs little mending."""
+    x, y = TIDE_POOLS[n][:2]
+    a = np.linspace(0, 2 * np.pi, 16, endpoint=False)
+    far = tide_edge(n, a) + 0.4
+    return round(float(np.quantile(before_rain(x + far * np.cos(a), y + far * np.sin(a)), 0.4)), 2)
+
+
+def tide_pools(land):
+    for n, (x, y, long, wide, deep, _) in enumerate(TIDE_POOLS):
+        if not there("cape") or not near(land, x, y, 6):
+            continue
+        dx, dy = land.x - x, land.y - y
+        edge = tide_edge(n, np.arctan2(dy, dx))
+        out = np.hypot(dx, dy) - edge
+        level = tide_level(n)
+        # A rim all round, nowhere lower than the water; then steep, a ledge at half its depth, and a flat bottom.
+        rim = level + 0.07 + land.noise(1.1, 2, 110 + n) * 0.03
+        land.z = np.where(out > -0.05, np.maximum(land.z, rim - 1.2 * smooth(0.7, 1.9, out)), land.z)
+        r = np.hypot(dx, dy) / edge
+        bed = level - deep * np.interp(r, [0, 0.52, 0.66, 0.84, 1.0, 1.05], [1, 0.95, 0.55, 0.48, 0.0, -0.1]) + 40 * smooth(1.0, 1.25, r)
+        land.z = np.minimum(land.z, bed)
+        if land.stone is not None:
+            land.stone = np.maximum(land.stone, smooth(1.2, 0.6, out))
+
+
+def ring_water(x, y, level, edge, ground, outs, many):
+    """Still water for the game (`Still` in brook.rs), in its axes: its middle, its edge, and how deep the
+    baked ground lies under it, in rings from the middle outwards; below zero it stands out."""
+    v = np.linspace(0, 2 * np.pi, many, endpoint=False)
+    spot = lambda out: (x + out * edge(v) * np.cos(v), y + out * edge(v) * np.sin(v))
+    three = lambda p: [round(float(c), 3) for c in p]
+    return {"middle": three((x, level, -y)), "edge": [three((a, -b)) for a, b in zip(*spot(1.0))],
+            "rings": [{"out": o, "deep": three(np.clip(level - ground(*spot(o)), -3, 3))} for o in outs]}
+
+
+def stills(ground):
+    """Water that stands by itself, apart from the stream's."""
+    return [ring_water(p[0], p[1], tide_level(n), lambda v: tide_edge(n, v), ground, (0.0, 0.3, 0.55, 0.7, 0.85, 0.95, 1.05, 1.15), 32) for n, p in enumerate(TIDE_POOLS)] if there("cape") else []
+
+
 def places():
     """For the game: [{name, at, wide}], in its axes; ground with nothing on it."""
     return [{"name": n, "at": [round(x, 1), round(-y, 1)], "wide": wide} for n, (p, wide) in OPEN.items() for x, y in [far_off(p)]] \
@@ -515,7 +595,7 @@ def after(land):
             worn = worn * smooth(land.sand_top - 0.1, land.sand_top + 0.9, land.z + land.noise(4, 2, 96) * 0.3)
             land.path_weight = np.maximum(before, worn)
     run(land)
-    for built in (cave, steps, boardwalk, bar, camp):
+    for built in (cave, steps, boardwalk, bar, camp, giants, tide_pools):
         built(land)
 
 
