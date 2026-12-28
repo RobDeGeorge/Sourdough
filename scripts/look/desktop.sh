@@ -88,7 +88,6 @@ if [ "${1:-}" = more ]; then
   key c; shot 38-bookmark 1; tail -n 3 "$OUT/server.log"
   key Tab; xdotool keydown space; sleep 1; xdotool keyup space; shot 39-flying; key Tab
   xdotool windowfocus "$(xdotool search --maxdepth 0 '' | head -1)"; shot 40-focus-lost 1; xdotool windowfocus "$W"; key Escape
-  key t; say "travel workshop"; key Return; shot 41-travelling 0.4; world; key Escape; shot 42-workshop 1
   key F10; wait $GAME_IS; echo "F10: $?"; kill $SERVED
   # A new version, from a server that knows nothing else.
   mkdir -p "$OUT/new/desktop"; echo '{"version": "8", "what": "An invented novelty"}' > "$OUT/new/desktop/version.json"

@@ -1,0 +1,207 @@
+//! The old fisherman's boat, at anchor in the east bay (note 66). One file, `assets/things/fishing-boat.glb`: her bow is
+//! at -z and the sea stands at 0, as in the model. She lies behind her anchor with the bow to the wind of `wind.rs`,
+//! sheers slowly from side to side, rides the swell that is drawn, and takes along whoever stands on her deck. What is
+//! called `Solid_...` in the file is never drawn, only bumped into. Her lantern burns when the other lamps do.
+
+use avian3d::prelude::*;
+use bevy::camera::visibility::VisibilityRange;
+use bevy::gltf::{Gltf, GltfMesh, GltfNode};
+use bevy::light::NotShadowCaster;
+use bevy::prelude::*;
+use std::f32::consts::TAU;
+
+use super::camp;
+use super::lights::FIRELIT;
+use super::origin::Origin;
+use super::painted::Painted;
+use super::water::Sea;
+use super::yard;
+use crate::area::{CurrentArea, InArea};
+use crate::player::motion::Motion;
+use crate::player::{MoveMode, MoveSystems};
+use crate::state::AppState;
+use crate::switches::{Switch, Switches};
+
+const MODEL: &str = "things/fishing-boat.glb";
+/// Where the anchor lies, and how far behind it her middle is.
+const ANCHOR: Vec2 = Vec2::new(12.0, 243.5);
+const ROPE: f32 = 13.0;
+/// The way the wind blows, as the steady part of `wind_at`.
+const DOWNWIND: Vec2 = Vec2::new(1.0, 0.35);
+/// Half her width at the water, and half her length.
+const HALF: Vec2 = Vec2::new(1.35, 3.6);
+/// Where one stands on her, from her middle: deck, cabin top and roof.
+const ABOARD: [Vec3; 2] = [Vec3::new(-1.6, 0.3, -4.4), Vec3::new(1.6, 3.2, 4.2)];
+const LANTERN: Vec3 = Vec3::new(0.0, 2.81, -0.30);
+const LIGHT: (f32, f32) = (9000.0, 11.0);
+/// Metres from which ropes, cleats and nets are not made out.
+const SMALL: f32 = 90.0;
+
+pub struct FishingBoatPlugin;
+
+impl Plugin for FishingBoatPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Coming>())
+            .add_systems(OnEnter(AppState::Building), send_for)
+            .add_systems(Update, moor.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)))
+            .add_systems(FixedUpdate, ride.after(MoveSystems).run_if(in_state(AppState::Playing)));
+    }
+}
+
+#[derive(Resource)]
+struct Coming(Handle<Gltf>);
+
+fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
+    if area.def.tiles && switches.on("fishing_boat") {
+        commands.insert_resource(Coming(assets.load(MODEL)));
+    }
+}
+
+#[derive(Component, Default)]
+struct Moored {
+    /// Height, pitch and roll, and how fast they change.
+    lean: Vec3,
+    pace: Vec3,
+    /// She has been put on the water once.
+    afloat: bool,
+}
+
+/// So many whole swings in the hour after which the clock begins anew, so that she does not jump then.
+fn swing(t: f32, times: f32, later: f32) -> f32 {
+    (t / 3600.0 * TAU * times + later).sin()
+}
+
+/// Which way her bow looks, and where her middle is on the land.
+fn lies(t: f32) -> (f32, Vec2) {
+    // At heading 0 the bow looks along -z.
+    let wind = DOWNWIND.x.atan2(DOWNWIND.y);
+    let rope = wind + 0.15 * swing(t, 29.0, -0.7) + 0.05 * swing(t, 67.0, 0.4);
+    let heading = wind + 0.27 * swing(t, 29.0, 0.0) + 0.10 * swing(t, 67.0, 1.1);
+    (heading, ANCHOR + Vec2::new(rope.sin(), rope.cos()) * ROPE)
+}
+
+fn moor(
+    mut commands: Commands,
+    coming: Res<Coming>,
+    assets: Res<AssetServer>,
+    origin: Res<Origin>,
+    area: Res<CurrentArea>,
+    (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
+    (meshes, looks): (Res<Assets<Mesh>>, Res<Assets<StandardMaterial>>),
+    mut painted: ResMut<Assets<Painted>>,
+) {
+    if !assets.is_loaded_with_dependencies(&coming.0) {
+        return;
+    }
+    let Some(gltf) = gltfs.get(&coming.0) else { return };
+    commands.remove_resource::<Coming>();
+    let paints = yard::paints(MODEL, gltf, &assets, &looks, &mut painted, &area);
+    let (heading, at) = lies(0.0);
+    let at = at + origin.here(IVec2::ZERO);
+    let boat = commands
+        .spawn((
+            InArea,
+            Name::new("Fishing_Boat"),
+            Switch::new("fishing_boat"),
+            Transform::from_xyz(at.x, 0.0, at.y).with_rotation(Quat::from_rotation_y(heading)),
+            Visibility::default(),
+            Moored::default(),
+            RigidBody::Kinematic,
+            TransformInterpolation,
+        ))
+        .id();
+    let glass = gltf.named_materials.get("Boat_Lantern").and_then(|m| paints.get(&m.id())).cloned();
+    camp::light_as(&mut commands, &mut painted, boat, "boat_lantern", LANTERN, [None, glass], LIGHT);
+    let mut solid = 0;
+    for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
+        let name = node.name.as_str();
+        for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
+            if name.starts_with("Solid_") {
+                if let Some(shell) = meshes.get(&part.mesh).and_then(Collider::convex_hull_from_mesh) {
+                    commands.spawn((shell, Name::new(node.name.clone()), node.transform, ChildOf(boat)));
+                    solid += 1;
+                }
+                continue;
+            }
+            let Some(material) = part.material.as_ref() else { continue };
+            let Some(paint) = paints.get(&material.id()) else { continue };
+            let is = |name: &str| gltf.named_materials.get(name).is_some_and(|m| m.id() == material.id());
+            let mut piece = commands.spawn((Name::new(node.name.clone()), Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), node.transform, FIRELIT.with(0), ChildOf(boat)));
+            // The lantern would stand in its own light, and thin rope throws no shadow worth its price.
+            if is("Boat_Lantern") || is("Boat_Panes") || is("Boat_Fittings") {
+                piece.insert(NotShadowCaster);
+            }
+            if is("Boat_Fittings") && name != "Boat_Rig" {
+                piece.insert(VisibilityRange::abrupt(0.0, SMALL));
+            }
+        }
+    }
+    info!("fishing boat: at anchor at {:.1} {:.1}, {solid} solid parts", at.x, at.y);
+}
+
+/// She follows the water under her, and whoever stands on her goes along.
+fn ride(time: Res<Time>, sea: Sea, origin: Res<Origin>, player: Single<(&mut Motion, &MoveMode)>, mut boats: Query<(&mut Moored, &mut Transform)>) {
+    let (mut player, mode) = player.into_inner();
+    let (t, dt) = (time.elapsed_secs_wrapped(), time.delta_secs());
+    for (mut boat, mut at) in &mut boats {
+        let (heading, middle) = lies(t);
+        let middle = middle + origin.here(IVec2::ZERO);
+        let place = Vec3::new(middle.x, 0.0, middle.y);
+        let way = Quat::from_rotation_y(heading);
+        let Some(rest) = sea.level() else { continue };
+        let high = |x: f32, z: f32| sea.surface(place + way * Vec3::new(x, 0.0, z)).unwrap_or(rest);
+        let (bow, stern, right, left) = (high(0.0, -HALF.y), high(0.0, HALF.y), high(HALF.x, 0.0), high(-HALF.x, 0.0));
+        let mut want = Vec3::new(
+            (bow + stern + right + left) * 0.25,
+            (bow - stern) / (2.0 * HALF.y) * 1.3 + 0.010 * swing(t, 820.0, 0.0),
+            (right - left) / (2.0 * HALF.x) + 0.026 * swing(t, 1010.0, 0.6) + 0.012 * swing(t, 640.0, 2.0),
+        );
+        // Three tons, so a single body leans her over only a little.
+        let feet = at.compute_affine().inverse().transform_point3(player.feet());
+        let aboard = *mode == MoveMode::Walk && player.ground.is_some() && feet.cmpgt(ABOARD[0]).all() && feet.cmplt(ABOARD[1]).all();
+        if aboard {
+            want += Vec3::new(-0.01, feet.z / HALF.y * 0.008, -feet.x / HALF.x * 0.022);
+        }
+        let boat = &mut *boat;
+        if !boat.afloat {
+            (boat.lean, boat.afloat) = (want, true);
+        }
+        // Heavier than the rowing boat: she answers slower.
+        boat.pace += ((want - boat.lean) * Vec3::new(7.0, 5.0, 5.0) - boat.pace * Vec3::new(2.6, 1.8, 1.3)) * dt;
+        boat.lean += boat.pace * dt;
+        let was = *at;
+        at.translation = place + Vec3::Y * boat.lean.x;
+        at.rotation = way * Quat::from_euler(EulerRot::YXZ, 0.0, boat.lean.y, boat.lean.z);
+        if aboard {
+            let on_deck = was.compute_affine().inverse().transform_point3(player.pos);
+            player.pos = at.transform_point(on_deck);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn she_lies_behind_her_anchor_with_the_bow_to_the_wind() {
+        let wind = super::super::wind::wind_at(Vec3::new(0.0, 5.0, 0.0), 0.0).xz().normalize();
+        for t in 0..3600 {
+            let (heading, at) = lies(t as f32);
+            let bow = (Quat::from_rotation_y(heading) * Vec3::NEG_Z).xz();
+            assert!(bow.dot(wind) < -0.7, "{t}: her bow looks {bow}, the wind blows {wind}");
+            assert!((at - ANCHOR).normalize().dot(DOWNWIND.normalize()) > 0.95);
+            // There the sea is five metres deep and more; nearer the beach she would touch at low water.
+            assert!(at.y < 254.0 && at.y > 243.0 && at.x < 30.0, "{at}");
+        }
+    }
+
+    #[test]
+    fn she_does_not_jump_when_the_clock_begins_anew() {
+        let ((a, from), (b, to)) = (lies(3599.99), lies(0.0));
+        assert!((a - b).abs() < 1e-3 && from.distance(to) < 1e-2);
+        for t in 0..3600 {
+            assert!(lies(t as f32).1.distance(lies(t as f32 + 1.0).1) < 0.25, "slow enough to swim after");
+        }
+    }
+}

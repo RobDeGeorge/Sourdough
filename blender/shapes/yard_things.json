@@ -1,0 +1,9 @@
+[
+ {"name": "Prop_amber_4", "translation": [3.5999999046325684, 0.2997052073478699, -0.20000000298023224], "model": "Own_Float_Amber", "solid": {"shape": "loose", "density": 190.0}},
+ {"name": "Prop_blue_5", "translation": [1, 0.06658446043729782, -1.7999999523162842], "model": "Own_Float_Blue", "solid": {"shape": "loose", "density": 190.0}},
+ {"name": "Prop_bucket_6", "translation": [-2.200000047683716, 0.06389537453651428, -0.800000011920929], "model": "Own_Bucket", "solid": {"shape": "loose", "density": 260.0}},
+ {"name": "Prop_crate1_0", "rotation": [0, 0.0998334065079689, 0, 0.9950041770935059], "translation": [2.200000047683716, -0.013720350340008736, -1], "model": "Own_Crate_1", "solid": {"shape": "loose", "density": 190.0}},
+ {"name": "Prop_crate2_1", "rotation": [0, -0.14943814277648926, 0, 0.9887710809707642], "translation": [2.9000000953674316, 0.00529642216861248, -1.100000023841858], "model": "Own_Crate_2", "solid": {"shape": "loose", "density": 190.0}},
+ {"name": "Prop_crate3_2", "rotation": [0, 0.04997917264699936, 0, 0.9987502694129944], "translation": [2.5, 0.40427735447883606, -1], "model": "Own_Crate_3", "solid": {"shape": "loose", "density": 190.0}},
+ {"name": "Prop_green_3", "translation": [1.399999976158142, 0.29200035333633423, -0.4000000059604645], "model": "Own_Float_Green", "solid": {"shape": "loose", "density": 190.0}}
+]

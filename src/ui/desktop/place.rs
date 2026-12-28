@@ -6,6 +6,7 @@ use bevy::ui::{UiTransform, Val2};
 use bevy::window::PrimaryWindow;
 
 use super::Panel;
+use super::chart::{EDGE, WIDE};
 use super::keep::Kept;
 use super::look::{GOLD, PEARL, bold, font, shadow};
 use crate::messages::ToUi;
@@ -27,6 +28,11 @@ pub fn whereabouts(pos: [f32; 3], feet: f32) -> String {
 /// Degrees from the middle of the band to a mark, the short way round.
 fn off(mark: f32, turn: f32) -> f32 {
     (mark - turn + 180.0).rem_euclid(360.0) - 180.0
+}
+
+/// How wide the band is on a page so wide: it ends before the map begins.
+fn wide(page: f32) -> f32 {
+    (page * 0.72).min(page - 2.0 * (EDGE + WIDE + 10.0)).clamp(320.0, 1200.0)
 }
 
 /// Whole in the middle, gone at both ends.
@@ -74,7 +80,7 @@ fn setup(mut commands: Commands) {
         .spawn((
             Band,
             ChildOf(top),
-            Node { width: percent(72), max_width: px(1200), height: px(HIGH), overflow: Overflow::clip(), justify_content: JustifyContent::Center, ..default() },
+            Node { width: px(wide(1280.0)), height: px(HIGH), overflow: Overflow::clip(), justify_content: JustifyContent::Center, ..default() },
             BackgroundGradient::from(LinearGradient::to_right(vec![dark(0.0, 0.0), dark(18.0, 0.34), dark(82.0, 0.34), dark(100.0, 0.0)])),
         ))
         .id();
@@ -136,6 +142,7 @@ fn slide(
     mut marks: Query<(&Mark, &mut UiTransform, &mut Visibility, Option<&mut BackgroundColor>, Option<&Children>)>,
     mut letters: Query<&mut TextColor, Without<Point>>,
     mut point: Single<&mut Text, With<Point>>,
+    mut band: Single<&mut Node, With<Band>>,
     mut turn: Local<f32>,
     mut drawn: Local<Option<(f32, f32)>>,
 ) {
@@ -148,9 +155,12 @@ fn slide(
         return;
     }
     // Without a window it is drawn as wide as `offscreen.rs` draws.
-    let wide = (window.map_or(1280.0, |w| w.width()) / scale.0 * 0.72).min(1200.0);
+    let wide = wide(window.map_or(1280.0, |w| w.width()) / scale.0);
     if drawn.replace((*turn, wide)) == Some((*turn, wide)) {
         return;
+    }
+    if band.width != px(wide) {
+        band.width = px(wide);
     }
     for (mark, mut place, mut seen, ground, below) in &mut marks {
         let off = off(mark.0, *turn);
@@ -181,6 +191,13 @@ fn slide(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_band_ends_before_the_map() {
+        for page in [1024.0, 1280.0, 1440.0, 1920.0, 2560.0] {
+            assert!((page - wide(page)) / 2.0 > EDGE + WIDE, "{page}");
+        }
+    }
 
     #[test]
     fn the_same_words_as_the_page() {

@@ -186,7 +186,17 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `small-fall/04.jpg` | [Bergtocht van Gimillan (1805m.) naar Colle Tsa Sètse in Cogn](https://commons.wikimedia.org/wiki/File:Bergtocht_van_Gimillan_(1805m.)_naar_Colle_Tsa_S%C3%A8tse_in_Cogne_Valley_(Itali%C3%AB)._Waterval_boven_Gimillan_gedeeltelijk_in_de_mist_03.jpg) | Dominicus Johannes Bergsma | CC BY-SA 4.0 |
 | `small-fall/05.jpg` | [Cascada Huecar.jpg](https://commons.wikimedia.org/wiki/File:Cascada_Huecar.jpg) | Rafa Esteve | CC BY-SA 4.0 |
 | `small-fall/06.jpg` | [Cascade d'Autoire 01.jpg](https://commons.wikimedia.org/wiki/File:Cascade_d%27Autoire_01.jpg) | Krzysztof Golik | CC BY-SA 4.0 |
+| `well/01.jpg` | [Bar Hill Fort 20090619 well in courtyard.jpg](https://commons.wikimedia.org/wiki/File:Bar_Hill_Fort_20090619_well_in_courtyard.jpg) | Otter | CC BY-SA 3.0 |
+| `well/02.jpg` | [Dunnotar Castle - the well.jpg](https://commons.wikimedia.org/wiki/File:Dunnotar_Castle_-_the_well.jpg) | MariuszMatuszewski | CC BY-SA 4.0 |
+| `well/03.jpg` | [Old Well - geograph.org.uk - 1276572.jpg](https://commons.wikimedia.org/wiki/File:Old_Well_-_geograph.org.uk_-_1276572.jpg) | Carol Walker | CC BY-SA 2.0 |
+| `well/04.jpg` | [Old Well on Fothringham Home Farm - geograph.org.uk - 157551](https://commons.wikimedia.org/wiki/File:Old_Well_on_Fothringham_Home_Farm_-_geograph.org.uk_-_157551.jpg) | Ian Cleland | CC BY-SA 2.0 |
+| `well/05.jpg` | [Pappert Well - geograph.org.uk - 1009877.jpg](https://commons.wikimedia.org/wiki/File:Pappert_Well_-_geograph.org.uk_-_1009877.jpg) | Lairich Rig | CC BY-SA 2.0 |
+| `well/06.jpg` | [Well (11470591624).jpg](https://commons.wikimedia.org/wiki/File:Well_(11470591624).jpg) | Mark Harkin | CC BY 2.0 |
 | `steak/01.jpg` | [2019-10-04 – 45 Day Dry Aged Reverse Seared Bone In Rib Eye ](https://commons.wikimedia.org/wiki/File:2019-10-04_%E2%80%93_45_Day_Dry_Aged_Reverse_Seared_Bone_In_Rib_Eye_02.jpg) | Key West Wedding Photography | CC BY 2.0 |
 | `steak/02.jpg` | [2019-10-04 – 45 Day Dry Aged Reverse Seared Bone In Rib Eye ](https://commons.wikimedia.org/wiki/File:2019-10-04_%E2%80%93_45_Day_Dry_Aged_Reverse_Seared_Bone_In_Rib_Eye_03.jpg) | Key West Wedding Photography | CC BY 2.0 |
 | `steak/03.jpg` | [4 rib eye steaks cooked.JPG](https://commons.wikimedia.org/wiki/File:4_rib_eye_steaks_cooked.JPG) | BrokenSphere | CC BY-SA 3.0 |
 | `steak/04.jpg` | [MCB-grilled-strip-steak.jpg](https://commons.wikimedia.org/wiki/File:MCB-grilled-strip-steak.jpg) | Michael C. Berch | CC BY-SA 2.5 |
+| `drink/01.jpg` | [1940s bourbon whiskey bottles.jpg](https://commons.wikimedia.org/wiki/File:1940s_bourbon_whiskey_bottles.jpg) | Yourmanstan at English Wikipedia | CC BY 3.0 |
+| `drink/02.jpg` | [A John Haig whisky flagon from Markinch, Fife Folk Museum.jpg](https://commons.wikimedia.org/wiki/File:A_John_Haig_whisky_flagon_from_Markinch,_Fife_Folk_Museum.jpg) | Stephencdickson | CC BY-SA 4.0 |
+| `drink/03.jpg` | [A bottle of Old Overholt Straight Rye Whiskey.jpg](https://commons.wikimedia.org/wiki/File:A_bottle_of_Old_Overholt_Straight_Rye_Whiskey.jpg) | User:kzirkel | CC0 |
+| `drink/04.jpg` | [A jug of McCormick Platte Valley 100% straight corn whiskey.JPG](https://commons.wikimedia.org/wiki/File:A_jug_of_McCormick_Platte_Valley_100%25_straight_corn_whiskey.JPG) | Ken444444 | CC BY-SA 3.0 |

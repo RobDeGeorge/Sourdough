@@ -19,7 +19,7 @@ pub const LOW_HALF: f32 = 0.55;
 
 const MAX_SLOPE_DEG: f32 = 48.0;
 const STEP_HEIGHT: f32 = 0.42;
-const GRAVITY: f32 = 14.5;
+pub(super) const GRAVITY: f32 = 14.5;
 const JUMP_SPEED: f32 = 5.4;
 const TERMINAL_SPEED: f32 = 40.0;
 const GROUND_ACCEL: f32 = 45.0;
@@ -303,7 +303,7 @@ fn fly_through_air(m: &mut Motion, solids: &Solids, flat: Vec3, rise: f32, dt: D
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use super::*;
     use bevy::asset::AssetPlugin;
     use bevy::ecs::system::RunSystemOnce;

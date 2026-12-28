@@ -74,7 +74,13 @@ KEPT = {"fallenpine": ((-92, -36), 5.5), "seaview": ((-142, 27), 12), "outlook":
         "cave": ((-16, -194), 9), "cairn": ((-73.5, -155), 2),
         "ledge1": ((-113, -175), 4), "ledge2": ((-54, -172), 4), "ledge3": ((-107.5, -147), 4),
         "steps1": ((-147, -6.5), 6), "steps2": ((-155, -6.5), 6), "steps3": ((-163, -6.5), 6), "steps4": ((-171, -6.5), 5),
-        "camp": ((126, -219.8), 7), "giants": ((-148, -158), 15), "pile": ((-147, -182), 10), "monolith": ((-120, -128), 7)}
+        "camp": ((126, -219.8), 7), "giants": ((-148, -158), 15), "pile": ((-147, -182), 10), "monolith": ((-120, -128), 7),
+        "well": ((161.0, -135.5), 3.2)}
+# Note 58: a well on the islet in the lagoon. Level so far round it, above the highest tide (0.52).
+WELL_WIDE, WELL_HIGH = 3.0, 0.95
+# Note 60: the lane of the course from the clearing down the slope, docs/plans/course.py: from, to, and half as wide as
+# is kept free. Many rounds without a name, for nobody is to `tp` to them.
+COURSE, COURSE_WIDE = ((-64.0, -60.0), (-120.1, -70.2)), 3.3
 # Notes 41 and plan 8: a way into the hill from the bay. The face of the rock, in metres as they are;
 # one goes in towards the west. Before it a level landing, cut into the slope, so long.
 CAVE, CAVE_FLOOR, CAVE_LANDING = (-16, -190), 4.3, 11.0
@@ -438,6 +444,15 @@ def bar(land):
     land.sand_top = mix(land.sand_top, np.maximum(land.sand_top, 0.7), smooth(0.2, 0.7, on) * (land.z < 0.5))
 
 
+def well(land):
+    """The top of the islet made level for the well, and turf round it down to the sand."""
+    (x, y), _ = KEPT["well"]
+    if not near(land, x, y, 12):
+        return
+    d = np.hypot(land.x - x, land.y - y) + land.noise(4, 2, 109) * 0.5
+    land.z = mix(np.maximum(land.z, mix(land.z, WELL_HIGH, smooth(6.5, 3.6, d))), WELL_HIGH + land.noise(3, 2, 110) * 0.02, smooth(WELL_WIDE + 0.8, WELL_WIDE - 0.2, d))
+
+
 def steps(land):
     """A cleft in the cliff for the rock steps, and a gully that leads down to them. All of it is cut."""
     if not near(land, -158, STEPS_Y, 40):
@@ -567,7 +582,8 @@ def stills(ground):
 def places():
     """For the game: [{name, at, wide}], in its axes; ground with nothing on it."""
     return [{"name": n, "at": [round(x, 1), round(-y, 1)], "wide": wide} for n, (p, wide) in OPEN.items() for x, y in [far_off(p)]] \
-        + [{"name": n, "at": [float(x), float(-y)], "wide": wide, "level": False} for n, ((x, y), wide) in KEPT.items()]
+        + [{"name": n, "at": [float(x), float(-y)], "wide": wide, "level": False} for n, ((x, y), wide) in KEPT.items()] \
+        + [{"at": [round(float(x), 1), round(float(-y), 1)], "wide": COURSE_WIDE, "level": False} for x, y in np.linspace(*COURSE, 24)]
 
 
 def after(land):
@@ -600,7 +616,7 @@ def after(land):
             worn = worn * smooth(land.sand_top - 0.1, land.sand_top + 0.9, land.z + land.noise(4, 2, 96) * 0.3)
             land.path_weight = np.maximum(before, worn)
     run(land)
-    for built in (cave, steps, boardwalk, bar, camp, giants, tide_pools):
+    for built in (cave, steps, boardwalk, bar, well, camp, giants, tide_pools):
         built(land)
 
 

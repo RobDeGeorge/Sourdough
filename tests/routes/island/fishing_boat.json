@@ -1,0 +1,51 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "swim to her and climb aboard",
+   "from": [
+    27.2,
+    -1.2,
+    243.6
+   ],
+   "to": [
+    27.0,
+    246.0
+   ],
+   "expect": "reach",
+   "afloat": true,
+   "height": -1.48,
+   "look": [
+    26.6,
+    1.2,
+    249.0
+   ],
+   "climb": true,
+   "linger": 3.0
+  },
+  {
+   "name": "stand on her deck while she rocks and sheers",
+   "to": [
+    26.7,
+    248.8
+   ],
+   "expect": "reach",
+   "afloat": true,
+   "height": 0.8,
+   "linger": 25.0
+  },
+  {
+   "name": "not through her side",
+   "from": [
+    23.6,
+    -1.2,
+    243.6
+   ],
+   "to": [
+    24.3,
+    250.0
+   ],
+   "expect": "blocked"
+  }
+ ]
+}

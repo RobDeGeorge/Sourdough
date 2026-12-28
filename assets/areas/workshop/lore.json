@@ -1,9 +1,0 @@
-{
-  "interactables": {
-    "way_back": {
-      "speaker": "The Workshop",
-      "prompt": "Go back to the cove",
-      "lines": []
-    }
-  }
-}

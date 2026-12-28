@@ -68,6 +68,9 @@ struct Leg {
     /// Before that, pick up what we are looking at.
     #[serde(default)]
     grab: bool,
+    /// Sprint there, and press these as each point is passed: `["jump", [x, z]]` or `["crouch", [x, z]]`.
+    #[serde(default)]
+    sprint: Option<Vec<(String, [f32; 2])>>,
     /// By the end, the object with this name must have moved half a metre.
     #[serde(default)]
     moves: Option<String>,
@@ -160,6 +163,8 @@ struct Run {
     furthest: f32,
     /// How many of the leg's `through` are behind us.
     past: usize,
+    /// And how many of the keys in its `sprint`.
+    keyed: usize,
     /// Most it was pushed to one side of the straight line.
     aside: f32,
     rescued: bool,
@@ -244,6 +249,9 @@ struct View {
     /// `true`: the mermaid is here now. `false`: the same, measured from her throat: `mermaid.rs`.
     #[serde(default)]
     mermaid: Option<bool>,
+    /// Hit the robots now: "arm", "head", "furnace" or anything else for a push. The next views show what comes of it: `robots.rs`.
+    #[serde(default)]
+    robots: Option<String>,
     /// The same, from the seal: `beasts.rs`.
     #[serde(default)]
     seal: bool,
@@ -333,7 +341,7 @@ fn take_photos(
     mut exit: MessageWriter<AppExit>,
     behind: Res<crate::world::tiles::Behind>,
     mut patience: Local<u32>,
-    (picture, shoal, crabs, seal, afloat, mut mermaid, mut pod, mut ships, mut tools, mut portals): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>, ResMut<crate::world::mermaid::MermaidAt>, ResMut<crate::world::dolphins::PodAt>, Query<&mut crate::world::ship::Ship>, Query<&mut crate::world::in_hand::Tool>, ResMut<crate::world::see_through::Portals>),
+    (picture, shoal, crabs, seal, afloat, mut mermaid, mut pod, mut ships, mut tools, mut practice, mut portals): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>, ResMut<crate::world::mermaid::MermaidAt>, ResMut<crate::world::dolphins::PodAt>, Query<&mut crate::world::ship::Ship>, Query<&mut crate::world::in_hand::Tool>, ResMut<crate::world::robots::Practice>, ResMut<crate::world::see_through::Portals>),
 ) {
     // Pictures are only fair once everything has arrived.
     if *settled < 90 {
@@ -403,6 +411,9 @@ fn take_photos(
         (view.pos, view.target) = ((middle + Vec3::from(view.pos)).into(), (middle + Vec3::from(view.target)).into());
     }
     let view = &photos.views[index];
+    if step == 0 && view.robots.is_some() {
+        practice.0 = view.robots.clone();
+    }
     if step == 0 && view.mermaid == Some(true) {
         mermaid.now = true;
     }
@@ -521,6 +532,7 @@ impl Plugin for AutotestPlugin {
             last: Vec3::ZERO,
             furthest: 0.0,
             past: 0,
+            keyed: 0,
             aside: 0.0,
             rescued: false,
             thing_was: None,
@@ -877,6 +889,7 @@ fn drive(
         run.last = motion.pos;
         run.furthest = 0.0;
         run.past = 0;
+        run.keyed = 0;
         run.aside = 0.0;
         run.rescued = false;
         run.thing_was = thing;
@@ -885,8 +898,22 @@ fn drive(
     run.furthest = run.furthest.max((motion.pos - run.start).with_y(0.0).length());
     let line = (Vec3::new(leg.to[0], 0.0, leg.to[1]) - run.start).with_y(0.0).normalize_or_zero();
     run.aside = run.aside.max((motion.pos - run.start).with_y(0.0).cross(line).y.abs());
-    // Nothing but a rescue moves the body this far in one frame.
-    run.rescued |= motion.pos.distance(run.last) > 1.5;
+    // Nothing but a rescue moves the body this far in one frame, unless that took long at a run.
+    let leapt = motion.pos.distance(run.last) > 1.5f32.max(20.0 * time.delta_secs());
+    if leapt {
+        println!("      from {:.2} to {:.2} in one frame of {:.0} ms", run.last, motion.pos, time.delta_secs() * 1000.0);
+    }
+    run.rescued |= leapt;
+    if leg.sprint.is_some() && (run.elapsed / 0.1) as u32 != ((run.elapsed - time.delta_secs()) / 0.1) as u32 {
+        let (f, v) = (motion.feet(), motion.vel);
+        let how = match (motion.low, motion.ground.is_some()) {
+            (true, true) => "low",
+            (true, false) => "low, in the air",
+            (false, true) => "upright",
+            (false, false) => "in the air",
+        };
+        println!("      {:.1} s  {:.2} {:.2} {:.2}  {:.1} m/s  {how}", run.elapsed, f.x, f.y, f.z, v.with_y(0.0).length());
+    }
     run.last = motion.pos;
 
     if leg.through.get(run.past).is_some_and(|p| Vec2::from(*p).distance(motion.pos.xz()) < 0.3) {
@@ -907,6 +934,14 @@ fn drive(
         let down = leg.dive.map_or(0.0, |d| (from.y - (sea.here(from).map_or(sea.tide.height, |(_, level)| level) - d)).clamp(-2.0, 2.0));
         intent.look_towards(from, goal - Vec3::Y * down);
         intent.travel = Vec3::Z;
+        intent.sprint = leg.sprint.is_some();
+        if let Some((key, at)) = leg.sprint.as_ref().and_then(|keys| keys.get(run.keyed))
+            && Vec2::from(*at).distance(from.xz()) < 0.4
+        {
+            println!("      {key} at {:.1?}, feet at {:.2}, {:.1} m/s", from.xz(), motion.feet().y, motion.vel.with_y(0.0).length());
+            (intent.jump, intent.crouch) = (key == "jump", key == "crouch");
+            run.keyed += 1;
+        }
         return;
     }
 

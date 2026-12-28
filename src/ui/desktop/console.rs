@@ -210,7 +210,9 @@ impl Desk<'_> {
     }
 
     fn spot(&self, name: &str) -> Option<&Spot> {
-        self.here.places.get(name).or_else(|| self.of_here().find(|(n, _)| *n == name).map(|(_, spot)| spot))
+        let find = |name: &str| self.here.places.get(name).or_else(|| self.of_here().find(|(n, _)| *n == name).map(|(_, spot)| spot));
+        // What the smithy was called before.
+        find(name).or_else(|| find("smithy").filter(|_| name == "workshop"))
     }
 
     fn slider(&mut self, text: Option<&str>, what: &str, (low, high): (f32, f32), get: fn(&mut Self) -> &mut f32, unit: &str) -> Said {

@@ -10,6 +10,7 @@ mod birds;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod blocks;
 mod boat;
+mod fishing_boat;
 mod brook;
 pub mod bracken;
 mod burning;
@@ -35,6 +36,7 @@ pub mod in_hand;
 pub mod portal;
 pub mod see_through;
 mod indoors;
+mod lab;
 pub mod lamps;
 pub mod lights;
 pub mod loose;
@@ -58,6 +60,7 @@ mod painted;
 mod people;
 mod ripples;
 mod sea_life;
+pub mod robots;
 mod seats;
 mod shadow_view;
 pub mod ship;
@@ -87,11 +90,13 @@ pub mod tiles;
 mod timber;
 pub mod tune;
 pub mod water;
+mod well;
 mod wind;
 pub mod cave;
 pub mod places;
 pub mod wood;
 mod yard;
+mod course;
 pub mod worn_lamp;
 
 pub use collision::physics;
@@ -165,7 +170,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin));
-        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, camp::CampPlugin, small::SmallPlugin));
+        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, fishing_boat::FishingBoatPlugin, robots::RobotsPlugin, lab::LabPlugin));
     }
 }
 
