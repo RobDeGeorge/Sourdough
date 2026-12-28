@@ -214,3 +214,13 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `fog/04.jpg` | [Seal Rocks and Point Bonita Lighthouse.jpg](https://commons.wikimedia.org/wiki/File:Seal_Rocks_and_Point_Bonita_Lighthouse.jpg) | Brocken Inaglory | CC BY-SA 3.0 |
 | `fog/05.jpg` | [20141105 Driehovenstraat Groningen NL.jpg](https://commons.wikimedia.org/wiki/File:20141105_Driehovenstraat_Groningen_NL.jpg) | Wutsje / Wikimedia Commons / CC-BY-SA 4.0 | CC BY-SA 4.0 |
 | `fog/06.jpg` | [2015-01-10 04 47 58 Fog at night on 12th Street in Elko, Nev](https://commons.wikimedia.org/wiki/File:2015-01-10_04_47_58_Fog_at_night_on_12th_Street_in_Elko,_Nevada.JPG) | Famartin | CC BY-SA 4.0 |
+| `redwood/01.jpg` | [2025-08-09 07 44 53 Coast Redwood bark along Bear Creek Road](https://commons.wikimedia.org/wiki/File:2025-08-09_07_44_53_Coast_Redwood_bark_along_Bear_Creek_Road_in_Boulder_Creek,_Santa_Cruz_County,_California.jpg) | Famartin | CC BY-SA 4.0 |
+| `redwood/02.jpg` | [2025-08-09 17 20 26 Bark on a Coast Redwood along the Redwoo](https://commons.wikimedia.org/wiki/File:2025-08-09_17_20_26_Bark_on_a_Coast_Redwood_along_the_Redwood_Grove_Trail_within_Henry_Cowell_Redwoods_State_Park_in_Felton,_Santa_Cruz_County,_California.jpg) | Famartin | CC BY-SA 4.0 |
+| `redwood/03.jpg` | [Bark (2447761275).jpg](https://commons.wikimedia.org/wiki/File:Bark_(2447761275).jpg) | Ken Chan | CC BY-SA 2.0 |
+| `redwood/04.jpg` | [Bark of Sequoia sempervirens.jpg](https://commons.wikimedia.org/wiki/File:Bark_of_Sequoia_sempervirens.jpg) | Krzysztof Golik | CC BY-SA 4.0 |
+| `redwood/05.jpg` | [CoastRedwoods01.JPG](https://commons.wikimedia.org/wiki/File:CoastRedwoods01.JPG) | Larry McElhiney | CC BY-SA 2.5 |
+| `redwood/06.jpg` | [H20151217-0017—Sequoia sempervirens—RPBG DxO (23829241956).j](https://commons.wikimedia.org/wiki/File:H20151217-0017%E2%80%94Sequoia_sempervirens%E2%80%94RPBG_DxO_(23829241956).jpg) | John Rusk from Berkeley, CA, United States of America | CC BY 2.0 |
+| `redwood/07.jpg` | [Redwood Bark Closeup (18065094260).jpg](https://commons.wikimedia.org/wiki/File:Redwood_Bark_Closeup_(18065094260).jpg) | Eric Kilby from Somerville, MA, USA | CC BY-SA 2.0 |
+| `redwood/08.jpg` | [Redwood Bark MG 2111.jpg](https://commons.wikimedia.org/wiki/File:Redwood_Bark_MG_2111.jpg) | PeteBobb | CC BY-SA 3.0 |
+| `redwood/09.jpg` | [Sequoia sempervirens bark - Flickr - brewbooks.jpg](https://commons.wikimedia.org/wiki/File:Sequoia_sempervirens_bark_-_Flickr_-_brewbooks.jpg) | brewbooks from near Seattle, USA | CC BY-SA 2.0 |
+| `redwood/10.jpg` | [Stout Memorial Grove in Jedediah Smith Redwoods State Park i](https://commons.wikimedia.org/wiki/File:Stout_Memorial_Grove_in_Jedediah_Smith_Redwoods_State_Park_in_2011_(21).JPG) | Chmee2 | CC BY-SA 3.0 |
