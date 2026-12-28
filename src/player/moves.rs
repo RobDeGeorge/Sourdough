@@ -125,6 +125,8 @@ impl Default for Moves {
 const EARLY: f32 = 0.9;
 /// What a wall takes of the speed is forgotten so quickly, in metres a second each second.
 const FORGETS: f32 = 10.0;
+/// Past a thing one has gone over, the feet are brought down at this speed.
+const DOWN: f32 = 2.5;
 
 /// What is asked for in this tick.
 #[derive(Clone, Copy)]
@@ -199,7 +201,8 @@ impl Moves {
         }
         // From the ground only when asked to, in the air by itself, once one no longer shoots up.
         let high = if m.ground.is_some() { r.vault } else { r.reach };
-        if (if m.ground.is_some() { ask.jump } else { m.vel.y < 2.5 })
+        // Whoever has pressed Ctrl wants to go under, and not up.
+        if (if m.ground.is_some() { ask.jump } else { m.vel.y < 2.5 && self.wants == 0.0 })
             && let Some(over) = over(m, self.had, &solids.low, ask.way, high, r)
         {
             m.crouch();
@@ -303,7 +306,7 @@ fn over(m: &Motion, had: Vec3, low: &Solids, way: Vec3, high: f32, r: &MovesReci
         let edge = (1..).map(|i| face + i as f32 * 0.05).take_while(|f| *f < face + r.thin).find(|f| drops(*f)).unwrap_or(face + r.thin);
         let to = top_at(edge + BODY_RADIUS + 0.05);
         let speed = speed.max(4.5);
-        return Some(Doing::Over { from: feet, by, to, done: 0.0, takes: (feet.distance(by) + by.distance(to)) / speed / 1.1, then: way * speed });
+        return Some(Doing::Over { from: feet, by, to, done: 0.0, takes: (feet.distance(by) + by.distance(to)) / speed / 1.1, then: way * speed - Vec3::Y * DOWN });
     }
     let to = top_at(face + BODY_RADIUS + 0.1);
     clear(to).then(|| Doing::Over { from: feet, by, to, done: 0.0, takes: r.climb + r.climb_more * top, then: way * speed * r.climb_keeps })
@@ -416,6 +419,15 @@ mod tests {
             let up = path.iter().any(|(m, _)| m.ground.is_some() && (m.feet().y - high).abs() < 0.05 && !m.low);
             assert_eq!(up, gets_up, "{high}: {:?}", path.last());
         }
+    }
+
+    #[test]
+    fn over_one_trunk_and_under_the_next() {
+        let low = block(Vec3::new(0.36, 0.36, 6.0), Vec3::new(4.0, 1.43, 0.0));
+        let path = run(&mut world([wall(0.92, 0.44), low]), Vec3::X * -4.0, 1.6, true, |m, _| (m.pos.x > -1.4 && m.pos.x < 0.0 && m.ground.is_some(), m.ground.is_none() && m.pos.x > 1.2 && m.pos.x < 1.4));
+        assert!(path.iter().filter(|(m, _)| m.pos.x > 2.2).all(|(m, _)| m.feet().y < 0.3), "it went over");
+        let end = path.last().unwrap().0;
+        assert!(end.pos.x > 5.0, "{end:?}");
     }
 
     #[test]
