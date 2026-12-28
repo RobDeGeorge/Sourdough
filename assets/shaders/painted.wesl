@@ -1803,13 +1803,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             var fine = 0.0;
             if near > 0.0 { fine = (noise2(vec2<f32>((u.x + u.y) * 190.0, g.z * 7.0)) + noise2(vec2<f32>((u.x - u.y) * 330.0 + 5.0, g.z * 13.0)) * 0.8) * holds; }
             // Drying opens it along the grain: few cracks, long, running out thin at both ends.
-            let line = noise2(vec2<f32>(u.x * 17.0 + 3.0, g.z * 0.9)) + noise2(vec2<f32>(u.y * 17.0, g.z * 0.8 + 4.0));
+            let line = noise2(vec2<f32>(u.x * 26.0 + 3.0, g.z * 0.55)) + noise2(vec2<f32>(u.y * 26.0, g.z * 0.5 + 4.0));
             let open = smoothstep(0.02, 0.60, noise2(vec2<f32>(g.z * 1.7, u.x * 7.0 + u.y * 6.0)));
             let wider = foot * 14.0;
-            let split = (1.0 - smoothstep(0.0, 0.085 * open + wider + 0.001, abs(line - 0.1))) * open * 0.085 / (0.085 + wider * 0.6);
+            let split = (1.0 - smoothstep(0.0, 0.028 * open + wider + 0.001, abs(line - 0.1))) * open * 0.028 / (0.028 + wider * 0.5);
             let old = smoothstep(0.0, 0.8, noise2(vec2<f32>(g.z * 1.3 + 7.0, u.x * 5.0 - u.y * 5.0)));
-            var c = mix(vec3<f32>(0.435, 0.405, 0.365), vec3<f32>(0.300, 0.240, 0.180), old * 0.70);
-            c *= 1.0 + wide * 0.10 * mid * (0.35 + 0.65 * rough) + fine * 0.17 * near * (0.4 + 0.6 * rough);
+            var c = mix(vec3<f32>(0.395, 0.368, 0.328), vec3<f32>(0.265, 0.210, 0.155), old * 0.75);
+            c *= 1.0 + wide * 0.19 * mid * (0.40 + 0.60 * rough) + fine * 0.22 * near * (0.4 + 0.6 * rough);
             c = mix(c, vec3<f32>(0.050, 0.037, 0.029), split * 0.88 * mid);
             // Sand stays lying in what looks up.
             let sand = smoothstep(0.45, 0.95, pbr.N.y) * smoothstep(0.25, 0.75, noise2(place.xz * 9.0) + noise2(place.xz * 41.0) * 0.45) * mid;
