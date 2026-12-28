@@ -11,7 +11,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::hearing::heard;
-use super::in_hand::{Carried, POST, Place, pieces};
+use super::in_hand::{Carried, POST, Place, dark_wood, pieces};
 use super::loose::Loose;
 use super::origin::Origin;
 use super::painted::Painted;
@@ -169,12 +169,10 @@ fn set_up(
         }
     }
     // A foot, a pole and a plate, for the time being.
-    let wood = gltf.named_materials.get("Gun_Dark").and_then(|m| paints.get(&m.id())).cloned();
-    if let Some(wood) = wood {
-        let foot_of = commands.spawn((InArea, Trestle, Name::new("Portal_Gun_Stand"), Switch::new("portals"), Transform::from_translation(foot), Visibility::default(), RigidBody::Static, Collider::compound(vec![(Vec3::Y * 0.45, Quat::IDENTITY, Collider::cylinder(0.16, 0.90))]))).id();
-        for (shape, high) in [(Cylinder::new(0.17, 0.05), 0.025), (Cylinder::new(0.045, 0.90), 0.45), (Cylinder::new(0.12, 0.04), 0.90)] {
-            commands.spawn((Name::new("Portal_Gun_Part"), Mesh3d(meshes.add(shape)), MeshMaterial3d(wood.clone()), Transform::from_xyz(0.0, high, 0.0), ChildOf(foot_of)));
-        }
+    let wood = painted.add(dark_wood(&area));
+    let foot_of = commands.spawn((InArea, Trestle, Name::new("Portal_Gun_Stand"), Switch::new("portals"), Transform::from_translation(foot), Visibility::default(), RigidBody::Static, Collider::compound(vec![(Vec3::Y * 0.45, Quat::IDENTITY, Collider::cylinder(0.16, 0.90))]))).id();
+    for (shape, high) in [(Cylinder::new(0.17, 0.05), 0.025), (Cylinder::new(0.045, 0.90), 0.45), (Cylinder::new(0.12, 0.04), 0.90)] {
+        commands.spawn((Name::new("Portal_Gun_Part"), Mesh3d(meshes.add(shape)), MeshMaterial3d(wood.clone()), Transform::from_xyz(0.0, high, 0.0), ChildOf(foot_of)));
     }
     let glow = [LinearRgba::rgb(0.10, 0.45, 1.0), LinearRgba::rgb(1.0, 0.42, 0.06)].map(|c| looks.add(StandardMaterial { base_color: Color::BLACK, emissive: c * 6000.0, emissive_exposure_weight: 1.0, unlit: false, ..default() }));
     commands.insert_resource(Light { ball: meshes.add(Sphere::new(0.05)), looks: glow });
