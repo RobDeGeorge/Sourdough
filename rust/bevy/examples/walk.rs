@@ -267,9 +267,6 @@ fn step_out(keys: Res<ButtonInput<KeyCode>>, time: Res<Time>, sky: Query<&Nature
     };
     feet.step.wet = if inside(t.translation) { 0.0 } else { p.soaked };
     feet.step.surface = ground(t.translation).0;
-    if feet.step.surface == Surface::Mud {
-        feet.step.wet = feet.step.wet.max(0.6);
-    }
     feet.step.force = if keys.pressed(KeyCode::ControlLeft) { 0.3 } else { 0.6 };
 }
 

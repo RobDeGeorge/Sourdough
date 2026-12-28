@@ -35,7 +35,7 @@ mixer.render(&mut buffer);                                   // in the audio cal
 A `Step` says what the foot does as well as what it lands on:
 - `surface`: gravel, wood, snow, dry leaves, pavement, sand, grass, mud or shallow water.
 - `motion`: `Walk`, `Up` and `Down` (stairs, steep slopes), `Turn`, `Scuff`, `Jump`, `Land`.
-- `wet`: 0 is dry, 0.3 is after rain, 1 is a puddle. For mud it is the depth: 0 is soggy ground, 1 is deep mud that sucks at the boot. Water is always wet.
+- `wet`: 0 is dry, 0.3 is after rain, 1 is a puddle. Mud and water are always wet.
 - `force`, `weight`, `pace`, `boots`, `cloth` and `gear` shape it further.
 
 ## Good to know

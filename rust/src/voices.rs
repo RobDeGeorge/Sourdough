@@ -107,7 +107,7 @@ pub struct Step {
     pub cloth: f32,
     pub gear: f32,
     /// How wet the ground is: 0 dry, 0.3 after rain, 1 in a puddle.
-    /// For mud, how deep: 0 soggy ground, 1 mud that sucks at the boot.
+    /// Mud and water are always wet.
     pub wet: f32,
     pub motion: Motion,
 }
@@ -575,18 +575,11 @@ impl Voice {
             Surface::Mud => {
                 let walking = s.p.motion == Motion::Walk;
                 let r = &mut self.extra;
-                // from soggy ground to deep mud that holds on to the boot
-                let deep = s.p.wet as f64;
                 if heel || !walking {
-                    // the whole step, from heel to toe, comes as one; the ball of the foot alone is lighter
-                    let part: f64 = if heel { 1.0 } else { 0.5 };
-                    let v = s.vary(Opts { delay: at - 0.02, rate: s.walk * r.range(0.93, 1.08) / part.max(0.8), scatter: 0.05, fin: 0.01, fout: 0.08, ..o }, 2.4 * g * part * (1.0 - 0.7 * deep), r);
+                    // the whole step comes as one: the boot lands, then the mud gives way
+                    let part: f64 = if heel { 1.0 } else { 0.6 };
+                    let v = s.vary(Opts { delay: at - 0.03, rate: s.walk * r.range(0.93, 1.08) / part.max(0.8), scatter: 0.05, fin: 0.01, fout: 0.06, ..o }, 2.4 * g * part, r);
                     self.k.burst(r, MUD, 0.02, v);
-                    if deep > 0.02 && heel {
-                        // pressed down, and then sucked out again
-                        let v = s.vary(Opts { delay: at - 0.01, rate: r.range(0.92, 1.05), pitch: s.pitch * r.range(0.9, 1.05), scatter: 0.05, fin: 0.008, fout: 0.08, ..o }, 2.4 * g * deep.powf(0.7), r);
-                        self.k.burst(r, SUCK, 0.02, v);
-                    }
                 }
             }
             Surface::Water => {

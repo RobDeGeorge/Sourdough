@@ -43,9 +43,9 @@ A('sand',FT+'sand_footsteps_0.wav','n','steps',dn=1.4,h=32)
 A('gravel',FT+'_kdd_DifferentSteps_0_gravel.wav','n','whole',h=32,fo=.1)
 for i in (1,2): A('leaves',FT+f'_kdd_DifferentSteps_0_leaves0{i}.wav','n','whole',h=32,fo=.08)
 for i in (1,2,3): A('plank',FT+f'_kdd_DifferentSteps_0_wood0{i}.wav','n','whole',h=32,md=1)
-# Steps in shallow water, stamping in water, thin puddles, soggy ground and boots pulled out of mud: one CC0 recording each, so that all steps of a walk belong together. Sources in README.md, cut by cut_steps.py. Every bubble is followed by itself
+# Steps in shallow water, stamping in water, thin puddles, rubber boots in mud and boots pulled out of a muddy puddle: one CC0 recording each, so that all steps of a walk belong together. Sources in README.md, cut by cut_steps.py. Every bubble is followed by itself
 for k_ in ('wade','stomp','splash','mud','suck'):
-    for i in range(20):
+    for i in range(24):
         if os.path.exists(f'fs/n/{k_}_{i:02d}.wav'): A(k_,f'fs/n/{k_}_{i:02d}.wav','n','whole',h=32,fo=.06,bub=1)
 for f in ['1-81001-A','1-103999-A']: A('knock',f'raw/p_{f}*','n','auto',gap=.15,h=32,md=1)
 for i in (1,2,3,4): A('door',f'raw/k_door_close_{i}.wav','n','whole',h=32,md=2)
