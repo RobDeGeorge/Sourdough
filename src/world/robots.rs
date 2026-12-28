@@ -27,7 +27,6 @@ use crate::state::AppState;
 use crate::switches::{Switch, Switches};
 
 const MODEL: &str = "things/robot.glb";
-const SWITCH: &str = "robots";
 /// Where the first of them stand, until the laboratory has them: in a row across this place, so far apart.
 const PLACE: &str = "green";
 const ROW: usize = 3;
@@ -143,7 +142,7 @@ struct Coming(Handle<Gltf>);
 struct Bays(Vec<Entity>);
 
 fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
-    if area.def.tiles && switches.on(SWITCH) {
+    if area.def.tiles && switches.on("robots") {
         commands.insert_resource(Coming(assets.load(MODEL)));
     }
 }
@@ -321,7 +320,7 @@ fn stand(
                 let mut body = commands.spawn((
                     InArea,
                     Name::new(format!("Stoker_{}", LINKS[part].0)),
-                    Switch::new(SWITCH),
+                    Switch::new("robots"),
                     Belongs { robot, part },
                     *stands * at[part],
                     Visibility::default(),
