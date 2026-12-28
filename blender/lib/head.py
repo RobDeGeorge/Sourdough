@@ -6,7 +6,6 @@ picture, for the light. How deep in a crease a point lies is the colour of the p
 
 import math
 
-import bmesh
 import bpy
 import numpy as np
 from mathutils import Vector
@@ -421,18 +420,18 @@ class Head:
         self.lay(me)
         self.hollows(me, [])
         me.materials.append(self.look)
-        fringe = self.lashes(shut=True)
-        me.materials.append(fringe.materials[0])
-        both = bmesh.new()
-        both.from_mesh(me)
-        mine = len(both.faces)
-        both.from_mesh(fringe)
-        both.faces.ensure_lookup_table()
-        for f in both.faces[mine:]:
-            f.material_index = 1
-        both.to_mesh(me)
-        both.free()
-        me.color_attributes.active_color_index = me.color_attributes.render_color_index = 0
+        # The lashes lie along the line where the lids meet: the points of that line are dark.
+        at = np.empty(len(me.vertices) * 3)
+        me.vertices.foreach_get("co", at)
+        at = at.reshape(-1, 3)
+        rim = np.concatenate([out[l] for l in self.lids])
+        far = np.array([np.linalg.norm((rim - q)[:, [0, 2]], axis=1).min() for q in at])
+        layer = me.color_attributes["Color"]
+        c = np.empty(len(at) * 4)
+        layer.data.foreach_get("color", c)
+        c = c.reshape(-1, 4)
+        c[:, :3] *= (1 - 0.82 * smooth(0.0011, 0.0003, far))[:, None]
+        layer.data.foreach_set("color", c.astype(np.float32).ravel())
         return me
 
     # --- the eyes
@@ -503,13 +502,13 @@ class Head:
 
     # --- hairs
 
-    def lashes(self, shut=False):
+    def lashes(self):
         """One dark fringe along each upper lid, nearly even: single hairs, and deep notches too, are crumbs in the game."""
         r, v, f = np.random.default_rng(4), [], []
         dark = np.array(self.who.get("hair", {}).get("lashes", (0.030, 0.019, 0.015)))
         for l in self.lids:
             q = self.P[l]
-            rim = (self.S if shut else self.P)[l][q[:, 2] > np.interp(q[:, 0], *self._line(q))]
+            rim = q[q[:, 2] > np.interp(q[:, 0], *self._line(q))]
             rim = rim[np.argsort(np.abs(rim[:, 0]))]
             s, many, first = np.sign(rim[0, 0]), 40, len(v)
             for k in range(many):
@@ -518,12 +517,10 @@ class Head:
                 hit = self.tree.ray_cast(Vector((root[0], 0.3, root[2] + 0.0004)), Vector((0, -1, 0)))
                 if hit[0]:
                     root[1] = max(root[1], hit[0].y)
-                if shut:  # on the lid, and hanging
-                    root = root + (0, 0.0012, 0)
                 fan = (t - 0.42) * 1.0
                 long = 0.0036 * np.interp(t, (0, 0.15, 0.7, 1), (0.05, 0.55, 1.0, 0.10)) * r.uniform(0.86, 1.0)
                 way = np.array((s * math.sin(fan), math.cos(fan), 0.0))
-                v += [root + (0, -0.0006, 0.0005), root + way * long * 0.6 + (0, 0, long * (-0.30 if shut else 0.04)), root + way * long + (0, 0, long * (-0.75 if shut else 0.20))]
+                v += [root + (0, -0.0006, 0.0005), root + way * long * 0.6 + (0, 0, long * 0.04), root + way * long + (0, 0, long * 0.20)]
             f += [(first + 3 * k + h, first + 3 * k + h + 1, first + 3 * k + h + 4, first + 3 * k + h + 3) for k in range(many - 1) for h in (0, 1)]
         me = bpy.data.meshes.new("lashes")
         me.from_pydata([tuple(q) for q in v], [], f)
