@@ -7,7 +7,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use avian3d::prelude::{LayerMask, SpatialQuery, SpatialQueryFilter};
 
-use super::animals::{Event, Pod, Pose, Seen};
+use super::animals::{Event, Pod, Pose, Seen, World as Around};
 use super::beasts::{Heights, Here};
 use super::day::Clock;
 use super::origin::{Origin, Shifted};
@@ -147,6 +147,12 @@ fn live(
     }
     let poses = dolphins.pod.pose();
     known.at = poses[0].at.with_y(level);
+    if called {
+        for (i, p) in poses.iter().enumerate() {
+            let (water, bed) = (here.water(p.at.x, p.at.z), here.ground(p.at.x, p.at.z));
+            info!("dolphin {i} called: at {:.1}, turn {:.2}, bend {:.2?}, parts {:.2?}, visible {}, under {}, water {water:.1?}, bed {bed:.1?}, eye {who:.1}, {} drawn", p.at, p.turn, p.bend, p.parts, p.visible, p.under, whole.iter().count());
+        }
+    }
     for (one, parts, mut at, mut shown) in &mut whole {
         let pose = &poses[one.0];
         let far = pose.at.distance(who);

@@ -89,7 +89,9 @@ fn set_down(mut commands: Commands, shapes: Res<Shapes>, land: Res<Land>, plans:
     for s in &plan.streams {
         let mut stones = around(&s.pool, foot(s));
         stones.extend(along(s, &plan.ways));
-        stones.extend(above(s, &plan.ways));
+        if switches.on("stream_banks") {
+            stones.extend(above(s, &plan.ways));
+        }
         stones.extend(s.spring.iter().flat_map(|p| shore(p, s.line.iter().find(|l| !p.holds(l.xz(), 0.0)).copied(), &plan.ways)));
         stones.extend(stepping(&s.line, &s.deep, REACH, &plan.ways, SHAPES.len() - STEPS).into_iter().map(|stone| Stone { kind: STEPS + stone.kind, ..stone }));
         info!("banks: {} stones in and by the stream", stones.len());
