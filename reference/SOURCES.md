@@ -180,3 +180,7 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `tent/05.jpg` | [Pup Tent at Fort Benning-Overstreet.jpg](https://commons.wikimedia.org/wiki/File:Pup_Tent_at_Fort_Benning-Overstreet.jpg) | IMLS Digital Collections &amp; Content | CC BY 2.0 |
 | `tent/06.jpg` | [Pup tent.jpg](https://commons.wikimedia.org/wiki/File:Pup_tent.jpg) | Doggybyte | CC BY-SA 4.0 |
 | `tent/07.jpg` | [Whymper tent.jpg](https://commons.wikimedia.org/wiki/File:Whymper_tent.jpg) | Edward Whymper | Public domain |
+| `steak/01.jpg` | [2019-10-04 – 45 Day Dry Aged Reverse Seared Bone In Rib Eye ](https://commons.wikimedia.org/wiki/File:2019-10-04_%E2%80%93_45_Day_Dry_Aged_Reverse_Seared_Bone_In_Rib_Eye_02.jpg) | Key West Wedding Photography | CC BY 2.0 |
+| `steak/02.jpg` | [2019-10-04 – 45 Day Dry Aged Reverse Seared Bone In Rib Eye ](https://commons.wikimedia.org/wiki/File:2019-10-04_%E2%80%93_45_Day_Dry_Aged_Reverse_Seared_Bone_In_Rib_Eye_03.jpg) | Key West Wedding Photography | CC BY 2.0 |
+| `steak/03.jpg` | [4 rib eye steaks cooked.JPG](https://commons.wikimedia.org/wiki/File:4_rib_eye_steaks_cooked.JPG) | BrokenSphere | CC BY-SA 3.0 |
+| `steak/04.jpg` | [MCB-grilled-strip-steak.jpg](https://commons.wikimedia.org/wiki/File:MCB-grilled-strip-steak.jpg) | Michael C. Berch | CC BY-SA 2.5 |
