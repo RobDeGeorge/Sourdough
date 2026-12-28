@@ -89,20 +89,20 @@
    }
   },
   {
-   "name": "dark from the path",
+   "name": "dark from the beach",
    "from": [
-    8.143,
-    6.0,
-    15.806
+    -2.0,
+    1.05,
+    -13.5
    ],
    "to": [
-    8.143,
-    15.806
+    -2.0,
+    -13.5
    ],
    "expect": "reach",
    "look": [
     17.07,
-    24,
+    22,
     15.88
    ],
    "linger": 1.5,
@@ -162,20 +162,20 @@
    }
   },
   {
-   "name": "lit from the path",
+   "name": "lit from the beach",
    "from": [
-    8.143,
-    6.0,
-    15.806
+    -2.0,
+    1.05,
+    -13.5
    ],
    "to": [
-    8.143,
-    15.806
+    -2.0,
+    -13.5
    ],
    "expect": "reach",
    "look": [
     17.07,
-    24,
+    22,
     15.88
    ],
    "linger": 1.5,
