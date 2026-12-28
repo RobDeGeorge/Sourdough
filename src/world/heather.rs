@@ -459,7 +459,7 @@ fn drifts(mesh: &Mesh, shaped: &Shaped, area: &CurrentArea, switches: &Switches)
 }
 
 /// Where grass has to make way for the bushes.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Taken(HashMap<IVec2, Vec<(Vec2, f32)>>);
 
 impl Taken {

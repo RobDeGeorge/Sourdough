@@ -150,6 +150,12 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
     return sum * view.exposure;
 }
 
+// Where a leaf's stalk is: `lobed` in src/world/hawthorn.rs.
+fn leaf_foot(uv: vec2<f32>) -> vec3<f32> {
+    let x = floor(uv.x / 4096.0);
+    return vec3<f32>(x / 256.0 - 8.0, uv.y * 8.0, (uv.x - x * 4096.0) / 256.0 - 8.0);
+}
+
 @vertex
 fn vertex(raw: Vertex) -> VertexOutput {
     let v = decompress_vertex(raw, raw.instance_index);
@@ -188,6 +194,13 @@ fn vertex(raw: Vertex) -> VertexOutput {
             out.world_position.x += push;
             out.world_position.z += push * 0.35;
             out.world_position.y -= push * push * 0.45;
+        }
+    }
+    @if(VERTEX_UVS_A) {
+        if surface.kind.w == 7.0 && v.uv.x > 0.0 {
+            // A thorn's leaf right before the eye would fill the view: it draws in to its stalk.
+            let foot = mesh_functions::mesh_position_local_to_world(model, vec4<f32>(leaf_foot(v.uv), 1.0)).xyz;
+            out.world_position = vec4<f32>(mix(foot, out.world_position.xyz, smoothstep(0.35, 0.75, distance(foot, view.world_position.xyz))), 1.0);
         }
     }
     var level = 0.0;
@@ -1859,6 +1872,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // Light comes through leaves from behind.
             let through = pow(max(dot(-pbr.V, air.moon.xyz), 0.0), 3.0);
             fill += air.moon_color.rgb * through * 0.35;
+        }
+        if surface.kind.w == 7.0 {
+            // A single thin leaf, lit from its far side: the thorn's (src/world/hawthorn.rs).
+            let far_side = max(-dot(pbr.N, air.moon.xyz) * sign(dot(pbr.N, pbr.V) + 0.0001), 0.0);
+            fill += air.moon_color.rgb * vec3<f32>(1.5, 1.25, 0.35) * far_side * 0.7;
         }
         @if(VERTEX_COLORS) {
             if surface.kind.x == 13.0 && in.color.b < 0.8 {

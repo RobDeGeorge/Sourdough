@@ -33,6 +33,7 @@ use crate::area::{CurrentArea, InArea};
 use crate::recipes::Recipes;
 use crate::player::motion::Motion;
 use crate::state::AppState;
+use crate::switches::Switches;
 
 /// A patch is cut in four when the eye is nearer than this many times its width.
 const SPLIT: f32 = 1.5;
@@ -469,7 +470,7 @@ impl Plugin for TilesPlugin {
     }
 }
 
-fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>, mut painted: ResMut<Assets<Painted>>, mut lands: ResMut<LandPaint>, mut under: ResMut<Underfoot>) {
+fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>, mut painted: ResMut<Assets<Painted>>, mut lands: ResMut<LandPaint>, mut under: ResMut<Underfoot>, switches: Res<Switches>) {
     if !area.def.tiles {
         return;
     }
@@ -491,7 +492,7 @@ fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea
         drawn: default(),
         solid: default(),
         grass: default(),
-        grass_paint: GrassPaint::new(&area, &mut painted),
+        grass_paint: GrassPaint::new(&area, &mut painted, &switches),
         looked: None,
         wanted: vec![],
     });
@@ -744,7 +745,7 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, mu
                     let (patch, own, wood, paint, recipes) = (plan.patch, Own::seen_from(&area, s), area.def.wood, land.grass_paint.clone(), area.recipes.clone());
                     meadow.coming = Some(AsyncComputeTaskPool::get().spawn(async move {
                         let mut grown = Grown::default();
-                        (0..across * across).for_each(|k| sprout(&kept.points(), patch, s, k, own, wood, &recipes, &taken, &mut grown));
+                        (0..across * across).for_each(|k| sprout(&kept.points(), patch, s, k, own, wood, &recipes, &paint, &taken, &mut grown));
                         grown.pieces(&paint).map(|piece| { let size = piece.0.get_aabb(); (piece, size) }).collect()
                     }));
                     coming += 1;
@@ -759,7 +760,7 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, mu
         while !meadow.done {
             if meadow.beds_done < across * across {
                 let _watch = super::survey::watch("one bed");
-                sprout(&points, plan.patch, s, meadow.beds_done, Own::seen_from(&area, s), area.def.wood, &area.recipes, &taken, &mut meadow.grown);
+                sprout(&points, plan.patch, s, meadow.beds_done, Own::seen_from(&area, s), area.def.wood, &area.recipes, &land.grass_paint, &taken, &mut meadow.grown);
                 meadow.beds_done += 1;
             } else {
                 let left = meadow.left.get_or_insert_with(|| Box::new(std::mem::take(&mut meadow.grown).pieces(&land.grass_paint).map(|piece| (piece, None))));
@@ -788,12 +789,14 @@ fn plant(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>, mu
 }
 
 /// What grows on one bed of a square. Knows nothing of the world as it is now, so any thread can do it.
-fn sprout(points: &Points, patch: usize, s: Square, k: usize, own: Own, wood: Option<Wood>, recipes: &Recipes, taken: &Taken, grown: &mut Grown) {
+fn sprout(points: &Points, patch: usize, s: Square, k: usize, own: Own, wood: Option<Wood>, recipes: &Recipes, paints: &GrassPaint, taken: &Taken, grown: &mut Grown) {
     let across = SMALLEST as usize / BED;
     // Every plant in the world has a number of its own.
     let first = (s.x as usize).wrapping_mul(0x9E37_79B1) ^ (s.y as usize).wrapping_mul(0x85EB_CA77) ^ (k * 0x1_0001);
     if let Some(bed) = bed(points, patch, s, (k % across, k / across), patch / across, own, wood) {
-        grow_on(&bed, &Shaped { lips: vec![], faces_from: usize::MAX, whole: default() }, first & 0x3FFF_FFFF, &recipes.grass, &recipes.herbs, taken, grown);
+        let (first, shaped) = (first & 0x3FFF_FFFF, Shaped { lips: vec![], faces_from: usize::MAX, whole: default() });
+        let low = grown.flower(&bed, &shaped, first, paints, taken);
+        grow_on(&bed, &shaped, first, &recipes.grass, &recipes.herbs, low.as_ref().unwrap_or(taken), grown);
     }
 }
 

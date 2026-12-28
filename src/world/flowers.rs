@@ -11,7 +11,6 @@ use std::f32::consts::TAU;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::VisibilityRange;
-use bevy::light::NotShadowCaster;
 use bevy::mesh::{AttributeQuantization, Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
@@ -23,7 +22,7 @@ use super::heather::Taken;
 use super::herbs::patchy;
 use super::painted::{Painted, PaintedLight};
 use super::pseudo_rand;
-use crate::area::{CurrentArea, InArea};
+use crate::area::CurrentArea;
 use crate::recipes::Recipe;
 
 /// One kind.
@@ -211,10 +210,11 @@ const PLOT: f32 = 8.0;
 /// drawings for close by, of which only a few plots are ever seen at once: they cost memory, 30 MB a million.
 const MOST_TRIANGLES: usize = 4_000_000;
 /// Only where somebody can come near, as mullein.
-const REACH: f32 = 75.0;
+pub const REACH: f32 = 75.0;
 
-/// Where they stand. `taken` is where bushes are, `pines` where trunks are.
-pub(super) fn spots(mesh: &Mesh, shaped: &Shaped, recipe: &FlowersRecipe, taken: &Taken, pines: &[Vec2]) -> Vec<Spot> {
+/// Where they stand. `first` is the number of the first triangle, as for grass; `within` how far
+/// from the middle they may be; `taken` is where bushes are, `pines` where trunks are.
+pub(super) fn spots(mesh: &Mesh, shaped: &Shaped, first: usize, within: f32, recipe: &FlowersRecipe, taken: &Taken, pines: &[Vec2]) -> Vec<Spot> {
     let mut spots = vec![];
     let (Some(VertexAttributeValues::Float32x3(at)), Some(color), Some(indices), Some(VertexAttributeValues::Float32x2(joins))) = (
         mesh.attribute(Mesh::ATTRIBUTE_POSITION),
@@ -231,7 +231,7 @@ pub(super) fn spots(mesh: &Mesh, shaped: &Shaped, recipe: &FlowersRecipe, taken:
         _ => 0.0,
     };
     let corners: Vec<usize> = indices.iter().collect();
-    for (n, tri) in corners.chunks_exact(3).take(shaped.faces_from).enumerate() {
+    for (n, tri) in corners.chunks_exact(3).take(shaped.faces_from).enumerate().map(|(n, tri)| (n + first, tri)) {
         // In the turf, off the path and the sand.
         if tri.iter().any(|&i| joins[i][0] < 0.12 || grass(i) < 0.7) {
             continue;
@@ -239,7 +239,7 @@ pub(super) fn spots(mesh: &Mesh, shaped: &Shaped, recipe: &FlowersRecipe, taken:
         let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(at[tri[k]]));
         let across = (b - a).cross(c - a);
         let heart = (a + b + c) / 3.0;
-        if heart.x.abs().max(heart.z.abs()) > REACH || heart.y < 2.0 || across.normalize_or(Vec3::Y).y.abs() < 0.72 {
+        if heart.x.abs().max(heart.z.abs()) > within || heart.y < 2.0 || across.normalize_or(Vec3::Y).y.abs() < 0.72 {
             continue;
         }
         let inside = tri.iter().map(|&i| joins[i][0]).sum::<f32>() / 3.0;
@@ -272,18 +272,23 @@ pub(super) fn spots(mesh: &Mesh, shaped: &Shaped, recipe: &FlowersRecipe, taken:
     spots
 }
 
-/// Makes them something to draw.
-pub(super) fn plant(commands: &mut Commands, meshes: &mut Assets<Mesh>, painted: &mut Assets<Painted>, area: &CurrentArea, spots: &[Spot]) {
-    let recipe = &area.recipes.flowers;
-    let paint = painted.add(Painted {
+/// What they wear.
+pub fn paint(area: &CurrentArea, painted: &mut Assets<Painted>) -> Handle<Painted> {
+    painted.add(Painted {
         base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, perceptual_roughness: 0.9, reflectance: 0.1, ..default() },
         extension: PaintedLight::mullein(area),
-    });
+    })
+}
+
+/// Makes them something to draw, seen no further than `far`.
+pub fn pieces(spots: &[Spot], recipe: &FlowersRecipe, far: f32) -> Vec<(Mesh, Vec3, VisibilityRange)> {
+    let mut pieces = vec![];
     let mut plots: HashMap<IVec2, Vec<&Spot>> = HashMap::default();
     for spot in spots {
         plots.entry((spot.at.xz() / PLOT).floor().as_ivec2()).or_default().push(spot);
     }
-    let [near, middling, far] = recipe.seen;
+    let [near, middling, most] = recipe.seen;
+    let far = most.min(far);
     let seen = [0.0, near, middling.max(near), far.max(middling).max(near)];
     let mut drawn = [0; 3];
     for (key, plants) in &plots {
@@ -302,17 +307,11 @@ pub(super) fn plant(commands: &mut Commands, meshes: &mut Assets<Mesh>, painted:
                 continue;
             }
             drawn[simple] += shape.indices.len() / 3;
-            commands.spawn((
-                InArea,
-                NotShadowCaster,
-                Mesh3d(meshes.add(shape.mesh())),
-                MeshMaterial3d(paint.clone()),
-                Transform::from_translation(middle),
-                VisibilityRange::abrupt(seen[simple], seen[simple + 1]),
-            ));
+            pieces.push((shape.mesh(), middle, VisibilityRange::abrupt(seen[simple], seen[simple + 1])));
         }
     }
-    info!("flowers: {} plants in {} plots, {drawn:?} triangles", spots.len(), plots.len());
+    debug!("flowers: {} plants in {} plots, {drawn:?} triangles", spots.len(), plots.len());
+    pieces
 }
 
 struct Shape<'a> {
