@@ -409,6 +409,13 @@ impl Meadow {
     }
 }
 
+impl Meadow {
+    /// Something of it has grown and is not handed over yet.
+    fn waits(&self) -> bool {
+        self.left.as_ref().is_some_and(|left| !left.is_empty())
+    }
+}
+
 /// What is seen from furthest at the end.
 fn in_line(pieces: impl Iterator<Item = (Piece, Option<Aabb>)>) -> Vec<(Piece, Option<Aabb>)> {
     let mut line: Vec<_> = pieces.collect();
@@ -845,7 +852,13 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
     let mut full = false;
     // The long blades and the flowers of all squares first: a twentieth of the points, and what a flyer sees.
     let long = if early { further.at(SHORT_ENDS) + SOONER + 0.1 } else { 0.0 };
-    let portion = if early { HANDED } else { super::grove::HANDED };
+    // Nothing wanted now? Then what has grown and cannot be seen yet goes to the graphics card too, a little at a
+    // time: waiting here it fills the game's own memory.
+    let idle = near.is_empty() && coming == 0;
+    if idle {
+        near.extend(meadows.iter().filter(|(_, m)| m.waits()).map(|(s, _)| *s).min_by(|a, b| away(a).total_cmp(&away(b))));
+    }
+    let portion = if idle { HANDED / 8 } else if early { HANDED } else { super::grove::HANDED };
     'all: for (least, s) in [long, 0.0].into_iter().flat_map(|least| near.iter().map(move |s| (least, *s))) {
         if full && (one_thread || coming >= MEADOWS_AT_ONCE || meadows.get(&s).is_some_and(|m| m.coming.is_some() || m.left.is_some())) {
             continue;
@@ -875,7 +888,7 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
             }
             continue;
         }
-        let near = away(&s).min(soon(&s)).max(least);
+        let near = if idle { 0.0 } else { away(&s).min(soon(&s)).max(least) };
         while !meadow.enough(near, *further) {
             if meadow.beds_done < across * across {
                 let _watch = super::survey::watch("one bed");
@@ -1284,12 +1297,12 @@ mod tests {
         let piece = |to: f32| ((Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::MAIN_WORLD), Handle::default(), Vec3::ZERO, VisibilityRange::abrupt(0.0, to), None), None);
         let mut meadow = Meadow { left: Some(in_line([15.0, 62.0, 37.0].map(piece).into_iter())), ..default() };
         let slow = Further(1.0);
-        assert!(!meadow.enough(70.0, slow), "blades are seen from 62 m");
+        assert!(!meadow.enough(70.0, slow) && meadow.waits(), "blades are seen from 62 m");
         meadow.left.as_mut().unwrap().pop();
         assert!(meadow.enough(70.0, slow) && !meadow.enough(45.0, slow), "short turf comes at 37 m");
         assert!(!meadow.enough(70.0, Further(2.5)), "and sooner on a fast machine");
         meadow.left.as_mut().unwrap().clear();
-        assert!(meadow.enough(0.0, slow));
+        assert!(meadow.enough(0.0, slow) && !meadow.waits());
         assert!(!Meadow::default().enough(500.0, slow), "nothing has grown yet");
     }
 
