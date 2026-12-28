@@ -8,6 +8,7 @@
   "cave": { "on": true, "reload": true, "what": "the cave in the east foot of the island's hill; off, its hole in the ground stays open" },
   "fallen_pine": { "on": true, "reload": true, "what": "the fallen pine, the fallen redwood, the stumps and the dead branches in the pine wood of the island" },
   "anemones": { "on": true, "reload": true, "what": "red anemones on the walls of the tide pools" },
+  "chart": { "on": true, "reload": true, "what": "the round map top left and the card bottom left of the screen; H hides them too" },
   "comb": { "on": true, "reload": true, "what": "the shell comb on the ledge by the black pool, deep in the cave" },
   "crabs": { "on": true, "reload": true, "what": "the shore crabs at the tide line" },
   "dolphins": { "on": true, "reload": true, "what": "four dolphins off the cove on most evenings" },

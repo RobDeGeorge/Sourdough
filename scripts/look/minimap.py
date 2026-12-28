@@ -3,7 +3,7 @@
 
     scripts/look/minimap.py [the area's folder, if it is not this one's]
 
-Reads the baked land, its paths, the stream and the still water, and writes `assets/maps/<area>.png`:
+Reads the baked land, its paths, the stream and the still water, and writes `assets/maps/<area>.jpg`:
 north (x) is up, east (z) is right, PER_METRE dots to a metre, HALF metres to every side of zero.
 `src/ui/desktop/chart.rs` has the same two numbers. Run it again after a bake."""
 
@@ -28,7 +28,7 @@ def ease(a, b, x):
 def main():
     top = Path(__file__).resolve().parents[2] / "assets"
     area = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else top / "areas/island_cove"
-    out = top / "maps" / f"{area.name}.png"
+    out = top / "maps" / f"{area.name}.jpg"
     out.parent.mkdir(exist_ok=True)
     about = json.loads((area / "tiles/tiles.json").read_text())
     _, high, ground = baked(area / "tiles", HALF)
@@ -80,7 +80,7 @@ def main():
             line.append(p)
     over = over.resize((wide, wide), Image.LANCZOS).filter(ImageFilter.GaussianBlur(0.3))
     paint.paste(over, (0, 0), over)
-    paint.quantize(200, dither=Image.Dither.NONE).save(out, optimize=True)
+    paint.save(out, quality=92, subsampling=0)
     print(out, wide, out.stat().st_size)
 
 
