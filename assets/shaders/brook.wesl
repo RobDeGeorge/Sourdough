@@ -2,7 +2,9 @@
 // src/world/brook.rs, whose mesh knows how deep the water is, where it is torn
 // white, and how many seconds it has been on its way.
 import bevy_pbr::render::forward_io::VertexOutput;
-import bevy_pbr::render::mesh_view_bindings::{globals, view, view_transmission_texture};
+import bevy_pbr::render::mesh_view_bindings::{globals, view};
+@if(VIEW_TRANSMISSION_TEXTURE)
+import bevy_pbr::render::mesh_view_bindings::view_transmission_texture;
 import super::air::{air, eye_under, open_water, sky_at, through_air, through_sea};
 import super::bed::{bed_of, corner, noise2, some};
 import super::sea_life::{ring_light, ring_wave, rings_capped, rings_gather, rings_tinted, RINGS_IN_WATER, RINGS_REFLECT};
@@ -113,6 +115,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let gone = exp(-depth * (1.0 + 1.0 / max(-down.y, 0.3)) * vec3<f32>(1.25, 0.80, 0.95));
         under = mix(body, water + (ground - water) * gone, bedded);
     }
+    @if(VIEW_TRANSMISSION_TEXTURE)
     if still > 0.99 {
         // What stands in it or lies on its bed: a strut, a hull, legs, a stone. Dimmer and greener the more water is between.
         let seen = behind(in.position.xy, (tilt + stirred) * min(max(depth, 0.0), 1.0) * 0.4, dist);
@@ -263,6 +266,7 @@ fn from_below(p: vec3<f32>, eye: vec3<f32>, D: vec3<f32>, N: vec3<f32>, dist: f3
 
 // What was drawn at this place before the water: its colour, and 1 + how far off it is; just 1 for the ground, which is
 // painted here. `painted.wesl` writes that. `lean` is how far the ripples push the look aside, in metres.
+@if(VIEW_TRANSMISSION_TEXTURE)
 fn behind(at: vec2<f32>, lean: vec2<f32>, dist: f32) -> vec4<f32> {
     let size = vec2<f32>(textureDimensions(view_transmission_texture));
     let aside = vec3<f32>(lean.x, 0.0, lean.y);
