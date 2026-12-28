@@ -162,3 +162,8 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `wet-stones/03.jpg` | [Waldbillig (LU), Schiessentümpel -- 2015 -- 6033.jpg](https://commons.wikimedia.org/wiki/File:Waldbillig_(LU),_Schiessent%C3%BCmpel_--_2015_--_6033.jpg) | Dietmar Rabich | CC BY-SA 4.0 |
 | `wet-stones/04.jpg` | [Fringes of Black a Tor Copse.jpg](https://commons.wikimedia.org/wiki/File:Fringes_of_Black_a_Tor_Copse.jpg) | Msemmett | CC BY-SA 4.0 |
 | `tide-pool/01.jpg` | [Cape Elizabeth Tidal Pool.JPG](https://commons.wikimedia.org/wiki/File:Cape_Elizabeth_Tidal_Pool.JPG) | Photo by and (c)2014 Derek Ramsey ( Ram-Man ) | CC BY-SA 4.0 |
+| `buttercup/01.jpg` | [Buttercup and daisy meadow - geograph.org.uk - 849994.jpg](https://commons.wikimedia.org/wiki/File:Buttercup_and_daisy_meadow_-_geograph.org.uk_-_849994.jpg) | Graham Horn | CC BY-SA 2.0 |
+| `buttercup/02.jpg` | [Meadow Buttercup (Ranunculus acris) - geograph.org.uk - 7578](https://commons.wikimedia.org/wiki/File:Meadow_Buttercup_(Ranunculus_acris)_-_geograph.org.uk_-_7578095.jpg) | Anne Burgess | CC BY-SA 2.0 |
+| `buttercup/03.jpg` | [Renoncule rampante (Ranunculus repens).jpg](https://commons.wikimedia.org/wiki/File:Renoncule_rampante_(Ranunculus_repens).jpg) | Gzen92 | CC BY-SA 4.0 |
+| `trefoil/01.jpg` | [20180605Lotus corniculatus2.jpg](https://commons.wikimedia.org/wiki/File:20180605Lotus_corniculatus2.jpg) | AnRo0002 | CC0 |
+| `trefoil/02.jpg` | [20180610Lotus corniculatus1.jpg](https://commons.wikimedia.org/wiki/File:20180610Lotus_corniculatus1.jpg) | AnRo0002 | CC0 |
