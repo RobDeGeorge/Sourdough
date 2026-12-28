@@ -32,3 +32,5 @@ Worst first. Take one off the list when a picture shows it is gone.
 
 **The ship's lamp shines through things.** It casts no shadow, so its light also falls on
 what stands behind the lighthouse or a hill. And whoever looks straight into it is not dazzled.
+- Stumps of dark weed stand upright in the air on the sea side of the stones by the beach (seen beside the great boulder, x -9 z -7, and just as much before it was there). Jr's guess: `on_hard_things` in `src/world/sea_life.rs`, roots on steep faces hanging straight down. Not looked into.
+- The great boulder: on its shaded side, from two metres, a few straight-edged darker patches are left in the baked shade.

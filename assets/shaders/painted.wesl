@@ -1140,8 +1140,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     @if(TOWER) var glassy = vec4<f32>(0.0);
     var limed = false;
     // The glass of lamps that are out by day.
+    // The great light, which somebody may have put out.
+    let great = air.lamp_lit[0][0];
     if surface.kind.w == 1.0 || surface.kind.w == 2.0 {
-        var lit = air.hour.z;
+        var lit = great;
         // The glass of a lamp goes by the flame in it, which somebody may have put out.
         if surface.kind.w == 1.0 {
             var nearest = 0.36;
@@ -1187,16 +1189,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // Old glass is green, more so where you look along it.
             let green = mix(vec3<f32>(0.66, 0.84, 0.74), vec3<f32>(0.12, 0.30, 0.22), smoothstep(0.35, 0.95, 1.0 - facing));
             let glint = exp(-(ring - 0.5) * (ring - 0.5) * 40.0) * exp(-abs(q.y) * 1.8) * 0.05;
-            var through = (there * 0.75 + vec3<f32>(1.0, 0.72, 0.38) * glint * air.hour.z) * green * clear;
+            var through = (there * 0.75 + vec3<f32>(1.0, 0.72, 0.38) * glint * great) * green * clear;
             // Past the rings are the foot and the crown, in brass, lit by the flame between
             // them; and at night each ring over there catches a little of it.
             let brass = 1.0 - smoothstep(-1.24, -1.16, q.y) * (1.0 - smoothstep(1.02, 1.12, q.y));
-            let metal_far = vec3<f32>(0.42, 0.29, 0.13) * (exp(-abs(dot(q.xz, q.xz) - 0.25) * 2.0) * 0.16 * air.hour.z + dot(low, vec3<f32>(0.21, 0.72, 0.07)) * 0.45);
-            let ringed = vec3<f32>(1.0, 0.72, 0.38) * (0.012 + 0.030 * ring * ring) * (1.0 - bar) * air.hour.z;
+            let metal_far = vec3<f32>(0.42, 0.29, 0.13) * (exp(-abs(dot(q.xz, q.xz) - 0.25) * 2.0) * 0.16 * great + dot(low, vec3<f32>(0.21, 0.72, 0.07)) * 0.45);
+            let ringed = vec3<f32>(1.0, 0.72, 0.38) * (0.012 + 0.030 * ring * ring) * (1.0 - bar) * great;
             through += mix(ringed * green, metal_far, brass);
             let mirrored = sky_at(reflect(-pbr.V, n));
             let seen = mix(through, mirrored, 0.04 + 0.90 * pow(1.0 - facing, 5.0));
-            glassy = vec4<f32>(seen + vec3<f32>(1.0, 0.72, 0.38) * flame * air.hour.z, near);
+            glassy = vec4<f32>(seen + vec3<f32>(1.0, 0.72, 0.38) * flame * great, near);
         }
     }
 
