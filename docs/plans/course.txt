@@ -1,0 +1,16 @@
+The course in the clearing (note 60, the owner's yes 28 Dec 06:25 UTC): places in the game, x z ground. docs/plans/course.png has the picture.
+way = (-0.9839, 0.1789) from (-64, 60); beside = (-0.1789, -0.9839), plus is to the right of the runner
+start posts, 2.6 high                from   -63.72  61.52  12.42   to   -64.28  58.48  12.74
+vault trunk, across, top 0.92        from   -68.63  62.47  12.21   to   -69.21  59.32  12.21
+low trunk, across, 1.25 clear        from   -72.57  63.18  12.21   to   -73.14  60.04  12.21
+right wall, 3.4 high, 0.5 thick      from   -76.12  60.42  12.21   to   -82.02  61.50  12.21
+left wall, 3.4 high, 0.5 thick       from   -79.92  64.67  12.21   to   -86.32  65.84  12.21
+first deck, 3.4 wide, top +2.6       from   -89.09  64.56  12.21   to   -92.04  65.10  12.21
+log steps                            from   -89.12  62.13  12.21   to   -89.12  62.13  12.21
+standing rock, 2.6 high, 1.6 wide    from   -88.32  67.67  12.21   to   -88.32  67.67  12.21
+second deck, 3.4 wide                from   -96.47  65.90  11.89   to   -98.93  66.35  11.27
+slide trunk, across, 1.25 clear      from  -103.98  69.30   9.11   to  -104.70  65.37   8.03
+bell post, 2.2 high                  from  -120.08  70.20   7.60   to  -120.08  70.20   7.60
+deck tops: first 14.81, second 14.41
+boulders between the walls (x z radius): -77.68 63.00 0.45; -79.81 62.47 0.50; -81.83 63.65 0.40; -83.77 63.09 0.50; -85.39 64.19 0.42
+in the 5 m lane, to be cleared: pine -111.84 69.30, pine -108.48 69.30, birch -120.68 71.01, bush -113.19 68.84 (by the rule of strewn.rs, docs/plans/trees_at.py)
