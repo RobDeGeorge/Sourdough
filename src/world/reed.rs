@@ -39,7 +39,7 @@ const GREEN: Vec3 = Vec3::new(0.085, 0.125, 0.032);
 const PALE: Vec3 = Vec3::new(0.150, 0.185, 0.060);
 const YELLOW: Vec3 = Vec3::new(0.250, 0.205, 0.070);
 const STRAW: Vec3 = Vec3::new(0.330, 0.275, 0.165);
-const PLUME: Vec3 = Vec3::new(0.265, 0.205, 0.150);
+const PLUME: Vec3 = Vec3::new(0.290, 0.195, 0.118);
 
 struct Reed {
     kind: usize,
@@ -152,30 +152,36 @@ impl Reed {
         self.faces.extend([first + steps * 2 - 2, first + steps * 2 - 1, first + steps * 2]);
     }
 
-    /// Fine threads that hang to the lee side of a nodding stalk, close together as in a feather.
+    /// A soft spindle of very many hairs all round a nodding stalk, swept forward along it and
+    /// blown over to the lee: each one sliver, so that none of them shows a shape of its own.
     fn plume(&mut self, n: usize, from: Vec3, ahead: Vec3, high: f32, old: bool) {
-        let long = 0.20 + 0.12 * self.luck(n, 9);
-        let (threads, wide) = [(34, 0.0045), (9, 0.0120), (2, 0.034)][self.simple];
-        let tint = PLUME.lerp(STRAW, if old { 0.7 } else { 0.25 * self.luck(n, 10) });
-        let spine = |u: f32| from + ahead * long * u + (Vec3::X * 0.55 - Vec3::Y * 0.30) * long * u * u;
-        for k in 0..threads {
-            let u = (k as f32 + 0.4) / threads as f32;
-            let salt = 60 + k as u32 * 2;
-            let (a, b) = (self.luck(n, salt), self.luck(n, salt + 1));
-            // Long in the middle, short at both ends.
-            let reach = long * (0.16 + 0.34 * (1.0 - (2.0 * u - 0.75).powi(2)).max(0.0)) * (0.7 + 0.6 * a);
-            let way = ((spine(u + 0.05) - spine(u)).normalize_or(ahead) * 1.0 + Vec3::X * (0.25 + 0.5 * b) + Vec3::Z * (a - 0.5) * 1.5).normalize();
-            let reach = if self.simple == 2 { long * 0.62 } else { reach };
-            let tip = spine(u) + way * reach - Vec3::Y * reach * 0.22;
-            let across = way.cross(Vec3::new(0.3, 0.2, 1.0)).normalize_or(Vec3::Z) * wide;
-            let belly = spine(u).lerp(tip, 0.45);
-            let round = (Vec3::Y * 0.6 + way.cross(across).normalize_or(Vec3::Y) * 0.5 + Vec3::X * 0.2).normalize();
-            let shade = tint * (0.74 + 0.5 * b);
+        let long = 0.22 + 0.12 * self.luck(n, 9);
+        let (hairs, wide) = [(140, 0.0016), (24, 0.0058), (4, 0.022)][self.simple];
+        let tint = PLUME.lerp(STRAW, if old { 0.65 } else { 0.30 * self.luck(n, 10) });
+        let spine = |u: f32| from + ahead * long * u + (Vec3::X * 0.42 - Vec3::Y * 0.24) * long * u * u;
+        for k in 0..hairs {
+            let salt = 60 + k as u32 * 3;
+            let (a, b, c) = (self.luck(n, salt), self.luck(n, salt + 1), self.luck(n, salt + 2));
+            let u = (k as f32 + a) / hairs as f32 * 0.94;
+            let on = (spine(u + 0.05) - spine(u)).normalize_or(ahead);
+            // All round, one after the other by the golden angle.
+            let round = k as f32 * 2.399_963 + b;
+            let side = on.cross(Vec3::Z).normalize_or(Vec3::X);
+            let out = side * round.cos() + on.cross(side) * round.sin();
+            // Fullest a third of the way up, drawn out to a point.
+            let full = (0.30 + 2.6 * u).min(1.0) * (1.0 - u).powf(0.55) + 0.12;
+            let reach = long * 0.40 * full * (0.65 + 0.6 * c);
+            let way = (on * 1.05 + out * (0.34 + 0.38 * c) + Vec3::X * 0.28).normalize();
+            let tip = spine(u) + way * reach - Vec3::Y * reach * 0.16;
+            let across = way.cross(out).normalize_or(Vec3::Z) * wide;
+            // Lit as one soft body, a little deeper towards the stalk.
+            let normal = (out * 0.7 + Vec3::Y * 0.55).normalize();
+            let shade = tint * (0.70 + 0.45 * c);
             let first = self.at.len() as u32;
-            for (at, light) in [(spine(u), 0.8), (belly - across, 1.0), (belly + across, 1.0), (tip, 1.25)] {
-                self.point(at, round, shade * light, high);
+            for (at, light) in [(spine(u) - across, 0.62), (spine(u) + across, 0.62), (tip, 1.15)] {
+                self.point(at, normal, shade * light, high);
             }
-            self.faces.extend([first, first + 1, first + 2, first + 1, first + 3, first + 2]);
+            self.faces.extend([first, first + 1, first + 2]);
         }
     }
 
