@@ -1,12 +1,12 @@
-// The round map on the screen: the island painted from above (scripts/look/minimap.py), turned so that what
+// The map in the corner of the screen: the island painted from above (scripts/look/minimap.py), turned so that what
 // one looks at is up, with a mark for each place, for the ship and in the middle for whoever plays.
 // Used by src/ui/desktop/chart.rs.
 import bevy_ui_render::ui_vertex_output::UiVertexOutput;
 
 struct Chart {
-    here: vec4<f32>, // where one is, x and z; which way one looks, from north to east; how far it is to the rim, in metres
+    here: vec4<f32>, // where one is, x and z; which way one looks, from north to east; how far it is to the edge, in metres
     ship: vec4<f32>, // where she is, x and z; which way she points; 1 if there is one
-    size: vec4<f32>, // half the picture, in metres; how wide this is on the page and the map's radius in it, both in points; how many marks
+    size: vec4<f32>, // half the picture, in metres; how wide this is on the page and half the map in it, both in points; how many marks
     marks: array<vec4<f32>, 40>, // x, z, and what it is: 0 a place, 1 a note
 }
 
@@ -30,6 +30,11 @@ fn painted(at: vec2<f32>) -> vec3<f32> {
     let half = chart.size.x;
     let uv = vec2<f32>(at.y + half, half - at.x) / (2.0 * half);
     return textureSampleLevel(island, island_sampler, uv, 0.0).rgb;
+}
+
+// How far from the middle, as a square has it.
+fn out(p: vec2<f32>) -> f32 {
+    return max(abs(p.x), abs(p.y));
 }
 
 fn over(under: vec3<f32>, color: vec3<f32>, much: f32) -> vec3<f32> {
@@ -58,7 +63,7 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     let point = in.size.x / chart.size.y; // dots of the screen to one of the page
     let p = (in.uv - 0.5) * chart.size.y;
     let radius = chart.size.z;
-    let r = length(p);
+    let r = out(p);
     let soft = 0.75 / point;
     let scale = radius / chart.here.w;
 
@@ -69,13 +74,13 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     // Several looks to one dot, for the picture is finer than the map, and would sparkle in turning.
     let d = 0.28 / (scale * point);
     var color = (painted(at + vec2<f32>(d, d * 0.5)) + painted(at + vec2<f32>(-d * 0.5, d)) + painted(at - vec2<f32>(d, d * 0.5)) + painted(at - vec2<f32>(-d * 0.5, d))) * 0.25;
-    // A little darker to the rim, as if it lay in a case.
-    color *= 1.0 - 0.38 * smoothstep(0.62, 1.0, r / radius);
+    // A little darker to the edge, where the letters are.
+    color *= 1.0 - 0.34 * smoothstep(0.70, 1.0, r / radius);
 
     for (var i = 0; i < i32(chart.size.w); i++) {
         let mark = chart.marks[i];
         let to = on_page(mark.xy, scale);
-        let there = smoothstep(radius - 4.0, radius - 9.0, length(to));
+        let there = smoothstep(radius - 3.0, radius - 8.0, out(to));
         let q = p - to;
         // A small diamond for a place, a dot for a note.
         let edge = select(abs(q.x) + abs(q.y) - 3.0, length(q) - 1.9, mark.z > 0.5);
@@ -84,9 +89,9 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     }
 
     if chart.ship.w > 0.5 {
-        // Too far off for the map, she stays at its rim, on the side where she is.
+        // Too far off for the map, she stays at its edge, on the side where she is.
         var to = on_page(chart.ship.xy, scale);
-        let far = length(to);
+        let far = out(to);
         let rim = radius - 10.0;
         to *= min(1.0, rim / max(far, 0.001));
         let turn = chart.ship.z - chart.here.z;
