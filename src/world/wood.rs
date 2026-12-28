@@ -17,6 +17,7 @@ use super::grove::HANDED;
 use super::lights::SHADOW_ONLY;
 use super::origin::Origin;
 use super::painted::{Kind, Painted, PaintedLight};
+use super::seats::Seat;
 use super::tiles::{Land, Plan, Raw};
 use super::yard;
 use crate::area::{AreaDef, CurrentArea, InArea, SolidDef};
@@ -66,7 +67,8 @@ impl Floors {
 const PINE: &str = "things/fallen-pine.glb";
 const STUMPS: &str = "things/stumps.glb";
 const REDWOOD: &str = "things/fallen-redwood.glb";
-const FILES: [&str; 3] = [PINE, STUMPS, REDWOOD];
+const LOG: &str = "things/fallen-log.glb";
+const FILES: [&str; 4] = [PINE, STUMPS, REDWOOD, LOG];
 
 /// Something that lies or stands in the wood. No tree grows there if the land's recipe says so:
 /// `KEPT` in blender/land/island.py.
@@ -100,8 +102,12 @@ fn under_giant(p: Vec2) -> f32 {
     1.0 - ((aside - 1.5) / 0.5).clamp(0.0, 1.0)
 }
 
-const THINGS: [Thing; 12] = [
+/// A log to sit on, at the edge of the trees, with the open sea before it.
+const BENCH: Thing = thing(LOG, "Fallen_Log", [16.0, 68.0], 45.0, 0.0, 0.03);
+
+const THINGS: [Thing; 13] = [
     GIANT,
+    BENCH,
     // The roots towards the path from the clearing, the crown in the thick of the wood.
     thing(PINE, "Fallen_Pine", [-92.0, 40.5], -90.0, 8.0, 0.05),
     thing(STUMPS, "Stump_Snapped", [-101.5, 39.5], 40.0, 0.0, 0.06),
@@ -134,7 +140,7 @@ impl Plugin for WoodPlugin {
 /// The models, and which of `THINGS` have no ground under them yet.
 #[derive(Resource)]
 struct Coming {
-    files: [(&'static str, Handle<Gltf>); 3],
+    files: [(&'static str, Handle<Gltf>); 4],
     left: Vec<usize>,
 }
 
@@ -250,7 +256,7 @@ fn shell(name: &str, paint: Option<&str>, mesh: &Mesh) -> Option<Collider> {
     match (name, paint) {
         // One climbs over the trunk; roots, moss and twigs stop nobody.
         // One walks into the redwood too.
-        ("Fallen_Pine" | "Fallen_Redwood", Some("Bark")) => collision::collider(None, mesh),
+        ("Fallen_Pine" | "Fallen_Redwood" | "Fallen_Log", Some("Bark")) => collision::collider(None, mesh),
         ("Fallen_Pine_Earth" | "Fallen_Redwood_Earth", _) => collision::collider(Some(SolidDef::Hull), mesh),
         (n, _) if n.starts_with("Stump_") => collision::collider(Some(SolidDef::Hull), mesh),
         _ => None,
@@ -267,7 +273,7 @@ fn set_down(
     (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
     (meshes, looks): (Res<Assets<Mesh>>, Res<Assets<StandardMaterial>>),
     mut painted: ResMut<Assets<Painted>>,
-    mut paints: Local<Option<[bevy::platform::collections::HashMap<AssetId<bevy::gltf::GltfMaterial>, Handle<Painted>>; 3]>>,
+    mut paints: Local<Option<[bevy::platform::collections::HashMap<AssetId<bevy::gltf::GltfMaterial>, Handle<Painted>>; 4]>>,
 ) {
     if coming.is_added() {
         *paints = None;
@@ -289,13 +295,17 @@ fn set_down(
     let Some((k, t, high, rise)) = ready else { return };
     coming.left.swap_remove(k);
     let paints = paints.get_or_insert_with(|| {
-        [0, 1, 2].map(|i| gltfs.get(&coming.files[i].1).map(|g| yard::paints(coming.files[i].0, g, &assets, &looks, &mut painted, &area)).unwrap_or_default())
+        [0, 1, 2, 3].map(|i| gltfs.get(&coming.files[i].1).map(|g| yard::paints(coming.files[i].0, g, &assets, &looks, &mut painted, &area)).unwrap_or_default())
     });
     let file = FILES.iter().position(|f| *f == t.file).expect("one of the files");
     let Some(gltf) = gltfs.get(&coming.files[file].1) else { return };
     let here = origin.here(IVec2::ZERO) + t.at;
     let place = Transform::from_xyz(here.x, high - t.sunk, here.y).with_rotation(lies(t.turn, t.long, rise));
     let whole = commands.spawn((InArea, Name::new(t.name), Switch::new("fallen_pine"), place, Visibility::default())).id();
+    if t.name == BENCH.name {
+        // Where the bark is worn off. It looks along its own -z.
+        commands.spawn((Seat { wide: 1.1, reach: super::seats::REACH }, Transform::from_xyz(0.15, 0.42, 0.0), ChildOf(whole)));
+    }
     let mut count = 0;
     for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)).filter(|n| n.name.starts_with(t.name)) {
         // In its file each stands beside the others; here at its own place.
