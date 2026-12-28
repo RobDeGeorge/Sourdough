@@ -126,7 +126,7 @@ fn set_down(
     // Their corners say how much light gets there, where the ground's paint would put sand, turf and rock.
     let mut own = |extension| painted.add(Painted { base: StandardMaterial { fog_enabled: false, perceptual_roughness: 0.92, ..default() }, extension });
     let (stone, ash) = (own(PaintedLight::wet_stone(&area)), own(PaintedLight::new(&area, Kind::Plain)));
-    commands.spawn((Seat { wide: 1.1, reach: super::seats::REACH }, Transform::from_translation(SEAT).with_rotation(Quat::from_rotation_y(PI)), ChildOf(whole)));
+    commands.spawn((Seat { wide: 1.1, reach: 1.5 }, Transform::from_translation(SEAT).with_rotation(Quat::from_rotation_y(PI)), ChildOf(whole)));
     // One swims in it as in the ponds outside, so those have to know where it is, in the axes of the land.
     match serde_json::from_str::<Still>(POOL) {
         Ok(pool) => {
