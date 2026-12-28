@@ -151,6 +151,16 @@ impl Swing {
         if let Doing::Cuts(blow) = self.doing { Some(blow) } else { None }
     }
 
+    /// Drawn back or on its way: the time in which one steps into it.
+    pub fn striking(&self) -> bool {
+        matches!(self.doing, Doing::Winds(_) | Doing::Cuts(_) | Doing::Stuck)
+    }
+
+    /// The edge has come as far as it reaches, or further.
+    pub fn stretched(&self, heft: &Heft) -> bool {
+        self.cutting().is_some() && self.t >= heft.cut * 0.61
+    }
+
     pub fn blocking(&self) -> bool {
         self.doing == Doing::Blocks
     }
@@ -283,6 +293,23 @@ mod tests {
         assert_eq!(cuts, 1);
         assert!(s.pose().at.distance(held().at) < 1e-3);
         assert!((10.0..45.0).contains(&fastest), "its point goes {fastest} m/s");
+    }
+
+    #[test]
+    fn it_is_stretched_out_while_it_cuts_and_never_before() {
+        for heft in [SWORD, AXE, HAMMER] {
+            let (mut swing, mut furthest, mut seen) = (Swing::default(), 0.0_f32, None);
+            for i in 0..240 {
+                swing.step(&heft, Told { pressed: i == 0, ..default() }, 1.0 / 240.0);
+                let ahead = -swing.pose().along(heft.long).z;
+                furthest = furthest.max(ahead);
+                if swing.stretched(&heft) && seen.is_none() {
+                    assert!(swing.striking());
+                    seen = Some(ahead);
+                }
+            }
+            assert!(seen.is_some_and(|ahead| ahead > furthest - 0.08), "{seen:?} of {furthest}");
+        }
     }
 
     #[test]

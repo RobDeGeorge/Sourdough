@@ -31,6 +31,11 @@ const RACK: Vec3 = Vec3::new(0.95, 0.0, 0.35);
 const TALL: f32 = 1.75;
 /// As far as one reaches for it.
 const REACH: f32 = 2.3;
+/// What stands no further from the eye than this is struck, if one looks at it, give or take so much to the side.
+/// The arm goes out as far as the blade needs to get there.
+const STRIKES: f32 = 2.0;
+const BESIDE: f32 = 0.24;
+const REACHES_OUT: f32 = 0.60;
 /// Where along the blade it is felt for what it meets.
 const FEELS: [f32; 4] = [0.30, 0.52, 0.72, 0.95];
 
@@ -74,6 +79,8 @@ pub struct Tool {
     /// This blow has struck, or gone into water, already.
     done: bool,
     wet: bool,
+    /// How far the arm reaches out, for what stands a little too far off.
+    out: f32,
     /// For a picture: it stays as it is.
     still: bool,
 }
@@ -223,7 +230,7 @@ fn set_up(
                 Name::new(name),
                 Switch::new("sword"),
                 Carried { name, one, place: Place::Rack, rack },
-                Tool { heft, swing: default(), sway: default(), edge: None, done: false, wet: false, still: false },
+                Tool { heft, swing: default(), sway: default(), edge: None, done: false, wet: false, out: 0.0, still: false },
                 rack.unwrap_or_default(),
                 Visibility::Hidden,
             ))
@@ -332,18 +339,30 @@ fn wield(
     camera: Single<&Transform, With<PlayerCamera>>,
     space: SpatialQuery,
     sea: Sea,
-    bodies: Query<&ColliderOf>,
+    (bodies, kinds): (Query<&ColliderOf>, Query<&RigidBody>),
     mut tools: Query<(&Carried, &mut Tool, &mut Transform), Without<PlayerCamera>>,
     (mut things, posts): (Query<(&mut Loose, Forces), Without<Tool>>, Query<(), With<Post>>),
     (mut struck, mut splashes, mut bursts, mut dusts, mut ui): (MessageWriter<Struck>, MessageWriter<Splash>, MessageWriter<Burst>, MessageWriter<Dust>, MessageWriter<ToUi>),
 ) {
     let (me, motion, mode) = *player;
     let free = matches!(mode, MoveMode::Walk | MoveMode::Fly);
+    let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT | MOVABLE | LOOSE).with_excluded_entities([me]);
+    let whole = |part: Entity| bodies.get(part).map_or(part, |c| c.body);
+    // What one means to strike: the post, or whatever is not a fixed part of the world, and nothing before it.
+    let meant = || {
+        let eye = camera.translation;
+        let how = ShapeCastConfig::from_max_distance(STRIKES - BESIDE);
+        let worth = |part: Entity| posts.contains(whole(part)) || kinds.get(whole(part)).is_ok_and(|k| *k != RigidBody::Static);
+        let hit = space.cast_shape_predicate(&Collider::sphere(BESIDE), eye, Quat::IDENTITY, camera.forward(), &how, &filter, &worth)?;
+        let (way, far) = Dir3::new_and_length(hit.point1 - eye).ok()?;
+        let open = space.cast_ray(eye, way, far - 0.02, true, &filter).is_none_or(|before| whole(before.entity) == whole(hit.entity));
+        open.then_some((hit.point1, hit.entity, hit.normal1))
+    };
     for (carried, mut tool, mut at) in &mut tools {
         let tool = &mut *tool;
         if carried.place != Place::Hand || !free {
             // Taken up again it begins anew.
-            tool.edge = None;
+            (tool.edge, tool.out) = (None, 0.0);
             if !tool.still {
                 tool.swing = default();
             }
@@ -356,10 +375,16 @@ fn wield(
         }
         let pace = if motion.ground.is_some() { motion.vel.with_y(0.0).length() } else { 0.0 };
         tool.sway.step(&tool.heft, Vec2::new(intent.yaw, intent.pitch), pace, dt);
-        let pose = tool.sway.put_on(tool.swing.pose());
+        let mut pose = tool.sway.put_on(tool.swing.pose());
+        let blade = 0.70 + tool.heft.long;
+        let short = if tool.swing.striking() && !tool.still { meant().map_or(0.0, |(to, ..)| to.distance(camera.translation) + 0.12 - blade) } else { 0.0 };
+        tool.out += (short.clamp(0.0, REACHES_OUT) - tool.out) * (1.0 - (-24.0 * dt).exp());
+        pose.at.z -= tool.out;
         *at = Transform { translation: camera.transform_point(pose.at), rotation: camera.rotation * pose.turn, scale: Vec3::ONE };
 
-        let Some(blow) = tool.swing.cutting().filter(|_| !tool.still) else {
+        // The moment after the cut still counts: with few pictures a second it may be over from one to the next.
+        let cuts = tool.swing.cutting();
+        let Some(blow) = cuts.or(was).filter(|_| !tool.still) else {
             tool.edge = None;
             continue;
         };
@@ -367,7 +392,8 @@ fn wield(
             (tool.done, tool.wet) = (false, false);
         }
         let edge = FEELS.map(|k| at.transform_point(Vec3::new(0.0, tool.heft.long * k, if k > 0.8 { -tool.heft.head } else { 0.0 })));
-        let Some(before) = tool.edge.replace(edge) else { continue };
+        // At its first moment it has not come from anywhere yet.
+        let before = tool.edge.replace(edge).unwrap_or(edge);
         let tip = edge[3];
         if !tool.wet && let Some(top) = sea.surface(tip) && tip.y < top && before[3].y >= top - 0.05 {
             tool.wet = true;
@@ -376,19 +402,20 @@ fn wield(
         if tool.done {
             continue;
         }
-        let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT | MOVABLE | LOOSE).with_excluded_entities([me]);
         // Along the way of the edge, and along the blade itself: or something thin slips through between.
         let ways = before.iter().zip(&edge).map(|(a, b)| (*a, *b)).chain([(at.translation, tip)]);
         let hit = ways
             .filter_map(|(a, b)| {
                 let (way, far) = Dir3::new_and_length(b - a).ok()?;
                 let hit = space.cast_ray(a, way, far, false, &filter)?;
-                Some((a + way * hit.distance, hit))
+                Some((a + way * hit.distance, hit.entity, hit.normal))
             })
             .min_by(|a, b| a.0.distance_squared(camera.translation).total_cmp(&b.0.distance_squared(camera.translation)));
-        let Some((place, hit)) = hit else { continue };
+        // One swings at a thing right before one and hits it, though the edge itself went by.
+        let late = cuts.is_none() || tool.swing.stretched(&tool.heft);
+        let Some((place, part, normal)) = hit.or_else(|| late.then(meant).flatten()) else { continue };
         tool.done = true;
-        let body = bodies.get(hit.entity).map_or(hit.entity, |c| c.body);
+        let body = whole(part);
         let hard = tool.heft.hard * if blow == Blow::Heavy { 2.2 } else { 1.0 };
         let way = (edge[2] - before[2]).normalize_or(*camera.forward());
         struck.write(Struck { body, at: place, push: way * hard });
@@ -402,14 +429,14 @@ fn wield(
         } else if posts.contains(body) {
             tool.swing.stop();
             say("knock_heavy", 0.7);
-        } else if hit.normal.y > 0.75 {
+        } else if normal.y > 0.75 {
             // Into the ground.
             tool.swing.stop();
             dusts.write(Dust { at: place, push: Vec3::Y * 0.5 + way * 0.4, wide: 0.15, puffs: 2 });
             say("knock_light", 0.5);
         } else {
             tool.swing.stop();
-            bursts.write(Burst { at: place + hit.normal * 0.03, sparks: (9.0 * hard) as u32 });
+            bursts.write(Burst { at: place + normal * 0.03, sparks: (9.0 * hard) as u32 });
             say("clang", 0.6);
         }
     }
