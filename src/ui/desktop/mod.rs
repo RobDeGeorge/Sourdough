@@ -373,7 +373,7 @@ mod tests {
     }
 
     fn talk(lines: usize) -> Panel {
-        Panel::Talking { entry: LoreEntry { speaker: "Mara".into(), prompt: String::new(), lines: vec!["so".into(); lines] }, line: 0 }
+        Panel::Talking { entry: LoreEntry { speaker: "Mara".into(), lines: vec!["so".into(); lines] }, line: 0 }
     }
 
     #[test]

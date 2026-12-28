@@ -20,10 +20,11 @@ use serde::{Deserialize, Serialize};
 use super::beam::beam_mesh;
 use super::day::Now;
 use super::flight::FASTEST;
-use super::ship::Ship;
+use super::ship::{Aboard, Ship};
 use super::water::{OceanMaterial, Sea};
 use crate::area::CurrentArea;
-use crate::player::Player;
+use crate::messages::ToUi;
+use crate::player::{Player, PlayerIntent};
 use crate::recipes::Recipe;
 use crate::state::AppState;
 use crate::switches::{Switch, Switches, switched_on};
@@ -240,14 +241,42 @@ struct NoseLamp {
     gets: f32,
 }
 
+/// Her lamp burns with the others, by the hour, until somebody at the controls says otherwise.
+#[derive(Resource, Default)]
+struct ByHand(Option<bool>);
+
+impl ByHand {
+    /// How bright it burns, 0 to 1, when the lamps of the hour burn so bright.
+    fn lit(&self, hour: f32) -> f32 {
+        self.0.map_or(hour, f32::from)
+    }
+
+    /// The other way from how it is. What the hour would do anyway is left to the hour again.
+    fn turn(&mut self, hour: f32) {
+        let by_itself = hour > 0.3;
+        let on = self.lit(hour) <= 0.3;
+        self.0 = (on != by_itself).then_some(on);
+    }
+}
+
 pub struct ShipLightsPlugin;
 
 impl Plugin for ShipLightsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((MaterialPlugin::<JetMaterial>::default(), MaterialPlugin::<ShineMaterial>::default()))
-            .add_systems(Update, (fit, shine.run_if(resource_exists::<Now>).run_if(switched_on("ship_lamp"))).run_if(in_state(AppState::Playing)))
+            .init_resource::<ByHand>()
+            .add_systems(OnEnter(AppState::Loading), |mut by_hand: ResMut<ByHand>| by_hand.0 = None)
+            .add_systems(Update, (fit, by_hand.before(shine).run_if(resource_exists::<Now>).run_if(switched_on("ship_lamp")), shine.run_if(resource_exists::<Now>).run_if(switched_on("ship_lamp"))).run_if(in_state(AppState::Playing)))
             // Where the pods have just been turned to, or the jets would trail behind.
             .add_systems(PostUpdate, (blow.run_if(switched_on("ship_jets")), hang.run_if(switched_on("ship_lamp")), on_the_sea).after(TransformSystems::Propagate).run_if(in_state(AppState::Playing)));
+    }
+}
+
+/// F, or L, at the controls: `hands_full` in ship.rs makes light of both.
+fn by_hand(intent: Res<PlayerIntent>, aboard: Res<Aboard>, now: Res<Now>, mut by_hand: ResMut<ByHand>, mut ui: MessageWriter<ToUi>) {
+    if aboard.seated() && intent.light {
+        by_hand.turn(now.lamps[0]);
+        ui.write(ToUi::Sound { what: "knock_light", gain: 0.14, way: [0.0, -1.0, 0.0] });
     }
 }
 
@@ -330,7 +359,7 @@ fn gets_to(rays: [Option<f32>; 5], whole: f32) -> f32 {
 
 /// Her lamp burns when the others do, and looks for the ground.
 fn shine(
-    now: Res<Now>,
+    (now, by_hand): (Res<Now>, Res<ByHand>),
     area: Res<CurrentArea>,
     time: Res<Time>,
     ships: Query<&Ship>,
@@ -343,7 +372,7 @@ fn shine(
 ) {
     let Some(craft) = ships.iter().next().map(Ship::craft) else { return };
     let recipe = &area.recipes.ship_lamp;
-    let lit = now.lamps[0];
+    let lit = by_hand.lit(now.lamps[0]);
     let from = craft.pos + Vec3::Y;
     let filter = SpatialQueryFilter::from_excluded_entities([*player]).with_mask(LayerMask::DEFAULT);
     for (mut lamp, mut at, was, mut seen) in &mut lamps {
@@ -387,8 +416,9 @@ fn shine(
 }
 
 /// Tell the beam where the lamp has just been turned to.
-fn hang(now: Option<Res<Now>>, area: Res<CurrentArea>, lamps: Query<(&NoseLamp, &GlobalTransform)>, mut paints: ResMut<Assets<ShineMaterial>>) {
-    let lit = now.map_or(0.0, |n| n.lamps[0]);
+fn hang(now: Option<Res<Now>>, by_hand: Res<ByHand>, area: Res<CurrentArea>, lamps: Query<(&NoseLamp, &GlobalTransform)>, mut paints: ResMut<Assets<ShineMaterial>>) {
+    let hour = now.map_or(0.0, |n| n.lamps[0]);
+    let lit = by_hand.lit(hour);
     if lit <= 0.3 {
         return;
     }
@@ -401,7 +431,8 @@ fn hang(now: Option<Res<Now>>, area: Res<CurrentArea>, lamps: Query<(&NoseLamp, 
         // The cone comes to a point a little behind the glass.
         let point = at.translation() - along * (GLASS / none.tan());
         paint.shine = Shine {
-            lamp: point.extend(recipe.haze * (lit - 0.3) / 0.7),
+            // By day the air shows next to nothing of it.
+            lamp: point.extend(recipe.haze * (lit - 0.3) / 0.7 * (0.12 + 0.88 * hour.clamp(0.0, 1.0))),
             along: along.extend(recipe.beam),
             size: Vec4::new(none.cos(), at.translation().y - lamp.high - 1.0, recipe.haze_along, recipe.haze_within),
             // It ends where the lamp lands, a little into it, so that no gap shows before a slope.
@@ -412,13 +443,13 @@ fn hang(now: Option<Res<Now>>, area: Res<CurrentArea>, lamps: Query<(&NoseLamp, 
 
 /// The sea is lit in its own shader, which has to be told; also when the lamp goes out.
 fn on_the_sea(
-    now: Option<Res<Now>>,
+    (now, by_hand): (Option<Res<Now>>, Res<ByHand>),
     area: Option<Res<CurrentArea>>,
     switches: Res<Switches>,
     lamps: Query<(&NoseLamp, &GlobalTransform)>,
     mut seas: ResMut<Assets<OceanMaterial>>,
 ) {
-    let lit = now.map_or(0.0, |n| n.lamps[0]);
+    let lit = by_hand.lit(now.map_or(0.0, |n| n.lamps[0]));
     let mut beam = [Vec4::ZERO; 3];
     if let (Some(area), Some((lamp, at))) = (area, lamps.iter().next())
         && lit > 0.02
@@ -481,6 +512,21 @@ fn blow(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_key_turns_it_the_other_way_whatever_the_hour() {
+        let mut lamp = ByHand::default();
+        assert_eq!((lamp.lit(1.0), lamp.lit(0.0)), (1.0, 0.0));
+        lamp.turn(1.0);
+        assert_eq!(lamp.lit(1.0), 0.0);
+        lamp.turn(1.0);
+        // On again, and by day it goes out by itself.
+        assert_eq!((lamp.lit(1.0), lamp.lit(0.0)), (1.0, 0.0));
+        lamp.turn(0.0);
+        assert_eq!((lamp.lit(0.0), lamp.lit(1.0)), (1.0, 1.0));
+        lamp.turn(0.0);
+        assert_eq!(lamp.lit(0.0), 0.0);
+    }
 
     #[test]
     fn it_does_not_shine_through_a_cliff() {

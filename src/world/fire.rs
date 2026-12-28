@@ -67,14 +67,15 @@ fn light_fires(
         let root = Vec3::from(light.pos) - Vec3::Y * BELOW_LIGHT;
         // One tall column, and low tongues all round the logs, each on its own beat.
         // On a hearth it has to stay under the lintel.
-        let small = if area.room_at(light.pos.into()).is_some() { 0.55 } else { 1.0 };
+        // The one at the camp is a cooking fire, a third lower: a pan stands at its edge.
+        let small = if area.room_at(light.pos.into()).is_some() { 0.55 } else if light.name == super::camp::FIRE { 0.67 } else { 1.0 };
         for (at, wide, tall, beat, bright) in [
             (Vec3::new(0.0, 0.03, 0.0), 0.95, 1.45, 0.0, 0.95),
             (Vec3::new(0.24, 0.0, 0.10), 0.62, 0.72, 7.3, 0.80),
             (Vec3::new(-0.25, 0.0, 0.06), 0.66, 0.66, 13.1, 0.80),
             (Vec3::new(0.05, 0.0, -0.25), 0.72, 0.80, 21.7, 0.75),
             (Vec3::new(-0.06, -0.02, 0.27), 0.60, 0.48, 31.9, 0.80),
-        ].map(|(at, wide, tall, beat, bright)| (at * small, wide * small, (if small < 1.0 { f32::min(tall, 1.15) } else { tall }) * small, beat, bright)) {
+        ].map(|(at, wide, tall, beat, bright)| (at * small, wide * small, (if small < 0.6 { f32::min(tall, 1.15) } else { tall }) * small, beat, bright)) {
             commands.spawn((
                 InArea,
                 FacesYou,

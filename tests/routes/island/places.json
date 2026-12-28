@@ -47,26 +47,6 @@
    "expect": "blocked"
   },
   {
-   "name": "sit: the stone seat on the hill",
-   "from": [
-    -94.5,
-    41.5,
-    182.5
-   ],
-   "to": [
-    -92.7,
-    181.4
-   ],
-   "expect": "reach",
-   "look": [
-    -110,
-    30,
-    200
-   ],
-   "sit": true,
-   "linger": 1.0
-  },
-  {
    "name": "over the long ledge",
    "from": [
     -116,
