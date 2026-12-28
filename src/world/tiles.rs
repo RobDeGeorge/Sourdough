@@ -70,6 +70,10 @@ pub(super) fn hands(name: &str) -> TaskPool {
     TaskPoolBuilder::new().num_threads(many).thread_name(name.to_string()).build()
 }
 
+/// Points of grass handed to the graphics card in one picture. Where one comes down to land some twenty
+/// million are wanted at once; at 60 000 they took ten seconds.
+const HANDED: usize = 160_000;
+
 /// Tussocks for far off go on squares this near, and no wider.
 const FAR_TUSSOCKS: f32 = 290.0;
 const FAR_SQUARE: i32 = 128;
@@ -896,7 +900,7 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
                 let [a, b, c, _] = meadow.t;
                 println!("MEADOW {clock:.2} from {:.0} at {:.0} ahead {:.0} wait {:.2} grow {:.2} hand {:.2} queue {waiting} high {high:.0} lead {:.0} parts {} points {} left {}", meadow.from, away(&s), soon(&s), b - a, c - b, clock - c, land.lead.length(), meadow.parts.len(), meadow.points, meadow.left.as_ref().map_or(0, |l| l.len()));
             }
-            if began.elapsed().as_secs_f32() > PER_FRAME || !one_thread && handed > super::grove::HANDED {
+            if began.elapsed().as_secs_f32() > PER_FRAME || !one_thread && handed > HANDED {
                 full = true;
                 continue 'all;
             }
