@@ -1,5 +1,5 @@
 The laboratory (note 68, the owner's yes to look 1, dashboard 49): places kept for what others make. docs/plans/lab-1.jpg has the picture.
-The glb's origin is MIDDLE on the floor, x -128.50 z -2.50, height 8.40, turned 210 degrees (rotation_y). Each place is an empty of that name in things/lab.glb: its origin on the spot, its +x the way the thing looks.
+The glb's origin is MIDDLE on the floor, x -128.50 z -2.50, height 8.40, turned 210 degrees (rotation_y). Each place is an empty of that name in things/lab.glb: its origin on the spot, its -Z the way the thing looks or out of the wall into the room, +Y up.
 
 Robots: bays 1.05 m wide, 0.70 deep, 2.25 high, open to the front; a ring of light 84 cm across in the floor, the robot stands in it. Up to 1.95 m tall and 0.95 wide with its arms down.
   Robot_1   x -127.17 z -11.00   looks out to the door
@@ -15,5 +15,7 @@ Portal gun and laser rifle: pillars 95 cm high, 60 cm across, a ring of light on
 The white portal room: 8.7 by 5.1 m, 2.65 high, open to the hall. Two spots for portals, 1.10 wide and 2.10 high, middle 1.25 over the floor, flat on the tiles, facing each other:
   Portal_Blue    x -120.51 z -0.01
   Portal_Orange  x -128.01 z 4.32
+
+What takes a portal wears the material Lab_Portal_Wall and nothing else does: walls, floor and ceiling of the white room, flat, with nothing on them within 30 cm of a portal, and at least 2 by 2.5 m free in floor and ceiling. Seams are in the picture only.
 
 The door is 3.5 m wide and 3.1 high, round, open: no leaf. The hall is 2.70 high.
