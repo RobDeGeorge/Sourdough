@@ -32,10 +32,10 @@
    "linger": 2.0
   },
   {
-   "name": "across the deck to her house, and ride there",
+   "name": "aft past the fisherman to the stern, and ride there",
    "to": [
-    24.3,
-    249.5
+    29.5,
+    247.8
    ],
    "expect": "blocked",
    "afloat": true,
