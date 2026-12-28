@@ -193,9 +193,9 @@ pub enum Body {
 /// Places are in the axes of the land.
 #[derive(Resource, Default)]
 pub struct Ponds {
-    /// Pools, ponds and tide pools; last the black pool in the cave, if it is there: `cave.rs`.
     still: Vec<Still>,
     streams: Vec<Stream>,
+    /// The black pool in the cave: `cave.rs`.
     dark: Option<Still>,
 }
 
@@ -208,6 +208,10 @@ const BANK: f32 = 4.0;
 /// How much of its pace is left where it goes through still water.
 const THROUGH: f32 = 0.3;
 
+/// The number of the black pool, and how high over still water one can be and still be told that it is there: its room.
+const DARK: usize = usize::MAX;
+const ROOM: f32 = 5.0;
+
 impl Ponds {
     fn of(streams: &[Stream], stills: &[Still]) -> Self {
         let still = streams.iter().flat_map(|s| [Some(&s.pool), s.spring.as_ref()]).flatten().chain(stills).filter(|p| !p.edge.is_empty()).cloned().collect();
@@ -215,26 +219,31 @@ impl Ponds {
     }
 
     pub(super) fn set_dark(&mut self, pool: Still) {
-        if self.dark.is_some() {
-            self.still.pop();
-        }
-        self.still.push(pool.clone());
         self.dark = Some(pool);
+    }
+
+    /// Still water here or `beside` metres off, and no more than `high` below. Under the lip of a fall lies its pool, and over
+    /// the black pool a hill: whoever stands up there is not in them.
+    fn stands(&self, p: Vec3, beside: f32, high: f32) -> Option<(Body, f32)> {
+        let open = self.still.iter().enumerate().filter(|(_, s)| p.y < s.middle.y + high);
+        let dark = self.dark.iter().map(|s| (DARK, s)).filter(|(_, s)| p.y < s.middle.y + ROOM);
+        open.chain(dark).find(|(_, s)| s.reaches_down_to(p.y) && s.holds(p.xz(), beside)).map(|(i, s)| (Body::Still(i), s.middle.y))
     }
 
     /// The water at a place, and how high it stands there, if there is any.
     pub(super) fn here(&self, p: Vec3) -> Option<(Body, f32)> {
-        let still = self.still.iter().position(|s| s.reaches_down_to(p.y) && s.holds(p.xz(), 0.0));
-        still.map(|i| (Body::Still(i), self.still[i].middle.y)).or_else(|| self.streams.iter().find_map(|s| s.level(p)).map(|y| (Body::Runs, y)))
+        self.stands(p, 0.0, ROOM).or_else(|| self.streams.iter().find_map(|s| s.level(p)).map(|y| (Body::Runs, y)))
     }
 
     /// Fresh water no more than `beside` metres off, a stream at most `BANK`, and how high it stands.
     pub(super) fn near(&self, p: Vec3, beside: f32) -> Option<(Body, f32)> {
-        let still = self.still.iter().position(|s| s.reaches_down_to(p.y) && s.holds(p.xz(), beside)).map(|i| (Body::Still(i), self.still[i].middle.y));
-        still.or_else(|| {
+        let runs = || {
             let at = self.streams.iter().filter_map(|s| s.nearest(p)).map(|(s, i)| s.line[i]).min_by(|a, b| a.distance_squared(p).total_cmp(&b.distance_squared(p)))?;
             (at.distance(p) < REACH + BANK).then_some((Body::Runs, at.y))
-        })
+        };
+        // From above one sees the rings on a pond for a while yet. At the lip of a fall the stream is nearer than the pool.
+        let far = |(body, level): &(Body, f32)| (level - p.y).abs() + if *body == Body::Runs { 1.0 } else { 0.0 }; // a pool goes before the stream that leaves it
+        self.stands(p, beside, 4.0 * ROOM).into_iter().chain(runs()).min_by(|a, b| far(a).total_cmp(&far(b)))
     }
 
     /// Which way the water goes at a place, and how fast, in metres a second: along a stream and down its falls,
@@ -260,7 +269,7 @@ pub struct BrookMaterial {
 }
 
 impl BrookMaterial {
-    pub(super) fn new(area: &CurrentArea) -> Self {
+    pub fn new(area: &CurrentArea) -> Self {
         Self { pool: Vec4::ZERO, slopes: None, rings: [Vec4::ZERO; super::ripples::RINGS], air: Air::of(area) }
     }
 }
@@ -372,7 +381,7 @@ impl Plugin for BrookPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<BrookMaterial>::default())
             .init_resource::<Ponds>()
-            .add_systems(OnEnter(AppState::Loading), |mut ponds: ResMut<Ponds>| *ponds = Ponds::default())
+            .add_systems(OnEnter(AppState::Loading), |mut ponds: ResMut<Ponds>| *ponds = default())
             .add_systems(Update, (flow, splash).run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
     }
 }
@@ -393,12 +402,8 @@ fn flow(
     }
     let Some(plan) = plans.get(&land.plan) else { return };
     let middle = origin.here(IVec2::ZERO);
-    // The cave may have been there first.
-    let dark = ponds.dark.take();
-    *ponds = Ponds::of(&plan.streams, &plan.stills);
-    if let Some(pool) = dark {
-        ponds.set_dark(pool);
-    }
+    let Ponds { still, streams, .. } = Ponds::of(&plan.streams, &plan.stills);
+    (ponds.still, ponds.streams) = (still, streams); // the cave's pool stays: it may have come first
     for s in &plan.streams {
         let paint = paints.add(BrookMaterial::new(&area));
         let mut brook = commands.spawn((InArea, Brook, Name::new("Brook"), Voice::of(s), Transform::from_xyz(middle.x, 0.0, middle.y), Visibility::default()));
@@ -833,10 +838,12 @@ mod tests {
         assert_eq!(ponds.here(Vec3::new(-38.0, 2.0, 1.0)), None);
         assert_eq!(ponds.near(Vec3::new(-26.0, 13.0, 10.0), 5.0), Some((Body::Still(1), 12.0)));
         assert_eq!(ponds.near(Vec3::new(-26.0, 13.0, 40.0), 5.0), None);
-        // A dark one comes last, and once only.
+        // The cave's pool lies under the hill, and is water only down there.
         let mut ponds = ponds;
-        (0..2).for_each(|_| ponds.set_dark(s.pool.clone()));
-        assert_eq!(ponds.still.len(), 3);
+        ponds.set_dark(Still { middle: Vec3::new(40.0, 1.0, 0.0), ..s.pool.clone() });
+        ponds.dark.as_mut().unwrap().edge.iter_mut().for_each(|e| e.x += 40.0);
+        assert_eq!(ponds.here(Vec3::new(41.0, 0.5, 0.5)), Some((Body::Still(DARK), 1.0)));
+        assert_eq!(ponds.here(Vec3::new(41.0, 20.0, 0.5)), None);
         assert!(s.runs(Vec2::new(-30.0, 5.0), 0.5) && !s.runs(Vec2::new(-30.0, 14.0), 0.5));
         // No grass in it, and none missing far off.
         let bare: Vec<Vec3> = s.bare().collect();
@@ -869,6 +876,11 @@ mod tests {
         // From the bank its rings are still seen; on the shore below or far off they are not.
         assert_eq!(ponds.near(Vec3::new(12.0, 1.8, 4.0), 5.0).map(|n| n.0), Some(Body::Runs));
         assert_eq!(ponds.near(Vec3::new(12.0, 1.8, 14.0), 5.0), None);
+        // Over the edge of the pool, up at the lip: that is the stream's.
+        assert_eq!(ponds.here(Vec3::new(-3.5, 11.6, 0.0)).map(|h| h.0), Some(Body::Runs));
+        assert_eq!(ponds.near(Vec3::new(-3.5, 12.0, 3.2), 5.0).map(|h| h.0), Some(Body::Runs));
+        // On the bank between the pool and the stream that leaves it: the pool's, for on that waves run.
+        assert_eq!(ponds.near(Vec3::new(5.5, 1.8, 2.0), 5.0).map(|h| h.0), Some(Body::Still(0)));
         // On the hill it slopes, and so does what is asked.
         let high = |x: f32| ponds.here(Vec3::new(x, 11.5, 0.0)).expect("water").1;
         assert!(high(-10.0) > high(-6.0) + 0.2, "{} {}", high(-10.0), high(-6.0));
