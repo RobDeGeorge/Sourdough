@@ -89,6 +89,7 @@ fn set_down(mut commands: Commands, shapes: Res<Shapes>, land: Res<Land>, plans:
     for s in &plan.streams {
         let mut stones = around(&s.pool, foot(s));
         stones.extend(along(s, &plan.ways));
+        stones.extend(above(s, &plan.ways));
         stones.extend(s.spring.iter().flat_map(|p| shore(p, s.line.iter().find(|l| !p.holds(l.xz(), 0.0)).copied(), &plan.ways)));
         stones.extend(stepping(&s.line, &s.deep, REACH, &plan.ways, SHAPES.len() - STEPS).into_iter().map(|stone| Stone { kind: STEPS + stone.kind, ..stone }));
         info!("banks: {} stones in and by the stream", stones.len());
@@ -339,6 +340,42 @@ fn seat_on(stone: &Stone, water: Vec3) -> Transform {
     Transform::from_translation(stone.at + out * 0.35 * stone.size + Vec3::Y * FLAT_TOP * stone.size).looking_to(out, Vec3::Y)
 }
 
+/// Small stones in both banks of the stream on the hill, from the pond down to the first fall: in twos and threes,
+/// half sunk, some of them with a foot in the water.
+fn above(s: &Stream, ways: &[Vec2]) -> Vec<Stone> {
+    let Some(pond) = &s.spring else { return vec![] };
+    let falls = s.line.windows(2).position(|w| w[0].y - w[1].y > 0.85 * w[0].distance(w[1]) && !pond.holds(w[0].xz(), 2.0)).unwrap_or(s.line.len());
+    let (mut all, mut i, mut n) = (vec![], 0, 700);
+    loop {
+        i += if luck(n, 5) < 0.55 { 1 + (luck(n, 6) * 3.0) as usize } else { 6 + (luck(n, 6) * 15.0) as usize };
+        n += 1;
+        let (Some(at), Some(deep), Some(next)) = (s.line.get(i), s.deep.get(i), s.line.get(i + 1)) else { return all };
+        if i + 4 > falls {
+            return all;
+        }
+        if pond.holds(at.xz(), 0.6) {
+            continue;
+        }
+        // Companies keep to one side for a while.
+        let right = luck(n / 4, 7) < 0.5;
+        let edge = if right { deep.iter().rposition(|d| *d > 0.0) } else { deep.iter().position(|d| *d > 0.0) };
+        let Some(edge) = edge else { continue };
+        let side = (*next - *at).with_y(0.0).normalize_or(Vec3::X).cross(Vec3::Y);
+        let out = (luck(n, 10) - 0.35) * 0.55;
+        let across = (edge as f32 / (deep.len() - 1) as f32 * 2.0 - 1.0) * REACH + if right { out } else { -out };
+        // On the ground there, whatever the water does.
+        let row = ((across / REACH + 1.0) * 0.5 * (deep.len() - 1) as f32).clamp(0.0, (deep.len() - 1) as f32);
+        let k = (row as usize).min(deep.len() - 2);
+        let high = -deep[k].lerp(deep[k + 1], row - k as f32);
+        let size = 0.28 + 0.62 * luck(n, 9).powi(2);
+        let place = *at + side * across + Vec3::Y * (high - 0.10 * size);
+        if ways.iter().any(|w| w.distance(place.xz()) < 2.6) {
+            continue;
+        }
+        all.push(Stone { kind: [5, 4, 5, 3, 4, 5][n % 6], at: place, turn: luck(n, 8) * std::f32::consts::TAU, size });
+    }
+}
+
 /// Smaller ones in the banks below the pool, by ones and twos, clear of the paths.
 fn along(s: &Stream, ways: &[Vec2]) -> Vec<Stone> {
     let far = s.pool.edge.iter().map(|e| e.distance(s.pool.middle.xz())).fold(0.0, f32::max) + 2.0;
@@ -498,6 +535,19 @@ mod tests {
         assert!(seat.translation.xz().distance(rock.at.xz()) < 0.6 * rock.size, "beside the rock: {seat:?}");
         assert!(seat.forward().dot((middle - seat.translation).with_y(0.0).normalize()) > 0.99, "looks away: {seat:?}");
         assert!((0.3..0.7).contains(&(seat.translation.y - middle.y)), "{seat:?}");
+    }
+
+    #[test]
+    fn the_stream_on_the_hill_has_stones_on_both_sides_and_none_in_its_middle() {
+        let edge = (0..48).map(|k| Vec2::from_angle(-k as f32 / 48.0 * std::f32::consts::TAU) * 9.0 + Vec2::new(-9.0, 0.0)).collect();
+        let line: Vec<Vec3> = (0..200).map(|i| Vec3::new(i as f32 * 0.25, 30.0 - i as f32 * 0.05, 0.0)).collect();
+        let deep = vec![[-0.7, -0.6, -0.5, -0.3, 0.05, 0.4, 0.45, 0.45, 0.4, 0.05, -0.3, -0.5, -0.6, -0.7]; 200];
+        let s = Stream { mouth: None, deep, pool: Still { middle: Vec3::new(60.0, 0.0, 0.0), edge: vec![], rings: vec![] }, spring: Some(Still { middle: Vec3::new(-9.0, 30.0, 0.0), edge, rings: vec![] }), line };
+        let way = Vec2::new(25.0, 1.0);
+        let all = above(&s, &[way]);
+        assert!((12..90).contains(&all.len()), "{} stones", all.len());
+        assert!(all.iter().any(|p| p.at.z > 0.5) && all.iter().any(|p| p.at.z < -0.5), "all on one side");
+        assert!(all.iter().all(|p| p.at.z.abs() > 0.45 && p.at.xz().distance(way) > 2.5));
     }
 
     #[test]

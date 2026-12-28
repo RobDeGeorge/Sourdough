@@ -1252,6 +1252,24 @@ impl Seal {
         let wants_rock = is_night || seen.low_tide >= 0.55;
 
         let here = Column::sample(world, self.swim.at.x, self.swim.at.z);
+        // Best of all on the flat place it has chosen (at low tide / night when safe) or in nearby water.
+        if wants_rock {
+            if let Some(rock) = self.rock {
+                if seen.player.distance(rock) > 13.5 {
+                    if let Some(g) = Column::sample(world, rock.x, rock.z).dry_ground() {
+                        self.swim.at = Vec3::new(rock.x, g, rock.z);
+                        self.on_land = true;
+                        self.under = false;
+                        self.mood = if seen.player.distance(self.swim.at) <= 25.0 {
+                            SealMood::HaulWatch
+                        } else {
+                            SealMood::HaulRest
+                        };
+                        return;
+                    }
+                }
+            }
+        }
         // If `home` is already on dry ground and the seal wants the rock, rest there if valid.
         if let Some(g) = here.dry_ground() {
             if (self.swim.at.y - g).abs() < 0.35 {
@@ -1277,24 +1295,6 @@ impl Seal {
                 return;
             }
         }
-        // Otherwise place cleanly on the rock (at low tide / night when safe) or in nearby water.
-        if wants_rock {
-            if let Some(rock) = self.rock {
-                if seen.player.distance(rock) > 13.5 {
-                    if let Some(g) = Column::sample(world, rock.x, rock.z).dry_ground() {
-                        self.swim.at = Vec3::new(rock.x, g, rock.z);
-                        self.on_land = true;
-                        self.under = false;
-                        self.mood = if seen.player.distance(self.swim.at) <= 25.0 {
-                            SealMood::HaulWatch
-                        } else {
-                            SealMood::HaulRest
-                        };
-                        return;
-                    }
-                }
-            }
-        }
         if let Some((spot, col)) = find_water_spot(world, home, 0.8)
             .or_else(|| find_water_spot(world, home, 0.25))
         {
@@ -1314,9 +1314,9 @@ impl Seal {
 
     fn refresh_rock(&mut self, world: &impl World, home: Vec3) {
         let mut best: Option<(f32, Vec3, Vec3)> = None;
-        let radii = [0.0, 2.0, 4.5, 8.0, 13.0, 19.0, 26.0];
+        let radii = [0.0, 1.2, 2.4, 3.8, 5.5, 8.0, 11.0, 15.0, 20.0, 26.0];
         for r in radii {
-            let steps = if r == 0.0 { 1 } else { 14 };
+            let steps = if r == 0.0 { 1 } else { 26 };
             for i in 0..steps {
                 let a = (i as f32) * (TAU / steps as f32);
                 let x = home.x + a.cos() * r;
@@ -1335,7 +1335,7 @@ impl Seal {
                 let sx = (gx1 - gx0) / (2.0 * e);
                 let sz = (gz1 - gz0) / (2.0 * e);
                 let slope = (sx * sx + sz * sz).sqrt();
-                if slope > 0.095 {
+                if slope > 0.14 {
                     continue;
                 }
                 // Room for the whole of it: no edge and no hole within a metre and a bit.

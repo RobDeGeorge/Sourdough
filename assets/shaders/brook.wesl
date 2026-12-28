@@ -75,13 +75,15 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         }
     }
     let stirred = answer.xy + narrow.xy * RINGS_REFLECT;
-    let N = normalize(up - vec3<f32>(tilt.x + stirred.x * 1.6, 0.0, tilt.y + stirred.y * 1.6));
+    let leans = normalize(up - vec3<f32>(tilt.x + stirred.x * 1.6, 0.0, tilt.y + stirred.y * 1.6));
+    // Where running water turns over an edge it faces away from who looks along it: there one sees its last rim, not the sky overhead.
+    let N = normalize(leans + V * max(0.06 - dot(leans, V), 0.0) * runs);
 
     // Seen by somebody who swims in it, from below.
     let deep = eye_under(p);
     if deep > 0.0 && p.y > eye.y && clear > 0.5 { return from_below(p, eye, -V, N, dist, deep); }
 
-    let fresnel = 0.03 + 0.97 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), mix(3.4, 5.0, clear));
+    let fresnel = 0.03 + 0.97 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), mix(3.4, 5.0, clear)) * mix(1.0, 0.62, runs);
     let R = reflect(-V, N);
     // A stream lies between its banks: low down it mirrors those, not the sky.
     let bank = vec3<f32>(0.020, 0.030, 0.014) * air.hour.y;
@@ -162,7 +164,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // Running white water is a net of bubbles with holes in it, thick at the foot of a step and thin where it drifts off;
     // and where it thins out against the bank a little of it is always caught.
     let caught = smoothstep(0.11, 0.03, depth) * smoothstep(0.05, 0.3, steep) * 0.35;
-    let net = smoothstep(0.0, 0.34, max(torn, caught) * 1.15 - (1.0 - waves.w) * 0.92);
+    let net = smoothstep(0.0, 0.24, max(torn, caught) * 1.10 - (1.0 - waves.w) * 0.98);
     foam = mix(foam, max(froth, net), runs);
     let sky = air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04;
     let white = mix(sky, vec3<f32>(dot(sky, vec3<f32>(0.33))) * vec3<f32>(1.0, 1.0, 1.03), 0.6) * (0.70 + 0.55 * grain);
@@ -196,7 +198,13 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let whole = smoothstep(least - 0.13, least + 0.13, strand * 0.55 + drops * 0.45);
     // The bed is in the colour already, so nothing of the rock below shows but at the very shore.
     let whole_bed = mix(sheet, 1.0, bedded);
-    return vec4<f32>(color, whole_bed * edge * above * mix(1.0, whole * 0.94, falling));
+    let covers = whole_bed * edge * above * mix(1.0, whole * 0.94, falling);
+    let film = soaked(p.xz + air.origin.xz, depth) * runs * above;
+    if film <= 0.0 { return vec4<f32>(color, covers); }
+    // Under the thin edge of the water and beside it: earth, dark with wet, that keeps a little of the sky.
+    let earth = through_air(vec3<f32>(0.020, 0.016, 0.010) * air.hour.y + sky_at(vec3<f32>(0.0, 1.0, 0.0)) * 0.012, p, eye);
+    let all = covers + film * (1.0 - covers);
+    return vec4<f32>((color * covers + earth * film * (1.0 - covers)) / max(all, 0.001), all);
 }
 
 // As in ocean.wesl: straight up a window with the whole sky in it, and round that a mirror of the deep.
@@ -218,6 +226,13 @@ fn from_below(p: vec3<f32>, eye: vec3<f32>, D: vec3<f32>, N: vec3<f32>, dist: f3
         hides = mix(1.0, 0.62, gets_in.g);
     }
     return vec4<f32>(through_sea(color, p, eye, deep), max(hides, 1.0 - exp(-dist * 0.10)));
+}
+
+// How dark the bank is with wet: most at the water's edge, gone a hand or two above it, higher here than there.
+fn soaked(at: vec2<f32>, depth: f32) -> f32 {
+    if depth > 0.06 { return 0.0; }
+    let ragged = noise2(at * 1.3 + 5.0) * 0.5 + noise2(at * 4.1) * 0.3 + noise2(at * 13.0 + 7.0) * 0.2;
+    return 0.72 * (1.0 - smoothstep(0.02, 0.19 + 0.10 * ragged, -depth + 0.05 * ragged));
 }
 
 // The surface of water that runs: how it leans in x and z, how high it stands, and how white water would lie
@@ -242,7 +257,7 @@ fn running_waves(at: vec2<f32>, goes: vec2<f32>, t: f32, dist: f32, rough: f32) 
         }
         // Bubbles: clumps, and holes in them.
         let fine = noise2(origin_at * 13.0 + b.xy * 0.3) * small;
-        w.w = 0.5 + 0.5 * (a.z * 0.40 + b.z * 0.55 + noise2(origin_at * 7.1 + 3.0) * 0.40 + fine * 0.45);
+        w.w = 0.5 + 0.5 * (a.z * 0.28 + b.z * 0.45 + noise2(origin_at * 7.1 + 3.0) * 0.50 + (fine + noise2(origin_at * 29.0) * small * 0.6) * 0.65);
         sum += w * share;
     }
     // Two copies laid over each other are flatter than one.
