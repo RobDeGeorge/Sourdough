@@ -68,7 +68,9 @@ const PINE: &str = "things/fallen-pine.glb";
 const STUMPS: &str = "things/stumps.glb";
 const REDWOOD: &str = "things/fallen-redwood.glb";
 const LOG: &str = "things/fallen-log.glb";
-const FILES: [&str; 4] = [PINE, STUMPS, REDWOOD, LOG];
+const GIANTS: &str = "things/giants.glb";
+const DRIFT: &str = "things/driftwood.glb";
+const FILES: [&str; 6] = [PINE, STUMPS, REDWOOD, LOG, GIANTS, DRIFT];
 
 /// Something that lies or stands in the wood. No tree grows there if the land's recipe says so:
 /// `KEPT` in blender/land/island.py.
@@ -84,10 +86,17 @@ struct Thing {
     long: f32,
     /// How far it is let into the ground.
     sunk: f32,
+    /// Against the model.
+    size: f32,
 }
 
 const fn thing(file: &'static str, name: &'static str, at: [f32; 2], turn: f32, long: f32, sunk: f32) -> Thing {
-    Thing { file, name, at: Vec2::new(at[0], at[1]), turn, long, sunk }
+    Thing { file, name, at: Vec2::new(at[0], at[1]), turn, long, sunk, size: 1.0 }
+}
+
+/// One of the towering boulders on the slope to the south-west, or a block that came down with them.
+const fn boulder(name: &'static str, at: [f32; 2], turn: f32, size: f32, sunk: f32) -> Thing {
+    Thing { size, ..thing(GIANTS, name, at, turn, 0.0, sunk) }
 }
 
 /// The fallen giant in the heart of the redwoods, hollow from its broken end. Level ground, no tree nearer
@@ -105,7 +114,7 @@ fn under_giant(p: Vec2) -> f32 {
 /// A log to sit on, at the edge of the trees, with the open sea before it.
 const BENCH: Thing = thing(LOG, "Fallen_Log", [16.0, 68.0], 45.0, 0.0, 0.03);
 
-const THINGS: [Thing; 13] = [
+const THINGS: [Thing; 39] = [
     GIANT,
     BENCH,
     // The roots towards the path from the clearing, the crown in the thick of the wood.
@@ -121,6 +130,34 @@ const THINGS: [Thing; 13] = [
     thing(STUMPS, "Branch_1", [-103.5, -13.0], 75.0, 2.0, 0.0),
     thing(STUMPS, "Branch_2", [-111.5, -29.5], 200.0, 1.3, 0.0),
     thing(STUMPS, "Branch_3", [-88.5, -22.0], 320.0, 0.8, 0.0),
+    // What high water left on the sand: below the log to sit on, under the giants, and further along.
+    thing(DRIFT, "Drift_Trunk", [36.2, 48.4], 231.0, 6.8, 0.06),
+    thing(DRIFT, "Drift_Bough", [43.7, 57.1], 188.0, 2.4, 0.02),
+    thing(DRIFT, "Drift_Stick_1", [33.2, 44.4], 286.0, 0.8, 0.02),
+    thing(DRIFT, "Drift_Stick_3", [38.9, 51.9], 283.0, 0.0, 0.02),
+    thing(DRIFT, "Drift_Stick_2", [43.9, 53.9], 211.0, 0.5, 0.02),
+    thing(DRIFT, "Drift_Stump", [-161.6, 177.7], 93.0, 1.9, 0.06),
+    thing(DRIFT, "Drift_Bough", [-165.3, 170.9], 77.0, 2.4, 0.02),
+    thing(DRIFT, "Drift_Stick_1", [-158.6, 182.7], 47.0, 0.8, 0.02),
+    thing(DRIFT, "Drift_Stick_4", [-163.8, 174.1], 122.0, 0.0, 0.02),
+    thing(DRIFT, "Drift_Stump", [78.0, 60.0], 104.0, 1.9, 0.06),
+    thing(DRIFT, "Drift_Stick_2", [79.0, 60.5], 193.0, 0.5, 0.02),
+    thing(DRIFT, "Drift_Stick_5", [75.4, 58.3], 269.0, 0.0, 0.02),
+    // Fallen from the ledges, note 45: tower and split block, the pile with a hollow by the shore, one alone over the path.
+    boulder("Giant_Tower", [-139.0, 163.0], 200.0, 1.0, 0.5),
+    boulder("Giant_Split", [-146.0, 149.0], 60.0, 1.0, 0.4),
+    boulder("Giant_Wedge", [-148.0, 161.0], 20.0, 1.2, 0.3),
+    boulder("Giant_Lump", [-152.0, 155.0], 100.0, 1.1, 0.3),
+    boulder("Giant_Slab", [-156.0, 145.0], 250.0, 1.1, 0.2),
+    boulder("Giant_Lump", [-157.0, 167.0], 10.0, 0.7, 0.2),
+    boulder("Giant_Slab", [-143.0, 171.0], 140.0, 0.9, 0.3),
+    boulder("Giant_Pile", [-145.0, 181.0], 205.0, 1.0, 0.2),
+    boulder("Giant_Wedge", [-152.0, 173.0], 330.0, 1.0, 0.3),
+    boulder("Giant_Slab", [-139.0, 191.0], 70.0, 1.2, 0.3),
+    boulder("Giant_Lump", [-154.0, 184.0], 45.0, 0.8, 0.2),
+    boulder("Giant_Monolith", [-119.0, 128.0], 30.0, 1.0, 0.5),
+    boulder("Giant_Slab", [-124.0, 134.0], 200.0, 0.8, 0.2),
+    boulder("Giant_Lump", [-121.0, 119.0], 10.0, 0.8, 0.2),
 ];
 
 pub struct WoodPlugin;
@@ -140,7 +177,7 @@ impl Plugin for WoodPlugin {
 /// The models, and which of `THINGS` have no ground under them yet.
 #[derive(Resource)]
 struct Coming {
-    files: [(&'static str, Handle<Gltf>); 4],
+    files: [(&'static str, Handle<Gltf>); 6],
     left: Vec<usize>,
 }
 
@@ -258,6 +295,10 @@ fn shell(name: &str, paint: Option<&str>, mesh: &Mesh) -> Option<Collider> {
         // One walks into the redwood too.
         ("Fallen_Pine" | "Fallen_Redwood" | "Fallen_Log", Some("Bark")) => collision::collider(None, mesh),
         ("Fallen_Pine_Earth" | "Fallen_Redwood_Earth", _) => collision::collider(Some(SolidDef::Hull), mesh),
+        // Round them, through the gap and under the lid.
+        (n, _) if n.starts_with("Giant_") => collision::collider(None, mesh),
+        ("Drift_Trunk" | "Drift_Bough", _) => collision::collider(None, mesh),
+        ("Drift_Stump", _) => collision::collider(Some(SolidDef::Hull), mesh),
         (n, _) if n.starts_with("Stump_") => collision::collider(Some(SolidDef::Hull), mesh),
         _ => None,
     }
@@ -273,7 +314,7 @@ fn set_down(
     (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
     (meshes, looks): (Res<Assets<Mesh>>, Res<Assets<StandardMaterial>>),
     mut painted: ResMut<Assets<Painted>>,
-    mut paints: Local<Option<[bevy::platform::collections::HashMap<AssetId<bevy::gltf::GltfMaterial>, Handle<Painted>>; 4]>>,
+    mut paints: Local<Option<[bevy::platform::collections::HashMap<AssetId<bevy::gltf::GltfMaterial>, Handle<Painted>>; 6]>>,
 ) {
     if coming.is_added() {
         *paints = None;
@@ -295,12 +336,12 @@ fn set_down(
     let Some((k, t, high, rise)) = ready else { return };
     coming.left.swap_remove(k);
     let paints = paints.get_or_insert_with(|| {
-        [0, 1, 2, 3].map(|i| gltfs.get(&coming.files[i].1).map(|g| yard::paints(coming.files[i].0, g, &assets, &looks, &mut painted, &area)).unwrap_or_default())
+        [0, 1, 2, 3, 4, 5].map(|i| gltfs.get(&coming.files[i].1).map(|g| yard::paints(coming.files[i].0, g, &assets, &looks, &mut painted, &area)).unwrap_or_default())
     });
     let file = FILES.iter().position(|f| *f == t.file).expect("one of the files");
     let Some(gltf) = gltfs.get(&coming.files[file].1) else { return };
     let here = origin.here(IVec2::ZERO) + t.at;
-    let place = Transform::from_xyz(here.x, high - t.sunk, here.y).with_rotation(lies(t.turn, t.long, rise));
+    let place = Transform::from_xyz(here.x, high - t.sunk, here.y).with_rotation(lies(t.turn, t.long, rise)).with_scale(Vec3::splat(t.size));
     let whole = commands.spawn((InArea, Name::new(t.name), Switch::new("fallen_pine"), place, Visibility::default())).id();
     if t.name == BENCH.name {
         // Where the bark is worn off. It looks along its own -z.
