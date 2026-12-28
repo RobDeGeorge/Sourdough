@@ -31,6 +31,7 @@ The sound packs are part of the program, so there are no files to copy.
 | Match footsteps to an animation | `NatureSound::feet()` and write `Footstep` messages |
 | React to a step or a popping log | read `Footstep` and `SoundCue` messages |
 | Caves, rooms, forests | `Soundscape::space` |
+| Headphones or speakers | `Soundscape::hearing`, worth a line in your settings menu |
 | Pause or change the volume of everything | `Soundscape` |
 | Ship fewer packs | `NatureSoundPlugin { packs: vec![packs::RAIN], ..default() }` |
 

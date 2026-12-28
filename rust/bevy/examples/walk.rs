@@ -248,6 +248,9 @@ fn weather(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, time: Res<Ti
             }
         }
     }
+    if keys.just_pressed(KeyCode::KeyH) {
+        scape.hearing = if scape.hearing == Hearing::Headphones { Hearing::Speakers } else { Hearing::Headphones };
+    }
     if keys.just_pressed(KeyCode::KeyP) {
         scape.paused = !scape.paused;
     }
@@ -302,9 +305,10 @@ fn help(you: Single<&Transform, With<Player>>, scape: Res<Soundscape>, audio: Re
     let rain = sky.iter().find_map(|s| if let Sound::Rain(r) = s.0 { Some(r.intensity) } else { None });
     let wind = sky.iter().find_map(|s| if let Sound::Wind(w) = s.0 { Some(w.strength) } else { None }).unwrap_or(0.0);
     let now = format!(
-        "WASD walk, Shift run, Ctrl sneak, Space jump\nClick then mouse, or arrows: look around. Esc frees the mouse\nR rain: {}\nT wind: {:.0}%\nP pause{}\nYou are on: {}\nSounds: {}",
+        "WASD walk, Shift run, Ctrl sneak, Space jump\nClick then mouse, or arrows: look around. Esc frees the mouse\nR rain: {}\nT wind: {:.0}%\nH listening with: {}\nP pause{}\nYou are on: {}\nSounds: {}",
         match rain { None => "off", Some(i) if i < 0.9 => "light", _ => "heavy" },
         wind * 100.0,
+        if scape.hearing == Hearing::Headphones { "headphones" } else { "speakers" },
         if scape.paused { " (paused)" } else { "" },
         ground(you.translation).1,
         audio.len(),

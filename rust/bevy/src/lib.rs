@@ -21,7 +21,7 @@ mod walk;
 
 use bevy::{platform::collections::HashMap, prelude::*, time::Real, transform::TransformSystems};
 use device::Device;
-pub use nature_sound::{self as core, packs, CueKind, Fire, Rain, RainOn, Sound, Space, Step, Surface, Wind};
+pub use nature_sound::{self as core, packs, CueKind, Fire, Hearing, Rain, RainOn, Sound, Space, Step, Surface, Wind};
 use nature_sound::{Bank, Config, Control, Cue, Listener, Mixer, Place, PlayError, SoundId};
 use std::sync::{Arc, Mutex, PoisonError};
 pub use walk::WalkSteps;
@@ -119,10 +119,12 @@ pub struct Soundscape {
     pub volume: f32,
     /// Fades out and freezes every sound, and later carries on from the same moment.
     pub paused: bool,
+    /// What the player listens with. Headphones let them hear ahead, behind, above and below.
+    pub hearing: Hearing,
 }
 impl Default for Soundscape {
     fn default() -> Self {
-        Soundscape { space: Space::OpenAir, volume: 0.8, paused: false }
+        Soundscape { space: Space::OpenAir, volume: 0.8, paused: false, hearing: Hearing::Headphones }
     }
 }
 
@@ -271,6 +273,7 @@ fn listen(mut audio: ResMut<NatureAudio>, scape: Res<Soundscape>, ears: Query<&G
         c.space(scape.space);
         c.volume(scape.volume);
         c.pause(scape.paused);
+        c.hearing(scape.hearing);
     }
 }
 

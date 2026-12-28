@@ -38,7 +38,7 @@ fn bright(x: &[f32]) -> f64 {
 const FIRE: Sound = Sound::Fire(Fire { size: 0.5, crackle: 0.6 });
 
 /// Without the background air, so that only the sounds are measured.
-const BARE: Config = Config { sample_rate: 48000, seed: 1, max_active: 32, max_sounds: 256, space: Space::OpenAir, air: 0.0, ear_delay: true };
+const BARE: Config = Config { sample_rate: 48000, seed: 1, max_active: 32, max_sounds: 256, space: Space::OpenAir, air: 0.0, hearing: Hearing::Headphones };
 
 fn fire_at(p: Place) -> Vec<f32> {
     let (mut c, mut m) = start(BARE);
@@ -49,10 +49,11 @@ fn fire_at(p: Place) -> Vec<f32> {
 
 #[test]
 fn sounds_come_from_where_they_are() {
+    // a fire is mostly low sound, which goes round a head easily; the ears then go by the time difference
     let (l, r) = ears(&fire_at(Place::at([5.0, 0.0, 0.0])));
-    assert!(r > l * 2.0, "right side: {l} {r}");
+    assert!(r > l * 1.5, "right side: {l} {r}");
     let (l, r) = ears(&fire_at(Place::at([-5.0, 0.0, 0.0])));
-    assert!(l > r * 2.0, "left side: {l} {r}");
+    assert!(l > r * 1.5, "left side: {l} {r}");
     let (l, r) = ears(&fire_at(Place::at([0.0, 0.0, -5.0])));
     assert!((l / r - 1.0).abs() < 0.25, "ahead: {l} {r}");
     // look the other way and right becomes left
@@ -61,7 +62,57 @@ fn sounds_come_from_where_they_are() {
     c.play(FIRE, Place::at([5.0, 0.0, 0.0])).unwrap();
     run(&mut c, &mut m, 0.5);
     let (l, r) = ears(&run(&mut c, &mut m, 3.0));
-    assert!(l > r * 2.0, "turned round: {l} {r}");
+    assert!(l > r * 1.5, "turned round: {l} {r}");
+}
+
+#[test]
+fn the_far_ear_hears_it_later() {
+    let x = fire_at(Place::at([5.0, 0.0, 0.0]).size(0.0));
+    let ear = |e: usize| x.iter().skip(e).step_by(2).copied().collect::<Vec<f32>>();
+    let (l, r) = (ear(0), ear(1));
+    let alike = |d: usize| l[d..].iter().zip(&r).map(|(a, b)| (a * b) as f64).sum::<f64>();
+    let best = (0..60).max_by(|&a, &b| alike(a).total_cmp(&alike(b))).unwrap();
+    assert!((28..44).contains(&best), "{} ms", best as f64 / 48.0);
+}
+
+#[test]
+fn headphones_tell_ahead_from_behind_and_above_from_below() {
+    let shape = |at: [f32; 3], hearing| {
+        let (mut c, mut m) = start(Config { hearing, ..BARE });
+        c.play(FIRE, Place::at(at).size(0.0)).unwrap();
+        run(&mut c, &mut m, 0.5);
+        let x = run(&mut c, &mut m, 4.0);
+        // levels in dB in half-octave bands
+        [500.0, 1000.0, 2000.0, 3500.0, 5000.0, 7000.0, 9500.0, 12500.0].map(|f: f64| {
+            let w = 2.0 * std::f64::consts::PI * f / 48000.0;
+            let al = w.sin() / 6.0;
+            let (mut x1, mut x2, mut y1, mut y2, mut e) = (0.0, 0.0, 0.0, 0.0, 0.0);
+            for v in x.iter().step_by(2) {
+                let v = *v as f64;
+                let y = (al * (v - x2) + 2.0 * w.cos() * y1 - (1.0 - al) * y2) / (1.0 + al);
+                (x2, x1, y2, y1) = (x1, v, y1, y);
+                e += y * y;
+            }
+            10.0 * (e / x.len() as f64).log10()
+        })
+    };
+    let apart = |a: [f64; 8], b: [f64; 8]| {
+        let d: [f64; 8] = std::array::from_fn(|i| a[i] - b[i]);
+        let mean = d.iter().sum::<f64>() / 8.0;
+        (d.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / 8.0).sqrt()
+    };
+    let places = [[0.0, 0.0, -5.0], [0.0, 0.0, 5.0], [0.0, 5.0, -0.01], [0.0, -5.0, -0.01], [0.0, 3.5, -3.5]];
+    let real = places.map(|p| shape(p, Hearing::Headphones));
+    for i in 0..5 {
+        for j in 0..i {
+            println!("{:?} and {:?}: {:.1} dB apart", places[j], places[i], apart(real[i], real[j]));
+            // below 40 degrees down nobody measured, so straight down differs least from the rest
+            assert!(apart(real[i], real[j]) > if i == 3 || j == 3 { 1.2 } else { 1.7 });
+        }
+    }
+    // speakers leave height alone
+    let [a, b] = [places[0], places[2]].map(|p| shape(p, Hearing::Speakers));
+    assert!(apart(a, b) < 0.2, "{a:?} {b:?}");
 }
 
 #[test]
@@ -200,6 +251,7 @@ fn moving_and_changing_places_never_clicks() {
     for i in 0..40 {
         c.place(id, Place::at([if i % 2 == 0 { -3.0 } else { 3.0 }, 0.0, 0.0]));
         c.space(Space::ALL[i % 10]);
+        c.hearing([Hearing::Headphones, Hearing::Speakers][i / 3 % 2]);
         c.listener(Listener { at: [0.0, i as f32 * 0.05, 0.0], ..Listener::default() });
         worst = worst.max(jolt(&run(&mut c, &mut m, 0.1)));
     }

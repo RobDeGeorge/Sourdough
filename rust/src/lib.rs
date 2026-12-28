@@ -17,6 +17,7 @@
 //! ```
 mod bank;
 mod dsp;
+mod ears;
 #[cfg(test)]
 mod golden;
 mod maker;
@@ -33,6 +34,6 @@ pub mod packs {
 }
 
 pub use bank::{Bank, PackError};
-pub use mixer::{engine, Config, Control, Cue, Listener, Mixer, Place, PlayError, SoundId};
+pub use mixer::{engine, Config, Control, Cue, Hearing, Listener, Mixer, Place, PlayError, SoundId};
 pub use space::Space;
 pub use voices::{CueKind, Fire, Rain, RainOn, Sound, Step, Surface, Wind};

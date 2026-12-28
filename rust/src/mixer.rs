@@ -2,6 +2,7 @@
 //! thread, and they only ever talk through lock-free queues.
 use crate::{
     bank::Bank,
+    ears::{self, Ears, Tone, BANDS},
     dsp::{lerp, Drift, Lowpass, Pink, Rng, BLOCK, TAU},
     maker::Carriers,
     space::{Reverb, Space},
@@ -87,12 +88,21 @@ pub struct Config {
     pub space: Space,
     /// Quiet background air, 0..1, so that gaps are never dead silent.
     pub air: f32,
-    /// Let sound reach the far ear a moment later. Best on headphones and harmless on speakers.
-    pub ear_delay: bool,
+    pub hearing: Hearing,
+}
+
+/// What the player listens with. Worth a line in the settings menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Hearing {
+    /// Shapes each sound the way a head and ears do, so that ahead, behind, above and below differ.
+    #[default]
+    Headphones,
+    /// Left and right only. With speakers, the player's own head does the rest.
+    Speakers,
 }
 impl Default for Config {
     fn default() -> Self {
-        Config { sample_rate: 48000, seed: 1, max_active: 24, max_sounds: 256, space: Space::OpenAir, air: 0.35, ear_delay: true }
+        Config { sample_rate: 48000, seed: 1, max_active: 24, max_sounds: 256, space: Space::OpenAir, air: 0.35, hearing: Hearing::Headphones }
     }
 }
 
@@ -136,11 +146,12 @@ struct Emitter {
     now: Aim,
     aim: Aim,
     tone: [Lowpass; 2],
+    ears: Ears,
     past: [[f32; EAR]; 2],
 }
 
-/// Longest delay between the ears, in samples (0.7 ms at 192 kHz).
-const EAR: usize = 136;
+/// Longest delay between the ears, in samples (0.8 ms at 192 kHz), with room to read in between them.
+const EAR: usize = 160;
 
 /// Everything about how one sound reaches the ears, ready to glide from block to block.
 #[derive(Clone, Copy, Default)]
@@ -153,6 +164,7 @@ struct Aim {
     send: f64,
     /// Seconds; above zero the left ear hears it later.
     lag: f64,
+    tones: [Tone; 2],
 }
 
 enum Command {
@@ -163,6 +175,7 @@ enum Command {
     Pop(SoundId, f64),
     Stop(SoundId),
     Listen(Listener),
+    Hearing(Hearing),
     Space(Box<Reverb>),
     Master(f64),
     Pause(bool),
@@ -269,7 +282,7 @@ impl Control {
         }
         self.next += 1;
         self.live.push(id);
-        let e = Emitter { id, sound, voice, place: place.tidy(), once, leaving: false, fresh: true, awake: false, now: Aim::default(), aim: Aim::default(), tone: Default::default(), past: [[0.0; EAR]; 2] };
+        let e = Emitter { id, sound, voice, place: place.tidy(), once, leaving: false, fresh: true, awake: false, now: Aim::default(), aim: Aim::default(), tone: Default::default(), ears: Ears::default(), past: [[0.0; EAR]; 2] };
         self.send(Command::Play(Box::new(e)));
         Ok(id)
     }
@@ -326,6 +339,14 @@ impl Control {
     pub fn listener(&mut self, l: Listener) {
         if [l.at, l.forward, l.up].iter().flatten().all(|x| x.is_finite()) {
             self.listener = Some(l);
+        }
+    }
+
+    /// Switches between headphones and speakers.
+    pub fn hearing(&mut self, h: Hearing) {
+        if h != self.cfg.hearing {
+            self.cfg.hearing = h;
+            self.send(Command::Hearing(h));
         }
     }
 
@@ -456,10 +477,11 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 }
 
 impl Aim {
-    fn new(p: &Place, trim: f64, l: &Listener, ear_delay: bool) -> Self {
+    fn new(p: &Place, trim: f64, l: &Listener, hearing: Hearing) -> Self {
         let blocked = p.blocked as f64;
         let volume = (p.volume as f64).powi(2) * trim * lerp(1.0, 0.3, blocked);
         let (mut d, mut pan, mut behind) = (0.2, 0.0, 0.0);
+        let (mut lag, mut tones) = (0.0, [[0.0; BANDS]; 2]);
         if let Some(at) = p.at {
             let v = std::array::from_fn(|i| at[i] - l.at[i]);
             let m = v.iter().map(|&x| x as f64 * x as f64).sum::<f64>().sqrt();
@@ -470,20 +492,36 @@ impl Aim {
                 // close to something big, the sound is all around
                 let sharp = m * m / (m * m + (p.size as f64 + 0.15).powi(2));
                 pan = dot(v, right) * sharp;
-                behind = (-dot(v, front)).max(0.0) * sharp;
+                if hearing == Hearing::Headphones {
+                    let (x, y, z) = (dot(v, right), dot(v, front), dot(v, cross(right, front)));
+                    lag = ears::lag(x) * sharp;
+                    tones = [-x, x].map(|x| {
+                        let mut t = ears::tone([x, y, z]);
+                        // within arm's reach, the nearer ear gets far more of it
+                        t[0] += x * 7.0 * (1.0 - m).max(0.0);
+                        t.map(|g| (g * sharp).clamp(-30.0, 18.0))
+                    });
+                } else {
+                    behind = (-dot(v, front)).max(0.0) * sharp;
+                }
             }
         }
         let near = 1.0 / (1.0 + 3.2 * d * d + d) * (4.0 - d).clamp(0.0, 1.0);
         let wide = (pan * 0.9 + 1.0) * TAU / 8.0;
+        let [left, right] = match hearing {
+            Hearing::Headphones => [0, 1].map(|e: usize| 10f64.powf(tones[e][0] / 20.0)),
+            Hearing::Speakers => [wide.cos() * 1.414, wide.sin() * 1.414],
+        };
         let far = d.min(1.4);
         Aim {
             gain: volume * near,
-            left: wide.cos() * 1.414,
-            right: wide.sin() * 1.414,
+            left,
+            right,
             cut: 17000.0 * 0.11f64.powf(far) * (1.0 - 0.45 * behind) * 0.04f64.powf(blocked),
             narrow: (far * 0.7 + pan.abs() * 0.3).min(1.0),
             send: 0.35 + far * 1.5,
-            lag: if ear_delay { pan * 0.00065 } else { 0.0 },
+            lag,
+            tones,
         }
     }
     fn glide(&mut self, to: &Aim, k: f64) {
@@ -495,6 +533,9 @@ impl Aim {
         g(&mut self.narrow, to.narrow);
         g(&mut self.send, to.send);
         g(&mut self.lag, to.lag);
+        for (a, b) in self.tones.iter_mut().flatten().zip(to.tones.iter().flatten()) {
+            g(a, *b);
+        }
     }
 }
 
@@ -514,19 +555,27 @@ impl Emitter {
             line[ear][..EAR].copy_from_slice(&self.past[ear]);
         }
         let ramp = |a: f64, b: f64, i: usize| a + (b - a) * i as f64 / BLOCK as f64;
-        for i in 0..BLOCK {
+        let mut both = [[0.0; 2]; BLOCK];
+        for (i, x) in both.iter_mut().enumerate() {
             let (l, r) = (a[i] as f64, b[i] as f64);
             let (m, w, g) = ((l + r) * 0.5, now.narrow, ramp(was.gain, now.gain, i));
-            line[0][EAR + i] = (self.tone[0].run(lerp(l, m, w)) * g) as f32;
-            line[1][EAR + i] = (self.tone[1].run(lerp(r, m, w)) * g) as f32;
+            *x = [self.tone[0].run(lerp(l, m, w)) * g, self.tone[1].run(lerp(r, m, w)) * g];
+            // echoes come from all around, so they get the sound before the ears shape it
+            send[i] += ((x[0] + x[1]) * 0.5 * now.send) as f32;
+        }
+        self.ears.run(&now.tones, sr, &mut both);
+        for (i, x) in both.iter().enumerate() {
+            line[0][EAR + i] = x[0] as f32;
+            line[1][EAR + i] = x[1] as f32;
         }
         for (ear, sign, from, to) in [(0, 1.0, was.left, now.left), (1, -1.0, was.right, now.right)] {
             for i in 0..BLOCK {
-                let d = (ramp(was.lag, now.lag, i) * sign * sr).clamp(0.0, (EAR - 2) as f64);
+                // a curve through four samples keeps the high tones when the delay falls between two of them
+                let d = 1.0 + (ramp(was.lag, now.lag, i) * sign * sr).clamp(0.0, (EAR - 4) as f64);
                 let (j, f) = (d as usize, d.fract());
-                let v = lerp(line[ear][EAR + i - j] as f64, line[ear][EAR + i - j - 1] as f64, f) * ramp(from, to, i);
-                mix[ear][i] += v as f32;
-                send[i] += (v * 0.5 * now.send) as f32;
+                let [e, a, b, c] = std::array::from_fn(|n| line[ear][EAR + i + 1 - j - n] as f64);
+                let v = a + 0.5 * f * (b - e + f * (2.0 * e - 5.0 * a + 4.0 * b - c + f * (3.0 * (a - b) + c - e)));
+                mix[ear][i] += (v * ramp(from, to, i)) as f32;
             }
             self.past[ear].copy_from_slice(&line[ear][BLOCK..]);
         }
@@ -584,6 +633,7 @@ impl Mixer {
                     }
                 }
                 Command::Listen(l) => self.listener = l,
+                Command::Hearing(h) => self.cfg.hearing = h,
                 Command::Space(r) => {
                     if self.spaces.len() == self.spaces.capacity() {
                         let old = self.spaces.remove(0);
@@ -617,7 +667,7 @@ impl Mixer {
         // the loudest sounds get the work; one that is already heard keeps its place a little longer
         self.order.clear();
         for (i, e) in self.emitters.iter_mut().enumerate() {
-            e.aim = Aim::new(&e.place, e.sound.trim(), &self.listener, self.cfg.ear_delay);
+            e.aim = Aim::new(&e.place, e.sound.trim(), &self.listener, self.cfg.hearing);
             let idle = e.voice.quiet() && e.sound == Sound::Feet;
             if e.aim.gain > 1e-5 && !e.leaving && !idle {
                 self.order.push((e.aim.gain * if e.awake { 1.4 } else { 1.0 }, i as u32));

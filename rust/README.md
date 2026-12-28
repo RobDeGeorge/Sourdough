@@ -34,3 +34,10 @@ mixer.render(&mut buffer);                                   // in the audio cal
 - Beyond `max_active` sounds (24), the quietest wait silently. Raise it on fast computers.
 - A step starts within a few milliseconds of being asked for, plus the delay of the audio device. `step_in` with 0.1 s of warning keeps the whole scrape before the heel.
 - Walls: the game decides how much is in the way and sets `Place::blocked`.
+
+## Hearing where a sound is
+With `Hearing::Headphones` (the default) each sound is shaped the way a head and two ears do it, so ahead, behind, above and below differ. Everyone's ears are a little different, so it works better for some people than for others, and turning your head helps. Use `Hearing::Speakers` for loudspeakers.
+
+To judge it yourself, run `cargo run --release --example around` and play `around.wav` on headphones.
+
+The filters were fitted to measurements of a dummy head: Bill Gardner and Keith Martin, "HRTF Measurements of a KEMAR Dummy-Head Microphone", MIT Media Lab, 1994. The measurements themselves are not included.

@@ -42,11 +42,11 @@ fn a_sound_follows_its_entity_and_ends_with_it() {
     let fire = app.world_mut().spawn((NatureSound::fire(), Transform::default(), ChildOf(parent))).id();
     hear(&mut app, 0.5);
     let (l, r) = hear(&mut app, 2.0);
-    assert!(r > l * 2.0, "to the right: {l} {r}");
+    assert!(r > l * 1.5, "to the right: {l} {r}");
     app.world_mut().get_mut::<Transform>(parent).unwrap().translation.x = -5.0;
     hear(&mut app, 0.5);
     let (l, r) = hear(&mut app, 2.0);
-    assert!(l > r * 2.0, "moved to the left: {l} {r}");
+    assert!(l > r * 1.5, "moved to the left: {l} {r}");
     app.world_mut().entity_mut(fire).despawn();
     hear(&mut app, 2.0);
     assert!(hear(&mut app, 0.5).0 < 1e-5);
@@ -61,7 +61,7 @@ fn the_camera_decides_what_is_left_and_right() {
     app.world_mut().entity_mut(ears).insert(Transform::default().looking_to(Vec3::Z, Vec3::Y));
     hear(&mut app, 0.5);
     let (l, r) = hear(&mut app, 2.0);
-    assert!(l > r * 2.0, "{l} {r}");
+    assert!(l > r * 1.5, "{l} {r}");
 }
 
 #[test]
