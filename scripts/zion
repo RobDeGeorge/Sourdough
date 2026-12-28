@@ -30,11 +30,16 @@ sys.dont_write_bytecode = True
 import afar
 
 TOOLCHAIN = os.path.expanduser("~/.rustup/toolchains/stable-x86_64-unknown-linux-gnu")
-# There: ~/src is where it is built, always the same folder, or cargo would begin anew. ~/at/<commit> is what a game
+# There: ~/src is where it is built, always the same folder, or cargo would begin anew. The players' program, minutes of
+# work, is built from ~/src-release in a place of its own and gives way, so that no unit test waits for it. ~/at/<commit> is what a game
 # reads, linked from there, so it costs nothing and stays as it is when the next commit comes. ~/out/<commit> is the
 # program with its tests, ~/prog/<number of its sources> the same for a game: with other pictures, shaders or land only,
 # nothing is built anew. ~/runs/<number> is what one run writes.
-BUILD = "export PATH=$HOME/rust/bin:$PATH CARGO_TARGET_DIR=$HOME/target BEVY_ASSET_ROOT=$HOME/src; cd ~/src && "
+def builder(release):
+    """Its place, its folder, and what goes before the command there."""
+    src = "src-release" if release else "src"
+    return "release" if release else "build", src, (f"export PATH=$HOME/rust/bin:$PATH CARGO_TARGET_DIR=$HOME/target BEVY_ASSET_ROOT=$HOME/{src}; "
+                                                    f"{'renice -n 19 $$ >/dev/null; ' if release else ''}cd ~/{src} && ")
 HOST = "zion"  # or rhea, see `choose`
 KEEP, FEW, ROOM = 6, 3, 30  # so many commits stay there, besides those in use; only FEW when less than ROOM GB of disk are free
 BAD = ("failed to process", "shaders are still not built", "panicked at")
@@ -72,8 +77,8 @@ def left_out():
     return sorted(names), total.hexdigest()[:8] if names else ""
 
 
-def send(commit):
-    """The commit, whole, in ~/src. By content: what did not change keeps its time, and cargo leaves it alone."""
+def send(commit, src):
+    """The commit, whole, in the folder where it is built. By content: what did not change keeps its time, and cargo leaves it alone."""
     os.makedirs(os.path.join(afar.WORK, ".tmp"), exist_ok=True)
     room = tempfile.mkdtemp(prefix="zion-", dir=os.path.join(afar.WORK, ".tmp"))
     try:
@@ -86,8 +91,8 @@ def send(commit):
         if made.returncode:
             afar.stop("the made land of this commit cannot be sent")
         shutil.rmtree(os.path.join(room, "target"), ignore_errors=True)
-        afar.ssh(HOST, "mkdir -p src out")
-        made = subprocess.run(["rsync", "-rlpc", "--delete", "-e", " ".join(afar.SSH), room + "/", HOST + ":src/"], text=True, capture_output=True)
+        afar.ssh(HOST, f"mkdir -p {src} out")
+        made = subprocess.run(["rsync", "-rlpc", "--delete", "-e", " ".join(afar.SSH), room + "/", f"{HOST}:{src}/"], text=True, capture_output=True)
         if made.returncode:
             afar.stop(f"rsync with {HOST}: {made.stderr.strip()}")
     finally:
@@ -186,15 +191,16 @@ def build(what, commit, lies, release=False, beside=False):
     ready = f"{whole} && test -d at/{at}"
     use(what, name, program, at)
     made = False
+    place, src, first = builder(release)
     if not there(ready):
-        with afar.place(HOST, "build"):
+        with afar.place(HOST, place):
             if not there(ready):  # the one before us may have built the same
-                send(commit)
+                send(commit, src)
                 clear()
                 # Never laid out anew: somebody may be reading there. The mv makes sure that one that is there is whole;
                 # the touch gives it its own age, for `clear`.
                 if not there(f"test -d at/{at}"):
-                    afar.ssh(HOST, f"rm -rf at/{at}.part; cp -al src at/{at}.part")
+                    afar.ssh(HOST, f"rm -rf at/{at}.part; cp -al {src} at/{at}.part")
                     if more:  # a new file takes the place of a linked one, and the others keep theirs
                         with tempfile.NamedTemporaryFile("w", suffix=".txt") as names:
                             names.write("\n".join(more))
@@ -206,7 +212,7 @@ def build(what, commit, lies, release=False, beside=False):
                 if not there(whole):
                     afar.sync(HOST, [os.path.join(afar.SCRIPTS, "elsewhere.sh")], ".guard/")
                     afar.ssh(HOST, f"rm -rf out/{name} out/{name}.part")
-                    code = afar.run(HOST, BUILD + f"bash ~/.guard/elsewhere.sh {'--release ' if release else ''}. {commit} ~/out/{name}", beside=beside, low=5, cores="build")  # short of memory, the build goes before the games
+                    code = afar.run(HOST, first + f"bash ~/.guard/elsewhere.sh {'--release ' if release else ''}. {commit} ~/out/{name}", beside=beside, low=5, cores="build")  # short of memory, the build goes before the games
                     made = True
                     if code:
                         afar.stop(f"{HOST} could not build {name}" if code != afar.BUSY else "not now", code)
@@ -290,16 +296,17 @@ def cargo(words):
     lock = afar.together(HOST)
     afar.ready(HOST, kind="build")
     use("cargo", commit[:9], "", commit[:9])
-    with afar.place(HOST, "build"):
-        send(commit)
+    place, src, first = builder(folder == "release")
+    with afar.place(HOST, place):
+        send(commit, src)
         sent = f"target/zion/program.{os.getpid()}"
-        code = afar.run(HOST, BUILD + "cargo " + shlex.join(words), low=5, cores="build")
+        code = afar.run(HOST, first + "cargo " + shlex.join(words), low=5, cores="build")
         if code == 0 and built:
             afar.sync(HOST, [f"target/{folder}/mindtide"], sent, back=True)
     lock.close()
     if code == 0 and built:
         # Cargo here goes by its own notes on what it built. They speak of another program now, so they go.
-        for note in glob.glob(f"target/{folder}/.fingerprint/mindtide-*"):
+        for note in glob.glob(f"target/{folder}/.fingerprint/mindtide-*") + glob.glob(f"target/{folder}/build/mindtide/*/fingerprint"):
             shutil.rmtree(note, ignore_errors=True)
         os.makedirs(f"target/{folder}", exist_ok=True)
         os.replace(sent, f"target/{folder}/mindtide")  # not written into: the old one may be running, or linked elsewhere
@@ -321,6 +328,7 @@ def bake(words):
             to = min(x + half, x1)
             if "--missing" not in words or not all(os.path.exists(f"{out}/at_{tx}_{y}.land") for tx in range(x, to)):
                 pieces.append(f"{x} {y} {to} {y + 1}")
+    # kora has no AVX512, and numpy rounds otherwise with it: without it the tiles are the same to the byte.
     lock = afar.together(HOST)
     afar.ready(HOST, kind="bake")
     room = f"runs/{os.getpid()}"
@@ -332,7 +340,7 @@ def bake(words):
             names.flush()
             afar.sync(HOST, ["./"], room + "/", more=["--files-from=" + names.name])
         settings = " ".join(f"{k}={shlex.quote(os.environ[k])}" for k in ("ISLAND", "LEAVE_OUT") if k in os.environ)
-        code = afar.run(HOST, f"cd ~/{room} && mkdir -p tiles && export OPENBLAS_NUM_THREADS=1 {settings} && printf '%s\\n' {' '.join(map(shlex.quote, pieces))} | "
+        code = afar.run(HOST, f"cd ~/{room} && mkdir -p tiles && export OPENBLAS_NUM_THREADS=1 NPY_DISABLE_CPU_FEATURES=\"X86_V4 AVX512_ICL AVX512_SPR\" {settings} && printf '%s\\n' {' '.join(map(shlex.quote, pieces))} | "
                               f"xargs -P 6 -L 1 python3 -B blender/bake_tiles.py {shlex.quote(recipe)} tiles --only", cores="bake") if pieces else 0
         if code == 0 and pieces:
             afar.sync(HOST, [room + "/tiles/"], out.rstrip("/") + "/", back=True)
