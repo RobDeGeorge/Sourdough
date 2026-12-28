@@ -34,8 +34,46 @@ def stop(why, code=1):
     raise Stopped(why, code)
 
 
-def ssh(host, command, **more):
-    return subprocess.run([*SSH, host, command], text=True, capture_output=True, **more)
+# Tailscale lets nobody in until the owner has confirmed it. Only they may: no link is opened, and none is shown.
+CHECK = "requires an additional check"
+
+
+def not_let_in(host):
+    stop(f"{host} is on, but Tailscale wants the owner to confirm our login first (\"{CHECK}\"). Only the owner can do that: "
+         "no agent opens the link or tries another way in. What runs on kora goes on there, the rest waits", BUSY)
+
+
+def spoken(host, command, timeout=None):
+    """As subprocess.run, but it ends at once when the login waits for the owner, for that would hang for ever."""
+    job = subprocess.Popen(command, text=True, errors="replace", stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    out, err, held = [], [], threading.Event()
+
+    def listen(stream, into):
+        with contextlib.suppress(ValueError, OSError):
+            for text in stream:
+                into.append(text)
+                if into is err and CHECK in text:
+                    held.set()
+                    job.kill()
+
+    ears = [threading.Thread(target=listen, args=a, daemon=True) for a in ((job.stdout, out), (job.stderr, err))]
+    for ear in ears:
+        ear.start()
+    try:
+        job.wait(timeout)
+    except BaseException:
+        job.kill()
+        job.wait()
+        raise
+    for ear in ears:
+        ear.join(5)
+    if held.is_set():
+        not_let_in(host)
+    return subprocess.CompletedProcess(command, job.returncode, "".join(out), "".join(err))
+
+
+def ssh(host, command, timeout=None):
+    return spoken(host, [*SSH, host, command], timeout)
 
 
 def ours(host):
@@ -86,7 +124,7 @@ def sync(host, what, to, back=False, more=()):
     else:
         ssh(host, f"mkdir -p {shlex.quote(to)}")
     ends = [f"{host}:{w}" for w in what] + [to] if back else [*what, f"{host}:{to}"]
-    made = subprocess.run(["rsync", "-a", "-e", " ".join(SSH), *more, *ends], text=True, capture_output=True)
+    made = spoken(host, ["rsync", "-a", "-e", " ".join(SSH), *more, *ends])
     if made.returncode:
         stop(f"rsync with {host}: {made.stderr.strip()}", BUSY)  # not the work's fault: somewhere else, or later
 
@@ -196,7 +234,7 @@ def run(host, command, pictures="-", hear=lambda what, words: None, say=print, b
             try:
                 word = "rm -f ~/.hold" if toggle(host) else "echo 'the owner has set BUSY' > ~/.hold"
                 ssh(host, f"{word}; touch ~/.free ~/{heard}", timeout=20)
-            except Exception as wrong:  # whatever it was: again in ten seconds
+            except (Exception, Stopped) as wrong:  # whatever it was: again in ten seconds
                 print(f"{host}: {type(wrong).__name__} while telling it that kora is here", file=sys.stderr, flush=True)
             if ended.wait(10):
                 return
@@ -207,6 +245,9 @@ def run(host, command, pictures="-", hear=lambda what, words: None, say=print, b
     try:
         for text in job.stdout:
             text = text.rstrip("\n")
+            if CHECK in text and text.startswith("#"):  # as Tailscale says it, not a file that speaks of it
+                job.kill()
+                not_let_in(host)
             inside = TOLD.search(text)
             if inside and inside.start():  # the guard spoke in the middle of a line, as among the dots of the unit tests
                 say(text[:inside.start()])
@@ -229,5 +270,5 @@ def run(host, command, pictures="-", hear=lambda what, words: None, say=print, b
         if job.poll() is None:
             job.terminate()
         watcher.join()
-        with contextlib.suppress(subprocess.TimeoutExpired):
+        with contextlib.suppress(subprocess.TimeoutExpired, Stopped):
             ssh(host, f"rm -f ~/{heard}", timeout=20)
