@@ -534,9 +534,9 @@ def tide_pools(land):
         edge = tide_edge(n, np.arctan2(dy, dx))
         out = np.hypot(dx, dy) - edge
         level = tide_level(n)
-        # A rim all round, nowhere lower than the water; then steep, a ledge at half its depth, and a flat bottom.
+        # A rim all round, nowhere lower than the water, and nothing raised farther off; then steep, a ledge at half its depth, and a flat bottom.
         rim = level + 0.07 + land.noise(1.1, 2, 110 + n) * 0.03
-        land.z = np.where(out > -0.05, np.maximum(land.z, rim - 1.2 * smooth(0.7, 1.9, out)), land.z)
+        land.z = np.where(out > -0.05, np.maximum(land.z, rim - 1.2 * smooth(0.7, 1.9, out) - 60 * smooth(1.6, 3.2, out)), land.z)
         r = np.hypot(dx, dy) / edge
         bed = level - deep * np.interp(r, [0, 0.52, 0.66, 0.84, 1.0, 1.05], [1, 0.95, 0.55, 0.48, 0.0, -0.1]) + 40 * smooth(1.0, 1.25, r)
         land.z = np.minimum(land.z, bed)
