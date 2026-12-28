@@ -102,7 +102,7 @@ fn say_which(mut commands: Commands, running: Res<Running>) {
     commands.spawn((
         Which,
         GlobalZIndex(26),
-        Node { position_type: PositionType::Absolute, left: px(24), bottom: px(14), ..default() },
+        Node { position_type: PositionType::Absolute, right: px(28), bottom: px(8), ..default() },
         children![(words(running.line(), 12.0, PEARL.with_alpha(0.75)), shadow())],
     ));
 }

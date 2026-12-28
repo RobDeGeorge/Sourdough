@@ -7,7 +7,7 @@ It takes a few seconds. Nothing you placed by hand is touched.
 
 A recipe has `SIZE` (metres across), `STEP` (metres between points), `SEED`, and
 `build(land)`. Coordinates are Blender's: x east, y towards the sea, z up. Look
-at `blender/land/workshop.py` first; it is the short one.
+at `blender/land/workshop.py` first; it is the short one (that place is no longer in the game).
 
 ## Shaping, in the usual order
 

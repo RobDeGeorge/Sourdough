@@ -359,7 +359,8 @@ impl Plugin for PaintedPlugin {
 pub(super) fn dressed(name: &str, mut base: StandardMaterial, area: &CurrentArea) -> Painted {
     base.fog_enabled = false;
     let kind = match name {
-        "Land" => Kind::Land,
+        // The laboratory brings the turf of its roof along.
+        "Land" | "Lab_Turf" => Kind::Land,
         "Rock" => Kind::Rock,
         "Bark" => Kind::Bark,
         "Charred_Log" => Kind::Char,
@@ -415,6 +416,8 @@ pub(super) fn dressed(name: &str, mut base: StandardMaterial, area: &CurrentArea
         "Indoor_Limewash" => 4.0,
         // Hands and such, and the faces, each with a picture of its own: "PaintSkin_Mara".
         n if n.starts_with("PaintSkin") => 6.0,
+        // Its vertex colours are light: `LAB_LIGHT` in painted.wesl. What glows by itself or is glass has none.
+        n if n.starts_with("Lab_") && !["Lab_Glow", "Lab_Screen", "Lab_Pane", "Lab_Turf"].iter().any(|its| n.starts_with(its)) => 10.0,
         _ => 0.0,
     };
     Painted { base, extension }
