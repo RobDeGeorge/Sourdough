@@ -56,7 +56,7 @@ impl From<Kind> for Weather {
 impl Weather {
     /// One step of `dt` seconds towards what it should be. `quick` when the clock itself is being turned.
     pub fn step(self, want: Self, dt: f32, quick: bool) -> Self {
-        self.towards(want, if cfg!(feature = "autotest") { 1.0 } else { dt / if quick { 2.0 } else { ASKED } })
+        self.towards(want, if cfg!(feature = "autotest") || super::rounds::asked() { 1.0 } else { dt / if quick { 2.0 } else { ASKED } })
     }
 
     /// `t` is hours since the first dusk, `hour` the time of day.

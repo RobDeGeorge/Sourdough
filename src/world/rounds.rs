@@ -25,6 +25,9 @@ struct Spot {
     name: String,
     pos: [f32; 3],
     target: [f32; 3],
+    /// Measured in this weather; what the hour brings if it does not say.
+    #[serde(default)]
+    weather: Option<super::weather::Kind>,
 }
 
 #[derive(Resource)]
@@ -77,6 +80,7 @@ fn go_round(
         if rounds.at == 0 {
             ask.write(ToGame::Clock { hour: Some(17.0), minutes: None, day: Some(0) });
         }
+        ask.write(ToGame::Weather { kind: spot.weather });
         ask.write(ToGame::Teleport { pos: spot.pos, target: spot.target, walk: false });
         // The first spot also waits for what still arrives, as the page does.
         rounds.since = Some(now + std::time::Duration::from_secs_f32(if rounds.at == 0 { 3.0 } else { 0.0 }));
