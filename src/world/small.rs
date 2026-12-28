@@ -1,0 +1,81 @@
+//! Small finds, each a file of its own set down on something bigger that is there already: the comb by the black pool in
+//! the cave (plan 8), the lantern on the handcart in the workshop's yard (plan 1).
+
+use bevy::camera::visibility::VisibilityRange;
+use bevy::gltf::{Gltf, GltfMesh, GltfNode};
+use bevy::light::NotShadowCaster;
+use bevy::prelude::*;
+
+use super::painted::Painted;
+use super::{camp, yard};
+use crate::area::CurrentArea;
+use crate::state::AppState;
+
+struct Find {
+    file: &'static str,
+    /// The thing it lies on, by its name; its place and turn from there.
+    on: &'static str,
+    at: Vec3,
+    turn: f32,
+    size: f32,
+    /// Metres from which it cannot be made out.
+    seen: f32,
+    /// A lamp of its own: its name, and where its flame is.
+    lamp: Option<(&'static str, Vec3)>,
+}
+
+const LANTERN: f32 = 1.4;
+const FINDS: [Find; 2] = [
+    // Measured on the rock: 0.6 m from the water, on the side one comes from.
+    Find { file: "things/comb.glb", on: "Cave", at: Vec3::new(-7.95, -2.005, -36.26), turn: 0.7, size: 1.0, seen: 14.0, lamp: None },
+    // On the boards of the cart; it hangs from its origin.
+    Find { file: "things/lantern.glb", on: "Yard", at: Vec3::new(4.6, 0.62 + 0.277 * LANTERN, 7.6), turn: 0.5, size: LANTERN, seen: 60.0, lamp: Some(("yard_lantern", Vec3::new(0.0, -0.18, 0.0))) },
+];
+
+pub struct SmallPlugin;
+
+impl Plugin for SmallPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(OnEnter(AppState::Building), |mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>| {
+            commands.insert_resource(Coming(if area.def.tiles { FINDS.iter().map(|f| Some(assets.load(f.file))).collect() } else { Vec::new() }));
+        })
+        .add_systems(Update, set_down.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)));
+    }
+}
+
+/// The files not yet set down, in the order of `FINDS`.
+#[derive(Resource)]
+struct Coming(Vec<Option<Handle<Gltf>>>);
+
+fn set_down(
+    mut commands: Commands,
+    mut coming: ResMut<Coming>,
+    assets: Res<AssetServer>,
+    area: Res<CurrentArea>,
+    homes: Query<(Entity, &Name), Without<ChildOf>>,
+    (gltfs, nodes, shapes, looks): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>, Res<Assets<StandardMaterial>>),
+    mut painted: ResMut<Assets<Painted>>,
+) {
+    if coming.0.iter().all(Option::is_none) {
+        return;
+    }
+    for (find, file) in FINDS.iter().zip(&mut coming.0) {
+        let Some(gltf) = file.as_ref().filter(|f| assets.is_loaded_with_dependencies(*f)).and_then(|f| gltfs.get(f)) else { continue };
+        let Some((home, _)) = homes.iter().find(|(_, name)| name.as_str() == find.on) else { continue };
+        let paints = yard::paints(find.file, gltf, &assets, &looks, &mut painted, &area);
+        let at = Transform::from_translation(find.at).with_rotation(Quat::from_rotation_y(find.turn)).with_scale(Vec3::splat(find.size));
+        let whole = commands.spawn((Name::new(find.file), at, Visibility::default(), ChildOf(home))).id();
+        // A plainer copy for far off is left out: before it would count, the thing itself is no longer drawn.
+        for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)).filter(|n| !n.name.ends_with("_Far")) {
+            for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
+                let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
+                commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), node.transform, NotShadowCaster, VisibilityRange::abrupt(0.0, find.seen), ChildOf(whole)));
+            }
+        }
+        if let Some((name, flame)) = find.lamp {
+            let glass = gltf.named_materials.get("Lantern_Glass").and_then(|m| paints.get(&m.id())).cloned();
+            camp::light_up(&mut commands, &mut painted, whole, name, flame, None, glass);
+        }
+        *file = None;
+    }
+}

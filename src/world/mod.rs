@@ -61,6 +61,7 @@ pub mod ship;
 pub mod ship_lights;
 mod sky;
 mod slates;
+mod small;
 mod smoke;
 pub mod soft;
 mod stones;
@@ -157,7 +158,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin));
-        app.add_plugins((yard::YardPlugin, camp::CampPlugin));
+        app.add_plugins((yard::YardPlugin, camp::CampPlugin, small::SmallPlugin));
     }
 }
 
