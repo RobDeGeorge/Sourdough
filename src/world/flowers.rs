@@ -67,6 +67,8 @@ pub struct FlowersRecipe {
     /// Where they stand thickest: x, z, how far that reaches. Elsewhere the share `elsewhere` of it.
     places: Vec<[f32; 3]>,
     elsewhere: f32,
+    /// Where thrift covers the turf in cushions and little else flowers, as on a headland in the salt wind: x, z, how far.
+    pinks: Vec<[f32; 3]>,
     stem: [f32; 3],
     leaf: [f32; 3],
     wind: f32,
@@ -85,6 +87,7 @@ impl Default for FlowersRecipe {
             shade: [0.3, 2.6],
             places: vec![[-14.0, 34.0, 30.0]],
             elsewhere: 0.06,
+            pinks: vec![[-120.0, -6.0, 15.0], [-141.0, -22.0, 16.0]],
             stem: [0.085, 0.14, 0.03],
             leaf: [0.026, 0.062, 0.012],
             wind: 1.0,
@@ -156,9 +159,17 @@ impl FlowersRecipe {
 
     /// How much more, or less, grows here than a metre further on.
     fn place(&self, x: f32, z: f32) -> f32 {
-        let near = self.places.iter().map(|[px, pz, wide]| 1.0 - ((x - px).hypot(z - pz) / wide.max(1.0) - 0.7).clamp(0.0, 0.3) / 0.3).fold(0.0, f32::max);
-        self.elsewhere + (1.0 - self.elsewhere) * near
+        self.elsewhere + (1.0 - self.elsewhere) * within(&self.places, x, z)
     }
+
+    /// 1 where the sea pinks are, 0 a little way off.
+    fn pink(&self, x: f32, z: f32) -> f32 {
+        within(&self.pinks, x, z)
+    }
+}
+
+fn within(places: &[[f32; 3]], x: f32, z: f32) -> f32 {
+    places.iter().map(|[px, pz, wide]| 1.0 - ((x - px).hypot(z - pz) / wide.max(1.0) - 0.7).clamp(0.0, 0.3) / 0.3).fold(0.0, f32::max)
 }
 
 impl Recipe for FlowersRecipe {
@@ -173,7 +184,7 @@ impl Recipe for FlowersRecipe {
         all.extend([(more, 0.0, 1.0), (reach, 0.1, 30.0)]);
         let [left, out] = &mut self.shade;
         all.extend([(left, 0.0, 1.0), (out, 0.1, 10.0)]);
-        all.extend(self.places.iter_mut().flatten().map(|v| (v, -300.0, 300.0)));
+        all.extend(self.places.iter_mut().chain(&mut self.pinks).flatten().map(|v| (v, -300.0, 300.0)));
         all.extend(self.stem.iter_mut().chain(&mut self.leaf).map(|v| (v, 0.0, 1.0)));
         for f in [&mut self.thrift, &mut self.daisy, &mut self.buttercup, &mut self.trefoil] {
             all.extend([(&mut f.plants, 0.0, 20.0), (&mut f.drift, 0.5, 60.0), (&mut f.open, 0.0, 1.0), (&mut f.wide, 0.002, 0.1), (&mut f.withered, 0.0, 1.0)]);
@@ -249,7 +260,8 @@ pub(super) fn spots(mesh: &Mesh, shaped: &Shaped, first: usize, within: f32, rec
         let beside = recipe.by_path[0] * (-inside / recipe.by_path[1]).exp();
         let pine = pines.iter().map(|p| p.distance(heart.xz())).fold(f32::MAX, f32::min);
         let light = recipe.shade[0] + (1.0 - recipe.shade[0]) * ((pine / recipe.shade[1] - 0.6) / 0.6).clamp(0.0, 1.0);
-        let here = recipe.place(heart.x, heart.z) * light * across.length() * 0.5;
+        let (here, wide) = (recipe.place(heart.x, heart.z), light * across.length() * 0.5);
+        let pink = recipe.pink(heart.x, heart.z);
         for (k, kind) in KINDS.into_iter().enumerate() {
             let (f, k) = (recipe.kind(kind), k as u32);
             // Thrift holds on where little else does: at the rim, over rock and sand.
@@ -257,7 +269,8 @@ pub(super) fn spots(mesh: &Mesh, shaped: &Shaped, first: usize, within: f32, rec
             let lie = patchy(heart.x / f.drift + 17.0 * k as f32, heart.z / f.drift - 9.0 * k as f32, 61 + k * 6);
             // Dense in the middle and ragged at the rim: finer spots in it, and a few strays.
             let fine = patchy(heart.x / 1.1, heart.z / 1.1, 83 + k * 6) - 0.5;
-            let thick = ((lie + beside + fine * 0.22 - f.open) / 0.16).clamp(0.0, 1.0).powf(1.4).max(0.012);
+            let (here, open) = if kind == Kind::Thrift { (here.max(pink) * wide, f.open - 0.12 * pink) } else { (here * wide, f.open) };
+            let thick = ((lie + beside + fine * 0.22 - open) / 0.16).clamp(0.0, 1.0).powf(1.4).max(0.012);
             let salt = (n as u32).wrapping_mul(256).wrapping_add(k << 6).wrapping_add(7 << 27);
             for i in 0..((here * f.plants * thick + pseudo_rand(salt)) as u32).min(20) {
                 let seed = salt.wrapping_add(i * 3 + 1);
@@ -716,5 +729,7 @@ mod tests {
         assert_eq!(recipe.place(10.0, 5.0), 1.0);
         assert_eq!(recipe.place(60.0, 0.0), 0.25);
         assert!((0.3..0.95).contains(&recipe.place(27.0, 0.0)));
+        let recipe = FlowersRecipe { pinks: vec![[100.0, 0.0, 10.0]], ..recipe };
+        assert_eq!((recipe.pink(103.0, 0.0), recipe.pink(120.0, 0.0), recipe.place(100.0, 0.0)), (1.0, 0.0, 0.25));
     }
 }

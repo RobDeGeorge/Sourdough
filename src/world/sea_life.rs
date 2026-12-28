@@ -1119,7 +1119,7 @@ fn grow_lagoon(
                 let p = |i: usize, j: usize| { let at = place(i, j); Vec3::new(at.x, high[j * many + i], at.y) };
                 let [a, b, c, d] = [p(i, j), p(i, j + 1), p(i + 1, j + 1), p(i + 1, j)];
                 for (k, corners) in [[a, b, c], [a, c, d]].into_iter().enumerate() {
-                    if corners.iter().any(|p| p.y < sea) {
+                    if corners.iter().any(|p| p.y < sea + 1.3) {
                         lie.cover(corners, false);
                         faces.push(Face::new(corners, ((j * many + i) * 2 + k) as u32 ^ 0x1A60_0000));
                     }
@@ -1127,7 +1127,13 @@ fn grow_lagoon(
             }
         }
         let mut grown = Grown::default();
-        faces.iter().for_each(|f| on_the_bed(&mut grown, &lie, f, sea, true));
+        for f in &faces {
+            if f.corners.iter().any(|p| p.y < sea) {
+                on_the_bed(&mut grown, &lie, f, sea, true);
+            }
+            // What the tide leaves on its sand: shells, and a thin line of weed.
+            along_the_tide(&mut grown, &lie, f, sea);
+        }
         grown
     }));
 }
