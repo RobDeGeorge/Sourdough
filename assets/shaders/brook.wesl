@@ -49,13 +49,15 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // What legs, stones and swimmers do to it.
     var answer = vec4<f32>(0.0);
     var narrow = vec3<f32>(0.0);
-    if pool.w > 0.0 && clear > 0.5 {
+    if pool.w > 0.0 && falling < 0.5 {
         let at = (p.xz - pool.xy) / max(pool.z, 0.001);
         let rim = min(min(at.x, at.y), min(1.0 - at.x, 1.0 - at.y));
-        answer = textureSampleLevel(slopes, slopes_sampler, at, 0.0) * smoothstep(0.0, 0.06, rim);
+        answer = textureSampleLevel(slopes, slopes_sampler, at, 0.0) * smoothstep(0.0, 0.06, rim) * clear;
         for (var i = 0; i < 16; i++) {
             if rings[i].w <= 0.0 { break; }
-            narrow += ring_wave(p.xz, rings[i], dist);
+            // Where it runs, rings are drawn out with it.
+            let off = p.xz - rings[i].xy;
+            narrow += ring_wave(p.xz - flow * dot(off, flow) * 0.35 * (1.0 - clear), rings[i], dist);
         }
     }
     let stirred = answer.xy + narrow.xy * RINGS_REFLECT;
@@ -88,7 +90,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let gone = exp(-depth * (1.0 + 1.0 / max(-down.y, 0.3)) * vec3<f32>(1.25, 0.80, 0.95));
         under = mix(body, water + (ground - water) * gone, high);
     }
-    if pool.w > 0.0 && clear > 0.5 {
+    if pool.w > 0.0 && falling < 0.5 {
         // Crests gather the light on the bed and in the water, troughs scatter it.
         let sunk = clamp(depth, 0.0, 1.5);
         under = rings_tinted(under, rings_capped(rings_gather(answer.w, sunk, RINGS_IN_WATER) * ring_light(narrow.z, sunk)));

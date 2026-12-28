@@ -92,6 +92,30 @@ impl Stream {
         1f32.lerp(sides, open) * smooth((self.line.len() - 1 - i) as f32 / SOAKS)
     }
 
+    fn nearest(&self, p: Vec3) -> Option<(&Self, usize)> {
+        let far = |i: &usize| self.line[*i].distance_squared(p);
+        (0..self.line.len()).min_by(|a, b| far(a).total_cmp(&far(b))).map(|i| (self, i))
+    }
+
+    /// `Ponds::flow`. As fast as `running` draws it.
+    fn flow(&self, p: Vec3) -> Vec3 {
+        let Some((_, i)) = self.nearest(p) else { return Vec3::ZERO };
+        let (a, b) = (self.line[i.saturating_sub(1)], self.line[(i + 1).min(self.line.len() - 1)]);
+        let along = (b - a).normalize_or_zero();
+        let off = p - self.line[i];
+        let level = along.with_y(0.0).normalize_or_zero();
+        let k = off.dot(level.cross(Vec3::Y)) / REACH;
+        // Past either end, on the bank, or high over it.
+        if k.abs() >= 1.0 || off.dot(along).abs() > 1.0 || off.length() > REACH + 0.5 {
+            return Vec3::ZERO;
+        }
+        let steep = drop(a, b);
+        let pace = (0.55 + 2.0 * steep.sqrt()) * (1.0 - k * k);
+        let still = [Some(&self.pool), self.spring.as_ref()].into_iter().flatten().any(|s| s.holds(p.xz(), 0.0) && p.y < s.middle.y + 0.5);
+        // Where it falls into a pool only the way it goes over the water is left.
+        if still { level * pace.min(1.2) * THROUGH } else { along * pace }
+    }
+
     /// How high the running water stands at a place, if there is any to put a foot in. In a fall there is none.
     fn level(&self, p: Vec3) -> Option<f32> {
         let far = |l: &Vec3| l.xz().distance_squared(p.xz());
@@ -105,7 +129,7 @@ impl Stream {
         let off = (p - at).with_y(0.0);
         // The same way across as `running` has it.
         let k = off.dot(along.cross(Vec3::Y)) / REACH;
-        if drop(a, b) > 0.5 || k.abs() >= 1.0 || off.dot(along).abs() > 1.0 {
+        if drop(a, b) > FALLS || k.abs() >= 1.0 || off.dot(along).abs() > 1.0 {
             return None;
         }
         let full = self.deep.get(i).map_or(0.25 * (1.0 - k * k), |d| {
@@ -113,7 +137,8 @@ impl Stream {
             d[n as usize].lerp(d[(n as usize + 1).min(MANY - 1)], n.fract())
         });
         let lies = full * self.left(i, k);
-        let level = at.y - (full - lies);
+        // Down the hill it falls half a metre in one: from point to point, not in steps.
+        let level = at.y - (full - lies) + off.dot(along) * (b.y - a.y) / (b - a).with_y(0.0).length().max(0.01);
         (full > 0.0 && lies > 0.02 && p.y > level - lies - BELOW).then_some(level)
     }
 
@@ -172,8 +197,14 @@ pub struct Ponds {
     streams: Vec<Stream>,
 }
 
+/// Steeper than this, as the sine of its slope, it falls and nobody stands in it. The stream on the hill has 0.53.
+const FALLS: f32 = 0.7;
 /// So far under the bed of a water, and it is not that water any more: a cave may lie below a pond.
 const BELOW: f32 = 1.0;
+/// So far from a stream, in metres, its rings are still seen and go on.
+const BANK: f32 = 4.0;
+/// How much of its pace is left where it goes through still water.
+const THROUGH: f32 = 0.3;
 
 impl Ponds {
     fn of(streams: &[Stream]) -> Self {
@@ -187,9 +218,19 @@ impl Ponds {
         still.map(|i| (Body::Still(i), self.still[i].middle.y)).or_else(|| self.streams.iter().find_map(|s| s.level(p)).map(|y| (Body::Runs, y)))
     }
 
-    /// Still water that is here or no more than `beside` metres off, and how high it stands.
+    /// Fresh water no more than `beside` metres off, a stream at most `BANK`, and how high it stands.
     pub(super) fn near(&self, p: Vec3, beside: f32) -> Option<(Body, f32)> {
-        self.still.iter().position(|s| s.reaches_down_to(p.y) && s.holds(p.xz(), beside)).map(|i| (Body::Still(i), self.still[i].middle.y))
+        let still = self.still.iter().position(|s| s.reaches_down_to(p.y) && s.holds(p.xz(), beside)).map(|i| (Body::Still(i), self.still[i].middle.y));
+        still.or_else(|| {
+            let at = self.streams.iter().filter_map(|s| s.nearest(p)).map(|(s, i)| s.line[i]).min_by(|a, b| a.distance_squared(p).total_cmp(&b.distance_squared(p)))?;
+            (at.distance(p) < REACH + BANK).then_some((Body::Runs, at.y))
+        })
+    }
+
+    /// Which way the water goes at a place, and how fast, in metres a second: along a stream and down its falls,
+    /// quickest in the middle, and slowly through a pool from where it comes in to where it leaves.
+    pub(super) fn flow(&self, p: Vec3) -> Vec3 {
+        self.streams.iter().map(|s| s.flow(p)).find(|f| *f != Vec3::ZERO).unwrap_or(Vec3::ZERO)
     }
 }
 
@@ -708,9 +749,38 @@ mod tests {
         assert_eq!(ponds.here(Vec3::new(12.0, -4.0, 0.3)), None, "far below it");
         assert_eq!(ponds.here(Vec3::new(40.0, 0.8, 0.0)), None, "past its end");
         assert_eq!(ponds.here(Vec3::new(-2.0, 6.0, 0.0)).filter(|(b, _)| *b == Body::Runs), None, "in the fall");
+        // As steep as on the hill of the island one still wades, and the water has no steps.
+        let mut hill = stream();
+        hill.line = (0..60).map(|i| Vec3::new(i as f32 * 0.21, 30.0 - i as f32 * 0.13, 0.0)).collect();
+        let hill = Ponds::of(&[hill]);
+        for i in 0..100 {
+            let x = 1.0 + i as f32 * 0.1;
+            let (_, level) = hill.here(Vec3::new(x, 30.0 - x * 0.62, 0.2)).expect("water on the hill");
+            assert!((level - (30.0 - x * 0.619)).abs() < 0.02, "{level} at {x}");
+        }
+        // From the bank its rings are still seen; on the shore below or far off they are not.
+        assert_eq!(ponds.near(Vec3::new(12.0, 1.8, 4.0), 5.0).map(|n| n.0), Some(Body::Runs));
+        assert_eq!(ponds.near(Vec3::new(12.0, 1.8, 14.0), 5.0), None);
         // On the hill it slopes, and so does what is asked.
         let high = |x: f32| ponds.here(Vec3::new(x, 11.5, 0.0)).expect("water").1;
         assert!(high(-10.0) > high(-6.0) + 0.2, "{} {}", high(-10.0), high(-6.0));
+    }
+
+    #[test]
+    fn it_flows_down_its_bed_and_over_the_edge() {
+        let ponds = Ponds::of(&[stream()]);
+        let middle = ponds.flow(Vec3::new(12.0, 0.9, 0.0));
+        let side = ponds.flow(Vec3::new(12.0, 0.9, 2.0));
+        assert!(middle.x > 0.4 && middle.z.abs() < 0.01, "{middle}");
+        assert!(side.x > 0.05 && side.x < 0.6 * middle.x, "{side}");
+        let hill = ponds.flow(Vec3::new(-8.0, 11.6, 0.0));
+        assert!(hill.x > middle.x && hill.y < 0.0, "steeper is faster: {hill}");
+        assert!(ponds.flow(Vec3::new(-2.0, 6.0, 0.0)).y < -1.0, "down the fall");
+        let pool = ponds.flow(Vec3::new(2.0, 0.9, 0.0));
+        assert!(pool.x > 0.05 && pool.x < 0.5 * middle.x && pool.y == 0.0, "slowly through the pool: {pool}");
+        for dry in [Vec3::new(12.0, 0.9, 3.5), Vec3::new(12.0, 6.0, 0.0), Vec3::new(40.0, 0.9, 0.0), Vec3::new(1.0, 0.9, 4.0)] {
+            assert_eq!(ponds.flow(dry), Vec3::ZERO, "at {dry}");
+        }
     }
 
     #[test]

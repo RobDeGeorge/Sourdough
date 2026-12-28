@@ -142,12 +142,24 @@ impl Sea<'_> {
     pub fn around(&self, p: Vec3) -> Option<(Body, f32)> {
         let sea = self.level().map(|sea| (Body::Sea, sea));
         let near = self.ponds.near(self.on_land(p), RINGS_BESIDE);
+        let here = self.ponds.here(self.on_land(p));
+        // Whoever has the feet in the sea at the mouth of a stream is in the sea.
+        if let (None, Some(sea)) = (here, sea)
+            && sea.1 > p.y - 0.9
+        {
+            return Some(sea);
+        }
         let nearer = |a: (Body, f32), b: (Body, f32)| if (a.1 - p.y).abs() <= (b.1 - p.y).abs() { a } else { b };
-        match (self.ponds.here(self.on_land(p)), near, sea) {
-            (Some(still @ (Body::Still(_), _)), ..) => Some(still),
+        match (here, near, sea) {
+            (Some(fresh), ..) => Some(fresh),
             (_, Some(near), Some(sea)) => Some(nearer(near, sea)),
             (_, near, sea) => near.or(sea),
         }
+    }
+
+    /// Which way the water goes at a place and how fast, in metres a second: streams and their falls. The sea stays where it is.
+    pub fn flow(&self, p: Vec3) -> Vec3 {
+        self.ponds.flow(self.on_land(p))
     }
 
     /// Height of the water at a place, waves and all, or `None` where there is none.

@@ -62,9 +62,15 @@ pub fn wading(deep: f32) -> f32 {
     1.0 - 0.58 * k * k * (3.0 - 2.0 * k)
 }
 
-/// One tick. `surface` is the height of the water here. False when the water
+/// How much of the water's own pace a body on its legs is given: ankle deep nothing, to the waist about half.
+pub fn pushed(deep: f32) -> f32 {
+    let k = ((deep - 0.12) / 0.8).clamp(0.0, 1.0);
+    0.5 * k * k * (3.0 - 2.0 * k)
+}
+
+/// One tick. `flow` is how the water itself moves, `surface` is the height of the water here. False when the water
 /// has no part in it, and the body walks.
-pub fn advance(m: &mut Motion, swim: &mut Swim, solids: &Solids, intent: &PlayerIntent, jump: bool, surface: Option<f32>, dt: Duration) -> bool {
+pub fn advance(m: &mut Motion, swim: &mut Swim, solids: &Solids, intent: &PlayerIntent, jump: bool, surface: Option<f32>, flow: Vec3, dt: Duration) -> bool {
     let secs = dt.as_secs_f32();
     if let Swim::Climbing { from, clear, to, done } = swim {
         *done = (*done + secs / (CLIMB + 0.4 * from.distance(*clear))).min(1.0);
@@ -116,7 +122,7 @@ pub fn advance(m: &mut Motion, swim: &mut Swim, solids: &Solids, intent: &Player
         // Nobody leaps out like a dolphin.
         want.y = want.y.min(-above * 4.0);
     }
-    let vel = m.vel.move_towards(want, PULL * secs);
+    let vel = m.vel.move_towards(want + flow.with_y(0.0), PULL * secs);
     let (pos, vel) = solids.slide(m.pos, vel, dt, false);
     m.pos = pos;
     m.vel = vel;
@@ -187,7 +193,7 @@ mod tests {
                         // Towards +X.
                         intent.yaw = -std::f32::consts::FRAC_PI_2;
                         let jump = ask(i as f32 * TICK.as_secs_f32(), &mut intent);
-                        if !advance(&mut m, &mut swim, &solids, &intent, jump, Some(3.0), TICK) {
+                        if !advance(&mut m, &mut swim, &solids, &intent, jump, Some(3.0), Vec3::ZERO, TICK) {
                             motion::advance(&mut m, &solids, intent.walk_direction() * 4.0, jump, TICK);
                         }
                         (m, swim)

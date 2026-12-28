@@ -119,11 +119,15 @@ impl Pool {
 
     /// From now on it is another water: that lies still, and nobody has looked at it yet.
     fn become_water(&mut self, body: Body, level: f32) {
+        // A stream leaves a pond and enters a pool at their own height, and rings go over from one to the other.
+        let same = self.body != Body::Sea && body != Body::Sea && (level - self.level).abs() < 0.5;
         (self.body, self.level, self.looked_at, self.again) = (body, level, level, 0);
         for still in [&mut self.height, &mut self.speed, &mut self.foam] {
             still.fill(0.0);
         }
-        self.rings.clear();
+        if !same {
+            self.rings.clear();
+        }
         self.fresh = true;
         // For one more step, so that every shader hears of it.
         self.stirring = true;
@@ -154,6 +158,13 @@ impl Pool {
         }
         self.rings.push(Ring { at, age: 0.0, hard: hard.min(2.2) });
         self.stirring = true;
+    }
+
+    /// Running water takes its rings along, each as fast as it goes there. So the ones that legs make one after
+    /// the other lie in a row downstream.
+    fn carry(&mut self, dt: f32, flow: impl Fn(Vec3) -> Vec3) {
+        let level = self.level;
+        self.rings.iter_mut().for_each(|r| r.at += flow(Vec3::new(r.at.x, level, r.at.y)).xz() * dt);
     }
 
     /// Time passes for them; from high up, faster, as for the rest of the pool.
@@ -220,7 +231,7 @@ impl Pool {
     }
 
     fn push(&mut self, at: Vec2, radius: f32, amount: impl Fn(Vec2) -> f32) {
-        if self.away {
+        if self.away || self.body == Body::Runs {
             return;
         }
         let middle = at / CELL - self.corner.as_vec2();
@@ -238,7 +249,7 @@ impl Pool {
     }
 
     fn whiten(&mut self, at: Vec2, radius: f32, amount: f32) {
-        if self.away {
+        if self.away || self.body == Body::Runs {
             return;
         }
         let middle = at / CELL - self.corner.as_vec2();
@@ -368,10 +379,13 @@ fn move_along(pool: Option<ResMut<Pool>>, mut shifts: MessageReader<Shifted>) {
 /// The sea, or the pond one comes to.
 fn choose(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, sea: Sea) {
     let (Some(mut pool), Ok(player)) = (pool, player.single()) else { return };
-    if let Some((body, level)) = sea.around(player.translation)
-        && body != pool.body
-    {
+    let Some((body, level)) = sea.around(player.translation) else { return };
+    if body != pool.body {
         pool.become_water(body, level);
+    }
+    if body == Body::Runs {
+        // It goes downhill, and we with it.
+        pool.level = level;
     }
 }
 
@@ -381,7 +395,8 @@ fn follow(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, s
     let _watch = super::survey::watch("water: follow");
     let (Some(mut pool), Ok(player)) = (pool, player.single()) else { return };
     let high = (player.translation.y - pool.level).abs() > TOO_HIGH;
-    if pool.rests(high) {
+    // Running water has its rings and no waves of its own here: they would have to go downhill.
+    if pool.rests(high) || pool.body == Body::Runs {
         return;
     }
     let want = (player.translation.xz() / CELL).round().as_ivec2() - IVec2::splat(N as i32 / 2);
@@ -434,7 +449,7 @@ fn look_again(
     if late.iter().any(|at| (at.translation - player.translation).xz().abs().max_element() < reach) {
         (pool.again, pool.looked_at) = (0, f32::MIN);
     }
-    if pool.away || pool.fresh || pool.unseen > 0 {
+    if pool.away || pool.fresh || pool.unseen > 0 || pool.body == Body::Runs {
         return;
     }
     if pool.again == 0 {
@@ -587,17 +602,21 @@ fn disturb(
     let at = player.translation;
     let moved = at - pool.last_player;
     pool.last_player = at;
-    // In a stream legs splash as anywhere, but it carries the rings away.
-    let runs = sea.here(at).filter(|(body, _)| *body == Body::Runs).map(|(_, level)| level);
-    let level = runs.unwrap_or(pool.level);
-    let deep = level - (at.y - motion.half());
+    let level = pool.level;
+    // On the bank of a stream the feet can be lower than its water, and still dry.
+    let runs = pool.body == Body::Runs;
+    let deep = if runs && sea.here(at).is_none_or(|(body, _)| body != Body::Runs) { 0.0 } else { level - (at.y - motion.half()) };
     let pace = moved.xz().length() / dt;
+    let flow = if pool.body == Body::Sea { Vec2::ZERO } else { sea.flow(at).xz() };
+    pool.carry(dt, |p| sea.flow(p));
     *quiet += dt;
     // Swimming at the surface, or wading: a ring for every stroke or step.
-    let wet = *mode == MoveMode::Walk && deep > 0.0 && at.y + motion.half() > level - 0.1 && runs.is_none();
-    if wet && pace > 0.4 && pace < 15.0 && *quiet > RING_EVERY {
+    let wet = *mode == MoveMode::Walk && deep > 0.0 && at.y + motion.half() > level - 0.1;
+    // Who stands still in a stream has the water going past, and that makes rings as well.
+    let past = (moved.xz() / dt - flow).length();
+    if wet && past > 0.4 && pace < 15.0 && *quiet > RING_EVERY {
         *quiet = 0.0;
-        pool.ring(at.xz(), (0.22 + 0.10 * pace).min(0.7) * (deep / 0.2).clamp(0.2, 1.0));
+        pool.ring(at.xz(), (0.22 + 0.10 * past).min(0.7) * (deep / 0.2).clamp(0.2, 1.0));
     }
     // Wading: water heaps up in front of the legs and drops away behind.
     if *mode == MoveMode::Walk && deep > 0.0 && deep < 2.0 && pace > 0.2 && pace < 15.0 {
@@ -606,9 +625,7 @@ fn disturb(
         let stride = (time.elapsed_secs() * 7.0).sin();
         let foot = at.xz() + way.perp() * 0.14 * stride.signum();
         let strength = pace.min(6.0) * 13.0 * dt * (0.5 + 0.5 * stride.abs());
-        if runs.is_none() {
-            pool.push(foot, 0.42, |off| off.dot(way) * strength);
-        }
+        pool.push(foot, 0.42, |off| off.dot(way) * strength);
         // Each leg kicks up its own as it comes down; running does it best.
         let down = stride > 0.0;
         if down != *step && pace > 1.5 && deep < 1.1 {
@@ -621,9 +638,7 @@ fn disturb(
                 wide: 0.22,
                 mist: if hard > 1.0 { 0.25 } else { 0.0 },
             });
-            if runs.is_none() {
-                pool.whiten(foot, 0.35, 0.30 * hard);
-            }
+            pool.whiten(foot, 0.35, 0.30 * hard);
         }
     }
     // Jumping in.
@@ -651,7 +666,7 @@ fn disturb(
         }
     }
     for hit in splashes.p0().read() {
-        if !pool.at_surface(hit.at.y) || sea.here(hit.at).is_some_and(|(body, _)| body == Body::Runs) {
+        if !pool.at_surface(hit.at.y) {
             continue;
         }
         let s = hit.strength;
@@ -855,6 +870,24 @@ mod tests {
             most = most.max(pool.height.iter().fold(0.0, |m, h| m.max(h.abs())));
         }
         most
+    }
+
+    #[test]
+    fn a_stream_takes_its_rings_along() {
+        let mut pool = still();
+        pool.become_water(Body::Runs, 39.2);
+        pool.push(Vec2::splat(12.0), 0.6, |_| -2.0);
+        assert!(pool.speed.iter().all(|s| *s == 0.0));
+        pool.ring(Vec2::new(5.0, 2.0), 1.0);
+        for _ in 0..60 {
+            pool.carry(1.0 / 60.0, |p| if p.y == 39.2 { Vec3::new(0.8, -0.2, 0.0) } else { Vec3::ZERO });
+        }
+        assert!(pool.rings[0].at.distance(Vec2::new(5.8, 2.0)) < 0.001, "{}", pool.rings[0].at);
+        // Into the pool below with them, but not into the sea.
+        pool.become_water(Body::Still(0), 39.0);
+        assert_eq!(pool.rings.len(), 1);
+        pool.become_water(Body::Sea, 0.0);
+        assert!(pool.rings.is_empty());
     }
 
     #[test]
