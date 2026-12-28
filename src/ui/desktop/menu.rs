@@ -234,8 +234,9 @@ impl Menu {
         if page == Page::Main && self.person {
             self.items.insert(3, Item::Do(Act::OpenPerson, "Who You Are"));
         }
-        if page == Page::Settings && self.terminal {
-            self.items.insert(0, Item::Theme);
+        // On the first page too, right under "Resume" (the owner's note 86).
+        if self.terminal && matches!(page, Page::Main | Page::Settings) {
+            self.items.insert(usize::from(page == Page::Main), Item::Theme);
         }
     }
 }
@@ -836,6 +837,16 @@ mod tests {
         assert_eq!(items.last(), Some(&Item::Do(Act::Quit, "Leave the Game (F10)")));
         assert!(areas().contains_key("twinmoon_cove") && !areas().contains_key("workshop"));
         assert!(!items.iter().any(|i| matches!(i, Item::Travel { .. })), "there is one place, so nowhere to go");
+    }
+
+    #[test]
+    fn the_theme_can_be_changed_on_the_first_page() {
+        let mut menu = Menu { terminal: true, person: true, ..default() };
+        menu.turn_to(Page::Main);
+        assert_eq!((&menu.items[0], &menu.items[1]), (&Item::Do(Act::Resume, "Resume"), &Item::Theme));
+        assert_eq!(menu.items.iter().filter(|i| **i == Item::Theme).count(), 1);
+        menu.turn_to(Page::Settings);
+        assert_eq!(menu.items[0], Item::Theme);
     }
 
     /// The page of keys is longer than its frame, whatever the screen: it can be moved to its end,
