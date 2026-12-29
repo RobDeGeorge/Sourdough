@@ -3,7 +3,7 @@ use nature_sound::*;
 
 fn bank() -> Bank {
     let mut b = Bank::new();
-    for p in ["rain", "wind", "fire", "sea", "stream", "falls", "footsteps"] {
+    for p in ["rain", "wind", "fire", "sea", "stream", "falls", "birds", "owl", "crickets", "gull", "footsteps"] {
         b.add(&std::fs::read(format!("packs/{p}.nspk")).unwrap()).unwrap();
     }
     b
@@ -510,4 +510,61 @@ fn a_fire_can_be_calmer_without_being_softer() {
     let ((bed, top), (calm_bed, calm_top)) = (hear(1.0), hear(0.0));
     assert!(calm_top < top * 0.6, "snaps {top:.3} and calm {calm_top:.3}");
     assert!((calm_bed / bed - 1.0).abs() < 0.15, "the fire itself {bed:.4} and calm {calm_bed:.4}");
+}
+
+const KINDS: [BirdKind; 7] = [BirdKind::Robin, BirdKind::SongSparrow, BirdKind::Thrush, BirdKind::Wren, BirdKind::WhiteCrown, BirdKind::Chickadee, BirdKind::Grosbeak];
+
+#[test]
+fn every_animal_calls_when_told() {
+    let birds = KINDS.map(|k| Sound::Birds(Birds { count: 1, activity: 0.0, kind: Some(k), hush: 1.0 }));
+    for sound in birds.into_iter().chain([Sound::Gull(Gull { activity: 0.0 }), Sound::Owl(Owl { hush: 1.0, ..Owl::default() })]) {
+        let (mut c, mut m) = start(BARE);
+        let id = c.play(sound, Place::at([4.0, 3.0, 0.0])).unwrap();
+        let before = rms(run(&mut c, &mut m, 1.0).into_iter());
+        assert!(before < 1e-4, "{sound:?} calls although it is hushed: {before}");
+        c.call(id);
+        let mut said = 0.0;
+        let n = m.sample_rate() as usize / 60 * 2;
+        let (mut heard, mut f) = (vec![], vec![0.0; n]);
+        for _ in 0..180 {
+            for cue in c.update() {
+                if let CueKind::Call { seconds } = cue.kind {
+                    said = seconds;
+                }
+            }
+            m.render(&mut f);
+            heard.extend_from_slice(&f);
+        }
+        let (l, r) = ears(&heard);
+        // an owl is so low that it goes round the head easily
+        assert!(said > 0.2 && r > 0.001 && r > l * 1.15, "{sound:?}: {l} {r}, says {said} seconds");
+    }
+}
+
+#[test]
+fn no_song_is_sung_twice() {
+    let (mut c, mut m) = start(BARE);
+    let id = c.play(Sound::Birds(Birds { count: 1, activity: 0.0, kind: Some(BirdKind::Wren), hush: 1.0 }), Place::everywhere()).unwrap();
+    run(&mut c, &mut m, 0.1);
+    let mut songs = vec![];
+    for _ in 0..6 {
+        c.call(id);
+        songs.push(run(&mut c, &mut m, 5.0));
+    }
+    for (i, a) in songs.iter().enumerate() {
+        for b in &songs[..i] {
+            let differs = rms(a.iter().zip(b).map(|(x, y)| x - y)) / rms(a.iter().copied());
+            assert!(differs > 0.5, "too much the same: {differs}");
+        }
+    }
+}
+
+#[test]
+fn rain_silences_the_birds() {
+    let sung = |hush| {
+        let (mut c, mut m) = start(BARE);
+        c.play(Sound::Birds(Birds { count: 6, activity: 1.0, hush, ..Birds::default() }), Place::everywhere()).unwrap();
+        rms(run(&mut c, &mut m, 40.0).into_iter())
+    };
+    assert!(sung(0.95) < sung(0.0) * 0.6);
 }

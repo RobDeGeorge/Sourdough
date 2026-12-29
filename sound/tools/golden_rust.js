@@ -4,6 +4,7 @@ const fs = require('fs'), path = require('path'), E = require('../engine.js'), O
 const C = [['rain', 44100, 10, {}], ['rain', 48000, 10, { intensity: .9, drips: .6 }], ['rain', 44100, 8, { surface: 1 }], ['rain', 44100, 8, { surface: 2, intensity: .2 }], ['wind', 44100, 12, {}], ['wind', 48000, 12, { strength: 1, gusts: 1, whistle: .8, leaves: .9 }], ['fire', 44100, 10, {}], ['fire', 48000, 10, { size: 1, crackle: 1 }]];
 for (let s = 0; s < 6; s++) for (const shoes of [0, 1]) C.push(['footsteps', shoes ? 44100 : 48000, 6, { surface: s, shoes, pace: shoes ? 104 : 165, weight: shoes ? .6 : .9, gear: shoes ? .1 : .9 }]);
 C.push(['waves', 44100, 14, { gulls: 0 }], ['waves', 48000, 14, { gulls: 0, size: 1, period: 4, foam: 1 }], ['stream', 44100, 10, {}], ['stream', 48000, 10, { flow: 1, depth: 1 }], ['falls', 44100, 12, {}], ['falls', 48000, 12, { flow: 1, height: 1 }]);
+C.push(['birds', 44100, 30, {}], ['birds', 48000, 30, { count: 10, activity: 1 }], ['owl', 44100, 14, {}], ['owl', 48000, 14, { every: 2, species: 1 }], ['crickets', 44100, 8, {}], ['crickets', 48000, 8, { count: 20, temp: 32 }]);
 (async () => {
   await E.loadModels(require('../models.js')); const list = [];
   const save = (name, L, R) => { const n = Math.floor((L.length - 1) / EVERY) + 1, b = Buffer.alloc(n * 8); for (let i = 0; i < n; i++) { b.writeFloatLE(L[i * EVERY], i * 8); b.writeFloatLE(R[i * EVERY], i * 8 + 4); } fs.writeFileSync(OUT + name + '.f32', b); };

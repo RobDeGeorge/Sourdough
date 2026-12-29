@@ -18,7 +18,7 @@ static A: Watched = Watched;
 #[test]
 fn the_audio_thread_never_touches_memory_management() {
     let mut bank = Bank::new();
-    for p in ["rain", "wind", "fire", "sea", "stream", "falls", "footsteps"] {
+    for p in ["rain", "wind", "fire", "sea", "stream", "falls", "birds", "owl", "crickets", "gull", "footsteps"] {
         bank.add(&std::fs::read(format!("packs/{p}.nspk")).unwrap()).unwrap();
     }
     let (mut c, mut m) = engine(Config::default(), bank);
@@ -28,13 +28,17 @@ fn the_audio_thread_never_touches_memory_management() {
     for f in 0..1800 {
         let p = Place::at([(f % 40) as f32 - 20.0, 0.0, -3.0]);
         if f % 10 == 0 {
-            let s = match f / 10 % 7 {
+            let s = match f / 10 % 11 {
                 0 => Sound::Rain(Rain { intensity: 1.0, drips: 1.0, on: RainOn::Roof }),
                 1 => Sound::Wind(Wind { whistle: 1.0, ..Wind::default() }),
                 2 => Sound::Fire(Fire { size: 1.0, crackle: 1.0, snaps: 0.2 }),
                 3 => Sound::Sea(Sea { size: 1.0, period: 3.0, foam: 1.0 }),
                 4 => Sound::Stream(Stream { flow: 1.0, ..Stream::default() }),
                 5 => Sound::Falls(Falls::default()),
+                6 => Sound::Birds(Birds { count: 10, activity: 1.0, ..Birds::default() }),
+                7 => Sound::Birds(Birds { count: 1, activity: 1.0, kind: Some(BirdKind::Wren), hush: 0.0 }),
+                8 => Sound::Crickets(Crickets { count: 24, warmth: 36.0, hush: 0.0 }),
+                9 => Sound::Gull(Gull::default()),
                 _ => Sound::Walker(Step { pace: 180.0, gear: 1.0, ..Step::default() }),
             };
             ids.push_back(c.play(s, p).unwrap());
@@ -50,6 +54,7 @@ fn the_audio_thread_never_touches_memory_management() {
         if f % 40 == 0 {
             for &id in &ids {
                 c.wave(id, (f % 7) as f64, 0.8); // only a sea listens
+                c.call(id); // and only animals to this
             }
         }
         if f % 25 == 0 {

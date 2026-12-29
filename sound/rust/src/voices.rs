@@ -2,7 +2,7 @@
 use crate::{
     bank::{Bank, Set},
     dsp::{lerp, Drift, Rng, BLOCK},
-    maker::{Carriers, Flow, Maker, Opts, Weave, WEAVE},
+    maker::{Carriers, Flow, Maker, Opts, Weave, MAX_PLAYS, WEAVE},
 };
 use std::sync::Arc;
 
@@ -135,6 +135,82 @@ impl Default for Falls {
     }
 }
 
+/// Which songbird.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BirdKind {
+    Robin,
+    SongSparrow,
+    Thrush,
+    Wren,
+    /// White-crowned sparrow.
+    WhiteCrown,
+    Chickadee,
+    Grosbeak,
+}
+
+/// Songbirds. Every song is put together note by note, so no two come out the same.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Birds {
+    /// 1..10. They listen to each other and seldom sing all at once.
+    pub count: u8,
+    /// How often they sing, 0..1.
+    pub activity: f32,
+    /// None is a mixed flock, near and far, for [`Place::everywhere`](crate::Place::everywhere).
+    /// A kind makes birds of that kind close to the place of the sound: one bird in its tree.
+    pub kind: Option<BirdKind>,
+    /// How much something keeps them silent, 0..1: rain, or somebody close by.
+    pub hush: f32,
+}
+impl Default for Birds {
+    fn default() -> Self {
+        Birds { count: 4, activity: 0.6, kind: None, hush: 0.0 }
+    }
+}
+
+/// An owl by night.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Owl {
+    /// Seconds between its calls, more or less: 1..40, and 3.5 on top.
+    pub every: f32,
+    /// A spotted owl instead of a great horned one.
+    pub spotted: bool,
+    /// As in [`Birds`].
+    pub hush: f32,
+}
+impl Default for Owl {
+    fn default() -> Self {
+        Owl { every: 7.0, spotted: false, hush: 0.0 }
+    }
+}
+
+/// A field of crickets: some close by, each with a beat of its own, and faint ones beyond.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Crickets {
+    /// 1..24.
+    pub count: u8,
+    /// Degrees Celsius, 10..36. They go faster when it is warm.
+    pub warmth: f32,
+    /// As in [`Birds`].
+    pub hush: f32,
+}
+impl Default for Crickets {
+    fn default() -> Self {
+        Crickets { count: 7, warmth: 24.0, hush: 0.0 }
+    }
+}
+
+/// One gull: single cries, or the long call that quickens and dies away.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gull {
+    /// How often it calls by itself, 0..1. At 0 only when told, with [`Control::call`](crate::Control::call).
+    pub activity: f32,
+}
+impl Default for Gull {
+    fn default() -> Self {
+        Gull { activity: 0.5 }
+    }
+}
+
 /// One footstep, or the way someone walks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Step {
@@ -170,6 +246,10 @@ pub enum Sound {
     Sea(Sea),
     Stream(Stream),
     Falls(Falls),
+    Birds(Birds),
+    Owl(Owl),
+    Crickets(Crickets),
+    Gull(Gull),
     /// Walks by itself at the given pace.
     Walker(Step),
     /// Silent until told that a foot has landed, with [`Control::step`](crate::Control::step).
@@ -186,6 +266,10 @@ impl Sound {
             Sound::Sea(_) => "sea",
             Sound::Stream(_) => "stream",
             Sound::Falls(_) => "falls",
+            Sound::Birds(_) => "birds",
+            Sound::Owl(_) => "owl",
+            Sound::Crickets(_) => "crickets",
+            Sound::Gull(_) => "gull",
             Sound::Walker(_) | Sound::Feet => "footsteps",
         }
     }
@@ -198,6 +282,10 @@ impl Sound {
             Sound::Sea(_) => 1.6,
             Sound::Stream(_) => 1.8,
             Sound::Falls(_) => 1.7,
+            Sound::Birds(_) => 2.6,
+            Sound::Owl(_) => 2.2,
+            Sound::Crickets(_) => 4.0,
+            Sound::Gull(_) => 1.5,
             Sound::Walker(_) | Sound::Feet => 0.95,
         }
     }
@@ -211,6 +299,10 @@ impl Sound {
             Sound::Sea(p) => Sound::Sea(Sea { size: u(p.size), period: if p.period > 0.0 { p.period.clamp(3.0, 14.0) } else { 0.0 }, foam: u(p.foam) }),
             Sound::Stream(p) => Sound::Stream(Stream { flow: u(p.flow), depth: u(p.depth) }),
             Sound::Falls(p) => Sound::Falls(Falls { flow: u(p.flow), height: u(p.height) }),
+            Sound::Birds(p) => Sound::Birds(Birds { count: p.count.clamp(1, 10), activity: u(p.activity), hush: u(p.hush), ..p }),
+            Sound::Owl(p) => Sound::Owl(Owl { every: if p.every.is_finite() { p.every.clamp(1.0, 40.0) } else { 7.0 }, hush: u(p.hush), ..p }),
+            Sound::Crickets(p) => Sound::Crickets(Crickets { count: p.count.clamp(1, 24), warmth: if p.warmth.is_finite() { p.warmth.clamp(10.0, 36.0) } else { 24.0 }, hush: u(p.hush) }),
+            Sound::Gull(p) => Sound::Gull(Gull { activity: u(p.activity) }),
             Sound::Walker(p) => Sound::Walker(p.tidy()),
             Sound::Feet => self,
         }
@@ -234,6 +326,8 @@ pub enum CueKind {
     Pop { loudness: f32 },
     /// A wave of a [`Sound::Sea`] begins to break, this big (0..1).
     Wave { size: f32 },
+    /// A bird, an owl or a gull begins to call, for so many seconds.
+    Call { seconds: f32 },
 }
 
 /// Where voices report cues: kind and delay in seconds.
@@ -260,6 +354,10 @@ enum Kind {
     Sea { wait: f64 },
     Stream,
     Falls { drift: Drift },
+    Birds { all: Vec<Bird>, busy: f64 },
+    Owl { wait: f64 },
+    Crickets { all: Vec<Cricket>, near: usize },
+    Gull { told: bool },
     Feet { side: f64, mood: Drift, wait: f64, was: Option<(usize, usize)> },
 }
 
@@ -283,6 +381,10 @@ impl Voice {
             Sound::Sea(_) => (&["sea", "stream", "wave"], &[(0, Weave { lo: 3.0, hi: 5.0, x: 1.8, ..WEAVE }), (1, WEAVE)]),
             Sound::Stream(_) => (&["stream", "downpour"], &[(0, RUNNING), (0, RUNNING), (1, RUNNING)]),
             Sound::Falls(_) => (&["falls", "downpour", "stream"], &[(0, PLUNGE), (0, PLUNGE), (1, PLUNGE), (2, PLUNGE)]),
+            Sound::Birds(_) => (&["robin", "robin2", "song", "song2", "thrush", "wren", "white", "chick", "gros"], &[]),
+            Sound::Owl(_) => (&["owl"], &[]),
+            Sound::Crickets(_) => (&["cricket", "cricket6"], &[]),
+            Sound::Gull(_) => (&["gull"], &[]),
             Sound::Walker(_) | Sound::Feet => (&["shoe", "plank", "creak", "sconc", "stone", "gravel", "snow", "leaves", "sand", "cloth", "gear", "splash", "wade", "mud", "suck", "stomp"], &[]),
         };
         let sets = names.iter().map(|n| bank.get(n)).collect::<Option<Vec<Set>>>()?;
@@ -291,7 +393,12 @@ impl Voice {
         }
         let sr = c.sr;
         let mut r = Rng::new(seed);
-        let mut k = Maker::new(c.clone(), sets);
+        let most = match sound {
+            Sound::Birds(p) => 80 * (p.count as usize + 1),
+            Sound::Crickets(_) => 96,
+            _ => MAX_PLAYS,
+        };
+        let mut k = Maker::new(c.clone(), sets, most);
         let kind = match sound {
             Sound::Rain(_) => Kind::Rain,
             Sound::Wind(_) => Kind::Wind { gust: Drift::new(&mut r, sr, 3.0), howl: Drift::new(&mut r, sr, 4.0) },
@@ -299,6 +406,10 @@ impl Voice {
             Sound::Sea(_) => Kind::Sea { wait: 0.1 },
             Sound::Stream(_) => Kind::Stream,
             Sound::Falls(_) => Kind::Falls { drift: Drift::new(&mut r, sr, 2.5) },
+            Sound::Birds(_) => Kind::Birds { all: Vec::with_capacity(10), busy: 0.0 },
+            Sound::Owl(_) => Kind::Owl { wait: 0.1 },
+            Sound::Crickets(_) => Kind::Crickets { all: Vec::with_capacity(24), near: 0 },
+            Sound::Gull(_) => Kind::Gull { told: false },
             Sound::Walker(_) | Sound::Feet => Kind::Feet { side: 1.0, mood: Drift::new(&mut r, sr, 4.0), wait: 0.1, was: None },
         };
         let flows = layers.iter().map(|&(s, w)| [Flow::new(&mut k, s, w), Flow::new(&mut k, s, w)]).collect();
@@ -408,6 +519,10 @@ impl Voice {
                     *wait = t * self.r.range(0.98, 1.02);
                 }
             }
+            Sound::Birds(p) => self.birds(p, cue),
+            Sound::Owl(p) => self.owl(p, cue),
+            Sound::Crickets(p) => self.crickets(p),
+            Sound::Gull(p) => self.gull(p, cue),
             Sound::Feet => {}
         }
         self.k.render(&mut self.r, limit, left, right);
@@ -447,6 +562,173 @@ impl Voice {
         if let (Sound::Sea(p), Kind::Sea { .. }) = (p, &self.kind) {
             self.breaks(size, p.foam as f64, Some(due));
         }
+    }
+
+    /// A bird, an owl or a gull calls now.
+    pub fn call(&mut self) {
+        match &mut self.kind {
+            Kind::Birds { all, .. } => {
+                let n = all.len();
+                if n > 0 {
+                    all[self.r.below(n)].wait = CALLED;
+                }
+            }
+            Kind::Owl { wait } => *wait = CALLED,
+            Kind::Gull { told } => *told = true,
+            _ => {}
+        }
+    }
+
+    fn birds(&mut self, p: Birds, cue: Cues) {
+        let (dt, r, k) = (self.dt, &mut self.r, &mut self.k);
+        let Kind::Birds { all, busy } = &mut self.kind else { return };
+        while all.len() < p.count as usize {
+            let i = all.len();
+            let near = if i.is_multiple_of(3) { r.range(0.6, 1.0) } else { r.next() * 0.55 };
+            let habit = p.kind.map_or(i % 7, |kind| kind as usize);
+            let sets = HABITS[habit].sets;
+            let set = sets[r.below(sets.len())];
+            let n = k.sets[set].len();
+            let last = r.below(n);
+            let own = std::array::from_fn(|_| r.below(n));
+            let (pitch, rate) = (r.range(0.95, 1.06), r.range(0.95, 1.06));
+            let (pan, wait) = (r.bi() * (0.4 + near * 0.5), i as f64 * 1.3 + r.next());
+            let mut b = Bird { habit, set, last, own, pitch, rate, a: 0.06 + near * near * 0.5, lp: 3200.0 + near * 14000.0, pan, wait };
+            if p.kind.is_some() {
+                // how far off it is, and where, its place says; and those of one wood do not all begin together
+                (b.a, b.lp, b.pan) = (0.5, 0.0, 0.0);
+                b.wait = r.next() * HABITS[habit].rest * 2.0;
+            }
+            all.push(b);
+        }
+        all.truncate(p.count as usize);
+        *busy -= dt;
+        for b in all {
+            b.wait -= dt;
+            if b.wait > 0.0 {
+                continue;
+            }
+            // one that was told to does not ask
+            if b.wait > CALLED + 1.0 {
+                if r.next() < p.hush as f64 {
+                    b.wait = r.range(1.2, 4.0);
+                    continue;
+                }
+                if *busy > 0.3 && r.next() < 0.6 {
+                    b.wait = r.range(0.4, 1.6);
+                    continue;
+                }
+            }
+            let t = b.sing(r, k);
+            cue(CueKind::Call { seconds: t as f32 }, 0.0);
+            *busy = t;
+            b.wait = t + HABITS[b.habit].rest * lerp(2.6, 0.45, p.activity as f64) * r.range(0.6, 1.5);
+        }
+    }
+
+    /// Hoots one by one, in the rhythm of its kind.
+    fn owl(&mut self, p: Owl, cue: Cues) {
+        // start, length, how strong, which hoot
+        const GREAT: &[(f64, f64, f64, usize)] = &[(0.0, 0.42, 0.75, 3), (0.62, 0.17, 0.6, 0), (0.86, 0.44, 1.0, 3), (1.72, 0.42, 0.95, 2), (2.42, 0.46, 0.85, 3)];
+        const SPOTTED: &[(f64, f64, f64, usize)] = &[(0.0, 0.36, 0.7, 0), (1.42, 0.3, 0.8, 1), (1.75, 0.46, 0.9, 2), (3.3, 0.58, 1.0, 3)];
+        let (r, k) = (&mut self.r, &mut self.k);
+        let Kind::Owl { wait } = &mut self.kind else { return };
+        *wait -= self.dt;
+        if *wait > 0.0 {
+            return;
+        }
+        if *wait > CALLED + 1.0 && r.next() < p.hush as f64 {
+            *wait = r.range(2.0, 5.0);
+            return;
+        }
+        let hoots = if p.spotted { SPOTTED } else { GREAT };
+        let up = if p.spotted { 1.0 } else { [0.52, 0.52, 0.6][r.below(3)] } * r.range(0.98, 1.02);
+        let (slow, g, pan) = (r.range(0.94, 1.08), r.range(0.8, 1.1), r.bi() * 0.12);
+        for &(t, d, a, i) in hoots {
+            let rate = k.model(0, i).dur / (d * 1.12);
+            let pitch = up * r.range(0.994, 1.006);
+            let gain = g * a * r.range(0.92, 1.06);
+            k.play(r, 0, i, 0.0, 99.0, Opts { delay: t * slow, rate, pitch, gain, pan, lp: if p.spotted { 0.0 } else { 900.0 }, fin: 0.02, fout: 0.07, ..Opts::default() });
+        }
+        let last = hoots[hoots.len() - 1];
+        cue(CueKind::Call { seconds: (last.0 * slow + last.1) as f32 }, 0.0);
+        *wait = 3.5 + p.every as f64 * r.range(0.6, 1.4);
+    }
+
+    /// Each keeps its own steady beat, and now and then stops to listen.
+    fn crickets(&mut self, p: Crickets) {
+        let (dt, r, k) = (self.dt, &mut self.r, &mut self.k);
+        let Kind::Crickets { all, near: was } = &mut self.kind else { return };
+        let (count, warmth, hush) = (p.count as usize, p.warmth as f64, p.hush as f64);
+        let (w, f) = (lerp(0.6, 1.3, (warmth - 10.0) / 26.0), 1.0 + (warmth - 23.0) * 0.007);
+        let near = count.div_ceil(2).min(9);
+        let most = near + (3 + count / 2).min(12);
+        while all.len() < most {
+            let i = all.len();
+            let (far, a, low) = (i >= near, r.next(), i % 3 == 1);
+            let pitch = if low { r.range(1.45, 1.72) } else { r.range(0.9, 1.06) };
+            all.push(Cricket {
+                set: low as usize,
+                a: if far { 0.02 + a * 0.035 } else { 0.06 + a * a * 0.3 },
+                pitch,
+                rate: r.range(1.0, 1.18),
+                pan: r.bi() * 0.95,
+                lp: if far { 5200.0 } else { 7000.0 + a * 9000.0 },
+                wait: r.next(),
+                beat: r.range(0.5, 0.78),
+                left: (8.0 + r.next() * 30.0) as i32,
+                song: r.below(7),
+            });
+        }
+        if *was != near || all.len() > most {
+            all.clear();
+            *was = near;
+            return;
+        }
+        for c in all {
+            c.wait -= dt;
+            if c.wait > 0.0 {
+                continue;
+            }
+            if r.next() < hush * hush * 0.8 {
+                c.wait = r.range(1.0, 4.0);
+                continue;
+            }
+            if r.next() < 0.2 {
+                c.song = r.below(7);
+            }
+            let song = c.song.min(k.sets[c.set].len() - 1);
+            let gain = c.a * r.range(0.85, 1.05);
+            k.play(r, c.set, song, 0.0, 99.0, Opts { rate: w * c.rate, pitch: f * c.pitch, gain, pan: c.pan, lp: c.lp, fin: 0.003, fout: 0.015, ..Opts::default() });
+            c.wait += c.beat / w * r.range(0.985, 1.015);
+            c.left -= 1;
+            if c.left < 0 {
+                c.left = (8.0 + r.next() * 40.0) as i32;
+                c.wait += r.range(0.8, 5.0);
+            }
+        }
+    }
+
+    /// A few single cries, or the long laughing call that starts high and slow, then quickens and dies away.
+    fn gull(&mut self, p: Gull, cue: Cues) {
+        let (r, k) = (&mut self.r, &mut self.k);
+        let Kind::Gull { told } = &mut self.kind else { return };
+        if !std::mem::take(told) && r.next() >= p.activity as f64 * 0.16 * self.dt {
+            return;
+        }
+        let (up, long) = (r.range(0.86, 1.04), r.next() < 0.45);
+        let n = if long { 6 + r.below(6) } else { 1 + r.below(3) };
+        let mut t = 0.0;
+        for i in 0..n {
+            let x = i as f64 / (n - 1).max(1) as f64;
+            let rate = if !long { r.range(0.62, 0.9) } else if i < 2 { 0.6 } else { 0.85 + x * 0.2 };
+            let gain = 0.4 * if long { 1.0 - x * x * 0.6 } else { 1.0 } * r.range(0.85, 1.05);
+            let pitch = up * if long { 1.05 - x * 0.1 } else { r.range(0.96, 1.05) };
+            let cry = k.pick(r, 0, k.sets[0].len());
+            k.play(r, 0, cry, 0.0, 99.0, Opts { delay: t, gain, pitch, rate, fin: 0.006, fout: 0.04, ..Opts::default() });
+            t += k.model(0, cry).dur / rate + if long { 0.03 + 0.05 * (1.0 - x) } else { r.range(0.25, 0.9) };
+        }
+        cue(CueKind::Call { seconds: t as f32 }, 0.0);
     }
 
     /// Bends down whatever stands far over the rest of a fire. A snap is over in a few thousandths of a second,
@@ -846,6 +1128,121 @@ impl Voice {
             let v = s.vary(Opts { delay: h + r.range(0.0, 0.08), rate: 1.0, pitch: s.pitch * r.range(0.8, 1.05), scatter: 0.08, lp: 6500.0, fin: 0.01, ..o }, r.range(0.3, 0.7) * wet * quick, r);
             self.k.burst(r, SUCK, 0.02, v);
         }
+    }
+}
+
+/// `wait` of one that was told to call: far below what waiting alone comes to.
+const CALLED: f64 = -10.0;
+
+struct Bird {
+    habit: usize,
+    set: usize,
+    last: usize,
+    /// The phrases it likes best.
+    own: [usize; 4],
+    pitch: f64,
+    rate: f64,
+    a: f64,
+    lp: f64,
+    pan: f64,
+    wait: f64,
+}
+
+struct Cricket {
+    set: usize,
+    a: f64,
+    pitch: f64,
+    rate: f64,
+    pan: f64,
+    lp: f64,
+    wait: f64,
+    beat: f64,
+    /// Chirps until it stops to listen.
+    left: i32,
+    song: usize,
+}
+
+/// How a kind of bird sings: which voices it can have, phrases in a row and the pause between them (or one whole song),
+/// and the usual seconds between songs. In the order of [`BirdKind`].
+struct Habit {
+    sets: &'static [usize],
+    few: Option<([f64; 2], [f64; 2])>,
+    rest: f64,
+}
+const HABITS: [Habit; 7] = [
+    Habit { sets: &[0, 1], few: Some(([5.0, 10.0], [0.22, 0.5])), rest: 5.0 },
+    Habit { sets: &[2, 3], few: None, rest: 8.0 },
+    Habit { sets: &[4], few: None, rest: 4.0 },
+    Habit { sets: &[5], few: None, rest: 7.0 },
+    Habit { sets: &[6], few: None, rest: 9.0 },
+    Habit { sets: &[7], few: None, rest: 5.0 },
+    Habit { sets: &[8], few: None, rest: 8.0 },
+];
+
+impl Bird {
+    /// Sings, and says for how long.
+    fn sing(&mut self, r: &mut Rng, k: &mut Maker) -> f64 {
+        let g = self.a * r.range(0.8, 1.08);
+        let n = k.sets[self.set].len();
+        let Some((few, gap)) = HABITS[self.habit].few else {
+            if r.next() < 0.45 {
+                self.last = r.below(n);
+            }
+            return self.song(r, k, self.last, 0.0, g);
+        };
+        let mut t = 0.0;
+        for _ in 0..r.range(few[0], few[1]) as usize {
+            // never the same phrase twice running
+            for _ in 0..50 {
+                let p = if r.next() < 0.75 { self.own[r.below(4)] } else { r.below(n) };
+                if p != self.last || n < 2 {
+                    self.last = p;
+                    break;
+                }
+            }
+            let g = g * r.range(0.75, 1.05);
+            t += self.song(r, k, self.last, t, g);
+            t += r.range(gap[0], gap[1]);
+        }
+        t
+    }
+
+    /// One song, note by note: every note gets its own small change of pitch, speed and strength, and one that is
+    /// repeated in a row may be sung one time more or fewer.
+    fn song(&self, r: &mut Rng, k: &mut Maker, i: usize, from: f64, g: f64) -> f64 {
+        const MOST: usize = 64;
+        let up = self.pitch * r.range(0.992, 1.008);
+        let note = |r: &mut Rng, delay: f64, rate: f64, k: f64| Opts { delay, rate, pitch: up * r.range(0.997, 1.003), gain: g * k, pan: self.pan, lp: self.lp, fin: 0.003, fout: 0.006, ..Opts::default() };
+        let cuts = k.model(self.set, i).cut.len().min(MOST);
+        if cuts == 0 {
+            let rate = self.rate * r.range(0.97, 1.03);
+            let o = note(r, from, rate, 1.0);
+            k.play(r, self.set, i, 0.0, 99.0, o);
+            return k.model(self.set, i).dur / rate;
+        }
+        // for each run of one note: where it begins, how many there are, and how many are sung this time
+        let mut runs = [(0, 0, 0); MOST];
+        let (mut found, mut a) = (0, 0);
+        while a < cuts {
+            let cut = &k.model(self.set, i).cut;
+            let there = cut[a..cuts].iter().take_while(|c| c[2] == cut[a][2]).count();
+            let sung = if there > 2 { (there + r.below(3) - 1).max(2) } else { there };
+            runs[found] = (a, there, sung);
+            found += 1;
+            a += there;
+        }
+        let mut t = from;
+        for &(a, there, sung) in &runs[..found] {
+            for n in 0..sung {
+                let [begins, ends, _] = k.model(self.set, i).cut[a + n.min(there - 1)];
+                let rate = self.rate * r.range(0.975, 1.025);
+                let loud = r.range(0.84, 1.06);
+                let o = note(r, t, rate, loud);
+                k.play(r, self.set, i, begins, ends - begins, o);
+                t += (ends - begins) / rate;
+            }
+        }
+        t - from
     }
 }
 
