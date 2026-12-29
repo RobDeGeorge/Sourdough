@@ -81,6 +81,9 @@ struct Leg {
     /// On arrival, take the oars, row through these x, z points and step out.
     #[serde(default)]
     row: Vec<[f32; 2]>,
+    /// Into the boat by walking or swimming against her, and out of her with a jump, wherever that leads: no E.
+    #[serde(default)]
+    by_foot: bool,
     /// On arrival, take the sword from its place and strike the practice post: twice lightly, once with all one has.
     #[serde(default)]
     strike: bool,
@@ -863,8 +866,17 @@ fn drive(
             Some(false)
         } else if run.passed < leg.row.len() {
             if *mode != MoveMode::Row {
-                intent.interact = every(0.5);
-                (run.rowing > 5.0).then_some(false)
+                if leg.by_foot {
+                    let here = motion.feet();
+                    let boat = things.iter().filter(|(n, _)| n.contains("Rowboat")).map(|(_, t)| t.translation());
+                    if let Some(boat) = boat.min_by(|a, b| a.distance_squared(here).total_cmp(&b.distance_squared(here))) {
+                        intent.look_along((boat - here).with_y(0.0));
+                    }
+                    intent.travel.z = 1.0;
+                } else {
+                    intent.interact = every(0.5);
+                }
+                (run.rowing > if leg.by_foot { 15.0 } else { 5.0 }).then_some(false)
             } else {
                 // The one that is being rowed: on the island an old one lies ashore by the lagoon too.
                 let here = motion.feet();
@@ -892,6 +904,15 @@ fn drive(
                     run.passed += 1;
                 }
                 None
+            }
+        } else if leg.by_foot {
+            // Nothing held, or one would walk straight into her again.
+            intent.travel = Vec3::ZERO;
+            if *mode == MoveMode::Row {
+                intent.jump = every(0.5);
+                None
+            } else {
+                Some(true)
             }
         } else if *mode == MoveMode::Row {
             // Still gliding in: keep asking to be let off.

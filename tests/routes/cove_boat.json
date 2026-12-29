@@ -1,0 +1,71 @@
+{
+ "area": "twinmoon_cove",
+ "legs": [
+  {
+   "name": "step into the boat from the dock, row to the beach, jump out",
+   "to": [
+    0.45,
+    -13.4
+   ],
+   "expect": "reach",
+   "from": [
+    -0.6,
+    1.2,
+    -11.0
+   ],
+   "row": [
+    [
+     4,
+     -22
+    ],
+    [
+     14,
+     -24
+    ],
+    [
+     12,
+     -12
+    ],
+    [
+     8,
+     -5
+    ]
+   ],
+   "by_foot": true
+  },
+  {
+   "name": "wade against her side, row out, jump overboard",
+   "to": [
+    8,
+    -2.5
+   ],
+   "expect": "reach",
+   "row": [
+    [
+     12,
+     -12
+    ],
+    [
+     14,
+     -24
+    ]
+   ],
+   "by_foot": true
+  },
+  {
+   "name": "swim off, swim back against her, row on",
+   "to": [
+    17,
+    -24
+   ],
+   "expect": "reach",
+   "row": [
+    [
+     8,
+     -22
+    ]
+   ],
+   "by_foot": true
+  }
+ ]
+}
