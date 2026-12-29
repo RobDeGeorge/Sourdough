@@ -14,7 +14,6 @@ use crate::state::AppState;
 use crate::switches::Switches;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // werewolf.rs says which, once he moves
 pub enum Mood {
     #[default]
     Stands,
@@ -169,7 +168,7 @@ fn arrive(from: Vec3, ear: Vec3, hill: Option<Vec3>) -> Vec<(&'static str, f32, 
     if let Some(hill) = hill {
         let round = from.distance(hill) + hill.distance(ear);
         // With the hill beside him or beside us it is one sound and no answer.
-        if round - straight > 0.35 * PACE {
+        if round - straight > 0.3 * PACE {
             all.push(("howl_back", 0.6 * howl_after(round), hill, round / PACE));
         }
     }

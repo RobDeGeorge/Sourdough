@@ -1090,7 +1090,7 @@ impl<C: BaseAudioContext> Synth<C> {
         let (rate, cents) = (self.dice.rand(3.0, 5.0), self.gain(170.0));
         let mut waver = self.shiver(rate);
         waver.connect(&cents);
-        let mut beat = self.tone(OscillatorType::Square, f * 0.5);
+        let beat = self.tone(OscillatorType::Square, f * 0.5);
         beat.connect(&half);
         half.connect(uneven.gain());
         for (at, q, g) in [(150.0, 1.2, 0.20), (410.0, 2.6, 0.62), (880.0, 3.2, 0.50), (1700.0, 2.5, 0.22)] {
@@ -1099,7 +1099,7 @@ impl<C: BaseAudioContext> Synth<C> {
         chain(&[&v, to]);
         let mut all = vec![beat];
         for by in [1.0, 1.017] {
-            let mut o = self.tone(OscillatorType::Sawtooth, f * by);
+            let o = self.tone(OscillatorType::Sawtooth, f * by);
             o.frequency().set_value_at_time(f * by, t).linear_ramp_to_value_at_time(f * by * 1.16, t + long * 0.55).linear_ramp_to_value_at_time(f * by * 0.86, end);
             chain(&[&o, &self.gain(0.5), &uneven]);
             all.push(o);

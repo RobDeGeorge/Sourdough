@@ -1,22 +1,343 @@
-//! The werewolf, grey and starved, two metres tall. The model is `assets/things/werewolf.glb`, one skin on bones,
-//! and brings its gaits along: `stand`, `stalk` on two legs, `four` on hands and feet (`models/werewolf/real`).
-//! When and where he shows himself is not decided yet: until then he only comes when a picture calls him.
+//! The werewolf, grey and starved, two metres tall. By night he stands at the edge of the woods and watches, follows
+//! at a distance, and is gone when somebody comes near. He only frightens: he touches nobody.
+//! The model is `assets/things/werewolf.glb`, one skin on bones, and brings its gaits along: `stand`, `stalk` on two
+//! legs, `four` on hands and feet. What is heard of him is in `prowl.rs`. Where trees and ground are he asks each time
+//! anew, for both can be moved while the game runs.
 
+use avian3d::prelude::*;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::gltf::Gltf;
+use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 use serde::Deserialize;
 
-use crate::area::InArea;
+use super::day::Now;
+use super::grove::Growing;
+use super::origin::{Origin, Shifted};
+use super::prowl::{Howl, Mood, Prowl};
+use super::pseudo_rand;
+use super::tiles::{Land, Plan, Raw};
+use super::timber::Timber;
+use super::water::Sea;
+use crate::area::{CurrentArea, InArea};
+use crate::player::{Player, PlayerCamera};
 use crate::state::AppState;
+use crate::switches::Switches;
 
 const FILE: &str = "things/werewolf.glb";
+const GAITS: [&str; 3] = ["stand", "stalk", "four"];
+/// Metres to a round of each gait, as its feet go in the model.
+const STRIDE: [f32; 3] = [f32::MAX, 0.78, 2.88];
+
+/// Nearer than this and he is off.
+const NEAR: f32 = 18.0;
+/// He watches from between these.
+const CLOSE: f32 = 26.0;
+const WIDE: f32 = 48.0;
+/// Whoever is further off is followed.
+const FOLLOW: f32 = 50.0;
+/// As far as trees are looked for.
+const WOODS: f32 = 62.0;
+/// Whoever is so far off does not see him go.
+const LOST: f32 = 100.0;
+/// Up to his eyes.
+const HEAD: f32 = 1.65;
+/// Metres a second: walking, following, and away.
+const STALKS: f32 = 0.7;
+const RUNS: f32 = 5.0;
+const FLEES: f32 = 9.0;
+
+/// His eyes by the bone of his head, whose y runs along the snout. `eyes.py` beside the model reads them from the file.
+const EYES: [Vec3; 2] = [Vec3::new(-0.039, 0.1378, 0.0450), Vec3::new(0.039, 0.1378, 0.0450)];
+/// They stand out of the lids by so much, are so large at least, and never smaller on the screen than this share of the way.
+const SHINES: (f32, f32, f32) = (0.011, 0.0068, 0.00075);
+
+/// A trunk: where it comes out of the ground, and half its thickness.
+#[derive(Clone, Copy, Debug)]
+struct Trunk {
+    at: Vec2,
+    wide: f32,
+}
+
+trait Woods {
+    /// How high dry ground is there.
+    fn ground(&self, at: Vec2) -> Option<f32>;
+    /// Whether nothing solid lies between two points, trunks apart.
+    fn open(&self, from: Vec3, to: Vec3) -> bool;
+}
+
+/// Who he watches.
+#[derive(Clone, Copy)]
+struct Prey {
+    eye: Vec3,
+    looks: Vec3,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Does {
+    /// Nowhere. So many seconds yet.
+    Away(f32),
+    Watches,
+    Goes(Vec2),
+    /// Out of sight, in a hurry or not.
+    Leaves(bool),
+}
+
+#[derive(Debug)]
+struct He {
+    does: Does,
+    at: Vec3,
+    /// Radians about y; 0 looks to -z.
+    faces: f32,
+    prowl: Prowl,
+    speed: f32,
+    /// Seconds that he is there, was looked at in all and just now, sees nobody, and gets no further.
+    here: f32,
+    seen: f32,
+    stared: f32,
+    blind: f32,
+    stuck: f32,
+    howls: f32,
+    dice: u32,
+}
+
+fn ahead(faces: f32) -> Vec2 {
+    Vec2::new(-faces.sin(), -faces.cos())
+}
+
+fn facing(way: Vec2) -> f32 {
+    (-way.x).atan2(-way.y)
+}
+
+/// Whether a trunk stands across the way between two points.
+fn trunk_between(trunks: &[Trunk], from: Vec2, to: Vec2) -> bool {
+    let way = to - from;
+    let long = way.length_squared().max(1e-6);
+    trunks.iter().any(|t| {
+        let share = ((t.at - from).dot(way) / long).clamp(0.0, 1.0);
+        (from + way * share).distance(t.at) < t.wide
+    })
+}
+
+/// Whether one point is seen from another over the lie of the land and between the trunks.
+fn sees(woods: &impl Woods, trunks: &[Trunk], from: Vec3, to: Vec3) -> bool {
+    let over = |k: i32| {
+        let p = from.lerp(to, k as f32 / 12.0);
+        woods.ground(p.xz()).is_none_or(|g| g < p.y)
+    };
+    !trunk_between(trunks, from.xz(), to.xz()) && (1..12).all(over) && woods.open(from, to)
+}
+
+impl He {
+    fn new(wait: f32) -> Self {
+        Self { does: Does::Away(wait), at: Vec3::ZERO, faces: 0.0, prowl: Prowl::default(), speed: 0.0, here: 0.0, seen: 0.0, stared: 0.0, blind: 0.0, stuck: 0.0, howls: 150.0, dice: 5 }
+    }
+
+    fn there(&self) -> bool {
+        !matches!(self.does, Does::Away(_))
+    }
+
+    fn luck(&mut self) -> f32 {
+        self.dice = self.dice.wrapping_add(1);
+        pseudo_rand(self.dice.wrapping_mul(6151))
+    }
+
+    fn away(&mut self) {
+        self.does = Does::Away(110.0 + 190.0 * self.luck());
+        self.howls = self.howls.max(18.0 + 14.0 * self.luck());
+    }
+
+    /// Whether anything of him can be seen from there. In doubt, yes.
+    fn shows(&self, woods: &impl Woods, trunks: &[Trunk], prey: &Prey) -> bool {
+        let to = self.at - prey.eye;
+        if to.length() > LOST {
+            return false;
+        }
+        // What is behind one's back.
+        if to.normalize_or(Vec3::Y).dot(prey.looks) < 0.3 {
+            return false;
+        }
+        let side = to.xz().normalize_or(Vec2::X).perp() * 0.6;
+        [(Vec2::ZERO, 1.9), (Vec2::ZERO, 0.9), (side, 1.2), (-side, 1.2)].iter().any(|(off, high)| sees(woods, trunks, prey.eye, self.at + Vec3::new(off.x, *high, off.y)))
+    }
+
+    /// Beside a trunk among others, from where he sees them. `hidden`: and where they do not see him come.
+    fn post(&mut self, woods: &impl Woods, trunks: &[Trunk], prey: &Prey, hidden: bool) -> Option<Vec2> {
+        let eye = prey.eye.xz();
+        let mut best: Option<(f32, Vec2)> = None;
+        for trunk in trunks {
+            let off = trunk.at - eye;
+            let far = off.length();
+            if !(CLOSE + 2.0..WIDE).contains(&far) || trunks.iter().filter(|t| t.at.distance(trunk.at) < 14.0).count() < 3 {
+                continue;
+            }
+            let way = off / far;
+            if hidden && way.dot(prey.looks.xz().normalize_or(Vec2::X)) > 0.25 {
+                continue;
+            }
+            let side = if self.luck() < 0.5 { 1.0 } else { -1.0 };
+            let at = trunk.at + way.perp() * side * (trunk.wide + 0.45) + way * 0.5;
+            let Some(foot) = woods.ground(at) else { continue };
+            let level = [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].iter().all(|d| woods.ground(at + *d).is_some_and(|g| (g - foot).abs() < 0.7));
+            if !level || trunks.iter().any(|t| t.at.distance(at) < t.wide + 0.35) {
+                continue;
+            }
+            // At the edge, so few trunks before him; not too far, and seldom the same.
+            let before = trunks.iter().filter(|t| (t.at - at).dot(way) < 0.0 && t.at.distance(at) < 14.0).count() as f32;
+            let score = before * 2.0 + (far - 33.0).abs() * 0.25 + self.at.xz().distance(at) * if hidden { 0.0 } else { 0.15 } + 6.0 * self.luck();
+            if best.is_none_or(|b| score < b.0) && sees(woods, trunks, Vec3::new(at.x, foot + HEAD, at.y), prey.eye) {
+                best = Some((score, at));
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    /// One moment. `night`: whether he may be here at all. Says whence he howls, if he does.
+    fn step(&mut self, woods: &impl Woods, trunks: &[Trunk], prey: &Prey, night: bool, dt: f32) -> Option<Vec3> {
+        let mut howl = None;
+        if night {
+            self.howls -= dt;
+        }
+        if let Does::Away(wait) = &mut self.does {
+            *wait -= dt;
+            let due = *wait < 0.0;
+            if self.howls < 0.0 {
+                self.howls = 240.0 + 200.0 * self.luck();
+                let way = Vec2::from_angle(self.luck() * std::f32::consts::TAU) * 170.0;
+                howl = Some(prey.eye + Vec3::new(way.x, 8.0, way.y));
+            }
+            if !night || !due {
+                return howl;
+            }
+            let Some(at) = self.post(woods, trunks, prey, true) else {
+                self.does = Does::Away(3.0);
+                return howl;
+            };
+            let Some(high) = woods.ground(at) else { return howl };
+            self.at = Vec3::new(at.x, high, at.y);
+            self.faces = facing(prey.eye.xz() - at);
+            (self.here, self.seen, self.stared, self.blind, self.stuck, self.speed) = default();
+            self.prowl.mood = Mood::Stands;
+            self.does = Does::Watches;
+            return howl;
+        }
+        self.here += dt;
+        let (to, far) = ((prey.eye - self.at).xz(), self.at.distance(prey.eye));
+        let shows = self.shows(woods, trunks, prey);
+        let looked = shows && (self.at + Vec3::Y - prey.eye).normalize_or(Vec3::Y).dot(prey.looks) > 0.86;
+        self.stared = if looked { self.stared + dt } else { 0.0 };
+        self.seen += if looked { dt } else { 0.0 };
+        let leaves = matches!(self.does, Does::Leaves(_));
+        if far < NEAR {
+            self.does = Does::Leaves(true);
+        } else if !leaves && (!night || self.seen > 45.0 || self.here > 420.0) {
+            self.does = Does::Leaves(false);
+        }
+        let (mut want, mut speed, mut look) = (None, 0.0, to);
+        match self.does {
+            Does::Away(_) => {}
+            Does::Watches => {
+                self.blind = if far > FOLLOW || !sees(woods, trunks, self.at + Vec3::Y * HEAD, prey.eye) { self.blind + dt } else { 0.0 };
+                if self.blind > 3.0 {
+                    self.blind = 0.0;
+                    match self.post(woods, trunks, prey, false) {
+                        Some(at) => self.does = Does::Goes(at),
+                        None if !shows && self.here > 20.0 => self.away(),
+                        None => {}
+                    }
+                }
+            }
+            Does::Goes(at) => {
+                let left = at - self.at.xz();
+                let long = left.length();
+                let hurry = long > 13.0 || (self.prowl.mood == Mood::Runs && long > 5.0);
+                if long < 0.35 || self.stuck > 2.0 || (at - prey.eye.xz()).length() < CLOSE - 4.0 {
+                    self.does = Does::Watches;
+                } else if hurry {
+                    (want, speed) = (Some(left / long), RUNS);
+                } else if self.stared < 0.7 || self.stared > 7.0 {
+                    // Caught on the way he stands still, as if he were a tree.
+                    (want, speed) = (Some(left / long), STALKS);
+                }
+                // Round them, not past them.
+                if let Some(way) = &mut want
+                    && far < CLOSE
+                {
+                    let off = -to.normalize_or(Vec2::X);
+                    *way = (*way - off * way.dot(off).min(0.0) + off * 0.3).normalize_or(off);
+                }
+            }
+            Does::Leaves(hurry) => {
+                if !shows && far > 21.0 && self.here > 1.0 {
+                    self.away();
+                    return howl;
+                }
+                let hurry = hurry || self.prowl.mood == Mood::Runs;
+                (want, speed) = (Some(-to.normalize_or(Vec2::X)), if hurry { FLEES } else { STALKS * 1.3 });
+                if self.stuck > 2.0 {
+                    self.does = Does::Leaves(true);
+                }
+            }
+        }
+        let was = self.at;
+        if let Some(way) = want
+            && let Some(way) = self.round(woods, trunks, way)
+        {
+            look = way;
+            self.speed += (speed - self.speed).clamp(-9.0 * dt, 7.0 * dt);
+            // He goes where he faces, so his feet do not slide sideways.
+            let aside = ahead(self.faces).dot(way).max(0.0);
+            let next = self.at.xz() + ahead(self.faces).lerp(way, 0.5).normalize_or(way) * self.speed * aside * dt;
+            if let Some(high) = woods.ground(next) {
+                self.at = Vec3::new(next.x, high, next.y);
+            }
+        } else {
+            self.speed = 0.0;
+        }
+        let went = self.at.xz().distance(was.xz());
+        self.stuck = if want.is_some() && went < 0.1 * dt { self.stuck + dt } else { 0.0 };
+        let mood = match (want.is_some(), speed > 2.0) {
+            (false, _) => Mood::Stands,
+            (_, false) => Mood::Stalks,
+            _ => Mood::Runs,
+        };
+        if mood != self.prowl.mood {
+            self.prowl.mood = mood;
+        }
+        self.prowl.rounds += went / STRIDE[mood as usize];
+        // He turns as he goes; watching, only when they have gone well round him.
+        let by = (facing(look) - self.faces + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+        let turn = match mood {
+            Mood::Stands if by.abs() < 0.06 => 0.0,
+            Mood::Stands => 0.9,
+            Mood::Stalks => 1.8,
+            Mood::Runs => 4.5,
+        };
+        self.faces += by.clamp(-turn * dt, turn * dt);
+        howl
+    }
+
+    /// The way he means, or the next one that is free.
+    fn round(&self, woods: &impl Woods, trunks: &[Trunk], way: Vec2) -> Option<Vec2> {
+        let from = self.at.xz();
+        [0.0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6].into_iter().map(|a| Vec2::from_angle(a).rotate(way)).find(|way| {
+            let next = from + way * 1.8;
+            let clear = trunks.iter().all(|t| {
+                let on = (t.at - from).dot(*way).clamp(0.0, 1.8);
+                // Already beside it, he may well go on, only not into it.
+                (from + way * on).distance(t.at) > t.wide + 0.3 || (t.at - from).dot(*way) < 0.0
+            });
+            let up = |p: Vec2| woods.ground(p).map(|g| g - self.at.y);
+            clear && up(next).is_some_and(|by| by.abs() < 2.0) && up(from + way * 0.6).is_some() && woods.open(self.at + Vec3::Y * 0.9, Vec3::new(next.x, self.at.y + 0.9 + up(next).unwrap_or(0.0).max(0.0), next.y))
+        })
+    }
+}
 
 /// Where he is wanted for a picture, and in which moment of which gait.
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct Call {
-    /// Where his feet are.
+    /// Where his feet are; the ground itself says how high, if it is within a metre and a half.
     pub at: [f32; 3],
     /// Degrees; 0 looks to -z.
     #[serde(default)]
@@ -36,10 +357,28 @@ fn standing() -> String {
 pub struct Called(pub Option<Call>);
 
 #[derive(Resource)]
-struct File(Handle<Gltf>);
+struct Wolf {
+    file: Handle<Gltf>,
+    he: He,
+    trunks: Vec<Trunk>,
+    /// Seconds until trees are looked for again.
+    look: f32,
+    /// Pictures he has been drawn in under the ground, so that nothing waits for him when he comes.
+    warm: u32,
+    share: [f32; 3],
+    time: f32,
+}
 
 #[derive(Component)]
 struct Werewolf;
+
+/// What an animal's eye throws back at night to whoever it looks at. It lights nothing.
+#[derive(Component)]
+struct Shine;
+
+/// On the thing that plays his gaits: which of them is which, and how long.
+#[derive(Component)]
+struct Gaits([(AnimationNodeIndex, f32); 3]);
 
 pub struct WerewolfPlugin;
 
@@ -47,21 +386,29 @@ impl Plugin for WerewolfPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Called>()
             .add_observer(whole)
-            .add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<File>())
-            .add_systems(Update, (come, pose).chain().run_if(in_state(AppState::Playing).and_then(|called: Res<Called>| called.0.is_some())));
+            .add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Wolf>())
+            .add_systems(OnEnter(AppState::Building), send_for)
+            .add_systems(Update, (come, live, pose, shine).chain().run_if(resource_exists::<Wolf>.and_then(resource_exists::<CurrentArea>).and_then(in_state(AppState::Playing))));
     }
 }
 
-fn come(mut commands: Commands, called: Res<Called>, file: Option<Res<File>>, assets: Res<AssetServer>, gltfs: Res<Assets<Gltf>>, mut here: Query<&mut Transform, With<Werewolf>>) {
-    let (Some(call), Some(file)) = (&called.0, file) else {
-        commands.insert_resource(File(assets.load(FILE)));
+fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
+    if area.id != "island_cove" || !switches.on("werewolf") {
         return;
-    };
-    let place = Transform::from_translation(call.at.into()).with_rotation(Quat::from_rotation_y(call.faces.to_radians()));
-    if let Ok(mut at) = here.single_mut() {
-        at.set_if_neq(place);
-    } else if let Some(scene) = gltfs.get(&file.0).and_then(|gltf| gltf.scenes.first()) {
-        commands.spawn((InArea, Name::new("Werewolf"), Werewolf, WorldAssetRoot(scene.clone()), place, Visibility::Inherited));
+    }
+    commands.insert_resource(Wolf { file: assets.load(FILE), he: He::new(50.0), trunks: vec![], look: 0.0, warm: 0, share: [1.0, 0.0, 0.0], time: 0.0 });
+}
+
+/// Pictures and walks of others are not disturbed; one that wants him says so.
+fn free() -> Option<f32> {
+    if cfg!(feature = "autotest") { std::env::var("MINDTIDE_WEREWOLF").ok().and_then(|s| s.parse().ok()) } else { Some(50.0) }
+}
+
+fn come(mut commands: Commands, wolf: Res<Wolf>, gltfs: Res<Assets<Gltf>>, here: Query<(), With<Werewolf>>) {
+    if here.is_empty()
+        && let Some(scene) = gltfs.get(&wolf.file).and_then(|gltf| gltf.scenes.first())
+    {
+        commands.spawn((InArea, Name::new("Werewolf"), Werewolf, WorldAssetRoot(scene.clone()), Transform::from_xyz(0.0, -400.0, 0.0), Visibility::Hidden));
     }
 }
 
@@ -74,39 +421,313 @@ fn whole(ready: On<WorldInstanceReady>, wolves: Query<(), With<Werewolf>>, child
     }
 }
 
-/// Holds him still in the moment asked for.
+struct Around<'a, 'w, 's> {
+    land: Option<(&'a Land, &'a Plan, &'a Assets<Raw>)>,
+    off: Vec2,
+    level: f32,
+    space: &'a SpatialQuery<'w, 's>,
+    solid: &'a SpatialQueryFilter,
+}
+
+impl Woods for Around<'_, '_, '_> {
+    fn ground(&self, at: Vec2) -> Option<f32> {
+        let (land, plan, raws) = self.land?;
+        Some(land.spot(plan, raws, at + self.off)?.high).filter(|high| *high > self.level + 0.4)
+    }
+
+    fn open(&self, from: Vec3, to: Vec3) -> bool {
+        let Ok((way, far)) = Dir3::new_and_length(to - from) else { return true };
+        self.space.cast_ray(from, way, far, true, self.solid).is_none()
+    }
+}
+
+/// The trunks round a place, one ball of each at the height of a hip.
+fn trunks(balls: impl Iterator<Item = Vec4>, woods: &impl Woods) -> Vec<Trunk> {
+    let mut all: Vec<Trunk> = vec![];
+    for ball in balls.filter(|b| b.w > 0.13) {
+        let at = ball.xz();
+        if !woods.ground(at).is_some_and(|g| (0.7..1.7).contains(&(ball.y - g))) {
+            continue;
+        }
+        if let Some(same) = all.iter_mut().find(|t| t.at.distance(at) < t.wide.max(ball.w) + 0.3) {
+            if ball.w > same.wide {
+                *same = Trunk { at, wide: ball.w };
+            }
+        } else {
+            all.push(Trunk { at, wide: ball.w });
+        }
+    }
+    all
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn live(
+    mut wolf: ResMut<Wolf>,
+    called: Res<Called>,
+    sea: Sea,
+    (land, plans, raws): (Option<Res<Land>>, Option<Res<Assets<Plan>>>, Option<Res<Assets<Raw>>>),
+    (origin, area, now): (Res<Origin>, Res<CurrentArea>, Option<Res<Now>>),
+    space: SpatialQuery,
+    time: Res<Time>,
+    (eye, body): (Single<&Transform, With<PlayerCamera>>, Query<Entity, With<Player>>),
+    (grown, trees): (Option<Res<Growing>>, Query<(&Timber, &GlobalTransform)>),
+    mut shifts: MessageReader<Shifted>,
+    mut howls: MessageWriter<Howl>,
+    here: Option<Single<(Entity, &mut Transform, &mut Visibility), (With<Werewolf>, Without<PlayerCamera>)>>,
+    mut commands: Commands,
+) {
+    let _watch = super::survey::watch("werewolf");
+    let wolf = &mut *wolf;
+    let moved: Vec3 = shifts.read().map(|s| s.0).sum();
+    wolf.he.at -= moved;
+    wolf.trunks.iter_mut().for_each(|t| t.at -= moved.xz());
+    if let Does::Goes(to) = &mut wolf.he.does {
+        *to -= moved.xz();
+    }
+    let Some(here) = here else { return };
+    let (me, mut at, mut shown) = here.into_inner();
+    let dt = time.delta_secs().min(0.05);
+    wolf.time += dt;
+    let solid = SpatialQueryFilter::from_mask(LayerMask::DEFAULT).with_excluded_entities(body.iter());
+    let level = sea.level().or(area.def.water_level_y).unwrap_or(-1000.0);
+    let woods = Around { land: land.as_deref().and_then(|l| Some((l, plans.as_deref()?.get(&l.plan)?, raws.as_deref()?))), off: origin.patterns(), level, space: &space, solid: &solid };
+    if let Some(call) = &called.0 {
+        let place = Vec3::from(call.at);
+        let high = woods.ground(place.xz()).filter(|g| (g - place.y).abs() < 1.5).unwrap_or(place.y);
+        *at = Transform::from_translation(place.with_y(high)).with_rotation(Quat::from_rotation_y(call.faces.to_radians()));
+        shown.set_if_neq(Visibility::Inherited);
+        return;
+    }
+    // Under the ground before anybody's eyes: what draws him is built then, and not when he first shows himself.
+    if wolf.warm < 30 {
+        wolf.warm += 1;
+        *at = Transform::from_translation(eye.translation - Vec3::Y * 30.0);
+        shown.set_if_neq(if wolf.warm < 30 { Visibility::Inherited } else { Visibility::Hidden });
+        return;
+    }
+    let Some(first) = free() else { return };
+    if first < 50.0 && wolf.he.here == 0.0 && let Does::Away(wait) = &mut wolf.he.does {
+        *wait = wait.min(first);
+    }
+    let night = now.as_ref().is_some_and(|n| n.dark() > 0.95);
+    // Neither indoors nor from the air, nor to somebody who swims.
+    let outside = area.room_at(eye.translation).is_none() && woods.ground(eye.translation.xz()).is_some_and(|g| eye.translation.y - g < 4.0);
+    if !night && !wolf.he.there() {
+        return;
+    }
+    wolf.look -= dt;
+    if wolf.look < 0.0 {
+        wolf.look = 3.0;
+        // From the middle between them, so that he has trees round him too.
+        let round = if wolf.he.there() { eye.translation.lerp(wolf.he.at, 0.5) } else { eye.translation };
+        let grown = grown.iter().flat_map(|g| g.wood(round, WOODS));
+        let stood = trees.iter().filter(|(_, at)| at.translation().distance(round) < WOODS + 30.0).flat_map(|(t, at)| t.near(&at.compute_transform(), round, WOODS).collect::<Vec<_>>());
+        wolf.trunks = trunks(grown.chain(stood), &woods);
+    }
+    let prey = Prey { eye: eye.translation, looks: *eye.forward() };
+    let was = wolf.he.does;
+    if (outside || wolf.he.there())
+        && let Some(from) = wolf.he.step(&woods, &wolf.trunks, &prey, night, dt)
+    {
+        howls.write(Howl { at: from });
+    }
+    let he = &wolf.he;
+    if std::mem::discriminant(&was) != std::mem::discriminant(&he.does) {
+        debug!("werewolf: {:?} at {:.1}, {:.1} m off, {} trunks", he.does, he.at, he.at.distance(prey.eye), wolf.trunks.len());
+        #[cfg(feature = "autotest")]
+        println!("      werewolf: {:?} at {:.1}, {:.1} m off, {} trunks", he.does, he.at, he.at.distance(prey.eye), wolf.trunks.len());
+    }
+    shown.set_if_neq(if he.there() { Visibility::Inherited } else { Visibility::Hidden });
+    if !he.there() {
+        commands.entity(me).remove::<Prowl>();
+        return;
+    }
+    commands.entity(me).insert(he.prowl);
+    // On hands and feet he lies as the ground does; upright he stands straight.
+    let way = ahead(he.faces) * 0.7;
+    let lean = match (woods.ground(he.at.xz() + way), woods.ground(he.at.xz() - way)) {
+        (Some(a), Some(b)) => ((a - b) / 1.4).atan() * wolf.share[2],
+        _ => 0.0,
+    };
+    *at = Transform::from_translation(he.at).with_rotation(Quat::from_rotation_y(he.faces) * Quat::from_rotation_x(lean));
+}
+
+/// His gaits run by the way he goes, one fading into the other. For a picture he is held in the moment asked for.
+#[allow(clippy::type_complexity)]
 fn pose(
     mut commands: Commands,
+    mut wolf: ResMut<Wolf>,
     called: Res<Called>,
-    file: Option<Res<File>>,
+    time: Res<Time>,
     (gltfs, clips): (Res<Assets<Gltf>>, Res<Assets<AnimationClip>>),
     mut graphs: ResMut<Assets<AnimationGraph>>,
     wolves: Query<Entity, With<Werewolf>>,
-    children: Query<&Children>,
-    mut players: Query<&mut AnimationPlayer>,
-    mut shown: Local<Option<(Entity, Call)>>,
+    (children, names): (Query<&Children>, Query<&Name>),
+    mut players: Query<(&mut AnimationPlayer, Option<&Gaits>)>,
+    (mut meshes, mut looks): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
 ) {
-    let (Some(call), Some(gltf)) = (&called.0, file.and_then(|f| gltfs.get(&f.0))) else { return };
-    let Some(player) = wolves.iter().flat_map(|w| children.iter_descendants(w)).find(|e| players.contains(*e)) else { return };
-    if shown.as_ref().is_some_and(|(who, what)| *who == player && what == call) {
-        return;
-    }
-    let Some(clip) = gltf.named_animations.get(call.gait.as_str()) else {
-        warn!("the werewolf has no gait called {}", call.gait);
-        *shown = Some((player, call.clone()));
+    let Some(who) = wolves.iter().flat_map(|w| children.iter_descendants(w)).find(|e| players.contains(*e)) else { return };
+    let Ok((mut plays, gaits)) = players.get_mut(who) else { return };
+    let Some(gaits) = gaits else {
+        let Some(gltf) = gltfs.get(&wolf.file) else { return };
+        let mut graph = AnimationGraph::new();
+        let root = graph.root;
+        let all = GAITS.map(|name| {
+            let clip = gltf.named_animations.get(name)?;
+            Some((graph.add_clip(clip.clone(), 1.0, root), clips.get(clip)?.duration()))
+        });
+        let [Some(a), Some(b), Some(c)] = all else { return };
+        for (node, _) in [a, b, c] {
+            plays.play(node).set_weight(0.0).pause();
+        }
+        if let Some(head) = wolves.iter().flat_map(|w| children.iter_descendants(w)).find(|e| names.get(*e).is_ok_and(|n| n.as_str() == "Head")) {
+            let ball = meshes.add(Sphere::new(1.0).mesh().uv(10, 8));
+            let look = looks.add(StandardMaterial { base_color: LinearRgba::rgb(1.5, 0.66, 0.09).into(), unlit: true, ..default() });
+            for at in EYES {
+                let at = Transform::from_translation(at + Vec3::Y * SHINES.0).with_scale(Vec3::splat(SHINES.1));
+                commands.spawn((ChildOf(head), Shine, Mesh3d(ball.clone()), MeshMaterial3d(look.clone()), at, NotShadowCaster, NotShadowReceiver, NoFrustumCulling));
+            }
+        }
+        commands.entity(who).insert((AnimationGraphHandle(graphs.add(graph)), Gaits([a, b, c])));
         return;
     };
-    let (Some(long), Ok(mut plays)) = (clips.get(clip).map(AnimationClip::duration), players.get_mut(player)) else { return };
-    let (graph, node) = AnimationGraph::from_clip(clip.clone());
-    commands.entity(player).insert(AnimationGraphHandle(graphs.add(graph)));
-    plays.stop_all();
-    plays.play(node).seek_to(long * call.share.clamp(0.0, 1.0)).pause();
-    *shown = Some((player, call.clone()));
+    if called.0.is_none() && !wolf.he.there() {
+        return;
+    }
+    let mut shares = [wolf.time / 4.0, wolf.he.prowl.rounds, wolf.he.prowl.rounds];
+    if let Some(call) = &called.0 {
+        let which = GAITS.iter().position(|g| *g == call.gait).unwrap_or(0);
+        shares = [call.share.clamp(0.0, 0.9999); 3];
+        wolf.share = [0, 1, 2].map(|i| f32::from(i == which));
+    } else {
+        let (now, by) = (wolf.he.prowl.mood as usize, time.delta_secs() / 0.35);
+        for (i, share) in wolf.share.iter_mut().enumerate() {
+            *share = (*share + if i == now { by } else { -by }).clamp(0.0, 1.0);
+        }
+    }
+    for ((node, long), (share, round)) in gaits.0.iter().zip(wolf.share.iter().zip(shares)) {
+        if let Some(plays) = plays.animation_mut(*node) {
+            plays.set_weight(*share).seek_to(long * round.rem_euclid(1.0));
+        }
+    }
+}
+
+/// How much an eye throws back to somebody, by how straight it looks at them.
+fn glint(straight: f32) -> f32 {
+    ((straight - 0.62) / 0.25).clamp(0.0, 1.0)
+}
+
+fn shine(wolf: Res<Wolf>, now: Option<Res<Now>>, eye: Single<&Transform, (With<PlayerCamera>, Without<Shine>)>, bones: Query<&GlobalTransform>, mut shines: Query<(&ChildOf, &mut Transform), With<Shine>>) {
+    let dark = now.map_or(0.0, |n| n.dark());
+    // Now and then he blinks.
+    let open = f32::from(wolf.time.rem_euclid(5.3) > 0.14 && (wolf.time + 1.9).rem_euclid(8.7) > 0.12);
+    for (on, mut at) in &mut shines {
+        let Ok(head) = bones.get(on.parent()) else { continue };
+        let to = eye.translation - head.translation();
+        let much = glint((head.rotation() * Vec3::Y).dot(to.normalize_or(Vec3::Y))) * dark * open;
+        let size = Vec3::splat(SHINES.1.max(to.length() * SHINES.2) * much);
+        if at.scale != size {
+            at.scale = size;
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A slope with a wood on its north half.
+    struct Slope;
+
+    impl Woods for Slope {
+        fn ground(&self, at: Vec2) -> Option<f32> {
+            Some(10.0 + at.x * 0.05)
+        }
+        fn open(&self, _: Vec3, _: Vec3) -> bool {
+            true
+        }
+    }
+
+    fn wood() -> Vec<Trunk> {
+        (0..160).map(|i| Trunk { at: Vec2::new((i / 16) as f32 * 7.0 + 3.0 * pseudo_rand(i) + 20.0, (i % 16) as f32 * 7.0 - 56.0 + 3.0 * pseudo_rand(i + 900)), wide: 0.4 }).collect()
+    }
+
+    fn prey(x: f32, z: f32, looks: Vec3) -> Prey {
+        Prey { eye: Vec3::new(x, 11.7 + x * 0.05, z), looks }
+    }
+
+    const DT: f32 = 1.0 / 60.0;
+
+    #[test]
+    fn he_comes_behind_ones_back_watches_and_flees() {
+        let (woods, trunks) = (Slope, wood());
+        let mut he = He::new(1.0);
+        let off = prey(-5.0, 0.0, Vec3::NEG_X);
+        for _ in 0..600 {
+            he.step(&woods, &trunks, &off, true, DT);
+        }
+        assert_eq!(he.does, Does::Watches);
+        let far = he.at.distance(off.eye);
+        assert!((CLOSE..WIDE + 2.0).contains(&far), "{far}");
+        assert!(ahead(he.faces).dot((off.eye - he.at).xz().normalize()) > 0.99);
+        // They walk up to him.
+        let (mut least, mut eye) = (f32::MAX, off.eye);
+        for _ in 0..1800 {
+            let way = (he.at - eye).with_y(0.0).normalize_or(Vec3::X);
+            eye += way * 4.0 * DT;
+            he.step(&woods, &trunks, &Prey { eye, looks: way }, true, DT);
+            if !he.there() {
+                break;
+            }
+            least = least.min(he.at.distance(eye));
+        }
+        assert!(!he.there(), "{he:?}");
+        assert!(least > NEAR - 3.0, "came as near as {least}");
+    }
+
+    #[test]
+    fn he_follows_and_never_comes_near_nor_through_a_tree() {
+        let (woods, trunks) = (Slope, wood());
+        let mut he = He::new(1.0);
+        let (mut went, mut was, mut runs) = (0.0, None::<Vec3>, false);
+        for i in 0..60 * 100 {
+            // Along the edge of the wood, away from him, looking ahead.
+            let z = -50.0 + 1.4 * i as f32 * DT;
+            let there = he.there();
+            he.step(&woods, &trunks, &prey(-5.0, z.min(50.0), Vec3::Z), true, DT);
+            if he.there() && there {
+                went += was.map_or(0.0, |w: Vec3| w.distance(he.at));
+                assert!(was.is_none_or(|w| w.distance(he.at) < 0.3), "jumped at {i}");
+                assert!(he.at.distance(prey(-5.0, z.min(50.0), Vec3::Z).eye) > NEAR);
+                assert!(trunks.iter().all(|t| t.at.distance(he.at.xz()) > t.wide), "in a trunk at {i}");
+                runs |= he.prowl.mood == Mood::Runs;
+            }
+            was = he.there().then_some(he.at);
+        }
+        assert!(went > 8.0 && runs, "went {went}");
+    }
+
+    #[test]
+    fn he_goes_with_the_night_and_is_never_seen_to_vanish() {
+        let (woods, trunks) = (Slope, wood());
+        let mut he = He::new(0.0);
+        he.step(&woods, &trunks, &prey(-5.0, 0.0, Vec3::NEG_X), false, DT);
+        assert!(!he.there(), "by day");
+        he.step(&woods, &trunks, &prey(-5.0, 0.0, Vec3::NEG_X), true, DT);
+        assert!(he.there());
+        for _ in 0..60 * 240 {
+            let eye = prey(-5.0, 0.0, Vec3::X);
+            let look = Prey { looks: (he.at - eye.eye).normalize(), ..eye };
+            let shown = he.shows(&woods, &trunks, &look);
+            let at = he.at;
+            he.step(&woods, &trunks, &look, false, DT);
+            if !he.there() {
+                assert!(!shown || at.distance(eye.eye) > 40.0, "vanished in plain sight, {:.0} m off", at.distance(eye.eye));
+                return;
+            }
+        }
+        panic!("still there: {he:?}");
+    }
 
     #[test]
     fn a_picture_can_call_him_with_no_more_than_a_place() {
