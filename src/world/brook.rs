@@ -419,6 +419,13 @@ const SHIP: f32 = 7.5;
 /// From further off nobody sees into the water.
 const SEEN_INTO: f32 = 70.0;
 
+/// Whether anything of the ship can be in the picture, whatever its shape: 75 degrees to every side.
+fn in_picture(eye: &Transform, ship: Vec3) -> bool {
+    let to = ship - eye.translation;
+    let far = to.length();
+    far < SHIP + 1.0 || eye.forward().angle_between(to) - (SHIP / far).asin() < 75f32.to_radians()
+}
+
 impl Mirrored {
     /// Whether the ship is in it or close over it, both in the water's own axes.
     fn has(&self, ship: Vec3) -> bool {
@@ -433,7 +440,7 @@ fn look_in(
     mut sheets: Query<(&Mirrored, &ChildOf, &MeshMaterial3d<BrookMaterial>, &mut Visibility)>,
     mut paints: ResMut<Assets<BrookMaterial>>,
 ) {
-    let ship = ships.iter().map(|at| at.translation).find(|at| at.distance(eye.translation) < SEEN_INTO);
+    let ship = ships.iter().map(|at| at.translation).find(|at| at.distance(eye.translation) < SEEN_INTO && in_picture(&eye, *at));
     for (sheet, water, paint, mut shown) in &mut sheets {
         let Ok(water) = waters.get(water.parent()) else { continue };
         let ship = ship.filter(|at| sheet.has(at - water.translation));
@@ -1036,6 +1043,15 @@ mod tests {
         line.extend((0..40).map(|i| Vec3::new(-1.5 + i as f32 * 0.5, 0.98, 0.0)));
         let edge = (0..48).map(|k| Vec2::from_angle(-k as f32 / 48.0 * std::f32::consts::TAU) * 5.0).collect();
         Stream { line, deep: vec![], mouth: None, spring: None, pool: Still { middle: Vec3::new(0.0, 0.98, 0.0), edge, rings: vec![] } }
+    }
+
+    #[test]
+    fn a_ship_behind_ones_back_is_not_paid_for() {
+        let eye = Transform::from_xyz(0.0, 2.0, 0.0).looking_to(Vec3::X, Vec3::Y);
+        assert!(in_picture(&eye, Vec3::new(20.0, 0.0, 0.0)) && in_picture(&eye, Vec3::new(10.0, 0.0, 20.0)));
+        // Standing under her wing one may still see some of her.
+        assert!(in_picture(&eye, Vec3::new(-5.0, 1.0, 0.0)));
+        assert!(!in_picture(&eye, Vec3::new(-20.0, 0.0, 0.0)));
     }
 
     #[test]
