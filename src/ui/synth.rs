@@ -9,7 +9,7 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use super::nature::{FADES, Foot, GONE, Nature, Steady, Takes};
+use super::nature::{FADES, Foot, GONE, HOLDS, Nature, Steady, Takes};
 use web_audio_api::context::BaseAudioContext;
 use web_audio_api::node::{AudioBufferSourceNode, AudioNode, AudioScheduledSourceNode, BiquadFilterNode, BiquadFilterType, DistanceModelType, GainNode, OscillatorNode, OscillatorType, PannerNode, PanningModelType};
 use web_audio_api::{AudioBuffer, AudioParam};
@@ -168,6 +168,8 @@ pub struct Synth<C: BaseAudioContext> {
     nature: Option<Nature>,
     voices: Option<wild_sound::Voices>,
     pub(super) its: HashMap<&'static str, Steady>,
+    /// Until when our rain, roof and wind go on beside the engine's: `HOLDS`.
+    yields: [f64; 3],
     /// Those just switched off, and when they may go: `Steady::fades`.
     fading: (Vec<(f64, Nature)>, Vec<(f64, Steady)>),
     /// Beds that can be the engine's: where its voice goes in, and all that ours is made of.
@@ -389,6 +391,7 @@ impl<C: BaseAudioContext> Synth<C> {
             nature: None,
             voices: None,
             its: HashMap::new(),
+            yields: [0.0; 3],
             fading: Default::default(),
             parts: HashMap::new(),
             fire: Rc::new(fire),
@@ -902,7 +905,7 @@ impl<C: BaseAudioContext> Synth<C> {
         if takes == self.takes {
             return;
         }
-        self.takes = takes;
+        let was = std::mem::replace(&mut self.takes, takes);
         if takes.mixer() != self.nature.is_some() {
             if let Some(old) = self.nature.take() {
                 old.fades(self.now);
@@ -910,7 +913,14 @@ impl<C: BaseAudioContext> Synth<C> {
             }
             if takes.mixer() {
                 let seed = self.seed();
-                self.nature = Nature::new(&self.ctx, &self.out, seed).inspect_err(|e| bevy::log::error!("the sound engine: {e}; ours goes on")).ok();
+                self.nature = Nature::new(&self.ctx, &self.out, seed, self.now).inspect_err(|e| bevy::log::error!("the sound engine: {e}; ours goes on")).ok();
+            }
+        }
+        // Making it took a while: ours counts from here.
+        self.now = self.now.max(self.ctx.current_time());
+        for (until, new) in self.yields.iter_mut().zip([takes.rain && !was.rain, takes.roof && !was.roof, takes.wind && !was.wind]) {
+            if new {
+                *until = self.now + HOLDS;
             }
         }
         self.steadies();
@@ -936,11 +946,14 @@ impl<C: BaseAudioContext> Synth<C> {
                     self.fading.1.push((self.now + GONE, old));
                 }
             } else if !self.its.contains_key(name)
-                && let Some(it) = self.voices.as_ref().and_then(|v| Steady::new(&self.ctx, v, kind, self.seed(), loud, &**into))
+                && let Some(it) = self.voices.as_ref().and_then(|v| Steady::new(&self.ctx, v, kind, self.seed(), loud, &**into, self.now))
             {
                 self.its.insert(name, it);
+                ours.gain().cancel_scheduled_values(self.now).set_target_at_time(0.0, self.now + HOLDS, FADES);
             }
-            ours.gain().set_target_at_time(if self.its.contains_key(name) { 0.0 } else { 1.0 }, self.now, FADES);
+            if !self.its.contains_key(name) {
+                ours.gain().cancel_scheduled_values(self.now).set_target_at_time(1.0, self.now, FADES);
+            }
         }
     }
 
@@ -984,8 +997,9 @@ impl<C: BaseAudioContext> Synth<C> {
         if let Some(nature) = &mut self.nature {
             let its = self.takes;
             nature.air(&a, its, self.hollow, |name| times(&self.told, name));
-            for (its, much) in [(its.rain, &mut a.rain), (its.roof, &mut a.roof), (its.wind, &mut a.wind)] {
-                if its {
+            for ((its, much), until) in [(its.rain, &mut a.rain), (its.roof, &mut a.roof), (its.wind, &mut a.wind)].into_iter().zip(self.yields) {
+                // What is no number would stop ours for good.
+                if its && (self.now >= until || !much.is_finite()) {
                     *much = 0.0;
                 }
             }
