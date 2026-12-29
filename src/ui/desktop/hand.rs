@@ -10,6 +10,7 @@ use bevy::input::mouse::MouseButtonInput;
 use bevy::input::touch::TouchPhase;
 use bevy::window::WindowResolution;
 
+use super::super::curtain::Waiting;
 use super::*;
 
 type Step = Box<dyn FnMut(&mut World, u32) -> bool + Send + Sync>;
@@ -42,6 +43,9 @@ impl Plugin for HandPlugin {
         let steps = match which.as_str() {
             "again" => again(),
             "hair" => hair(),
+            // The same minute with the page shut and with it open: whose is what is slow after a start?
+            "idle" => minute(false),
+            "sit" => minute(true),
             _ => first(),
         };
         app.insert_resource(Hand { steps, at: 0, turn: 0, window, last: None, doing: "starting", times: vec![], wrong: 0 }).init_resource::<Before>().add_systems(First, go);
@@ -319,6 +323,31 @@ fn first() -> Vec<Step> {
         see("and leaves all as it was", |w| w.resource::<Kept>().folk == *before(w)),
         wait(400),
     ]);
+    all
+}
+
+fn minute(open: bool) -> Vec<Step> {
+    // Somebody has been made already, or the page opens by itself.
+    let mut all = vec![Box::new(|world: &mut World, _| matches!(*world.resource::<Panel>(), Panel::None)) as Step];
+    if open {
+        all.push(Box::new(|world, _| {
+            *world.resource_mut::<Panel>() = Panel::Person;
+            true
+        }));
+    }
+    for i in 0..18 {
+        let (says, mut since) = (&*Box::leak(format!("{:02} to {:02} s", i * 5, i * 5 + 5).into_boxed_str()), None);
+        all.push(doing(says));
+        all.push(Box::new(move |world, _| {
+            let over = since.get_or_insert_with(Instant::now).elapsed().as_secs_f32() >= 5.0;
+            if over {
+                let card = world.get_resource::<Waiting>().is_none_or(Waiting::over);
+                let cpu = std::fs::read_to_string("/proc/self/stat").unwrap_or_default().rsplit(") ").next().map(|s| s.split(' ').skip(11).take(2).filter_map(|n| n.parse::<u64>().ok()).sum::<u64>());
+                info!("STATE {says}: card has all {card}, somebody stands {}, processor ticks so far {}", world.resource::<Figure>().ready, cpu.unwrap_or(0));
+            }
+            over
+        }));
+    }
     all
 }
 
