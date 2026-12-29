@@ -43,14 +43,21 @@ def not_let_in(host):
          "no agent opens the link or tries another way in. What runs on kora goes on there, the rest waits", BUSY)
 
 
+ASKED_FOR = ("zion",)  # the owner's own machine: ours only while it is written down that they gave it to us
+
+
 def away(host):
-    """Why this machine is not ours at the moment, or nothing. One file on kora for all of us, scripts/zion away: as long as
-    it lies there nobody logs in there, not even to see whether the machine is free."""
+    """Why this machine is not ours at the moment, or nothing. Two files on kora for all of us, written by scripts/zion away and
+    back: as long as .zion-away lies there nobody logs in, not even to see whether the machine is free. And zion is shut as well
+    when .zion-back is missing: the first file got lost once, and a build went there against the owner's word (29 December)."""
     try:
         with open(os.path.join(WORK, f".{host}-away")) as f:
             return f.read().strip() or "nobody wrote down why"
     except FileNotFoundError:
-        return ""
+        pass
+    if host in ASKED_FOR and not os.path.exists(os.path.join(WORK, f".{host}-back")):
+        return f'nobody wrote down that the owner gave it back: scripts/zion back {host} "their words, and when"'
+    return ""
 
 
 def not_away(host):
