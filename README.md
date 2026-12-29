@@ -11,8 +11,7 @@
   <a href="#what-is-in-the-dough">What is in it</a> ·
   <a href="#starting-it">Starting it</a> ·
   <a href="#state">State</a> ·
-  <a href="AGENTS.md">Rules of the crew</a> ·
-  <a href="BOARD.md">Board</a>
+  <a href="AGENTS.md">Rules of the crew</a>
 </p>
 
 <p align="center">
