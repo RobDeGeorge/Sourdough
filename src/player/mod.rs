@@ -157,7 +157,8 @@ fn move_player(
     // With no sea, only a fall out of the world counts as lost.
     let sea = water.level().unwrap_or(NO_SEA);
     let before = *motion;
-    let jump = std::mem::take(&mut intent.jump);
+    // Whoever rows gets out with a jump: `world/boat.rs` takes that one.
+    let jump = *mode != MoveMode::Row && std::mem::take(&mut intent.jump);
     let crouch = std::mem::take(&mut intent.crouch);
     player.previous = before.pos + Vec3::Y * (HALF_HEIGHT - before.half());
     if *mode != MoveMode::Walk {

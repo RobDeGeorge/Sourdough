@@ -20,8 +20,8 @@ from land import Land, curve, mix, smooth
 
 ACROSS = float(os.environ.get("ISLAND", 450))  # metres, 300 to 600
 WITHOUT = set(filter(None, os.environ.get("LEAVE_OUT", "").split(",")))
-# What is not in the game for everybody yet: LAND_WITH=lab. Its pit would lie open while the switch `lab` is off.
-WITH = set(filter(None, os.environ.get("LAND_WITH", "").split(",")))
+# The laboratory's pit belongs to the island since the 06:30 bus of 28 December. LAND_WITH= (nothing) leaves it out, for a game with the switch `lab` off.
+WITH = set(filter(None, os.environ.get("LAND_WITH", "lab").split(",")))
 assert WITH <= {"lab"}, WITH
 assert WITHOUT <= {"hill", "stream", "lagoon", "dunes", "cape"}, WITHOUT
 SIZE = 1024
@@ -80,9 +80,9 @@ KEPT = {"fallenpine": ((-92, -36), 5.5), "seaview": ((-142, 27), 12), "outlook":
         "ledge1": ((-113, -175), 4), "ledge2": ((-54, -172), 4), "ledge3": ((-107.5, -147), 4),
         "steps1": ((-147, -6.5), 6), "steps2": ((-155, -6.5), 6), "steps3": ((-163, -6.5), 6), "steps4": ((-171, -6.5), 5),
         "camp": ((126, -219.8), 7), "giants": ((-148, -158), 15), "pile": ((-147, -182), 10), "monolith": ((-120, -128), 7),
-        "well": ((161.0, -135.5), 3.2)}
-# Note 58: a well on the islet in the lagoon. Level so far round it, above the highest tide (0.52).
-WELL_WIDE, WELL_HIGH = 3.0, 0.95
+        "well": ((161.0, -135.5), 4.35)}
+# Notes 58 and 80: a well on the islet in the lagoon, 8 m across with its flags. Level so far round it, above the highest tide (0.52).
+WELL_WIDE, WELL_HIGH = 5.8, 0.95
 # Note 60: the lane of the course from the clearing down the slope, docs/plans/course.py: from, to, and half as wide as
 # is kept free. Many rounds without a name, for nobody is to `tp` to them.
 COURSE, COURSE_WIDE = ((-64.0, -60.0), (-120.1, -70.2)), 3.3
@@ -492,10 +492,10 @@ def lab(land):
 def well(land):
     """The top of the islet made level for the well, and turf round it down to the sand."""
     (x, y), _ = KEPT["well"]
-    if not near(land, x, y, 12):
+    if not near(land, x, y, 15):
         return
     d = np.hypot(land.x - x, land.y - y) + land.noise(4, 2, 109) * 0.5
-    land.z = mix(np.maximum(land.z, mix(land.z, WELL_HIGH, smooth(6.5, 3.6, d))), WELL_HIGH + land.noise(3, 2, 110) * 0.02, smooth(WELL_WIDE + 0.8, WELL_WIDE - 0.2, d))
+    land.z = mix(np.maximum(land.z, mix(land.z, WELL_HIGH, smooth(9.6, 6.4, d))), WELL_HIGH + land.noise(3, 2, 110) * 0.02, smooth(WELL_WIDE + 0.8, WELL_WIDE - 0.2, d))
 
 
 def steps(land):

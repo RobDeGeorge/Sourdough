@@ -20,7 +20,7 @@ struct Air {
     screens: array<vec4<f32>, 4>,      // what stands in that light: the middle, w reach sideways
     screens_tall: vec4<f32>,           // the reach upwards of each, 0 if unused
     house: vec4<f32>,                  // its middle x and z, then cos and sin of its turn
-    house_up: vec4<f32>,               // floor, ceiling, how many rooms
+    house_up: vec4<f32>,               // floor, ceiling, how many rooms; w 1 if nothing is to be drawn first though it could be: painted_depth.wesl
     rooms: array<vec4<f32>, 6>,        // west, east, south, north side, from the middle
     room_light: array<vec4<f32>, 6>,   // what wanders about in each
     lamp_rooms: array<vec4<f32>, 6>,   // which room each lamp is in, -1 outdoors
@@ -53,7 +53,21 @@ fn corner(p: vec2<f32>) -> f32 {
 @if(!LARGE)
 fn corner(p: vec2<f32>) -> f32 { return hash2(p); }
 
+// The same numbers from a picture made at the start, `corners` in src/world/painted.rs: at each point the four corners of
+// the square that begins there. It repeats after 2048 squares, `AGAIN` there; up to 1024 from the middle they are the very numbers of `corner`.
+@if(CORNER_MAP) @group(constants::MATERIAL_BIND_GROUP) @binding(105) var corner_map: texture_2d<f32>;
+@if(CORNER_MAP)
+fn noise2(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = p - i;
+    let u = f * f * (3.0 - 2.0 * f);
+    let four = textureLoad(corner_map, vec2<i32>(i) & vec2<i32>(2047), 0);
+    let two = mix(four.xz, four.yw, u.x);
+    return mix(two.x, two.y, u.y) * 2.0 - 1.0;
+}
+
 // Smooth value noise, -1..1, one feature per unit.
+@if(!CORNER_MAP)
 fn noise2(p: vec2<f32>) -> f32 {
     let i = floor(p);
     let f = p - i;

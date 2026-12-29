@@ -143,6 +143,9 @@ impl AudioWorkletProcessor for Going {
 
 /// How soon one of its sounds comes and goes when it is switched, as `set_target_at_time` counts; ours do it in the same time.
 pub const FADES: f64 = 0.2;
+/// So much longer ours goes on when one of the engine's takes its place, for that has to begin first. Without it
+/// there was a hole of ten decibels for nearly half a second.
+pub const HOLDS: f64 = 0.3;
 /// By then nothing is left to hear of one that fades.
 pub const GONE: f64 = 2.0;
 
@@ -159,12 +162,13 @@ pub struct Steady {
 }
 
 impl Steady {
-    pub fn new(ctx: &impl BaseAudioContext, voices: &wild_sound::Voices, kind: wild_sound::Kind, seed: u32, loud: f32, to: &dyn AudioNode) -> Option<Self> {
-        let told = Arc::new(Told { state: SILENT.into(), ..Default::default() });
+    pub fn new(ctx: &impl BaseAudioContext, voices: &wild_sound::Voices, kind: wild_sound::Kind, seed: u32, loud: f32, to: &dyn AudioNode, now: f64) -> Option<Self> {
+        // At once, and not only when the air is next told of.
+        let told = Arc::new(Told { state: HEARD.into(), ..Default::default() });
         let options = AudioWorkletNodeOptions { number_of_inputs: 0, number_of_outputs: 1, output_channel_count: vec![2], parameter_data: Default::default(), processor_options: (voices.voice(kind, seed)?, told.clone()), audio_node_options: Default::default() };
         let node = AudioWorkletNode::new::<Going>(ctx, options);
         let into = ctx.create_gain();
-        comes(&into, loud, ctx.current_time());
+        comes(&into, loud, now);
         node.connect(&into);
         into.connect(to);
         Some(Self { into, told, crest: f64::NEG_INFINITY })
@@ -246,13 +250,13 @@ fn loud(level: f32) -> f32 {
 
 impl Nature {
     /// Takes a tenth of a second or so.
-    pub fn new(ctx: &impl BaseAudioContext, to: &dyn AudioNode, seed: u32) -> Result<Self, String> {
+    pub fn new(ctx: &impl BaseAudioContext, to: &dyn AudioNode, seed: u32, now: f64) -> Result<Self, String> {
         let (control, mixer) = start(ctx.sample_rate() as u32, seed).map_err(|e| format!("{e:?}"))?;
         let wanted = Arc::new(AtomicBool::new(true));
         let options = AudioWorkletNodeOptions { number_of_inputs: 0, number_of_outputs: 1, output_channel_count: vec![2], parameter_data: Default::default(), processor_options: (mixer, wanted.clone()), audio_node_options: Default::default() };
         let node = AudioWorkletNode::new::<Player>(ctx, options);
         let into = ctx.create_gain();
-        comes(&into, LOUDER, ctx.current_time());
+        comes(&into, LOUDER, now);
         node.connect(&into);
         into.connect(to);
         Ok(Self { control, into, wanted, rain: None, roof: None, wind: None, feet: None, space: Space::OpenAir })
@@ -365,6 +369,47 @@ mod tests {
 
     fn storm() -> Air {
         Air { facing: [0.0, 0.0, -1.0], sea_way: [1.0, 0.0, 0.0], sea: 0.3, wind: 0.8, grass: 0.8, rain: 1.0, roof: 0.6, fire: 0.8, fire_way: [0.6, -0.4, -0.7], ..Default::default() }
+    }
+
+    /// How soon each is there when it is asked for, in tenths of a second, against what it is later on.
+    #[test]
+    #[ignore = "a listing"]
+    fn how_soon() {
+        let (quiet, all) = (Air { facing: [0.0, 0.0, -1.0], sea_way: [1.0, 0.0, 0.0], fire_way: [0.3, -0.4, -0.86], wave_due: f32::INFINITY, ..Default::default() }, ALL);
+        for (name, air) in [("rain", Air { rain: 1.0, ..quiet }), ("roof", Air { roof: 1.0, ..quiet }), ("wind", Air { wind: 0.9, ..quiet }), ("fire", Air { fire: 0.8, ..quiet }), ("brook", Air { brook: 0.8, ..quiet }), ("fall", Air { fall: 0.5, ..quiet })] {
+            let mut s = Synth::new(OfflineAudioContext::new(2, RATE * 6, RATE as f32), 11);
+            s.nature(all);
+            s.air(air);
+            println!("{name}: {:?}", tenths(s)[..15].iter().map(|d| d.round()).collect::<Vec<_>>());
+        }
+    }
+
+    /// Decibels in each tenth of a second, against the last three seconds.
+    fn tenths(s: Synth<OfflineAudioContext>) -> Vec<f32> {
+        let mut ctx = s.ctx;
+        let all = ctx.start_rendering_sync();
+        let level = |d: &[f32]| 10.0 * (d.iter().map(|v| v * v).sum::<f32>() / d.len() as f32).max(1e-12).log10();
+        let l = all.get_channel_data(0);
+        let later = level(&l[l.len() - RATE * 3..]);
+        l.chunks(RATE / 10).map(|d| level(d) - later).collect()
+    }
+
+    #[test]
+    fn ours_goes_on_until_the_new_rain_is_there() {
+        let storm = Air { rain: 1.0, wave_due: f32::INFINITY, ..storm() };
+        let mut s = Synth::new(OfflineAudioContext::new(2, RATE * 9, RATE as f32), 11);
+        s.air(storm);
+        for (at, takes) in [(3.0, ALL), (4.5, Takes::default())] {
+            s.at(at);
+            s.nature(takes);
+            // As the game does, again and again.
+            for n in 0..30 {
+                s.at(at + n as f64 * 0.05);
+                s.air(storm);
+            }
+        }
+        let heard = tenths(s);
+        assert!(heard[25..60].iter().all(|d| (-6.0..6.0).contains(d)), "a hole or a bang: {:?}", &heard[25..60]);
     }
 
     fn feet(what: &'static str) -> Foot {
