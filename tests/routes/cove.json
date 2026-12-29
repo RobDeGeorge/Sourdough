@@ -367,6 +367,7 @@
     1.2,
     -11.0
    ],
+   "into_boat": true,
    "to": [
     0.45,
     -13.4
@@ -382,6 +383,7 @@
   },
   {
    "name": "row round to the beach",
+   "into_boat": true,
    "to": [
     0.45,
     -13.4

@@ -87,6 +87,10 @@ struct Leg {
     /// Instead of `to`: straight away from the rowboat, so many metres, on whichever side of her one is.
     #[serde(default)]
     leave_boat: Option<f32>,
+    /// Into the boat: standing in her counts, and so does sitting at her oars, for since note 91 a step on to her boards
+    /// takes one there, often before the place itself is reached.
+    #[serde(default)]
+    into_boat: bool,
     /// On arrival, take the sword from its place and strike the practice post: twice lightly, once with all one has.
     #[serde(default)]
     strike: bool,
@@ -1110,7 +1114,8 @@ fn drive(
     let goal = Vec3::new(to[0], motion.pos.y, to[1]);
     let left = Vec2::from(leg.to).distance(motion.pos.xz()) + (leg.through.len() - run.past) as f32;
     let time_limit = TIME_LIMIT + leg.through.len() as f32;
-    let arrived = left < ARRIVED;
+    let seated = leg.into_boat && *mode == MoveMode::Row;
+    let arrived = left < ARRIVED || seated;
     // A step down into something afloat is longer at low water: land first.
     if arrived && leg.afloat && motion.ground.is_none() && *swim == Swim::No && run.elapsed < time_limit {
         intent.travel = Vec3::ZERO;
@@ -1133,7 +1138,8 @@ fn drive(
     }
 
     let feet = motion.feet();
-    let height_ok = leg.height.is_none_or(|h| (h + if leg.afloat { sea.tide.height } else { 0.0 } - feet.y).abs() < 0.35);
+    // Whoever sits lower than they would stand is no less in her.
+    let height_ok = seated || leg.height.is_none_or(|h| (h + if leg.afloat { sea.tide.height } else { 0.0 } - feet.y).abs() < 0.35);
     let ok = !panel.0
         && height_ok
         && run.walled.0 >= leg.walls
@@ -1151,6 +1157,13 @@ fn drive(
         if ok { "ok  " } else { "FAIL" },
         leg.name, leg.expect, feet.x, feet.y, feet.z, run.furthest, run.aside, left, run.elapsed
     );
+    if leg.climb {
+        let water = |at: Vec3| sea.here(at).map_or(0.0, |(_, level)| level) - sea.tide.height;
+        println!("      water over its middle: {:.2} where they are, {:.2} where they began; {:?}", water(motion.pos), water(run.start), *swim);
+    }
+    if leg.into_boat {
+        println!("      {}", if seated { "at the oars already" } else { "stands in her" });
+    }
     run.elapsed = 0.0;
     run.heard.clear();
     asks.write_batch(leg.ask.iter().cloned());
