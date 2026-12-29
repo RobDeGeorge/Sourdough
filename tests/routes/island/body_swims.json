@@ -2,10 +2,10 @@
  "area": "island_cove",
  "legs": [
   {
-   "name": "swim out",
+   "name": "wait for the body, swimming",
    "to": [
     -6.0,
-    -30.0
+    -26.0
    ],
    "expect": "reach",
    "look": [
@@ -17,6 +17,26 @@
     -6.0,
     -1.2,
     -17.0
+   ],
+   "afloat": true,
+   "height": -1.48
+  },
+  {
+   "name": "swim on",
+   "to": [
+    -6.0,
+    -37.0
+   ],
+   "expect": "reach",
+   "look": [
+    -6,
+    0.0,
+    -60
+   ],
+   "from": [
+    -6.0,
+    -1.2,
+    -24.0
    ],
    "afloat": true,
    "height": -1.48

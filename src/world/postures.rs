@@ -154,7 +154,7 @@ pub fn swims(yaw: f32, pitch: f32, along: f32, stroke: f32, eye: Vec3, water: &d
         let treads = neck + upright * Vec3::new(s * (0.33 + 0.10 * (stroke * TAU).sin()), -0.33 + 0.03 * (stroke * TAU).cos(), -0.27);
         let mut pulls = eye + sight * (pull * Vec3::new(s, 1.0, 1.0));
         if let Some(level) = water(pulls) {
-            let out = (level + 0.045 - pulls.y).max(0.0) * over * smooth(-0.12, 0.0, eye.y - level);
+            let out = (level + 0.012 - pulls.y).max(0.0) * over * smooth(-0.12, 0.0, eye.y - level);
             pulls.y += out.min(0.35);
         }
         plan.hands[limb] = Some(treads.lerp(pulls, along));
@@ -364,7 +364,7 @@ mod tests {
     #[test]
     fn swimming_the_hands_come_out_of_the_water_ahead_and_pull_under_it() {
         let hands = |stroke, eye: f32| swims(0.0, -0.2, 1.0, stroke, Vec3::Y * eye, &|_| Some(0.0)).hands.map(|h| h.unwrap());
-        assert!(hands(0.05, 0.14).iter().all(|h| h.y > 0.02 && h.z < -0.35), "{:?}", hands(0.05, 0.14));
+        assert!(hands(0.05, 0.14).iter().all(|h| h.y > 0.0 && h.z < -0.35), "{:?}", hands(0.05, 0.14));
         assert!(hands(0.55, 0.14).iter().all(|h| h.y < -0.1), "{:?}", hands(0.55, 0.14));
         assert!(hands(0.05, -0.5).iter().all(|h| h.y < -0.5), "dived they stay before one");
     }
