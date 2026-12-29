@@ -2383,7 +2383,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             fill = vec3<f32>(1.0, 0.60, 0.26) * fract(cellar_says()) * CELLAR_BACK / (1.0 + 0.055 * dot(from_lamp, from_lamp)) * (1.0 - 0.25 * pbr.N.y) * min(open.x * 1.4, 1.0) * left;
             // The rock has its shade baked in. A body has none and glowed among it: it is lit from where the lamp is, and least
             // on the side turned away.
-            @if(SKINNED) {
+            // The werewolf has numbers of his own.
+            @if(SKINNED)
+            if surface.kind.w != 13.0 {
                 let turned = 0.5 - 0.5 * dot(pbr.N, normalize(from_lamp + vec3<f32>(0.0, 0.0001, 0.0)));
                 var gets = CELLAR_CLOTHES;
                 @if(SKIN) { gets = CELLAR_SKIN; }
