@@ -57,7 +57,9 @@ const FLEES: f32 = 9.0;
 /// His eyes by the bone of his head, whose y runs along the snout. `eyes.py` beside the model reads them from the file.
 const EYES: [Vec3; 2] = [Vec3::new(-0.039, 0.1378, 0.0450), Vec3::new(0.039, 0.1378, 0.0450)];
 /// They stand out of the lids by so much, are so large at least, and never smaller on the screen than this share of the way.
-const SHINES: (f32, f32, f32) = (0.011, 0.0068, 0.0012);
+const SHINES: (f32, f32) = (0.011, 0.0068);
+/// However far off, an eye is no smaller than so many pixels from its middle to its rim, and that far from the middle of his face.
+const PIXELS: (f32, f32) = (1.15, 1.9);
 
 /// A trunk: where it comes out of the ground, and half its thickness.
 #[derive(Clone, Copy, Debug)]
@@ -199,7 +201,9 @@ impl He {
             let before = trunks.iter().filter(|t| (t.at - at).dot(way) < 0.0 && t.at.distance(at) < 14.0).count() as f32;
             // In the moonlight, or nobody would see more of him than his eyes.
             let shade = f32::from(trunk_between(trunks, at + prey.moon * 0.5, at + prey.moon * 22.0));
-            let score = shade * 14.0 + before * 3.0 + (far - 33.0).abs() * 0.25 + self.at.xz().distance(at) * if hidden { 0.0 } else { 0.15 } + 6.0 * self.luck();
+            // And with nothing dark close behind him, or his outline is lost in it.
+            let lost = f32::from(trunk_between(trunks, at + way * 0.5, at + way * 16.0));
+            let score = shade * 14.0 + lost * 7.0 + before * 3.0 + (far - 33.0).abs() * 0.25 + self.at.xz().distance(at) * if hidden { 0.0 } else { 0.15 } + 6.0 * self.luck();
             if best.is_none_or(|b| score < b.0) && sees(woods, trunks, Vec3::new(at.x, foot + HEAD, at.y), prey.eye) {
                 best = Some((score, at));
             }
@@ -363,6 +367,9 @@ pub struct Call {
     /// How far through it, 0 to 1.
     #[serde(default)]
     pub share: f32,
+    /// Not held still: from here he runs away, as he does when one has come too near.
+    #[serde(default)]
+    pub flees: bool,
 }
 
 fn standing() -> String {
@@ -585,7 +592,15 @@ fn live(
     let solid = SpatialQueryFilter::from_mask(LayerMask::DEFAULT).with_excluded_entities(body.iter());
     let level = sea.level().or(area.def.water_level_y).unwrap_or(-1000.0);
     let woods = Around { land: land.as_deref().and_then(|l| Some((l, plans.as_deref()?.get(&l.plan)?, raws.as_deref()?))), off: origin.patterns(), level, space: &space, solid: &solid };
-    if let Some(call) = &called.0 {
+    if let Some(call) = called.0.as_ref().filter(|c| c.flees) {
+        if called.is_changed() {
+            wolf.he.at = Vec3::from(call.at);
+            wolf.he.at.y = woods.ground(wolf.he.at.xz()).unwrap_or(call.at[1]);
+            wolf.he.faces = call.faces.to_radians();
+            (wolf.he.off, wolf.he.stuck, wolf.he.speed, wolf.look) = default();
+            wolf.he.does = Does::Leaves(true);
+        }
+    } else if let Some(call) = &called.0 {
         let place = Vec3::from(call.at);
         let high = woods.ground(place.xz()).filter(|g| (g - place.y).abs() < 20.0).unwrap_or(place.y);
         *at = Transform::from_translation(place.with_y(high)).with_rotation(Quat::from_rotation_y(call.faces.to_radians()));
@@ -691,7 +706,7 @@ fn pose(
         return;
     }
     let mut shares = [wolf.time / 4.0, wolf.he.prowl.rounds, wolf.he.prowl.rounds];
-    if let Some(call) = &called.0 {
+    if let Some(call) = called.0.as_ref().filter(|c| !c.flees) {
         let which = GAITS.iter().position(|g| *g == call.gait).unwrap_or(0);
         shares = [call.share.clamp(0.0, 0.9999); 3];
         wolf.share = [0, 1, 2].map(|i| f32::from(i == which));
@@ -731,17 +746,23 @@ fn glint(straight: f32) -> f32 {
     ((straight - 0.62) / 0.25).clamp(0.0, 1.0)
 }
 
-fn shine(wolf: Res<Wolf>, now: Option<Res<Now>>, eye: Single<&Transform, (With<PlayerCamera>, Without<Shine>)>, bones: Query<&GlobalTransform>, mut shines: Query<(&ChildOf, &mut Transform), With<Shine>>) {
+fn shine(wolf: Res<Wolf>, now: Option<Res<Now>>, eye: Single<(&Transform, &Camera, &Projection), (With<PlayerCamera>, Without<Shine>)>, bones: Query<&GlobalTransform>, mut shines: Query<(&ChildOf, &mut Transform), With<Shine>>) {
     let dark = now.map_or(0.0, |n| n.dark());
+    let (eye, camera, lens) = *eye;
+    let lens = if let Projection::Perspective(lens) = lens { lens.fov } else { 1.0 };
+    let pixel = 2.0 * (lens / 2.0).tan() / camera.physical_viewport_size().map_or(1080.0, |s| s.y.max(1) as f32);
     // Now and then he blinks.
     let open = f32::from(wolf.time.rem_euclid(5.3) > 0.14 && (wolf.time + 1.9).rem_euclid(8.7) > 0.12);
     for (on, mut at) in &mut shines {
         let Ok(head) = bones.get(on.parent()) else { continue };
         let to = eye.translation - head.translation();
         let much = glint((head.rotation() * Vec3::Y).dot(to.normalize_or(Vec3::Y))) * dark * open;
-        let size = Vec3::splat(SHINES.1.max(to.length() * SHINES.2) * much);
-        if at.scale != size {
+        let far = to.length() * pixel;
+        let size = Vec3::splat(SHINES.1.max(far * PIXELS.0) * much);
+        let aside = EYES[1].x.max(far * PIXELS.1).min(0.09).copysign(at.translation.x);
+        if at.scale != size || at.translation.x != aside {
             at.scale = size;
+            at.translation.x = aside;
         }
     }
 }

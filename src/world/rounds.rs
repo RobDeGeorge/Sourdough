@@ -125,7 +125,7 @@ fn go_round(
             let off = origin.here(IVec2::ZERO);
             ships.iter_mut().for_each(|mut ship| ship.park([x + off.x, y, z + off.y, bow]));
         }
-        wolf.0 = spot.wolf.clone();
+        wolf.0 = spot.wolf.clone().filter(|w| !w.flees);
         ask.write(ToGame::Weather { kind: spot.weather });
         ask.write(ToGame::Teleport { pos: spot.pos, target: spot.target, walk: false });
         // The first spot also waits for what still arrives, as the page does.
@@ -164,6 +164,9 @@ fn go_round(
                 *played += TICK;
             }
             at = if at > 0.0 { *played } else { at };
+        }
+        if at > 0.0 && wolf.0.is_none() && spot.wolf.is_some() {
+            wolf.0 = spot.wolf.clone();
         }
         if let Some(after) = spot.chase {
             let (from, him) = rounds.chase.unwrap_or((spot.pos.into(), spot.target.into()));

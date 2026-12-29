@@ -30,6 +30,8 @@ pub type Painted = ExtendedMaterial<StandardMaterial, PaintedLight>;
 const BENDS: f32 = 10.0;
 const BENDS_SKIN: f32 = 11.0;
 const LAB: f32 = 12.0;
+/// The werewolf: by night the moon draws a thin edge round him.
+const EDGED: f32 = 13.0;
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 #[bind_group_data(Variant)]
@@ -424,6 +426,7 @@ pub(super) fn dressed(name: &str, mut base: StandardMaterial, area: &CurrentArea
         n if n.starts_with("PaintSkin") => 6.0,
         // Its vertex colours are light: `LAB_LIGHT` in painted.wesl. What glows by itself or is glass has none.
         n if n.starts_with("Lab_") && !["Lab_Glow", "Lab_Screen", "Lab_Pane", "Lab_Turf"].iter().any(|its| n.starts_with(its)) => LAB,
+        n if n.starts_with("Wolf_") => EDGED,
         _ => 0.0,
     };
     Painted { base, extension }

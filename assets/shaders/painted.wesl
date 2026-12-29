@@ -2287,6 +2287,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             fill += air.moon_color.rgb * vec3<f32>(1.25, 1.1, 0.5) * max(-dot(pbr.N, air.moon.xyz), 0.0) * lets_through;
         }
         out.color = vec4<f32>(out.color.rgb + body * fill * open, out.color.a);
+        if surface.kind.w == 13.0 {
+            // The werewolf by night, or nobody could tell him from the wood: moonlight in the tips of his fur, along his
+            // edge alone, most where he is turned up or to the moon. Fur has two sides, so whichever is seen.
+            let n = in.world_normal * inverseSqrt(max(dot(in.world_normal, in.world_normal), 0.0001));
+            let edge = pow(1.0 - min(abs(dot(n, pbr.V)), 1.0), 3.0);
+            let lit = 0.25 + 0.45 * clamp(n.y, 0.0, 1.0) + 0.60 * clamp(dot(n, air.moon.xyz) * 0.6 + 0.4, 0.0, 1.0);
+            out.color = vec4<f32>(out.color.rgb + air.moon_color.rgb * edge * lit * 0.30 * air.hour.z * smoothstep(0.1, 0.5, open.x), out.color.a);
+        }
         // A thin bright outline where a surface turns away towards the sky.
         let graze = pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0);
         let mirror = sky_at(reflect(-pbr.V, pbr.N) * vec3<f32>(1.0, sign(1.0), 1.0));
