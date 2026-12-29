@@ -69,7 +69,7 @@ follows, and so does the wet edge on the sand.
 ### Sound
 
 - **Made while you play, from noise and a few tones.** No recordings. It depends on what is underfoot, what just hit what, how
-  near the surf is, and whether there is a wall between.
+  near the surf is, and whether you are indoors.
 
 ### Room
 
@@ -99,8 +99,8 @@ again, nothing is compiled.
 
 ## Starting it
 
-    scripts/mt            what the build tool can do
-    scripts/island        makes the island from the cove and `assets/areas/island` (Blender is needed)
+    scripts/mt        what the build tool can do
+    scripts/island    makes the island (needs Blender)
 
 The island's finished files are made by scripts and are not kept here, so a fresh copy needs that step first.
 
