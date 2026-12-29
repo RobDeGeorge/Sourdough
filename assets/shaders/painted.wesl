@@ -133,6 +133,9 @@ fn reaches(lamp: i32, way: vec3<f32>, far: f32, facing: f32) -> f32 {
 const CELLAR_BACK: f32 = 2.1;
 const CELLAR_LAMP: vec3<f32> = vec3<f32>(-1.45, -2.4, 0.96);
 const CELLAR_HATCH: f32 = 1.2;
+// How much of that a body gets, on the side away from the lamp and towards it: its clothes, and its skin, which is far paler than rock.
+const CELLAR_CLOTHES: vec2<f32> = vec2<f32>(0.40, 1.10);
+const CELLAR_SKIN: vec2<f32> = vec2<f32>(0.08, 0.46);
 // And how much of it hangs in the werewolf's fur.
 const CELLAR_EDGE: f32 = 0.26;
 
@@ -2378,6 +2381,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // Under the ground no sky comes in: only what the rock gives back of the lamp there, and less where it is hollow.
             let from_lamp = from_hatch(p) - CELLAR_LAMP;
             fill = vec3<f32>(1.0, 0.60, 0.26) * fract(cellar_says()) * CELLAR_BACK / (1.0 + 0.055 * dot(from_lamp, from_lamp)) * (1.0 - 0.25 * pbr.N.y) * min(open.x * 1.4, 1.0) * left;
+            // The rock has its shade baked in. A body has none and glowed among it: it is lit from where the lamp is, and least
+            // on the side turned away.
+            @if(SKINNED) {
+                let turned = 0.5 - 0.5 * dot(pbr.N, normalize(from_lamp + vec3<f32>(0.0, 0.0001, 0.0)));
+                var gets = CELLAR_CLOTHES;
+                @if(SKIN) { gets = CELLAR_SKIN; }
+                fill *= mix(gets.x, gets.y, turned * turned);
+            }
             // And what falls in at the open hatch, straight down for the most part.
             let up = -from_hatch(p);
             let d2 = max(dot(up, up), 0.15);
