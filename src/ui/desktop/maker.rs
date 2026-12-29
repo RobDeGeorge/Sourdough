@@ -12,7 +12,7 @@ use bevy::ui::UiGlobalTransform;
 use bevy::window::PrimaryWindow;
 
 use super::Panel;
-use super::figure::{Figure, LARGE};
+use super::figure::{CLOSED, Figure, LARGE};
 use super::folk::{BODY, BUILDS, BUILT, DYES, EYES, FACE, FEET, Folk, Garment, HAIR, HANDS, HATS, LEGS, MANES, MOST, Person, SKIN, TONES, looks};
 use super::keep::Kept;
 use super::look::{Theme, bold, font, glass, gold, ink, muted, pearl, rim, window, words};
@@ -574,6 +574,7 @@ pub(super) fn pose(draft: &mut Draft, figure: &mut Figure, asked: &[String]) {
             "front" => figure.turn = 0.0,
             "far" => figure.near = 0.0,
             "near" => figure.near = 1.0,
+            "grip" => draft.who().into_iter().for_each(|who| who.hands.is = CLOSED.into()),
             "min" | "max" => {
                 let to = if word == "max" { 1.0 } else { -1.0 };
                 let all = rows(draft.group);

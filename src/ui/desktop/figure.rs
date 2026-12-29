@@ -96,6 +96,9 @@ const TWEED: Vec3 = Vec3::new(0.105, 0.078, 0.050);
 const OIL: Vec3 = Vec3::new(0.46, 0.235, 0.030);
 const WORK: Vec3 = Vec3::new(0.036, 0.050, 0.082);
 const RUBBER: Vec3 = Vec3::new(0.020, 0.021, 0.022);
+/// Bare hands round a handle: the page offers them to nobody, only pictures of people ask for them (`grip`).
+pub(super) const CLOSED: &str = "closed_hands";
+
 /// Hats (blender/people/kit/hats.py): which, its name in its file, what the file is called after the head, what it was made in, how rough.
 const HATTED: [(&str, &str, &str, Vec3, f32); 5] = [
     ("beanie", "Hat_Beanie", "hat-beanie", Vec3::new(0.10, 0.11, 0.14), 0.95),
@@ -105,7 +108,7 @@ const HATTED: [(&str, &str, &str, Vec3, f32); 5] = [
     ("souwester", "Hat_Souwester", "hat-souwester", Vec3::new(0.42, 0.24, 0.035), 0.42),
 ];
 /// Hair that falls out from under a hat; all other has no room there and is seen only as it is painted on the skin.
-const FALLS: [&str; 4] = ["long", "bob", "tied", "pony"];
+const FALLS: [&str; 1] = ["pony"];
 const LEATHER: Vec3 = Vec3::new(0.105, 0.046, 0.019);
 /// What bare hands were painted in, to be anybody's.
 const HAND: Vec3 = Vec3::splat(0.4);
@@ -114,12 +117,9 @@ const HAIR: Vec3 = Vec3::new(0.115, 0.07, 0.045);
 /// Hair and beards whose hairs are painted: which, its name in its file, what the file is called after the head, the picture
 /// of its hairs, and how much more of them there are than its points can say. Locks are ribbons (blender/people/kit/curls.py),
 /// most other hair ones that lie on the skin (lying.py). Beards are painted into the skin alone (beardskin.py).
-const PAINTED: [(&str, &str, &str, &str, f32); 7] = [
+const PAINTED: [(&str, &str, &str, &str, f32); 4] = [
     ("loose", "Hair_Loose", "loose", "strands", 1.0),
     ("crop", "Hair_Crop", "lying-crop", "streaks", 1.7),
-    ("long", "Hair_Long", "lying-long", "streaks", 1.7),
-    ("tied", "Hair_Tied", "lying-bun", "streaks", 1.7),
-    ("bob", "Hair_Bob", "lying-bob", "streaks", 1.7),
     ("pony", "Hair_Pony", "lying-pony", "streaks", 1.7),
     ("back", "Hair_Back", "lying-back", "streaks", 1.7),
 ];
@@ -168,6 +168,9 @@ pub(super) fn pieces(who: &Person) -> Vec<Piece> {
     if who.hands.is == "leather_gloves" {
         wear(7, 2, "Glove_Rest_L", Dye::None, 0.80);
         wear(8, 2, "Glove_Rest_R", Dye::None, 0.80);
+    } else if who.hands.is == CLOSED {
+        wear(16, 3, "Hand_Grip_L", Dye::Hand, 0.55);
+        wear(17, 3, "Hand_Grip_R", Dye::Hand, 0.55);
     } else {
         wear(9, 3, "Hand_Bare_L", Dye::Hand, 0.55);
         wear(10, 3, "Hand_Bare_R", Dye::Hand, 0.55);
@@ -761,7 +764,7 @@ mod tests {
     #[test]
     fn short_hair_has_no_room_under_a_hat() {
         let who = |cut: &str, hat: &str| Person { cut: cut.into(), hat: Garment { is: hat.into(), dye: None, worn: 0.5 }, ..default() };
-        assert_eq!((dressed(&who("crop", "felt_hat"), false).cut, dressed(&who("crop", "no_hat"), false).cut, dressed(&who("long", "beanie"), false).cut), ("shaved".to_string(), "crop".to_string(), "long".to_string()));
+        assert_eq!((dressed(&who("crop", "felt_hat"), false).cut, dressed(&who("crop", "no_hat"), false).cut, dressed(&who("pony", "beanie"), false).cut), ("shaved".to_string(), "crop".to_string(), "pony".to_string()));
         assert!(pieces(&who("crop", "straw_hat")).iter().any(|p| p.called == "Hat_Straw"));
     }
 
@@ -770,7 +773,7 @@ mod tests {
     fn every_piece_is_in_its_file() {
         for (h, i) in (0..HEADS.len()).flat_map(|h| (0..22).map(move |i| (h, i))) {
             let wears = |is: &str| Garment { is: is.into(), dye: None, worn: 0.5 };
-            let who = Person { from: HEADS[h].id.into(), cut: HAIR[i % 11].id.into(), beard: BEARDS[i % 4].id.into(), top: wears(TOPS[i % 4].id), legs: wears(LEGS[i % 2].id), feet: wears(FEET[i / 11].id), hands: wears(HANDS[i % 2].id), hat: wears(HATS[i % 6].id), ..default() };
+            let who = Person { from: HEADS[h].id.into(), cut: HAIR[i % HAIR.len()].id.into(), beard: BEARDS[i % 4].id.into(), top: wears(TOPS[i % 4].id), legs: wears(LEGS[i % 2].id), feet: wears(FEET[i / 11].id), hands: wears(HANDS[i % 2].id), hat: wears(HATS[i % 6].id), ..default() };
             let all = pieces(&who);
             assert!(all.len() >= 9);
             for piece in all {
