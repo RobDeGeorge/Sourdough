@@ -66,6 +66,7 @@ pub(super) enum Dye {
     Skin,
     Eye,
     Hair,
+    Hat(Vec3),
     Top(Vec3),
     Legs(Vec3),
     Feet(Vec3),
@@ -95,6 +96,17 @@ const TWEED: Vec3 = Vec3::new(0.105, 0.078, 0.050);
 const OIL: Vec3 = Vec3::new(0.46, 0.235, 0.030);
 const WORK: Vec3 = Vec3::new(0.036, 0.050, 0.082);
 const RUBBER: Vec3 = Vec3::new(0.020, 0.021, 0.022);
+/// Bare hands round a handle: the page offers them to nobody, only pictures of people ask for them (`grip`).
+pub(super) const CLOSED: &str = "closed_hands";
+
+/// Hats (blender/people/kit/hats.py): which, its name in its file, what the file is called after the head, what it was made in, how rough.
+const HATTED: [(&str, &str, &str, Vec3, f32); 5] = [
+    ("beanie", "Hat_Beanie", "hat-beanie", Vec3::new(0.10, 0.11, 0.14), 0.95),
+    ("flat_cap", "Hat_Flatcap", "hat-flatcap", Vec3::new(0.115, 0.095, 0.070), 0.95),
+    ("felt_hat", "Hat_Felt", "hat-felt", Vec3::new(0.070, 0.050, 0.036), 0.90),
+    ("straw_hat", "Hat_Straw", "hat-straw", Vec3::new(0.52, 0.38, 0.18), 0.90),
+    ("souwester", "Hat_Souwester", "hat-souwester", Vec3::new(0.42, 0.24, 0.035), 0.42),
+];
 const LEATHER: Vec3 = Vec3::new(0.105, 0.046, 0.019);
 /// What bare hands were painted in, to be anybody's.
 const HAND: Vec3 = Vec3::splat(0.4);
@@ -102,22 +114,30 @@ const HAND: Vec3 = Vec3::splat(0.4);
 const HAIR: Vec3 = Vec3::new(0.115, 0.07, 0.045);
 /// Hair and beards whose hairs are painted: which, its name in its file, what the file is called after the head, the picture
 /// of its hairs, and how much more of them there are than its points can say. Locks are ribbons (blender/people/kit/curls.py),
-/// beards thin sheets one over the other (sheets.py).
-const PAINTED: [(&str, &str, &str, &str, f32); 3] = [
+/// most other hair ones that lie on the skin (lying.py). Beards are painted into the skin alone (beardskin.py).
+const PAINTED: [(&str, &str, &str, &str, f32); 5] = [
     ("loose", "Hair_Loose", "loose", "strands", 1.0),
-    ("short", "Beard_Short", "sheet-short", "streaks", 1.7),
-    ("full", "Beard_Full", "sheet-full", "streaks", 1.7),
+    ("crop", "Hair_Crop", "lying-crop", "streaks", 1.7),
+    ("pony", "Hair_Pony", "lying-pony", "streaks", 1.7),
+    // From under a hat, at the nape (ponylow.py): `dressed` puts it on, the page offers it to nobody.
+    ("ponylow", "Hair_Pony", "lying-ponylow", "streaks", 1.7),
+    ("back", "Hair_Back", "lying-back", "streaks", 1.7),
 ];
 
 /// The picture of its hairs, if a piece has one, and how much more of them.
 pub(super) fn painted_hairs(file: &str) -> Option<(&'static str, f32)> {
     PAINTED.iter().find(|p| file.strip_suffix(p.2).is_some_and(|own| own.ends_with('-'))).map(|p| (p.3, p.4))
 }
-const GROWN: [(&str, &str); 5] = [("crop", "Hair_Crop"), ("curls", "Hair_Curls"), ("long", "Hair_Long"), ("swept", "Hair_Swept"), ("tied", "Hair_Tied")];
+const GROWN: [(&str, &str); 2] = [("curls", "Hair_Curls"), ("swept", "Hair_Swept")];
 
-/// The left glove of whoever goes bare-handed, put on beside a gloved right hand that holds something.
-pub(super) fn left_glove(who: &Person) -> Option<Piece> {
-    (who.hands.is != "leather_gloves").then(|| Piece { file: WARDROBE.into(), shape: 7, paint: 2, called: "Glove_Rest_L", follows: Follows::Dress, dye: Dye::None, rough: Some(0.80) })
+/// Hands that are there only at times, beside those of `pieces`: closed round a handle; and, for whoever goes bare-handed,
+/// a left glove for when a gloved right hand holds something.
+pub(super) fn more_hands(who: &Person) -> Vec<Piece> {
+    let hand = |shape, paint, called, dye, rough| Piece { file: WARDROBE.into(), shape, paint, called, follows: Follows::Dress, dye, rough: Some(rough) };
+    if who.hands.is == "leather_gloves" {
+        return vec![hand(5, 2, "Glove_Grip_L", Dye::None, 0.80), hand(6, 2, "Glove_Grip_R", Dye::None, 0.80)];
+    }
+    vec![hand(16, 3, "Hand_Grip_L", Dye::Hand, 0.55), hand(17, 3, "Hand_Grip_R", Dye::Hand, 0.55), hand(7, 2, "Glove_Rest_L", Dye::None, 0.80)]
 }
 
 pub(super) fn pieces(who: &Person) -> Vec<Piece> {
@@ -137,6 +157,9 @@ pub(super) fn pieces(who: &Person) -> Vec<Piece> {
     for (id, called) in GROWN.iter().filter(|(id, _)| *id == who.cut) {
         all.push(Piece { file: format!("{own}-{id}"), shape: 0, paint: 0, called, follows: hair(), dye: Dye::Hair, rough: None });
     }
+    for (_, called, file, made, rough) in HATTED.iter().filter(|h| h.0 == who.hat.is) {
+        all.push(Piece { file: format!("{own}-{file}"), shape: 0, paint: 0, called, follows: hair(), dye: Dye::Hat(*made), rough: Some(*rough) });
+    }
     if who.cut == "cap" {
         all.push(Piece { file: "mara".into(), shape: 0, paint: 0, called: "", follows: hair(), dye: Dye::None, rough: None });
     }
@@ -155,6 +178,9 @@ pub(super) fn pieces(who: &Person) -> Vec<Piece> {
     if who.hands.is == "leather_gloves" {
         wear(7, 2, "Glove_Rest_L", Dye::None, 0.80);
         wear(8, 2, "Glove_Rest_R", Dye::None, 0.80);
+    } else if who.hands.is == CLOSED {
+        wear(16, 3, "Hand_Grip_L", Dye::Hand, 0.55);
+        wear(17, 3, "Hand_Grip_R", Dye::Hand, 0.55);
     } else {
         wear(9, 3, "Hand_Bare_L", Dye::Hand, 0.55);
         wear(10, 3, "Hand_Bare_R", Dye::Hand, 0.55);
@@ -163,7 +189,8 @@ pub(super) fn pieces(who: &Person) -> Vec<Piece> {
         "oilskin" => wear(12, 1, "Top_Oilskin", Dye::Top(OIL), 0.42),
         "shirt" => wear(13, 1, "Top_Shirt", Dye::Top(LINEN), 0.92),
         "waistcoat" => {
-            wear(13, 1, "Top_Shirt", Dye::None, 0.92);
+            // Without what the waistcoat hides, or it comes through (under.py).
+            wear(15, 1, "Top_Shirt_Under", Dye::None, 0.92);
             wear(14, 1, "Top_Waistcoat", Dye::Top(TWEED), 0.92);
         }
         _ => wear(11, 1, "Top_Gansey", Dye::Top(WOOL), 0.92),
@@ -290,6 +317,10 @@ pub(super) fn dressed(who: &Person, lost: bool) -> Person {
     let painted = |id: &str| lost && PAINTED.iter().any(|p| p.0 == id);
     if painted(&who.cut) {
         who.cut = "curls".into();
+    }
+    // There is no room under a hat: hair is seen as it is painted on the skin, and a ponytail hangs lower.
+    if HATTED.iter().any(|h| h.0 == who.hat.is) {
+        who.cut = if who.cut == "pony" { "ponylow" } else { "shaved" }.into();
     }
     if painted(&who.beard) {
         who.beard = "none".into();
@@ -623,6 +654,7 @@ pub(super) fn colour(piece: &Piece, who: &Person, paint: &mut StandardMaterial, 
         Dye::Skin if coat.is_some() => Vec3::ONE,
         Dye::Skin => linear(who.skin) / Vec3::from(head.tone),
         Dye::Hair => linear(who.hair) / HAIR,
+        Dye::Hat(made) => who.hat.dye.map_or(Vec3::ONE, |d| linear(d) / made),
         _ => Vec3::ONE,
     };
     let color = paint.base_color.to_linear().to_vec3() * times;
@@ -707,7 +739,7 @@ fn look(time: Res<Time<Real>>, figure: Res<Figure>, mut bench: ResMut<Bench>, mu
 
 #[cfg(test)]
 mod tests {
-    use super::super::folk::{FEET, Garment, HAIR, HANDS, LEGS};
+    use super::super::folk::{FEET, Garment, HAIR, HANDS, HATS, LEGS};
     use super::super::someone::{BEARDS, TOPS};
     use super::*;
 
@@ -718,12 +750,12 @@ mod tests {
     }
 
     #[test]
-    fn a_dyed_shirt_is_undyed_under_a_waistcoat() {
+    fn under_a_waistcoat_the_shirt_is_another_and_undyed() {
         let wears = |is: &str, dye| Person { top: Garment { is: is.into(), dye, worn: 0.5 }, ..default() };
         let (red, vest) = (wears("shirt", Some([138, 48, 44])), wears("waistcoat", None));
-        let shirt = |who: &Person| pieces(who).into_iter().find(|p| p.called == "Top_Shirt").unwrap();
-        assert_eq!(key(&shirt(&red)), key(&shirt(&vest)));
-        assert!(!same_shape(&shirt(&vest), &red, &vest) && !same_shape(&shirt(&red), &vest, &red));
+        let shirt = |who: &Person| pieces(who).into_iter().find(|p| p.called.starts_with("Top_Shirt")).unwrap();
+        assert_ne!(key(&shirt(&red)), key(&shirt(&vest)));
+        assert_eq!((shirt(&vest).dye, shirt(&red).dye), (Dye::None, Dye::Top(LINEN)));
         assert!(same_shape(&shirt(&red), &red, &Person { name: "Ann".into(), ..red.clone() }));
         // A face moves no cloth.
         let face = Person { face: [("nose_long".to_string(), 0.5)].into(), ..red.clone() };
@@ -734,18 +766,25 @@ mod tests {
     fn loose_curls_without_their_picture_are_the_older_ones() {
         let who = Person { cut: "loose".into(), ..Person::anybody(5) };
         assert_eq!((dressed(&who, true).cut, dressed(&who, false).cut), ("curls".to_string(), "loose".to_string()));
-        let who = Person { cut: "long".into(), beard: "short".into(), ..who };
-        assert_eq!((dressed(&who, true).cut, dressed(&who, true).beard, dressed(&who, false).beard), ("long".to_string(), "none".to_string(), "short".to_string()));
-        assert_eq!(painted_hairs("page/mara-sheet-full"), Some(("streaks", 1.7)));
+        let who = Person { cut: "swept".into(), beard: "short".into(), ..who };
+        assert_eq!((dressed(&who, true).cut, dressed(&who, true).beard, dressed(&who, false).beard), ("swept".to_string(), "short".to_string(), "short".to_string()));
+        assert_eq!(painted_hairs("page/mara-lying-crop"), Some(("streaks", 1.7)));
         assert_eq!(painted_hairs("page/mara-long"), None);
+    }
+
+    #[test]
+    fn short_hair_has_no_room_under_a_hat() {
+        let who = |cut: &str, hat: &str| Person { cut: cut.into(), hat: Garment { is: hat.into(), dye: None, worn: 0.5 }, ..default() };
+        assert_eq!((dressed(&who("crop", "felt_hat"), false).cut, dressed(&who("crop", "no_hat"), false).cut, dressed(&who("pony", "beanie"), false).cut), ("shaved".to_string(), "crop".to_string(), "ponylow".to_string()));
+        assert!(pieces(&who("crop", "straw_hat")).iter().any(|p| p.called == "Hat_Straw"));
     }
 
     /// The numbers here and the files are made by two programs: the names tell whether they still agree.
     #[test]
     fn every_piece_is_in_its_file() {
-        for (h, i) in (0..HEADS.len()).flat_map(|h| (0..16).map(move |i| (h, i))) {
+        for (h, i) in (0..HEADS.len()).flat_map(|h| (0..22).map(move |i| (h, i))) {
             let wears = |is: &str| Garment { is: is.into(), dye: None, worn: 0.5 };
-            let who = Person { from: HEADS[h].id.into(), cut: HAIR[i % 8].id.into(), beard: BEARDS[i % 4].id.into(), top: wears(TOPS[i % 4].id), legs: wears(LEGS[i % 2].id), feet: wears(FEET[i / 8].id), hands: wears(HANDS[i % 2].id), ..default() };
+            let who = Person { from: HEADS[h].id.into(), cut: HAIR[i % HAIR.len()].id.into(), beard: BEARDS[i % 4].id.into(), top: wears(TOPS[i % 4].id), legs: wears(LEGS[i % 2].id), feet: wears(FEET[i / 11].id), hands: wears(HANDS[i % 2].id), hat: wears(HATS[i % 6].id), ..default() };
             let all = pieces(&who);
             assert!(all.len() >= 9);
             for piece in all {

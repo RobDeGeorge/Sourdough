@@ -34,12 +34,15 @@ use crate::switches::Switches;
 const OVER: f32 = 0.55;
 const UNDER: f32 = 0.75;
 
-/// A left hand that is there only at times: bare, or in a glove while the right one wears one and holds something.
+/// A hand that is there only at times: 0 left, 1 right, and when.
 #[derive(Component, Clone, Copy, PartialEq, Debug)]
-pub enum Left {
-    Bare,
-    Gloved,
-}
+pub struct Hand(pub usize, pub u8);
+/// It hangs, or lies on something.
+pub const OPEN: u8 = 1;
+/// Closed round an oar, a rung, the ship's stick.
+pub const CLOSED: u8 = 2;
+/// The other one wears a glove and holds something.
+pub const GLOVED: u8 = 4;
 
 /// A piece of somebody, with its weights for `BONES`.
 #[derive(Clone)]
@@ -51,7 +54,7 @@ pub struct Piece {
     pub head: bool,
     /// Eyes and lashes: the sun does not see them either, only who looks one in the face.
     pub fine: bool,
-    pub left: Option<Left>,
+    pub hand: Option<Hand>,
 }
 
 /// Who one is, from head to foot, as they were shaped. Put there by the interface, whenever somebody else is chosen.
@@ -174,8 +177,8 @@ fn hang(
                 Transform::default(),
                 Visibility::Hidden,
             ));
-            if let Some(left) = piece.left {
-                flesh.insert(left);
+            if let Some(hand) = piece.hand {
+                flesh.insert(hand);
             }
             if own {
                 flesh.insert((RenderLayers::layer(OWN_EYE), NotShadowCaster));
@@ -261,7 +264,7 @@ fn stand(
     (mut own, mut shown, wrists): (ResMut<Own>, ResMut<Shown>, Res<Wrists>),
     (sitting, aboard, grips, cabin, ladder, boats): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Res<super::cellar::OnLadder>, Query<&Transform, (With<Boat>, Without<Bone>)>),
     mut bones: Query<(&Bone, &mut Transform, Has<Old>)>,
-    (mut flesh, old): (Query<(&mut Visibility, Option<&Left>, Has<Old>), With<Flesh>>, Query<(), (With<Flesh>, With<Old>)>),
+    (mut flesh, old): (Query<(&mut Visibility, Option<&Hand>, Has<Old>), With<Flesh>>, Query<(), (With<Flesh>, With<Old>)>),
 ) {
     let (body, motion, mode, moves, swim, player) = *player;
     let boat = aboard.0.and_then(|b| boats.get(b).ok());
@@ -272,10 +275,16 @@ fn stand(
     };
     let there = !flesh.is_empty();
     // One does not work with one glove.
-    let gloved = if let [None, Some(_)] = wrists.0 { Left::Gloved } else { Left::Bare };
-    for (mut v, left, old) in &mut flesh {
+    let gloved = matches!(wrists.0, [None, Some(_)]);
+    let hands = [0, 1].map(|side| match mode {
+        MoveMode::Row if grips.0[side].is_some() => CLOSED,
+        MoveMode::Ride => CLOSED,
+        _ if gloved && side == 0 => GLOVED,
+        _ => OPEN,
+    });
+    for (mut v, hand, old) in &mut flesh {
         // Until it can all be drawn both of the new ones are, far down, to be made ready.
-        v.set_if_neq(if seen && (!shown.whole && !old || left.is_none_or(|l| *l == gloved)) { Visibility::Inherited } else { Visibility::Hidden });
+        v.set_if_neq(if seen && (!shown.whole && !old || hand.is_none_or(|h| h.1 & hands[h.0] != 0)) { Visibility::Inherited } else { Visibility::Hidden });
     }
     let arms = seen && there && (shown.whole || !old.is_empty());
     if shown.arms != arms {
@@ -303,15 +312,19 @@ fn stand(
         (MoveMode::Row, _) => {
             let frame = boat.copied().unwrap_or_default();
             // The hand is before the wrist, and lies over the oar.
-            let hands = grips.0.map(|g| g.map(|g| frame.transform_point(g + Vec3::new(0.0, 0.035, 0.085))));
-            (2, eye, Some(postures::aboard(frame, mirrored(IN_BOAT), hands, 1.0, eye)))
+            let hands = grips.0.map(|g| g.map(|(g, _)| frame.transform_point(g + Vec3::new(0.0, 0.035, 0.085))));
+            let mut plan = postures::aboard(frame, mirrored(IN_BOAT), hands, 1.0, eye);
+            plan.handles = grips.0.map(|g| g.map(|(at, thumb)| (frame.transform_point(at), frame.rotation * thumb)));
+            (2, eye, Some(plan))
         }
         (MoveMode::Ride, _) if let Some((frame, ladder)) = &ladder.0 => (7, eye, Some(postures::climbs(*frame, ladder, eye, high))),
         (MoveMode::Ride, _) if cabin.climbs => (3, eye, Some(postures::climbs(cabin.frame, &LADDER, eye, high))),
         (MoveMode::Ride, _) => {
             let eye = if outlook.behind > 0.0 { cabin.frame.transform_point(PILOT) } else { eye };
             let hands = cabin.hands.map(|h| Some(cabin.frame.transform_point(h + Vec3::new(0.0, 0.03, 0.085))));
-            (4, eye, Some(postures::aboard(cabin.frame, mirrored(IN_SHIP), hands, 0.3, eye)))
+            let mut plan = postures::aboard(cabin.frame, mirrored(IN_SHIP), hands, 0.3, eye);
+            plan.handles = cabin.hands.map(|h| Some((cabin.frame.transform_point(h), cabin.frame.rotation * Vec3::Y)));
+            (4, eye, Some(plan))
         }
         (_, Swim::Yes { .. }) => {
             let ahead = Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z;
@@ -333,6 +346,9 @@ fn stand(
         // What one holds one goes on holding.
         for (hand, holds) in plan.hands.iter_mut().zip(wrists.0) {
             *hand = holds.or(*hand);
+        }
+        for (handle, holds) in plan.handles.iter_mut().zip(wrists.0) {
+            *handle = handle.filter(|_| holds.is_none());
         }
         postures::lay(&plan, eye, look, rest, eyes)
     } else {

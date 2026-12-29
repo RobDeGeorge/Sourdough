@@ -760,9 +760,9 @@ fn carry_cargo(
     }
 }
 
-/// Where the hands go on the oars, left and right, in the boat's own space; none while the oars lie inside.
+/// Where the hands go on the oars, left and right, and which way the ends of these point, in the boat's own space; none while the oars lie inside.
 #[derive(Resource, Default)]
-pub(super) struct Grips(pub [Option<Vec3>; 2]);
+pub(super) struct Grips(pub [Option<(Vec3, Vec3)>; 2]);
 
 /// From the lock to the hands on an oar: `oar` in `blender/props.py`.
 const HANDS: f32 = 0.53;
@@ -788,7 +788,7 @@ fn work_oars(boats: Query<&Boat>, aboard: Res<Aboard>, mut grips: ResMut<Grips>,
         at.translation = oar.stowed.translation.lerp(working.translation, k) + Vec3::Y * 0.35 * (k * (1.0 - k)) * 4.0;
         at.rotation = oar.stowed.rotation.slerp(working.rotation, k);
         if aboard.0 == Some(parent.parent()) {
-            grips.0[(oar.side > 0.0) as usize] = (k > 0.6).then(|| at.transform_point(Vec3::NEG_X * HANDS));
+            grips.0[(oar.side > 0.0) as usize] = (k > 0.6).then(|| (at.transform_point(Vec3::NEG_X * HANDS), at.rotation * Vec3::NEG_X));
         }
     }
 }

@@ -8,7 +8,7 @@ use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
-use super::figure::{Dye, Piece, colour, dressed, hairs_of, left_glove, nameless, numbers, painted_hairs, pieces, shines, tied, work_out};
+use super::figure::{Dye, Piece, colour, dressed, hairs_of, more_hands, nameless, numbers, painted_hairs, pieces, shines, tied, work_out};
 use super::folk::Person;
 use super::keep::Kept;
 use super::kit::{Follows, Kit, KitFile};
@@ -72,7 +72,7 @@ fn send_for(kept: Res<Kept>, switches: Res<Switches>, assets: Res<AssetServer>, 
     }
     let pieces = pieces(&who)
         .into_iter()
-        .chain(left_glove(&who))
+        .chain(more_hands(&who))
         .map(|p| {
             let file = format!("things/people/{}.glb", p.file);
             (assets.load(GltfAssetLabel::Primitive { mesh: p.shape, primitive: 0 }.from_asset(file.clone())), assets.load(format!("{file}#Material{}/std", p.paint)), p)
@@ -199,12 +199,17 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
             let hairs = painted_hairs(&piece.file).and_then(|(name, _)| face.hairs.iter().find(|h| h.0 == name)).map(|h| &h.1);
             colour(&piece, &who, &mut paint, coat, Some(&face.shine), hairs);
             let fine = matches!(piece.follows, Follows::Eye(..)) || piece.called == "Lashes";
-            let left = match piece.called {
-                "Hand_Bare_L" => Some(body::Left::Bare),
-                "Glove_Rest_L" if left_glove(&who).is_some() => Some(body::Left::Gloved),
+            let own_gloves = who.hands.is == "leather_gloves";
+            let hand = match piece.called {
+                "Hand_Bare_L" => Some(body::Hand(0, body::OPEN)),
+                "Hand_Bare_R" => Some(body::Hand(1, body::OPEN)),
+                "Hand_Grip_L" | "Glove_Grip_L" => Some(body::Hand(0, body::CLOSED)),
+                "Hand_Grip_R" | "Glove_Grip_R" => Some(body::Hand(1, body::CLOSED)),
+                "Glove_Rest_L" => Some(body::Hand(0, if own_gloves { body::OPEN | body::GLOVED } else { body::GLOVED })),
+                "Glove_Rest_R" => Some(body::Hand(1, body::OPEN)),
                 _ => None,
             };
-            Some(body::Piece { left, mesh, paint, skin: matches!(piece.dye, Dye::Skin | Dye::Hand), head, fine })
+            Some(body::Piece { hand, mesh, paint, skin: matches!(piece.dye, Dye::Skin | Dye::Hand), head, fine })
         })
         .collect();
     Some(Made { figure: Figure { pieces, joints, eyes: Vec3::new(0.0, EYE_HEIGHT, -FRONT * size) }, pictures })
@@ -301,6 +306,51 @@ mod tests {
         let said: serde_json::Value = serde_json::from_slice(&glb[20..20 + long]).unwrap();
         let names: Vec<&str> = said["skins"][0]["joints"].as_array().unwrap().iter().map(|j| said["nodes"][j.as_u64().unwrap() as usize]["name"].as_str().unwrap()).collect();
         assert_eq!(names, BONES);
+    }
+
+    /// The model's arms are spread, everybody's own hang: the opening of the fist turns with them, and `IN_FIST` has to follow.
+    #[test]
+    fn a_handle_goes_through_everybodys_fist() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let kit = Kit::read(&std::fs::read(root.join("assets/things/people/kit.folk")).unwrap()).unwrap();
+        let glb = std::fs::read(root.join("assets/things/people/page/wardrobe.glb")).unwrap();
+        let long = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let said: serde_json::Value = serde_json::from_slice(&glb[20..20 + long]).unwrap();
+        let bin = &glb[28 + long..];
+        for (shape, arm, name) in [(16_usize, 0_usize, "Hand_Grip_L"), (17, 1, "Hand_Grip_R"), (5, 0, "Glove_Grip_L"), (6, 1, "Glove_Grip_R")] {
+            assert_eq!(said["meshes"][shape]["name"], name);
+            let acc = &said["accessors"][said["meshes"][shape]["primitives"][0]["attributes"]["POSITION"].as_u64().unwrap() as usize];
+            let view = &said["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
+            let [at, more, step, n] = [&view["byteOffset"], &acc["byteOffset"], &view["byteStride"], &acc["count"]].map(|v| v.as_u64().map(|v| v as usize));
+            let from = at.unwrap_or(0) + more.unwrap_or(0);
+            let points: Vec<Vec3> = (0..n.unwrap()).map(|i| Vec3::from(std::array::from_fn(|k| f32::from_le_bytes(bin[from + i * step.unwrap_or(12) + k * 4..][..4].try_into().unwrap())))).collect();
+            let blank = points.len();
+            let part = super::super::kit::Part::new(&kit, Follows::Dress, points.clone(), vec![Vec3::Y; blank], vec![Vec4::ONE; blank], vec![], vec![]);
+            for who in super::super::folk::looks() {
+                let goes = kit.goes(who).unwrap();
+                let wrist = kit.joints(&goes).iter().find(|(n, _)| *n == BONES[crate::world::gait::HANDS[arm]]).unwrap().1;
+                let size = EYE_HEIGHT / goes.eyes_at();
+                let new = part.shaped(&goes).0;
+                let side = arm as f32 * 2.0 - 1.0;
+                let hole = crate::world::postures::IN_FIST * Vec3::new(side, 1.0, 1.0);
+                // Seen along the handle: how near anything comes to its middle, and whether something is on every side.
+                let mut near = f32::MAX;
+                let mut round = [f32::MAX; 8];
+                for p in &new {
+                    let off = (Vec3::from(*p) - wrist) * size - hole;
+                    if off.z.abs() > 0.045 || off.y > 0.045 {
+                        continue;
+                    }
+                    let far = off.truncate().length();
+                    let way = ((off.y.atan2(off.x * side) / std::f32::consts::TAU).rem_euclid(1.0) * 8.0) as usize % 8;
+                    near = near.min(far);
+                    round[way] = round[way].min(far);
+                }
+                let sides = round.iter().filter(|r| **r < 0.045).count();
+                // The handle is 19 mm thick to each side: fingers press on it a little. A glove's thumb lies across.
+                assert!(sides >= 6 && (near > 0.010 || name.starts_with("Glove")), "{name} of {}: {near} m, on {sides} of 8 sides", who.name);
+            }
+        }
     }
 
     #[test]
