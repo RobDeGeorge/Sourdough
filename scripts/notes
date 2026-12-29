@@ -14,7 +14,9 @@ can be made from its `pos`, `target` and `hour`.
 """
 import json, os, re, subprocess, sys, tempfile
 
-DIR = os.environ.get("MINDTIDE_NOTES", "/home/kora/mindtide-board/notes")
+sys.path.insert(1, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "kitchen"))
+import settings  # noqa: E402  # kitchen/settings.json, if this project has one
+DIR = os.environ.get("MINDTIDE_NOTES") or settings.place("notes", "/home/kora/mindtide-board/notes")
 
 
 def read():

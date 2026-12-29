@@ -19,7 +19,9 @@ NAME is yours for the whole session: claude, codex, gemini, claude-2. Instead of
 """
 import argparse, datetime, fcntl, os, re, subprocess, sys, tempfile
 
-HOME = os.environ.get("MINDTIDE_BOARD_DIR", "/home/kora/mindtide-board")
+sys.path.insert(1, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "kitchen"))
+import settings  # noqa: E402  # kitchen/settings.json, if this project has one
+HOME = os.environ.get("MINDTIDE_BOARD_DIR") or settings.place("", "/home/kora/mindtide-board")
 FILE = os.path.join(HOME, "BOARD.md")
 QUIET_HOURS = 3
 LEFT, DOING, NEXT, SHELF, IDEAS, OWNER, DECIDED, DONE = (

@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""A kitchen for this project: its board, notes, answers and tasks in a folder of their own, and the address to open.
+
+  kitchen/new [--name "My game"] [--data FOLDER] [--port N]
+  python3 kitchen/server.py                                      then starts the dashboard
+
+Done once for a project. What is there already is never written over. The rules and the board this kit was made with
+move to docs/example/, if nobody has changed them, and rules for a new project take their place.
+
+  kitchen/new --mark      for whoever publishes the kit: notes how its rules and board look now, so they are known again
+"""
+import argparse, hashlib, json, os, re, shutil, socket, subprocess, sys, tempfile
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+import settings  # noqa: E402
+
+BOARD = """# {name}: the board
+
+Where the last one left off, and who does what. Change it with `scripts/board`, never by hand.
+
+## Where I left off
+
+- Nothing yet: this project has just begun.
+
+## Doing now
+
+- Nothing right now.
+
+## Next
+
+## Shelf
+
+## Ideas
+
+## Needs the owner
+
+## Decided
+
+## Done
+
+"""
+
+
+RULES = os.path.join(HERE, "AGENTS.template.md")
+OURS = os.path.join(HERE, "example.json")   # how the kit's own rules and board look: a sum for each
+POINTS = """# {name}: the board
+
+The board is kept outside git, by `scripts/board`: run it bare to read it. Write nothing here.
+"""
+
+
+def sums():
+    out = {}
+    for name in ("AGENTS.md", "BOARD.md"):
+        path = os.path.join(settings.ROOT, name)
+        if os.path.isfile(path):
+            with open(path, "rb") as f:
+                out[name] = hashlib.sha256(f.read()).hexdigest()
+    return out
+
+
+def in_use():
+    """Why this copy is no place for a new project, or None: it is one of several working copies, or its board is somebody's."""
+    top = os.path.dirname(HERE)
+    if settings.ROOT != top:
+        return f"this is a working copy of {settings.ROOT}"
+    board = os.path.join(top, "BOARD.md")
+    if os.path.islink(board) and not (os.path.realpath(board) + "/").startswith(top + "/"):
+        return f"this copy works with the board in {os.path.dirname(os.path.realpath(board))}"
+    try:
+        with open(os.path.join(top, "scripts", "board"), encoding="utf-8") as f:
+            line = next((x for x in f if x.startswith("HOME = ")), "")
+    except OSError:
+        line = ""
+    for at in filter(None, [os.environ.get("MINDTIDE_BOARD_DIR"), *([] if "MINDTIDE_BOARD_DIR" in os.environ else re.findall(r'"([/~][^"]*)"', line))]):
+        if os.path.isfile(os.path.join(os.path.expanduser(at), "BOARD.md")):
+            return f"this copy works with the board in {at}"
+    return None
+
+
+def rules(name):
+    """Puts rules for a new project in place, and says in one line what it did."""
+    if not os.path.isfile(RULES):
+        return None
+    with open(RULES, encoding="utf-8") as f:
+        text = f.read().replace("{name}", name)
+    root, now = settings.ROOT, sums()
+    put = {"AGENTS.md": text, "BOARD.md": POINTS.format(name=name)}
+    try:
+        with open(OURS, encoding="utf-8") as f:
+            ours = json.load(f)
+    except (OSError, ValueError):
+        ours = {}
+    example = os.path.join(root, "docs", "example")
+    if "AGENTS.md" not in now:
+        said = "rules: AGENTS.md is new, one page; make it yours"
+        put = {k: v for k, v in put.items() if k not in now}
+    elif len(now) == 2 and now == ours and not any(os.path.exists(os.path.join(example, n)) for n in now):
+        os.makedirs(example, exist_ok=True)
+        moved = subprocess.run(["git", "-C", root, "mv", *now, "docs/example/"], capture_output=True, text=True)
+        if moved.returncode:
+            return "rules: left as they are, git could not move them: " + (moved.stderr.strip().splitlines() or ["?"])[-1]
+        said = "rules: the kit's own AGENTS.md and BOARD.md are in docs/example/ now, and new ones for this project in their place; commit them when you like them"
+    else:
+        put = {"AGENTS.template.md": text}
+        said = "rules: your AGENTS.md and BOARD.md are left as they are; AGENTS.template.md beside them is a page to begin from"
+    for file, what in put.items():
+        try:
+            with open(os.path.join(root, file), "x", encoding="utf-8") as f:
+                f.write(what)
+        except FileExistsError:
+            pass
+    return said
+
+
+def free(port):
+    with socket.socket() as s:
+        try:
+            s.bind(("127.0.0.1", port))
+            return True
+        except OSError:
+            return False
+
+
+def pick():
+    """The same project always begins at the same number, and two projects seldom share one, also while neither runs."""
+    first = int(hashlib.sha256(settings.ROOT.encode()).hexdigest(), 16) % 900
+    return next((p for p in (8810 + (first + i) % 900 for i in range(900)) if free(p)), None) or sys.exit("new: no port is free between 8810 and 9709")
+
+
+def fill(data, name):
+    """Makes the data folder beside its place and moves it there when it is whole; what fails takes only its own with it."""
+    if os.path.exists(data) and not os.path.isdir(data):
+        raise OSError(f"{data} is a file")
+    os.makedirs(os.path.dirname(data), exist_ok=True)
+    new = tempfile.mkdtemp(prefix=os.path.basename(data) + ".", dir=os.path.dirname(data))
+    try:
+        os.chmod(new, 0o755)
+        for part in ("notes", "talk", "dashboard/items", "build", "private"):
+            os.makedirs(os.path.join(new, part))
+        os.chmod(os.path.join(new, "private"), 0o700)
+        with open(os.path.join(new, "BOARD.md"), "w", encoding="utf-8") as f:
+            f.write(BOARD.format(name=name))
+        with open(os.path.join(new, ".gitignore"), "w", encoding="utf-8") as f:
+            f.write("# only the board and the desk have a history; notes, answers and keys have none\n*\n!.gitignore\n!BOARD.md\n!desk.jsonl\n")
+        # scripts/board writes this history by itself: it never waits for a signature or somebody's hooks
+        keep = {"commit.gpgsign": "false", "core.hooksPath": "/dev/null"}
+        if not subprocess.run(["git", "-C", settings.ROOT, "config", "user.email"], capture_output=True, text=True).stdout.strip():
+            keep |= {"user.name": "kitchen", "user.email": "kitchen@localhost"}
+        for words in (["init", "-q"], *(["config", k, v] for k, v in keep.items()), ["add", "BOARD.md", ".gitignore"], ["commit", "-q", "-m", "a new board"]):
+            subprocess.run(["git", "-C", new, *words], check=True, capture_output=True, text=True)
+        os.rename(new, data)   # over an empty folder too, never over a full one
+    except BaseException:
+        shutil.rmtree(new, ignore_errors=True)
+        raise
+
+
+def main():
+    p = argparse.ArgumentParser(usage=__doc__)
+    p.add_argument("--name")
+    p.add_argument("--data")
+    p.add_argument("--port", type=int)
+    p.add_argument("--mark", action="store_true")
+    a = p.parse_args()
+    if a.mark:
+        with open(OURS, "w", encoding="utf-8") as f:
+            json.dump(sums(), f, indent=2)
+            f.write("\n")
+        return print(f"noted in {OURS}")
+    if settings.FOUND:
+        print(f"{settings.NAME} has its kitchen: {settings.FILE}\nits data: {settings.DATA}\nopen http://127.0.0.1:{settings.PORT}/dashboard once `python3 kitchen/server.py` runs")
+        return
+    if at := in_use():
+        sys.exit(f"new: {at}. A new project begins in a copy of its own; nothing was changed")
+    if a.port is not None and not 1024 <= a.port <= 65535:
+        sys.exit("new: a port is a number from 1024 to 65535")
+    name = (a.name or os.path.basename(settings.ROOT)).strip()[:60]
+    data = os.path.realpath(os.path.expanduser(a.data)) if a.data else settings.ROOT + "-kitchen"
+    if os.path.isdir(data) and os.listdir(data):
+        sys.exit(f"new: {data} is not empty. Name another folder with --data")
+    if (data + "/").startswith(settings.ROOT + "/"):
+        sys.exit("new: the data must lie outside the project, or it would get into git")
+    port = a.port or pick()
+    try:
+        fill(data, name)
+    except subprocess.CalledProcessError as e:
+        sys.exit("new: git could not begin the board's history, and nothing was made: " + ((e.stderr or "").strip().splitlines() or ["no word why"])[-1])
+    except OSError as e:
+        sys.exit(f"new: nothing was made: {e}")
+    os.makedirs(os.path.dirname(settings.FILE), exist_ok=True)
+    with open(settings.FILE, "x", encoding="utf-8") as f:
+        json.dump({"name": name, "data": data, "address": "127.0.0.1", "port": port, "home": [], "names": [], "links": [],
+                   "machines": [{"name": "this computer", "does": "everything"}],
+                   "agents": [{"name": "claude", "called": "Claude", "role": "builder", "orchestrator": True}]}, f, indent=2)
+        f.write("\n")
+    said = rules(name)
+    print(f"{name} has a kitchen.\nsettings: {settings.FILE} (outside git)\ndata: {data}\nstart it: python3 kitchen/server.py\nopen: http://127.0.0.1:{port}/dashboard" + (f"\n{said}" if said else ""))
+
+
+main()

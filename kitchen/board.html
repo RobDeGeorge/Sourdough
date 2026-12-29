@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{NAME}} board</title>
+<style>
+  :root { --ink:#f3ecdf; --muted:#aaa3bd; --gold:#ffcd75; --line:rgba(183,156,237,.22); --panel:#1b1c33; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#111325; color:var(--ink); font:16px/1.5 system-ui, sans-serif; }
+  header { display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; padding:16px 20px; border-bottom:1px solid var(--line); }
+  h1 { font-size:1.25rem; margin:0; color:var(--gold); }
+  header a { color:var(--gold); } #when { color:var(--muted); font-size:.9rem; margin-left:auto; }
+  main { max-width:1200px; margin:0 auto; padding:20px; display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr)); align-items:start; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 18px; min-width:0; }
+  section.wide { grid-column:1/-1; }
+  section.first { border-color:var(--gold); }
+  h2 { font-size:1rem; margin:0 0 8px; color:var(--gold); }
+  ul, ol { margin:0; padding-left:1.1rem; } li { margin:.45rem 0; overflow-wrap:anywhere; }
+  .who { color:var(--muted); font-size:.88rem; } .who b { color:var(--gold); font-weight:600; }
+  code { background:rgba(255,255,255,.08); padding:.05em .3em; border-radius:4px; font-size:.88em; }
+</style>
+</head>
+<body>
+<header>
+  <h1>{{NAME}} board</h1><a href="/dashboard">Dashboard</a><span id="when"></span>
+</header>
+<main id="board"><section class="wide">Loading…</section></main>
+<script>
+  const WIDE = ['Where I left off', 'How to pick this up'];
+  let shown = '';
+  // Text only: backticks become code, nothing in the file becomes markup.
+  function words(el, text) {
+    text.split('`').forEach((part, i) => {
+      if (i % 2) { const c = document.createElement('code'); c.textContent = part; el.append(c); } else el.append(part);
+    });
+  }
+  // Who has a task, on a line of its own under it.
+  function aside(item, text, name) {
+    const d = document.createElement('div'); d.className = 'who';
+    if (name) { const b = document.createElement('b'); b.textContent = name; d.append(b); }
+    words(d, text); item.append(d);
+  }
+  function draw(text) {
+    const board = document.getElementById('board');
+    board.replaceChildren();
+    let box = null, list = null, item = null;
+    for (const line of text.split('\n')) {
+      const point = line.match(/^(-|\d+\.) (.*)/);
+      if (line.startsWith('## ')) {
+        box = document.createElement('section'); list = null; item = null;
+        const name = line.slice(3).trim();
+        if (WIDE.includes(name)) box.classList.add('wide');
+        if (name === WIDE[0]) box.classList.add('first');
+        const h = document.createElement('h2'); h.textContent = name; box.append(h); board.append(box);
+      } else if (box && point) {
+        if (!list) { list = document.createElement(point[1] === '-' ? 'ul' : 'ol'); box.append(list); }
+        item = document.createElement('li'); list.append(item);
+        const claim = point[2].match(/^(.*) \[(\S+), since [^,\]]+, last heard ([^,\]]+)(?:, holds ([^\]]+))?\]$/);
+        words(item, claim ? claim[1] : point[2]);
+        if (claim) aside(item, ` has this, last heard ${claim[3]}${claim[4] ? `. Nobody else touches ${claim[4]}` : ''}`, claim[2]);
+      } else if (box && line.trim()) {
+        if (item && line.startsWith('  Latest: ')) aside(item, line.trim());
+        else if (item) words(item, ' ' + line.trim());
+        else { const p = document.createElement('p'); words(p, line); box.append(p); }
+      }
+    }
+  }
+  async function look() {
+    const when = document.getElementById('when');
+    try {
+      const r = await fetch('/api/board', { cache: 'no-store' });
+      if (!r.ok) throw new Error();
+      const d = await r.json();
+      if (d.text !== shown) { draw(d.text); shown = d.text; }
+      when.textContent = 'Updated ' + new Date(d.updated_iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+    } catch (_) {
+      when.textContent = 'The board could not be read. Trying again.';
+    }
+  }
+  look(); setInterval(look, 15000);
+</script>
+</body>
+</html>
