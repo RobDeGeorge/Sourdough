@@ -25,8 +25,8 @@ past = lambda p: np.maximum(s.beards(p - UP * .005) - .0, s.beards(p + UP * .004
 core = lambda p: smooth(.55, 1., deep(p)) * ~lip(p)
 tache = lambda p: s.beards(p) * lip(p)
 side = lambda p: (s.beards(p) > .05) * np.clip(1.25 - deep(p), .12, 1) * mix(.45, 1., smooth(0, .5, deep(p))) * ~lip(p)
-if FULL: bits = [beard(1600, 1., .0056, LOCKS, core, 9, 1.), beard(7000, .55, .00085, HAIRS, side, 3, .7), beard(420, .30, .00070, HAIRS, past, 3, .5, out=.3), beard(1500, 1.05, .00095, HAIRS, tache, 4, .8, out=.35)]
-else: bits = [beard(2800, 1.05, .0028, LOCKS, core, 4, 1.), beard(8000, .95, .00070, HAIRS, side, 3, .8), beard(650, .7, .00060, HAIRS, past, 3, .5, out=.3), beard(1700, 1.1, .00070, HAIRS, tache, 3, .8, out=.35)]
+if FULL: bits = [beard(1500, 1., .0058, LOCKS, core, 7, 1.), beard(6000, .55, .00095, HAIRS, side, 2, .7), beard(420, .30, .00070, HAIRS, past, 2, .5, out=.3), beard(1500, 1.05, .00095, HAIRS, tache, 3, .8, out=.35)]
+else: bits = [beard(2300, 1.05, .0031, LOCKS, core, 4, 1.), beard(6500, .95, .00080, HAIRS, side, 2, .8), beard(650, .7, .00060, HAIRS, past, 2, .5, out=.3), beard(1700, 1.1, .00075, HAIRS, tache, 2, .8, out=.35)]
 v, f, c, n = hairs.under(s, lambda p: smooth(.86, 1., deep(p)), lambda q: .0005 + (.0045 if FULL else .0003) * smooth(lz, lz - .04, q[:, 2]), .34); bits.insert(0, (v, f, c / MEAN, n, np.tile(((SOLID + .5) / COLS, .5), (len(v), 1))))
 end = end.replace("Hair_Loose", "Beard_Soft").replace("-loose.glb", f"-soft{KIND}.glb").replace('f"{WHO}-{name}.png"', 'f"{WHO}-' + KIND + '-{name}.png"').replace('"CURLS"', '"BEARD"').replace('EYES_AT + .015', 'EYES_AT - .055').replace('EYES_AT + .03)', 'EYES_AT - .02)').replace("cam.lens = 85", "cam.lens = 120")
 exec(compile(end, "curls.py", "exec"))
