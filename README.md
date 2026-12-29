@@ -1,16 +1,33 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="logo/3-wide-logo/sourdough-wide-transparent-for-dark-backgrounds.svg">
-    <img src="logo/3-wide-logo/sourdough-wide-transparent-for-light-backgrounds.svg" alt="Sourdough: artisanally crafted with the Bevy engine" width="760">
-  </picture>
+  <img src="logo/3-wide-logo/sourdough-header.svg" alt="Sourdough: artisanally crafted with the Bevy engine" width="100%">
 </p>
 
-# Sourdough
+<p align="center">
+  <b>A homemade kit for making games.</b><br>
+  Keep the dough alive, take a piece of it, bake something new.
+</p>
 
-A kit for making games. Keep the dough alive, take a piece of it, bake something new.
+<p align="center">
+  <a href="#what-is-in-the-dough">What is in it</a> ·
+  <a href="#starting-it">Starting it</a> ·
+  <a href="#state">State</a> ·
+  <a href="AGENTS.md">Rules of the crew</a> ·
+  <a href="BOARD.md">Board</a>
+</p>
 
-Sourdough is written in Rust on [Bevy](https://bevyengine.org) 0.20 and runs on Linux. Mindtide is its island,
-where the kit began; that name is still in many places in the code.
+<p align="center">
+  <img src="docs/pictures/path_noon.jpg" alt="The lighthouse at noon" width="49%">
+  <img src="docs/pictures/path_dusk.jpg" alt="The same path at dusk" width="49%">
+  <img src="docs/pictures/dock_night.jpg" alt="The dock at night" width="49%">
+  <img src="docs/pictures/room_night.jpg" alt="By the fire" width="49%">
+</p>
+
+<p align="center"><i>Mindtide, the island where every new part is tried out first. Pictures from inside the game.</i></p>
+
+Sourdough is written in Rust on [Bevy](https://bevyengine.org) 0.20 and runs on Linux. It is made by one person and a
+crew of AI agents.
+
+## The words
 
 | in the kitchen | here |
 |---|---|
@@ -51,6 +68,6 @@ One program still holds both the kit and the test kitchen. Next: an empty world 
 
 ## Whose is what
 
-The code and our own models are private; no licence is given yet. The photographs in `reference/` are for looking at only:
+You are welcome to look around. No licence is given yet, so all rights to the code and our own models stay with their maker. The photographs in `reference/` are for looking at only:
 who took them and under which licence is in `reference/SOURCES.md`. The fonts Victor Mono (`assets/fonts/victor_mono`) and Outfit
 (`logo/7-font`) and the sound library in `vendor/web-audio-api` carry their own licences. The logo is in `logo/`.
