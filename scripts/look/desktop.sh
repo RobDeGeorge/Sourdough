@@ -21,7 +21,7 @@ trap 'kill $GAME_IS $SERVED $MANAGER 2>/dev/null' EXIT
 shot() { sleep "${2:-0.6}"; import -window root "$OUT/$1.png"; }
 key() { for k in "$@"; do xdotool key --clearmodifiers "$k"; sleep 0.25; done; }
 say() { xdotool type --delay 40 -- "$1"; sleep 0.3; }
-window() { for _ in $(seq 60); do W=$(xdotool search --name '^Mindtide$' 2>/dev/null | head -1); [ -n "$W" ] && break; sleep 0.5; done; xdotool windowfocus "$W"; }
+window() { for _ in $(seq 60); do W=$(xdotool search --name '^(Sourdough|Mindtide)$' 2>/dev/null | head -1); [ -n "$W" ] && break; sleep 0.5; done; xdotool windowfocus "$W"; }
 began=$(date +%s%N); since() { echo "$(( ($(date +%s%N) - began) / 1000000 )) ms: $1"; }
 colours() { import -window root "$OUT/now.png"; magick "$OUT/now.png" -unique-colors txt:- | wc -l; }
 # Not until the game itself says so: the loader too can look like many colours for a moment.
