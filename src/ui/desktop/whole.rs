@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use bevy::gltf::GltfAssetLabel;
 use bevy::mesh::VertexAttributeValues;
-use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
@@ -19,13 +18,10 @@ use crate::world::body::{self, BONES, Figure, HEAD, Places};
 
 /// How far ahead of the neck the eyes are: `kit.rs`.
 const FRONT: f32 = 0.0776;
-const WARDROBE: &str = "things/people/page/wardrobe.glb";
 
 struct Coming {
     who: Person,
     kit: Handle<KitFile>,
-    /// Where the bones begin in the file all clothes are in.
-    bones: Handle<SkinnedMeshInverseBindposes>,
     pieces: Vec<(Piece, Handle<Mesh>, Handle<StandardMaterial>)>,
 }
 
@@ -65,7 +61,7 @@ fn send_for(kept: Res<Kept>, switches: Res<Switches>, assets: Res<AssetServer>, 
         .map(|(mesh, paint, p)| (p, mesh, paint))
         .collect();
     whole.work = None;
-    whole.coming = Some(Coming { who: who.clone(), kit: assets.load("things/people/kit.folk"), bones: assets.load(GltfAssetLabel::InverseBindMatrices(0).from_asset(WARDROBE)), pieces });
+    whole.coming = Some(Coming { who: who.clone(), kit: assets.load("things/people/kit.folk"), pieces });
     whole.who = Some(who);
 }
 
@@ -73,7 +69,7 @@ fn shape(
     mut commands: Commands,
     assets: Res<AssetServer>,
     mut whole: ResMut<Whole>,
-    (kits, binds, meshes, paints): (Res<Assets<KitFile>>, Res<Assets<SkinnedMeshInverseBindposes>>, Res<Assets<Mesh>>, Res<Assets<StandardMaterial>>),
+    (kits, meshes, paints): (Res<Assets<KitFile>>, Res<Assets<Mesh>>, Res<Assets<StandardMaterial>>),
 ) {
     if let Some(done) = whole.work.as_mut().and_then(check_ready) {
         whole.work = None;
@@ -84,24 +80,24 @@ fn shape(
     }
     let Some(coming) = &whole.coming else { return };
     let lost = |id: UntypedHandle| assets.load_state(&id).is_failed();
-    if lost(coming.kit.clone().untyped()) || lost(coming.bones.clone().untyped()) || coming.pieces.iter().any(|(_, m, p)| lost(m.clone().untyped()) || lost(p.clone().untyped())) {
+    if lost(coming.kit.clone().untyped()) || coming.pieces.iter().any(|(_, m, p)| lost(m.clone().untyped()) || lost(p.clone().untyped())) {
         warn!("one's own body cannot be read: one goes without");
         whole.coming = None;
         return;
     }
-    let (Some(kit), Some(bones)) = (kits.get(&coming.kit), binds.get(&coming.bones)) else { return };
+    let Some(kit) = kits.get(&coming.kit) else { return };
     let ready: Option<Vec<_>> = coming.pieces.iter().map(|(p, m, paint)| Some((p.clone(), meshes.get(m)?.clone(), paints.get(paint)?.clone()))).collect();
     let Some(ready) = ready else { return };
     let (kit, who) = (kit.0.clone(), coming.who.clone());
-    let bones: Vec<Vec3> = bones.iter().map(|m| m.inverse().w_axis.truncate()).collect();
     whole.coming = None;
-    whole.work = Some(AsyncComputeTaskPool::get().spawn(async move { made(&kit, who, &bones, ready) }));
+    whole.work = Some(AsyncComputeTaskPool::get().spawn(async move { made(&kit, who, ready) }));
 }
 
-fn made(kit: &Kit, who: Person, bones: &[Vec3], parts: Vec<(Piece, Mesh, StandardMaterial)>) -> Option<Figure> {
+fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>) -> Option<Figure> {
     let goes = kit.goes(&who)?;
-    // Bones go where the cloth over them goes.
-    let mut joints: Places = goes.moved(bones, &kit.tie(bones, &Follows::Dress), &Follows::Dress).try_into().ok()?;
+    let begin = kit.joints(&goes);
+    let begin: Option<Vec<Vec3>> = BONES.iter().map(|name| begin.iter().find(|(n, _)| n == name).map(|(_, at)| *at)).collect();
+    let mut joints: Places = begin?.try_into().ok()?;
     // The view is as high for everybody, and it is their eyes: so whoever is tall is so on the page only.
     let size = EYE_HEIGHT / goes.eyes_at();
     joints.iter_mut().for_each(|j| *j *= size);
@@ -141,6 +137,29 @@ fn made(kit: &Kit, who: Person, bones: &[Vec3], parts: Vec<(Piece, Mesh, Standar
             Some(body::Piece { mesh, paint, skin: matches!(piece.dye, Dye::Skin | Dye::Hand), head })
         })
         .collect();
-    const { assert!(BONES.len() == 27) };
     Some(Figure { pieces, joints, eyes: Vec3::new(0.0, EYE_HEIGHT, -FRONT * size) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The weights in the file call bones by number.
+    #[test]
+    fn bones_are_in_the_order_of_the_wardrobe() {
+        let glb = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/things/people/page/wardrobe.glb")).unwrap();
+        let long = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let said: serde_json::Value = serde_json::from_slice(&glb[20..20 + long]).unwrap();
+        let names: Vec<&str> = said["skins"][0]["joints"].as_array().unwrap().iter().map(|j| said["nodes"][j.as_u64().unwrap() as usize]["name"].as_str().unwrap()).collect();
+        assert_eq!(names, BONES);
+    }
+
+    #[test]
+    fn everybody_has_all_their_bones_and_eyes_at_the_view() {
+        let kit = Kit::read(&std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/things/people/kit.folk")).unwrap()).unwrap();
+        for dice in 0..12 {
+            let figure = made(&kit, Person::anybody(dice), vec![]).unwrap();
+            assert!(figure.eyes.y == EYE_HEIGHT && figure.joints.iter().all(|j| (0.0..1.6).contains(&j.y)), "{:?}", figure.joints);
+        }
+    }
 }

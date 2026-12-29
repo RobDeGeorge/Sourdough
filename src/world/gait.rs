@@ -384,7 +384,7 @@ impl Gait {
             let goes = swing * side * (0.30 + 0.28 * run);
             let ahead = goes + 0.05 - 0.10 * run + 0.45 * bent + 0.25 * self.air - 0.5 * self.slide;
             let flex = 0.14 + 0.18 * going + 1.00 * run + 0.35 * self.air + 0.7 * bent + goes.max(0.0) * 0.25;
-            let out_by = 0.02 + 0.05 * going + 0.35 * self.air + 0.25 * self.slide;
+            let out_by = 0.05 + 0.05 * going + 0.35 * self.air + 0.25 * self.slide;
             let shoulder = out.at[CHEST] + chest * part(CHEST, upper);
             let turn = chest * Quat::from_rotation_z(side * out_by) * Quat::from_rotation_x(ahead);
             // Hands come inwards a little as the elbow bends.
