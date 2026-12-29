@@ -84,6 +84,9 @@ struct Leg {
     /// Into the boat by walking or swimming against her, and out of her with a jump, wherever that leads: no E.
     #[serde(default)]
     by_foot: bool,
+    /// Instead of `to`: straight away from the rowboat, so many metres, on whichever side of her one is.
+    #[serde(default)]
+    leave_boat: Option<f32>,
     /// On arrival, take the sword from its place and strike the practice post: twice lightly, once with all one has.
     #[serde(default)]
     strike: bool,
@@ -1058,6 +1061,13 @@ fn drive(
             *mode = MoveMode::Walk;
             *swim = Swim::No;
         }
+        if let Some(far) = leg.leave_boat {
+            let boat = things.iter().filter(|(n, _)| n.contains("Rowboat")).map(|(_, t)| t.translation());
+            let boat = boat.min_by(|a, b| a.distance_squared(motion.pos).total_cmp(&b.distance_squared(motion.pos)));
+            let away = boat.map_or(Vec3::ZERO, |b| (motion.pos - b).with_y(0.0).normalize_or_zero());
+            leg.to = (motion.pos + away * far).xz().into();
+            run.legs[run.index].to = leg.to;
+        }
         run.start = motion.pos;
         run.last = motion.pos;
         run.furthest = 0.0;
@@ -1128,7 +1138,8 @@ fn drive(
         && height_ok
         && run.walled.0 >= leg.walls
         && match leg.expect {
-            Expect::Reach => arrived,
+            // Whoever is to leave the boat must not have been taken aboard on the way.
+            Expect::Reach => arrived && (leg.leave_boat.is_none() || *mode != MoveMode::Row),
             // It has to have walked up to the thing, not just stood still.
             // Sliding round a trunk counts: it was not walked through.
             Expect::Blocked => (!arrived || run.aside > 0.2) && !run.rescued && run.furthest > 0.25,
