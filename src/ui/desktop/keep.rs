@@ -152,7 +152,7 @@ impl Plugin for KeepPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Heading>();
         // Tests and photos neither see the player's settings nor change them. What is measured
-        // is what is played: with the compass.
+        // is what is played: with the compass, and the counter unless `MINDTIDE_NO_RATE` asks what that costs.
         let full = std::env::args().any(|a| a == "--full");
         if unattended() {
             // `MINDTIDE_OPEN=play`: a picture with all that lies over the world.
@@ -160,7 +160,7 @@ impl Plugin for KeepPlugin {
             // `person-done`: the same with somebody already made, for a picture of their card.
             let made = super::opened().0 == "person-done";
             let someone = if made { Someone { made, name: "Wren".into(), head: "sailor".into(), skin: 4, hair: 0, cut: "curls".into(), beard: "full".into(), top: "shirt".into() } } else { default() };
-            app.insert_resource(Kept { dot: playing, compass: playing, fps: playing, chart: playing, someone, full_screen: full, ..default() });
+            app.insert_resource(Kept { dot: playing, compass: playing, fps: playing && std::env::var_os("MINDTIDE_NO_RATE").is_none(), chart: playing, someone, full_screen: full, ..default() });
             return;
         }
         let mut kept = folder().and_then(|f| std::fs::read_to_string(f.join("settings.json")).ok()).map(|text| Kept::read(&text)).unwrap_or_default();
