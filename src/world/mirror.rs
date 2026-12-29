@@ -179,7 +179,7 @@ fn look(
     origin: Res<Origin>,
     player: Option<Single<(&Transform, &Projection), With<PlayerCamera>>>,
     mut glasses: Query<(&Glass, &mut Transform, &mut Visibility, &MeshMaterial3d<MirrorMaterial>), (Without<PlayerCamera>, Without<Eye>)>,
-    eye: Option<Single<(&mut Eye, &mut Transform, &mut Projection, &mut Camera), ( Without<PlayerCamera>)>>,
+    eye: Option<Single<(&mut Eye, &mut Transform, &mut Projection, &mut Camera), Without<PlayerCamera>>>,
     mut paints: ResMut<Assets<MirrorMaterial>>,
 ) {
     let (Some(player), Some(eye)) = (player, eye) else { return };
