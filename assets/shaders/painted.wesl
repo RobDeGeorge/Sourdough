@@ -2359,7 +2359,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         if indoors == 6 {
             // Under the ground no sky comes in: only what the rock gives back of the lamp there, and less where it is hollow.
             let from_lamp = from_hatch(p) - CELLAR_LAMP;
-            fill = vec3<f32>(1.0, 0.60, 0.26) * fract(air.house_up.w) * CELLAR_BACK / (1.0 + 0.11 * dot(from_lamp, from_lamp)) * (1.0 - 0.25 * pbr.N.y) * min(open.x * 1.4, 1.0) * left;
+            fill = vec3<f32>(1.0, 0.60, 0.26) * fract(air.house_up.w) * CELLAR_BACK / (1.0 + 0.055 * dot(from_lamp, from_lamp)) * (1.0 - 0.25 * pbr.N.y) * min(open.x * 1.4, 1.0) * left;
             // And what falls in at the open hatch, straight down for the most part.
             let up = -from_hatch(p);
             let d2 = max(dot(up, up), 0.15);

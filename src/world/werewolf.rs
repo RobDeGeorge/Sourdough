@@ -383,9 +383,9 @@ impl He {
                 if there && (far < WAKES.0 || self.stared > WAKES.1) {
                     self.does = Does::Dens(Lair::Wakes(1.5));
                 }
-                // Half to the wall, his head round to whoever comes.
-                look = Vec2::new(0.3, 1.0);
-                turn = 0.9;
+                // Side on, his head round to whoever comes: two eyes in the dark.
+                look = Vec2::from_angle(0.85).rotate(to.xz());
+                turn = 0.5;
             }
             Lair::Wakes(left) => {
                 self.does = Does::Dens(if left < dt || far < 1.9 { Lair::Flees(1) } else { Lair::Wakes(left - dt) });
