@@ -72,14 +72,16 @@ const UP: [(f32, Vec3); 5] = [
 
 /// The lamp's own shadows, and what throws them: nobody's eye sees this layer. The light is on `FIRELIT` too, or no eye would see it.
 const LAMPLIT: RenderLayers = RenderLayers::layer(12);
-/// On a barrel beside the ladder.
+/// The floor is uneven, and lower than `FLOOR` where they stand.
+const SUNK: f32 = -0.035;
+/// The lamp stands on the first.
 const BARRELS: [(&str, Vec3, f32, bool); 6] = [
-    ("Porch_Barrel", Vec3::new(-1.75, 0.0, 1.20), 0.4, false),
-    ("Dock_Barrel_1", Vec3::new(-1.98, 0.0, 1.98), 2.1, false),
-    ("Dock_Barrel_2", Vec3::new(-1.35, 0.0, 2.75), 0.9, true),
-    ("Prop_crate1_0", Vec3::new(-2.10, 0.0, 3.35), 0.12, false),
-    ("Prop_crate2_1", Vec3::new(-2.02, 0.0, 4.22), -0.30, false),
-    ("Prop_crate3_2", Vec3::new(-1.42, 0.0, 3.86), 0.75, false),
+    ("Porch_Barrel", Vec3::new(-1.45, SUNK, 0.96), 0.4, false),
+    ("Dock_Barrel_1", Vec3::new(-1.20, SUNK, 1.98), 2.1, false),
+    ("Dock_Barrel_2", Vec3::new(-1.11, SUNK, 2.87), 0.9, true),
+    ("Prop_crate1_0", Vec3::new(-1.56, SUNK, 3.77), 0.12, false),
+    ("Prop_crate2_1", Vec3::new(-1.06, SUNK, 4.40), -0.30, false),
+    ("Prop_crate3_2", Vec3::new(-0.70, SUNK, 3.68), 0.75, false),
 ];
 
 /// All that is down there, drawn only from within or with the hatch open.
@@ -128,6 +130,13 @@ pub(super) struct Den {
 #[derive(Resource, Default, PartialEq)]
 pub(super) struct Bounce(pub f32);
 
+impl Den {
+    /// How much rock is all round somebody there, 0 to 1: one goes down into it on the ladder.
+    pub(super) fn rock(&self, ear: Vec3) -> f32 {
+        self.at.filter(|_| self.visited).map_or(0.0, |middle| ((middle.y + 0.4 - ear.y) / 1.6).clamp(0.0, 1.0))
+    }
+}
+
 /// Whether a place, seen from the middle of the tower's floor, is down there.
 pub(super) fn holds(at: Vec3) -> bool {
     at.cmpge(BOX.0).all() && at.cmple(BOX.1).all()
@@ -153,7 +162,7 @@ impl Plugin for CellarPlugin {
                     set_down.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)),
                     tend.after(super::seats::Choosing).before(Noticing).run_if(in_state(AppState::Playing)),
                     climb.after(MoveSystems).after(IntentSystems).before(CameraSystems).run_if(in_state(AppState::Playing)),
-                    (slide, show, glow, drips).run_if(in_state(AppState::Playing)),
+                    (slide, show, show_floor.after(show), glow, drips).run_if(in_state(AppState::Playing)),
                 ),
             );
     }
@@ -327,7 +336,7 @@ fn set_down(
     }
     let whole = commands.spawn((InArea, Cellar, Name::new("Cellar"), super::rain::Shelter(BOX.0, BOX.1), Switch::new("cellar"), Transform::from_translation(middle), Visibility::default())).id();
     if let Some(slate) = slate {
-        commands.spawn((Name::new("Cellar_Slates"), Mesh3d(meshes.add(ring(0.47, 1.97))), MeshMaterial3d(slate), Transform::from_xyz(0.0, -0.035, 0.0), NotShadowCaster, ChildOf(whole)));
+        commands.spawn((Name::new("Cellar_Slates"), Mesh3d(meshes.add(ring(0.47, 1.97))), MeshMaterial3d(slate), Transform::from_xyz(0.0, -0.035, 0.0), NotShadowCaster, InFloor, ChildOf(whole)));
     }
     let deep = commands.spawn((Deep, Name::new("Cellar_Deep"), Transform::default(), Visibility::Hidden, ChildOf(whole))).id();
     let hatch = commands.spawn((Hatch, Name::new("Cellar_Hatch"), Transform::default(), Visibility::default(), RigidBody::Kinematic, Collider::cylinder(0.39, 0.10), ChildOf(whole))).id();
@@ -361,6 +370,9 @@ fn set_down(
                 part.mesh.clone()
             };
             let mut piece = commands.spawn((Name::new(name.to_owned()), GltfMaterialName(kind.to_string()), Mesh3d(shape), MeshMaterial3d(paint.clone()), node.transform, ChildOf(on)));
+            if name.starts_with("Cellar_Hatch") {
+                piece.insert(InFloor);
+            }
             match name {
                 "Cellar_Ladder" | "Cellar_Sail" => piece.insert(LAMPLIT.with(0)),
                 _ => piece.insert(NotShadowCaster),
@@ -387,7 +399,7 @@ fn set_down(
         let up = if lies { wide } else { -low };
         let at = Transform::from_translation(place + Vec3::Y * (FLOOR + up - 0.01) - if lies { turn * Vec3::Y * (low + high) * 0.5 } else { Vec3::ZERO }).with_rotation(turn);
         if i == 0 {
-            top = FLOOR - low + high - 0.01;
+            top = FLOOR + SUNK - low + high - 0.01;
         }
         let thing = commands.spawn((Name::new(format!("Cellar_{name}")), at, Visibility::default(), ChildOf(deep))).id();
         for (mesh, paint) in its {
@@ -521,7 +533,7 @@ fn climb(time: Res<Time>, mut way: ResMut<Way>, den: Res<Den>, mut on: ResMut<On
         let rung = (eye.y / RUNGS.rung).floor().abs() as u32;
         if rung != way.rungs {
             way.rungs = rung;
-            ui.write(ToUi::Sound { what: "rung", gain: 0.4, way: [0.0, -1.0, 0.0] });
+            ui.write(ToUi::Sound { what: "rung", gain: 0.9, way: [0.0, -1.0, 0.0] });
         }
     }
     // Look at the ladder, and at the end ahead or, down there, round into the room. Whoever moves the mouse adds to it.
@@ -579,11 +591,24 @@ fn slide(time: Res<Time>, mut way: ResMut<Way>, ear: Single<&Transform, (With<Pl
     // Stone over stone, and down it comes.
     for at in [0.30, 0.48, 0.66] {
         if (was < at) != (way.open < at) {
-            say("slide_hard", 0.8);
+            say("slide_hard", 2.4);
         }
     }
     if way.open == goal {
-        say("knock_stone", 1.0);
+        say("knock_stone", 1.6);
+        say("knock_heavy", 0.35);
+    }
+}
+
+/// What the cellar has put into the tower's floor: from outside the walls hide it, as they hide that floor.
+#[derive(Component)]
+struct InFloor;
+
+fn show_floor(area: Res<CurrentArea>, den: Res<Den>, ajar: Res<super::doors::Ajar>, eye: Single<&Transform, With<PlayerCamera>>, mut pieces: Query<&mut Visibility, With<InFloor>>) {
+    let Some(tower) = area.def.house.as_ref().and_then(|h| h.tower.as_ref()) else { return };
+    let seen = den.looked_into || tower.shows(super::indoors::Within::Well, eye.translation, ajar.0);
+    for mut piece in &mut pieces {
+        piece.set_if_neq(if seen { Visibility::Inherited } else { Visibility::Hidden });
     }
 }
 

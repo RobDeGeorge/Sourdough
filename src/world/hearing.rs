@@ -104,7 +104,7 @@ fn air(
     brooks: Query<(&Voice, &Transform), Without<PlayerCamera>>,
     caves: Query<&Transform, (With<super::cave::Hollow>, Without<PlayerCamera>)>,
     labs: Query<&Transform, (With<super::lab::Lab>, Without<PlayerCamera>)>,
-    (switches, hush): (Res<Switches>, Res<super::prowl::Hush>),
+    (switches, hush, den): (Res<Switches>, Res<super::prowl::Hush>, Res<super::cellar::Den>),
     space: SpatialQuery,
     tides: Sea,
     mut wait: Local<f32>,
@@ -153,34 +153,36 @@ fn air(
     let crickets = crickets * now.map_or(1.0, |n| 0.12 + 0.88 * n.dark()) * (1.0 - hard) * hush.0;
     let (open, roof) = if hard > 0.0 { overhead(&space, here) } else { (1.0, 0.0) };
     let (wave_due, wave) = nearest.map_or((f32::INFINITY, 0.0), |at| tides.next_crest(at));
+    // Rock keeps out far more than walls do; a rest of the surf comes down through it.
+    let shut = 1.0 - 0.8 * den.rock(here);
     ui.write(ToUi::Air {
         wave_due,
-        wave,
+        wave: wave * shut,
         gale: super::wind::gale(),
-        crickets,
+        crickets: crickets * shut,
         // Fading over the last metre by the open door.
         indoors: area.room_at(here).map_or(0.0, |_| {
             let out = (0..8).filter(|i| area.room_at(here + Vec3::new((*i as f32 * std::f32::consts::FRAC_PI_4).cos(), 0.0, (*i as f32 * std::f32::consts::FRAC_PI_4).sin()) * 0.9).is_none()).count();
             1.0 - out as f32 * 0.06
         }).max(caves.iter().map(|at| 0.9 * super::cave::Hollow::inside(here - at.translation)).fold(0.0, f32::max))
-        .max(labs.iter().filter(|_| switches.on("lab") && switches.on("place_sounds")).map(|at| 0.85 * smooth(1.0 - super::lab::out(at, here) / 1.5)).fold(0.0, f32::max)),
+        .max(labs.iter().filter(|_| switches.on("lab") && switches.on("place_sounds")).map(|at| 0.85 * smooth(1.0 - super::lab::out(at, here) / 1.5)).fold(0.0, f32::max)).max(0.95 * den.rock(here)),
         facing: ear.forward().to_array(),
-        sea,
+        sea: sea * shut,
         sea_way: lean.normalize_or(Vec3::NEG_Z).to_array(),
         // Short when it pulls every way at once.
         sea_wide: 1.0 - (lean / sum.max(1e-6)).length().min(1.0),
-        fall: water.fall,
+        fall: water.fall * shut,
         fall_way: water.fall_way.to_array(),
-        brook: water.brook,
+        brook: water.brook * shut,
         brook_way: water.brook_way.to_array(),
         brook_wide: water.brook_wide,
-        fire,
+        fire: fire * shut,
         fire_way,
-        pan,
-        wind: wind_at(here, time.elapsed_secs_wrapped()).xz().length() * 0.5 + (here.y * 0.02).clamp(0.0, 0.6),
-        grass: map.amounts.get(&square).map_or(0.0, |c| c.y),
-        rain: hard * open,
-        roof: hard * roof,
+        pan: pan * shut,
+        wind: (wind_at(here, time.elapsed_secs_wrapped()).xz().length() * 0.5 + (here.y * 0.02).clamp(0.0, 0.6)) * shut,
+        grass: map.amounts.get(&square).map_or(0.0, |c| c.y) * shut,
+        rain: hard * open * shut,
+        roof: hard * roof * shut,
     });
 }
 
@@ -236,7 +238,7 @@ fn hums(
     labs: Query<&Transform, (With<super::lab::Lab>, Without<PlayerCamera>)>,
     caves: Query<&Transform, (With<super::cave::Hollow>, Without<PlayerCamera>)>,
     open: Res<super::see_through::Portals>,
-    switches: Res<Switches>,
+    (switches, den): (Res<Switches>, Res<super::cellar::Den>),
     mut wait: Local<f32>,
     mut before: Local<Vec<&'static str>>,
     mut ui: MessageWriter<ToUi>,
@@ -276,6 +278,8 @@ fn hums(
         for at in &caves {
             add("hollow", 1.0, (super::cave::Hollow::rock(ear.translation - at.translation), [0.0, 1.0, 0.0]));
         }
+        // Smaller than the cave: less of an answer.
+        add("hollow", 0.7, (den.rock(ear.translation), [0.0, 1.0, 0.0]));
     }
     // What has gone is told once that it has.
     for what in before.iter().filter(|b| now.iter().all(|n| n.0 != **b)) {

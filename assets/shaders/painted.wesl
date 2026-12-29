@@ -142,8 +142,10 @@ fn in_air(color: vec3<f32>, p: vec3<f32>, flags: u32) -> vec3<f32> {
 
 // What the walls of the cellar give back of its lamp (`Bounce` in src/world/cellar.rs).
 const CELLAR_BACK: f32 = 2.1;
-const CELLAR_LAMP: vec3<f32> = vec3<f32>(-1.75, -2.4, 1.2);
+const CELLAR_LAMP: vec3<f32> = vec3<f32>(-1.45, -2.4, 0.96);
 const CELLAR_HATCH: f32 = 1.2;
+// And how much of it hangs in the werewolf's fur.
+const CELLAR_EDGE: f32 = 0.26;
 
 // Every lamp that stays put, with the shadows of whatever stays put round it.
 // A lantern somebody put down counts too: `feel_around` in hand_lamp.rs.
@@ -2375,7 +2377,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let shine = mix(0.16 * pbr.material.reflectance * pbr.material.reflectance, pbr.material.base_color.rgb, metal);
         out.color = vec4<f32>(out.color.rgb + lamp_light(p, pbr.N, pbr.V, pbr.material.base_color.rgb * (1.0 - metal) * clear, shine, max(pbr.material.perceptual_roughness, 0.12)), out.color.a);
         out.color = vec4<f32>(out.color.rgb * mix(0.55, 1.0, left), out.color.a);
-        let body = pbr.material.base_color.rgb * (1.0 - pbr.material.metallic * 0.6);
+        var body = pbr.material.base_color.rgb * (1.0 - pbr.material.metallic * 0.6);
+        @if(VERTEX_COLORS) {
+            // Fur is dark at the roots and pale at the tips. Where all light is even, as under the ground, that is all one
+            // sees of it, and it looks like gravel: there one hair is much like the next.
+            if indoors == 6 && surface.kind.w == 13.0 && (pbr.material.flags & STANDARD_MATERIAL_FLAGS_ALPHA_MODE_RESERVED_BITS) == STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK {
+                // His face has a paint of its own, and keeps it.
+                body *= 0.55 * pow(0.17 / max(dot(in.color.rgb, vec3<f32>(0.333)), 0.03), 0.6);
+            }
+        }
         var fill: vec3<f32>;
         if indoors == 6 {
             // Under the ground no sky comes in: only what the rock gives back of the lamp there, and less where it is hollow.
@@ -2429,6 +2439,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             fill += air.moon_color.rgb * vec3<f32>(1.25, 1.1, 0.5) * max(-dot(pbr.N, air.moon.xyz), 0.0) * lets_through;
         }
         out.color = vec4<f32>(out.color.rgb + body * fill * open, out.color.a);
+        if surface.kind.w == 13.0 && indoors == 6 {
+            // Down there the lamp far behind one draws his head and shoulders, thinly; the rest of him stays in the dark.
+            let n = in.world_normal * inverseSqrt(max(dot(in.world_normal, in.world_normal), 0.0001));
+            // On his bare face it would wash out the dark round his eyes.
+            let furry = select(0.12, 1.0, (pbr.material.flags & STANDARD_MATERIAL_FLAGS_ALPHA_MODE_RESERVED_BITS) == STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK);
+            let to_lamp = normalize(CELLAR_LAMP + vec3<f32>(0.0, 1.2, 0.0) - from_hatch(p));
+            let edge = pow(1.0 - min(abs(dot(n, pbr.V)), 1.0), 2.4);
+            let lit = smoothstep(-0.35, 0.8, dot(n, to_lamp) + 0.6 * n.y) * smoothstep(-2.9, -2.1, from_hatch(p).y);
+            out.color = vec4<f32>(out.color.rgb + vec3<f32>(1.0, 0.62, 0.30) * fract(cellar_says()) * edge * lit * CELLAR_EDGE * furry, out.color.a);
+        }
         if surface.kind.w == 13.0 && indoors < 0 {
             // The werewolf by night, or nobody could tell him from the wood: moonlight in the tips of his fur, along his
             // edge alone, most where he is turned up or to the moon. Fur has two sides, so whichever is seen.
