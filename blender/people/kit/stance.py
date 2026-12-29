@@ -46,8 +46,8 @@ def gaps(out, n, seg, near, garments):
 def ease(S, n, seg):
     """How far cloth should stand off the skin: near on shoulders, chest and seat, looser in the small of the back and down the shins."""
     x, y, z = S.T; back = smooth(.2, -.6, n[:, 1]); side = smooth(.5, .9, np.abs(n[:, 0])); e = np.full(len(S), .011); arm = np.isin(seg, ARMS); trunk = seg == 0
-    e += trunk * (.013 * back * np.exp(-((z - 1.09) / .085) ** 2) + .008 * side * np.exp(-((z - 1.08) / .10) ** 2) + .003 * smooth(.99, .93, z) + .005 * np.exp(-((z - 1.02) / .06) ** 2))
-    e += arm * (.004 + .006 * smooth(1.24, 1.05, z)); legs = ~trunk & ~arm; e += legs * (.002 + .008 * smooth(.62, .42, z) + .010 * smooth(.42, .25, z)); return e
+    e += trunk * (.011 * back * np.exp(-((z - 1.09) / .085) ** 2) + .008 * side * np.exp(-((z - 1.08) / .10) ** 2) + -.004 * smooth(.99, .93, z) + -.017 * back * np.exp(-((z - .955) / .030) ** 2) + .005 * np.exp(-((z - 1.02) / .06) ** 2))
+    e += arm * (-.003 + .006 * smooth(1.24, 1.05, z)); legs = ~trunk & ~arm; e += legs * (-.001 + .006 * smooth(.62, .46, z) + .001 * smooth(.42, .32, z) + .007 * smooth(.32, .22, z)); return e
 def lay(b, P, seg, out, garments, quads):
     near = Near(quads, len(P)); S, R = stand(b, P, seg); whole = np.isin(seg, ARMS[2::3] + FEET); no, ns = normals(out, quads), normals(P, quads); ns = np.einsum("nij,nj->ni", R, ns)
     g, known = gaps(out, no, seg, near, garments); g = near.calm(np.clip(g, -.03, .10), 3); e = ease(S, ns, seg); low = smooth(.34, .24, out[:, 2]) * (~np.isin(seg, ARMS)); e = e * (1 - low) + g * low
@@ -68,10 +68,10 @@ def glb(path):   # the points of every named piece, z up, looking along y
         a = g["accessors"][g["meshes"][q["mesh"]]["primitives"][0]["attributes"]["POSITION"]]; v = g["bufferViews"][a["bufferView"]]
         p = np.ndarray((a["count"], 3), "<f4", b, v.get("byteOffset", 0) + a.get("byteOffset", 0), (v.get("byteStride", 12), 4)).astype(float); out[q["name"]] = np.c_[p[:, 0], -p[:, 2], p[:, 1]]
     return out
-# what the base body's own weight and years leave out: a belly, a seat, a double chin
-MORE = {"heavy-male": {"stomach/stomach-pregnant": .55, "torso/measure-waist-circ": .9, "torso/measure-hips-circ": .5, "buttocks/buttocks-volume": .3},
-        "heavy-female": {"stomach/stomach-pregnant": .30, "torso/measure-waist-circ": .8, "torso/measure-hips-circ": .9, "buttocks/buttocks-volume": .5},
-        "thin": {"torso/measure-waist-circ": -.5, "torso/torso-scale-depth": -.35, "buttocks/buttocks-volume": -.5},
+# what the base body's own sex, weight and years leave out: fitted to measured people (fit.py), so that all of a body grows and shrinks
+import json, pathlib
+_F = json.load(open(pathlib.Path(__file__).resolve().parent / "fit.json"))
+MORE = {"male": _F["man 0"], "female": _F["woman 0"], "heavy-male": _F["man 1"], "heavy-female": _F["woman 1"], "thin-male": _F["man -1"], "thin-female": _F["woman -1"],
         "old": {"stomach/stomach-pregnant": .22, "torso/measure-waist-circ": .4, "buttocks/buttocks-volume": -.5},
         "strong": {"torso/torso-vshape": .4, "torso/torso-muscle-pectoral": .5, "torso/torso-muscle-dorsi": .4}}
 JOINTS = [(n, a) for n, _, a, _ in rig.BONES[:1] + upper.BONES + rig.BONES[1:]]

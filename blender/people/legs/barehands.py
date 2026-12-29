@@ -7,7 +7,8 @@ def ramp(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 *
 def turned(P, at, axis, angle):
     """Every point round one line, each by an angle of its own."""
     q = P - at; c, s = np.cos(angle)[:, None], np.sin(angle)[:, None]; return at + q * c + np.cross(axis, q) * s + np.outer(q @ axis, axis) * (1 - c)
-CURL = {1: (.10, .16, .20), 2: (.24, .34, .24), 3: (.30, .40, .28), 4: (.34, .44, .30), 5: (.38, .46, .30)}
+CURL = {1: (.04, .12, .16), 2: (.05, .14, .08), 3: (.08, .17, .10), 4: (.12, .21, .12), 5: (.16, .25, .13)}
+FAN = {2: -.045, 3: .0, 4: .040, 5: .075}   # they lean towards the middle finger, so that the tips touch
 def hands(data, posed):
     b = body.Base(data); D = np.load(posed); P0, seg = D[:, :3], D[:, 3].astype(int); out = []
     for k, hand, fore in ((-1, 6, 5), (1, 12, 11)):
@@ -20,10 +21,24 @@ def hands(data, posed):
         # each point to the finger it is nearest to
         def off(p, js): return min(np.linalg.norm(p - (a + np.clip((p - a) @ (c - a) / ((c - a) @ (c - a)), 0, 1.4 if n == 2 else 1) * (c - a))) for n, (a, c) in enumerate(zip(js, js[1:])))
         whose = np.array([min(range(1, 6), key=lambda f: off(P[i], joints[f])) for i in used]); Q = P[used]
+        mid = unit(joints[3][3] - joints[3][0]); mid = unit(mid - palm * (mid @ palm)); ahead = unit(across - mid * (across @ mid)); way_ = 1. if np.cross(mid, ahead) @ palm > 0 else -1.
         for f, js in joints.items():
-            on = whose == f; axis = unit(np.cross(unit(js[3] - js[0]), palm))
+            on = whose == f; n0 = P[used][on]
+            # the base body spreads its fingers; hanging they lie side by side, and the thumb along the first of them
+            if f > 1: flat = unit(js[3] - js[0]); flat = unit(flat - palm * (flat @ palm)); go = np.arctan2(np.cross(flat, mid) @ palm, flat @ mid) + FAN[f] * way_; w = ramp(-.016, .010, (n0 - js[0]) @ flat); near_ = js[0]; ax = palm
+            else: flat = unit(js[3] - js[0]); want = unit(mid * .93 + ahead * .30 + palm * .22); ax = unit(np.cross(flat, want)); go = .80 * np.arccos(np.clip(flat @ want, -1, 1)); w = ramp(-.016, .022, (n0 - js[0]) @ flat); near_ = js[0]
+            Q[on] = n0 = turned(n0, near_, ax, w * go); js = [turned(np.array([j]), near_, ax, np.array([go]))[0] if i else j for i, j in enumerate(js)]; axis = unit(np.cross(unit(js[3] - js[0]), palm))
             for j in (2, 1, 0):
-                way = unit(js[j + 1] - js[j]); w = ramp(-.006, .006, (P[used][on] - js[j]) @ way); Q[on] = turned(Q[on], js[j], axis, w * CURL[f][j])
+                way = unit(js[j + 1] - js[j]); w = ramp(-.006, .006, (n0 - js[j]) @ way); Q[on] = turned(Q[on], js[j], axis, w * CURL[f][j])
+        # what moves the thumb spreads over the ball of it and the web, so that nothing tears
+        at = {int(i): n for n, i in enumerate(used)}; join = [set() for _ in used]
+        for q in quads:
+            for a_, c_ in zip(q, q[1:] + q[:1] if isinstance(q, list) else tuple(q[1:]) + tuple(q[:1])): join[at[int(a_)]].add(at[int(c_)]); join[at[int(c_)]].add(at[int(a_)])
+        E = np.array([(i, n) for i, o in enumerate(join) for n in o]); many = np.bincount(E[:, 0], minlength=len(used))[:, None]; go = Q - P[used]; far = np.full(len(used), -1.)
+        for f, js in joints.items(): on = whose == f; far[on] = (P[used][on] - js[1 if f == 1 else 0]) @ unit(js[2] - js[1 if f == 1 else 0])
+        free = ramp(.012, -.006, far)[:, None]
+        for _ in range(60): m = np.zeros_like(go); np.add.at(m, E[:, 0], go[E[:, 1]]); go = go * (1 - free * .6) + m / many * free * .6
+        Q = P[used] + go
         # the palm towards the leg, the thumb ahead: turned round the arm, more and more below the wrist
         inn = unit(np.array((-k, 0, 0)) - d * (-k * d[0])); now = unit(palm - d * (palm @ d)); turn = np.arctan2(np.cross(now, inn) @ d, now @ inn) * .85
         Q = turned(Q, wrist, d, turn * ramp(-.07, .015, (Q - wrist) @ d))
