@@ -108,8 +108,9 @@ struct He {
     stared: f32,
     blind: f32,
     stuck: f32,
-    /// Seconds he has been leaving.
+    /// Seconds he has been leaving, and in which nobody had him in view.
     off: f32,
+    unseen: f32,
     howls: f32,
     dice: u32,
 }
@@ -143,7 +144,7 @@ fn sees(woods: &impl Woods, trunks: &[Trunk], from: Vec3, to: Vec3) -> bool {
 
 impl He {
     fn new(wait: f32) -> Self {
-        Self { does: Does::Away(wait), at: Vec3::ZERO, faces: 0.0, prowl: Prowl::default(), speed: 0.0, here: 0.0, seen: 0.0, stared: 0.0, blind: 0.0, stuck: 0.0, off: 0.0, howls: 150.0, dice: 5 }
+        Self { does: Does::Away(wait), at: Vec3::ZERO, faces: 0.0, prowl: Prowl::default(), speed: 0.0, here: 0.0, seen: 0.0, stared: 0.0, blind: 0.0, stuck: 0.0, off: 0.0, unseen: 0.0, howls: 150.0, dice: 5 }
     }
 
     fn there(&self) -> bool {
@@ -235,7 +236,7 @@ impl He {
             let Some(high) = woods.ground(at) else { return howl };
             self.at = Vec3::new(at.x, high, at.y);
             self.faces = facing(prey.eye.xz() - at);
-            (self.here, self.seen, self.stared, self.blind, self.stuck, self.speed, self.off) = default();
+            (self.here, self.seen, self.stared, self.blind, self.stuck, self.speed, self.off, self.unseen) = default();
             self.prowl.mood = Mood::Stands;
             self.does = Does::Watches;
             return howl;
@@ -246,6 +247,7 @@ impl He {
         let looked = shows && (self.at + Vec3::Y - prey.eye).normalize_or(Vec3::Y).dot(prey.looks) > 0.86;
         self.stared = if looked { self.stared + dt } else { 0.0 };
         self.seen += if looked { dt } else { 0.0 };
+        self.unseen = if shows { 0.0 } else { self.unseen + dt };
         let leaves = matches!(self.does, Does::Leaves(_));
         if far < NEAR {
             self.does = Does::Leaves(true);
@@ -289,7 +291,8 @@ impl He {
             Does::Leaves(hurry) => {
                 self.off += dt;
                 // Not behind the first tree: he is to be heard and seen running, and then he is gone.
-                if !shows && (far > 38.0 || self.off > 9.0 && far > 24.0) {
+                // With the sea or a cliff at his back he cannot get away: then as soon as nobody has looked for a while, however near.
+                if !shows && (far > 38.0 || self.off > 9.0 && far > 24.0 || self.stuck > 2.0 && self.unseen > 2.5) {
                     self.away();
                     return howl;
                 }
@@ -751,7 +754,8 @@ fn glint(straight: f32) -> f32 {
 }
 
 fn shine(wolf: Res<Wolf>, now: Option<Res<Now>>, eye: Single<(&Transform, &Camera, &Projection), (With<PlayerCamera>, Without<Shine>)>, bones: Query<&GlobalTransform>, mut shines: Query<(&ChildOf, &mut Transform), With<Shine>>) {
-    let dark = now.map_or(0.0, |n| n.dark());
+    // Fog swallows them as it does the rest of him: `haze` in weather.rs.
+    let (dark, thick) = now.map_or((0.0, 0.0), |n| (n.dark(), 0.042 * n.weather.fog * n.weather.fog));
     let (eye, camera, lens) = *eye;
     let lens = if let Projection::Perspective(lens) = lens { lens.fov } else { 1.0 };
     let pixel = 2.0 * (lens / 2.0).tan() / camera.physical_viewport_size().map_or(1080.0, |s| s.y.max(1) as f32);
@@ -760,7 +764,7 @@ fn shine(wolf: Res<Wolf>, now: Option<Res<Now>>, eye: Single<(&Transform, &Camer
     for (on, mut at) in &mut shines {
         let Ok(head) = bones.get(on.parent()) else { continue };
         let to = eye.translation - head.translation();
-        let much = glint((head.rotation() * Vec3::Y).dot(to.normalize_or(Vec3::Y))) * dark * open;
+        let much = glint((head.rotation() * Vec3::Y).dot(to.normalize_or(Vec3::Y))) * dark * open * (-thick * to.length()).exp();
         let far = to.length() * pixel;
         let size = Vec3::splat(SHINES.1.max(far * PIXELS.0) * much);
         let aside = EYES[1].x.max(far * PIXELS.1).min(0.09).copysign(at.translation.x);
@@ -866,6 +870,35 @@ mod tests {
             }
         }
         panic!("still there: {he:?}");
+    }
+
+    /// Dry land only so far; then the sea.
+    struct Point;
+
+    impl Woods for Point {
+        fn ground(&self, at: Vec2) -> Option<f32> {
+            (at.length() < 1.2).then_some(10.0)
+        }
+        fn open(&self, _: Vec3, _: Vec3) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn cornered_by_the_sea_he_goes_as_soon_as_nobody_looks() {
+        let mut he = He::new(0.0);
+        (he.at, he.does) = (Vec3::Y * 10.0, Does::Leaves(true));
+        let eye = Vec3::new(-10.0, 11.7, 0.0);
+        let looking = Prey { eye, looks: Vec3::X, moon: Vec2::X };
+        for _ in 0..60 * 20 {
+            he.step(&Point, &[], &looking, true, DT);
+        }
+        assert!(he.there(), "vanished in plain sight");
+        assert!(he.at.xz().length() < 1.2, "in the sea: {}", he.at);
+        for _ in 0..60 * 4 {
+            he.step(&Point, &[], &Prey { looks: Vec3::NEG_X, ..looking }, true, DT);
+        }
+        assert!(!he.there(), "{he:?}");
     }
 
     #[test]
