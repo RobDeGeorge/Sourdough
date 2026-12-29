@@ -229,7 +229,7 @@ fn stand(
     player: Single<(Entity, &Motion, &MoveMode, &Moves, &Swim, &Player)>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Bone>)>,
     (mut own, mut shown, wrists): (ResMut<Own>, ResMut<Shown>, Res<Wrists>),
-    (sitting, aboard, grips, cabin, boats): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Query<&Transform, (With<Boat>, Without<Bone>)>),
+    (sitting, aboard, grips, cabin, ladder, boats): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Res<super::cellar::OnLadder>, Query<&Transform, (With<Boat>, Without<Bone>)>),
     mut bones: Query<(&Bone, &mut Transform)>,
     mut flesh: Query<&mut Visibility, With<Flesh>>,
 ) {
@@ -273,6 +273,7 @@ fn stand(
             let hands = grips.0.map(|g| g.map(|g| frame.transform_point(g + Vec3::new(0.0, 0.035, 0.085))));
             (2, eye, Some(postures::aboard(frame, mirrored(IN_BOAT), hands, 1.0, eye)))
         }
+        (MoveMode::Ride, _) if let Some((frame, ladder)) = &ladder.0 => (7, eye, Some(postures::climbs(*frame, ladder, eye, high))),
         (MoveMode::Ride, _) if cabin.climbs => (3, eye, Some(postures::climbs(cabin.frame, &LADDER, eye, high))),
         (MoveMode::Ride, _) => {
             let eye = if outlook.behind > 0.0 { cabin.frame.transform_point(PILOT) } else { eye };

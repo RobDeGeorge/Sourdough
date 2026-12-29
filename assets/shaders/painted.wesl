@@ -129,6 +129,9 @@ fn reaches(lamp: i32, way: vec3<f32>, far: f32, facing: f32) -> f32 {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+// What the walls of the cellar give back of its lamp (`Bounce` in src/world/cellar.rs).
+const CELLAR_BACK: f32 = 0.35;
+
 // Every lamp that stays put, with the shadows of whatever stays put round it.
 // A lantern somebody put down counts too: `feel_around` in hand_lamp.rs.
 fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: vec3<f32>, rough: f32) -> vec3<f32> {
@@ -2260,8 +2263,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr.diffuse_occlusion = open;
         // Indoors the sky is only what the windows show of it.
         var indoors = -1;
-        if surface.kind.x != 1.0 && surface.kind.x != 2.0 && surface.kind.x != 3.0 && surface.kind.x != 13.0 { indoors = room_of(p); }
-        if indoors >= 0 && surface.kind.x == 7.0 {
+        if surface.kind.x != 1.0 && surface.kind.x != 2.0 && surface.kind.x != 3.0 && surface.kind.x != 13.0 { indoors = select(room_of(p), 6, in_cellar(p)); }
+        if indoors >= 0 && indoors < 6 && surface.kind.x == 7.0 {
             // Boards under a roof keep their colour: scrubbed and waxed, not silvered.
             let deep = dot(pbr.material.base_color.rgb, vec3<f32>(0.33));
             pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * mix(vec3<f32>(2.3, 1.85, 1.45), vec3<f32>(1.25, 1.05, 0.88), smoothstep(0.05, 0.20, deep)), 1.0);
@@ -2351,7 +2354,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         out.color = vec4<f32>(out.color.rgb * mix(0.55, 1.0, left), out.color.a);
         let body = pbr.material.base_color.rgb * (1.0 - pbr.material.metallic * 0.6);
         var fill: vec3<f32>;
-        if indoors >= 0 {
+        if indoors == 6 {
+            // Under the ground no sky comes in: only what the rock gives back of the lamp there, and less where it is hollow.
+            fill = vec3<f32>(1.0, 0.60, 0.26) * (air.house_up.w - 1.0) * CELLAR_BACK * (1.0 - 0.25 * pbr.N.y) * min(open.x * 1.4, 1.0) * left;
+            open = vec3<f32>(1.0);
+        } else if indoors >= 0 {
             // `open` is how much of a window this sees; the rest is what the
             // walls hand on, a little more of it upwards from the floor.
             let light = air.room_light[indoors];
@@ -2393,7 +2400,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             fill += air.moon_color.rgb * vec3<f32>(1.25, 1.1, 0.5) * max(-dot(pbr.N, air.moon.xyz), 0.0) * lets_through;
         }
         out.color = vec4<f32>(out.color.rgb + body * fill * open, out.color.a);
-        if surface.kind.w == 13.0 {
+        if surface.kind.w == 13.0 && indoors < 0 {
             // The werewolf by night, or nobody could tell him from the wood: moonlight in the tips of his fur, along his
             // edge alone, most where he is turned up or to the moon. Fur has two sides, so whichever is seen.
             let n = in.world_normal * inverseSqrt(max(dot(in.world_normal, in.world_normal), 0.0001));

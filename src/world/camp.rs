@@ -38,7 +38,7 @@ pub(super) const FIRE: &str = "camp_fire";
 const TENT: Vec2 = Vec2::new(-0.2, -4.8);
 /// The lantern's flame from the middle of the tent: LAMP in blender/camp.py, whose y is our -z.
 const LAMP: Vec3 = Vec3::new(-0.10, 0.135, -0.60);
-const LUMENS: f32 = 14_000.0;
+pub(super) const LUMENS: f32 = 14_000.0;
 /// Metres within which it throws shadows, and beyond which bed and ropes cannot be made out.
 const SHADOWS_WITHIN: f32 = 14.0;
 const SMALL: f32 = 55.0;
@@ -97,7 +97,7 @@ pub(super) fn light_up(commands: &mut Commands, painted: &mut Assets<Painted>, p
 }
 
 /// The same for one as bright as `lumens`, which reaches `range` metres.
-pub(super) fn light_as(commands: &mut Commands, painted: &mut Assets<Painted>, parent: Entity, name: &'static str, flame: Vec3, [canvas, glass]: [Option<Handle<Painted>>; 2], (lumens, range): (f32, f32)) {
+pub(super) fn light_as(commands: &mut Commands, painted: &mut Assets<Painted>, parent: Entity, name: &'static str, flame: Vec3, [canvas, glass]: [Option<Handle<Painted>>; 2], (lumens, range): (f32, f32)) -> Entity {
     // Its glass goes by its own flame, not by the nearest of the lamps that painted.wesl knows.
     if let Some(mut glass) = glass.as_ref().and_then(|g| painted.get_mut(g)) {
         glass.extension.surface.by_itself();
@@ -118,7 +118,7 @@ pub(super) fn light_as(commands: &mut Commands, painted: &mut Assets<Painted>, p
         Transform::from_translation(flame),
         Visibility::default(),
         ChildOf(parent),
-    ));
+    )).id()
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

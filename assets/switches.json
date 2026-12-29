@@ -78,5 +78,6 @@
   "place_sounds": { "on": true, "reload": false, "what": "what the new places sound like: forge, fishing boat, laboratory, portals, robots, and the answer of the rock in the cave" },
   "weather": { "on": true, "reload": false, "what": "weather that comes and goes by itself, or from the console (weather rain): clouds, wind, sea fog, rain" },
   "depth_first": { "on": false, "reload": true, "what": "what is nearest is found first and only that is painted; looks the same, meant to be faster, in the woods above all" },
+  "cellar": { "on": false, "reload": true, "what": "the cellar under the lighthouse: the round stone in the floor with a ring in it, E lifts it; a ladder, a lamp, and by day the werewolf" },
   "rain": { "on": true, "reload": false, "what": "rain, wet ground and puddles; off, it only clouds over" }
 }

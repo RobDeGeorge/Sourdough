@@ -9,6 +9,7 @@
 use bevy::asset::AssetEventSystems;
 use bevy::prelude::*;
 
+use super::cellar::Bounce;
 use super::air::{Air, MAX_LAMPS};
 use super::moons::{self, Moon};
 use super::origin::Origin;
@@ -481,21 +482,22 @@ pub fn light_from(day: i32, hour: f32) -> Vec3 {
 /// Real seconds in which every surface hears the new hour once, on the usual day.
 const ROUND: f32 = 1.5;
 
-fn air_now(area: &CurrentArea, now: &Now, origin: &Origin, further: &Further) -> Air {
+fn air_now(area: &CurrentArea, now: &Now, origin: &Origin, further: &Further, cellar: &Bounce) -> Air {
     let mut air = Air::at(area, now);
     (air.origin.x, air.origin.z) = origin.patterns().into();
     air.sky[2].w = further.0;
+    air.house_up.w = cellar.0;
     air
 }
 
 /// A surface is made in the light of the area's own evening. One that comes once the
 /// world is built, as the ship does, would stand in it until its turn: red at noon.
-fn paint_what_is_new(mut news: MessageReader<AssetEvent<Painted>>, now: Res<Now>, area: Res<CurrentArea>, (origin, further): (Res<Origin>, Res<Further>), mut painted: ResMut<Assets<Painted>>) {
+fn paint_what_is_new(mut news: MessageReader<AssetEvent<Painted>>, now: Res<Now>, area: Res<CurrentArea>, (origin, further, cellar): (Res<Origin>, Res<Further>, Res<Bounce>), mut painted: ResMut<Assets<Painted>>) {
     let mut fresh = None;
     for new in news.read() {
         let AssetEvent::Added { id } = new else { continue };
         let Some(mut m) = painted.get_mut(*id) else { continue };
-        m.extension.air.turn_to(fresh.get_or_insert_with(|| air_now(&area, &now, &origin, &further)));
+        m.extension.air.turn_to(fresh.get_or_insert_with(|| air_now(&area, &now, &origin, &further, &cellar)));
     }
 }
 
@@ -508,7 +510,7 @@ fn paint_the_air(
     clock: Res<Clock>,
     area: Res<CurrentArea>,
     state: Res<State<AppState>>,
-    (origin, further): (Res<Origin>, Res<Further>),
+    (origin, further, cellar): (Res<Origin>, Res<Further>, Res<Bounce>),
     mut painted: ResMut<Assets<Painted>>,
     mut seas: ResMut<Assets<OceanMaterial>>,
     mut brooks: ResMut<Assets<BrookMaterial>>,
@@ -517,11 +519,11 @@ fn paint_the_air(
     mut owed: Local<f32>,
 ) {
     // When everything moves over, patterns must stay on it in the same frame.
-    let all = (now.is_changed() && now.rush) || state.is_changed() || origin.is_changed() || further.is_changed();
+    let all = (now.is_changed() && now.rush) || state.is_changed() || origin.is_changed() || further.is_changed() || cellar.is_changed();
     if !now.is_changed() && !all && waiting.is_empty() {
         return;
     }
-    let fresh = air_now(&area, &now, &origin, &further);
+    let fresh = air_now(&area, &now, &origin, &further, &cellar);
     if now.is_changed() || all {
         for (_, sea) in seas.iter_mut() {
             sea.air.turn_to(&fresh);
