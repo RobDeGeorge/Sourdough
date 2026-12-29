@@ -41,8 +41,10 @@ const GLIDE: f32 = 0.55;
 const SLIP: f32 = 2.6;
 const SPIN: f32 = 1.2;
 const REACH: f32 = 2.7;
-/// Walking or swimming against her side for so long, or standing in her, one sits down at the oars.
-const STEP_IN: f32 = 0.25;
+/// Walking or swimming against her side for so long, or about in her, one sits down at the oars; and after standing in her for so long.
+const STEP_IN: [f32; 2] = [0.25, 1.0];
+/// Whoever looks at a loose thing that lies so near, and so straight, wants that and not the oars.
+const WANTS: [f32; 2] = [2.6, 0.93];
 /// Rowing astern against the shore for so long, one gets out.
 const STEP_OUT: f32 = 0.7;
 /// From the body's middle to her side, when one leans against it.
@@ -158,14 +160,14 @@ impl Boat {
     }
 
     /// Does somebody with their feet here, going that way, mean to get in? Either they stand on her
-    /// boards, or they press against her side from the sand or the water. Not from a dock above her.
-    fn invites(&self, at: &Transform, feet: Vec3, stands: bool, way: Vec3) -> bool {
+    /// boards, or they press against her side from the sand or the water. Not from a dock above her. Says how long it takes.
+    fn invites(&self, at: &Transform, feet: Vec3, stands: bool, way: Vec3) -> Option<f32> {
         let high = at.compute_affine().inverse().transform_point3(feet).y;
         if self.holds(at, feet) {
-            return stands && high > -0.3 && high < self.half.y * 2.0 + 0.1;
+            return (stands && high > -0.3 && high < self.half.y * 2.0 + 0.1).then_some(STEP_IN[(way == Vec3::ZERO) as usize]);
         }
         let (gap, there) = self.gap(at, feet);
-        gap < TOUCH && high > -2.2 && high < 0.35 && way.dot(there) > 0.6
+        (gap < TOUCH && high > -2.2 && high < 0.35 && way.dot(there) > 0.6).then_some(STEP_IN[0])
     }
 
     /// Back to where it was built, lying still. Was it anywhere else?
@@ -305,7 +307,7 @@ fn climb(
     time: Res<Time>,
     intent: ResMut<PlayerIntent>,
     mut hands: ResMut<Hands>,
-    things: Query<&Loose>,
+    things: Query<(Entity, &Loose, &Transform), Without<PlayerCamera>>,
     cargo: Query<&Cargo>,
     mut aboard: ResMut<Aboard>,
     mut requests: MessageReader<ToGame>,
@@ -373,16 +375,22 @@ fn climb(
             feet.left = None;
         }
         let way = intent.walk_direction();
-        let invited = near.and_then(|(_, e)| boats.get(e).ok()).is_some_and(|(e, boat, at)| {
-            feet.left != Some(e) && boat.invites(at, motion.feet(), motion.ground.is_some(), way)
+        let invited = near.and_then(|(_, e)| boats.get(e).ok()).and_then(|(e, boat, at)| {
+            if feet.left == Some(e) { None } else { boat.invites(at, motion.feet(), motion.ground.is_some(), way) }
         });
-        feet.meant = if invited { feet.meant + dt } else { 0.0 };
-        if let (true, Some((_, entity))) = (intent.interact || feet.meant > STEP_IN, near)
+        let invited = invited.filter(|_| {
+            !things.iter().any(|(e, thing, at)| {
+                let to = at.transform_point(thing.middle() / at.scale) - camera.translation;
+                hands.0 != Some(e) && to.length() < WANTS[0] && to.normalize_or_zero().dot(camera.forward().as_vec3()) > WANTS[1]
+            })
+        });
+        feet.meant = if invited.is_some() { feet.meant + dt } else { 0.0 };
+        if let (true, Some((_, entity))) = (intent.interact || invited.is_some_and(|wait| feet.meant > wait), near)
             && let Ok((_, mut boat, hull)) = boats.get_mut(entity)
         {
             feet.meant = 0.0;
             // Rowing takes both hands: what they held goes on the boards.
-            if let Some((body, thing)) = hands.0.take().and_then(|b| Some((b, things.get(b).ok()?))) {
+            if let Some((body, thing)) = hands.0.take().and_then(|b| Some((b, things.get(b).ok()?.1))) {
                 let taken = |i: usize| cargo.iter().any(|c| c.boat == entity && c.place == i);
                 let place = (0..PLACES.len()).find(|i| !taken(*i)).unwrap_or(0);
                 let over = Vec3::new(PLACES[place].x, 1.5, PLACES[place].y);
@@ -768,23 +776,24 @@ mod tests {
         let to = |p: Vec3| at.transform_point(p);
         let way = |p: Vec3| at.rotation * p;
         // Wading and swimming, from the side and the stern.
-        assert!(b.invites(&at, to(Vec3::new(1.2, -0.4, 0.2)), true, way(Vec3::NEG_X)));
-        assert!(b.invites(&at, to(Vec3::new(-1.2, -1.4, 0.2)), false, way(Vec3::X)));
-        assert!(b.invites(&at, to(Vec3::new(0.0, -0.4, 2.4)), true, way(Vec3::NEG_Z)));
+        assert!(b.invites(&at, to(Vec3::new(1.2, -0.4, 0.2)), true, way(Vec3::NEG_X)).is_some());
+        assert!(b.invites(&at, to(Vec3::new(-1.2, -1.4, 0.2)), false, way(Vec3::X)).is_some());
+        assert!(b.invites(&at, to(Vec3::new(0.0, -0.4, 2.4)), true, way(Vec3::NEG_Z)).is_some());
         // Standing on her boards, going nowhere.
-        assert!(b.invites(&at, to(Vec3::new(0.1, 0.0, -0.5)), true, Vec3::ZERO));
+        assert_eq!(b.invites(&at, to(Vec3::new(0.1, 0.0, -0.5)), true, Vec3::ZERO), Some(STEP_IN[1]));
+        assert_eq!(b.invites(&at, to(Vec3::new(0.1, 0.0, -0.5)), true, way(Vec3::NEG_Z)), Some(STEP_IN[0]));
         // Falling past them is not standing.
-        assert!(!b.invites(&at, to(Vec3::new(0.1, 0.0, -0.5)), false, Vec3::ZERO));
+        assert!(b.invites(&at, to(Vec3::new(0.1, 0.0, -0.5)), false, Vec3::ZERO).is_none());
     }
 
     #[test]
     fn whoever_only_passes_by_does_not() {
         let (b, at) = (boat(), Transform::IDENTITY);
         let beside = Vec3::new(1.2, -0.4, 0.2);
-        assert!(!b.invites(&at, beside, true, Vec3::ZERO), "standing beside her");
-        assert!(!b.invites(&at, beside, true, Vec3::NEG_Z), "along her side");
-        assert!(!b.invites(&at, beside, true, Vec3::X), "away from her");
-        assert!(!b.invites(&at, beside.with_x(2.2), true, Vec3::NEG_X), "too far off");
-        assert!(!b.invites(&at, beside.with_y(0.8), true, Vec3::NEG_X), "on the dock above her");
+        assert!(b.invites(&at, beside, true, Vec3::ZERO).is_none(), "standing beside her");
+        assert!(b.invites(&at, beside, true, Vec3::NEG_Z).is_none(), "along her side");
+        assert!(b.invites(&at, beside, true, Vec3::X).is_none(), "away from her");
+        assert!(b.invites(&at, beside.with_x(2.2), true, Vec3::NEG_X).is_none(), "too far off");
+        assert!(b.invites(&at, beside.with_y(0.8), true, Vec3::NEG_X).is_none(), "on the dock above her");
     }
 }
