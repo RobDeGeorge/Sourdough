@@ -3,6 +3,7 @@
  "legs": [
   {
    "name": "step into the boat from the dock, row to the beach, jump out",
+   "into_boat": true,
    "to": [
     0.45,
     -13.4
@@ -54,10 +55,7 @@
   },
   {
    "name": "swim off, swim back against her, row on",
-   "to": [
-    9.0,
-    -23.0
-   ],
+   "leave_boat": 4.0,
    "expect": "reach",
    "row": [
     [
