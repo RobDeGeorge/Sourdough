@@ -9,7 +9,7 @@ use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use serde::Deserialize;
 
 use super::curtain::Waiting;
-use super::figure::Figure;
+use super::figure::{Figure, dressed};
 use super::folk::{Folk, Person};
 use super::maker::{Draft, pose};
 use crate::world::offscreen::Picture;
@@ -67,7 +67,7 @@ fn take(mut commands: Commands, mut album: ResMut<Album>, mut draft: ResMut<Draf
         album.stands = 1;
         return;
     }
-    let there = figure.shown.as_ref().zip(draft.folk.now()).filter(|((shown, _), who)| Person { name: String::new(), ..(*who).clone() } == *shown);
+    let there = figure.shown.as_ref().zip(draft.folk.now()).filter(|((shown, _), who)| [true, false].map(|lost| dressed(who, lost)).contains(shown));
     let Some(((_, took), _)) = there.filter(|_| programs.is_none_or(|p| p.over())) else {
         album.stands = 1;
         return;
