@@ -8,7 +8,7 @@ use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
 use bevy::gltf::GltfMaterialName;
 use bevy::mesh::MeshVertexBufferLayoutRef;
-use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline, MeshPipelineKey};
+use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
@@ -72,14 +72,12 @@ pub struct Variant {
     bends: bool,
     /// People's skin: skin.wesl.
     skin: bool,
-    /// Whatever painted_depth.wesl draws first: `known` there says the same.
-    known: bool,
 }
 
 impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
         let kind = paint.surface.kind;
-        Self { known: paint.lifted.is_none() && !matches!(kind.w, 4.0 | 9.0) && matches!(kind.x, 1.0 | 2.0 | 4.0..=7.0 | 9.0 | 14.0), lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: kind.x == 0.0 && matches!(kind.w, 6.0 | BENDS_SKIN), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN) }
+        Self { lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: kind.x == 0.0 && matches!(kind.w, 6.0 | BENDS_SKIN), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN) }
     }
 }
 
@@ -361,15 +359,6 @@ impl MaterialExtension for PaintedLight {
             && let Some(fragment) = &mut descriptor.fragment
         {
             fragment.shader_defs.push("TOWER".into());
-        }
-        // How far off it is has been written already. Written once more, by a program that also cuts out, the card would
-        // paint first and look afterwards whether anything stands before it.
-        if key.bind_group_data.known
-            && key.mesh_key.contains(MeshPipelineKey::DEPTH_PREPASS | MeshPipelineKey::MAY_DISCARD)
-            && descriptor.label.as_deref() != Some("prepass_pipeline")
-            && let Some(depth) = &mut descriptor.depth_stencil
-        {
-            depth.depth_write_enabled = Some(false);
         }
         if key.bind_group_data.hides
             && let Some(depth) = &mut descriptor.depth_stencil

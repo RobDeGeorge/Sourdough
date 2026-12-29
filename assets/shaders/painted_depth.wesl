@@ -58,8 +58,7 @@ fn vertex(raw: Vertex) -> VertexOutput {
     @if(VISIBILITY_RANGE_DITHER) {
         if eye {
             out.visibility_range_dither = mesh_functions::get_visibility_range_dither_level(raw.instance_index, middle_of(raw.instance_index, model));
-            // Half gone, half come: only what has a `fragment` here can be thinned out as it is when painted.
-            @if(!MAY_DISCARD) { whole = out.visibility_range_dither == 0; }
+            whole = out.visibility_range_dither == 0;
         } else {
             out.visibility_range_dither = mesh_functions::get_visibility_range_dither_level(raw.instance_index, model[3]);
         }
