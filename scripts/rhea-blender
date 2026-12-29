@@ -224,7 +224,13 @@ def main():
             if code == 0:
                 shutil.copytree(out, to, dirs_exist_ok=True)
                 pictures = sorted(f for f in os.listdir(out) if f.endswith((".png", ".jpg")))
-                subprocess.run([os.path.join(os.path.dirname(os.path.realpath(__file__)), "album"), "brought", "model", got["name"], out, ""], env={**os.environ, "AGENT": got["as"]})
+                try:
+                    # Not stopped after that minute, only no longer waited for: a long walk may take more.
+                    subprocess.Popen([os.path.join(os.path.dirname(os.path.realpath(__file__)), "album"), "brought", "model", got["name"], to, ""], start_new_session=True, env={**os.environ, "AGENT": got["as"]}).wait(60)
+                except subprocess.TimeoutExpired:
+                    print("album: still at it, going on without it", flush=True)
+                except OSError as exc:
+                    print(f"album: not kept: {exc}", flush=True)
                 done = len(pictures) >= 3 or bool(print("NOTE  fewer than three pictures"))
                 if pictures and host == "rhea":
                     told.tell(picture=os.path.join(out, pictures[0]))
