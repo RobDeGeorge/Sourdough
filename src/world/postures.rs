@@ -31,13 +31,15 @@ pub struct Plan {
     /// The wrists. Without one the hand lies on the thigh.
     pub hands: [Option<Vec3>; 2],
     pub elbows: [Vec3; 2],
+    /// Where the fingers point and the palm looks, and how much of that counts; else the hand goes on as the arm does.
+    pub palms: [(Vec3, Vec3, f32); 2],
 }
 
 impl Plan {
     fn new(turn: Quat) -> Self {
         let out = |arm: usize| turn * Vec3::new(side(arm) * 0.55, -1.0, 0.45);
         let ahead = |leg: usize| turn * Vec3::new(side(leg) * 0.12, 0.45, -1.0);
-        Self { turn, lean: [0.0; 3], head: turn, back: 0.0, ankles: [Vec3::ZERO; 2], soles: [turn; 2], knees: [ahead(0), ahead(1)], hands: [None; 2], elbows: [out(0), out(1)] }
+        Self { turn, lean: [0.0; 3], head: turn, back: 0.0, ankles: [Vec3::ZERO; 2], soles: [turn; 2], knees: [ahead(0), ahead(1)], hands: [None; 2], elbows: [out(0), out(1)], palms: [(Vec3::NEG_Z, Vec3::NEG_Y, 0.0); 2] }
     }
 }
 
@@ -153,10 +155,15 @@ pub fn swims(yaw: f32, pitch: f32, along: f32, stroke: f32, eye: Vec3, water: &d
         // Treading water the hands go to and fro before one, lying flat they pull.
         let treads = neck + upright * Vec3::new(s * (0.33 + 0.10 * (stroke * TAU).sin()), -0.33 + 0.03 * (stroke * TAU).cos(), -0.27);
         let mut pulls = eye + sight * (pull * Vec3::new(s, 1.0, 1.0));
+        let mut dry = 0.0;
         if let Some(level) = water(pulls) {
-            let out = (level + 0.012 - pulls.y).max(0.0) * over * smooth(-0.12, 0.0, eye.y - level);
-            pulls.y += out.min(0.35);
+            dry = over * smooth(-0.12, 0.0, eye.y - level);
+            pulls.y += ((level + 0.035 - pulls.y).max(0.0) * dry).min(0.35);
         }
+        // Reaching ahead the hands lie flat, a little turned out, and one sees their backs; then the palms push the water back.
+        let lies = upright * Quat::from_rotation_x(pitch * (1.0 - dry));
+        let flat = |ahead: Vec3, back: Vec3| lies * back.lerp(ahead, over.min(1.0));
+        plan.palms[limb] = (flat(Vec3::new(s * 0.04, 0.02, -1.0), Vec3::new(-s * 0.25, -0.45, -0.85)), flat(Vec3::new(s * 0.30, -1.0, 0.0), Vec3::new(-s * 0.15, -0.60, 0.80)), along);
         plan.hands[limb] = Some(treads.lerp(pulls, along));
         plan.elbows[limb] = (upright * Vec3::new(s * 0.9, -0.7, 0.3)).lerp(turn * Vec3::new(s, -0.3, 0.6), along);
         let hip = neck + turn * Vec3::new(s * 0.10, -0.52, 0.0);
@@ -232,6 +239,14 @@ pub fn lay(plan: &Plan, eye: Vec3, look: (f32, f32), rest: &Places, eyes: Vec3) 
         let low = out.arm_to(rest, arm, wrist, plan.elbows[arm], chest);
         // Flat on the thigh, or round what it holds.
         out.turn[hand] = low;
+        let (fingers, palm, much) = plan.palms[arm];
+        if much > 0.0 {
+            // As the arm hangs the fingers point down and a little out, and the palm looks at the thigh.
+            let lies = aim(Vec3::new(side(arm) * 0.23, -0.97, -0.05), Vec3::X * -side(arm), fingers, palm);
+            out.turn[hand] = low.slerp(lies, much);
+            // Out of the cuff, that one sees a wrist.
+            out.at[hand] += fingers.normalize_or_zero() * 0.03 * much;
+        }
     }
     out.turn = out.turn.map(|q| q.normalize());
     out
@@ -367,5 +382,17 @@ mod tests {
         assert!(hands(0.05, 0.14).iter().all(|h| h.y > 0.0 && h.z < -0.35), "{:?}", hands(0.05, 0.14));
         assert!(hands(0.55, 0.14).iter().all(|h| h.y < -0.1), "{:?}", hands(0.55, 0.14));
         assert!(hands(0.05, -0.5).iter().all(|h| h.y < -0.5), "dived they stay before one");
+    }
+
+    #[test]
+    fn reaching_ahead_the_hands_lie_flat_with_their_backs_up() {
+        let (rest, eyes) = made();
+        let eye = Vec3::Y * 0.14;
+        let pose = lay(&swims(0.0, -0.1, 1.0, 0.05, eye, &|_| Some(0.0)), eye, (0.0, -0.1), &rest, eyes);
+        for arm in 0..2 {
+            let turn = pose.turn[ARMS[arm][4]];
+            let (fingers, palm) = (turn * Vec3::new(side(arm) * 0.23, -0.97, -0.05).normalize(), turn * Vec3::X * -side(arm));
+            assert!(fingers.z < -0.95 && palm.y < -0.8, "{fingers} {palm}");
+        }
     }
 }
