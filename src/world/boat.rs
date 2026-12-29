@@ -224,6 +224,23 @@ pub fn moor(commands: &mut Commands, object: Entity, at: Transform, bounds: Aabb
     ));
 }
 
+/// Metres over her middle where her lid lies: level with the lowest of her rim. Modelled a hand lower, it let the crests
+/// of the surf in.
+const LID: f32 = 0.44;
+
+/// How much higher she must ride for no crest to come over her lid, `level` being the water at a place in her.
+fn swamped(turn: Quat, lift: f32, half: Vec3, level: impl Fn(Vec3) -> f32) -> f32 {
+    let mut most = 0.0f32;
+    for i in -3..=3 {
+        let t = i as f32 / 3.4;
+        for side in [-1.0, 0.0, 1.0] {
+            let at = Vec3::new(side * half.x * beam(t), 0.0, half.z * t);
+            most = most.max(level(at) + 0.02 - lift - (turn * at.with_y(LID)).y);
+        }
+    }
+    most
+}
+
 /// Give the nearest boat its oars and its lid.
 fn ship_oars(
     mut commands: Commands,
@@ -231,6 +248,8 @@ fn ship_oars(
     boats: Query<(Entity, &Boat)>,
     children: Query<&Children>,
     meshes: Query<(), With<Mesh3d>>,
+    lids: Query<&Mesh3d>,
+    shapes: Res<Assets<Mesh>>,
     mut dry: ResMut<Assets<DryMaterial>>,
 ) {
     for (oar, name, at) in &oars {
@@ -248,6 +267,9 @@ fn ship_oars(
         };
         let stowed = Transform::from_matrix(b.berth.to_matrix().inverse() * at.to_matrix());
         if side == 0.0 {
+            // Up to the rim, and as wide as she is there.
+            let own = children.iter_descendants(oar).filter_map(|p| lids.get(p).ok()).filter_map(|m| shapes.get(&m.0)).map(|m| Aabb3::of(m).max.y).fold(0.0, f32::max);
+            let stowed = Transform { translation: stowed.translation + Vec3::Y * if own > 0.0 { LID - own } else { 0.0 }, scale: stowed.scale * Vec3::new(1.02, 1.0, 1.0), ..stowed };
             commands.entity(oar).insert((stowed, ChildOf(boat)));
             for part in children.iter_descendants(oar).filter(|p| meshes.contains(*p)) {
                 commands
@@ -670,6 +692,12 @@ fn ride(
         let stiff = Vec3::new(14.0, 9.0, 12.0);
         boat.pace += ((want - boat.lean) * stiff - boat.pace * Vec3::new(2.4, 1.4, 1.1)) * dt;
         boat.lean += boat.pace * dt;
+        // The springs are slow for the steep front of a breaker: it lifts her at once, or it would run through her.
+        let over = swamped(at.rotation, boat.lean.x + boat.aground, boat.half, |local| level(local));
+        if over > 0.0 {
+            boat.lean.x += over;
+            boat.pace.x = boat.pace.x.max(0.0);
+        }
         // Left alone, it drifts about on its rope.
         let slack = 1.0 - boat.ready;
         let sway = Vec3::new((t * 0.31).sin() * 0.05, 0.0, (t * 0.23 + 1.0).sin() * 0.06) * slack;
@@ -767,6 +795,19 @@ mod tests {
             ready: 0.0,
             from: Vec3::ZERO,
             seated: 1.0,
+        }
+    }
+
+    #[test]
+    fn no_crest_comes_over_the_lid() {
+        let half = Vec3::new(0.74, 0.4, 1.9);
+        assert_eq!(swamped(Quat::IDENTITY, 0.0, half, |_| 0.1), 0.0, "small waves leave her be");
+        for (across, turn) in [(Vec3::Z, 0.0), (Vec3::X, 0.1), (Vec3::new(0.7, 0.0, 0.7), -0.1)] {
+            let turn = Quat::from_rotation_z(turn);
+            let crest = |p: Vec3| 0.7 * (-(p.dot(across) - 0.3).powi(2) * 2.0).exp();
+            let up = swamped(turn, 0.0, half, crest);
+            assert!(up > 0.1 && up < 0.6, "{up}");
+            assert!(swamped(turn, up, half, crest) < 1e-4);
         }
     }
 
