@@ -542,6 +542,16 @@ fn every_animal_calls_when_told() {
 }
 
 #[test]
+fn one_that_is_told_at_once_calls_at_once() {
+    for sound in [Sound::Birds(Birds { count: 1, activity: 0.0, kind: Some(BirdKind::Thrush), hush: 1.0 }), Sound::Gull(Gull { activity: 0.0 })] {
+        let (mut c, mut m) = start(BARE);
+        let id = c.play(sound, Place::at([4.0, 3.0, 0.0])).unwrap();
+        c.call(id);
+        assert!(rms(run(&mut c, &mut m, 1.0).into_iter()) > 0.001, "{sound:?}");
+    }
+}
+
+#[test]
 fn no_song_is_sung_twice() {
     let (mut c, mut m) = start(BARE);
     let id = c.play(Sound::Birds(Birds { count: 1, activity: 0.0, kind: Some(BirdKind::Wren), hush: 1.0 }), Place::everywhere()).unwrap();

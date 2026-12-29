@@ -354,7 +354,7 @@ enum Kind {
     Sea { wait: f64 },
     Stream,
     Falls { drift: Drift },
-    Birds { all: Vec<Bird>, busy: f64 },
+    Birds { all: Vec<Bird>, busy: f64, told: bool },
     Owl { wait: f64 },
     Crickets { all: Vec<Cricket>, near: usize },
     Gull { told: bool },
@@ -406,7 +406,7 @@ impl Voice {
             Sound::Sea(_) => Kind::Sea { wait: 0.1 },
             Sound::Stream(_) => Kind::Stream,
             Sound::Falls(_) => Kind::Falls { drift: Drift::new(&mut r, sr, 2.5) },
-            Sound::Birds(_) => Kind::Birds { all: Vec::with_capacity(10), busy: 0.0 },
+            Sound::Birds(_) => Kind::Birds { all: Vec::with_capacity(10), busy: 0.0, told: false },
             Sound::Owl(_) => Kind::Owl { wait: 0.1 },
             Sound::Crickets(_) => Kind::Crickets { all: Vec::with_capacity(24), near: 0 },
             Sound::Gull(_) => Kind::Gull { told: false },
@@ -567,12 +567,7 @@ impl Voice {
     /// A bird, an owl or a gull calls now.
     pub fn call(&mut self) {
         match &mut self.kind {
-            Kind::Birds { all, .. } => {
-                let n = all.len();
-                if n > 0 {
-                    all[self.r.below(n)].wait = CALLED;
-                }
-            }
+            Kind::Birds { told, .. } => *told = true,
             Kind::Owl { wait } => *wait = CALLED,
             Kind::Gull { told } => *told = true,
             _ => {}
@@ -581,7 +576,7 @@ impl Voice {
 
     fn birds(&mut self, p: Birds, cue: Cues) {
         let (dt, r, k) = (self.dt, &mut self.r, &mut self.k);
-        let Kind::Birds { all, busy } = &mut self.kind else { return };
+        let Kind::Birds { all, busy, told } = &mut self.kind else { return };
         while all.len() < p.count as usize {
             let i = all.len();
             let near = if i.is_multiple_of(3) { r.range(0.6, 1.0) } else { r.next() * 0.55 };
@@ -602,6 +597,10 @@ impl Voice {
             all.push(b);
         }
         all.truncate(p.count as usize);
+        if std::mem::take(told) {
+            let i = r.below(all.len());
+            all[i].wait = CALLED;
+        }
         *busy -= dt;
         for b in all {
             b.wait -= dt;
