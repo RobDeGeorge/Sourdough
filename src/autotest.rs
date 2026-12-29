@@ -87,6 +87,9 @@ struct Leg {
     /// On arrival, look at the thing of this name and take it with G: a weapon from its peg.
     #[serde(default)]
     take: Option<String>,
+    /// On arrival these two stand open, each its middle and the way it looks out of its wall: to see oneself in one of them.
+    #[serde(default)]
+    portals: Option<[[[f32; 3]; 2]; 2]>,
     /// With the portal gun in the hand: the blue one there, the orange one there, and then into the blue one.
     #[serde(default)]
     shoot: Option<[[f32; 3]; 2]>,
@@ -641,7 +644,7 @@ fn drive(
     mut told: MessageReader<ToUi>,
     mut exit: MessageWriter<AppExit>,
     now: Option<Res<crate::world::day::Now>>,
-    (mut struck, portals): (MessageReader<crate::world::Struck>, Res<crate::world::see_through::Portals>),
+    (mut struck, mut portals): (MessageReader<crate::world::Struck>, ResMut<crate::world::see_through::Portals>),
 ) {
     if !run.begun {
         run.begun = true;
@@ -775,6 +778,9 @@ fn drive(
             (run.settling, run.rowing, run.passed, run.index) = (None, 0.0, 0, run.index + 1);
         }
         return;
+    }
+    if run.settling.is_some() && let Some(two) = leg.portals {
+        portals.0 = two.map(|[at, out]| Some(crate::world::portal::Portal::on(at.into(), out.into(), Vec3::X)));
     }
     if run.settling.is_some() && let Some([blue, orange]) = leg.shoot.map(|two| two.map(Vec3::from)) {
         let before = run.rowing;

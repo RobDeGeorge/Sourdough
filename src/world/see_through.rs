@@ -2,6 +2,7 @@
 //! player's stands here, and everything between it and that portal's wall is cut away. The arithmetic is in `portal.rs`.
 //! Dear: whatever is in view there is drawn a second time. So an eye only draws while its portal is seen.
 
+use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{Exposure, Hdr, RenderTarget};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::NotShadowCaster;
@@ -120,6 +121,8 @@ fn set_up(
             light.copied().unwrap_or_default(),
             lens.clone(),
             crate::player::light_grid(),
+            // Whoever sees themselves through it sees all of themselves.
+            RenderLayers::from_layers(&[0, super::lights::OTHERS]),
         ));
         // As the player's own eye has it: whatever is drawn is made ready for that.
         if lists {
