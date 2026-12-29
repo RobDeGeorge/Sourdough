@@ -32,14 +32,16 @@ const RISES: f32 = 0.4;
 const PULLS_UP: f32 = 1.75;
 /// Seconds. Nearly three metres from the water to the planks of a dock.
 const CLIMB: f32 = 1.7;
+/// Seconds for which a press of Space still counts: under a crest, or in a trough, there is nothing to take hold of yet.
+const WAITS: f32 = 1.6;
 
 /// What the body does with the water.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq)]
 pub enum Swim {
     #[default]
     No,
-    /// `under`: the eyes are below the surface. `ledge`: something to climb here.
-    Yes { under: bool, ledge: bool },
+    /// `under`: the eyes are below the surface. `ledge`: something to climb here. `asked`: seconds for which one still wants out.
+    Yes { under: bool, ledge: bool, asked: f32 },
     /// Pulling yourself out, from here, back to where nothing hangs over you, to there; 0 to 1.
     Climbing { from: Vec3, clear: Vec3, to: Vec3, done: f32 },
 }
@@ -99,12 +101,20 @@ pub fn advance(m: &mut Motion, swim: &mut Swim, solids: &Solids, intent: &Player
     let ahead = Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z;
     // Only from the top: from below, first come up.
     let ledge = if m.pos.y > floats - 0.35 { shelf(m.pos, ahead, surface, solids) } else { None };
-    if let (true, Some((clear, to))) = (jump, ledge) {
+    // Whoever goes down has thought better of it.
+    let down = intent.travel.y < -0.1 || (intent.pitch < DIVES && intent.travel.z > 0.1);
+    let asked = match *swim {
+        _ if down => 0.0,
+        _ if jump => WAITS,
+        Swim::Yes { asked, .. } => (asked - secs).max(0.0),
+        _ => 0.0,
+    };
+    if let (true, Some((clear, to))) = (jump || asked > 0.0, ledge) {
         *swim = Swim::Climbing { from: m.pos, clear, to, done: 0.0 };
         return true;
     }
 
-    let diving = under || intent.travel.y < -0.1 || (intent.pitch < DIVES && intent.travel.z > 0.1);
+    let diving = under || down;
     let speed = if intent.sprint { FAST } else { SPEED } * intent.pace;
     let mut want = if diving { intent.fly_direction() } else { intent.walk_direction() } * speed;
     let going_down = want.y < -0.5;
@@ -119,6 +129,9 @@ pub fn advance(m: &mut Motion, swim: &mut Swim, solids: &Solids, intent: &Player
         } else if intent.pitch > LEVEL && intent.travel.y > -0.1 {
             // Whoever jumped in and swims straight on would stay down there otherwise.
             want.y = want.y.max(RISES);
+        }
+        if asked > 0.0 {
+            want.y = want.y.max(SPEED);
         }
         // Nobody leaps out like a dolphin.
         want.y = want.y.min(-above * 4.0);
@@ -147,7 +160,7 @@ pub fn advance(m: &mut Motion, swim: &mut Swim, solids: &Solids, intent: &Player
         *swim = Swim::No;
         return true;
     }
-    *swim = Swim::Yes { under: m.pos.y + EYE_HEIGHT - HALF_HEIGHT < surface - 0.05, ledge: ledge.is_some() };
+    *swim = Swim::Yes { under: m.pos.y + EYE_HEIGHT - HALF_HEIGHT < surface - 0.05, ledge: ledge.is_some(), asked };
     true
 }
 
@@ -191,6 +204,11 @@ mod tests {
 
     /// Some seconds in a sea that stands three metres over the floor.
     fn swim_for(app: &mut App, feet: Vec3, seconds: f32, ask: impl Fn(f32, &mut PlayerIntent) -> bool + Send + Sync + 'static) -> Vec<(Motion, Swim)> {
+        swim_in(app, |_| 3.0, feet, seconds, ask)
+    }
+
+    /// The same where the sea goes up and down.
+    fn swim_in(app: &mut App, sea: impl Fn(f32) -> f32 + Send + Sync + 'static, feet: Vec3, seconds: f32, ask: impl Fn(f32, &mut PlayerIntent) -> bool + Send + Sync + 'static) -> Vec<(Motion, Swim)> {
         app.world_mut()
             .run_system_once(move |query: MoveAndSlide| {
                 let (shape, filter) = (motion::body_collider(), SpatialQueryFilter::default());
@@ -202,7 +220,7 @@ mod tests {
                         // Towards +X.
                         intent.yaw = -std::f32::consts::FRAC_PI_2;
                         let jump = ask(i as f32 * TICK.as_secs_f32(), &mut intent);
-                        if !advance(&mut m, &mut swim, &solids, &intent, jump, Some(3.0), Vec3::ZERO, TICK) {
+                        if !advance(&mut m, &mut swim, &solids, &intent, jump, Some(sea(i as f32 * TICK.as_secs_f32())), Vec3::ZERO, TICK) {
                             motion::advance(&mut m, &solids, intent.walk_direction() * 4.0, jump, TICK);
                         }
                         (m, swim)
@@ -222,7 +240,7 @@ mod tests {
         assert!(path.iter().any(|(m, _)| eyes(m) < 2.9), "went under");
         let (last, swim) = path.last().unwrap();
         assert!((eyes(last) - 3.0 - CLEAR).abs() < 0.03, "eyes at {}", eyes(last));
-        assert_eq!(*swim, Swim::Yes { under: false, ledge: false });
+        assert_eq!(*swim, Swim::Yes { under: false, ledge: false, asked: 0.0 });
     }
 
     #[test]
@@ -233,7 +251,7 @@ mod tests {
             i.sprint = true;
             false
         });
-        assert!(path.iter().any(|(m, s)| m.feet().y < 0.4 && *s == Swim::Yes { under: true, ledge: false }));
+        assert!(path.iter().any(|(m, s)| m.feet().y < 0.4 && matches!(s, Swim::Yes { under: true, .. })));
         assert!(path.iter().all(|(m, _)| eyes(m) < 3.45), "leapt out");
         assert!(eyes(&path.last().unwrap().0) > 3.0);
     }
@@ -259,6 +277,35 @@ mod tests {
             let last = path.last().unwrap().0;
             assert_eq!(last.feet().y > top - 0.05 && last.ground.is_some(), gets_out, "top {top}: feet at {}", last.feet());
         }
+    }
+
+    #[test]
+    fn one_press_of_space_gets_out_at_a_dock_in_any_part_of_a_wave() {
+        // Out of reach in a trough, and at a crest the water stands over one's head.
+        let sea = |t: f32| 3.0 + 0.7 * (t * std::f32::consts::TAU / 2.2).sin();
+        let failed: Vec<usize> = (0..40)
+            .filter(|n| {
+                let dock = block(Vec3::new(4.0, 4.4, 8.0), Vec3::new(4.0, 2.2, 0.0));
+                let press = 4.0 + *n as f32 * 2.2 / 40.0;
+                let path = swim_in(&mut world([dock]), sea, Vec3::new(0.0, 1.5, 0.0), 10.0, move |t, i| {
+                    i.travel.z = if t < 3.0 { 1.0 } else { 0.0 };
+                    (press..press + TICK.as_secs_f32()).contains(&t)
+                });
+                path.last().unwrap().0.feet().y < 4.35
+            })
+            .collect();
+        assert!(failed.is_empty(), "{} of 40 stay in the water: {failed:?}", failed.len());
+    }
+
+    #[test]
+    fn space_far_from_anything_is_soon_forgotten() {
+        let dock = block(Vec3::new(4.0, 4.1, 8.0), Vec3::new(12.0, 2.05, 0.0));
+        let path = swim_for(&mut world([dock]), Vec3::new(0.0, 1.5, 0.0), 10.0, |t, i| {
+            i.travel.z = if t > 2.0 { 1.0 } else { 0.0 };
+            (1.0..1.02).contains(&t)
+        });
+        let last = path.last().unwrap();
+        assert!(last.0.pos.x > 9.0 && matches!(last.1, Swim::Yes { ledge: true, .. }), "at {} {:?}", last.0.pos, last.1);
     }
 
     #[test]
