@@ -795,7 +795,8 @@ fn drive(
             intent.look_towards(eye, if (1.0..2.0).contains(&now) { orange } else { blue });
         }
         intent.use_hand = at(0.5);
-        intent.second = (1.5..1.6).contains(&now);
+        // However long a picture takes, one of them has it pressed.
+        intent.second = before < 1.6 && now >= 1.5;
         let [Some(first), Some(second)] = portals.0 else {
             if now > 4.0 {
                 println!("FAIL  only {:?} opened at {}", portals.0.map(|p| p.map(|p| p.at)), leg.name);
