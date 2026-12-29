@@ -41,6 +41,8 @@ const FOLLOW: f32 = 50.0;
 const WOODS: f32 = 62.0;
 /// Whoever is so far off does not see him go.
 const LOST: f32 = 100.0;
+/// Seconds of the first night before he may show himself.
+const FIRST: f32 = 50.0;
 /// Up to his eyes.
 const HEAD: f32 = 1.65;
 /// Metres a second: walking, following, and away.
@@ -337,7 +339,7 @@ impl He {
 /// Where he is wanted for a picture, and in which moment of which gait.
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct Call {
-    /// Where his feet are; the ground itself says how high, if it is within a metre and a half.
+    /// Where his feet are; the ground itself says how high, unless it is far from there.
     pub at: [f32; 3],
     /// Degrees; 0 looks to -z.
     #[serde(default)]
@@ -396,12 +398,13 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
     if area.id != "island_cove" || !switches.on("werewolf") {
         return;
     }
-    commands.insert_resource(Wolf { file: assets.load(FILE), he: He::new(50.0), trunks: vec![], look: 0.0, warm: 0, share: [1.0, 0.0, 0.0], time: 0.0 });
+    commands.insert_resource(Wolf { file: assets.load(FILE), he: He::new(FIRST), trunks: vec![], look: 0.0, warm: 0, share: [1.0, 0.0, 0.0], time: 0.0 });
 }
 
-/// Pictures and walks of others are not disturbed; one that wants him says so.
-fn free() -> Option<f32> {
-    if cfg!(feature = "autotest") { std::env::var("MINDTIDE_WEREWOLF").ok().and_then(|s| s.parse().ok()) } else { Some(50.0) }
+/// Seconds until he may come for the first time. Pictures and walks of others are not disturbed; one that wants him says so.
+fn first() -> Option<f32> {
+    let said = std::env::var("MINDTIDE_WEREWOLF").ok().and_then(|s| s.parse().ok());
+    said.or((!cfg!(feature = "autotest")).then_some(FIRST))
 }
 
 fn come(mut commands: Commands, wolf: Res<Wolf>, gltfs: Res<Assets<Gltf>>, here: Query<(), With<Werewolf>>) {
@@ -493,7 +496,7 @@ fn live(
     let woods = Around { land: land.as_deref().and_then(|l| Some((l, plans.as_deref()?.get(&l.plan)?, raws.as_deref()?))), off: origin.patterns(), level, space: &space, solid: &solid };
     if let Some(call) = &called.0 {
         let place = Vec3::from(call.at);
-        let high = woods.ground(place.xz()).filter(|g| (g - place.y).abs() < 1.5).unwrap_or(place.y);
+        let high = woods.ground(place.xz()).filter(|g| (g - place.y).abs() < 20.0).unwrap_or(place.y);
         *at = Transform::from_translation(place.with_y(high)).with_rotation(Quat::from_rotation_y(call.faces.to_radians()));
         shown.set_if_neq(Visibility::Inherited);
         return;
@@ -505,8 +508,8 @@ fn live(
         shown.set_if_neq(if wolf.warm < 30 { Visibility::Inherited } else { Visibility::Hidden });
         return;
     }
-    let Some(first) = free() else { return };
-    if first < 50.0 && wolf.he.here == 0.0 && let Does::Away(wait) = &mut wolf.he.does {
+    let Some(first) = first() else { return };
+    if first < FIRST && wolf.he.here == 0.0 && let Does::Away(wait) = &mut wolf.he.does {
         *wait = wait.min(first);
     }
     let night = now.as_ref().is_some_and(|n| n.dark() > 0.95);

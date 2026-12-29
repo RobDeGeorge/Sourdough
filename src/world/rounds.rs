@@ -43,6 +43,9 @@ struct Spot {
     film: f32,
     #[serde(default)]
     hour: Option<f32>,
+    /// The werewolf stands here, as for a picture.
+    #[serde(default)]
+    wolf: Option<super::werewolf::Call>,
 }
 
 #[derive(Resource)]
@@ -83,7 +86,7 @@ fn go_round(
     mut ask: MessageWriter<ToGame>,
     picture: Option<Res<Picture>>,
     mut exit: MessageWriter<AppExit>,
-    (mut brush, origin, mut ships): (ResMut<Brush>, Res<Origin>, Query<&mut super::ship::Ship>),
+    (mut brush, origin, mut ships, mut wolf): (ResMut<Brush>, Res<Origin>, Query<&mut super::ship::Ship>, ResMut<super::werewolf::Called>),
 ) {
     let now = Instant::now();
     let took = now.duration_since(std::mem::replace(&mut rounds.last, now)).as_secs_f32() * 1000.0;
@@ -104,6 +107,7 @@ fn go_round(
             let off = origin.here(IVec2::ZERO);
             ships.iter_mut().for_each(|mut ship| ship.park([x + off.x, y, z + off.y, bow]));
         }
+        wolf.0 = spot.wolf.clone();
         ask.write(ToGame::Weather { kind: spot.weather });
         ask.write(ToGame::Teleport { pos: spot.pos, target: spot.target, walk: false });
         // The first spot also waits for what still arrives, as the page does.
