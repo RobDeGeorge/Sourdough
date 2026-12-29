@@ -207,6 +207,8 @@ struct Run {
     rowing: f32,
     passed: usize,
     lingered: f32,
+    /// How often Space was pressed to climb out, and whether it is down.
+    presses: (u32, bool),
     /// How long each picture took meanwhile, in milliseconds.
     ticks: Vec<f32>,
     ticked: Option<std::time::Instant>,
@@ -592,6 +594,7 @@ impl Plugin for AutotestPlugin {
  rowing: 0.0,
  passed: 0,
             lingered: 0.0,
+            presses: (0, false),
             ticks: vec![],
             ticked: None,
             heard: String::new(),
@@ -985,10 +988,13 @@ fn drive(
         }
         if leg.climb {
             // Once it is offered, and again if a wave came in between.
-            intent.jump = *frames <= CLIMB_FRAMES - 5 && *frames > CLIMB_FRAMES - 60 && matches!(*swim, Swim::Yes { under: false, ledge: true });
+            let press = *frames <= CLIMB_FRAMES - 5 && *frames > CLIMB_FRAMES - 60 && matches!(*swim, Swim::Yes { under: false, ledge: true });
+            intent.jump = press;
+            run.presses = (run.presses.0 + (press && !run.presses.1) as u32, press);
             if *frames == 5 {
                 let ok = motion.ground.is_some() && *swim == Swim::No;
                 println!("{}  climbed out at {}, feet at {:.2}", if ok { "ok  " } else { "FAIL" }, leg.name, motion.feet().y);
+                println!("      Space pressed {} time(s)", run.presses.0);
                 run.failures += !ok as u32;
             }
         }
@@ -1169,6 +1175,7 @@ fn drive(
         println!("      {}", if seated { "at the oars already" } else { "stands in her" });
     }
     run.elapsed = 0.0;
+    run.presses = (0, false);
     run.heard.clear();
     asks.write_batch(leg.ask.iter().cloned());
     run.settling = Some(if leg.grab { THROW_FRAME + GRAB_TIME } else if leg.throw || leg.moves.is_some() { THROW_FRAME + 1 } else if leg.climb { CLIMB_FRAMES } else { SETTLE_FRAMES });
