@@ -12,6 +12,7 @@ use web_audio_api::node::{AudioNode, GainNode};
 use web_audio_api::worklet::{AudioParamValues, AudioWorkletGlobalScope, AudioWorkletNode, AudioWorkletNodeOptions, AudioWorkletProcessor};
 
 use super::synth::Air;
+use crate::switches::Switches;
 
 /// How much louder than it gives them its sounds go into ours. Its volumes end at 1; so `sound.rain 2` has room above.
 const LOUDER: f32 = 4.0;
@@ -28,8 +29,15 @@ pub struct Takes {
 }
 
 impl Takes {
-    pub fn asked(on: impl Fn(&str) -> bool) -> Self {
-        Self { rain: on("nature_rain"), roof: on("nature_roof"), wind: on("nature_wind"), fire: on("nature_fire"), steps: on("nature_steps"), fall: on("nature_fall") }
+    pub fn asked(switches: &Switches) -> Self {
+        Self {
+            rain: switches.on("nature_rain"),
+            roof: switches.on("nature_roof"),
+            wind: switches.on("nature_wind"),
+            fire: switches.on("nature_fire"),
+            steps: switches.on("nature_steps"),
+            fall: switches.on("nature_fall"),
+        }
     }
 
     /// Whether there is anything for its mixer; the fire and the fall do not need it.

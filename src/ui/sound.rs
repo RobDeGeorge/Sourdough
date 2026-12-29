@@ -72,7 +72,7 @@ fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<L
         *hushed = loudness.hushed;
         say(Say::Hush(loudness.hushed));
     }
-    let takes = Takes::asked(|name| switches.on(name));
+    let takes = Takes::asked(&switches);
     if takes != *natural {
         *natural = takes;
         say(Say::Nature(*natural));
