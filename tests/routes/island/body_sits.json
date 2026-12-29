@@ -134,7 +134,7 @@
    ]
   },
   {
-   "name": "into the pines and out again",
+   "name": "up the ladder, sit in the ship, look from behind, and down again",
    "from": [
     -5.18,
     2.6,
@@ -165,6 +165,16 @@
      "seconds": 2.4,
      "on": "Ground",
      "shot": "seated"
+    },
+    {
+     "seconds": 2.5,
+     "view": true,
+     "on": "Ground"
+    },
+    {
+     "seconds": 2.0,
+     "view": true,
+     "on": "Ground"
     }
    ]
   }
