@@ -443,8 +443,8 @@ impl Voice {
         voice
     }
 
-    /// `ear` in the same axes. A fall carries far: half as loud at six metres, and a murmur
-    /// a hundred metres off. A stream is heard from beside it.
+    /// `ear` in the same axes. A fall is half as loud at six metres, faint at forty, and at eighty there is nothing
+    /// left of it (the owner's note 82). A stream is heard from beside it.
     pub(super) fn from(&self, ear: Vec3) -> Murmur {
         let mut all = Murmur::default();
         for (lip, foot) in &self.falls {
@@ -452,7 +452,7 @@ impl Voice {
             let low = Vec3::new(foot.x, ear.y.clamp(foot.y, foot.y.lerp(lip.y, 0.4)), foot.z);
             let far = low.distance(ear);
             let high = ((lip.y - foot.y) / 8.0).clamp(0.0, 1.0).sqrt();
-            let loud = high / (1.0 + far / 6.0) * smooth((260.0 - far) / 120.0);
+            let loud = high / (1.0 + far / 6.0) * (1.0 - far / 80.0).max(0.0).powi(2);
             if loud > all.fall {
                 (all.fall, all.fall_way) = (loud, (low - ear).normalize_or(Vec3::NEG_Y));
             }
@@ -1074,13 +1074,13 @@ mod tests {
     }
 
     #[test]
-    fn a_fall_is_loud_beside_it_and_a_murmur_far_off() {
+    fn a_fall_is_loud_beside_it_and_gone_at_eighty_metres() {
         let voice = Voice::of(&stream());
         assert_eq!(voice.falls.len(), 1, "one fall, not many pieces: {:?}", voice.falls);
         let from = |x: f32, z: f32| voice.from(Vec3::new(x, 2.0, z));
-        let (near, off, far, gone) = (from(0.5, 1.0), from(-1.5, 20.0), from(-1.5, 100.0), from(-1.5, 300.0));
+        let (near, off, far, gone) = (from(0.5, 1.0), from(-1.5, 20.0), from(-1.5, 40.0), from(-1.5, 81.0));
         assert!(near.fall > 0.6 && off.fall < 0.4 * near.fall, "{near:?} {off:?}");
-        assert!((0.02..0.1).contains(&far.fall) && gone.fall == 0.0, "{far:?} {gone:?}");
+        assert!((0.01..0.05).contains(&far.fall) && gone.fall == 0.0, "{far:?} {gone:?}");
         assert!(off.fall_way.dot(Vec3::NEG_Z) > 0.9, "{off:?}");
     }
 

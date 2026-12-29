@@ -9,7 +9,7 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use super::nature::{Foot, Nature};
+use super::nature::{Foot, Nature, Steady, Takes};
 use web_audio_api::context::BaseAudioContext;
 use web_audio_api::node::{AudioBufferSourceNode, AudioNode, AudioScheduledSourceNode, BiquadFilterNode, BiquadFilterType, DistanceModelType, GainNode, OscillatorNode, OscillatorType, PannerNode, PanningModelType};
 use web_audio_api::{AudioBuffer, AudioParam};
@@ -159,8 +159,14 @@ pub struct Synth<C: BaseAudioContext> {
     fire: Rc<GainNode>,
     /// The fire's wood, without the pan at its edge.
     logs: Rc<GainNode>,
-    /// The owner's own engine, if it is switched on: then rain, wind, fire and steps are its.
+    /// The owner's own engine, for the sounds that are switched to it.
+    takes: Takes,
     nature: Option<Nature>,
+    voices: Option<wild_sound::Voices>,
+    its_fire: Option<Steady>,
+    its_fall: Option<Steady>,
+    /// Where a fall goes in, and what ours is made of.
+    falling: Option<(GainNode, GainNode)>,
     pan: Option<AudioParam>,
     crack: f64,
     crickets: Vec<Cricket>,
@@ -225,6 +231,12 @@ pub const HUMS: [(&str, f32, bool); 5] = [("forge", 0.30, true), ("coals", 0.16,
 
 /// How loud the pan is with one's nose in it: over the fire where the fire has least, from 3000 up.
 const PAN: f32 = 1.8;
+
+/// The engine's waterfall and fire, and how loud they go into the places of ours: set beside them (`side_by_side` in nature.rs).
+pub const FALL: wild_sound::Kind = wild_sound::Kind::Falls { flow: 0.55, height: 0.6 };
+pub const LOGS: wild_sound::Kind = wild_sound::Kind::Fire { size: 0.8, crackle: 0.4, over: 5.0 };
+const FALL_LOUD: f32 = 1.0;
+const LOGS_LOUD: f32 = 1.5;
 
 /// How loud rain is in the open, and on the roof over you.
 const RAIN: f32 = 0.30;
@@ -364,7 +376,12 @@ impl<C: BaseAudioContext> Synth<C> {
             beds: HashMap::new(),
             surf: None,
             logs: Rc::new(ctx.create_gain()),
+            takes: Takes::default(),
             nature: None,
+            voices: None,
+            its_fire: None,
+            its_fall: None,
+            falling: None,
             fire: Rc::new(fire),
             pan: None,
             crack: 0.0,
@@ -602,11 +619,14 @@ impl<C: BaseAudioContext> Synth<C> {
     fn start_waters(&mut self) {
         let talk = AudioBuffer::from(vec![babble(&self.dice, self.ctx.sample_rate(), 11.0, 170.0)], self.ctx.sample_rate());
         // A fall: one steady roar without a note in it, and dull blows where it strikes the pool.
-        let fall = self.bed("fall");
+        let into = self.bed("fall");
+        let fall = self.gain(1.0);
+        fall.connect(&into);
         chain(&[&self.pink(1.0), &self.filter(Highpass, 520.0, 0.7), &self.gain(0.62), &fall]);
         chain(&[&self.noise(0.95), &self.filter(Highpass, 1000.0, 0.5), &self.filter(Lowpass, 3600.0, 0.3), &self.gain(0.28), &fall]);
         let blows = self.looped(&talk, 0.34);
         chain(&[&blows, &self.filter(Lowpass, 700.0, 0.7), &self.gain(0.24), &fall]);
+        self.falling = Some((into, fall));
         // A stream: a soft rush, and two voices over it that never meet at the same place again.
         let brook = self.bed("brook");
         let rush = self.filter(Highpass, 560.0, 0.7);
@@ -805,7 +825,7 @@ impl<C: BaseAudioContext> Synth<C> {
             surf.next = now + self.dice.rand(5.6, 9.2) as f64; // about as often as the swash on the sand
         }
         if now >= self.crack {
-            if self.nature.is_none() && self.beds["fire"].now > 0.01 {
+            if self.its_fire.is_none() && self.beds["fire"].now > 0.01 {
                 let loud = self.dice.roll().powi(3);
                 let (from, length) = (self.dice.rand(900.0, 3800.0), self.dice.rand(0.006, 0.03) + loud * 0.03);
                 let logs = self.logs.clone();
@@ -862,23 +882,49 @@ impl<C: BaseAudioContext> Synth<C> {
         times(&self.told, name)
     }
 
-    /// Rain, wind, fire and steps from the owner's own engine, or ours again.
-    pub fn nature(&mut self, on: bool) {
-        if on == self.nature.is_some() {
+    /// Which sounds are the engine's from now on; the others are ours again.
+    pub fn nature(&mut self, takes: Takes) {
+        if takes == self.takes {
             return;
         }
-        self.nature = if on {
-            let seed = (self.dice.roll() * 1e9) as u32;
-            Nature::new(&self.ctx, &self.out, seed).inspect_err(|e| bevy::log::error!("nature_sound: {e}; ours goes on")).ok()
-        } else {
-            None
-        };
-        self.logs.gain().set_target_at_time(if self.nature.is_some() { 0.0 } else { 1.0 }, self.now, 0.2);
+        self.takes = takes;
+        if takes.mixer() != self.nature.is_some() {
+            self.nature = None;
+            if takes.mixer() {
+                let seed = self.seed();
+                self.nature = Nature::new(&self.ctx, &self.out, seed).inspect_err(|e| bevy::log::error!("the sound engine: {e}; ours goes on")).ok();
+            }
+        }
+        self.steadies();
+    }
+
+    fn seed(&self) -> u32 {
+        (self.dice.roll() * 1e9) as u32
+    }
+
+    /// The engine's fire and fall into the places of ours, or ours again.
+    fn steadies(&mut self) {
+        if (self.takes.fire || self.takes.fall) && self.voices.is_none() {
+            self.voices = wild_sound::Voices::new(self.ctx.sample_rate() as u32).inspect_err(|e| bevy::log::error!("the engine's fire and fall: {e}; ours go on")).ok();
+        }
+        let (one, two) = (self.seed(), self.seed());
+        let voices = self.voices.as_ref();
+        self.its_fire = self.its_fire.take().filter(|_| self.takes.fire);
+        if self.takes.fire && self.its_fire.is_none() {
+            self.its_fire = voices.and_then(|v| Steady::new(&self.ctx, v, LOGS, one, LOGS_LOUD, &*self.fire));
+        }
+        self.logs.gain().set_target_at_time(if self.its_fire.is_some() { 0.0 } else { 1.0 }, self.now, 0.2);
+        self.its_fall = self.its_fall.take().filter(|_| self.takes.fall);
+        let Some((into, ours)) = &self.falling else { return };
+        if self.takes.fall && self.its_fall.is_none() {
+            self.its_fall = voices.and_then(|v| Steady::new(&self.ctx, v, FALL, two, FALL_LOUD, into));
+        }
+        ours.gain().set_target_at_time(if self.its_fall.is_some() { 0.0 } else { 1.0 }, self.now, 0.2);
     }
 
     pub fn step(&mut self, foot: Foot) {
         let times = self.times("steps");
-        if foot.gain >= 0.004 && self.nature.as_mut().is_some_and(|n| n.step(foot, times)) {
+        if foot.gain >= 0.004 && self.takes.steps && self.nature.as_mut().is_some_and(|n| n.step(foot, times)) {
             self.step = self.now;
             return;
         }
@@ -912,9 +958,13 @@ impl<C: BaseAudioContext> Synth<C> {
 
     pub fn air(&mut self, mut a: Air) {
         if let Some(nature) = &mut self.nature {
-            nature.air(&a, self.hollow, |name| times(&self.told, name));
-            // Those are its now. The fire stays: the pan is heard from there.
-            (a.rain, a.roof, a.wind, a.grass) = (0.0, 0.0, 0.0, 0.0);
+            let its = self.takes;
+            nature.air(&a, its, self.hollow, |name| times(&self.told, name));
+            for (its, much) in [(its.rain, &mut a.rain), (its.roof, &mut a.roof), (its.wind, &mut a.wind)] {
+                if its {
+                    *much = 0.0;
+                }
+            }
         }
         let ear = self.ctx.listener();
         for (axis, v) in [ear.forward_x(), ear.forward_y(), ear.forward_z()].into_iter().zip(a.facing) {
@@ -927,6 +977,12 @@ impl<C: BaseAudioContext> Synth<C> {
         self.set_bed("sea", 0.035 + 0.55 * sea, Some((a.sea_way, 0.25 + 1.1 * a.sea_wide)));
         if a.fall.max(a.brook) > 0.004 && !self.beds.contains_key("fall") {
             self.start_waters();
+            self.steadies();
+        }
+        for (its, much) in [(&self.its_fall, a.fall), (&self.its_fire, a.fire)] {
+            if let Some(its) = its {
+                its.heard(much > 0.002);
+            }
         }
         self.set_bed("fall", a.fall * (1.0 - 0.4 * i) * 0.9, Some((a.fall_way, 0.12 + 0.6 * a.fall)));
         self.set_bed("brook", a.brook * (1.0 - 0.7 * i) * 0.45, Some((a.brook_way, 0.15 + 1.1 * a.brook_wide)));

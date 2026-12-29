@@ -1,0 +1,11 @@
+[package]
+name = "wild-sound"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+description = "Mindtide's own voices on top of nature-sound: a waterfall, a fire that does not bang"
+publish = false
+
+[dependencies]
+nature-sound = { path = "../nature-sound" }
+flate2 = "1"

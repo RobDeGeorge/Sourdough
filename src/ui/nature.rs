@@ -1,11 +1,12 @@
 //! Rain, wind, fire and footsteps from the owner's own sound engine (`vendor/nature-sound`), inside the sound we have:
 //! its mixer is one node of `synth.rs`'s graph, so there is one stream to the card, and the volume, the hush and the limit
-//! hold for it too. Behind the switch `nature_sound`; without it, ours are heard as before.
+//! hold for it too. The fire and the waterfall are its as well, by way of `vendor/wild-sound`: each is a node that plays into
+//! the place ours has. Every sound has a switch of its own, `nature_rain` and so on; without it, ours is heard as before.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
 
-use nature_sound::{Bank, Config, Control, Fire, Listener, Mixer, Motion, Place, Rain, RainOn, Sound, SoundId, Space, Step, Surface, Wind, engine, packs};
+use nature_sound::{Bank, Config, Control, Listener, Mixer, Motion, Place, Rain, RainOn, Sound, SoundId, Space, Step, Surface, Wind, engine, packs};
 use web_audio_api::context::BaseAudioContext;
 use web_audio_api::node::{AudioNode, GainNode};
 use web_audio_api::worklet::{AudioParamValues, AudioWorkletGlobalScope, AudioWorkletNode, AudioWorkletNodeOptions, AudioWorkletProcessor};
@@ -14,6 +15,28 @@ use super::synth::Air;
 
 /// How much louder than it gives them its sounds go into ours. Its volumes end at 1; so `sound.rain 2` has room above.
 const LOUDER: f32 = 4.0;
+
+/// Which sounds are the engine's; the others are ours.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct Takes {
+    pub rain: bool,
+    pub roof: bool,
+    pub wind: bool,
+    pub fire: bool,
+    pub steps: bool,
+    pub fall: bool,
+}
+
+impl Takes {
+    pub fn asked(on: impl Fn(&str) -> bool) -> Self {
+        Self { rain: on("nature_rain"), roof: on("nature_roof"), wind: on("nature_wind"), fire: on("nature_fire"), steps: on("nature_steps"), fall: on("nature_fall") }
+    }
+
+    /// Whether there is anything for its mixer; the fire and the fall do not need it.
+    pub fn mixer(self) -> bool {
+        self.rain || self.roof || self.wind || self.steps
+    }
+}
 
 /// A foot that comes down: `ToUi::Foot`.
 #[derive(Clone, Copy)]
@@ -55,6 +78,67 @@ impl AudioWorkletProcessor for Player {
     }
 }
 
+const OVER: u8 = 0;
+const SILENT: u8 = 1;
+const HEARD: u8 = 2;
+
+struct Going {
+    voice: wild_sound::Voice,
+    state: Arc<AtomicU8>,
+}
+
+impl AudioWorkletProcessor for Going {
+    type ProcessorOptions = (wild_sound::Voice, Arc<AtomicU8>);
+
+    fn constructor((voice, state): Self::ProcessorOptions) -> Self {
+        Self { voice, state }
+    }
+
+    fn process<'a, 'b>(&mut self, _: &'b [&'a [&'a [f32]]], to: &'b mut [&'a mut [&'a mut [f32]]], _: AudioParamValues<'b>, _: &'b AudioWorkletGlobalScope) -> bool {
+        let state = self.state.load(Relaxed);
+        if let [left, right] = &mut *to[0] {
+            if state == HEARD {
+                self.voice.render(left, right);
+            } else {
+                left.fill(0.0);
+                right.fill(0.0);
+            }
+        }
+        state != OVER
+    }
+}
+
+/// A steady voice of `vendor/wild-sound` that plays into one of our beds, which says where it is and how loud.
+pub struct Steady {
+    into: GainNode,
+    state: Arc<AtomicU8>,
+}
+
+impl Steady {
+    pub fn new(ctx: &impl BaseAudioContext, voices: &wild_sound::Voices, kind: wild_sound::Kind, seed: u32, loud: f32, to: &dyn AudioNode) -> Option<Self> {
+        let state = Arc::new(AtomicU8::new(SILENT));
+        let options = AudioWorkletNodeOptions { number_of_inputs: 0, number_of_outputs: 1, output_channel_count: vec![2], parameter_data: Default::default(), processor_options: (voices.voice(kind, seed)?, state.clone()), audio_node_options: Default::default() };
+        let node = AudioWorkletNode::new::<Going>(ctx, options);
+        let into = ctx.create_gain();
+        into.gain().set_value(loud);
+        node.connect(&into);
+        into.connect(to);
+        Some(Self { into, state })
+    }
+
+    /// Nothing is worked out for what nobody hears.
+    pub fn heard(&self, yes: bool) {
+        self.state.store(if yes { HEARD } else { SILENT }, Relaxed);
+    }
+}
+
+impl Drop for Steady {
+    fn drop(&mut self) {
+        self.state.store(OVER, Relaxed);
+        self.into.disconnect();
+    }
+}
+
 pub struct Nature {
     control: Control,
     into: GainNode,
@@ -62,7 +146,6 @@ pub struct Nature {
     rain: Option<SoundId>,
     roof: Option<SoundId>,
     wind: Option<SoundId>,
-    fire: Option<SoundId>,
     feet: Option<SoundId>,
     space: Space,
 }
@@ -76,7 +159,7 @@ impl Drop for Nature {
 
 fn start(rate: u32, seed: u32) -> Result<(Control, Mixer), nature_sound::PackError> {
     let mut bank = Bank::new();
-    for pack in [packs::RAIN, packs::WIND, packs::FIRE, packs::FOOTSTEPS] {
+    for pack in [packs::RAIN, packs::WIND, packs::FOOTSTEPS] {
         bank.add(pack)?;
     }
     // Its own faint air is off: we have the sea and the wind.
@@ -99,12 +182,15 @@ impl Nature {
         into.gain().set_value(LOUDER);
         node.connect(&into);
         into.connect(to);
-        Ok(Self { control, into, wanted, rain: None, roof: None, wind: None, fire: None, feet: None, space: Space::OpenAir })
+        Ok(Self { control, into, wanted, rain: None, roof: None, wind: None, feet: None, space: Space::OpenAir })
     }
 
     /// `hollow` is how much rock is round the listener; `times` how many times the usual a sound is wanted.
-    pub fn air(&mut self, a: &Air, hollow: f32, times: impl Fn(&str) -> f32) {
+    pub fn air(&mut self, a: &Air, takes: Takes, hollow: f32, times: impl Fn(&str) -> f32) {
         let i = a.indoors.clamp(0.0, 1.0);
+        // What is not its is silent there.
+        let its = |yes: bool, much: f32| if yes { much } else { 0.0 };
+        let a = &Air { rain: its(takes.rain, a.rain), roof: its(takes.roof, a.roof), wind: its(takes.wind, a.wind), ..*a };
         self.control.listener(Listener { forward: a.facing, ..Listener::default() });
         let space = if hollow > 0.4 { Space::Cave } else if i > 0.5 { Space::Room } else { Space::OpenAir };
         if space != self.space {
@@ -122,9 +208,6 @@ impl Nature {
         // How hard it blows is loud enough by itself.
         let wind = Wind { strength: blows, gusts: 0.6, whistle: 0.10 * blows, leaves: 0.35 * a.grass };
         go_on(&mut self.control, &mut self.wind, Sound::Wind(wind), everywhere(WIND * (blows * 8.0).min(1.0) * times("wind"), 0.8 * i), blows);
-        // How far off it is, is already in how loud: so it lies on a ring round the listener.
-        let near = Place::at(a.fire_way.map(|v| v * 2.0)).reach(200.0).volume(loud(FIRE * a.fire * times("fire")));
-        go_on(&mut self.control, &mut self.fire, Sound::Fire(Fire { size: 0.6, crackle: 0.3 }), near, a.fire);
     }
 
     /// Whether it knows this step. Slides are still ours.
@@ -177,7 +260,6 @@ impl Nature {
 const RAIN: f32 = 0.26;
 const ROOF: f32 = 0.30;
 const WIND: f32 = 0.13;
-const FIRE: f32 = 1.6;
 const STEPS: f32 = 0.13;
 
 /// Begun the first time that there is any of it; after that it only falls silent, and costs nothing then.
@@ -200,6 +282,7 @@ mod tests {
     use web_audio_api::context::OfflineAudioContext;
 
     const RATE: usize = 48000;
+    const ALL: Takes = Takes { rain: true, roof: true, wind: true, fire: true, steps: true, fall: true };
 
     fn storm() -> Air {
         Air { facing: [0.0, 0.0, -1.0], sea_way: [1.0, 0.0, 0.0], sea: 0.3, wind: 0.8, grass: 0.8, rain: 1.0, roof: 0.6, fire: 0.8, fire_way: [0.6, -0.4, -0.7], ..Default::default() }
@@ -214,7 +297,7 @@ mod tests {
     fn it_sounds_through_our_graph() {
         let ctx = OfflineAudioContext::new(2, RATE * 4, RATE as f32);
         let mut s = Synth::new(ctx, 7);
-        s.nature(true);
+        s.nature(ALL);
         s.at(0.0);
         s.air(Air { sea: 0.0, crickets: 0.0, ..storm() });
         s.tick(0.0);
@@ -231,7 +314,7 @@ mod tests {
     fn odd_numbers_do_not_break_it() {
         let ctx = OfflineAudioContext::new(2, RATE, RATE as f32);
         let mut s = Synth::new(ctx, 7);
-        s.nature(true);
+        s.nature(ALL);
         s.at(0.0);
         s.air(Air { facing: [0.0, -1.0, 0.0], wind: f32::NAN, rain: 3.0, fire: 1.0, ..Default::default() });
         s.step(Foot { wet: f32::NAN, speed: 1e9, ..feet("step_dirt") });
@@ -254,6 +337,11 @@ mod tests {
             ("wind-calm", Air { wind: 0.25, grass: 0.8, ..quiet }),
             ("wind-strong", Air { wind: 0.9, grass: 0.8, ..quiet }),
             ("fire", Air { fire: 0.8, ..quiet }),
+            // As `brook.rs` says it: at its foot, and 10, 20 and 40 metres off.
+            ("fall-0", Air { fall: 0.80, fall_way: [0.5, 0.0, -0.86], ..quiet }),
+            ("fall-10", Air { fall: 0.29, fall_way: [0.5, 0.0, -0.86], ..quiet }),
+            ("fall-20", Air { fall: 0.13, fall_way: [0.5, 0.0, -0.86], ..quiet }),
+            ("fall-40", Air { fall: 0.033, fall_way: [0.5, 0.0, -0.86], ..quiet }),
         ];
         let write = |name: &str, s: Synth<OfflineAudioContext>| {
             let mut ctx = s.ctx;
@@ -267,7 +355,7 @@ mod tests {
             let whose = if engine { "engine" } else { "ours" };
             let new = |long: f64| {
                 let mut s = Synth::new(OfflineAudioContext::new(2, (RATE as f64 * long) as usize, RATE as f32), 11);
-                s.nature(engine);
+                s.nature(if engine { ALL } else { Takes::default() });
                 s.at(0.0);
                 s
             };
@@ -307,12 +395,15 @@ mod tests {
         let (control, mut mixer) = start(RATE as u32, 1).unwrap();
         println!("made in {:.0} ms", began.elapsed().as_secs_f64() * 1e3);
         let ctx = OfflineAudioContext::new(2, 128, RATE as f32);
-        let mut n = Nature { control, into: ctx.create_gain(), wanted: Default::default(), rain: None, roof: None, wind: None, fire: None, feet: None, space: Space::OpenAir };
+        let mut n = Nature { control, into: ctx.create_gain(), wanted: Default::default(), rain: None, roof: None, wind: None, feet: None, space: Space::OpenAir };
+        let voices = wild_sound::Voices::new(RATE as u32).unwrap();
+        let mut steady = [super::super::synth::FALL, super::super::synth::LOGS].map(|kind| voices.voice(kind, 3).unwrap());
+        let (mut left, mut right) = ([0.0f32; 128], [0.0f32; 128]);
         let mut took = Vec::new();
         let mut out = [0.0f32; 256];
         for block in 0..RATE * 20 / 128 {
             if block % 19 == 0 {
-                n.air(&storm(), if block > 3000 { 1.0 } else { 0.0 }, |_| 1.0);
+                n.air(&storm(), ALL, if block > 3000 { 1.0 } else { 0.0 }, |_| 1.0);
                 n.tick();
             }
             if block % 130 == 0 {
@@ -320,6 +411,9 @@ mod tests {
             }
             let from = Instant::now();
             mixer.render(&mut out);
+            for v in &mut steady {
+                v.render(&mut left, &mut right);
+            }
             took.push(from.elapsed().as_secs_f64() * 1e3);
         }
         took.sort_by(f64::total_cmp);

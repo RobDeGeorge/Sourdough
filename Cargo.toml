@@ -48,6 +48,8 @@ image = { version = "0.25", default-features = false, features = ["jpeg"] }
 web-audio-api = { version = "=1.8.0", path = "vendor/web-audio-api" }
 # The owner's own sound engine: rain, wind, fire, footsteps. vendor/nature-sound/MINDTIDE.md says where it is from.
 nature-sound = { path = "vendor/nature-sound" }
+# Ours, on top of it: the waterfall, and a fire that does not bang. vendor/wild-sound/MINDTIDE.md
+wild-sound = { path = "vendor/wild-sound" }
 
 # Memory that is free again goes back to the system (src/memory.rs). MIT or Apache 2.0; jemalloc itself BSD, two clauses.
 # The version that rdst names in Cargo.lock: a newer one would force rdst back.

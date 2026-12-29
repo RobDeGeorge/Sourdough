@@ -61,6 +61,18 @@ if [ "${1:-}" = weather ]; then
   tell "fps"; tell "fps off"; shot 78-fps-off; tell "fps on"; key h; shot 78-h 1; key h; shot 78-h-again 1; key Escape 2; shot 78-settings 1; key Escape
   tell "weather auto" "weather snow"; key t; shot 79-words; key Escape F10; wait $GAME_IS; echo "F10: $?"; cat "$OUT/config/mindtide/settings.json" | tr ',' '\n' | grep fps; exit
 fi
+# The nature sounds in the running game, into the made-up card CARD_NAME: what is heard at each place, and the sound's load
+# from the log (MINDTIDE_SOUND_LOAD=1), also while the world loads.
+if [ "${1:-}" = nature ]; then
+  tell() { key t; for w in "$@"; do say "$w"; key Return; done; key Escape; }
+  heard() { echo "mark $1" >> "$OUT/game.log"; timeout "${2:-5}" parec -d "$CARD_NAME.monitor" --format=s16le --rate=48000 --channels=2 > "$OUT/heard-$1.raw"
+    echo "$1: $(ffmpeg -hide_banner -f s16le -ar 48000 -ac 2 -i "$OUT/heard-$1.raw" -af volumedetect -f null - 2>&1 | grep -oE '(mean|max)_volume.*' | tr '\n' ' ')"; }
+  tell "time 11" "weather clear" "sound sea 0" "tp dock"; sleep 22; heard clear
+  xdotool keydown w; heard walk 4; xdotool keyup w
+  tell "weather rain"; sleep 22; heard rain; tell "tp hearth"; sleep 2; heard fire-in-rain; tell "tp 19.97 6.7 32.25 north"; sleep 2; heard house; tell "tp -16 4.2 180 east"; sleep 2; heard cave
+  xdotool keydown w; heard walk-out 6; xdotool keyup w; shot 80-out
+  key F10; wait $GAME_IS; echo "F10: $?"; exit
+fi
 # How long it takes to be really gone, each way of leaving; with CARD the sound card is pulled out first.
 if [ "${1:-}" = leave ]; then
   gone() { local t; t=$(date +%s%N); "${@:2}"; for _ in $(seq 200); do kill -0 $GAME_IS 2>/dev/null || break; sleep 0.05; done

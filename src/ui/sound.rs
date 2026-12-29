@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use web_audio_api::context::{AudioContext, AudioContextLatencyCategory, AudioContextOptions, BaseAudioContext};
 
-use super::nature::Foot;
+use super::nature::{Foot, Takes};
 use super::synth::{Air, Engine, Synth};
 use crate::messages::ToUi;
 use crate::switches::Switches;
@@ -38,7 +38,7 @@ enum Say {
     Engine(Engine),
     Play(&'static str, f32, [f32; 3]),
     Foot(Foot),
-    Nature(bool),
+    Nature(Takes),
     Loudness(Loudness),
     Hush(bool),
 }
@@ -61,7 +61,7 @@ impl Plugin for SoundPlugin {
     }
 }
 
-fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<Loudness>, switches: Res<Switches>, mut hushed: Local<bool>, mut natural: Local<bool>) {
+fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<Loudness>, switches: Res<Switches>, mut hushed: Local<bool>, mut natural: Local<Takes>) {
     let Ok(tell) = player.0.lock() else { return };
     // The thread can only be gone if it broke; the world does without it then.
     let say = |it| drop(tell.send(it));
@@ -72,8 +72,9 @@ fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<L
         *hushed = loudness.hushed;
         say(Say::Hush(loudness.hushed));
     }
-    if switches.on("nature_sound") != *natural {
-        *natural = !*natural;
+    let takes = Takes::asked(|name| switches.on(name));
+    if takes != *natural {
+        *natural = takes;
         say(Say::Nature(*natural));
     }
     for event in events.read() {
@@ -152,7 +153,7 @@ fn open_card() -> Result<Synth<AudioContext>, String> {
 
 fn keep_playing(told: Receiver<Say>) {
     let (mut synth, mut look, mut last_error) = (None::<Synth<AudioContext>>, Instant::now(), String::new());
-    let (mut loudness, mut hush, mut natural) = (Loudness::default(), false, false);
+    let (mut loudness, mut hush, mut natural) = (Loudness::default(), false, Takes::default());
     let mut clock = Clock::new();
     let mut next = Instant::now();
     loop {
@@ -184,7 +185,7 @@ fn keep_playing(told: Receiver<Say>) {
                 match &it {
                     Say::Loudness(l) => loudness = l.clone(),
                     Say::Hush(h) => hush = *h,
-                    Say::Nature(on) => natural = *on,
+                    Say::Nature(takes) => natural = *takes,
                     _ => {}
                 }
                 if let Some(s) = &mut synth
@@ -202,7 +203,7 @@ fn keep_playing(told: Receiver<Say>) {
                         }
                         Say::Hush(h) => s.hush(h),
                         Say::Foot(foot) => s.step(foot),
-                        Say::Nature(on) => s.nature(on),
+                        Say::Nature(takes) => s.nature(takes),
                     }
                 }
             }
