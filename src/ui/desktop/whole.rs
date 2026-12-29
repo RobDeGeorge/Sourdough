@@ -8,7 +8,7 @@ use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
-use super::figure::{Dye, Piece, colour, dressed, hairs_of, left_glove, nameless, numbers, painted_hairs, pieces, shines, tied, work_out};
+use super::figure::{Dye, Piece, colour, dressed, hairs_of, more_hands, nameless, numbers, painted_hairs, pieces, shines, tied, work_out};
 use super::folk::Person;
 use super::keep::Kept;
 use super::kit::{Follows, Kit, KitFile};
@@ -72,7 +72,7 @@ fn send_for(kept: Res<Kept>, switches: Res<Switches>, assets: Res<AssetServer>, 
     }
     let pieces = pieces(&who)
         .into_iter()
-        .chain(left_glove(&who))
+        .chain(more_hands(&who))
         .map(|p| {
             let file = format!("things/people/{}.glb", p.file);
             (assets.load(GltfAssetLabel::Primitive { mesh: p.shape, primitive: 0 }.from_asset(file.clone())), assets.load(format!("{file}#Material{}/std", p.paint)), p)
@@ -199,12 +199,17 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
             let hairs = painted_hairs(&piece.file).and_then(|(name, _)| face.hairs.iter().find(|h| h.0 == name)).map(|h| &h.1);
             colour(&piece, &who, &mut paint, coat, Some(&face.shine), hairs);
             let fine = matches!(piece.follows, Follows::Eye(..)) || piece.called == "Lashes";
-            let left = match piece.called {
-                "Hand_Bare_L" => Some(body::Left::Bare),
-                "Glove_Rest_L" if left_glove(&who).is_some() => Some(body::Left::Gloved),
+            let own_gloves = who.hands.is == "leather_gloves";
+            let hand = match piece.called {
+                "Hand_Bare_L" => Some(body::Hand(0, body::OPEN)),
+                "Hand_Bare_R" => Some(body::Hand(1, body::OPEN)),
+                "Hand_Grip_L" | "Glove_Grip_L" => Some(body::Hand(0, body::CLOSED)),
+                "Hand_Grip_R" | "Glove_Grip_R" => Some(body::Hand(1, body::CLOSED)),
+                "Glove_Rest_L" => Some(body::Hand(0, if own_gloves { body::OPEN | body::GLOVED } else { body::GLOVED })),
+                "Glove_Rest_R" => Some(body::Hand(1, body::OPEN)),
                 _ => None,
             };
-            Some(body::Piece { left, mesh, paint, skin: matches!(piece.dye, Dye::Skin | Dye::Hand), head, fine })
+            Some(body::Piece { hand, mesh, paint, skin: matches!(piece.dye, Dye::Skin | Dye::Hand), head, fine })
         })
         .collect();
     Some(Made { figure: Figure { pieces, joints, eyes: Vec3::new(0.0, EYE_HEIGHT, -FRONT * size) }, pictures })

@@ -12,12 +12,12 @@ use bevy::ui::UiGlobalTransform;
 use bevy::window::PrimaryWindow;
 
 use super::Panel;
-use super::figure::{Figure, LARGE};
-use super::folk::{BODY, DYES, EYES, FACE, FEET, Folk, Garment, HAIR, HANDS, LEGS, MANES, MOST, Person, SKIN, TONES};
+use super::figure::{CLOSED, Figure, LARGE};
+use super::folk::{BODY, BUILDS, BUILT, DYES, EYES, FACE, FEET, Folk, Garment, HAIR, HANDS, HATS, LEGS, MANES, MOST, Person, SKIN, TONES, looks};
 use super::keep::Kept;
 use super::look::{Theme, bold, font, glass, gold, ink, muted, pearl, rim, window, words};
 use super::menu::Menu;
-use super::someone::{BEARDS, HEADS, LETTERS, Style, TOPS, Tone, named};
+use super::someone::{BEARDS_NOW, HEADS, LETTERS, Style, TOPS, Tone, named};
 use super::studio::Studio;
 use super::typing::{Typed, line, set_words, take_keys};
 use crate::messages::ToUi;
@@ -48,12 +48,16 @@ enum Wears {
     Legs,
     Feet,
     Hands,
+    Hat,
 }
 
 /// One out of a few.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Pick {
     Who,
+    /// Somebody to begin from.
+    Look,
+    Build,
     Head,
     Skin,
     Eyes,
@@ -115,12 +119,13 @@ fn group_name(i: usize) -> &'static str {
 fn rows(group: usize) -> Vec<Row> {
     let clothes = FACE.len() + 4;
     match group {
-        0 => vec![Row::Pick("People", Pick::Who), Row::Pick("Face", Pick::Head), Row::Pick("Skin", Pick::Skin), Row::Slide("Age", Slide::Kit("age", false)), Row::Slide("Build", Slide::Kit("build", true)), Row::Slide("Height", Slide::Kit("height", true))],
+        0 => vec![Row::Pick("People", Pick::Who), Row::Pick("Start from", Pick::Look), Row::Slide("Man / woman", Slide::Kit("figure", true)), Row::Slide("Age", Slide::Kit("age", false)), Row::Pick("Body", Pick::Build), Row::Slide("Height", Slide::Kit("height", true)), Row::Pick("Skin", Pick::Skin), Row::Pick("Hair", Pick::Cut)],
+        1 => [Row::Pick("Face", Pick::Head)].into_iter().chain(FACE[0].sliders.iter().map(|(name, says)| Row::Slide(says, Slide::Kit(name, false)))).collect(),
         i if i <= FACE.len() => FACE[i - 1].sliders.iter().map(|(name, says)| Row::Slide(says, Slide::Kit(name, false))).collect(),
         i if i == clothes => [("Top", Wears::Top), ("Pants", Wears::Legs), ("Boots", Wears::Feet)].iter().flat_map(|(says, w)| [Row::Pick(says, Pick::Is(*w)), Row::Pick("  Color", Pick::Dye(*w)), Row::Slide("  Wear", Slide::Worn(*w))]).chain([Row::Pick("Hands", Pick::Is(Wears::Hands))]).collect(),
-        i if i == clothes - 1 => BODY.sliders.iter().map(|(name, says)| Row::Slide(says, Slide::Kit(name, true))).collect(),
+        i if i == clothes - 1 => [Row::Pick("Type", Pick::Build)].into_iter().chain(BODY.sliders.iter().map(|(name, says)| Row::Slide(says, Slide::Kit(name, true)))).collect(),
         i if i == FACE.len() + 1 => [Row::Pick("Skin", Pick::Skin)].into_iter().chain(SKIN.iter().enumerate().map(|(k, (_, says))| Row::Slide(says, Slide::Skin(k)))).chain([Row::Pick("Eyes", Pick::Eyes)]).collect(),
-        _ => vec![Row::Pick("Hair", Pick::Cut), Row::Pick("Color", Pick::Hair), Row::Pick("Beard", Pick::Beard)],
+        _ => vec![Row::Pick("Hair", Pick::Cut), Row::Pick("Color", Pick::Hair), Row::Pick("Beard", Pick::Beard), Row::Pick("Hat", Pick::Is(Wears::Hat)), Row::Pick("Hat color", Pick::Dye(Wears::Hat))],
     }
 }
 
@@ -135,6 +140,7 @@ fn garment(who: &Person, w: Wears) -> &Garment {
         Wears::Legs => &who.legs,
         Wears::Feet => &who.feet,
         Wears::Hands => &who.hands,
+        Wears::Hat => &who.hat,
     }
 }
 
@@ -144,6 +150,7 @@ fn garment_mut(who: &mut Person, w: Wears) -> &mut Garment {
         Wears::Legs => &mut who.legs,
         Wears::Feet => &mut who.feet,
         Wears::Hands => &mut who.hands,
+        Wears::Hat => &mut who.hat,
     }
 }
 
@@ -154,22 +161,27 @@ enum Offer {
     Dyes,
     Heads,
     People,
+    Looks,
+    Builds,
 }
 
 impl Pick {
     fn offer(self) -> Offer {
         match self {
             Pick::Who => Offer::People,
+            Pick::Look => Offer::Looks,
+            Pick::Build => Offer::Builds,
             Pick::Head => Offer::Heads,
             Pick::Skin => Offer::Tones(&TONES),
             Pick::Eyes => Offer::Tones(&EYES),
             Pick::Hair => Offer::Tones(&MANES),
             Pick::Cut => Offer::Styles(&HAIR),
-            Pick::Beard => Offer::Styles(&BEARDS),
+            Pick::Beard => Offer::Styles(BEARDS_NOW),
             Pick::Is(Wears::Top) => Offer::Styles(&TOPS),
             Pick::Is(Wears::Legs) => Offer::Styles(&LEGS),
             Pick::Is(Wears::Feet) => Offer::Styles(&FEET),
             Pick::Is(Wears::Hands) => Offer::Styles(&HANDS),
+            Pick::Is(Wears::Hat) => Offer::Styles(&HATS),
             Pick::Dye(_) => Offer::Dyes,
         }
     }
@@ -181,6 +193,8 @@ impl Pick {
             Offer::Dyes => DYES.len() + 1,
             Offer::Heads => HEADS.len(),
             Offer::People => folk.all.len(),
+            Offer::Looks => looks().len(),
+            Offer::Builds => BUILDS.len(),
         }
     }
 
@@ -189,16 +203,20 @@ impl Pick {
         let style = |all: &[Style], id: &str| all.iter().position(|s| s.id == id);
         match self {
             Pick::Who => Some(folk.who),
+            // Whatever they are called.
+            Pick::Look => looks().iter().position(|l| Person { name: who.name.clone(), ..l.clone() } == *who),
+            Pick::Build => BUILDS.iter().position(|(_, to)| BUILT.iter().zip(to).all(|(name, v)| who.body.get(*name).copied().unwrap_or(0.0) == *v)),
             Pick::Head => HEADS.iter().position(|h| h.id == who.from),
             Pick::Eyes => EYES.iter().position(|t| Some(*t) == who.eyes),
             Pick::Skin => TONES.iter().position(|t| *t == who.skin),
             Pick::Hair => MANES.iter().position(|t| *t == who.hair),
             Pick::Cut => style(&HAIR, &who.cut),
-            Pick::Beard => style(&BEARDS, &who.beard),
+            Pick::Beard => style(BEARDS_NOW, if who.beard == "full" { "short" } else { &who.beard }),
             Pick::Is(Wears::Top) => style(&TOPS, &who.top.is),
             Pick::Is(Wears::Legs) => style(&LEGS, &who.legs.is),
             Pick::Is(Wears::Feet) => style(&FEET, &who.feet.is),
             Pick::Is(Wears::Hands) => style(&HANDS, &who.hands.is),
+            Pick::Is(Wears::Hat) => style(&HATS, &who.hat.is),
             Pick::Dye(w) => garment(who, w).dye.map_or(Some(0), |d| DYES.iter().position(|t| *t == d).map(|i| i + 1)),
         }
     }
@@ -212,18 +230,26 @@ impl Pick {
         let Some(who) = folk.all.get_mut(at) else { return };
         match self {
             Pick::Who => {}
+            Pick::Look => {
+                // A name somebody gave stays theirs; that of another look does not.
+                let own = !who.name.is_empty() && looks().iter().all(|l| l.name != who.name);
+                let name = if own { std::mem::take(&mut who.name) } else { looks()[i].name.clone() };
+                *who = Person { name, ..looks()[i].clone() };
+            }
+            Pick::Build => BUILT.iter().zip(BUILDS[i].1).for_each(|(name, v)| Slide::Kit(name, true).put(who, v)),
             Pick::Head => who.from = HEADS[i].id.into(),
             Pick::Skin => who.skin = TONES[i],
             Pick::Eyes => who.eyes = Some(EYES[i]),
             Pick::Hair => who.hair = MANES[i],
             Pick::Cut => who.cut = HAIR[i].id.into(),
-            Pick::Beard => who.beard = BEARDS[i].id.into(),
+            Pick::Beard => who.beard = BEARDS_NOW[i].id.into(),
             Pick::Is(w) => {
                 let id = match w {
                     Wears::Top => TOPS[i].id,
                     Wears::Legs => LEGS[i].id,
                     Wears::Feet => FEET[i].id,
                     Wears::Hands => HANDS[i].id,
+                    Wears::Hat => HATS[i].id,
                 };
                 garment_mut(who, w).is = id.into();
             }
@@ -330,6 +356,8 @@ impl Draft {
         for row in rows(group) {
             match row {
                 Row::Slide(_, Slide::Worn(w)) => garment_mut(who, w).worn = 0.5,
+                // Nobody becomes half a man and half a woman by it.
+                Row::Slide(_, Slide::Kit("figure", _)) => {}
                 Row::Slide(_, Slide::Skin(k)) => _ = who.skin_is.remove(SKIN[k].0),
                 Row::Slide(_, slide) => slide.put(who, 0.0),
                 Row::Pick(_, Pick::Eyes) => who.eyes = None,
@@ -339,7 +367,8 @@ impl Draft {
                 Row::Pick(_, Pick::Beard) => who.beard.clone_from(&fresh.beard),
                 Row::Pick(_, Pick::Is(w)) => garment_mut(who, w).is.clone_from(&garment(&fresh, w).is),
                 Row::Pick(_, Pick::Dye(w)) => garment_mut(who, w).dye = None,
-                Row::Pick(_, Pick::Who | Pick::Head) => {}
+                Row::Pick(_, Pick::Who | Pick::Look | Pick::Head) => {}
+                Row::Pick(_, Pick::Build) => BUILT.iter().for_each(|name| Slide::Kit(name, true).put(who, 0.0)),
             }
         }
     }
@@ -545,6 +574,7 @@ pub(super) fn pose(draft: &mut Draft, figure: &mut Figure, asked: &[String]) {
             "front" => figure.turn = 0.0,
             "far" => figure.near = 0.0,
             "near" => figure.near = 1.0,
+            "grip" => draft.who().into_iter().for_each(|who| who.hands.is = CLOSED.into()),
             "min" | "max" => {
                 let to = if word == "max" { 1.0 } else { -1.0 };
                 let all = rows(draft.group);
@@ -882,6 +912,8 @@ fn lay_out(mut commands: Commands, assets: Res<AssetServer>, draft: Res<Draft>, 
                             button(&mut commands, into, Press::Remove, "Remove", false, 28.0);
                         }
                     }
+                    Offer::Looks => looks().iter().enumerate().for_each(|(k, l)| button(&mut commands, into, Press::Pick(pick, k), &l.name, false, 28.0)),
+                    Offer::Builds => BUILDS.iter().enumerate().for_each(|(k, b)| button(&mut commands, into, Press::Pick(pick, k), b.0, false, 28.0)),
                     Offer::Heads => {
                         for (k, head) in HEADS.iter().enumerate() {
                             commands.spawn((
@@ -988,7 +1020,9 @@ mod tests {
             let who = d.folk.now().unwrap().clone();
             let mine = rows(group);
             for row in &mine {
-                if let Row::Slide(_, slide @ (Slide::Kit(..) | Slide::Worn(_))) = row {
+                if let Row::Slide(_, slide @ (Slide::Kit(..) | Slide::Worn(_))) = row
+                    && *slide != Slide::Kit("figure", true)
+                {
                     assert_eq!(slide.now(&who), 0.0);
                 }
             }

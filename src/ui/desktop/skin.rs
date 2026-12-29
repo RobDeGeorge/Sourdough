@@ -244,14 +244,14 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
     let mut out = strips(a.len(), 4, |range, out| for i in range {
         let [a, b, c, d] = [a[i], b[i], c[i], d[i]].map(|q| q.map(|v| to(v as f32)));
         let mut q = tone * Vec3::new(a[0], a[1], a[2]) * 2.0;
-        q = q.lerp(flush, b[0] * red);
+        q = q.lerp(flush, b[0] * red * 0.5);
         q = q.lerp(vein, b[1] * 0.5 * lines * red);
         q = q.lerp(under, b[2] * 0.7 * tired);
         q *= Vec3::ONE - Vec3::new(0.36, 0.50, 0.60) * (b[3] * freckles);
         q = q.lerp(lips * (d[3] * 2.0), a[3]);
         q *= Vec3::ONE - Vec3::new(0.24, 0.32, 0.32) * (c[3] * lines);
         q = q.lerp(shadow, c[2] * stubble * 0.95);
-        q = q.lerp(root, c[1] * 0.85);
+        q = q.lerp(root, c[1] * 0.92);
         q = q.lerp(brow, c[0]);
         q = q.lerp(Vec3::new(0.50, 0.235, 0.190), d[0]);
         q = q.lerp(Vec3::new(0.055, 0.028, 0.022), d[1]);

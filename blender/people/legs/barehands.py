@@ -9,7 +9,8 @@ def turned(P, at, axis, angle):
     q = P - at; c, s = np.cos(angle)[:, None], np.sin(angle)[:, None]; return at + q * c + np.cross(axis, q) * s + np.outer(q @ axis, axis) * (1 - c)
 CURL = {1: (.04, .12, .16), 2: (.05, .14, .08), 3: (.08, .17, .10), 4: (.12, .21, .12), 5: (.16, .25, .13)}
 FAN = {2: -.045, 3: .0, 4: .040, 5: .075}   # they lean towards the middle finger, so that the tips touch
-def hands(data, posed):
+GRIP = {1: (.10, .50, .55), 2: (1.00, 1.18, .72), 3: (1.08, 1.20, .72), 4: (1.14, 1.20, .72), 5: (1.20, 1.18, .72)}   # closed round a handle some 35 mm thick
+def hands(data, posed, grip=False):
     b = body.Base(data); D = np.load(posed); P0, seg = D[:, :3], D[:, 3].astype(int); out = []
     for k, hand, fore in ((-1, 6, 5), (1, 12, 11)):
         s = min("lr", key=lambda s: abs(P0[b.group(f"joint-{s}-hand")].mean(0)[0] - k * .42)); P = P0.copy(); J = lambda n: P[b.group(f"joint-{s}-{n}")].mean(0)
@@ -26,10 +27,10 @@ def hands(data, posed):
             on = whose == f; n0 = P[used][on]
             # the base body spreads its fingers; hanging they lie side by side, and the thumb along the first of them
             if f > 1: flat = unit(js[3] - js[0]); flat = unit(flat - palm * (flat @ palm)); go = np.arctan2(np.cross(flat, mid) @ palm, flat @ mid) + FAN[f] * way_; w = ramp(-.016, .010, (n0 - js[0]) @ flat); near_ = js[0]; ax = palm
-            else: flat = unit(js[3] - js[0]); want = unit(mid * .93 + ahead * .30 + palm * .22); ax = unit(np.cross(flat, want)); go = .80 * np.arccos(np.clip(flat @ want, -1, 1)); w = ramp(-.016, .022, (n0 - js[0]) @ flat); near_ = js[0]
-            Q[on] = n0 = turned(n0, near_, ax, w * go); js = [turned(np.array([j]), near_, ax, np.array([go]))[0] if i else j for i, j in enumerate(js)]; axis = unit(np.cross(unit(js[3] - js[0]), palm))
+            else: flat = unit(js[3] - js[0]); want = unit(mid * .74 + ahead * .20 + palm * .72) if grip else unit(mid * .93 + ahead * .30 + palm * .22); ax = unit(np.cross(flat, want)); go = (1. if grip else .80) * np.arccos(np.clip(flat @ want, -1, 1)); w = ramp(-.016, .022, (n0 - js[0]) @ flat); near_ = js[0]
+            Q[on] = n0 = turned(n0, near_, ax, w * go); js = [turned(np.array([j]), near_, ax, np.array([go]))[0] if i else j for i, j in enumerate(js)]; axis = unit(np.cross(unit(js[3] - js[0]), palm if not grip or f > 1 else unit(mid * .25 - ahead * .90 - palm * .25))); soft = .009 if grip else .006   # the thumb closes over the first finger
             for j in (2, 1, 0):
-                way = unit(js[j + 1] - js[j]); w = ramp(-.006, .006, (n0 - js[j]) @ way); Q[on] = turned(Q[on], js[j], axis, w * CURL[f][j])
+                way = unit(js[j + 1] - js[j]); w = ramp(-soft, soft, (n0 - js[j]) @ way); Q[on] = turned(Q[on], js[j], axis, w * (GRIP if grip else CURL)[f][j])
         # what moves the thumb spreads over the ball of it and the web, so that nothing tears
         at = {int(i): n for n, i in enumerate(used)}; join = [set() for _ in used]
         for q in quads:

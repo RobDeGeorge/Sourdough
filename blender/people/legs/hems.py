@@ -1,0 +1,7 @@
+"""The hems of the work trousers over the brown shoes stood off like bells: drawn in below the knee. python3 hems.py in.glb out.glb (once)"""
+import json, struct, sys, numpy as np
+F, OUT = sys.argv[1:3]; d = bytearray(open(F, 'rb').read()); n = struct.unpack('<I', d[12:16])[0]; g = json.loads(d[20:20 + n]); o = 28 + n; m = next(m for m in g['meshes'] if m['name'] == 'Bottom_Work_Cuffs'); assert not m.get('extras', {}).get('drawn_in'), 'done already'
+a = g['accessors'][m['primitives'][0]['attributes']['POSITION']]; v = g['bufferViews'][a['bufferView']]; P = np.ndarray((a['count'], 3), '<f4', d, o + v.get('byteOffset', 0) + a.get('byteOffset', 0), (v.get('byteStride', 12), 4)); x, y, z = P.astype(float).T
+sm = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1)); low = sm(.36, .19, y); side = np.sign(x); cx = np.interp(y, (.09, .18, .32), (.117, .110, .106)); cz = np.interp(y, (.09, .18, .32), (.008, .017, .013)); dx, dz = x * side - cx, z - cz; r = np.hypot(dx, dz) + 1e-9
+f = 1 - .19 * low; most = np.where(low > .5, .064 + .004 * np.tanh((r * f - .064) / .004), r * f); new = np.where(r * f > .064, np.minimum(r * f, mix := most * low + r * f * (1 - low)), r * f); P[:, 0] = (cx + dx / r * new) * side; P[:, 2] = cz - .020 * low + dz / r * new
+open(OUT, 'wb').write(d); print('HEM across', [(h, np.ptp(P[(abs(y - h) < .012) & (x > 0)][:, [0, 2]], axis=0).round(3).tolist()) for h in (.09, .13, .18, .25, .32)])
