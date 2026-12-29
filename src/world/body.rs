@@ -113,7 +113,7 @@ impl Plugin for BodyPlugin {
             (hang.run_if(resource_exists_and_changed::<Figure>.or_else(arrived)), shed, stand.after(CameraSystems).after(Wears), eye_sees).chain().run_if(in_state(AppState::Playing).and_then(resource_exists::<Figure>)),
         );
         #[cfg(feature = "autotest")]
-        app.add_systems(Update, (tests::from_outside, tests::redress).after(stand).run_if(in_state(AppState::Playing)));
+        app.add_systems(Update, (tests::from_outside, tests::redress.run_if(resource_exists::<Figure>)).after(stand).run_if(in_state(AppState::Playing)));
     }
 }
 
