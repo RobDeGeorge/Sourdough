@@ -2,7 +2,7 @@
 
 The nature sound engine in Rust, for games. Every sound is generated live; nothing is a recording.
 
-So far: **rain, wind, fire, sea, streams, waterfalls and footsteps**. For Bevy, use the plugin in [`bevy/`](bevy/README.md); this core works without it.
+So far: **rain, wind, fire, sea, streams, waterfalls, songbirds, owls, crickets, gulls and footsteps**. For Bevy, use the plugin in [`bevy/`](bevy/README.md); this core works without it.
 
 ```rust
 let mut bank = Bank::new();
@@ -41,6 +41,11 @@ A `Step` says what the foot does as well as what it lands on:
 ## Sea
 `Sea { period: 0.0, .. }` only murmurs until the game says `control.wave(id, due, size)`: that wave is loudest in `due` seconds, so it breaks when
 the one on the screen does. Tell it three or four seconds ahead. With a `period` it sends waves by itself.
+
+## Animals
+`Birds { kind: None, .. }` is a mixed flock for `Place::everywhere()`; with a `kind`, `count: 1` is one bird in its tree: give each tree its own.
+`Owl`, `Gull` and `Crickets` work alike. `control.call(id)` makes one call now, for a bird that is seen opening its beak; `CueKind::Call`
+says when one begins by itself and for how long. `hush` holds them back in rain or when somebody comes close.
 
 ## Good to know
 - `Fire { snaps, .. }` below 1 holds the loudest snaps down and leaves the rest of the fire as it is.

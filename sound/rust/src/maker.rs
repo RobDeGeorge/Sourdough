@@ -12,8 +12,8 @@ const SUB: usize = 64;
 /// waiting for memory is a good part of the work. The rounding is 85 dB below the sound.
 const NOISE: f64 = 6000.0;
 const CN: usize = 131072;
-/// Most stretches of sound one emitter can layer at once.
-const MAX_PLAYS: usize = 48;
+/// Most stretches of sound one emitter can layer at once. A bird has a whole song waiting, note by note.
+pub(crate) const MAX_PLAYS: usize = 48;
 const MAX_RINGS: usize = 256;
 
 fn erb(f: f64) -> f64 {
@@ -233,7 +233,7 @@ pub(crate) struct Maker {
 const SEG: [usize; 2] = [32, 16];
 
 impl Maker {
-    pub fn new(c: Arc<Carriers>, sets: Vec<Set>) -> Self {
+    pub fn new(c: Arc<Carriers>, sets: Vec<Set>, most: usize) -> Self {
         let phases = sets.iter().flat_map(|s| s.iter()).map(|m| m.tones.len()).max().unwrap_or(0);
         Maker {
             sr: c.sr,
@@ -241,9 +241,9 @@ impl Maker {
             last: vec![usize::MAX; sets.len()],
             sets,
             buses: Vec::with_capacity(16),
-            plays: Vec::with_capacity(MAX_PLAYS),
+            plays: Vec::with_capacity(most),
             rings: Vec::with_capacity(MAX_RINGS),
-            spare: (0..MAX_PLAYS).map(|_| Vec::with_capacity(phases)).collect(),
+            spare: (0..most).map(|_| Vec::with_capacity(phases)).collect(),
         }
     }
 

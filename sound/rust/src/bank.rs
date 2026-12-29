@@ -53,7 +53,8 @@ pub(crate) struct Model {
     pub tones: Vec<Tone>,
     pub fine: Vec<Vec<f32>>,
     pub modes: Vec<Mode>,
-    pub cut: Vec<[f64; 2]>,
+    /// Where its parts begin and end. In a song also which note each is: the same number is the same note again.
+    pub cut: Vec<[f64; 3]>,
 }
 
 pub(crate) type Set = Arc<[Model]>;
@@ -121,7 +122,7 @@ impl Bank {
             return Err(PackError::Damaged("not a sound pack"));
         }
         let v = c.u32()?;
-        if v != 1 {
+        if !(1..=2).contains(&v) {
             return Err(PackError::Version(v));
         }
         let level = Carriers::levels();
@@ -133,7 +134,7 @@ impl Bank {
             if count == 0 {
                 return Err(PackError::Damaged("an empty set"));
             }
-            let models = (0..count).map(|_| model(&mut c, &level)).collect::<Res<Vec<_>>>()?;
+            let models = (0..count).map(|_| model(&mut c, &level, v)).collect::<Res<Vec<_>>>()?;
             found.push((name.to_owned(), Set::from(models)));
         }
         for (k, s) in found {
@@ -147,7 +148,7 @@ impl Bank {
     }
 }
 
-fn model(c: &mut Cursor, level: &[f32; 256]) -> Res<Model> {
+fn model(c: &mut Cursor, level: &[f32; 256], version: u32) -> Res<Model> {
     let bad = |w| Err(PackError::Damaged(w));
     let n = c.u32()? as usize;
     let (g, split, hop) = (c.f64()?, c.f64()?, c.f64()?);
@@ -157,7 +158,7 @@ fn model(c: &mut Cursor, level: &[f32; 256]) -> Res<Model> {
     let modes = (0..c.u16()?)
         .map(|_| Ok(Mode { at: c.f64()?, f: c.f64()?, d: c.f64()?, a: c.f64()?, ph: c.f64()? }))
         .collect::<Res<Vec<_>>>()?;
-    let cut = (0..c.u16()?).map(|_| Ok([c.f64()?, c.f64()?])).collect::<Res<Vec<_>>>()?;
+    let cut = (0..c.u16()?).map(|_| Ok([c.f64()?, c.f64()?, if version > 1 { c.f64()? } else { 0.0 }])).collect::<Res<Vec<_>>>()?;
     let len = c.u32()? as usize;
     let mut d = Cursor(c.take(len)?);
     if n == 0 || n > 1 << 20 || !(8.0..=4096.0).contains(&hop) || modes.iter().any(|m| m.d <= 0.0 || m.f <= 0.0) {

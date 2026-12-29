@@ -18,4 +18,4 @@ Farm references: CC0 clips from Freesound via ESC-50 (each clip's own licence wa
 
 ## Rust version
 `rust/` is the one for games, and where the work goes on: rain, wind, fire, sea, streams,
-waterfalls and footsteps so far. Everything else (thunder, birds, frogs, farm animals, tools) exists only in `engine.js` until it is carried over. See `rust/README.md`, and `rust/bevy/README.md` for the Bevy plugin.
+waterfalls, songbirds, owls, crickets, gulls and footsteps so far. Everything else (thunder, birds, frogs, farm animals, tools) exists only in `engine.js` until it is carried over. See `rust/README.md`, and `rust/bevy/README.md` for the Bevy plugin.
