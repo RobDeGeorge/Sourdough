@@ -15,6 +15,7 @@ use bevy::shader::ShaderRef;
 use bevy::transform::TransformSystems;
 
 use super::portal::{HALF, Portal, Way};
+use super::water::{Sea, so_deep};
 use crate::area::{CurrentArea, InArea};
 use crate::player::{CameraSystems, PlayerCamera};
 use crate::state::AppState;
@@ -75,7 +76,7 @@ impl Plugin for SeeThroughPlugin {
             // Before the body takes its next step: `through.rs` asks where they are.
             .add_systems(PreUpdate, move_along)
             .add_systems(Update, set_up.run_if(resource_exists::<CurrentArea>))
-            .add_systems(PostUpdate, look.after(CameraSystems).before(TransformSystems::Propagate));
+            .add_systems(PostUpdate, (look.after(CameraSystems).before(TransformSystems::Propagate), wet_eyes.run_if(resource_exists::<CurrentArea>)));
     }
 }
 
@@ -177,6 +178,21 @@ fn look(
     }
 }
 
+/// What an eye sees comes in through the portal it looks out of, so it is as deep under water as that one. Where the eye
+/// itself stands, behind the wall, says nothing: that may be in the middle of a hill.
+fn wet_eyes(mut commands: Commands, open: Res<Portals>, sea: Sea, eyes: Query<(Entity, &Eye)>) {
+    for (entity, eye) in &eyes {
+        if let Some(out) = open.0[1 - eye.0] {
+            commands.entity(entity).insert(so_deep(wholly(sea.surface(out.at).map_or(-1.0, |level| level - out.at.y))));
+        }
+    }
+}
+
+/// Under water or not: the line where the water laps at the glass is only drawn for one's own eye, `eye_under` in air.wesl.
+fn wholly(under: f32) -> f32 {
+    if under > 0.0 { under.max(0.3) } else { under.min(-0.3) }
+}
+
 /// The wall of the portal one looks out of, as the eye behind it sees it: what is nearer is not drawn.
 fn cut(to: &Portal, eye: &Transform) -> Vec4 {
     let back = eye.rotation.inverse();
@@ -261,5 +277,19 @@ mod tests {
         assert!(!from(-5.0, Vec3::X), "from behind the wall");
         assert!(!from(80.0, Vec3::NEG_X), "too far");
         assert!(from(1.0, Vec3::X), "one stands in it");
+    }
+}
+
+#[cfg(test)]
+mod wet {
+    use super::*;
+
+    #[test]
+    fn no_portal_looks_out_right_at_the_surface() {
+        for under in [-6.0, -0.1, 0.0, 0.1, 4.0] {
+            let told = so_deep(wholly(under)).0 * 10_000.0;
+            assert!(told.abs() > 0.25, "{under} becomes {told}");
+            assert_eq!(told > 0.0, under > 0.0);
+        }
     }
 }

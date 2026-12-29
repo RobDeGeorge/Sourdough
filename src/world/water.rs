@@ -214,7 +214,13 @@ impl Plugin for WaterPlugin {
 fn wet_eye(mut commands: Commands, sea: Sea, eye: Single<(Entity, &Transform), With<PlayerCamera>>) {
     let (camera, at) = *eye;
     let under = sea.surface(at.translation).map_or(-1.0, |level| level - at.translation.y);
-    commands.entity(camera).insert(MipBias(under.clamp(-10.0, 60.0) / 10_000.0));
+    commands.entity(camera).insert(so_deep(under));
+}
+
+/// What a camera carries to say how many metres it is under water; above it, less than nothing. One that says nothing is
+/// taken for an eye right at the surface, and sees all below the horizon in the colour of the sea.
+pub fn so_deep(under: f32) -> MipBias {
+    MipBias(under.clamp(-10.0, 60.0) / 10_000.0)
 }
 
 /// Hand the simulated water to the shader, and to the sea bed, where its waves
