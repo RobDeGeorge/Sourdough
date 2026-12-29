@@ -49,6 +49,8 @@ struct Falling {
     falls: Vec4,
     /// How far it had been carried, and when that was.
     blown: Vec4,
+    /// The camp's fire, which is not among the lamps of the air: where its light hangs, and how strong.
+    fire: Vec4,
     /// How high the first thing under the sky stands, spot by spot. Numbers and not
     /// a picture: that would be a new one for the graphics card at every few steps.
     cover: [Vec4; PLACES / 2],
@@ -147,7 +149,7 @@ fn gather(
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, corners)
         .with_inserted_indices(Indices::U32(indices));
-    let rain = Falling { falls: Vec4::ZERO, blown: Vec4::ZERO, cover: [Vec4::splat(UNKNOWN); PLACES / 2] };
+    let rain = Falling { falls: Vec4::ZERO, blown: Vec4::ZERO, fire: Vec4::ZERO, cover: [Vec4::splat(UNKNOWN); PLACES / 2] };
     commands.spawn((
         InArea,
         NotShadowCaster,
@@ -232,6 +234,8 @@ fn fall(
         let was = paint.rain.falls.xy();
         paint.rain.turn(was.lerp(blown.xz(), k), t);
         (paint.rain.falls.z, paint.rain.falls.w) = (tide.height, much);
+        let fire = area.layout.lights.iter().skip(super::air::MAX_LAMPS - area.layout.beacons.len()).find(|l| l.is_fire());
+        paint.rain.fire = fire.map_or(Vec4::ZERO, |l| Vec3::from(l.pos).extend(Air::gives(l).x * now.camp_fire()));
         for (to, four) in paint.rain.cover.iter_mut().zip(rain.heights.chunks_exact(4)) {
             *to = Vec4::from_slice(four);
         }
@@ -285,7 +289,7 @@ mod tests {
 
     #[test]
     fn no_drop_jumps_when_the_wind_turns() {
-        let mut rain = Falling { falls: Vec4::ZERO, blown: Vec4::ZERO, cover: [Vec4::ZERO; PLACES / 2] };
+        let mut rain = Falling { falls: Vec4::ZERO, blown: Vec4::ZERO, fire: Vec4::ZERO, cover: [Vec4::ZERO; PLACES / 2] };
         let carried = |r: &Falling, t: f32| r.blown.xy() + r.falls.xy() * (t - r.blown.z);
         rain.turn(Vec2::new(3.0, -2.0), 1800.0);
         for step in 1..200 {

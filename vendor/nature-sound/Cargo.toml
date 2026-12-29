@@ -1,0 +1,11 @@
+[package]
+name = "nature-sound"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+description = "Nature sounds generated live: many emitters in 3D, safe to run on an audio thread"
+publish = false
+
+[dependencies]
+flate2 = "1"
+rtrb = "0.3"

@@ -45,6 +45,9 @@ pub struct PaintedLight {
     /// `Pool::slopes`: what stirred water does to the light on the sea bed. Only the land has it.
     #[texture(103)]
     pub ripples: Option<Handle<Image>>,
+    /// How far the ground under it has moved since it grew: `tiles/lifted.rs`. Only plants under the ground brush have it.
+    #[texture(104, sample_type = "float", filterable = false, visibility(vertex))]
+    pub lifted: Option<Handle<Image>>,
 }
 
 /// What needs a pipeline of its own.
@@ -63,6 +66,8 @@ pub struct Variant {
     /// Land without tiles, as the cove is: the lines for a large one (places far from the
     /// middle of the numbers, haze from high up, birches) are left out of every surface.
     small: bool,
+    /// It goes up and down with the ground.
+    lifted: bool,
     /// Its spine is bent in the vertex shader.
     bends: bool,
     /// People's skin: skin.wesl.
@@ -72,7 +77,7 @@ pub struct Variant {
 impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
         let kind = paint.surface.kind;
-        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: kind.x == 0.0 && matches!(kind.w, 6.0 | BENDS_SKIN), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN) }
+        Self { lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: kind.x == 0.0 && matches!(kind.w, 6.0 | BENDS_SKIN), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN) }
     }
 }
 
@@ -234,6 +239,7 @@ impl PaintedLight {
         Self {
             lamp_map: area.lamp_map.clone(),
             ripples: None,
+            lifted: None,
             air: Air::of(area),
             surface: Surface {
                 kind: Vec4::new(code, sway, area.def.water_level_y.unwrap_or(-1000.0), 0.0),
@@ -320,6 +326,9 @@ impl MaterialExtension for PaintedLight {
             if let Some(fragment) = &mut descriptor.fragment {
                 fragment.shader_defs.push(name.into());
             }
+        }
+        if key.bind_group_data.lifted {
+            descriptor.vertex.shader_defs.push("LIFTED".into());
         }
         if key.bind_group_data.bends {
             descriptor.vertex.shader_defs.push("BENDS".into());

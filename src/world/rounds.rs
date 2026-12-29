@@ -3,11 +3,14 @@
 //! `MINDTIDE_SPOTS=scripts/look/spots.json`; pictures go to `MINDTIDE_SHOTS`, if that is set.
 //! Nothing else about the game changes, so what is measured is what is played.
 
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
 
 use bevy::prelude::*;
+use bevy::render::render_resource::{CachedPipelineState, PipelineCache};
 use bevy::time::TimeUpdateStrategy;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use bevy::render::{Render, RenderApp, RenderSystems};
 use serde::Deserialize;
 
 use super::offscreen::Picture;
@@ -24,6 +27,18 @@ const BRUSH: [f32; 3] = [6.0, 2.0, 5.0];
 const LATE: f32 = 33.3;
 /// Seconds to a frame of a film that is drawn slower than it plays.
 const TICK: f32 = 1.0 / 30.0;
+/// Pictures in a row that lack nothing before a spot counts, and the seconds after which it is measured all the same, and said.
+const WHOLE: u32 = 30;
+const LONGEST: f32 = 120.0;
+/// Programs for the graphics card still being made. What waits for one is not drawn: on 28 December the grass was
+/// missing for ten seconds and more, and an island without it was measured.
+static UNMADE: AtomicUsize = AtomicUsize::new(0);
+
+fn count_unmade(cache: Res<PipelineCache>) {
+    let making = cache.pipelines().filter(|p| matches!(p.state, CachedPipelineState::Queued | CachedPipelineState::Creating(_)));
+    UNMADE.store(making.count() + cache.waiting_pipelines().count(), Relaxed);
+}
+
 /// Frames that a picture may take to be written.
 const DEVELOP: u32 = 40;
 
@@ -88,6 +103,9 @@ impl Plugin for RoundsPlugin {
         };
         app.insert_resource(Rounds { spots, at: 0, since: None, last: Instant::now(), frames: vec![], developing: 0, means: vec![], filmed: 0, chase: None })
             .add_systems(Last, go_round.run_if(in_state(AppState::Playing)));
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            render.add_systems(Render, count_unmade.in_set(RenderSystems::Cleanup));
+        }
     }
 }
 
@@ -100,7 +118,7 @@ fn go_round(
     (mut brush, origin, mut ships, mut wolf): (ResMut<Brush>, Res<Origin>, Query<&mut super::ship::Ship>, ResMut<super::werewolf::Called>),
     (wolves, coming): (super::werewolf::Whereabouts, Query<(), With<Screenshot>>),
     (mut clock, mut played): (ResMut<TimeUpdateStrategy>, Local<f32>),
-    #[cfg(feature = "autotest")] mut shaders: Local<u32>,
+    mut whole: Local<(u32, f32)>,
 ) {
     let now = Instant::now();
     let took = now.duration_since(std::mem::replace(&mut rounds.last, now)).as_secs_f32() * 1000.0;
@@ -115,8 +133,9 @@ fn go_round(
         return;
     };
     let Some(since) = rounds.since else {
+        // Time stands still, or it is evening with all lamps lit by the last spot: on 28 December that made the woods 5 ms dearer.
         if rounds.at == 0 {
-            ask.write(ToGame::Clock { hour: Some(17.0), minutes: None, day: Some(0) });
+            ask.write(ToGame::Clock { hour: Some(17.0), minutes: Some(0.0), day: Some(0) });
         }
         if spot.hour.is_some() {
             ask.write(ToGame::Clock { hour: spot.hour, minutes: None, day: Some(0) });
@@ -132,13 +151,20 @@ fn go_round(
         rounds.since = Some(now + std::time::Duration::from_secs_f32(if rounds.at == 0 { 3.0 } else { 0.0 }));
         return;
     };
-    let gone = now.saturating_duration_since(since).as_secs_f32();
-    // What waits for its shader is not drawn, and costs nothing: a program just built would measure an empty wood.
-    #[cfg(feature = "autotest")]
-    if gone < SETTLE && rounds.frames.is_empty() && rounds.filmed == 0 && crate::autotest::unbuilt(&mut shaders) {
-        rounds.since = Some(now);
-        return;
+    // The time to settle begins when all there is to see here can be drawn.
+    if whole.0 < WHOLE {
+        whole.0 = if UNMADE.load(Relaxed) == 0 { whole.0 + 1 } else { 0 };
+        whole.1 += took / 1000.0;
+        if whole.0 < WHOLE && whole.1 < LONGEST {
+            rounds.since = Some(since.max(now));
+            return;
+        }
+        if whole.0 < WHOLE {
+            println!("NOTE  {}: {} programs are still not made after {LONGEST} s; measured without what they draw", spot.name, UNMADE.load(Relaxed));
+        }
+        *whole = (WHOLE, whole.1);
     }
+    let gone = now.saturating_duration_since(since).as_secs_f32();
     if let Some((x, z, wide, kind)) = spot.brush {
         let off = origin.here(IVec2::ZERO);
         let [settle, hold, rest] = BRUSH;
@@ -219,4 +245,5 @@ fn go_round(
     rounds.developing = 0;
     rounds.at += 1;
     rounds.since = None;
+    *whole = (0, 0.0);
 }

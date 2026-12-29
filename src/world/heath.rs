@@ -303,6 +303,12 @@ impl Heaths {
     }
 
     /// The ground of these was changed by hand: whatever stands on it or looked at it is found anew.
+    /// All that stands on these squares.
+    pub(super) fn on(&self, squares: &[Square]) -> impl Iterator<Item = Entity> {
+        let cells: std::collections::HashSet<IVec2> = squares.iter().flat_map(|s| cells(&self.rule, s.least(), s.wide)).collect();
+        cells.into_iter().filter_map(|cell| self.up.get(&cell)).flatten().copied()
+    }
+
     pub(super) fn forget(&mut self, squares: &[Square], commands: &mut Commands) {
         let round = ROUND.max(self.rule.rock.ceil() as i32) + 1;
         for cell in squares.iter().flat_map(|s| cells(&self.rule, s.least() - round, s.wide + 2 * round)).collect::<Vec<_>>() {
@@ -429,6 +435,9 @@ fn stand(origin: Res<Origin>, mut commands: Commands, mut heaths: ResMut<Heaths>
                 parts.extend(shapes.iter().map(|p| p.put(&mut commands, at)));
                 parts.extend(solid.clone().map(|solid| commands.spawn((InArea, RigidBody::Static, solid, at)).id()));
             }
+            let middle = (cell * apart).as_vec2() + heath.at;
+            let drifts: Vec<IVec2> = heath.drifts.iter().map(|d| ((cell * apart).as_vec2() + d.at.xz()).round().as_ivec2()).collect();
+            debug!("heath at {:.0} {:.0}: drifts {drifts:?}, tree {}", middle.x, middle.y, heath.tree.is_some());
             for d in &heath.drifts {
                 if let Some(shapes) = heaths.drifts.get(d.kind) {
                     parts.extend(shapes.iter().map(|p| p.put(&mut commands, place(d))));

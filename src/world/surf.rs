@@ -255,6 +255,14 @@ impl Surf {
         }
     }
 
+    /// The next crest at a place on the shore: in how many seconds, and how big it is, 1 on an open shore.
+    pub fn next(&self, p: Vec2, t: f32) -> (f32, f32) {
+        let s = self.spot(p).filter(|s| s.late.is_finite()).unwrap_or(Spot { open: self.calm.open(p), ..afar(p, DEEP) });
+        let beat = (t - s.late) / PERIOD;
+        let n = beat.floor() + 1.0;
+        ((n - beat) * PERIOD, size(p, n) * s.open)
+    }
+
     /// Give a piece of sea what the shader needs, and near the shore, where
     /// waves are steep, four faces for one.
     pub fn teach(&self, mesh: &mut Mesh, which: Water, middle: Vec2) {
@@ -334,13 +342,18 @@ fn split(mesh: &mut Mesh, all: &mut Vec<[f32; 5]>) {
     mesh.insert_indices(Indices::U32(faces));
 }
 
+/// How big the wave of that number is at a place.
+fn size(p: Vec2, n: f32) -> f32 {
+    (0.80 + 0.14 * (n * 1.7).sin() + 0.12 * (n * 4.1 + 1.0).sin()) * (0.86 + 0.14 * (p.x * 0.23 + n * 2.1).sin() * (p.y * 0.19 - n * 1.3).sin())
+}
+
 /// The twin of `wave` in ocean.wesl. It leaves out the thin sheet on the sand,
 /// which floats nothing.
 fn wave(p: Vec2, deep: f32, late: f32, open: f32, t: f32) -> f32 {
     let beat = (t - late) / PERIOD;
     let n = (beat + 0.5).floor();
     let u = (beat - n) * PERIOD;
-    let size = (0.80 + 0.14 * (n * 1.7).sin() + 0.12 * (n * 4.1 + 1.0).sin()) * (0.86 + 0.14 * (p.x * 0.23 + n * 2.1).sin() * (p.y * 0.19 - n * 1.3).sin()) * open;
+    let size = size(p, n) * open;
     let want = SIZE * size * (DEEP / deep.clamp(0.4, DEEP)).powf(0.25);
     let strain = want / (BREAKS * deep.max(0.0)).max(0.001);
     let tall = want / (1.0 + strain.powi(4)).powf(0.25);
@@ -379,6 +392,16 @@ mod tests {
         let (out, breaking, edge) = (top(-38.0), top(-4.5), top(-0.6));
         assert!(breaking > out * 1.25, "{out} {breaking}");
         assert!(edge < breaking * 0.4, "{breaking} {edge}");
+    }
+
+    /// What is heard breaks when what is seen does.
+    #[test]
+    fn the_next_crest_is_where_the_water_stands_highest() {
+        let surf = beach();
+        let (p, t) = (Vec2::new(0.1, -4.0), 100.0);
+        let (due, size) = surf.next(p, t);
+        let highest = (0..750).map(|i| i as f32 * 0.01).max_by(|a, b| surf.lift(p, 0.0, t + a).total_cmp(&surf.lift(p, 0.0, t + b))).unwrap();
+        assert!((due - highest).abs() < 0.05 && (0.4..1.2).contains(&size), "{due} {highest} {size}");
     }
 
     #[test]

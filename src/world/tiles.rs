@@ -20,6 +20,7 @@ use bevy::tasks::{AsyncComputeTaskPool, Task, TaskPool, TaskPoolBuilder, futures
 use serde::Deserialize;
 
 pub mod brush;
+mod lifted;
 
 use super::wood::Floors;
 use super::origin::{Origin, frame};
@@ -542,12 +543,14 @@ impl Plugin for TilesPlugin {
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands, mut under: ResMut<Underfoot>, mut behind: ResMut<Behind>, mut origin: ResMut<Origin>| {
                 commands.remove_resource::<Land>();
                 commands.insert_resource(brush::Layers::default());
+                commands.insert_resource(lifted::Lifted::default());
                 behind.0 = false;
                 *origin = default();
                 under.0 = true;
             })
             .init_resource::<brush::Brush>()
             .init_resource::<brush::Layers>()
+            .init_resource::<lifted::Lifted>()
             .init_resource::<brush::Strokes>()
             .add_message::<brush::Moved>()
             .add_message::<brush::Stroke>()
@@ -557,7 +560,7 @@ impl Plugin for TilesPlugin {
             .add_systems(PreUpdate, move_along.run_if(resource_exists::<Land>))
             // After the hour has been told to every surface, which does not know of this.
             .add_systems(PostUpdate, tell_the_grass.run_if(resource_exists::<Land>))
-            .add_systems(Update, (lead, choose, brush::paint, draw, set_down, brush::ring, hold, plant, rise, fall_behind).chain().run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
+            .add_systems(Update, (lead, choose, lifted::get_ready, brush::paint, draw, set_down, brush::ring, hold, plant, rise, fall_behind).chain().run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
     }
 }
 

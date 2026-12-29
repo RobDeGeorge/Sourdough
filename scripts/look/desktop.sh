@@ -12,8 +12,8 @@ cat > "$OUT/own/notes/1.json" <<'N'
 N
 PORT=$PORT MINDTIDE_DIR=$PWD MINDTIDE_NOTES=$OUT/own/notes MINDTIDE_TALK=$OUT/own/talk MINDTIDE_PREVIEW=$OUT/own/preview \
   python3 "$SERVER" >"$OUT/server.log" 2>&1 & SERVED=$!
-# For the weather it is somebody who has played before: else the character page has the keys first.
-if [ "${1:-}" = weather ]; then mkdir -p "$OUT/config/mindtide"; echo '{"someone": {"made": true, "name": "Wren", "head": "sailor"}, "hour": 11.0}' > "$OUT/config/mindtide/settings.json"; fi
+# For the weather and the sounds it is somebody who has played before: else the character page has the keys first.
+if [[ "${1:-}" =~ ^(weather|nature|arrive)$ ]]; then mkdir -p "$OUT/config/mindtide"; echo '{"someone": {"made": true, "name": "Wren", "head": "sailor"}, "hour": 11.0}' > "$OUT/config/mindtide/settings.json"; fi
 # Its own cache for the card's programs too, so that the first start is truly a first.
 play() { MESA_SHADER_CACHE_DIR=$OUT/cache __GL_SHADER_DISK_CACHE_PATH=$OUT/cache XDG_CACHE_HOME=$OUT/cache XDG_CONFIG_HOME=$OUT/config MINDTIDE_SERVER=http://127.0.0.1:$PORT XDG_STATE_HOME=$OUT/state BEVY_ASSET_ROOT=${ASSETS_AT:-$PWD} RUST_LOG=${RUST_LOG:-warn,mindtide=info} "${GAME:-target/debug/mindtide}" $GAME_ARGS >>"$OUT/game.log" 2>&1 & GAME_IS=$!; }
 scripts/look/little_wm.py > "$OUT/wm.log" 2>&1 & MANAGER=$!
@@ -29,6 +29,7 @@ ups=0; world() { ups=$((ups + 1)); for _ in $(seq 900); do [ "$(grep -c 'start: 
   [ "$(grep -c 'start: all can be drawn' "$OUT/game.log")" -ge $ups ] || echo "FAIL  the world never came"; sleep 0.3; }
 # FILM=1: the start as a film, ten pictures a second, to see whether something shows that should not.
 [ -z "${FILM:-}" ] || ffmpeg -loglevel error -f x11grab -framerate 10 -video_size "${SCREEN:-1280x720}" -i "$DISPLAY" -t 60 -vf scale=320:-1 "$OUT/film-%03d.png" >/dev/null 2>&1 & FILMING=$!
+echo "PROGRAM $(realpath "${GAME:-target/debug/mindtide}") sha $(sha256sum "${GAME:-target/debug/mindtide}" | cut -c1-12)" | tee "$OUT/game.log"
 play; window; since "a window"
 for _ in $(seq 100); do [ "$(colours)" -gt 3 ] && break; sleep 0.05; done; since "something in it"; shot 00-loading 0.1
 world; since "the world"
@@ -60,6 +61,27 @@ if [ "${1:-}" = weather ]; then
   tell "tp dock"; key m; shot 77-build 1.5; key m; shot 77-build-left 1.5
   tell "fps"; tell "fps off"; shot 78-fps-off; tell "fps on"; key h; shot 78-h 1; key h; shot 78-h-again 1; key Escape 2; shot 78-settings 1; key Escape
   tell "weather auto" "weather snow"; key t; shot 79-words; key Escape F10; wait $GAME_IS; echo "F10: $?"; cat "$OUT/config/mindtide/settings.json" | tr ',' '\n' | grep fps; exit
+fi
+# The nature sounds in the running game, into the made-up card CARD_NAME: what is heard at each place, and the sound's load
+# from the log (MINDTIDE_SOUND_LOAD=1), also while the world loads.
+if [ "${1:-}" = nature ]; then
+  tell() { key t; for w in "$@"; do say "$w"; key Return; done; key Escape; }
+  heard() { echo "mark $1" >> "$OUT/game.log"; timeout "${2:-5}" parec -d "$CARD_NAME.monitor" --format=s16le --rate=48000 --channels=2 > "$OUT/heard-$1.raw"
+    echo "$1: $(ffmpeg -hide_banner -f s16le -ar 48000 -ac 2 -i "$OUT/heard-$1.raw" -af volumedetect -f null - 2>&1 | grep -oE '(mean|max)_volume.*' | tr '\n' ' ')"; }
+  tell "time 11" "weather clear" "sound sea 0" "tp dock"; sleep 22; heard clear
+  xdotool keydown w; heard walk 4; xdotool keyup w
+  tell "weather rain"; sleep 22; heard rain; tell "tp hearth"; sleep 2; heard fire-in-rain; tell "tp 19.97 6.7 32.25 north"; sleep 2; heard house; tell "tp -16 4.2 180 east"; sleep 2; heard cave
+  xdotool keydown w; heard walk-out 6; xdotool keyup w; shot 80-out
+  key F10; wait $GAME_IS; echo "F10: $?"; exit
+fi
+# Arriving at the camp fire in the rain, five times with the new sounds and five times with the old, by turns.
+if [ "${1:-}" = arrive ]; then
+  tell() { key t; for w in "$@"; do say "$w"; key Return; done; key Escape; }
+  key t; say "time 11"; shot 80-typed; key Return; say "weather rain"; key Return Escape; sleep 24; shot 80-rain
+  for n in 1 2 3 4 5; do for how in new old; do
+    echo "mark between" >> "$OUT/game.log"; tell "tp dock" "sound $how"; [ $n$how = 1new ] && shot 81-word; sleep 4
+    key t; say "tp hearth"; echo "mark $how" >> "$OUT/game.log"; key Return Escape; sleep 5; [ $n = 1 ] && shot 82-fire-$how; done; done
+  key F10; wait $GAME_IS; echo "F10: $?"; exit
 fi
 # How long it takes to be really gone, each way of leaving; with CARD the sound card is pulled out first.
 if [ "${1:-}" = leave ]; then

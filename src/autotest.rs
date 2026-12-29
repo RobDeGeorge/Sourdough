@@ -294,7 +294,7 @@ fn count_unbuilt(cache: Res<PipelineCache>) {
 
 /// Whether to wait for shaders, `waited` frames so far. Not for ever: one may be broken, and is then
 /// tried again and again. Given up once, it is given up for good, or every picture would wait anew.
-pub fn unbuilt(waited: &mut u32) -> bool {
+fn unbuilt(waited: &mut u32) -> bool {
     const LIMIT: u32 = 1200;
     let left = UNBUILT.load(Ordering::Relaxed);
     if *waited >= LIMIT {

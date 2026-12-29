@@ -188,11 +188,12 @@ fn read(mut commands: Commands, waiting: Res<Waiting>, files: Res<Assets<SwitchF
 
 fn listen(mut messages: MessageReader<ToGame>, mut switches: ResMut<Switches>) {
     for message in messages.read() {
-        let ToGame::Tune { switches: said, .. } = message else { continue };
-        if switches.said != *said {
-            switches.said = said.clone();
-            switches.settle(false);
+        match message {
+            ToGame::Tune { switches: said, .. } if switches.said != *said => switches.said = said.clone(),
+            ToGame::Switch { names, on } => switches.asked.extend(names.iter().map(|n| (n.clone(), *on))),
+            _ => continue,
         }
+        switches.settle(false);
     }
 }
 
