@@ -9,8 +9,8 @@ def turned(P, at, axis, angle):
     q = P - at; c, s = np.cos(angle)[:, None], np.sin(angle)[:, None]; return at + q * c + np.cross(axis, q) * s + np.outer(q @ axis, axis) * (1 - c)
 CURL = {1: (.04, .12, .16), 2: (.05, .14, .08), 3: (.08, .17, .10), 4: (.12, .21, .12), 5: (.16, .25, .13)}
 FAN = {2: -.045, 3: .0, 4: .040, 5: .075}   # they lean towards the middle finger, so that the tips touch
-GRIP = {1: (.07, 1.52, .64), 2: (1.17, .58, .45), 3: (1.22, .62, .68), 4: (1.24, .52, .62), 5: (1.02, .52, .42)}   # closed round a handle 38 mm thick, begun by fitgrip.py, evened by eye
-THUMB = (.01, 1.39, .27)   # where it points then: to the fingertips, ahead, out of the palm
+GRIP = {1: (.04, 1.19, .32), 2: (1.17, .58, .45), 3: (1.22, .62, .68), 4: (1.24, .52, .62), 5: (1.02, .52, .42)}   # closed round a handle 38 mm thick, begun by fitgrip.py, evened by eye
+THUMB = (-.17, .74, .32)   # where it points then: to the fingertips, ahead, out of the palm
 SIDES = (-1, 6, 5), (1, 12, 11)
 TILT = .09   # the closed hand bends in at the wrist, or the knuckles are too far out to reach round
 WHOSE = {}   # side -> which finger each point belongs to, and the wrist; for fitgrip.py
