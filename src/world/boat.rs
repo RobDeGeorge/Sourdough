@@ -617,7 +617,7 @@ fn carry_cargo(
 pub(super) struct Grips(pub [Option<Vec3>; 2]);
 
 /// From the lock to the hands on an oar: `oar` in `blender/props.py`.
-const HANDS: f32 = 0.50;
+const HANDS: f32 = 0.53;
 
 /// Lay the oars where the arms have them.
 fn work_oars(boats: Query<&Boat>, aboard: Res<Aboard>, mut grips: ResMut<Grips>, mut oars: Query<(&Oar, &ChildOf, &mut Transform)>) {

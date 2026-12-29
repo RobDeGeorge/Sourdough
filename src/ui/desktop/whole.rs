@@ -120,7 +120,10 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>) -> 
     let mut kept = vec![];
     for (piece, mesh, paint) in parts {
         let head = piece.follows != Follows::Dress;
-        let bound = (mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX).cloned(), mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT).cloned());
+        let mut bound = (mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX).cloned(), mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT).cloned());
+        if let (Some(VertexAttributeValues::Uint16x4(index)), Some(VertexAttributeValues::Float32x4(weight))) = (&mut bound.0, &mut bound.1) {
+            soften(&mesh, index, weight);
+        }
         if !head && (bound.0.is_none() || bound.1.is_none()) {
             return None;
         }
@@ -155,9 +158,88 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>) -> 
     Some(Figure { pieces, joints, eyes: Vec3::new(0.0, EYE_HEIGHT, -FRONT * size) })
 }
 
+/// Where a sleeve is grown together with the side of a jersey, one corner of a triangle goes with the arm and the next with the
+/// chest: a raised arm would tear it into rags. There the pull is shared out over a hand's width, and it folds.
+fn soften(mesh: &Mesh, index: &mut [[u16; 4]], weight: &mut [[f32; 4]]) {
+    const JUMPS: f32 = 0.35;
+    const ROUND: usize = 7;
+    const TIMES: usize = 24;
+    let Some(points) = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()) else { return };
+    let Some(corners) = mesh.indices().map(|i| i.iter().collect::<Vec<_>>()) else { return };
+    // Corners at one place are one, though they are painted differently.
+    let mut places = std::collections::HashMap::new();
+    let of: Vec<usize> = points
+        .iter()
+        .map(|p| {
+            let next = places.len();
+            *places.entry(p.map(|v| (v * 20_000.0).round() as i32)).or_insert(next)
+        })
+        .collect();
+    let mut pull = vec![[0.0_f32; BONES.len()]; places.len()];
+    for (i, place) in of.iter().enumerate() {
+        pull[*place] = [0.0; BONES.len()];
+        for k in 0..4 {
+            pull[*place][index[i][k] as usize] += weight[i][k];
+        }
+    }
+    let mut beside = vec![vec![]; places.len()];
+    for t in corners.chunks_exact(3) {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            let (a, b) = (of[a], of[b]);
+            if a != b {
+                beside[a].push(b);
+                beside[b].push(a);
+            }
+        }
+    }
+    let jump = |a: &[f32; BONES.len()], b: &[f32; BONES.len()]| a.iter().zip(b).map(|(a, b)| (a - b).abs()).sum::<f32>() * 0.5;
+    let mut soft: Vec<bool> = (0..pull.len()).map(|a| beside[a].iter().any(|b| jump(&pull[a], &pull[*b]) > JUMPS)).collect();
+    if !soft.contains(&true) {
+        return;
+    }
+    for _ in 0..ROUND {
+        let was = soft.clone();
+        (0..was.len()).filter(|a| was[*a]).for_each(|a| beside[a].iter().for_each(|b| soft[*b] = true));
+    }
+    for _ in 0..TIMES {
+        let was = pull.clone();
+        for a in (0..was.len()).filter(|a| soft[*a] && !beside[*a].is_empty()) {
+            for bone in 0..BONES.len() {
+                let round = beside[a].iter().map(|b| was[*b][bone]).sum::<f32>() / beside[a].len() as f32;
+                pull[a][bone] = (was[a][bone] + round) * 0.5;
+            }
+        }
+    }
+    for (i, place) in of.iter().enumerate().filter(|(_, p)| soft[**p]) {
+        let mut most: Vec<(usize, f32)> = pull[*place].iter().copied().enumerate().collect();
+        most.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let all: f32 = most[..4].iter().map(|m| m.1).sum();
+        for k in 0..4 {
+            (index[i][k], weight[i][k]) = (most[k].0 as u16, most[k].1 / all.max(1e-6));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_seam_between_two_bones_is_shared_out() {
+        // A strip of cloth, half of it tied to one bone and half to another.
+        let n = 60;
+        let points: Vec<[f32; 3]> = (0..n).flat_map(|i| [[i as f32 * 0.01, 0.0, 0.0], [i as f32 * 0.01, 0.01, 0.0]]).collect();
+        let corners: Vec<u32> = (0..n - 1).flat_map(|i| [2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2].map(|c| c as u32)).collect();
+        let mesh = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, default()).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points).with_inserted_indices(bevy::mesh::Indices::U32(corners));
+        let mut index: Vec<[u16; 4]> = (0..2 * n).map(|i| [if i < n { 2 } else { 7 }, 0, 0, 0]).collect();
+        let mut weight = vec![[1.0, 0.0, 0.0, 0.0]; 2 * n];
+        soften(&mesh, &mut index, &mut weight);
+        let arm = |i: usize| (0..4).filter(|k| index[i][*k] == 7).map(|k| weight[i][k]).sum::<f32>();
+        assert!((0..n - 1).all(|i| (arm(2 * i) - arm(2 * i + 2)).abs() < 0.2), "{:?}", (20..40).map(|i| arm(2 * i)).collect::<Vec<_>>());
+        assert!(weight.iter().all(|w| (w.iter().sum::<f32>() - 1.0).abs() < 1e-4));
+        // Far from the seam nothing has changed.
+        assert_eq!((arm(0), arm(2 * n - 1)), (0.0, 1.0));
+    }
 
     /// The weights in the file call bones by number.
     #[test]
