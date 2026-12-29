@@ -991,7 +991,7 @@ fn drive(
         }
         if leg.climb {
             // Once it is offered, and again if a wave came in between.
-            let press = *frames <= CLIMB_FRAMES - 5 && *frames > CLIMB_FRAMES - 60 && matches!(*swim, Swim::Yes { under: false, ledge: true });
+            let press = *frames <= CLIMB_FRAMES - 5 && *frames > CLIMB_FRAMES - 60 && matches!(*swim, Swim::Yes { under: false, ledge: true, .. });
             intent.jump = press;
             run.presses = (run.presses.0 + (press && !run.presses.1) as u32, press);
             if *frames == 5 {
@@ -1132,7 +1132,7 @@ fn drive(
         return;
     }
     // Under the crest of a wave nobody is offered the edge. As a player does, come up and wait for it, in the time there is.
-    let offered = matches!(*swim, Swim::Yes { under: false, ledge: true });
+    let offered = matches!(*swim, Swim::Yes { under: false, ledge: true, .. });
     if arrived && leg.climb && !offered && run.elapsed < time_limit {
         intent.look_towards(motion.pos, goal);
         intent.travel = Vec3::ZERO;
