@@ -17,7 +17,7 @@ use super::folk::{BODY, DYES, EYES, FACE, FEET, Folk, Garment, HAIR, HANDS, LEGS
 use super::keep::Kept;
 use super::look::{Theme, bold, font, glass, gold, ink, muted, pearl, rim, window, words};
 use super::menu::Menu;
-use super::someone::{BEARDS, HEADS, LETTERS, Style, TOPS, Tone, named};
+use super::someone::{BEARDS_NOW, HEADS, LETTERS, Style, TOPS, Tone, named};
 use super::studio::Studio;
 use super::typing::{Typed, line, set_words, take_keys};
 use crate::messages::ToUi;
@@ -165,7 +165,7 @@ impl Pick {
             Pick::Eyes => Offer::Tones(&EYES),
             Pick::Hair => Offer::Tones(&MANES),
             Pick::Cut => Offer::Styles(&HAIR),
-            Pick::Beard => Offer::Styles(&BEARDS),
+            Pick::Beard => Offer::Styles(BEARDS_NOW),
             Pick::Is(Wears::Top) => Offer::Styles(&TOPS),
             Pick::Is(Wears::Legs) => Offer::Styles(&LEGS),
             Pick::Is(Wears::Feet) => Offer::Styles(&FEET),
@@ -194,7 +194,7 @@ impl Pick {
             Pick::Skin => TONES.iter().position(|t| *t == who.skin),
             Pick::Hair => MANES.iter().position(|t| *t == who.hair),
             Pick::Cut => style(&HAIR, &who.cut),
-            Pick::Beard => style(&BEARDS, &who.beard),
+            Pick::Beard => style(BEARDS_NOW, if who.beard == "full" { "short" } else { &who.beard }),
             Pick::Is(Wears::Top) => style(&TOPS, &who.top.is),
             Pick::Is(Wears::Legs) => style(&LEGS, &who.legs.is),
             Pick::Is(Wears::Feet) => style(&FEET, &who.feet.is),
@@ -217,7 +217,7 @@ impl Pick {
             Pick::Eyes => who.eyes = Some(EYES[i]),
             Pick::Hair => who.hair = MANES[i],
             Pick::Cut => who.cut = HAIR[i].id.into(),
-            Pick::Beard => who.beard = BEARDS[i].id.into(),
+            Pick::Beard => who.beard = BEARDS_NOW[i].id.into(),
             Pick::Is(w) => {
                 let id = match w {
                     Wears::Top => TOPS[i].id,
@@ -474,7 +474,7 @@ fn button(commands: &mut Commands, into: Entity, press: Press, says: &str, main:
 }
 
 /// Whoever was made on the page before is the first here.
-fn folk_of(kept: &Kept) -> Folk {
+pub(super) fn folk_of(kept: &Kept) -> Folk {
     let mut folk = kept.folk.clone();
     if folk.all.is_empty() {
         folk.all.push(Person::of(&kept.someone));

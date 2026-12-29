@@ -367,9 +367,9 @@ fn hair() -> Vec<Step> {
 /// The same for the beards.
 fn beards() -> Vec<Step> {
     let mut all = vec![Box::new(|world: &mut World, _| world.resource::<Draft>().open) as Step, stands(), click(group("Hair")), wait(120)];
-    for says in [["none 1", "short 1", "full 1"], ["none 2", "short 2", "full 2"], ["none 3", "short 3", "full 3"]] {
-        for (says, beard) in says.into_iter().zip(["none", "short", "full"]) {
-            let i = BEARDS.iter().position(|b| b.id == beard).unwrap_or(0);
+    for says in [["none 1", "stubble 1", "short 1"], ["none 2", "stubble 2", "short 2"], ["none 3", "stubble 3", "short 3"]] {
+        for (says, beard) in says.into_iter().zip(["none", "stubble", "short"]) {
+            let i = BEARDS_NOW.iter().position(|b| b.id == beard).unwrap_or(0);
             all.extend([doing("changing"), click(Press::Pick(Pick::Beard, i)), wait(120), doing(says), wait(250)]);
         }
     }
