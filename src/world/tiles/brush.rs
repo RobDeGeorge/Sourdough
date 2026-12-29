@@ -202,6 +202,9 @@ pub struct Strokes(HashMap<String, HashMap<String, Value>>);
 #[derive(Resource)]
 pub struct Layers {
     tiles: HashMap<IVec2, Layer>,
+    /// The same for the land far off, and from where to where it does not know yet what was done.
+    far: Option<Layer>,
+    far_due: Option<(IVec2, IVec2)>,
     /// All strokes that count, by name; and what they come to, in millimetres.
     strokes: HashMap<String, (Value, Patch)>,
     sum: Field<i32>,
@@ -227,7 +230,7 @@ pub struct Layers {
 impl Default for Layers {
     fn default() -> Self {
         let (tiles, strokes, sum, now, left, held, under) = default();
-        Self { tiles, strokes, sum, now, live: None, fresh: default(), stale: true, count: 0, locks: None, left, held, under, late: vec![], old_grass: vec![], told: default() }
+        Self { tiles, far: None, far_due: None, strokes, sum, now, live: None, fresh: default(), stale: true, count: 0, locks: None, left, held, under, late: vec![], old_grass: vec![], told: default() }
     }
 }
 
@@ -311,15 +314,15 @@ impl Lie<'_> {
         self.sum.at(p) as f32 * 0.001 + self.now.at(p)
     }
 
-    fn baked(&self, layer: &Layer, k: usize) -> f32 {
-        self.plan.low + u16::from_le_bytes([layer.base[k * 2], layer.base[k * 2 + 1]]) as f32 / 65535.0 * (self.plan.high - self.plan.low)
+    fn baked(&self, base: &[u8], k: usize) -> f32 {
+        self.plan.low + u16::from_le_bytes([base[k * 2], base[k * 2 + 1]]) as f32 / 65535.0 * (self.plan.high - self.plan.low)
     }
 
     fn high(&self, p: IVec2) -> Option<f32> {
         let side = self.plan.points as i32 - 1;
         let k = p.rem_euclid(IVec2::splat(side));
         let layer = self.tiles.get(&p.div_euclid(IVec2::splat(side)))?;
-        Some(self.baked(layer, (k.y * (side + 1) + k.x) as usize) + self.by(p))
+        Some(self.baked(&layer.base, (k.y * (side + 1) + k.x) as usize) + self.by(p))
     }
 
     /// Where a look falls on the land as it was before the stroke in the hand: on the hill that rises there the brush would
@@ -355,22 +358,67 @@ impl Lie<'_> {
         for j in from.y..=to.y {
             for i in from.x..=to.x {
                 let (p, k) = (corner + IVec2::new(i, j), (j * side + i) as usize);
-                let high = ((self.baked(layer, k) + self.by(p) - plan.low) / (plan.high - plan.low) * 65535.0).round().clamp(0.0, 65535.0) as u16;
-                raw[k * 2..][..2].copy_from_slice(&high.to_le_bytes());
-                // Both tiles that share a rim find the same: they ask the same points.
-                let steeper = Vec2::new(self.by(p + IVec2::X) - self.by(p - IVec2::X), self.by(p + IVec2::Y) - self.by(p - IVec2::Y)) * (PER as f32 * 0.5);
-                if steeper == Vec2::ZERO {
-                    raw[all * 2 + k * 4..][..4].copy_from_slice(&layer.base[all * 2 + k * 4..][..4]);
-                    continue;
-                }
-                let slope = slope_of(&layer.base, all, k) + steeper;
-                let up = Vec3::new(-slope.x, -slope.y, 1.0).normalize();
-                for (o, v) in [(0, up.x), (2, up.y)] {
-                    raw[all * 2 + k * 4 + o..][..2].copy_from_slice(&((v * 32767.0).round() as i16).to_le_bytes());
-                }
+                self.put(&layer.base, raw, all, k, p);
             }
         }
     }
+
+    /// The height and slope of one point, the `k`th of `all` in these bytes.
+    fn put(&self, base: &[u8], raw: &mut [u8], all: usize, k: usize, p: IVec2) {
+        let plan = self.plan;
+        let high = ((self.baked(base, k) + self.by(p) - plan.low) / (plan.high - plan.low) * 65535.0).round().clamp(0.0, 65535.0) as u16;
+        raw[k * 2..][..2].copy_from_slice(&high.to_le_bytes());
+        // Both tiles that share a rim find the same: they ask the same points.
+        let steeper = Vec2::new(self.by(p + IVec2::X) - self.by(p - IVec2::X), self.by(p + IVec2::Y) - self.by(p - IVec2::Y)) * (PER as f32 * 0.5);
+        if steeper == Vec2::ZERO {
+            raw[all * 2 + k * 4..][..4].copy_from_slice(&base[all * 2 + k * 4..][..4]);
+            return;
+        }
+        let slope = slope_of(base, all, k) + steeper;
+        let up = Vec3::new(-slope.x, -slope.y, 1.0).normalize();
+        for (o, v) in [(0, up.x), (2, up.y)] {
+            raw[all * 2 + k * 4 + o..][..2].copy_from_slice(&((v * 32767.0).round() as i16).to_le_bytes());
+        }
+    }
+
+    /// The same for the land far off, which has a file of its own: some of the very same points, 4, 8 or 16 metres apart.
+    /// A hill narrower than that may stand between them, as one that was baked may. Gives the squares that changed.
+    fn write_far(&self, base: &[u8], raw: &mut Arc<Vec<u8>>, least: IVec2, most: IVec2) -> Vec<Square> {
+        let raw = Arc::make_mut(raw).as_mut_slice();
+        let mut changed = vec![];
+        for (s, start, corner, every) in far_patches(self.plan) {
+            let side = self.plan.patch as i32;
+            let all = (side as usize + 1).pow(2);
+            let part = start..start + all * POINT;
+            let from = (least - corner + every - 1).div_euclid(IVec2::splat(every)).max(IVec2::ZERO);
+            let to = (most - corner).div_euclid(IVec2::splat(every)).min(IVec2::splat(side));
+            if from.x > to.x || from.y > to.y {
+                continue;
+            }
+            for y in from.y..=to.y {
+                for x in from.x..=to.x {
+                    self.put(&base[part.clone()], &mut raw[part.clone()], all, (y * (side + 1) + x) as usize, corner + IVec2::new(x, y) * every);
+                }
+            }
+            changed.push(s);
+        }
+        changed
+    }
+}
+
+/// The patches of `far.land`, in the order of `far` in `bake_tiles.py`: the square, where its bytes begin, its first
+/// point, and how many points of the tiles lie from one of its points to the next.
+fn far_patches(plan: &Plan) -> impl Iterator<Item = (Square, usize, IVec2, i32)> {
+    let one = (plan.patch + 1).pow(2) * POINT;
+    let (size, patch) = (plan.size, plan.patch as i32);
+    std::iter::successors(Some(size), |wide| Some(wide / 2))
+        .take_while(move |wide| *wide > plan.tile)
+        .flat_map(move |wide| (0..(size / wide).pow(2)).map(move |k| (wide, IVec2::new(k % (size / wide), k / (size / wide)))))
+        .enumerate()
+        .map(move |(n, (wide, at))| {
+            let s = Square { wide, x: at.x - size / wide / 2, y: at.y - size / wide / 2 };
+            (s, n * one, (at * wide - size / 2) * PER, wide * PER / patch)
+        })
 }
 
 fn tiles_of(plan: &Plan, least: IVec2, most: IVec2) -> impl Iterator<Item = IVec2> + use<> {
@@ -549,7 +597,25 @@ pub(super) fn arrive(mut layers: ResMut<Layers>, strokes: Res<Strokes>, area: Re
     for (tile, handle) in &land.tiles {
         prepare(&mut layers, plan, *tile, handle, &mut raws);
     }
+    prepare_far(&mut layers, plan, &land.far, &mut raws);
     layers.tiles.retain(|t, _| land.tiles.contains_key(t));
+}
+
+/// The land far off, as `prepare` does it for a tile.
+fn prepare_far(layers: &mut Layers, plan: &Plan, handle: &Handle<Raw>, raws: &mut Assets<Raw>) {
+    if layers.far.as_ref().is_some_and(|l| l.file == handle.id()) {
+        return;
+    }
+    let Some(raw) = raws.get(handle).filter(|r| r.0.len() == far_patches(plan).count() * (plan.patch + 1).pow(2) * POINT) else { return };
+    let layer = Layer { base: raw.0.clone(), file: handle.id() };
+    let pieces = || layers.sum.0.keys().copied();
+    if let (Some(least), Some(most)) = (pieces().reduce(IVec2::min), pieces().reduce(IVec2::max))
+        && let Some(mut raw) = raws.get_mut(handle)
+    {
+        // One further: the slope beside it changes too.
+        Lie { plan, tiles: &layers.tiles, sum: &layers.sum, now: &layers.now }.write_far(&layer.base, &mut raw.0, least * PIECE - 1, (most + 1) * PIECE);
+    }
+    (layers.far, layers.far_due) = (Some(layer), None);
 }
 
 /// Keep the baked land of a tile, and put into it what was done there. Whether it is there.
@@ -694,6 +760,7 @@ pub fn paint(
     if let Some((least, most, by)) = worked {
         // The slope of the points beside it changes too.
         let (from, to) = (least - 1, most + 1);
+        layers.far_due = Some(layers.far_due.map_or((from, to), |(a, b)| (a.min(from), b.max(to))));
         for tile in tiles_of(plan, from, to) {
             let Some(handle) = land.tiles.get(&tile) else { continue };
             if !prepare(layers, plan, tile, handle, &mut a.raws) {
@@ -779,6 +846,15 @@ pub fn paint(
         }
     }
 
+    // Nobody sees it from where the hand is: once, when it lets go.
+    if layers.live.is_none()
+        && let Some((from, to)) = layers.far_due.take()
+        && let Some(far) = &layers.far
+        && let Some(mut raw) = a.raws.get_mut(&land.far)
+    {
+        let changed = Lie { plan, tiles: &layers.tiles, sum: &layers.sum, now: &layers.now }.write_far(&far.base, &mut raw.0, from, to);
+        layers.late.extend(changed.into_iter().filter(|s| land.drawn.contains_key(s)));
+    }
     if layers.live.is_none() && !layers.held.is_empty() {
         // Let go: what grows there grows anew. The old stays until then.
         a.lifted.let_go();
@@ -1106,6 +1182,53 @@ mod tests {
         }
         assert_eq!(strength(&[], Some(60.0), Vec2::new(-61.0, 20.0)).1, Some(COVE));
         assert_eq!(strength(&[], None, Vec2::ZERO), (1.0, None));
+    }
+
+    #[test]
+    fn the_land_far_off_stands_where_the_near_land_does() {
+        let plan = plan();
+        let mut layers = land(&plan, bumpy);
+        let tile_of = |p: IVec2| p.div_euclid(IVec2::splat(256));
+        // What the tiles say of a point: height and slope. None beyond the four that are there.
+        let near = |raw: &dyn Fn(IVec2) -> Vec<u8>, p: IVec2| {
+            let (raw, k) = (raw(tile_of(p)), p.rem_euclid(IVec2::splat(256)));
+            let k = (k.y * 257 + k.x) as usize;
+            [&raw[k * 2..][..2], &raw[257 * 257 * 2 + k * 4..][..4]].concat()
+        };
+        let inside = |p: IVec2| p.cmpge(IVec2::splat(-256)).all() && p.cmplt(IVec2::splat(256)).all();
+        let all = 65 * 65;
+        let mut base = vec![0; 21 * all * POINT];
+        assert_eq!(far_patches(&plan).count(), 21);
+        let points = || far_patches(&plan).flat_map(|(s, start, corner, every)| (0..all).map(move |k| (s, start, k, corner + IVec2::new((k % 65) as i32, (k / 65) as i32) * every)));
+        for (s, start, k, p) in points() {
+            // Where the game looks for it.
+            assert!(s.wide == 1024 || (s.corner() * PER).cmple(p).all() && ((s.corner() + s.wide) * PER).cmpge(p).all(), "{s:?} {p}");
+            if inside(p) {
+                let one = near(&|t| layers.tiles[&t].base.to_vec(), p);
+                base[start + k * 2..][..2].copy_from_slice(&one[..2]);
+            }
+        }
+        for at in [Vec2::new(40.0, 40.0), Vec2::splat(-48.0)] {
+            hold(&plan, &mut layers, Kind::Raise, at, 12.0, 60);
+            finish(&mut layers).unwrap();
+        }
+        let mut raw = Arc::new(base.clone());
+        let lie = Lie { plan: &plan, tiles: &layers.tiles, sum: &layers.sum, now: &layers.now };
+        let changed = lie.write_far(&base, &mut raw, IVec2::splat(-160), IVec2::splat(160));
+        assert!(changed.iter().any(|s| s.wide == 256) && changed.iter().any(|s| s.wide == 512));
+        let files: HashMap<IVec2, Vec<u8>> = layers.tiles.keys().map(|t| (*t, file(&plan, &layers, *t))).collect();
+        let mut moved = [0; 3];
+        for (s, start, k, p) in points().filter(|(.., p)| inside(*p)) {
+            let one = near(&|t| files[&t].clone(), p);
+            assert_eq!(raw[start + k * 2..][..2], one[..2], "height at {p}");
+            assert_eq!(raw[start + all * 2 + k * 4..][..4], one[2..], "slope at {p}");
+            moved[(s.wide / 512) as usize] += (raw[start + k * 2..][..2] != base[start + k * 2..][..2]) as usize;
+        }
+        assert!(moved.iter().all(|n| *n > 0), "{moved:?}");
+        // Taken back, nothing is left of it.
+        layers.sum.0.clear();
+        Lie { plan: &plan, tiles: &layers.tiles, sum: &layers.sum, now: &layers.now }.write_far(&base, &mut raw, IVec2::splat(-160), IVec2::splat(160));
+        assert!(*raw == base);
     }
 
     #[test]
