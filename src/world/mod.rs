@@ -12,6 +12,7 @@ pub mod blocks;
 mod boat;
 pub mod body;
 mod gait;
+mod postures;
 mod fisherman;
 pub mod glow_worms;
 mod fishing_boat;

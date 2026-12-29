@@ -155,6 +155,7 @@ impl Plugin for BoatPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<DryMaterial>::default())
             .init_resource::<Aboard>()
+            .init_resource::<Grips>()
             .add_systems(OnEnter(AppState::Building), |mut aboard: ResMut<Aboard>| aboard.0 = None)
             .add_systems(OnEnter(AppState::Playing), (ship_oars, keep_dry).chain())
             .add_systems(Update, (climb, work_oars).run_if(in_state(AppState::Playing)))
@@ -611,8 +612,15 @@ fn carry_cargo(
     }
 }
 
+/// Where the hands go on the oars, left and right, in the boat's own space; none while the oars lie inside.
+#[derive(Resource, Default)]
+pub(super) struct Grips(pub [Option<Vec3>; 2]);
+
+/// From the lock to the hands on an oar: `oar` in `blender/props.py`.
+const HANDS: f32 = 0.50;
+
 /// Lay the oars where the arms have them.
-fn work_oars(boats: Query<&Boat>, mut oars: Query<(&Oar, &ChildOf, &mut Transform)>) {
+fn work_oars(boats: Query<&Boat>, aboard: Res<Aboard>, mut grips: ResMut<Grips>, mut oars: Query<(&Oar, &ChildOf, &mut Transform)>) {
     for (oar, parent, mut at) in &mut oars {
         let Ok(boat) = boats.get(parent.parent()) else { continue };
         let arm = if oar.side < 0.0 { boat.arms.x } else { boat.arms.y };
@@ -631,5 +639,8 @@ fn work_oars(boats: Query<&Boat>, mut oars: Query<(&Oar, &ChildOf, &mut Transfor
         let k = boat.ready * boat.ready * (3.0 - 2.0 * boat.ready);
         at.translation = oar.stowed.translation.lerp(working.translation, k) + Vec3::Y * 0.35 * (k * (1.0 - k)) * 4.0;
         at.rotation = oar.stowed.rotation.slerp(working.rotation, k);
+        if aboard.0 == Some(parent.parent()) {
+            grips.0[(oar.side > 0.0) as usize] = (k > 0.6).then(|| at.transform_point(Vec3::NEG_X * HANDS));
+        }
     }
 }

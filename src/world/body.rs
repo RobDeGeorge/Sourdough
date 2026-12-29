@@ -5,19 +5,23 @@
 //! light of the world, and told what the ground is like. Nothing here moves the view or the player. Switch `own_body`.
 
 use avian3d::prelude::*;
-use bevy::camera::visibility::NoFrustumCulling;
+use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::mesh::VertexAttributeValues;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
 
 pub use super::gait::{BONES, HEAD, Places};
 use super::gait::{HANDS, NECK};
-use super::gait::{Gait, Moment};
+use super::boat::{Aboard, Boat, Grips};
+use super::gait::{Gait, LEGS, Moment};
 use super::gloves::{Wears, Wrists};
 use super::lights::SHADOW_ONLY;
 use super::painted::{Painted, dressed};
+use super::postures::{self, Blend, Ladder};
+use super::seats::Sitting;
+use super::ship::{Cabin, PILOT};
 use crate::area::{CurrentArea, InArea};
-use crate::player::motion::{LOOSE, Motion};
+use crate::player::motion::{HALF_HEIGHT, LOOSE, Motion};
 use crate::player::moves::Moves;
 use crate::player::swim::Swim;
 use crate::player::{CameraSystems, MoveMode, Outlook, Player, PlayerCamera, PlayerIntent};
@@ -67,7 +71,23 @@ pub struct Shown {
 const AWAY: f32 = 60.0;
 
 #[derive(Resource, Default)]
-struct Own(Gait);
+struct Own {
+    gait: Gait,
+    blend: Blend,
+    /// The water: how far through a stroke, how flat one lies.
+    stroke: f32,
+    along: f32,
+}
+
+/// The ship's ladder in her own space: `petrel.py`.
+const LADDER: Ladder = Ladder { foot: Vec3::new(-1.51, -1.03, -1.45), knee: Vec3::new(-1.21, 0.80, -1.45), top: Vec3::new(-0.70, 1.17, -1.45), rung: 0.262 };
+/// Where the ankles are of whoever rows, and of the pilot.
+const IN_BOAT: Vec3 = Vec3::new(0.14, 0.24, -0.30);
+const IN_SHIP: Vec3 = Vec3::new(0.17, 0.46, -1.36);
+
+/// A marker for the pieces of the head: the shadow has them, and whoever looks from outside.
+#[derive(Component)]
+struct Head;
 
 pub struct BodyPlugin;
 
@@ -121,7 +141,7 @@ fn hang(
             Visibility::Hidden,
         ));
         if piece.head && own_eye {
-            flesh.insert(SHADOW_ONLY);
+            flesh.insert((SHADOW_ONLY, Head));
         }
     }
 }
@@ -157,6 +177,11 @@ fn asked() -> Option<[f32; 4]> {
     None
 }
 
+/// How flat one lies in the water at such a speed, of which so much goes the way one looks.
+fn lies_flat(speed: f32, ahead: f32) -> f32 {
+    ((speed - 0.25) / 1.2).clamp(0.0, 1.0) * (0.25 + 0.75 * (ahead / speed.max(0.1)).clamp(0.0, 1.0))
+}
+
 /// Where the ground is that a foot can stand on: within a step of the soles, else as high as the soles are.
 fn ground(space: &SpatialQuery, not: &SpatialQueryFilter, soles: f32, at: Vec3) -> (f32, Vec3) {
     let from = at.with_y(soles + OVER);
@@ -175,28 +200,95 @@ fn stand(
     player: Single<(Entity, &Motion, &MoveMode, &Moves, &Swim, &Player)>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Bone>)>,
     (mut own, mut shown, wrists): (ResMut<Own>, ResMut<Shown>, Res<Wrists>),
+    (sitting, aboard, grips, cabin, boats): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Query<&Transform, (With<Boat>, Without<Bone>)>),
     mut bones: Query<(&Bone, &mut Transform)>,
     mut flesh: Query<&mut Visibility, With<Flesh>>,
+    heads: Query<(Entity, Has<RenderLayers>), With<Head>>,
+    mut commands: Commands,
 ) {
     let (body, motion, mode, moves, swim, player) = *player;
-    // Sitting, rowing, swimming and the ladder have no pose yet: then there is no body, as before.
-    let seen = *mode == MoveMode::Walk && matches!(swim, Swim::No) && outlook.behind < 0.05;
+    let boat = aboard.0.and_then(|b| boats.get(b).ok());
+    // Seen from behind, in the ship, one has a head.
+    let outside = outlook.behind > 0.6;
+    let seen = match mode {
+        MoveMode::Walk | MoveMode::Sit => true,
+        MoveMode::Row => boat.is_some(),
+        MoveMode::Ride => outside || outlook.behind < 0.05,
+        MoveMode::Fly => false,
+    };
     let there = !flesh.is_empty();
     for mut v in &mut flesh {
         v.set_if_neq(if seen { Visibility::Inherited } else { Visibility::Hidden });
+    }
+    for (head, only_shadow) in &heads {
+        if outside && only_shadow {
+            commands.entity(head).remove::<RenderLayers>();
+        } else if !outside && !only_shadow {
+            commands.entity(head).insert(SHADOW_ONLY);
+        }
     }
     let arms = seen && there && shown.whole;
     if shown.arms != arms {
         shown.arms = arms;
     }
     if !seen {
-        own.0 = Gait::default();
+        *own = Own::default();
         return;
     }
+    let own = &mut *own;
+    let dt = time.delta_secs().min(0.05);
     let not = SpatialQueryFilter::from_mask(!LOOSE).with_excluded_entities([body]);
     let feet = player.drawn_feet(motion, fixed.overstep_fraction());
-    let moment = Moment { eye: camera.translation, feet, yaw: intent.yaw, pitch: asked().filter(|a| a[0] == 0.0).map_or(intent.pitch, |a| a[2].to_radians()), holds: wrists.0, vel: motion.vel, ground: motion.ground.is_some(), low: motion.low, sliding: moves.sliding(), dt: time.delta_secs() };
-    let pose = own.0.step(&moment, &figure.joints, figure.eyes, &|at| ground(&space, &not, feet.y, at));
+    let pitch = asked().filter(|a| a[0] == 0.0).map_or(intent.pitch, |a| a[2].to_radians());
+    let (rest, eyes, look) = (&figure.joints, figure.eyes, (intent.yaw, pitch));
+    let high = rest[LEGS[0][4]].y;
+    let eye = camera.translation;
+    let mirrored = |p: Vec3| [Vec3::new(-p.x, p.y, p.z), p];
+    let (manner, eye, plan) = match (mode, swim) {
+        (MoveMode::Sit, _) => {
+            let (on, out) = (sitting.on(), sitting.out);
+            let floor = |at: Vec3| space.cast_ray(at - Vec3::Y * 0.02, Dir3::NEG_Y, 0.72, true, &not).filter(|h| h.normal.y > 0.4 && h.distance > 0.0).map(|h| at.y - 0.02 - h.distance);
+            (1, eye, Some(postures::sits(on, out, sitting.down, high, &floor)))
+        }
+        (MoveMode::Row, _) => {
+            let frame = boat.copied().unwrap_or_default();
+            // The hand is before the wrist, and lies over the oar.
+            let hands = grips.0.map(|g| g.map(|g| frame.transform_point(g + Vec3::new(0.0, 0.035, 0.085))));
+            (2, eye, Some(postures::aboard(frame, mirrored(IN_BOAT), hands, 1.0, eye)))
+        }
+        (MoveMode::Ride, _) if cabin.climbs => (3, eye, Some(postures::climbs(cabin.frame, &LADDER, eye, high))),
+        (MoveMode::Ride, _) => {
+            let eye = if outside { cabin.frame.transform_point(PILOT) } else { eye };
+            let hands = cabin.hands.map(|h| Some(cabin.frame.transform_point(h + Vec3::new(0.0, 0.03, 0.085))));
+            (4, eye, Some(postures::aboard(cabin.frame, mirrored(IN_SHIP), hands, 0.3, eye)))
+        }
+        (_, Swim::Yes { .. }) => {
+            let ahead = Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z;
+            let speed = motion.vel.length();
+            let flat = lies_flat(speed, motion.vel.dot(ahead + Vec3::Y * pitch.sin()));
+            own.along += (flat - own.along) * (1.0 - (-2.5 * dt).exp());
+            own.stroke += dt * (0.42 + 0.17 * speed);
+            (5, eye, Some(postures::swims(intent.yaw, pitch.clamp(-1.2, 0.9), own.along, own.stroke, eye)))
+        }
+        (_, Swim::Climbing { to, done, .. }) => {
+            let ahead = Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z;
+            let edge = (*to - ahead * 0.28).with_y(to.y - HALF_HEIGHT);
+            (6, eye, Some(postures::pulls_out(intent.yaw, edge, eye, *done)))
+        }
+        _ => (0, eye, None),
+    };
+    let pose = if let Some(mut plan) = plan {
+        own.gait = Gait::default();
+        // What one holds one goes on holding.
+        for (hand, holds) in plan.hands.iter_mut().zip(wrists.0) {
+            *hand = holds.or(*hand);
+        }
+        postures::lay(&plan, eye, look, rest, eyes)
+    } else {
+        let moment = Moment { eye, feet, yaw: intent.yaw, pitch, holds: wrists.0, vel: motion.vel, ground: motion.ground.is_some(), low: motion.low, sliding: moves.sliding(), dt: time.delta_secs() };
+        own.gait.step(&moment, rest, eyes, &|at| ground(&space, &not, feet.y, at))
+    };
+    let pose = own.blend.step(manner, pose, eye, dt);
     for (bone, mut at) in &mut bones {
         // Arms were made hanging: along them is up and down.
         let mut scale = Vec3::new(1.0, pose.long[bone.0], 1.0);
