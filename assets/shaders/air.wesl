@@ -174,6 +174,8 @@ fn from_hatch(drawn: vec3<f32>) -> vec3<f32> {
 fn in_cellar(drawn: vec3<f32>) -> bool {
     if cellar_says() == 0.0 { return false; }
     let p = from_hatch(drawn);
+    // At the hatch the undersides of its lid and collar, 4 to 12 cm under the floor, are the cellar's too.
+    if p.y > -0.2 && p.y < -0.05 && dot(p.xz, p.xz) < 0.36 { return true; }
     return all(p > CELLAR[0]) && all(p < CELLAR[1]) && (p.y < -1.0 || (all(p.xz > CELLAR_HIGH.xy) && all(p.xz < CELLAR_HIGH.zw)));
 }
 
