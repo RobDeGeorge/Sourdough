@@ -128,7 +128,8 @@ pub fn climbs(frame: Transform, ladder: &Ladder, eye: Vec3, high: f32) -> Plan {
 }
 
 /// In the water. `stroke` runs on by one with every stroke, `along` is how much one lies along the way: 0 upright, 1 flat.
-pub fn swims(yaw: f32, pitch: f32, along: f32, stroke: f32, eye: Vec3) -> Plan {
+/// `water` is how high the surface lies at a place.
+pub fn swims(yaw: f32, pitch: f32, along: f32, stroke: f32, eye: Vec3, water: &dyn Fn(Vec3) -> Option<f32>) -> Plan {
     let turn = facing(yaw) * Quat::from_rotation_x(pitch * along - 1.25 * along);
     let mut plan = Plan::new(turn);
     let upright = facing(yaw);
@@ -144,12 +145,18 @@ pub fn swims(yaw: f32, pitch: f32, along: f32, stroke: f32, eye: Vec3) -> Plan {
     let i = (0..4).find(|i| t < when[i + 1]).unwrap_or(3);
     let pull = keys[i].lerp(keys[(i + 1) % 4], smooth(when[i], when[i + 1], t));
     let sight = upright * Quat::from_rotation_x(pitch);
+    // With one's eyes over the water the hands reach ahead over it too, wave by wave: under it nobody would see them.
+    let over = smooth(0.80, 0.97, t) + 1.0 - smooth(0.22, 0.42, t);
     for limb in 0..2 {
         let s = side(limb);
         let beat = stroke * TAU + limb as f32 * PI;
         // Treading water the hands go to and fro before one, lying flat they pull.
         let treads = neck + upright * Vec3::new(s * (0.33 + 0.10 * (stroke * TAU).sin()), -0.33 + 0.03 * (stroke * TAU).cos(), -0.27);
-        let pulls = eye + sight * (pull * Vec3::new(s, 1.0, 1.0));
+        let mut pulls = eye + sight * (pull * Vec3::new(s, 1.0, 1.0));
+        if let Some(level) = water(pulls) {
+            let out = (level + 0.045 - pulls.y).max(0.0) * over * smooth(-0.12, 0.0, eye.y - level);
+            pulls.y += out.min(0.35);
+        }
         plan.hands[limb] = Some(treads.lerp(pulls, along));
         plan.elbows[limb] = (upright * Vec3::new(s * 0.9, -0.7, 0.3)).lerp(turn * Vec3::new(s, -0.3, 0.6), along);
         let hip = neck + turn * Vec3::new(s * 0.10, -0.52, 0.0);
@@ -326,7 +333,7 @@ mod tests {
         for along in [0.0, 0.5, 1.0] {
             let mut last: Option<Pose> = None;
             for i in 0..300 {
-                let plan = swims(0.4, -0.2, along, i as f32 / 120.0, Vec3::ZERO);
+                let plan = swims(0.4, -0.2, along, i as f32 / 120.0, Vec3::ZERO, &|_| Some(3.0));
                 let pose = lay(&plan, Vec3::ZERO, (0.4, -0.2), &rest, eyes);
                 whole(&pose, &rest);
                 if let Some(was) = last {
@@ -345,12 +352,20 @@ mod tests {
         let (rest, eyes) = made();
         let seat = Vec3::Y * 0.45;
         let a = lay(&sits(seat, Vec3::X, 1.0, 0.09, &|_| Some(0.0)), Vec3::Y * 1.2, (0.0, 0.0), &rest, eyes);
-        let b = lay(&swims(0.0, 0.0, 1.0, 0.0, Vec3::Y * 1.2), Vec3::Y * 1.2, (0.0, 0.0), &rest, eyes);
+        let b = lay(&swims(0.0, 0.0, 1.0, 0.0, Vec3::Y * 1.2, &|_| None), Vec3::Y * 1.2, (0.0, 0.0), &rest, eyes);
         let mut blend = Blend::default();
         blend.step(1, a.clone(), Vec3::Y * 1.2, 0.016);
         let first = blend.step(2, b.clone(), Vec3::Y * 1.2, 0.016);
         assert!((0..27).all(|i| first.at[i].distance(a.at[i]) < 0.05));
         let end = (0..60).map(|_| blend.step(2, b.clone(), Vec3::Y * 1.2, 0.016)).last().unwrap();
         assert!((0..27).all(|i| end.at[i].distance(b.at[i]) < 1e-4));
+    }
+
+    #[test]
+    fn swimming_the_hands_come_out_of_the_water_ahead_and_pull_under_it() {
+        let hands = |stroke, eye: f32| swims(0.0, -0.2, 1.0, stroke, Vec3::Y * eye, &|_| Some(0.0)).hands.map(|h| h.unwrap());
+        assert!(hands(0.05, 0.14).iter().all(|h| h.y > 0.02 && h.z < -0.35), "{:?}", hands(0.05, 0.14));
+        assert!(hands(0.55, 0.14).iter().all(|h| h.y < -0.1), "{:?}", hands(0.55, 0.14));
+        assert!(hands(0.05, -0.5).iter().all(|h| h.y < -0.5), "dived they stay before one");
     }
 }

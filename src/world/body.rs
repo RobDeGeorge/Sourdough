@@ -24,6 +24,7 @@ use super::ship::{Cabin, PILOT};
 use crate::area::{CurrentArea, InArea};
 use crate::player::motion::{HALF_HEIGHT, LOOSE, Motion};
 use crate::player::moves::Moves;
+use super::water::Sea;
 use crate::player::swim::Swim;
 use crate::player::{CameraSystems, MoveMode, Outlook, Player, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
@@ -217,7 +218,7 @@ fn stand(
     (time, fixed): (Res<Time>, Res<Time<Fixed>>),
     figure: Res<Figure>,
     (intent, outlook): (Res<PlayerIntent>, Res<Outlook>),
-    space: SpatialQuery,
+    (space, sea): (SpatialQuery, Sea),
     player: Single<(Entity, &Motion, &MoveMode, &Moves, &Swim, &Player)>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Bone>)>,
     (mut own, mut shown, wrists): (ResMut<Own>, ResMut<Shown>, Res<Wrists>),
@@ -277,7 +278,7 @@ fn stand(
             let flat = lies_flat(speed, motion.vel.dot(ahead + Vec3::Y * pitch.sin()));
             own.along += (flat - own.along) * (1.0 - (-2.5 * dt).exp());
             own.stroke += dt * (0.42 + 0.17 * speed);
-            (5, eye, Some(postures::swims(intent.yaw, pitch.clamp(-1.2, 0.9), own.along, own.stroke, eye)))
+            (5, eye, Some(postures::swims(intent.yaw, pitch.clamp(-1.2, 0.9), own.along, own.stroke, eye, &|at| sea.surface(at))))
         }
         (_, Swim::Climbing { to, done, .. }) => {
             let ahead = Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z;
