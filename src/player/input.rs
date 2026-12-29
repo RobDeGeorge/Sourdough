@@ -196,7 +196,8 @@ fn read_input(
     if let Some(buttons) = buttons {
         intent.use_hand = buttons.just_pressed(MouseButton::Left);
         intent.using = buttons.pressed(MouseButton::Left);
-        intent.second = buttons.pressed(MouseButton::Right);
+        // Also when it was let go again within the same picture.
+        intent.second = buttons.pressed(MouseButton::Right) || buttons.just_pressed(MouseButton::Right);
     }
     intent.next_tool = keys.just_pressed(KeyZ) || turned;
 }

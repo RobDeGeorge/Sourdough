@@ -84,6 +84,13 @@ struct Leg {
     /// Into the boat by walking or swimming against her, and out of her with a jump, wherever that leads: no E.
     #[serde(default)]
     by_foot: bool,
+    /// Instead of `to`: straight away from the rowboat, so many metres, on whichever side of her one is.
+    #[serde(default)]
+    leave_boat: Option<f32>,
+    /// Into the boat: standing in her counts, and so does sitting at her oars, for since note 91 a step on to her boards
+    /// takes one there, often before the place itself is reached.
+    #[serde(default)]
+    into_boat: bool,
     /// On arrival, take the sword from its place and strike the practice post: twice lightly, once with all one has.
     #[serde(default)]
     strike: bool,
@@ -155,6 +162,8 @@ struct Hold {
     shot: Option<String>,
     /// What she must then be on: `Air`, `Ground`, `Water`; or `Walk`: out of her.
     on: Option<String>,
+    /// How high one's feet must be, within a hand.
+    feet: Option<f32>,
     /// And no lower than this, no slower than this.
     above: Option<f32>,
     pace: Option<f32>,
@@ -200,6 +209,8 @@ struct Run {
     rowing: f32,
     passed: usize,
     lingered: f32,
+    /// How often Space was pressed to climb out, and whether it is down.
+    presses: (u32, bool),
     /// How long each picture took meanwhile, in milliseconds.
     ticks: Vec<f32>,
     ticked: Option<std::time::Instant>,
@@ -585,6 +596,7 @@ impl Plugin for AutotestPlugin {
  rowing: 0.0,
  passed: 0,
             lingered: 0.0,
+            presses: (0, false),
             ticks: vec![],
             ticked: None,
             heard: String::new(),
@@ -853,9 +865,10 @@ fn drive(
         let c = ship.craft();
         let on = if *mode == MoveMode::Ride { format!("{:?}", c.footing) } else { mode.label().into() };
         let ok = hold.on.as_ref().is_none_or(|want| *want == on)
+            && hold.feet.is_none_or(|h| (motion.feet().y - h).abs() < 0.12)
             && hold.above.is_none_or(|h| c.pos.y >= h)
             && hold.pace.is_none_or(|p| c.vel.length() >= p);
-        println!("{}  {} part {}: on {on}, at {:.1?}, {:.1} m/s, power {:.2}", if ok { "ok  " } else { "FAIL" }, leg.name, run.passed, c.pos, c.vel.length(), c.power);
+        println!("{}  {} part {}: on {on}, at {:.1?}, {:.1} m/s, power {:.2}, feet {:.2?}", if ok { "ok  " } else { "FAIL" }, leg.name, run.passed, c.pos, c.vel.length(), c.power, motion.feet());
         run.failures += !ok as u32;
         if let (Some(shot), Some(dir)) = (&hold.shot, &run.shots) {
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{dir}/{:02}-{shot}.png", run.index)));
@@ -977,10 +990,14 @@ fn drive(
             intent.crouch = true;
         }
         if leg.climb {
-            intent.jump = *frames == CLIMB_FRAMES - 5;
+            // Once it is offered, and again if a wave came in between.
+            let press = *frames <= CLIMB_FRAMES - 5 && *frames > CLIMB_FRAMES - 60 && matches!(*swim, Swim::Yes { under: false, ledge: true, .. });
+            intent.jump = press;
+            run.presses = (run.presses.0 + (press && !run.presses.1) as u32, press);
             if *frames == 5 {
                 let ok = motion.ground.is_some() && *swim == Swim::No;
                 println!("{}  climbed out at {}, feet at {:.2}", if ok { "ok  " } else { "FAIL" }, leg.name, motion.feet().y);
+                println!("      Space pressed {} time(s)", run.presses.0);
                 run.failures += !ok as u32;
             }
         }
@@ -1058,6 +1075,13 @@ fn drive(
             *mode = MoveMode::Walk;
             *swim = Swim::No;
         }
+        if let Some(far) = leg.leave_boat {
+            let boat = things.iter().filter(|(n, _)| n.contains("Rowboat")).map(|(_, t)| t.translation());
+            let boat = boat.min_by(|a, b| a.distance_squared(motion.pos).total_cmp(&b.distance_squared(motion.pos)));
+            let away = boat.map_or(Vec3::ZERO, |b| (motion.pos - b).with_y(0.0).normalize_or_zero());
+            leg.to = (motion.pos + away * far).xz().into();
+            run.legs[run.index].to = leg.to;
+        }
         run.start = motion.pos;
         run.last = motion.pos;
         run.furthest = 0.0;
@@ -1100,9 +1124,17 @@ fn drive(
     let goal = Vec3::new(to[0], motion.pos.y, to[1]);
     let left = Vec2::from(leg.to).distance(motion.pos.xz()) + (leg.through.len() - run.past) as f32;
     let time_limit = TIME_LIMIT + leg.through.len() as f32;
-    let arrived = left < ARRIVED;
+    let seated = leg.into_boat && *mode == MoveMode::Row;
+    let arrived = left < ARRIVED || seated;
     // A step down into something afloat is longer at low water: land first.
     if arrived && leg.afloat && motion.ground.is_none() && *swim == Swim::No && run.elapsed < time_limit {
+        intent.travel = Vec3::ZERO;
+        return;
+    }
+    // Under the crest of a wave nobody is offered the edge. As a player does, come up and wait for it, in the time there is.
+    let offered = matches!(*swim, Swim::Yes { under: false, ledge: true, .. });
+    if arrived && leg.climb && !offered && run.elapsed < time_limit {
+        intent.look_towards(motion.pos, goal);
         intent.travel = Vec3::ZERO;
         return;
     }
@@ -1123,12 +1155,14 @@ fn drive(
     }
 
     let feet = motion.feet();
-    let height_ok = leg.height.is_none_or(|h| (h + if leg.afloat { sea.tide.height } else { 0.0 } - feet.y).abs() < 0.35);
+    // Whoever sits lower than they would stand is no less in her.
+    let height_ok = seated || leg.height.is_none_or(|h| (h + if leg.afloat { sea.tide.height } else { 0.0 } - feet.y).abs() < 0.35);
     let ok = !panel.0
         && height_ok
         && run.walled.0 >= leg.walls
         && match leg.expect {
-            Expect::Reach => arrived,
+            // Whoever is to leave the boat must not have been taken aboard on the way.
+            Expect::Reach => arrived && (leg.leave_boat.is_none() || *mode != MoveMode::Row),
             // It has to have walked up to the thing, not just stood still.
             // Sliding round a trunk counts: it was not walked through.
             Expect::Blocked => (!arrived || run.aside > 0.2) && !run.rescued && run.furthest > 0.25,
@@ -1140,7 +1174,11 @@ fn drive(
         if ok { "ok  " } else { "FAIL" },
         leg.name, leg.expect, feet.x, feet.y, feet.z, run.furthest, run.aside, left, run.elapsed
     );
+    if leg.into_boat {
+        println!("      {}", if seated { "at the oars already" } else { "stands in her" });
+    }
     run.elapsed = 0.0;
+    run.presses = (0, false);
     run.heard.clear();
     asks.write_batch(leg.ask.iter().cloned());
     run.settling = Some(if leg.grab { THROW_FRAME + GRAB_TIME } else if leg.throw || leg.moves.is_some() { THROW_FRAME + 1 } else if leg.climb { CLIMB_FRAMES } else { SETTLE_FRAMES });

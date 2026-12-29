@@ -16,6 +16,7 @@ use serde::Deserialize;
 use super::offscreen::Picture;
 use super::origin::Origin;
 use super::tiles::brush::{Brush, Kind};
+use crate::player::{IntentSystems, PlayerIntent};
 use crate::messages::ToGame;
 use crate::state::AppState;
 
@@ -68,8 +69,17 @@ struct Spot {
     /// On foot there, looking the same way: then one has a body, and is measured with it.
     #[serde(default)]
     on_foot: bool,
+    /// And there, press E once: into the boat, or onto a seat.
+    #[serde(default)]
+    press: bool,
+    /// Go on ahead all the while: walk, swim, row.
+    #[serde(default)]
+    ahead: bool,
     #[serde(default)]
     hour: Option<f32>,
+    /// Portals that are open there, two at most: the middle of each and which way it looks out of its wall.
+    #[serde(default)]
+    portals: Vec<[[f32; 3]; 2]>,
     /// The werewolf stands here, as for a picture.
     #[serde(default)]
     wolf: Option<super::werewolf::Call>,
@@ -105,10 +115,25 @@ impl Plugin for RoundsPlugin {
             return;
         };
         app.insert_resource(Rounds { spots, at: 0, since: None, last: Instant::now(), frames: vec![], developing: 0, means: vec![], filmed: 0, chase: None })
+            .add_systems(PreUpdate, keys.after(IntentSystems).run_if(in_state(AppState::Playing)))
             .add_systems(Last, go_round.run_if(in_state(AppState::Playing)));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, count_unmade.in_set(RenderSystems::Cleanup));
         }
+    }
+}
+
+/// What a player would press at this spot.
+fn keys(rounds: Res<Rounds>, mut intent: ResMut<PlayerIntent>, mut pressed: Local<Option<usize>>) {
+    let (Some(spot), Some(since)) = (rounds.spots.get(rounds.at), rounds.since) else { return };
+    if !spot.press && !spot.ahead || Instant::now().saturating_duration_since(since).as_secs_f32() < 0.4 {
+        return;
+    }
+    if spot.press && *pressed != Some(rounds.at) {
+        *pressed = Some(rounds.at);
+        intent.interact = true;
+    } else if spot.ahead {
+        intent.travel = Vec3::Z;
     }
 }
 
@@ -118,7 +143,7 @@ fn go_round(
     mut ask: MessageWriter<ToGame>,
     picture: Option<Res<Picture>>,
     mut exit: MessageWriter<AppExit>,
-    (mut brush, origin, mut ships, mut wolf): (ResMut<Brush>, Res<Origin>, Query<&mut super::ship::Ship>, ResMut<super::werewolf::Called>),
+    (mut brush, origin, mut ships, mut wolf, mut open): (ResMut<Brush>, Res<Origin>, Query<&mut super::ship::Ship>, ResMut<super::werewolf::Called>, ResMut<super::see_through::Portals>),
     (wolves, coming): (super::werewolf::Whereabouts, Query<(), With<Screenshot>>),
     (mut clock, mut played): (ResMut<TimeUpdateStrategy>, Local<f32>),
     mut whole: Local<(u32, f32)>,
@@ -140,6 +165,7 @@ fn go_round(
         if rounds.at == 0 {
             ask.write(ToGame::Clock { hour: Some(17.0), minutes: Some(0.0), day: Some(0) });
         }
+        open.0 = std::array::from_fn(|i| spot.portals.get(i).map(|[at, out]| super::portal::Portal::on(origin.here(IVec2::ZERO).extend(0.0).xzy() + Vec3::from(*at), (*out).into(), Vec3::X)));
         if spot.hour.is_some() {
             ask.write(ToGame::Clock { hour: spot.hour, minutes: None, day: Some(0) });
         }

@@ -114,7 +114,7 @@ pub const CHOICES: [Choice; 5] = [
         what: What::Sharp,
         name: "Sharpness",
         costs: "Costs the most. Fine leaves and grass flicker less",
-        steps: &[(0.0, "by itself"), (0.75, "75%, coarse"), (1.0, "100%, as the screen"), (1.25, "125%"), (1.5, "150%"), (1.75, "175%"), (2.0, "200%")],
+        steps: &[(0.0, "by itself"), (0.75, "75%, coarse"), (0.85, "85%, faster"), (1.0, "100%, as the screen"), (1.25, "125%"), (1.5, "150%"), (1.75, "175%"), (2.0, "200%")],
     },
     Choice {
         what: What::Far,

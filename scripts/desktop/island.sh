@@ -8,7 +8,7 @@ S=$(cd "$(dirname "$(readlink -f "$0")")" && pwd) || exit 1
 missing=$(ldd "$S/mindtide" | awk '/not found/ {print $1}'); [ -z "$missing" ] || { echo "this computer lacks: $missing"; exit 1; }
 # Both share the settings, so one at a time: the installed game's own lock.
 data=${XDG_DATA_HOME:-$HOME/.local/share}/mindtide
-if [ -d "$data" ]; then exec 9>>"$data/lock"; flock -n 9 || { echo "Mindtide is running already: close it first"; exit 1; }; fi
+if [ -d "$data" ]; then exec 9>>"$data/lock"; flock -n 9 || { echo "Sourdough is running already: close it first"; exit 1; }; fi
 # The player's settings as they were before the first start here. The passcode stays where it is.
 kept=${XDG_CONFIG_HOME:-$HOME/.config}/mindtide
 if [ -d "$kept" ] && [ ! -e "$S/settings-before" ]; then

@@ -80,7 +80,7 @@ fn vertex(raw: Vertex) -> VertexOutput {
     if eye {
         // A hair further off than it is painted, a tenth of a millimetre to the metre: rounding must not hide a thing behind itself.
         out.position.z *= 0.9999;
-        if !whole || !known() || air.house_up.w > 0.5 { out.position = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
+        if !whole || !known() || air.house_up.w >= 16.0 { out.position = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
     }
     return out;
 }

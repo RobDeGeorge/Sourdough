@@ -123,7 +123,7 @@ fn show_furniture(
 
 impl TowerDef {
     /// Whether an eye there can see it.
-    fn shows(&self, what: Within, eye: Vec3, ajar: bool) -> bool {
+    pub(super) fn shows(&self, what: Within, eye: Vec3, ajar: bool) -> bool {
         let (sin, cos) = self.faces.to_radians().sin_cos();
         let off = Vec2::new(eye.x - self.middle[0], self.middle[1] - eye.z);
         let far = off.length();

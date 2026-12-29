@@ -12,7 +12,7 @@ import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main
 import bevy_pbr::render::pbr_functions::visibility_range_dither;
 import bevy_pbr::render::pbr_types::{STANDARD_MATERIAL_FLAGS_UNLIT_BIT, STANDARD_MATERIAL_FLAGS_ALPHA_MODE_RESERVED_BITS, STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK};
 import super::skin::{DARK, hollow, skin_by_lamp};
-import super::air::{air, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, room_of, in_tower, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings};
+import super::air::{air, reaching, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
 import super::bed::bed_of;
 
@@ -129,14 +129,34 @@ fn reaches(lamp: i32, way: vec3<f32>, far: f32, facing: f32) -> f32 {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+// What is solid gets the light of lamps in the mist afterwards, all at once: glow.wesl. Not where every point is drawn
+// several times over, as for the figure in the menu: there it is as it was.
+fn in_air(color: vec3<f32>, p: vec3<f32>, flags: u32) -> vec3<f32> {
+    @if(!MULTISAMPLED) {
+        if (flags & STANDARD_MATERIAL_FLAGS_ALPHA_MODE_RESERVED_BITS) <= STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK {
+            return through_haze(color, p, view.world_position.xyz);
+        }
+    }
+    return through_air(color, p, view.world_position.xyz);
+}
+
+// What the walls of the cellar give back of its lamp (`Bounce` in src/world/cellar.rs).
+const CELLAR_BACK: f32 = 2.1;
+const CELLAR_LAMP: vec3<f32> = vec3<f32>(-1.45, -2.4, 0.96);
+const CELLAR_HATCH: f32 = 1.2;
+// And how much of it hangs in the werewolf's fur.
+const CELLAR_EDGE: f32 = 0.26;
+
 // Every lamp that stays put, with the shadows of whatever stays put round it.
 // A lantern somebody put down counts too: `feel_around` in hand_lamp.rs.
 fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: vec3<f32>, rough: f32) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
-    for (var i = 0; i < 24; i++) {
+    // None that is out, as by day, and none that cannot reach this place.
+    var left = reaching(p) & 0xFFFFFFu;
+    while left != 0u {
+        let i = i32(firstTrailingBit(left));
+        left &= left - 1u;
         let lamp = air.lamp_lights[i];
-        // One that is not there, or out, as by day.
-        if lamp.w == 0.0 || max(lamp.r, max(lamp.g, lamp.b)) <= 0.0 { continue; }
         let how = floor(lamp.w / 100.0);
         let reach = lamp.w - how * 100.0;
         var at = air.lamps[i].xyz;
@@ -2250,7 +2270,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         var room: FragmentOutput;
         var solid = 1.0;
         if sort() == 15.0 { solid = mix(0.10, 1.0, smoothstep(5.5, 16.0, dist_pane)); }
-        room.color = vec4<f32>(through_air(lit + bulb + sky, p, view.world_position.xyz), solid * over_the_sea(p, view.world_position.xyz));
+        room.color = vec4<f32>(in_air(lit + bulb + sky, p, pbr.material.flags), solid * over_the_sea(p, view.world_position.xyz));
         room.color = main_pass_post_lighting_processing(pbr, room.color);
         return room;
     }
@@ -2268,8 +2288,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr.diffuse_occlusion = open;
         // Indoors the sky is only what the windows show of it.
         var indoors = -1;
-        if sort() != 1.0 && sort() != 2.0 && sort() != 3.0 && sort() != 13.0 { indoors = room_of(p); }
-        if indoors >= 0 && sort() == 7.0 {
+        if sort() != 1.0 && sort() != 2.0 && sort() != 3.0 && sort() != 13.0 { indoors = select(room_of(p), 6, in_cellar(p)); }
+        if indoors >= 0 && indoors < 6 && sort() == 7.0 {
             // Boards under a roof keep their colour: scrubbed and waxed, not silvered.
             let deep = dot(pbr.material.base_color.rgb, vec3<f32>(0.33));
             pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * mix(vec3<f32>(2.3, 1.85, 1.45), vec3<f32>(1.25, 1.05, 0.88), smoothstep(0.05, 0.20, deep)), 1.0);
@@ -2357,9 +2377,27 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let shine = mix(0.16 * pbr.material.reflectance * pbr.material.reflectance, pbr.material.base_color.rgb, metal);
         out.color = vec4<f32>(out.color.rgb + lamp_light(p, pbr.N, pbr.V, pbr.material.base_color.rgb * (1.0 - metal) * clear, shine, max(pbr.material.perceptual_roughness, 0.12)), out.color.a);
         out.color = vec4<f32>(out.color.rgb * mix(0.55, 1.0, left), out.color.a);
-        let body = pbr.material.base_color.rgb * (1.0 - pbr.material.metallic * 0.6);
+        var body = pbr.material.base_color.rgb * (1.0 - pbr.material.metallic * 0.6);
+        @if(VERTEX_COLORS) {
+            // Fur is dark at the roots and pale at the tips. Where all light is even, as under the ground, that is all one
+            // sees of it, and it looks like gravel: there one hair is much like the next.
+            if indoors == 6 && surface.kind.w == 13.0 && (pbr.material.flags & STANDARD_MATERIAL_FLAGS_ALPHA_MODE_RESERVED_BITS) == STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK {
+                // His face has a paint of its own, and keeps it.
+                body *= 0.55 * pow(0.17 / max(dot(in.color.rgb, vec3<f32>(0.333)), 0.03), 0.6);
+            }
+        }
         var fill: vec3<f32>;
-        if indoors >= 0 {
+        if indoors == 6 {
+            // Under the ground no sky comes in: only what the rock gives back of the lamp there, and less where it is hollow.
+            let from_lamp = from_hatch(p) - CELLAR_LAMP;
+            fill = vec3<f32>(1.0, 0.60, 0.26) * fract(cellar_says()) * CELLAR_BACK / (1.0 + 0.055 * dot(from_lamp, from_lamp)) * (1.0 - 0.25 * pbr.N.y) * min(open.x * 1.4, 1.0) * left;
+            // And what falls in at the open hatch, straight down for the most part.
+            let up = -from_hatch(p);
+            let d2 = max(dot(up, up), 0.15);
+            let way = up / sqrt(d2);
+            fill += air.room_light[5].rgb * (floor(cellar_says()) - 1.0) * CELLAR_HATCH * max(way.y, 0.0) * way.y * way.y * (0.12 + max(dot(pbr.N, way), 0.0)) / (d2 + 0.4) * min(open.x * 1.4, 1.0) * left;
+            open = vec3<f32>(1.0);
+        } else if indoors >= 0 {
             // `open` is how much of a window this sees; the rest is what the
             // walls hand on, a little more of it upwards from the floor.
             let light = air.room_light[indoors];
@@ -2401,7 +2439,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             fill += air.moon_color.rgb * vec3<f32>(1.25, 1.1, 0.5) * max(-dot(pbr.N, air.moon.xyz), 0.0) * lets_through;
         }
         out.color = vec4<f32>(out.color.rgb + body * fill * open, out.color.a);
-        if surface.kind.w == 13.0 {
+        if surface.kind.w == 13.0 && indoors == 6 {
+            // Down there the lamp far behind one draws his head and shoulders, thinly; the rest of him stays in the dark.
+            let n = in.world_normal * inverseSqrt(max(dot(in.world_normal, in.world_normal), 0.0001));
+            // On his bare face it would wash out the dark round his eyes.
+            let furry = select(0.12, 1.0, (pbr.material.flags & STANDARD_MATERIAL_FLAGS_ALPHA_MODE_RESERVED_BITS) == STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK);
+            let to_lamp = normalize(CELLAR_LAMP + vec3<f32>(0.0, 1.2, 0.0) - from_hatch(p));
+            let edge = pow(1.0 - min(abs(dot(n, pbr.V)), 1.0), 2.4);
+            let lit = smoothstep(-0.35, 0.8, dot(n, to_lamp) + 0.6 * n.y) * smoothstep(-2.9, -2.1, from_hatch(p).y);
+            out.color = vec4<f32>(out.color.rgb + vec3<f32>(1.0, 0.62, 0.30) * fract(cellar_says()) * edge * lit * CELLAR_EDGE * furry, out.color.a);
+        }
+        if surface.kind.w == 13.0 && indoors < 0 {
             // The werewolf by night, or nobody could tell him from the wood: moonlight in the tips of his fur, along his
             // edge alone, most where he is turned up or to the moon. Fur has two sides, so whichever is seen.
             let n = in.world_normal * inverseSqrt(max(dot(in.world_normal, in.world_normal), 0.0001));
@@ -2425,7 +2473,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
     @if(TOWER) { out.color = vec4<f32>(mix(out.color.rgb, glassy.rgb, glassy.a), out.color.a); }
     out.color = vec4<f32>(out.color.rgb + kept, out.color.a);
-    out.color = vec4<f32>(through_air(out.color.rgb * through_water(p, view.world_position.xyz), p, view.world_position.xyz), out.color.a * over_the_sea(p, view.world_position.xyz));
+    out.color = vec4<f32>(in_air(out.color.rgb * through_water(p, view.world_position.xyz), p, pbr.material.flags), out.color.a * over_the_sea(p, view.world_position.xyz));
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     // Whatever is solid, but not the ground, leaves word how far off it is, for the still water that may lie before it:
     // `behind` in brook.wesl. On the way to the screen all above 1 is cut off.

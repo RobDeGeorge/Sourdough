@@ -16,6 +16,7 @@ use bevy::transform::TransformSystems;
 use bevy::world_serialization::WorldInstanceReady;
 use serde::Deserialize;
 
+use super::cellar::Den;
 use super::day::Now;
 use super::grove::Growing;
 use super::origin::{Origin, Shifted};
@@ -92,7 +93,33 @@ enum Does {
     Goes(Vec2),
     /// Out of sight, in a hurry or not.
     Leaves(bool),
+    /// By day, in the cellar.
+    Dens(Lair),
 }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Lair {
+    Sits,
+    /// Up and round to whoever comes; so many seconds yet.
+    Wakes(f32),
+    /// To which of `WAY_OUT`.
+    Flees(usize),
+}
+
+/// Where he lies in the cellar and how he gets away, from the middle of the tower's floor: the empties `Wolf_*` of the model.
+/// The last is deep in the cleft, where no light comes and nobody gets in.
+const WAY_OUT: [Vec3; 6] = [
+    Vec3::new(3.0, -3.64, 6.3),
+    Vec3::new(0.8, -3.64, 7.3),
+    Vec3::new(-0.2, -3.64, 7.6),
+    Vec3::new(-0.6, -3.64, 8.4),
+    Vec3::new(-0.9, -3.64, 9.6),
+    Vec3::new(-1.8, -3.64, 10.6),
+];
+/// Who comes so near down there, or looks at him for so long, wakes him.
+const WAKES: (f32, f32) = (3.6, 1.6);
+/// Seconds until he is back, once nobody is there.
+const BACK: f32 = 150.0;
 
 #[derive(Debug)]
 struct He {
@@ -256,7 +283,7 @@ impl He {
         }
         let (mut want, mut speed, mut look) = (None, 0.0, to);
         match self.does {
-            Does::Away(_) => {}
+            Does::Away(_) | Does::Dens(_) => {}
             Does::Watches => {
                 self.blind = if far > FOLLOW || !sees(woods, trunks, self.at + Vec3::Y * HEAD, prey.eye) { self.blind + dt } else { 0.0 };
                 if self.blind > 3.0 {
@@ -341,6 +368,57 @@ impl He {
         howl
     }
 
+    /// By day he lies in the cellar, back to the wall. `prey` is seen from `middle`, `there` is whether somebody is down there with him.
+    fn dens(&mut self, middle: Vec3, eye: Vec3, looks: Vec3, there: bool, dt: f32) {
+        let Does::Dens(lair) = self.does else { return };
+        let to = eye - self.at;
+        let far = to.length();
+        let mut turn = 2.2;
+        let mut look = to.xz();
+        match lair {
+            Lair::Sits => {
+                self.prowl.mood = Mood::Stands;
+                let looked = there && (self.at + Vec3::Y * 1.2 - eye).normalize_or(Vec3::Y).dot(looks) > 0.90;
+                self.stared = if looked { self.stared + dt } else { 0.0 };
+                if there && (far < WAKES.0 || self.stared > WAKES.1) {
+                    self.does = Does::Dens(Lair::Wakes(1.5));
+                }
+                // Side on, his head round to whoever comes: two eyes in the dark.
+                look = Vec2::from_angle(0.85).rotate(to.xz());
+                turn = 0.5;
+            }
+            Lair::Wakes(left) => {
+                self.does = Does::Dens(if left < dt || far < 1.9 { Lair::Flees(1) } else { Lair::Wakes(left - dt) });
+            }
+            Lair::Flees(next) => {
+                self.prowl.mood = Mood::Runs;
+                let Some(goal) = WAY_OUT.get(next) else {
+                    self.away();
+                    return;
+                };
+                let mut way = (middle + goal - self.at).xz();
+                let long = way.length();
+                if long < 0.45 {
+                    self.does = Does::Dens(Lair::Flees(next + 1));
+                }
+                // Past whoever stands in the way, not through them.
+                let off = -to.xz();
+                if off.length() < 1.5 && next < 4 {
+                    way = way.normalize_or(Vec2::Y) + off.normalize_or(Vec2::X) * (1.5 - off.length()) * 1.4;
+                }
+                let way = way.normalize_or(Vec2::Y);
+                self.speed += (6.2 - self.speed).clamp(-9.0 * dt, 11.0 * dt);
+                let went = self.speed * dt;
+                let on = self.at.xz() + way * went;
+                self.at = Vec3::new(on.x, middle.y + goal.y, on.y);
+                self.prowl.rounds += went / STRIDE[Mood::Runs as usize];
+                (look, turn) = (way, 7.0);
+            }
+        }
+        let by = (facing(look) - self.faces + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+        self.faces += by.clamp(-turn * dt, turn * dt);
+    }
+
     /// The way he means, or the next one that is free.
     fn round(&self, woods: &impl Woods, trunks: &[Trunk], way: Vec2) -> Option<Vec2> {
         let from = self.at.xz();
@@ -412,6 +490,8 @@ struct Wolf {
     look: f32,
     /// Pictures he has been drawn in under the ground, so that nothing waits for him when he comes.
     warm: u32,
+    /// Seconds until he may lie in the cellar again.
+    rest: f32,
     share: [f32; 3],
     time: f32,
     combed: bool,
@@ -448,7 +528,7 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
     if area.id != "island_cove" || !switches.on("werewolf") {
         return;
     }
-    commands.insert_resource(Wolf { file: assets.load(FILE), he: He::new(FIRST), trunks: vec![], look: 0.0, warm: 0, share: [1.0, 0.0, 0.0], time: 0.0, combed: false });
+    commands.insert_resource(Wolf { file: assets.load(FILE), he: He::new(FIRST), trunks: vec![], look: 0.0, warm: 0, rest: 0.0, share: [1.0, 0.0, 0.0], time: 0.0, combed: false });
 }
 
 /// Seconds until he may come for the first time. Pictures and walks of others are not disturbed; one that wants him says so.
@@ -570,7 +650,7 @@ fn live(
     called: Res<Called>,
     sea: Sea,
     (land, plans, raws): (Option<Res<Land>>, Option<Res<Assets<Plan>>>, Option<Res<Assets<Raw>>>),
-    (origin, area, now): (Res<Origin>, Res<CurrentArea>, Option<Res<Now>>),
+    (origin, area, now, den): (Res<Origin>, Res<CurrentArea>, Option<Res<Now>>, Res<Den>),
     space: SpatialQuery,
     time: Res<Time>,
     (eye, body): (Single<&Transform, With<PlayerCamera>>, Query<Entity, With<Player>>),
@@ -628,7 +708,42 @@ fn live(
     let night = now.as_ref().is_some_and(|n| n.dark() > 0.95);
     // Neither indoors nor from the air, nor to somebody who swims.
     let outside = area.room_at(eye.translation).is_none() && woods.ground(eye.translation.xz()).is_some_and(|g| eye.translation.y - g < 4.0);
+    if let Some(middle) = den.at {
+        wolf.rest -= if den.visited { 0.0 } else { dt };
+        let lies = matches!(wolf.he.does, Does::Dens(_));
+        // He comes and goes there only while nobody sees it: from the hatch one does not see so far in.
+        if !night && !wolf.he.there() && !den.visited && wolf.rest <= 0.0 {
+            wolf.he.at = middle + WAY_OUT[0];
+            wolf.he.faces = facing(Vec2::new(0.3, 1.0));
+            (wolf.he.stared, wolf.he.speed, wolf.he.prowl.mood) = (0.0, 0.0, Mood::Stands);
+            wolf.he.does = Does::Dens(Lair::Sits);
+        } else if lies && night && !den.looked_into {
+            wolf.he.away();
+        } else if lies {
+            wolf.he.dens(middle, eye.translation, *eye.forward(), den.visited, dt);
+            if !wolf.he.there() {
+                wolf.rest = BACK;
+            }
+        }
+        if let Does::Dens(lair) = wolf.he.does {
+            *at = Transform::from_translation(wolf.he.at).with_rotation(Quat::from_rotation_y(wolf.he.faces));
+            // Under a shut stone he is neither drawn nor heard.
+            shown.set_if_neq(if den.looked_into { Visibility::Inherited } else { Visibility::Hidden });
+            if den.looked_into {
+                commands.entity(me).insert(wolf.he.prowl);
+            } else {
+                commands.entity(me).remove::<Prowl>();
+            }
+            #[cfg(feature = "autotest")]
+            if den.looked_into && (wolf.time * 2.0) as i32 != ((wolf.time - dt) * 2.0) as i32 {
+                println!("      werewolf: {lair:?} at {:.1}, {:.1} m off", wolf.he.at - middle, wolf.he.at.distance(eye.translation));
+            }
+            let _ = lair;
+            return;
+        }
+    }
     if !night && !wolf.he.there() {
+        commands.entity(me).remove::<Prowl>();
         return;
     }
     wolf.look -= dt;
@@ -755,7 +870,11 @@ fn glint(straight: f32) -> f32 {
 
 fn shine(wolf: Res<Wolf>, now: Option<Res<Now>>, eye: Single<(&Transform, &Camera, &Projection), (With<PlayerCamera>, Without<Shine>)>, bones: Query<&GlobalTransform>, mut shines: Query<(&ChildOf, &mut Transform), With<Shine>>) {
     // Fog swallows them as it does the rest of him: `haze` in weather.rs.
-    let (dark, thick) = now.map_or((0.0, 0.0), |n| (n.dark(), 0.042 * n.weather.fog * n.weather.fog));
+    let (mut dark, mut thick) = now.map_or((0.0, 0.0), |n| (n.dark(), 0.042 * n.weather.fog * n.weather.fog));
+    // In the cellar it is always night, and never foggy.
+    if matches!(wolf.he.does, Does::Dens(_)) {
+        (dark, thick) = (1.0, 0.0);
+    }
     let (eye, camera, lens) = *eye;
     let lens = if let Projection::Perspective(lens) = lens { lens.fov } else { 1.0 };
     let pixel = 2.0 * (lens / 2.0).tan() / camera.physical_viewport_size().map_or(1080.0, |s| s.y.max(1) as f32);
@@ -793,6 +912,35 @@ mod tests {
 
     fn wood() -> Vec<Trunk> {
         (0..160).map(|i| Trunk { at: Vec2::new((i / 16) as f32 * 7.0 + 3.0 * pseudo_rand(i) + 20.0, (i % 16) as f32 * 7.0 - 56.0 + 3.0 * pseudo_rand(i + 900)), wide: 0.4 }).collect()
+    }
+
+    #[test]
+    fn down_there_he_lies_still_until_one_comes_near_and_then_gets_away() {
+        let middle = Vec3::new(17.0, 6.5, 15.0);
+        let mut he = He::new(0.0);
+        (he.at, he.does) = (middle + WAY_OUT[0], Does::Dens(Lair::Sits));
+        // At the foot of the ladder, looking elsewhere, one is let be.
+        let foot = middle + Vec3::new(0.0, -2.0, 0.4);
+        for _ in 0..600 {
+            he.dens(middle, foot, Vec3::NEG_X, true, 1.0 / 60.0);
+        }
+        assert_eq!(he.does, Does::Dens(Lair::Sits));
+        // Somebody right in his way: he gets by, and never comes nearer than an arm's length.
+        let near = middle + Vec3::new(1.2, -2.0, 6.0);
+        let mut least = f32::MAX;
+        for i in 0..900 {
+            let was = he.at;
+            he.dens(middle, near, Vec3::NEG_X, true, 1.0 / 60.0);
+            if !he.there() {
+                assert!(i > 90, "he does not vanish at once");
+                assert!((was - middle - WAY_OUT[5]).length() < 1.0);
+                assert!(least > 0.8, "{least}");
+                return;
+            }
+            assert!(he.at.distance(was) < 0.15);
+            least = least.min((he.at - near).xz().length());
+        }
+        panic!("he never got away: {:?} {}", he.does, he.at - middle);
     }
 
     fn prey(x: f32, z: f32, looks: Vec3) -> Prey {

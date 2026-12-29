@@ -84,10 +84,54 @@ impl Default for Wind {
 pub struct Fire {
     pub size: f32,
     pub crackle: f32,
+    /// How far single snaps stand out over the rest: 1 as they were learned, 0 hardly at all. Close by, on
+    /// headphones, a real log's snap is louder than most people want to hear in a game.
+    pub snaps: f32,
 }
 impl Default for Fire {
     fn default() -> Self {
-        Fire { size: 0.5, crackle: 0.6 }
+        Fire { size: 0.5, crackle: 0.6, snaps: 1.0 }
+    }
+}
+
+/// The sea on a shore: a murmur, and waves that break and run up hissing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sea {
+    /// How big the waves are, 0..1.
+    pub size: f32,
+    /// Seconds from one to the next, 3..14. At 0 a wave comes only when told, with
+    /// [`Control::wave`](crate::Control::wave), so that it breaks when the one on the screen does.
+    pub period: f32,
+    pub foam: f32,
+}
+impl Default for Sea {
+    fn default() -> Self {
+        Sea { size: 0.7, period: 7.0, foam: 0.6 }
+    }
+}
+
+/// Running water. All values run 0..1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stream {
+    pub flow: f32,
+    pub depth: f32,
+}
+impl Default for Stream {
+    fn default() -> Self {
+        Stream { flow: 0.5, depth: 0.4 }
+    }
+}
+
+/// A waterfall: the roar where it lands, the torn sheet above, and a deep thunder when it is high.
+/// All values run 0..1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Falls {
+    pub flow: f32,
+    pub height: f32,
+}
+impl Default for Falls {
+    fn default() -> Self {
+        Falls { flow: 0.55, height: 0.6 }
     }
 }
 
@@ -107,7 +151,7 @@ pub struct Step {
     pub cloth: f32,
     pub gear: f32,
     /// How wet the ground is: 0 dry, 0.3 after rain, 1 in a puddle.
-    /// For mud, how deep: 0 soggy ground, 1 mud that sucks at the boot.
+    /// Mud and water are always wet.
     pub wet: f32,
     pub motion: Motion,
 }
@@ -123,6 +167,9 @@ pub enum Sound {
     Rain(Rain),
     Wind(Wind),
     Fire(Fire),
+    Sea(Sea),
+    Stream(Stream),
+    Falls(Falls),
     /// Walks by itself at the given pace.
     Walker(Step),
     /// Silent until told that a foot has landed, with [`Control::step`](crate::Control::step).
@@ -136,6 +183,9 @@ impl Sound {
             Sound::Rain(_) => "rain",
             Sound::Wind(_) => "wind",
             Sound::Fire(_) => "fire",
+            Sound::Sea(_) => "sea",
+            Sound::Stream(_) => "stream",
+            Sound::Falls(_) => "falls",
             Sound::Walker(_) | Sound::Feet => "footsteps",
         }
     }
@@ -145,6 +195,9 @@ impl Sound {
             Sound::Rain(_) => 1.5,
             Sound::Wind(_) => 2.6,
             Sound::Fire(_) => 1.35,
+            Sound::Sea(_) => 1.6,
+            Sound::Stream(_) => 1.8,
+            Sound::Falls(_) => 1.7,
             Sound::Walker(_) | Sound::Feet => 0.95,
         }
     }
@@ -154,7 +207,10 @@ impl Sound {
         match self {
             Sound::Rain(p) => Sound::Rain(Rain { intensity: u(p.intensity), drips: u(p.drips), ..p }),
             Sound::Wind(p) => Sound::Wind(Wind { strength: u(p.strength), gusts: u(p.gusts), whistle: u(p.whistle), leaves: u(p.leaves) }),
-            Sound::Fire(p) => Sound::Fire(Fire { size: u(p.size), crackle: u(p.crackle) }),
+            Sound::Fire(p) => Sound::Fire(Fire { size: u(p.size), crackle: u(p.crackle), snaps: if p.snaps.is_finite() { u(p.snaps) } else { 1.0 } }),
+            Sound::Sea(p) => Sound::Sea(Sea { size: u(p.size), period: if p.period > 0.0 { p.period.clamp(3.0, 14.0) } else { 0.0 }, foam: u(p.foam) }),
+            Sound::Stream(p) => Sound::Stream(Stream { flow: u(p.flow), depth: u(p.depth) }),
+            Sound::Falls(p) => Sound::Falls(Falls { flow: u(p.flow), height: u(p.height) }),
             Sound::Walker(p) => Sound::Walker(p.tidy()),
             Sound::Feet => self,
         }
@@ -176,6 +232,8 @@ pub enum CueKind {
     Step { left: bool },
     /// A log pops in a fire, this loud (0..1).
     Pop { loudness: f32 },
+    /// A wave of a [`Sound::Sea`] begins to break, this big (0..1).
+    Wave { size: f32 },
 }
 
 /// Where voices report cues: kind and delay in seconds.
@@ -197,11 +255,19 @@ pub(crate) struct Voice {
 enum Kind {
     Rain,
     Wind { gust: Drift, howl: Drift },
-    Fire,
+    /// The level of all but its snaps, in dB, and for how long it has been followed.
+    Fire { bed: f64, heard: f64 },
+    Sea { wait: f64 },
+    Stream,
+    Falls { drift: Drift },
     Feet { side: f64, mood: Drift, wait: f64, was: Option<(usize, usize)> },
 }
 
 const LONG: Weave = Weave { lo: 3.0, hi: 6.0, x: 2.0, sway: 0.06 };
+const RUNNING: Weave = Weave { lo: 3.0, hi: 6.0, x: 0.5, ..WEAVE };
+const PLUNGE: Weave = Weave { x: 1.2, ..RUNNING };
+/// A wave announces itself this many seconds ahead, so that a picture can show it rolling in.
+const WAVE_LEAD: f64 = 2.2;
 
 impl Voice {
     /// None when the sound's pack is not in the bank.
@@ -214,6 +280,9 @@ impl Voice {
                 &["hearth", "fire", "pop"],
                 &[(0, Weave { lo: 3.0, hi: 6.0, ..WEAVE }), (1, Weave { lo: 1.5, hi: 3.8, x: 0.5, sway: 0.06 }), (1, Weave { x: 0.5, sway: 0.08, ..WEAVE })],
             ),
+            Sound::Sea(_) => (&["sea", "stream", "wave"], &[(0, Weave { lo: 3.0, hi: 5.0, x: 1.8, ..WEAVE }), (1, WEAVE)]),
+            Sound::Stream(_) => (&["stream", "downpour"], &[(0, RUNNING), (0, RUNNING), (1, RUNNING)]),
+            Sound::Falls(_) => (&["falls", "downpour", "stream"], &[(0, PLUNGE), (0, PLUNGE), (1, PLUNGE), (2, PLUNGE)]),
             Sound::Walker(_) | Sound::Feet => (&["shoe", "plank", "creak", "sconc", "stone", "gravel", "snow", "leaves", "sand", "cloth", "gear", "splash", "wade", "mud", "suck", "stomp"], &[]),
         };
         let sets = names.iter().map(|n| bank.get(n)).collect::<Option<Vec<Set>>>()?;
@@ -226,7 +295,10 @@ impl Voice {
         let kind = match sound {
             Sound::Rain(_) => Kind::Rain,
             Sound::Wind(_) => Kind::Wind { gust: Drift::new(&mut r, sr, 3.0), howl: Drift::new(&mut r, sr, 4.0) },
-            Sound::Fire(_) => Kind::Fire,
+            Sound::Fire(_) => Kind::Fire { bed: -60.0, heard: 0.0 },
+            Sound::Sea(_) => Kind::Sea { wait: 0.1 },
+            Sound::Stream(_) => Kind::Stream,
+            Sound::Falls(_) => Kind::Falls { drift: Drift::new(&mut r, sr, 2.5) },
             Sound::Walker(_) | Sound::Feet => Kind::Feet { side: 1.0, mood: Drift::new(&mut r, sr, 4.0), wait: 0.1, was: None },
         };
         let flows = layers.iter().map(|&(s, w)| [Flow::new(&mut k, s, w), Flow::new(&mut k, s, w)]).collect();
@@ -248,7 +320,7 @@ impl Voice {
     }
 
     pub fn pop(&mut self, delay: f64, a: f64) {
-        if !matches!(self.kind, Kind::Fire) {
+        if !matches!(self.kind, Kind::Fire { .. }) {
             return;
         }
         let r = &mut self.r;
@@ -296,6 +368,34 @@ impl Voice {
                     t += self.r.exp() / rate;
                 }
             }
+            Sound::Sea(p) => {
+                let (s, foam) = (p.size as f64, p.foam as f64);
+                self.flow(0, 0.16 + 0.26 * s, Opts { rate: 0.8, pitch: 1.15 - s * 0.25, ..o });
+                self.flow(1, foam * 0.12, Opts { hp: 2500.0, ..o });
+                let Kind::Sea { wait } = &mut self.kind else { return };
+                *wait -= self.dt;
+                if p.period > 0.0 && *wait <= 0.0 {
+                    let rate = self.breaks(s, foam, None);
+                    cue(CueKind::Wave { size: p.size }, WAVE_LEAD + 1.1 / rate);
+                    let Kind::Sea { wait } = &mut self.kind else { return };
+                    *wait = p.period as f64 * self.r.range(0.7, 1.3);
+                }
+            }
+            Sound::Stream(p) => {
+                let (flow, d) = (p.flow as f64, lerp(1.18, 0.72, p.depth as f64));
+                self.flow(0, 0.95 - flow * 0.1, Opts { pitch: d, ..o });
+                self.flow(1, (flow - 0.3).max(0.0) * 0.9, Opts { pitch: d * 0.72, rate: 1.1, ..o });
+                self.flow(2, flow * flow * 0.3, Opts { pitch: d * 0.8, lp: 5000.0, ..o });
+            }
+            Sound::Falls(p) => {
+                let Kind::Falls { drift } = &mut self.kind else { return };
+                let w = 0.86 + 0.28 * drift.step(&mut self.r, 1.0);
+                let (f, h) = (0.35 + p.flow as f64 * 0.8, p.height as f64);
+                self.flow(0, f * w, Opts { pitch: lerp(1.12, 0.86, h), ..o });
+                self.flow(1, f * h * 0.85, Opts { pitch: 0.42, rate: 0.8, lp: 420.0, ..o });
+                self.flow(2, f * (0.18 + 0.3 * h) * w, Opts { pitch: 0.92, hp: 1500.0, lp: 9500.0, ..o });
+                self.flow(3, (1.0 - p.flow as f64) * 0.35, Opts { pitch: 1.05, ..o });
+            }
             Sound::Walker(p) => {
                 let Kind::Feet { side, wait, .. } = &mut self.kind else { return };
                 *wait -= self.dt;
@@ -311,6 +411,57 @@ impl Voice {
             Sound::Feet => {}
         }
         self.k.render(&mut self.r, limit, left, right);
+        if let Sound::Fire(Fire { snaps, .. }) = *p {
+            if snaps < 1.0 {
+                self.hold(snaps as f64, left, right);
+            }
+        }
+    }
+
+    /// A wave: the breaker, a second one beside it, and the foam that runs up and hisses away. Loudest in `due`
+    /// seconds, or by itself after its usual lead. Returns how fast it goes.
+    fn breaks(&mut self, s: f64, foam: f64, due: Option<f64>) -> f64 {
+        const WAVE: usize = 2;
+        let (r, k) = (&mut self.r, &mut self.k);
+        let o = Opts { wide: true, ..Opts::default() };
+        let n = k.sets[WAVE].len();
+        let (rate, pan) = (lerp(1.0, 0.55, s) * r.range(0.85, 1.15), r.bi() * 0.4);
+        let v = Opts { rate, pitch: lerp(1.2, 0.82, s) * r.range(0.93, 1.07), gain: (0.25 + s * 0.85) * r.range(0.75, 1.1), pan, fin: 0.3, fout: 0.8, ..o };
+        let i = k.pick(r, WAVE, n);
+        // told when to break, it starts so much earlier; told too late, part of the way in
+        let at = due.map_or(WAVE_LEAD, |due| due - k.peak(WAVE, i, 0.0, k.model(WAVE, i).dur).0 / rate);
+        let skip = (-at * rate).clamp(0.0, k.model(WAVE, i).dur * 0.8);
+        let at = at.max(0.0);
+        k.play(r, WAVE, i, skip, 99.0, Opts { delay: at, ..v });
+        // the first two were recorded closest, and are crisp enough for what comes on top
+        let v = Opts { delay: at + r.range(0.3, 1.3), rate: rate * 0.9, pitch: r.range(0.85, 1.1), gain: (0.25 + s * 0.6) * r.range(0.6, 1.0), pan: -pan, fin: 0.3, fout: 0.8, ..o };
+        let i = k.pick(r, WAVE, n.min(2));
+        k.play(r, WAVE, i, 0.0, 99.0, v);
+        let i = k.pick(r, WAVE, n.min(2));
+        k.play(r, WAVE, i, 0.0, 99.0, Opts { delay: at + 1.2 / rate, rate: rate * 0.6, pitch: 1.3, hp: 1500.0, gain: foam * (0.25 + s * 0.4), fin: 0.5, fout: 1.3, ..o });
+        rate
+    }
+
+    /// A wave that is loudest in `due` seconds.
+    pub fn wave(&mut self, p: &Sound, due: f64, size: f64) {
+        if let (Sound::Sea(p), Kind::Sea { .. }) = (p, &self.kind) {
+            self.breaks(size, p.foam as f64, Some(due));
+        }
+    }
+
+    /// Bends down whatever stands far over the rest of a fire. A snap is over in a few thousandths of a second,
+    /// so nobody hears the bend.
+    fn hold(&mut self, snaps: f64, left: &mut [f32; BLOCK], right: &mut [f32; BLOCK]) {
+        let Kind::Fire { bed, heard } = &mut self.kind else { return };
+        let mean = left.iter().chain(right.iter()).map(|v| (*v as f64).powi(2)).sum::<f64>() / (2 * BLOCK) as f64;
+        // it goes up and down at one pace, so it settles where half of the time is louder: a snap counts no more than a rustle
+        let pace = if *heard < 2.0 { 60.0 } else { 8.0 } * self.dt;
+        *heard += self.dt;
+        *bed += (10.0 * (mean + 1e-12).log10() - *bed).clamp(-pace, pace);
+        let most = (10f64.powf(*bed / 20.0) * lerp(4.0, 40.0, snaps * snaps)) as f32;
+        for v in left.iter_mut().chain(right.iter_mut()) {
+            *v = most * (*v / most).tanh();
+        }
     }
 
     /// One whole real step (its own heel, roll and toe), then the ground's body and grit around it.
@@ -575,18 +726,11 @@ impl Voice {
             Surface::Mud => {
                 let walking = s.p.motion == Motion::Walk;
                 let r = &mut self.extra;
-                // from soggy ground to deep mud that holds on to the boot
-                let deep = s.p.wet as f64;
                 if heel || !walking {
-                    // the whole step, from heel to toe, comes as one; the ball of the foot alone is lighter
-                    let part: f64 = if heel { 1.0 } else { 0.5 };
-                    let v = s.vary(Opts { delay: at - 0.02, rate: s.walk * r.range(0.93, 1.08) / part.max(0.8), scatter: 0.05, fin: 0.01, fout: 0.08, ..o }, 2.4 * g * part * (1.0 - 0.7 * deep), r);
+                    // the whole step comes as one: the boot lands, then the mud gives way
+                    let part: f64 = if heel { 1.0 } else { 0.6 };
+                    let v = s.vary(Opts { delay: at - 0.03, rate: s.walk * r.range(0.93, 1.08) / part.max(0.8), scatter: 0.05, fin: 0.01, fout: 0.06, ..o }, 2.4 * g * part, r);
                     self.k.burst(r, MUD, 0.02, v);
-                    if deep > 0.02 && heel {
-                        // pressed down, and then sucked out again
-                        let v = s.vary(Opts { delay: at - 0.01, rate: r.range(0.92, 1.05), pitch: s.pitch * r.range(0.9, 1.05), scatter: 0.05, fin: 0.008, fout: 0.08, ..o }, 2.4 * g * deep.powf(0.7), r);
-                        self.k.burst(r, SUCK, 0.02, v);
-                    }
                 }
             }
             Surface::Water => {
