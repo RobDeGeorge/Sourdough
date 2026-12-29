@@ -655,6 +655,7 @@ impl Emitter {
             };
             route.run(sr, k, a, b, quiet, loud, mix);
         }
+        let plain = self.route.is_none() && self.place.at.is_some();
         let was = self.now;
         self.now.glide(&if quiet { Aim { gain: 0.0, ..self.aim } } else { self.aim }, k);
         let now = self.now;
@@ -671,6 +672,9 @@ impl Emitter {
             *x = [self.tone[0].run(lerp(l, m, w)) * g, self.tone[1].run(lerp(r, m, w)) * g];
             // echoes come from all around, so they get the sound before the ears shape it
             send[i] += ((x[0] + x[1]) * 0.5 * now.send) as f32;
+            if plain {
+                hall[i] += ((x[0] + x[1]) * 0.5) as f32;
+            }
         }
         self.ears.run(&now.tones, sr, &mut both);
         for (i, x) in both.iter().enumerate() {

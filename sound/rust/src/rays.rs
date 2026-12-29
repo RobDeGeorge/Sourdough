@@ -27,6 +27,8 @@ fn bounce(d: V, n: V) -> V {
 
 /// Metres a second, in air of 15 degrees.
 pub const AIR: f32 = 340.0;
+/// And under water.
+pub const WATER: f32 = 1480.0;
 /// The middles of the three pitches that are followed, in Hz.
 pub const PITCHES: [f32; 3] = [250.0, 1000.0, 4000.0];
 
@@ -68,6 +70,11 @@ pub struct Hit {
 /// The game's world. `way` has length 1. None when there is nothing within `far` metres.
 pub trait World {
     fn ray(&self, from: [f32; 3], way: [f32; 3], far: f32) -> Option<Hit>;
+    /// Portals, if there are any: a place just before the one and just before the other. What goes in there comes out here.
+    /// Both ways have to be named.
+    fn portals(&self) -> [Option<([f32; 3], [f32; 3])>; 2] {
+        [None; 2]
+    }
 }
 impl<F: Fn([f32; 3], [f32; 3], f32) -> Option<Hit>> World for F {
     fn ray(&self, from: [f32; 3], way: [f32; 3], far: f32) -> Option<Hit> {
@@ -609,6 +616,25 @@ impl Tracer {
                 mirrors.push((m.at, m.normal));
             }
         }
+        // Through a portal: in there, out here. An opening as large as a door lets the low notes through worst.
+        let mut through: Option<Arrival> = None;
+        for (a, b) in world.portals().into_iter().flatten() {
+            let whole = len(sub(a, ear)) + len(sub(s.at, b));
+            if whole < FAR && self.sees(world, ear, a) && self.sees(world, b, s.at) {
+                let gain = plain(whole);
+                let one = Arrival { delay: whole / AIR, from: unit(sub(a, ear)), gain: [0.35 * gain[0], 0.6 * gain[1], 0.75 * gain[2]], over: a };
+                if through.is_none_or(|t| one.gain[1] > t.gain[1]) {
+                    through = Some(one);
+                }
+            }
+        }
+        // It is the sound itself where nothing louder arrives, else one more echo.
+        if let Some(t) = through.filter(|t| now.is_none_or(|n| n.gain[1] < t.gain[1])) {
+            through = now.filter(|_| bent);
+            now = Some(t);
+            bent = true;
+        }
+
         let first = now.map_or(0.0, |n| n.delay);
         let mut found: Vec<(Arrival, V, V, &'static str)> = Vec::with_capacity(mirrors.len());
         for (p, n) in mirrors.drain(..) {
@@ -624,6 +650,10 @@ impl Tracer {
         found.sort_by(|a, b| b.0.gain[1].total_cmp(&a.0.gain[1]));
         found.truncate(ECHOES);
         mirrors.extend(found.iter().map(|f| (f.1, f.2)));
+        if let Some(t) = through.filter(|t| t.delay > first + 0.002) {
+            found.truncate(ECHOES - 1);
+            found.push((t, t.over, t.from, "portal"));
+        }
 
         let f = &mut self.follow[i];
         f.mirrors = mirrors;

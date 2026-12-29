@@ -122,6 +122,28 @@ fn nothing_jumps_on_the_way_through_a_door() {
     assert!(worst < 1.0, "{worst} dB within a twentieth of a second");
 }
 
+/// A wall between two halves of the world, and a portal on each side of it.
+struct Joined;
+impl World for Joined {
+    fn ray(&self, from: [f32; 3], way: [f32; 3], far: f32) -> Option<Hit> {
+        let d = -from[0] / way[0];
+        (d > 0.0 && d < far).then_some(Hit { distance: d, normal: [-way[0].signum(), 0.0, 0.0], material: Material::ROCK, onward: None })
+    }
+    fn portals(&self) -> [Option<([f32; 3], [f32; 3])>; 2] {
+        let (a, b) = ([-0.1, 0.0, 6.0], [0.1, 0.0, -30.0]);
+        [Some((a, b)), Some((b, a))]
+    }
+}
+
+#[test]
+fn what_is_behind_a_portal_is_heard_from_it() {
+    let t = listen(&Joined, [-3.0, 0.0, 2.0], [2.0, 0.0, -30.0], 60);
+    let h = t.heard(1).unwrap();
+    // three across and four along to the one, two from the other
+    let whole = (2.9f32 * 2.9 + 16.0).sqrt() + 1.9;
+    assert!((h.direct.delay - whole / AIR).abs() < 0.0005 && h.direct.from[2] > 0.7 && h.bent, "{h:?}");
+}
+
 #[test]
 fn sound_goes_through_a_portal() {
     // the wall at x = 5 has one; whoever goes in comes out at x = 100
