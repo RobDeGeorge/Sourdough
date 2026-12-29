@@ -95,27 +95,43 @@
     },
     {
      "look": [
-      63,
-      -8
+      88,
+      -5
      ],
      "ahead": 1,
-     "seconds": 0.9,
+     "seconds": 0.75,
      "shot": "nearer"
     },
     {
      "look": [
-      63,
-      -8
+      50,
+      -5
+     ],
+     "seconds": 0.5,
+     "shot": "sits"
+    },
+    {
+     "look": [
+      45,
+      -5
      ],
      "seconds": 0.9,
      "shot": "wakes"
     },
     {
      "look": [
-      80,
-      -8
+      45,
+      -5
      ],
-     "seconds": 0.8,
+     "seconds": 0.6,
+     "shot": "turned"
+    },
+    {
+     "look": [
+      70,
+      -5
+     ],
+     "seconds": 0.35,
      "shot": "flees1"
     },
     {
@@ -123,8 +139,16 @@
       95,
       -5
      ],
-     "seconds": 0.7,
+     "seconds": 0.35,
      "shot": "flees2"
+    },
+    {
+     "look": [
+      105,
+      -5
+     ],
+     "seconds": 0.4,
+     "shot": "flees3"
     },
     {
      "look": [
@@ -136,20 +160,11 @@
     },
     {
      "look": [
-      63,
-      -20
-     ],
-     "ahead": 1,
-     "seconds": 0.6,
-     "shot": "bed"
-    },
-    {
-     "look": [
-      243,
+      268,
       0
      ],
      "ahead": 1,
-     "seconds": 1.6
+     "seconds": 0.8
     },
     {
      "look": [
@@ -189,6 +204,13 @@
      "board": true,
      "seconds": 3.0,
      "shot": "shut_again"
+    },
+    {
+     "look": [
+      70,
+      -45
+     ],
+     "seconds": 0.5
     }
    ]
   }

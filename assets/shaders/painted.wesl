@@ -131,6 +131,7 @@ fn reaches(lamp: i32, way: vec3<f32>, far: f32, facing: f32) -> f32 {
 
 // What the walls of the cellar give back of its lamp (`Bounce` in src/world/cellar.rs).
 const CELLAR_BACK: f32 = 1.5;
+const CELLAR_LAMP: vec3<f32> = vec3<f32>(-1.75, -2.4, 1.2);
 const CELLAR_HATCH: f32 = 1.2;
 
 // Every lamp that stays put, with the shadows of whatever stays put round it.
@@ -2357,7 +2358,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         var fill: vec3<f32>;
         if indoors == 6 {
             // Under the ground no sky comes in: only what the rock gives back of the lamp there, and less where it is hollow.
-            fill = vec3<f32>(1.0, 0.60, 0.26) * fract(air.house_up.w) * CELLAR_BACK * (1.0 - 0.25 * pbr.N.y) * min(open.x * 1.4, 1.0) * left;
+            let from_lamp = from_hatch(p) - CELLAR_LAMP;
+            fill = vec3<f32>(1.0, 0.60, 0.26) * fract(air.house_up.w) * CELLAR_BACK / (1.0 + 0.11 * dot(from_lamp, from_lamp)) * (1.0 - 0.25 * pbr.N.y) * min(open.x * 1.4, 1.0) * left;
             // And what falls in at the open hatch, straight down for the most part.
             let up = -from_hatch(p);
             let d2 = max(dot(up, up), 0.15);

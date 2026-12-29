@@ -192,6 +192,18 @@ fn raised(mesh: &Mesh, from: &bevy::math::Affine3A, middle: Vec3) -> Option<Mesh
     any.then(|| mesh.clone().with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points))
 }
 
+/// The plain rock a hand's breadth behind the fine one, or it shades that in patches.
+fn behind(mesh: &Mesh) -> Mesh {
+    let mut mesh = mesh.clone();
+    let off: Vec<Vec3> = mesh.attribute(Mesh::ATTRIBUTE_NORMAL).and_then(|n| n.as_float3()).unwrap_or_default().iter().map(|n| Vec3::from(*n) * 0.09).collect();
+    if let Some(bevy::mesh::VertexAttributeValues::Float32x3(points)) = mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION) {
+        for (p, off) in points.iter_mut().zip(off) {
+            *p = (Vec3::from(*p) - off).into();
+        }
+    }
+    mesh
+}
+
 /// How near a triangle comes to the upright through the middle.
 fn nearest(t: [Vec3; 3]) -> f32 {
     let p = t.map(|c| c.xz());
@@ -294,7 +306,8 @@ fn set_down(
                 }
                 // It alone stands in the lamp's light, for all of the rock.
                 if let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) {
-                    commands.spawn((Name::new("Cellar_Shade"), Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), node.transform, LAMPLIT, ChildOf(deep)));
+                    let shade = meshes.get(&part.mesh).map(behind).unwrap_or_else(|| Mesh::from(Cuboid::default()));
+                    commands.spawn((Name::new("Cellar_Shade"), Mesh3d(meshes.add(shade)), MeshMaterial3d(paint.clone()), node.transform, LAMPLIT, ChildOf(deep)));
                 }
                 continue;
             }
