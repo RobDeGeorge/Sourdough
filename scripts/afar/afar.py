@@ -43,8 +43,25 @@ def not_let_in(host):
          "no agent opens the link or tries another way in. What runs on kora goes on there, the rest waits", BUSY)
 
 
+def away(host):
+    """Why this machine is not ours at the moment, or nothing. One file on kora for all of us, scripts/zion away: as long as
+    it lies there nobody logs in there, not even to see whether the machine is free."""
+    try:
+        with open(os.path.join(WORK, f".{host}-away")) as f:
+            return f.read().strip() or "nobody wrote down why"
+    except FileNotFoundError:
+        return ""
+
+
+def not_away(host):
+    why = away(host)
+    if why:
+        stop(f"{host} is not ours at the moment, nobody logs in there: {why}", BUSY)
+
+
 def spoken(host, command, timeout=None):
     """As subprocess.run, but it ends at once when the login waits for the owner, for that would hang for ever."""
+    not_away(host)
     job = subprocess.Popen(command, text=True, errors="replace", stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     out, err, held = [], [], threading.Event()
 
@@ -90,6 +107,8 @@ def ours(host):
 
 def toggle(host):
     """True unless the owner has said BUSY, or nobody can say."""
+    if away(host):
+        return False
     said = subprocess.run([os.path.join(SCRIPTS, "dash"), "free", host], text=True, capture_output=True)
     return said.returncode == 0
 
@@ -222,6 +241,7 @@ def look(host, beside=False, kind="game"):
 
 def run(host, command, pictures="-", hear=lambda what, words: None, say=print, beside=False, limit=0, low=3, cores="game", patience=600):
     """Inside the guard. `hear` gets what it tells; the rest goes to `say`. Gives the command's own end."""
+    not_away(host)
     heard = f".free-{os.getpid()}"  # our own: what another job of ours says of kora says nothing about this one
     line = f"touch ~/.free ~/{heard}; {'BESIDE=1 ' if beside else ''}HEARD={heard} LIMIT={int(limit)} LOW={int(low)} PATIENCE={int(patience)} KIND={cores} CORES={CORES[host][cores]} exec bash .guard/guard.sh {HOT[host]} {LEAST_GB[host]} {shlex.quote(pictures)} bash -c {shlex.quote(command)}"
     job = subprocess.Popen([*SSH, host, line], text=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, errors="replace")
