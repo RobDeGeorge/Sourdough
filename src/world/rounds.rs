@@ -67,6 +67,9 @@ struct Spot {
     chase: Option<f32>,
     #[serde(default)]
     hour: Option<f32>,
+    /// Portals that are open there, two at most: the middle of each and which way it looks out of its wall.
+    #[serde(default)]
+    portals: Vec<[[f32; 3]; 2]>,
     /// The werewolf stands here, as for a picture.
     #[serde(default)]
     wolf: Option<super::werewolf::Call>,
@@ -115,7 +118,7 @@ fn go_round(
     mut ask: MessageWriter<ToGame>,
     picture: Option<Res<Picture>>,
     mut exit: MessageWriter<AppExit>,
-    (mut brush, origin, mut ships, mut wolf): (ResMut<Brush>, Res<Origin>, Query<&mut super::ship::Ship>, ResMut<super::werewolf::Called>),
+    (mut brush, origin, mut ships, mut wolf, mut open): (ResMut<Brush>, Res<Origin>, Query<&mut super::ship::Ship>, ResMut<super::werewolf::Called>, ResMut<super::see_through::Portals>),
     (wolves, coming): (super::werewolf::Whereabouts, Query<(), With<Screenshot>>),
     (mut clock, mut played): (ResMut<TimeUpdateStrategy>, Local<f32>),
     mut whole: Local<(u32, f32)>,
@@ -137,6 +140,7 @@ fn go_round(
         if rounds.at == 0 {
             ask.write(ToGame::Clock { hour: Some(17.0), minutes: Some(0.0), day: Some(0) });
         }
+        open.0 = std::array::from_fn(|i| spot.portals.get(i).map(|[at, out]| super::portal::Portal::on(origin.here(IVec2::ZERO) + Vec3::from(*at), (*out).into(), Vec3::X)));
         if spot.hour.is_some() {
             ask.write(ToGame::Clock { hour: spot.hour, minutes: None, day: Some(0) });
         }
