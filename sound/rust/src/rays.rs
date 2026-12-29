@@ -120,13 +120,97 @@ pub struct Room {
     pub open: f32,
 }
 
-/// One stretch of a wave's way, for drawing it.
-#[derive(Clone, Debug, Default)]
+/// Where a spark was, and when. `left` is what goes on from there of its energy.
+#[derive(Clone, Copy, Debug)]
+pub struct Turn {
+    pub at: [f32; 3],
+    /// Seconds since it set out.
+    pub time: f32,
+    pub left: [f32; 3],
+    /// What it met there, and which way that faces. None where it set out, in a portal, and in the open air.
+    pub met: Option<(&'static str, [f32; 3])>,
+}
+
+/// One of the many ways a sound goes out, for drawing it. It asks the world only as far as it has come:
+/// by the same rules as what is heard.
+#[derive(Clone, Debug)]
 pub struct Spark {
-    /// Where it was, after how many seconds, and how much of it was left then.
-    pub turns: Vec<([f32; 3], f32, [f32; 3])>,
-    /// What it met there. One fewer than `turns`, or as many if the last one flew off into the open.
-    pub met: Vec<&'static str>,
+    pub turns: Vec<Turn>,
+    way: V,
+    r: Rng,
+    over: bool,
+}
+
+impl Spark {
+    /// The one numbered `i` of `count` that go out evenly all round.
+    pub fn new(from: [f32; 3], i: usize, count: usize) -> Self {
+        let y = 1.0 - 2.0 * (i as f32 + 0.5) / count.max(1) as f32;
+        let (flat, turn) = ((1.0 - y * y).max(0.0).sqrt(), i as f32 * 2.399_963);
+        let start = Turn { at: from, time: 0.0, left: [1.0; 3], met: None };
+        Spark { turns: vec![start], way: [flat * turn.cos(), y, flat * turn.sin()], r: Rng::new(i as u32 + 1), over: false }
+    }
+
+    /// Goes on until so many seconds after it set out. Returns how often it had to ask.
+    pub fn follow(&mut self, world: &impl World, until: f32) -> usize {
+        let mut asked = 0;
+        while !self.over {
+            let Some(last) = self.turns.last().copied() else { break };
+            if last.time >= until {
+                break;
+            }
+            if last.left[1] < 1e-4 || self.turns.len() > 40 {
+                self.over = true;
+                break;
+            }
+            asked += 1;
+            // no surface twice, but the place itself stays where it is
+            let from = last.met.map_or(last.at, |m| add(last.at, m.1, OFF));
+            let Some(hit) = world.ray(from, self.way, FAR) else {
+                self.turns.push(Turn { at: add(from, self.way, FAR), time: last.time + FAR / AIR, met: None, ..last });
+                self.over = true;
+                break;
+            };
+            let (at, time) = (add(from, self.way, hit.distance), last.time + hit.distance / AIR);
+            if let Some((there, on)) = hit.onward {
+                self.turns.push(Turn { at, time, met: None, ..last });
+                self.turns.push(Turn { at: there, time, met: None, ..last });
+                self.way = on;
+                continue;
+            }
+            let left = std::array::from_fn(|b| last.left[b] * (1.0 - hit.material.swallows[b]));
+            self.turns.push(Turn { at, time, left, met: Some((hit.material.name, hit.normal)) });
+            self.way = off(&mut self.r, self.way, hit.normal, hit.material.rough);
+        }
+        asked
+    }
+
+    /// The stretches it went between two moments: from, to, and what was left of it there.
+    pub fn between(&self, from: f32, to: f32) -> impl Iterator<Item = ([f32; 3], [f32; 3], [f32; 3])> + '_ {
+        self.turns.windows(2).filter_map(move |w| {
+            let (a, b) = (w[0], w[1]);
+            let (start, end) = (from.max(a.time), to.min(b.time));
+            let long = b.time - a.time;
+            let on = |t: f32| add(a.at, sub(b.at, a.at), (t - a.time) / long);
+            (end > start && long > 1e-7).then(|| (on(start), on(end), a.left))
+        })
+    }
+}
+
+fn any_way(r: &mut Rng) -> V {
+    let y = r.bi() as f32;
+    let turn = r.next() as f32 * std::f32::consts::TAU;
+    let flat = (1.0 - y * y).max(0.0).sqrt();
+    [flat * turn.cos(), y, flat * turn.sin()]
+}
+
+/// Off a surface: as from a mirror, or anywhere when it is rough.
+fn off(r: &mut Rng, way: V, normal: V, rough: f32) -> V {
+    if (r.next() as f32) < rough {
+        // the more slanting, the rarer: Lambert's law
+        unit(add(any_way(r), normal, 1.001))
+    } else {
+        unit(bounce(way, normal))
+    }
 }
 
 /// Nothing is followed further than this.
@@ -260,24 +344,6 @@ impl Tracer {
         world.ray(a, unit(to), far - 0.03).is_none()
     }
 
-    fn any_way(&mut self) -> V {
-        let y = self.r.bi() as f32;
-        let turn = self.r.next() as f32 * std::f32::consts::TAU;
-        let flat = (1.0 - y * y).max(0.0).sqrt();
-        [flat * turn.cos(), y, flat * turn.sin()]
-    }
-
-    /// Off a surface: as from a mirror, or anywhere when it is rough.
-    fn off(&mut self, way: V, normal: V, rough: f32) -> V {
-        if (self.r.next() as f32) < rough {
-            // the more slanting, the rarer: Lambert's law
-            let any = self.any_way();
-            unit(add(any, normal, 1.001))
-        } else {
-            unit(bounce(way, normal))
-        }
-    }
-
     /// Goes on listening from `ear` with about `rays` questions to the world. `dt` is how long ago the last time was.
     pub fn listen(&mut self, world: &impl World, ear: [f32; 3], sources: &[Source], rays: usize, dt: f32) {
         // after a jump nothing that was known counts any more
@@ -339,7 +405,7 @@ impl Tracer {
         let i = self.next;
         self.next = (i + 1) % self.walks.len();
         if self.walks[i].bounces >= BOUNCES || self.walks[i].left[0].max(self.walks[i].left[1]) < 1e-5 {
-            let way = self.any_way();
+            let way = any_way(&mut self.r);
             let ear = self.ear;
             let w = &mut self.walks[i];
             (w.at, w.way, w.time, w.left, w.bounces, w.first) = (ear, way, 0.0, [1.0; 3], 0, true);
@@ -377,7 +443,7 @@ impl Tracer {
         }
         w.bounces += 1;
         let over = w.bounces >= BOUNCES || w.left[0].max(w.left[1]) < 1e-5 || w.curve.len() == STEPS;
-        let on = self.off(came, hit.normal, hit.material.rough);
+        let on = off(&mut self.r, came, hit.normal, hit.material.rough);
         let w = &mut self.walks[i];
         (w.at, w.way) = (add(p, hit.normal, OFF), on);
         if w.bounces <= 2 {
@@ -512,7 +578,7 @@ impl Tracer {
                     (n, _) if n % 2 == 1 && best.is_some() => {
                         let c = best.map_or(ear, |b| b.1);
                         let to = sub(line(c), c);
-                        let (any, wide) = (self.any_way(), 0.3 * len(to) * self.r.next() as f32);
+                        let (any, wide) = (any_way(&mut self.r), 0.3 * len(to) * self.r.next() as f32);
                         let pull = self.r.next() as f32;
                         add(add(c, to, pull * pull), any, wide * pull)
                     }
@@ -595,43 +661,5 @@ impl Tracer {
         echoes.truncate(ECHOES);
         f.heard.echoes = echoes;
         f.known = true;
-    }
-
-    /// The same sound as it spreads from `from`, for drawing: `count` ways, each until it has gone so many metres.
-    pub fn wave(&mut self, world: &impl World, from: [f32; 3], count: usize, far: f32) -> Vec<Spark> {
-        (0..count)
-            .map(|i| {
-                // evenly over a ball
-                let y = 1.0 - 2.0 * (i as f32 + 0.5) / count as f32;
-                let (flat, turn) = ((1.0 - y * y).sqrt(), i as f32 * 2.399_963);
-                let mut way = [flat * turn.cos(), y, flat * turn.sin()];
-                let (mut at, mut gone, mut left) = (from, 0.0, [1.0f32; 3]);
-                let mut spark = Spark { turns: vec![(at, 0.0, left)], met: Vec::new() };
-                while gone < far && left[1] > 1e-3 && spark.turns.len() < 24 {
-                    self.asked += 1;
-                    let Some(hit) = world.ray(at, way, far - gone) else {
-                        spark.turns.push((add(at, way, far - gone), far / AIR, left));
-                        break;
-                    };
-                    gone += hit.distance;
-                    let p = add(at, way, hit.distance);
-                    spark.turns.push((p, gone / AIR, left));
-                    if let Some((there, on)) = hit.onward {
-                        spark.met.push("portal");
-                        spark.turns.push((there, gone / AIR, left));
-                        spark.met.push("portal");
-                        (at, way) = (there, on);
-                        continue;
-                    }
-                    spark.met.push(hit.material.name);
-                    for (l, s) in left.iter_mut().zip(hit.material.swallows) {
-                        *l *= 1.0 - s;
-                    }
-                    way = self.off(way, hit.normal, hit.material.rough);
-                    at = add(p, hit.normal, OFF);
-                }
-                spark
-            })
-            .collect()
     }
 }

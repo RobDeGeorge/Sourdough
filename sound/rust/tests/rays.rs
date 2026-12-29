@@ -136,6 +136,10 @@ fn sound_goes_through_a_portal() {
         let d = to(120.0);
         (from[0] < 120.0 && way[0] > 0.0 && d < far).then_some(Hit { distance: d, normal: [-1.0, 0.0, 0.0], material: Material::GLASS, onward: None })
     };
-    let sparks = Tracer::new(1).wave(&world, [0.0; 3], 400, 60.0);
-    assert!(sparks.iter().any(|s| s.met.contains(&"portal") && s.met.contains(&"glass")));
+    let through = (0..400).any(|i| {
+        let mut spark = Spark::new([0.0; 3], i, 400);
+        spark.follow(&world, 0.15);
+        spark.turns.windows(2).any(|w| w[1].at[0] == 100.0 && w[0].time == w[1].time) && spark.turns.iter().any(|t| t.met.is_some_and(|m| m.0 == "glass"))
+    });
+    assert!(through);
 }
