@@ -28,7 +28,7 @@
 folder, routes from anywhere in it; and so is land that git leaves out (assets/areas/<name>/tiles and the like).
 
 By itself: cargo goes to rhea first, builds, pictures and walks to zion first, and each to the other when there is no place left.
-The bus's program lies on both. rhea stands still at 92 C; its builds have six big cores, its games two slow ones. Results are in target/zion either way.
+The bus's program lies on both. rhea has no limit of ours for the heat (it goes to .rhea-heat.log); its builds have six big cores, its games two slow ones. Results are in target/zion either way.
 photo and walk build first if that commit has not been built there. On each, two games of ours go side by side, and one
 build beside them; whoever comes next waits. Each runs with the program and the files of its own commit.
 Unit tests and undrawn walks belong here rather than on kora. On rhea Blender goes first (scripts/rhea-blender).
@@ -50,7 +50,8 @@ TOOLCHAIN = os.path.expanduser("~/.rustup/toolchains/stable-x86_64-unknown-linux
 def builder(release):
     """Its place, its folder, and what goes before the command there."""
     src = "src-release" if release else "src"
-    return "release" if release else "build", src, (f"export PATH=$HOME/rust/bin:$PATH CARGO_TARGET_DIR=$HOME/target BEVY_ASSET_ROOT=$HOME/{src}; "
+    # Without what cargo keeps for next time: it grew to 11 GB within two hours, and every branch began anew all the same.
+    return "release" if release else "build", src, (f"export PATH=$HOME/rust/bin:$PATH CARGO_TARGET_DIR=$HOME/target CARGO_INCREMENTAL=0 BEVY_ASSET_ROOT=$HOME/{src}; "
                                                     f"{'renice -n 19 $$ >/dev/null; ' if release else ''}cd ~/{src} && ")
 COMPILES = os.path.join(os.environ.get("MINDTIDE_DASHBOARD", "/home/kora/mindtide-board/dashboard"), "compiles.log")
 AUTOMATIC = "2.5"  # times as far: what Automatic (src/ui/desktop/finer.rs) reaches on zion; with it comes the second shadow map (lights.rs)

@@ -10,7 +10,9 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 SCRIPTS = os.path.dirname(HERE)
 WORK = "/home/kora/mindtide-work"
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"]
-HOT = {"zion": 85, "rhea": 92}  # card or processor: there we stand still, and go on below ten less. The owner's numbers (rhea: "yes rhea to 92", 27 December)
+# Card or processor: there we stand still, and go on below ten less; 0 is no limit of ours. The owner's numbers. rhea slows itself down when
+# it is hot: "Can we just let it run hot and have it thermal throttle", 29 December. If it ever switches itself off: back to 92 at once.
+HOT = {"zion": 85, "rhea": 0}
 # Which threads are ours, six for each kind of work. On rhea all of ours share two of the slow
 # ones, and that is its limit (measured 27 December): four of them went from 45 to 91 C within two seconds, twenty threads to 100.
 CORES = {"zion": {"build": "0-2,8-10", "game": "3-5,11-13", "bake": "0-2,8-10", "blender": "3-5,11-13"},
@@ -274,6 +276,7 @@ def run(host, command, pictures="-", hear=lambda what, words: None, say=print, b
             if ended.wait(10):
                 return
 
+    began, heats = time.monotonic(), []
     warm, hot = 0, False  # how often it has stood still for the heat: told once, and how often at the end
     watcher = threading.Thread(target=watch)
     watcher.start()
@@ -294,6 +297,8 @@ def run(host, command, pictures="-", hear=lambda what, words: None, say=print, b
                 warm += hot and what == "waiting"
                 if what in ("busy", "refused", "waiting", "working") and (not hot or (warm == 1 and what == "waiting")):
                     print(f"{host}: {what} {words}".rstrip(), flush=True)
+                if what == "temp" and words.isdigit():
+                    heats.append(int(words))
                 hear(what, words)
             else:
                 say(text)
@@ -301,6 +306,9 @@ def run(host, command, pictures="-", hear=lambda what, words: None, say=print, b
             print(f"{host}: stood still {warm} times because it was too hot", flush=True)
         return job.wait()
     finally:
+        if heats:  # for the owner: how hot it got, and whether it was gone in the middle of something (ended with 255)
+            with contextlib.suppress(OSError), open(os.path.join(WORK, f".{host}-heat.log"), "a") as f:
+                f.write(f"{time.strftime('%F %T')}  {cores}  {(time.monotonic() - began) / 60:.1f} min  mean {sum(heats) / len(heats):.0f} C  hottest {max(heats)} C  ended with {job.poll()}\n")
         ended.set()
         if job.poll() is None:
             job.terminate()
