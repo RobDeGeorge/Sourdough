@@ -153,8 +153,13 @@ impl Spark {
     pub fn new(from: [f32; 3], i: usize, count: usize) -> Self {
         let y = 1.0 - 2.0 * (i as f32 + 0.5) / count.max(1) as f32;
         let (flat, turn) = ((1.0 - y * y).max(0.0).sqrt(), i as f32 * 2.399_963);
+        Self::toward(from, [flat * turn.cos(), y, flat * turn.sin()], i as u32)
+    }
+
+    /// One that sets out that way. `seed` says how it is scattered.
+    pub fn toward(from: [f32; 3], way: [f32; 3], seed: u32) -> Self {
         let start = Turn { at: from, time: 0.0, left: [1.0; 3], met: None };
-        Spark { turns: vec![start], way: [flat * turn.cos(), y, flat * turn.sin()], r: Rng::new(i as u32 + 1), over: false }
+        Spark { turns: vec![start], way: unit(way), r: Rng::new(seed.wrapping_add(1)), over: false }
     }
 
     /// Goes on until so many seconds after it set out. Returns how often it had to ask.
