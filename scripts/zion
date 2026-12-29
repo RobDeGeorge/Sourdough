@@ -264,6 +264,10 @@ def build(what, commit, lies, release=False, beside=False):
             if not there(ready):  # the one before us may have built the same
                 send(commit, src)
                 clear()
+                if HOST == "rhea" and place == "build":
+                    # What cargo keeps for next time makes a build a third shorter (208 s, else 317), and grew to 11 GB in two hours.
+                    # Only the two newest stay: nobody else compiles there while we have this place.
+                    afar.ssh(HOST, "cd target/debug/incremental 2>/dev/null && ls -dt mindtide-*/ | tail -n +3 | tr -d / | xargs -r rm -rf")
                 # Never laid out anew: somebody may be reading there. The mv makes sure that one that is there is whole;
                 # the touch gives it its own age, for `clear`.
                 if not there(f"test -d at/{at}"):
