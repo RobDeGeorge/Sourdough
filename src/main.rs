@@ -91,7 +91,7 @@ fn main() -> AppExit {
 #[cfg(target_arch = "wasm32")]
 fn window() -> Window {
     Window {
-        title: "Mindtide".into(),
+        title: "Sourdough".into(),
         canvas: Some("#mindtide-canvas".into()),
         fit_canvas_to_parent: true,
         prevent_default_event_handling: false,
@@ -105,7 +105,7 @@ fn window() -> Window {
 fn window() -> Window {
     use bevy::window::{PresentMode, WindowResolution};
     Window {
-        title: "Mindtide".into(),
+        title: "Sourdough".into(),
         name: Some("mindtide".into()),
         resolution: WindowResolution::new(1280, 720),
         // Waits for the screen, so nothing tears. `AutoVsync` would tear when a frame is late.
