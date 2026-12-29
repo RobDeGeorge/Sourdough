@@ -38,7 +38,7 @@ pub struct Plan {
 }
 
 /// Where a handle goes through a closed right hand (blender/people/legs/grip.py), from its wrist as the arm hangs; the thumb is ahead.
-const IN_FIST: Vec3 = Vec3::new(0.024, -0.054, -0.005);
+const IN_FIST: Vec3 = Vec3::new(-0.003, -0.074, -0.005);
 
 impl Plan {
     fn new(turn: Quat) -> Self {
