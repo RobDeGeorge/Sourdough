@@ -14,6 +14,7 @@ use bevy::prelude::*;
 pub use super::gait::{BONES, HEAD, Places};
 use super::gait::{HANDS, NECK};
 use super::boat::{Aboard, Boat, Grips};
+use super::cave::Hollow;
 use super::gait::{Gait, LEGS, Moment};
 use super::gloves::{Wears, Wrists};
 use super::lights::{OTHERS, OWN_EYE, SHADOW_ONLY};
@@ -113,7 +114,7 @@ impl Plugin for BodyPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Own>().init_resource::<Shown>().add_systems(
             Update,
-            (hang.run_if(resource_exists_and_changed::<Figure>.or_else(arrived)), shed, stand.after(CameraSystems).after(Wears), eye_sees).chain().run_if(in_state(AppState::Playing).and_then(resource_exists::<Figure>)),
+            (hang.run_if(resource_exists_and_changed::<Figure>.or_else(arrived)), shed, stand.after(CameraSystems).after(Wears), eye_sees, in_the_dark).chain().run_if(in_state(AppState::Playing).and_then(resource_exists::<Figure>)),
         );
         #[cfg(feature = "autotest")]
         app.add_systems(Update, (tests::from_outside, tests::redress.run_if(resource_exists::<Figure>)).after(stand).run_if(in_state(AppState::Playing)));
@@ -189,6 +190,26 @@ fn hang(
             }
         }
     }
+}
+
+/// No sky comes into the cave. In sixteenths: what a body is painted with goes to the card anew each time.
+fn in_the_dark(caves: Query<&Transform, With<Hollow>>, eye: Single<&Transform, (With<PlayerCamera>, Without<Hollow>)>, flesh: Query<Ref<MeshMaterial3d<Painted>>, With<Flesh>>, mut painted: ResMut<Assets<Painted>>, mut told: Local<f32>) {
+    let dark = shut_in(caves.iter().map(|at| Hollow::inside(eye.translation - at.translation)).fold(0.0, f32::max));
+    for paint in &flesh {
+        // A body put on anew has not been told yet.
+        if (dark != *told || paint.is_added() && dark > 0.0) && let Some(mut paint) = painted.get_mut(&paint.0) {
+            paint.extension.shut_in(dark);
+        }
+    }
+    *told = dark;
+}
+
+/// So much of the sky's light a body keeps where the rock lets none in. With nothing, and with a fifth, one stood before the rock
+/// like a hole; with this it is about as bright as the rock beside it, at the mouth, inside and deep in.
+const LEFT_IN_THERE: f32 = 0.6;
+
+fn shut_in(inside: f32) -> f32 {
+    (inside * 16.0).round() / 16.0 * (1.0 - LEFT_IN_THERE)
 }
 
 /// One's own eye has its own body before it, and an eye that is somewhere else the whole of it.
