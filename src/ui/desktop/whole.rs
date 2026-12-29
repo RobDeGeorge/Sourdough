@@ -103,7 +103,7 @@ fn show(time: Res<Time<Real>>, figure: Option<Res<Figure>>, programs: Option<Res
     }
     since.1 += time.delta_secs();
     since.0 = if programs.is_none_or(|p| p.over()) { since.0 + 1 } else { 0 };
-    if since.0 > 20 && since.1 > 0.5 || since.1 > 8.0 {
+    if since.0 > 20 && since.1 > 0.5 || since.1 > 5.0 {
         shown.whole = true;
     }
 }

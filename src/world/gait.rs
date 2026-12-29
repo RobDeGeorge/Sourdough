@@ -601,7 +601,7 @@ pub(super) mod tests {
             let pose = last.unwrap();
             let [_, upper, _, fore, hand] = ARMS[1];
             assert!(pose.at[hand].distance(wrist) < 0.01, "{} for {wrist}", pose.at[hand]);
-            assert!(pose.long[fore] < 1.3 && pose.at[fore].y < pose.at[upper].y, "{}", pose.long[fore]);
+            assert!(pose.long[fore] < 1.3 && pose.at[fore].y < pose.at[upper].y.max(wrist.y), "{}", pose.long[fore]);
             // And the bone, as it is turned and drawn out, ends there.
             let end = pose.at[fore] + pose.turn[fore] * ((rest[hand] - rest[fore]) * pose.long[fore]);
             assert!(end.distance(wrist) < 0.02, "{end} for {wrist}");

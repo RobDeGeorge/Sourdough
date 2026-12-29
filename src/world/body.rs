@@ -117,15 +117,22 @@ fn hang(
             Transform::default(),
             Visibility::Hidden,
         ));
-        if piece.head && !tests_outside() {
+        if piece.head && asked().is_none_or(|a| a[0] == 0.0) {
             flesh.insert(SHADOW_ONLY);
         }
     }
 }
 
-/// For pictures: the view is somewhere outside, and the head is to be seen.
-fn tests_outside() -> bool {
-    cfg!(feature = "autotest") && std::env::var("MINDTIDE_OUTSIDE").is_ok_and(|o| !o.starts_with('0'))
+/// For pictures only: `MINDTIDE_OUTSIDE`, see `from_outside`.
+#[cfg(feature = "autotest")]
+fn asked() -> Option<[f32; 4]> {
+    static ASKED: std::sync::OnceLock<Option<[f32; 4]>> = std::sync::OnceLock::new();
+    *ASKED.get_or_init(|| std::env::var("MINDTIDE_OUTSIDE").ok()?.split(',').filter_map(|n| n.parse().ok()).collect::<Vec<f32>>().try_into().ok())
+}
+
+#[cfg(not(feature = "autotest"))]
+fn asked() -> Option<[f32; 4]> {
+    None
 }
 
 /// Where the ground is that a foot can stand on: within a step of the soles, else as high as the soles are.
@@ -166,7 +173,7 @@ fn stand(
     }
     let not = SpatialQueryFilter::from_mask(!LOOSE).with_excluded_entities([body]);
     let feet = player.drawn_feet(motion, fixed.overstep_fraction());
-    let moment = Moment { eye: camera.translation, feet, yaw: intent.yaw, pitch: intent.pitch, holds: wrists.0, vel: motion.vel, ground: motion.ground.is_some(), low: motion.low, sliding: moves.sliding(), dt: time.delta_secs() };
+    let moment = Moment { eye: camera.translation, feet, yaw: intent.yaw, pitch: asked().filter(|a| a[0] == 0.0).map_or(intent.pitch, |a| a[2].to_radians()), holds: wrists.0, vel: motion.vel, ground: motion.ground.is_some(), low: motion.low, sliding: moves.sliding(), dt: time.delta_secs() };
     let pose = own.0.step(&moment, &figure.joints, figure.eyes, &|at| ground(&space, &not, feet.y, at));
     for (bone, mut at) in &mut bones {
         // Arms were made hanging: along them is up and down.
@@ -193,16 +200,11 @@ mod tests {
         mut commands: Commands,
         time: Res<Time>,
         picture: Option<Res<crate::world::offscreen::Picture>>,
-        mut asked: Local<Option<Option<[f32; 4]>>>,
         mut taken: Local<(u32, f32)>,
         intent: Res<PlayerIntent>,
         mut camera: Single<&mut Transform, With<PlayerCamera>>,
     ) {
-        let asked = asked.get_or_insert_with(|| {
-            let all: Vec<f32> = std::env::var("MINDTIDE_OUTSIDE").ok()?.split(',').filter_map(|n| n.parse().ok()).collect();
-            all.try_into().ok()
-        });
-        let Some([far, round, up, every]) = *asked else { return };
+        let Some([far, round, up, every]) = asked() else { return };
         let turn = Quat::from_rotation_y(intent.yaw - round.to_radians()) * Quat::from_rotation_x(up.to_radians());
         if far > 0.0 {
             let middle = camera.translation - Vec3::Y * 0.75;
