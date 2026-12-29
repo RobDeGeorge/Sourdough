@@ -15,4 +15,8 @@
  {"name": "leaves_dusk", "hour": 20.0, "weather": "clear", "pos": [24, 9.5, 20], "target": [10, 8, 13]},
  {"name": "sky_fog", "hour": 23.5, "weather": "fog", "pos": [2, 4, -4], "target": [12, 16, 20]},
  {"name": "rain_night", "hour": 23.5, "weather": "rain", "pos": [-1.5, 2.9, 1.5], "target": [9, 7, 12]},
- {"name": "path_noon", "hour": 12.0, "weather": "clear", "pos": [-1.5, 2.9, 1.5], "target": [9, 7, 12]}]
+ {"name": "path_noon", "hour": 12.0, "weather": "clear", "pos": [-1.5, 2.9, 1.5], "target": [9, 7, 12]},
+ {"name": "rain_lamp", "hour": 23.5, "weather": "rain", "pos": [0.4, 3.6, -1.2], "target": [-2.05, 1.9, 0.96]},
+ {"name": "rain_woods_night", "hour": 23.5, "weather": "rain", "pos": [3.4, 6.4, 42], "target": [-3, 5.5, 66]},
+ {"name": "rain_camp", "hour": 23.5, "weather": "rain", "pos": [121, 9.6, 214], "target": [126, 8, 222]},
+ {"name": "rain_dusk", "hour": 20.0, "weather": "rain", "pos": [12.0, 7.6, 21.0], "target": [18.5, 7.6, 29.0]}]

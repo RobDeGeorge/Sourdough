@@ -17,7 +17,11 @@ use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::ShaderDefVal;
 
 use super::air::Air;
-use super::day::Now;
+use super::cellar::Bounce;
+use super::day::{Now, air_now};
+use super::origin::Origin;
+use super::painted::Unspared;
+use super::soft::Further;
 use crate::area::CurrentArea;
 
 /// The air as it is now, for the whole picture.
@@ -41,16 +45,20 @@ impl Plugin for GlowPlugin {
     }
 }
 
-fn tell(mut commands: Commands, area: Res<CurrentArea>, now: Res<Now>, glow: Option<ResMut<Glow>>) {
-    if !now.is_changed() && !area.is_changed() && glow.is_some() {
+fn tell(mut commands: Commands, area: Res<CurrentArea>, now: Res<Now>, (origin, further, unspared, cellar): (Res<Origin>, Res<Further>, Res<Unspared>, Res<Bounce>), glow: Option<ResMut<Glow>>, mut whose: Local<String>) {
+    if !now.is_changed() && !area.is_changed() && !origin.is_changed() && !cellar.is_changed() && glow.is_some() {
         return;
     }
-    let air = Air::at(&area, &now);
+    let air = air_now(&area, &now, &origin, &further, &unspared, &cellar);
     match glow {
-        // Lamps that somebody carries stay as they were told: `tell_the_air` in hand_lamp.rs.
-        Some(mut glow) if !area.is_changed() => glow.0.turn_to(&air),
+        // Lamps that somebody carries or has put down stay as they were told, as long as the place is the same one:
+        // `tell_the_air` in hand_lamp.rs speaks up only when one moves.
+        Some(mut glow) if *whose == area.id => glow.0.turn_to(&air),
         Some(mut glow) => glow.0 = air,
         None => commands.insert_resource(Glow(air)),
+    }
+    if *whose != area.id {
+        whose.clone_from(&area.id);
     }
 }
 

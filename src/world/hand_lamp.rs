@@ -236,7 +236,7 @@ const SAME_PLACE: f32 = 0.05;
 const WORTH_IT: f32 = 60.0;
 
 /// Which way direction `k` of a lamp's square goes: `directions` in reach.py.
-fn direction(k: usize) -> Vec3 {
+pub fn direction(k: usize) -> Vec3 {
     let side = LAMP_SIDE as f32;
     let a = ((k % LAMP_SIDE) as f32 + 0.5) / side * 2.0 - 1.0;
     let b = ((k / LAMP_SIDE) as f32 + 0.5) / side * 2.0 - 1.0;
