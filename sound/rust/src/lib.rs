@@ -30,10 +30,13 @@ pub mod packs {
     pub const RAIN: &[u8] = include_bytes!("../packs/rain.nspk");
     pub const WIND: &[u8] = include_bytes!("../packs/wind.nspk");
     pub const FIRE: &[u8] = include_bytes!("../packs/fire.nspk");
+    pub const SEA: &[u8] = include_bytes!("../packs/sea.nspk");
+    pub const STREAM: &[u8] = include_bytes!("../packs/stream.nspk");
+    pub const FALLS: &[u8] = include_bytes!("../packs/falls.nspk");
     pub const FOOTSTEPS: &[u8] = include_bytes!("../packs/footsteps.nspk");
 }
 
 pub use bank::{Bank, PackError};
 pub use mixer::{engine, Config, Control, Cue, Hearing, Listener, Mixer, Place, PlayError, SoundId};
 pub use space::Space;
-pub use voices::{CueKind, Fire, Motion, Rain, RainOn, Sound, Step, Surface, Wind};
+pub use voices::{CueKind, Falls, Fire, Motion, Rain, RainOn, Sea, Sound, Step, Stream, Surface, Wind};

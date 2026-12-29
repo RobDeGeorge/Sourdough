@@ -3,7 +3,7 @@ use nature_sound::*;
 
 fn bank() -> Bank {
     let mut b = Bank::new();
-    for p in ["rain", "wind", "fire", "footsteps"] {
+    for p in ["rain", "wind", "fire", "sea", "stream", "falls", "footsteps"] {
         b.add(&std::fs::read(format!("packs/{p}.nspk")).unwrap()).unwrap();
     }
     b
@@ -35,7 +35,7 @@ fn bright(x: &[f32]) -> f64 {
     let l: Vec<f32> = x.iter().step_by(2).copied().collect();
     rms(l.windows(2).map(|w| w[1] - w[0])) / rms(l.iter().copied())
 }
-const FIRE: Sound = Sound::Fire(Fire { size: 0.5, crackle: 0.6 });
+const FIRE: Sound = Sound::Fire(Fire { size: 0.5, crackle: 0.6, snaps: 1.0 });
 
 /// Without the background air, so that only the sounds are measured.
 const BARE: Config = Config { sample_rate: 48000, seed: 1, max_active: 32, max_sounds: 256, space: Space::OpenAir, air: 0.0, hearing: Hearing::Headphones };
@@ -288,7 +288,7 @@ fn a_stalled_game_or_audio_device_does_no_harm() {
 fn nonsense_from_the_game_is_harmless() {
     let (mut c, mut m) = start(Config { sample_rate: 0, max_active: 0, ..Config::default() });
     let nan = f32::NAN;
-    let id = c.play(Sound::Fire(Fire { size: nan, crackle: 1e30 }), Place { at: Some([nan; 3]), volume: nan, reach: 0.0, size: -1.0, blocked: 9.0 }).unwrap();
+    let id = c.play(Sound::Fire(Fire { size: nan, crackle: 1e30, snaps: nan }), Place { at: Some([nan; 3]), volume: nan, reach: 0.0, size: -1.0, blocked: 9.0 }).unwrap();
     let w = c.play(Sound::Walker(Step { pace: f32::INFINITY, weight: -5.0, ..Step::default() }), Place::at([0.0; 3]).volume(1e9)).unwrap();
     c.listener(Listener { at: [nan; 3], forward: [0.0; 3], up: [0.0; 3] });
     c.listener(Listener { at: [0.0; 3], forward: [0.0; 3], up: [0.0; 3] });
@@ -369,7 +369,7 @@ fn loud_scenes_are_turned_down_together_but_pops_do_not_dip_the_rest() {
     let go = |pops: bool| {
         let (mut c, mut m) = start(BARE);
         c.play(Sound::Wind(Wind::default()), Place::everywhere()).unwrap();
-        let f = c.play(Sound::Fire(Fire { size: 0.0, crackle: 0.0 }), Place::at([1.0, 0.0, 0.0]).volume(1.0)).unwrap();
+        let f = c.play(Sound::Fire(Fire { size: 0.0, crackle: 0.0, snaps: 1.0 }), Place::at([1.0, 0.0, 0.0]).volume(1.0)).unwrap();
         run(&mut c, &mut m, 1.0);
         let mut quiet = vec![];
         for _ in 0..10 {
@@ -471,4 +471,43 @@ fn water_is_made_of_bubbles_not_of_noise() {
     let (water, sand) = (ring(Surface::Water), ring(Surface::Sand));
     println!("water {water:.2}, sand {sand:.2}");
     assert!(water > 2.4 && water > sand * 1.15, "water {water}, sand {sand}");
+}
+
+#[test]
+fn a_wave_breaks_when_the_game_says() {
+    let sea = Sound::Sea(Sea { size: 0.6, period: 0.0, foam: 0.6 });
+    for due in [1.0, 4.0, 6.0] {
+        let (mut late, mut n) = (0.0, 0.0);
+        for seed in 0..6 {
+            let (mut c, mut m) = start(Config { seed, ..BARE });
+            let id = c.play(sea, Place::everywhere()).unwrap();
+            let still = run(&mut c, &mut m, 6.0);
+            c.wave(id, due, 0.9);
+            let wave = run(&mut c, &mut m, due + 5.0);
+            // half a second at a time: with no wave asked for there is none
+            let level = |x: &[f32]| x.chunks(48000).map(|x| rms(x.iter().copied())).collect::<Vec<_>>();
+            let (quiet, loud) = (level(&still[96000..]), level(&wave));
+            let (murmur, top) = (quiet.iter().cloned().fold(0.0, f64::max), loud.iter().cloned().fold(0.0, f64::max));
+            assert!(top > murmur * 2.0, "due {due}: the wave {top:.4}, the murmur {murmur:.4}");
+            late += loud.iter().position(|&x| x == top).unwrap() as f64 * 0.5 + 0.25 - due;
+            n += 1.0;
+        }
+        // the breaker is loudest when due; a second one follows it within 1.3 seconds and now and then is louder
+        assert!((-0.8..1.4).contains(&(late / n)), "due in {due} s: loudest {:.2} s after that", late / n);
+    }
+}
+
+#[test]
+fn a_fire_can_be_calmer_without_being_softer() {
+    let hear = |snaps: f32| {
+        let (mut c, mut m) = start(BARE);
+        c.play(Sound::Fire(Fire { snaps, ..Fire::default() }), Place::at([0.0, 0.0, -2.0]).volume(0.6)).unwrap();
+        run(&mut c, &mut m, 3.0);
+        let mut x: Vec<f32> = run(&mut c, &mut m, 12.0).iter().map(|x| x.abs()).collect();
+        x.sort_by(f32::total_cmp);
+        (x[x.len() / 2] as f64, x[x.len() - 1] as f64)
+    };
+    let ((bed, top), (calm_bed, calm_top)) = (hear(1.0), hear(0.0));
+    assert!(calm_top < top * 0.6, "snaps {top:.3} and calm {calm_top:.3}");
+    assert!((calm_bed / bed - 1.0).abs() < 0.15, "the fire itself {bed:.4} and calm {calm_bed:.4}");
 }

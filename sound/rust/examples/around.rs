@@ -30,7 +30,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let circle = |u: f32| [(u * 2.0 * PI).sin() * 2.5, -1.4, -(u * 2.0 * PI).cos() * 2.5];
     let over = |u: f32| [0.0, (u * PI).sin() * 2.5, -(u * PI).cos() * 2.5];
     part(&mut c, walk, 14.0, &circle);
-    part(&mut c, Sound::Fire(Fire { size: 0.4, crackle: 0.9 }), 10.0, &over);
+    part(&mut c, Sound::Fire(Fire { size: 0.4, crackle: 0.9, ..Fire::default() }), 10.0, &over);
     c.hearing(Hearing::Speakers);
     part(&mut c, walk, 14.0, &circle);
 

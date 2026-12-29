@@ -3,6 +3,7 @@
 const fs = require('fs'), path = require('path'), E = require('../engine.js'), OUT = path.join(__dirname, '../rust/tests/golden/'), EVERY = 61;
 const C = [['rain', 44100, 10, {}], ['rain', 48000, 10, { intensity: .9, drips: .6 }], ['rain', 44100, 8, { surface: 1 }], ['rain', 44100, 8, { surface: 2, intensity: .2 }], ['wind', 44100, 12, {}], ['wind', 48000, 12, { strength: 1, gusts: 1, whistle: .8, leaves: .9 }], ['fire', 44100, 10, {}], ['fire', 48000, 10, { size: 1, crackle: 1 }]];
 for (let s = 0; s < 6; s++) for (const shoes of [0, 1]) C.push(['footsteps', shoes ? 44100 : 48000, 6, { surface: s, shoes, pace: shoes ? 104 : 165, weight: shoes ? .6 : .9, gear: shoes ? .1 : .9 }]);
+C.push(['waves', 44100, 14, { gulls: 0 }], ['waves', 48000, 14, { gulls: 0, size: 1, period: 4, foam: 1 }], ['stream', 44100, 10, {}], ['stream', 48000, 10, { flow: 1, depth: 1 }], ['falls', 44100, 12, {}], ['falls', 48000, 12, { flow: 1, height: 1 }]);
 (async () => {
   await E.loadModels(require('../models.js')); const list = [];
   const save = (name, L, R) => { const n = Math.floor((L.length - 1) / EVERY) + 1, b = Buffer.alloc(n * 8); for (let i = 0; i < n; i++) { b.writeFloatLE(L[i * EVERY], i * 8); b.writeFloatLE(R[i * EVERY], i * 8 + 4); } fs.writeFileSync(OUT + name + '.f32', b); };

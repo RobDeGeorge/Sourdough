@@ -173,6 +173,7 @@ enum Command {
     Move(SoundId, Place),
     Step(SoundId, Step, f64),
     Pop(SoundId, f64),
+    Wave(SoundId, f64, f64),
     Stop(SoundId),
     Listen(Listener),
     Hearing(Hearing),
@@ -315,6 +316,14 @@ impl Control {
     pub fn pop(&mut self, id: SoundId, loudness: f32) {
         if self.waiting.is_empty() && loudness.is_finite() {
             let _ = self.out.push(Command::Pop(id, loudness.clamp(0.0, 1.0) as f64));
+        }
+    }
+
+    /// A wave of a [`Sound::Sea`] is loudest in `due` seconds. Three or four seconds of warning let it swell in full.
+    /// `size` is 0..1. With `period` at 0 these are the only waves there are.
+    pub fn wave(&mut self, id: SoundId, due: f64, size: f32) {
+        if self.waiting.is_empty() && due.is_finite() && size.is_finite() {
+            let _ = self.out.push(Command::Wave(id, due.clamp(0.0, 30.0), size.clamp(0.0, 1.0) as f64));
         }
     }
 
@@ -624,6 +633,14 @@ impl Mixer {
                     if let Some(e) = self.find(id) {
                         if e.awake {
                             e.voice.pop(0.0, a);
+                        }
+                    }
+                }
+                Command::Wave(id, due, size) => {
+                    if let Some(e) = self.find(id) {
+                        if e.awake {
+                            let Emitter { voice, sound, .. } = e;
+                            voice.wave(sound, due, size);
                         }
                     }
                 }
