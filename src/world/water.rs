@@ -323,3 +323,25 @@ fn pour_sea(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::geometry::scenes;
+    use crate::world::surf::Calm;
+
+    #[test]
+    fn the_sea_is_poured_once_whatever_else_comes() {
+        let mut app = scenes::app();
+        app.init_asset::<OceanMaterial>().init_resource::<Surf>().add_observer(pour_sea);
+        scenes::come(&mut app, true);
+        let first = app.world().resource::<SeaPaint>().0.id();
+        // As `tiles.rs` does it, once the land is there.
+        app.world_mut().resource_mut::<Surf>().calm = serde_json::from_str::<Calm>(r#"{"step": 8.0, "open": [0, 0, 0, 0]}"#).unwrap();
+        scenes::come(&mut app, false);
+        assert_eq!(app.world().resource::<Assets<OceanMaterial>>().len(), 1, "a creature poured a second sea");
+        assert_eq!(app.world().resource::<SeaPaint>().0.id(), first);
+        let known = format!("{:?}", app.world().resource::<Surf>().calm);
+        assert_ne!(known, format!("{:?}", Calm::default()), "a creature wiped out where the waves are");
+    }
+}
