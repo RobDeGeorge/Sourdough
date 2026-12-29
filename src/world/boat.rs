@@ -228,6 +228,14 @@ pub fn moor(commands: &mut Commands, object: Entity, at: Transform, bounds: Aabb
 /// of the surf in.
 const LID: f32 = 0.44;
 
+/// How high the ground under bow, middle and stern holds her over still water, and how far it tips her bow up. Below 0 it
+/// does not touch her, and an end without ground is borne by the water: taken for a hole, it had her stand on her nose.
+fn lies(fore: f32, middle: f32, aft: f32, half: f32) -> (f32, f32) {
+    let (bow, stern) = (fore.max(0.0), aft.max(0.0));
+    let ends = if bow.max(stern) > 0.0 { (bow + stern) * 0.5 } else { fore.max(aft) };
+    (middle.max(ends).max(-0.5), ((bow - stern) / (1.4 * half)).clamp(-0.35, 0.35))
+}
+
 /// How much higher she must ride for no crest to come over her lid, `level` being the water at a place in her.
 fn swamped(turn: Quat, lift: f32, half: Vec3, level: impl Fn(Vec3) -> f32) -> f32 {
     let mut most = 0.0f32;
@@ -544,7 +552,7 @@ fn row(
             boat.vel *= holds;
             boat.spin *= holds;
         }
-        let level = level + boat.aground;
+        let level = level + boat.aground.max(0.0);
 
         // Feel outwards from the keel all round the hull.
         let feeler = 0.12;
@@ -693,9 +701,11 @@ fn ride(
         boat.pace += ((want - boat.lean) * stiff - boat.pace * Vec3::new(2.4, 1.4, 1.1)) * dt;
         boat.lean += boat.pace * dt;
         // The springs are slow for the steep front of a breaker: it lifts her at once, or it would run through her.
-        let over = swamped(at.rotation, boat.lean.x + boat.aground, boat.half, |local| level(local));
+        // On the ground or on the water, whichever is higher: added up, a wave on the beach had her hang in the air.
+        let ride = boat.lean.x.max(boat.aground);
+        let over = swamped(at.rotation, ride, boat.half, |local| level(local));
         if over > 0.0 {
-            boat.lean.x += over;
+            boat.lean.x = ride + over;
             boat.pace.x = boat.pace.x.max(0.0);
         }
         // Left alone, it drifts about on its rope.
@@ -703,10 +713,10 @@ fn ride(
         let sway = Vec3::new((t * 0.31).sin() * 0.05, 0.0, (t * 0.23 + 1.0).sin() * 0.06) * slack;
         // Aground she heels over onto one side.
         let rested = (boat.aground / 0.10).clamp(0.0, 1.0);
-        at.translation = boat.place + sway + Vec3::Y * (boat.lean.x + sea.tide.height + boat.aground);
+        at.translation = boat.place + sway + Vec3::Y * (boat.lean.x.max(boat.aground) + sea.tide.height);
         // When the tide goes out from under her she settles on the bottom.
         // Looked for from just above the keel, so a dock overhead is not a floor.
-        let above = 0.25 + boat.aground;
+        let above = 0.25 + boat.aground.max(0.0);
         // Nor is whoever stands in her: she took their feet for a sandbank and climbed up on them, higher and higher.
         let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(LayerMask::DEFAULT);
         // How far the ground under a place would lift the keel there.
@@ -715,11 +725,10 @@ fn ride(
             space.cast_ray(from, Dir3::NEG_Y, 4.0, true, &filter).map_or(-3.0, |h| from.y - h.distance - rest + boat.draught)
         };
         let (fore, aft) = (bed(-z * 0.7), bed(z * 0.7));
-        let held = bed(0.0).max((fore + aft) * 0.5).max(0.0);
+        let (held, slope) = lies(fore, bed(0.0), aft, z);
         // Resting on the slope, she lies along it.
         let rests = (boat.aground / 0.10).clamp(0.0, 1.0);
-        let slope = ((fore - aft) / (1.4 * z)).clamp(-0.35, 0.35);
-        boat.lie += (slope * 0.7 * rests - boat.lie) * (1.0 - (-2.0 * dt).exp());
+        boat.lie += (slope * rests - boat.lie) * (1.0 - (-2.0 * dt).exp());
         boat.aground += (held - boat.aground).clamp(-0.6 * dt, 0.6 * dt);
         at.rotation = way * Quat::from_euler(EulerRot::YXZ, (t * 0.19).sin() * 0.03 * slack, boat.lean.y * (1.0 - boat.lie.abs().min(0.1) * 9.0) + boat.lie, boat.lean.z + 0.10 * rested);
         if mine {
@@ -796,6 +805,18 @@ mod tests {
             from: Vec3::ZERO,
             seated: 1.0,
         }
+    }
+
+    #[test]
+    fn an_end_without_ground_lies_on_the_water() {
+        // The middle just touches, both ends hang over deep water: level.
+        assert_eq!(lies(-3.0, 0.1, -2.0, 1.9), (0.1, 0.0));
+        // Bow on the beach, stern afloat: the stern stays at the water.
+        let (up, slope) = lies(0.4, 0.1, -3.0, 1.9);
+        assert!((up - slope * 1.9 * 0.7).abs() < 1e-5 && slope > 0.0, "{up} {slope}");
+        // Afloat, nothing holds her up, also in the trough of a wave.
+        assert!(lies(-3.0, -3.0, -3.0, 1.9).0 < -0.4);
+        assert!((lies(0.001, -3.0, -3.0, 1.9).0 - lies(-0.001, -3.0, -3.0, 1.9).0).abs() < 0.01, "no jerk when she touches");
     }
 
     #[test]
