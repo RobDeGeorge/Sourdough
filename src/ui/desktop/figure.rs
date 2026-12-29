@@ -107,8 +107,6 @@ const HATTED: [(&str, &str, &str, Vec3, f32); 5] = [
     ("straw_hat", "Hat_Straw", "hat-straw", Vec3::new(0.52, 0.38, 0.18), 0.90),
     ("souwester", "Hat_Souwester", "hat-souwester", Vec3::new(0.42, 0.24, 0.035), 0.42),
 ];
-/// Hair that falls out from under a hat; all other has no room there and is seen only as it is painted on the skin.
-const FALLS: [&str; 1] = ["pony"];
 const LEATHER: Vec3 = Vec3::new(0.105, 0.046, 0.019);
 /// What bare hands were painted in, to be anybody's.
 const HAND: Vec3 = Vec3::splat(0.4);
@@ -117,10 +115,12 @@ const HAIR: Vec3 = Vec3::new(0.115, 0.07, 0.045);
 /// Hair and beards whose hairs are painted: which, its name in its file, what the file is called after the head, the picture
 /// of its hairs, and how much more of them there are than its points can say. Locks are ribbons (blender/people/kit/curls.py),
 /// most other hair ones that lie on the skin (lying.py). Beards are painted into the skin alone (beardskin.py).
-const PAINTED: [(&str, &str, &str, &str, f32); 4] = [
+const PAINTED: [(&str, &str, &str, &str, f32); 5] = [
     ("loose", "Hair_Loose", "loose", "strands", 1.0),
     ("crop", "Hair_Crop", "lying-crop", "streaks", 1.7),
     ("pony", "Hair_Pony", "lying-pony", "streaks", 1.7),
+    // From under a hat, at the nape (ponylow.py): `dressed` puts it on, the page offers it to nobody.
+    ("ponylow", "Hair_Pony", "lying-ponylow", "streaks", 1.7),
     ("back", "Hair_Back", "lying-back", "streaks", 1.7),
 ];
 
@@ -308,8 +308,9 @@ pub(super) fn dressed(who: &Person, lost: bool) -> Person {
     if painted(&who.cut) {
         who.cut = "curls".into();
     }
-    if HATTED.iter().any(|h| h.0 == who.hat.is) && !FALLS.contains(&who.cut.as_str()) {
-        who.cut = "shaved".into();
+    // There is no room under a hat: hair is seen as it is painted on the skin, and a ponytail hangs lower.
+    if HATTED.iter().any(|h| h.0 == who.hat.is) {
+        who.cut = if who.cut == "pony" { "ponylow" } else { "shaved" }.into();
     }
     if painted(&who.beard) {
         who.beard = "none".into();
@@ -764,7 +765,7 @@ mod tests {
     #[test]
     fn short_hair_has_no_room_under_a_hat() {
         let who = |cut: &str, hat: &str| Person { cut: cut.into(), hat: Garment { is: hat.into(), dye: None, worn: 0.5 }, ..default() };
-        assert_eq!((dressed(&who("crop", "felt_hat"), false).cut, dressed(&who("crop", "no_hat"), false).cut, dressed(&who("pony", "beanie"), false).cut), ("shaved".to_string(), "crop".to_string(), "pony".to_string()));
+        assert_eq!((dressed(&who("crop", "felt_hat"), false).cut, dressed(&who("crop", "no_hat"), false).cut, dressed(&who("pony", "beanie"), false).cut), ("shaved".to_string(), "crop".to_string(), "ponylow".to_string()));
         assert!(pieces(&who("crop", "straw_hat")).iter().any(|p| p.called == "Hat_Straw"));
     }
 

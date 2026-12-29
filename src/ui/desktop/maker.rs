@@ -491,6 +491,11 @@ fn setup(mut commands: Commands, figure: &Figure) {
     }
 }
 
+/// Taken with `scripts/zion people` from three quarters, and cut to the head.
+fn look_picture(look: &Person) -> String {
+    format!("things/people/looks/{}.jpg", look.name.to_lowercase().replace(' ', "_"))
+}
+
 fn button(commands: &mut Commands, into: Entity, press: Press, says: &str, main: bool, high: f32) {
     commands.spawn((
         ChildOf(into),
@@ -912,7 +917,20 @@ fn lay_out(mut commands: Commands, assets: Res<AssetServer>, draft: Res<Draft>, 
                             button(&mut commands, into, Press::Remove, "Remove", false, 28.0);
                         }
                     }
-                    Offer::Looks => looks().iter().enumerate().for_each(|(k, l)| button(&mut commands, into, Press::Pick(pick, k), &l.name, false, 28.0)),
+                    Offer::Looks => {
+                        for (k, look) in looks().iter().enumerate() {
+                            commands.spawn((
+                                ChildOf(into),
+                                Press::Pick(pick, k),
+                                BorderColor::from(rim()),
+                                Node { width: px(76), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, padding: UiRect::bottom(px(2)), border: UiRect::all(px(1.5)), ..default() },
+                                children![
+                                    (ImageNode::new(assets.load(look_picture(look))), Node { width: px(66), height: px(66), ..default() }),
+                                    (Text::new(&look.name), font(12.0), TextColor(pearl()), TextLayout::no_wrap())
+                                ],
+                            ));
+                        }
+                    }
                     Offer::Builds => BUILDS.iter().enumerate().for_each(|(k, b)| button(&mut commands, into, Press::Pick(pick, k), b.0, false, 28.0)),
                     Offer::Heads => {
                         for (k, head) in HEADS.iter().enumerate() {
@@ -921,7 +939,7 @@ fn lay_out(mut commands: Commands, assets: Res<AssetServer>, draft: Res<Draft>, 
                                 Press::Pick(pick, k),
                                 BorderColor::from(rim()),
                                 Node { width: px(100), height: px(100), border: UiRect::all(px(2)), ..default() },
-                                children![(ImageNode::new(assets.load(format!("things/people/{}.jpg", head.id))), Node { width: percent(100), height: percent(100), ..default() })],
+                                children![(ImageNode::new(assets.load(format!("things/people/page/{}.jpg", head.id))), Node { width: percent(100), height: percent(100), ..default() })],
                             ));
                         }
                     }
@@ -984,6 +1002,15 @@ fn fill(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn there_is_a_picture_of_everybody_to_begin_from() {
+        let all = looks().iter().map(look_picture).chain(HEADS.iter().map(|h| format!("things/people/page/{}.jpg", h.id)));
+        for picture in all {
+            let (wide, high) = image::image_dimensions(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(&picture)).unwrap();
+            assert!(wide == high && wide >= 200, "{picture}");
+        }
+    }
 
     fn draft() -> Draft {
         Draft { folk: Folk { who: 0, all: vec![Person::default()] }, ..default() }

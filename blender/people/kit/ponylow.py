@@ -1,0 +1,19 @@
+"""The ponytail as it hangs from under a hat: python3 ponylow.py <who>  makes <who>-lying-ponylow.glb out of <who>-lying-pony.glb.
+Only the tail stays, moved down and forward so that it comes from the nape; what lies on the head is under the hat, painted. No Blender."""
+import json, pathlib, struct, sys; import numpy as np
+W = pathlib.Path(__file__).resolve().parents[3] / "assets/things/people/page"; WHO = sys.argv[1]
+def load(name):
+    d = bytearray((W / name).read_bytes()); n = struct.unpack("<I", d[12:16])[0]; g = json.loads(d[20:20 + n]); p = g["meshes"][0]["primitives"][0]
+    def view(i, wide, kind): a = g["accessors"][i]; v = g["bufferViews"][a["bufferView"]]; t = np.dtype(kind); return np.ndarray((a["count"], wide), t, d, 28 + n + v.get("byteOffset", 0) + a.get("byteOffset", 0), (v.get("byteStride", wide * t.itemsize), t.itemsize))
+    return d, n, g, p, view(p["attributes"]["POSITION"], 3, "<f4"), view(p["indices"], 1, {5123: "<u2", 5125: "<u4"}[g["accessors"][p["indices"]]["componentType"]])
+d, n, g, p, P, I = load(f"{WHO}-lying-pony.glb"); H = load(f"{WHO}.glb")[4].astype(float); T = I.astype(int).reshape(-1, 3); lab = np.arange(len(P))
+while True:
+    m = lab[T].min(1); new = lab.copy(); [np.minimum.at(new, T[:, i], m) for i in range(3)]; new = new[new]
+    if (new == lab).all(): break
+    lab = new
+back = lambda lo, hi: H[(H[:, 1] > lo) & (H[:, 1] < hi) & (np.abs(H[:, 0]) < .02), 2].max()   # +z is behind
+skin = np.array([back(y - .008, y + .008) for y in np.arange(1.50, 1.70, .01)]); off = P[:, 2] - np.interp(P[:, 1], np.arange(1.50, 1.70, .01), skin)
+tail = np.zeros(len(P), bool); tail[np.unique(lab[(P[:, 1] < 1.60) & (off > .012) & (np.abs(P[:, 0]) < .05)])] = True; keep = T[tail[lab[T[:, 0]]]]; mine = np.unique(keep)
+top = P[mine, 1].max(); at = P[mine][P[mine, 1] > top - .02].mean(0); low = 1.578; to = np.array((0, low, back(low - .01, low + .01) + .004)); print(WHO, "tail", len(keep), "of", len(T), "triangles; from", at.round(3), "to", to.round(3))
+P[mine] += (to - np.array((at[0], top, at[2]))).astype("f4"); I[:len(keep) * 3, 0] = keep.ravel(); g["accessors"][p["indices"]]["count"] = len(keep) * 3; a = g["accessors"][p["attributes"]["POSITION"]]; a["min"], a["max"] = P.min(0).tolist(), P.max(0).tolist()
+js = json.dumps(g, separators=(",", ":")).encode(); js += b" " * (-len(js) % 4); out = d[:12] + struct.pack("<I4s", len(js), b"JSON") + js + d[20 + n:]; out[8:12] = struct.pack("<I", len(out)); (W / f"{WHO}-lying-ponylow.glb").write_bytes(out)
