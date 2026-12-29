@@ -2429,10 +2429,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         if surface.kind.w == 13.0 && indoors == 6 {
             // Down there the lamp far behind one draws his head and shoulders, thinly; the rest of him stays in the dark.
             let n = in.world_normal * inverseSqrt(max(dot(in.world_normal, in.world_normal), 0.0001));
+            // On his bare face it would wash out the dark round his eyes.
+            let furry = select(0.12, 1.0, (pbr.material.flags & STANDARD_MATERIAL_FLAGS_ALPHA_MODE_RESERVED_BITS) == STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK);
             let to_lamp = normalize(CELLAR_LAMP + vec3<f32>(0.0, 1.2, 0.0) - from_hatch(p));
             let edge = pow(1.0 - min(abs(dot(n, pbr.V)), 1.0), 2.4);
             let lit = smoothstep(-0.35, 0.8, dot(n, to_lamp) + 0.6 * n.y) * smoothstep(-2.9, -2.1, from_hatch(p).y);
-            out.color = vec4<f32>(out.color.rgb + vec3<f32>(1.0, 0.62, 0.30) * fract(cellar_says()) * edge * lit * CELLAR_EDGE, out.color.a);
+            out.color = vec4<f32>(out.color.rgb + vec3<f32>(1.0, 0.62, 0.30) * fract(cellar_says()) * edge * lit * CELLAR_EDGE * furry, out.color.a);
         }
         if surface.kind.w == 13.0 && indoors < 0 {
             // The werewolf by night, or nobody could tell him from the wood: moonlight in the tips of his fur, along his
