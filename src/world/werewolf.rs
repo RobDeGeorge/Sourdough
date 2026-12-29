@@ -7,8 +7,10 @@
 use avian3d::prelude::*;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::gltf::Gltf;
+use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::prelude::*;
+use bevy::render::render_resource::TextureFormat;
 use bevy::world_serialization::WorldInstanceReady;
 use serde::Deserialize;
 
@@ -369,6 +371,7 @@ struct Wolf {
     warm: u32,
     share: [f32; 3],
     time: f32,
+    combed: bool,
 }
 
 #[derive(Component)]
@@ -390,7 +393,7 @@ impl Plugin for WerewolfPlugin {
             .add_observer(whole)
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Wolf>())
             .add_systems(OnEnter(AppState::Building), send_for)
-            .add_systems(Update, (come, live, pose, shine).chain().run_if(resource_exists::<Wolf>.and_then(resource_exists::<CurrentArea>).and_then(in_state(AppState::Playing))));
+            .add_systems(Update, (come, comb, live, pose, shine).chain().run_if(resource_exists::<Wolf>.and_then(resource_exists::<CurrentArea>).and_then(in_state(AppState::Playing))));
     }
 }
 
@@ -398,7 +401,7 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
     if area.id != "island_cove" || !switches.on("werewolf") {
         return;
     }
-    commands.insert_resource(Wolf { file: assets.load(FILE), he: He::new(FIRST), trunks: vec![], look: 0.0, warm: 0, share: [1.0, 0.0, 0.0], time: 0.0 });
+    commands.insert_resource(Wolf { file: assets.load(FILE), he: He::new(FIRST), trunks: vec![], look: 0.0, warm: 0, share: [1.0, 0.0, 0.0], time: 0.0, combed: false });
 }
 
 /// Seconds until he may come for the first time. Pictures and walks of others are not disturbed; one that wants him says so.
@@ -413,6 +416,57 @@ fn come(mut commands: Commands, wolf: Res<Wolf>, gltfs: Res<Assets<Gltf>>, here:
     {
         commands.spawn((InArea, Name::new("Werewolf"), Werewolf, WorldAssetRoot(scene.clone()), Transform::from_xyz(0.0, -400.0, 0.0), Visibility::Hidden));
     }
+}
+
+/// Seen from further off than an arm's length a strand is thinner than a dot of the screen, and his fur sparkles. So his
+/// pictures get smaller copies of themselves, once, in which the holes between the strands take as much room as before.
+fn comb(mut wolf: ResMut<Wolf>, assets: Res<AssetServer>, mut images: ResMut<Assets<Image>>) {
+    if wolf.combed || !assets.is_loaded_with_dependencies(&wolf.file) {
+        return;
+    }
+    wolf.combed = true;
+    let his: Vec<_> = images.ids().filter(|id| assets.get_path(*id).is_some_and(|p| p.path() == std::path::Path::new(FILE))).collect();
+    for id in his {
+        let Some(mut image) = images.get_mut(id) else { continue };
+        let (wide, high) = (image.width() as usize, image.height() as usize);
+        let plain = matches!(image.texture_descriptor.format, TextureFormat::Rgba8UnormSrgb | TextureFormat::Rgba8Unorm);
+        let Some(data) = image.data.as_mut().filter(|d| plain && d.len() == wide * high * 4) else {
+            warn!("a picture of the werewolf stays without smaller copies");
+            continue;
+        };
+        let levels = smaller(data, wide, high);
+        image.texture_descriptor.mip_level_count = levels;
+        image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor { address_mode_u: ImageAddressMode::Repeat, address_mode_v: ImageAddressMode::Repeat, anisotropy_clamp: 4, ..ImageSamplerDescriptor::linear() });
+    }
+}
+
+/// Adds each picture at half the size behind the one before, down to a single dot, and says how many there are.
+fn smaller(data: &mut Vec<u8>, mut wide: usize, mut high: usize) -> u32 {
+    let mut last: Vec<[f32; 4]> = data.chunks_exact(4).map(|p| [0, 1, 2, 3].map(|k| p[k] as f32 / 255.0)).collect();
+    let cover = last.iter().filter(|p| p[3] > 0.5).count() as f32 / last.len() as f32;
+    let mut levels = 1;
+    while wide > 1 || high > 1 {
+        let (w, h) = ((wide / 2).max(1), (high / 2).max(1));
+        let mut next = vec![[0.0; 4]; w * h];
+        for (i, to) in next.iter_mut().enumerate() {
+            let (x, y) = (i % w * 2, i / w * 2);
+            let four = [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)].map(|(x, y)| last[y.min(high - 1) * wide + x.min(wide - 1)]);
+            let alpha: f32 = four.iter().map(|p| p[3]).sum();
+            // What cannot be seen lends no colour. Squares, for light is added and not its numbers.
+            let much = |p: &[f32; 4]| if alpha > 0.0 { p[3] / alpha } else { 0.25 };
+            for k in 0..3 {
+                to[k] = four.iter().map(|p| p[k] * p[k] * much(p)).sum::<f32>().sqrt();
+            }
+            to[3] = alpha / 4.0;
+        }
+        let mut alphas: Vec<f32> = next.iter().map(|p| p[3]).collect();
+        alphas.sort_by(f32::total_cmp);
+        let edge = alphas[(((1.0 - cover) * alphas.len() as f32) as usize).min(alphas.len() - 1)].max(0.05);
+        let more = if cover < 0.999 { 0.5 / edge } else { 1.0 };
+        data.extend(next.iter().flat_map(|p| [p[0], p[1], p[2], p[3] * more].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)));
+        (last, wide, high, levels) = (next, w, h, levels + 1);
+    }
+    levels
 }
 
 /// Limbs reach out of the box of the shape at rest, so what is out of view cannot be told by it.
@@ -730,6 +784,18 @@ mod tests {
             }
         }
         panic!("still there: {he:?}");
+    }
+
+    #[test]
+    fn small_copies_of_his_fur_are_as_thick_as_the_large_one() {
+        // Strands two dots wide, with holes of six between them.
+        let mut data: Vec<u8> = (0..64 * 64).flat_map(|i| [120, 120, 120, if i % 8 < 2 { 255 } else { 0 }]).collect();
+        assert_eq!(smaller(&mut data, 64, 64), 7);
+        assert_eq!(data.len(), 4 * (64 * 64 + 32 * 32 + 16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1));
+        let half = &data[64 * 64 * 4..][..32 * 32 * 4];
+        let cover = half.chunks_exact(4).filter(|p| p[3] >= 127).count() as f32 / 1024.0;
+        assert!((0.2..0.35).contains(&cover), "{cover}");
+        assert!(half.chunks_exact(4).filter(|p| p[3] > 0).all(|p| p[0].abs_diff(120) < 2));
     }
 
     #[test]
