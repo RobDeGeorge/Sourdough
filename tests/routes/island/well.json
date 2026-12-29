@@ -18,8 +18,8 @@
   {
    "name": "onto the first step inside",
    "to": [
-    162.27,
-    133.58
+    162.08,
+    133.88
    ],
    "expect": "reach",
    "height": 1.22
@@ -27,17 +27,25 @@
   {
    "name": "down along the wall",
    "to": [
-    161.13,
-    133.2
+    160.22,
+    133.42
    ],
    "expect": "reach",
    "through": [
     [
-     161.68,
-     133.3
+     161.81,
+     133.43
+    ],
+    [
+     161.35,
+     133.31
+    ],
+    [
+     160.88,
+     133.28
     ]
    ],
-   "height": 0.37
+   "height": 0.0
   },
   {
    "name": "into the water",
