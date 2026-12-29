@@ -1,0 +1,255 @@
+//! The looking glasses in the house. An eye stands as far behind the glass as one stands before it, and sees the room
+//! through the pane and nothing beside it: what is drawn a second time is only what the glass shows. It draws only while
+//! one stands in front of it, near by; from further off the painted pane from Blender is enough. Switch `mirrors`.
+
+use bevy::camera::visibility::RenderLayers;
+use bevy::camera::{CameraProjection, CameraUpdateSystems, Exposure, Hdr, RenderTarget, SubCameraView};
+use bevy::core_pipeline::tonemapping::Tonemapping;
+use bevy::light::NotShadowCaster;
+use bevy::math::Vec3A;
+use bevy::prelude::*;
+use bevy::render::render_resource::{AsBindGroup, TextureFormat};
+use bevy::render::view::NoIndirectDrawing;
+use bevy::shader::ShaderRef;
+use bevy::transform::TransformSystems;
+
+use super::origin::Origin;
+use crate::area::{CurrentArea, InArea};
+use crate::player::{CameraSystems, PlayerCamera};
+use crate::switches::Switches;
+
+/// The middle of each pane in the land, and how wide and high it is (`basin_mirror` and `visitor_mirror` in furnish.py).
+const PANES: [(Vec3, Vec2); 2] = [(Vec3::new(19.472, 8.41, 35.821), Vec2::new(0.340, 0.460)), (Vec3::new(25.2066, 8.325, 35.8518), Vec2::new(0.330, 0.450))];
+/// Where they hang.
+const AREA: &str = "island_cove";
+/// Both hang on walls that look this way.
+const OUT: Vec3 = Vec3::new(0.9945, 0.0, -0.1045);
+/// In front of the painted pane, which is 3 mm thick on this side.
+const OFF: f32 = 0.005;
+/// From so far one sees oneself in it, and from a little nearer wholly.
+const SEEN: f32 = 3.6;
+const FADES: f32 = 0.6;
+const DOTS: UVec2 = UVec2::new(576, 780);
+
+/// What an eye sees through a pane that it looks at squarely, though not from its middle. In metres at the pane.
+#[derive(Clone, Debug)]
+struct Pane {
+    /// How far off the pane is.
+    far: f32,
+    /// Its edges, from the point straight ahead: left and lower, right and upper.
+    low: Vec2,
+    high: Vec2,
+    end: f32,
+}
+
+impl CameraProjection for Pane {
+    fn get_clip_from_view(&self) -> Mat4 {
+        let (size, sum) = (self.high - self.low, self.high + self.low);
+        Mat4::from_cols(
+            Vec4::new(2.0 * self.far / size.x, 0.0, 0.0, 0.0),
+            Vec4::new(0.0, 2.0 * self.far / size.y, 0.0, 0.0),
+            Vec4::new(sum.x / size.x, sum.y / size.y, 0.0, -1.0),
+            Vec4::new(0.0, 0.0, self.far, 0.0),
+        )
+    }
+
+    fn get_clip_from_view_for_sub(&self, _: &SubCameraView) -> Mat4 {
+        self.get_clip_from_view()
+    }
+
+    fn update(&mut self, _: f32, _: f32) {}
+
+    fn far(&self) -> f32 {
+        self.end
+    }
+
+    fn get_frustum_corners(&self, z_near: f32, z_far: f32) -> [Vec3A; 8] {
+        let at = |z: f32, x: f32, y: f32| (Vec2::new(x, y) * (z.abs() / self.far)).extend(z).to_vec3a();
+        let four = |z: f32| [at(z, self.high.x, self.low.y), at(z, self.high.x, self.high.y), at(z, self.low.x, self.high.y), at(z, self.low.x, self.low.y)];
+        let ([a, b, c, d], [e, f, g, h]) = (four(z_near), four(z_far));
+        [a, b, c, d, e, f, g, h]
+    }
+}
+
+/// The eye behind a pane at `mid` that looks towards `out`, for one who stands at `eye`. None from behind.
+fn behind(mid: Vec3, size: Vec2, out: Vec3, eye: Vec3, end: f32) -> Option<(Transform, Pane)> {
+    let far = (eye - mid).dot(out);
+    if far < 0.02 {
+        return None;
+    }
+    let at = Transform::from_translation(eye - out * 2.0 * far).looking_to(out, Vec3::Y);
+    let to = (at.rotation.inverse() * (mid - at.translation)).xy();
+    Some((at, Pane { far, low: to - size / 2.0, high: to + size / 2.0, end }))
+}
+
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+struct MirrorMaterial {
+    /// How wide and high the pane is, in metres; z: how much of the glass is there, 0 to 1.
+    #[uniform(0)]
+    pane: Vec4,
+    #[texture(1)]
+    #[sampler(2)]
+    seen: Handle<Image>,
+}
+
+impl Material for MirrorMaterial {
+    fn fragment_shader() -> ShaderRef {
+        "shaders/mirror.wesl".into()
+    }
+
+    fn alpha_mode(&self) -> AlphaMode {
+        AlphaMode::Blend
+    }
+}
+
+#[derive(Component)]
+struct Glass(usize);
+
+/// One for all: nobody stands before two of them.
+#[derive(Component)]
+struct Eye;
+
+pub struct MirrorPlugin;
+
+impl Plugin for MirrorPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(MaterialPlugin::<MirrorMaterial>::default())
+            .add_systems(Update, hang.run_if(resource_exists::<CurrentArea>))
+            .add_systems(PostUpdate, look.after(CameraSystems).before(CameraUpdateSystems).before(TransformSystems::Propagate));
+    }
+}
+
+/// Which pane one stands before, and how far off.
+fn before(eye: Vec3, off: Vec3) -> Option<(usize, f32)> {
+    (0..PANES.len())
+        .map(|i| (i, eye - PANES[i].0 - off))
+        .filter(|(_, to)| to.dot(OUT) > 0.02 && to.length() < SEEN)
+        .map(|(i, to)| (i, to.length()))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+}
+
+fn off(origin: &Origin) -> Vec3 {
+    let off = origin.here(IVec2::ZERO);
+    Vec3::new(off.x, 0.0, off.y)
+}
+
+/// Not before somebody comes near one: a camera costs something even when it draws nothing.
+fn hang(
+    mut commands: Commands,
+    (origin, switches, area): (Res<Origin>, Res<Switches>, Res<CurrentArea>),
+    there: Query<(), With<Glass>>,
+    player: Option<Single<(&Transform, Option<&Exposure>), With<PlayerCamera>>>,
+    (mut meshes, mut images, mut paints): (ResMut<Assets<Mesh>>, ResMut<Assets<Image>>, ResMut<Assets<MirrorMaterial>>),
+) {
+    let Some(player) = player else { return };
+    // Without a body of one's own the glass would show the room and nobody in it.
+    if !there.is_empty() || area.id != AREA || !switches.on("mirrors") || !switches.on("own_body") || before(player.0.translation, off(&origin)).is_none() {
+        return;
+    }
+    let seen = images.add(Image::new_target_texture(DOTS.x, DOTS.y, TextureFormat::Rgba16Float, None));
+    let mut eye = commands.spawn((
+        InArea,
+        Eye,
+        Camera3d::default(),
+        Camera { order: -12, is_active: false, ..default() },
+        RenderTarget::Image(seen.clone().into()),
+        (Hdr, Tonemapping::None, Msaa::Off),
+        player.1.copied().unwrap_or_default(),
+        crate::player::light_grid(),
+        RenderLayers::from_layers(&[0, super::lights::OTHERS]),
+    ));
+    if super::blocks::lists(&switches) {
+        eye.insert(NoIndirectDrawing);
+    }
+    for (i, (_, size)) in PANES.iter().enumerate() {
+        let paint = paints.add(MirrorMaterial { pane: size.extend(0.0).extend(0.0), seen: seen.clone() });
+        commands.spawn((InArea, Glass(i), Mesh3d(meshes.add(Rectangle::from_size(*size))), MeshMaterial3d(paint), NotShadowCaster, Visibility::Hidden));
+    }
+}
+
+fn look(
+    origin: Res<Origin>,
+    player: Option<Single<(&Transform, &Projection), With<PlayerCamera>>>,
+    mut glasses: Query<(&Glass, &mut Transform, &mut Visibility, &MeshMaterial3d<MirrorMaterial>), (Without<PlayerCamera>, Without<Eye>)>,
+    eye: Option<Single<(&mut Transform, &mut Projection, &mut Camera), (With<Eye>, Without<PlayerCamera>)>>,
+    mut paints: ResMut<Assets<MirrorMaterial>>,
+) {
+    let (Some(player), Some(eye)) = (player, eye) else { return };
+    let (me, lens) = *player;
+    let (mut place, mut pane, mut draws) = eye.into_inner();
+    let off = off(&origin);
+    // Not while it hangs behind one's back.
+    let one = before(me.translation, off).filter(|(i, far)| *far < 0.6 || me.forward().angle_between(PANES[*i].0 + off - me.translation) < 1.35);
+    draws.is_active = one.is_some();
+    for (glass, mut at, mut shown, paint) in &mut glasses {
+        let mine = one.filter(|(i, _)| *i == glass.0);
+        shown.set_if_neq(if mine.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+        let Some((i, far)) = mine else { continue };
+        let (mid, size) = (PANES[i].0 + off + OUT * OFF, PANES[i].1);
+        at.set_if_neq(Transform::from_translation(mid).looking_to(-OUT, Vec3::Y));
+        if let Some((stands, through)) = behind(mid, size, OUT, me.translation, lens.far()) {
+            *place = stands;
+            *pane = Projection::custom(through);
+        }
+        let there = ((SEEN - far) / FADES).clamp(0.0, 1.0);
+        if paints.get(&paint.0).is_some_and(|p| p.pane.z != there)
+            && let Some(mut paint) = paints.get_mut(&paint.0)
+        {
+            paint.pane.z = there;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Where on the picture of the eye behind it a place comes to lie: -1 to 1, right and up.
+    fn lies(p: Vec3, eye: Vec3) -> Vec2 {
+        let (mid, size) = PANES[0];
+        let (at, pane) = behind(mid, size, OUT, eye, 100.0).unwrap();
+        let c = pane.get_clip_from_view() * (at.rotation.inverse() * (p - at.translation)).extend(1.0);
+        c.xy() / c.w
+    }
+
+    #[test]
+    fn the_picture_is_the_pane_from_edge_to_edge() {
+        let (mid, size) = PANES[0];
+        // As the eye behind it sees it, its right is the left of whoever stands in the room.
+        let right = OUT.cross(Vec3::Y);
+        for eye in [mid + OUT * 0.8, mid + OUT * 1.5 + right * 0.7 + Vec3::Y * 0.3] {
+            for (x, y) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (0.0, 0.0)] {
+                let at = lies(mid + right * x * size.x / 2.0 + Vec3::Y * y * size.y / 2.0, eye);
+                assert!(at.distance(Vec2::new(x, y)) < 1e-3, "{at} for {x} {y}");
+            }
+        }
+    }
+
+    #[test]
+    fn one_sees_ones_own_eye_straight_ahead() {
+        let mid = PANES[0].0;
+        let eye = mid + OUT * 0.8 + Vec3::Y * 0.05;
+        // The way from the eye to its image meets the glass at the same height: 5 cm over the middle.
+        assert!((lies(eye, eye) - Vec2::new(0.0, 0.05 / 0.23)).length() < 1e-3);
+    }
+
+    #[test]
+    fn nothing_between_the_wall_and_the_eye_behind_it_is_drawn() {
+        let (mid, size) = PANES[0];
+        let (at, pane) = behind(mid, size, OUT, mid + OUT, 100.0).unwrap();
+        let deep = |p: Vec3| {
+            let c = pane.get_clip_from_view() * (at.rotation.inverse() * (p - at.translation)).extend(1.0);
+            c.z / c.w
+        };
+        assert!(deep(mid - OUT * 0.05) > 1.0, "the wall");
+        assert!((0.0..1.0).contains(&deep(mid + OUT * 0.05)), "the room");
+        assert!(behind(mid, size, OUT, mid - OUT, 100.0).is_none());
+    }
+
+    #[test]
+    fn from_the_visitors_room_only_the_glass_there_is_seen() {
+        assert_eq!(before(PANES[1].0 + OUT, Vec3::ZERO).map(|b| b.0), Some(1));
+        assert_eq!(before(PANES[0].0 + OUT, Vec3::ZERO).map(|b| b.0), Some(0));
+        assert_eq!(before(PANES[1].0 - OUT, Vec3::ZERO), None);
+    }
+}
