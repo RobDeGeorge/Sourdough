@@ -711,8 +711,8 @@ fn live(
     if let Some(middle) = den.at {
         wolf.rest -= if den.visited { 0.0 } else { dt };
         let lies = matches!(wolf.he.does, Does::Dens(_));
-        // He comes and goes there only while nobody sees it.
-        if !night && !wolf.he.there() && !den.looked_into && wolf.rest <= 0.0 {
+        // He comes and goes there only while nobody sees it: from the hatch one does not see so far in.
+        if !night && !wolf.he.there() && !den.visited && wolf.rest <= 0.0 {
             wolf.he.at = middle + WAY_OUT[0];
             wolf.he.faces = facing(Vec2::new(0.3, 1.0));
             (wolf.he.stared, wolf.he.speed, wolf.he.prowl.mood) = (0.0, 0.0, Mood::Stands);

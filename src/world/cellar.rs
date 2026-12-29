@@ -204,6 +204,35 @@ fn behind(mesh: &Mesh) -> Mesh {
     mesh
 }
 
+/// The sides of the flags round the hole were never seen before: hardly any sky gets there. Says how much their tops see.
+fn edged(mesh: &mut Mesh, from: &bevy::math::Affine3A, middle: Vec3) -> Option<f32> {
+    use bevy::mesh::VertexAttributeValues::{Float32x4, Unorm16x4};
+    let points: Vec<Vec3> = mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?.iter().map(|p| from.transform_point3(Vec3::from(*p)) - middle).collect();
+    let ups: Vec<f32> = mesh.attribute(Mesh::ATTRIBUTE_NORMAL)?.as_float3()?.iter().map(|n| n[1]).collect();
+    let near = |i: usize, wide: f32| points[i].xz().length() < wide && points[i].y.abs() < 0.3;
+    let sides = |i: usize| near(i, HOLE + 0.05) && ups[i] < 0.6;
+    let tops = |i: usize| near(i, 1.0) && ups[i] > 0.9;
+    let (mut sum, mut count) = (0.0, 0.0);
+    match mesh.attribute_mut(Mesh::ATTRIBUTE_COLOR)? {
+        Float32x4(all) => all.iter_mut().enumerate().for_each(|(i, c)| {
+            if tops(i) {
+                (sum, count) = (sum + c[3], count + 1.0);
+            } else if sides(i) {
+                c[3] = 0.05;
+            }
+        }),
+        Unorm16x4(all) => all.iter_mut().enumerate().for_each(|(i, c)| {
+            if tops(i) {
+                (sum, count) = (sum + c[3] as f32 / 65535.0, count + 1.0);
+            } else if sides(i) {
+                c[3] = 3300;
+            }
+        }),
+        _ => return None,
+    }
+    (count > 0.0).then(|| sum / count)
+}
+
 /// How near a triangle comes to the upright through the middle.
 fn nearest(t: [Vec3; 3]) -> f32 {
     let p = t.map(|c| c.xz());
@@ -228,7 +257,7 @@ fn ring(inner: f32, outer: f32) -> Mesh {
     let tris = (0..N).flat_map(|i| [2 * i, 2 * i + 2, 2 * i + 1, 2 * i + 1, 2 * i + 2, 2 * i + 3]).collect();
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; points.len()])
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0f32; 4]; points.len()])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0f32, 1.0, 1.0, 0.03]; points.len()])
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
         .with_inserted_indices(Indices::U32(tris))
@@ -260,6 +289,8 @@ fn set_down(
     let middle = Vec3::new(tower.middle[0] + off.x, tower.floor, tower.middle[1] + off.y);
     // ---- the hole in what is drawn of the floor and of the land
     let mut slate = None;
+    // How much sky the flags see there; the stone lies among them.
+    let mut sky = 0.3;
     for (_, of, kind, mut mesh, paint, at) in &mut parts {
         let Ok(name) = names.get(of.parent()) else { continue };
         let reach = match (name.as_str(), kind.0.as_str()) {
@@ -282,7 +313,12 @@ fn set_down(
             let near = if reach == HOLE { t.iter().all(|p| p.xz().length() < HOLE + 0.004) } else { nearest(t) < reach };
             near && t.iter().any(|p| p.y.abs() < 0.6)
         };
-        if let Some(less) = meshes.get(&mesh.0).and_then(|m| holed(m, gone)) {
+        if let Some(mut less) = meshes.get(&mesh.0).and_then(|m| holed(m, gone)) {
+            if reach == HOLE
+                && let Some(seen) = edged(&mut less, &from, middle)
+            {
+                sky = seen;
+            }
             mesh.0 = meshes.add(less);
             if reach == WIDER {
                 slate = Some(paint.0.clone());
@@ -313,7 +349,17 @@ fn set_down(
             }
             let Some((kind, paint)) = part.material.as_ref().and_then(|m| Some((gltf.named_materials.iter().find(|(_, its)| *its == m)?.0, paints.get(&m.id())?))) else { continue };
             let on = if name.starts_with("Cellar_Hatch") { hatch } else { deep };
-            let mut piece = commands.spawn((Name::new(name.to_owned()), GltfMaterialName(kind.to_string()), Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), node.transform, ChildOf(on)));
+            // What lies in the tower sees as much of the sky as its floor.
+            let shape = if matches!(name, "Cellar_Hatch" | "Cellar_Hatch_Ring" | "Cellar_Collar")
+                && let Some(shape) = meshes.get(&part.mesh).cloned()
+            {
+                let much = if name == "Cellar_Collar" { 0.3 * sky } else { sky };
+                let all = shape.count_vertices();
+                meshes.add(shape.with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0f32, 1.0, 1.0, much]; all]))
+            } else {
+                part.mesh.clone()
+            };
+            let mut piece = commands.spawn((Name::new(name.to_owned()), GltfMaterialName(kind.to_string()), Mesh3d(shape), MeshMaterial3d(paint.clone()), node.transform, ChildOf(on)));
             match name {
                 "Cellar_Ladder" | "Cellar_Sail" => piece.insert(LAMPLIT.with(0)),
                 _ => piece.insert(NotShadowCaster),
@@ -365,6 +411,7 @@ fn set_down(
     // Nobody but him gets into the cleft.
     commands.spawn((Name::new("Cellar_Cleft"), RigidBody::Static, Collider::cuboid(1.8, 2.4, 0.3), Transform::from_xyz(-0.75, FLOOR + 1.2, 9.0), ChildOf(whole)));
     den.at = Some(middle);
+    info!("cellar: the floor sees {sky:.2} of the sky");
     info!("cellar: under {middle:.2}, its lamp {:.2} above the tower's floor", top + 0.1);
 }
 
