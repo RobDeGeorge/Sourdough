@@ -71,6 +71,10 @@ struct Shown;
 #[derive(Component)]
 struct Room;
 
+/// When the console's questions about sound are answered.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Asked;
+
 pub struct SoundViewPlugin;
 
 impl Plugin for SoundViewPlugin {
@@ -78,7 +82,7 @@ impl Plugin for SoundViewPlugin {
         app.init_resource::<View>()
             .add_systems(PreUpdate, move_along)
             .add_systems(OnEnter(AppState::Building), |mut view: ResMut<View>| *view = default())
-            .add_systems(Update, (asked.before(super::real_space::Follows), begin.after(super::real_space::Follows), go_on).chain().after(super::hearing::HearingSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(Update, (asked.in_set(Asked).before(super::real_space::Follows), begin.after(super::real_space::Follows), go_on).chain().after(super::hearing::HearingSystems).run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -106,7 +110,7 @@ fn asked(
     mut asks: MessageReader<ToGame>,
     mut sounds: MessageWriter<Sounded>,
     mut view: ResMut<View>,
-    switches: Res<Switches>,
+    (switches, sight): (Res<Switches>, Res<super::by_ear::Sight>),
     eye: Single<&Transform, With<PlayerCamera>>,
     shown: Query<(), With<Shown>>,
     rooms: Query<Entity, With<Room>>,
@@ -142,6 +146,8 @@ fn asked(
         }
         match how {
             SoundView::See { only } => (view.on, view.only) = (true, only.clone()),
+            // `by_ear.rs`
+            SoundView::Sight { .. } => (view.on, view.room, view.ear) = (false, None, None),
             SoundView::Off => {
                 let next = view.next;
                 *view = View { next, ..default() };
@@ -149,7 +155,7 @@ fn asked(
             SoundView::Ear { here } => view.ear = here.then_some(eye.translation),
             SoundView::Beat { here } => view.beat = here.then(|| (eye.translation + eye.forward() * 0.5, 0.3)),
             SoundView::Clap => {
-                view.on = true;
+                view.on |= !sight.on;
                 // At arm's length in front, short of any wall.
                 let ahead = eye.forward();
                 let far = walls.ray(eye.translation.to_array(), ahead.to_array(), 1.0).map_or(0.7, |h| (h.distance - 0.2).clamp(0.05, 0.7));

@@ -35,12 +35,12 @@ struct Head;
 struct Foot;
 
 #[derive(Resource, Default)]
-pub(super) struct Last(Option<Waves>);
+pub(super) struct Last(Option<Waves>, bool);
 
 impl Last {
     /// Sound is being looked at: map, compass and card make way.
     pub fn seen(&self) -> bool {
-        self.0.is_some()
+        self.0.is_some() || self.1
     }
 }
 
@@ -56,6 +56,8 @@ fn take(mut told: MessageReader<ToUi>, mut last: ResMut<Last>) {
     for t in told.read() {
         if let ToUi::Waves(now) = t {
             last.0 = now.clone();
+        } else if let ToUi::ByEar(on) = t {
+            last.1 = *on;
         }
     }
 }

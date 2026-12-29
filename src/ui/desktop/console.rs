@@ -74,7 +74,7 @@ const COMMANDS: [Command; 28] = [
     command("sens", "[0.3 to 2.5]", "mouse sensitivity"),
     command("volume", "[0 to 100]", "how loud it is"),
     Command {
-        more: "sound see: watch every sound spread, 40 times slowed; see step, see splash for just one kind\n  sound clap: clap once, sound off: stop showing\n  sound beat: something claps here again and again, walk about and listen; sound beat off\n  sound old echo, sound new echo: without and with the walls\n  sound ear: listen from this spot and walk about; sound ear off\n  sound room: an empty room with three walls to try it in, spawn leads home",
+        more: "sound see: the world as you hear it, lit by what sounds; sound see 1 at its real speed, 10 if you say nothing\n  sound see rays: every ray and echo, 40 times slowed; see step, see splash for just one kind\n  sound clap: clap once, sound off: stop showing\n  sound beat: something claps here again and again, walk about and listen; sound beat off\n  sound old echo, sound new echo: without and with the walls\n  sound ear: listen from this spot and walk about; sound ear off\n  sound room: an empty room with three walls to try it in, spawn leads home",
         ..command("sound", "<see | clap | beat | ear | room | off | new | old> [...]", "see a sound spread; or the new and old sounds of nature")
     },
     command("fps", "[on | off]", "how many frames a second; on shows it top right"),
@@ -417,7 +417,10 @@ impl Desk<'_> {
                 let second = words.get(1).map(|w| w.to_lowercase());
                 let view = match (first, second.as_deref()) {
                     (Some("see"), Some("off")) | (Some("off"), _) => Some((SoundView::Off, "Sound is only heard again.")),
-                    (Some("see"), only) => Some((SoundView::See { only: only.map(str::to_string) }, "Now you see it, 40 times slowed. sound clap makes one.")),
+                    (Some("see"), Some("rays")) => Some((SoundView::See { only: words.get(2).map(|w| w.to_lowercase()) }, "Now you see its rays, 40 times slowed. sound clap makes one.")),
+                    (Some("see"), None) => Some((SoundView::Sight { slow: crate::world::by_ear::SLOW }, "You see with your ears, sound 10 times slowed. Walk, or say sound clap. sound off ends it.")),
+                    (Some("see"), Some(n)) if let Ok(slow) = n.parse::<f32>() => Some((SoundView::Sight { slow }, "You see with your ears. Walk, or say sound clap. sound off ends it.")),
+                    (Some("see"), Some(only)) => Some((SoundView::See { only: Some(only.to_string()) }, "Now you see its rays, 40 times slowed.")),
                     (Some("clap"), _) => Some((SoundView::Clap, "Clap.")),
                     (Some("beat"), Some("off")) => Some((SoundView::Beat { here: false }, "It claps no more.")),
                     (Some("beat"), _) => Some((SoundView::Beat { here: true }, "It goes on clapping here. Walk round a corner, through a door. sound beat off ends it.")),
@@ -678,6 +681,9 @@ mod tests {
         assert_eq!(world.ask("sound new waterfall").0.unwrap(), "waterfall: the new sound.");
         assert_eq!(world.ask("sound new").1[0].matches("nature_").count(), SOUNDS.len());
         assert_eq!(world.ask("sound see step").1, [r#"Sound(See { only: Some("step") })"#]);
+        assert_eq!(world.ask("sound see").1, ["Sound(Sight { slow: 10.0 })"]);
+        assert_eq!(world.ask("sound see 1").1, ["Sound(Sight { slow: 1.0 })"]);
+        assert_eq!(world.ask("sound see rays").1, ["Sound(See { only: None })"]);
         assert_eq!(world.ask("sound off").1, ["Sound(Off)"]);
         assert_eq!(world.ask("sound room").1.len(), 2);
         assert!(world.ask("sound new dog").0.is_err() && world.ask("sound").0.is_err());

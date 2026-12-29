@@ -108,7 +108,9 @@ pub enum ToGame {
 /// What the console asks of the visible sound.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SoundView {
-    /// Every sound, or only those of this name.
+    /// The world lit by what sounds in it, so many times slower than it is.
+    Sight { slow: f32 },
+    /// The rays of every sound, or only of those of this name.
     See { only: Option<String> },
     Off,
     /// Listened to from here, whoever walks about; or from one's own ears again.
@@ -181,6 +183,8 @@ pub struct Perch {
 pub enum ToUi {
     /// What is to be read beside the visible sound; none when it is no longer shown.
     Waves(Option<Waves>),
+    /// The world is seen by ear: `by_ear.rs`. Map, compass and card make way.
+    ByEar(bool),
     /// Which ways all sounds near here take to the ear, twenty times a second; none when that is switched off.
     #[serde(skip)]
     Ways(Option<Ways>),

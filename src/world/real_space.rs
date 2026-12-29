@@ -21,7 +21,7 @@ use crate::state::AppState;
 use crate::switches::Switches;
 
 /// Questions to the world for every picture, and how often a second what was found is passed on.
-const RAYS: usize = 200;
+const RAYS: usize = 110;
 const RATE: f32 = 20.0;
 /// What sounded once is followed for so many seconds: by then its echoes are over.
 const ONCE: f32 = 1.6;
@@ -152,6 +152,10 @@ const ONCES: u64 = 1 << 40;
 impl Lasting {
     pub fn say(&mut self, id: u64, at: Vec3) {
         self.0.insert(id, (at, 0.5));
+    }
+
+    pub fn at(&self, id: u64) -> Option<Vec3> {
+        self.0.get(&id).map(|l| l.0)
     }
 }
 

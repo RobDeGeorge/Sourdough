@@ -7,6 +7,7 @@ mod banks;
 mod fern;
 mod reed;
 mod birds;
+pub mod by_ear;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod blocks;
 mod boat;
@@ -155,7 +156,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(grove::GrovePlugin);
         app.add_plugins(hand_lamp::HandLampPlugin);
         app.add_plugins(hanging::HangingPlugin);
-        app.add_plugins((hearing::HearingPlugin, prowl::ProwlPlugin, songbirds::SongbirdsPlugin, real_space::RealSpacePlugin, sound_view::SoundViewPlugin));
+        app.add_plugins((hearing::HearingPlugin, prowl::ProwlPlugin, songbirds::SongbirdsPlugin, real_space::RealSpacePlugin, sound_view::SoundViewPlugin, by_ear::ByEarPlugin));
         app.add_plugins(rain::RainPlugin);
         app.add_plugins(through::ThroughPlugin);
         app.add_plugins(indoors::IndoorsPlugin);
