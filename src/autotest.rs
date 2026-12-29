@@ -984,7 +984,8 @@ fn drive(
             intent.crouch = true;
         }
         if leg.climb {
-            intent.jump = *frames == CLIMB_FRAMES - 5;
+            // Once it is offered, and again if a wave came in between.
+            intent.jump = *frames <= CLIMB_FRAMES - 5 && *frames > CLIMB_FRAMES - 60 && matches!(*swim, Swim::Yes { under: false, ledge: true });
             if *frames == 5 {
                 let ok = motion.ground.is_some() && *swim == Swim::No;
                 println!("{}  climbed out at {}, feet at {:.2}", if ok { "ok  " } else { "FAIL" }, leg.name, motion.feet().y);
@@ -1121,6 +1122,13 @@ fn drive(
         intent.travel = Vec3::ZERO;
         return;
     }
+    // Under the crest of a wave nobody is offered the edge. As a player does, come up and wait for it, in the time there is.
+    let offered = matches!(*swim, Swim::Yes { under: false, ledge: true });
+    if arrived && leg.climb && !offered && run.elapsed < time_limit {
+        intent.look_towards(motion.pos, goal);
+        intent.travel = Vec3::ZERO;
+        return;
+    }
     if !arrived && !run.rescued && run.elapsed < time_limit {
         let from = motion.pos;
         let down = leg.dive.map_or(0.0, |d| (from.y - (sea.here(from).map_or(sea.tide.height, |(_, level)| level) - d)).clamp(-2.0, 2.0));
@@ -1157,10 +1165,6 @@ fn drive(
         if ok { "ok  " } else { "FAIL" },
         leg.name, leg.expect, feet.x, feet.y, feet.z, run.furthest, run.aside, left, run.elapsed
     );
-    if leg.climb {
-        let water = |at: Vec3| sea.here(at).map_or(0.0, |(_, level)| level) - sea.tide.height;
-        println!("      water over its middle: {:.2} where they are, {:.2} where they began; {:?}", water(motion.pos), water(run.start), *swim);
-    }
     if leg.into_boat {
         println!("      {}", if seated { "at the oars already" } else { "stands in her" });
     }
