@@ -2,6 +2,7 @@
 python3 sliders.py <out>: kit.json (names, groups, places) and kit.bin (which points move, and how far).
 A slider goes from -1 to 1 and moves several of the base body's targets together, never so far that something breaks."""
 import sys, json, gzip, pathlib; H = pathlib.Path(__file__).resolve().parent; sys.path.insert(0, str(H / "lib")); sys.dont_write_bytecode = True
+import types, struct; sys.modules.setdefault('bpy', types.ModuleType('bpy'))
 import numpy as np, body
 D = lambda name, a, b=None: (name, a, a if b is None else b)   # a target as in people/*.json; how much at +1, and at -1
 FACE = {
@@ -51,8 +52,11 @@ def pack(b):
                     if much: d += move(b, p[0], much); any_ = True
                 if any_: ends[side] = put(d)
             info["sliders"].append(dict(name=name, group=group, **ends))
+    import stance
+    for name, parts in stance.MORE.items(): info["corners"].append(dict(name="more-" + name, **put(sum(move(b, t, m) for t, m in parts.items()))))
     for name, t in corners(): info["corners"].append(dict(name=name, **put(b.slider(t))))
     return info, bytes(blob)
+PAGE = pathlib.Path("/home/kora/mindtide-work/jr-review/assets/things/people/page")
 PEOPLE = ("mara", "fisher", "sailor")
 EYES_AT, FRONT, NECK = 1.604, .0776, (0., -.014, .0535)   # as in lib/head.py, for which every head was made
 def eyes_of(b): return [np.array(b.group(f"helper-{s}-eye")) for s in "lr"]
@@ -92,9 +96,16 @@ def whole(b, info, blob):   # all else the game needs: who the three heads are, 
     info["heads"] = []
     for n in PEOPLE:
         who = json.load(open(H / f"people/{n}.json")); P = stood(b, body.person(b, who)[0]); info["heads"].append(dict(id=n, points=lay(P, "<f4"), woman=who["woman"], age=who["age"], muscle=who["muscle"], weight=who["weight"], roots=[who.get("roots", dict(caucasian=1)).get(r, 0) for r in ("african", "asian", "caucasian")]))
-    P, seg, turn, out = dressed(b); info["dressed"] = dict(points=lay(out, "<f4"), piece=lay(seg, "<u1"), turns=[[round(float(x), 6) for x in t.ravel()] for t in turn]); return info, bytes(blob), out, seg
+    P, seg, turn, out = dressed(b); info["dressed"] = dict(points=lay(out, "<f4"), piece=lay(seg, "<u1"), turns=[[round(float(x), 6) for x in t.ravel()] for t in turn])
+    import stance   # what the body has and tubes of cloth have not: how far each point goes to stand, and lie, as on somebody
+    D, _ = stance.lay(b, P, seg, out, [(c, rule) for c, rule in stance.GARMENTS(stance.glb(PAGE / "wardrobe.glb"))], np.array(Q)); info["dressed"]["stance"] = lay(D, "<f4"); near = stance.Near(np.array(Q), len(P)); on = np.array(b.group("body")); joints = []
+    for n, at in stance.JOINTS:
+        k = 1 if n.endswith("_r") else -1 if n.endswith("_l") else 0; part = {"thigh": (0, 1, 7), "shin": (1, 2, 7, 8), "foot": (3, 9), "toe": (3, 9), "upper": (0, 4, 10), "fore": (4, 5, 10, 11), "hand": (6, 12)}.get(n.split("_")[0], (0,)); may = on[np.isin(seg[on], part) & ((k == 0) | (out[on, 0] * k > 0))]
+        d = np.linalg.norm(out[may] - at, axis=1); ring = may[np.argsort(d)[:90]]; M = np.c_[np.ones(len(ring)), (out[ring] - at) * 10].T; w = M.T @ np.linalg.solve(M @ M.T + np.eye(4) * 1e-9, np.array((1., 0, 0, 0)))   # as even as can be, and together exactly the joint
+        joints.append(dict(name=n, at=[round(float(x), 5) for x in at], ring=[int(i) for i in ring], share=[round(float(x), 5) for x in w]))
+    info["joints"] = joints; return info, bytes(blob), out, seg
 if __name__ == "__main__":
-    out = pathlib.Path(sys.argv[1]); out.mkdir(exist_ok=True, parents=True); b = body.Base(H / "data"); info, blob = pack(b); info, blob, posed, seg = whole(b, info, blob); np.save(out / "posed.npy", np.c_[posed, seg]); (out / "kit.json").write_text(json.dumps(info, separators=(",", ":"))); (out / "kit.bin").write_bytes(blob)
+    out = pathlib.Path(sys.argv[1]); out.mkdir(exist_ok=True, parents=True); b = body.Base(H / "data"); info, blob = pack(b); info, blob, posed, seg = whole(b, info, blob); np.save(out / "posed.npy", np.c_[posed, seg]); (out / "kit.json").write_text(json.dumps(info, separators=(",", ":"))); (out / "kit.bin").write_bytes(blob); said = json.dumps(info, separators=(",", ":")).encode(); said += b" " * (-len(said) % 4); (out / "kit.folk").write_bytes(struct.pack("<I", len(said)) + said + blob)
     for s in info["sliders"]: 
         if s["group"] == "Eyes" or len(s) < 4: print(s["name"], {k: s[k]["many"] for k in ("more", "less") if k in s})
     print(len(info["sliders"]), "sliders,", len(info["corners"]), "corners,", len(blob) // 1024, "KB; gz", len(gzip.compress(blob)) // 1024)

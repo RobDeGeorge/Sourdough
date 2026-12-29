@@ -5,6 +5,7 @@
   scripts/zion build [--release] [--beside]  unit tests and the walking program (or the players' program) of your last commit
                                         -> target/zion/<commit>[-release], for scripts/mt quick walks --dist, mt speed --dist
   scripts/zion photo <area> [set]       pictures of tests/views/<area>[_<set>].json -> target/zion/photo-<area>[_<set>]/sheet.jpg
+  scripts/zion people <list.json>       pictures of people made on the character page (src/ui/desktop/album.rs) -> target/zion/people-<list>/sheet.jpg
   scripts/zion walk [--drawn] [route..] walks tests/routes/*.json, or those named; --drawn as a player sees it, with pictures
   scripts/zion cargo test|check|clippy|build [...]   any cargo on what lies in your folder. A program that is built comes back into
                                         target/debug or target/release, as if it had been built here
@@ -365,7 +366,7 @@ def choose(what, lies, only, beside=False, full=""):
     On rhea Blender comes first: nothing new of ours begins there while it works, and it never waits for us.
     But not until PICTURES_FIRST: then it begins nothing new, and whoever has only rhea waits for what it is at."""
     global HOST
-    kind = "game" if what in ("photo", "walk") else "build"
+    kind = "game" if what in ("photo", "people", "walk") else "build"
     pictures_first = time.time() < afar.PICTURES_FIRST
 
     def has(host):
@@ -561,7 +562,7 @@ def area_of(route):
 
 def main():
     words = sys.argv[1:]
-    if not words or words[0] not in ("look", "build", "photo", "walk", "cargo", "bake"):
+    if not words or words[0] not in ("look", "build", "photo", "people", "walk", "cargo", "bake"):
         afar.stop(__doc__.strip())
     global purpose
     why = os.environ.get("MINDTIDE_ALONE", "")
@@ -606,24 +607,26 @@ def main():
                 print(f"  at work or waiting: {doing} {name}, {whose}")
         return
     bus = ""
-    if "--build" in words[:-1] and what in ("photo", "walk"):
+    if "--build" in words[:-1] and what in ("photo", "people", "walk"):
         at = words.index("--build")
         bus = words[at + 1]
         del words[at:at + 2]
     flags = [w for w in words if w.startswith("--")]
     words = [w for w in words if not w.startswith("--")]
-    if set(flags) - {"build": {"--release", "--beside", "--bus"}, "walk": {"--drawn", "--plain"}, "photo": {"--plain"}}.get(what, set()) - {"--as-is"} or (what == "photo") != (len(words) in (1, 2) and what == "photo"):
+    if set(flags) - {"build": {"--release", "--beside", "--bus"}, "walk": {"--drawn", "--plain"}, "photo": {"--plain"}, "people": set()}.get(what, set()) - {"--as-is"} or (what == "photo") != (len(words) in (1, 2) and what == "photo"):
         afar.stop(__doc__.strip())
     if "--as-is" not in flags and not bus and git("status", "--porcelain", "--", *THINGS, ":!tests/views", ":!tests/routes"):
         afar.stop("commit your work first, they get the last commit; or --as-is, for a trial")
     commit = as_it_lies() if bus or "--as-is" in flags else git("rev-parse", "HEAD")
     if what == "photo" and not os.path.isfile(f"tests/views/{'_'.join(words)}.json"):
         afar.stop(f"there is no tests/views/{'_'.join(words)}.json")
+    if what == "people" and (len(words) != 1 or not words[0].endswith(".json") or not os.path.isfile(words[0])):
+        afar.stop("scripts/zion people <list.json>")
     lies = laid(what, commit, "--release" in flags)
     if bus:
         bus, program = ride(bus)
         lies = (program, *lies[1:])
-    elif what in ("photo", "walk"):
+    elif what in ("photo", "people", "walk"):
         first_look(lies, only, why)
     program, at, _ = lies
     lock = choose(what, lies, only, "--beside" in flags, bus)
@@ -660,6 +663,16 @@ def main():
         elif os.path.isdir(before):
             print(f"beside the last time these were taken on {now}:")
             subprocess.run([sys.executable, os.path.join(afar.SCRIPTS, "look/compare.py"), before, here, here + "/changed.jpg"])
+        sys.exit(0 if well else 1)
+    if what == "people":
+        here = f"target/zion/people-{os.path.basename(words[0])[:-5]}"
+        settings = {"MINDTIDE_AREA": "twinmoon_cove", "MINDTIDE_PEOPLE": bring(words[0]), "MINDTIDE_ON": "person_maker", "MINDTIDE_OFFSCREEN": "1280x720", "RUST_LOG": "warn,mindtide::ui::desktop::album=info"}
+        well = drawn(program, at, settings, here, 900)
+        shots = sorted(os.path.join(here, f) for f in os.listdir(here) if f.endswith(".png"))
+        if not shots:
+            afar.stop("no pictures came: " + here + ".log")
+        subprocess.run(["magick", "montage", "-label", "%t", *shots, "-tile", "5x", "-geometry", "400x560+3+3", here + "/sheet.jpg"], check=True)
+        print(f"{len(shots)} pictures: {os.path.abspath(here)}/sheet.jpg")
         sys.exit(0 if well else 1)
     if what == "walk":
         failed = []
