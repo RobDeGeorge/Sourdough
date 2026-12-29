@@ -33,10 +33,14 @@ pub mod packs {
     pub const SEA: &[u8] = include_bytes!("../packs/sea.nspk");
     pub const STREAM: &[u8] = include_bytes!("../packs/stream.nspk");
     pub const FALLS: &[u8] = include_bytes!("../packs/falls.nspk");
+    pub const BIRDS: &[u8] = include_bytes!("../packs/birds.nspk");
+    pub const OWL: &[u8] = include_bytes!("../packs/owl.nspk");
+    pub const CRICKETS: &[u8] = include_bytes!("../packs/crickets.nspk");
+    pub const GULL: &[u8] = include_bytes!("../packs/gull.nspk");
     pub const FOOTSTEPS: &[u8] = include_bytes!("../packs/footsteps.nspk");
 }
 
 pub use bank::{Bank, PackError};
 pub use mixer::{engine, Config, Control, Cue, Hearing, Listener, Mixer, Place, PlayError, SoundId};
 pub use space::Space;
-pub use voices::{CueKind, Falls, Fire, Motion, Rain, RainOn, Sea, Sound, Step, Stream, Surface, Wind};
+pub use voices::{BirdKind, Birds, Crickets, CueKind, Falls, Fire, Gull, Motion, Owl, Rain, RainOn, Sea, Sound, Step, Stream, Surface, Wind};

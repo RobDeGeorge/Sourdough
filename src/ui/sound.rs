@@ -12,7 +12,7 @@ use web_audio_api::context::{AudioContext, AudioContextLatencyCategory, AudioCon
 
 use super::nature::{Foot, Takes};
 use super::synth::{Air, Engine, Synth};
-use crate::messages::ToUi;
+use crate::messages::{PERCHES, Perch, ToUi};
 use crate::switches::Switches;
 
 /// How loud everything is. Whoever draws the settings writes here.
@@ -35,6 +35,7 @@ impl Default for Loudness {
 enum Say {
     Air(Air),
     Hum(&'static str, f32, [f32; 3]),
+    Songs([Option<Perch>; PERCHES]),
     Engine(Engine),
     Play(&'static str, f32, [f32; 3]),
     Foot(Foot),
@@ -85,6 +86,7 @@ fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<L
                 say(Say::Air(Air { facing, sea, sea_way, sea_wide, fall, fall_way, brook, brook_way, brook_wide, fire, fire_way, pan, wind, grass, crickets, indoors, rain, roof, wave_due, wave, gale }));
             }
             ToUi::Hum { what, gain, way } => say(Say::Hum(what, gain, way)),
+            ToUi::Songs { birds } => say(Say::Songs(birds)),
             ToUi::Engine { power, burn, speed, near, way, inside, .. } => say(Say::Engine(Engine { power, burn, speed, near, way, inside })),
             _ => {}
         }
@@ -195,6 +197,7 @@ fn keep_playing(told: Receiver<Say>) {
                     match it {
                         Say::Air(a) => s.air(a),
                         Say::Hum(what, gain, way) => s.hum(what, gain, way),
+                        Say::Songs(birds) => s.songs(&birds),
                         Say::Engine(e) => s.engine(e),
                         Say::Play(what, gain, way) => s.play(what, gain, way),
                         Say::Loudness(l) => {

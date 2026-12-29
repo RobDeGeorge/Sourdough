@@ -174,6 +174,7 @@ enum Command {
     Step(SoundId, Step, f64),
     Pop(SoundId, f64),
     Wave(SoundId, f64, f64),
+    Call(SoundId),
     Stop(SoundId),
     Listen(Listener),
     Hearing(Hearing),
@@ -324,6 +325,13 @@ impl Control {
     pub fn wave(&mut self, id: SoundId, due: f64, size: f32) {
         if self.waiting.is_empty() && due.is_finite() && size.is_finite() {
             let _ = self.out.push(Command::Wave(id, due.clamp(0.0, 30.0), size.clamp(0.0, 1.0) as f64));
+        }
+    }
+
+    /// A bird, an owl or a gull calls now.
+    pub fn call(&mut self, id: SoundId) {
+        if self.waiting.is_empty() {
+            let _ = self.out.push(Command::Call(id));
         }
     }
 
@@ -633,6 +641,13 @@ impl Mixer {
                     if let Some(e) = self.find(id) {
                         if e.awake {
                             e.voice.pop(0.0, a);
+                        }
+                    }
+                }
+                Command::Call(id) => {
+                    if let Some(e) = self.find(id) {
+                        if e.awake || e.fresh {
+                            e.voice.call();
                         }
                     }
                 }
