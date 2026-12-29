@@ -1,5 +1,7 @@
 //! Puts every sound in its place and mixes them. [`Control`] lives in the game, [`Mixer`] on the audio
 //! thread, and they only ever talk through lock-free queues.
+use crate::rays::AIR;
+use crate::route::{Hall, Paths, Route};
 use crate::{
     bank::Bank,
     ears::{self, Ears, Tone, BANDS},
@@ -148,6 +150,8 @@ struct Emitter {
     tone: [Lowpass; 2],
     ears: Ears,
     past: [[f32; EAR]; 2],
+    /// The real ways it takes, once the game has said so.
+    route: Option<Box<Route>>,
 }
 
 /// Longest delay between the ears, in samples (0.8 ms at 192 kHz), with room to read in between them.
@@ -162,6 +166,8 @@ struct Aim {
     cut: f64,
     narrow: f64,
     send: f64,
+    enters: f64,
+    volume: f64,
     /// Seconds; above zero the left ear hears it later.
     lag: f64,
     tones: [Tone; 2],
@@ -171,6 +177,9 @@ enum Command {
     Play(Box<Emitter>),
     Set(SoundId, Sound),
     Move(SoundId, Place),
+    /// Its memory, the first time, and the ways it takes.
+    Paths(SoundId, Option<Box<Route>>, Box<Paths>),
+    Room(Option<crate::rays::Room>),
     Step(SoundId, Step, f64),
     Pop(SoundId, f64),
     Wave(SoundId, f64, f64),
@@ -189,6 +198,8 @@ enum Report {
     /// Only carried back so that the game frees it.
     #[allow(dead_code)]
     OldSpace(Box<Reverb>),
+    #[allow(dead_code)]
+    Old(Option<Box<Route>>, Option<Box<Paths>>),
     Time(f64),
 }
 
@@ -202,6 +213,7 @@ pub struct Control {
     waiting: VecDeque<Command>,
     live: Vec<SoundId>,
     moved: Vec<(SoundId, Place)>,
+    routed: Vec<SoundId>,
     listener: Option<Listener>,
     cues: Vec<Cue>,
     next: u64,
@@ -228,6 +240,7 @@ pub fn engine(cfg: Config, bank: Bank) -> (Control, Mixer) {
         order: Vec::with_capacity(cfg.max_sounds),
         listener: Listener::default(),
         spaces,
+        hall: Hall::new(sr),
         master: 0.8,
         master_aim: 0.8,
         paused: false,
@@ -251,6 +264,7 @@ pub fn engine(cfg: Config, bank: Bank) -> (Control, Mixer) {
         waiting: VecDeque::new(),
         live: Vec::new(),
         moved: Vec::new(),
+        routed: Vec::new(),
         listener: None,
         cues: Vec::new(),
         next: 1,
@@ -287,7 +301,7 @@ impl Control {
         }
         self.next += 1;
         self.live.push(id);
-        let e = Emitter { id, sound, voice, place: place.tidy(), once, leaving: false, fresh: true, awake: false, now: Aim::default(), aim: Aim::default(), tone: Default::default(), ears: Ears::default(), past: [[0.0; EAR]; 2] };
+        let e = Emitter { id, sound, voice, place: place.tidy(), once, leaving: false, fresh: true, awake: false, now: Aim::default(), aim: Aim::default(), tone: Default::default(), ears: Ears::default(), past: [[0.0; EAR]; 2], route: None };
         self.send(Command::Play(Box::new(e)));
         Ok(id)
     }
@@ -361,6 +375,30 @@ impl Control {
         }
     }
 
+    /// The ways this sound really takes to the ear, as a [`Tracer`](crate::rays::Tracer) found them: from then on it is as late,
+    /// as dull and as full of echoes as they say, and its `blocked` counts no more. As often as you like.
+    pub fn paths(&mut self, id: SoundId, paths: Paths) {
+        if !self.live.contains(&id) {
+            return;
+        }
+        self.routed.retain(|r| self.live.contains(r));
+        let route = (!self.routed.contains(&id)).then(|| Box::new(Route::new(self.cfg.sample_rate as f64)));
+        if route.is_some() {
+            self.routed.push(id);
+        }
+        self.send(Command::Paths(id, route, Box::new(paths)));
+    }
+
+    /// What the place around the listener does, as a [`Tracer`](crate::rays::Tracer) found it. It takes over from the
+    /// ready-made [`Space`]; None gives that back. As often as you like.
+    pub fn room(&mut self, room: Option<crate::rays::Room>) {
+        let ok = room.is_none_or(|r| r.decay.iter().chain(&r.level).chain([&r.path, &r.open]).all(|x| x.is_finite()));
+        if ok {
+            self.send(Command::Room(room));
+        }
+    }
+
+    /// Where the ears are, and which way they point. As often as you like.
     pub fn listener(&mut self, l: Listener) {
         if [l.at, l.forward, l.up].iter().flatten().all(|x| x.is_finite()) {
             self.listener = Some(l);
@@ -420,7 +458,7 @@ impl Control {
                     }
                 }
                 Report::Gone(e) => self.live.retain(|&id| id != e.id),
-                Report::OldSpace(_) => {}
+                Report::OldSpace(_) | Report::Old(..) => {}
                 Report::Time(t) => self.time = t,
             }
         }
@@ -473,6 +511,7 @@ pub struct Mixer {
     listener: Listener,
     /// The last one is where we are now.
     spaces: Vec<Room>,
+    hall: Hall,
     master: f64,
     master_aim: f64,
     paused: bool,
@@ -501,14 +540,33 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
+/// What so many times its reach leaves of a sound.
+fn fades(d: f64) -> f64 {
+    1.0 / (1.0 + 3.2 * d * d + d) * (4.0 - d).clamp(0.0, 1.0)
+}
+
+/// How an echo from there is shared between left and right. A single short echo needs no more than that.
+fn sides(l: &Listener, from: [f32; 3]) -> [f64; 2] {
+    let front = unit(l.forward).unwrap_or([0.0, 0.0, -1.0]);
+    let right = unit(cross(front, l.up.map(f64::from)).map(|x| x as f32)).unwrap_or([1.0, 0.0, 0.0]);
+    let x = dot(from.map(f64::from), right).clamp(-1.0, 1.0);
+    let wide = (x * 0.8 + 1.0) * TAU / 8.0;
+    [wide.cos() * 1.414, wide.sin() * 1.414]
+}
+
 impl Aim {
-    fn new(p: &Place, trim: f64, l: &Listener, hearing: Hearing) -> Self {
-        let blocked = p.blocked as f64;
+    fn new(p: &Place, trim: f64, l: &Listener, hearing: Hearing, route: Option<&Route>) -> Self {
+        // known ways say themselves what stands in between
+        let blocked = if route.is_some() { 0.0 } else { p.blocked as f64 };
         let volume = (p.volume as f64).powi(2) * trim * lerp(1.0, 0.3, blocked);
         let (mut d, mut pan, mut behind) = (0.2, 0.0, 0.0);
         let (mut lag, mut tones) = (0.0, [[0.0; BANDS]; 2]);
         if let Some(at) = p.at {
-            let v = std::array::from_fn(|i| at[i] - l.at[i]);
+            let v = match route {
+                // it seems to come from where it bent last
+                Some(r) => r.paths.direct.from.map(|x| x * (r.paths.direct.delay * AIR).max(0.05)),
+                None => std::array::from_fn(|i| at[i] - l.at[i]),
+            };
             let m = v.iter().map(|&x| x as f64 * x as f64).sum::<f64>().sqrt();
             d = m / p.reach as f64;
             let front = unit(l.forward).unwrap_or([0.0, 0.0, -1.0]);
@@ -531,20 +589,24 @@ impl Aim {
                 }
             }
         }
-        let near = 1.0 / (1.0 + 3.2 * d * d + d) * (4.0 - d).clamp(0.0, 1.0);
+        let near = fades(d);
         let wide = (pan * 0.9 + 1.0) * TAU / 8.0;
         let [left, right] = match hearing {
             Hearing::Headphones => [0, 1].map(|e: usize| 10f64.powf(tones[e][0] / 20.0)),
             Hearing::Speakers => [wide.cos() * 1.414, wide.sin() * 1.414],
         };
         let far = d.min(1.4);
+        let (keeps, dull) = route.map_or((1.0, f64::INFINITY), Route::keeps);
         Aim {
-            gain: volume * near,
+            gain: volume * near * keeps,
+            volume,
             left,
             right,
-            cut: 17000.0 * 0.11f64.powf(far) * (1.0 - 0.45 * behind) * 0.04f64.powf(blocked),
+            cut: (17000.0 * 0.11f64.powf(far) * (1.0 - 0.45 * behind) * 0.04f64.powf(blocked)).min(dull),
             narrow: (far * 0.7 + pan.abs() * 0.3).min(1.0),
             send: 0.35 + far * 1.5,
+            // how much of it gets into the place where the ear is
+            enters: if p.at.is_some() { volume * keeps } else { 0.0 },
             lag,
             tones,
         }
@@ -557,6 +619,7 @@ impl Aim {
         g(&mut self.cut, to.cut);
         g(&mut self.narrow, to.narrow);
         g(&mut self.send, to.send);
+        g(&mut self.enters, to.enters);
         g(&mut self.lag, to.lag);
         for (a, b) in self.tones.iter_mut().flatten().zip(to.tones.iter().flatten()) {
             g(a, *b);
@@ -565,12 +628,34 @@ impl Aim {
 }
 
 impl Emitter {
+    /// Silent, and the last of its echoes is out as well.
+    fn done(&self, sr: f64) -> bool {
+        self.voice.quiet() && self.route.as_ref().is_none_or(|r| r.still as f64 * BLOCK as f64 > (r.longest() + 0.1) * sr)
+    }
+
     /// Renders one block into the mix. `quiet` fades it out.
-    fn render(&mut self, sr: f64, k: f64, quiet: bool, mix: &mut [[f32; BLOCK]; 2], send: &mut [f32; BLOCK], cue: &mut dyn FnMut(CueKind, f64)) {
+    fn render(&mut self, sr: f64, k: f64, quiet: bool, mix: &mut [[f32; BLOCK]; 2], send: &mut [f32; BLOCK], hall: &mut [f32; BLOCK], ears: (&Listener, Hearing), cue: &mut dyn FnMut(CueKind, f64)) {
         let mut wet = [[0f32; BLOCK]; 2];
         let [a, b] = &mut wet;
         // the tone filter takes away 12 dB per octave, so three octaves above it nothing much is left
         self.voice.render(&self.sound, self.now.cut.max(self.aim.cut) * 8.0, a, b, cue);
+        if let Some(route) = &mut self.route {
+            let (l, hearing) = ears;
+            let (volume, reach) = (self.aim.volume, self.place.reach);
+            let still = self.voice.quiet();
+            route.still = if still { route.still.saturating_add(1) } else { 0 };
+            for (h, (x, y)) in hall.iter_mut().zip(a.iter().zip(b.iter())) {
+                *h += (x + y) * 0.5 * self.now.enters as f32;
+            }
+            let loud = |far: f32, from: [f32; 3]| {
+                let sides = sides(l, from);
+                let _ = hearing;
+                let near = fades(far as f64 / reach as f64);
+                sides.map(|s| s * volume * near)
+            };
+            route.run(sr, k, a, b, quiet, loud, mix);
+        }
+        let plain = self.route.is_none() && self.place.at.is_some();
         let was = self.now;
         self.now.glide(&if quiet { Aim { gain: 0.0, ..self.aim } } else { self.aim }, k);
         let now = self.now;
@@ -587,6 +672,9 @@ impl Emitter {
             *x = [self.tone[0].run(lerp(l, m, w)) * g, self.tone[1].run(lerp(r, m, w)) * g];
             // echoes come from all around, so they get the sound before the ears shape it
             send[i] += ((x[0] + x[1]) * 0.5 * now.send) as f32;
+            if plain {
+                hall[i] += ((x[0] + x[1]) * 0.5) as f32;
+            }
         }
         self.ears.run(&now.tones, sr, &mut both);
         for (i, x) in both.iter().enumerate() {
@@ -638,6 +726,24 @@ impl Mixer {
                 Command::Move(id, p) => {
                     if let Some(e) = self.find(id) {
                         e.place = p;
+                    }
+                }
+                Command::Paths(id, route, paths) => {
+                    let mut spare = route;
+                    if let Some(e) = self.find(id) {
+                        if e.route.is_none() {
+                            e.route = spare.take();
+                        }
+                        if let Some(r) = &mut e.route {
+                            r.take(*paths);
+                        }
+                    }
+                    let _ = self.report.push(Report::Old(spare, Some(paths)));
+                }
+                Command::Room(r) => {
+                    self.hall.on_aim = r.is_some() as u8 as f64;
+                    if let Some(r) = r {
+                        self.hall.room = r;
                     }
                 }
                 Command::Step(id, s, lead) => {
@@ -708,8 +814,8 @@ impl Mixer {
         // the loudest sounds get the work; one that is already heard keeps its place a little longer
         self.order.clear();
         for (i, e) in self.emitters.iter_mut().enumerate() {
-            e.aim = Aim::new(&e.place, e.sound.trim(), &self.listener, self.cfg.hearing);
-            let idle = e.voice.quiet() && e.sound == Sound::Feet;
+            e.aim = Aim::new(&e.place, e.sound.trim(), &self.listener, self.cfg.hearing, e.route.as_deref());
+            let idle = e.done(self.sr) && e.sound == Sound::Feet;
             if e.aim.gain > 1e-5 && !e.leaving && !idle {
                 self.order.push((e.aim.gain * if e.awake { 1.4 } else { 1.0 }, i as u32));
             }
@@ -731,7 +837,7 @@ impl Mixer {
         self.order = heard;
 
         let now = self.blocks as f64 * dt;
-        let mut send = [0f32; BLOCK];
+        let (mut send, mut hall) = ([0f32; BLOCK], [0f32; BLOCK]);
         for e in &mut self.emitters {
             if e.fresh {
                 e.now = e.aim; // a new sound starts where it is, not gliding in from somewhere else
@@ -740,7 +846,7 @@ impl Mixer {
                 }
                 e.fresh = false;
             }
-            if e.sound == Sound::Feet && e.voice.quiet() {
+            if e.sound == Sound::Feet && e.done(self.sr) {
                 e.now.gain = 0.0;
                 e.fresh = true; // so that the next step starts at full strength
                 continue;
@@ -758,16 +864,21 @@ impl Mixer {
                     let _ = report.push(Report::Cue(Cue { id, kind, at: now + delay }));
                 }
             };
-            e.render(self.sr, k, !e.awake, &mut self.ready, &mut send, &mut cue);
+            e.render(self.sr, k, !e.awake, &mut self.ready, &mut send, &mut hall, (&self.listener, self.cfg.hearing), &mut cue);
         }
 
         // where we are takes over from where we were
         let last = self.spaces.len() - 1;
+        let ready_made = 1.0 - self.hall.on;
+        {
+            let [l, r] = &mut self.ready;
+            self.hall.render(k, &hall, l, r);
+        }
         for (i, s) in self.spaces.iter_mut().enumerate() {
             let aim = if i == last { s.reverb.wet } else { 0.0 };
             let from = s.level * if self.blocks == 0 { s.reverb.wet } else { 1.0 };
             s.level = if self.blocks == 0 { aim } else { from + (aim - from) * k };
-            let input = std::array::from_fn(|j| send[j] * lerp(from, s.level, j as f64 / BLOCK as f64) as f32);
+            let input = std::array::from_fn(|j| send[j] * (lerp(from, s.level, j as f64 / BLOCK as f64) * ready_made) as f32);
             let [l, r] = &mut self.ready;
             s.reverb.render(&input, l, r);
             s.left -= dt;
@@ -819,7 +930,7 @@ impl Mixer {
                 return;
             }
             let e = &self.emitters[i];
-            if (e.leaving && e.now.gain < 1e-5) || (e.once && (e.voice.quiet() || !e.awake && e.now.gain < 1e-5)) {
+            if (e.leaving && e.now.gain < 1e-5) || (e.once && (e.done(self.sr) || !e.awake && e.now.gain < 1e-5)) {
                 let e = self.emitters.swap_remove(i);
                 let _ = self.report.push(Report::Gone(e));
             }

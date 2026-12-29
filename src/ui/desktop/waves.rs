@@ -147,7 +147,8 @@ fn words(last: Res<Last>, mut head: Query<&mut Text, (With<Head>, Without<Foot>,
         let one = waves.rows.get(row.0);
         set(&mut text, one.map_or(String::new(), |(name, ms, db)| match row.1 {
             0 => format!("{ms:.1} ms"),
-            1 => format!("{db:.0} dB"),
+            // Nothing is "-0".
+            1 => format!("{:.0} dB", db.round() + 0.0),
             _ => name.to_string(),
         }));
         paint.set_if_neq(TextColor(if one.is_some_and(|r| r.1 <= waves.now) { gold() } else { muted() }));

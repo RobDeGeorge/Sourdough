@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use crate::messages::Perch;
 
-use super::nature::{FADES, Foot, GONE, HOLDS, Nature, Takes};
+use super::nature::{FADES, Foot, GONE, HOLDS, Knock, Nature, Takes};
 use web_audio_api::context::BaseAudioContext;
 use web_audio_api::node::{AudioBufferSourceNode, AudioNode, AudioScheduledSourceNode, BiquadFilterNode, BiquadFilterType, DistanceModelType, GainNode, OscillatorNode, OscillatorType, PannerNode, PanningModelType};
 use web_audio_api::{AudioBuffer, AudioParam};
@@ -1258,6 +1258,19 @@ impl<C: BaseAudioContext> Synth<C> {
     }
 
     /// Something falls into water, so far off.
+    pub fn ways(&mut self, ways: Option<crate::messages::Ways>) {
+        if let Some(nature) = &mut self.nature {
+            nature.ways(ways);
+        }
+    }
+
+    pub fn knock(&mut self, knock: Knock) {
+        if let Some(nature) = self.nature.as_mut().filter(|_| self.takes.things) {
+            return nature.knock(knock, times(&self.told, knock.old.0));
+        }
+        self.play(knock.old.0, knock.old.1, knock.old.2);
+    }
+
     pub fn splash(&mut self, strength: f32, off: Way) {
         if let Some(nature) = self.nature.as_mut().filter(|_| self.takes.water) {
             return nature.splash(strength, off, times(&self.told, "splash"));

@@ -1,26 +1,20 @@
 //! Sound that can be seen: `sound see`. A sound sends out sparks to all sides, so slow that one can follow them; they bounce off
 //! what really stands there, fade by what each wall swallows, and the ways that reach the ear light up. They ask the
-//! same question of the same walls as the ear does: `Walls` here, the rest in the engine (`nature_sound::rays`).
+//! same question of the same walls as the ear does: `Walls` in `real_space.rs`, the rest in the engine (`nature_sound::rays`).
 //! `sound room` is an empty place high over the sea with three walls, to try it out: rock, wood and glass.
 
 use avian3d::prelude::*;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
-use bevy::ecs::system::SystemParam;
-use bevy::gltf::GltfMaterialName;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
-use nature_sound::rays::{AIR, Heard, Hit, Material as Stuff, Source, Spark, Tracer, World as Around};
+use nature_sound::rays::{AIR, Heard, Source, Spark, Tracer, World as _};
 
-use super::hearing::GroundMap;
-use super::portal::Way;
-use super::see_through::Portals;
-use super::water::Sea;
+use super::real_space::{Sounded, Walls};
 use crate::area::InArea;
 use crate::messages::{SoundView, ToGame, ToUi, Waves};
-use crate::player::motion::LOOSE;
-use crate::player::{Player, PlayerCamera};
+use crate::player::PlayerCamera;
 use crate::state::AppState;
 use crate::switches::Switches;
 
@@ -31,105 +25,8 @@ const LONG: f32 = 0.24;
 /// And so many waves at once.
 const MOST: usize = 4;
 /// Seconds of its own time that a spark's tail is long, and that a wall glows where it was met.
-const TAIL: f32 = 0.0016;
+const TAIL: f32 = 0.0020;
 const GLOWS: f32 = 0.007;
-
-/// Something sounded there, once. `loud` is 0..1.
-#[derive(Message, Clone, Copy, Debug)]
-pub struct Sounded {
-    pub what: &'static str,
-    pub at: Vec3,
-    pub loud: f32,
-}
-
-/// The walls as sound meets them.
-#[derive(SystemParam)]
-pub struct Walls<'w, 's> {
-    space: SpatialQuery<'w, 's>,
-    paints: Query<'w, 's, &'static GltfMaterialName>,
-    names: Query<'w, 's, &'static Name>,
-    parents: Query<'w, 's, &'static ChildOf>,
-    me: Query<'w, 's, Entity, With<Player>>,
-    ground: Res<'w, GroundMap>,
-    portals: Res<'w, Portals>,
-    sea: Sea<'w>,
-}
-
-/// What a thing is made of, by the name of its paint, else by its own.
-fn stuff(paint: &str, name: &str) -> Stuff {
-    let has = |of: &str, words: &[&str]| words.iter().any(|w| of.contains(w));
-    if has(paint, &["Glass", "Mirror", "Bottle"]) {
-        Stuff::GLASS
-    } else if has(paint, &["Iron", "Tin", "Brass", "Copper", "Lead", "Steel", "Metal"]) {
-        Stuff::METAL
-    } else if has(paint, &["Cloth", "Wool", "Rag", "Leather", "Rope", "Skin"]) {
-        Stuff::CLOTH
-    } else if has(paint, &["Leaf"]) {
-        Stuff::LEAVES
-    } else if has(paint, &["Timber", "Plank", "Bark", "Drift", "Log", "Wood", "Cork", "Paint"]) {
-        Stuff::WOOD
-    } else if has(name, &["Dock", "Boat", "boat", "Barrel", "Prop_", "Log", "Drift", "drift", "Porch", "Boards", "Trunk", "Tree", "Pine", "Giant", "Stump", "Wood", "Door"]) {
-        Stuff::WOOD
-    } else if has(name, &["Glass", "Window"]) {
-        Stuff::GLASS
-    } else if has(name, &["Ship", "Lab", "Robot"]) {
-        Stuff::METAL
-    } else {
-        Stuff::ROCK
-    }
-}
-
-impl Walls<'_, '_> {
-    fn made_of(&self, thing: Entity, at: Vec3) -> Stuff {
-        let paint = self.paints.get(thing).map_or("", |p| p.0.as_str());
-        let own = self.names.get(thing).map_or("", |n| n.as_str());
-        let over = self.parents.get(thing).ok().and_then(|p| self.names.get(p.parent()).ok()).map_or("", |n| n.as_str());
-        if own == "Ground" || over == "Ground" || paint == "Land" {
-            let c = self.ground.at(at).unwrap_or(Vec4::X);
-            return if c.x > 0.5 {
-                Stuff::SAND
-            } else if c.y > 0.45 {
-                Stuff::GRASS
-            } else if c.z > 0.5 {
-                Stuff::ROCK
-            } else {
-                Stuff::EARTH
-            };
-        }
-        let known = stuff(paint, own);
-        if known == Stuff::ROCK { stuff("", over) } else { known }
-    }
-}
-
-impl Around for Walls<'_, '_> {
-    fn ray(&self, from: [f32; 3], way: [f32; 3], far: f32) -> Option<Hit> {
-        let (from, way) = (Vec3::from(from), Vec3::from(way));
-        let ahead = Dir3::new(way).ok()?;
-        let filter = SpatialQueryFilter::from_excluded_entities(self.me.iter()).with_mask(!LOOSE);
-        let solid = self.space.cast_ray(from, ahead, far, true, &filter);
-        // The sea is no solid thing, and still it throws sound back.
-        let level = self.sea.level().unwrap_or(f32::NEG_INFINITY);
-        let to_sea = (level - from.y) / way.y;
-        let wet = (from.y > level && to_sea > 0.0 && to_sea < solid.map_or(far, |s| s.distance)).then_some(to_sea).filter(|d| self.sea.here(from + way * *d).is_some());
-        let near = wet.or(solid.map(|s| s.distance));
-        // A portal lies on a wall, so it is met before it.
-        if let [Some(a), Some(b)] = self.portals.0 {
-            for (one, other) in [(a, b), (b, a)] {
-                if let Some((far, at, on)) = (Way { from: one, to: other }).ray(from, way, near.map_or(far, |d| (d + 0.05).min(far))) {
-                    return Some(Hit { distance: far, normal: (-way).to_array(), material: Stuff::ROCK, onward: Some((at.to_array(), on.to_array())) });
-                }
-            }
-        }
-        if let Some(distance) = wet {
-            return Some(Hit { distance, normal: [0.0, 1.0, 0.0], material: Stuff::WATER, onward: None });
-        }
-        let hit = solid?;
-        // Shells of triangles may face either way.
-        let normal = if hit.normal.dot(way) > 0.0 { -hit.normal } else { hit.normal };
-        let normal = normal.normalize_or(-way);
-        Some(Hit { distance: hit.distance, normal: normal.to_array(), material: self.made_of(hit.entity, from + way * hit.distance), onward: None })
-    }
-}
 
 struct Wave {
     id: u64,
@@ -152,12 +49,13 @@ struct View {
     tracer: Tracer,
     /// The room with three walls: where its floor's middle is, and how long until it claps again.
     room: Option<Vec3>,
+    there: bool,
     clap: f32,
 }
 
 impl Default for View {
     fn default() -> Self {
-        Self { on: false, only: None, ear: None, waves: Vec::new(), next: 0, tracer: Tracer::new(5), room: None, clap: 0.0 }
+        Self { on: false, only: None, ear: None, waves: Vec::new(), next: 0, tracer: Tracer::new(5), room: None, there: false, clap: 0.0 }
     }
 }
 
@@ -171,7 +69,6 @@ pub struct SoundViewPlugin;
 impl Plugin for SoundViewPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<View>()
-            .add_message::<Sounded>()
             .add_systems(PreUpdate, move_along)
             .add_systems(OnEnter(AppState::Building), |mut view: ResMut<View>| *view = default())
             .add_systems(Update, (asked, begin, go_on).chain().after(super::hearing::HearingSystems).run_if(in_state(AppState::Playing)));
@@ -217,7 +114,7 @@ fn asked(
             SoundView::See { only } => (view.on, view.only) = (true, only.clone()),
             SoundView::Off => {
                 let next = view.next;
-                *view = View { next, room: view.room, ..default() };
+                *view = View { next, ..default() };
             }
             SoundView::Ear { here } => view.ear = here.then_some(eye.translation),
             SoundView::Clap => {
@@ -232,7 +129,7 @@ fn asked(
                 rooms.iter().for_each(|old| commands.entity(old).despawn());
                 build(&mut commands, &mut meshes, &mut paints, middle);
                 view.on = true;
-                view.room = Some(middle);
+                (view.room, view.there) = (Some(middle), false);
                 view.ear = Some(middle + Vec3::new(-2.5, 1.6, 2.6));
                 view.clap = 2.0;
                 view.waves.clear();
@@ -250,14 +147,14 @@ fn asked(
 fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, paints: &mut Assets<StandardMaterial>, middle: Vec3) {
     let mut slab = |name: &'static str, size: Vec3, at: Vec3, colour: Color| {
         let clear = colour.alpha() < 1.0;
-        let paint = StandardMaterial { base_color: colour, perceptual_roughness: 0.9, reflectance: 0.2, alpha_mode: if clear { AlphaMode::Blend } else { AlphaMode::Opaque }, fog_enabled: false, ..default() };
+        let paint = StandardMaterial { base_color: colour, perceptual_roughness: 0.9, reflectance: 0.2, unlit: true, alpha_mode: if clear { AlphaMode::Blend } else { AlphaMode::Opaque }, fog_enabled: false, ..default() };
         commands.spawn((InArea, Room, Name::new(name), Mesh3d(meshes.add(Cuboid::from_size(size))), MeshMaterial3d(paints.add(paint)), Transform::from_translation(middle + at), RigidBody::Static, Collider::cuboid(size.x, size.y, size.z)));
     };
     let (x, z) = (FLOOR.x * 0.5, FLOOR.z * 0.5);
-    slab("Test_Stone_Floor", FLOOR, Vec3::Y * -0.1, Color::linear_rgb(0.035, 0.037, 0.042));
-    slab("Test_Stone", Vec3::new(0.3, WALL, FLOOR.z), Vec3::new(x, WALL * 0.5, 0.0), Color::linear_rgb(0.060, 0.062, 0.070));
-    slab("Test_Wood", Vec3::new(FLOOR.x, WALL, 0.3), Vec3::new(0.0, WALL * 0.5, -z), Color::linear_rgb(0.085, 0.045, 0.022));
-    slab("Test_Glass", Vec3::new(FLOOR.x, WALL, 0.3), Vec3::new(0.0, WALL * 0.5, z), Color::linear_rgba(0.05, 0.11, 0.13, 0.55));
+    slab("Test_Stone_Floor", FLOOR, Vec3::Y * -0.1, Color::linear_rgb(0.0045, 0.0055, 0.0075));
+    slab("Test_Stone", Vec3::new(0.3, WALL, FLOOR.z), Vec3::new(x, WALL * 0.5, 0.0), Color::linear_rgb(0.012, 0.013, 0.017));
+    slab("Test_Wood", Vec3::new(FLOOR.x, WALL, 0.3), Vec3::new(0.0, WALL * 0.5, -z), Color::linear_rgb(0.021, 0.011, 0.006));
+    slab("Test_Glass", Vec3::new(FLOOR.x, WALL, 0.3), Vec3::new(0.0, WALL * 0.5, z), Color::linear_rgba(0.006, 0.024, 0.030, 0.60));
 }
 
 /// A new sound sets out.
@@ -268,7 +165,9 @@ fn begin(time: Res<Time>, mut sounds: MessageReader<Sounded>, mut own: Local<Vec
         return;
     }
     if let Some(room) = view.room {
-        if ear.translation.distance(room) > 60.0 {
+        view.there |= ear.translation.distance(room) < 30.0;
+        // Whoever asked is on the way there; and whoever has been there and left needs it no more.
+        if view.there && ear.translation.distance(room) > 60.0 {
             (view.room, view.ear) = (None, None);
         } else {
             view.clap -= time.delta_secs();
@@ -293,7 +192,7 @@ fn begin(time: Res<Time>, mut sounds: MessageReader<Sounded>, mut own: Local<Vec
             }
             view.waves.remove(0);
         }
-        let count = if s.what == "clap" { 1600 } else { 250 + (450.0 * s.loud) as usize };
+        let count = if s.what == "clap" { 2600 } else { 250 + (450.0 * s.loud) as usize };
         view.next += 1;
         let id = view.next;
         let sparks = (0..count).map(|i| Spark::new(s.at.to_array(), i, count)).collect();
@@ -304,12 +203,12 @@ fn begin(time: Res<Time>, mut sounds: MessageReader<Sounded>, mut own: Local<Vec
 /// From loud to soft: nearly white, amber, red, violet, deep blue. `db` is against the sound itself one metre off.
 fn colour(db: f32) -> Vec3 {
     const STEPS: [(f32, Vec3); 6] = [
-        (6.0, Vec3::new(1.0, 0.92, 0.72)),
-        (-6.0, Vec3::new(1.0, 0.55, 0.13)),
-        (-16.0, Vec3::new(0.95, 0.16, 0.10)),
-        (-26.0, Vec3::new(0.50, 0.08, 0.55)),
-        (-38.0, Vec3::new(0.07, 0.10, 0.50)),
-        (-56.0, Vec3::new(0.0, 0.01, 0.05)),
+        (0.0, Vec3::new(1.0, 0.90, 0.66)),
+        (-14.0, Vec3::new(1.0, 0.52, 0.11)),
+        (-24.0, Vec3::new(0.95, 0.17, 0.09)),
+        (-33.0, Vec3::new(0.55, 0.09, 0.55)),
+        (-44.0, Vec3::new(0.09, 0.14, 0.60)),
+        (-62.0, Vec3::new(0.0, 0.01, 0.05)),
     ];
     let next = STEPS.iter().position(|s| db >= s.0).unwrap_or(STEPS.len());
     match next {
@@ -422,7 +321,7 @@ fn go_on(
             spark.follow(&walls, now);
             for (from, to, left) in spark.between(now - TAIL, now) {
                 let c = colour(db(left[1], now * AIR)) * fade * (0.35 + 0.65 * wave.loud);
-                lines.line(from.into(), to.into(), c * 0.1, c * 1.6, 0.010);
+                lines.line(from.into(), to.into(), c * 0.1, c * 2.4, 0.016);
             }
             // The wall glows where it was met: more, the more of it stays there.
             for (i, turn) in spark.turns.iter().enumerate().skip(1).rev().take(3) {
@@ -433,13 +332,18 @@ fn go_on(
                 let came = spark.turns[i - 1].left[1];
                 let stays = (1.0 - turn.left[1] / came.max(1e-6)).clamp(0.0, 1.0);
                 let old = age / GLOWS;
-                let c = colour(db(came, turn.time * AIR)) * (1.0 - old).powi(2) * (0.10 + 0.9 * stays) * fade * (0.35 + 0.65 * wave.loud);
-                lines.patch(turn.at.into(), out.into(), 0.05 + 0.10 * old, c);
+                let c = colour(db(came, turn.time * AIR)) * (1.0 - old).powi(2) * (0.16 + 1.1 * stays) * fade * (0.35 + 0.65 * wave.loud);
+                lines.patch(turn.at.into(), out.into(), 0.07 + 0.13 * old, c);
             }
         }
         // The ways to the ear: a thin thread as far as it has come, and a flash when it is there.
         let Some(heard) = view.tracer.heard(wave.id) else { continue };
-        for (_, delay, loud, way) in ways(heard, wave.at, ear) {
+        // One's own clap is right before one's nose: only what comes back is drawn.
+        let own = wave.at.distance(eye.translation) < 2.5;
+        for (name, delay, loud, way) in ways(heard, wave.at, ear) {
+            if own && name == "straight" {
+                continue;
+            }
             let c = colour(loud + 14.0) * fade;
             let since = now - delay;
             let glow = if since > 0.0 { (0.18 + 0.82 * (1.0 - since / 0.02).max(0.0)).max(0.0) } else { 0.22 };
@@ -456,7 +360,9 @@ fn go_on(
                 lines.ring(ear, 0.16 + since * 40.0, c * (1.0 - since / 0.012) * 2.0);
             }
         }
-        lines.ring(wave.at, 0.05, Vec3::new(1.0, 0.8, 0.5) * fade);
+        if !own {
+            lines.ring(wave.at, 0.05, Vec3::new(1.0, 0.8, 0.5) * fade);
+        }
     }
     if view.ear.is_some() {
         lines.ring(ear, 0.13, Vec3::new(0.25, 0.75, 0.85));
@@ -465,7 +371,7 @@ fn go_on(
     // A thin net on the floor of the empty room says how far a metre is.
     if let Some(room) = view.room {
         let (x, z) = (FLOOR.x as i32 / 2, FLOOR.z as i32 / 2);
-        let dim = Vec3::new(0.020, 0.030, 0.036);
+        let dim = Vec3::new(0.030, 0.052, 0.062);
         for i in -x..=x {
             let at = room + Vec3::new(i as f32, 0.01, 0.0);
             lines.line(at - Vec3::Z * z as f32, at + Vec3::Z * z as f32, dim, dim, 0.004);
@@ -473,6 +379,17 @@ fn go_on(
         for i in -z..=z {
             let at = room + Vec3::new(0.0, 0.01, i as f32);
             lines.line(at - Vec3::X * FLOOR.x * 0.5, at + Vec3::X * FLOOR.x * 0.5, dim, dim, 0.004);
+        }
+        // The upper edges of the three walls.
+        let (x, z, up) = (FLOOR.x * 0.5 - 0.15, FLOOR.z * 0.5 - 0.15, WALL);
+        let edge = dim * 4.0;
+        for (a, b) in [((-x, -z), (x, -z)), ((x, -z), (x, z)), ((x, z), (-x, z))] {
+            for y in [0.02, up] {
+                lines.line(room + Vec3::new(a.0, y, a.1), room + Vec3::new(b.0, y, b.1), edge, edge, 0.012);
+            }
+        }
+        for (x, z) in [(-x, -z), (x, -z), (x, z), (-x, z)] {
+            lines.line(room + Vec3::new(x, 0.0, z), room + Vec3::new(x, up, z), edge, edge, 0.012);
         }
     }
     for mesh in &shown {
@@ -494,15 +411,6 @@ fn go_on(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn what_a_wall_is_made_of() {
-        assert_eq!(stuff("PBR_DarkTimber", "House"), Stuff::WOOD);
-        assert_eq!(stuff("Glass_WindowPane", "House"), Stuff::GLASS);
-        assert_eq!(stuff("Kerosene_Iron", ""), Stuff::METAL);
-        assert_eq!(stuff("", "Dock_Plank"), Stuff::WOOD);
-        assert_eq!(stuff("Rock", "Rock_12"), Stuff::ROCK);
-    }
 
     #[test]
     fn softer_is_darker() {

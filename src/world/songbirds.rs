@@ -99,7 +99,7 @@ fn sing(
     ear: Single<&Transform, With<PlayerCamera>>,
     trees: Query<(&Timber, &GlobalTransform)>,
     mut wood: Local<Wood>,
-    mut ui: MessageWriter<ToUi>,
+    (mut ui, mut lasting): (MessageWriter<ToUi>, ResMut<super::real_space::Lasting>),
 ) {
     let dt = time.delta_secs();
     wood.tell -= dt;
@@ -144,6 +144,9 @@ fn sing(
     for (to, s) in birds.iter_mut().zip(&wood.sits) {
         let way = s.at - ear;
         *to = Some(Perch { key: s.key, kind: s.kind, off: way.to_array(), eager: much, hush: hushed(way.length(), rain, calm.0) });
+    }
+    for s in &wood.sits {
+        lasting.say(super::real_space::BIRDS + s.key as u64, s.at);
     }
     ui.write(ToUi::Songs { birds });
 }

@@ -10,7 +10,7 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use super::water::Sea;
 use super::Splash;
-use super::sound_view::Sounded;
+use super::real_space::{self, Lasting, Sounded};
 use super::brook::Voice;
 use super::camp::{FIRE, PAN_STEAMS};
 use super::day::Now;
@@ -115,7 +115,7 @@ fn air(
     brooks: Query<(&Voice, &Transform), Without<PlayerCamera>>,
     caves: Query<&Transform, (With<super::cave::Hollow>, Without<PlayerCamera>)>,
     labs: Query<&Transform, (With<super::lab::Lab>, Without<PlayerCamera>)>,
-    (switches, hush): (Res<Switches>, Res<super::prowl::Hush>),
+    (switches, hush, mut lasting): (Res<Switches>, Res<super::prowl::Hush>, ResMut<Lasting>),
     space: SpatialQuery,
     tides: Sea,
     mut wait: Local<f32>,
@@ -143,6 +143,10 @@ fn air(
         .map(|l| heard(&ear, l.pos.into(), 3.2))
         .max_by(|a, b| a.0.total_cmp(&b.0))
         .unwrap_or_default();
+    if let Some(l) = area.layout.lights.iter().filter(|l| l.embers > 0).min_by(|a, b| Vec3::from(a.pos).distance(ear.translation).total_cmp(&Vec3::from(b.pos).distance(ear.translation))) {
+        lasting.say(real_space::FIRE, l.pos.into());
+    }
+    lasting.say(real_space::FEET, ear.translation - Vec3::Y * 1.45);
     let camp = area.layout.lights.iter().find(|l| l.name == FIRE && switches.on("camp") && switches.on("pan"));
     let pan = camp.map_or(0.0, |l| pan_heard((Vec3::from(l.pos) + PAN_STEAMS).distance(ear.translation)));
     let here = ear.translation;
@@ -436,7 +440,7 @@ fn knocks(
             _ => "knock_stone",
         };
         seen.write(Sounded { what: "knock", at: at.translation, loud: (jolt * 0.16).min(1.0) });
-        ui.write(ToUi::Sound { what, gain: gain * (jolt * 0.16).min(1.0), way });
+        ui.write(ToUi::Knock { stone: !wooden, mass: mass.value(), force: (jolt * 0.16).min(1.0), off: (at.translation - ear.translation).to_array(), old: (what, gain * (jolt * 0.16).min(1.0), way) });
     }
 }
 

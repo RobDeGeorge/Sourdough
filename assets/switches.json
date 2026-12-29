@@ -81,6 +81,8 @@
   "place_sounds": { "on": true, "reload": false, "what": "what the new places sound like: forge, fishing boat, laboratory, portals, robots, and the answer of the rock in the cave" },
   "weather": { "on": true, "reload": false, "what": "weather that comes and goes by itself, or from the console (weather rain): clouds, wind, sea fog, rain" },
   "depth_first": { "on": false, "reload": true, "what": "what is nearest is found first and only that is painted; looks the same, meant to be faster, in the woods above all" },
+  "nature_things": { "on": false, "reload": false, "what": "knocks of wood and stone from the owner's own sound engine; off, they sound as before" },
+  "real_space": { "on": false, "reload": false, "what": "sound in the real place: echoes off the walls that are there, dull round corners, far things late, a tail as long as the room makes it" },
   "sound_see": { "on": true, "reload": false, "what": "the console can show how sound spreads: sound see, sound clap, sound room; costs nothing until asked for" },
   "rain": { "on": true, "reload": false, "what": "rain, wet ground and puddles; off, it only clouds over" }
 }

@@ -119,6 +119,22 @@ pub enum SoundView {
     Room { at: [f32; 3] },
 }
 
+/// From `world/real_space.rs` to `ui/nature.rs`.
+#[derive(Clone, Debug)]
+pub struct Ways {
+    pub ways: Vec<WayTo>,
+    pub room: nature_sound::rays::Room,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct WayTo {
+    /// `real_space::FIRE` and so on; what sounded once has a number that nobody else knows, and is found by its place.
+    pub id: u64,
+    /// From the ear to it.
+    pub off: [f32; 3],
+    pub paths: nature_sound::Paths,
+}
+
 /// How the newest sound that is seen comes to the ear. Times in ms of its own time, loudness in dB against the sound itself one metre off.
 #[derive(Serialize, Clone, Debug)]
 pub struct Waves {
@@ -163,6 +179,9 @@ pub struct Perch {
 pub enum ToUi {
     /// What is to be read beside the visible sound; none when it is no longer shown.
     Waves(Option<Waves>),
+    /// Which ways all sounds near here take to the ear, twenty times a second; none when that is switched off.
+    #[serde(skip)]
+    Ways(Option<Ways>),
     /// Leaving wherever this was and loading `area`.
     Arriving { area: String },
     /// The world is ready to walk in.
@@ -203,6 +222,8 @@ pub enum ToUi {
     Hum { what: &'static str, gain: f32, way: [f32; 3] },
     /// Something falls into water. `off` points from the ear to it.
     Splash { strength: f32, off: [f32; 3] },
+    /// Something struck something. `off` points from the ear to it; `old` is how the sounds of before are asked for it.
+    Knock { stone: bool, mass: f32, force: f32, off: [f32; 3], old: (&'static str, f32, [f32; 3]) },
     /// All songbirds there are round about, some ten times a second; who is missing has stopped.
     Songs { birds: [Option<Perch>; PERCHES] },
     /// `within_reach`, `carrying`, or nothing to pick up.
