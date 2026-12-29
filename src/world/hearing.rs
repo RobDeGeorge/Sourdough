@@ -13,6 +13,7 @@ use super::Splash;
 use super::brook::Voice;
 use super::camp::{FIRE, PAN_STEAMS};
 use super::day::Now;
+use super::geometry::AreaRoot;
 use super::wind::wind_at;
 use crate::area::CurrentArea;
 use crate::messages::ToUi;
@@ -49,6 +50,7 @@ impl Plugin for HearingPlugin {
 
 fn survey(
     ready: On<WorldInstanceReady>,
+    roots: Query<(), With<AreaRoot>>,
     children: Query<&Children>,
     parents: Query<&ChildOf>,
     names: Query<&Name>,
@@ -57,6 +59,10 @@ fn survey(
     area: Res<CurrentArea>,
     mut map: ResMut<GroundMap>,
 ) {
+    // Only the land itself, not a creature that comes later: it has no ground, and would wipe this out.
+    if !roots.contains(ready.entity) {
+        return;
+    }
     *map = default();
     let sea = area.def.water_level_y.unwrap_or(-1000.0);
     for part in children.iter_descendants(ready.entity) {
