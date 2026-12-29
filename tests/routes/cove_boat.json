@@ -54,10 +54,7 @@
   },
   {
    "name": "swim off, swim back against her, row on",
-   "to": [
-    9.0,
-    -23.0
-   ],
+   "leave_boat": 4.0,
    "expect": "reach",
    "row": [
     [
