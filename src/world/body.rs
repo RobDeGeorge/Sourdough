@@ -41,6 +41,8 @@ pub struct Piece {
     pub skin: bool,
     /// One's own eye does not see it, the sun does.
     pub head: bool,
+    /// Eyes and lashes: the sun does not see them either, only who looks one in the face.
+    pub fine: bool,
 }
 
 /// Who one is, from head to foot, as they were shaped. Put there by the interface, whenever somebody else is chosen.
@@ -146,6 +148,8 @@ fn hang(
             ));
             if own {
                 flesh.insert((RenderLayers::layer(OWN_EYE), NotShadowCaster));
+            } else if piece.fine {
+                flesh.insert((RenderLayers::layer(OTHERS), NotShadowCaster));
             } else {
                 flesh.insert(SHADOW_ONLY.with(OTHERS));
             }
