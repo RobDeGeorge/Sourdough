@@ -16,6 +16,7 @@ use serde::Deserialize;
 use super::offscreen::Picture;
 use super::origin::Origin;
 use super::tiles::brush::{Brush, Kind};
+use crate::player::{IntentSystems, PlayerIntent};
 use crate::messages::ToGame;
 use crate::state::AppState;
 
@@ -68,6 +69,12 @@ struct Spot {
     /// On foot there, looking the same way: then one has a body, and is measured with it.
     #[serde(default)]
     on_foot: bool,
+    /// And there, press E once: into the boat, or onto a seat.
+    #[serde(default)]
+    press: bool,
+    /// Go on ahead all the while: walk, swim, row.
+    #[serde(default)]
+    ahead: bool,
     #[serde(default)]
     hour: Option<f32>,
     /// The werewolf stands here, as for a picture.
@@ -105,10 +112,25 @@ impl Plugin for RoundsPlugin {
             return;
         };
         app.insert_resource(Rounds { spots, at: 0, since: None, last: Instant::now(), frames: vec![], developing: 0, means: vec![], filmed: 0, chase: None })
+            .add_systems(PreUpdate, keys.after(IntentSystems).run_if(in_state(AppState::Playing)))
             .add_systems(Last, go_round.run_if(in_state(AppState::Playing)));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, count_unmade.in_set(RenderSystems::Cleanup));
         }
+    }
+}
+
+/// What a player would press at this spot.
+fn keys(rounds: Res<Rounds>, mut intent: ResMut<PlayerIntent>, mut pressed: Local<Option<usize>>) {
+    let (Some(spot), Some(since)) = (rounds.spots.get(rounds.at), rounds.since) else { return };
+    if !spot.press && !spot.ahead || Instant::now().saturating_duration_since(since).as_secs_f32() < 0.4 {
+        return;
+    }
+    if spot.press && *pressed != Some(rounds.at) {
+        *pressed = Some(rounds.at);
+        intent.interact = true;
+    } else if spot.ahead {
+        intent.travel = Vec3::Z;
     }
 }
 

@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 
 use super::curtain::Waiting;
-use super::someone::{HAIRS, HEADS, SKINS, Someone, linear};
+use super::someone::{HAIRS, SKINS, Someone, linear};
 
 /// Under everything, where no lamp of the world reaches.
 const ROOM: Vec3 = Vec3::new(0.0, -600.0, 0.0);
@@ -103,7 +103,9 @@ fn pieces(who: &Someone) -> Vec<(String, Piece, Vec3)> {
     let hair = linear(HAIRS[who.hair]) / HAIR;
     let own = format!("page/{}", head.id);
     let mut all: Vec<_> = HEAD.iter().map(|p| (own.clone(), *p)).collect();
-    all.extend(GROWN.iter().filter(|(id, _)| *id == who.cut || *id == who.beard).map(|(id, name)| (format!("{own}-{id}"), (0, 0, Dye::Hair, *name))));
+    // This older page has no stubble of its own.
+    let beard = if who.beard == "stubble" { "short" } else { who.beard.as_str() };
+    all.extend(GROWN.iter().filter(|(id, _)| *id == who.cut || *id == beard).map(|(id, name)| (format!("{own}-{id}"), (0, 0, Dye::Hair, *name))));
     all.extend(TOPS.iter().filter(|(id, _)| *id == who.top).flat_map(|(_, p)| p.iter()).map(|p| ("page/tops".into(), *p)));
     if who.cut == "cap" {
         all.push(("mara".into(), CAP));
@@ -220,6 +222,7 @@ fn turn(studio: Res<Studio>, mut sitters: Query<&mut Transform, With<Sitter>>) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::someone::HEADS;
     use super::*;
 
     /// The numbers here and the files are made by two programs: the names tell whether they still agree.

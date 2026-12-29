@@ -16,14 +16,14 @@ pub const BONES: [&str; 27] = [
 ];
 pub const HEAD: usize = 4;
 pub const HANDS: [usize; 2] = [10, 14];
-const HIPS: usize = 0;
-const SPINE: usize = 1;
-const CHEST: usize = 2;
+pub const HIPS: usize = 0;
+pub const SPINE: usize = 1;
+pub const CHEST: usize = 2;
 pub const NECK: usize = 3;
 /// Left, then right: half of the shoulder, upper arm, half of the elbow, fore-arm, hand.
-const ARMS: [[usize; 5]; 2] = [[5, 7, 8, 9, 10], [6, 11, 12, 13, 14]];
+pub const ARMS: [[usize; 5]; 2] = [[5, 7, 8, 9, 10], [6, 11, 12, 13, 14]];
 /// Half of the hip, thigh, half of the knee, shin, foot, toes.
-const LEGS: [[usize; 6]; 2] = [[15, 17, 18, 19, 20, 21], [16, 22, 23, 24, 25, 26]];
+pub const LEGS: [[usize; 6]; 2] = [[15, 17, 18, 19, 20, 21], [16, 22, 23, 24, 25, 26]];
 
 pub type Places = [Vec3; 27];
 
@@ -99,6 +99,7 @@ impl Default for Gait {
     }
 }
 
+#[derive(Clone)]
 pub struct Pose {
     pub at: Places,
     pub turn: [Quat; 27],
@@ -106,12 +107,12 @@ pub struct Pose {
     pub long: [f32; 27],
 }
 
-fn smooth(a: f32, b: f32, x: f32) -> f32 {
+pub fn smooth(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
-fn wrap(a: f32) -> f32 {
+pub fn wrap(a: f32) -> f32 {
     (a + PI).rem_euclid(TAU) - PI
 }
 
@@ -119,7 +120,7 @@ fn towards(from: f32, to: f32, rate: f32, dt: f32) -> f32 {
     from + (to - from) * (1.0 - (-rate * dt).exp())
 }
 
-fn facing(yaw: f32) -> Quat {
+pub fn facing(yaw: f32) -> Quat {
     Quat::from_rotation_y(yaw)
 }
 
@@ -139,7 +140,7 @@ fn ankle_high(rest: &Places) -> f32 {
 }
 
 /// The turn that brings `from`, with the bend looking to `from_pole`, to `to` with it looking to `pole`.
-fn aim(from: Vec3, from_pole: Vec3, to: Vec3, pole: Vec3) -> Quat {
+pub fn aim(from: Vec3, from_pole: Vec3, to: Vec3, pole: Vec3) -> Quat {
     let frame = |along: Vec3, pole: Vec3| {
         let y = along.normalize_or(Vec3::NEG_Y);
         let z = (pole - y * pole.dot(y)).normalize_or(y.any_orthonormal_vector());
@@ -149,7 +150,7 @@ fn aim(from: Vec3, from_pole: Vec3, to: Vec3, pole: Vec3) -> Quat {
 }
 
 /// Where the knee is between hip and ankle, and the ankle itself: no further off than the leg is long.
-fn knee(hip: Vec3, ankle: Vec3, upper: f32, lower: f32, pole: Vec3) -> (Vec3, Vec3) {
+pub fn knee(hip: Vec3, ankle: Vec3, upper: f32, lower: f32, pole: Vec3) -> (Vec3, Vec3) {
     let to = ankle - hip;
     let far = to.length().clamp((upper - lower).abs() + 0.02, (upper + lower) * 0.998);
     let way = to.normalize_or(Vec3::NEG_Y);
@@ -159,10 +160,12 @@ fn knee(hip: Vec3, ankle: Vec3, upper: f32, lower: f32, pole: Vec3) -> (Vec3, Ve
     (hip + way * along + side * out, hip + way * far)
 }
 
+/// Left is -1, right 1.
+pub fn side(leg: usize) -> f32 {
+    if leg == 0 { -1.0 } else { 1.0 }
+}
+
 impl Gait {
-    fn side(leg: usize) -> f32 {
-        if leg == 0 { -1.0 } else { 1.0 }
-    }
 
     /// How far one foot is through its round: 0 when it is set down.
     fn round(&self, leg: usize) -> f32 {
@@ -218,7 +221,7 @@ impl Gait {
         self.yaw = wrap(self.yaw + left - left.clamp(-1.25, 1.25));
 
         let wide = rest[LEGS[1][4]].x * 0.92;
-        let home = |yaw: f32, leg: usize| m.feet + facing(yaw) * Vec3::new(Self::side(leg) * wide, 0.0, UNDER_EYES + BACK);
+        let home = |yaw: f32, leg: usize| m.feet + facing(yaw) * Vec3::new(side(leg) * wide, 0.0, UNDER_EYES + BACK);
         let grounded = |p: Vec3| {
             let (y, up) = ground(p);
             (p.with_y(y), up)
@@ -235,7 +238,7 @@ impl Gait {
             self.phase = (self.phase + speed * dt / long).fract();
             for leg in 0..2 {
                 let round = self.round(leg);
-                let yaw = self.yaw - Self::side(leg) * 0.10;
+                let yaw = self.yaw - side(leg) * 0.10;
                 let foot = &mut self.feet[leg];
                 foot.step = None;
                 if round < share {
@@ -275,7 +278,7 @@ impl Gait {
             let busy = (0..2).find(|l| self.feet[*l].step.is_some());
             let far = |s: &Self, leg: usize| {
                 let foot = &s.feet[leg];
-                let (d, yaw) = (foot.at.with_y(0.0).distance(home(s.yaw, leg).with_y(0.0)), wrap(s.yaw - Self::side(leg) * 0.14 - foot.yaw).abs());
+                let (d, yaw) = (foot.at.with_y(0.0).distance(home(s.yaw, leg).with_y(0.0)), wrap(s.yaw - side(leg) * 0.14 - foot.yaw).abs());
                 if foot.carries { (d / OFF).max(yaw / TWIST) } else { 9.0 }
             };
             let next = busy.or_else(|| {
@@ -284,7 +287,7 @@ impl Gait {
             });
             for leg in 0..2 {
                 let (to, up) = grounded(home(self.yaw, leg));
-                let yaw = self.yaw - Self::side(leg) * 0.14;
+                let yaw = self.yaw - side(leg) * 0.14;
                 let foot = &mut self.feet[leg];
                 foot.heel = towards(foot.heel, 0.0, 16.0, dt);
                 // In the air when one stopped: it goes on to the ground from there, whoever's turn it is.
@@ -306,11 +309,11 @@ impl Gait {
         } else {
             for (leg, foot) in self.feet.iter_mut().enumerate() {
                 (foot.carries, foot.step) = (false, None);
-                foot.yaw = self.yaw - Self::side(leg) * 0.10;
+                foot.yaw = self.yaw - side(leg) * 0.10;
                 foot.up = foot.up.lerp(Vec3::Y, 1.0 - (-8.0 * dt).exp()).normalize_or(Vec3::Y);
                 if m.sliding {
                     // Feet first, one before the other.
-                    let (at, up) = grounded(m.feet + facing(self.yaw) * Vec3::new(Self::side(leg) * 0.11, 0.0, -0.62 + 0.20 * leg as f32));
+                    let (at, up) = grounded(m.feet + facing(self.yaw) * Vec3::new(side(leg) * 0.11, 0.0, -0.62 + 0.20 * leg as f32));
                     let k = 1.0 - (-14.0 * dt).exp();
                     foot.at = foot.at.lerp(at, k);
                     foot.up = foot.up.lerp(up, k).normalize_or(Vec3::Y);
@@ -390,7 +393,7 @@ impl Gait {
         for leg in 0..2 {
             let [half, thigh, knee_half, shin, foot, toe] = LEGS[leg];
             let hip = at + hips * part(HIPS, thigh);
-            let look = (facing(self.feet[leg].yaw) * Vec3::NEG_Z + hips * Vec3::NEG_Z).normalize_or(Vec3::NEG_Z) + facing(self.yaw) * Vec3::X * Self::side(leg) * (0.10 + 0.35 * bent) + Vec3::Y * bent * 0.4;
+            let look = (facing(self.feet[leg].yaw) * Vec3::NEG_Z + hips * Vec3::NEG_Z).normalize_or(Vec3::NEG_Z) + facing(self.yaw) * Vec3::X * side(leg) * (0.10 + 0.35 * bent) + Vec3::Y * bent * 0.4;
             let (upper, lower) = (part(thigh, shin), part(shin, foot));
             let (bend, ankle) = knee(hip, ankles[leg], upper.length(), lower.length(), look);
             // How the leg was made bends hardly at all: its knee looks ahead.
@@ -403,16 +406,16 @@ impl Gait {
         }
         for arm in 0..2 {
             let [half, upper, elbow_half, fore, hand] = ARMS[arm];
-            let side = Self::side(arm);
+            let s = side(arm);
             // Each swings with the other leg.
-            let goes = swing * side * (0.30 + 0.28 * run);
+            let goes = swing * s * (0.30 + 0.28 * run);
             let ahead = goes - 0.02 - 0.03 * run + 0.45 * bent + 0.02 * self.air - 0.5 * self.slide;
             let flex = 0.10 + 0.22 * going + 1.00 * run + 0.45 * self.air + 0.7 * bent + goes.max(0.0) * 0.25;
             let out_by = 0.03 + 0.05 * going + 0.13 * self.air + 0.25 * self.slide;
             let shoulder = out.at[CHEST] + chest * part(CHEST, upper);
-            let turn = chest * Quat::from_rotation_z(side * out_by) * Quat::from_rotation_x(ahead);
+            let turn = chest * Quat::from_rotation_z(s * out_by) * Quat::from_rotation_x(ahead);
             // Hands come inwards a little as the elbow bends.
-            let low = turn * Quat::from_rotation_y(side * 0.35 * smooth(0.2, 1.2, flex)) * Quat::from_rotation_x(flex);
+            let low = turn * Quat::from_rotation_y(s * 0.35 * smooth(0.2, 1.2, flex)) * Quat::from_rotation_x(flex);
             (out.at[half], out.at[upper]) = (shoulder, shoulder);
             out.turn[half] = chest.slerp(turn, 0.5);
             out.turn[upper] = turn;
@@ -422,7 +425,7 @@ impl Gait {
             out.turn[fore] = low;
             out.at[hand] = elbow + low * part(fore, hand);
             // The back of the hand turns up a little as the elbow bends, as it does by itself.
-            out.turn[hand] = low * Quat::from_rotation_y(side * 0.75 * smooth(0.2, 1.2, flex)) * Quat::from_rotation_x(0.10);
+            out.turn[hand] = low * Quat::from_rotation_y(s * 0.75 * smooth(0.2, 1.2, flex)) * Quat::from_rotation_x(0.10);
         }
         self.reach(m, rest, &mut out, chest, bent);
         out.turn = out.turn.map(|q| q.normalize());
@@ -434,9 +437,8 @@ impl Gait {
     /// Arms that have something to do: the wrist goes there, and the elbow hangs where it can.
     fn reach(&self, m: &Moment, rest: &Places, out: &mut Pose, chest: Quat, bent: f32) {
         for arm in 0..2 {
-            let [half, upper, elbow_half, fore, hand] = ARMS[arm];
-            let side = Self::side(arm);
-            let (far_upper, far_fore) = (rest[fore] - rest[upper], rest[hand] - rest[fore]);
+            let hand = ARMS[arm][4];
+            let s = side(arm);
             let free = out.at[hand];
             let (much, wrist) = if let Some(wrist) = m.holds[arm] {
                 (1.0, free.lerp(wrist, smooth(0.0, 0.9, self.holds[arm])))
@@ -452,23 +454,32 @@ impl Gait {
                 continue;
             }
             let wrist = free.lerp(wrist, much);
-            // The shoulder comes along a little; what is still missing the arm is longer by, where nobody sees it.
-            let whole = far_upper.length() + far_fore.length();
-            let missing = (out.at[upper].distance(wrist) - whole * 0.97).max(0.0);
-            let shoulder = out.at[upper] + (wrist - out.at[upper]).normalize_or_zero() * missing.min(0.07);
-            let long = (shoulder.distance(wrist) / (whole * 0.985)).clamp(1.0, 1.35);
-            let pole = chest * Vec3::new(side * 0.55, -1.0, 0.45);
-            let (elbow, end) = knee(shoulder, wrist, far_upper.length() * long, far_fore.length() * long, pole);
-            // As the arm hangs, its elbow looks back.
-            let turn = aim(far_upper, Vec3::Z, elbow - shoulder, pole);
-            let low = aim(far_fore, Vec3::Z, end - elbow, pole);
-            (out.at[half], out.at[upper], out.at[elbow_half], out.at[fore], out.at[hand]) = (shoulder, shoulder, elbow, elbow, end);
-            (out.turn[half], out.turn[upper], out.turn[elbow_half], out.turn[fore]) = (chest.slerp(turn, 0.5), turn, turn.slerp(low, 0.5), low);
+            let low = out.arm_to(rest, arm, wrist, chest * Vec3::new(s * 0.55, -1.0, 0.45), chest);
             out.turn[hand] = out.turn[hand].slerp(low, much);
-            for bone in [upper, elbow_half, fore] {
-                out.long[bone] = long;
-            }
         }
+    }
+}
+
+impl Pose {
+    /// Brings a wrist somewhere, from where the shoulder is now; the elbow looks to `pole`. Hands back how the fore-arm is turned.
+    pub fn arm_to(&mut self, rest: &Places, arm: usize, wrist: Vec3, pole: Vec3, chest: Quat) -> Quat {
+        let [half, upper, elbow_half, fore, hand] = ARMS[arm];
+        let (far_upper, far_fore) = (rest[fore] - rest[upper], rest[hand] - rest[fore]);
+        // The shoulder comes along a little; what is still missing the arm is longer by, where nobody sees it.
+        let whole = far_upper.length() + far_fore.length();
+        let missing = (self.at[upper].distance(wrist) - whole * 0.97).max(0.0);
+        let shoulder = self.at[upper] + (wrist - self.at[upper]).normalize_or_zero() * missing.min(0.07);
+        let long = (shoulder.distance(wrist) / (whole * 0.985)).clamp(1.0, 1.35);
+        let (elbow, end) = knee(shoulder, wrist, far_upper.length() * long, far_fore.length() * long, pole);
+        // As the arm hangs, its elbow looks back.
+        let turn = aim(far_upper, Vec3::Z, elbow - shoulder, pole);
+        let low = aim(far_fore, Vec3::Z, end - elbow, pole);
+        (self.at[half], self.at[upper], self.at[elbow_half], self.at[fore], self.at[hand]) = (shoulder, shoulder, elbow, elbow, end);
+        (self.turn[half], self.turn[upper], self.turn[elbow_half], self.turn[fore]) = (chest.slerp(turn, 0.5), turn, turn.slerp(low, 0.5), low);
+        for bone in [upper, elbow_half, fore] {
+            self.long[bone] = long;
+        }
+        low
     }
 }
 

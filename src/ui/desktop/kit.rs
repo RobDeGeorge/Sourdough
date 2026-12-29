@@ -347,9 +347,18 @@ impl Kit {
             let (was, is) = (self.weighed(between), self.weighed(to));
             body.iter_mut().zip(is.iter().zip(&was)).for_each(|(d, (is, was))| *d = *is - *was);
         }
-        // Its own weight and years leave out a belly, a seat and a strong back.
+        // Its own sex, weight and years are not quite those of measured people (blender/people/kit/fit.py).
         let woman = to.woman;
-        for (name, much) in [("heavy-male", build.max(0.0) * (1.0 - woman)), ("heavy-female", build.max(0.0) * woman), ("thin", (-build).max(0.0)), ("old", age.max(0.0)), ("strong", muscle)] {
+        for (name, much) in [
+            ("male", 1.0 - woman),
+            ("female", woman),
+            ("heavy-male", build.max(0.0) * (1.0 - woman)),
+            ("heavy-female", build.max(0.0) * woman),
+            ("thin-male", (-build).max(0.0) * (1.0 - woman)),
+            ("thin-female", (-build).max(0.0) * woman),
+            ("old", age.max(0.0)),
+            ("strong", muscle),
+        ] {
             if let Some(more) = self.corners.get(&format!("more-{name}")).filter(|_| much != 0.0) {
                 more.at.iter().zip(&more.by).for_each(|(i, by)| body[*i as usize] += *by * much);
             }
@@ -357,7 +366,12 @@ impl Kit {
         self.slid(&who.body, true, &mut body);
         body.iter_mut().zip(&self.piece).for_each(|(d, piece)| *d = self.turns[*piece as usize] * *d);
         // Cloth lies over what is beneath it, and does not follow every hollow.
+        // Calming also takes a little from what goes round a limb: that is given back.
+        let as_wished = body.clone();
         self.calm(&mut body, 6);
+        let mut lost: Vec<Vec3> = as_wished.iter().zip(&body).map(|(a, b)| *a - *b).collect();
+        self.calm(&mut lost, 6);
+        body.iter_mut().zip(&lost).for_each(|(d, lost)| *d += *lost);
         body.iter_mut().zip(&self.stance).for_each(|(d, stance)| *d += *stance);
         let size = 1.0 + tall * TALLER;
         let wide = 1.0 + tall * TALLER * 0.55;
@@ -476,7 +490,9 @@ impl Goes {
     /// How much higher the neck is than it was modelled: the head goes with it, unchanged in size.
     fn neck(&self) -> Vec3 {
         const AT: f32 = 1.47;
-        Vec3::new(self.collar.x, (AT + self.collar.y) * self.size - AT, self.collar.z)
+        // Necks were modelled long: the chin comes nearer to the collar.
+        const DOWN: f32 = 0.014;
+        Vec3::new(self.collar.x, (AT + self.collar.y) * self.size - AT - DOWN, self.collar.z)
     }
 
     /// The top of somebody's head, about.
@@ -697,7 +713,7 @@ mod tests {
         let kit = kit();
         for head in &HEADS {
             let goes = kit.goes(&Person { from: head.id.into(), ..default() }).unwrap();
-            assert!(goes.face.iter().all(|d| d.length() < 1e-5) && goes.body.iter().zip(&kit.stance).all(|(d, s)| d.distance(*s) < 1e-5));
+            assert!(goes.face.iter().all(|d| d.length() < 1e-5) && goes.body.iter().zip(&kit.stance).all(|(d, s)| d.distance(*s) < 0.04), "the face as modelled, the body near it: that one is as measured people are");
             let neck = goes.neck();
             assert!(neck.length() < 0.09, "{neck}");
             let points = &kit.heads[head.id].points[..200];

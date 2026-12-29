@@ -37,7 +37,7 @@ const MODEL: &str = "things/petrel.glb";
 const FEET: [Vec3; 3] = [Vec3::new(0.0, -1.05, -2.72), Vec3::new(1.42, -1.05, 1.12), Vec3::new(-1.42, -1.05, 1.12)];
 /// The lowest part of her with the legs in.
 const KEEL: f32 = 0.52;
-const PILOT: Vec3 = Vec3::new(0.0, 1.54, -0.84);
+pub(super) const PILOT: Vec3 = Vec3::new(0.0, 1.54, -0.84);
 /// Where the pilot's eye goes on the way in: beside the ladder, up it, over the rim, down.
 const WAY_IN: [Vec3; 5] = [
     Vec3::new(-2.10, EYE_HEIGHT - 1.05, -1.45),
@@ -155,6 +155,32 @@ pub(super) struct Aboard {
     rungs: u32,
 }
 
+/// What somebody in the ship has their hands and feet on, for `body.rs`.
+#[derive(Resource, Default)]
+pub(super) struct Cabin {
+    pub frame: Transform,
+    /// On the ladder, and not yet over the rim.
+    pub climbs: bool,
+    /// The lever and the stick, in her own space: left, right.
+    pub hands: [Vec3; 2],
+}
+
+fn cabin(aboard: Res<Aboard>, ships: Query<&Transform, With<Ship>>, parts: Query<(&Moving, &ChildOf, &Transform), Without<Ship>>, mut cabin: ResMut<Cabin>) {
+    let Some((ship, frame)) = aboard.ship.and_then(|s| Some((s, ships.get(s).ok()?))) else { return };
+    cabin.frame = *frame;
+    cabin.climbs = aboard.at < WHEN[2] + 0.15;
+    for (moving, of, at) in &parts {
+        if of.parent() != ship {
+            continue;
+        }
+        match moving {
+            Moving::Lever => cabin.hands[0] = at.transform_point(Vec3::Y * 0.17),
+            Moving::Stick => cabin.hands[1] = at.transform_point(Vec3::new(0.0, 0.41, 0.065)),
+            _ => {}
+        }
+    }
+}
+
 impl Aboard {
     pub(super) fn seated(&self) -> bool {
         self.ship.is_some() && !self.leaving && self.at >= WHEN[4]
@@ -168,14 +194,14 @@ pub struct ShipPlugin;
 
 impl Plugin for ShipPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Aboard>()
+        app.init_resource::<Aboard>().init_resource::<Cabin>()
             .add_systems(OnEnter(AppState::Building), send_for)
             .add_systems(PreUpdate, hands_full.after(IntentSystems).run_if(in_state(AppState::Playing)))
             .add_systems(
                 Update,
                 (
                     launch.run_if(resource_exists::<Model>),
-                    (board.after(super::seats::Choosing).before(Noticing), (outlook, work_parts, report)).chain().before(CameraSystems),
+                    (board.after(super::seats::Choosing).before(Noticing), (outlook, work_parts, cabin, report)).chain().before(CameraSystems),
                     (light_panel, plainer),
                 )
                     .run_if(in_state(AppState::Playing)),
