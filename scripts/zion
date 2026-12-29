@@ -7,6 +7,8 @@
   scripts/zion photo <area> [set]       pictures of tests/views/<area>[_<set>].json -> target/zion/photo-<area>[_<set>]/sheet.jpg
   scripts/zion people <list.json>       pictures of people made on the character page (src/ui/desktop/album.rs) -> target/zion/people-<list>/sheet.jpg
   scripts/zion walk [--drawn] [route..] walks tests/routes/*.json, or those named; --drawn as a player sees it, with pictures
+  scripts/zion away zion|rhea "why"     the owner has it: from now on no script of ours logs in there, not even to look. All that finds
+                                        a machine by itself goes to the other. `scripts/zion back zion|rhea` when the owner gives it back
   scripts/zion cargo test|check|clippy|build [...]   any cargo on what lies in your folder. A program that is built comes back into
                                         target/debug or target/release, as if it had been built here
   scripts/zion bake <recipe.py> <out folder> [--only x0 y0 x1 y1] [--missing]   the tiles of a large land, six at a time, as
@@ -366,6 +368,9 @@ ZION_SPARED = time.mktime((2026, 12, 28, 9, 0, 0, 0, 0, -1))  # until then its d
 def usual(what, release=False):
     """Which machines, the one to be asked first in front. The bus and its pictures on zion, checks and unit tests on rhea,
     and each lends the other a hand (the owner: zion is free at night, rhea stays on)."""
+    if afar.away("zion") or afar.away("rhea"):
+        here = [h for h in ("zion", "rhea") if not afar.away(h)]
+        return here or afar.not_away("zion") or here
     if time.time() < ZION_SPARED and (what == "cargo" or what == "build" and not release):
         return ["rhea"]
     hosts = ["rhea", "zion"] if what == "cargo" else ["zion", "rhea"]
@@ -432,7 +437,7 @@ def hand_on(commit, program):
     built = HOST
     hosts, own = [built], f"target/zion/{commit[:9]}/mindtide"
     for other in [h for h in afar.HOT if h != built]:
-        if other == "zion" and time.time() < ZION_FROM:
+        if afar.away(other) or other == "zion" and time.time() < ZION_FROM:
             continue
         try:
             no = afar.ready(other, tell=True, kind="build")
@@ -452,6 +457,20 @@ def hand_on(commit, program):
             HOST = built
         print(f"the program lies on {other} too" if other in hosts else f"NOTE  not on {other}: {no}", flush=True)
     return hosts
+
+
+def away_or_back(what, host="", *why):
+    """One switch for all of us: a file on kora that every script asks before it logs in anywhere."""
+    if host not in afar.HOT or (what == "away") != bool(why):
+        afar.stop('scripts/zion away zion|rhea "who has it, since when"   or   scripts/zion back zion|rhea')
+    file = os.path.join(afar.WORK, f".{host}-away")
+    if what == "away":
+        with open(file + ".new", "w") as f:
+            f.write(" ".join(why) + "\n")
+        os.replace(file + ".new", file)
+    elif os.path.exists(file):
+        os.remove(file)
+    print(f"{host}: {afar.away(host) or 'ours to use again, if it is free'}")
 
 
 BUS_BUILT = os.path.join(os.path.dirname(os.path.dirname(COMPILES)), "bus-program.json")
@@ -574,6 +593,8 @@ def area_of(route):
 
 def main():
     words = sys.argv[1:]
+    if words and words[0] in ("away", "back"):  # and that is said to nobody but kora
+        return away_or_back(*words)
     if not words or words[0] not in ("look", "build", "photo", "people", "walk", "cargo", "bake"):
         afar.stop(__doc__.strip())
     global purpose
@@ -606,6 +627,9 @@ def main():
             afar.stop("--on zion, or --on rhea")
     if what == "look":
         for HOST in only:
+            if why := afar.away(HOST):
+                print(f"{HOST}: not ours at the moment, nobody logs in there: {why}")
+                continue
             try:
                 afar.ours(HOST)
             except SystemExit as gone:
