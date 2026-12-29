@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="logo/3-wide-logo/sourdough-wide-transparent-for-dark-backgrounds.svg">
+    <img src="logo/3-wide-logo/sourdough-wide-transparent-for-light-backgrounds.svg" alt="Sourdough: artisanally crafted with the Bevy engine" width="760">
+  </picture>
+</p>
+
 # Sourdough
 
 A kit for making games. Keep the dough alive, take a piece of it, bake something new.
@@ -45,5 +52,5 @@ One program still holds both the kit and the test kitchen. Next: an empty world 
 ## Whose is what
 
 The code and our own models are private; no licence is given yet. The photographs in `reference/` are for looking at only:
-who took them and under which licence is in `reference/SOURCES.md`. The font Victor Mono (`assets/fonts/victor_mono`) and
-the sound library in `vendor/web-audio-api` carry their own licences.
+who took them and under which licence is in `reference/SOURCES.md`. The fonts Victor Mono (`assets/fonts/victor_mono`) and Outfit
+(`logo/7-font`) and the sound library in `vendor/web-audio-api` carry their own licences. The logo is in `logo/`.

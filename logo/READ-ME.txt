@@ -1,0 +1,26 @@
+SOURDOUGH LOGO KIT
+
+Every logo comes as SVG (vector, any size) and PNG.
+
+1-cutaway      Picture only: no background, no text
+2-full-logo    Picture, name and tagline. sourdough-dark is the main logo
+3-wide-logo    Picture beside the text, plus a 1280x640 banner for GitHub and link previews
+4-text-only    Name alone, or name and tagline
+5-one-colour   All black or all white, for stamps, stickers and engraving
+6-icons        App icon, close-up icon, PNGs from 16 to 1024 px, favicon.ico
+7-font         Outfit, free under the SIL Open Font License (OFL.txt)
+
+WHICH SIZE
+Under about 400 px wide, use a version without the tagline.
+Icons at 128 px and up show the full picture; 16 to 64 px use a close-up of the same artwork.
+
+COLOURS
+Ink (background)     #1F1713
+Paper (name)         #EFE3CB
+Crust gold (tagline) #CF8A3A
+Dark gold (on light) #9A5518
+Wood                 #B08A62
+Replicator cyan      #3FB4B4
+
+TYPE
+Outfit ExtraBold (800) for the name, SemiBold (600) for the tagline, all capitals.
