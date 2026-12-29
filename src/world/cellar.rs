@@ -353,9 +353,10 @@ fn set_down(
             let shape = if matches!(name, "Cellar_Hatch" | "Cellar_Hatch_Ring" | "Cellar_Collar")
                 && let Some(shape) = meshes.get(&part.mesh).cloned()
             {
-                let much = if name == "Cellar_Collar" { 0.3 * sky } else { sky };
+                // Not washed out by the light in the tower, nor black: painted.wesl makes the flags themselves brighter.
+                let much = if name == "Cellar_Collar" { 0.3 * sky } else { sky.max(0.28) };
                 let all = shape.count_vertices();
-                meshes.add(shape.with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0f32, 1.0, 1.0, much]; all]))
+                meshes.add(shape.with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.7f32, 1.65, 1.55, much]; all]))
             } else {
                 part.mesh.clone()
             };
