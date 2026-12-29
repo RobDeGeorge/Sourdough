@@ -1,12 +1,11 @@
-//! Rain, wind, fire and footsteps from the owner's own sound engine (`vendor/nature-sound`), inside the sound we have:
-//! its mixer is one node of `synth.rs`'s graph, so there is one stream to the card, and the volume, the hush and the limit
-//! hold for it too. The fire and the waterfall are its as well, by way of `vendor/wild-sound`: each is a node that plays into
-//! the place ours has. Every sound has a switch of its own, `nature_rain` and so on; without it, ours is heard as before.
+//! The owner's own sound engine (`vendor/nature-sound`, the same as sound/rust in Sourdough) inside the sound we have: its mixer is one node of
+//! `synth.rs`'s graph, so there is one stream to the card, and the volume, the hush and the limit hold for it too.
+//! Every sound has a switch of its own, `nature_rain` and so on; without it, ours is heard as before.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::{Acquire, Relaxed, Release}};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
-use nature_sound::{Bank, Config, Control, Listener, Mixer, Motion, Place, Rain, RainOn, Sound, SoundId, Space, Step, Surface, Wind, engine, packs};
+use nature_sound::{Bank, Config, Control, Falls, Fire, Listener, Mixer, Motion, Place, Rain, RainOn, Sea, Sound, SoundId, Space, Step, Stream, Surface, Wind, engine, packs};
 use web_audio_api::context::BaseAudioContext;
 use web_audio_api::node::{AudioNode, GainNode};
 use web_audio_api::worklet::{AudioParamValues, AudioWorkletGlobalScope, AudioWorkletNode, AudioWorkletNodeOptions, AudioWorkletProcessor};
@@ -44,9 +43,9 @@ impl Takes {
         }
     }
 
-    /// Whether there is anything for its mixer; the fire and the fall do not need it.
-    pub fn mixer(self) -> bool {
-        self.rain || self.roof || self.wind || self.steps
+    /// Whether there is anything for its mixer.
+    pub fn any(self) -> bool {
+        self != Self::default()
     }
 }
 
@@ -90,57 +89,6 @@ impl AudioWorkletProcessor for Player {
     }
 }
 
-const OVER: u8 = 0;
-const SILENT: u8 = 1;
-const HEARD: u8 = 2;
-
-/// What a voice is told while it goes on. Numbers with a point travel as their bits.
-#[derive(Default)]
-struct Told {
-    state: AtomicU8,
-    rough: AtomicU32,
-    /// Counts up when the two below hold another wave.
-    waves: AtomicU32,
-    due: AtomicU32,
-    size: AtomicU32,
-}
-
-struct Going {
-    voice: wild_sound::Voice,
-    told: Arc<Told>,
-    waves: u32,
-}
-
-impl AudioWorkletProcessor for Going {
-    type ProcessorOptions = (wild_sound::Voice, Arc<Told>);
-
-    fn constructor((voice, told): Self::ProcessorOptions) -> Self {
-        Self { voice, told, waves: 0 }
-    }
-
-    fn process<'a, 'b>(&mut self, _: &'b [&'a [&'a [f32]]], to: &'b mut [&'a mut [&'a mut [f32]]], _: AudioParamValues<'b>, _: &'b AudioWorkletGlobalScope) -> bool {
-        let state = self.told.state.load(Relaxed);
-        let waves = self.told.waves.load(Acquire);
-        let number = |of: &AtomicU32| f32::from_bits(of.load(Relaxed)) as f64;
-        self.voice.rough(number(&self.told.rough));
-        if waves != self.waves {
-            self.waves = waves;
-            if state == HEARD {
-                self.voice.wave(number(&self.told.due), number(&self.told.size));
-            }
-        }
-        if let [left, right] = &mut *to[0] {
-            if state == HEARD {
-                self.voice.render(left, right);
-            } else {
-                left.fill(0.0);
-                right.fill(0.0);
-            }
-        }
-        state != OVER
-    }
-}
-
 /// How soon one of its sounds comes and goes when it is switched, as `set_target_at_time` counts; ours do it in the same time.
 pub const FADES: f64 = 0.2;
 /// So much longer ours goes on when one of the engine's takes its place, for that has to begin first. Without it
@@ -153,69 +101,6 @@ fn comes(into: &GainNode, loud: f32, now: f64) {
     into.gain().set_value(0.0).set_target_at_time(loud, now, FADES);
 }
 
-/// A steady voice of `vendor/wild-sound` that plays into one of our beds, which says where it is and how loud.
-pub struct Steady {
-    into: GainNode,
-    told: Arc<Told>,
-    /// When the last wave had its crest here, by the clock of the sound.
-    crest: f64,
-}
-
-impl Steady {
-    pub fn new(ctx: &impl BaseAudioContext, voices: &wild_sound::Voices, kind: wild_sound::Kind, seed: u32, loud: f32, to: &dyn AudioNode, now: f64) -> Option<Self> {
-        // At once, and not only when the air is next told of.
-        let told = Arc::new(Told { state: HEARD.into(), ..Default::default() });
-        let options = AudioWorkletNodeOptions { number_of_inputs: 0, number_of_outputs: 1, output_channel_count: vec![2], parameter_data: Default::default(), processor_options: (voices.voice(kind, seed)?, told.clone()), audio_node_options: Default::default() };
-        let node = AudioWorkletNode::new::<Going>(ctx, options);
-        let into = ctx.create_gain();
-        comes(&into, loud, now);
-        node.connect(&into);
-        into.connect(to);
-        Some(Self { into, told, crest: f64::NEG_INFINITY })
-    }
-
-    /// It dies away. Dropped at once it would end in a click: `GONE` seconds later it may be.
-    pub fn fades(&self, now: f64) {
-        self.into.gain().set_target_at_time(0.0, now, FADES);
-    }
-
-    /// Nothing is worked out for what nobody hears.
-    pub fn heard(&self, yes: bool) {
-        self.told.state.store(if yes { HEARD } else { SILENT }, Relaxed);
-    }
-
-    /// The next wave, told again and again as it comes nearer: it is passed on once, when it is close enough to know it well.
-    pub fn sea(&mut self, now: f64, due: f32, size: f32, gale: f32) {
-        self.told.rough.store(gale.to_bits(), Relaxed);
-        let crest = now + due as f64;
-        // Whoever walks round a headland hears other waves; never two at once.
-        if due > 3.0 || crest - self.crest < 4.0 {
-            return;
-        }
-        self.crest = crest;
-        self.told.due.store(due.to_bits(), Relaxed);
-        self.told.size.store(size.to_bits(), Relaxed);
-        self.told.waves.fetch_add(1, Release);
-    }
-}
-
-#[cfg(test)]
-impl Steady {
-    /// Into a sound that is written to a file: a wave with its crest `due` seconds after it is told.
-    fn tell(told: &Told, due: f32, size: f32) {
-        told.due.store(due.to_bits(), Relaxed);
-        told.size.store(size.to_bits(), Relaxed);
-        told.waves.fetch_add(1, Release);
-    }
-}
-
-impl Drop for Steady {
-    fn drop(&mut self) {
-        self.told.state.store(OVER, Relaxed);
-        self.into.disconnect();
-    }
-}
-
 pub struct Nature {
     control: Control,
     into: GainNode,
@@ -224,6 +109,12 @@ pub struct Nature {
     roof: Option<SoundId>,
     wind: Option<SoundId>,
     feet: Option<SoundId>,
+    fire: Option<SoundId>,
+    fall: Option<SoundId>,
+    brook: Option<SoundId>,
+    sea: Option<SoundId>,
+    /// When the last wave had its crest here, by the clock of the sound.
+    crest: f64,
     space: Space,
 }
 
@@ -236,7 +127,7 @@ impl Drop for Nature {
 
 fn start(rate: u32, seed: u32) -> Result<(Control, Mixer), nature_sound::PackError> {
     let mut bank = Bank::new();
-    for pack in [packs::RAIN, packs::WIND, packs::FOOTSTEPS] {
+    for pack in [packs::RAIN, packs::WIND, packs::FIRE, packs::SEA, packs::STREAM, packs::FALLS, packs::FOOTSTEPS] {
         bank.add(pack)?;
     }
     // Its own faint air is off: we have the sea and the wind.
@@ -259,20 +150,20 @@ impl Nature {
         comes(&into, LOUDER, now);
         node.connect(&into);
         into.connect(to);
-        Ok(Self { control, into, wanted, rain: None, roof: None, wind: None, feet: None, space: Space::OpenAir })
+        Ok(Self { control, into, wanted, rain: None, roof: None, wind: None, feet: None, fire: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, space: Space::OpenAir })
     }
 
-    /// As `Steady::fades`.
+    /// It dies away. Dropped at once it would end in a click: `GONE` seconds later it may be.
     pub fn fades(&self, now: f64) {
         self.into.gain().set_target_at_time(0.0, now, FADES);
     }
 
     /// `hollow` is how much rock is round the listener; `times` how many times the usual a sound is wanted.
-    pub fn air(&mut self, a: &Air, takes: Takes, hollow: f32, times: impl Fn(&str) -> f32) {
+    pub fn air(&mut self, a: &Air, takes: Takes, hollow: f32, now: f64, times: impl Fn(&str) -> f32) {
         let i = a.indoors.clamp(0.0, 1.0);
         // What is not its is silent there.
         let its = |yes: bool, much: f32| if yes { much } else { 0.0 };
-        let a = &Air { rain: its(takes.rain, a.rain), roof: its(takes.roof, a.roof), wind: its(takes.wind, a.wind), ..*a };
+        let a = &Air { rain: its(takes.rain, a.rain), roof: its(takes.roof, a.roof), wind: its(takes.wind, a.wind), fire: its(takes.fire, a.fire), fall: its(takes.fall, a.fall), brook: its(takes.brook, a.brook), ..*a };
         self.control.listener(Listener { forward: a.facing, ..Listener::default() });
         let space = if hollow > 0.4 { Space::Cave } else if i > 0.5 { Space::Room } else { Space::OpenAir };
         if space != self.space {
@@ -290,6 +181,29 @@ impl Nature {
         // How hard it blows makes it louder by itself, and more than ours.
         let wind = Wind { strength: blows, gusts: 0.6, whistle: 0.10 * blows, leaves: 0.35 * a.grass };
         go_on(&mut self.control, &mut self.wind, Sound::Wind(wind), everywhere(WIND * (2.1 - 1.2 * blows) * (blows * 8.0).min(1.0) * times("wind"), 0.8 * i), blows);
+        // In the same room as whoever hears it: no walls between.
+        let fire = Fire { size: 0.8, crackle: 0.4, snaps: 0.05 };
+        go_on(&mut self.control, &mut self.fire, Sound::Fire(fire), somewhere(a.fire_way, 0.1, FIRE * a.fire * times("fire"), 900.0 + 14000.0 * a.fire), a.fire);
+        let fall = somewhere(a.fall_way, 0.12 + 0.6 * a.fall, FALL * a.fall * times("fall"), 1100.0 + 15000.0 * a.fall.max(0.0).sqrt());
+        go_on(&mut self.control, &mut self.fall, Sound::Falls(Falls { flow: 0.55, height: 0.6 }), fall.blocked(0.8 * i), a.fall);
+        let brook = somewhere(a.brook_way, 0.15 + 1.1 * a.brook_wide, BROOK * a.brook * times("brook"), 1100.0 + 15000.0 * a.brook.max(0.0).sqrt());
+        go_on(&mut self.control, &mut self.brook, Sound::Stream(Stream { flow: 0.4, depth: 0.3 }), brook.blocked(0.8 * i), a.brook);
+        // The sea is a murmur everywhere, and its waves break when the ones that are seen do.
+        let gale = if a.gale.is_finite() { a.gale.clamp(0.0, 1.0) } else { 0.0 };
+        let rolls = 0.5 + 0.11 * gale;
+        let sea = somewhere(a.sea_way, 0.25 + 1.1 * a.sea_wide, its(takes.sea, SEA * (0.064 + a.sea) * times("sea")), 700.0 + 13000.0 * a.sea);
+        go_on(&mut self.control, &mut self.sea, Sound::Sea(Sea { size: rolls, period: 0.0, foam: 0.6 }), sea.blocked(0.7 * i), its(takes.sea, 1.0));
+        // The next wave is told of again and again as it comes nearer: it is passed on once, when it is close enough to know
+        // it well. Whoever walks round a headland hears other waves; never two at once.
+        let crest = now + a.wave_due as f64;
+        if let Some(sea) = self.sea
+            && takes.sea
+            && a.wave_due <= 3.0
+            && crest - self.crest > 4.0
+        {
+            self.crest = crest;
+            self.control.wave(sea, a.wave_due as f64, a.wave * rolls);
+        }
     }
 
     /// Whether it knows this step. Slides are still ours.
@@ -344,6 +258,25 @@ const RAIN: f32 = 0.21;
 const ROOF: f32 = 0.30;
 const WIND: f32 = 0.13;
 const STEPS: f32 = 0.16;
+const FIRE: f32 = 1.70;
+const FALL: f32 = 1.27;
+const BROOK: f32 = 0.46;
+const SEA: f32 = 0.86;
+
+/// A sound in some direction, `wide` radians to each side. How loud it is we know already, and how dull: above `clear` Hz
+/// little of it arrives. The engine makes both of how far off a thing is, so it is told the distance that dulls it so,
+/// and is made louder by what that distance took.
+fn somewhere(way: [f32; 3], wide: f32, level: f32, clear: f32) -> Place {
+    const OFF: f32 = 4.0;
+    // Its filter is steeper than ours was.
+    let far = (((clear * 1.7).clamp(400.0, 16000.0) / 17000.0).ln() / 0.11f32.ln()).clamp(0.02, 1.4);
+    let near = 1.0 / (1.0 + 3.2 * far * far + far);
+    let sharp = (1.0 - wide / 1.6).clamp(0.05, 0.98);
+    let long = way.iter().map(|v| v * v).sum::<f32>().sqrt();
+    // Without a direction it is right ahead.
+    let at = if long > 1e-3 && long.is_finite() { way.map(|v| v / long * OFF) } else { [0.0, 0.0, -OFF] };
+    Place::at(at).reach(OFF / far).size(OFF * (1.0 / sharp - 1.0).sqrt() - 0.15).volume(loud(level / near))
+}
 
 /// Begun the first time that there is any of it; after that it only falls silent, and costs nothing then.
 fn go_on(control: &mut Control, id: &mut Option<SoundId>, sound: Sound, place: Place, much: f32) {
@@ -451,7 +384,7 @@ mod tests {
     #[test]
     #[ignore]
     fn side_by_side() {
-        let folder = std::env::var("SIDE_BY_SIDE").unwrap();
+        let folder = std::env::var("SIDE_BY_SIDE");
         let quiet = Air { facing: [0.0, 0.0, -1.0], sea_way: [1.0, 0.0, 0.0], fire_way: [0.3, -0.4, -0.86], ..Default::default() };
         let beds = [
             ("rain-open", Air { rain: 1.0, ..quiet }),
@@ -478,7 +411,11 @@ mod tests {
             let (l, r) = (all.get_channel_data(0), all.get_channel_data(1));
             // The first second is only fading in.
             let bytes: Vec<u8> = l.iter().zip(r).skip(RATE).flat_map(|(l, r)| [*l, *r]).flat_map(f32::to_le_bytes).collect();
-            std::fs::write(format!("{folder}/{name}.f32"), bytes).unwrap();
+            let level = |d: &[f32]| 10.0 * (d[RATE..].iter().map(|v| v * v).sum::<f32>() / (d.len() - RATE) as f32).max(1e-12).log10();
+            println!("{name:22} {:6.1} {:6.1} dB", level(l), level(r));
+            if let Ok(folder) = &folder {
+                std::fs::write(format!("{folder}/{name}.f32"), bytes).unwrap();
+            }
         };
         for engine in [false, true] {
             let whose = if engine { "engine" } else { "ours" };
@@ -497,11 +434,11 @@ mod tests {
                     s.tick(n as f64 * 0.04);
                 }
                 if name.starts_with("sea")
-                    && let Some(sea) = s.its.get("sea")
+                    && let Some(n) = &mut s.nature
+                    && let Some(sea) = n.sea
                 {
-                    for (n, size) in [0.9f32, 0.75, 1.05, 0.8].into_iter().enumerate() {
-                        let told = sea.told.clone();
-                        s.ctx.suspend_sync(0.5 + n as f64 * 7.5, move |_| Steady::tell(&told, 2.9, size));
+                    for (i, size) in [0.9f32, 0.75, 1.05, 0.8].into_iter().enumerate() {
+                        n.control.wave(sea, 3.4 + i as f64 * 7.5, size * (0.5 + 0.11 * air.gale));
                     }
                 }
                 write(&format!("{name}-{whose}"), s);
@@ -533,15 +470,12 @@ mod tests {
         let (control, mut mixer) = start(RATE as u32, 1).unwrap();
         println!("made in {:.0} ms", began.elapsed().as_secs_f64() * 1e3);
         let ctx = OfflineAudioContext::new(2, 128, RATE as f32);
-        let mut n = Nature { control, into: ctx.create_gain(), wanted: Default::default(), rain: None, roof: None, wind: None, feet: None, space: Space::OpenAir };
-        let voices = wild_sound::Voices::new(RATE as u32).unwrap();
-        let mut steady = [super::super::synth::FALL, super::super::synth::LOGS].map(|kind| voices.voice(kind, 3).unwrap());
-        let (mut left, mut right) = ([0.0f32; 128], [0.0f32; 128]);
+        let mut n = Nature { control, into: ctx.create_gain(), wanted: Default::default(), rain: None, roof: None, wind: None, feet: None, fire: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, space: Space::OpenAir };
         let mut took = Vec::new();
         let mut out = [0.0f32; 256];
         for block in 0..RATE * 20 / 128 {
             if block % 19 == 0 {
-                n.air(&storm(), ALL, if block > 3000 { 1.0 } else { 0.0 }, |_| 1.0);
+                n.air(&Air { fall: 0.5, brook: 0.5, wave: 1.0, wave_due: 2.0, ..storm() }, ALL, if block > 3000 { 1.0 } else { 0.0 }, block as f64 * 128.0 / RATE as f64, |_| 1.0);
                 n.tick();
             }
             if block % 130 == 0 {
@@ -549,9 +483,6 @@ mod tests {
             }
             let from = Instant::now();
             mixer.render(&mut out);
-            for v in &mut steady {
-                v.render(&mut left, &mut right);
-            }
             took.push(from.elapsed().as_secs_f64() * 1e3);
         }
         took.sort_by(f64::total_cmp);

@@ -153,11 +153,13 @@ pub(crate) struct Opts {
     pub damp: f64,
     pub body: f64,
     pub bus: Option<usize>,
+    /// Other noise in each ear, for what is larger than a point: a wave along the whole shore.
+    pub wide: bool,
 }
 
 impl Default for Opts {
     fn default() -> Self {
-        Opts { delay: 0.0, rate: 1.0, pitch: 1.0, gain: 1.0, pan: 0.0, fin: 0.002, fout: 0.02, lp: 0.0, hp: 0.0, damp: 1.0, body: 1.0, scatter: 0.0, bus: None }
+        Opts { delay: 0.0, rate: 1.0, pitch: 1.0, gain: 1.0, pan: 0.0, fin: 0.002, fout: 0.02, lp: 0.0, hp: 0.0, damp: 1.0, body: 1.0, scatter: 0.0, bus: None, wide: false }
     }
 }
 
@@ -193,6 +195,8 @@ struct Play {
     eq: [f32; NB],
     src: [f32; NB],
     off: [usize; NB],
+    /// Where the right ear reads its noise, if it has its own.
+    other: Option<[usize; NB]>,
     prev: [f32; NB],
     pitch: f64,
     l: f64,
@@ -204,7 +208,8 @@ struct Play {
     eg: f64,
     uf: f64,
     df: f64,
-    st: [f32; 2],
+    /// Fast level of the two upper groups, for each ear.
+    st: [[f32; 2]; 2],
     hp: f64,
     scatter: f64,
     seed: f64,
@@ -270,10 +275,8 @@ impl Maker {
         let g = o.gain * m.g;
         let src = from_fn(|b| ((erb(k.freq[b] / pitch) - k.e0) / k.es) as f32);
         let eq = from_fn(|b| (g * below(k.freq[b], o.lp) * above(k.freq[b], o.hp)) as f32);
-        let off = from_fn(|_| (r.next() * CN as f64) as usize);
-        for _ in 0..NB {
-            r.next(); // the original engine's second ear, kept so both engines make the same choices
-        }
+        // both are always chosen, so that both engines make the same choices
+        let [off, other]: [[usize; NB]; 2] = from_fn(|_| from_fn(|_| (r.next() * CN as f64) as usize));
         let (l, rr) = ((1.0 - o.pan).sqrt(), (1.0 + o.pan).sqrt());
         let delay = o.delay.max(0.0);
         // the thud of an impact: a few tones struck together that die away
@@ -315,6 +318,7 @@ impl Maker {
             eq,
             src,
             off,
+            other: o.wide.then_some(other),
             prev: [0.0; NB],
             pitch,
             l,
@@ -329,7 +333,7 @@ impl Maker {
             eg: 0.0,
             uf: t0 * 44100.0 / 128.0,
             df: rate.clamp(0.88, 1.15) * s * 44100.0 / (128.0 * sr),
-            st: [1.0; 2],
+            st: [[1.0; 2]; 2],
             ph,
         });
     }
@@ -512,12 +516,13 @@ impl Play {
         if !m.env.is_empty() {
             let (ea, eb) = (&m.env[i1 * NB..][..NB], &m.env[i2 * NB..][..NB]);
             let lv = |v: u8| c.level[v as usize] as f64;
-            let mut out = [0f32; SUB];
+            let mut out = [[0f32; SUB]; 2];
+            let ears = if self.other.is_some() { 2 } else { 1 };
             let mut from = 0;
             // bands far above what gets through to the listener are not worth making
             let top = c.freq.partition_point(|&f| f < limit);
             for (grp, to) in [c.group[0], c.group[1], NB].into_iter().enumerate() {
-                let mut mix = [0f32; SUB];
+                let mut mix = [[0f32; SUB]; 2];
                 let (mut v0, mut v1) = (0.0, 0.0);
                 for b in from..to {
                     let sb = self.src[b] as f64;
@@ -537,6 +542,11 @@ impl Play {
                     self.prev[b] = g as f32;
                     let o = self.off[b];
                     self.off[b] = (o + s) % CN;
+                    let o2 = self.other.as_mut().map(|other| {
+                        let o = other[b];
+                        other[b] = (o + s) % CN;
+                        o
+                    });
                     if g < 2e-6 && g0 < 2e-6 {
                         continue;
                     }
@@ -544,17 +554,23 @@ impl Play {
                         v0 += g0 * g0;
                         v1 += g * g;
                     }
-                    shape_strip(&mut mix[..s], &c.noise[b][o..o + s], g0 as f32, ((g - g0) / s as f64) as f32);
+                    let d = ((g - g0) / s as f64) as f32;
+                    shape_strip(&mut mix[0][..s], &c.noise[b][o..o + s], g0 as f32, d);
+                    if let Some(o) = o2 {
+                        shape_strip(&mut mix[1][..s], &c.noise[b][o..o + s], g0 as f32, d);
+                    }
                 }
                 if grp == 0 {
                     out = mix;
                 } else if v0 + v1 >= 1e-12 {
-                    tick(&mix[..s], &mut out[..s], v0.sqrt(), v1.sqrt(), &m.fine[grp - 1], self.uf, self.df, SEG[grp - 1], &mut self.st[grp - 1]);
+                    for ear in 0..ears {
+                        tick(&mix[ear][..s], &mut out[ear][..s], v0.sqrt(), v1.sqrt(), &m.fine[grp - 1], self.uf, self.df, SEG[grp - 1], &mut self.st[ear][grp - 1]);
+                    }
                 }
                 from = to;
             }
-            add(left, &out, self.l as f32);
-            add(right, &out, self.r as f32);
+            add(left, &out[0], self.l as f32);
+            add(right, &out[ears - 1], self.r as f32);
             self.uf += self.df;
         }
         if !m.tones.is_empty() {
