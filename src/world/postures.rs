@@ -165,10 +165,10 @@ pub fn swims(yaw: f32, pitch: f32, along: f32, stroke: f32, eye: Vec3, water: &d
         // Reaching ahead the hands lie flat, a little turned out, and one sees their backs; then the palms push the water back.
         let lies = upright * Quat::from_rotation_x(pitch * (1.0 - dry));
         let flat = |ahead: Vec3, back: Vec3| lies * back.lerp(ahead, over.min(1.0));
-        plan.palms[limb] = (flat(Vec3::new(-s * 0.05, 0.34, -1.0), Vec3::new(-s * 0.25, -0.45, -0.85)), flat(Vec3::new(s * 0.30, -1.0, -0.34), Vec3::new(-s * 0.15, -0.60, 0.80)), along);
+        plan.palms[limb] = (flat(Vec3::new(s * 0.06, 0.55, -1.0), Vec3::new(s * 0.30, -0.35, -0.85)), flat(Vec3::new(s * 0.25, -1.0, -0.55), Vec3::new(s * 0.45, -0.50, 0.80)), along);
         plan.hands[limb] = Some(treads.lerp(pulls, along));
         // Reaching, the elbow stays under water, and the fore-arm comes up out of it.
-        let elbow = (turn * Vec3::new(s, -0.3, 0.6)).lerp(upright * Vec3::new(s * 0.35, -1.0, 0.1), over.min(1.0));
+        let elbow = (turn * Vec3::new(s, -0.3, 0.6)).lerp(upright * Vec3::new(s * 0.75, -0.8, 0.1), over.min(1.0));
         plan.elbows[limb] = (upright * Vec3::new(s * 0.9, -0.7, 0.3)).lerp(elbow, along);
         let hip = neck + turn * Vec3::new(s * 0.10, -0.52, 0.0);
         let slow = Vec3::new(s * 0.05, -0.66 + 0.05 * beat.cos(), 0.04 + 0.17 * beat.sin());
@@ -246,7 +246,10 @@ pub fn lay(plan: &Plan, eye: Vec3, look: (f32, f32), rest: &Places, eyes: Vec3) 
         let (fingers, palm, much) = plan.palms[arm];
         if much > 0.0 {
             // As the arm hangs the fingers point down and a little out, and the palm looks at the thigh.
-            let lies = aim(Vec3::new(side(arm) * 0.23, -0.97, -0.05), Vec3::X * -side(arm), fingers, palm);
+            let made = Vec3::new(side(arm) * 0.23, -0.97, -0.05).normalize();
+            // No wrist is bent like a paw: the hand goes on nearly as the fore-arm does.
+            let fingers = (low * made).lerp(fingers.normalize_or(Vec3::NEG_Z), 0.6);
+            let lies = aim(made, Vec3::X * -side(arm), fingers, palm);
             out.turn[hand] = low.slerp(lies, much);
             // Out of the cuff, that one sees a wrist.
             out.at[hand] += fingers.normalize_or_zero() * 0.03 * much;
