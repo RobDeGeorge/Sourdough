@@ -142,7 +142,7 @@ pub fn swims(yaw: f32, pitch: f32, along: f32, stroke: f32, eye: Vec3, water: &d
     let neck = eye + plan.head * Vec3::new(0.0, -0.17, 0.08);
     let t = stroke.fract();
     // The arms: ahead at the height of the water, before one's eyes; out and round, in under the chin, ahead again.
-    let keys = [Vec3::new(0.10, -0.085, -0.50), Vec3::new(0.40, -0.13, -0.36), Vec3::new(0.27, -0.40, -0.20), Vec3::new(0.10, -0.33, -0.26)];
+    let keys = [Vec3::new(0.10, -0.085, -0.46), Vec3::new(0.40, -0.13, -0.36), Vec3::new(0.27, -0.40, -0.20), Vec3::new(0.10, -0.33, -0.26)];
     let when = [0.0, 0.32, 0.55, 0.72, 1.0];
     let i = (0..4).find(|i| t < when[i + 1]).unwrap_or(3);
     let pull = keys[i].lerp(keys[(i + 1) % 4], smooth(when[i], when[i + 1], t));
@@ -156,16 +156,20 @@ pub fn swims(yaw: f32, pitch: f32, along: f32, stroke: f32, eye: Vec3, water: &d
         let treads = neck + upright * Vec3::new(s * (0.33 + 0.10 * (stroke * TAU).sin()), -0.33 + 0.03 * (stroke * TAU).cos(), -0.27);
         let mut pulls = eye + sight * (pull * Vec3::new(s, 1.0, 1.0));
         let mut dry = 0.0;
-        if let Some(level) = water(pulls) {
+        // The wave may be higher at the tips of the fingers.
+        let tips = pulls + upright * Vec3::NEG_Z * 0.17;
+        if let Some(level) = water(pulls).map(|l| l.max(water(tips).unwrap_or(l))) {
             dry = over * smooth(-0.12, 0.0, eye.y - level);
-            pulls.y += ((level + 0.035 - pulls.y).max(0.0) * dry).min(0.35);
+            pulls.y += ((level + 0.05 - pulls.y).max(0.0) * dry).min(0.35);
         }
         // Reaching ahead the hands lie flat, a little turned out, and one sees their backs; then the palms push the water back.
         let lies = upright * Quat::from_rotation_x(pitch * (1.0 - dry));
         let flat = |ahead: Vec3, back: Vec3| lies * back.lerp(ahead, over.min(1.0));
-        plan.palms[limb] = (flat(Vec3::new(s * 0.04, 0.02, -1.0), Vec3::new(-s * 0.25, -0.45, -0.85)), flat(Vec3::new(s * 0.30, -1.0, 0.0), Vec3::new(-s * 0.15, -0.60, 0.80)), along);
+        plan.palms[limb] = (flat(Vec3::new(-s * 0.05, 0.34, -1.0), Vec3::new(-s * 0.25, -0.45, -0.85)), flat(Vec3::new(s * 0.30, -1.0, -0.34), Vec3::new(-s * 0.15, -0.60, 0.80)), along);
         plan.hands[limb] = Some(treads.lerp(pulls, along));
-        plan.elbows[limb] = (upright * Vec3::new(s * 0.9, -0.7, 0.3)).lerp(turn * Vec3::new(s, -0.3, 0.6), along);
+        // Reaching, the elbow stays under water, and the fore-arm comes up out of it.
+        let elbow = (turn * Vec3::new(s, -0.3, 0.6)).lerp(upright * Vec3::new(s * 0.35, -1.0, 0.1), over.min(1.0));
+        plan.elbows[limb] = (upright * Vec3::new(s * 0.9, -0.7, 0.3)).lerp(elbow, along);
         let hip = neck + turn * Vec3::new(s * 0.10, -0.52, 0.0);
         let slow = Vec3::new(s * 0.05, -0.66 + 0.05 * beat.cos(), 0.04 + 0.17 * beat.sin());
         let kick = Vec3::new(0.0, -0.77, 0.03 + 0.12 * (beat * 2.0).sin());
@@ -392,7 +396,7 @@ mod tests {
         for arm in 0..2 {
             let turn = pose.turn[ARMS[arm][4]];
             let (fingers, palm) = (turn * Vec3::new(side(arm) * 0.23, -0.97, -0.05).normalize(), turn * Vec3::X * -side(arm));
-            assert!(fingers.z < -0.95 && palm.y < -0.8, "{fingers} {palm}");
+            assert!(fingers.z < -0.85 && fingers.y > 0.1 && palm.y < -0.75, "{fingers} {palm}");
         }
     }
 }
