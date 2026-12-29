@@ -73,7 +73,10 @@ const COMMANDS: [Command; 28] = [
     command("fov", "[48 to 88]", "how wide you see"),
     command("sens", "[0.3 to 2.5]", "mouse sensitivity"),
     command("volume", "[0 to 100]", "how loud it is"),
-    command("sound", "<new | old> [rain | wind | fire | sea ...]", "the new sounds of nature or the old ones, all or just one"),
+    Command {
+        more: "sound see: watch every sound spread, 40 times slowed; see step, see splash for just one kind\n  sound clap: clap once, sound off: stop showing\n  sound ear: listen from this spot and walk about; sound ear off\n  sound room: an empty room with three walls to try it in, spawn leads home",
+        ..command("sound", "<see | clap | ear | room | off | new | old> [...]", "see a sound spread; or the new and old sounds of nature")
+    },
     command("fps", "[on | off]", "how many frames a second; on shows it top right"),
     command("depth", "<on | off>", "paint only what is in front, or all of it as before: compare with fps on"),
     command("claude", "[words]", "open the Claude terminal, or press Enter"),
@@ -407,6 +410,28 @@ impl Desk<'_> {
             "volume" => self.slider(first, "Volume", (0.0, 100.0), |d| &mut d.kept.volume, "%"),
             "sound" => {
                 let names = || SOUNDS.map(|(names, _)| names[0]).join(", ");
+                use crate::messages::SoundView;
+                use crate::world::sound_view::{HIGH, LOOK_AT, LOOK_FROM};
+                let second = words.get(1).map(|w| w.to_lowercase());
+                let view = match (first, second.as_deref()) {
+                    (Some("see"), Some("off")) | (Some("off"), _) => Some((SoundView::Off, "Sound is only heard again.")),
+                    (Some("see"), only) => Some((SoundView::See { only: only.map(str::to_string) }, "Now you see it, 40 times slowed. sound clap makes one.")),
+                    (Some("clap"), _) => Some((SoundView::Clap, "Clap.")),
+                    (Some("ear"), Some("off")) => Some((SoundView::Ear { here: false }, "You listen with your own ears.")),
+                    (Some("ear"), _) => Some((SoundView::Ear { here: true }, "It is heard from this spot now. sound ear off ends it.")),
+                    _ => None,
+                };
+                if let Some((view, said)) = view {
+                    self.game.push(ToGame::Sound(view));
+                    return Ok(said.into());
+                }
+                if first == Some("room") {
+                    known()?;
+                    let at = bevy::math::Vec3::from(self.here.pos) + bevy::math::Vec3::Y * HIGH;
+                    self.game.push(ToGame::Sound(SoundView::Room { at: at.to_array() }));
+                    self.game.push(ToGame::Teleport { pos: (at + LOOK_FROM).to_array(), target: (at + LOOK_AT).to_array(), walk: false });
+                    return Ok("Three walls: rock ahead, wood left, glass right. spawn leads home.".into());
+                }
                 let new = match first {
                     Some("new") => true,
                     Some("old") => false,
@@ -541,7 +566,7 @@ impl Desk<'_> {
             "weather" => some(&["rain", "fog", "clouds", "wind", "clear", "auto"]),
             "speed" => some(&["1", "2", "5"]),
             "pos" | "fps" | "depth" => some(&["on", "off"]),
-            "sound" => ["new", "old"].iter().flat_map(|how| std::iter::once(how.to_string()).chain(SOUNDS.iter().map(move |(names, _)| format!("{how} {}", names[0])))).collect(),
+            "sound" => ["see", "clap", "ear", "room", "off"].iter().map(|w| w.to_string()).chain(["new", "old"].iter().flat_map(|how| std::iter::once(how.to_string()).chain(SOUNDS.iter().map(move |(names, _)| format!("{how} {}", names[0]))))).collect(),
             "tp" => self.marks_here().chain(self.here.places.keys()).cloned().collect(),
             "unmark" => self.marks_here().cloned().collect(),
             "travel" => self.areas.keys().cloned().collect(),
@@ -648,6 +673,9 @@ mod tests {
         assert_eq!(world.ask("sound old fire").1, [r#"Switch { names: ["nature_fire"], on: false }"#]);
         assert_eq!(world.ask("sound new waterfall").0.unwrap(), "waterfall: the new sound.");
         assert_eq!(world.ask("sound new").1[0].matches("nature_").count(), SOUNDS.len());
+        assert_eq!(world.ask("sound see step").1, [r#"Sound(See { only: Some("step") })"#]);
+        assert_eq!(world.ask("sound off").1, ["Sound(Off)"]);
+        assert_eq!(world.ask("sound room").1.len(), 2);
         assert!(world.ask("sound new dog").0.is_err() && world.ask("sound").0.is_err());
         assert!(world.desk().endings("sound old f").contains(&"sound old fire".to_string()));
     }

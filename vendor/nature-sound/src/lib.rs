@@ -22,6 +22,7 @@ mod ears;
 mod golden;
 mod maker;
 mod mixer;
+pub mod rays;
 mod space;
 mod voices;
 
@@ -37,10 +38,11 @@ pub mod packs {
     pub const OWL: &[u8] = include_bytes!("../packs/owl.nspk");
     pub const CRICKETS: &[u8] = include_bytes!("../packs/crickets.nspk");
     pub const GULL: &[u8] = include_bytes!("../packs/gull.nspk");
+    pub const THINGS: &[u8] = include_bytes!("../packs/things.nspk");
     pub const FOOTSTEPS: &[u8] = include_bytes!("../packs/footsteps.nspk");
 }
 
 pub use bank::{Bank, PackError};
 pub use mixer::{engine, Config, Control, Cue, Hearing, Listener, Mixer, Place, PlayError, SoundId};
 pub use space::Space;
-pub use voices::{BirdKind, Birds, Crickets, CueKind, Event, Falls, Fire, Gull, Laps, Motion, Owl, Rain, RainOn, Sea, Sound, Step, Stream, Surface, Wind};
+pub use voices::{BirdKind, Birds, Crickets, CueKind, Event, Falls, Fire, Gull, Laps, Matter, Motion, Owl, Rain, RainOn, Sea, Sound, Step, Stream, Surface, Wind};

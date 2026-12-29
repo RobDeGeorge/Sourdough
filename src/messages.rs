@@ -54,6 +54,9 @@ pub enum ToGame {
     ShipHome,
     /// Switches turned while playing, over what the file and the server say, until the game ends: `switches.rs`.
     Switch { names: Vec<String>, on: bool },
+    /// The sound made visible: `sound_view.rs`.
+    #[serde(skip)]
+    Sound(SoundView),
     /// Everything that differs from how it was built: see `tune.rs`.
     Tune {
         #[serde(default)]
@@ -102,6 +105,36 @@ pub enum ToGame {
     Marks { at: Vec<Mark> },
 }
 
+/// What the console asks of the visible sound.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SoundView {
+    /// Every sound, or only those of this name.
+    See { only: Option<String> },
+    Off,
+    /// Listened to from here, whoever walks about; or from one's own ears again.
+    Ear { here: bool },
+    /// One clap, here.
+    Clap,
+    /// The empty place with three walls, its floor's middle here.
+    Room { at: [f32; 3] },
+}
+
+/// How the newest sound that is seen comes to the ear. Times in ms of its own time, loudness in dB against the sound itself one metre off.
+#[derive(Serialize, Clone, Debug)]
+pub struct Waves {
+    pub what: &'static str,
+    pub far: f32,
+    pub now: f32,
+    pub slow: f32,
+    /// Off what, when, how loud. The first to come is first.
+    pub rows: Vec<(&'static str, f32, f32)>,
+    /// Seconds the tail lasts, low, middle and high, and how loud it is.
+    pub decay: [f32; 3],
+    pub tail: f32,
+    /// The share of all directions that lead outside.
+    pub open: f32,
+}
+
 /// A note: where the eye was, and what it looked at.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Mark {
@@ -128,6 +161,8 @@ pub struct Perch {
 #[derive(Message, Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ToUi {
+    /// What is to be read beside the visible sound; none when it is no longer shown.
+    Waves(Option<Waves>),
     /// Leaving wherever this was and loading `area`.
     Arriving { area: String },
     /// The world is ready to walk in.

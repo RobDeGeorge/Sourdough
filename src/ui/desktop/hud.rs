@@ -187,7 +187,7 @@ fn hear(
             }
             // Named one by one, so that a new message cannot be forgotten: the files beside
             // this one hear these. `Sound`, `Air` and `Hum` are for `ui/sound.rs`.
-            ToUi::Ready { .. } | ToUi::Failed { .. } | ToUi::Facing { .. } | ToUi::Chart { .. } | ToUi::Hud { .. } | ToUi::Interact { .. } | ToUi::Sound { .. } | ToUi::Foot { .. } | ToUi::Air { .. } | ToUi::Hum { .. } | ToUi::Songs { .. } | ToUi::Splash { .. } | ToUi::Clock { .. } | ToUi::Lamps { .. } | ToUi::Bookmark { .. } | ToUi::Things { .. } | ToUi::Answer { .. } | ToUi::Pointed { .. } | ToUi::Placed { .. } | ToUi::Shaped { .. } | ToUi::UndoPlaced | ToUi::RedoPlaced | ToUi::SavePlaced | ToUi::Placing { .. } => {}
+            ToUi::Ready { .. } | ToUi::Failed { .. } | ToUi::Facing { .. } | ToUi::Chart { .. } | ToUi::Hud { .. } | ToUi::Interact { .. } | ToUi::Sound { .. } | ToUi::Foot { .. } | ToUi::Air { .. } | ToUi::Hum { .. } | ToUi::Songs { .. } | ToUi::Splash { .. } | ToUi::Waves(_) | ToUi::Clock { .. } | ToUi::Lamps { .. } | ToUi::Bookmark { .. } | ToUi::Things { .. } | ToUi::Answer { .. } | ToUi::Pointed { .. } | ToUi::Placed { .. } | ToUi::Shaped { .. } | ToUi::UndoPlaced | ToUi::RedoPlaced | ToUi::SavePlaced | ToUi::Placing { .. } => {}
         }
     }
     if hint(&before) != hint(&held) {

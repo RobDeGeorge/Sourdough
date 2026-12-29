@@ -10,6 +10,7 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use super::water::Sea;
 use super::Splash;
+use super::sound_view::Sounded;
 use super::brook::Voice;
 use super::camp::{FIRE, PAN_STEAMS};
 use super::day::Now;
@@ -31,11 +32,21 @@ const AIR_RATE: f32 = 20.0;
 
 /// What the ground is made of, coarsely, and where the tide line runs.
 #[derive(Resource, Default)]
-struct GroundMap {
+pub(super) struct GroundMap {
     amounts: HashMap<IVec2, Vec4>,
     /// Where the sea can meet the land, from the lowest tide to the highest.
     shore: Vec<Vec3>,
 }
+
+impl GroundMap {
+    /// Sand, turf, rock and the rest, near there.
+    pub fn at(&self, p: Vec3) -> Option<Vec4> {
+        self.amounts.get(&(p.xz() / SQUARE).round().as_ivec2()).copied()
+    }
+}
+
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct HearingSystems;
 
 pub struct HearingPlugin;
 
@@ -43,7 +54,7 @@ impl Plugin for HearingPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<GroundMap>().add_observer(survey).add_systems(
             Update,
-            (air, hums, footsteps, splashes, knocks).run_if(in_state(AppState::Playing)),
+            (air, hums, footsteps, splashes, knocks).in_set(HearingSystems).run_if(in_state(AppState::Playing)),
         );
     }
 }
@@ -311,7 +322,7 @@ fn footsteps(
     mut falling: Local<f32>,
     mut left: Local<bool>,
     now: Option<Res<Now>>,
-    mut ui: MessageWriter<ToUi>,
+    (mut ui, mut seen): (MessageWriter<ToUi>, MessageWriter<Sounded>),
 ) {
     let Ok((me, body, moves)) = player.single() else { return };
     let feet = body.feet();
@@ -383,15 +394,17 @@ fn footsteps(
     // Under a roof the ground stays dry, whatever the weather was.
     let wet = now.map_or(0.0, |n| n.weather.wet);
     let wet = if wet > 0.0 && roof_over(&space, ear.translation).is_some() { 0.0 } else { wet };
+    seen.write(Sounded { what: "step", at: feet + Vec3::Y * 0.05, loud: gain * 0.5 });
     ui.write(ToUi::Foot { what, gain, way: (side - Vec3::Y).to_array(), speed: pace, landed: landed && !slides, wet });
 }
 
 fn splashes(
     ear: Single<&Transform, With<PlayerCamera>>,
     mut splashes: MessageReader<Splash>,
-    mut ui: MessageWriter<ToUi>,
+    (mut ui, mut seen): (MessageWriter<ToUi>, MessageWriter<Sounded>),
 ) {
     for hit in splashes.read() {
+        seen.write(Sounded { what: "splash", at: hit.at + Vec3::Y * 0.1, loud: hit.strength.min(1.0) });
         ui.write(ToUi::Splash { strength: hit.strength, off: (hit.at - ear.translation).to_array() });
     }
 }
@@ -402,7 +415,7 @@ fn knocks(
     water: Sea,
     things: Query<(Entity, &RigidBody, &Transform, &LinearVelocity, &ComputedMass, Has<super::loose::Loose>), Without<Sleeping>>,
     mut before: Local<HashMap<Entity, Vec3>>,
-    mut ui: MessageWriter<ToUi>,
+    (mut ui, mut seen): (MessageWriter<ToUi>, MessageWriter<Sounded>),
 ) {
     let was = std::mem::take(&mut *before);
     for (thing, kind, at, vel, mass, wooden) in &things {
@@ -422,6 +435,7 @@ fn knocks(
             (true, _) => "knock_light",
             _ => "knock_stone",
         };
+        seen.write(Sounded { what: "knock", at: at.translation, loud: (jolt * 0.16).min(1.0) });
         ui.write(ToUi::Sound { what, gain: gain * (jolt * 0.16).min(1.0), way });
     }
 }
