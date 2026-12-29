@@ -312,15 +312,19 @@ fn stand(
         (MoveMode::Row, _) => {
             let frame = boat.copied().unwrap_or_default();
             // The hand is before the wrist, and lies over the oar.
-            let hands = grips.0.map(|g| g.map(|g| frame.transform_point(g + Vec3::new(0.0, 0.035, 0.085))));
-            (2, eye, Some(postures::aboard(frame, mirrored(IN_BOAT), hands, 1.0, eye)))
+            let hands = grips.0.map(|g| g.map(|(g, _)| frame.transform_point(g + Vec3::new(0.0, 0.035, 0.085))));
+            let mut plan = postures::aboard(frame, mirrored(IN_BOAT), hands, 1.0, eye);
+            plan.handles = grips.0.map(|g| g.map(|(at, thumb)| (frame.transform_point(at), frame.rotation * thumb)));
+            (2, eye, Some(plan))
         }
         (MoveMode::Ride, _) if let Some((frame, ladder)) = &ladder.0 => (7, eye, Some(postures::climbs(*frame, ladder, eye, high))),
         (MoveMode::Ride, _) if cabin.climbs => (3, eye, Some(postures::climbs(cabin.frame, &LADDER, eye, high))),
         (MoveMode::Ride, _) => {
             let eye = if outlook.behind > 0.0 { cabin.frame.transform_point(PILOT) } else { eye };
             let hands = cabin.hands.map(|h| Some(cabin.frame.transform_point(h + Vec3::new(0.0, 0.03, 0.085))));
-            (4, eye, Some(postures::aboard(cabin.frame, mirrored(IN_SHIP), hands, 0.3, eye)))
+            let mut plan = postures::aboard(cabin.frame, mirrored(IN_SHIP), hands, 0.3, eye);
+            plan.handles = cabin.hands.map(|h| Some((cabin.frame.transform_point(h), cabin.frame.rotation * Vec3::Y)));
+            (4, eye, Some(plan))
         }
         (_, Swim::Yes { .. }) => {
             let ahead = Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z;
@@ -342,6 +346,9 @@ fn stand(
         // What one holds one goes on holding.
         for (hand, holds) in plan.hands.iter_mut().zip(wrists.0) {
             *hand = holds.or(*hand);
+        }
+        for (handle, holds) in plan.handles.iter_mut().zip(wrists.0) {
+            *handle = handle.filter(|_| holds.is_none());
         }
         postures::lay(&plan, eye, look, rest, eyes)
     } else {
