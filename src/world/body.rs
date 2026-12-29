@@ -110,7 +110,11 @@ fn hang(
             // Where cloth folds in an armpit one sees its inside: lit as if it looked up to the sky, that was a pale face.
             (paint.double_sided, paint.cull_mode) = (false, None);
         }
-        let paint = painted.add(dressed(if piece.skin { "PaintSkin" } else { "PaintCloth" }, paint, &area));
+        let mut paint = dressed(if piece.skin { "PaintSkin" } else { "PaintCloth" }, paint, &area);
+        if !piece.skin && !piece.head {
+            paint.extension.worn();
+        }
+        let paint = painted.add(paint);
         let own_eye = asked().is_none_or(|a| a[0] == 0.0);
         let mesh = if own_eye && !piece.head { without_collar(&piece.mesh, figure.joints[NECK]) } else { piece.mesh.clone() };
         let mut flesh = commands.spawn((
