@@ -879,6 +879,6 @@ mod tests {
     #[test]
     fn a_picture_can_call_him_with_no_more_than_a_place() {
         let call: Call = serde_json::from_str(r#"{ "at": [1, 2, 3] }"#).unwrap();
-        assert_eq!(call, Call { at: [1.0, 2.0, 3.0], faces: 0.0, gait: "stand".into(), share: 0.0 });
+        assert_eq!(call, Call { at: [1.0, 2.0, 3.0], faces: 0.0, gait: "stand".into(), share: 0.0, flees: false });
     }
 }
