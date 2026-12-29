@@ -29,7 +29,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // In a pool under a fall it says how near that comes down, and the way (uv_b) is the way out from there.
     let struck = select(0.0, in.color.g, in.color.b > 0.99 && in.color.a > -0.5);
     // Falling it turns white within its first metre.
-    let torn = max(in.color.g - struck, 0.95 * smoothstep(0.06, 0.17, max(in.color.a, 0.0)));
+    let torn = max(in.color.g - struck, 0.95 * smoothstep(0.03, 0.13, max(in.color.a, 0.0)));
     let still = min(in.color.b, 1.0); // 1 in the pool, 0 where it runs
     let dark = clamp(in.color.b - 1.0, 0.0, 1.0); // 1 in the cave, where no sky is to be mirrored
     let fallen = max(in.color.a, 0.0); // 0 where it does not fall, 1 after eleven metres
@@ -124,7 +124,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let gone = exp(-depth * (1.0 + 1.0 / max(-down.y, 0.3)) * vec3<f32>(1.25, 0.80, 0.95));
         // Where it bends down over an edge there is no bed under it any more, only water.
         let lies = max(high, 1.0 - smoothstep(0.22, 0.60, steep));
-        under = mix(body, water + (ground - water) * gone, bedded * lies);
+        // Thin and full of air there, it lets the light through: it is not black (note 78).
+        let bent = mix(vec3<f32>(0.070, 0.092, 0.080) * air.hour.y, water, high);
+        under = mix(body, mix(bent, water + (ground - water) * gone, lies), bedded);
     }
     @if(VIEW_TRANSMISSION_TEXTURE)
     if still > 0.99 {
@@ -222,6 +224,13 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let bubbles = mix(0.62, smoothstep(0.25, 0.70, some(vec2<f32>((q.x + bow) * 95.0, way * 60.0))), 1.0 - smoothstep(2.5, 9.0, dist));
     let thinned = smoothstep(0.0, 0.35, net) * smoothstep(least_white, least_white + 0.13, rags) * (0.40 + 0.60 * bubbles) * 0.85;
     foam = mix(foam, max(froth, thinned), runs);
+    // Where it bends over the edge it is drawn out into threads at once, close beside each other and as long as the bend.
+    let bends = smoothstep(0.22, 0.85, steep) * (1.0 - smoothstep(0.0, 0.45, still)) * (1.0 - smoothstep(0.10, 0.24, fallen));
+    if bends > 0.0 {
+        let drawn = some(vec2<f32>((q.x + 0.3 * bow) * 6.0, way * 0.9)) * 0.40 + some(vec2<f32>((q.x + 0.3 * bow) * 17.0 + 3.0, way * 1.7)) * 0.35 + some(vec2<f32>((q.x + 0.3 * bow) * 43.0, way * 3.0 + 9.0)) * 0.25;
+        let least = mix(0.62, 0.40, bends);
+        foam = max(foam, smoothstep(least, least + 0.20, drawn) * bends * 0.85);
+    }
     let sky = air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04;
     let white = mix(sky, vec3<f32>(dot(sky, vec3<f32>(0.33))) * vec3<f32>(1.0, 1.0, 1.03), 0.6) * mix(0.70 + 0.55 * mix(grain, rags, runs), 0.50 + 0.85 * grain, falling);
     color = mix(color, white, foam * 0.9);
