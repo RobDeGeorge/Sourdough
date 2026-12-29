@@ -10,6 +10,7 @@
 use std::sync::Arc;
 
 use base64::Engine;
+use bevy::camera::visibility::VisibilityRange;
 use bevy::ecs::system::SystemParam;
 use bevy::light::NotShadowCaster;
 use bevy::platform::collections::{HashMap, HashSet};
@@ -583,6 +584,12 @@ pub struct Around<'w, 's> {
     time: Res<'w, Time<Real>>,
     further: Res<'w, Further>,
     strokes: Res<'w, Strokes>,
+    lifted: ResMut<'w, super::lifted::Lifted>,
+    images: ResMut<'w, Assets<Image>>,
+    painted: ResMut<'w, Assets<Painted>>,
+    looks: Query<'w, 's, &'static MeshMaterial3d<Painted>>,
+    /// Heather and the like: each goes up as a whole.
+    whole: Query<'w, 's, &'static mut Transform, (With<VisibilityRange>, Without<Loose>)>,
     moved: MessageWriter<'w, Moved>,
     done: MessageWriter<'w, Stroke>,
 }
@@ -728,6 +735,26 @@ pub fn paint(
         };
         let on = |v: i32| v.div_euclid(SMALLEST * PER);
         layers.under.extend((on(from.x)..=on(to.x)).flat_map(|x| (on(from.y)..=on(to.y)).map(move |y| Square { wide: SMALLEST, x, y })));
+        let reached: Vec<Square> = (on(from.x)..=on(to.x)).flat_map(|x| (on(from.y)..=on(to.y)).map(move |y| Square { wide: SMALLEST, x, y })).collect();
+        for s in &reached {
+            if let Some(meadow) = land.grass.get(s) {
+                let stands = layers.old_grass.iter().any(|(old, _)| old == s);
+                // The flowers drawn finely near by hang on their plots.
+                let parts: Vec<Entity> = meadow.parts.iter().flat_map(|p| std::iter::once(*p).chain(a.children.get(*p).into_iter().flatten().copied())).collect();
+                a.lifted.wear(*s, &parts, stands, &a.looks, &mut a.commands);
+            }
+        }
+        for (k, by) in moved.by.iter().enumerate().filter(|(_, by)| **by != 0.0) {
+            a.lifted.add(least + IVec2::new(k as i32 % size.x, k as i32 / size.x), *by);
+        }
+        a.lifted.show(&mut a.images, &mut a.painted);
+        for thing in heaths.iter().flat_map(|h| h.on(&reached)) {
+            if let Ok(mut t) = a.whole.get_mut(thing)
+                && let Some((by, _)) = moved.at(t.translation.xz() - off)
+            {
+                t.translation.y += by;
+            }
+        }
         let patches: Vec<Square> = land.drawn.keys().copied().filter(|s| s.wide <= plan.tile && reach(s)).collect();
         for s in patches {
             let left = layers.left.entry(s).or_insert_with(|| land.points(plan, &a.raws, s).and_then(|p| shadow(&p, plan, &a.area, s, &a.switches)));
@@ -754,6 +781,7 @@ pub fn paint(
 
     if layers.live.is_none() && !layers.held.is_empty() {
         // Let go: what grows there grows anew. The old stays until then.
+        a.lifted.let_go();
         let held: Vec<Square> = layers.held.drain().collect();
         let squares: Vec<Square> = layers.under.drain().collect();
         for s in &squares {

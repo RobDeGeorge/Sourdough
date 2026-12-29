@@ -303,6 +303,12 @@ impl Heaths {
     }
 
     /// The ground of these was changed by hand: whatever stands on it or looked at it is found anew.
+    /// All that stands on these squares.
+    pub(super) fn on(&self, squares: &[Square]) -> impl Iterator<Item = Entity> {
+        let cells: std::collections::HashSet<IVec2> = squares.iter().flat_map(|s| cells(&self.rule, s.least(), s.wide)).collect();
+        cells.into_iter().filter_map(|cell| self.up.get(&cell)).flatten().copied()
+    }
+
     pub(super) fn forget(&mut self, squares: &[Square], commands: &mut Commands) {
         let round = ROUND.max(self.rule.rock.ceil() as i32) + 1;
         for cell in squares.iter().flat_map(|s| cells(&self.rule, s.least() - round, s.wide + 2 * round)).collect::<Vec<_>>() {
