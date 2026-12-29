@@ -128,7 +128,14 @@ fn hang(
     // Bones are only told how far they turn from how they were made, so all of them rest unturned.
     let bind = binds.add(figure.joints.iter().map(|at| Mat4::from_translation(-*at)).collect::<Vec<_>>());
     for piece in &figure.pieces {
-        let paint = painted.add(dressed(if piece.skin { "PaintSkin" } else { "PaintCloth" }, piece.paint.clone(), &area));
+        let paint = dressed(if piece.skin { "PaintSkin" } else { "PaintCloth" }, piece.paint.clone(), &area);
+        let mut worn = paint.clone();
+        if !piece.skin && !piece.head {
+            // Where cloth folds in an armpit one sees its inside: lit as if it looked up to the sky, that was a pale face.
+            (worn.base.double_sided, worn.base.cull_mode) = (false, None);
+            worn.extension.worn();
+        }
+        let (paint, worn) = (painted.add(paint), painted.add(worn));
         // Twice: whole for the sun and for whoever looks from elsewhere, and for one's own eye without head and collar.
         for own in [false, true] {
             if own && piece.head {
@@ -140,7 +147,7 @@ fn hang(
                 Flesh,
                 Name::new("Body_Piece"),
                 Mesh3d(meshes.add(mesh)),
-                MeshMaterial3d(paint.clone()),
+                MeshMaterial3d(if own { worn.clone() } else { paint.clone() }),
                 SkinnedMesh { inverse_bindposes: bind.clone(), joints: joints.clone() },
                 // Its box is where it was made, not where it is.
                 NoFrustumCulling,
