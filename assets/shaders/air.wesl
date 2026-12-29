@@ -24,7 +24,8 @@ struct Air {
     rooms: array<vec4<f32>, 6>,        // west, east, south, north side, from the middle
     room_light: array<vec4<f32>, 6>,   // what wanders about in each
     lamp_rooms: array<vec4<f32>, 6>,   // which room each lamp is in, -1 outdoors
-    reached_by: array<vec4<u32>, 256>, // which lamps light each square of the ground; from bit 24 on, which windows
+    reached: vec4<f32>,                // the ground in squares: the corner, then squares to a metre
+    reached_by: array<vec4<u32>, 64>,  // which lamps light each square; from bit 24 on, which windows
     reached_all: vec4<u32>,            // x: lamps put down by somebody, asked for everywhere
     lamp_lit: array<vec4<f32>, 6>,     // how far each is lit, for its glass
     tower: array<vec4<f32>, 3>,        // its middle x and z, cos and sin of the way its door looks; floor, ceiling, radius, top of the way in; the room in front: from, to, half its width, top
@@ -217,11 +218,11 @@ fn rain_rings(p: vec2<f32>, t: f32, dist: f32) -> vec2<f32> {
     return turned * hard * (1.0 - smoothstep(6.0, 15.0, dist));
 }
 
-// Which lamps can light a place, one bit each, and from bit 24 on which windows: src/world/reached.rs.
+// Which lamps can light a place, one bit each, and from bit 24 on which windows: `map_reach` in src/world/air.rs.
 fn reaching(p: vec3<f32>) -> u32 {
-    // Three metres wide, 32 each way, and then the same over again: both powers of two, so this holds below zero too.
-    let at = vec2<u32>(vec2<i32>(floor(p.xz / 3.0)) & vec2<i32>(31));
-    let n = at.y * 32u + at.x;
+    let at = (p.xz - air.reached.xy) * air.reached.zw;
+    if any(at < vec2<f32>(0.0)) || any(at >= vec2<f32>(16.0)) { return air.reached_all.x; }
+    let n = u32(at.y) * 16u + u32(at.x);
     return air.reached_by[n / 4u][n % 4u] | air.reached_all.x;
 }
 

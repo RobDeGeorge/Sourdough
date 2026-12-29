@@ -576,7 +576,7 @@ mod tests {
         }
         let (def, layout): (_, crate::area::Layout) = (read("area.json"), read("layout.json"));
         let spawn = *layout.spawns.values().next().unwrap();
-        let area = CurrentArea { id: "twinmoon_cove".into(), def, layout, spawn, tune: default(), recipes: default(), lamp_map: default(), reached: default() };
+        let area = CurrentArea { id: "twinmoon_cove".into(), def, layout, spawn, tune: default(), recipes: default(), lamp_map: default() };
         let now = Now::at(0, 12.0, Weather::default(), &area);
         let (evening, noon) = (Air::of(&area), Air::at(&area, &now));
         assert!(evening.sun.distance(noon.sun) > 0.1, "or this shows nothing");
