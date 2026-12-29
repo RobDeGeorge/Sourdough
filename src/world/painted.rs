@@ -4,6 +4,7 @@
 //! A material named "Land" is coloured from the amounts the land tool painted.
 //! Names starting "Leaf" move in the wind.
 
+use bevy::asset::{RenderAssetUsages, uuid_handle};
 use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
 use bevy::gltf::GltfMaterialName;
@@ -11,7 +12,7 @@ use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
+use bevy::render::render_resource::{AsBindGroup, Extent3d, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, TextureDimension, TextureFormat};
 use bevy::shader::ShaderRef;
 use bevy::world_serialization::WorldInstanceReady;
 
@@ -48,6 +49,34 @@ pub struct PaintedLight {
     /// How far the ground under it has moved since it grew: `tiles/lifted.rs`. Only plants under the ground brush have it.
     #[texture(104, sample_type = "float", filterable = false, visibility(vertex))]
     pub lifted: Option<Handle<Image>>,
+    /// `corners`: what the noise of all paint is made of.
+    #[texture(105, visibility(fragment))]
+    pub corners: Handle<Image>,
+}
+
+/// The one picture of `corners`, for all paint.
+const CORNERS: Handle<Image> = uuid_handle!("5b0d5a7e-6f2c-4c39-9d5b-6d1e0c5f2a80");
+/// Squares of noise until it repeats, each way. `noise2` in air.wesl has it as 255, to cut off by.
+const AGAIN: i32 = 256;
+
+/// The number at a corner of the noise: `corner` in air.wesl, for land in tiles.
+fn corner(x: i32, z: i32) -> f32 {
+    let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (z as u32).wrapping_mul(0x85EB_CA77);
+    h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
+    h = (h ^ (h >> 12)).wrapping_mul(0x297A_2D39);
+    ((h ^ (h >> 15)) >> 8) as f32 / 16_777_216.0
+}
+
+/// Those numbers, ready made: at each point the four corners of the square that begins there, so that the shader reads
+/// once where it worked out four. In its middle, 128 squares each way, they are what they were before.
+fn corners() -> Image {
+    let one = |x: i32, z: i32| {
+        let near = |k: i32| (k + AGAIN / 2).rem_euclid(AGAIN) - AGAIN / 2;
+        (corner(near(x), near(z)) * 255.0).round() as u8
+    };
+    let dots = (0..AGAIN).flat_map(|z| (0..AGAIN).flat_map(move |x| [one(x, z), one(x + 1, z), one(x, z + 1), one(x + 1, z + 1)])).collect();
+    let size = Extent3d { width: AGAIN as u32, height: AGAIN as u32, depth_or_array_layers: 1 };
+    Image::new(size, TextureDimension::D2, dots, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD)
 }
 
 /// What needs a pipeline of its own.
@@ -240,6 +269,7 @@ impl PaintedLight {
             lamp_map: area.lamp_map.clone(),
             ripples: None,
             lifted: None,
+            corners: CORNERS,
             air: Air::of(area),
             surface: Surface {
                 kind: Vec4::new(code, sway, area.def.water_level_y.unwrap_or(-1000.0), 0.0),
@@ -341,6 +371,7 @@ impl MaterialExtension for PaintedLight {
         } else if let Some(fragment) = &mut descriptor.fragment {
             // Said the other way too: air.wesl is shared by shaders that say neither.
             fragment.shader_defs.push("LARGE".into());
+            fragment.shader_defs.push("CORNER_MAP".into());
         }
         if key.bind_group_data.skin
             && let Some(fragment) = &mut descriptor.fragment
@@ -367,6 +398,7 @@ impl Plugin for PaintedPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<Painted>::default())
             .init_resource::<LandPaint>()
+            .add_systems(PreStartup, |mut images: ResMut<Assets<Image>>| _ = images.insert(CORNERS.id(), corners()))
             .add_systems(OnEnter(AppState::Loading), |mut lands: ResMut<LandPaint>| lands.0.clear())
             .add_observer(paint_scene);
     }
@@ -518,5 +550,26 @@ fn paint_scene(
     }
     if let Some(land) = land {
         lands.0.push(land);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_noise_runs_on_without_a_seam() {
+        let dots = corners().data.unwrap();
+        let side = AGAIN as usize;
+        let at = |x: usize, z: usize| &dots[((z % side) * side + x % side) * 4..][..4];
+        for (x, z) in [(0, 0), (5, 9), (127, 40), (128, 128), (200, 127), (255, 3), (17, 255), (255, 255)] {
+            assert_eq!((at(x, z)[1], at(x, z)[2], at(x, z)[3]), (at(x + 1, z)[0], at(x, z + 1)[0], at(x + 1, z + 1)[0]), "at {x} {z}");
+        }
+        // The very numbers that the shader works out, on both sides of the middle.
+        assert_eq!(at(3, 7)[0], (corner(3, 7) * 255.0).round() as u8);
+        assert_eq!(at(256 - 3, 256 - 7)[0], (corner(-3, -7) * 255.0).round() as u8);
+        // And no patch of it lighter than another.
+        let mean = dots.iter().map(|d| *d as f64).sum::<f64>() / dots.len() as f64;
+        assert!((mean - 127.5).abs() < 1.0, "{mean}");
     }
 }
