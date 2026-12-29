@@ -4,7 +4,7 @@ use crate::{dsp::{Rng, BLOCK}, maker::Carriers, space::{Reverb, Space}, voices::
 
 pub(crate) fn bank() -> Bank {
     let mut b = Bank::new();
-    for p in ["rain", "wind", "fire", "footsteps"] {
+    for p in ["rain", "wind", "fire", "sea", "stream", "falls", "footsteps"] {
         b.add(&std::fs::read(format!("packs/{p}.nspk")).unwrap()).unwrap();
     }
     b
@@ -34,7 +34,10 @@ fn voices_match_the_original() {
         let sound = match &w[0][3..] {
             "rain" => Sound::Rain(Rain { intensity: p[0], drips: p[1], on: [RainOn::Ground, RainOn::Roof, RainOn::Puddles][p[2] as usize] }),
             "wind" => Sound::Wind(Wind { strength: p[0], gusts: p[1], whistle: p[2], leaves: p[3] }),
-            "fire" => Sound::Fire(Fire { size: p[0], crackle: p[1] }),
+            "fire" => Sound::Fire(Fire { size: p[0], crackle: p[1], ..Fire::default() }),
+            "waves" => Sound::Sea(Sea { size: p[0], period: p[1], foam: p[2] }),
+            "stream" => Sound::Stream(Stream { flow: p[0], depth: p[1] }),
+            "falls" => Sound::Falls(Falls { flow: p[0], height: p[1] }),
             _ => {
                 use Surface::*;
                 let surface = [Gravel, Wood, Snow, DryLeaves, Pavement, Sand][p[5] as usize];

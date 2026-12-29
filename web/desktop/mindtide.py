@@ -104,13 +104,13 @@ def show(words: str, serious: bool = False, share: int | None = None) -> None:
     global bubble
     ways = []
     if shutil.which("notify-send"):
-        ways.append(["notify-send", "-p", "-a", "Mindtide", "-i", "mindtide", "-u", "critical" if serious else "normal"]
-                    + (["-r", bubble] if bubble else []) + (["-h", f"int:value:{share}"] if share is not None else []) + ["Mindtide", words])
+        ways.append(["notify-send", "-p", "-a", "Sourdough", "-i", "mindtide", "-u", "critical" if serious else "normal"]
+                    + (["-r", bubble] if bubble else []) + (["-h", f"int:value:{share}"] if share is not None else []) + ["Sourdough", words])
     if share is None:
         if shutil.which("hyprctl"):
-            ways.append(["hyprctl", "notify", "3" if serious else "1", "15000" if serious else "6000", "0", "Mindtide: " + words])
+            ways.append(["hyprctl", "notify", "3" if serious else "1", "15000" if serious else "6000", "0", "Sourdough: " + words])
         if serious:
-            ways += [[w, *how] for w, how in (("zenity", ["--error", "--title=Mindtide", "--text=" + words]), ("kdialog", ["--title", "Mindtide", "--error", words])) if shutil.which(w)]
+            ways += [[w, *how] for w, how in (("zenity", ["--error", "--title=Sourdough", "--text=" + words]), ("kdialog", ["--title", "Sourdough", "--error", words])) if shutil.which(w)]
     for way in ways:
         try:
             # A window waits to be closed; the others answer at once, or nobody is there to show it.
@@ -564,7 +564,7 @@ def play(link: str | None = None, fresh: bool = True, test: bool | None = None) 
     with open(os.path.join(DATA, "lock"), "w") as lock:
         if not alone(lock):
             other = test is not None and test != on_test()
-            tell("Mindtide is already running, or being fetched." + (f" Close it first, then press {'TEST' if test else 'PLAY'} again." if other else ""))
+            tell("Sourdough is already running, or being fetched." + (f" Close it first, then press {'TEST' if test else 'PLAY'} again." if other else ""))
             return 0
         if test is not None:
             try:
@@ -616,7 +616,7 @@ def install() -> int:
         except (*AWAY, UnicodeDecodeError):
             pass  # it does without
     write(os.path.join(MENU, "mindtide.desktop"),
-          "[Desktop Entry]\nType=Application\nName=Mindtide\nComment=Twinmoon Cove, brought up to date and started\n"
+          "[Desktop Entry]\nType=Application\nName=Sourdough\nComment=Twinmoon Cove, brought up to date and started\n"
           f'Exec=python3 "{LAUNCHER}" link %u\nIcon=mindtide\nTerminal=false\nCategories=Game;\nMimeType=x-scheme-handler/mindtide;\n')
     quietly("update-desktop-database", MENU)
     quietly("xdg-mime", "default", "mindtide.desktop", "x-scheme-handler/mindtide")
@@ -630,7 +630,7 @@ def install() -> int:
     fit_to_run(program)
     if sound := lacking(program)[1]:
         tell(sound)
-    tell("Mindtide is installed. Start it with the button in Bigfoot's Cave, from the menu, or with: mindtide")
+    tell("Sourdough is installed. Start it with the button in Bigfoot's Cave, from the menu, or with: mindtide")
     return 0
 
 
@@ -639,14 +639,14 @@ def remove() -> int:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as e:
-            raise Trouble("Mindtide is running. Close it first.") from e
+            raise Trouble("Sourdough is running. Close it first.") from e
         ours = [ICON] if os.path.exists(os.path.join(DATA, "icon-is-ours")) else []
         for path in (BIN, os.path.join(MENU, "mindtide.desktop"), *ours):
             if os.path.isfile(path):
                 os.unlink(path)
         quietly("update-desktop-database", MENU)
         shutil.rmtree(DATA)
-    tell("Mindtide is off this computer. Your settings in ~/.config/mindtide are still there.")
+    tell("Sourdough is off this computer. Your settings in ~/.config/mindtide are still there.")
     return 0
 
 

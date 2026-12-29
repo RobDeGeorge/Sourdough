@@ -20,10 +20,13 @@ struct Air {
     screens: array<vec4<f32>, 4>,      // what stands in that light: the middle, w reach sideways
     screens_tall: vec4<f32>,           // the reach upwards of each, 0 if unused
     house: vec4<f32>,                  // its middle x and z, then cos and sin of its turn
-    house_up: vec4<f32>,               // floor, ceiling, how many rooms; the cellar, as `cellar_says` has it, and 16 more if nothing is to be drawn first though it could be: painted_depth.wesl
+    house_up: vec4<f32>,               // floor, ceiling, how many rooms; w: the cellar, `cellar_says`, and 16 more if nothing is to be drawn first though it could be: painted_depth.wesl
     rooms: array<vec4<f32>, 6>,        // west, east, south, north side, from the middle
     room_light: array<vec4<f32>, 6>,   // what wanders about in each
     lamp_rooms: array<vec4<f32>, 6>,   // which room each lamp is in, -1 outdoors
+    reached: vec4<f32>,                // the ground in squares: the corner, then squares to a metre
+    reached_by: array<vec4<u32>, 64>,  // which lamps light each square; from bit 24 on, which windows
+    reached_all: vec4<u32>,            // x: lamps put down by somebody, asked for everywhere
     lamp_lit: array<vec4<f32>, 6>,     // how far each is lit, for its glass
     tower: array<vec4<f32>, 3>,        // its middle x and z, cos and sin of the way its door looks; floor, ceiling, radius, top of the way in; the room in front: from, to, half its width, top
     origin: vec4<f32>,                 // xz: add to a drawn position for the place patterns go by; zero in the cove. w 1 on a large land, in tiles
@@ -234,6 +237,14 @@ fn rain_rings(p: vec2<f32>, t: f32, dist: f32) -> vec2<f32> {
     return turned * hard * (1.0 - smoothstep(6.0, 15.0, dist));
 }
 
+// Which lamps can light a place, one bit each, and from bit 24 on which windows: `map_reach` in src/world/air.rs.
+fn reaching(p: vec3<f32>) -> u32 {
+    let at = (p.xz - air.reached.xy) * air.reached.zw;
+    if any(at < vec2<f32>(0.0)) || any(at >= vec2<f32>(16.0)) { return air.reached_all.x; }
+    let n = u32(at.y) * 16u + u32(at.x);
+    return air.reached_by[n / 4u][n % 4u] | air.reached_all.x;
+}
+
 // How much every lamp lights the mist along a line of sight: the exact answer
 // for a point light in even fog, so halos stop at whatever stands in front.
 fn lamp_glow(eye: vec3<f32>, dir: vec3<f32>, reach: f32) -> vec3<f32> {
@@ -287,9 +298,11 @@ fn screened(lamp: vec3<f32>, p: vec3<f32>) -> f32 {
 // glazing bars, and of whatever `window_screens` in area.json lists.
 fn window_light(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     var sum = 0.0;
-    for (var i = 0; i < 6; i++) {
+    var left = reaching(p) >> 24u;
+    while left != 0u {
+        let i = firstTrailingBit(left);
+        left &= left - 1u;
         let face = air.window_faces[i];
-        if face.w == 0.0 { break; }
         let w = air.windows[i];
         let out = vec3<f32>(face.x, 0.0, face.z);
         let lamp = w.xyz - out * ROOM_DEEP + vec3<f32>(0.0, ROOM_HIGH, 0.0);
@@ -436,6 +449,16 @@ fn through_sea(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>, deep: f32) -> ve
 
 // What the air does to a surface seen through it; or the sea, if the eye is in it.
 fn through_air(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
+    let hazed = through_haze(color, at, eye);
+    if eye_under(at) > 0.0 { return hazed; }
+    let line = at - eye;
+    let dist = max(length(line), 0.001);
+    let dir = line / dist;
+    return min(hazed + lamp_glow(eye, dir, dist) + window_shafts(eye, dir, dist), vec3<f32>(60.0));
+}
+
+// The same without the light of lamps in the mist, for what is solid: that gets it from glow.wesl.
+fn through_haze(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
     let deep = eye_under(at);
     if deep > 0.0 { return through_sea(color, at, eye, deep); }
     let line = at - eye;
@@ -464,5 +487,5 @@ fn through_air(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
     let veil = max(1.0 - exp(-pow(depth, 1.25)), rim);
     let sky = sky_at(normalize(vec3<f32>(dir.x, max(dir.y, 0.0) + 0.03, dir.z)));
     // The clamp also catches anything that is not a number.
-    return clamp(mix(color, sky, veil) + lamp_glow(eye, dir, dist) + window_shafts(eye, dir, dist), vec3<f32>(0.0), vec3<f32>(60.0));
+    return clamp(mix(color, sky, veil), vec3<f32>(0.0), vec3<f32>(60.0));
 }

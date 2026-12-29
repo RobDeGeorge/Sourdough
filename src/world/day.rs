@@ -483,11 +483,12 @@ pub fn light_from(day: i32, hour: f32) -> Vec3 {
 /// Real seconds in which every surface hears the new hour once, on the usual day.
 const ROUND: f32 = 1.5;
 
-fn air_now(area: &CurrentArea, now: &Now, origin: &Origin, further: &Further, unspared: &Unspared, cellar: &Bounce) -> Air {
+pub(super) fn air_now(area: &CurrentArea, now: &Now, origin: &Origin, further: &Further, unspared: &Unspared, cellar: &Bounce) -> Air {
     let mut air = Air::at(area, now);
     (air.origin.x, air.origin.z) = origin.patterns().into();
     air.sky[2].w = further.0;
-    air.house_up.w = cellar.0 + if unspared.0 { 16.0 } else { 0.0 };
+    // Both in one number: `cellar_says` in air.wesl.
+    air.house_up.w = cellar.0 + 16.0 * f32::from(unspared.0);
     air
 }
 
@@ -563,6 +564,50 @@ mod tests {
     use super::*;
     use crate::world::painted::{Kind, PaintedLight};
 
+    fn cove() -> CurrentArea {
+        fn read<T: serde::de::DeserializeOwned>(name: &str) -> T {
+            let path = format!("{}/assets/areas/twinmoon_cove/{name}", env!("CARGO_MANIFEST_DIR"));
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+        }
+        let (def, layout): (_, crate::area::Layout) = (read("area.json"), read("layout.json"));
+        let spawn = *layout.spawns.values().next().unwrap();
+        CurrentArea { id: "twinmoon_cove".into(), def, layout, spawn, tune: default(), recipes: default(), lamp_map: default() }
+    }
+
+    /// The cellar's lamp and the switch that draws nothing first go to the shaders in one number. Once each took it for its
+    /// own: with a lit cellar nothing would have been drawn first any more, and nobody would have noticed but the clock.
+    #[test]
+    fn the_cellar_and_what_is_drawn_first_do_not_talk_over_each_other() {
+        let area = cove();
+        let now = Now::at(0, 12.0, Weather::default(), &area);
+        for unspared in [false, true] {
+            // No cellar; then the hatch by thirds and the lamp by quarters, as `glow` in cellar.rs has them.
+            for cellar in std::iter::once(0.0).chain((0..=3).flat_map(|open| (0..=4).map(move |lit| 1.0 + open as f32 + lit as f32 / 4.0 * 0.99))) {
+                let told = air_now(&area, &now, &default(), &default(), &Unspared(unspared), &Bounce(cellar)).house_up.w;
+                assert_eq!(told >= 16.0, unspared, "cellar {cellar}: painted_depth.wesl would get this wrong");
+                let says = told - if told >= 16.0 { 16.0 } else { 0.0 };
+                assert!((says - cellar).abs() < 1e-4, "cellar {cellar}, unspared {unspared}: `cellar_says` has {says}");
+            }
+        }
+    }
+
+    /// Whoever wants to tell the shaders something more must not take this number just as it is.
+    #[test]
+    fn only_these_two_read_that_number() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/shaders");
+        let mut read = Vec::new();
+        for file in std::fs::read_dir(folder).unwrap().flatten().filter(|f| f.path().extension().is_some_and(|e| e == "wesl" || e == "wgsl")) {
+            let (name, text) = (file.file_name().into_string().unwrap(), std::fs::read_to_string(file.path()).unwrap());
+            for line in text.lines().map(|l| l.split("//").next().unwrap()).filter(|l| l.contains("house_up.w")) {
+                read.push((name.clone(), line.trim().to_owned()));
+            }
+        }
+        read.sort();
+        assert_eq!(read.len(), 2, "{read:#?}");
+        assert!(read[0].0 == "air.wesl" && read[0].1.starts_with("fn cellar_says() -> f32 { return air.house_up.w - select(0.0, 16.0, air.house_up.w >= 16.0);"), "{read:#?}");
+        assert!(read[1].0 == "painted_depth.wesl" && read[1].1.contains("air.house_up.w >= 16.0"), "{read:#?}");
+    }
+
     #[test]
     fn what_comes_at_noon_is_lit_by_noon_from_its_first_picture() {
         #[derive(Resource)]
@@ -571,13 +616,7 @@ mod tests {
             let light = PaintedLight::new(&area, Kind::Plain);
             commands.insert_resource(Came(painted.add(Painted { base: default(), extension: light })));
         }
-        fn read<T: serde::de::DeserializeOwned>(name: &str) -> T {
-            let path = format!("{}/assets/areas/twinmoon_cove/{name}", env!("CARGO_MANIFEST_DIR"));
-            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
-        }
-        let (def, layout): (_, crate::area::Layout) = (read("area.json"), read("layout.json"));
-        let spawn = *layout.spawns.values().next().unwrap();
-        let area = CurrentArea { id: "twinmoon_cove".into(), def, layout, spawn, tune: default(), recipes: default(), lamp_map: default() };
+        let area = cove();
         let now = Now::at(0, 12.0, Weather::default(), &area);
         let (evening, noon) = (Air::of(&area), Air::at(&area, &now));
         assert!(evening.sun.distance(noon.sun) > 0.1, "or this shows nothing");

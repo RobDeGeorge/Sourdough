@@ -415,6 +415,8 @@ t_photo() { # area, set; --dist <folder>: the program as zion built it (elsewher
     echo "FAIL  not everything could be drawn, so these pictures say nothing: target/photo.log"; return 1
   fi
   magick montage "$out"/*.png -tile 2x -geometry 960x540+4+4 "$out/sheet.jpg"
+  # Copies for the album all agents share; what goes to zion is kept there already.
+  [ ! -x scripts/album ] || scripts/album brought photo "$1${2:+_$2}" "$out" "$(git rev-parse --short=9 HEAD)" 3>&- 4>&- 6>&- 7>&- 8>&- 9>&- &   # and it holds no lock meanwhile
   echo "$PWD/$out/sheet.jpg"
   # Beside the last pictures of the same views, so that nothing vanishes unnoticed.
   if [ -d "$last" ]; then

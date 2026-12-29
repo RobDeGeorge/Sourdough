@@ -90,7 +90,6 @@ impl StandingLamp {
         Self { name, lit: 0.0, fresh: true }
     }
 
-    #[cfg(feature = "autotest")]
     pub fn name(&self) -> &str {
         self.name
     }

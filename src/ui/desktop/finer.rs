@@ -11,6 +11,7 @@
 //! `MINDTIDE_FINER=2` (or 1.5, or 1) says how much finer and stays there, for pictures.
 //! `MINDTIDE_LEVEL=high` takes all of a level (`graphics.rs`), also where speeds are measured.
 //! `MINDTIDE_FINER=auto` lets a test build choose as a player's does, on a screen nobody sees, and tells every five seconds how fast it is.
+use bevy::anti_alias::contrast_adaptive_sharpening::ContrastAdaptiveSharpening;
 use bevy::camera::RenderTarget;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
@@ -174,6 +175,11 @@ impl Finer {
         Some(each)
     }
 
+    /// Fewer points than the window has.
+    fn coarser(&self) -> bool {
+        self.fixed > 0.0 && self.fixed < 1.0
+    }
+
     fn times(&self, window: Vec2) -> f32 {
         let fits = |s: &f32| (window * s).element_product() <= MOST && (window * s).max_element() <= 8192.0;
         if self.fixed > 0.0 {
@@ -202,14 +208,15 @@ impl Plugin for FinerPlugin {
         let finer = match std::env::var("MINDTIDE_FINER") {
             _ if let Some(level) = level => Finer { fixed: level.sharp, settled: true, ..default() },
             Ok(by) if by == "auto" && !measured => Finer { unseen: true, ..default() },
-            Ok(by) if !measured => Finer { unseen: offscreen, ..Finer::asked(&by) },
+            // What a coarser picture saves can be measured too.
+            Ok(by) if !measured || Finer::asked(&by).coarser() => Finer { unseen: offscreen, ..Finer::asked(&by) },
             _ if measured || offscreen || cfg!(feature = "autotest") => Finer::asked("1"),
             _ => Finer::default(),
         };
         if !finer.settled || finer.unseen {
             app.add_systems(Update, (switched, notice.run_if(in_state(AppState::Playing)), go_further.run_if(|| std::env::var_os("MINDTIDE_FAR").is_none())).chain().before(fit));
         }
-        app.insert_resource(Screen(PICTURES)).init_resource::<Drawn>().insert_resource(finer).add_systems(Update, (fit, fit_offscreen.run_if(resource_exists::<Picture>)));
+        app.insert_resource(Screen(PICTURES)).init_resource::<Drawn>().insert_resource(finer).add_systems(Update, (crisp, fit, fit_offscreen.run_if(resource_exists::<Picture>)));
     }
 }
 
@@ -261,6 +268,17 @@ fn notice(
             println!("finer at {:.0} s: CHANGES, {:.0} a second at {} times and {} as far, now {} and {}", time.elapsed_secs(), 1.0 / each, SIZES[was.0], FARS[was.1], SIZES[finer.step], FARS[finer.wide]);
         }
         info!("finer: {:.0} pictures a second at {} times the window and details {} times as far, now {} and {}", 1.0 / each, SIZES[was.0], FARS[was.1], SIZES[finer.step], FARS[finer.wide]);
+    }
+}
+
+/// A coarser picture is stretched to the window and softer for it: its edges are drawn out before that.
+fn crisp(finer: Res<Finer>, switches: Res<crate::switches::Switches>, eye: Option<Single<(Entity, Has<ContrastAdaptiveSharpening>), With<PlayerCamera>>>, mut commands: Commands) {
+    let Some((eye, is)) = eye.map(|e| *e) else { return };
+    let should = finer.coarser() && switches.on("crisp");
+    if should && !is {
+        commands.entity(eye).insert(ContrastAdaptiveSharpening::default());
+    } else if is && !should {
+        commands.entity(eye).remove::<ContrastAdaptiveSharpening>();
     }
 }
 
