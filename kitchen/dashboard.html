@@ -481,20 +481,6 @@
         "notes        notes"
         "folds        folds";
     }
-    main.has-needs.no-bus {
-      grid-template-rows: auto auto auto auto auto 1fr auto auto auto auto;
-      grid-template-areas:
-        "needs        activity"
-        "rightnow     activity"
-        "bus          activity"
-        "orchestrator activity"
-        "crew         activity"
-        "computers    activity"
-        "pipeline     pipeline"
-        "gallery      gallery"
-        "notes        notes"
-        "folds        folds";
-    }
     main.has-needs.has-bus {
       grid-template-rows: auto auto auto auto auto 1fr auto auto auto;
       grid-template-areas:
@@ -4658,12 +4644,11 @@ function drawBus(d, now = false, focusStopKey = '') {
 
   const norm = normalizeBuses(d);
   if (!norm) {
-    sec.hidden = false;
+    sec.hidden = true;
     mainEl?.classList.remove('has-bus');
-    mainEl?.classList.add('no-bus');
     drawn.bus = '';
     const at = sec.querySelector('.body');
-    if (at) at.replaceChildren(el('p', { class: 'bus-empty small' }, 'No shared build is planned. When changes ride together into the next version, their stops stand here.'));
+    if (at) at.replaceChildren();
     const ev = $('bus-every');
     if (ev) { ev.textContent = ''; ev.hidden = true; }
     return;
@@ -4671,7 +4656,6 @@ function drawBus(d, now = false, focusStopKey = '') {
 
   sec.hidden = false;
   mainEl?.classList.add('has-bus');
-  mainEl?.classList.remove('no-bus');
 
   const everyEl = $('bus-every');
   if (everyEl) {
