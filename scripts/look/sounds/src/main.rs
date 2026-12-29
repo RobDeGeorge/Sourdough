@@ -72,7 +72,7 @@ fn main() {
         let n = (t / 0.05).round() as u32; let ahead = [1.0, 0.0, 0.0];
         s.air(Air { indoors: if t < 5.0 { 0.9 } else { 0.95 }, ..hall }); s.hum("hollow", ((t as f32 - 5.0) / 2.0).clamp(0.0, 0.7), [0.0, 1.0, 0.0]);
         if [14, 22, 30].contains(&n) { s.play("slide_hard", 2.4 * heard(1.7, 5.0), [0.5, -0.8, 0.0]); }
-        if n == 44 { s.play("knock_stone", 1.6 * heard(1.7, 5.0), [0.5, -0.8, 0.0]); s.play("knock_heavy", 1.2 * heard(1.7, 5.0), [0.5, -0.8, 0.0]); }
+        if n == 44 { s.play("knock_stone", 1.6 * heard(1.7, 5.0), [0.5, -0.8, 0.0]); s.play("knock_heavy", 0.35 * heard(1.7, 5.0), [0.5, -0.8, 0.0]); }
         if (80..160).contains(&n) && n % 8 == 0 { s.play("rung", 0.9, [0.0, -1.0, 0.0]); }
         if [172, 231, 300, 480].contains(&n) { s.play("drip", 0.8 * heard(3.5, 4.0), [0.0, -0.4, 0.9]); }
         let far = (8.0 - (t as f32 - 9.0) * 0.6).clamp(2.8, 8.0);

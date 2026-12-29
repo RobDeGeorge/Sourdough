@@ -73,13 +73,15 @@ const UP: [(f32, Vec3); 5] = [
 /// The lamp's own shadows, and what throws them: nobody's eye sees this layer. The light is on `FIRELIT` too, or no eye would see it.
 const LAMPLIT: RenderLayers = RenderLayers::layer(12);
 /// On a barrel beside the ladder.
+/// The floor is uneven, and lower than `FLOOR` where they stand.
+const SUNK: f32 = -0.035;
 const BARRELS: [(&str, Vec3, f32, bool); 6] = [
-    ("Porch_Barrel", Vec3::new(-1.75, 0.0, 1.20), 0.4, false),
-    ("Dock_Barrel_1", Vec3::new(-1.98, 0.0, 1.98), 2.1, false),
-    ("Dock_Barrel_2", Vec3::new(-1.35, 0.0, 2.75), 0.9, true),
-    ("Prop_crate1_0", Vec3::new(-2.10, 0.0, 3.35), 0.12, false),
-    ("Prop_crate2_1", Vec3::new(-2.02, 0.0, 4.22), -0.30, false),
-    ("Prop_crate3_2", Vec3::new(-1.42, 0.0, 3.86), 0.75, false),
+    ("Porch_Barrel", Vec3::new(-1.45, SUNK, 0.96), 0.4, false),
+    ("Dock_Barrel_1", Vec3::new(-1.20, SUNK, 1.98), 2.1, false),
+    ("Dock_Barrel_2", Vec3::new(-1.11, SUNK, 2.87), 0.9, true),
+    ("Prop_crate1_0", Vec3::new(-1.56, SUNK, 3.77), 0.12, false),
+    ("Prop_crate2_1", Vec3::new(-1.06, SUNK, 4.40), -0.30, false),
+    ("Prop_crate3_2", Vec3::new(-0.70, SUNK, 3.68), 0.75, false),
 ];
 
 /// All that is down there, drawn only from within or with the hatch open.
@@ -394,7 +396,7 @@ fn set_down(
         let up = if lies { wide } else { -low };
         let at = Transform::from_translation(place + Vec3::Y * (FLOOR + up - 0.01) - if lies { turn * Vec3::Y * (low + high) * 0.5 } else { Vec3::ZERO }).with_rotation(turn);
         if i == 0 {
-            top = FLOOR - low + high - 0.01;
+            top = FLOOR + SUNK - low + high - 0.01;
         }
         let thing = commands.spawn((Name::new(format!("Cellar_{name}")), at, Visibility::default(), ChildOf(deep))).id();
         for (mesh, paint) in its {
@@ -591,7 +593,7 @@ fn slide(time: Res<Time>, mut way: ResMut<Way>, ear: Single<&Transform, (With<Pl
     }
     if way.open == goal {
         say("knock_stone", 1.6);
-        say("knock_heavy", 1.2);
+        say("knock_heavy", 0.35);
     }
 }
 
