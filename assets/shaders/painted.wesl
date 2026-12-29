@@ -12,7 +12,7 @@ import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main
 import bevy_pbr::render::pbr_functions::visibility_range_dither;
 import bevy_pbr::render::pbr_types::{STANDARD_MATERIAL_FLAGS_UNLIT_BIT, STANDARD_MATERIAL_FLAGS_ALPHA_MODE_RESERVED_BITS, STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK};
 import super::skin::{DARK, hollow, skin_by_lamp};
-import super::air::{air, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, room_of, in_tower, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings};
+import super::air::{air, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, room_of, in_tower, in_cellar, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
 import super::bed::bed_of;
 

@@ -581,7 +581,7 @@ mod tests {
         let (evening, noon) = (Air::of(&area), Air::at(&area, &now));
         assert!(evening.sun.distance(noon.sun) > 0.1, "or this shows nothing");
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default())).init_asset::<Painted>().init_resource::<Origin>().init_resource::<Further>();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default())).init_asset::<Painted>().init_resource::<Origin>().init_resource::<Further>().init_resource::<Bounce>();
         app.insert_resource(area).insert_resource(now);
         app.add_systems(Update, come).add_systems(PostUpdate, paint_what_is_new.after(AssetEventSystems));
         app.update();

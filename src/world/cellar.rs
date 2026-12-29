@@ -55,8 +55,8 @@ const RUNGS: Ladder = Ladder { foot: Vec3::new(0.0, FLOOR + 0.28, 0.0), knee: Ve
 /// Where one's eye goes, down and up, and when. The first is wherever one stands.
 const DOWN: [(f32, Vec3); 5] = [
     (0.0, Vec3::ZERO),
-    (1.0, Vec3::new(0.0, 1.38, 0.15)),
-    (2.1, Vec3::new(0.0, -0.10, 0.12)),
+    (1.0, Vec3::new(0.0, EYE_HEIGHT - 0.03, 0.12)),
+    (2.3, Vec3::new(0.0, -0.10, 0.12)),
     (4.7, Vec3::new(0.0, FLOOR + EYE_HEIGHT + 0.20, 0.12)),
     (5.3, Vec3::new(0.0, FLOOR + EYE_HEIGHT + 0.03, 0.42)),
 ];
@@ -64,8 +64,8 @@ const UP: [(f32, Vec3); 5] = [
     (0.0, Vec3::ZERO),
     (0.6, Vec3::new(0.0, FLOOR + EYE_HEIGHT + 0.25, 0.12)),
     (3.2, Vec3::new(0.0, -0.20, 0.12)),
-    (4.4, Vec3::new(0.0, 1.20, 0.02)),
-    (5.4, Vec3::new(0.0, EYE_HEIGHT, -0.95)),
+    (4.7, Vec3::new(0.0, EYE_HEIGHT - 0.02, 0.0)),
+    (5.6, Vec3::new(0.0, EYE_HEIGHT, -0.95)),
 ];
 
 /// The lamp's own shadows, and what throws them: nobody's eye sees this layer. The light is on `FIRELIT` too, or no eye would see it.
