@@ -1,0 +1,141 @@
+//! Known places have known answers.
+use nature_sound::rays::*;
+
+/// Walls that stand along the axes: a box from one corner to the other, hollow or solid.
+struct Boxes(Vec<([f32; 3], [f32; 3], Material)>);
+impl World for Boxes {
+    fn ray(&self, from: [f32; 3], way: [f32; 3], far: f32) -> Option<Hit> {
+        let mut best: Option<Hit> = None;
+        for (low, high, material) in &self.0 {
+            let (mut near, mut out, mut face, mut back) = (f32::NEG_INFINITY, f32::INFINITY, 0, 0);
+            for i in 0..3 {
+                let (a, b) = ((low[i] - from[i]) / way[i], (high[i] - from[i]) / way[i]);
+                let (a, b) = (a.min(b), a.max(b));
+                if a > near {
+                    (near, face) = (a, i);
+                }
+                if b < out {
+                    (out, back) = (b, i);
+                }
+            }
+            if near > out || out < 0.0 {
+                continue;
+            }
+            let (distance, axis) = if near >= 0.0 { (near, face) } else { (out, back) };
+            if distance < far && best.is_none_or(|b| distance < b.distance) {
+                let mut normal = [0.0; 3];
+                normal[axis] = -way[axis].signum();
+                best = Some(Hit { distance, normal, material: *material, onward: None });
+            }
+        }
+        best
+    }
+}
+
+fn listen(world: &impl World, ear: [f32; 3], at: [f32; 3], times: usize) -> Tracer {
+    let mut t = Tracer::new(3);
+    for _ in 0..times {
+        t.listen(world, ear, &[Source { id: 1, at }], 200, 1.0 / 60.0);
+    }
+    t
+}
+const HARD: Material = Material { name: "hard", swallows: [0.1, 0.2, 0.4], rough: 0.5 };
+
+#[test]
+fn a_wall_answers_on_time_and_from_its_side() {
+    // 17 metres off, there and back at 340 a second: a tenth of a second
+    let world = Boxes(vec![([17.0, -50.0, -50.0], [18.0, 50.0, 50.0], Material::GLASS)]);
+    let t = listen(&world, [0.0; 3], [0.0, 0.0, -0.2], 60);
+    let h = t.heard(1).unwrap();
+    assert_eq!(h.echoes.len(), 1, "{h:?}");
+    let (e, name) = h.echoes[0];
+    assert!((e.delay - 0.1).abs() < 0.001 && e.from[0] > 0.99 && name == "glass", "{e:?}");
+    // there is a mirror 34 metres off
+    assert!((e.gain[1] * 34.0 - 0.9).abs() < 0.15, "{e:?}");
+}
+
+#[test]
+fn a_box_rings_as_long_as_the_formula_says() {
+    let (x, y, z) = (10.0f32, 5.0f32, 8.0f32);
+    let world = Boxes(vec![([0.0; 3], [x, y, z], HARD)]);
+    let t = listen(&world, [3.0, 1.7, 3.0], [7.0, 1.5, 5.0], 200);
+    let (volume, surface) = (x * y * z, 2.0 * (x * y + y * z + x * z));
+    let room = t.room();
+    for (b, s) in HARD.swallows.into_iter().enumerate() {
+        let eyring = 13.8155 * 4.0 * volume / (AIR * surface * -(1.0 - s).ln());
+        assert!((room.decay[b] / eyring - 1.0).abs() < 0.15, "pitch {b}: {} s, Eyring says {eyring}", room.decay[b]);
+        // and as loud: sixteen pi over what the walls swallow, without the first stretch, which is the sound itself
+        let loud = (16.0 * std::f32::consts::PI * (1.0 - s) / (surface * -(1.0 - s).ln())).sqrt();
+        assert!((room.level[b] / loud - 1.0).abs() < 0.2, "pitch {b}: level {}, by the formula {loud}", room.level[b]);
+    }
+    assert!(room.open == 0.0 && (room.path / (4.0 * volume / surface) - 1.0).abs() < 0.15, "{room:?}");
+}
+
+#[test]
+fn an_open_field_has_no_tail() {
+    let world = Boxes(vec![([-500.0, -1.0, -500.0], [500.0, 0.0, 500.0], Material::GRASS)]);
+    let room = listen(&world, [0.0, 1.7, 0.0], [5.0, 1.0, 0.0], 100).room();
+    assert!(room.level[1] < 0.005 && (room.open - 0.5).abs() < 0.08, "{room:?}");
+}
+
+#[test]
+fn round_a_corner_it_is_duller_and_comes_from_the_edge() {
+    // a wall between them that ends at z = 0
+    let world = Boxes(vec![([-0.1, -50.0, -50.0], [0.1, 50.0, 0.0], Material::ROCK), ([-60.0, -60.0, -60.0], [60.0, 60.0, 60.0], Material::ROCK)]);
+    let (ear, at) = ([-4.0, 0.0, -3.0], [4.0, 0.0, -3.0]);
+    let t = listen(&world, ear, at, 300);
+    let h = t.heard(1).unwrap();
+    let detour = 2.0 * (16.0f32 + 9.0).sqrt() - 8.0;
+    let (lost, open) = (bend(detour), 1.0 / (8.0 + detour));
+    assert!(h.bent, "{h:?}");
+    for b in 0..3 {
+        let db = 20.0 * (h.direct.gain[b] / (lost[b] * open)).log10();
+        assert!(db.abs() < 3.0, "pitch {b}: {db} dB from the rule");
+    }
+    assert!(h.direct.gain[2] < h.direct.gain[0] * 0.5 && h.direct.from[2] > 0.5, "{h:?}");
+}
+
+#[test]
+fn nothing_jumps_on_the_way_through_a_door() {
+    // two rooms, 6 by 6 and 14 by 10, and a door a metre wide between them
+    let wall = Material::WOOD;
+    let world = Boxes(vec![
+        ([-6.0, 0.0, -3.0], [14.0, 3.0, 7.0], wall),
+        ([-0.1, 0.0, -3.0], [0.1, 3.0, 0.0], wall),
+        ([-0.1, 0.0, 1.0], [0.1, 3.0, 7.0], wall),
+    ]);
+    let mut t = Tracer::new(9);
+    let at = Source { id: 1, at: [-4.0, 1.0, -2.0] };
+    let (mut was, mut worst) = (None::<f32>, 0.0f32);
+    for n in 0..600 {
+        // at a walk, from one room into the other
+        let ear = [-3.0 + n as f32 * 0.02, 1.6, 0.5 + 2.5 * (n as f32 / 200.0 - 1.0).clamp(0.0, 1.0)];
+        t.listen(&world, ear, &[at], 200, 1.0 / 60.0);
+        if n % 3 == 0 && n > 60 {
+            let g = t.heard(1).unwrap().direct.gain[0];
+            if let Some(w) = was {
+                worst = worst.max((20.0 * (g / w).log10()).abs());
+            }
+            was = Some(g);
+        }
+    }
+    assert!(worst < 1.0, "{worst} dB within a twentieth of a second");
+}
+
+#[test]
+fn sound_goes_through_a_portal() {
+    // the wall at x = 5 has one; whoever goes in comes out at x = 100
+    let world = |from: [f32; 3], way: [f32; 3], far: f32| {
+        let to = |x: f32| (x - from[0]) / way[0];
+        let d = to(5.0);
+        if from[0] < 5.0 && way[0] > 0.0 && d < far {
+            let p = [5.0, from[1] + way[1] * d, from[2] + way[2] * d];
+            let on = (p[1].abs() < 1.0 && p[2].abs() < 1.0).then_some(([100.0, p[1], p[2]], way));
+            return Some(Hit { distance: d, normal: [-1.0, 0.0, 0.0], material: Material::ROCK, onward: on });
+        }
+        let d = to(120.0);
+        (from[0] < 120.0 && way[0] > 0.0 && d < far).then_some(Hit { distance: d, normal: [-1.0, 0.0, 0.0], material: Material::GLASS, onward: None })
+    };
+    let sparks = Tracer::new(1).wave(&world, [0.0; 3], 400, 60.0);
+    assert!(sparks.iter().any(|s| s.met.contains(&"portal") && s.met.contains(&"glass")));
+}

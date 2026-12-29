@@ -22,6 +22,7 @@ mod ears;
 mod golden;
 mod maker;
 mod mixer;
+pub mod rays;
 mod space;
 mod voices;
 
