@@ -638,7 +638,8 @@ impl Mixer {
                 }
                 Command::Wave(id, due, size) => {
                     if let Some(e) = self.find(id) {
-                        if e.awake {
+                        // one that nobody hears must not save its waves up for later
+                        if e.awake || e.fresh {
                             let Emitter { voice, sound, .. } = e;
                             voice.wave(sound, due, size);
                         }
