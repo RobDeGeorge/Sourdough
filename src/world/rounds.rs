@@ -140,7 +140,7 @@ fn go_round(
         if rounds.at == 0 {
             ask.write(ToGame::Clock { hour: Some(17.0), minutes: Some(0.0), day: Some(0) });
         }
-        open.0 = std::array::from_fn(|i| spot.portals.get(i).map(|[at, out]| super::portal::Portal::on(origin.here(IVec2::ZERO) + Vec3::from(*at), (*out).into(), Vec3::X)));
+        open.0 = std::array::from_fn(|i| spot.portals.get(i).map(|[at, out]| super::portal::Portal::on(origin.here(IVec2::ZERO).extend(0.0).xzy() + Vec3::from(*at), (*out).into(), Vec3::X)));
         if spot.hour.is_some() {
             ask.write(ToGame::Clock { hour: spot.hour, minutes: None, day: Some(0) });
         }
