@@ -482,7 +482,7 @@ pub fn light_from(day: i32, hour: f32) -> Vec3 {
 /// Real seconds in which every surface hears the new hour once, on the usual day.
 const ROUND: f32 = 1.5;
 
-fn air_now(area: &CurrentArea, now: &Now, origin: &Origin, further: &Further, unspared: &Unspared) -> Air {
+pub(super) fn air_now(area: &CurrentArea, now: &Now, origin: &Origin, further: &Further, unspared: &Unspared) -> Air {
     let mut air = Air::at(area, now);
     (air.origin.x, air.origin.z) = origin.patterns().into();
     air.sky[2].w = further.0;
@@ -576,7 +576,7 @@ mod tests {
         }
         let (def, layout): (_, crate::area::Layout) = (read("area.json"), read("layout.json"));
         let spawn = *layout.spawns.values().next().unwrap();
-        let area = CurrentArea { id: "twinmoon_cove".into(), def, layout, spawn, tune: default(), recipes: default(), lamp_map: default() };
+        let area = CurrentArea { id: "twinmoon_cove".into(), def, layout, spawn, tune: default(), recipes: default(), lamp_map: default(), reached: default() };
         let now = Now::at(0, 12.0, Weather::default(), &area);
         let (evening, noon) = (Air::of(&area), Air::at(&area, &now));
         assert!(evening.sun.distance(noon.sun) > 0.1, "or this shows nothing");

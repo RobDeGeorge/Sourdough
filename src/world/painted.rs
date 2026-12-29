@@ -42,6 +42,7 @@ pub struct PaintedLight {
     #[uniform(101)]
     pub surface: Surface,
     #[texture(102)]
+    #[sampler(106)]
     pub lamp_map: Handle<Image>,
     /// `Pool::slopes`: what stirred water does to the light on the sea bed. Only the land has it.
     #[texture(103)]
