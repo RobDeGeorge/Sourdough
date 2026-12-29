@@ -9,6 +9,8 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use crate::messages::Perch;
+
 use super::nature::{FADES, Foot, GONE, HOLDS, Nature, Takes};
 use web_audio_api::context::BaseAudioContext;
 use web_audio_api::node::{AudioBufferSourceNode, AudioNode, AudioScheduledSourceNode, BiquadFilterNode, BiquadFilterType, DistanceModelType, GainNode, OscillatorNode, OscillatorType, PannerNode, PanningModelType};
@@ -710,6 +712,13 @@ impl<C: BaseAudioContext> Synth<C> {
             return;
         }
         let Some(&(name, level, _)) = HUMS.iter().find(|h| h.0 == what) else { return };
+        let mut gain = gain;
+        if let Some(nature) = self.nature.as_mut().filter(|_| name == "hull") {
+            nature.hull(if self.takes.water { gain * times(&self.told, name) } else { 0.0 }, way);
+            if self.takes.water {
+                gain = 0.0;
+            }
+        }
         if !self.beds.contains_key(name) {
             if gain < 0.004 {
                 return;
@@ -969,6 +978,7 @@ impl<C: BaseAudioContext> Synth<C> {
         self.fading.retain(|(until, _)| *until > self.now);
         if let Some(nature) = &mut self.nature {
             let its = self.takes;
+            nature.still = self.now - self.step;
             nature.air(&a, its, self.hollow, self.now, |name| times(&self.told, name));
             for ((its, much), until) in [(its.rain, &mut a.rain), (its.roof, &mut a.roof), (its.wind, &mut a.wind)].into_iter().zip(self.yields) {
                 // What is no number would stop ours for good.
@@ -982,6 +992,9 @@ impl<C: BaseAudioContext> Synth<C> {
             axis.set_target_at_time(v, self.now, 0.03);
         }
         // In a house the walls keep most of the outside out, and all its brightness.
+        if self.takes.crickets && self.nature.is_some() {
+            a.crickets = 0.0;
+        }
         let i = a.indoors;
         self.walls.frequency().set_target_at_time(20000.0 * (480.0f32 / 20000.0).powf(i), self.now, 0.2);
         let (sea, wind, grass, crickets) = (a.sea * (1.0 - 0.35 * i), a.wind * (1.0 - 0.45 * i), a.grass * (1.0 - i), a.crickets * (1.0 - 0.8 * i));
@@ -1237,9 +1250,32 @@ impl<C: BaseAudioContext> Synth<C> {
         }
     }
 
+    /// The songbirds round about. Ours never had any.
+    pub fn songs(&mut self, birds: &[Option<Perch>]) {
+        if let Some(nature) = self.nature.as_mut().filter(|_| self.takes.songs) {
+            nature.songs(birds, times(&self.told, "birds"));
+        }
+    }
+
+    /// Something falls into water, so far off.
+    pub fn splash(&mut self, strength: f32, off: Way) {
+        if let Some(nature) = self.nature.as_mut().filter(|_| self.takes.water) {
+            return nature.splash(strength, off, times(&self.told, "splash"));
+        }
+        let far = off.iter().map(|v| v * v).sum::<f32>().sqrt();
+        let way = if far > 1e-4 { off.map(|v| v / far) } else { [0.0, -1.0, 0.0] };
+        self.play("splash", strength.min(2.0) / (1.0 + (far / 9.0).powi(2)), way);
+    }
+
     pub fn play(&mut self, what: &str, gain: f32, way: Way) {
         if gain < 0.004 || !SOUNDS.contains(&what) {
             return;
+        }
+        if what == "gull" && self.takes.gull && self.nature.as_mut().is_some_and(|n| n.gull(gain, way, times(&self.told, what))) {
+            return;
+        }
+        if let Some(nature) = self.nature.as_mut().filter(|_| self.takes.water && matches!(what, "drip" | "oar")) {
+            return nature.wet(what, gain, way, times(&self.told, what));
         }
         let foot = what.starts_with("step_") || what.starts_with("slide_");
         if foot {

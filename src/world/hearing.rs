@@ -396,8 +396,7 @@ fn splashes(
     mut ui: MessageWriter<ToUi>,
 ) {
     for hit in splashes.read() {
-        let (gain, way) = heard(&ear, hit.at, 9.0);
-        ui.write(ToUi::Sound { what: "splash", gain: gain * hit.strength.min(2.0), way });
+        ui.write(ToUi::Splash { strength: hit.strength, off: (hit.at - ear.translation).to_array() });
     }
 }
 

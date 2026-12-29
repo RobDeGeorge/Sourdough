@@ -37,6 +37,7 @@ mod grove;
 pub mod hand_lamp;
 mod hanging;
 pub mod prowl;
+mod songbirds;
 mod hearing;
 pub mod herbs;
 mod gloves;
@@ -157,7 +158,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(grove::GrovePlugin);
         app.add_plugins(hand_lamp::HandLampPlugin);
         app.add_plugins(hanging::HangingPlugin);
-        app.add_plugins((hearing::HearingPlugin, prowl::ProwlPlugin));
+        app.add_plugins((hearing::HearingPlugin, prowl::ProwlPlugin, songbirds::SongbirdsPlugin));
         app.add_plugins(rain::RainPlugin);
         app.add_plugins(through::ThroughPlugin);
         app.add_plugins(indoors::IndoorsPlugin);

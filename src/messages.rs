@@ -110,6 +110,20 @@ pub struct Mark {
     pub target: [f32; 3],
 }
 
+/// So many songbirds at most are heard at once.
+pub const PERCHES: usize = 8;
+
+/// A bird in its tree: `kind` is the engine's songbird of that number, one past them the owl. `off` points from the ear to it.
+#[derive(Serialize, Clone, Copy, Debug)]
+pub struct Perch {
+    pub key: u32,
+    pub kind: u8,
+    pub off: [f32; 3],
+    /// How much it sings, 0..1, and how much keeps it silent.
+    pub eager: f32,
+    pub hush: f32,
+}
+
 /// Game -> interface.
 #[derive(Message, Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -151,6 +165,10 @@ pub enum ToUi {
     /// A lasting sound of one place, twenty times a second while it is to be heard, and once with `gain` 0 when it is not
     /// any more: `forge`, `hull`, `lab`, `portal`, `coals`. `hollow` is no sound: it says how much rock answers all others.
     Hum { what: &'static str, gain: f32, way: [f32; 3] },
+    /// Something falls into water. `off` points from the ear to it.
+    Splash { strength: f32, off: [f32; 3] },
+    /// All songbirds there are round about, some ten times a second; who is missing has stopped.
+    Songs { birds: [Option<Perch>; PERCHES] },
     /// `within_reach`, `carrying`, or nothing to pick up.
     Hands { state: Option<&'static str> },
     /// `near` a boat, rowing `afloat`, rowing beside a `landing`, or none.
