@@ -1,5 +1,5 @@
-//! Songbirds in the trees by day, and an owl by night. A bird lives in one tree in so many, always the same one there, and
-//! the same kind: whoever comes back finds it again. They are heard and not seen; `ui/nature.rs` has the owner's sound
+//! Songbirds in the trees by day, and an owl by night. Every tree has its number, and of the trees round about those with
+//! the lowest have the birds: always the same trees and the same kinds, so whoever comes back finds them again. They are heard and not seen; `ui/nature.rs` has the owner's sound
 //! engine sing them, each from its own tree. They hold their breath in the rain, when somebody stands under their tree, and
 //! while the werewolf is about. Switch `songbirds`.
 
@@ -16,15 +16,15 @@ use crate::player::PlayerCamera;
 use crate::state::AppState;
 use crate::switches::Switches;
 
-/// One tree in so many has a bird.
-const LIVES: u32 = 6;
+/// One bird to so many trees, where there are few.
+const LIVES: usize = 3;
 /// They are looked for so near, and forgotten a little further off, or one on the edge would come and go.
-const NEAR: f32 = 48.0;
-const GONE: f32 = 58.0;
+const NEAR: f32 = 38.0;
+const GONE: f32 = 50.0;
 /// Two birds do not sing from one crown.
 const APART: f32 = 7.0;
 /// The owl keeps off.
-const OWL: std::ops::Range<f32> = 22.0..52.0;
+const OWL: std::ops::Range<f32> = 20.0..45.0;
 /// The engine's kinds of songbird, and behind them the owl.
 const KINDS: u32 = 7;
 
@@ -64,13 +64,13 @@ fn choose(was: &[Sits], ear: Vec3, night: bool, trees: impl Iterator<Item = (Vec
     let away = |at: Vec3| (at - ear).xz().length();
     let mut all: Vec<Sits> = was.iter().filter(|s| (s.kind as u32 == KINDS) == night && away(s.at) < GONE).copied().collect();
     let mut free: Vec<Sits> = trees
-        .filter(|(at, n)| if night { OWL.contains(&away(*at)) } else { n % LIVES == 0 && away(*at) < NEAR })
-        .map(|(at, key)| Sits { key, kind: if night { KINDS } else { key / LIVES % KINDS } as u8, at })
+        .filter(|(at, _)| if night { OWL.contains(&away(*at)) } else { away(*at) < NEAR })
+        .map(|(at, key)| Sits { key, kind: if night { KINDS } else { key % KINDS } as u8, at })
         .collect();
-    // The owl always takes the same of the trees there are.
-    free.sort_by(|a, b| if night { a.key.cmp(&b.key) } else { away(a.at).total_cmp(&away(b.at)) });
+    free.sort_by_key(|s| s.key);
+    let most = if night { 1 } else { PERCHES.min(free.len().div_ceil(LIVES)) };
     for s in free {
-        if all.len() >= if night { 1 } else { PERCHES } {
+        if all.len() >= most {
             break;
         }
         if all.iter().all(|a| a.key != s.key && a.at.distance(s.at) > APART) {
@@ -181,6 +181,15 @@ mod tests {
         let here = Vec3::new(70.0, 1.7, 70.0);
         let first = choose(&[], here, false, trees.iter().copied());
         assert_eq!(first, choose(&first, here + Vec3::new(3.0, 0.0, -2.0), false, trees.iter().copied()));
+    }
+
+    #[test]
+    fn a_few_trees_have_a_bird_too() {
+        for n in 1..12 {
+            let trees = (0..n).map(|i| Vec3::new(i as f32 * 8.0 - 30.0, 6.0, 5.0)).map(|at| (at, number(at)));
+            let there = choose(&[], Vec3::ZERO, false, trees).len();
+            assert!((1..=4).contains(&there), "{n} trees, {there} birds");
+        }
     }
 
     #[test]
