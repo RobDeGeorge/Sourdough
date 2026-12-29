@@ -3,6 +3,8 @@
 //! One plugin per concern. They meet only through `AppState`, the `ToGame` /
 //! `ToUi` messages and `PlayerIntent`, so each can change on its own.
 
+#[cfg(not(target_arch = "wasm32"))]
+mod again;
 mod area;
 #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
 mod autotest;
@@ -29,6 +31,8 @@ use bevy::asset::AssetMetaCheck;
 use bevy::prelude::*;
 
 fn main() -> AppExit {
+    #[cfg(not(target_arch = "wasm32"))]
+    again::if_there_is_no_card();
     let mut app = App::new();
     let plugins = DefaultPlugins
         .set(AssetPlugin {
