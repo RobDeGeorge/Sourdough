@@ -343,16 +343,7 @@ fn over_the_sea(at: vec3<f32>, eye: vec3<f32>) -> f32 {
     let deep = eye_under(at);
     let line = at - eye;
     if deep <= 0.0 || line.y < deep { return 1.0; }
-    let up = line.y / max(length(line), 0.001);
-    // And the water it comes down through takes of it, the more the deeper one is.
-    return smoothstep(0.64, 0.72, up) * exp(-0.22 * deep / max(up, 0.1));
-}
-
-// Flames, sparks and other hot points above the sea are not seen as such by an eye under it: the waves make a soft
-// spot of each, and that is on the surface, `lamps_from_below` in ocean.wesl. 0 where that is so.
-fn no_sea_between(at: vec3<f32>, eye: vec3<f32>) -> f32 {
-    let deep = eye_under(at);
-    return select(1.0, 0.0, deep > 0.0 && at.y - eye.y >= deep);
+    return smoothstep(0.64, 0.72, line.y / max(length(line), 0.001));
 }
 
 // The colour of water without end, from an eye that is `deep` metres down.
@@ -385,9 +376,7 @@ fn through_sea(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>, deep: f32) -> ve
     // Only as far as the surface, if the thing is above it.
     let wet = min(dist, deep / max(dir.y, 0.0001));
     let kept = exp(-wet * 0.10);
-    // What glows above it would show as hard points through the surface, which hides only a part. By night, that is.
-    let glare = mix(0.35, 60.0, smoothstep(0.45, 1.0, air.hour.y));
-    var c = mix(open_water(dir, deep), select(color, min(color, vec3<f32>(glare)), dist > wet + 0.4), kept);
+    var c = mix(open_water(dir, deep), color, kept);
     // Shafts of light: where the waves gather it, seen on four curtains, each further off.
     if air.moon.y > 0.05 {
         let bent = air.moon.xz / 1.333;

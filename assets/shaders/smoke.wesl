@@ -2,7 +2,7 @@
 // says what the UVs and colours hold.
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{globals, view};
-import super::air::{no_sea_between, over_the_sea};
+import super::air::over_the_sea;
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> unused: vec4<f32>;
 
@@ -28,7 +28,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let r = length(q);
     // Light in rgb, how much it hides in a: both go together.
     let seen = over_the_sea(in.world_position.xyz, view.world_position.xyz);
-    if seen <= 0.0 || (what > 0.5 && no_sea_between(in.world_position.xyz, view.world_position.xyz) == 0.0) { discard; }
+    if seen <= 0.0 { discard; }
     let color = in.color * vec4<f32>(1.0, 1.0, 1.0, seen);
     if what < 0.5 {
         // Billows: lumps within lumps, folded over, turning slowly as they go.
