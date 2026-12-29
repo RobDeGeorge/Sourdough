@@ -166,6 +166,8 @@ pub enum ToUi {
     /// A lasting sound of one place, twenty times a second while it is to be heard, and once with `gain` 0 when it is not
     /// any more: `forge`, `hull`, `lab`, `portal`, `coals`. `hollow` is no sound: it says how much rock answers all others.
     Hum { what: &'static str, gain: f32, way: [f32; 3] },
+    /// Something falls into water. `off` points from the ear to it.
+    Splash { strength: f32, off: [f32; 3] },
     /// All songbirds there are round about, some ten times a second; who is missing has stopped.
     Songs { birds: [Option<Perch>; PERCHES] },
     /// `within_reach`, `carrying`, or nothing to pick up.

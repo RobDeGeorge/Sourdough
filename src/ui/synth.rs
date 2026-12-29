@@ -712,6 +712,13 @@ impl<C: BaseAudioContext> Synth<C> {
             return;
         }
         let Some(&(name, level, _)) = HUMS.iter().find(|h| h.0 == what) else { return };
+        let mut gain = gain;
+        if let Some(nature) = self.nature.as_mut().filter(|_| name == "hull") {
+            nature.hull(if self.takes.water { gain * times(&self.told, name) } else { 0.0 }, way);
+            if self.takes.water {
+                gain = 0.0;
+            }
+        }
         if !self.beds.contains_key(name) {
             if gain < 0.004 {
                 return;
@@ -1250,12 +1257,25 @@ impl<C: BaseAudioContext> Synth<C> {
         }
     }
 
+    /// Something falls into water, so far off.
+    pub fn splash(&mut self, strength: f32, off: Way) {
+        if let Some(nature) = self.nature.as_mut().filter(|_| self.takes.water) {
+            return nature.splash(strength, off, times(&self.told, "splash"));
+        }
+        let far = off.iter().map(|v| v * v).sum::<f32>().sqrt();
+        let way = if far > 1e-4 { off.map(|v| v / far) } else { [0.0, -1.0, 0.0] };
+        self.play("splash", strength.min(2.0) / (1.0 + (far / 9.0).powi(2)), way);
+    }
+
     pub fn play(&mut self, what: &str, gain: f32, way: Way) {
         if gain < 0.004 || !SOUNDS.contains(&what) {
             return;
         }
         if what == "gull" && self.takes.gull && self.nature.as_mut().is_some_and(|n| n.gull(gain, way, times(&self.told, what))) {
             return;
+        }
+        if let Some(nature) = self.nature.as_mut().filter(|_| self.takes.water && matches!(what, "drip" | "oar")) {
+            return nature.wet(what, gain, way, times(&self.told, what));
         }
         let foot = what.starts_with("step_") || what.starts_with("slide_");
         if foot {

@@ -6,7 +6,7 @@ use crate::{
     dsp::{lerp, Drift, Lowpass, Pink, Rng, BLOCK, TAU},
     maker::Carriers,
     space::{Reverb, Space},
-    voices::{CueKind, Sound, Step, Voice},
+    voices::{Event, CueKind, Sound, Step, Voice},
 };
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::{collections::VecDeque, fmt, sync::Arc};
@@ -282,6 +282,9 @@ impl Control {
         if let Some((s, lead)) = first {
             voice.foot(s, lead, false);
         }
+        if let Sound::Event(e) = sound {
+            voice.happen(e);
+        }
         self.next += 1;
         self.live.push(id);
         let e = Emitter { id, sound, voice, place: place.tidy(), once, leaving: false, fresh: true, awake: false, now: Aim::default(), aim: Aim::default(), tone: Default::default(), ears: Ears::default(), past: [[0.0; EAR]; 2] };
@@ -291,7 +294,12 @@ impl Control {
 
     /// Starts a sound that goes on until it is stopped.
     pub fn play(&mut self, sound: Sound, place: Place) -> Result<SoundId, PlayError> {
-        self.start(sound, place, false, None)
+        self.start(sound, place, matches!(sound, Sound::Event(_)), None)
+    }
+
+    /// Something happens there, once: a splash, a drip. It ends by itself.
+    pub fn happen(&mut self, place: Place, event: Event) -> Result<SoundId, PlayError> {
+        self.start(Sound::Event(event), place, true, None)
     }
 
     /// A single footstep that belongs to nobody in particular. For someone who keeps walking, start a

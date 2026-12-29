@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use crate::messages::Perch;
-use nature_sound::{Bank, BirdKind, Birds, Config, Control, Crickets, Falls, Fire, Gull, Listener, Mixer, Motion, Owl, Place, Rain, RainOn, Sea, Sound, SoundId, Space, Step, Stream, Surface, Wind, engine, packs};
+use nature_sound::{Bank, BirdKind, Birds, Config, Control, Crickets, Event, Falls, Fire, Gull, Laps, Listener, Mixer, Motion, Owl, Place, Rain, RainOn, Sea, Sound, SoundId, Space, Step, Stream, Surface, Wind, engine, packs};
 use web_audio_api::context::BaseAudioContext;
 use web_audio_api::node::{AudioNode, GainNode};
 use web_audio_api::worklet::{AudioParamValues, AudioWorkletGlobalScope, AudioWorkletNode, AudioWorkletNodeOptions, AudioWorkletProcessor};
@@ -31,6 +31,7 @@ pub struct Takes {
     pub crickets: bool,
     pub gull: bool,
     pub songs: bool,
+    pub water: bool,
 }
 
 impl Takes {
@@ -47,6 +48,7 @@ impl Takes {
             crickets: switches.on("nature_crickets"),
             gull: switches.on("nature_gull"),
             songs: switches.on("songbirds"),
+            water: switches.on("nature_water"),
         }
     }
 
@@ -124,6 +126,10 @@ pub struct Nature {
     crest: f64,
     crickets: Option<SoundId>,
     gull: Option<SoundId>,
+    hull: Option<SoundId>,
+    /// How many things have happened once: no two are quite as large.
+    count: u32,
+    windy: f32,
     /// By the number of their trees.
     birds: Vec<(u32, SoundId)>,
     /// For how long nobody has taken a step, in seconds.
@@ -164,7 +170,7 @@ impl Nature {
         comes(&into, LOUDER, now);
         node.connect(&into);
         into.connect(to);
-        Ok(Self { control, into, wanted, rain: None, roof: None, wind: None, feet: None, fire: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir })
+        Ok(Self { control, into, wanted, rain: None, roof: None, wind: None, feet: None, fire: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir })
     }
 
     /// It dies away. Dropped at once it would end in a click: `GONE` seconds later it may be.
@@ -196,6 +202,7 @@ impl Nature {
         let wind = Wind { strength: blows, gusts: 0.6, whistle: 0.10 * blows, leaves: 0.35 * a.grass };
         go_on(&mut self.control, &mut self.wind, Sound::Wind(wind), everywhere(WIND * (2.1 - 1.2 * blows) * (blows * 8.0).min(1.0) * times("wind"), 0.8 * i), blows);
         self.indoors = i;
+        self.windy = a.wind;
         // Those close by fall quiet for whoever walks among them.
         let crickets = Crickets { count: 8, warmth: 21.0, hush: if self.still < 2.5 { 0.9 } else { 0.0 } };
         go_on(&mut self.control, &mut self.crickets, Sound::Crickets(crickets), everywhere(CRICKETS * a.crickets * times("crickets"), 0.8 * i), a.crickets);
@@ -256,6 +263,34 @@ impl Nature {
                 }
             }
         }
+    }
+
+    /// Something falls into water, so far off. What only wets a pool is heard as its drip.
+    pub fn splash(&mut self, strength: f32, off: [f32; 3], times: f32) {
+        if strength < 0.08 {
+            return;
+        }
+        let size = (strength / 2.0).clamp(0.0, 1.0);
+        let place = Place::at(off).reach(14.0 + 22.0 * size).size(0.3 + size).volume(loud(SPLASH * times)).blocked(0.7 * self.indoors);
+        // One too many is not missed.
+        let _ = self.control.happen(place, Event::Splash { size });
+    }
+
+    /// A drop in the cave, or an oar in its lock.
+    pub fn wet(&mut self, what: &str, gain: f32, way: [f32; 3], times: f32) {
+        self.count = self.count.wrapping_add(1);
+        let (event, level) = match what {
+            "drip" => (Event::Drip { size: (self.count as f32 * 0.618).fract() }, DRIP),
+            // The game tells the pull louder than the lift.
+            _ => (Event::Oar { pull: gain > 0.4 }, OAR),
+        };
+        let _ = self.control.happen(somewhere(way, 0.05, level * gain * times, 9000.0), event);
+    }
+
+    /// The water under the boat.
+    pub fn hull(&mut self, gain: f32, way: [f32; 3]) {
+        let laps = Sound::Laps(Laps { chop: (0.3 + 0.6 * self.windy).clamp(0.0, 1.0) });
+        go_on(&mut self.control, &mut self.hull, laps, somewhere(way, 0.5, HULL * gain, 900.0 + 9000.0 * gain), gain);
     }
 
     /// A gull cries over there.
@@ -329,7 +364,11 @@ const FALL: f32 = 1.27;
 const BROOK: f32 = 0.46;
 const SEA: f32 = 0.86;
 const CRICKETS: f32 = 0.09;
-const GULL: f32 = 0.6;
+const GULL: f32 = 0.42;
+const SPLASH: f32 = 0.5;
+const DRIP: f32 = 0.4;
+const OAR: f32 = 0.5;
+const HULL: f32 = 0.85;
 const BIRD: f32 = 0.22;
 const OWL: f32 = 0.2;
 /// How far a song carries: at this many metres it is a fifth as loud.
@@ -370,7 +409,7 @@ mod tests {
     use web_audio_api::context::OfflineAudioContext;
 
     const RATE: usize = 48000;
-    const ALL: Takes = Takes { rain: true, roof: true, wind: true, fire: true, steps: true, fall: true, brook: true, sea: true, crickets: true, gull: true, songs: true };
+    const ALL: Takes = Takes { rain: true, roof: true, wind: true, fire: true, steps: true, fall: true, brook: true, sea: true, crickets: true, gull: true, songs: true, water: true };
 
     fn storm() -> Air {
         Air { facing: [0.0, 0.0, -1.0], sea_way: [1.0, 0.0, 0.0], sea: 0.3, wind: 0.8, grass: 0.8, rain: 1.0, roof: 0.6, fire: 0.8, fire_way: [0.6, -0.4, -0.7], ..Default::default() }
@@ -482,7 +521,7 @@ mod tests {
             let all = ctx.start_rendering_sync();
             let (l, r) = (all.get_channel_data(0), all.get_channel_data(1));
             // The first second is only fading in, but for what calls at once.
-            let at_once = name.starts_with("gull") || name.starts_with("bird");
+            let at_once = name.starts_with("gull") || name.starts_with("bird") || ["splash", "drip", "oar"].iter().any(|w| name.starts_with(w));
             let bytes: Vec<u8> = l.iter().zip(r).skip(if at_once { 0 } else { RATE }).flat_map(|(l, r)| [*l, *r]).flat_map(f32::to_le_bytes).collect();
             let level = |d: &[f32]| 10.0 * (d[if at_once { 0 } else { RATE }..].iter().map(|v| v * v).sum::<f32>() / (d.len() - RATE) as f32).max(1e-12).log10();
             println!("{name:22} {:6.1} {:6.1} dB", level(l), level(r));
@@ -528,7 +567,6 @@ mod tests {
                     let _ = n.control.update();
                     let id = n.birds[0].1;
                     n.control.call(id);
-                    n.into.gain().cancel_scheduled_values(0.0).set_value(LOUDER);
                 }
                 s.tick(0.0);
                 write(&format!("{name}-{whose}"), s);
@@ -549,11 +587,41 @@ mod tests {
                 s.tick(0.0);
                 write(&format!("{name}-{whose}"), s);
             }
+            for (name, strength, off) in [("splash-oar", 0.22, [1.5, -1.0, -1.0]), ("splash-stone", 0.5, [2.0, -1.5, -4.0]), ("splash-jump", 2.0, [0.3, -1.4, -0.5]), ("splash-dolphin", 1.5, [15.0, -2.0, -30.0])] {
+                let mut s = new(4.0);
+                s.air(Air { wave_due: f32::INFINITY, ..quiet });
+                // Ours need the first second to come up; the engine's are told now or never.
+                if !engine {
+                    s.at(1.05);
+                }
+                s.splash(strength, off);
+                s.tick(0.0);
+                write(&format!("{name}-{whose}"), s);
+            }
+            for (name, what, gain) in [("drip", "drip", 0.6), ("oar-pull", "oar", 0.5), ("oar-lift", "oar", 0.32)] {
+                let mut s = new(3.0);
+                s.air(Air { wave_due: f32::INFINITY, ..quiet });
+                // Ours need the first second to come up; the engine's are told now or never.
+                if !engine {
+                    s.at(1.05);
+                }
+                s.play(what, gain, [0.4, -0.6, -0.5]);
+                s.tick(0.0);
+                write(&format!("{name}-{whose}"), s);
+            }
+            {
+                let mut s = new(20.0);
+                s.air(Air { wave_due: f32::INFINITY, wind: 0.3, ..quiet });
+                s.hum("hull", 0.5, [0.0, -1.0, -0.2]);
+                s.tick(0.0);
+                write(&format!("hull-{whose}"), s);
+            }
             for (name, gain) in [("gull-near", 0.7), ("gull-far", 0.15)] {
                 let mut s = new(6.0);
                 s.air(Air { wave_due: f32::INFINITY, ..quiet });
-                if let Some(n) = &mut s.nature {
-                    n.into.gain().cancel_scheduled_values(0.0).set_value(LOUDER);
+                // Ours need the first second to come up; the engine's are told now or never.
+                if !engine {
+                    s.at(1.05);
                 }
                 s.play("gull", gain, [0.5, 0.5, -0.7]);
                 s.tick(0.0);
@@ -594,7 +662,7 @@ mod tests {
         let (control, mut mixer) = start(RATE as u32, 1).unwrap();
         println!("made in {:.0} ms", began.elapsed().as_secs_f64() * 1e3);
         let ctx = OfflineAudioContext::new(2, 128, RATE as f32);
-        let mut n = Nature { control, into: ctx.create_gain(), wanted: Default::default(), rain: None, roof: None, wind: None, feet: None, fire: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir };
+        let mut n = Nature { control, into: ctx.create_gain(), wanted: Default::default(), rain: None, roof: None, wind: None, feet: None, fire: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir };
         let mut took = Vec::new();
         let mut out = [0.0f32; 256];
         for block in 0..RATE * 20 / 128 {

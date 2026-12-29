@@ -17,7 +17,7 @@ use crate::state::AppState;
 use crate::switches::Switches;
 
 /// One bird to so many trees, where there are few.
-const LIVES: usize = 3;
+const LIVES: usize = 2;
 /// They are looked for so near, and forgotten a little further off, or one on the edge would come and go.
 const NEAR: f32 = 38.0;
 const GONE: f32 = 50.0;
@@ -188,7 +188,7 @@ mod tests {
         for n in 1..12 {
             let trees = (0..n).map(|i| Vec3::new(i as f32 * 8.0 - 30.0, 6.0, 5.0)).map(|at| (at, number(at)));
             let there = choose(&[], Vec3::ZERO, false, trees).len();
-            assert!((1..=4).contains(&there), "{n} trees, {there} birds");
+            assert!((1..=6).contains(&there), "{n} trees, {there} birds");
         }
     }
 

@@ -36,6 +36,7 @@ enum Say {
     Air(Air),
     Hum(&'static str, f32, [f32; 3]),
     Songs([Option<Perch>; PERCHES]),
+    Splash(f32, [f32; 3]),
     Engine(Engine),
     Play(&'static str, f32, [f32; 3]),
     Foot(Foot),
@@ -87,6 +88,7 @@ fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<L
             }
             ToUi::Hum { what, gain, way } => say(Say::Hum(what, gain, way)),
             ToUi::Songs { birds } => say(Say::Songs(birds)),
+            ToUi::Splash { strength, off } => say(Say::Splash(strength, off)),
             ToUi::Engine { power, burn, speed, near, way, inside, .. } => say(Say::Engine(Engine { power, burn, speed, near, way, inside })),
             _ => {}
         }
@@ -198,6 +200,7 @@ fn keep_playing(told: Receiver<Say>) {
                         Say::Air(a) => s.air(a),
                         Say::Hum(what, gain, way) => s.hum(what, gain, way),
                         Say::Songs(birds) => s.songs(&birds),
+                        Say::Splash(strength, off) => s.splash(strength, off),
                         Say::Engine(e) => s.engine(e),
                         Say::Play(what, gain, way) => s.play(what, gain, way),
                         Say::Loudness(l) => {
