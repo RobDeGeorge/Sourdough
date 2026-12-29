@@ -56,8 +56,9 @@ pub struct PaintedLight {
 
 /// The one picture of `corners`, for all paint.
 const CORNERS: Handle<Image> = uuid_handle!("5b0d5a7e-6f2c-4c39-9d5b-6d1e0c5f2a80");
-/// Squares of noise until it repeats, each way. `noise2` in air.wesl has it as 255, to cut off by.
-const AGAIN: i32 = 256;
+/// Squares of noise until it repeats, each way. `noise2` in air.wesl has it less one, to cut off by. So large that all
+/// that decides where a path or the turf ends is what it was everywhere on the island: with 256 grass grew over a path.
+const AGAIN: i32 = 2048;
 
 /// The number at a corner of the noise: `corner` in air.wesl, for land in tiles.
 fn corner(x: i32, z: i32) -> f32 {
@@ -68,13 +69,17 @@ fn corner(x: i32, z: i32) -> f32 {
 }
 
 /// Those numbers, ready made: at each point the four corners of the square that begins there, so that the shader reads
-/// once where it worked out four. In its middle, 128 squares each way, they are what they were before.
+/// once where it worked out four. In its middle, half as many squares each way, they are what they were before.
 fn corners() -> Image {
-    let one = |x: i32, z: i32| {
-        let near = |k: i32| (k + AGAIN / 2).rem_euclid(AGAIN) - AGAIN / 2;
-        (corner(near(x), near(z)) * 255.0).round() as u8
-    };
-    let dots = (0..AGAIN).flat_map(|z| (0..AGAIN).flat_map(move |x| [one(x, z), one(x + 1, z), one(x, z + 1), one(x + 1, z + 1)])).collect();
+    let near = |k: i32| (k + AGAIN / 2).rem_euclid(AGAIN) - AGAIN / 2;
+    let ones: Vec<u8> = (0..AGAIN).flat_map(|z| (0..AGAIN).map(move |x| (corner(near(x), near(z)) * 255.0).round() as u8)).collect();
+    let one = |x: i32, z: i32| ones[((z % AGAIN) * AGAIN + x % AGAIN) as usize];
+    let mut dots = Vec::with_capacity(ones.len() * 4);
+    for z in 0..AGAIN {
+        for x in 0..AGAIN {
+            dots.extend([one(x, z), one(x + 1, z), one(x, z + 1), one(x + 1, z + 1)]);
+        }
+    }
     let size = Extent3d { width: AGAIN as u32, height: AGAIN as u32, depth_or_array_layers: 1 };
     Image::new(size, TextureDimension::D2, dots, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD)
 }
@@ -562,12 +567,12 @@ mod tests {
         let dots = corners().data.unwrap();
         let side = AGAIN as usize;
         let at = |x: usize, z: usize| &dots[((z % side) * side + x % side) * 4..][..4];
-        for (x, z) in [(0, 0), (5, 9), (127, 40), (128, 128), (200, 127), (255, 3), (17, 255), (255, 255)] {
+        for (x, z) in [(0, 0), (5, 9), (side / 2 - 1, 40), (side / 2, side / 2), (200, side / 2 - 1), (side - 1, 3), (17, side - 1), (side - 1, side - 1)] {
             assert_eq!((at(x, z)[1], at(x, z)[2], at(x, z)[3]), (at(x + 1, z)[0], at(x, z + 1)[0], at(x + 1, z + 1)[0]), "at {x} {z}");
         }
         // The very numbers that the shader works out, on both sides of the middle.
         assert_eq!(at(3, 7)[0], (corner(3, 7) * 255.0).round() as u8);
-        assert_eq!(at(256 - 3, 256 - 7)[0], (corner(-3, -7) * 255.0).round() as u8);
+        assert_eq!(at(side - 3, side - 7)[0], (corner(-3, -7) * 255.0).round() as u8);
         // And no patch of it lighter than another.
         let mean = dots.iter().map(|d| *d as f64).sum::<f64>() / dots.len() as f64;
         assert!((mean - 127.5).abs() < 1.0, "{mean}");

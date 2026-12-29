@@ -54,14 +54,14 @@ fn corner(p: vec2<f32>) -> f32 {
 fn corner(p: vec2<f32>) -> f32 { return hash2(p); }
 
 // The same numbers from a picture made at the start, `corners` in src/world/painted.rs: at each point the four corners of
-// the square that begins there. It repeats after 256 squares; up to 128 from the middle they are the very numbers of `corner`.
+// the square that begins there. It repeats after 2048 squares, `AGAIN` there; up to 1024 from the middle they are the very numbers of `corner`.
 @if(CORNER_MAP) @group(constants::MATERIAL_BIND_GROUP) @binding(105) var corner_map: texture_2d<f32>;
 @if(CORNER_MAP)
 fn noise2(p: vec2<f32>) -> f32 {
     let i = floor(p);
     let f = p - i;
     let u = f * f * (3.0 - 2.0 * f);
-    let four = textureLoad(corner_map, vec2<i32>(i) & vec2<i32>(255), 0);
+    let four = textureLoad(corner_map, vec2<i32>(i) & vec2<i32>(2047), 0);
     let two = mix(four.xz, four.yw, u.x);
     return mix(two.x, two.y, u.y) * 2.0 - 1.0;
 }
