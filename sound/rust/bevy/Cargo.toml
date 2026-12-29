@@ -1,0 +1,15 @@
+[package]
+name = "bevy-nature-sound"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+description = "Bevy plugin for nature-sound: live generated nature sounds, placed in your world"
+publish = false
+
+[dependencies]
+nature-sound = { path = ".." }
+bevy = { version = "0.20", default-features = false, features = ["std", "bevy_log"] }
+cpal = "0.18"
+
+[dev-dependencies]
+bevy = "0.20"
