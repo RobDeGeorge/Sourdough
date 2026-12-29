@@ -87,6 +87,8 @@ def _machines() -> list[dict]:
         name = str(m.get("name") or "").strip()
         if not name or any(o["name"] == name for o in out):
             raise SystemExit(f'{FILE}: every one of the "machines" needs a name of its own')
+        if out and m.get("agents_only") is True and not m.get("cards"):
+            raise SystemExit(f'{FILE}: {name} is "agents_only" and needs "cards", its network card (ip link): an address alone may change, and what is pressed there would count')
         out.append({"name": name[:30], "does": str(m.get("does") or "")[:80], "ssh": str(m.get("ssh") or ""), "user": str(m.get("user") or ""),
                     "cards": [str(c).lower() for c in m.get("cards") or []], "addresses": [str(a) for a in m.get("addresses") or []],
                     "agents_only": m.get("agents_only") is True, "toggle": m.get("toggle") is True,

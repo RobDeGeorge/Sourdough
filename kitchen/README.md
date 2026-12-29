@@ -35,7 +35,7 @@ The game finds the server by `MINDTIDE_SERVER=127.0.0.1:<port>`.
 | `names` | other names or addresses the page is opened by. Any other name is refused, for a website could point one of its own here |
 | `links` | links at the top of the page |
 | `machines` | this computer first. Another one with `ssh` is asked how busy it is; nothing is written there. `toggle` gives it FREE and BUSY |
-| `agents_only` | on a computer kept for agents: what is pressed there is shown, but does not count |
+| `agents_only` | on a computer kept for agents: what is pressed there is shown, but does not count. Another computer needs `cards` for it, the numbers of its network cards (`ip link`): an address may change. Whoever's card can't be seen then, over IPv6 or from another network, doesn't count either |
 | `commands` | which tools in `scripts/` do their work on that computer |
 | `agents` | `name` as in `--as NAME`, `called` on the page, one with `orchestrator`. `sessions`: names of its Claude Code sessions |
 

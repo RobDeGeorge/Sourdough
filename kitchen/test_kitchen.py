@@ -16,12 +16,23 @@ CLEAN = {k: v for k, v in os.environ.items() if not k.startswith(("MINDTIDE_", "
 
 
 class Project:
-    def __init__(self, room: str, name: str):
+    def __init__(self, room: str, name: str, files=None, then=None, **new):
         self.top = os.path.join(room, name)
         for part in ("kitchen", "scripts"):
             shutil.copytree(os.path.join(TOP, part), os.path.join(self.top, part), ignore=shutil.ignore_patterns("__pycache__", "settings.json"), symlinks=True)
         subprocess.run(["git", "-C", self.top, "init", "-q"], check=True)
-        self.said = self.run("kitchen/new")
+        for file, text in (files or {}).items():
+            with open(os.path.join(self.top, file), "w", encoding="utf-8") as fh:
+                fh.write(text)
+        if files:
+            subprocess.run(["git", "-C", self.top, "add", *files], check=True)
+            self.run("kitchen/new", "--mark")
+        for file, text in (then or {}).items():
+            with open(os.path.join(self.top, file), "a", encoding="utf-8") as fh:
+                fh.write(text)
+        self.said = self.run("kitchen/new", **{"board": "/nowhere", **new})
+        if new.get("code"):
+            return
         with open(os.path.join(self.top, "kitchen", "settings.json"), encoding="utf-8") as fh:
             self.settings = json.load(fh)
         self.port, self.data = self.settings["port"], self.settings["data"]
@@ -32,8 +43,8 @@ class Project:
         with open(os.path.join(self.top, "kitchen", "settings.json"), "w", encoding="utf-8") as fh:
             json.dump(self.settings, fh)
 
-    def run(self, *words, code: int = 0) -> str:
-        done = subprocess.run([sys.executable, *words], cwd=self.top, env=CLEAN, capture_output=True, text=True)
+    def run(self, *words, code: int = 0, board: str = "") -> str:
+        done = subprocess.run([sys.executable, *words], cwd=self.top, env=CLEAN | ({"MINDTIDE_BOARD_DIR": board} if board else {}), capture_output=True, text=True)
         assert done.returncode == code, f"{words}: {done.returncode} {done.stdout} {done.stderr}"
         return done.stdout + done.stderr
 
@@ -141,6 +152,64 @@ class Kitchen(unittest.TestCase):
         self.assertEqual([m["name"] for m in pulse["machines"]], ["bench", "attic"])
         self.assertIsNotNone(pulse["machines"][0]["load"])
 
+    KIT = {"AGENTS.md": "the kit's rules\n", "BOARD.md": "the kit's board\n"}
+
+    def look(self, project: Project) -> dict:
+        out = {}
+        for file in ("AGENTS.md", "BOARD.md", "AGENTS.template.md", "docs/example/AGENTS.md", "docs/example/BOARD.md", "kitchen/settings.json"):
+            path = os.path.join(project.top, file)
+            if os.path.isfile(path):
+                with open(path, encoding="utf-8") as fh:
+                    out[file] = fh.read()
+        return out
+
+    @unittest.skipUnless(os.path.isfile(os.path.join(TOP, "kitchen", "AGENTS.template.md")), "no rules for a new project yet")
+    def test_the_kits_own_rules_make_room(self):
+        p = Project(self.room, "salt-road", self.KIT)
+        now = self.look(p)
+        self.assertEqual((now["docs/example/AGENTS.md"], now["docs/example/BOARD.md"]), tuple(self.KIT.values()))
+        self.assertTrue(now["AGENTS.md"].startswith("# salt-road: rules"))
+        self.assertIn("salt-road", now["BOARD.md"])
+        self.assertNotIn("AGENTS.template.md", now)
+        self.assertIn("docs/example/", p.said)
+        p.run("kitchen/new")
+        self.assertEqual(self.look(p), now)
+
+    @unittest.skipUnless(os.path.isfile(os.path.join(TOP, "kitchen", "AGENTS.template.md")), "no rules for a new project yet")
+    def test_changed_rules_are_left_alone(self):
+        for file in self.KIT:
+            p = Project(self.room, "changed-" + file[0].lower(), self.KIT, {file: "and one of mine\n"})
+            now = self.look(p)
+            self.assertEqual({f: now[f] for f in self.KIT}, {**self.KIT, file: self.KIT[file] + "and one of mine\n"})
+            self.assertTrue(now["AGENTS.template.md"].startswith("# changed-"))
+            self.assertNotIn("docs/example/AGENTS.md", now)
+
+    def test_a_copy_whose_board_is_in_use_is_refused(self):
+        p = Project(self.room, "workshop", self.KIT, board=self.a.data, code=1)
+        self.assertEqual(self.look(p), self.KIT)
+        self.assertFalse(os.path.exists(p.top + "-kitchen"))
+        self.assertIn("nothing was changed", p.said)
+
+    def test_a_working_copy_is_refused_and_so_is_a_board_from_elsewhere(self):
+        p = Project(self.room, "quarry", self.KIT, board=self.a.data, code=1)
+        as_somebody = ["git", "-C", p.top, "-c", "user.name=t", "-c", "user.email=t@localhost"]
+        subprocess.run([*as_somebody, "add", "."], check=True)
+        subprocess.run([*as_somebody, "commit", "-qm", "x"], check=True)
+        copy = os.path.join(self.room, "quarry-copy")
+        subprocess.run([*as_somebody, "worktree", "add", "-q", copy], check=True, capture_output=True)
+        none = CLEAN | {"MINDTIDE_BOARD_DIR": "/nowhere"}
+        done = subprocess.run([sys.executable, "kitchen/new"], cwd=copy, env=none, capture_output=True, text=True)
+        self.assertEqual((done.returncode, "working copy" in done.stderr), (1, True))
+        os.remove(os.path.join(p.top, "BOARD.md"))
+        os.symlink(os.path.join(self.a.data, "BOARD.md"), os.path.join(p.top, "BOARD.md"))
+        self.assertIn("works with the board in", p.run("kitchen/new", board="/nowhere", code=1))
+        self.assertFalse(os.path.exists(os.path.join(p.top, "kitchen", "settings.json")))
+        self.assertFalse(os.path.exists(p.top + "-kitchen"))
+
+    @unittest.skipUnless(os.path.isfile(os.path.join(TOP, "kitchen", "AGENTS.template.md")), "no rules for a new project yet")
+    def test_a_project_without_rules_gets_some(self):
+        self.assertTrue(self.look(self.a)["AGENTS.md"].startswith("# lantern-bay: rules"))
+
     def test_build_mode_has_a_list(self):
         code, whole = self.a.ask("GET", "/api/build")
         self.assertEqual(code, 200)
@@ -163,13 +232,39 @@ class Kitchen(unittest.TestCase):
         ask = "import sys; sys.path.insert(0, 'kitchen'); import dashboard as d; print(d.at_home('10.0.0.7'), d.at_home('203.0.113.9'), d.at_home('::ffff:127.0.0.1'), repr(d.agents_at('127.0.0.1')), repr(d.agents_at('10.0.0.3')))"
         self.assertEqual(self.b.run("-c", ask).strip(), "False False True '' ''")
         c = Project(self.room, "strict")
-        c.change(home=["10.0.0.0/24"], machines=[{"name": "desk", "agents_only": True}, {"name": "attic", "addresses": ["10.0.0.3"], "agents_only": True}])
+        c.change(home=["10.0.0.0/24"], machines=[{"name": "desk", "agents_only": True}, {"name": "attic", "addresses": ["10.0.0.3"], "cards": ["02:00:00:00:00:01"], "agents_only": True}])
         self.assertEqual(c.run("-c", ask).strip(), "True False True 'desk' 'attic'")
         c.start()
         try:
             self.assertEqual(c.press("tell", {"how": "tell", "text": "faster"})[1]["counts"], False)
+            c.ask("POST", "/api/notes", {"text": "x", "area": "world", "pos": [0, 0, 0], "target": [0, 0, 1], "mode": "Walk"})
+            code, said = c.ask("POST", "/api/notes/1", {"done": True})
+            self.assertEqual((code, "where agents work" in said["error"]), (400, True))
         finally:
             c.stop()
+
+    def test_this_computer_is_known_by_any_address_of_its_own(self):
+        ask = "import sys; sys.path.insert(0, 'kitchen'); import dashboard as d; print([d.agents_at(*a) for a in (('10.0.0.9', '10.0.0.9'), ('10.0.0.8', '10.0.0.9'), ('fe80::1', 'fe80::1'))])"
+        c = Project(self.room, "own-address")
+        c.change(home=["10.0.0.0/24"], machines=[{"name": "desk", "agents_only": True}])
+        self.assertEqual(c.run("-c", ask).strip(), "['desk', '', 'desk']")
+        c.change(machines=[{"name": "desk"}, {"name": "attic", "addresses": ["10.0.0.3"], "agents_only": True}])
+        self.assertIn('needs "cards"', c.run("-c", ask, code=1))
+
+    def test_a_failed_start_leaves_nothing_behind(self):
+        p = Project(self.room, "no-git", board=self.a.data, code=1)
+        tools = os.path.join(self.room, "tools")
+        os.makedirs(tools)
+        with open(os.path.join(tools, "git"), "w", encoding="utf-8") as fh:
+            fh.write('#!/bin/sh\ncase "$*" in *commit*-m*) echo "no signature" >&2; exit 128;; esac\nexec /usr/bin/env PATH="' + os.environ["PATH"] + '" git "$@"\n')
+        os.chmod(os.path.join(tools, "git"), 0o755)
+        env = CLEAN | {"MINDTIDE_BOARD_DIR": "/nowhere", "PATH": tools + ":" + os.environ["PATH"]}
+        before = sorted(os.listdir(self.room))
+        done = subprocess.run([sys.executable, "kitchen/new"], cwd=p.top, env=env, capture_output=True, text=True)
+        self.assertEqual((done.returncode, "no signature" in done.stderr, "Traceback" in done.stderr), (1, True, False))
+        self.assertEqual(sorted(os.listdir(self.room)), before)
+        self.assertIn("is a file", p.run("kitchen/new", "--data", os.path.join(tools, "git"), board="/nowhere", code=1))
+        self.assertIn("has a kitchen", p.run("kitchen/new", board="/nowhere"))
 
     def test_the_settings_stay_out_of_git_and_are_made_once(self):
         said = self.a.run("kitchen/new")

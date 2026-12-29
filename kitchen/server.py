@@ -331,9 +331,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(raw_len)
         except ValueError:
+            self.close_connection = True
             self._send_json(400, {"ok": False, "error": "Invalid Content-Length"})
             return None
         if length < 0 or length > most:
+            self.close_connection = True  # what was not read would be taken for the next request
             self._send_json(413, {"ok": False, "error": "Request body too large"})
             return None
         raw = self.rfile.read(length) if length > 0 else b"{}"
@@ -548,7 +550,7 @@ class Handler(BaseHTTPRequestHandler):
         if raw_path == "/api/dashboard":
             whole = dashboard.everything(settings.ROOT, _read_notes())
             known = parse_qs(urlsplit(self.path).query).get("rev", [""])[0]
-            here = {"agents_here": dashboard.agents_at(self.client_address[0])}
+            here = {"agents_here": self._agents()}
             self._send_json(200, {**({"rev": whole["rev"], "same": True} if known == whole["rev"] else whole), **here})
             return
         asked, lasting = urlsplit(self.path).query, False
@@ -603,7 +605,7 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             return
         try:
-            agents = dashboard.agents_at(self.client_address[0])
+            agents = self._agents()
             if what == "note":
                 # No place in the world: an area of its own, so that no stake is put up in the game.
                 nowhere = {"area": "dashboard", "pos": [0, 0, 0], "target": [0, 0, 1], "mode": "Dashboard"}
@@ -622,7 +624,7 @@ class Handler(BaseHTTPRequestHandler):
                     _write_note_file(f"{note['id']}.json", (json.dumps(note, indent=2, ensure_ascii=False) + "\n").encode())
                 done = {"id": note["id"], "done": note["done"]}
             else:
-                done = dashboard.act(what, body, self.client_address[0])
+                done = dashboard.act(what, body, self.client_address[0], agents)
             log(6, f"Dashboard: {what} {json.dumps(done)}")
             self._send_json(200, {"ok": True, **done})
         except ValueError as exc:
@@ -636,6 +638,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_HEAD(self) -> None:
         self._handle_get_or_head()
+
+    def _agents(self) -> str:
+        """The computer this comes from if only agents work there, else ""."""
+        return dashboard.agents_at(self.client_address[0], self.connection.getsockname()[0])
 
     def _from_elsewhere(self) -> bool:
         """Agents act on notes, so no other website may write them."""
@@ -678,6 +684,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             try:
                 if note_at:
+                    if agents := self._agents():
+                        raise ValueError(f"Not from {agents}, where agents work. Settle it on a computer of your own")
                     with _notes_lock:
                         note = next((n for n in _read_notes() if n["id"] == int(note_at[1])), None)
                         if note is None:
@@ -688,7 +696,7 @@ class Handler(BaseHTTPRequestHandler):
                         _write_note_file(f"{note['id']}.json", (json.dumps(note, indent=2, ensure_ascii=False) + "\n").encode())
                     self._send_json(200, {"ok": True, "note": note})
                 else:
-                    note = _new_note(body, dashboard.agents_at(self.client_address[0]))
+                    note = _new_note(body, self._agents())
                     log(6, f"Note {note['id']} left in {note['area']}")
                     self._send_json(201, {"ok": True, "note": note})
             except ValueError as exc:
@@ -732,7 +740,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
                 return
             try:
-                said = _say(body, dashboard.agents_at(self.client_address[0]))
+                said = _say(body, self._agents())
                 log(6, f"Talk {said['id']} from the game")
                 self._send_json(201, {"ok": True, "id": said["id"]})
             except ValueError as exc:

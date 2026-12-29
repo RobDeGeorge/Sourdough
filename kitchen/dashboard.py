@@ -76,16 +76,17 @@ def by_name(host: str | None) -> bool:
         return False
 
 
-def agents_at(address: str) -> str:
+def agents_at(address: str, ours: str = "") -> str:
     """The computer behind this address if only agents work there, so that nothing pressed there counts, else "".
 
+    `ours` is our own end of the line: whoever comes from the address we answer at sits at this computer, by whatever name.
     Another one is known by its network card or its address; the router may give it a new address any day, so the card is better."""
     try:
         ip = ipaddress.ip_address(address)
     except ValueError:
         return "an unknown computer"
     ip = getattr(ip, "ipv4_mapped", None) or ip
-    if ip.is_loopback or str(ip) in settings.MACHINES[0]["addresses"]:
+    if ip.is_loopback or str(ip) in settings.MACHINES[0]["addresses"] or address == ours:
         return settings.THIS if settings.MACHINES[0]["agents_only"] else ""
     kept = [m for m in settings.MACHINES[1:] if m["agents_only"]]
     named = next((m["name"] for m in kept if str(ip) in m["addresses"]), "")
@@ -267,9 +268,9 @@ def _machines() -> dict:
     return out
 
 
-def act(what: str, body: dict, address: str) -> dict:
-    """What was pressed on the page, and from where. ValueError: it makes no sense."""
-    came = {"from": address, "by": agents_at(address)}
+def act(what: str, body: dict, address: str, by: str) -> dict:
+    """What was pressed on the page, from where, and `by` whom (agents_at). ValueError: it makes no sense."""
+    came = {"from": address, "by": by}
     with _lock:
         os.makedirs(DIR, exist_ok=True)
         if what == "machine":
