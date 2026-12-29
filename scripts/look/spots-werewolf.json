@@ -1,95 +1,5 @@
 [
 {
-"name": "arrive-forty-day-none-0",
-"pos": [
--71.16,
-9.75,
--0.63
-],
-"target": [
--107.7,
-9.59,
--16.9
-],
-"hour": 17
-},
-{
-"name": "forty-day-none-1",
-"pos": [
--71.16,
-9.75,
--0.63
-],
-"target": [
--107.7,
-9.59,
--16.9
-],
-"hour": 17
-},
-{
-"name": "forty-day-wolf-2",
-"pos": [
--71.16,
-9.75,
--0.63
-],
-"target": [
--107.7,
-9.59,
--16.9
-],
-"hour": 17,
-"wolf": {
-"at": [
--107.7,
-8.54,
--16.9
-],
-"faces": -114.0,
-"gait": "stand",
-"share": 0.0
-}
-},
-{
-"name": "forty-day-wolf-3",
-"pos": [
--71.16,
-9.75,
--0.63
-],
-"target": [
--107.7,
-9.59,
--16.9
-],
-"hour": 17,
-"wolf": {
-"at": [
--107.7,
-8.54,
--16.9
-],
-"faces": -114.0,
-"gait": "stand",
-"share": 0.0
-}
-},
-{
-"name": "forty-day-none-4",
-"pos": [
--71.16,
-9.75,
--0.63
-],
-"target": [
--107.7,
-9.59,
--16.9
-],
-"hour": 17
-},
-{
 "name": "arrive-forty-night-none-0",
 "pos": [
 -71.16,
@@ -142,7 +52,21 @@
 }
 },
 {
-"name": "forty-night-wolf-3",
+"name": "forty-night-none-3",
+"pos": [
+-71.16,
+9.75,
+-0.63
+],
+"target": [
+-107.7,
+9.59,
+-16.9
+],
+"hour": 22.5
+},
+{
+"name": "forty-night-wolf-4",
 "pos": [
 -71.16,
 9.75,
@@ -166,7 +90,7 @@
 }
 },
 {
-"name": "forty-night-none-4",
+"name": "forty-night-none-5",
 "pos": [
 -71.16,
 9.75,
@@ -180,46 +104,18 @@
 "hour": 22.5
 },
 {
-"name": "arrive-fifteen-day-none-0",
+"name": "forty-night-wolf-6",
 "pos": [
--94.0,
-9.58,
--10.8
+-71.16,
+9.75,
+-0.63
 ],
 "target": [
 -107.7,
 9.59,
 -16.9
 ],
-"hour": 17
-},
-{
-"name": "fifteen-day-none-1",
-"pos": [
--94.0,
-9.58,
--10.8
-],
-"target": [
--107.7,
-9.59,
--16.9
-],
-"hour": 17
-},
-{
-"name": "fifteen-day-wolf-2",
-"pos": [
--94.0,
-9.58,
--10.8
-],
-"target": [
--107.7,
-9.59,
--16.9
-],
-"hour": 17,
+"hour": 22.5,
 "wolf": {
 "at": [
 -107.7,
@@ -232,18 +128,32 @@
 }
 },
 {
-"name": "fifteen-day-wolf-3",
+"name": "forty-night-none-7",
 "pos": [
--94.0,
-9.58,
--10.8
+-71.16,
+9.75,
+-0.63
 ],
 "target": [
 -107.7,
 9.59,
 -16.9
 ],
-"hour": 17,
+"hour": 22.5
+},
+{
+"name": "forty-night-wolf-8",
+"pos": [
+-71.16,
+9.75,
+-0.63
+],
+"target": [
+-107.7,
+9.59,
+-16.9
+],
+"hour": 22.5,
 "wolf": {
 "at": [
 -107.7,
@@ -254,20 +164,6 @@
 "gait": "stand",
 "share": 0.0
 }
-},
-{
-"name": "fifteen-day-none-4",
-"pos": [
--94.0,
-9.58,
--10.8
-],
-"target": [
--107.7,
-9.59,
--16.9
-],
-"hour": 17
 },
 {
 "name": "arrive-fifteen-night-none-0",
@@ -322,7 +218,21 @@
 }
 },
 {
-"name": "fifteen-night-wolf-3",
+"name": "fifteen-night-none-3",
+"pos": [
+-94.0,
+9.58,
+-10.8
+],
+"target": [
+-107.7,
+9.59,
+-16.9
+],
+"hour": 22.5
+},
+{
+"name": "fifteen-night-wolf-4",
 "pos": [
 -94.0,
 9.58,
@@ -346,7 +256,7 @@
 }
 },
 {
-"name": "fifteen-night-none-4",
+"name": "fifteen-night-none-5",
 "pos": [
 -94.0,
 9.58,
@@ -360,46 +270,18 @@
 "hour": 22.5
 },
 {
-"name": "arrive-five-day-none-0",
+"name": "fifteen-night-wolf-6",
 "pos": [
--103.46,
-10.24,
--14.25
+-94.0,
+9.58,
+-10.8
 ],
 "target": [
 -107.7,
 9.59,
 -16.9
 ],
-"hour": 17
-},
-{
-"name": "five-day-none-1",
-"pos": [
--103.46,
-10.24,
--14.25
-],
-"target": [
--107.7,
-9.59,
--16.9
-],
-"hour": 17
-},
-{
-"name": "five-day-wolf-2",
-"pos": [
--103.46,
-10.24,
--14.25
-],
-"target": [
--107.7,
-9.59,
--16.9
-],
-"hour": 17,
+"hour": 22.5,
 "wolf": {
 "at": [
 -107.7,
@@ -412,18 +294,32 @@
 }
 },
 {
-"name": "five-day-wolf-3",
+"name": "fifteen-night-none-7",
 "pos": [
--103.46,
-10.24,
--14.25
+-94.0,
+9.58,
+-10.8
 ],
 "target": [
 -107.7,
 9.59,
 -16.9
 ],
-"hour": 17,
+"hour": 22.5
+},
+{
+"name": "fifteen-night-wolf-8",
+"pos": [
+-94.0,
+9.58,
+-10.8
+],
+"target": [
+-107.7,
+9.59,
+-16.9
+],
+"hour": 22.5,
 "wolf": {
 "at": [
 -107.7,
@@ -434,20 +330,6 @@
 "gait": "stand",
 "share": 0.0
 }
-},
-{
-"name": "five-day-none-4",
-"pos": [
--103.46,
-10.24,
--14.25
-],
-"target": [
--107.7,
-9.59,
--16.9
-],
-"hour": 17
 },
 {
 "name": "arrive-five-night-none-0",
@@ -502,7 +384,21 @@
 }
 },
 {
-"name": "five-night-wolf-3",
+"name": "five-night-none-3",
+"pos": [
+-103.46,
+10.24,
+-14.25
+],
+"target": [
+-107.7,
+9.59,
+-16.9
+],
+"hour": 22.5
+},
+{
+"name": "five-night-wolf-4",
 "pos": [
 -103.46,
 10.24,
@@ -526,7 +422,7 @@
 }
 },
 {
-"name": "five-night-none-4",
+"name": "five-night-none-5",
 "pos": [
 -103.46,
 10.24,
@@ -538,5 +434,67 @@
 -16.9
 ],
 "hour": 22.5
+},
+{
+"name": "five-night-wolf-6",
+"pos": [
+-103.46,
+10.24,
+-14.25
+],
+"target": [
+-107.7,
+9.59,
+-16.9
+],
+"hour": 22.5,
+"wolf": {
+"at": [
+-107.7,
+8.54,
+-16.9
+],
+"faces": -114.0,
+"gait": "stand",
+"share": 0.0
+}
+},
+{
+"name": "five-night-none-7",
+"pos": [
+-103.46,
+10.24,
+-14.25
+],
+"target": [
+-107.7,
+9.59,
+-16.9
+],
+"hour": 22.5
+},
+{
+"name": "five-night-wolf-8",
+"pos": [
+-103.46,
+10.24,
+-14.25
+],
+"target": [
+-107.7,
+9.59,
+-16.9
+],
+"hour": 22.5,
+"wolf": {
+"at": [
+-107.7,
+8.54,
+-16.9
+],
+"faces": -114.0,
+"gait": "stand",
+"share": 0.0
+}
 }
 ]

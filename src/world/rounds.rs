@@ -41,6 +41,9 @@ struct Spot {
     /// So many seconds of film from here, twelve pictures a second: name-000.png and on. Nothing is measured then.
     #[serde(default)]
     film: f32,
+    /// In the film, walk up to the werewolf after so many seconds, wherever he is, and look at him from the first.
+    #[serde(default)]
+    chase: Option<f32>,
     #[serde(default)]
     hour: Option<f32>,
     /// The werewolf stands here, as for a picture.
@@ -59,6 +62,8 @@ struct Rounds {
     developing: u32,
     means: Vec<f32>,
     filmed: u32,
+    /// Where the chase has come to, and where he was last.
+    chase: Option<(Vec3, Vec3)>,
 }
 
 pub fn asked() -> bool {
@@ -75,7 +80,7 @@ impl Plugin for RoundsPlugin {
             error!("no spots to measure in {file}");
             return;
         };
-        app.insert_resource(Rounds { spots, at: 0, since: None, last: Instant::now(), frames: vec![], developing: 0, means: vec![], filmed: 0 })
+        app.insert_resource(Rounds { spots, at: 0, since: None, last: Instant::now(), frames: vec![], developing: 0, means: vec![], filmed: 0, chase: None })
             .add_systems(Last, go_round.run_if(in_state(AppState::Playing)));
     }
 }
@@ -87,6 +92,7 @@ fn go_round(
     picture: Option<Res<Picture>>,
     mut exit: MessageWriter<AppExit>,
     (mut brush, origin, mut ships, mut wolf): (ResMut<Brush>, Res<Origin>, Query<&mut super::ship::Ship>, ResMut<super::werewolf::Called>),
+    wolves: super::werewolf::Whereabouts,
 ) {
     let now = Instant::now();
     let took = now.duration_since(std::mem::replace(&mut rounds.last, now)).as_secs_f32() * 1000.0;
@@ -130,6 +136,14 @@ fn go_round(
         let (long, name) = (spot.film, spot.name.clone());
         // Longer to settle: what still comes in would be seen.
         let at = gone - SETTLE * 2.0;
+        if let Some(after) = spot.chase {
+            let (from, him) = rounds.chase.unwrap_or((spot.pos.into(), spot.target.into()));
+            let him = wolves.now().unwrap_or(him);
+            let step = (him - from).with_y(0.0).normalize_or_zero() * if at > after { 4.0 * took.min(100.0) / 1000.0 } else { 0.0 };
+            let pos = wolves.standing(from + step);
+            ask.write(ToGame::Teleport { pos: pos.into(), target: (him + Vec3::Y * 1.2).into(), walk: false });
+            rounds.chase = Some((pos, him));
+        }
         if at >= rounds.filmed as f32 / 12.0
             && let Ok(dir) = std::env::var("MINDTIDE_SHOTS")
         {
@@ -138,6 +152,7 @@ fn go_round(
             rounds.filmed += 1;
         }
         if at > long {
+            rounds.chase = None;
             rounds.filmed = 0;
             rounds.developing = DEVELOP;
         }
