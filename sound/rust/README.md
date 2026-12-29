@@ -2,7 +2,7 @@
 
 The nature sound engine in Rust, for games. Every sound is generated live; nothing is a recording.
 
-So far: **rain, wind, fire and footsteps**. For Bevy, use the plugin in [`bevy/`](bevy/README.md); this core works without it.
+So far: **rain, wind, fire, sea, streams, waterfalls and footsteps**. For Bevy, use the plugin in [`bevy/`](bevy/README.md); this core works without it.
 
 ```rust
 let mut bank = Bank::new();
@@ -38,7 +38,12 @@ A `Step` says what the foot does as well as what it lands on:
 - `wet`: 0 is dry, 0.3 is after rain, 1 is a puddle. Mud and water are always wet.
 - `force`, `weight`, `pace`, `boots`, `cloth` and `gear` shape it further.
 
+## Sea
+`Sea { period: 0.0, .. }` only murmurs until the game says `control.wave(id, due, size)`: that wave is loudest in `due` seconds, so it breaks when
+the one on the screen does. Tell it three or four seconds ahead. With a `period` it sends waves by itself.
+
 ## Good to know
+- `Fire { snaps, .. }` below 1 holds the loudest snaps down and leaves the rest of the fire as it is.
 - Beyond `max_active` sounds (24), the quietest wait silently. Raise it on fast computers.
 - A step starts within a few milliseconds of being asked for, plus the delay of the audio device. `step_in` with 0.1 s of warning keeps the whole scrape before the heel.
 - Walls: the game decides how much is in the way and sets `Place::blocked`.
