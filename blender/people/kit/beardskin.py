@@ -21,7 +21,8 @@ ok = ~np.isnan(pos[..., 0]); p = pos[ok]; lz, wide_ = s.h.lip_z, s.h.wide
 def grown(p):   # as beards() has it, but fading over a good centimetre
     e = .012; r1 = np.mean([s.beards(p + np.array(q) * e) for q in [(0, 0, 0)] + [(np.sin(a) * k * (abs(np.cos(b)) + .2), np.sin(a) * k * .4, np.cos(a) * k) for a in np.arange(0, 6.2, .52) for k in (.55, 1.) for b in (0,)]], 0); return r1
 low = np.interp(p[:, 1], (s.ear[1] + .008, s.ear[1] + .034, .030, .060), (s.ear[2] - .030, s.ear[2] - .054, lz - .046, lz - .050)); under = smooth(-.012, .010, p[:, 2] - low); rear = smooth(s.ear[1] + .008, s.ear[1] + .030, p[:, 1])
-tash = smooth(lz + .0016, lz + .0050, p[:, 2]) * smooth(s.h.nose[2] - .001, s.h.nose[2] - .010, p[:, 2]) * smooth(wide_ + .018, wide_ + .004, np.abs(p[:, 0])) * (p[:, 1] > .045) * mix(.75, 1, smooth(.0, .005, np.abs(p[:, 0])))
+side_ = np.clip(np.abs(p[:, 0]) / wide_, 0, 1.4); tash = smooth(lz + .0016, lz + .0050, p[:, 2]) * smooth(s.h.nose[2] - .001, s.h.nose[2] - .011, p[:, 2] + .0075 * side_ ** 1.6) * mix(1., .50, smooth(.35, 1.1, side_)) * smooth(wide_ + .016, wide_ - .004, np.abs(p[:, 0]))   # lower and thinner towards the corners
+tash = tash * (p[:, 1] > .045) * mix(.75, 1, smooth(.0, .005, np.abs(p[:, 0])))
 lips = smooth(lz + .0035, lz + .0010, p[:, 2]) * smooth(lz - .0150, lz - .0105, p[:, 2]) * smooth(wide_ + .003, wide_ - .004, np.abs(p[:, 0])) * (p[:, 1] > .045)
 thick = mix(.62, 1., np.maximum(smooth(lz + .012, lz - .018, p[:, 2]), smooth(.030, .008, p[:, 2] - low)))   # thin on the cheek, dense towards chin and jaw
 much = np.clip(np.maximum(smooth(.05, 1.0, grown(p)) * under * rear * thick, tash) * (1 - lips), 0, 1); print("BEARD painted on", (much > .02).sum(), "dots")

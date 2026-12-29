@@ -7,7 +7,7 @@ def view(i):
     a=j['accessors'][i];v=j['bufferViews'][a['bufferView']];k={'VEC3':3,'VEC4':4,'SCALAR':1}[a['type']];d=np.dtype(T[a['componentType']]);s=v.get('byteStride',d.itemsize*k)
     return np.ndarray((a['count'],k),d,b,o0+v.get('byteOffset',0)+a.get('byteOffset',0),(s,d.itemsize)),a
 for m in j['meshes']:
-    if not m['name'].startswith('Top'): continue
+    if not m['name'].startswith('Top') or m['name'] == 'Top_Shirt_Under': continue   # that one shares the points of Top_Shirt
     p=m['primitives'][0]; A=p['attributes'];P,_=view(A['POSITION']);J,_=view(A['JOINTS_0']);W,wa=view(A['WEIGHTS_0']);I=view(p['indices'])[0].astype(int).reshape(-1,3); one={5126:1.,5121:255.,5123:65535.}[wa['componentType']]
     _,w=np.unique(P.round(5),axis=0,return_inverse=True); w=w.ravel(); K=w.max()+1; F=np.zeros((len(P),len(names)))
     for k in range(4): np.add.at(F,(np.arange(len(P)),J[:,k].astype(int)),W[:,k]/one)

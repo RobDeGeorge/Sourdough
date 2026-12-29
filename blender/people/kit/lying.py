@@ -1,6 +1,6 @@
 """Short hair and beards of small locks that lie on the skin: each a narrow strip cut from a picture of single hairs, with skin seen
 between them. No sheet, so no edge: every rim is only painted into the skin (beardskin.py), and the locks begin well inside it.
-blender ... --python lying.py -- <out> <who> <short|full|crop>"""
+blender ... --python lying.py -- <out> <who> <short|full|crop|long|bun>"""
 import pathlib, sys
 H = pathlib.Path(__file__).resolve().parent; A = sys.argv[sys.argv.index("--") + 1:]; KIND = MINE = A[2]
 sys.argv = sys.argv[:sys.argv.index("--") + 1] + A[:2] + ["short"]
@@ -30,6 +30,41 @@ if KIND == "crop":
     def comb(x, o, k, p): t = top(p)[:, None]; return unit(x - whorl) * mix(.8, .55, t) + np.array((.25, .9, 0)) * t + np.array((0, .12, -1.)) * (1 - t)
     # the sides are clipped: only painted. The locks begin where they are long enough to lie, thin at first
     up_ = lambda p: hair_(p) * smooth(EYES_AT + .040, EYES_AT + .075, p[:, 2] + .004 * n3(p, .012, 4)); mixed = (.80, .90, 1., 1.12, 1.28)
-    bits = [cards(620, up_, lambda p: mix(.008, .020, top(p)), comb, lambda p: mix(.0008, .0035, top(p)), .0056, 5, .74, .62, tints=mixed), cards(1050, up_, lambda p: mix(.009, .027, top(p)), comb, lambda p: mix(.0012, .0085, top(p)), .0046, 5, 1., .60, tints=mixed), cards(420, up_, lambda p: mix(.008, .027, top(p)), comb, lambda p: mix(.0015, .0115, top(p)), .0020, 5, 1.12, .66, tints=mixed)]
-name_ = "Hair_Crop" if KIND == "crop" else f"Beard_{KIND.title()}"
+    inner = lambda p: up_(p) * smooth(.93, 1., np.mean([s.grows(p + np.array(q) * .015) for q in ((0, 1, 0), (.7, .7, 0), (-.7, .7, 0), (0, .7, -.7), (0, .7, .7))], 0)); rim = lambda p: up_(p) * (1 - inner(p)) * (p[:, 1] > 0)
+    bits = [cards(620, inner, lambda p: mix(.008, .020, top(p)), comb, lambda p: mix(.0008, .0035, top(p)), .0056, 5, .74, .62, tints=mixed), cards(1050, inner, lambda p: mix(.009, .027, top(p)), comb, lambda p: mix(.0012, .0085, top(p)), .0046, 5, 1., .60, tints=mixed), cards(420, inner, lambda p: mix(.008, .027, top(p)), comb, lambda p: mix(.0015, .0115, top(p)), .0020, 5, 1.12, .66, tints=mixed),
+        cards(520, rim, lambda p: 0 * p[:, 0] + .0095, lambda x, o, k, p: comb(x, o, k, p) * (1, .35, 1) + np.array((0, 0, .5)), lambda p: 0 * p[:, 0] + .0032, .0013, 4, .95, .5, tints=mixed)]
+blur = lambda p, e: np.mean([s.grows(p + np.array(q) * e) for q in ((0, 0, 0), (0, 0, 1), (0, 0, -1), (0, 1, 0), (0, -1, 0), (.7, 0, .7), (-.7, 0, .7))], 0)
+def strip(p, X, O, wide, bright=1., full=.9, tints=(.78, .90, 1., 1.12, 1.30), tip=.15):   # X, O (locks, steps, 3): long locks out of the same picture
+    n, m = X.shape[:2]; k = np.linspace(0, 1, m)[None]; L = np.linalg.norm(np.diff(X, axis=1), axis=2).sum(1); t = mix(.66, 1.12, smooth(0, .8, k)) * r.choice(tints, (n, 1), p=(.18, .25, .27, .2, .1)) * r.uniform(.92, 1.08, (n, 1)) * bright
+    v, f, c, no, _ = ribbon(X, O, wide * np.interp(k, (0, .12, .7, 1), (.45, 1, .9, .35)) * r.uniform(.7, 1.3, (n, 1)), HAIR[None, None] * (t / MEAN)[..., None], (0,), O); u0, v0 = r.random((n, 1)), r.random((n, 1))
+    uv = np.stack([np.stack([np.broadcast_to(u0 + e * wide / SPAN, (n, m)), v0 - k * (L / SPAN)[:, None]], -1) for e in (0, 1)], 2).reshape(-1, 2); fade = np.repeat((np.interp(k, (0, .06, .75, 1), (.25, 1, .92, tip)) * full * np.ones((n, 1))).reshape(-1), 2); return v, f, np.c_[np.clip(c, 0, 1), np.clip(fade, 0, 1)], no, uv
+PART = .012
+def falls(n, where, lie, wide, m=15, ends=(1.425, 1.495), bright=1., full=.95):
+    """From the parting flat over the skull, behind the temple past the ear, then straight down close to the neck."""
+    p, nn = s.roots(n, where); sd = np.where(p[:, 0] > PART, 1., -1.); high = r.uniform(*lie, n); end = r.uniform(*ends, n) + .012 * n3(p, .02, 6); L = np.clip((p[:, 2] - end) * 1.10 + .05 * smooth(EYES_AT + .04, EYES_AT + .11, p[:, 2]), .05, .40); jit = r.normal(0, .06, (n, 3)); ph = r.uniform(0, 6.3, n); front = smooth(.0, .06, p[:, 1])
+    x, was = p.copy(), None; X, O = [p + nn * .0004], [nn]
+    for j in range(1, m):
+        k = j / (m - 1); q, qn = s.near(x); on = smooth(EYES_AT - .012, EYES_AT + .040, x[:, 2])[:, None]; over_ = tangent(np.stack([sd, -.45 - .75 * front, -.55 + 0 * sd], 1), qn)
+        hang_ = np.stack([-x[:, 0] * 2.2 * smooth(EYES_AT - .02, EYES_AT - .10, x[:, 2]), -.30 * smooth(-.02, .03, x[:, 1]) + .10 * smooth(-.05, -.09, x[:, 1]), -np.ones(n)], 1); d = unit(unit(over_) * on + hang_ * (1 - on)) + jit + np.stack([0 * sd, np.cos(ph + k * 7), 0 * sd], 1) * .06 * (1 - on)
+        d = unit(d) if was is None else unit(was * .45 + unit(d) * .55); was = d; x = x + d * (L / (m - 1))[:, None]; q, qn = s.near(x); h = ((x - q) * qn).sum(1); want = high * min(1, k * 6)
+        near_ = x[:, 2] > EYES_AT - .02; h2 = np.where(near_, want, np.clip(h, want, want + .016)); x = np.where((h[:, None] > .05) & ~near_[:, None], x, q + qn * h2[:, None])
+        neck = np.array((0, -.010, 0)); flat = (x - neck) * (1, 1, 0); rad = np.linalg.norm(flat, axis=1); need = np.interp(x[:, 2], (1.43, 1.475, 1.51), (.088, .076, 0)) + high; x = np.where((rad < need)[:, None], x + unit(flat) * (need - rad)[:, None], x)
+        X.append(x.copy()); O.append(unit(np.where(near_[:, None], qn, unit(flat))))
+    return strip(p, np.stack(X, 1), np.stack(O, 1), wide, bright, full)
+def gathered(n, where, lie, wide, foot, fn, m=9, bright=1.):   # smoothly back to the knot
+    p, nn = s.roots(n, where); high = r.uniform(*lie, n); L = np.linalg.norm(p - foot, axis=1) * 1.22; jit = r.normal(0, .045, (n, 3)); x = p.copy(); X, O = [p + nn * .0004], [nn]
+    for j in range(1, m):
+        k = j / (m - 1); q, qn = s.near(x); left = np.linalg.norm(foot - x, axis=1); d = unit(tangent(unit(foot - x), qn) + jit * min(1, 2 - 2 * k)); x = x + d * np.minimum(L / (m - 1), left)[:, None]; q, qn = s.near(x); x = q + qn * (high * min(1, k * 5) + .004 * k ** 4)[:, None]; X.append(x.copy()); O.append(qn)
+    return strip(p, np.stack(X, 1), np.stack(O, 1), wide, bright, .95, tip=.8)
+def bun(foot, out, n, big, thick, wide, bright=1., stray=0.):   # locks wound round a flat knot
+    a = unit(np.cross(out, (1., 0, 0))); b = np.cross(out, a); m = 10; k = np.linspace(0, 1, m); T = r.uniform(0, 6.3, (n, 1)) + k[None] * r.uniform(1.1, 2.0, (n, 1)); W = r.uniform(0, 6.3, (n, 1)) + k[None] * 1.1; ring = a * np.cos(T)[..., None] + b * np.sin(T)[..., None]; nrm = ring * np.cos(W)[..., None] + out * np.sin(W)[..., None]
+    X = foot + out * thick * .72 + ring * big + nrm * (thick * r.uniform(.82, 1.04, (n, 1)) + stray * r.random((n, 1)) * k[None] ** 2)[..., None] * (1, 1, .92); return strip(X[:, 0], X, nrm, wide, bright, .95, tip=.3)
+fine = (.84, .93, 1., 1.08, 1.2); grows_ = lambda p: smooth(.45, .9, blur(p, .005)); inside = lambda p: smooth(.80, 1., blur(p, .014)); edge = lambda p: smooth(.30, .7, blur(p, .005)) * (1 - inside(p))
+if KIND == "long":
+    line = lambda p: inside(p) * np.exp(-((p[:, 0] - PART) / .012) ** 2) * (p[:, 2] > EYES_AT + .05)
+    bits = [falls(520, inside, (.0008, .0030), .0130, bright=.62, full=1.), falls(300, line, (.0014, .0040), .0100, bright=.8), falls(760, inside, (.0030, .0075), .0105), falls(260, inside, (.0055, .0105), .0040, bright=1.1), falls(420, edge, (.0008, .0035), .0032, bright=.92, full=.7)]
+if KIND == "bun":
+    aim = np.array((0, s.back + .010, EYES_AT + .040)); q, qn = s.near(aim[None]); foot, out = q[0], qn[0]
+    bits = [gathered(560, inside, (.0008, .0026), .0125, foot, out, bright=.64), gathered(700, inside, (.0020, .0050), .0095, foot, out), gathered(420, edge, (.0006, .0026), .0030, foot, out, bright=.92), bun(foot, out, 170, .0125, .0115, .0120, .5), bun(foot, out, 230, .0155, .0150, .0085), bun(foot, out, 70, .0160, .0158, .0026, 1.1, .006)]
+name_ = dict(crop="Hair_Crop", long="Hair_Long", bun="Hair_Tied").get(KIND) or f"Beard_{KIND.title()}"
 end = end.replace("np.c_[np.clip(C, 0, 1), np.ones(len(C))]", "C").replace("Hair_Loose", name_).replace("-loose.glb", f"-{KIND}.glb").replace('"CURLS"', '"LYING"'); LOOK = False; exec(compile(end, "curls.py", "exec"))

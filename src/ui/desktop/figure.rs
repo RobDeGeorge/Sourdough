@@ -102,17 +102,19 @@ const HAND: Vec3 = Vec3::splat(0.4);
 const HAIR: Vec3 = Vec3::new(0.115, 0.07, 0.045);
 /// Hair and beards whose hairs are painted: which, its name in its file, what the file is called after the head, the picture
 /// of its hairs, and how much more of them there are than its points can say. Locks are ribbons (blender/people/kit/curls.py),
-/// cropped hair short ones that lie on the skin (lying.py). Beards are painted into the skin alone (beardskin.py).
-const PAINTED: [(&str, &str, &str, &str, f32); 2] = [
+/// cropped, long and tied hair ones that lie on the skin (lying.py). Beards are painted into the skin alone (beardskin.py).
+const PAINTED: [(&str, &str, &str, &str, f32); 4] = [
     ("loose", "Hair_Loose", "loose", "strands", 1.0),
     ("crop", "Hair_Crop", "lying-crop", "streaks", 1.7),
+    ("long", "Hair_Long", "lying-long", "streaks", 1.7),
+    ("tied", "Hair_Tied", "lying-bun", "streaks", 1.7),
 ];
 
 /// The picture of its hairs, if a piece has one, and how much more of them.
 pub(super) fn painted_hairs(file: &str) -> Option<(&'static str, f32)> {
     PAINTED.iter().find(|p| file.strip_suffix(p.2).is_some_and(|own| own.ends_with('-'))).map(|p| (p.3, p.4))
 }
-const GROWN: [(&str, &str); 4] = [("curls", "Hair_Curls"), ("long", "Hair_Long"), ("swept", "Hair_Swept"), ("tied", "Hair_Tied")];
+const GROWN: [(&str, &str); 2] = [("curls", "Hair_Curls"), ("swept", "Hair_Swept")];
 
 pub(super) fn pieces(who: &Person) -> Vec<Piece> {
     let own = format!("page/{}", who.from);
@@ -157,7 +159,8 @@ pub(super) fn pieces(who: &Person) -> Vec<Piece> {
         "oilskin" => wear(12, 1, "Top_Oilskin", Dye::Top(OIL), 0.42),
         "shirt" => wear(13, 1, "Top_Shirt", Dye::Top(LINEN), 0.92),
         "waistcoat" => {
-            wear(13, 1, "Top_Shirt", Dye::None, 0.92);
+            // Without what the waistcoat hides, or it comes through (under.py).
+            wear(15, 1, "Top_Shirt_Under", Dye::None, 0.92);
             wear(14, 1, "Top_Waistcoat", Dye::Top(TWEED), 0.92);
         }
         _ => wear(11, 1, "Top_Gansey", Dye::Top(WOOL), 0.92),
@@ -712,12 +715,12 @@ mod tests {
     }
 
     #[test]
-    fn a_dyed_shirt_is_undyed_under_a_waistcoat() {
+    fn under_a_waistcoat_the_shirt_is_another_and_undyed() {
         let wears = |is: &str, dye| Person { top: Garment { is: is.into(), dye, worn: 0.5 }, ..default() };
         let (red, vest) = (wears("shirt", Some([138, 48, 44])), wears("waistcoat", None));
-        let shirt = |who: &Person| pieces(who).into_iter().find(|p| p.called == "Top_Shirt").unwrap();
-        assert_eq!(key(&shirt(&red)), key(&shirt(&vest)));
-        assert!(!same_shape(&shirt(&vest), &red, &vest) && !same_shape(&shirt(&red), &vest, &red));
+        let shirt = |who: &Person| pieces(who).into_iter().find(|p| p.called.starts_with("Top_Shirt")).unwrap();
+        assert_ne!(key(&shirt(&red)), key(&shirt(&vest)));
+        assert_eq!((shirt(&vest).dye, shirt(&red).dye), (Dye::None, Dye::Top(LINEN)));
         assert!(same_shape(&shirt(&red), &red, &Person { name: "Ann".into(), ..red.clone() }));
         // A face moves no cloth.
         let face = Person { face: [("nose_long".to_string(), 0.5)].into(), ..red.clone() };
@@ -728,8 +731,8 @@ mod tests {
     fn loose_curls_without_their_picture_are_the_older_ones() {
         let who = Person { cut: "loose".into(), ..Person::anybody(5) };
         assert_eq!((dressed(&who, true).cut, dressed(&who, false).cut), ("curls".to_string(), "loose".to_string()));
-        let who = Person { cut: "long".into(), beard: "short".into(), ..who };
-        assert_eq!((dressed(&who, true).cut, dressed(&who, true).beard, dressed(&who, false).beard), ("long".to_string(), "short".to_string(), "short".to_string()));
+        let who = Person { cut: "swept".into(), beard: "short".into(), ..who };
+        assert_eq!((dressed(&who, true).cut, dressed(&who, true).beard, dressed(&who, false).beard), ("swept".to_string(), "short".to_string(), "short".to_string()));
         assert_eq!(painted_hairs("page/mara-lying-crop"), Some(("streaks", 1.7)));
         assert_eq!(painted_hairs("page/mara-long"), None);
     }
