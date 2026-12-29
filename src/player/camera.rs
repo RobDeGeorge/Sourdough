@@ -15,7 +15,7 @@ use super::{MoveMode, Player, PlayerIntent};
 use crate::area::InArea;
 use crate::messages::ToGame;
 use crate::state::AppState;
-use crate::world::painted::Unspared;
+use crate::world::Unspared;
 use crate::world::tiles::VIEW;
 
 /// Eyes above the soles.
