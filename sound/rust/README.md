@@ -2,7 +2,7 @@
 
 The nature sound engine in Rust, for games. Every sound is generated live; nothing is a recording.
 
-So far: **rain, wind, fire, sea, streams, waterfalls, songbirds, owls, crickets, gulls and footsteps**. For Bevy, use the plugin in [`bevy/`](bevy/README.md); this core works without it.
+So far: **rain, wind, fire, sea, streams, waterfalls, songbirds, owls, crickets, gulls, footsteps and small water (splashes, drips, oars, lapping)**. For Bevy, use the plugin in [`bevy/`](bevy/README.md); this core works without it.
 
 ```rust
 let mut bank = Bank::new();
@@ -27,9 +27,13 @@ mixer.render(&mut buffer);                                   // in the audio cal
 - `cargo test`: all checks. `cargo test --release --test realtime` proves that the audio thread never allocates memory.
 - `cargo run --release --example camp -- camp.wav`: a 36-second scene.
 - `cargo run --release --example steps`: writes `steps.wav`, a listening test of grounds, wetness and movements.
+- `cargo run --release --example water`: writes `water.wav`, a listening test of splashes, drips, rowing and lapping.
 - `cargo run --release --example cost`: how much of a processor core each sound takes.
 
 `RUSTFLAGS="-C target-cpu=native"` lets the compiler use newer processor instructions, but the program may then not run on older computers.
+
+## Small water
+`control.happen(place, Event::Splash { size: 0.3 })` plays something once, and it ends by itself. There are `Splash` (0.05 is a pebble, 1 a person), `Drip` and `Oar`. `Sound::Laps` is the water under a boat or a jetty and goes on until it is stopped. They use the footsteps pack, and exist only in this version, not in the JavaScript one. The bubbles follow van den Doel, *Physically based models for liquid sounds* (2005).
 
 ## Footsteps
 A `Step` says what the foot does as well as what it lands on:
