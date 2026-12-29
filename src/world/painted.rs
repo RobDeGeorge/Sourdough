@@ -33,6 +33,8 @@ const BENDS_SKIN: f32 = 11.0;
 const LAB: f32 = 12.0;
 /// The werewolf: by night the moon draws a thin edge round him.
 const EDGED: f32 = 13.0;
+/// One's own clothes: no rim, in painted.wesl.
+const WORN: f32 = 15.0;
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 #[bind_group_data(Variant)]
@@ -309,6 +311,11 @@ impl PaintedLight {
     /// Its glow comes and goes with the lamps.
     pub fn lit_at_dusk(&mut self) {
         self.surface.kind.w = 1.0;
+    }
+
+    /// One's own clothes, looked down on: without the bright rim other things have.
+    pub fn worn(&mut self) {
+        self.surface.kind.w = WORN;
     }
 
     /// The glass of a lamp somebody carries, which burns by day as well.

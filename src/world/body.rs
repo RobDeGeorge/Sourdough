@@ -106,7 +106,16 @@ fn hang(
     // Bones are only told how far they turn from how they were made, so all of them rest unturned.
     let bind = binds.add(figure.joints.iter().map(|at| Mat4::from_translation(-*at)).collect::<Vec<_>>());
     for piece in &figure.pieces {
-        let paint = painted.add(dressed(if piece.skin { "PaintSkin" } else { "PaintCloth" }, piece.paint.clone(), &area));
+        let mut paint = piece.paint.clone();
+        if !piece.skin && !piece.head {
+            // Where cloth folds in an armpit one sees its inside: lit as if it looked up to the sky, that was a pale face.
+            (paint.double_sided, paint.cull_mode) = (false, None);
+        }
+        let mut paint = dressed(if piece.skin { "PaintSkin" } else { "PaintCloth" }, paint, &area);
+        if !piece.skin && !piece.head {
+            paint.extension.worn();
+        }
+        let paint = painted.add(paint);
         // Twice: whole for the sun and for whoever looks from elsewhere, and for one's own eye without head and collar.
         for own in [false, true] {
             if own && piece.head {

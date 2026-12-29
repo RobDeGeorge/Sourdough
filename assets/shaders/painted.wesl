@@ -2412,7 +2412,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             out.color = vec4<f32>(out.color.rgb + air.moon_color.rgb * edge * lit * 0.30 * air.hour.z * smoothstep(0.1, 0.5, open.x), out.color.a);
         }
         // A thin bright outline where a surface turns away towards the sky.
-        let graze = pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0);
+        // Not on one's own clothes: looked down on they turn away nearly everywhere, and in the fold of an armpit altogether.
+        let graze = select(pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0), 0.0, surface.kind.x == 0.0 && surface.kind.w == 15.0);
         let mirror = sky_at(reflect(-pbr.V, pbr.N) * vec3<f32>(1.0, sign(1.0), 1.0));
         @if(!MULLEIN)
         if indoors < 0 { out.color = vec4<f32>(out.color.rgb + mirror * open * (graze * 0.10 + max(wet_shine, film) * (0.05 + graze * 0.8)), out.color.a); }
