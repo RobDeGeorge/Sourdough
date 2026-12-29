@@ -1,6 +1,6 @@
 //! An area is one place in the world: a folder in `assets/areas`.
 //!
-//! `area.json` and `lore.json` are written by hand; `layout.json` and
+//! `area.json` and `places.json` are written by hand; `layout.json` and
 //! `scene.glb` come out of Blender. docs/areas.md is the guide. This module
 //! loads all four and moves the player from one area to another.
 
@@ -420,11 +420,10 @@ pub enum SolidDef {
     Boat,
 }
 
-/// `lore.json`: what people and things say. The browser page reads it too.
+/// `places.json`: named spots.
 #[derive(Asset, TypePath, Debug, Clone, Deserialize)]
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-pub struct Lore {
-    pub interactables: HashMap<String, LoreEntry>,
+pub struct Places {
     /// Named spots, for `tp` in the console and "near the porch" on a note.
     #[serde(default)]
     pub places: std::collections::BTreeMap<String, Spot>,
@@ -438,14 +437,6 @@ pub struct Spot {
     pub target: [f32; 3],
     #[serde(default)]
     pub flying: bool,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-pub struct LoreEntry {
-    pub speaker: String,
-    #[serde(default)]
-    pub lines: Vec<String>,
 }
 
 /// Where the player is, or is on the way to.
@@ -581,7 +572,7 @@ mod tests {
         std::fs::create_dir_all(cove.parent().unwrap()).unwrap();
         std::fs::create_dir_all(areas.join("island_cove/tiles")).unwrap();
         std::fs::write(&cove, b"the cove's scene").unwrap();
-        for file in ["layout.json", "lore.json", "scene.glb", "tiles/tiles.json"] {
+        for file in ["layout.json", "places.json", "scene.glb", "tiles/tiles.json"] {
             std::fs::write(areas.join("island_cove").join(file), "{}").unwrap();
         }
         let says = |text: &str| std::fs::write(areas.join("island_cove/area.json"), text).unwrap();
@@ -617,7 +608,7 @@ pub struct AreaHandles {
     def: Handle<AreaDef>,
     layout: Handle<Layout>,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    pub lore: Handle<Lore>,
+    pub places: Handle<Places>,
     pub scene: Handle<WorldAsset>,
     shaders: [Handle<Shader>; SHARED_SHADERS.len()],
     recipes: RecipeHandles,
@@ -634,11 +625,11 @@ impl Plugin for AreaPlugin {
     fn build(&self, app: &mut App) {
         app.init_asset::<AreaDef>()
             .init_asset::<Layout>()
-            .init_asset::<Lore>()
+            .init_asset::<Places>()
             .init_asset::<RecipeFile>()
             .register_asset_loader(JsonLoader::<AreaDef>::default())
             .register_asset_loader(JsonLoader::<Layout>::default())
-            .register_asset_loader(JsonLoader::<Lore>::default())
+            .register_asset_loader(JsonLoader::<Places>::default())
             .register_asset_loader(JsonLoader::<RecipeFile>::default())
             .insert_resource(Destination {
                 area: first_area(),
@@ -722,7 +713,7 @@ fn number(bytes: &[u8]) -> u64 {
 #[cfg(not(target_arch = "wasm32"))]
 fn island_fits(areas: &std::path::Path) -> Result<(), String> {
     let island = areas.join(ISLAND);
-    for file in ["area.json", "layout.json", "lore.json", "scene.glb", "tiles/tiles.json"] {
+    for file in ["area.json", "layout.json", "places.json", "scene.glb", "tiles/tiles.json"] {
         if !island.join(file).is_file() {
             return Err(format!("{file} is missing"));
         }
@@ -769,7 +760,7 @@ fn request_area(
     commands.insert_resource(AreaHandles {
         def: assets.load(file("area.json")),
         layout: assets.load(file("layout.json")),
-        lore: assets.load(file("lore.json")),
+        places: assets.load(file("places.json")),
         scene: assets.load(GltfAssetLabel::Scene(0).from_asset(file("scene.glb"))),
         shaders: SHARED_SHADERS.map(|s| assets.load(s)),
         recipes: RecipeHandles::ask(&assets),

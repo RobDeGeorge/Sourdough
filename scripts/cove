@@ -33,7 +33,7 @@ def ingredients(area):
     base, steps = HERE / f"blender/areas/{area}.blend", HERE / f"blender/areas/{area}.steps"
     if not steps.is_file():
         sys.exit(f"{steps} is missing: it names the scripts that build {area}, in order")
-    out = [base, steps, HERE / f"assets/areas/{area}/lore.json"]
+    out = [base, steps, HERE / f"assets/areas/{area}/places.json"]
     out += [f for f in (HERE / "blender").rglob("*.py") if "legacy" not in f.parts]
     out += (HERE / "blender/models").glob("*.blend")  # single things made by themselves, set in by lib/scenery.py
     out += (HERE / "assets/areas").glob("*/area.json")
