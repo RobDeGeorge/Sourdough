@@ -474,7 +474,7 @@ fn button(commands: &mut Commands, into: Entity, press: Press, says: &str, main:
 }
 
 /// Whoever was made on the page before is the first here.
-fn folk_of(kept: &Kept) -> Folk {
+pub(super) fn folk_of(kept: &Kept) -> Folk {
     let mut folk = kept.folk.clone();
     if folk.all.is_empty() {
         folk.all.push(Person::of(&kept.someone));

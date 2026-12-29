@@ -66,6 +66,7 @@
   "portals": { "on": true, "reload": true, "what": "two portals one sees through and walks through, for the portal gun" },
   "well": { "on": true, "reload": true, "what": "the old well with the blue glowing water on the islet in the lagoon" },
   "rifle": { "on": true, "reload": true, "what": "the laser rifle: a beam with the left button, the scope with the right" },
+  "own_body": { "on": false, "reload": true, "what": "one's own body, as made on the character page: look down and there are chest, legs and feet, and all of it throws a shadow" },
   "gloves": { "on": true, "reload": true, "what": "the gloved hands and sleeves round the sword, axe, hammer, portal gun and laser rifle one holds" },
   "sword": { "on": true, "reload": true, "what": "the practice post at the workshop and the sword beside it, to take with G" },
   "wood_fern": { "on": true, "reload": true, "what": "fern in thickets in the dense pine wood of the island; its numbers are in recipes/bracken.json" },

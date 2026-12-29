@@ -12,13 +12,15 @@ use std::sync::{Arc, Mutex};
 
 use super::keep::Kept;
 use super::{Panel, Tell, unattended};
+use crate::switches::Switches;
+use crate::world::body::Shown;
 use crate::area::{AreaHandles, Lore};
 use crate::messages::ToUi;
 use crate::player::{CameraSystems, PlayerCamera};
 use crate::state::NotYet;
 
 /// Pictures in a row with nothing left to wait for: the card is told of a view some pictures late.
-const QUIET: u32 = 12;
+pub(super) const QUIET: u32 = 12;
 /// Rather a thing that comes late than a loader for ever.
 const LONGEST: f32 = 150.0;
 
@@ -67,18 +69,17 @@ pub struct CurtainPlugin;
 
 impl Plugin for CurtainPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Curtain>().insert_resource(Drawn(unattended()));
-        if unattended() {
-            return;
-        }
         let waiting = Waiting::default();
-        app.insert_resource(waiting.clone())
-            .insert_resource(NotYet(true))
-            .add_systems(Update, loader_first.run_if(|wait: Res<NotYet>, drawn: Res<Drawn>| wait.0 || !drawn.0))
-            .add_systems(Update, look_about.after(CameraSystems).after(super::hear_game));
+        app.init_resource::<Curtain>().insert_resource(Drawn(unattended())).insert_resource(waiting.clone());
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.insert_resource(waiting).add_systems(Render, count.in_set(RenderSystems::Cleanup));
         }
+        if unattended() {
+            return;
+        }
+        app.insert_resource(NotYet(true))
+            .add_systems(Update, loader_first.run_if(|wait: Res<NotYet>, drawn: Res<Drawn>| wait.0 || !drawn.0))
+            .add_systems(Update, look_about.after(CameraSystems).after(super::hear_game));
     }
 }
 
@@ -138,6 +139,7 @@ fn look_about(
     mut panel: ResMut<Panel>,
     mut camera: Query<&mut Transform, With<PlayerCamera>>,
     mut tell: MessageWriter<Tell>,
+    (switches, body): (Res<Switches>, Res<Shown>),
 ) {
     let now = time.elapsed_secs();
     for event in events.read() {
@@ -182,7 +184,9 @@ fn look_about(
         curtain.quiet = 0;
         return;
     }
-    if curtain.quiet >= QUIET || late {
+    // Nobody arrives without their body, unless it does not come.
+    let whole = body.whole || !switches.on("own_body") || curtain.quiet > QUIET + 300;
+    if curtain.quiet >= QUIET && whole || late {
         if late {
             let names = waiting.2.1.lock().map(|n| n.join(", ")).unwrap_or_default();
             warn!("{left} drawing programs are still not ready after {now:.1} s: {names}");

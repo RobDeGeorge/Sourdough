@@ -9,7 +9,7 @@ use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use serde::Deserialize;
 
 use super::curtain::Waiting;
-use super::figure::Figure;
+use super::figure::{Bench, Figure};
 use super::folk::{Folk, Person};
 use super::maker::{Draft, pose};
 use crate::world::offscreen::Picture;
@@ -23,6 +23,9 @@ struct Shot {
     person: serde_json::Value,
     #[serde(default)]
     page: bool,
+    /// The room is cleared before and everything put into it anew, as when the page is opened.
+    #[serde(default)]
+    fresh: bool,
 }
 
 #[derive(Resource)]
@@ -44,7 +47,7 @@ impl Plugin for AlbumPlugin {
     }
 }
 
-fn take(mut commands: Commands, mut album: ResMut<Album>, mut draft: ResMut<Draft>, mut figure: ResMut<Figure>, picture: Option<Res<Picture>>, programs: Option<Res<Waiting>>, mut exit: MessageWriter<AppExit>) {
+fn take(mut commands: Commands, mut bench: ResMut<Bench>, mut album: ResMut<Album>, mut draft: ResMut<Draft>, mut figure: ResMut<Figure>, picture: Option<Res<Picture>>, programs: Option<Res<Waiting>>, mut exit: MessageWriter<AppExit>) {
     if !draft.open {
         return;
     }
@@ -59,6 +62,10 @@ fn take(mut commands: Commands, mut album: ResMut<Album>, mut draft: ResMut<Draf
     };
     if album.stands == 0 {
         let person = if shot.person.is_null() { Person::default() } else { Person::read(&shot.person) };
+        if shot.fresh {
+            bench.clear();
+            figure.shown = None;
+        }
         *draft = Draft::default();
         (draft.folk, draft.open) = (Folk { who: 0, all: vec![person] }, true);
         (figure.turn, figure.near, figure.day) = (0.0, 0.0, false);

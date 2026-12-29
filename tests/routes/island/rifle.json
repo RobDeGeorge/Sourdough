@@ -70,7 +70,7 @@
    ]
   },
   {
-   "name": "look into the wood over the pond through the scope, where note 87 was left",
+   "name": "look down the hill over the pond through the scope, where note 87 was left",
    "from": [
     -76.5,
     40.7,
@@ -82,9 +82,9 @@
    ],
    "expect": "reach",
    "aim": [
-    -114.6,
-    8.0,
-    75.0
+    -81.5,
+    35.75,
+    136.9
    ]
   }
  ],
