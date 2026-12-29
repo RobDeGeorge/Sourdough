@@ -162,7 +162,7 @@ impl Plugin for CellarPlugin {
                     set_down.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)),
                     tend.after(super::seats::Choosing).before(Noticing).run_if(in_state(AppState::Playing)),
                     climb.after(MoveSystems).after(IntentSystems).before(CameraSystems).run_if(in_state(AppState::Playing)),
-                    (slide, show, glow, drips).run_if(in_state(AppState::Playing)),
+                    (slide, show, show_floor.after(show), glow, drips).run_if(in_state(AppState::Playing)),
                 ),
             );
     }
@@ -336,7 +336,7 @@ fn set_down(
     }
     let whole = commands.spawn((InArea, Cellar, Name::new("Cellar"), super::rain::Shelter(BOX.0, BOX.1), Switch::new("cellar"), Transform::from_translation(middle), Visibility::default())).id();
     if let Some(slate) = slate {
-        commands.spawn((Name::new("Cellar_Slates"), Mesh3d(meshes.add(ring(0.47, 1.97))), MeshMaterial3d(slate), Transform::from_xyz(0.0, -0.035, 0.0), NotShadowCaster, ChildOf(whole)));
+        commands.spawn((Name::new("Cellar_Slates"), Mesh3d(meshes.add(ring(0.47, 1.97))), MeshMaterial3d(slate), Transform::from_xyz(0.0, -0.035, 0.0), NotShadowCaster, InFloor, ChildOf(whole)));
     }
     let deep = commands.spawn((Deep, Name::new("Cellar_Deep"), Transform::default(), Visibility::Hidden, ChildOf(whole))).id();
     let hatch = commands.spawn((Hatch, Name::new("Cellar_Hatch"), Transform::default(), Visibility::default(), RigidBody::Kinematic, Collider::cylinder(0.39, 0.10), ChildOf(whole))).id();
@@ -370,6 +370,9 @@ fn set_down(
                 part.mesh.clone()
             };
             let mut piece = commands.spawn((Name::new(name.to_owned()), GltfMaterialName(kind.to_string()), Mesh3d(shape), MeshMaterial3d(paint.clone()), node.transform, ChildOf(on)));
+            if name.starts_with("Cellar_Hatch") {
+                piece.insert(InFloor);
+            }
             match name {
                 "Cellar_Ladder" | "Cellar_Sail" => piece.insert(LAMPLIT.with(0)),
                 _ => piece.insert(NotShadowCaster),
@@ -594,6 +597,18 @@ fn slide(time: Res<Time>, mut way: ResMut<Way>, ear: Single<&Transform, (With<Pl
     if way.open == goal {
         say("knock_stone", 1.6);
         say("knock_heavy", 0.35);
+    }
+}
+
+/// What the cellar has put into the tower's floor: from outside the walls hide it, as they hide that floor.
+#[derive(Component)]
+struct InFloor;
+
+fn show_floor(area: Res<CurrentArea>, den: Res<Den>, ajar: Res<super::doors::Ajar>, eye: Single<&Transform, With<PlayerCamera>>, mut pieces: Query<&mut Visibility, With<InFloor>>) {
+    let Some(tower) = area.def.house.as_ref().and_then(|h| h.tower.as_ref()) else { return };
+    let seen = den.looked_into || tower.shows(super::indoors::Within::Well, eye.translation, ajar.0);
+    for mut piece in &mut pieces {
+        piece.set_if_neq(if seen { Visibility::Inherited } else { Visibility::Hidden });
     }
 }
 
