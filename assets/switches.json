@@ -26,7 +26,7 @@
   "anemones": { "on": true, "reload": true, "what": "red anemones on the walls of the tide pools" },
   "terminal_look": { "on": true, "what": "menus, map, card and compass as windows of a terminal, in the colors chosen on the settings page; off, the old frames" },
   "person_page": { "on": true, "what": "the character page: face, skin, hair and name, on the first start and from the menu; name and face on the card" },
-  "person_maker": { "on": false, "what": "the character page from head to foot: sliders for face and body, dyes, several people kept, undo; off, the page before it" },
+  "person_maker": { "on": true, "what": "the character page from head to foot: sliders for face and body, dyes, several people kept, undo; off, the page before it" },
   "chart": { "on": true, "what": "the map top left and the card bottom left of the screen; H hides them too" },
   "glow_worms": { "on": true, "reload": true, "what": "glow-worms on the dark roof of the cave and of the passage behind the waterfall" },
   "cave_lantern": { "on": true, "reload": true, "what": "an old lantern that burns at the bend of the passage behind the waterfall" },
@@ -66,7 +66,7 @@
   "portals": { "on": true, "reload": true, "what": "two portals one sees through and walks through, for the portal gun" },
   "well": { "on": true, "reload": true, "what": "the old well with the blue glowing water on the islet in the lagoon" },
   "rifle": { "on": true, "reload": true, "what": "the laser rifle: a beam with the left button, the scope with the right" },
-  "own_body": { "on": false, "reload": true, "what": "one's own body, as made on the character page: look down and there are chest, legs and feet, and all of it throws a shadow" },
+  "own_body": { "on": true, "reload": true, "what": "one's own body, as made on the character page: look down and there are chest, legs and feet, and all of it throws a shadow" },
   "gloves": { "on": true, "reload": true, "what": "the gloved hands and sleeves round the sword, axe, hammer, portal gun and laser rifle one holds" },
   "sword": { "on": true, "reload": true, "what": "the practice post at the workshop and the sword beside it, to take with G" },
   "wood_fern": { "on": true, "reload": true, "what": "fern in thickets in the dense pine wood of the island; its numbers are in recipes/bracken.json" },
@@ -76,6 +76,6 @@
   "yard_lantern": { "on": true, "reload": true, "what": "the second lantern of the yard, on the handcart; only with yard" },
   "place_sounds": { "on": true, "reload": false, "what": "what the new places sound like: forge, fishing boat, laboratory, portals, robots, and the answer of the rock in the cave" },
   "weather": { "on": true, "reload": false, "what": "weather that comes and goes by itself, or from the console (weather rain): clouds, wind, sea fog, rain" },
-  "depth_first": { "on": false, "reload": true, "what": "what is nearest is found first and only that is painted; looks the same, meant to be faster, in the woods above all" },
+  "depth_first": { "on": true, "reload": true, "what": "what is nearest is found first and only that is painted; looks the same, meant to be faster, in the woods above all" },
   "rain": { "on": true, "reload": false, "what": "rain, wet ground and puddles; off, it only clouds over" }
 }
