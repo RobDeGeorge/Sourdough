@@ -614,6 +614,10 @@ fn live(
         shown.set_if_neq(if wolf.warm < 30 { Visibility::Inherited } else { Visibility::Hidden });
         return;
     }
+    // Called for a picture and no longer wanted, he would otherwise stay in the next one.
+    if !wolf.he.there() {
+        shown.set_if_neq(Visibility::Hidden);
+    }
     let Some(first) = first() else { return };
     if first < FIRST && wolf.he.here == 0.0 && let Does::Away(wait) = &mut wolf.he.does {
         *wait = wait.min(first);

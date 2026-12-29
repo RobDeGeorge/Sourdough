@@ -2291,7 +2291,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // The werewolf by night, or nobody could tell him from the wood: moonlight in the tips of his fur, along his
             // edge alone, most where he is turned up or to the moon. Fur has two sides, so whichever is seen.
             let n = in.world_normal * inverseSqrt(max(dot(in.world_normal, in.world_normal), 0.0001));
-            let edge = pow(1.0 - min(abs(dot(n, pbr.V)), 1.0), 3.0);
+            // Far off the edge would be thinner than a pixel: there it is broader.
+            let away = smoothstep(6.0, 24.0, distance(p, view.world_position.xyz));
+            let edge = pow(1.0 - min(abs(dot(n, pbr.V)), 1.0), mix(3.0, 1.7, away)) * mix(1.0, 1.4, away);
             let lit = 0.25 + 0.45 * clamp(n.y, 0.0, 1.0) + 0.60 * clamp(dot(n, air.moon.xyz) * 0.6 + 0.4, 0.0, 1.0);
             out.color = vec4<f32>(out.color.rgb + air.moon_color.rgb * edge * lit * 0.30 * air.hour.z * smoothstep(0.1, 0.5, open.x), out.color.a);
         }
