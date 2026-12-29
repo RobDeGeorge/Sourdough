@@ -35,6 +35,7 @@ mod talk;
 mod terminal;
 mod typing;
 mod version;
+mod whole;
 
 use bevy::input::ButtonState;
 use bevy::input::InputSystems;
@@ -109,7 +110,7 @@ impl Plugin for DesktopUiPlugin {
             .add_plugins((look::LookPlugin, keep::KeepPlugin, net::NetPlugin, here::HerePlugin, typing::TypingPlugin))
             .add_plugins((finer::FinerPlugin, pace::PacePlugin, hud::HudPlugin, (place::PlacePlugin, rate::RatePlugin), studio::StudioPlugin, person::PersonPlugin, chart::ChartPlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin, curtain::CurtainPlugin))
             .add_plugins(build::BuildPlugin)
-            .add_plugins((figure::FigurePlugin, maker::MakerPlugin))
+            .add_plugins((figure::FigurePlugin, maker::MakerPlugin, whole::WholePlugin))
             .add_systems(Startup, setup)
             .add_observer(draw_here)
             // By itself and first of all, so that no panel can stand in the way of leaving.

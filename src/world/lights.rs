@@ -437,6 +437,10 @@ pub const LAMPLIT: usize = 2;
 pub const FIRELIT: RenderLayers = RenderLayers::layer(1);
 /// What only the moonlight sees: it throws a shadow and is never drawn.
 pub const SHADOW_ONLY: RenderLayers = RenderLayers::layer(9);
+/// One's own body as one's own eye has it: no head, no collar. It throws no shadow.
+pub const OWN_EYE: usize = 10;
+/// One's own body whole, as whoever looks from elsewhere sees it: through a portal. The moon sees it too, for its shadow.
+pub const OTHERS: usize = 11;
 const ROUND_THE_FIRE: f32 = 9.0;
 
 fn gather_round(
@@ -457,7 +461,7 @@ fn gather_round(
     }
     for (thing, at, bounds, layers) in &things {
         // Or a copy made for its shadow alone would be drawn as well.
-        if layers == Some(&SHADOW_ONLY) {
+        if layers.is_some_and(|l| l.intersects(&SHADOW_ONLY)) {
             continue;
         }
         let middle = at.transform_point(bounds.center.into());

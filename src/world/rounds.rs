@@ -65,6 +65,9 @@ struct Spot {
     /// In the film, walk up to the werewolf after so many seconds, wherever he is, and look at him from the first.
     #[serde(default)]
     chase: Option<f32>,
+    /// On foot there, looking the same way: then one has a body, and is measured with it.
+    #[serde(default)]
+    on_foot: bool,
     #[serde(default)]
     hour: Option<f32>,
     /// Portals that are open there, two at most: the middle of each and which way it looks out of its wall.
@@ -150,7 +153,7 @@ fn go_round(
         }
         wolf.0 = spot.wolf.clone().filter(|w| !w.flees);
         ask.write(ToGame::Weather { kind: spot.weather });
-        ask.write(ToGame::Teleport { pos: spot.pos, target: spot.target, walk: false });
+        ask.write(ToGame::Teleport { pos: spot.pos, target: spot.target, walk: spot.on_foot });
         // The first spot also waits for what still arrives, as the page does.
         rounds.since = Some(now + std::time::Duration::from_secs_f32(if rounds.at == 0 { 3.0 } else { 0.0 }));
         return;

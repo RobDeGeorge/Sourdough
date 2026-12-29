@@ -379,7 +379,7 @@ fn cast(
     *wait = 0.3;
     for (thing, at, bounds, layers, together) in &things {
         // A copy made for its shadow alone must not be seen.
-        if layers == Some(&SHADOW_ONLY) {
+        if layers.is_some_and(|l| l.intersects(&SHADOW_ONLY)) {
             continue;
         }
         let size = at.radius_vec3a(bounds.half_extents);

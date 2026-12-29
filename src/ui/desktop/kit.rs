@@ -85,6 +85,10 @@ pub struct Kit {
     dressed: Vec<Vec3>,
     piece: Vec<u8>,
     turns: Vec<Mat3>,
+    /// From the tubes our clothes were cut as to a body that stands at ease: `blender/people/kit/stance.py`.
+    stance: Vec<Vec3>,
+    /// Where the bones meet, and which points of the body lie round each of these places.
+    joints: Vec<InfoJoint>,
     beside: Vec<Vec<u16>>,
     /// How much of each point hangs from a shoulder.
     arm: Arc<Vec<Vec3>>,
@@ -101,6 +105,15 @@ struct Info {
     groups: HashMap<String, At>,
     heads: Vec<InfoHead>,
     dressed: InfoDressed,
+    joints: Vec<InfoJoint>,
+}
+#[derive(Deserialize)]
+struct InfoJoint {
+    name: String,
+    at: Vec3,
+    ring: Vec<u16>,
+    /// How much of each; they add up to one.
+    share: Vec<f32>,
 }
 #[derive(Deserialize)]
 struct At {
@@ -135,6 +148,7 @@ struct InfoHead {
 #[derive(Deserialize)]
 struct InfoDressed {
     points: usize,
+    stance: usize,
     piece: usize,
     turns: Vec<[f32; 9]>,
 }
@@ -200,6 +214,10 @@ impl Kit {
         if piece.iter().any(|p| *p as usize >= turns.len()) {
             return None;
         }
+        let joints: Vec<InfoJoint> = info.joints.into_iter().map(|j| InfoJoint { at: ours(j.at), ..j }).collect();
+        if joints.iter().any(|j| j.ring.is_empty() || j.ring.len() != j.share.len() || j.ring.iter().any(|i| *i as usize >= n)) {
+            return None;
+        }
         let arm = piece.iter().map(|p| Vec3::X * f32::from(u8::from(ARMS.iter().flatten().any(|a| a == p)))).collect();
         let mut kit = Self {
             arm: Arc::new(vec![]),
@@ -210,6 +228,8 @@ impl Kit {
             eyes: [group("eye_l")?, group("eye_r")?],
             body: group("body")?,
             dressed: points(info.dressed.points)?,
+            stance: points(info.dressed.stance)?,
+            joints,
             quads,
             ears,
             piece,
@@ -327,10 +347,18 @@ impl Kit {
             let (was, is) = (self.weighed(between), self.weighed(to));
             body.iter_mut().zip(is.iter().zip(&was)).for_each(|(d, (is, was))| *d = *is - *was);
         }
+        // Its own weight and years leave out a belly, a seat and a strong back.
+        let woman = to.woman;
+        for (name, much) in [("heavy-male", build.max(0.0) * (1.0 - woman)), ("heavy-female", build.max(0.0) * woman), ("thin", (-build).max(0.0)), ("old", age.max(0.0)), ("strong", muscle)] {
+            if let Some(more) = self.corners.get(&format!("more-{name}")).filter(|_| much != 0.0) {
+                more.at.iter().zip(&more.by).for_each(|(i, by)| body[*i as usize] += *by * much);
+            }
+        }
         self.slid(&who.body, true, &mut body);
         body.iter_mut().zip(&self.piece).for_each(|(d, piece)| *d = self.turns[*piece as usize] * *d);
         // Cloth lies over what is beneath it, and does not follow every hollow.
         self.calm(&mut body, 6);
+        body.iter_mut().zip(&self.stance).for_each(|(d, stance)| *d += *stance);
         let size = 1.0 + tall * TALLER;
         let wide = 1.0 + tall * TALLER * 0.55;
         // The collar goes as a whole, and the head with it.
@@ -338,7 +366,14 @@ impl Kit {
         let mut collar = (Vec3::ZERO, 0.0_f32);
         self.dressed.iter().zip(&body).filter(|(p, _)| ring(**p)).for_each(|(_, d)| collar = (collar.0 + *d, collar.1 + 1.0));
         let collar = Vec3::new(0.0, 1.0, 1.0) * collar.0 / collar.1.max(1.0);
-        Some(Goes { face, eyes, body, collar, size, wide, arm: self.arm.clone(), arms_in: ARMS_IN * (1.0 - 0.5 * build.max(0.0)) })
+        Some(Goes { face, eyes, body, collar, size, wide, arm: self.arm.clone(), arms_in: ARMS_IN * (1.0 - 0.5 * build.max(0.0) - 0.25 * figure.max(0.0) - 0.15 * muscle.max(0.0)) })
+    }
+
+    /// Where every bone of somebody begins while they stand, in the game's axes: names and order as in
+    /// `blender/people/legs/rig.py` and `upper.py`, `_l` at x < 0. The feet are at the origin.
+    pub fn joints(&self, goes: &Goes) -> Vec<(&str, Vec3)> {
+        let ring = |all: &[Vec3], j: &InfoJoint| j.ring.iter().zip(&j.share).map(|(i, much)| all[*i as usize] * *much).sum::<Vec3>();
+        self.joints.iter().map(|j| (j.name.as_str(), goes.dress(j.at, ring(&goes.body, j), ring(&goes.arm, j).x))).collect()
     }
 
     fn calm(&self, moves: &mut Vec<Vec3>, times: usize) {
@@ -453,6 +488,22 @@ impl Goes {
         larger(Vec3::Y * EYES).y + self.neck().y
     }
 
+    /// A place of the clothes as they were cut, moved by `d`; `arm` is how much of it hangs from a shoulder.
+    fn dress(&self, p: Vec3, d: Vec3, arm: f32) -> Vec3 {
+        let collar = smooth(1.385, 1.445, p.y) * smooth(0.135, 0.095, Vec2::new(p.x, p.z).length());
+        let mut d = d.lerp(self.collar, collar);
+        // Thin legs are thinner on the outside: else the seat of the trousers hangs between them.
+        if d.x * p.x > 0.0 {
+            d.x *= 1.0 - smooth(0.42, 0.62, p.y) * smooth(0.93, 0.86, p.y) * smooth(0.085, 0.030, p.x.abs());
+        }
+        let wide = self.wide + (1.0 - self.wide) * collar;
+        let q = p + d;
+        let side = p.x.signum();
+        let from = SHOULDER * Vec3::new(side, 1.0, 1.0);
+        let q = from + Quat::from_rotation_z(-side * self.arms_in * arm) * (q - from);
+        Vec3::new(q.x * wide, q.y * self.size, q.z * wide)
+    }
+
     /// A piece's points where they are for this person.
     pub fn moved(&self, points: &[Vec3], knots: &[Knot], follows: &Follows) -> Vec<Vec3> {
         let by = |all: &[Vec3], k: &Knot| (0..3).map(|i| all[k.at[i] as usize] * k.of[i]).sum::<Vec3>();
@@ -466,20 +517,7 @@ impl Goes {
             Follows::Dress => points
                 .iter()
                 .zip(knots)
-                .map(|(p, k)| {
-                    let collar = smooth(1.385, 1.445, p.y) * smooth(0.135, 0.095, Vec2::new(p.x, p.z).length());
-                    let mut d = by(&self.body, k).lerp(self.collar, collar);
-                    // Thin legs are thinner on the outside: else the seat of the trousers hangs between them.
-                    if d.x * p.x > 0.0 {
-                        d.x *= 1.0 - smooth(0.42, 0.62, p.y) * smooth(0.93, 0.86, p.y) * smooth(0.085, 0.030, p.x.abs());
-                    }
-                    let wide = self.wide + (1.0 - self.wide) * collar;
-                    let q = *p + d;
-                    let side = p.x.signum();
-                    let from = SHOULDER * Vec3::new(side, 1.0, 1.0);
-                    let q = from + Quat::from_rotation_z(-side * self.arms_in * by(&self.arm, k).x) * (q - from);
-                    Vec3::new(q.x * wide, q.y * self.size, q.z * wide)
-                })
+                .map(|(p, k)| self.dress(*p, by(&self.body, k), by(&self.arm, k).x))
                 .collect(),
         }
     }
@@ -659,12 +697,32 @@ mod tests {
         let kit = kit();
         for head in &HEADS {
             let goes = kit.goes(&Person { from: head.id.into(), ..default() }).unwrap();
-            assert!(goes.face.iter().chain(&goes.body).all(|d| d.length() < 1e-5));
-            assert!(goes.neck().length() < 1e-5);
+            assert!(goes.face.iter().all(|d| d.length() < 1e-5) && goes.body.iter().zip(&kit.stance).all(|(d, s)| d.distance(*s) < 1e-5));
+            let neck = goes.neck();
+            assert!(neck.length() < 0.09, "{neck}");
             let points = &kit.heads[head.id].points[..200];
             let follows = Follows::Skin(head.id.into());
             let knots = kit.tie(points, &follows);
-            goes.moved(points, &knots, &follows).iter().zip(points).for_each(|(a, b)| assert!(a.distance(larger(*b)) < 1e-5));
+            goes.moved(points, &knots, &follows).iter().zip(points).for_each(|(a, b)| assert!(a.distance(larger(*b) + neck) < 1e-5));
+        }
+    }
+
+    #[test]
+    fn the_bones_stand_as_people_do() {
+        let kit = kit();
+        for (figure, build) in [(0.0, 0.0), (1.0, 0.0), (-1.0, 1.0), (1.0, -1.0)] {
+            let who = Person { from: "mara".into(), body: [("figure".to_string(), figure), ("build".to_string(), build)].into(), ..default() };
+            let all = kit.joints(&kit.goes(&who).unwrap());
+            assert_eq!(all.len(), 27);
+            let at = |name: &str| all.iter().find(|j| j.0 == name).unwrap_or_else(|| panic!("no {name}")).1;
+            for side in ["l", "r"] {
+                let on = |name: &str| at(&format!("{name}_{side}"));
+                assert!(on("upper").y > on("fore").y && on("fore").y > on("hand").y && on("thigh").y > on("shin").y && on("shin").y > on("foot").y, "{all:?}");
+                // Arms hang: the hand is hardly further out than the shoulder, but beside a belly, and a little before it.
+                assert!((on("hand").x.abs() - on("upper").x.abs()).abs() < 0.09 + 0.06 * build.max(0.0) && on("hand").z < on("fore").z, "{all:?}");
+                assert_eq!(on("hand").x < 0.0, side == "l");
+            }
+            assert!(at("head").y > at("neck").y && at("neck").y > at("chest").y && at("chest").y > at("hips").y);
         }
     }
 

@@ -430,6 +430,17 @@ fn knocks(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::geometry::scenes;
+
+    #[test]
+    fn whoever_comes_later_leaves_the_ground_as_it_was() {
+        let mut app = scenes::app();
+        app.init_resource::<GroundMap>().add_observer(survey);
+        scenes::come(&mut app, true);
+        app.world_mut().resource_mut::<GroundMap>().amounts.insert(IVec2::ONE, Vec4::ONE);
+        scenes::come(&mut app, false);
+        assert_eq!(app.world().resource::<GroundMap>().amounts.len(), 1);
+    }
 
     #[test]
     fn a_roof_drums_when_it_is_near() {

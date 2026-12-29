@@ -214,7 +214,13 @@ impl Plugin for WaterPlugin {
 fn wet_eye(mut commands: Commands, sea: Sea, eye: Single<(Entity, &Transform), With<PlayerCamera>>) {
     let (camera, at) = *eye;
     let under = sea.surface(at.translation).map_or(-1.0, |level| level - at.translation.y);
-    commands.entity(camera).insert(MipBias(under.clamp(-10.0, 60.0) / 10_000.0));
+    commands.entity(camera).insert(so_deep(under));
+}
+
+/// What a camera carries to say how many metres it is under water; above it, less than nothing. One that says nothing is
+/// taken for an eye right at the surface, and sees all below the horizon in the colour of the sea.
+pub fn so_deep(under: f32) -> MipBias {
+    MipBias(under.clamp(-10.0, 60.0) / 10_000.0)
 }
 
 /// Hand the simulated water to the shader, and to the sea bed, where its waves
@@ -321,5 +327,27 @@ fn pour_sea(
                 .remove::<MeshMaterial3d<StandardMaterial>>()
                 .insert((MeshMaterial3d(sea.clone()), NotShadowCaster));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::geometry::scenes;
+    use crate::world::surf::Calm;
+
+    #[test]
+    fn the_sea_is_poured_once_whatever_else_comes() {
+        let mut app = scenes::app();
+        app.init_asset::<OceanMaterial>().init_resource::<Surf>().add_observer(pour_sea);
+        scenes::come(&mut app, true);
+        let first = app.world().resource::<SeaPaint>().0.id();
+        // As `tiles.rs` does it, once the land is there.
+        app.world_mut().resource_mut::<Surf>().calm = serde_json::from_str::<Calm>(r#"{"step": 8.0, "open": [0, 0, 0, 0]}"#).unwrap();
+        scenes::come(&mut app, false);
+        assert_eq!(app.world().resource::<Assets<OceanMaterial>>().len(), 1, "a creature poured a second sea");
+        assert_eq!(app.world().resource::<SeaPaint>().0.id(), first);
+        let known = format!("{:?}", app.world().resource::<Surf>().calm);
+        assert_ne!(known, format!("{:?}", Calm::default()), "a creature wiped out where the waves are");
     }
 }
