@@ -18,7 +18,7 @@ use crate::player::{CameraSystems, PlayerCamera};
 use crate::state::NotYet;
 
 /// Pictures in a row with nothing left to wait for: the card is told of a view some pictures late.
-const QUIET: u32 = 12;
+pub(super) const QUIET: u32 = 12;
 /// Rather a thing that comes late than a loader for ever.
 const LONGEST: f32 = 150.0;
 
@@ -67,18 +67,17 @@ pub struct CurtainPlugin;
 
 impl Plugin for CurtainPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Curtain>().insert_resource(Drawn(unattended()));
-        if unattended() {
-            return;
-        }
         let waiting = Waiting::default();
-        app.insert_resource(waiting.clone())
-            .insert_resource(NotYet(true))
-            .add_systems(Update, loader_first.run_if(|wait: Res<NotYet>, drawn: Res<Drawn>| wait.0 || !drawn.0))
-            .add_systems(Update, look_about.after(CameraSystems).after(super::hear_game));
+        app.init_resource::<Curtain>().insert_resource(Drawn(unattended())).insert_resource(waiting.clone());
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.insert_resource(waiting).add_systems(Render, count.in_set(RenderSystems::Cleanup));
         }
+        if unattended() {
+            return;
+        }
+        app.insert_resource(NotYet(true))
+            .add_systems(Update, loader_first.run_if(|wait: Res<NotYet>, drawn: Res<Drawn>| wait.0 || !drawn.0))
+            .add_systems(Update, look_about.after(CameraSystems).after(super::hear_game));
     }
 }
 

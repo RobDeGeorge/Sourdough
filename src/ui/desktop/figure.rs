@@ -19,7 +19,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
-use super::curtain::Waiting;
+use super::curtain::{QUIET, Waiting};
 use super::folk::Person;
 use super::skin::{LAYERS, Layers, Painted, Wish, paint, skin_tone, strands};
 use super::kit::{Follows, Kit, KitFile, KitLoader, Part};
@@ -175,6 +175,13 @@ enum Coat {
     Lost,
 }
 
+/// The painted hairs of loose locks.
+enum Locks {
+    Come,
+    Ready(Handle<Image>),
+    Lost,
+}
+
 /// A piece as somebody wears it.
 struct Worn {
     entity: Entity,
@@ -193,14 +200,14 @@ struct Shaped {
 }
 
 #[derive(Resource, Default)]
-struct Bench {
+pub struct Bench {
     kit: Option<Handle<KitFile>>,
     slots: HashMap<Key, Slot>,
     worn: HashMap<Key, Worn>,
     /// The skin of a head in layers: on its way, and as bytes.
     layers: HashMap<String, Coat>,
     /// The painted hairs of loose locks: as they come from the file, and as the card gets them.
-    strands: Option<(Handle<Image>, Option<Handle<Image>>)>,
+    strands: Option<(Handle<Image>, Locks)>,
     /// Where the skin of a head shines and where not.
     shine: HashMap<String, Handle<Image>>,
     /// What skin and eyes look like now: the skin, its relief, the eyes.
@@ -209,6 +216,8 @@ struct Bench {
     /// For whom the last work was begun, and whether that is what is seen.
     asked: Option<Person>,
     seen: bool,
+    /// Pictures in a row since then in which the card had no program left to make.
+    quiet: u32,
     large: Option<bool>,
     lit: bool,
     eyes: f32,
@@ -216,6 +225,13 @@ struct Bench {
     since: f32,
     /// Where the camera is on its way between far and near.
     near: Option<f32>,
+}
+
+impl Bench {
+    /// The next room is a new one, with everything in it.
+    pub fn clear(&mut self) {
+        self.large = None;
+    }
 }
 
 #[derive(Component)]
@@ -243,6 +259,15 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
 /// A name changes nobody's shape.
 fn nameless(who: &Person) -> Person {
     Person { name: String::new(), ..who.clone() }
+}
+
+/// Without the painted hairs loose locks would never come, and whoever chose them neither: they get the cut before it.
+fn dressed(who: &Person, lost: bool) -> Person {
+    let mut who = nameless(who);
+    if lost && LOOSE.contains(&who.cut.as_str()) {
+        who.cut = "curls".into();
+    }
+    who
 }
 
 fn open_room(
@@ -340,11 +365,18 @@ fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>
             *coat = read.map_or(Coat::Lost, |l| Coat::Ready(Arc::new(l)));
         }
     }
-    let (file, made) = bench.strands.get_or_insert_with(|| (assets.load_builder().with_settings(|s: &mut ImageLoaderSettings| (s.is_srgb, s.asset_usage) = (false, RenderAssetUsages::MAIN_WORLD)).load("things/people/page/strands.png"), None));
-    if made.is_none() {
-        let read = images.get(&*file).and_then(strands);
-        *made = read.map(|i| images.add(i));
+    let (file, card) = bench.strands.get_or_insert_with(|| (assets.load_builder().with_settings(|s: &mut ImageLoaderSettings| (s.is_srgb, s.asset_usage) = (false, RenderAssetUsages::MAIN_WORLD)).load("things/people/page/strands.png"), Locks::Come));
+    if matches!(card, Locks::Come) {
+        if let Some(read) = images.get(&*file) {
+            *card = strands(read).map_or(Locks::Lost, |i| Locks::Ready(images.add(i)));
+        } else if assets.load_state(&*file).is_failed() {
+            *card = Locks::Lost;
+        }
+        if matches!(card, Locks::Lost) {
+            warn!("the painted hairs cannot be read: loose curls are the older ones");
+        }
     }
+    let who = &dressed(who, matches!(card, Locks::Lost));
     let kit = bench.kit.as_ref().and_then(|k| kits.get(k)).map(|k| k.0.clone());
     for piece in pieces(who) {
         let slot = bench.slots.entry(key(&piece)).or_insert_with(|| {
@@ -466,7 +498,7 @@ fn shape(
     sitter: Option<Single<Entity, With<Sitter>>>,
     programs: Option<Res<Waiting>>,
 ) {
-    let (Some(who), Some(sitter)) = (figure.sits.as_ref().or(figure.portrait.as_ref()).map(nameless), sitter) else { return };
+    let (Some(who), Some(sitter)) = (figure.sits.as_ref().or(figure.portrait.as_ref()).map(|who| dressed(who, matches!(bench.strands, Some((_, Locks::Lost))))), sitter) else { return };
     let bench = &mut *bench;
     if let Some(task) = &mut bench.work
         && let Some(done) = check_ready(task)
@@ -493,7 +525,7 @@ fn shape(
                 _ => return,
             }
         }
-        if LOOSE.contains(&who.cut.as_str()) && !matches!(bench.strands, Some((_, Some(_)))) {
+        if LOOSE.contains(&who.cut.as_str()) && !matches!(bench.strands, Some((_, Locks::Ready(_)))) {
             return;
         }
         let layers = match bench.layers.get(&who.from) {
@@ -505,9 +537,15 @@ fn shape(
         bench.asked = Some(who.clone());
         bench.work = Some(AsyncComputeTaskPool::get().spawn(async move { work_out(&kit, who, parts, layers, before) }));
     }
-    let ready = bench.seen && programs.as_ref().is_none_or(|p| p.over());
+    // The card is told of a new thing some pictures late: that it waits for nothing right after they were put there means
+    // nothing yet, and an empty room would be called ready.
+    bench.quiet = if bench.seen && programs.as_ref().is_none_or(|p| p.over()) { bench.quiet.saturating_add(1) } else { 0 };
+    let ready = bench.quiet >= QUIET;
     if figure.ready != ready && (ready || !bench.seen) {
         figure.ready = ready;
+        if ready {
+            info!("page: somebody stands there and all of them can be drawn, {:.1} s after the start", time.elapsed_secs());
+        }
     }
     // Taken too early it would be an empty room: right after a start the card is still busy.
     if !bench.seen || bench.work.is_some() || programs.is_some_and(|p| !p.over()) {
@@ -548,7 +586,10 @@ fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shap
             _ => {}
         }
         if LOOSE.iter().any(|cut| piece.file.ends_with(&format!("-{cut}"))) {
-            paint.base_color_texture = bench.strands.as_ref().and_then(|s| s.1.clone());
+            paint.base_color_texture = match &bench.strands {
+                Some((_, Locks::Ready(hairs))) => Some(hairs.clone()),
+                _ => None,
+            };
             (paint.alpha_mode, paint.cull_mode, paint.double_sided) = (AlphaMode::AlphaToCoverage, None, false);
             // A lamp behind them would else lie on the crown like snow.
             (paint.perceptual_roughness, paint.reflectance) = (0.66, 0.16);
@@ -632,6 +673,14 @@ mod tests {
         // A face moves no cloth.
         let face = Person { face: [("nose_long".to_string(), 0.5)].into(), ..red.clone() };
         assert!(same_shape(&shirt(&red), &red, &face) && !same_shape(&pieces(&red)[0], &red, &face));
+    }
+
+    #[test]
+    fn loose_curls_without_their_picture_are_the_older_ones() {
+        let who = Person { cut: "loose".into(), ..Person::anybody(5) };
+        assert_eq!((dressed(&who, true).cut, dressed(&who, false).cut), ("curls".to_string(), "loose".to_string()));
+        let who = Person { cut: "long".into(), ..who };
+        assert_eq!(dressed(&who, true).cut, "long");
     }
 
     /// The numbers here and the files are made by two programs: the names tell whether they still agree.
