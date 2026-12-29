@@ -3,7 +3,7 @@
 World: Mindtide, area Twinmoon Cove. One player walks it in first person in a browser (WebGL2). Realistic charm
 under a painted-dusk style. Everything is modelled by our own Blender Python scripts from real photographs. No stock assets.
 Project (READ ONLY for you): /home/kora/mindtide-dev . A test is running there: do not write, build, or run scripts/mt in it.
-Useful: docs/art.md, docs/things.md, docs/areas.md, docs/land.md, blender/land/twinmoon_cove.py, world_bible/world_bible.md,
+Useful: docs/art.md, docs/things.md, docs/areas.md, docs/land.md, blender/land/twinmoon_cove.py,
 assets/areas/twinmoon_cove/lore.json, reference/lighthouse, reference/mine/README.md, target/best/*.png (how it looks now).
 
 ## The owner asked for
