@@ -7,7 +7,7 @@ use bevy::prelude::*;
 
 use super::lights::SHADOW_ONLY;
 use super::rifle::NEARER;
-use crate::player::input::PlayerIntent;
+use crate::player::PlayerIntent;
 use crate::player::motion::Motion;
 use crate::state::AppState;
 use crate::switches::Switches;

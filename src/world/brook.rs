@@ -409,7 +409,7 @@ struct Brook;
 /// Every still water lies there twice, once as `sees` and once without. The card copies the whole picture for the first, a
 /// third of the time it has beside the pond, so that one is shown only while the ship is in it.
 #[derive(Component)]
-struct Sheet {
+struct Mirrored {
     of: Still,
     sees: bool,
 }
@@ -419,7 +419,7 @@ const SHIP: f32 = 7.5;
 /// From further off nobody sees into the water.
 const SEEN_INTO: f32 = 70.0;
 
-impl Sheet {
+impl Mirrored {
     /// Whether the ship is in it or close over it, both in the water's own axes.
     fn has(&self, ship: Vec3) -> bool {
         self.of.holds(ship.xz(), 2.0) && (-4.0..8.0).contains(&(ship.y - self.of.middle.y))
@@ -430,7 +430,7 @@ fn look_in(
     ships: Query<&Transform, With<super::ship::Ship>>,
     eye: Single<&Transform, (With<crate::player::PlayerCamera>, Without<super::ship::Ship>)>,
     waters: Query<&Transform, With<Brook>>,
-    mut sheets: Query<(&Sheet, &ChildOf, &MeshMaterial3d<BrookMaterial>, &mut Visibility)>,
+    mut sheets: Query<(&Mirrored, &ChildOf, &MeshMaterial3d<BrookMaterial>, &mut Visibility)>,
     mut paints: ResMut<Assets<BrookMaterial>>,
 ) {
     let ship = ships.iter().map(|at| at.translation).find(|at| at.distance(eye.translation) < SEEN_INTO);
@@ -560,9 +560,9 @@ fn flow(
             let mut plain = brook.commands();
             let plain = plain.spawn((sheet.clone(), MeshMaterial3d(paint.clone()), Visibility::default(), NotShadowCaster, NoFrustumCulling)).id();
             if see {
-                brook.commands().entity(plain).insert(Sheet { of: of.clone(), sees: false });
+                brook.commands().entity(plain).insert(Mirrored { of: of.clone(), sees: false });
                 let sees = paints.add(BrookMaterial { sees: true, ..BrookMaterial::new(&area) });
-                brook.with_child((Sheet { of: of.clone(), sees: true }, sheet, MeshMaterial3d(sees), Visibility::default(), NotShadowCaster, NoFrustumCulling));
+                brook.with_child((Mirrored { of: of.clone(), sees: true }, sheet, MeshMaterial3d(sees), Visibility::default(), NotShadowCaster, NoFrustumCulling));
             }
             brook.add_child(plain);
         }
@@ -1040,7 +1040,7 @@ mod tests {
 
     #[test]
     fn only_a_ship_in_the_water_or_close_over_it_is_looked_for() {
-        let pool = Sheet { of: stream().pool, sees: true };
+        let pool = Mirrored { of: stream().pool, sees: true };
         for inside in [Vec3::new(0.0, 0.5, 0.0), Vec3::new(4.0, 3.0, 1.0), Vec3::new(5.5, 1.0, 0.0)] {
             assert!(pool.has(inside), "{inside}");
         }
