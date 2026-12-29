@@ -6,6 +6,7 @@
 
 use avian3d::prelude::*;
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
+use bevy::light::NotShadowCaster;
 use bevy::mesh::VertexAttributeValues;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
@@ -15,7 +16,7 @@ use super::gait::{HANDS, NECK};
 use super::boat::{Aboard, Boat, Grips};
 use super::gait::{Gait, LEGS, Moment};
 use super::gloves::{Wears, Wrists};
-use super::lights::SHADOW_ONLY;
+use super::lights::{OTHERS, OWN_EYE, SHADOW_ONLY};
 use super::painted::{Painted, dressed};
 use super::postures::{self, Blend, Ladder};
 use super::seats::Sitting;
@@ -85,9 +86,8 @@ const LADDER: Ladder = Ladder { foot: Vec3::new(-1.51, -1.03, -1.45), knee: Vec3
 const IN_BOAT: Vec3 = Vec3::new(0.14, 0.24, -0.30);
 const IN_SHIP: Vec3 = Vec3::new(0.17, 0.46, -1.36);
 
-/// A marker for the pieces of the head: the shadow has them, and whoever looks from outside.
-#[derive(Component)]
-struct Head;
+/// Further behind oneself than this one sees all of oneself: in the ship, with V.
+const BEHIND: f32 = 0.6;
 
 pub struct BodyPlugin;
 
@@ -95,7 +95,7 @@ impl Plugin for BodyPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Own>().init_resource::<Shown>().add_systems(
             Update,
-            (hang.run_if(resource_exists_and_changed::<Figure>.or_else(arrived)), stand.after(CameraSystems).after(Wears)).chain().run_if(in_state(AppState::Playing).and_then(resource_exists::<Figure>)),
+            (hang.run_if(resource_exists_and_changed::<Figure>.or_else(arrived)), stand.after(CameraSystems).after(Wears), eye_sees).chain().run_if(in_state(AppState::Playing).and_then(resource_exists::<Figure>)),
         );
         #[cfg(feature = "autotest")]
         app.add_systems(Update, tests::from_outside.after(stand).run_if(in_state(AppState::Playing)));
@@ -126,23 +126,40 @@ fn hang(
     let bind = binds.add(figure.joints.iter().map(|at| Mat4::from_translation(-*at)).collect::<Vec<_>>());
     for piece in &figure.pieces {
         let paint = painted.add(dressed(if piece.skin { "PaintSkin" } else { "PaintCloth" }, piece.paint.clone(), &area));
-        let own_eye = asked().is_none_or(|a| a[0] == 0.0);
-        let mesh = if own_eye && !piece.head { without_collar(&piece.mesh, figure.joints[NECK]) } else { piece.mesh.clone() };
-        let mut flesh = commands.spawn((
-            InArea,
-            Flesh,
-            Name::new("Body_Piece"),
-            Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(paint),
-            SkinnedMesh { inverse_bindposes: bind.clone(), joints: joints.clone() },
-            // Its box is where it was made, not where it is.
-            NoFrustumCulling,
-            Transform::default(),
-            Visibility::Hidden,
-        ));
-        if piece.head && own_eye {
-            flesh.insert((SHADOW_ONLY, Head));
+        // Twice: whole for the sun and for whoever looks from elsewhere, and for one's own eye without head and collar.
+        for own in [false, true] {
+            if own && piece.head {
+                continue;
+            }
+            let mesh = if own { without_collar(&piece.mesh, figure.joints[NECK]) } else { piece.mesh.clone() };
+            let mut flesh = commands.spawn((
+                InArea,
+                Flesh,
+                Name::new("Body_Piece"),
+                Mesh3d(meshes.add(mesh)),
+                MeshMaterial3d(paint.clone()),
+                SkinnedMesh { inverse_bindposes: bind.clone(), joints: joints.clone() },
+                // Its box is where it was made, not where it is.
+                NoFrustumCulling,
+                Transform::default(),
+                Visibility::Hidden,
+            ));
+            if own {
+                flesh.insert((RenderLayers::layer(OWN_EYE), NotShadowCaster));
+            } else {
+                flesh.insert(SHADOW_ONLY.with(OTHERS));
+            }
         }
+    }
+}
+
+/// One's own eye has its own body before it, and an eye that is somewhere else the whole of it.
+fn eye_sees(outlook: Res<Outlook>, camera: Single<(Entity, Option<&RenderLayers>), With<PlayerCamera>>, mut commands: Commands) {
+    let (eye, layers) = *camera;
+    let (sees, not) = if outlook.behind > BEHIND || asked().is_some_and(|a| a[0] > 0.0) { (OTHERS, OWN_EYE) } else { (OWN_EYE, OTHERS) };
+    let now = layers.cloned().unwrap_or_default();
+    if !now.intersects(&RenderLayers::layer(sees)) || now.intersects(&RenderLayers::layer(not)) {
+        commands.entity(eye).insert(now.with(sees).without(not));
     }
 }
 
@@ -203,29 +220,17 @@ fn stand(
     (sitting, aboard, grips, cabin, boats): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Query<&Transform, (With<Boat>, Without<Bone>)>),
     mut bones: Query<(&Bone, &mut Transform)>,
     mut flesh: Query<&mut Visibility, With<Flesh>>,
-    heads: Query<(Entity, Has<RenderLayers>), With<Head>>,
-    mut commands: Commands,
 ) {
     let (body, motion, mode, moves, swim, player) = *player;
     let boat = aboard.0.and_then(|b| boats.get(b).ok());
-    // Seen from behind, in the ship, one has a head.
-    let outside = outlook.behind > 0.6;
     let seen = match mode {
-        MoveMode::Walk | MoveMode::Sit => true,
+        MoveMode::Walk | MoveMode::Sit | MoveMode::Ride => true,
         MoveMode::Row => boat.is_some(),
-        MoveMode::Ride => outside || outlook.behind < 0.05,
         MoveMode::Fly => false,
     };
     let there = !flesh.is_empty();
     for mut v in &mut flesh {
         v.set_if_neq(if seen { Visibility::Inherited } else { Visibility::Hidden });
-    }
-    for (head, only_shadow) in &heads {
-        if outside && only_shadow {
-            commands.entity(head).remove::<RenderLayers>();
-        } else if !outside && !only_shadow {
-            commands.entity(head).insert(SHADOW_ONLY);
-        }
     }
     let arms = seen && there && shown.whole;
     if shown.arms != arms {
@@ -258,7 +263,7 @@ fn stand(
         }
         (MoveMode::Ride, _) if cabin.climbs => (3, eye, Some(postures::climbs(cabin.frame, &LADDER, eye, high))),
         (MoveMode::Ride, _) => {
-            let eye = if outside { cabin.frame.transform_point(PILOT) } else { eye };
+            let eye = if outlook.behind > 0.0 { cabin.frame.transform_point(PILOT) } else { eye };
             let hands = cabin.hands.map(|h| Some(cabin.frame.transform_point(h + Vec3::new(0.0, 0.03, 0.085))));
             (4, eye, Some(postures::aboard(cabin.frame, mirrored(IN_SHIP), hands, 0.3, eye)))
         }
