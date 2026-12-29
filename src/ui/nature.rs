@@ -383,10 +383,13 @@ mod tests {
     #[test]
     fn their_waterfall_is_faint_at_forty_metres_and_silent_at_eighty() {
         // As `brook.rs` says it: at its foot, 10, 40 and 80 metres off.
-        // The last one is what is heard with no fall anywhere: air that stands still is not silence either.
-        let [foot, near, far, gone, still] = [(0.80, true), (0.29, true), (0.033, true), (0.0, true), (0.0, false)].map(|(fall, theirs)| {
+        // The last is what is heard with the engine there and no fall anywhere: air that stands still is not silence either.
+        // It has to be the engine too, for its beginning throws our dice, and the same air then rustles differently.
+        let no_fall = Takes { brook: true, ..Default::default() };
+        let theirs = Takes { fall: true, ..Default::default() };
+        let [foot, near, far, gone, still] = [(0.80, theirs), (0.29, theirs), (0.033, theirs), (0.0, theirs), (0.0, no_fall)].map(|(fall, takes)| {
             let mut s = Synth::new(OfflineAudioContext::new(2, RATE * 5, RATE as f32), 11);
-            s.nature(Takes { fall: theirs, ..Default::default() });
+            s.nature(takes);
             s.at(0.0);
             s.air(Air { facing: [0.0, 0.0, -1.0], sea_way: [1.0, 0.0, 0.0], fall, fall_way: [0.5, 0.0, -0.86], wave_due: f32::INFINITY, ..Default::default() });
             for n in 0..120 {
