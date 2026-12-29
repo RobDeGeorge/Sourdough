@@ -1,0 +1,242 @@
+[
+{
+"name": "00-path-14",
+"pos": [
+-1.5,
+2.9,
+1.5
+],
+"target": [
+9,
+7,
+12
+],
+"hour": 14,
+"weather": "rain"
+},
+{
+"name": "01-path-puddles",
+"pos": [
+-6.2,
+6.6,
+42
+],
+"target": [
+-9.5,
+4.6,
+50
+],
+"hour": 14,
+"weather": "rain"
+},
+{
+"name": "02-wood-path",
+"pos": [
+2,
+5,
+10
+],
+"target": [
+-8,
+9,
+60
+],
+"hour": 11,
+"weather": "rain"
+},
+{
+"name": "03-path-night",
+"pos": [
+-1.5,
+2.9,
+1.5
+],
+"target": [
+9,
+7,
+12
+],
+"hour": 22.5,
+"weather": "rain"
+},
+{
+"name": "04-camp-dusk",
+"pos": [
+125.0,
+9.3,
+225.5
+],
+"target": [
+128.3,
+7.7,
+219.5
+],
+"hour": 20.0,
+"weather": "rain"
+},
+{
+"name": "05-tent",
+"pos": [
+128.55,
+9.03,
+222.56
+],
+"target": [
+128.2,
+7.9,
+217.0
+],
+"hour": 15,
+"weather": "rain"
+},
+{
+"name": "06-hill",
+"pos": [
+-84,
+42.6,
+152
+],
+"target": [
+0,
+8,
+20
+],
+"hour": 14,
+"weather": "rain"
+},
+{
+"name": "07-pond",
+"pos": [
+-103,
+41.0,
+172
+],
+"target": [
+-85,
+39.2,
+164
+],
+"hour": 12,
+"weather": "rain"
+},
+{
+"name": "08-shore",
+"pos": [
+-6.5,
+1.95,
+-2.2
+],
+"target": [
+-8.5,
+-0.6,
+-9
+],
+"hour": 13,
+"weather": "rain"
+},
+{
+"name": "09-cave-mouth",
+"pos": [
+-15.6,
+5.9,
+193.0
+],
+"target": [
+-17.5,
+4.2,
+186.0
+],
+"hour": 14,
+"weather": "rain"
+},
+{
+"name": "10-cave-out",
+"pos": [
+-16.0,
+5.9,
+180.0
+],
+"target": [
+-15.5,
+5.6,
+192.0
+],
+"hour": 14,
+"weather": "rain"
+},
+{
+"name": "11-smithy",
+"pos": [
+56.0,
+6.5,
+107.0
+],
+"target": [
+60.2,
+5.7,
+111.8
+],
+"hour": 12,
+"weather": "rain"
+},
+{
+"name": "12-room",
+"pos": [
+19.966,
+8.4,
+32.25
+],
+"target": [
+23.767,
+7.7,
+30.141
+],
+"hour": 14,
+"weather": "rain"
+},
+{
+"name": "13-lab-front",
+"pos": [
+-142.91,
+11.5,
+7.55
+],
+"target": [
+-132.83,
+10.3,
+0.0
+],
+"hour": 13,
+"weather": "rain"
+},
+{
+"name": "14-dock-dusk",
+"pos": [
+-2,
+2.7,
+-13.5
+],
+"target": [
+9,
+10.2,
+9
+],
+"hour": 19,
+"weather": "rain"
+},
+{
+"name": "15-lab-hall",
+"pos": [
+-132.73,
+10.02,
+0.98
+],
+"target": [
+-125.47,
+9.55,
+-7.25
+],
+"hour": 14,
+"weather": "rain"
+}
+]

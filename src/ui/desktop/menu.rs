@@ -36,7 +36,7 @@ impl Page {
 
 const PAGES: [(Page, &str); 6] = [(Page::Main, "menu"), (Page::Settings, "settings"), (Page::Graphics, "graphics"), (Page::Keys, "keys"), (Page::Board, "board"), (Page::Notes, "notes")];
 
-const KEYS: [(&str, &str); 27] = [
+const KEYS: [(&str, &str); 28] = [
     ("W A S D", "Move"),
     ("Space", "Jump (up, when flying)"),
     ("F, or L", "The lamp you wear, or the ship's when aboard. Carrying something, F throws it"),
@@ -54,6 +54,7 @@ const KEYS: [(&str, &str); 27] = [
     ("T", "Console: type help for the commands"),
     ("N", "Leave a note here for whoever is building the world"),
     ("B", "The board: what is being worked on"),
+    ("M", "Build mode: place, move, turn and take away things. M again leaves it"),
     ("Backspace", "Back to where you arrived"),
     ("E, then Space", "At the ship's ladder: climb aboard and take off"),
     ("W A S D", "Aboard: ahead, back, and steer. The mouse steers too"),
@@ -129,6 +130,7 @@ enum Item {
     Chart,
     ChartNotes,
     Compass,
+    Fps,
     FullScreen,
     /// Which colours: only with the terminal look.
     Theme,
@@ -175,6 +177,7 @@ fn items(page: Page) -> Vec<Item> {
             Item::Chart,
             Item::ChartNotes,
             Item::Compass,
+            Item::Fps,
             Item::FullScreen,
         ],
         Page::Graphics => std::iter::once(Item::Level).chain((0..CHOICES.len()).map(Item::Graphic)).collect(),
@@ -429,6 +432,7 @@ fn use_item(item: &Item, step: f32, kept: &mut Kept, heading: &mut Heading, now:
         Item::Chart => kept.chart = !kept.chart,
         Item::ChartNotes => kept.chart_notes = !kept.chart_notes,
         Item::Compass => kept.compass = !kept.compass,
+        Item::Fps => kept.fps = !kept.fps,
         Item::FullScreen => kept.full_screen = !kept.full_screen,
         Item::Theme => kept.theme = next_theme(&kept.theme, step >= 0.0).into(),
         Item::Level => kept.graphics.turn(step >= 0.0),
@@ -723,6 +727,7 @@ fn paint(
             Item::Chart => "Map and Card (H)".into(),
             Item::ChartNotes => "Notes on the Map".into(),
             Item::Compass => "Compass and Place".into(),
+            Item::Fps => "Frames a Second".into(),
             Item::FullScreen => "Full Screen (F11)".into(),
             Item::Theme => "Theme".into(),
             Item::Level => "All of It".into(),
@@ -742,6 +747,7 @@ fn paint(
             Some(Item::Chart) => on(kept.chart),
             Some(Item::ChartNotes) => on(kept.chart_notes),
             Some(Item::Compass) => on(kept.compass),
+            Some(Item::Fps) => on(kept.fps),
             Some(Item::FullScreen) => on(kept.full_screen),
             Some(Item::Theme) => format!("< {} >", kept.theme),
             Some(Item::Level) => format!("< {} >", kept.graphics.level.name()),

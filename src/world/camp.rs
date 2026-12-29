@@ -181,6 +181,7 @@ fn set_down(
         Transform::from_xyz(0.0, 1.05, 0.0),
         ChildOf(tent),
     ));
+    commands.entity(tent).insert(super::rain::Shelter(Vec3::new(-HALF.x, -0.5, -HALF.y), Vec3::new(HALF.x, 1.9, HALF.y)));
     let mut count = 0;
     for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
         let name = node.name.as_str();

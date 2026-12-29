@@ -48,11 +48,12 @@ const fn command(name: &'static str, takes: &'static str, does: &'static str) ->
     Command { name, takes, does, also: &[], more: "" }
 }
 
-const COMMANDS: [Command; 25] = [
+const COMMANDS: [Command; 26] = [
     command("help", "[command]", "list the commands, or explain one"),
     Command { more: "names: midnight, night, dawn, sunrise, morning, day, noon, midday, afternoon, evening, sunset, dusk", ..command("time", "[noon | 7:30 | 9pm | +2]", "see or set the time of day") },
     command("day", "[minutes | stop]", "how many real minutes a day lasts"),
     command("night", "[1 to 9999]", "which night it is, or go to it"),
+    command("weather", "[clear | clouds | wind | fog | rain | auto]", "the weather; auto lets it come and go by itself"),
     command("fly", "", "fly: Space up, Q down"),
     command("walk", "", "come back to the ground"),
     command("speed", "[0.1 to 10]", "how fast you go: 1 is usual"),
@@ -72,7 +73,7 @@ const COMMANDS: [Command; 25] = [
     command("fov", "[48 to 88]", "how wide you see"),
     command("sens", "[0.3 to 2.5]", "mouse sensitivity"),
     command("volume", "[0 to 100]", "how loud it is"),
-    command("fps", "", "how many frames a second"),
+    command("fps", "[on | off]", "how many frames a second; on shows it top right"),
     command("claude", "[words]", "open the Claude terminal, or press Enter"),
     command("note", "<words>", "leave a note here for whoever is building"),
     command("notes", "", "the notes you have left"),
@@ -278,6 +279,20 @@ impl Desk<'_> {
                 self.game.push(ToGame::Clock { hour: None, minutes: None, day: Some(n as i32 - before_midnight) });
                 Ok(format!("It is now night {n}."))
             }
+            "weather" => {
+                use crate::world::weather::Kind;
+                let (kind, said) = match first {
+                    Some("clear") => (Some(Kind::Clear), "It clears up."),
+                    Some("clouds" | "cloudy" | "grey" | "gray") => (Some(Kind::Clouds), "The sky clouds over."),
+                    Some("wind" | "windy") => (Some(Kind::Wind), "The wind gets up."),
+                    Some("fog" | "mist") => (Some(Kind::Fog), "Fog comes in off the sea."),
+                    Some("rain") => (Some(Kind::Rain), "It clouds over, and starts to rain."),
+                    Some("auto") => (None, "The weather goes its own way."),
+                    _ => return Err("Say weather clear, clouds, wind, fog, rain, or auto.".into()),
+                };
+                self.game.push(ToGame::Weather { kind });
+                Ok(said.into())
+            }
             "fly" => {
                 self.game.push(ToGame::Mode { fly: true });
                 Ok("Flying.".into())
@@ -376,10 +391,20 @@ impl Desk<'_> {
                 Ok(said)
             }
             "volume" => self.slider(first, "Volume", (0.0, 100.0), |d| &mut d.kept.volume, "%"),
-            "fps" => {
-                self.does.push(Does::Fps);
-                quiet
-            }
+            "fps" => match first {
+                Some("on") => {
+                    self.kept.fps = true;
+                    Ok(if self.kept.chart { "Frames a second are showing, top right." } else { "They show top right as soon as the map does: H." }.into())
+                }
+                Some("off") => {
+                    self.kept.fps = false;
+                    Ok("Frames a second are hidden.".into())
+                }
+                _ => {
+                    self.does.push(Does::Fps);
+                    quiet
+                }
+            },
             "claude" => {
                 self.does.push(Does::Claude(typed.join(" ")));
                 quiet
@@ -471,8 +496,9 @@ impl Desk<'_> {
             "time" => HOURS.iter().map(|(n, _)| n.to_string()).chain(["stop".into(), "go".into()]).collect(),
             "day" => some(&["stop", "12", "48", "180", "real"]),
             "night" => some(&["1", "7", "10"]),
+            "weather" => some(&["rain", "fog", "clouds", "wind", "clear", "auto"]),
             "speed" => some(&["1", "2", "5"]),
-            "pos" => some(&["on", "off"]),
+            "pos" | "fps" => some(&["on", "off"]),
             "tp" => self.marks_here().chain(self.here.places.keys()).cloned().collect(),
             "unmark" => self.marks_here().cloned().collect(),
             "travel" => self.areas.keys().cloned().collect(),

@@ -275,6 +275,9 @@ struct View {
     /// As if notes had been left here: eye, then what it looked at.
     #[serde(default)]
     marks: Vec<[[f32; 3]; 2]>,
+    /// `clear` if it does not say; MINDTIDE_WEATHER gives all of them another, for measuring.
+    #[serde(default)]
+    weather: Option<crate::world::weather::Kind>,
 }
 
 /// How many shaders are still being built, on other threads. What waits for one is not drawn,
@@ -465,6 +468,8 @@ fn take_photos(
             requests.write(crate::messages::ToGame::Stand { x, z, look });
         }
         requests.write(crate::messages::ToGame::Clock { hour: Some(view.hour.unwrap_or(19.0)), minutes: None, day: Some(view.day) });
+        let all = std::env::var("MINDTIDE_WEATHER").ok().and_then(|w| serde_json::from_value(w.into()).ok());
+        requests.write(crate::messages::ToGame::Weather { kind: view.weather.or(all) });
         requests.write(crate::messages::ToGame::Ease { level: view.ease });
         worn.on = view.worn;
         requests.write(crate::messages::ToGame::Marks {

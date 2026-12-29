@@ -17,6 +17,8 @@ use super::sky::SkyMaterial;
 use super::soft::Further;
 use super::brook::BrookMaterial;
 use super::water::OceanMaterial;
+use super::weather::Weather;
+use crate::switches::Switches;
 use crate::area::{CurrentArea, Look};
 use crate::messages::{ToGame, ToUi};
 use crate::state::AppState;
@@ -40,6 +42,10 @@ pub struct Clock {
     minutes: f32,
     /// Where a hand on the slider wants it to be.
     towards: Option<f32>,
+    /// What the weather was asked to be; nothing leaves it to the hour.
+    asked: Option<Weather>,
+    /// What it is. It takes a while to change.
+    weather: Weather,
 }
 
 impl Default for Clock {
@@ -49,7 +55,7 @@ impl Default for Clock {
         let hour = std::env::var("MINDTIDE_HOUR").ok().and_then(|h| h.parse().ok()).unwrap_or(DUSK);
         #[cfg(not(feature = "autotest"))]
         let hour = DUSK;
-        Self { hour, day: 0, minutes: if cfg!(feature = "autotest") { 0.0 } else { MINUTES }, towards: None }
+        Self { hour, day: 0, minutes: if cfg!(feature = "autotest") { 0.0 } else { MINUTES }, towards: None, asked: None, weather: Weather::default() }
     }
 }
 
@@ -79,6 +85,7 @@ pub struct Now {
     pub lux: f32,
     /// 0 in the day, 1 when the stars are out.
     pub stars: f32,
+    pub weather: Weather,
     /// 0 out, 1 lit. Mara goes round with a taper, so not all at once.
     pub lamps: [f32; MAX_LAMPS],
     /// The same, if nobody had put one out or lit one: `lamps.rs`.
@@ -270,7 +277,7 @@ fn fire_at(hour: f32) -> f32 {
 }
 
 impl Now {
-    pub fn at(day: i32, hour: f32, area: &CurrentArea) -> Self {
+    pub fn at(day: i32, hour: f32, weather: Weather, area: &CurrentArea) -> Self {
         let dusk = Hour::dusk(&area.def.look);
         let keys = [
             (0.0, NIGHT),
@@ -289,9 +296,10 @@ impl Now {
         let ((a, from), (b, to)) = (keys[next - 1], keys[next]);
         let k = ((hour - a) / (b - a)).clamp(0.0, 1.0);
         let mut sky = from.mix(to, k * k * (3.0 - 2.0 * k));
+        let t = moons::since(day, hour);
+        weather.drifting(t).touch(&mut sky);
         area.tune.touch(&mut sky);
 
-        let t = moons::since(day, hour);
         let sun = moons::sun(hour);
         let (luma, vesper) = moons::at(t);
         // At night the brighter moon lights the world. The page can draw one
@@ -329,10 +337,10 @@ impl Now {
             // Not in a room, where the sun does not come.
             *lamp = if fire && indoors { 1.0 } else if fire { fire_at(hour) } else { between(hour, 18.1 + round, 7.0 + round, 0.05) };
         }
-        let stars = between(hour, 17.9, 6.6, 2.4);
+        let stars = between(hour, 17.9, 6.6, 2.4) * weather.starry();
         let other = if by_day { luma } else { other };
-        let other = other.way.extend(other.gives() * (0.25 + 0.75 * stars));
-        Self { hour, day, t, sky, sun, luma, vesper, other, light, lux: sky.lux * shown, stars, lamps, by_hour: lamps, turned: moons::stars(t), rush: false }
+        let other = other.way.extend(other.gives() * (0.25 + 0.75 * stars) * weather.lets_through());
+        Self { hour, day, t, sky, sun, luma, vesper, other, light, lux: sky.lux * shown, stars, weather, lamps, by_hour: lamps, turned: moons::stars(t), rush: false }
     }
 
     /// How bright a fire out of doors is, for one that is not among `lamps`.
@@ -348,7 +356,7 @@ impl Now {
 
     /// The sun itself, dimming as it goes under.
     pub fn sun_disc(&self) -> f32 {
-        ((self.sun.y + 0.05) / 0.08).clamp(0.0, 1.0)
+        ((self.sun.y + 0.05) / 0.08).clamp(0.0, 1.0) * self.weather.sun_seen()
     }
 
     /// Whether creatures that keep to the dark are about, 0 to 1.
@@ -388,6 +396,9 @@ impl Plugin for DayPlugin {
 
 fn set_clock(mut asked: MessageReader<ToGame>, mut clock: ResMut<Clock>) {
     for ask in asked.read() {
+        if let ToGame::Weather { kind } = ask {
+            clock.asked = kind.map(Weather::from);
+        }
         if let ToGame::Clock { hour, minutes, day } = ask {
             if let Some(day) = day {
                 clock.day = (*day).clamp(0, 100_000);
@@ -413,6 +424,7 @@ fn run_clock(
     mut clock: ResMut<Clock>,
     area: Res<CurrentArea>,
     now: Option<Res<Now>>,
+    switches: Res<Switches>,
     mut ui: MessageWriter<ToUi>,
     mut told: Local<f32>,
 ) {
@@ -431,13 +443,22 @@ fn run_clock(
         }
     }
     let t = time.elapsed_secs();
+    let want = if switches.on("weather") { clock.asked.unwrap_or_else(|| Weather::at(moons::since(clock.day, clock.hour), clock.hour)) } else { Weather::default() };
+    let want = if switches.on("rain") { want } else { want.without_rain() };
+    clock.weather = clock.weather.step(want, time.delta_secs(), clock.towards.is_some());
+    // Small steps, for they are dear; but the last one is taken.
+    let drifts = now.as_ref().is_some_and(|n| {
+        let gap = n.weather.gap(&clock.weather);
+        gap > 0.008 || gap > 0.0 && clock.weather == want
+    });
     let stale = now.as_ref().is_none_or(|n| {
         let gap = ((n.hour - clock.hour + 36.0).rem_euclid(24.0) - 12.0).abs();
         n.day != clock.day || gap > 0.0 && (clock.towards.is_some() || gap > 24.0 * STEP / (clock.minutes.max(0.01) * 60.0) || clock.minutes == 0.0)
-    }) || area.is_changed();
+    }) || area.is_changed() || drifts;
     if stale {
+        super::wind::blow(clock.weather.blows());
         let jump = now.is_none_or(|n| (n.day - clock.day).abs() > 1 || (n.day != clock.day && (4.0..20.0).contains(&clock.hour)) || ((n.hour - clock.hour + 36.0).rem_euclid(24.0) - 12.0).abs() > 0.05);
-        commands.insert_resource(Now { rush: jump || clock.towards.is_some() || area.is_changed(), ..Now::at(clock.day, clock.hour, &area) });
+        commands.insert_resource(Now { rush: jump || clock.towards.is_some() || drifts && cfg!(feature = "autotest") || area.is_changed(), ..Now::at(clock.day, clock.hour, clock.weather, &area) });
     }
     if (t - *told).abs() > 0.5 {
         *told = t;
@@ -554,7 +575,7 @@ mod tests {
         let (def, layout): (_, crate::area::Layout) = (read("area.json"), read("layout.json"));
         let spawn = *layout.spawns.values().next().unwrap();
         let area = CurrentArea { id: "twinmoon_cove".into(), def, layout, spawn, tune: default(), recipes: default(), lamp_map: default() };
-        let now = Now::at(0, 12.0, &area);
+        let now = Now::at(0, 12.0, Weather::default(), &area);
         let (evening, noon) = (Air::of(&area), Air::at(&area, &now));
         assert!(evening.sun.distance(noon.sun) > 0.1, "or this shows nothing");
         let mut app = App::new();

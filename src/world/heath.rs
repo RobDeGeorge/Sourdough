@@ -222,7 +222,7 @@ impl Part {
 
 /// The shapes, and what is known of the heaths near by.
 #[derive(Resource)]
-pub(super) struct Heaths {
+pub struct Heaths {
     rule: HeathRule,
     /// None of either where its switch is off.
     trees: Vec<(Vec<Part>, Option<Collider>)>,
@@ -300,6 +300,15 @@ impl Heaths {
         let found = heath(&self.rule, cell, hawthorn::KINDS, &heather::REACHES, &sower.area.def.strewn, ground).map(Arc::new);
         self.known.insert(cell, found.clone());
         Some(found)
+    }
+
+    /// The ground of these was changed by hand: whatever stands on it or looked at it is found anew.
+    pub(super) fn forget(&mut self, squares: &[Square], commands: &mut Commands) {
+        let round = ROUND.max(self.rule.rock.ceil() as i32) + 1;
+        for cell in squares.iter().flat_map(|s| cells(&self.rule, s.least() - round, s.wide + 2 * round)).collect::<Vec<_>>() {
+            self.known.remove(&cell);
+            self.up.remove(&cell).into_iter().flatten().for_each(|e| commands.entity(e).despawn());
+        }
     }
 
     /// Where the grass of a square has to make way; none if that is not known yet.

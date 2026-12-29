@@ -60,6 +60,17 @@ pub enum ToGame {
         #[serde(default)]
         switches: bevy::platform::collections::HashMap<String, bool>,
     },
+    /// Everything that was placed by hand, area by area, and where the models lie that kora handed out: `things.rs`.
+    Things {
+        #[serde(default)]
+        areas: bevy::platform::collections::HashMap<String, bevy::platform::collections::HashMap<String, serde_json::Value>>,
+        #[serde(default)]
+        made: bevy::platform::collections::HashMap<String, String>,
+    },
+    /// Build mode on, or off again: `placing.rs`.
+    Placing,
+    /// Kora asks where the player is and what they look at.
+    Point { ask: u64 },
     /// Leave out dear things, 0 to 3: see `Ease` in `state.rs`.
     Ease { level: u8 },
     Bookmark,
@@ -73,6 +84,11 @@ pub enum ToGame {
         /// Midnights since the first dusk: where the moons are.
         #[serde(default)]
         day: Option<i32>,
+    },
+    /// `clear`, `clouds`, `wind`, `fog` or `rain`; nothing leaves it to the hour.
+    Weather {
+        #[serde(default)]
+        kind: Option<crate::world::weather::Kind>,
     },
     Settings {
         sensitivity: Option<f32>,
@@ -125,7 +141,7 @@ pub enum ToUi {
     /// What the air is full of here, each 0..1. Sent twenty times a second.
     /// `facing` is the way the player looks; `sea_wide` how far round them the surf is, 0..1,
     /// and `brook_wide` the same of running water. `fall` is water that comes down.
-    Air { facing: [f32; 3], sea: f32, sea_way: [f32; 3], sea_wide: f32, fall: f32, fall_way: [f32; 3], brook: f32, brook_way: [f32; 3], brook_wide: f32, fire: f32, fire_way: [f32; 3], pan: f32, wind: f32, grass: f32, crickets: f32, indoors: f32 },
+    Air { facing: [f32; 3], sea: f32, sea_way: [f32; 3], sea_wide: f32, fall: f32, fall_way: [f32; 3], brook: f32, brook_way: [f32; 3], brook_wide: f32, fire: f32, fire_way: [f32; 3], pan: f32, wind: f32, grass: f32, crickets: f32, indoors: f32, rain: f32, roof: f32 },
     /// A lasting sound of one place, twenty times a second while it is to be heard, and once with `gain` 0 when it is not
     /// any more: `forge`, `hull`, `lab`, `portal`, `coals`. `hollow` is no sound: it says how much rock answers all others.
     Hum { what: &'static str, gain: f32, way: [f32; 3] },
@@ -156,6 +172,16 @@ pub enum ToUi {
     Bookmark { pos: [f32; 3], target: [f32; 3] },
     /// What the console can bring here. Sent on arriving.
     Things { names: Vec<&'static str> },
+    /// The answer to `Point`.
+    Pointed { ask: u64, here: serde_json::Value },
+    /// Changed by hand in build mode: whole things by name, none for one that was taken away.
+    Placed { area: String, set: HashMap<String, Option<crate::world::things::Thing>> },
+    /// The same as it goes to kora: a stroke of the ground brush, and what went along with the ground.
+    Shaped { area: String, set: HashMap<String, serde_json::Value> },
+    UndoPlaced,
+    SavePlaced,
+    /// Build mode as it is now, whenever that changes; none when it is off.
+    Placing { now: Option<crate::world::placing::Shown> },
     /// What came of something asked in the console.
     Answer { text: String, ok: bool },
 }

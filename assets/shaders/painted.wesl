@@ -10,7 +10,7 @@ import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main
 import bevy_pbr::render::pbr_functions::visibility_range_dither;
 import bevy_pbr::render::pbr_types::{STANDARD_MATERIAL_FLAGS_UNLIT_BIT, STANDARD_MATERIAL_FLAGS_ALPHA_MODE_RESERVED_BITS, STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK};
 import super::skin::{DARK, hollow, skin_by_lamp};
-import super::air::{air, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, room_of, in_tower, unsteady, hash2, noise2, fbm2, walls2};
+import super::air::{air, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, room_of, in_tower, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
 import super::bed::bed_of;
 
@@ -263,7 +263,8 @@ fn vertex(raw: Vertex) -> VertexOutput {
             let t = globals.time;
             let gust = noise2(p.xz * 0.09 - vec2<f32>(t * 0.55, t * 0.2)) * 0.5 + 0.5;
             let flutter = sin(t * 3.1 + p.x * 1.7 + p.z * 1.3) * 0.18;
-            let push = surface.kind.y * v.color.a * (gust * 0.9 + flutter);
+            // In a wind everything leans further and trembles more; in fog the air stands still.
+            let push = surface.kind.y * min(air.weather.z, 2.4) * v.color.a * (gust * 0.9 + flutter);
             if surface.kind.x == 3.0 {
                 // Blades shrink into the ground before the eye can miss them.
                 let far = distance(out.world_position.xyz, view.world_position.xyz);
@@ -1340,6 +1341,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let place = placed(p);
     var open = pbr.diffuse_occlusion;
     var wet_shine = 0.0;
+    var path_here = 0.0; // trodden ground, where rain stands
+    var drinks = 0.0; // sand and turf let it sink in
     var lets_through = 0.0;
     // Mullein has a shader of its own, or every surface would pay for it (`Variant` in painted.rs).
     // What colour it is where the sun does not reach.
@@ -1375,6 +1378,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.material.perceptual_roughness = g.rough;
             pbr.material.reflectance = vec3<f32>(0.15);
             wet_shine = g.wet * 0.75;
+            if surface.kind.x == 1.0 { path_here = clamp(1.0 - amounts.r - amounts.g - amounts.b, 0.0, 1.0); drinks = 1.0 - g.rocky; }
             var relief = g.relief;
             @if(WET) {
                 // Stones in fresh water (src/world/banks.rs): red how wet, green how much moss, blue light and dark.
@@ -2159,6 +2163,53 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // Flags and boards in the lighthouse are dry, and pale where feet have gone.
             pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * mix(1.9, 3.0, smoothstep(0.5, 0.9, pbr.N.y)), 1.0);
         }
+        var puddle = 0.0;
+        var film = 0.0;
+        @if(!SKIN && !MULLEIN)
+        if air.weather.x > 0.0 && indoors < 0 {
+            let up = pbr.N.y;
+            // Where no sky looks in there is no rain either: the cave, the inside of things.
+            let soaked = air.weather.x * rained_on(p) * smoothstep(0.12, 0.42, open.x) * smoothstep(-0.75, 0.25, up) * smoothstep(-0.05, 0.25, p.y - surface.kind.z - air.sky[0].w);
+            if soaked > 0.0 {
+                let leafy = surface.kind.x == 2.0 || surface.kind.x == 3.0 || surface.kind.x == 13.0;
+                // It does not dry, nor darken, all at once: in blots, and what stands upright stays paler under its ledges.
+                var blots = 1.0;
+                if soaked < 0.97 { blots = clamp(soaked * 1.7 - 0.35 - 0.35 * noise2(place.xz * 1.9 + place.y * 1.3) * (1.0 - soaked), 0.0, 1.0); }
+                // Gleam and puddles only as far as one can make them out; beyond that it is just darker.
+                let far_off = distance(p, view.world_position.xyz);
+                let gleams = 1.0 - smoothstep(45.0, 70.0, far_off);
+                var takes = select(select(0.52, 0.42, drinks > 0.5), 0.80, leafy); // what is left of its light
+                if surface.kind.x == 9.0 || surface.kind.x == 10.0 || surface.kind.x == 11.0 { takes = 0.85; }
+                takes = mix(takes, 1.0, pbr.material.metallic * 0.6);
+                let was = pbr.material.base_color.rgb;
+                let grey = dot(was, vec3<f32>(0.2126, 0.7152, 0.0722));
+                // Darker, and deeper in colour.
+                // Whitewash hardly takes any, and stays white.
+                let pale = smoothstep(0.30, 0.60, grey);
+                let deep = max(mix(vec3<f32>(grey), was, mix(1.22, 1.0, pale)), vec3<f32>(0.0)) * mix(takes, 0.84, pale);
+                pbr.material.base_color = vec4<f32>(mix(was, deep, blots), pbr.material.base_color.a);
+                pbr.material.perceptual_roughness = mix(pbr.material.perceptual_roughness, min(pbr.material.perceptual_roughness, mix(0.30, 0.55, drinks)), blots);
+                // A thin skin of water on what lies flat and does not drink.
+                film = blots * smoothstep(0.25, 0.90, up) * select(mix(0.30, 0.16, drinks), 0.12, leafy) * gleams;
+                @if(SEA_BED)
+                if gleams > 0.0 && up > 0.94 && path_here > 0.15 {
+                    // It stands in the hollows of a trodden path: few long shallow puddles, that grow while it rains.
+                    let lies = fbm2(place.xz * 0.62 + 71.0) + 0.16 * noise2(place.xz * 3.3) + 0.05 * noise2(place.xz * 11.0);
+                    let full = mix(0.62, 0.10, blots * blots);
+                    let brim = lies - full + (path_here - 1.0) * 0.55 + (up - 1.0) * 5.0;
+                    // Mud round it, soaked black.
+                    let rim = smoothstep(-0.22, 0.0, brim);
+                    pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * mix(1.0, 0.62, rim), 1.0);
+                    film = mix(film, 0.60, rim);
+                    puddle = smoothstep(0.0, 0.11, brim) * gleams;
+                    if puddle > 0.0 {
+                        let rings = rain_rings(place.xz, globals.time, far_off);
+                        pbr.N = normalize(mix(pbr.N, vec3<f32>(0.0, 1.0, 0.0), puddle) - vec3<f32>(rings.x, 0.0, rings.y) * 0.22 * puddle);
+                        pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * mix(1.0, 0.55, puddle), 1.0);
+                    }
+                }
+            }
+        }
         let fades = shadows_fade(p);
         out.color = vec4<f32>(0.0);
         if fades < 1.0 { out.color = apply_pbr_lighting(pbr); }
@@ -2231,7 +2282,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let graze = pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0);
         let mirror = sky_at(reflect(-pbr.V, pbr.N) * vec3<f32>(1.0, sign(1.0), 1.0));
         @if(!MULLEIN)
-        if indoors < 0 { out.color = vec4<f32>(out.color.rgb + mirror * open * (graze * 0.10 + wet_shine * (0.05 + graze * 0.8)), out.color.a); }
+        if indoors < 0 { out.color = vec4<f32>(out.color.rgb + mirror * open * (graze * 0.10 + max(wet_shine, film) * (0.05 + graze * 0.8)), out.color.a); }
+        if puddle > 0.0 {
+            // Water: the colour of the sky it lies under, the more so the flatter one looks.
+            let gives = 0.02 + 0.98 * pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 5.0);
+            out.color = vec4<f32>(mix(out.color.rgb, mirror * mix(open, vec3<f32>(1.0), 0.5) * 0.74, puddle * clamp(gives, 0.0, 0.80)), out.color.a);
+        }
     }
     @if(TOWER) { out.color = vec4<f32>(mix(out.color.rgb, glassy.rgb, glassy.a), out.color.a); }
     out.color = vec4<f32>(out.color.rgb + kept, out.color.a);
