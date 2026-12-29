@@ -249,12 +249,12 @@ fn show(
     (charts, assets): (Res<Assets<Chart>>, Res<AssetServer>),
     island: Single<&MaterialNode<Chart>, With<Map>>,
     mut parts: ParamSet<(Single<&mut Visibility, With<Map>>, Single<&mut Visibility, With<Card>>)>,
-    theme: Res<Theme>,
+    (theme, sound): (Res<Theme>, Res<super::waves::Last>),
     mut hand: Single<&mut Text, With<InHand>>,
     mut name: Query<&mut Text, (With<Name>, Without<InHand>)>,
     mut talk: Single<&mut Node, With<Stack>>,
 ) {
-    let wanted = kept.chart && switches.as_ref().is_none_or(|switches| switches.on("chart")) && !known.area.is_empty();
+    let wanted = kept.chart && !sound.seen() && switches.as_ref().is_none_or(|switches| switches.on("chart")) && !known.area.is_empty();
     // Without its picture the map's letters would hang in the sky by themselves.
     let painted = charts.get(&island.0).is_some_and(|c| assets.is_loaded(&c.island));
     // As the compass: not under the menu. The card makes way for whatever is open at the bottom.

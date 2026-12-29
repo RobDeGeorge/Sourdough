@@ -115,6 +115,8 @@ pub enum SoundView {
     Ear { here: bool },
     /// One clap, here.
     Clap,
+    /// Something that claps again and again where one stands now; or it is quiet again.
+    Beat { here: bool },
     /// The empty place with three walls, its floor's middle here.
     Room { at: [f32; 3] },
 }

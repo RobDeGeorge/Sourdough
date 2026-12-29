@@ -96,7 +96,20 @@ impl Walls<'_, '_> {
     }
 }
 
+impl Walls<'_, '_> {
+    /// Whether that lies in water, by a hand's breadth or more.
+    fn sunk(&self, at: Vec3) -> bool {
+        self.sea.here(at).is_some_and(|(_, level)| at.y < level - 0.08)
+    }
+}
+
 impl Around for Walls<'_, '_> {
+    fn portals(&self) -> [Option<([f32; 3], [f32; 3])>; 2] {
+        let [Some(a), Some(b)] = self.portals.0 else { return [None; 2] };
+        let before = |p: super::portal::Portal| (p.at + p.out() * 0.2).to_array();
+        [Some((before(a), before(b))), Some((before(b), before(a)))]
+    }
+
     fn ray(&self, from: [f32; 3], way: [f32; 3], far: f32) -> Option<Hit> {
         let (from, way) = (Vec3::from(from), Vec3::from(way));
         let ahead = Dir3::new(way).ok()?;
@@ -149,13 +162,19 @@ struct Space {
     next: u64,
     wait: f32,
     was: bool,
+    /// Milliseconds, pictures, rays: for the log.
+    cost: (f32, u32, u64),
 }
+
+/// When it is worked out on which ways everything is heard.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Follows;
 
 pub struct RealSpacePlugin;
 
 impl Plugin for RealSpacePlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Space { tracer: Tracer::new(17), once: Vec::new(), next: ONCES, wait: 0.0, was: false })
+        app.insert_resource(Space { tracer: Tracer::new(17), once: Vec::new(), next: ONCES, wait: 0.0, was: false, cost: (0.0, 0, 0) })
             .init_resource::<Lasting>()
             .add_message::<Sounded>()
             .add_systems(OnEnter(AppState::Building), |mut space: ResMut<Space>, mut lasting: ResMut<Lasting>| {
@@ -164,7 +183,7 @@ impl Plugin for RealSpacePlugin {
                 lasting.0.clear();
             })
             .add_systems(PreUpdate, move_along)
-            .add_systems(Update, follow.after(super::hearing::HearingSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(Update, follow.in_set(Follows).after(super::hearing::HearingSystems).run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -217,14 +236,27 @@ fn follow(
     let mut sources: Vec<Source> = lasting.0.iter().map(|(id, l)| (*id, l.0)).chain(space.once.iter().map(|o| (o.0, o.1))).filter(|(_, at)| at.distance(ear) < FAR).map(|(id, at)| Source { id, at: at.to_array() }).collect();
     sources.sort_by(|a, b| Vec3::from(a.at).distance_squared(ear).total_cmp(&Vec3::from(b.at).distance_squared(ear)));
     sources.truncate(MOST);
+    let (began, asked) = (std::time::Instant::now(), space.tracer.asked);
     space.tracer.listen(&walls, ear.to_array(), &sources, RAYS, dt);
+    space.cost.0 += began.elapsed().as_secs_f32() * 1000.0;
+    space.cost.1 += 1;
+    space.cost.2 += space.tracer.asked - asked;
+    if space.cost.1 == 300 {
+        let (ms, n, rays) = std::mem::take(&mut space.cost);
+        debug!("real space: {:.3} ms a picture, {:.2} us a ray, {} sources, {:?}", ms / n as f32, ms * 1000.0 / rays.max(1) as f32, sources.len(), space.tracer.room());
+    }
     space.wait -= dt;
     // A new sound cannot wait: its ways have to be there before it begins.
     if space.wait > 0.0 && !new {
         return;
     }
     space.wait = 1.0 / RATE;
-    let ways = sources.iter().filter_map(|s| Some(WayTo { id: s.id, off: (Vec3::from(s.at) - ear).to_array(), paths: Paths::from(space.tracer.heard(s.id)?) })).collect();
+    let dives = walls.sunk(ear);
+    let ways = sources.iter().filter_map(|s| Some(WayTo { id: s.id, off: (Vec3::from(s.at) - ear).to_array(), paths: {
+        let paths = Paths::from(space.tracer.heard(s.id)?);
+        // What splashes is at the face of the water, and heard above and below.
+        if dives { paths.under_water(walls.sunk(Vec3::from(s.at) - Vec3::Y * 0.3)) } else { paths }
+    } })).collect();
     ui.write(ToUi::Ways(Some(Ways { ways, room: space.tracer.room() })));
 }
 

@@ -9,8 +9,8 @@ use super::look::{bold, font, gold, muted, palette, pearl, window};
 use crate::messages::{ToUi, Waves};
 
 /// The picture in points, and what it shows: so many ms, and from the loudest dB down to the softest.
-const WIDE: f32 = 380.0;
-const HIGH: f32 = 120.0;
+const WIDE: f32 = 320.0;
+const HIGH: f32 = 84.0;
 const LONG: f32 = 240.0;
 const LOUD: f32 = 6.0;
 const SOFT: f32 = -54.0;
@@ -28,12 +28,21 @@ struct Hand;
 #[derive(Component)]
 struct Row(usize, usize);
 #[derive(Component)]
+struct Line(usize);
+#[derive(Component)]
 struct Head;
 #[derive(Component)]
 struct Foot;
 
 #[derive(Resource, Default)]
-struct Last(Option<Waves>);
+pub(super) struct Last(Option<Waves>);
+
+impl Last {
+    /// Sound is being looked at: map, compass and card make way.
+    pub fn seen(&self) -> bool {
+        self.0.is_some()
+    }
+}
 
 pub struct WavesPlugin;
 
@@ -88,8 +97,8 @@ fn set_up(mut commands: Commands, last: Res<Last>, there: Query<(), With<Beside>
         commands.spawn((ChildOf(marks), Text::new(format!("{ms} ms")), font(10.0), TextColor(muted()), Node { position_type: PositionType::Absolute, left: px(across(ms as f32)), ..default() }));
     }
     for i in 0..BARS {
-        let row = commands.spawn((ChildOf(into), Node { width: px(WIDE), height: px(18), ..default() })).id();
-        for (n, left) in [0.0, 90.0, 190.0].into_iter().enumerate() {
+        let row = commands.spawn((ChildOf(into), Line(i), Node { width: px(WIDE), height: px(18), ..default() })).id();
+        for (n, left) in [0.0, 84.0, 164.0].into_iter().enumerate() {
             commands.spawn((ChildOf(row), Row(i, n), Text::new(""), font(13.0), TextColor(muted()), Node { position_type: PositionType::Absolute, left: px(left), ..default() }));
         }
     }
@@ -133,13 +142,19 @@ fn bars(
     }
 }
 
-fn words(last: Res<Last>, mut head: Query<&mut Text, (With<Head>, Without<Foot>, Without<Row>)>, mut foot: Query<&mut Text, (With<Foot>, Without<Row>)>, mut rows: Query<(&Row, &mut Text, &mut TextColor)>) {
+fn words(last: Res<Last>, mut lines: Query<(&Line, &mut Node)>, mut head: Query<&mut Text, (With<Head>, Without<Foot>, Without<Row>)>, mut foot: Query<&mut Text, (With<Foot>, Without<Row>)>, mut rows: Query<(&Row, &mut Text, &mut TextColor)>) {
     let Some(waves) = last.0.as_ref().filter(|_| last.is_changed()) else { return };
     let set = |text: &mut Mut<Text>, to: String| {
         if text.0 != to {
             text.0 = to;
         }
     };
+    for (line, mut node) in &mut lines {
+        let display = if line.0 < waves.rows.len() { Display::Flex } else { Display::None };
+        if node.display != display {
+            node.display = display;
+        }
+    }
     for mut text in &mut head {
         set(&mut text, format!("{} {:.1} m away   {:.0} ms   1/{:.0} speed", waves.what, waves.far, waves.now, waves.slow));
     }
@@ -151,7 +166,9 @@ fn words(last: Res<Last>, mut head: Query<&mut Text, (With<Head>, Without<Foot>,
             1 => format!("{:.0} dB", db.round() + 0.0),
             _ => name.to_string(),
         }));
-        paint.set_if_neq(TextColor(if one.is_some_and(|r| r.1 <= waves.now) { gold() } else { muted() }));
+        // White while the ear flashes, then gold.
+        let since = one.map_or(-1.0, |r| waves.now - r.1);
+        paint.set_if_neq(TextColor(if since < 0.0 { muted() } else if since < 12.0 { pearl() } else { gold() }));
     }
     for mut text in &mut foot {
         set(&mut text, tail_said(waves));

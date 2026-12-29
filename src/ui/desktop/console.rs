@@ -74,8 +74,8 @@ const COMMANDS: [Command; 28] = [
     command("sens", "[0.3 to 2.5]", "mouse sensitivity"),
     command("volume", "[0 to 100]", "how loud it is"),
     Command {
-        more: "sound see: watch every sound spread, 40 times slowed; see step, see splash for just one kind\n  sound clap: clap once, sound off: stop showing\n  sound ear: listen from this spot and walk about; sound ear off\n  sound room: an empty room with three walls to try it in, spawn leads home",
-        ..command("sound", "<see | clap | ear | room | off | new | old> [...]", "see a sound spread; or the new and old sounds of nature")
+        more: "sound see: watch every sound spread, 40 times slowed; see step, see splash for just one kind\n  sound clap: clap once, sound off: stop showing\n  sound beat: something claps here again and again, walk about and listen; sound beat off\n  sound old echo, sound new echo: without and with the walls\n  sound ear: listen from this spot and walk about; sound ear off\n  sound room: an empty room with three walls to try it in, spawn leads home",
+        ..command("sound", "<see | clap | beat | ear | room | off | new | old> [...]", "see a sound spread; or the new and old sounds of nature")
     },
     command("fps", "[on | off]", "how many frames a second; on shows it top right"),
     command("depth", "<on | off>", "paint only what is in front, or all of it as before: compare with fps on"),
@@ -121,7 +121,7 @@ const POINTS: [(&str, f32); 16] = [
 ];
 
 /// What the sound engine makes: how one says it, its switch, and what is said back.
-const SOUNDS: [(&[&str], &str); 8] = [
+const SOUNDS: [(&[&str], &str); 10] = [
     (&["rain"], "nature_rain"),
     (&["roof", "tent"], "nature_roof"),
     (&["wind"], "nature_wind"),
@@ -130,6 +130,8 @@ const SOUNDS: [(&[&str], &str); 8] = [
     (&["waterfall", "fall", "falls"], "nature_fall"),
     (&["brook", "stream", "river"], "nature_brook"),
     (&["sea", "waves", "ocean"], "nature_sea"),
+    (&["things", "knocks"], "nature_things"),
+    (&["echo", "echoes", "space"], "real_space"),
 ];
 
 type Said = Result<String, String>;
@@ -417,6 +419,8 @@ impl Desk<'_> {
                     (Some("see"), Some("off")) | (Some("off"), _) => Some((SoundView::Off, "Sound is only heard again.")),
                     (Some("see"), only) => Some((SoundView::See { only: only.map(str::to_string) }, "Now you see it, 40 times slowed. sound clap makes one.")),
                     (Some("clap"), _) => Some((SoundView::Clap, "Clap.")),
+                    (Some("beat"), Some("off")) => Some((SoundView::Beat { here: false }, "It claps no more.")),
+                    (Some("beat"), _) => Some((SoundView::Beat { here: true }, "It goes on clapping here. Walk round a corner, through a door. sound beat off ends it.")),
                     (Some("ear"), Some("off")) => Some((SoundView::Ear { here: false }, "You listen with your own ears.")),
                     (Some("ear"), _) => Some((SoundView::Ear { here: true }, "It is heard from this spot now. sound ear off ends it.")),
                     _ => None,
@@ -566,7 +570,7 @@ impl Desk<'_> {
             "weather" => some(&["rain", "fog", "clouds", "wind", "clear", "auto"]),
             "speed" => some(&["1", "2", "5"]),
             "pos" | "fps" | "depth" => some(&["on", "off"]),
-            "sound" => ["see", "clap", "ear", "room", "off"].iter().map(|w| w.to_string()).chain(["new", "old"].iter().flat_map(|how| std::iter::once(how.to_string()).chain(SOUNDS.iter().map(move |(names, _)| format!("{how} {}", names[0]))))).collect(),
+            "sound" => ["see", "clap", "beat", "ear", "room", "off"].iter().map(|w| w.to_string()).chain(["new", "old"].iter().flat_map(|how| std::iter::once(how.to_string()).chain(SOUNDS.iter().map(move |(names, _)| format!("{how} {}", names[0]))))).collect(),
             "tp" => self.marks_here().chain(self.here.places.keys()).cloned().collect(),
             "unmark" => self.marks_here().cloned().collect(),
             "travel" => self.areas.keys().cloned().collect(),

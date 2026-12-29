@@ -1,7 +1,7 @@
 //! What [`rays`](crate::rays) found, made audible: the time a sound takes, the dullness round a corner, single echoes from
 //! where they bounce, and the tail of the place. Everything glides; memory is only asked for on the game's side.
 use crate::dsp::{lerp, BLOCK, TAU};
-use crate::rays::{Heard, Room, AIR, ECHOES};
+use crate::rays::{Heard, Room, AIR, ECHOES, WATER};
 
 /// One way to the ear, as the mixer needs it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -19,6 +19,20 @@ pub struct Paths {
     pub(crate) direct: Leg,
     pub(crate) echoes: [Leg; ECHOES],
     pub(crate) count: usize,
+}
+
+impl Paths {
+    /// As a diver hears it: four times as soon, dull, and from nowhere in particular, for sound under water comes to
+    /// both ears at once. `source` says whether what sounds is under water as well; hardly anything gets through the surface.
+    pub fn under_water(mut self, source: bool) -> Self {
+        let through = if source { [0.9, 0.35, 0.08] } else { [0.22, 0.07, 0.008] };
+        for l in std::iter::once(&mut self.direct).chain(&mut self.echoes) {
+            l.delay *= AIR / WATER;
+            l.from = [0.0, 1.0, 0.0];
+            l.keeps = std::array::from_fn(|b| l.keeps[b] * through[b]);
+        }
+        self
+    }
 }
 
 impl From<&Heard> for Paths {
