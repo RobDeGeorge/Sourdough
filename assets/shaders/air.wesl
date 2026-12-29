@@ -162,7 +162,9 @@ fn in_tower(drawn: vec3<f32>) -> bool {
 
 // The cellar under the tower, seen from the middle of the tower's floor: `BOX` in src/world/cellar.rs.
 const CELLAR: array<vec3<f32>, 2> = array<vec3<f32>, 2>(vec3<f32>(-5.0, -4.3, -3.0), vec3<f32>(5.8, -0.1, 12.4));
-// 0 without a cellar, else 1, how many thirds its hatch is open, and behind the point its lamp: `Bounce` in src/world/cellar.rs.
+// Where the rock comes higher than -1, x and z: `HIGH` there. Beside that lies open land.
+const CELLAR_HIGH: vec4<f32> = vec4<f32>(-2.1, -1.2, 4.7, 8.2);
+// 0 with nobody looking into the cellar, else 1, how many thirds its hatch is open, and behind the point its lamp: `Bounce` in src/world/cellar.rs.
 fn cellar_says() -> f32 { return air.house_up.w - select(0.0, 16.0, air.house_up.w >= 16.0); }
 
 fn from_hatch(drawn: vec3<f32>) -> vec3<f32> {
@@ -172,7 +174,9 @@ fn from_hatch(drawn: vec3<f32>) -> vec3<f32> {
 fn in_cellar(drawn: vec3<f32>) -> bool {
     if cellar_says() == 0.0 { return false; }
     let p = from_hatch(drawn);
-    return all(p > CELLAR[0]) && all(p < CELLAR[1]);
+    // At the hatch the undersides of its lid and collar, 4 to 12 cm under the floor, are the cellar's too.
+    if p.y > -0.2 && p.y < -0.05 && dot(p.xz, p.xz) < 0.36 { return true; }
+    return all(p > CELLAR[0]) && all(p < CELLAR[1]) && (p.y < -1.0 || (all(p.xz > CELLAR_HIGH.xy) && all(p.xz < CELLAR_HIGH.zw)));
 }
 
 // Which room a place is in, or -1 outdoors: `room_at` in src/world/indoors.rs.

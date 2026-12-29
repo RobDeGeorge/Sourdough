@@ -43,6 +43,9 @@ const FLOOR: f32 = -3.65;
 const BOX: (Vec3, Vec3) = (Vec3::new(-5.0, -4.3, -3.0), Vec3::new(5.8, -0.10, 12.4));
 /// Over the rock everywhere but at the shaft.
 const ROOF: f32 = -0.50;
+/// Above the first of these the rock lies only between the others, x and z: beside that the open land comes down to -0.87.
+const LOW: f32 = -1.0;
+const HIGH: (Vec2, Vec2) = (Vec2::new(-2.1, -1.2), Vec2::new(4.7, 8.2));
 /// The hole in the flags, and what is taken out of the land and the slate under them.
 const HOLE: f32 = 0.405;
 const WIDER: f32 = 0.56;
@@ -125,7 +128,7 @@ pub(super) struct Den {
     pub looked_into: bool,
 }
 
-/// For the shaders, `house_up.w` in air.wesl: 0 without a cellar, else 1, how many thirds the hatch is open, and behind the
+/// For the shaders, `house_up.w` in air.wesl: 0 while nobody looks into it, else 1, how many thirds the hatch is open, and behind the
 /// point how bright the lamp burns.
 #[derive(Resource, Default, PartialEq)]
 pub(super) struct Bounce(pub f32);
@@ -139,7 +142,7 @@ impl Den {
 
 /// Whether a place, seen from the middle of the tower's floor, is down there.
 pub(super) fn holds(at: Vec3) -> bool {
-    at.cmpge(BOX.0).all() && at.cmple(BOX.1).all()
+    at.cmpge(BOX.0).all() && at.cmple(BOX.1).all() && (at.y < LOW || at.xz().cmpge(HIGH.0).all() && at.xz().cmple(HIGH.1).all())
 }
 
 pub struct CellarPlugin;
@@ -162,7 +165,7 @@ impl Plugin for CellarPlugin {
                     set_down.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)),
                     tend.after(super::seats::Choosing).before(Noticing).run_if(in_state(AppState::Playing)),
                     climb.after(MoveSystems).after(IntentSystems).before(CameraSystems).run_if(in_state(AppState::Playing)),
-                    (slide, show, show_floor.after(show), glow, drips).run_if(in_state(AppState::Playing)),
+                    (slide, show, show_floor.after(show), glow.after(show), drips).run_if(in_state(AppState::Playing)),
                 ),
             );
     }
@@ -334,7 +337,7 @@ fn set_down(
             }
         }
     }
-    let whole = commands.spawn((InArea, Cellar, Name::new("Cellar"), super::rain::Shelter(BOX.0, BOX.1), Switch::new("cellar"), Transform::from_translation(middle), Visibility::default())).id();
+    let whole = commands.spawn((InArea, Cellar, Name::new("Cellar"), super::rain::Shelter(BOX.0, BOX.1.with_y(LOW)), Switch::new("cellar"), Transform::from_translation(middle), Visibility::default())).id();
     if let Some(slate) = slate {
         commands.spawn((Name::new("Cellar_Slates"), Mesh3d(meshes.add(ring(0.47, 1.97))), MeshMaterial3d(slate), Transform::from_xyz(0.0, -0.035, 0.0), NotShadowCaster, InFloor, ChildOf(whole)));
     }
@@ -612,19 +615,21 @@ fn show_floor(area: Res<CurrentArea>, den: Res<Den>, ajar: Res<super::doors::Aja
     }
 }
 
-fn show(way: Res<Way>, mut den: ResMut<Den>, whole: Query<&Transform, (With<Cellar>, Without<PlayerCamera>)>, switches: Res<Switches>, area: Res<CurrentArea>, eye: Single<(&Transform, &mut Projection), With<PlayerCamera>>, mut deep: Query<&mut Visibility, With<Deep>>, mut far: Local<Option<f32>>) {
+fn show((way, portals): (Res<Way>, Res<super::see_through::Portals>), mut den: ResMut<Den>, whole: Query<&Transform, (With<Cellar>, Without<PlayerCamera>)>, switches: Res<Switches>, area: Res<CurrentArea>, eye: Single<(&Transform, &mut Projection), With<PlayerCamera>>, mut deep: Query<&mut Visibility, With<Deep>>, mut far: Local<Option<f32>>) {
     let (eye, mut lens) = eye.into_inner();
     if let (Ok(whole), Some(at)) = (whole.single(), &den.at)
         && *at != whole.translation
     {
         den.at = Some(whole.translation);
     }
+    // With one down there and one elsewhere, each place is seen from the other.
+    let through = portals.0.iter().all(Option::is_some) && den.at.is_some_and(|middle| portals.0.iter().flatten().any(|p| holds(p.at - middle)));
     let (visited, looked_into) = match den.at.filter(|_| switches.on("cellar")) {
         Some(middle) => {
             let at = eye.translation - middle;
             // On the ladder one is between the two.
             let under = holds(at) || at.y < 0.0 && at.y > BOX.0.y && at.xz().length() < 0.6;
-            (under, under || way.open > 0.0 && (-0.2..12.0).contains(&at.y) && area.room_at(eye.translation) == Some(super::TOWER))
+            (under, under || through || way.open > 0.0 && (-0.2..12.0).contains(&at.y) && area.room_at(eye.translation) == Some(super::TOWER))
         }
         None => (false, false),
     };
@@ -635,10 +640,11 @@ fn show(way: Res<Way>, mut den: ResMut<Den>, whole: Query<&Transform, (With<Cell
         seen.set_if_neq(if looked_into { Visibility::Inherited } else { Visibility::Hidden });
     }
     // Rock all round: nothing further off than the tower's top can be seen, so nothing further is drawn.
-    if visited != far.is_some()
+    let near = visited && !through;
+    if near != far.is_some()
         && let Projection::Perspective(lens) = &mut *lens
     {
-        if visited {
+        if near {
             *far = Some(lens.far);
             lens.far = 34.0;
         } else if let Some(was) = far.take() {
@@ -649,7 +655,8 @@ fn show(way: Res<Way>, mut den: ResMut<Den>, whole: Query<&Transform, (With<Cell
 
 /// The rock gives back what the lamp there has.
 fn glow(den: Res<Den>, way: Res<Way>, switches: Res<Switches>, lamps: Query<&StandingLamp>, mut bounce: ResMut<Bounce>) {
-    let there = den.at.is_some() && switches.on("cellar");
+    // Nobody asks about a cellar that nobody sees.
+    let there = den.looked_into && switches.on("cellar");
     let lit = lamps.iter().find(|l| l.name() == LAMP).map_or(0.0, |l| l.lit);
     // In steps: all paints are told of each.
     bounce.set_if_neq(Bounce(if there { 1.0 + (way.open * 3.0).round() + (lit * 4.0).round() / 4.0 * 0.99 } else { 0.0 }));
@@ -692,6 +699,8 @@ mod tests {
             }
             assert!(last.distance(points[4].1) < 1e-3);
         }
+        // Open ground beside the tower, in the hollows there.
+        assert!(!holds(Vec3::new(-3.8, -0.8, 9.0)) && !holds(Vec3::new(5.0, -0.8, 4.0)));
         assert!(holds(DOWN[4].1) && !holds(UP[4].1) && !holds(Vec3::new(0.0, 0.2, 0.0)));
     }
 
