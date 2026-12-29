@@ -32,6 +32,7 @@ const AIR_RATE: f32 = 20.0;
 #[derive(Resource, Default)]
 struct GroundMap {
     amounts: HashMap<IVec2, Vec4>,
+    /// Where the sea can meet the land, from the lowest tide to the highest.
     shore: Vec<Vec3>,
 }
 
@@ -68,12 +69,13 @@ fn survey(
             Some(VertexAttributeValues::Unorm16x4(c)) => c.iter().map(|c| Vec4::from(c.map(|v| v as f32 / 65535.0))).collect(),
             _ => continue,
         };
-        let mut shore: HashMap<IVec2, Vec3> = default();
+        let mut shore: HashMap<IVec3, Vec3> = default();
         for (p, c) in points.iter().zip(colors) {
             let p = Vec3::from(*p);
             map.amounts.insert((p.xz() / SQUARE).round().as_ivec2(), c);
-            if (p.y - sea).abs() < 0.3 {
-                shore.insert((p.xz() / 3.0).round().as_ivec2(), p);
+            if (p.y - sea).abs() < 0.9 {
+                let square = (p.xz() / 3.0).round().as_ivec2();
+                shore.insert(square.extend(((p.y - sea) / 0.3).round() as i32), p);
             }
         }
         map.shore.extend(shore.values());
@@ -98,6 +100,7 @@ fn air(
     labs: Query<&Transform, (With<super::lab::Lab>, Without<PlayerCamera>)>,
     switches: Res<Switches>,
     space: SpatialQuery,
+    tides: Sea,
     mut wait: Local<f32>,
     mut ui: MessageWriter<ToUi>,
 ) {
@@ -108,11 +111,15 @@ fn air(
     *wait = 1.0 / AIR_RATE;
     // Surf comes from the whole shore at once; the near part leads.
     let (mut sum, mut lean, mut sea) = (0.0, Vec3::ZERO, 0.0f32);
-    for at in &map.shore {
+    let level = tides.level().unwrap_or(0.0);
+    let mut nearest = None;
+    for at in map.shore.iter().filter(|at| (at.y - level).abs() < 0.3) {
         let (gain, way) = heard(&ear, *at, 9.0);
         sum += gain;
         lean += gain * Vec3::from(way);
-        sea = sea.max(gain);
+        if gain > sea {
+            (sea, nearest) = (gain, Some(*at));
+        }
     }
     let fires = area.layout.lights.iter().filter(|l| l.embers > 0);
     let (fire, fire_way) = fires
@@ -133,13 +140,17 @@ fn air(
         .map(|c| c.y)
         .sum::<f32>()
         / 16.0;
-    let above = here.y - map.shore.first().map_or(here.y, |p| p.y);
+    let above = if map.shore.is_empty() { 0.0 } else { here.y - area.def.water_level_y.unwrap_or(here.y) };
     let crickets = turf.powf(1.5) * (1.0 - sea).max(0.0).powi(2) * (1.0 - (above - 9.0) / 12.0).clamp(0.0, 1.0);
     let hard = now.as_ref().map_or(0.0, |n| n.weather.rain);
     // They sit out the rain.
     let crickets = crickets * now.map_or(1.0, |n| 0.12 + 0.88 * n.dark()) * (1.0 - hard);
     let (open, roof) = if hard > 0.0 { overhead(&space, here) } else { (1.0, 0.0) };
+    let (wave_due, wave) = nearest.map_or((f32::INFINITY, 0.0), |at| tides.next_crest(at));
     ui.write(ToUi::Air {
+        wave_due,
+        wave,
+        gale: super::wind::gale(),
         crickets,
         // Fading over the last metre by the open door.
         indoors: area.room_at(here).map_or(0.0, |_| {

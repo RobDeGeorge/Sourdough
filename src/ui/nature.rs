@@ -4,7 +4,7 @@
 //! the place ours has. Every sound has a switch of its own, `nature_rain` and so on; without it, ours is heard as before.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::{Acquire, Relaxed, Release}};
 
 use nature_sound::{Bank, Config, Control, Listener, Mixer, Motion, Place, Rain, RainOn, Sound, SoundId, Space, Step, Surface, Wind, engine, packs};
 use web_audio_api::context::BaseAudioContext;
@@ -26,6 +26,8 @@ pub struct Takes {
     pub fire: bool,
     pub steps: bool,
     pub fall: bool,
+    pub brook: bool,
+    pub sea: bool,
 }
 
 impl Takes {
@@ -37,6 +39,8 @@ impl Takes {
             fire: switches.on("nature_fire"),
             steps: switches.on("nature_steps"),
             fall: switches.on("nature_fall"),
+            brook: switches.on("nature_brook"),
+            sea: switches.on("nature_sea"),
         }
     }
 
@@ -90,20 +94,41 @@ const OVER: u8 = 0;
 const SILENT: u8 = 1;
 const HEARD: u8 = 2;
 
+/// What a voice is told while it goes on. Numbers with a point travel as their bits.
+#[derive(Default)]
+struct Told {
+    state: AtomicU8,
+    rough: AtomicU32,
+    /// Counts up when the two below hold another wave.
+    waves: AtomicU32,
+    due: AtomicU32,
+    size: AtomicU32,
+}
+
 struct Going {
     voice: wild_sound::Voice,
-    state: Arc<AtomicU8>,
+    told: Arc<Told>,
+    waves: u32,
 }
 
 impl AudioWorkletProcessor for Going {
-    type ProcessorOptions = (wild_sound::Voice, Arc<AtomicU8>);
+    type ProcessorOptions = (wild_sound::Voice, Arc<Told>);
 
-    fn constructor((voice, state): Self::ProcessorOptions) -> Self {
-        Self { voice, state }
+    fn constructor((voice, told): Self::ProcessorOptions) -> Self {
+        Self { voice, told, waves: 0 }
     }
 
     fn process<'a, 'b>(&mut self, _: &'b [&'a [&'a [f32]]], to: &'b mut [&'a mut [&'a mut [f32]]], _: AudioParamValues<'b>, _: &'b AudioWorkletGlobalScope) -> bool {
-        let state = self.state.load(Relaxed);
+        let state = self.told.state.load(Relaxed);
+        let waves = self.told.waves.load(Acquire);
+        let number = |of: &AtomicU32| f32::from_bits(of.load(Relaxed)) as f64;
+        self.voice.rough(number(&self.told.rough));
+        if waves != self.waves {
+            self.waves = waves;
+            if state == HEARD {
+                self.voice.wave(number(&self.told.due), number(&self.told.size));
+            }
+        }
         if let [left, right] = &mut *to[0] {
             if state == HEARD {
                 self.voice.render(left, right);
@@ -119,30 +144,56 @@ impl AudioWorkletProcessor for Going {
 /// A steady voice of `vendor/wild-sound` that plays into one of our beds, which says where it is and how loud.
 pub struct Steady {
     into: GainNode,
-    state: Arc<AtomicU8>,
+    told: Arc<Told>,
+    /// When the last wave had its crest here, by the clock of the sound.
+    crest: f64,
 }
 
 impl Steady {
     pub fn new(ctx: &impl BaseAudioContext, voices: &wild_sound::Voices, kind: wild_sound::Kind, seed: u32, loud: f32, to: &dyn AudioNode) -> Option<Self> {
-        let state = Arc::new(AtomicU8::new(SILENT));
-        let options = AudioWorkletNodeOptions { number_of_inputs: 0, number_of_outputs: 1, output_channel_count: vec![2], parameter_data: Default::default(), processor_options: (voices.voice(kind, seed)?, state.clone()), audio_node_options: Default::default() };
+        let told = Arc::new(Told { state: SILENT.into(), ..Default::default() });
+        let options = AudioWorkletNodeOptions { number_of_inputs: 0, number_of_outputs: 1, output_channel_count: vec![2], parameter_data: Default::default(), processor_options: (voices.voice(kind, seed)?, told.clone()), audio_node_options: Default::default() };
         let node = AudioWorkletNode::new::<Going>(ctx, options);
         let into = ctx.create_gain();
         into.gain().set_value(loud);
         node.connect(&into);
         into.connect(to);
-        Some(Self { into, state })
+        Some(Self { into, told, crest: f64::NEG_INFINITY })
     }
 
     /// Nothing is worked out for what nobody hears.
     pub fn heard(&self, yes: bool) {
-        self.state.store(if yes { HEARD } else { SILENT }, Relaxed);
+        self.told.state.store(if yes { HEARD } else { SILENT }, Relaxed);
+    }
+
+    /// The next wave, told again and again as it comes nearer: it is passed on once, when it is close enough to know it well.
+    pub fn sea(&mut self, now: f64, due: f32, size: f32, gale: f32) {
+        self.told.rough.store(gale.to_bits(), Relaxed);
+        let crest = now + due as f64;
+        // Whoever walks round a headland hears other waves; never two at once.
+        if due > 3.0 || crest - self.crest < 4.0 {
+            return;
+        }
+        self.crest = crest;
+        self.told.due.store(due.to_bits(), Relaxed);
+        self.told.size.store(size.to_bits(), Relaxed);
+        self.told.waves.fetch_add(1, Release);
+    }
+}
+
+#[cfg(test)]
+impl Steady {
+    /// Into a sound that is written to a file: a wave with its crest `due` seconds after it is told.
+    fn tell(told: &Told, due: f32, size: f32) {
+        told.due.store(due.to_bits(), Relaxed);
+        told.size.store(size.to_bits(), Relaxed);
+        told.waves.fetch_add(1, Release);
     }
 }
 
 impl Drop for Steady {
     fn drop(&mut self) {
-        self.state.store(OVER, Relaxed);
+        self.told.state.store(OVER, Relaxed);
         self.into.disconnect();
     }
 }
@@ -213,9 +264,9 @@ impl Nature {
         let roof = Rain { intensity: a.roof, drips: 0.3, on: RainOn::Roof };
         go_on(&mut self.control, &mut self.roof, Sound::Rain(roof), everywhere(ROOF * (a.roof * 4.0).min(1.0) * times("roof"), 0.6 * i), a.roof);
         let blows = a.wind.clamp(0.0, 1.0);
-        // How hard it blows is loud enough by itself.
+        // How hard it blows makes it louder by itself, and more than ours.
         let wind = Wind { strength: blows, gusts: 0.6, whistle: 0.10 * blows, leaves: 0.35 * a.grass };
-        go_on(&mut self.control, &mut self.wind, Sound::Wind(wind), everywhere(WIND * (blows * 8.0).min(1.0) * times("wind"), 0.8 * i), blows);
+        go_on(&mut self.control, &mut self.wind, Sound::Wind(wind), everywhere(WIND * (2.1 - 1.2 * blows) * (blows * 8.0).min(1.0) * times("wind"), 0.8 * i), blows);
     }
 
     /// Whether it knows this step. Slides are still ours.
@@ -247,7 +298,7 @@ impl Nature {
         let step = Step {
             surface,
             wet,
-            force: if foot.landed { 1.0 } else { (0.38 + foot.speed * 0.045).min(0.9) },
+            force: if foot.landed { 1.0 } else { (0.40 + foot.speed * 0.025).min(0.7) },
             pace: (88.0 + foot.speed * 12.0).clamp(50.0, 175.0),
             motion: if foot.landed { Motion::Land } else { Motion::Walk },
             cloth: 0.25,
@@ -265,10 +316,10 @@ impl Nature {
 }
 
 /// How loud each is, set beside ours (`side_by_side` below).
-const RAIN: f32 = 0.26;
+const RAIN: f32 = 0.21;
 const ROOF: f32 = 0.30;
 const WIND: f32 = 0.13;
-const STEPS: f32 = 0.13;
+const STEPS: f32 = 0.16;
 
 /// Begun the first time that there is any of it; after that it only falls silent, and costs nothing then.
 fn go_on(control: &mut Control, id: &mut Option<SoundId>, sound: Sound, place: Place, much: f32) {
@@ -290,7 +341,7 @@ mod tests {
     use web_audio_api::context::OfflineAudioContext;
 
     const RATE: usize = 48000;
-    const ALL: Takes = Takes { rain: true, roof: true, wind: true, fire: true, steps: true, fall: true };
+    const ALL: Takes = Takes { rain: true, roof: true, wind: true, fire: true, steps: true, fall: true, brook: true, sea: true };
 
     fn storm() -> Air {
         Air { facing: [0.0, 0.0, -1.0], sea_way: [1.0, 0.0, 0.0], sea: 0.3, wind: 0.8, grass: 0.8, rain: 1.0, roof: 0.6, fire: 0.8, fire_way: [0.6, -0.4, -0.7], ..Default::default() }
@@ -345,6 +396,11 @@ mod tests {
             ("wind-calm", Air { wind: 0.25, grass: 0.8, ..quiet }),
             ("wind-strong", Air { wind: 0.9, grass: 0.8, ..quiet }),
             ("fire", Air { fire: 0.8, ..quiet }),
+            ("brook-near", Air { brook: 0.8, brook_way: [0.5, -0.5, -0.7], brook_wide: 0.3, ..quiet }),
+            ("brook-far", Air { brook: 0.15, brook_way: [0.5, -0.5, -0.7], brook_wide: 0.3, ..quiet }),
+            ("sea-near", Air { sea: 0.9, sea_wide: 0.6, ..quiet }),
+            ("sea-far", Air { sea: 0.15, sea_wide: 0.3, ..quiet }),
+            ("sea-gale", Air { sea: 0.9, sea_wide: 0.6, gale: 1.0, ..quiet }),
             // As `brook.rs` says it: at its foot, and 10, 20 and 40 metres off.
             ("fall-0", Air { fall: 0.80, fall_way: [0.5, 0.0, -0.86], ..quiet }),
             ("fall-10", Air { fall: 0.29, fall_way: [0.5, 0.0, -0.86], ..quiet }),
@@ -368,11 +424,20 @@ mod tests {
                 s
             };
             for (name, air) in beds {
-                let mut s = new(9.0);
-                s.air(air);
-                // Our fire's cracks are thrown one by one.
-                for n in 0..220 {
+                let long = if name.starts_with("sea") { 32.0 } else { 9.0 };
+                let mut s = new(long);
+                s.air(Air { wave_due: f32::INFINITY, ..air });
+                // Our fire's cracks and our surf are thrown one by one.
+                for n in 0..(long / 0.04) as usize - 5 {
                     s.tick(n as f64 * 0.04);
+                }
+                if name.starts_with("sea")
+                    && let Some(sea) = s.its.get("sea")
+                {
+                    for (n, size) in [0.9f32, 0.75, 1.05, 0.8].into_iter().enumerate() {
+                        let told = sea.told.clone();
+                        s.ctx.suspend_sync(0.5 + n as f64 * 7.5, move |_| Steady::tell(&told, 2.9, size));
+                    }
                 }
                 write(&format!("{name}-{whose}"), s);
             }

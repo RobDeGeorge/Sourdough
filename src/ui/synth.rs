@@ -40,6 +40,10 @@ pub struct Air {
     /// How hard it rains round about, and on a roof close overhead.
     pub rain: f32,
     pub roof: f32,
+    /// The next crest at the nearest shore: in how many seconds, and how big; and how rough the sea is.
+    pub wave_due: f32,
+    pub wave: f32,
+    pub gale: f32,
 }
 
 /// What `ToUi::Engine` says.
@@ -163,10 +167,9 @@ pub struct Synth<C: BaseAudioContext> {
     takes: Takes,
     nature: Option<Nature>,
     voices: Option<wild_sound::Voices>,
-    its_fire: Option<Steady>,
-    its_fall: Option<Steady>,
-    /// Where a fall goes in, and what ours is made of.
-    falling: Option<(GainNode, GainNode)>,
+    pub(super) its: HashMap<&'static str, Steady>,
+    /// Beds that can be the engine's: where its voice goes in, and all that ours is made of.
+    parts: HashMap<&'static str, (Rc<GainNode>, Rc<GainNode>)>,
     pan: Option<AudioParam>,
     crack: f64,
     crickets: Vec<Cricket>,
@@ -232,11 +235,15 @@ pub const HUMS: [(&str, f32, bool); 5] = [("forge", 0.30, true), ("coals", 0.16,
 /// How loud the pan is with one's nose in it: over the fire where the fire has least, from 3000 up.
 const PAN: f32 = 1.8;
 
-/// The engine's waterfall and fire, and how loud they go into the places of ours: set beside them (`side_by_side` in nature.rs).
+/// The engine's waters and fire, and how loud they go into the places of ours: set beside them (`side_by_side` in nature.rs).
 pub const FALL: wild_sound::Kind = wild_sound::Kind::Falls { flow: 0.55, height: 0.6 };
 pub const LOGS: wild_sound::Kind = wild_sound::Kind::Fire { size: 0.8, crackle: 0.4, over: 5.0 };
-const FALL_LOUD: f32 = 1.0;
-const LOGS_LOUD: f32 = 1.5;
+pub const BROOK: wild_sound::Kind = wild_sound::Kind::Brook { flow: 0.4, depth: 0.3 };
+pub const SEA: wild_sound::Kind = wild_sound::Kind::Sea { foam: 0.6 };
+const FALL_LOUD: f32 = 0.79;
+const BROOK_LOUD: f32 = 0.61;
+const SEA_LOUD: f32 = 0.87;
+const LOGS_LOUD: f32 = 1.32;
 
 /// How loud rain is in the open, and on the roof over you.
 const RAIN: f32 = 0.30;
@@ -379,9 +386,8 @@ impl<C: BaseAudioContext> Synth<C> {
             takes: Takes::default(),
             nature: None,
             voices: None,
-            its_fire: None,
-            its_fall: None,
-            falling: None,
+            its: HashMap::new(),
+            parts: HashMap::new(),
             fire: Rc::new(fire),
             pan: None,
             crack: 0.0,
@@ -565,16 +571,24 @@ impl<C: BaseAudioContext> Synth<C> {
         input
     }
 
+    /// A bed that the engine can fill instead: gives where ours goes in.
+    fn shared(&mut self, name: &'static str) -> Rc<GainNode> {
+        let (into, ours) = (Rc::new(self.bed(name)), Rc::new(self.gain(1.0)));
+        ours.connect(&*into);
+        self.parts.insert(name, (into, ours.clone()));
+        ours
+    }
+
     /// All that never stops.
     fn steady(&mut self) {
         // Surf: a low body, and waves that break and hiss away.
-        let sea = self.bed("sea");
-        chain(&[&self.pink(0.6), &self.filter(Highpass, 90.0, 0.7), &self.filter(Lowpass, 420.0, 0.7), &self.gain(0.5), &sea]);
+        let sea = self.shared("sea");
+        chain(&[&self.pink(0.6), &self.filter(Highpass, 90.0, 0.7), &self.filter(Lowpass, 420.0, 0.7), &self.gain(0.5), &*sea]);
         let (wash, bright) = (self.gain(0.1), self.filter(Lowpass, 900.0, 0.7));
-        chain(&[&self.pink(1.0), &self.filter(Highpass, 160.0, 0.7), &bright, &wash, &sea]);
+        chain(&[&self.pink(1.0), &self.filter(Highpass, 160.0, 0.7), &bright, &wash, &*sea]);
         // Foam: every breaker hisses, and the sand goes on drinking after it.
         let foam = self.gain(0.012);
-        chain(&[&self.noise(0.9), &self.filter(Bandpass, 4600.0, 0.45), &foam, &sea]);
+        chain(&[&self.noise(0.9), &self.filter(Bandpass, 4600.0, 0.45), &foam, &*sea]);
         self.surf = Some(Surf { wash: wash.gain().clone(), bright: bright.frequency().clone(), foam: foam.gain().clone(), next: self.now });
 
         // Wind: two bands of air that slide about.
@@ -608,6 +622,7 @@ impl<C: BaseAudioContext> Synth<C> {
         // Fire: a soft roar and wood that cracks when it feels like it.
         self.fire = Rc::new(self.bed("fire"));
         self.logs.connect(&*self.fire);
+        self.parts.insert("fire", (self.fire.clone(), self.logs.clone()));
         let roar = self.gain(0.5);
         chain(&[&self.pink(0.7), &self.filter(Highpass, 110.0, 0.7), &self.filter(Lowpass, 420.0, 0.7), &roar, &*self.logs]);
         self.wander(roar.gain(), 0.3, 0.7, 0.5);
@@ -619,22 +634,19 @@ impl<C: BaseAudioContext> Synth<C> {
     fn start_waters(&mut self) {
         let talk = AudioBuffer::from(vec![babble(&self.dice, self.ctx.sample_rate(), 11.0, 170.0)], self.ctx.sample_rate());
         // A fall: one steady roar without a note in it, and dull blows where it strikes the pool.
-        let into = self.bed("fall");
-        let fall = self.gain(1.0);
-        fall.connect(&into);
-        chain(&[&self.pink(1.0), &self.filter(Highpass, 520.0, 0.7), &self.gain(0.62), &fall]);
-        chain(&[&self.noise(0.95), &self.filter(Highpass, 1000.0, 0.5), &self.filter(Lowpass, 3600.0, 0.3), &self.gain(0.28), &fall]);
+        let fall = self.shared("fall");
+        chain(&[&self.pink(1.0), &self.filter(Highpass, 520.0, 0.7), &self.gain(0.62), &*fall]);
+        chain(&[&self.noise(0.95), &self.filter(Highpass, 1000.0, 0.5), &self.filter(Lowpass, 3600.0, 0.3), &self.gain(0.28), &*fall]);
         let blows = self.looped(&talk, 0.34);
-        chain(&[&blows, &self.filter(Lowpass, 700.0, 0.7), &self.gain(0.24), &fall]);
-        self.falling = Some((into, fall));
+        chain(&[&blows, &self.filter(Lowpass, 700.0, 0.7), &self.gain(0.24), &*fall]);
         // A stream: a soft rush, and two voices over it that never meet at the same place again.
-        let brook = self.bed("brook");
+        let brook = self.shared("brook");
         let rush = self.filter(Highpass, 560.0, 0.7);
-        chain(&[&self.pink(1.1), &rush, &self.gain(0.34), &brook]);
-        chain(&[&self.noise(0.9), &self.filter(Bandpass, 4200.0, 0.4), &self.gain(0.08), &brook]);
+        chain(&[&self.pink(1.1), &rush, &self.gain(0.34), &*brook]);
+        chain(&[&self.noise(0.9), &self.filter(Bandpass, 4200.0, 0.4), &self.gain(0.08), &*brook]);
         for (pace, loud) in [(1.0, 0.8), (0.713, 0.7)] {
             let voice = self.looped(&talk, pace);
-            chain(&[&voice, &self.gain(loud), &brook]);
+            chain(&[&voice, &self.gain(loud), &*brook]);
         }
     }
 
@@ -825,7 +837,7 @@ impl<C: BaseAudioContext> Synth<C> {
             surf.next = now + self.dice.rand(5.6, 9.2) as f64; // about as often as the swash on the sand
         }
         if now >= self.crack {
-            if self.its_fire.is_none() && self.beds["fire"].now > 0.01 {
+            if !self.its.contains_key("fire") && self.beds["fire"].now > 0.01 {
                 let loud = self.dice.roll().powi(3);
                 let (from, length) = (self.dice.rand(900.0, 3800.0), self.dice.rand(0.006, 0.03) + loud * 0.03);
                 let logs = self.logs.clone();
@@ -902,24 +914,25 @@ impl<C: BaseAudioContext> Synth<C> {
         (self.dice.roll() * 1e9) as u32
     }
 
-    /// The engine's fire and fall into the places of ours, or ours again.
+    /// The engine's fire, fall, brook and sea into the beds of ours, or ours again.
     fn steadies(&mut self) {
-        if (self.takes.fire || self.takes.fall) && self.voices.is_none() {
-            self.voices = wild_sound::Voices::new(self.ctx.sample_rate() as u32).inspect_err(|e| bevy::log::error!("the engine's fire and fall: {e}; ours go on")).ok();
+        let t = self.takes;
+        let all = [("fire", t.fire, LOGS, LOGS_LOUD), ("fall", t.fall, FALL, FALL_LOUD), ("brook", t.brook, BROOK, BROOK_LOUD), ("sea", t.sea, SEA, SEA_LOUD)];
+        if all.iter().any(|a| a.1) && self.voices.is_none() {
+            self.voices = wild_sound::Voices::new(self.ctx.sample_rate() as u32).inspect_err(|e| bevy::log::error!("the engine's waters and fire: {e}; ours go on")).ok();
         }
-        let (one, two) = (self.seed(), self.seed());
-        let voices = self.voices.as_ref();
-        self.its_fire = self.its_fire.take().filter(|_| self.takes.fire);
-        if self.takes.fire && self.its_fire.is_none() {
-            self.its_fire = voices.and_then(|v| Steady::new(&self.ctx, v, LOGS, one, LOGS_LOUD, &*self.fire));
+        for (name, wanted, kind, loud) in all {
+            // Fresh water has no bed before one comes near some.
+            let Some((into, ours)) = self.parts.get(name) else { continue };
+            if !wanted {
+                self.its.remove(name);
+            } else if !self.its.contains_key(name)
+                && let Some(it) = self.voices.as_ref().and_then(|v| Steady::new(&self.ctx, v, kind, self.seed(), loud, &**into))
+            {
+                self.its.insert(name, it);
+            }
+            ours.gain().set_target_at_time(if self.its.contains_key(name) { 0.0 } else { 1.0 }, self.now, 0.2);
         }
-        self.logs.gain().set_target_at_time(if self.its_fire.is_some() { 0.0 } else { 1.0 }, self.now, 0.2);
-        self.its_fall = self.its_fall.take().filter(|_| self.takes.fall);
-        let Some((into, ours)) = &self.falling else { return };
-        if self.takes.fall && self.its_fall.is_none() {
-            self.its_fall = voices.and_then(|v| Steady::new(&self.ctx, v, FALL, two, FALL_LOUD, into));
-        }
-        ours.gain().set_target_at_time(if self.its_fall.is_some() { 0.0 } else { 1.0 }, self.now, 0.2);
     }
 
     pub fn step(&mut self, foot: Foot) {
@@ -979,10 +992,14 @@ impl<C: BaseAudioContext> Synth<C> {
             self.start_waters();
             self.steadies();
         }
-        for (its, much) in [(&self.its_fall, a.fall), (&self.its_fire, a.fire)] {
-            if let Some(its) = its {
-                its.heard(much > 0.002);
+        // The sea is a murmur everywhere.
+        for (name, much) in [("fall", a.fall), ("brook", a.brook), ("fire", a.fire), ("sea", 1.0)] {
+            if let Some(it) = self.its.get(name) {
+                it.heard(much > 0.002);
             }
+        }
+        if let Some(sea) = self.its.get_mut("sea") {
+            sea.sea(self.now, a.wave_due, a.wave, a.gale);
         }
         self.set_bed("fall", a.fall * (1.0 - 0.4 * i) * 0.9, Some((a.fall_way, 0.12 + 0.6 * a.fall)));
         self.set_bed("brook", a.brook * (1.0 - 0.7 * i) * 0.45, Some((a.brook_way, 0.15 + 1.1 * a.brook_wide)));

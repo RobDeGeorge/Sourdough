@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // As the engine's own tools/pack_rust.js, for the sets it has not packed: node tools/pack.js <folder of the engine>
 const fs = require('fs'), zlib = require('zlib'), path = require('path'), NB = 40, OUT = path.join(__dirname, '../packs/');
-const PACKS = { falls: ['falls', 'downpour', 'stream'] };
+const PACKS = { falls: ['falls', 'downpour', 'stream'], sea: ['sea', 'wave'] };
 const u = zlib.gunzipSync(Buffer.from(require(path.resolve(process.argv[2], 'models.js')), 'base64')), hl = u.readUInt32LE(0), head = JSON.parse(u.subarray(4, 4 + hl).toString()), D = u.subarray(4 + hl);
 const num = (f, n) => x => { const b = Buffer.alloc(n); b[f](x); return b; }, u8 = num('writeUInt8', 1), u16 = num('writeUInt16LE', 2), u32 = num('writeUInt32LE', 4), f64 = num('writeDoubleLE', 8);
 for (const p in PACKS) {

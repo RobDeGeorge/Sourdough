@@ -81,8 +81,8 @@ fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<L
         match *event {
             ToUi::Sound { what, gain, way } => say(Say::Play(what, gain, way)),
             ToUi::Foot { what, gain, way, speed, landed, wet } => say(Say::Foot(Foot { what, gain, way, speed, landed, wet })),
-            ToUi::Air { facing, sea, sea_way, sea_wide, fall, fall_way, brook, brook_way, brook_wide, fire, fire_way, pan, wind, grass, crickets, indoors, rain, roof } => {
-                say(Say::Air(Air { facing, sea, sea_way, sea_wide, fall, fall_way, brook, brook_way, brook_wide, fire, fire_way, pan, wind, grass, crickets, indoors, rain, roof }));
+            ToUi::Air { facing, sea, sea_way, sea_wide, fall, fall_way, brook, brook_way, brook_wide, fire, fire_way, pan, wind, grass, crickets, indoors, rain, roof, wave_due, wave, gale } => {
+                say(Say::Air(Air { facing, sea, sea_way, sea_wide, fall, fall_way, brook, brook_way, brook_wide, fire, fire_way, pan, wind, grass, crickets, indoors, rain, roof, wave_due, wave, gale }));
             }
             ToUi::Hum { what, gain, way } => say(Say::Hum(what, gain, way)),
             ToUi::Engine { power, burn, speed, near, way, inside, .. } => say(Say::Engine(Engine { power, burn, speed, near, way, inside })),

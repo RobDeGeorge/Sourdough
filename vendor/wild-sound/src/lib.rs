@@ -19,6 +19,7 @@ use dsp::{BLOCK, Drift, Rng, lerp};
 use maker::{Carriers, Flow, Maker, Opts, WEAVE, Weave};
 
 const FALLS: &[u8] = include_bytes!("../packs/falls.nspk");
+const SEA: &[u8] = include_bytes!("../packs/sea.nspk");
 
 /// What every voice shares: it takes a tenth of a second to make.
 pub struct Voices {
@@ -31,6 +32,10 @@ pub struct Voices {
 pub enum Kind {
     /// White water: the roar of the plunge, the torn sheet above it, and a deep thunder when it is `height`.
     Falls { flow: f64, height: f64 },
+    /// Running water.
+    Brook { flow: f64, depth: f64 },
+    /// The sea on a shore. Between its waves only a murmur: each `wave` it is told of.
+    Sea { foam: f64 },
     /// A fire. Its snaps are held `over` times its own bed at most.
     Fire { size: f64, crackle: f64, over: f64 },
 }
@@ -41,6 +46,8 @@ pub struct Voice {
     maker: Maker,
     layers: Vec<[Flow; 2]>,
     drift: Drift,
+    /// How hard the wind blows on the sea.
+    rough: f64,
     dt: f64,
     /// How loud the bed is, in decibels, and how long it has been listened to.
     bed: f64,
@@ -52,7 +59,7 @@ pub struct Voice {
 impl Voices {
     pub fn new(rate: u32) -> Result<Self, String> {
         let mut bank = Bank::new();
-        for pack in [FALLS, nature_sound::packs::FIRE] {
+        for pack in [FALLS, SEA, nature_sound::packs::FIRE] {
             bank.add(pack).map_err(|e| format!("{e:?}"))?;
         }
         Ok(Self { bank, carriers: Carriers::new(rate as f64) })
@@ -63,6 +70,8 @@ impl Voices {
         // As in the engine: which set a layer is made of, and how its stretches overlap.
         let (names, layers): (&[&str], &[(usize, Weave)]) = match kind {
             Kind::Falls { .. } => (&["falls", "downpour", "stream"], &[(0, long), (0, long), (1, long), (2, long)]),
+            Kind::Brook { .. } => (&["stream", "downpour"], &[(0, Weave { x: 0.5, ..long }), (0, Weave { x: 0.5, ..long }), (1, Weave { x: 0.5, ..long })]),
+            Kind::Sea { .. } => (&["sea", "stream", "wave"], &[(0, Weave { lo: 3.0, hi: 5.0, x: 1.8, ..WEAVE }), (1, WEAVE)]),
             Kind::Fire { .. } => (&["hearth", "fire", "pop"], &[(0, Weave { lo: 3.0, hi: 6.0, ..WEAVE }), (1, Weave { lo: 1.5, hi: 3.8, x: 0.5, sway: 0.06 })]),
         };
         let sets = names.iter().map(|n| self.bank.get(n)).collect::<Option<Vec<_>>>()?;
@@ -71,7 +80,7 @@ impl Voices {
         let mut maker = Maker::new(self.carriers.clone(), sets);
         let layers = layers.iter().map(|&(s, w)| [Flow::new(&mut maker, s, w), Flow::new(&mut maker, s, w)]).collect();
         let drift = Drift::new(&mut rng, sr, 2.5);
-        Some(Voice { kind, rng, maker, layers, drift, dt: BLOCK as f64 / sr, bed: -60.0, heard: 0.0, ready: [[0.0; BLOCK]; 2], pos: BLOCK })
+        Some(Voice { kind, rng, maker, layers, drift, rough: 0.0, dt: BLOCK as f64 / sr, bed: -60.0, heard: 0.0, ready: [[0.0; BLOCK]; 2], pos: BLOCK })
     }
 }
 
@@ -94,6 +103,19 @@ impl Voice {
                 self.flow(3, (1.0 - flow) * 0.35, Opts { pitch: 1.05, ..o });
                 1.7
             }
+            Kind::Brook { flow, depth } => {
+                let d = lerp(1.18, 0.72, depth);
+                self.flow(0, 0.95 - flow * 0.1, Opts { pitch: d, ..o });
+                self.flow(1, (flow - 0.3).max(0.0) * 0.9, Opts { pitch: d * 0.72, rate: 1.1, ..o });
+                self.flow(2, flow * flow * 0.3, Opts { pitch: d * 0.8, lp: 5000.0, ..o });
+                1.8
+            }
+            Kind::Sea { foam } => {
+                let s = self.rolls(1.0);
+                self.flow(0, 0.16 + 0.26 * s, Opts { rate: 0.8, pitch: 1.15 - s * 0.25, ..o });
+                self.flow(1, foam * 0.12, Opts { hp: 2500.0, ..o });
+                1.6
+            }
             Kind::Fire { size, crackle, .. } => {
                 self.flow(0, 0.15 + size * 0.75, Opts { rate: 0.9, pitch: 1.05 - size * 0.25, lp: 1400.0, ..o });
                 self.flow(1, crackle * 1.1, o);
@@ -115,6 +137,40 @@ impl Voice {
         self.ready.iter_mut().flatten().for_each(|v| *v *= trim);
         if let Kind::Fire { over, .. } = self.kind {
             self.hold(over);
+        }
+    }
+
+    /// How big a wave is to the engine, 0..1: its own usual is 0.7.
+    fn rolls(&self, size: f64) -> f64 {
+        (size * (0.5 + 0.4 * self.rough)).clamp(0.0, 1.0)
+    }
+
+    pub fn rough(&mut self, wind: f64) {
+        self.rough = wind.clamp(0.0, 1.0);
+    }
+
+    /// A wave whose crest is at the shore in `due` seconds, `size` of an ordinary one: it is loudest then. As in the engine: the
+    /// breaker, a second one beside it, and the foam that runs up and hisses away. Three seconds of warning are enough.
+    pub fn wave(&mut self, due: f64, size: f64) {
+        let Kind::Sea { foam } = self.kind else { return };
+        const WAVE: usize = 2;
+        let s = self.rolls(size);
+        let n = self.maker.sets[WAVE].len();
+        let r = &mut self.rng;
+        let o = Opts::default();
+        let (rate, pan) = (lerp(1.0, 0.55, s) * r.range(0.85, 1.15), r.bi() * 0.4);
+        let first = self.maker.pick(r, WAVE, n);
+        let dur = self.maker.model(WAVE, first).dur;
+        let begins = (due - self.maker.peak(WAVE, first, 0.0, dur).0 / rate).max(0.0);
+        let breaker = Opts { rate, pitch: lerp(1.2, 0.82, s) * r.range(0.93, 1.07), gain: (0.25 + s * 0.85) * r.range(0.75, 1.1), pan, fin: 0.3, fout: 0.8, ..o };
+        let beside = Opts { rate: rate * 0.9, pitch: r.range(0.85, 1.1), gain: (0.25 + s * 0.6) * r.range(0.6, 1.0), pan: -pan, fin: 0.3, fout: 0.8, ..o };
+        let hiss = Opts { rate: rate * 0.6, pitch: 1.3, hp: 1500.0, gain: foam * (0.25 + s * 0.4), fin: 0.5, fout: 1.3, ..o };
+        let plays = [(first, begins, breaker), (r.below(2.min(n)), begins + r.range(0.3, 1.3), beside), (r.below(2.min(n)), begins + 1.2 / rate, hiss)];
+        for (i, delay, o) in plays {
+            // Wide: other noise in each ear.
+            for side in [-0.93, 0.93] {
+                self.maker.play(&mut self.rng, WAVE, i, 0.0, 99.0, Opts { delay, gain: o.gain * 0.72, pan: (side + o.pan * 0.5).clamp(-0.96, 0.96), ..o });
+            }
         }
     }
 

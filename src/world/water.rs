@@ -162,6 +162,11 @@ impl Sea<'_> {
         self.ponds.flow(self.on_land(p))
     }
 
+    /// The next crest at a place on the shore: in how many seconds, and how big, 1 on an open shore.
+    pub fn next_crest(&self, p: Vec3) -> (f32, f32) {
+        self.surf.next(p.xz() + self.origin.patterns(), self.time.elapsed_secs_wrapped())
+    }
+
     /// Height of the water at a place, waves and all, or `None` where there is none.
     pub fn surface(&self, p: Vec3) -> Option<f32> {
         if let Some((body, level)) = self.here(p)
