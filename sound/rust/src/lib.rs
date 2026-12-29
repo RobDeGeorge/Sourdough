@@ -23,6 +23,8 @@ mod golden;
 mod maker;
 mod mixer;
 pub mod rays;
+mod route;
+pub use route::Paths;
 mod space;
 mod voices;
 
