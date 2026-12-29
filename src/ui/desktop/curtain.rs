@@ -12,6 +12,8 @@ use std::sync::{Arc, Mutex};
 
 use super::keep::Kept;
 use super::{Panel, Tell, unattended};
+use crate::switches::Switches;
+use crate::world::body::Shown;
 use crate::area::{AreaHandles, Lore};
 use crate::messages::ToUi;
 use crate::player::{CameraSystems, PlayerCamera};
@@ -137,6 +139,7 @@ fn look_about(
     mut panel: ResMut<Panel>,
     mut camera: Query<&mut Transform, With<PlayerCamera>>,
     mut tell: MessageWriter<Tell>,
+    (switches, body): (Res<Switches>, Res<Shown>),
 ) {
     let now = time.elapsed_secs();
     for event in events.read() {
@@ -181,7 +184,9 @@ fn look_about(
         curtain.quiet = 0;
         return;
     }
-    if curtain.quiet >= QUIET || late {
+    // Nobody arrives without their body, unless it does not come.
+    let whole = body.whole || !switches.on("own_body") || curtain.quiet > QUIET + 300;
+    if curtain.quiet >= QUIET && whole || late {
         if late {
             let names = waiting.2.1.lock().map(|n| n.join(", ")).unwrap_or_default();
             warn!("{left} drawing programs are still not ready after {now:.1} s: {names}");

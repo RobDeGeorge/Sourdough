@@ -196,8 +196,9 @@ fn show(
 }
 
 /// With arms of one's own the gloves need no sleeves.
-fn sleeves(body: Option<Res<super::body::Shown>>, mut sleeves: Query<&mut Visibility, With<Sleeve>>) {
-    let own = body.is_some_and(|b| b.arms);
+fn sleeves(body: Option<Res<super::body::Shown>>, switches: Res<crate::switches::Switches>, mut sleeves: Query<&mut Visibility, With<Sleeve>>) {
+    // Until one's own arms can be drawn there are none, rather than somebody else's.
+    let own = switches.on("own_body") && body.is_some_and(|b| b.arms || !b.whole);
     for mut seen in &mut sleeves {
         seen.set_if_neq(if own { Visibility::Hidden } else { Visibility::Inherited });
     }

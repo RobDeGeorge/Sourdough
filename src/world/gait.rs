@@ -19,7 +19,7 @@ pub const HANDS: [usize; 2] = [10, 14];
 const HIPS: usize = 0;
 const SPINE: usize = 1;
 const CHEST: usize = 2;
-const NECK: usize = 3;
+pub const NECK: usize = 3;
 /// Left, then right: half of the shoulder, upper arm, half of the elbow, fore-arm, hand.
 const ARMS: [[usize; 5]; 2] = [[5, 7, 8, 9, 10], [6, 11, 12, 13, 14]];
 /// Half of the hip, thigh, half of the knee, shin, foot, toes.
@@ -192,7 +192,7 @@ impl Gait {
         self.slide = towards(self.slide, if m.sliding { 1.0 } else { 0.0 }, 10.0, dt);
         self.knees = towards(self.knees, if m.low && m.ground && !m.sliding && speed < STANDS { 1.0 } else { 0.0 }, 9.0, dt);
         self.air = if jumped { 0.0 } else { towards(self.air, if m.ground { 0.0 } else { 1.0 }, if m.ground { 22.0 } else { 9.0 }, dt) };
-        self.bow = towards(self.bow, smooth(-0.35, -1.25, m.pitch) * BOWS * (1.0 - self.low), 12.0, dt);
+        self.bow = towards(self.bow, smooth(-0.35, -1.25, m.pitch) * BOWS * (1.0 + 0.25 * self.low), 12.0, dt);
         for arm in 0..2 {
             self.holds[arm] = towards(self.holds[arm], if m.holds[arm].is_some() { 1.0 } else { 0.0 }, 14.0, dt);
         }
@@ -406,9 +406,9 @@ impl Gait {
             let side = Self::side(arm);
             // Each swings with the other leg.
             let goes = swing * side * (0.30 + 0.28 * run);
-            let ahead = goes - 0.02 - 0.03 * run + 0.45 * bent + 0.25 * self.air - 0.5 * self.slide;
-            let flex = 0.10 + 0.22 * going + 1.00 * run + 0.35 * self.air + 0.7 * bent + goes.max(0.0) * 0.25;
-            let out_by = 0.03 + 0.05 * going + 0.35 * self.air + 0.25 * self.slide;
+            let ahead = goes - 0.02 - 0.03 * run + 0.45 * bent + 0.02 * self.air - 0.5 * self.slide;
+            let flex = 0.10 + 0.22 * going + 1.00 * run + 0.45 * self.air + 0.7 * bent + goes.max(0.0) * 0.25;
+            let out_by = 0.03 + 0.05 * going + 0.13 * self.air + 0.25 * self.slide;
             let shoulder = out.at[CHEST] + chest * part(CHEST, upper);
             let turn = chest * Quat::from_rotation_z(side * out_by) * Quat::from_rotation_x(ahead);
             // Hands come inwards a little as the elbow bends.

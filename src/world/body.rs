@@ -6,11 +6,12 @@
 
 use avian3d::prelude::*;
 use bevy::camera::visibility::NoFrustumCulling;
+use bevy::mesh::VertexAttributeValues;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
 
 pub use super::gait::{BONES, HEAD, Places};
-use super::gait::HANDS;
+use super::gait::{HANDS, NECK};
 use super::gait::{Gait, Moment};
 use super::gloves::{Wears, Wrists};
 use super::lights::SHADOW_ONLY;
@@ -105,11 +106,13 @@ fn hang(
     let bind = binds.add(figure.joints.iter().map(|at| Mat4::from_translation(-*at)).collect::<Vec<_>>());
     for piece in &figure.pieces {
         let paint = painted.add(dressed(if piece.skin { "PaintSkin" } else { "PaintCloth" }, piece.paint.clone(), &area));
+        let own_eye = asked().is_none_or(|a| a[0] == 0.0);
+        let mesh = if own_eye && !piece.head { without_collar(&piece.mesh, figure.joints[NECK]) } else { piece.mesh.clone() };
         let mut flesh = commands.spawn((
             InArea,
             Flesh,
             Name::new("Body_Piece"),
-            Mesh3d(meshes.add(piece.mesh.clone())),
+            Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(paint),
             SkinnedMesh { inverse_bindposes: bind.clone(), joints: joints.clone() },
             // Its box is where it was made, not where it is.
@@ -117,10 +120,29 @@ fn hang(
             Transform::default(),
             Visibility::Hidden,
         ));
-        if piece.head && asked().is_none_or(|a| a[0] == 0.0) {
+        if piece.head && own_eye {
             flesh.insert(SHADOW_ONLY);
         }
     }
+}
+
+/// For one's own eye there is no collar to look into: whatever stands up round the neck is drawn in to its middle, and so
+/// closes the clothes there like a lid.
+fn without_collar(mesh: &Mesh, neck: Vec3) -> Mesh {
+    let mut mesh = mesh.clone();
+    let mut lid = vec![];
+    if let Some(VertexAttributeValues::Float32x3(points)) = mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION) {
+        for (i, p) in points.iter_mut().enumerate() {
+            if p[1] > neck.y + 0.005 && (p[0] - neck.x).abs() < 0.13 {
+                *p = [neck.x, neck.y + 0.005, neck.z];
+                lid.push(i);
+            }
+        }
+    }
+    if let Some(VertexAttributeValues::Float32x3(normals)) = mesh.attribute_mut(Mesh::ATTRIBUTE_NORMAL) {
+        lid.iter().for_each(|i| normals[*i] = [0.0, 1.0, 0.0]);
+    }
+    mesh
 }
 
 /// For pictures only: `MINDTIDE_OUTSIDE`, see `from_outside`.
