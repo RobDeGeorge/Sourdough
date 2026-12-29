@@ -128,6 +128,13 @@ pub(super) struct Den {
 #[derive(Resource, Default, PartialEq)]
 pub(super) struct Bounce(pub f32);
 
+impl Den {
+    /// How much rock is all round somebody there, 0 to 1: one goes down into it on the ladder.
+    pub(super) fn rock(&self, ear: Vec3) -> f32 {
+        self.at.filter(|_| self.visited).map_or(0.0, |middle| ((middle.y + 0.4 - ear.y) / 1.6).clamp(0.0, 1.0))
+    }
+}
+
 /// Whether a place, seen from the middle of the tower's floor, is down there.
 pub(super) fn holds(at: Vec3) -> bool {
     at.cmpge(BOX.0).all() && at.cmple(BOX.1).all()
@@ -521,7 +528,7 @@ fn climb(time: Res<Time>, mut way: ResMut<Way>, den: Res<Den>, mut on: ResMut<On
         let rung = (eye.y / RUNGS.rung).floor().abs() as u32;
         if rung != way.rungs {
             way.rungs = rung;
-            ui.write(ToUi::Sound { what: "rung", gain: 0.4, way: [0.0, -1.0, 0.0] });
+            ui.write(ToUi::Sound { what: "rung", gain: 0.9, way: [0.0, -1.0, 0.0] });
         }
     }
     // Look at the ladder, and at the end ahead or, down there, round into the room. Whoever moves the mouse adds to it.
@@ -579,11 +586,12 @@ fn slide(time: Res<Time>, mut way: ResMut<Way>, ear: Single<&Transform, (With<Pl
     // Stone over stone, and down it comes.
     for at in [0.30, 0.48, 0.66] {
         if (was < at) != (way.open < at) {
-            say("slide_hard", 0.8);
+            say("slide_hard", 2.4);
         }
     }
     if way.open == goal {
-        say("knock_stone", 1.0);
+        say("knock_stone", 1.6);
+        say("knock_heavy", 1.2);
     }
 }
 
