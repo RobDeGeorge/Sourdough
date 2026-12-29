@@ -707,9 +707,10 @@ engine_from() {
 }
 # The engine's finished parts from a folder that has them, when this one has none that fit: compiling
 # them anew took a quarter of an hour, for the same result. cargo knows each by a number made from all that went into it,
-# and builds what does not fit. Never the game itself. The folder of the checks began as such a copy too: `put_there`.
+# and builds what does not fit. Never the game itself. All of them or none: a part that was here keeps its number when
+# what it was built upon changed, and one old part among new ones ends in "can't find crate for bevy" (28 December). The folder of the checks began as such a copy too: `put_there`.
 engine_parts() {
-  local at use d new part a n=0
+  local at use d new old part mark
   engine_at "$@" || return 0
   if ! d=$(engine_from); then
     # None is marked as fitting. One that may fit in part is better than nothing, if there is nothing here.
@@ -727,11 +728,18 @@ engine_parts() {
   for part in "$d/$at"/build/*; do
     [[ "$(basename "$part")" == mindtide* ]] || nice -n 15 cp -a "$part" "$new/" || { rm -rf "$new"; return 0; }
   done
-  for part in "$new"/*/*; do
-    a=${part#"$new"/}
-    [ -e "$at/build/$a" ] || { mkdir -p "$at/build/${a%/*}"; mv "$part" "$at/build/$a"; n=$((n + 1)); }
+  # The game's own parts stay. What was here is out of the way in one step, and the new in its place in the next.
+  for part in "$at"/build/mindtide*; do
+    [ ! -e "$part" ] || cp -a "$part" "$new/" || { rm -rf "$new"; return 0; }
   done
-  rm -rf "$new"; echo "$n parts" >&2
+  old=$(mktemp -d "$at/parts-XXXXXX"); rm -f "$at"/.engine-*
+  mv "$at/build" "$old/build" || { rm -rf "$new" "$old"; return 0; }
+  mv "$new" "$at/build" || { mv "$old/build" "$at/build"; rm -rf "$new" "$old"; return 0; }
+  chmod 755 "$at/build"
+  # It fits whatever it fitted there.
+  for mark in "$d/$at"/.engine-*; do [ ! -e "$mark" ] || cp "$mark" "$at/"; done
+  echo "$(find "$at/build" -mindepth 2 -maxdepth 2 | wc -l) parts" >&2
+  rm -rf "$old"
 }
 # After a build that began when `$1` was written, with the key in it, and ended with `$2`: a failed test or a slip in the game does not make
 # the engine less finished. That cargo came as far as the game shows it.
