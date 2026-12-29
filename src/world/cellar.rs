@@ -615,19 +615,21 @@ fn show_floor(area: Res<CurrentArea>, den: Res<Den>, ajar: Res<super::doors::Aja
     }
 }
 
-fn show(way: Res<Way>, mut den: ResMut<Den>, whole: Query<&Transform, (With<Cellar>, Without<PlayerCamera>)>, switches: Res<Switches>, area: Res<CurrentArea>, eye: Single<(&Transform, &mut Projection), With<PlayerCamera>>, mut deep: Query<&mut Visibility, With<Deep>>, mut far: Local<Option<f32>>) {
+fn show((way, portals): (Res<Way>, Res<super::see_through::Portals>), mut den: ResMut<Den>, whole: Query<&Transform, (With<Cellar>, Without<PlayerCamera>)>, switches: Res<Switches>, area: Res<CurrentArea>, eye: Single<(&Transform, &mut Projection), With<PlayerCamera>>, mut deep: Query<&mut Visibility, With<Deep>>, mut far: Local<Option<f32>>) {
     let (eye, mut lens) = eye.into_inner();
     if let (Ok(whole), Some(at)) = (whole.single(), &den.at)
         && *at != whole.translation
     {
         den.at = Some(whole.translation);
     }
+    // With one down there and one elsewhere, each place is seen from the other.
+    let through = portals.0.iter().all(Option::is_some) && den.at.is_some_and(|middle| portals.0.iter().flatten().any(|p| holds(p.at - middle)));
     let (visited, looked_into) = match den.at.filter(|_| switches.on("cellar")) {
         Some(middle) => {
             let at = eye.translation - middle;
             // On the ladder one is between the two.
             let under = holds(at) || at.y < 0.0 && at.y > BOX.0.y && at.xz().length() < 0.6;
-            (under, under || way.open > 0.0 && (-0.2..12.0).contains(&at.y) && area.room_at(eye.translation) == Some(super::TOWER))
+            (under, under || through || way.open > 0.0 && (-0.2..12.0).contains(&at.y) && area.room_at(eye.translation) == Some(super::TOWER))
         }
         None => (false, false),
     };
@@ -638,10 +640,11 @@ fn show(way: Res<Way>, mut den: ResMut<Den>, whole: Query<&Transform, (With<Cell
         seen.set_if_neq(if looked_into { Visibility::Inherited } else { Visibility::Hidden });
     }
     // Rock all round: nothing further off than the tower's top can be seen, so nothing further is drawn.
-    if visited != far.is_some()
+    let near = visited && !through;
+    if near != far.is_some()
         && let Projection::Perspective(lens) = &mut *lens
     {
-        if visited {
+        if near {
             *far = Some(lens.far);
             lens.far = 34.0;
         } else if let Some(was) = far.take() {
