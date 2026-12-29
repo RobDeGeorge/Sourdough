@@ -699,11 +699,19 @@ engine_key() { cat Cargo.lock Cargo.toml 2>/dev/null | sha256sum | cut -c1-16; }
 engine_fits() { # folder, key; `at` and `use` are set
   [ "$(cat "$1/$at/.engine-$use" 2>/dev/null)" = "$2" ] && [ -n "$(find "$1/$at/build/bevy_render" -name '*.rlib' -print -quit 2>/dev/null)" ]
 }
-# The folder with an engine that fits, this one first. Fails if there is none: then all is compiled.
+# The folder with an engine that fits, this one first, then one that has it for tests and for running both: what is lent
+# takes the place of all that is here. So nobody lends for the one use where the other here still fits: that would be
+# thrown away, and compiled anew the next time. Fails if there is none: then what is missing is compiled.
 engine_from() {
-  local d key; key=$(engine_key)
-  for d in "$PWD" "$LIVE" /home/kora/mindtide-dev "$WORK"/*; do ! engine_fits "$d" "$key" || { echo "$d"; return 0; }; done
-  return 1
+  local d key other=run lender=""; key=$(engine_key)
+  [ "$use" != run ] || other=test
+  ! engine_fits "$PWD" "$key" || { echo "$PWD"; return 0; }
+  for d in "$LIVE" /home/kora/mindtide-dev "$WORK"/*; do
+    engine_fits "$d" "$key" || continue
+    ! use=$other engine_fits "$d" "$key" || { echo "$d"; return 0; }
+    [ -n "$lender" ] || lender=$d
+  done
+  [ -n "$lender" ] && ! use=$other engine_fits "$PWD" "$key" && echo "$lender"
 }
 # The engine's finished parts from a folder that has them, when this one has none that fit: compiling
 # them anew took a quarter of an hour, for the same result. cargo knows each by a number made from all that went into it,
