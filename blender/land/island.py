@@ -20,8 +20,8 @@ from land import Land, curve, mix, smooth
 
 ACROSS = float(os.environ.get("ISLAND", 450))  # metres, 300 to 600
 WITHOUT = set(filter(None, os.environ.get("LEAVE_OUT", "").split(",")))
-# What is not in the game for everybody yet: LAND_WITH=lab. Its pit would lie open while the switch `lab` is off.
-WITH = set(filter(None, os.environ.get("LAND_WITH", "").split(",")))
+# The laboratory's pit belongs to the island since the 06:30 bus of 28 December. LAND_WITH= (nothing) leaves it out, for a game with the switch `lab` off.
+WITH = set(filter(None, os.environ.get("LAND_WITH", "lab").split(",")))
 assert WITH <= {"lab"}, WITH
 assert WITHOUT <= {"hill", "stream", "lagoon", "dunes", "cape"}, WITHOUT
 SIZE = 1024
