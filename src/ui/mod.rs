@@ -4,7 +4,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod desktop;
 #[cfg(not(target_arch = "wasm32"))]
-pub use desktop::made_folder;
+pub use desktop::{made_folder, unattended};
 #[cfg(all(not(target_arch = "wasm32"), not(feature = "autotest")))]
 pub mod sound;
 #[cfg(all(not(target_arch = "wasm32"), any(test, not(feature = "autotest"))))]

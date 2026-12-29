@@ -139,6 +139,9 @@ fn settle(
     if !ground.0 {
         return;
     }
+    if *waited == 0 && settling.0 == Some(SETTLE_TICKS) {
+        info!("start: ground underfoot");
+    }
     match &mut settling.0 {
         // Trees that are still growing would pop up before the eyes of whoever arrives.
         Some(0) if behind.0 && *waited < LONGEST_GROWING => *waited += 1,

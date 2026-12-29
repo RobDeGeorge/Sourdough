@@ -21,6 +21,7 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// once, and the system takes back what it had.
 pub fn wait_for_the_driver(exit: AppExit) -> AppExit {
     let began = Instant::now();
+    crate::hands::all_now();
     if let Some(pool) = AsyncComputeTaskPool::try_get() {
         if !all_done(pool, PATIENCE) {
             eprintln!("the driver did not finish in {} s: ending without it", PATIENCE.as_secs());

@@ -146,6 +146,7 @@ fn look_about(
         if matches!(event, ToUi::Ready { .. }) {
             let places = handles.as_ref().and_then(|h| lore.get(&h.lore)).map(|l| &l.places);
             let spots = places.into_iter().flat_map(|p| p.values()).map(|s| (s.pos, s.target));
+            crate::hands::all_now();
             *curtain = Curtain { doing: String::new(), down: true, since: now, ..default() };
             if std::env::var("MINDTIDE_TOUR").is_ok_and(|v| v == "all") {
                 curtain.later = views(spots);
@@ -196,6 +197,7 @@ fn look_about(
         }
         waiting.2.0.store(false, Relaxed);
         curtain.down = false;
+        crate::hands::few_now();
         if matches!(*panel, Panel::Arriving) {
             *panel = Panel::None;
         }

@@ -7,6 +7,8 @@ mod area;
 #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
 mod autotest;
 mod graphics;
+#[cfg(not(target_arch = "wasm32"))]
+mod hands;
 mod interaction;
 #[cfg(not(target_arch = "wasm32"))]
 mod journal;
@@ -39,6 +41,9 @@ fn main() -> AppExit {
             primary_window: Some(window()),
             ..default()
         });
+    // Only where there is a loader to work behind.
+    #[cfg(not(target_arch = "wasm32"))]
+    let plugins = if ui::unattended() { plugins } else { plugins.set(hands::pools()) };
     #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
     let plugins = if autotest::blind() { autotest::without_drawing(plugins) } else { plugins };
 

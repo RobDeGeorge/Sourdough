@@ -824,14 +824,21 @@ fn on_own_ground(at: Vec3, half: Option<f32>) -> bool {
     half.is_some_and(|half| at.xz().abs().max_element() < half - 1.0)
 }
 
-pub(super) fn fall_behind(origin: Res<Origin>, land: Res<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, further: Res<Further>, mut behind: ResMut<Behind>) {
+pub(super) fn fall_behind(origin: Res<Origin>, land: Res<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, further: Res<Further>, mut behind: ResMut<Behind>, mut was: Local<[bool; 3]>) {
     let at = eye(&area, &player);
     let plan = plans.get(&land.plan);
     let off = |s: &Square| s.away(at, *origin).hypot(plan.map_or(0.0, |plan| land.high(plan, &raws, at, *s)));
     let near = |s: &Square| s.away(at, *origin) < 100.0;
-    behind.0 = land.wanted.iter().any(|s| near(s) && !land.drawn.contains_key(s))
-        || land.tiles.iter().any(|(t, raw)| near(&Square { wide: 128, x: t.x, y: t.y }) && !raws.contains(raw))
-        || land.wanted.iter().any(|s| s.wide == SMALLEST && s.away(at, *origin) < 30.0 && off(s) < 30.0 && !land.grass.get(s).is_some_and(|m| m.enough(off(s), *further)));
+    let why = [
+        land.wanted.iter().any(|s| near(s) && !land.drawn.contains_key(s)),
+        land.tiles.iter().any(|(t, raw)| near(&Square { wide: 128, x: t.x, y: t.y }) && !raws.contains(raw)),
+        land.wanted.iter().any(|s| s.wide == SMALLEST && s.away(at, *origin) < 30.0 && off(s) < 30.0 && !land.grass.get(s).is_some_and(|m| m.enough(off(s), *further))),
+    ];
+    behind.0 = why.contains(&true);
+    if *was != why {
+        info!("start: behind with ground {}, tiles {}, grass {}", why[0], why[1], why[2]);
+        *was = why;
+    }
 }
 
 /// Grass, nearest first, a few milliseconds of it each frame.
