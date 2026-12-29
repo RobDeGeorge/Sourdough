@@ -139,7 +139,7 @@ pub fn swims(yaw: f32, pitch: f32, along: f32, stroke: f32, eye: Vec3) -> Plan {
     let neck = eye + plan.head * Vec3::new(0.0, -0.17, 0.08);
     let t = stroke.fract();
     // The arms: ahead at the height of the water, before one's eyes; out and round, in under the chin, ahead again.
-    let keys = [Vec3::new(0.10, -0.13, -0.50), Vec3::new(0.40, -0.20, -0.36), Vec3::new(0.27, -0.40, -0.20), Vec3::new(0.10, -0.33, -0.26)];
+    let keys = [Vec3::new(0.10, -0.085, -0.50), Vec3::new(0.40, -0.13, -0.36), Vec3::new(0.27, -0.40, -0.20), Vec3::new(0.10, -0.33, -0.26)];
     let when = [0.0, 0.32, 0.55, 0.72, 1.0];
     let i = (0..4).find(|i| t < when[i + 1]).unwrap_or(3);
     let pull = keys[i].lerp(keys[(i + 1) % 4], smooth(when[i], when[i + 1], t));
