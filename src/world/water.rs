@@ -14,6 +14,7 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use super::air::Air;
 use super::brook::{Body, BrookMaterial, Ponds};
+use super::geometry::AreaRoot;
 use super::origin::Origin;
 use super::painted::{LandPaint, Painted};
 use super::ripples::{Pool, RINGS};
@@ -267,6 +268,7 @@ fn rise(tide: Res<Tide>, mut seas: ResMut<Assets<OceanMaterial>>) {
 fn pour_sea(
     ready: On<WorldInstanceReady>,
     mut commands: Commands,
+    roots: Query<(), With<AreaRoot>>,
     children: Query<&Children>,
     names: Query<&GltfMaterialName>,
     parts: Query<&Mesh3d>,
@@ -277,6 +279,11 @@ fn pour_sea(
     mut materials: ResMut<Assets<OceanMaterial>>,
     area: Res<CurrentArea>,
 ) {
+    // A creature whose model comes later is a scene too. It poured a second sea, which stood at dusk, and wiped out where
+    // the waves are: boats and swimmers then rode others than were drawn.
+    if !roots.contains(ready.entity) {
+        return;
+    }
     let look = &area.def.look;
     let c = |v: [f32; 3]| Vec3::from(v).extend(1.0);
     let sea = materials.add(OceanMaterial {

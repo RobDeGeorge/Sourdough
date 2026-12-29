@@ -21,7 +21,7 @@ const SETTLE_TICKS: u8 = 4;
 const LONGEST_GROWING: u32 = 640;
 
 #[derive(Component)]
-struct AreaRoot;
+pub struct AreaRoot;
 
 #[derive(Resource, Default)]
 struct Settling(Option<u8>);
