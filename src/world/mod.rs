@@ -28,6 +28,7 @@ pub mod flight;
 mod footprints;
 mod geometry;
 mod glass;
+mod glow;
 pub mod grass;
 mod grove;
 pub mod hand_lamp;
@@ -146,6 +147,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(footprints::FootprintsPlugin);
         app.add_plugins(geometry::GeometryPlugin);
         app.add_plugins(glass::GlassPlugin);
+        app.add_plugins(glow::GlowPlugin);
         app.add_plugins(grass::GrassPlugin);
         app.add_plugins(grove::GrovePlugin);
         app.add_plugins(hand_lamp::HandLampPlugin);

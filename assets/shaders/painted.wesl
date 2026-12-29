@@ -12,7 +12,7 @@ import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main
 import bevy_pbr::render::pbr_functions::visibility_range_dither;
 import bevy_pbr::render::pbr_types::{STANDARD_MATERIAL_FLAGS_UNLIT_BIT, STANDARD_MATERIAL_FLAGS_ALPHA_MODE_RESERVED_BITS, STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK};
 import super::skin::{DARK, hollow, skin_by_lamp};
-import super::air::{air, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, room_of, in_tower, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings};
+import super::air::{air, reaching, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, through_haze, room_of, in_tower, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
 import super::bed::bed_of;
 
@@ -129,14 +129,27 @@ fn reaches(lamp: i32, way: vec3<f32>, far: f32, facing: f32) -> f32 {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+// What is solid gets the light of lamps in the mist afterwards, all at once: glow.wesl. Not where every point is drawn
+// several times over, as for the figure in the menu: there it is as it was.
+fn in_air(color: vec3<f32>, p: vec3<f32>, flags: u32) -> vec3<f32> {
+    @if(!MULTISAMPLED) {
+        if (flags & STANDARD_MATERIAL_FLAGS_ALPHA_MODE_RESERVED_BITS) <= STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK {
+            return through_haze(color, p, view.world_position.xyz);
+        }
+    }
+    return through_air(color, p, view.world_position.xyz);
+}
+
 // Every lamp that stays put, with the shadows of whatever stays put round it.
 // A lantern somebody put down counts too: `feel_around` in hand_lamp.rs.
 fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: vec3<f32>, rough: f32) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
-    for (var i = 0; i < 24; i++) {
+    // None that is out, as by day, and none that cannot reach this place.
+    var left = reaching(p) & 0xFFFFFFu;
+    while left != 0u {
+        let i = i32(firstTrailingBit(left));
+        left &= left - 1u;
         let lamp = air.lamp_lights[i];
-        // One that is not there, or out, as by day.
-        if lamp.w == 0.0 || max(lamp.r, max(lamp.g, lamp.b)) <= 0.0 { continue; }
         let how = floor(lamp.w / 100.0);
         let reach = lamp.w - how * 100.0;
         var at = air.lamps[i].xyz;
@@ -2250,7 +2263,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         var room: FragmentOutput;
         var solid = 1.0;
         if sort() == 15.0 { solid = mix(0.10, 1.0, smoothstep(5.5, 16.0, dist_pane)); }
-        room.color = vec4<f32>(through_air(lit + bulb + sky, p, view.world_position.xyz), solid * over_the_sea(p, view.world_position.xyz));
+        room.color = vec4<f32>(in_air(lit + bulb + sky, p, pbr.material.flags), solid * over_the_sea(p, view.world_position.xyz));
         room.color = main_pass_post_lighting_processing(pbr, room.color);
         return room;
     }
@@ -2424,7 +2437,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
     @if(TOWER) { out.color = vec4<f32>(mix(out.color.rgb, glassy.rgb, glassy.a), out.color.a); }
     out.color = vec4<f32>(out.color.rgb + kept, out.color.a);
-    out.color = vec4<f32>(through_air(out.color.rgb * through_water(p, view.world_position.xyz), p, view.world_position.xyz), out.color.a * over_the_sea(p, view.world_position.xyz));
+    out.color = vec4<f32>(in_air(out.color.rgb * through_water(p, view.world_position.xyz), p, pbr.material.flags), out.color.a * over_the_sea(p, view.world_position.xyz));
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     // Whatever is solid, but not the ground, leaves word how far off it is, for the still water that may lie before it:
     // `behind` in brook.wesl. On the way to the screen all above 1 is cut off.
