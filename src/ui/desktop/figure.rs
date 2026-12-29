@@ -62,7 +62,7 @@ impl Figure {
 
 /// What gives a piece its colour.
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Dye {
+pub(super) enum Dye {
     Skin,
     Eye,
     Hair,
@@ -77,14 +77,14 @@ enum Dye {
 /// A piece: its file, the number of its shape and its paint there, its name there, what it follows, its colour,
 /// and how rough it is if the paint does not say.
 #[derive(Clone, PartialEq, Debug)]
-struct Piece {
-    file: String,
-    shape: usize,
-    paint: usize,
-    called: &'static str,
-    follows: Follows,
-    dye: Dye,
-    rough: Option<f32>,
+pub(super) struct Piece {
+    pub(super) file: String,
+    pub(super) shape: usize,
+    pub(super) paint: usize,
+    pub(super) called: &'static str,
+    pub(super) follows: Follows,
+    pub(super) dye: Dye,
+    pub(super) rough: Option<f32>,
 }
 
 const WARDROBE: &str = "page/wardrobe";
@@ -104,7 +104,7 @@ const HAIR: Vec3 = Vec3::new(0.115, 0.07, 0.045);
 const LOOSE: [&str; 1] = ["loose"];
 const GROWN: [(&str, &str); 8] = [("crop", "Hair_Crop"), ("curls", "Hair_Curls"), ("loose", "Hair_Loose"), ("long", "Hair_Long"), ("swept", "Hair_Swept"), ("tied", "Hair_Tied"), ("full", "Beard_Full"), ("short", "Beard_Short")];
 
-fn pieces(who: &Person) -> Vec<Piece> {
+pub(super) fn pieces(who: &Person) -> Vec<Piece> {
     let own = format!("page/{}", who.from);
     let head = |shape, paint, called, follows, dye| Piece { file: own.clone(), shape, paint, called, follows, dye, rough: None };
     let skin = || Follows::Skin(who.from.clone());
@@ -189,11 +189,11 @@ struct Worn {
     paint: Handle<StandardMaterial>,
 }
 
-struct Shaped {
+pub(super) struct Shaped {
     who: Person,
     painted: Option<(Wish, Painted)>,
     /// None: its shape is as it was.
-    pieces: Vec<(Piece, Option<Mesh>)>,
+    pub(super) pieces: Vec<(Piece, Option<Mesh>)>,
     eyes: f32,
     high: f32,
     took: f32,
@@ -257,12 +257,12 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
 }
 
 /// A name changes nobody's shape.
-fn nameless(who: &Person) -> Person {
+pub(super) fn nameless(who: &Person) -> Person {
     Person { name: String::new(), ..who.clone() }
 }
 
 /// Without the painted hairs loose locks would never come, and whoever chose them neither: they get the cut before it.
-fn dressed(who: &Person, lost: bool) -> Person {
+pub(super) fn dressed(who: &Person, lost: bool) -> Person {
     let mut who = nameless(who);
     if lost && LOOSE.contains(&who.cut.as_str()) {
         who.cut = "curls".into();
@@ -406,7 +406,7 @@ fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>
     }
 }
 
-fn tied(kit: &Kit, mut mesh: Mesh, follows: Follows) -> Option<(Part, Mesh)> {
+pub(super) fn tied(kit: &Kit, mut mesh: Mesh, follows: Follows) -> Option<(Part, Mesh)> {
     let threes = |name| match mesh.attribute(name) {
         Some(VertexAttributeValues::Float32x3(all)) => Some(all.iter().map(|v| Vec3::from(*v)).collect::<Vec<_>>()),
         _ => None,
@@ -452,7 +452,7 @@ fn same_shape(of: &Piece, a: &Person, b: &Person) -> bool {
     }
 }
 
-fn work_out(kit: &Kit, who: Person, parts: Vec<(Piece, Option<Arc<(Part, Mesh)>>)>, layers: Option<Arc<Layers>>, before: Option<Wish>) -> Option<Shaped> {
+pub(super) fn work_out(kit: &Kit, who: Person, parts: Vec<(Piece, Option<Arc<(Part, Mesh)>>)>, layers: Option<Arc<Layers>>, before: Option<Wish>) -> Option<Shaped> {
     let begun = std::time::Instant::now();
     let wish = Wish::of(&who);
     let painted = layers.filter(|_| before.as_ref() != Some(&wish)).map(|l| {

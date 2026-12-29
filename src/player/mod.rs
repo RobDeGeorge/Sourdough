@@ -85,6 +85,11 @@ pub struct Player {
 }
 
 impl Player {
+    /// Where the soles are drawn between two ticks, `share` of the way: as the view does it.
+    pub fn drawn_feet(&self, motion: &Motion, share: f32) -> Vec3 {
+        self.previous.lerp(motion.pos + Vec3::Y * (HALF_HEIGHT - motion.half()), share) - Vec3::Y * HALF_HEIGHT
+    }
+
     /// The middle of the numbers has moved: `world/origin.rs`.
     pub fn shift(&mut self, off: Vec3) {
         self.previous -= off;

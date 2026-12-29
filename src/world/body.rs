@@ -1,0 +1,193 @@
+//! One's own body: whoever was made on the character page stands in the world as well, from the neck down for one's own eye and
+//! with their head in the shadow. Look down, and there are chest, legs and feet.
+//!
+//! `ui/desktop/whole.rs` says who it is (`Figure`), `gait.rs` how they stand and go; here it is hung on bones, given the
+//! light of the world, and told what the ground is like. Nothing here moves the view or the player. Switch `own_body`.
+
+use avian3d::prelude::*;
+use bevy::camera::visibility::NoFrustumCulling;
+use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
+use bevy::prelude::*;
+
+pub use super::gait::{BONES, HEAD, Places};
+use super::gait::{Gait, Moment};
+use super::lights::SHADOW_ONLY;
+use super::painted::{Painted, dressed};
+use crate::area::{CurrentArea, InArea};
+use crate::player::motion::{LOOSE, Motion};
+use crate::player::moves::Moves;
+use crate::player::swim::Swim;
+use crate::player::{CameraSystems, MoveMode, Outlook, Player, PlayerCamera, PlayerIntent};
+use crate::state::AppState;
+use crate::switches::Switches;
+
+/// The ground is looked for from this far above the soles to that far below.
+const OVER: f32 = 0.55;
+const UNDER: f32 = 0.75;
+
+/// A piece of somebody, with its weights for `BONES`.
+#[derive(Clone)]
+pub struct Piece {
+    pub mesh: Mesh,
+    pub paint: StandardMaterial,
+    pub skin: bool,
+    /// One's own eye does not see it, the sun does.
+    pub head: bool,
+}
+
+/// Who one is, from head to foot, as they were shaped. Put there by the interface, whenever somebody else is chosen.
+#[derive(Resource)]
+pub struct Figure {
+    pub pieces: Vec<Piece>,
+    /// Where the bones begin while nothing is bent.
+    pub joints: Places,
+    pub eyes: Vec3,
+}
+
+#[derive(Component)]
+struct Bone(usize);
+
+/// A piece of the body as it stands in the world.
+#[derive(Component)]
+struct Flesh;
+
+#[derive(Resource, Default)]
+struct Own(Gait);
+
+pub struct BodyPlugin;
+
+impl Plugin for BodyPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Own>().add_systems(
+            Update,
+            (hang.run_if(resource_exists_and_changed::<Figure>.or_else(arrived)), stand.after(CameraSystems)).chain().run_if(in_state(AppState::Playing).and_then(resource_exists::<Figure>)),
+        );
+        #[cfg(feature = "autotest")]
+        app.add_systems(Update, tests::from_outside.after(stand).run_if(in_state(AppState::Playing)));
+    }
+}
+
+/// In another area what stood in the last one is gone.
+fn arrived(bones: Query<(), With<Bone>>) -> bool {
+    bones.is_empty()
+}
+
+fn hang(
+    mut commands: Commands,
+    figure: Res<Figure>,
+    switches: Res<Switches>,
+    area: Res<CurrentArea>,
+    was: Query<Entity, Or<(With<Bone>, With<Flesh>)>>,
+    (mut meshes, mut painted, mut binds): (ResMut<Assets<Mesh>>, ResMut<Assets<Painted>>, ResMut<Assets<SkinnedMeshInverseBindposes>>),
+) {
+    was.iter().for_each(|e| commands.entity(e).despawn());
+    if !switches.on("own_body") {
+        return;
+    }
+    let joints: Vec<Entity> = BONES.iter().enumerate().map(|(i, name)| commands.spawn((InArea, Bone(i), Name::new(format!("Body_{name}")), Transform::from_translation(figure.joints[i]))).id()).collect();
+    // Bones are only told how far they turn from how they were made, so all of them rest unturned.
+    let bind = binds.add(figure.joints.iter().map(|at| Mat4::from_translation(-*at)).collect::<Vec<_>>());
+    for piece in &figure.pieces {
+        let paint = painted.add(dressed(if piece.skin { "PaintSkin" } else { "PaintCloth" }, piece.paint.clone(), &area));
+        let mut flesh = commands.spawn((
+            InArea,
+            Flesh,
+            Name::new("Body_Piece"),
+            Mesh3d(meshes.add(piece.mesh.clone())),
+            MeshMaterial3d(paint),
+            SkinnedMesh { inverse_bindposes: bind.clone(), joints: joints.clone() },
+            // Its box is where it was made, not where it is.
+            NoFrustumCulling,
+            Transform::default(),
+            Visibility::Hidden,
+        ));
+        if piece.head && !tests_outside() {
+            flesh.insert(SHADOW_ONLY);
+        }
+    }
+}
+
+/// For pictures: the view is somewhere outside, and the head is to be seen.
+fn tests_outside() -> bool {
+    cfg!(feature = "autotest") && std::env::var("MINDTIDE_OUTSIDE").is_ok_and(|o| !o.starts_with('0'))
+}
+
+/// Where the ground is that a foot can stand on: within a step of the soles, else as high as the soles are.
+fn ground(space: &SpatialQuery, not: &SpatialQueryFilter, soles: f32, at: Vec3) -> (f32, Vec3) {
+    let from = at.with_y(soles + OVER);
+    match space.cast_ray(from, Dir3::NEG_Y, OVER + UNDER, true, not) {
+        Some(hit) if hit.normal.y > 0.5 && hit.distance > 0.0 => (from.y - hit.distance, hit.normal),
+        _ => (soles, Vec3::Y),
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn stand(
+    (time, fixed): (Res<Time>, Res<Time<Fixed>>),
+    figure: Res<Figure>,
+    (intent, outlook): (Res<PlayerIntent>, Res<Outlook>),
+    space: SpatialQuery,
+    player: Single<(Entity, &Motion, &MoveMode, &Moves, &Swim, &Player)>,
+    camera: Single<&Transform, (With<PlayerCamera>, Without<Bone>)>,
+    mut own: ResMut<Own>,
+    mut bones: Query<(&Bone, &mut Transform)>,
+    mut flesh: Query<&mut Visibility, With<Flesh>>,
+) {
+    let (body, motion, mode, moves, swim, player) = *player;
+    // Sitting, rowing, swimming and the ladder have no pose yet: then there is no body, as before.
+    let seen = *mode == MoveMode::Walk && matches!(swim, Swim::No) && outlook.behind < 0.05;
+    for mut v in &mut flesh {
+        v.set_if_neq(if seen { Visibility::Inherited } else { Visibility::Hidden });
+    }
+    if !seen {
+        own.0 = Gait::default();
+        return;
+    }
+    let not = SpatialQueryFilter::from_mask(!LOOSE).with_excluded_entities([body]);
+    let feet = player.drawn_feet(motion, fixed.overstep_fraction());
+    let moment = Moment { eye: camera.translation, feet, yaw: intent.yaw, vel: motion.vel, ground: motion.ground.is_some(), low: motion.low, sliding: moves.sliding(), dt: time.delta_secs() };
+    let pose = own.0.step(&moment, &figure.joints, figure.eyes, &|at| ground(&space, &not, feet.y, at));
+    for (bone, mut at) in &mut bones {
+        *at = Transform { translation: pose.at[bone.0], rotation: pose.turn[bone.0], scale: Vec3::ONE };
+    }
+}
+
+#[cfg(feature = "autotest")]
+mod tests {
+    use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+
+    use super::*;
+
+    /// `MINDTIDE_OUTSIDE=2.6,40,-5,0.1`: the view stands so many metres off, so many degrees round to the right of straight
+    /// ahead and so many up, and looks at the body; with 0 metres it stays in the eye and looks so many degrees up instead.
+    /// Every so many seconds a picture goes to `MINDTIDE_SHOTS`. For pictures only; walks go as ever.
+    #[allow(clippy::type_complexity)]
+    pub fn from_outside(
+        mut commands: Commands,
+        time: Res<Time>,
+        picture: Option<Res<crate::world::offscreen::Picture>>,
+        mut asked: Local<Option<Option<[f32; 4]>>>,
+        mut taken: Local<(u32, f32)>,
+        intent: Res<PlayerIntent>,
+        mut camera: Single<&mut Transform, With<PlayerCamera>>,
+    ) {
+        let asked = asked.get_or_insert_with(|| {
+            let all: Vec<f32> = std::env::var("MINDTIDE_OUTSIDE").ok()?.split(',').filter_map(|n| n.parse().ok()).collect();
+            all.try_into().ok()
+        });
+        let Some([far, round, up, every]) = *asked else { return };
+        let turn = Quat::from_rotation_y(intent.yaw - round.to_radians()) * Quat::from_rotation_x(up.to_radians());
+        if far > 0.0 {
+            let middle = camera.translation - Vec3::Y * 0.75;
+            **camera = Transform::from_translation(middle + turn * Vec3::NEG_Z * far).looking_at(middle, Vec3::Y);
+        } else {
+            camera.rotation = turn;
+        }
+        taken.1 += time.delta_secs();
+        if taken.1 > every && taken.0 < 400 && let Ok(dir) = std::env::var("MINDTIDE_SHOTS") {
+            let shot = picture.map_or_else(Screenshot::primary_window, |p| Screenshot::image(p.0.clone()));
+            commands.spawn(shot).observe(save_to_disk(format!("{dir}/film-{:03}.png", taken.0)));
+            *taken = (taken.0 + 1, 0.0);
+        }
+    }
+}
