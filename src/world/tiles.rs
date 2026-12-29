@@ -234,6 +234,8 @@ struct Own {
 
 /// Coarser ground than this has no hole: from so far off the mouth of the cave is painted on.
 const HOLE_STEP: f32 = 1.0;
+/// From where the land is left out round the well's shaft to where the flags end.
+const SHAFT_FLAGS: f32 = 0.9;
 
 impl Own {
     fn seen_from(area: &CurrentArea, plan: &Plan, s: Square, shaft: bool) -> Own {
@@ -245,7 +247,17 @@ impl Own {
         let p = self.from + Vec2::new(x, z);
         step <= HOLE_STEP
             && (self.holes.iter().flatten().any(|[a, b, c, d]| p.x > *a && p.x < *c && p.y > *b && p.y < *d)
-                || self.shaft.is_some_and(|w| p.distance_squared(w.xy()) < w.z * w.z))
+                || self.sunk(x, z))
+    }
+
+    /// Whether this is over the well's shaft; `x` and `z` from the middle of the square.
+    fn sunk(&self, x: f32, z: f32) -> bool {
+        self.shaft.is_some_and(|w| (self.from + Vec2::new(x, z)).distance_squared(w.xy()) < w.z * w.z)
+    }
+
+    /// Whether this place in the world lies in the well, or under its wall and flags.
+    fn walled(&self, here: Vec2) -> bool {
+        self.shaft.is_some_and(|w| here.distance_squared(w.xy()) < (w.z + SHAFT_FLAGS).powi(2))
     }
 
     /// How far inside its edge a spot is; `x` and `z` from the middle of the square.
@@ -1000,7 +1012,8 @@ fn bed(points: &Points, patch: usize, s: Square, which: (usize, usize), steps: u
             let (x, z) = (i as f32 * step, s.wide as f32 - j as f32 * step);
             // Needles choke the turf. Hard ground, not sand, or marram would come up.
             let here = s.least().as_vec2() + Vec2::new(x, z);
-            let bare = floors.bare(here) * c[1];
+            // Nothing hangs over the well's water, or comes up through the flags round it.
+            let bare = if own.walled(here) { c[1] } else { floors.bare(here) * c[1] };
             (c[1], c[2]) = (c[1] - bare, c[2] + bare);
             // Nor does it grow where the tide comes every day, though the paint runs on into the water.
             let drowned = c[1] * (1.0 - ((points.height(i, j) - own.sea - 0.22) / 0.3).clamp(0.0, 1.0));
@@ -1210,6 +1223,11 @@ fn ground(points: &Points, steps: usize, wide: f32, own: Own) -> Option<Mesh> {
         }
         for k in 0..steps {
             let (a, b, low) = (rim[k], rim[k + 1], first + k as u32);
+            // Over the well's shaft it would hang in the open like a curtain.
+            let ([ax, _, az], [bx, _, bz], most) = (at[a as usize], at[b as usize], (wide - step) * 0.5);
+            if step <= HOLE_STEP && own.sunk(((ax + bx) * 0.5).clamp(-most, most), ((az + bz) * 0.5).clamp(-most, most)) {
+                continue;
+            }
             faces.extend([a, low, b, b, low, low + 1]);
         }
     }
@@ -1396,6 +1414,12 @@ mod tests {
         assert!(!own.open(3.0, -1.0, 2.0) && own.open(3.0, -1.0, 1.0));
         let round = Own { from: Vec2::new(100.0, 50.0), shaft: Some(Vec3::new(101.0, 50.0, 1.5)), ..default() };
         assert!(round.open(2.4, 0.0, 0.5) && !round.open(2.6, 0.0, 0.5) && !round.open(1.0, 0.0, 2.0));
+        assert!(round.walled(Vec2::new(103.0, 50.0)) && !round.walled(Vec2::new(104.0, 50.0)));
+        // A shaft in the middle of one side: no flap of land hangs there.
+        let beside = Own { from: Vec2::new(100.0, 50.0), shaft: Some(Vec3::new(102.0, 50.0, 1.2)), ..default() };
+        let count = |own: Own| ground(&points(&raw), STEPS, 4.0, own).unwrap().indices().unwrap().len();
+        // Two squares of land and two pieces of its edge.
+        assert_eq!(count(Own { from: beside.from, ..default() }) - count(beside), 4 * 6);
         let small = Own { from: Vec2::new(100.0, 50.0), holes: [Some([101.0, 49.0, 102.0, 50.0]), None], ..default() };
         let shape = solid(&points(&raw), STEPS, 4.0, small);
         let drawn = ground(&points(&raw), STEPS, 4.0, small).unwrap().indices().unwrap().len();

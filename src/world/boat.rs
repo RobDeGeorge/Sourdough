@@ -626,10 +626,10 @@ fn ride(
     sea: Sea,
     space: SpatialQuery,
     aboard: Res<Aboard>,
-    player: Single<(&mut Motion, &MoveMode)>,
+    player: Single<(Entity, &mut Motion, &MoveMode)>,
     mut boats: Query<(Entity, &mut Boat, &mut Transform)>,
 ) {
-    let (mut player, mode) = player.into_inner();
+    let (me, mut player, mode) = player.into_inner();
     let (t, dt) = (time.elapsed_secs(), time.delta_secs());
     for (entity, mut boat, mut at) in &mut boats {
         let boat = &mut *boat;
@@ -671,7 +671,8 @@ fn ride(
         // When the tide goes out from under her she settles on the bottom.
         // Looked for from just above the keel, so a dock overhead is not a floor.
         let above = 0.25 + boat.aground;
-        let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
+        // Nor is whoever stands in her: she took their feet for a sandbank and climbed up on them, higher and higher.
+        let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(LayerMask::DEFAULT);
         // How far the ground under a place would lift the keel there.
         let bed = |along: f32| {
             let from = (boat.place + way * Vec3::Z * along).with_y(rest + above + along.abs() * 0.3);

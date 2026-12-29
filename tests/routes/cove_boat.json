@@ -55,8 +55,8 @@
   {
    "name": "swim off, swim back against her, row on",
    "to": [
-    17,
-    -24
+    9.0,
+    -23.0
    ],
    "expect": "reach",
    "row": [

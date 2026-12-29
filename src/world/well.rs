@@ -235,10 +235,14 @@ fn set_down(
     let paints = yard::paints(MODEL, gltf, &assets, &looks, &mut painted, &area);
     let named = |name: &str| gltf.named_materials.get(name).and_then(|m| paints.get(&m.id())).cloned();
     let lit: Vec<_> = [("Well_Deep", FLOOR), ("Well_Shaft", STONE), ("Well_Steps", STONE), ("Well_Stone", STONE), ("Well_Foot", STONE)].into_iter().filter_map(|(name, full)| Some((named(name)?, full))).collect();
-    for (paint, _) in &lit {
+    for (paint, full) in &lit {
         if let Some(mut paint) = painted.get_mut(paint) {
             // Measured like all other light: see `light_as` in camp.rs.
             paint.base.emissive_exposure_weight = 1.0;
+            // The floor has no colour in the model, only its glow, and the sun made a white plate of it.
+            if *full == FLOOR {
+                paint.base.base_color = Color::linear_rgb(0.010, 0.030, 0.045);
+            }
         }
     }
     let air = looks.add(StandardMaterial {

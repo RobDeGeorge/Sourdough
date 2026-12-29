@@ -899,11 +899,16 @@ fn drive(
                     let file = format!("{dir}/{:02}-row-{:02}.png", run.index, run.rowing as u32);
                     commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file));
                 }
+                // Once she took her rower for a sandbank, and rose under them.
+                let flies = leg.by_foot && boat.translation().y > 0.6;
+                if flies {
+                    println!("      the boat is {:.1} m up in the air", boat.translation().y);
+                }
                 if way.length() < 2.0 {
                     println!("      rowed to {:.1?} in {:.1} s", boat.translation(), run.rowing);
                     run.passed += 1;
                 }
-                None
+                flies.then_some(false)
             }
         } else if leg.by_foot {
             // Nothing held, or one would walk straight into her again.
