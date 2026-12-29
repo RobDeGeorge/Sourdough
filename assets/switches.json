@@ -74,5 +74,6 @@
   "yard_lantern": { "on": true, "reload": true, "what": "the second lantern of the yard, on the handcart; only with yard" },
   "place_sounds": { "on": true, "reload": false, "what": "what the new places sound like: forge, fishing boat, laboratory, portals, robots, and the answer of the rock in the cave" },
   "weather": { "on": true, "reload": false, "what": "weather that comes and goes by itself, or from the console (weather rain): clouds, wind, sea fog, rain" },
+  "depth_first": { "on": false, "reload": true, "what": "what is nearest is found first and only that is painted; looks the same, meant to be faster, in the woods above all" },
   "rain": { "on": true, "reload": false, "what": "rain, wet ground and puddles; off, it only clouds over" }
 }

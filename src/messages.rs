@@ -18,6 +18,8 @@ pub enum ToGame {
     Panel { open: bool },
     /// Which lamps somebody put out or lit on an earlier visit.
     Lamps { set: std::collections::BTreeMap<String, bool> },
+    /// What is nearest first, and only that is painted; or as before. For comparing: painted_depth.wesl.
+    DepthFirst { on: bool },
     /// `pos` is where the eye goes. Flying there, unless `walk`.
     Teleport {
         pos: [f32; 3],

@@ -2,6 +2,8 @@
 
 use bevy::anti_alias::fxaa::Fxaa;
 use bevy::camera::Hdr;
+#[cfg(not(target_arch = "wasm32"))]
+use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::cluster::{ClusterConfig, ClusterZConfig};
 use bevy::post_process::bloom::Bloom;
@@ -60,6 +62,8 @@ impl Plugin for CameraPlugin {
             Update,
             (follow_player.run_if(in_state(AppState::Playing)), apply_fov).in_set(CameraSystems),
         );
+        #[cfg(not(target_arch = "wasm32"))]
+        app.add_systems(Update, depth_first);
     }
 }
 
@@ -190,6 +194,54 @@ fn apply_fov(
             && let Projection::Perspective(p) = &mut *projection
         {
             p.fov = fov;
+        }
+    }
+}
+
+/// What is nearest first, then the paint, and only for that: the switch `depth_first`, until somebody says otherwise in the console.
+#[cfg(not(target_arch = "wasm32"))]
+fn depth_first(
+    mut commands: Commands,
+    mut requests: MessageReader<ToGame>,
+    switches: Res<crate::switches::Switches>,
+    mut said: Local<Option<bool>>,
+    cameras: Query<(Entity, &Projection, Has<DepthPrepass>), With<PlayerCamera>>,
+) {
+    for request in requests.read() {
+        if let ToGame::DepthFirst { on } = request {
+            *said = Some(*on);
+        }
+    }
+    for (camera, projection, has) in &cameras {
+        // painted_depth.wesl tells the eye from a lamp by this: a lamp's picture is square.
+        let square = matches!(projection, Projection::Perspective(p) if (p.aspect_ratio - 1.0).abs() < 1e-3);
+        let wanted = said.unwrap_or(switches.on("depth_first")) && !square;
+        if wanted && !has {
+            commands.entity(camera).insert(DepthPrepass);
+        } else if !wanted && has {
+            commands.entity(camera).remove::<DepthPrepass>();
+        }
+    }
+}
+
+#[cfg(test)]
+mod depth_tests {
+    use super::*;
+
+    #[test]
+    fn depth_goes_by_the_switch_until_it_is_said_and_never_in_a_square() {
+        let mut app = App::new();
+        app.add_message::<ToGame>().insert_resource(crate::switches::Switches::with(&["depth_first"])).add_systems(Update, depth_first);
+        let eye = |aspect_ratio| (PlayerCamera::default(), Projection::Perspective(PerspectiveProjection { aspect_ratio, ..default() }));
+        let (wide, square) = (app.world_mut().spawn(eye(16.0 / 9.0)).id(), app.world_mut().spawn(eye(1.0)).id());
+        let has = |app: &App, camera| app.world().get::<DepthPrepass>(camera).is_some();
+        app.update();
+        assert!(has(&app, wide) && !has(&app, square));
+        for on in [false, true] {
+            app.world_mut().write_message(ToGame::DepthFirst { on });
+            app.update();
+            app.update();
+            assert_eq!((has(&app, wide), has(&app, square)), (on, false));
         }
     }
 }
