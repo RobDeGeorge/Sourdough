@@ -349,6 +349,9 @@ pub struct BrookMaterial {
     /// `Pool::rings`.
     #[uniform(3)]
     pub rings: [Vec4; super::ripples::RINGS],
+    /// Round what stands in it: only there the picture is searched for it. Middle and radius, 0 for nothing.
+    #[uniform(4)]
+    pub thing: Vec4,
     #[uniform(100)]
     pub air: Air,
     /// Still water, which is given the picture of what stands in it: `behind` in brook.wesl. The card copies the
@@ -360,7 +363,7 @@ pub struct BrookMaterial {
 
 impl BrookMaterial {
     pub fn new(area: &CurrentArea) -> Self {
-        Self { pool: Vec4::ZERO, slopes: None, rings: [Vec4::ZERO; super::ripples::RINGS], air: Air::of(area), sees: false, on_top: false }
+        Self { pool: Vec4::ZERO, slopes: None, rings: [Vec4::ZERO; super::ripples::RINGS], thing: Vec4::ZERO, air: Air::of(area), sees: false, on_top: false }
     }
 }
 
@@ -403,6 +406,55 @@ struct Foot {
 #[derive(Component)]
 struct Brook;
 
+/// Every still water lies there twice, once as `sees` and once without. The card copies the whole picture for the first, a
+/// third of the time it has beside the pond, so that one is shown only while the ship is in it.
+#[derive(Component)]
+struct Mirrored {
+    of: Still,
+    sees: bool,
+}
+
+/// All of the ship, wings and all, is so near its middle.
+const SHIP: f32 = 7.5;
+/// From further off nobody sees into the water.
+const SEEN_INTO: f32 = 70.0;
+
+/// Whether anything of the ship can be in the picture, whatever its shape: 75 degrees to every side.
+fn in_picture(eye: &Transform, ship: Vec3) -> bool {
+    let to = ship - eye.translation;
+    let far = to.length();
+    far < SHIP + 1.0 || eye.forward().angle_between(to) - (SHIP / far).asin() < 75f32.to_radians()
+}
+
+impl Mirrored {
+    /// Whether the ship is in it or close over it, both in the water's own axes.
+    fn has(&self, ship: Vec3) -> bool {
+        self.of.holds(ship.xz(), 2.0) && (-4.0..8.0).contains(&(ship.y - self.of.middle.y))
+    }
+}
+
+fn look_in(
+    ships: Query<&Transform, With<super::ship::Ship>>,
+    eye: Single<&Transform, (With<crate::player::PlayerCamera>, Without<super::ship::Ship>)>,
+    waters: Query<&Transform, With<Brook>>,
+    mut sheets: Query<(&Mirrored, &ChildOf, &MeshMaterial3d<BrookMaterial>, &mut Visibility)>,
+    mut paints: ResMut<Assets<BrookMaterial>>,
+) {
+    let ship = ships.iter().map(|at| at.translation).find(|at| at.distance(eye.translation) < SEEN_INTO && in_picture(&eye, *at));
+    for (sheet, water, paint, mut shown) in &mut sheets {
+        let Ok(water) = waters.get(water.parent()) else { continue };
+        let ship = ship.filter(|at| sheet.has(at - water.translation));
+        shown.set_if_neq(if ship.is_some() == sheet.sees { Visibility::Inherited } else { Visibility::Hidden });
+        // It bobs: telling the paint each time is dear, so the round is a little too wide instead.
+        if let (true, Some(at)) = (sheet.sees, ship)
+            && paints.get(&paint.0).is_some_and(|paint| paint.thing.xyz().distance(at) > 0.4)
+            && let Some(mut paint) = paints.get_mut(&paint.0)
+        {
+            paint.thing = at.extend(SHIP + 0.4);
+        }
+    }
+}
+
 /// What a stream sounds like, in the axes of its parent: where it runs, a metre apart, with how
 /// loud it is there, and from where to where it falls.
 #[derive(Component, Default)]
@@ -443,8 +495,8 @@ impl Voice {
         voice
     }
 
-    /// `ear` in the same axes. A fall carries far: half as loud at six metres, and a murmur
-    /// a hundred metres off. A stream is heard from beside it.
+    /// `ear` in the same axes. A fall is half as loud at six metres, faint at forty, and at eighty there is nothing
+    /// left of it (the owner's note 82). A stream is heard from beside it.
     pub(super) fn from(&self, ear: Vec3) -> Murmur {
         let mut all = Murmur::default();
         for (lip, foot) in &self.falls {
@@ -452,7 +504,7 @@ impl Voice {
             let low = Vec3::new(foot.x, ear.y.clamp(foot.y, foot.y.lerp(lip.y, 0.4)), foot.z);
             let far = low.distance(ear);
             let high = ((lip.y - foot.y) / 8.0).clamp(0.0, 1.0).sqrt();
-            let loud = high / (1.0 + far / 6.0) * smooth((260.0 - far) / 120.0);
+            let loud = high / (1.0 + far / 6.0) * (1.0 - far / 80.0).max(0.0).powi(2);
             if loud > all.fall {
                 (all.fall, all.fall_way) = (loud, (low - ear).normalize_or(Vec3::NEG_Y));
             }
@@ -478,6 +530,8 @@ impl Plugin for BrookPlugin {
         app.add_plugins(MaterialPlugin::<BrookMaterial>::default())
             .init_resource::<Ponds>()
             .add_systems(OnEnter(AppState::Loading), |mut ponds: ResMut<Ponds>| *ponds = default())
+            // Until one plays both lie there, so that the card's programs for both are made while the loader waits.
+            .add_systems(Update, look_in.run_if(in_state(AppState::Playing)))
             .add_systems(Update, (flow, splash, boil).run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
     }
 }
@@ -505,12 +559,19 @@ fn flow(
     for s in &plan.streams {
         let paint = paints.add(BrookMaterial::new(&area));
         let mut brook = commands.spawn((InArea, Brook, Name::new("Brook"), Voice::of(s), Transform::from_xyz(middle.x, 0.0, middle.y), Visibility::default()));
-        let sees = paints.add(BrookMaterial { sees: see, ..BrookMaterial::new(&area) });
-        let still = [standing(&s.pool, foot(s), false)].into_iter().chain(s.spring.as_ref().map(|p| standing(p, None, true)));
-        for (mesh, paint) in std::iter::once((running(s), &paint)).chain(still.map(|m| (m, &sees))) {
-            // Never left out for being out of sight: so the card's program for it is made while the loader waits,
-            // and nobody comes to a pond without its surface. It is a few small sheets.
-            brook.with_child((Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint.clone()), NotShadowCaster, NoFrustumCulling));
+        // Never left out for being out of sight: so the card's program for it is made while the loader waits,
+        // and nobody comes to a pond without its surface. It is a few small sheets.
+        brook.with_child((Mesh3d(meshes.add(running(s))), MeshMaterial3d(paint.clone()), NotShadowCaster, NoFrustumCulling));
+        for (mesh, of) in [(standing(&s.pool, foot(s), false), &s.pool)].into_iter().chain(s.spring.as_ref().map(|p| (standing(p, None, true), p))) {
+            let sheet = Mesh3d(meshes.add(mesh));
+            let mut plain = brook.commands();
+            let plain = plain.spawn((sheet.clone(), MeshMaterial3d(paint.clone()), Visibility::default(), NotShadowCaster, NoFrustumCulling)).id();
+            if see {
+                brook.commands().entity(plain).insert(Mirrored { of: of.clone(), sees: false });
+                let sees = paints.add(BrookMaterial { sees: true, ..BrookMaterial::new(&area) });
+                brook.with_child((Mirrored { of: of.clone(), sees: true }, sheet, MeshMaterial3d(sees), Visibility::default(), NotShadowCaster, NoFrustumCulling));
+            }
+            brook.add_child(plain);
         }
         if let Some(at) = foot(s) {
             // Kept where it can be changed: `boil` moves it.
@@ -522,7 +583,7 @@ fn flow(
     }
     if !plan.stills.is_empty() {
         // Tide pools: clear to the bottom, under the open sky. The sea covers them when it is high.
-        let paint = paints.add(BrookMaterial { sees: see, ..BrookMaterial::new(&area) });
+        let paint = paints.add(BrookMaterial::new(&area));
         let mut pools = commands.spawn((InArea, Brook, Name::new("Tide pools"), Transform::from_xyz(middle.x, 0.0, middle.y), Visibility::default()));
         for pool in &plan.stills {
             pools.with_child((Mesh3d(meshes.add(standing(pool, None, true))), MeshMaterial3d(paint.clone()), NotShadowCaster));
@@ -984,6 +1045,26 @@ mod tests {
         Stream { line, deep: vec![], mouth: None, spring: None, pool: Still { middle: Vec3::new(0.0, 0.98, 0.0), edge, rings: vec![] } }
     }
 
+    #[test]
+    fn a_ship_behind_ones_back_is_not_paid_for() {
+        let eye = Transform::from_xyz(0.0, 2.0, 0.0).looking_to(Vec3::X, Vec3::Y);
+        assert!(in_picture(&eye, Vec3::new(20.0, 0.0, 0.0)) && in_picture(&eye, Vec3::new(10.0, 0.0, 20.0)));
+        // Standing under her wing one may still see some of her.
+        assert!(in_picture(&eye, Vec3::new(-5.0, 1.0, 0.0)));
+        assert!(!in_picture(&eye, Vec3::new(-20.0, 0.0, 0.0)));
+    }
+
+    #[test]
+    fn only_a_ship_in_the_water_or_close_over_it_is_looked_for() {
+        let pool = Mirrored { of: stream().pool, sees: true };
+        for inside in [Vec3::new(0.0, 0.5, 0.0), Vec3::new(4.0, 3.0, 1.0), Vec3::new(5.5, 1.0, 0.0)] {
+            assert!(pool.has(inside), "{inside}");
+        }
+        for away in [Vec3::new(9.0, 1.0, 0.0), Vec3::new(0.0, 20.0, 0.0), Vec3::new(0.0, -30.0, 0.0)] {
+            assert!(!pool.has(away), "{away}");
+        }
+    }
+
     fn numbers(mesh: &Mesh, of: bevy::mesh::MeshVertexAttribute) -> Vec<[f32; 3]> {
         mesh.attribute(of).unwrap().as_float3().unwrap().to_vec()
     }
@@ -1074,13 +1155,13 @@ mod tests {
     }
 
     #[test]
-    fn a_fall_is_loud_beside_it_and_a_murmur_far_off() {
+    fn a_fall_is_loud_beside_it_and_gone_at_eighty_metres() {
         let voice = Voice::of(&stream());
         assert_eq!(voice.falls.len(), 1, "one fall, not many pieces: {:?}", voice.falls);
         let from = |x: f32, z: f32| voice.from(Vec3::new(x, 2.0, z));
-        let (near, off, far, gone) = (from(0.5, 1.0), from(-1.5, 20.0), from(-1.5, 100.0), from(-1.5, 300.0));
+        let (near, off, far, gone) = (from(0.5, 1.0), from(-1.5, 20.0), from(-1.5, 40.0), from(-1.5, 81.0));
         assert!(near.fall > 0.6 && off.fall < 0.4 * near.fall, "{near:?} {off:?}");
-        assert!((0.02..0.1).contains(&far.fall) && gone.fall == 0.0, "{far:?} {gone:?}");
+        assert!((0.01..0.05).contains(&far.fall) && gone.fall == 0.0, "{far:?} {gone:?}");
         assert!(off.fall_way.dot(Vec3::NEG_Z) > 0.9, "{off:?}");
     }
 

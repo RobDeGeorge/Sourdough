@@ -1,10 +1,10 @@
 //! Heather in drifts round the thorn trees, as in `reference/heather` and at the foot of
 //! the tree in `reference/hawthorn/02.jpg`.
 //!
-//! A bush is a low round cushion in the colour its sprigs come to together, and short
-//! sprigs lie up along it like thatch, each one triangle: green at the foot, mauve above.
-//! In a drift they run into each other, knee-high in the middle and ankle-high at the
-//! edge, and one in four hardly flowers.
+//! A bush sprawls, runs out flat at its foot and has no round outline of its own. Within is a
+//! dark core; what one sees are sprigs in tufts, each one triangle: green at the foot, mauve above,
+//! some stray, some dead wood. In a drift they run into each other, knee-high in the middle and
+//! ankle-high at its torn edge, with gaps, and one in four flowers less.
 //!
 //! `scripts/look/heather.py` is the same bush without the game: change both.
 
@@ -28,14 +28,12 @@ use crate::switches::Switches;
 /// However many drifts the recipe names, and however large they are.
 const MOST_DRIFTS: usize = 40;
 const MOST_TRIANGLES: usize = 1_500_000;
-/// How far round the cushion its side goes, from the top: a little past upright, so that it tucks in.
-const ROUND: f32 = 2.05;
 /// The golden angle: one after another, and none in line.
 const APART: f32 = 2.39996;
 /// Nothing grows this near a trunk.
 const TRUNK: f32 = 0.45;
 /// Half the width of the bush that has as many sprigs as the recipe says.
-const USUAL: f32 = 0.40;
+const USUAL: f32 = 0.42;
 /// How far round a bush the turf is thin and short, in metres.
 const RIM: f32 = 0.22;
 
@@ -52,19 +50,19 @@ pub struct HeatherRecipe {
     pub smallest: f32,
     pub tall: [f32; 2],
     pub wide: [f32; 2],
-    /// Size of the cushion within, against the bush.
+    /// Height of the dark core within, against the bush.
     pub core: f32,
     pub sides: [f32; 3],
     pub rings: [f32; 3],
     pub sprigs: [f32; 3],
     pub long: [f32; 3],
     pub thick: [f32; 3],
-    /// How much a sprig stands away from the cushion, and how much it lies up along it.
-    pub out: f32,
-    pub up: f32,
-    /// Below 1 more of them are low down.
-    pub low: f32,
-    /// How much of the flowers' colour the cushion has.
+    /// How many sprigs stand together in a tuft.
+    pub tuft: f32,
+    /// Share of the sprigs that reach out over the others, and of dead wood, most of it at the foot.
+    pub stray: f32,
+    pub dead: f32,
+    /// How much of the flowers' colour the core has.
     pub bloom: [f32; 3],
     /// Share of the sprigs that flower.
     pub flowering: f32,
@@ -89,20 +87,20 @@ impl Default for HeatherRecipe {
     fn default() -> Self {
         Self {
             drifts: vec![],
-            crowded: 0.46,
+            crowded: 0.40,
             smallest: 0.36,
             tall: [0.26, 0.26],
             wide: [0.56, 0.56],
-            core: 0.86,
+            core: 0.70,
             sides: [13.0, 10.0, 8.0],
             rings: [6.0, 5.0, 4.0],
-            sprigs: [1500.0, 520.0, 190.0],
-            long: [0.100, 0.105, 0.105],
-            thick: [0.0050, 0.0084, 0.0130],
-            out: 0.42,
-            up: 0.85,
-            low: 0.86,
-            bloom: [0.26, 0.46, 0.56],
+            sprigs: [780.0, 300.0, 130.0],
+            long: [0.150, 0.155, 0.160],
+            thick: [0.0062, 0.0105, 0.0145],
+            tuft: 6.0,
+            stray: 0.10,
+            dead: 0.10,
+            bloom: [0.26, 0.50, 0.80],
             flowering: 0.80,
             barren: 0.25,
             spent: 0.26,
@@ -124,12 +122,12 @@ impl Recipe for HeatherRecipe {
 
     fn bounds(&mut self) -> Vec<(&mut f32, f32, f32)> {
         let mut all = vec![
-            (&mut self.crowded, 0.3, 2.0),
+            (&mut self.crowded, 0.25, 2.0),
             (&mut self.smallest, 0.2, 1.0),
             (&mut self.core, 0.3, 1.0),
-            (&mut self.out, 0.05, 2.0),
-            (&mut self.up, 0.0, 2.0),
-            (&mut self.low, 0.3, 2.0),
+            (&mut self.tuft, 1.0, 30.0),
+            (&mut self.stray, 0.0, 1.0),
+            (&mut self.dead, 0.0, 1.0),
             (&mut self.flowering, 0.0, 1.0),
             (&mut self.barren, 0.0, 1.0),
             (&mut self.spent, 0.0, 1.0),
@@ -179,7 +177,7 @@ struct Bush {
     tall: f32,
     /// Half its width.
     wide: f32,
-    lobes: [f32; 5],
+    lobes: [f32; 7],
     /// How much of it flowers.
     full: f32,
 }
@@ -190,29 +188,28 @@ impl Bush {
         let grown = luck.next();
         // Some sprawl, some stand up; hardly two have the same build.
         let sprawls = luck.next();
-        let tall = (recipe.tall[0] + recipe.tall[1] * grown) * size * (1.15 - 0.45 * sprawls);
-        let wide = (recipe.wide[0] + recipe.wide[1] * (0.5 * grown + 0.5 * sprawls)) * 0.5 * size;
-        let lobes = [(); 5].map(|()| luck.next() * TAU);
-        let full = if luck.next() < recipe.barren { luck.from(0.08, 0.3) } else { luck.from(0.75, 1.0) };
+        let tall = (recipe.tall[0] + recipe.tall[1] * grown) * size * (1.2 - 0.55 * sprawls);
+        let wide = (recipe.wide[0] + recipe.wide[1] * (0.5 * grown + 0.5 * sprawls)) * 0.59 * size;
+        let lobes = [(); 7].map(|()| luck.next() * TAU);
+        let full = if luck.next() < recipe.barren { luck.from(0.25, 0.5) } else { luck.from(0.65, 1.0) };
         Self { luck: luck.0, size, tall, wide, lobes, full }
     }
 
-    /// A place on it, round it by `a`, and by `low` from its top (0) to where it tucks in at the ground (1).
-    fn skin(&self, a: f32, low: f32, share: f32) -> Vec3 {
-        let (t, l) = (low * ROUND, &self.lobes);
-        let out = self.wide * (1.0 + 0.19 * (a * 2.0 + l[0]).sin() + 0.10 * (a * 3.0 + l[1]).sin());
-        let lump = 1.0 + t.sin() * (0.09 * (a * 3.0 + t * 3.0 + l[2]).sin() + 0.06 * (a * 7.0 - t * 5.0 + l[3]).sin());
-        let lean = 1.0 + 0.22 * (a + l[4]).sin() * t.sin();
-        let r = out * t.sin() * lump * share;
-        Vec3::new(a.cos() * r, (self.tall * (0.34 + 0.66 * t.cos() * share * lean) * lump).max(0.0), a.sin() * r)
+    /// A place on it, round it by `a`, and by `low` from its top (0) to where it runs out flat on the ground (1).
+    /// `share` is how large, across and in height.
+    fn skin(&self, a: f32, low: f32, share: [f32; 2]) -> Vec3 {
+        let (l, fine) = (&self.lobes, self.size.sqrt().max(0.1));
+        let out = self.wide * (1.0 + 0.24 * (a * 2.0 + l[0]).sin() + 0.17 * (a * 3.0 + l[1]).sin() + 0.10 * (a * 5.0 + l[2]).sin());
+        let (x, z) = (a.cos() * out * low * share[0], a.sin() * out * low * share[0]);
+        let lump = 1.0 + 0.20 * (x * 13.0 / fine + l[3]).sin() * (z * 12.0 / fine + l[4]).sin() + 0.12 * (x * 27.0 + z * 9.0 + l[5]).sin() + 0.16 * low * (a + l[6]).sin();
+        Vec3::new(x, self.tall * share[1] * (1.0 - low * low).max(0.0).powf(1.05) * lump, z)
     }
 
     fn outward(&self, a: f32, low: f32) -> Vec3 {
-        let (e, beside) = (0.02, low.max(0.02));
-        let down = self.skin(a, low + e, 1.0) - self.skin(a, low, 1.0);
-        let round = self.skin(a + e, beside, 1.0) - self.skin(a, beside, 1.0);
-        let n = down.cross(round).normalize_or(Vec3::Y);
-        if n.dot(self.skin(a, low, 1.0) - Vec3::Y * self.tall * 0.3) < 0.0 { -n } else { n }
+        let (e, low) = (0.02, low.max(0.05));
+        let whole = |a: f32, low: f32| self.skin(a, low, [1.0; 2]);
+        let n = (whole(a + e, low) - whole(a - e, low)).cross(whole(a, low + e) - whole(a, low - e)).normalize_or(Vec3::Y);
+        if n.y < 0.0 { -n } else { n }
     }
 
     fn draw(&self, simple: usize, recipe: &HeatherRecipe, foot: Vec3, slope: Vec2, shape: &mut Shape) {
@@ -222,17 +219,19 @@ impl Bush {
         // It follows the ground, and stands a little in it.
         let place = |p: Vec3| foot + p + Vec3::Y * (slope.dot(p.xz()) - 0.03);
         // Stiff: only its upper part gives.
-        let sway = |p: Vec3| 0.10 * (p.y / self.tall).max(0.0).powi(2) * self.size;
+        let sway = |p: Vec3| 0.10 * (p.y / self.tall).clamp(0.0, 1.5).powi(2) * self.size;
         let light_at = |y: f32| 0.25 + 0.75 * y / self.tall;
 
         let (sides, rings) = (recipe.sides[simple].round() as usize, recipe.rings[simple].round() as usize);
         let mut corner = |a: f32, low: f32, shape: &mut Shape| {
-            let tuck = 1.0 - 0.08 * (low - 0.6).max(0.0) / 0.4;
-            let at = self.skin(a, low, recipe.core * luck.from(0.96, 1.04) * tuck);
+            let mut at = self.skin(a, low, [0.9 * luck.from(0.95, 1.05), recipe.core * luck.from(0.94, 1.06)]);
+            if low > 0.99 {
+                at.y = -0.03;
+            }
             let light = light_at(at.y).clamp(0.0, 1.0);
-            let bloom = (recipe.bloom[simple] * luck.from(0.3, 1.5) * self.full * light).min(1.0);
+            let bloom = (recipe.bloom[simple] * luck.from(0.2, 1.2) * self.full * light).min(1.0);
             // What the sprigs come to together at this height, but uneven, or it would be a stone.
-            let color = green_dark.lerp(green, light).lerp(flower_dark.lerp(flower, light), bloom) * luck.from(0.42, 0.92);
+            let color = green_dark.lerp(green, light).lerp(flower_dark.lerp(flower, light), bloom) * luck.from(0.35, 0.75);
             shape.point(place(at), self.outward(a, low), color, sway(at), [0.0; 2]);
         };
         let first = shape.positions.len() as u32;
@@ -253,37 +252,55 @@ impl Bush {
         }
 
         // A small one has fewer, and they are not much shorter.
-        let many = (recipe.sprigs[simple] * (self.wide / USUAL).powf(1.6).min(1.0)) as usize;
+        let many = (recipe.sprigs[simple] * (self.wide / USUAL).powf(1.5).min(1.5)) as usize;
         let reach = recipe.long[simple] * self.size.sqrt();
+        let together = recipe.tuft.round().max(1.0) as usize;
+        let tufts = many.div_ceil(together);
         for i in 0..many {
-            let low = (1.0 - 1.42 * ((i as f32 + luck.next()) / many as f32).powf(recipe.low)).clamp(-1.0, 1.0).acos() / ROUND;
-            let a = i as f32 * APART + luck.stray() * 0.2;
+            // What a tuft has in common: where it stands, where it leans, how long and how far in flower.
+            let tuft = i / together;
+            let its = &mut Luck(self.luck.wrapping_add(700_001 + (tuft * 16) as u32));
+            // A few more of them along the rim, over the foot of the core.
+            let middle = ((tuft as f32 + its.next()) / tufts as f32 * 1.22).sqrt().min(1.0);
+            let round = tuft as f32 * APART + its.stray() * 0.25;
+            let (lean, length) = (its.astray() * 0.26, its.from(0.72, 1.22));
+            let (kind, open) = (its.next(), its.next());
+
+            let low = (middle + luck.stray() * 0.055).clamp(0.0, 1.0);
+            let a = round + luck.stray() * 0.10 / low.max(0.2);
             let n = self.outward(a, low);
-            let along = Vec3::Y - n * n.y;
-            let way = (n * recipe.out + along * recipe.up + luck.astray() * 0.17).normalize_or(Vec3::Y);
-            let root = self.skin(a, low, recipe.core * 0.96);
-            let tip = root + way * reach * luck.from(0.7, 1.25);
+            let (stray, dead) = (luck.next() < recipe.stray, luck.next() < recipe.dead * (0.35 + 1.6 * low.powi(3)));
+            // Up in the middle, out and over at the rim.
+            let out = Vec3::new(a.cos(), 0.0, a.sin()) * (0.10 + 0.95 * low.powf(1.6));
+            let way = (out + Vec3::Y * (1.05 - 0.62 * low * low) + lean + luck.astray() * 0.13).normalize_or(Vec3::Y);
+            let long = reach * length * luck.from(0.6, 1.2) * (1.0 - 0.25 * low.powi(3)) * if stray { 1.55 } else { 1.0 };
+            let root = self.skin(a, low, [0.93, recipe.core * 0.93]);
+            let mut tip = root + way * long;
+            tip.y = tip.y.max(0.012);
             let side = way.cross(n + luck.astray() * 0.7).normalize_or(Vec3::X);
-            let w = recipe.thick[simple] * luck.from(0.75, 1.25);
-            let light = (light_at(tip.y) + luck.stray() * 0.13).clamp(0.0, 1.1);
+            let w = recipe.thick[simple] * luck.from(0.75, 1.25) * if dead { 0.55 } else if stray { 0.8 } else { 1.0 };
+            let light = (light_at(tip.y) + luck.stray() * 0.13).clamp(0.0, 1.15);
             let up = (n + luck.astray() * 0.25).normalize_or(Vec3::Y);
             let leaf = green_dark.lerp(green, light) * luck.from(0.8, 1.2);
-            let flowers = luck.next() < recipe.flowering * self.full * (0.45 + 0.8 * tip.y / self.tall).clamp(0.0, 1.0);
-            let kind = luck.next();
+            let flowers = open * 0.45 + luck.next() * 0.55 < recipe.flowering * self.full * (0.5 + 0.7 * tip.y / self.tall).clamp(0.0, 1.0);
+            let kind = kind * 0.6 + luck.next() * 0.4;
             let fresh = flower_dark.lerp(flower, light);
             let petal = if kind < recipe.spent {
                 fresh.lerp(brown, 0.65)
-            } else if kind > 0.8 {
+            } else if kind > 0.72 {
                 fresh.lerp(pale, 0.5 * light)
             } else {
                 fresh
             };
-            let belly = root.lerp(tip, luck.from(0.35, 0.6)) + side * w * 2.0;
-            let colors = if flowers { [leaf * 0.7, petal * luck.from(0.8, 1.05), petal * luck.from(0.95, 1.2)] } else { [leaf * 0.6, leaf, leaf * 1.25] };
-            // In the ground altogether.
-            if tip.y < 0.01 {
-                continue;
-            }
+            let belly = root.lerp(tip, luck.from(0.35, 0.62)) + side * w * 2.0;
+            let colors = if dead {
+                let wood = brown * luck.from(0.28, 0.66);
+                [wood * 0.6, wood, wood * 1.2]
+            } else if flowers {
+                [leaf * 0.7, petal * luck.from(0.8, 1.05), petal * luck.from(0.95, 1.2)]
+            } else {
+                [leaf * 0.6, leaf, leaf * 1.25]
+            };
             let first = shape.positions.len() as u32;
             for (at, color) in [root, belly, tip].into_iter().zip(colors) {
                 shape.point(place(at), up, color, sway(at), [0.0; 2]);
@@ -301,7 +318,7 @@ impl Bush {
         let [green, flower_dark, flower] = [recipe.green, recipe.flower_dark, recipe.flower].map(Vec3::from);
         let mut corner = |a: f32, low: f32, shape: &mut Shape| {
             // As wide as with its sprigs.
-            let at = self.skin(a, low, 1.06);
+            let at = self.skin(a, low, [1.06; 2]);
             let light = (0.25 + 0.75 * at.y / self.tall).clamp(0.0, 1.0);
             let color = (green * (0.4 + 0.6 * light)).lerp(flower_dark.lerp(flower, light), 0.75 * recipe.flowering * self.full) * luck.from(0.75, 1.1);
             shape.point(foot + at - Vec3::Y * 0.03, self.outward(a, low), color, 0.0, [0.0; 2]);
@@ -321,27 +338,31 @@ impl Bush {
     }
 }
 
-/// Where the bushes of a drift want to be and how large: crowded, larger in the middle, and in no order.
+/// Where the bushes of a drift want to be and how large: crowded, larger in the middle, in no order, its edge torn and a gap here and there.
 fn drift(seed: u32, middle: Vec2, reach: f32, recipe: &HeatherRecipe) -> Vec<(Vec2, f32)> {
     let luck = &mut Luck(seed.wrapping_mul(104_729).wrapping_add(17));
     let along = Vec2::from_angle(luck.next() * TAU);
+    let l = [(); 4].map(|()| luck.next() * TAU);
     let usual = (recipe.wide[0] + recipe.wide[1] * 0.5) * 0.5;
     // Many are asked for, and most find no room.
-    let asked = ((reach / usual).powi(2) * 6.0).ceil() as usize;
+    let asked = ((reach / usual).powi(2) * 9.0).ceil() as usize;
     let mut found: Vec<(Vec2, f32)> = vec![];
     for i in 0..asked {
         let share = ((i as f32 + luck.next()) / asked as f32).sqrt();
-        let turn = Vec2::from_angle(i as f32 * APART + luck.stray() * 0.3);
+        let a = i as f32 * APART + luck.stray() * 0.3;
+        let edge = 0.80 + 0.14 * (a * 2.0 + l[0]).sin() + 0.16 * (a * 3.0 + l[1]).sin() + 0.10 * (a * 5.0 + l[2]).sin();
         // Longer than it is wide.
-        let spot = middle + along.rotate(turn * Vec2::new(1.0, 0.68)) * share * reach;
-        let size = (1.1 - 0.6 * share + luck.stray() * 0.22).clamp(recipe.smallest, 1.35);
+        let from = along.rotate(Vec2::from_angle(a) * Vec2::new(1.0, 0.68)) * share * edge.min(1.0) * reach;
+        let spot = middle + from;
+        let size = ((1.12 - 0.62 * share) * luck.from(0.62, 1.25)).clamp(recipe.smallest * 0.8, 1.35);
+        let gap = (from.x * 2.3 + l[3]).sin() * (from.y * 2.0 + l[1]).sin() > 0.62;
         // Towards the edge it grows thin.
-        if luck.next() < (share - 0.55) * 1.3 {
+        if gap || luck.next() < (share - 0.6) * 1.2 {
             continue;
         }
         // Here they have grown into each other, there one stands by itself.
-        let near = luck.from(0.55, 1.35);
-        if found.iter().all(|(p, s)| p.distance(spot) > (s + size) * usual * recipe.crowded * 1.6 * near) {
+        let near = luck.from(0.45, 1.25);
+        if found.iter().all(|(p, s)| p.distance(spot) > ((s + size) * usual * recipe.crowded * 1.6 * near).max(0.11)) {
             found.push((spot, size));
         }
     }
@@ -590,7 +611,7 @@ mod tests {
                 assert!(s.positions.iter().chain(&s.normals).flatten().chain(s.colors.iter().flatten()).all(|v| v.is_finite()));
                 assert!(s.normals.iter().all(|n| (Vec3::from(*n).length() - 1.0).abs() < 0.01));
                 assert!(s.indices.iter().all(|i| (*i as usize) < s.positions.len()));
-                assert!(s.positions.iter().all(|p| p[1] > -0.2 && p[1] < bush.tall + 0.2 && p[0].hypot(p[2]) < bush.wide * 1.4 + 0.15), "seed {seed}");
+                assert!(s.positions.iter().all(|p| p[1] > -0.2 && p[1] < bush.tall * 1.5 + 0.5 && p[0].hypot(p[2]) < bush.wide * 1.6 + 0.5), "seed {seed}");
                 // The cushion goes down to the ground all round.
                 let (sides, rings) = (recipe.sides[simple] as usize, recipe.rings[simple] as usize);
                 assert!(s.positions[1 + (rings - 1) * sides..1 + rings * sides].iter().all(|p| p[1] < 0.06), "seed {seed}");
@@ -599,7 +620,7 @@ mod tests {
             assert!(count[0] < 1_700 && count[1] < 650 && count[2] < 270, "seed {seed}: {count:?}");
         }
         // A small one costs less.
-        assert!(drawn(3, 0.5, 0, &recipe).1.indices.len() * 2 < drawn(3, 1.0, 0, &recipe).1.indices.len());
+        assert!(drawn(3, 0.5, 0, &recipe).1.indices.len() * 3 < drawn(3, 1.0, 0, &recipe).1.indices.len() * 2);
     }
 
     #[test]
@@ -613,7 +634,7 @@ mod tests {
             assert!(s.indices.iter().all(|i| (*i as usize) < s.positions.len()));
             let wide = |s: &Shape| s.positions.iter().map(|p| p[0].hypot(p[2])).fold(0.0, f32::max);
             let near = drawn(seed, 1.0, 2, &recipe).1;
-            assert!((0.7..1.3).contains(&(wide(&s) / wide(&near))), "seed {seed}: {} against {}", wide(&s), wide(&near));
+            assert!((0.55..1.4).contains(&(wide(&s) / wide(&near))), "seed {seed}: {} against {}", wide(&s), wide(&near));
             // All the way round, and no face twice: each edge but those at the ground belongs to two.
             let mut edges = std::collections::HashMap::<(u32, u32), i32>::new();
             for t in s.indices.chunks(3) {
@@ -630,7 +651,7 @@ mod tests {
         let recipe = crate::recipes::from_file::<HeatherRecipe>();
         for (kind, reach) in REACHES.iter().enumerate() {
             let p = pattern(kind, &recipe);
-            assert!((4..70).contains(&p.bushes.len()), "pattern {kind} has {} bushes", p.bushes.len());
+            assert!((4..90).contains(&p.bushes.len()), "pattern {kind} has {} bushes", p.bushes.len());
             assert!(p.bushes.iter().all(|(at, _)| at.length() <= *reach));
             let many = p.meshes.each_ref().map(|m| m.indices().unwrap().len() / 3);
             println!("pattern {kind}: {} bushes, {many:?} triangles", p.bushes.len());
@@ -647,7 +668,7 @@ mod tests {
             let middle = Vec2::new(*x, *z);
             let bushes = drift(n as u32 + 1, middle, *reach, &recipe);
             println!("drift {n}: {} bushes within {reach} m", bushes.len());
-            assert!((4..70).contains(&bushes.len()), "drift {n} has {}", bushes.len());
+            assert!((4..90).contains(&bushes.len()), "drift {n} has {}", bushes.len());
             for (i, (p, size)) in bushes.iter().enumerate() {
                 assert!(p.distance(middle) <= reach * 1.001);
                 let side = if p.distance(middle) < reach * 0.4 { &mut inner } else { &mut outer };

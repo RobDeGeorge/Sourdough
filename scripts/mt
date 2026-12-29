@@ -370,9 +370,22 @@ away() { # what scripts/zion is to do
   printf '%s  %s  %s  %s\n' "$(date '+%F %T')" "$(basename "$PWD")" "$*" "$why" >>"$HERE_LOG"
   return 75
 }
+# The baked land is not in git: a folder can hold an older one than its commit names, and every picture is then of another
+# island (28 December: grass over the lab's ramp). ANY_LAND=1 lets it pass, for whoever has just baked one.
+right_land() { # folder with assets/, this one if none is given
+  local at=${1:-.} name number has
+  [ -f "$at/assets/made.txt" ] || return 0
+  while read -r name number; do
+    case "$name" in ''|\#*) continue ;; esac
+    has=$(sha256sum "$at/assets/areas/$name/files.txt" 2>/dev/null | cut -c1-16)
+    echo "land: $name ${has:-none}, assets/made.txt names $number"
+    [ "$has" = "$number" ] || [ -n "${ANY_LAND:-}" ] || { echo "FAIL  not the land this commit names: scripts/made.py put . HEAD   (just baked? ANY_LAND=1)"; return 1; }
+  done <"$at/assets/made.txt"
+}
 t_photo() { # area, set; --dist <folder>: the program as zion built it (elsewhere.sh)
   local args=() run=(cargo run -q --features autotest) dist="" tested=""
   while [ $# -gt 0 ]; do case "$1" in --dist) dist=${2:?scripts/mt photo <id> [set] --dist <folder>}; shift ;; *) args+=("$1") ;; esac; shift; done
+  right_land || return 1
   set -- "${args[@]}"
   local out="$SHOTS/photo-${1:?scripts/mt photo <id> [set]}" rc=0 place="" there
   if [ -z "$dist" ]; then
@@ -499,6 +512,7 @@ world_place() { # area
 # All routes, or those named. Writes the ones that failed to the file MT_FAILED names.
 t_walk() {
   local drawn= route out failed=0 rc=0 place="" every=()
+  right_land || return 1
   if [ "${1:-}" = --drawn ]; then drawn=1; shift; fi
   away walk --as-is ${drawn:+--drawn} "$@" || rc=$?
   [ "$rc" != 76 ] || return 75
@@ -724,17 +738,26 @@ engine_key() { cat Cargo.lock Cargo.toml 2>/dev/null | sha256sum | cut -c1-16; }
 engine_fits() { # folder, key; `at` and `use` are set
   [ "$(cat "$1/$at/.engine-$use" 2>/dev/null)" = "$2" ] && [ -n "$(find "$1/$at/build/bevy_render" -name '*.rlib' -print -quit 2>/dev/null)" ]
 }
-# The folder with an engine that fits, this one first. Fails if there is none: then all is compiled.
+# The folder with an engine that fits, this one first, then one that has it for tests and for running both: what is lent
+# takes the place of all that is here. So nobody lends for the one use where the other here still fits: that would be
+# thrown away, and compiled anew the next time. Fails if there is none: then what is missing is compiled.
 engine_from() {
-  local d key; key=$(engine_key)
-  for d in "$PWD" "$LIVE" /home/kora/mindtide-dev "$WORK"/*; do ! engine_fits "$d" "$key" || { echo "$d"; return 0; }; done
-  return 1
+  local d key other=run lender=""; key=$(engine_key)
+  [ "$use" != run ] || other=test
+  ! engine_fits "$PWD" "$key" || { echo "$PWD"; return 0; }
+  for d in "$LIVE" /home/kora/mindtide-dev "$WORK"/*; do
+    engine_fits "$d" "$key" || continue
+    ! use=$other engine_fits "$d" "$key" || { echo "$d"; return 0; }
+    [ -n "$lender" ] || lender=$d
+  done
+  [ -n "$lender" ] && ! use=$other engine_fits "$PWD" "$key" && echo "$lender"
 }
 # The engine's finished parts from a folder that has them, when this one has none that fit: compiling
 # them anew took a quarter of an hour, for the same result. cargo knows each by a number made from all that went into it,
-# and builds what does not fit. Never the game itself. The folder of the checks began as such a copy too: `put_there`.
+# and builds what does not fit. Never the game itself. All of them or none: a part that was here keeps its number when
+# what it was built upon changed, and one old part among new ones ends in "can't find crate for bevy" (28 December). The folder of the checks began as such a copy too: `put_there`.
 engine_parts() {
-  local at use d new part a n=0
+  local at use d new old part mark
   engine_at "$@" || return 0
   if ! d=$(engine_from); then
     # None is marked as fitting. One that may fit in part is better than nothing, if there is nothing here.
@@ -752,11 +775,18 @@ engine_parts() {
   for part in "$d/$at"/build/*; do
     [[ "$(basename "$part")" == mindtide* ]] || nice -n 15 cp -a "$part" "$new/" || { rm -rf "$new"; return 0; }
   done
-  for part in "$new"/*/*; do
-    a=${part#"$new"/}
-    [ -e "$at/build/$a" ] || { mkdir -p "$at/build/${a%/*}"; mv "$part" "$at/build/$a"; n=$((n + 1)); }
+  # The game's own parts stay. What was here is out of the way in one step, and the new in its place in the next.
+  for part in "$at"/build/mindtide*; do
+    [ ! -e "$part" ] || cp -a "$part" "$new/" || { rm -rf "$new"; return 0; }
   done
-  rm -rf "$new"; echo "$n parts" >&2
+  old=$(mktemp -d "$at/parts-XXXXXX"); rm -f "$at"/.engine-*
+  mv "$at/build" "$old/build" || { rm -rf "$new" "$old"; return 0; }
+  mv "$new" "$at/build" || { mv "$old/build" "$at/build"; rm -rf "$new" "$old"; return 0; }
+  chmod 755 "$at/build"
+  # It fits whatever it fitted there.
+  for mark in "$d/$at"/.engine-*; do [ ! -e "$mark" ] || cp "$mark" "$at/"; done
+  echo "$(find "$at/build" -mindepth 2 -maxdepth 2 | wc -l) parts" >&2
+  rm -rf "$old"
 }
 # After a build that began when `$1` was written, with the key in it, and ended with `$2`: a failed test or a slip in the game does not make
 # the engine less finished. That cargo came as far as the game shows it.
@@ -1030,6 +1060,7 @@ t_speed_of() {
 }
 t_speed() {
   if [ "${1:-}" = --again ]; then shift; t_again "$@"; return; fi
+  right_land || return 1
   if [ "${1:-}" = --dist ]; then shift; t_speed_of "$@"; return; fi
   if [ -z "${MT_QUIET:-}" ]; then quiet "$TOOLS/scripts/mt" speed; return; fi
   ( t_tour )
@@ -1860,6 +1891,7 @@ case "${1:-}" in
   export|land|photo|new-area|test|walk|speed|turn|spare|compile|desktop|quick|batch|part-here|check|check-here|after|review|preview|deploy|back|workspace|tidy|sample) cmd=$1; shift; "t_$cmd" "$@" ;;
   prepare) prepare "${2:?which commit}" ;; # for `batch`, in its turn
   run) cargo run ;;
+  right-land) shift; right_land "$@" ;; # for scripts of one's own, before pictures or speeds
   ""|help|-h|--help) usage ;;
   # Said as a failure: a script that asked for something this copy lacks must not go on.
   *) { echo "unknown command: $1"; usage; } >&2; exit 1 ;;

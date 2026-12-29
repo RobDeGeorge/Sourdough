@@ -18,6 +18,8 @@ pub enum ToGame {
     Panel { open: bool },
     /// Which lamps somebody put out or lit on an earlier visit.
     Lamps { set: std::collections::BTreeMap<String, bool> },
+    /// What is nearest first, and only that is painted; or as before. For comparing: painted_depth.wesl.
+    DepthFirst { on: bool },
     /// `pos` is where the eye goes. Flying there, unless `walk`.
     Teleport {
         pos: [f32; 3],
@@ -50,6 +52,8 @@ pub enum ToGame {
     TidyUp,
     /// The ship back where she was built.
     ShipHome,
+    /// Switches turned while playing, over what the file and the server say, until the game ends: `switches.rs`.
+    Switch { names: Vec<String>, on: bool },
     /// Everything that differs from how it was built: see `tune.rs`.
     Tune {
         #[serde(default)]
@@ -138,10 +142,13 @@ pub enum ToUi {
     /// Something made a noise. `web/sound.js` knows the names.
     /// `way` points to it from the player's head, in the world.
     Sound { what: &'static str, gain: f32, way: [f32; 3] },
+    /// A foot of the player comes down on something, `step_sand`, or scrapes along it, `slide_soft`: `speed` in metres a second, `wet` 0..1.
+    Foot { what: &'static str, gain: f32, way: [f32; 3], speed: f32, landed: bool, wet: f32 },
     /// What the air is full of here, each 0..1. Sent twenty times a second.
     /// `facing` is the way the player looks; `sea_wide` how far round them the surf is, 0..1,
     /// and `brook_wide` the same of running water. `fall` is water that comes down.
-    Air { facing: [f32; 3], sea: f32, sea_way: [f32; 3], sea_wide: f32, fall: f32, fall_way: [f32; 3], brook: f32, brook_way: [f32; 3], brook_wide: f32, fire: f32, fire_way: [f32; 3], pan: f32, wind: f32, grass: f32, crickets: f32, indoors: f32, rain: f32, roof: f32 },
+    /// The next `wave` has its crest at the nearest shore in `wave_due` seconds; 1 is an ordinary one. `gale`: how rough the sea is.
+    Air { facing: [f32; 3], sea: f32, sea_way: [f32; 3], sea_wide: f32, fall: f32, fall_way: [f32; 3], brook: f32, brook_way: [f32; 3], brook_wide: f32, fire: f32, fire_way: [f32; 3], pan: f32, wind: f32, grass: f32, crickets: f32, indoors: f32, rain: f32, roof: f32, wave_due: f32, wave: f32, gale: f32 },
     /// A lasting sound of one place, twenty times a second while it is to be heard, and once with `gain` 0 when it is not
     /// any more: `forge`, `hull`, `lab`, `portal`, `coals`. `hollow` is no sound: it says how much rock answers all others.
     Hum { what: &'static str, gain: f32, way: [f32; 3] },
@@ -178,7 +185,9 @@ pub enum ToUi {
     Placed { area: String, set: HashMap<String, Option<crate::world::things::Thing>> },
     /// The same as it goes to kora: a stroke of the ground brush, and what went along with the ground.
     Shaped { area: String, set: HashMap<String, serde_json::Value> },
+    /// Z: the last thing done here since the game began; and with Shift, what Z took back.
     UndoPlaced,
+    RedoPlaced,
     SavePlaced,
     /// Build mode as it is now, whenever that changes; none when it is off.
     Placing { now: Option<crate::world::placing::Shown> },

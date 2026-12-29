@@ -48,7 +48,7 @@ const fn command(name: &'static str, takes: &'static str, does: &'static str) ->
     Command { name, takes, does, also: &[], more: "" }
 }
 
-const COMMANDS: [Command; 26] = [
+const COMMANDS: [Command; 28] = [
     command("help", "[command]", "list the commands, or explain one"),
     Command { more: "names: midnight, night, dawn, sunrise, morning, day, noon, midday, afternoon, evening, sunset, dusk", ..command("time", "[noon | 7:30 | 9pm | +2]", "see or set the time of day") },
     command("day", "[minutes | stop]", "how many real minutes a day lasts"),
@@ -73,7 +73,9 @@ const COMMANDS: [Command; 26] = [
     command("fov", "[48 to 88]", "how wide you see"),
     command("sens", "[0.3 to 2.5]", "mouse sensitivity"),
     command("volume", "[0 to 100]", "how loud it is"),
+    command("sound", "<new | old> [rain | wind | fire | sea ...]", "the new sounds of nature or the old ones, all or just one"),
     command("fps", "[on | off]", "how many frames a second; on shows it top right"),
+    command("depth", "<on | off>", "paint only what is in front, or all of it as before: compare with fps on"),
     command("claude", "[words]", "open the Claude terminal, or press Enter"),
     command("note", "<words>", "leave a note here for whoever is building"),
     command("notes", "", "the notes you have left"),
@@ -113,6 +115,18 @@ const POINTS: [(&str, f32); 16] = [
     ("sw", 225.0),
     ("w", 270.0),
     ("nw", 315.0),
+];
+
+/// What the sound engine makes: how one says it, its switch, and what is said back.
+const SOUNDS: [(&[&str], &str); 8] = [
+    (&["rain"], "nature_rain"),
+    (&["roof", "tent"], "nature_roof"),
+    (&["wind"], "nature_wind"),
+    (&["fire", "campfire"], "nature_fire"),
+    (&["steps", "footsteps", "feet"], "nature_steps"),
+    (&["waterfall", "fall", "falls"], "nature_fall"),
+    (&["brook", "stream", "river"], "nature_brook"),
+    (&["sea", "waves", "ocean"], "nature_sea"),
 ];
 
 type Said = Result<String, String>;
@@ -391,6 +405,25 @@ impl Desk<'_> {
                 Ok(said)
             }
             "volume" => self.slider(first, "Volume", (0.0, 100.0), |d| &mut d.kept.volume, "%"),
+            "sound" => {
+                let names = || SOUNDS.map(|(names, _)| names[0]).join(", ");
+                let new = match first {
+                    Some("new") => true,
+                    Some("old") => false,
+                    _ => return Err(format!("Say sound new or sound old, for all of them or for one: {}.", names())),
+                };
+                let which = words.get(1).map(|w| w.to_lowercase());
+                let some: Vec<_> = SOUNDS.iter().filter(|(names, _)| which.as_deref().is_none_or(|w| w == "all" || names.contains(&w))).collect();
+                if some.is_empty() {
+                    return Err(format!("There is new and old of {}.", names()));
+                }
+                self.game.push(ToGame::Switch { names: some.iter().map(|s| s.1.into()).collect(), on: new });
+                let how = if new { "new" } else { "old" };
+                Ok(match some[..] {
+                    [(names, _)] => format!("{}: the {how} sound.", names[0]),
+                    _ => format!("All the {how} sounds: {}.", names()),
+                })
+            }
             "fps" => match first {
                 Some("on") => {
                     self.kept.fps = true;
@@ -405,6 +438,15 @@ impl Desk<'_> {
                     quiet
                 }
             },
+            "depth" => {
+                let on = match first {
+                    Some("on") => true,
+                    Some("off") => false,
+                    _ => return Err("Say depth on, or depth off.".into()),
+                };
+                self.game.push(ToGame::DepthFirst { on });
+                Ok(if on { "Only what is in front is painted." } else { "All is painted, as before." }.into())
+            }
             "claude" => {
                 self.does.push(Does::Claude(typed.join(" ")));
                 quiet
@@ -498,7 +540,8 @@ impl Desk<'_> {
             "night" => some(&["1", "7", "10"]),
             "weather" => some(&["rain", "fog", "clouds", "wind", "clear", "auto"]),
             "speed" => some(&["1", "2", "5"]),
-            "pos" | "fps" => some(&["on", "off"]),
+            "pos" | "fps" | "depth" => some(&["on", "off"]),
+            "sound" => ["new", "old"].iter().flat_map(|how| std::iter::once(how.to_string()).chain(SOUNDS.iter().map(move |(names, _)| format!("{how} {}", names[0])))).collect(),
             "tp" => self.marks_here().chain(self.here.places.keys()).cloned().collect(),
             "unmark" => self.marks_here().cloned().collect(),
             "travel" => self.areas.keys().cloned().collect(),
@@ -597,6 +640,16 @@ mod tests {
         }
         assert!(World::new().ask("dance").0.unwrap_err().contains("no command called dance"));
         assert_eq!(World::new().ask("help").0.unwrap().lines().count(), COMMANDS.len());
+    }
+
+    #[test]
+    fn new_sounds_and_old_ones() {
+        let mut world = World::new();
+        assert_eq!(world.ask("sound old fire").1, [r#"Switch { names: ["nature_fire"], on: false }"#]);
+        assert_eq!(world.ask("sound new waterfall").0.unwrap(), "waterfall: the new sound.");
+        assert_eq!(world.ask("sound new").1[0].matches("nature_").count(), SOUNDS.len());
+        assert!(world.ask("sound new dog").0.is_err() && world.ask("sound").0.is_err());
+        assert!(world.desk().endings("sound old f").contains(&"sound old fire".to_string()));
     }
 
     #[test]

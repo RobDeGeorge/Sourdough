@@ -1,6 +1,8 @@
 // How every solid thing is lit. Used by src/world/painted.rs.
 import bevy_pbr::render::forward_io::{Vertex, VertexOutput, FragmentOutput, decompress_vertex};
 import bevy_pbr::render::mesh_functions;
+@if(SKINNED)
+import bevy_pbr::render::skinning;
 import bevy_pbr::render::view_transformations::position_world_to_clip;
 import bevy_pbr::render::mesh_view_bindings::{view, globals, lights};
 import bevy_pbr::render::mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT;
@@ -10,7 +12,7 @@ import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main
 import bevy_pbr::render::pbr_functions::visibility_range_dither;
 import bevy_pbr::render::pbr_types::{STANDARD_MATERIAL_FLAGS_UNLIT_BIT, STANDARD_MATERIAL_FLAGS_ALPHA_MODE_RESERVED_BITS, STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK};
 import super::skin::{DARK, hollow, skin_by_lamp};
-import super::air::{air, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, room_of, in_tower, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings};
+import super::air::{air, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, room_of, in_tower, in_cellar, cellar_says, from_hatch, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
 import super::bed::bed_of;
 
@@ -43,6 +45,22 @@ const FAR_NEEDLES: f32 = 0.75;      // how strongly tufts stand out in their cro
 const LAB_LIGHT: f32 = 3.0;           // the light kept in the laboratory's vertex colours: what Blender's 1 is here (src/world/lab.rs)
 const FAR_BARK_GREY: vec3<f32> = vec3<f32>(1.10, 1.28, 1.42);  // what turns the brown grey in places
 @if(SEA_BED) @group(constants::MATERIAL_BIND_GROUP) @binding(103) var ripples: texture_2d<f32>;
+
+// How far the ground under a plant has moved since it grew, in metres: two points to a metre, and it begins again after
+// its last one. src/world/tiles/lifted.rs.
+@if(LIFTED) @group(constants::MATERIAL_BIND_GROUP) @binding(104) var lifted: texture_2d<f32>;
+@if(LIFTED)
+fn lift_of(point: vec2<i32>) -> f32 {
+    let side = vec2<i32>(textureDimensions(lifted));
+    return textureLoad(lifted, ((point % side) + side) % side, 0).r;
+}
+@if(LIFTED)
+fn lift_at(p: vec2<f32>) -> f32 {
+    let at = vec2<f32>(p.x, -p.y) * 2.0;
+    let i = vec2<i32>(floor(at));
+    let f = fract(at);
+    return mix(mix(lift_of(i), lift_of(i + vec2<i32>(1, 0)), f.x), mix(lift_of(i + vec2<i32>(0, 1)), lift_of(i + vec2<i32>(1, 1)), f.x), f.y);
+}
 
 // What stirred water does to the light that came in at `entry` and falls `under` metres
 // below: by how much its net is pushed aside, and how much of it is gathered here.
@@ -110,6 +128,16 @@ fn reaches(lamp: i32, way: vec3<f32>, far: f32, facing: f32) -> f32 {
     let d = smoothstep(-soft, soft, reach_at(lamp, base + vec2<f32>(1.0, 1.0)) - need);
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
+
+// What the walls of the cellar give back of its lamp (`Bounce` in src/world/cellar.rs).
+const CELLAR_BACK: f32 = 2.1;
+const CELLAR_LAMP: vec3<f32> = vec3<f32>(-1.45, -2.4, 0.96);
+const CELLAR_HATCH: f32 = 1.2;
+// How much of that a body gets, on the side away from the lamp and towards it: its clothes, and its skin, which is far paler than rock.
+const CELLAR_CLOTHES: vec2<f32> = vec2<f32>(0.40, 1.10);
+const CELLAR_SKIN: vec2<f32> = vec2<f32>(0.08, 0.46);
+// And how much of it hangs in the werewolf's fur.
+const CELLAR_EDGE: f32 = 0.26;
 
 // Every lamp that stays put, with the shadows of whatever stays put round it.
 // A lantern somebody put down counts too: `feel_around` in hand_lamp.rs.
@@ -242,6 +270,25 @@ fn ends(metres: f32, luck: f32, at: vec2<f32>) -> f32 {
 }
 fn sunk(end: f32, far: f32) -> f32 { return smoothstep(end * 0.80, end, far); }
 
+// How far the wind pushes what moves as freely as `free` says. painted_depth.wesl asks too: both must get the same.
+fn push_of(p: vec3<f32>, free: f32, t: f32) -> f32 {
+    let gust = noise2(p.xz * 0.09 - vec2<f32>(t * 0.55, t * 0.2)) * 0.5 + 0.5;
+    let flutter = sin(t * 3.1 + p.x * 1.7 + p.z * 1.3) * 0.18;
+    // In a wind everything leans further and trembles more; in fog the air stands still.
+    return surface.kind.y * min(air.weather.z, 2.4) * free * (gust * 0.9 + flutter);
+}
+
+// Needles and leaves drawn on a card, `uv_x` and `uv_y` being how `uv` runs from pixel to pixel; below 0 there is nothing.
+fn pine(uv: vec2<f32>, uv_x: vec2<f32>, uv_y: vec2<f32>) -> vec2<f32> {
+    let own = floor((uv.x - 18.0) / 4.0);
+    let at = vec2<f32>(uv.x - 20.0 - own * 4.0, uv.y);
+    let long = vec2<f32>(0.46, 1.0); // so that both ways are in lengths of the shoot
+    let foot = max(length(uv_x * long), length(uv_y * long)) * 0.5;
+    if own > 199.0 { return leafy(at, floor(own / 100.0), own % 100.0, foot); }
+    if own > 99.0 { return frond(at, own - 100.0, foot); }
+    return needles(at, own, foot);
+}
+
 @vertex
 fn vertex(raw: Vertex) -> VertexOutput {
     var v = decompress_vertex(raw, raw.instance_index);
@@ -251,20 +298,25 @@ fn vertex(raw: Vertex) -> VertexOutput {
         v.normal = bent[1];
     }
     var out: VertexOutput;
+    // What hangs on bones (the werewolf) goes where they carry it.
+    @if(SKINNED)
+    let model = skinning::skin_model(v.joint_indices, v.joint_weights, raw.instance_index);
+    @if(SKINNED)
+    out.world_normal = skinning::skin_normals(model, v.normal);
+    @if(!SKINNED)
     let model = mesh_functions::get_world_from_local(raw.instance_index);
+    @if(!SKINNED)
     out.world_normal = mesh_functions::mesh_normal_local_to_world(v.normal, raw.instance_index);
     out.world_position = mesh_functions::mesh_position_local_to_world(model, vec4<f32>(v.position, 1.0));
+    @if(LIFTED)
+    out.world_position.y += lift_at(placed(out.world_position.xyz).xz);
     @if(VERTEX_COLORS)
     out.color = v.color;
     @if(VERTEX_COLORS) {
         if surface.kind.y > 0.0 {
             // Alpha says how freely this point moves. Gusts roll in off the sea.
             let p = placed(out.world_position.xyz);
-            let t = globals.time;
-            let gust = noise2(p.xz * 0.09 - vec2<f32>(t * 0.55, t * 0.2)) * 0.5 + 0.5;
-            let flutter = sin(t * 3.1 + p.x * 1.7 + p.z * 1.3) * 0.18;
-            // In a wind everything leans further and trembles more; in fog the air stands still.
-            let push = surface.kind.y * min(air.weather.z, 2.4) * v.color.a * (gust * 0.9 + flutter);
+            let push = push_of(p, v.color.a, globals.time);
             if surface.kind.x == 3.0 {
                 // Blades shrink into the ground before the eye can miss them.
                 let far = distance(out.world_position.xyz, view.world_position.xyz);
@@ -337,6 +389,14 @@ struct Ground {
     relief: f32,
     // How a block of rock leans, on its own.
     lean: vec3<f32>, // height of small bumps, in metres
+}
+
+// What this is: `kind.x`. Leaves and bark, which fill the woods, have shaders of their own that know it beforehand,
+// so that nothing of what the other surfaces need is left in them (`Variant` in painted.rs).
+fn sort() -> f32 {
+    @if(LEAVES) { return 2.0; }
+    @if(BARK) { return 9.0; }
+    return surface.kind.x;
 }
 
 // Where the shadows of sun and moon end, all at the same distance, they are gone by degrees: else a straight line
@@ -798,7 +858,7 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
         c *= 1.0 + rocky * closer_rock * (s.speck * 0.13 - s.pit * 0.22);
         c *= 1.0 - rocky * mid_far * s.crack * 0.55;
         relief += rocky * closer_rock * (s.speck * 0.0006 - s.pit * 0.0018) - rocky * close * s.crack * 0.006;
-        if surface.kind.x == 1.0 {
+        if sort() == 1.0 {
             let face = rocky * (1.0 - smoothstep(0.55, 0.78, lie));
             // Edges are chipped, coarse and fine.
             let chips = lumps * 0.05 + noise2(q * 7.0) * 0.018 + noise2(q2 * 19.0) * 0.009 * close;
@@ -846,7 +906,7 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             lean = face * still * (vec3<f32>(b.own, fract(b.own * 13.1), fract(b.own * 7.3)) - 0.5) * vec3<f32>(0.55, 0.30, 0.55);
             lean.y += face * still * b.lean;
         }
-        if surface.kind.x == 4.0 {
+        if sort() == 4.0 {
             // Boulders, as in reference/mine/lake-shore: some grey, some tan,
             // and eaten into hollows on top. Their flat faces are in the mesh; drawn here they had straight edges.
             var kin = smoothstep(-0.25, 0.25, noise2(p.xz * 0.31 + 12.0));
@@ -905,7 +965,7 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
     }
     // What looks out of sand is worn smooth by it: with its full shapes, light that strikes flat made hard black flecks there.
     // Stones in fresh water (kind.w 6, `wet_stone`) are rolled smooth.
-    if surface.kind.x == 4.0 && surface.kind.w == 6.0 { relief *= 0.30; }
+    if sort() == 4.0 && surface.kind.w == 6.0 { relief *= 0.30; }
     // Also where a spot is half sand, half rock: half of the rock's shapes drew dotted lines and dents along the seam.
     let sanded = smoothstep(0.03, 0.20, weights.r) * (1.0 - smoothstep(0.0, 0.10, weights.g));
     relief *= 1.0 - sanded;
@@ -949,7 +1009,7 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
         if up_shore < 1.0 {
             c *= 1.0 - rocky * (1.0 - wet) * 0.58 * (1.0 - smoothstep(0.45, 0.95, up_shore));
             // Weed only on the ground, and from far off it fades; the dark stays, or a line would travel with whoever flies.
-            let seen = select(0.0, 1.0 - smoothstep(110.0, 220.0, dist), surface.kind.x == 1.0);
+            let seen = select(0.0, 1.0 - smoothstep(110.0, 220.0, dist), sort() == 1.0);
             if seen > 0.0 {
             let patches = noise2(p.xz * 0.42 + 9.0) * 0.75 + noise2(p.xz * 1.6 + 31.0) * 0.40 + fine * 0.22;
             var strand = 0.0;
@@ -989,7 +1049,7 @@ fn through_water(p: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
     let level_out = 1.0 - pow(clamp(line.y / far, 0.0, 1.0), 2.0);
     let up = select(under / sqrt(1.0 - level_out / 1.777), far, eye_under(p) > 0.0);
     // Weed keeps more of its red than it should: by the true sum golden kelp is green at noon.
-    let takes = select(TAKES, vec3<f32>(0.10, 0.05, 0.04), surface.kind.x >= 16.0);
+    let takes = select(TAKES, vec3<f32>(0.10, 0.05, 0.04), sort() >= 16.0);
     return exp(-takes * (under * 1.15 + min(up, 30.0)));
 }
 
@@ -1192,6 +1252,79 @@ fn bumped(n: vec3<f32>, p: vec3<f32>, h: f32) -> vec3<f32> {
     return tilted / size;
 }
 
+// A redwood's bark, after the photographs in reference/redwood: broad soft ridges, crooked black clefts between them that
+// open and shut, and every ridge a bundle of flat strands lying over one another, grey outside and cinnamon where it is torn.
+struct Bark { color: vec3<f32>, deep: f32, stands: f32 }
+
+// How far to the nearest cleft, in spacings, and how wide that one gapes here, 0 to 1. Each is one line up the trunk, so none closes to a ring.
+fn cleft_at(x: f32, y: f32, start: f32) -> vec2<f32> {
+    let k = floor(x + 0.5);
+    let gape = noise2(vec2<f32>(k * 7.31 + 0.5, y * 0.62 + k * 3.7)) + 0.30 * noise2(vec2<f32>(k * 3.1 + 0.5, y * 3.3));
+    return vec2<f32>(abs(x - k), smoothstep(start, start + 0.75, gape));
+}
+
+// `uv` in metres round the trunk and up it; `dot_wide` what one dot of the screen takes in of the way round.
+fn redwood(uv: vec2<f32>, dot_wide: f32, seen: f32, dist: f32) -> Bark {
+    let u = uv.x;
+    let v = uv.y;
+    let wind = u + noise2(vec2<f32>(u * 1.1, v * 0.40)) * 0.10 + noise2(vec2<f32>(u * 4.1 + 7.0, v * 1.3)) * 0.022;
+    let f1 = 1.0 - smoothstep(0.25, 0.7, dot_wide * 21.0);
+    let f2 = 1.0 - smoothstep(0.25, 0.7, dot_wide * 58.0);
+    var rag = noise2(vec2<f32>(u * 19.0, v * 6.0)) * 0.0060;
+    if f2 > 0.0 { rag += noise2(vec2<f32>(u * 47.0, v * 17.0 + 3.0)) * 0.0034 * f2; }
+    let jag = noise2(vec2<f32>(u * 13.0 + 3.0, v * 4.2)) * 0.011 + rag * 1.5;
+    // Two sets of clefts that wander across each other, so they fork.
+    let one = cleft_at((wind + jag) * 5.6 + noise2(vec2<f32>(u * 1.9 + 4.0, v * 0.36)) * 0.75, v, -0.30);
+    let two = cleft_at((wind + jag * 1.2) * 10.5 + noise2(vec2<f32>(u * 2.7 + 21.0, v * 0.55)) * 1.25, v, 0.02);
+    let off = vec2<f32>(one.x / 5.6, two.x / 10.5);
+    let wide = vec2<f32>(one.y * 0.021, two.y * 0.012);
+    let soft = dot_wide * 0.8 + 0.0015;
+    // The coordinates jump once on the way round, where u is 0: a cleft runs there and hides it.
+    let join = 1.0 - smoothstep(0.010, 0.014 + soft, abs(u + jag));
+    let cleft = max(max((1.0 - smoothstep(wide.x - soft, wide.x + soft, off.x)) * smoothstep(0.0, 0.12, one.y),
+        (1.0 - smoothstep(wide.y - soft, wide.y + soft, off.y)) * smoothstep(0.0, 0.15, two.y) * (1.0 - smoothstep(0.25, 0.7, dot_wide * 16.0))), join);
+    let ridge = smoothstep(-0.1, 1.0, min((off.x - wide.x) / 0.050 + (1.0 - one.y) * 0.75, (off.y - wide.y) / 0.034 + (1.0 - two.y) * 0.9)) * (1.0 - join);
+    // Strands, each lying over the next like a shingle, and torn off somewhere.
+    var shingle = 0.0;
+    var gap = 0.0;
+    var gap2 = 0.0;
+    if f1 > 0.0 {
+        let s = (wind + rag) * 21.0 + noise2(vec2<f32>(u * 2.2 + 5.0, v * 0.5)) * 0.5 + noise2(vec2<f32>(wind * 8.0, v * 1.1)) * 1.3;
+        let k = floor(s);
+        let t = s - k;
+        let own = hash2(vec2<f32>(k, floor(v * 0.9 + hash2(vec2<f32>(k, 3.0)) * 7.0 + jag * 22.0)));
+        shingle = ((t - 0.5) + (own - 0.5)) * 0.7 * f1;
+        gap = (1.0 - smoothstep(0.03, 0.12 + dot_wide * 30.0, min(t, 1.0 - t))) * f1 * smoothstep(0.25, 0.7, own);
+    }
+    if f2 > 0.0 {
+        let s = (wind + rag * 1.7) * 58.0 + noise2(vec2<f32>(wind * 23.0, v * 2.6)) * 1.5;
+        let k = floor(s);
+        let t = s - k;
+        let own = hash2(vec2<f32>(k, floor(v * 3.1 + hash2(vec2<f32>(k, 5.0)) * 9.0 + noise2(vec2<f32>(u * 60.0, v * 9.0)) * 0.35)));
+        shingle += ((t - 0.5) * 0.45 + (own - 0.5) * 0.75) * f2;
+        gap2 = (1.0 - smoothstep(0.03, 0.16 + dot_wide * 60.0, min(t, 1.0 - t))) * f2 * smoothstep(0.35, 0.8, own);
+    }
+    var fibre = 0.0;
+    let holds = seen * (1.0 - smoothstep(0.25, 0.7, dot_wide * 130.0));
+    if holds > 0.0 { fibre = (noise2(vec2<f32>((wind + rag * 0.7) * 130.0, v * 4.2)) * 0.7 + noise2(vec2<f32>((wind + rag * 0.4) * 71.0 + 9.0, v * 2.0)) * 0.5) * holds; }
+    // An arm's length away it is all threads.
+    var thread = 0.0;
+    let close = (1.0 - smoothstep(0.7, 4.0, dist)) * (1.0 - smoothstep(0.25, 0.7, dot_wide * 310.0));
+    if close > 0.0 {
+        thread = (noise2(vec2<f32>((wind + rag * 0.5) * 310.0, v * 9.0)) * 0.6
+            + noise2(vec2<f32>((wind + noise2(vec2<f32>(u * 30.0, v * 22.0)) * 0.004) * 600.0, v * 21.0)) * 0.4) * close;
+    }
+    // What stands out is grey from the weather; deeper in and freshly torn it is red.
+    let weather = smoothstep(-0.5, 0.5, noise2(vec2<f32>(u * 0.9 + 13.0, v * 0.22)) + 0.35 * noise2(vec2<f32>(u * 3.3, v * 0.9)));
+    let out = clamp(ridge * 0.70 + shingle * 0.60 + weather * 0.70 - 0.78 + noise2(vec2<f32>(u * 11.0, v * 3.7)) * 0.22, 0.0, 1.0);
+    let red = mix(vec3<f32>(0.140, 0.050, 0.027), vec3<f32>(0.212, 0.084, 0.038), smoothstep(-0.5, 0.5, noise2(vec2<f32>(u * 6.0, v * 0.8 + 3.0))));
+    var c = mix(red, mix(vec3<f32>(0.120, 0.084, 0.064), vec3<f32>(0.178, 0.150, 0.126), weather), out);
+    c *= max(1.0 + shingle * 0.34 + fibre * 0.34 + thread * 0.42, 0.2);
+    c *= (1.0 - 0.70 * gap - 0.50 * gap2) * mix(0.50, 1.08, ridge);
+    c = mix(c, vec3<f32>(0.012, 0.007, 0.006), cleft * 0.96);
+    return Bark(c, ridge * 0.017 - cleft * 0.020 + shingle * 0.0050 - gap * 0.004 + fibre * 0.0013 + thread * 0.0009, shingle + ridge - 0.7);
+}
+
 // A shoot of pine: x across it from -1 to 1, y from root to tip, `own` its number.
 // Gives how much light its needles hold there, or less than nothing between them.
 fn needles(at: vec2<f32>, own: f32, foot: f32) -> vec2<f32> {
@@ -1324,12 +1457,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // Before the question what this is: beside another answer they are not defined.
         let uv_x = dpdx(in.uv);
         let uv_y = dpdy(in.uv);
-        if surface.kind.x == 2.0 && in.uv.x > 18.0 {
-            let own = floor((in.uv.x - 18.0) / 4.0);
-            let at = vec2<f32>(in.uv.x - 20.0 - own * 4.0, in.uv.y);
-            let long = vec2<f32>(0.46, 1.0); // so that both ways are in lengths of the shoot
-            let foot = max(length(uv_x * long), length(uv_y * long)) * 0.5;
-            if own > 199.0 { needle = leafy(at, floor(own / 100.0), own % 100.0, foot); } else if own > 99.0 { needle = frond(at, own - 100.0, foot); } else { needle = needles(at, own, foot); }
+        if sort() == 2.0 && in.uv.x > 18.0 {
+            needle = pine(in.uv, uv_x, uv_y);
             @if(MAY_DISCARD) {
                 if needle.x < 0.0 { discard; }
             }
@@ -1350,12 +1479,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var kept = vec3<f32>(0.0);
 
     @if(VERTEX_COLORS) {
-        if surface.kind.x == 1.0 || surface.kind.x == 4.0 {
+        if sort() == 1.0 || sort() == 4.0 {
             let facet = facet_of(p, pbr.N);
             let up = select(facet, -facet, dot(facet, pbr.N) < 0.0);
             var amounts = in.color;
             var held = 0.0;
-            if surface.kind.x == 4.0 {
+            if sort() == 4.0 {
                 // All stone. How well moss holds here, best on level tops; judged by the
                 // soft normal, or it would end along the triangles.
                 held = 0.80 * smoothstep(0.60, 1.0, mix(up.y, pbr.N.y, 0.9)) * smoothstep(1.2, 2.4, p.y - surface.kind.z) * smoothstep(0.1, 0.5, in.color.r);
@@ -1363,22 +1492,22 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 amounts = vec4<f32>(0.0, 0.0, 1.0, 1.0);
             }
             // Stones that belong together say so with blue in their corners: one grey, and no blots.
-            let one = select(0.0, 1.0, surface.kind.x == 4.0 && in.color.b > in.color.r + 0.3);
+            let one = select(0.0, 1.0, sort() == 4.0 && in.color.b > in.color.r + 0.3);
             var joins = Joins(false, vec4<f32>(held, one, 0.0, 0.0));
             @if(VERTEX_UVS_A && VERTEX_UVS_B)
-            if surface.kind.x == 1.0 { joins = Joins(true, vec4<f32>(in.uv, in.uv_b)); }
+            if sort() == 1.0 { joins = Joins(true, vec4<f32>(in.uv, in.uv_b)); }
             let g = ground_at(amounts, p, up, mix(up.y, pbr.N.y, 0.8), joins);
             pbr.material.base_color = vec4<f32>(frosted(g.color, p, up, amounts.g * 0.30 * (1.0 - g.wet)), 1.0);
             // Whoever dives in a pond sees its bed as it shows from above, not the bare rock.
             let eye = view.world_position.xyz;
-            if surface.kind.x == 1.0 && view.mip_bias > 0.0 && eye.y > surface.kind.z + air.sky[0].w + 1.5 && p.y < eye.y + view.mip_bias * 10000.0 {
+            if sort() == 1.0 && view.mip_bias > 0.0 && eye.y > surface.kind.z + air.sky[0].w + 1.5 && p.y < eye.y + view.mip_bias * 10000.0 {
                 let bed = bed_of(p.xz + air.origin.xz, 1.0 - smoothstep(5.0, 24.0, distance(p, eye))) * 1.7;
                 pbr.material.base_color = vec4<f32>(mix(pbr.material.base_color.rgb, bed, smoothstep(0.0, 0.10, eye.y + view.mip_bias * 10000.0 - p.y)), 1.0);
             }
             pbr.material.perceptual_roughness = g.rough;
             pbr.material.reflectance = vec3<f32>(0.15);
             wet_shine = g.wet * 0.75;
-            if surface.kind.x == 1.0 { path_here = clamp(1.0 - amounts.r - amounts.g - amounts.b, 0.0, 1.0); drinks = 1.0 - g.rocky; }
+            if sort() == 1.0 { path_here = clamp(1.0 - amounts.r - amounts.g - amounts.b, 0.0, 1.0); drinks = 1.0 - g.rocky; }
             var relief = g.relief;
             @if(WET) {
                 // Stones in fresh water (src/world/banks.rs): red how wet, green how much moss, blue light and dark.
@@ -1400,7 +1529,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // Stone keeps its cut faces; everything else is soft.
             pbr.N = bumped(normalize(mix(pbr.N, up, g.rocky * 0.22) + g.lean), p, relief);
             open = vec3<f32>(in.color.a);
-        } else if surface.kind.x == 2.0 {
+        } else if sort() == 2.0 {
             // Leaves carry their shading in the colour, and alpha is for the wind.
             pbr.material.base_color.a = 1.0;
             @if(VERTEX_UVS_A) {
@@ -1505,7 +1634,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * clamp(1.0 + tuft * FAR_NEEDLES, 0.35, 1.6), 1.0);
                 }
             }
-        } else if surface.kind.x == 3.0 {
+        } else if sort() == 3.0 {
             // Red: height up the blade. Green: this blade's own shade. Colours from its recipe, `tinted` in painted.rs.
             let tone = turf(fbm2(place.xz * 0.11), fbm2(place.xz * 0.55 + 31.0));
             let own = in.color.g;
@@ -1524,7 +1653,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.material.perceptual_roughness = 0.95;
             pbr.material.reflectance = vec3<f32>(0.1);
             open = vec3<f32>(0.55 + 0.45 * in.color.r);
-        } else if surface.kind.x == 13.0 {
+        } else if sort() == 13.0 {
             var c = vec3<f32>(0.0);
             var rime = 0.5;
             var tint = surface.sand.rgb;
@@ -1574,9 +1703,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.material.perceptual_roughness = 0.6;
             pbr.material.reflectance = vec3<f32>(0.3);
             open = vec3<f32>(0.35 + 0.65 * in.color.r);
-        } else if surface.kind.x >= 16.0 {
+        } else if sort() >= 16.0 {
             @if(VERTEX_UVS_A) {
-                let plant = surface.kind.x == 16.0;
+                let plant = sort() == 16.0;
                 let it = thing(p, in.color, in.uv, surface.kind.z + air.sky[1].w + 0.12, view.world_position.xyz, plant);
                 pbr.material.base_color = vec4<f32>(it.color, it.alpha);
                 // Nothing glints under water: what is wet all round has no edge for light to
@@ -1594,7 +1723,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 if it.relief != 0.0 { pbr.N = bumped(pbr.N, p, it.relief); }
                 open = vec3<f32>(select(0.9, 0.45 + 0.55 * in.color.r, ribbon));
             }
-        } else if surface.kind.x != 9.0 {
+        } else if sort() != 9.0 {
             // Baked by blender/lib/shade.py: how much sky a built thing sees here.
             open = open * in.color.a;
         }
@@ -1674,9 +1803,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
 
     @if(TOWER)
-    if (surface.kind.w == 4.0 || surface.kind.x == 5.0) && in_tower(p) {
+    if (surface.kind.w == 4.0 || sort() == 5.0) && in_tower(p) {
         limed = true;
-        if surface.kind.x == 5.0 {
+        if sort() == 5.0 {
             // The tower's own outside, where the oil room was built against it.
             pbr.material.base_color = vec4<f32>(0.70, 0.65, 0.54, 1.0);
             open = max(open, vec3<f32>(0.22));
@@ -1693,7 +1822,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let slope = dot(pbr.N - was, aside * 0.7 + vec3<f32>(0.0, 0.7, 0.0));
         pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * clamp(1.0 + 0.8 * slope, 0.62, 1.22), 1.0);
     }
-    if surface.kind.x == 5.0 && !limed {
+    if sort() == 5.0 && !limed {
         // Lime wash, coat on coat, over courses of stone; rain draws stains down it.
         let dist = distance(p, view.world_position.xyz);
         // Round the tower by angle, along flat walls by distance. The great
@@ -1730,7 +1859,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr.material.reflectance = vec3<f32>(0.25);
         let near = 1.0 - smoothstep(8.0, 30.0, dist);
         pbr.N = bumped(pbr.N, p, near * (-b.x * 0.012 - worn * 0.004 + noise2(q * 9.0) * 0.0022));
-    } else if surface.kind.x == 6.0 {
+    } else if sort() == 6.0 {
         let dist = distance(p, view.world_position.xyz);
         let near = 1.0 - smoothstep(6.0, 24.0, dist);
         let facet = facet_of(p, pbr.N);
@@ -1747,7 +1876,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr.material.perceptual_roughness = 0.88;
         pbr.material.reflectance = vec3<f32>(0.25);
         pbr.N = bumped(pbr.N, p, near * (b.z * 0.012 - b.x * 0.020 + grit * 0.0012));
-    } else if surface.kind.x == 7.0 {
+    } else if sort() == 7.0 {
         @if(VERTEX_UVS_A) {
             // UVs are metres along and across the sawn board: blender/lib/grain.py.
             let dist = distance(p, view.world_position.xyz);
@@ -1811,7 +1940,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
     }
 
-    if surface.kind.x == 14.0 {
+    if sort() == 14.0 {
         let facet = facet_of(p, pbr.N);
         let up = select(facet, -facet, dot(facet, pbr.N) < 0.0);
         let dist = distance(p, view.world_position.xyz);
@@ -1885,7 +2014,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
     }
 
-    if surface.kind.x == 10.0 || surface.kind.x == 11.0 {
+    if sort() == 10.0 || sort() == 11.0 {
         // Wood in a fire: charred into scales, with embers breathing between.
         // Laid on from whichever side the face looks, so it never smears.
         let side = abs(pbr.N);
@@ -1895,7 +2024,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let breath = 0.55 + 0.45 * noise2(vec2<f32>(q.x * 0.35 + globals.time * 0.9, q.y * 0.35 - globals.time * 0.6));
         let area = smoothstep(-0.35, 0.55, noise2(q * 0.16 + globals.time * 0.12));
         var hot = crack * breath * area + area * area * 0.10 * breath;
-        if surface.kind.x == 11.0 {
+        if sort() == 11.0 {
             // Coals glow from underneath and between; ash settles on their tops.
             let deep = 1.0 - smoothstep(-0.2, 0.9, pbr.N.y + noise2(place.xz * 9.0) * 0.4);
             var shut = 0.5;
@@ -1905,13 +2034,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
         let ash = smoothstep(0.1, 0.6, noise2(q * 2.3)) * 0.5;
         pbr.material.base_color = vec4<f32>(mix(vec3<f32>(0.010, 0.008, 0.007), vec3<f32>(0.075, 0.070, 0.068), ash * (1.0 - crack)), 1.0);
-        pbr.material.emissive = vec4<f32>(mix(vec3<f32>(1.1, 0.10, 0.008), vec3<f32>(3.4, 0.95, 0.12), hot) * hot * select(420.0, 800.0, surface.kind.x == 11.0), 1.0);
+        pbr.material.emissive = vec4<f32>(mix(vec3<f32>(1.1, 0.10, 0.008), vec3<f32>(3.4, 0.95, 0.12), hot) * hot * select(420.0, 800.0, sort() == 11.0), 1.0);
         pbr.material.perceptual_roughness = 0.95;
         pbr.material.reflectance = vec3<f32>(0.1);
     }
 
     @if(VERTEX_COLORS) {
-        if surface.kind.x == 12.0 {
+        if sort() == 12.0 {
             // Colour says where across and along the limb this is: scenery.py.
             let dist = distance(p, view.world_position.xyz);
             let near = 1.0 - smoothstep(3.0, 14.0, dist);
@@ -1945,7 +2074,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.N = bumped(pbr.N, p, near * holds * (wide * 0.0010 * rough + fine * 0.0007 - split * 0.005));
         }
     }
-    if surface.kind.x == 9.0 {
+    if sort() == 9.0 {
         // Pine bark: tall plates with dark furrows between, redder higher up.
         // UVs are metres round the limb and along it.
         @if(VERTEX_UVS_A) {
@@ -1954,13 +2083,21 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // How much of the way round one dot of the screen takes in: threads finer than that only flicker.
             let dot_wide = max(abs(dpdx(in.uv.x)), abs(dpdy(in.uv.x)));
             // Plates are ragged, and each is a pile of thinner flakes.
-            let torn = vec2<f32>(noise2(in.uv * 21.0), noise2(in.uv * 21.0 + 7.0)) * 0.30 + vec2<f32>(noise2(in.uv * 57.0), noise2(in.uv * 57.0 + 3.0)) * 0.13;
-            let q = vec2<f32>(in.uv.x * 11.0, in.uv.y * 4.4) + vec2<f32>(noise2(in.uv * 5.0), noise2(in.uv * 5.0 + 7.0)) * 0.55 + torn;
-            let furrow = (1.0 - smoothstep(0.0, 0.10 + 0.24 * smoothstep(-0.4, 0.5, noise2(in.uv * 6.0 + 2.0)), walls2(q)));
+            // A redwood has a bark of its own, further down, and is spared the plates.
+            var plated = true;
+            @if(VERTEX_COLORS && !SMALL) { plated = !(in.color.b > 0.2 && in.color.b < 0.4) || surface.kind.w == 5.0; }
+            var torn = vec2<f32>(0.0);
+            var q = vec2<f32>(0.0);
+            var furrow = 0.0;
+            if plated {
+            torn = vec2<f32>(noise2(in.uv * 21.0), noise2(in.uv * 21.0 + 7.0)) * 0.30 + vec2<f32>(noise2(in.uv * 57.0), noise2(in.uv * 57.0 + 3.0)) * 0.13;
+            q = vec2<f32>(in.uv.x * 11.0, in.uv.y * 4.4) + vec2<f32>(noise2(in.uv * 5.0), noise2(in.uv * 5.0 + 7.0)) * 0.55 + torn;
+            furrow = (1.0 - smoothstep(0.0, 0.10 + 0.24 * smoothstep(-0.4, 0.5, noise2(in.uv * 6.0 + 2.0)), walls2(q)));
+            }
             var ply = 0.0;
             var flake = 0.0;
             // Further off neither shows, and a wood is mostly trees further off.
-            if seen > 0.0 {
+            if seen > 0.0 && plated {
                 ply = 1.0 - smoothstep(0.0, 0.07, walls2(q * 2.7 + 5.0 + torn));
                 flake = noise2(vec2<f32>(in.uv.x * 26.0, in.uv.y * 60.0)) + noise2(in.uv * 90.0) * 0.5;
             }
@@ -2002,30 +2139,18 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             }
             @if(VERTEX_COLORS && !SMALL)
             if in.color.b > 0.2 && in.color.b < 0.4 && surface.kind.w != 5.0 {
-                // Redwood: soft red strands that run on for metres and part round long
-                // furrows, greyer where the weather gets at them; black where it burnt. blender/trees.py.
-                let along = in.uv.y + noise2(in.uv * vec2<f32>(1.1, 0.35)) * 0.6;
-                let part = in.uv.x + noise2(vec2<f32>(in.uv.x * 1.7, along * 0.42)) * 0.16;
-                let cord = noise2(vec2<f32>(part * 8.5, along * 0.50));
-                let strand = noise2(vec2<f32>(part * 27.0, along * 1.1 + 5.0)) * (1.0 - smoothstep(0.25, 0.7, dot_wide * 27.0));
-                let cleft = 1.0 - smoothstep(0.0, 0.17, abs(cord + 0.10));
-                var fibre = 0.0;
-                if seen > 0.0 { fibre = noise2(vec2<f32>(part * 95.0, along * 2.6)) * (1.0 - smoothstep(0.25, 0.7, dot_wide * 95.0)); }
-                let weather = smoothstep(-0.1, 0.55, noise2(in.uv * vec2<f32>(0.9, 0.21) + 13.0));
-                c = mix(vec3<f32>(0.172, 0.076, 0.045), vec3<f32>(0.150, 0.104, 0.080), weather * 0.75);
-                // An arm's length away the bark is all threads, some of them loose.
-                let close = (1.0 - smoothstep(0.7, 4.0, dist)) * (1.0 - smoothstep(0.25, 0.7, dot_wide * 310.0));
-                var thread = 0.0;
-                if close > 0.0 {
-                    let wound = part + noise2(vec2<f32>(part * 6.0, along * 5.0)) * 0.012;
-                    thread = noise2(vec2<f32>(wound * 310.0, along * 7.0)) * 0.6 + noise2(vec2<f32>(wound * 620.0, along * 19.0)) * 0.4;
-                    thread = (thread - smoothstep(0.30, 0.55, noise2(vec2<f32>(wound * 140.0, along * 4.0 + 7.0))) * 0.9) * close;
+                // Redwood: `redwood` below. Black where it burnt. blender/trees.py.
+                let b = redwood(in.uv, dot_wide, seen, dist);
+                let soot = smoothstep(0.30, 0.75, in.color.g + b.stands * 0.22);
+                c = mix(b.color, vec3<f32>(0.016, 0.014, 0.014) * (1.0 + b.stands * 0.6), soot);
+                deep = b.deep;
+                // Moss at the foot, on the ridges and more to the north. Limbs are too thin to count as a foot.
+                if in.uv.y < 2.6 && stout > 0.9 {
+                    let green = smoothstep(1.9, 0.1, in.uv.y + noise2(in.uv * vec2<f32>(1.6, 1.1) + 41.0) * 1.1) * clamp(pbr.N.x * 0.7 + 0.45, 0.0, 1.0);
+                    let moss = smoothstep(0.25, 0.60, green + b.stands * 0.30 + noise2(in.uv * 13.0) * 0.16) * (1.0 - soot);
+                    c = mix(c, vec3<f32>(0.060, 0.082, 0.024) * (1.0 + noise2(in.uv * 60.0) * 0.35 * seen), moss * 0.85);
+                    deep += moss * 0.004;
                 }
-                c *= max(1.0 + cord * 0.45 + strand * 0.28 + fibre * 0.30 * seen + thread * 0.55, 0.25);
-                c = mix(c, vec3<f32>(0.034, 0.016, 0.012), cleft * 0.78);
-                let soot = smoothstep(0.30, 0.75, in.color.g + strand * 0.18 + cord * 0.14);
-                c = mix(c, vec3<f32>(0.016, 0.014, 0.014) * (1.0 + strand * 0.5), soot);
-                deep = cord * 0.010 - cleft * 0.016 + strand * 0.004 + fibre * 0.0018 + thread * 0.0011;
             }
             @if(VERTEX_COLORS && !SMALL)
             if in.color.b > 0.1 && in.color.b < 0.2 && surface.kind.w != 5.0 {
@@ -2074,7 +2199,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
     }
     let dist_pane = distance(p, view.world_position.xyz);
-    if surface.kind.x == 15.0 && dist_pane < 5.5 {
+    if sort() == 15.0 && dist_pane < 5.5 {
         // Close by, a pane is only the sky it mirrors.
         let graze = pow(1.0 - abs(dot(pbr.N, pbr.V)), 4.0);
         var clear: FragmentOutput;
@@ -2083,7 +2208,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         return clear;
     }
     @if(TOWER)
-    if surface.kind.x == 8.0 && in_tower(view.world_position.xyz) {
+    if sort() == 8.0 && in_tower(view.world_position.xyz) {
         // From within the lighthouse the same panes look out: sky, and below it
         // sea and land in the haze, through glass that salt has dulled.
         let ray = -pbr.V;
@@ -2098,7 +2223,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         out_there.color = main_pass_post_lighting_processing(pbr, out_there.color);
         return out_there;
     }
-    if surface.kind.x == 8.0 || surface.kind.x == 15.0 {
+    if sort() == 8.0 || sort() == 15.0 {
         // Follow the line of sight through the pane to a wall that is not there.
         var pane = facet_of(p, pbr.N);
         pane = select(pane, -pane, dot(pane, pbr.V) < 0.0);
@@ -2134,7 +2259,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let sky = sky_at(reflect(ray, normalize(pbr.N + vec3<f32>(old)))) * (0.05 + 0.6 * pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0));
         var room: FragmentOutput;
         var solid = 1.0;
-        if surface.kind.x == 15.0 { solid = mix(0.10, 1.0, smoothstep(5.5, 16.0, dist_pane)); }
+        if sort() == 15.0 { solid = mix(0.10, 1.0, smoothstep(5.5, 16.0, dist_pane)); }
         room.color = vec4<f32>(through_air(lit + bulb + sky, p, view.world_position.xyz), solid * over_the_sea(p, view.world_position.xyz));
         room.color = main_pass_post_lighting_processing(pbr, room.color);
         return room;
@@ -2145,7 +2270,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         out.color = pbr.material.base_color;
     } else {
         var left = 1.0;
-        if surface.near[0].w > 0.0 && surface.kind.x != 2.0 && surface.kind.x != 3.0 && surface.kind.x != 13.0 && distance(p, view.world_position.xyz) < 17.0 {
+        if surface.near[0].w > 0.0 && sort() != 2.0 && sort() != 3.0 && sort() != 13.0 && distance(p, view.world_position.xyz) < 17.0 {
             left = beside_things(p, pbr.N);
         }
         open *= left;
@@ -2153,33 +2278,41 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr.diffuse_occlusion = open;
         // Indoors the sky is only what the windows show of it.
         var indoors = -1;
-        if surface.kind.x != 1.0 && surface.kind.x != 2.0 && surface.kind.x != 3.0 && surface.kind.x != 13.0 { indoors = room_of(p); }
-        if indoors >= 0 && surface.kind.x == 7.0 {
+        if sort() != 1.0 && sort() != 2.0 && sort() != 3.0 && sort() != 13.0 { indoors = select(room_of(p), 6, in_cellar(p)); }
+        if indoors >= 0 && indoors < 6 && sort() == 7.0 {
             // Boards under a roof keep their colour: scrubbed and waxed, not silvered.
             let deep = dot(pbr.material.base_color.rgb, vec3<f32>(0.33));
             pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * mix(vec3<f32>(2.3, 1.85, 1.45), vec3<f32>(1.25, 1.05, 0.88), smoothstep(0.05, 0.20, deep)), 1.0);
         }
-        if indoors == 5 && (surface.kind.x == 6.0 || surface.kind.x == 7.0) {
+        if indoors == 5 && (sort() == 6.0 || sort() == 7.0) {
             // Flags and boards in the lighthouse are dry, and pale where feet have gone.
             pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * mix(1.9, 3.0, smoothstep(0.5, 0.9, pbr.N.y)), 1.0);
         }
         var puddle = 0.0;
         var film = 0.0;
         @if(!SKIN && !MULLEIN)
-        if air.weather.x > 0.0 && indoors < 0 {
+        if air.weather.x > 0.0 && indoors < 0 && (sort() == 2.0 || sort() == 3.0 || sort() == 13.0) {
+            // Leaves and blades lie many over one another, and each layer pays: they are only darker, and shine a little more.
+            // With all that the ground gets, the woods in rain were 1.2 ms dearer.
+            let wets = air.weather.x * smoothstep(0.12, 0.42, open.x);
+            pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * mix(vec3<f32>(1.0), vec3<f32>(0.74, 0.80, 0.72), wets), pbr.material.base_color.a);
+            pbr.material.perceptual_roughness = mix(pbr.material.perceptual_roughness, min(pbr.material.perceptual_roughness, 0.42), wets);
+        } else if air.weather.x > 0.0 && indoors < 0 {
             let up = pbr.N.y;
+            let far_off = distance(p, view.world_position.xyz);
+            // Whether a roof keeps it dry is only to be seen from near by.
+            var gets = 1.0;
+            if far_off < 60.0 { gets = rained_on(p); }
             // Where no sky looks in there is no rain either: the cave, the inside of things.
-            let soaked = air.weather.x * rained_on(p) * smoothstep(0.12, 0.42, open.x) * smoothstep(-0.75, 0.25, up) * smoothstep(-0.05, 0.25, p.y - surface.kind.z - air.sky[0].w);
+            let soaked = air.weather.x * gets * smoothstep(0.12, 0.42, open.x) * smoothstep(-0.75, 0.25, up) * smoothstep(-0.05, 0.25, p.y - surface.kind.z - air.sky[0].w);
             if soaked > 0.0 {
-                let leafy = surface.kind.x == 2.0 || surface.kind.x == 3.0 || surface.kind.x == 13.0;
                 // It does not dry, nor darken, all at once: in blots, and what stands upright stays paler under its ledges.
                 var blots = 1.0;
                 if soaked < 0.97 { blots = clamp(soaked * 1.7 - 0.35 - 0.35 * noise2(place.xz * 1.9 + place.y * 1.3) * (1.0 - soaked), 0.0, 1.0); }
                 // Gleam and puddles only as far as one can make them out; beyond that it is just darker.
-                let far_off = distance(p, view.world_position.xyz);
                 let gleams = 1.0 - smoothstep(45.0, 70.0, far_off);
-                var takes = select(select(0.52, 0.42, drinks > 0.5), 0.80, leafy); // what is left of its light
-                if surface.kind.x == 9.0 || surface.kind.x == 10.0 || surface.kind.x == 11.0 { takes = 0.85; }
+                var takes = select(0.52, 0.42, drinks > 0.5); // what is left of its light
+                if sort() == 9.0 || sort() == 10.0 || sort() == 11.0 { takes = 0.85; }
                 takes = mix(takes, 1.0, pbr.material.metallic * 0.6);
                 let was = pbr.material.base_color.rgb;
                 let grey = dot(was, vec3<f32>(0.2126, 0.7152, 0.0722));
@@ -2190,7 +2323,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 pbr.material.base_color = vec4<f32>(mix(was, deep, blots), pbr.material.base_color.a);
                 pbr.material.perceptual_roughness = mix(pbr.material.perceptual_roughness, min(pbr.material.perceptual_roughness, mix(0.30, 0.55, drinks)), blots);
                 // A thin skin of water on what lies flat and does not drink.
-                film = blots * smoothstep(0.25, 0.90, up) * select(mix(0.30, 0.16, drinks), 0.12, leafy) * gleams;
+                film = blots * smoothstep(0.25, 0.90, up) * mix(0.30, 0.16, drinks) * gleams;
                 @if(SEA_BED)
                 if gleams > 0.0 && up > 0.94 && path_here > 0.15 {
                     // It stands in the hollows of a trodden path: few long shallow puddles, that grow while it rains.
@@ -2234,9 +2367,37 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let shine = mix(0.16 * pbr.material.reflectance * pbr.material.reflectance, pbr.material.base_color.rgb, metal);
         out.color = vec4<f32>(out.color.rgb + lamp_light(p, pbr.N, pbr.V, pbr.material.base_color.rgb * (1.0 - metal) * clear, shine, max(pbr.material.perceptual_roughness, 0.12)), out.color.a);
         out.color = vec4<f32>(out.color.rgb * mix(0.55, 1.0, left), out.color.a);
-        let body = pbr.material.base_color.rgb * (1.0 - pbr.material.metallic * 0.6);
+        var body = pbr.material.base_color.rgb * (1.0 - pbr.material.metallic * 0.6);
+        @if(VERTEX_COLORS) {
+            // Fur is dark at the roots and pale at the tips. Where all light is even, as under the ground, that is all one
+            // sees of it, and it looks like gravel: there one hair is much like the next.
+            if indoors == 6 && surface.kind.w == 13.0 && (pbr.material.flags & STANDARD_MATERIAL_FLAGS_ALPHA_MODE_RESERVED_BITS) == STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK {
+                // His face has a paint of its own, and keeps it.
+                body *= 0.55 * pow(0.17 / max(dot(in.color.rgb, vec3<f32>(0.333)), 0.03), 0.6);
+            }
+        }
         var fill: vec3<f32>;
-        if indoors >= 0 {
+        if indoors == 6 {
+            // Under the ground no sky comes in: only what the rock gives back of the lamp there, and less where it is hollow.
+            let from_lamp = from_hatch(p) - CELLAR_LAMP;
+            fill = vec3<f32>(1.0, 0.60, 0.26) * fract(cellar_says()) * CELLAR_BACK / (1.0 + 0.055 * dot(from_lamp, from_lamp)) * (1.0 - 0.25 * pbr.N.y) * min(open.x * 1.4, 1.0) * left;
+            // The rock has its shade baked in. A body has none and glowed among it: it is lit from where the lamp is, and least
+            // on the side turned away.
+            // The werewolf has numbers of his own.
+            @if(SKINNED)
+            if surface.kind.w != 13.0 {
+                let turned = 0.5 - 0.5 * dot(pbr.N, normalize(from_lamp + vec3<f32>(0.0, 0.0001, 0.0)));
+                var gets = CELLAR_CLOTHES;
+                @if(SKIN) { gets = CELLAR_SKIN; }
+                fill *= mix(gets.x, gets.y, turned * turned);
+            }
+            // And what falls in at the open hatch, straight down for the most part.
+            let up = -from_hatch(p);
+            let d2 = max(dot(up, up), 0.15);
+            let way = up / sqrt(d2);
+            fill += air.room_light[5].rgb * (floor(cellar_says()) - 1.0) * CELLAR_HATCH * max(way.y, 0.0) * way.y * way.y * (0.12 + max(dot(pbr.N, way), 0.0)) / (d2 + 0.4) * min(open.x * 1.4, 1.0) * left;
+            open = vec3<f32>(1.0);
+        } else if indoors >= 0 {
             // `open` is how much of a window this sees; the rest is what the
             // walls hand on, a little more of it upwards from the floor.
             let light = air.room_light[indoors];
@@ -2247,8 +2408,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // Sunlit sand and stone throw light sideways, on whatever stands upright.
             fill += air.ground.rgb * air.ground.w * 0.9 * (1.0 - pbr.N.y * pbr.N.y);
             // Slate in shade is grey: under the whole blue dome it came out like painted tin.
-            if surface.kind.x == 14.0 { fill = mix(fill, vec3<f32>(dot(fill, vec3<f32>(0.2126, 0.7152, 0.0722))), 0.5); }
-            if surface.roof.z > 0.0 && surface.kind.x != 14.0 {
+            if sort() == 14.0 { fill = mix(fill, vec3<f32>(dot(fill, vec3<f32>(0.2126, 0.7152, 0.0722))), 0.5); }
+            if surface.roof.z > 0.0 && sort() != 14.0 {
                 // Under a roof the blue overhead is shut out. What comes in at the open side has been on the ground before.
                 let within = surface.roof.zw - abs(place.xz - surface.roof.xy);
                 let under = smoothstep(-0.3, 1.0, min(within.x, within.y));
@@ -2256,7 +2417,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             }
         }
         @if(!MULLEIN)
-        if surface.kind.x == 2.0 || surface.kind.x == 3.0 {
+        if sort() == 2.0 || sort() == 3.0 {
             // Light comes through leaves from behind.
             let through = pow(max(dot(-pbr.V, air.moon.xyz), 0.0), 3.0);
             fill += air.moon_color.rgb * through * 0.35;
@@ -2267,7 +2428,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             fill += air.moon_color.rgb * vec3<f32>(1.5, 1.25, 0.35) * far_side * 0.7;
         }
         @if(VERTEX_COLORS) {
-            if surface.kind.x == 13.0 && in.color.b < 0.8 {
+            if sort() == 13.0 && in.color.b < 0.8 {
                 // Lit from the far side, a leaf glows yellow-green.
                 let far_side = max(-dot(pbr.N, air.moon.xyz) * sign(dot(pbr.N, pbr.V)), 0.0);
                 fill += air.moon_color.rgb * vec3<f32>(1.5, 1.25, 0.35) * far_side * 0.45 * in.color.r;
@@ -2278,8 +2439,29 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             fill += air.moon_color.rgb * vec3<f32>(1.25, 1.1, 0.5) * max(-dot(pbr.N, air.moon.xyz), 0.0) * lets_through;
         }
         out.color = vec4<f32>(out.color.rgb + body * fill * open, out.color.a);
+        if surface.kind.w == 13.0 && indoors == 6 {
+            // Down there the lamp far behind one draws his head and shoulders, thinly; the rest of him stays in the dark.
+            let n = in.world_normal * inverseSqrt(max(dot(in.world_normal, in.world_normal), 0.0001));
+            // On his bare face it would wash out the dark round his eyes.
+            let furry = select(0.12, 1.0, (pbr.material.flags & STANDARD_MATERIAL_FLAGS_ALPHA_MODE_RESERVED_BITS) == STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK);
+            let to_lamp = normalize(CELLAR_LAMP + vec3<f32>(0.0, 1.2, 0.0) - from_hatch(p));
+            let edge = pow(1.0 - min(abs(dot(n, pbr.V)), 1.0), 2.4);
+            let lit = smoothstep(-0.35, 0.8, dot(n, to_lamp) + 0.6 * n.y) * smoothstep(-2.9, -2.1, from_hatch(p).y);
+            out.color = vec4<f32>(out.color.rgb + vec3<f32>(1.0, 0.62, 0.30) * fract(cellar_says()) * edge * lit * CELLAR_EDGE * furry, out.color.a);
+        }
+        if surface.kind.w == 13.0 && indoors < 0 {
+            // The werewolf by night, or nobody could tell him from the wood: moonlight in the tips of his fur, along his
+            // edge alone, most where he is turned up or to the moon. Fur has two sides, so whichever is seen.
+            let n = in.world_normal * inverseSqrt(max(dot(in.world_normal, in.world_normal), 0.0001));
+            // Far off the edge would be thinner than a pixel: there it is broader.
+            let away = smoothstep(6.0, 24.0, distance(p, view.world_position.xyz));
+            let edge = pow(1.0 - min(abs(dot(n, pbr.V)), 1.0), mix(3.0, 1.7, away)) * mix(1.0, 1.4, away);
+            let lit = 0.25 + 0.45 * clamp(n.y, 0.0, 1.0) + 0.60 * clamp(dot(n, air.moon.xyz) * 0.6 + 0.4, 0.0, 1.0);
+            out.color = vec4<f32>(out.color.rgb + air.moon_color.rgb * edge * lit * 0.30 * air.hour.z * smoothstep(0.1, 0.5, open.x), out.color.a);
+        }
         // A thin bright outline where a surface turns away towards the sky.
-        let graze = pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0);
+        // Not on one's own clothes: looked down on they turn away nearly everywhere, and in the fold of an armpit altogether.
+        let graze = select(pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0), 0.0, surface.kind.x == 0.0 && surface.kind.w == 15.0);
         let mirror = sky_at(reflect(-pbr.V, pbr.N) * vec3<f32>(1.0, sign(1.0), 1.0));
         @if(!MULLEIN)
         if indoors < 0 { out.color = vec4<f32>(out.color.rgb + mirror * open * (graze * 0.10 + max(wet_shine, film) * (0.05 + graze * 0.8)), out.color.a); }
@@ -2295,7 +2477,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     // Whatever is solid, but not the ground, leaves word how far off it is, for the still water that may lie before it:
     // `behind` in brook.wesl. On the way to the screen all above 1 is cut off.
-    if surface.kind.x != 1.0 && (pbr.material.flags & STANDARD_MATERIAL_FLAGS_ALPHA_MODE_RESERVED_BITS) <= STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK {
+    if sort() != 1.0 && (pbr.material.flags & STANDARD_MATERIAL_FLAGS_ALPHA_MODE_RESERVED_BITS) <= STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK {
         out.color.a = 1.0 + distance(p, view.world_position.xyz);
     }
     return out;

@@ -13,6 +13,7 @@ use super::Splash;
 use super::brook::Voice;
 use super::camp::{FIRE, PAN_STEAMS};
 use super::day::Now;
+use super::geometry::AreaRoot;
 use super::wind::wind_at;
 use crate::area::CurrentArea;
 use crate::messages::ToUi;
@@ -32,6 +33,7 @@ const AIR_RATE: f32 = 20.0;
 #[derive(Resource, Default)]
 struct GroundMap {
     amounts: HashMap<IVec2, Vec4>,
+    /// Where the sea can meet the land, from the lowest tide to the highest.
     shore: Vec<Vec3>,
 }
 
@@ -48,6 +50,7 @@ impl Plugin for HearingPlugin {
 
 fn survey(
     ready: On<WorldInstanceReady>,
+    roots: Query<(), With<AreaRoot>>,
     children: Query<&Children>,
     parents: Query<&ChildOf>,
     names: Query<&Name>,
@@ -56,6 +59,10 @@ fn survey(
     area: Res<CurrentArea>,
     mut map: ResMut<GroundMap>,
 ) {
+    // Only the land itself, not a creature that comes later: it has no ground, and would wipe this out.
+    if !roots.contains(ready.entity) {
+        return;
+    }
     *map = default();
     let sea = area.def.water_level_y.unwrap_or(-1000.0);
     for part in children.iter_descendants(ready.entity) {
@@ -68,12 +75,13 @@ fn survey(
             Some(VertexAttributeValues::Unorm16x4(c)) => c.iter().map(|c| Vec4::from(c.map(|v| v as f32 / 65535.0))).collect(),
             _ => continue,
         };
-        let mut shore: HashMap<IVec2, Vec3> = default();
+        let mut shore: HashMap<IVec3, Vec3> = default();
         for (p, c) in points.iter().zip(colors) {
             let p = Vec3::from(*p);
             map.amounts.insert((p.xz() / SQUARE).round().as_ivec2(), c);
-            if (p.y - sea).abs() < 0.3 {
-                shore.insert((p.xz() / 3.0).round().as_ivec2(), p);
+            if (p.y - sea).abs() < 0.9 {
+                let square = (p.xz() / 3.0).round().as_ivec2();
+                shore.insert(square.extend(((p.y - sea) / 0.3).round() as i32), p);
             }
         }
         map.shore.extend(shore.values());
@@ -96,8 +104,9 @@ fn air(
     brooks: Query<(&Voice, &Transform), Without<PlayerCamera>>,
     caves: Query<&Transform, (With<super::cave::Hollow>, Without<PlayerCamera>)>,
     labs: Query<&Transform, (With<super::lab::Lab>, Without<PlayerCamera>)>,
-    switches: Res<Switches>,
+    (switches, hush, den): (Res<Switches>, Res<super::prowl::Hush>, Res<super::cellar::Den>),
     space: SpatialQuery,
+    tides: Sea,
     mut wait: Local<f32>,
     mut ui: MessageWriter<ToUi>,
 ) {
@@ -108,11 +117,15 @@ fn air(
     *wait = 1.0 / AIR_RATE;
     // Surf comes from the whole shore at once; the near part leads.
     let (mut sum, mut lean, mut sea) = (0.0, Vec3::ZERO, 0.0f32);
-    for at in &map.shore {
+    let level = tides.level().unwrap_or(0.0);
+    let mut nearest = None;
+    for at in map.shore.iter().filter(|at| (at.y - level).abs() < 0.3) {
         let (gain, way) = heard(&ear, *at, 9.0);
         sum += gain;
         lean += gain * Vec3::from(way);
-        sea = sea.max(gain);
+        if gain > sea {
+            (sea, nearest) = (gain, Some(*at));
+        }
     }
     let fires = area.layout.lights.iter().filter(|l| l.embers > 0);
     let (fire, fire_way) = fires
@@ -133,49 +146,57 @@ fn air(
         .map(|c| c.y)
         .sum::<f32>()
         / 16.0;
-    let above = here.y - map.shore.first().map_or(here.y, |p| p.y);
+    let above = if map.shore.is_empty() { 0.0 } else { here.y - area.def.water_level_y.unwrap_or(here.y) };
     let crickets = turf.powf(1.5) * (1.0 - sea).max(0.0).powi(2) * (1.0 - (above - 9.0) / 12.0).clamp(0.0, 1.0);
     let hard = now.as_ref().map_or(0.0, |n| n.weather.rain);
     // They sit out the rain.
-    let crickets = crickets * now.map_or(1.0, |n| 0.12 + 0.88 * n.dark()) * (1.0 - hard);
+    let crickets = crickets * now.map_or(1.0, |n| 0.12 + 0.88 * n.dark()) * (1.0 - hard) * hush.0;
     let (open, roof) = if hard > 0.0 { overhead(&space, here) } else { (1.0, 0.0) };
+    let (wave_due, wave) = nearest.map_or((f32::INFINITY, 0.0), |at| tides.next_crest(at));
+    // Rock keeps out far more than walls do; a rest of the surf comes down through it.
+    let shut = 1.0 - 0.8 * den.rock(here);
     ui.write(ToUi::Air {
-        crickets,
+        wave_due,
+        wave: wave * shut,
+        gale: super::wind::gale(),
+        crickets: crickets * shut,
         // Fading over the last metre by the open door.
         indoors: area.room_at(here).map_or(0.0, |_| {
             let out = (0..8).filter(|i| area.room_at(here + Vec3::new((*i as f32 * std::f32::consts::FRAC_PI_4).cos(), 0.0, (*i as f32 * std::f32::consts::FRAC_PI_4).sin()) * 0.9).is_none()).count();
             1.0 - out as f32 * 0.06
         }).max(caves.iter().map(|at| 0.9 * super::cave::Hollow::inside(here - at.translation)).fold(0.0, f32::max))
-        .max(labs.iter().filter(|_| switches.on("lab") && switches.on("place_sounds")).map(|at| 0.85 * smooth(1.0 - super::lab::out(at, here) / 1.5)).fold(0.0, f32::max)),
+        .max(labs.iter().filter(|_| switches.on("lab") && switches.on("place_sounds")).map(|at| 0.85 * smooth(1.0 - super::lab::out(at, here) / 1.5)).fold(0.0, f32::max)).max(0.95 * den.rock(here)),
         facing: ear.forward().to_array(),
-        sea,
+        sea: sea * shut,
         sea_way: lean.normalize_or(Vec3::NEG_Z).to_array(),
         // Short when it pulls every way at once.
         sea_wide: 1.0 - (lean / sum.max(1e-6)).length().min(1.0),
-        fall: water.fall,
+        fall: water.fall * shut,
         fall_way: water.fall_way.to_array(),
-        brook: water.brook,
+        brook: water.brook * shut,
         brook_way: water.brook_way.to_array(),
         brook_wide: water.brook_wide,
-        fire,
+        fire: fire * shut,
         fire_way,
-        pan,
-        wind: wind_at(here, time.elapsed_secs_wrapped()).xz().length() * 0.5 + (here.y * 0.02).clamp(0.0, 0.6),
-        grass: map.amounts.get(&square).map_or(0.0, |c| c.y),
-        rain: hard * open,
-        roof: hard * roof,
+        pan: pan * shut,
+        wind: (wind_at(here, time.elapsed_secs_wrapped()).xz().length() * 0.5 + (here.y * 0.02).clamp(0.0, 0.6)) * shut,
+        grass: map.amounts.get(&square).map_or(0.0, |c| c.y) * shut,
+        rain: hard * open * shut,
+        roof: hard * roof * shut,
     });
+}
+
+/// How high over `ear` something is that keeps the rain off.
+fn roof_over(space: &SpatialQuery, ear: Vec3) -> Option<f32> {
+    const ABOVE: f32 = 90.0;
+    // What is no higher than your hat is not a roof.
+    space.cast_ray(ear + Vec3::Y * ABOVE, Dir3::NEG_Y, ABOVE - 0.35, true, &SpatialQueryFilter::default()).map(|hit| ABOVE - hit.distance)
 }
 
 /// How much of the rain round about falls in the open, and how near over your head it drums on something. Felt
 /// out from high above, so a tower is as high as its top, and in the cave there is a whole hill to fall on.
 fn overhead(space: &SpatialQuery, ear: Vec3) -> (f32, f32) {
-    const ABOVE: f32 = 90.0;
-    let roof = |by: Vec2| {
-        let from = ear + Vec3::new(by.x, ABOVE, by.y);
-        // What is no higher than your hat is not a roof.
-        space.cast_ray(from, Dir3::NEG_Y, ABOVE - 0.35, true, &SpatialQueryFilter::default()).map(|hit| ABOVE - hit.distance)
-    };
+    let roof = |by: Vec2| roof_over(space, ear + Vec3::new(by.x, 0.0, by.y));
     let ring = |far: f32, n: usize| (0..n).map(move |i| Vec2::from_angle(i as f32 * std::f32::consts::TAU / n as f32) * far);
     let near: Vec<_> = ring(0.0, 1).chain(ring(0.8, 4)).map(roof).collect();
     let about: Vec<_> = ring(4.0, 6).chain(ring(9.0, 6)).map(roof).collect();
@@ -217,7 +238,7 @@ fn hums(
     labs: Query<&Transform, (With<super::lab::Lab>, Without<PlayerCamera>)>,
     caves: Query<&Transform, (With<super::cave::Hollow>, Without<PlayerCamera>)>,
     open: Res<super::see_through::Portals>,
-    switches: Res<Switches>,
+    (switches, den): (Res<Switches>, Res<super::cellar::Den>),
     mut wait: Local<f32>,
     mut before: Local<Vec<&'static str>>,
     mut ui: MessageWriter<ToUi>,
@@ -257,6 +278,8 @@ fn hums(
         for at in &caves {
             add("hollow", 1.0, (super::cave::Hollow::rock(ear.translation - at.translation), [0.0, 1.0, 0.0]));
         }
+        // Smaller than the cave: less of an answer.
+        add("hollow", 0.7, (den.rock(ear.translation), [0.0, 1.0, 0.0]));
     }
     // What has gone is told once that it has.
     for what in before.iter().filter(|b| now.iter().all(|n| n.0 != **b)) {
@@ -291,6 +314,7 @@ fn footsteps(
     mut last: Local<Vec3>,
     mut falling: Local<f32>,
     mut left: Local<bool>,
+    now: Option<Res<Now>>,
     mut ui: MessageWriter<ToUi>,
 ) {
     let Ok((me, body, moves)) = player.single() else { return };
@@ -360,7 +384,10 @@ fn footsteps(
         None if slides => Vec3::ZERO,
         None => *ear.right() * if *left { -0.15 } else { 0.15 },
     };
-    ui.write(ToUi::Sound { what, gain, way: (side - Vec3::Y).to_array() });
+    // Under a roof the ground stays dry, whatever the weather was.
+    let wet = now.map_or(0.0, |n| n.weather.wet);
+    let wet = if wet > 0.0 && roof_over(&space, ear.translation).is_some() { 0.0 } else { wet };
+    ui.write(ToUi::Foot { what, gain, way: (side - Vec3::Y).to_array(), speed: pace, landed: landed && !slides, wet });
 }
 
 fn splashes(
@@ -407,6 +434,17 @@ fn knocks(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::geometry::scenes;
+
+    #[test]
+    fn whoever_comes_later_leaves_the_ground_as_it_was() {
+        let mut app = scenes::app();
+        app.init_resource::<GroundMap>().add_observer(survey);
+        scenes::come(&mut app, true);
+        app.world_mut().resource_mut::<GroundMap>().amounts.insert(IVec2::ONE, Vec4::ONE);
+        scenes::come(&mut app, false);
+        assert_eq!(app.world().resource::<GroundMap>().amounts.len(), 1);
+    }
 
     #[test]
     fn a_roof_drums_when_it_is_near() {

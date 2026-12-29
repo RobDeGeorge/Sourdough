@@ -4,7 +4,7 @@ import bevy_pbr::render::forward_io::{Vertex, VertexOutput, decompress_vertex};
 import bevy_pbr::render::mesh_functions;
 import bevy_pbr::render::view_transformations::position_world_to_clip;
 import bevy_pbr::render::mesh_view_bindings::{view, globals};
-import super::air::{air, eye_under, open_water, through_sea, sky_at, through_air, noise2, fbm2, walls2, rain_rings};
+import super::air::{air, eye_under, open_water, through_sea, sky_at, through_air, noise2, hash2, fbm2, walls2, rain_rings};
 import super::sea_life::{came_in, ring_light, ring_wave, rings_capped, rings_gather, rings_tinted, RINGS_IN_WATER, RINGS_REFLECT};
 
 struct Ocean {
@@ -22,6 +22,9 @@ struct Ocean {
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var slopes: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var slopes_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var<uniform> rings: array<vec4<f32>, 16>; // sea_life.wesl: ring_wave
+
+// How rough the wind makes the sea: `gale` in wind.rs is the same.
+fn gale() -> f32 { return clamp((air.weather.z - 1.0) / 1.4, 0.0, 1.0); }
 
 // `swell` in water.rs is the same sum, so that boats ride what is drawn.
 fn swell(p: vec2<f32>, t: f32) -> f32 {
@@ -92,7 +95,7 @@ fn vertex(raw: Vertex) -> VertexOutput {
     // of the tide, up to a metre above it.
     let deep = v.color.r * 9.0 - 1.0 + ocean.foam.w;
     let w = wave(p, deep, v.uv.x, v.uv.y * seen_from(distance(out.world_position.xyz, view.world_position.xyz)), globals.time);
-    out.world_position.y += swell(p, globals.time) * 0.08 * smoothstep(0.0, 4.0, deep) - 0.01 + w.lift + swash(p, deep, w) + ocean.foam.w;
+    out.world_position.y += swell(p, globals.time) * 0.08 * (1.0 + 2.0 * gale()) * smoothstep(0.0, 4.0, deep) - 0.01 + w.lift + swash(p, deep, w) + ocean.foam.w;
     out.position = position_world_to_clip(out.world_position.xyz);
     out.uv = v.uv;
     out.uv_b = v.uv_b;
@@ -213,7 +216,43 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     let w = wave(place, still, in.uv.x, in.uv.y * seen_from(dist), t);
     // The way the sea itself leans: down ahead of a crest, down behind it.
     let slope = -w.rate * in.uv_b;
-    let lean = vec2<f32>(grad.x, grad.y) * rough + stirred * 1.6 + slope;
+    // Wind sea: short steep waves that run before the wind, and white where the highest of them topple.
+    let blown = gale() * smoothstep(0.6, 3.5, still);
+    var chop = vec2<f32>(0.0);
+    var caps = 0.0;
+    if blown > 0.01 && !below {
+        let run = vec2<f32>(place.x * 0.944 + place.y * 0.330, place.y * 0.944 - place.x * 0.330);
+        let bent = run.x + 1.7 * noise2(run * vec2<f32>(0.05, 0.11) + t * 0.05) + 0.5 * noise2(run * 0.31);
+        // Each set of waves is high in some places and low in others.
+        let sets = noise2(vec2<f32>(run.x - t * 1.5, run.y * 1.4) * 0.07);
+        let one = bent * 1.15 - t * 3.3;
+        let two = bent * 0.52 - run.y * 0.10 - t * 2.2;
+        let high = 0.55 + 0.75 * sets;
+        let push = (cos(one) * 0.13 * (1.0 - smoothstep(60.0, 160.0, dist)) + cos(two) * 0.10 * (1.0 - smoothstep(140.0, 380.0, dist))) * high;
+        chop = vec2<f32>(0.944, 0.330) * push * blown;
+        // Here and there one topples: a thin white line along the crest, torn, that is lace behind and gone in three seconds.
+        // reference: whitecaps off Ios, small and far apart.
+        let size = vec2<f32>(8.0, 10.0);
+        let q = vec2<f32>(run.x - t * 2.4, run.y + 5.0 * floor((run.x - t * 2.4) / size.x));
+        let cell = floor(q / size);
+        let life = t * 0.33 + hash2(cell) * 7.0;
+        let turn = floor(life) % 911.0;
+        let age = life - floor(life);
+        let luck = vec2<f32>(hash2(cell + turn * 0.37 + 1.3), hash2(cell - turn * 0.53 + 4.9));
+        if hash2(cell + turn * 0.71) < 0.40 * blown * clamp(0.75 + 1.3 * sets, 0.15, 1.3) {
+            let long = mix(0.7, 2.3, luck.x * luck.x);
+            let off = q - (cell + vec2<f32>(0.62, 0.35 + 0.30 * luck.y)) * size;
+            let along = off.y / long;
+            let bow = off.x + 0.30 * along * along + 0.28 * noise2(vec2<f32>(q.y * 0.8, turn)) + 0.10 * noise2(q * 2.9);
+            let foot = dist * 0.0035;
+            let front = smoothstep(0.10 + foot, 0.0, bow) * smoothstep(-0.16 - foot - 0.25 * luck.y, -0.03, bow);
+            let lace = smoothstep(0.10, 0.0, bow) * smoothstep(-0.5 - 1.9 * age, 0.0, bow) * smoothstep(0.05, 0.55, noise2(q * vec2<f32>(2.3, 3.4)) + 0.5 * noise2(q * 7.7)) * (1.0 - smoothstep(30.0, 90.0, dist));
+            let torn = smoothstep(-0.55, 0.15, noise2(q * vec2<f32>(1.7, 2.6) + turn) + 0.45 * noise2(q * 6.1) + 0.35 * (1.0 - age));
+            caps = max(front * torn * (1.0 - smoothstep(0.45, 0.9, age)), lace * 0.65)
+                * smoothstep(0.0, 0.10, age) * (1.0 - smoothstep(0.55, 1.0, age)) * (1.0 - smoothstep(0.6, 1.0, abs(along))) * (1.0 - smoothstep(250.0, 600.0, dist));
+        }
+    }
+    let lean = vec2<f32>(grad.x, grad.y) * rough * (1.0 + 0.9 * blown) + chop + stirred * 1.6 + slope;
     let N = normalize(vec3<f32>(-lean.x, 1.0, -lean.y));
 
     if below {
@@ -350,7 +389,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     var lip = smoothstep(0.0, 0.006, edge) * (1.0 - smoothstep(0.008, 0.040 + 0.02 * noise2(place * 1.1), edge));
     // Bubbles come from waves: none where hardly any get in, in a tide pool, a still lagoon or in the lee of the island.
     lip *= smoothstep(0.30, 0.60, in.uv.y);
-    let foam = clamp(front * 0.95 + trail * web * 0.75 * near + lip * (0.55 + 0.4 * web) + froth * 0.9, 0.0, 1.0);
+    let foam = clamp(front * 0.95 + trail * web * 0.75 * near + lip * (0.55 + 0.4 * web) + froth * 0.9 + caps * 0.85, 0.0, 1.0);
     let foam_light = ocean.foam.rgb * (air.sky[0].rgb * 0.62 + air.sky[1].rgb * 0.5 + 0.04 + lamp * 0.55);
     // Foam is white; the evening only tints it.
     let white = mix(foam_light, vec3<f32>(dot(foam_light, vec3<f32>(0.33))) * vec3<f32>(1.06, 0.99, 1.0), 0.6);

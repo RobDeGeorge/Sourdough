@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 
 use super::curtain::Waiting;
-use super::someone::{HAIRS, HEADS, SKINS, Someone, linear};
+use super::someone::{HAIRS, SKINS, Someone, linear};
 
 /// Under everything, where no lamp of the world reaches.
 const ROOM: Vec3 = Vec3::new(0.0, -600.0, 0.0);
@@ -222,6 +222,7 @@ fn turn(studio: Res<Studio>, mut sitters: Query<&mut Transform, With<Sitter>>) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::someone::HEADS;
     use super::*;
 
     /// The numbers here and the files are made by two programs: the names tell whether they still agree.

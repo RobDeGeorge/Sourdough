@@ -4,6 +4,7 @@
 //! A material named "Land" is coloured from the amounts the land tool painted.
 //! Names starting "Leaf" move in the wind.
 
+use bevy::asset::{RenderAssetUsages, uuid_handle};
 use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
 use bevy::gltf::GltfMaterialName;
@@ -11,7 +12,7 @@ use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
+use bevy::render::render_resource::{AsBindGroup, Extent3d, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, TextureDimension, TextureFormat};
 use bevy::shader::ShaderRef;
 use bevy::world_serialization::WorldInstanceReady;
 
@@ -30,6 +31,10 @@ pub type Painted = ExtendedMaterial<StandardMaterial, PaintedLight>;
 const BENDS: f32 = 10.0;
 const BENDS_SKIN: f32 = 11.0;
 const LAB: f32 = 12.0;
+/// The werewolf: by night the moon draws a thin edge round him.
+const EDGED: f32 = 13.0;
+/// One's own clothes: no rim, in painted.wesl.
+const WORN: f32 = 15.0;
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 #[bind_group_data(Variant)]
@@ -43,6 +48,42 @@ pub struct PaintedLight {
     /// `Pool::slopes`: what stirred water does to the light on the sea bed. Only the land has it.
     #[texture(103)]
     pub ripples: Option<Handle<Image>>,
+    /// How far the ground under it has moved since it grew: `tiles/lifted.rs`. Only plants under the ground brush have it.
+    #[texture(104, sample_type = "float", filterable = false, visibility(vertex))]
+    pub lifted: Option<Handle<Image>>,
+    /// `corners`: what the noise of all paint is made of.
+    #[texture(105, visibility(fragment))]
+    pub corners: Handle<Image>,
+}
+
+/// The one picture of `corners`, for all paint.
+const CORNERS: Handle<Image> = uuid_handle!("5b0d5a7e-6f2c-4c39-9d5b-6d1e0c5f2a80");
+/// Squares of noise until it repeats, each way. `noise2` in air.wesl has it less one, to cut off by. So large that all
+/// that decides where a path or the turf ends is what it was everywhere on the island: with 256 grass grew over a path.
+const AGAIN: i32 = 2048;
+
+/// The number at a corner of the noise: `corner` in air.wesl, for land in tiles.
+fn corner(x: i32, z: i32) -> f32 {
+    let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (z as u32).wrapping_mul(0x85EB_CA77);
+    h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
+    h = (h ^ (h >> 12)).wrapping_mul(0x297A_2D39);
+    ((h ^ (h >> 15)) >> 8) as f32 / 16_777_216.0
+}
+
+/// Those numbers, ready made: at each point the four corners of the square that begins there, so that the shader reads
+/// once where it worked out four. In its middle, half as many squares each way, they are what they were before.
+fn corners() -> Image {
+    let near = |k: i32| (k + AGAIN / 2).rem_euclid(AGAIN) - AGAIN / 2;
+    let ones: Vec<u8> = (0..AGAIN).flat_map(|z| (0..AGAIN).map(move |x| (corner(near(x), near(z)) * 255.0).round() as u8)).collect();
+    let one = |x: i32, z: i32| ones[((z % AGAIN) * AGAIN + x % AGAIN) as usize];
+    let mut dots = Vec::with_capacity(ones.len() * 4);
+    for z in 0..AGAIN {
+        for x in 0..AGAIN {
+            dots.extend([one(x, z), one(x + 1, z), one(x, z + 1), one(x + 1, z + 1)]);
+        }
+    }
+    let size = Extent3d { width: AGAIN as u32, height: AGAIN as u32, depth_or_array_layers: 1 };
+    Image::new(size, TextureDimension::D2, dots, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD)
 }
 
 /// What needs a pipeline of its own.
@@ -52,6 +93,9 @@ pub struct Variant {
     hides: bool,
     /// Its lines in the shader are for it alone: in the shader of all, all surfaces pay.
     mullein: bool,
+    /// All other leaves, and bark: the woods are made of them, so what only others need is left out.
+    leaves: bool,
+    bark: bool,
     /// The ground alone shows the light that rings and wakes throw on the sea bed.
     bed: bool,
     /// So are those of the stones in fresh water.
@@ -61,6 +105,8 @@ pub struct Variant {
     /// Land without tiles, as the cove is: the lines for a large one (places far from the
     /// middle of the numbers, haze from high up, birches) are left out of every surface.
     small: bool,
+    /// It goes up and down with the ground.
+    lifted: bool,
     /// Its spine is bent in the vertex shader.
     bends: bool,
     /// People's skin: skin.wesl.
@@ -70,7 +116,7 @@ pub struct Variant {
 impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
         let kind = paint.surface.kind;
-        Self { hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: kind.x == 0.0 && matches!(kind.w, 6.0 | BENDS_SKIN), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN) }
+        Self { lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, leaves: kind.x == 2.0 && kind.w != 4.0, bark: kind.x == 9.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: kind.x == 0.0 && matches!(kind.w, 6.0 | BENDS_SKIN), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN) }
     }
 }
 
@@ -232,6 +278,8 @@ impl PaintedLight {
         Self {
             lamp_map: area.lamp_map.clone(),
             ripples: None,
+            lifted: None,
+            corners: CORNERS,
             air: Air::of(area),
             surface: Surface {
                 kind: Vec4::new(code, sway, area.def.water_level_y.unwrap_or(-1000.0), 0.0),
@@ -263,6 +311,11 @@ impl PaintedLight {
     /// Its glow comes and goes with the lamps.
     pub fn lit_at_dusk(&mut self) {
         self.surface.kind.w = 1.0;
+    }
+
+    /// One's own clothes, looked down on: without the bright rim other things have.
+    pub fn worn(&mut self) {
+        self.surface.kind.w = WORN;
     }
 
     /// The glass of a lamp somebody carries, which burns by day as well.
@@ -301,6 +354,14 @@ impl MaterialExtension for PaintedLight {
         "shaders/painted.wesl".into()
     }
 
+    fn prepass_vertex_shader() -> ShaderRef {
+        "shaders/painted_depth.wesl".into()
+    }
+
+    fn prepass_fragment_shader() -> ShaderRef {
+        "shaders/painted_depth.wesl".into()
+    }
+
     fn specialize(
         _: &MaterialExtensionPipeline,
         descriptor: &mut RenderPipelineDescriptor,
@@ -319,6 +380,14 @@ impl MaterialExtension for PaintedLight {
                 fragment.shader_defs.push(name.into());
             }
         }
+        for (wanted, name) in [(key.bind_group_data.leaves, "LEAVES"), (key.bind_group_data.bark, "BARK")] {
+            if wanted && let Some(fragment) = &mut descriptor.fragment {
+                fragment.shader_defs.push(name.into());
+            }
+        }
+        if key.bind_group_data.lifted {
+            descriptor.vertex.shader_defs.push("LIFTED".into());
+        }
         if key.bind_group_data.bends {
             descriptor.vertex.shader_defs.push("BENDS".into());
         }
@@ -330,6 +399,7 @@ impl MaterialExtension for PaintedLight {
         } else if let Some(fragment) = &mut descriptor.fragment {
             // Said the other way too: air.wesl is shared by shaders that say neither.
             fragment.shader_defs.push("LARGE".into());
+            fragment.shader_defs.push("CORNER_MAP".into());
         }
         if key.bind_group_data.skin
             && let Some(fragment) = &mut descriptor.fragment
@@ -350,12 +420,18 @@ impl MaterialExtension for PaintedLight {
     }
 }
 
+/// What is hidden is painted all the same, though the camera is ready to spare it: `depth off` in the console.
+#[derive(Resource, Default, PartialEq)]
+pub struct Unspared(pub bool);
+
 pub struct PaintedPlugin;
 
 impl Plugin for PaintedPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<Painted>::default())
             .init_resource::<LandPaint>()
+            .init_resource::<Unspared>()
+            .add_systems(PreStartup, |mut images: ResMut<Assets<Image>>| _ = images.insert(CORNERS.id(), corners()))
             .add_systems(OnEnter(AppState::Loading), |mut lands: ResMut<LandPaint>| lands.0.clear())
             .add_observer(paint_scene);
     }
@@ -424,6 +500,7 @@ pub(super) fn dressed(name: &str, mut base: StandardMaterial, area: &CurrentArea
         n if n.starts_with("PaintSkin") => 6.0,
         // Its vertex colours are light: `LAB_LIGHT` in painted.wesl. What glows by itself or is glass has none.
         n if n.starts_with("Lab_") && !["Lab_Glow", "Lab_Screen", "Lab_Pane", "Lab_Turf"].iter().any(|its| n.starts_with(its)) => LAB,
+        n if n.starts_with("Wolf_") => EDGED,
         _ => 0.0,
     };
     Painted { base, extension }
@@ -506,5 +583,26 @@ fn paint_scene(
     }
     if let Some(land) = land {
         lands.0.push(land);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_noise_runs_on_without_a_seam() {
+        let dots = corners().data.unwrap();
+        let side = AGAIN as usize;
+        let at = |x: usize, z: usize| &dots[((z % side) * side + x % side) * 4..][..4];
+        for (x, z) in [(0, 0), (5, 9), (side / 2 - 1, 40), (side / 2, side / 2), (200, side / 2 - 1), (side - 1, 3), (17, side - 1), (side - 1, side - 1)] {
+            assert_eq!((at(x, z)[1], at(x, z)[2], at(x, z)[3]), (at(x + 1, z)[0], at(x, z + 1)[0], at(x + 1, z + 1)[0]), "at {x} {z}");
+        }
+        // The very numbers that the shader works out, on both sides of the middle.
+        assert_eq!(at(3, 7)[0], (corner(3, 7) * 255.0).round() as u8);
+        assert_eq!(at(side - 3, side - 7)[0], (corner(-3, -7) * 255.0).round() as u8);
+        // And no patch of it lighter than another.
+        let mean = dots.iter().map(|d| *d as f64).sum::<f64>() / dots.len() as f64;
+        assert!((mean - 127.5).abs() < 1.0, "{mean}");
     }
 }

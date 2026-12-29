@@ -12,6 +12,11 @@ pub fn blow(times: f32) {
     BLOWS.store(times.to_bits(), Relaxed);
 }
 
+/// How rough the wind makes the sea: 0 as always, 1 in a hard wind. `gale` in ocean.wesl is the same.
+pub fn gale() -> f32 {
+    ((f32::from_bits(BLOWS.load(Relaxed)) - 1.0) / 1.4).clamp(0.0, 1.0)
+}
+
 /// Air movement in metres a second at a place and time.
 pub fn wind_at(p: Vec3, t: f32) -> Vec3 {
     let gust = 0.65 + 0.35 * (t * 0.37 + p.x * 0.05).sin() * (t * 0.23 + p.z * 0.07).cos();

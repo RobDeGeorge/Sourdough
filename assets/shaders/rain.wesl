@@ -11,6 +11,7 @@ import super::air::{air, hash2, noise2};
 struct Falling {
     falls: vec4<f32>,             // wind x and z, height of the sea, how much
     blown: vec4<f32>,             // how far the wind had carried it, x and z, and when
+    fire: vec4<f32>,              // the camp's fire, which is not among the lamps: where, and how much red it gives
     cover: array<vec4<f32>, 512>, // how high the first thing under the sky stands, spot by spot: half a metre each, then coarser
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> rain: Falling;
@@ -38,8 +39,11 @@ fn shine(p: vec3<f32>) -> vec3<f32> {
         let d2 = dot(to, to) + 0.6;
         c += tint.rgb * air.lamps[i].w * 0.20 / d2;
         // By a fire or a strong lamp every drop that falls through its light is a spark.
-        c += air.lamp_lights[i].rgb * view.exposure * 0.60 / d2 * (1.0 - smoothstep(20.0, 80.0, d2));
+        c += min(air.lamp_lights[i].rgb * view.exposure * 2.2 / d2, vec3<f32>(1.6)) * (1.0 - smoothstep(20.0, 80.0, d2));
     }
+    let to = rain.fire.xyz - p;
+    let d2 = dot(to, to) + 0.6;
+    c += min(vec3<f32>(1.0, 0.50, 0.17) * rain.fire.w * view.exposure * 2.2 / d2, vec3<f32>(1.6)) * (1.0 - smoothstep(20.0, 80.0, d2));
     return c;
 }
 

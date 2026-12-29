@@ -2,7 +2,7 @@
 //! Off, it hears nothing but M. On, it takes the mouse buttons, the wheel and a few keys for itself.
 //!
 //! Click: take up what one looks at, and put it down again. E: a new one of the chosen kind in the hand; the wheel chooses the
-//! kind while nothing is held or looked at. Wheel: turn, with Shift the size, with Alt the height. X away with it, Z undo, F5 save.
+//! kind while nothing is held or looked at. Wheel: turn, with Shift the size, with Alt the height. X away with it, Z undo, with Shift again, F5 save.
 //! The right button, or Esc by way of the menu, lets go: what was carried is back where it was.
 //!
 //! G: the ground brush (`tiles/brush.rs`) instead of things, and back. Hold the button; the wheel chooses which, with Alt how wide.
@@ -250,7 +250,7 @@ fn work(
         if !pressed && keys.just_pressed(KeyCode::F5) {
             ui.write(ToUi::SavePlaced);
         } else if !pressed && keys.just_pressed(KeyCode::KeyZ) {
-            ui.write(ToUi::UndoPlaced);
+            ui.write(if shift { ToUi::RedoPlaced } else { ToUi::UndoPlaced });
         }
         return;
     }
@@ -264,7 +264,7 @@ fn work(
             let_go(placing, &mut all);
         } else {
             tell(placing, &mut all, &area.id, 0.0, &mut ui);
-            ui.write(ToUi::UndoPlaced);
+            ui.write(if shift { ToUi::RedoPlaced } else { ToUi::UndoPlaced });
         }
         return;
     }

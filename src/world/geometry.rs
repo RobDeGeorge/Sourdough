@@ -21,7 +21,7 @@ const SETTLE_TICKS: u8 = 4;
 const LONGEST_GROWING: u32 = 640;
 
 #[derive(Component)]
-struct AreaRoot;
+pub struct AreaRoot;
 
 #[derive(Resource, Default)]
 struct Settling(Option<u8>);
@@ -153,5 +153,42 @@ fn settle(
         }
         Some(ticks) => *ticks -= 1,
         None => {}
+    }
+}
+
+/// For tests: a world in which scenes come, as they do in the game.
+#[cfg(test)]
+pub mod scenes {
+    use super::*;
+    use bevy::world_serialization::{WorldAsset, WorldSerializationPlugin};
+
+    pub fn app() -> App {
+        fn read<T: serde::de::DeserializeOwned>(name: &str) -> T {
+            let path = format!("{}/assets/areas/twinmoon_cove/{name}", env!("CARGO_MANIFEST_DIR"));
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+        }
+        let (def, layout): (_, crate::area::Layout) = (read("area.json"), read("layout.json"));
+        let spawn = *layout.spawns.values().next().unwrap();
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default(), WorldSerializationPlugin)).init_asset::<Mesh>();
+        app.insert_resource(CurrentArea { id: "twinmoon_cove".into(), def, layout, spawn, tune: default(), recipes: default(), lamp_map: default() });
+        app
+    }
+
+    /// The scene of the area itself, or that of a creature. It is there when this returns.
+    pub fn come(app: &mut App, land: bool) {
+        #[derive(Resource, Default)]
+        struct Came(u32);
+        if !app.world().contains_resource::<Came>() {
+            app.init_resource::<Came>().add_observer(|_: On<WorldInstanceReady>, mut came: ResMut<Came>| came.0 += 1);
+        }
+        let before = app.world().resource::<Came>().0;
+        let scene = app.world_mut().resource_mut::<Assets<WorldAsset>>().add(WorldAsset::new(World::new()));
+        let mut root = app.world_mut().spawn(WorldAssetRoot(scene));
+        if land {
+            root.insert(AreaRoot);
+        }
+        (0..5).for_each(|_| app.update());
+        assert_eq!(app.world().resource::<Came>().0, before + 1, "or this shows nothing");
     }
 }

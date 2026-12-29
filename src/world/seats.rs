@@ -19,14 +19,23 @@ const TAKES: f32 = 0.75;
 
 /// Where we are going, and where we stood.
 #[derive(Resource, Default)]
-struct Sitting {
+pub(super) struct Sitting {
     stood: Vec3,
     seat: Vec3,
+    /// Which way one looks out from there.
+    pub out: Vec3,
     /// 0 standing, 1 seated.
-    down: f32,
+    pub down: f32,
     leaving: bool,
     /// Looking round to face out, until the player looks for themself.
     face: Option<Vec2>,
+}
+
+impl Sitting {
+    /// The middle of what one sits on.
+    pub fn on(&self) -> Vec3 {
+        self.seat - Vec3::Y * (SEATED - EYE_HEIGHT + HALF_HEIGHT)
+    }
 }
 
 /// Somewhere to sit that is set down by code: its place is the middle of the seat, and it looks the way it faces.
@@ -103,6 +112,7 @@ fn choose(
                 *sitting = Sitting {
                     stood: motion.feet() + Vec3::Y * HALF_HEIGHT,
                     seat: spot + Vec3::Y * (SEATED - EYE_HEIGHT + HALF_HEIGHT),
+                    out,
                     down: 0.0,
                     leaving: false,
                     face: Some(Vec2::new((-out.x).atan2(-out.z), -0.05)),

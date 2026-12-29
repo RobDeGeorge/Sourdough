@@ -5,7 +5,7 @@ runs within about a second. Nothing is built.
 
 **In the game.** M turns it on and off. Click takes up what you look at and puts it down again. E takes a new one in the hand; the
 wheel chooses which while you look at nothing that was placed. The wheel turns, with Shift it changes the size, with Alt the
-height. X takes away, Z takes back the last change (whoever made it), F5 saves, the right button lets go. The panel says it all.
+height. X takes away, Z takes back your own last change here since you started the game, Shift and Z bring it back, F5 saves, the right button lets go. The panel says it all.
 
 **The ground.** G in Build mode takes the ground brush instead of things, and G again the things. Hold the button and the land
 rises; with Shift it sinks. The wheel chooses raise, smooth or flatten (as high as where you begin), Alt and the wheel how wide. Undo

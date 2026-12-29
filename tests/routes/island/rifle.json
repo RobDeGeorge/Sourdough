@@ -68,6 +68,24 @@
     4.6,
     92.0
    ]
+  },
+  {
+   "name": "look down the hill over the pond through the scope, where note 87 was left",
+   "from": [
+    -76.5,
+    40.7,
+    147.3
+   ],
+   "to": [
+    -76.9,
+    146.5
+   ],
+   "expect": "reach",
+   "aim": [
+    -81.5,
+    35.75,
+    136.9
+   ]
   }
  ],
  "needs": "lab"

@@ -23,6 +23,7 @@ use super::origin::Origin;
 use super::painted::{Kind, Painted, PaintedLight, dressed};
 use super::timber::Timber;
 use super::strewn::{Rule, Stands, strewn};
+use super::through::Through;
 use super::tiles::{Behind, Kept, Land, Plan, Raw, Square, eye};
 use crate::area::{CurrentArea, InArea, SolidDef};
 use crate::player::motion::Motion;
@@ -283,20 +284,25 @@ fn place(rule: &Rule, model: &Model, s: &Stands) -> Transform {
 }
 
 /// Which lots there should be, seen from here.
-fn lots(land: &Land, plan: &Plan, raws: &Assets<Raw>, at: Vec3, origin: Origin) -> Vec<Lot> {
+fn lots(land: &Land, plan: &Plan, raws: &Assets<Raw>, at: Vec3, origin: Origin, through: &Through) -> Vec<Lot> {
     let away = |s: Square| s.away(at, origin).hypot((at.y - 30.0).max(0.0));
+    // Through a scope the trees of its cone are things of their own as well, as far out as they look near.
+    let scoped = |s: Square| {
+        let half = s.wide as f32 * 0.5;
+        through.looks() && through.holds_ground(origin.here(s.least()) + half, half * 1.42) && through.seems(away(s), true) < EACH
+    };
     let half = plan.size / 2 / FAR;
     let mut all = vec![];
     for x in -half..half {
         for y in -half..half {
             let square = Square { wide: FAR, x, y };
             let fine = land.points(plan, raws, square).is_some();
-            if away(square) > CLUMPS || !fine {
+            if !fine || away(square) > CLUMPS && !scoped(square) {
                 all.push(Lot { square, how: How::Specks(fine) });
                 continue;
             }
             for part in square.quarters().into_iter().flat_map(|q| q.quarters()) {
-                all.push(Lot { square: part, how: if away(part) < EACH { How::Each } else { How::Clumps } });
+                all.push(Lot { square: part, how: if away(part) < EACH || scoped(part) { How::Each } else { How::Clumps } });
             }
         }
     }
@@ -397,7 +403,7 @@ fn stand(
     mut growing: ResMut<Growing>,
     origin: Res<Origin>,
     land: Res<Land>,
-    area: Res<CurrentArea>,
+    (area, through): (Res<CurrentArea>, Res<Through>),
     player: Query<&Motion>,
     plans: Res<Assets<Plan>>,
     raws: Res<Assets<Raw>>,
@@ -415,7 +421,7 @@ fn stand(
     }
     let ways = growing.ways.get_or_insert_with(|| Arc::new(Ways { rules: area.def.strewn.clone(), plan: plan.clone(), own_ground: area.def.own_ground })).clone();
     let at = eye(&area, &player);
-    let wanted = lots(&land, plan, &raws, at, *origin);
+    let wanted = lots(&land, plan, &raws, at, *origin, &through);
     if touched.0 != land.touches {
         *touched = (land.touches, (land.touches > 0).then(Instant::now));
         let under = |lot: &Lot| land.touched.iter().any(|s| s.overlaps(lot.square));
@@ -541,34 +547,38 @@ impl Growing {
 }
 
 /// The near ones: how finely each is drawn, and whether it is solid.
-fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentArea>, player: Query<&Motion>, mut turn: Local<usize>) {
+fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentArea>, player: Query<&Motion>, through: Res<Through>, mut turn: Local<usize>) {
     let _watch = super::survey::watch("step");
     let at = eye(&area, &player);
     let Growing { models, lots, .. } = &mut *growing;
     *turn = turn.wrapping_add(1);
     for (k, one) in lots.values_mut().flat_map(|m| &mut m.ones).enumerate() {
         // Newly made ones now, the rest by turns.
-        if one.level != usize::MAX && !(k + *turn).is_multiple_of(8) {
+        if one.level != usize::MAX && !(k + *turn).is_multiple_of(8) && !through.is_changed() {
             continue;
         }
         let model = &models[one.model.0][one.model.1];
         let large = model.reach * one.at.scale.x;
         let away = one.at.translation.distance(at);
-        let now = level(away, large, (one.level != usize::MAX).then_some(one.level));
+        let was = (one.level != usize::MAX).then_some(one.level);
+        let held = through.holds(one.at.translation + Vec3::Y * large * 0.5, large * 0.6);
+        let now = level(through.seems(away, held), large, was);
+        // Its shadow is as far off as ever.
+        let far_shade = now < 2 && level(away, large, None) == 2;
         if now != one.level {
             one.parts.drain(..).for_each(|e| commands.entity(e).despawn());
             for (mesh, paint) in &model.levels[now] {
                 let mut part = commands.spawn((InArea, Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), one.at, Visibility::default()));
                 match now {
                     0 => _ = part.insert(NotShadowCaster),
-                    1 => (),
+                    1 if !far_shade => (),
                     _ => _ = part.insert(FarShade),
                 }
                 one.parts.push(part.id());
             }
             // The finest throw the shadow of the next: it is drawn once more for that,
             // and nobody counts the leaves of a shadow.
-            if now == 0 {
+            if now == 0 && !far_shade {
                 for (mesh, paint) in &model.levels[1] {
                     one.parts.push(commands.spawn((InArea, Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), one.at, SHADOW_ONLY)).id());
                 }

@@ -85,6 +85,11 @@ pub struct Player {
 }
 
 impl Player {
+    /// Where the soles are drawn between two ticks, `share` of the way: as the view does it.
+    pub fn drawn_feet(&self, motion: &Motion, share: f32) -> Vec3 {
+        self.previous.lerp(motion.pos + Vec3::Y * (HALF_HEIGHT - motion.half()), share) - Vec3::Y * HALF_HEIGHT
+    }
+
     /// The middle of the numbers has moved: `world/origin.rs`.
     pub fn shift(&mut self, off: Vec3) {
         self.previous -= off;
@@ -152,7 +157,8 @@ fn move_player(
     // With no sea, only a fall out of the world counts as lost.
     let sea = water.level().unwrap_or(NO_SEA);
     let before = *motion;
-    let jump = std::mem::take(&mut intent.jump);
+    // Whoever rows gets out with a jump: `world/boat.rs` takes that one.
+    let jump = *mode != MoveMode::Row && std::mem::take(&mut intent.jump);
     let crouch = std::mem::take(&mut intent.crouch);
     player.previous = before.pos + Vec3::Y * (HALF_HEIGHT - before.half());
     if *mode != MoveMode::Walk {

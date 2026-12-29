@@ -139,7 +139,7 @@ pub fn setup(commands: &mut Commands, pictures: &mut Assets<Image>) {
     let board = side(commands, right, "board", &[Page::Main], Node { width: px(500), height: px(196), ..default() });
     commands.spawn((ChildOf(board), InShort, Node { flex_direction: FlexDirection::Column, overflow: Overflow::clip(), ..default() }, children![words(NO_NEWS, 14.0, muted())]));
 
-    let theme = side(commands, right, "theme", &[Page::Settings], Node { width: px(500), ..default() });
+    let theme = side(commands, right, "theme", &[Page::Main, Page::Settings], Node { width: px(500), ..default() });
     commands.spawn((ChildOf(theme), Fact::Theme, words("", 14.0, gold())));
     swatches(commands, theme, 48.0, 26.0);
     commands.spawn((ChildOf(theme), words("Menus, map, card and compass wear it", 13.0, muted()), Node { margin: UiRect::top(px(8)), ..default() }));

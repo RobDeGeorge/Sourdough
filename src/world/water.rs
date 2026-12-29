@@ -14,6 +14,7 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use super::air::Air;
 use super::brook::{Body, BrookMaterial, Ponds};
+use super::geometry::AreaRoot;
 use super::origin::Origin;
 use super::painted::{LandPaint, Painted};
 use super::ripples::{Pool, RINGS};
@@ -162,6 +163,11 @@ impl Sea<'_> {
         self.ponds.flow(self.on_land(p))
     }
 
+    /// The next crest at a place on the shore: in how many seconds, and how big, 1 on an open shore.
+    pub fn next_crest(&self, p: Vec3) -> (f32, f32) {
+        self.surf.next(p.xz() + self.origin.patterns(), self.time.elapsed_secs_wrapped())
+    }
+
     /// Height of the water at a place, waves and all, or `None` where there is none.
     pub fn surface(&self, p: Vec3) -> Option<f32> {
         if let Some((body, level)) = self.here(p)
@@ -173,7 +179,7 @@ impl Sea<'_> {
         let (at, t) = (p.xz() + self.origin.patterns(), self.time.elapsed_secs_wrapped());
         let deep = self.surf.spot(at).map_or(4.0, |s| s.deep + self.tide.height);
         let k = (deep / 4.0).clamp(0.0, 1.0);
-        Some(level + swell(at, t) * SWELL * k * k * (3.0 - 2.0 * k) - 0.01 + self.surf.lift(at, self.tide.height, t))
+        Some(level + swell(at, t) * SWELL * (1.0 + 2.0 * super::wind::gale()) * k * k * (3.0 - 2.0 * k) - 0.01 + self.surf.lift(at, self.tide.height, t))
     }
 }
 
@@ -208,7 +214,13 @@ impl Plugin for WaterPlugin {
 fn wet_eye(mut commands: Commands, sea: Sea, eye: Single<(Entity, &Transform), With<PlayerCamera>>) {
     let (camera, at) = *eye;
     let under = sea.surface(at.translation).map_or(-1.0, |level| level - at.translation.y);
-    commands.entity(camera).insert(MipBias(under.clamp(-10.0, 60.0) / 10_000.0));
+    commands.entity(camera).insert(so_deep(under));
+}
+
+/// What a camera carries to say how many metres it is under water; above it, less than nothing. One that says nothing is
+/// taken for an eye right at the surface, and sees all below the horizon in the colour of the sea.
+pub fn so_deep(under: f32) -> MipBias {
+    MipBias(under.clamp(-10.0, 60.0) / 10_000.0)
 }
 
 /// Hand the simulated water to the shader, and to the sea bed, where its waves
@@ -262,6 +274,7 @@ fn rise(tide: Res<Tide>, mut seas: ResMut<Assets<OceanMaterial>>) {
 fn pour_sea(
     ready: On<WorldInstanceReady>,
     mut commands: Commands,
+    roots: Query<(), With<AreaRoot>>,
     children: Query<&Children>,
     names: Query<&GltfMaterialName>,
     parts: Query<&Mesh3d>,
@@ -272,6 +285,11 @@ fn pour_sea(
     mut materials: ResMut<Assets<OceanMaterial>>,
     area: Res<CurrentArea>,
 ) {
+    // A creature whose model comes later is a scene too. It poured a second sea, which stood at dusk, and wiped out where
+    // the waves are: boats and swimmers then rode others than were drawn.
+    if !roots.contains(ready.entity) {
+        return;
+    }
     let look = &area.def.look;
     let c = |v: [f32; 3]| Vec3::from(v).extend(1.0);
     let sea = materials.add(OceanMaterial {
@@ -309,5 +327,27 @@ fn pour_sea(
                 .remove::<MeshMaterial3d<StandardMaterial>>()
                 .insert((MeshMaterial3d(sea.clone()), NotShadowCaster));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::geometry::scenes;
+    use crate::world::surf::Calm;
+
+    #[test]
+    fn the_sea_is_poured_once_whatever_else_comes() {
+        let mut app = scenes::app();
+        app.init_asset::<OceanMaterial>().init_resource::<Surf>().add_observer(pour_sea);
+        scenes::come(&mut app, true);
+        let first = app.world().resource::<SeaPaint>().0.id();
+        // As `tiles.rs` does it, once the land is there.
+        app.world_mut().resource_mut::<Surf>().calm = serde_json::from_str::<Calm>(r#"{"step": 8.0, "open": [0, 0, 0, 0]}"#).unwrap();
+        scenes::come(&mut app, false);
+        assert_eq!(app.world().resource::<Assets<OceanMaterial>>().len(), 1, "a creature poured a second sea");
+        assert_eq!(app.world().resource::<SeaPaint>().0.id(), first);
+        let known = format!("{:?}", app.world().resource::<Surf>().calm);
+        assert_ne!(known, format!("{:?}", Calm::default()), "a creature wiped out where the waves are");
     }
 }

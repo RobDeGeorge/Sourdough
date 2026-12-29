@@ -2,6 +2,8 @@
 
 use bevy::anti_alias::fxaa::Fxaa;
 use bevy::camera::Hdr;
+#[cfg(not(target_arch = "wasm32"))]
+use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::cluster::{ClusterConfig, ClusterZConfig};
 use bevy::post_process::bloom::Bloom;
@@ -13,6 +15,7 @@ use super::{MoveMode, Player, PlayerIntent};
 use crate::area::InArea;
 use crate::messages::ToGame;
 use crate::state::AppState;
+use crate::world::Unspared;
 use crate::world::tiles::VIEW;
 
 /// Eyes above the soles.
@@ -60,6 +63,8 @@ impl Plugin for CameraPlugin {
             Update,
             (follow_player.run_if(in_state(AppState::Playing)), apply_fov).in_set(CameraSystems),
         );
+        #[cfg(not(target_arch = "wasm32"))]
+        app.add_systems(Update, depth_first);
     }
 }
 
@@ -190,6 +195,58 @@ fn apply_fov(
             && let Projection::Perspective(p) = &mut *projection
         {
             p.fov = fov;
+        }
+    }
+}
+
+/// What is nearest first, then the paint, and only for that: the switch `depth_first`, until somebody says otherwise in the console.
+#[cfg(not(target_arch = "wasm32"))]
+fn depth_first(
+    mut commands: Commands,
+    mut requests: MessageReader<ToGame>,
+    switches: Res<crate::switches::Switches>,
+    mut said: Local<Option<bool>>,
+    mut unspared: ResMut<Unspared>,
+    cameras: Query<(Entity, &Projection, Has<DepthPrepass>), With<PlayerCamera>>,
+) {
+    for request in requests.read() {
+        if let ToGame::DepthFirst { on } = request {
+            *said = Some(*on);
+        }
+    }
+    for (camera, projection, has) in &cameras {
+        // painted_depth.wesl tells the eye from a lamp by this: a lamp's picture is square.
+        let square = matches!(projection, Projection::Perspective(p) if (p.aspect_ratio - 1.0).abs() < 1e-3);
+        let on = said.unwrap_or(switches.on("depth_first"));
+        if on && !square && !has {
+            commands.entity(camera).insert(DepthPrepass);
+        } else if square && has {
+            commands.entity(camera).remove::<DepthPrepass>();
+        }
+        // Switched off it stays, and nothing is drawn in it: without it the card would have to make all its programs
+        // anew, and ground and sky were black for 18 seconds (claude-5, 29 December).
+        unspared.set_if_neq(Unspared(!on));
+    }
+}
+
+#[cfg(test)]
+mod depth_tests {
+    use super::*;
+
+    #[test]
+    fn depth_goes_by_the_switch_until_it_is_said_and_never_in_a_square() {
+        let mut app = App::new();
+        app.add_message::<ToGame>().init_resource::<Unspared>().insert_resource(crate::switches::Switches::with(&["depth_first"])).add_systems(Update, depth_first);
+        let eye = |aspect_ratio| (PlayerCamera::default(), Projection::Perspective(PerspectiveProjection { aspect_ratio, ..default() }));
+        let (wide, square) = (app.world_mut().spawn(eye(16.0 / 9.0)).id(), app.world_mut().spawn(eye(1.0)).id());
+        let has = |app: &App, camera| app.world().get::<DepthPrepass>(camera).is_some();
+        app.update();
+        assert!(has(&app, wide) && !has(&app, square));
+        for on in [false, true] {
+            app.world_mut().write_message(ToGame::DepthFirst { on });
+            app.update();
+            app.update();
+            assert_eq!((has(&app, wide), has(&app, square), app.world().resource::<Unspared>().0), (true, false, !on));
         }
     }
 }

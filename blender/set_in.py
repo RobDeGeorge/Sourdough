@@ -37,7 +37,8 @@ JOIN = [(1.2, -2.8), (-0.4, -6.0), (-2.0, -9.5), (-2.4, -12.5), (-1.7, -16.5), (
 JOIN_WIDE = 1.25
 # Bare earth where people work, in an open place: metres north and east of its middle, half its
 # length and width that way, and how far it runs out into the turf. blender/yard.py has what stands there.
-FROM = {"cave": ((-14.5, 201.0), [-16.0, 5.8, 189.0]), "camp": ((118.1, 221.4), [126.0, 7.9, 220.5])}  # where one arrives, and what one looks at then
+FROM = {"cave": ((-14.5, 201.0), [-16.0, 5.8, 189.0]), "camp": ((118.1, 221.4), [126.0, 7.9, 220.5]),
+        "well": ((164.3, 130.6), [161.0, 1.95, 135.5])}  # where one arrives, and what one looks at then
 SEAMS = [((58, 60), 19, 0.75)]  # north and east, how far round, how much less turf
 TRODDEN = {"workshop": [(-4.1, 6.6, 4.6, 3.6, 0.9), (-7.6, 1.6, 1.5, 1.7, 1.2), (6.9, -6.5, 3.05, 3.05, 0.5)]}
 # Note 46: the camp fire over the eastern sea is the cove's, laid once more: stones, coals and logs. Where, x and z

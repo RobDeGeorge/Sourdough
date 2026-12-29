@@ -81,12 +81,21 @@ struct Leg {
     /// On arrival, take the oars, row through these x, z points and step out.
     #[serde(default)]
     row: Vec<[f32; 2]>,
+    /// Into the boat by walking or swimming against her, and out of her with a jump, wherever that leads: no E.
+    #[serde(default)]
+    by_foot: bool,
+    /// Instead of `to`: straight away from the rowboat, so many metres, on whichever side of her one is.
+    #[serde(default)]
+    leave_boat: Option<f32>,
     /// On arrival, take the sword from its place and strike the practice post: twice lightly, once with all one has.
     #[serde(default)]
     strike: bool,
     /// On arrival, look at the thing of this name and take it with G: a weapon from its peg.
     #[serde(default)]
     take: Option<String>,
+    /// On arrival these two stand open, each its middle and the way it looks out of its wall: to see oneself in one of them.
+    #[serde(default)]
+    portals: Option<[[[f32; 3]; 2]; 2]>,
     /// With the portal gun in the hand: the blue one there, the orange one there, and then into the blue one.
     #[serde(default)]
     shoot: Option<[[f32; 3]; 2]>,
@@ -149,6 +158,8 @@ struct Hold {
     shot: Option<String>,
     /// What she must then be on: `Air`, `Ground`, `Water`; or `Walk`: out of her.
     on: Option<String>,
+    /// How high one's feet must be, within a hand.
+    feet: Option<f32>,
     /// And no lower than this, no slower than this.
     above: Option<f32>,
     pace: Option<f32>,
@@ -266,6 +277,9 @@ struct View {
     /// `true`: the mermaid is here now. `false`: the same, measured from her throat: `mermaid.rs`.
     #[serde(default)]
     mermaid: Option<bool>,
+    /// The werewolf stands here, in this moment of a gait: `werewolf.rs`.
+    #[serde(default)]
+    wolf: Option<crate::world::werewolf::Call>,
     /// Hit the robots now: "arm", "head", "door", "furnace" or anything else for a push. The next views show what comes of it: `robots.rs`.
     #[serde(default)]
     robots: Option<String>,
@@ -353,7 +367,7 @@ fn take_photos(
     mut clock: ResMut<TimeUpdateStrategy>,
     mut held: Local<u32>,
     mut requests: MessageWriter<crate::messages::ToGame>,
-    (mut hands, mut worn): (ResMut<crate::world::loose::Hands>, ResMut<crate::world::worn_lamp::Worn>),
+    (mut hands, mut worn, mut wolf): (ResMut<crate::world::loose::Hands>, ResMut<crate::world::worn_lamp::Worn>, ResMut<crate::world::werewolf::Called>),
     sea: crate::world::water::Sea,
     mut splashes: MessageWriter<crate::world::Splash>,
     mut stirs: MessageWriter<crate::world::Stir>,
@@ -433,6 +447,9 @@ fn take_photos(
     let view = &photos.views[index];
     if step == 0 && view.robots.is_some() {
         practice.0 = view.robots.clone();
+    }
+    if step == 0 && view.wolf.is_some() {
+        wolf.0 = view.wolf.clone();
     }
     if step == 0 && view.mermaid == Some(true) {
         mermaid.now = true;
@@ -635,7 +652,7 @@ fn drive(
     mut told: MessageReader<ToUi>,
     mut exit: MessageWriter<AppExit>,
     now: Option<Res<crate::world::day::Now>>,
-    (mut struck, portals): (MessageReader<crate::world::Struck>, Res<crate::world::see_through::Portals>),
+    (mut struck, mut portals): (MessageReader<crate::world::Struck>, ResMut<crate::world::see_through::Portals>),
 ) {
     if !run.begun {
         run.begun = true;
@@ -770,6 +787,9 @@ fn drive(
         }
         return;
     }
+    if run.settling.is_some() && let Some(two) = leg.portals {
+        portals.0 = two.map(|[at, out]| Some(crate::world::portal::Portal::on(at.into(), out.into(), Vec3::X)));
+    }
     if run.settling.is_some() && let Some([blue, orange]) = leg.shoot.map(|two| two.map(Vec3::from)) {
         let before = run.rowing;
         run.rowing += time.delta_secs();
@@ -838,9 +858,10 @@ fn drive(
         let c = ship.craft();
         let on = if *mode == MoveMode::Ride { format!("{:?}", c.footing) } else { mode.label().into() };
         let ok = hold.on.as_ref().is_none_or(|want| *want == on)
+            && hold.feet.is_none_or(|h| (motion.feet().y - h).abs() < 0.12)
             && hold.above.is_none_or(|h| c.pos.y >= h)
             && hold.pace.is_none_or(|p| c.vel.length() >= p);
-        println!("{}  {} part {}: on {on}, at {:.1?}, {:.1} m/s, power {:.2}", if ok { "ok  " } else { "FAIL" }, leg.name, run.passed, c.pos, c.vel.length(), c.power);
+        println!("{}  {} part {}: on {on}, at {:.1?}, {:.1} m/s, power {:.2}, feet {:.2?}", if ok { "ok  " } else { "FAIL" }, leg.name, run.passed, c.pos, c.vel.length(), c.power, motion.feet());
         run.failures += !ok as u32;
         if let (Some(shot), Some(dir)) = (&hold.shot, &run.shots) {
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{dir}/{:02}-{shot}.png", run.index)));
@@ -857,8 +878,17 @@ fn drive(
             Some(false)
         } else if run.passed < leg.row.len() {
             if *mode != MoveMode::Row {
-                intent.interact = every(0.5);
-                (run.rowing > 5.0).then_some(false)
+                if leg.by_foot {
+                    let here = motion.feet();
+                    let boat = things.iter().filter(|(n, _)| n.contains("Rowboat")).map(|(_, t)| t.translation());
+                    if let Some(boat) = boat.min_by(|a, b| a.distance_squared(here).total_cmp(&b.distance_squared(here))) {
+                        intent.look_along((boat - here).with_y(0.0));
+                    }
+                    intent.travel.z = 1.0;
+                } else {
+                    intent.interact = every(0.5);
+                }
+                (run.rowing > if leg.by_foot { 15.0 } else { 5.0 }).then_some(false)
             } else {
                 // The one that is being rowed: on the island an old one lies ashore by the lagoon too.
                 let here = motion.feet();
@@ -881,11 +911,25 @@ fn drive(
                     let file = format!("{dir}/{:02}-row-{:02}.png", run.index, run.rowing as u32);
                     commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file));
                 }
+                // Once she took her rower for a sandbank, and rose under them.
+                let flies = leg.by_foot && boat.translation().y > 0.6;
+                if flies {
+                    println!("      the boat is {:.1} m up in the air", boat.translation().y);
+                }
                 if way.length() < 2.0 {
                     println!("      rowed to {:.1?} in {:.1} s", boat.translation(), run.rowing);
                     run.passed += 1;
                 }
+                flies.then_some(false)
+            }
+        } else if leg.by_foot {
+            // Nothing held, or one would walk straight into her again.
+            intent.travel = Vec3::ZERO;
+            if *mode == MoveMode::Row {
+                intent.jump = every(0.5);
                 None
+            } else {
+                Some(true)
             }
         } else if *mode == MoveMode::Row {
             // Still gliding in: keep asking to be let off.
@@ -1020,6 +1064,13 @@ fn drive(
             *mode = MoveMode::Walk;
             *swim = Swim::No;
         }
+        if let Some(far) = leg.leave_boat {
+            let boat = things.iter().filter(|(n, _)| n.contains("Rowboat")).map(|(_, t)| t.translation());
+            let boat = boat.min_by(|a, b| a.distance_squared(motion.pos).total_cmp(&b.distance_squared(motion.pos)));
+            let away = boat.map_or(Vec3::ZERO, |b| (motion.pos - b).with_y(0.0).normalize_or_zero());
+            leg.to = (motion.pos + away * far).xz().into();
+            run.legs[run.index].to = leg.to;
+        }
         run.start = motion.pos;
         run.last = motion.pos;
         run.furthest = 0.0;
@@ -1090,7 +1141,8 @@ fn drive(
         && height_ok
         && run.walled.0 >= leg.walls
         && match leg.expect {
-            Expect::Reach => arrived,
+            // Whoever is to leave the boat must not have been taken aboard on the way.
+            Expect::Reach => arrived && (leg.leave_boat.is_none() || *mode != MoveMode::Row),
             // It has to have walked up to the thing, not just stood still.
             // Sliding round a trunk counts: it was not walked through.
             Expect::Blocked => (!arrived || run.aside > 0.2) && !run.rescued && run.furthest > 0.25,

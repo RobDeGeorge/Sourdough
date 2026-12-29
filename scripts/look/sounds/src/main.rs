@@ -1,6 +1,12 @@
 // The desktop's sounds written to files, to lay beside the browser's: parts <out dir>
 #[path = "../../../../src/ui/synth.rs"]
 mod synth;
+#[path = "../../../../src/ui/nature.rs"]
+mod nature;
+// All that those two want of the game.
+extern crate self as bevy;
+pub mod log { pub use std::eprintln as error; }
+mod switches { pub struct Switches; impl Switches { pub fn on(&self, _: &str) -> bool { true } } }
 use synth::{Air, Engine, Synth};
 use web_audio_api::context::{BaseAudioContext, OfflineAudioContext};
 const R: f32 = 48000.0;
@@ -46,6 +52,35 @@ fn main() {
     for what in ["step_stone", "clang"] { write(&format!("{out}/hollow-{what}.f32"), 36.0, &|s, t| { s.hum("hollow", 1.0, [0.0, 1.0, 0.0]); if (t / 0.05).round() as u32 % 60 == 10 { s.play(what, 1.0, [1.0, 0.0, 0.0]); } }); }
     // Comes and goes: afterwards it must be silent, and cost nothing.
     write(&format!("{out}/leave-portal.f32"), 30.0, &|s, t| s.hum("portal", if t % 12.0 < 4.0 { 1.0 } else { 0.0 }, [0.7, 0.0, 0.7]));
+    // The werewolf as prowl.rs lets him be heard: a howl from two hundred metres off and the hill's answer; then he comes by, twelve metres off to two.
+    write(&format!("{out}/scene-howl.f32"), 36.0, &|s, t| { let n = (t / 0.05).round() as u32; if n % 240 == 20 { s.play("howl", 0.30, [0.8, 0.0, -0.6]); } if n % 240 == 48 { s.play("howl_back", 0.16, [-0.6, 0.0, 0.8]); } });
+    write(&format!("{out}/scene-wolf.f32"), 30.0, &|s, t| {
+        let n = (t / 0.05).round() as u32;
+        let near = 1.0 / (1.0 + ((12.0 - t as f32 * 0.4).max(2.0) / 5.0).powi(2));
+        s.air(Air { wind: 0.2, grass: 0.4, crickets: 0.0, ..still });
+        if n % 17 == 5 { s.play("wolf_step", near, [0.7, -0.2, 0.7]); }
+        if n % 52 == 30 { s.play("wolf_breath", near * 0.6, [0.7, 0.2, 0.7]); }
+        if n % 190 == 120 { s.play("growl", near, [0.7, 0.2, 0.7]); }
+        if n == 260 { s.play("branch", near, [0.7, -0.2, 0.7]); }
+    });
+    // Down in the cellar as cellar.rs, werewolf.rs and prowl.rs have it: the stone off (0.3 to 2 s), eleven rungs (4 to 8), drops, his breath from
+    // eight metres, then nearer; he growls (17), runs past at two metres and away through the cleft (20 to 23). Beside it the air alone.
+    let hall = Air { sea: 0.12 * 0.2, wind: 0.4 * 0.2, indoors: 0.95, ..still };
+    let heard = |far: f32, reach: f32| 1.0 / (1.0 + (far / reach).powi(2));
+    write(&format!("{out}/scene-cellar-air.f32"), 26.0, &|s, _| { s.air(hall); s.hum("hollow", 0.7, [0.0, 1.0, 0.0]); });
+    write(&format!("{out}/scene-cellar.f32"), 26.0, &|s, t| {
+        let n = (t / 0.05).round() as u32; let ahead = [1.0, 0.0, 0.0];
+        s.air(Air { indoors: if t < 5.0 { 0.9 } else { 0.95 }, ..hall }); s.hum("hollow", ((t as f32 - 5.0) / 2.0).clamp(0.0, 0.7), [0.0, 1.0, 0.0]);
+        if [14, 22, 30].contains(&n) { s.play("slide_hard", 2.4 * heard(1.7, 5.0), [0.5, -0.8, 0.0]); }
+        if n == 44 { s.play("knock_stone", 1.6 * heard(1.7, 5.0), [0.5, -0.8, 0.0]); s.play("knock_heavy", 0.35 * heard(1.7, 5.0), [0.5, -0.8, 0.0]); }
+        if (80..160).contains(&n) && n % 8 == 0 { s.play("rung", 0.9, [0.0, -1.0, 0.0]); }
+        if [172, 231, 300, 480].contains(&n) { s.play("drip", 0.8 * heard(3.5, 4.0), [0.0, -0.4, 0.9]); }
+        let far = (8.0 - (t as f32 - 9.0) * 0.6).clamp(2.8, 8.0);
+        if n >= 120 && n < 400 && n % 60 == 0 { s.play("wolf_breath", heard(far, 6.0), ahead); }
+        if n == 340 { s.play("growl", heard(3.2, 9.0), ahead); }
+        if (400..460).contains(&n) && n % 5 == 0 { s.play("wolf_step", heard(2.0 + (n - 400) as f32 * 0.12, 6.0), [0.3, 0.0, 0.9]); }
+        if [404, 430, 456].contains(&n) { s.play("wolf_breath", heard(3.0 + (n - 400) as f32 * 0.1, 6.0), [0.3, 0.0, 0.9]); }
+    });
     // One every three seconds, twelve of them.
     for name in synth::SOUNDS { write(&format!("{out}/{name}.f32"), 36.0, &|s, t| { if (t / 0.05).round() as u32 % 60 == 10 { s.play(name, 1.0, [1.0, 0.0, 0.0]); } }); }
 }
