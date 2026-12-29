@@ -71,6 +71,9 @@ follows, and so does the wet edge on the sand.
 - **Made while you play, from noise and a few tones.** No recordings. It depends on what is underfoot, what just hit what, how
   near the surf is, and whether you are indoors.
 
+- **[`sound/`](sound/) is the engine behind it,** now being fitted in: rain, wind, fire, water, animals and footsteps on many
+  grounds, learned from reference sounds and made afresh each time. With a page to listen to them (`sound/index.html`).
+
 ### Room
 
 - **Land comes in tiles as you walk,** fine underfoot and coarser further off.
@@ -117,4 +120,5 @@ One program still holds both the kit and the test kitchen. Next: an empty world 
 
 You are welcome to look around. No licence is given yet, so all rights to the code and our own models stay with their maker. The photographs in `reference/` are for looking at only:
 who took them and under which licence is in `reference/SOURCES.md`. The fonts Victor Mono (`assets/fonts/victor_mono`) and Outfit
-(`logo/7-font`) and the sound library in `vendor/web-audio-api` carry their own licences. The logo is in `logo/`.
+(`logo/7-font`) and the sound library in `vendor/web-audio-api` carry their own licences. What the listening page in
+`sound/` uses, and under which licence, is in `sound/README.md`. The logo is in `logo/`.
