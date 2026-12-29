@@ -291,8 +291,8 @@ impl He {
             Does::Leaves(hurry) => {
                 self.off += dt;
                 // Not behind the first tree: he is to be heard and seen running, and then he is gone.
-                // With the sea or a cliff at his back he cannot get away: then as soon as nobody has looked for a while, however near.
-                if !shows && (far > 38.0 || self.off > 9.0 && far > 24.0 || self.stuck > 2.0 && self.unseen > 2.5) {
+                // With the sea or a cliff at his back he cannot get away, or only runs to and fro along it: then as soon as nobody has looked for a while, however near.
+                if !shows && (far > 38.0 || self.off > 9.0 && far > 24.0 || (self.stuck > 2.0 || self.off > 20.0) && self.unseen > 2.5) {
                     self.away();
                     return howl;
                 }

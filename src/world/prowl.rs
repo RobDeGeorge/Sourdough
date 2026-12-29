@@ -136,16 +136,17 @@ fn prowls(
     he.breath -= dt;
     if he.breath < 0.0 {
         he.breath = if runs { 1.3 } else { 2.6 + 1.2 * b };
-        if off < 14.0 {
-            say("wolf_breath", 1.6, 2.6, 1.0);
+        if off < 22.0 {
+            say("wolf_breath", 1.6, 6.0, 1.0);
         }
     }
     he.growl -= dt;
-    if off > 13.0 || runs {
-        he.growl = he.growl.max(2.0);
+    // He growls when one comes at him, and then he runs: from 24 to 18 m there are only 1.5 to 4 seconds.
+    if off > 24.0 || runs {
+        he.growl = he.growl.max(0.6);
     } else if he.growl < 0.0 {
         he.growl = 8.0 + 9.0 * c;
-        say("growl", 1.6, 5.0, 1.0);
+        say("growl", 1.6, 9.0, 1.0);
     }
 }
 
