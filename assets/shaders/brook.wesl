@@ -309,7 +309,7 @@ fn from_below(p: vec3<f32>, eye: vec3<f32>, D: vec3<f32>, N: vec3<f32>, dist: f3
 fn behind(at: vec2<f32>, lean: vec2<f32>, dist: f32) -> vec4<f32> {
     let size = vec2<f32>(textureDimensions(view_transmission_texture));
     let aside = vec3<f32>(lean.x, 0.0, lean.y);
-    let dots = view.clip_from_view[1][1] * size.y * 0.5 / max(dist, 0.3);
+    let dots = view.clip_from_view[1][1] * view.viewport.w * 0.5 / max(dist, 0.3);
     let moved = vec2<f32>(dot(aside, view.world_from_view[0].xyz), -dot(aside, view.world_from_view[1].xyz)) * dots;
     let bent = textureLoad(view_transmission_texture, vec2<i32>(clamp(at + moved, vec2<f32>(0.0), size - 1.0)), 0);
     // Never something that stands before the water.
@@ -331,7 +331,7 @@ fn drawn_at(place: vec3<f32>, size: vec2<f32>) -> vec4<f32> {
     if clip.w < 0.05 { return vec4<f32>(0.0); }
     let at = clip.xy / clip.w * vec2<f32>(0.5, -0.5) + 0.5;
     if any(at < vec2<f32>(0.0)) || any(at > vec2<f32>(1.0)) { return vec4<f32>(0.0); }
-    return textureLoad(view_transmission_texture, vec2<i32>(min(at * size, size - 1.0)), 0);
+    return textureLoad(view_transmission_texture, vec2<i32>(min(view.viewport.xy + at * view.viewport.zw, size - 1.0)), 0);
 }
 
 // What the water mirrors of the things in the picture, and how surely: along the mirrored look in steps that grow.
