@@ -29,7 +29,7 @@ pub type Places = [Vec3; 27];
 /// Slower than this one stands.
 const STANDS: f32 = 0.35;
 /// The body is this much further back than its eyes would have it: else one looks into one's own collar.
-const BACK: f32 = 0.05;
+const BACK: f32 = 0.08;
 /// So far a standing foot may be from where it is at home, and be turned from it, before it is set anew.
 const OFF: f32 = 0.17;
 const TWIST: f32 = 0.70;
@@ -198,7 +198,7 @@ impl Gait {
         self.yaw = wrap(self.yaw + left - left.clamp(-1.25, 1.25));
 
         let wide = rest[LEGS[1][4]].x * 0.92;
-        let home = |yaw: f32, leg: usize| m.feet + facing(yaw) * Vec3::new(Self::side(leg) * wide, 0.0, 0.05);
+        let home = |yaw: f32, leg: usize| m.feet + facing(yaw) * Vec3::new(Self::side(leg) * wide, 0.0, 0.01);
         let grounded = |p: Vec3| {
             let (y, up) = ground(p);
             (p.with_y(y), up)
