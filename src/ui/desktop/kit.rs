@@ -1,0 +1,712 @@
+//! The shape of a person: the free base body (docs/people.md) and how far each of its points goes for every slider,
+//! from `assets/things/people/kit.folk`, made by `blender/people/kit/sliders.py`.
+//!
+//! Heads, hair and clothes were modelled apart, on that same body. Each of their points is tied once to the place
+//! of the body's skin nearest to it, and goes wherever that place goes. So one slider moves a face, its hair and its
+//! beard together, and new hair or a new coat fits everybody without being made for them.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use bevy::asset::{AssetLoader, LoadContext, io::Reader};
+use bevy::prelude::*;
+use serde::Deserialize;
+
+use super::folk::Person;
+
+/// Sliders that the base body has no list for: they weigh its ages, sexes and builds anew.
+#[cfg(test)]
+pub const FACE_OWN: [&str; 2] = ["age", "softness"];
+#[cfg(test)]
+pub const BODY_OWN: [&str; 4] = ["height", "build", "muscle", "figure"];
+/// As tall as everything was modelled, and how much of that a slider adds or takes.
+const TALL: f32 = 1.72;
+const TALLER: f32 = 0.11;
+/// Where every head was put: how high its eyes, how far ahead their front.
+const EYES: f32 = 1.604;
+const FRONT: f32 = 0.0776;
+
+/// So many sliders of one group may be at their ends at once, counted as the square root of their squares.
+const TOGETHER: f32 = 1.5;
+/// Where there is little room and much to fold, fewer.
+const CLOSE: f32 = 1.1;
+/// Heads were modelled 7.6 to a body and photographs of people have nearer 7: so much larger, from the neck up.
+const LARGER: f32 = 1.055;
+const NECK: Vec3 = Vec3::new(0.0, 1.475, 0.014);
+/// Where the arms hang from, and how far they are brought in from how clothes are cut: radians.
+const SHOULDER: Vec3 = Vec3::new(0.165, 1.345, 0.016);
+const ARMS_IN: f32 = 0.27;
+/// The pieces that are arm, in `sliders.py: dressed`.
+const ARMS: [[u8; 3]; 2] = [[4, 5, 6], [10, 11, 12]];
+
+/// Which points a slider moves, and how far.
+#[derive(Default)]
+struct Move {
+    at: Vec<u16>,
+    by: Vec<Vec3>,
+}
+
+struct Slider {
+    group: String,
+    body: bool,
+    more: Move,
+    less: Move,
+}
+
+pub struct Head {
+    /// The base body's points as this head's.
+    points: Vec<Vec3>,
+    own: Macros,
+}
+
+/// What the base body weighs instead of moving: years, and the rest from 0 to 1.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Macros {
+    woman: f32,
+    age: f32,
+    muscle: f32,
+    weight: f32,
+    roots: [f32; 3],
+}
+
+/// Between everybody: the one all clothes were cut for.
+const BETWEEN: Macros = Macros { woman: 0.5, age: 30.0, muscle: 0.5, weight: 0.5, roots: [1.0; 3] };
+
+pub struct Kit {
+    base: Vec<Vec3>,
+    quads: Vec<[u16; 4]>,
+    sliders: BTreeMap<String, Slider>,
+    corners: HashMap<String, Move>,
+    heads: HashMap<String, Head>,
+    eyes: [Vec<u16>; 2],
+    ears: Vec<bool>,
+    body: Vec<u16>,
+    /// The base body as it stands inside our clothes, the piece each point is of, and how that piece was turned for it.
+    dressed: Vec<Vec3>,
+    piece: Vec<u8>,
+    turns: Vec<Mat3>,
+    beside: Vec<Vec<u16>>,
+    /// How much of each point hangs from a shoulder.
+    arm: Arc<Vec<Vec3>>,
+}
+
+#[derive(Deserialize)]
+struct Info {
+    points: usize,
+    unit: f32,
+    base: usize,
+    quads: At,
+    sliders: Vec<InfoSlider>,
+    corners: Vec<InfoCorner>,
+    groups: HashMap<String, At>,
+    heads: Vec<InfoHead>,
+    dressed: InfoDressed,
+}
+#[derive(Deserialize)]
+struct At {
+    at: usize,
+    many: usize,
+    #[serde(default)]
+    times: f32,
+}
+#[derive(Deserialize)]
+struct InfoSlider {
+    name: String,
+    group: String,
+    more: Option<At>,
+    less: Option<At>,
+}
+#[derive(Deserialize)]
+struct InfoCorner {
+    name: String,
+    #[serde(flatten)]
+    at: At,
+}
+#[derive(Deserialize)]
+struct InfoHead {
+    id: String,
+    points: usize,
+    woman: f32,
+    age: f32,
+    muscle: f32,
+    weight: f32,
+    roots: [f32; 3],
+}
+#[derive(Deserialize)]
+struct InfoDressed {
+    points: usize,
+    piece: usize,
+    turns: Vec<[f32; 9]>,
+}
+
+/// Blender's axes to the game's: z was up and one looked along y.
+fn ours(v: Vec3) -> Vec3 {
+    Vec3::new(v.x, v.z, -v.y)
+}
+
+fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+impl Kit {
+    /// `None` if it is no such file, or cut short.
+    pub fn read(file: &[u8]) -> Option<Self> {
+        let long = u32::from_le_bytes(file.get(..4)?.try_into().ok()?) as usize;
+        let info: Info = serde_json::from_slice(file.get(4..4 + long)?).ok()?;
+        let blob = file.get(4 + long..)?;
+        let n = info.points;
+        let shorts = |at: usize, many: usize| -> Option<Vec<u16>> { Some(blob.get(at..at + many * 2)?.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).collect()) };
+        let points = |at: usize| -> Option<Vec<Vec3>> {
+            let all: Vec<f32> = blob.get(at..at + n * 12)?.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+            Some(all.as_chunks::<3>().0.iter().map(|p| ours(Vec3::from(*p))).collect())
+        };
+        let moves = |at: &At| -> Option<Move> {
+            let to = shorts(at.at, at.many)?;
+            let by = shorts(at.at + at.many * 2, at.many * 3)?;
+            let by = by.as_chunks::<3>().0.iter().map(|p| ours(Vec3::from(p.map(|v| v as i16 as f32 * info.unit * at.times)))).collect();
+            to.iter().all(|i| (*i as usize) < n).then_some(Move { at: to, by })
+        };
+        let end = |at: &Option<At>| at.as_ref().map_or(Some(Move::default()), moves);
+        let group = |name: &str| info.groups.get(name).and_then(|g| shorts(g.at, g.many)).filter(|g| g.iter().all(|i| (*i as usize) < n));
+        let quads: Vec<[u16; 4]> = shorts(info.quads.at, info.quads.many * 4)?.as_chunks::<4>().0.to_vec();
+        if quads.iter().flatten().any(|i| *i as usize >= n) {
+            return None;
+        }
+        let mut ears = vec![false; n];
+        group("ears")?.iter().for_each(|i| ears[*i as usize] = true);
+        let mut beside = vec![Vec::new(); n];
+        for q in &quads {
+            for k in 0..4 {
+                let (a, b) = (q[k], q[(k + 1) % 4]);
+                if a != b {
+                    beside[a as usize].push(b);
+                    beside[b as usize].push(a);
+                }
+            }
+        }
+        let turns: Vec<Mat3> = info
+            .dressed
+            .turns
+            .iter()
+            .map(|t| {
+                // As it was, row by row, for Blender's axes: there and back.
+                let was = Mat3::from_cols_array(t).transpose();
+                let back = |v: Vec3| Vec3::new(v.x, -v.z, v.y);
+                Mat3::from_cols(ours(was * back(Vec3::X)), ours(was * back(Vec3::Y)), ours(was * back(Vec3::Z)))
+            })
+            .collect();
+        let piece = blob.get(info.dressed.piece..info.dressed.piece + n)?.to_vec();
+        if piece.iter().any(|p| *p as usize >= turns.len()) {
+            return None;
+        }
+        let arm = piece.iter().map(|p| Vec3::X * f32::from(u8::from(ARMS.iter().flatten().any(|a| a == p)))).collect();
+        let mut kit = Self {
+            arm: Arc::new(vec![]),
+            base: points(info.base)?,
+            sliders: info.sliders.iter().map(|s| Some((s.name.clone(), Slider { group: s.group.clone(), body: s.group == "Body", more: end(&s.more)?, less: end(&s.less)? }))).collect::<Option<_>>()?,
+            corners: info.corners.iter().map(|c| Some((c.name.clone(), moves(&c.at)?))).collect::<Option<_>>()?,
+            heads: info.heads.iter().map(|h| Some((h.id.clone(), Head { points: points(h.points)?, own: Macros { woman: h.woman, age: h.age, muscle: h.muscle, weight: h.weight, roots: h.roots } }))).collect::<Option<_>>()?,
+            eyes: [group("eye_l")?, group("eye_r")?],
+            body: group("body")?,
+            dressed: points(info.dressed.points)?,
+            quads,
+            ears,
+            piece,
+            turns,
+            beside,
+        };
+        let mut arm: Vec<Vec3> = arm;
+        kit.calm(&mut arm, 8);
+        kit.arm = Arc::new(arm);
+        Some(kit)
+    }
+
+    /// Whether there is such a slider, of the face or of the body.
+    #[cfg(test)]
+    pub fn knows(&self, name: &str, body: bool) -> bool {
+        self.sliders.get(name).is_some_and(|s| s.body == body) || (if body { &BODY_OWN[..] } else { &FACE_OWN[..] }).contains(&name)
+    }
+
+    /// The base body, so old, so heavy and so on, and always as tall.
+    fn weighed(&self, m: Macros) -> Vec<Vec3> {
+        let mut all = self.base.clone();
+        let mut add = |name: String, much: f32| {
+            if let Some(corner) = self.corners.get(&name).filter(|_| much != 0.0) {
+                corner.at.iter().zip(&corner.by).for_each(|(i, by)| all[*i as usize] += *by * much);
+            }
+        };
+        let old = ((m.age - 25.0) / 65.0).clamp(0.0, 1.0);
+        let whole: f32 = m.roots.iter().sum::<f32>().max(1e-6);
+        let thirds = |x: f32| [("min", (1.0 - 2.0 * x).max(0.0)), ("average", 1.0 - (2.0 * x - 1.0).abs()), ("max", (2.0 * x - 1.0).max(0.0))];
+        for (sex, a) in [("male", 1.0 - m.woman), ("female", m.woman)] {
+            for (age, c) in [("young", 1.0 - old), ("old", old)] {
+                for (root, share) in ["african", "asian", "caucasian"].iter().zip(m.roots) {
+                    add(format!("{root}-{sex}-{age}"), a * c * share / whole);
+                }
+                for (muscle, x) in thirds(m.muscle) {
+                    for (weight, y) in thirds(m.weight) {
+                        add(format!("{sex}-{age}-{muscle}-{weight}"), a * c * x * y);
+                    }
+                }
+            }
+        }
+        let (low, high) = self.body.iter().map(|i| all[*i as usize].y).fold((f32::MAX, f32::MIN), |(a, b), y| (a.min(y), b.max(y)));
+        let size = TALL / (high - low).max(0.1);
+        all.iter_mut().for_each(|p| *p = (*p - Vec3::Y * low) * size);
+        all
+    }
+
+    /// How far every point goes for the sliders of the kit alone.
+    fn slid(&self, sliders: &BTreeMap<String, f32>, body: bool, into: &mut [Vec3]) {
+        // One or two may go to their ends. Many of one place together would fold it up, so they share.
+        let mut much: HashMap<&str, f32> = HashMap::new();
+        let known = || sliders.iter().filter_map(|(name, v)| self.sliders.get(name).filter(|s| s.body == body && v.is_finite()).map(|s| (s, v.clamp(-1.0, 1.0))));
+        known().for_each(|(s, v)| *much.entry(&s.group).or_default() += v * v);
+        for (slider, v) in known() {
+            let most = if matches!(slider.group.as_str(), "Nose" | "Mouth" | "Jaw") { CLOSE } else { TOGETHER };
+            let v = v / (much[slider.group.as_str()].sqrt() / most).max(1.0);
+            let end = if v > 0.0 { &slider.more } else { &slider.less };
+            end.at.iter().zip(&end.by).for_each(|(i, by)| into[*i as usize] += *by * v.abs());
+        }
+    }
+
+    /// Eyes at one height and one depth, as heads were put.
+    fn put(&self, points: &mut [Vec3]) {
+        let eyes = || self.eyes.iter().flatten().map(|i| points[*i as usize]);
+        let front = eyes().map(|p| -p.z).fold(f32::MIN, f32::max);
+        let high = eyes().map(|p| p.y).sum::<f32>() / eyes().count().max(1) as f32;
+        let by = Vec3::new(0.0, EYES - high, front - FRONT);
+        points.iter_mut().for_each(|p| *p += by);
+    }
+
+    /// Where every point of the skin goes for this person.
+    pub fn goes(&self, who: &Person) -> Option<Goes> {
+        let head = self.heads.get(&who.from)?;
+        let of = |all: &BTreeMap<String, f32>, name: &str| all.get(name).copied().filter(|v| v.is_finite()).unwrap_or(0.0).clamp(-1.0, 1.0);
+        let (age, soft) = (of(&who.face, "age"), of(&who.face, "softness"));
+        let (tall, build, muscle, figure) = (of(&who.body, "height"), of(&who.body, "build"), of(&who.body, "muscle"), of(&who.body, "figure"));
+
+        // The face: from as it was modelled to as it is wanted.
+        let own = head.own;
+        let mut to = own;
+        to.age = if age > 0.0 { own.age + age * (82.0 - own.age).max(0.0) } else { own.age + age * (own.age - 25.0).max(0.0) };
+        // Somewhat beyond the end, so that the slider does something on both sides whoever one begins from.
+        to.woman = if soft > 0.0 { own.woman + soft * (1.0 - own.woman).max(0.3) } else { own.woman + soft * 0.3_f32.max(own.woman) };
+        to.weight = (own.weight + build * 0.40).clamp(0.0, 1.0);
+        to.muscle = (own.muscle + muscle * 0.30).clamp(0.0, 1.0);
+        let mut face = vec![Vec3::ZERO; self.base.len()];
+        if to != own {
+            let (mut was, mut is) = (self.weighed(own), self.weighed(to));
+            self.put(&mut was);
+            self.put(&mut is);
+            face.iter_mut().zip(is.iter().zip(&was)).for_each(|(d, (is, was))| *d = *is - *was);
+        }
+        self.slid(&who.face, false, &mut face);
+        self.calm(&mut face, 2);
+        let eyes = self.eyes.each_ref().map(|eye| {
+            let ball = |at: &dyn Fn(usize) -> Vec3| {
+                let mid = eye.iter().map(|i| at(*i as usize)).sum::<Vec3>() / eye.len().max(1) as f32;
+                (mid, eye.iter().map(|i| at(*i as usize).distance(mid)).sum::<f32>() / eye.len().max(1) as f32)
+            };
+            let (was, is) = (ball(&|i| head.points[i]), ball(&|i| head.points[i] + face[i]));
+            Eye { was: was.0, is: is.0, size: is.1 / was.1.max(1e-6) }
+        });
+        // Under the jaw it becomes the one neck that all collars were made for.
+        face.iter_mut().zip(&head.points).for_each(|(d, p)| *d *= smooth(1.482, 1.522, p.y));
+
+        // The body, from the one between all others.
+        let between = BETWEEN;
+        let mut to = between;
+        to.weight = 0.5 + build * if build > 0.0 { 0.42 } else { 0.36 };
+        to.muscle = 0.5 + muscle * 0.45;
+        to.woman = 0.5 + figure * 0.5;
+        to.age = between.age + age.max(0.0) * 30.0;
+        let mut body = vec![Vec3::ZERO; self.base.len()];
+        if to != between {
+            let (was, is) = (self.weighed(between), self.weighed(to));
+            body.iter_mut().zip(is.iter().zip(&was)).for_each(|(d, (is, was))| *d = *is - *was);
+        }
+        self.slid(&who.body, true, &mut body);
+        body.iter_mut().zip(&self.piece).for_each(|(d, piece)| *d = self.turns[*piece as usize] * *d);
+        // Cloth lies over what is beneath it, and does not follow every hollow.
+        self.calm(&mut body, 6);
+        let size = 1.0 + tall * TALLER;
+        let wide = 1.0 + tall * TALLER * 0.55;
+        // The collar goes as a whole, and the head with it.
+        let ring = |p: Vec3| (1.44..1.50).contains(&p.y) && Vec2::new(p.x, p.z).length() < 0.10;
+        let mut collar = (Vec3::ZERO, 0.0_f32);
+        self.dressed.iter().zip(&body).filter(|(p, _)| ring(**p)).for_each(|(_, d)| collar = (collar.0 + *d, collar.1 + 1.0));
+        let collar = Vec3::new(0.0, 1.0, 1.0) * collar.0 / collar.1.max(1.0);
+        Some(Goes { face, eyes, body, collar, size, wide, arm: self.arm.clone(), arms_in: ARMS_IN * (1.0 - 0.5 * build.max(0.0)) })
+    }
+
+    fn calm(&self, moves: &mut Vec<Vec3>, times: usize) {
+        for _ in 0..times {
+            *moves = (0..moves.len())
+                .map(|i| {
+                    let near = &self.beside[i];
+                    if near.is_empty() { moves[i] } else { moves[i] * 0.4 + near.iter().map(|k| moves[*k as usize]).sum::<Vec3>() * (0.6 / near.len() as f32) }
+                })
+                .collect();
+        }
+    }
+
+    /// Ties every point to the skin nearest to it.
+    pub fn tie(&self, points: &[Vec3], to: &Follows) -> Vec<Knot> {
+        let (skin, wants): (&[Vec3], &dyn Fn(&[u16; 4]) -> bool) = match to {
+            Follows::Dress => (&self.dressed, &|_| true),
+            Follows::Skin(head) | Follows::Hair(head) | Follows::Eye(head, _) => {
+                let Some(head) = self.heads.get(head) else { return vec![] };
+                let ears = matches!(to, Follows::Hair(_));
+                (&head.points, if ears { &|q| !q.iter().any(|i| self.ears[*i as usize]) } else { &|_| true })
+            }
+        };
+        let low = if matches!(to, Follows::Dress) { -1.0 } else { 1.38 };
+        let tris: Vec<[u16; 3]> = self.quads.iter().filter(|q| wants(q) && skin[q[0] as usize].y > low).flat_map(|q| [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]).filter(|t| t[0] != t[2] && t[1] != t[2]).collect();
+        let net = Net::new(skin, &tris);
+        // Hair that hangs beside the neck goes with the head it hangs from: else a lock is torn between the two.
+        let hangs = |p: Vec3| matches!(to, Follows::Hair(_)) && (p.x.abs() > 0.07 || p.z > 0.02);
+        points.iter().map(|p| net.nearest(skin, &tris, if hangs(*p) { p.with_y(p.y.max(1.565)) } else { *p })).collect()
+    }
+}
+
+/// The kit as a file of the game.
+#[derive(Asset, TypePath)]
+pub struct KitFile(pub Arc<Kit>);
+
+#[derive(TypePath, Default)]
+pub struct KitLoader;
+
+impl AssetLoader for KitLoader {
+    type Asset = KitFile;
+    type Settings = ();
+    type Error = std::io::Error;
+
+    async fn load(&self, reader: &mut dyn Reader, _: &(), _: &mut LoadContext<'_>) -> Result<KitFile, Self::Error> {
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).await?;
+        Kit::read(&bytes).map(|kit| KitFile(Arc::new(kit))).ok_or_else(|| std::io::Error::other("no kit of people, or cut short"))
+    }
+
+    fn extensions(&self) -> &[&str] {
+        &["folk"]
+    }
+}
+
+/// What a piece follows.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub enum Follows {
+    /// The skin of a head, and what lies on it.
+    Skin(String),
+    /// Hair, beard and cap: the skull and the cheeks, but not the ears.
+    Hair(String),
+    /// Which of the two eyes in the file.
+    Eye(String, usize),
+    /// The body, from the neck down.
+    Dress,
+}
+
+/// Three points of the base body, and how much of each.
+#[derive(Clone, Copy, Debug)]
+pub struct Knot {
+    at: [u16; 3],
+    of: Vec3,
+}
+
+pub struct Eye {
+    was: Vec3,
+    is: Vec3,
+    size: f32,
+}
+
+/// How far everything goes for one person.
+pub struct Goes {
+    face: Vec<Vec3>,
+    eyes: [Eye; 2],
+    body: Vec<Vec3>,
+    collar: Vec3,
+    size: f32,
+    wide: f32,
+    arm: Arc<Vec<Vec3>>,
+    arms_in: f32,
+}
+
+/// A place of the head as large as heads are.
+fn larger(p: Vec3) -> Vec3 {
+    NECK + (p - NECK) * (1.0 + (LARGER - 1.0) * smooth(1.470, 1.525, p.y))
+}
+
+impl Goes {
+    /// How much higher the neck is than it was modelled: the head goes with it, unchanged in size.
+    fn neck(&self) -> Vec3 {
+        const AT: f32 = 1.47;
+        Vec3::new(self.collar.x, (AT + self.collar.y) * self.size - AT, self.collar.z)
+    }
+
+    /// The top of somebody's head, about.
+    pub fn high(&self) -> f32 {
+        larger(Vec3::Y * TALL).y + self.neck().y
+    }
+
+    pub fn eyes_at(&self) -> f32 {
+        larger(Vec3::Y * EYES).y + self.neck().y
+    }
+
+    /// A piece's points where they are for this person.
+    pub fn moved(&self, points: &[Vec3], knots: &[Knot], follows: &Follows) -> Vec<Vec3> {
+        let by = |all: &[Vec3], k: &Knot| (0..3).map(|i| all[k.at[i] as usize] * k.of[i]).sum::<Vec3>();
+        match follows {
+            Follows::Eye(..) => {
+                let mid = points.iter().sum::<Vec3>() / points.len().max(1) as f32;
+                let eye = if self.eyes[0].was.distance_squared(mid) < self.eyes[1].was.distance_squared(mid) { &self.eyes[0] } else { &self.eyes[1] };
+                points.iter().map(|p| larger(eye.is + (*p - eye.was) * eye.size) + self.neck()).collect()
+            }
+            Follows::Skin(_) | Follows::Hair(_) => points.iter().zip(knots).map(|(p, k)| larger(*p + by(&self.face, k)) + self.neck()).collect(),
+            Follows::Dress => points
+                .iter()
+                .zip(knots)
+                .map(|(p, k)| {
+                    let collar = smooth(1.385, 1.445, p.y) * smooth(0.135, 0.095, Vec2::new(p.x, p.z).length());
+                    let mut d = by(&self.body, k).lerp(self.collar, collar);
+                    // Thin legs are thinner on the outside: else the seat of the trousers hangs between them.
+                    if d.x * p.x > 0.0 {
+                        d.x *= 1.0 - smooth(0.42, 0.62, p.y) * smooth(0.93, 0.86, p.y) * smooth(0.085, 0.030, p.x.abs());
+                    }
+                    let wide = self.wide + (1.0 - self.wide) * collar;
+                    let q = *p + d;
+                    let side = p.x.signum();
+                    let from = SHOULDER * Vec3::new(side, 1.0, 1.0);
+                    let q = from + Quat::from_rotation_z(-side * self.arms_in * by(&self.arm, k).x) * (q - from);
+                    Vec3::new(q.x * wide, q.y * self.size, q.z * wide)
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Which triangles are near a place.
+struct Net {
+    cells: HashMap<IVec3, Vec<u32>>,
+}
+
+const CELL: f32 = 0.03;
+
+impl Net {
+    fn new(points: &[Vec3], tris: &[[u16; 3]]) -> Self {
+        let mut cells: HashMap<IVec3, Vec<u32>> = HashMap::new();
+        for (i, t) in tris.iter().enumerate() {
+            let [a, b, c] = t.map(|k| points[k as usize]);
+            let (low, high) = ((a.min(b).min(c) / CELL).floor().as_ivec3(), (a.max(b).max(c) / CELL).floor().as_ivec3());
+            for x in low.x..=high.x {
+                for y in low.y..=high.y {
+                    for z in low.z..=high.z {
+                        cells.entry(IVec3::new(x, y, z)).or_default().push(i as u32);
+                    }
+                }
+            }
+        }
+        Self { cells }
+    }
+
+    fn nearest(&self, points: &[Vec3], tris: &[[u16; 3]], p: Vec3) -> Knot {
+        let mut best = (f32::MAX, Knot { at: [0; 3], of: Vec3::ZERO });
+        let mid = (p / CELL).floor().as_ivec3();
+        for ring in 0..16_i32 {
+            // Nothing in this ring or beyond is nearer than that.
+            if best.0 < ((ring - 1).max(0) as f32 * CELL).powi(2) {
+                break;
+            }
+            for x in -ring..=ring {
+                for y in -ring..=ring {
+                    let edge = x.abs() == ring || y.abs() == ring;
+                    for z in (-ring..=ring).step_by(if edge || ring == 0 { 1 } else { 2 * ring as usize }) {
+                        for i in self.cells.get(&(mid + IVec3::new(x, y, z))).into_iter().flatten() {
+                            let at = tris[*i as usize];
+                            let of = closest(p, at.map(|k| points[k as usize]));
+                            let far = p.distance_squared((0..3).map(|k| points[at[k] as usize] * of[k]).sum());
+                            if far < best.0 {
+                                best = (far, Knot { at, of });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        best.1
+    }
+}
+
+/// The place of a triangle nearest to `p`, as shares of its corners (Ericson, Real-Time Collision Detection, 5.1.5).
+fn closest(p: Vec3, [a, b, c]: [Vec3; 3]) -> Vec3 {
+    let (ab, ac, ap) = (b - a, c - a, p - a);
+    let (d1, d2) = (ab.dot(ap), ac.dot(ap));
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return Vec3::X;
+    }
+    let bp = p - b;
+    let (d3, d4) = (ab.dot(bp), ac.dot(bp));
+    if d3 >= 0.0 && d4 <= d3 {
+        return Vec3::Y;
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        let v = d1 / (d1 - d3).max(1e-12);
+        return Vec3::new(1.0 - v, v, 0.0);
+    }
+    let cp = p - c;
+    let (d5, d6) = (ab.dot(cp), ac.dot(cp));
+    if d6 >= 0.0 && d5 <= d6 {
+        return Vec3::Z;
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        let w = d2 / (d2 - d6).max(1e-12);
+        return Vec3::new(1.0 - w, 0.0, w);
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 {
+        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6)).max(1e-12);
+        return Vec3::new(0.0, 1.0 - w, w);
+    }
+    let whole = (va + vb + vc).max(1e-20);
+    Vec3::new(va, vb, vc) / whole
+}
+
+/// A piece of a person as it was modelled, tied to the body.
+pub struct Part {
+    pub points: Vec<Vec3>,
+    pub normals: Vec<Vec3>,
+    /// As painted, linear.
+    pub colors: Vec<Vec4>,
+    /// How much of a point's colour is dye, and a quarter of how many times brighter it is all worn than new.
+    pub dye: Vec<Vec2>,
+    pub tris: Vec<[u32; 3]>,
+    /// Points in the same place share a number: a seam in a picture is none in the skin.
+    welded: Vec<u32>,
+    pub follows: Follows,
+    knots: Vec<Knot>,
+}
+
+impl Part {
+    pub fn new(kit: &Kit, follows: Follows, points: Vec<Vec3>, normals: Vec<Vec3>, colors: Vec<Vec4>, dye: Vec<Vec2>, tris: Vec<[u32; 3]>) -> Self {
+        let mut first = HashMap::new();
+        let welded = points.iter().enumerate().map(|(i, p)| *first.entry((*p * 1e5).round().as_ivec3()).or_insert(i as u32)).collect();
+        let knots = if matches!(follows, Follows::Eye(..)) { vec![] } else { kit.tie(&points, &follows) };
+        Self { points, normals, colors, dye, tris, welded, follows, knots }
+    }
+
+    fn facing(&self, points: &[Vec3]) -> Vec<Vec3> {
+        let mut sums = vec![Vec3::ZERO; points.len()];
+        for t in &self.tris {
+            let [a, b, c] = t.map(|i| points[i as usize]);
+            let n = (b - a).cross(c - a);
+            t.iter().for_each(|i| sums[self.welded[*i as usize] as usize] += n);
+        }
+        self.welded.iter().map(|i| sums[*i as usize].normalize_or_zero()).collect()
+    }
+
+    /// Points and normals for one person.
+    pub fn shaped(&self, goes: &Goes) -> (Vec<Vec3>, Vec<Vec3>) {
+        let points = goes.moved(&self.points, &self.knots, &self.follows);
+        // A lock of hair keeps the light it was given; skin and cloth turn as they are bent.
+        if matches!(self.follows, Follows::Hair(_) | Follows::Eye(..)) {
+            return (points, self.normals.clone());
+        }
+        let (was, is) = (self.facing(&self.points), self.facing(&points));
+        let normals = self.normals.iter().zip(is.iter().zip(&was)).map(|(n, (is, was))| (*n + *is - *was).try_normalize().unwrap_or(*n)).collect();
+        (points, normals)
+    }
+
+    /// Its colours, dyed from `made` to `to` and so worn.
+    pub fn dyed(&self, made: Vec3, to: Vec3, worn: f32) -> Vec<Vec4> {
+        let times = to / made.max(Vec3::splat(0.004));
+        self.colors
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                let how = self.dye.get(i).copied().unwrap_or(Vec2::new(0.0, 0.25));
+                let bright = (how.y * 4.0).max(0.05).powf(worn - 0.5);
+                (c.truncate() * (Vec3::ONE).lerp(times, how.x) * bright).clamp(Vec3::ZERO, Vec3::splat(0.92)).extend(1.0)
+            })
+            .collect()
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::super::folk::{BODY, FACE, Person};
+    use super::super::someone::HEADS;
+    use super::*;
+
+    fn kit() -> Kit {
+        Kit::read(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/things/people/kit.folk")).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn the_page_and_the_kit_know_the_same_sliders() {
+        let kit = kit();
+        let said: Vec<_> = FACE.iter().flat_map(|g| g.sliders).map(|s| (s.0, false)).chain(BODY.sliders.iter().map(|s| (s.0, true))).collect();
+        for (name, body) in &said {
+            assert!(kit.knows(name, *body), "{name}");
+        }
+        assert_eq!(said.len(), kit.sliders.len() + FACE_OWN.len() + BODY_OWN.len());
+    }
+
+    #[test]
+    fn who_was_not_changed_stays_as_modelled() {
+        let kit = kit();
+        for head in &HEADS {
+            let goes = kit.goes(&Person { from: head.id.into(), ..default() }).unwrap();
+            assert!(goes.face.iter().chain(&goes.body).all(|d| d.length() < 1e-5));
+            assert!(goes.neck().length() < 1e-5);
+            let points = &kit.heads[head.id].points[..200];
+            let follows = Follows::Skin(head.id.into());
+            let knots = kit.tie(points, &follows);
+            goes.moved(points, &knots, &follows).iter().zip(points).for_each(|(a, b)| assert!(a.distance(larger(*b)) < 1e-5));
+        }
+    }
+
+    #[test]
+    fn a_hanging_lock_stays_in_one_piece() {
+        let kit = kit();
+        let follows = Follows::Hair("mara".into());
+        let lock: Vec<Vec3> = (0..24).map(|i| Vec3::new(0.10, 1.62 - i as f32 * 0.01, 0.0)).collect();
+        let knots = kit.tie(&lock, &follows);
+        for end in [-1.0, 1.0] {
+            let head = FACE.iter().find(|g| g.name == "Head").unwrap().sliders.iter().map(|s| (s.0.to_string(), end)).collect();
+            let goes = kit.goes(&Person { from: "mara".into(), face: head, ..default() }).unwrap();
+            let moved = goes.moved(&lock, &knots, &follows);
+            assert!(moved.windows(2).all(|w| w[0].distance(w[1]) < 0.02), "{moved:?}");
+        }
+    }
+
+    /// Whatever is chosen, a point goes no further than a face or a body can.
+    #[test]
+    fn nobody_is_torn_apart() {
+        let kit = kit();
+        for head in &HEADS {
+            for end in [-1.0, 1.0] {
+                for group in FACE.iter().chain([&BODY]) {
+                    let mut who = Person { from: head.id.into(), ..default() };
+                    let into = if group.name == BODY.name { &mut who.body } else { &mut who.face };
+                    group.sliders.iter().for_each(|s| _ = into.insert(s.0.into(), end));
+                    let goes = kit.goes(&who).unwrap();
+                    // The base body also has points nobody sees, for clothes and hair of its own.
+                    let far = |all: &[Vec3]| kit.body.iter().map(|i| all[*i as usize].length()).fold(0.0, f32::max);
+                    assert!(far(&goes.face) < 0.09 && far(&goes.body) < 0.25, "{} {} {end}: {} {}", head.id, group.name, far(&goes.face), far(&goes.body));
+                    assert!(goes.high() > 1.4 && goes.high() < 2.1);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_file_cut_short_is_no_kit() {
+        let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/things/people/kit.folk")).unwrap();
+        for long in [0, 3, 4, 100, 12_000, file.len() / 2] {
+            assert!(Kit::read(&file[..long]).is_none());
+        }
+    }
+}
