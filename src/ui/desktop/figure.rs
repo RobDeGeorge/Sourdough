@@ -101,8 +101,8 @@ const HAND: Vec3 = Vec3::splat(0.4);
 /// What all hair was painted in.
 const HAIR: Vec3 = Vec3::new(0.115, 0.07, 0.045);
 /// Cuts of loose locks (blender/people/kit/curls.py): ribbons with hairs painted on.
-const LOOSE: [&str; 3] = ["loose", "softfull", "softshort"];
-const GROWN: [(&str, &str); 10] = [("softfull", "Beard_Soft"), ("softshort", "Beard_Soft"), ("crop", "Hair_Crop"), ("curls", "Hair_Curls"), ("loose", "Hair_Loose"), ("long", "Hair_Long"), ("swept", "Hair_Swept"), ("tied", "Hair_Tied"), ("full", "Beard_Full"), ("short", "Beard_Short")];
+const LOOSE: [&str; 1] = ["loose"];
+const GROWN: [(&str, &str); 8] = [("crop", "Hair_Crop"), ("curls", "Hair_Curls"), ("loose", "Hair_Loose"), ("long", "Hair_Long"), ("swept", "Hair_Swept"), ("tied", "Hair_Tied"), ("full", "Beard_Full"), ("short", "Beard_Short")];
 
 fn pieces(who: &Person) -> Vec<Piece> {
     let own = format!("page/{}", who.from);
@@ -252,15 +252,11 @@ fn nameless(who: &Person) -> Person {
     Person { name: String::new(), ..who.clone() }
 }
 
-/// As they are drawn: a beard thins out at its rim in painted hairs (blender/people/kit/beards.py). Without the picture of
-/// those neither it nor loose locks would ever come, and whoever has them neither: they get the beard and the cut before.
-pub fn dressed(who: &Person, lost: bool) -> Person {
+/// Without the painted hairs loose locks would never come, and whoever chose them neither: they get the cut before it.
+fn dressed(who: &Person, lost: bool) -> Person {
     let mut who = nameless(who);
-    if lost && who.cut == "loose" {
+    if lost && LOOSE.contains(&who.cut.as_str()) {
         who.cut = "curls".into();
-    }
-    if !lost && matches!(who.beard.as_str(), "full" | "short") {
-        who.beard.insert_str(0, "soft");
     }
     who
 }
@@ -520,7 +516,7 @@ fn shape(
                 _ => return,
             }
         }
-        if LOOSE.iter().any(|l| *l == who.cut || *l == who.beard) && !matches!(bench.strands, Some((_, Locks::Ready(_)))) {
+        if LOOSE.contains(&who.cut.as_str()) && !matches!(bench.strands, Some((_, Locks::Ready(_)))) {
             return;
         }
         let layers = match bench.layers.get(&who.from) {
@@ -668,8 +664,8 @@ mod tests {
     fn loose_curls_without_their_picture_are_the_older_ones() {
         let who = Person { cut: "loose".into(), ..Person::anybody(5) };
         assert_eq!((dressed(&who, true).cut, dressed(&who, false).cut), ("curls".to_string(), "loose".to_string()));
-        let who = Person { cut: "long".into(), beard: "full".into(), ..who };
-        assert_eq!((dressed(&who, true).cut, dressed(&who, true).beard, dressed(&who, false).beard), ("long".to_string(), "full".to_string(), "softfull".to_string()));
+        let who = Person { cut: "long".into(), ..who };
+        assert_eq!(dressed(&who, true).cut, "long");
     }
 
     /// The numbers here and the files are made by two programs: the names tell whether they still agree.
@@ -680,7 +676,7 @@ mod tests {
             let who = Person { from: HEADS[h].id.into(), cut: HAIR[i % 8].id.into(), beard: BEARDS[i % 3].id.into(), top: wears(TOPS[i % 4].id), legs: wears(LEGS[i % 2].id), feet: wears(FEET[i / 8].id), hands: wears(HANDS[i % 2].id), ..default() };
             let all = pieces(&who);
             assert!(all.len() >= 9);
-            for piece in all.into_iter().chain(pieces(&dressed(&who, false))) {
+            for piece in all {
                 let (said, _) = glb(&piece.file);
                 assert_eq!(said["meshes"][piece.shape]["primitives"][0]["material"], piece.paint, "{piece:?}");
                 assert!(piece.called.is_empty() || said["nodes"].as_array().unwrap().iter().any(|n| n["name"] == piece.called && n["mesh"] == piece.shape), "{piece:?}");
