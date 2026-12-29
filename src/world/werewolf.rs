@@ -186,7 +186,9 @@ impl He {
             if hidden && way.dot(prey.looks.xz().normalize_or(Vec2::X)) > 0.25 {
                 continue;
             }
-            let side = if self.luck() < 0.5 { 1.0 } else { -1.0 };
+            // On the side the moon shines on, mostly: on the other he stands in the shadow of his own tree.
+            let lit = if way.perp().dot(prey.moon) < 0.0 { -1.0 } else { 1.0 };
+            let side = if self.luck() < 0.9 { lit } else { -lit };
             let at = trunk.at + way.perp() * side * (trunk.wide + 0.8) - way * 0.7;
             let Some(foot) = woods.ground(at) else { continue };
             let level = [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].iter().all(|d| woods.ground(at + *d).is_some_and(|g| (g - foot).abs() < 0.7));
@@ -197,7 +199,7 @@ impl He {
             let before = trunks.iter().filter(|t| (t.at - at).dot(way) < 0.0 && t.at.distance(at) < 14.0).count() as f32;
             // In the moonlight, or nobody would see more of him than his eyes.
             let shade = f32::from(trunk_between(trunks, at + prey.moon * 0.5, at + prey.moon * 22.0));
-            let score = shade * 7.0 + before * 3.0 + (far - 33.0).abs() * 0.25 + self.at.xz().distance(at) * if hidden { 0.0 } else { 0.15 } + 6.0 * self.luck();
+            let score = shade * 14.0 + before * 3.0 + (far - 33.0).abs() * 0.25 + self.at.xz().distance(at) * if hidden { 0.0 } else { 0.15 } + 6.0 * self.luck();
             if best.is_none_or(|b| score < b.0) && sees(woods, trunks, Vec3::new(at.x, foot + HEAD, at.y), prey.eye) {
                 best = Some((score, at));
             }

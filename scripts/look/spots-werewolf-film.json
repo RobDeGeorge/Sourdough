@@ -12,7 +12,8 @@
 -47.739999999999995
 ],
 "hour": 22.5,
-"film": 3.0
+"film": 3.0,
+"a_second": 1.0
 },
 {
 "name": "sea-film",
@@ -28,7 +29,8 @@
 ],
 "hour": 22.5,
 "film": 18.0,
-"chase": 5.0
+"chase": 5.0,
+"a_second": 5.0
 },
 {
 "name": "land-back",
@@ -43,7 +45,8 @@
 15.639999999999999
 ],
 "hour": 22.5,
-"film": 3.0
+"film": 3.0,
+"a_second": 1.0
 },
 {
 "name": "land-film",
@@ -59,6 +62,7 @@
 ],
 "hour": 22.5,
 "film": 18.0,
-"chase": 5.0
+"chase": 5.0,
+"a_second": 5.0
 }
 ]

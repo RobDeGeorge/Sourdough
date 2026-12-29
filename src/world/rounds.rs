@@ -6,6 +6,7 @@
 use std::time::Instant;
 
 use bevy::prelude::*;
+use bevy::time::TimeUpdateStrategy;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use serde::Deserialize;
 
@@ -21,6 +22,8 @@ const COUNT: f32 = 1.5;
 const BRUSH: [f32; 3] = [6.0, 2.0, 5.0];
 /// Milliseconds over which a picture comes late: two turns of a 60 Hz screen. `scripts/look/late.py` has the same.
 const LATE: f32 = 33.3;
+/// Seconds to a frame of a film that is drawn slower than it plays.
+const TICK: f32 = 1.0 / 30.0;
 /// Frames that a picture may take to be written.
 const DEVELOP: u32 = 40;
 
@@ -41,6 +44,9 @@ struct Spot {
     /// So many seconds of film from here, twelve pictures a second: name-000.png and on. Nothing is measured then.
     #[serde(default)]
     film: f32,
+    /// Or so many pictures a second, as jpg. Then a second is as long as its pictures take: nothing moves faster than it is drawn.
+    #[serde(default)]
+    a_second: Option<f32>,
     /// In the film, walk up to the werewolf after so many seconds, wherever he is, and look at him from the first.
     #[serde(default)]
     chase: Option<f32>,
@@ -92,11 +98,17 @@ fn go_round(
     picture: Option<Res<Picture>>,
     mut exit: MessageWriter<AppExit>,
     (mut brush, origin, mut ships, mut wolf): (ResMut<Brush>, Res<Origin>, Query<&mut super::ship::Ship>, ResMut<super::werewolf::Called>),
-    wolves: super::werewolf::Whereabouts,
+    (wolves, coming): (super::werewolf::Whereabouts, Query<(), With<Screenshot>>),
+    (mut clock, mut played): (ResMut<TimeUpdateStrategy>, Local<f32>),
+    #[cfg(feature = "autotest")] mut shaders: Local<u32>,
 ) {
     let now = Instant::now();
     let took = now.duration_since(std::mem::replace(&mut rounds.last, now)).as_secs_f32() * 1000.0;
     let Some(spot) = rounds.spots.get(rounds.at) else {
+        // Pictures still on their way would be lost.
+        if !coming.is_empty() {
+            return;
+        }
         let mean = rounds.means.iter().sum::<f32>() / rounds.means.len() as f32;
         println!("SPOT average {mean:.2}");
         exit.write(AppExit::Success);
@@ -121,10 +133,19 @@ fn go_round(
         return;
     };
     let gone = now.saturating_duration_since(since).as_secs_f32();
+    // What waits for its shader is not drawn, and costs nothing: a program just built would measure an empty wood.
+    #[cfg(feature = "autotest")]
+    if gone < SETTLE && rounds.frames.is_empty() && rounds.filmed == 0 && crate::autotest::unbuilt(&mut shaders) {
+        rounds.since = Some(now);
+        return;
+    }
     if let Some((x, z, wide, kind)) = spot.brush {
         let off = origin.here(IVec2::ZERO);
         let [settle, hold, rest] = BRUSH;
         let held = (settle..settle + hold).contains(&gone);
+        if let Some(why) = brush.why.filter(|_| held) {
+            println!("      the brush does nothing here: {why}");
+        }
         *brush = Brush { on: gone < settle + hold + rest, at: Some(Vec3::new(x + off.x, spot.pos[1], z + off.y)), wide, kind, held, ..default() };
         if gone < settle + hold + rest {
             return;
@@ -134,25 +155,35 @@ fn go_round(
     }
     if spot.film > 0.0 && rounds.developing == 0 {
         let (long, name) = (spot.film, spot.name.clone());
+        let (rate, kind) = spot.a_second.map_or((12.0, "png"), |r| (r, "jpg"));
         // Longer to settle: what still comes in would be seen.
-        let at = gone - SETTLE * 2.0;
+        let mut at = gone - SETTLE * 2.0;
+        if spot.a_second.is_some() {
+            *clock = TimeUpdateStrategy::ManualDuration(std::time::Duration::from_secs_f32(TICK));
+            if at > 0.0 {
+                *played += TICK;
+            }
+            at = if at > 0.0 { *played } else { at };
+        }
         if let Some(after) = spot.chase {
             let (from, him) = rounds.chase.unwrap_or((spot.pos.into(), spot.target.into()));
             let him = wolves.now().unwrap_or(him);
-            let step = (him - from).with_y(0.0).normalize_or_zero() * if at > after { 4.0 * took.min(100.0) / 1000.0 } else { 0.0 };
+            let step = (him - from).with_y(0.0).normalize_or_zero() * if at > after { 4.0 * TICK } else { 0.0 };
             let pos = wolves.standing(from + step);
             ask.write(ToGame::Teleport { pos: pos.into(), target: (him + Vec3::Y * 1.2).into(), walk: false });
             rounds.chase = Some((pos, him));
         }
-        if at >= rounds.filmed as f32 / 12.0
+        if at >= rounds.filmed as f32 / rate
             && let Ok(dir) = std::env::var("MINDTIDE_SHOTS")
         {
             let shot = picture.map_or_else(Screenshot::primary_window, |p| Screenshot::image(p.0.clone()));
-            commands.spawn(shot).observe(save_to_disk(format!("{dir}/{name}-{:03}.png", rounds.filmed)));
+            commands.spawn(shot).observe(save_to_disk(format!("{dir}/{name}-{:03}.{kind}", rounds.filmed)));
             rounds.filmed += 1;
         }
         if at > long {
             rounds.chase = None;
+            *played = 0.0;
+            *clock = TimeUpdateStrategy::Automatic;
             rounds.filmed = 0;
             rounds.developing = DEVELOP;
         }
