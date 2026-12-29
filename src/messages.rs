@@ -50,6 +50,8 @@ pub enum ToGame {
     TidyUp,
     /// The ship back where she was built.
     ShipHome,
+    /// Switches turned while playing, over what the file and the server say, until the game ends: `switches.rs`.
+    Switch { names: Vec<String>, on: bool },
     /// Everything that differs from how it was built: see `tune.rs`.
     Tune {
         #[serde(default)]

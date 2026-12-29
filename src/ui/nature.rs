@@ -277,17 +277,18 @@ impl Nature {
     /// `lead` seconds from now: the engine needs a hundredth to begin.
     pub(super) fn step_in(&mut self, foot: Foot, times: f32, lead: f64) -> bool {
         let wet = foot.wet.clamp(0.0, 1.0);
-        let (surface, wet) = match foot.what {
-            "step_sand" => (Surface::Sand, wet * 0.4),
-            "step_grass" => (Surface::Grass, wet * 0.4),
-            "step_dirt" if wet > 0.6 => (Surface::Mud, 0.1),
-            "step_dirt" => (Surface::Gravel, wet * 0.3),
-            "step_stone" => (Surface::Pavement, wet * 0.4),
-            "step_wood" => (Surface::Wood, wet * 0.3),
-            "step_water" => (Surface::Water, 1.0),
+        // The last is how much louder than it makes them: as loud as ours are on each ground.
+        let (surface, wet, louder) = match foot.what {
+            "step_sand" => (Surface::Sand, wet * 0.4, 1.1),
+            "step_grass" => (Surface::Grass, wet * 0.4, 1.1),
+            "step_dirt" if wet > 0.6 => (Surface::Mud, 0.1, 1.4),
+            "step_dirt" => (Surface::Gravel, wet * 0.3, 1.15),
+            "step_stone" => (Surface::Pavement, wet * 0.4, 1.2),
+            "step_wood" => (Surface::Wood, wet * 0.3, 1.8),
+            "step_water" => (Surface::Water, 1.0, 1.35),
             _ => return false,
         };
-        let place = Place::at(foot.way.map(|v| v * 1.6)).reach(200.0).volume(loud(STEPS * times));
+        let place = Place::at(foot.way.map(|v| v * 1.6)).reach(200.0).volume(loud(STEPS * louder / (1.0 + 0.09 * (foot.speed.min(9.0) - 2.0).max(0.0)) * times));
         if self.feet.is_none() {
             self.feet = self.control.play(Sound::Feet, place).ok();
         }

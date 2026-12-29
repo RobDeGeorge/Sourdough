@@ -142,7 +142,7 @@ impl Voice {
 
     /// How big a wave is to the engine, 0..1: its own usual is 0.7.
     fn rolls(&self, size: f64) -> f64 {
-        (size * (0.5 + 0.4 * self.rough)).clamp(0.0, 1.0)
+        (size * (0.5 + 0.22 * self.rough)).clamp(0.0, 1.0)
     }
 
     pub fn rough(&mut self, wind: f64) {

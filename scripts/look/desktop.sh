@@ -73,6 +73,15 @@ if [ "${1:-}" = nature ]; then
   xdotool keydown w; heard walk-out 6; xdotool keyup w; shot 80-out
   key F10; wait $GAME_IS; echo "F10: $?"; exit
 fi
+# Arriving at the camp fire in the rain, five times with the new sounds and five times with the old, by turns.
+if [ "${1:-}" = arrive ]; then
+  tell() { key t; for w in "$@"; do say "$w"; key Return; done; key Escape; }
+  tell "time 11" "weather rain"; sleep 24
+  for n in 1 2 3 4 5; do for how in new old; do
+    echo "mark between" >> "$OUT/game.log"; tell "tp dock" "sound $how"; [ $n$how = 1new ] && shot 81-word; sleep 4
+    key t; say "tp hearth"; echo "mark $how" >> "$OUT/game.log"; key Return Escape; sleep 5; done; done
+  key F10; wait $GAME_IS; echo "F10: $?"; exit
+fi
 # How long it takes to be really gone, each way of leaving; with CARD the sound card is pulled out first.
 if [ "${1:-}" = leave ]; then
   gone() { local t; t=$(date +%s%N); "${@:2}"; for _ in $(seq 200); do kill -0 $GAME_IS 2>/dev/null || break; sleep 0.05; done
