@@ -13,12 +13,11 @@ SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliv
 # Card or processor: there we stand still, and go on below ten less; 0 is no limit of ours. The owner's numbers. rhea slows itself down when
 # it is hot: "Can we just let it run hot and have it thermal throttle", 29 December. If it ever switches itself off: back to 92 at once.
 HOT = {"zion": 85, "rhea": 0}
-# Which threads are ours, six for each kind of work. On rhea all of ours share two of the slow
-# ones, and that is its limit (measured 27 December): four of them went from 45 to 91 C within two seconds, twenty threads to 100.
+# Which threads are ours, six for each kind of work. rhea's fast cores are 0 to 11, two threads each. A game has two of them since
+# 29 December: a picture takes 37 ms there instead of 80 on the slow ones. A build or a game alone brings the processor to 94 to 100 C,
+# so nothing goes beside it: `place`.
 CORES = {"zion": {"build": "0-2,8-10", "game": "3-5,11-13", "bake": "0-2,8-10", "blender": "3-5,11-13"},
-         # Blender on rhea: one thread to a fast core is 4 times as quick as two slow ones, and a tenth of the time over the limit.
-         # Four of them came to the same 100 C, and the guard stands still at 92. The game was not measured there, so it stays as it was.
-         "rhea": {"build": "0,2,4,6,8,10", "game": "12,13", "blender": "0,2,4,6,8,10", "pictures": "0,2,4,6,8,10"}}
+         "rhea": {"build": "0,2,4,6,8,10", "game": "0,2", "blender": "0,2,4,6,8,10", "pictures": "0,2,4,6,8,10"}}
 LEAST_GB = {"zion": 15, "rhea": 20}
 SIDE_BY_SIDE = 2  # so many games of ours at once on zion, and one build beside them
 TOLD = re.compile(r"@@(waiting|working|temp|busy|refused|picture)\b")

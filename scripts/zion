@@ -28,7 +28,7 @@
 folder, routes from anywhere in it; and so is land that git leaves out (assets/areas/<name>/tiles and the like).
 
 By itself: cargo goes to rhea first, builds, pictures and walks to zion first, and each to the other when there is no place left.
-The bus's program lies on both. rhea has no limit of ours for the heat (it goes to .rhea-heat.log); its builds have six big cores, its games two slow ones. Results are in target/zion either way.
+The bus's program lies on both. rhea has no limit of ours for the heat (it goes to .rhea-heat.log); its builds have six fast cores, its games two of them. Results are in target/zion either way.
 photo and walk build first if that commit has not been built there. On each, two games of ours go side by side, and one
 build beside them; whoever comes next waits. Each runs with the program and the files of its own commit.
 Unit tests and undrawn walks belong here rather than on kora. On rhea Blender goes first (scripts/rhea-blender).
