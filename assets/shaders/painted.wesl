@@ -1219,6 +1219,79 @@ fn bumped(n: vec3<f32>, p: vec3<f32>, h: f32) -> vec3<f32> {
     return tilted / size;
 }
 
+// A redwood's bark, after the photographs in reference/redwood: broad soft ridges, crooked black clefts between them that
+// open and shut, and every ridge a bundle of flat strands lying over one another, grey outside and cinnamon where it is torn.
+struct Bark { color: vec3<f32>, deep: f32, stands: f32 }
+
+// How far to the nearest cleft, in spacings, and how wide that one gapes here, 0 to 1. Each is one line up the trunk, so none closes to a ring.
+fn cleft_at(x: f32, y: f32, start: f32) -> vec2<f32> {
+    let k = floor(x + 0.5);
+    let gape = noise2(vec2<f32>(k * 7.31 + 0.5, y * 0.62 + k * 3.7)) + 0.30 * noise2(vec2<f32>(k * 3.1 + 0.5, y * 3.3));
+    return vec2<f32>(abs(x - k), smoothstep(start, start + 0.75, gape));
+}
+
+// `uv` in metres round the trunk and up it; `dot_wide` what one dot of the screen takes in of the way round.
+fn redwood(uv: vec2<f32>, dot_wide: f32, seen: f32, dist: f32) -> Bark {
+    let u = uv.x;
+    let v = uv.y;
+    let wind = u + noise2(vec2<f32>(u * 1.1, v * 0.40)) * 0.10 + noise2(vec2<f32>(u * 4.1 + 7.0, v * 1.3)) * 0.022;
+    let f1 = 1.0 - smoothstep(0.25, 0.7, dot_wide * 21.0);
+    let f2 = 1.0 - smoothstep(0.25, 0.7, dot_wide * 58.0);
+    var rag = noise2(vec2<f32>(u * 19.0, v * 6.0)) * 0.0060;
+    if f2 > 0.0 { rag += noise2(vec2<f32>(u * 47.0, v * 17.0 + 3.0)) * 0.0034 * f2; }
+    let jag = noise2(vec2<f32>(u * 13.0 + 3.0, v * 4.2)) * 0.011 + rag * 1.5;
+    // Two sets of clefts that wander across each other, so they fork.
+    let one = cleft_at((wind + jag) * 5.6 + noise2(vec2<f32>(u * 1.9 + 4.0, v * 0.36)) * 0.75, v, -0.30);
+    let two = cleft_at((wind + jag * 1.2) * 10.5 + noise2(vec2<f32>(u * 2.7 + 21.0, v * 0.55)) * 1.25, v, 0.02);
+    let off = vec2<f32>(one.x / 5.6, two.x / 10.5);
+    let wide = vec2<f32>(one.y * 0.021, two.y * 0.012);
+    let soft = dot_wide * 0.8 + 0.0015;
+    // The coordinates jump once on the way round, where u is 0: a cleft runs there and hides it.
+    let join = 1.0 - smoothstep(0.010, 0.014 + soft, abs(u + jag));
+    let cleft = max(max((1.0 - smoothstep(wide.x - soft, wide.x + soft, off.x)) * smoothstep(0.0, 0.12, one.y),
+        (1.0 - smoothstep(wide.y - soft, wide.y + soft, off.y)) * smoothstep(0.0, 0.15, two.y) * (1.0 - smoothstep(0.25, 0.7, dot_wide * 16.0))), join);
+    let ridge = smoothstep(-0.1, 1.0, min((off.x - wide.x) / 0.050 + (1.0 - one.y) * 0.75, (off.y - wide.y) / 0.034 + (1.0 - two.y) * 0.9)) * (1.0 - join);
+    // Strands, each lying over the next like a shingle, and torn off somewhere.
+    var shingle = 0.0;
+    var gap = 0.0;
+    var gap2 = 0.0;
+    if f1 > 0.0 {
+        let s = (wind + rag) * 21.0 + noise2(vec2<f32>(u * 2.2 + 5.0, v * 0.5)) * 0.5 + noise2(vec2<f32>(wind * 8.0, v * 1.1)) * 1.3;
+        let k = floor(s);
+        let t = s - k;
+        let own = hash2(vec2<f32>(k, floor(v * 0.9 + hash2(vec2<f32>(k, 3.0)) * 7.0 + jag * 22.0)));
+        shingle = ((t - 0.5) + (own - 0.5)) * 0.7 * f1;
+        gap = (1.0 - smoothstep(0.03, 0.12 + dot_wide * 30.0, min(t, 1.0 - t))) * f1 * smoothstep(0.25, 0.7, own);
+    }
+    if f2 > 0.0 {
+        let s = (wind + rag * 1.7) * 58.0 + noise2(vec2<f32>(wind * 23.0, v * 2.6)) * 1.5;
+        let k = floor(s);
+        let t = s - k;
+        let own = hash2(vec2<f32>(k, floor(v * 3.1 + hash2(vec2<f32>(k, 5.0)) * 9.0 + noise2(vec2<f32>(u * 60.0, v * 9.0)) * 0.35)));
+        shingle += ((t - 0.5) * 0.45 + (own - 0.5) * 0.75) * f2;
+        gap2 = (1.0 - smoothstep(0.03, 0.16 + dot_wide * 60.0, min(t, 1.0 - t))) * f2 * smoothstep(0.35, 0.8, own);
+    }
+    var fibre = 0.0;
+    let holds = seen * (1.0 - smoothstep(0.25, 0.7, dot_wide * 130.0));
+    if holds > 0.0 { fibre = (noise2(vec2<f32>((wind + rag * 0.7) * 130.0, v * 4.2)) * 0.7 + noise2(vec2<f32>((wind + rag * 0.4) * 71.0 + 9.0, v * 2.0)) * 0.5) * holds; }
+    // An arm's length away it is all threads.
+    var thread = 0.0;
+    let close = (1.0 - smoothstep(0.7, 4.0, dist)) * (1.0 - smoothstep(0.25, 0.7, dot_wide * 310.0));
+    if close > 0.0 {
+        thread = (noise2(vec2<f32>((wind + rag * 0.5) * 310.0, v * 9.0)) * 0.6
+            + noise2(vec2<f32>((wind + noise2(vec2<f32>(u * 30.0, v * 22.0)) * 0.004) * 600.0, v * 21.0)) * 0.4) * close;
+    }
+    // What stands out is grey from the weather; deeper in and freshly torn it is red.
+    let weather = smoothstep(-0.5, 0.5, noise2(vec2<f32>(u * 0.9 + 13.0, v * 0.22)) + 0.35 * noise2(vec2<f32>(u * 3.3, v * 0.9)));
+    let out = clamp(ridge * 0.70 + shingle * 0.60 + weather * 0.70 - 0.78 + noise2(vec2<f32>(u * 11.0, v * 3.7)) * 0.22, 0.0, 1.0);
+    let red = mix(vec3<f32>(0.140, 0.050, 0.027), vec3<f32>(0.212, 0.084, 0.038), smoothstep(-0.5, 0.5, noise2(vec2<f32>(u * 6.0, v * 0.8 + 3.0))));
+    var c = mix(red, mix(vec3<f32>(0.120, 0.084, 0.064), vec3<f32>(0.178, 0.150, 0.126), weather), out);
+    c *= max(1.0 + shingle * 0.34 + fibre * 0.34 + thread * 0.42, 0.2);
+    c *= (1.0 - 0.70 * gap - 0.50 * gap2) * mix(0.50, 1.08, ridge);
+    c = mix(c, vec3<f32>(0.012, 0.007, 0.006), cleft * 0.96);
+    return Bark(c, ridge * 0.017 - cleft * 0.020 + shingle * 0.0050 - gap * 0.004 + fibre * 0.0013 + thread * 0.0009, shingle + ridge - 0.7);
+}
+
 // A shoot of pine: x across it from -1 to 1, y from root to tip, `own` its number.
 // Gives how much light its needles hold there, or less than nothing between them.
 fn needles(at: vec2<f32>, own: f32, foot: f32) -> vec2<f32> {
@@ -1981,13 +2054,21 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // How much of the way round one dot of the screen takes in: threads finer than that only flicker.
             let dot_wide = max(abs(dpdx(in.uv.x)), abs(dpdy(in.uv.x)));
             // Plates are ragged, and each is a pile of thinner flakes.
-            let torn = vec2<f32>(noise2(in.uv * 21.0), noise2(in.uv * 21.0 + 7.0)) * 0.30 + vec2<f32>(noise2(in.uv * 57.0), noise2(in.uv * 57.0 + 3.0)) * 0.13;
-            let q = vec2<f32>(in.uv.x * 11.0, in.uv.y * 4.4) + vec2<f32>(noise2(in.uv * 5.0), noise2(in.uv * 5.0 + 7.0)) * 0.55 + torn;
-            let furrow = (1.0 - smoothstep(0.0, 0.10 + 0.24 * smoothstep(-0.4, 0.5, noise2(in.uv * 6.0 + 2.0)), walls2(q)));
+            // A redwood has a bark of its own, further down, and is spared the plates.
+            var plated = true;
+            @if(VERTEX_COLORS && !SMALL) { plated = !(in.color.b > 0.2 && in.color.b < 0.4) || surface.kind.w == 5.0; }
+            var torn = vec2<f32>(0.0);
+            var q = vec2<f32>(0.0);
+            var furrow = 0.0;
+            if plated {
+            torn = vec2<f32>(noise2(in.uv * 21.0), noise2(in.uv * 21.0 + 7.0)) * 0.30 + vec2<f32>(noise2(in.uv * 57.0), noise2(in.uv * 57.0 + 3.0)) * 0.13;
+            q = vec2<f32>(in.uv.x * 11.0, in.uv.y * 4.4) + vec2<f32>(noise2(in.uv * 5.0), noise2(in.uv * 5.0 + 7.0)) * 0.55 + torn;
+            furrow = (1.0 - smoothstep(0.0, 0.10 + 0.24 * smoothstep(-0.4, 0.5, noise2(in.uv * 6.0 + 2.0)), walls2(q)));
+            }
             var ply = 0.0;
             var flake = 0.0;
             // Further off neither shows, and a wood is mostly trees further off.
-            if seen > 0.0 {
+            if seen > 0.0 && plated {
                 ply = 1.0 - smoothstep(0.0, 0.07, walls2(q * 2.7 + 5.0 + torn));
                 flake = noise2(vec2<f32>(in.uv.x * 26.0, in.uv.y * 60.0)) + noise2(in.uv * 90.0) * 0.5;
             }
@@ -2029,30 +2110,18 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             }
             @if(VERTEX_COLORS && !SMALL)
             if in.color.b > 0.2 && in.color.b < 0.4 && surface.kind.w != 5.0 {
-                // Redwood: soft red strands that run on for metres and part round long
-                // furrows, greyer where the weather gets at them; black where it burnt. blender/trees.py.
-                let along = in.uv.y + noise2(in.uv * vec2<f32>(1.1, 0.35)) * 0.6;
-                let part = in.uv.x + noise2(vec2<f32>(in.uv.x * 1.7, along * 0.42)) * 0.16;
-                let cord = noise2(vec2<f32>(part * 8.5, along * 0.50));
-                let strand = noise2(vec2<f32>(part * 27.0, along * 1.1 + 5.0)) * (1.0 - smoothstep(0.25, 0.7, dot_wide * 27.0));
-                let cleft = 1.0 - smoothstep(0.0, 0.17, abs(cord + 0.10));
-                var fibre = 0.0;
-                if seen > 0.0 { fibre = noise2(vec2<f32>(part * 95.0, along * 2.6)) * (1.0 - smoothstep(0.25, 0.7, dot_wide * 95.0)); }
-                let weather = smoothstep(-0.1, 0.55, noise2(in.uv * vec2<f32>(0.9, 0.21) + 13.0));
-                c = mix(vec3<f32>(0.172, 0.076, 0.045), vec3<f32>(0.150, 0.104, 0.080), weather * 0.75);
-                // An arm's length away the bark is all threads, some of them loose.
-                let close = (1.0 - smoothstep(0.7, 4.0, dist)) * (1.0 - smoothstep(0.25, 0.7, dot_wide * 310.0));
-                var thread = 0.0;
-                if close > 0.0 {
-                    let wound = part + noise2(vec2<f32>(part * 6.0, along * 5.0)) * 0.012;
-                    thread = noise2(vec2<f32>(wound * 310.0, along * 7.0)) * 0.6 + noise2(vec2<f32>(wound * 620.0, along * 19.0)) * 0.4;
-                    thread = (thread - smoothstep(0.30, 0.55, noise2(vec2<f32>(wound * 140.0, along * 4.0 + 7.0))) * 0.9) * close;
+                // Redwood: `redwood` below. Black where it burnt. blender/trees.py.
+                let b = redwood(in.uv, dot_wide, seen, dist);
+                let soot = smoothstep(0.30, 0.75, in.color.g + b.stands * 0.22);
+                c = mix(b.color, vec3<f32>(0.016, 0.014, 0.014) * (1.0 + b.stands * 0.6), soot);
+                deep = b.deep;
+                // Moss at the foot, on the ridges and more to the north. Limbs are too thin to count as a foot.
+                if in.uv.y < 2.6 && stout > 0.9 {
+                    let green = smoothstep(1.9, 0.1, in.uv.y + noise2(in.uv * vec2<f32>(1.6, 1.1) + 41.0) * 1.1) * clamp(pbr.N.x * 0.7 + 0.45, 0.0, 1.0);
+                    let moss = smoothstep(0.25, 0.60, green + b.stands * 0.30 + noise2(in.uv * 13.0) * 0.16) * (1.0 - soot);
+                    c = mix(c, vec3<f32>(0.060, 0.082, 0.024) * (1.0 + noise2(in.uv * 60.0) * 0.35 * seen), moss * 0.85);
+                    deep += moss * 0.004;
                 }
-                c *= max(1.0 + cord * 0.45 + strand * 0.28 + fibre * 0.30 * seen + thread * 0.55, 0.25);
-                c = mix(c, vec3<f32>(0.034, 0.016, 0.012), cleft * 0.78);
-                let soot = smoothstep(0.30, 0.75, in.color.g + strand * 0.18 + cord * 0.14);
-                c = mix(c, vec3<f32>(0.016, 0.014, 0.014) * (1.0 + strand * 0.5), soot);
-                deep = cord * 0.010 - cleft * 0.016 + strand * 0.004 + fibre * 0.0018 + thread * 0.0011;
             }
             @if(VERTEX_COLORS && !SMALL)
             if in.color.b > 0.1 && in.color.b < 0.2 && surface.kind.w != 5.0 {

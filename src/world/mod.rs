@@ -97,6 +97,7 @@ mod survey;
 mod swing;
 pub mod things;
 pub mod placing;
+pub mod through;
 pub mod tiles;
 mod timber;
 mod rain;
@@ -150,6 +151,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(hanging::HangingPlugin);
         app.add_plugins((hearing::HearingPlugin, prowl::ProwlPlugin));
         app.add_plugins(rain::RainPlugin);
+        app.add_plugins(through::ThroughPlugin);
         app.add_plugins(indoors::IndoorsPlugin);
         app.add_plugins(lights::LightsPlugin);
         app.add_plugins(lamps::LampsPlugin);

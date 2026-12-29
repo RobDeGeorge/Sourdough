@@ -1,6 +1,6 @@
 //! Fast ways to get about for whoever sprints: sliding, going over things, and pulling oneself up on them (note 60).
 //!
-//! Without sprint nothing in here has a say, and one walks as `motion.rs` has it. Ctrl at a run is a slide: it keeps
+//! Without sprint only the second jump has a say (note 90), else one walks as `motion.rs` has it. Ctrl at a run is a slide: it keeps
 //! the speed, gains downhill, and a jump out of it carries on. Space at a run, with something in the way, goes over
 //! it or up on it; in the air one gets hold of any edge within reach. Whoever jumps along a wall runs on it for a while,
 //! and Space goes off it; and once in every leap Space jumps again in the air (switch `wall_run`).
@@ -240,6 +240,10 @@ impl Moves {
             (self.last_wall, self.caught, self.leapt) = (None, None, false);
         }
         if m.low || !ask.sprint {
+            // Whoever fell off an edge crouching stands up for it, if there is room.
+            if m.ground.is_none() && ask.jump && ask.air && !self.leapt && m.rise(&solids.low) {
+                self.leap(m, ask, r);
+            }
             return false;
         }
         let flat = m.vel.with_y(0.0);
@@ -278,12 +282,19 @@ impl Moves {
             return self.along(m, solids, Ask { jump: false, ..ask }, (out, r.wall_time), r, dt);
         }
         if ask.jump && !self.leapt {
-            self.leapt = true;
-            // It may go another way than the first one did.
-            let way = if ask.way.length() > 0.3 { ask.way.normalize() * flat.length().max(r.wall_from) } else { flat };
-            m.vel = way.with_y(r.second);
+            self.leap(m, ask, r);
         }
         false
+    }
+
+    /// Once more, in the air. It may go another way than the first one did.
+    fn leap(&mut self, m: &mut Motion, ask: Ask, r: &MovesRecipe) {
+        self.leapt = true;
+        let flat = m.vel.with_y(0.0);
+        // Only a sprinter gets speed from it.
+        let least = if ask.sprint { r.wall_from } else { 0.0 };
+        let way = if ask.way.length() > 0.3 { ask.way.normalize() * flat.length().max(least) } else { flat };
+        m.vel = way.with_y(r.second);
     }
 
     /// Along a wall. It carries for a while, less and less; a jump goes off it.
@@ -703,6 +714,26 @@ mod tests {
         let most = |presses: &'static [usize]| leap(&mut world([]), Vec3::X * -12.0, 1.5, true, true, move |_, i| (presses.contains(&i), false)).iter().fold(0.0f32, |most, (m, _)| most.max(m.feet().y));
         let (one, two, three) = (most(&[5]), most(&[5, 27]), most(&[5, 27, 48]));
         assert!(two > one + 0.7 && (two - three).abs() < 0.01, "{one} {two} {three}");
+    }
+
+    /// Note 90: "double jump needs to work while not running as well".
+    #[test]
+    fn standing_and_walking_one_jumps_once_more_as_well() {
+        for way in [Vec3::ZERO, Vec3::X] {
+            let go = |presses: &'static [usize], air: bool| steered(&mut world([]), Vec3::X * -12.0, 1.5, false, air, move |_, _, i| (way, presses.contains(&i), false));
+            let most = |path: Vec<(Motion, Moves)>| path.iter().fold(0.0f32, |most, (m, _)| most.max(m.feet().y));
+            let (one, two, three, off) = (most(go(&[5], true)), most(go(&[5, 27], true)), most(go(&[5, 27, 48], true)), most(go(&[5, 27], false)));
+            assert!(two > one + 0.7 && (two - three).abs() < 0.01 && (one - off).abs() < 0.01, "{way}: {one} {two} {three} {off}");
+            // No faster for it.
+            assert!(go(&[5, 27], true).iter().all(|(m, _)| m.vel.with_y(0.0).length() < 4.7), "{way}");
+        }
+    }
+
+    #[test]
+    fn the_second_jump_is_there_again_after_landing() {
+        let path = steered(&mut world([]), Vec3::X * -12.0, 4.0, false, true, |_, _, i| (Vec3::ZERO, [5, 27, 150, 172].contains(&i), false));
+        let most = |path: &[(Motion, Moves)]| path.iter().fold(0.0f32, |most, (m, _)| most.max(m.feet().y));
+        assert!(path[149].0.ground.is_some() && (most(&path[..149]) - most(&path[150..])).abs() < 0.05);
     }
 
     #[test]

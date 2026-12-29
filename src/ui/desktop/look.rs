@@ -1,4 +1,4 @@
-//! How it all looks: colours, letters, frames. Every colour is in one of the three tables below, and what is on
+//! How it all looks: colours, letters, frames. Every colour is in one of the tables below, and what is on
 //! the screen is painted over when another is chosen, so nothing has to be made anew for it.
 //! Switch `terminal_look`: windows with their title in the line, as on a terminal, instead of the old frames.
 
@@ -19,10 +19,25 @@ pub enum Theme {
     Worn,
     Lantern,
     Moonwater,
+    /// Cold blue grey.
+    Fjord,
+    /// Warm browns, as old screens had them.
+    Hearth,
+    /// Pale colours on dark violet.
+    Nightshade,
+    /// Green on black.
+    Phosphor,
 }
 
 /// Those one can choose between, by the name in the settings.
-pub const THEMES: [(Theme, &str); 2] = [(Theme::Lantern, "Lantern"), (Theme::Moonwater, "Moonwater")];
+pub const THEMES: [(Theme, &str); 6] = [
+    (Theme::Lantern, "Lantern"),
+    (Theme::Moonwater, "Moonwater"),
+    (Theme::Fjord, "Fjord"),
+    (Theme::Hearth, "Hearth"),
+    (Theme::Nightshade, "Nightshade"),
+    (Theme::Phosphor, "Phosphor"),
+];
 
 impl Theme {
     pub fn terminal(self) -> bool {
@@ -69,7 +84,8 @@ const fn hex(rgb: u32, alpha: f32) -> Color {
     Color::srgba((rgb >> 16) as f32 / 255.0, (rgb >> 8 & 255) as f32 / 255.0, (rgb & 255) as f32 / 255.0, alpha)
 }
 
-static TABLES: [Table; 3] = [
+/// In the order of `Theme`. No colour twice in a table: `repainted` finds its place by the colour alone.
+static TABLES: [Table; 7] = [
     Table {
         gold: Color::srgb(1.0, 0.722, 0.361),
         pearl: Color::srgb(0.941, 0.902, 0.839),
@@ -106,13 +122,62 @@ static TABLES: [Table; 3] = [
         cool: hex(0xb79df0, 1.0),
         warm: hex(0xf0cf8e, 1.0),
     },
+    Table {
+        gold: hex(0x85c1d4, 1.0),
+        pearl: hex(0xe3e9f0, 1.0),
+        muted: hex(0x9dabbe, 1.0),
+        glass: hex(0x262d39, 0.92),
+        rim: hex(0x4d5a70, 1.0),
+        ink: hex(0x161b23, 1.0),
+        good: hex(0xa5c492, 1.0),
+        bad: hex(0xd98088, 1.0),
+        cool: hex(0xb1a0cf, 1.0),
+        warm: hex(0xe8c98a, 1.0),
+    },
+    Table {
+        gold: hex(0xf0b03c, 1.0),
+        pearl: hex(0xecdcb4, 1.0),
+        muted: hex(0xb09d84, 1.0),
+        glass: hex(0x25211e, 0.92),
+        rim: hex(0x5c5148, 1.0),
+        ink: hex(0x171412, 1.0),
+        good: hex(0xb4bb45, 1.0),
+        bad: hex(0xf2705a, 1.0),
+        cool: hex(0x85ab9c, 1.0),
+        warm: hex(0xe38f45, 1.0),
+    },
+    Table {
+        gold: hex(0xc9a4f5, 1.0),
+        pearl: hex(0xdcdff2, 1.0),
+        muted: hex(0xa2a6c4, 1.0),
+        glass: hex(0x1f1d2e, 0.92),
+        rim: hex(0x4c4966, 1.0),
+        ink: hex(0x13121d, 1.0),
+        good: hex(0xa6dfa8, 1.0),
+        bad: hex(0xf28fae, 1.0),
+        cool: hex(0x8cd2e6, 1.0),
+        warm: hex(0xf5ca96, 1.0),
+    },
+    Table {
+        gold: hex(0x4df585, 1.0),
+        pearl: hex(0xbdf0c8, 1.0),
+        muted: hex(0x69b27d, 1.0),
+        glass: hex(0x060b07, 0.92),
+        rim: hex(0x1f5231, 1.0),
+        ink: hex(0x020503, 1.0),
+        good: hex(0x9ae84c, 1.0),
+        bad: hex(0xff7f66, 1.0),
+        cool: hex(0x5bd9cf, 1.0),
+        warm: hex(0xdbe860, 1.0),
+    },
 ];
 
 /// The same as the resource `Theme`, for whoever builds something and has no resources at hand.
 static NOW: AtomicU8 = AtomicU8::new(0);
 
 fn now() -> Theme {
-    [Theme::Worn, Theme::Lantern, Theme::Moonwater][NOW.load(Ordering::Relaxed) as usize % 3]
+    let number = NOW.load(Ordering::Relaxed);
+    THEMES.iter().map(|t| t.0).find(|t| *t as u8 == number).unwrap_or_default()
 }
 
 pub fn gold() -> Color {
@@ -394,7 +459,7 @@ mod tests {
 
     #[test]
     fn every_colour_finds_its_place_in_the_other_table_and_back() {
-        for (from, to) in [(0, 1), (1, 2), (2, 1), (2, 0)] {
+        for (from, to) in (0..TABLES.len()).flat_map(|from| (0..TABLES.len()).map(move |to| (from, to))) {
             let (from, to) = (&TABLES[from], &TABLES[to]);
             for (old, new) in from.all().into_iter().zip(to.all()) {
                 assert_eq!(repainted(old, from, to), new);
@@ -405,9 +470,37 @@ mod tests {
         assert_eq!(repainted(Color::srgb(0.2, 0.9, 0.1), &TABLES[1], &TABLES[2]), Color::srgb(0.2, 0.9, 0.1));
     }
 
+    /// How far apart two colours are in brightness, as the web's rules for readable text count it: 4.5 is enough for small letters.
+    fn apart(a: Color, b: Color) -> f32 {
+        let light = |c: Color| {
+            let c = c.to_linear();
+            0.2126 * c.red + 0.7152 * c.green + 0.0722 * c.blue + 0.05
+        };
+        let (a, b) = (light(a), light(b));
+        a.max(b) / a.min(b)
+    }
+
+    #[test]
+    fn letters_can_be_read_in_every_theme() {
+        for (theme, name) in THEMES {
+            let t = theme.table();
+            for (i, color) in [t.gold, t.pearl, t.muted, t.good, t.bad, t.cool, t.warm].into_iter().enumerate() {
+                assert!(apart(color, t.glass) >= 4.5, "{name}, colour {i}: {}", apart(color, t.glass));
+            }
+            assert!(apart(t.ink, t.gold) >= 4.5, "{name}, ink on gold: {}", apart(t.ink, t.gold));
+        }
+    }
+
     #[test]
     fn themes_go_round_and_an_unknown_one_is_the_first() {
-        assert_eq!((next_theme("Lantern", true), next_theme("moonwater", true), next_theme("Lantern", false)), ("Moonwater", "Lantern", "Moonwater"));
+        assert_eq!((next_theme("Lantern", true), next_theme("moonwater", true), next_theme("Lantern", false)), ("Moonwater", "Fjord", "Phosphor"));
+        // Round once, past every one of them, whatever it is called on the way.
+        let mut name = "Lantern";
+        for (theme, called) in THEMES {
+            assert_eq!((Theme::named(name), name), (theme, called));
+            name = next_theme(name, true);
+        }
+        assert_eq!(name, "Lantern");
         assert_eq!(Theme::named("velvet"), Theme::Lantern);
     }
 
