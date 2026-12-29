@@ -158,6 +158,8 @@ struct Hold {
     shot: Option<String>,
     /// What she must then be on: `Air`, `Ground`, `Water`; or `Walk`: out of her.
     on: Option<String>,
+    /// How high one's feet must be, within a hand.
+    feet: Option<f32>,
     /// And no lower than this, no slower than this.
     above: Option<f32>,
     pace: Option<f32>,
@@ -856,9 +858,10 @@ fn drive(
         let c = ship.craft();
         let on = if *mode == MoveMode::Ride { format!("{:?}", c.footing) } else { mode.label().into() };
         let ok = hold.on.as_ref().is_none_or(|want| *want == on)
+            && hold.feet.is_none_or(|h| (motion.feet().y - h).abs() < 0.12)
             && hold.above.is_none_or(|h| c.pos.y >= h)
             && hold.pace.is_none_or(|p| c.vel.length() >= p);
-        println!("{}  {} part {}: on {on}, at {:.1?}, {:.1} m/s, power {:.2}", if ok { "ok  " } else { "FAIL" }, leg.name, run.passed, c.pos, c.vel.length(), c.power);
+        println!("{}  {} part {}: on {on}, at {:.1?}, {:.1} m/s, power {:.2}, feet {:.2?}", if ok { "ok  " } else { "FAIL" }, leg.name, run.passed, c.pos, c.vel.length(), c.power, motion.feet());
         run.failures += !ok as u32;
         if let (Some(shot), Some(dir)) = (&hold.shot, &run.shots) {
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{dir}/{:02}-{shot}.png", run.index)));

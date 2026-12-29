@@ -31,6 +31,8 @@ const BESIDE: f32 = 0.24;
 const GROPING: f32 = 0.45;
 /// The standing lamp that burns by day too: no daylight comes where it is.
 pub const EVER: &str = "cave_lantern";
+/// And the other one.
+const EVER_TOO: &str = super::cellar::LAMP;
 /// Seconds from lit to out.
 const TAKES: f32 = 0.5;
 
@@ -100,7 +102,7 @@ fn burn_standing(time: Res<Time>, area: Res<CurrentArea>, hand: Res<ByHand>, now
     for mut lamp in &mut lamps {
         let hour = like.and_then(|i| now.by_hour.get(i)).copied().unwrap_or(0.0);
         let set = hand.set.get(lamp.name);
-        let hour = if lamp.name == EVER { 1.0 } else { hour };
+        let hour = if [EVER, EVER_TOO].contains(&lamp.name) { 1.0 } else { hour };
         let goal = set.map_or(hour, |&lit| lit as u8 as f32);
         let step = time.delta_secs().min(0.1) / TAKES;
         // Found so on arriving, it does not go out before one's eyes.
@@ -217,7 +219,7 @@ enum Target {
 fn reach(
     area: Res<CurrentArea>,
     now: Option<Res<Now>>,
-    (hands, others): (Res<Hands>, Res<Others>),
+    (hands, others, hatch): (Res<Hands>, Res<Others>, Res<super::cellar::Meant>),
     mode: Single<&MoveMode>,
     eye: Single<&Transform, With<PlayerCamera>>,
     people: Query<&GlobalTransform, With<Somebody>>,
@@ -239,7 +241,7 @@ fn reach(
         let still = fixed(&area).filter_map(|(i, l)| Some((near(l.pos.into())?, Target::Fixed(i))));
         let others = carried.iter().filter_map(|(e, lamp, at)| {
             // In the hand it need not be looked at, but then anything else that wants the key goes first.
-            let held = hands.0 == Some(e) && !others.0.contains(&true) && in_reach(&area, &eye).next().is_none();
+            let held = hands.0 == Some(e) && !others.0.contains(&true) && !hatch.0 && in_reach(&area, &eye).next().is_none();
             near(lamp.flame(at)).or(held.then_some(BESIDE)).map(|off| (off, Target::Carried(e)))
         });
         let great = great_valve(&area).and_then(|at| Some((beside(from, ahead, at.translation, GROPING)?, Target::Great)));
