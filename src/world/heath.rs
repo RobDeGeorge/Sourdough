@@ -435,6 +435,8 @@ fn stand(origin: Res<Origin>, mut commands: Commands, mut heaths: ResMut<Heaths>
                 parts.extend(shapes.iter().map(|p| p.put(&mut commands, at)));
                 parts.extend(solid.clone().map(|solid| commands.spawn((InArea, RigidBody::Static, solid, at)).id()));
             }
+            let middle = (cell * apart).as_vec2() + heath.at;
+            debug!("heath at {:.0} {:.0}: {} drifts, tree {}", middle.x, middle.y, heath.drifts.len(), heath.tree.is_some());
             for d in &heath.drifts {
                 if let Some(shapes) = heaths.drifts.get(d.kind) {
                     parts.extend(shapes.iter().map(|p| p.put(&mut commands, place(d))));

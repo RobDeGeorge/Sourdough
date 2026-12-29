@@ -652,7 +652,6 @@ pub struct Around<'w, 's> {
     strokes: Res<'w, Strokes>,
     lifted: ResMut<'w, super::lifted::Lifted>,
     images: ResMut<'w, Assets<Image>>,
-    painted: ResMut<'w, Assets<Painted>>,
     looks: Query<'w, 's, &'static MeshMaterial3d<Painted>>,
     /// Heather and the like: each goes up as a whole.
     whole: Query<'w, 's, &'static mut Transform, (With<VisibilityRange>, Without<Loose>)>,
@@ -814,7 +813,7 @@ pub fn paint(
         for (k, by) in moved.by.iter().enumerate().filter(|(_, by)| **by != 0.0) {
             a.lifted.add(least + IVec2::new(k as i32 % size.x, k as i32 / size.x), *by);
         }
-        a.lifted.show(&mut a.images, &mut a.painted);
+        a.lifted.show(&mut a.images);
         for thing in heaths.iter().flat_map(|h| h.on(&reached)) {
             if let Ok(mut t) = a.whole.get_mut(thing)
                 && let Some((by, _)) = moved.at(t.translation.xz() - off)

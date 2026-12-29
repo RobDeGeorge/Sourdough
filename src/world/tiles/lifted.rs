@@ -3,7 +3,8 @@
 //! so nothing is lifted twice, and no other plant pays for it.
 
 use bevy::asset::RenderAssetUsages;
-use bevy::camera::visibility::{NoFrustumCulling, VisibilityRange};
+use bevy::camera::primitives::Aabb;
+use bevy::camera::visibility::{NoAutoAabb, NoFrustumCulling, VisibilityRange};
 use bevy::light::NotShadowCaster;
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
@@ -17,6 +18,8 @@ use crate::world::painted::Painted;
 const SIDE: i32 = 320;
 /// The copies that make the graphics card ready lie so deep, for so many seconds.
 const DEEP: f32 = 8.0;
+/// So much higher and lower a piece may be drawn than it grew. Drawing all of them, also behind the eye, took 2 ms.
+const MOST: f32 = 12.0;
 const READY: f32 = 6.0;
 
 #[derive(Resource, Default)]
@@ -53,7 +56,7 @@ impl Lifted {
             if let Ok(look) = looks.get(*part)
                 && let Some((_, lifted)) = self.paints.iter().find(|(usual, _)| *usual == look.0)
             {
-                commands.entity(*part).insert((MeshMaterial3d(lifted.clone()), NoFrustumCulling));
+                commands.entity(*part).insert((MeshMaterial3d(lifted.clone()), NoAutoAabb)).entry::<Aabb>().and_modify(|mut size| size.half_extents.y += MOST);
             }
         }
     }
@@ -64,15 +67,11 @@ impl Lifted {
         }
     }
 
-    /// To the graphics card. A paint keeps the picture it knows until it is touched itself.
-    pub(super) fn show(&self, images: &mut Assets<Image>, painted: &mut Assets<Painted>) {
+    /// To the graphics card. A picture as large as before takes the place of the old one there: the paints need not be
+    /// touched, which had all that wears them sorted anew in every picture.
+    pub(super) fn show(&self, images: &mut Assets<Image>) {
         if !self.paints.is_empty() {
             _ = images.insert(self.picture.id(), picture(&self.by));
-            for (_, lifted) in &self.paints {
-                if let Some(mut m) = painted.get_mut(lifted) {
-                    m.extension.lifted = Some(self.picture.clone());
-                }
-            }
         }
     }
 
