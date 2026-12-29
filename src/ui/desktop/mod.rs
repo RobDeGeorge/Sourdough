@@ -43,17 +43,16 @@ use bevy::input::keyboard::KeyboardInput;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowFocused, WindowMode};
 
-use crate::area::{AreaHandles, Lore, LoreEntry};
 use crate::messages::{ToGame, ToUi};
 use crate::player::PlayerCamera;
 use crate::state::PanelOpen;
 use crate::world::offscreen::Picture;
 pub use build::made_folder;
 use here::{Seen, look};
-use hud::Tell;
 use curtain::Drawn;
 use keep::{Heading, Kept};
-use look::{Act, gold, muted, glass, bold, button, low_row, words};
+use hud::Tell;
+use look::Act;
 use menu::{Menu, Page};
 
 /// A test walks, a photograph is taken or speeds are measured: nobody is there to click, the
@@ -88,18 +87,8 @@ pub enum Panel {
     Picture,
     /// Who one is: `person.rs`.
     Person,
-    Talking { entry: LoreEntry, line: usize },
     Failed(String),
 }
-
-#[derive(Component)]
-struct Dialogue;
-#[derive(Component)]
-struct Speaker;
-#[derive(Component)]
-struct Line;
-#[derive(Component)]
-struct Progress;
 
 pub struct DesktopUiPlugin;
 
@@ -111,7 +100,6 @@ impl Plugin for DesktopUiPlugin {
             .add_plugins((finer::FinerPlugin, pace::PacePlugin, hud::HudPlugin, (place::PlacePlugin, rate::RatePlugin), studio::StudioPlugin, person::PersonPlugin, chart::ChartPlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin, curtain::CurtainPlugin))
             .add_plugins(build::BuildPlugin)
             .add_plugins((figure::FigurePlugin, maker::MakerPlugin, whole::WholePlugin))
-            .add_systems(Startup, setup)
             .add_observer(draw_here)
             // By itself and first of all, so that no panel can stand in the way of leaving.
             .add_systems(PreUpdate, (way_out.after(InputSystems), grow))
@@ -183,51 +171,13 @@ fn fitting(room: Vec2, needs: Vec2) -> f32 {
     (room / needs).min_element().clamp(0.2, 4.0)
 }
 
-fn setup(mut commands: Commands) {
-    let framed = (BackgroundColor(glass()), BorderColor::from(gold()));
-    commands.spawn((
-        Dialogue,
-        Visibility::Hidden,
-        GlobalZIndex(40),
-        low_row(48.0),
-        children![(
-            framed,
-            Node { width: percent(92), max_width: px(640), padding: UiRect::axes(px(24), px(20)), border: UiRect::all(px(1)), flex_direction: FlexDirection::Column, ..default() },
-            children![
-                (Speaker, Text::new(""), bold(13.0), TextColor(gold()), Node { margin: UiRect::bottom(px(8)), ..default() }),
-                (Line, words("", 16.0, Color::srgb(0.965, 0.949, 1.0)), Node { margin: UiRect::bottom(px(16)), ..default() }),
-                (
-                    Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() },
-                    children![
-                        (Progress, words("", 13.0, muted())),
-                        (Node { column_gap: px(8), ..default() }, children![button(Act::CloseDialogue, "Close (Esc)", false), button(Act::Next, "Next (E)", true)]),
-                    ],
-                ),
-            ],
-        )],
-    ));
-}
-
 fn hear_game(
     mut events: MessageReader<ToUi>,
-    lore: Res<Assets<Lore>>,
-    handles: Option<Res<AreaHandles>>,
     mut panel: ResMut<Panel>,
     mut menu: ResMut<Menu>,
-    mut tell: MessageWriter<Tell>,
 ) {
     for event in events.read() {
         match event {
-            ToUi::Interact { id } => {
-                let entry = handles.as_ref().and_then(|h| lore.get(&h.lore)).and_then(|l| l.interactables.get(id));
-                match entry {
-                    Some(entry) if entry.lines.is_empty() => {
-                        tell.write(Tell("The gallery is only in the browser for now".into()));
-                    }
-                    Some(entry) => *panel = Panel::Talking { entry: entry.clone(), line: 0 },
-                    None => {}
-                }
-            }
             ToUi::Failed { message } => *panel = Panel::Failed(message.clone()),
             ToUi::Arriving { .. } => *panel = Panel::Arriving,
             // `MINDTIDE_OPEN=menu`: to measure what the menu costs. `graphics`, or any other: that page of it, for a picture.
@@ -249,7 +199,6 @@ fn press_keys(
     mut focus: MessageReader<WindowFocused>,
     mut panel: ResMut<Panel>,
     mut kept: ResMut<Kept>,
-    mut was_talking: Local<bool>,
     mut heading: ResMut<Heading>,
     mut menu: ResMut<Menu>,
     mut soon: ResMut<Soon>,
@@ -300,9 +249,6 @@ fn press_keys(
         Panel::Paused if escape => asked.push(Act::Resume),
         Panel::Person if escape => *panel = Panel::None,
         Panel::Picture if escape || mouse.just_pressed(MouseButton::Left) => *panel = Panel::Paused,
-        Panel::Talking { .. } if escape => asked.push(Act::CloseDialogue),
-        // The key press that opened the dialogue must not also advance it.
-        Panel::Talking { .. } if *was_talking && keys.any_just_pressed([KeyCode::KeyE, KeyCode::Enter]) => asked.push(Act::Next),
         _ => {}
     }
     for act in asked {
@@ -312,13 +258,6 @@ fn press_keys(
             (Act::BackToStart, Panel::Paused) => {
                 game.write(ToGame::ReturnToSpawn);
                 *panel = Panel::None;
-            }
-            (Act::CloseDialogue, Panel::Talking { .. }) => *panel = Panel::None,
-            (Act::Next, Panel::Talking { entry, line }) => {
-                *line += 1;
-                if *line >= entry.lines.len() {
-                    *panel = Panel::None;
-                }
             }
             (Act::Bookmark, Panel::Paused) => {
                 game.write(ToGame::Bookmark);
@@ -331,7 +270,6 @@ fn press_keys(
             _ => {}
         }
     }
-    *was_talking = matches!(*panel, Panel::Talking { .. });
 }
 
 /// Asked for, and opened a moment later: what one sees is photographed first, for whoever reads
@@ -362,21 +300,10 @@ fn open_soon(mut commands: Commands, mut soon: ResMut<Soon>, mut panel: ResMut<P
 fn show(
     panel: Res<Panel>,
     mut open: ResMut<PanelOpen>,
-    mut dialogue: Single<&mut Visibility, With<Dialogue>>,
-    mut texts: ParamSet<(Single<&mut Text, With<Speaker>>, Single<&mut Text, With<Line>>, Single<&mut Text, With<Progress>>)>,
 ) {
     let is_open = !matches!(*panel, Panel::None);
     if open.0 != is_open {
         open.0 = is_open;
-    }
-    let seen = |yes: bool| if yes { Visibility::Inherited } else { Visibility::Hidden };
-    dialogue.set_if_neq(seen(matches!(*panel, Panel::Talking { .. })));
-    if let Panel::Talking { entry, line } = &*panel
-        && panel.is_changed()
-    {
-        texts.p0().set_if_neq(Text(entry.speaker.to_uppercase()));
-        texts.p1().set_if_neq(Text(entry.lines.get(*line).cloned().unwrap_or_default()));
-        texts.p2().set_if_neq(Text(format!("{} / {}", line + 1, entry.lines.len())));
     }
 }
 
@@ -423,10 +350,6 @@ mod tests {
         keys.clear();
     }
 
-    fn talk(lines: usize) -> Panel {
-        Panel::Talking { entry: LoreEntry { speaker: "Mara".into(), lines: vec!["so".into(); lines] }, line: 0 }
-    }
-
     #[test]
     fn letters_grow_only_on_large_screens() {
         let sizes = [(1280.0, 720.0), (1920.0, 1080.0), (2560.0, 1440.0), (3840.0, 2160.0), (1080.0, 1920.0), (3440.0, 1440.0), (0.0, 0.0)];
@@ -458,20 +381,8 @@ mod tests {
     }
 
     #[test]
-    fn the_e_that_begins_a_talk_does_not_skip_its_first_line() {
-        let mut app = game();
-        app.insert_resource(talk(2));
-        tap(&mut app, KeyCode::KeyE);
-        assert!(matches!(app.world().resource(), Panel::Talking { line: 0, .. }));
-        tap(&mut app, KeyCode::KeyE);
-        assert!(matches!(app.world().resource(), Panel::Talking { line: 1, .. }));
-        tap(&mut app, KeyCode::KeyE);
-        assert!(matches!(app.world().resource(), Panel::None));
-    }
-
-    #[test]
     fn whatever_is_open_f10_leaves_and_f11_changes_the_window() {
-        for panel in [Panel::Arriving, Panel::None, Panel::Paused, Panel::Note, Panel::Console, Panel::Claude, Panel::Picture, Panel::Person, talk(1), Panel::Failed("broken".into())] {
+        for panel in [Panel::Arriving, Panel::None, Panel::Paused, Panel::Note, Panel::Console, Panel::Claude, Panel::Picture, Panel::Person, Panel::Failed("broken".into())] {
             let mut app = game();
             app.insert_resource(panel);
             for key_code in [KeyCode::F11, KeyCode::F10] {

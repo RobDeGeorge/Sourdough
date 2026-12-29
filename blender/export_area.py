@@ -143,11 +143,10 @@ def read_things():
             facing = o.matrix_world.to_3x3() @ Vector((0, 1, 0))
             facing.z = 0
             out["seats"].append({"pos": game(at), "facing": game(facing.normalized()), "wide": round(float(o.get("wide", 0.0)), 2)})
-        else:
+        elif kind == "door":  # "interact" was for pages to read; the game has no words to show (note 71)
             entry = {"id": tag(o, "id"), "pos": game(at), "radius": round(float(tag(o, "radius", 2.5)), 2)}
-            if kind == "door":
-                entry["to"] = tag(o, "to")
-                entry["at"] = o.get("at", "start")
+            entry["to"] = tag(o, "to")
+            entry["at"] = o.get("at", "start")
             out["interactables"].append(entry)
     return out
 
@@ -212,14 +211,11 @@ def check(area_id, out, glb_names):
         problems.append(f'two things share the id "{repeated}"')
 
     folder = AREAS / area_id
-    for name in ("area.json", "lore.json"):
+    for name in ("area.json", "places.json"):
         if not (folder / name).is_file():
             problems.append(f"{folder / name} is missing")
             return
-    said = json.loads((folder / "lore.json").read_text())["interactables"]
     for i in out["interactables"]:
-        if i["id"] not in said:
-            problems.append(f'"{i["id"]}" has no entry in {area_id}/lore.json')
         if "to" in i:
             target = AREAS / str(i["to"]) / "layout.json"
             if i["to"] == area_id:
@@ -233,8 +229,6 @@ def check(area_id, out, glb_names):
                 warnings.append(f'door "{i["id"]}": "{i["to"]}" is not exported yet, so not checked')
             elif i["at"] not in spawns:
                 problems.append(f'door "{i["id"]}": "{i["to"]}" has no spawn "{i["at"]}"')
-    for spare in sorted(set(said) - set(ids)):
-        warnings.append(f'lore.json talks about "{spare}", which is not in the scene')
 
     lights = len(out["lights"]) + len(out["beacons"])
     if lights > MAX_LAMPS:

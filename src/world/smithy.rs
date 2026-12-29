@@ -15,7 +15,7 @@ use super::lights::FIRELIT;
 use super::origin::Origin;
 use super::painted::Painted;
 use super::yard;
-use crate::area::{AreaHandles, CurrentArea, InArea, Lore};
+use crate::area::{AreaHandles, CurrentArea, InArea, Places};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
 
@@ -73,7 +73,7 @@ fn set_up(
     coming: Res<Coming>,
     assets: Res<AssetServer>,
     (land, plans, origin): (Res<Land>, Res<Assets<Plan>>, Res<Origin>),
-    (handles, lore): (Res<AreaHandles>, Res<Assets<Lore>>),
+    (handles, named): (Res<AreaHandles>, Res<Assets<Places>>),
     area: Res<CurrentArea>,
     (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
     (meshes, looks): (Res<Assets<Mesh>>, Res<Assets<StandardMaterial>>),
@@ -82,9 +82,9 @@ fn set_up(
     if !assets.is_loaded_with_dependencies(&coming.0) {
         return;
     }
-    let (Some(gltf), Some(plan), Some(lore)) = (gltfs.get(&coming.0), plans.get(&land.plan), lore.get(&handles.lore)) else { return };
+    let (Some(gltf), Some(plan), Some(named)) = (gltfs.get(&coming.0), plans.get(&land.plan), named.get(&handles.places)) else { return };
     commands.remove_resource::<Coming>();
-    let Some((at, place)) = yard::stands(plan, lore, &origin) else { return };
+    let Some((at, place)) = yard::stands(plan, named, &origin) else { return };
 
     let paints = yard::paints(MODEL, gltf, &assets, &looks, &mut painted, &area);
     let ember = gltf.named_materials.get("Smithy_Ember").and_then(|m| paints.get(&m.id())).cloned();

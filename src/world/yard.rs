@@ -16,7 +16,7 @@ use super::origin::Origin;
 use super::painted::{LandPaint, Painted, dressed};
 use super::slates;
 use super::tiles::{Land, Plan};
-use crate::area::{AreaHandles, CurrentArea, InArea, Lore, SolidDef};
+use crate::area::{AreaHandles, CurrentArea, InArea, Places, SolidDef};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
 
@@ -121,8 +121,8 @@ pub(super) fn paints(
 }
 
 /// The middle of the yard on the land, and in the world as it is now.
-pub(super) fn stands(plan: &Plan, lore: &Lore, origin: &Origin) -> Option<(Vec2, Vec3)> {
-    let (at, spot) = (plan.place(PLACE)?, lore.places.get(CALLED)?);
+pub(super) fn stands(plan: &Plan, named: &Places, origin: &Origin) -> Option<(Vec2, Vec3)> {
+    let (at, spot) = (plan.place(PLACE)?, named.places.get(CALLED)?);
     let middle = origin.here(IVec2::ZERO);
     // set_in.py has whoever goes there look at a point one metre above the middle.
     Some((at, Vec3::new(at.x + middle.x, spot.target[1] - 1.0, at.y + middle.y)))
@@ -133,7 +133,7 @@ fn set_up(
     model: Res<Model>,
     assets: Res<AssetServer>,
     (land, plans, origin): (Res<Land>, Res<Assets<Plan>>, Res<Origin>),
-    (handles, lore): (Res<AreaHandles>, Res<Assets<Lore>>),
+    (handles, named): (Res<AreaHandles>, Res<Assets<Places>>),
     area: Res<CurrentArea>,
     (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
     (mut meshes, looks): (ResMut<Assets<Mesh>>, Res<Assets<StandardMaterial>>),
@@ -142,9 +142,9 @@ fn set_up(
     if !assets.is_loaded_with_dependencies(&model.0) {
         return;
     }
-    let (Some(gltf), Some(plan), Some(lore)) = (gltfs.get(&model.0), plans.get(&land.plan), lore.get(&handles.lore)) else { return };
+    let (Some(gltf), Some(plan), Some(named)) = (gltfs.get(&model.0), plans.get(&land.plan), named.get(&handles.places)) else { return };
     commands.remove_resource::<Model>();
-    let Some((at, place)) = stands(plan, lore, &origin) else {
+    let Some((at, place)) = stands(plan, named, &origin) else {
         warn!("no {PLACE} on this land, so no yard");
         return;
     };

@@ -19,7 +19,7 @@ use super::painted::Painted;
 use super::tiles::{Land, Plan, Raw};
 use super::yard;
 use super::{Burst, Struck, pseudo_rand};
-use crate::area::{AreaHandles, CurrentArea, InArea, Lore};
+use crate::area::{AreaHandles, CurrentArea, InArea, Places};
 use crate::messages::ToUi;
 use crate::player::PlayerCamera;
 use crate::player::motion::LOOSE;
@@ -255,7 +255,7 @@ fn stand(
     mut coming: ResMut<Coming>,
     assets: Res<AssetServer>,
     (land, plans, raws, origin): (Res<Land>, Res<Assets<Plan>>, Res<Assets<Raw>>, Res<Origin>),
-    (handles, lore): (Res<AreaHandles>, Res<Assets<Lore>>),
+    (handles, named): (Res<AreaHandles>, Res<Assets<Places>>),
     (area, state, mut bays): (Res<CurrentArea>, Res<State<AppState>>, ResMut<Bays>),
     (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
     (meshes, looks): (Res<Assets<Mesh>>, Res<Assets<StandardMaterial>>),
@@ -267,11 +267,11 @@ fn stand(
     if coming.1 && bays.0.is_empty() || !assets.is_loaded_with_dependencies(&coming.0) {
         return;
     }
-    let (Some(gltf), Some(plan), Some(lore)) = (gltfs.get(&coming.0), plans.get(&land.plan), lore.get(&handles.lore)) else { return };
+    let (Some(gltf), Some(plan), Some(named)) = (gltfs.get(&coming.0), plans.get(&land.plan), named.get(&handles.places)) else { return };
     // The land comes in pieces and the laboratory when it is ready, before them or after: each stands as soon as its place is there.
     let mut spots: Vec<Transform> = vec![];
     if !coming.1 {
-        if let (Some(at), Some(from)) = (plan.place(PLACE), lore.places.get(PLACE)) {
+        if let (Some(at), Some(from)) = (plan.place(PLACE), named.places.get(PLACE)) {
             let off = origin.here(IVec2::ZERO);
             // They look at whoever comes to the place.
             let ahead = (Vec2::new(from.pos[0], from.pos[2]) - at).normalize_or(Vec2::NEG_Y);

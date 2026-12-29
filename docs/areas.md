@@ -7,7 +7,7 @@ An area is one place in the world, such as Twinmoon Cove.
 | `blender/areas/<id>.blend` | you, in Blender. The master for what is built. |
 | `blender/land/<id>.py` | you: the recipe for its ground, sea and plants. See `land.md`. |
 | `assets/areas/<id>/area.json` | you: name, water level (`null` for no sea), how far from the edge to stop the player, and `look`: any colour or air setting in `Look` (`src/area.rs`) you want different from the usual dusk. It is how the place looks at 19:00; the other hours are in `src/world/day.rs` |
-| `assets/areas/<id>/lore.json` | you: what people and things say |
+| `assets/areas/<id>/places.json` | you: named spots, for `tp` in the console and "near the porch" on a note |
 | `assets/areas/<id>/scene.glb`, `layout.json` | `scripts/mt export <id>`. Do not edit. |
 
 ## Changing an area
@@ -52,7 +52,6 @@ user) for that alone: the barrels, the crates and the deck of the dock. Whatever
 | `spawn` | an empty, green arrow facing the way the player looks | `id`; every area needs `start` |
 | `light` | a point light | `embers` (above 0 makes it a fire: flames, smoke, and this much sparking), `flicker` (0 steady, 1 flame) |
 | `beacon` | anything, at the lamp | |
-| `interact` | an empty | `id` (its entry in `lore.json`), `radius` in metres |
 | `seat` | an empty on the seat, green arrow the way you look out | `wide`: metres you can sit along it |
 | `door` | an empty | `id`, `radius`, `to` (area), `at` (spawn there, usually `start`) |
 

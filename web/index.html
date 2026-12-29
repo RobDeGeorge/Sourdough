@@ -1077,7 +1077,7 @@
       loader.style.opacity = '1';
       loader.dataset.hidden = '';
       loaderStatus.textContent = 'Building the world…';
-      const lore = await fetch(`${files}/areas/${id}/lore.json`, { cache: 'no-cache' }).catch(() => null);
+      const lore = await fetch(`${files}/areas/${id}/places.json`, { cache: 'no-cache' }).catch(() => null);
       if (lore?.ok && areaId === id) loreData = await lore.json();
     }
 
