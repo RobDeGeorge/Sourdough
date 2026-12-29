@@ -72,9 +72,9 @@ const UP: [(f32, Vec3); 5] = [
 
 /// The lamp's own shadows, and what throws them: nobody's eye sees this layer. The light is on `FIRELIT` too, or no eye would see it.
 const LAMPLIT: RenderLayers = RenderLayers::layer(12);
-/// On a barrel beside the ladder.
 /// The floor is uneven, and lower than `FLOOR` where they stand.
 const SUNK: f32 = -0.035;
+/// The lamp stands on the first.
 const BARRELS: [(&str, Vec3, f32, bool); 6] = [
     ("Porch_Barrel", Vec3::new(-1.45, SUNK, 0.96), 0.4, false),
     ("Dock_Barrel_1", Vec3::new(-1.20, SUNK, 1.98), 2.1, false),

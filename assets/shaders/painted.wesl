@@ -134,7 +134,7 @@ const CELLAR_BACK: f32 = 2.1;
 const CELLAR_LAMP: vec3<f32> = vec3<f32>(-1.45, -2.4, 0.96);
 const CELLAR_HATCH: f32 = 1.2;
 // And how much of it hangs in the werewolf's fur.
-const CELLAR_EDGE: f32 = 0.10;
+const CELLAR_EDGE: f32 = 0.26;
 
 // Every lamp that stays put, with the shadows of whatever stays put round it.
 // A lantern somebody put down counts too: `feel_around` in hand_lamp.rs.
@@ -2368,7 +2368,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         @if(VERTEX_COLORS) {
             // Fur is dark at the roots and pale at the tips. Where all light is even, as under the ground, that is all one
             // sees of it, and it looks like gravel: there one hair is much like the next.
-            if indoors == 6 && surface.kind.w == 13.0 { body *= mix(1.0, 0.17 / max(dot(in.color.rgb, vec3<f32>(0.333)), 0.03), 0.75); }
+            if indoors == 6 && surface.kind.w == 13.0 && (pbr.material.flags & STANDARD_MATERIAL_FLAGS_ALPHA_MODE_RESERVED_BITS) == STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK {
+                // His face has a paint of its own, and keeps it.
+                body *= 0.55 * pow(0.17 / max(dot(in.color.rgb, vec3<f32>(0.333)), 0.03), 0.6);
+            }
         }
         var fill: vec3<f32>;
         if indoors == 6 {
