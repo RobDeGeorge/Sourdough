@@ -133,11 +133,11 @@ fn hang(
 ) {
     let on = switches.on("own_body");
     for (e, old) in &was {
-        // What could be seen stays until the new one can; what never was goes at once.
-        if on && shown.whole && !old {
-            commands.entity(e).insert(Old);
-        } else if !(on && old) {
+        // What could be seen until now stays until the new one can: of the last two, one. What never was goes at once.
+        if !on || old == shown.whole {
             commands.entity(e).despawn();
+        } else if !old {
+            commands.entity(e).insert(Old);
         }
     }
     *shown = Shown { whole: false, arms: on && shown.arms };
