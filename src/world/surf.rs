@@ -342,13 +342,13 @@ fn split(mesh: &mut Mesh, all: &mut Vec<[f32; 5]>) {
     mesh.insert_indices(Indices::U32(faces));
 }
 
-/// The twin of `wave` in ocean.wesl. It leaves out the thin sheet on the sand,
-/// which floats nothing.
 /// How big the wave of that number is at a place.
 fn size(p: Vec2, n: f32) -> f32 {
     (0.80 + 0.14 * (n * 1.7).sin() + 0.12 * (n * 4.1 + 1.0).sin()) * (0.86 + 0.14 * (p.x * 0.23 + n * 2.1).sin() * (p.y * 0.19 - n * 1.3).sin())
 }
 
+/// The twin of `wave` in ocean.wesl. It leaves out the thin sheet on the sand,
+/// which floats nothing.
 fn wave(p: Vec2, deep: f32, late: f32, open: f32, t: f32) -> f32 {
     let beat = (t - late) / PERIOD;
     let n = (beat + 0.5).floor();

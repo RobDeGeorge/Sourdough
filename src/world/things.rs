@@ -23,9 +23,10 @@ use super::lights::{FarShade, SHADOW_ONLY};
 use super::origin::Origin;
 use super::painted::{Painted, PaintedLight};
 use super::tiles::Firm;
+use super::tiles::brush::{Moved, Stroke};
 use super::yard;
 use crate::area::{CurrentArea, InArea, SolidDef};
-use crate::messages::ToGame;
+use crate::messages::{ToGame, ToUi};
 use crate::player::Player;
 use crate::player::motion::{BODY_RADIUS, Motion};
 use crate::recipes::{Recipe, read};
@@ -199,6 +200,8 @@ pub struct Put {
     path: String,
     /// How high its foot is; nobody knows before the ground there has come.
     foot: Option<f32>,
+    /// How far the ground took it along since the hand began.
+    raised: f32,
     /// What stops people, as the model has it, and where that is in it.
     shapes: Vec<(Collider, Transform)>,
     /// The same in the world, once nobody is in the way.
@@ -233,13 +236,13 @@ impl Plugin for ThingsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Placed>()
             .add_systems(OnEnter(AppState::Building), begin)
-            .add_systems(Update, (listen, (sort_out, arrive, settle, harden).chain().run_if(in_state(AppState::Playing))).chain())
+            .add_systems(Update, (listen, (go_along.after(super::tiles::brush::paint), sort_out, arrive, settle, harden).chain().run_if(in_state(AppState::Playing))).chain())
             .add_systems(Update, burn.run_if(in_state(AppState::Playing)).run_if(resource_exists::<Now>).run_if(any_with_component::<Flame>));
     }
 }
 
 /// What the game was shipped with. A file that cannot be read is told of, and nothing stands.
-fn shipped(area: &str) -> HashMap<String, Value> {
+pub(super) fn shipped(area: &str) -> HashMap<String, Value> {
     let path = assets_folder().join("things/placed").join(format!("{area}.json"));
     let Ok(text) = std::fs::read(&path) else { return default() };
     serde_json::from_slice(&text).unwrap_or_else(|err| {
@@ -278,6 +281,58 @@ fn listen(mut messages: MessageReader<ToGame>, mut all: ResMut<Placed>, area: Op
     }
 }
 
+/// What stands on land that rises or sinks goes along. When the hand lets go, the new heights go to kora with the stroke, so that
+/// one undo takes back both.
+fn go_along(
+    origin: Res<Origin>,
+    area: Res<CurrentArea>,
+    mut all: ResMut<Placed>,
+    (mut moved, mut strokes): (MessageReader<Moved>, MessageReader<Stroke>),
+    mut things: Query<(&mut Put, &mut Transform)>,
+    mut shells: Query<&mut Transform, (With<Shell>, Without<Put>)>,
+    mut ui: MessageWriter<ToUi>,
+) {
+    let off = origin.here(IVec2::ZERO);
+    for m in moved.read() {
+        for (mut put, mut at) in &mut things {
+            // By the list: that tells the heights of those that have one.
+            if !m.hand && put.thing.high.is_some() {
+                continue;
+            }
+            let (Some(foot), Some((by, now))) = (put.foot, m.at(at.translation.xz() - off)) else { continue };
+            // What lies deep under it is in a cave.
+            if foot < now - by - 1.5 * put.thing.size.max(1.0) {
+                continue;
+            }
+            // Not a change of the thing itself.
+            let put = put.bypass_change_detection();
+            (put.foot, put.raised) = (Some(foot + by), put.raised + by);
+            at.translation.y = foot + by;
+            for shell in &put.shells {
+                if let Ok(mut shell) = shells.get_mut(*shell) {
+                    shell.translation.y += by;
+                }
+            }
+        }
+    }
+    for Stroke(name, words) in strokes.read() {
+        let mut set = HashMap::from([(name.clone(), words.clone())]);
+        for (mut put, _) in &mut things {
+            let put = put.bypass_change_detection();
+            let raised = std::mem::take(&mut put.raised);
+            let Some(high) = put.thing.high.filter(|_| raised.abs() > 0.0005) else { continue };
+            put.thing.high = Some(((high + raised) * 1000.0).round() / 1000.0);
+            put.foot = put.thing.high;
+            if let Some(thing) = all.wanted.get_mut(&put.name) {
+                thing.high = put.thing.high;
+                set.insert(put.name.clone(), serde_json::to_value(&*thing).unwrap_or_default());
+            }
+        }
+        all.look_again();
+        ui.write(ToUi::Shaped { area: area.id.clone(), set: set.into_iter().collect() });
+    }
+}
+
 /// What is no longer wanted goes, what changed is changed, and what is new is sent for.
 fn sort_out(mut commands: Commands, mut all: ResMut<Placed>, assets: Res<AssetServer>, mut standing: Query<(Entity, &mut Put)>) {
     if !all.stale {
@@ -299,7 +354,7 @@ fn sort_out(mut commands: Commands, mut all: ResMut<Placed>, assets: Res<AssetSe
         if put.thing != thing {
             clear(&mut commands, &mut put);
             // Another model takes its place when it has come; until then the old one does what the new one is told.
-            (put.foot, put.thing) = (thing.high, thing);
+            (put.foot, put.thing, put.raised) = (thing.high, thing, 0.0);
         }
     }
     let mut names: Vec<String> = all.wanted.keys().cloned().chain(all.carried.iter().map(|c| c.0.clone())).filter(|n| !there.contains(n)).collect();
@@ -377,7 +432,7 @@ fn arrive(
         paints
     }).clone();
     let root = commands.spawn((InArea, Name::new(format!("Thing_{name}")), Transform::default(), Visibility::Hidden)).id();
-    let mut put = Put { name: name.clone(), foot: thing.high, thing, path, shapes: vec![], shells: vec![], weight: 0, reach: [Vec3::INFINITY, Vec3::NEG_INFINITY] };
+    let mut put = Put { name: name.clone(), foot: thing.high, thing, path, raised: 0.0, shapes: vec![], shells: vec![], weight: 0, reach: [Vec3::INFINITY, Vec3::NEG_INFINITY] };
     let names: HashSet<&str> = gltf.nodes.iter().filter_map(|n| nodes.get(n)).map(|n| n.name.as_str()).collect();
     let (mut lit, mut pieces) = (None, 0);
     for (node, place) in all_nodes(gltf, &nodes) {

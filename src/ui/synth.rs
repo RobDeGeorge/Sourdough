@@ -9,7 +9,7 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use super::nature::{Foot, Nature, Steady, Takes};
+use super::nature::{FADES, Foot, GONE, Nature, Steady, Takes};
 use web_audio_api::context::BaseAudioContext;
 use web_audio_api::node::{AudioBufferSourceNode, AudioNode, AudioScheduledSourceNode, BiquadFilterNode, BiquadFilterType, DistanceModelType, GainNode, OscillatorNode, OscillatorType, PannerNode, PanningModelType};
 use web_audio_api::{AudioBuffer, AudioParam};
@@ -168,6 +168,8 @@ pub struct Synth<C: BaseAudioContext> {
     nature: Option<Nature>,
     voices: Option<wild_sound::Voices>,
     pub(super) its: HashMap<&'static str, Steady>,
+    /// Those just switched off, and when they may go: `Steady::fades`.
+    fading: (Vec<(f64, Nature)>, Vec<(f64, Steady)>),
     /// Beds that can be the engine's: where its voice goes in, and all that ours is made of.
     parts: HashMap<&'static str, (Rc<GainNode>, Rc<GainNode>)>,
     pan: Option<AudioParam>,
@@ -387,6 +389,7 @@ impl<C: BaseAudioContext> Synth<C> {
             nature: None,
             voices: None,
             its: HashMap::new(),
+            fading: Default::default(),
             parts: HashMap::new(),
             fire: Rc::new(fire),
             pan: None,
@@ -901,7 +904,10 @@ impl<C: BaseAudioContext> Synth<C> {
         }
         self.takes = takes;
         if takes.mixer() != self.nature.is_some() {
-            self.nature = None;
+            if let Some(old) = self.nature.take() {
+                old.fades(self.now);
+                self.fading.0.push((self.now + GONE, old));
+            }
             if takes.mixer() {
                 let seed = self.seed();
                 self.nature = Nature::new(&self.ctx, &self.out, seed).inspect_err(|e| bevy::log::error!("the sound engine: {e}; ours goes on")).ok();
@@ -925,13 +931,16 @@ impl<C: BaseAudioContext> Synth<C> {
             // Fresh water has no bed before one comes near some.
             let Some((into, ours)) = self.parts.get(name) else { continue };
             if !wanted {
-                self.its.remove(name);
+                if let Some(old) = self.its.remove(name) {
+                    old.fades(self.now);
+                    self.fading.1.push((self.now + GONE, old));
+                }
             } else if !self.its.contains_key(name)
                 && let Some(it) = self.voices.as_ref().and_then(|v| Steady::new(&self.ctx, v, kind, self.seed(), loud, &**into))
             {
                 self.its.insert(name, it);
             }
-            ours.gain().set_target_at_time(if self.its.contains_key(name) { 0.0 } else { 1.0 }, self.now, 0.2);
+            ours.gain().set_target_at_time(if self.its.contains_key(name) { 0.0 } else { 1.0 }, self.now, FADES);
         }
     }
 
@@ -970,6 +979,8 @@ impl<C: BaseAudioContext> Synth<C> {
     }
 
     pub fn air(&mut self, mut a: Air) {
+        self.fading.0.retain(|(until, _)| *until > self.now);
+        self.fading.1.retain(|(until, _)| *until > self.now);
         if let Some(nature) = &mut self.nature {
             let its = self.takes;
             nature.air(&a, its, self.hollow, |name| times(&self.told, name));

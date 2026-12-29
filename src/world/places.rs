@@ -90,6 +90,13 @@ const TOGETHER: [usize; 5] = [9, 13, 6, 11, 8];
 const BARE: f32 = 1.3;
 const SLABS: [&str; 5] = ["Path_Step_A", "Path_Step_D", "Path_Step_B", "Path_Step_E", "Path_Step_C"];
 
+/// Where any of it stands, x and z, and how far round that.
+pub fn built() -> impl Iterator<Item = (Vec2, f32)> {
+    let walk = (0..=17).map(|k| (Vec2::new(WALK.0, WALK.1[0] + k as f32 * 2.0), 2.0));
+    let steps = (0..=5).map(|k| (Vec2::new(EDGE.x - k as f32 * 3.5, EDGE.z), 4.0));
+    THINGS.iter().map(|t| (Vec2::from(t.at), 3.0)).chain(walk).chain(steps).chain(CLIMB.iter().map(|p| (Vec2::from(*p), 2.0)))
+}
+
 pub struct PlacesPlugin;
 
 impl Plugin for PlacesPlugin {

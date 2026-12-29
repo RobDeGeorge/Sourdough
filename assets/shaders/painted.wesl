@@ -44,6 +44,22 @@ const LAB_LIGHT: f32 = 3.0;           // the light kept in the laboratory's vert
 const FAR_BARK_GREY: vec3<f32> = vec3<f32>(1.10, 1.28, 1.42);  // what turns the brown grey in places
 @if(SEA_BED) @group(constants::MATERIAL_BIND_GROUP) @binding(103) var ripples: texture_2d<f32>;
 
+// How far the ground under a plant has moved since it grew, in metres: two points to a metre, and it begins again after
+// its last one. src/world/tiles/lifted.rs.
+@if(LIFTED) @group(constants::MATERIAL_BIND_GROUP) @binding(104) var lifted: texture_2d<f32>;
+@if(LIFTED)
+fn lift_of(point: vec2<i32>) -> f32 {
+    let side = vec2<i32>(textureDimensions(lifted));
+    return textureLoad(lifted, ((point % side) + side) % side, 0).r;
+}
+@if(LIFTED)
+fn lift_at(p: vec2<f32>) -> f32 {
+    let at = vec2<f32>(p.x, -p.y) * 2.0;
+    let i = vec2<i32>(floor(at));
+    let f = fract(at);
+    return mix(mix(lift_of(i), lift_of(i + vec2<i32>(1, 0)), f.x), mix(lift_of(i + vec2<i32>(0, 1)), lift_of(i + vec2<i32>(1, 1)), f.x), f.y);
+}
+
 // What stirred water does to the light that came in at `entry` and falls `under` metres
 // below: by how much its net is pushed aside, and how much of it is gathered here.
 // A ray is bent by a quarter of the surface's slope (1 - 1/1.333), so it lands aside by that
@@ -254,6 +270,8 @@ fn vertex(raw: Vertex) -> VertexOutput {
     let model = mesh_functions::get_world_from_local(raw.instance_index);
     out.world_normal = mesh_functions::mesh_normal_local_to_world(v.normal, raw.instance_index);
     out.world_position = mesh_functions::mesh_position_local_to_world(model, vec4<f32>(v.position, 1.0));
+    @if(LIFTED)
+    out.world_position.y += lift_at(placed(out.world_position.xyz).xz);
     @if(VERTEX_COLORS)
     out.color = v.color;
     @if(VERTEX_COLORS) {

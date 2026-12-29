@@ -18,6 +18,7 @@ use super::net::{Failed, Heard, Net};
 use super::{Panel, keep, unattended};
 use crate::messages::{ToGame, ToUi};
 use crate::world::placing::Shown;
+use crate::world::tiles::brush::{GROUND, Kind};
 use crate::world::things::{Thing, plain};
 
 type Things = HashMap<String, Value>;
@@ -44,6 +45,7 @@ struct Change {
     /// Whole things by name, null for one that is gone. Empty: undo, or save.
     #[serde(default)]
     set: Things,
+    /// Whatever was last, whoever did it: only a game from before 28 December asks for that, and its list may still wait.
     #[serde(default)]
     undo: bool,
     #[serde(default)]
@@ -81,6 +83,61 @@ struct Book {
     changed: bool,
     #[serde(skip)]
     count: u32,
+    /// What was done by hand since the game began, and what Z took back of it. Not kept: another start begins anew.
+    #[serde(skip)]
+    done: Vec<Done>,
+    #[serde(skip)]
+    back: Vec<Done>,
+}
+
+/// One change by hand: every thing in it as it was before and as it is since. Null is none.
+#[derive(Clone, Debug)]
+struct Done {
+    area: String,
+    was: Things,
+    is: Things,
+}
+
+/// Whether two say the same thing. Kora leaves out what is as usual, and numbers come back a little rounded.
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(a), Value::Number(b)) => a.as_f64().zip(b.as_f64()).is_some_and(|(a, b)| (a - b).abs() < 0.002),
+        (Value::Array(a), Value::Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b)),
+        (Value::Object(a), Value::Object(b)) if a.contains_key("model") && b.contains_key("model") => {
+            // As the game reads them: what is left out is as usual.
+            let read = |v: &serde_json::Map<String, Value>| crate::recipes::read::<Thing>(&Value::Object(v.clone())).0;
+            let near = |a: f32, b: f32| (a - b).abs() < 0.002;
+            let (a, b) = (read(a), read(b));
+            let turned = (a.turn - b.turn).rem_euclid(360.0);
+            let high = match (a.high, b.high) {
+                (Some(a), Some(b)) => near(a, b),
+                (a, b) => a == b,
+            };
+            a.model == b.model && a.solid == b.solid && near(a.at[0], b.at[0]) && near(a.at[1], b.at[1]) && near(a.size, b.size) && high && turned.min(360.0 - turned) < 0.01
+        }
+        (Value::Object(a), Value::Object(b)) => a.len() == b.len() && a.iter().all(|(k, v)| b.get(k).is_some_and(|w| same(v, w))),
+        _ => a == b,
+    }
+}
+
+/// What the player reads: `barrel_g1` is a barrel.
+fn called(names: &[&String]) -> String {
+    if names.iter().any(|n| n.starts_with(GROUND)) {
+        // What stood there went along with it.
+        return "one stroke of the ground".into();
+    }
+    let mut names: Vec<String> = names
+        .iter()
+        .map(|n| {
+            let short = n.rsplit_once('_').filter(|(_, end)| end.trim_start_matches('g').bytes().all(|b| b.is_ascii_digit())).map_or(n.as_str(), |(name, _)| name);
+            short.replace('_', " ")
+        })
+        .collect();
+    names.sort();
+    match names.len() {
+        0..=3 => names.join(", "),
+        many => format!("{}, {} and {} more", names[0], names[1], many - 2),
+    }
 }
 
 impl Book {
@@ -112,6 +169,43 @@ impl Book {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
         self.waiting.push(Change { id: format!("game-{now}-{}-{}", std::process::id(), self.count), area: area.into(), set, undo, save });
         self.changed = true;
+    }
+
+    fn now(&self, area: &str, name: &str) -> Value {
+        self.all().get(area).and_then(|things| things.get(name)).cloned().unwrap_or(Value::Null)
+    }
+
+    /// Changed by hand, and remembered for Z.
+    fn by_hand(&mut self, area: &str, set: Things) {
+        let was: Things = set.keys().map(|name| (name.clone(), self.now(area, name))).collect();
+        if set.iter().any(|(name, words)| !same(words, &was[name])) {
+            self.done.push(Done { area: area.into(), was, is: set.clone() });
+            // What was taken back before that belongs to another story.
+            self.back.retain(|d| d.area != area);
+        }
+        self.note(area, set, false, false);
+    }
+
+    /// Z, or with Shift: the last change by hand in this area goes back, or comes again. It is a change like any other, and
+    /// only of what still is as this player left it: what somebody else has changed since stays theirs.
+    fn turn_back(&mut self, area: &str, again: bool) -> String {
+        let (from, says, none) = if again { (&mut self.back, "Brought back", "Nothing to bring back here") } else { (&mut self.done, "Taken back", "Nothing of yours to take back here since you started") };
+        let Some(at) = from.iter().rposition(|d| d.area == area) else { return none.into() };
+        let last = from.remove(at);
+        let (left, to) = if again { (&last.was, &last.is) } else { (&last.is, &last.was) };
+        let mine: Vec<&String> = left.iter().filter(|(name, words)| same(words, &self.now(area, name))).map(|(name, _)| name).collect();
+        let all: Vec<&String> = left.keys().collect();
+        // Without its stroke, what went along with the ground stays where it is.
+        let ground = |names: &[&String]| names.iter().filter(|n| n.starts_with(GROUND)).count();
+        if mine.is_empty() || ground(&mine) < ground(&all) {
+            return format!("Left as it is: {} was changed since", called(&all));
+        }
+        let set: Things = mine.iter().map(|name| ((*name).clone(), to[*name].clone())).collect();
+        let pick = |of: &Things| mine.iter().map(|name| ((*name).clone(), of[*name].clone())).collect::<Things>();
+        let (words, kept) = (format!("{says}: {}", called(&mine)), Done { area: area.into(), was: pick(&last.was), is: pick(&last.is) });
+        if again { self.done.push(kept) } else { self.back.push(kept) }
+        self.note(area, set, false, false);
+        words
     }
 
     /// The news from kora. What it has not heard of yet stays laid over it.
@@ -179,6 +273,10 @@ impl Book {
         }
         let was: Things = serde_json::from_value(said["set"].clone()).unwrap_or_default();
         lay(&mut self.areas, said["area"].as_str().unwrap_or(&change.area), &was);
+        // One of the ground: what stood there went along with it.
+        if was.keys().any(|n| n.starts_with(GROUND)) {
+            return Some("Taken back: one stroke of the ground".into());
+        }
         let names: Vec<&String> = was.keys().collect();
         let who = match said["by"].as_str() {
             Some("game") | None => String::new(),
@@ -234,14 +332,16 @@ fn open(folder: Option<PathBuf>) -> Book {
     book
 }
 
-fn hear_game(mut events: MessageReader<ToUi>, mut book: ResMut<Book>, here: Res<super::here::Here>, net: Res<Net>) {
+fn hear_game(mut events: MessageReader<ToUi>, mut book: ResMut<Book>, mut say: MessageWriter<Tell>, here: Res<super::here::Here>, net: Res<Net>) {
     for event in events.read() {
         match event {
             ToUi::Placed { area, set } => {
                 let words = |t: &Option<Thing>| t.as_ref().and_then(|t| serde_json::to_value(t).ok()).unwrap_or(Value::Null);
-                book.note(area, set.iter().map(|(n, t)| (n.clone(), words(t))).collect(), false, false);
+                book.by_hand(area, set.iter().map(|(n, t)| (n.clone(), words(t))).collect());
             }
-            ToUi::UndoPlaced => book.note(&here.area.clone(), default(), true, false),
+            ToUi::Shaped { area, set } => book.by_hand(area, set.iter().map(|(n, w)| (n.clone(), w.clone())).collect()),
+            ToUi::UndoPlaced => _ = say.write(Tell(book.turn_back(&here.area, false))),
+            ToUi::RedoPlaced => _ = say.write(Tell(book.turn_back(&here.area, true))),
             ToUi::SavePlaced => book.note(&here.area.clone(), default(), false, true),
             ToUi::Pointed { ask, here } => {
                 let mut here = here.clone();
@@ -415,6 +515,32 @@ fn tell_panel(book: Option<Res<Book>>, mut events: MessageReader<ToUi>, panel: R
 
 fn words(now: &Shown, waiting: usize, unsaved: bool) -> [String; ROWS] {
     let mut out: [String; ROWS] = default();
+    let kept = match (waiting, unsaved) {
+        (0, false) => "saved".to_string(),
+        (0, true) => "not saved yet".into(),
+        (1, _) => "1 change waits for kora".into(),
+        (n, _) => format!("{n} changes wait for kora"),
+    };
+    if let Some((kind, wide, strokes, why)) = now.ground {
+        out[0] = format!("ground: {}", format!("{kind:?}").to_lowercase());
+        out[1] = format!("{wide:.0} m wide");
+        out[2] = match strokes {
+            0 => "nothing shaped here yet".into(),
+            1 => format!("1 stroke here, {kept}"),
+            n => format!("{n} strokes here, {kept}"),
+        };
+        let hold = match kind {
+            Kind::Raise => "Hold click  raise, with Shift lower",
+            Kind::Lower => "Hold click  lower",
+            Kind::Smooth => "Hold click  smooth the bumps",
+            Kind::Flatten => "Hold click  as high as where you begin",
+        };
+        for (line, keys) in out[3..].iter_mut().zip([hold, "Wheel       raise, smooth, flatten", "Alt+wheel   wider or narrower", "Z undo  Shift+Z redo  F5 save  G things  M leave"]) {
+            *line = keys.into();
+        }
+        out[ROWS - 2] = why.unwrap_or_default().into();
+        return out;
+    }
     match &now.thing {
         Some((name, t)) => {
             out[0] = if now.carried { format!("carrying {name}") } else { name.clone() };
@@ -425,18 +551,13 @@ fn words(now: &Shown, waiting: usize, unsaved: bool) -> [String; ROWS] {
             out[1] = format!("{} of {}, the wheel chooses", now.which[0], now.which[1]);
         }
     }
-    out[2] = format!("{} things here, {}", now.standing, match (waiting, unsaved) {
-        (0, false) => "saved".into(),
-        (0, true) => "not saved yet".into(),
-        (1, _) => "1 change waits for kora".into(),
-        (n, _) => format!("{n} changes wait for kora"),
-    });
+    out[2] = format!("{} things here, {kept}", now.standing);
     let keys: &[&str] = if now.carried {
         &["Click       put it down", "Wheel       turn it", "Shift+wheel size    Alt+wheel height", "Right click let go    X away with it"]
     } else if now.thing.is_some() {
-        &["Click       take it up", "Wheel       turn it", "Shift+wheel size    Alt+wheel height", "X away with it    E a new one", "Z undo    F5 save    M leave"]
+        &["Click       take it up", "Wheel       turn it", "Shift+wheel size    Alt+wheel height", "X away with it    E a new one", "Z undo  Shift+Z redo  F5 save  M leave"]
     } else {
-        &["E           a new one in the hand", "Z undo    F5 save    M leave"]
+        &["E           a new one in the hand", "G           the ground itself", "Z undo  Shift+Z redo  F5 save  M leave"]
     };
     for (line, keys) in out[3..].iter_mut().zip(keys) {
         *line = (*keys).into();
@@ -495,6 +616,86 @@ mod tests {
         assert_eq!(at(&book, "log_1"), Some(3.0), "kora knows what was before");
         let said = book.answered(&json!({ "rev": 10, "area": "isle", "set": { "log_1": null }, "by": "claude-9" })).unwrap();
         assert!(at(&book, "log_1").is_none() && said.contains("log_1") && said.contains("claude-9"), "{said}");
+    }
+
+    fn here(book: &Book) -> std::collections::BTreeMap<String, Value> {
+        book.all().remove("isle").unwrap_or_default().into_iter().collect()
+    }
+
+    fn started(things: Value) -> Book {
+        let mut book = Book::default();
+        book.hear(&json!({ "rev": 9, "areas": { "isle": things }, "models": {} }));
+        book
+    }
+
+    #[test]
+    fn z_leaves_what_stood_before_the_game_began() {
+        let mut book = started(json!({ "barrel_g1": { "model": "barrel", "at": [3.0, 0.0] } }));
+        let before = here(&book);
+        assert!(book.turn_back("isle", false).starts_with("Nothing"));
+        book.by_hand("isle", set("log_g2", 1.0));
+        assert_eq!(book.turn_back("isle", false), "Taken back: log");
+        assert!(book.turn_back("isle", false).starts_with("Nothing"));
+        assert_eq!(here(&book), before);
+        // Nor does another start know of the one before.
+        book.by_hand("isle", set("log_g3", 1.0));
+        let mut book: Book = serde_json::from_str(&serde_json::to_string(&book).unwrap()).unwrap();
+        assert!(book.turn_back("isle", false).starts_with("Nothing") && at(&book, "log_g3").is_some());
+    }
+
+    #[test]
+    fn z_leaves_what_others_did_and_what_is_in_another_area() {
+        let mut book = started(json!({}));
+        book.by_hand("isle", set("log_g1", 1.0));
+        book.answered(&json!({ "rev": 10 }));
+        // Somebody set down a boat, and moved the log.
+        book.hear(&json!({ "rev": 12, "areas": { "isle": { "boat_1": { "model": "boat", "at": [5.0, 0.0] }, "log_g1": { "model": "log", "at": [8.0, 0.0] } } }, "models": {} }));
+        let before = here(&book);
+        assert_eq!(book.turn_back("isle", false), "Left as it is: log was changed since");
+        assert!(book.turn_back("isle", false).starts_with("Nothing"));
+        assert_eq!(here(&book), before);
+        book.by_hand("cove", set("log_g4", 1.0));
+        assert!(book.turn_back("isle", false).starts_with("Nothing"));
+        assert_eq!((book.all()["cove"].len(), book.turn_back("cove", false).as_str()), (1, "Taken back: log"));
+    }
+
+    #[test]
+    fn z_and_then_shift_z_give_the_same_list() {
+        let mut book = started(json!({ "barrel_g1": { "model": "barrel", "at": [3.0, 0.0], "turn": 350.0, "size": 1.0 } }));
+        let mut lists = vec![here(&book)];
+        let stroke = json!({ "brush": "raise", "at": [1.0, 2.0], "wide": 8.0, "least": [0, 0], "size": [1, 1], "by": "eJw=" });
+        let moved = json!({ "model": "barrel", "at": [4.0, 0.0], "high": null, "turn": -10.0, "size": 1.0, "solid": "exactly" });
+        let raised = json!({ "model": "barrel", "at": [4.0, 0.0], "high": 2.5, "turn": -10.0, "size": 1.0, "solid": "exactly" });
+        for change in [set("log_g2", 1.0), [("barrel_g1".to_string(), moved)].into(), [(format!("{GROUND}1"), stroke), ("barrel_g1".to_string(), raised)].into(), [("log_g2".to_string(), Value::Null)].into()] {
+            book.by_hand("isle", change);
+            lists.push(here(&book));
+        }
+        for list in lists.iter().rev().skip(1) {
+            assert!(book.turn_back("isle", false).starts_with("Taken back"));
+            assert_eq!(here(&book), *list);
+        }
+        for (k, list) in lists.iter().enumerate().skip(1) {
+            let says = book.turn_back("isle", true);
+            assert_eq!(says, ["Brought back: log", "Brought back: barrel", "Brought back: one stroke of the ground", "Brought back: log"][k - 1]);
+            assert_eq!(here(&book), *list);
+        }
+        assert_eq!(book.turn_back("isle", true), "Nothing to bring back here");
+        // Something new, and what was taken back before it is over.
+        book.turn_back("isle", false);
+        book.by_hand("isle", set("log_g9", 1.0));
+        assert_eq!(book.turn_back("isle", true), "Nothing to bring back here");
+    }
+
+    /// As build.py writes it: turned to 0..360, and without what is as usual.
+    #[test]
+    fn koras_way_of_writing_it_is_no_change() {
+        let mut book = started(json!({}));
+        let words = json!({ "model": "oak", "at": [3.12345, 0.5], "high": null, "turn": -10.0, "size": 1.0, "solid": "exactly" });
+        book.by_hand("isle", [("oak_g1".to_string(), words)].into());
+        book.answered(&json!({ "rev": 10 }));
+        book.hear(&json!({ "rev": 10, "areas": { "isle": { "oak_g1": { "model": "oak", "at": [3.123, 0.5], "turn": 350.0, "size": 1 } } }, "models": {} }));
+        assert_eq!(book.turn_back("isle", false), "Taken back: oak");
+        assert!(here(&book).is_empty());
     }
 
     #[test]

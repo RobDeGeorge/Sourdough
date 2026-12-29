@@ -181,7 +181,11 @@ pub enum ToUi {
     Pointed { ask: u64, here: serde_json::Value },
     /// Changed by hand in build mode: whole things by name, none for one that was taken away.
     Placed { area: String, set: HashMap<String, Option<crate::world::things::Thing>> },
+    /// The same as it goes to kora: a stroke of the ground brush, and what went along with the ground.
+    Shaped { area: String, set: HashMap<String, serde_json::Value> },
+    /// Z: the last thing done here since the game began; and with Shift, what Z took back.
     UndoPlaced,
+    RedoPlaced,
     SavePlaced,
     /// Build mode as it is now, whenever that changes; none when it is off.
     Placing { now: Option<crate::world::placing::Shown> },

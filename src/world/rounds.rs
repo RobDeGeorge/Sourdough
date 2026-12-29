@@ -13,11 +13,15 @@ use bevy::render::{Render, RenderApp, RenderSystems};
 use serde::Deserialize;
 
 use super::offscreen::Picture;
+use super::origin::Origin;
+use super::tiles::brush::{Brush, Kind};
 use crate::messages::ToGame;
 use crate::state::AppState;
 
 const SETTLE: f32 = 1.5;
 const COUNT: f32 = 1.5;
+/// The brush: until all has grown there, how long it is held, and how long one waits after.
+const BRUSH: [f32; 3] = [6.0, 2.0, 5.0];
 /// Milliseconds over which a picture comes late: two turns of a 60 Hz screen. `scripts/look/late.py` has the same.
 const LATE: f32 = 33.3;
 /// Pictures in a row that lack nothing before a spot counts, and the seconds after which it is measured all the same, and said.
@@ -40,6 +44,12 @@ struct Spot {
     name: String,
     pos: [f32; 3],
     target: [f32; 3],
+    /// Hold the ground brush there: x, z, how wide, and which one. It tells the log how that went.
+    #[serde(default)]
+    brush: Option<(f32, f32, f32, Kind)>,
+    /// Put the ship there before: x, y, z and where her bow points.
+    #[serde(default)]
+    ship: Option<[f32; 4]>,
     /// Measured in this weather; what the hour brings if it does not say.
     #[serde(default)]
     weather: Option<super::weather::Kind>,
@@ -92,6 +102,7 @@ fn go_round(
     picture: Option<Res<Picture>>,
     mut exit: MessageWriter<AppExit>,
     mut whole: Local<(u32, f32)>,
+    (mut brush, origin, mut ships): (ResMut<Brush>, Res<Origin>, Query<&mut super::ship::Ship>),
 ) {
     let now = Instant::now();
     let took = now.duration_since(std::mem::replace(&mut rounds.last, now)).as_secs_f32() * 1000.0;
@@ -108,6 +119,10 @@ fn go_round(
         }
         if spot.hour.is_some() {
             ask.write(ToGame::Clock { hour: spot.hour, minutes: None, day: Some(0) });
+        }
+        if let Some([x, y, z, bow]) = spot.ship {
+            let off = origin.here(IVec2::ZERO);
+            ships.iter_mut().for_each(|mut ship| ship.park([x + off.x, y, z + off.y, bow]));
         }
         ask.write(ToGame::Weather { kind: spot.weather });
         ask.write(ToGame::Teleport { pos: spot.pos, target: spot.target, walk: false });
@@ -129,7 +144,15 @@ fn go_round(
         *whole = (WHOLE, whole.1);
     }
     let gone = now.saturating_duration_since(since).as_secs_f32();
-    if gone < SETTLE {
+    if let Some((x, z, wide, kind)) = spot.brush {
+        let off = origin.here(IVec2::ZERO);
+        let [settle, hold, rest] = BRUSH;
+        let held = (settle..settle + hold).contains(&gone);
+        *brush = Brush { on: gone < settle + hold + rest, at: Some(Vec3::new(x + off.x, spot.pos[1], z + off.y)), wide, kind, held, ..default() };
+        if gone < settle + hold + rest {
+            return;
+        }
+    } else if gone < SETTLE {
         return;
     }
     if spot.film > 0.0 && rounds.developing == 0 {

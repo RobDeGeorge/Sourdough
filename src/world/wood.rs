@@ -168,6 +168,14 @@ const THINGS: [Thing; 44] = [
     boulder("Scree_D", [-124.0, 124.5], 0.0, 1.0, 0.0),
 ];
 
+/// Where the old trunks and stumps lie, x and z, and how far round that.
+pub fn built() -> impl Iterator<Item = (Vec2, f32)> {
+    THINGS.iter().flat_map(|t| {
+        let way = Vec2::from_angle(t.turn.to_radians());
+        (0..=(t.long / 2.0) as usize).map(move |k| (t.at + way * k as f32 * 2.0, 2.0))
+    })
+}
+
 pub struct WoodPlugin;
 
 impl Plugin for WoodPlugin {

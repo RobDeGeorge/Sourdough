@@ -4086,7 +4086,9 @@ name = "mindtide"
 version = "0.2.0"
 dependencies = [
  "avian3d",
+ "base64",
  "bevy",
+ "flate2",
  "half",
  "image",
  "js-sys",

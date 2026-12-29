@@ -141,6 +141,15 @@ impl AudioWorkletProcessor for Going {
     }
 }
 
+/// How soon one of its sounds comes and goes when it is switched, as `set_target_at_time` counts; ours do it in the same time.
+pub const FADES: f64 = 0.2;
+/// By then nothing is left to hear of one that fades.
+pub const GONE: f64 = 2.0;
+
+fn comes(into: &GainNode, loud: f32, now: f64) {
+    into.gain().set_value(0.0).set_target_at_time(loud, now, FADES);
+}
+
 /// A steady voice of `vendor/wild-sound` that plays into one of our beds, which says where it is and how loud.
 pub struct Steady {
     into: GainNode,
@@ -155,10 +164,15 @@ impl Steady {
         let options = AudioWorkletNodeOptions { number_of_inputs: 0, number_of_outputs: 1, output_channel_count: vec![2], parameter_data: Default::default(), processor_options: (voices.voice(kind, seed)?, told.clone()), audio_node_options: Default::default() };
         let node = AudioWorkletNode::new::<Going>(ctx, options);
         let into = ctx.create_gain();
-        into.gain().set_value(loud);
+        comes(&into, loud, ctx.current_time());
         node.connect(&into);
         into.connect(to);
         Some(Self { into, told, crest: f64::NEG_INFINITY })
+    }
+
+    /// It dies away. Dropped at once it would end in a click: `GONE` seconds later it may be.
+    pub fn fades(&self, now: f64) {
+        self.into.gain().set_target_at_time(0.0, now, FADES);
     }
 
     /// Nothing is worked out for what nobody hears.
@@ -238,10 +252,15 @@ impl Nature {
         let options = AudioWorkletNodeOptions { number_of_inputs: 0, number_of_outputs: 1, output_channel_count: vec![2], parameter_data: Default::default(), processor_options: (mixer, wanted.clone()), audio_node_options: Default::default() };
         let node = AudioWorkletNode::new::<Player>(ctx, options);
         let into = ctx.create_gain();
-        into.gain().set_value(LOUDER);
+        comes(&into, LOUDER, ctx.current_time());
         node.connect(&into);
         into.connect(to);
         Ok(Self { control, into, wanted, rain: None, roof: None, wind: None, feet: None, space: Space::OpenAir })
+    }
+
+    /// As `Steady::fades`.
+    pub fn fades(&self, now: f64) {
+        self.into.gain().set_target_at_time(0.0, now, FADES);
     }
 
     /// `hollow` is how much rock is round the listener; `times` how many times the usual a sound is wanted.
