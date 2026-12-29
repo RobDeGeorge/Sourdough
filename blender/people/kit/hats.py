@@ -15,7 +15,7 @@ def skull(e):   # how far the skin is from the middle at elevation e (one for ev
 def rim(front, sides, back): return np.where(ahead > 0, mix(sides, front, ahead ** 2), mix(sides, back, ahead ** 2)) + EYES - .010
 def dome(low, rows, lift):   # lift(u, xyz) -> how far off the skull; u 0 at the rim, 1 on the crown
     e0 = np.arctan2(low - mid[1], .088); out = []
-    for u in rows: e = mix(e0, np.pi / 2, u); d, r = skull(e); out.append(mid + d * (r + lift(u, d))[:, None])
+    for u in rows: e = mix(e0, np.pi / 2, u); d, r = skull(e); up = lift(u, d) * np.ones(N); out.append(mid + d * (r + mix(up, up.mean(), sm(.80, .99, u)))[:, None])   # one height where all rows meet, or a flap stands up there
     return np.array(out)
 def sheet(rows): m = len(rows); i = np.arange(N); j = (i + 1) % N; return np.concatenate([np.concatenate([np.c_[a * N + i, a * N + j, a * N + N + j], np.c_[a * N + i, a * N + N + j, a * N + N + i]]) for a in range(m - 1)])
 parts = []
