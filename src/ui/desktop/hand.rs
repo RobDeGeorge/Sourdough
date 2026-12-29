@@ -325,9 +325,9 @@ fn first() -> Vec<Step> {
 /// What each cut costs, looked at closely: one after the other, three times round, so that a busy moment shows as such.
 fn hair() -> Vec<Step> {
     let mut all = vec![Box::new(|world: &mut World, _| world.resource::<Draft>().open) as Step, stands(), click(group("Hair")), wait(120)];
-    for says in [["bare 1", "curls 1", "swept 1", "crop 1", "long 1"], ["bare 2", "curls 2", "swept 2", "crop 2", "long 2"], ["bare 3", "curls 3", "swept 3", "crop 3", "long 3"]] {
-        for (says, cut) in says.into_iter().zip(["none", "curls", "swept", "crop", "long"]) {
-            let i = CUTS.iter().position(|c| c.id == cut || (cut == "none" && c.id.starts_with("sha"))).unwrap_or(0);
+    for says in [["bare 1", "curls 1", "swept 1", "loose 1", "long 1"], ["bare 2", "curls 2", "swept 2", "loose 2", "long 2"], ["bare 3", "curls 3", "swept 3", "loose 3", "long 3"]] {
+        for (says, cut) in says.into_iter().zip(["none", "curls", "swept", "loose", "long"]) {
+            let i = HAIR.iter().position(|c| c.id == cut || (cut == "none" && c.id.starts_with("sha"))).unwrap_or(0);
             all.extend([doing("changing"), click(Press::Pick(Pick::Cut, i)), wait(120), doing(says), wait(250)]);
         }
     }

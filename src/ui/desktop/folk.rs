@@ -52,6 +52,8 @@ const fn style(id: &'static str, says: &'static str) -> Style {
     Style { id, says }
 }
 
+/// The cuts of this page: those of the page before it, and loose curls, which nobody in the world wears yet.
+pub const HAIR: [Style; 8] = [CUTS[0], CUTS[1], CUTS[2], CUTS[3], style("loose", "Loose curls"), CUTS[4], CUTS[5], CUTS[6]];
 pub const LEGS: [Style; 2] = [style("work_trousers", "Work pants"), style("oilskin_trousers", "Rain pants")];
 pub const FEET: [Style; 2] = [style("sea_boots", "Rubber boots"), style("laced_boots", "Laced boots")];
 pub const HANDS: [Style; 2] = [style("bare_hands", "Bare"), style("leather_gloves", "Leather gloves")];
@@ -127,7 +129,7 @@ impl Person {
             let far = |t: &Tone| (0..3).map(|k| (t[k] as i32 - to[k] as i32).pow(2)).sum::<i32>();
             (0..tones.len()).min_by_key(|i| far(&tones[*i])).unwrap_or(0)
         };
-        Someone { made: true, name: self.name.clone(), head: self.from.clone(), skin: near(&SKINS, self.skin), hair: near(&HAIRS, self.hair), cut: self.cut.clone(), beard: self.beard.clone(), top: self.top.is.clone() }.within()
+        Someone { made: true, name: self.name.clone(), head: self.from.clone(), skin: near(&SKINS, self.skin), hair: near(&HAIRS, self.hair), cut: if self.cut == "loose" { "curls".into() } else { self.cut.clone() }, beard: self.beard.clone(), top: self.top.is.clone() }.within()
     }
 
     pub fn read(said: &Value) -> Self {
@@ -151,7 +153,7 @@ impl Person {
         who.eyes = tone(&said["eyes"]["color"]);
         let hair = &said["hair"];
         who.hair = tone(&hair["color"]).unwrap_or(who.hair);
-        who.cut = one_of(&hair["cut"], &CUTS).unwrap_or(who.cut);
+        who.cut = one_of(&hair["cut"], &HAIR).unwrap_or(who.cut);
         who.beard = one_of(&hair["beard"], &BEARDS).unwrap_or(who.beard);
         for worn in said["wears"].as_array().into_iter().flatten() {
             for (at, styles) in [(&mut who.top, &TOPS[..]), (&mut who.legs, &LEGS[..]), (&mut who.feet, &FEET[..]), (&mut who.hands, &HANDS[..])] {
@@ -294,6 +296,13 @@ mod tests {
             assert_eq!(who.someone(), old);
             assert_eq!(Person::read(&who.write()).someone(), old);
         }
+    }
+
+    /// The page before this one has no loose curls: there they are the old ones, and here they stay.
+    #[test]
+    fn loose_curls_are_only_on_this_page() {
+        let who = Person { cut: "loose".into(), ..Person::anybody(3) };
+        assert_eq!((Person::read(&who.write()).cut, who.someone().cut), ("loose".to_string(), "curls".to_string()));
     }
 
     #[test]

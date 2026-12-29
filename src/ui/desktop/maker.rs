@@ -13,11 +13,11 @@ use bevy::window::PrimaryWindow;
 
 use super::Panel;
 use super::figure::{Figure, LARGE};
-use super::folk::{BODY, DYES, EYES, FACE, FEET, Folk, Garment, HANDS, LEGS, MANES, MOST, Person, SKIN, TONES};
+use super::folk::{BODY, DYES, EYES, FACE, FEET, Folk, Garment, HAIR, HANDS, LEGS, MANES, MOST, Person, SKIN, TONES};
 use super::keep::Kept;
 use super::look::{Theme, bold, font, glass, gold, ink, muted, pearl, rim, window, words};
 use super::menu::Menu;
-use super::someone::{BEARDS, CUTS, HEADS, LETTERS, Style, TOPS, Tone, named};
+use super::someone::{BEARDS, HEADS, LETTERS, Style, TOPS, Tone, named};
 use super::studio::Studio;
 use super::typing::{Typed, line, set_words, take_keys};
 use crate::messages::ToUi;
@@ -164,7 +164,7 @@ impl Pick {
             Pick::Skin => Offer::Tones(&TONES),
             Pick::Eyes => Offer::Tones(&EYES),
             Pick::Hair => Offer::Tones(&MANES),
-            Pick::Cut => Offer::Styles(&CUTS),
+            Pick::Cut => Offer::Styles(&HAIR),
             Pick::Beard => Offer::Styles(&BEARDS),
             Pick::Is(Wears::Top) => Offer::Styles(&TOPS),
             Pick::Is(Wears::Legs) => Offer::Styles(&LEGS),
@@ -193,7 +193,7 @@ impl Pick {
             Pick::Eyes => EYES.iter().position(|t| Some(*t) == who.eyes),
             Pick::Skin => TONES.iter().position(|t| *t == who.skin),
             Pick::Hair => MANES.iter().position(|t| *t == who.hair),
-            Pick::Cut => style(&CUTS, &who.cut),
+            Pick::Cut => style(&HAIR, &who.cut),
             Pick::Beard => style(&BEARDS, &who.beard),
             Pick::Is(Wears::Top) => style(&TOPS, &who.top.is),
             Pick::Is(Wears::Legs) => style(&LEGS, &who.legs.is),
@@ -216,7 +216,7 @@ impl Pick {
             Pick::Skin => who.skin = TONES[i],
             Pick::Eyes => who.eyes = Some(EYES[i]),
             Pick::Hair => who.hair = MANES[i],
-            Pick::Cut => who.cut = CUTS[i].id.into(),
+            Pick::Cut => who.cut = HAIR[i].id.into(),
             Pick::Beard => who.beard = BEARDS[i].id.into(),
             Pick::Is(w) => {
                 let id = match w {

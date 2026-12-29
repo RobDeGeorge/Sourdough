@@ -101,8 +101,8 @@ const HAND: Vec3 = Vec3::splat(0.4);
 /// What all hair was painted in.
 const HAIR: Vec3 = Vec3::new(0.115, 0.07, 0.045);
 /// Cuts of loose locks (blender/people/kit/curls.py): ribbons with hairs painted on.
-const LOOSE: [&str; 1] = ["curls"];
-const GROWN: [(&str, &str); 7] = [("crop", "Hair_Crop"), ("curls", "Hair_Curls"), ("long", "Hair_Long"), ("swept", "Hair_Swept"), ("tied", "Hair_Tied"), ("full", "Beard_Full"), ("short", "Beard_Short")];
+const LOOSE: [&str; 1] = ["loose"];
+const GROWN: [(&str, &str); 8] = [("crop", "Hair_Crop"), ("curls", "Hair_Curls"), ("loose", "Hair_Loose"), ("long", "Hair_Long"), ("swept", "Hair_Swept"), ("tied", "Hair_Tied"), ("full", "Beard_Full"), ("short", "Beard_Short")];
 
 fn pieces(who: &Person) -> Vec<Piece> {
     let own = format!("page/{}", who.from);
@@ -611,8 +611,8 @@ fn look(time: Res<Time<Real>>, figure: Res<Figure>, mut bench: ResMut<Bench>, mu
 
 #[cfg(test)]
 mod tests {
-    use super::super::folk::{FEET, Garment, HANDS, LEGS};
-    use super::super::someone::{BEARDS, CUTS, TOPS};
+    use super::super::folk::{FEET, Garment, HAIR, HANDS, LEGS};
+    use super::super::someone::{BEARDS, TOPS};
     use super::*;
 
     fn glb(file: &str) -> (serde_json::Value, Vec<u8>) {
@@ -637,9 +637,9 @@ mod tests {
     /// The numbers here and the files are made by two programs: the names tell whether they still agree.
     #[test]
     fn every_piece_is_in_its_file() {
-        for (h, i) in (0..HEADS.len()).flat_map(|h| (0..14).map(move |i| (h, i))) {
+        for (h, i) in (0..HEADS.len()).flat_map(|h| (0..16).map(move |i| (h, i))) {
             let wears = |is: &str| Garment { is: is.into(), dye: None, worn: 0.5 };
-            let who = Person { from: HEADS[h].id.into(), cut: CUTS[i % 7].id.into(), beard: BEARDS[i % 3].id.into(), top: wears(TOPS[i % 4].id), legs: wears(LEGS[i % 2].id), feet: wears(FEET[i / 7].id), hands: wears(HANDS[i % 2].id), ..default() };
+            let who = Person { from: HEADS[h].id.into(), cut: HAIR[i % 8].id.into(), beard: BEARDS[i % 3].id.into(), top: wears(TOPS[i % 4].id), legs: wears(LEGS[i % 2].id), feet: wears(FEET[i / 8].id), hands: wears(HANDS[i % 2].id), ..default() };
             let all = pieces(&who);
             assert!(all.len() >= 9);
             for piece in all {
