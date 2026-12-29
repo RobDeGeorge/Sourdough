@@ -204,9 +204,9 @@ fn in_the_dark(caves: Query<&Transform, With<Hollow>>, eye: Single<&Transform, (
     *told = dark;
 }
 
-/// The rock in there is not quite black, and gets a fifth of what a body gets under the open sky. With nothing at all one stood
-/// before it like a hole.
-const LEFT_IN_THERE: f32 = 0.2;
+/// So much of the sky's light a body keeps where the rock lets none in. With nothing, and with a fifth, one stood before the rock
+/// like a hole; with this it is about as bright as the rock beside it, at the mouth, inside and deep in.
+const LEFT_IN_THERE: f32 = 0.6;
 
 fn shut_in(inside: f32) -> f32 {
     (inside * 16.0).round() / 16.0 * (1.0 - LEFT_IN_THERE)
