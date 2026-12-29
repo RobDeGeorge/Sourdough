@@ -210,6 +210,14 @@ def full(host, what, many=1):
 
 @contextlib.contextmanager
 def place(host, what, many=1):
+    """A place for `what`, and on rhea the whole machine as well: a build beside a game brought its processor to 97 C, both were
+    held by turns, and a walk had 4 pictures a second (29 December). So there one or the other, never both."""
+    with one_of(host, what, many) as n, one_of(host, "job") if host == "rhea" else contextlib.nullcontext():
+        yield n
+
+
+@contextlib.contextmanager
+def one_of(host, what, many=1):
     """One of so many places for `what` on that machine; gives its number, and waits while all are taken.
     A full check (MT_FIRST) gets the next one that falls free: everybody's going live waits for it. What runs, runs on."""
     told, name = False, f".{host}-{what}-first.lock"
