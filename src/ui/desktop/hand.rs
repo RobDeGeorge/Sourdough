@@ -43,6 +43,7 @@ impl Plugin for HandPlugin {
         let steps = match which.as_str() {
             "again" => again(),
             "hair" => hair(),
+            "beards" => beards(),
             // The same minute with the page shut and with it open: whose is what is slow after a start?
             "idle" => minute(false),
             "sit" => minute(true),
@@ -358,6 +359,18 @@ fn hair() -> Vec<Step> {
         for (says, cut) in says.into_iter().zip(["none", "curls", "swept", "loose", "long"]) {
             let i = HAIR.iter().position(|c| c.id == cut || (cut == "none" && c.id.starts_with("sha"))).unwrap_or(0);
             all.extend([doing("changing"), click(Press::Pick(Pick::Cut, i)), wait(120), doing(says), wait(250)]);
+        }
+    }
+    all
+}
+
+/// The same for the beards.
+fn beards() -> Vec<Step> {
+    let mut all = vec![Box::new(|world: &mut World, _| world.resource::<Draft>().open) as Step, stands(), click(group("Hair")), wait(120)];
+    for says in [["none 1", "short 1", "full 1"], ["none 2", "short 2", "full 2"], ["none 3", "short 3", "full 3"]] {
+        for (says, beard) in says.into_iter().zip(["none", "short", "full"]) {
+            let i = BEARDS.iter().position(|b| b.id == beard).unwrap_or(0);
+            all.extend([doing("changing"), click(Press::Pick(Pick::Beard, i)), wait(120), doing(says), wait(250)]);
         }
     }
     all
