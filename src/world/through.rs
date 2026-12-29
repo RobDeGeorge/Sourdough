@@ -133,7 +133,7 @@ mod tests {
         app.update();
         app.update();
         let seen = |app: &App, e| app.world().get::<VisibilityRange>(e).unwrap().clone();
-        assert_eq!(seen(&app, ahead), VisibilityRange::abrupt(128.0, 336.0));
+        assert!(seen(&app, ahead) == VisibilityRange::abrupt(128.0, 336.0));
         assert!(seen(&app, beside) == range && seen(&app, shade) == range);
         app.insert_resource(Through::default());
         app.update();
