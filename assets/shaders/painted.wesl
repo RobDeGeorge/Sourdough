@@ -663,6 +663,7 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
     let steep = abs(dot(facet, drawn - view.world_position.xyz)) / max(from_eye, 0.01);
     let above = smoothstep(0.22, 0.55, steep) * smoothstep(9.0, 20.0, from_eye);
     let rough_from = mix(further(14.0), 12.0, above);
+    var juts = 0.0;
     if weights.g > 0.3 && from_eye > rough_from && from_eye < 1000.0 && lie > 0.62 {
         let come = smoothstep(rough_from, mix(further(52.0), 34.0, above), from_eye) * (1.0 - smoothstep(600.0, 1000.0, from_eye)) * smoothstep(0.30, 0.75, weights.g) * smoothstep(0.62, 0.78, lie);
         let across = from_eye * 0.0011 / max(steep, 0.20);
@@ -719,12 +720,26 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             c *= 1.0 - 0.55 * smoothstep(0.96, 0.62, weights.a) * smoothstep(40.0, 110.0, from_eye);
         }
     }
-    // Where it is steep the earth is bare in places, more plainly seen from afar than between the blades.
+    // Where it is steep the beds of rock come out in ledges, broken off here and there; below, `rocky` draws them
+    // like the cliffs. Between them the earth is bare in places. The plants know nothing
+    // of the ledges, so near by, where one sees what grows, they shrink into the turf.
     @if(LARGE)
     if weights.g > 0.3 && lie < 0.945 && from_eye < 1000.0 {
         let steeper = smoothstep(0.945, 0.82, lie) * smoothstep(0.30, 0.75, weights.g) * (1.0 - smoothstep(600.0, 1000.0, from_eye));
+        let across = from_eye * 0.0011 / max(steep, 0.20);
+        let along = p.x * 0.8 + p.z * 0.6;
+        let beds = p.y + p.x * 0.07 - p.z * 0.05 + noise2(p.xz * 0.13) * 1.1 + noise2(p.xz * 0.6 + 4.0) * 0.22;
+        let there = noise2(p.xz * 0.075 + 40.0) * 0.70 + mid * 0.40 + 0.40 * steeper - 0.80 - 1.1 * (1.0 - smoothstep(20.0, 60.0, from_eye));
+        let afar = smoothstep(20.0, 32.0, from_eye);
+        let frays = fine * 0.10 * (1.0 - smoothstep(0.05, 0.16, across)) + noise2(p.xz * 6.3) * 0.08 * (1.0 - smoothstep(0.025, 0.08, across)) + fringe * 0.8;
+        let sharp = 0.03 + min(across * 0.10, 0.15);
+        let row = noise2(vec2<f32>(beds * 1.25, along * 0.10)) * 1.35 + there + frays;
+        let higher = noise2(vec2<f32>(beds * 1.25 + 0.36, along * 0.10)) * 1.35 + there + frays;
+        juts = smoothstep(0.10 - sharp, 0.10 + sharp, row) * smoothstep(0.0, 0.45, steeper) * afar;
+        let shadow = clamp(smoothstep(0.10 - sharp, 0.10 + sharp, higher) * steeper * afar - juts, 0.0, 1.0);
         let bare_earth = smoothstep(0.22, 0.34, noise2(p.xz * 0.21 + 63.0) * 0.7 + 0.4 * mid + 0.12 * fine + fringe) * steeper;
-        c = mix(c, vec3<f32>(0.150, 0.112, 0.072) * (1.0 + 0.25 * fine), bare_earth * mix(0.24, 0.62, smoothstep(20.0, 60.0, from_eye)));
+        c = mix(c, vec3<f32>(0.150, 0.112, 0.072) * (1.0 + 0.25 * fine), bare_earth * mix(0.24, 0.62, afar));
+        c *= 1.0 - shadow * mix(0.62, 0.40, here);
     }
     // Under close pines: brown needles, red where they are fresh, grey where old, with moss in the hollows.
     var needles = needles_torn(p.xz, surface.wood);
@@ -813,6 +828,7 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             c = mix(c, vec3<f32>(0.088, 0.060, 0.038) * (1.0 + 0.55 * roots * here), earth);
         }
     }
+    rocky = max(rocky, juts * (1.0 - worn) * (1.0 - bare));
     c = mix(c, sand, bare);
     c *= 1.0 - turf_shade;
 
@@ -882,7 +898,7 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
         relief += rocky * closer_rock * (s.speck * 0.0006 - s.pit * 0.0018) - rocky * close * s.crack * 0.006;
         if surface.kind.x == 1.0 {
             // A ledge in a slope is a small wall, however gently the land about it lies.
-            let face = rocky * (1.0 - smoothstep(0.55, 0.78, lie));
+            let face = max(rocky * (1.0 - smoothstep(0.55, 0.78, lie)), juts);
             // Edges are chipped, coarse and fine.
             let chips = lumps * 0.05 + noise2(q * 7.0) * 0.018 + noise2(q2 * 19.0) * 0.009 * close;
             var b = Strata(0.0, 0.0, 0.5, 0.5, 0.0);
