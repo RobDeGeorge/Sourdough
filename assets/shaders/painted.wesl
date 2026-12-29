@@ -130,7 +130,7 @@ fn reaches(lamp: i32, way: vec3<f32>, far: f32, facing: f32) -> f32 {
 }
 
 // What the walls of the cellar give back of its lamp (`Bounce` in src/world/cellar.rs).
-const CELLAR_BACK: f32 = 1.5;
+const CELLAR_BACK: f32 = 2.1;
 const CELLAR_LAMP: vec3<f32> = vec3<f32>(-1.75, -2.4, 1.2);
 const CELLAR_HATCH: f32 = 1.2;
 
