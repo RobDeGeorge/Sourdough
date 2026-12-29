@@ -2,14 +2,14 @@
 
 A kit for making games. Keep the dough alive, take a piece of it, bake something new.
 
-Sourdough is written in Rust on [Bevy](https://bevyengine.org) 0.20 and runs on Linux. It began as a world called
-Mindtide, and that name is still in many places in the code.
+Sourdough is written in Rust on [Bevy](https://bevyengine.org) 0.20 and runs on Linux. Mindtide is its island,
+where the kit began; that name is still in many places in the code.
 
 | in the kitchen | here |
 |---|---|
 | **Dough** | the kit: everything a game can be made of |
 | **Baked** | a game made with it |
-| **Test kitchen** | the island, where every new part is tried out first |
+| **Test kitchen** | Mindtide, the island where every new part is tried out first |
 | **Pantry** | models, sounds and textures (`assets/`, `blender/`) |
 | **Recipe** | settings in files: change one, start again, nothing is compiled (`assets/recipes/`) |
 | **Proofing** | a TEST version, resting before it is done |
