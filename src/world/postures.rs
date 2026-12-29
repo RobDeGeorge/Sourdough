@@ -37,8 +37,9 @@ pub struct Plan {
     pub handles: [Option<(Vec3, Vec3)>; 2],
 }
 
-/// Where a handle goes through a closed right hand (blender/people/legs/grip.py), from its wrist as the arm hangs; the thumb is ahead.
-const IN_FIST: Vec3 = Vec3::new(-0.003, -0.074, -0.005);
+/// Where a handle goes through a closed right hand, from its wrist as the arm hangs; the thumb is ahead. The wardrobe is made with
+/// the arms spread, and everybody's are swung in by some twenty degrees: measured after that, bare and gloved (a test in whole.rs).
+pub(crate) const IN_FIST: Vec3 = Vec3::new(-0.036, -0.062, -0.012);
 
 impl Plan {
     fn new(turn: Quat) -> Self {

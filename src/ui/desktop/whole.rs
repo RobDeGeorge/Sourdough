@@ -308,6 +308,51 @@ mod tests {
         assert_eq!(names, BONES);
     }
 
+    /// The model's arms are spread, everybody's own hang: the opening of the fist turns with them, and `IN_FIST` has to follow.
+    #[test]
+    fn a_handle_goes_through_everybodys_fist() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let kit = Kit::read(&std::fs::read(root.join("assets/things/people/kit.folk")).unwrap()).unwrap();
+        let glb = std::fs::read(root.join("assets/things/people/page/wardrobe.glb")).unwrap();
+        let long = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let said: serde_json::Value = serde_json::from_slice(&glb[20..20 + long]).unwrap();
+        let bin = &glb[28 + long..];
+        for (shape, arm, name) in [(16_usize, 0_usize, "Hand_Grip_L"), (17, 1, "Hand_Grip_R"), (5, 0, "Glove_Grip_L"), (6, 1, "Glove_Grip_R")] {
+            assert_eq!(said["meshes"][shape]["name"], name);
+            let acc = &said["accessors"][said["meshes"][shape]["primitives"][0]["attributes"]["POSITION"].as_u64().unwrap() as usize];
+            let view = &said["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
+            let [at, more, step, n] = [&view["byteOffset"], &acc["byteOffset"], &view["byteStride"], &acc["count"]].map(|v| v.as_u64().map(|v| v as usize));
+            let from = at.unwrap_or(0) + more.unwrap_or(0);
+            let points: Vec<Vec3> = (0..n.unwrap()).map(|i| Vec3::from(std::array::from_fn(|k| f32::from_le_bytes(bin[from + i * step.unwrap_or(12) + k * 4..][..4].try_into().unwrap())))).collect();
+            let blank = points.len();
+            let part = super::super::kit::Part::new(&kit, Follows::Dress, points.clone(), vec![Vec3::Y; blank], vec![Vec4::ONE; blank], vec![], vec![]);
+            for who in super::super::folk::looks() {
+                let goes = kit.goes(who).unwrap();
+                let wrist = kit.joints(&goes).iter().find(|(n, _)| *n == BONES[crate::world::gait::HANDS[arm]]).unwrap().1;
+                let size = EYE_HEIGHT / goes.eyes_at();
+                let new = part.shaped(&goes).0;
+                let side = arm as f32 * 2.0 - 1.0;
+                let hole = crate::world::postures::IN_FIST * Vec3::new(side, 1.0, 1.0);
+                // Seen along the handle: how near anything comes to its middle, and whether something is on every side.
+                let mut near = f32::MAX;
+                let mut round = [f32::MAX; 8];
+                for p in &new {
+                    let off = (Vec3::from(*p) - wrist) * size - hole;
+                    if off.z.abs() > 0.045 || off.y > 0.045 {
+                        continue;
+                    }
+                    let far = off.truncate().length();
+                    let way = ((off.y.atan2(off.x * side) / std::f32::consts::TAU).rem_euclid(1.0) * 8.0) as usize % 8;
+                    near = near.min(far);
+                    round[way] = round[way].min(far);
+                }
+                let sides = round.iter().filter(|r| **r < 0.045).count();
+                // The handle is 19 mm thick to each side: fingers press on it a little. A glove's thumb lies across.
+                assert!(sides >= 6 && (near > 0.010 || name.starts_with("Glove")), "{name} of {}: {near} m, on {sides} of 8 sides", who.name);
+            }
+        }
+    }
+
     #[test]
     fn everybody_has_all_their_bones_and_eyes_at_the_view() {
         let kit = Kit::read(&std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/things/people/kit.folk")).unwrap()).unwrap();
