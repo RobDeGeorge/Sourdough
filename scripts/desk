@@ -33,7 +33,7 @@ import datetime, fcntl, json, os, re, subprocess, sys, urllib.request
 
 sys.path.insert(1, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "kitchen"))
 import settings  # noqa: E402  # kitchen/settings.json, if this project has one
-BOARD = os.environ.get("MINDTIDE_BOARD_DIR") or settings.place("", "/home/kora/mindtide-board")
+BOARD = os.environ.get("MINDTIDE_BOARD_DIR") or settings.DATA
 FILE = os.path.join(BOARD, "desk.jsonl")
 SERVER = os.environ.get("MINDTIDE_DASH_SERVER") or settings.server("http://127.0.0.1:8800")
 CHIEF = settings.ORCHESTRATOR if settings.FOUND else "claude-9"

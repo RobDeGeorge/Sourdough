@@ -23,7 +23,7 @@ import datetime, fcntl, json, os, re, subprocess, sys, tempfile, urllib.request
 
 sys.path.insert(1, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "kitchen"))
 import settings  # noqa: E402  # kitchen/settings.json, if this project has one
-DIR = os.environ.get("MINDTIDE_DASHBOARD") or settings.place("dashboard", "/home/kora/mindtide-board/dashboard")
+DIR = os.environ.get("MINDTIDE_DASHBOARD") or os.path.join(settings.DATA, "dashboard")
 REPO = os.environ.get("MINDTIDE_DIR") or (settings.ROOT if settings.FOUND else "/home/kora/mindtide")
 SERVER = os.environ.get("MINDTIDE_DASH_SERVER") or settings.server("http://127.0.0.1:8800")
 # What is being made right now stands in one panel: here it is called after the computer it is made on.

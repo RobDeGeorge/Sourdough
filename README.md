@@ -97,8 +97,20 @@ again, nothing is compiled.
 | **Baked** | a game made with it |
 | **Test kitchen** | Mindtide, a sandbox island to try every new part in. It has no story and is not a game |
 | **Pantry** | models, sounds and textures (`assets/`, `blender/`) |
+| **Kitchen** | the dashboard for whoever builds, empty for every new game (`kitchen/`) |
 | **Recipe** | settings in files: change one, start again, nothing is compiled (`assets/recipes/`) |
 | **Proofing** | a TEST version, resting before it is done |
+
+## Starting a game of your own
+
+    git clone https://github.com/RobDeGeorge/Sourdough.git my-game
+    cd my-game
+    kitchen/new --name "My game"
+    python3 kitchen/server.py
+
+That gives the new game its own kitchen: a dashboard with an empty board, notes and questions, and one page of rules for a crew
+of agents. It lives beside the project and outside git, and opens on this computer alone. More in [`kitchen/`](kitchen/).
+The kit and its sandbox are still one program, so for now a new game begins with the island in it.
 
 ## Starting it
 

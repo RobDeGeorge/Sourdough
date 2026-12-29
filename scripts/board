@@ -15,13 +15,13 @@
   scripts/board strike 7 "why" --as NAME      take a line off that no longer holds
 
 NAME is yours for the whole session: claude, codex, gemini, claude-2. Instead of
---as you can set AGENT=NAME. Every change is kept: git -C ~/mindtide-board log
+--as you can set AGENT=NAME. Every change is kept: git -C the data folder log
 """
 import argparse, datetime, fcntl, os, re, subprocess, sys, tempfile
 
 sys.path.insert(1, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "kitchen"))
 import settings  # noqa: E402  # kitchen/settings.json, if this project has one
-HOME = os.environ.get("MINDTIDE_BOARD_DIR") or settings.place("", "/home/kora/mindtide-board")
+HOME = os.environ.get("MINDTIDE_BOARD_DIR") or settings.DATA
 FILE = os.path.join(HOME, "BOARD.md")
 QUIET_HOURS = 3
 LEFT, DOING, NEXT, SHELF, IDEAS, OWNER, DECIDED, DONE = (
