@@ -325,9 +325,9 @@ fn open_room(
 fn light(commands: &mut Commands, day: bool) {
     let lamps: &[(Vec3, [f32; 3], f32, f32)] = if day {
         &[
-            (Vec3::new(1.2, 2.8, -1.7), [1.0, 0.95, 0.87], 200_000.0, 0.45),
-            (Vec3::new(-1.6, 2.2, -1.5), [0.84, 0.92, 1.0], 62_000.0, 0.50),
-            (Vec3::new(0.2, 0.8, -2.4), [0.94, 0.96, 1.0], 56_000.0, 0.50),
+            (Vec3::new(1.9, 2.9, -1.5), [1.0, 0.95, 0.87], 300_000.0, 0.30),
+            (Vec3::new(-1.6, 2.0, -1.7), [0.84, 0.92, 1.0], 46_000.0, 0.50),
+            (Vec3::new(0.2, 0.8, -2.4), [0.94, 0.96, 1.0], 30_000.0, 0.50),
             (Vec3::new(-0.6, 2.4, 1.6), [0.85, 0.92, 1.0], 80_000.0, 0.30),
         ]
     } else {
@@ -341,7 +341,14 @@ fn light(commands: &mut Commands, day: bool) {
             (Vec3::new(-1.5, 1.1, -2.0), [0.62, 0.74, 1.0], 70_000.0, 0.35),
         ]
     };
-    for (at, color, much, size) in lamps {
+    for (i, (at, color, much, size)) in lamps.iter().enumerate() {
+        // The first one is the sun of this room: it alone throws shadows, under brow, chin and arms.
+        if i == 0 {
+            let to = Transform::from_translation(ROOM + *at).looking_at(ROOM + Vec3::Y * 1.0, Vec3::Y);
+            let sun = SpotLight { color: Color::linear_rgb(color[0], color[1], color[2]), intensity: *much, range: 7.0, radius: *size * 0.3, outer_angle: 0.62, inner_angle: 0.55, shadow_maps_enabled: true, shadow_depth_bias: 0.006, shadow_normal_bias: 1.2, ..default() };
+            commands.spawn((Room, Lamp, LAYER, sun, to));
+            continue;
+        }
         commands.spawn((Room, Lamp, LAYER, PointLight { color: Color::linear_rgb(color[0], color[1], color[2]), intensity: *much, range: 7.0, radius: *size, shadow_maps_enabled: false, ..default() }, Transform::from_translation(ROOM + *at)));
     }
 }
@@ -614,7 +621,7 @@ fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shap
             }
         } else if let Some(mesh) = mesh {
             let (shape, paint) = (meshes.add(mesh), paints.add(paint));
-            let entity = commands.spawn((ChildOf(sitter), LAYER, NotShadowCaster, NoFrustumCulling, Mesh3d(shape.clone()), MeshMaterial3d(paint.clone()), Transform::default())).id();
+            let entity = commands.spawn((ChildOf(sitter), LAYER, NoFrustumCulling, Mesh3d(shape.clone()), MeshMaterial3d(paint.clone()), Transform::default())).id();
             bench.worn.insert(key, Worn { entity, shape, paint });
         }
     }
