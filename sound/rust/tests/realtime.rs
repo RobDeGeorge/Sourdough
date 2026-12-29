@@ -28,7 +28,7 @@ fn the_audio_thread_never_touches_memory_management() {
     for f in 0..1800 {
         let p = Place::at([(f % 40) as f32 - 20.0, 0.0, -3.0]);
         if f % 10 == 0 {
-            let s = match f / 10 % 11 {
+            let s = match f / 10 % 12 {
                 0 => Sound::Rain(Rain { intensity: 1.0, drips: 1.0, on: RainOn::Roof }),
                 1 => Sound::Wind(Wind { whistle: 1.0, ..Wind::default() }),
                 2 => Sound::Fire(Fire { size: 1.0, crackle: 1.0, snaps: 0.2 }),
@@ -39,6 +39,7 @@ fn the_audio_thread_never_touches_memory_management() {
                 7 => Sound::Birds(Birds { count: 1, activity: 1.0, kind: Some(BirdKind::Wren), hush: 0.0 }),
                 8 => Sound::Crickets(Crickets { count: 24, warmth: 36.0, hush: 0.0 }),
                 9 => Sound::Gull(Gull::default()),
+                10 => Sound::Laps(Laps { chop: 1.0 }),
                 _ => Sound::Walker(Step { pace: 180.0, gear: 1.0, ..Step::default() }),
             };
             ids.push_back(c.play(s, p).unwrap());
@@ -50,6 +51,9 @@ fn the_audio_thread_never_touches_memory_management() {
             let surface = [Surface::Wood, Surface::Mud, Surface::Gravel, Surface::Water, Surface::Grass][f / 6 % 5];
             let motion = [Motion::Walk, Motion::Up, Motion::Down, Motion::Turn, Motion::Scuff, Motion::Jump, Motion::Land][f / 6 % 7];
             let _ = c.step_at(p, Step { surface, motion, wet: (f % 4) as f32 / 2.0, ..Step::default() });
+        }
+        if f % 9 == 0 {
+            let _ = c.happen(p, [Event::Splash { size: 1.0 }, Event::Drip { size: 0.4 }, Event::Oar { pull: true }, Event::Oar { pull: false }][f / 9 % 4]);
         }
         if f % 40 == 0 {
             for &id in &ids {

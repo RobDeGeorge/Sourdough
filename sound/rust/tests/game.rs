@@ -578,3 +578,50 @@ fn rain_silences_the_birds() {
     };
     assert!(sung(0.95) < sung(0.0) * 0.6);
 }
+
+#[test]
+fn what_happens_once_is_heard_at_once_and_is_over() {
+    let all = [Event::Splash { size: 0.05 }, Event::Splash { size: 0.3 }, Event::Splash { size: 1.0 }, Event::Drip { size: 0.0 }, Event::Drip { size: 1.0 }, Event::Oar { pull: true }, Event::Oar { pull: false }];
+    for event in all {
+        let (mut c, mut m) = start(BARE);
+        let id = c.happen(Place::at([1.0, 0.0, -2.0]), event).unwrap();
+        c.update();
+        let now = rms(run(&mut c, &mut m, 0.15).into_iter());
+        assert!(now > 1e-4, "{event:?}: {now}");
+        run(&mut c, &mut m, 5.0);
+        assert!(!c.is_playing(id), "{event:?} goes on");
+        assert!(rms(run(&mut c, &mut m, 0.5).into_iter()) < 1e-5, "{event:?} leaves something behind");
+    }
+}
+
+#[test]
+fn a_big_splash_is_louder_and_deeper_than_a_small_one() {
+    let hear = |size: f32| {
+        let mut all = vec![];
+        for n in 0..6 {
+            let (mut c, mut m) = start(Config { seed: n, ..BARE });
+            c.happen(Place::at([0.0, 0.0, -2.0]), Event::Splash { size }).unwrap();
+            all.extend(run(&mut c, &mut m, 0.6));
+        }
+        // the share of what is under some 150 Hz
+        let mut low = 0.0;
+        let deep = rms(all.iter().step_by(2).map(|x| {
+            low += (x - low) * 0.02;
+            low
+        }));
+        (rms(all.iter().copied()), deep / rms(all.iter().step_by(2).copied()))
+    };
+    let (small, big) = (hear(0.05), hear(1.0));
+    assert!(big.0 > small.0 * 4.0 && big.1 > small.1 * 1.3, "{small:?} {big:?}");
+}
+
+#[test]
+fn water_laps_without_a_beat() {
+    let (mut c, mut m) = start(BARE);
+    c.play(Sound::Laps(Laps { chop: 0.6 }), Place::at([0.0, 0.0, -1.0])).unwrap();
+    let v = run(&mut c, &mut m, 40.0);
+    let half: Vec<f64> = v.chunks(48000).map(|b| rms(b.iter().copied())).collect();
+    assert!(half.iter().filter(|x| **x > 1e-3).count() > half.len() / 3, "too still: {half:?}");
+    let (mean, spread) = (half.iter().sum::<f64>() / half.len() as f64, half.iter().fold(0f64, |a, b| a.max(*b)));
+    assert!(spread > mean * 1.5, "all the same: {half:?}");
+}

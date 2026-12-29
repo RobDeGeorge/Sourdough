@@ -237,6 +237,29 @@ impl Default for Step {
     }
 }
 
+/// Small water under and along something that floats: a hull, a jetty, a buoy.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Laps {
+    /// How restless the water is, 0..1.
+    pub chop: f32,
+}
+impl Default for Laps {
+    fn default() -> Self {
+        Laps { chop: 0.4 }
+    }
+}
+
+/// Something that happens once, with [`Control::happen`](crate::Control::happen).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Event {
+    /// Something falls into water. `size` is about 0.05 for a pebble, 0.3 for a stone or a blade, 1 for a whole person.
+    Splash { size: f32 },
+    /// A drop falls into a pool. `size` is 0..1: large ones sound deeper.
+    Drip { size: f32 },
+    /// An oar works in its lock. `pull`: it takes hold of the water; if not, it is lifted out and drips.
+    Oar { pull: bool },
+}
+
 /// A sound that can be placed in the world.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Sound {
@@ -250,6 +273,9 @@ pub enum Sound {
     Owl(Owl),
     Crickets(Crickets),
     Gull(Gull),
+    Laps(Laps),
+    /// Over by itself: start it with [`Control::happen`](crate::Control::happen).
+    Event(Event),
     /// Walks by itself at the given pace.
     Walker(Step),
     /// Silent until told that a foot has landed, with [`Control::step`](crate::Control::step).
@@ -270,7 +296,7 @@ impl Sound {
             Sound::Owl(_) => "owl",
             Sound::Crickets(_) => "crickets",
             Sound::Gull(_) => "gull",
-            Sound::Walker(_) | Sound::Feet => "footsteps",
+            Sound::Walker(_) | Sound::Feet | Sound::Laps(_) | Sound::Event(_) => "footsteps",
         }
     }
     /// Loudness that makes the sounds sit naturally together.
@@ -286,6 +312,8 @@ impl Sound {
             Sound::Owl(_) => 2.2,
             Sound::Crickets(_) => 4.0,
             Sound::Gull(_) => 1.5,
+            Sound::Laps(_) => 1.6,
+            Sound::Event(_) => 1.5,
             Sound::Walker(_) | Sound::Feet => 0.95,
         }
     }
@@ -303,6 +331,10 @@ impl Sound {
             Sound::Owl(p) => Sound::Owl(Owl { every: if p.every.is_finite() { p.every.clamp(1.0, 40.0) } else { 7.0 }, hush: u(p.hush), ..p }),
             Sound::Crickets(p) => Sound::Crickets(Crickets { count: p.count.clamp(1, 24), warmth: if p.warmth.is_finite() { p.warmth.clamp(10.0, 36.0) } else { 24.0 }, hush: u(p.hush) }),
             Sound::Gull(p) => Sound::Gull(Gull { activity: u(p.activity) }),
+            Sound::Laps(p) => Sound::Laps(Laps { chop: u(p.chop) }),
+            Sound::Event(Event::Splash { size }) => Sound::Event(Event::Splash { size: u(size) }),
+            Sound::Event(Event::Drip { size }) => Sound::Event(Event::Drip { size: u(size) }),
+            Sound::Event(_) => self,
             Sound::Walker(p) => Sound::Walker(p.tidy()),
             Sound::Feet => self,
         }
@@ -358,6 +390,8 @@ enum Kind {
     Owl { wait: f64 },
     Crickets { all: Vec<Cricket>, near: usize },
     Gull { told: bool },
+    Laps { wait: f64 },
+    Event,
     Feet { side: f64, mood: Drift, wait: f64, was: Option<(usize, usize)> },
 }
 
@@ -385,7 +419,7 @@ impl Voice {
             Sound::Owl(_) => (&["owl"], &[]),
             Sound::Crickets(_) => (&["cricket", "cricket6"], &[]),
             Sound::Gull(_) => (&["gull"], &[]),
-            Sound::Walker(_) | Sound::Feet => (&["shoe", "plank", "creak", "sconc", "stone", "gravel", "snow", "leaves", "sand", "cloth", "gear", "splash", "wade", "mud", "suck", "stomp"], &[]),
+            Sound::Walker(_) | Sound::Feet | Sound::Laps(_) | Sound::Event(_) => (&["shoe", "plank", "creak", "sconc", "stone", "gravel", "snow", "leaves", "sand", "cloth", "gear", "splash", "wade", "mud", "suck", "stomp"], &[]),
         };
         let sets = names.iter().map(|n| bank.get(n)).collect::<Option<Vec<Set>>>()?;
         if names.len() == 16 && sets[5..9].iter().any(|s| s.iter().any(|m| m.cut.len() < 2)) {
@@ -410,6 +444,8 @@ impl Voice {
             Sound::Owl(_) => Kind::Owl { wait: 0.1 },
             Sound::Crickets(_) => Kind::Crickets { all: Vec::with_capacity(24), near: 0 },
             Sound::Gull(_) => Kind::Gull { told: false },
+            Sound::Laps(_) => Kind::Laps { wait: 0.1 },
+            Sound::Event(_) => Kind::Event,
             Sound::Walker(_) | Sound::Feet => Kind::Feet { side: 1.0, mood: Drift::new(&mut r, sr, 4.0), wait: 0.1, was: None },
         };
         let flows = layers.iter().map(|&(s, w)| [Flow::new(&mut k, s, w), Flow::new(&mut k, s, w)]).collect();
@@ -523,6 +559,8 @@ impl Voice {
             Sound::Owl(p) => self.owl(p, cue),
             Sound::Crickets(p) => self.crickets(p),
             Sound::Gull(p) => self.gull(p, cue),
+            Sound::Laps(p) => self.laps(p),
+            Sound::Event(_) => {}
             Sound::Feet => {}
         }
         self.k.render(&mut self.r, limit, left, right);
@@ -728,6 +766,111 @@ impl Voice {
             t += k.model(0, cry).dur / rate + if long { 0.03 + 0.05 * (1.0 - x) } else { r.range(0.25, 0.9) };
         }
         cue(CueKind::Call { seconds: t as f32 }, 0.0);
+    }
+
+    /// What happens once. It has begun as soon as this is called.
+    pub fn happen(&mut self, e: Event) {
+        match e {
+            Event::Splash { size } => self.splash(size as f64),
+            Event::Drip { size } => self.drip(0.0, size as f64, 0.5),
+            Event::Oar { pull } => self.oar(pull),
+        }
+    }
+
+    /// The water is struck, closes over what fell in, and what flew up rains back.
+    fn splash(&mut self, s: f64) {
+        let (r, k) = (&mut self.r, &mut self.k);
+        let o = Opts::default();
+        let g = (0.1 + 0.9 * s.powf(0.8)) * r.range(0.88, 1.1);
+        // small things make a high, short splash
+        let (pitch, rate) = (lerp(1.45, 0.82, s.sqrt()), lerp(1.7, 0.72, s.sqrt()));
+        let v = Opts { gain: 1.5 * g, pitch: pitch * r.range(0.94, 1.06), rate: rate * r.range(0.93, 1.07), pan: r.bi() * 0.1, scatter: 0.06, fout: 0.12, ..o };
+        k.burst(r, SPLASH, 0.004, v);
+        if s > 0.35 {
+            let x = (s - 0.35) / 0.65;
+            let v = Opts { gain: 2.2 * x * r.range(0.9, 1.1), pitch: lerp(1.0, 0.74, x), rate: lerp(1.0, 0.7, x), scatter: 0.06, fout: 0.25, ..o };
+            k.burst(r, STOMP, 0.006, v);
+            for i in 0..3 {
+                let v = Opts { delay: 0.16 + 0.17 * i as f64 * r.range(0.8, 1.3), gain: 0.5 * x * 0.62f64.powi(i), pitch: r.range(1.1, 1.4), rate: r.range(0.75, 1.0), hp: 900.0, pan: r.bi() * 0.4, fin: 0.04, fout: 0.2, ..o };
+                k.event(r, SPLASH, v);
+            }
+        }
+        // the hole it left closes over air: the "plop", then what was torn off comes up
+        let deep = lerp(950.0, 130.0, s.powf(0.45)) * r.range(0.85, 1.2);
+        let t = 0.02 + 0.11 * s * r.range(0.8, 1.2);
+        k.bubble(t, deep, 0.16 * g, 0.0, 0.12);
+        for _ in 0..2 + (s * 16.0) as usize {
+            let (up, t) = (r.log(1.3, 5.0), t + r.log(0.01, 0.12 + 0.6 * s));
+            k.bubble(t, deep * up, 0.07 * g / up.sqrt() * r.range(0.3, 1.0), r.bi() * 0.3, r.range(0.0, 0.14));
+        }
+    }
+
+    /// The drop itself is hardly heard. What rings is the bubble it leaves behind it.
+    fn drip(&mut self, at: f64, size: f64, g: f64) {
+        let (r, k) = (&mut self.r, &mut self.k);
+        let f = r.log(700.0, 1500.0) * lerp(1.35, 0.55, size);
+        let g = g * r.range(0.8, 1.1) * (0.35 + 0.65 * size);
+        let v = Opts { delay: at, gain: 0.16 * g, pitch: 1.6, rate: 2.6, hp: 1500.0, fout: 0.03, ..Opts::default() };
+        k.burst(r, SPLASH, 0.002, v);
+        let t = at + r.range(0.012, 0.03);
+        k.bubble(t, f, 0.5 * g, 0.0, r.range(0.05, 0.12));
+        if r.next() < 0.45 {
+            k.bubble(t + r.range(0.03, 0.09), f * r.range(1.25, 2.1), 0.2 * g, 0.0, 0.1);
+        }
+    }
+
+    fn oar(&mut self, pull: bool) {
+        let o = Opts::default();
+        let (r, k) = (&mut self.r, &mut self.k);
+        // the shaft knocks over in its lock, wood on wood
+        let v = Opts { gain: if pull { 0.55 } else { 0.3 } * r.range(0.8, 1.15), pitch: r.range(1.35, 1.6), rate: 1.3, damp: 1.5, lp: 2600.0, ..o };
+        k.event(r, PLANK, v);
+        let v = Opts { delay: r.range(0.03, 0.09), gain: r.range(0.06, 0.12), pitch: r.range(0.62, 0.8), rate: r.range(0.6, 0.8), lp: 2400.0, fin: 0.05, fout: 0.15, ..o };
+        k.event(r, CREAK, v);
+        if pull {
+            // water drawn along behind the blade
+            let v = Opts { delay: 0.1, gain: 0.5 * r.range(0.85, 1.1), pitch: r.range(0.75, 0.9), rate: r.range(0.45, 0.55), lp: 3500.0, scatter: 0.06, fin: 0.18, fout: 0.35, ..o };
+            k.event(r, WADE, v);
+            for _ in 0..5 {
+                let (t, f) = (r.range(0.15, 0.8), r.log(240.0, 800.0));
+                k.bubble(t, f, 0.05 * r.range(0.3, 1.0), r.bi() * 0.2, 0.05);
+            }
+        } else {
+            let v = Opts { gain: 0.3 * r.range(0.85, 1.1), pitch: 1.15, rate: 0.9, fin: 0.05, fout: 0.2, scatter: 0.06, ..o };
+            k.event(r, WADE, v);
+            // it drips as it swings forward, quickly at first
+            let mut t = 0.12;
+            for i in 0..7 {
+                t += self.r.range(0.03, 0.08) * (1.0 + i as f64 * 0.7);
+                let size = self.r.next() * 0.5;
+                self.drip(t, size, 0.16 * 0.86f64.powi(i));
+            }
+        }
+    }
+
+    /// Now a slap, now a gurgle, and never on the beat.
+    fn laps(&mut self, p: Laps) {
+        let Kind::Laps { wait } = &mut self.kind else { return };
+        *wait -= self.dt;
+        if *wait > 0.0 {
+            return;
+        }
+        let chop = p.chop as f64;
+        let (r, k) = (&mut self.r, &mut self.k);
+        *wait = r.log(0.35, 2.2) * lerp(1.4, 0.6, chop);
+        let a = (0.25 + 0.75 * r.next().powi(2)) * (0.5 + 0.6 * chop);
+        let o = Opts { scatter: 0.06, pan: r.bi() * 0.5, ..Opts::default() };
+        let v = Opts { gain: 0.9 * a, pitch: r.range(0.55, 0.8), rate: r.range(0.42, 0.7), lp: r.log(900.0, 2200.0), fin: 0.09, fout: 0.3, ..o };
+        k.event(r, WADE, v);
+        // the planks answer when it strikes flat
+        if a > 0.45 && r.next() < 0.6 {
+            let v = Opts { delay: 0.05, gain: 0.35 * a, pitch: r.range(0.6, 0.75), rate: 0.8, lp: 420.0, ..o };
+            k.event(r, PLANK, v);
+        }
+        for _ in 0..r.below(5) {
+            let (t, f) = (r.range(0.08, 0.7), r.log(170.0, 620.0));
+            k.bubble(t, f, 0.09 * a * r.range(0.3, 1.0), o.pan, r.range(0.0, 0.08));
+        }
     }
 
     /// Bends down whatever stands far over the rest of a fire. A snap is over in a few thousandths of a second,
