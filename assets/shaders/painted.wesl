@@ -12,7 +12,7 @@ import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main
 import bevy_pbr::render::pbr_functions::visibility_range_dither;
 import bevy_pbr::render::pbr_types::{STANDARD_MATERIAL_FLAGS_UNLIT_BIT, STANDARD_MATERIAL_FLAGS_ALPHA_MODE_RESERVED_BITS, STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK};
 import super::skin::{DARK, hollow, skin_by_lamp};
-import super::air::{air, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, room_of, in_tower, in_cellar, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings};
+import super::air::{air, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, room_of, in_tower, in_cellar, from_hatch, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
 import super::bed::bed_of;
 
@@ -130,7 +130,8 @@ fn reaches(lamp: i32, way: vec3<f32>, far: f32, facing: f32) -> f32 {
 }
 
 // What the walls of the cellar give back of its lamp (`Bounce` in src/world/cellar.rs).
-const CELLAR_BACK: f32 = 0.35;
+const CELLAR_BACK: f32 = 1.5;
+const CELLAR_HATCH: f32 = 1.2;
 
 // Every lamp that stays put, with the shadows of whatever stays put round it.
 // A lantern somebody put down counts too: `feel_around` in hand_lamp.rs.
@@ -2356,7 +2357,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         var fill: vec3<f32>;
         if indoors == 6 {
             // Under the ground no sky comes in: only what the rock gives back of the lamp there, and less where it is hollow.
-            fill = vec3<f32>(1.0, 0.60, 0.26) * (air.house_up.w - 1.0) * CELLAR_BACK * (1.0 - 0.25 * pbr.N.y) * min(open.x * 1.4, 1.0) * left;
+            fill = vec3<f32>(1.0, 0.60, 0.26) * fract(air.house_up.w) * CELLAR_BACK * (1.0 - 0.25 * pbr.N.y) * min(open.x * 1.4, 1.0) * left;
+            // And what falls in at the open hatch, straight down for the most part.
+            let up = -from_hatch(p);
+            let d2 = max(dot(up, up), 0.15);
+            let way = up / sqrt(d2);
+            fill += air.room_light[5].rgb * (floor(air.house_up.w) - 1.0) * CELLAR_HATCH * max(way.y, 0.0) * way.y * way.y * (0.12 + max(dot(pbr.N, way), 0.0)) / (d2 + 0.4) * min(open.x * 1.4, 1.0) * left;
             open = vec3<f32>(1.0);
         } else if indoors >= 0 {
             // `open` is how much of a window this sees; the rest is what the

@@ -41,6 +41,8 @@ pub const LAMP: &str = "cellar_lantern";
 const FLOOR: f32 = -3.65;
 /// All of it, seen from the middle of the tower's floor. The same numbers are in `in_cellar`, air.wesl.
 const BOX: (Vec3, Vec3) = (Vec3::new(-5.0, -4.3, -3.0), Vec3::new(5.8, -0.10, 12.4));
+/// Over the rock everywhere but at the shaft.
+const ROOF: f32 = -0.50;
 /// The hole in the flags, and what is taken out of the land and the slate under them.
 const HOLE: f32 = 0.405;
 const WIDER: f32 = 0.56;
@@ -121,7 +123,8 @@ pub(super) struct Den {
     pub looked_into: bool,
 }
 
-/// For the shaders, `house_up.w` in air.wesl: 0 without a cellar, else 1 and how bright its lamp burns.
+/// For the shaders, `house_up.w` in air.wesl: 0 without a cellar, else 1, how many thirds the hatch is open, and behind the
+/// point how bright the lamp burns.
 #[derive(Resource, Default, PartialEq)]
 pub(super) struct Bounce(pub f32);
 
@@ -172,6 +175,21 @@ fn holed(mesh: &Mesh, gone: impl Fn([Vec3; 3]) -> bool) -> Option<Mesh> {
         less.insert_indices(Indices::U32(kept));
         less
     })
+}
+
+/// Whatever reaches down into the cellar's room, drawn up to over its roof.
+fn raised(mesh: &Mesh, from: &bevy::math::Affine3A, middle: Vec3) -> Option<Mesh> {
+    let mut points = mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?.to_vec();
+    let back = from.inverse();
+    let mut any = false;
+    for p in &mut points {
+        let at = from.transform_point3(Vec3::from(*p)) - middle;
+        if at.y < ROOF && at.y > BOX.0.y && at.x > BOX.0.x && at.x < BOX.1.x && at.z > BOX.0.z && at.z < BOX.1.z {
+            *p = back.transform_point3(at.with_y(ROOF) + middle).into();
+            any = true;
+        }
+    }
+    any.then(|| mesh.clone().with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points))
 }
 
 /// How near a triangle comes to the upright through the middle.
@@ -236,6 +254,13 @@ fn set_down(
             ("Station_Well_Floor", "PBR_StoneSlates") => HOLE,
             ("Station_Well_Floor", "Indoor_Slate") => WIDER,
             ("Ground", _) => LAND,
+            // Its foundations would stand in the middle of the cellar: they end above the rock there.
+            ("Station_Tower_Stone", _) => {
+                if let Some(less) = meshes.get(&mesh.0).and_then(|m| raised(m, &at.affine(), middle)) {
+                    mesh.0 = meshes.add(less);
+                }
+                continue;
+            }
             _ => continue,
         };
         let from = at.affine();
@@ -322,7 +347,7 @@ fn set_down(
         }
     }
     let pane = lantern.named_materials.get("Lantern_Glass").and_then(|m| glass.get(&m.id())).cloned();
-    let light = camp::light_as(&mut commands, &mut painted, lamp, LAMP, Vec3::new(0.0, -0.18, 0.0), [None, pane], (camp::LUMENS * 1.6, 9.0));
+    let light = camp::light_as(&mut commands, &mut painted, lamp, LAMP, Vec3::new(0.0, -0.18, 0.0), [None, pane], (camp::LUMENS * 5.0, 9.0));
     commands.entity(light).insert(LAMPLIT.union(&FIRELIT));
     // Nobody but him gets into the cleft.
     commands.spawn((Name::new("Cellar_Cleft"), RigidBody::Static, Collider::cuboid(1.8, 2.4, 0.3), Transform::from_xyz(-0.75, FLOOR + 1.2, 9.0), ChildOf(whole)));
@@ -537,11 +562,11 @@ fn show(way: Res<Way>, mut den: ResMut<Den>, whole: Query<&Transform, (With<Cell
 }
 
 /// The rock gives back what the lamp there has.
-fn glow(den: Res<Den>, switches: Res<Switches>, lamps: Query<&StandingLamp>, mut bounce: ResMut<Bounce>) {
+fn glow(den: Res<Den>, way: Res<Way>, switches: Res<Switches>, lamps: Query<&StandingLamp>, mut bounce: ResMut<Bounce>) {
     let there = den.at.is_some() && switches.on("cellar");
     let lit = lamps.iter().find(|l| l.name() == LAMP).map_or(0.0, |l| l.lit);
     // In steps: all paints are told of each.
-    bounce.set_if_neq(Bounce(if there { 1.0 + (lit * 4.0).round() / 4.0 } else { 0.0 }));
+    bounce.set_if_neq(Bounce(if there { 1.0 + (way.open * 3.0).round() + (lit * 4.0).round() / 4.0 * 0.99 } else { 0.0 }));
 }
 
 /// Now and then a drop falls from the roof.

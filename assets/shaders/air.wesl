@@ -20,7 +20,7 @@ struct Air {
     screens: array<vec4<f32>, 4>,      // what stands in that light: the middle, w reach sideways
     screens_tall: vec4<f32>,           // the reach upwards of each, 0 if unused
     house: vec4<f32>,                  // its middle x and z, then cos and sin of its turn
-    house_up: vec4<f32>,               // floor, ceiling, how many rooms; the cellar: 0 none, else 1 and how bright its lamp is
+    house_up: vec4<f32>,               // floor, ceiling, how many rooms; the cellar: 0 none, else 1, thirds that its hatch is open, and behind the point its lamp
     rooms: array<vec4<f32>, 6>,        // west, east, south, north side, from the middle
     room_light: array<vec4<f32>, 6>,   // what wanders about in each
     lamp_rooms: array<vec4<f32>, 6>,   // which room each lamp is in, -1 outdoors
@@ -148,9 +148,13 @@ fn in_tower(drawn: vec3<f32>) -> bool {
 
 // The cellar under the tower, seen from the middle of the tower's floor: `BOX` in src/world/cellar.rs.
 const CELLAR: array<vec3<f32>, 2> = array<vec3<f32>, 2>(vec3<f32>(-5.0, -4.3, -3.0), vec3<f32>(5.8, -0.1, 12.4));
+fn from_hatch(drawn: vec3<f32>) -> vec3<f32> {
+    return drawn + vec3<f32>(air.origin.x, 0.0, air.origin.z) - vec3<f32>(air.tower[0].x, air.tower[1].x + 0.1, air.tower[0].y);
+}
+
 fn in_cellar(drawn: vec3<f32>) -> bool {
     if air.house_up.w == 0.0 { return false; }
-    let p = drawn + vec3<f32>(air.origin.x, 0.0, air.origin.z) - vec3<f32>(air.tower[0].x, air.tower[1].x + 0.1, air.tower[0].y);
+    let p = from_hatch(drawn);
     return all(p > CELLAR[0]) && all(p < CELLAR[1]);
 }
 
