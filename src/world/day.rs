@@ -15,6 +15,7 @@ use super::moons::{self, Moon};
 use super::origin::Origin;
 use super::painted::Painted;
 use super::sky::SkyMaterial;
+use super::painted::Unspared;
 use super::soft::Further;
 use super::brook::BrookMaterial;
 use super::water::OceanMaterial;
@@ -482,22 +483,22 @@ pub fn light_from(day: i32, hour: f32) -> Vec3 {
 /// Real seconds in which every surface hears the new hour once, on the usual day.
 const ROUND: f32 = 1.5;
 
-fn air_now(area: &CurrentArea, now: &Now, origin: &Origin, further: &Further, cellar: &Bounce) -> Air {
+fn air_now(area: &CurrentArea, now: &Now, origin: &Origin, further: &Further, unspared: &Unspared, cellar: &Bounce) -> Air {
     let mut air = Air::at(area, now);
     (air.origin.x, air.origin.z) = origin.patterns().into();
     air.sky[2].w = further.0;
-    air.house_up.w = cellar.0;
+    air.house_up.w = cellar.0 + if unspared.0 { 16.0 } else { 0.0 };
     air
 }
 
 /// A surface is made in the light of the area's own evening. One that comes once the
 /// world is built, as the ship does, would stand in it until its turn: red at noon.
-fn paint_what_is_new(mut news: MessageReader<AssetEvent<Painted>>, now: Res<Now>, area: Res<CurrentArea>, (origin, further, cellar): (Res<Origin>, Res<Further>, Res<Bounce>), mut painted: ResMut<Assets<Painted>>) {
+fn paint_what_is_new(mut news: MessageReader<AssetEvent<Painted>>, now: Res<Now>, area: Res<CurrentArea>, (origin, further, unspared, cellar): (Res<Origin>, Res<Further>, Res<Unspared>, Res<Bounce>), mut painted: ResMut<Assets<Painted>>) {
     let mut fresh = None;
     for new in news.read() {
         let AssetEvent::Added { id } = new else { continue };
         let Some(mut m) = painted.get_mut(*id) else { continue };
-        m.extension.air.turn_to(fresh.get_or_insert_with(|| air_now(&area, &now, &origin, &further, &cellar)));
+        m.extension.air.turn_to(fresh.get_or_insert_with(|| air_now(&area, &now, &origin, &further, &unspared, &cellar)));
     }
 }
 
@@ -510,7 +511,7 @@ fn paint_the_air(
     clock: Res<Clock>,
     area: Res<CurrentArea>,
     state: Res<State<AppState>>,
-    (origin, further, cellar): (Res<Origin>, Res<Further>, Res<Bounce>),
+    (origin, further, unspared, cellar): (Res<Origin>, Res<Further>, Res<Unspared>, Res<Bounce>),
     mut painted: ResMut<Assets<Painted>>,
     mut seas: ResMut<Assets<OceanMaterial>>,
     mut brooks: ResMut<Assets<BrookMaterial>>,
@@ -519,11 +520,11 @@ fn paint_the_air(
     mut owed: Local<f32>,
 ) {
     // When everything moves over, patterns must stay on it in the same frame.
-    let all = (now.is_changed() && now.rush) || state.is_changed() || origin.is_changed() || further.is_changed() || cellar.is_changed();
+    let all = (now.is_changed() && now.rush) || state.is_changed() || origin.is_changed() || further.is_changed() || unspared.is_changed() || cellar.is_changed();
     if !now.is_changed() && !all && waiting.is_empty() {
         return;
     }
-    let fresh = air_now(&area, &now, &origin, &further, &cellar);
+    let fresh = air_now(&area, &now, &origin, &further, &unspared, &cellar);
     if now.is_changed() || all {
         for (_, sea) in seas.iter_mut() {
             sea.air.turn_to(&fresh);
@@ -581,7 +582,7 @@ mod tests {
         let (evening, noon) = (Air::of(&area), Air::at(&area, &now));
         assert!(evening.sun.distance(noon.sun) > 0.1, "or this shows nothing");
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default())).init_asset::<Painted>().init_resource::<Origin>().init_resource::<Further>().init_resource::<Bounce>();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default())).init_asset::<Painted>().init_resource::<Origin>().init_resource::<Further>().init_resource::<Unspared>().init_resource::<Bounce>();
         app.insert_resource(area).insert_resource(now);
         app.add_systems(Update, come).add_systems(PostUpdate, paint_what_is_new.after(AssetEventSystems));
         app.update();

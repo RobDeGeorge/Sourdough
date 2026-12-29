@@ -34,6 +34,13 @@ use crate::switches::Switches;
 const OVER: f32 = 0.55;
 const UNDER: f32 = 0.75;
 
+/// A left hand that is there only at times: bare, or in a glove while the right one wears one and holds something.
+#[derive(Component, Clone, Copy, PartialEq, Debug)]
+pub enum Left {
+    Bare,
+    Gloved,
+}
+
 /// A piece of somebody, with its weights for `BONES`.
 #[derive(Clone)]
 pub struct Piece {
@@ -44,6 +51,7 @@ pub struct Piece {
     pub head: bool,
     /// Eyes and lashes: the sun does not see them either, only who looks one in the face.
     pub fine: bool,
+    pub left: Option<Left>,
 }
 
 /// Who one is, from head to foot, as they were shaped. Put there by the interface, whenever somebody else is chosen.
@@ -61,6 +69,10 @@ struct Bone(usize);
 /// A piece of the body as it stands in the world.
 #[derive(Component)]
 struct Flesh;
+
+/// What one wears until the new body can be drawn.
+#[derive(Component)]
+struct Old;
 
 /// Whether one's body is there to be seen.
 #[derive(Resource, Default)]
@@ -98,10 +110,10 @@ impl Plugin for BodyPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Own>().init_resource::<Shown>().add_systems(
             Update,
-            (hang.run_if(resource_exists_and_changed::<Figure>.or_else(arrived)), stand.after(CameraSystems).after(Wears), eye_sees).chain().run_if(in_state(AppState::Playing).and_then(resource_exists::<Figure>)),
+            (hang.run_if(resource_exists_and_changed::<Figure>.or_else(arrived)), shed, stand.after(CameraSystems).after(Wears), eye_sees).chain().run_if(in_state(AppState::Playing).and_then(resource_exists::<Figure>)),
         );
         #[cfg(feature = "autotest")]
-        app.add_systems(Update, tests::from_outside.after(stand).run_if(in_state(AppState::Playing)));
+        app.add_systems(Update, (tests::from_outside, tests::redress).after(stand).run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -116,12 +128,20 @@ fn hang(
     mut shown: ResMut<Shown>,
     switches: Res<Switches>,
     area: Res<CurrentArea>,
-    was: Query<Entity, Or<(With<Bone>, With<Flesh>)>>,
+    was: Query<(Entity, Has<Old>), Or<(With<Bone>, With<Flesh>)>>,
     (mut meshes, mut painted, mut binds): (ResMut<Assets<Mesh>>, ResMut<Assets<Painted>>, ResMut<Assets<SkinnedMeshInverseBindposes>>),
 ) {
-    was.iter().for_each(|e| commands.entity(e).despawn());
-    *shown = Shown::default();
-    if !switches.on("own_body") {
+    let on = switches.on("own_body");
+    for (e, old) in &was {
+        // What could be seen stays until the new one can; what never was goes at once.
+        if on && shown.whole && !old {
+            commands.entity(e).insert(Old);
+        } else if !(on && old) {
+            commands.entity(e).despawn();
+        }
+    }
+    *shown = Shown { whole: false, arms: on && shown.arms };
+    if !on {
         return;
     }
     let joints: Vec<Entity> = BONES.iter().enumerate().map(|(i, name)| commands.spawn((InArea, Bone(i), Name::new(format!("Body_{name}")), Transform::from_translation(figure.joints[i]))).id()).collect();
@@ -154,6 +174,9 @@ fn hang(
                 Transform::default(),
                 Visibility::Hidden,
             ));
+            if let Some(left) = piece.left {
+                flesh.insert(left);
+            }
             if own {
                 flesh.insert((RenderLayers::layer(OWN_EYE), NotShadowCaster));
             } else if piece.fine {
@@ -211,6 +234,13 @@ fn lies_flat(speed: f32, ahead: f32) -> f32 {
     ((speed - 0.25) / 1.2).clamp(0.0, 1.0) * (0.25 + 0.75 * (ahead / speed.max(0.1)).clamp(0.0, 1.0))
 }
 
+/// The new body can be drawn: off with the old one, in the same picture.
+fn shed(mut commands: Commands, shown: Res<Shown>, old: Query<Entity, With<Old>>) {
+    if shown.whole {
+        old.iter().for_each(|e| commands.entity(e).despawn());
+    }
+}
+
 /// Where the ground is that a foot can stand on: within a step of the soles, else as high as the soles are.
 fn ground(space: &SpatialQuery, not: &SpatialQueryFilter, soles: f32, at: Vec3) -> (f32, Vec3) {
     let from = at.with_y(soles + OVER);
@@ -230,8 +260,8 @@ fn stand(
     camera: Single<&Transform, (With<PlayerCamera>, Without<Bone>)>,
     (mut own, mut shown, wrists): (ResMut<Own>, ResMut<Shown>, Res<Wrists>),
     (sitting, aboard, grips, cabin, ladder, boats): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Res<super::cellar::OnLadder>, Query<&Transform, (With<Boat>, Without<Bone>)>),
-    mut bones: Query<(&Bone, &mut Transform)>,
-    mut flesh: Query<&mut Visibility, With<Flesh>>,
+    mut bones: Query<(&Bone, &mut Transform, Has<Old>)>,
+    (mut flesh, old): (Query<(&mut Visibility, Option<&Left>, Has<Old>), With<Flesh>>, Query<(), (With<Flesh>, With<Old>)>),
 ) {
     let (body, motion, mode, moves, swim, player) = *player;
     let boat = aboard.0.and_then(|b| boats.get(b).ok());
@@ -241,10 +271,13 @@ fn stand(
         MoveMode::Fly => false,
     };
     let there = !flesh.is_empty();
-    for mut v in &mut flesh {
-        v.set_if_neq(if seen { Visibility::Inherited } else { Visibility::Hidden });
+    // One does not work with one glove.
+    let gloved = if let [None, Some(_)] = wrists.0 { Left::Gloved } else { Left::Bare };
+    for (mut v, left, old) in &mut flesh {
+        // Until it can all be drawn both of the new ones are, far down, to be made ready.
+        v.set_if_neq(if seen && (!shown.whole && !old || left.is_none_or(|l| *l == gloved)) { Visibility::Inherited } else { Visibility::Hidden });
     }
-    let arms = seen && there && shown.whole;
+    let arms = seen && there && (shown.whole || !old.is_empty());
     if shown.arms != arms {
         shown.arms = arms;
     }
@@ -307,14 +340,14 @@ fn stand(
         own.gait.step(&moment, rest, eyes, &|at| ground(&space, &not, feet.y, at))
     };
     let pose = own.blend.step(manner, pose, eye, dt);
-    for (bone, mut at) in &mut bones {
+    for (bone, mut at, old) in &mut bones {
         // Arms were made hanging: along them is up and down.
         let mut scale = Vec3::new(1.0, pose.long[bone.0], 1.0);
         // A glove that holds something is the hand then.
         if HANDS.iter().zip(wrists.0).any(|(hand, holds)| *hand == bone.0 && holds.is_some()) {
             scale = Vec3::splat(0.001);
         }
-        *at = Transform { translation: pose.at[bone.0] - if shown.whole { Vec3::ZERO } else { Vec3::Y * AWAY }, rotation: pose.turn[bone.0], scale };
+        *at = Transform { translation: pose.at[bone.0] - if shown.whole || old { Vec3::ZERO } else { Vec3::Y * AWAY }, rotation: pose.turn[bone.0], scale };
     }
 }
 
@@ -323,6 +356,27 @@ mod tests {
     use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 
     use super::*;
+
+    /// `MINDTIDE_REDRESS=3`: every so many seconds one is given a body anew, as after "Done" on the character page. Says
+    /// how many pictures had none.
+    pub fn redress(time: Res<Time>, mut figure: ResMut<Figure>, shown: Res<Shown>, old: Query<(), With<Old>>, mut every: Local<Option<f32>>, mut run: Local<(f32, u32, u32)>) {
+        let every = *every.get_or_insert_with(|| std::env::var("MINDTIDE_REDRESS").ok().and_then(|s| s.parse().ok()).unwrap_or(0.0));
+        if every == 0.0 {
+            return;
+        }
+        run.0 += time.delta_secs();
+        if shown.whole {
+            run.2 = run.2.max(1);
+        }
+        if run.2 > 0 && !shown.whole && old.is_empty() {
+            run.1 += 1;
+        }
+        if run.0 > every && shown.whole {
+            println!("      redressed {} times, {} pictures without a body", run.2, run.1);
+            (run.0, run.2) = (0.0, run.2 + 1);
+            figure.set_changed();
+        }
+    }
 
     /// `MINDTIDE_OUTSIDE=2.6,40,-5,0.1`: the view stands so many metres off, so many degrees round to the right of straight
     /// ahead and so many up, and looks at the body; with 0 metres it stays in the eye and looks so many degrees up instead.

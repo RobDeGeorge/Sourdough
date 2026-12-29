@@ -25,6 +25,8 @@ use crate::switches::Switches;
 const HOME: Vec2 = Vec2::new(-30.0, -100.0);
 const SEEN: f32 = 420.0;
 const CLOSE: f32 = 35.0;
+/// While nobody can see one of them they live on in steps this long, not at every picture.
+const UNSEEN: f32 = 0.045;
 
 #[derive(Resource)]
 struct Dolphins {
@@ -33,6 +35,8 @@ struct Dolphins {
     paints: [[Handle<Painted>; 2]; 4],
     heights: Heights,
     before: Option<Vec3>,
+    /// Seconds they have not lived through yet.
+    owed: f32,
 }
 
 /// Where the first of them is, on the surface over it, and whether somebody wants them here at once, for a picture.
@@ -87,7 +91,7 @@ fn begin(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>
         });
     }
     let home = (HOME - origin.patterns()).extend(middle - 1.2).xzy();
-    commands.insert_resource(Dolphins { pod: Pod::new(home, 4101), paints, heights: Heights::default(), before: None });
+    commands.insert_resource(Dolphins { pod: Pod::new(home, 4101), paints, heights: Heights::default(), before: None, owed: 0.0 });
 }
 
 /// How its spine runs: three times four numbers for `spine` in painted.wesl. The last one says that it swings up and down.
@@ -129,10 +133,15 @@ fn live(
     if called {
         dolphins.pod.rehearse(level);
     }
-    let first = dolphins.pod.pose()[0].at;
-    if !called && first.distance(who) > SEEN + 150.0 {
+    let now = dolphins.pod.pose();
+    if !called && now[0].at.distance(who) > SEEN + 150.0 {
         return;
     }
+    dolphins.owed = (dolphins.owed + dt).min(0.05);
+    if !called && dolphins.owed < UNSEEN && !now.iter().any(|p| p.visible && p.at.distance(who) < SEEN) {
+        return;
+    }
+    let dt = std::mem::take(&mut dolphins.owed);
     let land = land.as_deref().and_then(|l| Some((l, plans.as_deref()?.get(&l.plan)?, raws.as_deref()?)));
     let solid = SpatialQueryFilter::from_mask(LayerMask::DEFAULT).with_excluded_entities(body.iter());
     let here = Here { solid: &solid, sea: &sea, middle, surf: &surf, land, off: origin.patterns(), space: &space, heights: &dolphins.heights };

@@ -494,14 +494,22 @@ fn mix(
 }
 
 fn mingle(bits: &mut [Bit], movers: &[Mover], dt: f32) {
-    let puffs: Vec<usize> = (0..bits.len()).filter(|i| bits[*i].kind == Kind::Smoke).collect();
+    // In order of x: each needs to look only at those beside it, not at the smoke of every fire on the island.
+    let mut puffs: Vec<usize> = (0..bits.len()).filter(|i| bits[*i].kind == Kind::Smoke).collect();
+    puffs.sort_unstable_by(|a, b| bits[*a].pos.x.total_cmp(&bits[*b].pos.x));
     let was: Vec<Bit> = puffs.iter().map(|i| bits[*i]).collect();
+    let largest = was.iter().fold(0.0f32, |most, b| most.max(b.size));
     for (me, i) in puffs.iter().enumerate() {
         let a = was[me];
         let (mut crowd, mut push, mut share, mut carried, mut warmer, mut warmth) =
             (0.0f32, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, 0.0f32);
-        for (other, b) in was.iter().enumerate() {
+        let far = (a.size + largest) * 1.1;
+        let first = was.partition_point(|b| b.pos.x < a.pos.x - far);
+        for (other, b) in was.iter().enumerate().skip(first) {
             let off = b.pos - a.pos;
+            if off.x > far {
+                break;
+            }
             let reach = (a.size + b.size) * 1.1;
             let d2 = off.length_squared();
             if other == me || d2 > reach * reach {
@@ -740,6 +748,22 @@ mod tests {
         assert!(!up.near_walls(0.5));
         assert!(!Bit { pos: Vec3::Y * 12.0, ..up }.near_walls(0.5));
         assert!(Bit { pos: Vec3::Y * 12.6, ..up }.near_walls(0.5));
+    }
+
+    #[test]
+    fn smoke_of_one_fire_is_the_same_whatever_burns_elsewhere() {
+        let here = |k: usize| Bit { pos: Vec3::new(pseudo_rand(k as u32), pseudo_rand(k as u32 + 99) * 2.0, pseudo_rand(k as u32 + 777)), heat: (k % 7) as f32, size: 0.1 + 0.05 * (k % 5) as f32, spin: Vec3::X, ..Bit::NONE };
+        let mut alone: Vec<Bit> = (0..60).map(here).collect();
+        let mut among = alone.clone();
+        among.extend((0..60).map(|k| Bit { pos: here(k).pos + Vec3::X * 8.0, size: 1.5, ..here(k) }));
+        among.extend((0..60).map(|k| Bit { pos: here(k).pos - Vec3::X * 8.0, ..here(k) }));
+        mingle(&mut alone, &[], DT);
+        mingle(&mut among, &[], DT);
+        for (k, (a, b)) in alone.iter().zip(&among).enumerate() {
+            assert!(a.pos.distance(b.pos) < 1e-5 && a.vel.distance(b.vel) < 1e-4 && a.spin.distance(b.spin) < 1e-3, "{k}");
+        }
+        let pushed = alone.iter().enumerate().filter(|(k, a)| a.vel != here(*k).vel || a.pos != here(*k).pos).count();
+        assert!(pushed > 30, "they do move each other: {pushed}");
     }
 
     fn cloud(heat: impl Fn(Vec3) -> f32) -> Vec<Bit> {

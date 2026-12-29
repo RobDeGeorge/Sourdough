@@ -81,6 +81,12 @@ struct Leg {
     /// On arrival, take the oars, row through these x, z points and step out.
     #[serde(default)]
     row: Vec<[f32; 2]>,
+    /// Into the boat by walking or swimming against her, and out of her with a jump, wherever that leads: no E.
+    #[serde(default)]
+    by_foot: bool,
+    /// Instead of `to`: straight away from the rowboat, so many metres, on whichever side of her one is.
+    #[serde(default)]
+    leave_boat: Option<f32>,
     /// On arrival, take the sword from its place and strike the practice post: twice lightly, once with all one has.
     #[serde(default)]
     strike: bool,
@@ -872,8 +878,17 @@ fn drive(
             Some(false)
         } else if run.passed < leg.row.len() {
             if *mode != MoveMode::Row {
-                intent.interact = every(0.5);
-                (run.rowing > 5.0).then_some(false)
+                if leg.by_foot {
+                    let here = motion.feet();
+                    let boat = things.iter().filter(|(n, _)| n.contains("Rowboat")).map(|(_, t)| t.translation());
+                    if let Some(boat) = boat.min_by(|a, b| a.distance_squared(here).total_cmp(&b.distance_squared(here))) {
+                        intent.look_along((boat - here).with_y(0.0));
+                    }
+                    intent.travel.z = 1.0;
+                } else {
+                    intent.interact = every(0.5);
+                }
+                (run.rowing > if leg.by_foot { 15.0 } else { 5.0 }).then_some(false)
             } else {
                 // The one that is being rowed: on the island an old one lies ashore by the lagoon too.
                 let here = motion.feet();
@@ -896,11 +911,25 @@ fn drive(
                     let file = format!("{dir}/{:02}-row-{:02}.png", run.index, run.rowing as u32);
                     commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file));
                 }
+                // Once she took her rower for a sandbank, and rose under them.
+                let flies = leg.by_foot && boat.translation().y > 0.6;
+                if flies {
+                    println!("      the boat is {:.1} m up in the air", boat.translation().y);
+                }
                 if way.length() < 2.0 {
                     println!("      rowed to {:.1?} in {:.1} s", boat.translation(), run.rowing);
                     run.passed += 1;
                 }
+                flies.then_some(false)
+            }
+        } else if leg.by_foot {
+            // Nothing held, or one would walk straight into her again.
+            intent.travel = Vec3::ZERO;
+            if *mode == MoveMode::Row {
+                intent.jump = every(0.5);
                 None
+            } else {
+                Some(true)
             }
         } else if *mode == MoveMode::Row {
             // Still gliding in: keep asking to be let off.
@@ -1035,6 +1064,13 @@ fn drive(
             *mode = MoveMode::Walk;
             *swim = Swim::No;
         }
+        if let Some(far) = leg.leave_boat {
+            let boat = things.iter().filter(|(n, _)| n.contains("Rowboat")).map(|(_, t)| t.translation());
+            let boat = boat.min_by(|a, b| a.distance_squared(motion.pos).total_cmp(&b.distance_squared(motion.pos)));
+            let away = boat.map_or(Vec3::ZERO, |b| (motion.pos - b).with_y(0.0).normalize_or_zero());
+            leg.to = (motion.pos + away * far).xz().into();
+            run.legs[run.index].to = leg.to;
+        }
         run.start = motion.pos;
         run.last = motion.pos;
         run.furthest = 0.0;
@@ -1105,7 +1141,8 @@ fn drive(
         && height_ok
         && run.walled.0 >= leg.walls
         && match leg.expect {
-            Expect::Reach => arrived,
+            // Whoever is to leave the boat must not have been taken aboard on the way.
+            Expect::Reach => arrived && (leg.leave_boat.is_none() || *mode != MoveMode::Row),
             // It has to have walked up to the thing, not just stood still.
             // Sliding round a trunk counts: it was not walked through.
             Expect::Blocked => (!arrived || run.aside > 0.2) && !run.rescued && run.furthest > 0.25,

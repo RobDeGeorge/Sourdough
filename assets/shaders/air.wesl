@@ -20,7 +20,7 @@ struct Air {
     screens: array<vec4<f32>, 4>,      // what stands in that light: the middle, w reach sideways
     screens_tall: vec4<f32>,           // the reach upwards of each, 0 if unused
     house: vec4<f32>,                  // its middle x and z, then cos and sin of its turn
-    house_up: vec4<f32>,               // floor, ceiling, how many rooms; the cellar: 0 none, else 1, thirds that its hatch is open, and behind the point its lamp
+    house_up: vec4<f32>,               // floor, ceiling, how many rooms; the cellar, as `cellar_says` has it, and 16 more if nothing is to be drawn first though it could be: painted_depth.wesl
     rooms: array<vec4<f32>, 6>,        // west, east, south, north side, from the middle
     room_light: array<vec4<f32>, 6>,   // what wanders about in each
     lamp_rooms: array<vec4<f32>, 6>,   // which room each lamp is in, -1 outdoors
@@ -53,7 +53,21 @@ fn corner(p: vec2<f32>) -> f32 {
 @if(!LARGE)
 fn corner(p: vec2<f32>) -> f32 { return hash2(p); }
 
+// The same numbers from a picture made at the start, `corners` in src/world/painted.rs: at each point the four corners of
+// the square that begins there. It repeats after 2048 squares, `AGAIN` there; up to 1024 from the middle they are the very numbers of `corner`.
+@if(CORNER_MAP) @group(constants::MATERIAL_BIND_GROUP) @binding(105) var corner_map: texture_2d<f32>;
+@if(CORNER_MAP)
+fn noise2(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = p - i;
+    let u = f * f * (3.0 - 2.0 * f);
+    let four = textureLoad(corner_map, vec2<i32>(i) & vec2<i32>(2047), 0);
+    let two = mix(four.xz, four.yw, u.x);
+    return mix(two.x, two.y, u.y) * 2.0 - 1.0;
+}
+
 // Smooth value noise, -1..1, one feature per unit.
+@if(!CORNER_MAP)
 fn noise2(p: vec2<f32>) -> f32 {
     let i = floor(p);
     let f = p - i;
@@ -148,12 +162,15 @@ fn in_tower(drawn: vec3<f32>) -> bool {
 
 // The cellar under the tower, seen from the middle of the tower's floor: `BOX` in src/world/cellar.rs.
 const CELLAR: array<vec3<f32>, 2> = array<vec3<f32>, 2>(vec3<f32>(-5.0, -4.3, -3.0), vec3<f32>(5.8, -0.1, 12.4));
+// 0 without a cellar, else 1, how many thirds its hatch is open, and behind the point its lamp: `Bounce` in src/world/cellar.rs.
+fn cellar_says() -> f32 { return air.house_up.w - select(0.0, 16.0, air.house_up.w >= 16.0); }
+
 fn from_hatch(drawn: vec3<f32>) -> vec3<f32> {
     return drawn + vec3<f32>(air.origin.x, 0.0, air.origin.z) - vec3<f32>(air.tower[0].x, air.tower[1].x + 0.1, air.tower[0].y);
 }
 
 fn in_cellar(drawn: vec3<f32>) -> bool {
-    if air.house_up.w == 0.0 { return false; }
+    if cellar_says() == 0.0 { return false; }
     let p = from_hatch(drawn);
     return all(p > CELLAR[0]) && all(p < CELLAR[1]);
 }

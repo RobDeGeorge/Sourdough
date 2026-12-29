@@ -11,6 +11,7 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError};
 use bevy::shader::ShaderRef;
+use std::f32::consts::{PI, TAU};
 
 use super::loose::{Aabb3, Hands, Loose};
 use super::painted::Painted;
@@ -40,6 +41,18 @@ const GLIDE: f32 = 0.55;
 const SLIP: f32 = 2.6;
 const SPIN: f32 = 1.2;
 const REACH: f32 = 2.7;
+/// Walking or swimming against her side for so long, or about in her, one sits down at the oars; and after standing in her for so long.
+const STEP_IN: [f32; 2] = [0.25, 1.0];
+/// Whoever looks at a loose thing that lies so near, and so straight, wants that and not the oars.
+const WANTS: [f32; 2] = [2.6, 0.93];
+/// Rowing astern against the shore for so long, one gets out.
+const STEP_OUT: f32 = 0.7;
+/// From the body's middle to her side, when one leans against it.
+const TOUCH: f32 = BODY_RADIUS + 0.3;
+/// Seconds from the rail to the seat.
+const SITS: f32 = 0.7;
+/// How hard sand holds the keel: lying there, and with somebody shoving her off.
+const SAND: [f32; 2] = [3.0, 1.2];
 
 #[derive(Component)]
 pub struct Boat {
@@ -65,6 +78,9 @@ pub struct Boat {
     arms: Vec2,
     /// 0 when the oars lie inside, 1 when they are in the locks.
     ready: f32,
+    /// Where the rower came from, and how far they are from there to the seat.
+    from: Vec3,
+    seated: f32,
 }
 
 /// An unseen lid over the inside of a hull (`Dry_Boat` in Blender). It is drawn
@@ -134,6 +150,26 @@ impl Boat {
         along.abs() < 1.0 && p.x.abs() < self.half.x * beam(along)
     }
 
+    /// How far it is to her side, level, and which way. Nothing for whoever is between her sides.
+    fn gap(&self, at: &Transform, p: Vec3) -> (f32, Vec3) {
+        let p = at.compute_affine().inverse().transform_point3(p);
+        let along = (p.z / self.half.z).clamp(-1.0, 1.0);
+        let wide = self.half.x * beam(along);
+        let off = Vec3::new(p.x.clamp(-wide, wide) - p.x, 0.0, along * self.half.z - p.z);
+        (off.length(), at.rotation * off.normalize_or_zero())
+    }
+
+    /// Does somebody with their feet here, going that way, mean to get in? Either they stand on her
+    /// boards, or they press against her side from the sand or the water. Not from a dock above her. Says how long it takes.
+    fn invites(&self, at: &Transform, feet: Vec3, stands: bool, way: Vec3) -> Option<f32> {
+        let high = at.compute_affine().inverse().transform_point3(feet).y;
+        if self.holds(at, feet) {
+            return (stands && high > -0.3 && high < self.half.y * 2.0 + 0.1).then_some(STEP_IN[(way == Vec3::ZERO) as usize]);
+        }
+        let (gap, there) = self.gap(at, feet);
+        (gap < TOUCH && high > -2.2 && high < 0.35 && way.dot(there) > 0.6).then_some(STEP_IN[0])
+    }
+
     /// Back to where it was built, lying still. Was it anywhere else?
     pub fn go_home(&mut self) -> bool {
         let ahead = self.berth.rotation * Vec3::NEG_Z;
@@ -181,10 +217,37 @@ pub fn moor(commands: &mut Commands, object: Entity, at: Transform, bounds: Aabb
             stroke: 0.0,
             arms: Vec2::ZERO,
             ready: 0.0,
+            from: Vec3::ZERO,
+            seated: 1.0,
         },
         RigidBody::Kinematic,
         TransformInterpolation,
     ));
+}
+
+/// Metres over her middle where her lid lies: level with the lowest of her rim. Modelled a hand lower, it let the crests
+/// of the surf in.
+const LID: f32 = 0.44;
+
+/// How high the ground under bow, middle and stern holds her over still water, and how far it tips her bow up. Below 0 it
+/// does not touch her, and an end without ground is borne by the water: taken for a hole, it had her stand on her nose.
+fn lies(fore: f32, middle: f32, aft: f32, half: f32) -> (f32, f32) {
+    let (bow, stern) = (fore.max(0.0), aft.max(0.0));
+    let ends = if bow.max(stern) > 0.0 { (bow + stern) * 0.5 } else { fore.max(aft) };
+    (middle.max(ends).max(-0.5), ((bow - stern) / (1.4 * half)).clamp(-0.35, 0.35))
+}
+
+/// How much higher she must ride for no crest to come over her lid, `level` being the water at a place in her.
+fn swamped(turn: Quat, lift: f32, half: Vec3, level: impl Fn(Vec3) -> f32) -> f32 {
+    let mut most = 0.0f32;
+    for i in -3..=3 {
+        let t = i as f32 / 3.4;
+        for side in [-1.0, 0.0, 1.0] {
+            let at = Vec3::new(side * half.x * beam(t), 0.0, half.z * t);
+            most = most.max(level(at) + 0.02 - lift - (turn * at.with_y(LID)).y);
+        }
+    }
+    most
 }
 
 /// Give the nearest boat its oars and its lid.
@@ -194,6 +257,8 @@ fn ship_oars(
     boats: Query<(Entity, &Boat)>,
     children: Query<&Children>,
     meshes: Query<(), With<Mesh3d>>,
+    lids: Query<&Mesh3d>,
+    shapes: Res<Assets<Mesh>>,
     mut dry: ResMut<Assets<DryMaterial>>,
 ) {
     for (oar, name, at) in &oars {
@@ -211,6 +276,9 @@ fn ship_oars(
         };
         let stowed = Transform::from_matrix(b.berth.to_matrix().inverse() * at.to_matrix());
         if side == 0.0 {
+            // Up to the rim, and as wide as she is there.
+            let own = children.iter_descendants(oar).filter_map(|p| lids.get(p).ok()).filter_map(|m| shapes.get(&m.0)).map(|m| Aabb3::of(m).max.y).fold(0.0, f32::max);
+            let stowed = Transform { translation: stowed.translation + Vec3::Y * if own > 0.0 { LID - own } else { 0.0 }, scale: stowed.scale * Vec3::new(1.02, 1.0, 1.0), ..stowed };
             commands.entity(oar).insert((stowed, ChildOf(boat)));
             for part in children.iter_descendants(oar).filter(|p| meshes.contains(*p)) {
                 commands
@@ -254,12 +322,23 @@ fn beam(along: f32) -> f32 {
     if along < 0.0 { 1.0 - along.abs().powf(2.4) * 0.8 } else { 1.0 - along * along * 0.25 }
 }
 
-/// Getting in and out.
+/// What the feet are about, beside a boat and in it.
+#[derive(Default)]
+struct Feet {
+    /// How long they have meant to get in, or out.
+    meant: f32,
+    /// Just out of this one: not in again before they have stood still or gone away.
+    left: Option<Entity>,
+}
+
+/// Getting in and out. No key has to be known: one walks or swims against her side, or steps into her, and
+/// sits. A jump gets one out, over the side where there is no shore; so does backing against the shore.
 fn climb(
     mut commands: Commands,
+    time: Res<Time>,
     intent: ResMut<PlayerIntent>,
     mut hands: ResMut<Hands>,
-    things: Query<&Loose>,
+    things: Query<(Entity, &Loose, &Transform), Without<PlayerCamera>>,
     cargo: Query<&Cargo>,
     mut aboard: ResMut<Aboard>,
     mut requests: MessageReader<ToGame>,
@@ -270,7 +349,9 @@ fn climb(
     sea: Sea,
     mut ui: MessageWriter<ToUi>,
     mut told: Local<Option<&'static str>>,
+    mut feet: Local<Feet>,
 ) {
+    let dt = time.delta_secs();
     let intent = intent.into_inner();
     let (me, mut motion, mut mode) = player.into_inner();
     if requests.read().any(|r| matches!(r, ToGame::ReturnToSpawn)) {
@@ -283,13 +364,36 @@ fn climb(
         aboard.0 = None;
     }
     let now = if let Some((_, boat, _)) = aboard.0.and_then(|b| boats.get(b).ok()) {
-        let ashore = landing(&space, me, boat, sea.level().unwrap_or(0.0), camera.forward().as_vec3());
-        if intent.interact
-            && let Some(feet) = ashore
-        {
+        let level = sea.level().unwrap_or(0.0);
+        if boat.seated < 1.0 {
+            // Ease round to the bow, wherever one looked while getting in.
+            let k = 1.0 - (-6.0 * dt).exp();
+            let turn = (boat.heading - intent.yaw + PI).rem_euclid(TAU) - PI;
+            intent.yaw += turn * k;
+            intent.pitch += (-0.16 - intent.pitch) * k;
+        }
+        let ashore = landing(&space, me, boat, level, camera.forward().as_vec3());
+        // Astern against the shore, and she goes no further: out over the stern, if it is dry there.
+        let aft = turned(boat.heading) * Vec3::Z;
+        let stuck = intent.travel.z < -0.3 && boat.seated >= 1.0 && boat.vel.length() < 0.25;
+        feet.meant = if stuck { feet.meant + dt } else { 0.0 };
+        let behind = if feet.meant > STEP_OUT {
+            landing(&space, me, boat, level, aft).filter(|f| f.y > level - 0.05 && (f - boat.place).with_y(0.0).normalize_or_zero().dot(aft) > 0.7)
+        } else {
+            None
+        };
+        let out = if std::mem::take(&mut intent.jump) && boat.seated >= 1.0 {
+            ashore.or_else(|| overboard(&space, me, boat, level, camera.forward().as_vec3()))
+        } else if intent.interact {
+            ashore
+        } else {
+            behind
+        };
+        if let Some(there) = out {
+            *feet = Feet { meant: 0.0, left: aboard.0 };
             aboard.0 = None;
             *mode = MoveMode::Walk;
-            *motion = Motion::standing_at(feet + Vec3::Y * 0.03);
+            *motion = Motion::standing_at(there + Vec3::Y * 0.03);
         }
         Some(if ashore.is_some() { "landing" } else { "afloat" })
     } else if *mode == MoveMode::Walk {
@@ -298,11 +402,26 @@ fn climb(
             .map(|(e, _, at)| (at.translation.distance(motion.feet() + Vec3::Y * 0.4), e))
             .filter(|(far, _)| *far < REACH)
             .min_by(|a, b| a.0.total_cmp(&b.0));
-        if let (true, Some((_, entity))) = (intent.interact, near)
-            && let Ok((_, boat, hull)) = boats.get(entity)
+        if intent.travel.xz() == Vec2::ZERO || near.is_none() {
+            feet.left = None;
+        }
+        let way = intent.walk_direction();
+        let invited = near.and_then(|(_, e)| boats.get(e).ok()).and_then(|(e, boat, at)| {
+            if feet.left == Some(e) { None } else { boat.invites(at, motion.feet(), motion.ground.is_some(), way) }
+        });
+        let invited = invited.filter(|_| {
+            !things.iter().any(|(e, thing, at)| {
+                let to = at.transform_point(thing.middle() / at.scale) - camera.translation;
+                hands.0 != Some(e) && to.length() < WANTS[0] && to.normalize_or_zero().dot(camera.forward().as_vec3()) > WANTS[1]
+            })
+        });
+        feet.meant = if invited.is_some() { feet.meant + dt } else { 0.0 };
+        if let (true, Some((_, entity))) = (intent.interact || invited.is_some_and(|wait| feet.meant > wait), near)
+            && let Ok((_, mut boat, hull)) = boats.get_mut(entity)
         {
+            feet.meant = 0.0;
             // Rowing takes both hands: what they held goes on the boards.
-            if let Some((body, thing)) = hands.0.take().and_then(|b| Some((b, things.get(b).ok()?))) {
+            if let Some((body, thing)) = hands.0.take().and_then(|b| Some((b, things.get(b).ok()?.1))) {
                 let taken = |i: usize| cargo.iter().any(|c| c.boat == entity && c.place == i);
                 let place = (0..PLACES.len()).find(|i| !taken(*i)).unwrap_or(0);
                 let over = Vec3::new(PLACES[place].x, 1.5, PLACES[place].y);
@@ -317,12 +436,12 @@ fn climb(
             *mode = MoveMode::Row;
             motion.vel = Vec3::ZERO;
             motion.ground = None;
-            intent.yaw = boat.heading;
-            intent.pitch = -0.16;
+            (boat.from, boat.seated) = (motion.pos, 0.0);
             commands.entity(entity).remove::<Sleeping>();
         }
         near.map(|_| "near")
     } else {
+        *feet = Feet::default();
         None
     };
     if *told != now {
@@ -338,7 +457,7 @@ fn landing(space: &SpatialQuery, me: Entity, boat: &Boat, level: f32, look: Vec3
     let way = turned(boat.heading);
     let mut best: Option<(f32, Vec3)> = None;
     for i in 0..16 {
-        let angle = i as f32 * std::f32::consts::TAU / 16.0;
+        let angle = i as f32 * TAU / 16.0;
         let out = way * Vec3::new(angle.sin(), 0.0, -angle.cos());
         // The hull is longer than it is wide.
         let rim = 1.0 / ((angle.sin() / 0.85).powi(2) + (angle.cos() / 2.0).powi(2)).sqrt();
@@ -359,6 +478,21 @@ fn landing(space: &SpatialQuery, me: Entity, boat: &Boat, level: f32, look: Vec3
         }
     }
     best.map(|(_, feet)| feet)
+}
+
+/// A place in the water beside her, for whoever jumps out where there is no shore: the side one looks to first.
+fn overboard(space: &SpatialQuery, me: Entity, boat: &Boat, level: f32, look: Vec3) -> Option<Vec3> {
+    let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(LayerMask::DEFAULT);
+    let body = Collider::capsule(BODY_RADIUS * 0.9, BODY_HEIGHT - 2.0 * BODY_RADIUS);
+    let way = turned(boat.heading);
+    let side = way * Vec3::X * if look.dot(way * Vec3::X) < 0.0 { -1.0 } else { 1.0 };
+    [side * (boat.half.x + 0.55), -side * (boat.half.x + 0.55), way * Vec3::Z * (boat.half.z + 0.55)].into_iter().find_map(|out| {
+        let from = boat.place.with_y(level + 2.0) + out;
+        // To the chest, or as deep as it is.
+        let down = space.cast_ray(from, Dir3::NEG_Y, 3.3, true, &filter).map_or(3.3, |h| h.distance);
+        let feet = from - Vec3::Y * down;
+        space.shape_intersections(&body, feet + Vec3::Y * (HALF_HEIGHT + 0.12), Quat::IDENTITY, &filter).is_empty().then_some(feet)
+    })
 }
 
 /// Oars push, water drags, and anything solid pushes back.
@@ -392,8 +526,11 @@ fn row(
         let before = boat.stroke;
         if working > 0.04 {
             boat.stroke = (boat.stroke + dt / STROKE * if hard { 1.4 } else { 1.0 }).fract();
+        } else {
+            // The first pull after a rest bites at once.
+            boat.stroke = 0.0;
         }
-        let bite = (boat.stroke * std::f32::consts::TAU).sin().max(0.0);
+        let bite = (boat.stroke * TAU).sin().max(0.0);
         let strength = if hard { 1.45 } else { 1.0 };
         let fore = turned(boat.heading) * Vec3::NEG_Z;
         let across = turned(boat.heading) * Vec3::X;
@@ -412,10 +549,11 @@ fn row(
 
         if boat.aground > 0.05 {
             // Sand holds the keel; you can still shove her off, slowly.
-            boat.vel *= (-3.0 * dt).exp();
-            boat.spin *= (-3.0 * dt).exp();
+            let holds = (-SAND[mine as usize] * dt).exp();
+            boat.vel *= holds;
+            boat.spin *= holds;
         }
-        let level = level + boat.aground;
+        let level = level + boat.aground.max(0.0);
 
         // Feel outwards from the keel all round the hull.
         let feeler = 0.12;
@@ -513,7 +651,7 @@ fn row(
 
 /// How far ahead a blade is, in radians.
 fn sweep(stroke: f32, arm: f32) -> f32 {
-    0.04 + 0.56 * arm * (stroke * std::f32::consts::TAU).cos()
+    0.04 + 0.56 * arm * (stroke * TAU).cos()
 }
 
 /// Which way an oar points when swept that far ahead.
@@ -527,10 +665,10 @@ fn ride(
     sea: Sea,
     space: SpatialQuery,
     aboard: Res<Aboard>,
-    player: Single<(&mut Motion, &MoveMode)>,
+    player: Single<(Entity, &mut Motion, &MoveMode)>,
     mut boats: Query<(Entity, &mut Boat, &mut Transform)>,
 ) {
-    let (mut player, mode) = player.into_inner();
+    let (me, mut player, mode) = player.into_inner();
     let (t, dt) = (time.elapsed_secs(), time.delta_secs());
     for (entity, mut boat, mut at) in &mut boats {
         let boat = &mut *boat;
@@ -551,7 +689,7 @@ fn ride(
         );
         if mine {
             // Each pull lifts the bow a little, and turning leans her over.
-            let pull = (boat.stroke * std::f32::consts::TAU).sin().max(0.0) * (boat.arms.x + boat.arms.y);
+            let pull = (boat.stroke * TAU).sin().max(0.0) * (boat.arms.x + boat.arms.y);
             want += Vec3::new(-0.05, 0.012 * pull, 0.03 * boat.spin);
         } else {
             let feet = at.compute_affine().inverse().transform_point3(player.feet());
@@ -563,31 +701,41 @@ fn ride(
         let stiff = Vec3::new(14.0, 9.0, 12.0);
         boat.pace += ((want - boat.lean) * stiff - boat.pace * Vec3::new(2.4, 1.4, 1.1)) * dt;
         boat.lean += boat.pace * dt;
+        // The springs are slow for the steep front of a breaker: it lifts her at once, or it would run through her.
+        // On the ground or on the water, whichever is higher: added up, a wave on the beach had her hang in the air.
+        let ride = boat.lean.x.max(boat.aground);
+        let over = swamped(at.rotation, ride, boat.half, |local| level(local));
+        if over > 0.0 {
+            boat.lean.x = ride + over;
+            boat.pace.x = boat.pace.x.max(0.0);
+        }
         // Left alone, it drifts about on its rope.
         let slack = 1.0 - boat.ready;
         let sway = Vec3::new((t * 0.31).sin() * 0.05, 0.0, (t * 0.23 + 1.0).sin() * 0.06) * slack;
         // Aground she heels over onto one side.
         let rested = (boat.aground / 0.10).clamp(0.0, 1.0);
-        at.translation = boat.place + sway + Vec3::Y * (boat.lean.x + sea.tide.height + boat.aground);
+        at.translation = boat.place + sway + Vec3::Y * (boat.lean.x.max(boat.aground) + sea.tide.height);
         // When the tide goes out from under her she settles on the bottom.
         // Looked for from just above the keel, so a dock overhead is not a floor.
-        let above = 0.25 + boat.aground;
-        let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
+        let above = 0.25 + boat.aground.max(0.0);
+        // Nor is whoever stands in her: she took their feet for a sandbank and climbed up on them, higher and higher.
+        let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(LayerMask::DEFAULT);
         // How far the ground under a place would lift the keel there.
         let bed = |along: f32| {
             let from = (boat.place + way * Vec3::Z * along).with_y(rest + above + along.abs() * 0.3);
             space.cast_ray(from, Dir3::NEG_Y, 4.0, true, &filter).map_or(-3.0, |h| from.y - h.distance - rest + boat.draught)
         };
         let (fore, aft) = (bed(-z * 0.7), bed(z * 0.7));
-        let held = bed(0.0).max((fore + aft) * 0.5).max(0.0);
+        let (held, slope) = lies(fore, bed(0.0), aft, z);
         // Resting on the slope, she lies along it.
         let rests = (boat.aground / 0.10).clamp(0.0, 1.0);
-        let slope = ((fore - aft) / (1.4 * z)).clamp(-0.35, 0.35);
-        boat.lie += (slope * 0.7 * rests - boat.lie) * (1.0 - (-2.0 * dt).exp());
+        boat.lie += (slope * rests - boat.lie) * (1.0 - (-2.0 * dt).exp());
         boat.aground += (held - boat.aground).clamp(-0.6 * dt, 0.6 * dt);
         at.rotation = way * Quat::from_euler(EulerRot::YXZ, (t * 0.19).sin() * 0.03 * slack, boat.lean.y * (1.0 - boat.lie.abs().min(0.1) * 9.0) + boat.lie, boat.lean.z + 0.10 * rested);
         if mine {
-            player.pos = at.transform_point(SEATED_EYE) - Vec3::Y * (EYE_HEIGHT - HALF_HEIGHT);
+            boat.seated = (boat.seated + dt / SITS).min(1.0);
+            let k = boat.seated * boat.seated * (3.0 - 2.0 * boat.seated);
+            player.pos = boat.from.lerp(at.transform_point(SEATED_EYE) - Vec3::Y * (EYE_HEIGHT - HALF_HEIGHT), k);
             player.vel = Vec3::ZERO;
         }
     }
@@ -625,10 +773,10 @@ fn work_oars(boats: Query<&Boat>, aboard: Res<Aboard>, mut grips: ResMut<Grips>,
         let Ok(boat) = boats.get(parent.parent()) else { continue };
         let arm = if oar.side < 0.0 { boat.arms.x } else { boat.arms.y };
         let ahead = sweep(boat.stroke, arm);
-        let bite = ((boat.stroke * std::f32::consts::TAU).sin() * 2.2 + 0.35).clamp(0.0, 1.0);
+        let bite = ((boat.stroke * TAU).sin() * 2.2 + 0.35).clamp(0.0, 1.0);
         let bite = bite * bite * (3.0 - 2.0 * bite) * arm.abs().min(1.0);
         let dip = 0.27 + 0.13 * bite;
-        let turn = if oar.side < 0.0 { std::f32::consts::PI - ahead } else { ahead };
+        let turn = if oar.side < 0.0 { PI - ahead } else { ahead };
         // Blades lie flat on the way back, and stand up to pull.
         let feather = (1.0 - bite) * 1.2 * oar.side;
         let working = Transform {
@@ -642,5 +790,83 @@ fn work_oars(boats: Query<&Boat>, aboard: Res<Aboard>, mut grips: ResMut<Grips>,
         if aboard.0 == Some(parent.parent()) {
             grips.0[(oar.side > 0.0) as usize] = (k > 0.6).then(|| at.transform_point(Vec3::NEG_X * HANDS));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn boat() -> Boat {
+        Boat {
+            berth: Transform::IDENTITY,
+            place: Vec3::ZERO,
+            heading: 0.0,
+            vel: Vec3::ZERO,
+            spin: 0.0,
+            half: Vec3::new(0.75, 0.35, 2.0),
+            draught: 0.2,
+            aground: 0.0,
+            lie: 0.0,
+            lean: Vec3::ZERO,
+            pace: Vec3::ZERO,
+            stroke: 0.0,
+            arms: Vec2::ZERO,
+            ready: 0.0,
+            from: Vec3::ZERO,
+            seated: 1.0,
+        }
+    }
+
+    #[test]
+    fn an_end_without_ground_lies_on_the_water() {
+        // The middle just touches, both ends hang over deep water: level.
+        assert_eq!(lies(-3.0, 0.1, -2.0, 1.9), (0.1, 0.0));
+        // Bow on the beach, stern afloat: the stern stays at the water.
+        let (up, slope) = lies(0.4, 0.1, -3.0, 1.9);
+        assert!((up - slope * 1.9 * 0.7).abs() < 1e-5 && slope > 0.0, "{up} {slope}");
+        // Afloat, nothing holds her up, also in the trough of a wave.
+        assert!(lies(-3.0, -3.0, -3.0, 1.9).0 < -0.4);
+        assert!((lies(0.001, -3.0, -3.0, 1.9).0 - lies(-0.001, -3.0, -3.0, 1.9).0).abs() < 0.01, "no jerk when she touches");
+    }
+
+    #[test]
+    fn no_crest_comes_over_the_lid() {
+        let half = Vec3::new(0.74, 0.4, 1.9);
+        assert_eq!(swamped(Quat::IDENTITY, 0.0, half, |_| 0.1), 0.0, "small waves leave her be");
+        for (across, turn) in [(Vec3::Z, 0.0), (Vec3::X, 0.1), (Vec3::new(0.7, 0.0, 0.7), -0.1)] {
+            let turn = Quat::from_rotation_z(turn);
+            let crest = |p: Vec3| 0.7 * (-(p.dot(across) - 0.3).powi(2) * 2.0).exp();
+            let up = swamped(turn, 0.0, half, crest);
+            assert!(up > 0.1 && up < 0.6, "{up}");
+            assert!(swamped(turn, up, half, crest) < 1e-4);
+        }
+    }
+
+    #[test]
+    fn whoever_walks_against_her_or_stands_in_her_gets_in() {
+        let (b, at) = (boat(), Transform::from_xyz(10.0, 0.0, 5.0).with_rotation(turned(0.7)));
+        let to = |p: Vec3| at.transform_point(p);
+        let way = |p: Vec3| at.rotation * p;
+        // Wading and swimming, from the side and the stern.
+        assert!(b.invites(&at, to(Vec3::new(1.2, -0.4, 0.2)), true, way(Vec3::NEG_X)).is_some());
+        assert!(b.invites(&at, to(Vec3::new(-1.2, -1.4, 0.2)), false, way(Vec3::X)).is_some());
+        assert!(b.invites(&at, to(Vec3::new(0.0, -0.4, 2.4)), true, way(Vec3::NEG_Z)).is_some());
+        // Standing on her boards, going nowhere.
+        assert_eq!(b.invites(&at, to(Vec3::new(0.1, 0.0, -0.5)), true, Vec3::ZERO), Some(STEP_IN[1]));
+        assert_eq!(b.invites(&at, to(Vec3::new(0.1, 0.0, -0.5)), true, way(Vec3::NEG_Z)), Some(STEP_IN[0]));
+        // Falling past them is not standing.
+        assert!(b.invites(&at, to(Vec3::new(0.1, 0.0, -0.5)), false, Vec3::ZERO).is_none());
+    }
+
+    #[test]
+    fn whoever_only_passes_by_does_not() {
+        let (b, at) = (boat(), Transform::IDENTITY);
+        let beside = Vec3::new(1.2, -0.4, 0.2);
+        assert!(b.invites(&at, beside, true, Vec3::ZERO).is_none(), "standing beside her");
+        assert!(b.invites(&at, beside, true, Vec3::NEG_Z).is_none(), "along her side");
+        assert!(b.invites(&at, beside, true, Vec3::X).is_none(), "away from her");
+        assert!(b.invites(&at, beside.with_x(2.2), true, Vec3::NEG_X).is_none(), "too far off");
+        assert!(b.invites(&at, beside.with_y(0.8), true, Vec3::NEG_X).is_none(), "on the dock above her");
     }
 }

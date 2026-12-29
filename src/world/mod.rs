@@ -68,6 +68,7 @@ mod order;
 mod orders;
 pub mod origin;
 mod painted;
+pub use painted::Unspared;
 mod people;
 mod ripples;
 mod sea_life;
