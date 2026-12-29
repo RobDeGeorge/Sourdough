@@ -85,6 +85,10 @@ _FILTERS = [
     # "password: x", "TOKEN=x", "the passcode is x", with or without quotes and stars.
     (re.compile(rf"(\b[\w-]*{_WORDS}\w*[\"'`*]*\s*(?:=|:|\bis\b|\bwas\b)\s*)(?:\"[^\"\n]*\"|'[^'\n]*'|`[^`\n]*`|[^\s,;]+)", re.I), rf"\1{OUT}"),
     (re.compile(rf"(\b(?:password|passcode|passphrase|pin)\s+)([\"'`]?)(?=\S*\d)\S+", re.I), rf"\1{OUT}"),
+    # "the password for the wifi is x", "my pin is 1234", "login: anna / x".
+    (re.compile(rf"(\b(?:{_WORDS}|pin|pin code)\b[^.:;\n]{{0,60}}?\s(?:is|was|are)(?:\s+(?:now|still|just))?\s*:?\s+)(?!\(left out\))[^\s,;]+", re.I), rf"\1{OUT}"),
+    (re.compile(r"(\bpin(?: code)?\s*[:=]\s*)\S+", re.I), rf"\1{OUT}"),
+    (re.compile(r"(\b(?:log-?in|user(?:name)?|account)\s*[:=]\s*)[^\s,;/]+(?:\s*/\s*[^\s,;]+)?", re.I), rf"\1{OUT}"),
     (re.compile(r"(\bpw\s*[=:]\s*)\S+", re.I), rf"\1{OUT}"),
     (re.compile(r"(\b(?:pass|key|topic|seal|salt)[\"'`*]*\s*(?:=|:|\bis\b|\bwas\b)\s*[\"'`]?)(?=[\w+/=.-]*\d)(?=[\w+/=.-]*[A-Za-z])[\w+/=.-]{6,}", re.I), rf"\1{OUT}"),
     (re.compile(r"(\b[A-Z0-9_]*(?:TOPIC|SEAL|AUTH|KEY|PASS|PW|SALT|CRED)[A-Z0-9_]*\s*[=:]\s*)[\"'`]?[^\s\"'`]+"), rf"\1{OUT}"),
@@ -92,7 +96,13 @@ _FILTERS = [
     (re.compile(r"(\bntfy(?:\.\w+)+(?::\d+)?/)[^\s)\"'`]+", re.I), rf"\1{OUT}"),
     (re.compile(r"\b(?:ssh|ecdsa|sk)-(?:ed25519|rsa|dss|sha2)[\w@.-]*\s+[\w+/=]{16,}|\bAAAA[A-Z][23][A-Za-z0-9+/=]{6,}"), OUT),
     # Addresses: of people, of machines, of network cards. This very computer may be named.
-    (re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"), "(address)"),
+    (re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*"), "(address)"),
+    (re.compile(r"https?://(?!(?:127\.0\.0\.1|localhost)(?![\w.-]))(?:[\w-]+|[\w.-]+\.(?:local|lan|internal|intranet|home\.arpa)|\[[^\]\s]*\])(?::\d+)?(?:/[^\s)>\]]*|(?![\w.-]))", re.I), "(address)"),
+    (re.compile(r"\b(?:[\w-]+\.)+(?:local|lan|internal|intranet|home\.arpa)\b(?!\.\w)(?::\d+)?", re.I), "(address)"),
+    (re.compile(r"(?<![\w:])(?=[0-9a-f:]*\d)(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?(?![\w:])", re.I), "(address)"),
+    # Telephone numbers written with their country, places on the globe.
+    (re.compile(r"(?<![\w+])\+\d[\d ()./-]{7,}\d"), "(address)"),
+    (re.compile(r"(?<![\w.])-?\d{1,3}\.\d{4,}\s*,\s*-?\d{1,3}\.\d{4,}(?![\w.])"), "(address)"),
     (re.compile(r"\b(?!127\.0\.0\.1\b)(?:\d{1,3}\.){3}\d{1,3}\b"), "(address)"),
     (re.compile(r"\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b", re.I), "(address)"),
     (re.compile(r"(?<![\w:])(?=[0-9a-f:]*[0-9a-f]{3})(?:[0-9a-f]{1,4}:){3,7}:?[0-9a-f]{0,4}(?![\w:])", re.I), "(address)"),
@@ -124,6 +134,7 @@ def clean(text, most: int = LONGEST) -> str:
     text = re.sub(r"\bfile:/{2,}", "/", text)
     for pattern, instead in _FILTERS:
         text = pattern.sub(instead, text)
+    text = re.sub(r"(?<!\w)(?:[A-Za-z]:|\\\\)\\?[^\s,;)\]\"'`*<>|]*\\[^\s,;)\]\"'`*<>|]*", lambda m: OUT if _HIDDEN.search(m[0]) else m[0].rstrip("\\").rsplit("\\", 1)[-1], text)
     text = _PATH.sub(_path, text)
     text = re.sub(r"\b(?!\.)[\w-]*(?:signing[-_]key|dashboard-seal|id_rsa|id_ed25519)[\w.-]*|\b[\w-]+\.(?:key|pem|p12|kdbx)\b", OUT, text).strip()
     return text if len(text) <= most else text[:most].rsplit(None, 1)[0] + " …"

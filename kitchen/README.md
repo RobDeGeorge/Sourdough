@@ -10,6 +10,8 @@ python3 kitchen/server.py         starts it
 ```
 
 Then open the address it says. The tools in `scripts/` (`board`, `notes`, `desk`, `dash`, `talk`) find the same settings by themselves.
+`kitchen/new` also gives the project rules of its own, one page in `AGENTS.md`. The ones this kit was made with, and its board, move to
+`docs/example/` to read; if you have changed them they stay, and the page lies beside them as `AGENTS.template.md`.
 The game finds the server by `MINDTIDE_SERVER=127.0.0.1:<port>`.
 
 ## Rules for agents
@@ -40,7 +42,9 @@ The game finds the server by `MINDTIDE_SERVER=127.0.0.1:<port>`.
 | `agents` | `name` as in `--as NAME`, `called` on the page, one with `orchestrator`. `sessions`: names of its Claude Code sessions |
 
 **What an agent says is shown in "Live activity" only for sessions named under `sessions`.** No other log is ever opened. What
-looks like a key, a password or an address is left out, but no filter is perfect: open the page to people you trust.
+looks like a key, a password, or the address of a computer or a mailbox is left out. A filter knows only what has a shape:
+**names of people, street addresses, most telephone numbers, or a password told in a sentence of its own pass through.** So never
+tell an agent what may not be on the page, and open the page only to people you trust.
 
 There is no password. Whoever is in `home` can press, so name no network there that strangers are in.
 

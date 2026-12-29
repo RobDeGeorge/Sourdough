@@ -210,6 +210,17 @@ class Kitchen(unittest.TestCase):
     def test_a_project_without_rules_gets_some(self):
         self.assertTrue(self.look(self.a)["AGENTS.md"].startswith("# lantern-bay: rules"))
 
+    def test_the_stream_leaves_out_what_is_private(self):
+        gone = {"the password for the wifi is swordfish": "swordfish", "my pin is 4821": "4821", "login: anna / swordfish99": "swordfish", "ssh anna@workshop": "anna", "see http://workshop.local:8123/lamps/3": "workshop",
+                "at http://workshop:8123/x": "workshop", "fe80::1a2b:3c4d:5e6f": "1a2b", "from 2001:db8::7 again": "db8", "in C:\\Users\\Anna\\x.png": "Anna", "call +43 660 1234567": "1234567", "at 48.20849, 16.37208 it is": "48.2",
+                "password: swordfish": "swordfish", "mail anna@example.org": "anna", "10.0.0.7 answers": "10.0", "http://[fe80::9]:80/x": "fe80"}
+        kept = ["The door opens with E, at 11:15:14 it was shut.", "`std::fs::read` and `Vec::new` stay", "http://127.0.0.1:8810/dashboard", "3.5 ms, 60 fps, 12.25 m", "the lantern is lit, and red/blue is fine"]
+        ask = "import sys, json; sys.path.insert(0, 'kitchen'); import stream; print(json.dumps([stream.clean(t) for t in json.loads(sys.argv[1])]))"
+        said = json.loads(self.a.run("-c", ask, json.dumps([*gone, *kept])))
+        for (text, word), now in zip(gone.items(), said):
+            self.assertNotIn(word, now, text)
+        self.assertEqual(said[len(gone):], kept)
+
     def test_build_mode_has_a_list(self):
         code, whole = self.a.ask("GET", "/api/build")
         self.assertEqual(code, 200)
