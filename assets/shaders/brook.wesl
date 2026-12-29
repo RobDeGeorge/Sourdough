@@ -29,7 +29,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // In a pool under a fall it says how near that comes down, and the way (uv_b) is the way out from there.
     let struck = select(0.0, in.color.g, in.color.b > 0.99 && in.color.a > -0.5);
     // Falling it turns white within its first metre.
-    let torn = max(in.color.g - struck, 0.95 * smoothstep(0.03, 0.13, max(in.color.a, 0.0)));
+    let torn = max(in.color.g - struck, 0.95 * smoothstep(0.06, 0.17, max(in.color.a, 0.0)));
     let still = min(in.color.b, 1.0); // 1 in the pool, 0 where it runs
     let dark = clamp(in.color.b - 1.0, 0.0, 1.0); // 1 in the cave, where no sky is to be mirrored
     let fallen = max(in.color.a, 0.0); // 0 where it does not fall, 1 after eleven metres
