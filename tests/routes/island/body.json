@@ -2,61 +2,54 @@
  "area": "island_cove",
  "legs": [
   {
-   "name": "stand on the level",
+   "name": "stand and walk",
    "from": [
-    -141.49,
-    10.1,
-    5.0
+    -1.5,
+    1.6,
+    1.5
    ],
    "to": [
-    -139.5,
-    3.9
-   ],
-   "expect": "reach",
-   "look": [
-    -128.5,
-    9.9,
-    -2.5
-   ],
-   "linger": 2.5
-  },
-  {
-   "name": "a step or two",
-   "to": [
-    -134.91,
-    1.2
+    4.0,
+    6.5
    ],
    "expect": "reach",
    "linger": 1.0
   },
   {
-   "name": "the hill at a run",
-   "from": [
-    -76.5,
-    40.7,
-    147.3
-   ],
+   "name": "run",
    "to": [
-    -82.0,
-    136.0
+    -1.5,
+    1.5
    ],
    "expect": "reach",
-   "sprint": [],
-   "linger": 1.5
+   "sprint": [
+    [
+     "jump",
+     [
+      1.8,
+      4.5
+     ]
+    ]
+   ],
+   "linger": 1.0
   },
   {
    "name": "crouch",
-   "from": [
-    -141.49,
-    10.1,
-    5.0
-   ],
    "to": [
-    -137.0,
-    2.4
+    1.6,
+    4.3
    ],
    "expect": "reach",
    "crouch": true,
+   "linger": 1.5
+  },
+  {
+   "name": "walk again",
+   "to": [
+    4.0,
+    6.5
+   ],
+   "expect": "reach",
    "linger": 1.5
   }
  ]

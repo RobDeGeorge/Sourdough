@@ -198,7 +198,7 @@ impl Gait {
         self.yaw = wrap(self.yaw + left - left.clamp(-1.25, 1.25));
 
         let wide = rest[LEGS[1][4]].x * 0.92;
-        let home = |yaw: f32, leg: usize| m.feet + facing(yaw) * Vec3::new(Self::side(leg) * wide, 0.0, -0.02);
+        let home = |yaw: f32, leg: usize| m.feet + facing(yaw) * Vec3::new(Self::side(leg) * wide, 0.0, 0.05);
         let grounded = |p: Vec3| {
             let (y, up) = ground(p);
             (p.with_y(y), up)
@@ -381,9 +381,9 @@ impl Gait {
             let [half, upper, elbow_half, fore, hand] = ARMS[arm];
             let side = Self::side(arm);
             // Each swings with the other leg.
-            let goes = swing * side * (0.30 + 0.45 * run);
-            let ahead = goes + 0.05 + 0.20 * run + 0.45 * bent + 0.25 * self.air - 0.5 * self.slide;
-            let flex = 0.14 + 0.18 * going + 1.05 * run + 0.35 * self.air + 0.7 * bent + goes.max(0.0) * 0.5;
+            let goes = swing * side * (0.30 + 0.28 * run);
+            let ahead = goes + 0.05 - 0.10 * run + 0.45 * bent + 0.25 * self.air - 0.5 * self.slide;
+            let flex = 0.14 + 0.18 * going + 1.00 * run + 0.35 * self.air + 0.7 * bent + goes.max(0.0) * 0.25;
             let out_by = 0.02 + 0.05 * going + 0.35 * self.air + 0.25 * self.slide;
             let shoulder = out.at[CHEST] + chest * part(CHEST, upper);
             let turn = chest * Quat::from_rotation_z(side * out_by) * Quat::from_rotation_x(ahead);
@@ -397,7 +397,8 @@ impl Gait {
             out.turn[elbow_half] = turn.slerp(low, 0.5);
             out.turn[fore] = low;
             out.at[hand] = elbow + low * part(fore, hand);
-            out.turn[hand] = low * Quat::from_rotation_x(0.10);
+            // The back of the hand turns up a little as the elbow bends, as it does by itself.
+            out.turn[hand] = low * Quat::from_rotation_y(side * 0.75 * smooth(0.2, 1.2, flex)) * Quat::from_rotation_x(0.10);
         }
         out.turn = out.turn.map(|q| q.normalize());
         out
