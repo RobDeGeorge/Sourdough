@@ -22,8 +22,10 @@ Numbers are times the usual: 1 is as built, 0 to 10.
 import fcntl, glob, json, os, re, sys, tempfile, time
 from datetime import datetime, timezone
 
-DIR = os.environ.get("MINDTIDE_TALK", "/home/kora/mindtide-board/talk")
-NOTES = os.environ.get("MINDTIDE_NOTES", "/home/kora/mindtide-board/notes")
+sys.path.insert(1, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "kitchen"))
+import settings  # noqa: E402  # kitchen/settings.json, if this project has one
+DIR = os.environ.get("MINDTIDE_TALK") or settings.place("talk", "/home/kora/mindtide-board/talk")
+NOTES = os.environ.get("MINDTIDE_NOTES") or settings.place("notes", "/home/kora/mindtide-board/notes")
 TALK, LIVE = os.path.join(DIR, "talk.jsonl"), os.path.join(DIR, "live.json")
 # The same names as `Tune` in src/world/tune.rs.
 NUMBERS = {

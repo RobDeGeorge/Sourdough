@@ -31,9 +31,12 @@ permissions and the rulebook they still say in chat. What came from kora or rhea
 """
 import datetime, fcntl, json, os, re, subprocess, sys, urllib.request
 
-BOARD = os.environ.get("MINDTIDE_BOARD_DIR", "/home/kora/mindtide-board")
+sys.path.insert(1, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "kitchen"))
+import settings  # noqa: E402  # kitchen/settings.json, if this project has one
+BOARD = os.environ.get("MINDTIDE_BOARD_DIR") or settings.place("", "/home/kora/mindtide-board")
 FILE = os.path.join(BOARD, "desk.jsonl")
-SERVER = os.environ.get("MINDTIDE_DASH_SERVER", "http://127.0.0.1:8800")
+SERVER = os.environ.get("MINDTIDE_DASH_SERVER") or settings.server("http://127.0.0.1:8800")
+CHIEF = settings.ORCHESTRATOR if settings.FOUND else "claude-9"
 NAME = re.compile(r"[a-z][a-z0-9-]{1,23}")
 
 
@@ -125,8 +128,8 @@ def bus(args):
     do = {1: "", 2: "roll" if said[1] == "roll" and said[0] not in ("add", "every") else said[0], 3: said[1]}.get(len(said)) or stop("did not understand that.\n\n" + __doc__)
     if do not in ("add", "every", "roll", "state", "part") or (len(said) == 2) != (do in ("add", "every", "roll")):
         stop("did not understand that.\n\n" + __doc__)
-    if do != "part" and me != "claude-9":
-        stop("only claude-9 says when a bus goes and how it stands; yours is: bus 23:00 part")
+    if do != "part" and me != CHIEF:
+        stop(f"only {CHIEF} says when a bus goes and how it stands; yours is: bus 23:00 part")
     allowed = {"add": {"closes"}, "every": set(), "roll": set(), "state": {"version", "verdict"}, "part": {"who", "where", "state"}}[do]
     if set(got) - allowed - {"as"}:
         stop(f"not with {do}: --{', --'.join(sorted(set(got) - allowed - {'as'}))}")
@@ -168,7 +171,7 @@ def bus(args):
             else:
                 what, who = words(said[2]), name(got.get("who", me))
                 old = next((p for p in one["parts"] if p["what"] == what), None)
-                if me != "claude-9" and (who != me or old and old["who"] != me):
+                if me != CHIEF and (who != me or old and old["who"] != me):
                     stop("each tells of its own part only")
                 if not old:
                     old = {"what": what, "who": who, "state": "coming", "where": ""}
@@ -275,8 +278,8 @@ def main():
         for t in told():
             print(f"{t['n']}  {t['at_iso']}  {t['state']}{'' if t['counts'] else '  DOES NOT COUNT, sent from ' + str(t['by']) + ': ask the owner'}\n    {t['text']}")
         return
-    if opts.get("as") != "claude-9":
-        stop("only claude-9 writes here: --as claude-9")
+    if opts.get("as") != CHIEF:
+        stop(f"only {CHIEF} writes here: --as {CHIEF}")
     e = {"do": do}
     if do in ("now", "slip") and len(texts) == 1:
         e["what"] = words(texts[0])

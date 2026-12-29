@@ -8,6 +8,7 @@
         only to look at. No test shots, nothing they have seen nearly the same
   scripts/dash rhea [--name "Lobster pot"] [--step "3 of 5: ropes"] [--state working|waiting|stopped]
         [--temperature 71] [--picture preview.jpg] --as NAME       the panel "Rhea now"; what is left out stays
+  scripts/dash bench ...            the same in a project with a kitchen of its own, and --on COMPUTER
   scripts/dash answers [N]          their answers, newest first. changed = not the thing they said Yes to: ask again
   scripts/dash free zion|rhea       what the owner has set: BUSY ends with 1. FREE, or not set, ends with 0, and
                                     then you look for a running game there first: one that runs always means BUSY
@@ -20,9 +21,13 @@ anything on the page from zion, or sends anything to it.
 """
 import datetime, fcntl, json, os, re, subprocess, sys, tempfile, urllib.request
 
-DIR = os.environ.get("MINDTIDE_DASHBOARD", "/home/kora/mindtide-board/dashboard")
-REPO = os.environ.get("MINDTIDE_DIR", "/home/kora/mindtide")
-SERVER = os.environ.get("MINDTIDE_DASH_SERVER", "http://127.0.0.1:8800")
+sys.path.insert(1, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "kitchen"))
+import settings  # noqa: E402  # kitchen/settings.json, if this project has one
+DIR = os.environ.get("MINDTIDE_DASHBOARD") or settings.place("dashboard", "/home/kora/mindtide-board/dashboard")
+REPO = os.environ.get("MINDTIDE_DIR") or (settings.ROOT if settings.FOUND else "/home/kora/mindtide")
+SERVER = os.environ.get("MINDTIDE_DASH_SERVER") or settings.server("http://127.0.0.1:8800")
+# What is being made right now stands in one panel: here it is called after the computer it is made on.
+BENCH = "bench" if settings.FOUND else "rhea"
 KINDS, STATES, MOST_OPEN = ("look", "model", "plan", "live"), ("working", "waiting", "stopped"), 10
 
 
@@ -108,13 +113,13 @@ def post(asks, args):
     print(f"{number}: on the dashboard" + (". Their answer: scripts/dash answers " + str(number) if asks else ""))
 
 
-def rhea(args):
-    rest, got = options(args, ("name", "step", "state", "temperature", "picture", "as"))
+def bench(args):
+    rest, got = options(args, ("on",) * settings.FOUND + ("name", "step", "state", "temperature", "picture", "as"))
     if rest or not set(got) - {"as"}:
-        stop("rhea takes --name, --step, --state, --temperature, --picture")
+        stop(BENCH + " takes --name, --step, --state, --temperature, --picture")
     if got.get("state", "working") not in STATES:
         stop("--state working, waiting or stopped")
-    path = os.path.join(DIR, "rhea.json")
+    path = os.path.join(DIR, BENCH + ".json")
     os.makedirs(DIR, exist_ok=True)
     with open(os.path.join(DIR, ".lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -123,17 +128,17 @@ def rhea(args):
                 told = json.load(f)
         except (OSError, ValueError):
             told = {}
-        told.update({k: got[k] for k in ("name", "step", "state") if k in got})
+        told.update({k: got[k] for k in ("on", "name", "step", "state") if k in got})
         if "temperature" in got:
             try:
                 told["temperature"] = round(float(got["temperature"]))
             except ValueError:
                 stop("--temperature takes a number")
         if "picture" in got:
-            write(os.path.join(DIR, "rhea.jpg"), jpeg(got["picture"]))
+            write(os.path.join(DIR, BENCH + ".jpg"), jpeg(got["picture"]))
         told.update(who=got["as"], at_iso=now())
         write(path, (json.dumps(told, indent=2, ensure_ascii=False) + "\n").encode())
-    print("Rhea now: told")
+    print("Rhea now: told" if BENCH == "rhea" else "told")
 
 
 def main():
@@ -142,15 +147,16 @@ def main():
         print(__doc__.strip())
         return
     what = args.pop(0)
-    if what in ("ask", "show", "rhea", "withdraw") and "--as" not in args:
+    if what in ("ask", "show", BENCH, "withdraw") and "--as" not in args:
         stop("say who you are: --as NAME")
     if what in ("ask", "show"):
         post(what == "ask", args)
-    elif what == "rhea":
-        rhea(args)
+    elif what == BENCH:
+        bench(args)
     elif what == "free":
-        if args not in (["zion"], ["rhea"]):
-            stop("free zion, or free rhea")
+        known = [m["name"] for m in settings.MACHINES if m["toggle"]] if settings.FOUND else ["zion", "rhea"]
+        if len(args) != 1 or args[0] not in known:
+            stop(", or ".join(f"free {n}" for n in known) or "no computer here has a FREE and BUSY of its own")
         free = everything()["machines"][args[0]]["free"]
         print({True: "FREE. Look for a running game there first", False: "BUSY"}.get(free, "NOT SET, so free while no game runs there. Look for one first"))
         sys.exit(1 if free is False else 0)

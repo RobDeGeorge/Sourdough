@@ -1,0 +1,19 @@
+{
+  "name": "My game",
+  "data": "../my-game-kitchen",
+  "work": "../my-game-work",
+  "address": "127.0.0.1",
+  "port": 8810,
+  "home": ["10.0.0.0/24"],
+  "names": ["workshop", "10.0.0.2"],
+  "links": [{"name": "Start page", "url": "http://10.0.0.2:8080/"}],
+  "machines": [
+    {"name": "workshop", "does": "agents, final checks", "addresses": ["10.0.0.2"], "commands": ["mt"]},
+    {"name": "builder", "does": "builds and tests", "ssh": "builder", "user": "game", "addresses": ["10.0.0.3"], "cards": ["02:00:00:00:00:01"], "agents_only": true, "toggle": true, "commands": ["build-there"]}
+  ],
+  "agents": [
+    {"name": "planner", "called": "Planner", "role": "says what comes next", "sessions": ["Planner"], "color": "#ffd07b", "orchestrator": true},
+    {"name": "builder-1", "called": "Builder", "role": "builds", "sessions": ["Builder one"]},
+    {"name": "helper", "called": "Helper", "role": "second pair of eyes", "command": "helper-cli"}
+  ]
+}

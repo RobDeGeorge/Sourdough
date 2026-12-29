@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""A kitchen for this project: its board, notes, answers and tasks in a folder of their own, and the address to open.
+
+  kitchen/new [--name "My game"] [--data FOLDER] [--port N]
+  python3 kitchen/server.py                                      then starts the dashboard
+
+Done once for a project. What is there already is never written over.
+"""
+import argparse, hashlib, json, os, re, socket, subprocess, sys
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+import settings  # noqa: E402
+
+BOARD = """# {name}: the board
+
+Where the last one left off, and who does what. Change it with `scripts/board`, never by hand.
+
+## Where I left off
+
+- Nothing yet: this project has just begun.
+
+## Doing now
+
+- Nothing right now.
+
+## Next
+
+## Shelf
+
+## Ideas
+
+## Needs the owner
+
+## Decided
+
+## Done
+
+"""
+
+
+def free(port):
+    with socket.socket() as s:
+        try:
+            s.bind(("127.0.0.1", port))
+            return True
+        except OSError:
+            return False
+
+
+def pick():
+    """The same project always begins at the same number, and two projects seldom share one, also while neither runs."""
+    first = int(hashlib.sha256(settings.ROOT.encode()).hexdigest(), 16) % 900
+    return next((p for p in (8810 + (first + i) % 900 for i in range(900)) if free(p)), None) or sys.exit("new: no port is free between 8810 and 9709")
+
+
+def main():
+    p = argparse.ArgumentParser(usage=__doc__)
+    p.add_argument("--name")
+    p.add_argument("--data")
+    p.add_argument("--port", type=int)
+    a = p.parse_args()
+    if settings.FOUND:
+        print(f"{settings.NAME} has its kitchen: {settings.FILE}\nits data: {settings.DATA}\nopen http://127.0.0.1:{settings.PORT}/dashboard once `python3 kitchen/server.py` runs")
+        return
+    if a.port is not None and not 1024 <= a.port <= 65535:
+        sys.exit("new: a port is a number from 1024 to 65535")
+    name = (a.name or os.path.basename(settings.ROOT)).strip()[:60]
+    data = os.path.realpath(os.path.expanduser(a.data)) if a.data else settings.ROOT + "-kitchen"
+    if os.path.isdir(data) and os.listdir(data):
+        sys.exit(f"new: {data} is not empty. Name another folder with --data")
+    if (data + "/").startswith(settings.ROOT + "/"):
+        sys.exit("new: the data must lie outside the project, or it would get into git")
+    port = a.port or pick()
+    for part in ("notes", "talk", "dashboard/items", "build", "private"):
+        os.makedirs(os.path.join(data, part), exist_ok=True)
+    os.chmod(os.path.join(data, "private"), 0o700)
+    with open(os.path.join(data, "BOARD.md"), "w", encoding="utf-8") as f:
+        f.write(BOARD.format(name=name))
+    with open(os.path.join(data, ".gitignore"), "w", encoding="utf-8") as f:
+        f.write("# only the board and the desk have a history; notes, answers and keys have none\n*\n!.gitignore\n!BOARD.md\n!desk.jsonl\n")
+    git = ["git", "-C", data]
+    mine = subprocess.run(["git", "-C", settings.ROOT, "config", "user.email"], capture_output=True, text=True).stdout.strip()
+    who = [] if mine else ["-c", "user.name=kitchen", "-c", "user.email=kitchen@localhost"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    if who:
+        subprocess.run([*git, "config", "user.name", "kitchen"], check=True)
+        subprocess.run([*git, "config", "user.email", "kitchen@localhost"], check=True)
+    subprocess.run([*git, "add", "BOARD.md", ".gitignore"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "a new board"], check=True)
+    os.makedirs(os.path.dirname(settings.FILE), exist_ok=True)
+    with open(settings.FILE, "x", encoding="utf-8") as f:
+        json.dump({"name": name, "data": data, "address": "127.0.0.1", "port": port, "home": [], "names": [], "links": [],
+                   "machines": [{"name": "this computer", "does": "everything"}],
+                   "agents": [{"name": "claude", "called": "Claude", "role": "builder", "orchestrator": True}]}, f, indent=2)
+        f.write("\n")
+    print(f"{name} has a kitchen.\nsettings: {settings.FILE} (outside git)\ndata: {data}\nstart it: python3 kitchen/server.py\nopen: http://127.0.0.1:{port}/dashboard")
+
+
+main()
