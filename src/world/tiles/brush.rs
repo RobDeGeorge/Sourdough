@@ -262,8 +262,12 @@ const STEEP: &str = "As steep as it gets: a wider brush goes on";
 const COMING: &str = "The land here is still coming";
 const EDGE: &str = "Here the map ends";
 
+/// The rowing boat that `blender/set_in.py` pulls up on the lagoon's sand (BEACHED), with its oars and the sailor beside it.
+const BEACHED: (Vec2, f32) = (Vec2::new(174.9, 102.3), 3.0);
+
 fn locks(plan: &Plan, area: &CurrentArea) -> Vec<Lock> {
     let mut all: Vec<Lock> = plan.places.iter().filter(|p| !OPEN.contains(&p.name.as_str()) && p.name != "pond").map(|p| Lock { at: p.at, round: p.wide + OFF, why: if p.name == "cave" { CAVE } else { BUILT } }).collect();
+    all.push(Lock { at: BEACHED.0, round: BEACHED.1 + OFF, why: BOAT });
     all.extend(crate::world::places::built().chain(crate::world::wood::built()).map(|(at, round)| Lock { at, round: round + OFF, why: BUILT }));
     all.extend([&area.def.wood, &area.def.grove].into_iter().flatten().map(|w| Lock { at: w.at, round: w.wide + 4.0, why: WOOD }));
     for s in &plan.streams {
@@ -623,6 +627,11 @@ pub fn paint(
         why = strength(&near, own, here).1;
         if here.abs().max_element() + half + 2.0 > plan.size as f32 * 0.5 {
             why = Some(EDGE);
+        }
+        // Said before one tries.
+        let middle = (Vec2::new(here.x, -here.y) * PER as f32).round().as_ivec2();
+        if why.is_none() && (Lie { plan, tiles: &layers.tiles, sum: &layers.sum, now: &layers.now }).high(middle).is_some_and(|high| high < LOWEST) {
+            why = Some(SEA);
         }
         if held && why.is_none() {
             let mut dab = Dab { kind: brush.kind, at: Vec2::new(here.x, -here.y) * PER as f32, half: half * PER as f32, time: by_time.min(0.05), to: 0.0 };
