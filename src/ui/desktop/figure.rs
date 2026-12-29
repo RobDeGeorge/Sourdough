@@ -115,6 +115,11 @@ pub(super) fn painted_hairs(file: &str) -> Option<(&'static str, f32)> {
 }
 const GROWN: [(&str, &str); 5] = [("crop", "Hair_Crop"), ("curls", "Hair_Curls"), ("long", "Hair_Long"), ("swept", "Hair_Swept"), ("tied", "Hair_Tied")];
 
+/// The left glove of whoever goes bare-handed, put on beside a gloved right hand that holds something.
+pub(super) fn left_glove(who: &Person) -> Option<Piece> {
+    (who.hands.is != "leather_gloves").then(|| Piece { file: WARDROBE.into(), shape: 7, paint: 2, called: "Glove_Rest_L", follows: Follows::Dress, dye: Dye::None, rough: Some(0.80) })
+}
+
 pub(super) fn pieces(who: &Person) -> Vec<Piece> {
     let own = format!("page/{}", who.from);
     let head = |shape, paint, called, follows, dye| Piece { file: own.clone(), shape, paint, called, follows, dye, rough: None };

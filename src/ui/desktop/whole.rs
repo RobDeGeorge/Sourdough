@@ -8,7 +8,7 @@ use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
-use super::figure::{Dye, Piece, colour, dressed, hairs_of, nameless, numbers, painted_hairs, pieces, shines, tied, work_out};
+use super::figure::{Dye, Piece, colour, dressed, hairs_of, left_glove, nameless, numbers, painted_hairs, pieces, shines, tied, work_out};
 use super::folk::Person;
 use super::keep::Kept;
 use super::kit::{Follows, Kit, KitFile};
@@ -72,6 +72,7 @@ fn send_for(kept: Res<Kept>, switches: Res<Switches>, assets: Res<AssetServer>, 
     }
     let pieces = pieces(&who)
         .into_iter()
+        .chain(left_glove(&who))
         .map(|p| {
             let file = format!("things/people/{}.glb", p.file);
             (assets.load(GltfAssetLabel::Primitive { mesh: p.shape, primitive: 0 }.from_asset(file.clone())), assets.load(format!("{file}#Material{}/std", p.paint)), p)
@@ -198,7 +199,12 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
             let hairs = painted_hairs(&piece.file).and_then(|(name, _)| face.hairs.iter().find(|h| h.0 == name)).map(|h| &h.1);
             colour(&piece, &who, &mut paint, coat, Some(&face.shine), hairs);
             let fine = matches!(piece.follows, Follows::Eye(..)) || piece.called == "Lashes";
-            Some(body::Piece { mesh, paint, skin: matches!(piece.dye, Dye::Skin | Dye::Hand), head, fine })
+            let left = match piece.called {
+                "Hand_Bare_L" => Some(body::Left::Bare),
+                "Glove_Rest_L" if left_glove(&who).is_some() => Some(body::Left::Gloved),
+                _ => None,
+            };
+            Some(body::Piece { left, mesh, paint, skin: matches!(piece.dye, Dye::Skin | Dye::Hand), head, fine })
         })
         .collect();
     Some(Made { figure: Figure { pieces, joints, eyes: Vec3::new(0.0, EYE_HEIGHT, -FRONT * size) }, pictures })
