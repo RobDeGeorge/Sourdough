@@ -14,6 +14,7 @@ import super::sea_life::{ring_light, ring_wave, rings_capped, rings_gather, ring
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var slopes: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var slopes_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var<uniform> rings: array<vec4<f32>, 16>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(4) var<uniform> thing: vec4<f32>; // round what stands in it: middle, radius
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
@@ -128,18 +129,24 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     @if(VIEW_TRANSMISSION_TEXTURE)
     if still > 0.99 {
         // What stands in it or lies on its bed: a strut, a hull, legs, a stone. Dimmer and greener the more water is between.
-        let seen = behind(in.position.xy, (tilt + stirred) * min(max(depth, 0.0), 1.0) * 0.4, dist);
+        let looks = about(p, -V);
+        var seen = vec4<f32>(0.0);
+        if looks > 0.0 { seen = behind(in.position.xy, (tilt + stirred) * min(max(depth, 0.0), 1.0) * 0.4, dist); }
         let through = seen.a - 1.0 - dist;
         if seen.a > 1.0 && through > -0.03 {
             let water = mix(body, vec3<f32>(0.014, 0.036, 0.032) * air.hour.y, high);
             let gone = exp(-max(through, 0.0) * (1.0 + V.y) * vec3<f32>(1.25, 0.80, 0.95));
-            under = water + (seen.rgb - water) * gone;
+            under = mix(under, water + (seen.rgb - water) * gone, looks);
         }
         // It also mirrors what stands in it, and lies in its shade: without that a ship hangs over the pond.
-        if dist < 60.0 {
+        let mirrors = about(p, normalize(vec3<f32>(R.x, max(R.y, 0.02), R.z)));
+        if mirrors > 0.0 {
             let own = mirrored(p, R, dist);
-            mirror = mix(mirror, own.rgb, own.a);
-            let shade = 1.0 - 0.55 * crowded(p, eye);
+            mirror = mix(mirror, own.rgb, own.a * mirrors);
+        }
+        let beside = 1.0 - smoothstep(thing.w - 1.5, thing.w, distance(p.xz, thing.xz));
+        if beside > 0.0 {
+            let shade = 1.0 - 0.55 * crowded(p, eye) * beside;
             under *= shade;
             mirror *= mix(1.0, shade, 0.5);
         }
@@ -303,6 +310,13 @@ fn behind(at: vec2<f32>, lean: vec2<f32>, dist: f32) -> vec4<f32> {
     return textureLoad(view_transmission_texture, vec2<i32>(clamp(at, vec2<f32>(0.0), size - 1.0)), 0);
 }
 
+// Whether a look from `p` comes near what stands in the water, 0 to 1, softly at the rim: elsewhere nothing is searched.
+fn about(p: vec3<f32>, way: vec3<f32>) -> f32 {
+    let to = thing.xyz - p;
+    let miss = length(to - way * max(dot(to, way), 0.0));
+    return 1.0 - smoothstep(max(thing.w - 1.5, 0.0), thing.w + 0.001, miss);
+}
+
 // Where in the picture a place of the world is, in dots, and what was drawn there.
 @if(VIEW_TRANSMISSION_TEXTURE)
 fn drawn_at(place: vec3<f32>, size: vec2<f32>) -> vec4<f32> {
@@ -326,7 +340,10 @@ fn mirrored(p: vec3<f32>, R: vec3<f32>, dist: f32) -> vec4<f32> {
         let seen = drawn_at(place, size);
         let behind_it = distance(place, eye) - (seen.a - 1.0);
         if seen.a > 1.0 && behind_it > 0.0 && behind_it < (far - last) * 2.4 + 0.25 {
-            return vec4<f32>(seen.rgb, 1.0 - smoothstep(6.0, 11.0, far));
+            // A burning lamp would lie on the water as a hard yellow box, for the steps are coarse: it only gives a gleam.
+            let bright = max(seen.r, max(seen.g, seen.b));
+            let most = 0.10 + 0.9 * air.hour.y;
+            return vec4<f32>(seen.rgb * min(1.0, most / max(bright, 0.001)), (1.0 - smoothstep(6.0, 11.0, far)) * mix(1.0, 0.35, smoothstep(most, most * 2.0, bright)));
         }
         last = far;
         far = far * 1.28 + 0.03;
