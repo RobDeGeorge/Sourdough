@@ -319,6 +319,13 @@ def game(program, at, settings, limit, screen=False, say=print):
     return code
 
 
+def album(what, name, folder, commit):
+    """Copies for the album all agents share (scripts/album). A run stays good if that goes wrong."""
+    sys.stdout.flush()
+    with contextlib.suppress(OSError):
+        subprocess.run([os.path.join(os.path.dirname(os.path.realpath(__file__)), "album"), "brought", what, name, folder, commit[:9]])
+
+
 def drawn(program, at, settings, to, limit):
     """The game on a screen nobody sees, its pictures in `to`. True if it ended well and drew everything."""
     said, room = [], f"runs/{os.getpid()}"
@@ -655,6 +662,8 @@ def main():
             afar.stop("no pictures came: " + here + ".log")
         subprocess.run(["magick", "montage", *shots, "-tile", "2x", "-geometry", "960x540+4+4", here + "/sheet.jpg"], check=True)
         print(f"{len(shots)} pictures: {os.path.abspath(here)}/sheet.jpg")
+        if well:
+            album("photo", views, here, bus or commit)
         last = "zion"
         with contextlib.suppress(OSError), open(before + "/where.txt") as f:
             last = f.read()
@@ -673,6 +682,8 @@ def main():
             afar.stop("no pictures came: " + here + ".log")
         subprocess.run(["magick", "montage", "-label", "%t", *shots, "-tile", "5x", "-geometry", "400x560+3+3", here + "/sheet.jpg"], check=True)
         print(f"{len(shots)} pictures: {os.path.abspath(here)}/sheet.jpg")
+        if well:
+            album("people", os.path.basename(here), here, commit)
         sys.exit(0 if well else 1)
     if what == "walk":
         failed = []
@@ -681,6 +692,8 @@ def main():
             print("== " + route, flush=True)
             if "--drawn" in flags:
                 well = drawn(program, at, {"MINDTIDE_AREA": area_of(route), "MINDTIDE_ROUTE": bring(route), "RUST_LOG": "error"} | seen_as("--plain" in flags), f"target/zion/{short}", 600)
+                if well:
+                    album("walk", short, f"target/zion/{short}", bus or commit)
             else:
                 well = game(program, at, {"MINDTIDE_BLIND": "1", "MINDTIDE_AREA": area_of(route), "MINDTIDE_ROUTE": bring(route), "RUST_LOG": "error,bevy_extract=off"}, 900) == 0
             if not well:
