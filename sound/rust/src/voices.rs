@@ -249,6 +249,14 @@ impl Default for Laps {
     }
 }
 
+/// What something is made of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Matter {
+    Wood,
+    Stone,
+    Metal,
+}
+
 /// Something that happens once, with [`Control::happen`](crate::Control::happen).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
@@ -256,6 +264,14 @@ pub enum Event {
     Splash { size: f32 },
     /// A drop falls into a pool. `size` is 0..1: large ones sound deeper.
     Drip { size: f32 },
+    /// Something hard is struck. `size` is 0..1: a cup is about 0.1, a crate 0.5, a boat or a ship 1. `force` is 0..1.
+    Knock { on: Matter, size: f32, force: f32 },
+    /// A door falls shut, and its latch in.
+    Door,
+    /// Wood that is bent or turned: a hinge at `size` 0, the timbers of a ship at 1.
+    Creak { size: f32 },
+    /// A loose rope slaps against its mast, twice or three times.
+    Rope,
     /// An oar works in its lock. `pull`: it takes hold of the water; if not, it is lifted out and drips.
     Oar { pull: bool },
 }
@@ -296,6 +312,7 @@ impl Sound {
             Sound::Owl(_) => "owl",
             Sound::Crickets(_) => "crickets",
             Sound::Gull(_) => "gull",
+            Sound::Event(Event::Knock { .. } | Event::Door | Event::Creak { .. } | Event::Rope) => "things",
             Sound::Walker(_) | Sound::Feet | Sound::Laps(_) | Sound::Event(_) => "footsteps",
         }
     }
@@ -334,6 +351,8 @@ impl Sound {
             Sound::Laps(p) => Sound::Laps(Laps { chop: u(p.chop) }),
             Sound::Event(Event::Splash { size }) => Sound::Event(Event::Splash { size: u(size) }),
             Sound::Event(Event::Drip { size }) => Sound::Event(Event::Drip { size: u(size) }),
+            Sound::Event(Event::Knock { on, size, force }) => Sound::Event(Event::Knock { on, size: u(size), force: u(force) }),
+            Sound::Event(Event::Creak { size }) => Sound::Event(Event::Creak { size: u(size) }),
             Sound::Event(_) => self,
             Sound::Walker(p) => Sound::Walker(p.tidy()),
             Sound::Feet => self,
@@ -419,6 +438,7 @@ impl Voice {
             Sound::Owl(_) => (&["owl"], &[]),
             Sound::Crickets(_) => (&["cricket", "cricket6"], &[]),
             Sound::Gull(_) => (&["gull"], &[]),
+            Sound::Event(Event::Knock { .. } | Event::Door | Event::Creak { .. } | Event::Rope) => (&things::SETS, &[]),
             Sound::Walker(_) | Sound::Feet | Sound::Laps(_) | Sound::Event(_) => (&["shoe", "plank", "creak", "sconc", "stone", "gravel", "snow", "leaves", "sand", "cloth", "gear", "splash", "wade", "mud", "suck", "stomp"], &[]),
         };
         let sets = names.iter().map(|n| bank.get(n)).collect::<Option<Vec<Set>>>()?;
@@ -774,6 +794,19 @@ impl Voice {
             Event::Splash { size } => self.splash(size as f64),
             Event::Drip { size } => self.drip(0.0, size as f64, 0.5),
             Event::Oar { pull } => self.oar(pull),
+            Event::Knock { on, size, force } => self.knock(on, size as f64, force as f64),
+            Event::Door => self.door(),
+            Event::Creak { size } => self.creak(size as f64),
+            Event::Rope => {
+                let mut t = 0.0;
+                for i in 0..2 + self.r.below(2) {
+                    let (r, k) = (&mut self.r, &mut self.k);
+                    let v = Opts { delay: t, gain: 0.8 / (1.0 + i as f64 * 0.6), pitch: r.range(0.8, 0.95), rate: 1.1, lp: 2600.0, ..Opts::default() };
+                    k.event(r, things::KNOCK, v);
+                    k.ring(t, r.range(500.0, 620.0), 0.05, 0.05, 0.0);
+                    t += r.range(0.16, 0.34);
+                }
+            }
         }
     }
 
@@ -803,6 +836,65 @@ impl Voice {
             let (up, t) = (r.log(1.3, 5.0), t + r.log(0.01, 0.12 + 0.6 * s));
             k.bubble(t, deep * up, 0.07 * g / up.sqrt() * r.range(0.3, 1.0), r.bi() * 0.3, r.range(0.0, 0.14));
         }
+    }
+
+    /// Large things sound deep and long. Struck softly they are dull as well.
+    fn knock(&mut self, on: Matter, size: f64, force: f64) {
+        let (r, k) = (&mut self.r, &mut self.k);
+        let g = (0.12 + 0.88 * force) * r.range(0.88, 1.1);
+        let o = Opts { lp: 1600.0 + 12000.0 * force, ..Opts::default() };
+        match on {
+            Matter::Wood => {
+                let v = Opts { gain: 1.1 * g, pitch: lerp(1.45, 0.62, size) * r.range(0.93, 1.07), rate: lerp(1.3, 0.75, size) * r.range(0.95, 1.05), lp: o.lp * lerp(1.0, 0.45, size), ..o };
+                k.burst(r, things::KNOCK, 0.003, v);
+                let v = Opts { gain: (0.5 + size) * g, pitch: lerp(1.4, 0.7, size) * r.range(0.9, 1.1), damp: lerp(1.4, 0.7, size), lp: 2500.0, ..o };
+                k.burst(r, things::PLANK, 0.004, v);
+                if size > 0.6 {
+                    // the hollow of a hull answers
+                    let (f, x) = (r.range(98.0, 128.0) / (0.4 + size * 0.6), (size - 0.6) / 0.4);
+                    for (by, a, long) in [(1.0, 0.16, 0.13), (2.32, 0.06, 0.08), (4.1, 0.025, 0.035)] {
+                        k.ring(0.003, f * by * r.range(0.97, 1.03), long, a * x * g, 0.0);
+                    }
+                }
+            }
+            Matter::Stone => {
+                let v = Opts { gain: 1.4 * g, pitch: lerp(1.5, 0.7, size) * r.range(0.92, 1.08), rate: lerp(1.6, 0.9, size), fout: 0.06, ..o };
+                k.burst(r, things::STONE, 0.003, v);
+                let v = Opts { gain: (1.0 + 2.0 * size) * g, pitch: lerp(1.5, 0.7, size), ..o };
+                k.event(r, things::SCONC, v);
+            }
+            Matter::Metal => {
+                let v = Opts { gain: 0.9 * g, pitch: lerp(1.35, 0.55, size) * r.range(0.93, 1.07), rate: lerp(1.5, 0.75, size), fout: 0.25, ..o };
+                k.burst(r, things::POT, 0.003, v);
+                let v = Opts { gain: (0.6 + 1.2 * size) * g, pitch: 0.8, lp: 900.0, ..o };
+                k.event(r, things::SCONC, v);
+                // a plate has no harmonies: every blow finds other tones in it
+                let f = lerp(720.0, 165.0, size) * r.range(0.92, 1.08);
+                for (i, by) in [1.0, 1.73, 2.41, 3.3, 3.87, 5.1, 5.9].into_iter().enumerate() {
+                    let long = lerp(0.07, 0.42, size) / (1.0 + i as f64 * 0.45);
+                    k.ring(0.001, f * by * r.range(0.985, 1.015), long, 0.09 * g * r.range(0.25, 1.0) / (1.0 + i as f64 * (1.5 - force)), 0.0);
+                }
+            }
+        }
+    }
+
+    fn door(&mut self) {
+        let (r, k) = (&mut self.r, &mut self.k);
+        let o = Opts::default();
+        let pitch = r.range(0.8, 0.92);
+        k.burst(r, things::DOOR, 0.01, Opts { gain: 1.3, pitch, rate: 0.95, body: 0.8, fout: 0.1, ..o });
+        k.event(r, things::PLANK, Opts { gain: 0.9, pitch: 0.62, damp: 0.8, lp: 700.0, ..o });
+        // the latch
+        k.event(r, things::GEAR, Opts { delay: 0.055, gain: 0.12, pitch: 0.8, rate: 1.6, hp: 700.0, fout: 0.04, ..o });
+    }
+
+    fn creak(&mut self, size: f64) {
+        let (r, k) = (&mut self.r, &mut self.k);
+        let slow = lerp(1.15, 0.5, size) * r.range(0.88, 1.12);
+        let o = Opts { pitch: lerp(0.95, 0.3, size) * r.range(0.9, 1.1), rate: slow, lp: lerp(7000.0, 1300.0, size), fin: 0.05, fout: 0.2, ..Opts::default() };
+        k.burst(r, things::HINGE, 0.05, Opts { gain: lerp(0.9, 1.3, size), ..o });
+        let delay = r.range(0.1, 0.5);
+        k.burst(r, things::CREAK, 0.05, Opts { delay, gain: lerp(0.25, 0.9, size), pitch: o.pitch * 1.1, rate: slow * 0.9, ..o });
     }
 
     /// The drop itself is hardly heard. What rings is the bubble it leaves behind it.
@@ -1417,6 +1509,20 @@ impl Sole {
         let pitch = if o.pitch == 1.0 { self.pitch * r.range(0.97, 1.03) } else { o.pitch };
         Opts { gain: self.a * g * r.range(0.88, 1.1), pitch, pan: self.pan, lp, ..o }
     }
+}
+
+/// The sets of the pack of the same name.
+mod things {
+    pub const SETS: [&str; 9] = ["knock", "plank", "sconc", "stone", "pot", "gear", "door", "hinge", "creak"];
+    pub const KNOCK: usize = 0;
+    pub const PLANK: usize = 1;
+    pub const SCONC: usize = 2;
+    pub const STONE: usize = 3;
+    pub const POT: usize = 4;
+    pub const GEAR: usize = 5;
+    pub const DOOR: usize = 6;
+    pub const HINGE: usize = 7;
+    pub const CREAK: usize = 8;
 }
 
 const SHOE: usize = 0;

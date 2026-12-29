@@ -18,7 +18,7 @@ static A: Watched = Watched;
 #[test]
 fn the_audio_thread_never_touches_memory_management() {
     let mut bank = Bank::new();
-    for p in ["rain", "wind", "fire", "sea", "stream", "falls", "birds", "owl", "crickets", "gull", "footsteps"] {
+    for p in ["rain", "wind", "fire", "sea", "stream", "falls", "birds", "owl", "crickets", "gull", "things", "footsteps"] {
         bank.add(&std::fs::read(format!("packs/{p}.nspk")).unwrap()).unwrap();
     }
     let (mut c, mut m) = engine(Config::default(), bank);
@@ -53,7 +53,7 @@ fn the_audio_thread_never_touches_memory_management() {
             let _ = c.step_at(p, Step { surface, motion, wet: (f % 4) as f32 / 2.0, ..Step::default() });
         }
         if f % 9 == 0 {
-            let _ = c.happen(p, [Event::Splash { size: 1.0 }, Event::Drip { size: 0.4 }, Event::Oar { pull: true }, Event::Oar { pull: false }][f / 9 % 4]);
+            let _ = c.happen(p, [Event::Splash { size: 1.0 }, Event::Drip { size: 0.4 }, Event::Oar { pull: true }, Event::Oar { pull: false }, Event::Door, Event::Creak { size: 1.0 }, Event::Rope, Event::Knock { on: Matter::Metal, size: 1.0, force: 1.0 }, Event::Knock { on: Matter::Wood, size: 1.0, force: 1.0 }][f / 9 % 9]);
         }
         if f % 40 == 0 {
             for &id in &ids {
