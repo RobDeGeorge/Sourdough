@@ -128,7 +128,11 @@ fn sing(
             let top = timber.top()? * at.scale.y;
             Some((place + Vec3::Y * (top * 0.8).min(13.0), n))
         });
-        wood.sits = choose(&wood.sits, ear, night, perches);
+        let new = choose(&wood.sits, ear, night, perches);
+        if new != wood.sits {
+            debug!("songbirds: {:?}", new.iter().map(|s| (s.kind, (s.at - ear).length().round())).collect::<Vec<_>>());
+        }
+        wood.sits = new;
     }
     if wood.sits.is_empty() && !wood.told {
         return;
