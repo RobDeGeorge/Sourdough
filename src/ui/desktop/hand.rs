@@ -39,7 +39,11 @@ impl Plugin for HandPlugin {
         let mut resolution = WindowResolution::new(1280, 720);
         resolution.set_scale_factor(1.0);
         let window = app.world_mut().spawn((Window { resolution, focused: true, ..default() }, PrimaryWindow)).id();
-        let steps = if which == "again" { again() } else { first() };
+        let steps = match which.as_str() {
+            "again" => again(),
+            "hair" => hair(),
+            _ => first(),
+        };
         app.insert_resource(Hand { steps, at: 0, turn: 0, window, last: None, doing: "starting", times: vec![], wrong: 0 }).init_resource::<Before>().add_systems(First, go);
     }
 }
@@ -315,6 +319,18 @@ fn first() -> Vec<Step> {
         see("and leaves all as it was", |w| w.resource::<Kept>().folk == *before(w)),
         wait(400),
     ]);
+    all
+}
+
+/// What each cut costs, looked at closely: one after the other, three times round, so that a busy moment shows as such.
+fn hair() -> Vec<Step> {
+    let mut all = vec![Box::new(|world: &mut World, _| world.resource::<Draft>().open) as Step, stands(), click(group("Hair")), wait(120)];
+    for says in [["bare 1", "curls 1", "swept 1", "crop 1", "long 1"], ["bare 2", "curls 2", "swept 2", "crop 2", "long 2"], ["bare 3", "curls 3", "swept 3", "crop 3", "long 3"]] {
+        for (says, cut) in says.into_iter().zip(["none", "curls", "swept", "crop", "long"]) {
+            let i = CUTS.iter().position(|c| c.id == cut || (cut == "none" && c.id.starts_with("sha"))).unwrap_or(0);
+            all.extend([doing("changing"), click(Press::Pick(Pick::Cut, i)), wait(120), doing(says), wait(250)]);
+        }
+    }
     all
 }
 

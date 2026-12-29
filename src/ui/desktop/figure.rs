@@ -550,7 +550,8 @@ fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shap
         if LOOSE.iter().any(|cut| piece.file.ends_with(&format!("-{cut}"))) {
             paint.base_color_texture = bench.strands.as_ref().and_then(|s| s.1.clone());
             (paint.alpha_mode, paint.cull_mode, paint.double_sided) = (AlphaMode::AlphaToCoverage, None, false);
-            (paint.perceptual_roughness, paint.reflectance) = (0.52, 0.40);
+            // A lamp behind them would else lie on the crown like snow.
+            (paint.perceptual_roughness, paint.reflectance) = (0.66, 0.16);
         }
         let times = match piece.dye {
             Dye::Skin if coat.is_some() => Vec3::ONE,
