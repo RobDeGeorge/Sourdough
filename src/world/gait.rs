@@ -15,6 +15,7 @@ pub const BONES: [&str; 27] = [
     "thigh_half_r", "thigh_l", "shin_half_l", "shin_l", "foot_l", "toe_l", "thigh_r", "shin_half_r", "shin_r", "foot_r", "toe_r",
 ];
 pub const HEAD: usize = 4;
+pub const HANDS: [usize; 2] = [10, 14];
 const HIPS: usize = 0;
 const SPINE: usize = 1;
 const CHEST: usize = 2;
@@ -29,7 +30,11 @@ pub type Places = [Vec3; 27];
 /// Slower than this one stands.
 const STANDS: f32 = 0.35;
 /// The body is this much further back than its eyes would have it: else one looks into one's own collar.
-const BACK: f32 = 0.08;
+const BACK: f32 = 0.03;
+/// Whoever looks down bends the neck, and the eyes go ahead of the chest. The view stays where it is, so the chest goes back.
+const BOWS: f32 = 0.15;
+/// From the eyes back to the ankles, as one stands: ear, shoulder, hip and ankle are above each other.
+const UNDER_EYES: f32 = 0.085;
 /// So far a standing foot may be from where it is at home, and be turned from it, before it is set anew.
 const OFF: f32 = 0.17;
 const TWIST: f32 = 0.70;
@@ -44,6 +49,10 @@ pub struct Moment {
     /// The middle between the soles, as the body of the player has it.
     pub feet: Vec3,
     pub yaw: f32,
+    /// Down is below zero.
+    pub pitch: f32,
+    /// Where the wrists are to go, left and right: to what one holds.
+    pub holds: [Option<Vec3>; 2],
     pub vel: Vec3,
     pub ground: bool,
     pub low: bool,
@@ -76,19 +85,25 @@ pub struct Gait {
     air: f32,
     low: f32,
     slide: f32,
+    bow: f32,
+    /// How far each arm is on its way to what it holds, and to the knee.
+    holds: [f32; 2],
+    knees: f32,
     was: Option<Vec3>,
     breath: f32,
 }
 
 impl Default for Gait {
     fn default() -> Self {
-        Self { feet: [Foot::default(); 2], phase: 0.0, yaw: 0.0, speed: 0.0, air: 0.0, low: 0.0, slide: 0.0, was: None, breath: 0.0 }
+        Self { feet: [Foot::default(); 2], phase: 0.0, yaw: 0.0, speed: 0.0, air: 0.0, low: 0.0, slide: 0.0, bow: 0.0, holds: [0.0; 2], knees: 0.0, was: None, breath: 0.0 }
     }
 }
 
 pub struct Pose {
     pub at: Places,
     pub turn: [Quat; 27],
+    /// How much longer a bone is than it was made: only of an arm that cannot quite get there.
+    pub long: [f32; 27],
 }
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
@@ -175,7 +190,12 @@ impl Gait {
         self.speed = if jumped { speed } else { towards(self.speed, speed, 14.0, dt) };
         self.low = towards(self.low, if m.low { 1.0 } else { 0.0 }, 11.0, dt);
         self.slide = towards(self.slide, if m.sliding { 1.0 } else { 0.0 }, 10.0, dt);
+        self.knees = towards(self.knees, if m.low && m.ground && !m.sliding && speed < STANDS { 1.0 } else { 0.0 }, 9.0, dt);
         self.air = if jumped { 0.0 } else { towards(self.air, if m.ground { 0.0 } else { 1.0 }, if m.ground { 22.0 } else { 9.0 }, dt) };
+        self.bow = towards(self.bow, smooth(-0.35, -1.25, m.pitch) * BOWS * (1.0 - self.low), 12.0, dt);
+        for arm in 0..2 {
+            self.holds[arm] = towards(self.holds[arm], if m.holds[arm].is_some() { 1.0 } else { 0.0 }, 14.0, dt);
+        }
         let walks = m.ground && speed > STANDS && !m.sliding;
 
         // The hips look where one goes, as far as they can; backwards they look the other way.
@@ -198,7 +218,7 @@ impl Gait {
         self.yaw = wrap(self.yaw + left - left.clamp(-1.25, 1.25));
 
         let wide = rest[LEGS[1][4]].x * 0.92;
-        let home = |yaw: f32, leg: usize| m.feet + facing(yaw) * Vec3::new(Self::side(leg) * wide, 0.0, 0.01);
+        let home = |yaw: f32, leg: usize| m.feet + facing(yaw) * Vec3::new(Self::side(leg) * wide, 0.0, UNDER_EYES + BACK);
         let grounded = |p: Vec3| {
             let (y, up) = ground(p);
             (p.with_y(y), up)
@@ -302,7 +322,7 @@ impl Gait {
     }
 
     fn pose(&mut self, m: &Moment, rest: &Places, eyes: Vec3) -> Pose {
-        let mut out = Pose { at: *rest, turn: [Quat::IDENTITY; 27] };
+        let mut out = Pose { at: *rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27] };
         let run = smooth(2.5, 8.0, self.speed) * (1.0 - self.low);
         let on_foot = 1.0 - self.air;
         let going = smooth(0.2, 1.6, self.speed) * on_foot * (1.0 - self.slide);
@@ -319,7 +339,10 @@ impl Gait {
         let head = facing(m.yaw) * lean(0.0);
         let part = |a: usize, b: usize| rest[b] - rest[a];
         let from_hips = hips * part(HIPS, SPINE) + spine * part(SPINE, CHEST) + chest * part(CHEST, NECK) + head * (eyes - rest[NECK]);
-        let mut at = m.eye - from_hips + facing(m.yaw) * Vec3::Z * BACK;
+        let back = facing(m.yaw) * Vec3::Z;
+        // Chest and shoulders go all the way back, the hips not so far.
+        let chest_back = back * self.bow * 0.35;
+        let mut at = m.eye - from_hips + back * (BACK + self.bow * 0.65);
 
         // Where the feet hang in the air: one a little before the other, knees up as one rises.
         let long = rest[LEGS[0][1]].distance(rest[LEGS[0][3]]) + rest[LEGS[0][3]].distance(rest[LEGS[0][4]]);
@@ -356,12 +379,13 @@ impl Gait {
         out.turn[HIPS] = hips;
         out.at[SPINE] = at + hips * part(HIPS, SPINE);
         out.turn[SPINE] = spine;
-        out.at[CHEST] = out.at[SPINE] + spine * part(SPINE, CHEST);
+        out.at[SPINE] += chest_back * 0.4;
+        out.at[CHEST] = out.at[SPINE] + spine * part(SPINE, CHEST) + chest_back * 0.6;
         out.turn[CHEST] = chest;
         out.at[NECK] = out.at[CHEST] + chest * part(CHEST, NECK);
         out.turn[NECK] = chest.slerp(head, 0.5);
         out.at[HEAD] = out.at[NECK] + head * part(NECK, HEAD);
-        out.turn[HEAD] = head;
+        out.turn[HEAD] = head * Quat::from_rotation_x((m.pitch * 0.8).clamp(-1.0, 0.7));
 
         for leg in 0..2 {
             let [half, thigh, knee_half, shin, foot, toe] = LEGS[leg];
@@ -382,9 +406,9 @@ impl Gait {
             let side = Self::side(arm);
             // Each swings with the other leg.
             let goes = swing * side * (0.30 + 0.28 * run);
-            let ahead = goes + 0.05 - 0.10 * run + 0.45 * bent + 0.25 * self.air - 0.5 * self.slide;
-            let flex = 0.14 + 0.18 * going + 1.00 * run + 0.35 * self.air + 0.7 * bent + goes.max(0.0) * 0.25;
-            let out_by = 0.05 + 0.05 * going + 0.35 * self.air + 0.25 * self.slide;
+            let ahead = goes - 0.02 - 0.03 * run + 0.45 * bent + 0.25 * self.air - 0.5 * self.slide;
+            let flex = 0.10 + 0.22 * going + 1.00 * run + 0.35 * self.air + 0.7 * bent + goes.max(0.0) * 0.25;
+            let out_by = 0.03 + 0.05 * going + 0.35 * self.air + 0.25 * self.slide;
             let shoulder = out.at[CHEST] + chest * part(CHEST, upper);
             let turn = chest * Quat::from_rotation_z(side * out_by) * Quat::from_rotation_x(ahead);
             // Hands come inwards a little as the elbow bends.
@@ -400,8 +424,51 @@ impl Gait {
             // The back of the hand turns up a little as the elbow bends, as it does by itself.
             out.turn[hand] = low * Quat::from_rotation_y(side * 0.75 * smooth(0.2, 1.2, flex)) * Quat::from_rotation_x(0.10);
         }
+        self.reach(m, rest, &mut out, chest, bent);
         out.turn = out.turn.map(|q| q.normalize());
         out
+    }
+}
+
+impl Gait {
+    /// Arms that have something to do: the wrist goes there, and the elbow hangs where it can.
+    fn reach(&self, m: &Moment, rest: &Places, out: &mut Pose, chest: Quat, bent: f32) {
+        for arm in 0..2 {
+            let [half, upper, elbow_half, fore, hand] = ARMS[arm];
+            let side = Self::side(arm);
+            let (far_upper, far_fore) = (rest[fore] - rest[upper], rest[hand] - rest[fore]);
+            let free = out.at[hand];
+            let (much, wrist) = if let Some(wrist) = m.holds[arm] {
+                (1.0, free.lerp(wrist, smooth(0.0, 0.9, self.holds[arm])))
+            } else if self.knees > 0.01 {
+                // The hand lies on the thigh just behind the knee.
+                let [_, thigh, _, shin, _, _] = LEGS[arm];
+                let up = (Vec3::Y + chest * Vec3::NEG_Z * 0.2).normalize();
+                (self.knees * bent, out.at[shin].lerp(out.at[thigh], 0.30) + up * 0.085)
+            } else {
+                continue;
+            };
+            if much < 0.01 {
+                continue;
+            }
+            let wrist = free.lerp(wrist, much);
+            // The shoulder comes along a little; what is still missing the arm is longer by, where nobody sees it.
+            let whole = far_upper.length() + far_fore.length();
+            let missing = (out.at[upper].distance(wrist) - whole * 0.97).max(0.0);
+            let shoulder = out.at[upper] + (wrist - out.at[upper]).normalize_or_zero() * missing.min(0.07);
+            let long = (shoulder.distance(wrist) / (whole * 0.985)).clamp(1.0, 1.35);
+            let pole = chest * Vec3::new(side * 0.55, -1.0, 0.45);
+            let (elbow, end) = knee(shoulder, wrist, far_upper.length() * long, far_fore.length() * long, pole);
+            // As the arm hangs, its elbow looks back.
+            let turn = aim(far_upper, Vec3::Z, elbow - shoulder, pole);
+            let low = aim(far_fore, Vec3::Z, end - elbow, pole);
+            (out.at[half], out.at[upper], out.at[elbow_half], out.at[fore], out.at[hand]) = (shoulder, shoulder, elbow, elbow, end);
+            (out.turn[half], out.turn[upper], out.turn[elbow_half], out.turn[fore]) = (chest.slerp(turn, 0.5), turn, turn.slerp(low, 0.5), low);
+            out.turn[hand] = out.turn[hand].slerp(low, much);
+            for bone in [upper, elbow_half, fore] {
+                out.long[bone] = long;
+            }
+        }
     }
 }
 
@@ -436,7 +503,7 @@ pub(super) mod tests {
             let vel = Vec3::NEG_Z * speed;
             feet += vel * dt;
             feet.y = ground(feet).0;
-            let m = Moment { eye: feet + Vec3::Y * if low { 0.92 } else { 1.62 }, feet, yaw: 0.0, vel, ground: true, low, sliding: false, dt };
+            let m = Moment { eye: feet + Vec3::Y * if low { 0.92 } else { 1.62 }, feet, yaw: 0.0, pitch: 0.0, holds: [None; 2], vel, ground: true, low, sliding: false, dt };
             let pose = gait.step(&m, &rest, eyes, ground);
             if i > 60 {
                 each(&gait, &pose, &m);
@@ -512,7 +579,7 @@ pub(super) mod tests {
         let mut gait = Gait::default();
         let turn = |yaw: f32, gait: &mut Gait| {
             for _ in 0..90 {
-                gait.step(&Moment { eye: Vec3::Y * 1.62, feet: Vec3::ZERO, yaw, vel: Vec3::ZERO, ground: true, low: false, sliding: false, dt: 1.0 / 60.0 }, &rest, eyes, &level);
+                gait.step(&Moment { eye: Vec3::Y * 1.62, feet: Vec3::ZERO, yaw, pitch: 0.0, holds: [None; 2], vel: Vec3::ZERO, ground: true, low: false, sliding: false, dt: 1.0 / 60.0 }, &rest, eyes, &level);
             }
             gait.feet.map(|f| f.at)
         };
@@ -520,6 +587,25 @@ pub(super) mod tests {
         assert_eq!(turn(0.6, &mut gait), was);
         assert_ne!(turn(1.6, &mut gait), was);
         assert!(wrap(gait.yaw - 1.6).abs() < 0.4 && gait.feet.iter().all(|f| f.carries));
+    }
+
+    #[test]
+    fn a_hand_gets_to_what_it_holds() {
+        let (rest, eyes) = made();
+        let mut gait = Gait::default();
+        for wrist in [Vec3::new(0.25, 1.30, -0.30), Vec3::new(0.18, 1.45, -0.55), Vec3::new(-0.02, 1.40, -0.48)] {
+            let mut last = None;
+            for _ in 0..60 {
+                last = Some(gait.step(&Moment { eye: Vec3::Y * 1.62, feet: Vec3::ZERO, yaw: 0.0, pitch: -0.3, holds: [None, Some(wrist)], vel: Vec3::ZERO, ground: true, low: false, sliding: false, dt: 1.0 / 60.0 }, &rest, eyes, &level));
+            }
+            let pose = last.unwrap();
+            let [_, upper, _, fore, hand] = ARMS[1];
+            assert!(pose.at[hand].distance(wrist) < 0.01, "{} for {wrist}", pose.at[hand]);
+            assert!(pose.long[fore] < 1.3 && pose.at[fore].y < pose.at[upper].y, "{}", pose.long[fore]);
+            // And the bone, as it is turned and drawn out, ends there.
+            let end = pose.at[fore] + pose.turn[fore] * ((rest[hand] - rest[fore]) * pose.long[fore]);
+            assert!(end.distance(wrist) < 0.02, "{end} for {wrist}");
+        }
     }
 
     #[test]
@@ -536,7 +622,7 @@ pub(super) mod tests {
             }
             let ground = i <= 20 || y <= 0.0;
             let feet = Vec3::Y * y;
-            let pose = gait.step(&Moment { eye: feet + Vec3::Y * 1.62, feet, yaw: 0.0, vel: if ground { Vec3::ZERO } else { Vec3::Y * up }, ground, low: false, sliding: false, dt }, &rest, eyes, &level);
+            let pose = gait.step(&Moment { eye: feet + Vec3::Y * 1.62, feet, yaw: 0.0, pitch: 0.0, holds: [None; 2], vel: if ground { Vec3::ZERO } else { Vec3::Y * up }, ground, low: false, sliding: false, dt }, &rest, eyes, &level);
             let lowest = pose.at.iter().map(|p| p.y).fold(9.0, f32::min);
             assert!(lowest > -0.03, "{lowest} after {i}");
             in_the_air += usize::from(lowest > 0.2);

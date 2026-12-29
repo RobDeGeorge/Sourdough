@@ -10,7 +10,9 @@ use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
 
 pub use super::gait::{BONES, HEAD, Places};
+use super::gait::HANDS;
 use super::gait::{Gait, Moment};
+use super::gloves::{Wears, Wrists};
 use super::lights::SHADOW_ONLY;
 use super::painted::{Painted, dressed};
 use crate::area::{CurrentArea, InArea};
@@ -51,6 +53,18 @@ struct Bone(usize);
 #[derive(Component)]
 struct Flesh;
 
+/// Whether one's body is there to be seen.
+#[derive(Resource, Default)]
+pub struct Shown {
+    /// The card can draw all of it (`ui/desktop/whole.rs` says so): before that nothing of it is seen, or hair would hang in the air alone.
+    pub whole: bool,
+    /// One's own arms are there now.
+    pub arms: bool,
+}
+
+/// Until all of it can be drawn it stands so far under the ground: only what is drawn is made ready to be drawn.
+const AWAY: f32 = 60.0;
+
 #[derive(Resource, Default)]
 struct Own(Gait);
 
@@ -58,9 +72,9 @@ pub struct BodyPlugin;
 
 impl Plugin for BodyPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Own>().add_systems(
+        app.init_resource::<Own>().init_resource::<Shown>().add_systems(
             Update,
-            (hang.run_if(resource_exists_and_changed::<Figure>.or_else(arrived)), stand.after(CameraSystems)).chain().run_if(in_state(AppState::Playing).and_then(resource_exists::<Figure>)),
+            (hang.run_if(resource_exists_and_changed::<Figure>.or_else(arrived)), stand.after(CameraSystems).after(Wears)).chain().run_if(in_state(AppState::Playing).and_then(resource_exists::<Figure>)),
         );
         #[cfg(feature = "autotest")]
         app.add_systems(Update, tests::from_outside.after(stand).run_if(in_state(AppState::Playing)));
@@ -75,12 +89,14 @@ fn arrived(bones: Query<(), With<Bone>>) -> bool {
 fn hang(
     mut commands: Commands,
     figure: Res<Figure>,
+    mut shown: ResMut<Shown>,
     switches: Res<Switches>,
     area: Res<CurrentArea>,
     was: Query<Entity, Or<(With<Bone>, With<Flesh>)>>,
     (mut meshes, mut painted, mut binds): (ResMut<Assets<Mesh>>, ResMut<Assets<Painted>>, ResMut<Assets<SkinnedMeshInverseBindposes>>),
 ) {
     was.iter().for_each(|e| commands.entity(e).despawn());
+    *shown = Shown::default();
     if !switches.on("own_body") {
         return;
     }
@@ -129,15 +145,20 @@ fn stand(
     space: SpatialQuery,
     player: Single<(Entity, &Motion, &MoveMode, &Moves, &Swim, &Player)>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Bone>)>,
-    mut own: ResMut<Own>,
+    (mut own, mut shown, wrists): (ResMut<Own>, ResMut<Shown>, Res<Wrists>),
     mut bones: Query<(&Bone, &mut Transform)>,
     mut flesh: Query<&mut Visibility, With<Flesh>>,
 ) {
     let (body, motion, mode, moves, swim, player) = *player;
     // Sitting, rowing, swimming and the ladder have no pose yet: then there is no body, as before.
     let seen = *mode == MoveMode::Walk && matches!(swim, Swim::No) && outlook.behind < 0.05;
+    let there = !flesh.is_empty();
     for mut v in &mut flesh {
         v.set_if_neq(if seen { Visibility::Inherited } else { Visibility::Hidden });
+    }
+    let arms = seen && there && shown.whole;
+    if shown.arms != arms {
+        shown.arms = arms;
     }
     if !seen {
         own.0 = Gait::default();
@@ -145,10 +166,16 @@ fn stand(
     }
     let not = SpatialQueryFilter::from_mask(!LOOSE).with_excluded_entities([body]);
     let feet = player.drawn_feet(motion, fixed.overstep_fraction());
-    let moment = Moment { eye: camera.translation, feet, yaw: intent.yaw, vel: motion.vel, ground: motion.ground.is_some(), low: motion.low, sliding: moves.sliding(), dt: time.delta_secs() };
+    let moment = Moment { eye: camera.translation, feet, yaw: intent.yaw, pitch: intent.pitch, holds: wrists.0, vel: motion.vel, ground: motion.ground.is_some(), low: motion.low, sliding: moves.sliding(), dt: time.delta_secs() };
     let pose = own.0.step(&moment, &figure.joints, figure.eyes, &|at| ground(&space, &not, feet.y, at));
     for (bone, mut at) in &mut bones {
-        *at = Transform { translation: pose.at[bone.0], rotation: pose.turn[bone.0], scale: Vec3::ONE };
+        // Arms were made hanging: along them is up and down.
+        let mut scale = Vec3::new(1.0, pose.long[bone.0], 1.0);
+        // A glove that holds something is the hand then.
+        if HANDS.iter().zip(wrists.0).any(|(hand, holds)| *hand == bone.0 && holds.is_some()) {
+            scale = Vec3::splat(0.001);
+        }
+        *at = Transform { translation: pose.at[bone.0] - if shown.whole { Vec3::ZERO } else { Vec3::Y * AWAY }, rotation: pose.turn[bone.0], scale };
     }
 }
 

@@ -37,7 +37,7 @@ pub struct WholePlugin;
 
 impl Plugin for WholePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Whole>().add_systems(Update, (send_for, shape).chain());
+        app.init_resource::<Whole>().add_systems(Update, (send_for, shape, show).chain());
     }
 }
 
@@ -91,6 +91,21 @@ fn shape(
     let (kit, who) = (kit.0.clone(), coming.who.clone());
     whole.coming = None;
     whole.work = Some(AsyncComputeTaskPool::get().spawn(async move { made(&kit, who, ready) }));
+}
+
+/// The body is seen once the card can draw all of it: some pictures after it was hung up nothing is waited for any more. Land that
+/// comes meanwhile keeps the card busy too, so not for ever.
+fn show(time: Res<Time<Real>>, figure: Option<Res<Figure>>, programs: Option<Res<super::curtain::Waiting>>, mut shown: ResMut<body::Shown>, mut since: Local<(u32, f32)>) {
+    let Some(figure) = figure else { return };
+    if figure.is_changed() || shown.whole {
+        *since = (0, 0.0);
+        return;
+    }
+    since.1 += time.delta_secs();
+    since.0 = if programs.is_none_or(|p| p.over()) { since.0 + 1 } else { 0 };
+    if since.0 > 20 && since.1 > 0.5 || since.1 > 8.0 {
+        shown.whole = true;
+    }
 }
 
 fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>) -> Option<Figure> {

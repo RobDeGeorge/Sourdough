@@ -38,6 +38,31 @@ struct Glove {
     turned: f32,
 }
 
+/// The sleeve that came with a glove. Whoever has arms of their own (`body.rs`) goes without.
+#[derive(Component)]
+struct Sleeve;
+
+/// Where a glove ends, as the glove was made, and whether it is the right hand's.
+#[derive(Component)]
+struct Cuff {
+    ends: Vec3,
+    right: bool,
+}
+
+/// Where the wrists of the hands are that hold something now, left and right, in the world.
+#[derive(Resource, Default)]
+pub(super) struct Wrists(pub [Option<Vec3>; 2]);
+
+/// The end of a glove that its sleeve comes out of.
+fn cuff(glove: &Mesh, sleeve: &Mesh) -> Option<Vec3> {
+    let points = |m: &Mesh| m.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3().map(|all| all.iter().map(|p| Vec3::from(*p)).collect::<Vec<_>>());
+    let (glove, sleeve) = (points(glove)?, points(sleeve)?);
+    let mid = |all: &[Vec3]| all.iter().sum::<Vec3>() / all.len().max(1) as f32;
+    let way = (mid(&sleeve) - mid(&glove)).normalize_or_zero();
+    let most = glove.iter().map(|p| p.dot(way)).fold(f32::MIN, f32::max);
+    Some(mid(&glove.into_iter().filter(|p| p.dot(way) > most - 0.015).collect::<Vec<_>>()))
+}
+
 /// Which way round the grip something lies, seen along it.
 fn round(at: Vec3) -> f32 {
     at.x.atan2(at.z)
@@ -63,15 +88,19 @@ fn far_end<'a>(meshes: impl Iterator<Item = &'a Mesh>) -> Vec3 {
     far.iter().sum::<Vec3>() / far.len().max(1) as f32
 }
 
+/// The hands are where they are this picture.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct Wears;
+
 pub struct GlovesPlugin;
 
 impl Plugin for GlovesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(AppState::Building), send_for).add_systems(
+        app.init_resource::<Wrists>().add_systems(OnEnter(AppState::Building), send_for).add_systems(
             Update,
             (
                 set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)),
-                (put_on.run_if(resource_exists::<Pairs>), show).chain().after(Holds).run_if(in_state(AppState::Playing)),
+                (put_on.run_if(resource_exists::<Pairs>), show.in_set(Wears), sleeves).chain().after(Holds).run_if(in_state(AppState::Playing)),
             ),
         );
     }
@@ -118,8 +147,18 @@ fn put_on(mut commands: Commands, pairs: Res<Pairs>, meshes: Res<Assets<Mesh>>, 
         let hands = commands
             .spawn((InArea, Glove { arm, turned: 0.0 }, Name::new(format!("{}_Gloves", carried.name)), Switch::new("gloves"), Transform::default(), Visibility::Hidden, ChildOf(thing)))
             .id();
-        for (_, shape, paint, at) in own {
-            commands.spawn((Name::new(format!("{}_Glove", carried.name)), Mesh3d(shape.clone()), MeshMaterial3d(paint.clone()), *at, NotShadowCaster, ChildOf(hands)));
+        let mut before: Option<&(String, Handle<Mesh>, Handle<Painted>, Transform)> = None;
+        for piece in own {
+            let (name, shape, paint, at) = piece;
+            let mut part = commands.spawn((Name::new(format!("{}_Glove", carried.name)), Mesh3d(shape.clone()), MeshMaterial3d(paint.clone()), *at, NotShadowCaster, ChildOf(hands)));
+            // First the glove, then its sleeve: `models/hands`.
+            if let Some(glove) = before.filter(|b| b.0 == *name) {
+                part.insert(Sleeve);
+                if let Some(ends) = meshes.get(&glove.1).zip(meshes.get(shape)).and_then(|(g, s)| cuff(g, s)) {
+                    part.insert(Cuff { ends, right: name.starts_with("Hand_R_") });
+                }
+            }
+            before = Some(piece);
         }
     }
 }
@@ -129,6 +168,8 @@ fn show(
     camera: Single<&Transform, (With<PlayerCamera>, Without<Glove>)>,
     things: Query<(&Carried, &Transform), Without<Glove>>,
     mut hands: Query<(&ChildOf, &mut Glove, &mut Transform, &mut Visibility)>,
+    cuffs: Query<(&ChildOf, &Cuff, &Transform), (Without<Glove>, Without<Carried>, Without<PlayerCamera>)>,
+    mut wrists: ResMut<Wrists>,
 ) {
     for (of, mut glove, mut at, mut seen) in &mut hands {
         let held = things.get(of.parent()).ok().filter(|(t, _)| t.place == Place::Hand);
@@ -143,6 +184,22 @@ fn show(
             glove.turned += turn(glove.turned, to) * k;
             at.rotation = Quat::from_rotation_y(glove.turned);
         }
+    }
+    wrists.0 = [None; 2];
+    for (of, cuff, at) in &cuffs {
+        let Ok((thing, _, hands, seen)) = hands.get(of.parent()) else { continue };
+        let Ok((_, tool)) = things.get(thing.parent()) else { continue };
+        if *seen != Visibility::Hidden {
+            wrists.0[cuff.right as usize] = Some(tool.transform_point(hands.transform_point(at.transform_point(cuff.ends))));
+        }
+    }
+}
+
+/// With arms of one's own the gloves need no sleeves.
+fn sleeves(body: Option<Res<super::body::Shown>>, mut sleeves: Query<&mut Visibility, With<Sleeve>>) {
+    let own = body.is_some_and(|b| b.arms);
+    for mut seen in &mut sleeves {
+        seen.set_if_neq(if own { Visibility::Hidden } else { Visibility::Inherited });
     }
 }
 
