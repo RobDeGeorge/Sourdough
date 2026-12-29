@@ -405,6 +405,7 @@ fn tell_the_air(
     mut painted: ResMut<Assets<Painted>>,
     mut seas: ResMut<Assets<OceanMaterial>>,
     mut skies: ResMut<Assets<SkyMaterial>>,
+    mut glow: Option<ResMut<super::glow::Glow>>,
 ) {
     let mut news = Vec::new();
     for (mut lamp, at) in &mut lamps {
@@ -426,14 +427,15 @@ fn tell_the_air(
     let set = |air: &mut Air| {
         air.moon.w = turn.fire_waits as u32 as f32;
         for (i, place, gives) in &news {
-            if let (Some(l), Some(g)) = (air.lamps.get_mut(*i), air.lamp_lights.get_mut(*i)) {
-                (*l, *g) = (*place, *gives);
-            }
+            air.set_down(*i, *place, *gives);
         }
     };
     painted.iter_mut().for_each(|(_, m)| set(&mut m.extension.air));
     seas.iter_mut().for_each(|(_, m)| set(&mut m.air));
     skies.iter_mut().for_each(|(_, m)| set(&mut m.air));
+    if let Some(glow) = &mut glow {
+        set(&mut glow.0);
+    }
 }
 
 #[cfg(test)]

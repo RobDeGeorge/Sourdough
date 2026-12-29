@@ -170,8 +170,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     if heaven.eye.y > 0.0 {
         let lies = heaven.eye.y * exp(-max(eye.y - 60.0, 0.0) / 160.0);
         c = mix(c, sky_at(dir), lies * mix(1.0, 0.80, smoothstep(0.0, 0.6, dir.y)));
-        c += window_shafts(eye, dir, 400.0) * smoothstep(0.0, 0.1, heaven.eye.y);
+        @if(MULTISAMPLED) { c += window_shafts(eye, dir, 400.0) * smoothstep(0.0, 0.1, heaven.eye.y); }
     }
-    c += lamp_glow(eye, dir, 400.0);
+    // Else it comes with that of all the rest: glow.wesl.
+    @if(MULTISAMPLED) { c += lamp_glow(eye, dir, 400.0); }
     return vec4<f32>(c, 1.0);
 }
