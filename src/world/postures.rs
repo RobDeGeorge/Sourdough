@@ -138,17 +138,18 @@ pub fn swims(yaw: f32, pitch: f32, along: f32, stroke: f32, eye: Vec3) -> Plan {
     plan.back = 0.04;
     let neck = eye + plan.head * Vec3::new(0.0, -0.17, 0.08);
     let t = stroke.fract();
-    // The arms: ahead, out and round, in under the chin, ahead again.
-    let keys = [Vec3::new(0.09, 0.50, -0.10), Vec3::new(0.40, 0.30, -0.14), Vec3::new(0.30, 0.04, -0.24), Vec3::new(0.09, 0.10, -0.25)];
+    // The arms: ahead at the height of the water, before one's eyes; out and round, in under the chin, ahead again.
+    let keys = [Vec3::new(0.10, -0.13, -0.50), Vec3::new(0.40, -0.20, -0.36), Vec3::new(0.27, -0.40, -0.20), Vec3::new(0.10, -0.33, -0.26)];
     let when = [0.0, 0.32, 0.55, 0.72, 1.0];
     let i = (0..4).find(|i| t < when[i + 1]).unwrap_or(3);
     let pull = keys[i].lerp(keys[(i + 1) % 4], smooth(when[i], when[i + 1], t));
+    let sight = upright * Quat::from_rotation_x(pitch);
     for limb in 0..2 {
         let s = side(limb);
         let beat = stroke * TAU + limb as f32 * PI;
         // Treading water the hands go to and fro before one, lying flat they pull.
         let treads = neck + upright * Vec3::new(s * (0.33 + 0.10 * (stroke * TAU).sin()), -0.33 + 0.03 * (stroke * TAU).cos(), -0.27);
-        let pulls = neck + turn * (pull * Vec3::new(s, 1.0, 1.0));
+        let pulls = eye + sight * (pull * Vec3::new(s, 1.0, 1.0));
         plan.hands[limb] = Some(treads.lerp(pulls, along));
         plan.elbows[limb] = (upright * Vec3::new(s * 0.9, -0.7, 0.3)).lerp(turn * Vec3::new(s, -0.3, 0.6), along);
         let hip = neck + turn * Vec3::new(s * 0.10, -0.52, 0.0);
