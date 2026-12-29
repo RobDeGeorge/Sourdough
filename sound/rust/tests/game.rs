@@ -3,7 +3,7 @@ use nature_sound::*;
 
 fn bank() -> Bank {
     let mut b = Bank::new();
-    for p in ["rain", "wind", "fire", "sea", "stream", "falls", "birds", "owl", "crickets", "gull", "footsteps"] {
+    for p in ["rain", "wind", "fire", "sea", "stream", "falls", "birds", "owl", "crickets", "gull", "things", "footsteps"] {
         b.add(&std::fs::read(format!("packs/{p}.nspk")).unwrap()).unwrap();
     }
     b
@@ -579,9 +579,13 @@ fn rain_silences_the_birds() {
     assert!(sung(0.95) < sung(0.0) * 0.6);
 }
 
+fn knock(on: Matter, size: f32) -> Event {
+    Event::Knock { on, size, force: 0.6 }
+}
+
 #[test]
 fn what_happens_once_is_heard_at_once_and_is_over() {
-    let all = [Event::Splash { size: 0.05 }, Event::Splash { size: 0.3 }, Event::Splash { size: 1.0 }, Event::Drip { size: 0.0 }, Event::Drip { size: 1.0 }, Event::Oar { pull: true }, Event::Oar { pull: false }];
+    let all = [Event::Splash { size: 0.05 }, Event::Splash { size: 0.3 }, Event::Splash { size: 1.0 }, Event::Drip { size: 0.0 }, Event::Drip { size: 1.0 }, Event::Oar { pull: true }, Event::Oar { pull: false }, Event::Door, Event::Creak { size: 0.0 }, Event::Creak { size: 1.0 }, Event::Rope, knock(Matter::Wood, 0.1), knock(Matter::Wood, 1.0), knock(Matter::Stone, 0.3), knock(Matter::Metal, 0.1), knock(Matter::Metal, 1.0)];
     for event in all {
         let (mut c, mut m) = start(BARE);
         let id = c.happen(Place::at([1.0, 0.0, -2.0]), event).unwrap();

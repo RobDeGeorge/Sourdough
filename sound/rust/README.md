@@ -2,7 +2,7 @@
 
 The nature sound engine in Rust, for games. Every sound is generated live; nothing is a recording.
 
-So far: **rain, wind, fire, sea, streams, waterfalls, songbirds, owls, crickets, gulls, footsteps and small water (splashes, drips, oars, lapping)**. For Bevy, use the plugin in [`bevy/`](bevy/README.md); this core works without it.
+So far: **rain, wind, fire, sea, streams, waterfalls, songbirds, owls, crickets, gulls, footsteps and small water (splashes, drips, oars, lapping), knocks, doors and creaks**. For Bevy, use the plugin in [`bevy/`](bevy/README.md); this core works without it.
 
 ```rust
 let mut bank = Bank::new();
@@ -34,6 +34,9 @@ mixer.render(&mut buffer);                                   // in the audio cal
 
 ## Small water
 `control.happen(place, Event::Splash { size: 0.3 })` plays something once, and it ends by itself. There are `Splash` (0.05 is a pebble, 1 a person), `Drip` and `Oar`. `Sound::Laps` is the water under a boat or a jetty and goes on until it is stopped. They use the footsteps pack, and exist only in this version, not in the JavaScript one. The bubbles follow van den Doel, *Physically based models for liquid sounds* (2005).
+
+## Things
+`Event::Knock { on: Matter::Wood, size: 0.5, force: 0.4 }` strikes something: wood, stone or metal, from a cup (0.1) to a ship (1). There are also `Door`, `Creak` (a hinge at 0, a ship's timbers at 1) and `Rope`. They use the things pack. `cargo run --release --example things` writes a listening test.
 
 ## Footsteps
 A `Step` says what the foot does as well as what it lands on:

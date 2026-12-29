@@ -3,7 +3,7 @@ use nature_sound::*;
 use std::time::Instant;
 fn main() {
     let mut bank = Bank::new();
-    for p in ["rain", "wind", "fire", "sea", "stream", "falls", "birds", "owl", "crickets", "gull", "footsteps"] {
+    for p in ["rain", "wind", "fire", "sea", "stream", "falls", "birds", "owl", "crickets", "gull", "things", "footsteps"] {
         bank.add(&std::fs::read(format!("packs/{p}.nspk")).unwrap()).unwrap();
     }
     let t = Instant::now();
