@@ -369,12 +369,17 @@ impl MaterialExtension for PaintedLight {
     }
 }
 
+/// What is hidden is painted all the same, though the camera is ready to spare it: `depth off` in the console.
+#[derive(Resource, Default, PartialEq)]
+pub struct Unspared(pub bool);
+
 pub struct PaintedPlugin;
 
 impl Plugin for PaintedPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<Painted>::default())
             .init_resource::<LandPaint>()
+            .init_resource::<Unspared>()
             .add_systems(OnEnter(AppState::Loading), |mut lands: ResMut<LandPaint>| lands.0.clear())
             .add_observer(paint_scene);
     }

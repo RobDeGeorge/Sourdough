@@ -14,6 +14,7 @@ import bevy_pbr::render::pbr_prepass_functions::prepass_sample_color_and_alpha_d
 import bevy_pbr::render::pbr_functions::visibility_range_dither;
 import bevy_render::globals::Globals;
 import super::painted::{surface, placed, push_of, pine};
+import super::air::air;
 @if(VISIBILITY_RANGE_DITHER)
 import super::painted::middle_of;
 
@@ -79,7 +80,7 @@ fn vertex(raw: Vertex) -> VertexOutput {
     if eye {
         // A hair further off than it is painted, a tenth of a millimetre to the metre: rounding must not hide a thing behind itself.
         out.position.z *= 0.9999;
-        if !whole || !known() { out.position = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
+        if !whole || !known() || air.house_up.w > 0.5 { out.position = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
     }
     return out;
 }

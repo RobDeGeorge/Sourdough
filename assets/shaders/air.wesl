@@ -20,7 +20,7 @@ struct Air {
     screens: array<vec4<f32>, 4>,      // what stands in that light: the middle, w reach sideways
     screens_tall: vec4<f32>,           // the reach upwards of each, 0 if unused
     house: vec4<f32>,                  // its middle x and z, then cos and sin of its turn
-    house_up: vec4<f32>,               // floor, ceiling, how many rooms
+    house_up: vec4<f32>,               // floor, ceiling, how many rooms; w 1 if nothing is to be drawn first though it could be: painted_depth.wesl
     rooms: array<vec4<f32>, 6>,        // west, east, south, north side, from the middle
     room_light: array<vec4<f32>, 6>,   // what wanders about in each
     lamp_rooms: array<vec4<f32>, 6>,   // which room each lamp is in, -1 outdoors

@@ -15,6 +15,7 @@ use super::{MoveMode, Player, PlayerIntent};
 use crate::area::InArea;
 use crate::messages::ToGame;
 use crate::state::AppState;
+use crate::world::painted::Unspared;
 use crate::world::tiles::VIEW;
 
 /// Eyes above the soles.
@@ -205,6 +206,7 @@ fn depth_first(
     mut requests: MessageReader<ToGame>,
     switches: Res<crate::switches::Switches>,
     mut said: Local<Option<bool>>,
+    mut unspared: ResMut<Unspared>,
     cameras: Query<(Entity, &Projection, Has<DepthPrepass>), With<PlayerCamera>>,
 ) {
     for request in requests.read() {
@@ -215,12 +217,15 @@ fn depth_first(
     for (camera, projection, has) in &cameras {
         // painted_depth.wesl tells the eye from a lamp by this: a lamp's picture is square.
         let square = matches!(projection, Projection::Perspective(p) if (p.aspect_ratio - 1.0).abs() < 1e-3);
-        let wanted = said.unwrap_or(switches.on("depth_first")) && !square;
-        if wanted && !has {
+        let on = said.unwrap_or(switches.on("depth_first"));
+        if on && !square && !has {
             commands.entity(camera).insert(DepthPrepass);
-        } else if !wanted && has {
+        } else if square && has {
             commands.entity(camera).remove::<DepthPrepass>();
         }
+        // Switched off it stays, and nothing is drawn in it: without it the card would have to make all its programs
+        // anew, and ground and sky were black for 18 seconds (claude-5, 29 December).
+        unspared.set_if_neq(Unspared(!on));
     }
 }
 
@@ -231,7 +236,7 @@ mod depth_tests {
     #[test]
     fn depth_goes_by_the_switch_until_it_is_said_and_never_in_a_square() {
         let mut app = App::new();
-        app.add_message::<ToGame>().insert_resource(crate::switches::Switches::with(&["depth_first"])).add_systems(Update, depth_first);
+        app.add_message::<ToGame>().init_resource::<Unspared>().insert_resource(crate::switches::Switches::with(&["depth_first"])).add_systems(Update, depth_first);
         let eye = |aspect_ratio| (PlayerCamera::default(), Projection::Perspective(PerspectiveProjection { aspect_ratio, ..default() }));
         let (wide, square) = (app.world_mut().spawn(eye(16.0 / 9.0)).id(), app.world_mut().spawn(eye(1.0)).id());
         let has = |app: &App, camera| app.world().get::<DepthPrepass>(camera).is_some();
@@ -241,7 +246,7 @@ mod depth_tests {
             app.world_mut().write_message(ToGame::DepthFirst { on });
             app.update();
             app.update();
-            assert_eq!((has(&app, wide), has(&app, square)), (on, false));
+            assert_eq!((has(&app, wide), has(&app, square), app.world().resource::<Unspared>().0), (true, false, !on));
         }
     }
 }
