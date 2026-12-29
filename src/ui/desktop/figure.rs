@@ -19,7 +19,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
-use super::curtain::Waiting;
+use super::curtain::{QUIET, Waiting};
 use super::folk::Person;
 use super::skin::{LAYERS, Layers, Painted, Wish, paint, skin_tone, strands};
 use super::kit::{Follows, Kit, KitFile, KitLoader, Part};
@@ -200,7 +200,7 @@ struct Shaped {
 }
 
 #[derive(Resource, Default)]
-struct Bench {
+pub struct Bench {
     kit: Option<Handle<KitFile>>,
     slots: HashMap<Key, Slot>,
     worn: HashMap<Key, Worn>,
@@ -216,6 +216,8 @@ struct Bench {
     /// For whom the last work was begun, and whether that is what is seen.
     asked: Option<Person>,
     seen: bool,
+    /// Pictures in a row since then in which the card had no program left to make.
+    quiet: u32,
     large: Option<bool>,
     lit: bool,
     eyes: f32,
@@ -223,6 +225,13 @@ struct Bench {
     since: f32,
     /// Where the camera is on its way between far and near.
     near: Option<f32>,
+}
+
+impl Bench {
+    /// The next room is a new one, with everything in it.
+    pub fn clear(&mut self) {
+        self.large = None;
+    }
 }
 
 #[derive(Component)]
@@ -528,9 +537,15 @@ fn shape(
         bench.asked = Some(who.clone());
         bench.work = Some(AsyncComputeTaskPool::get().spawn(async move { work_out(&kit, who, parts, layers, before) }));
     }
-    let ready = bench.seen && programs.as_ref().is_none_or(|p| p.over());
+    // The card is told of a new thing some pictures late: that it waits for nothing right after they were put there means
+    // nothing yet, and an empty room would be called ready.
+    bench.quiet = if bench.seen && programs.as_ref().is_none_or(|p| p.over()) { bench.quiet.saturating_add(1) } else { 0 };
+    let ready = bench.quiet >= QUIET;
     if figure.ready != ready && (ready || !bench.seen) {
         figure.ready = ready;
+        if ready {
+            info!("page: somebody stands there and all of them can be drawn, {:.1} s after the start", time.elapsed_secs());
+        }
     }
     // Taken too early it would be an empty room: right after a start the card is still busy.
     if !bench.seen || bench.work.is_some() || programs.is_some_and(|p| !p.over()) {
