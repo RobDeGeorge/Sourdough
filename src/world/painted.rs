@@ -91,6 +91,9 @@ pub struct Variant {
     hides: bool,
     /// Its lines in the shader are for it alone: in the shader of all, all surfaces pay.
     mullein: bool,
+    /// All other leaves, and bark: the woods are made of them, so what only others need is left out.
+    leaves: bool,
+    bark: bool,
     /// The ground alone shows the light that rings and wakes throw on the sea bed.
     bed: bool,
     /// So are those of the stones in fresh water.
@@ -111,7 +114,7 @@ pub struct Variant {
 impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
         let kind = paint.surface.kind;
-        Self { lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: kind.x == 0.0 && matches!(kind.w, 6.0 | BENDS_SKIN), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN) }
+        Self { lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, leaves: kind.x == 2.0 && kind.w != 4.0, bark: kind.x == 9.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: kind.x == 0.0 && matches!(kind.w, 6.0 | BENDS_SKIN), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN) }
     }
 }
 
@@ -367,6 +370,11 @@ impl MaterialExtension for PaintedLight {
             }
             descriptor.vertex.shader_defs.push(name.into());
             if let Some(fragment) = &mut descriptor.fragment {
+                fragment.shader_defs.push(name.into());
+            }
+        }
+        for (wanted, name) in [(key.bind_group_data.leaves, "LEAVES"), (key.bind_group_data.bark, "BARK")] {
+            if wanted && let Some(fragment) = &mut descriptor.fragment {
                 fragment.shader_defs.push(name.into());
             }
         }
