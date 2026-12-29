@@ -309,6 +309,14 @@ impl MaterialExtension for PaintedLight {
         "shaders/painted.wesl".into()
     }
 
+    fn prepass_vertex_shader() -> ShaderRef {
+        "shaders/painted_depth.wesl".into()
+    }
+
+    fn prepass_fragment_shader() -> ShaderRef {
+        "shaders/painted_depth.wesl".into()
+    }
+
     fn specialize(
         _: &MaterialExtensionPipeline,
         descriptor: &mut RenderPipelineDescriptor,

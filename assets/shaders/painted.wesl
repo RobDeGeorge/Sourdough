@@ -260,6 +260,25 @@ fn ends(metres: f32, luck: f32, at: vec2<f32>) -> f32 {
 }
 fn sunk(end: f32, far: f32) -> f32 { return smoothstep(end * 0.80, end, far); }
 
+// How far the wind pushes what moves as freely as `free` says. painted_depth.wesl asks too: both must get the same.
+fn push_of(p: vec3<f32>, free: f32, t: f32) -> f32 {
+    let gust = noise2(p.xz * 0.09 - vec2<f32>(t * 0.55, t * 0.2)) * 0.5 + 0.5;
+    let flutter = sin(t * 3.1 + p.x * 1.7 + p.z * 1.3) * 0.18;
+    // In a wind everything leans further and trembles more; in fog the air stands still.
+    return surface.kind.y * min(air.weather.z, 2.4) * free * (gust * 0.9 + flutter);
+}
+
+// Needles and leaves drawn on a card, `uv_x` and `uv_y` being how `uv` runs from pixel to pixel; below 0 there is nothing.
+fn pine(uv: vec2<f32>, uv_x: vec2<f32>, uv_y: vec2<f32>) -> vec2<f32> {
+    let own = floor((uv.x - 18.0) / 4.0);
+    let at = vec2<f32>(uv.x - 20.0 - own * 4.0, uv.y);
+    let long = vec2<f32>(0.46, 1.0); // so that both ways are in lengths of the shoot
+    let foot = max(length(uv_x * long), length(uv_y * long)) * 0.5;
+    if own > 199.0 { return leafy(at, floor(own / 100.0), own % 100.0, foot); }
+    if own > 99.0 { return frond(at, own - 100.0, foot); }
+    return needles(at, own, foot);
+}
+
 @vertex
 fn vertex(raw: Vertex) -> VertexOutput {
     var v = decompress_vertex(raw, raw.instance_index);
@@ -287,11 +306,7 @@ fn vertex(raw: Vertex) -> VertexOutput {
         if surface.kind.y > 0.0 {
             // Alpha says how freely this point moves. Gusts roll in off the sea.
             let p = placed(out.world_position.xyz);
-            let t = globals.time;
-            let gust = noise2(p.xz * 0.09 - vec2<f32>(t * 0.55, t * 0.2)) * 0.5 + 0.5;
-            let flutter = sin(t * 3.1 + p.x * 1.7 + p.z * 1.3) * 0.18;
-            // In a wind everything leans further and trembles more; in fog the air stands still.
-            let push = surface.kind.y * min(air.weather.z, 2.4) * v.color.a * (gust * 0.9 + flutter);
+            let push = push_of(p, v.color.a, globals.time);
             if surface.kind.x == 3.0 {
                 // Blades shrink into the ground before the eye can miss them.
                 let far = distance(out.world_position.xyz, view.world_position.xyz);
@@ -1425,11 +1440,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let uv_x = dpdx(in.uv);
         let uv_y = dpdy(in.uv);
         if surface.kind.x == 2.0 && in.uv.x > 18.0 {
-            let own = floor((in.uv.x - 18.0) / 4.0);
-            let at = vec2<f32>(in.uv.x - 20.0 - own * 4.0, in.uv.y);
-            let long = vec2<f32>(0.46, 1.0); // so that both ways are in lengths of the shoot
-            let foot = max(length(uv_x * long), length(uv_y * long)) * 0.5;
-            if own > 199.0 { needle = leafy(at, floor(own / 100.0), own % 100.0, foot); } else if own > 99.0 { needle = frond(at, own - 100.0, foot); } else { needle = needles(at, own, foot); }
+            needle = pine(in.uv, uv_x, uv_y);
             @if(MAY_DISCARD) {
                 if needle.x < 0.0 { discard; }
             }
