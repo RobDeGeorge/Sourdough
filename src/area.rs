@@ -14,7 +14,6 @@ use std::collections::HashMap;
 use std::marker::PhantomData;
 
 use crate::messages::{ToGame, ToUi};
-use crate::world::Reached;
 use crate::recipes::{RecipeFile, RecipeHandles, Recipes};
 use crate::state::{AppState, NotYet};
 use crate::switches::Switches;
@@ -469,8 +468,6 @@ pub struct CurrentArea {
     pub recipes: Recipes,
     /// `Layout::reach` as a picture, for the shaders.
     pub lamp_map: Handle<Image>,
-    /// Which lamps and windows light which piece of ground.
-    pub reached: Reached,
 }
 
 /// Directions to a side of one lamp's square, and squares to a row.
@@ -478,7 +475,8 @@ pub const LAMP_SIDE: usize = 96;
 pub const LAMPS_WIDE: usize = 4;
 pub const LAMPS_TALL: usize = 6;
 
-fn lamp_map(bytes: &[u8]) -> Image {
+fn lamp_map(reach: &str) -> Image {
+    let bytes = unpack_base64(reach);
     let side = LAMP_SIDE * LAMPS_WIDE;
     let tall = LAMP_SIDE * LAMPS_TALL;
     let mut dots = vec![255u8; side * tall * 2];
@@ -493,7 +491,7 @@ fn lamp_map(bytes: &[u8]) -> Image {
     Image::new(size, TextureDimension::D2, dots, TextureFormat::Rg8Unorm, RenderAssetUsages::all())
 }
 
-pub fn unpack_base64(text: &str) -> Vec<u8> {
+fn unpack_base64(text: &str) -> Vec<u8> {
     let (mut held, mut bits) = (0u32, 0);
     let mut out = Vec::with_capacity(text.len() * 3 / 4);
     for c in text.bytes() {
@@ -808,7 +806,6 @@ fn begin_area(
     };
     info!("entering {}", def.name);
     switches.enter();
-    let reach = unpack_base64(&layout.reach);
     commands.insert_resource(CurrentArea {
         id: to.area.clone(),
         def: def.clone(),
@@ -816,8 +813,7 @@ fn begin_area(
         spawn,
         tune: tuned.tune.clone(),
         recipes,
-        lamp_map: images.add(lamp_map(&reach)),
-        reached: Reached::new(layout, &reach, def.look.window_light),
+        lamp_map: images.add(lamp_map(&layout.reach)),
     });
     next.set(AppState::Building);
 }

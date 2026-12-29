@@ -171,7 +171,7 @@ pub mod scenes {
         let spawn = *layout.spawns.values().next().unwrap();
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default(), WorldSerializationPlugin)).init_asset::<Mesh>();
-        app.insert_resource(CurrentArea { id: "twinmoon_cove".into(), def, layout, spawn, tune: default(), recipes: default(), lamp_map: default(), reached: default() });
+        app.insert_resource(CurrentArea { id: "twinmoon_cove".into(), def, layout, spawn, tune: default(), recipes: default(), lamp_map: default() });
         app
     }
 

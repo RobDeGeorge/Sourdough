@@ -571,7 +571,7 @@ mod tests {
         }
         let (def, layout): (_, crate::area::Layout) = (read("area.json"), read("layout.json"));
         let spawn = *layout.spawns.values().next().unwrap();
-        CurrentArea { id: "twinmoon_cove".into(), def, layout, spawn, tune: default(), recipes: default(), lamp_map: default(), reached: default() }
+        CurrentArea { id: "twinmoon_cove".into(), def, layout, spawn, tune: default(), recipes: default(), lamp_map: default() }
     }
 
     /// The cellar's lamp and the switch that draws nothing first go to the shaders in one number. Once each took it for its
