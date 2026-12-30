@@ -125,6 +125,9 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         let n = cross(dy, dx);
         normal = n / max(length(n), 1e-9);
         normal = select(normal, -normal, dot(normal, way) > 0.0);
+        // The flat faces that rock is made of are not to be seen close by.
+        let close = 0.45 * smoothstep(5.0, 1.0, distance(p, eye));
+        normal = normalize(mix(normal, -way, close));
         // Where it jumps in depth or bends, there is an edge.
         let bend = abs(left.w + right.w - 2.0 * here.w) + abs(up.w + down.w - 2.0 * here.w);
         edge = smoothstep(0.004, 0.07, bend / max(here.w, 1e-7));
@@ -157,11 +160,11 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         let loud = wave.how.x * near * near * reaches(i32(wave.how.z), off / max(d, 1e-3), d);
         // A bright front, then what it showed fades.
         // An echo has a colour of its own, a little towards violet.
-        let fresh = loud * turned * exp(-age * 16.0);
+        let fresh = loud * turned * exp(-age * mix(48.0, 16.0, smoothstep(2.0, 14.0, d))) * smoothstep(0.0, 0.035, age);
         front += fresh * (1.0 - wave.how.w) * (1.0 + wave.how.x);
         back += fresh * wave.how.w;
         // What was loud stays longer.
-        glow += loud * turned * (0.62 * exp(-age * 0.75 / (0.35 + wave.how.x)) + 0.6 * exp(-age * 5.0));
+        glow += loud * turned * smoothstep(0.0, 0.05, age) * (0.62 * exp(-age * 0.75 / (0.35 + wave.how.x)) + 0.6 * exp(-age * 5.0));
     }
     // The sea is never quiet: it breaks along its edge, now here, now there.
     let rush = pow(soft_noise(p.xz * 0.11 + vec2<f32>(t * 0.23, -t * 0.17)), 2.0) * 1.6;
@@ -179,21 +182,25 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     glow += busy * told.rain.y * smoothstep(0.12, 0.62, gust) * exp(-far * 0.028) * 1.3;
     // Rain draws everything, drop by drop.
     var drizzle = 0.0;
+    var drops_shine = 0.0;
     if told.rain.x > 0.01 {
         let open = open_there(p + normal * 0.2, far);
         let flat = smoothstep(0.35, 0.75, normal.y);
         let drops = rings(p.xz, 0.34, t, pixel) + rings(p.xz + 17.3, 0.61, t, pixel);
         // On what stands upright it only glitters.
         let spot = hash(floor(p * 7.0) + floor(t * 9.0 + hash(floor(p * 7.0)).x) % 256.0);
-        let glitter = step(0.90, spot.x) * exp(-far * 0.05);
+        let off_spot = length(fract(p * 7.0) - 0.3 - 0.4 * spot.yzx) + pixel * 7.0;
+        let glitter = step(0.80, spot.x) * smoothstep(0.34, 0.10, off_spot) * exp(-far * 0.05);
         let falls = told.rain.x * exp(-far * 0.016);
-        front += falls * open * (flat * drops * 1.5 + (1.0 - flat) * glitter * 0.30);
+        drops_shine = falls * open * (flat * drops * 1.5 + (1.0 - flat) * glitter * 0.9);
         // It lights what it falls on more than its outlines, and flickers.
         let flickers = 0.45 + 1.1 * soft_noise(p.xz * 1.7 + vec2<f32>(t * 2.3, -t * 1.9)) * soft_noise(p.zx * 0.31 - t * 0.7);
         drizzle = falls * (0.10 + 0.9 * open) * flickers * ((0.05 + 0.13 * max(normal.y, 0.0)) * (1.0 - 0.4 * busy) + 0.22 * edge * exp(-far * 0.07));
     }
     let cold = vec3<f32>(0.20, 0.43, 0.86);
     let white = vec3<f32>(0.72, 0.88, 1.0);
-    let light = cold * ((glow * 1.1 + 0.006) * shape + drizzle) * 1.7 + (white * front + vec3<f32>(0.60, 0.50, 1.0) * back * 1.4) * (0.10 + shape) * 1.1;
+    // Close by, the front draws outlines; bare rock would be nothing but its facets.
+    let drawn = mix(0.10 + shape, 0.05 + 1.3 * edge, smoothstep(9.0, 2.0, far));
+    let light = cold * ((glow * 1.1 + 0.006) * shape + drizzle) * 1.7 + (white * front + vec3<f32>(0.60, 0.50, 1.0) * back * 1.4) * drawn * 1.1 + white * drops_shine * (0.10 + shape) * 1.1;
     return vec4<f32>(light, 1.0);
 }

@@ -241,7 +241,8 @@ fn follow(
         o.2 > 0.0
     });
     let mut new = false;
-    for s in sounds.read().filter(|s| s.what != "step") {
+    // Drips are still our own sound, not the engine's: there is nothing to lead there.
+    for s in sounds.read().filter(|s| !matches!(s.what, "step" | "drip")) {
         space.next += 1;
         space.once.push((space.next, s.at, ONCE));
         new = true;

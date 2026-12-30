@@ -244,6 +244,8 @@ fn go_on(
         let (up, loud) = match s.what {
             "step" => (0.6, 0.34 + 0.4 * s.loud),
             "clap" => (0.0, 1.0),
+            // A drop in a cave: small, and yet the only thing there.
+            "drip" => (0.3, 0.26 + 0.14 * s.loud),
             _ => (0.3, 0.12 + 0.6 * s.loud),
         };
         sight.sounds(s.at + Vec3::Y * up, loud, t, 0.0);

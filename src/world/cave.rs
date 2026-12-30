@@ -15,6 +15,7 @@ use super::hearing::heard;
 use super::{Splash, collision, glow_worms, pseudo_rand};
 use super::origin::Origin;
 use super::painted::{Kind, Painted, PaintedLight};
+use super::real_space::Sounded;
 use super::seats::Seat;
 use super::tiles::{Land, Plan, Raw};
 use crate::area::{CurrentArea, InArea};
@@ -86,7 +87,7 @@ impl Hollow {
 }
 
 /// Now and then a drop falls from the roof into the black pool, and the rock answers. Never evenly.
-fn drip(time: Res<Time>, switches: Res<Switches>, caves: Query<(&Hollow, &Transform)>, ear: Single<&Transform, (With<PlayerCamera>, Without<Hollow>)>, mut due: Local<f32>, mut count: Local<u32>, mut splashes: MessageWriter<Splash>, mut ui: MessageWriter<ToUi>) {
+fn drip(time: Res<Time>, switches: Res<Switches>, caves: Query<(&Hollow, &Transform)>, ear: Single<&Transform, (With<PlayerCamera>, Without<Hollow>)>, mut due: Local<f32>, mut count: Local<u32>, mut splashes: MessageWriter<Splash>, mut seen: MessageWriter<Sounded>, mut ui: MessageWriter<ToUi>) {
     *due -= time.delta_secs();
     if *due > 0.0 {
         return;
@@ -107,6 +108,7 @@ fn drip(time: Res<Time>, switches: Res<Switches>, caves: Query<(&Hollow, &Transf
         place = ear.translation + Vec3::new(turn.cos() * far, -1.5, turn.sin() * far);
     }
     let (gain, way) = heard(&ear, place, 14.0);
+    seen.write(Sounded { what: "drip", at: place, loud: 0.45 + 0.55 * luck(4) });
     ui.write(ToUi::Sound { what: "drip", gain: gain * (0.45 + 0.55 * luck(4)), way });
     if !passage && place.distance(ear.translation) < 20.0 {
         splashes.write(Splash { at: place, strength: 0.05 });
