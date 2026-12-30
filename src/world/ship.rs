@@ -905,13 +905,14 @@ fn report(
     camera: Single<&Transform, With<PlayerCamera>>,
     ships: Query<(Entity, &Ship)>,
     mut wait: Local<f32>,
-    mut quiet: Local<bool>,
+    (mut quiet, mut boosted): (Local<bool>, Local<bool>),
     mut ui: MessageWriter<ToUi>,
 ) {
     *wait -= time.delta_secs();
-    let Some((entity, ship)) = ships.iter().next().filter(|_| *wait <= 0.0) else { return };
+    let Some((entity, ship)) = ships.iter().next().filter(|(_, s)| *wait <= 0.0 || s.craft.boost != *boosted) else { return };
     *wait = 0.1;
     let c = &ship.craft;
+    *boosted = c.boost;
     let mine = aboard.ship == Some(entity) && aboard.seated();
     if c.power < 0.01 && !mine {
         if *quiet {
@@ -932,5 +933,6 @@ fn report(
         way: if mine && view.behind < 1.0 { [0.0, 0.2, 1.0] } else { off.normalize_or(Vec3::Y).to_array() },
         aboard: mine,
         inside: mine && view.behind < 1.0,
+        boost: c.boost && !*quiet,
     });
 }

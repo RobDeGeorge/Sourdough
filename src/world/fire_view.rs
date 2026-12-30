@@ -6,12 +6,13 @@
 //! picture, so no shadow that is seen changes by it.
 //!
 //! `still_fire` goes further: the light the shadows are drawn from stands still, only its brightness flickers. So a side keeps
-//! what it has, and those in view take turns, one to a picture; where something moves by the fire it is drawn every time.
+//! what it has, and those in view take turns, one to a picture; where something moves by the fire it is drawn every time, and
+//! so it is in the picture in which something comes, goes, or is hidden there.
 //!
 //! In `assets/switches.json`: `fire_view`, `still_fire`.
 
 use bevy::camera::primitives::{Aabb, CUBE_MAP_FACES};
-use bevy::camera::visibility::RenderLayers;
+use bevy::camera::visibility::{RenderLayers, VisibilitySystems};
 use bevy::core_pipeline::schedule::RootNonCameraView;
 use bevy::ecs::entity::EntityHashMap;
 use bevy::light::NotShadowCaster;
@@ -42,7 +43,7 @@ impl Plugin for FireViewPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Waits>()
             .add_plugins(ExtractResourcePlugin::<Waits>::default())
-            .add_systems(PostUpdate, choose.after(TransformSystems::Propagate));
+            .add_systems(PostUpdate, choose.after(TransformSystems::Propagate).after(VisibilitySystems::VisibilityPropagate));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             // The engine's lists of what throws a shadow are up to date by then, for they only hear of changes, and nothing has
             // yet been sorted or sent to the card for a side that waits.
@@ -51,15 +52,26 @@ impl Plugin for FireViewPlugin {
     }
 }
 
+/// How a thing stood when its shadow was last drawn because of it.
+struct Was {
+    place: GlobalTransform,
+    middle: Vec3,
+    size: f32,
+}
+
+#[allow(clippy::type_complexity)]
 fn choose(
     switches: Res<Switches>,
     mut waits: ResMut<Waits>,
     fires: Query<(Entity, &PointLight, &GlobalTransform, &Flicker)>,
     eyes: Query<(&GlobalTransform, &Projection), With<PlayerCamera>>,
     mut ages: Local<[Option<u32>; 6]>,
-    moving: Query<(Entity, &GlobalTransform, Ref<GlobalTransform>, &Aabb, &RenderLayers, Has<SkinnedMesh>), (With<Mesh3d>, Without<NotShadowCaster>)>,
-    mut were: Local<EntityHashMap<GlobalTransform>>,
+    moving: Query<(Entity, &GlobalTransform, Ref<GlobalTransform>, &Aabb, Ref<RenderLayers>, Ref<InheritedVisibility>, Has<SkinnedMesh>), (With<Mesh3d>, Without<NotShadowCaster>)>,
+    mut gone: (RemovedComponents<Mesh3d>, RemovedComponents<RenderLayers>, Query<Entity, Added<NotShadowCaster>>),
+    mut were: Local<EntityHashMap<Was>>,
 ) {
+    // Read in every picture, or it would hear of long ago later on.
+    let gone: Vec<Entity> = gone.0.read().chain(gone.1.read()).chain(gone.2.iter()).collect();
     let burning = fires.iter().find(|(_, light, _, f)| f.casts && light.shadow_maps_enabled);
     let (Some((fire, light, at, _)), Ok((eye, projection)), true) = (burning, eyes.single(), switches.on("fire_view")) else {
         waits.set_if_neq(Waits(None, false));
@@ -74,34 +86,55 @@ fn choose(
     let seen = CUBE_MAP_FACES.map(|side| may_meet(side.target, at, light.range, &view));
     let still = switches.on("still_fire");
     if still {
-        // What really moves near the fire has its shadow drawn anew in every picture, whichever sides it is on.
-        for (thing, place, changed, bounds, layers, bends) in &moving {
-            if !(bends || changed.is_changed()) || !layers.intersects(&super::lights::FIRELIT) {
-                continue;
-            }
-            let off = place.transform_point(bounds.center.into()) - at;
-            // A body reaches out of the box it was made in.
-            let size = place.radius_vec3a(bounds.half_extents) * if bends { 1.3 } else { 1.0 };
-            if off.length() - size > light.range {
-                continue;
-            }
-            // Many are told their place anew in every picture and have not moved.
-            let was = were.get(&thing).copied();
-            if !bends && was.is_some_and(|was| same_place(&was, place, size)) {
-                continue;
-            }
-            were.insert(thing, *place);
-            // Where it is now, and where its shadow would stay behind.
-            let left = was.map_or(off, |was| was.transform_point(bounds.center.into()) - at);
+        // One's own body is on a layer of its own, and the fire sees that only with `fire_folk`.
+        let throws = if switches.on("fire_folk") { super::lights::FIRELIT.with(super::lights::OTHERS) } else { super::lights::FIRELIT };
+        let stirs = |ages: &mut [Option<u32>; 6], off: Vec3, size: f32| {
             for (age, side) in ages.iter_mut().zip(CUBE_MAP_FACES) {
-                if touches(side.target, off, size) || touches(side.target, left, size) {
+                if touches(side.target, off, size) {
                     *age = None;
                 }
             }
+        };
+        // What is gone takes its shadow along at once.
+        for thing in gone {
+            if let Some(was) = were.remove(&thing) {
+                stirs(&mut ages, was.middle - at, was.size);
+            }
         }
-        // What is gone need not be remembered.
-        if were.len() > 400 {
-            were.clear();
+        // What really moves near the fire has its shadow drawn anew in every picture, whichever sides it is on.
+        for (thing, place, changed, bounds, layers, shown, bends) in &moving {
+            let turned = layers.is_changed() || shown.is_changed();
+            if !(bends || turned || changed.is_changed()) {
+                continue;
+            }
+            if !layers.intersects(&throws) || !shown.get() {
+                if let Some(was) = were.remove(&thing) {
+                    stirs(&mut ages, was.middle - at, was.size);
+                }
+                continue;
+            }
+            let middle = place.transform_point(bounds.center.into());
+            let off = middle - at;
+            // A body reaches out of the box it was made in.
+            let size = place.radius_vec3a(bounds.half_extents) * if bends { 1.3 } else { 1.0 };
+            if off.length() - size > light.range {
+                if let Some(was) = were.remove(&thing) {
+                    stirs(&mut ages, was.middle - at, was.size);
+                }
+                continue;
+            }
+            // Many are told their place anew in every picture and have not moved.
+            let was = were.insert(thing, Was { place: *place, middle, size });
+            if let Some(was) = was {
+                if !bends && same_place(&was.place, place, size) {
+                    // Creeping counts from where its shadow was drawn.
+                    were.insert(thing, was);
+                    continue;
+                }
+                // Its shadow would stay behind.
+                stirs(&mut ages, was.middle - at, was.size);
+            }
+            stirs(&mut ages, off, size);
         }
     }
     let drawn = if still { in_turn(&mut ages, seen) } else { seen };
@@ -268,6 +301,44 @@ mod tests {
         assert_eq!(waits(&["fire_view"], false), None);
         let sides = waits(&["fire_view"], true).unwrap();
         assert!(!sides[0] && sides[1], "{sides:?}");
+    }
+
+    /// A shadow never stays behind: the side is drawn in the very picture in which something comes, goes or is hidden.
+    #[test]
+    fn what_goes_takes_its_shadow_along_at_once() {
+        type Change = fn(&mut World, Entity);
+        let changes: [(&str, Change); 6] = [
+            ("gone", |w, e| _ = w.despawn(e)),
+            ("hidden", |w, e| *w.get_mut::<InheritedVisibility>(e).unwrap() = InheritedVisibility::HIDDEN),
+            ("casts none", |w, e| _ = w.entity_mut(e).insert(NotShadowCaster)),
+            ("on another layer", |w, e| _ = w.entity_mut(e).insert(RenderLayers::layer(20))),
+            ("carried away", |w, e| *w.get_mut::<GlobalTransform>(e).unwrap() = GlobalTransform::from_xyz(300.0, 0.0, 0.0)),
+            ("come", |w, _| _ = post(w)),
+        ];
+        fn post(world: &mut World) -> Entity {
+            let bounds = Aabb::from_min_max(Vec3::splat(-0.1), Vec3::splat(0.1));
+            world.spawn((Mesh3d::default(), GlobalTransform::from_xyz(3.0, 0.0, 0.0), bounds, super::super::lights::FIRELIT, InheritedVisibility::VISIBLE)).id()
+        }
+        for (what, change) in changes {
+            // Whatever turn it is just then.
+            for wait in 8..14 {
+                let mut app = App::new();
+                app.init_resource::<Waits>().insert_resource(Switches::with(&["fire_view", "still_fire"])).add_systems(Update, choose);
+                let eye = Transform::from_xyz(-6.0, 1.0, 0.0).looking_to(Vec3::X, Vec3::Y);
+                app.world_mut().spawn((PlayerCamera::default(), Projection::default(), GlobalTransform::from(eye)));
+                app.world_mut().spawn((PointLight { shadow_maps_enabled: true, range: 12.0, ..default() }, Flicker::for_tests()));
+                let post = post(app.world_mut());
+                let drawn = |app: &mut App| {
+                    app.update();
+                    app.world().resource::<Waits>().0.unwrap().1.map(|w| !w)
+                };
+                let before: Vec<_> = (0..wait).map(|_| drawn(&mut app)).collect();
+                assert_eq!(before[wait - 1].iter().filter(|d| **d).count(), 1, "all is still, and one is drawn");
+                change(app.world_mut(), post);
+                assert!(drawn(&mut app)[0], "{what}: its side is drawn at once");
+                assert_eq!(drawn(&mut app).iter().filter(|d| **d).count(), 1, "{what}: and then all is still again");
+            }
+        }
     }
 
     fn corners(eye: Vec3, looks: Quat, far: f32) -> [Vec3; 8] {

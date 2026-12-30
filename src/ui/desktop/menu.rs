@@ -647,7 +647,7 @@ fn fill(mut commands: Commands, menu: Res<Menu>, mut pane: Single<(Entity, &mut 
     }
     if menu.page == Page::Graphics && !menu.terminal {
         commands.spawn((ChildOf(into), Speed, words("", 14.0, pearl()), Node { margin: UiRect::top(px(18)), flex_shrink: 0.0, ..default() }));
-        commands.spawn((ChildOf(into), words("Everything changes at once. Close the menu to see the world as it is then.", 12.0, muted()), Node { margin: UiRect::top(px(6)), flex_shrink: 0.0, ..default() }));
+        commands.spawn((ChildOf(into), words("All but \"finer\" changes at once. Close the menu to see the world as it is then.", 12.0, muted()), Node { margin: UiRect::top(px(6)), flex_shrink: 0.0, ..default() }));
     }
     if matches!(menu.page, Page::Board | Page::Notes) {
         commands.spawn((ChildOf(into), words("Reading…", 13.0, muted())));

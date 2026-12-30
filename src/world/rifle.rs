@@ -10,7 +10,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
-use super::hearing::heard;
+use super::hearing::{heard, of_a_gun};
 use super::in_hand::{Carried, Kept, POST, Place, dark_wood, pieces, stand};
 use super::loose::Loose;
 use super::origin::Origin;
@@ -226,7 +226,7 @@ fn enters(open: &Portals, from: Vec3, look: Vec3, far: f32) -> Option<(f32, Way)
 
 fn wield(
     mut commands: Commands,
-    (time, kit, open): (Res<Time>, Option<Res<Kit>>, Res<Portals>),
+    (time, kit, open, switches): (Res<Time>, Option<Res<Kit>>, Res<Portals>, Res<Switches>),
     mut intent: ResMut<PlayerIntent>,
     player: Single<(Entity, &Motion, &MoveMode), With<Player>>,
     camera: Single<&Transform, With<PlayerCamera>>,
@@ -273,8 +273,8 @@ fn wield(
 
         let Some(kit) = kit.as_ref().filter(|_| intent.use_hand && gun.rests <= 0.0) else { continue };
         (gun.rests, gun.kicked) = (RESTS, 1.0);
-        ui.write(ToUi::Sound { what: "laser", gain: 0.7, way: default() });
         let muzzle = if through { camera.transform_point(Vec3::new(0.0, -0.06, -0.3)) } else { at.transform_point(MUZZLE) };
+        ui.write(of_a_gun(&switches, &camera, "laser", muzzle, 0.7, (0.7, default())));
         commands.spawn((InArea, Flash { age: 0.0, bright: 90_000.0 }, PointLight { color: RED.into(), range: 9.0, radius: 0.05, shadow_maps_enabled: false, ..default() }, Transform::from_translation(muzzle)));
 
         let (mut from, mut look, mut starts, mut left) = (camera.translation, *camera.forward(), muzzle, FAR);

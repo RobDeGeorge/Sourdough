@@ -12,11 +12,12 @@ use web_audio_api::context::BaseAudioContext;
 use web_audio_api::node::{AudioNode, GainNode};
 use web_audio_api::worklet::{AudioParamValues, AudioWorkletGlobalScope, AudioWorkletNode, AudioWorkletNodeOptions, AudioWorkletProcessor};
 
-use super::synth::Air;
+use super::bench::Bench;
+use super::synth::{Air, Engine};
 use crate::switches::Switches;
 
 /// How much louder than it gives them its sounds go into ours. Its volumes end at 1; so `sound.rain 2` has room above.
-const LOUDER: f32 = 4.0;
+pub(super) const LOUDER: f32 = 4.0;
 
 /// Which sounds are the engine's; the others are ours.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
@@ -155,6 +156,10 @@ pub struct Nature {
     pub still: f64,
     indoors: f32,
     space: Space,
+    /// The sounds of the owner's bench are guests of the same engine, and where they are heard so are theirs.
+    bench: Option<Bench>,
+    rate: f32,
+    seed: u32,
 }
 
 impl Drop for Nature {
@@ -169,12 +174,12 @@ fn start(rate: u32, seed: u32) -> Result<(Control, Mixer), nature_sound::PackErr
     for pack in [packs::RAIN, packs::WIND, packs::FIRE, packs::SEA, packs::STREAM, packs::FALLS, packs::BIRDS, packs::OWL, packs::CRICKETS, packs::GULL, packs::THINGS, packs::FOOTSTEPS] {
         bank.add(pack)?;
     }
-    // Its own faint air is off: we have the sea and the wind.
-    Ok(engine(Config { sample_rate: rate, seed, max_active: 24, max_sounds: 40, air: 0.0, ..Config::default() }, bank))
+    // Its own faint air is off: we have the sea and the wind. Twelve places are the bench's for as long as it is on.
+    Ok(engine(Config { sample_rate: rate, seed, max_active: 24, max_sounds: 52, air: 0.0, ..Config::default() }, bank))
 }
 
 /// It squares its volumes; we count in loudness.
-fn loud(level: f32) -> f32 {
+pub(super) fn loud(level: f32) -> f32 {
     (level / LOUDER).clamp(0.0, 1.0).sqrt()
 }
 
@@ -189,7 +194,7 @@ impl Nature {
         comes(&into, LOUDER, now);
         node.connect(&into);
         into.connect(to);
-        Ok(Self { control, into, wanted, rain: None, roof: None, wind: None, feet: None, fire: None, forge: None, coals: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir })
+        Ok(Self { control, into, wanted, rain: None, roof: None, wind: None, feet: None, fire: None, forge: None, coals: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir, bench: None, rate: ctx.sample_rate(), seed })
     }
 
     #[cfg(test)]
@@ -331,7 +336,13 @@ impl Nature {
 
     /// It sounds once, on its real ways if they are known. One too many is not missed.
     fn once(&mut self, place: Place, off: [f32; 3], event: Event) {
-        let Ok(id) = self.control.happen(place, event) else { return };
+        if let Ok(id) = self.control.happen(place, event) {
+            self.leads_from(id, off);
+        }
+    }
+
+    /// Something sounds from now on `off` metres from here: on the ways found for that place.
+    fn leads_from(&mut self, id: SoundId, off: [f32; 3]) {
         let far = |w: &WayTo| (0..3).map(|i| (w.off[i] - off[i]).powi(2)).sum::<f32>();
         let way = self.ways.iter().flatten().filter(|w| w.id >= real_space::ONCES && far(w) < 0.3).min_by(|a, b| far(a).total_cmp(&far(b)));
         if let Some(way) = way {
@@ -360,6 +371,10 @@ impl Nature {
                 self.once.clear();
                 let birds = std::mem::take(&mut self.birds).into_iter().map(|b| b.1);
                 birds.chain(self.fire.take()).chain(self.feet.take()).for_each(|id| self.control.stop(id));
+                if self.bench.is_some() {
+                    self.benched(false);
+                    self.benched(true);
+                }
             }
             return;
         };
@@ -367,6 +382,8 @@ impl Nature {
         self.ways = Some(ways);
         self.lead(self.fire, real_space::FIRE);
         self.lead(self.feet, real_space::FEET);
+        self.lead(self.bench.as_ref().map(Bench::forge_id), real_space::FORGE);
+        self.lead(self.bench.as_ref().map(Bench::gate_id), real_space::GATE);
         for i in 0..self.birds.len() {
             let (key, id) = self.birds[i];
             self.lead(Some(id), real_space::BIRDS + key as u64);
@@ -473,8 +490,58 @@ impl Nature {
     }
 
     /// Sends what was asked. Some ten times a second or more.
-    pub fn tick(&mut self) {
+    pub fn tick(&mut self, now: f64) {
+        if let Some(bench) = &mut self.bench {
+            bench.tick(&mut self.control, now);
+        }
         let _ = self.control.update();
+    }
+
+    pub fn benched(&mut self, on: bool) {
+        if on == self.bench.is_some() {
+            return;
+        }
+        match self.bench.take() {
+            Some(old) => old.leaves(&mut self.control),
+            None => self.bench = Bench::new(&mut self.control, self.rate, self.seed).inspect_err(|e| bevy::log::error!("the sound bench: {e}; it stays as it was")).ok(),
+        }
+    }
+
+    pub fn has_bench(&self) -> bool {
+        self.bench.is_some()
+    }
+
+    /// Whether the bench has it.
+    pub fn bench_forge(&mut self, much: f32, way: [f32; 3], times: f32) -> bool {
+        let known = self.way(real_space::FORGE).map(|w| (w, times));
+        self.bench.as_mut().map(|b| b.forge(&mut self.control, much * times, way, known)).is_some()
+    }
+
+    pub fn bench_gate(&mut self, much: f32, way: [f32; 3], times: f32) -> bool {
+        let known = self.way(real_space::GATE).map(|w| (w, times));
+        self.bench.as_mut().map(|b| b.gate(&mut self.control, much * times, way, known)).is_some()
+    }
+
+    pub fn bench_happens(&mut self, what: &str, hard: f32, off: [f32; 3], now: f64) -> bool {
+        let Some(its) = self.bench.as_mut().and_then(|b| b.happens(&mut self.control, what, hard, off, self.indoors, now)) else { return false };
+        if let Some(id) = its {
+            // The blow before was perhaps struck elsewhere.
+            self.once.retain(|o| o.0 != id);
+            self.leads_from(id, off);
+        }
+        true
+    }
+
+    pub fn bench_swing(&mut self, fast: f32, weight: f32, times: f32) {
+        if let Some(bench) = &mut self.bench {
+            bench.swing(&mut self.control, fast, weight, times);
+        }
+    }
+
+    pub fn bench_ship(&mut self, e: &Engine, times: f32) {
+        if let Some(bench) = &mut self.bench {
+            bench.ship(&mut self.control, e, times);
+        }
     }
 }
 
@@ -511,7 +578,7 @@ const REACH: f32 = 45.0;
 /// A sound in some direction, `wide` radians to each side. How loud it is we know already, and how dull: above `clear` Hz
 /// little of it arrives. The engine makes both of how far off a thing is, so it is told the distance that dulls it so,
 /// and is made louder by what that distance took.
-fn somewhere(way: [f32; 3], wide: f32, level: f32, clear: f32) -> Place {
+pub(super) fn somewhere(way: [f32; 3], wide: f32, level: f32, clear: f32) -> Place {
     const OFF: f32 = 4.0;
     // Its filter is steeper than ours was.
     let far = (((clear * 1.7).clamp(400.0, 16000.0) / 17000.0).ln() / 0.11f32.ln()).clamp(0.02, 1.4);
@@ -865,13 +932,13 @@ mod tests {
         let (control, mut mixer) = start(RATE as u32, 1).unwrap();
         println!("made in {:.0} ms", began.elapsed().as_secs_f64() * 1e3);
         let ctx = OfflineAudioContext::new(2, 128, RATE as f32);
-        let mut n = Nature { control, into: ctx.create_gain(), wanted: Default::default(), rain: None, roof: None, wind: None, feet: None, fire: None, forge: None, coals: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir };
+        let mut n = Nature { control, into: ctx.create_gain(), wanted: Default::default(), rain: None, roof: None, wind: None, feet: None, fire: None, forge: None, coals: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir, bench: None, rate: RATE as f32, seed: 5 };
         let mut took = Vec::new();
         let mut out = [0.0f32; 256];
         for block in 0..RATE * 20 / 128 {
             if block % 19 == 0 {
                 n.air(&Air { fall: 0.5, brook: 0.5, wave: 1.0, wave_due: 2.0, ..storm() }, ALL, if block > 3000 { 1.0 } else { 0.0 }, block as f64 * 128.0 / RATE as f64, |_| 1.0);
-                n.tick();
+                n.tick(0.0);
             }
             if block % 130 == 0 {
                 n.step(Foot { wet: 1.0, ..feet("step_dirt") }, 1.0);

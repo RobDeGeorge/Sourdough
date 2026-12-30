@@ -231,6 +231,9 @@ pub enum ToUi {
     Splash { strength: f32, off: [f32; 3] },
     /// Something struck something. `off` points from the ear to it; `old` is how the sounds of before are asked for it.
     Knock { stone: bool, mass: f32, force: f32, off: [f32; 3], old: (&'static str, f32, [f32; 3]) },
+    /// How fast the tip of what one holds goes through the air, against its fastest, in every picture while it moves and once with 0;
+    /// `weight`: 0 a sword, 0.5 an axe, 1 a hammer.
+    Swing { fast: f32, weight: f32 },
     /// Something sounded once at a place: a door, a timber, a drop. `loud` is how loud close by, `off` points from the ear to it;
     /// `old` is how loud and from where the sounds of before are asked for it.
     Happens { what: &'static str, loud: f32, off: [f32; 3], old: (f32, [f32; 3]) },
@@ -244,8 +247,8 @@ pub enum ToUi {
     /// `hemmed` in, `adrift`, `flying`, over ground too `steep`, at the `edge`.
     Ship { state: Option<&'static str> },
     /// The ship's engines, ten times a second while they run. `power`, `burn`
-    /// (the long flame) and `near` are 0..1; `way` points to her from the player's head.
-    Engine { power: f32, burn: f32, speed: f32, high: f32, near: f32, way: [f32; 3], aboard: bool, inside: bool },
+    /// (the long flame) and `near` are 0..1; `way` points to her from the player's head. `boost`: the long flame is asked for; that is told at once.
+    Engine { power: f32, burn: f32, speed: f32, high: f32, near: f32, way: [f32; 3], aboard: bool, inside: bool, boost: bool },
     /// A `seat` within reach, `seated`, or none.
     Seat { state: Option<&'static str> },
     /// A door within reach that is `shut` or `open`, or none.

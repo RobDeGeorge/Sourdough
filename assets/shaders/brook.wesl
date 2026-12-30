@@ -5,7 +5,7 @@ import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{globals, view};
 @if(VIEW_TRANSMISSION_TEXTURE)
 import bevy_pbr::render::mesh_view_bindings::view_transmission_texture;
-import super::air::{air, eye_under, open_water, sky_at, through_air, through_haze, lamps_between, through_sea, rain_rings, rained_on};
+import super::air::{air, eye_under, open_water, sky_at, through_air, haze_between, hazed_by, lamps_between, through_sea, rain_rings, rained_on};
 import super::bed::{bed_from, corner, noise2, some};
 import super::sea_life::{ring_light, ring_wave, rings_capped, rings_gather, rings_tinted, RINGS_IN_WATER, RINGS_REFLECT};
 
@@ -17,6 +17,8 @@ import super::sea_life::{ring_light, ring_wave, rings_capped, rings_gather, ring
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var<uniform> thing: vec4<f32>; // round what stands in it: middle, radius
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var bed_picture: texture_2d<f32>; // bed.rs
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var bed_sampler: sampler;
+// What stands round a pool: its middle, with how far off the ground stands on the whole between, then two of 32 directions to each, how far and how high. `Round` in brook.rs.
+@group(constants::MATERIAL_BIND_GROUP) @binding(7) var<uniform> round: array<vec4<f32>, 17>;
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
@@ -111,7 +113,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // Where it lies thin, out on the shore, there are none.
     let thin = (1.0 - smoothstep(0.07, 0.20, depth)) * (1.0 - falling);
     let open = max(max(smoothstep(0.04, 0.26, R.y), still * 0.6), max(thin, bare));
-    var mirror = mix(bank, sky_at(normalize(vec3<f32>(R.x, abs(R.y) + 0.02, R.z))), open);
+    var rock = vec4<f32>(0.0);
+    if round[0].w > 0.0 { rock = stands_round(p.xz + air.origin.xz, R); }
+    var mirror = rock.rgb;
+    if rock.a < 0.995 { mirror = mix(mix(bank, sky_at(normalize(vec3<f32>(R.x, abs(R.y) + 0.02, R.z))), open), mirror, rock.a); }
     // Brown-green over stones, darker where it is deep.
     let body = mix(mix(vec3<f32>(0.042, 0.046, 0.028), vec3<f32>(0.115, 0.135, 0.095), still), mix(vec3<f32>(0.014, 0.022, 0.015), vec3<f32>(0.018, 0.050, 0.046), still), smoothstep(0.05, mix(0.35, 0.9, still), depth)) * air.hour.y;
     var under = body;
@@ -153,7 +158,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         }
         let beside = 1.0 - smoothstep(thing.w - 1.5, thing.w, distance(p.xz, thing.xz));
         if beside > 0.0 {
-            let shade = 1.0 - 0.55 * crowded(p, eye) * beside;
+            var near_it = 0.35;
+            @if(!LESS) { near_it = crowded(p, eye); }
+            let shade = 1.0 - 0.55 * near_it * beside;
             under *= shade;
             mirror *= mix(1.0, shade, 0.5);
         }
@@ -204,7 +211,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // Where it runs over stones that lie shallow: small white water that stays in its place.
     let shallows = (1.0 - still) * (1.0 - falling) * (1.0 - runs);
     var riffle = 0.0;
-    if shallows > 0.0 {
+    var stony = shallows > 0.0;
+    @if(LESS) { stony = false; }
+    if stony {
         // Bent and turned, or the squares of the noise show.
         let bent = q + 0.30 * vec2<f32>(noise2(q * 2.1 + 3.0), noise2(q * 1.9 + 21.0)) + 0.10 * vec2<f32>(noise2(q * 6.3 + 9.0), noise2(q * 5.7 + 33.0));
         let turned = vec2<f32>(bent.x * 0.80 - bent.y * 0.60, bent.x * 0.60 + bent.y * 0.80);
@@ -252,7 +261,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     if bends > 0.0 || (runs > 0.0 && (net > 0.0 || foam > 0.0)) {
         // The current pulls it out into rags, some longer than others, that bend round what stands in the way.
         bow = 0.55 * noise2(rim_place(p) * 0.9 + 17.0) + 0.16 * noise2(rim_place(p) * 3.7);
-        rags = some(vec2<f32>((q.x + bow) * 8.0, way * 1.2)) * 0.42 + some(vec2<f32>((q.x + bow) * 21.0 + 3.0, way * 3.4)) * 0.34 + some(vec2<f32>((q.x + bow) * 47.0, way * 10.0 + 9.0)) * 0.24;
+        rags = some(vec2<f32>((q.x + bow) * 8.0, way * 1.2)) * 0.42 + some(vec2<f32>((q.x + bow) * 21.0 + 3.0, way * 3.4)) * 0.34;
+        @if(LESS) { rags = rags * 1.32; }
+        @if(!LESS) { rags += some(vec2<f32>((q.x + bow) * 47.0, way * 10.0 + 9.0)) * 0.24; }
     }
     // Never a white sheet: even at the foot of a step the water shows between the streaks, and a streak is bubbles.
     let least_white = mix(0.68, 0.53, net);
@@ -274,8 +285,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     if dark > 0.0 {
         // Black water: what little it shows is a lamp's light, broken by the ripples of a drop.
         var spark = vec3<f32>(0.0);
-        for (var i = 0; i < 24; i++) {
-            if air.lamps[i].w <= 0.0 { continue; }
+        for (var left = air.reached_all.y; left != 0u; left &= left - 1u) {
+            let i = i32(firstTrailingBit(left));
             let to_lamp = air.lamps[i].xyz - p;
             let d2 = dot(to_lamp, to_lamp);
             if d2 > 400.0 { continue; }
@@ -290,15 +301,23 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let uneven = 0.5 + 0.5 * noise2(rim_place(p) * 6.0 + 2.0);
         color *= mix(1.0, mix(0.38, 1.0, smoothstep(0.01, 0.07 + 0.07 * uneven, depth)), shore_pool);
     }
+    // Up to three colours of one place go through the same air: it is worked out once.
     let lamps = lamps_between(p, eye);
-    color = min(through_haze(color, p, eye) + lamps, vec3<f32>(60.0));
+    let under_water = eye_under(p);
+    var haze = vec4<f32>(0.0);
+    if under_water <= 0.0 { haze = haze_between(p, eye); }
+    color = airy(color, p, eye, under_water, haze, lamps);
 
     // Gone before the sea begins, whatever the tide.
     let above = smoothstep(-0.03, 0.10, p.y - air.sky[0].w);
     // The rim wanders in and out between what lies there.
     let rim_at = p.xz + air.origin.xz;
     var wander = 0.0;
-    if runs > 0.0 && depth < 0.12 { wander = (noise2(rim_at * 2.7) * 0.5 + noise2(rim_at * 8.3 + 9.0) * 0.3 + noise2(rim_at * 21.0) * 0.2) * 0.055 * runs; }
+    if runs > 0.0 && depth < 0.12 { 
+        wander = noise2(rim_at * 2.7) * 0.5;
+        @if(!LESS) { wander += noise2(rim_at * 8.3 + 9.0) * 0.3 + noise2(rim_at * 21.0) * 0.2; }
+        wander *= 0.055 * runs;
+    }
     // The pond lies on ground so even that it ended in a line drawn with a ruler (the owner's note 42). It comes and goes a hand or
     // two, and is so thin there that one sees the ground through it, dark with wet, before it has a bed and a colour of its own.
     let pond = high * (1.0 - shore_pool) * (1.0 - falling);
@@ -309,7 +328,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     let has_colour = mix(1.0, smoothstep(0.0, 0.17, laps), pond);
     if has_colour < 1.0 {
-        let wet = min(through_haze(vec3<f32>(0.030, 0.025, 0.017) * air.hour.y, p, eye) + lamps, vec3<f32>(60.0));
+        let wet = airy(vec3<f32>(0.030, 0.025, 0.017) * air.hour.y, p, eye, under_water, haze, lamps);
         color = mix(wet * (1.0 - fresnel) + color * fresnel, color, has_colour);
     }
     let edge = mix(smoothstep(0.0, 0.045 - 0.02 * pond, laps + wander - 0.015 * runs), 1.0, falling);
@@ -333,9 +352,15 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let film = soaked(p.xz + air.origin.xz, depth) * runs * above * seen_above;
     if film <= 0.0 { return vec4<f32>(color, covers); }
     // Under the thin edge of the water and beside it: earth, dark with wet, that keeps a little of the sky.
-    let earth = min(through_haze(vec3<f32>(0.020, 0.016, 0.010) * air.hour.y + sky_at(vec3<f32>(0.0, 1.0, 0.0)) * 0.012, p, eye) + lamps, vec3<f32>(60.0));
+    let earth = airy(vec3<f32>(0.020, 0.016, 0.010) * air.hour.y + sky_at(vec3<f32>(0.0, 1.0, 0.0)) * 0.012, p, eye, under_water, haze, lamps);
     let all = covers + film * (1.0 - covers);
     return vec4<f32>((color * covers + earth * film * (1.0 - covers)) / max(all, 0.001), all);
+}
+
+// `through_air` in air.wesl, for who has the haze and the light in it already.
+fn airy(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>, under_water: f32, haze: vec4<f32>, lamps: vec3<f32>) -> vec3<f32> {
+    if under_water > 0.0 { return through_sea(color, at, eye, under_water); }
+    return min(hazed_by(color, haze) + lamps, vec3<f32>(60.0));
 }
 
 // As in ocean.wesl: straight up a window with the whole sky in it, and round that a mirror of the deep.
@@ -429,6 +454,34 @@ fn crowded(p: vec3<f32>, eye: vec3<f32>) -> f32 {
     return smoothstep(0.0, 6.5, sum);
 }
 
+fn round_at(k: i32) -> vec2<f32> {
+    let two = round[1 + (k & 31) / 2];
+    return select(two.xy, two.zw, (k & 1) == 1);
+}
+
+// What a look mirrored at `at` meets of the ground round the pool: its colour, and how surely it is there. The ground is taken
+// for a wall in every direction, as far off and as high as it hides the sky from the middle of the pool.
+fn stands_round(at: vec2<f32>, R: vec3<f32>) -> vec4<f32> {
+    let flat_way = max(length(R.xz), 0.001);
+    let way = R.xz / flat_way;
+    let off = at - round[0].xz;
+    let along = dot(off, way);
+    let aside = dot(off, off) - along * along;
+    // Which wall it is, by how far they stand off on the whole; then how far off that one is.
+    let to = off + way * (sqrt(max(round[0].y * round[0].y - aside, 0.0)) - along);
+    let part = to.y / max(abs(to.x) + abs(to.y), 0.001);
+    let turn = select(2.0 - part, part + 4.0, to.x >= 0.0) * 8.0;
+    let wall = mix(round_at(i32(turn)), round_at(i32(turn) + 1), fract(turn));
+    let high = max(R.y, 0.0) / flat_way * max(sqrt(max(wall.x * wall.x - aside, 0.0)) - along, 0.3);
+    let hides = 1.0 - smoothstep(wall.y * 0.88 - 0.15, wall.y * 1.06 + 0.10, high);
+    // Bare rock where it is steep, with its beds one over the other; else a green bank. In the colour of the hour's light: blue by night.
+    let steep = smoothstep(0.65, 1.25, wall.y / max(wall.x, 0.1));
+    let light = air.ground.rgb + air.sky[1].rgb * 0.6 + air.sky[2].rgb * 2.1;
+    let tint = mix(vec3<f32>(1.0), light / max(dot(light, vec3<f32>(0.30, 0.59, 0.11)), 0.0001), 0.6);
+    let beds = 1.0 + 0.32 * noise2(vec2<f32>(high * 1.1, (to.x + to.y) * 0.25));
+    return vec4<f32>(mix(vec3<f32>(0.030, 0.042, 0.020), vec3<f32>(0.052, 0.046, 0.038), steep) * tint * beds * air.hour.y, hides);
+}
+
 // How much the water leans outward, `struck` as the pool's mesh tells it.
 fn rings_of_fall(struck: f32, out: vec2<f32>, t: f32) -> f32 {
     if struck <= 0.0 { return 0.0; }
@@ -497,7 +550,8 @@ fn soaked(at: vec2<f32>, depth: f32) -> f32 {
     // It goes on under the water until that has a bed of its own: it ended at a hand's depth, and there the dry bank shone
     // through as a pale line along both sides (the owner's note 44).
     if depth > 0.30 { return 0.0; }
-    let ragged = noise2(at * 1.3 + 5.0) * 0.5 + noise2(at * 4.1) * 0.3 + noise2(at * 13.0 + 7.0) * 0.2;
+    var ragged = noise2(at * 1.3 + 5.0) * 0.5;
+    @if(!LESS) { ragged += noise2(at * 4.1) * 0.3 + noise2(at * 13.0 + 7.0) * 0.2; }
     return 0.72 * (1.0 - smoothstep(0.02, 0.19 + 0.10 * ragged, -depth + 0.05 * ragged)) * (1.0 - smoothstep(0.16, 0.30, depth));
 }
 
@@ -506,7 +560,9 @@ fn soaked(at: vec2<f32>, depth: f32) -> f32 {
 // a second and a bit; while one is taken back to where it began only the other is seen. So nothing is ever drawn out.
 fn running_waves(at: vec2<f32>, goes: vec2<f32>, t: f32, dist: f32, rough: f32) -> vec4<f32> {
     let lasts = 1.15;
-    let small = 1.0 - smoothstep(6.0, 26.0, dist);
+    var small = 1.0 - smoothstep(6.0, 26.0, dist);
+    // "simple": the two large waves, and none of the small ones that lie on them.
+    @if(LESS) { small = 0.0; }
     var sum = vec4<f32>(0.0);
     for (var i = 0; i < 2; i++) {
         let n = t / lasts + f32(i) * 0.5;

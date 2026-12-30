@@ -16,6 +16,8 @@ use super::{Dust, Spray};
 use super::air::Air;
 use super::origin::Origin;
 use super::tiles::{Land, Plan};
+use super::water::Detail;
+use crate::graphics::Much;
 use crate::switches::Switches;
 use crate::state::AppState;
 use crate::area::{CurrentArea, InArea};
@@ -339,6 +341,7 @@ impl Ponds {
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+#[bind_group_data(Detail)]
 pub struct BrookMaterial {
     /// Where the simulated water is, while it is a pond's and not the sea's, and the slopes of its surface: `stir` in water.rs.
     #[uniform(0)]
@@ -356,6 +359,9 @@ pub struct BrookMaterial {
     #[texture(5)]
     #[sampler(6)]
     pub bed: Handle<Image>,
+    /// What stands round a pool, which it mirrors instead of the sky: `Round`. All zero for nothing.
+    #[uniform(7)]
+    pub round: [Vec4; WAYS / 2 + 1],
     #[uniform(100)]
     pub air: Air,
     /// Still water, which is given the picture of what stands in it: `behind` in brook.wesl. The card copies the
@@ -363,11 +369,18 @@ pub struct BrookMaterial {
     pub sees: bool,
     /// White water that lies on the pool: drawn after it, whichever of the two is nearer.
     pub on_top: bool,
+    pub much: Much,
+}
+
+impl From<&BrookMaterial> for Detail {
+    fn from(brook: &BrookMaterial) -> Self {
+        Self(brook.much)
+    }
 }
 
 impl BrookMaterial {
     pub fn new(area: &CurrentArea) -> Self {
-        Self { pool: Vec4::ZERO, slopes: None, rings: [Vec4::ZERO; super::ripples::RINGS], thing: Vec4::ZERO, bed: super::bed::BED, air: Air::of(area), sees: false, on_top: false }
+        Self { pool: Vec4::ZERO, slopes: None, rings: [Vec4::ZERO; super::ripples::RINGS], thing: Vec4::ZERO, bed: super::bed::BED, round: [Vec4::ZERO; WAYS / 2 + 1], air: Air::of(area), sees: false, on_top: false, much: Much::Usual }
     }
 }
 
@@ -391,8 +404,9 @@ impl Material for BrookMaterial {
     }
 
     /// One can stand behind a fall.
-    fn specialize(_: &MaterialPipeline, descriptor: &mut RenderPipelineDescriptor, _: &MeshVertexBufferLayoutRef, _: MaterialPipelineKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
+    fn specialize(_: &MaterialPipeline, descriptor: &mut RenderPipelineDescriptor, _: &MeshVertexBufferLayoutRef, key: MaterialPipelineKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
         descriptor.primitive.cull_mode = None;
+        key.bind_group_data.tell(descriptor);
         Ok(())
     }
 }
@@ -411,6 +425,66 @@ struct Foot {
 
 #[derive(Component)]
 struct Brook;
+
+/// So many directions round a pool, from +x towards +z. The same in `brook.wesl`.
+const WAYS: usize = 32;
+
+/// They go in even steps along a square stood on its corner, not along a circle: so the card needs no arc tangent.
+fn way(k: usize) -> Vec2 {
+    let d = k as f32 * 4.0 / WAYS as f32;
+    let (x, y) = if d < 2.0 { (1.0 - d, 1.0 - (d - 1.0).abs()) } else { (d - 3.0, (d - 3.0).abs() - 1.0) };
+    Vec2::new(x, y).normalize()
+}
+
+/// So far off, in metres, a hill still counts.
+const LOOKS_ROUND: f32 = 45.0;
+
+/// A pool that has yet to be told what stands round it: under a cliff it would mirror sky where there is rock.
+#[derive(Component)]
+struct Round(Vec3);
+
+/// The middle of the water, with how far off the walls are on the whole between, then two directions to each: how far off the ground hides most of the sky there,
+/// and how high it stands over the water. Nothing while some of the land has not come.
+fn round(middle: Vec3, high: impl Fn(Vec2) -> Option<f32>) -> Option<[Vec4; WAYS / 2 + 1]> {
+    let mut ways = [Vec2::ZERO; WAYS];
+    for (k, wall) in ways.iter_mut().enumerate() {
+        let to = way(k);
+        let mut off = 3.0;
+        *wall = Vec2::new(off, 0.0);
+        while off < LOOKS_ROUND {
+            let over = high(middle.xz() + to * off)? - middle.y;
+            if over / off > wall.y / wall.x {
+                *wall = Vec2::new(off, over);
+            }
+            off += 0.5;
+        }
+    }
+    let mean = ways.iter().map(|w| w.x).sum::<f32>() / WAYS as f32;
+    let mut told = [Vec4::new(middle.x, mean, middle.z, 1.0); WAYS / 2 + 1];
+    for (two, pair) in told[1..].iter_mut().zip(ways.chunks(2)) {
+        *two = pair[0].extend(pair[1].x).extend(pair[1].y);
+    }
+    Some(told)
+}
+
+fn look_round(
+    mut commands: Commands,
+    land: Res<Land>,
+    plans: Res<Assets<Plan>>,
+    raws: Res<Assets<super::tiles::Raw>>,
+    pools: Query<(Entity, &Round, &MeshMaterial3d<BrookMaterial>)>,
+    mut paints: ResMut<Assets<BrookMaterial>>,
+) {
+    let Some(plan) = plans.get(&land.plan) else { return };
+    for (pool, Round(middle), paint) in &pools {
+        if let Some(told) = round(*middle, |at| land.spot(plan, &raws, at).map(|s| s.high))
+            && let Some(mut paint) = paints.get_mut(&paint.0)
+        {
+            paint.round = told;
+            commands.entity(pool).remove::<Round>();
+        }
+    }
+}
 
 /// Every still water lies there twice, once as `sees` and once without. The card copies the whole picture for the first, a
 /// third of the time it has beside the pond, so that one is shown only while the ship is in it.
@@ -553,7 +627,7 @@ impl Plugin for BrookPlugin {
             .add_systems(OnEnter(AppState::Loading), |mut ponds: ResMut<Ponds>| *ponds = default())
             // Until one plays both lie there, so that the card's programs for both are made while the loader waits.
             .add_systems(Update, look_in.run_if(in_state(AppState::Playing)))
-            .add_systems(Update, (flow, splash, boil).run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
+            .add_systems(Update, (flow, look_round, splash, boil).run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
     }
 }
 
@@ -583,10 +657,15 @@ fn flow(
         // Never left out for being out of sight: so the card's program for it is made while the loader waits,
         // and nobody comes to a pond without its surface. It is a few small sheets.
         brook.with_child((Mesh3d(meshes.add(running(s))), MeshMaterial3d(paint.clone()), NotShadowCaster, NoFrustumCulling));
-        for (mesh, of) in [(standing(&s.pool, Struck::of(s), false), &s.pool)].into_iter().chain(s.spring.as_ref().map(|p| (standing(p, None, true), p))) {
+        // The pool lies under its cliff; the pond up on the hill has only sky.
+        let below = paints.add(BrookMaterial::new(&area));
+        for (mesh, of, paint, under) in [(standing(&s.pool, Struck::of(s), false), &s.pool, &below, true)].into_iter().chain(s.spring.as_ref().map(|p| (standing(p, None, true), p, &paint, false))) {
             let sheet = Mesh3d(meshes.add(mesh));
             let mut plain = brook.commands();
             let plain = plain.spawn((sheet.clone(), MeshMaterial3d(paint.clone()), Visibility::default(), NotShadowCaster, NoFrustumCulling)).id();
+            if under {
+                brook.commands().entity(plain).insert(Round(of.middle));
+            }
             if see {
                 brook.commands().entity(plain).insert(Mirrored { of: of.clone(), sees: false });
                 let sees = paints.add(BrookMaterial { sees: true, ..BrookMaterial::new(&area) });
@@ -1090,6 +1169,22 @@ fn splash(time: Res<Time>, player: Query<&Motion>, mut feet: Query<(&mut Foot, &
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pool_knows_the_cliff_behind_it() {
+        // Ten metres of rock, eight metres off, on the side of +z; a bank a metre high all round.
+        let land = |at: Vec2| Some(if at.y > 28.0 { 13.0 } else if at.distance(Vec2::new(5.0, 20.0)) > 6.0 { 4.0 } else { 2.0 });
+        let told = round(Vec3::new(5.0, 3.0, 20.0), land).unwrap();
+        assert_eq!(told[0].xzw(), Vec3::new(5.0, 20.0, 1.0));
+        assert!((6.0..11.0).contains(&told[0].y), "{}", told[0].y);
+        for (k, to) in [(0, Vec2::X), (4, Vec2::ONE.normalize()), (8, Vec2::Y), (16, -Vec2::X), (20, -Vec2::ONE.normalize()), (24, -Vec2::Y)] {
+            assert!(super::way(k).distance(to) < 1e-5, "{k}: {}", super::way(k));
+        }
+        let way = |k: usize| if k % 2 == 0 { told[1 + k / 2].xy() } else { told[1 + k / 2].zw() };
+        assert!(way(8).distance(Vec2::new(8.5, 10.0)) < 0.6, "{}", way(8));
+        assert!(way(24).distance(Vec2::new(6.5, 1.0)) < 0.6, "{}", way(24));
+        assert!(round(Vec3::ZERO, |at| (at.x < 30.0).then_some(0.0)).is_none(), "not before all of the land is there");
+    }
 
     /// Down a slope, over an edge, through a pool and out of it.
     fn stream() -> Stream {

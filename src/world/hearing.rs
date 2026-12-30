@@ -112,6 +112,14 @@ pub(super) fn happens(ear: &Transform, what: &'static str, at: Vec3, loud: f32, 
     ToUi::Happens { what, loud, off: (at - ear.translation).to_array(), old: (gain * loud, way) }
 }
 
+/// A sound of the portal gun or the rifle, `at` that place: those of the bench (`sound_guns`), or as before, from that side.
+pub(super) fn of_a_gun(switches: &Switches, ear: &Transform, what: &'static str, at: Vec3, loud: f32, old: (f32, [f32; 3])) -> ToUi {
+    match switches.on("sound_guns") {
+        true => ToUi::Happens { what, loud, off: (at - ear.translation).to_array(), old },
+        false => ToUi::Sound { what, gain: old.0, way: old.1 },
+    }
+}
+
 /// What sounds once goes its real ways, and is seen in `sound see`.
 pub(super) fn also_seen(mut said: MessageReader<ToUi>, ear: Single<&Transform, With<PlayerCamera>>, mut seen: MessageWriter<Sounded>) {
     for s in said.read() {
@@ -268,7 +276,7 @@ fn hums(
     labs: Query<&Transform, (With<super::lab::Lab>, Without<PlayerCamera>)>,
     caves: Query<&Transform, (With<super::cave::Hollow>, Without<PlayerCamera>)>,
     open: Res<super::see_through::Portals>,
-    (switches, den): (Res<Switches>, Res<super::cellar::Den>),
+    (switches, den, mut lasting): (Res<Switches>, Res<super::cellar::Den>, ResMut<Lasting>),
     mut wait: Local<f32>,
     mut before: Local<Vec<&'static str>>,
     mut ui: MessageWriter<ToUi>,
@@ -290,14 +298,27 @@ fn hums(
             }
         };
         for (hum, at, _) in placed.iter().filter(|(_, _, shown)| shown.get()) {
-            add(hum.what, hum.loud, hum_heard(&ear, at.transform_point(hum.at), hum.reach));
+            let place = at.transform_point(hum.at);
+            let gain = hum_heard(&ear, place, hum.reach);
+            if hum.what == "forge" && gain.0 > 0.004 {
+                lasting.say(real_space::FORGE, place);
+            }
+            add(hum.what, hum.loud, gain);
         }
         for (robot, _) in robots.iter().filter(|(_, shown)| shown.get()) {
             let (at, fire) = robot.coals();
             add("coals", fire, hum_heard(&ear, at, 1.6));
         }
+        let gate = if switches.on("sound_guns") { "gate" } else { "portal" };
+        let mut nearest = f32::INFINITY;
         for portal in open.0.iter().flatten() {
-            add("portal", 1.0, hum_heard(&ear, portal.at, 1.8));
+            let gain = hum_heard(&ear, portal.at, 1.8);
+            let far = portal.at.distance(ear.translation);
+            if gain.0 > 0.004 && far < nearest && gate == "gate" {
+                nearest = far;
+                lasting.say(real_space::GATE, portal.at);
+            }
+            add(gate, 1.0, gain);
         }
         for at in labs.iter().filter(|_| switches.on("lab")) {
             // The whole room hums; outside it comes from where the hall is.

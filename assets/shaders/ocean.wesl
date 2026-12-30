@@ -72,6 +72,7 @@ fn wave(p: vec2<f32>, deep: f32, late: f32, open: f32, t: f32) -> Wave {
 
 // The sheet of water that each wave sends up the beach, and that drains away.
 fn swash(p: vec2<f32>, depth: f32, w: Wave) -> f32 {
+    if depth >= 1.2 { return 0.0; }
     // Up quickly, back slowly.
     let run = select(exp(-w.since / 1.7), exp(-w.since * w.since / 0.2), w.since < 0.0);
     return (-0.02 + 0.165 * w.size * run + 0.03 * noise2(p * 0.45)) * (1.0 - smoothstep(0.15, 1.2, depth));
@@ -296,8 +297,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     let by = 1.0 - smoothstep(7.0, 22.0, dist);
     if by > 0.0 {
         let q = place + grad * 0.02;
-        fine += by * (vec2<f32>(noise2(q * 9.0 + t * 1.3), noise2(q * 9.0 + 31.0 - t * 1.1)) * 0.075
-            + vec2<f32>(noise2(q * 23.0 - t * 2.1), noise2(q * 23.0 + 17.0 + t * 1.9)) * 0.085);
+        fine += by * (vec2<f32>(noise2(q * 9.0 + t * 1.3), noise2(q * 9.0 + 31.0 - t * 1.1)) * 0.075);
+        @if(!LESS) {
+        fine += by * vec2<f32>(noise2(q * 23.0 - t * 2.1), noise2(q * 23.0 + 17.0 + t * 1.9)) * 0.085;
+        }
     }
     let road_n = normalize(vec3<f32>(-grad.x * 0.30 - fine.x, 1.0, -grad.y * 0.30 - fine.y));
     let luma = pow(max(dot(road_n, normalize(air.moon.xyz + V)), 0.0), 420.0);
@@ -305,8 +308,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     // From a hill the far flakes are as small as a dot of the picture, and stood over the trees like a cloud of
     // white dots. There they are evened out to the sheen that they make together. From the beach they stay flakes.
     let even = smoothstep(70.0, 200.0, dist) * smoothstep(8.0, 25.0, eye.y);
-    let sheen = flakes_together(air.moon.xyz + V, dist, to_eye.y, place, t);
-    let other_sheen = flakes_together(ocean.other.xyz + V, dist, to_eye.y, place, t);
+    var sheen = 0.0;
+    var other_sheen = 0.0;
+    if even > 0.0 {
+        sheen = flakes_together(air.moon.xyz + V, dist, to_eye.y, place, t);
+        if ocean.other.w > 0.0 { other_sheen = flakes_together(ocean.other.xyz + V, dist, to_eye.y, place, t); }
+    }
     color += air.moon_color.rgb * mix(smoothstep(0.12, 0.55, luma), sheen, even) * 0.85
         + vec3<f32>(0.55, 0.72, 1.0) * mix(smoothstep(0.2, 0.6, other), other_sheen, even) * 0.35 * ocean.other.w;
 
@@ -322,10 +329,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     }
 
     // Lamps draw long wavering streaks towards you.
-    for (var i = 0; i < 24; i++) {
+    for (var left = air.reached_all.y; left != 0u; left &= left - 1u) {
+        let i = i32(firstTrailingBit(left));
         let tint = air.lamp_colors[i];
-        if tint.w == 0.0 { break; }
-        if air.lamps[i].w <= 0.0 { continue; }
         let to_lamp = air.lamps[i].xyz - p;
         let d2 = dot(to_lamp, to_lamp);
         let H = normalize(to_lamp / sqrt(d2) + V);
@@ -374,14 +380,19 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
         front = smoothstep(0.30, 0.52, tumble * 0.95 + curd * 1.5) * smoothstep(0.0, 0.25, tumble);
     }
     let trail = w.broken * smoothstep(-0.1, 0.3, since) * exp(-max(since, 0.0) / 1.9);
-    let warp = vec2<f32>(noise2(place * 1.3 + t * 0.07), noise2(place * 1.3 + 7.0 - t * 0.06)) * 0.7
-        + vec2<f32>(noise2(place * 5.3 + 3.0), noise2(place * 5.3 - 11.0)) * 0.16;
     var web = 0.0;
     if (shore < 11.0 && dist < 70.0) {
+        var warp = vec2<f32>(noise2(place * 1.3 + t * 0.07), noise2(place * 1.3 + 7.0 - t * 0.06)) * 0.7;
+        @if(!LESS) {
+        warp += vec2<f32>(noise2(place * 5.3 + 3.0), noise2(place * 5.3 - 11.0)) * 0.16;
+        }
         // Bubbles gather in nets, big holes among small, torn where they thin.
         let torn = noise2(place * 0.9 - t * 0.04) * 0.5 + 0.5;
-        web = max(1.0 - smoothstep(0.02, 0.05 + 0.17 * torn, walls2(place * 2.1 + warp)),
-            (1.0 - smoothstep(0.02, 0.24 * torn + 0.03, walls2(place * 6.5 - warp * 2.0))) * 0.75);
+        web = 1.0 - smoothstep(0.02, 0.05 + 0.17 * torn, walls2(place * 2.1 + warp));
+        // The line "Water" on the page "graphics": LESS is "simple" (`Detail` in water.rs).
+        @if(!LESS) {
+        web = max(web, (1.0 - smoothstep(0.02, 0.24 * torn + 0.03, walls2(place * 6.5 - warp * 2.0))) * 0.75);
+        }
     }
     let near = 1.0 - smoothstep(1.5, 9.0, shore);
     // The edge of the sheet carries a thin bright line of bubbles.

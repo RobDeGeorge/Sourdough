@@ -258,9 +258,15 @@ can_begin() { [ "$1" = 0 ] || { [ "$(turn_mb)" -ge "$1" ] && flock -s -n "$BUILD
 # Checks run here, on a copy of the commit, so the agent's own folder stays free to work in.
 CHECKING=$WORK/.check
 # /tmp is memory on kora, and a browser's folder is a few hundred MB: these go on the disk.
-export TMPDIR=$WORK/.tmp
-mkdir -p "$TMPDIR"
-find "$TMPDIR" -mindepth 1 -maxdepth 1 -mmin +720 -exec rm -rf {} + 2>/dev/null || true
+# In a room of their own, for only that is ever cleared by itself. The rest of .tmp is everybody's, with working folders in it, and
+# goes when its owner says so, by name: until 30 December 2026 whatever lay there and looked twelve hours old was deleted, and a
+# folder keeps its old time however much is done further down in it. Some fifty working folders went that way, one in full use.
+export TMPDIR=$WORK/.tmp/.mt
+# Two days: what waits long for its turn has its tools in there.
+clear_room() { mkdir -p "$1/.mt"; find "$1/.mt" -mindepth 1 -maxdepth 1 -mmin +2880 -exec rm -rf {} + 2>/dev/null || true; }
+# A copy of this tool from before that, in some old folder, would still do it: so nothing there is let grow old.
+keep_young() { find "$1" -mindepth 1 -maxdepth 1 -mmin +180 -exec touch -c -h {} + 2>/dev/null || true; }
+clear_room "$WORK/.tmp"; keep_young "$WORK/.tmp"
 # What each check found, by what was checked: passed, commit, from, speed.txt, sheet.jpg, dist, reviews.
 RESULTS=$WORK/.checked
 

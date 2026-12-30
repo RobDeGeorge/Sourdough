@@ -44,6 +44,8 @@ enum Say {
     Play(&'static str, f32, [f32; 3]),
     Foot(Foot),
     Nature(Takes),
+    Bench(bool),
+    Swing(f32, f32),
     Loudness(Loudness),
     Hush(bool),
 }
@@ -66,7 +68,7 @@ impl Plugin for SoundPlugin {
     }
 }
 
-fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<Loudness>, switches: Res<Switches>, mut hushed: Local<bool>, mut natural: Local<Takes>) {
+fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<Loudness>, switches: Res<Switches>, mut hushed: Local<bool>, mut natural: Local<Takes>, mut benched: Local<bool>) {
     let Ok(tell) = player.0.lock() else { return };
     // The thread can only be gone if it broke; the world does without it then.
     let say = |it| drop(tell.send(it));
@@ -81,6 +83,10 @@ fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<L
     if takes != *natural {
         *natural = takes;
         say(Say::Nature(*natural));
+    }
+    if switches.on("sound_bench") != *benched {
+        *benched = !*benched;
+        say(Say::Bench(*benched));
     }
     // The ways first: what sounds in this very picture asks for them.
     let events: Vec<_> = events.read().collect();
@@ -101,7 +107,8 @@ fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<L
             ToUi::Splash { strength, off } => say(Say::Splash(strength, off)),
             ToUi::Happens { what, loud, off, old } => say(Say::Happens(what, loud, off, old)),
             ToUi::Knock { stone, mass, force, off, old } => say(Say::Knock(Knock { stone, mass, force, off, old })),
-            ToUi::Engine { power, burn, speed, near, way, inside, .. } => say(Say::Engine(Engine { power, burn, speed, near, way, inside })),
+            ToUi::Swing { fast, weight } => say(Say::Swing(fast, weight)),
+            ToUi::Engine { power, burn, speed, near, way, aboard, inside, boost, .. } => say(Say::Engine(Engine { power, burn, speed, near, way, aboard, inside, boost })),
             _ => {}
         }
     }
@@ -169,7 +176,7 @@ fn open_card() -> Result<Synth<AudioContext>, String> {
 
 fn keep_playing(told: Receiver<Say>) {
     let (mut synth, mut look, mut last_error) = (None::<Synth<AudioContext>>, Instant::now(), String::new());
-    let (mut loudness, mut hush, mut natural) = (Loudness::default(), false, Takes::default());
+    let (mut loudness, mut hush, mut natural, mut benched) = (Loudness::default(), false, Takes::default(), false);
     let mut clock = Clock::new();
     let mut next = Instant::now();
     loop {
@@ -181,6 +188,7 @@ fn keep_playing(told: Receiver<Say>) {
                     s.told = loudness.tuned.clone();
                     s.hush(hush);
                     s.nature(natural);
+                    s.benched(benched);
                     s.set_volume(loudness.volume);
                     clock = Clock::new();
                     last_error.clear();
@@ -202,6 +210,7 @@ fn keep_playing(told: Receiver<Say>) {
                     Say::Loudness(l) => loudness = l.clone(),
                     Say::Hush(h) => hush = *h,
                     Say::Nature(takes) => natural = *takes,
+                    Say::Bench(on) => benched = *on,
                     _ => {}
                 }
                 if let Some(s) = &mut synth
@@ -225,6 +234,8 @@ fn keep_playing(told: Receiver<Say>) {
                         Say::Hush(h) => s.hush(h),
                         Say::Foot(foot) => s.step(foot),
                         Say::Nature(takes) => s.nature(takes),
+                        Say::Bench(on) => s.benched(on),
+                        Say::Swing(fast, weight) => s.swing(fast, weight),
                     }
                 }
             }

@@ -5,7 +5,7 @@
 //! `CHOICES` is not `ready` the page leaves it out and these say what has always been, whatever the save says; who
 //! fills one sets `ready` in the same commit. The middle one is the world as it was before there was a choice.
 //! For pictures and measuring, `MINDTIDE_SMOOTHING=finer`, `MINDTIDE_SHADOW_QUALITY=low`, `MINDTIDE_PLANTS=thin`
-//! and `MINDTIDE_WATER=full` set one of them, over whatever `MINDTIDE_LEVEL` says.
+//! and `MINDTIDE_WATER=simple` set one of them, over whatever `MINDTIDE_LEVEL` says.
 
 use bevy::prelude::*;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -66,8 +66,8 @@ impl Level {
             Self::Automatic => [0.0; 7],
             Self::Low => [0.75, 1.0, 45.0, 2.0, 1.0, 1.0, 1.0],
             Self::Medium => [1.0, 1.0, 45.0, 2.0, 2.0, 2.0, 2.0],
-            Self::High => [1.25, 2.0, 240.0, 2.0, 3.0, 3.0, 3.0],
-            Self::Ultra => [1.5, 4.0, 400.0, 2.0, 3.0, 3.0, 3.0],
+            Self::High => [1.25, 2.0, 240.0, 2.0, 3.0, 3.0, 2.0],
+            Self::Ultra => [1.5, 4.0, 400.0, 2.0, 3.0, 3.0, 2.0],
             Self::Custom => return None,
         })
     }
@@ -129,7 +129,7 @@ pub enum Smoothing {
 }
 
 #[allow(dead_code)] // until the lines are filled
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Much {
     Less,
     Usual,
@@ -191,9 +191,9 @@ pub const CHOICES: [Choice; 9] = [
     Choice {
         what: What::Water,
         name: "Water",
-        costs: "Costs most at the stream and the shore",
-        steps: &[(0.0, "by itself"), (1.0, "simple"), (2.0, "normal"), (3.0, "full")],
-        ready: false,
+        costs: "Simple has fewer small waves and less foam, and saves a little",
+        steps: &[(0.0, "by itself"), (1.0, "simple"), (2.0, "normal")],
+        ready: true,
     },
     Choice {
         what: What::Frames,
@@ -440,7 +440,7 @@ mod tests {
         assert_eq!(old(r#"{"level":"high","sharp":1.25,"far":2.0,"shadows":240.0}"#), Graphics::of(Level::High));
         // One from today comes back as it was, and nonsense costs only itself.
         let mut new = own;
-        NEW.into_iter().zip([3.0, 1.0, 1.0, 3.0]).for_each(|(what, step)| new.set(line(what), step));
+        NEW.into_iter().zip([3.0, 1.0, 1.0, 1.0]).for_each(|(what, step)| new.set(line(what), step));
         assert_eq!(old(&serde_json::to_string(&new).unwrap()), new);
         assert_eq!(old(r#"{"level":"custom","water":"wet","plants":7.0}"#), Graphics { level: Level::Custom, plants: 3.0, ..default() });
     }
