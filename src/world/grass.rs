@@ -101,8 +101,8 @@ impl Recipe for GrassRecipe {
 /// how wide blades are. How many stand on a bit of ground is so much and a throw of the dice that is always the same:
 /// so thin is the usual meadow with some left out, each by itself, everywhere alike, and thick is the usual one with
 /// more between. Wider blades make up for some that are missing. Flowers stay, they are few.
-const THIN: [f32; 4] = [0.5, 0.6, 0.6, 1.25];
-const THICK: [f32; 4] = [1.5, 1.35, 1.3, 1.0];
+const THIN: [f32; 4] = [0.35, 0.45, 0.5, 1.25];
+const THICK: [f32; 4] = [1.8, 1.8, 1.4, 1.0];
 
 /// The two recipes for a meadow so thick.
 pub(super) fn so_thick(plants: Much, grass: &GrassRecipe, herbs: &HerbRecipe) -> (GrassRecipe, HerbRecipe) {
@@ -934,7 +934,7 @@ mod tests {
         // Alike in every patch: none bare, none as it was.
         for (at, usual) in usual.iter().filter(|(_, points)| points.len() > 5000) {
             let share = |of: &HashMap<_, Vec<_>>| of.get(at).map_or(0, Vec::len) as f32 / usual.len() as f32;
-            assert!((0.4..0.62).contains(&share(&thin)) && (1.35..1.65).contains(&share(&thick)), "{at:?}: {} and {}", share(&thin), share(&thick));
+            assert!((0.27..0.45).contains(&share(&thin)) && (1.6..2.0).contains(&share(&thick)), "{at:?}: {} and {}", share(&thin), share(&thick));
         }
         let (grass, herbs) = so_thick(Much::Usual, &GrassRecipe::default(), &HerbRecipe::default());
         assert!(grass == GrassRecipe::default() && herbs == HerbRecipe::default());
