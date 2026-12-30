@@ -10,10 +10,10 @@ mod curtain;
 mod here;
 mod finer;
 mod hud;
-mod keep;
+pub(crate) mod keep;
 #[cfg(not(feature = "autotest"))]
 mod loud;
-mod look;
+pub(crate) mod look;
 mod menu;
 mod net;
 mod notes;
@@ -61,7 +61,7 @@ use menu::{Menu, Page};
 /// player's settings are left alone and nothing is asked of the server.
 pub fn unattended() -> bool {
     let asked = |v: &str| std::env::var_os(v).is_some();
-    cfg!(test) || asked("MINDTIDE_SPOTS") || asked("MINDTIDE_SURVEY") || (cfg!(feature = "autotest") && (asked("MINDTIDE_PEOPLE") || asked("MINDTIDE_ROUTE") || asked("MINDTIDE_PHOTOS")))
+    cfg!(test) || asked("MINDTIDE_SPOTS") || asked("MINDTIDE_SURVEY") || (cfg!(feature = "autotest") && (asked("MINDTIDE_PEOPLE") || asked("MINDTIDE_ROUTE") || asked("MINDTIDE_BOT") || asked("MINDTIDE_PHOTOS")))
 }
 
 /// `MINDTIDE_OPEN=graphics` or `graphics+moonwater`: what a picture is to show open, and in which colours. Only where nobody plays.
@@ -89,6 +89,8 @@ pub enum Panel {
     Picture,
     /// Who one is: `person.rs`.
     Person,
+    /// A page of the game itself, over the world: `src/game`.
+    Story,
     Failed(String),
 }
 
@@ -222,6 +224,10 @@ fn press_keys(
         Panel::None => {
             if (escape && !shut) || left {
                 *panel = Panel::Paused;
+            } else if crate::game::on() {
+                // The workshop's own keys would spoil a game: only the map and the compass stay.
+                kept.compass ^= keys.just_pressed(KeyCode::KeyP);
+                kept.chart ^= keys.just_pressed(KeyCode::KeyH);
             } else if keys.just_pressed(KeyCode::Backspace) {
                 game.write(ToGame::ReturnToSpawn);
             } else if keys.just_pressed(KeyCode::KeyN) {

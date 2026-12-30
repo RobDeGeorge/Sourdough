@@ -100,14 +100,14 @@ fn survey(
 }
 
 /// How loud something is here, and which way it lies.
-pub(super) fn heard(ear: &Transform, at: Vec3, reach: f32) -> (f32, [f32; 3]) {
+pub fn heard(ear: &Transform, at: Vec3, reach: f32) -> (f32, [f32; 3]) {
     let off = at - ear.translation;
     let far = off.length();
     (1.0 / (1.0 + (far / reach).powi(2)), off.normalize_or(Vec3::NEG_Y).to_array())
 }
 
 /// Something sounds once, there: `loud` is 0..1 close by, and it is half as loud `reach` metres off.
-pub(super) fn happens(ear: &Transform, what: &'static str, at: Vec3, loud: f32, reach: f32) -> ToUi {
+pub fn happens(ear: &Transform, what: &'static str, at: Vec3, loud: f32, reach: f32) -> ToUi {
     let (gain, way) = heard(ear, at, reach);
     ToUi::Happens { what, loud, off: (at - ear.translation).to_array(), old: (gain * loud, way) }
 }

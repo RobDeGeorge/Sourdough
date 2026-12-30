@@ -10,6 +10,8 @@ mod area;
 mod cores;
 #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
 mod autotest;
+#[cfg(not(target_arch = "wasm32"))]
+mod game;
 mod graphics;
 #[cfg(not(target_arch = "wasm32"))]
 mod hands;
@@ -91,6 +93,9 @@ fn main() -> AppExit {
 
     #[cfg(not(target_arch = "wasm32"))]
     {
+        if game::on() {
+            app.add_plugins(game::GamePlugin);
+        }
         app.add_plugins((cores::CoresPlugin, journal::JournalPlugin, world::rounds::RoundsPlugin));
         if world::offscreen::asked() {
             app.add_plugins(world::offscreen::OffscreenPlugin);

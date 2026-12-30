@@ -551,7 +551,7 @@ const GRAB_TIME: u32 = 60;
 
 /// Whether to walk without drawing anything.
 pub fn blind() -> bool {
-    std::env::var("MINDTIDE_BLIND").is_ok() && std::env::var("MINDTIDE_ROUTE").is_ok()
+    std::env::var("MINDTIDE_BLIND").is_ok() && (std::env::var("MINDTIDE_ROUTE").is_ok() || std::env::var("MINDTIDE_BOT").is_ok())
 }
 
 /// The engine without a window or a renderer.

@@ -66,6 +66,11 @@ impl ByHand {
         now
     }
 
+    /// As if somebody had: a gust, or a game that begins.
+    pub fn set(&mut self, name: &str, lit: bool) {
+        self.set.insert(name.to_string(), lit);
+    }
+
     /// Light it if it is out, and the other way round. `now` is how bright it is.
     fn turn(&mut self, lamp: usize, name: &str, now: f32) -> bool {
         let lit = now < 0.5;

@@ -43,7 +43,7 @@ pub mod prowl;
 mod songbirds;
 pub mod real_space;
 pub mod sound_view;
-mod hearing;
+pub mod hearing;
 pub mod herbs;
 mod gloves;
 pub mod in_hand;

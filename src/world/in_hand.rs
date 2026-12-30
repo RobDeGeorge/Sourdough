@@ -66,6 +66,14 @@ impl Carried {
         (self.place == Place::Hand).then_some(if self.name == "Hammer" { "War_Hammer" } else { self.name })
     }
 
+    /// Into the hand, wherever it was: a game gives it at the start. Whether this is the one.
+    pub fn give(&mut self, name: &str) -> bool {
+        if self.name == name {
+            self.place = Place::Hand;
+        }
+        self.name == name
+    }
+
     /// For a picture: "Axe cut" is the axe in the hand; without a name it is the sword; "rack" puts all in their places.
     #[cfg(feature = "autotest")]
     pub fn show(&mut self, what: &str, at: &mut Transform) {

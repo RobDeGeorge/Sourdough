@@ -1,0 +1,138 @@
+//! Plays "Last Light" from the title to the end by itself: `MINDTIDE_BOT=1 MINDTIDE_GAME=1`, with `MINDTIDE_BLIND=1`
+//! without drawing and as fast as it goes. It does not walk but is set down where it wants to be: that everything can
+//! be reached on foot is for whoever plays. It goes through the same finds, lamp, wolf, pages and ends as a player.
+//! `MINDTIDE_BOT=idle` brings no oil and has to lose. `MINDTIDE_SHOTS` is a folder for pictures.
+
+use bevy::prelude::*;
+use bevy::time::TimeUpdateStrategy;
+use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use std::time::Duration;
+
+use super::rules::{End, Event, Phase};
+use super::{BESIDE_THE_FIRE, DOCK, Find, Game, Happened, OIL_ROOM, ToLay, What, Wish};
+use crate::messages::ToGame;
+use crate::state::AppState;
+use crate::world::lamps::{ByHand, GREAT};
+use crate::world::offscreen::Picture;
+use crate::world::werewolf::{Bite, Hunt};
+
+pub struct BotPlugin;
+
+impl Plugin for BotPlugin {
+    fn build(&self, app: &mut App) {
+        let Ok(how) = std::env::var("MINDTIDE_BOT") else { return };
+        if crate::autotest::blind() {
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_micros(33_333)));
+        }
+        app.insert_resource(Bot { idle: how == "idle", ..default() }).add_systems(Update, play.run_if(in_state(AppState::Playing)));
+    }
+}
+
+#[derive(Resource, Default)]
+struct Bot {
+    idle: bool,
+    wait: f32,
+    /// Seconds until a lamp that went out is lit again.
+    dark: f32,
+    all: f32,
+    bites: u32,
+    hunts: u32,
+    hunted: bool,
+    shots: Vec<String>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn play(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut bot: ResMut<Bot>,
+    game: Res<Game>,
+    (lay, hunt, picture): (Res<ToLay>, Res<Hunt>, Option<Res<Picture>>),
+    finds: Query<&Find>,
+    mut wish: ResMut<Wish>,
+    mut hand: ResMut<ByHand>,
+    mut happened: MessageReader<Happened>,
+    mut bites: MessageReader<Bite>,
+    mut ask: MessageWriter<ToGame>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let dt = time.delta_secs();
+    let run = &game.run;
+    bot.all += dt;
+    bot.wait -= dt;
+    bot.bites += bites.read().count() as u32;
+    bot.hunts += (hunt.near && !bot.hunted) as u32;
+    bot.hunted = hunt.near;
+    for Happened(event) in happened.read() {
+        println!("{:6.0} s  night {}  {event:?}  oil {:.0} health {:.0}", bot.all, run.night, run.oil, run.health);
+        match event {
+            Event::Dusk => bot.dark = 8.0,
+            Event::Gust | Event::Dry => bot.dark = 14.0,
+            _ => {}
+        }
+    }
+    if run.phase == Phase::Night && !bot.idle && bot.dark > 0.0 {
+        bot.dark -= dt;
+        if bot.dark <= 0.0 && run.oil > 0.0 {
+            hand.set(GREAT, true);
+        }
+    }
+    let name = match (game.reading, run.phase) {
+        (Some(_), _) => "page".to_string(),
+        (_, Phase::Night) if hunt.near => format!("wolf-{}", run.night),
+        (_, phase) => format!("{phase:?}-{}", run.night).to_lowercase().replace(['(', ')'], "-"),
+    };
+    // Late enough that something has happened there.
+    let ripe = !matches!(run.phase, Phase::Day | Phase::Night) || run.into > 12.0;
+    if ripe && bot.wait < 0.5 && !bot.shots.contains(&name) && let Ok(folder) = std::env::var("MINDTIDE_SHOTS") {
+        let shot = match &picture {
+            Some(picture) => Screenshot::image(picture.0.clone()),
+            None => Screenshot::primary_window(),
+        };
+        commands.spawn(shot).observe(save_to_disk(format!("{folder}/{name}.png")));
+        bot.shots.push(name);
+        bot.wait = bot.wait.max(0.6);
+        return;
+    }
+    if bot.wait > 0.0 {
+        return;
+    }
+    bot.wait = 1.6;
+    let mut stand = |at: Vec2, look: Vec3| _ = ask.write(ToGame::Stand { x: at.x, z: at.y, look: Some(look.to_array()) });
+    if game.reading.is_some() {
+        wish.on = true;
+        return;
+    }
+    let light = Vec3::new(17.0, 25.0, 15.9);
+    match run.phase {
+        Phase::Title => wish.on = true,
+        Phase::Choose => wish.one = Some(0),
+        Phase::Day | Phase::Night if bot.idle => {}
+        Phase::Day | Phase::Night => {
+            let next = |what: What| finds.iter().find(|f| f.what == what).map(|f| f.foot);
+            let goes = if let Some(at) = next(What::Castaway) {
+                at
+            } else if run.flasks == run.carries() && run.oil < 50.0 {
+                Vec3::new(OIL_ROOM.0.x, 0.0, OIL_ROOM.0.y)
+            } else if let Some(at) = next(What::Page).filter(|_| lay.0.is_empty()) {
+                at
+            } else if let Some(at) = next(What::Flask).filter(|_| run.flasks < run.carries()) {
+                at
+            } else if run.phase == Phase::Night && run.into < 60.0 {
+                // Out in the open, for the wolf to come.
+                Vec3::new(30.0, 0.0, 45.0)
+            } else if run.flasks > 0 && run.oil < 50.0 {
+                Vec3::new(OIL_ROOM.0.x, 0.0, OIL_ROOM.0.y)
+            } else {
+                Vec3::new(BESIDE_THE_FIRE.x, 0.0, BESIDE_THE_FIRE.y)
+            };
+            stand(goes.xz(), light);
+        }
+        Phase::Leaving => stand(DOCK.xz(), light),
+        Phase::Over(end) => {
+            println!("over after {:.1} min: {end:?}, {} saved, {} lost, {} rescued, {} pages, {} falls, {} hunts, {} bites, {} points, {}", bot.all / 60.0, run.saved, run.lost, run.rescued, run.pages, run.falls, bot.hunts, bot.bites, run.score(), run.rank());
+            let well = if bot.idle { end == End::Dismissed } else { end == End::Relieved && run.pages == super::PAGES && run.rescued > 0 && bot.hunts > 0 && bot.all > 1800.0 };
+            exit.write(if well { AppExit::Success } else { AppExit::error() });
+        }
+    }
+}

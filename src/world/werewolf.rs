@@ -95,7 +95,41 @@ enum Does {
     Leaves(bool),
     /// By day, in the cellar.
     Dens(Lair),
+    /// After them, to bite: only when a game asks for it.
+    Hunts,
 }
+
+/// What a game asks of him: `src/game`. Without it he only watches, as ever.
+#[derive(Resource, Default)]
+pub struct Hunt {
+    /// He is after the player.
+    pub on: bool,
+    /// Nothing moves: a panel is open.
+    pub still: bool,
+    /// They are by the fire or under a roof: he keeps off.
+    pub safe: bool,
+    /// Somebody's lamp is on him: he hardly dares.
+    pub dazzled: bool,
+    /// Metres a second at full run.
+    pub pace: f32,
+    /// Seconds he stays away once he has given up.
+    pub respite: f32,
+    /// He was struck: he stands dazed for so long.
+    pub dazed: f32,
+    /// He has had enough.
+    pub driven: bool,
+    /// Seconds until he can bite again.
+    wait: f32,
+    /// He is on the hunt just now.
+    pub near: bool,
+}
+
+/// He has bitten.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Bite;
+
+/// As near as he comes to bite, and seconds between two bites.
+const BITES: (f32, f32) = (1.9, 1.7);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Lair {
@@ -283,7 +317,7 @@ impl He {
         }
         let (mut want, mut speed, mut look) = (None, 0.0, to);
         match self.does {
-            Does::Away(_) | Does::Dens(_) => {}
+            Does::Away(_) | Does::Dens(_) | Does::Hunts => {}
             Does::Watches => {
                 self.blind = if far > FOLLOW || !sees(woods, trunks, self.at + Vec3::Y * HEAD, prey.eye) { self.blind + dt } else { 0.0 };
                 if self.blind > 3.0 {
@@ -419,6 +453,50 @@ impl He {
         self.faces += by.clamp(-turn * dt, turn * dt);
     }
 
+    /// One moment of a hunt. Whether he bites.
+    fn hunts(&mut self, woods: &impl Woods, trunks: &[Trunk], prey: &Prey, hunt: &mut Hunt, dt: f32) -> bool {
+        let to = (prey.eye - self.at).xz();
+        let far = to.length();
+        hunt.wait -= dt;
+        hunt.dazed = (hunt.dazed - dt).max(0.0);
+        self.here += dt;
+        if std::mem::take(&mut hunt.driven) || hunt.safe {
+            (self.does, self.off, self.unseen) = (Does::Leaves(true), 0.0, 0.0);
+            return false;
+        }
+        let bites = far < BITES.0 && hunt.wait <= 0.0 && hunt.dazed <= 0.0;
+        if bites {
+            hunt.wait = BITES.1;
+        }
+        // After a bite he circles off, and then comes again.
+        let off = hunt.wait > BITES.1 * 0.45;
+        let speed = if hunt.dazed > 0.0 || far < BITES.0 * 0.8 && !off { 0.0 } else if hunt.dazzled { hunt.pace * 0.3 } else { hunt.pace };
+        let want = to.normalize_or(Vec2::X);
+        let want = if off { Vec2::from_angle(1.9).rotate(want) } else { want };
+        let was = self.at.xz();
+        if speed > 0.0 && let Some(way) = self.round(woods, trunks, want) {
+            self.speed += (speed - self.speed).clamp(-14.0 * dt, 9.0 * dt);
+            let next = was + way * self.speed * dt;
+            if let Some(high) = woods.ground(next) {
+                self.at = Vec3::new(next.x, high, next.y);
+            }
+        } else {
+            self.speed = 0.0;
+        }
+        let went = self.at.xz().distance(was);
+        self.stuck = if speed > 0.0 && went < 0.1 * dt { self.stuck + dt } else { 0.0 };
+        // Nowhere to go from here: he tries from elsewhere.
+        if self.stuck > 6.0 || far > LOST {
+            self.does = Does::Away(4.0);
+        }
+        self.prowl.mood = if speed == 0.0 { Mood::Stands } else if self.speed > 2.4 { Mood::Runs } else { Mood::Stalks };
+        self.prowl.rounds += went / STRIDE[self.prowl.mood as usize];
+        let look = if went > 0.0 && !off { self.at.xz() - was } else { to };
+        let by = (facing(look) - self.faces + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+        self.faces += by.clamp(-7.0 * dt, 7.0 * dt);
+        bites
+    }
+
     /// The way he means, or the next one that is free.
     fn round(&self, woods: &impl Woods, trunks: &[Trunk], way: Vec2) -> Option<Vec2> {
         let from = self.at.xz();
@@ -516,6 +594,8 @@ pub struct WerewolfPlugin;
 impl Plugin for WerewolfPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Called>()
+            .init_resource::<Hunt>()
+            .add_message::<Bite>()
             .add_observer(whole)
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Wolf>())
             .add_systems(OnEnter(AppState::Building), send_for)
@@ -656,7 +736,8 @@ fn live(
     (eye, body): (Single<&Transform, With<PlayerCamera>>, Query<Entity, With<Player>>),
     (grown, trees): (Option<Res<Growing>>, Query<(&Timber, &GlobalTransform)>),
     mut shifts: MessageReader<Shifted>,
-    mut howls: MessageWriter<Howl>,
+    (mut howls, mut bitten): (MessageWriter<Howl>, MessageWriter<Bite>),
+    mut hunt: ResMut<Hunt>,
     here: Option<Single<(Entity, &mut Transform, &mut Visibility), (With<Werewolf>, Without<PlayerCamera>)>>,
     mut commands: Commands,
 ) {
@@ -758,7 +839,29 @@ fn live(
     let moon = now.as_ref().map_or(Vec2::X, |n| n.light.xz().normalize_or(Vec2::X));
     let prey = Prey { eye: eye.translation, looks: *eye.forward(), moon };
     let was = wolf.he.does;
-    if (outside || wolf.he.there())
+    if hunt.still {
+        return;
+    }
+    if hunt.on {
+        match wolf.he.does {
+            // Not for minutes, as he else would.
+            Does::Away(wait) if wait > hunt.respite => wolf.he.does = Does::Away(hunt.respite),
+            // He shows himself for a moment before he comes.
+            Does::Watches | Does::Goes(_) if wolf.he.here > 2.5 && !hunt.safe => {
+                wolf.he.does = Does::Hunts;
+                howls.write(Howl { at: wolf.he.at });
+            }
+            _ => {}
+        }
+    } else if wolf.he.does == Does::Hunts {
+        wolf.he.does = Does::Leaves(true);
+    }
+    hunt.near = wolf.he.does == Does::Hunts;
+    if hunt.near {
+        if wolf.he.hunts(&woods, &wolf.trunks, &prey, &mut hunt, dt) {
+            bitten.write(Bite);
+        }
+    } else if (outside || wolf.he.there())
         && let Some(from) = wolf.he.step(&woods, &wolf.trunks, &prey, night, dt)
     {
         howls.write(Howl { at: from });
