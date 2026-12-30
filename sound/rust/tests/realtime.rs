@@ -47,6 +47,14 @@ fn the_audio_thread_never_touches_memory_management() {
                 c.stop(ids.pop_front().unwrap());
             }
         }
+        // every sound takes real ways, and they change all the time
+        let h = nature_sound::rays::Heard {
+            direct: nature_sound::rays::Arrival { delay: 0.01 + (f % 50) as f32 * 0.002, from: [1.0, 0.0, 0.0], gain: [0.1; 3], over: [0.0; 3] },
+            bent: false,
+            echoes: (0..6).map(|i| (nature_sound::rays::Arrival { delay: 0.03 * (i + 1 + f / 30 % 3) as f32, from: [0.0, 0.0, 1.0], gain: [0.05; 3], over: [0.0; 3] }, "rock")).collect(),
+        };
+        ids.iter().for_each(|id| c.paths(*id, Paths::from(&h)));
+        c.room((f % 400 < 300).then_some(nature_sound::rays::Room { decay: [1.0; 3], level: [0.5; 3], path: 5.0, open: 0.1 }));
         if f % 6 == 0 {
             let surface = [Surface::Wood, Surface::Mud, Surface::Gravel, Surface::Water, Surface::Grass][f / 6 % 5];
             let motion = [Motion::Walk, Motion::Up, Motion::Down, Motion::Turn, Motion::Scuff, Motion::Jump, Motion::Land][f / 6 % 7];

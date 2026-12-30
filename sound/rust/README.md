@@ -35,6 +35,19 @@ mixer.render(&mut buffer);                                   // in the audio cal
 ## Small water
 `control.happen(place, Event::Splash { size: 0.3 })` plays something once, and it ends by itself. There are `Splash` (0.05 is a pebble, 1 a person), `Drip` and `Oar`. `Sound::Laps` is the water under a boat or a jetty and goes on until it is stopped. They use the footsteps pack, and exist only in this version, not in the JavaScript one. The bubbles follow van den Doel, *Physically based models for liquid sounds* (2005).
 
+## Real places
+Instead of choosing a `Space`, let the engine find out what is really there. The game answers one question, "a ray from here, that
+way: what does it hit?", and a `rays::Tracer` does the rest, a few hundred rays a frame:
+```rust
+let world = |from, way, far| my_physics_ray(from, way, far).map(|h| Hit { distance: h.far, normal: h.normal, material: Material::ROCK, onward: None });
+tracer.listen(&world, ear, &[Source { id: 1, at }], 200, dt);
+if let Some(heard) = tracer.heard(1) { control.paths(id, Paths::from(heard)); }
+control.room(Some(tracer.room()));
+```
+From then on this sound is late by its real distance, dull and soft from round a corner, and answered by the walls that are there;
+the tail is as long and as loud as the place makes it. `rays::Spark` draws the same thing. Tested against known places in
+`tests/rays.rs` and `tests/space.rs`: a wall 17 m off answers after 100 ms, a box rings as long as Eyring's formula says.
+
 ## Things
 `Event::Knock { on: Matter::Wood, size: 0.5, force: 0.4 }` strikes something: wood, stone or metal, from a cup (0.1) to a ship (1). There are also `Door`, `Creak` (a hinge at 0, a ship's timbers at 1) and `Rope`. They use the things pack. `cargo run --release --example things` writes a listening test.
 
