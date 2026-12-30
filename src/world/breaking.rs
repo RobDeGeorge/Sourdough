@@ -68,8 +68,9 @@ const KINDS: [Kind; 8] = [
 
 /// Seconds the pieces lie about; then they go, once nobody looks.
 const LIES: f32 = 120.0;
-/// So many at once in all. The oldest go for new ones.
+/// So many at once in all. For new ones the oldest go that nobody sees; when that is not enough, a thing leaves only its largest pieces.
 const MOST: usize = 60;
+const AT_LEAST: usize = 8;
 /// And so many of one thing: the largest.
 const MOST_OF_ONE: usize = 34;
 /// Nails and splinters shorter than this are nobody's loss.
@@ -141,7 +142,7 @@ impl Plugin for BreakingPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Broke>()
             .add_systems(Update, make_ready.run_if(in_state(AppState::Building).or_else(in_state(AppState::Playing))))
-            .add_systems(Update, (mend, vanish).run_if(in_state(AppState::Playing)))
+            .add_systems(Update, (mend, smash, vanish).run_if(in_state(AppState::Playing)))
             .add_systems(FixedUpdate, suffer.run_if(in_state(AppState::Playing)));
     }
 }
@@ -344,7 +345,7 @@ fn suffer(
     mut blows: MessageReader<Blow>,
     mut things: Things,
     looks: Look,
-    lying: Query<(Entity, &Piece)>,
+    lying: Query<(Entity, &Piece, &Transform)>,
     asleep: Query<(Entity, &Transform), (With<Loose>, With<Sleeping>)>,
     camera: Single<&Transform, With<PlayerCamera>>,
     (mut broke, mut ui): (MessageWriter<Broke>, MessageWriter<ToUi>),
@@ -355,7 +356,13 @@ fn suffer(
     }
     let dt = time.delta_secs();
     let dealt: Vec<Blow> = blows.read().copied().collect();
-    let mut new = 0;
+    let mut lie = lying.iter().len();
+    let mut spare: Vec<(f32, Entity)> = vec![];
+    if !dealt.is_empty() || lie > 0 {
+        spare = lying.iter().filter(|(e, _, at)| hands.0 != Some(*e) && unseen(&camera, at.translation)).map(|(e, p, _)| (p.left, e)).collect();
+        // The oldest last, for they are taken from there.
+        spare.sort_by(|a, b| b.0.total_cmp(&a.0));
+    }
     for (thing, loose, mut breaks, at, speed, spin, mass, asleep_now) in &mut things {
         let held = hands.0 == Some(thing);
         if asleep_now && dealt.is_empty() {
@@ -378,10 +385,17 @@ fn suffer(
             continue;
         }
         let force = (hit / kind.falls).max(push.length() / kind.holds).clamp(1.0, 3.0) / 3.0;
-        new += breaks.pieces.len();
+        while lie + breaks.pieces.len() > MOST
+            && let Some((_, old)) = spare.pop()
+        {
+            commands.entity(old).despawn();
+            lie -= 1;
+        }
+        let many = MOST.saturating_sub(lie).max(AT_LEAST).min(breaks.pieces.len());
+        lie += many;
         // Its own way, and a little apart: a hard blow does not make it explode.
         let share = (push / mass.0.max(1.0) * 0.6).clamp_length_max(7.0);
-        for (i, piece) in breaks.pieces.iter().enumerate() {
+        for (i, piece) in breaks.pieces.iter().take(many).enumerate() {
             let chance = |k: u32| pseudo_rand(thing.index_u32().wrapping_mul(31).wrapping_add(i as u32 * 5 + k));
             let place = at.transform_point(piece.middle);
             let out = (place - middle).normalize_or(Vec3::Y);
@@ -431,12 +445,12 @@ fn suffer(
         ui.write(ToUi::Knock { stone: kind.stuff != Stuff::Wood, mass: mass.0, force: 0.6 + 0.4 * force, off: off.to_array(), old: ("knock_heavy", gain, off.normalize_or_zero().to_array()) });
         commands.queue(move |world: &mut World| away(world, thing));
     }
-    if new > 0 {
-        let mut old: Vec<(f32, Entity)> = lying.iter().filter(|(e, _)| hands.0 != Some(*e)).map(|(e, p)| (p.left, e)).collect();
-        old.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let too_many = (old.len() + new).saturating_sub(MOST);
-        old.into_iter().take(too_many).for_each(|(_, e)| commands.entity(e).despawn());
-    }
+}
+
+/// Far off, or behind whoever looks.
+fn unseen(eye: &Transform, at: Vec3) -> bool {
+    let way = at - eye.translation;
+    way.length() > 45.0 || way.normalize_or_zero().dot(*eye.forward()) < 0.2
 }
 
 /// Out of sight and out of everybody's way, but not gone. Without its `Loose` nothing that looks after loose things finds it.
@@ -495,14 +509,21 @@ fn mend(mut commands: Commands, mut asked: MessageReader<ToGame>, broken: Query<
     ui.write(ToUi::Answer { text, ok: true });
 }
 
+fn smash(mut asked: MessageReader<ToGame>, camera: Single<&Transform, With<PlayerCamera>>, mut blows: MessageWriter<Blow>) {
+    for ask in asked.read() {
+        if let ToGame::Break { within } = ask {
+            blows.write(Blow { at: camera.translation, push: camera.forward() * 60.0, wide: *within, by: By::Hammer, on: None });
+        }
+    }
+}
+
 fn vanish(mut commands: Commands, time: Res<Time>, hands: Res<Hands>, camera: Single<&Transform, With<PlayerCamera>>, mut lying: Query<(Entity, &mut Piece, &Transform)>) {
     for (piece, mut lies, at) in &mut lying {
         lies.left -= time.delta_secs();
         if lies.left > 0.0 || hands.0 == Some(piece) {
             continue;
         }
-        let way = at.translation - camera.translation;
-        if way.length() > 45.0 || way.normalize_or_zero().dot(*camera.forward()) < 0.2 {
+        if unseen(&camera, at.translation) {
             commands.entity(piece).despawn();
         }
     }

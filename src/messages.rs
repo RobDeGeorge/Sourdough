@@ -56,6 +56,8 @@ pub enum ToGame {
     TidyUp,
     /// Everything broken is whole again.
     Mend,
+    /// Whatever is so near and can break does: for the walks and for trying it out.
+    Break { within: f32 },
     /// The ship back where she was built.
     ShipHome,
     /// Switches turned while playing, over what the file and the server say, until the game ends: `switches.rs`.
