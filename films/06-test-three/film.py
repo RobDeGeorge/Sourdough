@@ -201,16 +201,16 @@ f.note("dub_riser", at["three"] + 4 * B, -5, 0.35, 4 * B, level=-18)
 lift(at["minute"], 24 + 0)
 n = 16
 for h in range(n * 2):                                            # the disco has a drum of its own
-    f.note("dub_hat" if h % 2 == 0 else "dub_open_hat", at["disco"] + h * B / 2, 0, 0.35, level=-9)
+    f.note("dub_hat" if h % 2 == 0 else "dub_open_hat", at["disco"] + h * B / 2, 0, 0.35, level=-2)
 for b in range(n):
-    f.note("dub_kick", at["disco"] + b * B, 0, 0.9, level=-5)
+    f.note("dub_kick", at["disco"] + b * B, 0, 0.9, level=2)
     if b % 2:
-        f.note("dub_snare", at["disco"] + b * B, 0, 0.6, level=-9)
+        f.note("dub_snare", at["disco"] + b * B, 0, 0.6, level=-2)
     tones, bass = CH[(b // 4) % 4]
-    f.note("boss_bass", at["disco"] + b * B, bass, 0.7, B * 0.4, level=-8); f.note("boss_bass", at["disco"] + (b + 0.5) * B, bass + 12, 0.6, B * 0.4, level=-8)
-    f.chord("boss_strings", at["disco"] + (b + 0.5) * B, [x for x in tones], 0.5, 0.12, level=-11)
+    f.note("boss_bass", at["disco"] + b * B, bass, 0.7, B * 0.4, level=-1); f.note("boss_bass", at["disco"] + (b + 0.5) * B, bass + 12, 0.6, B * 0.4, level=-1)
+    f.chord("boss_strings", at["disco"] + (b + 0.5) * B, [x for x in tones], 0.5, 0.12, level=-4)
 for b, tone in TUNE:
-    f.note("dub_lead", at["disco"] + b * B, tone, 0.6, B * 0.8, level=-11)
+    f.note("dub_lead", at["disco"] + b * B, tone, 0.6, B * 0.8, level=-4)
 lift(at["month"], 12 + 8)                                         # stops dead at the clang
 f.note("calm_glass", at["catch"] + 16 * B, 13, 0.4, level=8)
 lift(at["catch"] + THROW + 1 * B, 5 + 12)

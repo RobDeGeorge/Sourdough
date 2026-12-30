@@ -4,6 +4,7 @@
 //! `MINDTIDE_ONLY=a,b` takes only these shots, `MINDTIDE_EVERY=12` only every twelfth picture, to look
 //! quickly. Goes with `MINDTIDE_OFFSCREEN=1280x720`: `scripts/film`.
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Duration;
 
@@ -24,6 +25,8 @@ use crate::player::motion::Motion;
 use crate::player::{CameraSystems, EYE_HEIGHT, MoveMode, PlayerCamera};
 use crate::state::AppState;
 use crate::world::flight::{Craft, Footing, between};
+use crate::world::dolphins::PodAt;
+use crate::world::mermaid::MermaidAt;
 use crate::world::offscreen::Picture;
 use crate::world::portal::Portal;
 use crate::world::see_through::Portals;
@@ -138,6 +141,11 @@ struct Shot {
     sparks: Vec<[f32; 5]>,
     #[serde(default)]
     dust: Vec<[f32; 5]>,
+    /// From that second on: the blue one and the orange one, each its middle and the way it looks out of its wall; `null`
+    /// shuts them. Those in floor and ceiling lie along x.
+    /// Who is to be there from the first: `mermaid`, `pod`. `eye_on` and `at_on` know them by the same names.
+    #[serde(default)]
+    calls: Vec<String>,
     /// From that second on: the blue one and the orange one, each its middle and the way it looks out of its wall; `null`
     /// shuts them. Those in floor and ceiling lie along x.
     #[serde(default)]
@@ -457,6 +465,9 @@ fn part_called(name: &str) -> usize {
     crate::world::robots::part(name).unwrap_or_else(|| panic!("a robot has no {name}"))
 }
 
+/// Where the mermaid and the first of the dolphins are: they go where they like, so a shot can only follow.
+static FOUND: Mutex<[Vec3; 2]> = Mutex::new([Vec3::ZERO; 2]);
+
 impl Shot {
     /// The thing something is counted from.
     fn on(&self, what: &Option<String>, t: f32) -> Transform {
@@ -464,6 +475,8 @@ impl Shot {
             None => Transform::IDENTITY,
             Some("ship") => self.ship.as_ref().map(|f| f.craft(t)).map_or(Transform::IDENTITY, |c| Transform::from_translation(c.pos).with_rotation(c.way())),
             Some("ship!") => self.ship.as_ref().map(|f| f.craft(t)).map_or(Transform::IDENTITY, |c| Transform::from_translation(c.pos).with_rotation(c.attitude())),
+            Some("mermaid") => Transform::from_translation(FOUND.lock().unwrap()[0]),
+            Some("pod") => Transform::from_translation(FOUND.lock().unwrap()[1]),
             Some("wolf") => self.prowls.iter().rfind(|p| p.from <= t).or(self.prowls.first()).map_or(Transform::IDENTITY, |p| {
                 let (at, faces) = p.now(t);
                 Transform::from_translation(at).with_rotation(Quat::from_rotation_y(faces))
@@ -595,8 +608,10 @@ fn direct(
     (mut splashes, mut bursts, mut dusts): (MessageWriter<Splash>, MessageWriter<Burst>, MessageWriter<Dust>),
     behind: Res<Behind>,
     coming: Query<(), With<Screenshot>>,
+    (mut mermaid, mut pod): (ResMut<MermaidAt>, ResMut<PodAt>),
 ) {
     let set = &mut *set;
+    *FOUND.lock().unwrap() = [mermaid.at, pod.at];
     let Some(shot) = set.reel.shots.get(set.shot) else {
         // Pictures on their way would be lost.
         if coming.is_empty() {
@@ -621,6 +636,7 @@ fn direct(
         ask.write(ToGame::Teleport { pos: shot.eye(begins).into(), target: shot.at(begins).into(), walk: false });
         ask.write(ToGame::Clock { hour: Some(shot.hour[0][1].rem_euclid(24.0)), minutes: Some(0.0), day: Some(shot.day) });
         wolf.0 = None;
+        (mermaid.now, pod.now) = (shot.calls.iter().any(|c| c == "mermaid"), shot.calls.iter().any(|c| c == "pod"));
         info!("shot {}", shot.name);
     } else {
         let lacking = UNMADE.load(Relaxed) > 0 || behind.0;

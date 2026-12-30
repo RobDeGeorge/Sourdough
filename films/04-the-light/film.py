@@ -51,7 +51,7 @@ for c in f.cuts:
     t += c["b"] - c["a"]
 # ---- music, hardly any: a low string, a heart, and what is left out.
 f.note("boss_choir", 0.5, -12, 0.30, 0.5, level=-14, hold=4.5)
-f.note("derelict_ship", 0.0, -5, 0.45, at["back"] + 2.4, level=-14, dread=0.7)
+f.note("derelict_ship", 0.0, -5, 0.45, at["back"] + 2.4, level=-14)
 d = at["dock"]
 for i, s in enumerate(A):                       # the light has a breath of its own
     f.note("steel_whoosh", d + s - 0.35, -14, 0.5, level=-9)
