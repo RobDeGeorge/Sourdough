@@ -177,19 +177,19 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     // Water that falls and runs lights what is round it, and never holds still.
     for (var i = 0; i < i32(told.rain.z); i++) {
         let water = told.steady[i];
-        let from = p - water.at.xyz;
-        let off = from - vec3<f32>(0.0, clamp(from.y, 0.0, water.how.y), 0.0);
+        let lies = p - water.at.xyz;
+        let off = lies - vec3<f32>(0.0, clamp(lies.y, 0.0, water.how.y), 0.0);
         let d = length(off);
         let wide = water.how.x;
         if d > wide * 7.0 { continue; }
-        let long = length(from);
+        let long = length(lies);
         // Close to it the rock behind flickers downwards, further off the light trembles outwards.
-        let across = (from.x - 0.6 * from.z) / max(long, 0.1) * 2.5;
-        let falling = soft_noise(vec2<f32>((from.x + from.z) * 2.3, from.y * 0.7 + t * 5.0));
+        let across = (lies.x - 0.6 * lies.z) / max(long, 0.1) * 2.5;
+        let falling = soft_noise(vec2<f32>((lies.x + lies.z) * 2.3, lies.y * 0.7 + t * 5.0));
         let outward = soft_noise(vec2<f32>(across + 40.0, d * 0.9 - t * 2.6));
         let stirs = 0.45 + 1.1 * mix(outward, falling, water.how.w * smoothstep(5.0, 2.0, d));
         let turned = 0.35 + 0.65 * max(dot(normal, -off / max(d, 1e-3)), 0.0);
-        glow += water.at.w * stirs * turned * (1.0 - d / (wide * 7.0)) / (1.0 + d * d / (wide * wide)) * reaches(i32(water.how.z), from / max(long, 1e-3), long);
+        glow += water.at.w * stirs * turned * (1.0 - d / (wide * 7.0)) / (1.0 + d * d / (wide * wide)) * reaches(i32(water.how.z), lies / max(long, 1e-3), long);
     }
     // The sea is never quiet: it breaks along its edge, now here, now there.
     let rush = pow(soft_noise(p.xz * 0.11 + vec2<f32>(t * 0.23, -t * 0.17)), 2.0) * 1.6;
