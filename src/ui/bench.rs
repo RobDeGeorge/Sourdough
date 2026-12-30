@@ -19,7 +19,7 @@ use crate::messages::{Click, WayTo};
 /// those of before: `beside_those_of_before`.
 struct Made {
     file: &'static str,
-    turns: [&'static str; 3],
+    turns: &'static [&'static str],
     voices: usize,
     level: f32,
     /// The ship is behind her hood; and she has a leaner sound for whoever is not aboard.
@@ -36,9 +36,10 @@ const ASHORE: usize = 4;
 /// A portal that stands open; and what sounds once of the portal gun and the rifle: its name in the game, how far it carries, how
 /// large it is. They follow the ship's in `ALL`, in this order.
 const GATE: usize = 5;
-/// Her burner, over either of the two: after the guns in `ALL`.
-const BURNER: usize = GATE + 1 + GUNS.len();
-/// Switches (note 112) and the menu (note 113): by the ear, at no place in the world. They follow the burner.
+/// The fire behind her, burner and all, over either of the two: after the guns in `ALL`. And the weight under it, which has a slider.
+const FIRE: usize = GATE + 1 + GUNS.len();
+const GROUND: usize = FIRE + 1;
+/// Switches (note 112) and the menu (note 113): by the ear, at no place in the world. They follow her weight.
 const SMALL: [&str; 8] = ["lamp_click", "relay_click", "lantern_wheel", "ui_tick", "ui_key", "ui_slide", "ui_no", "ui_breath"];
 /// The least time from one tick of the menu to the next, and from one notch of a slider; so long after the last it is at its full strength.
 const TICKS: f64 = 1.0 / 12.0;
@@ -48,35 +49,36 @@ const RESTED: f64 = 0.35;
 const FASTEST: f32 = 61.0;
 const GUNS: [(&str, f32, f32); 10] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3), ("ship_hit", 40.0, 3.0), ("ship_cough", 40.0, 0.8), ("ship_alarm", 14.0, 0.5), ("ship_blast", 160.0, 5.0)];
 const DRIVE: &str = include_str!("../../vendor/sound-bench/sounds/aether_drive.json");
-static ALL: [Made; 7 + GUNS.len() + SMALL.len()] = [
-    Made { file: include_str!("../../vendor/sound-bench/sounds/anvil.json"), turns: ["heat", "", ""], voices: 4, level: 0.7, ship: false, lean: false },
+static ALL: [Made; 8 + GUNS.len() + SMALL.len()] = [
+    Made { file: include_str!("../../vendor/sound-bench/sounds/anvil.json"), turns: &["heat"], voices: 4, level: 0.7, ship: false, lean: false },
     // Its coals lie under it, so it is the whole forge.
-    Made { file: include_str!("../../vendor/sound-bench/sounds/bellows.json"), turns: ["press", "draw", ""], voices: 2, level: 3.2, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/steel_whoosh.json"), turns: ["swing", "weight", ""], voices: 2, level: 0.45, ship: false, lean: false },
-    Made { file: DRIVE, turns: ["power", "wonder", ""], voices: 2, level: 0.33, ship: true, lean: false },
-    Made { file: DRIVE, turns: ["power", "wonder", ""], voices: 2, level: 0.33, ship: true, lean: true },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_hum.json"), turns: ["near", "", ""], voices: 1, level: 0.2, ship: false, lean: true },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_blue.json"), turns: ["", "", ""], voices: 3, level: 0.78, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_orange.json"), turns: ["", "", ""], voices: 3, level: 1.1, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_open.json"), turns: ["", "", ""], voices: 2, level: 0.6, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_no.json"), turns: ["", "", ""], voices: 2, level: 0.6, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_through.json"), turns: ["", "", ""], voices: 2, level: 0.6, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/laser_rifle.json"), turns: ["", "", ""], voices: 3, level: 0.7, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/bellows.json"), turns: &["press", "draw"], voices: 2, level: 3.2, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/steel_whoosh.json"), turns: &["swing", "weight"], voices: 2, level: 0.45, ship: false, lean: false },
+    Made { file: DRIVE, turns: &["power", "wonder"], voices: 2, level: 0.24, ship: true, lean: false },
+    Made { file: DRIVE, turns: &["power", "wonder"], voices: 2, level: 0.24, ship: true, lean: true },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_hum.json"), turns: &["near"], voices: 1, level: 0.2, ship: false, lean: true },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_blue.json"), turns: &[], voices: 3, level: 0.78, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_orange.json"), turns: &[], voices: 3, level: 1.1, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_open.json"), turns: &[], voices: 2, level: 0.6, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_no.json"), turns: &[], voices: 2, level: 0.6, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_through.json"), turns: &[], voices: 2, level: 0.6, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/laser_rifle.json"), turns: &[], voices: 3, level: 0.7, ship: false, lean: false },
     // The ship takes harm (note 102).
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_hit.json"), turns: ["", "", ""], voices: 2, level: 0.5, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_cough.json"), turns: ["", "", ""], voices: 2, level: 0.6, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_alarm.json"), turns: ["", "", ""], voices: 2, level: 0.5, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_blast.json"), turns: ["", "", ""], voices: 1, level: 0.55, ship: false, lean: false },
-    // A short breath, a thump, then fire under pressure; let go, it sighs out and crackles after. Its lighting lies on top, so it is not lean.
-    Made { file: include_str!("../../vendor/sound-bench/sounds/aether_burn.json"), turns: ["push", "", ""], voices: 2, level: 0.38, ship: true, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/lamp_click.json"), turns: ["off", "", ""], voices: 3, level: 0.5, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/relay_click.json"), turns: ["off", "", ""], voices: 2, level: 0.6, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/lantern_wheel.json"), turns: ["off", "", ""], voices: 2, level: 0.5, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_tick.json"), turns: ["", "", ""], voices: 3, level: 0.25, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_key.json"), turns: ["back", "", ""], voices: 3, level: 0.4, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_slide.json"), turns: ["value", "", ""], voices: 3, level: 0.3, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_no.json"), turns: ["", "", ""], voices: 2, level: 0.35, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_breath.json"), turns: ["shut", "", ""], voices: 2, level: 0.3, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_hit.json"), turns: &[], voices: 2, level: 0.5, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_cough.json"), turns: &[], voices: 2, level: 0.6, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_alarm.json"), turns: &[], voices: 2, level: 0.5, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_blast.json"), turns: &[], voices: 1, level: 0.55, ship: false, lean: false },
+    // Much of the fire lies on top of it, turbines, gusts, pops and burner, so neither is lean.
+    Made { file: include_str!("../../vendor/sound-bench/sounds/aether_fire.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/aether_ground.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/lamp_click.json"), turns: &["off"], voices: 3, level: 0.5, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/relay_click.json"), turns: &["off"], voices: 2, level: 0.6, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/lantern_wheel.json"), turns: &["off"], voices: 2, level: 0.5, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_tick.json"), turns: &[], voices: 3, level: 0.25, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_key.json"), turns: &["back"], voices: 3, level: 0.4, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_slide.json"), turns: &["value"], voices: 3, level: 0.3, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_no.json"), turns: &[], voices: 2, level: 0.35, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_breath.json"), turns: &["shut"], voices: 2, level: 0.3, ship: false, lean: false },
 ];
 /// How far they carry, in metres: at so many a fifth is left.
 const IRON: f32 = 45.0;
@@ -104,7 +106,7 @@ impl Number {
 /// What one sound is told.
 #[derive(Default)]
 struct Told {
-    turns: [Number; 3],
+    turns: [Number; 4],
     /// Goes up by one for each time it is struck.
     struck: AtomicU32,
     /// Whether one that lasts is to go on.
@@ -221,6 +223,11 @@ fn light(weight: f32) -> f32 {
     1.0 + 0.8 * (1.0 - weight.clamp(0.0, 1.0))
 }
 
+/// With more bass than usual all of her steps back, or the loudest moments would clip.
+fn room(deep: f32) -> f32 {
+    1.0 / (1.0 + 0.55 * if deep.is_finite() { deep.clamp(0.0, 1.5) } else { 0.0 })
+}
+
 pub struct Bench {
     told: [Arc<Told>; ALL.len()],
     ids: [SoundId; ALL.len()],
@@ -321,7 +328,7 @@ impl Bench {
 
     /// Whether it has that small sound. `turn` goes to its one input.
     pub fn strikes(&mut self, engine: &mut Control, what: &str, turn: f32, times: f32) -> bool {
-        let Some(n) = SMALL.iter().position(|s| *s == what).map(|i| BURNER + 1 + i) else { return false };
+        let Some(n) = SMALL.iter().position(|s| *s == what).map(|i| GROUND + 1 + i) else { return false };
         if times.is_finite() && times > 0.0 {
             self.told[n].turns[0].set(if turn.is_finite() { turn.clamp(0.0, 1.0) } else { 0.0 });
             engine.place(self.ids[n], Place::everywhere().volume(loud(ALL[n].level * times)));
@@ -397,8 +404,15 @@ impl Bench {
             told.turns[1].set(fast);
             told.dull.set(dull);
         }
-        self.told[BURNER].turns[0].set(fast);
-        self.told[BURNER].dull.set(dull);
+        // Over the ground she hovers with little, and flies with most of it: `want` in flight.rs.
+        let thrust = ((e.power - 0.42) / 0.28).clamp(0.0, 1.0);
+        // On her back in the middle of a roll: what was at the left ear is at the right.
+        let over = if e.roll.is_finite() { e.roll.abs().min(1.0) } else { 0.0 };
+        for n in [FIRE, GROUND] {
+            let told = &self.told[n];
+            told.turns.iter().zip([thrust, e.boost as u8 as f32, fast, over]).for_each(|(turn, to)| turn.set(to));
+            told.dull.set(dull);
+        }
         self.boards(engine);
     }
 
@@ -406,7 +420,7 @@ impl Bench {
         let e = self.ship;
         let runs = e.power > 0.01;
         for (n, much) in [(ABOARD, self.boarded), (ASHORE, 1.0 - self.boarded)] {
-            let level = ALL[n].level * if e.near.is_finite() { e.near.max(0.0) } else { 0.0 } * much.sqrt();
+            let level = ALL[n].level * room(e.deep) * if e.near.is_finite() { e.near.max(0.0) } else { 0.0 } * much.sqrt();
             // Within her there is no side, and what is outside does not answer. What the way takes of her brightness the hood does.
             let place = if e.inside || e.way.iter().any(|v| !v.is_finite()) { Place::everywhere().volume(loud(level)) } else { somewhere(e.way, 0.5, level, 16000.0) };
             engine.place(self.ids[n], place);
@@ -416,10 +430,13 @@ impl Bench {
             told.goes.store(runs && much > 0.0, Release);
         }
         // It burns behind her, for whoever is in her as for all others.
-        let level = ALL[BURNER].level * if e.louder.is_finite() { (1.0 + e.louder).clamp(0.0, 2.5) } else { 1.0 } * if e.near.is_finite() { e.near.max(0.0) } else { 0.0 };
-        let place = if e.inside || e.way.iter().any(|v| !v.is_finite()) { Place::everywhere().volume(loud(level)) } else { somewhere(e.way, 0.5, level, 16000.0) };
-        engine.place(self.ids[BURNER], place);
-        self.told[BURNER].goes.store(runs && e.boost, Release);
+        let more = |by: f32| if by.is_finite() { (1.0 + by).clamp(0.0, 2.5) } else { 1.0 };
+        for (n, much) in [(FIRE, 1.0), (GROUND, more(e.deep))] {
+            let level = ALL[n].level * room(e.deep) * more(e.louder) * much * if e.near.is_finite() { e.near.max(0.0) } else { 0.0 };
+            let place = if e.inside || e.way.iter().any(|v| !v.is_finite()) { Place::everywhere().volume(loud(level)) } else { somewhere(e.way, 0.5, level, 16000.0) };
+            engine.place(self.ids[n], place);
+            self.told[n].goes.store(runs, Release);
+        }
     }
 
     pub fn tick(&mut self, engine: &mut Control, now: f64) {
@@ -653,16 +670,34 @@ mod tests {
         for n in 0..50 {
             desk.bench.click(&mut desk.engine, Click::Hover, 1.0, n as f64 * 0.01);
         }
-        let ticks = desk.bench.told[BURNER + 1 + 3].struck.load(Relaxed);
+        let ticks = desk.bench.told[GROUND + 1 + 3].struck.load(Relaxed);
         assert!((5..=7).contains(&ticks), "{ticks}");
         desk.bench.click(&mut desk.engine, Click::Slide(f32::NAN), f32::NAN, f64::NAN);
         for (n, what) in SMALL.iter().enumerate() {
-            assert!(ALL[BURNER + 1 + n].file.contains("\"name\"") && !what.is_empty());
+            assert!(ALL[GROUND + 1 + n].file.contains("\"name\"") && !what.is_empty());
         }
     }
 
     fn flies(power: f32, aboard: bool, boost: bool) -> Engine {
         Engine { power, near: 1.0, way: AHEAD, aboard, inside: aboard, boost, ..Default::default() }
+    }
+
+    /// `ship.bass` in assets/feel.json: her weight, and nothing else.
+    #[test]
+    fn the_slider_gives_her_weight() {
+        let fly = |deep: f32| heard(5.0, |_, b| b.ship(&Engine { deep, speed: 25.0, ..flies(0.68, true, false) }, 1.0));
+        let parts = |l: &[f32]| {
+            let (mut low, k) = ([0.0; 2], 1.0 - (-std::f32::consts::TAU * 120.0 / RATE as f32).exp());
+            let (deep, rest): (Vec<f32>, Vec<f32>) = l[RATE * 3..].iter().map(|v| {
+                low[0] += (v - low[0]) * k;
+                low[1] += (low[0] - low[1]) * k;
+                (low[1], v - low[0])
+            }).unzip();
+            (level(&deep), level(&rest))
+        };
+        let [(none, _), (usual, bare), (much, full)] = [-1.0, 0.0, 1.0].map(|deep| parts(&fly(deep)[0]));
+        println!("under 120 Hz: {none:.1}, {usual:.1}, {much:.1}; the rest: {bare:.1}, {full:.1}");
+        assert!(usual > none + 3.0 && much > usual + 1.2 && much - full > usual - bare && full < bare + 6.0);
     }
 
     #[test]
@@ -686,6 +721,7 @@ mod tests {
         assert!(of(&push, 4.0, 5.0) > of(&calm, 4.0, 5.0) + 4.0, "held: {} over {}", of(&push, 4.0, 5.0), of(&calm, 4.0, 5.0));
         assert!(of(&push, 5.1, 5.4) > of(&calm, 5.1, 5.4) + 2.0, "it dies away, and is not cut off");
         assert!(of(&calm, 11.0, 12.0) < -80.0, "gone: {}", of(&calm, 11.0, 12.0));
+        assert!(of(&push, 11.5, 12.0) < -60.0, "her weight goes last, but goes: {}", of(&push, 11.5, 12.0));
     }
 
     #[test]

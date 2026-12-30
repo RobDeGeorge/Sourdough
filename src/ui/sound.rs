@@ -114,7 +114,7 @@ fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<L
             ToUi::Switched { what, on } => say(Say::Switched(what, on)),
             ToUi::Click(kind) if loudness.menu => say(Say::Click(kind)),
             ToUi::Swing { fast, weight } => say(Say::Swing(fast, weight)),
-            ToUi::Engine { power, burn, speed, near, way, aboard, inside, boost, louder, .. } => say(Say::Engine(Engine { power, burn, speed, near, way, aboard, inside, boost, louder })),
+            ToUi::Engine { power, burn, speed, near, way, aboard, inside, boost, louder, deep, roll, .. } => say(Say::Engine(Engine { power, burn, speed, near, way, aboard, inside, boost, louder, deep, roll })),
             _ => {}
         }
     }

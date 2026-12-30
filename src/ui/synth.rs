@@ -63,6 +63,10 @@ pub struct Engine {
     pub boost: bool,
     /// So much louder the burner is than it came, one for twice.
     pub louder: f32,
+    /// The same for her weight, what one hears below 200 Hz.
+    pub deep: f32,
+    /// How fast she rolls, -1 to 1.
+    pub roll: f32,
 }
 
 struct Dice(Cell<u32>);
