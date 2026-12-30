@@ -17,6 +17,7 @@ use super::air::Air;
 use super::origin::Origin;
 use super::tiles::{Land, Plan};
 use super::water::Detail;
+use crate::world::layers::Layer;
 use crate::graphics::Much;
 use crate::switches::Switches;
 use crate::state::AppState;
@@ -653,7 +654,7 @@ fn flow(
     (ponds.still, ponds.streams) = (still, streams); // the cave's pool stays: it may have come first
     for s in &plan.streams {
         let paint = paints.add(BrookMaterial::new(&area));
-        let mut brook = commands.spawn((InArea, Brook, Name::new("Brook"), Voice::of(s), Transform::from_xyz(middle.x, 0.0, middle.y), Visibility::default()));
+        let mut brook = commands.spawn(((InArea, Layer::Water), Brook, Name::new("Brook"), Voice::of(s), Transform::from_xyz(middle.x, 0.0, middle.y), Visibility::default()));
         // Never left out for being out of sight: so the card's program for it is made while the loader waits,
         // and nobody comes to a pond without its surface. It is a few small sheets.
         brook.with_child((Mesh3d(meshes.add(running(s))), MeshMaterial3d(paint.clone()), NotShadowCaster, NoFrustumCulling));
@@ -684,7 +685,7 @@ fn flow(
     if !plan.stills.is_empty() {
         // Tide pools: clear to the bottom, under the open sky. The sea covers them when it is high.
         let paint = paints.add(BrookMaterial::new(&area));
-        let mut pools = commands.spawn((InArea, Brook, Name::new("Tide pools"), Transform::from_xyz(middle.x, 0.0, middle.y), Visibility::default()));
+        let mut pools = commands.spawn(((InArea, Layer::Water), Brook, Name::new("Tide pools"), Transform::from_xyz(middle.x, 0.0, middle.y), Visibility::default()));
         for pool in &plan.stills {
             pools.with_child((Mesh3d(meshes.add(standing(pool, None, true))), MeshMaterial3d(paint.clone()), NotShadowCaster));
         }
