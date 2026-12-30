@@ -9,6 +9,7 @@ use bevy::light::NotShadowCaster;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
+use super::boat::Boat;
 use super::hearing::heard;
 use super::loose::{Hands, Loose};
 use super::origin::Origin;
@@ -20,7 +21,7 @@ use super::water::Sea;
 use super::{Burst, Dust, Splash, Struck, pseudo_rand};
 use crate::area::{CurrentArea, InArea};
 use crate::messages::ToUi;
-use crate::player::motion::{LOOSE, MOVABLE, Motion};
+use crate::player::motion::{Motion, met_by_blows};
 use crate::player::{CameraSystems, MoveMode, Player, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
@@ -397,16 +398,16 @@ fn wield(
     camera: Single<&Transform, With<PlayerCamera>>,
     space: SpatialQuery,
     sea: Sea,
-    (bodies, kinds): (Query<&ColliderOf>, Query<&RigidBody>),
+    (bodies, kinds, boats): (Query<&ColliderOf>, Query<&RigidBody>, Query<(), With<Boat>>),
     mut tools: Query<(&Carried, &mut Tool, &mut Transform), Without<PlayerCamera>>,
     (mut things, posts, names): (Query<(&mut Loose, Forces), Without<Tool>>, Query<(), With<Post>>, Query<&Name>),
-    (mut struck, mut splashes, mut bursts, mut dusts, mut ui): (MessageWriter<Struck>, MessageWriter<Splash>, MessageWriter<Burst>, MessageWriter<Dust>, MessageWriter<ToUi>),
+    (mut struck, mut blows, mut splashes, mut bursts, mut dusts, mut ui): (MessageWriter<Struck>, MessageWriter<super::Blow>, MessageWriter<Splash>, MessageWriter<Burst>, MessageWriter<Dust>, MessageWriter<ToUi>),
     switches: Res<Switches>,
 ) {
     let benched = switches.on("sound_bench");
     let (me, motion, mode) = *player;
     let free = matches!(mode, MoveMode::Walk | MoveMode::Fly);
-    let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT | MOVABLE | LOOSE).with_excluded_entities([me]);
+    let filter = met_by_blows(me);
     let whole = |part: Entity| bodies.get(part).map_or(part, |c| c.body);
     // What one means to strike: the post, or whatever is not a fixed part of the world, and nothing before it.
     let meant = || {
@@ -496,7 +497,9 @@ fn wield(
         let body = whole(part);
         let hard = tool.heft.hard * if blow == Blow::Heavy { 2.2 } else { 1.0 };
         let way = (edge[2] - before[2]).normalize_or(*camera.forward());
-        struck.write(Struck { body, at: place, push: way * hard });
+        let strikes = Struck { body, at: place, push: way * hard };
+        struck.write(strikes);
+        blows.write(strikes.blow(if carried.name == "Hammer" { super::By::Hammer } else { super::By::Sword }));
         let (gain, from) = heard(&camera, place, 9.0);
         let mut say = |what: &'static str, loud: f32| _ = ui.write(ToUi::Sound { what, gain: gain * loud, way: from });
         if let Ok((mut thing, mut forces)) = things.get_mut(body) {
@@ -514,10 +517,18 @@ fn wield(
             say("knock_light", 0.5);
         } else {
             tool.swing.stop();
+            if boats.contains(body) {
+                // Planks: chips and a knock, no sparks.
+                dusts.write(Dust { at: place, push: normal * 0.5 + way * 0.2, wide: 0.06, puffs: 1 });
+                say("knock_light", 0.9);
+                continue;
+            }
             bursts.write(Burst { at: place + normal * 0.03, sparks: (9.0 * hard) as u32 });
             let what = match names.get(part).map(|n| n.as_str()) {
                 Ok("Solid_Anvil") => "anvil",
                 Ok("Solid_Bellows") if benched => "bellows",
+                // Thin sheet: its own sound goes here once there is one (claude-5).
+                Ok(part) if part.starts_with("Ship_") => "clang",
                 _ => "clang",
             };
             let loud = if benched && what != "clang" { (0.6 * hard).min(1.0) } else { 0.6 };

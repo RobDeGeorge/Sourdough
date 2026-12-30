@@ -303,6 +303,16 @@ pub struct Struck {
     pub push: Vec3,
 }
 
+impl Struck {
+    /// What a quick cut with a sword gives, in newton seconds: some 1.1 kg at 8 m/s.
+    const CUT: f32 = 9.0;
+
+    /// The same, said to whatever may break.
+    pub fn blow(&self, by: By) -> Blow {
+        Blow { at: self.at, push: self.push * Self::CUT, wide: 0.15, by, on: Some(self.body) }
+    }
+}
+
 /// Who deals a `Blow`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum By {
