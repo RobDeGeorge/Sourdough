@@ -156,6 +156,19 @@ def dress(o, fines, size, tag, normal=True, out=.0025, reach=.008, two=False, ti
     if s.world is None: s.world = bpy.data.worlds.new("w")
     s.world.light_settings.distance = .12
     shade = go("AO", "shade", True, 8 if QUICK else 48)[:, 0]
+    # where a ray met the back of the cloth, or nothing, the picture is wrong: take it from round about
+    read = lambda i: (lambda a: (i.pixels.foreach_get(a), a.reshape(size, size, 4))[1])(np.empty(size * size * 4, np.float32)); col = read(got["color"]); layers = [col, rough.reshape(size, size, 1).copy(), shade.reshape(size, size, 1).copy()]; bad = col[..., :3].max(-1) < .004
+    if normal: nor = read(got["normal"]); layers.append(nor); bad |= nor[..., 2] < .60
+    for _ in range(2): bad = bad | np.roll(bad, 1, 0) | np.roll(bad, 1, 1)
+    bad = np.roll(bad, (-1, -1), (0, 1)); ok = ~bad; first = bad.mean()
+    for _ in range(24):
+        near = sum(np.roll(ok, (i, j), (0, 1)).astype(np.float32) for i, j in ((1, 0), (-1, 0), (0, 1), (0, -1))); new = ~ok & (near > 0)
+        if not new.any(): break
+        for a in layers: t = sum(np.roll(a * ok[..., None], (i, j), (0, 1)) for i, j in ((1, 0), (-1, 0), (0, 1), (0, -1))); a[new] = (t / np.maximum(near, 1)[..., None])[new]
+        ok = ok | new
+    col[..., 3] = 1; got["color"].pixels.foreach_set(col.ravel()); got["color"].update(); rough, shade = layers[1].ravel(), layers[2].ravel()
+    if normal: nor[..., 3] = 1; got["normal"].pixels.foreach_set(nor.ravel()); got["normal"].update()
+    say("mended", round(float(first), 3), "of the picture, the empty part with it")
     orm = image(f"{tag}_orm", size, True); a = np.zeros((size * size, 4), np.float32); a[:, 0], a[:, 1], a[:, 3] = shade, rough, 1; orm.pixels.foreach_set(a.ravel()); orm.update(); got["orm"] = orm
     hold.image = got["color"]; l.new(hold.outputs[0], b.inputs["Base Color"])
     t = n.new("ShaderNodeTexImage"); t.image = orm; sep = n.new("ShaderNodeSeparateColor"); l.new(t.outputs[0], sep.inputs[0]); l.new(sep.outputs[1], b.inputs["Roughness"]); b.inputs["Metallic"].default_value = 0

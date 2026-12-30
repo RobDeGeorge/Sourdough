@@ -9,8 +9,8 @@ textures. Real sizes in metres, +Y up, the front towards -Z in the `.glb` (+y in
 | `sea-boots-far.glb` | 999 | 512 x2, 0.2 MB | the same |
 | `oilskin-coat.glb` | 14,352 | 1024 x3, 1.3 MB | where the hook goes into the wall |
 | `oilskin-coat-far.glb` | 979 | 512 x2, 0.2 MB | the same |
-| `souwester.glb` | 13,430 | 1024 x3, 1.3 MB | where its hook goes into the wall |
-| `souwester-far.glb` | 983 | 512 x2, 0.2 MB | the same |
+| `souwester.glb` | 13,450 | 1024 x3, 1.3 MB | where its hook goes into the wall |
+| `souwester-far.glb` | 984 | 512 x2, 0.2 MB | the same |
 
 Each near file has colour, normal and shade/roughness (JPEG inside the `.glb`). The far ones have no normal map. The far coat and hat
 are one sheet, drawn from both sides. Nothing is see-through.
@@ -41,7 +41,6 @@ machine every time (too many requests), so nothing here has been held beside a p
 
 - The elbow's patch hangs towards the wall, so hardly anybody will see it.
 - The coat looks a little like leather in full sun: its big folds are soft where stiff oiled cotton would break sharper.
-- The hat's crown is round and tidy, nearer to a cap than an old sou'wester that has been sat on.
 - A few dark specks along the inner edge of the coat's collar, seen only from half a metre.
 - The far coat and hat show the outside's colours on their inside too, having only one sheet.
 - The far hat has no tapes, the far boots no pull straps: the outline differs by that much.

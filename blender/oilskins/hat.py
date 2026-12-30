@@ -1,4 +1,4 @@
-"""A sou'wester hung on a hook by the inside of its crown: six gores, a short brim turned up in front, a long one behind to keep the
+"""A sou'wester hung on a hook by the inside of its crown: six gores, a low, dented crown, a short brim turned up in front, a long one behind to keep the
 rain out of the collar, rows of stitching round it, tapes to tie under the chin. Wall at y = 0. The origin is where the hook
 goes into the wall, and the hook is the coat's: its ball holds the hat. The hook itself is not in the file."""
 import sys, pathlib
@@ -10,7 +10,7 @@ from face import bump
 from dress import g, ridge
 import coat
 V = lambda *a: np.array(a, float)
-RX, RY, HIGH, THICK = .089, .107, .118, .0030
+RX, RY, HIGH, THICK = .089, .107, .100, .0030
 CROWN = .46                      # how much of the way from the button to the brim's edge is crown
 SEAMS = np.arange(6) * np.pi / 3 + .06
 
@@ -18,7 +18,7 @@ SEAMS = np.arange(6) * np.pi / 3 + .06
 def worn(a, s):
     """The hat on a head: `a` round from the front, `s` from the button to the edge of the brim."""
     c = np.clip(s / CROWN, 0, 1); t = np.clip((s - CROWN) / (1 - CROWN), 0, 1); f = c * np.pi / 2; back = .5 - .5 * np.cos(a); fr = np.exp(-(a / .95) ** 2)
-    r = np.sin(f) ** .86; up = HIGH * np.cos(f) ** .80; long = 0.056 + .086 * back ** 1.6 - .006 * np.cos(2 * a); long = long * (1 + .03 * np.sin(3 * a + 1))
+    r = np.sin(f) ** .86; up = HIGH * np.cos(f) ** .80; long = .040 + .122 * back ** 1.7 - .004 * np.cos(2 * a); long = long * (1 + .03 * np.sin(3 * a + 1))
     # the brim: down over neck and ears, up again in front
     fall = np.radians(28) + np.radians(26) * back - np.radians(98) * fr; curl = np.radians(18) * back + np.radians(-48) * fr; ang = fall + curl * t; out, down = long * t * np.cos((fall + ang) / 2), long * t * np.sin((fall + ang) / 2)
     n = np.stack([np.sin(a), np.cos(a)]); x, y = RX * r * n[0] + out * n[0], RY * r * n[1] + out * n[1]; return np.stack([x, y, up - down], -1)
@@ -42,9 +42,10 @@ def relief(a, s, R):
 
 def hang(P):
     """Tip it on the hook, let the long brim bend where it meets the wall, and let the old crown sink over the ball."""
-    P = P.copy(); q = P[:, 2] / HIGH; P[:, 0] += .010 * np.exp(-((P[:, 1] + .03) / .06) ** 2) * smooth(.3, .9, q) * -1; dent = np.exp(-((P[:, 0] - .052) / .034) ** 2 - ((P[:, 1] - .055) / .040) ** 2) * smooth(.2, .6, q); P -= dent[:, None] * V(.022, .017, .017)
+    P = P.copy(); q = P[:, 2] / HIGH; P[:, 0] += .010 * np.exp(-((P[:, 1] + .03) / .06) ** 2) * smooth(.3, .9, q) * -1; dent = np.exp(-((P[:, 0] - .052) / .034) ** 2 - ((P[:, 1] - .055) / .040) ** 2) * smooth(.2, .6, q); P -= dent[:, None] * V(.030, .022, .022)
+    fold = np.exp(-((P[:, 1] - .30 * P[:, 0] - .012) / .017) ** 2) * smooth(.35, .8, P[:, 2] / HIGH) * smooth(.085, .02, np.abs(P[:, 0])); P[:, 2] -= .015 * fold      # the crease where a hand always takes it
     knob = V(.004, -.040, HIGH * .905); P[:, 2] -= .010 * (1 - np.exp(-((P[:, 0] - knob[0]) ** 2 + (P[:, 1] - knob[1]) ** 2) / .045 ** 2)) * smooth(.4, 1, q)
-    a, b, c = np.radians((-17., 7., 9.)); X = lambda t: np.array([[1, 0, 0], [0, np.cos(t), -np.sin(t)], [0, np.sin(t), np.cos(t)]]); Y = lambda t: np.array([[np.cos(t), 0, np.sin(t)], [0, 1, 0], [-np.sin(t), 0, np.cos(t)]]); Z = lambda t: np.array([[np.cos(t), -np.sin(t), 0], [np.sin(t), np.cos(t), 0], [0, 0, 1]]); M = Z(c) @ Y(b) @ X(a); P = (P - knob) @ M.T + V(0, .0955, .0405 + THICK + .001)
+    a, b, c = np.radians((-17., 7., float(os.environ.get('TURN', 58)))); X = lambda t: np.array([[1, 0, 0], [0, np.cos(t), -np.sin(t)], [0, np.sin(t), np.cos(t)]]); Y = lambda t: np.array([[np.cos(t), 0, np.sin(t)], [0, 1, 0], [-np.sin(t), 0, np.cos(t)]]); Z = lambda t: np.array([[np.cos(t), -np.sin(t), 0], [np.sin(t), np.cos(t), 0], [0, 0, 1]]); M = Z(c) @ Y(b) @ X(a); P = (P - knob) @ M.T + V(0, .0955, .0405 + THICK + .001)
     over = np.maximum(.030 - P[:, 1], 0); y = np.where(P[:, 1] < .030, .0055 + .0245 * np.exp(-over / .0245), P[:, 1]); P[:, 2] -= .55 * np.maximum(y - P[:, 1], 0); P[:, 1] = y; return P
 
 

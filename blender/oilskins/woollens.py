@@ -1,5 +1,5 @@
 """Woollens for the hooks beside the oilskins: a gansey, a long scarf, a knitted cap; and the iron hook on its own. Wall at y = 0, they
-hang before it towards +y, the origin is where the hook goes into the wall. The gansey and the scarf are hung by Blender's cloth, and the knitting is
+hang before it towards +y, the origin is where the hook goes into the wall. The scarf is hung by Blender's cloth, the gansey and the cap are posed, and the knitting is
 drawn where it was before they fell. The falls we liked are kept in hung-*.npz.
 
     python blender/oilskins/woollens.py gansey|scarf|cap|hook [quick] [drape|look] [again]
@@ -20,13 +20,13 @@ HOOK = V(0, .072, -.006)                      # the top of the iron where things
 ARM = np.array([(.150, -.005, 1.325), (.215, -.005, 1.245), (.330, .000, 1.050), (.440, .008, .830), (.455, .010, .800)]); LONG = .660
 
 
-def fall(P, Q, held, frames, tension, bend, mass=.35, calm=(2., 2., 5., 9.)):
+def fall(P, Q, held, frames, tension, bend, mass=.35, calm=(2., 2., 5., 9.), grip=8.):
     """Let a sheet fall until it hangs still. `held` stays where it is."""
     me = bpy.data.meshes.new("c"); me.from_pydata(P.tolist(), [], Q); me.update(); o = put("c", me); v = o.vertex_groups.new(name="pin"); v.add([int(i) for i in held], 1., "REPLACE"); m = o.modifiers.new("c", "CLOTH"); k = m.settings
     k.quality, k.mass = 8, mass; k.tension_stiffness = k.compression_stiffness = tension; k.shear_stiffness = tension * .3; k.bending_stiffness = bend; k.tension_damping = k.compression_damping = 8; k.shear_damping, k.bending_damping = 5, 1.; k.vertex_group_mass, k.pin_stiffness = "pin", 1
     q = m.collision_settings; q.use_self_collision, q.self_distance_min, q.distance_min, q.collision_quality, q.self_friction = True, .0065, .006, 4, 6
     for f, much in zip((1, int(frames * .4), int(frames * .65), int(frames * .85)), calm): k.air_damping = much; k.keyframe_insert("air_damping", frame=f)
-    bpy.ops.mesh.primitive_plane_add(size=4, rotation=(math.radians(-90), 0, 0)); wall = bpy.context.object; wall.modifiers.new("c", "COLLISION"); wall.collision.thickness_outer = .005; wall.collision.cloth_friction = 8
+    bpy.ops.mesh.primitive_plane_add(size=4, rotation=(math.radians(-90), 0, 0)); wall = bpy.context.object; wall.modifiers.new("c", "COLLISION"); wall.collision.thickness_outer = .005; wall.collision.cloth_friction = grip
     s = bpy.context.scene; s.frame_start, s.frame_end = 1, frames; m.point_cache.frame_start, m.point_cache.frame_end = 1, frames
     for f in range(1, frames + 1): s.frame_set(f)
     e = o.evaluated_get(bpy.context.evaluated_depsgraph_get()); X = np.empty(len(P) * 3); e.data.vertices.foreach_get("co", X); X = X.reshape(-1, 3); bpy.data.objects.remove(wall); bpy.data.objects.remove(o); s.frame_set(1); say("hung", X.min(0).round(2), X.max(0).round(2)); return X
@@ -49,7 +49,20 @@ def gansey_cut(step=.022):
 
 
 def gansey_hang():
-    R, Q = gansey_cut(); back = V(0, -.080, R[(np.abs(R[:, 0]) < .03) & (R[:, 1] < 0)][:, 2].max()); P = R - back + HOOK + V(0, .004, 0); held = np.nonzero((np.linalg.norm(R - back, axis=1) < .034))[0]; return fall(P, Q, held, 100, 22, float(os.environ.get('GB', 2)), .4, (4., 3., 5., 9.)), R, Q
+    """Posed by hand: dropped freely, the chest always falls into one deep fold and hides its cables. The neckband lies over the hook and
+    gives way on both sides, the shoulders droop, folds run down from the hook, the front stays broad, the sleeves hang before the sides."""
+    R, Q = gansey_cut(.017); top = R[(np.abs(R[:, 0]) < .03) & (R[:, 1] < 0)][:, 2].max(); at, near, long = along(R); m = np.sign(R[:, 0]); ax = np.abs(R[:, 0]); z = R[:, 2]; line = np.interp(z, [.78, .95, 1.05, 1.20, 1.32], [.330, .282, .262, .232, .185]); arm = smooth(-.012, .030, ax - line); hang = arm * smooth(.0, .20, at); G = lambda size, k: g(R, size, k)[:, 0]; front = smooth(-.02, .06, R[:, 1]); P = R.copy()
+    # sleeves: turned down about the shoulder, one more than the other, bent a little at the elbow, and brought forward
+    turn = np.radians(np.where(m > 0, 15, 15)) * hang + np.radians(np.where(m > 0, -5, 7)) * smooth(.28, .42, at) * arm; dx, dz = ax - .165, z - 1.31; P[:, 0] = m * (.165 + dx * np.cos(turn) + dz * np.sin(turn)); P[:, 2] = 1.31 + dz * np.cos(turn) - dx * np.sin(turn)
+    squash = .50; P[:, 1] = P[:, 1] * squash * (1 - .15 * arm) + .092 * smooth(.06, .28, at) * arm; crush = arm * np.exp(-((at - .36) / .09) ** 2); P[:, 2] += crush * .005 * np.sin(at * 2 * np.pi / .052 + 2 * m); P[:, 1] += crush * .006 * np.sin(at * 2 * np.pi / .052 + 1 + 9 * P[:, 0])
+    P = P - V(0, -.080 * squash, top); ax = np.abs(P[:, 0]); low = smooth(-.03, -.45, P[:, 2]); neck = smooth(-.13, -.03, P[:, 2]); P[:, 2] -= (.52 * (np.sqrt(ax ** 2 + .025 ** 2) - .025)) * smooth(-.85, -.05, P[:, 2]) + neck * (.55 * (np.sqrt(ax ** 2 + .012 ** 2) - .012) + .040 * front); P[:, 0] *= .80 + .07 * low - .16 * neck
+    # folds fan out from the hook; the deepest pass beside the chest, not through it
+    phi = np.arctan2(P[:, 0], .06 - P[:, 2]); down = smooth(-.03, -.22, P[:, 2]); fan = np.sin(phi * 11 + .5 + .5 * np.sin(P[:, 2] * 7)) * .55 + np.sin(phi * 19 + 2 + 5 * P[:, 2]) * .28 + G(.09, 41) * .5; body = 1 - .75 * arm
+    P[:, 1] += (.017 * fan * down * body * (.7 + .5 * low) + .020 * np.cos(np.clip(P[:, 0] / .22, -1, 1) * np.pi / 2) * down * front) * (.35 + .65 * front); P[:, 0] += .010 * np.sin(P[:, 2] * 6 + .5) * low + .006 * G(.07, 42) * down; P[:, 1] += .009 * G(.055, 43) * down; P[:, 2] += .010 * np.sin(P[:, 0] * 17 + 1) * smooth(-.45, -.70, P[:, 2]) + .006 * G(.06, 44) * down
+    P[:, 0] += .030 * P[:, 2]; P = P + HOOK + V(0, .004, 0); y = P[:, 1]; P[:, 1] = np.where(y < .030, .008 + .022 * np.exp(np.minimum(y - .030, 0) / .022), y); edge = np.array([(q[i - 1], q[i]) for q in Q for i in range(len(q))]); deg = np.bincount(edge.ravel(), minlength=len(P))[:, None]
+    for _ in range(14): away = np.stack([np.bincount(edge[:, 0], P[edge[:, 1], k], len(P)) + np.bincount(edge[:, 1], P[edge[:, 0], k], len(P)) for k in range(3)], 1) / np.maximum(deg, 1); P = P + .5 * (away - P)      # nothing woollen has a sharp crease
+    nape = (np.abs(R[:, 0]) < .014) & (R[:, 1] < -.05) & (R[:, 2] > top - .008); P = P + (HOOK + V(0, .004, .005) - P[nape].mean(0)) * (1, 1, 1); P[:, 1] = np.maximum(P[:, 1], .007)      # smoothing lowered it: back onto the iron
+    say("hung", P.min(0).round(2), P.max(0).round(2)); return P, R, Q
 
 
 def plumb(X, L):
@@ -68,13 +81,17 @@ def scarf_hang(n=17, long=1.78, wide=.27):
     ij = lambda i, j: i * m + j; Q = [[ij(i, j), ij(i, j + 1), ij(i + 1, j + 1), ij(i + 1, j)] for i in range(n - 1) for j in range(m - 1)]; held = np.nonzero(np.abs(L) < .022)[0]; return plumb(fall(np.c_[x, y, z], Q, held, 75, 14, .8, .3, (6., 5., 4., 4.)), L), R, Q
 
 
-def cap_hang(na=64, ns=34):
-    """A limp sack over the ball of the hook: flat, gathered at the top, its folded edge wavy. Shaped, not dropped: cloth this small crumples
+def cap_hang(na=72, ns=38):
+    """A limp round cap over the ball of the hook, slumped to one side, its folded edge wavy. Shaped, not dropped: cloth this small crumples
     past knowing. R: angle and how far from the crown."""
-    a, s = np.linspace(-np.pi, np.pi, na, endpoint=False), np.linspace(0, .245, ns); A, S = [q.ravel() for q in np.meshgrid(a, s[1:], indexing="ij")]; t = S / .245; r = np.sin(np.clip(S / .165, 0, 1) * np.pi / 2) ** .92; n = lambda q, k: g(np.c_[np.sin(A) * .1, np.cos(A) * .1, S], q, k)[:, 0]
-    pleat = (ridge(A * 2.5 + .6 + 2.2 * t + n(.12, 3) * .8) - .35) * .017 * np.sin(np.clip(t * 1.25, 0, 1) * np.pi) + (ridge(A * 1.5 - .5) - .35) * .010 * smooth(.45, 1, t); x, y = (.104 * r - pleat * .6) * np.sin(A), ((.048 + .012 * t) * r - pleat) * np.cos(A); z = -(S - .030 * r * (1 - .35 * t)) * .93 + .006 * np.sin(A * 2 + .8) * smooth(.6, 1, t) + .007 * np.sin(A * 3 + 2) * smooth(.5, 1, t)
-    x, y, z = x - .030 * smooth(.15, .85, t) * np.sin(t * 2.6) + n(.07, 9) * .008 * r, y + n(.06, 8) * .007 * r, z - .010 * np.sin(A) * smooth(.3, 1, t); P = np.r_[np.c_[x, y, z], [[0, 0, 0]]] + V(0, .0855, .0500); k = ns - 1; ij = lambda i, j: (i % na) * k + j
-    Q = [[ij(i, j), ij(i, j + 1), ij(i + 1, j + 1), ij(i + 1, j)] for i in range(na) for j in range(k - 1)] + [[len(P) - 1, ij(i, 0), ij(i + 1, 0)] for i in range(na)]; P[:, 1] = np.maximum(P[:, 1], .008); return P, np.r_[np.c_[np.sin(A) * S, np.cos(A) * S, S], [[0, 0, 0]]], Q
+    a, s = np.linspace(-np.pi, np.pi, na, endpoint=False), np.linspace(0, .245, ns); A, S = [q.ravel() for q in np.meshgrid(a, s[1:], indexing="ij")]; A, S = np.r_[A, 0], np.r_[S, 0]; t = S / .245; n = lambda q, k: g(np.c_[np.sin(A) * .1, np.cos(A) * .1, S], q, k)[:, 0]
+    f = np.clip(S / .150, 0, 1) * np.pi / 2; r = np.sin(f) ** .90; down = .086 * (1 - np.cos(f) ** .95) + np.maximum(S - .150, 0) * .95
+    pleat = ((ridge(A * 2.5 + .6 + 2.2 * t + n(.12, 3) * .8) - .35) * .013 * np.sin(np.clip(t * 1.25, 0, 1) * np.pi) + (ridge(A * 1.5 - .5) - .35) * .009 * smooth(.45, 1, t)) * smooth(.06, .30, t); x, y = (.106 * r - pleat * .6) * np.sin(A), ((.056 + .010 * t) * r - pleat) * np.cos(A)
+    z = -down + .006 * np.sin(A * 2 + .8) * smooth(.6, 1, t) + .006 * np.sin(A * 3 + 2) * smooth(.5, 1, t); x, y, z = x + n(.07, 9) * .008 * r, y + n(.06, 8) * .007 * r, z + n(.06, 7) * .006 * r
+    # it hangs from a point beside the middle: the rest of the crown sinks over to the left and sags, the edge follows half way
+    at = V(.040, 0, -.010); x, z = x - at[0], z - at[2]; w = np.radians(20 - 9 * smooth(.45, 1, t)); x, z = x * np.cos(w) + z * np.sin(w) * .8, z * np.cos(w) + x * np.sin(w); x = x - .012 * smooth(.2, .9, t); z = z - .012 * np.exp(-((x + .055) / .035) ** 2) * smooth(.35, .05, t); ball = V(0, .0955, .034); P = np.c_[x, y, z] + ball + V(0, -.006, .0205)
+    for _ in range(3): d = P - ball; q = np.linalg.norm(d, axis=1); far = np.maximum(q, .0245 * smooth(.046, .018, q) + q * (1 - smooth(.046, .018, q))); on = d[:, 2] > -.016; P = np.where(on[:, None], ball + d * (far / np.maximum(q, 1e-6))[:, None], P)
+    k = ns - 1; ij = lambda i, j: (i % na) * k + j; Q = [[ij(i, j), ij(i, j + 1), ij(i + 1, j + 1), ij(i + 1, j)] for i in range(na) for j in range(k - 1)] + [[len(P) - 1, ij(i, 0), ij(i + 1, 0)] for i in range(na)]; P[:, 1] = np.maximum(P[:, 1], .008); return P, np.c_[np.sin(A) * S, np.cos(A) * S, S], Q
 
 
 def hung(what):
@@ -90,7 +107,7 @@ def wool(R, base, seed, G):
 
 
 def gansey(R):
-    x, y, z = R.T; at, near, long = along(R); G = lambda s, k: g(R, s, k)[:, 0]; C = lambda s, k: g(R, s, k); arm = smooth(.225, .240, np.abs(x)) * smooth(.12, .095, near) * (at > .07); m = np.sign(x)
+    x, y, z = R.T; at, near, long = along(R); G = lambda s, k: g(R, s, k)[:, 0]; C = lambda s, k: g(R, s, k); arm = smooth(-.005, .005, np.abs(x) - np.interp(z, [.78, .95, 1.05, 1.20, 1.32], [.330, .282, .262, .232, .185])) * smooth(.12, .095, near) * (at > .07); m = np.sign(x)
     turn = np.arctan2(x / .25, y / .134); i = np.clip(np.searchsorted([0., .103, .329, .575], at) - 1, 0, 3); d = ARM[i + 1] - ARM[i]; d = d / np.linalg.norm(d, axis=1)[:, None]; q = np.c_[np.abs(x), y, z] - ARM[i]; side = np.cross(d, V(0, 1, 0)); side /= np.linalg.norm(side, axis=1)[:, None]; round_ = np.arctan2((q * side).sum(1), (q * np.cross(side, d)).sum(1))
     col = np.where(arm > .5, round_ * .068, turn * .195); row = np.where(arm > .5, -at, z); show = np.ones(len(R)); h = .0022 * G(.045, 5) + .0010 * G(.016, 6)
     face = np.where(np.abs(turn) < np.pi / 2, turn, np.sign(turn) * (np.pi - np.abs(turn))) * .195; ax = np.abs(face); chest = (1 - arm) * smooth(1.045, 1.052, z) * smooth(1.385, 1.365, z); f = sum(cable(ax - u, z, .026, .064) for u in (0., .074, .148)); ditch = sum(np.exp(-((np.abs(ax - u) - .0205) / .0036) ** 2) for u in (0., .074, .148)); away = np.prod([smooth(.018, .024, np.abs(ax - u)) for u in (0., .074, .148)], 0); moss = np.sin(ax * 2 * np.pi / .0125) * np.sin(z * 2 * np.pi / .0125)
@@ -121,7 +138,7 @@ def pattern(what, me, sheet, R):
     F = np.array([f.vertices[:] for f in me.polygons]); c = r[F]
     if what == "scarf": v = c[:, :, 2]; lo, hi = R[:, 2].min(), R[:, 2].max(); return c[:, :, [0, 2]], np.clip((v.mean(1) - lo) / (hi - lo) * 3, 0, 2).astype(int)
     mid = np.arctan2(c[:, :, 0].mean(1), c[:, :, 1].mean(1)); a = np.arctan2(c[:, :, 0], c[:, :, 1]); a = mid[:, None] + (a - mid[:, None] + np.pi) % (2 * np.pi) - np.pi; a = np.where(np.hypot(c[:, :, 0], c[:, :, 1]) < .002, mid[:, None], a)
-    return np.stack([a * .095, c[:, :, 2]], 2), (mid > 0).astype(int)
+    top = c[:, :, 2].min(1) < .030; flat = np.stack([a * .095, c[:, :, 2]], 2); flat[top] = c[top][:, :, :2]; return flat, np.where(top, 2, (mid > 0).astype(int))      # the crown is a round piece: unrolled, it would run to a point
 
 
 def fringe(P, R, N, small=False):
@@ -158,6 +175,6 @@ if __name__ == "__main__":
     if what != "cap": low.vertices.foreach_set("co", (P0 + points(low)[1] * dict(gansey=.0028, scarf=.0010).get(what, 0)).ravel()); low.update()   # the smooth cloth: thinned with its cables on, it cuts through them
     s_ = put("sheet", low if what != "cap" else me); small = thin(s_, "small", faces); p, n = points(small.data); C = join_all(title, ([fines[1].data.copy()] if what == "scarf" else []) + [two_sided("near", small.data, p, n, thick)])   # joining keeps the last one's faces first
     k = len(small.data.polygons); unwrap_twice(C, k, k, .4, 66, .003) if what == "gansey" else unwrap_known(C, k, *pattern(what, small.data, s_.data, Rf), dict(scarf=1., cap=.45)[what]); [C.data.color_attributes.remove(q) for q in list(C.data.color_attributes)]
-    dress(C, fines, 512 if QUICK else 1024, title, out=dict(gansey=.0095, scarf=.0050, cap=.0060)[what], reach=.018); far = thin(s_, "far", 760 if what == "scarf" else 960); F = join_all(title + "_Far", [far.data.copy()] + (fringe(P, Rf, N, True) if what == "scarf" else [])); unwrap(F, 70, .006); [F.data.color_attributes.remove(q) for q in list(F.data.color_attributes)]; dress(F, fines, 256 if QUICK else 512, title + "_Far", normal=False, out=.010, reach=.028, two=True)
+    dress(C, fines, 512 if QUICK else 1024, title, out=dict(gansey=.0085, scarf=.0050, cap=.0060)[what], reach=.018); far = thin(s_, "far", 760 if what == "scarf" else 960); F = join_all(title + "_Far", [far.data.copy()] + (fringe(P, Rf, N, True) if what == "scarf" else [])); unwrap(F, 70, .006); [F.data.color_attributes.remove(q) for q in list(F.data.color_attributes)]; dress(F, fines, 256 if QUICK else 512, title + "_Far", normal=False, out=.010, reach=.028, two=True)
     for o in bpy.context.scene.objects: o.hide_render = o is not C
     file = dict(gansey="gansey", scarf="wool-scarf", cap="knitted-cap")[what]; export(file, C); export(file + "-far", F); day(wall=0., floor=-1.6); views(what, T, big); C.hide_render, F.hide_render = True, False; views(what, T, big, "far")
