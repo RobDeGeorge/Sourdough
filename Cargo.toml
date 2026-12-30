@@ -7,6 +7,8 @@ rust-version = "1.97.1"
 [features]
 # Drives the player along tests/routes/*.json and checks the result (native only).
 autotest = []
+# Where the time and the memory go (src/measure.rs). Never for players.
+measure = ["bevy/trace_chrome", "tikv-jemallocator/profiling"]
 
 [dependencies]
 bevy = { version = "0.20.1", default-features = false, features = [

@@ -258,9 +258,17 @@ fn go_round(
         if rounds.frames.is_empty() && rounds.spots[rounds.at].clap {
             ask.write(ToGame::Sound(SoundView::Clap));
         }
+        #[cfg(feature = "measure")]
+        if rounds.frames.is_empty() {
+            *crate::measure::COUNTS.lock().unwrap() = Some(rounds.spots[rounds.at].name.clone());
+        }
         rounds.frames.push(took);
         if gone < SETTLE + COUNT {
             return;
+        }
+        #[cfg(feature = "measure")]
+        {
+            *crate::measure::COUNTS.lock().unwrap() = None;
         }
         let mut frames = std::mem::take(&mut rounds.frames);
         // Twelve pictures at a time, the middle one of each: a lone late one is no price.

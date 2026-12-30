@@ -17,6 +17,8 @@ mod journal;
 #[cfg(not(target_arch = "wasm32"))]
 mod leaving;
 mod memory;
+#[cfg(feature = "measure")]
+mod measure;
 mod messages;
 mod player;
 mod recipes;
@@ -79,6 +81,8 @@ fn main() -> AppExit {
             interaction::InteractionPlugin,
             ui::UiPlugin,
         ));
+    #[cfg(feature = "measure")]
+    app.add_plugins(measure::MeasurePlugin);
 
     #[cfg(not(target_arch = "wasm32"))]
     {
