@@ -47,4 +47,4 @@ pub mod packs {
 pub use bank::{Bank, PackError};
 pub use mixer::{engine, Config, Control, Cue, Hearing, Listener, Mixer, Place, PlayError, SoundId};
 pub use space::Space;
-pub use voices::{BirdKind, Birds, Crickets, CueKind, Event, Falls, Fire, Guest, Gull, Laps, Matter, Motion, Owl, Rain, RainOn, Sea, Sound, Step, Stream, Surface, Wind};
+pub use voices::{BirdKind, Birds, Crickets, CueKind, Event, Falls, Fire, Guest, FIRST, Gull, Laps, Matter, Motion, Owl, Rain, RainOn, Sea, Sound, Step, Stream, Surface, Wind};
