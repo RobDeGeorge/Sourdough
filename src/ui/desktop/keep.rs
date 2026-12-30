@@ -51,6 +51,9 @@ pub struct Kept {
     pub running: f32,
     /// The last thing Claude said that was heard.
     pub heard: u64,
+    /// What one carries, and on which numbers.
+    #[serde(deserialize_with = "crate::bag::read")]
+    pub bag: crate::bag::Bag,
     /// Lamps that were put out (false) or lit by hand, by name.
     pub lamps: BTreeMap<String, bool>,
     /// Who one is: the character page.
@@ -64,7 +67,7 @@ pub struct Kept {
 
 impl Default for Kept {
     fn default() -> Self {
-        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, hints: false, chart: true, chart_notes: false, compass: true, fps: true, menu_sounds: true, full_screen: false, graphics: Graphics::default(), finer: true, further: 0.0, theme: super::look::THEMES[0].1.into(), hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, lamps: BTreeMap::new(), someone: Someone::default(), folk: Folk::default() }
+        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, hints: false, chart: true, chart_notes: false, compass: true, fps: true, menu_sounds: true, full_screen: false, graphics: Graphics::default(), finer: true, further: 0.0, theme: super::look::THEMES[0].1.into(), hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, bag: default(), lamps: BTreeMap::new(), someone: Someone::default(), folk: Folk::default() }
     }
 }
 

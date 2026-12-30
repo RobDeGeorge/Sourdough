@@ -18,6 +18,7 @@ use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
 use super::tide::Tide;
 use super::wind::wind_at;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::messages::ToUi;
 use crate::player::PlayerCamera;
@@ -261,7 +262,7 @@ fn hatch(
     }
     flock.mesh = meshes.add(posed(&[]));
     commands.spawn((
-        InArea,
+        (InArea, Layer::Animals),
         (NoFrustumCulling, NoAutoAabb),
         Mesh3d(flock.mesh.clone()),
         MeshMaterial3d(painted.add(Painted {
