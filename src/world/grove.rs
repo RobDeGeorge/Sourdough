@@ -112,7 +112,8 @@ impl Reach {
     fn ends(&self, large: f32) -> [f32; 2] {
         // A redwood is no finer for being high: what you see close by is its foot.
         let (large, r) = (large.min(TALL), &self.recipe);
-        [r.fine + large * r.fine_large, r.middle + large * r.middle_large]
+        let fine = r.fine + large * r.fine_large;
+        [fine, (r.middle + large * r.middle_large).max(fine)]
     }
 
     fn each(&self) -> f32 {
@@ -130,11 +131,26 @@ impl Reach {
 struct Way {
     at: Vec3,
     soon: Vec3,
-    /// Metres a second, evened out.
+    /// Metres a second, evened out: of the body, not of the camera. That one swings many metres round the ship's stern when
+    /// somebody only looks about, and all would come and go at its side.
     vel: Vec3,
+    body: Vec3,
+    /// For how long the body has been where it is: it moves by its own beat, not with each picture.
+    still: f32,
 }
 
 impl Way {
+    fn go(&mut self, at: Vec3, body: Vec3, secs: f32, ahead: f32) {
+        self.still += secs;
+        if body != self.body || self.still > 0.1 {
+            let now = (body - self.body) / self.still;
+            self.vel = if now.length() > JUMPED { Vec3::ZERO } else { self.vel.lerp(now, 1.0 - (-self.still * 6.0).exp()) };
+            (self.body, self.still) = (body, 0.0);
+        }
+        self.at = at;
+        self.soon = at + self.vel * ahead;
+    }
+
     /// How near one comes to a place on the way, and how far from it one is at most.
     fn off(&self, place: Vec3) -> (f32, f32) {
         let along = self.soon - self.at;
@@ -148,12 +164,9 @@ const JUMPED: f32 = 150.0;
 
 fn look_ahead(time: Res<Time>, reach: Res<Reach>, area: Option<Res<CurrentArea>>, player: Query<&Motion>, camera: Query<&GlobalTransform, With<PlayerCamera>>, mut way: ResMut<Way>) {
     let Some(area) = area else { return };
-    let at = camera.iter().next().map_or_else(|| eye(&area, &player), |c| c.translation());
-    let secs = time.delta_secs().max(0.001);
-    let now = (at - way.at) / secs;
-    way.vel = if now.length() > JUMPED { Vec3::ZERO } else { way.vel.lerp(now, 1.0 - (-secs * 6.0).exp()) };
-    way.at = at;
-    way.soon = at + way.vel * if reach.soft() { reach.recipe.ahead } else { 0.0 };
+    let body = eye(&area, &player);
+    let at = camera.iter().next().map_or(body, |c| c.translation());
+    way.go(at, body, time.delta_secs().max(0.001), if reach.soft() { reach.recipe.ahead } else { 0.0 });
 }
 
 /// Once a second whether the file says something else now, and what "Details Seen From" says.
@@ -700,14 +713,16 @@ impl Growing {
 }
 
 /// The near ones: how finely each is drawn, and whether it is solid.
-fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentArea>, player: Query<&Motion>, through: Res<Through>, (reach, way): (Res<Reach>, Res<Way>), mut turn: Local<usize>) {
+fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentArea>, player: Query<&Motion>, through: Res<Through>, (reach, way): (Res<Reach>, Res<Way>), mut turn: Local<usize>, mut made_for: Local<Option<(bool, TreesRecipe)>>) {
     let _watch = super::survey::watch("step");
     let at = eye(&area, &player);
     let Growing { models, lots, .. } = &mut *growing;
     *turn = turn.wrapping_add(1);
+    // Details going further by themselves moves the lines and no more: what stands there stays.
+    let anew = made_for.replace((reach.soft(), reach.recipe)) != Some((reach.soft(), reach.recipe));
     for (k, one) in lots.values_mut().flat_map(|m| &mut m.ones).enumerate() {
         // Newly made ones now, the rest by turns.
-        if reach.is_changed() {
+        if anew {
             one.parts.drain(..).for_each(|p| commands.entity(p.1).despawn());
             (one.level, one.shapes) = (usize::MAX, 0);
         }
@@ -798,6 +813,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_who_moves_looks_ahead() {
+        // Round the ship's stern in 0.8 s, 12 m from her, and she hangs still.
+        let mut way = Way::default();
+        for i in 0..200 {
+            let at = Vec3::new((i as f32 * 0.031).cos(), 0.2, (i as f32 * 0.031).sin()) * 12.0;
+            way.go(at, Vec3::ZERO, 0.004, 1.5);
+            assert_eq!(way.soon, at);
+        }
+        // At 60 m a second, moved 64 times a second and drawn 250 times: no still picture and no leap in it.
+        let mut way = Way::default();
+        for i in 0..500 {
+            let body = Vec3::X * 60.0 * ((i as f32 * 0.004 * 64.0).floor() / 64.0);
+            way.go(body, body, 0.004, 1.5);
+            assert!(i < 250 || (way.vel.x - 60.0).abs() < 6.0, "{i}: {}", way.vel);
+        }
+        // Put somewhere else, nobody flies there.
+        way.go(Vec3::Y * 900.0, Vec3::Y * 900.0, 0.016, 1.5);
+        assert_eq!(way.vel, Vec3::ZERO);
+    }
+
+    #[test]
     fn a_shape_is_there_before_it_is_seen_and_there_is_never_none() {
         let reach = Reach { further: Further(2.5), ..default() };
         for large in [0.4, 4.0, 7.0, 40.0] {
@@ -813,7 +849,7 @@ mod tests {
             }
         }
         // At 60 m a second towards it, the fine shape stands a second and more ahead.
-        let way = Way { at: Vec3::ZERO, soon: Vec3::X * 90.0, vel: Vec3::X * 60.0 };
+        let way = Way { at: Vec3::ZERO, soon: Vec3::X * 90.0, vel: Vec3::X * 60.0, ..default() };
         let (near, far) = way.off(Vec3::new(110.0, 0.0, 5.0));
         assert!(near < 21.0 && far > 109.0);
         assert!(shapes(near, far, reach.ends(7.0).map(|e| reach.further.at(e)), 0) & 1 != 0);
