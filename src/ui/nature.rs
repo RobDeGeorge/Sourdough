@@ -465,6 +465,10 @@ impl Nature {
             ..Step::default()
         };
         self.control.step_in(feet, step, lead);
+        if slides {
+            // One scrape of the sole is over before the next is asked for: another in between, and it never lets go.
+            self.control.step_in(feet, Step { force: step.force * 0.8, ..step }, lead + 0.07);
+        }
         true
     }
 
@@ -675,6 +679,10 @@ mod tests {
             ("fall-80", Air { fall: 0.0, fall_way: [0.5, 0.0, -0.86], ..quiet }),
         ];
         let write = |name: &str, s: Synth<OfflineAudioContext>| {
+            // `ONLY=slide` for some of them.
+            if std::env::var("ONLY").is_ok_and(|w| !name.contains(&w)) {
+                return;
+            }
             let mut ctx = s.ctx;
             let all = ctx.start_rendering_sync();
             let (l, r) = (all.get_channel_data(0), all.get_channel_data(1));
