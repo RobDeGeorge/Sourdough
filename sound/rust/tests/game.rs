@@ -629,3 +629,76 @@ fn water_laps_without_a_beat() {
     let (mean, spread) = (half.iter().sum::<f64>() / half.len() as f64, half.iter().fold(0f64, |a, b| a.max(*b)));
     assert!(spread > mean * 1.5, "all the same: {half:?}");
 }
+
+/// A tone from elsewhere, for so many samples, and what became of it.
+struct Tone {
+    left: usize,
+    at: f32,
+    skipped: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    gone: std::sync::Arc<std::sync::Mutex<Option<std::thread::ThreadId>>>,
+}
+impl Guest for Tone {
+    fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+        for (l, r) in left.iter_mut().zip(right) {
+            if self.left > 0 {
+                self.left -= 1;
+                self.at += 440.0 / 48000.0;
+                let x = (self.at * std::f32::consts::TAU).sin() * 0.3;
+                *l += x;
+                *r += x;
+            }
+        }
+    }
+    fn quiet(&self) -> bool {
+        self.left == 0
+    }
+    fn skipped(&mut self, samples: usize) {
+        self.skipped.fetch_add(samples, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+impl Drop for Tone {
+    fn drop(&mut self) {
+        *self.gone.lock().unwrap() = Some(std::thread::current().id());
+    }
+}
+
+#[test]
+fn a_guest_is_heard_like_all_others() {
+    let tone = |left| {
+        let (skipped, gone) = <(std::sync::Arc<std::sync::atomic::AtomicUsize>, std::sync::Arc<std::sync::Mutex<_>>)>::default();
+        (Box::new(Tone { left, at: 0.0, skipped: skipped.clone(), gone: gone.clone() }), skipped, gone)
+    };
+    let at = |x: f32| {
+        let (mut c, mut m) = start(BARE);
+        c.guest(tone(usize::MAX).0, Place::at([x, 0.0, 0.0])).unwrap();
+        ears(&run(&mut c, &mut m, 1.0))
+    };
+    let ((l, r), (ml, mr), (fl, fr)) = (at(3.0), at(-3.0), at(20.0));
+    assert!(r > l * 1.2 && ml > mr * 1.2, "it has a side: {l} {r}, {ml} {mr}");
+    assert!(fl + fr < (l + r) * 0.5, "it has a distance: {} {}", fl + fr, l + r);
+
+    // too far to be heard: nothing is worked out, but it is told that time goes by
+    let (mut c, mut m) = start(BARE);
+    let (far, skipped, _) = tone(4800);
+    c.guest(far, Place::at([900.0, 0.0, 0.0])).unwrap();
+    assert!(run(&mut c, &mut m, 1.0).iter().all(|x| x.abs() < 1e-6));
+    assert!((40_000..=48_000 + 256).contains(&skipped.load(std::sync::atomic::Ordering::Relaxed)));
+
+    // silent for a while it stays; stopped, it is freed by the game and not by the sound card's thread
+    let (mut c, mut m) = start(BARE);
+    let (short, _, gone) = tone(4800);
+    let id = c.guest(short, Place::at([2.0, 0.0, 0.0])).unwrap();
+    run(&mut c, &mut m, 1.0);
+    assert!(c.is_playing(id) && gone.lock().unwrap().is_none());
+    c.stop(id);
+    let mut m = std::thread::spawn(move || {
+        m.render(&mut vec![0.0; 48_000 * 2]);
+        m
+    })
+    .join()
+    .unwrap();
+    assert!(gone.lock().unwrap().is_none(), "freed on the sound's thread");
+    run(&mut c, &mut m, 0.1);
+    assert_eq!(*gone.lock().unwrap(), Some(std::thread::current().id()));
+    assert!(!c.is_playing(id));
+}
